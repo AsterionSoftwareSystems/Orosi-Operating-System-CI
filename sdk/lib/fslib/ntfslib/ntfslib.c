@@ -971,7 +971,7 @@ NtfsChkdsk(
     Repaired = Result.FreedClusters || Result.ClaimedClusters || Result.FixedIndexEntries ||
                Result.RemovedIndexEntries || Result.RelinkedNames || Result.FreedRecords ||
                Result.ResolvedCrossLinks || Result.RecoveredFiles || Result.RepairedAttributeLists ||
-               Result.RemovedNames;
+               Result.RemovedNames || Result.FixedRecordBitmapBits;
     if (Result.Errors)
     {
         NtfsVerdictReport(Callback, "Problems were found on the volume (%I64u left of %I64u found).\n",

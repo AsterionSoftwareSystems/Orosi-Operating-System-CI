@@ -925,13 +925,23 @@ NtfsChkdsk(
         if (!KeptMounted && NT_SUCCESS(Status) && Dirty && Result.Errors == 0)
         {
             if (NT_SUCCESS(DismountStatus))
+            {
                 (void)NtfsVolumeSetFlags(Volume, 0, VOL_DIRTY | VOL_FULL_CHKDSK | VOL_ONLINE_SCAN);
+                NtfsVerdictReport(Callback, "The volume was marked clean.\n");
+            }
             else
                 NtfsVerdictReport(Callback,
                     "The volume could not be dismounted after the check (status 0x%08lx); the dirty flag was left set and it will be checked again next boot.\n",
                     DismountStatus);
         }
         NtfsCheckControl(Handle, FSCTL_UNLOCK_VOLUME, NULL, 0);
+    }
+    else if (NT_SUCCESS(Status) && Dirty)
+    {
+        /* Only a locked, error-free volume may be marked clean. */
+        NtfsVerdictReport(Callback,
+                          FixErrors ? "The volume could not be locked, so it stays marked dirty.\n"
+                                    : "The volume stays marked dirty.\n");
     }
 
     if (Volume)

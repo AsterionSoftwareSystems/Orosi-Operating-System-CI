@@ -633,6 +633,8 @@ ChkdskCallback(
         InCheckerOutput = TRUE;
         PrintString("%s", Output->Output);
         LogAppend("%s", Output->Output);
+        /* The boot screen is gone by the time anyone looks: keep a copy. */
+        DPRINT1("AUTOCHK: %s", Output->Output);
         InCheckerOutput = FALSE;
         break;
 
@@ -854,6 +856,7 @@ Quit:
     PrintString("\r\n\r\n");
     if (FixAttempted)
         LogWriteBootEx();
+    DPRINT1("AUTOCHK: %wZ done, status 0x%08lx\n", &VolumePathU, Status);
     return Status;
 }
 

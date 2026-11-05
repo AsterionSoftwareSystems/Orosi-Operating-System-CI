@@ -215,7 +215,8 @@ private:
             Kind != NtfsCheckAttributeListRemoved && Kind != NtfsCheckIndexReset &&
             Kind != NtfsCheckIndexEntryNotRemoved && Kind != NtfsCheckMftBitmapNotWritten &&
             Kind != NtfsCheckRecordKept &&
-            Kind != NtfsCheckAttributeListRebuilt && Kind != NtfsCheckClusterRangeNotRepaired)
+            Kind != NtfsCheckAttributeListRebuilt && Kind != NtfsCheckClusterRangeNotRepaired &&
+            Kind != NtfsCheckBitmapRepairDeferred)
         {
             Out->Errors++;
             Out->FoundErrors++;
@@ -999,9 +1000,21 @@ VolumeCheck::RepairRecordsPass()
         ULONGLONG DiskOffset;
         BOOLEAN Freed = TRUE;
 
-        if (!RepairIndexes || IsStillReferenced(Number))
+        if (!RepairIndexes)
         {
             StructuralErrors += Corrupt[Index].Faults;
+            continue;
+        }
+        if (IsStillReferenced(Number))
+        {
+            /*
+             * Kept in use while an index entry still names it. A zeroed
+             * record has no attributes, so its clusters can never be
+             * known: it must not keep the volume bitmap from being
+             * corrected. A readable one still might, so it keeps blocking.
+             */
+            if (Corrupt[Index].Readable)
+                StructuralErrors += Corrupt[Index].Faults;
             continue;
         }
         if (Corrupt[Index].Readable)
@@ -1832,6 +1845,10 @@ VolumeCheck::CheckBitmap(_In_ BOOLEAN Repair)
          */
         BOOLEAN Claim = Repair && !V->IsReadOnly;
         BOOLEAN Free = Claim && StructuralErrors == 0;
+
+        /* Lost ranges wait for the structural findings; say so rather than skip them silently. */
+        if (Claim && !Free && Lost.Count)
+            Event(NtfsCheckBitmapRepairDeferred, StructuralErrors, Lost.Count);
 
         for (ULONG Index = 0; Index < Missing.Count; Index++)
             Event(NtfsCheckUsedClustersFree, Missing.Ranges[Index].Lcn, Missing.Ranges[Index].Length);

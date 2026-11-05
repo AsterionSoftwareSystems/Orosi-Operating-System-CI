@@ -434,6 +434,7 @@ typedef struct _NTFS_CHECK_CONTEXT
     BOOLEAN Verbose;
     ULONG Reported;
     ULONG RelinkDiagnosed;
+    ULONG Suppressed;
 } NTFS_CHECK_CONTEXT, *PNTFS_CHECK_CONTEXT;
 
 /* Relink diagnostics come after every per-problem line, so the cap of 32
@@ -464,6 +465,45 @@ static const PCSTR NtfsShapeInvariantNames[] =
     "index block in use but unreachable"
 };
 #define NTFS_RELINK_DIAGNOSTICS_VERBOSE 4000
+
+/*
+ * What /f did, and what it could not do, is always printed. Only the
+ * detection messages are capped when the output is not verbose.
+ */
+static
+BOOLEAN
+NtfsIsRepairOutcome(
+    IN NtfsCheckEvent Event)
+{
+    switch (Event)
+    {
+        case NtfsCheckLostClusters:
+        case NtfsCheckLostClustersFreed:
+        case NtfsCheckUsedClustersClaimed:
+        case NtfsCheckIndexEntryFixed:
+        case NtfsCheckIndexEntryRemoved:
+        case NtfsCheckRecordFreed:
+        case NtfsCheckRecordBitmapFixed:
+        case NtfsCheckNameRelinked:
+        case NtfsCheckCrossLinkResolved:
+        case NtfsCheckLostAndFound:
+        case NtfsCheckFileRecovered:
+        case NtfsCheckAttributeListFixed:
+        case NtfsCheckDataAttributeInserted:
+        case NtfsCheckLostNameRemoved:
+        case NtfsCheckAttributeListRemoved:
+        case NtfsCheckIndexEntryNotRemoved:
+        case NtfsCheckClusterRangeNotRepaired:
+        case NtfsCheckBitmapRepairDeferred:
+        case NtfsCheckMftBitmapNotWritten:
+        case NtfsCheckRecordKept:
+        case NtfsCheckAttributeListRebuilt:
+        case NtfsCheckIndexReset:
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
 
 static
 VOID
@@ -524,9 +564,13 @@ NtfsCheckReport(
     }
 
     if (Event != NtfsCheckLostClusters && Event != NtfsCheckRepairsBlocked &&
-        !Check->Verbose && Check->Reported >= 32)
+        !NtfsIsRepairOutcome(Event) && !Check->Verbose && Check->Reported >= 32)
+    {
+        Check->Suppressed++;
         return;
-    Check->Reported++;
+    }
+    if (!NtfsIsRepairOutcome(Event))
+        Check->Reported++;
 
     switch (Event)
     {
@@ -755,6 +799,12 @@ NtfsCheckReport(
                              "the records it frees stay marked in use.\n",
                              Argument2, (ULONG)Argument1);
             break;
+        case NtfsCheckBitmapRepairDeferred:
+            NtfsFormatReport(Check->Callback,
+                             "The volume bitmap was not corrected (%I64u cluster range(s)) because %I64u other "
+                             "problem(s) remain that make the cluster use uncertain.\n",
+                             Argument2, Argument1);
+            break;
         case NtfsCheckClusterRangeNotRepaired:
             NtfsFormatReport(Check->Callback,
                              "Could not correct the volume bitmap for %lu clusters at %I64X as one range "
@@ -961,6 +1011,12 @@ NtfsChkdsk(
         return FALSE;
     }
 
+    if (Check.Suppressed)
+    {
+        NtfsFormatReport(Callback,
+                         "%lu more problem report(s) were not listed; run the check verbose to list them all.\n",
+                         Check.Suppressed);
+    }
     NtfsFormatReport(Callback, "%I64u file records processed.\n", Result.FileRecords);
     NtfsFormatReport(Callback, "%I64u index entries processed in %I64u directories.\n",
                      Result.IndexEntries, Result.Directories);

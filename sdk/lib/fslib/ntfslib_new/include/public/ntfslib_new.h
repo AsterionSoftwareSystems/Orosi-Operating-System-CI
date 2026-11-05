@@ -1317,7 +1317,8 @@ typedef enum NtfsCheckEvent
     NtfsCheckShapeIndexesSkipped,
     /* The shape verifier could not run; Argument1: NTSTATUS. Not an error. */
     NtfsCheckShapeNotRun,
-    NtfsCheckClusterRangeNotRepaired    /* Arg1 = first LCN, Arg2 = (NTSTATUS << 32) | cluster count */
+    NtfsCheckClusterRangeNotRepaired,   /* Arg1 = first LCN, Arg2 = (NTSTATUS << 32) | cluster count */
+    NtfsCheckBitmapRepairDeferred       /* Arg1 = structural errors left, Arg2 = ranges not repaired */
 } NtfsCheckEvent;
 
 typedef struct NtfsCheckResult

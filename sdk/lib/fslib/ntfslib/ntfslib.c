@@ -755,6 +755,12 @@ NtfsCheckReport(
                              "the records it frees stay marked in use.\n",
                              Argument2, (ULONG)Argument1);
             break;
+        case NtfsCheckClusterRangeNotRepaired:
+            NtfsFormatReport(Check->Callback,
+                             "Could not correct the volume bitmap for %lu clusters at %I64X as one range "
+                             "(status 0x%08lx).\n",
+                             (ULONG)Argument2, Argument1, (ULONG)(Argument2 >> 32));
+            break;
     }
 }
 

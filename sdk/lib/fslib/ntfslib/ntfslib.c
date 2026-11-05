@@ -828,6 +828,7 @@ NtfsChkdsk(
     BOOLEAN Locked = FALSE;
     BOOLEAN KeptMounted = FALSE;
     ULONG CheckWrites = 0;
+    BOOLEAN Repaired;
     BOOLEAN Dirty;
     NTSTATUS Status;
 
@@ -967,6 +968,10 @@ NtfsChkdsk(
         NtfsFormatReport(Callback, "%I64u clusters in use were marked allocated.\n", Result.ClaimedClusters);
     if (Result.FreedClusters)
         NtfsFormatReport(Callback, "%I64u clusters were returned to free space.\n", Result.FreedClusters);
+    Repaired = Result.FreedClusters || Result.ClaimedClusters || Result.FixedIndexEntries ||
+               Result.RemovedIndexEntries || Result.RelinkedNames || Result.FreedRecords ||
+               Result.ResolvedCrossLinks || Result.RecoveredFiles || Result.RepairedAttributeLists ||
+               Result.RemovedNames;
     if (Result.Errors)
     {
         NtfsVerdictReport(Callback, "Problems were found on the volume (%I64u left of %I64u found).\n",
@@ -987,7 +992,9 @@ NtfsChkdsk(
         return TRUE;
     }
 
-    NtfsVerdictReport(Callback, "No problems were found on the volume.\n");
+    NtfsVerdictReport(Callback,
+                      Repaired ? "Problems were found on the volume and corrected.\n"
+                               : "No problems were found on the volume.\n");
     /* A check that wrote went around the mounted file system, which was then
      * dismounted: only a restart drops what was opened on it before. A check
      * that wrote nothing left the instance mounted and nothing is stale. */

@@ -1275,7 +1275,10 @@ co_HOOK_CallHooks( INT HookId,
        if (pfgQueue)
        {
           pwndLLForeground = pfgQueue->spwndActive ? pfgQueue->spwndActive : pfgQueue->spwndFocus;
-          ptiLLForeground = pwndLLForeground ? pwndLLForeground->head.pti : NULL;
+          /* No active/focus window during an activation transient still has a foreground
+           * mouse owner; fall back to it (as the keyboard path uses ptiKeyboard) so the
+           * gate does not fail open while the elevated prompt is taking the foreground */
+          ptiLLForeground = pwndLLForeground ? pwndLLForeground->head.pti : pfgQueue->ptiMouse;
        }
     }
 

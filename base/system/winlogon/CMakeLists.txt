@@ -5,7 +5,8 @@ include_directories(
 
 add_rpc_files(server
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/winreg.idl
-    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/wlui.idl)
+    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/wlui.idl
+    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/wlsecdesk.idl)
 
 list(APPEND SOURCE
     bootspinner.c
@@ -18,6 +19,7 @@ list(APPEND SOURCE
     rpcserver.c
     sas.c
     screensaver.c
+    secdesk.c
     security.c
     setup.c
     shutdown.c
@@ -26,7 +28,8 @@ list(APPEND SOURCE
     wlx.c
     winlogon.h
     ${CMAKE_CURRENT_BINARY_DIR}/winreg_s.c
-    ${CMAKE_CURRENT_BINARY_DIR}/wlui_s.c)
+    ${CMAKE_CURRENT_BINARY_DIR}/wlui_s.c
+    ${CMAKE_CURRENT_BINARY_DIR}/wlsecdesk_s.c)
 
 add_rc_deps(winlogon.rc ${CMAKE_CURRENT_SOURCE_DIR}/res/winlogon.ico)
 add_executable(winlogon ${SOURCE} winlogon.rc)

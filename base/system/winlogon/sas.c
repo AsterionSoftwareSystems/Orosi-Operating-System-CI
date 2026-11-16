@@ -1735,6 +1735,9 @@ DoGenericAction(
         default:
             WARN("Unknown SAS action 0x%lx\n", wlxAction);
     }
+
+    if (wlxAction != WLX_SAS_ACTION_NONE && wlxAction != WLX_SAS_ACTION_LOGON)
+        SecDeskReleaseHold(Session);
 }
 
 static
@@ -1846,7 +1849,11 @@ DispatchSAS(
     g_SecureSaverLock = FALSE;
 
     if (dwSasType != WLX_SAS_TYPE_CTRL_ALT_DEL)
+    {
+        if (dwSasType != WLX_SAS_TYPE_SCRNSVR_ACTIVITY)
+            SecDeskReleaseHold(Session);
         return;
+    }
 
     if (Session->LogonState == STATE_LOGGED_ON_SAS)
     {
@@ -1891,6 +1898,8 @@ HostEvent(
             WARN("Unknown host event %lu\n", Event);
             break;
     }
+
+    SecDeskReleaseHold(Session);
 }
 
 static

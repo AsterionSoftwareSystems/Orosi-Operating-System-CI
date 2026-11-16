@@ -1742,18 +1742,12 @@ DoGenericAction(
 
 static
 VOID
-DispatchSAS(
+DispatchSASWorker(
     IN OUT PWLSESSION Session,
     IN DWORD dwSasType)
 {
     DWORD wlxAction = WLX_SAS_ACTION_NONE;
     BOOL bSecure = TRUE;
-
-    /* A SAS (not the activity notice of the screen saver) ends a secure-desktop
-     * prompt and waits for its thread before anything below switches desktops;
-     * a SAS between Begin's gate and the switch finds the state set and waits too */
-    if (dwSasType != WLX_SAS_TYPE_SCRNSVR_ACTIVITY)
-        SecDeskEndPromptAndWait(Session);
 
     switch (dwSasType)
     {
@@ -1849,11 +1843,7 @@ DispatchSAS(
     g_SecureSaverLock = FALSE;
 
     if (dwSasType != WLX_SAS_TYPE_CTRL_ALT_DEL)
-    {
-        if (dwSasType != WLX_SAS_TYPE_SCRNSVR_ACTIVITY)
-            SecDeskReleaseHold(Session);
         return;
-    }
 
     if (Session->LogonState == STATE_LOGGED_ON_SAS)
     {
@@ -1898,8 +1888,25 @@ HostEvent(
             WARN("Unknown host event %lu\n", Event);
             break;
     }
+}
 
-    SecDeskReleaseHold(Session);
+/* A SAS (not the activity notice of the screen saver) ends a secure-desktop prompt
+ * and waits for its thread before anything in the worker switches desktops, and
+ * holds Begin off until the worker has returned by whichever of its exits; a SAS
+ * between Begin's gate and the switch finds the state set and waits too */
+static
+VOID
+DispatchSAS(
+    IN OUT PWLSESSION Session,
+    IN DWORD dwSasType)
+{
+    if (dwSasType != WLX_SAS_TYPE_SCRNSVR_ACTIVITY)
+        SecDeskEndPromptAndWait(Session);
+
+    DispatchSASWorker(Session, dwSasType);
+
+    if (dwSasType != WLX_SAS_TYPE_SCRNSVR_ACTIVITY)
+        SecDeskReleaseHold(Session);
 }
 
 static

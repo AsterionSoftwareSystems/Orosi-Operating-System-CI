@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT uxtheme
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Process-init attach defer gate for the trust-event work item (ThemeLoader4 I1a-T)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

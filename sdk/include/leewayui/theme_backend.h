@@ -1,6 +1,6 @@
 /*
  * PROJECT:     Leeway Display & Personalization
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Theme enumeration, thumbnail composite, and theme application
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *

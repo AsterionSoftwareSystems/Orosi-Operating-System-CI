@@ -1,6 +1,7 @@
 /*
  * PROJECT:     ReactOS NTFS library
- * LICENSE:     MIT (https://spdx.org/licenses/MIT)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PURPOSE:     A lookup that fails while it refills the volume's index-block
  *              buffer must not leave that buffer marked as holding the node
  *              it held before.

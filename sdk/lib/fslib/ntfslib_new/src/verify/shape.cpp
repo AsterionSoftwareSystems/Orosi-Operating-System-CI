@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT NTFS library
- * LICENSE:     MIT (https://spdx.org/licenses/MIT)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Record and index shape invariants, read back from the disk
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

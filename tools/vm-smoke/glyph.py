@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 """glyph.py PGM  - judge the min / max / close caption glyphs in a thresholded caption strip.
 
 PGM is an ASCII PGM (P2) of the top-right caption strip, already converted to gray and thresholded so only the

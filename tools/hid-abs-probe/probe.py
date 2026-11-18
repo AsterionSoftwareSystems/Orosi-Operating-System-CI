@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 """hid-abs-probe: boot a LiberNT image in QEMU with an absolute USB tablet, move it to known
 positions, click, take screenshots and collect the serial log (COM1).
 

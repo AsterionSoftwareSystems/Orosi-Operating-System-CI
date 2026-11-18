@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /*
  * lnrspoc.sys - Leeway experimental Rust kernel-driver PoC host (v2).
  *

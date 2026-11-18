@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 <#
 .SYNOPSIS
     Creates the internal DEVELOPMENT signing certificate for Orosi Update (stage 1).

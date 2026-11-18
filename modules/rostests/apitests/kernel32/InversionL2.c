@@ -1,6 +1,7 @@
 /*
  * PROJECT:     ReactOS API tests
- * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PURPOSE:     Tramo D, Frente 1, lot 2: kernel32 exports forwarded to kernelbase
  */
 

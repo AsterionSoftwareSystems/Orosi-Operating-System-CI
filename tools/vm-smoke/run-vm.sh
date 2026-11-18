@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # run-vm.sh NAME [RAM_MB] [extra qemu args...]
 # Boots the shared LiberNT.img through a per-VM qcow2 overlay (the base image is never written).
 # Output: C:/LiberNT/vm/overlays/NAME/{overlay.qcow2,com1.log,com2.log,qemu.pid,monitor port in monitor.port}

@@ -1,6 +1,7 @@
 /*
  * PROJECT:     LiberNT Shell Frame
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PURPOSE:     Minimize, maximize and close buttons drawn with the active visual style
  *
  * A window that extends its frame into the client area leaves the caption

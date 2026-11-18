@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* Self-signed test identity for chain-engine tests (CN=tlspoc.local,
  * RSA-2048, validity 2026-2036); originated from the TLS PoC fixtures. */
 #ifndef TLSPOC_SELFSIGNED_PEM_H

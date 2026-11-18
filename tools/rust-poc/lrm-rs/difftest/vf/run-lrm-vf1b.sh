@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # LRM-RS Driver-Verifier Stage 1b differential: the real ntdrvmgmt.c verifier APIs (compiled
 # UNMODIFIED against the host <ntoskrnl.h> stub) vs the Rust (lrm_vf_*).
 #   NTDRVMGMT_C  path to ntdrvmgmt.c (default: vendored dw/ntdrvmgmt.c, pinned 5f5f92ed47a)

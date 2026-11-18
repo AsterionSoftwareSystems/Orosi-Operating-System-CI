@@ -1,6 +1,7 @@
 /*
  * PROJECT:         ReactOS api tests
- * LICENSE:         GPLv2+ - See COPYING in the top level directory
+ * LICENSE:         GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PURPOSE:         A hosts line added for a name that is already in the DNS cache wins at once,
  *                  for DnsQuery_W and for getaddrinfo, without any network
  *

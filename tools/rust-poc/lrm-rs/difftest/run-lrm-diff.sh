@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # LRM-RS differential: the C special-pool engine (special.c) vs the Rust engine, same contract.
 #   SPECIAL_C   path to special.c (default: the vendored dw/special/special.c)
 #   SPECIAL_H   path to poolspecial.h (default: the vendored dw/include/poolspecial.h)

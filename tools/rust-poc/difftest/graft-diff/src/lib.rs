@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! Host differential wrapper: compiles the kernel validator source unchanged.
 //!
 //! This crate exists only so the C++ differential harness can link the IO-3

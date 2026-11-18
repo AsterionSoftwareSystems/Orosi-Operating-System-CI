@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # Local R1c differential: Rust decode_mapping_pairs vs model.c, over a generator + edges.
 # Stages the crate outside the kernel-target .cargo config (host triple, prebuilt core).
 #   ITERS fuzz iterations (default 2000000)

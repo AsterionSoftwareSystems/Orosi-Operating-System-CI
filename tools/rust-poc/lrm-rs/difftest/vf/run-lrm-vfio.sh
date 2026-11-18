@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # LRM-RS Driver-Verifier Stage 3 (I/O manager) differential: the real vfio.c (hard + soft I/O rules,
 # the pended IRP tracker and the VfIrpUntrackSkipped guard, compiled UNMODIFIED against the host
 # <ntoskrnl.h> stub, reached via the exported VfIoThunks[] replacement wrappers) vs the Rust

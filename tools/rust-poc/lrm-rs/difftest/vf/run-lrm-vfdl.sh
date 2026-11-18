@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # LRM-RS Driver-Verifier Stage 4 (deadlock / lock-order) differential: the real vfdeadlock.c lock
 # engine (compiled UNMODIFIED against the host <ntoskrnl.h> stub, driven through the exported lock
 # hooks VfLockAcquiring/Acquired/Releasing + VfForgetLocksInRange) vs the Rust severity decision

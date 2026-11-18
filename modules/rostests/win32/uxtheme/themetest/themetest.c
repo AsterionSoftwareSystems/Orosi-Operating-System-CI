@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT tests
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     themetest: one window, every part and state of the common controls drawn through the public uxtheme API
  *              (DrawThemeBackground, DrawThemeText, GetThemePartSize), a label per cell, a screenshot to a BMP file and
  *              a CSV of the part sizes, for the side-by-side comparison LiberNT vs Windows (owner order 2026-11-15);

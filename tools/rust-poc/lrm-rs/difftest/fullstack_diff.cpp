@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* LRM-RS FULL-STACK differential: the real ntspecial.c orchestration (MmAllocateSpecialPool /
  * MmFreeSpecialPool, compiled UNMODIFIED against a minimal faithful stub header tree + the real
  * special.c engine) vs the Rust orchestration (lrm_mm_allocate_special_pool /

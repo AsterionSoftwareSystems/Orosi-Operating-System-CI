@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! LRM-RS — special-pool orchestration layer (on top of the engine in `lib.rs`).
 //!
 //! Clean-room Rust of the NT special-pool glue contract (Dwight's `nvs/nt/ntspecial.c`, observed

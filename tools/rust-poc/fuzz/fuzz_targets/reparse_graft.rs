@@ -1,4 +1,6 @@
 #![no_main]
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! Differential libFuzzer target for the IO-3 mount-point validator.
 //!
 //! Exercises the EXACT kernel validator source (`src/reparse_graft.rs`, via `#[path]`) and

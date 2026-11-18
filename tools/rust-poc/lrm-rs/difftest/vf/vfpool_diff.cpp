@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* LRM-RS Driver-Verifier Stage 5 FULL-STACK differential: the real vfpool.c (compiled UNMODIFIED
  * against a host <ntoskrnl.h> stub, over mock pool/Mm/Ke services) vs the Rust decisions + tracker
  * (lrm_vf_*). Drives, through the kernel's own call paths:

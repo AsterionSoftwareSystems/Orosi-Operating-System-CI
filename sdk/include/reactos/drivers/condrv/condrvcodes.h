@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT console driver
- * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Console control codes, shared by the driver and its user-mode clients
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

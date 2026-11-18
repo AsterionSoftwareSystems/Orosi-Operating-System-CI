@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 """qmp-key.py PORT QCODE...  - press a key chord as ORDERED QMP input-send-event: each key down in the order
 given (modifier first), then every key up in reverse order, like a real keyboard. QMP send-key presses all keys
 at once, which some guest paths (terminal.exe Alt+F4) ignore. Example: qmp-key.py 5950 alt f4

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! Leeway experimental Rust kernel-mode PoC (lnrspoc.sys backing staticlib).
 //!
 //! v1 (owner-approved 2026-11-12): no_std, no heap, no locks. A single C-ABI validator

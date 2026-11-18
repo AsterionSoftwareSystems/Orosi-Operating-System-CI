@@ -1,6 +1,7 @@
 /*
  * PROJECT:     shell32
- * LICENSE:     LGPL-2.1+ (https://spdx.org/licenses/LGPL-2.1+)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PURPOSE:     Control Panel category view (home page, category pages, icon views)
  *
  * The data model is the documented one: categories 1-9 of System.ControlPanel.Category

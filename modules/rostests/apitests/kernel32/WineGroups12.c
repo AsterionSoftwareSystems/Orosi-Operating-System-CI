@@ -1,6 +1,7 @@
 /*
  * PROJECT:     ReactOS API tests
- * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PURPOSE:     Baseline for the volume/sync/memory groups of kernelbase (Tramo D, G1-G2)
  *
  * These tests pin the documented behavior of exports whose body also exists in

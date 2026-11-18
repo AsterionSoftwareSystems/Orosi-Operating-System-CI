@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* Host stand-in for nvs/pool/ex/expool.h, for the LRM-RS FULL-STACK differential only.
  * The real expool.h pulls in poolheap.h/pooltrack.h/poolback.h and a large EX_POOL_STATE; this
  * subset reproduces ONLY what ntspecial.c uses, verbatim where it matters (EX_POOL_* macros +

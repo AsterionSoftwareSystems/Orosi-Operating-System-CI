@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT Task Scheduler client
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     IRunningTask and IRunningTaskCollection over the Schedule service
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

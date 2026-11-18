@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* Independent C reference oracle for the IO-3 mount-point validator.
  *
  * Deliberately plain, struct-free, byte-level, written independently of the Rust, encoding

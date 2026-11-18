@@ -1,4 +1,6 @@
 #![no_main]
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! Differential libFuzzer target for the LRM-RS mm-orchestration free-time CLASSIFIER.
 //!
 //! `lrm_mm_free_classify` decides, on a special-pool free, whether to bug-check and with which

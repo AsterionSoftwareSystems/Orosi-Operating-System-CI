@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # mon.py NAME CMD...   send HMP commands to a VM started by run-vm.sh (monitor on 127.0.0.1:<vm/NAME/monitor.port>)
 #   python3 mon.py creed-p1 "screendump E:/LiberNT/results/x.ppm"   (then: magick x.ppm x.png)
 #   python3 mon.py creed-p1 "sendkey ctrl-alt-delete"

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* Host stand-in for nvs/pool/include/poolenv.h, for the LRM-RS differential only (not kernel).
  * Provides exactly what special.c + poolspecial.h use on the host. Our test support file. */
 #pragma once

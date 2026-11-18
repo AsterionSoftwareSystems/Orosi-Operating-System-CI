@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* LRM-RS differential: Dwight's C special-pool engine vs the Rust engine, same contract.
  * Compares PoolSpecialSelect / PoolSpecialPlace / (Prepare+Owns+Check) on reused t_special.c
  * cases + a deterministic fuzz, including cross-engine pattern agreement and the EXACT corrupt

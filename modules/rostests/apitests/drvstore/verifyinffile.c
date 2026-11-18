@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /*
  * PROJECT:     LiberNT API tests
  * PURPOSE:     Tests for SetupVerifyInfFileW over the M6 verification

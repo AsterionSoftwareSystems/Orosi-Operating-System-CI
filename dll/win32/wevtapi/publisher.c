@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT wevtapi
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Publisher metadata and message formatting for classic event sources
  * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
  */

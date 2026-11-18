@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT API tests
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     UAC token information classes of the current process token
  *              (UAC-PLAN.md section 5; P0 baseline, UAC off)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software

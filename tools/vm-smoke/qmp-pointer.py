@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 """qmp-pointer.py PORT WIDTH HEIGHT ACTION X Y   - drive the guest's absolute USB tablet through QMP.
 
 ACTION is move | steps | near | click | dclick | down | up. steps = ~10 small moves 60 ms apart

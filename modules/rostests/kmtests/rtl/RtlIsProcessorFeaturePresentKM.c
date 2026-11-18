@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT kernel-mode tests
- * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Test for the kernel export of RtlIsProcessorFeaturePresent
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

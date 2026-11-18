@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! R1c — experimental Rust port of NtfsDecodeMappingPairs, behind the ntfslib host-test
 //! rig's C ABI (`ntfs_decode_impl` / `ntfs_alt_impl`, decode_diff.h).
 //!

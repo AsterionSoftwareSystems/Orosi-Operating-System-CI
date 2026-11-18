@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # libernt-smoke.sh - automated visual smoke test for a LiberNT CI image.
 #
 #   sh tools/vm-smoke/libernt-smoke.sh <image> [name]

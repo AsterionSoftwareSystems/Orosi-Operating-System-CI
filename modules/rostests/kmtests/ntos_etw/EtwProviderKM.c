@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT kernel-mode tests
- * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Kernel ETW providers: enable callbacks, enabled state, delivery
  *              to a file session, and the .etl the session writes
  * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware

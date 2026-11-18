@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! NDK struct bindings with generated size/offset layout assertions (acceptance test 4).
 //!
 //! PROVENANCE: these definitions follow `bindgen`'s output for the ReactOS/LiberNT NDK

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! `SpinLock<T>` as RAII over an NT `KSPIN_LOCK` (v2).
 //!
 //! Owner-approved v2 scope: a `SpinLock<T>` that acquires/releases the NT spin lock with

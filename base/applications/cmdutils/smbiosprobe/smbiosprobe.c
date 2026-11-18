@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /*
  * smbiosprobe - SMBIOS vs WMI probe (LiberNT observability, objective C, local only).
  *

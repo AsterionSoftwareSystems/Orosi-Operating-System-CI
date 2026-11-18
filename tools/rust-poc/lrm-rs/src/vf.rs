@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! LRM-RS — Driver Verifier contract stages (clean-room Rust).
 //!
 //! Clean-room Rust of the Driver-Verifier decision logic that the C enforces on a *verified*

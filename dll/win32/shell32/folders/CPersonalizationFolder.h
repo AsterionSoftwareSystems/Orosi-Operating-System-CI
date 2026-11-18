@@ -1,6 +1,6 @@
 /*
  * PROJECT:     shell32
- * LICENSE:     LGPL-2.1+ (https://spdx.org/licenses/LGPL-2.1+)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Control Panel > Appearance and Personalization > Personalization,
  *              a shell folder shown in the Explorer view pane
  *

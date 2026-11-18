@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # Regenerate the NDK struct bindings in ../src/ndk.rs with bindgen.
 #
 # The checked-in src/ndk.rs is authoritative (hand-verified against the NT x64 ABI) so

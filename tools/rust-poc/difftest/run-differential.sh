@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # D-1: build the IO-3 name-grafting validator (host staticlib, the SAME source as the
 # kernel build) and the differential harness, then run it. Exit 0 iff the C reference and
 # the Rust validator agree on every input AND every status class was produced.

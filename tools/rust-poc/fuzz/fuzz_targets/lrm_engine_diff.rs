@@ -1,4 +1,6 @@
 #![no_main]
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! Differential libFuzzer target for the LRM-RS special-pool ENGINE (R-? fuzz task).
 //!
 //! Drives the SAME NT contract on both engines for a fuzzer-chosen operation and asserts they

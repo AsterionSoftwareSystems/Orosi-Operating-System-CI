@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* Local differential for the R1c mapping-pairs port: the Rust ntfs_alt_impl()->
  * decode_mapping_pairs vs model.c's ntfs_model_impl()->decode_mapping_pairs. For each input
  * both are called with a recording sink; two outcomes are equal when they have the same

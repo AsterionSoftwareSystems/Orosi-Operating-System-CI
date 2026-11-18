@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* C ABI for the Leeway experimental Rust PoC staticlib (leeway_rs_poc).
  * Hand-maintained to match src/lib.rs (cbindgen can regenerate it; the checked-in
  * copy is authoritative). no_std, no allocation, no locking: the exported routine is

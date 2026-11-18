@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # LRM-RS Driver-Verifier Stage 2a differential: the real vfirql.c IRQL rules (compiled UNMODIFIED
 # against the host <ntoskrnl.h> stub, reached via the exported VfIrqlThunks[]) vs the Rust rules.
 #   VFIRQL_C  path to vfirql.c (default: vendored dw/vfirql.c, pinned feat/special-pool 5f5f92ed47a)

@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT kernel-mode tests
- * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Kernel-Mode Test Suite Cc purge coherency test, user-mode part
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

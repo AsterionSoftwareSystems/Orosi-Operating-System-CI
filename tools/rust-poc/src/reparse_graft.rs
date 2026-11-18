@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! R1b — IO-3 mount-point reparse validator (experimental Rust, behind a C ABI).
 //!
 //! The first real lnrspoc payload: an alloc-free, lock-free, panic-free validator over an

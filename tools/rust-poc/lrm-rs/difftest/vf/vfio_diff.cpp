@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* LRM-RS Driver-Verifier Stage 3 FULL-STACK differential: the real vfio.c I/O-manager rules
  * (compiled UNMODIFIED against a host <ntoskrnl.h> stub, over mock Io/Ke/Ex services) vs the Rust
  * decisions (lrm_vfio_*). Drives, through the kernel's own call paths — the exported VfIoThunks[]

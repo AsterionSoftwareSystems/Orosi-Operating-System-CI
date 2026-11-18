@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Test window demonstrating ribbon, command table, theme, and DPI awareness
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PROVENANCE:  sdk/lib/leewayui/LEEWAYUI-PROVENANCE.md

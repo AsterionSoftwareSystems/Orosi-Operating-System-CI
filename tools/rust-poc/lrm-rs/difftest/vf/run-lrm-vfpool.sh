@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # LRM-RS Driver-Verifier Stage 5 differential: the real vfpool.c (pool checks + tracking + leak at
 # unload, compiled UNMODIFIED against the host <ntoskrnl.h> stub, reached via the exported
 # VfPoolThunks[] + VfInitializePoolTracking/VfUntrackPool/VfCheckPoolAtUnload) vs the Rust (lrm_vf_*).

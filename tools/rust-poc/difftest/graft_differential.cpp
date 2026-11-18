@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* D-1 host differential for the IO-3 mount-point validator (the swap-equivalent of
  * Stanley's IopValidateMountPointBuffer at 1d45eab8da4).
  *

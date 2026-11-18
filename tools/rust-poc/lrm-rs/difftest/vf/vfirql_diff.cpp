@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* LRM-RS Driver-Verifier Stage 2a FULL-STACK differential: the real vfirql.c IRQL rules (compiled
  * UNMODIFIED against a minimal <ntoskrnl.h> stub, reached through the exported VfIrqlThunks[] table
  * exactly as the kernel calls them) vs the Rust rules (lrm_vf_*). For every IRQL at each decision

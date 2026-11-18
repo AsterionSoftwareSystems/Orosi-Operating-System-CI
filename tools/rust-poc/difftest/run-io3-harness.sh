@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # Production-equivalence run for the IO-3 mount-point validator: link the SAME Rust source
 # into Stanley's shipped host harness (submodules/host-tests/iomgr) as the production symbol
 # IopValidateMountPointBuffer, and run it against his Oracle() + fixed cases + generator.

@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT api tests
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Task Scheduler 2.0: tasks really run, run state, Run/Stop,
  *              trigger XML round trip, task path validation
  * COPYRIGHT:   Copyright 2026 Leeway Open Software

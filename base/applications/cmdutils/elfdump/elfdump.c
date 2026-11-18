@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT Event Log dump tool
- * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Read a classic event log with OpenEventLog/ReadEventLog and print
  *              every record: number, time, type, event ID, source, computer,
  *              insertion strings and raw data. Used to check what the Event Log

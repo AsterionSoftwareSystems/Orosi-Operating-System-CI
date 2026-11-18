@@ -1,6 +1,6 @@
 /*
  * PROJECT:     ReactOS API tests
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     API-set resolution must not depend on the image's Win32VersionValue (LBI WS-D test T-08)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *

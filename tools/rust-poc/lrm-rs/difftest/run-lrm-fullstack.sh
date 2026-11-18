@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Leeway Open Software
 # LRM-RS FULL-STACK differential: the real ntspecial.c orchestration (over the real special.c
 # engine + a mock MiGuard provider) vs the Rust orchestration (lrm_mm_*), same provider.
 #   NTSPECIAL_C  path to ntspecial.c (default: vendored dw/nt/ntspecial.c)

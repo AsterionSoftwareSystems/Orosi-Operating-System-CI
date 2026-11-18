@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* LRM-RS Driver-Verifier Stage 1b FULL-STACK differential: the real ntdrvmgmt.c verifier APIs
  * (compiled UNMODIFIED against a host <ntoskrnl.h> stub, over mock kernel services) vs the Rust
  * (lrm_vf_*). Drives MmIsDriverVerifying, MmIsVerifierEnabled, MmAddVerifierThunks (validation

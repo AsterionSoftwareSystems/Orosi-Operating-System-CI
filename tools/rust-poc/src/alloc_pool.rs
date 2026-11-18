@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright 2026 Leeway Open Software
 //! Pool-backed `#[global_allocator]` with fallible `try_*` APIs (v2).
 //!
 //! Owner-approved v2 scope: a `#[global_allocator]` backed by the NT nonpaged pool, and

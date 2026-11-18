@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /*
  * PerfOS Provider - System, Memory, Processor performance objects
  * Implements Windows-compatible perflib provider interface

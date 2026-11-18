@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* Host stand-in for nvs/nt/mint.h, for the LRM-RS FULL-STACK differential only (not kernel).
  * Provides exactly the NT types / constants / externs that the real ntspecial.c uses on the host.
  * The real mint.h pulls in <ntoskrnl.h> and the whole MM tree, which cannot build on the host;

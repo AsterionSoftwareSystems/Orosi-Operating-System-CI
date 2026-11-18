@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright 2026 Leeway Open Software */
 /* Test Performance Counter Consumer - Milestone B independent consumer
    Reads HKEY_PERFORMANCE_DATA, decodes every counter (type, size, offset, value) and prints the value
    next to an independent reference collected with other APIs; also measures what a query costs. */

@@ -1,6 +1,7 @@
 /*
  * PROJECT:     ReactOS NTFS library
- * LICENSE:     MIT (https://spdx.org/licenses/MIT)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PURPOSE:     A read that meets a corrupt run list leaves the volume dirty.
  *
  * Windows marks a volume dirty when NTFS raises a corruption status, so the

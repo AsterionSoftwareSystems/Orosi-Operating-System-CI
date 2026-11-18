@@ -1,6 +1,7 @@
 /*
  * PROJECT:     ReactOS NTFS library
- * LICENSE:     MIT (https://spdx.org/licenses/MIT)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PURPOSE:     A size change made with the automatic timestamp fields masked
  *              out leaves LastWriteTime and ChangeTime alone; the same change
  *              with the handle's normal mask moves them.

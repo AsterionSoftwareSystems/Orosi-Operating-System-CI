@@ -2957,6 +2957,89 @@ SepAccessInfoWalkDacl(
 /**
  * @implemented
  */
+static
+VOID
+SepAccessInfoWalkDacl(
+    _In_ PACL Dacl,
+    _In_opt_ PSID_AND_ATTRIBUTES_HASH Hash,
+    _In_ ACCESS_MASK DesiredAccess,
+    _Inout_ PACCESS_MASK RemainingAccess,
+    _Out_ PACCESS_MASK AllowedAccess,
+    _Out_ PACCESS_MASK DeniedAccess,
+    _Out_ PBOOLEAN HardDeny)
+{
+    ULONG AceIndex;
+    PVOID Ace;
+
+    *AllowedAccess = 0;
+    *DeniedAccess = 0;
+    *HardDeny = FALSE;
+
+    for (AceIndex = 0; AceIndex < Dacl->AceCount; AceIndex++)
+    {
+        PACE_HEADER AceHeader;
+        PSID AceSid;
+        ACCESS_MASK Mask;
+        BOOLEAN IsDeny;
+
+        if (!NT_SUCCESS(RtlGetAce(Dacl, AceIndex, &Ace)))
+            break;
+        AceHeader = (PACE_HEADER)Ace;
+
+        if (AceHeader->AceFlags & INHERIT_ONLY_ACE)
+            continue;
+
+        switch (AceHeader->AceType)
+        {
+            case ACCESS_DENIED_ACE_TYPE:
+            case ACCESS_DENIED_CALLBACK_ACE_TYPE:
+                Mask = ((PACCESS_DENIED_ACE)Ace)->Mask;
+                AceSid = (PSID)&((PACCESS_DENIED_ACE)Ace)->SidStart;
+                IsDeny = TRUE;
+                break;
+            case ACCESS_DENIED_OBJECT_ACE_TYPE:
+            case ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE:
+                Mask = ((PACCESS_DENIED_OBJECT_ACE)Ace)->Mask;
+                AceSid = (PSID)&((PACCESS_DENIED_OBJECT_ACE)Ace)->SidStart;
+                IsDeny = TRUE;
+                break;
+            case ACCESS_ALLOWED_ACE_TYPE:
+            case ACCESS_ALLOWED_CALLBACK_ACE_TYPE:
+                Mask = ((PACCESS_ALLOWED_ACE)Ace)->Mask;
+                AceSid = (PSID)&((PACCESS_ALLOWED_ACE)Ace)->SidStart;
+                IsDeny = FALSE;
+                break;
+            case ACCESS_ALLOWED_OBJECT_ACE_TYPE:
+            case ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE:
+                Mask = ((PACCESS_ALLOWED_OBJECT_ACE)Ace)->Mask;
+                AceSid = (PSID)&((PACCESS_ALLOWED_OBJECT_ACE)Ace)->SidStart;
+                IsDeny = FALSE;
+                break;
+            default:
+                continue;
+        }
+
+        if (!SepSidInAccessInfoHash(Hash, AceSid))
+            continue;
+
+        if (IsDeny)
+        {
+            if (DesiredAccess & MAXIMUM_ALLOWED)
+                *DeniedAccess |= (Mask & ~MAXIMUM_ALLOWED);
+            else if (Mask & *RemainingAccess)
+                *HardDeny = TRUE;
+        }
+        else
+        {
+            *AllowedAccess |= Mask;
+            *RemainingAccess &= ~Mask;
+        }
+    }
+}
+
+/**
+ * @implemented
+ */
 BOOLEAN
 NTAPI
 SeAccessCheckFromState(

@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Theme skeleton implementation for light/dark/high-contrast
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PROVENANCE:  sdk/lib/leewayui/LEEWAYUI-PROVENANCE.md

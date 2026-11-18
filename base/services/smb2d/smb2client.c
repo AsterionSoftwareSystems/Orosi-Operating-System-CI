@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT SMB2 client
- * LICENSE:     MIT (https://spdx.org/licenses/MIT)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     SMB2 client engine over TCP/445 (MS-SMB2), NTLM authentication through SSPI
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *

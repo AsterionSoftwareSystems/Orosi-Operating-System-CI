@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT SMB2 client
- * LICENSE:     MIT (https://spdx.org/licenses/MIT)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Portable crypto for SMB 3: SHA-512, AES-128, AES-CMAC, AES-GCM, AES-CCM, SP800-108 key derivation
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

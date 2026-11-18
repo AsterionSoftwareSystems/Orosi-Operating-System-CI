@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT SMB2 client
- * LICENSE:     MIT (https://spdx.org/licenses/MIT)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     SHA-256 (FIPS 180-4) and HMAC-SHA256 (RFC 2104) for SMB 2.x message signing
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

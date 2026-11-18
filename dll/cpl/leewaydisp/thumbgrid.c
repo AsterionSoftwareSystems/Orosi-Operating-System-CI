@@ -1,6 +1,6 @@
 /*
  * PROJECT:     Leeway Display & Personalization
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Grouped thumbnail grid control (theme gallery, wallpaper picker)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

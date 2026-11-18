@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LiberNT uxtheme
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Version-4 style adapter over the Theme Loader 4 core (I1b, docs/design/I1B-V4-PATH.md in TL4)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *

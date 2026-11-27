@@ -28,7 +28,7 @@ list(APPEND SOURCE
     testlist.c)
 
 add_executable(uxtheme_apitest ${SOURCE})
-target_link_libraries(uxtheme_apitest wine ${PSEH_LIB})
+target_link_libraries(uxtheme_apitest ${PSEH_LIB})
 set_module_type(uxtheme_apitest win32cui)
 add_importlibs(uxtheme_apitest uxtheme comctl32 user32 gdi32 msvcrt kernel32 ntdll)
 add_importlibs(uxtheme_apitest uxtheme comctl32 user32 gdi32 advapi32 msvcrt kernel32)

@@ -20,7 +20,7 @@ endif()
 # not a global skip.
 set(ROSTESTS_MSVC_EXCLUDED "")
 if(MSVC)
-    list(APPEND ROSTESTS_MSVC_EXCLUDED acpi lntdrv uxtheme)
+    list(APPEND ROSTESTS_MSVC_EXCLUDED acpi uxtheme)
 endif()
 
 add_subdirectory(apitests)

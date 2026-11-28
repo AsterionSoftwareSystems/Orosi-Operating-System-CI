@@ -858,20 +858,18 @@ public:
     END_MSG_MAP()
 };
 
-/* A Start menu host: one implementation per StartMenuStyle, chosen once by the tray
-   (CreateStartMenuHost). The classic band (style 7) is the IMenuPopup object instead. */
-typedef struct _START_MENU_HOST
-{
-    HRESULT (*Create)(IN ITrayWindow *Tray, IN HWND hwndTray);
-    HRESULT (*Popup)(IN const RECT *prcStartBtn, IN UINT uPosition);
-    VOID (*Hide)(VOID);
-    BOOL (*IsVisible)(VOID);
-    VOID (*Destroy)(VOID);
-} START_MENU_HOST;
-
+/* The Start menu hosts (START_MENU_HOST in precomp.h), one per StartMenuStyle */
 static const START_MENU_HOST g_StartMenu2Host =
 {
-    StartMenu2_Create, StartMenu2_Popup, StartMenu2_Hide, StartMenu2_IsVisible, StartMenu2_Destroy
+    StartMenu2_Create, StartMenu2_Popup, StartMenu2_Hide, StartMenu2_IsVisible, StartMenu2_Destroy,
+    NULL, NULL, NULL, NULL
+};
+
+static const START_MENU_HOST g_ClassicStartMenuHost =
+{
+    ClassicStartMenu_Create, ClassicStartMenu_Popup, ClassicStartMenu_Hide, ClassicStartMenu_IsVisible,
+    ClassicStartMenu_Destroy, ClassicStartMenu_SettingsChanged, ClassicStartMenu_RefreshSettings,
+    ClassicStartMenu_TranslateMenuMessage, ClassicStartMenu_IsMenuMessage
 };
 
 
@@ -888,8 +886,6 @@ class CTrayWindow :
     CStartButton m_StartButton;
     CTrayShowDesktopButton* m_pShowDesktopButton;
 
-    CComPtr<IMenuBand>  m_StartMenuBand;
-    CComPtr<IMenuPopup> m_StartMenuPopup;
     const START_MENU_HOST *m_StartMenuHost;
     DWORD m_dwStartMenuStyle;
 
@@ -1045,8 +1041,8 @@ public:
 
     void RefreshStartMenuSettings()
     {
-        if (m_StartMenuPopup)
-            IUnknown_Exec(m_StartMenuPopup, CLSID_MenuBand, 0x10000000, 0, NULL, NULL);
+        if (m_StartMenuHost && m_StartMenuHost->RefreshSettings)
+            m_StartMenuHost->RefreshSettings();
     }
 
     LRESULT DoExitWindows()
@@ -1331,12 +1327,9 @@ public:
         switch (m_dwStartMenuStyle)
         {
             case 7:
-            {
-                HBITMAP hbmBanner = LoadBitmapW(hExplorerInstance, MAKEINTRESOURCEW(IDB_STARTMENU));
-                m_StartMenuPopup = CreateStartMenu(this, &m_StartMenuBand, hbmBanner,
-                                                   g_TaskbarSettings.sr.SmSmallIcons);
+                m_StartMenuHost = &g_ClassicStartMenuHost;
+                m_StartMenuHost->Create(this, m_hWnd);
                 return;
-            }
             case 1:
                 /* Until the Windows 11 host lands (phase 2) style 1 shows the Orosi menu */
                 WARN("StartMenuStyle 1 (Windows 11) is not built yet, using the Orosi menu\n");
@@ -1351,11 +1344,6 @@ public:
     VOID DestroyStartMenuHost()
     {
         HideStartMenu();
-        if (m_StartMenuPopup)
-        {
-            m_StartMenuPopup.Release();
-            m_StartMenuBand.Release();
-        }
         if (m_StartMenuHost)
         {
             m_StartMenuHost->Destroy();
@@ -1365,10 +1353,13 @@ public:
 
     VOID HideStartMenu()
     {
-        if (m_StartMenuPopup)
-            m_StartMenuPopup->OnSelect(MPOS_CANCELLEVEL);
-        else if (m_StartMenuHost)
+        if (m_StartMenuHost)
             m_StartMenuHost->Hide();
+    }
+
+    BOOL IsStartMenuMessage(IN MSG *pMsg)
+    {
+        return m_StartMenuHost && m_StartMenuHost->IsMenuMessage && m_StartMenuHost->IsMenuMessage(pMsg);
     }
 
     VOID ShowFolder(INT csidl, BOOL bExplore)
@@ -3005,53 +2996,12 @@ ChangePos:
 
     void PopupStartMenu()
     {
-        if (m_StartMenuPopup == NULL)
+        RECT rcBtn;
+
+        if (m_StartMenuHost && m_StartButton.GetWindowRect(&rcBtn) &&
+            m_StartMenuHost->Popup(&rcBtn, m_Position) == S_OK)
         {
-            RECT rcBtn;
-            if (m_StartMenuHost && m_StartButton.GetWindowRect(&rcBtn) &&
-                m_StartMenuHost->Popup(&rcBtn, m_Position) == S_OK)
-            {
-                m_StartButton.SendMessageW(BM_SETSTATE, TRUE, 0);
-            }
-            return;
-        }
-
-        if (m_StartMenuPopup != NULL)
-        {
-            POINTL pt;
-            RECTL rcExclude;
-            DWORD dwFlags = 0;
-
-            if (m_StartButton.GetWindowRect((RECT*) &rcExclude))
-            {
-                switch (m_Position)
-                {
-                case ABE_BOTTOM:
-                    pt.x = rcExclude.left;
-                    pt.y = rcExclude.top;
-                    dwFlags |= MPPF_TOP;
-                    break;
-                case ABE_TOP:
-                    pt.x = rcExclude.left;
-                    pt.y = rcExclude.bottom;
-                    dwFlags |= MPPF_BOTTOM;
-                    break;
-                case ABE_LEFT:
-                    pt.x = rcExclude.right;
-                    pt.y = rcExclude.top;
-                    dwFlags |= MPPF_RIGHT;
-                    break;
-                case ABE_RIGHT:
-                    pt.x = rcExclude.left;
-                    pt.y = rcExclude.top;
-                    dwFlags |= MPPF_LEFT;
-                    break;
-                }
-
-                m_StartMenuPopup->Popup(&pt, &rcExclude, dwFlags);
-
-                m_StartButton.SendMessageW(BM_SETSTATE, TRUE, 0);
-            }
+            m_StartButton.SendMessageW(BM_SETSTATE, TRUE, 0);
         }
     }
 
@@ -3752,22 +3702,9 @@ ChangePos:
                 DestroyStartMenuHost();
                 CreateStartMenuHost();
             }
-            else if (m_StartMenuPopup)
+            else if (m_StartMenuHost && m_StartMenuHost->SettingsChanged)
             {
-                HideStartMenu();
-
-                HBITMAP hbmBanner = LoadBitmapW(hExplorerInstance, MAKEINTRESOURCEW(IDB_STARTMENU));
-#if 1 // FIXME: Please re-use the start menu
-                /* Re-create the start menu */
-                m_StartMenuBand.Release();
-                m_StartMenuPopup = CreateStartMenu(this, &m_StartMenuBand, hbmBanner,
-                                                   g_TaskbarSettings.sr.SmSmallIcons);
-                FIXME("Use UpdateStartMenu\n");
-#else
-                // Update the start menu
-                UpdateStartMenu(m_StartMenuPopup, hbmBanner, g_TaskbarSettings.sr.SmSmallIcons, TRUE);
-                HandleCommand(TRAYCMD_RELOAD_STARTMENUCFG);
-#endif
+                m_StartMenuHost->SettingsChanged();
             }
         }
 
@@ -4407,21 +4344,7 @@ HandleTrayContextMenu:
 
     LRESULT OnOpenStartMenu(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
-        if (m_StartMenuPopup == NULL)
-        {
-            if (m_StartMenuHost && m_StartMenuHost->IsVisible())
-                HideStartMenu();
-            else
-                PopupStartMenu();
-            return TRUE;
-        }
-
-        HWND hwndStartMenu;
-        HRESULT hr = IUnknown_GetWindow(m_StartMenuPopup, &hwndStartMenu);
-        if (FAILED_UNEXPECTEDLY(hr))
-            return FALSE;
-
-        if (::IsWindowVisible(hwndStartMenu))
+        if (m_StartMenuHost && m_StartMenuHost->IsVisible())
             HideStartMenu();
         else
             PopupStartMenu();
@@ -4852,7 +4775,7 @@ HandleTrayContextMenu:
     DECLARE_WND_CLASS_EX(L"Shell_TrayWnd", CS_DBLCLKS, COLOR_3DFACE)
 
     BEGIN_MSG_MAP(CTrayWindow)
-        if (m_StartMenuBand != NULL)
+        if (m_StartMenuHost && m_StartMenuHost->TranslateMenuMessage)
         {
             MSG Msg;
             LRESULT lRet;
@@ -4862,7 +4785,7 @@ HandleTrayContextMenu:
             Msg.wParam = wParam;
             Msg.lParam = lParam;
 
-            if (m_StartMenuBand->TranslateMenuMessage(&Msg, &lRet) == S_OK)
+            if (m_StartMenuHost->TranslateMenuMessage(&Msg, &lRet))
             {
                 return lRet;
             }
@@ -4940,8 +4863,7 @@ HandleTrayContextMenu:
             if (Msg.message == WM_QUIT)
                 break;
 
-            if (m_StartMenuBand == NULL ||
-                m_StartMenuBand->IsMenuMessage(&Msg) != S_OK)
+            if (!IsStartMenuMessage(&Msg))
             {
                 TranslateMessage(&Msg);
                 DispatchMessage(&Msg);
@@ -4963,8 +4885,7 @@ HandleTrayContextMenu:
             if (!Ret || Ret == -1)
                 break;
 
-            if (m_StartMenuBand == NULL ||
-                m_StartMenuBand->IsMenuMessage(&Msg) != S_OK)
+            if (!IsStartMenuMessage(&Msg))
             {
                 TranslateMessage(&Msg);
                 DispatchMessage(&Msg);

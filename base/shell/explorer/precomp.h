@@ -486,6 +486,32 @@ UpdateStartMenu(IN OUT IMenuPopup *pMenuPopup,
                 IN BOOL bSmallIcons,
                 IN BOOL bRefresh);
 
+/* A Start menu host: one implementation per StartMenuStyle, chosen once by the tray
+   (CreateStartMenuHost). The optional entries are NULL where a host has no such need. */
+typedef struct _START_MENU_HOST
+{
+    HRESULT (*Create)(IN ITrayWindow *Tray, IN HWND hwndTray);
+    HRESULT (*Popup)(IN const RECT *prcStartBtn, IN UINT uPosition);
+    VOID (*Hide)(VOID);
+    BOOL (*IsVisible)(VOID);
+    VOID (*Destroy)(VOID);
+    VOID (*SettingsChanged)(VOID);          /* optional: the taskbar settings were applied */
+    VOID (*RefreshSettings)(VOID);          /* optional: the Start menu settings changed */
+    BOOL (*TranslateMenuMessage)(IN OUT MSG *pMsg, OUT LRESULT *plRet); /* optional: tray message pre-pass */
+    BOOL (*IsMenuMessage)(IN MSG *pMsg);    /* optional: the message belongs to the menu */
+} START_MENU_HOST;
+
+/* The classic band (StartMenuStyle 7) as a host */
+HRESULT ClassicStartMenu_Create(IN ITrayWindow *Tray, IN HWND hwndTray);
+HRESULT ClassicStartMenu_Popup(IN const RECT *prcStartBtn, IN UINT uPosition);
+VOID ClassicStartMenu_Hide(VOID);
+BOOL ClassicStartMenu_IsVisible(VOID);
+VOID ClassicStartMenu_Destroy(VOID);
+VOID ClassicStartMenu_SettingsChanged(VOID);
+VOID ClassicStartMenu_RefreshSettings(VOID);
+BOOL ClassicStartMenu_TranslateMenuMessage(IN OUT MSG *pMsg, OUT LRESULT *plRet);
+BOOL ClassicStartMenu_IsMenuMessage(IN MSG *pMsg);
+
 #include "startmnu2.h"
 #include "trayflyouts.h"
 

@@ -2224,6 +2224,196 @@ done:
 }
 
 
+/*
+ * Shared worker of SamrEnumerateGroups/Users/AliasesInDomain.
+ *
+ * Like Windows, it walks the container's Names values from the context:
+ * a non-zero UserAccountControl returns only the users that have at least
+ * one of its bits; filtered-out entries still advance the context; at
+ * least one entry is returned even when it exceeds the preferred length;
+ * STATUS_MORE_ENTRIES means more entries are left; and an empty result is
+ * a success with no entries.
+ */
+static
+NTSTATUS
+SampEnumerateAccounts(IN PSAM_DB_OBJECT DomainObject,
+                      IN LPCWSTR ContainerName,
+                      IN SAM_DB_OBJECT_TYPE ObjectType,
+                      IN ULONG UserAccountControl,
+                      IN OUT unsigned long *EnumerationContext,
+                      OUT PSAMPR_ENUMERATION_BUFFER *Buffer,
+                      IN unsigned long PreferedMaximumLength,
+                      OUT unsigned long *CountReturned)
+{
+    PSAMPR_ENUMERATION_BUFFER EnumBuffer = NULL;
+    PSAMPR_RID_ENUMERATION Entries = NULL, NewEntries;
+    HANDLE ContainerKeyHandle = NULL;
+    HANDLE NamesKeyHandle = NULL;
+    WCHAR AccountName[MAX_PATH + 1];
+    ULONG EnumIndex;
+    ULONG EnumCount = 0;
+    ULONG Capacity = 0;
+    ULONG RequiredLength = 0;
+    ULONG EntryLength;
+    ULONG NameLength;
+    ULONG DataLength;
+    ULONG Rid;
+    ULONG i;
+    BOOLEAN MoreEntries = FALSE;
+    NTSTATUS Status;
+
+    Status = SampRegOpenKey(DomainObject->KeyHandle,
+                            ContainerName,
+                            KEY_READ,
+                            &ContainerKeyHandle);
+    if (!NT_SUCCESS(Status))
+        goto done;
+
+    Status = SampRegOpenKey(ContainerKeyHandle,
+                            L"Names",
+                            KEY_READ,
+                            &NamesKeyHandle);
+    if (!NT_SUCCESS(Status))
+        goto done;
+
+    for (EnumIndex = *EnumerationContext; ; EnumIndex++)
+    {
+        NameLength = sizeof(AccountName);
+        DataLength = sizeof(ULONG);
+        Status = SampRegEnumerateValue(NamesKeyHandle,
+                                       EnumIndex,
+                                       AccountName,
+                                       &NameLength,
+                                       NULL,
+                                       &Rid,
+                                       &DataLength);
+        if (Status == STATUS_NO_MORE_ENTRIES)
+        {
+            Status = STATUS_SUCCESS;
+            break;
+        }
+        if (!NT_SUCCESS(Status))
+            goto done;
+
+        if (ObjectType == SamDbUserObject && UserAccountControl != 0)
+        {
+            PSAM_DB_OBJECT UserObject;
+            SAM_USER_FIXED_DATA FixedData;
+            WCHAR szRid[9];
+            ULONG Length;
+            ULONG Control = 0;
+
+            _swprintf(szRid, L"%08lX", Rid);
+            Status = SampOpenDbObject(DomainObject,
+                                      L"Users",
+                                      szRid,
+                                      Rid,
+                                      SamDbUserObject,
+                                      0,
+                                      &UserObject);
+            if (!NT_SUCCESS(Status))
+                goto done;
+
+            Length = sizeof(SAM_USER_FIXED_DATA);
+            Status = SampGetObjectAttribute(UserObject,
+                                            L"F",
+                                            NULL,
+                                            &FixedData,
+                                            &Length);
+            if (NT_SUCCESS(Status))
+                Control = SampGetUserAccountControl(UserObject, &FixedData);
+            SampCloseDbObject(UserObject);
+            if (!NT_SUCCESS(Status))
+                goto done;
+
+            if ((Control & UserAccountControl) == 0)
+                continue;
+        }
+
+        EntryLength = NameLength + sizeof(UNICODE_NULL) + sizeof(SAMPR_RID_ENUMERATION);
+        if (EnumCount != 0 && RequiredLength + EntryLength > PreferedMaximumLength)
+        {
+            MoreEntries = TRUE;
+            break;
+        }
+
+        if (EnumCount == Capacity)
+        {
+            Capacity = Capacity ? Capacity * 2 : 16;
+            NewEntries = midl_user_allocate(Capacity * sizeof(SAMPR_RID_ENUMERATION));
+            if (NewEntries == NULL)
+            {
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                goto done;
+            }
+            if (Entries != NULL)
+            {
+                RtlCopyMemory(NewEntries, Entries, EnumCount * sizeof(SAMPR_RID_ENUMERATION));
+                midl_user_free(Entries);
+            }
+            Entries = NewEntries;
+        }
+
+        Entries[EnumCount].RelativeId = Rid;
+        Entries[EnumCount].Name.Length = (USHORT)NameLength;
+        Entries[EnumCount].Name.MaximumLength = (USHORT)(NameLength + sizeof(UNICODE_NULL));
+        Entries[EnumCount].Name.Buffer = midl_user_allocate(NameLength + sizeof(UNICODE_NULL));
+        if (Entries[EnumCount].Name.Buffer == NULL)
+        {
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+            goto done;
+        }
+        RtlCopyMemory(Entries[EnumCount].Name.Buffer, AccountName, NameLength);
+        Entries[EnumCount].Name.Buffer[NameLength / sizeof(WCHAR)] = UNICODE_NULL;
+
+        RequiredLength += EntryLength;
+        EnumCount++;
+    }
+
+    EnumBuffer = midl_user_allocate(sizeof(SAMPR_ENUMERATION_BUFFER));
+    if (EnumBuffer == NULL)
+    {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto done;
+    }
+
+    EnumBuffer->EntriesRead = EnumCount;
+    EnumBuffer->Buffer = Entries;
+    Entries = NULL;
+
+done:
+    if (NT_SUCCESS(Status))
+    {
+        *EnumerationContext = EnumIndex;
+        *Buffer = EnumBuffer;
+        *CountReturned = EnumCount;
+        if (MoreEntries)
+            Status = STATUS_MORE_ENTRIES;
+    }
+    else
+    {
+        if (Entries != NULL)
+        {
+            for (i = 0; i < EnumCount; i++)
+            {
+                if (Entries[i].Name.Buffer != NULL)
+                    midl_user_free(Entries[i].Name.Buffer);
+            }
+            midl_user_free(Entries);
+        }
+
+        *EnumerationContext = 0;
+        *Buffer = NULL;
+        *CountReturned = 0;
+    }
+
+    SampRegCloseKey(&NamesKeyHandle);
+    SampRegCloseKey(&ContainerKeyHandle);
+
+    return Status;
+}
+
+
 /* Function 11 */
 NTSTATUS
 NTAPI
@@ -2233,22 +2423,10 @@ SamrEnumerateGroupsInDomain(IN SAMPR_HANDLE DomainHandle,
                             IN unsigned long PreferedMaximumLength,
                             OUT unsigned long *CountReturned)
 {
-    PSAMPR_ENUMERATION_BUFFER EnumBuffer = NULL;
     PSAM_DB_OBJECT DomainObject;
-    HANDLE GroupsKeyHandle = NULL;
-    HANDLE NamesKeyHandle = NULL;
-    WCHAR GroupName[64];
-    ULONG EnumIndex;
-    ULONG EnumCount = 0;
-    ULONG RequiredLength = 0;
-    ULONG NameLength;
-    ULONG DataLength;
-    ULONG Rid;
-    ULONG i;
-    BOOLEAN MoreEntries = FALSE;
     NTSTATUS Status;
 
-    TRACE("SamrEnumerateUsersInDomain(%p %p %p %lu %p)\n",
+    TRACE("SamrEnumerateGroupsInDomain(%p %p %p %lu %p)\n",
           DomainHandle, EnumerationContext, Buffer,
           PreferedMaximumLength, CountReturned);
 
@@ -2260,171 +2438,23 @@ SamrEnumerateGroupsInDomain(IN SAMPR_HANDLE DomainHandle,
                                   SamDbDomainObject,
                                   DOMAIN_LIST_ACCOUNTS,
                                   &DomainObject);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    Status = SampRegOpenKey(DomainObject->KeyHandle,
-                            L"Groups",
-                            KEY_READ,
-                            &GroupsKeyHandle);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    Status = SampRegOpenKey(GroupsKeyHandle,
-                            L"Names",
-                            KEY_READ,
-                            &NamesKeyHandle);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    TRACE("Part 1\n");
-
-    EnumIndex = *EnumerationContext;
-
-    while (TRUE)
-    {
-        NameLength = 64 * sizeof(WCHAR);
-        Status = SampRegEnumerateValue(NamesKeyHandle,
-                                       EnumIndex,
-                                       GroupName,
-                                       &NameLength,
-                                       NULL,
-                                       NULL,
-                                       NULL);
-        if (!NT_SUCCESS(Status))
-        {
-            if (Status == STATUS_NO_MORE_ENTRIES)
-                Status = STATUS_SUCCESS;
-            break;
-        }
-
-        TRACE("EnumIndex: %lu\n", EnumIndex);
-        TRACE("Group name: %S\n", GroupName);
-        TRACE("Name length: %lu\n", NameLength);
-
-        if ((RequiredLength + NameLength + sizeof(UNICODE_NULL) + sizeof(SAMPR_RID_ENUMERATION)) > PreferedMaximumLength)
-        {
-            MoreEntries = TRUE;
-            break;
-        }
-
-        RequiredLength += (NameLength + sizeof(UNICODE_NULL) + sizeof(SAMPR_RID_ENUMERATION));
-        EnumCount++;
-
-        EnumIndex++;
-    }
-
-    TRACE("EnumCount: %lu\n", EnumCount);
-    TRACE("RequiredLength: %lu\n", RequiredLength);
-
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    EnumBuffer = midl_user_allocate(sizeof(SAMPR_ENUMERATION_BUFFER));
-    if (EnumBuffer == NULL)
-    {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto done;
-    }
-
-    EnumBuffer->EntriesRead = EnumCount;
-    if (EnumCount == 0)
-    {
-        Status = STATUS_NO_MORE_ENTRIES;
-        goto done;
-    }
-
-    EnumBuffer->Buffer = midl_user_allocate(EnumCount * sizeof(SAMPR_RID_ENUMERATION));
-    if (EnumBuffer->Buffer == NULL)
-    {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto done;
-    }
-
-    TRACE("Part 2\n");
-
-    EnumIndex = *EnumerationContext;
-    for (i = 0; i < EnumCount; i++, EnumIndex++)
-    {
-        NameLength = 64 * sizeof(WCHAR);
-        DataLength = sizeof(ULONG);
-        Status = SampRegEnumerateValue(NamesKeyHandle,
-                                       EnumIndex,
-                                       GroupName,
-                                       &NameLength,
-                                       NULL,
-                                       &Rid,
-                                       &DataLength);
-        if (!NT_SUCCESS(Status))
-        {
-            if (Status == STATUS_NO_MORE_ENTRIES)
-                Status = STATUS_SUCCESS;
-            break;
-        }
-
-        TRACE("EnumIndex: %lu\n", EnumIndex);
-        TRACE("Group name: %S\n", GroupName);
-        TRACE("Name length: %lu\n", NameLength);
-        TRACE("RID: %lu\n", Rid);
-
-        EnumBuffer->Buffer[i].RelativeId = Rid;
-
-        EnumBuffer->Buffer[i].Name.Length = (USHORT)NameLength;
-        EnumBuffer->Buffer[i].Name.MaximumLength = (USHORT)(NameLength + sizeof(UNICODE_NULL));
-
-/* FIXME: Disabled because of bugs in widl and rpcrt4 */
-#if 0
-        EnumBuffer->Buffer[i].Name.Buffer = midl_user_allocate(EnumBuffer->Buffer[i].Name.MaximumLength);
-        if (EnumBuffer->Buffer[i].Name.Buffer == NULL)
-        {
-            Status = STATUS_INSUFFICIENT_RESOURCES;
-            goto done;
-        }
-
-        memcpy(EnumBuffer->Buffer[i].Name.Buffer,
-               GroupName,
-               EnumBuffer->Buffer[i].Name.Length);
-#endif
-    }
-
-done:
     if (NT_SUCCESS(Status))
     {
-        *EnumerationContext += EnumCount;
-        *Buffer = EnumBuffer;
-        *CountReturned = EnumCount;
+        Status = SampEnumerateAccounts(DomainObject,
+                                       L"Groups",
+                                       SamDbGroupObject,
+                                       0,
+                                       EnumerationContext,
+                                       Buffer,
+                                       PreferedMaximumLength,
+                                       CountReturned);
     }
     else
     {
         *EnumerationContext = 0;
         *Buffer = NULL;
         *CountReturned = 0;
-
-        if (EnumBuffer != NULL)
-        {
-            if (EnumBuffer->Buffer != NULL)
-            {
-                if (EnumBuffer->EntriesRead != 0)
-                {
-                    for (i = 0; i < EnumBuffer->EntriesRead; i++)
-                    {
-                        if (EnumBuffer->Buffer[i].Name.Buffer != NULL)
-                            midl_user_free(EnumBuffer->Buffer[i].Name.Buffer);
-                    }
-                }
-
-                midl_user_free(EnumBuffer->Buffer);
-            }
-
-            midl_user_free(EnumBuffer);
-        }
     }
-
-    SampRegCloseKey(&NamesKeyHandle);
-    SampRegCloseKey(&GroupsKeyHandle);
-
-    if ((Status == STATUS_SUCCESS) && (MoreEntries != FALSE))
-        Status = STATUS_MORE_ENTRIES;
 
     RtlReleaseResource(&SampResource);
 
@@ -2807,19 +2837,7 @@ SamrEnumerateUsersInDomain(IN SAMPR_HANDLE DomainHandle,
                            IN unsigned long PreferedMaximumLength,
                            OUT unsigned long *CountReturned)
 {
-    PSAMPR_ENUMERATION_BUFFER EnumBuffer = NULL;
     PSAM_DB_OBJECT DomainObject;
-    HANDLE UsersKeyHandle = NULL;
-    HANDLE NamesKeyHandle = NULL;
-    WCHAR UserName[64];
-    ULONG EnumIndex;
-    ULONG EnumCount = 0;
-    ULONG RequiredLength = 0;
-    ULONG NameLength;
-    ULONG DataLength;
-    ULONG Rid;
-    ULONG i;
-    BOOLEAN MoreEntries = FALSE;
     NTSTATUS Status;
 
     TRACE("SamrEnumerateUsersInDomain(%p %p %lx %p %lu %p)\n",
@@ -2834,171 +2852,23 @@ SamrEnumerateUsersInDomain(IN SAMPR_HANDLE DomainHandle,
                                   SamDbDomainObject,
                                   DOMAIN_LIST_ACCOUNTS,
                                   &DomainObject);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    Status = SampRegOpenKey(DomainObject->KeyHandle,
-                            L"Users",
-                            KEY_READ,
-                            &UsersKeyHandle);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    Status = SampRegOpenKey(UsersKeyHandle,
-                            L"Names",
-                            KEY_READ,
-                            &NamesKeyHandle);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    TRACE("Part 1\n");
-
-    EnumIndex = *EnumerationContext;
-
-    while (TRUE)
-    {
-        NameLength = 64 * sizeof(WCHAR);
-        Status = SampRegEnumerateValue(NamesKeyHandle,
-                                       EnumIndex,
-                                       UserName,
-                                       &NameLength,
-                                       NULL,
-                                       NULL,
-                                       NULL);
-        if (!NT_SUCCESS(Status))
-        {
-            if (Status == STATUS_NO_MORE_ENTRIES)
-                Status = STATUS_SUCCESS;
-            break;
-        }
-
-        TRACE("EnumIndex: %lu\n", EnumIndex);
-        TRACE("User name: %S\n", UserName);
-        TRACE("Name length: %lu\n", NameLength);
-
-        if ((RequiredLength + NameLength + sizeof(UNICODE_NULL) + sizeof(SAMPR_RID_ENUMERATION)) > PreferedMaximumLength)
-        {
-            MoreEntries = TRUE;
-            break;
-        }
-
-        RequiredLength += (NameLength + sizeof(UNICODE_NULL) + sizeof(SAMPR_RID_ENUMERATION));
-        EnumCount++;
-
-        EnumIndex++;
-    }
-
-    TRACE("EnumCount: %lu\n", EnumCount);
-    TRACE("RequiredLength: %lu\n", RequiredLength);
-
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    EnumBuffer = midl_user_allocate(sizeof(SAMPR_ENUMERATION_BUFFER));
-    if (EnumBuffer == NULL)
-    {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto done;
-    }
-
-    EnumBuffer->EntriesRead = EnumCount;
-    if (EnumCount == 0)
-    {
-        Status = STATUS_NO_MORE_ENTRIES;
-        goto done;
-    }
-
-    EnumBuffer->Buffer = midl_user_allocate(EnumCount * sizeof(SAMPR_RID_ENUMERATION));
-    if (EnumBuffer->Buffer == NULL)
-    {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto done;
-    }
-
-    TRACE("Part 2\n");
-
-    EnumIndex = *EnumerationContext;
-    for (i = 0; i < EnumCount; i++, EnumIndex++)
-    {
-        NameLength = 64 * sizeof(WCHAR);
-        DataLength = sizeof(ULONG);
-        Status = SampRegEnumerateValue(NamesKeyHandle,
-                                       EnumIndex,
-                                       UserName,
-                                       &NameLength,
-                                       NULL,
-                                       &Rid,
-                                       &DataLength);
-        if (!NT_SUCCESS(Status))
-        {
-            if (Status == STATUS_NO_MORE_ENTRIES)
-                Status = STATUS_SUCCESS;
-            break;
-        }
-
-        TRACE("EnumIndex: %lu\n", EnumIndex);
-        TRACE("User name: %S\n", UserName);
-        TRACE("Name length: %lu\n", NameLength);
-        TRACE("RID: %lu\n", Rid);
-
-        EnumBuffer->Buffer[i].RelativeId = Rid;
-
-        EnumBuffer->Buffer[i].Name.Length = (USHORT)NameLength;
-        EnumBuffer->Buffer[i].Name.MaximumLength = (USHORT)(NameLength + sizeof(UNICODE_NULL));
-
-/* FIXME: Disabled because of bugs in widl and rpcrt4 */
-#if 0
-        EnumBuffer->Buffer[i].Name.Buffer = midl_user_allocate(EnumBuffer->Buffer[i].Name.MaximumLength);
-        if (EnumBuffer->Buffer[i].Name.Buffer == NULL)
-        {
-            Status = STATUS_INSUFFICIENT_RESOURCES;
-            goto done;
-        }
-
-        memcpy(EnumBuffer->Buffer[i].Name.Buffer,
-               UserName,
-               EnumBuffer->Buffer[i].Name.Length);
-#endif
-    }
-
-done:
     if (NT_SUCCESS(Status))
     {
-        *EnumerationContext += EnumCount;
-        *Buffer = EnumBuffer;
-        *CountReturned = EnumCount;
+        Status = SampEnumerateAccounts(DomainObject,
+                                       L"Users",
+                                       SamDbUserObject,
+                                       UserAccountControl,
+                                       EnumerationContext,
+                                       Buffer,
+                                       PreferedMaximumLength,
+                                       CountReturned);
     }
     else
     {
         *EnumerationContext = 0;
         *Buffer = NULL;
         *CountReturned = 0;
-
-        if (EnumBuffer != NULL)
-        {
-            if (EnumBuffer->Buffer != NULL)
-            {
-                if (EnumBuffer->EntriesRead != 0)
-                {
-                    for (i = 0; i < EnumBuffer->EntriesRead; i++)
-                    {
-                        if (EnumBuffer->Buffer[i].Name.Buffer != NULL)
-                            midl_user_free(EnumBuffer->Buffer[i].Name.Buffer);
-                    }
-                }
-
-                midl_user_free(EnumBuffer->Buffer);
-            }
-
-            midl_user_free(EnumBuffer);
-        }
     }
-
-    SampRegCloseKey(&NamesKeyHandle);
-    SampRegCloseKey(&UsersKeyHandle);
-
-    if ((Status == STATUS_SUCCESS) && (MoreEntries != FALSE))
-        Status = STATUS_MORE_ENTRIES;
 
     RtlReleaseResource(&SampResource);
 
@@ -3191,19 +3061,7 @@ SamrEnumerateAliasesInDomain(IN SAMPR_HANDLE DomainHandle,
                              IN unsigned long PreferedMaximumLength,
                              OUT unsigned long *CountReturned)
 {
-    PSAMPR_ENUMERATION_BUFFER EnumBuffer = NULL;
     PSAM_DB_OBJECT DomainObject;
-    HANDLE AliasesKeyHandle = NULL;
-    HANDLE NamesKeyHandle = NULL;
-    WCHAR AliasName[64];
-    ULONG EnumIndex;
-    ULONG EnumCount = 0;
-    ULONG RequiredLength = 0;
-    ULONG NameLength;
-    ULONG DataLength;
-    ULONG Rid;
-    ULONG i;
-    BOOLEAN MoreEntries = FALSE;
     NTSTATUS Status;
 
     TRACE("SamrEnumerateAliasesInDomain(%p %p %p %lu %p)\n",
@@ -3218,171 +3076,23 @@ SamrEnumerateAliasesInDomain(IN SAMPR_HANDLE DomainHandle,
                                   SamDbDomainObject,
                                   DOMAIN_LIST_ACCOUNTS,
                                   &DomainObject);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    Status = SampRegOpenKey(DomainObject->KeyHandle,
-                            L"Aliases",
-                            KEY_READ,
-                            &AliasesKeyHandle);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    Status = SampRegOpenKey(AliasesKeyHandle,
-                            L"Names",
-                            KEY_READ,
-                            &NamesKeyHandle);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    TRACE("Part 1\n");
-
-    EnumIndex = *EnumerationContext;
-
-    while (TRUE)
-    {
-        NameLength = 64 * sizeof(WCHAR);
-        Status = SampRegEnumerateValue(NamesKeyHandle,
-                                       EnumIndex,
-                                       AliasName,
-                                       &NameLength,
-                                       NULL,
-                                       NULL,
-                                       NULL);
-        if (!NT_SUCCESS(Status))
-        {
-            if (Status == STATUS_NO_MORE_ENTRIES)
-                Status = STATUS_SUCCESS;
-            break;
-        }
-
-        TRACE("EnumIndex: %lu\n", EnumIndex);
-        TRACE("Alias name: %S\n", AliasName);
-        TRACE("Name length: %lu\n", NameLength);
-
-        if ((RequiredLength + NameLength + sizeof(UNICODE_NULL) + sizeof(SAMPR_RID_ENUMERATION)) > PreferedMaximumLength)
-        {
-            MoreEntries = TRUE;
-            break;
-        }
-
-        RequiredLength += (NameLength + sizeof(UNICODE_NULL) + sizeof(SAMPR_RID_ENUMERATION));
-        EnumCount++;
-
-        EnumIndex++;
-    }
-
-    TRACE("EnumCount: %lu\n", EnumCount);
-    TRACE("RequiredLength: %lu\n", RequiredLength);
-
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    EnumBuffer = midl_user_allocate(sizeof(SAMPR_ENUMERATION_BUFFER));
-    if (EnumBuffer == NULL)
-    {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto done;
-    }
-
-    EnumBuffer->EntriesRead = EnumCount;
-    if (EnumCount == 0)
-    {
-        Status = STATUS_NO_MORE_ENTRIES;
-        goto done;
-    }
-
-    EnumBuffer->Buffer = midl_user_allocate(EnumCount * sizeof(SAMPR_RID_ENUMERATION));
-    if (EnumBuffer->Buffer == NULL)
-    {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto done;
-    }
-
-    TRACE("Part 2\n");
-
-    EnumIndex = *EnumerationContext;
-    for (i = 0; i < EnumCount; i++, EnumIndex++)
-    {
-        NameLength = 64 * sizeof(WCHAR);
-        DataLength = sizeof(ULONG);
-        Status = SampRegEnumerateValue(NamesKeyHandle,
-                                       EnumIndex,
-                                       AliasName,
-                                       &NameLength,
-                                       NULL,
-                                       &Rid,
-                                       &DataLength);
-        if (!NT_SUCCESS(Status))
-        {
-            if (Status == STATUS_NO_MORE_ENTRIES)
-                Status = STATUS_SUCCESS;
-            break;
-        }
-
-        TRACE("EnumIndex: %lu\n", EnumIndex);
-        TRACE("Alias name: %S\n", AliasName);
-        TRACE("Name length: %lu\n", NameLength);
-        TRACE("RID: %lu\n", Rid);
-
-        EnumBuffer->Buffer[i].RelativeId = Rid;
-
-        EnumBuffer->Buffer[i].Name.Length = (USHORT)NameLength;
-        EnumBuffer->Buffer[i].Name.MaximumLength = (USHORT)(NameLength + sizeof(UNICODE_NULL));
-
-/* FIXME: Disabled because of bugs in widl and rpcrt4 */
-#if 0
-        EnumBuffer->Buffer[i].Name.Buffer = midl_user_allocate(EnumBuffer->Buffer[i].Name.MaximumLength);
-        if (EnumBuffer->Buffer[i].Name.Buffer == NULL)
-        {
-            Status = STATUS_INSUFFICIENT_RESOURCES;
-            goto done;
-        }
-
-        memcpy(EnumBuffer->Buffer[i].Name.Buffer,
-               AliasName,
-               EnumBuffer->Buffer[i].Name.Length);
-#endif
-    }
-
-done:
     if (NT_SUCCESS(Status))
     {
-        *EnumerationContext += EnumCount;
-        *Buffer = EnumBuffer;
-        *CountReturned = EnumCount;
+        Status = SampEnumerateAccounts(DomainObject,
+                                       L"Aliases",
+                                       SamDbAliasObject,
+                                       0,
+                                       EnumerationContext,
+                                       Buffer,
+                                       PreferedMaximumLength,
+                                       CountReturned);
     }
     else
     {
         *EnumerationContext = 0;
         *Buffer = NULL;
         *CountReturned = 0;
-
-        if (EnumBuffer != NULL)
-        {
-            if (EnumBuffer->Buffer != NULL)
-            {
-                if (EnumBuffer->EntriesRead != 0)
-                {
-                    for (i = 0; i < EnumBuffer->EntriesRead; i++)
-                    {
-                        if (EnumBuffer->Buffer[i].Name.Buffer != NULL)
-                            midl_user_free(EnumBuffer->Buffer[i].Name.Buffer);
-                    }
-                }
-
-                midl_user_free(EnumBuffer->Buffer);
-            }
-
-            midl_user_free(EnumBuffer);
-        }
     }
-
-    SampRegCloseKey(&NamesKeyHandle);
-    SampRegCloseKey(&AliasesKeyHandle);
-
-    if ((Status == STATUS_SUCCESS) && (MoreEntries != FALSE))
-        Status = STATUS_MORE_ENTRIES;
 
     RtlReleaseResource(&SampResource);
 

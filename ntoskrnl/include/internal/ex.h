@@ -601,6 +601,14 @@ ExCreateHandle(
     IN PHANDLE_TABLE_ENTRY HandleTableEntry
 );
 
+HANDLE
+NTAPI
+ExCreateLockedHandle(
+    IN PHANDLE_TABLE HandleTable,
+    IN PHANDLE_TABLE_ENTRY HandleTableEntry,
+    OUT PHANDLE_TABLE_ENTRY *LockedEntry
+);
+
 VOID
 NTAPI
 ExDestroyHandleTable(

@@ -836,13 +836,9 @@ VOID
 FreeGroupEnumPage(
     _In_ PGROUP_ENUM_CONTEXT EnumContext)
 {
-    ULONG i;
-
+    /* One block from SAM: the names live inside it */
     if (EnumContext->Buffer != NULL)
     {
-        for (i = 0; i < EnumContext->Returned; i++)
-            SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-
         SamFreeMemory(EnumContext->Buffer);
         EnumContext->Buffer = NULL;
     }

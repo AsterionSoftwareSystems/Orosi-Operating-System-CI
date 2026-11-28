@@ -163,7 +163,7 @@ KiServiceExit(IN PKTRAP_FRAME TrapFrame,
     KeGetCurrentThread()->PreviousMode = (CCHAR)TrapFrame->PreviousPreviousMode;
 
     /* Check for user mode exit */
-    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
+    if (KiUserTrap(TrapFrame))
     {
         /* Check if we were single stepping */
         if (TrapFrame->EFlags & EFLAGS_TF)
@@ -689,7 +689,7 @@ KiTrap06Handler(IN PKTRAP_FRAME TrapFrame)
     _enable();
 
     /* Check for user trap */
-    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
+    if (KiUserTrap(TrapFrame))
     {
         /* FIXME: Use SEH */
 
@@ -1003,7 +1003,7 @@ KiTrap0DHandler(IN PKTRAP_FRAME TrapFrame)
     KiEnterTrap(TrapFrame);
 
     /* Check for user-mode GPF */
-    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
+    if (KiUserTrap(TrapFrame))
     {
         /* Should not be VDM */
         ASSERT(KiVdmTrap(TrapFrame) == FALSE);
@@ -1636,7 +1636,7 @@ KiRaiseSecurityCheckFailureHandler(IN PKTRAP_FRAME TrapFrame)
     TrapFrame->Eip -= 2;
 
     /* Check if this is a user trap */
-    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
+    if (KiUserTrap(TrapFrame))
     {
         /* Dispatch exception to user mode */
         KiDispatchExceptionFromTrapFrame(STATUS_STACK_BUFFER_OVERRUN,
@@ -1802,7 +1802,7 @@ KiSystemServiceHandler(IN PKTRAP_FRAME TrapFrame,
     TrapFrame->Dr7 = 0;
 
     /* Check if the frame was from user mode */
-    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
+    if (KiUserTrap(TrapFrame))
     {
         /* Check for active debugging */
         if (KeGetCurrentThread()->Header.ActiveDR7)

@@ -2729,6 +2729,7 @@ KdChangeOption(IN KD_OPTION Option,
 
     /* Verify parameters */
     if ((InBufferBytes != sizeof(BOOLEAN)) ||
+        (InBuffer == NULL) ||
         (OutBufferBytes != 0) ||
         (OutBuffer != NULL))
     {

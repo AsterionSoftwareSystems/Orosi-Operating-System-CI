@@ -800,6 +800,20 @@ FUNC KiAlignmentFault
     /* We have an error code */
     EnterTrap (TF_HAS_ERROR_CODE OR TF_SAVE_ALL)
 
+    /* Alignment checks only apply to user mode */
+    test word ptr [rbp + KTRAP_FRAME_SegCs], 3
+    jz KiAlignmentFaultFatal
+
+    /* Enable interrupts for user-mode */
+    sti
+
+    /* Dispatch the exception */
+    DispatchException STATUS_DATATYPE_MISALIGNMENT, 0, 0, 0, 0
+
+    /* Return */
+    ExitTrap (TF_SAVE_ALL OR TF_CHECKUSERAPC)
+
+KiAlignmentFaultFatal:
     /* Bugcheck */
     Fatal EXCEPTION_ALIGNMENT_CHECK
 #ifdef _USE_ML

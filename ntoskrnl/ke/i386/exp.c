@@ -989,6 +989,9 @@ DispatchToUser:
                 TrapFrame->SegFs = Ke386SanitizeSeg(KGDT_R3_TEB,  PreviousMode);
                 TrapFrame->SegGs = 0;
 
+                /* The dispatcher runs without the alignment checking the faulting code asked for */
+                TrapFrame->EFlags &= ~EFLAGS_ALIGN_CHECK;
+
                 /* Set EIP to the User-mode Dispatcher */
                 TrapFrame->Eip = (ULONG)KeUserExceptionDispatcher;
 

@@ -179,23 +179,49 @@ ApphelpCacheQueryInfo(
     IO_STATUS_BLOCK IoStatusBlock;
     FILE_BASIC_INFORMATION FileBasic;
     FILE_STANDARD_INFORMATION FileStandard;
+    PFILE_OBJECT FileObject;
+    HANDLE KernelHandle;
     NTSTATUS Status;
 
-    Status = ZwQueryInformationFile(ImageHandle,
-                                    &IoStatusBlock,
-                                    &FileBasic,
-                                    sizeof(FileBasic),
-                                    FileBasicInformation);
+    /* Resolve the handle in the caller's mode, then query through a kernel handle */
+    Status = ObReferenceObjectByHandle(ImageHandle,
+                                       0,
+                                       IoFileObjectType,
+                                       ExGetPreviousMode(),
+                                       (PVOID*)&FileObject,
+                                       NULL);
     if (!NT_SUCCESS(Status))
     {
         return Status;
     }
 
-    Status = ZwQueryInformationFile(ImageHandle,
+    Status = ObOpenObjectByPointer(FileObject,
+                                   OBJ_KERNEL_HANDLE,
+                                   NULL,
+                                   0,
+                                   IoFileObjectType,
+                                   KernelMode,
+                                   &KernelHandle);
+    ObDereferenceObject(FileObject);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    Status = ZwQueryInformationFile(KernelHandle,
                                     &IoStatusBlock,
-                                    &FileStandard,
-                                    sizeof(FileStandard),
-                                    FileStandardInformation);
+                                    &FileBasic,
+                                    sizeof(FileBasic),
+                                    FileBasicInformation);
+    if (NT_SUCCESS(Status))
+    {
+        Status = ZwQueryInformationFile(KernelHandle,
+                                        &IoStatusBlock,
+                                        &FileStandard,
+                                        sizeof(FileStandard),
+                                        FileStandardInformation);
+    }
+    ZwClose(KernelHandle);
     if (NT_SUCCESS(Status))
     {
         Entry->Persistent.DateTime = FileBasic.LastWriteTime;

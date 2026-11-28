@@ -544,7 +544,7 @@ static BOOLEAN
 MiClonePrivatePte(PMI_SYSTEM System, MI_PTE Pte)
 {
     if (MiArchPteIsValid(Pte))
-        return MiArchPteFrame(Pte) >= System->Pfn.FrameCount ||
+        return MiArchPteFrame(Pte) < System->Pfn.FrameCount &&
                !(MI_PFN_FLAGS(&System->Pfn.Pfn[MiArchPteFrame(Pte)]) & MI_PFN_FLAG_PROTOTYPE);
     return MiSoftKind(Pte) == MiSoftTransition || MiSoftKind(Pte) == MiSoftPageFile;
 }

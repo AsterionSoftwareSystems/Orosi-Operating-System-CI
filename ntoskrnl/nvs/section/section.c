@@ -1579,8 +1579,15 @@ MiReleaseViewPageEx(
     if (Clones && MiCloneDeletePage(Space, VirtualAddress, Slot, TableFrame, NewValue))
         return;
 
-    if (!MiArchPteIsValid(Pte) || MiArchPteFrame(Pte) >= System->Pfn.FrameCount ||
-        !(MI_PFN_FLAGS(&System->Pfn.Pfn[MiArchPteFrame(Pte)]) & MI_PFN_FLAG_PROTOTYPE))
+    /* A frame without a PFN entry is device memory: it is only unmapped, never counted or released */
+    if (MiArchPteIsValid(Pte) && MiArchPteFrame(Pte) >= System->Pfn.FrameCount)
+    {
+        MiPtWrite(Space, VirtualAddress, Slot, TableFrame, NewValue);
+        MiTlbInvalidateSpace(Space, VirtualAddress, 1);
+        return;
+    }
+
+    if (!MiArchPteIsValid(Pte) || !(MI_PFN_FLAGS(&System->Pfn.Pfn[MiArchPteFrame(Pte)]) & MI_PFN_FLAG_PROTOTYPE))
     {
         if (Pte == NewValue)
             return;

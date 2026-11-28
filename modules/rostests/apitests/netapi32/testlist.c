@@ -11,6 +11,7 @@
 extern void func_DsRoleGetPrimaryDomainInformation(void);
 extern void func_NetUserDelete(void);
 extern void func_NetLocalGroupAddMembers(void);
+extern void func_NetLocalGroupEnum(void);
 extern void func_NetUserEnum(void);
 extern void func_NetUserGetLocalGroups(void);
 extern void func_NetUserModals(void);
@@ -22,6 +23,7 @@ const struct test winetest_testlist[] =
     { "DsRoleGetPrimaryDomainInformation", func_DsRoleGetPrimaryDomainInformation },
     { "NetUserDelete", func_NetUserDelete },
     { "NetLocalGroupAddMembers", func_NetLocalGroupAddMembers },
+    { "NetLocalGroupEnum", func_NetLocalGroupEnum },
     { "NetUserEnum", func_NetUserEnum },
     { "NetUserGetLocalGroups", func_NetUserGetLocalGroups },
     { "NetUserModals", func_NetUserModals },

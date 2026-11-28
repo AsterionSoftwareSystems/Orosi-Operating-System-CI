@@ -36,7 +36,6 @@
 #endif
 #endif
 
-extern LIST_ENTRY g_EnumContextListHead;
 extern CRITICAL_SECTION g_EnumContextListLock;
 
 ULONG
@@ -112,5 +111,31 @@ NetpNtStatusToApiStatus(
 
 BOOL
 NETAPI_IsLocalComputer(LMCSTR ServerName);
+
+
+/* utils.c: enumeration helpers shared by the Net*Enum functions */
+extern LIST_ENTRY g_NetpEnumHandleListHead;
+
+NET_API_STATUS
+NetpRegisterEnumContext(
+    _In_ PVOID Context,
+    _Out_ PULONG Handle);
+
+PVOID
+NetpLookupEnumContext(
+    _In_ ULONG Handle);
+
+VOID
+NetpUnregisterEnumContext(
+    _In_ ULONG Handle);
+
+NET_API_STATUS
+NetpPackInfoBuffers(
+    _In_ ULONG StructSize,
+    _In_reads_(PointerCount) const ULONG *Pointers,
+    _In_ ULONG PointerCount,
+    _In_reads_(Count) LPVOID *Buffers,
+    _In_ ULONG Count,
+    _Out_ LPVOID *Packed);
 
 #endif /* __WINE_NETAPI32_H__ */

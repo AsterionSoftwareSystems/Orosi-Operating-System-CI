@@ -257,7 +257,10 @@ NtfsFastIoQueryOpen(
     _Out_ PFILE_NETWORK_OPEN_INFORMATION NetworkInformation,
     _In_ PDEVICE_OBJECT DeviceObject)
 {
-    return NtfsQueryOpen(DeviceObject, Irp, NetworkInformation);
+    DBG_UNREFERENCED_PARAMETER(Irp);
+    DBG_UNREFERENCED_PARAMETER(NetworkInformation);
+    DBG_UNREFERENCED_PARAMETER(DeviceObject);
+    return FALSE;
 }
 
 BOOLEAN

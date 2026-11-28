@@ -2312,7 +2312,12 @@ SampEnumerateAccounts(IN PSAM_DB_OBJECT DomainObject,
                                       0,
                                       &UserObject);
             if (!NT_SUCCESS(Status))
-                goto done;
+            {
+                /* A name without a readable account does not stop the enumeration */
+                WARN("User %S (RID %lu) cannot be opened: 0x%08lx\n", AccountName, Rid, Status);
+                Status = STATUS_SUCCESS;
+                continue;
+            }
 
             Length = sizeof(SAM_USER_FIXED_DATA);
             Status = SampGetObjectAttribute(UserObject,
@@ -2324,7 +2329,11 @@ SampEnumerateAccounts(IN PSAM_DB_OBJECT DomainObject,
                 Control = SampGetUserAccountControl(UserObject, &FixedData);
             SampCloseDbObject(UserObject);
             if (!NT_SUCCESS(Status))
-                goto done;
+            {
+                WARN("User %S (RID %lu) has no readable account data: 0x%08lx\n", AccountName, Rid, Status);
+                Status = STATUS_SUCCESS;
+                continue;
+            }
 
             if ((Control & UserAccountControl) == 0)
                 continue;

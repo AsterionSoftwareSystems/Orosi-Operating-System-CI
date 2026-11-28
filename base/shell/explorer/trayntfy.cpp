@@ -804,8 +804,15 @@ public:
         }
 
         RECT rect;
+        COLORREF crMaterial;
+
         GetClientRect(&rect);
-        if (m_bModern)
+
+        /* With a taskbar material the bar paints its own colour (light or dark), so the
+           tray follows it in every orientation. Only the layout depends on the
+           orientation (ShellIsModernTray): a vertical bar keeps the classic layout but
+           must not paint the style's TrayNotifyVert part, which stays dark in Light mode. */
+        if (m_bModern || ShellGetTaskbarMaterial(&crMaterial))
         {
             DrawThemeParentBackground(m_hWnd, hdc, &rect);
             return TRUE;

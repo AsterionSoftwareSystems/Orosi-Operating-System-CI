@@ -127,6 +127,26 @@ BOOL TaskbarSettings::Load()
     dwRet = SHGetValueW(hkExplorer, L"Advanced", L"MMTaskbarMode", NULL, &dwValue, &cbSize);
     uMMTaskbarMode = (dwRet == ERROR_SUCCESS && dwValue <= 2) ? dwValue : 0;
 
+    /* Start menu host (START-W11-PLAN): the policy twin wins over the user value;
+       only the styles that exist are accepted, anything else is the Orosi menu */
+    dwStartMenuStyle = 0;
+    cbSize = sizeof(dwValue);
+    dwRet = SHGetValueW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+                        L"StartMenuStyle", NULL, &dwValue, &cbSize);
+    if (dwRet != ERROR_SUCCESS)
+    {
+        cbSize = sizeof(dwValue);
+        dwRet = SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+                            L"StartMenuStyle", NULL, &dwValue, &cbSize);
+    }
+    if (dwRet != ERROR_SUCCESS)
+    {
+        cbSize = sizeof(dwValue);
+        dwRet = SHGetValueW(hkExplorer, L"Advanced", L"StartMenuStyle", NULL, &dwValue, &cbSize);
+    }
+    if (dwRet == ERROR_SUCCESS && (dwValue == 0 || dwValue == 1 || dwValue == 7))
+        dwStartMenuStyle = dwValue;
+
     /* A profile written by Windows 10 has StuckRects3; ours has both */
     {
         TW_STUCKRECTS3 sr3;

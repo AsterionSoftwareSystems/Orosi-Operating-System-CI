@@ -12,12 +12,14 @@
 #include <ntsecapi.h>
 #include <ndk/setypes.h>
 #include <credser.h>
+#include <ntsam.h>
 #include <wlui_s.h>
 #include <reactos/desktopready.h>
 
 #define WLHL_READY_MS       2000
 #define WLHL_HOST_EXIT_MS   3000    /* the host leaves on its own after its fade; then it is stopped */
 #define WLHL_SWITCH_CAP_S   600     /* upper bound for DelayedDesktopSwitchTimeout */
+#define WLHL_SHOWN_MS       1500    /* how long a switch waits for the host to paint its screen */
 #define WLHL_LOCK_READY_MS  2000    /* default for HKLM Winlogon\LockReadyTimeoutMs (P2) */
 #define WLHL_CPUS_LOGON             1   /* CPUS_LOGON */
 #define WLHL_CPUS_UNLOCK            2   /* CPUS_UNLOCK_WORKSTATION */
@@ -62,6 +64,7 @@ static BOOL g_SubmitBusy;               /* a submit is between the gate and the 
 static DWORD g_ChangeFor;               /* scenario a forced password change resumes; 0 = no change page */
 static BOOL g_LsaBroken;                /* the last logged-out SAS could not reach the LSA */
 static HANDLE g_SwitchEvent;            /* ShellDesktopSwitchEvent of the logon in progress */
+static DWORD g_StatusSequence;          /* the last status command; a switch waits for its paint */
 static HANDLE g_ShellProcess;           /* first Userinit process of the logon in progress */
 static HWND g_TerminalDialog;           /* the N4 dialog, while it stands (owned by its own thread) */
 static HANDLE g_TerminalThread;         /* the thread that pumps that dialog */
@@ -107,6 +110,15 @@ WlHlConnectLsa(VOID)
     return TRUE;
 }
 
+/* The LSA connection itself failed (not the credentials): the port is gone or no longer answers. */
+static BOOL
+WlHlLsaTransportFailed(
+    _In_ NTSTATUS Status)
+{
+    return Status == STATUS_PORT_DISCONNECTED || Status == STATUS_PORT_CLOSED ||
+           Status == STATUS_INVALID_HANDLE || Status == STATUS_INVALID_PORT_HANDLE;
+}
+
 static const GUID WlHlPasswordProvider =
     { 0x60b78e88, 0xead8, 0x445c, { 0x9c, 0xfd, 0x0b, 0x87, 0xf7, 0x4e, 0xa6, 0xcd } };
 
@@ -136,7 +148,7 @@ WlHlCopyString(
     _Out_writes_(Chars) PWSTR Dest,
     _In_ SIZE_T Chars)
 {
-    SIZE_T Count = Source->Length / sizeof(WCHAR);
+    SIZE_T Count = Source->Buffer != NULL ? Source->Length / sizeof(WCHAR) : 0;
     if (Count >= Chars)
         Count = Chars - 1;
     CopyMemory(Dest, Source->Buffer, Count * sizeof(WCHAR));
@@ -366,7 +378,7 @@ WlHlLsaChangePassword(
 
 /* ---- commands and events to the SAS thread --------------------------------------- */
 
-static VOID
+static DWORD
 WlHlPost(
     _In_ WLUI_COMMAND_TYPE Type,
     _In_ DWORD Scenario,
@@ -377,6 +389,7 @@ WlHlPost(
     _In_opt_ PCWSTR Text)
 {
     WLUI_COMMAND Command;
+    DWORD Sequence = 0;
 
     ZeroMemory(&Command, sizeof(Command));
     Command.Type = Type;
@@ -390,9 +403,24 @@ WlHlPost(
     /* RPC threads post results while the SAS thread may be swapping hosts. */
     EnterCriticalSection(&g_LaunchLock);
     if (g_Launch != NULL)
-        WlHostPost(g_Launch, &Command);
+        Sequence = WlHostPost(g_Launch, &Command);
     LeaveCriticalSection(&g_LaunchLock);
     SecureZeroMemory(&Command, sizeof(Command));
+    return Sequence;
+}
+
+/* Waits until the host has painted the screen of command Sequence; bounded, never a hang. */
+static
+BOOL
+WlHlWaitShown(
+    _In_ DWORD Sequence)
+{
+    BOOL Shown = FALSE;
+
+    if (Sequence != 0 && g_Launch != NULL)
+        Shown = WlHostWaitShown(g_Launch, Sequence, WLHL_SHOWN_MS);
+    LogonStage(Shown ? "host-shown" : "host-shown-timeout");
+    return Shown;
 }
 
 static VOID
@@ -547,9 +575,9 @@ WlHlIsSessionAccount(
     PCWSTR SessionDomain;
     BOOL TypedLocal, SessionLocal;
 
-    if (g_Session == NULL || g_Session->MprNotifyInfo.pszUserName == NULL)
+    if (g_Session == NULL || g_Session->UserName == NULL)
         return FALSE;
-    RtlInitUnicodeString(&Want, g_Session->MprNotifyInfo.pszUserName);
+    RtlInitUnicodeString(&Want, g_Session->UserName);
     if (!RtlEqualUnicodeString(Account, &Want, TRUE))
         return FALSE;
 
@@ -560,7 +588,7 @@ WlHlIsSessionAccount(
     TypedLocal = Domain->Length == 0 ||
                  (Domain->Length == sizeof(WCHAR) && Domain->Buffer[0] == L'.') ||
                  (Here.Length != 0 && RtlEqualUnicodeString(Domain, &Here, TRUE));
-    SessionDomain = g_Session->MprNotifyInfo.pszDomain ? g_Session->MprNotifyInfo.pszDomain : L"";
+    SessionDomain = g_Session->Domain ? g_Session->Domain : L"";
     RtlInitUnicodeString(&Want, SessionDomain);
     SessionLocal = Want.Length == 0 || !wcscmp(SessionDomain, L".") ||
                    (Here.Length != 0 && RtlEqualUnicodeString(&Want, &Here, TRUE));
@@ -844,12 +872,73 @@ WlHlDisableAutoLogon(
     RegCloseKey(Key);
 }
 
+/*
+ * The CD boot: MiniNT (the /MININT start option, as smss checks it) and the setup account
+ * preinstall.inf names by RID in SYSTEM\Setup. That account signs in by itself on the CD.
+ */
+static BOOL
+WlHlCdSetupAccount(
+    _Out_writes_opt_(Chars) PWSTR Name,
+    _In_ DWORD Chars)
+{
+    LSA_OBJECT_ATTRIBUTES Attributes;
+    LSA_HANDLE Policy;
+    PPOLICY_ACCOUNT_DOMAIN_INFO Domain = NULL;
+    BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
+    PSID Sid = (PSID)SidBuffer;
+    WCHAR DomainName[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD Rid = 0, Size = sizeof(Rid), NameChars = Chars, DomainChars = ARRAYSIZE(DomainName);
+    SID_NAME_USE Use;
+    UCHAR Count;
+    HKEY Key;
+    BOOL Found = FALSE;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\MiniNT", 0,
+                      KEY_QUERY_VALUE, &Key) != ERROR_SUCCESS)
+        return FALSE;
+    RegCloseKey(Key);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", L"SetupAccountRid", RRF_RT_REG_DWORD, NULL,
+                     &Rid, &Size) != ERROR_SUCCESS || Rid == 0)
+        return FALSE;
+    if (Name == NULL)
+        return TRUE;
+
+    Name[0] = UNICODE_NULL;
+    ZeroMemory(&Attributes, sizeof(Attributes));
+    Attributes.Length = sizeof(Attributes);
+    if (!NT_SUCCESS(LsaOpenPolicy(NULL, &Attributes, POLICY_VIEW_LOCAL_INFORMATION, &Policy)))
+        return FALSE;
+    if (NT_SUCCESS(LsaQueryInformationPolicy(Policy, PolicyAccountDomainInformation, (PVOID *)&Domain)) &&
+        Domain != NULL && Domain->DomainSid != NULL)
+    {
+        Count = *RtlSubAuthorityCountSid(Domain->DomainSid);
+        if (RtlLengthRequiredSid(Count + 1) <= sizeof(SidBuffer) &&
+            NT_SUCCESS(RtlCopySid(sizeof(SidBuffer), Sid, Domain->DomainSid)))
+        {
+            *RtlSubAuthorityCountSid(Sid) = Count + 1;
+            *RtlSubAuthoritySid(Sid, Count) = Rid;
+            Found = LookupAccountSidW(NULL, Sid, Name, &NameChars, DomainName, &DomainChars, &Use) &&
+                    Use == SidTypeUser;
+        }
+    }
+    if (Domain != NULL)
+        LsaFreeMemory(Domain);
+    LsaClose(Policy);
+    if (!Found)
+        Name[0] = UNICODE_NULL;
+    return Found;
+}
+
 static BOOL
 WlHlAutoLogonWanted(VOID)
 {
     if (g_AutoLogonTried && !g_AutoLogonAgain)
         return FALSE;
-    return WlHlWinlogonNumber(L"AutoAdminLogon", 0) != 0 && !WlHlHasLegalNotice();
+    if (WlHlHasLegalNotice())
+        return FALSE;
+    /* The CD's own sign-in happens once per boot; a sign-out there shows the logon page. */
+    return WlHlWinlogonNumber(L"AutoAdminLogon", 0) != 0 ||
+           (!g_AutoLogonTried && WlHlCdSetupAccount(NULL, 0));
 }
 
 /* Signs in DefaultUserName once; the result goes to WlHostLoggedOutSas like a host submit. Never on unlock. */
@@ -860,6 +949,7 @@ WlHlTryAutoLogon(VOID)
     WCHAR User[256], Domain[256], Password[256];
     HKEY Key;
     DWORD Left, Chars;
+    BOOL Registry;
     HANDLE Token = NULL;
     LUID LogonId = { 0, 0 };
     NTSTATUS Status, SubStatus = STATUS_SUCCESS;
@@ -873,21 +963,34 @@ WlHlTryAutoLogon(VOID)
         ERR("WL: automatic sign-in skipped: Shift is held\n");
         return FALSE;
     }
-    Left = WlHlWinlogonNumber(L"AutoLogonCount", MAXDWORD);
+    Registry = WlHlWinlogonNumber(L"AutoAdminLogon", 0) != 0;
+    Left = Registry ? WlHlWinlogonNumber(L"AutoLogonCount", MAXDWORD) : MAXDWORD;
     if (Left == 0)
     {
         WlHlDisableAutoLogon(TRUE);
-        return FALSE;
+        Registry = FALSE;
     }
-    WlHlWinlogonString(L"DefaultUserName", User, ARRAYSIZE(User));
+    User[0] = UNICODE_NULL;
+    if (Registry)
+        WlHlWinlogonString(L"DefaultUserName", User, ARRAYSIZE(User));
+    /* The CD boot signs its setup account in even when AutoAdminLogon is off or names nobody. */
     if (User[0] == UNICODE_NULL)
-        return FALSE;
+    {
+        Registry = FALSE;
+        if (!WlHlCdSetupAccount(User, ARRAYSIZE(User)))
+            return FALSE;
+    }
     WlHlWinlogonString(L"DefaultDomainName", Domain, ARRAYSIZE(Domain));
     Chars = ARRAYSIZE(Domain);
     if (Domain[0] == UNICODE_NULL && !GetComputerNameW(Domain, &Chars))
         Domain[0] = UNICODE_NULL;
-    if (!WlHlLsaDefaultPassword(Password, ARRAYSIZE(Password)))
+    /* DefaultPassword belongs to DefaultUserName; the CD setup account has an empty password. */
+    Password[0] = UNICODE_NULL;
+    if (Registry && !WlHlLsaDefaultPassword(Password, ARRAYSIZE(Password)))
+    {
+        TRACE("WL: no DefaultPassword secret; using the Winlogon value, if any\n");
         WlHlWinlogonString(L"DefaultPassword", Password, ARRAYSIZE(Password));
+    }
 
     ZeroMemory(&Logon, sizeof(Logon));
     Logon.MessageType = KerbInteractiveLogon;
@@ -914,10 +1017,19 @@ WlHlTryAutoLogon(VOID)
         g_AutoLogonAgain = WlHlWinlogonNumber(L"ForceAutoLogon", 0) != 0;
         WlHlFinishLogon(Status, SubStatus, Token, &LogonId, &Logon, 0);
     }
+    else if (Registry && WlHlLsaTransportFailed(Status))
+    {
+        /* Not a refusal of the account: the next boot tries again. */
+        ERR("WL: automatic sign-in could not reach LSA (0x%08lx); AutoAdminLogon kept\n", Status);
+    }
+    else if (Registry)
+    {
+        ERR("WL: automatic sign-in failed (0x%08lx, sub 0x%08lx); AutoAdminLogon turned off\n", Status, SubStatus);
+        WlHlDisableAutoLogon(FALSE);
+    }
     else
     {
-        ERR("WL: automatic sign-in failed (0x%08lx); AutoAdminLogon turned off\n", Status);
-        WlHlDisableAutoLogon(FALSE);
+        ERR("WL: automatic sign-in of the CD setup account failed (0x%08lx); showing the logon page\n", Status);
     }
     SecureZeroMemory(Password, sizeof(Password));
     SecureZeroMemory(&Logon, sizeof(Logon));
@@ -949,7 +1061,7 @@ WlHlActionHandler(
     UNREFERENCED_PARAMETER(State);
     UNREFERENCED_PARAMETER(Role);
 
-    if (Action < WluiActionShutdown || Action > WluiActionEmergencyRestart)
+    if (Action < WluiActionShutdown || Action > WluiActionSleep)
         return ERROR_INVALID_PARAMETER;
 
     /* The Ctrl+Alt+Del options: only while that page is up, and only what its policy allowed. */
@@ -966,7 +1078,8 @@ WlHlActionHandler(
             Denied = g_OptionsFlags & WLUI_FLAG_NO_CHANGE_PASSWORD;
         else if (Action == WluiActionTaskManager)
             Denied = g_OptionsFlags & WLUI_FLAG_NO_TASK_MANAGER;
-        else if (Action == WluiActionShutdown || Action == WluiActionRestart || Action == WluiActionEmergencyRestart)
+        else if (Action == WluiActionShutdown || Action == WluiActionRestart || Action == WluiActionEmergencyRestart ||
+                 Action == WluiActionSleep)
             Denied = g_OptionsFlags & WLUI_FLAG_NO_POWER;
         if (Denied)
         {
@@ -983,7 +1096,7 @@ WlHlActionHandler(
 
     if (Action == WluiActionCancel)
         return ERROR_SUCCESS;
-    if (Action != WluiActionShutdown && Action != WluiActionRestart)
+    if (Action != WluiActionShutdown && Action != WluiActionRestart && Action != WluiActionSleep)
         return ERROR_ACCESS_DENIED;     /* an options action with no options page up */
 
     /* Nobody is signed in on the notice, the sign-in page or the locked station: policy decides. */
@@ -1005,7 +1118,8 @@ WlHlActionHandler(
     }
     else
     {
-        WlHlPostEvent(Action == WluiActionShutdown ? WLHOST_EVENT_SHUTDOWN : WLHOST_EVENT_RESTART);
+        WlHlPostEvent(Action == WluiActionShutdown ? WLHOST_EVENT_SHUTDOWN :
+                      Action == WluiActionSleep ? WLHOST_EVENT_SLEEP : WLHOST_EVENT_RESTART);
     }
     LeaveCriticalSection(&g_SubmitLock);
     return ERROR_SUCCESS;
@@ -1013,14 +1127,227 @@ WlHlActionHandler(
 
 /* ---- the live host (SAS thread) ---------------------------------------------------- */
 
+/* Joined to a domain; when the machine cannot tell, it answers yes, so Ctrl+Alt+Del stays asked. */
+static BOOL
+WlHlDomainJoined(VOID)
+{
+    LSA_OBJECT_ATTRIBUTES Attributes;
+    LSA_HANDLE Policy;
+    PPOLICY_PRIMARY_DOMAIN_INFO Info = NULL;
+    BOOL Joined = TRUE;
+
+    ZeroMemory(&Attributes, sizeof(Attributes));
+    Attributes.Length = sizeof(Attributes);
+    if (!NT_SUCCESS(LsaOpenPolicy(NULL, &Attributes, POLICY_VIEW_LOCAL_INFORMATION, &Policy)))
+        return TRUE;
+    if (NT_SUCCESS(LsaQueryInformationPolicy(Policy, PolicyPrimaryDomainInformation, (PVOID *)&Info)) && Info)
+    {
+        Joined = (Info->Sid != NULL);
+        LsaFreeMemory(Info);
+    }
+    LsaClose(Policy);
+    return Joined;
+}
+
+/*
+ * Whether Ctrl+Alt+Del is optional, as Windows decides it: the policy value first, then the
+ * Winlogon value, else by membership: a workgroup PC does not ask for it, a domain member does.
+ */
 static BOOL
 WlHlDisableCad(VOID)
 {
     DWORD Value = 0, Size = sizeof(Value);
+
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                     L"DisableCAD", RRF_RT_REG_DWORD, NULL, &Value, &Size) == ERROR_SUCCESS)
+        return Value != 0;
+    Size = sizeof(Value);
     if (RegGetValueW(HKEY_LOCAL_MACHINE, WLHL_WINLOGON_KEY, L"DisableCAD",
-                     RRF_RT_REG_DWORD, NULL, &Value, &Size) != ERROR_SUCCESS)
-        Value = 0;
-    return Value != 0;
+                     RRF_RT_REG_DWORD, NULL, &Value, &Size) == ERROR_SUCCESS)
+        return Value != 0;
+    return !WlHlDomainJoined();
+}
+
+/* ---- the only account, with a blank password ------------------------------------ */
+
+static BOOL g_BlankLogonTried;          /* considered once per boot, never after a sign-out */
+
+/* Winlogon\SpecialAccounts\UserList: a DWORD 0 keeps the account off the logon page. */
+static BOOL
+WlHlAccountHidden(
+    _In_ PCWSTR Name)
+{
+    DWORD Value = 1, Size = sizeof(Value);
+
+    return RegGetValueW(HKEY_LOCAL_MACHINE, WLHL_WINLOGON_KEY L"\\SpecialAccounts\\UserList",
+                        Name, RRF_RT_REG_DWORD, NULL, &Value, &Size) == ERROR_SUCCESS && Value == 0;
+}
+
+/* samsrv enumerates RIDs only and leaves the names empty, so the name comes from the account. */
+static BOOL
+WlHlUserAccountName(
+    _In_ SAM_HANDLE User,
+    _Out_writes_(Chars) PWSTR Name,
+    _In_ DWORD Chars)
+{
+    PUSER_ACCOUNT_NAME_INFORMATION Info = NULL;
+    BOOL Found = FALSE;
+
+    Name[0] = UNICODE_NULL;
+    if (NT_SUCCESS(SamQueryInformationUser(User, UserAccountNameInformation, (PVOID *)&Info)) && Info)
+    {
+        if (Info->UserName.Buffer != NULL && Info->UserName.Length != 0)
+        {
+            WlHlCopyString(&Info->UserName, Name, Chars);
+            Found = TRUE;
+        }
+        if (Info->UserName.Buffer != NULL)
+            SamFreeMemory(Info->UserName.Buffer);
+    }
+    if (Info)
+        SamFreeMemory(Info);
+    return Found;
+}
+
+/*
+ * The accounts the logon page lists (logonuihost LuhUsersCreate): every enabled normal local
+ * account that SpecialAccounts does not hide. TRUE with the name when there is exactly one and
+ * SAM says its password is blank (UserLogonUIInformation, no trial logon, so no bad-password count).
+ */
+static BOOL
+WlHlOnlyAccountIsBlank(
+    _Out_writes_(Chars) PWSTR Name,
+    _In_ DWORD Chars)
+{
+    WCHAR Computer[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD ComputerChars = ARRAYSIZE(Computer);
+    UNICODE_STRING DomainName;
+    SAM_HANDLE Server = NULL, Domain = NULL, User;
+    PSID DomainSid = NULL;
+    SAM_ENUMERATE_HANDLE Context = 0;
+    PSAM_RID_ENUMERATION Buffer;
+    PUSER_LOGON_UI_INFORMATION Info;
+    WCHAR ThisName[CREDSER_MAX_NAME_CHARS + 1];
+    ULONG Count, i, Listed = 0;
+    BOOL Blank = FALSE;
+    NTSTATUS Status;
+
+    Name[0] = UNICODE_NULL;
+    if (!GetComputerNameW(Computer, &ComputerChars))
+        return FALSE;
+    RtlInitUnicodeString(&DomainName, Computer);
+    if (!NT_SUCCESS(SamConnect(NULL, &Server, SAM_SERVER_CONNECT | SAM_SERVER_LOOKUP_DOMAIN, NULL)))
+        return FALSE;
+    if (!NT_SUCCESS(SamLookupDomainInSamServer(Server, &DomainName, &DomainSid)) ||
+        !NT_SUCCESS(SamOpenDomain(Server, DOMAIN_LIST_ACCOUNTS | DOMAIN_LOOKUP, DomainSid, &Domain)))
+        goto done;
+
+    do
+    {
+        Buffer = NULL;
+        Count = 0;
+        Status = SamEnumerateUsersInDomain(Domain, &Context, USER_NORMAL_ACCOUNT, (PVOID *)&Buffer,
+                                           MAXULONG, &Count);
+        if (!NT_SUCCESS(Status))
+            break;
+        for (i = 0; Buffer != NULL && i < Count && Listed < 2; i++)
+        {
+            BOOL Shown = TRUE, ThisBlank = FALSE, Named = FALSE;
+
+            /* Fail closed: an account SAM does not describe counts as listed, with a password. */
+            Info = NULL;
+            ThisName[0] = UNICODE_NULL;
+            if (NT_SUCCESS(SamOpenUser(Domain, USER_READ_GENERAL | USER_READ_ACCOUNT, Buffer[i].RelativeId, &User)))
+            {
+                Named = WlHlUserAccountName(User, ThisName, ARRAYSIZE(ThisName));
+                if (Named && WlHlAccountHidden(ThisName))
+                    Shown = FALSE;
+                else if (NT_SUCCESS(SamQueryInformationUser(User, UserLogonUIInformation, (PVOID *)&Info)) && Info)
+                {
+                    Shown = !Info->AccountIsDisabled;
+                    ThisBlank = Info->PasswordIsBlank;
+                }
+                if (Info)
+                    SamFreeMemory(Info);
+                SamCloseHandle(User);
+            }
+            if (!Shown)
+                continue;
+            if (Listed++ == 0)
+            {
+                /* A sign-in needs the name: an unnamed account still counts, but never signs in. */
+                Blank = ThisBlank && Named;
+                StringCchCopyW(Name, Chars, ThisName);
+            }
+        }
+        if (Buffer)
+            SamFreeMemory(Buffer);
+    } while (Status == STATUS_MORE_ENTRIES && Listed < 2);
+    /* A page the enumeration could not read may hold more accounts: no automatic sign-in. */
+    if (!NT_SUCCESS(Status))
+        Blank = FALSE;
+
+done:
+    if (Domain)
+        SamCloseHandle(Domain);
+    if (DomainSid)
+        SamFreeMemory(DomainSid);
+    SamCloseHandle(Server);
+    if (Listed != 1 || !Blank)
+        Name[0] = UNICODE_NULL;
+    return Name[0] != UNICODE_NULL;
+}
+
+/*
+ * Windows signs in by itself when the logon page would list one account and it has no password:
+ * only at the first logged-out state after boot, only where the page needs no Ctrl+Alt+Del and
+ * names its accounts, and not under a legal notice. A sign-out shows the page.
+ */
+static BOOL
+WlHlTryBlankLogon(VOID)
+{
+    CREDSER_LOGON Logon;
+    WCHAR User[CREDSER_MAX_NAME_CHARS + 1], Domain[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD Chars = ARRAYSIZE(Domain);
+    HANDLE Token = NULL;
+    LUID LogonId = { 0, 0 };
+    NTSTATUS Status, SubStatus = STATUS_SUCCESS;
+
+    if (g_BlankLogonTried)
+        return FALSE;
+    g_BlankLogonTried = TRUE;
+    if (!WlHlDisableCad() || WlHlDomainJoined() || WlHlHasLegalNotice() ||
+        WlHlPolicyDword(L"DontDisplayLastUserName", 0) != 0)
+        return FALSE;
+    if (WlHlWinlogonNumber(L"IgnoreShiftOverride", 0) == 0 && (GetAsyncKeyState(VK_SHIFT) & 0x8000))
+    {
+        ERR("WL: blank-password sign-in skipped: Shift is held\n");
+        return FALSE;
+    }
+    if (!WlHlOnlyAccountIsBlank(User, ARRAYSIZE(User)) || !GetComputerNameW(Domain, &Chars))
+        return FALSE;
+
+    ZeroMemory(&Logon, sizeof(Logon));
+    Logon.MessageType = KerbInteractiveLogon;
+    RtlInitUnicodeString(&Logon.LogonDomainName, Domain);
+    RtlInitUnicodeString(&Logon.UserName, User);
+    RtlInitUnicodeString(&Logon.Password, L"");
+    Status = WlHlLsaLogon(&Logon, FALSE, &Token, &LogonId, &SubStatus);
+    if (NT_SUCCESS(Status) && WlHlSafeModeBlocksNonAdmins() && !WlHlTokenIsAdmin(Token))
+    {
+        CloseHandle(Token);
+        Token = NULL;
+        Status = STATUS_ACCOUNT_RESTRICTION;
+    }
+    if (!NT_SUCCESS(Status))
+    {
+        /* A refused blank sign-in (policy, expiry, a forced change) is the page's to explain. */
+        ERR("WL: blank-password sign-in of the only account failed (0x%08lx); showing the logon page\n", Status);
+        return FALSE;
+    }
+    ERR("WL: the only account has a blank password; signing it in\n");
+    WlHlFinishLogon(Status, SubStatus, Token, &LogonId, &Logon, 0);
+    return TRUE;
 }
 
 /* P2: how long a lock or logoff waits for the host's first frame before switching anyway. */
@@ -1204,8 +1531,8 @@ WlHlChangePrefill(
     }
     else if (g_Session != NULL)
     {
-        Domain = g_Session->MprNotifyInfo.pszDomain;
-        User = g_Session->MprNotifyInfo.pszUserName;
+        Domain = g_Session->Domain;
+        User = g_Session->UserName;
     }
     if (User == NULL || User[0] == UNICODE_NULL)
         Prefill[0] = UNICODE_NULL;
@@ -1222,8 +1549,8 @@ WlHlUnlockPrefill(
     _Out_writes_(Chars) PWCHAR Prefill,
     _In_ ULONG Chars)
 {
-    PCWSTR Domain = g_Session ? g_Session->MprNotifyInfo.pszDomain : NULL;
-    PCWSTR User = g_Session ? g_Session->MprNotifyInfo.pszUserName : NULL;
+    PCWSTR Domain = g_Session ? g_Session->Domain : NULL;
+    PCWSTR User = g_Session ? g_Session->UserName : NULL;
 
     if (User == NULL || User[0] == UNICODE_NULL)
         Prefill[0] = UNICODE_NULL;
@@ -1234,8 +1561,8 @@ WlHlUnlockPrefill(
 }
 
 /* Brings up a host for Scenario (0: status only). A live host is kept when it already shows
- * Scenario, or when it was status-only and the logon page is wanted (the host builds its
- * providers at the first RequestCredentials); any other change means a fresh host. */
+ * Scenario, or when it was status-only and the logon or unlock page is wanted (the host builds
+ * its providers at the first RequestCredentials); any other change means a fresh host. */
 static BOOL
 WlHlEnsureHost(
     _In_ DWORD Scenario,
@@ -1268,10 +1595,13 @@ WlHlEnsureHost(
     {
         if (Scenario == 0 || g_HostScenario == Scenario)
             return TRUE;
-        if (g_HostScenario == 0 && Scenario == WLHL_CPUS_LOGON)
+        /* The Ctrl+Alt+Delete notice (sign-in or locked) is a status-only host: after the user's SAS
+         * the same host raises the page under its curtain. A fresh host here would leave the bare
+         * Winlogon desktop on screen until it paints. */
+        if (g_HostScenario == 0 && (Scenario == WLHL_CPUS_LOGON || Scenario == WLHL_CPUS_UNLOCK))
         {
             g_HostScenario = Scenario;
-            WlHlPost(WluiCmdRequestCredentials, Scenario, Flags, 0, 0, NULL, NULL);
+            WlHlPost(WluiCmdRequestCredentials, Scenario, Flags, 0, 0, Prefill[0] ? Prefill : NULL, NULL);
             return TRUE;
         }
     }
@@ -1280,6 +1610,7 @@ WlHlEnsureHost(
     Launch = WlHostStart(Scenario ? Scenario : WLHL_CPUS_LOGON, &Terminal, &Reason);
     if (Launch == NULL)
     {
+        WlBootSpinnerStop();
         if (Terminal)
             WlHlShowTerminal(Reason);
         return FALSE;
@@ -1300,6 +1631,8 @@ WlHlEnsureHost(
         LogonStage("host-not-ready");
         WARN("WL: logon UI not ready after %lu ms, continuing anyway\n", ReadyMs);
     }
+    /* The first host reports ready once it has faded in over the boot spinner. */
+    WlBootSpinnerStop();
     if (Scenario != 0)
         WlHlPost(WluiCmdRequestCredentials, Scenario, Flags, 0, 0, Prefill[0] ? Prefill : NULL, NULL);
     return TRUE;
@@ -1400,7 +1733,7 @@ WlHostLoggedOutSas(
 
     /* A self-posted SAS may be an automatic sign-in; with CAD required only a real one raises the page. */
     WlHlSetAccepting(TRUE);
-    if (!UserSas && !WlHlTryAutoLogon() && !WlHlDisableCad())
+    if (!UserSas && !WlHlTryAutoLogon() && !WlHlTryBlankLogon() && !WlHlDisableCad())
     {
         WlHlSetAccepting(FALSE);
         return WLX_SAS_ACTION_NONE;
@@ -1420,8 +1753,11 @@ WlHostLoggedOutSas(
         /* Posted messages keep flowing to the SAS window: win32k posts the shutdown notification
          * (WM_LOGONNOTIFY) there and a plain wait starved it (leg finding 2). A second SAS is
          * ignored in STATE_LOGGED_OFF_SAS, but a logoff, shutdown or lock notification runs its
-         * whole action nested in here; the state check after the loop is the guard. */
-        Which = MsgWaitForMultipleObjects(2, Waits, FALSE, INFINITE, QS_ALLINPUT);
+         * whole action nested in here; the state check after the loop is the guard.
+         * MWMO_INPUTAVAILABLE: a message already queued when the wait starts (a self-posted SAS
+         * from the sign-out) wakes it too. A plain wait only wakes for input that arrives
+         * later, so that SAS stayed queued until after the sign-in and opened the options page. */
+        Which = MsgWaitForMultipleObjectsEx(2, Waits, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (Which == WAIT_OBJECT_0 + 2)
         {
             MSG Msg;
@@ -1468,6 +1804,11 @@ WlHostLoggedOutSas(
             if (Action == WluiActionRestart)
             {
                 Result = WLX_SAS_ACTION_SHUTDOWN_REBOOT;
+                break;
+            }
+            if (Action == WluiActionSleep)
+            {
+                Result = WLX_SAS_ACTION_SHUTDOWN_SLEEP;
                 break;
             }
             continue;
@@ -1670,7 +2011,7 @@ WlHostLoggedOnSas(
     EnterCriticalSection(&g_LaunchLock);
     g_HostScenario = WLHL_SCENARIO_OPTIONS;
     LeaveCriticalSection(&g_LaunchLock);
-    WlHlPost(WluiCmdShowOptions, WLHL_SCENARIO_OPTIONS, Flags, 0, 0, Session->MprNotifyInfo.pszUserName, NULL);
+    WlHlPost(WluiCmdShowOptions, WLHL_SCENARIO_OPTIONS, Flags, 0, 0, Session->UserName, NULL);
     LogonStage("options-shown");
 
     for (;;)
@@ -1679,7 +2020,8 @@ WlHostLoggedOnSas(
 
         Waits[0] = g_SubmitEvent;
         Waits[1] = WlHostEndedEvent(g_Launch);
-        Which = MsgWaitForMultipleObjects(2, Waits, FALSE, INFINITE, QS_ALLINPUT);
+        /* Queued messages wake the wait too (see WlHostLoggedOutSas). */
+        Which = MsgWaitForMultipleObjectsEx(2, Waits, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (Which == WAIT_OBJECT_0 + 2)
         {
             MSG Msg;
@@ -1733,7 +2075,7 @@ WlHostLoggedOnSas(
                 BOOL Quit = FALSE;
 
                 if (Now >= Until ||
-                    MsgWaitForMultipleObjects(1, &Ended, FALSE, (DWORD)(Until - Now), QS_ALLINPUT) != WAIT_OBJECT_0 + 1)
+                    MsgWaitForMultipleObjectsEx(1, &Ended, (DWORD)(Until - Now), QS_ALLINPUT, MWMO_INPUTAVAILABLE) != WAIT_OBJECT_0 + 1)
                     break;
                 while (PeekMessageW(&Msg, NULL, 0, 0, PM_REMOVE))
                 {
@@ -1761,6 +2103,8 @@ WlHostLoggedOnSas(
             Result = WLX_SAS_ACTION_SHUTDOWN_POWER_OFF;
         else if (Action == WluiActionRestart)
             Result = WLX_SAS_ACTION_SHUTDOWN_REBOOT;
+        else if (Action == WluiActionSleep)
+            Result = WLX_SAS_ACTION_SHUTDOWN_SLEEP;
         else if (Action == WluiActionEmergencyRestart)
             WlHlEmergencyRestart();
         break;                          /* Cancel and anything else: back to the desktop */
@@ -1784,7 +2128,9 @@ static VOID
 WlHlRequestUnlock(
     _In_ DWORD Flags)
 {
-    if (!WlHlEnsureHost(WLHL_CPUS_UNLOCK, (WlHlPolicyFlags() & WLUI_FLAG_NO_POWER) | Flags, WlHlLockReadyMs()))
+    /* The station is locked: its user is signed in and could lose work if the power flyout is used. */
+    if (!WlHlEnsureHost(WLHL_CPUS_UNLOCK, (WlHlPolicyFlags() & WLUI_FLAG_NO_POWER) | WLUI_FLAG_USERS_SIGNED_IN | Flags,
+                        WlHlLockReadyMs()))
         ERR("WL: no logon UI for the locked station; it stays locked without a page\n");
 }
 
@@ -1811,7 +2157,9 @@ WlHostLock(
         ERR("WL: no logon UI for the locked notice; the station stays locked\n");
         return;
     }
-    WlHlPostResource(WluiCmdDisplayStatus, WLUI_FLAG_CURTAIN, IDS_PRESSCTRLALTDELETEUNLOCK);
+    /* The signed-in flag marks the lock curtain, which comes up from black as on Windows 11. */
+    WlHlPostResource(WluiCmdDisplayStatus, WLUI_FLAG_CURTAIN | WLUI_FLAG_USERS_SIGNED_IN,
+                     IDS_PRESSCTRLALTDELETEUNLOCK);
 }
 
 /* The SAS on the locked station: with CAD required, now the unlock page may come up. */
@@ -1843,7 +2191,8 @@ WlHostMustChange(
     EnterCriticalSection(&g_SubmitLock);
     g_ChangeFor = WLHL_CPUS_UNLOCK;
     LeaveCriticalSection(&g_SubmitLock);
-    WlHlEnsureHost(WLHL_CPUS_CHANGE_PASSWORD, WLUI_FLAG_FORCED_CHANGE | (WlHlPolicyFlags() & WLUI_FLAG_NO_POWER),
+    WlHlEnsureHost(WLHL_CPUS_CHANGE_PASSWORD, WLUI_FLAG_FORCED_CHANGE | WLUI_FLAG_USERS_SIGNED_IN |
+                   (WlHlPolicyFlags() & WLUI_FLAG_NO_POWER),
                    WlHlLockReadyMs());
 }
 
@@ -1935,6 +2284,30 @@ WlHostIsLockOk(
 
 /* ---- status and hand-offs used by HandleLogon, HandleLogoff and HandleShutdown ------- */
 
+/* Windows 11 wording (INVESTIGACION.md 2.3, 0b/0b+): the logon steps stay under "Welcome", the
+ * logoff steps read "Signing out". 0 keeps what the host shows. */
+UINT
+WlHostStatusText(
+    _In_ UINT ResourceId)
+{
+    switch (ResourceId)
+    {
+        case IDS_PREPARENETWORKCONNECTIONS:
+        case IDS_APPLYINGCOMPUTERSETTINGS:
+        case IDS_LOADINGYOURPERSONALSETTINGS:
+        case IDS_APPLYINGYOURPERSONALSETTINGS:
+        case IDS_RUNNINGLOGONSCRIPTS:
+            return 0;
+
+        case IDS_LOGGINGOFF:
+        case IDS_SAVEYOURSETTINGS:
+        case IDS_CLOSINGNETWORKCONNECTIONS:
+        case IDS_RUNNINGLOGOFFSCRIPTS:
+            return IDS_SIGNINGOUT;
+    }
+    return ResourceId;
+}
+
 /* A status page needs a host; logoff and shutdown start one when none is up (bounded, P2). */
 VOID
 WlHostStatus(
@@ -1942,7 +2315,25 @@ WlHostStatus(
 {
     if (!WlHlHostLive() && !WlHlEnsureHost(0, 0, WlHlLockReadyMs()))
         return;
-    WlHlPost(WluiCmdDisplayStatus, g_HostScenario, WLUI_FLAG_SPINNER, 0, 0, NULL, Text);
+    g_StatusSequence = WlHlPost(WluiCmdDisplayStatus, g_HostScenario, WLUI_FLAG_SPINNER, 0, 0, NULL, Text);
+}
+
+/* Before the screen switches to the host, its status page must be on screen. */
+VOID
+WlHostWaitStatusShown(VOID)
+{
+    WlHlWaitShown(g_StatusSequence);
+}
+
+/* Unlock: the frame that crosses to the user's desktop shows Welcome, never the credential page.
+ * FALSE when that is not confirmed; the caller then switches without a cover. */
+BOOL
+WlHostShowUnlockWelcome(
+    _In_ PWLSESSION Session)
+{
+    if (!WlHlHostLive())
+        return FALSE;
+    return WlHlWaitShown(WlHlPost(WluiCmdDisplayWelcome, g_HostScenario, WLUI_FLAG_SPINNER, 0, 0, Session->UserName, NULL));
 }
 
 /* Theme service wait msgina did before starting the shell (shsvcs ordinal 2). */
@@ -2133,6 +2524,7 @@ WlHostWaitDesktopSwitch(
 VOID
 WlHostBeforeDesktopSwitch(VOID)
 {
+    WlBootSpinnerStop();
     if (!WlHlHostLive())
         return;
     WlHlPost(WluiCmdReadyForDesktopSwitch, g_HostScenario, 0, 0, 0, NULL, NULL);
@@ -2208,7 +2600,7 @@ static VOID
 WlHlStoreLogonUserName(
     _In_ PWLSESSION Session)
 {
-    PCWSTR Name = Session->MprNotifyInfo.pszUserName;
+    PCWSTR Name = Session->UserName;
     HKEY User = NULL, Key;
 
     if (Name == NULL || Name[0] == UNICODE_NULL || Session->UserToken == NULL ||

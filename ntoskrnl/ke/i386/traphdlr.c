@@ -163,7 +163,7 @@ KiServiceExit(IN PKTRAP_FRAME TrapFrame,
     KeGetCurrentThread()->PreviousMode = (CCHAR)TrapFrame->PreviousPreviousMode;
 
     /* Check for user mode exit */
-    if (KiUserTrap(TrapFrame))
+    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
     {
         /* Check if we were single stepping */
         if (TrapFrame->EFlags & EFLAGS_TF)
@@ -689,7 +689,7 @@ KiTrap06Handler(IN PKTRAP_FRAME TrapFrame)
     _enable();
 
     /* Check for user trap */
-    if (KiUserTrap(TrapFrame))
+    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
     {
         /* FIXME: Use SEH */
 
@@ -912,6 +912,15 @@ KiTrap0BHandler(IN PKTRAP_FRAME TrapFrame)
     /* Save trap frame */
     KiEnterTrap(TrapFrame);
 
+    /* A user-mode segment load faults back to the thread */
+    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
+    {
+        _enable();
+        KiDispatchException0Args(STATUS_ACCESS_VIOLATION,
+                                 TrapFrame->Eip,
+                                 TrapFrame);
+    }
+
     /* FIXME: Kill the system */
     UNIMPLEMENTED;
     KiSystemFatalException(EXCEPTION_SEGMENT_NOT_PRESENT, TrapFrame);
@@ -924,6 +933,15 @@ KiTrap0CHandler(IN PKTRAP_FRAME TrapFrame)
 {
     /* Save trap frame */
     KiEnterTrap(TrapFrame);
+
+    /* A user-mode stack segment fault goes back to the thread */
+    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
+    {
+        _enable();
+        KiDispatchException0Args(STATUS_ACCESS_VIOLATION,
+                                 TrapFrame->Eip,
+                                 TrapFrame);
+    }
 
     /* FIXME: Kill the system */
     UNIMPLEMENTED;
@@ -985,7 +1003,7 @@ KiTrap0DHandler(IN PKTRAP_FRAME TrapFrame)
     KiEnterTrap(TrapFrame);
 
     /* Check for user-mode GPF */
-    if (KiUserTrap(TrapFrame))
+    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
     {
         /* Should not be VDM */
         ASSERT(KiVdmTrap(TrapFrame) == FALSE);
@@ -1500,9 +1518,24 @@ KiTrap11Handler(IN PKTRAP_FRAME TrapFrame)
     /* Save trap frame */
     KiEnterTrap(TrapFrame);
 
-    /* Enable interrupts and kill the system */
+    /* Virtual 8086 code runs without alignment checking */
+    if (KiV86Trap(TrapFrame))
+    {
+        TrapFrame->EFlags &= ~EFLAGS_ALIGN_CHECK;
+        KiEoiHelper(TrapFrame);
+    }
+
+    /* Enable interrupts */
     _enable();
-    KiSystemFatalException(EXCEPTION_ALIGNMENT_CHECK, TrapFrame);
+
+    /* Alignment checks only apply to user mode */
+    if (!KiUserTrap(TrapFrame))
+        KiSystemFatalException(EXCEPTION_ALIGNMENT_CHECK, TrapFrame);
+
+    /* Dispatch the exception */
+    KiDispatchException0Args(STATUS_DATATYPE_MISALIGNMENT,
+                             TrapFrame->Eip,
+                             TrapFrame);
 }
 
 DECLSPEC_NORETURN
@@ -1603,7 +1636,7 @@ KiRaiseSecurityCheckFailureHandler(IN PKTRAP_FRAME TrapFrame)
     TrapFrame->Eip -= 2;
 
     /* Check if this is a user trap */
-    if (KiUserTrap(TrapFrame))
+    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
     {
         /* Dispatch exception to user mode */
         KiDispatchExceptionFromTrapFrame(STATUS_STACK_BUFFER_OVERRUN,
@@ -1769,7 +1802,7 @@ KiSystemServiceHandler(IN PKTRAP_FRAME TrapFrame,
     TrapFrame->Dr7 = 0;
 
     /* Check if the frame was from user mode */
-    if (KiUserTrap(TrapFrame))
+    if (KiUserTrap(TrapFrame) && !KiV86Trap(TrapFrame))
     {
         /* Check for active debugging */
         if (KeGetCurrentThread()->Header.ActiveDR7)

@@ -273,4 +273,162 @@ CopySidFromSidAndRid(
     *q = RelativeId;
 }
 
+
+/* Enumeration helpers shared by the Net*Enum functions ------------------------ */
+
+/* Resume handles are small integers that name a live enumeration context of this
+ * process. A raw pointer would let a caller hand back any address. */
+typedef struct _NETP_ENUM_HANDLE
+{
+    LIST_ENTRY ListLink;
+    ULONG Handle;
+    PVOID Context;
+} NETP_ENUM_HANDLE, *PNETP_ENUM_HANDLE;
+
+LIST_ENTRY g_NetpEnumHandleListHead;
+static LONG g_NetpEnumHandleNext = 0;
+
+NET_API_STATUS
+NetpRegisterEnumContext(
+    _In_ PVOID Context,
+    _Out_ PULONG Handle)
+{
+    PNETP_ENUM_HANDLE Entry;
+    NET_API_STATUS ApiStatus;
+
+    *Handle = 0;
+    ApiStatus = NetApiBufferAllocate(sizeof(*Entry), (PVOID *)&Entry);
+    if (ApiStatus != NERR_Success)
+        return ApiStatus;
+
+    Entry->Context = Context;
+    Entry->Handle = InterlockedIncrement(&g_NetpEnumHandleNext);
+    if (Entry->Handle == 0)
+        Entry->Handle = InterlockedIncrement(&g_NetpEnumHandleNext);
+
+    EnterCriticalSection(&g_EnumContextListLock);
+    InsertTailList(&g_NetpEnumHandleListHead, &Entry->ListLink);
+    LeaveCriticalSection(&g_EnumContextListLock);
+
+    *Handle = Entry->Handle;
+    return NERR_Success;
+}
+
+PVOID
+NetpLookupEnumContext(
+    _In_ ULONG Handle)
+{
+    PLIST_ENTRY ListEntry;
+    PVOID Context = NULL;
+
+    if (Handle == 0)
+        return NULL;
+
+    EnterCriticalSection(&g_EnumContextListLock);
+    for (ListEntry = g_NetpEnumHandleListHead.Flink;
+         ListEntry != &g_NetpEnumHandleListHead;
+         ListEntry = ListEntry->Flink)
+    {
+        PNETP_ENUM_HANDLE Entry = CONTAINING_RECORD(ListEntry, NETP_ENUM_HANDLE, ListLink);
+        if (Entry->Handle == Handle)
+        {
+            Context = Entry->Context;
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_EnumContextListLock);
+
+    return Context;
+}
+
+VOID
+NetpUnregisterEnumContext(
+    _In_ ULONG Handle)
+{
+    PLIST_ENTRY ListEntry;
+    PNETP_ENUM_HANDLE Found = NULL;
+
+    if (Handle == 0)
+        return;
+
+    EnterCriticalSection(&g_EnumContextListLock);
+    for (ListEntry = g_NetpEnumHandleListHead.Flink;
+         ListEntry != &g_NetpEnumHandleListHead;
+         ListEntry = ListEntry->Flink)
+    {
+        PNETP_ENUM_HANDLE Entry = CONTAINING_RECORD(ListEntry, NETP_ENUM_HANDLE, ListLink);
+        if (Entry->Handle == Handle)
+        {
+            RemoveEntryList(&Entry->ListLink);
+            Found = Entry;
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_EnumContextListLock);
+
+    if (Found != NULL)
+        NetApiBufferFree(Found);
+}
+
+/* Several entries of one level, each a NetApi buffer holding its structure followed by
+ * its strings, go back as one array with every entry's data after the array. Pointers
+ * holds the offsets of the pointer fields inside the structure. */
+NET_API_STATUS
+NetpPackInfoBuffers(
+    _In_ ULONG StructSize,
+    _In_reads_(PointerCount) const ULONG *Pointers,
+    _In_ ULONG PointerCount,
+    _In_reads_(Count) LPVOID *Buffers,
+    _In_ ULONG Count,
+    _Out_ LPVOID *Packed)
+{
+    ULONG Index, Field;
+    DWORD Size, Total;
+    PBYTE Output, Tail, Source;
+    PVOID *Slot;
+    NET_API_STATUS ApiStatus;
+
+    *Packed = NULL;
+
+    Total = Count * StructSize;
+    for (Index = 0; Index < Count; Index++)
+    {
+        if (NetApiBufferSize(Buffers[Index], &Size) != NERR_Success || Size < StructSize)
+            return ERROR_INVALID_DATA;
+        Total += Size - StructSize;
+    }
+
+    ApiStatus = NetApiBufferAllocate(Total, (LPVOID *)&Output);
+    if (ApiStatus != NERR_Success)
+        return ApiStatus;
+
+    Tail = Output + (SIZE_T)Count * StructSize;
+    for (Index = 0; Index < Count; Index++)
+    {
+        Source = Buffers[Index];
+        NetApiBufferSize(Source, &Size);
+        memcpy(Output + (SIZE_T)Index * StructSize, Source, StructSize);
+        memcpy(Tail, Source + StructSize, Size - StructSize);
+
+        for (Field = 0; Field < PointerCount; Field++)
+        {
+            Slot = (PVOID *)(Output + (SIZE_T)Index * StructSize + Pointers[Field]);
+            if (*Slot == NULL)
+                continue;
+            /* Only pointers into the entry's own data are relocated */
+            if ((PBYTE)*Slot < Source + StructSize || (PBYTE)*Slot >= Source + Size)
+            {
+                NetApiBufferFree(Output);
+                return ERROR_INVALID_DATA;
+            }
+            *Slot = Tail + ((PBYTE)*Slot - (Source + StructSize));
+        }
+
+        Tail += Size - StructSize;
+    }
+
+    *Packed = Output;
+    return NERR_Success;
+}
+
 /* EOF */

@@ -3,6 +3,7 @@ list(APPEND SOURCE
     DsRoleGetPrimaryDomainInformation.c
     NetUserDelete.c
     NetLocalGroupAddMembers.c
+    NetLocalGroupEnum.c
     NetUserEnum.c
     NetUserGetLocalGroups.c
     NetUserModals.c

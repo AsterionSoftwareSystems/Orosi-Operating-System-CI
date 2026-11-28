@@ -74,7 +74,6 @@ NTSTATUS
 
 /* Global data */
 extern RTL_CRITICAL_SECTION LdrpLoaderLock;
-extern RTL_SRWLOCK LdrpModuleDatatableLock;
 extern BOOLEAN LdrpInLdrInit;
 extern PVOID LdrpHeap;
 extern LIST_ENTRY LdrpHashTable[LDR_HASH_TABLE_ENTRIES];
@@ -199,52 +198,6 @@ LdrpAllocateDataTableEntry(IN PVOID BaseAddress);
 VOID NTAPI
 LdrpInsertMemoryTableEntry(IN PLDR_DATA_TABLE_ENTRY LdrEntry);
 
-VOID NTAPI
-LdrpRemoveMemoryTableEntry(IN PLDR_DATA_TABLE_ENTRY LdrEntry);
-
-VOID
-LdrpInsertImageRange(
-    _In_ PLDR_DATA_TABLE_ENTRY Entry);
-
-VOID
-LdrpRemoveImageRange(
-    _In_ PLDR_DATA_TABLE_ENTRY Entry);
-
-BOOLEAN
-LdrpFindImageByAddress(
-    _In_ PVOID Address,
-    _Out_ PLDR_DATA_TABLE_ENTRY *Entry);
-
-FORCEINLINE
-BOOLEAN
-LdrpOwnsLoaderLock(VOID)
-{
-    return LdrpLoaderLock.OwningThread == NtCurrentTeb()->ClientId.UniqueThread;
-}
-
-FORCEINLINE
-BOOLEAN
-LdrpIsModuleReady(
-    _In_ PLDR_DATA_TABLE_ENTRY LdrEntry)
-{
-    return (ReadAcquire((volatile LONG *)&LdrEntry->Flags) & LDRP_ENTRY_PROCESSED) != 0;
-}
-
-FORCEINLINE
-BOOLEAN
-LdrpIsModuleInitialized(
-    _In_ PLDR_DATA_TABLE_ENTRY LdrEntry)
-{
-    LONG Flags = ReadAcquire((volatile LONG *)&LdrEntry->Flags);
-    ULONG Size;
-
-    if (!(Flags & LDRP_ENTRY_PROCESSED))
-        return FALSE;
-    if (Flags & LDRP_PROCESS_ATTACH_CALLED)
-        return TRUE;
-    return !LdrEntry->EntryPoint &&
-           !RtlImageDirectoryEntryToData(LdrEntry->DllBase, TRUE, IMAGE_DIRECTORY_ENTRY_IMPORT, &Size);
-}
 PWSTR NTAPI
 LdrpGetDefaultDllPath(VOID);
 
@@ -361,6 +314,8 @@ LdrpGuardInvalidateModuleCache(VOID);
 BOOLEAN
 LdrpGuardDynamicTargetIsExecutable(_In_ PVOID Target);
 
+#if (_WIN32_WINNT >= _WIN32_WINNT_VISTA) || (DLL_EXPORT_VERSION >= _WIN32_WINNT_VISTA)
+
 VOID
 NTAPI
 LdrpSendDllNotifications(
@@ -373,6 +328,8 @@ VOID
 NTAPI
 LdrpSetDllNotificationDispatcher(
     _In_opt_ PLDRP_DLL_NOTIFICATION_DISPATCHER Dispatcher);
+
+#endif /* (_WIN32_WINNT >= _WIN32_WINNT_VISTA) || (DLL_EXPORT_VERSION >= _WIN32_WINNT_VISTA) */
 
 /* path.c */
 BOOLEAN

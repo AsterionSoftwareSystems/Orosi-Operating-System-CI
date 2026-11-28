@@ -24,6 +24,7 @@
 #define NDEBUG
 #include <debug.h>
 
+SIZE_T RtlpAllocDeallocQueryBufferSize = PAGE_SIZE;
 PTEB LdrpTopLevelDllBeingLoadedTeb = NULL;
 PVOID MmHighestUserAddress = (PVOID)MI_HIGHEST_USER_ADDRESS;
 
@@ -877,34 +878,23 @@ RtlPcToFileHeader(IN PVOID PcValue,
     PLIST_ENTRY Entry;
     PLDR_DATA_TABLE_ENTRY Module;
     PVOID ImageBase = NULL;
-    BOOLEAN Shared = !LdrpOwnsLoaderLock();
 
-    if (Shared)
-        RtlAcquireSRWLockShared(&LdrpModuleDatatableLock);
+    RtlEnterCriticalSection (NtCurrentPeb()->LoaderLock);
+    ModuleListHead = &NtCurrentPeb()->Ldr->InLoadOrderModuleList;
+    Entry = ModuleListHead->Flink;
+    while (Entry != ModuleListHead)
+    {
+        Module = CONTAINING_RECORD(Entry, LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
 
-    if (LdrpFindImageByAddress(PcValue, &Module))
-    {
-        if (Module != NULL)
-            ImageBase = Module->DllBase;
-    }
-    else
-    {
-        ModuleListHead = &NtCurrentPeb()->Ldr->InLoadOrderModuleList;
-        for (Entry = ModuleListHead->Flink; Entry != ModuleListHead; Entry = Entry->Flink)
+        if ((ULONG_PTR)PcValue >= (ULONG_PTR)Module->DllBase &&
+                (ULONG_PTR)PcValue < (ULONG_PTR)Module->DllBase + Module->SizeOfImage)
         {
-            Module = CONTAINING_RECORD(Entry, LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
-
-            if ((ULONG_PTR)PcValue >= (ULONG_PTR)Module->DllBase &&
-                    (ULONG_PTR)PcValue < (ULONG_PTR)Module->DllBase + Module->SizeOfImage)
-            {
-                ImageBase = Module->DllBase;
-                break;
-            }
+            ImageBase = Module->DllBase;
+            break;
         }
+        Entry = Entry->Flink;
     }
-
-    if (Shared)
-        RtlReleaseSRWLockShared(&LdrpModuleDatatableLock);
+    RtlLeaveCriticalSection (NtCurrentPeb()->LoaderLock);
 
     *BaseOfImage = ImageBase;
     return ImageBase;

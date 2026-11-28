@@ -772,7 +772,6 @@ RemoveObsoletePaths(
     } while (SpInfFindNextLine(&Context, &Context));
 }
 
-
 static VOID
 DropObsoleteFiles(
     _Inout_ PUPGRADE_PLAN Plan,

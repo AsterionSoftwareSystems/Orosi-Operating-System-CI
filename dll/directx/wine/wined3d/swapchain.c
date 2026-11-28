@@ -340,7 +340,6 @@ HRESULT CDECL wined3d_swapchain_present_rects(struct wined3d_swapchain *swapchai
             dst_window_override, swap_interval, flags);
 }
 
-
 HRESULT CDECL wined3d_swapchain_get_front_buffer_data(const struct wined3d_swapchain *swapchain,
         struct wined3d_texture *dst_texture, unsigned int sub_resource_idx)
 {

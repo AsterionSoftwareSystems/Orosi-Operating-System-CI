@@ -26,7 +26,6 @@ HANDLE ProcessHeap;
 SETUPDATA SetupData;
 
 PPARTENTRY InstallPartition = NULL;
-static BOOLEAN InstallVolumeFormatted = FALSE;
 #define InstallVolume (InstallPartition->Volume)
 
 PPARTENTRY SystemPartition = NULL;
@@ -37,6 +36,7 @@ HCURSOR hWaitCursor;
 
 static WCHAR FormatOutput[256];
 
+static BOOLEAN InstallVolumeFormatted = FALSE;
 
 typedef struct _COPYCONTEXT
 {

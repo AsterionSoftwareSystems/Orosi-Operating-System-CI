@@ -43,7 +43,6 @@ list(APPEND SOURCE
     ldr/ldrdlldir.c
     ldr/ldremul.c
     ldr/ldrguard.c
-    ldr/ldrimgidx.c
     ldr/ldrinit.c
     ldr/ldrmui.c
     ldr/ldrpe.c

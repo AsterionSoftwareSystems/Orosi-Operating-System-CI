@@ -178,4 +178,3 @@
 
 /* icon resource constants */
 #define IDI_APPICON 20000
-#define IDR_D3DTEST_TEXTURE 20001

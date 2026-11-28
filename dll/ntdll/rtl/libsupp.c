@@ -877,6 +877,7 @@ RtlPcToFileHeader(IN PVOID PcValue,
     PLIST_ENTRY Entry;
     PLDR_DATA_TABLE_ENTRY Module;
     PVOID ImageBase = NULL;
+    BOOLEAN Shared = !LdrpOwnsLoaderLock();
 
     if (Shared)
         RtlAcquireSRWLockShared(&LdrpModuleDatatableLock);

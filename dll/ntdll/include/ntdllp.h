@@ -74,6 +74,7 @@ NTSTATUS
 
 /* Global data */
 extern RTL_CRITICAL_SECTION LdrpLoaderLock;
+extern RTL_SRWLOCK LdrpModuleDatatableLock;
 extern BOOLEAN LdrpInLdrInit;
 extern PVOID LdrpHeap;
 extern LIST_ENTRY LdrpHashTable[LDR_HASH_TABLE_ENTRIES];

@@ -55,6 +55,7 @@ set(ALPC_SOURCE
     TpAlpc.c)
 
 list(APPEND SOURCE
+    ApiSetMap.c
     AppendOnlyWrite.c
     BootLog.c
     DbgPrintEx.c

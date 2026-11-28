@@ -260,8 +260,8 @@ SampRegEnumerateValue(IN HANDLE KeyHandle,
     {
         if (Name != NULL)
         {
-            /* Check if the name fits */
-            if (ValueInfo->NameLength < (*NameLength * sizeof(WCHAR)))
+            /* Check if the name and its terminator fit (the length is in bytes) */
+            if (ValueInfo->NameLength + sizeof(WCHAR) <= *NameLength)
             {
                 /* Copy it */
                 RtlMoveMemory(Name,

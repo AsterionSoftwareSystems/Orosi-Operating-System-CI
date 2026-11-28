@@ -7,6 +7,7 @@ list(APPEND SOURCE
     NetUserGetLocalGroups.c
     NetUserModals.c
     NetUserMustChange.c
+    SamEnumerate.c
     testlist.c)
 
 add_executable(netapi32_apitest ${SOURCE})

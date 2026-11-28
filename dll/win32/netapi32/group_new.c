@@ -789,7 +789,6 @@ NetGroupEnum(
     UNICODE_STRING ServerName;
     PSAM_RID_ENUMERATION CurrentGroup;
     PGROUP_ENUM_CONTEXT EnumContext = NULL;
-    ULONG i;
     SAM_HANDLE GroupHandle = NULL;
     PGROUP_GENERAL_INFORMATION GroupInfo = NULL;
     PVOID Buffer = NULL;
@@ -954,11 +953,6 @@ NetGroupEnum(
 
                     if (EnumContext->Buffer != NULL)
                     {
-                        for (i = 0; i < EnumContext->Returned; i++)
-                        {
-                            SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-                        }
-
                         SamFreeMemory(EnumContext->Buffer);
                         EnumContext->Buffer = NULL;
                     }
@@ -994,11 +988,6 @@ done:
 
             if (EnumContext->Buffer != NULL)
             {
-                for (i = 0; i < EnumContext->Returned; i++)
-                {
-                    SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-                }
-
                 SamFreeMemory(EnumContext->Buffer);
             }
 

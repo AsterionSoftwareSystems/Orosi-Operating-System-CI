@@ -323,6 +323,68 @@ SampCheckPassword(IN SAMPR_HANDLE UserHandle,
 }
 
 
+/*
+ * Return an enumeration as one block, as Windows does: the entries, then
+ * their names, so that one SamFreeMemory releases everything. The RPC
+ * buffers are freed here.
+ */
+static
+NTSTATUS
+SampPackEnumeration(IN PSAMPR_ENUMERATION_BUFFER EnumBuffer,
+                    OUT PVOID *Buffer,
+                    OUT PULONG CountReturned)
+{
+    PSAM_RID_ENUMERATION Entries;
+    PWCHAR NamePtr;
+    SIZE_T Size;
+    ULONG Count;
+    ULONG i;
+
+    Count = (EnumBuffer->Buffer != NULL) ? EnumBuffer->EntriesRead : 0;
+
+    Size = (Count ? Count : 1) * sizeof(SAM_RID_ENUMERATION);
+    for (i = 0; i < Count; i++)
+        Size += EnumBuffer->Buffer[i].Name.Length + sizeof(UNICODE_NULL);
+
+    Entries = midl_user_allocate(Size);
+    if (Entries != NULL)
+    {
+        NamePtr = (PWCHAR)&Entries[Count ? Count : 1];
+        for (i = 0; i < Count; i++)
+        {
+            PRPC_UNICODE_STRING Name = &EnumBuffer->Buffer[i].Name;
+
+            Entries[i].RelativeId = EnumBuffer->Buffer[i].RelativeId;
+            Entries[i].Name.Length = Name->Length;
+            Entries[i].Name.MaximumLength = Name->Length + sizeof(UNICODE_NULL);
+            Entries[i].Name.Buffer = NamePtr;
+            if (Name->Buffer != NULL)
+                RtlCopyMemory(NamePtr, Name->Buffer, Name->Length);
+            NamePtr[Name->Length / sizeof(WCHAR)] = UNICODE_NULL;
+            NamePtr += Name->Length / sizeof(WCHAR) + 1;
+        }
+    }
+
+    for (i = 0; i < Count; i++)
+    {
+        if (EnumBuffer->Buffer[i].Name.Buffer != NULL)
+            midl_user_free(EnumBuffer->Buffer[i].Name.Buffer);
+    }
+    if (EnumBuffer->Buffer != NULL)
+        midl_user_free(EnumBuffer->Buffer);
+    midl_user_free(EnumBuffer);
+
+    if (Entries == NULL)
+    {
+        *CountReturned = 0;
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    *Buffer = Entries;
+    return STATUS_SUCCESS;
+}
+
+
 NTSTATUS
 NTAPI
 SamAddMemberToAlias(IN SAM_HANDLE AliasHandle,
@@ -929,12 +991,9 @@ SamEnumerateAliasesInDomain(IN SAM_HANDLE DomainHandle,
 
         if (EnumBuffer != NULL)
         {
-            if (EnumBuffer->Buffer != NULL)
-            {
-                *Buffer = EnumBuffer->Buffer;
-            }
-
-            midl_user_free(EnumBuffer);
+            NTSTATUS PackStatus = SampPackEnumeration(EnumBuffer, Buffer, CountReturned);
+            if (!NT_SUCCESS(PackStatus))
+                Status = PackStatus;
         }
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
@@ -979,12 +1038,9 @@ SamEnumerateDomainsInSamServer(IN SAM_HANDLE ServerHandle,
 
         if (EnumBuffer != NULL)
         {
-            if (EnumBuffer->Buffer != NULL)
-            {
-                *Buffer = EnumBuffer->Buffer;
-            }
-
-            midl_user_free(EnumBuffer);
+            NTSTATUS PackStatus = SampPackEnumeration(EnumBuffer, Buffer, CountReturned);
+            if (!NT_SUCCESS(PackStatus))
+                Status = PackStatus;
         }
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
@@ -1026,10 +1082,9 @@ SamEnumerateGroupsInDomain(IN SAM_HANDLE DomainHandle,
                                              CountReturned);
         if (EnumBuffer != NULL)
         {
-            if (EnumBuffer->Buffer != NULL)
-                *Buffer = EnumBuffer->Buffer;
-
-            midl_user_free(EnumBuffer);
+            NTSTATUS PackStatus = SampPackEnumeration(EnumBuffer, Buffer, CountReturned);
+            if (!NT_SUCCESS(PackStatus))
+                Status = PackStatus;
         }
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
@@ -1073,12 +1128,9 @@ SamEnumerateUsersInDomain(IN SAM_HANDLE DomainHandle,
                                             CountReturned);
         if (EnumBuffer != NULL)
         {
-            if (EnumBuffer->Buffer != NULL)
-            {
-                *Buffer = EnumBuffer->Buffer;
-            }
-
-            midl_user_free(EnumBuffer);
+            NTSTATUS PackStatus = SampPackEnumeration(EnumBuffer, Buffer, CountReturned);
+            if (!NT_SUCCESS(PackStatus))
+                Status = PackStatus;
         }
 
     }

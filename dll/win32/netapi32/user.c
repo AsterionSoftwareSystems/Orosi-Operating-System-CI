@@ -2987,6 +2987,28 @@ PackUserInfoBuffers(
     return NERR_Success;
 }
 
+/* Each NetUserEnum filter bit selects one SAM account type; other bits are ignored */
+static
+ULONG
+NetpUserEnumFilterToAccountControl(
+    _In_ DWORD Filter)
+{
+    ULONG Control = 0;
+
+    if (Filter & FILTER_TEMP_DUPLICATE_ACCOUNT)
+        Control |= USER_TEMP_DUPLICATE_ACCOUNT;
+    if (Filter & FILTER_NORMAL_ACCOUNT)
+        Control |= USER_NORMAL_ACCOUNT;
+    if (Filter & FILTER_INTERDOMAIN_TRUST_ACCOUNT)
+        Control |= USER_INTERDOMAIN_TRUST_ACCOUNT;
+    if (Filter & FILTER_WORKSTATION_TRUST_ACCOUNT)
+        Control |= USER_WORKSTATION_TRUST_ACCOUNT;
+    if (Filter & FILTER_SERVER_TRUST_ACCOUNT)
+        Control |= USER_SERVER_TRUST_ACCOUNT;
+
+    return Control;
+}
+
 /************************************************************
  * NetUserEnum  (NETAPI32.@)
  */
@@ -3104,7 +3126,7 @@ NetUserEnum(LPCWSTR servername,
         TRACE("Calling SamEnumerateUsersInDomain\n");
         Status = SamEnumerateUsersInDomain(EnumContext->AccountDomainHandle,
                                            &EnumContext->EnumerationContext,
-                                           0,
+                                           NetpUserEnumFilterToAccountControl(filter),
                                            (PVOID *)&EnumContext->Buffer,
                                            prefmaxlen,
                                            &EnumContext->Count);
@@ -3129,7 +3151,6 @@ NetUserEnum(LPCWSTR servername,
     }
 
     /* Every entry that fits the preferred length goes back at once, at least one (NetUserEnum documentation) */
-    /* TODO: the account type filter is not applied */
     while (EnumContext->Index < EnumContext->Count)
     {
         LPVOID UserBuffer = NULL, *Grown;
@@ -3226,11 +3247,6 @@ done:
 
             if (EnumContext->Buffer != NULL)
             {
-                for (i = 0; i < EnumContext->Count; i++)
-                {
-                    SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-                }
-
                 SamFreeMemory(EnumContext->Buffer);
             }
 

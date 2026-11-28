@@ -551,7 +551,8 @@ SampCreateAccountDomainSD(OUT PSECURITY_DESCRIPTOR *ServerSd,
     PSID AnonymousSid = NULL;
     PSID AdministratorsSid = NULL;
     PSID UsersSid = NULL;
-    PSID GuestsSid = NULL;
+    PSID PowerUsersSid = NULL;
+    PSID AccountOperatorsSid = NULL;
     PACL Dacl = NULL;
     PACL Sacl = NULL;
     ULONG DaclSize;
@@ -624,18 +625,34 @@ SampCreateAccountDomainSD(OUT PSECURITY_DESCRIPTOR *ServerSd,
     if (!NT_SUCCESS(Status))
         goto done;
 
-    /* Create the Guests SID */
+    /* Create the Power Users SID */
     Status = RtlAllocateAndInitializeSid(&NtAuthority,
                                          2,
                                          SECURITY_BUILTIN_DOMAIN_RID,
-                                         DOMAIN_ALIAS_RID_GUESTS,
+                                         DOMAIN_ALIAS_RID_POWER_USERS,
                                          0,
                                          0,
                                          0,
                                          0,
                                          0,
                                          0,
-                                         &GuestsSid);
+                                         &PowerUsersSid);
+    ASSERT(NT_SUCCESS(Status));
+    if (!NT_SUCCESS(Status))
+        goto done;
+
+    /* Create the Account Operators SID */
+    Status = RtlAllocateAndInitializeSid(&NtAuthority,
+                                         2,
+                                         SECURITY_BUILTIN_DOMAIN_RID,
+                                         DOMAIN_ALIAS_RID_ACCOUNT_OPS,
+                                         0,
+                                         0,
+                                         0,
+                                         0,
+                                         0,
+                                         0,
+                                         &AccountOperatorsSid);
     ASSERT(NT_SUCCESS(Status));
     if (!NT_SUCCESS(Status))
         goto done;
@@ -661,11 +678,12 @@ SampCreateAccountDomainSD(OUT PSECURITY_DESCRIPTOR *ServerSd,
 
     /* allocate and create the DACL */
     DaclSize = sizeof(ACL) +
-               4 * sizeof(ACE) +
+               6 * sizeof(ACE) +
                RtlLengthSid(EveryoneSid) +
                RtlLengthSid(AdministratorsSid) +
                RtlLengthSid(UsersSid) +
-               RtlLengthSid(GuestsSid);
+               2 * RtlLengthSid(PowerUsersSid) +
+               RtlLengthSid(AccountOperatorsSid);
 
     Dacl = RtlAllocateHeap(RtlGetProcessHeap(),
                            HEAP_ZERO_MEMORY,
@@ -710,8 +728,24 @@ SampCreateAccountDomainSD(OUT PSECURITY_DESCRIPTOR *ServerSd,
 
     Status = RtlAddAccessAllowedAce(Dacl,
                                     ACL_REVISION,
+                                    DOMAIN_READ | DOMAIN_EXECUTE,
+                                    PowerUsersSid);
+    ASSERT(Status == STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        goto done;
+
+    Status = RtlAddAccessAllowedAce(Dacl,
+                                    ACL_REVISION,
                                     DOMAIN_READ | DOMAIN_EXECUTE | DOMAIN_CREATE_USER | DOMAIN_CREATE_ALIAS,
-                                    GuestsSid);
+                                    AccountOperatorsSid);
+    ASSERT(Status == STATUS_SUCCESS);
+    if (!NT_SUCCESS(Status))
+        goto done;
+
+    Status = RtlAddAccessDeniedAce(Dacl,
+                                   ACL_REVISION,
+                                   DOMAIN_CREATE_USER | DOMAIN_CREATE_ALIAS,
+                                   PowerUsersSid);
     ASSERT(Status == STATUS_SUCCESS);
     if (!NT_SUCCESS(Status))
         goto done;
@@ -841,6 +875,15 @@ done:
 
     if (AdministratorsSid != NULL)
         RtlFreeSid(AdministratorsSid);
+
+    if (UsersSid != NULL)
+        RtlFreeSid(UsersSid);
+
+    if (PowerUsersSid != NULL)
+        RtlFreeSid(PowerUsersSid);
+
+    if (AccountOperatorsSid != NULL)
+        RtlFreeSid(AccountOperatorsSid);
 
     if (Dacl != NULL)
         RtlFreeHeap(RtlGetProcessHeap(), 0, Dacl);

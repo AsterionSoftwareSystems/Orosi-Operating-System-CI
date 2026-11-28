@@ -993,7 +993,6 @@ NetLocalGroupEnum(
     UNICODE_STRING ServerName;
     PSAM_RID_ENUMERATION CurrentAlias;
     PENUM_CONTEXT EnumContext = NULL;
-    ULONG i;
     SAM_HANDLE AliasHandle = NULL;
     PALIAS_GENERAL_INFORMATION AliasInfo = NULL;
     LPVOID Buffer = NULL;
@@ -1157,11 +1156,6 @@ NetLocalGroupEnum(
 
                     if (EnumContext->Buffer != NULL)
                     {
-                        for (i = 0; i < EnumContext->Returned; i++)
-                        {
-                            SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-                        }
-
                         SamFreeMemory(EnumContext->Buffer);
                         EnumContext->Buffer = NULL;
                     }
@@ -1197,11 +1191,6 @@ done:
 
             if (EnumContext->Buffer != NULL)
             {
-                for (i = 0; i < EnumContext->Returned; i++)
-                {
-                    SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-                }
-
                 SamFreeMemory(EnumContext->Buffer);
             }
 

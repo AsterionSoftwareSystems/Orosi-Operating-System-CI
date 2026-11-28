@@ -757,32 +757,32 @@ BOOL SIC_Initialize(void)
     sic_hdpa = hdpa;
 
     /* Load the document icon, which is used as the default if an icon isn't found. */
-    hSm = (HICON)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_DOCUMENT),
+    hSm = (HICON)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_FILE),
                             IMAGE_ICON, ShellSmallIconSize, ShellSmallIconSize,
                             LR_SHARED | LR_DEFAULTCOLOR);
     if (!hSm)
     {
-        ERR("Failed to load small IDI_SHELL_DOCUMENT icon!\n");
+        ERR("Failed to load small IDI_SHELL_FILE icon!\n");
         goto end;
     }
 
-    hLg = (HICON)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_DOCUMENT),
+    hLg = (HICON)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_FILE),
                             IMAGE_ICON, ShellLargeIconSize, ShellLargeIconSize,
                             LR_SHARED | LR_DEFAULTCOLOR);
     if (!hLg)
     {
-        ERR("Failed to load large IDI_SHELL_DOCUMENT icon!\n");
+        ERR("Failed to load large IDI_SHELL_FILE icon!\n");
         goto end;
     }
 
-    if(SIC_IconAppend(swShell32Name, IDI_SHELL_DOCUMENT-1, hSm, hLg, 0) == INVALID_INDEX)
+    if(SIC_IconAppend(swShell32Name, IDI_SHELL_FILE-1, hSm, hLg, 0) == INVALID_INDEX)
     {
-        ERR("Failed to add IDI_SHELL_DOCUMENT icon to cache.\n");
+        ERR("Failed to add IDI_SHELL_FILE icon to cache.\n");
         goto end;
     }
-    if(SIC_IconAppend(swShell32Name, -IDI_SHELL_DOCUMENT, hSm, hLg, 0) == INVALID_INDEX)
+    if(SIC_IconAppend(swShell32Name, -IDI_SHELL_FILE, hSm, hLg, 0) == INVALID_INDEX)
     {
-        ERR("Failed to add IDI_SHELL_DOCUMENT icon to cache.\n");
+        ERR("Failed to add IDI_SHELL_FILE icon to cache.\n");
         goto end;
     }
 
@@ -1441,7 +1441,7 @@ HRESULT WINAPI SHDefExtractIconW(LPCWSTR pszIconFile, int iIndex, UINT uFlags,
                                  HICON* phiconLarge, HICON* phiconSmall, UINT nIconSize)
 {
     UINT ret;
-    HICON hIcons[2];
+    HICON hIcons[2] = { NULL, NULL };
     WARN("%s %d 0x%08x %p %p %d, semi-stub\n", debugstr_w(pszIconFile), iIndex, uFlags, phiconLarge, phiconSmall, nIconSize);
 
     if (!nIconSize)
@@ -1684,4 +1684,46 @@ SIC_GetImageList(
     hList = *phList;
     LeaveCriticalSection(&SHELL32_SicCS);
     return hList;
+}
+
+/****************************************************************************
+ * SHGetStockIconInfo [SHELL32.@]
+ *
+ * Receive information for builtin icons
+ *
+ * PARAMS
+ *  id      [I]  selected icon-id to get information for
+ *  flags   [I]  selects the information to receive
+ *  sii     [IO] SHSTOCKICONINFO structure to fill
+ *
+ * RETURNS
+ *  Success: S_OK
+ *  Failure: A HRESULT failure code
+ *
+ */
+EXTERN_C HRESULT WINAPI SHGetStockIconInfo(SHSTOCKICONID id, UINT flags, SHSTOCKICONINFO *sii)
+{
+    FIXME("(%d, 0x%x, %p) semi-stub\n", id, flags, sii);
+    if ((id < 0) || (id >= SIID_MAX_ICONS) || !sii || (sii->cbSize != sizeof(SHSTOCKICONINFO))) {
+        return E_INVALIDARG;
+    }
+
+    GetSystemDirectoryW(sii->szPath, MAX_PATH);
+
+    /* no icons defined: use default */
+    sii->iIcon = -IDI_SHELL_FILE;
+    lstrcatW(sii->szPath, L"\\shell32.dll");
+
+    const UINT implementedflags = SHGSI_ICON;
+    if (flags & ~implementedflags)
+        FIXME("flags 0x%x not implemented\n", flags);
+
+    sii->hIcon = NULL;
+    if (flags & SHGSI_ICON)
+        sii->hIcon = LoadIconW(GetModuleHandleW(sii->szPath), MAKEINTRESOURCEW(sii->iIcon));
+    sii->iSysImageIndex = -1;
+
+    TRACE("%3d: returning %s (%d)\n", id, debugstr_w(sii->szPath), sii->iIcon);
+
+    return S_OK;
 }

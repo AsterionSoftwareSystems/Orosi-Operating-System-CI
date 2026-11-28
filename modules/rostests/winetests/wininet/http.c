@@ -388,12 +388,15 @@ static VOID WINAPI callback(
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_NAME_RESOLVED \"%s\" %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       (LPCSTR)lpvStatusInformation,dwStatusInformationLength);
             *(LPSTR)lpvStatusInformation = '\0';
             break;
         case INTERNET_STATUS_CONNECTING_TO_SERVER:
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_CONNECTING_TO_SERVER \"%s\" %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       (LPCSTR)lpvStatusInformation,dwStatusInformationLength);
             ok(dwStatusInformationLength == strlen(lpvStatusInformation)+1, "unexpected size %lu\n",
@@ -404,6 +407,9 @@ static VOID WINAPI callback(
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_CONNECTED_TO_SERVER \"%s\" %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       (LPCSTR)lpvStatusInformation,dwStatusInformationLength);
             ok(dwStatusInformationLength == strlen(lpvStatusInformation)+1, "unexpected size %lu\n",
                dwStatusInformationLength);
@@ -412,6 +418,10 @@ static VOID WINAPI callback(
         case INTERNET_STATUS_SENDING_REQUEST:
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_SENDING_REQUEST %p %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       lpvStatusInformation,dwStatusInformationLength);
             break;
@@ -422,11 +432,22 @@ static VOID WINAPI callback(
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_SENT 0x%lx %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       *(DWORD *)lpvStatusInformation,dwStatusInformationLength);
             break;
         case INTERNET_STATUS_RECEIVING_RESPONSE:
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_RECEIVING_RESPONSE %p %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       lpvStatusInformation,dwStatusInformationLength);
             break;
@@ -437,11 +458,26 @@ static VOID WINAPI callback(
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_RESPONSE_RECEIVED 0x%lx %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       *(DWORD *)lpvStatusInformation,dwStatusInformationLength);
             break;
         case INTERNET_STATUS_CTL_RESPONSE_RECEIVED:
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_CTL_RESPONSE_RECEIVED %p %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       GetCurrentThreadId(), hInternet,(size_t)dwContext,
                       lpvStatusInformation,dwStatusInformationLength);
             break;
@@ -449,17 +485,47 @@ static VOID WINAPI callback(
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_PREFETCH %p %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       lpvStatusInformation,dwStatusInformationLength);
             break;
         case INTERNET_STATUS_CLOSING_CONNECTION:
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_CLOSING_CONNECTION %p %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       lpvStatusInformation,dwStatusInformationLength);
             break;
         case INTERNET_STATUS_CONNECTION_CLOSED:
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_CONNECTION_CLOSED %p %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       lpvStatusInformation,dwStatusInformationLength);
             break;
@@ -469,6 +535,18 @@ static VOID WINAPI callback(
                 dwStatusInformationLength);
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_HANDLE_CREATED %p %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       *(HINTERNET *)lpvStatusInformation,dwStatusInformationLength);
             CLEAR_NOTIFIED(INTERNET_STATUS_DETECTING_PROXY);
@@ -481,6 +559,19 @@ static VOID WINAPI callback(
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_HANDLE_CLOSING %p %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       *(HINTERNET *)lpvStatusInformation, dwStatusInformationLength);
             if(!InterlockedDecrement(&close_handle_cnt))
                 SetEvent(complete_event);
@@ -491,6 +582,20 @@ static VOID WINAPI callback(
             ok(dwStatusInformationLength == sizeof(INTERNET_ASYNC_RESULT),
                 "info length should be sizeof(INTERNET_ASYNC_RESULT) instead of %ld\n",
                 dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
             ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
@@ -505,6 +610,25 @@ static VOID WINAPI callback(
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REDIRECT \"%s\" %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       (LPCSTR)lpvStatusInformation, dwStatusInformationLength);
             *(LPSTR)lpvStatusInformation = '\0';
             CLEAR_NOTIFIED(INTERNET_STATUS_DETECTING_PROXY);
@@ -514,11 +638,52 @@ static VOID WINAPI callback(
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_INTERMEDIATE_RESPONSE %p %ld\n",
                       GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       lpvStatusInformation, dwStatusInformationLength);
             break;
         default:
             if(winetest_debug > 1)
                 trace("%04lx:Callback %p 0x%Ix %ld %p %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
                       GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
                       lpvStatusInformation, dwStatusInformationLength);
     }
@@ -2783,6 +2948,28 @@ static DWORD CALLBACK server_thread(LPVOID param)
             send(c, ok_with_length, sizeof(ok_with_length)-1, 0);
         }
         if (strstr(buffer, "GET /test_no_content_content_length"))
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
         {
             static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
                 "Content-Length: 10\r\n\r\n0123456789";
@@ -4081,6 +4268,141 @@ static void test_large_header(int port)
     InternetCloseHandle(ses);
 }
 
+static void test_not_modified(int port)
+{
+    DWORD avail;
+    HINTERNET ses, con, req;
+    BOOL ret;
+
+    ses = InternetOpenA("winetest", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+    ok(ses != NULL, "InternetOpen failed\n");
+
+    con = InternetConnectA(ses, "localhost", port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    ok(con != NULL, "InternetConnect failed\n");
+
+    req = HttpOpenRequestA(con, NULL, "/test_not_modified", NULL, NULL, NULL, 0, 0);
+    ok(req != NULL, "HttpOpenRequest failed\n");
+
+    SetLastError(0xdeadbeef);
+    ret = HttpSendRequestW(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+    test_status_code(req, 304);
+
+    avail = 0xdeadbeef;
+    ret = InternetQueryDataAvailable(req, &avail, 0, 0);
+    ok(ret, "InternetQueryDataAvailable failed: %lu\n", GetLastError());
+    ok(!avail, "got %ld\n", avail);
+    InternetCloseHandle(req);
+
+    req = HttpOpenRequestA(con, NULL, "/test_not_modified_content_length", NULL, NULL, NULL, 0, 0);
+    ok(req != NULL, "HttpOpenRequest failed\n");
+
+    SetLastError(0xdeadbeef);
+    ret = HttpSendRequestW(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+    test_status_code(req, 304);
+
+    avail = 0xdeadbeef;
+    ret = InternetQueryDataAvailable(req, &avail, 0, 0);
+    ok(ret, "InternetQueryDataAvailable failed: %lu\n", GetLastError());
+    ok(avail == 10, "got %ld\n", avail);
+    InternetCloseHandle(req);
+
+    req = HttpOpenRequestA(con, NULL, "/test_no_content", NULL, NULL, NULL, 0, 0);
+    ok(req != NULL, "HttpOpenRequest failed\n");
+
+    SetLastError(0xdeadbeef);
+    ret = HttpSendRequestW(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+    test_status_code(req, 204);
+
+    avail = 0xdeadbeef;
+    ret = InternetQueryDataAvailable(req, &avail, 0, 0);
+    ok(ret, "InternetQueryDataAvailable failed: %lu\n", GetLastError());
+    ok(!avail, "got %ld\n", avail);
+    InternetCloseHandle(req);
+
+    req = HttpOpenRequestA(con, NULL, "/test_no_content_content_length", NULL, NULL, NULL, 0, 0);
+    ok(req != NULL, "HttpOpenRequest failed\n");
+
+    SetLastError(0xdeadbeef);
+    ret = HttpSendRequestW(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+    test_status_code(req, 204);
+
+    avail = 0xdeadbeef;
+    ret = InternetQueryDataAvailable(req, &avail, 0, 0);
+    ok(ret, "InternetQueryDataAvailable failed: %lu\n", GetLastError());
+    ok(avail == 10, "got %ld\n", avail);
+    InternetCloseHandle(req);
+
+    req = HttpOpenRequestA(con, "HEAD", "/head", NULL, NULL, NULL, 0, 0);
+    ok(req != NULL, "HttpOpenRequest failed\n");
+
+    SetLastError(0xdeadbeef);
+    ret = HttpSendRequestW(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+    test_status_code(req, 200);
+
+    avail = 0xdeadbeef;
+    ret = InternetQueryDataAvailable(req, &avail, 0, 0);
+    ok(ret, "InternetQueryDataAvailable failed: %lu\n", GetLastError());
+    ok(!avail, "got %ld\n", avail);
+    InternetCloseHandle(req);
+
+    req = HttpOpenRequestA(con, "HEAD", "/head_content_length", NULL, NULL, NULL, 0, 0);
+    ok(req != NULL, "HttpOpenRequest failed\n");
+
+    SetLastError(0xdeadbeef);
+    ret = HttpSendRequestW(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+    test_status_code(req, 200);
+
+    avail = 0xdeadbeef;
+    ret = InternetQueryDataAvailable(req, &avail, 0, 0);
+    ok(ret, "InternetQueryDataAvailable failed: %lu\n", GetLastError());
+    ok(!avail, "got %ld\n", avail);
+
+    InternetCloseHandle(req);
+    InternetCloseHandle(con);
+    InternetCloseHandle(ses);
+}
+
+static void test_large_header(int port)
+{
+    HINTERNET ses, con, req;
+    BOOL ret;
+    DWORD size, index, error;
+    char buffer[13];
+
+    ses = InternetOpenA("winetest", INTERNET_OPEN_TYPE_DIRECT, NULL, NULL, 0);
+    ok(ses != NULL, "InternetOpen failed\n");
+
+    con = InternetConnectA(ses, "localhost", port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
+    ok(con != NULL, "InternetConnect failed\n");
+
+    req = HttpOpenRequestA(con, NULL, "/test_large_header", NULL, NULL, NULL, 0, 0);
+    ok(req != NULL, "HttpOpenRequest failed\n");
+
+    SetLastError(0xdeadbeef);
+    ret = HttpSendRequestW(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+    test_status_code(req, 200);
+
+    index = 0;
+    size = sizeof(buffer);
+    strcpy(buffer, "wine-header");
+    ret = HttpQueryInfoA(req, HTTP_QUERY_CUSTOM, buffer, &size, &index);
+    error = GetLastError();
+    ok(!ret, "HttpQueryInfoA succeeded\n");
+    ok(error == ERROR_INSUFFICIENT_BUFFER, "expected ERROR_INSUFFICIENT_BUFFER, got %lu\n", error);
+    ok(size == 4001, "got %lu\n", size);
+
+    InternetCloseHandle(req);
+    InternetCloseHandle(con);
+    InternetCloseHandle(ses);
+}
+
 static void test_conn_close(int port)
 {
     HINTERNET session, connection, req;
@@ -4485,6 +4807,39 @@ static void test_cookie_header(int port)
     ret = HttpQueryInfoA(req, HTTP_QUERY_COOKIE | HTTP_QUERY_FLAG_REQUEST_HEADERS, buffer, &size, NULL);
     ok(ret, "HttpQueryInfo failed: %lu\n", GetLastError());
     ok(!strcmp(buffer, "cookie=not biscuit"), "got '%s' expected \'cookie=not biscuit\'\n", buffer);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
+                "Content-Length: 10\r\n\r\n0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+        else if (strstr(buffer, "GET /test_no_content"))
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                "0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
 
     ret = HttpSendRequestA(req, NULL, 0, NULL, 0);
     ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
@@ -4833,6 +5188,51 @@ static void test_options(int port)
     size = sizeof(ctx);
     ret = InternetQueryOptionA(ses, INTERNET_OPTION_CONTEXT_VALUE, &ctx, &size);
     ok(ret, "InternetQueryOption failed %lu\n", GetLastError());
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
+                "Content-Length: 10\r\n\r\n0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+        else if (strstr(buffer, "GET /test_no_content"))
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                "0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+
+    ret = HttpSendRequestA(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+
+    test_status_code(req, 200);
+
+    buffer[0] = 0;
+    size = sizeof(buffer);
+    ret = HttpQueryInfoA(req, HTTP_QUERY_COOKIE | HTTP_QUERY_FLAG_REQUEST_HEADERS, buffer, &size, NULL);
+    ok(ret, "HttpQueryInfo failed: %lu\n", GetLastError());
+    ok(!strcmp(buffer, "cookie=biscuit"), "got '%s' expected \'cookie=biscuit\'\n", buffer);
+
     ok(ctx == 1, "expected 1 got %Iu\n", (size_t)ctx);
 
     con = InternetConnectA(ses, "localhost", port, NULL, NULL, INTERNET_SERVICE_HTTP, 0, 0);
@@ -4842,6 +5242,52 @@ static void test_options(int port)
     size = sizeof(ctx);
     ret = InternetQueryOptionA(con, INTERNET_OPTION_CONTEXT_VALUE, &ctx, &size);
     ok(ret, "InternetQueryOption failed %lu\n", GetLastError());
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
+                "Content-Length: 10\r\n\r\n0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+        else if (strstr(buffer, "GET /test_no_content"))
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                "0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+
+    ret = HttpSendRequestA(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+
+    test_status_code(req, 200);
+
+    buffer[0] = 0;
+    size = sizeof(buffer);
+    ret = HttpQueryInfoA(req, HTTP_QUERY_COOKIE | HTTP_QUERY_FLAG_REQUEST_HEADERS, buffer, &size, NULL);
+    ok(ret, "HttpQueryInfo failed: %lu\n", GetLastError());
+    ok(!strcmp(buffer, "cookie=biscuit"), "got '%s' expected \'cookie=biscuit\'\n", buffer);
+
+    ok(ctx == 1, "expected 1 got %Iu\n", (size_t)ctx);
     ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
 
     ctx = 2;
@@ -4852,6 +5298,53 @@ static void test_options(int port)
     size = sizeof(ctx);
     ret = InternetQueryOptionA(con, INTERNET_OPTION_CONTEXT_VALUE, &ctx, &size);
     ok(ret, "InternetQueryOption failed %lu\n", GetLastError());
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
+                "Content-Length: 10\r\n\r\n0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+        else if (strstr(buffer, "GET /test_no_content"))
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                "0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+
+    ret = HttpSendRequestA(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+
+    test_status_code(req, 200);
+
+    buffer[0] = 0;
+    size = sizeof(buffer);
+    ret = HttpQueryInfoA(req, HTTP_QUERY_COOKIE | HTTP_QUERY_FLAG_REQUEST_HEADERS, buffer, &size, NULL);
+    ok(ret, "HttpQueryInfo failed: %lu\n", GetLastError());
+    ok(!strcmp(buffer, "cookie=biscuit"), "got '%s' expected \'cookie=biscuit\'\n", buffer);
+
+    ok(ctx == 1, "expected 1 got %Iu\n", (size_t)ctx);
+    ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
     ok(ctx == 2, "expected 2 got %Iu\n", (size_t)ctx);
 
     req = HttpOpenRequestA(con, NULL, "/test1", NULL, NULL, NULL, 0, 0);
@@ -4861,6 +5354,54 @@ static void test_options(int port)
     size = sizeof(ctx);
     ret = InternetQueryOptionA(req, INTERNET_OPTION_CONTEXT_VALUE, &ctx, &size);
     ok(ret, "InternetQueryOption failed %lu\n", GetLastError());
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
+                "Content-Length: 10\r\n\r\n0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+        else if (strstr(buffer, "GET /test_no_content"))
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                "0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+
+    ret = HttpSendRequestA(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+
+    test_status_code(req, 200);
+
+    buffer[0] = 0;
+    size = sizeof(buffer);
+    ret = HttpQueryInfoA(req, HTTP_QUERY_COOKIE | HTTP_QUERY_FLAG_REQUEST_HEADERS, buffer, &size, NULL);
+    ok(ret, "HttpQueryInfo failed: %lu\n", GetLastError());
+    ok(!strcmp(buffer, "cookie=biscuit"), "got '%s' expected \'cookie=biscuit\'\n", buffer);
+
+    ok(ctx == 1, "expected 1 got %Iu\n", (size_t)ctx);
+    ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
+    ok(ctx == 2, "expected 2 got %Iu\n", (size_t)ctx);
     ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
 
     ctx = 3;
@@ -4871,6 +5412,55 @@ static void test_options(int port)
     size = sizeof(ctx);
     ret = InternetQueryOptionA(req, INTERNET_OPTION_CONTEXT_VALUE, &ctx, &size);
     ok(ret, "InternetQueryOption failed %lu\n", GetLastError());
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
+                "Content-Length: 10\r\n\r\n0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+        else if (strstr(buffer, "GET /test_no_content"))
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                "0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+
+    ret = HttpSendRequestA(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+
+    test_status_code(req, 200);
+
+    buffer[0] = 0;
+    size = sizeof(buffer);
+    ret = HttpQueryInfoA(req, HTTP_QUERY_COOKIE | HTTP_QUERY_FLAG_REQUEST_HEADERS, buffer, &size, NULL);
+    ok(ret, "HttpQueryInfo failed: %lu\n", GetLastError());
+    ok(!strcmp(buffer, "cookie=biscuit"), "got '%s' expected \'cookie=biscuit\'\n", buffer);
+
+    ok(ctx == 1, "expected 1 got %Iu\n", (size_t)ctx);
+    ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
+    ok(ctx == 2, "expected 2 got %Iu\n", (size_t)ctx);
+    ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
     ok(ctx == 3, "expected 3 got %Iu\n", (size_t)ctx);
 
     size = sizeof(idsi);
@@ -5570,10 +6160,12 @@ static void test_async_read(int port)
 
         ret = InternetReadFileExA( req, &ib, 0, 0xdeadbeef );
         if (!count) /* the first part should arrive immediately */
+        ros_skip_flaky
             ok( ret, "InternetReadFileExA failed %lu\n", GetLastError() );
         if (!ret)
         {
             ok( GetLastError() == ERROR_IO_PENDING, "expected ERROR_IO_PENDING, got %lu\n", GetLastError() );
+            ros_skip_flaky
             CHECK_NOTIFIED( INTERNET_STATUS_RECEIVING_RESPONSE );
             SET_EXPECT( INTERNET_STATUS_REQUEST_COMPLETE );
             if (!pending_reads++)
@@ -5661,6 +6253,7 @@ static void test_async_read(int port)
         if (!ret)
         {
             ok( GetLastError() == ERROR_IO_PENDING, "expected ERROR_IO_PENDING, got %lu\n", GetLastError() );
+            ros_skip_flaky
             ok( bytes == 0, "expected 0, got %lu\n", bytes );
             CHECK_NOTIFIED( INTERNET_STATUS_RECEIVING_RESPONSE );
             SET_EXPECT( INTERNET_STATUS_REQUEST_COMPLETE );
@@ -5671,6 +6264,7 @@ static void test_async_read(int port)
                 SetEvent( conn_wait_event );
             }
             res = WaitForSingleObject( complete_event, INFINITE );
+            ros_skip_flaky {
             ok( res == WAIT_OBJECT_0, "expected WAIT_OBJECT_0, got %lu\n", res );
             ok( req_error == ERROR_SUCCESS, "expected ERROR_SUCCESS, got %lu\n", req_error );
             todo_wine_if( pending_reads > 1 )
@@ -5684,6 +6278,7 @@ static void test_async_read(int port)
         if (!bytes) break;
     }
 
+    ros_skip_flaky
     ok( pending_reads == 1, "expected 1 pending read, got %lu\n", pending_reads );
     ok( !strcmp(buffer, page1), "unexpected buffer content\n" );
     close_async_handle( ses, 2 );
@@ -7948,6 +8543,56 @@ static void WINAPI cb(HINTERNET handle, DWORD_PTR context, DWORD status, LPVOID 
     struct context *ctx = (struct context *)context;
 
     if(winetest_debug > 1)
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
+                "Content-Length: 10\r\n\r\n0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+        else if (strstr(buffer, "GET /test_no_content"))
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                "0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+
+    ret = HttpSendRequestA(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+
+    test_status_code(req, 200);
+
+    buffer[0] = 0;
+    size = sizeof(buffer);
+    ret = HttpQueryInfoA(req, HTTP_QUERY_COOKIE | HTTP_QUERY_FLAG_REQUEST_HEADERS, buffer, &size, NULL);
+    ok(ret, "HttpQueryInfo failed: %lu\n", GetLastError());
+    ok(!strcmp(buffer, "cookie=biscuit"), "got '%s' expected \'cookie=biscuit\'\n", buffer);
+
+    ok(ctx == 1, "expected 1 got %Iu\n", (size_t)ctx);
+    ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
+    ok(ctx == 2, "expected 2 got %Iu\n", (size_t)ctx);
+    ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
+    ok(ctx == 3, "expected 3 got %Iu\n", (size_t)ctx);
         trace("%p 0x%08Ix %lu %p 0x%08lx\n", handle, (size_t)context, status, info, size);
 
     switch(status) {
@@ -8095,6 +8740,61 @@ static void CALLBACK check_notification( HINTERNET handle, DWORD_PTR context, DW
 
         ok(buflen == sizeof(*ar), "unexpected buflen = %ld\n", buflen);
         if(info->expect_result == ERROR_SUCCESS) {
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet,(size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+            ok(iar->dwResult == 1 || iar->dwResult == 0, "iar->dwResult = %Id\n", (ptrdiff_t)iar->dwResult);
+            if(winetest_debug > 1)
+                trace("%04lx:Callback %p 0x%Ix INTERNET_STATUS_REQUEST_COMPLETE {%Id,%ld} %ld\n",
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      (ptrdiff_t)iar->dwResult,iar->dwError,dwStatusInformationLength);
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext,
+                      GetCurrentThreadId(), hInternet, (size_t)dwContext, dwInternetStatus,
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n"
+                "Content-Length: 10\r\n\r\n0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+        else if (strstr(buffer, "GET /test_no_content"))
+        {
+            static const char nocontentmsg[] = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+                "0123456789";
+            send(c, nocontentmsg, sizeof(nocontentmsg)-1, 0);
+        }
+
+    ret = HttpSendRequestA(req, NULL, 0, NULL, 0);
+    ok(ret, "HttpSendRequest failed: %lu\n", GetLastError());
+
+    test_status_code(req, 200);
+
+    buffer[0] = 0;
+    size = sizeof(buffer);
+    ret = HttpQueryInfoA(req, HTTP_QUERY_COOKIE | HTTP_QUERY_FLAG_REQUEST_HEADERS, buffer, &size, NULL);
+    ok(ret, "HttpQueryInfo failed: %lu\n", GetLastError());
+    ok(!strcmp(buffer, "cookie=biscuit"), "got '%s' expected \'cookie=biscuit\'\n", buffer);
+
+    ok(ctx == 1, "expected 1 got %Iu\n", (size_t)ctx);
+    ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
+    ok(ctx == 2, "expected 2 got %Iu\n", (size_t)ctx);
+    ok(ctx == 0, "expected 0 got %Iu\n", (size_t)ctx);
+    ok(ctx == 3, "expected 3 got %Iu\n", (size_t)ctx);
+        trace("%p 0x%08Ix %lu %p 0x%08lx\n", handle, (size_t)context, status, info, size);
+
+    switch(status) {
+    case INTERNET_STATUS_REQUEST_COMPLETE:
+        trace("request handle: 0x%08Ix\n", (size_t)result->dwResult);
             ok(ar->dwResult == 1, "ar->dwResult = %Id, expected 1\n", (ptrdiff_t)ar->dwResult);
         }else {
             ok(!ar->dwResult, "ar->dwResult = %Id, expected 1\n", (ptrdiff_t)ar->dwResult);

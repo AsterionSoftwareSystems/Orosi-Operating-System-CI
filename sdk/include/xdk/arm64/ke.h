@@ -15,6 +15,7 @@ $if (_WDMDDK_)
 
 #define KI_USER_SHARED_DATA     0xFFFFF78000000000ULL
 #define SharedUserData          ((KUSER_SHARED_DATA * const)KI_USER_SHARED_DATA)
+#define SharedTickCount         (KI_USER_SHARED_DATA + 0x320)
 
 #define PAGE_SIZE               0x1000
 #define PAGE_SHIFT              12L
@@ -255,7 +256,74 @@ KefReleaseSpinLockFromDpcLevel(
 NTSYSAPI
 PKTHREAD
 NTAPI
-KeGetCurrentThread(VOID);
+KeGetCurrentIrql(
+    VOID);
+
+_IRQL_requires_max_(HIGH_LEVEL)
+NTHALAPI
+VOID
+FASTCALL
+KfLowerIrql(
+    _In_ _IRQL_restores_ _Notliteral_ KIRQL NewIrql);
+#define KeLowerIrql(a) KfLowerIrql(a)
+
+_IRQL_requires_max_(HIGH_LEVEL)
+_IRQL_raises_(NewIrql)
+_IRQL_saves_
+NTHALAPI
+KIRQL
+FASTCALL
+KfRaiseIrql(
+    _In_ KIRQL NewIrql);
+#define KeRaiseIrql(a,b) *(b) = KfRaiseIrql(a)
+
+_IRQL_requires_max_(DISPATCH_LEVEL)
+_IRQL_saves_
+_IRQL_raises_(DISPATCH_LEVEL)
+FORCEINLINE
+KIRQL
+KeRaiseIrqlToDpcLevel(
+    VOID)
+{
+    return KfRaiseIrql(DISPATCH_LEVEL);
+}
+
+FORCEINLINE
+KIRQL
+KeRaiseIrqlToSynchLevel(VOID)
+{
+#ifdef CONFIG_SMP
+    return KfRaiseIrql(12); // SYNCH_LEVEL = IPI_LEVEL - 2
+#else
+    return KfRaiseIrql(2); // SYNCH_LEVEL = DISPATCH_LEVEL
+#endif
+}
+
+/* KPRCB::CurrentThread */
+FORCEINLINE
+struct _KTHREAD *
+KeGetCurrentThread(VOID)
+{
+    return (struct _KTHREAD *)__readx18qword(0x988);
+}
+
+#if (NTDDI_VERSION >= NTDDI_WIN7)
+/* KPRCB::Number, the PRCB starts at PCR offset 0x980 */
+FORCEINLINE
+ULONG
+KeGetCurrentProcessorIndex(VOID)
+{
+    return __readx18dword(0x9a4);
+}
+#endif
+
+NTKERNELAPI
+VOID
+NTAPI
+KeFlushIoBuffers(
+    _In_ PMDL Mdl,
+    _In_ BOOLEAN ReadOperation,
+    _In_ BOOLEAN DmaOperation);
 
 _Always_(_Post_satisfies_(return<=0))
 _Must_inspect_result_
@@ -340,7 +408,7 @@ typedef union NEON128 {
 } NEON128, *PNEON128;
 typedef NEON128 NEON128, *PNEON128;
 
-typedef struct _CONTEXT {
+typedef struct DECLSPEC_ALIGN(16) _CONTEXT {
 
     //
     // Control flags.
@@ -411,4 +479,96 @@ typedef struct _CONTEXT {
     ULONG64 Wvr[ARM64_MAX_WATCHPOINTS];
 
 } CONTEXT, *PCONTEXT;
+
+#define PCR_MINOR_VERSION 1
+#define PCR_MAJOR_VERSION 1
+
+typedef struct _KPCR
+{
+    _ANONYMOUS_UNION union
+    {
+        NT_TIB NtTib;
+        _ANONYMOUS_STRUCT struct
+        {
+            PVOID TibPad0[2];
+            PVOID Spare1;
+            struct _KPCR *Self;
+            PVOID PcrReserved0;
+            PKSPIN_LOCK_QUEUE LockArray;
+            PVOID Used_Self;
+        };
+    };
+    KIRQL CurrentIrql;
+    UCHAR SecondLevelCacheAssociativity;
+    UCHAR Pad1[2];
+    USHORT MajorVersion;
+    USHORT MinorVersion;
+    ULONG StallScaleFactor;
+    ULONG SecondLevelCacheSize;
+    _ANONYMOUS_UNION union
+    {
+        USHORT SoftwareInterruptPending;
+        _ANONYMOUS_STRUCT struct
+        {
+            UCHAR ApcInterrupt;
+            UCHAR DispatchInterrupt;
+        };
+    };
+    USHORT InterruptPad;
+    _ANONYMOUS_UNION union
+    {
+        UCHAR BtiMitigation;
+        _ANONYMOUS_STRUCT struct
+        {
+            UCHAR KvaVbar:1;
+            UCHAR BtiVbar:3;
+            UCHAR BtiCswapHvc:1;
+            UCHAR BtiCswapSmc:1;
+        };
+    };
+    _ANONYMOUS_UNION union
+    {
+        UCHAR SsbMitigationFlags;
+        _ANONYMOUS_STRUCT struct
+        {
+            UCHAR SsbMitigationFirmware:1;
+            UCHAR SsbMitigationDynamic:1;
+            UCHAR SsbMitigationKernel:1;
+            UCHAR SsbMitigationUser:1;
+            UCHAR SsbMitigationReserved:4;
+        };
+    };
+    UCHAR BhbMitigation;
+    _ANONYMOUS_UNION union
+    {
+        UCHAR CachePrefetcherMitigationFlags;
+        _ANONYMOUS_STRUCT struct
+        {
+            UCHAR CachePrefetcherMitigation:1;
+            UCHAR Pad2:7;
+        };
+    };
+    ULONG64 PanicStorage[6];
+    PVOID KdVersionBlock;
+    PVOID HalReserved[14];
+    PVOID KvaUserModeTtbr1;
+} KPCR, *PKPCR;
+
+/* x18 holds the PCR address in kernel mode */
+FORCEINLINE
+PKPCR
+KeGetPcr(VOID)
+{
+    return (PKPCR)__getReg(18);
+}
+
+#if (NTDDI_VERSION < NTDDI_WIN7) || !defined(NT_PROCESSOR_GROUPS)
+FORCEINLINE
+ULONG
+KeGetCurrentProcessorNumber(VOID)
+{
+    return __readx18dword(0x9a4);
+}
+#endif /* (NTDDI_VERSION < NTDDI_WIN7) || !defined(NT_PROCESSOR_GROUPS) */
+
 $endif

@@ -134,7 +134,7 @@ OpenDomain(
     SAMT_STATUS Status;
 
     Status = pSamLookupDomainInSamServer(Server, Name, &Sid);
-    ok(Status == SAMT_SUCCESS, "SamLookupDomainInSamServer(%.*S): 0x%08lx\n",
+    ok(Status == SAMT_SUCCESS, "SamLookupDomainInSamServer(%.*ls): 0x%08lx\n",
        Name->Length / (int)sizeof(WCHAR), Name->Buffer, Status);
     if (Status != SAMT_SUCCESS)
         return NULL;

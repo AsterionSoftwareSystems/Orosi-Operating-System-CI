@@ -638,6 +638,25 @@ ApphelpCacheAccessCheck(VOID)
     return STATUS_SUCCESS;
 }
 
+/* Flushing the cache is for administrators, as on Windows, or a service-like context */
+static
+NTSTATUS
+ApphelpCacheFlushAccessCheck(VOID)
+{
+    SECURITY_SUBJECT_CONTEXT SubjectContext;
+    BOOLEAN Allowed;
+
+    if (NT_SUCCESS(ApphelpCacheAccessCheck()))
+        return STATUS_SUCCESS;
+
+    SeCaptureSubjectContext(&SubjectContext);
+    SeLockSubjectContext(&SubjectContext);
+    Allowed = SepSidInToken(SeQuerySubjectContextToken(&SubjectContext), SeAliasAdminsSid);
+    SeUnlockSubjectContext(&SubjectContext);
+    SeReleaseSubjectContext(&SubjectContext);
+    return Allowed ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
+}
+
 NTSTATUS
 ApphelpCacheUpdateEntry(
     _In_ PUNICODE_STRING ImageName,
@@ -789,21 +808,12 @@ NtApphelpCacheControl(
             }
             break;
         case ApphelpCacheServiceFlush:
-            /* FIXME: Check for admin or system here. */
-            Status = ApphelpCacheFlush();
+            Status = ApphelpCacheFlushAccessCheck();
+            if (NT_SUCCESS(Status))
+                Status = ApphelpCacheFlush();
             break;
         case ApphelpCacheServiceDump:
             Status = ApphelpCacheDump();
-            break;
-        case ApphelpDBGReadRegistry:
-            DPRINT1("SHIMS: NtApphelpCacheControl( ApphelpDBGReadRegistry ): flushing cache.\n");
-            ApphelpCacheFlush();
-            DPRINT1("SHIMS: NtApphelpCacheControl( ApphelpDBGReadRegistry ): reading cache.\n");
-            Status = ApphelpCacheRead() ? STATUS_SUCCESS : STATUS_NOT_FOUND;
-            break;
-        case ApphelpDBGWriteRegistry:
-            DPRINT1("SHIMS: NtApphelpCacheControl( ApphelpDBGWriteRegistry ): writing cache.\n");
-            Status = ApphelpCacheWrite() ? STATUS_SUCCESS : STATUS_NOT_FOUND;
             break;
         default:
             DPRINT1("SHIMS: NtApphelpCacheControl( Invalid service requested )\n");

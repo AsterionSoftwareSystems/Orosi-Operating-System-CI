@@ -332,18 +332,6 @@ int main(int argc, char* argv[])
             CallApphelp(ApphelpCacheServiceFlush, NULL);
             unhandled = 0;
         }
-        else if (IsOpt(arg, "z"))
-        {
-            xprintf("Calling ApphelpDBGReadRegistry\n");
-            CallApphelp(ApphelpDBGReadRegistry, NULL);
-            unhandled = 0;
-        }
-        else if (IsOpt(arg, "x"))
-        {
-            xprintf("Calling ApphelpDBGWriteRegistry\n");
-            CallApphelp(ApphelpDBGWriteRegistry, NULL);
-            unhandled = 0;
-        }
         else if (IsOpt(arg, "l"))
         {
             unhandled |= HandleImageArg(argc, argv, &n, 'l',
@@ -376,8 +364,6 @@ int main(int argc, char* argv[])
     {
         xprintf("Usage: %s [-d|-z|-x|-h|-H|-f|-[l|L] <image>|-[u|U] <image>|-[r|R] <image>|-k]\n", argv[0]);
         xprintf("           -d: Dump shim cache over debug output\n");
-        xprintf("           -z: DEBUG Read shim cache from registry\n");
-        xprintf("           -x: DEBUG Write shim cache to registry\n");
         xprintf("           -h: Hexdump shim registry key\n");
         xprintf("           -H: Crc + Length from shim registry key only\n");
         xprintf("           -f: Flush (clear) the shim cache\n");

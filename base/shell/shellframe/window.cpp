@@ -462,6 +462,12 @@ FrameWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             break;
         }
 
+        case WM_DISPLAYCHANGE:
+            /* The screen is smaller or larger now: a window that no longer fits would keep
+               its old size and layout (no WM_SIZE), so bring it back into the work area */
+            FitToWorkArea();
+            break;
+
         case WM_ERASEBKGND:
             return 1;
 
@@ -498,6 +504,12 @@ FrameWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         case WM_THEMECHANGED:
         case WM_DWMCOMPOSITIONCHANGED:
         case WM_SETTINGCHANGE:
+            if (msg == WM_SETTINGCHANGE && wParam == SPI_SETWORKAREA)
+            {
+                /* The taskbar moved or resized: same treatment as a display change */
+                FitToWorkArea();
+                break;
+            }
             if (msg != WM_SETTINGCHANGE || wParam == SPI_SETHIGHCONTRAST ||
                 (lParam && !lstrcmpiW((LPCWSTR)lParam, L"ImmersiveColorSet")))
             {
@@ -514,6 +526,41 @@ FrameWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             break;
     }
     return DefaultProc(msg, wParam, lParam);
+}
+
+void FrameWindow::FitToWorkArea()
+{
+    MONITORINFO monitor = { sizeof(monitor) };
+    RECT frame, work;
+    int width, height, x, y;
+
+    /* Maximized and minimized windows are placed by the system */
+    if (!m_hwnd || IsIconic(m_hwnd) || IsZoomed(m_hwnd))
+        return;
+    if (!GetWindowRect(m_hwnd, &frame) ||
+        !GetMonitorInfoW(MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
+        return;
+
+    work = monitor.rcWork;
+    width = min((int)(frame.right - frame.left), (int)(work.right - work.left));
+    height = min((int)(frame.bottom - frame.top), (int)(work.bottom - work.top));
+    x = frame.left;
+    y = frame.top;
+    if (x + width > work.right)
+        x = work.right - width;
+    if (y + height > work.bottom)
+        y = work.bottom - height;
+    if (x < work.left)
+        x = work.left;
+    if (y < work.top)
+        y = work.top;
+
+    /* Already inside: leave the window where the user put it */
+    if (x == frame.left && y == frame.top &&
+        width == frame.right - frame.left && height == frame.bottom - frame.top)
+        return;
+
+    SetWindowPos(m_hwnd, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 }

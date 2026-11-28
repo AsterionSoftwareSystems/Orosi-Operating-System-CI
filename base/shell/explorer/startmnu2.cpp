@@ -3015,21 +3015,6 @@ public:
 
 static CStartMenu2Wnd *g_pStartMenu2 = NULL;
 
-VOID StartMenu2_DoPowerCommand(IN HWND hwndOwner, IN INT nCmd)
-{
-    StartMenuPower_DoCommand(hwndOwner, nCmd);
-}
-
-BOOL StartMenu2_IsPowerCommandAllowed(IN INT nCmd)
-{
-    return StartMenuPower_IsCommandAllowed(nCmd);
-}
-
-VOID StartMenu2_RecordUsage(IN HWND hWnd)
-{
-    StartMenuUsage_RecordWindow(hWnd);
-}
-
 HRESULT StartMenu2_Create(IN ITrayWindow *Tray, IN HWND hwndTray)
 {
     if (g_pStartMenu2)

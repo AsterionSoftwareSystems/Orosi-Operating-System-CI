@@ -3919,7 +3919,7 @@ public:
 
         case HSHELL_WINDOWCREATED:
             if (AddTask((HWND) lParam))
-                StartMenu2_RecordUsage((HWND)lParam);
+                StartMenuUsage_RecordWindow((HWND)lParam);
             ShowHoverPreview(m_HoverIndex);
             break;
 
@@ -3932,7 +3932,7 @@ public:
 
         case HSHELL_WINDOWREPLACING:
             if (AddTask((HWND)lParam))
-                StartMenu2_RecordUsage((HWND)lParam);
+                StartMenuUsage_RecordWindow((HWND)lParam);
             ShowHoverPreview(m_HoverIndex);
             break;
 
@@ -3947,7 +3947,7 @@ public:
             OnWindowActivated((HWND)lParam);
             ActivateTask((HWND)lParam);
             if (FindTaskItem((HWND)lParam))
-                StartMenu2_RecordUsage((HWND)lParam);
+                StartMenuUsage_RecordWindow((HWND)lParam);
             break;
 
         case HSHELL_FULLSCREENENTER:

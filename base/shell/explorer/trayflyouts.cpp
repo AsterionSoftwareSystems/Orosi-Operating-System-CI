@@ -11867,9 +11867,9 @@ public:
 
         if (!hMenu)
             return;
-        if (StartMenu2_IsPowerCommandAllowed(SM2F_SLEEP))
+        if (StartMenuPower_IsCommandAllowed(SM2F_SLEEP))
             AppendMenuW(hMenu, MF_STRING, SM2F_SLEEP, L"Sleep");
-        if (StartMenu2_IsPowerCommandAllowed(SM2F_HIBERNATE))
+        if (StartMenuPower_IsCommandAllowed(SM2F_HIBERNATE))
             AppendMenuW(hMenu, MF_STRING, SM2F_HIBERNATE, L"Hibernate");
         AppendMenuW(hMenu, MF_STRING, SM2F_SHUTDOWN, L"Shut down");
         AppendMenuW(hMenu, MF_STRING, SM2F_RESTART, L"Restart");
@@ -11878,7 +11878,7 @@ public:
         if (!uCmd)
             return;
         FadeOut();
-        StartMenu2_DoPowerCommand(hwndOwner, (INT)uCmd);
+        StartMenuPower_DoCommand(hwndOwner, (INT)uCmd);
     }
 
     VOID PaneKeyboardMenu()

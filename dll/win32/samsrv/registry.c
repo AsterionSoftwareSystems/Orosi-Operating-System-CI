@@ -292,6 +292,7 @@ SampRegEnumerateValue(IN HANDLE KeyHandle,
                 /* if the type is REG_SZ and data is not 0-terminated
                  * and there is enough space in the buffer NT appends a \0 */
                 if (IsStringType(ValueInfo->Type) &&
+                    *DataLength >= sizeof(WCHAR) &&
                     ValueInfo->DataLength <= *DataLength - sizeof(WCHAR))
                 {
                     WCHAR *ptr = (WCHAR *)((ULONG_PTR)Data + ValueInfo->DataLength);
@@ -380,6 +381,7 @@ SampRegQueryValue(IN HANDLE KeyHandle,
         /* if the type is REG_SZ and data is not 0-terminated
          * and there is enough space in the buffer NT appends a \0 */
         if (IsStringType(ValueInfo->Type) &&
+            *DataLength >= sizeof(WCHAR) &&
             ValueInfo->DataLength <= *DataLength - sizeof(WCHAR))
         {
             WCHAR *ptr = (WCHAR *)((ULONG_PTR)Data + ValueInfo->DataLength);

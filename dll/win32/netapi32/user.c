@@ -3226,11 +3226,6 @@ done:
 
             if (EnumContext->Buffer != NULL)
             {
-                for (i = 0; i < EnumContext->Count; i++)
-                {
-                    SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-                }
-
                 SamFreeMemory(EnumContext->Buffer);
             }
 

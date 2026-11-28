@@ -201,9 +201,11 @@ protected:
     virtual LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
     virtual void OnCreate() {}
     virtual void OnLayout(const RECT &client) { UNREFERENCED_PARAMETER(client); }
-    /* Keeps a normal (not maximized) window inside its monitor's work area after the
-       display mode or the work area changed; the resulting WM_SIZE relays out the content */
-    void FitToWorkArea();
+    /* Keeps a normal (not maximized) window inside its monitor's work area, the size
+       reduced by margin pixels in each direction; with center it is centered there,
+       otherwise moved only as far as needed. The resulting WM_SIZE relays out the
+       content. Used after a display or work-area change and to place a new window. */
+    void FitToWorkArea(int margin = 0, BOOL center = FALSE);
     virtual void OnPaint(Canvas &canvas, const RECT &client) = 0;
     virtual void OnThemeChanged() {}
     virtual BOOL IsCaptionClient(POINT pt) { UNREFERENCED_PARAMETER(pt); return FALSE; }

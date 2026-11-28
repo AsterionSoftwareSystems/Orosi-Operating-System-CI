@@ -528,7 +528,7 @@ FrameWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     return DefaultProc(msg, wParam, lParam);
 }
 
-void FrameWindow::FitToWorkArea()
+void FrameWindow::FitToWorkArea(int margin, BOOL center)
 {
     MONITORINFO monitor = { sizeof(monitor) };
     RECT frame, work;
@@ -542,23 +542,31 @@ void FrameWindow::FitToWorkArea()
         return;
 
     work = monitor.rcWork;
-    width = min((int)(frame.right - frame.left), (int)(work.right - work.left));
-    height = min((int)(frame.bottom - frame.top), (int)(work.bottom - work.top));
-    x = frame.left;
-    y = frame.top;
-    if (x + width > work.right)
-        x = work.right - width;
-    if (y + height > work.bottom)
-        y = work.bottom - height;
-    if (x < work.left)
-        x = work.left;
-    if (y < work.top)
-        y = work.top;
+    width = min((int)(frame.right - frame.left), (int)(work.right - work.left) - margin);
+    height = min((int)(frame.bottom - frame.top), (int)(work.bottom - work.top) - margin);
+    if (center)
+    {
+        x = work.left + (work.right - work.left - width) / 2;
+        y = work.top + (work.bottom - work.top - height) / 2;
+    }
+    else
+    {
+        x = frame.left;
+        y = frame.top;
+        if (x + width > work.right)
+            x = work.right - width;
+        if (y + height > work.bottom)
+            y = work.bottom - height;
+        if (x < work.left)
+            x = work.left;
+        if (y < work.top)
+            y = work.top;
 
-    /* Already inside: leave the window where the user put it */
-    if (x == frame.left && y == frame.top &&
-        width == frame.right - frame.left && height == frame.bottom - frame.top)
-        return;
+        /* Already inside: leave the window where the user put it */
+        if (x == frame.left && y == frame.top &&
+            width == frame.right - frame.left && height == frame.bottom - frame.top)
+            return;
+    }
 
     SetWindowPos(m_hwnd, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }

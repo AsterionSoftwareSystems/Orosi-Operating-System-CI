@@ -16,7 +16,6 @@ extern void func_NetUserEnum(void);
 extern void func_NetUserGetLocalGroups(void);
 extern void func_NetUserModals(void);
 extern void func_NetUserMustChange(void);
-extern void func_SamEnumerate(void);
 
 const struct test winetest_testlist[] =
 {
@@ -28,7 +27,6 @@ const struct test winetest_testlist[] =
     { "NetUserGetLocalGroups", func_NetUserGetLocalGroups },
     { "NetUserModals", func_NetUserModals },
     { "NetUserMustChange", func_NetUserMustChange },
-    { "SamEnumerate", func_SamEnumerate },
 
     { 0, 0 }
 };

@@ -60,9 +60,6 @@ if(BUILD_TESTING AND HOST_TEST_HALTIME)
     add_subdirectory(haltime)
 endif()
 
-if(BUILD_TESTING AND HOST_TEST_HALTIME)
-    add_subdirectory(haltime)
-endif()
 
 if(BUILD_TESTING AND HOST_TEST_I8042)
     add_subdirectory(i8042)

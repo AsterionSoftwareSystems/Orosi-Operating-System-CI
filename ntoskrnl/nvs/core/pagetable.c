@@ -437,7 +437,7 @@ MiPtPruneEmpty(
     MiPtReleaseTable(Space, Frame, VirtualAddress);
 }
 
-VOID
+MI_PTE
 MiPtWrite(
     _Inout_ PMI_ADDRESS_SPACE Space,
     _In_ ULONG64 VirtualAddress,
@@ -451,11 +451,14 @@ MiPtWrite(
     MI_ASSERT(TableFrame < Space->System->Pfn.FrameCount);
     Table = &Space->System->Pfn.Pfn[TableFrame];
     MI_ASSERT(MI_PFN_FLAGS(Table) & MI_PFN_FLAG_PAGE_TABLE);
+    /* Swap atomically and return what was replaced: the processor can set
+       Accessed or Dirty in a valid entry until the swap */
     Old = MiArchPteRead(Slot);
-    MiArchPteWrite(Slot, Value);
+    while (!MiArchPteCompareExchange(Slot, Old, Value))
+        Old = MiArchPteRead(Slot);
 
     if (MI_PFN_FLAGS(Table) & MI_PFN_FLAG_PINNED)
-        return;
+        return Old;
 
     if (Old == 0 && Value != 0)
     {
@@ -472,6 +475,8 @@ MiPtWrite(
         if (Previous == 1 && (Space->TlbBatch == NULL || !Space->TlbBatch->DeferTables))
             MiPtReleaseTable(Space, TableFrame, VirtualAddress);
     }
+
+    return Old;
 }
 
 NTSTATUS

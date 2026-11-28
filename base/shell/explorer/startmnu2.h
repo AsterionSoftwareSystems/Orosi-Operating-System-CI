@@ -1,5 +1,7 @@
 #pragma once
 
+#include "startmnucommon.h"
+
 typedef struct _SM2_FLYOUT_PALETTE
 {
     COLORREF PanelBg;
@@ -11,16 +13,6 @@ typedef struct _SM2_FLYOUT_PALETTE
     COLORREF AccentBg;
     COLORREF AccentText;
 } SM2_FLYOUT_PALETTE;
-
-enum SM2SHUTCMD
-{
-    SM2F_SHUTDOWN = 1,
-    SM2F_RESTART,
-    SM2F_LOGOFF,
-    SM2F_LOCK,
-    SM2F_SLEEP,
-    SM2F_HIBERNATE
-};
 
 VOID StartMenu2_GetFlyoutPalette(OUT SM2_FLYOUT_PALETTE *pPal);
 VOID StartMenu2_DoPowerCommand(IN HWND hwndOwner, IN INT nCmd);

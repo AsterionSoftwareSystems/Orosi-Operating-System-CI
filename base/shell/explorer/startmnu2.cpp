@@ -3,9 +3,7 @@
 #include <windowsx.h>
 #include <powrprof.h>
 
-#define SM2_KEY             L"Software\\ReactOS\\StartMenu2"
-#define SM2_RECENT_LINK_KEY L"Software\\ReactOS\\StartMenu2\\RecentApps\\Links"
-#define SM2_RECENT_EXE_KEY  L"Software\\ReactOS\\StartMenu2\\RecentApps\\Executables"
+#include "startmnucommon.h"
 
 enum SM2VIEW { SM2V_MAIN, SM2V_PROGRAMS, SM2V_SEARCH };
 
@@ -393,56 +391,6 @@ SM2FlattenTree(SM2ITEM *pParent, CAtlArray<SM2ITEM*> &Flat)
 }
 
 static BOOL
-SM2NormalizePath(LPCWSTR pszPath, CStringW &Path)
-{
-    WCHAR szExpanded[MAX_PATH], szFull[MAX_PATH];
-    LPCWSTR pszExpanded = pszPath;
-
-    if (!pszPath || !*pszPath)
-        return FALSE;
-
-    DWORD cch = ExpandEnvironmentStringsW(pszPath, szExpanded, _countof(szExpanded));
-    if (cch && cch <= _countof(szExpanded))
-        pszExpanded = szExpanded;
-
-    cch = GetFullPathNameW(pszExpanded, _countof(szFull), szFull, NULL);
-    if (cch && cch < _countof(szFull))
-        Path = szFull;
-    else
-        Path = pszExpanded;
-
-    return !Path.IsEmpty();
-}
-
-static ULONGLONG
-SM2GetLastUsed(LPCWSTR pszKey, LPCWSTR pszPath)
-{
-    ULONGLONG Time = 0;
-    DWORD cbData = sizeof(Time), dwType = 0;
-
-    if (SHGetValueW(HKEY_CURRENT_USER, pszKey, pszPath,
-                    &dwType, &Time, &cbData) != ERROR_SUCCESS ||
-        dwType != REG_QWORD || cbData != sizeof(Time))
-    {
-        return 0;
-    }
-    return Time;
-}
-
-static VOID
-SM2SetLastUsed(LPCWSTR pszKey, LPCWSTR pszPath)
-{
-    FILETIME ft;
-    ULARGE_INTEGER Time;
-
-    GetSystemTimeAsFileTime(&ft);
-    Time.LowPart = ft.dwLowDateTime;
-    Time.HighPart = ft.dwHighDateTime;
-    SHSetValueW(HKEY_CURRENT_USER, pszKey, pszPath,
-                REG_QWORD, &Time.QuadPart, sizeof(Time.QuadPart));
-}
-
-static BOOL
 SM2GetTargetPath(SM2ITEM *pItem)
 {
     if (pItem->bTargetTried)
@@ -470,7 +418,7 @@ SM2GetTargetPath(SM2ITEM *pItem)
         return FALSE;
     }
 
-    return SM2NormalizePath(szTarget, pItem->szTargetPath);
+    return StartMenuUsage_NormalizePath(szTarget, pItem->szTargetPath);
 }
 
 static HICON
@@ -491,197 +439,7 @@ SM2LaunchItem(SM2ITEM *pItem)
 
     HINSTANCE hResult = ShellExecuteW(NULL, NULL, pItem->szPath, NULL, NULL, SW_SHOWNORMAL);
     if ((INT_PTR)hResult > 32)
-        SM2SetLastUsed(SM2_RECENT_LINK_KEY, pItem->szPath);
-}
-
-static DWORD
-SM2ExitWindows(UINT uFlags)
-{
-    HANDLE hToken;
-    TOKEN_PRIVILEGES tp;
-    TOKEN_PRIVILEGES PreviousState;
-    DWORD cbPreviousState = sizeof(PreviousState);
-    DWORD dwError;
-
-    if (uFlags == EWX_LOGOFF)
-        return ExitWindowsEx(uFlags, SHTDN_REASON_MAJOR_OTHER) ? ERROR_SUCCESS : GetLastError();
-
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hToken))
-        return GetLastError();
-
-    tp.PrivilegeCount = 1;
-    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-    if (!LookupPrivilegeValueW(NULL, SE_SHUTDOWN_NAME, &tp.Privileges[0].Luid))
-    {
-        dwError = GetLastError();
-        CloseHandle(hToken);
-        return dwError;
-    }
-
-    /* A successful return can still mean that the token lacks the privilege. */
-    if (!AdjustTokenPrivileges(hToken, FALSE, &tp, sizeof(PreviousState), &PreviousState, &cbPreviousState))
-    {
-        dwError = GetLastError();
-        CloseHandle(hToken);
-        return dwError;
-    }
-    dwError = GetLastError();
-    if (dwError != ERROR_SUCCESS)
-    {
-        CloseHandle(hToken);
-        return dwError;
-    }
-
-    /* Let Winlogon end the session normally, including application vetoes. */
-    dwError = ExitWindowsEx(uFlags, SHTDN_REASON_MAJOR_OTHER) ? ERROR_SUCCESS : GetLastError();
-
-    /* Explorer survives a cancelled shutdown: restore its original privileges. */
-    if (!AdjustTokenPrivileges(hToken, FALSE, &PreviousState, 0, NULL, NULL) &&
-        dwError == ERROR_SUCCESS)
-    {
-        dwError = GetLastError();
-    }
-
-    CloseHandle(hToken);
-    return dwError;
-}
-
-static DWORD WINAPI
-SM2SuspendThread(LPVOID lpParameter)
-{
-    HANDLE hToken;
-    TOKEN_PRIVILEGES tp;
-
-    if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hToken))
-    {
-        tp.PrivilegeCount = 1;
-        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-        if (LookupPrivilegeValueW(NULL, SE_SHUTDOWN_NAME, &tp.Privileges[0].Luid))
-            AdjustTokenPrivileges(hToken, FALSE, &tp, 0, NULL, NULL);
-        CloseHandle(hToken);
-    }
-
-    SetSuspendState(lpParameter != NULL, FALSE, FALSE);
-    return 0;
-}
-
-static BOOL
-SM2IsModernStandby()
-{
-    SYSTEM_POWER_CAPABILITIES Capabilities;
-
-    return GetPwrCapabilities(&Capabilities) && Capabilities.AoAc;
-}
-
-BOOL StartMenu2_IsPowerCommandAllowed(IN INT nCmd)
-{
-    if (nCmd == SM2F_SLEEP)
-        return IsPwrSuspendAllowed() || SM2IsModernStandby();
-    if (nCmd == SM2F_HIBERNATE)
-        return IsPwrHibernateAllowed();
-    return TRUE;
-}
-
-static DWORD
-SM2Suspend(BOOL bHibernate)
-{
-    HANDLE hThread;
-
-    if (!bHibernate && SM2IsModernStandby())
-    {
-        DefWindowProcW(GetDesktopWindow(), WM_SYSCOMMAND, SC_MONITORPOWER, 2);
-        return ERROR_SUCCESS;
-    }
-
-    hThread = CreateThread(NULL, 0, SM2SuspendThread, bHibernate ? (LPVOID)1 : NULL, 0, NULL);
-    if (hThread == NULL)
-        return GetLastError();
-
-    CloseHandle(hThread);
-    return ERROR_SUCCESS;
-}
-
-struct SM2Str
-{
-    WCHAR sz[128];
-
-    explicit SM2Str(UINT nId)
-    {
-        if (!LoadStringW(hExplorerInstance, nId, sz, _countof(sz)))
-            sz[0] = UNICODE_NULL;
-    }
-
-    operator LPCWSTR() const { return sz; }
-};
-
-static VOID
-SM2DoShutdownCmd(HWND hwndOwner, int nCmd)
-{
-    static BOOL bInProgress = FALSE;
-    DWORD dwError = ERROR_SUCCESS;
-    UINT nAction;
-
-    /* ExitWindowsEx can pump messages while the shutdown request is pending. */
-    if (bInProgress)
-        return;
-
-    switch (nCmd)
-    {
-        case SM2F_SHUTDOWN:
-            nAction = IDS_SM2_SHUTDOWN;
-            break;
-        case SM2F_RESTART:
-            nAction = IDS_SM2_RESTART;
-            break;
-        case SM2F_LOGOFF:
-            nAction = IDS_SM2_LOGOFF;
-            break;
-        case SM2F_LOCK:
-            nAction = IDS_SM2_LOCK;
-            break;
-        case SM2F_SLEEP:
-            nAction = IDS_SM2_SLEEP;
-            break;
-        case SM2F_HIBERNATE:
-            nAction = IDS_SM2_HIBERNATE;
-            break;
-        default:
-            return;
-    }
-
-    bInProgress = TRUE;
-    switch (nCmd)
-    {
-        case SM2F_SHUTDOWN:
-        case SM2F_RESTART:
-            if (SHRestricted(REST_NOCLOSE))
-                dwError = ERROR_ACCESS_DISABLED_BY_POLICY;
-            else
-                dwError = SM2ExitWindows(nCmd == SM2F_RESTART ? EWX_REBOOT : EWX_POWEROFF);
-            break;
-        case SM2F_LOGOFF:
-            dwError = SM2ExitWindows(EWX_LOGOFF);
-            break;
-        case SM2F_LOCK:
-            if (!LockWorkStation())
-                dwError = GetLastError();
-            break;
-        case SM2F_SLEEP:
-            dwError = SM2Suspend(FALSE);
-            break;
-        case SM2F_HIBERNATE:
-            dwError = SM2Suspend(TRUE);
-            break;
-    }
-
-    if (dwError != ERROR_SUCCESS && dwError != ERROR_CANCELLED)
-    {
-        WCHAR szError[512];
-        if (!FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, dwError, 0, szError, _countof(szError), NULL))
-            StringCchPrintfW(szError, _countof(szError), SM2Str(IDS_SM2_ERROR), dwError);
-        ::MessageBoxW(hwndOwner, szError, SM2Str(nAction), MB_OK | MB_ICONERROR);
-    }
-    bInProgress = FALSE;
+        StartMenuUsage_SetLastUsed(SM2_RECENT_LINK_KEY, pItem->szPath);
 }
 
 static VOID
@@ -917,7 +675,7 @@ public:
         m_cItems = 0;
         for (UINT i = 0; i < _countof(c_Items); i++)
         {
-            if (!StartMenu2_IsPowerCommandAllowed(c_Items[i].nCmd))
+            if (!StartMenuPower_IsCommandAllowed(c_Items[i].nCmd))
                 continue;
             m_Visible[m_cItems++] = i;
         }
@@ -1241,8 +999,8 @@ public:
         /* The real per-monitor DPI is read in OnCreate, once the window
          * exists (ShellGetDpiForWindow); keep the constructor default until then. */
 
-        if (!SM2GetLastUsed(SM2_KEY, L"RecentlyAddedSince"))
-            SM2SetLastUsed(SM2_KEY, L"RecentlyAddedSince");
+        if (!StartMenuUsage_GetLastUsed(SM2_KEY, L"RecentlyAddedSince"))
+            StartMenuUsage_SetLastUsed(SM2_KEY, L"RecentlyAddedSince");
 
         return Create(hwndTray, CWindow::rcDefault, NULL) != NULL;
     }
@@ -1265,7 +1023,7 @@ public:
         CAtlArray<ULONGLONG> LastUsed;
         LastUsed.SetCount(m_Flat.GetCount());
         for (SIZE_T i = 0; i < m_Flat.GetCount(); i++)
-            LastUsed[i] = SM2GetLastUsed(SM2_RECENT_LINK_KEY, m_Flat[i]->szPath);
+            LastUsed[i] = StartMenuUsage_GetLastUsed(SM2_RECENT_LINK_KEY, m_Flat[i]->szPath);
 
         /* A shell-window notification identifies an executable rather than the
            shortcut used to start it. Fold shortcuts with the same target into
@@ -1281,7 +1039,7 @@ public:
                 continue;
 
             SIZE_T representative = i;
-            ULONGLONG groupTime = SM2GetLastUsed(SM2_RECENT_EXE_KEY,
+            ULONGLONG groupTime = StartMenuUsage_GetLastUsed(SM2_RECENT_EXE_KEY,
                                                   m_Flat[i]->szTargetPath);
             ULONGLONG linkTime = LastUsed[i];
 
@@ -1370,7 +1128,7 @@ public:
                     {
                         continue;
                     }
-                    if (!SM2GetLastUsed(SM2_RECENT_LINK_KEY, Path))
+                    if (!StartMenuUsage_GetLastUsed(SM2_RECENT_LINK_KEY, Path))
                     {
                         SHSetValueW(HKEY_CURRENT_USER, SM2_RECENT_LINK_KEY, Path,
                                     REG_QWORD, &Now.QuadPart, sizeof(Now.QuadPart));
@@ -1384,12 +1142,12 @@ public:
 
     VOID AddRecentlyAdded()
     {
-        ULONGLONG Since = SM2GetLastUsed(SM2_KEY, L"RecentlyAddedSince");
+        ULONGLONG Since = StartMenuUsage_GetLastUsed(SM2_KEY, L"RecentlyAddedSince");
         ULONGLONG Newest = Since;
 
         if (!Since)
         {
-            SM2SetLastUsed(SM2_KEY, L"RecentlyAddedSince");
+            StartMenuUsage_SetLastUsed(SM2_KEY, L"RecentlyAddedSince");
             return;
         }
 
@@ -1398,7 +1156,7 @@ public:
             ULONGLONG Created = m_Flat[i]->Created;
             if (Created <= Since)
                 continue;
-            if (SM2GetLastUsed(SM2_RECENT_LINK_KEY, m_Flat[i]->szPath) < Created)
+            if (StartMenuUsage_GetLastUsed(SM2_RECENT_LINK_KEY, m_Flat[i]->szPath) < Created)
             {
                 SHSetValueW(HKEY_CURRENT_USER, SM2_RECENT_LINK_KEY, m_Flat[i]->szPath,
                             REG_QWORD, &Created, sizeof(Created));
@@ -2368,7 +2126,7 @@ public:
             case SM2R_SHUTDOWN:
                 Hide();
                 FinishHide();
-                SM2DoShutdownCmd(m_hwndTray, SM2F_SHUTDOWN);
+                StartMenuPower_DoCommand(m_hwndTray, SM2F_SHUTDOWN);
                 break;
             case SM2R_SHUTARROW:
                 ShowFlyout();
@@ -2503,7 +2261,7 @@ public:
             WCHAR szNewPath[MAX_PATH];
             if (SUCCEEDED(pParent->GetDisplayNameOf(pidlNew, SHGDN_FORPARSING, &Name)) && SUCCEEDED(StrRetToBufW(&Name, pidlNew, szNewPath, _countof(szNewPath))))
             {
-                ULONGLONG LastUsed = SM2GetLastUsed(SM2_RECENT_LINK_KEY, pszOldPath);
+                ULONGLONG LastUsed = StartMenuUsage_GetLastUsed(SM2_RECENT_LINK_KEY, pszOldPath);
                 if (LastUsed && lstrcmpiW(szNewPath, pszOldPath) && SHSetValueW(HKEY_CURRENT_USER, SM2_RECENT_LINK_KEY, szNewPath, REG_QWORD, &LastUsed, sizeof(LastUsed)) == ERROR_SUCCESS)
                     SHDeleteValueW(HKEY_CURRENT_USER, SM2_RECENT_LINK_KEY, pszOldPath);
             }
@@ -2627,7 +2385,7 @@ public:
                 else
                     hr = ContextMenu->InvokeCommand((LPCMINVOKECOMMANDINFO)&Info);
                 if (bLaunch && SUCCEEDED(hr))
-                    SM2SetLastUsed(SM2_RECENT_LINK_KEY, ItemPath);
+                    StartMenuUsage_SetLastUsed(SM2_RECENT_LINK_KEY, ItemPath);
 
                 RebuildData();
                 UpdateSearch();
@@ -3200,7 +2958,7 @@ public:
         m_hwndFlyout = NULL;
         Hide();
         FinishHide();
-        SM2DoShutdownCmd(m_hwndTray, (int)wParam);
+        StartMenuPower_DoCommand(m_hwndTray, (int)wParam);
         return 0;
     }
 
@@ -3259,7 +3017,17 @@ static CStartMenu2Wnd *g_pStartMenu2 = NULL;
 
 VOID StartMenu2_DoPowerCommand(IN HWND hwndOwner, IN INT nCmd)
 {
-    SM2DoShutdownCmd(hwndOwner, nCmd);
+    StartMenuPower_DoCommand(hwndOwner, nCmd);
+}
+
+BOOL StartMenu2_IsPowerCommandAllowed(IN INT nCmd)
+{
+    return StartMenuPower_IsCommandAllowed(nCmd);
+}
+
+VOID StartMenu2_RecordUsage(IN HWND hWnd)
+{
+    StartMenuUsage_RecordWindow(hWnd);
 }
 
 HRESULT StartMenu2_Create(IN ITrayWindow *Tray, IN HWND hwndTray)
@@ -3297,31 +3065,6 @@ VOID StartMenu2_Hide(VOID)
 BOOL StartMenu2_IsVisible(VOID)
 {
     return g_pStartMenu2 && g_pStartMenu2->IsMenuVisible();
-}
-
-VOID StartMenu2_RecordUsage(IN HWND hWnd)
-{
-    DWORD dwProcessId;
-    WCHAR szPath[MAX_PATH];
-    DWORD cchPath = _countof(szPath);
-
-    if (!hWnd || !GetWindowThreadProcessId(hWnd, &dwProcessId))
-        return;
-
-    HANDLE hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, dwProcessId);
-    if (!hProcess)
-        hProcess = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, dwProcessId);
-    if (!hProcess)
-        return;
-
-    szPath[0] = 0;
-    if (QueryFullProcessImageNameW(hProcess, 0, szPath, &cchPath))
-    {
-        CStringW Path;
-        if (SM2NormalizePath(szPath, Path))
-            SM2SetLastUsed(SM2_RECENT_EXE_KEY, Path);
-    }
-    CloseHandle(hProcess);
 }
 
 VOID StartMenu2_Destroy(VOID)

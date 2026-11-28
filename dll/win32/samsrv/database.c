@@ -735,6 +735,10 @@ SampGetObjectAttributeString(PSAM_DB_OBJECT DbObject,
         goto done;
     }
 
+    /* The last character of the stored value is the terminator */
+    if (Length >= sizeof(WCHAR))
+        String->Buffer[Length / sizeof(WCHAR) - 1] = UNICODE_NULL;
+
 done:
     if (!NT_SUCCESS(Status))
     {
@@ -754,20 +758,32 @@ SampSetObjectAttributeString(PSAM_DB_OBJECT DbObject,
                              LPWSTR AttributeName,
                              PRPC_UNICODE_STRING String)
 {
-    PWCHAR Buffer = NULL;
-    USHORT Length = 0;
+    LPWSTR Copy = NULL;
+    NTSTATUS Status;
 
-    if ((String != NULL) && (String->Buffer != NULL))
+    if ((String == NULL) || (String->Buffer == NULL))
     {
-        Buffer = String->Buffer;
-        Length = String->Length + sizeof(WCHAR);
+        return SampSetObjectAttribute(DbObject,
+                                      AttributeName,
+                                      REG_SZ,
+                                      NULL,
+                                      0);
     }
 
-    return SampSetObjectAttribute(DbObject,
-                                  AttributeName,
-                                  REG_SZ,
-                                  Buffer,
-                                  Length);
+    /* Store the counted string with its own terminator */
+    Status = SampCopyCountedName(String, &Copy);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = SampSetObjectAttribute(DbObject,
+                                    AttributeName,
+                                    REG_SZ,
+                                    Copy,
+                                    String->Length + sizeof(WCHAR));
+
+    RtlFreeHeap(RtlGetProcessHeap(), 0, Copy);
+
+    return Status;
 }
 
 

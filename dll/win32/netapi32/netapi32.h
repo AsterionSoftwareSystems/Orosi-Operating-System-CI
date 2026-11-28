@@ -36,7 +36,6 @@
 #endif
 #endif
 
-extern LIST_ENTRY g_EnumContextListHead;
 extern CRITICAL_SECTION g_EnumContextListLock;
 
 ULONG

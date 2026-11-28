@@ -1002,6 +1002,7 @@ NetGroupEnum(
             {
                 /* The preferred length is too small for even one entry. We page by
                  * entries ourselves, so take the whole domain in one page instead. */
+                FreeGroupEnumPage(EnumContext);
                 TRACE("Page too small for one entry, asking for all\n");
                 Status = SamEnumerateGroupsInDomain(EnumContext->DomainHandle,
                                                &EnumContext->EnumerationContext,

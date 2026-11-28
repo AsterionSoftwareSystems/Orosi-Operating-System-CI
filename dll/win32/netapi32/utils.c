@@ -286,6 +286,7 @@ typedef struct _NETP_ENUM_HANDLE
 } NETP_ENUM_HANDLE, *PNETP_ENUM_HANDLE;
 
 LIST_ENTRY g_NetpEnumHandleListHead;
+CRITICAL_SECTION g_EnumContextListLock;
 static LONG g_NetpEnumHandleNext = 0;
 
 NET_API_STATUS

@@ -1361,9 +1361,6 @@ typedef enum _APPHELPCACHESERVICECLASS
     ApphelpCacheServiceUpdate = 2,
     ApphelpCacheServiceFlush = 3,
     ApphelpCacheServiceDump = 4,
-
-    ApphelpDBGReadRegistry = 0x100,
-    ApphelpDBGWriteRegistry = 0x101,
 } APPHELPCACHESERVICECLASS;
 
 

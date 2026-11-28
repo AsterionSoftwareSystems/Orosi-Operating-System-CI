@@ -107,6 +107,7 @@ RTL_CRITICAL_SECTION LdrpLoaderLock =
     0
 };
 RTL_CRITICAL_SECTION FastPebLock;
+RTL_SRWLOCK LdrpModuleDatatableLock = RTL_SRWLOCK_INIT;
 
 BOOLEAN ShowSnaps;
 

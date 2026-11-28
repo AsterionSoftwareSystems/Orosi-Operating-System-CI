@@ -8554,35 +8554,6 @@ typedef struct _NDIS_POLL_CHARACTERISTICS {
 #define NDIS_SIZEOF_NDIS_POLL_CHARACTERISTICS_REVISION_1 \
   RTL_SIZEOF_THROUGH_FIELD(NDIS_POLL_CHARACTERISTICS, PollHandler)
 
-NDIS_STATUS
-NDISAPI
-NTAPI
-NdisRegisterPoll(
-  _In_ NDIS_HANDLE NdisHandle,
-  _In_opt_ PVOID Context,
-  _In_ const NDIS_POLL_CHARACTERISTICS *Characteristics,
-  _Out_ NDIS_POLL_HANDLE *PollHandle);
-
-VOID
-NDISAPI
-NTAPI
-NdisDeregisterPoll(
-  _In_ NDIS_POLL_HANDLE PollHandle);
-
-VOID
-NDISAPI
-NTAPI
-NdisSetPollAffinity(
-  _In_ NDIS_POLL_HANDLE PollHandle,
-  _In_ const PROCESSOR_NUMBER *PollAffinity);
-
-VOID
-NDISAPI
-NTAPI
-NdisRequestPoll(
-  _In_ NDIS_POLL_HANDLE PollHandle,
-  _Reserved_ PVOID Reserved);
-
 typedef struct _NDIS_MINIPORT_DRIVER_CHARACTERISTICS {
   NDIS_OBJECT_HEADER                       Header;
   UCHAR                                    MajorNdisVersion;

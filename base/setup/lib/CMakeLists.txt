@@ -47,7 +47,7 @@ target_link_libraries(setuplib setuplib_static)
 
 add_dependencies(setuplib xdk) # psdk
 set_module_type(setuplib nativedll)
-target_link_libraries(setuplib vfatlib ntfslib ${PSEH_LIB})
+target_link_libraries(setuplib ext2lib vfatlib ntfslib btrfslib ${PSEH_LIB})
 add_importlibs(setuplib ntdll)
 # Also in the installed system, where bcdboot uses its boot file installer.
 add_cd_file(TARGET setuplib DESTINATION reactos/system32 NO_CAB FOR all)

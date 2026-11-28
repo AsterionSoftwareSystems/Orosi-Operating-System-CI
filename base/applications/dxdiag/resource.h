@@ -53,6 +53,14 @@
 #define IDC_BUTTON_AGP             3016
 #define IDC_BUTTON_TESTDD          3017
 #define IDC_BUTTON_TEST3D          3018
+#define IDC_BUTTON_TEST_D3D7       3026
+#define IDC_BUTTON_TEST_D3D8       3027
+#define IDC_BUTTON_TEST_D3D9       3028
+#define IDC_BUTTON_TEST_D3D10      3029
+#define IDC_BUTTON_TEST_D3D11      3030
+#define IDC_BUTTON_TEST_D3D12      3031
+#define IDC_BUTTON_TEST_GL1        3032
+#define IDC_BUTTON_TEST_GL3        3033
 #define IDC_STATIC_DDSTATE         3019
 #define IDC_STATIC_D3DSTATE        3020
 #define IDC_STATIC_AGPSTATE        3021

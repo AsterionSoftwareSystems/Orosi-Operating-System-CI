@@ -1375,8 +1375,12 @@ SetupDelayHook(
     else if (dliNotify == dliFailLoadLib)
     {
         WCHAR Text[MAX_PATH + 128];
+        WCHAR DllName[MAX_PATH];
 
-        LoadPrintfW(Text, ARRAYSIZE(Text), IDS_SETUPLIB_MISSING, pdli->szDll);
+        /* szDll is ANSI; the resource string formats a wide string */
+        if (!MultiByteToWideChar(CP_ACP, 0, pdli->szDll, -1, DllName, ARRAYSIZE(DllName)))
+            DllName[0] = UNICODE_NULL;
+        LoadPrintfW(Text, ARRAYSIZE(Text), IDS_SETUPLIB_MISSING, DllName);
         SetupMessage(NULL, TD_ERROR_ICON, TDCBF_CLOSE_BUTTON, IDCLOSE, NULL, Text);
         ExitProcess(ERROR_MOD_NOT_FOUND);
     }

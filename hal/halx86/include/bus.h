@@ -175,7 +175,7 @@ typedef struct _PCI_REGISTRY_INFO_INTERNAL
 {
     UCHAR MajorRevision;
     UCHAR MinorRevision;
-    USHORT NoBuses; // Number of buses (max. 256)
+    UCHAR NoBuses; // Number Of Buses
     UCHAR HardwareMechanism;
     ULONG ElementCount;
     PCI_CARD_DESCRIPTOR CardList[ANYSIZE_ARRAY];

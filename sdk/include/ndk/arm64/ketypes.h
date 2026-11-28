@@ -40,15 +40,6 @@ extern "C" {
 #define EFLAGS_INTERRUPT_MASK   0x200L
 
 //
-// Synchronization-level IRQL
-//
-#ifndef CONFIG_SMP
-#define SYNCH_LEVEL             DISPATCH_LEVEL
-#else
-#define SYNCH_LEVEL             (IPI_LEVEL - 2)
-#endif
-
-//
 // IPI Types
 //
 /* NOTE: These constants are bit indices for InterlockedBitTestAndSet/Reset. */
@@ -67,20 +58,9 @@ extern "C" {
 #define IPI_FROZEN_FLAG_ACTIVE          0x20
 
 //
-// Flags for KPRCB::IpiFrozen
-//
-#define IPI_FROZEN_STATE_RUNNING 0
-#define IPI_FROZEN_STATE_FROZEN 2
-#define IPI_FROZEN_STATE_THAW 3
-#define IPI_FROZEN_STATE_OWNER 4
-#define IPI_FROZEN_STATE_TARGET_FREEZE 5
-#define IPI_FROZEN_FLAG_ACTIVE 0x20
-
-//
 // PRCB Flags
 //
 #define PRCB_MAJOR_VERSION      1
-#define PRCB_MINOR_VERSION      1
 #define PRCB_BUILD_DEBUG        1
 #define PRCB_BUILD_UNIPROCESSOR 2
 
@@ -370,47 +350,6 @@ C_ASSERT(FIELD_OFFSET(KSWITCH_FRAME, Tpidr) == 0x08);
 C_ASSERT(FIELD_OFFSET(KSWITCH_FRAME, Fp) == 0x10);
 C_ASSERT(FIELD_OFFSET(KSWITCH_FRAME, Return) == 0x18);
 C_ASSERT(sizeof(KSWITCH_FRAME) == 0x20);
-
-//
-// Frame left on the old stack by a context switch
-//
-typedef struct _KSWITCH_FRAME
-{
-    KIRQL ApcBypass;
-    UCHAR Fill1[7];
-    ULONG64 Pad;
-    ULONG64 D8;
-    ULONG64 D9;
-    ULONG64 D10;
-    ULONG64 D11;
-    ULONG64 D12;
-    ULONG64 D13;
-    ULONG64 D14;
-    ULONG64 D15;
-    ULONG64 X19;
-    ULONG64 X20;
-    ULONG64 X21;
-    ULONG64 X22;
-    ULONG64 X23;
-    ULONG64 X24;
-    ULONG64 X25;
-    ULONG64 X26;
-    ULONG64 X27;
-    ULONG64 X28;
-    ULONG64 Fp;
-    ULONG64 Return;
-} KSWITCH_FRAME, *PKSWITCH_FRAME;
-
-//
-// Arguments picked up by the first switch to a new thread
-//
-typedef struct _KSTART_FRAME
-{
-    ULONG64 SystemRoutine;
-    ULONG64 StartRoutine;
-    ULONG64 StartContext;
-    ULONG64 UserThread;
-} KSTART_FRAME, *PKSTART_FRAME;
 
 typedef struct _TRAPFRAME_LOG_ENTRY
 {

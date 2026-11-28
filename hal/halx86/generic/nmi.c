@@ -99,7 +99,7 @@ HalHandleNMI(
 
     /* Enter the debugger if possible */
     KiBugCheckData[0] = (ULONG_PTR)KeServiceDescriptorTable; /* NMI Corruption? */
-    if (!KD_DEBUGGER_NOT_PRESENT && KD_DEBUGGER_ENABLED)
+    if (!KdDebuggerNotPresent && KdDebuggerEnabled)
         KeEnterKernelDebugger();
 #endif /* !_MINIHAL_ */
 

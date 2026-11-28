@@ -37,7 +37,6 @@ HCURSOR hWaitCursor;
 
 static WCHAR FormatOutput[256];
 
-static BOOLEAN InstallVolumeFormatted = FALSE;
 
 typedef struct _COPYCONTEXT
 {

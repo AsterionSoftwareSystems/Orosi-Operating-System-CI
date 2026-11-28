@@ -340,35 +340,6 @@ HRESULT CDECL wined3d_swapchain_present_rects(struct wined3d_swapchain *swapchai
             dst_window_override, swap_interval, flags);
 }
 
-HRESULT CDECL wined3d_swapchain_present(struct wined3d_swapchain *swapchain,
-        const RECT *src_rect, const RECT *dst_rect, HWND dst_window_override,
-        unsigned int swap_interval, uint32_t flags)
-{
-    TRACE("swapchain %p, src_rect %s, dst_rect %s, dst_window_override %p, swap_interval %u, flags %#x.\n",
-            swapchain, wine_dbgstr_rect(src_rect), wine_dbgstr_rect(dst_rect),
-            dst_window_override, swap_interval, flags);
-
-    return swapchain_present_rects(swapchain, src_rect, dst_rect, 1, NULL, NULL,
-            dst_window_override, swap_interval, flags);
-}
-
-HRESULT CDECL wined3d_swapchain_present_rects(struct wined3d_swapchain *swapchain,
-        const RECT *src_rects, const RECT *dst_rects, unsigned int rect_count,
-        const RECT *scroll_rect, const POINT *scroll_offset, HWND dst_window_override,
-        unsigned int swap_interval, uint32_t flags)
-{
-    TRACE("swapchain %p, src_rects %p, dst_rects %p, rect_count %u, scroll_rect %s, scroll_offset %p, "
-            "dst_window_override %p, swap_interval %u, flags %#x.\n", swapchain, src_rects, dst_rects,
-            rect_count, wine_dbgstr_rect(scroll_rect), scroll_offset, dst_window_override, swap_interval, flags);
-
-    if (scroll_rect && !scroll_offset)
-        return WINED3DERR_INVALIDCALL;
-    if (rect_count ? !src_rects || !dst_rects : !scroll_rect)
-        return WINED3DERR_INVALIDCALL;
-
-    return swapchain_present_rects(swapchain, src_rects, dst_rects, rect_count, scroll_rect, scroll_offset,
-            dst_window_override, swap_interval, flags);
-}
 
 HRESULT CDECL wined3d_swapchain_get_front_buffer_data(const struct wined3d_swapchain *swapchain,
         struct wined3d_texture *dst_texture, unsigned int sub_resource_idx)

@@ -12,36 +12,6 @@
 #define NDEBUG
 #include <debug.h>
 
-typedef struct _WS_ADDRINFOEX_QUERY
-{
-    LIST_ENTRY Links;
-    HANDLE Handle;
-    LONG RefCount;
-    BOOLEAN Pending;
-    LPOVERLAPPED Overlapped;
-    HANDLE Event;
-    LPLOOKUPSERVICE_COMPLETION_ROUTINE CompletionRoutine;
-    PADDRINFOEXW *ppResult;
-    PTP_TIMER Timer;
-    PWSTR Name;
-    PWSTR ServiceName;
-    PADDRINFOW Hints;
-    ADDRINFOW HintsBuffer;
-    WCHAR Strings[ANYSIZE_ARRAY];
-} WS_ADDRINFOEX_QUERY, *PWS_ADDRINFOEX_QUERY;
-
-typedef struct _WS_ADDRINFOEX_COMPLETION
-{
-    LPOVERLAPPED Overlapped;
-    HANDLE Event;
-    LPLOOKUPSERVICE_COMPLETION_ROUTINE CompletionRoutine;
-    PADDRINFOEXW *ppResult;
-} WS_ADDRINFOEX_COMPLETION, *PWS_ADDRINFOEX_COMPLETION;
-
-static SRWLOCK WsAddrInfoExLock = SRWLOCK_INIT;
-static LIST_ENTRY WsAddrInfoExQueries = { &WsAddrInfoExQueries, &WsAddrInfoExQueries };
-static LONG WsAddrInfoExNextHandle;
-
 static
 INT
 WSAAPI
@@ -347,7 +317,7 @@ GetAddrInfoExW(IN PCWSTR pName,
                OUT LPHANDLE lpHandle)
 {
     INT ErrorCode;
-    ADDRINFOW Hints, NumericHints;
+    ADDRINFOW Hints;
     PADDRINFOW HintsW = NULL;
 
     DPRINT("GetAddrInfoExW: %S, %S, %lu, %p, %p\n", pName, pServiceName, dwNameSpace, ppResult, lpOverlapped);
@@ -389,12 +359,6 @@ GetAddrInfoExW(IN PCWSTR pName,
 
     if (hints)
     {
-        if ((hints->ai_addrlen) || (hints->ai_canonname) || (hints->ai_addr) || (hints->ai_next))
-        {
-            SetLastError(WSANO_RECOVERY);
-            return WSANO_RECOVERY;
-        }
-
         RtlZeroMemory(&Hints, sizeof(Hints));
         Hints.ai_flags = hints->ai_flags;
         Hints.ai_family = hints->ai_family;

@@ -28,7 +28,10 @@ MiTrimPage(
         return FALSE;
 
     MI_ASSERT(!MI_VAD_IS_DIRECT(Vad));
-    MI_ASSERT(MiArchPteFrame(Pte) < System->Pfn.FrameCount);
+
+    /* A frame without a PFN entry (device memory) is not trimmed */
+    if (MiArchPteFrame(Pte) >= System->Pfn.FrameCount)
+        return FALSE;
     Frame = (ULONG)MiArchPteFrame(Pte);
     Entry = &System->Pfn.Pfn[Frame];
 

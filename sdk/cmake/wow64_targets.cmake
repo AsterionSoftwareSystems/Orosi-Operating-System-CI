@@ -83,6 +83,7 @@ set(WOW64_I386_EXECUTABLES
     mspaint
     mstsc
     net
+    netplwiz_exe
     netsh
     netstat
     notepad

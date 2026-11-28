@@ -1,5 +1,5 @@
 /*
- * PROJECT:     LiberNT API tests
+ * PROJECT:     Orosi API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Test the samlib account enumeration functions
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
@@ -10,7 +10,9 @@
  *   of its bits, and filtered-out users still advance the context;
  * - a preferred length that is too small still returns one entry, with
  *   STATUS_MORE_ENTRIES;
- * - an empty result is STATUS_SUCCESS with a count of 0.
+ * - an empty result is STATUS_SUCCESS with a count of 0;
+ * - NetUserEnum passes its FILTER_* bits on as these account types, ignores
+ *   other bits, and 0 returns every user.
  */
 
 #include <apitest.h>
@@ -19,6 +21,10 @@
 #include <windef.h>
 #include <winbase.h>
 #include <wchar.h>
+#include <lmcons.h>
+#include <lmaccess.h>
+#include <lmapibuf.h>
+#include <lmerr.h>
 
 typedef LONG SAMT_STATUS;
 
@@ -246,6 +252,36 @@ TestBuiltinDomain(
     }
 }
 
+static
+DWORD
+CountNetUsers(
+    _In_ DWORD Filter)
+{
+    LPBYTE Buffer = NULL;
+    DWORD Read = 0, Total = 0;
+    NET_API_STATUS Status;
+
+    Status = NetUserEnum(NULL, 0, Filter, &Buffer, MAX_PREFERRED_LENGTH, &Read, &Total, NULL);
+    ok(Status == NERR_Success, "NetUserEnum(filter 0x%lx): %lu\n", Filter, Status);
+    if (Buffer != NULL)
+        NetApiBufferFree(Buffer);
+    return (Status == NERR_Success) ? Read : (DWORD)-1;
+}
+
+static
+VOID
+TestNetUserEnumFilter(VOID)
+{
+    DWORD All = CountNetUsers(0);
+
+    ok(All >= 2 && All != (DWORD)-1, "NetUserEnum: %lu users\n", All);
+    ok(CountNetUsers(FILTER_NORMAL_ACCOUNT) == All, "FILTER_NORMAL_ACCOUNT does not return every user\n");
+    ok(CountNetUsers(FILTER_NORMAL_ACCOUNT | FILTER_SERVER_TRUST_ACCOUNT) == All, "any filter bit must match\n");
+    ok(CountNetUsers(FILTER_WORKSTATION_TRUST_ACCOUNT) == 0, "workstation trust accounts listed\n");
+    ok(CountNetUsers(FILTER_TEMP_DUPLICATE_ACCOUNT) == 0, "temporary duplicate accounts listed\n");
+    ok(CountNetUsers(0x4) == All, "an unknown filter bit must be ignored\n");
+}
+
 START_TEST(SamEnumerate)
 {
     HMODULE Samlib;
@@ -321,4 +357,6 @@ START_TEST(SamEnumerate)
 
     pSamCloseHandle(Server);
     FreeLibrary(Samlib);
+
+    TestNetUserEnumFilter();
 }

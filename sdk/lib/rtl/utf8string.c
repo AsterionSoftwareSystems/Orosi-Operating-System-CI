@@ -5,7 +5,7 @@
  * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
  */
 
-#include <rtl_native.h>
+#include <rtl_vista.h>
 
 VOID
 NTAPI

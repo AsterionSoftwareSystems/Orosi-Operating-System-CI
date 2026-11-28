@@ -321,18 +321,8 @@ protected:
 
     void PlaceWindow()
     {
-        MONITORINFO monitor = { sizeof(monitor) };
-        RECT work, frame;
-        int width, height;
-
-        if (!GetMonitorInfoW(MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
-            return;
-        work = monitor.rcWork;
-        GetWindowRect(m_hwnd, &frame);
-        width = min((int)(frame.right - frame.left), (int)(work.right - work.left) - m_Theme.Scale(24));
-        height = min((int)(frame.bottom - frame.top), (int)(work.bottom - work.top) - m_Theme.Scale(24));
-        SetWindowPos(m_hwnd, NULL, work.left + (work.right - work.left - width) / 2,
-                     work.top + (work.bottom - work.top - height) / 2, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        /* Centered in the work area with a 24 px margin; the frame owns the clamp */
+        FitToWorkArea(m_Theme.Scale(24), TRUE);
     }
 
     void OnLayout(const RECT &client) override

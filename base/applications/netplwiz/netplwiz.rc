@@ -7,3 +7,6 @@
 #include <reactos/version.rc>
 
 #include <reactos/manifest_exe.rc>
+
+/* The User Accounts icon, as Windows gives netplwiz.exe */
+1 ICON "../../../dll/cpl/usrmgr/resources/applet.ico"

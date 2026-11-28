@@ -30,6 +30,8 @@ typedef struct _GROUP_ENUM_CONTEXT
     ULONG Returned;
     ULONG Index;
     ENUM_PHASE Phase;
+    ULONG EnumHandle;           /* resume handle this process gave out */
+    BOOLEAN PhaseComplete;      /* SAM reported no more pages for this domain */
 } GROUP_ENUM_CONTEXT, *PGROUP_ENUM_CONTEXT;
 
 typedef struct _USER_ENUM_CONTEXT
@@ -775,6 +777,103 @@ done:
 }
 
 
+/* GROUP_INFO_n pointer fields, for NetpPackInfoBuffers */
+static const ULONG GroupInfo0Pointers[] =
+{
+    FIELD_OFFSET(GROUP_INFO_0, grpi0_name)
+};
+
+static const ULONG GroupInfo1Pointers[] =
+{
+    FIELD_OFFSET(GROUP_INFO_1, grpi1_name),
+    FIELD_OFFSET(GROUP_INFO_1, grpi1_comment)
+};
+
+static const ULONG GroupInfo2Pointers[] =
+{
+    FIELD_OFFSET(GROUP_INFO_2, grpi2_name),
+    FIELD_OFFSET(GROUP_INFO_2, grpi2_comment)
+};
+
+static const ULONG GroupInfo3Pointers[] =
+{
+    FIELD_OFFSET(GROUP_INFO_3, grpi3_name),
+    FIELD_OFFSET(GROUP_INFO_3, grpi3_comment),
+    FIELD_OFFSET(GROUP_INFO_3, grpi3_group_sid)
+};
+
+static
+NET_API_STATUS
+PackGroupInfoBuffers(
+    _In_ DWORD level,
+    _In_reads_(Count) LPVOID *Buffers,
+    _In_ ULONG Count,
+    _Out_ LPVOID *Packed)
+{
+    switch (level)
+    {
+        case 0:
+            return NetpPackInfoBuffers(sizeof(GROUP_INFO_0), GroupInfo0Pointers,
+                                       ARRAYSIZE(GroupInfo0Pointers), Buffers, Count, Packed);
+        case 1:
+            return NetpPackInfoBuffers(sizeof(GROUP_INFO_1), GroupInfo1Pointers,
+                                       ARRAYSIZE(GroupInfo1Pointers), Buffers, Count, Packed);
+        case 2:
+            return NetpPackInfoBuffers(sizeof(GROUP_INFO_2), GroupInfo2Pointers,
+                                       ARRAYSIZE(GroupInfo2Pointers), Buffers, Count, Packed);
+        case 3:
+            return NetpPackInfoBuffers(sizeof(GROUP_INFO_3), GroupInfo3Pointers,
+                                       ARRAYSIZE(GroupInfo3Pointers), Buffers, Count, Packed);
+    }
+
+    *Packed = NULL;
+    return ERROR_INVALID_LEVEL;
+}
+
+/* Releases the page SamEnumerateGroupsInDomain returned, names first */
+static
+VOID
+FreeGroupEnumPage(
+    _In_ PGROUP_ENUM_CONTEXT EnumContext)
+{
+    /* One block from SAM: the names live inside it */
+    if (EnumContext->Buffer != NULL)
+    {
+        SamFreeMemory(EnumContext->Buffer);
+        EnumContext->Buffer = NULL;
+    }
+
+    EnumContext->Returned = 0;
+    EnumContext->Index = 0;
+}
+
+static
+VOID
+AdvanceGroupEnumPhase(
+    _In_ PGROUP_ENUM_CONTEXT EnumContext)
+{
+    FreeGroupEnumPage(EnumContext);
+    EnumContext->EnumerationContext = 0;
+    EnumContext->PhaseComplete = FALSE;
+
+    switch (EnumContext->Phase)
+    {
+        case BuiltinPhase:
+            EnumContext->Phase = AccountPhase;
+            EnumContext->DomainHandle = EnumContext->AccountDomainHandle;
+            break;
+
+        case AccountPhase:
+        case DonePhase:
+            EnumContext->Phase = DonePhase;
+            EnumContext->DomainHandle = NULL;
+            break;
+    }
+}
+
+/************************************************************
+ * NetGroupEnum  (NETAPI32.@)
+ */
 NET_API_STATUS
 WINAPI
 NetGroupEnum(
@@ -789,9 +888,13 @@ NetGroupEnum(
     UNICODE_STRING ServerName;
     PSAM_RID_ENUMERATION CurrentGroup;
     PGROUP_ENUM_CONTEXT EnumContext = NULL;
+    ULONG i;
     SAM_HANDLE GroupHandle = NULL;
     PGROUP_GENERAL_INFORMATION GroupInfo = NULL;
     PVOID Buffer = NULL;
+    LPVOID *Entries = NULL;
+    ULONG EntryCount = 0;
+    DWORD UsedSize = 0;
     NET_API_STATUS ApiStatus = NERR_Success;
     NTSTATUS Status = STATUS_SUCCESS;
 
@@ -802,12 +905,18 @@ NetGroupEnum(
     *totalentries = 0;
     *bufptr = NULL;
 
+    if (level > 3)
+        return ERROR_INVALID_LEVEL;
+
     if (servername != NULL)
         RtlInitUnicodeString(&ServerName, servername);
 
     if (resume_handle != NULL && *resume_handle != 0)
     {
-        EnumContext = (PGROUP_ENUM_CONTEXT)*resume_handle;
+        /* A resume handle names an enumeration this process still holds */
+        EnumContext = NetpLookupEnumContext((ULONG)*resume_handle);
+        if (EnumContext == NULL)
+            return ERROR_INVALID_PARAMETER;
     }
     else
     {
@@ -815,10 +924,7 @@ NetGroupEnum(
         if (ApiStatus != NERR_Success)
             goto done;
 
-        EnumContext->EnumerationContext = 0;
-        EnumContext->Buffer = NULL;
-        EnumContext->Returned = 0;
-        EnumContext->Index = 0;
+        ZeroMemory(EnumContext, sizeof(GROUP_ENUM_CONTEXT));
 
         Status = SamConnect((servername != NULL) ? &ServerName : NULL,
                             &EnumContext->ServerHandle,
@@ -852,48 +958,73 @@ NetGroupEnum(
             goto done;
         }
 
-        EnumContext->Phase = AccountPhase; //BuiltinPhase;
-        EnumContext->DomainHandle = EnumContext->AccountDomainHandle; //BuiltinDomainHandle;
+        /* Global groups live in the account domain only */
+        EnumContext->Phase = AccountPhase;
+        EnumContext->DomainHandle = EnumContext->AccountDomainHandle;
+
+        ApiStatus = NetpRegisterEnumContext(EnumContext, &EnumContext->EnumHandle);
+        if (ApiStatus != NERR_Success)
+            goto done;
     }
 
-
-//    while (TRUE)
-//    {
-        TRACE("EnumContext->Index: %lu\n", EnumContext->Index);
-        TRACE("EnumContext->Returned: %lu\n", EnumContext->Returned);
+    /* Every group that fits the preferred length goes back at once, at least one;
+     * with MAX_PREFERRED_LENGTH all of them. */
+    while (EnumContext->Phase != DonePhase)
+    {
+        LPVOID GroupBuffer = NULL, *Grown;
+        DWORD GroupSize = 0;
 
         if (EnumContext->Index >= EnumContext->Returned)
         {
-            TRACE("Calling SamEnumerateGroupsInDomain\n");
+            /* The current page is used up: fetch the next one */
+            FreeGroupEnumPage(EnumContext);
 
+            TRACE("Calling SamEnumerateGroupsInDomain\n");
             Status = SamEnumerateGroupsInDomain(EnumContext->DomainHandle,
                                                 &EnumContext->EnumerationContext,
                                                 (PVOID *)&EnumContext->Buffer,
                                                 prefmaxlen,
                                                 &EnumContext->Returned);
-
-            TRACE("SamEnumerateGroupsInDomain returned (Status %08lx)\n", Status);
+            TRACE("SamEnumerateGroupsInDomain returned (Status %08lx, %lu entries)\n",
+                  Status, EnumContext->Returned);
             if (!NT_SUCCESS(Status))
             {
-                ERR("SamEnumerateAliasesInDomain failed (Status %08lx)\n", Status);
+                ERR("SamEnumerateGroupsInDomain failed (Status %08lx)\n", Status);
                 ApiStatus = NetpNtStatusToApiStatus(Status);
                 goto done;
             }
 
-            if (Status == STATUS_MORE_ENTRIES)
+            if (EnumContext->Returned == 0 && Status == STATUS_MORE_ENTRIES)
             {
-                ApiStatus = NERR_BufTooSmall;
-                goto done;
+                /* The preferred length is too small for even one entry. We page by
+                 * entries ourselves, so take the whole domain in one page instead. */
+                FreeGroupEnumPage(EnumContext);
+                TRACE("Page too small for one entry, asking for all\n");
+                Status = SamEnumerateGroupsInDomain(EnumContext->DomainHandle,
+                                               &EnumContext->EnumerationContext,
+                                               (PVOID *)&EnumContext->Buffer,
+                                               MAX_PREFERRED_LENGTH,
+                                               &EnumContext->Returned);
+                if (!NT_SUCCESS(Status))
+                {
+                    ERR("SamEnumerateGroupsInDomain failed (Status %08lx)\n", Status);
+                    ApiStatus = NetpNtStatusToApiStatus(Status);
+                    goto done;
+                }
+            }
+
+            /* STATUS_MORE_ENTRIES: this domain has more pages after this one */
+            EnumContext->PhaseComplete = (Status != STATUS_MORE_ENTRIES);
+
+            if (EnumContext->Returned == 0)
+            {
+                /* Nothing (left) in this domain: there is no entry to read, move on */
+                AdvanceGroupEnumPhase(EnumContext);
+                continue;
             }
         }
 
-        TRACE("EnumContext: %lu\n", EnumContext);
-        TRACE("EnumContext->Returned: %lu\n", EnumContext->Returned);
-        TRACE("EnumContext->Buffer: %p\n", EnumContext->Buffer);
-
-        /* Get a pointer to the current group */
         CurrentGroup = &EnumContext->Buffer[EnumContext->Index];
-
         TRACE("RID: %lu\n", CurrentGroup->RelativeId);
 
         Status = SamOpenGroup(EnumContext->DomainHandle,
@@ -904,74 +1035,72 @@ NetGroupEnum(
         {
             ERR("SamOpenGroup failed (Status %08lx)\n", Status);
             ApiStatus = NetpNtStatusToApiStatus(Status);
-            goto done;
+            break;
         }
 
         Status = SamQueryInformationGroup(GroupHandle,
                                           GroupGeneralInformation,
                                           (PVOID *)&GroupInfo);
+        SamCloseHandle(GroupHandle);
+        GroupHandle = NULL;
         if (!NT_SUCCESS(Status))
         {
             ERR("SamQueryInformationGroup failed (Status %08lx)\n", Status);
             ApiStatus = NetpNtStatusToApiStatus(Status);
-            goto done;
+            break;
         }
 
-        SamCloseHandle(GroupHandle);
-        GroupHandle = NULL;
-
         TRACE("Name: %S\n", GroupInfo->Name.Buffer);
-        TRACE("Comment: %S\n", GroupInfo->AdminComment.Buffer);
 
         ApiStatus = BuildGroupInfoBuffer(GroupInfo,
                                          level,
                                          CurrentGroup->RelativeId,
-                                         &Buffer);
+                                         &GroupBuffer);
+        FreeGroupInfo(GroupInfo);
+        GroupInfo = NULL;
         if (ApiStatus != NERR_Success)
-            goto done;
+            break;
 
-        if (GroupInfo != NULL)
+        NetApiBufferSize(GroupBuffer, &GroupSize);
+        if (EntryCount != 0 && prefmaxlen != MAX_PREFERRED_LENGTH && UsedSize + GroupSize > prefmaxlen)
         {
-            FreeGroupInfo(GroupInfo);
-            GroupInfo = NULL;
+            /* Does not fit: leave it for the next call */
+            NetApiBufferFree(GroupBuffer);
+            break;
         }
+
+        Grown = Entries ? HeapReAlloc(GetProcessHeap(), 0, Entries, (EntryCount + 1) * sizeof(*Entries))
+                        : HeapAlloc(GetProcessHeap(), 0, sizeof(*Entries));
+        if (Grown == NULL)
+        {
+            NetApiBufferFree(GroupBuffer);
+            ApiStatus = ERROR_NOT_ENOUGH_MEMORY;
+            break;
+        }
+        Entries = Grown;
+        Entries[EntryCount++] = GroupBuffer;
+        UsedSize += GroupSize;
 
         EnumContext->Index++;
 
-        (*entriesread)++;
+        /* Last entry of the last page of this domain: on to the next phase */
+        if (EnumContext->Index >= EnumContext->Returned && EnumContext->PhaseComplete)
+            AdvanceGroupEnumPhase(EnumContext);
+    }
 
-        if (EnumContext->Index == EnumContext->Returned)
-        {
-            switch (EnumContext->Phase)
-            {
-                case BuiltinPhase:
-                    EnumContext->Phase = AccountPhase;
-                    EnumContext->DomainHandle = EnumContext->AccountDomainHandle;
-                    EnumContext->EnumerationContext = 0;
-                    EnumContext->Index = 0;
-                    EnumContext->Returned = 0;
-
-                    if (EnumContext->Buffer != NULL)
-                    {
-                        SamFreeMemory(EnumContext->Buffer);
-                        EnumContext->Buffer = NULL;
-                    }
-                    break;
-
-                case AccountPhase:
-                case DonePhase:
-                    EnumContext->Phase = DonePhase;
-                    break;
-            }
-        }
-//    }
+    if (ApiStatus == NERR_Success && EntryCount != 0)
+    {
+        ApiStatus = PackGroupInfoBuffers(level, Entries, EntryCount, &Buffer);
+        if (ApiStatus == NERR_Success)
+            *entriesread = EntryCount;
+    }
 
 done:
     if (ApiStatus == NERR_Success && EnumContext != NULL && EnumContext->Phase != DonePhase)
         ApiStatus = ERROR_MORE_DATA;
 
     if (EnumContext != NULL)
-        *totalentries = EnumContext->Returned;
+        *totalentries = EntryCount + (EnumContext->Returned - EnumContext->Index);
 
     if (resume_handle == NULL || ApiStatus != ERROR_MORE_DATA)
     {
@@ -986,11 +1115,8 @@ done:
             if (EnumContext->ServerHandle != NULL)
                 SamCloseHandle(EnumContext->ServerHandle);
 
-            if (EnumContext->Buffer != NULL)
-            {
-                SamFreeMemory(EnumContext->Buffer);
-            }
-
+            FreeGroupEnumPage(EnumContext);
+            NetpUnregisterEnumContext(EnumContext->EnumHandle);
             NetApiBufferFree(EnumContext);
             EnumContext = NULL;
         }
@@ -1002,8 +1128,13 @@ done:
     if (GroupInfo != NULL)
         FreeGroupInfo(GroupInfo);
 
+    for (i = 0; i < EntryCount; i++)
+        NetApiBufferFree(Entries[i]);
+    if (Entries != NULL)
+        HeapFree(GetProcessHeap(), 0, Entries);
+
     if (resume_handle != NULL)
-        *resume_handle = (DWORD_PTR)EnumContext;
+        *resume_handle = EnumContext ? EnumContext->EnumHandle : 0;
 
     *bufptr = (LPBYTE)Buffer;
 

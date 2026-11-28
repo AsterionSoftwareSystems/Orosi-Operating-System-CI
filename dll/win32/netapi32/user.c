@@ -36,8 +36,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(netapi32);
 
 typedef struct _ENUM_CONTEXT
 {
-    LIST_ENTRY ListLink;
-    ULONG EnumHandle;
+    ULONG EnumHandle;           /* resume handle this process gave out */
 
     SAM_HANDLE ServerHandle;
     SAM_HANDLE BuiltinDomainHandle;
@@ -53,9 +52,6 @@ typedef struct _ENUM_CONTEXT
 
 } ENUM_CONTEXT, *PENUM_CONTEXT;
 
-LIST_ENTRY g_EnumContextListHead;
-CRITICAL_SECTION g_EnumContextListLock;
-LONG g_EnumContextHandle = 0;
 
 static
 ULONG
@@ -2779,17 +2775,13 @@ AllocateEnumContext(
     EnumContext->Index = 0;
     EnumContext->BuiltinDone = FALSE;
 
-    /* Set a "unique" handle */
-    EnumContext->EnumHandle = InterlockedIncrement(&g_EnumContextHandle);
-    if (EnumContext->EnumHandle == 0)
+    /* Register it for resume handles */
+    ApiStatus = NetpRegisterEnumContext(EnumContext, &EnumContext->EnumHandle);
+    if (ApiStatus != NERR_Success)
     {
-        EnumContext->EnumHandle = InterlockedIncrement(&g_EnumContextHandle);
+        NetApiBufferFree(EnumContext);
+        return ApiStatus;
     }
-
-    /* Insert the context in the list */
-    EnterCriticalSection(&g_EnumContextListLock);
-    InsertTailList(&g_EnumContextListHead, &EnumContext->ListLink);
-    LeaveCriticalSection(&g_EnumContextListLock);
 
     *AllocatedEnumContext = EnumContext;
     return NERR_Success;
@@ -2801,43 +2793,9 @@ FreeEnumContext(
     PENUM_CONTEXT EnumContext)
 
 {
-    /* Remove the context from the list */
-    EnterCriticalSection(&g_EnumContextListLock);
-    RemoveEntryList(&EnumContext->ListLink);
-    LeaveCriticalSection(&g_EnumContextListLock);
-
-    /* Free it */
+    /* Forget its resume handle, then free it */
+    NetpUnregisterEnumContext(EnumContext->EnumHandle);
     NetApiBufferFree(EnumContext);
-}
-
-static
-PENUM_CONTEXT
-LookupEnumContext(
-    SAM_ENUMERATE_HANDLE EnumerationHandle)
-{
-    PENUM_CONTEXT FoundEnumContext = NULL;
-    PLIST_ENTRY ListEntry;
-
-    /* Acquire the list lock */
-    EnterCriticalSection(&g_EnumContextListLock);
-
-    /* Search the list for the handle */
-    for (ListEntry = g_EnumContextListHead.Flink;
-         ListEntry != &g_EnumContextListHead;
-         ListEntry = ListEntry->Flink)
-    {
-        PENUM_CONTEXT EnumContext = CONTAINING_RECORD(ListEntry, ENUM_CONTEXT, ListLink);
-        if (EnumContext->EnumHandle == EnumerationHandle)
-        {
-            FoundEnumContext = EnumContext;
-            break;
-        }
-    }
-
-    /* Release the list lock */
-    LeaveCriticalSection(&g_EnumContextListLock);
-
-    return FoundEnumContext;
 }
 
 
@@ -2930,63 +2888,6 @@ GetUserInfoLayout(
     return FALSE;
 }
 
-/* Several entries of one level go back as one array, each entry's data after the array */
-static
-NET_API_STATUS
-PackUserInfoBuffers(
-    _In_ DWORD level,
-    _In_reads_(Count) LPVOID *Buffers,
-    _In_ ULONG Count,
-    _Out_ LPVOID *Packed)
-{
-    const ULONG *Pointers;
-    ULONG StructSize, PointerCount, Index, Field;
-    DWORD Size, Total;
-    PBYTE Output, Tail, Source;
-    PVOID *Slot;
-    NET_API_STATUS ApiStatus;
-
-    *Packed = NULL;
-    if (!GetUserInfoLayout(level, &StructSize, &Pointers, &PointerCount))
-        return ERROR_INVALID_LEVEL;
-
-    Total = Count * StructSize;
-    for (Index = 0; Index < Count; Index++)
-    {
-        if (NetApiBufferSize(Buffers[Index], &Size) != NERR_Success || Size < StructSize)
-            return ERROR_INVALID_DATA;
-        Total += Size - StructSize;
-    }
-
-    ApiStatus = NetApiBufferAllocate(Total, (LPVOID *)&Output);
-    if (ApiStatus != NERR_Success)
-        return ApiStatus;
-
-    Tail = Output + (SIZE_T)Count * StructSize;
-    for (Index = 0; Index < Count; Index++)
-    {
-        Source = Buffers[Index];
-        NetApiBufferSize(Source, &Size);
-        memcpy(Output + (SIZE_T)Index * StructSize, Source, StructSize);
-        memcpy(Tail, Source + StructSize, Size - StructSize);
-
-        for (Field = 0; Field < PointerCount; Field++)
-        {
-            Slot = (PVOID *)(Output + (SIZE_T)Index * StructSize + Pointers[Field]);
-            if (*Slot == NULL)
-                continue;
-            ASSERT((PBYTE)*Slot >= Source + StructSize && (PBYTE)*Slot < Source + Size);
-            *Slot = Tail + ((PBYTE)*Slot - (Source + StructSize));
-        }
-
-        Tail += Size - StructSize;
-    }
-
-    ASSERT(Tail == Output + Total);
-    *Packed = Output;
-    return NERR_Success;
-}
-
 /* Each NetUserEnum filter bit selects one SAM account type; other bits are ignored */
 static
 ULONG
@@ -3030,6 +2931,8 @@ NetUserEnum(LPCWSTR servername,
     LPVOID *Entries = NULL;
     ULONG EntryCount = 0;
     DWORD UsedSize = 0;
+    const ULONG *Pointers;
+    ULONG StructSize, PointerCount;
     ULONG i;
     SAM_HANDLE UserHandle = NULL;
     ACCESS_MASK DesiredAccess;
@@ -3049,7 +2952,7 @@ NetUserEnum(LPCWSTR servername,
     if (resume_handle != NULL && *resume_handle != 0)
     {
         /* A resume handle names an enumeration this process still holds */
-        EnumContext = LookupEnumContext(*resume_handle);
+        EnumContext = NetpLookupEnumContext(*resume_handle);
         if (EnumContext == NULL)
             return ERROR_INVALID_PARAMETER;
     }
@@ -3214,7 +3117,10 @@ NetUserEnum(LPCWSTR servername,
 
     if (ApiStatus == NERR_Success && EntryCount != 0)
     {
-        ApiStatus = PackUserInfoBuffers(level, Entries, EntryCount, &Buffer);
+        if (!GetUserInfoLayout(level, &StructSize, &Pointers, &PointerCount))
+            ApiStatus = ERROR_INVALID_LEVEL;
+        else
+            ApiStatus = NetpPackInfoBuffers(StructSize, Pointers, PointerCount, Entries, EntryCount, &Buffer);
         if (ApiStatus == NERR_Success)
             *entriesread = EntryCount;
     }
@@ -3245,10 +3151,9 @@ done:
             if (EnumContext->ServerHandle != NULL)
                 SamCloseHandle(EnumContext->ServerHandle);
 
+            /* One block from SAM: the names live inside it */
             if (EnumContext->Buffer != NULL)
-            {
                 SamFreeMemory(EnumContext->Buffer);
-            }
 
             FreeEnumContext(EnumContext);
             EnumContext = NULL;

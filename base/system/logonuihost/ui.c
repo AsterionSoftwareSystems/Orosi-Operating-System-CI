@@ -1853,8 +1853,15 @@ LuhSelectTile(
     _In_ HWND Window,
     _In_ DWORD Index)
 {
-    if (g_Ui.Page == NULL || g_Ui.PageBusy || Index >= g_Ui.Page->TileCount || Index == g_Ui.Page->TileSelected)
+    if (g_Ui.Page == NULL || g_Ui.PageBusy || Index >= g_Ui.Page->TileCount)
         return;
+    if (Index == g_Ui.Page->TileSelected)
+    {
+        /* The tile already shown: the click took the focus to the tile button, so give the
+         * keyboard back to its fields, or typing goes nowhere and Enter submits an empty box. */
+        LuhFocusForRetry();
+        return;
+    }
     g_Ui.Detail[0] = UNICODE_NULL;
     if (!LuhProviderSelectTile(Index))
     {

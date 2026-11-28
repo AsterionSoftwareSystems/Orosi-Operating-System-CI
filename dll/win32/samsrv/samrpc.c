@@ -2048,6 +2048,7 @@ SamrCreateGroupInDomain(IN SAMPR_HANDLE DomainHandle,
     ULONG ulSize;
     ULONG ulRid;
     WCHAR szRid[9];
+    LPWSTR NameString = NULL;
     NTSTATUS Status;
 
     TRACE("SamrCreateGroupInDomain(%p %p %lx %p %p)\n",
@@ -2079,13 +2080,21 @@ SamrCreateGroupInDomain(IN SAMPR_HANDLE DomainHandle,
         goto done;
     }
 
+    /* Work on a NUL-terminated copy of the counted name */
+    Status = SampCopyCountedName(Name, &NameString);
+    if (!NT_SUCCESS(Status))
+    {
+        TRACE("SampCopyCountedName failed (Status 0x%08lx)\n", Status);
+        goto done;
+    }
+
     /* Check if the group name already exists in the domain */
     Status = SampCheckAccountNameInDomain(DomainObject,
-                                          Name->Buffer);
+                                          NameString);
     if (!NT_SUCCESS(Status))
     {
         TRACE("Group name \'%S\' already exists in domain (Status 0x%08lx)\n",
-              Name->Buffer, Status);
+              NameString, Status);
         goto done;
     }
 
@@ -2149,7 +2158,7 @@ SamrCreateGroupInDomain(IN SAMPR_HANDLE DomainHandle,
     /* Add the account name of the user object */
     Status = SampSetAccountNameInDomain(DomainObject,
                                         L"Groups",
-                                        Name->Buffer,
+                                        NameString,
                                         ulRid);
     if (!NT_SUCCESS(Status))
     {
@@ -2213,6 +2222,8 @@ SamrCreateGroupInDomain(IN SAMPR_HANDLE DomainHandle,
     }
 
 done:
+    if (NameString != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, NameString);
     if (Sd != NULL)
         RtlFreeHeap(RtlGetProcessHeap(), 0, Sd);
 
@@ -2492,6 +2503,7 @@ SamrCreateUserInDomain(IN SAMPR_HANDLE DomainHandle,
     PSECURITY_DESCRIPTOR Sd = NULL;
     ULONG SdSize = 0;
     PSID UserSid = NULL;
+    LPWSTR NameString = NULL;
     NTSTATUS Status;
 
     TRACE("SamrCreateUserInDomain(%p %p %lx %p %p)\n",
@@ -2530,13 +2542,21 @@ SamrCreateUserInDomain(IN SAMPR_HANDLE DomainHandle,
         goto done;
     }
 
+    /* Work on a NUL-terminated copy of the counted name */
+    Status = SampCopyCountedName(Name, &NameString);
+    if (!NT_SUCCESS(Status))
+    {
+        TRACE("SampCopyCountedName failed (Status 0x%08lx)\n", Status);
+        goto done;
+    }
+
     /* Check if the user name already exists in the domain */
     Status = SampCheckAccountNameInDomain(DomainObject,
-                                          Name->Buffer);
+                                          NameString);
     if (!NT_SUCCESS(Status))
     {
         TRACE("User name \'%S\' already exists in domain (Status 0x%08lx)\n",
-              Name->Buffer, Status);
+              NameString, Status);
         goto done;
     }
 
@@ -2611,7 +2631,7 @@ SamrCreateUserInDomain(IN SAMPR_HANDLE DomainHandle,
     /* Add the account name for the user object */
     Status = SampSetAccountNameInDomain(DomainObject,
                                         L"Users",
-                                        Name->Buffer,
+                                        NameString,
                                         ulRid);
     if (!NT_SUCCESS(Status))
     {
@@ -2822,6 +2842,8 @@ SamrCreateUserInDomain(IN SAMPR_HANDLE DomainHandle,
     }
 
 done:
+    if (NameString != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, NameString);
     if (Sd != NULL)
         RtlFreeHeap(RtlGetProcessHeap(), 0, Sd);
 
@@ -2902,6 +2924,7 @@ SamrCreateAliasInDomain(IN SAMPR_HANDLE DomainHandle,
     ULONG ulSize;
     ULONG ulRid;
     WCHAR szRid[9];
+    LPWSTR NameString = NULL;
     NTSTATUS Status;
 
     TRACE("SamrCreateAliasInDomain(%p %p %lx %p %p)\n",
@@ -2933,13 +2956,21 @@ SamrCreateAliasInDomain(IN SAMPR_HANDLE DomainHandle,
         goto done;
     }
 
+    /* Work on a NUL-terminated copy of the counted name */
+    Status = SampCopyCountedName(AccountName, &NameString);
+    if (!NT_SUCCESS(Status))
+    {
+        TRACE("SampCopyCountedName failed (Status 0x%08lx)\n", Status);
+        goto done;
+    }
+
     /* Check if the alias name already exists in the domain */
     Status = SampCheckAccountNameInDomain(DomainObject,
-                                          AccountName->Buffer);
+                                          NameString);
     if (!NT_SUCCESS(Status))
     {
         TRACE("Alias name \'%S\' already exists in domain (Status 0x%08lx)\n",
-              AccountName->Buffer, Status);
+              NameString, Status);
         goto done;
     }
 
@@ -3003,7 +3034,7 @@ SamrCreateAliasInDomain(IN SAMPR_HANDLE DomainHandle,
     /* Add the account name for the alias object */
     Status = SampSetAccountNameInDomain(DomainObject,
                                         L"Aliases",
-                                        AccountName->Buffer,
+                                        NameString,
                                         ulRid);
     if (!NT_SUCCESS(Status))
     {
@@ -3050,6 +3081,8 @@ SamrCreateAliasInDomain(IN SAMPR_HANDLE DomainHandle,
     }
 
 done:
+    if (NameString != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, NameString);
     if (Sd != NULL)
         RtlFreeHeap(RtlGetProcessHeap(), 0, Sd);
 
@@ -3346,7 +3379,7 @@ SamrLookupNamesInDomain(IN SAMPR_HANDLE DomainHandle,
 
     for (i = 0; i < Count; i++)
     {
-        TRACE("Name: %S\n", Names[i].Buffer);
+        TRACE("Name: %wZ\n", (PUNICODE_STRING)&Names[i]);
 
         if (Name != NULL)
             RtlFreeHeap(RtlGetProcessHeap(), 0, Name);
@@ -4156,6 +4189,7 @@ SampSetGroupName(PSAM_DB_OBJECT GroupObject,
 {
     UNICODE_STRING OldGroupName = {0, 0, NULL};
     UNICODE_STRING NewGroupName;
+    LPWSTR NameString = NULL;
     NTSTATUS Status;
 
     Status = SampGetObjectAttributeString(GroupObject,
@@ -4175,6 +4209,14 @@ SampSetGroupName(PSAM_DB_OBJECT GroupObject,
         return Status;
     }
 
+    /* Work on a NUL-terminated copy of the counted name */
+    Status = SampCopyCountedName(&Buffer->Name.Name, &NameString);
+    if (!NT_SUCCESS(Status))
+    {
+        TRACE("SampCopyCountedName failed (Status 0x%08lx)\n", Status);
+        return Status;
+    }
+
     NewGroupName.Length = Buffer->Name.Name.Length;
     NewGroupName.MaximumLength = Buffer->Name.Name.MaximumLength;
     NewGroupName.Buffer = Buffer->Name.Name.Buffer;
@@ -4182,18 +4224,18 @@ SampSetGroupName(PSAM_DB_OBJECT GroupObject,
     if (!RtlEqualUnicodeString(&OldGroupName, &NewGroupName, TRUE))
     {
         Status = SampCheckAccountNameInDomain(GroupObject->ParentObject,
-                                              NewGroupName.Buffer);
+                                              NameString);
         if (!NT_SUCCESS(Status))
         {
             TRACE("Group name \'%S\' already exists in domain (Status 0x%08lx)\n",
-                  NewGroupName.Buffer, Status);
+                  NameString, Status);
             goto done;
         }
     }
 
     Status = SampSetAccountNameInDomain(GroupObject->ParentObject,
                                         L"Groups",
-                                        NewGroupName.Buffer,
+                                        NameString,
                                         GroupObject->RelativeId);
     if (!NT_SUCCESS(Status))
     {
@@ -4219,6 +4261,8 @@ SampSetGroupName(PSAM_DB_OBJECT GroupObject,
     }
 
 done:
+    if (NameString != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, NameString);
     if (OldGroupName.Buffer != NULL)
         midl_user_free(OldGroupName.Buffer);
 
@@ -4950,6 +4994,7 @@ SampSetAliasName(PSAM_DB_OBJECT AliasObject,
 {
     UNICODE_STRING OldAliasName = {0, 0, NULL};
     UNICODE_STRING NewAliasName;
+    LPWSTR NameString = NULL;
     NTSTATUS Status;
 
     Status = SampGetObjectAttributeString(AliasObject,
@@ -4969,6 +5014,14 @@ SampSetAliasName(PSAM_DB_OBJECT AliasObject,
         return Status;
     }
 
+    /* Work on a NUL-terminated copy of the counted name */
+    Status = SampCopyCountedName(&Buffer->Name.Name, &NameString);
+    if (!NT_SUCCESS(Status))
+    {
+        TRACE("SampCopyCountedName failed (Status 0x%08lx)\n", Status);
+        return Status;
+    }
+
     NewAliasName.Length = Buffer->Name.Name.Length;
     NewAliasName.MaximumLength = Buffer->Name.Name.MaximumLength;
     NewAliasName.Buffer = Buffer->Name.Name.Buffer;
@@ -4976,18 +5029,18 @@ SampSetAliasName(PSAM_DB_OBJECT AliasObject,
     if (!RtlEqualUnicodeString(&OldAliasName, &NewAliasName, TRUE))
     {
         Status = SampCheckAccountNameInDomain(AliasObject->ParentObject,
-                                              NewAliasName.Buffer);
+                                              NameString);
         if (!NT_SUCCESS(Status))
         {
             TRACE("Alias name \'%S\' already exists in domain (Status 0x%08lx)\n",
-                  NewAliasName.Buffer, Status);
+                  NameString, Status);
             goto done;
         }
     }
 
     Status = SampSetAccountNameInDomain(AliasObject->ParentObject,
                                         L"Aliases",
-                                        NewAliasName.Buffer,
+                                        NameString,
                                         AliasObject->RelativeId);
     if (!NT_SUCCESS(Status))
     {
@@ -5013,6 +5066,8 @@ SampSetAliasName(PSAM_DB_OBJECT AliasObject,
     }
 
 done:
+    if (NameString != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, NameString);
     if (OldAliasName.Buffer != NULL)
         midl_user_free(OldAliasName.Buffer);
 
@@ -7125,6 +7180,7 @@ SampSetUserName(PSAM_DB_OBJECT UserObject,
                 PRPC_UNICODE_STRING NewUserName)
 {
     UNICODE_STRING OldUserName = {0, 0, NULL};
+    LPWSTR NameString = NULL;
     NTSTATUS Status;
 
     /* Check the account name */
@@ -7132,6 +7188,14 @@ SampSetUserName(PSAM_DB_OBJECT UserObject,
     if (!NT_SUCCESS(Status))
     {
         TRACE("SampCheckAccountName failed (Status 0x%08lx)\n", Status);
+        return Status;
+    }
+
+    /* Work on a NUL-terminated copy of the counted name */
+    Status = SampCopyCountedName(NewUserName, &NameString);
+    if (!NT_SUCCESS(Status))
+    {
+        TRACE("SampCopyCountedName failed (Status 0x%08lx)\n", Status);
         return Status;
     }
 
@@ -7147,18 +7211,18 @@ SampSetUserName(PSAM_DB_OBJECT UserObject,
     if (!RtlEqualUnicodeString(&OldUserName, (PCUNICODE_STRING)NewUserName, TRUE))
     {
         Status = SampCheckAccountNameInDomain(UserObject->ParentObject,
-                                              NewUserName->Buffer);
+                                              NameString);
         if (!NT_SUCCESS(Status))
         {
             TRACE("User name \'%S\' already exists in domain (Status 0x%08lx)\n",
-                  NewUserName->Buffer, Status);
+                  NameString, Status);
             goto done;
         }
     }
 
     Status = SampSetAccountNameInDomain(UserObject->ParentObject,
                                         L"Users",
-                                        NewUserName->Buffer,
+                                        NameString,
                                         UserObject->RelativeId);
     if (!NT_SUCCESS(Status))
     {
@@ -7184,6 +7248,8 @@ SampSetUserName(PSAM_DB_OBJECT UserObject,
     }
 
 done:
+    if (NameString != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, NameString);
     if (OldUserName.Buffer != NULL)
         midl_user_free(OldUserName.Buffer);
 
@@ -8646,6 +8712,7 @@ SamrCreateUser2InDomain(IN SAMPR_HANDLE DomainHandle,
     PSECURITY_DESCRIPTOR Sd = NULL;
     ULONG SdSize = 0;
     PSID UserSid = NULL;
+    LPWSTR NameString = NULL;
     NTSTATUS Status;
 
     TRACE("SamrCreateUserInDomain(%p %p %lx %p %p)\n",
@@ -8692,13 +8759,21 @@ SamrCreateUser2InDomain(IN SAMPR_HANDLE DomainHandle,
         goto done;
     }
 
+    /* Work on a NUL-terminated copy of the counted name */
+    Status = SampCopyCountedName(Name, &NameString);
+    if (!NT_SUCCESS(Status))
+    {
+        TRACE("SampCopyCountedName failed (Status 0x%08lx)\n", Status);
+        goto done;
+    }
+
     /* Check if the user name already exists in the domain */
     Status = SampCheckAccountNameInDomain(DomainObject,
-                                          Name->Buffer);
+                                          NameString);
     if (!NT_SUCCESS(Status))
     {
         TRACE("User name \'%S\' already exists in domain (Status 0x%08lx)\n",
-              Name->Buffer, Status);
+              NameString, Status);
         goto done;
     }
 
@@ -8773,7 +8848,7 @@ SamrCreateUser2InDomain(IN SAMPR_HANDLE DomainHandle,
     /* Add the account name for the user object */
     Status = SampSetAccountNameInDomain(DomainObject,
                                         L"Users",
-                                        Name->Buffer,
+                                        NameString,
                                         ulRid);
     if (!NT_SUCCESS(Status))
     {
@@ -8985,6 +9060,8 @@ SamrCreateUser2InDomain(IN SAMPR_HANDLE DomainHandle,
     }
 
 done:
+    if (NameString != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, NameString);
     if (Sd != NULL)
         RtlFreeHeap(RtlGetProcessHeap(), 0, Sd);
 

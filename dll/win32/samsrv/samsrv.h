@@ -495,6 +495,10 @@ NTSTATUS
 SampCheckAccountName(IN PRPC_UNICODE_STRING AccountName,
                      IN USHORT MaxLength);
 
+NTSTATUS
+SampCopyCountedName(IN PRPC_UNICODE_STRING Name,
+                    OUT LPWSTR *String);
+
 
 /* Undocumented advapi32 functions */
 

@@ -362,7 +362,7 @@ int main(int argc, char* argv[])
     }
     if (unhandled || argc == 1)
     {
-        xprintf("Usage: %s [-d|-z|-x|-h|-H|-f|-[l|L] <image>|-[u|U] <image>|-[r|R] <image>|-k]\n", argv[0]);
+        xprintf("Usage: %s [-d|-h|-H|-f|-[l|L] <image>|-[u|U] <image>|-[r|R] <image>|-k]\n", argv[0]);
         xprintf("           -d: Dump shim cache over debug output\n");
         xprintf("           -h: Hexdump shim registry key\n");
         xprintf("           -H: Crc + Length from shim registry key only\n");

@@ -2460,34 +2460,57 @@ void CSysPagerWnd::GetSize(IN BOOL IsHorizontal, IN PSIZE size)
     }
     Toolbar.SetModern(FALSE, 0);
 
+    /* Lay the icons out exactly as the toolbar will wrap them, from its real metrics:
+       the button cell (TB_SETBUTTONSIZE raised to bitmap + padding by comctl32), the
+       spacing between buttons and the bar padding above the first row. comctl32 wraps
+       a row when x + cell - (cell - bitmap) / 2 exceeds the toolbar width, x stepping
+       by cell + spacing, and rows step by cell + spacing from the top bar padding.
+       The tray reserves this many rows, so an estimate that differs from the real
+       wrap leaves a row clipped or under the clock. */
+    DWORD buttonSize = (DWORD)Toolbar.SendMessageW(TB_GETBUTTONSIZE, 0, 0);
+    TBMETRICS metrics = { sizeof(metrics) };
+    INT cxCell = LOWORD(buttonSize), cyCell = HIWORD(buttonSize);
+    INT cxSpacing = 0, cySpacing = 0, cyTop = 0;
     INT rows = 0;
     INT columns = 0;
-    INT cyButton = TrayIconRenderSize() + ShellScaleForDpi(2);
-    INT cxButton = TrayIconRenderSize() + ShellScaleForDpi(2);
-    if (!g_TaskbarSettings.UseCompactTrayIcons())
-    {
-        cyButton = TrayIconRenderSize() + TrayIconRenderPad() + ShellScaleForDpi(1);
-        cxButton = TrayIconRenderSize() + TrayIconRenderPad() + ShellScaleForDpi(1);
-    }
     int VisibleButtonCount = Toolbar.GetVisibleButtonCount();
+
+    /* TB_GETMETRICS fills the structure and returns nothing useful */
+    metrics.dwMask = TBMF_BUTTONSPACING | TBMF_BARPAD;
+    Toolbar.SendMessageW(TB_GETMETRICS, 0, (LPARAM)&metrics);
+    cxSpacing = metrics.cxButtonSpacing;
+    cySpacing = metrics.cyButtonSpacing;
+    cyTop = metrics.cyBarPad;
+    if (cxCell <= 0 || cyCell <= 0)
+    {
+        /* No toolbar metrics yet: fall back to the icon size */
+        cxCell = cyCell = TrayIconRenderSize() + ShellScaleForDpi(2);
+    }
 
     if (IsHorizontal)
     {
         if (IsThemeActive())
             rows = 1;
-        else if (!g_TaskbarSettings.UseCompactTrayIcons())
-            rows = max(size->cy / MulDiv(cyButton, 3, 2), 1);
         else
-            rows = max(size->cy / cyButton, 1);
+            rows = max((size->cy - cyTop + cySpacing) / (cyCell + cySpacing), 1);
         columns = (VisibleButtonCount + rows - 1) / rows;
     }
     else
     {
-        columns = max(size->cx / cxButton, 1);
+        /* Columns that wrap within the width the tray offers (see the rule above) */
+        INT cxHalfPad = (cxCell - TrayIconRenderSize()) / 2;
+
+        columns = max((size->cx - cxCell + cxHalfPad) / (cxCell + cxSpacing) + 1, 1);
         rows = (VisibleButtonCount + columns - 1) / columns;
     }
-    size->cx = columns * cxButton;
-    size->cy = rows * cyButton;
+    if (rows == 0 || columns == 0)
+    {
+        size->cx = 0;
+        size->cy = 0;
+        return;
+    }
+    size->cx = columns * cxCell + (columns - 1) * cxSpacing;
+    size->cy = cyTop + rows * cyCell + (rows - 1) * cySpacing;
 #endif
 }
 

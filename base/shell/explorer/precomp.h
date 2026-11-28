@@ -357,6 +357,7 @@ struct TaskbarSettings
     BOOL bShowDesktopButton;
     BOOL bMMTaskbarEnabled;   // "Show taskbar on all displays" (reg MMTaskbarEnabled)
     UINT uMMTaskbarMode;     // "Show taskbar buttons on" 0=all 1=where-open 2=main+where-open (reg MMTaskbarMode)
+    DWORD dwStartMenuStyle;  // Start menu host: 0 Orosi, 1 Windows 11, 7 classic band (reg StartMenuStyle; policy twin wins)
     TW_STRUCKRECTS2 sr;
 
     static BOOL IsBroadcasting();

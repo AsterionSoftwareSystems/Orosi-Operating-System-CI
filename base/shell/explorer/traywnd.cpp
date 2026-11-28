@@ -858,6 +858,23 @@ public:
     END_MSG_MAP()
 };
 
+/* A Start menu host: one implementation per StartMenuStyle, chosen once by the tray
+   (CreateStartMenuHost). The classic band (style 7) is the IMenuPopup object instead. */
+typedef struct _START_MENU_HOST
+{
+    HRESULT (*Create)(IN ITrayWindow *Tray, IN HWND hwndTray);
+    HRESULT (*Popup)(IN const RECT *prcStartBtn, IN UINT uPosition);
+    VOID (*Hide)(VOID);
+    BOOL (*IsVisible)(VOID);
+    VOID (*Destroy)(VOID);
+} START_MENU_HOST;
+
+static const START_MENU_HOST g_StartMenu2Host =
+{
+    StartMenu2_Create, StartMenu2_Popup, StartMenu2_Hide, StartMenu2_IsVisible, StartMenu2_Destroy
+};
+
+
 class CTrayWindow :
     public CComCoClass<CTrayWindow>,
     public CComObjectRootEx<CComMultiThreadModelNoCS>,
@@ -873,6 +890,8 @@ class CTrayWindow :
 
     CComPtr<IMenuBand>  m_StartMenuBand;
     CComPtr<IMenuPopup> m_StartMenuPopup;
+    const START_MENU_HOST *m_StartMenuHost;
+    DWORD m_dwStartMenuStyle;
 
     CComPtr<IDeskBand> m_TaskBand;
     CComPtr<IContextMenu> m_ContextMenu;
@@ -928,6 +947,8 @@ public:
     CTrayWindow() :
         m_StartButton(),
         m_pShowDesktopButton(NULL),
+        m_StartMenuHost(NULL),
+        m_dwStartMenuStyle(0),
         m_Theme(NULL),
         m_Font(NULL),
         m_DesktopWnd(NULL),
@@ -1302,12 +1323,52 @@ public:
         return TRUE;
     }
 
+    /* StartMenuStyle: 0 Orosi (startmnu2), 1 Windows 11 (startmnu3, phase 2 of
+       START-W11-PLAN), 7 classic band. Read once per host; a change swaps the host live. */
+    VOID CreateStartMenuHost()
+    {
+        m_dwStartMenuStyle = g_TaskbarSettings.dwStartMenuStyle;
+        switch (m_dwStartMenuStyle)
+        {
+            case 7:
+            {
+                HBITMAP hbmBanner = LoadBitmapW(hExplorerInstance, MAKEINTRESOURCEW(IDB_STARTMENU));
+                m_StartMenuPopup = CreateStartMenu(this, &m_StartMenuBand, hbmBanner,
+                                                   g_TaskbarSettings.sr.SmSmallIcons);
+                return;
+            }
+            case 1:
+                /* Until the Windows 11 host lands (phase 2) style 1 shows the Orosi menu */
+                WARN("StartMenuStyle 1 (Windows 11) is not built yet, using the Orosi menu\n");
+                /* fall through */
+            default:
+                m_StartMenuHost = &g_StartMenu2Host;
+                m_StartMenuHost->Create(this, m_hWnd);
+                return;
+        }
+    }
+
+    VOID DestroyStartMenuHost()
+    {
+        HideStartMenu();
+        if (m_StartMenuPopup)
+        {
+            m_StartMenuPopup.Release();
+            m_StartMenuBand.Release();
+        }
+        if (m_StartMenuHost)
+        {
+            m_StartMenuHost->Destroy();
+            m_StartMenuHost = NULL;
+        }
+    }
+
     VOID HideStartMenu()
     {
         if (m_StartMenuPopup)
             m_StartMenuPopup->OnSelect(MPOS_CANCELLEVEL);
-        else
-            StartMenu2_Hide();
+        else if (m_StartMenuHost)
+            m_StartMenuHost->Hide();
     }
 
     VOID ShowFolder(INT csidl, BOOL bExplore)
@@ -2947,8 +3008,8 @@ ChangePos:
         if (m_StartMenuPopup == NULL)
         {
             RECT rcBtn;
-            if (m_StartButton.GetWindowRect(&rcBtn) &&
-                StartMenu2_Popup(&rcBtn, m_Position) == S_OK)
+            if (m_StartMenuHost && m_StartButton.GetWindowRect(&rcBtn) &&
+                m_StartMenuHost->Popup(&rcBtn, m_Position) == S_OK)
             {
                 m_StartButton.SendMessageW(BM_SETSTATE, TRUE, 0);
             }
@@ -3464,14 +3525,8 @@ ChangePos:
             /* Create the Start button */
             m_StartButton.Create(m_hWnd);
 
-#if 0
-            /* Create and initialize the start menu */
-            HBITMAP hbmBanner = LoadBitmapW(hExplorerInstance, MAKEINTRESOURCEW(IDB_STARTMENU));
-            m_StartMenuPopup = CreateStartMenu(this, &m_StartMenuBand, hbmBanner,
-                                               g_TaskbarSettings.sr.SmSmallIcons);
-#else
-            StartMenu2_Create(this, m_hWnd);
-#endif
+            /* Create the Start menu host the settings select */
+            CreateStartMenuHost();
             TrayVolume_StartWatch();
             TrayBrightness_StartWatch();
         }
@@ -3574,7 +3629,7 @@ ChangePos:
     LRESULT OnDestroy(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         TrayFlyouts_Destroy();
-        StartMenu2_Destroy();
+        DestroyStartMenuHost();
         return 0;
     }
 
@@ -3674,6 +3729,7 @@ ChangePos:
                     newSettings.bShowDesktopButton != g_TaskbarSettings.bShowDesktopButton ||
                     newSettings.bMMTaskbarEnabled != g_TaskbarSettings.bMMTaskbarEnabled ||
                     newSettings.uMMTaskbarMode != g_TaskbarSettings.uMMTaskbarMode ||
+                    newSettings.dwStartMenuStyle != g_TaskbarSettings.dwStartMenuStyle ||
                     newSettings.sr.AutoHide != g_TaskbarSettings.sr.AutoHide ||
                     newSettings.sr.AlwaysOnTop != g_TaskbarSettings.sr.AlwaysOnTop)
                 {
@@ -3688,23 +3744,31 @@ ChangePos:
             }
         }
 
-        if (m_StartMenuPopup && lParam && lstrcmpiW((LPCWSTR)lParam, L"TraySettings") == 0 &&
-            !TaskbarSettings::IsBroadcasting())
+        if (lParam && lstrcmpiW((LPCWSTR)lParam, L"TraySettings") == 0 && !TaskbarSettings::IsBroadcasting())
         {
-            HideStartMenu();
+            if (g_TaskbarSettings.dwStartMenuStyle != m_dwStartMenuStyle)
+            {
+                /* The style changed: swap the host live, no restart */
+                DestroyStartMenuHost();
+                CreateStartMenuHost();
+            }
+            else if (m_StartMenuPopup)
+            {
+                HideStartMenu();
 
-            HBITMAP hbmBanner = LoadBitmapW(hExplorerInstance, MAKEINTRESOURCEW(IDB_STARTMENU));
+                HBITMAP hbmBanner = LoadBitmapW(hExplorerInstance, MAKEINTRESOURCEW(IDB_STARTMENU));
 #if 1 // FIXME: Please re-use the start menu
-            /* Re-create the start menu */
-            m_StartMenuBand.Release();
-            m_StartMenuPopup = CreateStartMenu(this, &m_StartMenuBand, hbmBanner,
-                                               g_TaskbarSettings.sr.SmSmallIcons);
-            FIXME("Use UpdateStartMenu\n");
+                /* Re-create the start menu */
+                m_StartMenuBand.Release();
+                m_StartMenuPopup = CreateStartMenu(this, &m_StartMenuBand, hbmBanner,
+                                                   g_TaskbarSettings.sr.SmSmallIcons);
+                FIXME("Use UpdateStartMenu\n");
 #else
-            // Update the start menu
-            UpdateStartMenu(m_StartMenuPopup, hbmBanner, g_TaskbarSettings.sr.SmSmallIcons, TRUE);
-            HandleCommand(TRAYCMD_RELOAD_STARTMENUCFG);
+                // Update the start menu
+                UpdateStartMenu(m_StartMenuPopup, hbmBanner, g_TaskbarSettings.sr.SmSmallIcons, TRUE);
+                HandleCommand(TRAYCMD_RELOAD_STARTMENUCFG);
 #endif
+            }
         }
 
         return 0;
@@ -4345,7 +4409,7 @@ HandleTrayContextMenu:
     {
         if (m_StartMenuPopup == NULL)
         {
-            if (StartMenu2_IsVisible())
+            if (m_StartMenuHost && m_StartMenuHost->IsVisible())
                 HideStartMenu();
             else
                 PopupStartMenu();

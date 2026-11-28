@@ -299,6 +299,7 @@ MiSetPrivatePageProtectionAt(
                       (MiArchPteIsDirty(Pte) ? MI_LEAF_DIRTY : 0);
         BOOLEAN Inaccessible = (!MI_PROT_IS_ACCESSIBLE(Protection) || MI_PROT_IS_GUARD(Protection));
 
+        /* A private page belongs to this space alone, so its exclusive lock covers OriginalPte here */
         if (!(MI_PFN_FLAGS(Entry) & MI_PFN_FLAG_PROTOTYPE))
             Entry->OriginalPte = MiSoftWithProtection(Entry->OriginalPte, Protection);
 

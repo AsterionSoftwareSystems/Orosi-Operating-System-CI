@@ -330,6 +330,9 @@ UserNew(HWND hwndDlg)
 
 
 static VOID
+UpdateAutoLogonAccount(_In_ HWND hwndDlg, _In_ PCWSTR OldName, _In_opt_ PCWSTR NewName);
+
+static VOID
 UserRename(HWND hwndDlg)
 {
     HWND hwndLV;
@@ -382,6 +385,8 @@ UserDelete(HWND hwndDlg)
 
     /* Delete the user from the list */
     (void)ListView_DeleteItem(hwndLV, nItem);
+
+    UpdateAutoLogonAccount(hwndDlg, szUserName, NULL);
 
     return TRUE;
 }
@@ -556,6 +561,8 @@ OnEndLabelEdit(LPNMLVDISPINFO pnmv)
     ListView_SetItemText(pnmv->hdr.hwndFrom,
                          pnmv->item.iItem, 0,
                          szNewUserName);
+
+    UpdateAutoLogonAccount(GetParent(pnmv->hdr.hwndFrom), szOldUserName, szNewUserName);
 
     return TRUE;
 }
@@ -779,9 +786,17 @@ VOID OnToggleRequireLogon(_In_ HWND hwndDlg)
     }
     else
     {
+        LPUSER_INFO_0 pUserInfo = NULL;
+
         Size = sizeof(Data.UserName) - sizeof(WCHAR);
         if (RegQueryValueExW(hKey, L"DefaultUserName", NULL, NULL, (PBYTE)Data.UserName, &Size) != ERROR_SUCCESS)
             Data.UserName[0] = UNICODE_NULL;
+
+        /* A name left by an account that no longer exists is not offered */
+        if (Data.UserName[0] && NetUserGetInfo(NULL, Data.UserName, 0, (LPBYTE *)&pUserInfo) != NERR_Success)
+            Data.UserName[0] = UNICODE_NULL;
+        if (pUserInfo)
+            NetApiBufferFree(pUserInfo);
     }
 
     if (DialogBoxParamW(hApplet, MAKEINTRESOURCEW(IDD_AUTOLOGON), hwndDlg, AutoLogonDlgProc,
@@ -815,6 +830,44 @@ VOID OnToggleRequireLogon(_In_ HWND hwndDlg)
         ERR("OnToggleRequireLogon: Failed to set AutoAdminLogon registry value. Error code: %ld\n", lResult);
     RegCloseKey(hKey);
     SecureZeroMemory(&Data, sizeof(Data));
+}
+
+/*
+ * The automatic sign-in names an account (DefaultUserName). A rename carries the new name over;
+ * a deleted account cannot sign in, so automatic sign-in is turned off and its password forgotten.
+ */
+static VOID
+UpdateAutoLogonAccount(_In_ HWND hwndDlg, _In_ PCWSTR OldName, _In_opt_ PCWSTR NewName)
+{
+    WCHAR Current[UNLEN + 1];
+    DWORD Size = sizeof(Current) - sizeof(WCHAR);
+    HKEY hKey;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, WINLOGON_KEY, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
+        return;
+
+    ZeroMemory(Current, sizeof(Current));
+    if (RegQueryValueExW(hKey, L"DefaultUserName", NULL, NULL, (PBYTE)Current, &Size) != ERROR_SUCCESS ||
+        _wcsicmp(Current, OldName) != 0)
+    {
+        RegCloseKey(hKey);
+        return;
+    }
+
+    if (NewName != NULL)
+    {
+        RegSetValueExW(hKey, L"DefaultUserName", 0, REG_SZ, (const BYTE *)NewName,
+                       (DWORD)((wcslen(NewName) + 1) * sizeof(WCHAR)));
+    }
+    else
+    {
+        RegDeleteValueW(hKey, L"DefaultUserName");
+        RegSetValueExW(hKey, L"AutoAdminLogon", 0, REG_SZ, (const BYTE *)L"0", sizeof(L"0"));
+        RegDeleteValueW(hKey, L"DefaultPassword");
+        StoreDefaultPassword(NULL);
+        CheckDlgButton(hwndDlg, IDC_USERS_STARTUP_REQUIRE, BST_CHECKED);
+    }
+    RegCloseKey(hKey);
 }
 
 INT_PTR CALLBACK

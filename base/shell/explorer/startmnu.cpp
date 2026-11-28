@@ -192,8 +192,23 @@ BOOL ClassicStartMenu_IsVisible(VOID)
 
 VOID ClassicStartMenu_Destroy(VOID)
 {
-    g_ClassicPopup.Release();
+    if (g_ClassicPopup)
+    {
+        CComPtr<IBanneredBar> pbb;
+
+        /* The desk bar deletes a banner only when the next one replaces it,
+           never in its destructor, so take ours back first */
+        if (SUCCEEDED(g_ClassicPopup->QueryInterface(IID_PPV_ARG(IBanneredBar, &pbb))))
+            pbb->SetBitmap(NULL);
+
+        /* The desk bar, its band site and the band hold each other through
+           their site pointers; a bare Release leaves all three alive with
+           their windows. Cutting the site closes the band, tears the band
+           site down and destroys both windows. */
+        IUnknown_SetSite(g_ClassicPopup, NULL);
+    }
     g_ClassicBand.Release();
+    g_ClassicPopup.Release();
     g_ClassicTray = NULL;
     g_hwndClassicTray = NULL;
 }

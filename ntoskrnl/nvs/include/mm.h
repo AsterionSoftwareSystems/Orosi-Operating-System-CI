@@ -164,8 +164,8 @@ NTSTATUS MiPtSplitBootBlock(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 Virtua
 VOID MiPtPruneEmpty(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 VirtualAddress);
 VOID MiPtFlushEmpty(_Inout_ PMI_ADDRESS_SPACE Space);
 VOID MiPtCacheEmpty(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG TableFrame, _In_ ULONG64 VirtualAddress);
-VOID MiPtWrite(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 VirtualAddress, _Inout_ PMI_PTE Slot,
-               _In_ ULONG TableFrame, _In_ MI_PTE Value);
+MI_PTE MiPtWrite(_Inout_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 VirtualAddress, _Inout_ PMI_PTE Slot,
+                 _In_ ULONG TableFrame, _In_ MI_PTE Value);
 ULONG64 MiPtSlotAddress(_In_ PMI_PTE Slot, _In_ ULONG TableFrame, _In_ ULONG64 VirtualAddress);
 ULONG64 MiPtNextTableBoundary(_In_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 VirtualAddress);
 BOOLEAN MiPtVirtualAddressFromSlot(_In_ PMI_ADDRESS_SPACE Space, _In_ ULONG64 SlotAddress,

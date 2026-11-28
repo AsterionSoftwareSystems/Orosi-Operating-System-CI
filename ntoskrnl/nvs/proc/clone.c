@@ -234,9 +234,8 @@ static VOID
 MiCloneReleaseMapping(PMI_ADDRESS_SPACE Space, PMI_CLONE_REF Ref, ULONG64 Va,
                        PMI_PTE Slot, ULONG TableFrame, MI_PTE NewValue)
 {
-    MI_PTE Pte = MiArchPteRead(Slot);
+    MI_PTE Pte = MiPtWrite(Space, Va, Slot, TableFrame, NewValue);
 
-    MiPtWrite(Space, Va, Slot, TableFrame, NewValue);
     if (MiArchPteIsValid(Pte))
     {
         ULONG Frame = (ULONG)MiArchPteFrame(Pte);
@@ -274,7 +273,7 @@ MiCloneDeletePage(PMI_ADDRESS_SPACE Space, ULONG64 Va, PMI_PTE Slot, ULONG Table
     {
         ULONG Frame = (ULONG)MiArchPteFrame(Pte);
 
-        MiPtWrite(Space, Va, Slot, TableFrame, NewValue);
+        Pte = MiPtWrite(Space, Va, Slot, TableFrame, NewValue);
         if (MiArchPteIsDirty(Pte))
             MiPfnSetModified(&Space->System->Pfn, Frame);
         MI_ATOMIC_ADD64(&Space->ResidentPages, -1);
@@ -796,11 +795,12 @@ MiClonePublishPage(PMI_ADDRESS_SPACE Source, PMI_ADDRESS_SPACE Target, PMI_CLONE
         Page->References++;
         if (Valid)
         {
-            MiPtWrite(Source, Va, SourceSlot, SourceTable,
-                       MiArchPteMakeLeaf(Frame, MiCloneLeafProtection(Protection), MI_LEAF_USER));
+            MI_PTE Replaced = MiPtWrite(Source, Va, SourceSlot, SourceTable,
+                                        MiArchPteMakeLeaf(Frame, MiCloneLeafProtection(Protection), MI_LEAF_USER));
+
             Work->Flush = TRUE;
             Plan->Flushes++;
-            if (MiArchPteIsDirty(Pte))
+            if (MiArchPteIsDirty(Pte) || MiArchPteIsDirty(Replaced))
                 MiPfnSetModified(&Source->System->Pfn, Frame);
         }
         else

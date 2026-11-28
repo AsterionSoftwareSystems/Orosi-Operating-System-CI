@@ -88,7 +88,10 @@ add_custom_target(buildstamp ALL
 include(sdk/cmake/config.cmake)
 include(sdk/cmake/lbi.cmake)
 
-if(REACTOS_TARGET_NT STREQUAL "0xA00")
+# Mirror sdkddkver.h's WS03 default: a 5.2 target defaults to WS03SP1, not raw WS03.
+if(REACTOS_TARGET_NT STREQUAL "0x502")
+    set(REACTOS_TARGET_NTDDI "0x05020100")
+elseif(REACTOS_TARGET_NT STREQUAL "0xA00")
     set(REACTOS_TARGET_NTDDI "0x0A000010")
 else()
     math(EXPR REACTOS_TARGET_NTDDI "${REACTOS_TARGET_NT} * 65536" OUTPUT_FORMAT HEXADECIMAL)

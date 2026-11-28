@@ -231,6 +231,7 @@ list(APPEND SOURCE
     VolumeMountPoints.c
     WaitFileHandle.c
     WaitForMultipleObjects.c
+    WorkingSetTrimDirty.c
     WerRegisterFile.c
     WerRegistration.c
     WerReporting.c

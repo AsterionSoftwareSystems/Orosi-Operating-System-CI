@@ -300,6 +300,13 @@ CreateNamedPipeW(LPCWSTR lpName,
         return INVALID_HANDLE_VALUE;
     }
 
+    /* Only the four documented mode bits exist */
+    if (dwPipeMode & ~(PIPE_NOWAIT | PIPE_READMODE_MESSAGE | PIPE_TYPE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS))
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return INVALID_HANDLE_VALUE;
+    }
+
     /* Convert to NT syntax */
     if (nMaxInstances == PIPE_UNLIMITED_INSTANCES)
         nMaxInstances = -1;
@@ -375,6 +382,12 @@ CreateNamedPipeW(LPCWSTR lpName,
     else
     {
         WriteModeMessage = FILE_PIPE_BYTE_STREAM_TYPE;
+    }
+
+    /* The remote-client policy travels in the pipe type */
+    if (dwPipeMode & PIPE_REJECT_REMOTE_CLIENTS)
+    {
+        WriteModeMessage |= FILE_PIPE_REJECT_REMOTE_CLIENTS;
     }
 
     /* Handle the mode flags */

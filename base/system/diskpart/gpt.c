@@ -25,19 +25,19 @@ gpt_main(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentPartition == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_PARTITION);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle != PARTITION_STYLE_GPT)
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_INVALID_STYLE);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -51,13 +51,13 @@ gpt_main(
             if ((ullAttributes == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
         }
        else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -70,7 +70,7 @@ gpt_main(
     if (!NT_SUCCESS(Status))
     {
         ConResPuts(StdOut, IDS_GPT_FAIL);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     ConResPuts(StdOut, IDS_GPT_SUCCESS);

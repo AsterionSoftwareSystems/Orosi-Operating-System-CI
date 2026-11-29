@@ -330,6 +330,8 @@ STRINGTABLE
 BEGIN
     IDS_ERROR_MSG_NO_SCRIPT "開啟指令碼時發生錯誤: %s\n"
     IDS_ERROR_MSG_BAD_ARG "處理引數時發生錯誤: %s\n"
+    IDS_ERROR_NOT_SUPPORTED "\nVirtual Disk Service error:\nThe operation is not supported by the object.\n\n"
+    IDS_ERROR_ENCOUNTERED "\nDiskPart has encountered an error: %s\nSee the System Event Log for more information.\n\n"
     IDS_ERROR_INVALID_ARGS "無效的參數\n"
     IDS_ERROR_NO_MEDIUM "沒有媒體在裝置中。\n"
 END

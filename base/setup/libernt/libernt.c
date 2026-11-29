@@ -680,8 +680,14 @@ PrepareAndDoCopyThread(
     EnableSetupCancel(GetParent(hwndDlg), FALSE);
 
     SetActivity(IDS_CONFIG_SYSTEM_PARTITION);
-    if (!InitSystemPartition(pSetupData->PartitionList, InstallPartition, &SystemPartition,
-                             FsVolCallback, NULL))
+    /* An upgrade keeps booting from where the installed copy already boots */
+    SystemPartition = pSetupData->bUpgrade ? FindInstalledSystemPartition(InstallPartition) : NULL;
+    if (SystemPartition)
+    {
+        SystemVolume->NeedsCheck = TRUE;
+    }
+    else if (!InitSystemPartition(pSetupData->PartitionList, InstallPartition, &SystemPartition,
+                                  FsVolCallback, NULL))
     {
         ReportStepFailure(IDS_CONFIG_SYSTEM_PARTITION, (ULONG)STATUS_UNSUCCESSFUL);
         goto Quit;
@@ -1375,8 +1381,12 @@ SetupDelayHook(
     else if (dliNotify == dliFailLoadLib)
     {
         WCHAR Text[MAX_PATH + 128];
+        WCHAR DllName[MAX_PATH];
 
-        LoadPrintfW(Text, ARRAYSIZE(Text), IDS_SETUPLIB_MISSING, pdli->szDll);
+        /* szDll is ANSI; the resource string formats a wide string */
+        if (!MultiByteToWideChar(CP_ACP, 0, pdli->szDll, -1, DllName, ARRAYSIZE(DllName)))
+            DllName[0] = UNICODE_NULL;
+        LoadPrintfW(Text, ARRAYSIZE(Text), IDS_SETUPLIB_MISSING, DllName);
         SetupMessage(NULL, TD_ERROR_ICON, TDCBF_CLOSE_BUTTON, IDCLOSE, NULL, Text);
         ExitProcess(ERROR_MOD_NOT_FOUND);
     }

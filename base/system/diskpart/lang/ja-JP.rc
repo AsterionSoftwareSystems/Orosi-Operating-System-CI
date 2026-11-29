@@ -326,6 +326,8 @@ STRINGTABLE
 BEGIN
     IDS_ERROR_MSG_NO_SCRIPT "スクリプトを開くときにエラーが発生しました: %s\n"
     IDS_ERROR_MSG_BAD_ARG "引数の処理中にエラーが発生しました: %s\n"
+    IDS_ERROR_NOT_SUPPORTED "\nVirtual Disk Service error:\nThe operation is not supported by the object.\n\n"
+    IDS_ERROR_ENCOUNTERED "\nDiskPart has encountered an error: %s\nSee the System Event Log for more information.\n\n"
     IDS_ERROR_INVALID_ARGS "無効な引数です\n"
     IDS_ERROR_NO_MEDIUM "デバイスにメディアがありません。\n"
 END

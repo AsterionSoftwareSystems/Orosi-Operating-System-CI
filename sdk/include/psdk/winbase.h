@@ -176,6 +176,8 @@ extern "C" {
 #define PIPE_READMODE_MESSAGE	2
 #define PIPE_WAIT	0
 #define PIPE_NOWAIT	1
+#define PIPE_ACCEPT_REMOTE_CLIENTS	0
+#define PIPE_REJECT_REMOTE_CLIENTS	8
 #define PIPE_CLIENT_END 0
 #define PIPE_SERVER_END 1
 #define PIPE_UNLIMITED_INSTANCES 255
@@ -2123,6 +2125,27 @@ WINAPI
 GetNamedPipeClientProcessId(
     _In_ HANDLE Pipe,
     _Out_ PULONG ClientProcessId);
+
+WINBASEAPI
+BOOL
+WINAPI
+GetNamedPipeClientSessionId(
+    _In_ HANDLE Pipe,
+    _Out_ PULONG ClientSessionId);
+
+WINBASEAPI
+BOOL
+WINAPI
+GetNamedPipeServerProcessId(
+    _In_ HANDLE Pipe,
+    _Out_ PULONG ServerProcessId);
+
+WINBASEAPI
+BOOL
+WINAPI
+GetNamedPipeServerSessionId(
+    _In_ HANDLE Pipe,
+    _Out_ PULONG ServerSessionId);
 
 BOOL
 WINAPI

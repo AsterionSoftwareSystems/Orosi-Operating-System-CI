@@ -887,6 +887,11 @@ NTAPI
 SepRmLogonSessionHasFullToken(
     _In_ PTOKEN Token);
 
+BOOLEAN
+NTAPI
+SepTokenIsElevatedByContent(
+    _In_ PTOKEN Token);
+
 NTSTATUS
 NTAPI
 SepRmReferenceLinkedToken(

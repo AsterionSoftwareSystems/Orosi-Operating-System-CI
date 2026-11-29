@@ -1017,6 +1017,71 @@ SepIsLuaPrivilege(
     }
 }
 
+/* The privileges that make an account elevated on their own, the ones a LUA token loses. */
+static
+BOOLEAN
+SepIsElevatingPrivilege(
+    _In_ PLUID Luid)
+{
+    if (Luid->HighPart != 0)
+        return FALSE;
+
+    switch (Luid->LowPart)
+    {
+        case SE_CREATE_TOKEN_PRIVILEGE:
+        case SE_TCB_PRIVILEGE:
+        case SE_TAKE_OWNERSHIP_PRIVILEGE:
+        case SE_BACKUP_PRIVILEGE:
+        case SE_RESTORE_PRIVILEGE:
+        case SE_DEBUG_PRIVILEGE:
+        case SE_IMPERSONATE_PRIVILEGE:
+        case SE_RELABEL_PRIVILEGE:
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
+/**
+ * @brief
+ * Whether a token is elevated by what it holds: an enabled administrator-class
+ * group or an elevating privilege. This is what TokenElevation reports for a
+ * token that is not the filtered half of a pair, so the full half of an account
+ * split for Backup Operators alone answers 1, as a plain administrator does,
+ * and a standard user or a restricted token with those groups deny-only answers 0.
+ */
+BOOLEAN
+NTAPI
+SepTokenIsElevatedByContent(
+    _In_ PTOKEN Token)
+{
+    BOOLEAN Elevated = FALSE;
+    ULONG i;
+
+    PAGED_CODE();
+
+    SepAcquireTokenLockShared(Token);
+
+    for (i = 1; i < Token->UserAndGroupCount && !Elevated; i++)
+    {
+        ULONG Attributes = Token->UserAndGroups[i].Attributes;
+
+        if (Attributes & SE_GROUP_INTEGRITY)
+            continue;
+        if (!(Attributes & SE_GROUP_ENABLED) || (Attributes & SE_GROUP_USE_FOR_DENY_ONLY))
+            continue;
+        Elevated = SepIsAdminClassSid(Token->UserAndGroups[i].Sid);
+    }
+
+    for (i = 0; i < Token->PrivilegeCount && !Elevated; i++)
+    {
+        Elevated = SepIsElevatingPrivilege(&Token->Privileges[i].Luid);
+    }
+
+    SepReleaseTokenLock(Token);
+    return Elevated;
+}
+
 static
 NTSTATUS
 SepPerformTokenFiltering(

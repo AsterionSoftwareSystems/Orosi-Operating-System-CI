@@ -1647,7 +1647,9 @@ NtQueryInformationToken(
                             Value = TokenElevationTypeDefault;
                         break;
                     case TokenElevation:
-                        Value = (Token->TokenFlags & TOKEN_LUA) ? 0 : SeTokenIsAdmin(Token);
+                        /* 0 for the filtered half of a pair; otherwise by the groups and
+                           privileges held, as Windows answers (ARCH 5 deviation closed) */
+                        Value = (Token->TokenFlags & TOKEN_LUA) ? 0 : SepTokenIsElevatedByContent(Token);
                         break;
                     case TokenVirtualizationAllowed:
                         Value = !!(Token->TokenFlags & TOKEN_VIRTUALIZE_ALLOWED);

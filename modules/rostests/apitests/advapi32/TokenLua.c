@@ -177,6 +177,112 @@ TestMediumChild(HANDLE Process, HANDLE Lua)
 
 #define PAIR_TEST_USER     L"LntLuaPairTest"
 #define PAIR_TEST_PASSWORD L"Lnt!LuaPair#2026q"
+#define ELEV_TEST_USER     L"LntLuaElevTest"
+#define ELEV_TEST_PASSWORD L"Lnt!LuaElev#2026q"
+
+static
+BOOL
+AddToBuiltinAlias(WELL_KNOWN_SID_TYPE Alias, PCWSTR UserName)
+{
+    BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
+    DWORD Size = sizeof(SidBuffer);
+    WCHAR GroupName[256], Domain[256], Account[300];
+    DWORD NameLength = ARRAYSIZE(GroupName), DomainLength = ARRAYSIZE(Domain);
+    SID_NAME_USE Use;
+    LOCALGROUP_MEMBERS_INFO_3 Member;
+
+    if (!CreateWellKnownSid(Alias, NULL, SidBuffer, &Size) ||
+        !LookupAccountSidW(NULL, SidBuffer, GroupName, &NameLength, Domain, &DomainLength, &Use))
+        return FALSE;
+    StringCchPrintfW(Account, ARRAYSIZE(Account), L".\\%s", UserName);
+    Member.lgrmi3_domainandname = Account;
+    return NetLocalGroupAddMembers(NULL, GroupName, 3, (LPBYTE)&Member, 1) == NERR_Success;
+}
+
+/* TokenElevation follows what the token holds: a member of Backup Operators alone is elevated
+   (1) unless the token is the filtered half of a pair; a plain user is not; the LUA copy of
+   either is not. Needs the right to create a local user. */
+static
+void
+TestElevationByContent(void)
+{
+    USER_INFO_1 User = {0};
+    HANDLE Token = NULL, Lua = NULL;
+    DWORD Type, Value, Size;
+    NET_API_STATUS NetStatus;
+    BOOL Ret;
+
+    NetUserDel(NULL, ELEV_TEST_USER);
+    User.usri1_name = ELEV_TEST_USER;
+    User.usri1_password = ELEV_TEST_PASSWORD;
+    User.usri1_priv = USER_PRIV_USER;
+    User.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
+    NetStatus = NetUserAdd(NULL, 1, (LPBYTE)&User, NULL);
+    if (NetStatus != NERR_Success)
+    {
+        skip("NetUserAdd failed %lu; the elevation-by-content checks need a local user\n", NetStatus);
+        return;
+    }
+
+    /* a plain user */
+    Ret = LogonUserW(ELEV_TEST_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token);
+    ok(Ret, "LogonUserW (user) failed: %lu\n", GetLastError());
+    if (Ret)
+    {
+        ok(GetTokenDword(Token, TokenElevation, &Value) && Value == 0, "A plain user reports elevation %lu\n", Value);
+        ok(GetTokenDword(Token, TokenElevationType, &Type) && Type == TokenElevationTypeDefault,
+           "A plain user has type %lu\n", Type);
+        CloseHandle(Token);
+        Token = NULL;
+    }
+
+    /* the same account in Backup Operators: elevated by the group, however LSA shapes the logon */
+    if (!AddToBuiltinAlias(WinBuiltinBackupOperatorsSid, ELEV_TEST_USER))
+    {
+        skip("Cannot add the user to Backup Operators\n");
+        goto Cleanup;
+    }
+    Ret = LogonUserW(ELEV_TEST_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token);
+    ok(Ret, "LogonUserW (backup operator) failed: %lu\n", GetLastError());
+    if (!Ret)
+        goto Cleanup;
+
+    ok(GetTokenDword(Token, TokenElevationType, &Type), "TokenElevationType failed: %lu\n", GetLastError());
+    ok(GetTokenDword(Token, TokenElevation, &Value), "TokenElevation failed: %lu\n", GetLastError());
+    trace("Backup operator logon: type %lu, elevation %lu\n", Type, Value);
+    if (Type == TokenElevationTypeLimited)
+    {
+        TOKEN_LINKED_TOKEN Link = {NULL};
+
+        ok(Value == 0, "The filtered half of a backup operator reports elevation %lu\n", Value);
+        Ret = GetTokenInformation(Token, TokenLinkedToken, &Link, sizeof(Link), &Size);
+        ok(Ret, "TokenLinkedToken failed: %lu\n", GetLastError());
+        if (Ret)
+        {
+            ok(GetTokenDword(Link.LinkedToken, TokenElevation, &Value) && Value == 1,
+               "The full half of a backup operator reports elevation %lu, Windows says 1\n", Value);
+            CloseHandle(Link.LinkedToken);
+        }
+    }
+    else
+    {
+        ok(Value == 1, "An unsplit backup operator reports elevation %lu, expected 1 by its group\n", Value);
+    }
+
+    /* the LUA transform leaves the group deny-only: not elevated, whatever it was */
+    Ret = CreateRestrictedToken(Token, LUA_TOKEN, 0, NULL, 0, NULL, 0, NULL, &Lua);
+    ok(Ret, "CreateRestrictedToken(LUA_TOKEN) failed: %lu\n", GetLastError());
+    if (Ret)
+    {
+        ok(GetTokenDword(Lua, TokenElevation, &Value) && Value == 0, "The LUA copy reports elevation %lu\n", Value);
+        CloseHandle(Lua);
+    }
+
+Cleanup:
+    if (Token)
+        CloseHandle(Token);
+    NetUserDel(NULL, ELEV_TEST_USER);
+}
 
 static
 LUID
@@ -439,6 +545,8 @@ START_TEST(TokenLua)
     ok(GetTokenDword(Lua, TokenElevation, &Value) && Value == 0, "TokenElevation = %lu\n", Value);
     ok(GetTokenDword(Lua, TokenElevationType, &Value) && Value == TokenElevationTypeLimited,
        "TokenElevationType = %lu, expected %u\n", Value, TokenElevationTypeLimited);
+
+    TestElevationByContent();
 
     /* What a Medium process of the same user can do with our elevated token */
     Ret = GetTokenInformation(Process, TokenIntegrityLevel, Label, sizeof(Buffer), &Size);

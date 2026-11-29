@@ -250,8 +250,19 @@ AtaDeviceSetAddressingMode(
     DevExt->Device.TotalSectors = TotalSectors;
 
     DevExt->Device.SectorSize = AtaDevBytesPerLogicalSector(IdentifyData);
-    ASSERT(DevExt->Device.SectorSize >= ATA_MIN_SECTOR_SIZE);
-    DevExt->Device.SectorSize = max(DevExt->Device.SectorSize, ATA_MIN_SECTOR_SIZE);
+
+    /* NT drives logical sectors of 512 to 4096 bytes, powers of two; anything else is not a usable IDENTIFY answer */
+    if ((DevExt->Device.SectorSize < ATA_MIN_SECTOR_SIZE) ||
+        (DevExt->Device.SectorSize > ATA_MAX_SECTOR_SIZE) ||
+        (DevExt->Device.SectorSize & (DevExt->Device.SectorSize - 1)))
+    {
+        ERR("Unsupported logical sector size %lu reported by IDENTIFY, no usable media\n",
+            DevExt->Device.SectorSize);
+
+        /* The device's LBAs are in its own blocks: keep it for pass-through, without media (as for an unknown geometry) */
+        DevExt->Device.SectorSize = ATA_MIN_SECTOR_SIZE;
+        DevExt->Device.TotalSectors = 1;
+    }
 
     INFO("Total sectors %I64u of size %lu, CHS %u:%u:%u\n",
          DevExt->Device.TotalSectors,

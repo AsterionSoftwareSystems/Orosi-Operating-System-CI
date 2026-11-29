@@ -22,6 +22,7 @@
  */
 /*@{*/
 #define ATA_MIN_SECTOR_SIZE           512
+#define ATA_MAX_SECTOR_SIZE           4096
 #define ATA_MAX_SECTORS_PER_IO        0x100
 #define ATA_MAX_TRANSFER_LENGTH       (ATA_MAX_SECTORS_PER_IO * ATA_MIN_SECTOR_SIZE) // 0x20000
 /*@}*/

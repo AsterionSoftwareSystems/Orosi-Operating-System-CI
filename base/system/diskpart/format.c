@@ -108,12 +108,13 @@ format_main(
 //    FMIFS_MEDIA_FLAG MediaType = FMIFS_HARDDISK;
     INT i;
     BOOLEAN Success = FALSE;
+    EXIT_CODE Result = EXIT_SERVICE;
 
 
     if (CurrentVolume == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_VOLUME);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -153,6 +154,7 @@ format_main(
             if ((ulClusterSize == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
+                Result = EXIT_CMD_ARG;
                 goto done;
             }
         }
@@ -193,7 +195,7 @@ format_main(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -277,6 +279,7 @@ done:
     {
         RefreshVolumeList();
         ConResPrintf(StdOut, IDS_FORMAT_SUCCESS);
+        Result = EXIT_SUCCESS;
     }
     else
         ConResPrintf(StdOut, IDS_FORMAT_FAIL);
@@ -286,5 +289,5 @@ done:
 
     RtlFreeUnicodeString(&usDriveRoot);
 
-    return EXIT_SUCCESS;
+    return Result;
 }

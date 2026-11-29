@@ -90,7 +90,7 @@ shrink_main(
     if (CurrentVolume == NULL)
     {
         ConResPuts(StdOut, IDS_SHRINK_NO_VOLUME);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -100,7 +100,7 @@ shrink_main(
             if (!IsDecString(pszSuffix))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
             ullDesired = _wcstoui64(pszSuffix, NULL, 10);
             bDesired = TRUE;
@@ -110,7 +110,7 @@ shrink_main(
             if (!IsDecString(pszSuffix))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
             ullMinimum = _wcstoui64(pszSuffix, NULL, 10);
             bMinimum = TRUE;
@@ -123,7 +123,7 @@ shrink_main(
                  _wcsicmp(argv[i], L"noerr") != 0)
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -132,12 +132,12 @@ shrink_main(
     if (Status == STATUS_NOT_SUPPORTED)
     {
         ConResPuts(StdOut, IDS_SHRINK_FS_NOT_SUPPORTED);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
     if (!NT_SUCCESS(Status))
     {
         ConResPuts(StdOut, IDS_RESIZE_INVALID_PARAMETER);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     if (bQueryMax)
@@ -150,7 +150,7 @@ shrink_main(
         (bMinimum && ullMinimum > Info.PartitionBytes / SIZE_1MB))
     {
         ConResPuts(StdOut, IDS_RESIZE_INVALID_PARAMETER);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     if (bDesired)
@@ -163,7 +163,7 @@ shrink_main(
     if ((bDesired || bMinimum) && ullReclaim == 0)
     {
         ConResPuts(StdOut, IDS_SHRINK_TOO_SMALL);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     if (ullReclaim > Info.MaxReclaimableBytes)
@@ -175,14 +175,14 @@ shrink_main(
         else
         {
             ConResPuts(StdOut, IDS_SHRINK_TOO_BIG);
-            return EXIT_SUCCESS;
+            return EXIT_SERVICE;
         }
     }
 
     if (ullReclaim == 0)
     {
         ConResPuts(StdOut, IDS_SHRINK_TOO_SMALL);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     ullReclaim -= ullReclaim % Info.BytesPerSector;
@@ -191,7 +191,7 @@ shrink_main(
     {
         DPRINT1("VolResizeShrink failed 0x%08lx\n", Status);
         ConResPuts(StdOut, IDS_SHRINK_TOO_BIG);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     PrintResizeSize(IDS_SHRINK_SUCCESS, ullReclaim);

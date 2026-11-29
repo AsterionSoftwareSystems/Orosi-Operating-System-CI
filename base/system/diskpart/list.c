@@ -204,7 +204,7 @@ ListPartition(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_LIST_PARTITION_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)

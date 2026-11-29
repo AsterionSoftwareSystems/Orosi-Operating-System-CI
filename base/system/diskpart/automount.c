@@ -61,7 +61,7 @@ automount_main(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return TRUE;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -72,7 +72,7 @@ automount_main(
     if (bDisable && bEnable)
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return TRUE;
+        return EXIT_CMD_ARG;
     }
 
     if ((bDisable == FALSE) && (bEnable == FALSE) && (bScrub == FALSE))
@@ -82,7 +82,7 @@ automount_main(
         if (Result == FALSE)
         {
 //            ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return TRUE;
+            return EXIT_SERVICE;
         }
 
         if (State)
@@ -99,7 +99,7 @@ automount_main(
         if (Result == FALSE)
         {
 //            ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return TRUE;
+            return EXIT_SERVICE;
         }
 
         ConResPuts(StdOut, IDS_AUTOMOUNT_DISABLED);
@@ -113,7 +113,7 @@ automount_main(
         if (Result == FALSE)
         {
 //            ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return TRUE;
+            return EXIT_SERVICE;
         }
 
         ConResPuts(StdOut, IDS_AUTOMOUNT_ENABLED);
@@ -127,7 +127,7 @@ automount_main(
         if (Result == FALSE)
         {
 //            ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return TRUE;
+            return EXIT_SERVICE;
         }
 
         ConResPuts(StdOut, IDS_AUTOMOUNT_SCRUBBED);

@@ -29,12 +29,13 @@ DeleteDisk(
     _In_ INT argc,
     _In_ PWSTR *argv)
 {
-    return EXIT_SUCCESS;
+    /* Not implemented yet: report the VDS error instead of a fake success */
+    return ReportNotSupported();
 }
 
 
 static
-VOID
+EXIT_CODE
 DeleteMbrPartition(
     _In_ BOOL bOverride)
 {
@@ -58,7 +59,7 @@ DeleteMbrPartition(
     if ((bOverride == FALSE) && (IsKnownPartition(CurrentPartition) == FALSE))
     {
         ConResPuts(StdOut, IDS_DELETE_PARTITION_FAIL);
-        return;
+        return EXIT_CMD_ARG;
     }
 
     /* Check which type of partition (primary/logical or extended) is being deleted */
@@ -149,16 +150,18 @@ DeleteMbrPartition(
     if (!NT_SUCCESS(Status))
     {
         ConResPuts(StdOut, IDS_DELETE_PARTITION_FAIL);
-        return;
+        return EXIT_SERVICE;
     }
 
     RefreshVolumeList();
     ConResPuts(StdOut, IDS_DELETE_PARTITION_SUCCESS);
+
+    return EXIT_SUCCESS;
 }
 
 
 static
-VOID
+EXIT_CODE
 DeleteGptPartition(
     _In_ BOOL bOverride)
 {
@@ -180,7 +183,7 @@ DeleteGptPartition(
          (memcmp(&CurrentPartition->Gpt.PartitionType, &PARTITION_MSFT_RESERVED_GUID, sizeof(GUID)) == 0)))
     {
         ConResPuts(StdOut, IDS_DELETE_PARTITION_FAIL);
-        return;
+        return EXIT_CMD_ARG;
     }
 
 #ifdef DUMP_PARTITION_LIST
@@ -264,11 +267,13 @@ DeleteGptPartition(
     if (!NT_SUCCESS(Status))
     {
         ConResPuts(StdOut, IDS_DELETE_PARTITION_FAIL);
-        return;
+        return EXIT_SERVICE;
     }
 
     RefreshVolumeList();
     ConResPuts(StdOut, IDS_DELETE_PARTITION_SUCCESS);
+
+    return EXIT_SUCCESS;
 }
 
 
@@ -285,13 +290,13 @@ DeletePartition(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentPartition == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_PARTITION);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 2; i < argc; i++)
@@ -322,23 +327,23 @@ DeletePartition(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
     if (CurrentPartition->IsBoot || CurrentPartition->IsSystem)
     {
         ConResPuts(StdOut, IDS_DELETE_PARTITION_SYSTEM);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)
     {
-        DeleteMbrPartition(bOverride);
+        return DeleteMbrPartition(bOverride);
     }
     else if (CurrentDisk->PartitionStyle == PARTITION_STYLE_GPT)
     {
-        DeleteGptPartition(bOverride);
+        return DeleteGptPartition(bOverride);
     }
 
     return EXIT_SUCCESS;
@@ -350,5 +355,6 @@ DeleteVolume(
     _In_ INT argc,
     _In_ PWSTR *argv)
 {
-    return EXIT_SUCCESS;
+    /* Not implemented yet: report the VDS error instead of a fake success */
+    return ReportNotSupported();
 }

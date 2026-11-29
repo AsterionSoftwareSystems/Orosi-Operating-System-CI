@@ -26,7 +26,7 @@ assign_main(
     if (CurrentVolume == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_VOLUME);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -54,7 +54,7 @@ assign_main(
             else
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS; 
+                return EXIT_CMD_ARG; 
             }
         }
         else if (HasPrefix(argv[i], L"mount=", &pszSuffix))
@@ -70,20 +70,20 @@ assign_main(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
     if (CurrentVolume->IsBoot || CurrentVolume->IsSystem)
     {
         ConResPuts(StdOut, IDS_ASSIGN_SYSTEM_VOLUME);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (nExclusive > 1)
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     DPRINT1("VolumeName: %S\n", CurrentVolume->VolumeName);
@@ -97,7 +97,7 @@ assign_main(
         if ((DriveLetter < L'C') || (DriveLetter > L'Z'))
         {
             ConResPuts(StdOut, IDS_ASSIGN_INVALID_LETTER);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         if (DriveLetter == CurrentVolume->DriveLetter)
@@ -114,7 +114,7 @@ assign_main(
         if (bResult == FALSE)
         {
             ConResPuts(StdOut, IDS_ASSIGN_FAIL);
-            return EXIT_SUCCESS;
+            return EXIT_SERVICE;
         }
 
         CurrentVolume->DriveLetter = UNICODE_NULL;
@@ -128,7 +128,7 @@ assign_main(
         if (bResult == FALSE)
         {
             ConResPuts(StdOut, IDS_ASSIGN_FAIL);
-            return EXIT_SUCCESS;
+            return EXIT_SERVICE;
         }
 
         CurrentVolume->DriveLetter = DriveLetter;
@@ -140,13 +140,13 @@ assign_main(
         if (bResult == FALSE)
         {
             ConResPuts(StdOut, IDS_ASSIGN_FAIL);
-            return EXIT_SUCCESS;
+            return EXIT_SERVICE;
         }
 
         if (CurrentVolume->DriveLetter == UNICODE_NULL)
         {
             ConResPuts(StdOut, IDS_ASSIGN_NO_MORE_LETTER);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 

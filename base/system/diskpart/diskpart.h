@@ -70,6 +70,8 @@
 #undef EXIT_SUCCESS
 #undef EXIT_FAILURE
 
+/* Process exit codes (Microsoft's documented DiskPart codes). A command returns EXIT_CMD_ARG when the user's arguments
+   or selection are wrong and EXIT_SERVICE when the system refused or failed the operation; a /s script stops there. */
 typedef enum _EXIT_CODE
 {
     EXIT_SUCCESS = 0,
@@ -540,6 +542,10 @@ merge_main(
 /* misc.c */
 EXIT_CODE
 ReportNotSupported(VOID);
+
+EXIT_CODE
+ReportNtError(
+    _In_ NTSTATUS Status);
 
 BOOL
 IsDecString(

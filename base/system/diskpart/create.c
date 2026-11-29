@@ -118,13 +118,13 @@ CreateEfiPartition(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle != PARTITION_STYLE_GPT)
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_INVALID_STYLE);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 3; i < argc; i++)
@@ -151,7 +151,7 @@ CreateEfiPartition(
             if ((ullSize == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
         }
         else if (HasPrefix(argv[i], L"offset=", &pszSuffix))
@@ -164,7 +164,7 @@ CreateEfiPartition(
             if ((ullOffset == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
 #endif
         }
@@ -175,7 +175,7 @@ CreateEfiPartition(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -203,7 +203,7 @@ CreateEfiPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     CurrentPartition = PartEntry;
@@ -219,7 +219,7 @@ CreateEfiPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     ConResPuts(StdOut, IDS_CREATE_PARTITION_SUCCESS);
@@ -249,13 +249,13 @@ CreateExtendedPartition(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_GPT)
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_INVALID_STYLE);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
     else if (CurrentDisk->PartitionStyle == PARTITION_STYLE_RAW)
     {
@@ -269,7 +269,7 @@ CreateExtendedPartition(
         if (!NT_SUCCESS(Status))
         {
             DPRINT1("CreateDisk() failed!\n");
-            return EXIT_SUCCESS;
+            return ReportNtError(Status);
         }
 
         CurrentDisk->StartSector.QuadPart = (ULONGLONG)CurrentDisk->SectorAlignment;
@@ -302,7 +302,7 @@ CreateExtendedPartition(
             if ((ullSize == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
         }
         else if (HasPrefix(argv[i], L"offset=", &pszSuffix))
@@ -315,7 +315,7 @@ CreateExtendedPartition(
             if ((ullOffset == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
 #endif
         }
@@ -335,7 +335,7 @@ CreateExtendedPartition(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -347,13 +347,13 @@ CreateExtendedPartition(
     if (GetPrimaryPartitionCount(CurrentDisk) >= 4)
     {
         ConPuts(StdOut, L"No space left for an extended partition!\n");
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->ExtendedPartition != NULL)
     {
         ConPuts(StdOut, L"We already have an extended partition on this disk!\n");
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (ullSize != 0)
@@ -369,7 +369,7 @@ CreateExtendedPartition(
     if (PartEntry->IsPartitioned)
     {
         ConPuts(StdOut, L"No disk space left for an extended partition!\n");
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (ullSectorCount == 0)
@@ -402,7 +402,7 @@ CreateExtendedPartition(
             if (NewPartEntry == NULL)
             {
                 ConPuts(StdOut, L"Memory allocation failed!\n");
-                return TRUE;
+                return EXIT_FATAL;
             }
 
             NewPartEntry->DiskEntry = PartEntry->DiskEntry;
@@ -433,7 +433,7 @@ CreateExtendedPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     ConResPuts(StdOut, IDS_CREATE_PARTITION_SUCCESS);
@@ -463,13 +463,13 @@ CreateLogicalPartition(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle != PARTITION_STYLE_MBR)
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_INVALID_STYLE);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 3; i < argc; i++)
@@ -496,7 +496,7 @@ CreateLogicalPartition(
             if ((ullSize == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
         }
         else if (HasPrefix(argv[i], L"offset=", &pszSuffix))
@@ -509,7 +509,7 @@ CreateLogicalPartition(
             if ((ullOffset == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
 #endif
         }
@@ -526,13 +526,13 @@ CreateLogicalPartition(
                 if ((PartitionType == 0) && (errno == ERANGE))
                 {
                     ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                    return EXIT_SUCCESS;
+                    return EXIT_CMD_ARG;
                 }
             }
             else
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
         }
         else if (HasPrefix(argv[i], L"align=", &pszSuffix))
@@ -551,7 +551,7 @@ CreateLogicalPartition(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -610,7 +610,7 @@ CreateLogicalPartition(
                 if (NewPartEntry == NULL)
                 {
                     ConPuts(StdOut, L"Memory allocation failed!\n");
-                    return TRUE;
+                    return EXIT_FATAL;
                 }
 
                 NewPartEntry->DiskEntry = PartEntry->DiskEntry;
@@ -640,7 +640,7 @@ CreateLogicalPartition(
     if (CurrentPartition == NULL)
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     UpdateMbrDiskLayout(CurrentDisk);
@@ -649,7 +649,7 @@ CreateLogicalPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     ConResPuts(StdOut, IDS_CREATE_PARTITION_SUCCESS);
@@ -679,13 +679,13 @@ CreateMsrPartition(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle != PARTITION_STYLE_GPT)
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_INVALID_STYLE);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 3; i < argc; i++)
@@ -712,7 +712,7 @@ CreateMsrPartition(
             if ((ullSize == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
         }
         else if (HasPrefix(argv[i], L"offset=", &pszSuffix))
@@ -725,7 +725,7 @@ CreateMsrPartition(
             if ((ullOffset == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
 #endif
         }
@@ -736,7 +736,7 @@ CreateMsrPartition(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -764,7 +764,7 @@ CreateMsrPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     CurrentPartition = PartEntry;
@@ -780,7 +780,7 @@ CreateMsrPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     ConResPuts(StdOut, IDS_CREATE_PARTITION_SUCCESS);
@@ -790,7 +790,7 @@ CreateMsrPartition(
 
 
 static
-VOID
+EXIT_CODE
 CreatePrimaryMbrPartition(
     _In_ ULONGLONG ullSize,
     _In_ PWSTR pszPartitionType)
@@ -808,14 +808,14 @@ CreatePrimaryMbrPartition(
         if ((length != 1) && (length != 2))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return;
+            return EXIT_CMD_ARG;
         }
 
         PartitionType = (UCHAR)wcstoul(pszPartitionType, NULL, 16);
         if ((PartitionType == 0) && (errno == ERANGE))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return;
+            return EXIT_CMD_ARG;
         }
     }
     else
@@ -826,7 +826,7 @@ CreatePrimaryMbrPartition(
     if (GetPrimaryPartitionCount(CurrentDisk) >= 4)
     {
         ConPuts(StdOut, L"No space left for another primary partition!\n");
-        return;
+        return EXIT_CMD_ARG;
     }
 
     if (ullSize != 0)
@@ -878,7 +878,7 @@ CreatePrimaryMbrPartition(
                 if (NewPartEntry == NULL)
                 {
                     ConPuts(StdOut, L"Memory allocation failed!\n");
-                    return;
+                    return EXIT_FATAL;
                 }
 
                 NewPartEntry->DiskEntry = PartEntry->DiskEntry;
@@ -908,7 +908,7 @@ CreatePrimaryMbrPartition(
     if (CurrentPartition == NULL)
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
-        return;
+        return EXIT_SERVICE;
     }
 
     UpdateMbrDiskLayout(CurrentDisk);
@@ -917,16 +917,18 @@ CreatePrimaryMbrPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return;
+        return EXIT_SERVICE;
     }
 
     ConResPuts(StdOut, IDS_CREATE_PARTITION_SUCCESS);
     CurrentVolume = RefreshPartitionVolume(CurrentPartition);
+
+    return EXIT_SUCCESS;
 }
 
 
 static
-VOID
+EXIT_CODE
 CreatePrimaryGptPartition(
     _In_ ULONGLONG ullSize,
     _In_ PWSTR pszPartitionType)
@@ -942,7 +944,7 @@ CreatePrimaryGptPartition(
         if (!StringToGUID(&guidPartitionType, pszPartitionType))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return;
+            return EXIT_CMD_ARG;
         }
     }
     else
@@ -969,7 +971,7 @@ CreatePrimaryGptPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return;
+        return EXIT_SERVICE;
     }
 
     CurrentPartition = PartEntry;
@@ -985,11 +987,13 @@ CreatePrimaryGptPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_FAIL);
         CurrentPartition = NULL;
-        return;
+        return EXIT_SERVICE;
     }
 
     ConResPuts(StdOut, IDS_CREATE_PARTITION_SUCCESS);
     CurrentVolume = RefreshPartitionVolume(CurrentPartition);
+
+    return EXIT_SUCCESS;
 }
 
 
@@ -1010,7 +1014,7 @@ CreatePrimaryPartition(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_RAW)
@@ -1025,7 +1029,7 @@ CreatePrimaryPartition(
         if (!NT_SUCCESS(Status))
         {
             DPRINT1("CreateDisk() failed!\n");
-            return EXIT_SUCCESS;
+            return ReportNtError(Status);
         }
 
         CurrentDisk->StartSector.QuadPart = (ULONGLONG)CurrentDisk->SectorAlignment;
@@ -1058,7 +1062,7 @@ CreatePrimaryPartition(
             if ((ullSize == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
         }
         else if (HasPrefix(argv[i], L"offset=", &pszSuffix))
@@ -1071,7 +1075,7 @@ CreatePrimaryPartition(
             if ((ullOffset == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
 #endif
         }
@@ -1097,7 +1101,7 @@ CreatePrimaryPartition(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -1109,11 +1113,11 @@ CreatePrimaryPartition(
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)
     {
         DPRINT("Partition Type: %s\n", pszPartitionType);
-        CreatePrimaryMbrPartition(ullSize, pszPartitionType);
+        return CreatePrimaryMbrPartition(ullSize, pszPartitionType);
     }
     else if (CurrentDisk->PartitionStyle == PARTITION_STYLE_GPT)
     {
-        CreatePrimaryGptPartition(ullSize, pszPartitionType);
+        return CreatePrimaryGptPartition(ullSize, pszPartitionType);
     }
 
     return EXIT_SUCCESS;

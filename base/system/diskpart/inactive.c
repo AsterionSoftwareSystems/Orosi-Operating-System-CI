@@ -24,13 +24,13 @@ inactive_main(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentPartition == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_PARTITION);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)
@@ -52,11 +52,13 @@ inactive_main(
         else
         {
             ConResPuts(StdOut, IDS_INACTIVE_FAIL);
+            return EXIT_SERVICE;
         }
     }
     else
     {
         ConResPuts(StdOut, IDS_INACTIVE_NO_MBR);
+        return EXIT_CMD_ARG;
     }
 
     return EXIT_SUCCESS;

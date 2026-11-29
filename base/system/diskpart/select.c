@@ -27,7 +27,7 @@ SelectDisk(
     if (argc > 3)
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (argc == 2)
@@ -83,7 +83,7 @@ SelectDisk(
         if ((ulValue == 0) && (errno == ERANGE))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         CurrentDisk = NULL;
@@ -107,11 +107,11 @@ SelectDisk(
     else
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     ConResPuts(StdErr, IDS_SELECT_DISK_INVALID);
-    return EXIT_SUCCESS;
+    return EXIT_CMD_ARG;
 }
 
 
@@ -191,13 +191,13 @@ SelectPartition(
     if (argc > 3)
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_PARTITION_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (argc == 2)
@@ -212,14 +212,14 @@ SelectPartition(
     if (!IsDecString(argv[2]))
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     ulValue = wcstoul(argv[2], NULL, 10);
     if ((ulValue == 0) && (errno == ERANGE))
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)
@@ -290,7 +290,7 @@ SelectPartition(
     }
 
     ConResPuts(StdErr, IDS_SELECT_PARTITION_INVALID);
-    return EXIT_SUCCESS;
+    return EXIT_CMD_ARG;
 }
 
 
@@ -308,7 +308,7 @@ SelectVolume(
     if (argc > 3)
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (argc == 2)
@@ -339,20 +339,20 @@ SelectVolume(
         }
 
         ConResPuts(StdErr, IDS_SELECT_VOLUME_INVALID);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (!IsDecString(argv[2]))
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     ulValue = wcstoul(argv[2], NULL, 10);
     if ((ulValue == 0) && (errno == ERANGE))
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     CurrentVolume = NULL;
@@ -373,5 +373,5 @@ SelectVolume(
     }
 
     ConResPuts(StdErr, IDS_SELECT_VOLUME_INVALID);
-    return EXIT_SUCCESS;
+    return EXIT_CMD_ARG;
 }

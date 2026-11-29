@@ -316,3 +316,27 @@ ReportNotSupported(VOID)
     ConResPuts(StdOut, IDS_ERROR_NOT_SUPPORTED);
     return EXIT_SERVICE;
 }
+
+/* Operation refused or failed by the system: Win11's generic error line with the Win32 text of the status, service-failure exit code */
+EXIT_CODE
+ReportNtError(
+    _In_ NTSTATUS Status)
+{
+    WCHAR szMessage[256];
+    DWORD dwLength;
+
+    dwLength = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                              NULL,
+                              RtlNtStatusToDosError(Status),
+                              0,
+                              szMessage,
+                              ARRAYSIZE(szMessage),
+                              NULL);
+    while ((dwLength > 0) && ((szMessage[dwLength - 1] == L'\r') || (szMessage[dwLength - 1] == L'\n')))
+        szMessage[--dwLength] = UNICODE_NULL;
+    if (dwLength == 0)
+        StringCchPrintfW(szMessage, ARRAYSIZE(szMessage), L"0x%08lx", Status);
+
+    ConResPrintf(StdOut, IDS_ERROR_ENCOUNTERED, szMessage);
+    return EXIT_SERVICE;
+}

@@ -22,7 +22,7 @@ namespace orostor
 static const ULONGLONG MiB = 1024ull * 1024ull;
 static const GUID BasicData = { 0xEBD0A0A2, 0xB9E5, 0x4433, { 0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7 } };
 
-static int Slot(const Disk &d, size_t index)
+int PartSlot(const Disk &d, size_t index)
 {
     int data = 0;
     switch (d.Parts[index].Kind)
@@ -92,7 +92,11 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
     {
         case ChangeKind::EraseDisk:
         case ChangeKind::InitializeDisk:
-            return E_INVALIDARG;    /* disk-level kinds go through CheckDisk */
+        case ChangeKind::UnmountVolume:
+        case ChangeKind::MountVolume:
+        case ChangeKind::UnmountAll:
+        case ChangeKind::MountAll:
+            return E_INVALIDARG;    /* disk-level kinds go through CheckDisk, mount kinds through mountops */
         case ChangeKind::DeletePartition:
             if (p.Kind == PartKind::Extended || p.Kind == PartKind::LdmData || p.Kind == PartKind::LdmMetadata)
                 return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
@@ -135,9 +139,7 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
     return S_OK;
 }
 
-static void FillDevice(const Disk &d, Proposal &out);
 static HANDLE OpenDiskRw(const Disk &d);
-static HRESULT LockVolume(const Volume &v, Handle &out);
 
 static bool DiskKind(ChangeKind k)
 {
@@ -185,7 +187,7 @@ static HRESULT ProposeDisk(const ChangeRequest &r, Proposal &out)
     FillDevice(d, out);
     for (size_t i = 0; i < d.Parts.size(); i++)
         if (d.Parts[i].Kind != PartKind::Extended)
-            out.Regions.push_back({ d.Parts[i].Length, Slot(d, i), d.Parts[i].Kind != PartKind::Free });
+            out.Regions.push_back({ d.Parts[i].Length, PartSlot(d, i), d.Parts[i].Kind != PartKind::Free });
     if (out.Regions.empty())
         out.Regions.push_back({ d.Id.Size, -1, true });
     out.AffectedBytes = d.Id.Size;
@@ -358,6 +360,8 @@ HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
 {
     if (DiskKind(r.Kind))
         return ProposeDisk(r, out);
+    if (MountKind(r.Kind))
+        return ProposeMount(r, out);
     Snapshot snap;
     size_t part = 0;
     HRESULT hr = Check(r, snap, part);
@@ -372,7 +376,7 @@ HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
         const Partition &q = d.Parts[i];
         if (q.Kind == PartKind::Extended)
             continue;
-        out.Regions.push_back({ q.Length, Slot(d, i), i == part });
+        out.Regions.push_back({ q.Length, PartSlot(d, i), i == part });
     }
     const Partition &p = d.Parts[part];
     out.AffectedBytes = r.Kind == ChangeKind::CreateVolume ? r.Length : p.Length;
@@ -387,7 +391,7 @@ HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
     return S_OK;
 }
 
-static void FillDevice(const Disk &d, Proposal &out)
+void FillDevice(const Disk &d, Proposal &out)
 {
     std::wstring name = !d.Vendor.empty() && d.Product.compare(0, d.Vendor.size(), d.Vendor) != 0
                         ? d.Vendor + L" " + d.Product : (d.Product.empty() ? d.FriendlyName : d.Product);
@@ -439,7 +443,7 @@ static HRESULT WriteLayoutRaw(HANDLE h, std::vector<BYTE> &buf)
 }
 
 /* Lock + dismount; a volume that cannot be locked is in use (no forced dismount here) */
-static HRESULT LockVolume(const Volume &v, Handle &out)
+HRESULT LockVolume(const Volume &v, Handle &out)
 {
     std::wstring dev = v.GuidPath;
     if (!dev.empty() && dev[dev.size() - 1] == L'\\')
@@ -533,17 +537,15 @@ void FmifsLock(bool enter)
         LeaveCriticalSection(&s_formatLock);
 }
 
-static bool KeyWritableOnlyByAdmins(HKEY key);
-
-/* HKLM\...\TemporaryLetters with an explicit DACL: Administrators and SYSTEM only */
-static bool CreateTempLetterKey(HKEY &key)
+/* HKLM keys of ours get an explicit DACL: Administrators and SYSTEM only */
+bool CreateAdminKey(const wchar_t *path, HKEY &key)
 {
     PSECURITY_DESCRIPTOR sd = NULL;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;KA;;;BA)(A;OICI;KA;;;SY)", SDDL_REVISION_1,
                                                               &sd, NULL))
         return false;
     SECURITY_ATTRIBUTES sa = { sizeof(sa), sd, FALSE };
-    LONG err = RegCreateKeyExW(HKEY_LOCAL_MACHINE, TempLetterKey, 0, NULL, 0, KEY_SET_VALUE | READ_CONTROL, &sa, &key, NULL);
+    LONG err = RegCreateKeyExW(HKEY_LOCAL_MACHINE, path, 0, NULL, 0, KEY_SET_VALUE | READ_CONTROL, &sa, &key, NULL);
     LocalFree(sd);
     if (err != ERROR_SUCCESS)
         return false;
@@ -556,7 +558,7 @@ static bool CreateTempLetterKey(HKEY &key)
 }
 
 /* true when no ACE grants a write-type right to anyone but Administrators or SYSTEM */
-static bool KeyWritableOnlyByAdmins(HKEY key)
+bool KeyWritableOnlyByAdmins(HKEY key)
 {
     DWORD size = 0;
     RegGetKeySecurity(key, DACL_SECURITY_INFORMATION, NULL, &size);
@@ -609,7 +611,7 @@ HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp)
         /* recorded first, so a crash before ReleaseRoot leaves a trace SweepTempLetters cleans */
         WCHAR name[2] = { letter, 0 };
         HKEY key;
-        if (CreateTempLetterKey(key))
+        if (CreateAdminKey(TempLetterKey, key))
         {
             RegSetValueExW(key, name, 0, REG_SZ, (const BYTE *)guidPath.c_str(),
                            (DWORD)((guidPath.size() + 1) * sizeof(WCHAR)));
@@ -718,6 +720,8 @@ HRESULT ExecuteChange(const ChangeRequest &r, DiskIdentity *rekeyed)
 {
     if (DiskKind(r.Kind))
         return ExecuteDisk(r, rekeyed);
+    if (MountKind(r.Kind))
+        return ExecuteMount(r);
     Snapshot snap;
     size_t part = 0;
     HRESULT hr = Check(r, snap, part);

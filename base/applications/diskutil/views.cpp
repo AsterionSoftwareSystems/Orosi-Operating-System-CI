@@ -225,6 +225,8 @@ static int SideCurrent()
     return -1;
 }
 
+static void PostContextMenu(HWND from, POINT client);
+
 static LRESULT CALLBACK SideProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg)
@@ -318,6 +320,51 @@ static LRESULT CALLBACK SideProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         }
+        case WM_CONTEXTMENU:
+        {
+            /* right button only (left selects, middle does nothing): select the row, then its menu */
+            POINT pt;
+            int row = -1;
+            if (lp == -1)
+            {
+                row = SideCurrent();
+                if (row < 0 || row >= (int)s_side.Rects.size())
+                    return 0;
+                pt.x = s_side.Rects[row].left + Sc(24);
+                pt.y = s_side.Rects[row].bottom;
+            }
+            else
+            {
+                pt.x = GET_X_LPARAM(lp);
+                pt.y = GET_Y_LPARAM(lp);
+                ScreenToClient(hwnd, &pt);
+                if (pt.y < Sc(52))
+                    return 0;
+                for (size_t i = 0; i < s_side.Rects.size(); i++)
+                    if (s_side.Rows[i].Kind != RowKind::Group && PtInRect(&s_side.Rects[i], pt))
+                        row = (int)i;
+                if (row < 0)
+                    return 0;
+                SetFocus(hwnd);
+                SideSelectRow(row);
+            }
+            PostContextMenu(hwnd, pt);
+            return 0;
+        }
+        case WM_SYSKEYDOWN:
+            if (wp == VK_F10 && GetKeyState(VK_SHIFT) < 0)
+            {
+                SendMessageW(hwnd, WM_CONTEXTMENU, (WPARAM)hwnd, (LPARAM)-1);
+                return 0;
+            }
+            break;
+        case WM_KEYUP:
+            if (wp == VK_APPS)
+            {
+                SendMessageW(hwnd, WM_CONTEXTMENU, (WPARAM)hwnd, (LPARAM)-1);
+                return 0;
+            }
+            break;
         case WM_GETDLGCODE:
             return DLGC_WANTARROWS;
         case WM_KEYDOWN:
@@ -529,7 +576,8 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size() && s_tb.Actions[s_tb.Hot].Enabled &&
                 (s_tb.Actions[s_tb.Hot].Id == CmdPartition || s_tb.Actions[s_tb.Hot].Id == CmdFormat ||
                  s_tb.Actions[s_tb.Hot].Id == CmdFirstAid || s_tb.Actions[s_tb.Hot].Id == CmdErase ||
-                 s_tb.Actions[s_tb.Hot].Id == CmdInitialize))
+                 s_tb.Actions[s_tb.Hot].Id == CmdInitialize || s_tb.Actions[s_tb.Hot].Id == CmdMount ||
+                 s_tb.Actions[s_tb.Hot].Id == CmdUnmount))
             {
                 PostMessageW(g_main, WM_COMMAND, IDC_ACTION + s_tb.Actions[s_tb.Hot].Id, 0);
                 return 0;
@@ -538,7 +586,7 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 s_tb.Actions[s_tb.Hot].Id == CmdInfo)
             {
                 /* Info: bring the details into view */
-                SendMessageW(g_content, WM_VSCROLL, SB_BOTTOM, 0);
+                ViewsShowDetails();
             }
             return 0;
     }
@@ -553,7 +601,21 @@ static struct
     int Height = 0;
     std::vector<std::pair<RECT, int>> Segs;     /* hit rects for the partition map */
     int HotSeg = -1;
+    RECT Header = {};                           /* header card and map card, for right-click */
+    RECT MapCard = {};
 } s_ct;
+
+/* right-click / Shift+F10: the main window shows the menu for the (new) selection */
+static void PostContextMenu(HWND from, POINT client)
+{
+    ClientToScreen(from, &client);
+    PostMessageW(g_main, WM_COMMAND, IDC_CTXMENU, MAKELPARAM(client.x, client.y));
+}
+
+void ViewsShowDetails()
+{
+    SendMessageW(g_content, WM_VSCROLL, SB_BOTTOM, 0);
+}
 
 static void Pill(HDC dc, const RECT &card, PillKind kind, const std::wstring &text)
 {
@@ -640,6 +702,8 @@ static void ContentPaint(HDC dc, const RECT &rc)
 
     RECT hdr = { x0, y, x1, y + Sc(96) };
     Card(dc, hdr);
+    s_ct.Header = hdr;
+    SetRectEmpty(&s_ct.MapCard);
     int is = Sc(64);
     DrawIconEx(dc, hdr.left + Sc(18), hdr.top + Sc(16), DeviceIcon(h.Icon, is), is, is, 0, NULL, DI_NORMAL);
     int pillW = h.PillText.empty() ? 0 : TextWidth(dc, h.PillText, t.SmallSemi) + Sc(60);
@@ -658,6 +722,7 @@ static void ContentPaint(HDC dc, const RECT &rc)
     {
         RECT map = { x0, y, x1, y + Sc(segs.empty() ? 70 : 150) };
         Card(dc, map);
+        s_ct.MapCard = map;
         RECT head = { map.left + Sc(18), map.top + Sc(12), map.right - Sc(18), map.top + Sc(32) };
         std::wstring sub = disk->Id.Style == PARTITION_STYLE_GPT ? Res(IDS_SCHEME_GPT) :
                            disk->Id.Style == PARTITION_STYLE_MBR ? Res(IDS_SCHEME_MBR) : Res(IDS_SCHEME_RAW);
@@ -890,6 +955,38 @@ static LRESULT CALLBACK ContentProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     ViewsRefresh();
                     break;
                 }
+            return 0;
+        }
+        case WM_CONTEXTMENU:
+        {
+            /* a segment: that partition; the map card around it: the disk; the header: the selection */
+            if (lp == -1)
+                return 0;   /* the keyboard menu comes from the sidebar, which has the focus */
+            POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+            ScreenToClient(hwnd, &pt);
+            Selection sel = g_model.Sel;
+            bool hit = false;
+            for (const auto &s : s_ct.Segs)
+                if (PtInRect(&s.first, pt))
+                {
+                    sel.Kind = SelKind::Part;
+                    sel.Part = s.second;
+                    hit = true;
+                    break;
+                }
+            if (!hit && PtInRect(&s_ct.MapCard, pt))
+            {
+                sel.Kind = SelKind::Disk;
+                sel.Part = -1;
+                hit = true;
+            }
+            if (!hit && !PtInRect(&s_ct.Header, pt))
+                return 0;
+            if (sel.Disk < 0)
+                return 0;
+            g_model.Select(sel);
+            ViewsRefresh();
+            PostContextMenu(hwnd, pt);
             return 0;
         }
     }

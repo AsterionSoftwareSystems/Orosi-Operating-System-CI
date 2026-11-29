@@ -34,7 +34,7 @@ static void DrawMap(const DRAWITEMSTRUCT *di, const ConfirmState *st)
     if (rest < 0)
         rest = 0;
     int x = rc.left + 3;
-    COLORREF mark = st->Request->Kind == ChangeKind::CreateVolume ? t.Accent : t.Bad;
+    COLORREF mark = st->Typed ? t.Bad : t.Accent;   /* red only where data goes */
     for (int i = 0; i < n; i++)
     {
         const ProposalRegion &r = st->Proposal->Regions[i];
@@ -67,15 +67,23 @@ static INT_PTR CALLBACK ConfirmProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             const ChangeRequest &r = *st->Request;
             const Proposal &p = *st->Proposal;
             const wchar_t *scheme = r.Style == PARTITION_STYLE_MBR ? L"MBR" : L"GPT";
-            UINT title = r.Kind == ChangeKind::DeletePartition ? IDS_CONF_DELETE
+            bool mount = r.Kind == ChangeKind::UnmountVolume || r.Kind == ChangeKind::MountVolume ||
+                         r.Kind == ChangeKind::UnmountAll || r.Kind == ChangeKind::MountAll;
+            bool unmount = r.Kind == ChangeKind::UnmountVolume || r.Kind == ChangeKind::UnmountAll;
+            UINT title = mount ? (r.Kind == ChangeKind::UnmountVolume ? IDS_CONF_UNMOUNT
+                                : r.Kind == ChangeKind::MountVolume ? IDS_CONF_MOUNT
+                                : r.Kind == ChangeKind::UnmountAll ? IDS_CONF_UNMOUNTALL : IDS_CONF_MOUNTALL)
+                       : r.Kind == ChangeKind::DeletePartition ? IDS_CONF_DELETE
                        : r.Kind == ChangeKind::CreateVolume ? IDS_CONF_CREATE
                        : r.Kind == ChangeKind::EraseDisk ? IDS_CONF_ERASE
                        : r.Kind == ChangeKind::InitializeDisk ? IDS_CONF_INIT : IDS_CONF_FORMAT;
-            UINT button = r.Kind == ChangeKind::DeletePartition ? IDS_CONF_BTN_DELETE
+            UINT button = mount ? (unmount ? IDS_CONF_BTN_UNMOUNT : IDS_CONF_BTN_MOUNT)
+                        : r.Kind == ChangeKind::DeletePartition ? IDS_CONF_BTN_DELETE
                         : r.Kind == ChangeKind::CreateVolume ? IDS_CONF_BTN_CREATE
                         : r.Kind == ChangeKind::EraseDisk ? IDS_CONF_BTN_ERASE
                         : r.Kind == ChangeKind::InitializeDisk ? IDS_CONF_BTN_INIT : IDS_CONF_BTN_FORMAT;
-            std::wstring sub = r.Kind == ChangeKind::DeletePartition ? Res(IDS_CONF_DELETE_SUB)
+            std::wstring sub = mount ? Res(unmount ? IDS_CONF_UNMOUNT_SUB : IDS_CONF_MOUNT_SUB)
+                             : r.Kind == ChangeKind::DeletePartition ? Res(IDS_CONF_DELETE_SUB)
                              : r.Kind == ChangeKind::CreateVolume ? Fmt(IDS_CONF_CREATE_SUB, SizeText(r.Length).c_str(), r.FileSystem.c_str())
                              : r.Kind == ChangeKind::EraseDisk ? Fmt(IDS_CONF_ERASE_SUB, scheme)
                              : r.Kind == ChangeKind::InitializeDisk ? Fmt(IDS_CONF_INIT_SUB, scheme)
@@ -96,6 +104,13 @@ static INT_PTR CALLBACK ConfirmProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 lost += (lost.empty() ? L"" : L"; ") + l;
             SetDlgItemTextW(dlg, IDC_CLOST, lost.empty() || r.Kind == ChangeKind::CreateVolume
                                             ? L"" : Fmt(IDS_CONF_LOST, lost.c_str()).c_str());
+            if (mount)
+            {
+                std::wstring paths;
+                for (const std::wstring &l : p.Paths)
+                    paths += (paths.empty() ? L"" : L"; ") + l;
+                SetDlgItemTextW(dlg, IDC_CLOST, Fmt(unmount ? IDS_CONF_PATHS_UNMOUNT : IDS_CONF_PATHS_MOUNT, paths.c_str()).c_str());
+            }
             SetDlgItemTextW(dlg, IDOK, Res(button).c_str());
             if (st->Typed)
             {
@@ -148,9 +163,11 @@ static INT_PTR CALLBACK ConfirmProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 
 bool ShowConfirm(HWND owner, const ChangeRequest &request, const Proposal &proposal)
 {
-    /* the typed name guards every change that destroys data; create and initialize destroy none */
-    ConfirmState st = { &request, &proposal,
-                        request.Kind != ChangeKind::CreateVolume && request.Kind != ChangeKind::InitializeDisk, NULL };
+    /* the typed name guards every change that destroys data; create, initialize, mount and
+       unmount destroy none */
+    bool typed = request.Kind == ChangeKind::DeletePartition || request.Kind == ChangeKind::FormatVolume ||
+                 request.Kind == ChangeKind::EraseDisk;
+    ConfirmState st = { &request, &proposal, typed, NULL };
     return DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_CONFIRM), owner, ConfirmProc, (LPARAM)&st) == IDOK;
 }
 
@@ -287,8 +304,10 @@ static INT_PTR CALLBACK ChangeDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 
 bool AskChange(HWND owner, ChangeRequest &request)
 {
-    if (request.Kind == ChangeKind::DeletePartition)
-        return true;
+    if (request.Kind == ChangeKind::DeletePartition || request.Kind == ChangeKind::UnmountVolume ||
+        request.Kind == ChangeKind::MountVolume || request.Kind == ChangeKind::UnmountAll ||
+        request.Kind == ChangeKind::MountAll)
+        return true;    /* nothing to choose: straight to the confirmation */
     UINT id = request.Kind == ChangeKind::CreateVolume ? IDD_NEWVOL
             : (request.Kind == ChangeKind::EraseDisk || request.Kind == ChangeKind::InitializeDisk) ? IDD_ERASE : IDD_FORMAT;
     return DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(id), owner, ChangeDlgProc, (LPARAM)&request) == IDOK;

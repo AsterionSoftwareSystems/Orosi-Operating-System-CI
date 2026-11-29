@@ -220,6 +220,16 @@ static void TestSession(void)
                     e.Kind = ChangeKind::InitializeDisk;
                     ok_hex(c.Change(e), HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED));
                 }
+                /* unmount / mount all: refused on a disk with a protected volume, before the window */
+                if (DiskHasProtected(snap, di))
+                {
+                    before = s_confirmCalls;
+                    e.Kind = ChangeKind::UnmountAll;
+                    ok_hex(c.Change(e), ORO_E_PROTECTED);
+                    e.Kind = ChangeKind::MountAll;
+                    ok_hex(c.Change(e), ORO_E_PROTECTED);
+                    ok(s_confirmCalls == before, "the window was asked to unmount a protected disk\n");
+                }
             }
             for (const Partition &p : dd.Parts)
             {
@@ -245,6 +255,23 @@ static void TestSession(void)
                     ok(s_confirmCalls == before, "the window was asked for a protected partition\n");
                     Proposal pr;
                     ok_hex(ProposeChange(r, pr), ORO_E_PROTECTED);
+                    if (p.Volume >= 0)
+                    {
+                        /* the system, boot or page-file volume is never unmounted */
+                        r.Kind = snap.Volumes[p.Volume].MountPoints.empty() ? ChangeKind::MountVolume
+                                                                            : ChangeKind::UnmountVolume;
+                        ok_hex(c.Change(r), ORO_E_PROTECTED);
+                        ok(s_confirmCalls == before, "the window was asked to unmount a protected volume\n");
+                    }
+                }
+                else if (p.Volume >= 0 && p.Kind != PartKind::Free)
+                {
+                    /* an unprotected volume: a valid proposal reaches the window, which cancels */
+                    r.Kind = snap.Volumes[p.Volume].MountPoints.empty() ? ChangeKind::MountVolume
+                                                                        : ChangeKind::UnmountVolume;
+                    ok_hex(c.Change(r), HRESULT_FROM_WIN32(ERROR_CANCELLED));
+                    ok(s_confirmCalls == before + 1, "the window was not asked to %s\n",
+                       r.Kind == ChangeKind::MountVolume ? "mount" : "unmount");
                 }
             }
         }

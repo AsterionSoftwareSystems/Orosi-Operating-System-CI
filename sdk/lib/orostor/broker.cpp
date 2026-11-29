@@ -248,7 +248,7 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
             return ERROR_INVALID_DATA;
         const ChangeWire *q = (const ChangeWire *)msg;
         ChangeRequest r;
-        if (!FromWire(q->Key, r.Disk) || q->Kind < 1 || q->Kind > 5 || (q->Style != PARTITION_STYLE_GPT && q->Style != PARTITION_STYLE_MBR) ||
+        if (!FromWire(q->Key, r.Disk) || q->Kind < 1 || q->Kind > ChangeKindLast || (q->Style != PARTITION_STYLE_GPT && q->Style != PARTITION_STYLE_MBR) ||
             wcsnlen(q->FileSystem, ARRAYSIZE(q->FileSystem)) == ARRAYSIZE(q->FileSystem) ||
             wcsnlen(q->Label, ARRAYSIZE(q->Label)) == ARRAYSIZE(q->Label))
             return ERROR_INVALID_DATA;

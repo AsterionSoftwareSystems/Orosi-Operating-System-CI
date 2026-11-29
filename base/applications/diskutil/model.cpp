@@ -158,6 +158,12 @@ static std::wstring Letters(const Volume &v)
     return std::wstring();
 }
 
+/* a data volume with no access path: unmounted (system partitions without letters are not) */
+static bool Unmounted(const Partition &p, const Volume &v)
+{
+    return v.MountPoints.empty() && (p.Kind == PartKind::Data || p.Kind == PartKind::LdmData || p.Kind == PartKind::Other);
+}
+
 /* Palette slots: 0 ESP, 1 MSR, 2 recovery, 3+ data cycle, 7 other */
 int PartColor(const Disk &d, size_t index)
 {
@@ -339,7 +345,7 @@ std::vector<SideRow> AppModel::Sidebar() const
             c.Color = PartColor(d, pi);
             c.Badge = p.Volume >= 0 ? Letters(Snap.Volumes[p.Volume]) : std::wstring();
             if (c.Badge.empty())
-                c.Badge = Res(IDS_BADGE_NONE);
+                c.Badge = Res(p.Volume >= 0 && Unmounted(p, Snap.Volumes[p.Volume]) ? IDS_BADGE_UNMOUNTED : IDS_BADGE_NONE);
             rows.push_back(c);
         }
     }
@@ -429,6 +435,11 @@ HeaderVM AppModel::Header() const
         h.Pill = PillKind::Unknown;
         h.PillText = Res(IDS_PILL_NOTMOUNTED);
     }
+    else if (Unmounted(*p, *v))
+    {
+        h.Pill = PillKind::Unknown;
+        h.PillText = Res(IDS_PILL_NOTMOUNTED);
+    }
     else if (v->Mounted.Ok() && v->Mounted.Value)
     {
         h.Pill = PillKind::Ok;
@@ -477,6 +488,8 @@ std::vector<SegmentVM> AppModel::Map() const
             s.Sub = SizeText(p.Length);
             if (!v.FileSystem.empty())
                 s.Sub += L" \x00B7 " + v.FileSystem;
+            if (Unmounted(p, v))
+                s.Sub += L" \x00B7 " + Res(IDS_V_UNMOUNTED);
             if (v.Free.Ok())
                 s.Sub += L" \x00B7 " + Fmt(IDS_V_FREE, SizeText(v.Free.Value).c_str());
         }
@@ -814,6 +827,14 @@ std::vector<ActionVM> AppModel::Actions() const
                     a.Enabled = true;
                     a.Reason.clear();
                 }
+        /* mount / unmount: any volume that is not protected (confirmed in the broker's window) */
+        if (v && !PartIsProtected(Snap, *p))
+            for (ActionVM &a : acts)
+                if (a.Id == CmdMount || a.Id == CmdUnmount)
+                {
+                    a.Enabled = true;
+                    a.Reason.clear();
+                }
         if (PartIsProtected(Snap, *p))
             for (ActionVM &a : acts)
                 if (a.Id == CmdFormat || a.Id == CmdUnmount || a.Id == CmdMount || a.Id == CmdRestore ||
@@ -821,7 +842,7 @@ std::vector<ActionVM> AppModel::Actions() const
                     a.Reason = Res(IDS_WHY_PROTECTED);
         if (!v)
             for (ActionVM &a : acts)
-                if (a.Id == CmdFirstAid || a.Id == CmdFormat)
+                if (a.Id == CmdFirstAid || a.Id == CmdFormat || a.Id == CmdMount || a.Id == CmdUnmount)
                     a.Reason = Res(IDS_WHY_NOVOLUME);
     }
 
@@ -866,7 +887,8 @@ bool AppModel::SelChange(orostor::ChangeKind kind, orostor::ChangeRequest &r) co
 {
     const Disk *d = SelDisk();
     const Partition *p = SelPart();
-    bool disk = kind == orostor::ChangeKind::EraseDisk || kind == orostor::ChangeKind::InitializeDisk;
+    bool disk = kind == orostor::ChangeKind::EraseDisk || kind == orostor::ChangeKind::InitializeDisk ||
+                kind == orostor::ChangeKind::UnmountAll || kind == orostor::ChangeKind::MountAll;
     if (!d || d->IsOptical || (!p && !disk))
         return false;
     if (disk)
@@ -885,6 +907,45 @@ bool AppModel::SelChange(orostor::ChangeKind kind, orostor::ChangeRequest &r) co
     r.Offset = p->Offset;
     r.Length = p->Length;
     return true;
+}
+
+std::wstring AppModel::PartLabel(int disk, size_t part) const
+{
+    if (disk < 0 || disk >= (int)Snap.Disks.size() || part >= Snap.Disks[disk].Parts.size())
+        return std::wstring();
+    const Disk &d = Snap.Disks[disk];
+    const Partition &p = d.Parts[part];
+    std::wstring s = PartTitle(d, p);
+    if (p.Volume >= 0 && !Letters(Snap.Volumes[p.Volume]).empty())
+        s += L" (" + Letters(Snap.Volumes[p.Volume]) + L")";
+    return s;
+}
+
+bool AppModel::CanMountAll(bool unmount) const
+{
+    const Disk *d = SelDisk();
+    if (!d || d->IsOptical || !d->LayoutRead.Ok() || DiskHasProtected(Snap, (size_t)Sel.Disk))
+        return false;
+    for (const Partition &p : d->Parts)
+        if (p.Volume >= 0 && Snap.Volumes[p.Volume].MountPoints.empty() != unmount)
+            return true;
+    return false;
+}
+
+int AppModel::LargestFree() const
+{
+    const Disk *d = SelDisk();
+    int best = -1;
+    if (!d || d->IsOptical || d->Id.Style == PARTITION_STYLE_RAW)
+        return -1;
+    for (size_t i = 0; i < d->Parts.size(); i++)
+    {
+        const Partition &p = d->Parts[i];
+        if (p.Kind == PartKind::Free && !p.InExtended && p.Length >= MiB &&
+            (best < 0 || p.Length > d->Parts[best].Length))
+            best = (int)i;
+    }
+    return best;
 }
 
 std::wstring AppModel::Status() const

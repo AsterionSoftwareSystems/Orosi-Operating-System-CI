@@ -118,6 +118,10 @@ public:
     bool SelTarget(orostor::VolumeTarget &target, std::wstring &letter, bool &isProtected) const;
     /* the selection as a destructive change request (kind chosen by the caller) */
     bool SelChange(orostor::ChangeKind kind, orostor::ChangeRequest &request) const;
+    /* disk menu helpers for the selected disk */
+    std::wstring PartLabel(int disk, size_t part) const;    /* title and letter, as in the sidebar */
+    bool CanMountAll(bool unmount) const;
+    int LargestFree() const;                                /* index of the largest usable free region, -1 */
 
 private:
     const orostor::Disk *SelDisk() const;
@@ -191,4 +195,5 @@ HWND ToolbarCreate(HWND parent);
 HWND ContentCreate(HWND parent);
 void ViewsRefresh();
 void ViewsRetheme();
+void ViewsShowDetails();    /* Info: scroll the details into view */
 extern HWND g_main, g_sidebar, g_toolbar, g_content;

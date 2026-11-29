@@ -210,11 +210,17 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 #define ORO_E_VOLUME_PENDING MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0208)  /* partition created, volume not visible yet */
 #define ORO_E_PARTIAL_ERASE  MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0209)  /* disk erased, the new volume failed */
 #define ORO_E_ERASE_UNINITIALIZED MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020A)  /* old table removed, no new one */
+#define ORO_E_NOT_MOUNTED    MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020B)  /* unmount: the volume has no access path */
+#define ORO_E_MOUNTED        MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020C)  /* mount: the volume already has one */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);
 
-enum class ChangeKind : ULONG { DeletePartition = 1, CreateVolume = 2, FormatVolume = 3, EraseDisk = 4, InitializeDisk = 5 };
+/* Unmount / Mount act on the volume at Offset; the *All kinds on every eligible volume of the
+   disk and are refused on a disk with a protected volume (mountvol /p, then re-assign) */
+enum class ChangeKind : ULONG { DeletePartition = 1, CreateVolume = 2, FormatVolume = 3, EraseDisk = 4, InitializeDisk = 5,
+                                UnmountVolume = 6, MountVolume = 7, UnmountAll = 8, MountAll = 9 };
+static const ULONG ChangeKindLast = 9;
 
 struct ChangeRequest
 {
@@ -244,6 +250,7 @@ struct Proposal
     std::wstring ConfirmText;   /* what the user must type */
     std::vector<ProposalRegion> Regions;
     std::vector<std::wstring> Lost;     /* volumes whose data goes */
+    std::vector<std::wstring> Paths;    /* unmount / mount: each volume and the paths it loses or gets */
     ULONGLONG AffectedBytes = 0;
 };
 

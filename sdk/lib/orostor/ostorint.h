@@ -9,6 +9,8 @@
 
 #include "orostor.h"
 
+#include <winreg.h>
+
 namespace orostor
 {
 
@@ -52,6 +54,22 @@ HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp);
 void ReleaseRoot(wchar_t letter, bool temp);
 /* where temporary letters are recorded until released (administrators only: HKLM) */
 static const wchar_t TempLetterKey[] = L"SOFTWARE\\Leeway\\DiskUtility\\TemporaryLetters";
+/* access paths Unmount removed, per volume GUID path, until Mount restores them */
+static const wchar_t UnmountedKey[] = L"SOFTWARE\\Leeway\\DiskUtility\\Unmounted";
+/* HKLM\<path> with an Administrators/SYSTEM-only DACL; false for an existing key anyone else can write */
+bool CreateAdminKey(const wchar_t *path, HKEY &key);
+bool KeyWritableOnlyByAdmins(HKEY key);
+
+/* Lock + dismount; ORO_E_IN_USE when it cannot be locked (never a forced dismount) */
+HRESULT LockVolume(const Volume &v, Handle &out);
+/* confirmation window helpers: palette slot of a partition, device line and typed name */
+int PartSlot(const Disk &d, size_t index);
+void FillDevice(const Disk &d, Proposal &out);
+
+/* mountops.cpp: the Unmount / Mount kinds of ProposeChange and ExecuteChange */
+bool MountKind(ChangeKind k);
+HRESULT ProposeMount(const ChangeRequest &r, Proposal &out);
+HRESULT ExecuteMount(const ChangeRequest &r);
 
 /* A property query answers INVALID_PARAMETER for a property id or protocol data type the
    stack does not know: that, and only that, means "not supported" */

@@ -152,7 +152,11 @@ static DWORD WINAPI OpThread(LPVOID param)
             done = o->Change.Kind == orostor::ChangeKind::DeletePartition ? IDS_DONE_DELETE
                  : o->Change.Kind == orostor::ChangeKind::CreateVolume ? IDS_DONE_CREATE
                  : o->Change.Kind == orostor::ChangeKind::EraseDisk ? IDS_DONE_ERASE
-                 : o->Change.Kind == orostor::ChangeKind::InitializeDisk ? IDS_DONE_INIT : IDS_DONE_FORMAT;
+                 : o->Change.Kind == orostor::ChangeKind::InitializeDisk ? IDS_DONE_INIT
+                 : o->Change.Kind == orostor::ChangeKind::UnmountVolume ? IDS_DONE_UNMOUNT
+                 : o->Change.Kind == orostor::ChangeKind::MountVolume ? IDS_DONE_MOUNT
+                 : o->Change.Kind == orostor::ChangeKind::UnmountAll ? IDS_DONE_UNMOUNTALL
+                 : o->Change.Kind == orostor::ChangeKind::MountAll ? IDS_DONE_MOUNTALL : IDS_DONE_FORMAT;
             break;
         case OpVerify:
             break;      /* handled above */
@@ -243,6 +247,20 @@ static bool ConfirmLetterChange(HWND hwnd)
                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
 }
 
+/* label, letter and delete items of the selected volume: the More button and the volume menu */
+static void AppendVolumeEdits(HMENU menu, const std::wstring &letter, bool prot)
+{
+    AppendMenuW(menu, MF_STRING, IDM_LABEL, Res(IDS_MENU_LABEL).c_str());
+    AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_LETTER,
+                Res(letter.empty() ? IDS_MENU_ADDLETTER : IDS_MENU_CHANGELETTER).c_str());
+    if (!letter.empty())
+        AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_REMOVELETTER, Fmt(IDS_MENU_REMOVELETTER, letter.c_str()).c_str());
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_DELETE, Res(IDS_MENU_DELETE).c_str());
+}
+
+static void RunVolumeEdit(HWND hwnd, UINT cmd, const orostor::VolumeTarget &target, const std::wstring &letter);
+
 static void ShowMoreMenu(HWND hwnd, int x, int y)
 {
     orostor::VolumeTarget target;
@@ -252,17 +270,15 @@ static void ShowMoreMenu(HWND hwnd, int x, int y)
         return;
 
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING, IDM_LABEL, Res(IDS_MENU_LABEL).c_str());
-    AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_LETTER,
-                Res(letter.empty() ? IDS_MENU_ADDLETTER : IDS_MENU_CHANGELETTER).c_str());
-    if (!letter.empty())
-        AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_REMOVELETTER, Fmt(IDS_MENU_REMOVELETTER, letter.c_str()).c_str());
-    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_DELETE, Res(IDS_MENU_DELETE).c_str());
+    AppendVolumeEdits(menu, letter, prot);
     UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, x, y, 0, hwnd, NULL);
     DestroyMenu(menu);
-    if (!cmd)
-        return;
+    if (cmd)
+        RunVolumeEdit(hwnd, cmd, target, letter);
+}
+
+static void RunVolumeEdit(HWND hwnd, UINT cmd, const orostor::VolumeTarget &target, const std::wstring &letter)
+{
     if (cmd == IDM_DELETE)
     {
         PostMessageW(hwnd, WM_COMMAND, IDM_DELETE, 0);
@@ -330,6 +346,10 @@ static std::wstring OpError(HRESULT hr)
 {
     if (hr == ORO_E_CHANGED)
         return Res(IDS_ERR_CHANGED);
+    if (hr == ORO_E_NOT_MOUNTED)
+        return Res(IDS_ERR_NOTMOUNTED);
+    if (hr == ORO_E_MOUNTED)
+        return Res(IDS_ERR_MOUNTED);
     if (hr == ORO_E_ERASE_UNINITIALIZED)
         return Res(IDS_ERR_UNINIT);
     if (hr == ORO_E_PARTIAL_ERASE)
@@ -438,6 +458,215 @@ static void StartChange(HWND hwnd, orostor::ChangeKind kind)
     g_model.Note = Res(IDS_WAIT_BROKER);
     ViewsRefresh();
     PostMessageW(hwnd, WM_COMMAND, IDC_BROKER, 0);
+}
+
+/* ---- right-click / Shift+F10 menus on disks and partitions ---- */
+
+#define IDM_VERIFYBASE  600    /* + index into the disk menu's First Aid volume list */
+#define IDM_VERIFYMAX   48
+
+static void CopyText(HWND hwnd, const std::wstring &s)
+{
+    if (!OpenClipboard(hwnd))
+        return;
+    EmptyClipboard();
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(WCHAR));
+    if (g)
+    {
+        void *p = GlobalLock(g);
+        if (p)
+        {
+            CopyMemory(p, s.c_str(), (s.size() + 1) * sizeof(WCHAR));
+            GlobalUnlock(g);
+        }
+        if (!p || !SetClipboardData(CF_UNICODETEXT, g))
+            GlobalFree(g);
+    }
+    CloseClipboard();
+}
+
+static bool ActEnabled(const std::vector<ActionVM> &acts, Cmd id)
+{
+    for (const ActionVM &a : acts)
+        if (a.Id == id)
+            return a.Enabled;
+    return false;
+}
+
+static bool ActPresent(const std::vector<ActionVM> &acts, Cmd id)
+{
+    for (const ActionVM &a : acts)
+        if (a.Id == id)
+            return true;
+    return false;
+}
+
+static bool Verifiable(const orostor::Volume &v)
+{
+    return v.Mounted.Ok() && v.Mounted.Value &&
+           (_wcsicmp(v.FileSystem.c_str(), L"NTFS") == 0 || _wcsicmp(v.FileSystem.c_str(), L"FAT32") == 0 ||
+            _wcsicmp(v.FileSystem.c_str(), L"FAT") == 0);
+}
+
+static void SelectPart(int disk, int part)
+{
+    Selection sel;
+    sel.Kind = SelKind::Part;
+    sel.Disk = disk;
+    sel.Part = part;
+    g_model.Select(sel);
+    ViewsRefresh();
+}
+
+/* The menu for the current selection (the views select what was right-clicked first). Items
+   mirror the toolbar's enabled state; what this build cannot do is shown greyed. */
+static void ShowContextMenu(HWND hwnd, int x, int y)
+{
+    const orostor::Snapshot &snap = g_model.Snap;
+    int di = g_model.Sel.Disk;
+    if (di < 0 || di >= (int)snap.Disks.size() || g_model.Sel.Kind == SelKind::None)
+        return;
+    const orostor::Disk &d = snap.Disks[di];
+    if (g_model.Sel.Kind == SelKind::Part && (g_model.Sel.Part < 0 || g_model.Sel.Part >= (int)d.Parts.size()))
+        return;
+    std::vector<ActionVM> acts = g_model.Actions();
+    HMENU menu = CreatePopupMenu();
+    auto item = [&](UINT id, bool on, const std::wstring &text)
+    {
+        AppendMenuW(menu, MF_STRING | (on ? 0 : MF_GRAYED), id, text.c_str());
+    };
+    auto sep = [&]() { AppendMenuW(menu, MF_SEPARATOR, 0, NULL); };
+    std::vector<ULONGLONG> verifyParts;     /* offsets: a refresh may arrive while the menu is open */
+    std::wstring instance = d.Id.InstanceId;
+    ULONG number = d.Id.Number;
+    bool optical = d.IsOptical;
+    orostor::VolumeTarget target;
+    std::wstring letter;
+    bool prot = false;
+
+    if (g_model.Sel.Kind == SelKind::Disk)
+    {
+        item(IDM_INFO, true, Res(IDS_MENU_INFO));
+        /* First Aid checks volumes: the disk menu lists the ones it can verify */
+        HMENU fa = CreatePopupMenu();
+        for (size_t i = 0; i < d.Parts.size() && verifyParts.size() < IDM_VERIFYMAX; i++)
+        {
+            const orostor::Partition &p = d.Parts[i];
+            if (p.Volume < 0 || p.Volume >= (int)snap.Volumes.size())
+                continue;
+            AppendMenuW(fa, MF_STRING | (Verifiable(snap.Volumes[p.Volume]) ? 0 : MF_GRAYED),
+                        IDM_VERIFYBASE + (UINT)verifyParts.size(), g_model.PartLabel(di, i).c_str());
+            verifyParts.push_back(p.Offset);
+        }
+        AppendMenuW(menu, MF_POPUP | (verifyParts.empty() ? MF_GRAYED : 0), (UINT_PTR)fa, Res(IDS_MENU_FIRSTAID).c_str());
+        sep();
+        item(IDM_MOUNTALL, g_model.CanMountAll(false), Res(IDS_MENU_MOUNTALL));
+        item(IDM_UNMOUNTALL, g_model.CanMountAll(true), Res(IDS_MENU_UNMOUNTALL));
+        sep();
+        item(IDM_INITIALIZE, ActEnabled(acts, CmdInitialize), Res(IDS_MENU_INITIALIZE));
+        item(IDM_ERASE, ActEnabled(acts, CmdErase), Res(IDS_MENU_ERASE));
+        item(IDM_NEWPART, g_model.LargestFree() >= 0, Res(IDS_MENU_NEWPART));
+        sep();
+        item(IDM_IMAGE, false, Res(IDS_MENU_IMAGE));
+        item(IDM_ONLINE, false, Res(IDS_MENU_ONLINE));
+        sep();
+        item(IDM_COPYPATH, true, Res(IDS_MENU_COPYPATH));
+        item(IDM_COPYNUMBER, true, Fmt(IDS_MENU_COPYNUMBER, d.Id.Number));
+    }
+    else if (d.Parts[g_model.Sel.Part].Kind == orostor::PartKind::Free)
+    {
+        item(IDM_NEWPART, ActEnabled(acts, CmdPartition), Res(IDS_MENU_NEWPART));
+    }
+    else
+    {
+        const orostor::Partition &p = d.Parts[g_model.Sel.Part];
+        bool vol = g_model.SelTarget(target, letter, prot);
+        item(IDM_INFO, true, Res(IDS_MENU_INFO));
+        if (ActPresent(acts, CmdUnmount))
+            item(IDM_UNMOUNT, ActEnabled(acts, CmdUnmount), Res(IDS_MENU_UNMOUNT));
+        else
+            item(IDM_MOUNT, ActEnabled(acts, CmdMount), Res(IDS_MENU_MOUNT));
+        item(IDM_FIRSTAIDVOL, ActEnabled(acts, CmdFirstAid), Res(IDS_MENU_FIRSTAIDVOL));
+        item(IDM_FORMAT, ActEnabled(acts, CmdFormat), Res(IDS_MENU_FORMAT));
+        sep();
+        if (vol && ActEnabled(acts, CmdMore))
+            AppendVolumeEdits(menu, letter, prot);
+        else
+            item(IDM_DELETE, !orostor::PartIsProtected(snap, p) && p.Kind != orostor::PartKind::LdmData &&
+                             p.Kind != orostor::PartKind::LdmMetadata, Res(IDS_MENU_DELETE));
+        sep();
+        item(IDM_COPYVOLPATH, vol, Res(IDS_MENU_COPYVOLPATH));
+    }
+    sep();
+    item(IDM_REFRESH, true, Res(IDS_MENU_REFRESH));
+
+    UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, x, y, 0, hwnd, NULL);
+    DestroyMenu(menu);      /* and the First Aid submenu with it */
+    switch (cmd)
+    {
+        case 0:
+            return;
+        case IDM_INFO:          ViewsShowDetails(); return;
+        case IDM_MOUNT:         StartChange(hwnd, orostor::ChangeKind::MountVolume); return;
+        case IDM_UNMOUNT:       StartChange(hwnd, orostor::ChangeKind::UnmountVolume); return;
+        case IDM_MOUNTALL:      StartChange(hwnd, orostor::ChangeKind::MountAll); return;
+        case IDM_UNMOUNTALL:    StartChange(hwnd, orostor::ChangeKind::UnmountAll); return;
+        case IDM_FIRSTAIDVOL:   StartVerify(hwnd); return;
+        case IDM_FORMAT:        StartChange(hwnd, orostor::ChangeKind::FormatVolume); return;
+        case IDM_INITIALIZE:    StartChange(hwnd, orostor::ChangeKind::InitializeDisk); return;
+        case IDM_ERASE:         StartChange(hwnd, orostor::ChangeKind::EraseDisk); return;
+        case IDM_REFRESH:       StartRefresh(hwnd); return;
+        case IDM_DELETE:        StartChange(hwnd, orostor::ChangeKind::DeletePartition); return;
+        case IDM_NEWPART:
+            if (g_model.Sel.Kind == SelKind::Disk)
+            {
+                int free = g_model.LargestFree();
+                if (free < 0)
+                    return;
+                SelectPart(g_model.Sel.Disk, free);
+            }
+            StartChange(hwnd, orostor::ChangeKind::CreateVolume);
+            return;
+        case IDM_COPYPATH:
+        {
+            WCHAR path[32];
+            StringCchPrintfW(path, ARRAYSIZE(path), optical ? L"\\\\.\\CdRom%lu" : L"\\\\.\\PhysicalDrive%lu", number);
+            CopyText(hwnd, path);
+            return;
+        }
+        case IDM_COPYNUMBER:
+        {
+            WCHAR num[16];
+            StringCchPrintfW(num, ARRAYSIZE(num), L"%lu", number);
+            CopyText(hwnd, num);
+            return;
+        }
+        case IDM_COPYVOLPATH:
+            CopyText(hwnd, target.GuidPath);
+            return;
+        case IDM_LABEL:
+        case IDM_LETTER:
+        case IDM_REMOVELETTER:
+            RunVolumeEdit(hwnd, cmd, target, letter);
+            return;
+    }
+    if (cmd >= IDM_VERIFYBASE && cmd < IDM_VERIFYBASE + verifyParts.size())
+    {
+        ULONGLONG offset = verifyParts[cmd - IDM_VERIFYBASE];
+        for (size_t i = 0; i < g_model.Snap.Disks.size(); i++)
+        {
+            const orostor::Disk &now = g_model.Snap.Disks[i];
+            if (now.Id.InstanceId != instance)
+                continue;
+            for (size_t k = 0; k < now.Parts.size(); k++)
+                if (now.Parts[k].Offset == offset && now.Parts[k].Kind != orostor::PartKind::Free)
+                {
+                    SelectPart((int)i, (int)k);
+                    StartVerify(hwnd);
+                    return;
+                }
+        }
+    }
 }
 
 struct BrokerStart
@@ -689,8 +918,14 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 StartVerify(hwnd);
             else if (LOWORD(wp) == IDC_ACTION + CmdFormat)
                 StartChange(hwnd, orostor::ChangeKind::FormatVolume);
+            else if (LOWORD(wp) == IDC_ACTION + CmdMount)
+                StartChange(hwnd, orostor::ChangeKind::MountVolume);
+            else if (LOWORD(wp) == IDC_ACTION + CmdUnmount)
+                StartChange(hwnd, orostor::ChangeKind::UnmountVolume);
             else if (LOWORD(wp) == IDC_MORE)
                 ShowMoreMenu(hwnd, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            else if (LOWORD(wp) == IDC_CTXMENU)
+                ShowContextMenu(hwnd, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             else if (LOWORD(wp) == IDC_BROKER)
                 StartBroker(hwnd);
             else if (LOWORD(wp) == IDC_FIND)

@@ -6,6 +6,7 @@ list(APPEND SOURCE
     catalog.cpp
     health.cpp
     layout.cpp
+    mountops.cpp
     partops.cpp
     volops.cpp
     watcher.cpp

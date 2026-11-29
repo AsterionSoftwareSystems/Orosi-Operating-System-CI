@@ -56,6 +56,9 @@ PerformIO(IN HANDLE hDevice,
     return dwResult;
 }
 
+/* Volatile marker: after one timeout, later setups in this boot try once instead of waiting again */
+#define BUS_TIMEOUT_KEY L"SYSTEM\\CurrentControlSet\\Control\\StreamingDeviceSetupBusTimeout"
+
 /* The SW bus devnode can still be starting while the first audio device installs */
 static
 BOOL
@@ -64,10 +67,17 @@ WaitForSoftwareBus(VOID)
     GUID SWBusGuid = {STATIC_BUSID_SoftwareDeviceEnumerator};
     SP_DEVICE_INTERFACE_DATA DeviceInterfaceData;
     HDEVINFO hDevInfo;
-    DWORD Tries;
+    DWORD Tries, MaxTries = 60;
     BOOL Found = FALSE;
+    HKEY hKey;
 
-    for (Tries = 0; !Found && Tries < 60; Tries++)
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, BUS_TIMEOUT_KEY, 0, KEY_READ, &hKey) == ERROR_SUCCESS)
+    {
+        RegCloseKey(hKey);
+        MaxTries = 1;
+    }
+
+    for (Tries = 0; !Found && Tries < MaxTries; Tries++)
     {
         if (Tries)
             Sleep(500);
@@ -79,6 +89,13 @@ WaitForSoftwareBus(VOID)
         DeviceInterfaceData.cbSize = sizeof(DeviceInterfaceData);
         Found = SetupDiEnumDeviceInterfaces(hDevInfo, NULL, &SWBusGuid, 0, &DeviceInterfaceData);
         SetupDiDestroyDeviceInfoList(hDevInfo);
+    }
+
+    if (!Found && MaxTries > 1 &&
+        RegCreateKeyExW(HKEY_LOCAL_MACHINE, BUS_TIMEOUT_KEY, 0, NULL, REG_OPTION_VOLATILE,
+                        KEY_WRITE, NULL, &hKey, NULL) == ERROR_SUCCESS)
+    {
+        RegCloseKey(hKey);
     }
 
     return Found;

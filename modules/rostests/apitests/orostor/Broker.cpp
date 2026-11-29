@@ -182,6 +182,11 @@ static void TestSession(void)
                 else
                 {
                     ok(SUCCEEDED(vhr) || vhr == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED), "verify 0x%lx\n", vhr);
+                    /* in process as a standard user: "requires administrator", never a verdict (Pam std1) */
+                    VerifyResult dr;
+                    HRESULT dhr = orostor::VerifyVolume(boot, dr);
+                    ok(dhr == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED) ? (!dr.Completed && !dr.Clean) : (SUCCEEDED(dhr) && dr.Clean),
+                       "standard-user verify gave hr 0x%lx completed %d clean %d status 0x%lx\n", dhr, dr.Completed, dr.Clean, dr.Status);
                 }
                 trace("verify %S: hr 0x%lx completed %d clean %d status 0x%lx dirty %d/%d lines %u\n", v.GuidPath.c_str(),
                       vhr, vr.Completed, vr.Clean, vr.Status, (int)vr.Dirty.State, vr.Dirty.Value, (unsigned)vr.Lines.size());

@@ -362,6 +362,10 @@
 #define IDS_ERR_LABELLONG      1285
 #define IDS_PATHS_BROWSE       1286
 #define IDS_PATHS_CHANGETITLE  1287
+#define IDS_FA_NEEDADMIN       1288
+#define IDS_ELEV_CANCELLED     1289
+#define IDS_ELEV_BLANK         1290
+#define IDS_ELEV_FAILED        1291
 
 #define IDS_BUS_BASE           1500
 #define IDS_BUS_COUNT          21

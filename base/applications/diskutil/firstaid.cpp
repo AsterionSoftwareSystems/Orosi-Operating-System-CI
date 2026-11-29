@@ -95,7 +95,9 @@ void ShowFirstAid(HWND owner, const std::wstring &volumeName, HRESULT hr, const 
 {
     FirstAidView v;     /* not "= {}": the msvc STLport wstring has no value-init path (C2512) */
     v.Title = Fmt(IDS_FA_TITLE, volumeName.c_str());
-    if (FAILED(hr))
+    if (hr == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED))
+        v.Summary = Res(IDS_FA_NEEDADMIN);
+    else if (FAILED(hr))
         v.Summary = Fmt(IDS_FA_INCOMPLETE, (UINT)hr);
     else if (r.Clean)
         v.Summary = Res(IDS_FA_CLEAN);

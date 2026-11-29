@@ -103,6 +103,14 @@ HRESULT VerifyVolume(const VolumeTarget &t, VerifyResult &out)
         out.Dirty.Fail(h.Valid() ? GetLastError() : ERROR_ACCESS_DENIED, L"FSCTL_IS_VOLUME_DIRTY");
     h.Close();
 
+    /* the checker reads the volume device: without read access (a standard user) there is no
+       verdict to give, only "requires administrator" (Pam std1: clean 0, 0xC0000032) */
+    {
+        Handle rd(CreateFileW(dev.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL));
+        if (!rd.Valid() && (GetLastError() == ERROR_ACCESS_DENIED || GetLastError() == ERROR_PRIVILEGE_NOT_HELD))
+            return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+    }
+
     /* in use? a lock only succeeds when nobody has the volume open, and is released at once */
     Handle rw(CreateFileW(dev.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                           OPEN_EXISTING, 0, NULL));
@@ -131,6 +139,13 @@ HRESULT VerifyVolume(const VolumeTarget &t, VerifyResult &out)
     FmifsLock(false);
     ReleaseRoot(letter, temp);
 
+    /* STATUS_ACCESS_DENIED / STATUS_PRIVILEGE_NOT_HELD from the checker: no verdict either */
+    if (out.Status == 0xC0000022 || out.Status == 0xC0000061)
+    {
+        out.Completed = false;
+        out.Clean = false;
+        return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+    }
     return out.Completed ? S_OK : HRESULT_FROM_WIN32(ERROR_GEN_FAILURE);
 }
 

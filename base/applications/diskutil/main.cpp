@@ -696,6 +696,32 @@ static void ShowContextMenu(HWND hwnd, int x, int y)
     }
 }
 
+/* A failed or cancelled elevation says so (Pam: a blank-password Run As closed silently). With
+   an action waiting, it is a message box; otherwise the status bar. */
+static std::wstring ElevationFailure(HWND hwnd, HRESULT hr, bool loud)
+{
+    std::wstring text;
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        text = Res(IDS_ELEV_CANCELLED);
+    else if (hr == HRESULT_FROM_WIN32(ERROR_ACCOUNT_RESTRICTION) || hr == HRESULT_FROM_WIN32(ERROR_LOGON_FAILURE))
+        text = Res(IDS_ELEV_BLANK);
+    else
+    {
+        WCHAR *msg = NULL;
+        std::wstring why;
+        if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                           NULL, (DWORD)hr, 0, (LPWSTR)&msg, 0, NULL) && msg)
+        {
+            why = msg;
+            LocalFree(msg);
+        }
+        text = Fmt(IDS_ELEV_FAILED, (UINT)hr, why.c_str());
+    }
+    if (loud)
+        MessageBoxW(hwnd, text.c_str(), Res(IDS_APPTITLE).c_str(), MB_OK | MB_ICONWARNING);
+    return text;
+}
+
 /* "Requires elevation": relaunch as administrator on the same selection, then close */
 static ULONG s_selDisk = (ULONG)-1;
 static ULONGLONG s_selOffset = (ULONGLONG)-1;
@@ -726,9 +752,9 @@ static void Elevate(HWND hwnd)
     sei.nShow = SW_SHOWNORMAL;
     if (ShellExecuteExW(&sei))
         DestroyWindow(hwnd);
-    else if (GetLastError() != ERROR_CANCELLED)
+    else
     {
-        g_model.Note = Fmt(IDS_STATUS_BROKERFAIL, (UINT)HRESULT_FROM_WIN32(GetLastError()));
+        g_model.Note = ElevationFailure(hwnd, HRESULT_FROM_WIN32(GetLastError()), true);
         ViewsRefresh();
     }
 }
@@ -973,8 +999,7 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             HRESULT hr = (HRESULT)wp;
             InterlockedExchange(&s_brokerStarting, 0);
             g_model.BrokerConnected = SUCCEEDED(hr);
-            g_model.Note = SUCCEEDED(hr) || hr == HRESULT_FROM_WIN32(ERROR_CANCELLED) ? std::wstring()
-                                                                                      : Fmt(IDS_STATUS_BROKERFAIL, (UINT)hr);
+            g_model.Note = SUCCEEDED(hr) ? std::wstring() : ElevationFailure(hwnd, hr, s_pending != NULL);
             if (s_pending)
             {
                 Op *o = s_pending;

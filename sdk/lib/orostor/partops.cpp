@@ -10,6 +10,7 @@
 #include <winreg.h>
 #include <sddl.h>
 #include <objbase.h>
+#include <utility>
 #include <wchar.h>
 #include <strsafe.h>
 #include <subauth.h>     /* UNICODE_STRING for the fmifs prototypes */
@@ -163,6 +164,10 @@ static HRESULT CheckDisk(const ChangeRequest &r, Snapshot &snap)
     /* protected partitions or roles, including unknown ones, anywhere on the disk */
     if (DiskHasProtected(snap, 0))
         return ORO_E_PROTECTED;
+    /* dynamic disks (LDM) are not handled here (Dwight S1) */
+    for (const Partition &q : d.Parts)
+        if (q.Kind == PartKind::LdmData || q.Kind == PartKind::LdmMetadata)
+            return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     if (r.Kind == ChangeKind::EraseDisk && !r.FileSystem.empty() &&
         ((_wcsicmp(r.FileSystem.c_str(), L"NTFS") != 0 && _wcsicmp(r.FileSystem.c_str(), L"FAT32") != 0) || r.Label.size() > 32))
         return E_INVALIDARG;
@@ -237,15 +242,24 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
         }
         locks.push_back(h);
     }
+    /* only the mount points actually removed are re-added if we stop before writing (S2) */
+    std::vector<std::pair<std::wstring, std::wstring>> removed;
     for (const Volume &v : snap.Volumes)
         for (const std::wstring &m : v.MountPoints)
-            DeleteVolumeMountPointW(m.c_str());
+            if (DeleteVolumeMountPointW(m.c_str()))
+                removed.push_back(std::make_pair(m, v.GuidPath));
+    auto restore = [&removed]()
+    {
+        for (const auto &m : removed)
+            SetVolumeMountPointW(m.first.c_str(), m.second.c_str());
+    };
 
     Handle disk(OpenDiskRw(d));
     if (!disk.Valid())
     {
         hr = HRESULT_FROM_WIN32(GetLastError());
         unlock();
+        restore();
         return hr;
     }
     DWORD returned;
@@ -259,27 +273,60 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
     else if (!(create.Mbr.Signature = NewSignature(d.Id.Number)))
     {
         unlock();
+        restore();
         return HRESULT_FROM_WIN32(ERROR_DISK_OPERATION_FAILED);
     }
+    bool deleted = false;
     if (d.Id.Style != PARTITION_STYLE_RAW)
-        DeviceIoControl(disk.Get(), IOCTL_DISK_DELETE_DRIVE_LAYOUT, NULL, 0, NULL, 0, &returned, NULL);
+    {
+        /* MUST H: nothing written yet if this fails, so everything goes back */
+        if (!DeviceIoControl(disk.Get(), IOCTL_DISK_DELETE_DRIVE_LAYOUT, NULL, 0, NULL, 0, &returned, NULL))
+        {
+            hr = HRESULT_FROM_WIN32(GetLastError());
+            disk.Close();
+            unlock();
+            restore();
+            return hr;
+        }
+        deleted = true;
+    }
     if (!DeviceIoControl(disk.Get(), IOCTL_DISK_CREATE_DISK, &create, sizeof(create), NULL, 0, &returned, NULL))
     {
         hr = HRESULT_FROM_WIN32(GetLastError());
+        DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
+        disk.Close();
         unlock();
-        return hr;     /* the old table may be gone: the refresh shows the truth */
+        if (!deleted)
+            restore();
+        /* the old table is gone and no new one exists: say exactly that */
+        return deleted ? ORO_E_ERASE_UNINITIALIZED : hr;
     }
     DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
     disk.Close();
     unlock();
 
-    /* re-key: same device, new table identity; read back through it */
+    /* re-key: same device, new table identity; read back through it once the old volumes are
+       gone (bounded wait, S3) */
     DiskIdentity id = d.Id;
     id.Style = r.Style;
     id.GptId = r.Style == PARTITION_STYLE_GPT ? create.Gpt.DiskId : GUID();
     id.MbrSignature = r.Style == PARTITION_STYLE_MBR ? create.Mbr.Signature : 0;
     Snapshot after;
-    if (FAILED(EnumerateTarget(id, after)))
+    bool settled = false;
+    for (int attempt = 0; attempt < 20 && !settled; attempt++)
+    {
+        if (SUCCEEDED(EnumerateTarget(id, after)))
+        {
+            settled = true;
+            for (const Volume &v : after.Volumes)
+                for (const Extent &x : v.Extents)
+                    if (x.Disk == id.Number)
+                        settled = false;
+        }
+        if (!settled)
+            Sleep(500);
+    }
+    if (!settled)
         return ORO_E_NOT_CONFIRMED;
     if (rekeyed)
         *rekeyed = id;

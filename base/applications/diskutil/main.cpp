@@ -331,6 +331,8 @@ static std::wstring OpError(HRESULT hr)
 {
     if (hr == ORO_E_CHANGED)
         return Res(IDS_ERR_CHANGED);
+    if (hr == ORO_E_ERASE_UNINITIALIZED)
+        return Res(IDS_ERR_UNINIT);
     if (hr == ORO_E_PARTIAL_ERASE)
         return Res(IDS_ERR_PARTIALERASE);
     if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED))

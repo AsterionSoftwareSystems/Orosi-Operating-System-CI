@@ -198,6 +198,7 @@ BEGIN
     IDS_ERR_INITIALIZED    "Not done: the disk is already initialized"
     IDS_DLG_INIT           "Initialize disk"
     IDS_FS_NONE            "None (empty table)"
+    IDS_ERR_UNINIT         "The partition table was removed; the disk is not initialized. Use Initialize"
     IDS_FA_TITLE           "First Aid · %s"
     IDS_FA_CLEAN           "Verify completed. The checker reported no problems."
     IDS_FA_PROBLEMS        "Verify completed. The checker reported problems (status 0x%08X)."

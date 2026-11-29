@@ -203,6 +203,7 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 #define ORO_E_PARTIAL_MOUNTS MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0207)  /* not deleted; mount points not all restored */
 #define ORO_E_VOLUME_PENDING MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0208)  /* partition created, volume not visible yet */
 #define ORO_E_PARTIAL_ERASE  MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0209)  /* disk erased, the new volume failed */
+#define ORO_E_ERASE_UNINITIALIZED MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020A)  /* old table removed, no new one */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);

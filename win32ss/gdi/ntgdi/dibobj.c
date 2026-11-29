@@ -1021,7 +1021,7 @@ GreGetDIBitsInternal(
     }
 
     /* Validate input:
-       - non-null Bits and negative width is an invalid combination
+       - negative width is an invalid combination
        - non-null Bits and zero bpp is an invalid combination
        - only check the rest of the input params if either bpp is non-zero or Bits are set */
     if (width < 0 || (bpp == 0 && Bits && ScanLines))

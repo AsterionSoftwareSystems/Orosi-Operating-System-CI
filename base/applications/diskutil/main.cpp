@@ -730,9 +730,30 @@ static std::wstring ElevationFailure(HWND hwnd, HRESULT hr, bool loud)
 static ULONG s_selDisk = (ULONG)-1;
 static ULONGLONG s_selOffset = (ULONGLONG)-1;
 
+/* The elevated copy is up once its message loop idles (its window exists). It may run as another
+   user, so a named event of ours would not reach it. WAIT_FAILED or a timeout keeps this window. */
+struct ElevWait
+{
+    HWND Hwnd;
+    HANDLE Process;
+};
+static bool s_elevating;
+
+static DWORD WINAPI ElevWaitThread(LPVOID param)
+{
+    ElevWait *w = (ElevWait *)param;
+    DWORD idle = WaitForInputIdle(w->Process, 20000), code = 0;
+    bool alive = GetExitCodeProcess(w->Process, &code) && code == STILL_ACTIVE;
+    DWORD result = idle == 0 && alive ? ERROR_SUCCESS : alive ? ERROR_TIMEOUT : ERROR_PROCESS_ABORTED;
+    CloseHandle(w->Process);
+    PostMessageW(w->Hwnd, WM_DU_ELEVATED, (WPARAM)result, 0);
+    delete w;
+    return 0;
+}
+
 static void Elevate(HWND hwnd)
 {
-    if (g_model.Elevated)
+    if (g_model.Elevated || s_elevating)
         return;
     WCHAR self[MAX_PATH * 2], params[64];
     if (!GetModuleFileNameW(NULL, self, ARRAYSIZE(self)))
@@ -761,18 +782,20 @@ static void Elevate(HWND hwnd)
     DWORD err = GetLastError();
     if (ok && sei.hProcess)
     {
-        /* the elevated copy is up once its message loop idles (its window exists); it runs as
-           another user, so a named event of ours would not be reachable. One that exits or never
-           gets there leaves this window in place. */
-        DWORD idle = WaitForInputIdle(sei.hProcess, 20000), code = 0;
-        bool alive = GetExitCodeProcess(sei.hProcess, &code) && code == STILL_ACTIVE;
-        CloseHandle(sei.hProcess);
-        if (idle == 0 && alive)
+        /* wait for the elevated window off the UI thread (a cold start can take seconds) */
+        ElevWait *w = new ElevWait{ hwnd, sei.hProcess };
+        HANDLE t = CreateThread(NULL, 0, ElevWaitThread, w, 0, NULL);
+        if (t)
         {
-            DestroyWindow(hwnd);
+            CloseHandle(t);
+            s_elevating = true;
+            g_model.Note = Res(IDS_ELEV_WAITING);
+            ViewsRefresh();
             return;
         }
-        err = alive ? ERROR_TIMEOUT : ERROR_PROCESS_ABORTED;
+        CloseHandle(sei.hProcess);
+        delete w;
+        err = GetLastError();
         ok = FALSE;
     }
     g_model.Note = ElevationFailure(hwnd, HRESULT_FROM_WIN32(ok || !err ? ERROR_CANCELLED : err), true);
@@ -1069,6 +1092,16 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         case WM_DU_CHANGED:
             SetTimer(hwnd, IDT_COALESCE, 600, NULL);
+            return 0;
+        case WM_DU_ELEVATED:
+            s_elevating = false;
+            if (wp == ERROR_SUCCESS)
+            {
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            g_model.Note = ElevationFailure(hwnd, HRESULT_FROM_WIN32((DWORD)wp), true);
+            ViewsRefresh();
             return 0;
         case WM_MENUSELECT:
         {

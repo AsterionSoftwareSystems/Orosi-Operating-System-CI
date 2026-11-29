@@ -299,6 +299,7 @@ BEGIN
     IDS_CONF_RESTORE       "Restore this image?"
     IDS_CONF_RESTORE_SUB   "Everything on the target is replaced by %s. Cancelling midway leaves the target unusable. This cannot be undone."
     IDS_CONF_BTN_RESTORE   "Restore image"
+    IDS_ELEV_WAITING       "Waiting for the elevated Disk Utility window…"
     IDS_BUS_BASE + 0      "Unknown"
     IDS_BUS_BASE + 1      "SCSI"
     IDS_BUS_BASE + 2      "ATAPI"

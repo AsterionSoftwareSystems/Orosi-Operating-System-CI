@@ -194,6 +194,7 @@ std::wstring JournalAppend(const std::wstring &title, const std::vector<std::wst
 #define IDC_ACTION      500             /* + Cmd: a toolbar action */
 #define WM_DU_VERIFYDONE (WM_APP + 5)   /* wParam: HRESULT, lParam: VerifyJob* */
 #define WM_DU_OPDONE    (WM_APP + 4)    /* wParam: HRESULT, lParam: string id on success */
+#define WM_DU_ELEVATED  (WM_APP + 6)    /* wParam: ERROR_SUCCESS when the elevated copy's window is up */
 
 extern orostor::broker::Client g_broker;
 

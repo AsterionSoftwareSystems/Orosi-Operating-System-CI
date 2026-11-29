@@ -13,5 +13,6 @@ retain_main(
     _In_ INT argc,
     _In_ PWSTR *argv)
 {
-    return EXIT_SUCCESS;
+    /* Not implemented yet: report the VDS error instead of a fake success */
+    return ReportNotSupported();
 }

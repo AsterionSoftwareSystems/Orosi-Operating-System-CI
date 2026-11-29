@@ -13,6 +13,6 @@ break_main(
     _In_ INT argc,
     _In_ PWSTR *argv)
 {
-    ConPuts(StdOut, L"\nTODO: Add code later since Win 7 Home Premium doesn't have this feature.\n");
-    return EXIT_SUCCESS;
+    /* Not implemented yet: report the VDS error instead of a fake success */
+    return ReportNotSupported();
 }

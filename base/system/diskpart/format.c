@@ -108,25 +108,13 @@ format_main(
 //    FMIFS_MEDIA_FLAG MediaType = FMIFS_HARDDISK;
     INT i;
     BOOLEAN Success = FALSE;
+    EXIT_CODE Result = EXIT_SERVICE;
 
 
     if (CurrentVolume == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_VOLUME);
-        return EXIT_SUCCESS;
-    }
-
-    for (i = 1; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NoErr\n", pszSuffix);
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -153,6 +141,7 @@ format_main(
             if ((ulClusterSize == 0) && (errno == ERANGE))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
+                Result = EXIT_CMD_ARG;
                 goto done;
             }
         }
@@ -186,14 +175,10 @@ format_main(
             /* nowait */
             ConPuts(StdOut, L"The NOWAIT option is not supported yet!\n");
         }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
-        }
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -277,6 +262,7 @@ done:
     {
         RefreshVolumeList();
         ConResPrintf(StdOut, IDS_FORMAT_SUCCESS);
+        Result = EXIT_SUCCESS;
     }
     else
         ConResPrintf(StdOut, IDS_FORMAT_FAIL);
@@ -286,5 +272,5 @@ done:
 
     RtlFreeUnicodeString(&usDriveRoot);
 
-    return EXIT_SUCCESS;
+    return Result;
 }

@@ -26,23 +26,13 @@ setid_main(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentPartition == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_PARTITION);
-        return EXIT_SUCCESS;
-    }
-
-    for (i = 1; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NOERR\n");
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-        }
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -53,10 +43,6 @@ setid_main(
             DPRINT("ID : %s\n", pszSuffix);
             pszId = pszSuffix;
         }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
-        }
         else if (_wcsicmp(argv[i], L"override") == 0)
         {
             /* override */
@@ -66,7 +52,7 @@ setid_main(
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -75,7 +61,7 @@ setid_main(
         if (!StringToGUID(&CurrentPartition->Gpt.PartitionType, pszId))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         CurrentDisk->Dirty = TRUE;
@@ -84,7 +70,7 @@ setid_main(
         if (!NT_SUCCESS(Status))
         {
             ConResPuts(StdOut, IDS_SETID_FAIL);
-            return EXIT_SUCCESS;
+            return EXIT_SERVICE;
         }
     }
     else if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)
@@ -95,26 +81,26 @@ setid_main(
         if (length == 0)
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         if (length > 2)
         {
             ConResPuts(StdErr, IDS_SETID_INVALID_FORMAT);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         PartitionType = (UCHAR)wcstoul(pszSuffix, NULL, 16);
         if ((PartitionType == 0) && (errno == ERANGE))
         {
             ConResPuts(StdErr, IDS_SETID_INVALID_FORMAT);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         if (PartitionType == 0x42)
         {
             ConResPuts(StdErr, IDS_SETID_INVALID_TYPE);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         CurrentPartition->Mbr.PartitionType = PartitionType;
@@ -124,7 +110,7 @@ setid_main(
         if (!NT_SUCCESS(Status))
         {
             ConResPuts(StdOut, IDS_SETID_FAIL);
-            return EXIT_SUCCESS;
+            return EXIT_SERVICE;
         }
     }
 

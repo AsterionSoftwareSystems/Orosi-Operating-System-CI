@@ -116,8 +116,10 @@ bool FromWire(const WireKey &in, DiskIdentity &out);
 /* The elevated side. Creates the pipe as server (first instance, local, SD = the caller's
    user SID with a medium integrity label), accepts exactly one client whose PID is callerPid
    and whose image is this process's image, serves until the client or the caller exits or
-   the idle timeout. Returns a process exit code (0 = normal end). */
-int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs);
+   the idle timeout. Returns a process exit code (0 = normal end, 11 = not elevated).
+   diskutil.exe /broker always passes requireElevated; only the in-process protocol tests
+   pass false. */
+int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requireElevated);
 
 class Client
 {

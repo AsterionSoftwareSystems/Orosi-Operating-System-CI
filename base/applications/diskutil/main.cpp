@@ -326,7 +326,7 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE prev, LPWSTR cmd, int show)
             return 2;
         StringCchCopyNW(name, ARRAYSIZE(name), p, sp - p);
         DWORD pid = wcstoul(sp + 1, NULL, 10);
-        return orostor::broker::RunServer(name, pid, orostor::broker::IdleTimeoutMs);
+        return orostor::broker::RunServer(name, pid, orostor::broker::IdleTimeoutMs, true);
     }
 
     typedef BOOL (WINAPI *PSETCTX)(HANDLE);

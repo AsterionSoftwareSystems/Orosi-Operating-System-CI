@@ -103,7 +103,8 @@ static PSECURITY_DESCRIPTOR CallerOnlySd(HANDLE process)
     if (GetTokenInformation(token, TokenUser, buf, sizeof(buf), &len) &&
         ConvertSidToStringSidW(((TOKEN_USER *)buf)->User.Sid, &sid))
     {
-        std::wstring sddl = std::wstring(L"D:P(A;;GA;;;") + sid + L")S:(ML;;NW;;;ME)";
+        /* NETWORK denied first, until kernel32 honours PIPE_REJECT_REMOTE_CLIENTS */
+        std::wstring sddl = std::wstring(L"D:P(D;;GA;;;NU)(A;;GA;;;") + sid + L")S:(ML;;NW;;;ME)";
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, NULL))
             sd = NULL;
         LocalFree(sid);
@@ -206,10 +207,27 @@ static DWORD WaitIo(HANDLE pipe, OVERLAPPED &ov, HANDLE caller, DWORD timeout, D
     return ERROR_SUCCESS;
 }
 
-int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs)
+static bool SelfElevated()
+{
+    HANDLE token;
+    TOKEN_ELEVATION e = {};
+    DWORD size;
+    bool r = false;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        if (GetTokenInformation(token, TokenElevation, &e, sizeof(e), &size))
+            r = e.TokenIsElevated != 0;
+        CloseHandle(token);
+    }
+    return r;
+}
+
+int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requireElevated)
 {
     if (!ValidPipeName(pipeName) || !callerPid)
         return 2;
+    if (requireElevated && !SelfElevated())
+        return 11;      /* a broker that is not elevated has nothing to offer: refuse to serve */
 
     Handle caller(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, callerPid));
     if (!caller.Valid())
@@ -339,7 +357,8 @@ HRESULT Client::Connect(const wchar_t *pipeName, HANDLE serverProcess, DWORD tim
 
     for (;;)
     {
-        /* identification only: these read-only verbs never need to impersonate us */
+        /* identification by default; impersonation only on the separate fallback connection
+           for ImpersonateNamedPipeClient file opens, when that lands (ARCH 3.3) */
         h = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
                         SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
         if (h != INVALID_HANDLE_VALUE)

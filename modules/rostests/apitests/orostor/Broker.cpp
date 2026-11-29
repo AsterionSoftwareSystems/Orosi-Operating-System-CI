@@ -22,7 +22,7 @@ struct ServerArgs
 static DWORD WINAPI ServerThread(LPVOID p)
 {
     ServerArgs *a = (ServerArgs *)p;
-    a->Result = RunServer(a->Name.c_str(), a->Pid, 20000);
+    a->Result = RunServer(a->Name.c_str(), a->Pid, 20000, false);
     return 0;
 }
 
@@ -68,9 +68,11 @@ static void TestNames(void)
     ok(!ValidPipeName(L"Orosi.DiskUtility.0123456789abcdef0123456789abcdef0"), "long\n");
     ok(!ValidPipeName(L"Orosi.DiskUtility.0123456789abcdef0123456789abcde\\"), "path character\n");
 
-    ok_int(RunServer(L"bad", GetCurrentProcessId(), 1000), 2);
-    ok_int(RunServer(n.c_str(), 0, 1000), 2);
-    ok_int(RunServer(n.c_str(), 0xFFFFFFF0, 1000), 3);
+    ok_int(RunServer(L"bad", GetCurrentProcessId(), 1000, false), 2);
+    ok_int(RunServer(n.c_str(), 0, 1000, false), 2);
+    ok_int(RunServer(n.c_str(), 0xFFFFFFF0, 1000, false), 3);
+    if (!IsElevated())
+        ok_int(RunServer(n.c_str(), GetCurrentProcessId(), 1000, true), 11);
 }
 
 static const Disk *FirstDisk(const Snapshot &snap)

@@ -419,10 +419,11 @@ static ActionVM ElevateAction()
     return a;
 }
 
+/* sized so a full toolbar fits a 1024x768 window at 100%; the overflow is for 150% and up */
 static int ButtonWidth(HDC dc, const ActionVM &a)
 {
-    int w = TextWidth(dc, a.Label, g_theme.Small) + Sc(18);
-    return w < Sc(70) ? Sc(70) : w;
+    int w = TextWidth(dc, a.Label, g_theme.Small) + Sc(12);
+    return w < Sc(60) ? Sc(60) : w;
 }
 
 static void ToolbarLayout(HWND hwnd)

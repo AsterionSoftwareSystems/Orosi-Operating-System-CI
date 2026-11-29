@@ -761,9 +761,19 @@ static void Elevate(HWND hwnd)
     DWORD err = GetLastError();
     if (ok && sei.hProcess)
     {
+        /* the elevated copy is up once its message loop idles (its window exists); it runs as
+           another user, so a named event of ours would not be reachable. One that exits or never
+           gets there leaves this window in place. */
+        DWORD idle = WaitForInputIdle(sei.hProcess, 20000), code = 0;
+        bool alive = GetExitCodeProcess(sei.hProcess, &code) && code == STILL_ACTIVE;
         CloseHandle(sei.hProcess);
-        DestroyWindow(hwnd);
-        return;
+        if (idle == 0 && alive)
+        {
+            DestroyWindow(hwnd);
+            return;
+        }
+        err = alive ? ERROR_TIMEOUT : ERROR_PROCESS_ABORTED;
+        ok = FALSE;
     }
     g_model.Note = ElevationFailure(hwnd, HRESULT_FROM_WIN32(ok || !err ? ERROR_CANCELLED : err), true);
     ViewsRefresh();

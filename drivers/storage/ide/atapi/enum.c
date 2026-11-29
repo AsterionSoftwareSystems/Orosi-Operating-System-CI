@@ -106,9 +106,6 @@ AtaPdoFillIdentificationStrings(
 {
     PIDENTIFY_DEVICE_DATA IdentifyData = &DevExt->IdentifyDeviceData;
     PCHAR End;
-    ULONG i;
-    NTSTATUS Status;
-    size_t Remaining;
 
     PAGED_CODE();
 
@@ -157,20 +154,15 @@ AtaPdoFillIdentificationStrings(
         AtaTrimIdString(DevExt->RevisionNumber, End);
     }
 
-    End = DevExt->SerialNumber;
-    Remaining = sizeof(DevExt->SerialNumber);
-
-    /* Format the serial number */
-    for (i = 0; i < sizeof(IdentifyData->SerialNumber); ++i)
+    /* Byte-swapped ATA string without the trailing padding, as Windows reports it */
+    AtaCopyIdStringUnsafe((PUCHAR)DevExt->SerialNumber,
+                          IdentifyData->SerialNumber,
+                          sizeof(IdentifyData->SerialNumber));
+    End = &DevExt->SerialNumber[sizeof(IdentifyData->SerialNumber)];
+    *End = ANSI_NULL;
+    while (End > DevExt->SerialNumber && (End[-1] == ' ' || End[-1] == ANSI_NULL))
     {
-        Status = RtlStringCchPrintfExA(End,
-                                       Remaining,
-                                       &End,
-                                       &Remaining,
-                                       0,
-                                       "%2x",
-                                       IdentifyData->SerialNumber[i]);
-        ASSERT(NT_SUCCESS(Status));
+        *--End = ANSI_NULL;
     }
 
     INFO("FriendlyName: '%s'\n", DevExt->FriendlyName);

@@ -599,15 +599,15 @@ PrintBusType(
     _In_ STORAGE_BUS_TYPE Bustype);
 
 /* mountmgr.h */
-BOOL
+NTSTATUS
 GetAutomountState(
     _Out_ PBOOL State);
 
-BOOL
+NTSTATUS
 SetAutomountState(
     _In_ BOOL bEnable);
 
-BOOL
+NTSTATUS
 ScrubAutomount(VOID);
 
 BOOL

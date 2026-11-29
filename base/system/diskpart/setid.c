@@ -37,25 +37,11 @@ setid_main(
 
     for (i = 1; i < argc; i++)
     {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NOERR\n");
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-        }
-    }
-
-    for (i = 1; i < argc; i++)
-    {
         if (HasPrefix(argv[i], L"id=", &pszSuffix))
         {
             /* id=<Byte>|<GUID> */
             DPRINT("ID : %s\n", pszSuffix);
             pszId = pszSuffix;
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else if (_wcsicmp(argv[i], L"override") == 0)
         {

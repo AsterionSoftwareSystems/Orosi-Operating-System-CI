@@ -301,24 +301,7 @@ DeletePartition(
 
     for (i = 2; i < argc; i++)
     {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NOERR\n");
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
-    }
-
-    for (i = 2; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
-        }
-        else if (_wcsicmp(argv[i], L"override") == 0)
+        if (_wcsicmp(argv[i], L"override") == 0)
         {
             /* override */
             DPRINT("OVERRIDE\n");

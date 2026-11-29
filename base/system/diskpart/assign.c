@@ -31,19 +31,6 @@ assign_main(
 
     for (i = 1; i < argc; i++)
     {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NoErr\n", pszSuffix);
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
-    }
-
-    for (i = 1; i < argc; i++)
-    {
         if (HasPrefix(argv[i], L"letter=", &pszSuffix))
         {
             if (wcslen(pszSuffix) == 1)
@@ -62,10 +49,6 @@ assign_main(
             DPRINT("Mount\n", pszSuffix);
             ConPuts(StdOut, L"The MOUNT option is not supported yet!\n");
             nExclusive++;
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else
         {

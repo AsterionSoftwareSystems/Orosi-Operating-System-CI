@@ -91,8 +91,7 @@ extend_main(
         {
             bFileSystem = TRUE;
         }
-        else if (!HasPrefix(argv[i], L"disk=", NULL) &&
-                 _wcsicmp(argv[i], L"noerr") != 0)
+        else if (!HasPrefix(argv[i], L"disk=", NULL))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
             return EXIT_CMD_ARG;

@@ -37,18 +37,6 @@ remove_main(
 
     for (i = 1; i < argc; i++)
     {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
-    }
-
-    for (i = 1; i < argc; i++)
-    {
         if (HasPrefix(argv[i], L"letter=", &pszSuffix))
         {
             if (wcslen(pszSuffix) == 1)
@@ -76,10 +64,6 @@ remove_main(
         else if (_wcsicmp(argv[i], L"dismount") == 0)
         {
             ConPuts(StdOut, L"The DISMOUNT option is not supported yet!\n");
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else
         {

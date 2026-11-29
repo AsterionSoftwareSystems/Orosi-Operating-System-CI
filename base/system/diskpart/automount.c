@@ -18,24 +18,11 @@ automount_main(
     _In_ PWSTR *argv)
 {
     BOOL bDisable = FALSE, bEnable = FALSE, bScrub = FALSE;
-#if 0
-    BOOL bNoErr = FALSE;
-#endif
     INT i;
-    BOOL Result, State;
+    BOOL State;
+    NTSTATUS Status;
 
     DPRINT("Automount()\n");
-
-    for (i = 1; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
-    }
 
     for (i = 1; i < argc; i++)
     {
@@ -53,10 +40,6 @@ automount_main(
         {
             /* scrub automount */
             bScrub = TRUE;
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else
         {
@@ -78,12 +61,9 @@ automount_main(
     if ((bDisable == FALSE) && (bEnable == FALSE) && (bScrub == FALSE))
     {
         DPRINT("Show automount\n");
-        Result = GetAutomountState(&State);
-        if (Result == FALSE)
-        {
-//            ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SERVICE;
-        }
+        Status = GetAutomountState(&State);
+        if (!NT_SUCCESS(Status))
+            return ReportNtError(Status);
 
         if (State)
             ConResPuts(StdOut, IDS_AUTOMOUNT_ENABLED);
@@ -95,12 +75,9 @@ automount_main(
     if (bDisable)
     {
         DPRINT("Disable automount\n");
-        Result = SetAutomountState(FALSE);
-        if (Result == FALSE)
-        {
-//            ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SERVICE;
-        }
+        Status = SetAutomountState(FALSE);
+        if (!NT_SUCCESS(Status))
+            return ReportNtError(Status);
 
         ConResPuts(StdOut, IDS_AUTOMOUNT_DISABLED);
         ConPuts(StdOut, L"\n");
@@ -109,12 +86,9 @@ automount_main(
     if (bEnable)
     {
         DPRINT("Enable automount\n");
-        Result = SetAutomountState(TRUE);
-        if (Result == FALSE)
-        {
-//            ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SERVICE;
-        }
+        Status = SetAutomountState(TRUE);
+        if (!NT_SUCCESS(Status))
+            return ReportNtError(Status);
 
         ConResPuts(StdOut, IDS_AUTOMOUNT_ENABLED);
         ConPuts(StdOut, L"\n");
@@ -123,12 +97,9 @@ automount_main(
     if (bScrub)
     {
         DPRINT("Scrub automount\n");
-        Result = ScrubAutomount();
-        if (Result == FALSE)
-        {
-//            ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SERVICE;
-        }
+        Status = ScrubAutomount();
+        if (!NT_SUCCESS(Status))
+            return ReportNtError(Status);
 
         ConResPuts(StdOut, IDS_AUTOMOUNT_SCRUBBED);
         ConPuts(StdOut, L"\n");

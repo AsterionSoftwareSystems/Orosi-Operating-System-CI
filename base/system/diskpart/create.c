@@ -106,9 +106,6 @@ CreateEfiPartition(
     PPARTENTRY PartEntry;
     ULONGLONG ullSize = 0ULL;
     ULONGLONG ullSectorCount;
-#if 0
-    BOOL bNoErr = FALSE;
-#endif
     INT i;
     PWSTR pszSuffix = NULL;
     NTSTATUS Status;
@@ -125,19 +122,6 @@ CreateEfiPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_INVALID_STYLE);
         return EXIT_CMD_ARG;
-    }
-
-    for (i = 3; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NoErr\n", pszSuffix);
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
     }
 
     for (i = 3; i < argc; i++)
@@ -167,10 +151,6 @@ CreateEfiPartition(
                 return EXIT_CMD_ARG;
             }
 #endif
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else
         {
@@ -240,7 +220,6 @@ CreateExtendedPartition(
     ULONGLONG ullSectorCount;
 #if 0
     ULONGLONG ullOffset = 0ULL;
-    BOOL bNoErr = FALSE;
 #endif
     INT i;
     PWSTR pszSuffix = NULL;
@@ -280,19 +259,6 @@ CreateExtendedPartition(
 
     for (i = 3; i < argc; i++)
     {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NoErr\n", pszSuffix);
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
-    }
-
-    for (i = 3; i < argc; i++)
-    {
         if (HasPrefix(argv[i], L"size=", &pszSuffix))
         {
             /* size=<N> (MB) */
@@ -327,10 +293,6 @@ CreateExtendedPartition(
 #if 0
             bAlign = TRUE;
 #endif
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else
         {
@@ -453,7 +415,6 @@ CreateLogicalPartition(
     ULONGLONG ullSectorCount;
 #if 0
     ULONGLONG ullOffset = 0ULL;
-    BOOL bNoErr = FALSE;
 #endif
     UCHAR PartitionType = PARTITION_HUGE;
     INT i, length;
@@ -470,19 +431,6 @@ CreateLogicalPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_INVALID_STYLE);
         return EXIT_CMD_ARG;
-    }
-
-    for (i = 3; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NoErr\n", pszSuffix);
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
     }
 
     for (i = 3; i < argc; i++)
@@ -543,10 +491,6 @@ CreateLogicalPartition(
 #if 0
             bAlign = TRUE;
 #endif
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else
         {
@@ -667,9 +611,6 @@ CreateMsrPartition(
     PPARTENTRY PartEntry;
     ULONGLONG ullSize = 0ULL;
     ULONGLONG ullSectorSize;
-#if 0
-    BOOL bNoErr = FALSE;
-#endif
     INT i;
     PWSTR pszSuffix = NULL;
     NTSTATUS Status;
@@ -686,19 +627,6 @@ CreateMsrPartition(
     {
         ConResPuts(StdOut, IDS_CREATE_PARTITION_INVALID_STYLE);
         return EXIT_CMD_ARG;
-    }
-
-    for (i = 3; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NoErr\n", pszSuffix);
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
     }
 
     for (i = 3; i < argc; i++)
@@ -728,10 +656,6 @@ CreateMsrPartition(
                 return EXIT_CMD_ARG;
             }
 #endif
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else
         {
@@ -1005,7 +929,6 @@ CreatePrimaryPartition(
     ULONGLONG ullSize = 0ULL;
 #if 0
     ULONGLONG ullOffset = 0ULL;
-    BOOL bNoErr = FALSE;
 #endif
     INT i;
     PWSTR pszSuffix = NULL;
@@ -1036,19 +959,6 @@ CreatePrimaryPartition(
         CurrentDisk->EndSector.QuadPart = min(CurrentDisk->SectorCount.QuadPart, 0x100000000) - 1;
 
         ScanForUnpartitionedMbrDiskSpace(CurrentDisk);
-    }
-
-    for (i = 3; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NoErr\n", pszSuffix);
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
     }
 
     for (i = 3; i < argc; i++)
@@ -1093,10 +1003,6 @@ CreatePrimaryPartition(
 #if 0
             bAlign = TRUE;
 #endif
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Alread handled above */
         }
         else
         {

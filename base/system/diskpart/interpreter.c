@@ -113,6 +113,20 @@ InterpretCmd(
     PCOMMAND cmdptr1 = NULL;
     PCOMMAND cmdptr2 = NULL;
     PCOMMAND cmdptr3 = NULL;
+    PCOMMAND found;
+    EXIT_CODE Result;
+    BOOL bNoErr = FALSE;
+    int i, j;
+
+    /* NOERR may sit anywhere on the line: take it out here, every command gets it for free */
+    for (i = 0, j = 0; i < argc; i++)
+    {
+        if (_wcsicmp(argv[i], L"noerr") == 0)
+            bNoErr = TRUE;
+        else
+            argv[j++] = argv[i];
+    }
+    argc = j;
 
     /* If no args provided */
     if (argc < 1)
@@ -147,31 +161,23 @@ InterpretCmd(
             cmdptr3 = cmdptr;
     }
 
-    if (cmdptr3 != NULL)
+    found = cmdptr3 ? cmdptr3 : (cmdptr2 ? cmdptr2 : cmdptr1);
+    if (found == NULL)
     {
-        if (cmdptr3->func == NULL)
-            return HelpCommand(cmdptr3);
-        else
-            return cmdptr3->func(argc, argv);
-    }
-    else if (cmdptr2 != NULL)
-    {
-        if (cmdptr2->func == NULL)
-            return HelpCommand(cmdptr2);
-        else
-            return cmdptr2->func(argc, argv);
-    }
-    else if (cmdptr1 != NULL)
-    {
-        if (cmdptr1->func == NULL)
-            return HelpCommand(cmdptr1);
-        else
-            return cmdptr1->func(argc, argv);
+        HelpCommandList();
+        return EXIT_SUCCESS;
     }
 
-    HelpCommandList();
+    if (found->func == NULL)
+        return HelpCommand(found);
 
-    return EXIT_SUCCESS;
+    Result = found->func(argc, argv);
+
+    /* NOERR: the error has been printed, the script goes on (Win11 behaviour) */
+    if (bNoErr && (Result != EXIT_SUCCESS) && (Result != EXIT_EXIT))
+        Result = EXIT_SUCCESS;
+
+    return Result;
 }
 
 

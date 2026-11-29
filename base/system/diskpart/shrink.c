@@ -119,8 +119,7 @@ shrink_main(
         {
             bQueryMax = TRUE;
         }
-        else if (_wcsicmp(argv[i], L"nowait") != 0 &&
-                 _wcsicmp(argv[i], L"noerr") != 0)
+        else if (_wcsicmp(argv[i], L"nowait") != 0)
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
             return EXIT_CMD_ARG;

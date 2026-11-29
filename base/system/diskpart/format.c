@@ -119,19 +119,6 @@ format_main(
 
     for (i = 1; i < argc; i++)
     {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NoErr\n", pszSuffix);
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
-    }
-
-    for (i = 1; i < argc; i++)
-    {
         if (HasPrefix(argv[i], L"fs=", &pszSuffix))
         {
             /* fs=<fs> */
@@ -187,10 +174,6 @@ format_main(
         {
             /* nowait */
             ConPuts(StdOut, L"The NOWAIT option is not supported yet!\n");
-        }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
         }
         else
         {

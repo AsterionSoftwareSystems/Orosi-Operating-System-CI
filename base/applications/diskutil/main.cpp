@@ -748,19 +748,25 @@ static void Elevate(HWND hwnd)
             StringCchPrintfW(params, ARRAYSIZE(params), L"/select %lu", d.Id.Number);
     }
     SHELLEXECUTEINFOW sei = { sizeof(sei) };
-    sei.fMask = SEE_MASK_NOASYNC;
+    sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
     sei.hwnd = hwnd;
     sei.lpVerb = L"runas";
     sei.lpFile = self;
     sei.lpParameters = params;
     sei.nShow = SW_SHOWNORMAL;
-    if (ShellExecuteExW(&sei))
-        DestroyWindow(hwnd);
-    else
+    /* close only when an elevated copy really started: the Orosi Run As dialog returns success
+       with no process when it is cancelled or the logon fails (Pam step 8 R10) */
+    SetLastError(ERROR_SUCCESS);
+    BOOL ok = ShellExecuteExW(&sei);
+    DWORD err = GetLastError();
+    if (ok && sei.hProcess)
     {
-        g_model.Note = ElevationFailure(hwnd, HRESULT_FROM_WIN32(GetLastError()), true);
-        ViewsRefresh();
+        CloseHandle(sei.hProcess);
+        DestroyWindow(hwnd);
+        return;
     }
+    g_model.Note = ElevationFailure(hwnd, HRESULT_FROM_WIN32(ok || !err ? ERROR_CANCELLED : err), true);
+    ViewsRefresh();
 }
 
 /* a greyed menu item says why in the status bar (menus have no tooltips) */
@@ -1042,6 +1048,11 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             else
                 g_model.Note = SUCCEEDED(hr) ? Res(id) : OpError(hr);
             ViewsRefresh();
+            /* the eject outcome is what the user waits for before pulling the device: say it
+               where it cannot be missed (Pam step 8 R6) */
+            if (id == IDS_DONE_EJECT)
+                MessageBoxW(hwnd, g_model.Note.c_str(), Res(IDS_APPTITLE).c_str(),
+                            MB_OK | (SUCCEEDED(hr) ? MB_ICONINFORMATION : MB_ICONWARNING));
             StartRefresh(hwnd);
             return 0;
         }

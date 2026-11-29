@@ -129,6 +129,10 @@ private:
     const orostor::Partition *SelPart() const;
     const orostor::Volume *SelVolume() const;
     std::wstring PartTitle(const orostor::Disk &d, const orostor::Partition &p) const;
+    void RememberSelection();
+    std::wstring WantInstance;              /* the selection the user made, kept across refreshes */
+    ULONGLONG WantOffset = 0;
+    SelKind WantKind = SelKind::None;
 };
 
 int PartColor(const orostor::Disk &d, size_t index);

@@ -251,15 +251,13 @@ static bool ListedInSidebar(const Partition &p)
 
 void AppModel::Replace(Snapshot &snap, std::vector<orostor::Health> &health)
 {
-    /* keep the selection on the same device/region across refreshes */
-    std::wstring instance;
-    ULONGLONG offset = 0;
-    SelKind kind = Sel.Kind;
-
-    if (const Disk *d = SelDisk())
-        instance = d->Id.InstanceId;
-    if (const Partition *p = SelPart())
-        offset = p->Offset;
+    /* keep the selection the user made across refreshes; a snapshot taken while the disk is
+       briefly gone (locks, arrival/removal) falls back without forgetting it (Pam step 7/8) */
+    if (WantInstance.empty())
+        RememberSelection();
+    std::wstring instance = WantInstance;
+    ULONGLONG offset = WantOffset;
+    SelKind kind = WantKind;
 
     std::vector<std::wstring> collapsed;
     for (size_t i = 0; i < Snap.Disks.size() && i < Collapsed.size(); i++)
@@ -305,6 +303,16 @@ void AppModel::Replace(Snapshot &snap, std::vector<orostor::Health> &health)
 void AppModel::Select(const Selection &sel)
 {
     Sel = sel;
+    RememberSelection();
+}
+
+void AppModel::RememberSelection()
+{
+    const Disk *d = SelDisk();
+    const Partition *p = SelPart();
+    WantInstance = d ? d->Id.InstanceId : std::wstring();
+    WantOffset = p ? p->Offset : 0;
+    WantKind = Sel.Kind;
 }
 
 const Disk *AppModel::SelDisk() const

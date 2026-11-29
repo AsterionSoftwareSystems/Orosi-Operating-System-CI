@@ -187,6 +187,25 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply)
             return ERROR_SUCCESS;
         }
     }
+    if (h->Verb == VerbSetLabel || h->Verb == VerbAssignLetter || h->Verb == VerbRemoveLetter)
+    {
+        if (size != sizeof(VolumeRequest))
+            return ERROR_INVALID_DATA;
+        const VolumeRequest *q = (const VolumeRequest *)msg;
+        VolumeTarget t;
+        size_t glen = wcsnlen(q->GuidPath, ARRAYSIZE(q->GuidPath));
+        if (!FromWire(q->Key, t.Disk) || glen == ARRAYSIZE(q->GuidPath) ||
+            wcsnlen(q->Label, ARRAYSIZE(q->Label)) == ARRAYSIZE(q->Label) ||
+            glen < 12 || wcsncmp(q->GuidPath, L"\\\\?\\Volume{", 11) != 0 || q->GuidPath[glen - 1] != L'\\')
+            return ERROR_INVALID_DATA;
+        t.GuidPath = q->GuidPath;
+        t.Offset = q->Offset;
+        HRESULT hr = h->Verb == VerbSetLabel ? orostor::SetLabel(t, q->Label)
+                   : h->Verb == VerbAssignLetter ? orostor::AssignLetter(t, q->Letter)
+                   : orostor::RemoveLetter(t, q->Letter);
+        /* a failure HRESULT travels as is; HRESULT_FROM_WIN32 leaves it unchanged on the client */
+        return SUCCEEDED(hr) ? ERROR_SUCCESS : (DWORD)hr;
+    }
     return ERROR_INVALID_FUNCTION;
 }
 
@@ -486,6 +505,36 @@ HRESULT Client::ReadBench(const Disk &disk, ULONG block, ULONGLONG total, ULONGL
     out.Microseconds = r.Microseconds;
     out.Ios = r.Ios;
     return S_OK;
+}
+
+static HRESULT VolumeCall(Client &c, ULONG verb, const VolumeTarget &t, const std::wstring &label, wchar_t letter)
+{
+    VolumeRequest q = {};
+    Header r = {};
+    if (t.GuidPath.size() >= ARRAYSIZE(q.GuidPath) || label.size() >= ARRAYSIZE(q.Label))
+        return E_INVALIDARG;
+    Fill(q.H, verb, sizeof(q));
+    ToWire(t.Disk, q.Key);
+    StringCchCopyW(q.GuidPath, ARRAYSIZE(q.GuidPath), t.GuidPath.c_str());
+    q.Offset = t.Offset;
+    StringCchCopyW(q.Label, ARRAYSIZE(q.Label), label.c_str());
+    q.Letter = letter;
+    return c.Call(&q, sizeof(q), &r, sizeof(r));
+}
+
+HRESULT Client::SetLabel(const VolumeTarget &target, const std::wstring &label)
+{
+    return VolumeCall(*this, VerbSetLabel, target, label, 0);
+}
+
+HRESULT Client::AssignLetter(const VolumeTarget &target, wchar_t letter)
+{
+    return VolumeCall(*this, VerbAssignLetter, target, std::wstring(), letter);
+}
+
+HRESULT Client::RemoveLetter(const VolumeTarget &target, wchar_t letter)
+{
+    return VolumeCall(*this, VerbRemoveLetter, target, std::wstring(), letter);
 }
 
 } /* namespace broker */

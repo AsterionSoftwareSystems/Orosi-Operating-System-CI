@@ -132,6 +132,40 @@ static void TestSession(void)
             skip("no disk to query\n");
         }
 
+        /* change verbs: only refusals here, nothing on disk changes */
+        for (size_t di = 0; di < snap.Disks.size(); di++)
+        {
+            for (const Partition &p : snap.Disks[di].Parts)
+            {
+                if (p.Volume < 0 || !(snap.Volumes[p.Volume].Roles & RoleBoot))
+                    continue;
+                const Volume &v = snap.Volumes[p.Volume];
+                VolumeTarget boot;
+                boot.Disk = snap.Disks[di].Id;
+                boot.GuidPath = v.GuidPath;
+                boot.Offset = p.Offset;
+                wchar_t letter = 0;
+                for (const std::wstring &m : v.MountPoints)
+                    if (m.size() == 3 && m[1] == L':')
+                        letter = m[0];
+
+                ok_hex(c.AssignLetter(boot, L'1'), HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE));
+                ok_hex(c.AssignLetter(boot, L'Q'), ORO_E_PROTECTED);
+                if (letter)
+                    ok_hex(c.RemoveLetter(boot, letter), ORO_E_PROTECTED);
+                ok_hex(c.SetLabel(boot, std::wstring(40, L'x')), HRESULT_FROM_WIN32(ERROR_LABEL_TOO_LONG));
+                ok_hex(orostor::AssignLetter(boot, L'Q'), ORO_E_PROTECTED);
+
+                VolumeTarget stale = boot;
+                stale.Offset += 4096;
+                ok_hex(c.SetLabel(stale, L"x"), HRESULT_FROM_WIN32(ERROR_DEV_NOT_EXIST));
+                stale = boot;
+                stale.Disk.Serial += L"x";
+                ok_hex(c.RemoveLetter(stale, letter ? letter : L'C'), HRESULT_FROM_WIN32(ERROR_DEV_NOT_EXIST));
+
+            }
+        }
+
         Header q = { Magic, Version, 77, sizeof(Header), 0 };
         Header r = {};
         ok_hex(c.Call(&q, sizeof(q), &r, sizeof(r)), HRESULT_FROM_WIN32(ERROR_INVALID_FUNCTION));

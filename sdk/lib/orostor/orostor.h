@@ -171,6 +171,29 @@ struct Snapshot
 
 HRESULT Enumerate(Snapshot &out);
 
+/* Change verbs re-identify only their target: the one disk (by instance id, checked with
+   SameDevice) and the volumes on it, with roles. ERROR_DEV_NOT_EXIST when it changed. */
+HRESULT EnumerateTarget(const DiskIdentity &id, Snapshot &out);
+
+/* The change happened but the read-back does not show it: never reported as success */
+#define ORO_E_NOT_CONFIRMED MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0201)
+/* Refused: the volume has a protected role (boot, system, page file, recovery, unknown) */
+#define ORO_E_PROTECTED     MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0202)
+
+/* A volume as the client saw it */
+struct VolumeTarget
+{
+    DiskIdentity Disk;
+    std::wstring GuidPath;
+    ULONGLONG Offset = 0;       /* its partition's offset on Disk */
+};
+
+/* Non-destructive changes (ARCH 3.4: no broker confirmation window). Each re-identifies the
+   target, checks it, acts, and reads the result back. */
+HRESULT SetLabel(const VolumeTarget &target, const std::wstring &label);
+HRESULT AssignLetter(const VolumeTarget &target, wchar_t letter);   /* refused on protected volumes */
+HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused on protected volumes */
+
 /* Disk-level protection: a protected PartKind (ESP, MSR, recovery) or a volume with a
    protected role anywhere on the disk, including volumes that only extend onto it */
 bool DiskHasProtected(const Snapshot &snap, size_t disk);

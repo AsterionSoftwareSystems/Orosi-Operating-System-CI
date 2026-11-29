@@ -258,7 +258,7 @@ static void ReadLayout(HANDLE h, HANDLE readHandle, Disk &d)
     AddFreeRegions(d.Parts, d.UsableStart, d.UsableEnd, MiB);
 }
 
-static void ReadInterfaces(const GUID &iface, bool optical, Snapshot &snap)
+static void ReadInterfaces(const GUID &iface, bool optical, Snapshot &snap, const std::wstring *onlyInstance = nullptr)
 {
     HDEVINFO set = SetupDiGetClassDevsW(&iface, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
 
@@ -294,6 +294,8 @@ static void ReadInterfaces(const GUID &iface, bool optical, Snapshot &snap)
         d.Id.InterfacePath = detail->DevicePath;
         if (SetupDiGetDeviceInstanceIdW(set, &dev, text, ARRAYSIZE(text), NULL))
             d.Id.InstanceId = text;
+        if (onlyInstance && _wcsicmp(d.Id.InstanceId.c_str(), onlyInstance->c_str()) != 0)
+            continue;
         if (SetupDiGetDeviceRegistryPropertyW(set, &dev, SPDRP_FRIENDLYNAME, NULL, (PBYTE)text, sizeof(text) - sizeof(WCHAR), NULL) ||
             SetupDiGetDeviceRegistryPropertyW(set, &dev, SPDRP_DEVICEDESC, NULL, (PBYTE)text, sizeof(text) - sizeof(WCHAR), NULL))
         {
@@ -345,7 +347,8 @@ static std::wstring VolumeOfPath(const wchar_t *path)
     return volume;
 }
 
-static void ReadVolume(const wchar_t *name, Snapshot &snap)
+/* onlyDisk >= 0: keep only volumes on that disk, plus any whose extents cannot be read */
+static void ReadVolume(const wchar_t *name, Snapshot &snap, LONG onlyDisk = -1)
 {
     Volume v;
     std::wstring device(name);
@@ -367,6 +370,15 @@ static void ReadVolume(const wchar_t *name, Snapshot &snap)
                 v.Extents.push_back({ x->Extents[i].DiskNumber, (ULONGLONG)x->Extents[i].StartingOffset.QuadPart,
                                       (ULONGLONG)x->Extents[i].ExtentLength.QuadPart });
             v.ExtentsKnown = true;
+            if (onlyDisk >= 0)
+            {
+                bool on = false;
+                for (const Extent &x : v.Extents)
+                    if (x.Disk == (ULONG)onlyDisk)
+                        on = true;
+                if (!on)
+                    return;
+            }
         }
         else
         {
@@ -375,6 +387,8 @@ static void ReadVolume(const wchar_t *name, Snapshot &snap)
             if (DeviceIoControl(h.Get(), IOCTL_STORAGE_GET_DEVICE_NUMBER, NULL, 0, &number, sizeof(number), &returned, NULL) &&
                 number.DeviceType == FILE_DEVICE_CD_ROM)
             {
+                if (onlyDisk >= 0)
+                    return;     /* an optical volume is never on the target disk */
                 v.OpticalDisk = snap.FindDisk(number.DeviceNumber, true);
                 v.ExtentsKnown = v.OpticalDisk >= 0;
             }
@@ -502,7 +516,7 @@ static bool QueryPageFiles(std::vector<std::wstring> &names)
 }
 
 /* The volume GUID path a paging-file name lives on, or empty when it cannot be resolved */
-static std::wstring PageFileVolume(const std::wstring &nt, const Snapshot &snap)
+static std::wstring PageFileVolume(const std::wstring &nt)
 {
     PathKind kind;
     std::wstring key;
@@ -519,10 +533,21 @@ static std::wstring PageFileVolume(const std::wstring &nt, const Snapshot &snap)
         case PathKind::VolumeGuid:
             return L"\\\\?\\" + key + L"\\";
         case PathKind::NtDevice:
-            for (const Volume &v : snap.Volumes)
-                if (_wcsicmp(DeviceNameOfVolume(v.GuidPath).c_str(), key.c_str()) == 0)
-                    return v.GuidPath;
-            return std::wstring();
+        {
+            /* every volume, not only the snapshot's: a targeted snapshot holds one disk */
+            WCHAR name[MAX_PATH];
+            std::wstring found;
+            HANDLE find = FindFirstVolumeW(name, ARRAYSIZE(name));
+            if (find == INVALID_HANDLE_VALUE)
+                return std::wstring();
+            do
+            {
+                if (_wcsicmp(DeviceNameOfVolume(name).c_str(), key.c_str()) == 0)
+                    found = name;
+            } while (found.empty() && FindNextVolumeW(find, name, ARRAYSIZE(name)));
+            FindVolumeClose(find);
+            return found;
+        }
     }
     return std::wstring();
 }
@@ -565,7 +590,7 @@ static void AssignRoles(Snapshot &snap)
     }
     for (const std::wstring &n : pageNames)
     {
-        std::wstring v = PageFileVolume(n, snap);
+        std::wstring v = PageFileVolume(n);
         if (v.empty())
         {
             unknownAll = true;
@@ -634,6 +659,37 @@ static int ClassOrder(const Disk &d)
     return (int)d.Class;
 }
 
+static void Link(Snapshot &snap)
+{
+    for (size_t vi = 0; vi < snap.Volumes.size(); vi++)
+    {
+        for (const Extent &x : snap.Volumes[vi].Extents)
+        {
+            int di = snap.FindDisk(x.Disk, false);
+            if (di < 0)
+                continue;
+            for (Partition &p : snap.Disks[di].Parts)
+                if (p.Kind != PartKind::Free && p.Offset == x.Offset)
+                    p.Volume = (int)vi;
+        }
+    }
+}
+
+static void ReadVolumes(Snapshot &snap, LONG onlyDisk)
+{
+    WCHAR name[MAX_PATH];
+    HANDLE find = FindFirstVolumeW(name, ARRAYSIZE(name));
+    if (find == INVALID_HANDLE_VALUE)
+    {
+        snap.Issues.push_back({ L"volumes", L"FindFirstVolumeW", GetLastError() });
+        return;
+    }
+    do
+        ReadVolume(name, snap, onlyDisk);
+    while (FindNextVolumeW(find, name, ARRAYSIZE(name)));
+    FindVolumeClose(find);
+}
+
 HRESULT Enumerate(Snapshot &out)
 {
     Snapshot snap;
@@ -647,34 +703,24 @@ HRESULT Enumerate(Snapshot &out)
         return a.Id.Number < b.Id.Number;
     });
 
-    WCHAR name[MAX_PATH];
-    HANDLE find = FindFirstVolumeW(name, ARRAYSIZE(name));
-    if (find != INVALID_HANDLE_VALUE)
-    {
-        do
-            ReadVolume(name, snap);
-        while (FindNextVolumeW(find, name, ARRAYSIZE(name)));
-        FindVolumeClose(find);
-    }
-    else
-    {
-        snap.Issues.push_back({ L"volumes", L"FindFirstVolumeW", GetLastError() });
-    }
-
-    for (size_t vi = 0; vi < snap.Volumes.size(); vi++)
-    {
-        for (const Extent &x : snap.Volumes[vi].Extents)
-        {
-            int di = snap.FindDisk(x.Disk, false);
-            if (di < 0)
-                continue;
-            for (Partition &p : snap.Disks[di].Parts)
-                if (p.Kind != PartKind::Free && p.Offset == x.Offset)
-                    p.Volume = (int)vi;
-        }
-    }
+    ReadVolumes(snap, -1);
+    Link(snap);
     AssignRoles(snap);
 
+    out = std::move(snap);
+    return S_OK;
+}
+
+HRESULT EnumerateTarget(const DiskIdentity &id, Snapshot &out)
+{
+    Snapshot snap;
+
+    ReadInterfaces(IfDisk, false, snap, &id.InstanceId);
+    if (snap.Disks.size() != 1 || !SameDevice(snap.Disks[0].Id, id))
+        return HRESULT_FROM_WIN32(ERROR_DEV_NOT_EXIST);
+    ReadVolumes(snap, (LONG)snap.Disks[0].Id.Number);
+    Link(snap);
+    AssignRoles(snap);
     out = std::move(snap);
     return S_OK;
 }

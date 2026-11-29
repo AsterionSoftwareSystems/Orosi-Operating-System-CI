@@ -43,6 +43,9 @@ enum Verb : ULONG
     VerbHello = 1,
     VerbQuerySmart = 2,     /* read-only, no confirmation (ARCH 3.1) */
     VerbReadBench = 3,      /* read-only, no confirmation; returns timings only */
+    VerbSetLabel = 10,      /* non-destructive changes: no confirmation window (ARCH 3.4) */
+    VerbAssignLetter = 11,
+    VerbRemoveLetter = 12,
 };
 
 #pragma pack(push, 8)
@@ -97,6 +100,16 @@ struct BenchRequest
     ULONGLONG Offset;
 };
 
+struct VolumeRequest
+{
+    Header H;
+    WireKey Key;
+    WCHAR GuidPath[64];
+    ULONGLONG Offset;
+    WCHAR Label[34];
+    WCHAR Letter;
+};
+
 struct BenchReply
 {
     Header H;
@@ -139,6 +152,9 @@ public:
     HRESULT Hello(DWORD &brokerPid);
     HRESULT QuerySmart(const Disk &disk, Field<AtaSmart> &out);
     HRESULT ReadBench(const Disk &disk, ULONG block, ULONGLONG total, ULONGLONG offset, BenchResult &out);
+    HRESULT SetLabel(const VolumeTarget &target, const std::wstring &label);
+    HRESULT AssignLetter(const VolumeTarget &target, wchar_t letter);
+    HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);
 
     /* Raw message exchange; exposed for protocol tests */
     HRESULT Call(const void *request, DWORD requestSize, void *reply, DWORD replySize);

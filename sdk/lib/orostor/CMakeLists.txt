@@ -5,6 +5,7 @@ list(APPEND SOURCE
     catalog.cpp
     health.cpp
     layout.cpp
+    volops.cpp
     watcher.cpp
     orobroker.h
     orostor.h

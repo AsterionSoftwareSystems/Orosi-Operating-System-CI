@@ -854,6 +854,7 @@ static void StartBroker(HWND hwnd)
         sei.lpFile = self;
         sei.lpParameters = params;
         sei.nShow = SW_HIDE;
+        SetLastError(ERROR_SUCCESS);    /* no stale code when Run As fails without one */
         if (!ShellExecuteExW(&sei) || !sei.hProcess)
             hr = HRESULT_FROM_WIN32(GetLastError() ? GetLastError() : ERROR_CANCELLED);
         else

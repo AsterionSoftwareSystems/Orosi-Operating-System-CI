@@ -12,6 +12,7 @@ set(BOOTLOADER_LOAD_OPTIONS "KDWATCHDOG=0" CACHE STRING "Extra kernel load optio
 # A medium the system cannot write to, such as a RAM disk on a machine with no
 # storage driver, keeps no log file; those boards ask for the screen instead.
 set(BOOTLOADER_DEBUG_PORT "FILE" CACHE STRING "Where the kernel debugger writes: FILE, SCREEN, NET or COMn")
+option(BOOTLOADER_KD_HOST "Enable the kernel debugger of a KD protocol kernel in the default entry; needs a host debugger on the port" OFF)
 if(BOOTLOADER_KERNEL STREQUAL "ntkrnlmp.exe")
     set(BOOTLOADER_KERNEL "ntoskrnl.exe" CACHE STRING "Kernel image of the default entry" FORCE)
 endif()
@@ -100,7 +101,9 @@ else()
     set(BCD_DISPLAY_MENU 00)
 endif()
 
-if(BOOTLOADER_KERNEL_DEBUG OR DBG)
+# A KD protocol kernel (_WINKD_, the MSVC debug builds) waits for a host
+# debugger on the port and never gets past KD init without one.
+if((BOOTLOADER_KERNEL_DEBUG OR DBG) AND (NOT _WINKD_ OR BOOTLOADER_KD_HOST))
     set(BCD_DEBUG 01)
 else()
     set(BCD_DEBUG 00)

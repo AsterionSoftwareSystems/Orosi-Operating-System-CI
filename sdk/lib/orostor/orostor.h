@@ -202,11 +202,12 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 #define ORO_E_PARTIAL_LETTER MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0206)  /* created + formatted, letter not assigned */
 #define ORO_E_PARTIAL_MOUNTS MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0207)  /* not deleted; mount points not all restored */
 #define ORO_E_VOLUME_PENDING MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0208)  /* partition created, volume not visible yet */
+#define ORO_E_PARTIAL_ERASE  MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0209)  /* disk erased, the new volume failed */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);
 
-enum class ChangeKind : ULONG { DeletePartition = 1, CreateVolume = 2, FormatVolume = 3 };
+enum class ChangeKind : ULONG { DeletePartition = 1, CreateVolume = 2, FormatVolume = 3, EraseDisk = 4, InitializeDisk = 5 };
 
 struct ChangeRequest
 {
@@ -219,6 +220,7 @@ struct ChangeRequest
     std::wstring Label;
     wchar_t Letter = 0;         /* CreateVolume: letter to assign, 0 = none */
     bool Quick = true;
+    PARTITION_STYLE Style = PARTITION_STYLE_GPT;    /* EraseDisk / InitializeDisk: the new table */
 };
 
 struct ProposalRegion
@@ -242,8 +244,9 @@ struct Proposal
    window), and describes the change. */
 HRESULT ProposeChange(const ChangeRequest &request, Proposal &out);
 /* Re-validates and performs the change, then reads it back. Never call without a fresh
-   confirmation of the same request. */
-HRESULT ExecuteChange(const ChangeRequest &request);
+   confirmation of the same request. EraseDisk / InitializeDisk give the disk a new GPT GUID or
+   MBR signature: the new identity comes back in rekeyed (Dwight S4). */
+HRESULT ExecuteChange(const ChangeRequest &request, DiskIdentity *rekeyed = nullptr);
 
 /* ---- First Aid: verify (read-only) ---- */
 

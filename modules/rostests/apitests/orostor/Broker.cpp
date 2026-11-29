@@ -202,6 +202,25 @@ static void TestSession(void)
             const Disk &dd = snap.Disks[di];
             if (dd.IsOptical || !dd.LayoutRead.Ok())
                 continue;
+            {
+                /* whole-disk verbs: a protected disk is refused before the window, an
+                   initialized disk cannot be initialized again */
+                ChangeRequest e;
+                e.Disk = dd.Id;
+                e.Revision = LayoutRevision(dd);
+                e.Kind = ChangeKind::EraseDisk;
+                LONG before = s_confirmCalls;
+                if (DiskHasProtected(snap, di))
+                {
+                    ok_hex(c.Change(e), ORO_E_PROTECTED);
+                    ok(s_confirmCalls == before, "the window was asked to erase a protected disk\n");
+                }
+                if (dd.Id.Style != PARTITION_STYLE_RAW)
+                {
+                    e.Kind = ChangeKind::InitializeDisk;
+                    ok_hex(c.Change(e), HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED));
+                }
+            }
             for (const Partition &p : dd.Parts)
             {
                 ChangeRequest r;

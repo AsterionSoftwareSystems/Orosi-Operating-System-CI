@@ -130,6 +130,14 @@ struct ChangeWire
     WCHAR Label[34];
     WCHAR Letter;
     BOOLEAN Quick;
+    ULONG Style;        /* EraseDisk / InitializeDisk */
+};
+
+struct ChangeReply
+{
+    Header H;
+    ULONG Rekeyed;      /* erase / initialize: the disk's new identity */
+    WireKey NewKey;
 };
 
 struct VerifyReply
@@ -196,7 +204,7 @@ public:
     HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);
     HRESULT ChangeLetter(const VolumeTarget &target, wchar_t oldLetter, wchar_t newLetter);
     /* blocks until the user answered the broker's window and the change ran */
-    HRESULT Change(const ChangeRequest &request);
+    HRESULT Change(const ChangeRequest &request, DiskIdentity *rekeyed = nullptr);
     HRESULT Verify(const VolumeTarget &target, VerifyResult &out);
 
     /* Raw message exchange; exposed for protocol tests */

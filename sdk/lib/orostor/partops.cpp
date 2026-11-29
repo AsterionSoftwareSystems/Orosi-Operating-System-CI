@@ -88,6 +88,9 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
 
     switch (r.Kind)
     {
+        case ChangeKind::EraseDisk:
+        case ChangeKind::InitializeDisk:
+            return E_INVALIDARG;    /* disk-level kinds go through CheckDisk */
         case ChangeKind::DeletePartition:
             if (p.Kind == PartKind::Extended || p.Kind == PartKind::LdmData || p.Kind == PartKind::LdmMetadata)
                 return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
@@ -130,8 +133,183 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
     return S_OK;
 }
 
+static void FillDevice(const Disk &d, Proposal &out);
+static HANDLE OpenDiskRw(const Disk &d);
+static HRESULT LockVolume(const Volume &v, Handle &out);
+
+static bool DiskKind(ChangeKind k)
+{
+    return k == ChangeKind::EraseDisk || k == ChangeKind::InitializeDisk;
+}
+
+/* Erase / initialize: the whole disk is the target */
+static HRESULT CheckDisk(const ChangeRequest &r, Snapshot &snap)
+{
+    HRESULT hr = EnumerateTarget(r.Disk, snap);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    if (d.IsOptical || !d.Id.Size || !d.LayoutRead.Ok())
+        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    if (LayoutRevision(d) != r.Revision)
+        return ORO_E_CHANGED;
+    if (d.Writable.Ok() && !d.Writable.Value)
+        return HRESULT_FROM_WIN32(ERROR_WRITE_PROTECT);
+    if (r.Style != PARTITION_STYLE_GPT && r.Style != PARTITION_STYLE_MBR)
+        return E_INVALIDARG;
+    if (r.Kind == ChangeKind::InitializeDisk && d.Id.Style != PARTITION_STYLE_RAW)
+        return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);
+    /* protected partitions or roles, including unknown ones, anywhere on the disk */
+    if (DiskHasProtected(snap, 0))
+        return ORO_E_PROTECTED;
+    if (r.Kind == ChangeKind::EraseDisk && !r.FileSystem.empty() &&
+        ((_wcsicmp(r.FileSystem.c_str(), L"NTFS") != 0 && _wcsicmp(r.FileSystem.c_str(), L"FAT32") != 0) || r.Label.size() > 32))
+        return E_INVALIDARG;
+    return S_OK;
+}
+
+static HRESULT ProposeDisk(const ChangeRequest &r, Proposal &out)
+{
+    Snapshot snap;
+    HRESULT hr = CheckDisk(r, snap);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    out = Proposal();
+    FillDevice(d, out);
+    for (size_t i = 0; i < d.Parts.size(); i++)
+        if (d.Parts[i].Kind != PartKind::Extended)
+            out.Regions.push_back({ d.Parts[i].Length, Slot(d, i), d.Parts[i].Kind != PartKind::Free });
+    if (out.Regions.empty())
+        out.Regions.push_back({ d.Id.Size, -1, true });
+    out.AffectedBytes = d.Id.Size;
+    for (const Volume &v : snap.Volumes)
+    {
+        std::wstring lost = v.Label.empty() ? std::wstring(L"(no label)") : v.Label;
+        for (const std::wstring &m : v.MountPoints)
+            lost += L" " + m;
+        out.Lost.push_back(lost);
+    }
+    return S_OK;
+}
+
+/* A new random MBR signature no other disk uses (the legacy app derived it from the tick count) */
+static ULONG NewSignature(ULONG self)
+{
+    Snapshot all;
+    Enumerate(all);
+    for (int attempt = 0; attempt < 16; attempt++)
+    {
+        GUID g;
+        CoCreateGuid(&g);
+        ULONG sig = g.Data1 ^ (g.Data2 << 16) ^ g.Data3;
+        bool taken = sig == 0;
+        for (const Disk &o : all.Disks)
+            if (o.Id.Number != self && o.Id.Style == PARTITION_STYLE_MBR && o.Id.MbrSignature == sig)
+                taken = true;
+        if (!taken)
+            return sig;
+    }
+    return 0;
+}
+
+static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
+{
+    Snapshot snap;
+    HRESULT hr = CheckDisk(r, snap);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+
+    /* every volume on the disk locked and dismounted first; any in use stops everything */
+    std::vector<Handle *> locks;
+    auto unlock = [&locks]() { for (Handle *h : locks) delete h; locks.clear(); };
+    for (const Volume &v : snap.Volumes)
+    {
+        Handle *h = new Handle;
+        hr = LockVolume(v, *h);
+        if (FAILED(hr))
+        {
+            delete h;
+            unlock();
+            return hr;
+        }
+        locks.push_back(h);
+    }
+    for (const Volume &v : snap.Volumes)
+        for (const std::wstring &m : v.MountPoints)
+            DeleteVolumeMountPointW(m.c_str());
+
+    Handle disk(OpenDiskRw(d));
+    if (!disk.Valid())
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+        unlock();
+        return hr;
+    }
+    DWORD returned;
+    CREATE_DISK create = {};
+    create.PartitionStyle = r.Style;
+    if (r.Style == PARTITION_STYLE_GPT)
+    {
+        CoCreateGuid(&create.Gpt.DiskId);
+        create.Gpt.MaxPartitionCount = 128;
+    }
+    else if (!(create.Mbr.Signature = NewSignature(d.Id.Number)))
+    {
+        unlock();
+        return HRESULT_FROM_WIN32(ERROR_DISK_OPERATION_FAILED);
+    }
+    if (d.Id.Style != PARTITION_STYLE_RAW)
+        DeviceIoControl(disk.Get(), IOCTL_DISK_DELETE_DRIVE_LAYOUT, NULL, 0, NULL, 0, &returned, NULL);
+    if (!DeviceIoControl(disk.Get(), IOCTL_DISK_CREATE_DISK, &create, sizeof(create), NULL, 0, &returned, NULL))
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+        unlock();
+        return hr;     /* the old table may be gone: the refresh shows the truth */
+    }
+    DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
+    disk.Close();
+    unlock();
+
+    /* re-key: same device, new table identity; read back through it */
+    DiskIdentity id = d.Id;
+    id.Style = r.Style;
+    id.GptId = r.Style == PARTITION_STYLE_GPT ? create.Gpt.DiskId : GUID();
+    id.MbrSignature = r.Style == PARTITION_STYLE_MBR ? create.Mbr.Signature : 0;
+    Snapshot after;
+    if (FAILED(EnumerateTarget(id, after)))
+        return ORO_E_NOT_CONFIRMED;
+    if (rekeyed)
+        *rekeyed = id;
+    if (r.Kind == ChangeKind::InitializeDisk || r.FileSystem.empty())
+        return S_OK;
+
+    /* Erase with a file system: one volume over the usable space, on the new identity */
+    const Disk &nd = after.Disks[0];
+    for (const Partition &q : nd.Parts)
+    {
+        if (q.Kind != PartKind::Free || q.InExtended)
+            continue;
+        ChangeRequest c;
+        c.Kind = ChangeKind::CreateVolume;
+        c.Disk = id;
+        c.Revision = LayoutRevision(nd);
+        c.Offset = q.Offset;
+        c.Length = q.Length;
+        c.FileSystem = r.FileSystem;
+        c.Label = r.Label;
+        c.Quick = true;
+        hr = ExecuteChange(c, nullptr);
+        return SUCCEEDED(hr) ? S_OK : ORO_E_PARTIAL_ERASE;
+    }
+    return ORO_E_PARTIAL_ERASE;
+}
+
 HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
 {
+    if (DiskKind(r.Kind))
+        return ProposeDisk(r, out);
     Snapshot snap;
     size_t part = 0;
     HRESULT hr = Check(r, snap, part);
@@ -140,6 +318,29 @@ HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
     const Disk &d = snap.Disks[0];
 
     out = Proposal();
+    FillDevice(d, out);
+    for (size_t i = 0; i < d.Parts.size(); i++)
+    {
+        const Partition &q = d.Parts[i];
+        if (q.Kind == PartKind::Extended)
+            continue;
+        out.Regions.push_back({ q.Length, Slot(d, i), i == part });
+    }
+    const Partition &p = d.Parts[part];
+    out.AffectedBytes = r.Kind == ChangeKind::CreateVolume ? r.Length : p.Length;
+    if (p.Volume >= 0)
+    {
+        const Volume &v = snap.Volumes[p.Volume];
+        std::wstring lost = v.Label.empty() ? std::wstring(L"(no label)") : v.Label;
+        for (const std::wstring &m : v.MountPoints)
+            lost += L" " + m;
+        out.Lost.push_back(lost);
+    }
+    return S_OK;
+}
+
+static void FillDevice(const Disk &d, Proposal &out)
+{
     std::wstring name = !d.Vendor.empty() && d.Product.compare(0, d.Vendor.size(), d.Vendor) != 0
                         ? d.Vendor + L" " + d.Product : (d.Product.empty() ? d.FriendlyName : d.Product);
     WCHAR line[256];
@@ -159,24 +360,6 @@ HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
                 out.ConfirmText += suffix;
                 break;
             }
-    for (size_t i = 0; i < d.Parts.size(); i++)
-    {
-        const Partition &q = d.Parts[i];
-        if (q.Kind == PartKind::Extended)
-            continue;
-        out.Regions.push_back({ q.Length, Slot(d, i), i == part });
-    }
-    const Partition &p = d.Parts[part];
-    out.AffectedBytes = r.Kind == ChangeKind::CreateVolume ? r.Length : p.Length;
-    if (p.Volume >= 0)
-    {
-        const Volume &v = snap.Volumes[p.Volume];
-        std::wstring lost = v.Label.empty() ? std::wstring(L"(no label)") : v.Label;
-        for (const std::wstring &m : v.MountPoints)
-            lost += L" " + m;
-        out.Lost.push_back(lost);
-    }
-    return S_OK;
 }
 
 /* ---- execution helpers (handles opened from our own enumeration, ARCH 3.3) ---- */
@@ -410,8 +593,10 @@ static HRESULT FormatRoot(const std::wstring &guidPath, const std::wstring &fs, 
     return hr;
 }
 
-HRESULT ExecuteChange(const ChangeRequest &r)
+HRESULT ExecuteChange(const ChangeRequest &r, DiskIdentity *rekeyed)
 {
+    if (DiskKind(r.Kind))
+        return ExecuteDisk(r, rekeyed);
     Snapshot snap;
     size_t part = 0;
     HRESULT hr = Check(r, snap, part);

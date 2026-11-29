@@ -248,7 +248,7 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
             return ERROR_INVALID_DATA;
         const ChangeWire *q = (const ChangeWire *)msg;
         ChangeRequest r;
-        if (!FromWire(q->Key, r.Disk) || q->Kind < 1 || q->Kind > 3 ||
+        if (!FromWire(q->Key, r.Disk) || q->Kind < 1 || q->Kind > 5 || (q->Style != PARTITION_STYLE_GPT && q->Style != PARTITION_STYLE_MBR) ||
             wcsnlen(q->FileSystem, ARRAYSIZE(q->FileSystem)) == ARRAYSIZE(q->FileSystem) ||
             wcsnlen(q->Label, ARRAYSIZE(q->Label)) == ARRAYSIZE(q->Label))
             return ERROR_INVALID_DATA;
@@ -260,6 +260,7 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
         r.Label = q->Label;
         r.Letter = q->Letter;
         r.Quick = q->Quick != FALSE;
+        r.Style = (PARTITION_STYLE)q->Style;
 
         /* no confirmation callback, no destructive verb (no skip, ARCH 3.5) */
         if (!confirm)
@@ -268,9 +269,23 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
         HRESULT hr = ProposeChange(r, p);
         if (SUCCEEDED(hr) && !confirm(r, p, ctx))
             hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        DiskIdentity rekeyed;
+        bool hasKey = false;
         if (SUCCEEDED(hr))
-            hr = ExecuteChange(r);
-        return SUCCEEDED(hr) ? ERROR_SUCCESS : (DWORD)hr;
+        {
+            hasKey = true;
+            rekeyed.Number = (ULONG)-1;
+            hr = ExecuteChange(r, &rekeyed);
+            hasKey = rekeyed.Number != (ULONG)-1;
+        }
+        if (FAILED(hr))
+            return (DWORD)hr;
+        reply.assign(sizeof(ChangeReply), 0);
+        ChangeReply *cr = (ChangeReply *)reply.data();
+        cr->Rekeyed = hasKey;
+        if (hasKey)
+            ToWire(rekeyed, cr->NewKey);
+        return ERROR_SUCCESS;
     }
     return ERROR_INVALID_FUNCTION;
 }
@@ -651,10 +666,10 @@ HRESULT Client::Verify(const VolumeTarget &t, VerifyResult &out)
     return S_OK;
 }
 
-HRESULT Client::Change(const ChangeRequest &r)
+HRESULT Client::Change(const ChangeRequest &r, DiskIdentity *rekeyed)
 {
     ChangeWire q = {};
-    Header reply = {};
+    ChangeReply reply = {};
     if (r.FileSystem.size() >= ARRAYSIZE(q.FileSystem) || r.Label.size() >= ARRAYSIZE(q.Label))
         return E_INVALIDARG;
     Fill(q.H, VerbChange, sizeof(q));
@@ -667,7 +682,11 @@ HRESULT Client::Change(const ChangeRequest &r)
     StringCchCopyW(q.Label, ARRAYSIZE(q.Label), r.Label.c_str());
     q.Letter = r.Letter;
     q.Quick = r.Quick ? TRUE : FALSE;
-    return Call(&q, sizeof(q), &reply, sizeof(reply));
+    q.Style = (ULONG)r.Style;
+    HRESULT hr = Call(&q, sizeof(q), &reply, sizeof(reply));
+    if (SUCCEEDED(hr) && reply.Rekeyed && rekeyed)
+        FromWire(reply.NewKey, *rekeyed);
+    return hr;
 }
 
 } /* namespace broker */

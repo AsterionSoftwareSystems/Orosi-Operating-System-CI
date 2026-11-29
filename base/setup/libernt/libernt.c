@@ -680,8 +680,14 @@ PrepareAndDoCopyThread(
     EnableSetupCancel(GetParent(hwndDlg), FALSE);
 
     SetActivity(IDS_CONFIG_SYSTEM_PARTITION);
-    if (!InitSystemPartition(pSetupData->PartitionList, InstallPartition, &SystemPartition,
-                             FsVolCallback, NULL))
+    /* An upgrade keeps booting from where the installed copy already boots */
+    SystemPartition = pSetupData->bUpgrade ? FindInstalledSystemPartition(InstallPartition) : NULL;
+    if (SystemPartition)
+    {
+        SystemVolume->NeedsCheck = TRUE;
+    }
+    else if (!InitSystemPartition(pSetupData->PartitionList, InstallPartition, &SystemPartition,
+                                  FsVolCallback, NULL))
     {
         ReportStepFailure(IDS_CONFIG_SYSTEM_PARTITION, (ULONG)STATUS_UNSUCCESSFUL);
         goto Quit;

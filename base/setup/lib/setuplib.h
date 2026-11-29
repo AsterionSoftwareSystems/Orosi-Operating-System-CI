@@ -191,6 +191,11 @@ InitSystemPartition(
     _In_opt_ PFSVOL_CALLBACK FsVolCallback,
     _In_opt_ PVOID Context);
 
+PPARTENTRY
+NTAPI
+FindInstalledSystemPartition(
+    _In_ PPARTENTRY InstallPartition);
+
 /**
  * @brief
  * Defines the class of characters valid for the installation directory.

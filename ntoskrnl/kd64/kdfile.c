@@ -145,7 +145,7 @@ KdPullRemoteFile(
             break;
 
         /* An empty or oversized reply would spin here or overrun FileData */
-        if ((Data.Length == 0) || (Data.Length > FileIo.u.ReadFile.Length))
+        if ((Data.Length == 0) || (Data.Length > Data.MaximumLength))
         {
             Status = STATUS_UNEXPECTED_NETWORK_ERROR;
             break;

@@ -8,6 +8,8 @@
 #include "orostor.h"
 
 #include <algorithm>
+#include <wchar.h>
+#include <ctype.h>
 
 namespace orostor
 {
@@ -29,7 +31,6 @@ Avail AvailFromError(DWORD err)
         case ERROR_NOT_SUPPORTED:
         case ERROR_INVALID_FUNCTION:
         case ERROR_CALL_NOT_IMPLEMENTED:
-        case ERROR_INVALID_PARAMETER:   /* unknown property id / data type */
             return Avail::NotSupported;
         case ERROR_ACCESS_DENIED:
             return Avail::AccessDenied;
@@ -242,6 +243,86 @@ bool ParseSmartAttributes(const BYTE *data, SIZE_T size, AtaSmart &out)
         }
     }
     return true;
+}
+
+bool ParsePageFileName(const std::wstring &nt, PathKind &kind, std::wstring &key)
+{
+    static const wchar_t *dosPrefixes[] = { L"\\?\?\\", L"\\DosDevices\\", L"\\GLOBAL?\?\\" };
+    std::wstring rest;
+
+    for (const wchar_t *prefix : dosPrefixes)
+    {
+        size_t n = wcslen(prefix);
+        if (nt.size() > n && _wcsnicmp(nt.c_str(), prefix, n) == 0)
+        {
+            rest = nt.substr(n);
+            break;
+        }
+    }
+    if (!rest.empty())
+    {
+        if (rest.size() >= 2 && rest[1] == L':' && iswalpha(rest[0]))
+        {
+            kind = PathKind::DriveRoot;
+            key.assign(1, (wchar_t)towupper(rest[0]));
+            key += L':';
+            return true;
+        }
+        if (_wcsnicmp(rest.c_str(), L"Volume{", 7) == 0)
+        {
+            size_t end = rest.find(L'}');
+            if (end == std::wstring::npos)
+                return false;
+            kind = PathKind::VolumeGuid;
+            key = rest.substr(0, end + 1);
+            return true;
+        }
+        return false;
+    }
+    if (_wcsnicmp(nt.c_str(), L"\\Device\\", 8) == 0)
+    {
+        size_t end = nt.find(L'\\', 8);
+        if (end == std::wstring::npos || end == 8)
+            return false;
+        kind = PathKind::NtDevice;
+        key = nt.substr(0, end);
+        return true;
+    }
+    return false;
+}
+
+static bool KindProtected(PartKind k)
+{
+    return k == PartKind::Esp || k == PartKind::Msr || k == PartKind::Recovery;
+}
+
+bool PartIsProtected(const Snapshot &snap, const Partition &part)
+{
+    if (KindProtected(part.Kind))
+        return true;
+    return part.Volume >= 0 && part.Volume < (int)snap.Volumes.size() &&
+           (snap.Volumes[part.Volume].Roles & ProtectedRoles) != 0;
+}
+
+bool DiskHasProtected(const Snapshot &snap, size_t disk)
+{
+    if (disk >= snap.Disks.size())
+        return true;
+    const Disk &d = snap.Disks[disk];
+    for (const Partition &p : d.Parts)
+        if (PartIsProtected(snap, p))
+            return true;
+    if (d.IsOptical)
+        return false;
+    for (const Volume &v : snap.Volumes)
+    {
+        if (!(v.Roles & ProtectedRoles))
+            continue;
+        for (const Extent &x : v.Extents)
+            if (x.Disk == d.Id.Number)
+                return true;
+    }
+    return false;
 }
 
 int Snapshot::FindDisk(ULONG number, bool optical) const

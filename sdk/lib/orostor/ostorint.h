@@ -45,4 +45,11 @@ DWORD Ioctl(HANDLE h, DWORD code, const void *in, DWORD inLen, std::vector<BYTE>
 /* IOCTL_STORAGE_QUERY_PROPERTY standard query for one property id */
 DWORD QueryProperty(HANDLE h, STORAGE_PROPERTY_ID id, std::vector<BYTE> &out);
 
+/* A property query answers INVALID_PARAMETER for a property id or protocol data type the
+   stack does not know: that, and only that, means "not supported" */
+inline DWORD PropertyError(DWORD err)
+{
+    return err == ERROR_INVALID_PARAMETER ? ERROR_NOT_SUPPORTED : (err ? err : ERROR_NOT_SUPPORTED);
+}
+
 } /* namespace orostor */

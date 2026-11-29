@@ -36,8 +36,8 @@ static void ReadTemperature(HANDLE h, Health &out)
         }
         err = ERROR_NOT_SUPPORTED;
     }
-    out.TemperatureC.Fail(err ? err : ERROR_NOT_SUPPORTED, L"StorageDeviceTemperatureProperty");
-    out.TemperatureWarnC.Fail(err ? err : ERROR_NOT_SUPPORTED, L"StorageDeviceTemperatureProperty");
+    out.TemperatureC.Fail(PropertyError(err), L"StorageDeviceTemperatureProperty");
+    out.TemperatureWarnC.Fail(PropertyError(err), L"StorageDeviceTemperatureProperty");
 }
 
 static void ReadPredictFailure(HANDLE h, Health &out)
@@ -70,7 +70,7 @@ static void ReadNvme(HANDLE h, Health &out)
 
     if (!DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, buf.data(), total, buf.data(), total, &returned, NULL))
     {
-        out.Nvme.Fail(GetLastError(), L"StorageDeviceProtocolSpecificProperty (NVMe log 02h)");
+        out.Nvme.Fail(PropertyError(GetLastError()), L"StorageDeviceProtocolSpecificProperty (NVMe log 02h)");
         return;
     }
 

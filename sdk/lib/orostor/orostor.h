@@ -63,10 +63,15 @@ enum VolumeRole : ULONG
 {
     RoleNone     = 0,
     RoleBoot     = 0x01,  /* holds the Windows directory */
-    RoleSystem   = 0x02,  /* ESP, or the active partition of the boot disk on MBR */
-    RolePageFile = 0x04,
+    RoleSystem   = 0x02,  /* Setup\SystemPartition, else the ESP (GPT) / active partition (MBR) of the boot disk */
+    RolePageFile = 0x04,  /* a paging file is open on it (SystemPageFileInformation) */
     RoleRecovery = 0x08,
+    RoleUnknown  = 0x10,  /* a role lookup failed for this volume: treat as protected */
 };
+
+/* A volume with any of these roles is never offered for a destructive change. ESP, MSR and
+   recovery partitions are protected by PartKind as well, with or without a volume. */
+static const ULONG ProtectedRoles = RoleBoot | RoleSystem | RolePageFile | RoleRecovery | RoleUnknown;
 
 /* What identifies a disk across refreshes; re-checked before any write */
 struct DiskIdentity
@@ -135,6 +140,7 @@ struct Volume
     std::wstring GuidPath;          /* \\?\Volume{...}\ */
     std::vector<std::wstring> MountPoints;
     std::vector<Extent> Extents;
+    bool ExtentsKnown = false;      /* extents read, or an optical volume identified */
     Field<bool> Mounted;            /* a file system answered GetVolumeInformation */
     std::wstring Label;
     std::wstring FileSystem;
@@ -164,6 +170,11 @@ struct Snapshot
 };
 
 HRESULT Enumerate(Snapshot &out);
+
+/* Disk-level protection: a protected PartKind (ESP, MSR, recovery) or a volume with a
+   protected role anywhere on the disk, including volumes that only extend onto it */
+bool DiskHasProtected(const Snapshot &snap, size_t disk);
+bool PartIsProtected(const Snapshot &snap, const Partition &part);
 
 struct NvmeHealth
 {
@@ -203,6 +214,11 @@ DeviceClass Classify(STORAGE_BUS_TYPE bus, bool removableMedia, bool hotplug, bo
 void AddFreeRegions(std::vector<Partition> &parts, ULONGLONG usableStart, ULONGLONG usableEnd, ULONGLONG align);
 bool ParseNvmeHealthLog(const BYTE *log, SIZE_T size, NvmeHealth &out);
 bool ParseSmartAttributes(const BYTE *data, SIZE_T size, AtaSmart &out);
+
+/* NT paging-file name -> how to find its volume: a drive root (key "C:"), a volume GUID path
+   (key "Volume{...}") or an NT device (key "\Device\HarddiskVolume2"). False if none applies. */
+enum class PathKind { DriveRoot, VolumeGuid, NtDevice };
+bool ParsePageFileName(const std::wstring &nt, PathKind &kind, std::wstring &key);
 
 /* Device arrival/removal for disks, optical drives and volumes. The callback runs on a
    system thread; coalesce and re-Enumerate there. Letters assigned by Mount Manager raise

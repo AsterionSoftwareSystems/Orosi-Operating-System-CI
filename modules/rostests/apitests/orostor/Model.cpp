@@ -170,6 +170,59 @@ static void TestIdentity(void)
     ok(!SameDevice(a, b), "renumbered\n");
 }
 
+static void TestPageFileNames(void)
+{
+    PathKind kind;
+    std::wstring key;
+
+    ok(ParsePageFileName(L"\\?\?\\C:\\pagefile.sys", kind, key) && kind == PathKind::DriveRoot && key == L"C:",
+       "drive root -> %S\n", key.c_str());
+    ok(ParsePageFileName(L"\\DosDevices\\d:\\swap\\pagefile.sys", kind, key) && kind == PathKind::DriveRoot && key == L"D:",
+       "lower-case letter -> %S\n", key.c_str());
+    ok(ParsePageFileName(L"\\?\?\\Volume{6c1e0000-1111-2222-3333-444455556666}\\pagefile.sys", kind, key) &&
+       kind == PathKind::VolumeGuid && key == L"Volume{6c1e0000-1111-2222-3333-444455556666}", "GUID path -> %S\n", key.c_str());
+    ok(ParsePageFileName(L"\\Device\\HarddiskVolume3\\pagefile.sys", kind, key) && kind == PathKind::NtDevice &&
+       key == L"\\Device\\HarddiskVolume3", "NT device -> %S\n", key.c_str());
+    ok(!ParsePageFileName(L"pagefile.sys", kind, key), "relative name refused\n");
+    ok(!ParsePageFileName(L"\\Device\\", kind, key), "bare device prefix refused\n");
+    ok(!ParsePageFileName(L"\\?\?\\UNC\\server\\share\\pagefile.sys", kind, key), "UNC refused\n");
+}
+
+static void TestProtection(void)
+{
+    Snapshot snap;
+    Volume plain, unknown, page;
+    unknown.Roles = RoleUnknown;
+    page.Roles = RolePageFile;
+    snap.Volumes = { plain, unknown, page };
+
+    Disk withEsp, withUnknown, plainDisk, spanned;
+    withEsp.Id.Number = 0;
+    withEsp.Parts.push_back(Part(PartKind::Esp, 1 * MiB, 100 * MiB));      /* protected by kind, no volume */
+    withEsp.Parts.push_back(Part(PartKind::Data, 101 * MiB, 100 * MiB));
+    withEsp.Parts[1].Volume = 0;
+    withUnknown.Id.Number = 1;
+    withUnknown.Parts.push_back(Part(PartKind::Data, 1 * MiB, 100 * MiB));
+    withUnknown.Parts[0].Volume = 1;
+    plainDisk.Id.Number = 2;
+    plainDisk.Parts.push_back(Part(PartKind::Data, 1 * MiB, 100 * MiB));
+    plainDisk.Parts.push_back(Part(PartKind::Free, 101 * MiB, 10 * MiB));
+    spanned.Id.Number = 3;
+    spanned.Parts.push_back(Part(PartKind::Data, 1 * MiB, 100 * MiB));
+    snap.Volumes[2].Extents.push_back({ 3, 1 * MiB, 100 * MiB });         /* page-file volume reaches disk 3 */
+    snap.Disks = { withEsp, withUnknown, plainDisk, spanned };
+
+    ok(DiskHasProtected(snap, 0), "ESP disk is protected\n");
+    ok(PartIsProtected(snap, snap.Disks[0].Parts[0]), "ESP partition is protected by kind\n");
+    ok(!PartIsProtected(snap, snap.Disks[0].Parts[1]), "plain data partition is not\n");
+    ok(DiskHasProtected(snap, 1), "a RoleUnknown volume protects its disk\n");
+    ok(PartIsProtected(snap, snap.Disks[1].Parts[0]), "RoleUnknown volume's partition is protected\n");
+    ok(!DiskHasProtected(snap, 2), "plain disk is not protected\n");
+    ok(DiskHasProtected(snap, 3), "a protected volume extending onto the disk protects it\n");
+    ok(DiskHasProtected(snap, 9), "out of range: treated as protected\n");
+    ok((ProtectedRoles & RoleUnknown) != 0, "Unknown is a protected role\n");
+}
+
 START_TEST(Model)
 {
     TestKinds();
@@ -178,4 +231,6 @@ START_TEST(Model)
     TestNvmeLog();
     TestSmart();
     TestIdentity();
+    TestPageFileNames();
+    TestProtection();
 }

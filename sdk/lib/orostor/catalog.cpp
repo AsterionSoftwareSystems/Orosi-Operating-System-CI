@@ -111,21 +111,21 @@ static void ReadProperties(HANDLE h, Disk &d)
     }
     else
     {
-        d.PhysicalSector.Fail(err ? err : ERROR_NOT_SUPPORTED, L"StorageAccessAlignmentProperty");
-        d.AlignmentOffset.Fail(err ? err : ERROR_NOT_SUPPORTED, L"StorageAccessAlignmentProperty");
+        d.PhysicalSector.Fail(PropertyError(err), L"StorageAccessAlignmentProperty");
+        d.AlignmentOffset.Fail(PropertyError(err), L"StorageAccessAlignmentProperty");
     }
 
     err = QueryProperty(h, StorageDeviceSeekPenaltyProperty, buf);
     if (err == ERROR_SUCCESS && buf.size() >= sizeof(DEVICE_SEEK_PENALTY_DESCRIPTOR))
         d.SeekPenalty.Set(((const DEVICE_SEEK_PENALTY_DESCRIPTOR *)buf.data())->IncursSeekPenalty != FALSE);
     else
-        d.SeekPenalty.Fail(err ? err : ERROR_NOT_SUPPORTED, L"StorageDeviceSeekPenaltyProperty");
+        d.SeekPenalty.Fail(PropertyError(err), L"StorageDeviceSeekPenaltyProperty");
 
     err = QueryProperty(h, StorageDeviceTrimProperty, buf);
     if (err == ERROR_SUCCESS && buf.size() >= sizeof(DEVICE_TRIM_DESCRIPTOR))
         d.Trim.Set(((const DEVICE_TRIM_DESCRIPTOR *)buf.data())->TrimEnabled != FALSE);
     else
-        d.Trim.Fail(err ? err : ERROR_NOT_SUPPORTED, L"StorageDeviceTrimProperty");
+        d.Trim.Fail(PropertyError(err), L"StorageDeviceTrimProperty");
 
     STORAGE_HOTPLUG_INFO hot = {};
     DWORD returned;
@@ -366,6 +366,7 @@ static void ReadVolume(const wchar_t *name, Snapshot &snap)
                  FIELD_OFFSET(VOLUME_DISK_EXTENTS, Extents) + (i + 1) * sizeof(DISK_EXTENT) <= buf.size(); i++)
                 v.Extents.push_back({ x->Extents[i].DiskNumber, (ULONGLONG)x->Extents[i].StartingOffset.QuadPart,
                                       (ULONGLONG)x->Extents[i].ExtentLength.QuadPart });
+            v.ExtentsKnown = true;
         }
         else
         {
@@ -373,7 +374,10 @@ static void ReadVolume(const wchar_t *name, Snapshot &snap)
             DWORD returned;
             if (DeviceIoControl(h.Get(), IOCTL_STORAGE_GET_DEVICE_NUMBER, NULL, 0, &number, sizeof(number), &returned, NULL) &&
                 number.DeviceType == FILE_DEVICE_CD_ROM)
+            {
                 v.OpticalDisk = snap.FindDisk(number.DeviceNumber, true);
+                v.ExtentsKnown = v.OpticalDisk >= 0;
+            }
             else
                 snap.Issues.push_back({ v.GuidPath, L"IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS", err });
         }
@@ -446,41 +450,131 @@ static std::wstring ReadRegString(HKEY root, const wchar_t *key, const wchar_t *
     return std::wstring(data, size / sizeof(WCHAR));
 }
 
+/* NtQuerySystemInformation(SystemPageFileInformation); not in the user-mode SDK headers */
+struct PageFileRecord
+{
+    ULONG NextEntryOffset;
+    ULONG TotalSize;
+    ULONG TotalInUse;
+    ULONG PeakUsage;
+    USHORT Length;
+    USHORT MaximumLength;
+    PWSTR Buffer;
+};
+
+/* Paging-file names as the kernel reports them; false when the query itself failed */
+static bool QueryPageFiles(std::vector<std::wstring> &names)
+{
+    typedef LONG (NTAPI *PQSI)(ULONG, PVOID, ULONG, PULONG);
+    PQSI query = (PQSI)(void *)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation");
+    const ULONG SystemPageFileInformation = 18;
+    const LONG StatusInfoLengthMismatch = (LONG)0xC0000004;
+    std::vector<BYTE> buf(4096);
+    ULONG need = 0;
+    LONG status = -1;
+
+    if (!query)
+        return false;
+    for (int attempt = 0; attempt < 6; attempt++)
+    {
+        status = query(SystemPageFileInformation, buf.data(), (ULONG)buf.size(), &need);
+        if (status != StatusInfoLengthMismatch)
+            break;
+        buf.assign(need > buf.size() ? need + 256 : buf.size() * 2, 0);
+    }
+    if (status < 0)
+        return false;
+    if (need == 0)
+        return true;    /* no paging file */
+
+    for (ULONG offset = 0; offset + sizeof(PageFileRecord) <= buf.size();)
+    {
+        const PageFileRecord *r = (const PageFileRecord *)(buf.data() + offset);
+        const BYTE *name = (const BYTE *)r->Buffer;
+        if (!name || name < buf.data() || name + r->Length > buf.data() + buf.size())
+            return false;
+        names.push_back(std::wstring((const WCHAR *)name, r->Length / sizeof(WCHAR)));
+        if (!r->NextEntryOffset)
+            break;
+        offset += r->NextEntryOffset;
+    }
+    return true;
+}
+
+/* The volume GUID path a paging-file name lives on, or empty when it cannot be resolved */
+static std::wstring PageFileVolume(const std::wstring &nt, const Snapshot &snap)
+{
+    PathKind kind;
+    std::wstring key;
+    WCHAR volume[64];
+
+    if (!ParsePageFileName(nt, kind, key))
+        return std::wstring();
+    switch (kind)
+    {
+        case PathKind::DriveRoot:
+            if (!GetVolumeNameForVolumeMountPointW((key + L"\\").c_str(), volume, ARRAYSIZE(volume)))
+                return std::wstring();
+            return volume;
+        case PathKind::VolumeGuid:
+            return L"\\\\?\\" + key + L"\\";
+        case PathKind::NtDevice:
+            for (const Volume &v : snap.Volumes)
+                if (_wcsicmp(DeviceNameOfVolume(v.GuidPath).c_str(), key.c_str()) == 0)
+                    return v.GuidPath;
+            return std::wstring();
+    }
+    return std::wstring();
+}
+
 static void AssignRoles(Snapshot &snap)
 {
     WCHAR windir[MAX_PATH];
     std::wstring boot;
     int bootDisk = -1;
+    bool unknownAll = false;
 
+    /* every lookup that fails leaves the affected volumes RoleUnknown, never "no role" */
     if (GetWindowsDirectoryW(windir, ARRAYSIZE(windir)))
         boot = VolumeOfPath(windir);
+    if (boot.empty())
+    {
+        unknownAll = true;
+        snap.Issues.push_back({ L"Windows directory", L"GetVolumeNameForVolumeMountPointW", GetLastError() });
+    }
+
+    std::vector<std::wstring> pageVolumes, pageNames;
+    if (QueryPageFiles(pageNames))
+    {
+        for (const std::wstring &n : pageNames)
+        {
+            std::wstring v = PageFileVolume(n, snap);
+            if (v.empty())
+            {
+                unknownAll = true;
+                snap.Issues.push_back({ n, L"SystemPageFileInformation (volume of the paging file)", ERROR_PATH_NOT_FOUND });
+            }
+            else
+            {
+                pageVolumes.push_back(v);
+            }
+        }
+    }
+    else
+    {
+        unknownAll = true;
+        snap.Issues.push_back({ L"paging files", L"NtQuerySystemInformation(SystemPageFileInformation)", ERROR_NOT_SUPPORTED });
+    }
 
     std::wstring systemDevice = ReadRegString(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", L"SystemPartition", REG_SZ);
-    if (!systemDevice.empty() && systemDevice.back() == 0)
+    while (!systemDevice.empty() && systemDevice.back() == 0)
         systemDevice.pop_back();
-
-    std::wstring pageFiles = ReadRegString(HKEY_LOCAL_MACHINE,
-        L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management", L"ExistingPageFiles", REG_MULTI_SZ);
-    std::vector<std::wstring> pageVolumes;
-    for (size_t pos = 0; pos < pageFiles.size();)
-    {
-        size_t end = pageFiles.find(L'\0', pos);
-        std::wstring entry = pageFiles.substr(pos, end == std::wstring::npos ? std::wstring::npos : end - pos);
-        /* "\??\C:\pagefile.sys" */
-        if (entry.size() >= 6 && entry.compare(0, 4, L"\\??\\") == 0 && entry[5] == L':')
-        {
-            WCHAR root[4] = { entry[4], L':', L'\\', 0 }, volume[64];
-            if (GetVolumeNameForVolumeMountPointW(root, volume, ARRAYSIZE(volume)))
-                pageVolumes.push_back(volume);
-        }
-        if (end == std::wstring::npos)
-            break;
-        pos = end + 1;
-    }
 
     bool systemFromRegistry = false;
     for (Volume &v : snap.Volumes)
     {
+        if (unknownAll)
+            v.Roles |= RoleUnknown;
         if (!boot.empty() && _wcsicmp(v.GuidPath.c_str(), boot.c_str()) == 0)
         {
             v.Roles |= RoleBoot;
@@ -497,20 +591,30 @@ static void AssignRoles(Snapshot &snap)
         }
     }
 
+    std::vector<bool> linked(snap.Volumes.size(), false);
     for (size_t di = 0; di < snap.Disks.size(); di++)
     {
         for (const Partition &p : snap.Disks[di].Parts)
         {
             if (p.Volume < 0)
                 continue;
+            linked[p.Volume] = true;
             Volume &v = snap.Volumes[p.Volume];
             if (p.Kind == PartKind::Recovery)
                 v.Roles |= RoleRecovery;
-            /* Without Setup\SystemPartition: the ESP (GPT) or active partition (MBR) of the boot disk */
             if (!systemFromRegistry && (int)di == bootDisk &&
                 (p.Kind == PartKind::Esp || (snap.Disks[di].Id.Style == PARTITION_STYLE_MBR && p.BootIndicator)))
                 v.Roles |= RoleSystem;
         }
+    }
+    for (size_t vi = 0; vi < snap.Volumes.size(); vi++)
+    {
+        Volume &v = snap.Volumes[vi];
+        if (v.OpticalDisk >= 0)
+            continue;
+        /* extents not read, or no partition matches them: we cannot tell what it holds */
+        if (!v.ExtentsKnown || !linked[vi])
+            v.Roles |= RoleUnknown;
     }
 }
 

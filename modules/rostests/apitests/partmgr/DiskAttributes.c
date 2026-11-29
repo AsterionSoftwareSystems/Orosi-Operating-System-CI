@@ -6,7 +6,7 @@
  */
 
 #include "precomp.h"
-#include <ntdddisk.h>
+#include <winioctl.h>
 
 C_ASSERT(sizeof(GET_DISK_ATTRIBUTES) == 16);
 

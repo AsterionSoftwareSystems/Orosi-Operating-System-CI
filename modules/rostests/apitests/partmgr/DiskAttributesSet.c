@@ -6,7 +6,7 @@
  */
 
 #include "precomp.h"
-#include <ntdddisk.h>
+#include <winioctl.h>
 #include <ntddstor.h>
 
 typedef struct _TEST_DISK_ATTRIBUTES

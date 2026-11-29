@@ -49,6 +49,7 @@ clean_main(
     PPARTENTRY PartEntry;
     PVOLENTRY VolumeEntry;
     BOOL bAll = FALSE;
+    BOOL bDismount;
     PUCHAR SectorsBuffer = NULL;
     ULONG LayoutBufferSize, Size;
     INT i;
@@ -108,9 +109,13 @@ clean_main(
         Entry = RemoveHeadList(&CurrentDisk->PrimaryPartListHead);
         PartEntry = CONTAINING_RECORD(Entry, PARTENTRY, ListEntry);
 
-        /* Dismount the primary partition */
-        if ((PartEntry->Mbr.PartitionType != 0) &&
-            (IsContainerPartition(PartEntry->Mbr.PartitionType) == FALSE))
+        /* Dismount the primary partition; on GPT the MBR type byte is only the union alias of the type GUID */
+        if (CurrentDisk->PartitionStyle == PARTITION_STYLE_GPT)
+            bDismount = PartEntry->IsPartitioned;
+        else
+            bDismount = (PartEntry->Mbr.PartitionType != 0) &&
+                        (IsContainerPartition(PartEntry->Mbr.PartitionType) == FALSE);
+        if (bDismount)
         {
             DismountVolume(PartEntry);
             VolumeEntry = GetVolumeFromPartition(PartEntry);

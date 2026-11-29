@@ -323,8 +323,8 @@ static void process_test(SHELLSTATE *pss)
     // Test 3: Write another one
     ss1.fNoConfirmRecycle = 0;
     SHGetSetSettings(&ss1, SSF_NOCONFIRMRECYCLE, TRUE);
-    ss1.fNoConfirmRecycle = 1;
-    ss1.fDoubleClickInWebView = 1;
+    ss1.fNoConfirmRecycle = -1;
+    ss1.fDoubleClickInWebView = -1;
     SHGetSetSettings(&ss1, SSF_NOCONFIRMRECYCLE | SSF_DOUBLECLICKINWEBVIEW, TRUE);
 
     s_hSubWnd = start_sub();
@@ -359,13 +359,13 @@ static void process_test(SHELLSTATE *pss)
     stop_sub(s_hSubWnd);
 
     // Test 4: Check default state values
-    ss1.fNoConfirmRecycle = 1;
+    ss1.fNoConfirmRecycle = -1;
     ss1.fDoubleClickInWebView = 0;
-    ss1.fDesktopHTML = 1;
-    ss1.fWin95Classic = 1;
+    ss1.fDesktopHTML = -1;
+    ss1.fWin95Classic = -1;
     ss1.fStartPanelOn = 0;
     ss1.fShowCompColor = 0;
-    ss1.fShowAttribCol = 1;
+    ss1.fShowAttribCol = -1;
     ss1.fShowInfoTip = 0;
     SHGetSetSettings(&ss1, MAXDWORD, TRUE);
 
@@ -460,7 +460,7 @@ static void process_test(SHELLSTATE *pss)
     memset(&sub, 0, sizeof(sub));
 
     // Set the field to expected default value
-    sub.ss.fDoubleClickInWebView = 1;
+    sub.ss.fDoubleClickInWebView = -1;
     sub.dwMask = SSF_DOUBLECLICKINWEBVIEW;
     sub.bSet = TRUE;
     SendMessageW(s_hSubWnd, WM_COPYDATA, 0, (LPARAM)&copyData);
@@ -644,7 +644,7 @@ SkipReg:
     SHGetSetSettings(&ss, MAXDWORD, FALSE);
     c2 = dump("SHELLSTATE MAXDWORD", &ss, sizeof(ss));
 
-    ok(c2 >= c1, "Set bytes in MAXDWORD state expected to be greater than %u, was %u\n", c1, c2);
+    ok(c2 >= c1, "Set bytes in MAXDWORD state expected to be greater than %lu, was %lu\n", c1, c2);
 #undef CHECK_REG_FLAG
 
     /* Get the flag settings */
@@ -674,7 +674,7 @@ SkipReg:
     SHGetSettings(&FlagState, MAXDWORD);
     c2 = dump("SHELLFLAGSTATE MAXDWORD", &FlagState, sizeof(FlagState));
 
-    ok(c2 >= c1, "Set bytes in MAXDWORD flags expected to be greater than %u, was %u\n", c1, c2);
+    ok(c2 >= c1, "Set bytes in MAXDWORD flags expected to be greater than %lu, was %lu\n", c1, c2);
 #undef CHECK_FLAG
 #undef SSF_MASK
 

@@ -55,28 +55,27 @@ typedef UCHAR DOT11_HESSID[DOT11_HESSID_LENGTH];
 typedef DOT11_HESSID* PDOT11_HESSID;
 
 #if defined(__midl) || defined(__WIDL__)
-typedef [v1_enum] enum _DOT11_PHY_TYPE {
+#define V1_ENUM [v1_enum]
 #else
-typedef enum _DOT11_PHY_TYPE {
+#define V1_ENUM
 #endif
-    dot11_phy_type_unknown = 0,
-    dot11_phy_type_any = dot11_phy_type_unknown,
-    dot11_phy_type_fhss = 1,
-    dot11_phy_type_dsss = 2,
-    dot11_phy_type_irbaseband = 3,
-    dot11_phy_type_ofdm = 4,
-    dot11_phy_type_hrdsss = 5,
-    dot11_phy_type_erp = 6,
-    dot11_phy_type_ht = 7,
-    dot11_phy_type_vht = 8,
-    dot11_phy_type_dmg = 9,
-    dot11_phy_type_he = 10,
-    dot11_phy_type_eht = 11,
-    dot11_phy_type_IHV_start = 0x80000000,
-    dot11_phy_type_IHV_end = 0xffffffff
-} DOT11_PHY_TYPE;
-typedef DOT11_PHY_TYPE *PDOT11_PHY_TYPE;
-
+typedef V1_ENUM enum _DOT11_PHY_TYPE {
+    dot11_phy_type_unknown,
+    dot11_phy_type_any,
+    dot11_phy_type_fhss,
+    dot11_phy_type_dsss,
+    dot11_phy_type_irbaseband,
+    dot11_phy_type_ofdm,
+    dot11_phy_type_hrdsss,
+    dot11_phy_type_erp,
+    dot11_phy_type_ht,
+    dot11_phy_type_vht,
+    dot11_phy_type_dmg,
+    dot11_phy_type_he,
+    dot11_phy_type_eht,
+    dot11_phy_type_IHV_start,
+    dot11_phy_type_IHV_end
+} DOT11_PHY_TYPE /* HACK: WIDL is broken, *PDOT11_PHY_TYPE */;
 #define AKM_FROM_TYPE(_prefix, _akm) (_prefix + (_akm << 24))
 
 #define RSNA_OUI_PREFIX             0xac0f00
@@ -267,8 +266,11 @@ typedef struct _DOT11_WFD_SESSION_INFO {
      NDIS_PACKET_TYPE_802_11_PROMISCUOUS_CTRL)
 
 #define DOT11_MAX_PDU_SIZE                          2346
-
 #define DOT11_MIN_PDU_SIZE                          (256)
+
+/* DOT11_AUTH_ALGORITHM and DOT11_CIPHER_ALGORITHM are defined in wlantypes.h */
+
+/* Types */
 
 #define DOT11_MAX_NUM_DEFAULT_KEY                   4
 
@@ -1223,6 +1225,8 @@ typedef struct DOT11_BYTE_ARRAY {
         ULONG uTotalNumOfEntries;
         DOT11_AUTH_ALGORITHM AlgorithmIds[1];
     } DOT11_AUTH_ALGORITHM_LIST, * PDOT11_AUTH_ALGORITHM_LIST;
+
+#define DOT11_RATE_SET_MAX_LENGTH 126
 
 #define OID_DOT11_SUPPORTED_UNICAST_ALGORITHM_PAIR  NWF_DEFINE_OID(0x86, NWF_OPERATIONAL_OID, NWF_MANDATORY_OID)
     typedef struct DOT11_AUTH_CIPHER_PAIR_LIST {
@@ -3782,7 +3786,10 @@ typedef struct _DOT11_WFD_ADVERTISED_SERVICE_LIST
 #pragma warning(pop)
 #endif
 
+/* WLAN_RATE_SET is defined in wlanapi.h */
+
 #endif
 #pragma endregion
 
 #endif
+

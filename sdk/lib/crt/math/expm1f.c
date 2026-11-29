@@ -15,6 +15,8 @@
 
 #include "libm.h"
 
+double __cdecl __acrt_report_math_error(int type, char const* name, double arg1, double arg2, double retval, int error);
+
 static const float
 ln2_hi      = 6.9313812256e-01, /* 0x3f317180 */
 ln2_lo      = 9.0580006145e-06, /* 0x3717f7d1 */
@@ -39,9 +41,9 @@ float __cdecl expm1f(float x)
 		if (hx > 0x7f800000)  /* NaN */
 			return u.i == 0xff800000 ? -1 : x;
 		if (sign)
-			return math_error(_UNDERFLOW, "exp", x, 0, -1);
+			return __acrt_report_math_error(_UNDERFLOW, "exp", x, 0, -1, ERANGE);
 		if (hx > 0x42b17217) { /* x > log(FLT_MAX) */
-			return math_error(_OVERFLOW, "exp", x, 0, fp_barrierf(x * FLT_MAX));
+			return __acrt_report_math_error(_OVERFLOW, "exp", x, 0, fp_barrierf(x * FLT_MAX), ERANGE);
 		}
 	}
 

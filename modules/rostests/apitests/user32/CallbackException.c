@@ -197,9 +197,11 @@ START_TEST(CallbackException)
     ExitCode = RunChild("propagate");
     ok(ExitCode == (DWORD)STATUS_FATAL_USER_CALLBACK_EXCEPTION,
        "exception unhandled inside a callback: child exit %#lx, expected STATUS_FATAL_USER_CALLBACK_EXCEPTION\n", ExitCode);
-    /* 2b. whether the process's unhandled exception filter still runs on that path is read off the lab
-       run of this child (exit CHILD_FILTER_RAN if it does); nothing is asserted until it is captured */
+    /* 2b. the process's unhandled exception filter still runs on that path before the process ends
+       (Win11 26100: the child exits with the filter's own CHILD_FILTER_RAN) */
     ExitCode = RunChild("filter");
+    ok(ExitCode == CHILD_FILTER_RAN,
+       "unhandled exception filter in a callback: child exit %#lx, expected CHILD_FILTER_RAN\n", ExitCode);
 
     /* 3. the kernel calls back into a process whose table is NULL: on Win11 the process ends with
        STATUS_FATAL_USER_CALLBACK_EXCEPTION, like any callback exception nothing handled */

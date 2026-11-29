@@ -1458,7 +1458,8 @@ KsRemoveIrpFromCancelableQueue(
         /* Remove cancel routine */
         if (IoSetCancelRoutine(Irp, NULL))
         {
-            if (RemovalOperation == KsAcquireAndRemove)
+            if (RemovalOperation == KsAcquireAndRemove ||
+                RemovalOperation == KsAcquireAndRemoveOnlySingleItem)
             {
                 /* Remove irp from list */
                 RemoveEntryList(CurEntry);
@@ -1488,11 +1489,11 @@ KsRemoveIrpFromCancelableQueue(
             /* Acquire list lock */
             KeAcquireSpinLockAtDpcLevel(SpinLock);
 
-            /* Get first entry */
+            /* The canceled irp may be gone while the lock was dropped, start from the head again */
             if (ListLocation == KsListEntryHead)
-                CurEntry = CurEntry->Flink;
+                CurEntry = QueueHead->Flink;
             else
-                CurEntry = CurEntry->Blink;
+                CurEntry = QueueHead->Blink;
 
             /* Isn't the end of list reached? */
             if (CurEntry != QueueHead)

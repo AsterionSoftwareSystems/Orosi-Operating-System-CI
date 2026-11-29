@@ -12,6 +12,7 @@
 #include <setupapi.h>
 #include <ntddcdrm.h>
 #include <algorithm>
+#include <utility>
 
 namespace orostor
 {
@@ -355,8 +356,8 @@ static void ReadVolume(const wchar_t *name, Snapshot &snap, LONG onlyDisk = -1)
     std::vector<BYTE> buf;
 
     v.GuidPath = name;
-    if (!device.empty() && device.back() == L'\\')
-        device.pop_back();
+    if (!device.empty() && device[device.size() - 1] == L'\\')
+        device.erase(device.size() - 1);
 
     Handle h(OpenDevice(device, 0));
     if (h.Valid())
@@ -603,8 +604,8 @@ static void AssignRoles(Snapshot &snap)
     }
 
     std::wstring systemDevice = ReadRegString(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", L"SystemPartition", REG_SZ);
-    while (!systemDevice.empty() && systemDevice.back() == 0)
-        systemDevice.pop_back();
+    while (!systemDevice.empty() && systemDevice[systemDevice.size() - 1] == 0)
+        systemDevice.erase(systemDevice.size() - 1);
 
     bool systemFromRegistry = false;
     for (Volume &v : snap.Volumes)

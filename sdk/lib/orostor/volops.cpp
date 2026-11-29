@@ -7,6 +7,8 @@
 
 #include "ostorint.h"
 
+#include <wchar.h>
+
 namespace orostor
 {
 

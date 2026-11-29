@@ -195,7 +195,9 @@ static void TestProtection(void)
     unknown.Roles = RoleUnknown;
     page.Roles = RolePageFile;
     plain.ExtentsKnown = unknown.ExtentsKnown = page.ExtentsKnown = true;
-    snap.Volumes = { plain, unknown, page };
+    snap.Volumes.push_back(plain);
+    snap.Volumes.push_back(unknown);
+    snap.Volumes.push_back(page);
 
     Disk withEsp, withUnknown, plainDisk, spanned;
     withEsp.Id.Number = 0;
@@ -211,9 +213,14 @@ static void TestProtection(void)
     spanned.Id.Number = 3;
     spanned.Parts.push_back(Part(PartKind::Data, 1 * MiB, 100 * MiB));
     snap.Volumes[2].Extents.push_back({ 3, 1 * MiB, 100 * MiB });         /* page-file volume reaches disk 3 */
-    for (Disk *d : { &withEsp, &withUnknown, &plainDisk, &spanned })
-        d->LayoutRead.Set(true);
-    snap.Disks = { withEsp, withUnknown, plainDisk, spanned };
+    withEsp.LayoutRead.Set(true);
+    withUnknown.LayoutRead.Set(true);
+    plainDisk.LayoutRead.Set(true);
+    spanned.LayoutRead.Set(true);
+    snap.Disks.push_back(withEsp);
+    snap.Disks.push_back(withUnknown);
+    snap.Disks.push_back(plainDisk);
+    snap.Disks.push_back(spanned);
 
     ok(DiskHasProtected(snap, 0), "ESP disk is protected\n");
     ok(PartIsProtected(snap, snap.Disks[0].Parts[0]), "ESP partition is protected by kind\n");

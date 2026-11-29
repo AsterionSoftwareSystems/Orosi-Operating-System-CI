@@ -10,6 +10,7 @@
 #include <objbase.h>
 #include <gdiplus.h>
 #include <reactos/dwmsettings.h>
+#include <initializer_list>
 
 Theme g_theme;
 

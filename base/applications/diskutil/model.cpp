@@ -8,6 +8,7 @@
 #include "app.h"
 
 #include <stdarg.h>
+#include <utility>
 
 using namespace orostor;
 

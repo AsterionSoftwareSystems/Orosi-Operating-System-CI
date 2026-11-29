@@ -13,6 +13,7 @@
 #include <uxtheme.h>
 #include <dbt.h>
 #include <shellapi.h>
+#include <utility>
 
 #define DU_MAIN_CLASS   L"OrosiDiskUtility"
 #define IDT_COALESCE    1
@@ -295,8 +296,9 @@ static std::wstring OpError(HRESULT hr)
     {
         text = msg;
         LocalFree(msg);
-        while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == L'.'))
-            text.pop_back();
+        while (!text.empty() && (text[text.size() - 1] == L'\n' || text[text.size() - 1] == L'\r' ||
+                                 text[text.size() - 1] == L'.'))
+            text.erase(text.size() - 1);
     }
     else
     {

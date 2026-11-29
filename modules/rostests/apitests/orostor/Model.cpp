@@ -261,6 +261,19 @@ static void TestRevision(void)
     ok(LayoutRevision(d) != r0, "a new disk GUID changes the revision\n");
 }
 
+static void TestSerial(void)
+{
+    std::wstring out;
+    /* the undecoded IDENTIFY form: 40 hex digits of byte-swapped ASCII ("QM00001" padded) */
+    ok(DisplaySerial(L"4d51303030302031202020202020202020202020", out) && out == L"QM00001", "IDENTIFY hex -> '%S'\n", out.c_str());
+    /* real ASCII serials that merely look like hex stay untouched */
+    ok(DisplaySerial(L"1234ABCD", out) && out == L"1234ABCD", "8 hex chars -> '%S'\n", out.c_str());
+    ok(DisplaySerial(L"DEADBEEF00112233", out) && out == L"DEADBEEF00112233", "16 hex chars -> '%S'\n", out.c_str());
+    ok(DisplaySerial(L"  WD-WCC4N1234567  ", out) && out == L"WD-WCC4N1234567", "trimmed -> '%S'\n", out.c_str());
+    ok(!DisplaySerial(L"", out), "empty serial accepted\n");
+    ok(!DisplaySerial(std::wstring(1, (wchar_t)7), out), "control character accepted\n");
+}
+
 START_TEST(Model)
 {
     TestKinds();
@@ -272,4 +285,5 @@ START_TEST(Model)
     TestPageFileNames();
     TestProtection();
     TestRevision();
+    TestSerial();
 }

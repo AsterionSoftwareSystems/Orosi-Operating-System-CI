@@ -369,4 +369,41 @@ int Snapshot::FindDisk(ULONG number, bool optical) const
     return -1;
 }
 
+bool DisplaySerial(const std::wstring &raw, std::wstring &out)
+{
+    std::wstring s = raw;
+    /* only the exact IDENTIFY width: a real ASCII serial such as "1234ABCD" stays as it is */
+    bool hex = s.size() == 40;
+    for (size_t i = 0; hex && i < s.size(); i++)
+        if (!s[i] || !wcschr(L"0123456789abcdefABCDEF", s[i]))
+            hex = false;
+    if (hex)
+    {
+        std::wstring dec;
+        for (size_t i = 0; i + 1 < s.size(); i += 2)
+            dec += (wchar_t)wcstoul(s.substr(i, 2).c_str(), NULL, 16);
+        for (size_t i = 0; i + 1 < dec.size(); i += 2)
+        {
+            wchar_t c = dec[i];
+            dec[i] = dec[i + 1];
+            dec[i + 1] = c;
+        }
+        bool printable = true;
+        for (size_t i = 0; i < dec.size(); i++)
+            if (dec[i] < 0x20 || dec[i] > 0x7E)
+                printable = false;
+        if (printable)
+            s = dec;
+    }
+    while (!s.empty() && (s[0] == L' ' || s[0] == 0))
+        s.erase(0, 1);
+    while (!s.empty() && (s[s.size() - 1] == L' ' || s[s.size() - 1] == 0))
+        s.erase(s.size() - 1);
+    for (size_t i = 0; i < s.size(); i++)
+        if (s[i] < 0x20 || s[i] == 0x7F)
+            return false;
+    out = s;
+    return !s.empty();
+}
+
 } /* namespace orostor */

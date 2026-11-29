@@ -56,6 +56,8 @@ KiInitializeUserApc(
     PUAPC_FRAME ApcFrame;
     PCONTEXT Context;
     EXCEPTION_RECORD ExceptionRecord;
+    BOOLEAN Faulted = FALSE;
+    KIRQL OldIrql;
 
     /* Sanity check, that the trap frame is from user mode */
     ASSERT((TrapFrame->SegCs & MODE_MASK) != KernelMode);
@@ -86,15 +88,26 @@ KiInitializeUserApc(
     }
     _SEH2_EXCEPT(ExceptionRecord = *_SEH2_GetExceptionInformation()->ExceptionRecord, EXCEPTION_EXECUTE_HANDLER)
     {
-        /* Dispatch the exception */
+        Faulted = TRUE;
+    }
+    _SEH2_END;
+
+    if (Faulted)
+    {
+        /* Dispatch at PASSIVE: it may wait on a debug port or terminate the process */
         ExceptionRecord.ExceptionAddress = (PVOID)TrapFrame->Rip;
+        OldIrql = KeGetCurrentIrql();
+        if (OldIrql > PASSIVE_LEVEL) KeLowerIrql(PASSIVE_LEVEL);
         KiDispatchException(&ExceptionRecord,
                             ExceptionFrame,
                             TrapFrame,
                             UserMode,
                             TRUE);
+        if (OldIrql > PASSIVE_LEVEL) KeRaiseIrql(OldIrql, &OldIrql);
+
+        /* The trap frame now belongs to the exception dispatch, not to the APC */
+        return;
     }
-    _SEH2_END;
 
     /* Set the stack pointer to the context record */
     TrapFrame->Rsp = (ULONG64)Context;

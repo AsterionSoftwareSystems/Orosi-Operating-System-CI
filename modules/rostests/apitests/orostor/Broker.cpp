@@ -228,6 +228,9 @@ static void TestSession(void)
                     ok_hex(c.Change(e), ORO_E_PROTECTED);
                     e.Kind = ChangeKind::MountAll;
                     ok_hex(c.Change(e), ORO_E_PROTECTED);
+                    e.Kind = ChangeKind::EjectDisk;
+                    HRESULT ehr = c.Change(e);
+                    ok(ehr == ORO_E_PROTECTED || ehr == HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED), "eject of a protected disk: 0x%lx\n", ehr);
                     ok(s_confirmCalls == before, "the window was asked to unmount a protected disk\n");
                 }
             }
@@ -262,6 +265,17 @@ static void TestSession(void)
                                                                             : ChangeKind::UnmountVolume;
                         ok_hex(c.Change(r), ORO_E_PROTECTED);
                         ok(s_confirmCalls == before, "the window was asked to unmount a protected volume\n");
+                        /* Change Drive Letter and Paths: the system/boot letter never changes */
+                        r.Kind = ChangeKind::AddPath;
+                        r.Path = L"Q:\\";
+                        ok_hex(c.Change(r), ORO_E_PROTECTED);
+                        if (!snap.Volumes[p.Volume].MountPoints.empty())
+                        {
+                            r.Kind = ChangeKind::RemovePath;
+                            r.Path = snap.Volumes[p.Volume].MountPoints[0];
+                            ok_hex(c.Change(r), ORO_E_PROTECTED);
+                        }
+                        ok(s_confirmCalls == before, "the window was asked to change a protected volume's paths\n");
                     }
                 }
                 else if (p.Volume >= 0 && p.Kind != PartKind::Free)

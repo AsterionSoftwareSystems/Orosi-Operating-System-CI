@@ -7,6 +7,8 @@
 
 #include "ostorint.h"
 
+#include <winreg.h>
+#include <cfgmgr32.h>
 #include <utility>
 #include <wchar.h>
 
@@ -20,7 +22,13 @@ namespace orostor
 bool MountKind(ChangeKind k)
 {
     return k == ChangeKind::UnmountVolume || k == ChangeKind::MountVolume || k == ChangeKind::UnmountAll ||
-           k == ChangeKind::MountAll;
+           k == ChangeKind::MountAll || k == ChangeKind::AddPath || k == ChangeKind::RemovePath ||
+           k == ChangeKind::ChangePath || k == ChangeKind::EjectDisk;
+}
+
+static bool PathKind(ChangeKind k)
+{
+    return k == ChangeKind::AddPath || k == ChangeKind::RemovePath || k == ChangeKind::ChangePath;
 }
 
 static bool AllKind(ChangeKind k)
@@ -83,12 +91,24 @@ static bool Record(const std::wstring &guid, const std::vector<std::wstring> &pa
     }
     multi += L'\0';
     HKEY key;
-    if (!CreateAdminKey(UnmountedKey, key))
+    if (!CreateAdminKey(UnmountedKey, key, true))
         return false;
     LONG err = RegSetValueExW(key, guid.c_str(), 0, REG_MULTI_SZ, (const BYTE *)multi.c_str(),
                               (DWORD)(multi.size() * sizeof(WCHAR)));
     RegCloseKey(key);
     return err == ERROR_SUCCESS;
+}
+
+bool HasUnmountRecord(const std::wstring &guid)
+{
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, UnmountedKey, 0, KEY_QUERY_VALUE | READ_CONTROL, &key) != ERROR_SUCCESS)
+        return false;
+    DWORD type = 0;
+    bool has = KeyWritableOnlyByAdmins(key) &&
+               RegQueryValueExW(key, guid.c_str(), NULL, &type, NULL, NULL) == ERROR_SUCCESS && type == REG_MULTI_SZ;
+    RegCloseKey(key);
+    return has;
 }
 
 static void Forget(const std::wstring &guid)
@@ -116,6 +136,300 @@ static wchar_t NextLetter()
     return 0;
 }
 
+/* ---- Change Drive Letter and Paths (the diskmgmt dialog): one access path per request ---- */
+
+static std::wstring NormalPath(const std::wstring &p)
+{
+    std::wstring s = p;
+    if (!s.empty() && s[s.size() - 1] != L'\\')
+        s += L'\\';
+    if (s.size() >= 2 && s[1] == L':')
+        s[0] = (wchar_t)towupper(s[0]);
+    return s;
+}
+
+static bool HasPath(const std::vector<std::wstring> &paths, const std::wstring &p)
+{
+    for (const std::wstring &m : paths)
+        if (_wcsicmp(NormalPath(m).c_str(), p.c_str()) == 0)
+            return true;
+    return false;
+}
+
+/* SetVolumeMountPoint rules: an empty directory, not a reparse point, on an NTFS volume
+   other than the one being mounted */
+static HRESULT CheckFolder(const std::wstring &folder, const std::wstring &guid)
+{
+    if (folder.size() < 4 || folder[1] != L':' || folder[2] != L'\\')
+        return HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME);
+    DWORD a = GetFileAttributesW(folder.c_str());
+    if (a == INVALID_FILE_ATTRIBUTES)
+        return HRESULT_FROM_WIN32(GetLastError());
+    if (!(a & FILE_ATTRIBUTE_DIRECTORY) || (a & FILE_ATTRIBUTE_REPARSE_POINT))
+        return ORO_E_FOLDER;
+    std::wstring pattern = folder + L"*";
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileW(pattern.c_str(), &fd);
+    if (f != INVALID_HANDLE_VALUE)
+    {
+        bool empty = true;
+        do
+        {
+            if (wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0)
+                empty = false;
+        } while (empty && FindNextFileW(f, &fd));
+        FindClose(f);
+        if (!empty)
+            return ORO_E_FOLDER;
+    }
+    WCHAR root[MAX_PATH], host[64], fs[16];
+    if (!GetVolumePathNameW(folder.c_str(), root, ARRAYSIZE(root)) ||
+        !GetVolumeNameForVolumeMountPointW(root, host, ARRAYSIZE(host)))
+        return HRESULT_FROM_WIN32(GetLastError());
+    if (_wcsicmp(host, guid.c_str()) == 0)
+        return ORO_E_FOLDER;
+    if (!GetVolumeInformationW(root, NULL, 0, NULL, NULL, NULL, fs, ARRAYSIZE(fs)) || _wcsicmp(fs, L"NTFS") != 0)
+        return ORO_E_FOLDER;
+    return S_OK;
+}
+
+static HRESULT CheckPath(const ChangeRequest &r, Snapshot &snap, size_t &vol)
+{
+    HRESULT hr = EnumerateTarget(r.Disk, snap);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    if (d.IsOptical || !d.LayoutRead.Ok())
+        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    if (LayoutRevision(d) != r.Revision)
+        return ORO_E_CHANGED;
+    size_t part;
+    for (part = 0; part < d.Parts.size(); part++)
+        if (d.Parts[part].Offset == r.Offset && d.Parts[part].Kind != PartKind::Free)
+            break;
+    if (part == d.Parts.size())
+        return ORO_E_CHANGED;
+    const Partition &p = d.Parts[part];
+    if (p.Volume < 0)
+        return HRESULT_FROM_WIN32(ERROR_UNRECOGNIZED_VOLUME);
+    /* the system, boot and page-file letters never change (diskmgmt refuses them too) */
+    if (PartIsProtected(snap, p))
+        return ORO_E_PROTECTED;
+    const Volume &v = snap.Volumes[p.Volume];
+    std::wstring path = NormalPath(r.Path);
+    switch (r.Kind)
+    {
+        case ChangeKind::AddPath:
+            if (HasPath(v.MountPoints, path))
+                return HRESULT_FROM_WIN32(ERROR_ALREADY_ASSIGNED);
+            if (IsLetter(path))
+            {
+                if (!LetterFree(path[0]))
+                    return HRESULT_FROM_WIN32(ERROR_ALREADY_ASSIGNED);
+            }
+            else if (FAILED(hr = CheckFolder(path, v.GuidPath)))
+                return hr;
+            break;
+        case ChangeKind::RemovePath:
+            if (!HasPath(v.MountPoints, path))
+                return ORO_E_CHANGED;
+            break;
+        case ChangeKind::ChangePath:
+        {
+            wchar_t to = (wchar_t)towupper(r.Letter);
+            if (!IsLetter(path) || !HasPath(v.MountPoints, path))
+                return ORO_E_CHANGED;
+            if (to < L'A' || to > L'Z' || to == path[0])
+                return HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE);
+            if (!LetterFree(to))
+                return HRESULT_FROM_WIN32(ERROR_ALREADY_ASSIGNED);
+            break;
+        }
+        default:
+            return E_INVALIDARG;
+    }
+    vol = (size_t)p.Volume;
+    return S_OK;
+}
+
+static HRESULT ProposePath(const ChangeRequest &r, Proposal &out)
+{
+    Snapshot snap;
+    size_t vi;
+    HRESULT hr = CheckPath(r, snap, vi);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    out = Proposal();
+    FillDevice(d, out);
+    for (size_t i = 0; i < d.Parts.size(); i++)
+        if (d.Parts[i].Kind != PartKind::Extended)
+            out.Regions.push_back({ d.Parts[i].Length, PartSlot(d, i), d.Parts[i].Volume == (int)vi });
+    const Volume &v = snap.Volumes[vi];
+    std::wstring path = NormalPath(r.Path), line = v.Label.empty() ? std::wstring(L"(no label)") : v.Label;
+    if (r.Kind == ChangeKind::ChangePath)
+    {
+        WCHAR to[4] = { (wchar_t)towupper(r.Letter), L':', L'\\', 0 };
+        line += L": " + path + L" \x2192 " + to;
+    }
+    else
+        line += (r.Kind == ChangeKind::AddPath ? L": + " : L": \x2212 ") + path;
+    out.Paths.push_back(line);
+    return S_OK;
+}
+
+static HRESULT ExecutePath(const ChangeRequest &r)
+{
+    Snapshot snap;
+    size_t vi;
+    HRESULT hr = CheckPath(r, snap, vi);
+    if (FAILED(hr))
+        return hr;
+    const Volume &v = snap.Volumes[vi];
+    std::wstring path = NormalPath(r.Path);
+    if (r.Kind == ChangeKind::ChangePath)
+    {
+        /* validated before the old letter goes, put back if the new one fails (step 4a) */
+        VolumeTarget t;
+        t.Disk = snap.Disks[0].Id;
+        t.GuidPath = v.GuidPath;
+        t.Offset = r.Offset;
+        return ChangeLetter(t, path[0], r.Letter);
+    }
+    BOOL ok = r.Kind == ChangeKind::AddPath ? SetVolumeMountPointW(path.c_str(), v.GuidPath.c_str())
+                                            : DeleteVolumeMountPointW(path.c_str());
+    if (!ok)
+        return HRESULT_FROM_WIN32(GetLastError());
+    return HasPath(PathsOf(v.GuidPath), path) == (r.Kind == ChangeKind::AddPath) ? S_OK : ORO_E_NOT_CONFIRMED;
+}
+
+/* ---- Eject: safe removal of a removable disk ---- */
+
+static bool Removable(const Disk &d)
+{
+    return d.RemovableMedia || (d.Hotplug.Ok() && d.Hotplug.Value) || d.Class == DeviceClass::External;
+}
+
+static HRESULT CheckEject(const ChangeRequest &r, Snapshot &snap)
+{
+    HRESULT hr = EnumerateTarget(r.Disk, snap);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    if (d.IsOptical || !Removable(d))
+        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    if (LayoutRevision(d) != r.Revision)
+        return ORO_E_CHANGED;
+    if (DiskHasProtected(snap, 0))
+        return ORO_E_PROTECTED;
+    return S_OK;
+}
+
+static HRESULT ProposeEject(const ChangeRequest &r, Proposal &out)
+{
+    Snapshot snap;
+    HRESULT hr = CheckEject(r, snap);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    out = Proposal();
+    FillDevice(d, out);
+    for (size_t i = 0; i < d.Parts.size(); i++)
+        if (d.Parts[i].Kind != PartKind::Extended)
+            out.Regions.push_back({ d.Parts[i].Length, PartSlot(d, i), d.Parts[i].Kind != PartKind::Free });
+    if (out.Regions.empty())
+        out.Regions.push_back({ d.Id.Size, -1, true });
+    for (const Volume &v : snap.Volumes)
+    {
+        std::wstring line = v.Label.empty() ? std::wstring(L"(no label)") : v.Label;
+        for (const std::wstring &m : v.MountPoints)
+            line += L" " + m;
+        out.Paths.push_back(line);
+    }
+    return S_OK;
+}
+
+/* the nearest device up the tree that the PnP manager can eject (the USB device, not the disk) */
+static DEVINST EjectableNode(const std::wstring &instance)
+{
+    DEVINST dn = 0;
+    if (CM_Locate_DevNodeW(&dn, (DEVINSTID_W)instance.c_str(), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
+        return 0;
+    for (int depth = 0; depth < 8; depth++)
+    {
+        ULONG caps = 0, size = sizeof(caps);
+        if (CM_Get_DevNode_Registry_PropertyW(dn, CM_DRP_CAPABILITIES, NULL, &caps, &size, 0) == CR_SUCCESS &&
+            (caps & (CM_DEVCAP_REMOVABLE | CM_DEVCAP_EJECTSUPPORTED)))
+            return dn;
+        DEVINST parent;
+        if (CM_Get_Parent(&parent, dn, 0) != CR_SUCCESS)
+            break;
+        dn = parent;
+    }
+    return 0;
+}
+
+static HRESULT ExecuteEject(const ChangeRequest &r)
+{
+    Snapshot snap;
+    HRESULT hr = CheckEject(r, snap);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+
+    /* every volume locked and dismounted first: one in use stops the eject, nothing changed */
+    std::vector<Handle *> locks;
+    for (const Volume &v : snap.Volumes)
+    {
+        Handle *h = new Handle;
+        hr = LockVolume(v, *h);
+        if (FAILED(hr))
+        {
+            delete h;
+            break;
+        }
+        locks.push_back(h);
+    }
+    if (FAILED(hr))
+    {
+        for (Handle *h : locks)
+            delete h;
+        return hr;
+    }
+
+    /* removable media (card readers, sticks that report it): eject the medium while locked */
+    bool mediaEjected = false;
+    if (d.RemovableMedia)
+    {
+        Handle disk(CreateFileW(d.Id.InterfacePath.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                NULL, OPEN_EXISTING, 0, NULL));
+        DWORD returned;
+        PREVENT_MEDIA_REMOVAL allow = { FALSE };
+        if (disk.Valid())
+        {
+            DeviceIoControl(disk.Get(), IOCTL_STORAGE_MEDIA_REMOVAL, &allow, sizeof(allow), NULL, 0, &returned, NULL);
+            mediaEjected = DeviceIoControl(disk.Get(), IOCTL_STORAGE_EJECT_MEDIA, NULL, 0, NULL, 0, &returned, NULL) != FALSE;
+        }
+    }
+    /* the open volume handles would veto the PnP removal: close them, then ask for it */
+    for (Handle *h : locks)
+        delete h;
+    locks.clear();
+
+    DEVINST dn = EjectableNode(d.Id.InstanceId);
+    if (dn)
+    {
+        PNP_VETO_TYPE veto = PNP_VetoTypeUnknown;
+        WCHAR name[MAX_PATH] = L"";
+        CONFIGRET cr = CM_Request_Device_EjectW(dn, &veto, name, ARRAYSIZE(name), 0);
+        if (cr == CR_SUCCESS && veto == PNP_VetoTypeUnknown)
+            return S_OK;
+        if (!mediaEjected)
+            return ORO_E_VETOED;
+    }
+    return mediaEjected ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+}
+
 /* Re-identify the disk and pick the volumes the request acts on (indexes into snap.Volumes) */
 static HRESULT CheckMount(const ChangeRequest &r, Snapshot &snap, std::vector<size_t> &vols)
 {
@@ -138,6 +452,9 @@ static HRESULT CheckMount(const ChangeRequest &r, Snapshot &snap, std::vector<si
         for (const Partition &p : d.Parts)
         {
             if (p.Volume < 0 || snap.Volumes[p.Volume].MountPoints.empty() != !unmount)
+                continue;
+            /* mount all: what Disk Utility unmounted, not volumes kept without a letter on purpose */
+            if (!unmount && !snap.Volumes[p.Volume].Unmounted)
                 continue;
             bool seen = false;
             for (size_t v : vols)
@@ -173,6 +490,10 @@ static HRESULT CheckMount(const ChangeRequest &r, Snapshot &snap, std::vector<si
 
 HRESULT ProposeMount(const ChangeRequest &r, Proposal &out)
 {
+    if (PathKind(r.Kind))
+        return ProposePath(r, out);
+    if (r.Kind == ChangeKind::EjectDisk)
+        return ProposeEject(r, out);
     Snapshot snap;
     std::vector<size_t> vols;
     HRESULT hr = CheckMount(r, snap, vols);
@@ -331,6 +652,10 @@ static HRESULT MountVolumes(const Snapshot &snap, const std::vector<size_t> &vol
 
 HRESULT ExecuteMount(const ChangeRequest &r)
 {
+    if (PathKind(r.Kind))
+        return ExecutePath(r);
+    if (r.Kind == ChangeKind::EjectDisk)
+        return ExecuteEject(r);
     Snapshot snap;
     std::vector<size_t> vols;
     HRESULT hr = CheckMount(r, snap, vols);

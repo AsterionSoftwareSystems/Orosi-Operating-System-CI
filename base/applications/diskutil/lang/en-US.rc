@@ -136,8 +136,8 @@ BEGIN
     IDS_STATUS             "%u devices · %u volumes"
     IDS_STATUS_UPDATED     "Updated %02u:%02u"
     IDS_STATUS_ISSUES      "%u items could not be read"
-    IDS_ELEV_NO            "Changes ask for administrator approval"
-    IDS_ELEV_YES           "Administrator session"
+    IDS_ELEV_NO            "Requires elevation"
+    IDS_ELEV_YES           "Elevated"
     IDS_FREE_TITLE         "Unallocated space"
     IDS_FREE_SUB           "%s on %s"
     IDS_VOL_SUB            "%s · %s on %s · partition %u"
@@ -258,6 +258,38 @@ BEGIN
     IDS_MENU_COPYNUMBER    "Copy disk number (%lu)"
     IDS_MENU_COPYVOLPATH   "Copy volume path"
     IDS_MENU_REFRESH       "Refresh\tF5"
+    IDS_TIP_ELEVATE        "Run Disk Utility as administrator: it restarts on the same selection, and changes need no further approval"
+    IDS_TIP_ELEVATED       "Disk Utility is running as administrator"
+    IDS_TIP_OVERFLOW       "The commands that do not fit"
+    IDS_ACT_OVERFLOW       "Others"
+    IDS_WHY_UNKNOWNROLE    "Disk Utility could not tell what this volume is used for, so it is protected. Refresh; if it stays, the status bar lists the issue."
+    IDS_WHY_NOLETTER       "This volume is mounted without a drive letter: give it one with Change Drive Letter and Paths (More)."
+    IDS_WHY_RESIZE         "Resize arrives in a later build."
+    IDS_WHY_IMAGES         "Disk images arrive with virtual disk (VHDX) support."
+    IDS_WHY_FADISK         "First Aid checks volumes: select one, or right-click the disk."
+    IDS_WHY_NOFREE         "There is no unallocated space on this disk."
+    IDS_WHY_SUPERFLOPPY    "This medium has no partition table (one volume over the whole device); Erase gives it one."
+    IDS_WHY_OPTICALEJECT   "Use the drive's eject button; optical eject arrives in a later build."
+    IDS_WHY_ONLINE         "Online and Offline need driver support that Orosi does not have yet."
+    IDS_WHY_MOUNTALL       "Needs a disk without system volumes, with volumes in that state."
+    IDS_MENU_PATHS         "Change Drive Letter and Paths…"
+    IDS_MENU_EJECT         "Eject"
+    IDS_CONF_PATHS         "Change this volume's drive letter or paths?"
+    IDS_CONF_PATHS_SUB     "Programs that rely on a drive letter or path may stop working."
+    IDS_CONF_PATHS_CHANGE  "Change: %s"
+    IDS_CONF_BTN_APPLY     "Apply"
+    IDS_CONF_EJECT         "Eject this disk?"
+    IDS_CONF_EJECT_SUB     "Its volumes are dismounted and the device is prepared for safe removal. Close open files first."
+    IDS_CONF_PATHS_EJECT   "Volumes: %s"
+    IDS_CONF_BTN_EJECT     "Eject"
+    IDS_DONE_PATHS         "Drive letter and paths changed"
+    IDS_DONE_EJECT         "The disk can be removed safely"
+    IDS_ERR_FOLDER         "Not done: a mount folder must be an empty folder on another NTFS volume"
+    IDS_ERR_VETOED         "Not ejected: the system or a program is still using the device"
+    IDS_ERR_LETTERTAKEN    "Not done: that drive letter or path is already in use"
+    IDS_ERR_LABELLONG      "Not done: the label is too long (FAT and exFAT: 11 characters, NTFS: 32)"
+    IDS_PATHS_BROWSE       "Choose an empty folder on an NTFS volume"
+    IDS_PATHS_CHANGETITLE  "Change drive letter %s"
     IDS_BUS_BASE + 0      "Unknown"
     IDS_BUS_BASE + 1      "SCSI"
     IDS_BUS_BASE + 2      "ATAPI"
@@ -380,4 +412,31 @@ BEGIN
     COMBOBOX        IDC_VALUE, 8, 20, 60, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     DEFPUSHBUTTON   "OK", IDOK, 118, 40, 50, 14
     PUSHBUTTON      "Cancel", IDCANCEL, 172, 40, 50, 14
+END
+
+IDD_PATHS DIALOGEX 0, 0, 250, 120
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Change Drive Letter and Paths"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "Allow access to this volume by using the following drive letter and paths:", -1, 8, 8, 234, 18
+    LISTBOX         IDC_PATHLIST, 8, 28, 234, 50, LBS_NOTIFY | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    PUSHBUTTON      "&Add...", IDC_PADD, 8, 84, 54, 14
+    PUSHBUTTON      "&Change...", IDC_PCHANGE, 66, 84, 54, 14
+    PUSHBUTTON      "&Remove", IDC_PREMOVE, 124, 84, 54, 14
+    PUSHBUTTON      "Close", IDCANCEL, 188, 102, 54, 14
+END
+
+IDD_ADDPATH DIALOGEX 0, 0, 250, 92
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Add drive letter or path"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    AUTORADIOBUTTON "Assign the following &drive letter:", IDC_RLETTER, 8, 10, 150, 10, WS_GROUP | WS_TABSTOP
+    COMBOBOX        IDC_LETTER, 168, 8, 40, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTORADIOBUTTON "&Mount in the following empty NTFS folder:", IDC_RFOLDER, 8, 28, 200, 10
+    EDITTEXT        IDC_FOLDER, 20, 42, 168, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "B&rowse...", IDC_BROWSE, 192, 41, 50, 14
+    DEFPUSHBUTTON   "OK", IDOK, 138, 72, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 192, 72, 50, 14
 END

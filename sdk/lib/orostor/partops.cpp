@@ -61,10 +61,24 @@ static std::wstring ConfirmName(const Disk &d)
     return buf;
 }
 
+bool FormatterAvailable(const wchar_t *fs)
+{
+    /* NTFS and FAT32 have a formatter in Orosi (CONTRACTS 7); exFAT only where uexfat.dll exists */
+    if (_wcsicmp(fs, L"NTFS") == 0 || _wcsicmp(fs, L"FAT32") == 0)
+        return true;
+    if (_wcsicmp(fs, L"exFAT") != 0)
+        return false;
+    WCHAR path[MAX_PATH];
+    UINT n = GetSystemDirectoryW(path, MAX_PATH - 12);
+    if (!n || n >= MAX_PATH - 12)
+        return false;
+    StringCchCatW(path, ARRAYSIZE(path), L"\\uexfat.dll");
+    return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+}
+
 static bool FsAllowed(const std::wstring &fs)
 {
-    /* only file systems with a real formatter and checker in Orosi (CONTRACTS 7) */
-    return _wcsicmp(fs.c_str(), L"NTFS") == 0 || _wcsicmp(fs.c_str(), L"FAT32") == 0;
+    return FormatterAvailable(fs.c_str());
 }
 
 /* Re-identify and check everything a change needs; vol is set for partition/volume kinds */
@@ -81,6 +95,9 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
     if (d.Writable.Ok() && !d.Writable.Value)
         return HRESULT_FROM_WIN32(ERROR_WRITE_PROTECT);
 
+    /* a superfloppy has no table to change; format, erase and initialize still apply */
+    if (d.SuperFloppy && (r.Kind == ChangeKind::DeletePartition || r.Kind == ChangeKind::CreateVolume))
+        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     for (part = 0; part < d.Parts.size(); part++)
         if (d.Parts[part].Offset == r.Offset && (r.Kind == ChangeKind::CreateVolume) == (d.Parts[part].Kind == PartKind::Free))
             break;
@@ -96,6 +113,10 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
         case ChangeKind::MountVolume:
         case ChangeKind::UnmountAll:
         case ChangeKind::MountAll:
+        case ChangeKind::AddPath:
+        case ChangeKind::RemovePath:
+        case ChangeKind::ChangePath:
+        case ChangeKind::EjectDisk:
             return E_INVALIDARG;    /* disk-level kinds go through CheckDisk, mount kinds through mountops */
         case ChangeKind::DeletePartition:
             if (p.Kind == PartKind::Extended || p.Kind == PartKind::LdmData || p.Kind == PartKind::LdmMetadata)
@@ -170,8 +191,7 @@ static HRESULT CheckDisk(const ChangeRequest &r, Snapshot &snap)
     for (const Partition &q : d.Parts)
         if (q.Kind == PartKind::LdmData || q.Kind == PartKind::LdmMetadata)
             return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
-    if (r.Kind == ChangeKind::EraseDisk && !r.FileSystem.empty() &&
-        ((_wcsicmp(r.FileSystem.c_str(), L"NTFS") != 0 && _wcsicmp(r.FileSystem.c_str(), L"FAT32") != 0) || r.Label.size() > 32))
+    if (r.Kind == ChangeKind::EraseDisk && !r.FileSystem.empty() && (!FsAllowed(r.FileSystem) || r.Label.size() > 32))
         return E_INVALIDARG;
     return S_OK;
 }
@@ -538,10 +558,12 @@ void FmifsLock(bool enter)
 }
 
 /* HKLM keys of ours get an explicit DACL: Administrators and SYSTEM only */
-bool CreateAdminKey(const wchar_t *path, HKEY &key)
+bool CreateAdminKey(const wchar_t *path, HKEY &key, bool usersRead)
 {
     PSECURITY_DESCRIPTOR sd = NULL;
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;KA;;;BA)(A;OICI;KA;;;SY)", SDDL_REVISION_1,
+    /* usersRead: the unelevated UI may read the key (never write it) */
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(usersRead ? L"D:P(A;OICI;KA;;;BA)(A;OICI;KA;;;SY)(A;OICI;KR;;;BU)"
+                                                                        : L"D:P(A;OICI;KA;;;BA)(A;OICI;KA;;;SY)", SDDL_REVISION_1,
                                                               &sd, NULL))
         return false;
     SECURITY_ATTRIBUTES sa = { sizeof(sa), sd, FALSE };

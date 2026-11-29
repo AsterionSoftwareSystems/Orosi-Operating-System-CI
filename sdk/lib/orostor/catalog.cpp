@@ -254,6 +254,9 @@ static void ReadLayout(HANDLE h, HANDLE readHandle, Disk &d)
             p.Kind = MbrKind(p.MbrType);
         }
         d.Parts.push_back(p);
+        /* sector 0 holds the table: an entry starting there is the stack's superfloppy view */
+        if (p.Offset == 0)
+            d.SuperFloppy = true;
     }
     AddFreeRegions(d.Parts, d.UsableStart, d.UsableEnd, MiB);
 }
@@ -673,6 +676,36 @@ static void Link(Snapshot &snap)
                     p.Volume = (int)vi;
         }
     }
+
+    /* A superfloppy (a USB stick or card formatted without a partition table) has a volume at
+       offset 0 and no partition entry: it stood unlinked, so RoleUnknown, so every action was
+       refused (owner report 11-29). It becomes one data region over the volume. */
+    for (size_t vi = 0; vi < snap.Volumes.size(); vi++)
+    {
+        const Volume &v = snap.Volumes[vi];
+        if (v.OpticalDisk >= 0 || v.Extents.size() != 1 || v.Extents[0].Offset != 0)
+            continue;
+        int di = snap.FindDisk(v.Extents[0].Disk, false);
+        if (di < 0)
+            continue;
+        Disk &d = snap.Disks[di];
+        bool any = false;
+        for (const Partition &p : d.Parts)
+            if (p.Kind != PartKind::Free)
+                any = true;
+        if (any || !d.LayoutRead.Ok())
+            continue;
+        Partition p;
+        p.Kind = PartKind::Data;
+        p.Offset = 0;
+        p.Length = v.Extents[0].Length;
+        p.Volume = (int)vi;
+        d.Parts.clear();
+        d.Parts.push_back(p);
+        if (d.Id.Size > p.Length)
+            AddFreeRegions(d.Parts, p.Length, d.Id.Size, MiB);
+        d.SuperFloppy = true;
+    }
 }
 
 static void ReadVolumes(Snapshot &snap, LONG onlyDisk)
@@ -688,6 +721,12 @@ static void ReadVolumes(Snapshot &snap, LONG onlyDisk)
         ReadVolume(name, snap, onlyDisk);
     while (FindNextVolumeW(find, name, ARRAYSIZE(name)));
     FindVolumeClose(find);
+}
+
+static void MarkUnmounted(Snapshot &snap)
+{
+    for (Volume &v : snap.Volumes)
+        v.Unmounted = v.OpticalDisk < 0 && v.MountPoints.empty() && HasUnmountRecord(v.GuidPath);
 }
 
 HRESULT Enumerate(Snapshot &out)
@@ -706,6 +745,7 @@ HRESULT Enumerate(Snapshot &out)
     ReadVolumes(snap, -1);
     Link(snap);
     AssignRoles(snap);
+    MarkUnmounted(snap);
 
     out.Swap(snap);
     return S_OK;
@@ -721,6 +761,7 @@ HRESULT EnumerateTarget(const DiskIdentity &id, Snapshot &out)
     ReadVolumes(snap, (LONG)snap.Disks[0].Id.Number);
     Link(snap);
     AssignRoles(snap);
+    MarkUnmounted(snap);
     out.Swap(snap);
     return S_OK;
 }

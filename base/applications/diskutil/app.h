@@ -81,7 +81,7 @@ struct Section
 };
 
 enum Cmd { CmdInfo, CmdMount, CmdUnmount, CmdPartition, CmdErase, CmdFormat, CmdResize, CmdFirstAid,
-           CmdCreateImage, CmdRestore, CmdEject, CmdMore, CmdInitialize, CmdCount };
+           CmdCreateImage, CmdRestore, CmdEject, CmdMore, CmdInitialize, CmdElevate, CmdCount };
 
 struct ActionVM
 {
@@ -102,6 +102,7 @@ public:
     bool Elevated = false;
     bool BrokerConnected = false;
     std::wstring Note;                      /* one-line status note (e.g. broker failure) */
+    std::wstring Hint;                      /* why the highlighted menu item is greyed */
     SYSTEMTIME Updated = {};
 
     void Replace(orostor::Snapshot &snap, std::vector<orostor::Health> &health);   /* takes the contents */
@@ -176,6 +177,8 @@ COLORREF Mix(COLORREF a, COLORREF b, int pctB);
 bool ShowConfirm(HWND owner, const orostor::ChangeRequest &request, const orostor::Proposal &proposal);
 bool BrokerConfirm(const orostor::ChangeRequest &request, const orostor::Proposal &proposal, void *context);
 bool AskChange(HWND owner, orostor::ChangeRequest &request);
+/* Change Drive Letter and Paths: fills request (AddPath / RemovePath / ChangePath) */
+bool AskPaths(HWND owner, const std::vector<std::wstring> &paths, orostor::ChangeRequest &request);
 void ShowFirstAid(HWND owner, const std::wstring &volumeName, HRESULT hr, const orostor::VerifyResult &r);
 std::wstring JournalAppend(const std::wstring &title, const std::vector<std::wstring> &body);
 

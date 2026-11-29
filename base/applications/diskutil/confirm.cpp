@@ -7,6 +7,8 @@
 
 #include "app.h"
 
+#include <shlobj.h>
+
 using namespace orostor;
 
 struct ConfirmState
@@ -67,27 +69,32 @@ static INT_PTR CALLBACK ConfirmProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             const ChangeRequest &r = *st->Request;
             const Proposal &p = *st->Proposal;
             const wchar_t *scheme = r.Style == PARTITION_STYLE_MBR ? L"MBR" : L"GPT";
-            bool mount = r.Kind == ChangeKind::UnmountVolume || r.Kind == ChangeKind::MountVolume ||
-                         r.Kind == ChangeKind::UnmountAll || r.Kind == ChangeKind::MountAll;
-            bool unmount = r.Kind == ChangeKind::UnmountVolume || r.Kind == ChangeKind::UnmountAll;
-            UINT title = mount ? (r.Kind == ChangeKind::UnmountVolume ? IDS_CONF_UNMOUNT
-                                : r.Kind == ChangeKind::MountVolume ? IDS_CONF_MOUNT
-                                : r.Kind == ChangeKind::UnmountAll ? IDS_CONF_UNMOUNTALL : IDS_CONF_MOUNTALL)
-                       : r.Kind == ChangeKind::DeletePartition ? IDS_CONF_DELETE
-                       : r.Kind == ChangeKind::CreateVolume ? IDS_CONF_CREATE
-                       : r.Kind == ChangeKind::EraseDisk ? IDS_CONF_ERASE
-                       : r.Kind == ChangeKind::InitializeDisk ? IDS_CONF_INIT : IDS_CONF_FORMAT;
-            UINT button = mount ? (unmount ? IDS_CONF_BTN_UNMOUNT : IDS_CONF_BTN_MOUNT)
-                        : r.Kind == ChangeKind::DeletePartition ? IDS_CONF_BTN_DELETE
-                        : r.Kind == ChangeKind::CreateVolume ? IDS_CONF_BTN_CREATE
-                        : r.Kind == ChangeKind::EraseDisk ? IDS_CONF_BTN_ERASE
-                        : r.Kind == ChangeKind::InitializeDisk ? IDS_CONF_BTN_INIT : IDS_CONF_BTN_FORMAT;
-            std::wstring sub = mount ? Res(unmount ? IDS_CONF_UNMOUNT_SUB : IDS_CONF_MOUNT_SUB)
-                             : r.Kind == ChangeKind::DeletePartition ? Res(IDS_CONF_DELETE_SUB)
-                             : r.Kind == ChangeKind::CreateVolume ? Fmt(IDS_CONF_CREATE_SUB, SizeText(r.Length).c_str(), r.FileSystem.c_str())
-                             : r.Kind == ChangeKind::EraseDisk ? Fmt(IDS_CONF_ERASE_SUB, scheme)
-                             : r.Kind == ChangeKind::InitializeDisk ? Fmt(IDS_CONF_INIT_SUB, scheme)
-                             : Fmt(IDS_CONF_FORMAT_SUB, r.FileSystem.c_str());
+            /* title, button, sub text; the kinds from Unmount on list their paths instead of losses */
+            UINT title = IDS_CONF_FORMAT, button = IDS_CONF_BTN_FORMAT, pathsFmt = 0;
+            std::wstring sub;
+            switch (r.Kind)
+            {
+                case ChangeKind::DeletePartition: title = IDS_CONF_DELETE; button = IDS_CONF_BTN_DELETE; sub = Res(IDS_CONF_DELETE_SUB); break;
+                case ChangeKind::CreateVolume: title = IDS_CONF_CREATE; button = IDS_CONF_BTN_CREATE;
+                    sub = Fmt(IDS_CONF_CREATE_SUB, SizeText(r.Length).c_str(), r.FileSystem.c_str()); break;
+                case ChangeKind::FormatVolume: sub = Fmt(IDS_CONF_FORMAT_SUB, r.FileSystem.c_str()); break;
+                case ChangeKind::EraseDisk: title = IDS_CONF_ERASE; button = IDS_CONF_BTN_ERASE; sub = Fmt(IDS_CONF_ERASE_SUB, scheme); break;
+                case ChangeKind::InitializeDisk: title = IDS_CONF_INIT; button = IDS_CONF_BTN_INIT; sub = Fmt(IDS_CONF_INIT_SUB, scheme); break;
+                case ChangeKind::UnmountVolume: title = IDS_CONF_UNMOUNT; button = IDS_CONF_BTN_UNMOUNT;
+                    sub = Res(IDS_CONF_UNMOUNT_SUB); pathsFmt = IDS_CONF_PATHS_UNMOUNT; break;
+                case ChangeKind::UnmountAll: title = IDS_CONF_UNMOUNTALL; button = IDS_CONF_BTN_UNMOUNT;
+                    sub = Res(IDS_CONF_UNMOUNT_SUB); pathsFmt = IDS_CONF_PATHS_UNMOUNT; break;
+                case ChangeKind::MountVolume: title = IDS_CONF_MOUNT; button = IDS_CONF_BTN_MOUNT;
+                    sub = Res(IDS_CONF_MOUNT_SUB); pathsFmt = IDS_CONF_PATHS_MOUNT; break;
+                case ChangeKind::MountAll: title = IDS_CONF_MOUNTALL; button = IDS_CONF_BTN_MOUNT;
+                    sub = Res(IDS_CONF_MOUNT_SUB); pathsFmt = IDS_CONF_PATHS_MOUNT; break;
+                case ChangeKind::AddPath:
+                case ChangeKind::RemovePath:
+                case ChangeKind::ChangePath: title = IDS_CONF_PATHS; button = IDS_CONF_BTN_APPLY;
+                    sub = Res(IDS_CONF_PATHS_SUB); pathsFmt = IDS_CONF_PATHS_CHANGE; break;
+                case ChangeKind::EjectDisk: title = IDS_CONF_EJECT; button = IDS_CONF_BTN_EJECT;
+                    sub = Res(IDS_CONF_EJECT_SUB); pathsFmt = IDS_CONF_PATHS_EJECT; break;
+            }
 
             LOGFONTW lf;
             GetObjectW((HFONT)SendMessageW(dlg, WM_GETFONT, 0, 0), sizeof(lf), &lf);
@@ -104,12 +111,12 @@ static INT_PTR CALLBACK ConfirmProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 lost += (lost.empty() ? L"" : L"; ") + l;
             SetDlgItemTextW(dlg, IDC_CLOST, lost.empty() || r.Kind == ChangeKind::CreateVolume
                                             ? L"" : Fmt(IDS_CONF_LOST, lost.c_str()).c_str());
-            if (mount)
+            if (pathsFmt)
             {
                 std::wstring paths;
                 for (const std::wstring &l : p.Paths)
                     paths += (paths.empty() ? L"" : L"; ") + l;
-                SetDlgItemTextW(dlg, IDC_CLOST, Fmt(unmount ? IDS_CONF_PATHS_UNMOUNT : IDS_CONF_PATHS_MOUNT, paths.c_str()).c_str());
+                SetDlgItemTextW(dlg, IDC_CLOST, Fmt(pathsFmt, paths.c_str()).c_str());
             }
             SetDlgItemTextW(dlg, IDOK, Res(button).c_str());
             if (st->Typed)
@@ -184,6 +191,8 @@ static void FillFs(HWND combo)
 {
     SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"NTFS");
     SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"FAT32");
+    if (FormatterAvailable(L"exFAT"))
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"exFAT");
     SendMessageW(combo, CB_SETCURSEL, 0, 0);
 }
 
@@ -219,7 +228,7 @@ static INT_PTR CALLBACK ChangeDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 HWND scheme = GetDlgItem(dlg, IDC_SCHEME);
                 SendMessageW(scheme, CB_ADDSTRING, 0, (LPARAM)Res(IDS_SCHEME_GPT).c_str());
                 SendMessageW(scheme, CB_ADDSTRING, 0, (LPARAM)Res(IDS_SCHEME_MBR).c_str());
-                SendMessageW(scheme, CB_SETCURSEL, 0, 0);
+                SendMessageW(scheme, CB_SETCURSEL, r->Style == PARTITION_STYLE_MBR ? 1 : 0, 0);   /* MBR for removable */
                 if (r->Kind == ChangeKind::InitializeDisk)
                 {
                     SetWindowTextW(dlg, Res(IDS_DLG_INIT).c_str());
@@ -230,10 +239,9 @@ static INT_PTR CALLBACK ChangeDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 else
                 {
                     HWND fs = GetDlgItem(dlg, IDC_FS);
-                    SendMessageW(fs, CB_ADDSTRING, 0, (LPARAM)L"NTFS");
-                    SendMessageW(fs, CB_ADDSTRING, 0, (LPARAM)L"FAT32");
+                    FillFs(fs);
                     SendMessageW(fs, CB_ADDSTRING, 0, (LPARAM)Res(IDS_FS_NONE).c_str());
-                    SendMessageW(fs, CB_SETCURSEL, 0, 0);
+                    SendMessageW(fs, CB_SETCURSEL, r->Style == PARTITION_STYLE_MBR ? 1 : 0, 0);   /* FAT32 for sticks */
                 }
                 SendDlgItemMessageW(dlg, IDC_LABEL, EM_LIMITTEXT, 32, 0);
                 return TRUE;
@@ -258,8 +266,11 @@ static INT_PTR CALLBACK ChangeDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                                                                                         : PARTITION_STYLE_GPT;
                 if (r->Kind == ChangeKind::EraseDisk)
                 {
+                    WCHAR fsText[16] = L"";
                     LRESULT fs = SendDlgItemMessageW(dlg, IDC_FS, CB_GETCURSEL, 0, 0);
-                    r->FileSystem = fs == 0 ? L"NTFS" : fs == 1 ? L"FAT32" : L"";
+                    LRESULT last = SendDlgItemMessageW(dlg, IDC_FS, CB_GETCOUNT, 0, 0) - 1;
+                    GetDlgItemTextW(dlg, IDC_FS, fsText, ARRAYSIZE(fsText));
+                    r->FileSystem = fs == last ? std::wstring() : std::wstring(fsText);    /* last entry: no file system */
                     GetDlgItemTextW(dlg, IDC_LABEL, text, ARRAYSIZE(text));
                     r->Label = r->FileSystem.empty() ? std::wstring() : std::wstring(text);
                 }
@@ -304,11 +315,199 @@ static INT_PTR CALLBACK ChangeDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 
 bool AskChange(HWND owner, ChangeRequest &request)
 {
-    if (request.Kind == ChangeKind::DeletePartition || request.Kind == ChangeKind::UnmountVolume ||
-        request.Kind == ChangeKind::MountVolume || request.Kind == ChangeKind::UnmountAll ||
-        request.Kind == ChangeKind::MountAll)
+    if (request.Kind != ChangeKind::CreateVolume && request.Kind != ChangeKind::FormatVolume &&
+        request.Kind != ChangeKind::EraseDisk && request.Kind != ChangeKind::InitializeDisk)
         return true;    /* nothing to choose: straight to the confirmation */
     UINT id = request.Kind == ChangeKind::CreateVolume ? IDD_NEWVOL
             : (request.Kind == ChangeKind::EraseDisk || request.Kind == ChangeKind::InitializeDisk) ? IDD_ERASE : IDD_FORMAT;
     return DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(id), owner, ChangeDlgProc, (LPARAM)&request) == IDOK;
+}
+
+/* ---- Change Drive Letter and Paths (the diskmgmt dialog) ---- */
+
+static void FillFreeLetters(HWND combo)
+{
+    DWORD used = GetLogicalDrives();
+    for (wchar_t c = L'D'; c <= L'Z'; c++)
+    {
+        WCHAR item[3] = { c, L':', 0 };
+        if (!(used & (1u << (c - L'A'))))
+            SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)item);
+    }
+    SendMessageW(combo, CB_SETCURSEL, 0, 0);
+}
+
+static void BrowseFolder(HWND dlg)
+{
+    HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    std::wstring title = Res(IDS_PATHS_BROWSE);
+    BROWSEINFOW bi = {};
+    bi.hwndOwner = dlg;
+    bi.lpszTitle = title.c_str();
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
+    if (pidl)
+    {
+        WCHAR path[MAX_PATH];
+        if (SHGetPathFromIDListW(pidl, path))
+            SetDlgItemTextW(dlg, IDC_FOLDER, path);
+        CoTaskMemFree(pidl);
+    }
+    if (SUCCEEDED(co))
+        CoUninitialize();
+}
+
+/* Add (a letter or an empty NTFS folder) or Change (a letter only) */
+static INT_PTR CALLBACK AddPathProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+    ChangeRequest *r = (ChangeRequest *)GetWindowLongPtrW(dlg, DWLP_USER);
+    switch (msg)
+    {
+        case WM_INITDIALOG:
+        {
+            r = (ChangeRequest *)lp;
+            SetWindowLongPtrW(dlg, DWLP_USER, lp);
+            FillFreeLetters(GetDlgItem(dlg, IDC_LETTER));
+            CheckRadioButton(dlg, IDC_RLETTER, IDC_RFOLDER, IDC_RLETTER);
+            SendDlgItemMessageW(dlg, IDC_FOLDER, EM_LIMITTEXT, MAX_PATH - 2, 0);
+            if (r->Kind == ChangeKind::ChangePath)
+            {
+                SetWindowTextW(dlg, Fmt(IDS_PATHS_CHANGETITLE, r->Path.c_str()).c_str());
+                static const int hide[] = { IDC_RFOLDER, IDC_FOLDER, IDC_BROWSE };
+                for (int id : hide)
+                    ShowWindow(GetDlgItem(dlg, id), SW_HIDE);
+            }
+            EnableWindow(GetDlgItem(dlg, IDC_FOLDER), FALSE);
+            EnableWindow(GetDlgItem(dlg, IDC_BROWSE), FALSE);
+            return TRUE;
+        }
+        case WM_COMMAND:
+            switch (LOWORD(wp))
+            {
+                case IDC_RLETTER:
+                case IDC_RFOLDER:
+                {
+                    BOOL folder = IsDlgButtonChecked(dlg, IDC_RFOLDER) == BST_CHECKED;
+                    EnableWindow(GetDlgItem(dlg, IDC_LETTER), !folder);
+                    EnableWindow(GetDlgItem(dlg, IDC_FOLDER), folder);
+                    EnableWindow(GetDlgItem(dlg, IDC_BROWSE), folder);
+                    return TRUE;
+                }
+                case IDC_BROWSE:
+                    BrowseFolder(dlg);
+                    return TRUE;
+                case IDOK:
+                {
+                    WCHAR text[MAX_PATH] = L"";
+                    if (IsDlgButtonChecked(dlg, IDC_RFOLDER) == BST_CHECKED)
+                    {
+                        GetDlgItemTextW(dlg, IDC_FOLDER, text, ARRAYSIZE(text));
+                        if (wcslen(text) < 3 || text[1] != L':')
+                        {
+                            MessageBeep(MB_ICONWARNING);
+                            SetFocus(GetDlgItem(dlg, IDC_FOLDER));
+                            return TRUE;
+                        }
+                        r->Path = text;
+                    }
+                    else
+                    {
+                        GetDlgItemTextW(dlg, IDC_LETTER, text, ARRAYSIZE(text));
+                        if (text[1] != L':')
+                        {
+                            MessageBeep(MB_ICONWARNING);
+                            return TRUE;
+                        }
+                        if (r->Kind == ChangeKind::ChangePath)
+                            r->Letter = text[0];
+                        else
+                        {
+                            WCHAR root[4] = { text[0], L':', L'\\', 0 };
+                            r->Path = root;
+                        }
+                    }
+                    EndDialog(dlg, IDOK);
+                    return TRUE;
+                }
+                case IDCANCEL:
+                    EndDialog(dlg, IDCANCEL);
+                    return TRUE;
+            }
+            break;
+    }
+    return FALSE;
+}
+
+struct PathsState
+{
+    const std::vector<std::wstring> *Paths;
+    ChangeRequest *Request;
+};
+
+static INT_PTR CALLBACK PathsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+    PathsState *st = (PathsState *)GetWindowLongPtrW(dlg, DWLP_USER);
+    auto selected = [&]() -> std::wstring
+    {
+        LRESULT i = SendDlgItemMessageW(dlg, IDC_PATHLIST, LB_GETCURSEL, 0, 0);
+        return (i >= 0 && i < (LRESULT)st->Paths->size()) ? (*st->Paths)[(size_t)i] : std::wstring();
+    };
+    auto update = [&]()
+    {
+        std::wstring s = selected();
+        bool letter = s.size() == 3 && s[1] == L':';
+        EnableWindow(GetDlgItem(dlg, IDC_PCHANGE), letter);
+        EnableWindow(GetDlgItem(dlg, IDC_PREMOVE), !s.empty());
+    };
+    switch (msg)
+    {
+        case WM_INITDIALOG:
+            st = (PathsState *)lp;
+            SetWindowLongPtrW(dlg, DWLP_USER, lp);
+            for (const std::wstring &p : *st->Paths)
+                SendDlgItemMessageW(dlg, IDC_PATHLIST, LB_ADDSTRING, 0, (LPARAM)p.c_str());
+            if (!st->Paths->empty())
+                SendDlgItemMessageW(dlg, IDC_PATHLIST, LB_SETCURSEL, 0, 0);
+            update();
+            return TRUE;
+        case WM_COMMAND:
+            switch (LOWORD(wp))
+            {
+                case IDC_PATHLIST:
+                    if (HIWORD(wp) == LBN_SELCHANGE)
+                        update();
+                    return TRUE;
+                case IDC_PADD:
+                    st->Request->Kind = ChangeKind::AddPath;
+                    st->Request->Path.clear();
+                    if (DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_ADDPATH), dlg, AddPathProc, (LPARAM)st->Request) == IDOK)
+                        EndDialog(dlg, IDOK);
+                    return TRUE;
+                case IDC_PCHANGE:
+                    st->Request->Kind = ChangeKind::ChangePath;
+                    st->Request->Path = selected();
+                    if (DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_ADDPATH), dlg, AddPathProc, (LPARAM)st->Request) == IDOK)
+                        EndDialog(dlg, IDOK);
+                    return TRUE;
+                case IDC_PREMOVE:
+                    st->Request->Kind = ChangeKind::RemovePath;
+                    st->Request->Path = selected();
+                    /* Win11 warns that programs relying on the letter may stop working */
+                    if (MessageBoxW(dlg, Res(IDS_WARN_LETTER).c_str(), Res(IDS_APPTITLE).c_str(),
+                                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES)
+                        EndDialog(dlg, IDOK);
+                    return TRUE;
+                case IDCANCEL:
+                    EndDialog(dlg, IDCANCEL);
+                    return TRUE;
+            }
+            break;
+    }
+    return FALSE;
+}
+
+bool AskPaths(HWND owner, const std::vector<std::wstring> &paths, ChangeRequest &request)
+{
+    PathsState st = { &paths, &request };
+    return DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_PATHS), owner, PathsProc, (LPARAM)&st) == IDOK;
 }

@@ -161,7 +161,27 @@ static std::wstring Letters(const Volume &v)
 /* a data volume with no access path: unmounted (system partitions without letters are not) */
 static bool Unmounted(const Partition &p, const Volume &v)
 {
-    return v.MountPoints.empty() && (p.Kind == PartKind::Data || p.Kind == PartKind::LdmData || p.Kind == PartKind::Other);
+    /* the real state: Unmount recorded its paths, or the volume is offline (no file system answers
+       and no path); a mounted volume kept without a letter is not unmounted (Pam step 2) */
+    return v.MountPoints.empty() && p.Kind != PartKind::Esp && p.Kind != PartKind::Msr &&
+           (v.Unmounted || (!v.Mounted.Ok() && v.Mounted.State != Avail::AccessDenied));
+}
+
+/* why a volume is protected, in the words the user needs */
+static UINT ProtectedReason(const Snapshot &snap, const Partition &p)
+{
+    if (p.Volume >= 0 && p.Volume < (int)snap.Volumes.size())
+    {
+        ULONG roles = snap.Volumes[p.Volume].Roles;
+        if ((roles & RoleUnknown) && !(roles & (RoleBoot | RoleSystem | RolePageFile | RoleRecovery)))
+            return IDS_WHY_UNKNOWNROLE;
+    }
+    return IDS_WHY_PROTECTED;
+}
+
+static bool RemovableDisk(const Disk &d)
+{
+    return d.RemovableMedia || (d.Hotplug.Ok() && d.Hotplug.Value) || d.Class == DeviceClass::External;
 }
 
 /* Palette slots: 0 ESP, 1 MSR, 2 recovery, 3+ data cycle, 7 other */
@@ -771,12 +791,19 @@ std::vector<ActionVM> AppModel::Actions() const
             add(CmdPartition, IDS_ACT_PARTITION);
         add(CmdErase, IDS_ACT_ERASE);
         add(CmdFirstAid, IDS_ACT_FIRSTAID);
+        acts.back().Reason = Res(IDS_WHY_FADISK);
         add(CmdCreateImage, IDS_ACT_IMAGE, true);
         add(CmdRestore, IDS_ACT_RESTORE);
         add(CmdEject, IDS_ACT_EJECT);
+        for (ActionVM &a : acts)
+            if (a.Id == CmdPartition)
+            {
+                a.Enabled = LargestFree() >= 0 && !d->SuperFloppy;
+                a.Reason = a.Enabled ? std::wstring() : Res(d->SuperFloppy ? IDS_WHY_SUPERFLOPPY : IDS_WHY_NOFREE);
+            }
         if (DiskHasProtected(Snap, (size_t)Sel.Disk))
             for (ActionVM &a : acts)
-                if (a.Id == CmdPartition || a.Id == CmdErase || a.Id == CmdRestore || a.Id == CmdInitialize)
+                if (a.Id == CmdErase || a.Id == CmdRestore || a.Id == CmdInitialize)
                     a.Reason = Res(IDS_WHY_DISKPROTECTED);
         /* erase / initialize: any readable disk without protected partitions or roles */
         if (d->LayoutRead.Ok() && !DiskHasProtected(Snap, (size_t)Sel.Disk))
@@ -802,6 +829,7 @@ std::vector<ActionVM> AppModel::Actions() const
     else
     {
         bool mounted = v && !v->MountPoints.empty();
+        bool unmounted = v && Unmounted(*p, *v);
         add(mounted ? CmdUnmount : CmdMount, mounted ? IDS_ACT_UNMOUNT : IDS_ACT_MOUNT);
         add(CmdFormat, IDS_ACT_FORMAT);
         add(CmdResize, IDS_ACT_RESIZE);
@@ -827,19 +855,31 @@ std::vector<ActionVM> AppModel::Actions() const
                     a.Enabled = true;
                     a.Reason.clear();
                 }
-        /* mount / unmount: any volume that is not protected (confirmed in the broker's window) */
+        /* unmount: a volume with paths; mount: one that is really unmounted. A mounted volume
+           without a letter gets one through Change Drive Letter and Paths, not Mount */
         if (v && !PartIsProtected(Snap, *p))
+        {
             for (ActionVM &a : acts)
-                if (a.Id == CmdMount || a.Id == CmdUnmount)
+            {
+                if ((a.Id == CmdUnmount && mounted) || (a.Id == CmdMount && unmounted))
                 {
                     a.Enabled = true;
                     a.Reason.clear();
                 }
+                else if (a.Id == CmdMount)
+                {
+                    a.Reason = Res(IDS_WHY_NOLETTER);
+                }
+            }
+        }
+        for (ActionVM &a : acts)
+            if (a.Id == CmdResize)
+                a.Reason = Res(IDS_WHY_RESIZE);
         if (PartIsProtected(Snap, *p))
             for (ActionVM &a : acts)
                 if (a.Id == CmdFormat || a.Id == CmdUnmount || a.Id == CmdMount || a.Id == CmdRestore ||
                     a.Id == CmdResize)
-                    a.Reason = Res(IDS_WHY_PROTECTED);
+                    a.Reason = Res(ProtectedReason(Snap, *p));
         if (!v)
             for (ActionVM &a : acts)
                 if (a.Id == CmdFirstAid || a.Id == CmdFormat || a.Id == CmdMount || a.Id == CmdUnmount)
@@ -853,7 +893,7 @@ std::vector<ActionVM> AppModel::Actions() const
         more.Id = CmdMore;
         more.Label = Res(IDS_ACT_MORE);
         more.GroupBreak = true;
-        more.Enabled = v && v->Mounted.Ok() && v->Mounted.Value;
+        more.Enabled = v != nullptr;     /* label, Change Drive Letter and Paths, delete */
         more.Reason = more.Enabled ? Res(IDS_ACT_MORE) : Res(IDS_WHY_NOVOLUME);
         acts.push_back(more);
     }
@@ -863,8 +903,23 @@ std::vector<ActionVM> AppModel::Actions() const
     bool removable = d->RemovableMedia || d->IsOptical || (d->Hotplug.Ok() && d->Hotplug.Value) ||
                      d->Class == DeviceClass::External;
     for (ActionVM &a : acts)
-        if (a.Id == CmdEject && !removable)
+    {
+        if (a.Id == CmdCreateImage || a.Id == CmdRestore)
+            a.Reason = Res(IDS_WHY_IMAGES);
+        if (a.Id != CmdEject)
+            continue;
+        if (!removable)
             a.Reason = Res(IDS_WHY_NOTREMOVABLE);
+        else if (d->IsOptical)
+            a.Reason = Res(IDS_WHY_OPTICALEJECT);
+        else if (DiskHasProtected(Snap, (size_t)Sel.Disk))
+            a.Reason = Res(IDS_WHY_DISKPROTECTED);
+        else
+        {
+            a.Enabled = true;   /* safe removal: lock, dismount, eject (broker window) */
+            a.Reason.clear();
+        }
+    }
     return acts;
 }
 
@@ -888,7 +943,8 @@ bool AppModel::SelChange(orostor::ChangeKind kind, orostor::ChangeRequest &r) co
     const Disk *d = SelDisk();
     const Partition *p = SelPart();
     bool disk = kind == orostor::ChangeKind::EraseDisk || kind == orostor::ChangeKind::InitializeDisk ||
-                kind == orostor::ChangeKind::UnmountAll || kind == orostor::ChangeKind::MountAll;
+                kind == orostor::ChangeKind::UnmountAll || kind == orostor::ChangeKind::MountAll ||
+                kind == orostor::ChangeKind::EjectDisk;
     if (!d || d->IsOptical || (!p && !disk))
         return false;
     if (disk)
@@ -898,6 +954,8 @@ bool AppModel::SelChange(orostor::ChangeKind kind, orostor::ChangeRequest &r) co
         r.Disk = d->Id;
         r.Revision = orostor::LayoutRevision(*d);
         r.Length = d->Id.Size;
+        /* removable media get MBR by default, as Win11 does for sticks and cards */
+        r.Style = RemovableDisk(*d) ? PARTITION_STYLE_MBR : PARTITION_STYLE_GPT;
         return true;
     }
     r = orostor::ChangeRequest();
@@ -927,7 +985,7 @@ bool AppModel::CanMountAll(bool unmount) const
     if (!d || d->IsOptical || !d->LayoutRead.Ok() || DiskHasProtected(Snap, (size_t)Sel.Disk))
         return false;
     for (const Partition &p : d->Parts)
-        if (p.Volume >= 0 && Snap.Volumes[p.Volume].MountPoints.empty() != unmount)
+        if (p.Volume >= 0 && (unmount ? !Snap.Volumes[p.Volume].MountPoints.empty() : Snap.Volumes[p.Volume].Unmounted))
             return true;
     return false;
 }
@@ -954,7 +1012,9 @@ std::wstring AppModel::Status() const
     s += L"     " + Fmt(IDS_STATUS_UPDATED, (UINT)Updated.wHour, (UINT)Updated.wMinute);
     if (!Snap.Issues.empty())
         s += L"     " + Fmt(IDS_STATUS_ISSUES, (UINT)Snap.Issues.size());
-    if (!Note.empty())
+    if (!Hint.empty())
+        s += L"     " + Hint;
+    else if (!Note.empty())
         s += L"     " + Note;
     return s;
 }

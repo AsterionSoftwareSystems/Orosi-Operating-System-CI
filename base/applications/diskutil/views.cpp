@@ -394,52 +394,91 @@ static LRESULT CALLBACK SideProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
 /* ================= Toolbar ================= */
 
+/* Buttons that fit are drawn in order; the rest go to the » menu, so every command stays
+   reachable at any width and DPI (Pam step 2, 150% at 1024x768). The elevation button sits
+   at the right edge and overflows last. */
 static struct
 {
-    std::vector<ActionVM> Actions;
-    std::vector<RECT> Rects;
+    std::vector<ActionVM> Actions;      /* the model's actions, then CmdElevate */
+    std::vector<RECT> Rects;            /* empty rect: in the overflow menu */
+    RECT Overflow = {};
     HWND Tip;
-    int Hot = -1;
-    RECT Chip = {};
-    std::wstring ChipTip;
+    int Hot = -1;                       /* index into Actions, -3 the » button */
+    std::vector<std::wstring> Tips;
 } s_tb;
 
-static bool ChipClickable()
+#define TB_OVERFLOW (-3)
+
+static ActionVM ElevateAction()
 {
-    return !g_model.Elevated && !g_model.BrokerConnected;
+    ActionVM a;
+    a.Id = CmdElevate;
+    a.Label = Res(g_model.Elevated ? IDS_ELEV_YES : IDS_ELEV_NO);
+    a.Enabled = !g_model.Elevated;
+    a.Reason = Res(IDS_TIP_ELEVATED);
+    return a;
 }
 
-static RECT ChipRect(HWND hwnd, HDC dc)
+static int ButtonWidth(HDC dc, const ActionVM &a)
 {
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    std::wstring chip = Res(g_model.Elevated ? IDS_ELEV_YES : g_model.BrokerConnected ? IDS_ELEV_BROKER : IDS_ELEV_NO);
-    int cw = TextWidth(dc, chip, g_theme.Small) + Sc(42);
-    RECT cr = { rc.right - Sc(14) - cw, Sc(16), rc.right - Sc(14), Sc(46) };
-    if (!s_tb.Rects.empty() && cr.left <= s_tb.Rects.back().right + Sc(8))
-        SetRectEmpty(&cr);
-    return cr;
+    int w = TextWidth(dc, a.Label, g_theme.Small) + Sc(18);
+    return w < Sc(70) ? Sc(70) : w;
 }
 
 static void ToolbarLayout(HWND hwnd)
 {
+    RECT rc;
+    GetClientRect(hwnd, &rc);
     HDC dc = GetDC(hwnd);
-    int x = Sc(14);
-    s_tb.Rects.clear();
-    for (const ActionVM &a : s_tb.Actions)
+    size_t n = s_tb.Actions.size();
+    std::vector<int> w(n);
+    int total = Sc(14);
+    for (size_t i = 0; i < n; i++)
     {
-        if (a.GroupBreak)
-            x += Sc(13);
-        int w = TextWidth(dc, a.Label, g_theme.Small) + Sc(18);
-        if (w < Sc(70))
-            w = Sc(70);
-        RECT r = { x, Sc(4), x + w, Sc(58) };
-        s_tb.Rects.push_back(r);
-        x += w + Sc(2);
+        w[i] = ButtonWidth(dc, s_tb.Actions[i]);
+        total += w[i] + Sc(2) + (s_tb.Actions[i].GroupBreak ? Sc(13) : 0);
     }
     ReleaseDC(hwnd, dc);
 
-    /* one tooltip tool per button: the label, or why it is disabled */
+    /* the elevation button is the last entry and is right-aligned */
+    int right = rc.right - Sc(14);
+    int overflowW = Sc(48);
+    s_tb.Rects.assign(n, RECT());
+    SetRectEmpty(&s_tb.Overflow);
+    bool all = total + Sc(24) <= rc.right;
+    int limit = all ? right : right - overflowW - Sc(4);
+    size_t elev = n ? n - 1 : 0;
+    bool elevFits = n && (all || w[elev] + Sc(200) < limit);
+    if (elevFits)
+    {
+        RECT er = { right - w[elev], Sc(4), right, Sc(58) };
+        if (!all)
+            OffsetRect(&er, -(overflowW + Sc(4)), 0);
+        s_tb.Rects[elev] = er;
+        limit = er.left - Sc(8);
+    }
+    int x = Sc(14);
+    bool hidden = false;
+    for (size_t i = 0; i + 1 < n; i++)
+    {
+        const ActionVM &a = s_tb.Actions[i];
+        int gx = x + (a.GroupBreak ? Sc(13) : 0);
+        if (hidden || gx + w[i] > limit)
+        {
+            hidden = true;
+            continue;
+        }
+        RECT r = { gx, Sc(4), gx + w[i], Sc(58) };
+        s_tb.Rects[i] = r;
+        x = gx + w[i] + Sc(2);
+    }
+    if (hidden || !elevFits)
+    {
+        RECT o = { right - overflowW, Sc(4), right, Sc(58) };
+        s_tb.Overflow = o;
+    }
+
+    /* one tooltip tool per visible button: the label, or why it is disabled */
     int count = (int)SendMessageW(s_tb.Tip, TTM_GETTOOLCOUNT, 0, 0);
     for (int i = count - 1; i >= 0; i--)
     {
@@ -448,30 +487,41 @@ static void ToolbarLayout(HWND hwnd)
         ti.uId = i;
         SendMessageW(s_tb.Tip, TTM_DELTOOLW, 0, (LPARAM)&ti);
     }
-    for (size_t i = 0; i < s_tb.Rects.size(); i++)
+    s_tb.Tips.assign(n + 1, std::wstring());
+    for (size_t i = 0; i < n; i++)
     {
+        const ActionVM &a = s_tb.Actions[i];
+        s_tb.Tips[i] = a.Id == CmdElevate ? Res(g_model.Elevated ? IDS_TIP_ELEVATED : IDS_TIP_ELEVATE)
+                                          : (a.Enabled ? a.Label : a.Reason);
+    }
+    s_tb.Tips[n] = Res(IDS_TIP_OVERFLOW);
+    for (size_t i = 0; i <= n; i++)
+    {
+        const RECT &r = i < n ? s_tb.Rects[i] : s_tb.Overflow;
+        if (IsRectEmpty(&r))
+            continue;
         TTTOOLINFOW ti = { sizeof(ti) };
         ti.uFlags = TTF_SUBCLASS;
         ti.hwnd = hwnd;
         ti.uId = i;
-        ti.rect = s_tb.Rects[i];
-        ti.lpszText = (LPWSTR)(s_tb.Actions[i].Enabled ? s_tb.Actions[i].Label.c_str() : s_tb.Actions[i].Reason.c_str());
+        ti.rect = r;
+        ti.lpszText = (LPWSTR)s_tb.Tips[i].c_str();
         SendMessageW(s_tb.Tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
     }
-    HDC cdc = GetDC(hwnd);
-    s_tb.Chip = ChipRect(hwnd, cdc);
-    ReleaseDC(hwnd, cdc);
-    if (ChipClickable() && !IsRectEmpty(&s_tb.Chip))
-    {
-        s_tb.ChipTip = Res(IDS_TIP_BROKER);
-        TTTOOLINFOW ti = { sizeof(ti) };
-        ti.uFlags = TTF_SUBCLASS;
-        ti.hwnd = hwnd;
-        ti.uId = s_tb.Rects.size();
-        ti.rect = s_tb.Chip;
-        ti.lpszText = (LPWSTR)s_tb.ChipTip.c_str();
-        SendMessageW(s_tb.Tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
-    }
+}
+
+static HICON ShieldIcon(int size)
+{
+    /* the stock UAC shield (IDI_SHIELD); the Forma shield is drawn when the system has none */
+    static HICON icon;
+    static int iconSize;
+    if (icon && iconSize == size)
+        return icon;
+    if (icon)
+        DestroyIcon(icon);
+    icon = (HICON)LoadImageW(NULL, MAKEINTRESOURCEW(32518), IMAGE_ICON, size, size, 0);
+    iconSize = size;
+    return icon;
 }
 
 static void ToolbarPaint(HDC dc, const RECT &rc)
@@ -480,37 +530,84 @@ static void ToolbarPaint(HDC dc, const RECT &rc)
     Fill(dc, rc, t.Win);
     RECT line = { 0, rc.bottom - 1, rc.right, rc.bottom };
     Fill(dc, line, t.Line);
+    int gs = Sc(22);
 
+    bool first = true;
     for (size_t i = 0; i < s_tb.Actions.size(); i++)
     {
         const ActionVM &a = s_tb.Actions[i];
         const RECT &r = s_tb.Rects[i];
-        if (a.GroupBreak)
+        if (IsRectEmpty(&r))
+            continue;
+        RECT gr = { (r.left + r.right - gs) / 2, r.top + Sc(7), (r.left + r.right + gs) / 2, r.top + Sc(7) + gs };
+        RECT tr = { r.left, gr.bottom + Sc(3), r.right, r.bottom };
+        if (a.Id == CmdElevate)
+        {
+            /* the former chip, as a button: same tint, the shield and a caption */
+            FillRound(dc, r, Sc(8), (int)i == s_tb.Hot && a.Enabled ? t.Hover : t.Card);
+            FrameRound(dc, r, Sc(8), t.Line, 1.0f);
+            HICON sh = ShieldIcon(gs);
+            if (sh)
+                DrawIconEx(dc, gr.left, gr.top, sh, gs, gs, 0, NULL, DI_NORMAL);
+            else
+                DrawShield(dc, gr);
+            DrawText1(dc, a.Label, tr, t.Small, a.Enabled ? t.Sub : t.Dis, DT_CENTER | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+            continue;
+        }
+        if (a.GroupBreak && !first)
         {
             RECT sep = { r.left - Sc(7), Sc(14), r.left - Sc(6), Sc(48) };
             Fill(dc, sep, t.Line);
         }
+        first = false;
         if ((int)i == s_tb.Hot && a.Enabled)
             FillRound(dc, r, Sc(8), t.Hover);
         COLORREF c = a.Enabled ? t.Text : t.Dis;
-        int gs = Sc(22);
-        RECT gr = { (r.left + r.right - gs) / 2, r.top + Sc(7), (r.left + r.right + gs) / 2, r.top + Sc(7) + gs };
         DrawGlyph(dc, a.Id, gr, c);
-        RECT tr = { r.left, gr.bottom + Sc(3), r.right, r.bottom };
         DrawText1(dc, a.Label, tr, t.Small, c, DT_CENTER | DT_TOP | DT_SINGLELINE);
     }
-
-    std::wstring chip = Res(g_model.Elevated ? IDS_ELEV_YES : g_model.BrokerConnected ? IDS_ELEV_BROKER : IDS_ELEV_NO);
-    RECT cr = s_tb.Chip;
-    if (!IsRectEmpty(&cr))
+    if (!IsRectEmpty(&s_tb.Overflow))
     {
-        FillRound(dc, cr, Sc(15), s_tb.Hot == -2 ? t.Hover : t.Card);
-        FrameRound(dc, cr, Sc(15), t.Line, 1.0f);
-        RECT sh = { cr.left + Sc(8), cr.top + Sc(6), cr.left + Sc(26), cr.top + Sc(24) };
-        DrawShield(dc, sh);
-        RECT tr = { sh.right + Sc(8), cr.top, cr.right - Sc(8), cr.bottom };
-        DrawText1(dc, chip, tr, t.Small, t.Sub, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        const RECT &r = s_tb.Overflow;
+        if (s_tb.Hot == TB_OVERFLOW)
+            FillRound(dc, r, Sc(8), t.Hover);
+        RECT gr = { r.left, r.top + Sc(4), r.right, r.top + Sc(4) + gs + Sc(4) };
+        DrawText1(dc, L"\x00BB", gr, t.Title, t.Text, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        RECT tr = { r.left, gr.bottom, r.right, r.bottom };
+        DrawText1(dc, Res(IDS_ACT_OVERFLOW), tr, t.Small, t.Text, DT_CENTER | DT_TOP | DT_SINGLELINE);
     }
+}
+
+/* every toolbar command, from a button or the » menu, ends here */
+static void ToolbarInvoke(HWND hwnd, size_t i, POINT below)
+{
+    if (i >= s_tb.Actions.size() || !s_tb.Actions[i].Enabled)
+        return;
+    ClientToScreen(hwnd, &below);
+    PostMessageW(g_main, WM_COMMAND, IDC_ACTION + s_tb.Actions[i].Id, MAKELPARAM(below.x, below.y));
+}
+
+static void ToolbarOverflow(HWND hwnd)
+{
+    HMENU menu = CreatePopupMenu();
+    for (size_t i = 0; i < s_tb.Actions.size(); i++)
+    {
+        if (!IsRectEmpty(&s_tb.Rects[i]))
+            continue;
+        const ActionVM &a = s_tb.Actions[i];
+        AppendMenuW(menu, MF_STRING | (a.Enabled ? 0 : MF_GRAYED), IDC_ACTION + a.Id, a.Label.c_str());
+    }
+    POINT pt = { s_tb.Overflow.right, s_tb.Overflow.bottom };
+    ClientToScreen(hwnd, &pt);
+    /* owned by the main window: it shows a greyed item's reason in the status bar */
+    UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g_main, NULL);
+    DestroyMenu(menu);
+    for (size_t i = 0; cmd && i < s_tb.Actions.size(); i++)
+        if (IDC_ACTION + s_tb.Actions[i].Id == cmd)
+        {
+            POINT below = { s_tb.Overflow.left, s_tb.Overflow.bottom };
+            ToolbarInvoke(hwnd, i, below);
+        }
 }
 
 static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -524,6 +621,7 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         case WM_SIZE:
             ToolbarLayout(hwnd);
+            InvalidateRect(hwnd, NULL, FALSE);
             return 0;
         case WM_PAINT:
             Buffered(hwnd, [](HDC dc, const RECT &rc) { ToolbarPaint(dc, rc); });
@@ -537,8 +635,8 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             for (size_t i = 0; i < s_tb.Rects.size(); i++)
                 if (PtInRect(&s_tb.Rects[i], pt))
                     hot = (int)i;
-            if (hot < 0 && ChipClickable() && PtInRect(&s_tb.Chip, pt))
-                hot = -2;
+            if (hot < 0 && PtInRect(&s_tb.Overflow, pt))
+                hot = TB_OVERFLOW;
             if (hot != s_tb.Hot)
             {
                 s_tb.Hot = hot;
@@ -552,41 +650,13 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             s_tb.Hot = -1;
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
-        case WM_SETCURSOR:
-            if (LOWORD(lp) == HTCLIENT && s_tb.Hot == -2)
-            {
-                SetCursor(LoadCursorW(NULL, IDC_HAND));
-                return TRUE;
-            }
-            break;
         case WM_LBUTTONUP:
-            if (s_tb.Hot == -2 && ChipClickable())
+            if (s_tb.Hot == TB_OVERFLOW)
+                ToolbarOverflow(hwnd);
+            else if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size())
             {
-                PostMessageW(g_main, WM_COMMAND, IDC_BROKER, 0);
-                return 0;
-            }
-            if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size() && s_tb.Actions[s_tb.Hot].Enabled &&
-                s_tb.Actions[s_tb.Hot].Id == CmdMore)
-            {
-                POINT pt = { s_tb.Rects[s_tb.Hot].left, s_tb.Rects[s_tb.Hot].bottom };
-                ClientToScreen(hwnd, &pt);
-                PostMessageW(g_main, WM_COMMAND, IDC_MORE, MAKELPARAM(pt.x, pt.y));
-                return 0;
-            }
-            if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size() && s_tb.Actions[s_tb.Hot].Enabled &&
-                (s_tb.Actions[s_tb.Hot].Id == CmdPartition || s_tb.Actions[s_tb.Hot].Id == CmdFormat ||
-                 s_tb.Actions[s_tb.Hot].Id == CmdFirstAid || s_tb.Actions[s_tb.Hot].Id == CmdErase ||
-                 s_tb.Actions[s_tb.Hot].Id == CmdInitialize || s_tb.Actions[s_tb.Hot].Id == CmdMount ||
-                 s_tb.Actions[s_tb.Hot].Id == CmdUnmount))
-            {
-                PostMessageW(g_main, WM_COMMAND, IDC_ACTION + s_tb.Actions[s_tb.Hot].Id, 0);
-                return 0;
-            }
-            if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size() && s_tb.Actions[s_tb.Hot].Enabled &&
-                s_tb.Actions[s_tb.Hot].Id == CmdInfo)
-            {
-                /* Info: bring the details into view */
-                ViewsShowDetails();
+                POINT below = { s_tb.Rects[s_tb.Hot].left, s_tb.Rects[s_tb.Hot].bottom };
+                ToolbarInvoke(hwnd, (size_t)s_tb.Hot, below);
             }
             return 0;
     }
@@ -603,6 +673,8 @@ static struct
     int HotSeg = -1;
     RECT Header = {};                           /* header card and map card, for right-click */
     RECT MapCard = {};
+    HWND Tip = NULL;                            /* the header's full title and subtitle */
+    std::wstring TipText;
 } s_ct;
 
 /* right-click / Shift+F10: the main window shows the menu for the (new) selection */
@@ -742,6 +814,23 @@ static void ContentPaint(HDC dc, const RECT &rc)
                 DrawText1(dc, Res(IDS_MAP_HINT), head, t.Small, t.Sub, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             std::vector<int> w = SegWidths(segs, map.right - map.left - Sc(36));
             int sx = map.left + Sc(18), by = map.top + Sc(40);
+            /* the caption follows the selection: a region too narrow for its own caption gets one
+               that may cover its neighbours' (Pam step 2: OROSIBOOT showed Orosi's caption) */
+            int capL = 0, capR = 0;
+            int cx = sx;
+            for (size_t i = 0; i < segs.size(); cx += w[i] + Sc(3), i++)
+                if (segs[i].Selected && w[i] < Sc(70))
+                {
+                    capL = cx;
+                    capR = capL + Sc(190);
+                    if (capR > map.right - Sc(18))
+                    {
+                        capR = map.right - Sc(18);
+                        capL = capR - Sc(190);
+                    }
+                    if (capL < map.left + Sc(18))
+                        capL = map.left + Sc(18);
+                }
             for (size_t i = 0; i < segs.size(); i++)
             {
                 const SegmentVM &s = segs[i];
@@ -783,10 +872,12 @@ static void ContentPaint(HDC dc, const RECT &rc)
                     FrameRound(dc, sr, Sc(7), t.Sub, 1.0f);
                 }
                 s_ct.Segs.push_back({ sr, s.Part });
-                if (w[i] >= Sc(70))
+                bool own = s.Selected && w[i] < Sc(70);
+                bool covered = capR > capL && sr.left < capR && sr.right > capL;
+                if (own || (w[i] >= Sc(70) && !covered))
                 {
-                    RECT l1 = { sr.left, sr.bottom + Sc(8), sr.right, sr.bottom + Sc(24) };
-                    RECT l2 = { sr.left, sr.bottom + Sc(24), sr.right, sr.bottom + Sc(40) };
+                    RECT l1 = { own ? capL : sr.left, sr.bottom + Sc(8), own ? capR : sr.right, sr.bottom + Sc(24) };
+                    RECT l2 = { l1.left, sr.bottom + Sc(24), l1.right, sr.bottom + Sc(40) };
                     DrawText1(dc, s.Label, l1, t.SmallSemi, t.Text, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
                     DrawText1(dc, s.Sub, l2, t.Small, t.Sub, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
                 }
@@ -864,6 +955,21 @@ static void ContentUpdateScroll(HWND hwnd)
         s_ct.Scroll = max;
     SCROLLINFO si = { sizeof(si), SIF_RANGE | SIF_PAGE | SIF_POS, 0, s_ct.Height, (UINT)rc.bottom, s_ct.Scroll };
     SetScrollInfo(hwnd, SB_VERT, &si, TRUE);
+
+    /* a narrow pane ellipsizes the header: its tooltip has the whole text */
+    if (s_ct.Tip)
+    {
+        HeaderVM h = g_model.Header();
+        s_ct.TipText = h.Title + L"\r\n" + h.Sub;
+        TTTOOLINFOW ti = { sizeof(ti) };
+        ti.hwnd = hwnd;
+        ti.uId = 1;
+        SendMessageW(s_ct.Tip, TTM_DELTOOLW, 0, (LPARAM)&ti);
+        ti.uFlags = TTF_SUBCLASS;
+        ti.rect = s_ct.Header;
+        ti.lpszText = (LPWSTR)s_ct.TipText.c_str();
+        SendMessageW(s_ct.Tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
+    }
 }
 
 static LRESULT CALLBACK ContentProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -1022,7 +1128,11 @@ HWND ToolbarCreate(HWND parent)
 
 HWND ContentCreate(HWND parent)
 {
-    return g_content = MakeChild(parent, L"OrosiDiskUtilityContent", ContentProc, WS_VSCROLL);
+    g_content = MakeChild(parent, L"OrosiDiskUtilityContent", ContentProc, WS_VSCROLL);
+    s_ct.Tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, NULL, WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+                               0, 0, 0, 0, g_content, NULL, g_hinst, NULL);
+    SendMessageW(s_ct.Tip, TTM_SETMAXTIPWIDTH, 0, 480);
+    return g_content;
 }
 
 void ViewsRefresh()
@@ -1030,6 +1140,7 @@ void ViewsRefresh()
     SideBuild();
     SideClampScroll(g_sidebar);
     s_tb.Actions = g_model.Actions();
+    s_tb.Actions.push_back(ElevateAction());
     ToolbarLayout(g_toolbar);
     s_ct.HotSeg = -1;
     ContentUpdateScroll(g_content);

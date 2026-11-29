@@ -131,6 +131,7 @@ struct ChangeWire
     WCHAR Letter;
     BOOLEAN Quick;
     ULONG Style;        /* EraseDisk / InitializeDisk */
+    WCHAR Path[MAX_PATH];   /* AddPath / RemovePath / ChangePath */
 };
 
 struct ChangeReply

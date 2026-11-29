@@ -250,9 +250,11 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
         ChangeRequest r;
         if (!FromWire(q->Key, r.Disk) || q->Kind < 1 || q->Kind > ChangeKindLast || (q->Style != PARTITION_STYLE_GPT && q->Style != PARTITION_STYLE_MBR) ||
             wcsnlen(q->FileSystem, ARRAYSIZE(q->FileSystem)) == ARRAYSIZE(q->FileSystem) ||
-            wcsnlen(q->Label, ARRAYSIZE(q->Label)) == ARRAYSIZE(q->Label))
+            wcsnlen(q->Label, ARRAYSIZE(q->Label)) == ARRAYSIZE(q->Label) ||
+            wcsnlen(q->Path, ARRAYSIZE(q->Path)) == ARRAYSIZE(q->Path))
             return ERROR_INVALID_DATA;
         r.Kind = (ChangeKind)q->Kind;
+        r.Path = q->Path;
         r.Revision = q->Revision;
         r.Offset = q->Offset;
         r.Length = q->Length;
@@ -608,6 +610,8 @@ static HRESULT VolumeCall(Client &c, ULONG verb, const VolumeTarget &t, const st
 
 HRESULT Client::SetLabel(const VolumeTarget &target, const std::wstring &label)
 {
+    if (label.size() > 32)
+        return HRESULT_FROM_WIN32(ERROR_LABEL_TOO_LONG);     /* the contract, not the wire size */
     return VolumeCall(*this, VerbSetLabel, target, label, 0);
 }
 
@@ -670,7 +674,8 @@ HRESULT Client::Change(const ChangeRequest &r, DiskIdentity *rekeyed)
 {
     ChangeWire q = {};
     ChangeReply reply = {};
-    if (r.FileSystem.size() >= ARRAYSIZE(q.FileSystem) || r.Label.size() >= ARRAYSIZE(q.Label))
+    if (r.FileSystem.size() >= ARRAYSIZE(q.FileSystem) || r.Label.size() >= ARRAYSIZE(q.Label) ||
+        r.Path.size() >= ARRAYSIZE(q.Path))
         return E_INVALIDARG;
     Fill(q.H, VerbChange, sizeof(q));
     ToWire(r.Disk, q.Key);
@@ -683,6 +688,7 @@ HRESULT Client::Change(const ChangeRequest &r, DiskIdentity *rekeyed)
     q.Letter = r.Letter;
     q.Quick = r.Quick ? TRUE : FALSE;
     q.Style = (ULONG)r.Style;
+    StringCchCopyW(q.Path, ARRAYSIZE(q.Path), r.Path.c_str());
     HRESULT hr = Call(&q, sizeof(q), &reply, sizeof(reply));
     if (SUCCEEDED(hr) && reply.Rekeyed && rekeyed)
         FromWire(reply.NewKey, *rekeyed);

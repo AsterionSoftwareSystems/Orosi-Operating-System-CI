@@ -75,6 +75,9 @@ HRESULT SetLabel(const VolumeTarget &t, const std::wstring &label)
         return HRESULT_FROM_WIN32(ERROR_UNRECOGNIZED_VOLUME);
     if (v->FsFlags & FILE_READ_ONLY_VOLUME)
         return HRESULT_FROM_WIN32(ERROR_WRITE_PROTECT);
+    /* FAT and exFAT labels hold 11 characters, NTFS 32 */
+    if (label.size() > 11 && (_wcsnicmp(v->FileSystem.c_str(), L"FAT", 3) == 0 || _wcsicmp(v->FileSystem.c_str(), L"exFAT") == 0))
+        return HRESULT_FROM_WIN32(ERROR_LABEL_TOO_LONG);
 
     if (!SetVolumeLabelW(v->GuidPath.c_str(), label.empty() ? NULL : label.c_str()))
         return HRESULT_FROM_WIN32(GetLastError());

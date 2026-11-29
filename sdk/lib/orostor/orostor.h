@@ -126,6 +126,7 @@ struct Disk
     ULONGLONG UsableStart = 0;
     ULONGLONG UsableEnd = 0;
     std::vector<Partition> Parts;   /* by offset; free regions and MBR containers included */
+    bool SuperFloppy = false;       /* no partition table: one volume over the whole medium */
 };
 
 struct Extent
@@ -150,6 +151,7 @@ struct Volume
     Field<ULONGLONG> Free;
     ULONG Roles = RoleNone;
     int OpticalDisk = -1;           /* volume of an optical drive: index into Disks */
+    bool Unmounted = false;         /* no paths, and Unmount recorded the ones it had */
 };
 
 /* A device the snapshot could not read; shown in the UI, never dropped silently */
@@ -212,6 +214,8 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 #define ORO_E_ERASE_UNINITIALIZED MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020A)  /* old table removed, no new one */
 #define ORO_E_NOT_MOUNTED    MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020B)  /* unmount: the volume has no access path */
 #define ORO_E_MOUNTED        MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020C)  /* mount: the volume already has one */
+#define ORO_E_FOLDER         MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020D)  /* a mount folder must be an empty NTFS folder */
+#define ORO_E_VETOED         MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020E)  /* eject: the system refused the removal */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);
@@ -219,8 +223,9 @@ ULONGLONG LayoutRevision(const Disk &disk);
 /* Unmount / Mount act on the volume at Offset; the *All kinds on every eligible volume of the
    disk and are refused on a disk with a protected volume (mountvol /p, then re-assign) */
 enum class ChangeKind : ULONG { DeletePartition = 1, CreateVolume = 2, FormatVolume = 3, EraseDisk = 4, InitializeDisk = 5,
-                                UnmountVolume = 6, MountVolume = 7, UnmountAll = 8, MountAll = 9 };
-static const ULONG ChangeKindLast = 9;
+                                UnmountVolume = 6, MountVolume = 7, UnmountAll = 8, MountAll = 9,
+                                AddPath = 10, RemovePath = 11, ChangePath = 12, EjectDisk = 13 };
+static const ULONG ChangeKindLast = 13;
 
 struct ChangeRequest
 {
@@ -234,6 +239,8 @@ struct ChangeRequest
     wchar_t Letter = 0;         /* CreateVolume: letter to assign, 0 = none */
     bool Quick = true;
     PARTITION_STYLE Style = PARTITION_STYLE_GPT;    /* EraseDisk / InitializeDisk: the new table */
+    std::wstring Path;          /* AddPath / RemovePath: "E:\\" or an empty NTFS folder; ChangePath: the old
+                                   letter's root, Letter the new one */
 };
 
 struct ProposalRegion
@@ -261,6 +268,9 @@ HRESULT ProposeChange(const ChangeRequest &request, Proposal &out);
    confirmation of the same request. EraseDisk / InitializeDisk give the disk a new GPT GUID or
    MBR signature: the new identity comes back in rekeyed (Dwight S4). */
 HRESULT ExecuteChange(const ChangeRequest &request, DiskIdentity *rekeyed = nullptr);
+
+/* NTFS and FAT32 always; exFAT when the system has its formatter (uexfat.dll) */
+bool FormatterAvailable(const wchar_t *fileSystem);
 
 /* ---- First Aid: verify (read-only) ---- */
 

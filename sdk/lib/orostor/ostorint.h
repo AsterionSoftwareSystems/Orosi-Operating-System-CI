@@ -57,7 +57,7 @@ static const wchar_t TempLetterKey[] = L"SOFTWARE\\Leeway\\DiskUtility\\Temporar
 /* access paths Unmount removed, per volume GUID path, until Mount restores them */
 static const wchar_t UnmountedKey[] = L"SOFTWARE\\Leeway\\DiskUtility\\Unmounted";
 /* HKLM\<path> with an Administrators/SYSTEM-only DACL; false for an existing key anyone else can write */
-bool CreateAdminKey(const wchar_t *path, HKEY &key);
+bool CreateAdminKey(const wchar_t *path, HKEY &key, bool usersRead = false);
 bool KeyWritableOnlyByAdmins(HKEY key);
 
 /* Lock + dismount; ORO_E_IN_USE when it cannot be locked (never a forced dismount) */
@@ -70,6 +70,8 @@ void FillDevice(const Disk &d, Proposal &out);
 bool MountKind(ChangeKind k);
 HRESULT ProposeMount(const ChangeRequest &r, Proposal &out);
 HRESULT ExecuteMount(const ChangeRequest &r);
+/* Unmount left a record for this volume (readable unelevated) */
+bool HasUnmountRecord(const std::wstring &guidPath);
 
 /* A property query answers INVALID_PARAMETER for a property id or protocol data type the
    stack does not know: that, and only that, means "not supported" */

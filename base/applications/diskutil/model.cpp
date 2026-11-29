@@ -271,14 +271,19 @@ const Volume *AppModel::SelVolume() const
 std::wstring AppModel::PartTitle(const Disk &d, const Partition &p) const
 {
     (void)d;
-    if (p.Volume >= 0)
-    {
-        const Volume &v = Snap.Volumes[p.Volume];
-        if (!v.Label.empty())
-            return v.Label;
-    }
-    if (!p.Name.empty() && p.Kind == PartKind::Data)
+    /* label first; system partitions keep their kind; otherwise name it as Explorer does */
+    const Volume *v = p.Volume >= 0 ? &Snap.Volumes[p.Volume] : nullptr;
+    if (v && !v->Label.empty())
+        return v->Label;
+    if (p.Kind == PartKind::Esp || p.Kind == PartKind::Msr || p.Kind == PartKind::Recovery ||
+        p.Kind == PartKind::Free || p.Kind == PartKind::Extended)
+        return KindName(p);
+    if (v && !Letters(*v).empty())
+        return Res(IDS_LOCALDISK);
+    if (!p.Name.empty() && _wcsicmp(p.Name.c_str(), L"Basic data partition") != 0)
         return p.Name;
+    if (v && !v->FileSystem.empty())
+        return Fmt(IDS_FSVOLUME, v->FileSystem.c_str());
     return KindName(p);
 }
 
@@ -415,8 +420,9 @@ HeaderVM AppModel::Header() const
     if (v && !Letters(*v).empty())
         title += L" (" + Letters(*v) + L")";
     h.Title = title;
-    h.Sub = Fmt(IDS_VOL_SUB, v && !v->FileSystem.empty() ? v->FileSystem.c_str() : KindName(*p).c_str(),
-                DiskName(*d).c_str(), p->Number);
+    /* the partition type is the secondary text: "Basic data · NTFS on <disk> · partition 4" */
+    std::wstring fs = v && !v->FileSystem.empty() ? v->FileSystem : Res(IDS_V_FSNONE);
+    h.Sub = Fmt(IDS_VOL_SUB, KindName(*p).c_str(), fs.c_str(), DiskName(*d).c_str(), p->Number);
     if (!v)
     {
         h.Pill = PillKind::Unknown;

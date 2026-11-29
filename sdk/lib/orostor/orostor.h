@@ -259,7 +259,8 @@ struct VerifyResult
     std::wstring FileSystem;
     std::vector<std::wstring> Lines;    /* the checker's own output, verbatim */
     bool TempLetter = false;    /* a temporary drive letter was used and removed */
-    bool InUse = false;         /* the volume had open handles while it was checked */
+    bool InUse = false;         /* the volume had open handles while it was checked; probed with a
+                                   FSCTL_LOCK_VOLUME released at once, which writes nothing */
     bool SystemVolume = false;  /* boot or system role: repair needs the boot-time check */
 };
 

@@ -8,6 +8,7 @@
 #include "ostorint.h"
 
 #include <winreg.h>
+#include <sddl.h>
 #include <objbase.h>
 #include <wchar.h>
 #include <strsafe.h>
@@ -485,6 +486,63 @@ void FmifsLock(bool enter)
         LeaveCriticalSection(&s_formatLock);
 }
 
+static bool KeyWritableOnlyByAdmins(HKEY key);
+
+/* HKLM\...\TemporaryLetters with an explicit DACL: Administrators and SYSTEM only */
+static bool CreateTempLetterKey(HKEY &key)
+{
+    PSECURITY_DESCRIPTOR sd = NULL;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;KA;;;BA)(A;OICI;KA;;;SY)", SDDL_REVISION_1,
+                                                              &sd, NULL))
+        return false;
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), sd, FALSE };
+    LONG err = RegCreateKeyExW(HKEY_LOCAL_MACHINE, TempLetterKey, 0, NULL, 0, KEY_SET_VALUE | READ_CONTROL, &sa, &key, NULL);
+    LocalFree(sd);
+    if (err != ERROR_SUCCESS)
+        return false;
+    if (!KeyWritableOnlyByAdmins(key))
+    {
+        RegCloseKey(key);
+        return false;   /* an older or tampered key: do not record into it */
+    }
+    return true;
+}
+
+/* true when no ACE grants a write-type right to anyone but Administrators or SYSTEM */
+static bool KeyWritableOnlyByAdmins(HKEY key)
+{
+    DWORD size = 0;
+    RegGetKeySecurity(key, DACL_SECURITY_INFORMATION, NULL, &size);
+    if (!size)
+        return false;
+    std::vector<BYTE> buf(size);
+    PSECURITY_DESCRIPTOR sd = (PSECURITY_DESCRIPTOR)buf.data();
+    if (RegGetKeySecurity(key, DACL_SECURITY_INFORMATION, sd, &size) != ERROR_SUCCESS)
+        return false;
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL dacl = NULL;
+    if (!GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) || !present || !dacl)
+        return false;   /* no DACL = everyone */
+    BYTE admins[SECURITY_MAX_SID_SIZE], system[SECURITY_MAX_SID_SIZE];
+    DWORD as = sizeof(admins), ss = sizeof(system);
+    if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, admins, &as) ||
+        !CreateWellKnownSid(WinLocalSystemSid, NULL, system, &ss))
+        return false;
+    const ACCESS_MASK write = KEY_SET_VALUE | KEY_CREATE_SUB_KEY | KEY_CREATE_LINK | WRITE_DAC | WRITE_OWNER |
+                              DELETE | GENERIC_WRITE | GENERIC_ALL;
+    for (DWORD i = 0; i < dacl->AceCount; i++)
+    {
+        ACE_HEADER *ace;
+        if (!GetAce(dacl, i, (LPVOID *)&ace) || ace->AceType != ACCESS_ALLOWED_ACE_TYPE)
+            continue;
+        ACCESS_ALLOWED_ACE *a = (ACCESS_ALLOWED_ACE *)ace;
+        PSID sid = (PSID)&a->SidStart;
+        if ((a->Mask & write) && !EqualSid(sid, admins) && !EqualSid(sid, system))
+            return false;
+    }
+    return true;
+}
+
 HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp)
 {
     WCHAR names[MAX_PATH] = L"";
@@ -504,7 +562,7 @@ HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp)
         /* recorded first, so a crash before ReleaseRoot leaves a trace SweepTempLetters cleans */
         WCHAR name[2] = { letter, 0 };
         HKEY key;
-        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, TempLetterKey, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL) == ERROR_SUCCESS)
+        if (CreateTempLetterKey(key))
         {
             RegSetValueExW(key, name, 0, REG_SZ, (const BYTE *)guidPath.c_str(),
                            (DWORD)((guidPath.size() + 1) * sizeof(WCHAR)));
@@ -538,8 +596,18 @@ void ReleaseRoot(wchar_t letter, bool temp)
 void SweepTempLetters()
 {
     HKEY key;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, TempLetterKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, TempLetterKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE | READ_CONTROL, &key) != ERROR_SUCCESS)
         return;
+    /* fail closed: a key someone else can write is not ours to trust (Dwight MUST F b) */
+    if (!KeyWritableOnlyByAdmins(key))
+    {
+        OutputDebugStringW(L"orostor: TemporaryLetters key is writable by others; sweep skipped\n");
+        RegCloseKey(key);
+        return;
+    }
+    /* roles of every volume: a protected or unknown one keeps its letter (MUST F a) */
+    Snapshot snap;
+    Enumerate(snap);
     std::vector<std::wstring> done;
     for (DWORD i = 0;; i++)
     {
@@ -552,7 +620,13 @@ void SweepTempLetters()
         if (type != REG_SZ || nameLen != 1 || name[0] < L'A' || name[0] > L'Z')
             continue;
         WCHAR root[4] = { name[0], L':', L'\\', 0 }, now[64];
-        if (GetVolumeNameForVolumeMountPointW(root, now, ARRAYSIZE(now)) && _wcsicmp(now, guid) == 0)
+        if (!GetVolumeNameForVolumeMountPointW(root, now, ARRAYSIZE(now)) || _wcsicmp(now, guid) != 0)
+            continue;
+        bool removable = false;
+        for (const Volume &v : snap.Volumes)
+            if (_wcsicmp(v.GuidPath.c_str(), guid) == 0)
+                removable = !(v.Roles & ProtectedRoles);
+        if (removable)
             DeleteVolumeMountPointW(root);
     }
     for (const std::wstring &n : done)

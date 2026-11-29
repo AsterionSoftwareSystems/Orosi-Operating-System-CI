@@ -1,9 +1,12 @@
 
 list(APPEND SOURCE
+    bench.cpp
+    broker.cpp
     catalog.cpp
     health.cpp
     layout.cpp
     watcher.cpp
+    orobroker.h
     orostor.h
     ostorint.h)
 

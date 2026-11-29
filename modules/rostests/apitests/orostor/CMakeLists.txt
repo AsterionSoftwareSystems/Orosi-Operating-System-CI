@@ -1,5 +1,6 @@
 
 list(APPEND SOURCE
+    Broker.cpp
     Model.cpp
     Snapshot.cpp
     testlist.c)

@@ -6,6 +6,7 @@
  */
 
 #include "ostorint.h"
+#include "orobroker.h"
 
 #include <stddef.h>
 
@@ -151,6 +152,13 @@ static void ReadAtaSmart(const Disk &disk, Health &out)
     const IDEREGS *regs = (const IDEREGS *)((const SENDCMDOUTPARAMS *)stOut.data())->bBuffer;
     smart.ThresholdExceeded = regs->bCylLowReg == 0xF4 && regs->bCylHighReg == 0x2C;
     out.Smart.Set(smart);
+}
+
+Field<AtaSmart> QueryAtaSmart(const Disk &disk)
+{
+    Health h;
+    ReadAtaSmart(disk, h);
+    return h.Smart;
 }
 
 HRESULT QueryHealth(const Disk &disk, Health &out)

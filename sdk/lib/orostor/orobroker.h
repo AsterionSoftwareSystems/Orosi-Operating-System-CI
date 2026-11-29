@@ -1,0 +1,147 @@
+/*
+ * PROJECT:     Orosi storage core library
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Elevated broker: pipe protocol, server loop and client (read-only verbs)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#pragma once
+
+#include "orostor.h"
+
+namespace orostor
+{
+
+/* Raw-device read benchmark. Only timings leave the broker, never the data read. */
+struct BenchResult
+{
+    ULONGLONG Bytes = 0;
+    ULONGLONG Microseconds = 0;
+    ULONG Ios = 0;
+};
+
+/* Needs GENERIC_READ on the device (administrator). block: power of two, 4 KiB..8 MiB, a
+   multiple of the sector size; total: block..1 GiB; offset: block-aligned, inside the disk. */
+HRESULT ReadBenchmark(const Disk &disk, ULONG block, ULONGLONG total, ULONGLONG offset, BenchResult &out);
+
+/* ATA SMART on a read/write handle (administrator) */
+Field<AtaSmart> QueryAtaSmart(const Disk &disk);
+
+namespace broker
+{
+
+const ULONG Magic = 0x3155444F;     /* "ODU1" */
+const ULONG Version = 1;
+const DWORD MaxMessage = 4096;
+const DWORD IdleTimeoutMs = 5 * 60 * 1000;
+
+enum Verb : ULONG
+{
+    VerbHello = 1,
+    VerbQuerySmart = 2,     /* read-only, no confirmation (ARCH 3.1) */
+    VerbReadBench = 3,      /* read-only, no confirmation; returns timings only */
+};
+
+#pragma pack(push, 8)
+struct Header
+{
+    ULONG Magic;
+    ULONG Version;
+    ULONG Verb;
+    ULONG Size;         /* whole message */
+    DWORD Status;       /* reply: Win32 error, ERROR_SUCCESS when the verb ran */
+};
+
+/* What the client saw; the broker re-enumerates and refuses any difference (ARCH 4.6) */
+struct WireKey
+{
+    WCHAR InstanceId[200];
+    WCHAR Serial[64];
+    ULONG Number;
+    ULONG Style;
+    GUID GptId;
+    ULONG MbrSignature;
+    ULONGLONG Size;
+};
+
+struct HelloReply
+{
+    Header H;
+    ULONG BrokerPid;
+};
+
+struct KeyRequest
+{
+    Header H;
+    WireKey Key;
+};
+
+struct SmartReply
+{
+    Header H;
+    ULONG State;        /* orostor::Avail */
+    DWORD Error;
+    AtaSmart Smart;
+    WCHAR Contract[64];
+};
+
+struct BenchRequest
+{
+    Header H;
+    WireKey Key;
+    ULONG Block;
+    ULONGLONG Total;
+    ULONGLONG Offset;
+};
+
+struct BenchReply
+{
+    Header H;
+    ULONGLONG Bytes;
+    ULONGLONG Microseconds;
+    ULONG Ios;
+};
+#pragma pack(pop)
+
+/* Pipe names the broker accepts: "Orosi.DiskUtility." plus 32 hex digits */
+bool ValidPipeName(const wchar_t *name);
+std::wstring NewPipeName();
+
+void ToWire(const DiskIdentity &id, WireKey &out);
+bool FromWire(const WireKey &in, DiskIdentity &out);
+
+/* The elevated side. Creates the pipe as server (first instance, local, SD = the caller's
+   user SID with a medium integrity label), accepts exactly one client whose PID is callerPid
+   and whose image is this process's image, serves until the client or the caller exits or
+   the idle timeout. Returns a process exit code (0 = normal end). */
+int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs);
+
+class Client
+{
+public:
+    Client();
+    ~Client();
+    Client(const Client &) = delete;
+    Client &operator=(const Client &) = delete;
+
+    /* Connects to the broker started as serverProcess (from ShellExecuteEx with
+       SEE_MASK_NOCLOSEPROCESS) and checks the pipe server is that process. Takes no
+       ownership of serverProcess. */
+    HRESULT Connect(const wchar_t *pipeName, HANDLE serverProcess, DWORD timeoutMs);
+    void Close();
+    bool Connected() const { return Pipe != INVALID_HANDLE_VALUE; }
+
+    HRESULT Hello(DWORD &brokerPid);
+    HRESULT QuerySmart(const Disk &disk, Field<AtaSmart> &out);
+    HRESULT ReadBench(const Disk &disk, ULONG block, ULONGLONG total, ULONGLONG offset, BenchResult &out);
+
+    /* Raw message exchange; exposed for protocol tests */
+    HRESULT Call(const void *request, DWORD requestSize, void *reply, DWORD replySize);
+
+private:
+    HANDLE Pipe;
+    CRITICAL_SECTION Lock;
+};
+
+} /* namespace broker */
+} /* namespace orostor */

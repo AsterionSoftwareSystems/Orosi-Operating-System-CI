@@ -259,6 +259,7 @@ void DrawGlyph(HDC dc, Cmd glyph, const RECT &r, COLORREF color)
             poly({ 8.5f, 6.5f, 12, 3, 15.5f, 6.5f }, false);
             break;
         case CmdPartition:
+        case CmdInitialize:
             rrect(3, 7, 18, 10, 2);
             line(10, 7, 10, 17);
             line(15, 7, 15, 17);

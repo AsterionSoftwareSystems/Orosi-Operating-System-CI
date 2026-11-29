@@ -151,7 +151,9 @@ static DWORD WINAPI OpThread(LPVOID param)
             /* elevated: confirmed in process already; otherwise the broker confirms in its window */
             hr = g_model.Elevated ? orostor::ExecuteChange(o->Change) : g_broker.Change(o->Change);
             done = o->Change.Kind == orostor::ChangeKind::DeletePartition ? IDS_DONE_DELETE
-                 : o->Change.Kind == orostor::ChangeKind::CreateVolume ? IDS_DONE_CREATE : IDS_DONE_FORMAT;
+                 : o->Change.Kind == orostor::ChangeKind::CreateVolume ? IDS_DONE_CREATE
+                 : o->Change.Kind == orostor::ChangeKind::EraseDisk ? IDS_DONE_ERASE
+                 : o->Change.Kind == orostor::ChangeKind::InitializeDisk ? IDS_DONE_INIT : IDS_DONE_FORMAT;
             break;
         case OpVerify:
             break;      /* handled above */
@@ -329,6 +331,10 @@ static std::wstring OpError(HRESULT hr)
 {
     if (hr == ORO_E_CHANGED)
         return Res(IDS_ERR_CHANGED);
+    if (hr == ORO_E_PARTIAL_ERASE)
+        return Res(IDS_ERR_PARTIALERASE);
+    if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED))
+        return Res(IDS_ERR_INITIALIZED);
     if (hr == ORO_E_PARTIAL_LETTER)
         return Res(IDS_ERR_PARTIALLETTER);
     if (hr == ORO_E_PARTIAL_MOUNTS)
@@ -674,6 +680,10 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 StartChange(hwnd, orostor::ChangeKind::DeletePartition);
             else if (LOWORD(wp) == IDC_ACTION + CmdPartition)
                 StartChange(hwnd, orostor::ChangeKind::CreateVolume);
+            else if (LOWORD(wp) == IDC_ACTION + CmdErase)
+                StartChange(hwnd, orostor::ChangeKind::EraseDisk);
+            else if (LOWORD(wp) == IDC_ACTION + CmdInitialize)
+                StartChange(hwnd, orostor::ChangeKind::InitializeDisk);
             else if (LOWORD(wp) == IDC_ACTION + CmdFirstAid)
                 StartVerify(hwnd);
             else if (LOWORD(wp) == IDC_ACTION + CmdFormat)

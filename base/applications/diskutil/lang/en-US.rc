@@ -185,6 +185,19 @@ BEGIN
     IDS_ERR_INUSE          "Not done: the volume is in use. Close the programs using it and try again"
     IDS_CANCELLED          "Cancelled; nothing was changed"
     IDS_LETTER_NONE        "None"
+    IDS_ACT_INITIALIZE     "Initialize"
+    IDS_CONF_ERASE         "Erase this disk?"
+    IDS_CONF_ERASE_SUB     "Everything on it will be deleted and it will get a new, empty %s partition table. This cannot be undone."
+    IDS_CONF_INIT          "Initialize this disk?"
+    IDS_CONF_INIT_SUB      "It will get a new, empty %s partition table."
+    IDS_CONF_BTN_ERASE     "Erase disk"
+    IDS_CONF_BTN_INIT      "Initialize"
+    IDS_DONE_ERASE         "Disk erased"
+    IDS_DONE_INIT          "Disk initialized"
+    IDS_ERR_PARTIALERASE   "The disk was erased; the new volume could not be created"
+    IDS_ERR_INITIALIZED    "Not done: the disk is already initialized"
+    IDS_DLG_INIT           "Initialize disk"
+    IDS_FS_NONE            "None (empty table)"
     IDS_FA_TITLE           "First Aid · %s"
     IDS_FA_CLEAN           "Verify completed. The checker reported no problems."
     IDS_FA_PROBLEMS        "Verify completed. The checker reported problems (status 0x%08X)."
@@ -273,6 +286,21 @@ BEGIN
     LTEXT           "", IDC_CPROMPT, 10, 192, 320, 10
     PUSHBUTTON      "Repair", IDOK, 224, 208, 50, 14, WS_DISABLED
     DEFPUSHBUTTON   "Close", IDCANCEL, 280, 208, 50, 14
+END
+
+IDD_ERASE DIALOGEX 0, 0, 240, 110
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Erase disk"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&Partition table:", -1, 8, 10, 74, 9
+    COMBOBOX        IDC_SCHEME, 84, 8, 148, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&File system:", IDC_CSUB, 8, 30, 74, 9
+    COMBOBOX        IDC_FS, 84, 28, 148, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&Label:", IDC_CDEVICE, 8, 50, 74, 9
+    EDITTEXT        IDC_LABEL, 84, 48, 148, 13, ES_AUTOHSCROLL
+    DEFPUSHBUTTON   "OK", IDOK, 128, 86, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 182, 86, 50, 14
 END
 
 IDD_NEWVOL DIALOGEX 0, 0, 240, 130

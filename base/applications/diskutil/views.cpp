@@ -528,7 +528,8 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size() && s_tb.Actions[s_tb.Hot].Enabled &&
                 (s_tb.Actions[s_tb.Hot].Id == CmdPartition || s_tb.Actions[s_tb.Hot].Id == CmdFormat ||
-                 s_tb.Actions[s_tb.Hot].Id == CmdFirstAid))
+                 s_tb.Actions[s_tb.Hot].Id == CmdFirstAid || s_tb.Actions[s_tb.Hot].Id == CmdErase ||
+                 s_tb.Actions[s_tb.Hot].Id == CmdInitialize))
             {
                 PostMessageW(g_main, WM_COMMAND, IDC_ACTION + s_tb.Actions[s_tb.Hot].Id, 0);
                 return 0;

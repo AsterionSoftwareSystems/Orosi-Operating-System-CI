@@ -66,12 +66,19 @@ static INT_PTR CALLBACK ConfirmProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             SetWindowLongPtrW(dlg, DWLP_USER, lp);
             const ChangeRequest &r = *st->Request;
             const Proposal &p = *st->Proposal;
+            const wchar_t *scheme = r.Style == PARTITION_STYLE_MBR ? L"MBR" : L"GPT";
             UINT title = r.Kind == ChangeKind::DeletePartition ? IDS_CONF_DELETE
-                       : r.Kind == ChangeKind::CreateVolume ? IDS_CONF_CREATE : IDS_CONF_FORMAT;
+                       : r.Kind == ChangeKind::CreateVolume ? IDS_CONF_CREATE
+                       : r.Kind == ChangeKind::EraseDisk ? IDS_CONF_ERASE
+                       : r.Kind == ChangeKind::InitializeDisk ? IDS_CONF_INIT : IDS_CONF_FORMAT;
             UINT button = r.Kind == ChangeKind::DeletePartition ? IDS_CONF_BTN_DELETE
-                        : r.Kind == ChangeKind::CreateVolume ? IDS_CONF_BTN_CREATE : IDS_CONF_BTN_FORMAT;
+                        : r.Kind == ChangeKind::CreateVolume ? IDS_CONF_BTN_CREATE
+                        : r.Kind == ChangeKind::EraseDisk ? IDS_CONF_BTN_ERASE
+                        : r.Kind == ChangeKind::InitializeDisk ? IDS_CONF_BTN_INIT : IDS_CONF_BTN_FORMAT;
             std::wstring sub = r.Kind == ChangeKind::DeletePartition ? Res(IDS_CONF_DELETE_SUB)
                              : r.Kind == ChangeKind::CreateVolume ? Fmt(IDS_CONF_CREATE_SUB, SizeText(r.Length).c_str(), r.FileSystem.c_str())
+                             : r.Kind == ChangeKind::EraseDisk ? Fmt(IDS_CONF_ERASE_SUB, scheme)
+                             : r.Kind == ChangeKind::InitializeDisk ? Fmt(IDS_CONF_INIT_SUB, scheme)
                              : Fmt(IDS_CONF_FORMAT_SUB, r.FileSystem.c_str());
 
             LOGFONTW lf;
@@ -141,7 +148,9 @@ static INT_PTR CALLBACK ConfirmProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 
 bool ShowConfirm(HWND owner, const ChangeRequest &request, const Proposal &proposal)
 {
-    ConfirmState st = { &request, &proposal, request.Kind != ChangeKind::CreateVolume, NULL };
+    /* the typed name guards every change that destroys data; create and initialize destroy none */
+    ConfirmState st = { &request, &proposal,
+                        request.Kind != ChangeKind::CreateVolume && request.Kind != ChangeKind::InitializeDisk, NULL };
     return DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_CONFIRM), owner, ConfirmProc, (LPARAM)&st) == IDOK;
 }
 
@@ -187,6 +196,31 @@ static INT_PTR CALLBACK ChangeDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
         {
             r = (ChangeRequest *)lp;
             SetWindowLongPtrW(dlg, DWLP_USER, lp);
+            if (GetDlgItem(dlg, IDC_SCHEME))
+            {
+                /* erase / initialize: the new table, and for erase an optional file system */
+                HWND scheme = GetDlgItem(dlg, IDC_SCHEME);
+                SendMessageW(scheme, CB_ADDSTRING, 0, (LPARAM)Res(IDS_SCHEME_GPT).c_str());
+                SendMessageW(scheme, CB_ADDSTRING, 0, (LPARAM)Res(IDS_SCHEME_MBR).c_str());
+                SendMessageW(scheme, CB_SETCURSEL, 0, 0);
+                if (r->Kind == ChangeKind::InitializeDisk)
+                {
+                    SetWindowTextW(dlg, Res(IDS_DLG_INIT).c_str());
+                    static const int hide[] = { IDC_FS, IDC_LABEL, IDC_CSUB, IDC_CDEVICE };
+                    for (int id : hide)
+                        ShowWindow(GetDlgItem(dlg, id), SW_HIDE);
+                }
+                else
+                {
+                    HWND fs = GetDlgItem(dlg, IDC_FS);
+                    SendMessageW(fs, CB_ADDSTRING, 0, (LPARAM)L"NTFS");
+                    SendMessageW(fs, CB_ADDSTRING, 0, (LPARAM)L"FAT32");
+                    SendMessageW(fs, CB_ADDSTRING, 0, (LPARAM)Res(IDS_FS_NONE).c_str());
+                    SendMessageW(fs, CB_SETCURSEL, 0, 0);
+                }
+                SendDlgItemMessageW(dlg, IDC_LABEL, EM_LIMITTEXT, 32, 0);
+                return TRUE;
+            }
             FillFs(GetDlgItem(dlg, IDC_FS));
             SendDlgItemMessageW(dlg, IDC_LABEL, EM_LIMITTEXT, 32, 0);
             if (GetDlgItem(dlg, IDC_VOLSIZE))
@@ -200,6 +234,21 @@ static INT_PTR CALLBACK ChangeDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         }
         case WM_COMMAND:
+            if (LOWORD(wp) == IDOK && r && GetDlgItem(dlg, IDC_SCHEME))
+            {
+                WCHAR text[64] = L"";
+                r->Style = SendDlgItemMessageW(dlg, IDC_SCHEME, CB_GETCURSEL, 0, 0) == 1 ? PARTITION_STYLE_MBR
+                                                                                        : PARTITION_STYLE_GPT;
+                if (r->Kind == ChangeKind::EraseDisk)
+                {
+                    LRESULT fs = SendDlgItemMessageW(dlg, IDC_FS, CB_GETCURSEL, 0, 0);
+                    r->FileSystem = fs == 0 ? L"NTFS" : fs == 1 ? L"FAT32" : L"";
+                    GetDlgItemTextW(dlg, IDC_LABEL, text, ARRAYSIZE(text));
+                    r->Label = r->FileSystem.empty() ? std::wstring() : std::wstring(text);
+                }
+                EndDialog(dlg, IDOK);
+                return TRUE;
+            }
             if (LOWORD(wp) == IDOK && r)
             {
                 WCHAR text[64] = L"";
@@ -240,6 +289,7 @@ bool AskChange(HWND owner, ChangeRequest &request)
 {
     if (request.Kind == ChangeKind::DeletePartition)
         return true;
-    UINT id = request.Kind == ChangeKind::CreateVolume ? IDD_NEWVOL : IDD_FORMAT;
+    UINT id = request.Kind == ChangeKind::CreateVolume ? IDD_NEWVOL
+            : (request.Kind == ChangeKind::EraseDisk || request.Kind == ChangeKind::InitializeDisk) ? IDD_ERASE : IDD_FORMAT;
     return DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(id), owner, ChangeDlgProc, (LPARAM)&request) == IDOK;
 }

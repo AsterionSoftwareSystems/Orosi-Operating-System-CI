@@ -81,7 +81,7 @@ struct Section
 };
 
 enum Cmd { CmdInfo, CmdMount, CmdUnmount, CmdPartition, CmdErase, CmdFormat, CmdResize, CmdFirstAid,
-           CmdCreateImage, CmdRestore, CmdEject, CmdMore, CmdCount };
+           CmdCreateImage, CmdRestore, CmdEject, CmdMore, CmdInitialize, CmdCount };
 
 struct ActionVM
 {

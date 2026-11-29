@@ -751,7 +751,10 @@ std::vector<ActionVM> AppModel::Actions() const
     }
     else if (!p)
     {
-        add(CmdPartition, IDS_ACT_PARTITION);
+        if (d->Id.Style == PARTITION_STYLE_RAW && d->LayoutRead.Ok())
+            add(CmdInitialize, IDS_ACT_INITIALIZE);
+        else
+            add(CmdPartition, IDS_ACT_PARTITION);
         add(CmdErase, IDS_ACT_ERASE);
         add(CmdFirstAid, IDS_ACT_FIRSTAID);
         add(CmdCreateImage, IDS_ACT_IMAGE, true);
@@ -759,8 +762,16 @@ std::vector<ActionVM> AppModel::Actions() const
         add(CmdEject, IDS_ACT_EJECT);
         if (DiskHasProtected(Snap, (size_t)Sel.Disk))
             for (ActionVM &a : acts)
-                if (a.Id == CmdPartition || a.Id == CmdErase || a.Id == CmdRestore)
+                if (a.Id == CmdPartition || a.Id == CmdErase || a.Id == CmdRestore || a.Id == CmdInitialize)
                     a.Reason = Res(IDS_WHY_DISKPROTECTED);
+        /* erase / initialize: any readable disk without protected partitions or roles */
+        if (d->LayoutRead.Ok() && !DiskHasProtected(Snap, (size_t)Sel.Disk))
+            for (ActionVM &a : acts)
+                if (a.Id == CmdErase || a.Id == CmdInitialize)
+                {
+                    a.Enabled = true;
+                    a.Reason.clear();
+                }
     }
     else if (p->Kind == PartKind::Free)
     {
@@ -854,8 +865,18 @@ bool AppModel::SelChange(orostor::ChangeKind kind, orostor::ChangeRequest &r) co
 {
     const Disk *d = SelDisk();
     const Partition *p = SelPart();
-    if (!d || !p || d->IsOptical)
+    bool disk = kind == orostor::ChangeKind::EraseDisk || kind == orostor::ChangeKind::InitializeDisk;
+    if (!d || d->IsOptical || (!p && !disk))
         return false;
+    if (disk)
+    {
+        r = orostor::ChangeRequest();
+        r.Kind = kind;
+        r.Disk = d->Id;
+        r.Revision = orostor::LayoutRevision(*d);
+        r.Length = d->Id.Size;
+        return true;
+    }
     r = orostor::ChangeRequest();
     r.Kind = kind;
     r.Disk = d->Id;

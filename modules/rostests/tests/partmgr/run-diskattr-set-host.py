@@ -35,6 +35,8 @@ prefix = r'''
 #define STATUS_DEVICE_REMOVED ((int32_t)0xc00002b6)
 #define STATUS_DEVICE_NOT_READY ((int32_t)0xc00000a3)
 #define STATUS_DISK_FULL ((int32_t)0xc000007f)
+#define STATUS_OBJECT_TYPE_MISMATCH ((int32_t)0xc0000024)
+#define ERR(...) ((void)0)
 #define FILE_READ_ACCESS 1
 #define FILE_WRITE_ACCESS 2
 #define Executive 0
@@ -101,7 +103,9 @@ int main(void)
     input.Reserved1[1] = 1;
     run(&f, &irp, STATUS_INVALID_PARAMETER, 0, 0);
     input.Reserved1[1] = 0;
-    run(&f, &irp, STATUS_ACCESS_DENIED, 0, 0);
+    run(&f, &irp, 0, 0, 0);
+    input.Persist = 0xff;
+    run(&f, &irp, 0, 0, 0);
     input.Persist = 0;
     input.Owner.Data4[7] = 1;
     run(&f, &irp, STATUS_ACCESS_DENIED, 0, 0);
@@ -166,7 +170,13 @@ int main(void)
     input.AttributesMask = UINT64_MAX;
     input.Attributes = 0;
     run(&f, &irp, 0, 0, 0);
-    printf("PASS: %u SET cases; precedence, access, masks, deferred offline, persistence failures and mock lock release\n", Cases);
+    Stored = 0x5a5a5a5a;
+    ReadStatus = STATUS_OBJECT_TYPE_MISMATCH;
+    input.AttributesMask = 2;
+    input.Attributes = 2;
+    run(&f, &irp, 0, 2, 2);
+    ReadStatus = 0;
+    printf("PASS: %u SET cases; precedence, access, masks, deferred offline, malformed stored value repair, persistence failures and mock lock release\n", Cases);
     return 0;
 }
 '''

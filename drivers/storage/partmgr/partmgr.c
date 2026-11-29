@@ -1263,9 +1263,16 @@ FdoHandleStartDevice(
         KIRQL OldIrql;
         NTSTATUS Status = PartMgrReadDiskAttributes(FdoExtension, &Attributes);
         if (!NT_SUCCESS(Status))
-            return Status;
+        {
+            /* One bad registry value must not fail the disk stack */
+            ERR("Cannot load stored disk attributes (0x%lx), using 0\n", Status);
+            Attributes = 0;
+        }
         if (Attributes & DISK_ATTRIBUTE_OFFLINE)
+        {
+            ERR("Stored OFFLINE attribute is not supported, refusing disk start\n");
             return STATUS_NOT_SUPPORTED;
+        }
         KeAcquireSpinLock(&FdoExtension->AttributesLock, &OldIrql);
         FdoExtension->DiskAttributes = Attributes;
         KeReleaseSpinLock(&FdoExtension->AttributesLock, OldIrql);

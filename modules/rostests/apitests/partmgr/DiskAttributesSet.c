@@ -103,15 +103,19 @@ START_TEST(DiskAttributesSet)
         skip("Set PARTMGR_DISK_ATTRIBUTES_DISK to the number of a disposable ATTRTGT1/2 disk\n");
         return;
     }
+    /* A disk was selected: every refusal from here on is a failure, never a silent pass */
     for (Index = 0; Index < Count; ++Index)
     {
         if (Selected[Index] < L'0' || Selected[Index] > L'9' || Disk > 99)
+        {
+            ok(FALSE, "PARTMGR_DISK_ATTRIBUTES_DISK must be one disk number, got '%S'\n", Selected);
             return;
+        }
         Disk = Disk * 10 + Selected[Index] - L'0';
     }
     if (Disk == 0 || Disk > 99)
     {
-        skip("Disk zero and numbers above 99 are never SET targets\n");
+        ok(FALSE, "Disk zero and numbers above 99 are never SET targets\n");
         return;
     }
     _snwprintf(Path, RTL_NUMBER_OF(Path), L"\\??\\PhysicalDrive%lu", Disk);
@@ -122,7 +126,7 @@ START_TEST(DiskAttributesSet)
                         FILE_SYNCHRONOUS_IO_NONALERT);
     if (!NT_SUCCESS(Status))
     {
-        skip("Cannot open selected disk: %08lx\n", Status);
+        ok(FALSE, "Cannot open selected disk: %08lx\n", Status);
         return;
     }
     RtlZeroMemory(&Storage, sizeof(Storage));
@@ -135,13 +139,13 @@ START_TEST(DiskAttributesSet)
         (memcmp(Storage.Bytes + Offset, "ATTRTGT1", 8) != 0 &&
          memcmp(Storage.Bytes + Offset, "ATTRTGT2", 8) != 0) || Storage.Bytes[Offset + 8] != 0)
     {
-        skip("Selected disk must have exact serial ATTRTGT1 or ATTRTGT2\n");
+        ok(FALSE, "Selected disk must have exact serial ATTRTGT1 or ATTRTGT2\n");
         NtClose(Handle);
         return;
     }
     if (Query(Handle) != 0)
     {
-        skip("Disposable disk must start with zero runtime attributes\n");
+        ok(FALSE, "Disposable disk must start with zero runtime attributes\n");
         NtClose(Handle);
         return;
     }
@@ -175,16 +179,11 @@ START_TEST(DiskAttributesSet)
         SetAndCheck(Handle, &Input.Attributes, 40, STATUS_INVALID_PARAMETER, 0);
         Input.Attributes.Reserved1[Byte] = 0;
     }
-    SetAndCheck(Handle, &Input.Attributes, 40, STATUS_ACCESS_DENIED, 0);
+    /* Native accepts any non-zero Persist; mask 0 keeps these rows no-ops */
+    SetAndCheck(Handle, &Input.Attributes, 40, STATUS_SUCCESS, 0);
     Input.Attributes.Persist = 0xff;
-    SetAndCheck(Handle, &Input.Attributes, 40, STATUS_ACCESS_DENIED, 0);
+    SetAndCheck(Handle, &Input.Attributes, 40, STATUS_SUCCESS, 0);
     Input.Attributes.Persist = 0;
-    for (Byte = 0; Byte < 4; ++Byte)
-    {
-        Input.Attributes.Reserved2[Byte] = 2;
-        SetAndCheck(Handle, &Input.Attributes, 40, STATUS_ACCESS_DENIED, 0);
-        Input.Attributes.Reserved2[Byte] = 0;
-    }
     for (Index = 0; Index < RTL_NUMBER_OF(Bits); ++Index)
     {
         Input.Attributes.Mask = Bits[Index];
@@ -238,6 +237,14 @@ START_TEST(DiskAttributesSet)
     SetAndCheck(Handle, &Input.Attributes, 40, STATUS_SUCCESS, 0);
     Input.Attributes.Mask = DISK_ATTRIBUTE_READ_ONLY;
     SetAndCheck(Handle, &Input.Attributes, 40, STATUS_SUCCESS, 0);
+
+    /* Last: native accepts a non-zero owner and latches the disk until it is re-enumerated */
+    Input.Attributes.Persist = 0;
+    Input.Attributes.Mask = 0;
+    Input.Attributes.Reserved2[0] = 2;
+    Status = Control(Handle, IOCTL_DISK_SET_DISK_ATTRIBUTES, &Input, 40, NULL, 0, &Information);
+    todo_ros ok_ntstatus(Status, STATUS_SUCCESS);
+    trace("Owner row done; re-enumerate the disk before running this test again\n");
     if (Sector)
         VirtualFree(Sector, 0, MEM_RELEASE);
     NtClose(Handle);

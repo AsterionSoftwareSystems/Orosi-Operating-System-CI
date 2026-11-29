@@ -24,9 +24,9 @@ PartMgrValidateDiskAttributes(
         return STATUS_INVALID_PARAMETER;
     if (Attributes->Reserved1[0] || Attributes->Reserved1[1])
         return STATUS_INVALID_PARAMETER;
-    if (Attributes->Persist > 1 ||
-        (!IsEqualGUID(&Attributes->Owner, &NoOwner) &&
-         !IsEqualGUID(&Attributes->Owner, &OwnerOne)))
+    /* Native treats any non-zero Persist as TRUE */
+    if (!IsEqualGUID(&Attributes->Owner, &NoOwner) &&
+        !IsEqualGUID(&Attributes->Owner, &OwnerOne))
         return STATUS_ACCESS_DENIED;
     return STATUS_SUCCESS;
 }
@@ -95,6 +95,9 @@ PartMgrReadDiskAttributes(
     ZwClose(Key);
     if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
         return STATUS_SUCCESS;
+    /* A value larger than a DWORD does not fit the buffer: it is malformed, not unreadable */
+    if (Status == STATUS_BUFFER_OVERFLOW)
+        return STATUS_OBJECT_TYPE_MISMATCH;
     if (!NT_SUCCESS(Status))
         return Status;
     if (Buffer.Information.Type != REG_DWORD ||
@@ -164,6 +167,13 @@ PartMgrSetDiskAttributes(
     if (Input->Persist && Mask)
     {
         Status = PartMgrReadDiskAttributes(FdoExtension, &Persisted);
+        if (Status == STATUS_OBJECT_TYPE_MISMATCH)
+        {
+            /* Let a persistent SET repair a malformed stored value */
+            ERR("Overwriting malformed stored disk attributes\n");
+            Persisted = 0;
+            Status = STATUS_SUCCESS;
+        }
         if (!NT_SUCCESS(Status))
             goto Done;
         Persisted = (Persisted & ~Mask) | ((ULONG)Input->Attributes & Mask);

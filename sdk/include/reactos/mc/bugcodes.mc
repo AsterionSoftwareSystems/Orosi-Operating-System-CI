@@ -1683,7 +1683,7 @@ Severity=Success
 Facility=System
 SymbolicName=CRITICAL_PROCESS_DIED
 Language=English
-The kernel attempted to ready a thread that was in an incorrect state such as terminated.
+A critical system process died.
 .
 
 MessageId=0xF4

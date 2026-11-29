@@ -51,4 +51,6 @@ target_link_libraries(setuplib ext2lib vfatlib ntfslib btrfslib ${PSEH_LIB})
 add_importlibs(setuplib ntdll)
 # Also in the installed system, where bcdboot uses its boot file installer.
 add_cd_file(TARGET setuplib DESTINATION reactos/system32 NO_CAB FOR all)
+# Setup loads it from <source>\system32 of the boot CD; "all" does not place it there.
+add_cd_file(TARGET setuplib DESTINATION reactos/system32 NO_CAB FOR bootcd)
 add_cd_file(TARGET setuplib DESTINATION ${ARCH}/system32 FOR preinstall)

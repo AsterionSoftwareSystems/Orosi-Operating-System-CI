@@ -194,6 +194,7 @@ static void TestProtection(void)
     Volume plain, unknown, page;
     unknown.Roles = RoleUnknown;
     page.Roles = RolePageFile;
+    plain.ExtentsKnown = unknown.ExtentsKnown = page.ExtentsKnown = true;
     snap.Volumes = { plain, unknown, page };
 
     Disk withEsp, withUnknown, plainDisk, spanned;
@@ -210,6 +211,8 @@ static void TestProtection(void)
     spanned.Id.Number = 3;
     spanned.Parts.push_back(Part(PartKind::Data, 1 * MiB, 100 * MiB));
     snap.Volumes[2].Extents.push_back({ 3, 1 * MiB, 100 * MiB });         /* page-file volume reaches disk 3 */
+    for (Disk *d : { &withEsp, &withUnknown, &plainDisk, &spanned })
+        d->LayoutRead.Set(true);
     snap.Disks = { withEsp, withUnknown, plainDisk, spanned };
 
     ok(DiskHasProtected(snap, 0), "ESP disk is protected\n");
@@ -221,6 +224,19 @@ static void TestProtection(void)
     ok(DiskHasProtected(snap, 3), "a protected volume extending onto the disk protects it\n");
     ok(DiskHasProtected(snap, 9), "out of range: treated as protected\n");
     ok((ProtectedRoles & RoleUnknown) != 0, "Unknown is a protected role\n");
+
+    /* a disk whose layout could not be read is protected */
+    snap.Disks[2].LayoutRead.Fail(ERROR_ACCESS_DENIED, L"IOCTL_DISK_GET_DRIVE_LAYOUT_EX");
+    ok(DiskHasProtected(snap, 2), "unknown layout protects the disk\n");
+    snap.Disks[2].LayoutRead.Set(true);
+    ok(!DiskHasProtected(snap, 2), "readable layout again: not protected\n");
+
+    /* a volume whose extents are unknown could sit on any disk: every disk is protected */
+    Volume lost;
+    snap.Volumes.push_back(lost);
+    ok(DiskHasProtected(snap, 2), "a volume with unknown extents protects every disk\n");
+    snap.Volumes.back().OpticalDisk = 0;
+    ok(!DiskHasProtected(snap, 2), "an optical volume does not\n");
 }
 
 START_TEST(Model)

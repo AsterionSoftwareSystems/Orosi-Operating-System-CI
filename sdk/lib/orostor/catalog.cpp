@@ -543,27 +543,38 @@ static void AssignRoles(Snapshot &snap)
         snap.Issues.push_back({ L"Windows directory", L"GetVolumeNameForVolumeMountPointW", GetLastError() });
     }
 
+    /* The kernel reports one paging file today (CONTRACTS 11b), so the list smss writes to
+       ExistingPageFiles is merged in; a name that does not resolve leaves every volume Unknown */
     std::vector<std::wstring> pageVolumes, pageNames;
-    if (QueryPageFiles(pageNames))
-    {
-        for (const std::wstring &n : pageNames)
-        {
-            std::wstring v = PageFileVolume(n, snap);
-            if (v.empty())
-            {
-                unknownAll = true;
-                snap.Issues.push_back({ n, L"SystemPageFileInformation (volume of the paging file)", ERROR_PATH_NOT_FOUND });
-            }
-            else
-            {
-                pageVolumes.push_back(v);
-            }
-        }
-    }
-    else
+    if (!QueryPageFiles(pageNames))
     {
         unknownAll = true;
         snap.Issues.push_back({ L"paging files", L"NtQuerySystemInformation(SystemPageFileInformation)", ERROR_NOT_SUPPORTED });
+    }
+    std::wstring existing = ReadRegString(HKEY_LOCAL_MACHINE,
+        L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management", L"ExistingPageFiles", REG_MULTI_SZ);
+    for (size_t pos = 0; pos < existing.size();)
+    {
+        size_t end = existing.find(L'\0', pos);
+        std::wstring entry = existing.substr(pos, end == std::wstring::npos ? std::wstring::npos : end - pos);
+        if (!entry.empty())
+            pageNames.push_back(entry);
+        if (end == std::wstring::npos)
+            break;
+        pos = end + 1;
+    }
+    for (const std::wstring &n : pageNames)
+    {
+        std::wstring v = PageFileVolume(n, snap);
+        if (v.empty())
+        {
+            unknownAll = true;
+            snap.Issues.push_back({ n, L"paging file volume (SystemPageFileInformation / ExistingPageFiles)", ERROR_PATH_NOT_FOUND });
+        }
+        else
+        {
+            pageVolumes.push_back(v);
+        }
     }
 
     std::wstring systemDevice = ReadRegString(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", L"SystemPartition", REG_SZ);

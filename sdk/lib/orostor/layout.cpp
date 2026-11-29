@@ -314,6 +314,12 @@ bool DiskHasProtected(const Snapshot &snap, size_t disk)
             return true;
     if (d.IsOptical)
         return false;
+    /* what we could not read may hold a protected volume */
+    if (!d.LayoutRead.Ok())
+        return true;
+    for (const Volume &v : snap.Volumes)
+        if (v.OpticalDisk < 0 && !v.ExtentsKnown)
+            return true;
     for (const Volume &v : snap.Volumes)
     {
         if (!(v.Roles & ProtectedRoles))

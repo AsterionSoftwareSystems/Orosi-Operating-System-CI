@@ -35,6 +35,9 @@ const ULONG Version = 1;
 const DWORD MaxMessage = 4096;
 const DWORD IdleTimeoutMs = 5 * 60 * 1000;
 
+/* Rulings (Dwight, ARCH 3.4): a destructive or forced verb is confirmed afresh in the broker's
+   own window every time, never cached; no message field may skip that confirmation; the broker
+   window never takes focus or input from the client. */
 enum Verb : ULONG
 {
     VerbHello = 1,

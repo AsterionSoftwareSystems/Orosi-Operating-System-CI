@@ -8,6 +8,8 @@ base/applications/clipbrd/res/clipbrd.ico
 base/applications/clipbrd/res/clpfile.ico
 base/applications/cmdutils/lntget/res/lntget.ico
 base/applications/control/resources/config.ico
+base/applications/diskutil/res/usbdrive.ico
+base/applications/diskutil/res/vdisk.ico
 base/applications/dwmsettings/res/dwm-settings.ico
 base/applications/dxdiag/res/dxdiag.ico
 base/applications/fontview/ttf.ico

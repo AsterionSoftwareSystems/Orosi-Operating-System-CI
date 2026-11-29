@@ -244,10 +244,11 @@ typedef struct _NP_FCB
     ULONG MaximumInstances;
     USHORT NamedPipeConfiguration;
     USHORT NamedPipeType;
+    BOOLEAN RejectRemoteClients;
     LARGE_INTEGER Timeout;
     LIST_ENTRY CcbList;
 #ifdef _WIN64
-    PVOID Pad[2];
+    PVOID Pad;
 #endif
 
     /* Common Footer */

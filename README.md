@@ -13,7 +13,7 @@
 # [Orosi](https://libernt.com)
 ### A free NT operating system
 
-**Built out of love for the NT architecture. Windows® 11 compatible, for amd64, arm64 and riscv64.**
+**Built out of love for the NT architecture. Windows® 11 compatible for amd64.**
 
 [![Build](https://img.shields.io/github/actions/workflow/status/LiberNT/LiberNT/build.yml?branch=main-nt10&label=Build&style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/LiberNT/LiberNT/actions/workflows/build.yml)
 [![License: GPL 3.0](https://img.shields.io/badge/License-GPL_3.0-0161B6?style=for-the-badge&logo=gnu&logoColor=white)](#license)

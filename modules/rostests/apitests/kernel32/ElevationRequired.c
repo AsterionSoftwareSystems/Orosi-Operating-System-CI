@@ -348,10 +348,14 @@ START_TEST(ElevationRequired)
             ok(Error == ERROR_ELEVATION_REQUIRED, "highestAvailable from T-LIM: got %lu, expected 740\n", Error);
             Error = Launch(Split, Admin, PlainEnv);
             ok(Error == ERROR_ELEVATION_REQUIRED, "requireAdministrator from T-LIM: got %lu, expected 740\n", Error);
+            /* these rows only need "not 740"; the error itself says whether the runner could
+               assign the token (0) or lacked SeAssignPrimaryTokenPrivilege (1314) */
             Error = Launch(Split, Invoker, PlainEnv);
             ok(Error != ERROR_ELEVATION_REQUIRED, "asInvoker from T-LIM: got %lu\n", Error);
+            trace("asInvoker from T-LIM: %lu\n", Error);
             Error = Launch(Split, Highest, InvokerEnv);
             ok(Error != ERROR_ELEVATION_REQUIRED, "highestAvailable + RunAsInvoker from T-LIM: got %lu\n", Error);
+            trace("highestAvailable + RunAsInvoker from T-LIM: %lu\n", Error);
 
             /* the other half: an identification-level copy without SeTcbPrivilege, enough to query */
             if (GetTokenInformation(Split, TokenLinkedToken, &Link, sizeof(Link), &Size) && Link.LinkedToken)
@@ -374,8 +378,10 @@ START_TEST(ElevationRequired)
             ok(Elevation == 1, "EnableLUA=0: the administrator reports elevation %lu\n", Elevation);
             Error = Launch(Split, Highest, PlainEnv);
             ok(Error != ERROR_ELEVATION_REQUIRED, "highestAvailable from T-ADM: got %lu\n", Error);
+            trace("highestAvailable from T-ADM: %lu\n", Error);
             Error = Launch(Split, Admin, PlainEnv);
             ok(Error != ERROR_ELEVATION_REQUIRED, "requireAdministrator from T-ADM: got %lu\n", Error);
+            trace("requireAdministrator from T-ADM: %lu\n", Error);
         }
         CloseHandle(Split);
     }

@@ -5,6 +5,7 @@ list(APPEND SOURCE
     firstaid.cpp
     catalog.cpp
     health.cpp
+    images.cpp
     layout.cpp
     mountops.cpp
     partops.cpp

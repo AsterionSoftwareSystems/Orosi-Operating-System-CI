@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi storage core library
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Destructive changes: delete partition, new simple volume, format
+ * PURPOSE:     Destructive changes: delete partition, new simple volume, format, erase, restore an image
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -99,7 +99,8 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
     if (d.SuperFloppy && (r.Kind == ChangeKind::DeletePartition || r.Kind == ChangeKind::CreateVolume))
         return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     for (part = 0; part < d.Parts.size(); part++)
-        if (d.Parts[part].Offset == r.Offset && (r.Kind == ChangeKind::CreateVolume) == (d.Parts[part].Kind == PartKind::Free))
+        if (d.Parts[part].Offset == r.Offset && (r.Kind == ChangeKind::CreateVolume) == (d.Parts[part].Kind == PartKind::Free) &&
+            (r.Kind != ChangeKind::RestoreImage || d.Parts[part].Length == r.Length))
             break;
     if (part == d.Parts.size())
         return ORO_E_CHANGED;
@@ -129,6 +130,18 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
                 return p.Volume < 0 ? HRESULT_FROM_WIN32(ERROR_UNRECOGNIZED_VOLUME) : ORO_E_PROTECTED;
             if (!FsAllowed(r.FileSystem) || r.Label.size() > 32)
                 return E_INVALIDARG;
+            break;
+        case ChangeKind::RestoreImage:
+            if (p.Kind == PartKind::Extended || p.Kind == PartKind::LdmData || p.Kind == PartKind::LdmMetadata)
+                return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+            if (PartIsProtected(snap, p))
+                return ORO_E_PROTECTED;
+            {
+                ImageInfo info;
+                HRESULT ihr = CheckImageFits(r.Image, p.Length, d.LogicalSector ? d.LogicalSector : 512, info);
+                if (FAILED(ihr))
+                    return ihr;
+            }
             break;
         case ChangeKind::CreateVolume:
             if (p.InExtended)
@@ -162,9 +175,10 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
 
 static HANDLE OpenDiskRw(const Disk &d);
 
-static bool DiskKind(ChangeKind k)
+static bool DiskKind(const ChangeRequest &r)
 {
-    return k == ChangeKind::EraseDisk || k == ChangeKind::InitializeDisk;
+    return r.Kind == ChangeKind::EraseDisk || r.Kind == ChangeKind::InitializeDisk ||
+           (r.Kind == ChangeKind::RestoreImage && r.Length == 0);
 }
 
 /* Erase / initialize: the whole disk is the target */
@@ -191,6 +205,11 @@ static HRESULT CheckDisk(const ChangeRequest &r, Snapshot &snap)
     for (const Partition &q : d.Parts)
         if (q.Kind == PartKind::LdmData || q.Kind == PartKind::LdmMetadata)
             return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    if (r.Kind == ChangeKind::RestoreImage)
+    {
+        ImageInfo info;
+        return CheckImageFits(r.Image, d.Id.Size, d.LogicalSector ? d.LogicalSector : 512, info);
+    }
     if (r.Kind == ChangeKind::EraseDisk && !r.FileSystem.empty() && (!FsAllowed(r.FileSystem) || r.Label.size() > 32))
         return E_INVALIDARG;
     return S_OK;
@@ -217,6 +236,12 @@ static HRESULT ProposeDisk(const ChangeRequest &r, Proposal &out)
         for (const std::wstring &m : v.MountPoints)
             lost += L" " + m;
         out.Lost.push_back(lost);
+    }
+    if (r.Kind == ChangeKind::RestoreImage)
+    {
+        ImageInfo info;
+        if (SUCCEEDED(ProbeImage(r.Image, info)))
+            out.ImageBytes = info.VirtualSize;
     }
     return S_OK;
 }
@@ -428,7 +453,7 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
 
 HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
 {
-    if (DiskKind(r.Kind))
+    if (DiskKind(r))
         return ProposeDisk(r, out);
     if (MountKind(r.Kind))
         return ProposeMount(r, out);
@@ -457,6 +482,12 @@ HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
         for (const std::wstring &m : v.MountPoints)
             lost += L" " + m;
         out.Lost.push_back(lost);
+    }
+    if (r.Kind == ChangeKind::RestoreImage)
+    {
+        ImageInfo info;
+        if (SUCCEEDED(ProbeImage(r.Image, info)))
+            out.ImageBytes = info.VirtualSize;
     }
     return S_OK;
 }
@@ -800,7 +831,12 @@ static HRESULT FormatRoot(const std::wstring &guidPath, const std::wstring &fs, 
 
 HRESULT ExecuteChange(const ChangeRequest &r, DiskIdentity *rekeyed)
 {
-    if (DiskKind(r.Kind))
+    if (r.Kind == ChangeKind::RestoreImage)
+    {
+        ImageResult result;
+        return RestoreImage(r, nullptr, nullptr, result, rekeyed);
+    }
+    if (DiskKind(r))
         return ExecuteDisk(r, rekeyed);
     if (MountKind(r.Kind))
         return ExecuteMount(r);
@@ -957,6 +993,94 @@ HRESULT ExecuteChange(const ChangeRequest &r, DiskIdentity *rekeyed)
             return ORO_E_PARTIAL_LETTER;    /* created and formatted; the letter is not assigned */
     }
     return S_OK;
+}
+
+/* ---- Restore an image (ChangeKind::RestoreImage): the executor behind the broker window ---- */
+
+static HANDLE OpenDiskRaw(const Disk &d)
+{
+    return CreateFileW(d.Id.InterfacePath.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                       NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH, NULL);
+}
+
+HRESULT RestoreImage(const ChangeRequest &r, ImageProgressFn cb, void *ctx, ImageResult &out, DiskIdentity *rekeyed)
+{
+    out = ImageResult();
+    if (r.Kind != ChangeKind::RestoreImage)
+        return E_INVALIDARG;
+    bool whole = r.Length == 0;
+    Snapshot snap;
+    size_t part = 0;
+    HRESULT hr = whole ? CheckDisk(r, snap) : Check(r, snap, part);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    ULONGLONG offset = whole ? 0 : d.Parts[part].Offset;
+    ULONGLONG length = whole ? d.Id.Size : d.Parts[part].Length;
+    if (ImageOnVolumes(r.Image, snap))
+        return ORO_E_IMAGE_ON_TARGET;
+
+    /* every volume on the target locked and dismounted; any in use stops everything */
+    std::vector<Handle *> locks;
+    auto unlock = [&locks]() { for (Handle *h : locks) delete h; locks.clear(); };
+    for (const Volume &v : snap.Volumes)
+    {
+        bool hit = whole;
+        for (size_t i = 0; !hit && i < v.Extents.size(); i++)
+            hit = v.Extents[i].Disk == d.Id.Number && v.Extents[i].Offset < offset + length && offset < v.Extents[i].Offset + v.Extents[i].Length;
+        if (!hit)
+            continue;
+        Handle *h = new Handle;
+        hr = LockVolume(v, *h);
+        if (FAILED(hr))
+        {
+            delete h;
+            unlock();
+            return hr;
+        }
+        locks.push_back(h);
+    }
+    if (whole)
+        for (const Volume &v : snap.Volumes)
+            for (const std::wstring &m : v.MountPoints)
+                DeleteVolumeMountPointW(m.c_str());     /* the image brings its own volumes */
+
+    Handle disk(OpenDiskRaw(d));
+    if (!disk.Valid())
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+        unlock();
+        return hr;
+    }
+    hr = WriteDevice(r.Image, disk.Get(), offset, length, d.LogicalSector ? d.LogicalSector : 512, cb, ctx, out);
+    DWORD returned;
+    DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
+    disk.Close();
+    unlock();
+    if (FAILED(hr))
+        return hr;      /* out.Bytes says how much landed */
+
+    if (!whole)
+    {
+        /* same table, same identity: the volume at that offset must come back */
+        return WaitVolumeAt(r.Disk, offset).empty() ? ORO_E_NOT_CONFIRMED : S_OK;
+    }
+    /* the image brought its own GPT GUID or MBR signature: find the device again by instance
+       and number, bounded wait until its layout reads */
+    for (int attempt = 0; attempt < 20; attempt++)
+    {
+        Snapshot all;
+        if (SUCCEEDED(Enumerate(all)))
+            for (const Disk &o : all.Disks)
+                if (!o.IsOptical && o.Id.InstanceId == d.Id.InstanceId && o.Id.Number == d.Id.Number && o.LayoutRead.Ok())
+                {
+                    if (rekeyed)
+                        *rekeyed = o.Id;
+                    return S_OK;
+                }
+        Sleep(500);
+    }
+    return ORO_E_NOT_CONFIRMED;
 }
 
 } /* namespace orostor */

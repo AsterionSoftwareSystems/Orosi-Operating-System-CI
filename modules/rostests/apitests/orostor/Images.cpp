@@ -412,9 +412,37 @@ static void TestRoundTrips(void)
     DeleteFileW(diskPath);
 }
 
+static void TestVdisk(void)
+{
+    /* the system backend says whether this machine can attach at all, and names the contract */
+    VdiskCapabilities c = QueryVdiskCapabilities();
+    if (c.Attach.Ok())
+    {
+        trace("virtdisk.dll present: attach available\n");
+        /* a file that does not exist is an ordinary error, never an attach */
+        std::wstring dev;
+        HRESULT hr = AttachImage(L"C:\\orostor-no-such-file-7f3a.vhdx", true, dev);
+        ok(FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED), "attach of a missing file 0x%lx\n", hr);
+        ok(dev.empty(), "a physical path for nothing\n");
+        ok(FAILED(DetachImage(L"C:\\orostor-no-such-file-7f3a.vhdx")), "detach of a missing file succeeded\n");
+    }
+    else
+    {
+        ok(c.Attach.State == Avail::NotSupported, "attach state %d\n", (int)c.Attach.State);
+        ok(c.Attach.Contract && wcscmp(c.Attach.Contract, L"virtdisk.dll") == 0, "contract %S\n", c.Attach.Contract);
+        std::wstring dev;
+        ok_hex(AttachImage(L"C:\\x.vhdx", false, dev), HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));
+        ok_hex(DetachImage(L"C:\\x.vhdx"), HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));
+    }
+    /* an unknown extension is refused either way */
+    std::wstring dev;
+    ok_hex(AttachImage(L"C:\\x.img", false, dev), HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));
+}
+
 START_TEST(Images)
 {
     TestUsedMap();
     TestHandles();
+    TestVdisk();
     TestRoundTrips();
 }

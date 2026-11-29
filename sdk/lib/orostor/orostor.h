@@ -546,4 +546,16 @@ HRESULT VerifyImageOnDevice(const ImageSource &source, HANDLE image, ImageProgre
    read back; a disk target comes back re-keyed. ExecuteChange(RestoreImage) calls it without progress. */
 HRESULT RestoreImage(const ChangeRequest &request, ImageProgressFn cb, void *ctx, ImageResult &out, DiskIdentity *rekeyed);
 
+/* ---- SYSTEM backend: attach and detach through the VirtDisk API when the machine has it ---- */
+
+struct VdiskCapabilities
+{
+    Field<bool> Attach;         /* contract L"virtdisk.dll": absent on Orosi today (CONTRACTS 8, VD lane) */
+};
+VdiskCapabilities QueryVdiskCapabilities();
+/* VHD, VHDX or ISO by extension; an ISO is always read-only; the disk stays attached after the
+   call (permanent lifetime, as Disk Management's Attach VHD). physicalPath = \\.\PhysicalDriveN */
+HRESULT AttachImage(const std::wstring &path, bool readOnly, std::wstring &physicalPath);
+HRESULT DetachImage(const std::wstring &path);
+
 } /* namespace orostor */

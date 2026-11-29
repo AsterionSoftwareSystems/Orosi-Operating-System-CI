@@ -9,6 +9,7 @@ list(APPEND SOURCE
     layout.cpp
     mountops.cpp
     partops.cpp
+    vdisk.cpp
     vhdx.cpp
     volops.cpp
     watcher.cpp

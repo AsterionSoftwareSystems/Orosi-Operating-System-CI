@@ -567,7 +567,8 @@ static DWORD CALLBACK Test_InvokeIdList(LPVOID)
 
 /* The Run As prompt of the "runas" verb (an in-process dialog on ReactOS; on Windows the consent
    UI lives in another process, so this runs on ReactOS only): the first "Run As" dialog of this
-   process is cancelled from a second thread. */
+   process is cancelled from a second thread. The finder matches the English caption, so a
+   localized build skips (no dialog found) rather than fails. */
 static DWORD WINAPI CancelRunAsThread(LPVOID param)
 {
     struct Finder

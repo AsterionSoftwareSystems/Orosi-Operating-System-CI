@@ -642,6 +642,7 @@ PromptAndRunProcessAs(
     }
     dlgret = DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_RUN_AS),
                              hwnd, RunAsDlgProc, (LPARAM)&data);
+    HRESULT hr;
     if (dlgret == IDOK && data.Name)
     {
         // A logon that fails (bad password, restricted account) fails the call with that error,
@@ -651,6 +652,7 @@ PromptAndRunProcessAs(
             error = ERROR_SUCCESS;
         else
             error = GetLastError();
+        hr = HRESULT_FROM_WIN32(error);
     }
     else if (dlgret == IDOK)
     {
@@ -659,22 +661,22 @@ PromptAndRunProcessAs(
             error = ERROR_SUCCESS;
         else
             error = GetLastError();
+        hr = HRESULT_FROM_WIN32(error);
     }
     else if (dlgret == IDCANCEL)
     {
         SetLastError(ERROR_CANCELLED);
-        pPI->hProcess = NULL;
-        return S_FALSE;
+        hr = S_FALSE;
     }
     else
     {
-        pPI->hProcess = NULL;
-        return E_FAIL;
+        hr = E_FAIL;
     }
+    // the typed credentials leave the stack on every exit, not only after a logon attempt
     SecureZeroMemory(&data, sizeof(data));
-    if (error != ERROR_SUCCESS)
+    if (hr != S_OK)
         pPI->hProcess = NULL;
-    return HRESULT_FROM_WIN32(error);
+    return hr;
 }
 
 /*************************************************************************
@@ -3096,6 +3098,9 @@ ShellExecuteExW(LPSHELLEXECUTEINFOW sei)
 
     dwError = ShellExecute_Normal(sei);
 
+    // ExecuteFailed has already shown the error dialog for a failed execute unless the caller
+    // passed SEE_MASK_FLAG_NO_UI (a cancelled Run As shows none); when this stub is implemented
+    // it must report only what ExecuteFailed did not, or a logon failure gets two dialogs.
     if (dwError && dwError != ERROR_DLL_NOT_FOUND && dwError != ERROR_CANCELLED)
         ShellExecute_ShowError(sei, NULL, dwError);
 

@@ -331,6 +331,36 @@ bool DiskHasProtected(const Snapshot &snap, size_t disk)
     return false;
 }
 
+/* FNV-1a over the identity and the real partition entries: changes whenever the table does */
+ULONGLONG LayoutRevision(const Disk &d)
+{
+    ULONGLONG h = 1469598103934665603ull;
+    auto mix = [&h](const void *p, size_t n)
+    {
+        const BYTE *b = (const BYTE *)p;
+        for (size_t i = 0; i < n; i++)
+        {
+            h ^= b[i];
+            h *= 1099511628211ull;
+        }
+    };
+    ULONG style = (ULONG)d.Id.Style;
+    mix(&style, sizeof(style));
+    mix(&d.Id.GptId, sizeof(d.Id.GptId));
+    mix(&d.Id.MbrSignature, sizeof(d.Id.MbrSignature));
+    for (const Partition &p : d.Parts)
+    {
+        if (p.Kind == PartKind::Free)
+            continue;
+        mix(&p.Offset, sizeof(p.Offset));
+        mix(&p.Length, sizeof(p.Length));
+        mix(&p.Type, sizeof(p.Type));
+        mix(&p.Id, sizeof(p.Id));
+        mix(&p.MbrType, sizeof(p.MbrType));
+    }
+    return h;
+}
+
 int Snapshot::FindDisk(ULONG number, bool optical) const
 {
     for (size_t i = 0; i < Disks.size(); i++)

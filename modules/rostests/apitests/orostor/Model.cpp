@@ -246,6 +246,21 @@ static void TestProtection(void)
     ok(!DiskHasProtected(snap, 2), "an optical volume does not\n");
 }
 
+static void TestRevision(void)
+{
+    Disk d;
+    d.Id.Style = PARTITION_STYLE_GPT;
+    d.Parts.push_back(Part(PartKind::Data, 1 * MiB, 10 * MiB));
+    ULONGLONG r0 = LayoutRevision(d);
+    d.Parts.push_back(Part(PartKind::Free, 11 * MiB, 5 * MiB));
+    ok(LayoutRevision(d) == r0, "free regions do not change the revision\n");
+    d.Parts[0].Length += MiB;
+    ok(LayoutRevision(d) != r0, "a resized partition changes the revision\n");
+    d.Parts[0].Length -= MiB;
+    d.Id.GptId.Data1 = 1;
+    ok(LayoutRevision(d) != r0, "a new disk GUID changes the revision\n");
+}
+
 START_TEST(Model)
 {
     TestKinds();
@@ -256,4 +271,5 @@ START_TEST(Model)
     TestIdentity();
     TestPageFileNames();
     TestProtection();
+    TestRevision();
 }

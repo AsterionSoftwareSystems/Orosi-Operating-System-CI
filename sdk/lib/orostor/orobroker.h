@@ -47,7 +47,13 @@ enum Verb : ULONG
     VerbAssignLetter = 11,
     VerbRemoveLetter = 12,
     VerbChangeLetter = 13,  /* Letter = old, Label[0] = new */
+    VerbChange = 20,        /* destructive: propose -> broker window -> execute, in one request */
 };
+
+/* Shows the broker's own confirmation window for p and returns true only when the user
+   typed the confirmation and pressed the destructive button. Called for every destructive
+   request, fresh each time. */
+typedef bool (*ConfirmFn)(const ChangeRequest &request, const Proposal &p, void *context);
 
 #pragma pack(push, 8)
 struct Header
@@ -111,6 +117,20 @@ struct VolumeRequest
     WCHAR Letter;
 };
 
+struct ChangeWire
+{
+    Header H;
+    WireKey Key;
+    ULONGLONG Revision;
+    ULONG Kind;
+    ULONGLONG Offset;
+    ULONGLONG Length;
+    WCHAR FileSystem[8];
+    WCHAR Label[34];
+    WCHAR Letter;
+    BOOLEAN Quick;
+};
+
 struct BenchReply
 {
     Header H;
@@ -133,7 +153,8 @@ bool FromWire(const WireKey &in, DiskIdentity &out);
    the idle timeout. Returns a process exit code (0 = normal end, 11 = not elevated).
    diskutil.exe /broker always passes requireElevated; only the in-process protocol tests
    pass false. */
-int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requireElevated);
+int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requireElevated,
+              ConfirmFn confirm, void *confirmContext);   /* confirm NULL: destructive verbs refused */
 
 class Client
 {
@@ -157,6 +178,8 @@ public:
     HRESULT AssignLetter(const VolumeTarget &target, wchar_t letter);
     HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);
     HRESULT ChangeLetter(const VolumeTarget &target, wchar_t oldLetter, wchar_t newLetter);
+    /* blocks until the user answered the broker's window and the change ran */
+    HRESULT Change(const ChangeRequest &request);
 
     /* Raw message exchange; exposed for protocol tests */
     HRESULT Call(const void *request, DWORD requestSize, void *reply, DWORD replySize);

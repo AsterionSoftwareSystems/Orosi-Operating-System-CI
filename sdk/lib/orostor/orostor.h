@@ -195,6 +195,53 @@ struct VolumeTarget
 HRESULT SetLabel(const VolumeTarget &target, const std::wstring &label);
 HRESULT AssignLetter(const VolumeTarget &target, wchar_t letter);   /* refused on protected volumes */
 HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused on protected volumes */
+/* ---- Destructive changes (ARCH 3.4): propose, confirm in the broker's window, execute ---- */
+
+#define ORO_E_CHANGED       MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0204)   /* layout revision differs */
+#define ORO_E_IN_USE        MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0205)   /* the volume cannot be locked */
+
+/* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
+ULONGLONG LayoutRevision(const Disk &disk);
+
+enum class ChangeKind : ULONG { DeletePartition = 1, CreateVolume = 2, FormatVolume = 3 };
+
+struct ChangeRequest
+{
+    ChangeKind Kind = ChangeKind::DeletePartition;
+    DiskIdentity Disk;
+    ULONGLONG Revision = 0;     /* LayoutRevision the user looked at */
+    ULONGLONG Offset = 0;       /* the partition, or the start of the free region */
+    ULONGLONG Length = 0;       /* CreateVolume: bytes, rounded down to 1 MiB */
+    std::wstring FileSystem;    /* NTFS or FAT32 */
+    std::wstring Label;
+    wchar_t Letter = 0;         /* CreateVolume: letter to assign, 0 = none */
+    bool Quick = true;
+};
+
+struct ProposalRegion
+{
+    ULONGLONG Length;
+    int Color;                  /* PartColor slot, -1 free */
+    bool Affected;
+};
+
+/* What the confirmation window shows; built by the side that executes */
+struct Proposal
+{
+    std::wstring Device;        /* model, capacity, bus, serial suffix, disk number */
+    std::wstring ConfirmText;   /* what the user must type */
+    std::vector<ProposalRegion> Regions;
+    std::vector<std::wstring> Lost;     /* volumes whose data goes */
+    ULONGLONG AffectedBytes = 0;
+};
+
+/* Re-identifies the target, refuses protected, changed or invalid requests (before any
+   window), and describes the change. */
+HRESULT ProposeChange(const ChangeRequest &request, Proposal &out);
+/* Re-validates and performs the change, then reads it back. Never call without a fresh
+   confirmation of the same request. */
+HRESULT ExecuteChange(const ChangeRequest &request);
+
 /* Validates the new letter and the volume before removing the old one; puts the old letter
    back if the new one fails (ORO_E_LETTER_LOST if that fails too); never undoes after
    ORO_E_NOT_CONFIRMED */

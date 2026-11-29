@@ -128,7 +128,7 @@ static const Disk *FindKey(const Snapshot &snap, const WireKey &key, DWORD &stat
     return nullptr;
 }
 
-static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply)
+static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, ConfirmFn confirm, void *ctx)
 {
     const Header *h = (const Header *)msg;
 
@@ -208,6 +208,36 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply)
         /* a failure HRESULT travels as is; HRESULT_FROM_WIN32 leaves it unchanged on the client */
         return SUCCEEDED(hr) ? ERROR_SUCCESS : (DWORD)hr;
     }
+    if (h->Verb == VerbChange)
+    {
+        if (size != sizeof(ChangeWire))
+            return ERROR_INVALID_DATA;
+        const ChangeWire *q = (const ChangeWire *)msg;
+        ChangeRequest r;
+        if (!FromWire(q->Key, r.Disk) || q->Kind < 1 || q->Kind > 3 ||
+            wcsnlen(q->FileSystem, ARRAYSIZE(q->FileSystem)) == ARRAYSIZE(q->FileSystem) ||
+            wcsnlen(q->Label, ARRAYSIZE(q->Label)) == ARRAYSIZE(q->Label))
+            return ERROR_INVALID_DATA;
+        r.Kind = (ChangeKind)q->Kind;
+        r.Revision = q->Revision;
+        r.Offset = q->Offset;
+        r.Length = q->Length;
+        r.FileSystem = q->FileSystem;
+        r.Label = q->Label;
+        r.Letter = q->Letter;
+        r.Quick = q->Quick != FALSE;
+
+        /* no confirmation callback, no destructive verb (no skip, ARCH 3.5) */
+        if (!confirm)
+            return ERROR_ACCESS_DENIED;
+        Proposal p;
+        HRESULT hr = ProposeChange(r, p);
+        if (SUCCEEDED(hr) && !confirm(r, p, ctx))
+            hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        if (SUCCEEDED(hr))
+            hr = ExecuteChange(r);
+        return SUCCEEDED(hr) ? ERROR_SUCCESS : (DWORD)hr;
+    }
     return ERROR_INVALID_FUNCTION;
 }
 
@@ -243,7 +273,8 @@ static bool SelfElevated()
     return r;
 }
 
-int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requireElevated)
+int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requireElevated,
+              ConfirmFn confirm, void *confirmContext)
 {
     if (!ValidPipeName(pipeName) || !callerPid)
         return 2;
@@ -318,7 +349,7 @@ int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requi
             return 9;               /* includes ERROR_MORE_DATA: oversized message */
 
         reply.clear();
-        DWORD status = Handle1(msg.data(), bytes, reply);
+        DWORD status = Handle1(msg.data(), bytes, reply, confirm, confirmContext);
         if (status == ERROR_INVALID_DATA)
             return 10;              /* malformed: drop the connection, end */
         if (reply.empty())
@@ -542,6 +573,25 @@ HRESULT Client::RemoveLetter(const VolumeTarget &target, wchar_t letter)
 HRESULT Client::ChangeLetter(const VolumeTarget &target, wchar_t oldLetter, wchar_t newLetter)
 {
     return VolumeCall(*this, VerbChangeLetter, target, std::wstring(1, newLetter), oldLetter);
+}
+
+HRESULT Client::Change(const ChangeRequest &r)
+{
+    ChangeWire q = {};
+    Header reply = {};
+    if (r.FileSystem.size() >= ARRAYSIZE(q.FileSystem) || r.Label.size() >= ARRAYSIZE(q.Label))
+        return E_INVALIDARG;
+    Fill(q.H, VerbChange, sizeof(q));
+    ToWire(r.Disk, q.Key);
+    q.Revision = r.Revision;
+    q.Kind = (ULONG)r.Kind;
+    q.Offset = r.Offset;
+    q.Length = r.Length;
+    StringCchCopyW(q.FileSystem, ARRAYSIZE(q.FileSystem), r.FileSystem.c_str());
+    StringCchCopyW(q.Label, ARRAYSIZE(q.Label), r.Label.c_str());
+    q.Letter = r.Letter;
+    q.Quick = r.Quick ? TRUE : FALSE;
+    return Call(&q, sizeof(q), &reply, sizeof(reply));
 }
 
 } /* namespace broker */

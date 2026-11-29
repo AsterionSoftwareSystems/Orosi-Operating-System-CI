@@ -17,12 +17,25 @@ struct ServerArgs
     std::wstring Name;
     DWORD Pid;
     int Result;
+    bool NoConfirm;
 };
+
+static LONG s_confirmCalls;
+
+/* The test never lets a destructive change run: it always answers "cancel" */
+static bool DenyConfirm(const ChangeRequest &r, const Proposal &p, void *ctx)
+{
+    (void)r;
+    (void)ctx;
+    InterlockedIncrement(&s_confirmCalls);
+    ok(!p.Device.empty() && !p.ConfirmText.empty() && !p.Regions.empty(), "proposal without identity or map\n");
+    return false;
+}
 
 static DWORD WINAPI ServerThread(LPVOID p)
 {
     ServerArgs *a = (ServerArgs *)p;
-    a->Result = RunServer(a->Name.c_str(), a->Pid, 20000, false);
+    a->Result = RunServer(a->Name.c_str(), a->Pid, 20000, false, a->NoConfirm ? nullptr : DenyConfirm, nullptr);
     return 0;
 }
 
@@ -68,11 +81,11 @@ static void TestNames(void)
     ok(!ValidPipeName(L"Orosi.DiskUtility.0123456789abcdef0123456789abcdef0"), "long\n");
     ok(!ValidPipeName(L"Orosi.DiskUtility.0123456789abcdef0123456789abcde\\"), "path character\n");
 
-    ok_int(RunServer(L"bad", GetCurrentProcessId(), 1000, false), 2);
-    ok_int(RunServer(n.c_str(), 0, 1000, false), 2);
-    ok_int(RunServer(n.c_str(), 0xFFFFFFF0, 1000, false), 3);
+    ok_int(RunServer(L"bad", GetCurrentProcessId(), 1000, false, nullptr, nullptr), 2);
+    ok_int(RunServer(n.c_str(), 0, 1000, false, nullptr, nullptr), 2);
+    ok_int(RunServer(n.c_str(), 0xFFFFFFF0, 1000, false, nullptr, nullptr), 3);
     if (!IsElevated())
-        ok_int(RunServer(n.c_str(), GetCurrentProcessId(), 1000, true), 11);
+        ok_int(RunServer(n.c_str(), GetCurrentProcessId(), 1000, true, nullptr, nullptr), 11);
 }
 
 static const Disk *FirstDisk(const Snapshot &snap)
@@ -168,6 +181,40 @@ static void TestSession(void)
             }
         }
 
+        /* destructive verbs: refused before the window, or cancelled in it; never executed */
+        for (size_t di = 0; di < snap.Disks.size(); di++)
+        {
+            const Disk &dd = snap.Disks[di];
+            if (dd.IsOptical || !dd.LayoutRead.Ok())
+                continue;
+            for (const Partition &p : dd.Parts)
+            {
+                ChangeRequest r;
+                r.Disk = dd.Id;
+                r.Revision = LayoutRevision(dd);
+                r.Offset = p.Offset;
+                r.FileSystem = L"NTFS";
+                LONG before = s_confirmCalls;
+                if (p.Kind == PartKind::Free && !p.InExtended && p.Length >= 16 * 1024 * 1024)
+                {
+                    r.Kind = ChangeKind::CreateVolume;
+                    r.Length = 16 * 1024 * 1024;
+                    ok_hex(c.Change(r), HRESULT_FROM_WIN32(ERROR_CANCELLED));
+                    ok(s_confirmCalls == before + 1, "the window was not asked for a valid proposal\n");
+                    r.Revision ^= 1;
+                    ok_hex(c.Change(r), ORO_E_CHANGED);
+                }
+                else if (PartIsProtected(snap, p) && p.Kind != PartKind::Extended)
+                {
+                    r.Kind = ChangeKind::DeletePartition;
+                    ok_hex(c.Change(r), ORO_E_PROTECTED);
+                    ok(s_confirmCalls == before, "the window was asked for a protected partition\n");
+                    Proposal pr;
+                    ok_hex(ProposeChange(r, pr), ORO_E_PROTECTED);
+                }
+            }
+        }
+
         Header q = { Magic, Version, 77, sizeof(Header), 0 };
         Header r = {};
         ok_hex(c.Call(&q, sizeof(q), &r, sizeof(r)), HRESULT_FROM_WIN32(ERROR_INVALID_FUNCTION));
@@ -175,6 +222,26 @@ static void TestSession(void)
     c.Close();
     ok(WaitForSingleObject(t, 10000) == WAIT_OBJECT_0, "server did not end after the client left\n");
     ok_int(a.Result, 0);
+    CloseHandle(t);
+    CloseHandle(self);
+}
+
+static void TestNoConfirm(void)
+{
+    /* a server without a confirmation window refuses every destructive verb */
+    ServerArgs a = { NewPipeName(), GetCurrentProcessId(), -1, true };
+    HANDLE t = StartServer(a);
+    HANDLE self = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentProcessId());
+    Client c;
+    if (SUCCEEDED(c.Connect(a.Name.c_str(), self, 10000)))
+    {
+        ChangeRequest r;
+        r.Kind = ChangeKind::DeletePartition;
+        r.FileSystem = L"NTFS";
+        ok_hex(c.Change(r), HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+    }
+    c.Close();
+    WaitForSingleObject(t, 10000);
     CloseHandle(t);
     CloseHandle(self);
 }
@@ -237,6 +304,7 @@ START_TEST(Broker)
 {
     TestNames();
     TestSession();
+    TestNoConfirm();
     TestMalformed();
     TestWrongClient();
 }

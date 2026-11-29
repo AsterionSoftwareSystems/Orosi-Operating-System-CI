@@ -1,0 +1,444 @@
+/*
+ * PROJECT:     Orosi storage core library
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Destructive changes: delete partition, new simple volume, format
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "ostorint.h"
+
+#include <objbase.h>
+#include <wchar.h>
+#include <strsafe.h>
+#include <subauth.h>     /* UNICODE_STRING for the fmifs prototypes */
+#include <fmifs/fmifs.h>
+
+namespace orostor
+{
+
+static const ULONGLONG MiB = 1024ull * 1024ull;
+static const GUID BasicData = { 0xEBD0A0A2, 0xB9E5, 0x4433, { 0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7 } };
+
+static int Slot(const Disk &d, size_t index)
+{
+    int data = 0;
+    switch (d.Parts[index].Kind)
+    {
+        case PartKind::Free:     return -1;
+        case PartKind::Esp:      return 0;
+        case PartKind::Msr:      return 1;
+        case PartKind::Recovery: return 2;
+        case PartKind::Other:
+        case PartKind::Extended: return 7;
+        default:
+            for (size_t i = 0; i < index; i++)
+                if (d.Parts[i].Kind == PartKind::Data || d.Parts[i].Kind == PartKind::LdmData)
+                    data++;
+            return 3 + data % 4;
+    }
+}
+
+static std::wstring Size(ULONGLONG b)
+{
+    WCHAR buf[32];
+    double v = (double)b;
+    const wchar_t *u[] = { L"B", L"KB", L"MB", L"GB", L"TB" };
+    int i = 0;
+    while (v >= 1024.0 && i < 4) { v /= 1024.0; i++; }
+    StringCchPrintfW(buf, ARRAYSIZE(buf), L"%.1f %s", v, u[i]);
+    return buf;
+}
+
+static std::wstring ConfirmName(const Disk &d)
+{
+    if (!d.Product.empty())
+        return d.Product;
+    WCHAR buf[16];
+    StringCchPrintfW(buf, ARRAYSIZE(buf), L"Disk %lu", d.Id.Number);
+    return buf;
+}
+
+static bool FsAllowed(const std::wstring &fs)
+{
+    /* only file systems with a real formatter and checker in Orosi (CONTRACTS 7) */
+    return _wcsicmp(fs.c_str(), L"NTFS") == 0 || _wcsicmp(fs.c_str(), L"FAT32") == 0;
+}
+
+/* Re-identify and check everything a change needs; vol is set for partition/volume kinds */
+static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
+{
+    HRESULT hr = EnumerateTarget(r.Disk, snap);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    if (d.IsOptical || !d.LayoutRead.Ok() || d.Id.Style == PARTITION_STYLE_RAW)
+        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    if (LayoutRevision(d) != r.Revision)
+        return ORO_E_CHANGED;
+    if (d.Writable.Ok() && !d.Writable.Value)
+        return HRESULT_FROM_WIN32(ERROR_WRITE_PROTECT);
+
+    for (part = 0; part < d.Parts.size(); part++)
+        if (d.Parts[part].Offset == r.Offset && (r.Kind == ChangeKind::CreateVolume) == (d.Parts[part].Kind == PartKind::Free))
+            break;
+    if (part == d.Parts.size())
+        return ORO_E_CHANGED;
+    const Partition &p = d.Parts[part];
+
+    switch (r.Kind)
+    {
+        case ChangeKind::DeletePartition:
+            if (p.Kind == PartKind::Extended || p.Kind == PartKind::LdmData || p.Kind == PartKind::LdmMetadata)
+                return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+            if (PartIsProtected(snap, p))
+                return ORO_E_PROTECTED;
+            break;
+        case ChangeKind::FormatVolume:
+            if (p.Volume < 0 || PartIsProtected(snap, p))
+                return p.Volume < 0 ? HRESULT_FROM_WIN32(ERROR_UNRECOGNIZED_VOLUME) : ORO_E_PROTECTED;
+            if (!FsAllowed(r.FileSystem) || r.Label.size() > 32)
+                return E_INVALIDARG;
+            break;
+        case ChangeKind::CreateVolume:
+            if (p.InExtended)
+                return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);     /* logical drives: later */
+            if (!FsAllowed(r.FileSystem) || r.Label.size() > 32 || r.Length < MiB ||
+                r.Length > p.Length || r.Offset % MiB)
+                return E_INVALIDARG;
+            if (r.Letter && (towupper(r.Letter) < L'D' || towupper(r.Letter) > L'Z'))
+                return HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE);
+            if (d.Id.Style == PARTITION_STYLE_MBR)
+            {
+                int primaries = 0;
+                for (const Partition &q : d.Parts)
+                    if (q.Kind != PartKind::Free && q.Number && q.Number <= 4)
+                        primaries++;
+                if (primaries >= 4)
+                    return HRESULT_FROM_WIN32(ERROR_PARTITION_FAILURE);
+            }
+            break;
+    }
+    return S_OK;
+}
+
+HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
+{
+    Snapshot snap;
+    size_t part = 0;
+    HRESULT hr = Check(r, snap, part);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+
+    out = Proposal();
+    std::wstring name = !d.Vendor.empty() && d.Product.compare(0, d.Vendor.size(), d.Vendor) != 0
+                        ? d.Vendor + L" " + d.Product : (d.Product.empty() ? d.FriendlyName : d.Product);
+    WCHAR line[256];
+    std::wstring serial = d.Id.Serial.size() > 4 ? d.Id.Serial.substr(d.Id.Serial.size() - 4) : d.Id.Serial;
+    StringCchPrintfW(line, ARRAYSIZE(line), L"%s \x00B7 %s \x00B7 serial \x2026%s \x00B7 disk %lu", name.c_str(),
+                     Size(d.Id.Size).c_str(), serial.c_str(), d.Id.Number);
+    out.Device = line;
+    out.ConfirmText = ConfirmName(d);
+    for (size_t i = 0; i < d.Parts.size(); i++)
+    {
+        const Partition &q = d.Parts[i];
+        if (q.Kind == PartKind::Extended)
+            continue;
+        out.Regions.push_back({ q.Length, Slot(d, i), i == part });
+    }
+    const Partition &p = d.Parts[part];
+    out.AffectedBytes = r.Kind == ChangeKind::CreateVolume ? r.Length : p.Length;
+    if (p.Volume >= 0)
+    {
+        const Volume &v = snap.Volumes[p.Volume];
+        std::wstring lost = v.Label.empty() ? std::wstring(L"(no label)") : v.Label;
+        for (const std::wstring &m : v.MountPoints)
+            lost += L" " + m;
+        out.Lost.push_back(lost);
+    }
+    return S_OK;
+}
+
+/* ---- execution helpers (handles opened from our own enumeration, ARCH 3.3) ---- */
+
+static HANDLE OpenDiskRw(const Disk &d)
+{
+    return CreateFileW(d.Id.InterfacePath.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                       NULL, OPEN_EXISTING, 0, NULL);
+}
+
+static HRESULT ReadLayoutRaw(HANDLE h, std::vector<BYTE> &buf)
+{
+    DWORD err = Ioctl(h, IOCTL_DISK_GET_DRIVE_LAYOUT_EX, NULL, 0, buf,
+                      sizeof(DRIVE_LAYOUT_INFORMATION_EX) + 255 * sizeof(PARTITION_INFORMATION_EX));
+    return err ? HRESULT_FROM_WIN32(err) : S_OK;
+}
+
+static HRESULT WriteLayoutRaw(HANDLE h, std::vector<BYTE> &buf)
+{
+    DRIVE_LAYOUT_INFORMATION_EX *l = (DRIVE_LAYOUT_INFORMATION_EX *)buf.data();
+    DWORD returned, size = FIELD_OFFSET(DRIVE_LAYOUT_INFORMATION_EX, PartitionEntry) +
+                           (l->PartitionCount ? l->PartitionCount : 1) * sizeof(PARTITION_INFORMATION_EX);
+    for (ULONG i = 0; i < l->PartitionCount; i++)
+        l->PartitionEntry[i].RewritePartition = TRUE;
+    if (!DeviceIoControl(h, IOCTL_DISK_SET_DRIVE_LAYOUT_EX, l, size, NULL, 0, &returned, NULL))
+        return HRESULT_FROM_WIN32(GetLastError());
+    DeviceIoControl(h, IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
+    return S_OK;
+}
+
+/* Lock + dismount; a volume that cannot be locked is in use (no forced dismount here) */
+static HRESULT LockVolume(const Volume &v, Handle &out)
+{
+    std::wstring dev = v.GuidPath;
+    if (!dev.empty() && dev[dev.size() - 1] == L'\\')
+        dev.erase(dev.size() - 1);
+    out.Reset(CreateFileW(dev.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                          OPEN_EXISTING, 0, NULL));
+    if (!out.Valid())
+        return HRESULT_FROM_WIN32(GetLastError());
+    DWORD returned;
+    if (!DeviceIoControl(out.Get(), FSCTL_LOCK_VOLUME, NULL, 0, NULL, 0, &returned, NULL))
+    {
+        out.Close();
+        return ORO_E_IN_USE;
+    }
+    DeviceIoControl(out.Get(), FSCTL_DISMOUNT_VOLUME, NULL, 0, NULL, 0, &returned, NULL);
+    return S_OK;
+}
+
+static wchar_t FreeLetter()
+{
+    DWORD used = GetLogicalDrives();
+    for (wchar_t c = L'Z'; c >= L'D'; c--)
+    {
+        WCHAR dos[3] = { c, L':', 0 }, target[MAX_PATH];
+        if (!(used & (1u << (c - L'A'))) && !QueryDosDeviceW(dos, target, ARRAYSIZE(target)))
+            return c;
+    }
+    return 0;
+}
+
+/* The volume that appears at offset on the disk after a layout change */
+static std::wstring WaitVolumeAt(const DiskIdentity &id, ULONGLONG offset)
+{
+    for (int attempt = 0; attempt < 60; attempt++)
+    {
+        Snapshot snap;
+        if (SUCCEEDED(EnumerateTarget(id, snap)))
+        {
+            for (const Volume &v : snap.Volumes)
+                for (const Extent &x : v.Extents)
+                    if (x.Offset == offset && !snap.Disks.empty() && x.Disk == snap.Disks[0].Id.Number)
+                        return v.GuidPath;
+        }
+        Sleep(500);
+    }
+    return std::wstring();
+}
+
+struct FormatState
+{
+    BOOLEAN Done;
+    BOOLEAN Ok;
+    DWORD Error;
+};
+static FormatState *s_format;     /* fmifs callbacks carry no context; one format at a time */
+static CRITICAL_SECTION s_formatLock;
+static LONG s_formatInit;
+
+static BOOLEAN NTAPI FormatCallback(CALLBACKCOMMAND command, ULONG sub, PVOID info)
+{
+    UNREFERENCED_PARAMETER(sub);
+    FormatState *st = s_format;
+    if (!st)
+        return TRUE;
+    switch (command)
+    {
+        case DONE:          st->Done = TRUE; st->Ok = *(PBOOLEAN)info; break;
+        case INSUFFICIENTRIGHTS: st->Error = ERROR_ACCESS_DENIED; break;
+        case FSNOTSUPPORTED: st->Error = ERROR_NOT_SUPPORTED; break;
+        case VOLUMEINUSE:   st->Error = ERROR_SHARING_VIOLATION; return FALSE;
+        case CLUSTERSIZETOOSMALL: st->Error = ERROR_INVALID_PARAMETER; break;
+        default: break;
+    }
+    return TRUE;
+}
+
+/* fmifs FormatEx on a drive root (FormatEx2 is a stub in Orosi, CONTRACTS 7); a temporary
+   letter is used and removed when the volume has none */
+static HRESULT FormatRoot(const std::wstring &guidPath, const std::wstring &fs, const std::wstring &label, bool quick)
+{
+    if (InterlockedCompareExchange(&s_formatInit, 1, 0) == 0)
+        InitializeCriticalSection(&s_formatLock);
+    while (s_formatInit != 1)
+        Sleep(0);
+
+    WCHAR names[MAX_PATH] = L"";
+    DWORD need = 0;
+    wchar_t letter = 0;
+    bool temp = false;
+    if (GetVolumePathNamesForVolumeNameW(guidPath.c_str(), names, ARRAYSIZE(names), &need))
+        for (const WCHAR *p = names; *p; p += wcslen(p) + 1)
+            if (wcslen(p) == 3 && p[1] == L':')
+                letter = p[0];
+    if (!letter)
+    {
+        letter = FreeLetter();
+        WCHAR root[4] = { letter, L':', L'\\', 0 };
+        if (!letter || !SetVolumeMountPointW(root, guidPath.c_str()))
+            return HRESULT_FROM_WIN32(letter ? GetLastError() : ERROR_NO_MORE_ITEMS);
+        temp = true;
+    }
+    WCHAR root[4] = { letter, L':', L'\\', 0 };
+    for (int i = 0; i < 40 && GetDriveTypeW(root) <= DRIVE_NO_ROOT_DIR; i++)
+        Sleep(250);
+
+    FormatState st = {};
+    EnterCriticalSection(&s_formatLock);
+    s_format = &st;
+    FormatEx(root, FMIFS_HARDDISK, (PWCHAR)fs.c_str(), (PWCHAR)label.c_str(), quick ? TRUE : FALSE, 0, FormatCallback);
+    s_format = NULL;
+    LeaveCriticalSection(&s_formatLock);
+
+    HRESULT hr = S_OK;
+    if (!st.Done || !st.Ok)
+        hr = HRESULT_FROM_WIN32(st.Error ? st.Error : ERROR_GEN_FAILURE);
+    else
+    {
+        WCHAR now[MAX_PATH + 1] = L"", fsNow[MAX_PATH + 1] = L"";
+        if (!GetVolumeInformationW(root, now, ARRAYSIZE(now), NULL, NULL, NULL, fsNow, ARRAYSIZE(fsNow)) ||
+            _wcsicmp(fsNow, fs.c_str()) != 0)
+            hr = ORO_E_NOT_CONFIRMED;
+        else if (!label.empty() && _wcsicmp(now, label.c_str()) != 0 && !SetVolumeLabelW(root, label.c_str()))
+            hr = ORO_E_NOT_CONFIRMED;
+    }
+    if (temp)
+        DeleteVolumeMountPointW(root);
+    return hr;
+}
+
+HRESULT ExecuteChange(const ChangeRequest &r)
+{
+    Snapshot snap;
+    size_t part = 0;
+    HRESULT hr = Check(r, snap, part);
+    if (FAILED(hr))
+        return hr;
+    const Disk &d = snap.Disks[0];
+    const Partition p = d.Parts[part];
+
+    if (r.Kind == ChangeKind::FormatVolume)
+        return FormatRoot(snap.Volumes[p.Volume].GuidPath, r.FileSystem, r.Label, r.Quick);
+
+    Handle disk(OpenDiskRw(d));
+    if (!disk.Valid())
+        return HRESULT_FROM_WIN32(GetLastError());
+    std::vector<BYTE> buf;
+    hr = ReadLayoutRaw(disk.Get(), buf);
+    if (FAILED(hr))
+        return hr;
+    DRIVE_LAYOUT_INFORMATION_EX *l = (DRIVE_LAYOUT_INFORMATION_EX *)buf.data();
+    /* room for one more GPT entry */
+    buf.resize(buf.size() + sizeof(PARTITION_INFORMATION_EX));
+    l = (DRIVE_LAYOUT_INFORMATION_EX *)buf.data();
+
+    if (r.Kind == ChangeKind::DeletePartition)
+    {
+        Handle lock;
+        if (p.Volume >= 0)
+        {
+            const Volume &v = snap.Volumes[p.Volume];
+            hr = LockVolume(v, lock);
+            if (FAILED(hr))
+                return hr;
+            for (const std::wstring &m : v.MountPoints)
+                DeleteVolumeMountPointW(m.c_str());
+        }
+        bool found = false;
+        for (ULONG i = 0; i < l->PartitionCount && !found; i++)
+        {
+            PARTITION_INFORMATION_EX &e = l->PartitionEntry[i];
+            if ((ULONGLONG)e.StartingOffset.QuadPart != p.Offset || e.PartitionLength.QuadPart == 0)
+                continue;
+            if (l->PartitionStyle == PARTITION_STYLE_GPT)
+            {
+                MoveMemory(&e, &e + 1, (l->PartitionCount - i - 1) * sizeof(e));
+                l->PartitionCount--;
+            }
+            else
+            {
+                ZeroMemory(&e.StartingOffset, sizeof(e) - FIELD_OFFSET(PARTITION_INFORMATION_EX, StartingOffset));
+                e.PartitionStyle = PARTITION_STYLE_MBR;
+            }
+            found = true;
+        }
+        if (!found)
+            return ORO_E_CHANGED;
+        hr = WriteLayoutRaw(disk.Get(), buf);
+        if (FAILED(hr))
+            return hr;
+
+        /* read back: no partition at that offset any more */
+        Snapshot after;
+        if (FAILED(EnumerateTarget(r.Disk, after)))
+            return ORO_E_NOT_CONFIRMED;
+        for (const Partition &q : after.Disks[0].Parts)
+            if (q.Kind != PartKind::Free && q.Offset == p.Offset)
+                return ORO_E_NOT_CONFIRMED;
+        return S_OK;
+    }
+
+    /* CreateVolume: a basic data partition (GPT) or a primary (MBR), then format */
+    PARTITION_INFORMATION_EX *entry = nullptr;
+    ULONG limit = l->PartitionStyle == PARTITION_STYLE_MBR ? (l->PartitionCount < 4 ? l->PartitionCount : 4) : l->PartitionCount;
+    for (ULONG i = 0; i < limit && !entry; i++)
+    {
+        PARTITION_INFORMATION_EX &e = l->PartitionEntry[i];
+        if (l->PartitionStyle == PARTITION_STYLE_MBR ? e.Mbr.PartitionType == PARTITION_ENTRY_UNUSED
+                                                     : e.PartitionLength.QuadPart == 0)
+            entry = &e;
+    }
+    if (!entry)
+    {
+        if (l->PartitionStyle == PARTITION_STYLE_MBR || l->PartitionCount >= 128)
+            return HRESULT_FROM_WIN32(ERROR_PARTITION_FAILURE);
+        entry = &l->PartitionEntry[l->PartitionCount++];
+    }
+    ULONGLONG length = r.Length / MiB * MiB;
+    ZeroMemory(entry, sizeof(*entry));
+    entry->PartitionStyle = (PARTITION_STYLE)l->PartitionStyle;
+    entry->StartingOffset.QuadPart = (LONGLONG)r.Offset;
+    entry->PartitionLength.QuadPart = (LONGLONG)length;
+    if (l->PartitionStyle == PARTITION_STYLE_GPT)
+    {
+        entry->Gpt.PartitionType = BasicData;
+        CoCreateGuid(&entry->Gpt.PartitionId);
+        StringCchCopyW(entry->Gpt.Name, ARRAYSIZE(entry->Gpt.Name), L"Basic data partition");
+    }
+    else
+    {
+        entry->Mbr.PartitionType = _wcsicmp(r.FileSystem.c_str(), L"FAT32") == 0 ? PARTITION_FAT32_XINT13 : PARTITION_IFS;
+        entry->Mbr.RecognizedPartition = TRUE;
+    }
+    hr = WriteLayoutRaw(disk.Get(), buf);
+    if (FAILED(hr))
+        return hr;
+    disk.Close();
+
+    std::wstring vol = WaitVolumeAt(r.Disk, r.Offset);
+    if (vol.empty())
+        return ORO_E_NOT_CONFIRMED;     /* the partition is there; its volume did not show up */
+    hr = FormatRoot(vol, r.FileSystem, r.Label, r.Quick);
+    if (FAILED(hr))
+        return hr;
+    if (r.Letter)
+    {
+        WCHAR root[4] = { (WCHAR)towupper(r.Letter), L':', L'\\', 0 };
+        if (!SetVolumeMountPointW(root, vol.c_str()))
+            return HRESULT_FROM_WIN32(GetLastError());
+    }
+    return S_OK;
+}
+
+} /* namespace orostor */

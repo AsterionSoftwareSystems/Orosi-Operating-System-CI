@@ -227,11 +227,14 @@ static BOOL wdmaud_ioctl(DWORD ioctl, WDMAUD_DEVICE_INFO *info)
 /* Why the WDMAUD backend has no endpoints; each cause is logged once per process */
 enum backend_error
 {
-    BACKEND_NO_INTERFACE  = 0x01,
-    BACKEND_OPEN_FAILED   = 0x02,
-    BACKEND_IOCTL_FAILED  = 0x04,
-    BACKEND_NO_RENDER     = 0x08,
-    BACKEND_NO_CAPTURE    = 0x10,
+    BACKEND_CLASSDEVS_FAILED      = 0x001,
+    BACKEND_NO_INTERFACE          = 0x002,
+    BACKEND_DETAIL_FAILED         = 0x004,
+    BACKEND_OPEN_FAILED           = 0x008,
+    BACKEND_RENDER_IOCTL_FAILED   = 0x010,
+    BACKEND_CAPTURE_IOCTL_FAILED  = 0x020,
+    BACKEND_NO_RENDER             = 0x040,
+    BACKEND_NO_CAPTURE            = 0x080,
 };
 
 static LONG backend_errors_reported;
@@ -258,7 +261,7 @@ static BOOL open_wdmaud(void)
                                    DIGCF_DEVICEINTERFACE | DIGCF_PRESENT);
     if (devinfo == INVALID_HANDLE_VALUE)
     {
-        if (first_backend_error(BACKEND_NO_INTERFACE))
+        if (first_backend_error(BACKEND_CLASSDEVS_FAILED))
             ERR("No audio endpoints: SetupDiGetClassDevsW(KSCATEGORY_WDMAUD) failed, error %lu.\n", GetLastError());
         return FALSE;
     }
@@ -282,7 +285,7 @@ static BOOL open_wdmaud(void)
     if (!SetupDiGetDeviceInterfaceDetailW(devinfo, &iface, detail, detail_size,
                                           NULL, &device))
     {
-        if (first_backend_error(BACKEND_NO_INTERFACE))
+        if (first_backend_error(BACKEND_DETAIL_FAILED))
             ERR("No audio endpoints: SetupDiGetDeviceInterfaceDetailW(KSCATEGORY_WDMAUD) failed, error %lu.\n",
                 GetLastError());
         free(detail);
@@ -763,7 +766,7 @@ static UINT query_device_count(EDataFlow flow)
 
     if (!wdmaud_ioctl(IOCTL_GETNUMDEVS_TYPE, &info))
     {
-        if (first_backend_error(BACKEND_IOCTL_FAILED))
+        if (first_backend_error(flow == eCapture ? BACKEND_CAPTURE_IOCTL_FAILED : BACKEND_RENDER_IOCTL_FAILED))
             ERR("No audio endpoints: IOCTL_GETNUMDEVS_TYPE failed for flow %u, error %lu.\n",
                 flow, GetLastError());
         return 0;
@@ -771,7 +774,7 @@ static UINT query_device_count(EDataFlow flow)
 
     if (!info.DeviceCount &&
         first_backend_error(flow == eCapture ? BACKEND_NO_CAPTURE : BACKEND_NO_RENDER))
-        ERR("WDMAUD reports no %s devices: sysaudio has no audio filters for this flow.\n",
+        ERR("WDMAUD reports 0 %s devices (no sysaudio filter for this flow, or enumeration not finished).\n",
             flow == eCapture ? "capture" : "render");
 
     return info.DeviceCount;

@@ -17,6 +17,7 @@
 #define IDA_MAIN        100
 #define IDC_REFRESH     200
 #define IDC_FIND        201
+#define IDC_BROKER      202
 
 #define IDS_APPTITLE           1000
 #define IDS_GRP_INTERNAL       1001
@@ -163,7 +164,10 @@
 #define IDS_V_FREE             1142
 #define IDS_V_ALIGNED1         1143
 #define IDS_ROLE_UNKNOWN       1144
-#define IDS_WHY_DISKPROTECTED  1145
+#define IDS_ELEV_BROKER        1145
+#define IDS_TIP_BROKER         1146
+#define IDS_STATUS_BROKERFAIL  1147
+#define IDS_WHY_DISKPROTECTED  1148
 
 #define IDS_BUS_BASE           1500
 #define IDS_BUS_COUNT          21

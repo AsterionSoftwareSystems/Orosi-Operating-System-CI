@@ -796,5 +796,7 @@ std::wstring AppModel::Status() const
     s += L"     " + Fmt(IDS_STATUS_UPDATED, (UINT)Updated.wHour, (UINT)Updated.wMinute);
     if (!Snap.Issues.empty())
         s += L"     " + Fmt(IDS_STATUS_ISSUES, (UINT)Snap.Issues.size());
+    if (!Note.empty())
+        s += L"     " + Note;
     return s;
 }

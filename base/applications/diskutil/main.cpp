@@ -12,6 +12,7 @@
 #include <dwmapi.h>
 #include <uxtheme.h>
 #include <dbt.h>
+#include <shellapi.h>
 
 #define DU_MAIN_CLASS   L"OrosiDiskUtility"
 #define IDT_COALESCE    1
@@ -20,7 +21,11 @@ HINSTANCE g_hinst;
 HWND g_main;
 AppModel g_model;
 
+orostor::broker::Client g_broker;
+
 static orostor::Watcher s_watcher;
+static HANDLE s_brokerProcess;
+static volatile LONG s_brokerStarting;
 static volatile LONG s_busy;
 static volatile LONG s_again;
 
@@ -41,7 +46,20 @@ static DWORD WINAPI RefreshThread(LPVOID param)
         orostor::Enumerate(r->Snap);
         r->Health.resize(r->Snap.Disks.size());
         for (size_t i = 0; i < r->Snap.Disks.size(); i++)
+        {
             orostor::QueryHealth(r->Snap.Disks[i], r->Health[i]);
+            /* what needs an administrator handle comes from the broker when it runs */
+            if (g_broker.Connected() && r->Health[i].Smart.State == orostor::Avail::AccessDenied)
+            {
+                orostor::Field<orostor::AtaSmart> smart;
+                HRESULT hr = g_broker.QuerySmart(r->Snap.Disks[i], smart);
+                if (SUCCEEDED(hr))
+                    r->Health[i].Smart = smart;
+                else if (hr == HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE) || hr == HRESULT_FROM_WIN32(ERROR_PIPE_NOT_CONNECTED) ||
+                         hr == HRESULT_FROM_WIN32(ERROR_NOT_CONNECTED))
+                    g_broker.Close();
+            }
+        }
         if (!PostMessageW(hwnd, WM_DU_MODEL, 0, (LPARAM)r))
             delete r;
     } while (InterlockedCompareExchange(&s_again, 0, 1) == 1);
@@ -61,6 +79,71 @@ static void StartRefresh(HWND hwnd)
         CloseHandle(h);
     else
         InterlockedExchange(&s_busy, 0);
+}
+
+struct BrokerStart
+{
+    HWND Hwnd;
+    std::wstring Name;
+    HANDLE Process;
+};
+
+static DWORD WINAPI BrokerConnectThread(LPVOID param)
+{
+    BrokerStart *b = (BrokerStart *)param;
+    HRESULT hr = g_broker.Connect(b->Name.c_str(), b->Process, 30000);
+    DWORD pid = 0;
+    if (SUCCEEDED(hr))
+        hr = g_broker.Hello(pid);
+    if (SUCCEEDED(hr) && pid != GetProcessId(b->Process))
+        hr = HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
+    if (FAILED(hr))
+        g_broker.Close();
+    PostMessageW(b->Hwnd, WM_DU_BROKER, (WPARAM)hr, 0);
+    delete b;
+    return 0;
+}
+
+/* Starts "diskutil.exe /broker <name> <our pid>" through consent (ARCH 3.2) */
+static void StartBroker(HWND hwnd)
+{
+    if (g_model.Elevated || g_broker.Connected() || InterlockedCompareExchange(&s_brokerStarting, 1, 0) != 0)
+        return;
+    std::wstring name = orostor::broker::NewPipeName();
+    WCHAR self[MAX_PATH * 2], params[96];
+    HRESULT hr = S_OK;
+
+    if (name.empty() || !GetModuleFileNameW(NULL, self, ARRAYSIZE(self)))
+        hr = E_FAIL;
+    else
+    {
+        StringCchPrintfW(params, ARRAYSIZE(params), L"/broker %s %lu", name.c_str(), GetCurrentProcessId());
+        SHELLEXECUTEINFOW sei = { sizeof(sei) };
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        sei.hwnd = hwnd;
+        sei.lpVerb = L"runas";
+        sei.lpFile = self;
+        sei.lpParameters = params;
+        sei.nShow = SW_HIDE;
+        if (!ShellExecuteExW(&sei) || !sei.hProcess)
+            hr = HRESULT_FROM_WIN32(GetLastError() ? GetLastError() : ERROR_CANCELLED);
+        else
+        {
+            if (s_brokerProcess)
+                CloseHandle(s_brokerProcess);
+            s_brokerProcess = sei.hProcess;
+            BrokerStart *b = new BrokerStart{ hwnd, name, sei.hProcess };
+            HANDLE t = CreateThread(NULL, 0, BrokerConnectThread, b, 0, NULL);
+            if (t)
+            {
+                CloseHandle(t);
+                return;
+            }
+            delete b;
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        }
+    }
+    PostMessageW(hwnd, WM_DU_BROKER, (WPARAM)hr, 0);
 }
 
 static void CALLBACK OnDeviceChange(void *context)
@@ -170,6 +253,18 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ViewsRefresh();
             return 0;
         }
+        case WM_DU_BROKER:
+        {
+            HRESULT hr = (HRESULT)wp;
+            InterlockedExchange(&s_brokerStarting, 0);
+            g_model.BrokerConnected = SUCCEEDED(hr);
+            g_model.Note = SUCCEEDED(hr) || hr == HRESULT_FROM_WIN32(ERROR_CANCELLED) ? std::wstring()
+                                                                                      : Fmt(IDS_STATUS_BROKERFAIL, (UINT)hr);
+            ViewsRefresh();
+            if (SUCCEEDED(hr))
+                StartRefresh(hwnd);
+            return 0;
+        }
         case WM_DU_CHANGED:
             SetTimer(hwnd, IDT_COALESCE, 600, NULL);
             return 0;
@@ -187,6 +282,8 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_COMMAND:
             if (LOWORD(wp) == IDC_REFRESH)
                 StartRefresh(hwnd);
+            else if (LOWORD(wp) == IDC_BROKER)
+                StartBroker(hwnd);
             else if (LOWORD(wp) == IDC_FIND)
                 SetFocus(GetDlgItem(g_sidebar, IDC_FIND));
             return 0;
@@ -208,6 +305,7 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         case WM_DESTROY:
             s_watcher.Stop();
+            g_broker.Close();       /* the broker exits when its client or this process goes */
             PostQuitMessage(0);
             return 0;
     }
@@ -217,8 +315,19 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE prev, LPWSTR cmd, int show)
 {
     UNREFERENCED_PARAMETER(prev);
-    UNREFERENCED_PARAMETER(cmd);
     g_hinst = hinst;
+
+    /* elevated helper role: "/broker <pipe name> <caller pid>", no window */
+    if (cmd && wcsncmp(cmd, L"/broker ", 8) == 0)
+    {
+        WCHAR name[64] = L"";
+        const WCHAR *p = cmd + 8, *sp = wcschr(p, L' ');
+        if (!sp || sp - p >= (ptrdiff_t)ARRAYSIZE(name))
+            return 2;
+        StringCchCopyNW(name, ARRAYSIZE(name), p, sp - p);
+        DWORD pid = wcstoul(sp + 1, NULL, 10);
+        return orostor::broker::RunServer(name, pid, orostor::broker::IdleTimeoutMs);
+    }
 
     typedef BOOL (WINAPI *PSETCTX)(HANDLE);
     PSETCTX setCtx = (PSETCTX)(void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext");

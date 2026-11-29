@@ -14,6 +14,7 @@
 #include <strsafe.h>
 
 #include <orostor.h>
+#include <orobroker.h>
 
 #include <string>
 #include <vector>
@@ -99,6 +100,8 @@ public:
     Selection Sel;
     std::vector<bool> Collapsed;            /* per disk */
     bool Elevated = false;
+    bool BrokerConnected = false;
+    std::wstring Note;                      /* one-line status note (e.g. broker failure) */
     SYSTEMTIME Updated = {};
 
     void Replace(orostor::Snapshot &&snap, std::vector<orostor::Health> &&health);
@@ -164,6 +167,9 @@ COLORREF Mix(COLORREF a, COLORREF b, int pctB);
 
 #define WM_DU_MODEL     (WM_APP + 1)    /* lParam: Result* from the worker */
 #define WM_DU_CHANGED   (WM_APP + 2)    /* a device interface arrived or left */
+#define WM_DU_BROKER    (WM_APP + 3)    /* wParam: HRESULT of the broker connect */
+
+extern orostor::broker::Client g_broker;
 
 HWND SidebarCreate(HWND parent);
 HWND ToolbarCreate(HWND parent);

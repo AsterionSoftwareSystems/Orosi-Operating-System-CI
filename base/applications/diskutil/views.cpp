@@ -353,7 +353,26 @@ static struct
     std::vector<RECT> Rects;
     HWND Tip;
     int Hot = -1;
+    RECT Chip = {};
+    std::wstring ChipTip;
 } s_tb;
+
+static bool ChipClickable()
+{
+    return !g_model.Elevated && !g_model.BrokerConnected;
+}
+
+static RECT ChipRect(HWND hwnd, HDC dc)
+{
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    std::wstring chip = Res(g_model.Elevated ? IDS_ELEV_YES : g_model.BrokerConnected ? IDS_ELEV_BROKER : IDS_ELEV_NO);
+    int cw = TextWidth(dc, chip, g_theme.Small) + Sc(42);
+    RECT cr = { rc.right - Sc(14) - cw, Sc(16), rc.right - Sc(14), Sc(46) };
+    if (!s_tb.Rects.empty() && cr.left <= s_tb.Rects.back().right + Sc(8))
+        SetRectEmpty(&cr);
+    return cr;
+}
 
 static void ToolbarLayout(HWND hwnd)
 {
@@ -392,6 +411,20 @@ static void ToolbarLayout(HWND hwnd)
         ti.lpszText = (LPWSTR)(s_tb.Actions[i].Enabled ? s_tb.Actions[i].Label.c_str() : s_tb.Actions[i].Reason.c_str());
         SendMessageW(s_tb.Tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
     }
+    HDC cdc = GetDC(hwnd);
+    s_tb.Chip = ChipRect(hwnd, cdc);
+    ReleaseDC(hwnd, cdc);
+    if (ChipClickable() && !IsRectEmpty(&s_tb.Chip))
+    {
+        s_tb.ChipTip = Res(IDS_TIP_BROKER);
+        TTTOOLINFOW ti = { sizeof(ti) };
+        ti.uFlags = TTF_SUBCLASS;
+        ti.hwnd = hwnd;
+        ti.uId = s_tb.Rects.size();
+        ti.rect = s_tb.Chip;
+        ti.lpszText = (LPWSTR)s_tb.ChipTip.c_str();
+        SendMessageW(s_tb.Tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
+    }
 }
 
 static void ToolbarPaint(HDC dc, const RECT &rc)
@@ -420,12 +453,11 @@ static void ToolbarPaint(HDC dc, const RECT &rc)
         DrawText1(dc, a.Label, tr, t.Small, c, DT_CENTER | DT_TOP | DT_SINGLELINE);
     }
 
-    std::wstring chip = Res(g_model.Elevated ? IDS_ELEV_YES : IDS_ELEV_NO);
-    int cw = TextWidth(dc, chip, t.Small) + Sc(42);
-    RECT cr = { rc.right - Sc(14) - cw, Sc(16), rc.right - Sc(14), Sc(46) };
-    if (s_tb.Rects.empty() || cr.left > s_tb.Rects.back().right + Sc(8))
+    std::wstring chip = Res(g_model.Elevated ? IDS_ELEV_YES : g_model.BrokerConnected ? IDS_ELEV_BROKER : IDS_ELEV_NO);
+    RECT cr = s_tb.Chip;
+    if (!IsRectEmpty(&cr))
     {
-        FillRound(dc, cr, Sc(15), t.Card);
+        FillRound(dc, cr, Sc(15), s_tb.Hot == -2 ? t.Hover : t.Card);
         FrameRound(dc, cr, Sc(15), t.Line, 1.0f);
         RECT sh = { cr.left + Sc(8), cr.top + Sc(6), cr.left + Sc(26), cr.top + Sc(24) };
         DrawShield(dc, sh);
@@ -443,6 +475,9 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                                        0, 0, 0, 0, hwnd, NULL, g_hinst, NULL);
             SendMessageW(s_tb.Tip, TTM_SETMAXTIPWIDTH, 0, 360);
             return 0;
+        case WM_SIZE:
+            ToolbarLayout(hwnd);
+            return 0;
         case WM_PAINT:
             Buffered(hwnd, [](HDC dc, const RECT &rc) { ToolbarPaint(dc, rc); });
             return 0;
@@ -455,6 +490,8 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             for (size_t i = 0; i < s_tb.Rects.size(); i++)
                 if (PtInRect(&s_tb.Rects[i], pt))
                     hot = (int)i;
+            if (hot < 0 && ChipClickable() && PtInRect(&s_tb.Chip, pt))
+                hot = -2;
             if (hot != s_tb.Hot)
             {
                 s_tb.Hot = hot;
@@ -468,7 +505,19 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             s_tb.Hot = -1;
             InvalidateRect(hwnd, NULL, FALSE);
             return 0;
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT && s_tb.Hot == -2)
+            {
+                SetCursor(LoadCursorW(NULL, IDC_HAND));
+                return TRUE;
+            }
+            break;
         case WM_LBUTTONUP:
+            if (s_tb.Hot == -2 && ChipClickable())
+            {
+                PostMessageW(g_main, WM_COMMAND, IDC_BROKER, 0);
+                return 0;
+            }
             if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size() && s_tb.Actions[s_tb.Hot].Enabled &&
                 s_tb.Actions[s_tb.Hot].Id == CmdInfo)
             {

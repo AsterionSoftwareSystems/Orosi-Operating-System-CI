@@ -84,7 +84,7 @@ static void StartRefresh(HWND hwnd)
 
 /* ---- label / drive-letter changes ---- */
 
-enum OpKind { OpLabel, OpLetter, OpRemoveLetter };
+enum OpKind { OpLabel, OpLetter, OpRemoveLetter, OpChange };
 
 struct Op
 {
@@ -94,6 +94,7 @@ struct Op
     wchar_t NewLetter = 0;
     wchar_t OldLetter = 0;
     HWND Hwnd = NULL;
+    orostor::ChangeRequest Change;
 };
 
 static Op *s_pending;       /* waits for the broker to connect */
@@ -127,6 +128,12 @@ static DWORD WINAPI OpThread(LPVOID param)
             break;
         case OpRemoveLetter:
             hr = DoRemove(*o, o->OldLetter);
+            break;
+        case OpChange:
+            /* elevated: confirmed in process already; otherwise the broker confirms in its window */
+            hr = g_model.Elevated ? orostor::ExecuteChange(o->Change) : g_broker.Change(o->Change);
+            done = o->Change.Kind == orostor::ChangeKind::DeletePartition ? IDS_DONE_DELETE
+                 : o->Change.Kind == orostor::ChangeKind::CreateVolume ? IDS_DONE_CREATE : IDS_DONE_FORMAT;
             break;
         case OpLetter:
             /* one verb: validated before the old letter goes, rolled back inside if needed */
@@ -229,10 +236,17 @@ static void ShowMoreMenu(HWND hwnd, int x, int y)
                 Res(letter.empty() ? IDS_MENU_ADDLETTER : IDS_MENU_CHANGELETTER).c_str());
     if (!letter.empty())
         AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_REMOVELETTER, Fmt(IDS_MENU_REMOVELETTER, letter.c_str()).c_str());
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_DELETE, Res(IDS_MENU_DELETE).c_str());
     UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, x, y, 0, hwnd, NULL);
     DestroyMenu(menu);
     if (!cmd)
         return;
+    if (cmd == IDM_DELETE)
+    {
+        PostMessageW(hwnd, WM_COMMAND, IDM_DELETE, 0);
+        return;
+    }
 
     Op *o = new Op;
     o->Target = target;
@@ -293,6 +307,12 @@ static void ShowMoreMenu(HWND hwnd, int x, int y)
 
 static std::wstring OpError(HRESULT hr)
 {
+    if (hr == ORO_E_CHANGED)
+        return Res(IDS_ERR_CHANGED);
+    if (hr == ORO_E_IN_USE || hr == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION))
+        return Res(IDS_ERR_INUSE);
+    if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        return Res(IDS_CANCELLED);
     if (hr == ORO_E_NOT_CONFIRMED)
         return Res(IDS_ERR_NOTCONFIRMED);
     if (hr == ORO_E_PROTECTED)
@@ -317,6 +337,46 @@ static std::wstring OpError(HRESULT hr)
         text = code;
     }
     return Fmt(IDS_ERR_OP, text.c_str());
+}
+
+/* Destructive change: dialog for the options, then the confirmation window (in process when
+   elevated, else the broker's own), then the change on a worker */
+static void StartChange(HWND hwnd, orostor::ChangeKind kind)
+{
+    Op *o = new Op;
+    o->Kind = OpChange;
+    o->Hwnd = hwnd;
+    if (!g_model.SelChange(kind, o->Change) || !AskChange(hwnd, o->Change))
+    {
+        delete o;
+        return;
+    }
+    if (g_model.Elevated)
+    {
+        orostor::Proposal p;
+        HRESULT hr = orostor::ProposeChange(o->Change, p);
+        if (FAILED(hr) || !ShowConfirm(hwnd, o->Change, p))
+        {
+            PostMessageW(hwnd, WM_DU_OPDONE, (WPARAM)(FAILED(hr) ? hr : HRESULT_FROM_WIN32(ERROR_CANCELLED)), 0);
+            delete o;
+            return;
+        }
+        RunOp(o);
+        return;
+    }
+    if (g_broker.Connected())
+    {
+        /* the broker window may come to the front; it never takes it on its own */
+        if (s_brokerProcess)
+            AllowSetForegroundWindow(GetProcessId(s_brokerProcess));
+        RunOp(o);
+        return;
+    }
+    delete s_pending;
+    s_pending = o;
+    g_model.Note = Res(IDS_WAIT_BROKER);
+    ViewsRefresh();
+    PostMessageW(hwnd, WM_COMMAND, IDC_BROKER, 0);
 }
 
 struct BrokerStart
@@ -503,7 +563,11 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 Op *o = s_pending;
                 s_pending = NULL;
                 if (SUCCEEDED(hr))
+                {
+                    if (o->Kind == OpChange && s_brokerProcess)
+                        AllowSetForegroundWindow(GetProcessId(s_brokerProcess));
                     RunOp(o);
+                }
                 else
                     delete o;
             }
@@ -542,6 +606,12 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_COMMAND:
             if (LOWORD(wp) == IDC_REFRESH)
                 StartRefresh(hwnd);
+            else if (LOWORD(wp) == IDM_DELETE)
+                StartChange(hwnd, orostor::ChangeKind::DeletePartition);
+            else if (LOWORD(wp) == IDC_ACTION + CmdPartition)
+                StartChange(hwnd, orostor::ChangeKind::CreateVolume);
+            else if (LOWORD(wp) == IDC_ACTION + CmdFormat)
+                StartChange(hwnd, orostor::ChangeKind::FormatVolume);
             else if (LOWORD(wp) == IDC_MORE)
                 ShowMoreMenu(hwnd, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             else if (LOWORD(wp) == IDC_BROKER)
@@ -588,7 +658,19 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE prev, LPWSTR cmd, int show)
             return 2;
         StringCchCopyNW(name, ARRAYSIZE(name), p, sp - p);
         DWORD pid = wcstoul(sp + 1, NULL, 10);
-        return orostor::broker::RunServer(name, pid, orostor::broker::IdleTimeoutMs, true);
+        /* the confirmation window needs the theme and GDI+ in this process too */
+        INITCOMMONCONTROLSEX bicc = { sizeof(bicc), ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES };
+        InitCommonControlsEx(&bicc);
+        ULONG_PTR bgdiplus;
+        Gdiplus::GdiplusStartupInput bgsi;
+        Gdiplus::GdiplusStartup(&bgdiplus, &bgsi, NULL);
+        HDC bdc = GetDC(NULL);
+        ThemeLoad(ThemeSystemDark(), GetDeviceCaps(bdc, LOGPIXELSX));
+        ReleaseDC(NULL, bdc);
+        int rc = orostor::broker::RunServer(name, pid, orostor::broker::IdleTimeoutMs, true, BrokerConfirm, NULL);
+        ThemeFree();
+        Gdiplus::GdiplusShutdown(bgdiplus);
+        return rc;
     }
 
     typedef BOOL (WINAPI *PSETCTX)(HANDLE);

@@ -369,7 +369,7 @@ HeaderVM AppModel::Header() const
         h.Sub = Fmt(IDS_DISK_SUB, SizeText(d->Id.Size).c_str(), BusName(d->Bus).c_str(), ClassName(d->Class).c_str(),
                     d->IsOptical ? Res(IDS_GRP_OPTICAL).c_str() : SchemeName(d->Id.Style).c_str());
         if (d->Attributes.Ok())
-            h.Sub += L" · " + state;
+            h.Sub += L" \x00B7 " + state;
 
         const orostor::Health &hl = Health[Sel.Disk];
         if (d->IsOptical && !(d->MediaPresent.Ok() && d->MediaPresent.Value))
@@ -420,7 +420,7 @@ HeaderVM AppModel::Header() const
     if (v && !Letters(*v).empty())
         title += L" (" + Letters(*v) + L")";
     h.Title = title;
-    /* the partition type is the secondary text: "Basic data · NTFS on <disk> · partition 4" */
+    /* the partition type is the secondary text: "Basic data - NTFS on <disk> - partition 4" */
     std::wstring fs = v && !v->FileSystem.empty() ? v->FileSystem : Res(IDS_V_FSNONE);
     h.Sub = Fmt(IDS_VOL_SUB, KindName(*p).c_str(), fs.c_str(), DiskName(*d).c_str(), p->Number);
     if (!v)
@@ -475,9 +475,9 @@ std::vector<SegmentVM> AppModel::Map() const
                 s.Used = (double)(v.Capacity.Value - v.Free.Value) / (double)v.Capacity.Value;
             s.Sub = SizeText(p.Length);
             if (!v.FileSystem.empty())
-                s.Sub += L" · " + v.FileSystem;
+                s.Sub += L" \x00B7 " + v.FileSystem;
             if (v.Free.Ok())
-                s.Sub += L" · " + Fmt(IDS_V_FREE, SizeText(v.Free.Value).c_str());
+                s.Sub += L" \x00B7 " + Fmt(IDS_V_FREE, SizeText(v.Free.Value).c_str());
         }
         else
         {
@@ -675,7 +675,7 @@ std::vector<Section> AppModel::Details() const
             vs.Rows.push_back(Row(IDS_R_LABEL, v->Label));
         std::wstring mounts;
         for (const std::wstring &m : v->MountPoints)
-            mounts += (mounts.empty() ? L"" : L" · ") + m;
+            mounts += (mounts.empty() ? L"" : L" \x00B7 ") + m;
         vs.Rows.push_back(Row(IDS_R_MOUNTS, mounts.empty() ? Res(IDS_V_NOMOUNTS) : mounts));
         vs.Rows.push_back(Row(IDS_R_VOLPATH, v->GuidPath, true));
         if (v->Mounted.Ok() && v->Mounted.Value)
@@ -691,7 +691,7 @@ std::vector<Section> AppModel::Details() const
               { RoleRecovery, IDS_ROLE_RECOVERY }, { RoleUnknown, IDS_ROLE_UNKNOWN } };
         for (const auto &n : names)
             if (v->Roles & n.Bit)
-                roles += (roles.empty() ? L"" : L" · ") + Res(n.Id);
+                roles += (roles.empty() ? L"" : L" \x00B7 ") + Res(n.Id);
         vs.Rows.push_back(Row(IDS_R_ROLE, roles.empty() ? Res(IDS_ROLE_DATA) : roles));
         out.push_back(vs);
     }
@@ -764,7 +764,15 @@ std::vector<ActionVM> AppModel::Actions() const
     }
     else if (p->Kind == PartKind::Free)
     {
+        /* new simple volume in unallocated space (confirmed in the broker's window) */
         add(CmdPartition, IDS_ACT_PARTITION);
+        if (p->InExtended)
+            acts.back().Reason = Res(IDS_WHY_INEXTENDED);
+        else
+        {
+            acts.back().Enabled = true;
+            acts.back().Reason.clear();
+        }
     }
     else
     {
@@ -776,6 +784,14 @@ std::vector<ActionVM> AppModel::Actions() const
         add(CmdCreateImage, IDS_ACT_IMAGE, true);
         add(CmdRestore, IDS_ACT_RESTORE);
         add(CmdEject, IDS_ACT_EJECT);
+        /* format: a mounted, non-protected volume (confirmed in the broker's window) */
+        if (v && v->Mounted.Ok() && !PartIsProtected(Snap, *p))
+            for (ActionVM &a : acts)
+                if (a.Id == CmdFormat)
+                {
+                    a.Enabled = true;
+                    a.Reason.clear();
+                }
         if (PartIsProtected(Snap, *p))
             for (ActionVM &a : acts)
                 if (a.Id == CmdFormat || a.Id == CmdUnmount || a.Id == CmdMount || a.Id == CmdRestore ||
@@ -821,6 +837,21 @@ bool AppModel::SelTarget(orostor::VolumeTarget &target, std::wstring &letter, bo
     target.Offset = p->Offset;
     letter = Letters(*v);
     isProtected = PartIsProtected(Snap, *p);
+    return true;
+}
+
+bool AppModel::SelChange(orostor::ChangeKind kind, orostor::ChangeRequest &r) const
+{
+    const Disk *d = SelDisk();
+    const Partition *p = SelPart();
+    if (!d || !p || d->IsOptical)
+        return false;
+    r = orostor::ChangeRequest();
+    r.Kind = kind;
+    r.Disk = d->Id;
+    r.Revision = orostor::LayoutRevision(*d);
+    r.Offset = p->Offset;
+    r.Length = p->Length;
     return true;
 }
 

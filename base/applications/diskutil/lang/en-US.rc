@@ -166,6 +166,26 @@ BEGIN
     IDS_WARN_LETTER        "Some programs that rely on drive letters might not run correctly. Do you want to continue?"
     IDS_ERR_LOSTLETTER     "The new letter failed and the old letter %s could not be put back"
     IDS_WHY_NOLETTERS      "No drive letter changes on a protected volume."
+    IDS_MENU_DELETE        "Delete partition…"
+    IDS_CONF_DELETE        "Delete this partition?"
+    IDS_CONF_CREATE        "Create a new volume here?"
+    IDS_CONF_FORMAT        "Format this volume?"
+    IDS_CONF_DELETE_SUB    "Everything on it will be deleted. This cannot be undone."
+    IDS_CONF_CREATE_SUB    "A %s %s volume will be created in the unallocated space."
+    IDS_CONF_FORMAT_SUB    "All files on it will be deleted and it will be formatted as %s."
+    IDS_CONF_LOST          "Volumes that will be lost: %s"
+    IDS_CONF_PROMPT        "To confirm, type the disk name: %s"
+    IDS_CONF_NOPROMPT      "Check the disk above, then confirm."
+    IDS_CONF_BTN_DELETE    "Delete"
+    IDS_CONF_BTN_CREATE    "Create"
+    IDS_CONF_BTN_FORMAT    "Format"
+    IDS_DONE_DELETE        "Partition deleted"
+    IDS_DONE_CREATE        "Volume created"
+    IDS_DONE_FORMAT        "Volume formatted"
+    IDS_ERR_INUSE          "Not done: the volume is in use. Close the programs using it and try again"
+    IDS_CANCELLED          "Cancelled; nothing was changed"
+    IDS_LETTER_NONE        "None"
+    IDS_WHY_INEXTENDED     "Logical drives inside an extended partition are not supported yet."
     IDS_STATUS_BROKERFAIL  "Administrator helper not started (0x%08X)"
     IDS_WHY_DISKPROTECTED  "This disk holds a system, boot, page-file, recovery or unidentified volume."
     IDS_BUS_BASE + 0      "Unknown"
@@ -200,6 +220,54 @@ BEGIN
     EDITTEXT        IDC_VALUE, 8, 20, 214, 13, ES_AUTOHSCROLL
     DEFPUSHBUTTON   "OK", IDOK, 118, 40, 50, 14
     PUSHBUTTON      "Cancel", IDCANCEL, 172, 40, 50, 14
+END
+
+IDD_CONFIRM DIALOGEX 0, 0, 320, 196
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Disk Utility"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "", IDC_CTITLE, 10, 8, 300, 14
+    LTEXT           "", IDC_CSUB, 10, 24, 300, 18
+    LTEXT           "", IDC_CDEVICE, 10, 46, 300, 10
+    CONTROL         "", IDC_CMAP, "Static", SS_OWNERDRAW, 10, 60, 300, 26
+    LTEXT           "", IDC_CLOST, 10, 92, 300, 20
+    LTEXT           "", IDC_CPROMPT, 10, 116, 300, 10
+    EDITTEXT        IDC_VALUE, 10, 128, 300, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "Cancel", IDCANCEL, 204, 172, 50, 14
+    PUSHBUTTON      "", IDOK, 260, 172, 50, 14, WS_DISABLED
+END
+
+IDD_NEWVOL DIALOGEX 0, 0, 240, 130
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "New volume"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&Size (MB):", -1, 8, 10, 70, 9
+    EDITTEXT        IDC_VOLSIZE, 84, 8, 70, 13, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "", IDC_SIZEMAX, 160, 10, 72, 9
+    LTEXT           "&File system:", -1, 8, 30, 70, 9
+    COMBOBOX        IDC_FS, 84, 28, 70, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&Label:", -1, 8, 50, 70, 9
+    EDITTEXT        IDC_LABEL, 84, 48, 148, 13, ES_AUTOHSCROLL
+    LTEXT           "&Drive letter:", -1, 8, 70, 70, 9
+    COMBOBOX        IDC_LETTER, 84, 68, 70, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK", IDOK, 128, 106, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 182, 106, 50, 14
+END
+
+IDD_FORMAT DIALOGEX 0, 0, 240, 104
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Format"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&File system:", -1, 8, 10, 70, 9
+    COMBOBOX        IDC_FS, 84, 8, 70, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&Label:", -1, 8, 30, 70, 9
+    EDITTEXT        IDC_LABEL, 84, 28, 148, 13, ES_AUTOHSCROLL
+    AUTOCHECKBOX    "&Quick format", IDC_QUICK, 84, 48, 148, 10
+    DEFPUSHBUTTON   "OK", IDOK, 128, 80, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 182, 80, 50, 14
 END
 
 IDD_LETTER DIALOGEX 0, 0, 230, 62

@@ -1141,9 +1141,19 @@ jobs:
             $sysNames.ContainsKey($_.BaseName) -or ($kernelNames -contains $_.BaseName)
         } | ForEach-Object { $_.FullName }
 
-        # User-mode DLL PDBs, smallest first, while the artifact stays under
-        # the 500 MB budget.
-        $budget = 500MB
+        # The core user-mode PDBs always ship: smallest-first alone dropped
+        # the large ones (ntdll, kernel32) and kept only their small variants.
+        $coreNames = @('ntdll','kernel32','kernelbase','advapi32','rpcrt4','user32','gdi32',
+                       'lsasrv','lsass','samsrv','netlogon','msv1_0','kerberos','secur32','sspicli',
+                       'csrsrv','basesrv','winsrv','smss','services','winlogon','userinit',
+                       'msgina','shell32','explorer','ole32','combase','oleaut32','setupapi')
+        $keep += Get-ChildItem $out -Recurse -File -Include *.pdb | Where-Object {
+            $coreNames -contains $_.BaseName
+        } | ForEach-Object { $_.FullName }
+
+        # The other user-mode PDBs, smallest first, while the artifact stays
+        # under the 750 MB budget.
+        $budget = 750MB
         $current = ($keep | ForEach-Object { (Get-Item $_).Length } | Measure-Object -Sum).Sum
         foreach ($pdb in (Get-ChildItem $out -Recurse -File -Include *.pdb | Where-Object { $keep -notcontains $_.FullName } | Sort-Object Length)) {
             if ($current + $pdb.Length -gt $budget) { break }

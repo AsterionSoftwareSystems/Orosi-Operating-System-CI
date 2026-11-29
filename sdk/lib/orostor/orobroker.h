@@ -32,7 +32,7 @@ namespace broker
 
 const ULONG Magic = 0x3155444F;     /* "ODU1" */
 const ULONG Version = 1;
-const DWORD MaxMessage = 4096;
+const DWORD MaxMessage = 64 * 1024;     /* a verify report carries the checker's text */
 const DWORD IdleTimeoutMs = 5 * 60 * 1000;
 
 /* Rulings (Dwight, ARCH 3.4): a destructive or forced verb is confirmed afresh in the broker's
@@ -43,6 +43,7 @@ enum Verb : ULONG
     VerbHello = 1,
     VerbQuerySmart = 2,     /* read-only, no confirmation (ARCH 3.1) */
     VerbReadBench = 3,      /* read-only, no confirmation; returns timings only */
+    VerbVerify = 4,         /* read-only file system check, no confirmation */
     VerbSetLabel = 10,      /* non-destructive changes: no confirmation window (ARCH 3.4) */
     VerbAssignLetter = 11,
     VerbRemoveLetter = 12,
@@ -131,6 +132,20 @@ struct ChangeWire
     BOOLEAN Quick;
 };
 
+struct VerifyReply
+{
+    Header H;
+    ULONG Completed;
+    ULONG Clean;
+    DWORD Status;
+    ULONG DirtyState;   /* orostor::Avail */
+    ULONG Dirty;
+    ULONG TempLetter;
+    WCHAR FileSystem[16];
+    ULONG TextChars;
+    WCHAR Text[30000];  /* lines joined with newlines, cut at the end if longer */
+};
+
 struct BenchReply
 {
     Header H;
@@ -180,6 +195,7 @@ public:
     HRESULT ChangeLetter(const VolumeTarget &target, wchar_t oldLetter, wchar_t newLetter);
     /* blocks until the user answered the broker's window and the change ran */
     HRESULT Change(const ChangeRequest &request);
+    HRESULT Verify(const VolumeTarget &target, VerifyResult &out);
 
     /* Raw message exchange; exposed for protocol tests */
     HRESULT Call(const void *request, DWORD requestSize, void *reply, DWORD replySize);

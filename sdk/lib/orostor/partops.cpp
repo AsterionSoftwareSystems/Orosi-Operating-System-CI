@@ -267,17 +267,27 @@ static BOOLEAN NTAPI FormatCallback(CALLBACKCOMMAND command, ULONG sub, PVOID in
 
 /* fmifs FormatEx on a drive root (FormatEx2 is a stub in Orosi, CONTRACTS 7); a temporary
    letter is used and removed when the volume has none */
-static HRESULT FormatRoot(const std::wstring &guidPath, const std::wstring &fs, const std::wstring &label, bool quick)
+void FmifsLock(bool enter)
 {
     if (InterlockedCompareExchange(&s_formatInit, 1, 0) == 0)
+    {
         InitializeCriticalSection(&s_formatLock);
-    while (s_formatInit != 1)
+        InterlockedExchange(&s_formatInit, 2);
+    }
+    while (s_formatInit != 2)
         Sleep(0);
+    if (enter)
+        EnterCriticalSection(&s_formatLock);
+    else
+        LeaveCriticalSection(&s_formatLock);
+}
 
+HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp)
+{
     WCHAR names[MAX_PATH] = L"";
     DWORD need = 0;
-    wchar_t letter = 0;
-    bool temp = false;
+    letter = 0;
+    temp = false;
     if (GetVolumePathNamesForVolumeNameW(guidPath.c_str(), names, ARRAYSIZE(names), &need))
         for (const WCHAR *p = names; *p; p += wcslen(p) + 1)
             if (wcslen(p) == 3 && p[1] == L':')
@@ -293,13 +303,31 @@ static HRESULT FormatRoot(const std::wstring &guidPath, const std::wstring &fs, 
     WCHAR root[4] = { letter, L':', L'\\', 0 };
     for (int i = 0; i < 40 && GetDriveTypeW(root) <= DRIVE_NO_ROOT_DIR; i++)
         Sleep(250);
+    return S_OK;
+}
+
+void ReleaseRoot(wchar_t letter, bool temp)
+{
+    WCHAR root[4] = { letter, L':', L'\\', 0 };
+    if (temp && letter)
+        DeleteVolumeMountPointW(root);
+}
+
+static HRESULT FormatRoot(const std::wstring &guidPath, const std::wstring &fs, const std::wstring &label, bool quick)
+{
+    wchar_t letter;
+    bool temp;
+    HRESULT hr0 = AcquireRoot(guidPath, letter, temp);
+    if (FAILED(hr0))
+        return hr0;
+    WCHAR root[4] = { letter, L':', L'\\', 0 };
 
     FormatState st = {};
-    EnterCriticalSection(&s_formatLock);
+    FmifsLock(true);
     s_format = &st;
     FormatEx(root, FMIFS_HARDDISK, (PWCHAR)fs.c_str(), (PWCHAR)label.c_str(), quick ? TRUE : FALSE, 0, FormatCallback);
     s_format = NULL;
-    LeaveCriticalSection(&s_formatLock);
+    FmifsLock(false);
 
     HRESULT hr = S_OK;
     if (!st.Done || !st.Ok)

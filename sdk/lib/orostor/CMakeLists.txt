@@ -2,6 +2,7 @@
 list(APPEND SOURCE
     bench.cpp
     broker.cpp
+    firstaid.cpp
     catalog.cpp
     health.cpp
     layout.cpp

@@ -45,6 +45,12 @@ DWORD Ioctl(HANDLE h, DWORD code, const void *in, DWORD inLen, std::vector<BYTE>
 /* IOCTL_STORAGE_QUERY_PROPERTY standard query for one property id */
 DWORD QueryProperty(HANDLE h, STORAGE_PROPERTY_ID id, std::vector<BYTE> &out);
 
+/* fmifs callbacks carry no context: one fmifs operation at a time in this process */
+void FmifsLock(bool enter);
+/* fmifs works on drive roots: the volume's letter, or a temporary one that ReleaseRoot removes */
+HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp);
+void ReleaseRoot(wchar_t letter, bool temp);
+
 /* A property query answers INVALID_PARAMETER for a property id or protocol data type the
    stack does not know: that, and only that, means "not supported" */
 inline DWORD PropertyError(DWORD err)

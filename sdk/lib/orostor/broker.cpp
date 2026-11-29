@@ -208,6 +208,38 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
         /* a failure HRESULT travels as is; HRESULT_FROM_WIN32 leaves it unchanged on the client */
         return SUCCEEDED(hr) ? ERROR_SUCCESS : (DWORD)hr;
     }
+    if (h->Verb == VerbVerify)
+    {
+        if (size != sizeof(VolumeRequest))
+            return ERROR_INVALID_DATA;
+        const VolumeRequest *q = (const VolumeRequest *)msg;
+        VolumeTarget t;
+        size_t glen = wcsnlen(q->GuidPath, ARRAYSIZE(q->GuidPath));
+        if (!FromWire(q->Key, t.Disk) || glen == ARRAYSIZE(q->GuidPath) || glen < 12 ||
+            wcsncmp(q->GuidPath, L"\\\\?\\Volume{", 11) != 0 || q->GuidPath[glen - 1] != L'\\')
+            return ERROR_INVALID_DATA;
+        t.GuidPath = q->GuidPath;
+        t.Offset = q->Offset;
+        VerifyResult v;
+        HRESULT hr = VerifyVolume(t, v);
+        if (FAILED(hr))
+            return (DWORD)hr;
+        reply.assign(sizeof(VerifyReply), 0);
+        VerifyReply *r = (VerifyReply *)reply.data();
+        r->Completed = v.Completed;
+        r->Clean = v.Clean;
+        r->Status = v.Status;
+        r->DirtyState = (ULONG)v.Dirty.State;
+        r->Dirty = v.Dirty.Value;
+        r->TempLetter = v.TempLetter;
+        StringCchCopyW(r->FileSystem, ARRAYSIZE(r->FileSystem), v.FileSystem.c_str());
+        std::wstring text;
+        for (const std::wstring &l : v.Lines)
+            text += l + L"\n";
+        StringCchCopyNW(r->Text, ARRAYSIZE(r->Text), text.c_str(), text.size());
+        r->TextChars = (ULONG)wcslen(r->Text);
+        return ERROR_SUCCESS;
+    }
     if (h->Verb == VerbChange)
     {
         if (size != sizeof(ChangeWire))
@@ -573,6 +605,44 @@ HRESULT Client::RemoveLetter(const VolumeTarget &target, wchar_t letter)
 HRESULT Client::ChangeLetter(const VolumeTarget &target, wchar_t oldLetter, wchar_t newLetter)
 {
     return VolumeCall(*this, VerbChangeLetter, target, std::wstring(1, newLetter), oldLetter);
+}
+
+HRESULT Client::Verify(const VolumeTarget &t, VerifyResult &out)
+{
+    VolumeRequest q = {};
+    std::vector<BYTE> buf(sizeof(VerifyReply), 0);
+    if (t.GuidPath.size() >= ARRAYSIZE(q.GuidPath))
+        return E_INVALIDARG;
+    Fill(q.H, VerbVerify, sizeof(q));
+    ToWire(t.Disk, q.Key);
+    StringCchCopyW(q.GuidPath, ARRAYSIZE(q.GuidPath), t.GuidPath.c_str());
+    q.Offset = t.Offset;
+    HRESULT hr = Call(&q, sizeof(q), buf.data(), (DWORD)buf.size());
+    if (FAILED(hr))
+        return hr;
+    const VerifyReply *r = (const VerifyReply *)buf.data();
+    out = VerifyResult();
+    out.Completed = r->Completed != 0;
+    out.Clean = r->Clean != 0;
+    out.Status = r->Status;
+    if ((Avail)r->DirtyState == Avail::Ok)
+        out.Dirty.Set(r->Dirty != 0);
+    else
+        out.Dirty.Fail(r->DirtyState == (ULONG)Avail::AccessDenied ? ERROR_ACCESS_DENIED : ERROR_NOT_SUPPORTED,
+                       L"FSCTL_IS_VOLUME_DIRTY");
+    out.TempLetter = r->TempLetter != 0;
+    out.FileSystem.assign(r->FileSystem, wcsnlen(r->FileSystem, ARRAYSIZE(r->FileSystem)));
+    std::wstring text(r->Text, wcsnlen(r->Text, ARRAYSIZE(r->Text)));
+    for (size_t pos = 0; pos < text.size();)
+    {
+        size_t end = text.find(L'\n', pos);
+        if (end == std::wstring::npos)
+            end = text.size();
+        if (end > pos)
+            out.Lines.push_back(text.substr(pos, end - pos));
+        pos = end + 1;
+    }
+    return S_OK;
 }
 
 HRESULT Client::Change(const ChangeRequest &r)

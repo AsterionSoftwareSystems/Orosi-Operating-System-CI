@@ -171,6 +171,21 @@ static void TestSession(void)
                 ok_hex(c.ChangeLetter(boot, letter ? letter : L'C', L'Q'), ORO_E_PROTECTED);
                 ok_hex(c.ChangeLetter(boot, L'Q', L'Q'), HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE));
 
+                /* First Aid verify is read-only: allowed on the boot volume */
+                VerifyResult vr;
+                HRESULT vhr = c.Verify(boot, vr);
+                if (IsElevated())
+                {
+                    ok_hex(vhr, S_OK);
+                    ok(vr.Completed, "verify did not complete\n");
+                }
+                else
+                {
+                    ok(SUCCEEDED(vhr) || vhr == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED), "verify 0x%lx\n", vhr);
+                }
+                trace("verify %S: hr 0x%lx completed %d clean %d status 0x%lx dirty %d/%d lines %u\n", v.GuidPath.c_str(),
+                      vhr, vr.Completed, vr.Clean, vr.Status, (int)vr.Dirty.State, vr.Dirty.Value, (unsigned)vr.Lines.size());
+
                 VolumeTarget stale = boot;
                 stale.Offset += 4096;
                 ok_hex(c.SetLabel(stale, L"x"), HRESULT_FROM_WIN32(ERROR_DEV_NOT_EXIST));

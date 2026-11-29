@@ -242,6 +242,23 @@ HRESULT ProposeChange(const ChangeRequest &request, Proposal &out);
    confirmation of the same request. */
 HRESULT ExecuteChange(const ChangeRequest &request);
 
+/* ---- First Aid: verify (read-only) ---- */
+
+struct VerifyResult
+{
+    bool Completed = false;     /* the checker ran to the end */
+    bool Clean = false;         /* ...and reported success */
+    DWORD Status = 0;           /* the checker's final status (NTSTATUS from the ulib) */
+    Field<bool> Dirty;          /* FSCTL_IS_VOLUME_DIRTY before the check */
+    std::wstring FileSystem;
+    std::vector<std::wstring> Lines;    /* the checker's own output, verbatim */
+    bool TempLetter = false;    /* a temporary drive letter was used and removed */
+};
+
+/* Read-only check through fmifs Chkdsk (CorrectErrors = FALSE); ChkdskEx, which would give
+   structured results and /scan, is a stub in Orosi (CONTRACTS 7). NTFS and FAT only. */
+HRESULT VerifyVolume(const VolumeTarget &target, VerifyResult &out);
+
 /* Validates the new letter and the volume before removing the old one; puts the old letter
    back if the new one fails (ORO_E_LETTER_LOST if that fails too); never undoes after
    ORO_E_NOT_CONFIRMED */

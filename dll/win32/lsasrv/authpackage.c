@@ -1832,12 +1832,79 @@ LsapSetPrivileges(
 
 #define LSAP_UAC_POLICY_KEY L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"
 
-/* An interactive logon of an Administrators member gets a filtered token when LUA
- * is on; the built-in Administrator only when the policy asks for it. */
+/* The one predicate behind High integrity, the split and TokenElevation: the kernel's
+ * answer on the unfiltered token (an enabled administrator-class group or an elevating
+ * privilege), so LSA and the kernel cannot drift apart. */
+static
+BOOLEAN
+LsapTokenIsElevated(
+    _In_ HANDLE TokenHandle)
+{
+    TOKEN_ELEVATION Elevation = {0};
+    ULONG Length;
+    NTSTATUS Status;
+
+    Status = NtQueryInformationToken(TokenHandle,
+                                     TokenElevation,
+                                     &Elevation,
+                                     sizeof(Elevation),
+                                     &Length);
+    return NT_SUCCESS(Status) && Elevation.TokenIsElevated != 0;
+}
+
+/* An elevated account runs at High, as Windows labels it: raise the token already
+ * created and the label in TokenInfo1, which the full half of a pair is created from. */
+static
+NTSTATUS
+LsapRaiseIntegrityToHigh(
+    _In_ HANDLE TokenHandle,
+    _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1)
+{
+    static SID_IDENTIFIER_AUTHORITY MandatoryAuthority = {SECURITY_MANDATORY_LABEL_AUTHORITY};
+    TOKEN_MANDATORY_LABEL Label;
+    PSID HighSid = NULL;
+    ULONG i;
+    NTSTATUS Status;
+
+    Status = RtlAllocateAndInitializeSid(&MandatoryAuthority,
+                                         1,
+                                         SECURITY_MANDATORY_HIGH_RID,
+                                         0, 0, 0, 0, 0, 0, 0,
+                                         &HighSid);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Label.Label.Sid = HighSid;
+    Label.Label.Attributes = SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED;
+    Status = NtSetInformationToken(TokenHandle, TokenIntegrityLevel, &Label, sizeof(Label));
+    if (!NT_SUCCESS(Status))
+    {
+        RtlFreeSid(HighSid);
+        /* no label at all: integrity labels are disabled on this system */
+        return (Status == STATUS_NOT_FOUND) ? STATUS_SUCCESS : Status;
+    }
+
+    for (i = 0; TokenInfo1->Groups != NULL && i < TokenInfo1->Groups->GroupCount; i++)
+    {
+        if (TokenInfo1->Groups->Groups[i].Attributes & SE_GROUP_INTEGRITY)
+        {
+            RtlFreeSid(TokenInfo1->Groups->Groups[i].Sid);
+            TokenInfo1->Groups->Groups[i].Sid = HighSid;
+            return STATUS_SUCCESS;
+        }
+    }
+
+    RtlFreeSid(HighSid);
+    return STATUS_SUCCESS;
+}
+
+/* An interactive logon of an elevated account gets a filtered token when LUA is on;
+ * the built-in Administrator only when the policy asks for it. */
 static
 BOOLEAN
 LsapShouldSplitToken(
     _In_ SECURITY_LOGON_TYPE LogonType,
+    _In_ HANDLE TokenHandle,
     _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1)
 {
     PSID UserSid = TokenInfo1->User.User.Sid;
@@ -1854,7 +1921,11 @@ LsapShouldSplitToken(
     if (LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 0) == 0)
         return FALSE;
 
-    if (LsapGetIntegrityRid(TokenInfo1) != SECURITY_MANDATORY_HIGH_RID)
+    /* the system accounts are never split, whatever they hold */
+    if (LsapGetIntegrityRid(TokenInfo1) == SECURITY_MANDATORY_SYSTEM_RID)
+        return FALSE;
+
+    if (!LsapTokenIsElevated(TokenHandle))
         return FALSE;
 
     Count = *RtlSubAuthorityCountSid(UserSid);
@@ -2339,9 +2410,24 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         goto done;
     }
 
-    /* An administrator's interactive logon runs filtered; the elevated token stays linked */
+    /* An account elevated by something other than Administrators (Backup Operators, a
+       privilege holder) got the Medium label from the group list; it runs at High like
+       every elevated account, and the full half of a pair below is created from that label */
     if (TokenInformationType == LsaTokenInformationV1 &&
-        LsapShouldSplitToken(LogonType, TokenInfo1))
+        LsapGetIntegrityRid(TokenInfo1) < SECURITY_MANDATORY_HIGH_RID &&
+        LsapTokenIsElevated(TokenHandle))
+    {
+        Status = LsapRaiseIntegrityToHigh(TokenHandle, TokenInfo1);
+        if (!NT_SUCCESS(Status))
+        {
+            ERR("Raising an elevated account to High integrity failed (Status 0x%08lx)\n", Status);
+            goto done;
+        }
+    }
+
+    /* An elevated account's interactive logon runs filtered; the elevated token stays linked */
+    if (TokenInformationType == LsaTokenInformationV1 &&
+        LsapShouldSplitToken(LogonType, TokenHandle, TokenInfo1))
     {
         Status = LsapCreateLinkedTokens(&TokenHandle,
                                         &ElevatedLogonId,

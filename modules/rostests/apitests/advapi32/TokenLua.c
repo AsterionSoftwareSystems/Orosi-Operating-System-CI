@@ -8,6 +8,7 @@
 #include "precomp.h"
 
 #include <lm.h>
+#include <ntsecapi.h>
 #include <ndk/setypes.h>
 
 #ifndef TokenElevationTypeLimited
@@ -199,16 +200,134 @@ AddToBuiltinAlias(WELL_KNOWN_SID_TYPE Alias, PCWSTR UserName)
     return NetLocalGroupAddMembers(NULL, GroupName, 3, (LPBYTE)&Member, 1) == NERR_Success;
 }
 
-/* TokenElevation follows what the token holds: a member of Backup Operators alone is elevated
-   (1) unless the token is the filtered half of a pair; a plain user is not; the LUA copy of
-   either is not. Needs the right to create a local user. */
+static
+DWORD
+ReadEnableLua(void)
+{
+    HKEY Key;
+    DWORD Value = 0, Size = sizeof(Value), Kind;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                      0, KEY_READ, &Key) != ERROR_SUCCESS)
+        return 0;
+    if (RegQueryValueExW(Key, L"EnableLUA", NULL, &Kind, (LPBYTE)&Value, &Size) != ERROR_SUCCESS || Kind != REG_DWORD)
+        Value = 0;
+    RegCloseKey(Key);
+    return Value;
+}
+
+static
+DWORD
+GetIntegrityRid(HANDLE Token)
+{
+    BYTE Buffer[256];
+    PTOKEN_MANDATORY_LABEL Label = (PTOKEN_MANDATORY_LABEL)Buffer;
+    DWORD Size;
+
+    if (!GetTokenInformation(Token, TokenIntegrityLevel, Buffer, sizeof(Buffer), &Size))
+        return 0xffffffff;
+    return *GetSidSubAuthority(Label->Label.Sid, *GetSidSubAuthorityCount(Label->Label.Sid) - 1);
+}
+
+/* Grant or revoke one privilege to a local account through the LSA policy */
+static
+BOOL
+SetAccountPrivilege(PCWSTR UserName, PCWSTR Privilege, BOOL Grant)
+{
+    LSA_OBJECT_ATTRIBUTES Attributes = {0};
+    LSA_HANDLE Policy = NULL;
+    LSA_UNICODE_STRING Right;
+    BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
+    DWORD SidSize = sizeof(SidBuffer);
+    WCHAR Domain[256];
+    DWORD DomainSize = ARRAYSIZE(Domain);
+    SID_NAME_USE Use;
+    NTSTATUS Status;
+
+    if (!LookupAccountNameW(NULL, UserName, SidBuffer, &SidSize, Domain, &DomainSize, &Use))
+        return FALSE;
+    if (!NT_SUCCESS(LsaOpenPolicy(NULL, &Attributes, POLICY_LOOKUP_NAMES | POLICY_CREATE_ACCOUNT, &Policy)))
+        return FALSE;
+    Right.Buffer = (PWSTR)Privilege;
+    Right.Length = (USHORT)(wcslen(Privilege) * sizeof(WCHAR));
+    Right.MaximumLength = Right.Length + sizeof(WCHAR);
+    if (Grant)
+        Status = LsaAddAccountRights(Policy, SidBuffer, &Right, 1);
+    else
+        Status = LsaRemoveAccountRights(Policy, SidBuffer, FALSE, &Right, 1);
+    LsaClose(Policy);
+    return NT_SUCCESS(Status);
+}
+
+/* One interactive logon of an elevated account, checked against the shape Windows gives it:
+   EnableLUA=1: the filtered half (type 3, elevation 0, Medium) linked to the full half
+   (type 2, elevation 1, High); EnableLUA=0: one token, type 1, elevation 1, High. */
+static
+void
+CheckElevatedLogon(PCWSTR UserName, PCWSTR Password, PCSTR What)
+{
+    HANDLE Token = NULL, Lua = NULL;
+    TOKEN_LINKED_TOKEN Link = {NULL};
+    DWORD Lua1 = ReadEnableLua(), Type, Value, Size;
+    BOOL Ret;
+
+    Ret = LogonUserW(UserName, L".", Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token);
+    ok(Ret, "%s: LogonUserW failed: %lu\n", What, GetLastError());
+    if (!Ret)
+        return;
+
+    ok(GetTokenDword(Token, TokenElevationType, &Type), "%s: TokenElevationType failed: %lu\n", What, GetLastError());
+    ok(GetTokenDword(Token, TokenElevation, &Value), "%s: TokenElevation failed: %lu\n", What, GetLastError());
+    trace("%s (EnableLUA=%lu): type %lu, elevation %lu, integrity 0x%lx\n", What, Lua1, Type, Value, GetIntegrityRid(Token));
+    if (Lua1 == 1)
+    {
+        ok(Type == TokenElevationTypeLimited, "%s: EnableLUA=1 logon is not split, type %lu\n", What, Type);
+        ok(Value == 0, "%s: the filtered half reports elevation %lu\n", What, Value);
+        ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_MEDIUM_RID, "%s: the filtered half is at 0x%lx, not Medium\n",
+           What, GetIntegrityRid(Token));
+        Ret = GetTokenInformation(Token, TokenLinkedToken, &Link, sizeof(Link), &Size);
+        ok(Ret, "%s: TokenLinkedToken failed: %lu\n", What, GetLastError());
+        if (Ret)
+        {
+            ok(GetTokenDword(Link.LinkedToken, TokenElevationType, &Type) && Type == TokenElevationTypeFull,
+               "%s: the linked half has type %lu\n", What, Type);
+            ok(GetTokenDword(Link.LinkedToken, TokenElevation, &Value) && Value == 1,
+               "%s: the full half reports elevation %lu, Windows says 1\n", What, Value);
+            ok(GetIntegrityRid(Link.LinkedToken) == SECURITY_MANDATORY_HIGH_RID, "%s: the full half is at 0x%lx, not High\n",
+               What, GetIntegrityRid(Link.LinkedToken));
+            CloseHandle(Link.LinkedToken);
+        }
+    }
+    else
+    {
+        ok(Type == TokenElevationTypeDefault, "%s: EnableLUA=0 logon has type %lu\n", What, Type);
+        ok(Value == 1, "%s: an unsplit elevated account reports elevation %lu, expected 1\n", What, Value);
+        ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_HIGH_RID, "%s: an elevated account is at 0x%lx, not High\n",
+           What, GetIntegrityRid(Token));
+    }
+
+    /* the LUA transform leaves the groups deny-only and drops the privileges: not elevated, whatever it was */
+    Ret = CreateRestrictedToken(Token, LUA_TOKEN, 0, NULL, 0, NULL, 0, NULL, &Lua);
+    ok(Ret, "%s: CreateRestrictedToken(LUA_TOKEN) failed: %lu\n", What, GetLastError());
+    if (Ret)
+    {
+        ok(GetTokenDword(Lua, TokenElevation, &Value) && Value == 0, "%s: the LUA copy reports elevation %lu\n", What, Value);
+        CloseHandle(Lua);
+    }
+    CloseHandle(Token);
+}
+
+/* TokenElevation, the integrity level and the split follow one predicate, what the token holds:
+   a member of Backup Operators alone, or a holder of SeBackupPrivilege alone, is elevated and
+   runs at High (split under EnableLUA=1); a plain user is neither; the LUA copy of any of them
+   is not elevated. Needs the right to create a local user. */
 static
 void
 TestElevationByContent(void)
 {
     USER_INFO_1 User = {0};
-    HANDLE Token = NULL, Lua = NULL;
-    DWORD Type, Value, Size;
+    HANDLE Token = NULL;
+    DWORD Type, Value;
     NET_API_STATUS NetStatus;
     BOOL Ret;
 
@@ -224,7 +343,7 @@ TestElevationByContent(void)
         return;
     }
 
-    /* a plain user */
+    /* a plain user: not elevated, not split, Medium */
     Ret = LogonUserW(ELEV_TEST_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token);
     ok(Ret, "LogonUserW (user) failed: %lu\n", GetLastError());
     if (Ret)
@@ -232,55 +351,29 @@ TestElevationByContent(void)
         ok(GetTokenDword(Token, TokenElevation, &Value) && Value == 0, "A plain user reports elevation %lu\n", Value);
         ok(GetTokenDword(Token, TokenElevationType, &Type) && Type == TokenElevationTypeDefault,
            "A plain user has type %lu\n", Type);
+        ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_MEDIUM_RID, "A plain user is at 0x%lx, not Medium\n",
+           GetIntegrityRid(Token));
         CloseHandle(Token);
         Token = NULL;
     }
 
-    /* the same account in Backup Operators: elevated by the group, however LSA shapes the logon */
-    if (!AddToBuiltinAlias(WinBuiltinBackupOperatorsSid, ELEV_TEST_USER))
+    /* the same account holding SeBackupPrivilege alone: elevated by the privilege */
+    if (SetAccountPrivilege(ELEV_TEST_USER, L"SeBackupPrivilege", TRUE))
     {
-        skip("Cannot add the user to Backup Operators\n");
-        goto Cleanup;
-    }
-    Ret = LogonUserW(ELEV_TEST_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token);
-    ok(Ret, "LogonUserW (backup operator) failed: %lu\n", GetLastError());
-    if (!Ret)
-        goto Cleanup;
-
-    ok(GetTokenDword(Token, TokenElevationType, &Type), "TokenElevationType failed: %lu\n", GetLastError());
-    ok(GetTokenDword(Token, TokenElevation, &Value), "TokenElevation failed: %lu\n", GetLastError());
-    trace("Backup operator logon: type %lu, elevation %lu\n", Type, Value);
-    if (Type == TokenElevationTypeLimited)
-    {
-        TOKEN_LINKED_TOKEN Link = {NULL};
-
-        ok(Value == 0, "The filtered half of a backup operator reports elevation %lu\n", Value);
-        Ret = GetTokenInformation(Token, TokenLinkedToken, &Link, sizeof(Link), &Size);
-        ok(Ret, "TokenLinkedToken failed: %lu\n", GetLastError());
-        if (Ret)
-        {
-            ok(GetTokenDword(Link.LinkedToken, TokenElevation, &Value) && Value == 1,
-               "The full half of a backup operator reports elevation %lu, Windows says 1\n", Value);
-            CloseHandle(Link.LinkedToken);
-        }
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeBackupPrivilege holder");
+        SetAccountPrivilege(ELEV_TEST_USER, L"SeBackupPrivilege", FALSE);
     }
     else
     {
-        ok(Value == 1, "An unsplit backup operator reports elevation %lu, expected 1 by its group\n", Value);
+        skip("Cannot grant SeBackupPrivilege to the user\n");
     }
 
-    /* the LUA transform leaves the group deny-only: not elevated, whatever it was */
-    Ret = CreateRestrictedToken(Token, LUA_TOKEN, 0, NULL, 0, NULL, 0, NULL, &Lua);
-    ok(Ret, "CreateRestrictedToken(LUA_TOKEN) failed: %lu\n", GetLastError());
-    if (Ret)
-    {
-        ok(GetTokenDword(Lua, TokenElevation, &Value) && Value == 0, "The LUA copy reports elevation %lu\n", Value);
-        CloseHandle(Lua);
-    }
+    /* the same account in Backup Operators: elevated by the group */
+    if (AddToBuiltinAlias(WinBuiltinBackupOperatorsSid, ELEV_TEST_USER))
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "Backup Operators member");
+    else
+        skip("Cannot add the user to Backup Operators\n");
 
-Cleanup:
-    if (Token)
-        CloseHandle(Token);
     NetUserDel(NULL, ELEV_TEST_USER);
 }
 

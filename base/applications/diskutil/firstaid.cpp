@@ -47,7 +47,7 @@ std::wstring JournalAppend(const std::wstring &title, const std::vector<std::wst
 struct FirstAidView
 {
     std::wstring Title, Summary, Dirty, Output, Note, Journal;
-    HFONT TitleFont;
+    HFONT TitleFont = NULL;
 };
 
 static INT_PTR CALLBACK FirstAidProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
@@ -93,7 +93,7 @@ static INT_PTR CALLBACK FirstAidProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
    words plus what we know for sure, nothing derived */
 void ShowFirstAid(HWND owner, const std::wstring &volumeName, HRESULT hr, const VerifyResult &r)
 {
-    FirstAidView v = {};
+    FirstAidView v;     /* not "= {}": the msvc STLport wstring has no value-init path (C2512) */
     v.Title = Fmt(IDS_FA_TITLE, volumeName.c_str());
     if (FAILED(hr))
         v.Summary = Fmt(IDS_FA_INCOMPLETE, (UINT)hr);

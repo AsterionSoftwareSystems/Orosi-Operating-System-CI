@@ -42,6 +42,8 @@ typedef struct _ENUM_CONTEXT
     ULONG Index;
     ENUM_PHASE Phase;
 
+    ULONG EnumHandle;           /* resume handle this process gave out */
+    BOOLEAN PhaseComplete;      /* SAM reported no more pages for this domain */
 } ENUM_CONTEXT, *PENUM_CONTEXT;
 
 typedef struct _MEMBER_ENUM_CONTEXT
@@ -976,8 +978,84 @@ done:
 }
 
 
+/* LOCALGROUP_INFO_n pointer fields, for NetpPackInfoBuffers */
+static const ULONG LocalGroupInfo0Pointers[] =
+{
+    FIELD_OFFSET(LOCALGROUP_INFO_0, lgrpi0_name)
+};
+
+static const ULONG LocalGroupInfo1Pointers[] =
+{
+    FIELD_OFFSET(LOCALGROUP_INFO_1, lgrpi1_name),
+    FIELD_OFFSET(LOCALGROUP_INFO_1, lgrpi1_comment)
+};
+
+static
+NET_API_STATUS
+PackAliasInfoBuffers(
+    _In_ DWORD level,
+    _In_reads_(Count) LPVOID *Buffers,
+    _In_ ULONG Count,
+    _Out_ LPVOID *Packed)
+{
+    switch (level)
+    {
+        case 0:
+            return NetpPackInfoBuffers(sizeof(LOCALGROUP_INFO_0), LocalGroupInfo0Pointers,
+                                       ARRAYSIZE(LocalGroupInfo0Pointers), Buffers, Count, Packed);
+        case 1:
+            return NetpPackInfoBuffers(sizeof(LOCALGROUP_INFO_1), LocalGroupInfo1Pointers,
+                                       ARRAYSIZE(LocalGroupInfo1Pointers), Buffers, Count, Packed);
+    }
+
+    *Packed = NULL;
+    return ERROR_INVALID_LEVEL;
+}
+
+/* Releases the page SamEnumerateAliasesInDomain returned, names first */
+static
+VOID
+FreeAliasEnumPage(
+    _In_ PENUM_CONTEXT EnumContext)
+{
+    /* One block from SAM: the names live inside it */
+    if (EnumContext->Buffer != NULL)
+    {
+        SamFreeMemory(EnumContext->Buffer);
+        EnumContext->Buffer = NULL;
+    }
+
+    EnumContext->Returned = 0;
+    EnumContext->Index = 0;
+}
+
+/* Builtin aliases first, then the account domain's, then done */
+static
+VOID
+AdvanceAliasEnumPhase(
+    _In_ PENUM_CONTEXT EnumContext)
+{
+    FreeAliasEnumPage(EnumContext);
+    EnumContext->EnumerationContext = 0;
+    EnumContext->PhaseComplete = FALSE;
+
+    switch (EnumContext->Phase)
+    {
+        case BuiltinPhase:
+            EnumContext->Phase = AccountPhase;
+            EnumContext->DomainHandle = EnumContext->AccountDomainHandle;
+            break;
+
+        case AccountPhase:
+        case DonePhase:
+            EnumContext->Phase = DonePhase;
+            EnumContext->DomainHandle = NULL;
+            break;
+    }
+}
+
 /************************************************************
- *                NetLocalGroupEnum  (NETAPI32.@)
+ * NetLocalGroupEnum  (NETAPI32.@)
  */
 NET_API_STATUS
 WINAPI
@@ -997,22 +1075,31 @@ NetLocalGroupEnum(
     SAM_HANDLE AliasHandle = NULL;
     PALIAS_GENERAL_INFORMATION AliasInfo = NULL;
     LPVOID Buffer = NULL;
+    LPVOID *Entries = NULL;
+    ULONG EntryCount = 0;
+    DWORD UsedSize = 0;
     NET_API_STATUS ApiStatus = NERR_Success;
     NTSTATUS Status = STATUS_SUCCESS;
 
-    TRACE("(%s %d %p %d %p %p %p) stub!\n", debugstr_w(servername),
+    TRACE("(%s %d %p %d %p %p %p)\n", debugstr_w(servername),
           level, bufptr, prefmaxlen, entriesread, totalentries, resumehandle);
 
     *entriesread = 0;
     *totalentries = 0;
     *bufptr = NULL;
 
+    if (level != 0 && level != 1)
+        return ERROR_INVALID_LEVEL;
+
     if (servername != NULL)
         RtlInitUnicodeString(&ServerName, servername);
 
     if (resumehandle != NULL && *resumehandle != 0)
     {
-        EnumContext = (PENUM_CONTEXT)*resumehandle;
+        /* A resume handle names an enumeration this process still holds */
+        EnumContext = NetpLookupEnumContext((ULONG)*resumehandle);
+        if (EnumContext == NULL)
+            return ERROR_INVALID_PARAMETER;
     }
     else
     {
@@ -1020,10 +1107,7 @@ NetLocalGroupEnum(
         if (ApiStatus != NERR_Success)
             goto done;
 
-        EnumContext->EnumerationContext = 0;
-        EnumContext->Buffer = NULL;
-        EnumContext->Returned = 0;
-        EnumContext->Index = 0;
+        ZeroMemory(EnumContext, sizeof(ENUM_CONTEXT));
 
         Status = SamConnect((servername != NULL) ? &ServerName : NULL,
                             &EnumContext->ServerHandle,
@@ -1059,25 +1143,32 @@ NetLocalGroupEnum(
 
         EnumContext->Phase = BuiltinPhase;
         EnumContext->DomainHandle = EnumContext->BuiltinDomainHandle;
+
+        ApiStatus = NetpRegisterEnumContext(EnumContext, &EnumContext->EnumHandle);
+        if (ApiStatus != NERR_Success)
+            goto done;
     }
 
-
-//    while (TRUE)
-//    {
-        TRACE("EnumContext->Index: %lu\n", EnumContext->Index);
-        TRACE("EnumContext->Returned: %lu\n", EnumContext->Returned);
+    /* Every alias of both domains that fits the preferred length goes back at once,
+     * at least one; with MAX_PREFERRED_LENGTH all of them. */
+    while (EnumContext->Phase != DonePhase)
+    {
+        LPVOID AliasBuffer = NULL, *Grown;
+        DWORD AliasSize = 0;
 
         if (EnumContext->Index >= EnumContext->Returned)
         {
-            TRACE("Calling SamEnumerateAliasesInDomain\n");
+            /* The current page is used up: fetch the next one of this domain */
+            FreeAliasEnumPage(EnumContext);
 
+            TRACE("Calling SamEnumerateAliasesInDomain\n");
             Status = SamEnumerateAliasesInDomain(EnumContext->DomainHandle,
                                                  &EnumContext->EnumerationContext,
                                                  (PVOID *)&EnumContext->Buffer,
                                                  prefmaxlen,
                                                  &EnumContext->Returned);
-
-            TRACE("SamEnumerateAliasesInDomain returned (Status %08lx)\n", Status);
+            TRACE("SamEnumerateAliasesInDomain returned (Status %08lx, %lu entries)\n",
+                  Status, EnumContext->Returned);
             if (!NT_SUCCESS(Status))
             {
                 ERR("SamEnumerateAliasesInDomain failed (Status %08lx)\n", Status);
@@ -1085,20 +1176,37 @@ NetLocalGroupEnum(
                 goto done;
             }
 
-            if (Status == STATUS_MORE_ENTRIES)
+            if (EnumContext->Returned == 0 && Status == STATUS_MORE_ENTRIES)
             {
-                ApiStatus = NERR_BufTooSmall;
-                goto done;
+                /* The preferred length is too small for even one entry. We page by
+                 * entries ourselves, so take the whole domain in one page instead. */
+                FreeAliasEnumPage(EnumContext);
+                TRACE("Page too small for one entry, asking for all\n");
+                Status = SamEnumerateAliasesInDomain(EnumContext->DomainHandle,
+                                                &EnumContext->EnumerationContext,
+                                                (PVOID *)&EnumContext->Buffer,
+                                                MAX_PREFERRED_LENGTH,
+                                                &EnumContext->Returned);
+                if (!NT_SUCCESS(Status))
+                {
+                    ERR("SamEnumerateAliasesInDomain failed (Status %08lx)\n", Status);
+                    ApiStatus = NetpNtStatusToApiStatus(Status);
+                    goto done;
+                }
+            }
+
+            /* STATUS_MORE_ENTRIES: this domain has more pages after this one */
+            EnumContext->PhaseComplete = (Status != STATUS_MORE_ENTRIES);
+
+            if (EnumContext->Returned == 0)
+            {
+                /* Nothing (left) in this domain: there is no entry to read, move on */
+                AdvanceAliasEnumPhase(EnumContext);
+                continue;
             }
         }
 
-        TRACE("EnumContext: %lu\n", EnumContext);
-        TRACE("EnumContext->Returned: %lu\n", EnumContext->Returned);
-        TRACE("EnumContext->Buffer: %p\n", EnumContext->Buffer);
-
-        /* Get a pointer to the current alias */
         CurrentAlias = &EnumContext->Buffer[EnumContext->Index];
-
         TRACE("RID: %lu\n", CurrentAlias->RelativeId);
 
         Status = SamOpenAlias(EnumContext->DomainHandle,
@@ -1109,78 +1217,69 @@ NetLocalGroupEnum(
         {
             ERR("SamOpenAlias failed (Status %08lx)\n", Status);
             ApiStatus = NetpNtStatusToApiStatus(Status);
-            goto done;
+            break;
         }
 
         Status = SamQueryInformationAlias(AliasHandle,
                                           AliasGeneralInformation,
                                           (PVOID *)&AliasInfo);
+        SamCloseHandle(AliasHandle);
+        AliasHandle = NULL;
         if (!NT_SUCCESS(Status))
         {
             ERR("SamQueryInformationAlias failed (Status %08lx)\n", Status);
             ApiStatus = NetpNtStatusToApiStatus(Status);
-            goto done;
+            break;
         }
-
-        SamCloseHandle(AliasHandle);
-        AliasHandle = NULL;
 
         TRACE("Name: %S\n", AliasInfo->Name.Buffer);
-        TRACE("Comment: %S\n", AliasInfo->AdminComment.Buffer);
 
-        ApiStatus = BuildAliasInfoBuffer(AliasInfo,
-                                         level,
-                                         &Buffer);
+        ApiStatus = BuildAliasInfoBuffer(AliasInfo, level, &AliasBuffer);
+        FreeAliasInfo(AliasInfo);
+        AliasInfo = NULL;
         if (ApiStatus != NERR_Success)
-            goto done;
+            break;
 
-        if (AliasInfo != NULL)
+        NetApiBufferSize(AliasBuffer, &AliasSize);
+        if (EntryCount != 0 && prefmaxlen != MAX_PREFERRED_LENGTH && UsedSize + AliasSize > prefmaxlen)
         {
-            FreeAliasInfo(AliasInfo);
-            AliasInfo = NULL;
+            /* Does not fit: leave it for the next call */
+            NetApiBufferFree(AliasBuffer);
+            break;
         }
+
+        Grown = Entries ? HeapReAlloc(GetProcessHeap(), 0, Entries, (EntryCount + 1) * sizeof(*Entries))
+                        : HeapAlloc(GetProcessHeap(), 0, sizeof(*Entries));
+        if (Grown == NULL)
+        {
+            NetApiBufferFree(AliasBuffer);
+            ApiStatus = ERROR_NOT_ENOUGH_MEMORY;
+            break;
+        }
+        Entries = Grown;
+        Entries[EntryCount++] = AliasBuffer;
+        UsedSize += AliasSize;
 
         EnumContext->Index++;
 
-        (*entriesread)++;
+        /* Last entry of the last page of this domain: on to the next domain */
+        if (EnumContext->Index >= EnumContext->Returned && EnumContext->PhaseComplete)
+            AdvanceAliasEnumPhase(EnumContext);
+    }
 
-        if (EnumContext->Index == EnumContext->Returned)
-        {
-            switch (EnumContext->Phase)
-            {
-                case BuiltinPhase:
-                    EnumContext->Phase = AccountPhase;
-                    EnumContext->DomainHandle = EnumContext->AccountDomainHandle;
-                    EnumContext->EnumerationContext = 0;
-                    EnumContext->Index = 0;
-                    EnumContext->Returned = 0;
-
-                    if (EnumContext->Buffer != NULL)
-                    {
-                        for (i = 0; i < EnumContext->Returned; i++)
-                        {
-                            SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-                        }
-
-                        SamFreeMemory(EnumContext->Buffer);
-                        EnumContext->Buffer = NULL;
-                    }
-                    break;
-
-                case AccountPhase:
-                case DonePhase:
-                    EnumContext->Phase = DonePhase;
-                    break;
-            }
-        }
-//    }
+    if (ApiStatus == NERR_Success && EntryCount != 0)
+    {
+        ApiStatus = PackAliasInfoBuffers(level, Entries, EntryCount, &Buffer);
+        if (ApiStatus == NERR_Success)
+            *entriesread = EntryCount;
+    }
 
 done:
     if (ApiStatus == NERR_Success && EnumContext != NULL && EnumContext->Phase != DonePhase)
         ApiStatus = ERROR_MORE_DATA;
 
     if (EnumContext != NULL)
-        *totalentries = EnumContext->Returned;
+        *totalentries = EntryCount + (EnumContext->Returned - EnumContext->Index);
 
     if (resumehandle == NULL || ApiStatus != ERROR_MORE_DATA)
     {
@@ -1195,16 +1294,8 @@ done:
             if (EnumContext->ServerHandle != NULL)
                 SamCloseHandle(EnumContext->ServerHandle);
 
-            if (EnumContext->Buffer != NULL)
-            {
-                for (i = 0; i < EnumContext->Returned; i++)
-                {
-                    SamFreeMemory(EnumContext->Buffer[i].Name.Buffer);
-                }
-
-                SamFreeMemory(EnumContext->Buffer);
-            }
-
+            FreeAliasEnumPage(EnumContext);
+            NetpUnregisterEnumContext(EnumContext->EnumHandle);
             NetApiBufferFree(EnumContext);
             EnumContext = NULL;
         }
@@ -1216,12 +1307,17 @@ done:
     if (AliasInfo != NULL)
         FreeAliasInfo(AliasInfo);
 
+    for (i = 0; i < EntryCount; i++)
+        NetApiBufferFree(Entries[i]);
+    if (Entries != NULL)
+        HeapFree(GetProcessHeap(), 0, Entries);
+
     if (resumehandle != NULL)
-        *resumehandle = (DWORD_PTR)EnumContext;
+        *resumehandle = EnumContext ? EnumContext->EnumHandle : 0;
 
     *bufptr = (LPBYTE)Buffer;
 
-    TRACE ("return %lu\n", ApiStatus);
+    TRACE("return %lu\n", ApiStatus);
 
     return ApiStatus;
 }

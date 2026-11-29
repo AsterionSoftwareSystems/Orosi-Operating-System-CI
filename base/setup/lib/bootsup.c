@@ -906,7 +906,7 @@ InstallBootloaderFiles(
 #define EFI_BOOT_ORDER_MAX              512
 #define EFI_BOOT_OPTION_SEARCH_MAX      0x1000
 #define EFI_BOOT_MANAGER_DESCRIPTION    L"Orosi Boot Manager"
-#define EFI_BOOT_MANAGER_FILE           L"\\EFI\\LiberNT\\Boot\\bootmgfw.efi"
+#define EFI_BOOT_MANAGER_FILE           L"\\EFI\\Orosi\\Boot\\bootmgfw.efi"
 #define EFI_WINDOWS_BOOT_MANAGER_FILE   L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi"
 #define GPT_HEADER_ENTRIES_LBA_OFFSET   72
 #define GPT_HEADER_ENTRY_COUNT_OFFSET   80
@@ -1482,7 +1482,7 @@ RebuildLoadedStore(
     return RestoreStoreFromFile(Key, TemplatePath);
 }
 
-/* Build the store in \EFI\LiberNT\Boot of the system partition from the template and point it at that partition
+/* Build the store in \EFI\Orosi\Boot of the system partition from the template and point it at that partition
  * and at the OS partition, then copy the boot manager beside it (last, so a failed store leaves the old pair).
  * SystemDirectory (e.g. \Windows), Locale and Description replace the template's values when given. */
 static
@@ -1520,13 +1520,13 @@ InstallBcdStore(
     if (!NT_SUCCESS(Status))
         return Status;
 
-    CombinePaths(Path, ARRAYSIZE(Path), 2, SystemRootPath->Buffer, L"EFI\\LiberNT\\Boot");
+    CombinePaths(Path, ARRAYSIZE(Path), 2, SystemRootPath->Buffer, L"EFI\\Orosi\\Boot");
     Status = SetupCreateDirectory(Path);
     if (!NT_SUCCESS(Status) && Status != STATUS_OBJECT_NAME_COLLISION)
         return Status;
 
-    CombinePaths(StorePath, ARRAYSIZE(StorePath), 2, SystemRootPath->Buffer, L"EFI\\LiberNT\\Boot\\BCD");
-    CombinePaths(BackupPath, ARRAYSIZE(BackupPath), 2, SystemRootPath->Buffer, L"EFI\\LiberNT\\Boot\\BCD.bak");
+    CombinePaths(StorePath, ARRAYSIZE(StorePath), 2, SystemRootPath->Buffer, L"EFI\\Orosi\\Boot\\BCD");
+    CombinePaths(BackupPath, ARRAYSIZE(BackupPath), 2, SystemRootPath->Buffer, L"EFI\\Orosi\\Boot\\BCD.bak");
     if (!Live)
     {
         if ((Flags & BCD_STORE_BACKUP) && DoesFileExist(NULL, StorePath))
@@ -1610,7 +1610,7 @@ InstallBcdStore(
     if (!NT_SUCCESS(Status))
         return Status;
 
-    CombinePaths(Path, ARRAYSIZE(Path), 2, SystemRootPath->Buffer, L"EFI\\LiberNT\\Boot\\bootmgfw.efi");
+    CombinePaths(Path, ARRAYSIZE(Path), 2, SystemRootPath->Buffer, L"EFI\\Orosi\\Boot\\bootmgfw.efi");
     return SetupCopyFile(BootManagerPath, Path, FALSE);
 }
 
@@ -1621,7 +1621,7 @@ BOOLEAN
 IsLoadedSystemStore(
     _In_ PCUNICODE_STRING SystemRootPath)
 {
-    static const WCHAR StoreFile[] = L"\\EFI\\LiberNT\\Boot\\BCD";
+    static const WCHAR StoreFile[] = L"\\EFI\\Orosi\\Boot\\BCD";
     UNICODE_STRING ListKey = RTL_CONSTANT_STRING(L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Control\\hivelist");
     UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"\\REGISTRY\\MACHINE\\BCD00000000");
     STORAGE_DEVICE_NUMBER Target, Loaded;
@@ -1646,7 +1646,7 @@ IsLoadedSystemStore(
     if (!NT_SUCCESS(Status) || Value.Info.Type != REG_SZ || Value.Info.DataLength < sizeof(WCHAR))
         return FALSE;
 
-    /* \Device\HarddiskVolumeN\EFI\LiberNT\Boot\BCD: our store's name, on the target partition */
+    /* \Device\HarddiskVolumeN\EFI\Orosi\Boot\BCD: our store's name, on the target partition */
     File = (PWCHAR)Value.Info.Data;
     File[Value.Info.DataLength / sizeof(WCHAR)] = UNICODE_NULL;
     Chars = (ULONG)wcslen(File);
@@ -2166,11 +2166,11 @@ InstallEfiSystemPartition(
 
 /*
  * Boot files of an installed system (bcdboot): the boot manager from <system>\Boot\EFI and a store from
- * <system>\System32\config\BCD-Template go to \EFI\LiberNT\Boot of the system partition, with the OS loader on the
+ * <system>\System32\config\BCD-Template go to \EFI\Orosi\Boot of the system partition, with the OS loader on the
  * system's own partition and directory; then the firmware boot entry (unless BOOT_OPTION_NO_FIRMWARE_ENTRY or not
- * on UEFI firmware) and the removable-media fallback loader. The system partition must be FAT; a previous store
- * is kept as BCD.bak. Other systems' boot files are never replaced: their directories are not touched, and a
- * fallback loader that is not ours stays (*FallbackKept).
+ * on UEFI firmware) and the removable-media fallback loader. A previous store is kept as BCD.bak. Other systems'
+ * boot files are never replaced: their directories are not touched, and a fallback loader that is not ours stays
+ * (*FallbackKept).
  */
 NTSTATUS
 NTAPI
@@ -2190,9 +2190,6 @@ InstallSystemBootFiles(
     WCHAR OwnManagerPath[MAX_PATH];
     WCHAR FallbackPath[MAX_PATH];
     WCHAR Path[MAX_PATH];
-    WCHAR FileSystem[MAX_PATH + 1];
-    UNICODE_STRING RootPartition;
-    HANDLE Handle;
     BOOLEAN FallbackOurs;
     NTSTATUS Status;
 
@@ -2206,19 +2203,8 @@ InstallSystemBootFiles(
     if (!DoesFileExist(NULL, BootManagerPath) || !DoesFileExist(NULL, TemplatePath))
         return STATUS_OBJECT_NAME_NOT_FOUND;
 
-    /* UEFI firmware reads FAT only: anything else would get an entry it cannot start */
-    RootPartition = *SystemRootPath;
-    TrimTrailingPathSeparators_UStr(&RootPartition);
-    Status = pOpenDeviceEx_UStr(&RootPartition, &Handle, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE);
-    if (!NT_SUCCESS(Status))
-        return Status;
-    Status = GetFileSystemName_UStr(NULL, Handle, FileSystem, sizeof(FileSystem));
-    NtClose(Handle);
-    if (!NT_SUCCESS(Status))
-        return Status;
-    if (_wcsicmp(FileSystem, L"FAT") != 0 && _wcsicmp(FileSystem, L"FAT32") != 0)
-        return STATUS_UNRECOGNIZED_VOLUME;
-
+    /* The system partition may use any file system, as on Windows 11; an NTFS target
+       gets the same layout, and whether UEFI firmware can start it is the firmware's concern. */
     Status = GetPartitionDeviceNumber(SystemVolume, &DeviceNumber);
     if (!NT_SUCCESS(Status))
         return Status;

@@ -1594,7 +1594,7 @@ MiReleaseViewPageEx(
     Frame = (ULONG)MiArchPteFrame(Pte);
     Page = Vad->SegmentPageOffset + ((VirtualAddress - MI_VAD_START(Vad)) >> PAGE_SHIFT);
 
-    MiPtWrite(Space, VirtualAddress, Slot, TableFrame, NewValue);
+    Pte = MiPtWrite(Space, VirtualAddress, Slot, TableFrame, NewValue);
 
     if (MiArchPteIsDirty(Pte))
         MiPfnSetModified(&System->Pfn, Frame);

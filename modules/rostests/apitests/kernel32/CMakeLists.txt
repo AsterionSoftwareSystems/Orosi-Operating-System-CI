@@ -21,6 +21,7 @@ list(APPEND SOURCE
     TermsrvAppInstallMode.c
     ConsoleAlias.c
     ApiSetCoreSynch.c
+    AppModelRuntime.c
     ApplicationRecovery.c
     ApplicationRestart.c
     LocalAtomExhaustion.c
@@ -231,6 +232,7 @@ list(APPEND SOURCE
     VolumeMountPoints.c
     WaitFileHandle.c
     WaitForMultipleObjects.c
+    WorkingSetTrimDirty.c
     WerRegisterFile.c
     WerRegistration.c
     WerReporting.c

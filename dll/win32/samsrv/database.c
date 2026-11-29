@@ -18,6 +18,78 @@ static HANDLE SamKeyHandle = NULL;
 
 /* FUNCTIONS ***************************************************************/
 
+/*
+ * Bring the stored account domain DACL of older builds up to date in place:
+ * every other byte (owner, group, SACL, control, other entries) stays as it is.
+ */
+static
+VOID
+SampUpgradeAccountDomainSd(IN HANDLE DomainKeyHandle)
+{
+    SID_IDENTIFIER_AUTHORITY NtAuthority = {SECURITY_NT_AUTHORITY};
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    PSID GuestsSid = NULL;
+    PACCESS_ALLOWED_ACE Ace;
+    BOOLEAN DaclPresent;
+    BOOLEAN DaclDefaulted;
+    BOOLEAN Changed = FALSE;
+    PACL Dacl;
+    ULONG SdSize = 0;
+    ULONG Index;
+    NTSTATUS Status;
+
+    if (!NT_SUCCESS(SampRegQueryValue(DomainKeyHandle, L"SecDesc", NULL, NULL, &SdSize)) ||
+        SdSize == 0)
+        return;
+
+    Sd = RtlAllocateHeap(RtlGetProcessHeap(), 0, SdSize);
+    if (Sd == NULL)
+        return;
+
+    if (!NT_SUCCESS(SampRegQueryValue(DomainKeyHandle, L"SecDesc", NULL, Sd, &SdSize)) ||
+        !RtlValidRelativeSecurityDescriptor(Sd, SdSize, 0) ||
+        !NT_SUCCESS(RtlGetDaclSecurityDescriptor(Sd, &DaclPresent, &Dacl, &DaclDefaulted)) ||
+        !DaclPresent || Dacl == NULL)
+        goto done;
+
+    if (!NT_SUCCESS(RtlAllocateAndInitializeSid(&NtAuthority, 2,
+                                                SECURITY_BUILTIN_DOMAIN_RID,
+                                                DOMAIN_ALIAS_RID_GUESTS,
+                                                0, 0, 0, 0, 0, 0,
+                                                &GuestsSid)))
+        goto done;
+
+    for (Index = 0; Index < Dacl->AceCount; Index++)
+    {
+        if (!NT_SUCCESS(RtlGetAce(Dacl, Index, (PVOID *)&Ace)))
+            break;
+
+        if (Ace->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+            (Ace->Mask & (DOMAIN_CREATE_USER | DOMAIN_CREATE_ALIAS)) &&
+            RtlEqualSid((PSID)&Ace->SidStart, GuestsSid))
+        {
+            Ace->Mask &= ~(DOMAIN_CREATE_USER | DOMAIN_CREATE_ALIAS);
+            Changed = TRUE;
+        }
+    }
+
+    if (Changed)
+    {
+        Status = SampRegSetValue(DomainKeyHandle,
+                                 L"SecDesc",
+                                 REG_BINARY,
+                                 Sd,
+                                 SdSize);
+        if (!NT_SUCCESS(Status))
+            ERR("Account domain SD not updated (Status 0x%08lx)\n", Status);
+    }
+
+done:
+    if (GuestsSid != NULL)
+        RtlFreeSid(GuestsSid);
+    RtlFreeHeap(RtlGetProcessHeap(), 0, Sd);
+}
+
 static
 VOID
 SampRepairDomainSecurity(VOID)
@@ -65,6 +137,10 @@ SampRepairDomainSecurity(VOID)
                 if (NT_SUCCESS(Status))
                     Repaired = TRUE;
             }
+        }
+        else if (Index == 1)
+        {
+            SampUpgradeAccountDomainSd(DomainKeyHandle);
         }
 
         SampRegCloseKey(&DomainKeyHandle);
@@ -659,6 +735,10 @@ SampGetObjectAttributeString(PSAM_DB_OBJECT DbObject,
         goto done;
     }
 
+    /* The last character of the stored value is the terminator */
+    if (Length >= sizeof(WCHAR))
+        String->Buffer[Length / sizeof(WCHAR) - 1] = UNICODE_NULL;
+
 done:
     if (!NT_SUCCESS(Status))
     {
@@ -678,20 +758,32 @@ SampSetObjectAttributeString(PSAM_DB_OBJECT DbObject,
                              LPWSTR AttributeName,
                              PRPC_UNICODE_STRING String)
 {
-    PWCHAR Buffer = NULL;
-    USHORT Length = 0;
+    LPWSTR Copy = NULL;
+    NTSTATUS Status;
 
-    if ((String != NULL) && (String->Buffer != NULL))
+    if ((String == NULL) || (String->Buffer == NULL))
     {
-        Buffer = String->Buffer;
-        Length = String->Length + sizeof(WCHAR);
+        return SampSetObjectAttribute(DbObject,
+                                      AttributeName,
+                                      REG_SZ,
+                                      NULL,
+                                      0);
     }
 
-    return SampSetObjectAttribute(DbObject,
-                                  AttributeName,
-                                  REG_SZ,
-                                  Buffer,
-                                  Length);
+    /* Store the counted string with its own terminator */
+    Status = SampCopyCountedName(String, &Copy);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = SampSetObjectAttribute(DbObject,
+                                    AttributeName,
+                                    REG_SZ,
+                                    Copy,
+                                    String->Length + sizeof(WCHAR));
+
+    RtlFreeHeap(RtlGetProcessHeap(), 0, Copy);
+
+    return Status;
 }
 
 

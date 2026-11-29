@@ -297,6 +297,17 @@ MiSetPrivatePageProtectionAt(
         PMI_PFN Entry = &System->Pfn.Pfn[Frame];
         ULONG Flags = (Space->IsSystem ? MI_LEAF_GLOBAL : MI_LEAF_USER) |
                       (MiArchPteIsDirty(Pte) ? MI_LEAF_DIRTY : 0);
+        BOOLEAN Inaccessible = (!MI_PROT_IS_ACCESSIBLE(Protection) || MI_PROT_IS_GUARD(Protection));
+
+        /* A private page belongs to this space alone, so its exclusive lock covers OriginalPte here */
+        if (!(MI_PFN_FLAGS(Entry) & MI_PFN_FLAG_PROTOTYPE))
+            Entry->OriginalPte = MiSoftWithProtection(Entry->OriginalPte, Protection);
+
+        /* The entry that was replaced tells whether the page was written */
+        Pte = MiPtWrite(Space, VirtualAddress, Slot, TableFrame,
+                        Inaccessible ? MiSoftMake(MiSoftTransition, Protection, Frame) :
+                                       MiArchPteMakeLeaf(Frame, Protection, Flags));
+        MiTlbInvalidateSpace(Space, VirtualAddress, 1);
 
         if (MiArchPteIsDirty(Pte))
         {
@@ -304,22 +315,11 @@ MiSetPrivatePageProtectionAt(
             MiWriteWatchNoteWriteLocked(Space, VirtualAddress);
         }
 
-        if (!(MI_PFN_FLAGS(Entry) & MI_PFN_FLAG_PROTOTYPE))
-            Entry->OriginalPte = MiSoftWithProtection(Entry->OriginalPte, Protection);
-
-        if (!MI_PROT_IS_ACCESSIBLE(Protection) || MI_PROT_IS_GUARD(Protection))
+        if (Inaccessible)
         {
-            MI_PTE Transition = MiSoftMake(MiSoftTransition, Protection, Frame);
-
-            MiPtWrite(Space, VirtualAddress, Slot, TableFrame, Transition);
-            MiTlbInvalidateSpace(Space, VirtualAddress, 1);
             MiPfnShareDecrement(&System->Pfn, Frame, FALSE);
             MI_ATOMIC_ADD64(&Space->ResidentPages, -1);
-            return STATUS_SUCCESS;
         }
-
-        MiPtWrite(Space, VirtualAddress, Slot, TableFrame, MiArchPteMakeLeaf(Frame, Protection, Flags));
-        MiTlbInvalidateSpace(Space, VirtualAddress, 1);
         return STATUS_SUCCESS;
     }
 

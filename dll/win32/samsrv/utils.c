@@ -160,4 +160,33 @@ SampCheckAccountName(IN PRPC_UNICODE_STRING AccountName,
     return STATUS_SUCCESS;
 }
 
+
+/*
+ * Copies a counted account name into a NUL-terminated string allocated from
+ * the process heap. The caller frees it with RtlFreeHeap.
+ */
+NTSTATUS
+SampCopyCountedName(IN PRPC_UNICODE_STRING Name,
+                    OUT LPWSTR *String)
+{
+    LPWSTR Copy;
+
+    *String = NULL;
+
+    if (Name == NULL || Name->Buffer == NULL ||
+        Name->Length > Name->MaximumLength ||
+        (Name->Length % sizeof(WCHAR)) != 0)
+        return STATUS_INVALID_PARAMETER;
+
+    Copy = RtlAllocateHeap(RtlGetProcessHeap(), 0, Name->Length + sizeof(WCHAR));
+    if (Copy == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+
+    RtlCopyMemory(Copy, Name->Buffer, Name->Length);
+    Copy[Name->Length / sizeof(WCHAR)] = UNICODE_NULL;
+
+    *String = Copy;
+    return STATUS_SUCCESS;
+}
+
 /* EOF */

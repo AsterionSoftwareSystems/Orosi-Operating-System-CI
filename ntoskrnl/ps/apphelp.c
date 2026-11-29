@@ -179,23 +179,49 @@ ApphelpCacheQueryInfo(
     IO_STATUS_BLOCK IoStatusBlock;
     FILE_BASIC_INFORMATION FileBasic;
     FILE_STANDARD_INFORMATION FileStandard;
+    PFILE_OBJECT FileObject;
+    HANDLE KernelHandle;
     NTSTATUS Status;
 
-    Status = ZwQueryInformationFile(ImageHandle,
-                                    &IoStatusBlock,
-                                    &FileBasic,
-                                    sizeof(FileBasic),
-                                    FileBasicInformation);
+    /* Resolve the handle in the caller's mode, then query through a kernel handle */
+    Status = ObReferenceObjectByHandle(ImageHandle,
+                                       0,
+                                       IoFileObjectType,
+                                       ExGetPreviousMode(),
+                                       (PVOID*)&FileObject,
+                                       NULL);
     if (!NT_SUCCESS(Status))
     {
         return Status;
     }
 
-    Status = ZwQueryInformationFile(ImageHandle,
+    Status = ObOpenObjectByPointer(FileObject,
+                                   OBJ_KERNEL_HANDLE,
+                                   NULL,
+                                   0,
+                                   IoFileObjectType,
+                                   KernelMode,
+                                   &KernelHandle);
+    ObDereferenceObject(FileObject);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    Status = ZwQueryInformationFile(KernelHandle,
                                     &IoStatusBlock,
-                                    &FileStandard,
-                                    sizeof(FileStandard),
-                                    FileStandardInformation);
+                                    &FileBasic,
+                                    sizeof(FileBasic),
+                                    FileBasicInformation);
+    if (NT_SUCCESS(Status))
+    {
+        Status = ZwQueryInformationFile(KernelHandle,
+                                        &IoStatusBlock,
+                                        &FileStandard,
+                                        sizeof(FileStandard),
+                                        FileStandardInformation);
+    }
+    ZwClose(KernelHandle);
     if (NT_SUCCESS(Status))
     {
         Entry->Persistent.DateTime = FileBasic.LastWriteTime;
@@ -612,6 +638,25 @@ ApphelpCacheAccessCheck(VOID)
     return STATUS_SUCCESS;
 }
 
+/* Flushing the cache is for administrators, as on Windows, or a service-like context */
+static
+NTSTATUS
+ApphelpCacheFlushAccessCheck(VOID)
+{
+    SECURITY_SUBJECT_CONTEXT SubjectContext;
+    BOOLEAN Allowed;
+
+    if (NT_SUCCESS(ApphelpCacheAccessCheck()))
+        return STATUS_SUCCESS;
+
+    SeCaptureSubjectContext(&SubjectContext);
+    SeLockSubjectContext(&SubjectContext);
+    Allowed = SepSidInToken(SeQuerySubjectContextToken(&SubjectContext), SeAliasAdminsSid);
+    SeUnlockSubjectContext(&SubjectContext);
+    SeReleaseSubjectContext(&SubjectContext);
+    return Allowed ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
+}
+
 NTSTATUS
 ApphelpCacheUpdateEntry(
     _In_ PUNICODE_STRING ImageName,
@@ -763,21 +808,12 @@ NtApphelpCacheControl(
             }
             break;
         case ApphelpCacheServiceFlush:
-            /* FIXME: Check for admin or system here. */
-            Status = ApphelpCacheFlush();
+            Status = ApphelpCacheFlushAccessCheck();
+            if (NT_SUCCESS(Status))
+                Status = ApphelpCacheFlush();
             break;
         case ApphelpCacheServiceDump:
             Status = ApphelpCacheDump();
-            break;
-        case ApphelpDBGReadRegistry:
-            DPRINT1("SHIMS: NtApphelpCacheControl( ApphelpDBGReadRegistry ): flushing cache.\n");
-            ApphelpCacheFlush();
-            DPRINT1("SHIMS: NtApphelpCacheControl( ApphelpDBGReadRegistry ): reading cache.\n");
-            Status = ApphelpCacheRead() ? STATUS_SUCCESS : STATUS_NOT_FOUND;
-            break;
-        case ApphelpDBGWriteRegistry:
-            DPRINT1("SHIMS: NtApphelpCacheControl( ApphelpDBGWriteRegistry ): writing cache.\n");
-            Status = ApphelpCacheWrite() ? STATUS_SUCCESS : STATUS_NOT_FOUND;
             break;
         default:
             DPRINT1("SHIMS: NtApphelpCacheControl( Invalid service requested )\n");

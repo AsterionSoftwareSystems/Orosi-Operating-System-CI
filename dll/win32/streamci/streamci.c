@@ -56,6 +56,61 @@ PerformIO(IN HANDLE hDevice,
     return dwResult;
 }
 
+/* The SW bus devnode can still be starting while the first audio device installs */
+static
+BOOL
+WaitForSoftwareBus(VOID)
+{
+    GUID SWBusGuid = {STATIC_BUSID_SoftwareDeviceEnumerator};
+    SP_DEVICE_INTERFACE_DATA DeviceInterfaceData;
+    HDEVINFO hDevInfo;
+    DWORD Tries;
+    BOOL Found = FALSE;
+
+    for (Tries = 0; !Found && Tries < 60; Tries++)
+    {
+        if (Tries)
+            Sleep(500);
+
+        hDevInfo = SetupDiGetClassDevsW(&SWBusGuid, NULL, NULL, DIGCF_DEVICEINTERFACE | DIGCF_PRESENT);
+        if (hDevInfo == INVALID_HANDLE_VALUE)
+            continue;
+
+        DeviceInterfaceData.cbSize = sizeof(DeviceInterfaceData);
+        Found = SetupDiEnumDeviceInterfaces(hDevInfo, NULL, &SWBusGuid, 0, &DeviceInterfaceData);
+        SetupDiDestroyDeviceInfoList(hDevInfo);
+    }
+
+    return Found;
+}
+
+/* Put the setup back into RunOnce so the next logon or device install retries it */
+static
+VOID
+RequeueStreamingDeviceSetup(IN LPCWSTR CmdLine,
+                            IN LPCWSTR DeviceId)
+{
+    WCHAR Name[64], Command[1024];
+    HKEY hKey;
+
+    if (FAILED(StringCchPrintfW(Name, ARRAYSIZE(Name), L"StreamingDeviceSetup %s", DeviceId)) ||
+        FAILED(StringCchPrintfW(Command, ARRAYSIZE(Command),
+                                L"rundll32.exe streamci.dll,StreamingDeviceSetup %s", CmdLine)))
+    {
+        return;
+    }
+
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+                        0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) != ERROR_SUCCESS)
+    {
+        return;
+    }
+
+    RegSetValueExW(hKey, Name, 0, REG_SZ, (const BYTE *)Command,
+                   (DWORD)(wcslen(Command) + 1) * sizeof(WCHAR));
+    RegCloseKey(hKey);
+}
+
 DWORD
 InstallSoftwareDeviceInterface(IN LPGUID DeviceId,
                                IN LPGUID InterfaceId,
@@ -248,7 +303,10 @@ StreamingDeviceSetupW(IN HWND hwnd,
     }while(Index < 2);
 
 
-    dwResult = InstallSoftwareDeviceInterface(&Guids[0], &Guids[1], pStr);
+    if (!WaitForSoftwareBus())
+        dwResult = ERROR_NO_SUCH_DEVINST;
+    else
+        dwResult = InstallSoftwareDeviceInterface(&Guids[0], &Guids[1], pStr);
     if (dwResult == ERROR_SUCCESS)
     {
         pStr = wcstok(NULL, L",\t\"");
@@ -262,4 +320,15 @@ StreamingDeviceSetupW(IN HWND hwnd,
             }
         }
     }
+
+    if (dwResult != ERROR_SUCCESS)
+    {
+        WCHAR DeviceIdString[40];
+
+        DPRINT1("StreamingDeviceSetup %S failed with %lu, retrying later\n", lpszCmdLine, dwResult);
+        if (StringFromGUID2(&Guids[0], DeviceIdString, ARRAYSIZE(DeviceIdString)))
+            RequeueStreamingDeviceSetup(lpszCmdLine, DeviceIdString);
+    }
+
+    HeapFree(GetProcessHeap(), 0, pCmdLine);
 }

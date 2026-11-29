@@ -1684,3 +1684,4 @@ SIC_GetImageList(
     hList = *phList;
     LeaveCriticalSection(&SHELL32_SicCS);
     return hList;
+}

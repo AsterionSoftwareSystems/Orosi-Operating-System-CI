@@ -8,7 +8,6 @@
 #include "app.h"
 
 #include <stdarg.h>
-#include <utility>
 
 using namespace orostor;
 
@@ -186,7 +185,7 @@ static bool ListedInSidebar(const Partition &p)
     return p.Kind != PartKind::Free && p.Kind != PartKind::Msr && p.Kind != PartKind::Extended;
 }
 
-void AppModel::Replace(Snapshot &&snap, std::vector<orostor::Health> &&health)
+void AppModel::Replace(Snapshot &snap, std::vector<orostor::Health> &health)
 {
     /* keep the selection on the same device/region across refreshes */
     std::wstring instance;
@@ -203,8 +202,10 @@ void AppModel::Replace(Snapshot &&snap, std::vector<orostor::Health> &&health)
         if (Collapsed[i])
             collapsed.push_back(Snap.Disks[i].Id.InstanceId);
 
-    Snap = std::move(snap);
-    Health = std::move(health);
+    Snap = Snapshot();
+    Snap.Swap(snap);
+    Health.clear();
+    Health.swap(health);
     Health.resize(Snap.Disks.size());
     Collapsed.assign(Snap.Disks.size(), false);
     for (size_t i = 0; i < Snap.Disks.size(); i++)

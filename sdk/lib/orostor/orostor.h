@@ -167,6 +167,12 @@ struct Snapshot
     std::vector<Issue> Issues;
 
     int FindDisk(ULONG number, bool optical) const;
+    void Swap(Snapshot &other)  /* cheap hand-over: our STLport has no std::move */
+    {
+        Disks.swap(other.Disks);
+        Volumes.swap(other.Volumes);
+        Issues.swap(other.Issues);
+    }
 };
 
 HRESULT Enumerate(Snapshot &out);

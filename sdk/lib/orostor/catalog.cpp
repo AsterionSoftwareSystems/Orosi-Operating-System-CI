@@ -12,7 +12,6 @@
 #include <setupapi.h>
 #include <ntddcdrm.h>
 #include <algorithm>
-#include <utility>
 
 namespace orostor
 {
@@ -333,7 +332,7 @@ static void ReadInterfaces(const GUID &iface, bool optical, Snapshot &snap, cons
             d.LayoutRead.Fail(ERROR_NOT_READY, L"IOCTL_DISK_GET_DRIVE_GEOMETRY_EX");
 
         d.Class = Classify(d.Bus, d.RemovableMedia, d.Hotplug.Ok() && d.Hotplug.Value, optical);
-        snap.Disks.push_back(std::move(d));
+        snap.Disks.push_back(d);
     }
     SetupDiDestroyDeviceInfoList(set);
 }
@@ -440,7 +439,7 @@ static void ReadVolume(const wchar_t *name, Snapshot &snap, LONG onlyDisk = -1)
     {
         v.Mounted.Fail(GetLastError(), L"GetVolumeInformationW");
     }
-    snap.Volumes.push_back(std::move(v));
+    snap.Volumes.push_back(v);
 }
 
 static std::wstring DeviceNameOfVolume(const std::wstring &guidPath)
@@ -708,7 +707,7 @@ HRESULT Enumerate(Snapshot &out)
     Link(snap);
     AssignRoles(snap);
 
-    out = std::move(snap);
+    out.Swap(snap);
     return S_OK;
 }
 
@@ -722,7 +721,7 @@ HRESULT EnumerateTarget(const DiskIdentity &id, Snapshot &out)
     ReadVolumes(snap, (LONG)snap.Disks[0].Id.Number);
     Link(snap);
     AssignRoles(snap);
-    out = std::move(snap);
+    out.Swap(snap);
     return S_OK;
 }
 

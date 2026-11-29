@@ -10,7 +10,6 @@
 #include <objbase.h>
 #include <gdiplus.h>
 #include <reactos/dwmsettings.h>
-#include <initializer_list>
 
 Theme g_theme;
 
@@ -219,11 +218,11 @@ void DrawGlyph(HDC dc, Cmd glyph, const RECT &r, COLORREF color)
     pen.SetWidth(1.6f);
 
     auto line = [&](float x1, float y1, float x2, float y2) { g.DrawLine(&pen, x1, y1, x2, y2); };
-    auto poly = [&](std::initializer_list<float> pts, bool closed)
+    auto poly = [&](const float *pts, int count, bool closed)
     {
         std::vector<Gdiplus::PointF> p;
-        for (auto it = pts.begin(); it != pts.end(); it += 2)
-            p.push_back(Gdiplus::PointF(*it, *(it + 1)));
+        for (int i = 0; i + 1 < count; i += 2)
+            p.push_back(Gdiplus::PointF(pts[i], pts[i + 1]));
         if (closed)
             g.DrawPolygon(&pen, p.data(), (INT)p.size());
         else
@@ -249,14 +248,14 @@ void DrawGlyph(HDC dc, Cmd glyph, const RECT &r, COLORREF color)
             line(12, 7.5f, 12, 7.7f);
             break;
         case CmdMount:
-            poly({ 5, 14, 19, 14, 17.5f, 19, 6.5f, 19 }, true);
+            { static const float p_[] = { 5, 14, 19, 14, 17.5f, 19, 6.5f, 19 }; poly(p_, (int)ARRAYSIZE(p_), true); }
             line(12, 3, 12, 11);
-            poly({ 8.5f, 7.5f, 12, 11, 15.5f, 7.5f }, false);
+            { static const float p_[] = { 8.5f, 7.5f, 12, 11, 15.5f, 7.5f }; poly(p_, (int)ARRAYSIZE(p_), false); }
             break;
         case CmdUnmount:
-            poly({ 5, 14, 19, 14, 17.5f, 19, 6.5f, 19 }, true);
+            { static const float p_[] = { 5, 14, 19, 14, 17.5f, 19, 6.5f, 19 }; poly(p_, (int)ARRAYSIZE(p_), true); }
             line(12, 11, 12, 3);
-            poly({ 8.5f, 6.5f, 12, 3, 15.5f, 6.5f }, false);
+            { static const float p_[] = { 8.5f, 6.5f, 12, 3, 15.5f, 6.5f }; poly(p_, (int)ARRAYSIZE(p_), false); }
             break;
         case CmdPartition:
         case CmdInitialize:
@@ -268,33 +267,33 @@ void DrawGlyph(HDC dc, Cmd glyph, const RECT &r, COLORREF color)
             rrect(4, 4, 16, 16, 3);
             line(8, 9, 16, 9);
             line(8, 13, 13, 13);
-            poly({ 14, 17, 16, 19, 20, 15 }, false);
+            { static const float p_[] = { 14, 17, 16, 19, 20, 15 }; poly(p_, (int)ARRAYSIZE(p_), false); }
             break;
         case CmdResize:
             rrect(3, 7, 18, 10, 2);
             line(13, 7, 13, 17);
-            poly({ 16, 10, 18, 12, 16, 14 }, false);
+            { static const float p_[] = { 16, 10, 18, 12, 16, 14 }; poly(p_, (int)ARRAYSIZE(p_), false); }
             break;
         case CmdFirstAid:
-            poly({ 12, 21, 7.5f, 18, 5, 14.5f, 5, 10.8f, 5, 6, 12, 3, 19, 6, 19, 10.8f, 19, 14.5f, 16.5f, 18 }, true);
+            { static const float p_[] = { 12, 21, 7.5f, 18, 5, 14.5f, 5, 10.8f, 5, 6, 12, 3, 19, 6, 19, 10.8f, 19, 14.5f, 16.5f, 18 }; poly(p_, (int)ARRAYSIZE(p_), true); }
             line(12, 8, 12, 14);
             line(9, 11, 15, 11);
             break;
         case CmdRestore:
             g.DrawArc(&pen, 4.0f, 4.0f, 16.0f, 16.0f, 200.0f, 300.0f);
-            poly({ 4, 4, 4, 8, 8, 8 }, false);
-            poly({ 12, 8, 12, 12, 15, 14 }, false);
+            { static const float p_[] = { 4, 4, 4, 8, 8, 8 }; poly(p_, (int)ARRAYSIZE(p_), false); }
+            { static const float p_[] = { 12, 8, 12, 12, 15, 14 }; poly(p_, (int)ARRAYSIZE(p_), false); }
             break;
         case CmdCreateImage:
             rrect(5, 3, 14, 18, 2);
             g.DrawEllipse(&pen, 8.8f, 8.8f, 6.4f, 6.4f);
             break;
         case CmdEject:
-            poly({ 12, 5, 5, 13, 19, 13 }, true);
+            { static const float p_[] = { 12, 5, 5, 13, 19, 13 }; poly(p_, (int)ARRAYSIZE(p_), true); }
             line(5, 18, 19, 18);
             break;
         case CmdErase:
-            poly({ 4, 16, 13, 7, 19, 13, 13, 19, 8, 19 }, true);
+            { static const float p_[] = { 4, 16, 13, 7, 19, 13, 13, 19, 8, 19 }; poly(p_, (int)ARRAYSIZE(p_), true); }
             line(9, 19, 20, 19);
             break;
         case CmdMore:

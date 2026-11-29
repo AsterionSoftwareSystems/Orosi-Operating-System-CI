@@ -104,7 +104,7 @@ public:
     std::wstring Note;                      /* one-line status note (e.g. broker failure) */
     SYSTEMTIME Updated = {};
 
-    void Replace(orostor::Snapshot &&snap, std::vector<orostor::Health> &&health);
+    void Replace(orostor::Snapshot &snap, std::vector<orostor::Health> &health);   /* takes the contents */
     std::vector<SideRow> Sidebar() const;
     HeaderVM Header() const;
     std::wstring MapTitle() const;

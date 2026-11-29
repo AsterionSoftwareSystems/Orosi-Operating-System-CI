@@ -13,7 +13,6 @@
 #include <uxtheme.h>
 #include <dbt.h>
 #include <shellapi.h>
-#include <utility>
 
 #define DU_MAIN_CLASS   L"OrosiDiskUtility"
 #define IDT_COALESCE    1
@@ -608,7 +607,7 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_DU_MODEL:
         {
             Result *r = (Result *)lp;
-            g_model.Replace(std::move(r->Snap), std::move(r->Health));
+            g_model.Replace(r->Snap, r->Health);
             delete r;
             ViewsRefresh();
             return 0;

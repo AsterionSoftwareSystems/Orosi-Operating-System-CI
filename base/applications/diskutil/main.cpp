@@ -129,24 +129,17 @@ static DWORD WINAPI OpThread(LPVOID param)
             hr = DoRemove(*o, o->OldLetter);
             break;
         case OpLetter:
-            /* a change is remove + assign; if the assign fails the old letter goes back */
+            /* one verb: validated before the old letter goes, rolled back inside if needed */
             if (o->OldLetter)
-                hr = DoRemove(*o, o->OldLetter);
-            if (SUCCEEDED(hr))
-            {
+                hr = g_model.Elevated ? orostor::ChangeLetter(o->Target, o->OldLetter, o->NewLetter)
+                                      : g_broker.ChangeLetter(o->Target, o->OldLetter, o->NewLetter);
+            else
                 hr = DoAssign(*o, o->NewLetter);
-                if (FAILED(hr) && o->OldLetter)
-                {
-                    HRESULT back = DoAssign(*o, o->OldLetter);
-                    done = SUCCEEDED(back) ? IDS_ERR_RESTORED : IDS_ERR_LOSTLETTER;
-                    PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)hr, MAKELPARAM(done, o->OldLetter));
-                    delete o;
-                    return 0;
-                }
-            }
+            if (hr == ORO_E_LETTER_LOST)
+                done = IDS_ERR_LOSTLETTER;
             break;
     }
-    PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)hr, MAKELPARAM(done, 0));
+    PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)hr, MAKELPARAM(done, o->OldLetter));
     delete o;
     return 0;
 }
@@ -215,6 +208,13 @@ static INT_PTR CALLBACK ValueDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* Win11 warns before a letter is removed or changed (Dwight S4) */
+static bool ConfirmLetterChange(HWND hwnd)
+{
+    return MessageBoxW(hwnd, Res(IDS_WARN_LETTER).c_str(), Res(IDS_APPTITLE).c_str(),
+                       MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+}
+
 static void ShowMoreMenu(HWND hwnd, int x, int y)
 {
     orostor::VolumeTarget target;
@@ -262,10 +262,20 @@ static void ShowMoreMenu(HWND hwnd, int x, int y)
             return;
         }
         o->NewLetter = value[0];
+        if (o->OldLetter && !ConfirmLetterChange(hwnd))
+        {
+            delete o;
+            return;
+        }
     }
     else
     {
         o->Kind = OpRemoveLetter;
+        if (!ConfirmLetterChange(hwnd))
+        {
+            delete o;
+            return;
+        }
     }
 
     if (g_model.Elevated || g_broker.Connected())
@@ -507,8 +517,8 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             HRESULT hr = (HRESULT)wp;
             UINT id = LOWORD(lp);
             WCHAR old[3] = { (WCHAR)HIWORD(lp), L':', 0 };
-            if (id == IDS_ERR_RESTORED || id == IDS_ERR_LOSTLETTER)
-                g_model.Note = Fmt(id, old) + L" (" + OpError(hr) + L")";
+            if (id == IDS_ERR_LOSTLETTER)
+                g_model.Note = Fmt(id, old);
             else
                 g_model.Note = SUCCEEDED(hr) ? Res(id) : OpError(hr);
             ViewsRefresh();

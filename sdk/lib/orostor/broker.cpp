@@ -187,7 +187,8 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply)
             return ERROR_SUCCESS;
         }
     }
-    if (h->Verb == VerbSetLabel || h->Verb == VerbAssignLetter || h->Verb == VerbRemoveLetter)
+    if (h->Verb == VerbSetLabel || h->Verb == VerbAssignLetter || h->Verb == VerbRemoveLetter ||
+        h->Verb == VerbChangeLetter)
     {
         if (size != sizeof(VolumeRequest))
             return ERROR_INVALID_DATA;
@@ -202,6 +203,7 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply)
         t.Offset = q->Offset;
         HRESULT hr = h->Verb == VerbSetLabel ? orostor::SetLabel(t, q->Label)
                    : h->Verb == VerbAssignLetter ? orostor::AssignLetter(t, q->Letter)
+                   : h->Verb == VerbChangeLetter ? orostor::ChangeLetter(t, q->Letter, q->Label[0])
                    : orostor::RemoveLetter(t, q->Letter);
         /* a failure HRESULT travels as is; HRESULT_FROM_WIN32 leaves it unchanged on the client */
         return SUCCEEDED(hr) ? ERROR_SUCCESS : (DWORD)hr;
@@ -535,6 +537,11 @@ HRESULT Client::AssignLetter(const VolumeTarget &target, wchar_t letter)
 HRESULT Client::RemoveLetter(const VolumeTarget &target, wchar_t letter)
 {
     return VolumeCall(*this, VerbRemoveLetter, target, std::wstring(), letter);
+}
+
+HRESULT Client::ChangeLetter(const VolumeTarget &target, wchar_t oldLetter, wchar_t newLetter)
+{
+    return VolumeCall(*this, VerbChangeLetter, target, std::wstring(1, newLetter), oldLetter);
 }
 
 } /* namespace broker */

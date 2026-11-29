@@ -187,7 +187,7 @@
 #define IDS_ERR_CHANGED        1158
 #define IDS_ERR_OP             1159
 #define IDS_WAIT_BROKER        1160
-#define IDS_ERR_RESTORED       1161
+#define IDS_WARN_LETTER        1161
 #define IDS_ERR_LOSTLETTER     1162
 #define IDS_WHY_NOLETTERS      1163
 #define IDS_STATUS_BROKERFAIL  1164

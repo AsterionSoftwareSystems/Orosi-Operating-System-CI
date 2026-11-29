@@ -179,6 +179,8 @@ HRESULT EnumerateTarget(const DiskIdentity &id, Snapshot &out);
 #define ORO_E_NOT_CONFIRMED MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0201)
 /* Refused: the volume has a protected role (boot, system, page file, recovery, unknown) */
 #define ORO_E_PROTECTED     MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0202)
+/* A letter change failed and the old letter could not be put back: the volume has none */
+#define ORO_E_LETTER_LOST   MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0203)
 
 /* A volume as the client saw it */
 struct VolumeTarget
@@ -193,6 +195,10 @@ struct VolumeTarget
 HRESULT SetLabel(const VolumeTarget &target, const std::wstring &label);
 HRESULT AssignLetter(const VolumeTarget &target, wchar_t letter);   /* refused on protected volumes */
 HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused on protected volumes */
+/* Validates the new letter and the volume before removing the old one; puts the old letter
+   back if the new one fails (ORO_E_LETTER_LOST if that fails too); never undoes after
+   ORO_E_NOT_CONFIRMED */
+HRESULT ChangeLetter(const VolumeTarget &target, wchar_t oldLetter, wchar_t newLetter);
 
 /* Disk-level protection: a protected PartKind (ESP, MSR, recovery) or a volume with a
    protected role anywhere on the disk, including volumes that only extend onto it */

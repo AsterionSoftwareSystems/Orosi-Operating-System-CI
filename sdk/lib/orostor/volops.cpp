@@ -117,6 +117,44 @@ HRESULT AssignLetter(const VolumeTarget &t, wchar_t letter)
     return S_OK;
 }
 
+/* Everything is validated before the old letter goes (Dwight S1). If the new letter then
+   fails, the old one is put back; after ORO_E_NOT_CONFIRMED nothing is undone (S2): the
+   caller re-reads and shows what is mounted. */
+HRESULT ChangeLetter(const VolumeTarget &t, wchar_t oldLetter, wchar_t newLetter)
+{
+    oldLetter = (wchar_t)towupper(oldLetter);
+    newLetter = (wchar_t)towupper(newLetter);
+    if (oldLetter < L'A' || oldLetter > L'Z' || newLetter < L'A' || newLetter > L'Z' || oldLetter == newLetter)
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE);
+
+    Snapshot snap;
+    const Volume *v;
+    HRESULT hr = Locate(t, snap, v);
+    if (FAILED(hr))
+        return hr;
+    if (v->Roles & ProtectedRoles)
+        return ORO_E_PROTECTED;
+    if (!HasLetter(*v, oldLetter))
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE);
+    WCHAR dos[3] = { newLetter, L':', 0 }, target[MAX_PATH];
+    if ((GetLogicalDrives() & (1u << (newLetter - L'A'))) || QueryDosDeviceW(dos, target, ARRAYSIZE(target)))
+        return HRESULT_FROM_WIN32(ERROR_ALREADY_ASSIGNED);
+
+    std::wstring oldRoot = Root(oldLetter), newRoot = Root(newLetter);
+    if (!DeleteVolumeMountPointW(oldRoot.c_str()))
+        return HRESULT_FROM_WIN32(GetLastError());
+    if (!SetVolumeMountPointW(newRoot.c_str(), v->GuidPath.c_str()))
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+        return SetVolumeMountPointW(oldRoot.c_str(), v->GuidPath.c_str()) ? hr : ORO_E_LETTER_LOST;
+    }
+
+    WCHAR now[64];
+    if (!GetVolumeNameForVolumeMountPointW(newRoot.c_str(), now, ARRAYSIZE(now)) || _wcsicmp(now, v->GuidPath.c_str()) != 0)
+        return ORO_E_NOT_CONFIRMED;
+    return S_OK;
+}
+
 HRESULT RemoveLetter(const VolumeTarget &t, wchar_t letter)
 {
     letter = (wchar_t)towupper(letter);

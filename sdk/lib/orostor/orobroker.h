@@ -46,6 +46,7 @@ enum Verb : ULONG
     VerbSetLabel = 10,      /* non-destructive changes: no confirmation window (ARCH 3.4) */
     VerbAssignLetter = 11,
     VerbRemoveLetter = 12,
+    VerbChangeLetter = 13,  /* Letter = old, Label[0] = new */
 };
 
 #pragma pack(push, 8)
@@ -155,6 +156,7 @@ public:
     HRESULT SetLabel(const VolumeTarget &target, const std::wstring &label);
     HRESULT AssignLetter(const VolumeTarget &target, wchar_t letter);
     HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);
+    HRESULT ChangeLetter(const VolumeTarget &target, wchar_t oldLetter, wchar_t newLetter);
 
     /* Raw message exchange; exposed for protocol tests */
     HRESULT Call(const void *request, DWORD requestSize, void *reply, DWORD replySize);

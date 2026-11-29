@@ -155,6 +155,8 @@ static void TestSession(void)
                     ok_hex(c.RemoveLetter(boot, letter), ORO_E_PROTECTED);
                 ok_hex(c.SetLabel(boot, std::wstring(40, L'x')), HRESULT_FROM_WIN32(ERROR_LABEL_TOO_LONG));
                 ok_hex(orostor::AssignLetter(boot, L'Q'), ORO_E_PROTECTED);
+                ok_hex(c.ChangeLetter(boot, letter ? letter : L'C', L'Q'), ORO_E_PROTECTED);
+                ok_hex(c.ChangeLetter(boot, L'Q', L'Q'), HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE));
 
                 VolumeTarget stale = boot;
                 stale.Offset += 4096;

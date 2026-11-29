@@ -565,9 +565,107 @@ static DWORD CALLBACK Test_InvokeIdList(LPVOID)
     return 0;
 }
 
+/* The Run As prompt of the "runas" verb (an in-process dialog on ReactOS; on Windows the consent
+   UI lives in another process, so this runs on ReactOS only): the first "Run As" dialog of this
+   process is cancelled from a second thread. */
+static DWORD WINAPI CancelRunAsThread(LPVOID param)
+{
+    struct Finder
+    {
+        static BOOL CALLBACK Enum(HWND hwnd, LPARAM lp)
+        {
+            DWORD pid = 0;
+            WCHAR cls[16], title[32];
+            GetWindowThreadProcessId(hwnd, &pid);
+            if (pid != GetCurrentProcessId() || !IsWindowVisible(hwnd) ||
+                !GetClassNameW(hwnd, cls, _countof(cls)) || lstrcmpW(cls, L"#32770") != 0 ||
+                !GetWindowTextW(hwnd, title, _countof(title)) || lstrcmpW(title, L"Run As") != 0)
+                return TRUE;
+            *(HWND *)lp = hwnd;
+            return FALSE;
+        }
+    };
+    HWND *phwnd = (HWND *)param;
+    for (UINT waited = 0; waited < 15000 && !*phwnd; waited += 100)
+    {
+        Sleep(100);
+        EnumWindows(Finder::Enum, (LPARAM)phwnd);
+    }
+    if (*phwnd)
+        PostMessageW(*phwnd, WM_COMMAND, IDCANCEL, 0);
+    return 0;
+}
+
+static BOOL IsStandardUserToken(void)
+{
+    HANDLE hToken;
+    TOKEN_ELEVATION_TYPE type = TokenElevationTypeDefault;
+    TOKEN_ELEVATION elevation = { 0 };
+    DWORD cb;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+        return FALSE;
+    GetTokenInformation(hToken, TokenElevationType, &type, sizeof(type), &cb);
+    GetTokenInformation(hToken, TokenElevation, &elevation, sizeof(elevation), &cb);
+    CloseHandle(hToken);
+    /* a limited administrator is served by the elevation broker (another process); an
+       elevated token gets no prompt at all */
+    return type == TokenElevationTypeDefault && !elevation.TokenIsElevated;
+}
+
+static DWORD CALLBACK Test_RunAsCancel(LPVOID)
+{
+    if (!IsReactOS())
+    {
+        skip("runas prompt is not an in-process dialog here\n");
+        return 0;
+    }
+    if (!IsStandardUserToken())
+    {
+        skip("runas shows no Run As dialog for this token\n");
+        return 0;
+    }
+    WCHAR cmd[MAX_PATH];
+    GetSystemDirectoryW(cmd, _countof(cmd));
+    StringCchCatW(cmd, _countof(cmd), L"\\cmd.exe");
+
+    HWND hwndRunAs = NULL;
+    HANDLE hThread = CreateThread(NULL, 0, CancelRunAsThread, &hwndRunAs, 0, NULL);
+    SHELLEXECUTEINFOW sei;
+    Reset(sei, SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI);
+    sei.lpVerb = L"runas";
+    sei.lpFile = cmd;
+    sei.nShow = SW_HIDE;
+    sei.hProcess = (HANDLE)(ULONG_PTR)0xBAD;
+    SetLastError(0xdeadbeef);
+    BOOL ret = ShellExecuteExW(&sei);
+    DWORD err = GetLastError();
+    if (hThread)
+    {
+        WaitForSingleObject(hThread, 5000);
+        CloseHandle(hThread);
+    }
+    if (!hwndRunAs)
+    {
+        skip("no Run As dialog appeared\n");
+        if (ret && sei.hProcess && sei.hProcess != (HANDLE)(ULONG_PTR)0xBAD)
+        {
+            TerminateProcess(sei.hProcess, 0);
+            CloseHandle(sei.hProcess);
+        }
+        return 0;
+    }
+    /* Win11: a dismissed prompt fails the call with ERROR_CANCELLED, SE_ERR_ACCESSDENIED and no process */
+    ok(!ret, "a cancelled Run As returned success\n");
+    ok_long(err, ERROR_CANCELLED);
+    ok(sei.hProcess == NULL, "hProcess %p after a cancelled Run As\n", sei.hProcess);
+    ok_long((LONG)(LONG_PTR)sei.hInstApp, SE_ERR_ACCESSDENIED);
+    return 0;
+}
+
 START_TEST(ShellExecuteEx)
 {
     RunTest(Test_InvokeIdList);
+    RunTest(Test_RunAsCancel);
 
     // FIXME: These tests are broken (silent skip for now)
     if (!lstrcmpiW(L"", L""))

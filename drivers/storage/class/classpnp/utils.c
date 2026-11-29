@@ -1508,17 +1508,6 @@ ClasspCalculateLogicalSectorSize (
             }
             while (logicalSectorSize & (logicalSectorSize-1));
         }
-
-        //
-        //  The transfer path splits requests on page boundaries and relies on
-        //  PAGE_SIZE being a multiple of the sector size, which holds for the
-        //  512 to 4096 byte sectors supported. A larger value is a port driver
-        //  answering READ CAPACITY with garbage; do not carry it into the geometry.
-        //
-        if (logicalSectorSize > PAGE_SIZE) {
-            TracePrint((TRACE_LEVEL_ERROR, TRACE_FLAG_INIT, "FDO %ph reports unsupported sector size 0x%x, using 512.", Fdo, logicalSectorSize));
-            logicalSectorSize = 512;
-        }
     }
 
     return logicalSectorSize;
@@ -1533,10 +1522,23 @@ InterpretReadCapacity16Data (
     NTSTATUS status = STATUS_SUCCESS;
     USHORT   lowestAlignedBlock;
     USHORT   logicalBlocksPerPhysicalBlock;
+    ULONG    bytesPerLogicalSector;
     PCLASS_READ_CAPACITY16_DATA cachedData = &(FdoExtension->FunctionSupportInfo->ReadCapacity16Data);
 
     // use Logical Sector Size from DiskGeometry to avoid duplicated calculation.
-    FdoExtension->FunctionSupportInfo->ReadCapacity16Data.BytesPerLogicalSector = ClasspCalculateLogicalSectorSize(FdoExtension->DeviceObject, ReadCapacity16Data->BytesPerBlock);
+    bytesPerLogicalSector = ClasspCalculateLogicalSectorSize(FdoExtension->DeviceObject, ReadCapacity16Data->BytesPerBlock);
+
+    //
+    // A block size above PAGE_SIZE cannot be addressed by the transfer path
+    // (ServiceTransferRequest asserts PAGE_SIZE % BytesPerSector == 0). Refuse it
+    // rather than carry it: the caller records the failure in CommandStatus.
+    //
+    if (bytesPerLogicalSector > PAGE_SIZE) {
+        TracePrint((TRACE_LEVEL_ERROR, TRACE_FLAG_INIT, "InterpretReadCapacity16Data: FDO %p reports unsupported block size 0x%x.", FdoExtension->DeviceObject, bytesPerLogicalSector));
+        return STATUS_NOT_SUPPORTED;
+    }
+
+    FdoExtension->FunctionSupportInfo->ReadCapacity16Data.BytesPerLogicalSector = bytesPerLogicalSector;
 
     // FdoExtension->DiskGeometry.BytesPerSector might be 0 for class drivers that don't get READ CAPACITY info yet.
     NT_ASSERT( (FdoExtension->DiskGeometry.BytesPerSector == 0) ||

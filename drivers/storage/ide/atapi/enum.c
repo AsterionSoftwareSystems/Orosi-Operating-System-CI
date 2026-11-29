@@ -256,10 +256,12 @@ AtaDeviceSetAddressingMode(
         (DevExt->Device.SectorSize > ATA_MAX_SECTOR_SIZE) ||
         (DevExt->Device.SectorSize & (DevExt->Device.SectorSize - 1)))
     {
-        ERR("Unsupported logical sector size %lu reported by IDENTIFY, using %u\n",
-            DevExt->Device.SectorSize,
-            ATA_MIN_SECTOR_SIZE);
+        ERR("Unsupported logical sector size %lu reported by IDENTIFY, no usable media\n",
+            DevExt->Device.SectorSize);
+
+        /* The device's LBAs are in its own blocks: keep it for pass-through, without media (as for an unknown geometry) */
         DevExt->Device.SectorSize = ATA_MIN_SECTOR_SIZE;
+        DevExt->Device.TotalSectors = 1;
     }
 
     INFO("Total sectors %I64u of size %lu, CHS %u:%u:%u\n",

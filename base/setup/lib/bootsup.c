@@ -245,9 +245,81 @@ typedef struct _ENUM_REACTOS_ENTRIES_DATA
     ULONG i;
     BOOLEAN UseExistingEntry;
     PCWSTR ArcPath;
+    PCWSTR SystemPartitionRoot; /* NT path of the partition that holds the loader file */
     WCHAR SectionName[80];
     WCHAR OsName[80];
 } ENUM_REACTOS_ENTRIES_DATA, *PENUM_REACTOS_ENTRIES_DATA;
+
+/*
+ * Resolves the SystemPath of a boot entry to an NT path the way FreeLdr reads it
+ * (see LoadAndBootWindows): a path without ')' is relative to the system partition,
+ * "partition(n)..." lies on the system partition's disk, anything else is a full ARC
+ * path. Surrounding quotes and trailing separators are dropped. Returns FALSE when
+ * the path cannot be resolved here; the caller then compares the paths as written.
+ */
+static BOOLEAN
+ResolveSystemPathToNtPath(
+    IN PCWSTR SystemPath,
+    IN PCWSTR SystemPartitionRoot,
+    OUT PWSTR NtPath,
+    IN SIZE_T cchNtPath)
+{
+    NTSTATUS Status;
+    UNICODE_STRING NtPathStr;
+    WCHAR Path[MAX_PATH];
+    WCHAR PartitionName[32];
+    SIZE_T Length;
+    PCWSTR Cut;
+    PWSTR End;
+    ULONG Partition;
+
+    /* Drop the quotes an entry may carry */
+    Length = wcslen(SystemPath);
+    if (Length >= 2 && SystemPath[0] == L'"' && SystemPath[Length - 1] == L'"')
+    {
+        SystemPath++;
+        Length -= 2;
+    }
+    if (Length == 0 || Length >= ARRAYSIZE(Path))
+        return FALSE;
+    RtlCopyMemory(Path, SystemPath, Length * sizeof(WCHAR));
+    Path[Length] = UNICODE_NULL;
+
+    if (wcsrchr(Path, L')') == NULL)
+    {
+        /* Relative to the system partition */
+        Status = CombinePaths(NtPath, cchNtPath, 2, SystemPartitionRoot, Path);
+    }
+    else if (_wcsnicmp(Path, L"partition(", 10) == 0)
+    {
+        /* On the system partition's disk: its partition component is replaced */
+        Partition = wcstoul(Path + 10, &End, 10);
+        Cut = wcsstr(SystemPartitionRoot, L"\\Partition");
+        if (End == Path + 10 || *End != L')' || !Cut)
+            return FALSE;
+        Status = RtlStringCchCopyNW(NtPath, cchNtPath, SystemPartitionRoot, Cut - SystemPartitionRoot);
+        if (NT_SUCCESS(Status))
+            Status = RtlStringCchPrintfW(PartitionName, ARRAYSIZE(PartitionName), L"\\Partition%lu", Partition);
+        if (NT_SUCCESS(Status))
+            Status = ConcatPaths(NtPath, cchNtPath, 2, PartitionName, End + 1);
+    }
+    else
+    {
+        /* A full ARC path, resolved through its \ArcName link */
+        RtlInitEmptyUnicodeString(&NtPathStr, NtPath, (USHORT)(cchNtPath * sizeof(WCHAR)));
+        if (!ArcPathToNtPath(&NtPathStr, Path, NULL))
+            return FALSE;
+        Status = STATUS_SUCCESS;
+    }
+    if (!NT_SUCCESS(Status))
+        return FALSE;
+
+    /* Trailing separators do not make another path */
+    Length = wcslen(NtPath);
+    while (Length > 1 && NtPath[Length - 1] == OBJ_NAME_PATH_SEPARATOR)
+        NtPath[--Length] = UNICODE_NULL;
+    return TRUE;
+}
 
 // PENUM_BOOT_ENTRIES_ROUTINE
 static NTSTATUS
@@ -261,6 +333,7 @@ EnumerateReactOSEntries(
     PENUM_REACTOS_ENTRIES_DATA Data = (PENUM_REACTOS_ENTRIES_DATA)Parameter;
     PNTOS_OPTIONS Options = (PNTOS_OPTIONS)&BootEntry->OsOptions;
     WCHAR SystemPath[MAX_PATH];
+    WCHAR EntryPath[MAX_PATH];
 
     /* We have a boot entry */
 
@@ -289,7 +362,24 @@ EnumerateReactOSEntries(
         goto SkipThisEntry;
     }
 
-    if (_wcsicmp(Options->OsLoadPath, Data->ArcPath) != 0)
+    /*
+     * Compare the two paths in NT form, as FreeLdr resolves them: the installed
+     * entry may be relative to the system partition ("partition(2)\Windows")
+     * while ours is a full ARC path. Paths that cannot be resolved here are
+     * compared as written.
+     */
+    if (ResolveSystemPathToNtPath(Options->OsLoadPath, Data->SystemPartitionRoot,
+                                  EntryPath, ARRAYSIZE(EntryPath)) &&
+        ResolveSystemPathToNtPath(Data->ArcPath, Data->SystemPartitionRoot,
+                                  SystemPath, ARRAYSIZE(SystemPath)))
+    {
+        if (_wcsicmp(EntryPath, SystemPath) != 0)
+        {
+            /* A ReactOS entry for another installation */
+            goto SkipThisEntry;
+        }
+    }
+    else if (_wcsicmp(Options->OsLoadPath, Data->ArcPath) != 0)
     {
         /* Not found, retry with a quoted path */
         Status = RtlStringCchPrintfW(SystemPath, ARRAYSIZE(SystemPath), L"\"%s\"", Data->ArcPath);
@@ -353,6 +443,7 @@ UpdateFreeLoaderIni(
     Data.UseExistingEntry = TRUE;
     Data.i = 1;
     Data.ArcPath = ArcPath;
+    Data.SystemPartitionRoot = IniPath;
     RtlStringCchCopyW(Data.SectionName, ARRAYSIZE(Data.SectionName), L"ReactOS");
     RtlStringCchCopyW(Data.OsName, ARRAYSIZE(Data.OsName), L"\"Orosi\"");
 
@@ -415,6 +506,7 @@ UpdateBootIni(
     Data.UseExistingEntry = TRUE;
     // Data.i = 1;
     Data.ArcPath = EntryName;
+    Data.SystemPartitionRoot = IniPath;
     // RtlStringCchCopyW(Data.SectionName, ARRAYSIZE(Data.SectionName), L"ReactOS");
     RtlStringCchCopyW(Data.OsName, ARRAYSIZE(Data.OsName), L"\"Orosi\"");
 

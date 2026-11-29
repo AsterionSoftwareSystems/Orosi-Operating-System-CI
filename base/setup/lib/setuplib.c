@@ -647,6 +647,53 @@ LoadSetupInf(
     return ERROR_SUCCESS;
 }
 
+/* Whether Setup can look into the partition and finds a FreeLoader store at its root */
+static BOOLEAN
+HoldsBootLoaderStore(
+    _In_ PPARTENTRY PartEntry)
+{
+    if (!PartEntry->IsPartitioned || !PartEntry->Volume ||
+        PartEntry->Volume->FormatState != Formatted)
+    {
+        return FALSE;
+    }
+    return DoesFileExist_2(PartEntry->DeviceName, L"freeldr.ini");
+}
+
+/**
+ * @brief
+ * Find the system partition an installed copy already boots from:
+ * the active partition of its disk when that one holds its freeldr.ini,
+ * otherwise the install partition itself when it does.
+ *
+ * @return
+ * The partition, or NULL when the installed copy has no boot store
+ * Setup can recognize; the caller then chooses one as for a new install.
+ **/
+PPARTENTRY
+NTAPI
+FindInstalledSystemPartition(
+    _In_ PPARTENTRY InstallPartition)
+{
+    PDISKENTRY DiskEntry = InstallPartition->DiskEntry;
+    PLIST_ENTRY Entry;
+    PPARTENTRY PartEntry;
+
+    for (Entry = DiskEntry->PrimaryPartListHead.Flink;
+         Entry != &DiskEntry->PrimaryPartListHead;
+         Entry = Entry->Flink)
+    {
+        PartEntry = CONTAINING_RECORD(Entry, PARTENTRY, ListEntry);
+        if (IsPartitionActive(PartEntry) && HoldsBootLoaderStore(PartEntry))
+            return PartEntry;
+    }
+
+    if (HoldsBootLoaderStore(InstallPartition))
+        return InstallPartition;
+
+    return NULL;
+}
+
 /**
  * @brief   Find or set the active system partition.
  **/

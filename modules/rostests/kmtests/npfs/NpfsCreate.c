@@ -99,10 +99,45 @@ TestCreateNamedPipe(VOID)
     }
 }
 
+/* FILE_PIPE_REJECT_REMOTE_CLIENTS is a valid type bit; a local client still connects; other bits are refused */
 static
 VOID
 TestCreate(VOID)
 {
+    NTSTATUS Status;
+    HANDLE ServerHandle, ClientHandle;
+
+    ServerHandle = INVALID_HANDLE_VALUE;
+    Status = NpCreatePipe(&ServerHandle,
+                          DEVICE_NAMED_PIPE L"\\KmtestNpfsRejectRemote",
+                          BYTE_STREAM, QUEUE, BYTE_STREAM | FILE_PIPE_REJECT_REMOTE_CLIENTS, DUPLEX,
+                          1,
+                          4096,
+                          4096);
+    ok_eq_hex(Status, STATUS_SUCCESS);
+    ok(ServerHandle != NULL && ServerHandle != INVALID_HANDLE_VALUE, "ServerHandle = %p\n", ServerHandle);
+    if (NT_SUCCESS(Status))
+    {
+        ClientHandle = INVALID_HANDLE_VALUE;
+        Status = NpOpenPipe(&ClientHandle,
+                            DEVICE_NAMED_PIPE L"\\KmtestNpfsRejectRemote",
+                            FILE_PIPE_FULL_DUPLEX);
+        ok_eq_hex(Status, STATUS_SUCCESS);
+        if (ClientHandle != NULL && ClientHandle != INVALID_HANDLE_VALUE)
+            ObCloseHandle(ClientHandle, KernelMode);
+        ObCloseHandle(ServerHandle, KernelMode);
+    }
+
+    ServerHandle = INVALID_HANDLE_VALUE;
+    Status = NpCreatePipe(&ServerHandle,
+                          DEVICE_NAMED_PIPE L"\\KmtestNpfsRejectRemote",
+                          BYTE_STREAM, QUEUE, FILE_PIPE_TYPE_VALID_MASK + 1, DUPLEX,
+                          1,
+                          4096,
+                          4096);
+    ok_eq_hex(Status, STATUS_INVALID_PARAMETER);
+    if (ServerHandle != NULL && ServerHandle != INVALID_HANDLE_VALUE)
+        ObCloseHandle(ServerHandle, KernelMode);
 }
 
 static KSTART_ROUTINE RunTest;

@@ -764,17 +764,40 @@ static HRESULT MountVolumes(const Snapshot &snap, const std::vector<size_t> &vol
     for (size_t i : vols)
     {
         const std::wstring &guid = snap.Volumes[i].GuidPath;
-        std::vector<std::wstring> want = Recorded(guid);
+        std::vector<std::wstring> want = Recorded(guid), missed;
         bool any = false, hadLetter = false, gotLetter = false;
         DWORD err = ERROR_NO_MORE_ITEMS;
+
+        /* an Unmount that took the volume offline (Win11, mountvol /p): back online before it gets
+           paths, so a letter never points at an offline volume (Dwight step-7 S1) */
+        std::wstring dev = guid;
+        if (!dev.empty() && dev[dev.size() - 1] == L'\\')
+            dev.erase(dev.size() - 1);
+        Handle vol(CreateFileW(dev.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                               OPEN_EXISTING, 0, NULL));
+        if (vol.Valid())
+        {
+            DWORD returned;
+            DeviceIoControl(vol.Get(), IOCTL_VOLUME_ONLINE, NULL, 0, NULL, 0, &returned, NULL);
+        }
+        vol.Close();
+
         for (const std::wstring &m : want)
         {
             bool letter = IsLetter(m);
+            Handle dir;
             if (letter)
             {
                 hadLetter = true;
                 if (!LetterFree((wchar_t)towupper(m[0])))
                     continue;   /* taken since: the next free letter below */
+            }
+            /* a recorded folder may have become a junction since the Unmount: the same check as
+               Add, held across the mount (Dwight step-7 MUST K); a failing one is kept, not followed */
+            else if (FAILED(OpenFolder(NormalPath(m), guid, dir)))
+            {
+                missed.push_back(m);
+                continue;
             }
             if (SetVolumeMountPointW(m.c_str(), guid.c_str()))
             {
@@ -782,7 +805,11 @@ static HRESULT MountVolumes(const Snapshot &snap, const std::vector<size_t> &vol
                 gotLetter = gotLetter || letter;
             }
             else
+            {
                 err = GetLastError();
+                if (!letter)
+                    missed.push_back(m);
+            }
         }
         /* no record, or the recorded letter is gone: the next free letter */
         if (!any || (hadLetter && !gotLetter))
@@ -800,7 +827,15 @@ static HRESULT MountVolumes(const Snapshot &snap, const std::vector<size_t> &vol
                 result = any ? ORO_E_NOT_CONFIRMED : HRESULT_FROM_WIN32(err);
             continue;
         }
-        Forget(guid);
+        /* folders that did not come back stay recorded and are reported (Dwight step-7 S2) */
+        if (missed.empty())
+            Forget(guid);
+        else
+        {
+            Record(guid, missed);
+            if (SUCCEEDED(result))
+                result = ORO_E_PARTIAL_RESTORE;
+        }
     }
     return result;
 }

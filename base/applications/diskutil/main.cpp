@@ -342,6 +342,8 @@ static std::wstring OpError(HRESULT hr)
         return Res(IDS_ERR_FOLDER);
     if (hr == ORO_E_HAS_LETTER)
         return Res(IDS_ERR_HASLETTER);
+    if (hr == ORO_E_PARTIAL_RESTORE)
+        return Res(IDS_ERR_PARTIALRESTORE);
     if (hr == ORO_E_VETOED)
         return Res(IDS_ERR_VETOED);
     if (hr == HRESULT_FROM_WIN32(ERROR_ALREADY_ASSIGNED))

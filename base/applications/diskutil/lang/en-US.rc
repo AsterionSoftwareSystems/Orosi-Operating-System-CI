@@ -294,6 +294,7 @@ BEGIN
     IDS_ELEV_CANCELLED     "Administrator approval was cancelled or did not succeed, so nothing was changed. An administrator account without a password usually cannot approve."
     IDS_ELEV_BLANK         "Administrator approval failed: that account could not log on. Accounts without a password cannot approve elevation; use one with a password."
     IDS_ELEV_FAILED        "Administrator approval failed (0x%08X): %s"
+    IDS_ERR_PARTIALRESTORE "Mounted; some folder paths were not restored (changed, a junction, or no longer empty): add them again with Change Drive Letter and Paths"
     IDS_ERR_HASLETTER      "Not done: the volume already has a drive letter; use Change to give it another"
     IDS_BUS_BASE + 0      "Unknown"
     IDS_BUS_BASE + 1      "SCSI"

@@ -366,7 +366,8 @@
 #define IDS_ELEV_CANCELLED     1289
 #define IDS_ELEV_BLANK         1290
 #define IDS_ELEV_FAILED        1291
-#define IDS_ERR_HASLETTER      1292
+#define IDS_ERR_PARTIALRESTORE 1292
+#define IDS_ERR_HASLETTER      1293
 
 #define IDS_BUS_BASE           1500
 #define IDS_BUS_COUNT          21

@@ -320,6 +320,8 @@ STRINGTABLE
 BEGIN
     IDS_ERROR_MSG_NO_SCRIPT "Erro ao abrir o script: %s\n"
     IDS_ERROR_MSG_BAD_ARG "Erro ao processar o argumento: %s\n"
+    IDS_ERROR_NOT_SUPPORTED "\nVirtual Disk Service error:\nThe operation is not supported by the object.\n\n"
+    IDS_ERROR_ENCOUNTERED "\nDiskPart has encountered an error: %s\nSee the System Event Log for more information.\n\n"
     IDS_ERROR_INVALID_ARGS "Argumento inválido\n"
     IDS_ERROR_NO_MEDIUM "No medium in device.\n"
 END

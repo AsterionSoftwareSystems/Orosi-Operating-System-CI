@@ -22,11 +22,12 @@ UniqueIdDisk(
     PWSTR pszSuffix, pszId = NULL;
     INT i;
     ULONG ulValue;
+    NTSTATUS Status;
 
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (argc == 2)
@@ -46,17 +47,7 @@ UniqueIdDisk(
     if (argc != 3)
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
-    }
-
-    for (i = 1; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            DPRINT("NOERR\n");
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-        }
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -67,14 +58,10 @@ UniqueIdDisk(
             DPRINT("ID : %s\n", pszSuffix);
             pszId = pszSuffix;
         }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
-        }
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -83,12 +70,14 @@ UniqueIdDisk(
         if (!StringToGUID(&CurrentDisk->LayoutBuffer->Gpt.DiskId, pszId))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         CurrentDisk->Dirty = TRUE;
         UpdateGptDiskLayout(CurrentDisk, FALSE);
-        WriteGptPartitions(CurrentDisk);
+        Status = WriteGptPartitions(CurrentDisk);
+        if (!NT_SUCCESS(Status))
+            return ReportNtError(Status);
     }
     else if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)
     {
@@ -97,25 +86,28 @@ UniqueIdDisk(
             (IsHexString(pszId) == FALSE))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         ulValue = wcstoul(pszId, NULL, 16);
         if ((ulValue == 0) && (errno == ERANGE))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         DPRINT("New Signature: 0x%08lx\n", ulValue);
         CurrentDisk->LayoutBuffer->Mbr.Signature = ulValue;
         CurrentDisk->Dirty = TRUE;
         UpdateMbrDiskLayout(CurrentDisk);
-        WriteMbrPartitions(CurrentDisk);
+        Status = WriteMbrPartitions(CurrentDisk);
+        if (!NT_SUCCESS(Status))
+            return ReportNtError(Status);
     }
     else
     {
         ConResPuts(StdOut, IDS_UNIQUID_DISK_INVALID_STYLE);
+        return EXIT_CMD_ARG;
     }
 
     return EXIT_SUCCESS;

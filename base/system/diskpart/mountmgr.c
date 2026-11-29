@@ -43,7 +43,7 @@ OpenMountManager(
 }
 
 
-BOOL
+NTSTATUS
 GetAutomountState(
     _Out_ PBOOL State)
 {
@@ -58,7 +58,7 @@ GetAutomountState(
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("OpenMountManager() Status 0x%08lx\n", Status);
-        return FALSE;
+        return Status;
     }
 
     Status = NtDeviceIoControlFile(MountMgrHandle,
@@ -77,17 +77,17 @@ GetAutomountState(
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("NtDeviceIoControlFile() Status 0x%08lx\n", Status);
-        return FALSE;
+        return Status;
     }
 
     if (State)
         *State = (AutoMount.CurrentState == Enabled);
 
-    return TRUE;
+    return STATUS_SUCCESS;
 }
 
 
-BOOL
+NTSTATUS
 SetAutomountState(
     _In_ BOOL bEnable)
 {
@@ -102,7 +102,7 @@ SetAutomountState(
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("OpenMountManager() Status 0x%08lx\n", Status);
-        return TRUE;
+        return Status;
     }
 
     if (bEnable)
@@ -126,19 +126,13 @@ SetAutomountState(
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("NtDeviceIoControlFile() Status 0x%08lx\n", Status);
-        return TRUE;
+        return Status;
     }
 
-    if (AutoMount.NewState == Enabled)
-        ConResPuts(StdOut, IDS_AUTOMOUNT_ENABLED);
-    else
-        ConResPuts(StdOut, IDS_AUTOMOUNT_DISABLED);
-    ConPuts(StdOut, L"\n");
-
-    return TRUE;
+    return STATUS_SUCCESS;
 }
 
-BOOL
+NTSTATUS
 ScrubAutomount(VOID)
 {
     HANDLE MountMgrHandle;
@@ -151,7 +145,7 @@ ScrubAutomount(VOID)
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("OpenMountManager() Status 0x%08lx\n", Status);
-        return FALSE;
+        return Status;
     }
 
     Status = NtDeviceIoControlFile(MountMgrHandle,
@@ -170,10 +164,10 @@ ScrubAutomount(VOID)
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("NtDeviceIoControlFile() Status 0x%08lx\n", Status);
-        return FALSE;
+        return Status;
     }
 
-    return TRUE;
+    return STATUS_SUCCESS;
 }
 
 

@@ -97,19 +97,19 @@ ConvertGPT(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_GPT)
     {
         ConResPuts(StdOut, IDS_CONVERT_GPT_ALREADY);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (GetPrimaryPartitionCount(CurrentDisk) != 0)
     {
         ConResPuts(StdOut, IDS_CONVERT_GPT_NOT_EMPTY);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
 #if 0
@@ -117,7 +117,7 @@ ConvertGPT(
     if (CurrentDisk->SectorCount.QuadPart * CurrentDisk->BytesPerSector < 128ULL * 1024ULL * 1024ULL)
     {
         ConResPuts(StdOut, IDS_CONVERT_GPT_TOO_SMALL);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 #endif
 
@@ -129,7 +129,7 @@ ConvertGPT(
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("CreateDisk() failed!\n");
-        return EXIT_SUCCESS;
+        return ReportNtError(Status);
     }
 
     CurrentDisk->StartSector.QuadPart = AlignDown(CurrentDisk->LayoutBuffer->Gpt.StartingUsableOffset.QuadPart / CurrentDisk->BytesPerSector,
@@ -158,20 +158,20 @@ ConvertMBR(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if ((CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR) ||
         (CurrentDisk->PartitionStyle == PARTITION_STYLE_RAW))
     {
         ConResPuts(StdOut, IDS_CONVERT_MBR_ALREADY);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (GetPrimaryPartitionCount(CurrentDisk) != 0)
     {
         ConResPuts(StdOut, IDS_CONVERT_MBR_NOT_EMPTY);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     DiskInfo.PartitionStyle = PARTITION_STYLE_MBR;
@@ -181,7 +181,7 @@ ConvertMBR(
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("CreateDisk() failed!\n");
-        return EXIT_SUCCESS;
+        return ReportNtError(Status);
     }
 
     CurrentDisk->StartSector.QuadPart = (ULONGLONG)CurrentDisk->SectorAlignment;

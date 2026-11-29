@@ -26,25 +26,13 @@ remove_main(
     if (CurrentVolume == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_VOLUME);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentVolume->DriveLetter == UNICODE_NULL)
     {
         ConResPuts(StdOut, IDS_REMOVE_NO_LETTER);
-        return EXIT_SUCCESS;
-    }
-
-    for (i = 1; i < argc; i++)
-    {
-        if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr */
-            ConPuts(StdOut, L"The NOERR option is not supported yet!\n");
-#if 0
-            bNoErr = TRUE;
-#endif
-        }
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -59,7 +47,7 @@ remove_main(
             else
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS; 
+                return EXIT_CMD_ARG; 
             }
         }
         else if (HasPrefix(argv[i], L"mount=", &pszSuffix))
@@ -77,27 +65,23 @@ remove_main(
         {
             ConPuts(StdOut, L"The DISMOUNT option is not supported yet!\n");
         }
-        else if (_wcsicmp(argv[i], L"noerr") == 0)
-        {
-            /* noerr - Already handled above */
-        }
         else
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
     if (CurrentVolume->IsBoot || CurrentVolume->IsSystem)
     {
         ConResPuts(StdOut, IDS_ASSIGN_SYSTEM_VOLUME);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (nExclusive > 1)
     {
         ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     DPRINT("VolumeName: %S\n", CurrentVolume->VolumeName);
@@ -111,13 +95,13 @@ remove_main(
         if ((DriveLetter < L'C') || (DriveLetter > L'Z'))
         {
             ConResPuts(StdOut, IDS_ASSIGN_INVALID_LETTER);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
 
         if (DriveLetter != CurrentVolume->DriveLetter)
         {
             ConResPuts(StdOut, IDS_REMOVE_WRONG_LETTER);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
     else
@@ -129,7 +113,7 @@ remove_main(
     if (bResult == FALSE)
     {
         ConResPuts(StdOut, IDS_REMOVE_FAIL);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     CurrentVolume->DriveLetter = UNICODE_NULL;

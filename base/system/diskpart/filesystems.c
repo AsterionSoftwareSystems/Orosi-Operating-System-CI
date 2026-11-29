@@ -92,7 +92,7 @@ filesystems_main(
     if (CurrentVolume == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_VOLUME);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     ConPuts(StdOut, L"\n");

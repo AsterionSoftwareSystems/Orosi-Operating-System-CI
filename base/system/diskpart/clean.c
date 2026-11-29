@@ -49,6 +49,8 @@ clean_main(
     PPARTENTRY PartEntry;
     PVOLENTRY VolumeEntry;
     BOOL bAll = FALSE;
+    BOOL bDismount;
+    EXIT_CODE Result = EXIT_SUCCESS;
     PUCHAR SectorsBuffer = NULL;
     ULONG LayoutBufferSize, Size;
     INT i;
@@ -65,14 +67,14 @@ clean_main(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_SELECT_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     /* Do not allow to clean the disk holding the system or boot volume */
     if (IsSystemOrBootDisk(CurrentDisk))
     {
         ConResPuts(StdOut, IDS_CLEAN_SYSTEM);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -108,9 +110,13 @@ clean_main(
         Entry = RemoveHeadList(&CurrentDisk->PrimaryPartListHead);
         PartEntry = CONTAINING_RECORD(Entry, PARTENTRY, ListEntry);
 
-        /* Dismount the primary partition */
-        if ((PartEntry->Mbr.PartitionType != 0) &&
-            (IsContainerPartition(PartEntry->Mbr.PartitionType) == FALSE))
+        /* Dismount the primary partition; on GPT the MBR type byte is only the union alias of the type GUID */
+        if (CurrentDisk->PartitionStyle == PARTITION_STYLE_GPT)
+            bDismount = PartEntry->IsPartitioned;
+        else
+            bDismount = (PartEntry->Mbr.PartitionType != 0) &&
+                        (IsContainerPartition(PartEntry->Mbr.PartitionType) == FALSE);
+        if (bDismount)
         {
             DismountVolume(PartEntry);
             VolumeEntry = GetVolumeFromPartition(PartEntry);
@@ -141,7 +147,7 @@ clean_main(
     if (CurrentDisk->LayoutBuffer == NULL)
     {
         DPRINT1("Failed to allocate the disk layout buffer!\n");
-        return EXIT_SUCCESS;
+        return ReportNtError(STATUS_INSUFFICIENT_RESOURCES);
     }
 
     CurrentDisk->LayoutBuffer->PartitionStyle = PARTITION_STYLE_RAW;
@@ -153,6 +159,7 @@ clean_main(
     if (SectorsBuffer == NULL)
     {
         DPRINT1("Failed to allocate the sectors buffer!\n");
+        Result = ReportNtError(STATUS_INSUFFICIENT_RESOURCES);
         goto done;
     }
 
@@ -179,6 +186,7 @@ clean_main(
     {
         DPRINT1("Failed to open the disk! (Status 0x%08lx)\n", Status);
         ConResPuts(StdOut, IDS_CLEAN_FAIL);
+        Result = EXIT_SERVICE;
         goto done;
     }
 
@@ -202,6 +210,7 @@ clean_main(
             {
                 DPRINT1("Failed to write MB! (Status 0x%08lx)\n", Status);
                 ConResPuts(StdOut, IDS_CLEAN_FAIL);
+                Result = EXIT_SERVICE;
                 goto done;
             }
         }
@@ -223,6 +232,7 @@ clean_main(
             {
                 DPRINT1("Failed to write the last part! (Status 0x%08lx)\n", Status);
                 ConResPuts(StdOut, IDS_CLEAN_FAIL);
+                Result = EXIT_SERVICE;
                 goto done;
             }
         }
@@ -244,6 +254,7 @@ clean_main(
         {
             DPRINT1("Failed to write the first MB! (Status 0x%08lx)\n", Status);
             ConResPuts(StdOut, IDS_CLEAN_FAIL);
+            Result = EXIT_SERVICE;
             goto done;
         }
 
@@ -262,6 +273,7 @@ clean_main(
         {
             DPRINT1("Failed to write the last MB! (Status 0x%08lx)\n", Status);
             ConResPuts(StdOut, IDS_CLEAN_FAIL);
+            Result = EXIT_SERVICE;
             goto done;
         }
     }
@@ -280,6 +292,7 @@ clean_main(
     {
         DPRINT1("Failed to delete the drive layout! (Status 0x%08lx)\n", Status);
         ConResPuts(StdOut, IDS_CLEAN_FAIL);
+        Result = EXIT_SERVICE;
         goto done;
     }
 
@@ -292,5 +305,5 @@ done:
     if (SectorsBuffer != NULL)
         RtlFreeHeap(RtlGetProcessHeap(), 0, SectorsBuffer);
 
-    return EXIT_SUCCESS;
+    return Result;
 }

@@ -204,7 +204,7 @@ ListPartition(
     if (CurrentDisk == NULL)
     {
         ConResPuts(StdOut, IDS_LIST_PARTITION_NO_DISK);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     if (CurrentDisk->PartitionStyle == PARTITION_STYLE_MBR)
@@ -445,6 +445,6 @@ ListVirtualDisk(
     _In_ INT argc,
     _In_ PWSTR *argv)
 {
-    ConPuts(StdOut, L"The LIST VDISK command is not implemented yet!\n");
-    return EXIT_SUCCESS;
+    /* Not implemented yet: report the VDS error instead of a fake success */
+    return ReportNotSupported();
 }

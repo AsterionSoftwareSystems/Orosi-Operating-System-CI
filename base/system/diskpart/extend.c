@@ -72,7 +72,7 @@ extend_main(
     if (CurrentVolume == NULL)
     {
         ConResPuts(StdOut, IDS_SHRINK_NO_VOLUME);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     for (i = 1; i < argc; i++)
@@ -82,7 +82,7 @@ extend_main(
             if (!IsDecString(pszSuffix))
             {
                 ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-                return EXIT_SUCCESS;
+                return EXIT_CMD_ARG;
             }
             ullSize = _wcstoui64(pszSuffix, NULL, 10);
             bSize = TRUE;
@@ -91,11 +91,10 @@ extend_main(
         {
             bFileSystem = TRUE;
         }
-        else if (!HasPrefix(argv[i], L"disk=", NULL) &&
-                 _wcsicmp(argv[i], L"noerr") != 0)
+        else if (!HasPrefix(argv[i], L"disk=", NULL))
         {
             ConResPuts(StdErr, IDS_ERROR_INVALID_ARGS);
-            return EXIT_SUCCESS;
+            return EXIT_CMD_ARG;
         }
     }
 
@@ -107,7 +106,7 @@ extend_main(
     if (!bNtfs && !bRaw)
     {
         ConResPuts(StdOut, IDS_EXTEND_FS_NOT_SUPPORTED);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     RtlInitUnicodeString(&VolumePath, CurrentVolume->DeviceName);
@@ -118,7 +117,7 @@ extend_main(
         if (!NT_SUCCESS(Status))
         {
             ConResPuts(StdOut, IDS_RESIZE_INVALID_PARAMETER);
-            return EXIT_SUCCESS;
+            return EXIT_SERVICE;
         }
         ConResPuts(StdOut, IDS_EXTEND_FS_SUCCESS);
         return EXIT_SUCCESS;
@@ -129,14 +128,14 @@ extend_main(
     if (ullFree == 0)
     {
         ConResPuts(StdOut, IDS_EXTEND_NO_SPACE);
-        return EXIT_SUCCESS;
+        return EXIT_CMD_ARG;
     }
 
     ullAdd = bSize ? ullSize * SIZE_1MB : ullFree;
     if (ullAdd == 0 || ullAdd > ullFree)
     {
         ConResPuts(StdOut, IDS_EXTEND_NOT_ENOUGH);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     Status = VolResizeExtend(&VolumePath, ullAdd, bNtfs);
@@ -144,7 +143,7 @@ extend_main(
     {
         DPRINT1("VolResizeExtend failed 0x%08lx\n", Status);
         ConResPuts(StdOut, IDS_EXTEND_NOT_ENOUGH);
-        return EXIT_SUCCESS;
+        return EXIT_SERVICE;
     }
 
     ConResPuts(StdOut, IDS_EXTEND_SUCCESS);

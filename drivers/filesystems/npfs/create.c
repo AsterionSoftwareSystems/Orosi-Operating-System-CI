@@ -100,6 +100,25 @@ NpOpenNamedPipeRootDirectory(IN PNP_DCB Dcb,
     return IoStatus;
 }
 
+/* GUID_ECP_NETWORK_OPEN_CONTEXT: the SMB server tags the opens it makes for remote clients with this ECP */
+static const GUID NpNetworkOpenEcpGuid =
+    {0xc584edbf, 0x00df, 0x4d28, {0xb8, 0x84, 0x35, 0xba, 0xca, 0x89, 0x11, 0xe8}};
+
+static
+BOOLEAN
+NpIsRemoteClient(IN PIRP Irp)
+{
+    PECP_LIST EcpList = NULL;
+    PVOID EcpContext;
+    NTSTATUS Status;
+
+    Status = FsRtlGetEcpListFromIrp(Irp, &EcpList);
+    if (!NT_SUCCESS(Status) || (EcpList == NULL)) return FALSE;
+
+    Status = FsRtlFindExtraCreateParameter(EcpList, &NpNetworkOpenEcpGuid, &EcpContext, NULL);
+    return NT_SUCCESS(Status);
+}
+
 IO_STATUS_BLOCK
 NTAPI
 NpCreateClientEnd(IN PNP_FCB Fcb,
@@ -109,6 +128,7 @@ NpCreateClientEnd(IN PNP_FCB Fcb,
                   IN PACCESS_STATE AccessState,
                   IN KPROCESSOR_MODE PreviousMode,
                   IN PETHREAD Thread,
+                  IN BOOLEAN RemoteClient,
                   IN PLIST_ENTRY List)
 {
     PSECURITY_SUBJECT_CONTEXT SubjectSecurityContext;
@@ -176,6 +196,14 @@ NpCreateClientEnd(IN PNP_FCB Fcb,
     }
 
     if (!(GrantedAccess & (FILE_READ_DATA | FILE_WRITE_DATA))) SecurityQos = NULL;
+
+    /* PIPE_REJECT_REMOTE_CLIENTS: this server only talks to its own machine */
+    if (Fcb->RejectRemoteClients && RemoteClient)
+    {
+        IoStatus.Status = STATUS_ACCESS_DENIED;
+        TRACE("Leaving, IoStatus.Status = %lx\n", IoStatus.Status);
+        return IoStatus;
+    }
 
     ListHead = &Fcb->CcbList;
     NextEntry = ListHead->Flink;
@@ -498,6 +526,7 @@ NpFsdCreate(IN PDEVICE_OBJECT DeviceObject,
                                  SL_FORCE_ACCESS_CHECK ?
                                  UserMode : Irp->RequestorMode,
                                  Irp->Tail.Overlay.Thread,
+                                 NpIsRemoteClient(Irp),
                                  &DeferredList);
 
 Quickie:
@@ -621,6 +650,13 @@ NpCreateExistingNamedPipe(IN PNP_FCB Fcb,
         return IoStatus;
     }
 
+    if (Parameters->NamedPipeType & ~FILE_PIPE_TYPE_VALID_MASK)
+    {
+        IoStatus.Status = STATUS_INVALID_PARAMETER;
+        TRACE("Leaving, IoStatus.Status = %lx\n", IoStatus.Status);
+        return IoStatus;
+    }
+
     IoStatus.Status = NpCreateCcb(Fcb,
                                   FileObject,
                                   FILE_PIPE_LISTENING_STATE,
@@ -668,7 +704,7 @@ NpCreateNewNamedPipe(IN PNP_DCB Dcb,
                      OUT PIO_STATUS_BLOCK IoStatus)
 {
     NTSTATUS Status;
-    USHORT NamedPipeConfiguration;
+    USHORT NamedPipeConfiguration, NamedPipeType;
     PSECURITY_SUBJECT_CONTEXT SecurityContext;
     PSECURITY_DESCRIPTOR SecurityDescriptor, CachedSecurityDescriptor;
     PNP_CCB Ccb;
@@ -708,7 +744,15 @@ NpCreateNewNamedPipe(IN PNP_DCB Dcb,
         goto Quickie;
     }
 
-    if (Parameters->NamedPipeType == FILE_PIPE_BYTE_STREAM_TYPE &&
+    /* The type word carries the stream type and the remote-client policy, nothing else */
+    if (Parameters->NamedPipeType & ~FILE_PIPE_TYPE_VALID_MASK)
+    {
+        Status = STATUS_INVALID_PARAMETER;
+        goto Quickie;
+    }
+    NamedPipeType = Parameters->NamedPipeType & FILE_PIPE_MESSAGE_TYPE;
+
+    if (NamedPipeType == FILE_PIPE_BYTE_STREAM_TYPE &&
         Parameters->ReadMode == FILE_PIPE_MESSAGE_MODE)
     {
         Status = STATUS_INVALID_PARAMETER;
@@ -720,9 +764,10 @@ NpCreateNewNamedPipe(IN PNP_DCB Dcb,
                          Parameters->MaximumInstances,
                          Parameters->DefaultTimeout,
                          NamedPipeConfiguration,
-                         Parameters->NamedPipeType & 0xFFFF,
+                         NamedPipeType,
                          &Fcb);
     if (!NT_SUCCESS(Status)) goto Quickie;
+    Fcb->RejectRemoteClients = BooleanFlagOn(Parameters->NamedPipeType, FILE_PIPE_REJECT_REMOTE_CLIENTS);
 
     Status = NpCreateCcb(Fcb,
                          FileObject,

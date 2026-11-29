@@ -106,6 +106,8 @@
 
 #include "libm.h"
 
+double __cdecl __acrt_report_math_error(int type, char const* name, double arg1, double arg2, double retval, int error);
+
 static const double
 o_threshold = 7.09782712893383973096e+02, /* 0x40862E42, 0xFEFA39EF */
 ln2_hi      = 6.93147180369123816490e-01, /* 0x3fe62e42, 0xfee00000 */
@@ -132,9 +134,9 @@ double __cdecl expm1(double x)
 		if (isinf(x))
 			return sign ? -1 : x;
 		if (sign)
-			return math_error(_UNDERFLOW, "exp", x, 0, -1);
+			return __acrt_report_math_error(_UNDERFLOW, "exp", x, 0, -1, ERANGE);
 		if (x > o_threshold) {
-			return math_error(_OVERFLOW, "exp", x, 0, x * 0x1p1023);
+			return __acrt_report_math_error(_OVERFLOW, "exp", x, 0, x * 0x1p1023, ERANGE);
 		}
 	}
 

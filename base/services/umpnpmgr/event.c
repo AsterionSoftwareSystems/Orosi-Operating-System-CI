@@ -756,6 +756,11 @@ PnpEventThread(
 //            case DeviceArrivalEvent:
 //            case VetoEvent:
 //            case BlockedDriverEvent:
+//            case InvalidIDEvent:
+
+            case DevicePropertyChangeEvent:
+                DPRINT("Device property changed: %S\n", PnpEvent->TargetDevice.DeviceIds);
+                break;
 
             default:
                 DPRINT1("Unsupported Event Category: %lu\n", PnpEvent->EventCategory);

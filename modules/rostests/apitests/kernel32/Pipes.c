@@ -107,8 +107,101 @@ VOID StartTestCORE17376(_In_ DWORD adReadBufferSize)
     trace("adReadBufferSize = %lu - COMPLETED\n", adReadBufferSize);
 }
 
+static PCWSTR g_RejectPipeName = L"\\\\.\\pipe\\rostest_pipe_reject_remote";
+
+/* PIPE_REJECT_REMOTE_CLIENTS is accepted and a local client still connects and talks */
+static
+VOID
+TestRejectRemoteClients(VOID)
+{
+    HANDLE hServer, hClient;
+    CHAR Buffer[16];
+    DWORD cb, Flags, OutSize, InSize, MaxInstances;
+    BOOL Success;
+
+    hServer = CreateNamedPipeW(g_RejectPipeName,
+                               PIPE_ACCESS_DUPLEX,
+                               PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                               1,
+                               MAXBUFFERSIZE,
+                               MAXBUFFERSIZE,
+                               0,
+                               NULL);
+    ok(hServer != INVALID_HANDLE_VALUE, "CreateNamedPipeW(PIPE_REJECT_REMOTE_CLIENTS) failed, last error = %lu\n", GetLastError());
+    if (hServer == INVALID_HANDLE_VALUE)
+        return;
+
+    /* The policy does not leak into the reported pipe flags */
+    Flags = OutSize = InSize = MaxInstances = 0xdeadbeef;
+    Success = GetNamedPipeInfo(hServer, &Flags, &OutSize, &InSize, &MaxInstances);
+    ok(Success, "GetNamedPipeInfo failed, last error = %lu\n", GetLastError());
+    ok_hex(Flags, PIPE_SERVER_END | PIPE_TYPE_BYTE);
+    ok_int(MaxInstances, 1);
+
+    hClient = CreateFileW(g_RejectPipeName,
+                          GENERIC_READ | GENERIC_WRITE,
+                          0,
+                          NULL,
+                          OPEN_EXISTING,
+                          FILE_ATTRIBUTE_NORMAL,
+                          NULL);
+    ok(hClient != INVALID_HANDLE_VALUE, "local client CreateFileW failed, last error = %lu\n", GetLastError());
+    if (hClient != INVALID_HANDLE_VALUE)
+    {
+        cb = 0;
+        Success = WriteFile(hClient, TEST_MESSAGE, TEST_MESSAGE_SIZE, &cb, NULL);
+        ok(Success, "client WriteFile failed, last error = %lu\n", GetLastError());
+        ok_int(cb, TEST_MESSAGE_SIZE);
+
+        cb = 0;
+        ZeroMemory(Buffer, sizeof(Buffer));
+        Success = ReadFile(hServer, Buffer, sizeof(Buffer), &cb, NULL);
+        ok(Success, "server ReadFile failed, last error = %lu\n", GetLastError());
+        ok_int(cb, TEST_MESSAGE_SIZE);
+        ok(memcmp(Buffer, TEST_MESSAGE, TEST_MESSAGE_SIZE) == 0, "server read '%.*s'\n", (int)cb, Buffer);
+
+        CloseHandle(hClient);
+    }
+    CloseHandle(hServer);
+}
+
+/* Unknown mode bits and the byte-type/message-readmode mix are refused with ERROR_INVALID_PARAMETER */
+static
+VOID
+TestPipeModeValidation(VOID)
+{
+    static const DWORD BadModes[] =
+    {
+        0x00000010,
+        0x80000000,
+        PIPE_TYPE_MESSAGE | 0x00000020,
+        PIPE_TYPE_BYTE | PIPE_READMODE_MESSAGE,
+    };
+    HANDLE hServer;
+    ULONG i;
+
+    for (i = 0; i < ARRAYSIZE(BadModes); i++)
+    {
+        SetLastError(0xdeadbeef);
+        hServer = CreateNamedPipeW(g_RejectPipeName,
+                                   PIPE_ACCESS_DUPLEX,
+                                   BadModes[i],
+                                   1,
+                                   MAXBUFFERSIZE,
+                                   MAXBUFFERSIZE,
+                                   0,
+                                   NULL);
+        ok(hServer == INVALID_HANDLE_VALUE, "mode 0x%08lx: CreateNamedPipeW succeeded\n", BadModes[i]);
+        ok(GetLastError() == ERROR_INVALID_PARAMETER, "mode 0x%08lx: last error %lu\n", BadModes[i], GetLastError());
+        if (hServer != INVALID_HANDLE_VALUE)
+            CloseHandle(hServer);
+    }
+}
+
 START_TEST(Pipes)
 {
     StartTestCORE17376(MINBUFFERSIZE);
     StartTestCORE17376(MAXBUFFERSIZE);
+    TestRejectRemoteClients();
+    TestPipeModeValidation();
 }

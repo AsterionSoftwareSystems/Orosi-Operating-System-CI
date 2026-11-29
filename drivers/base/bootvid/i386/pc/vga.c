@@ -67,6 +67,7 @@ static const ULONG ReverseAndUnpackMonochromePixels[16] =
 
 ULONG_PTR VgaRegisterBase = 0;
 ULONG_PTR VgaBase = 0;
+VGA_GRAPHICS_CONTROLLER_STATE VgaGCState = VGA_GC_STATE_UNINITIALIZED;
 
 /* PRIVATE FUNCTIONS *********************************************************/
 

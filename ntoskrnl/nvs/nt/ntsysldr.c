@@ -2182,6 +2182,8 @@ MmPrepareSystemImage(
     if (!NT_SUCCESS(Status)) goto Failure;
 
     Status = MmCheckSystemImage(PreparedImage->FileHandle);
+    if (!NT_SUCCESS(Status))
+        DPRINT1("Image check of %wZ failed with status 0x%lx\n", FileName, Status);
     if ((Status == STATUS_IMAGE_CHECKSUM_MISMATCH) ||
         (Status == STATUS_IMAGE_MP_UP_MISMATCH) ||
         (Status == STATUS_INVALID_IMAGE_PROTECT))

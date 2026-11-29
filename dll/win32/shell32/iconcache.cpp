@@ -757,32 +757,32 @@ BOOL SIC_Initialize(void)
     sic_hdpa = hdpa;
 
     /* Load the document icon, which is used as the default if an icon isn't found. */
-    hSm = (HICON)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_DOCUMENT),
+    hSm = (HICON)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_FILE),
                             IMAGE_ICON, ShellSmallIconSize, ShellSmallIconSize,
                             LR_SHARED | LR_DEFAULTCOLOR);
     if (!hSm)
     {
-        ERR("Failed to load small IDI_SHELL_DOCUMENT icon!\n");
+        ERR("Failed to load small IDI_SHELL_FILE icon!\n");
         goto end;
     }
 
-    hLg = (HICON)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_DOCUMENT),
+    hLg = (HICON)LoadImageW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_FILE),
                             IMAGE_ICON, ShellLargeIconSize, ShellLargeIconSize,
                             LR_SHARED | LR_DEFAULTCOLOR);
     if (!hLg)
     {
-        ERR("Failed to load large IDI_SHELL_DOCUMENT icon!\n");
+        ERR("Failed to load large IDI_SHELL_FILE icon!\n");
         goto end;
     }
 
-    if(SIC_IconAppend(swShell32Name, IDI_SHELL_DOCUMENT-1, hSm, hLg, 0) == INVALID_INDEX)
+    if(SIC_IconAppend(swShell32Name, IDI_SHELL_FILE-1, hSm, hLg, 0) == INVALID_INDEX)
     {
-        ERR("Failed to add IDI_SHELL_DOCUMENT icon to cache.\n");
+        ERR("Failed to add IDI_SHELL_FILE icon to cache.\n");
         goto end;
     }
-    if(SIC_IconAppend(swShell32Name, -IDI_SHELL_DOCUMENT, hSm, hLg, 0) == INVALID_INDEX)
+    if(SIC_IconAppend(swShell32Name, -IDI_SHELL_FILE, hSm, hLg, 0) == INVALID_INDEX)
     {
-        ERR("Failed to add IDI_SHELL_DOCUMENT icon to cache.\n");
+        ERR("Failed to add IDI_SHELL_FILE icon to cache.\n");
         goto end;
     }
 
@@ -1441,7 +1441,7 @@ HRESULT WINAPI SHDefExtractIconW(LPCWSTR pszIconFile, int iIndex, UINT uFlags,
                                  HICON* phiconLarge, HICON* phiconSmall, UINT nIconSize)
 {
     UINT ret;
-    HICON hIcons[2];
+    HICON hIcons[2] = { NULL, NULL };
     WARN("%s %d 0x%08x %p %p %d, semi-stub\n", debugstr_w(pszIconFile), iIndex, uFlags, phiconLarge, phiconSmall, nIconSize);
 
     if (!nIconSize)

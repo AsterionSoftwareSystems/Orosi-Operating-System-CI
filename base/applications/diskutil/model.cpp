@@ -784,6 +784,16 @@ std::vector<ActionVM> AppModel::Actions() const
         add(CmdCreateImage, IDS_ACT_IMAGE, true);
         add(CmdRestore, IDS_ACT_RESTORE);
         add(CmdEject, IDS_ACT_EJECT);
+        /* First Aid verify: read-only, any mounted NTFS/FAT volume, protected ones too */
+        if (v && v->Mounted.Ok() && v->Mounted.Value)
+            for (ActionVM &a : acts)
+                if (a.Id == CmdFirstAid)
+                {
+                    bool fs = _wcsicmp(v->FileSystem.c_str(), L"NTFS") == 0 || _wcsicmp(v->FileSystem.c_str(), L"FAT32") == 0 ||
+                              _wcsicmp(v->FileSystem.c_str(), L"FAT") == 0;
+                    a.Enabled = fs;
+                    a.Reason = fs ? std::wstring() : Res(IDS_WHY_FSUNSUPPORTED);
+                }
         /* format: a mounted, non-protected volume (confirmed in the broker's window) */
         if (v && v->Mounted.Ok() && !PartIsProtected(Snap, *p))
             for (ActionVM &a : acts)

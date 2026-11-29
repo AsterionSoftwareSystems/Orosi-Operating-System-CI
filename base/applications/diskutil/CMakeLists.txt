@@ -1,6 +1,7 @@
 
 list(APPEND SOURCE
     confirm.cpp
+    firstaid.cpp
     main.cpp
     model.cpp
     theme.cpp

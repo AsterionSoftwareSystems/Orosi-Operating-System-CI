@@ -172,6 +172,8 @@ COLORREF Mix(COLORREF a, COLORREF b, int pctB);
 bool ShowConfirm(HWND owner, const orostor::ChangeRequest &request, const orostor::Proposal &proposal);
 bool BrokerConfirm(const orostor::ChangeRequest &request, const orostor::Proposal &proposal, void *context);
 bool AskChange(HWND owner, orostor::ChangeRequest &request);
+void ShowFirstAid(HWND owner, const std::wstring &volumeName, HRESULT hr, const orostor::VerifyResult &r);
+std::wstring JournalAppend(const std::wstring &title, const std::vector<std::wstring> &body);
 
 /* ---- Views ---- */
 
@@ -179,6 +181,7 @@ bool AskChange(HWND owner, orostor::ChangeRequest &request);
 #define WM_DU_CHANGED   (WM_APP + 2)    /* a device interface arrived or left */
 #define WM_DU_BROKER    (WM_APP + 3)    /* wParam: HRESULT of the broker connect */
 #define IDC_ACTION      500             /* + Cmd: a toolbar action */
+#define WM_DU_VERIFYDONE (WM_APP + 5)   /* wParam: HRESULT, lParam: VerifyJob* */
 #define WM_DU_OPDONE    (WM_APP + 4)    /* wParam: HRESULT, lParam: string id on success */
 
 extern orostor::broker::Client g_broker;

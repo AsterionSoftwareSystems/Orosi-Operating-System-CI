@@ -28,6 +28,7 @@
 #define IDD_CONFIRM     402
 #define IDD_NEWVOL      403
 #define IDD_FORMAT      404
+#define IDD_FIRSTAID    405
 #define IDM_DELETE      303
 #define IDC_CTITLE      210
 #define IDC_CSUB        211
@@ -225,9 +226,25 @@
 #define IDS_ERR_INUSE          1180
 #define IDS_CANCELLED          1181
 #define IDS_LETTER_NONE        1182
-#define IDS_WHY_INEXTENDED     1183
-#define IDS_STATUS_BROKERFAIL  1184
-#define IDS_WHY_DISKPROTECTED  1185
+#define IDS_FA_TITLE           1183
+#define IDS_FA_CLEAN           1184
+#define IDS_FA_PROBLEMS        1185
+#define IDS_FA_INCOMPLETE      1186
+#define IDS_FA_DIRTY           1187
+#define IDS_FA_NOTDIRTY        1188
+#define IDS_FA_DIRTYNA         1189
+#define IDS_FA_READONLY        1190
+#define IDS_FA_TEMPLETTER      1191
+#define IDS_FA_REPAIR          1192
+#define IDS_FA_JOURNAL         1193
+#define IDS_FA_NOOUTPUT        1194
+#define IDS_FA_RUNNING         1195
+#define IDS_FA_DONE            1196
+#define IDS_WHY_FSUNSUPPORTED  1197
+#define IDS_WHY_REPAIRLATER    1198
+#define IDS_WHY_INEXTENDED     1199
+#define IDS_STATUS_BROKERFAIL  1200
+#define IDS_WHY_DISKPROTECTED  1201
 
 #define IDS_BUS_BASE           1500
 #define IDS_BUS_COUNT          21

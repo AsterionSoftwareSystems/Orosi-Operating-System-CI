@@ -84,7 +84,7 @@ static void StartRefresh(HWND hwnd)
 
 /* ---- label / drive-letter changes ---- */
 
-enum OpKind { OpLabel, OpLetter, OpRemoveLetter, OpChange };
+enum OpKind { OpLabel, OpLetter, OpRemoveLetter, OpChange, OpVerify };
 
 struct Op
 {
@@ -95,6 +95,13 @@ struct Op
     wchar_t OldLetter = 0;
     HWND Hwnd = NULL;
     orostor::ChangeRequest Change;
+    std::wstring Name;      /* volume name for the First Aid report */
+};
+
+struct VerifyJob
+{
+    std::wstring Name;
+    orostor::VerifyResult Result;
 };
 
 static Op *s_pending;       /* waits for the broker to connect */
@@ -117,6 +124,17 @@ static HRESULT DoRemove(const Op &o, wchar_t letter)
 static DWORD WINAPI OpThread(LPVOID param)
 {
     Op *o = (Op *)param;
+    if (o->Kind == OpVerify)
+    {
+        VerifyJob *job = new VerifyJob;
+        job->Name = o->Name;
+        HRESULT vhr = g_model.Elevated ? orostor::VerifyVolume(o->Target, job->Result)
+                                       : g_broker.Verify(o->Target, job->Result);
+        if (!PostMessageW(o->Hwnd, WM_DU_VERIFYDONE, (WPARAM)vhr, (LPARAM)job))
+            delete job;
+        delete o;
+        return 0;
+    }
     HRESULT hr = S_OK;
     UINT done = IDS_DONE_LETTER;
 
@@ -135,6 +153,8 @@ static DWORD WINAPI OpThread(LPVOID param)
             done = o->Change.Kind == orostor::ChangeKind::DeletePartition ? IDS_DONE_DELETE
                  : o->Change.Kind == orostor::ChangeKind::CreateVolume ? IDS_DONE_CREATE : IDS_DONE_FORMAT;
             break;
+        case OpVerify:
+            break;      /* handled above */
         case OpLetter:
             /* one verb: validated before the old letter goes, rolled back inside if needed */
             if (o->OldLetter)
@@ -337,6 +357,34 @@ static std::wstring OpError(HRESULT hr)
         text = code;
     }
     return Fmt(IDS_ERR_OP, text.c_str());
+}
+
+/* First Aid verify: read-only, no confirmation (ARCH 3.1); through the broker when unelevated */
+static void StartVerify(HWND hwnd)
+{
+    Op *o = new Op;
+    std::wstring letter;
+    bool prot;
+    o->Kind = OpVerify;
+    o->Hwnd = hwnd;
+    if (!g_model.SelTarget(o->Target, letter, prot))
+    {
+        delete o;
+        return;
+    }
+    o->Name = g_model.Header().Title;
+    g_model.Note = Fmt(IDS_FA_RUNNING, o->Name.c_str());
+    ViewsRefresh();
+    if (g_model.Elevated || g_broker.Connected())
+    {
+        RunOp(o);
+        return;
+    }
+    delete s_pending;
+    s_pending = o;
+    g_model.Note = Res(IDS_WAIT_BROKER);
+    ViewsRefresh();
+    PostMessageW(hwnd, WM_COMMAND, IDC_BROKER, 0);
 }
 
 /* Destructive change: dialog for the options, then the confirmation window (in process when
@@ -576,6 +624,16 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 StartRefresh(hwnd);
             return 0;
         }
+        case WM_DU_VERIFYDONE:
+        {
+            VerifyJob *job = (VerifyJob *)lp;
+            g_model.Note = Res(IDS_FA_DONE);
+            ViewsRefresh();
+            ShowFirstAid(hwnd, job->Name, (HRESULT)wp, job->Result);
+            delete job;
+            StartRefresh(hwnd);
+            return 0;
+        }
         case WM_DU_OPDONE:
         {
             HRESULT hr = (HRESULT)wp;
@@ -610,6 +668,8 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 StartChange(hwnd, orostor::ChangeKind::DeletePartition);
             else if (LOWORD(wp) == IDC_ACTION + CmdPartition)
                 StartChange(hwnd, orostor::ChangeKind::CreateVolume);
+            else if (LOWORD(wp) == IDC_ACTION + CmdFirstAid)
+                StartVerify(hwnd);
             else if (LOWORD(wp) == IDC_ACTION + CmdFormat)
                 StartChange(hwnd, orostor::ChangeKind::FormatVolume);
             else if (LOWORD(wp) == IDC_MORE)

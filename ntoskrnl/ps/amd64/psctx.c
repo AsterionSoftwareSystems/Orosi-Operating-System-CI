@@ -502,6 +502,8 @@ PspArchInitializeUserThreadStartup(
     PCONTEXT Context;
     PULONG64 ReturnAddress;
     EXCEPTION_RECORD ExceptionRecord;
+    BOOLEAN Faulted = FALSE;
+    KIRQL OldIrql;
 
     StartFrame = (PUAPC_FRAME)ALIGN_DOWN_POINTER_BY(TrapFrame->Rsp - sizeof(*StartFrame), 16);
     Context = &StartFrame->Context;
@@ -519,11 +521,20 @@ PspArchInitializeUserThreadStartup(
     }
     _SEH2_EXCEPT(ExceptionRecord = *_SEH2_GetExceptionInformation()->ExceptionRecord, EXCEPTION_EXECUTE_HANDLER)
     {
-        ExceptionRecord.ExceptionAddress = (PVOID)TrapFrame->Rip;
-        KiDispatchException(&ExceptionRecord, ExceptionFrame, TrapFrame, UserMode, TRUE);
-        _SEH2_YIELD(return);
+        Faulted = TRUE;
     }
     _SEH2_END;
+
+    if (Faulted)
+    {
+        /* PspUserThreadStartup calls us at APC_LEVEL; dispatch at PASSIVE like KiInitializeUserApc */
+        ExceptionRecord.ExceptionAddress = (PVOID)TrapFrame->Rip;
+        OldIrql = KeGetCurrentIrql();
+        if (OldIrql > PASSIVE_LEVEL) KeLowerIrql(PASSIVE_LEVEL);
+        KiDispatchException(&ExceptionRecord, ExceptionFrame, TrapFrame, UserMode, TRUE);
+        if (OldIrql > PASSIVE_LEVEL) KeRaiseIrql(OldIrql, &OldIrql);
+        return;
+    }
 
     TrapFrame->Rsp = (ULONG64)ReturnAddress;
     TrapFrame->Rip = (ULONG64)PspSystemDllEntryPoint;

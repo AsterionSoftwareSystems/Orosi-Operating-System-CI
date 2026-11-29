@@ -896,18 +896,23 @@ ExCreateHandleTable(IN PEPROCESS Process OPTIONAL,
     return HandleTable;
 }
 
+static
 HANDLE
-NTAPI
-ExCreateHandle(IN PHANDLE_TABLE HandleTable,
-               IN PHANDLE_TABLE_ENTRY HandleTableEntry)
+ExpCreateHandle(IN PHANDLE_TABLE HandleTable,
+                IN PHANDLE_TABLE_ENTRY HandleTableEntry,
+                OUT PHANDLE_TABLE_ENTRY *LockedEntry OPTIONAL)
 {
     EXHANDLE Handle;
     PHANDLE_TABLE_ENTRY NewEntry;
     PULONG CachedReferenceCount;
     PAGED_CODE();
 
+    /* A caller that keeps the entry locked must already have APCs disabled */
+    ASSERT(LockedEntry == NULL || KeAreApcsDisabled());
+
     /* Start with a clean handle */
     Handle.GenericHandleOverlay = NULL;
+    if (LockedEntry) *LockedEntry = NULL;
 
     /* Enter a critical region and allocate a new entry */
     KeEnterCriticalRegion();
@@ -919,15 +924,36 @@ ExCreateHandle(IN PHANDLE_TABLE HandleTable,
         ASSERT(CachedReferenceCount != NULL);
         if (CachedReferenceCount) *CachedReferenceCount = 0;
 
-        /* Publish the high word before unlocking the low word */
+        /* Publish the high word before the low word, unlocked unless the caller keeps it */
         NewEntry->HighValue = HandleTableEntry->HighValue;
-        WritePointerRelease(&NewEntry->Object, (PVOID)(HandleTableEntry->Value | EXHANDLE_TABLE_ENTRY_LOCK_BIT));
+        WritePointerRelease(&NewEntry->Object,
+                            (PVOID)((LockedEntry != NULL) ?
+                                    (HandleTableEntry->Value & ~EXHANDLE_TABLE_ENTRY_LOCK_BIT) :
+                                    (HandleTableEntry->Value | EXHANDLE_TABLE_ENTRY_LOCK_BIT)));
+        if (LockedEntry) *LockedEntry = NewEntry;
     }
 
     KeLeaveCriticalRegion();
 
     /* Return the handle value */
     return Handle.GenericHandleOverlay;
+}
+
+HANDLE
+NTAPI
+ExCreateHandle(IN PHANDLE_TABLE HandleTable,
+               IN PHANDLE_TABLE_ENTRY HandleTableEntry)
+{
+    return ExpCreateHandle(HandleTable, HandleTableEntry, NULL);
+}
+
+HANDLE
+NTAPI
+ExCreateLockedHandle(IN PHANDLE_TABLE HandleTable,
+                     IN PHANDLE_TABLE_ENTRY HandleTableEntry,
+                     OUT PHANDLE_TABLE_ENTRY *LockedEntry)
+{
+    return ExpCreateHandle(HandleTable, HandleTableEntry, LockedEntry);
 }
 
 VOID

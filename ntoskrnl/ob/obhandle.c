@@ -49,29 +49,31 @@ ObpChargeHandleCachedReferencesLocked(IN PHANDLE_TABLE HandleTable,
 }
 
 static
-VOID
+HANDLE
 NTAPI
-ObpChargeHandleCachedReferences(IN PHANDLE_TABLE HandleTable,
-                                IN HANDLE Handle,
-                                IN POBJECT_HEADER ObjectHeader)
+ObpInsertHandleEntry(IN PHANDLE_TABLE HandleTable,
+                     IN PHANDLE_TABLE_ENTRY NewEntry,
+                     IN POBJECT_HEADER ObjectHeader)
 {
 #if (NTDDI_VERSION >= NTDDI_WIN8)
     PHANDLE_TABLE_ENTRY HandleEntry;
+    HANDLE Handle;
 
     PAGED_CODE();
+
+    /* The entry stays locked until its references are charged, so no close sees it uncharged */
     KeEnterCriticalRegion();
-    HandleEntry = ExMapHandleToPointer(HandleTable, Handle);
-    ASSERT(HandleEntry != NULL);
-    if (HandleEntry)
+    Handle = ExCreateLockedHandle(HandleTable, NewEntry, &HandleEntry);
+    if (Handle)
     {
         ObpChargeHandleCachedReferencesLocked(HandleTable, Handle, HandleEntry, ObjectHeader);
         ExUnlockHandleTableEntry(HandleTable, HandleEntry);
     }
     KeLeaveCriticalRegion();
+    return Handle;
 #else
-    UNREFERENCED_PARAMETER(HandleTable);
-    UNREFERENCED_PARAMETER(Handle);
     UNREFERENCED_PARAMETER(ObjectHeader);
+    return ExCreateHandle(HandleTable, NewEntry);
 #endif
 }
 
@@ -1621,13 +1623,11 @@ ObpCreateUnnamedHandle(IN PVOID Object,
             "%s - Handle Properties: [%p-%lx-%lx]\n",
             __FUNCTION__,
             NewEntry.Object, NewEntry.ObAttributes & 3, NewEntry.GrantedAccess);
-    Handle = ExCreateHandle(HandleTable, &NewEntry);
+    Handle = ObpInsertHandleEntry(HandleTable, &NewEntry, ObjectHeader);
 
     /* Make sure we got a handle */
     if (Handle)
     {
-        ObpChargeHandleCachedReferences(HandleTable, Handle, ObjectHeader);
-
         /* Check if this was a kernel handle */
         if (KernelHandle) Handle = ObMarkHandleAsKernelHandle(Handle);
 
@@ -1857,13 +1857,11 @@ ObpCreateHandle(IN OB_OPEN_REASON OpenReason,
             "%s - Handle Properties: [%p-%lx-%lx]\n",
             __FUNCTION__,
             NewEntry.Object, NewEntry.ObAttributes & 3, NewEntry.GrantedAccess);
-    Handle = ExCreateHandle(HandleTable, &NewEntry);
+    Handle = ObpInsertHandleEntry(HandleTable, &NewEntry, ObjectHeader);
 
     /* Make sure we got a handle */
     if (Handle)
     {
-        ObpChargeHandleCachedReferences(HandleTable, Handle, ObjectHeader);
-
         /* Check if this was a kernel handle */
         if (KernelHandle) Handle = ObMarkHandleAsKernelHandle(Handle);
 
@@ -2932,7 +2930,7 @@ ObDuplicateObject(IN PEPROCESS SourceProcess,
     }
 
     /* Now create the handle */
-    NewHandle = ExCreateHandle(HandleTable, &NewHandleEntry);
+    NewHandle = ObpInsertHandleEntry(HandleTable, &NewHandleEntry, ObjectHeader);
     if (!NewHandle)
     {
         /* Undo the increment */
@@ -2943,10 +2941,6 @@ ObDuplicateObject(IN PEPROCESS SourceProcess,
         /* Deference the object and set failure status */
         ObDereferenceObject(SourceObject);
         Status = STATUS_INSUFFICIENT_RESOURCES;
-    }
-    else
-    {
-        ObpChargeHandleCachedReferences(HandleTable, NewHandle, ObjectHeader);
     }
 
 Exit:

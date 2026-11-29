@@ -326,6 +326,7 @@ STRINGTABLE
 BEGIN
     IDS_ERROR_MSG_NO_SCRIPT "Eroare la deschiderea fișierului script: %s\n"
     IDS_ERROR_MSG_BAD_ARG "Eroare la prelucrarea argumentului: %s\n"
+    IDS_ERROR_NOT_SUPPORTED "\nVirtual Disk Service error:\nThe operation is not supported by the object.\n\n"
     IDS_ERROR_INVALID_ARGS "Argumente nevalide\n"
     IDS_ERROR_NO_MEDIUM "Fără mediu în dispozitiv.\n"
 END

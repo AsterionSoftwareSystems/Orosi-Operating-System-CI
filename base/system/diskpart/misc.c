@@ -308,3 +308,11 @@ PrintBusType(
                     pszBuffer,
                     cchBufferMax);
 }
+
+/* Unimplemented command: the VDS "not supported" error and the service-failure exit code, so a script stops here */
+EXIT_CODE
+ReportNotSupported(VOID)
+{
+    ConResPuts(StdOut, IDS_ERROR_NOT_SUPPORTED);
+    return EXIT_SERVICE;
+}

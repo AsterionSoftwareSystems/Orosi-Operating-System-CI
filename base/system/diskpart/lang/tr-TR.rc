@@ -328,6 +328,7 @@ STRINGTABLE
 BEGIN
     IDS_ERROR_MSG_NO_SCRIPT "Betik açmada hata: %s\n"
     IDS_ERROR_MSG_BAD_ARG "Değişken işlemede hata: %s\n"
+    IDS_ERROR_NOT_SUPPORTED "\nVirtual Disk Service error:\nThe operation is not supported by the object.\n\n"
     IDS_ERROR_INVALID_ARGS "Geçersiz değişkenler\n"
     IDS_ERROR_NO_MEDIUM "Cihazda ortam yok.\n"
 END

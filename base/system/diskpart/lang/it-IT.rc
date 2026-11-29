@@ -325,6 +325,7 @@ STRINGTABLE
 BEGIN
     IDS_ERROR_MSG_NO_SCRIPT "Errore apertura script: %s\n"
     IDS_ERROR_MSG_BAD_ARG "Errore nel processare l'argomento: %s\n"
+    IDS_ERROR_NOT_SUPPORTED "\nVirtual Disk Service error:\nThe operation is not supported by the object.\n\n"
     IDS_ERROR_INVALID_ARGS "Argomenti non validi\n"
     IDS_ERROR_NO_MEDIUM "Nessun medium nel dispositivo.\n"
 END

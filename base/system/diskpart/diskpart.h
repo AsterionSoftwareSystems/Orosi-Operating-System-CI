@@ -538,6 +538,9 @@ merge_main(
     _In_ PWSTR *argv);
 
 /* misc.c */
+EXIT_CODE
+ReportNotSupported(VOID);
+
 BOOL
 IsDecString(
     _In_ PWSTR pszDecString);

@@ -141,8 +141,17 @@ KdPullRemoteFile(
         }
 
         Status = (NTSTATUS)FileIo.Status;
-        if (NT_SUCCESS(Status))
-            RtlCopyMemory(FileData + Offset, Buffer, Data.Length);
+        if (!NT_SUCCESS(Status))
+            break;
+
+        /* An empty or oversized reply would spin here or overrun FileData */
+        if ((Data.Length == 0) || (Data.Length > FileIo.u.ReadFile.Length))
+        {
+            Status = STATUS_UNEXPECTED_NETWORK_ERROR;
+            break;
+        }
+
+        RtlCopyMemory(FileData + Offset, Buffer, Data.Length);
     }
 
     RtlZeroMemory(&FileIo, sizeof(FileIo));

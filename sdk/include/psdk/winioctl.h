@@ -690,11 +690,10 @@ typedef struct _GET_DISK_ATTRIBUTES {
 typedef struct _SET_DISK_ATTRIBUTES {
   DWORD Version;
   BOOLEAN Persist;
-  BOOLEAN RelinquishOwnership;
-  BOOLEAN Reserved1[2];
+  BOOLEAN Reserved1[3];
   DWORDLONG Attributes;
   DWORDLONG AttributesMask;
-  GUID Owner;
+  DWORD Reserved2[4];
 } SET_DISK_ATTRIBUTES, *PSET_DISK_ATTRIBUTES;
 
 #endif /* _WIN32_WINNT >= 0x0601 */

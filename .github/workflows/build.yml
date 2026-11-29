@@ -1146,7 +1146,8 @@ jobs:
         $coreNames = @('ntdll','kernel32','kernelbase','advapi32','rpcrt4','user32','gdi32',
                        'lsasrv','lsass','samsrv','netlogon','msv1_0','kerberos','secur32','sspicli',
                        'csrsrv','basesrv','winsrv','smss','services','winlogon','userinit',
-                       'msgina','shell32','explorer','ole32','combase','oleaut32','setupapi')
+                       'msgina','shell32','explorer','ole32','combase','oleaut32','setupapi',
+                       'msvcrt','ucrtbase','win32u','dbghelp')
         $keep += Get-ChildItem $out -Recurse -File -Include *.pdb | Where-Object {
             $coreNames -contains $_.BaseName
         } | ForEach-Object { $_.FullName }

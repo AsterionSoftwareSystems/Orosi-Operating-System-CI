@@ -107,6 +107,14 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
                 return E_INVALIDARG;
             if (r.Letter && (towupper(r.Letter) < L'D' || towupper(r.Letter) > L'Z'))
                 return HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE);
+            if (r.Letter)
+            {
+                /* a requested letter already in use is refused before the window (MUST E) */
+                wchar_t c = (wchar_t)towupper(r.Letter);
+                WCHAR dos[3] = { c, L':', 0 }, target[MAX_PATH];
+                if ((GetLogicalDrives() & (1u << (c - L'A'))) || QueryDosDeviceW(dos, target, ARRAYSIZE(target)))
+                    return HRESULT_FROM_WIN32(ERROR_ALREADY_ASSIGNED);
+            }
             if (d.Id.Style == PARTITION_STYLE_MBR)
             {
                 int primaries = 0;
@@ -139,6 +147,17 @@ HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
                      Size(d.Id.Size).c_str(), serial.c_str(), d.Id.Number);
     out.Device = line;
     out.ConfirmText = ConfirmName(d);
+    /* two disks with the same product name: the typed name also carries the number (S2) */
+    Snapshot all;
+    if (!d.Product.empty() && SUCCEEDED(Enumerate(all)))
+        for (const Disk &o : all.Disks)
+            if (!o.IsOptical && o.Id.Number != d.Id.Number && o.Product == d.Product)
+            {
+                WCHAR suffix[24];
+                StringCchPrintfW(suffix, ARRAYSIZE(suffix), L" disk %lu", d.Id.Number);
+                out.ConfirmText += suffix;
+                break;
+            }
     for (size_t i = 0; i < d.Parts.size(); i++)
     {
         const Partition &q = d.Parts[i];
@@ -374,14 +393,18 @@ HRESULT ExecuteChange(const ChangeRequest &r)
     if (r.Kind == ChangeKind::DeletePartition)
     {
         Handle lock;
+        std::vector<std::wstring> removed;
+        std::wstring guid;
         if (p.Volume >= 0)
         {
             const Volume &v = snap.Volumes[p.Volume];
+            guid = v.GuidPath;
             hr = LockVolume(v, lock);
             if (FAILED(hr))
                 return hr;
             for (const std::wstring &m : v.MountPoints)
-                DeleteVolumeMountPointW(m.c_str());
+                if (DeleteVolumeMountPointW(m.c_str()))
+                    removed.push_back(m);
         }
         bool found = false;
         for (ULONG i = 0; i < l->PartitionCount && !found; i++)
@@ -401,11 +424,18 @@ HRESULT ExecuteChange(const ChangeRequest &r)
             }
             found = true;
         }
-        if (!found)
-            return ORO_E_CHANGED;
-        hr = WriteLayoutRaw(disk.Get(), buf);
-        if (FAILED(hr))
-            return hr;
+        /* the layout write failed or the entry vanished: the partition stays, so its mount
+           points go back (Dwight S1); if they cannot, say so */
+        if (!found || FAILED(hr = WriteLayoutRaw(disk.Get(), buf)))
+        {
+            HRESULT why = found ? hr : ORO_E_CHANGED;
+            lock.Close();
+            bool back = true;
+            for (const std::wstring &m : removed)
+                if (!SetVolumeMountPointW(m.c_str(), guid.c_str()))
+                    back = false;
+            return back ? why : ORO_E_PARTIAL_MOUNTS;
+        }
 
         /* read back: no partition at that offset any more */
         Snapshot after;
@@ -456,15 +486,38 @@ HRESULT ExecuteChange(const ChangeRequest &r)
 
     std::wstring vol = WaitVolumeAt(r.Disk, r.Offset);
     if (vol.empty())
-        return ORO_E_NOT_CONFIRMED;     /* the partition is there; its volume did not show up */
+        return ORO_E_VOLUME_PENDING;    /* the partition exists; its volume is not visible yet */
     hr = FormatRoot(vol, r.FileSystem, r.Label, r.Quick);
     if (FAILED(hr))
         return hr;
-    if (r.Letter)
+    if (!r.Letter)
+        return S_OK;
+
+    /* Mount Manager may have given the new volume a letter of its own on arrival: replace it
+       with the requested one, then read back (Dwight MUST E) */
+    wchar_t want = (wchar_t)towupper(r.Letter);
+    WCHAR names[MAX_PATH] = L"";
+    DWORD need = 0;
+    bool has = false;
+    std::vector<std::wstring> others;
+    if (GetVolumePathNamesForVolumeNameW(vol.c_str(), names, ARRAYSIZE(names), &need))
+        for (const WCHAR *n = names; *n; n += wcslen(n) + 1)
+            if (wcslen(n) == 3 && n[1] == L':')
+            {
+                if (towupper(n[0]) == want)
+                    has = true;
+                else
+                    others.push_back(n);
+            }
+    if (!has)
     {
-        WCHAR root[4] = { (WCHAR)towupper(r.Letter), L':', L'\\', 0 };
-        if (!SetVolumeMountPointW(root, vol.c_str()))
-            return HRESULT_FROM_WIN32(GetLastError());
+        for (const std::wstring &o : others)
+            DeleteVolumeMountPointW(o.c_str());
+        WCHAR root[4] = { want, L':', L'\\', 0 };
+        WCHAR now[64];
+        if (!SetVolumeMountPointW(root, vol.c_str()) || !GetVolumeNameForVolumeMountPointW(root, now, ARRAYSIZE(now)) ||
+            _wcsicmp(now, vol.c_str()) != 0)
+            return ORO_E_PARTIAL_LETTER;    /* created and formatted; the letter is not assigned */
     }
     return S_OK;
 }

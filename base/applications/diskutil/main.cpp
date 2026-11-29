@@ -329,6 +329,12 @@ static std::wstring OpError(HRESULT hr)
 {
     if (hr == ORO_E_CHANGED)
         return Res(IDS_ERR_CHANGED);
+    if (hr == ORO_E_PARTIAL_LETTER)
+        return Res(IDS_ERR_PARTIALLETTER);
+    if (hr == ORO_E_PARTIAL_MOUNTS)
+        return Res(IDS_ERR_PARTIALMOUNTS);
+    if (hr == ORO_E_VOLUME_PENDING)
+        return Res(IDS_ERR_PENDING);
     if (hr == ORO_E_IN_USE || hr == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION))
         return Res(IDS_ERR_INUSE);
     if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED))

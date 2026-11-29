@@ -199,6 +199,9 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 
 #define ORO_E_CHANGED       MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0204)   /* layout revision differs */
 #define ORO_E_IN_USE        MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0205)   /* the volume cannot be locked */
+#define ORO_E_PARTIAL_LETTER MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0206)  /* created + formatted, letter not assigned */
+#define ORO_E_PARTIAL_MOUNTS MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0207)  /* not deleted; mount points not all restored */
+#define ORO_E_VOLUME_PENDING MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0208)  /* partition created, volume not visible yet */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);

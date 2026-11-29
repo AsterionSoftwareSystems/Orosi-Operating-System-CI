@@ -1,5 +1,7 @@
 
 list(APPEND SOURCE
+    DiskAttributes.c
+    DiskAttributesSet.c
     DriveLayout.c
     PhysicalDriveRaw.c
     StorAdapter.c

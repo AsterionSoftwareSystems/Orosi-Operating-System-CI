@@ -224,6 +224,23 @@ static BOOL wdmaud_ioctl(DWORD ioctl, WDMAUD_DEVICE_INFO *info)
                            sizeof(*info), &returned, NULL);
 }
 
+/* Why the WDMAUD backend has no endpoints; each cause is logged once per process */
+enum backend_error
+{
+    BACKEND_NO_INTERFACE  = 0x01,
+    BACKEND_OPEN_FAILED   = 0x02,
+    BACKEND_IOCTL_FAILED  = 0x04,
+    BACKEND_NO_RENDER     = 0x08,
+    BACKEND_NO_CAPTURE    = 0x10,
+};
+
+static LONG backend_errors_reported;
+
+static BOOL first_backend_error(LONG cause)
+{
+    return !(InterlockedOr(&backend_errors_reported, cause) & cause);
+}
+
 static BOOL open_wdmaud(void)
 {
     HDEVINFO devinfo;
@@ -241,7 +258,8 @@ static BOOL open_wdmaud(void)
                                    DIGCF_DEVICEINTERFACE | DIGCF_PRESENT);
     if (devinfo == INVALID_HANDLE_VALUE)
     {
-        WARN("SetupDiGetClassDevsW(KSCATEGORY_WDMAUD) failed, error %lu.\n", GetLastError());
+        if (first_backend_error(BACKEND_NO_INTERFACE))
+            ERR("No audio endpoints: SetupDiGetClassDevsW(KSCATEGORY_WDMAUD) failed, error %lu.\n", GetLastError());
         return FALSE;
     }
 
@@ -249,7 +267,9 @@ static BOOL open_wdmaud(void)
     device.cbSize = sizeof(device);
     if (!SetupDiEnumDeviceInterfaces(devinfo, NULL, &wdmaud_category, 0, &iface))
     {
-        WARN("SetupDiEnumDeviceInterfaces(KSCATEGORY_WDMAUD) failed, error %lu.\n", GetLastError());
+        if (first_backend_error(BACKEND_NO_INTERFACE))
+            ERR("No audio endpoints: no KSCATEGORY_WDMAUD interface (error %lu); the wdmaud "
+                "software device is not installed or not started.\n", GetLastError());
         goto done;
     }
 
@@ -262,7 +282,9 @@ static BOOL open_wdmaud(void)
     if (!SetupDiGetDeviceInterfaceDetailW(devinfo, &iface, detail, detail_size,
                                           NULL, &device))
     {
-        WARN("SetupDiGetDeviceInterfaceDetailW(KSCATEGORY_WDMAUD) failed, error %lu.\n", GetLastError());
+        if (first_backend_error(BACKEND_NO_INTERFACE))
+            ERR("No audio endpoints: SetupDiGetDeviceInterfaceDetailW(KSCATEGORY_WDMAUD) failed, error %lu.\n",
+                GetLastError());
         free(detail);
         goto done;
     }
@@ -275,8 +297,9 @@ static BOOL open_wdmaud(void)
                                 0, NULL, OPEN_EXISTING, 0, NULL);
     if (wdmaud_handle == INVALID_HANDLE_VALUE)
     {
-        WARN("Failed to open WDMAUD interface %s, error %lu.\n",
-             wine_dbgstr_w(path), GetLastError());
+        if (first_backend_error(BACKEND_OPEN_FAILED))
+            ERR("No audio endpoints: cannot open WDMAUD interface %s, error %lu.\n",
+                wine_dbgstr_w(path), GetLastError());
     }
     else
     {
@@ -740,9 +763,16 @@ static UINT query_device_count(EDataFlow flow)
 
     if (!wdmaud_ioctl(IOCTL_GETNUMDEVS_TYPE, &info))
     {
-        WARN("IOCTL_GETNUMDEVS_TYPE failed for flow %u, error %lu.\n", flow, GetLastError());
+        if (first_backend_error(BACKEND_IOCTL_FAILED))
+            ERR("No audio endpoints: IOCTL_GETNUMDEVS_TYPE failed for flow %u, error %lu.\n",
+                flow, GetLastError());
         return 0;
     }
+
+    if (!info.DeviceCount &&
+        first_backend_error(flow == eCapture ? BACKEND_NO_CAPTURE : BACKEND_NO_RENDER))
+        ERR("WDMAUD reports no %s devices: sysaudio has no audio filters for this flow.\n",
+            flow == eCapture ? "capture" : "render");
 
     return info.DeviceCount;
 }

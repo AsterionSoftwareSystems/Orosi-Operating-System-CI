@@ -208,7 +208,7 @@ static HRESULT OpenFolder(const std::wstring &folder, const std::wstring &guid, 
     if (folder.size() < 4 || folder[1] != L':' || folder[2] != L'\\')
         return HRESULT_FROM_WIN32(ERROR_BAD_PATHNAME);
     out.Reset(CreateFileW(folder.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,   /* no delete sharing: pins the path */
                           FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL));
     if (!out.Valid())
         return HRESULT_FROM_WIN32(GetLastError());

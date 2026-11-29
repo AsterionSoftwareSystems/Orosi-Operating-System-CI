@@ -780,6 +780,18 @@ std::vector<ActionVM> AppModel::Actions() const
                     a.Reason = Res(IDS_WHY_NOVOLUME);
     }
 
+    /* More: label and drive-letter changes on a volume (non-destructive, ARCH 3.4) */
+    if (p && p->Kind != PartKind::Free && !d->IsOptical)
+    {
+        ActionVM more;
+        more.Id = CmdMore;
+        more.Label = Res(IDS_ACT_MORE);
+        more.GroupBreak = true;
+        more.Enabled = v && v->Mounted.Ok() && v->Mounted.Value;
+        more.Reason = more.Enabled ? Res(IDS_ACT_MORE) : Res(IDS_WHY_NOVOLUME);
+        acts.push_back(more);
+    }
+
     acts[0].Enabled = true;     /* Info: the detail pane, always available */
     acts[0].Reason.clear();
     bool removable = d->RemovableMedia || d->IsOptical || (d->Hotplug.Ok() && d->Hotplug.Value) ||
@@ -788,6 +800,21 @@ std::vector<ActionVM> AppModel::Actions() const
         if (a.Id == CmdEject && !removable)
             a.Reason = Res(IDS_WHY_NOTREMOVABLE);
     return acts;
+}
+
+bool AppModel::SelTarget(orostor::VolumeTarget &target, std::wstring &letter, bool &isProtected) const
+{
+    const Disk *d = SelDisk();
+    const Partition *p = SelPart();
+    const Volume *v = SelVolume();
+    if (!d || !p || !v || d->IsOptical || p->Kind == PartKind::Free)
+        return false;
+    target.Disk = d->Id;
+    target.GuidPath = v->GuidPath;
+    target.Offset = p->Offset;
+    letter = Letters(*v);
+    isProtected = PartIsProtected(Snap, *p);
+    return true;
 }
 
 std::wstring AppModel::Status() const

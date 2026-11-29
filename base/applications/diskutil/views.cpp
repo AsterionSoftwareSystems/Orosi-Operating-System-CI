@@ -519,6 +519,14 @@ static LRESULT CALLBACK ToolbarProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size() && s_tb.Actions[s_tb.Hot].Enabled &&
+                s_tb.Actions[s_tb.Hot].Id == CmdMore)
+            {
+                POINT pt = { s_tb.Rects[s_tb.Hot].left, s_tb.Rects[s_tb.Hot].bottom };
+                ClientToScreen(hwnd, &pt);
+                PostMessageW(g_main, WM_COMMAND, IDC_MORE, MAKELPARAM(pt.x, pt.y));
+                return 0;
+            }
+            if (s_tb.Hot >= 0 && s_tb.Hot < (int)s_tb.Actions.size() && s_tb.Actions[s_tb.Hot].Enabled &&
                 s_tb.Actions[s_tb.Hot].Id == CmdInfo)
             {
                 /* Info: bring the details into view */

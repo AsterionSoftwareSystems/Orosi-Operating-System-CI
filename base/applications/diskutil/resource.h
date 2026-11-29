@@ -18,6 +18,13 @@
 #define IDC_REFRESH     200
 #define IDC_FIND        201
 #define IDC_BROKER      202
+#define IDC_MORE        203
+#define IDC_VALUE       204
+#define IDM_LABEL       300
+#define IDM_LETTER      301
+#define IDM_REMOVELETTER 302
+#define IDD_LABEL       400
+#define IDD_LETTER      401
 
 #define IDS_APPTITLE           1000
 #define IDS_GRP_INTERNAL       1001
@@ -166,8 +173,23 @@
 #define IDS_ROLE_UNKNOWN       1144
 #define IDS_ELEV_BROKER        1145
 #define IDS_TIP_BROKER         1146
-#define IDS_STATUS_BROKERFAIL  1147
-#define IDS_WHY_DISKPROTECTED  1148
+#define IDS_ACT_MORE           1147
+#define IDS_MENU_LABEL         1148
+#define IDS_MENU_ADDLETTER     1149
+#define IDS_MENU_CHANGELETTER  1150
+#define IDS_MENU_REMOVELETTER  1151
+#define IDS_DONE_LABEL         1152
+#define IDS_DONE_LETTER        1153
+#define IDS_ERR_NOTCONFIRMED   1154
+#define IDS_ERR_PROTECTED      1155
+#define IDS_ERR_CHANGED        1156
+#define IDS_ERR_OP             1157
+#define IDS_WAIT_BROKER        1158
+#define IDS_ERR_RESTORED       1159
+#define IDS_ERR_LOSTLETTER     1160
+#define IDS_WHY_NOLETTERS      1161
+#define IDS_STATUS_BROKERFAIL  1162
+#define IDS_WHY_DISKPROTECTED  1163
 
 #define IDS_BUS_BASE           1500
 #define IDS_BUS_COUNT          21

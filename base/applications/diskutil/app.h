@@ -81,7 +81,7 @@ struct Section
 };
 
 enum Cmd { CmdInfo, CmdMount, CmdUnmount, CmdPartition, CmdErase, CmdFormat, CmdResize, CmdFirstAid,
-           CmdCreateImage, CmdRestore, CmdEject, CmdCount };
+           CmdCreateImage, CmdRestore, CmdEject, CmdMore, CmdCount };
 
 struct ActionVM
 {
@@ -114,6 +114,8 @@ public:
     std::vector<ActionVM> Actions() const;
     std::wstring Status() const;
     void Select(const Selection &sel);
+    /* the selected volume as a change target; false when the selection is not a volume */
+    bool SelTarget(orostor::VolumeTarget &target, std::wstring &letter, bool &isProtected) const;
 
 private:
     const orostor::Disk *SelDisk() const;
@@ -168,6 +170,7 @@ COLORREF Mix(COLORREF a, COLORREF b, int pctB);
 #define WM_DU_MODEL     (WM_APP + 1)    /* lParam: Result* from the worker */
 #define WM_DU_CHANGED   (WM_APP + 2)    /* a device interface arrived or left */
 #define WM_DU_BROKER    (WM_APP + 3)    /* wParam: HRESULT of the broker connect */
+#define WM_DU_OPDONE    (WM_APP + 4)    /* wParam: HRESULT, lParam: string id on success */
 
 extern orostor::broker::Client g_broker;
 

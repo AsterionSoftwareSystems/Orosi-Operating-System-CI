@@ -295,6 +295,11 @@ void DrawGlyph(HDC dc, Cmd glyph, const RECT &r, COLORREF color)
             poly({ 4, 16, 13, 7, 19, 13, 13, 19, 8, 19 }, true);
             line(9, 19, 20, 19);
             break;
+        case CmdMore:
+            g.DrawEllipse(&pen, 5.0f, 11.0f, 2.0f, 2.0f);
+            g.DrawEllipse(&pen, 11.0f, 11.0f, 2.0f, 2.0f);
+            g.DrawEllipse(&pen, 17.0f, 11.0f, 2.0f, 2.0f);
+            break;
         default:
             break;
     }

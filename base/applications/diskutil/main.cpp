@@ -81,6 +81,232 @@ static void StartRefresh(HWND hwnd)
         InterlockedExchange(&s_busy, 0);
 }
 
+/* ---- label / drive-letter changes ---- */
+
+enum OpKind { OpLabel, OpLetter, OpRemoveLetter };
+
+struct Op
+{
+    OpKind Kind;
+    orostor::VolumeTarget Target;
+    std::wstring Label;
+    wchar_t NewLetter = 0;
+    wchar_t OldLetter = 0;
+    HWND Hwnd = NULL;
+};
+
+static Op *s_pending;       /* waits for the broker to connect */
+
+static HRESULT DoLabel(const Op &o)
+{
+    return g_model.Elevated ? orostor::SetLabel(o.Target, o.Label) : g_broker.SetLabel(o.Target, o.Label);
+}
+
+static HRESULT DoAssign(const Op &o, wchar_t letter)
+{
+    return g_model.Elevated ? orostor::AssignLetter(o.Target, letter) : g_broker.AssignLetter(o.Target, letter);
+}
+
+static HRESULT DoRemove(const Op &o, wchar_t letter)
+{
+    return g_model.Elevated ? orostor::RemoveLetter(o.Target, letter) : g_broker.RemoveLetter(o.Target, letter);
+}
+
+static DWORD WINAPI OpThread(LPVOID param)
+{
+    Op *o = (Op *)param;
+    HRESULT hr = S_OK;
+    UINT done = IDS_DONE_LETTER;
+
+    switch (o->Kind)
+    {
+        case OpLabel:
+            hr = DoLabel(*o);
+            done = IDS_DONE_LABEL;
+            break;
+        case OpRemoveLetter:
+            hr = DoRemove(*o, o->OldLetter);
+            break;
+        case OpLetter:
+            /* a change is remove + assign; if the assign fails the old letter goes back */
+            if (o->OldLetter)
+                hr = DoRemove(*o, o->OldLetter);
+            if (SUCCEEDED(hr))
+            {
+                hr = DoAssign(*o, o->NewLetter);
+                if (FAILED(hr) && o->OldLetter)
+                {
+                    HRESULT back = DoAssign(*o, o->OldLetter);
+                    done = SUCCEEDED(back) ? IDS_ERR_RESTORED : IDS_ERR_LOSTLETTER;
+                    PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)hr, MAKELPARAM(done, o->OldLetter));
+                    delete o;
+                    return 0;
+                }
+            }
+            break;
+    }
+    PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)hr, MAKELPARAM(done, 0));
+    delete o;
+    return 0;
+}
+
+static void RunOp(Op *o)
+{
+    HANDLE t = CreateThread(NULL, 0, OpThread, o, 0, NULL);
+    if (t)
+        CloseHandle(t);
+    else
+    {
+        PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)HRESULT_FROM_WIN32(GetLastError()), 0);
+        delete o;
+    }
+}
+
+static INT_PTR CALLBACK ValueDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg)
+    {
+        case WM_INITDIALOG:
+        {
+            SetWindowLongPtrW(dlg, DWLP_USER, lp);
+            std::wstring *value = (std::wstring *)lp;
+            HWND ctl = GetDlgItem(dlg, IDC_VALUE);
+            WCHAR cls[16] = L"";
+            GetClassNameW(ctl, cls, ARRAYSIZE(cls));
+            if (lstrcmpiW(cls, L"ComboBox") == 0)
+            {
+                /* free letters D..Z (A, B and C are left alone, as on Win11) */
+                DWORD used = GetLogicalDrives();
+                for (wchar_t c = L'D'; c <= L'Z'; c++)
+                {
+                    if (used & (1u << (c - L'A')))
+                        continue;
+                    WCHAR item[3] = { c, L':', 0 };
+                    SendMessageW(ctl, CB_ADDSTRING, 0, (LPARAM)item);
+                }
+                SendMessageW(ctl, CB_SETCURSEL, 0, 0);
+            }
+            else
+            {
+                SendMessageW(ctl, EM_LIMITTEXT, 32, 0);
+                SetWindowTextW(ctl, value->c_str());
+                SendMessageW(ctl, EM_SETSEL, 0, -1);
+            }
+            return TRUE;
+        }
+        case WM_COMMAND:
+            if (LOWORD(wp) == IDOK)
+            {
+                std::wstring *value = (std::wstring *)GetWindowLongPtrW(dlg, DWLP_USER);
+                WCHAR text[64] = L"";
+                GetDlgItemTextW(dlg, IDC_VALUE, text, ARRAYSIZE(text));
+                *value = text;
+                EndDialog(dlg, IDOK);
+                return TRUE;
+            }
+            if (LOWORD(wp) == IDCANCEL)
+            {
+                EndDialog(dlg, IDCANCEL);
+                return TRUE;
+            }
+            break;
+    }
+    return FALSE;
+}
+
+static void ShowMoreMenu(HWND hwnd, int x, int y)
+{
+    orostor::VolumeTarget target;
+    std::wstring letter;
+    bool prot = false;
+    if (!g_model.SelTarget(target, letter, prot))
+        return;
+
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING, IDM_LABEL, Res(IDS_MENU_LABEL).c_str());
+    AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_LETTER,
+                Res(letter.empty() ? IDS_MENU_ADDLETTER : IDS_MENU_CHANGELETTER).c_str());
+    if (!letter.empty())
+        AppendMenuW(menu, MF_STRING | (prot ? MF_GRAYED : 0), IDM_REMOVELETTER, Fmt(IDS_MENU_REMOVELETTER, letter.c_str()).c_str());
+    UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, x, y, 0, hwnd, NULL);
+    DestroyMenu(menu);
+    if (!cmd)
+        return;
+
+    Op *o = new Op;
+    o->Target = target;
+    o->Hwnd = hwnd;
+    o->OldLetter = letter.empty() ? 0 : letter[0];
+    std::wstring value;
+    if (cmd == IDM_LABEL)
+    {
+        o->Kind = OpLabel;
+        for (const orostor::Volume &v : g_model.Snap.Volumes)
+            if (v.GuidPath == target.GuidPath)
+                value = v.Label;
+        if (DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_LABEL), hwnd, ValueDlgProc, (LPARAM)&value) != IDOK)
+        {
+            delete o;
+            return;
+        }
+        o->Label = value;
+    }
+    else if (cmd == IDM_LETTER)
+    {
+        o->Kind = OpLetter;
+        if (DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_LETTER), hwnd, ValueDlgProc, (LPARAM)&value) != IDOK ||
+            value.empty())
+        {
+            delete o;
+            return;
+        }
+        o->NewLetter = value[0];
+    }
+    else
+    {
+        o->Kind = OpRemoveLetter;
+    }
+
+    if (g_model.Elevated || g_broker.Connected())
+    {
+        RunOp(o);
+        return;
+    }
+    /* needs the broker: start it, run the operation once it is connected */
+    delete s_pending;
+    s_pending = o;
+    g_model.Note = Res(IDS_WAIT_BROKER);
+    ViewsRefresh();
+    PostMessageW(hwnd, WM_COMMAND, IDC_BROKER, 0);
+}
+
+static std::wstring OpError(HRESULT hr)
+{
+    if (hr == ORO_E_NOT_CONFIRMED)
+        return Res(IDS_ERR_NOTCONFIRMED);
+    if (hr == ORO_E_PROTECTED)
+        return Res(IDS_ERR_PROTECTED);
+    if (hr == HRESULT_FROM_WIN32(ERROR_DEV_NOT_EXIST))
+        return Res(IDS_ERR_CHANGED);
+    WCHAR *msg = NULL;
+    std::wstring text;
+    if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       NULL, (DWORD)hr, 0, (LPWSTR)&msg, 0, NULL) && msg)
+    {
+        text = msg;
+        LocalFree(msg);
+        while (!text.empty() && (text.back() == L'\n' || text.back() == L'\r' || text.back() == L'.'))
+            text.pop_back();
+    }
+    else
+    {
+        WCHAR code[16];
+        StringCchPrintfW(code, ARRAYSIZE(code), L"0x%08lX", (ULONG)hr);
+        text = code;
+    }
+    return Fmt(IDS_ERR_OP, text.c_str());
+}
+
 struct BrokerStart
 {
     HWND Hwnd;
@@ -260,9 +486,31 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             g_model.BrokerConnected = SUCCEEDED(hr);
             g_model.Note = SUCCEEDED(hr) || hr == HRESULT_FROM_WIN32(ERROR_CANCELLED) ? std::wstring()
                                                                                       : Fmt(IDS_STATUS_BROKERFAIL, (UINT)hr);
+            if (s_pending)
+            {
+                Op *o = s_pending;
+                s_pending = NULL;
+                if (SUCCEEDED(hr))
+                    RunOp(o);
+                else
+                    delete o;
+            }
             ViewsRefresh();
             if (SUCCEEDED(hr))
                 StartRefresh(hwnd);
+            return 0;
+        }
+        case WM_DU_OPDONE:
+        {
+            HRESULT hr = (HRESULT)wp;
+            UINT id = LOWORD(lp);
+            WCHAR old[3] = { (WCHAR)HIWORD(lp), L':', 0 };
+            if (id == IDS_ERR_RESTORED || id == IDS_ERR_LOSTLETTER)
+                g_model.Note = Fmt(id, old) + L" (" + OpError(hr) + L")";
+            else
+                g_model.Note = SUCCEEDED(hr) ? Res(id) : OpError(hr);
+            ViewsRefresh();
+            StartRefresh(hwnd);
             return 0;
         }
         case WM_DU_CHANGED:
@@ -282,6 +530,8 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_COMMAND:
             if (LOWORD(wp) == IDC_REFRESH)
                 StartRefresh(hwnd);
+            else if (LOWORD(wp) == IDC_MORE)
+                ShowMoreMenu(hwnd, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             else if (LOWORD(wp) == IDC_BROKER)
                 StartBroker(hwnd);
             else if (LOWORD(wp) == IDC_FIND)

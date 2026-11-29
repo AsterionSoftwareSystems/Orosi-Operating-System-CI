@@ -50,6 +50,8 @@ void FmifsLock(bool enter);
 /* fmifs works on drive roots: the volume's letter, or a temporary one that ReleaseRoot removes */
 HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp);
 void ReleaseRoot(wchar_t letter, bool temp);
+/* where temporary letters are recorded until released (administrators only: HKLM) */
+static const wchar_t TempLetterKey[] = L"SOFTWARE\\Leeway\\DiskUtility\\TemporaryLetters";
 
 /* A property query answers INVALID_PARAMETER for a property id or protocol data type the
    stack does not know: that, and only that, means "not supported" */

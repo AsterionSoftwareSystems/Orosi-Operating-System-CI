@@ -792,7 +792,7 @@ std::vector<ActionVM> AppModel::Actions() const
                     bool fs = _wcsicmp(v->FileSystem.c_str(), L"NTFS") == 0 || _wcsicmp(v->FileSystem.c_str(), L"FAT32") == 0 ||
                               _wcsicmp(v->FileSystem.c_str(), L"FAT") == 0;
                     a.Enabled = fs;
-                    a.Reason = fs ? std::wstring() : Res(IDS_WHY_FSUNSUPPORTED);
+                    a.Reason = fs ? std::wstring() : Fmt(IDS_WHY_FSUNSUPPORTED, v->FileSystem.c_str());
                 }
         /* format: a mounted, non-protected volume (confirmed in the broker's window) */
         if (v && v->Mounted.Ok() && !PartIsProtected(Snap, *p))

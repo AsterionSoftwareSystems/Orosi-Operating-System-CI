@@ -751,6 +751,8 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE prev, LPWSTR cmd, int show)
     Gdiplus::GdiplusStartup(&gdiplus, &gsi, NULL);
 
     g_model.Elevated = IsElevated();
+    if (g_model.Elevated)
+        orostor::SweepTempLetters();    /* letters a crashed check left behind */
 
     WNDCLASSEXW wc = { sizeof(wc) };
     wc.lpfnWndProc = MainProc;

@@ -7,6 +7,7 @@
 
 #include "ostorint.h"
 
+#include <winreg.h>
 #include <objbase.h>
 #include <wchar.h>
 #include <strsafe.h>
@@ -315,8 +316,23 @@ HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp)
     {
         letter = FreeLetter();
         WCHAR root[4] = { letter, L':', L'\\', 0 };
-        if (!letter || !SetVolumeMountPointW(root, guidPath.c_str()))
-            return HRESULT_FROM_WIN32(letter ? GetLastError() : ERROR_NO_MORE_ITEMS);
+        if (!letter)
+            return HRESULT_FROM_WIN32(ERROR_NO_MORE_ITEMS);
+        /* recorded first, so a crash before ReleaseRoot leaves a trace SweepTempLetters cleans */
+        WCHAR name[2] = { letter, 0 };
+        HKEY key;
+        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, TempLetterKey, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL) == ERROR_SUCCESS)
+        {
+            RegSetValueExW(key, name, 0, REG_SZ, (const BYTE *)guidPath.c_str(),
+                           (DWORD)((guidPath.size() + 1) * sizeof(WCHAR)));
+            RegCloseKey(key);
+        }
+        if (!SetVolumeMountPointW(root, guidPath.c_str()))
+        {
+            DWORD err = GetLastError();
+            RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, TempLetterKey, name);
+            return HRESULT_FROM_WIN32(err);
+        }
         temp = true;
     }
     WCHAR root[4] = { letter, L':', L'\\', 0 };
@@ -327,9 +343,38 @@ HRESULT AcquireRoot(const std::wstring &guidPath, wchar_t &letter, bool &temp)
 
 void ReleaseRoot(wchar_t letter, bool temp)
 {
-    WCHAR root[4] = { letter, L':', L'\\', 0 };
-    if (temp && letter)
-        DeleteVolumeMountPointW(root);
+    WCHAR root[4] = { letter, L':', L'\\', 0 }, name[2] = { letter, 0 };
+    if (!temp || !letter)
+        return;
+    if (DeleteVolumeMountPointW(root))
+        RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, TempLetterKey, name);
+}
+
+/* Removes temporary letters a crashed run left behind, only where the letter still points at
+   the volume it was given to (Dwight step-5 S1) */
+void SweepTempLetters()
+{
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, TempLetterKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+        return;
+    std::vector<std::wstring> done;
+    for (DWORD i = 0;; i++)
+    {
+        WCHAR name[8], guid[64];
+        DWORD nameLen = ARRAYSIZE(name), size = sizeof(guid) - sizeof(WCHAR), type;
+        if (RegEnumValueW(key, i, name, &nameLen, NULL, &type, (BYTE *)guid, &size) != ERROR_SUCCESS)
+            break;
+        guid[size / sizeof(WCHAR)] = 0;
+        done.push_back(name);
+        if (type != REG_SZ || nameLen != 1 || name[0] < L'A' || name[0] > L'Z')
+            continue;
+        WCHAR root[4] = { name[0], L':', L'\\', 0 }, now[64];
+        if (GetVolumeNameForVolumeMountPointW(root, now, ARRAYSIZE(now)) && _wcsicmp(now, guid) == 0)
+            DeleteVolumeMountPointW(root);
+    }
+    for (const std::wstring &n : done)
+        RegDeleteValueW(key, n.c_str());
+    RegCloseKey(key);
 }
 
 static HRESULT FormatRoot(const std::wstring &guidPath, const std::wstring &fs, const std::wstring &label, bool quick)

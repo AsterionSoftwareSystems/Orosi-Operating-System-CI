@@ -85,6 +85,7 @@ HRESULT VerifyVolume(const VolumeTarget &t, VerifyResult &out)
     if (!v->Mounted.Ok() || !v->Mounted.Value)
         return HRESULT_FROM_WIN32(ERROR_UNRECOGNIZED_VOLUME);
     out.FileSystem = v->FileSystem;
+    out.SystemVolume = (v->Roles & (RoleBoot | RoleSystem)) != 0;
     if (_wcsicmp(v->FileSystem.c_str(), L"NTFS") != 0 && _wcsicmp(v->FileSystem.c_str(), L"FAT32") != 0 &&
         _wcsicmp(v->FileSystem.c_str(), L"FAT") != 0)
         return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
@@ -101,6 +102,17 @@ HRESULT VerifyVolume(const VolumeTarget &t, VerifyResult &out)
     else
         out.Dirty.Fail(h.Valid() ? GetLastError() : ERROR_ACCESS_DENIED, L"FSCTL_IS_VOLUME_DIRTY");
     h.Close();
+
+    /* in use? a lock only succeeds when nobody has the volume open, and is released at once */
+    Handle rw(CreateFileW(dev.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                          OPEN_EXISTING, 0, NULL));
+    out.InUse = true;
+    if (rw.Valid() && DeviceIoControl(rw.Get(), FSCTL_LOCK_VOLUME, NULL, 0, NULL, 0, &returned, NULL))
+    {
+        DeviceIoControl(rw.Get(), FSCTL_UNLOCK_VOLUME, NULL, 0, NULL, 0, &returned, NULL);
+        out.InUse = false;
+    }
+    rw.Close();
 
     wchar_t letter;
     bool temp;

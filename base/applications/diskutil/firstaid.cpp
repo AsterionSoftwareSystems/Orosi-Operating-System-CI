@@ -112,6 +112,10 @@ void ShowFirstAid(HWND owner, const std::wstring &volumeName, HRESULT hr, const 
     v.Note = Res(IDS_FA_READONLY);
     if (r.TempLetter)
         v.Note += L" " + Res(IDS_FA_TEMPLETTER);
+    if (SUCCEEDED(hr) && r.InUse)
+        v.Summary += L" " + Res(IDS_FA_INUSE);
+    if (SUCCEEDED(hr) && r.SystemVolume)
+        v.Summary += L" " + Res(IDS_FA_SYSTEM);
 
     std::vector<std::wstring> body;
     body.push_back(v.Summary);

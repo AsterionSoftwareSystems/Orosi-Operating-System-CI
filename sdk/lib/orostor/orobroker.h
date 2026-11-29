@@ -141,6 +141,8 @@ struct VerifyReply
     ULONG DirtyState;   /* orostor::Avail */
     ULONG Dirty;
     ULONG TempLetter;
+    ULONG InUse;
+    ULONG SystemVolume;
     WCHAR FileSystem[16];
     ULONG TextChars;
     WCHAR Text[30000];  /* lines joined with newlines, cut at the end if longer */

@@ -256,11 +256,15 @@ struct VerifyResult
     std::wstring FileSystem;
     std::vector<std::wstring> Lines;    /* the checker's own output, verbatim */
     bool TempLetter = false;    /* a temporary drive letter was used and removed */
+    bool InUse = false;         /* the volume had open handles while it was checked */
+    bool SystemVolume = false;  /* boot or system role: repair needs the boot-time check */
 };
 
 /* Read-only check through fmifs Chkdsk (CorrectErrors = FALSE); ChkdskEx, which would give
    structured results and /scan, is a stub in Orosi (CONTRACTS 7). NTFS and FAT only. */
 HRESULT VerifyVolume(const VolumeTarget &target, VerifyResult &out);
+/* Drops temporary drive letters a crashed run left on volumes (elevated; broker start) */
+void SweepTempLetters();
 
 /* Validates the new letter and the volume before removing the old one; puts the old letter
    back if the new one fails (ORO_E_LETTER_LOST if that fails too); never undoes after

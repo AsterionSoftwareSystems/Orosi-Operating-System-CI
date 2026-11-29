@@ -232,6 +232,8 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
         r->DirtyState = (ULONG)v.Dirty.State;
         r->Dirty = v.Dirty.Value;
         r->TempLetter = v.TempLetter;
+        r->InUse = v.InUse;
+        r->SystemVolume = v.SystemVolume;
         StringCchCopyW(r->FileSystem, ARRAYSIZE(r->FileSystem), v.FileSystem.c_str());
         std::wstring text;
         for (const std::wstring &l : v.Lines)
@@ -312,6 +314,8 @@ int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requi
         return 2;
     if (requireElevated && !SelfElevated())
         return 11;      /* a broker that is not elevated has nothing to offer: refuse to serve */
+    if (requireElevated)
+        SweepTempLetters();
 
     Handle caller(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, callerPid));
     if (!caller.Valid())
@@ -631,6 +635,8 @@ HRESULT Client::Verify(const VolumeTarget &t, VerifyResult &out)
         out.Dirty.Fail(r->DirtyState == (ULONG)Avail::AccessDenied ? ERROR_ACCESS_DENIED : ERROR_NOT_SUPPORTED,
                        L"FSCTL_IS_VOLUME_DIRTY");
     out.TempLetter = r->TempLetter != 0;
+    out.InUse = r->InUse != 0;
+    out.SystemVolume = r->SystemVolume != 0;
     out.FileSystem.assign(r->FileSystem, wcsnlen(r->FileSystem, ARRAYSIZE(r->FileSystem)));
     std::wstring text(r->Text, wcsnlen(r->Text, ARRAYSIZE(r->Text)));
     for (size_t pos = 0; pos < text.size();)

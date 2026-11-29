@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     orostor broker: pipe identity checks, protocol and read-only verbs
+ * PURPOSE:     orostor broker: pipe identity checks, protocol, read-only verbs, image operations
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -306,6 +306,143 @@ static void TestSession(void)
     CloseHandle(self);
 }
 
+/* Polls an operation to its end (bounded) */
+static HRESULT WaitOp(Client &c, ULONG op, ImageOperationStatus &st)
+{
+    for (int i = 0; i < 600; i++)
+    {
+        HRESULT hr = c.ImageStatus(op, st);
+        if (FAILED(hr))
+            return hr;
+        if (st.State != ImageOpRunning)
+            return S_OK;
+        Sleep(50);
+    }
+    return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+}
+
+static void TestImageOps(void)
+{
+    ServerArgs a = { NewPipeName(), GetCurrentProcessId(), -1 };
+    HANDLE t = StartServer(a);
+    HANDLE self = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentProcessId());
+    Client c;
+    if (SUCCEEDED(c.Connect(a.Name.c_str(), self, 10000)))
+    {
+        ImageOperationStatus st;
+        ULONG op = 0;
+        ok_hex(c.ImageStatus(1, st), HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
+        ok_hex(c.ImageCancel(1), HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
+
+        Snapshot snap;
+        Enumerate(snap);
+        const Disk *prot = nullptr;
+        for (size_t di = 0; di < snap.Disks.size() && !prot; di++)
+            if (!snap.Disks[di].IsOptical && snap.Disks[di].LayoutRead.Ok() && DiskHasProtected(snap, di))
+                prot = &snap.Disks[di];
+        if (!prot)
+            skip("no protected disk: the refusal rows need one\n");
+        else
+        {
+            /* every row targets a protected disk, which the engine refuses before any lock: the
+               broker protocol is exercised and nothing is ever read or written */
+            ImageSource s;
+            s.Disk = prot->Id;
+            s.Revision = LayoutRevision(*prot);
+            ImageOptions opt;
+            opt.Format = ImageFormat::Raw;
+            opt.SkipUnused = false;
+
+            /* a handle value that is not ours */
+            ok_hex(c.ImageCreate(s, (HANDLE)(ULONG_PTR)0x7FFF0001, opt, op), HRESULT_FROM_WIN32(ERROR_INVALID_HANDLE));
+            /* a directory and a read-only file fail the hygiene check */
+            WCHAR dir[MAX_PATH], path[MAX_PATH];
+            GetTempPathW(ARRAYSIZE(dir), dir);
+            HANDLE d = CreateFileW(dir, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+            ok_hex(c.ImageCreate(s, d, opt, op), ORO_E_IMAGE_HANDLE);
+            CloseHandle(d);
+            _snwprintf(path, ARRAYSIZE(path), L"%sorostor-broker-%lu.img", dir, GetCurrentProcessId());
+            HANDLE f = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+            HANDLE ro = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+            ok(f != INVALID_HANDLE_VALUE && ro != INVALID_HANDLE_VALUE, "temp image file %lu\n", GetLastError());
+            ok_hex(c.ImageCreate(s, ro, opt, op), ORO_E_IMAGE_HANDLE);
+
+            /* a good handle: the operation starts, then fails with ORO_E_PROTECTED; the file stays empty */
+            ok_hex(c.ImageCreate(s, f, opt, op), S_OK);
+            ok(op != 0, "no operation id\n");
+            ok_hex(WaitOp(c, op, st), S_OK);
+            ok(st.State == ImageOpFailed && st.Status == ORO_E_PROTECTED, "create on a protected disk: state %lu status 0x%lx\n", st.State, st.Status);
+            LARGE_INTEGER sz = {};
+            GetFileSizeEx(f, &sz);
+            ok(sz.QuadPart == 0, "the image file was touched (%I64d bytes)\n", sz.QuadPart);
+            /* a finished operation can be cancelled (no effect) and still answers Status */
+            ok_hex(c.ImageCancel(op), S_OK);
+            ok_hex(c.ImageStatus(op, st), S_OK);
+            ok_hex(c.ImageStatus(op + 1, st), HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
+
+            /* a stale revision fails before the protection check is even needed; a new id is issued */
+            ImageSource stale = s;
+            stale.Revision ^= 1;
+            ULONG op2 = 0;
+            ok_hex(c.ImageCreate(stale, f, opt, op2), S_OK);
+            ok(op2 == op + 1, "operation ids %lu then %lu\n", op, op2);
+            ok_hex(WaitOp(c, op2, st), S_OK);
+            ok(st.State == ImageOpFailed && st.Status == ORO_E_CHANGED, "stale create: state %lu status 0x%lx\n", st.State, st.Status);
+            ok_hex(c.ImageStatus(op, st), HRESULT_FROM_WIN32(ERROR_NOT_FOUND));   /* replaced */
+
+            /* verify against the device takes a read-only handle and goes the same way */
+            ok_hex(c.ImageVerify(stale, ro, op2), S_OK);
+            ok_hex(WaitOp(c, op2, st), S_OK);
+            ok(st.State == ImageOpFailed && st.Status == ORO_E_CHANGED, "stale verify: state %lu status 0x%lx\n", st.State, st.Status);
+
+            /* restore: a one-sector raw image onto the protected disk is refused before the window */
+            BYTE sector[512] = { 0x55 };
+            DWORD put = 0;
+            WriteFile(f, sector, sizeof(sector), &put, NULL);
+            ChangeRequest r;
+            r.Kind = ChangeKind::RestoreImage;
+            r.Disk = prot->Id;
+            r.Revision = LayoutRevision(*prot);
+            r.Image = ro;
+            LONG before = s_confirmCalls;
+            ok_hex(c.ImageRestore(r, op), ORO_E_PROTECTED);
+            ok(s_confirmCalls == before, "the window was asked to restore onto a protected disk\n");
+            r.Revision ^= 1;
+            ok_hex(c.ImageRestore(r, op), ORO_E_CHANGED);
+            /* the restore needs a readable handle: a write-only one is refused */
+            HANDLE wo = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+            r.Image = wo;
+            ok_hex(c.ImageRestore(r, op), ORO_E_IMAGE_HANDLE);
+            CloseHandle(wo);
+            /* a protected partition the same way */
+            for (const Partition &p : prot->Parts)
+                if (p.Kind != PartKind::Free && p.Kind != PartKind::Extended && PartIsProtected(snap, p))
+                {
+                    r.Image = ro;
+                    r.Revision = LayoutRevision(*prot);
+                    r.Offset = p.Offset;
+                    r.Length = p.Length;
+                    before = s_confirmCalls;
+                    ok_hex(c.ImageRestore(r, op), ORO_E_PROTECTED);
+                    ok(s_confirmCalls == before, "the window was asked to restore onto a protected partition\n");
+                    break;
+                }
+            /* the client-side kind check */
+            r.Kind = ChangeKind::EraseDisk;
+            ok_hex(c.ImageRestore(r, op), E_INVALIDARG);
+
+            CloseHandle(ro);
+            CloseHandle(f);
+            DeleteFileW(path);
+        }
+    }
+    c.Close();
+    ok(WaitForSingleObject(t, 10000) == WAIT_OBJECT_0, "server did not end after the client left\n");
+    ok_int(a.Result, 0);
+    CloseHandle(t);
+    CloseHandle(self);
+}
+
 static void TestNoConfirm(void)
 {
     /* a server without a confirmation window refuses every destructive verb */
@@ -319,6 +456,21 @@ static void TestNoConfirm(void)
         r.Kind = ChangeKind::DeletePartition;
         r.FileSystem = L"NTFS";
         ok_hex(c.Change(r), HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+        /* an image restore with a good handle is refused the same way, before any proposal */
+        WCHAR dir[MAX_PATH], path[MAX_PATH];
+        GetTempPathW(ARRAYSIZE(dir), dir);
+        _snwprintf(path, ARRAYSIZE(path), L"%sorostor-noconfirm-%lu.img", dir, GetCurrentProcessId());
+        HANDLE f = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        Snapshot snap;
+        Enumerate(snap);
+        ULONG op = 0;
+        r.Kind = ChangeKind::RestoreImage;
+        r.Image = f;
+        if (!snap.Disks.empty())
+            r.Disk = snap.Disks[0].Id;
+        ok_hex(c.ImageRestore(r, op), HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED));
+        CloseHandle(f);
+        DeleteFileW(path);
     }
     c.Close();
     WaitForSingleObject(t, 10000);
@@ -384,6 +536,7 @@ START_TEST(Broker)
 {
     TestNames();
     TestSession();
+    TestImageOps();
     TestNoConfirm();
     TestMalformed();
     TestWrongClient();

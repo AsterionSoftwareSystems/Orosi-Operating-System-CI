@@ -1508,6 +1508,17 @@ ClasspCalculateLogicalSectorSize (
             }
             while (logicalSectorSize & (logicalSectorSize-1));
         }
+
+        //
+        //  The transfer path splits requests on page boundaries and relies on
+        //  PAGE_SIZE being a multiple of the sector size, which holds for the
+        //  512 to 4096 byte sectors supported. A larger value is a port driver
+        //  answering READ CAPACITY with garbage; do not carry it into the geometry.
+        //
+        if (logicalSectorSize > PAGE_SIZE) {
+            TracePrint((TRACE_LEVEL_ERROR, TRACE_FLAG_INIT, "FDO %ph reports unsupported sector size 0x%x, using 512.", Fdo, logicalSectorSize));
+            logicalSectorSize = 512;
+        }
     }
 
     return logicalSectorSize;

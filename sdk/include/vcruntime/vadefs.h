@@ -64,6 +64,7 @@ extern "C" {
 #define _ALIGNOF(ap) ((((ap)+_VA_STRUCT_ALIGN - 1) & ~(_VA_STRUCT_ALIGN -1)) - (ap))
 #define _APALIGN(t,ap) (__alignof(t) > 8 ? _ALIGNOF((uintptr_t) ap) : 0)
 #elif defined(_M_ARM64) || defined(_M_ARM64EC)
+/* Arguments take 8 byte slots, only the padding to a wider alignment is skipped */
 #define _VA_ALIGN 8
 #define _SLOTSIZEOF(t) ((sizeof(t) + _VA_ALIGN - 1) & ~(_VA_ALIGN - 1))
 #define _APALIGN(t,ap) (((va_list)0 - (ap)) & (__alignof(t) - 1))

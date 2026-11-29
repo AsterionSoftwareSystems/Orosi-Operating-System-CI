@@ -109,7 +109,8 @@ elseif(${ARCH} STREQUAL "amd64")
         string/strset.c
     )
 else()
-    if(ARCH STREQUAL "arm64" AND NOT ARM64EC_RUNTIME)
+    # The Microsoft ARM64 sources are armasm64 only, GCC and Clang use the C versions
+    if(${ARCH} STREQUAL "arm64" AND NOT ARM64EC_RUNTIME AND MSVC)
         list(APPEND UCRT_STRING_ASM_SOURCES
             ${REACTOS_SOURCE_DIR}/sdk/lib/crt/string/arm64/strcpy.S
             ${REACTOS_SOURCE_DIR}/sdk/lib/crt/string/arm64/strlen.S

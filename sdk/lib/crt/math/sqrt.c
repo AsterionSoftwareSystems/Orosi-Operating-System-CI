@@ -1,10 +1,14 @@
 /*
- * COPYRIGHT:       BSD - See COPYING.ARM in the top level directory
- * PROJECT:         ReactOS CRT library
- * PURPOSE:         Portable implementation of sqrt
- * PROGRAMMER:      Timo Kreuzer (timo.kreuzer@reactos.org)
+ * PROJECT:     ReactOS CRT
+ * LICENSE:     MIT (https://spdx.org/licenses/MIT)
+ * PURPOSE:     Implementation of sqrt.
+ * COPYRIGHT:   Imported from musl libc
+ *              https://git.musl-libc.org/cgit/musl/tree/src/math/sqrt.c
+ *              blob: 5ba26559621357018857a49e40b5745aaca4cc51
+ *              See https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT
  */
 
+#include <stdint.h>
 #include <math.h>
 #include <errno.h>
 #include <assert.h>

@@ -187,6 +187,16 @@ VgaIsPresent(VOID)
     UCHAR OrgSCAddr, OrgMemMode;
     UCHAR i;
 
+#if (NTDDI_VERSION >= NTDDI_WIN7)
+    /* Check whether the current platform supports IO port access
+     * and fail if not, since we won't be able to use VGA IO ports */
+    if ((HALPRIVATEDISPATCH->Version >= 13) &&
+        HalQueryIoPortAccessSupported && !HalQueryIoPortAccessSupported())
+    {
+        return FALSE;
+    }
+#endif
+
     /* Remember the original state of the Graphics Controller Address register */
     OrgGCAddr = __inpb(VGA_BASE_IO_PORT + GRAPH_ADDRESS_PORT);
 
@@ -445,6 +455,8 @@ VidInitialize(
     /* Set the VGA Memory Base */
     VgaBase = Base;
 
+    VgaGCState = VGA_GC_STATE_UNINITIALIZED;
+
     /* Check whether we have to set the video mode */
     if (SetMode)
     {
@@ -472,6 +484,8 @@ VOID
 ResetDisplay(
     _In_ BOOLEAN SetMode)
 {
+    VgaGCState = VGA_GC_STATE_UNINITIALIZED;
+
     /* Reset the video mode with HAL if requested */
     if (SetMode && !HalResetDisplay())
     {

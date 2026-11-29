@@ -9,7 +9,7 @@ list(APPEND SOURCE
 
 add_library(rshell MODULE ${SOURCE})
 
-set_module_type(rshell win32dll UNICODE)
+set_module_type(rshell win32dll UNICODE IMAGEBASE default)
 
 add_cd_file(TARGET rshell DESTINATION reactos FOR all)
 

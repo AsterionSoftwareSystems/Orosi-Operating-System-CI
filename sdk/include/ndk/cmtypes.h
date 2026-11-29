@@ -286,6 +286,9 @@ typedef enum _PLUGPLAY_EVENT_CATEGORY
     PowerEvent,
     VetoEvent,
     BlockedDriverEvent,
+    InvalidIDEvent,
+    DevicePropertyChangeEvent,
+    DeviceInstanceRemovalEvent,
     MaxPlugEventCategory
 } PLUGPLAY_EVENT_CATEGORY;
 

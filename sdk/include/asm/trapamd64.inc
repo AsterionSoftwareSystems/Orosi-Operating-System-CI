@@ -254,6 +254,7 @@ UserDebugRegistersRestored:
 ENDM
 
 APIC_EOI = HEX(0FFFFFFFFFFFE00B0)
+APIC_ESR = HEX(0FFFFFFFFFFFE0280)
 
 TF_SEGMENTS             = HEX(08)
 TF_DEBUG                = HEX(10)

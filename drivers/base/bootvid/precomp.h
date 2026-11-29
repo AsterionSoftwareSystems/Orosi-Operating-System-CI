@@ -18,6 +18,8 @@
 #include MODULE_HEADER
 #endif
 
+#ifndef NO_VIDEO_GRAPHICS
+
 /* Define if FontData has upside-down characters */
 #undef CHAR_GEN_UPSIDE_DOWN
 
@@ -46,6 +48,22 @@ typedef struct tagBITMAPINFOHEADER
 
 typedef ULONG RGBQUAD;
 
+#else // NO_VIDEO_GRAPHICS
+
+/*
+ * So that:
+ * TEXT_WIDTH == (SCREEN_WIDTH / BOOTCHAR_WIDTH) == 80
+ * TEXT_HEIGHT == (SCREEN_HEIGHT / BOOTCHAR_HEIGHT) == 25
+ */
+#ifndef BOOTCHAR_HEIGHT
+#define BOOTCHAR_HEIGHT 19
+#endif
+#ifndef BOOTCHAR_WIDTH
+#define BOOTCHAR_WIDTH  8
+#endif
+
+#endif // !NO_VIDEO_GRAPHICS
+
 typedef struct _URECT
 {
     ULONG Left;
@@ -69,6 +87,9 @@ extern ULONG VidpCharacterWidth;
 extern ULONG VidpCharacterHeight;
 extern LOADER_PARAMETER_FRAMEBUFFER VidpFrameBufferInfo;
 extern URECT VidpScrollRegion;
+
+#ifndef NO_VIDEO_GRAPHICS
+
 extern const UCHAR VidpFontData[256 * BOOTCHAR_HEIGHT];
 extern const RGBQUAD VidpDefaultPalette[BV_MAX_COLORS];
 
@@ -78,7 +99,9 @@ extern const RGBQUAD VidpDefaultPalette[BV_MAX_COLORS];
 #define GetGValue(quad)     ((UCHAR)(((quad)>>8) & 0xFF))
 #define GetBValue(quad)     ((UCHAR)((quad) & 0xFF))
 
-#define InitializePalette() InitPaletteWithTable((PULONG)VidpDefaultPalette, BV_MAX_COLORS)
+#ifndef InitializePalette
+#define InitializePalette() InitPaletteWithTable(VidpDefaultPalette, BV_MAX_COLORS)
+#endif
 
 #ifdef CHAR_GEN_UPSIDE_DOWN
 # define GetFontPtr(_Char)  (&VidpFontData[(_Char) * BOOTCHAR_HEIGHT] + BOOTCHAR_HEIGHT - 1)
@@ -87,6 +110,8 @@ extern const RGBQUAD VidpDefaultPalette[BV_MAX_COLORS];
 # define GetFontPtr(_Char)  (&VidpFontData[(_Char) * BOOTCHAR_HEIGHT])
 # define FONT_PTR_DELTA     (1)
 #endif
+
+#endif // !NO_VIDEO_GRAPHICS
 
 
 VOID

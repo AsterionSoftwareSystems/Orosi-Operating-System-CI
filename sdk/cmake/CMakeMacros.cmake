@@ -657,6 +657,19 @@ function(set_module_type MODULE TYPE)
         else()
             set_image_base(${MODULE} 0x00010000)
         endif()
+        if(ARCH STREQUAL "arm64")
+            # ARM64 images must be based above 4GB
+            if(TYPE STREQUAL kerneldll)
+                set_image_base(${MODULE} 0x1C0000000)
+            else()
+                set_image_base(${MODULE} 0x140000000)
+            endif()
+        # special case for kernel
+        elseif (TYPE STREQUAL kernel)
+            set_image_base(${MODULE} 0x00400000)
+        else()
+            set_image_base(${MODULE} 0x00010000)
+        endif()
     endif()
 
     # Now do some stuff which is specific to each type

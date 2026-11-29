@@ -46,12 +46,13 @@ typedef struct _ACPI_BIOS_MULTI_NODE
 #define SRAT_SIGNATURE 'TARS'
 #define WDRT_SIGNATURE 'TRDW'
 #define WAET_SIGNATURE 0x54454157               // "WAET"
-#define BGRT_SIGNATURE  0x54524742      	// "BGRT"
+#define BGRT_SIGNATURE  0x54524742              // "BGRT"
+#define MCFG_SIGNATURE 'GFCM'
 
 //
 // FADT Flags
 //
-#define ACPI_TMR_VAL_EXT 	0x100
+#define ACPI_TMR_VAL_EXT        0x100
 
 //
 // BGRT Flags
@@ -283,5 +284,12 @@ typedef struct _BGRT_TABLE
     ULONG OffsetX;
     ULONG OffsetY;
 } BGRT_TABLE, *PBGRT_TABLE;
+
+typedef struct _MCFG_TABLE
+{
+    DESCRIPTION_HEADER Header;
+    ULONGLONG Reserved;
+    MCFG_ALLOCATION Allocation[ANYSIZE_ARRAY];
+} MCFG_TABLE, *PMCFG_TABLE;
 
 /* EOF */

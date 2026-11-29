@@ -1047,6 +1047,7 @@ DispatchToUser:
                 ExceptionRecord->ExceptionInformation[0],
                 ExceptionRecord->ExceptionInformation[1]);
 
+        ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
         ZwTerminateProcess(NtCurrentProcess(), ExceptionRecord->ExceptionCode);
         KeBugCheckEx(KMODE_EXCEPTION_NOT_HANDLED,
                      ExceptionRecord->ExceptionCode,

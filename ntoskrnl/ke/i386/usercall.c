@@ -55,6 +55,8 @@ KiInitializeUserApc(IN PKEXCEPTION_FRAME ExceptionFrame,
     ULONG_PTR Stack, AlignedEsp;
     ULONG ContextLength;
     EXCEPTION_RECORD SehExceptRecord;
+    BOOLEAN Faulted = FALSE;
+    KIRQL OldIrql;
 
     /* Don't deliver APCs in V86 mode */
     if (TrapFrame->EFlags & EFLAGS_V86_MASK) return;
@@ -110,15 +112,23 @@ KiInitializeUserApc(IN PKEXCEPTION_FRAME ExceptionFrame,
     }
     _SEH2_EXCEPT((RtlCopyMemory(&SehExceptRecord, _SEH2_GetExceptionInformation()->ExceptionRecord, sizeof(EXCEPTION_RECORD)), EXCEPTION_EXECUTE_HANDLER))
     {
-        /* Dispatch the exception */
+        Faulted = TRUE;
+    }
+    _SEH2_END;
+
+    if (Faulted)
+    {
+        /* Dispatch at PASSIVE: it may wait on a debug port or terminate the process */
         SehExceptRecord.ExceptionAddress = (PVOID)TrapFrame->Eip;
+        OldIrql = KeGetCurrentIrql();
+        if (OldIrql > PASSIVE_LEVEL) KeLowerIrql(PASSIVE_LEVEL);
         KiDispatchException(&SehExceptRecord,
                             ExceptionFrame,
                             TrapFrame,
                             UserMode,
                             TRUE);
+        if (OldIrql > PASSIVE_LEVEL) KeRaiseIrql(OldIrql, &OldIrql);
     }
-    _SEH2_END;
 }
 
 /* PUBLIC FUNCTIONS **********************************************************/

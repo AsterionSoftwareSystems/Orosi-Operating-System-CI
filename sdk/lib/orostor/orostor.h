@@ -1,0 +1,230 @@
+/*
+ * PROJECT:     Orosi storage core library
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Read-only model of disks, partitions and volumes for Disk Utility and diskpart
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#pragma once
+
+#include <windef.h>
+#include <winbase.h>
+#include <winioctl.h>
+#include <ntddstor.h>
+
+#include <string>
+#include <vector>
+
+namespace orostor
+{
+
+/* Why a field has no value: the UI shows "Not available" with the contract, never a guess */
+enum class Avail : UCHAR
+{
+    Ok,
+    NotSupported,   /* the driver/stack does not implement the contract */
+    AccessDenied,   /* needs an elevated handle */
+    NoMedia,
+    Failed          /* the contract exists but the call failed; Error holds the Win32 code */
+};
+
+template <class T>
+struct Field
+{
+    Avail State = Avail::NotSupported;
+    T Value{};
+    DWORD Error = ERROR_NOT_SUPPORTED;
+    const wchar_t *Contract = L"";  /* the IOCTL/API that would supply it */
+
+    bool Ok() const { return State == Avail::Ok; }
+    void Set(const T &v) { Value = v; State = Avail::Ok; Error = ERROR_SUCCESS; }
+    void Fail(DWORD err, const wchar_t *contract);
+};
+
+Avail AvailFromError(DWORD err);
+
+template <class T>
+inline void Field<T>::Fail(DWORD err, const wchar_t *contract)
+{
+    Error = err;
+    State = AvailFromError(err);
+    Contract = contract;
+}
+
+enum class DeviceClass : UCHAR { Internal, External, Optical, Virtual };
+
+enum class PartKind : UCHAR
+{
+    Data, Esp, Msr, Recovery, LdmMetadata, LdmData, Extended, Other,
+    Free            /* unallocated region synthesised from the layout, not an entry */
+};
+
+enum VolumeRole : ULONG
+{
+    RoleNone     = 0,
+    RoleBoot     = 0x01,  /* holds the Windows directory */
+    RoleSystem   = 0x02,  /* ESP, or the active partition of the boot disk on MBR */
+    RolePageFile = 0x04,
+    RoleRecovery = 0x08,
+};
+
+/* What identifies a disk across refreshes; re-checked before any write */
+struct DiskIdentity
+{
+    std::wstring InstanceId;
+    std::wstring InterfacePath;
+    ULONG Number = (ULONG)-1;
+    PARTITION_STYLE Style = PARTITION_STYLE_RAW;
+    GUID GptId{};
+    ULONG MbrSignature = 0;
+    ULONGLONG Size = 0;
+    std::wstring Serial;
+};
+
+bool SameDevice(const DiskIdentity &a, const DiskIdentity &b);
+
+struct Partition
+{
+    PartKind Kind = PartKind::Other;
+    ULONG Number = 0;           /* 0 for free regions */
+    ULONGLONG Offset = 0;
+    ULONGLONG Length = 0;
+    GUID Type{};
+    GUID Id{};
+    ULONGLONG GptAttributes = 0;
+    UCHAR MbrType = 0;
+    bool BootIndicator = false;
+    bool InExtended = false;    /* free region inside an MBR extended container */
+    std::wstring Name;
+    int Volume = -1;            /* index into Snapshot::Volumes */
+};
+
+struct Disk
+{
+    DiskIdentity Id;
+    DeviceClass Class = DeviceClass::Internal;
+    bool IsOptical = false;
+    std::wstring FriendlyName;
+    std::wstring Vendor, Product, Revision;
+    STORAGE_BUS_TYPE Bus = BusTypeUnknown;
+    bool RemovableMedia = false;
+    Field<bool> MediaPresent;
+    Field<bool> Hotplug;            /* IOCTL_STORAGE_GET_HOTPLUG_INFO DeviceHotplug */
+    Field<bool> Writable;           /* IOCTL_DISK_IS_WRITABLE */
+    Field<ULONGLONG> Attributes;    /* DISK_ATTRIBUTE_OFFLINE / _READ_ONLY */
+    ULONG LogicalSector = 0;
+    Field<ULONG> PhysicalSector;
+    Field<ULONG> AlignmentOffset;
+    Field<bool> SeekPenalty;
+    Field<bool> Trim;
+    Field<bool> LayoutRead;
+    ULONGLONG UsableStart = 0;
+    ULONGLONG UsableEnd = 0;
+    std::vector<Partition> Parts;   /* by offset; free regions and MBR containers included */
+};
+
+struct Extent
+{
+    ULONG Disk = 0;
+    ULONGLONG Offset = 0;
+    ULONGLONG Length = 0;
+};
+
+struct Volume
+{
+    std::wstring GuidPath;          /* \\?\Volume{...}\ */
+    std::vector<std::wstring> MountPoints;
+    std::vector<Extent> Extents;
+    Field<bool> Mounted;            /* a file system answered GetVolumeInformation */
+    std::wstring Label;
+    std::wstring FileSystem;
+    DWORD Serial = 0;
+    DWORD FsFlags = 0;
+    Field<ULONGLONG> Capacity;
+    Field<ULONGLONG> Free;
+    ULONG Roles = RoleNone;
+    int OpticalDisk = -1;           /* volume of an optical drive: index into Disks */
+};
+
+/* A device the snapshot could not read; shown in the UI, never dropped silently */
+struct Issue
+{
+    std::wstring Path;
+    const wchar_t *Contract;
+    DWORD Error;
+};
+
+struct Snapshot
+{
+    std::vector<Disk> Disks;        /* sorted by class, then number */
+    std::vector<Volume> Volumes;
+    std::vector<Issue> Issues;
+
+    int FindDisk(ULONG number, bool optical) const;
+};
+
+HRESULT Enumerate(Snapshot &out);
+
+struct NvmeHealth
+{
+    UCHAR CriticalWarning;
+    UCHAR AvailableSpare;
+    UCHAR SpareThreshold;
+    UCHAR PercentageUsed;
+    ULONGLONG PowerOnHours;
+    ULONGLONG UnsafeShutdowns;
+    ULONGLONG MediaErrors;
+};
+
+struct AtaSmart
+{
+    bool ThresholdExceeded;
+    ULONGLONG PowerOnHours;     /* attribute 9 raw, ~0 when absent */
+    ULONGLONG Reallocated;      /* attribute 5 */
+    ULONGLONG Pending;          /* attribute 197 */
+};
+
+struct Health
+{
+    Field<LONG> TemperatureC;
+    Field<LONG> TemperatureWarnC;
+    Field<bool> PredictFailure;     /* IOCTL_STORAGE_PREDICT_FAILURE */
+    Field<NvmeHealth> Nvme;         /* NVMe SMART/Health log page 2 */
+    Field<AtaSmart> Smart;          /* ATA SMART (elevated handle) */
+};
+
+/* Unelevated callers get what Win11 allows on a zero-access handle; the rest is AccessDenied */
+HRESULT QueryHealth(const Disk &disk, Health &out);
+
+/* Pure helpers (no I/O), exported for tests */
+PartKind GptKind(const GUID &type);
+PartKind MbrKind(UCHAR type);
+DeviceClass Classify(STORAGE_BUS_TYPE bus, bool removableMedia, bool hotplug, bool optical);
+void AddFreeRegions(std::vector<Partition> &parts, ULONGLONG usableStart, ULONGLONG usableEnd, ULONGLONG align);
+bool ParseNvmeHealthLog(const BYTE *log, SIZE_T size, NvmeHealth &out);
+bool ParseSmartAttributes(const BYTE *data, SIZE_T size, AtaSmart &out);
+
+/* Device arrival/removal for disks, optical drives and volumes. The callback runs on a
+   system thread; coalesce and re-Enumerate there. Letters assigned by Mount Manager raise
+   no interface event, so a UI also keeps WM_DEVICECHANGE. */
+typedef void (CALLBACK *ChangeCallback)(void *context);
+
+class Watcher
+{
+public:
+    Watcher() = default;
+    ~Watcher();
+    Watcher(const Watcher &) = delete;
+    Watcher &operator=(const Watcher &) = delete;
+
+    HRESULT Start(ChangeCallback callback, void *context);
+    void Stop();    /* never from inside the callback */
+
+    ChangeCallback Callback = nullptr;
+    void *Context = nullptr;
+
+private:
+    void *Handles[3] = {};
+};
+
+} /* namespace orostor */

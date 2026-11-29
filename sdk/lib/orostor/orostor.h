@@ -218,6 +218,10 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 #define ORO_E_VETOED         MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020E)  /* eject: the system refused the removal */
 #define ORO_E_HAS_LETTER     MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020F)  /* add a letter: the volume has one; change it */
 #define ORO_E_PARTIAL_RESTORE MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0210) /* mounted; some recorded folders not restored */
+#define ORO_E_IMAGE_TOO_BIG  MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0211)  /* the image is larger than its target */
+#define ORO_E_IMAGE_ON_TARGET MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0212) /* the image file lives on the disk being imaged or restored */
+#define ORO_E_IMAGE_FORMAT   MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0213)  /* not raw and not a VHDX this build can use (parent, dirty log, unknown required part) */
+#define ORO_E_IMAGE_HANDLE   MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0214)  /* the image handle is not a plain file with the access the verb needs */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);
@@ -372,5 +376,79 @@ public:
 private:
     void *Handles[3] = {};
 };
+
+/* ---- Image files: raw and VHDX ([MS-VHDX] 8.0) through our own reader and writer ---- */
+
+enum class ImageFormat : ULONG { Raw = 1, VhdxFixed = 2, VhdxDynamic = 3 };
+
+/* What an image file is. For a VHDX, HasParent and LogDirty come back set rather than failing,
+   so a UI can say why the file cannot be restored from. */
+struct ImageInfo
+{
+    ImageFormat Format = ImageFormat::Raw;
+    ULONGLONG VirtualSize = 0;      /* raw: the file size */
+    ULONG LogicalSector = 512;
+    ULONG PhysicalSector = 512;
+    ULONG BlockSize = 0;            /* VHDX payload block */
+    GUID VirtualDiskId{};
+    bool HasParent = false;         /* differencing disk: not supported */
+    bool LogDirty = false;          /* LogGuid set: needs a log replay by Win11 / Hyper-V first */
+};
+
+/* Raw file (size must be a multiple of 512) or VHDX; ORO_E_IMAGE_FORMAT otherwise */
+HRESULT ProbeImage(HANDLE file, ImageInfo &out);
+
+struct VhdxParams
+{
+    ULONGLONG VirtualSize = 0;      /* multiple of LogicalSector, at most 64 TiB */
+    ULONG BlockSize = 32u << 20;    /* power of two, 1 MiB..256 MiB (Hyper-V's dynamic default is 32 MiB) */
+    ULONG LogicalSector = 512;      /* 512 or 4096 */
+    ULONG PhysicalSector = 4096;    /* 512 or 4096 */
+    bool Fixed = false;             /* LeaveBlocksAllocated: every block present up front */
+};
+
+/* One VHDX file, written or read through a caller-owned handle (not closed here). A file being
+   written has no signature or headers until Finish(): a cancelled or crashed write never leaves a
+   mountable file behind. Not for differencing disks. */
+class VhdxFile
+{
+public:
+    VhdxFile();
+    ~VhdxFile();
+    VhdxFile(const VhdxFile &) = delete;
+    VhdxFile &operator=(const VhdxFile &) = delete;
+
+    HRESULT Create(HANDLE file, const VhdxParams &params);  /* lays the file out; file must be empty */
+    HRESULT Open(HANDLE file);          /* refuses HasParent, LogDirty, unknown required regions or items */
+    HRESULT Write(ULONGLONG offset, const void *data, ULONG length);  /* sector aligned; allocates blocks */
+    HRESULT Read(ULONGLONG offset, void *data, ULONG length);         /* zeros where nothing is stored */
+    HRESULT Finish();                   /* metadata, BAT, region tables, headers, identifier, flush */
+
+    const ImageInfo &Info() const { return I; }
+    ULONG BlockCount() const { return Blocks; }
+    ULONG BlockState(ULONG block) const;                /* VHDX_PAYLOAD_BLOCK_* */
+    ULONGLONG BlockFileOffset(ULONG block) const;       /* 0 when not stored */
+    ULONG BatIndex(ULONG block) const { return block + block / ChunkRatio; }   /* sector-bitmap entries interleaved */
+    ULONG BatEntries() const { return Blocks + (Blocks ? (Blocks - 1) / ChunkRatio : 0); }
+    ULONGLONG BatOffset() const { return BatAt; }
+    ULONGLONG MetadataOffset() const { return MetaAt; }
+    ULONGLONG FileBytes() const;        /* current end of file */
+
+private:
+    HANDLE File;
+    ImageInfo I;
+    std::vector<ULONGLONG> Bat;         /* every entry, payload and sector bitmap */
+    ULONG Blocks = 0;
+    ULONG ChunkRatio = 1;
+    ULONGLONG BatAt = 0, BatBytes = 0, MetaAt = 0, NextFree = 0;
+    GUID FileWriteGuid{}, DataWriteGuid{};
+    bool Writing = false;
+    bool Finished = false;
+
+    HRESULT Allocate(ULONG block);
+};
+
+/* CRC-32C (Castagnoli), as the VHDX headers and region tables use it; exported for tests */
+ULONG VhdxCrc32c(const void *data, SIZE_T length);
 
 } /* namespace orostor */

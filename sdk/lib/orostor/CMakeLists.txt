@@ -8,6 +8,7 @@ list(APPEND SOURCE
     layout.cpp
     mountops.cpp
     partops.cpp
+    vhdx.cpp
     volops.cpp
     watcher.cpp
     orobroker.h

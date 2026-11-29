@@ -3,6 +3,7 @@ list(APPEND SOURCE
     Broker.cpp
     Model.cpp
     Snapshot.cpp
+    Vhdx.cpp
     testlist.c)
 
 add_executable(orostor_apitest ${SOURCE})

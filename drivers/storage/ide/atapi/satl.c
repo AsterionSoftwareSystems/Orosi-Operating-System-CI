@@ -383,7 +383,9 @@ AtaReqBuildIdentifyCommand(
     _In_ PATA_DEVICE_REQUEST Request)
 {
     Request->Flags = REQUEST_FLAG_DATA_IN | REQUEST_FLAG_EXCLUSIVE | REQUEST_FLAG_POLL;
-    Request->DataBuffer = &DevExt->IdentifyDeviceData;
+
+    /* Into the scratch buffer: a failed or partial transfer must not reach the live identify data */
+    Request->DataBuffer = DevExt->Device.LocalBuffer;
     Request->DataTransferLength = sizeof(DevExt->IdentifyDeviceData);
 
     if (!AtaReqAllocateMdl(Request))
@@ -750,9 +752,30 @@ AtaReqCompleteReadCapacity(
 {
     PATAPORT_DEVICE_EXTENSION DevExt;
     PSCSI_REQUEST_BLOCK Srb = Request->Srb;
+    PIDENTIFY_DEVICE_DATA IdentifyData;
     ULONG Length;
 
     DevExt = CONTAINING_RECORD(Request->Device, ATAPORT_DEVICE_EXTENSION, Device);
+
+    /* The IDENTIFY DEVICE behind this READ CAPACITY failed: leave the device parameters alone, report the failure */
+    if (Request->SrbStatus != SRB_STATUS_SUCCESS)
+        return COMPLETE_IRP;
+
+    IdentifyData = DevExt->Device.LocalBuffer;
+    if (!AtaDevIsIdentifyDataValid(IdentifyData))
+    {
+        SCSI_SENSE_CODE SenseCode;
+
+        ERR("Identify data CRC error on READ CAPACITY\n");
+
+        SenseCode.SrbStatus = SRB_STATUS_ERROR;
+        SenseCode.SenseKey = SCSI_SENSE_HARDWARE_ERROR;
+        SenseCode.AdditionalSenseCode = SCSI_ADSENSE_NO_SENSE;
+        SenseCode.AdditionalSenseCodeQualifier = 0;
+        Request->SrbStatus = AtaReqSetFixedSenseData(Srb, SenseCode);
+        return COMPLETE_IRP;
+    }
+    RtlCopyMemory(&DevExt->IdentifyDeviceData, IdentifyData, sizeof(DevExt->IdentifyDeviceData));
 
     AtaDeviceSetAddressingMode(DevExt);
 

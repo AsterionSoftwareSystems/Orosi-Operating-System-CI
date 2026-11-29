@@ -10,5 +10,8 @@ provenance = "Orosi original (Leeway Open Software)"
 See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
 TRADEMARK-OROSI.md next to it.
 
+disk.ico       Internal disk (copy of mscutils/diskmgmt/res/hdisk.ico)
+diskplain.ico  Plain disk (copy of comdlg32/res/icons/hdisk.ico)
+optical.ico    Optical drive (copy of comdlg32/res/icons/cdrom.ico)
 usbdrive.ico   USB flash drive (external removable disk)
 vdisk.ico      Virtual disk (VHD/VHDX attached or image file)

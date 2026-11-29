@@ -73,6 +73,11 @@ VOID NTAPI RtlIntersectBitMapsEx(_Inout_ PRTL_BITMAP_EX Destination, _In_ PRTL_B
 #if defined(_M_AMD64)
 typedef double (*PTEST_SQRT)(_In_ double Value);
 
+#ifdef _MSC_VER
+/* Floating point code in a driver: no CRT supplies this marker */
+int _fltused = 0;
+#endif
+
 static
 VOID
 TestKernelSqrtExport(VOID)

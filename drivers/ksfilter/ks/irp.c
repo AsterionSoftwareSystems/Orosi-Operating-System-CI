@@ -1408,102 +1408,128 @@ KSDDKAPI
 PIRP
 NTAPI
 KsRemoveIrpFromCancelableQueue(
-    IN  OUT PLIST_ENTRY QueueHead,
-    IN  PKSPIN_LOCK SpinLock,
-    IN  KSLIST_ENTRY_LOCATION ListLocation,
-    IN  KSIRP_REMOVAL_OPERATION RemovalOperation)
+    _Inout_ PLIST_ENTRY QueueHead,
+    _In_ PKSPIN_LOCK SpinLock,
+    _In_ KSLIST_ENTRY_LOCATION ListLocation,
+    _In_ KSIRP_REMOVAL_OPERATION RemovalOperation)
 {
-    PIRP Irp;
+    PIRP Irp, IrpRet = NULL;
     PLIST_ENTRY CurEntry;
     KIRQL OldIrql;
 
     DPRINT("KsRemoveIrpFromCancelableQueue ListHead %p SpinLock %p ListLocation %x RemovalOperation %x\n", QueueHead, SpinLock, ListLocation, RemovalOperation);
 
-    /* check parameters */
+    /* Validate parameters */
     if (!QueueHead || !SpinLock)
         return NULL;
 
-    /* check if parameter ListLocation is valid */
+    /* Validate ListLocation parameter */
     if (ListLocation != KsListEntryTail && ListLocation != KsListEntryHead)
         return NULL;
 
-    /* acquire list lock */
+    /* Validate RemovalOperation parameter */
+    if (RemovalOperation < KsAcquireOnly || RemovalOperation > KsAcquireAndRemoveOnlySingleItem)
+        return NULL;
+
+    /* Acquire list lock */
     KeAcquireSpinLock(SpinLock, &OldIrql);
 
-    /* point to queue head */
+    /* Point to queue head */
     CurEntry = QueueHead;
 
     do
     {
-        /* reset irp to null */
-        Irp = NULL;
-
-        /* iterate to next entry */
+        /* Iterate to next entry */
         if (ListLocation == KsListEntryHead)
             CurEntry = CurEntry->Flink;
         else
             CurEntry = CurEntry->Blink;
 
-        /* is the end of list reached */
+        /* Is the end of list reached? */
         if (CurEntry == QueueHead)
         {
-            /* reached end of list */
+            /* Reached the end of list */
             break;
         }
 
-        /* get irp offset */
+        /* Get irp offset */
         Irp = (PIRP)CONTAINING_RECORD(CurEntry, IRP, Tail.Overlay.ListEntry);
 
-        if (Irp->Cancel)
+        /* Remove cancel routine */
+        if (IoSetCancelRoutine(Irp, NULL))
         {
-            /* irp has been canceled */
-            break;
-        }
-
-        if (Irp->CancelRoutine)
-        {
-            /* remove cancel routine */
-            Irp->CancelRoutine = NULL;
-
-            if (RemovalOperation == KsAcquireAndRemove || RemovalOperation == KsAcquireAndRemoveOnlySingleItem)
+            if (RemovalOperation == KsAcquireAndRemove ||
+                RemovalOperation == KsAcquireAndRemoveOnlySingleItem)
             {
-                /* remove irp from list */
-                RemoveEntryList(&Irp->Tail.Overlay.ListEntry);
+                /* Remove irp from list */
+                RemoveEntryList(CurEntry);
             }
 
-            if (RemovalOperation == KsAcquireAndRemoveOnlySingleItem || RemovalOperation == KsAcquireOnlySingleItem)
-                break;
+            IrpRet = Irp;
+            break;
         }
+        else if (RemovalOperation >= KsAcquireOnlySingleItem)
+        {
+            /*
+             * Single item is requested, so we don't need to enumerate
+             * all entries in the list. Take the first entry and exit the loop.
+             */
+            if (!Irp->Cancel)
+            {
+                /* Irp is already not canceled */
+                break;
+            }
 
-    }while(TRUE);
+            /* Release lock */
+            KeReleaseSpinLock(SpinLock, OldIrql);
 
-    /* release lock */
+            /* Time to remove the canceled irp */
+            IoAcquireCancelSpinLock(&OldIrql);
+
+            /* Acquire list lock */
+            KeAcquireSpinLockAtDpcLevel(SpinLock);
+
+            /* The canceled irp may be gone while the lock was dropped, start from the head again */
+            if (ListLocation == KsListEntryHead)
+                CurEntry = QueueHead->Flink;
+            else
+                CurEntry = QueueHead->Blink;
+
+            /* Isn't the end of list reached? */
+            if (CurEntry != QueueHead)
+            {
+                /* Get irp offset */
+                Irp = (PIRP)CONTAINING_RECORD(CurEntry, IRP, Tail.Overlay.ListEntry);
+
+                /* Remove cancel routine */
+                if (IoSetCancelRoutine(Irp, NULL))
+                {
+                    if (RemovalOperation == KsAcquireAndRemoveOnlySingleItem)
+                    {
+                        /* Remove irp from list */
+                        RemoveEntryList(CurEntry);
+                    }
+
+                    IrpRet = Irp;
+                }
+            }
+
+            /* Release list lock */
+            KeReleaseSpinLockFromDpcLevel(SpinLock);
+
+            /* Release cancel spinlock */
+            IoReleaseCancelSpinLock(OldIrql);
+
+            /* Return found irp */
+            return IrpRet;
+        }
+    } while (TRUE);
+
+    /* Release lock */
     KeReleaseSpinLock(SpinLock, OldIrql);
 
-    if (!Irp || Irp->CancelRoutine == NULL)
-    {
-        /* either an irp has been acquired or nothing found */
-        return Irp;
-    }
-
-    /* time to remove the canceled irp */
-    IoAcquireCancelSpinLock(&OldIrql);
-    /* acquire list lock */
-    KeAcquireSpinLockAtDpcLevel(SpinLock);
-
-    if (RemovalOperation == KsAcquireAndRemove || RemovalOperation == KsAcquireAndRemoveOnlySingleItem)
-    {
-        /* remove it */
-        RemoveEntryList(&Irp->Tail.Overlay.ListEntry);
-    }
-
-    /* release list lock */
-    KeReleaseSpinLockFromDpcLevel(SpinLock);
-
-    /* release cancel spinlock */
-    IoReleaseCancelSpinLock(OldIrql);
-    /* no non canceled irp has been found */
-    return NULL;
+    /* Return found irp */
+    return IrpRet;
 }
 
 /*

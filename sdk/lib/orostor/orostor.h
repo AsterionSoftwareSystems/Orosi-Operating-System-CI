@@ -216,6 +216,7 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 #define ORO_E_MOUNTED        MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020C)  /* mount: the volume already has one */
 #define ORO_E_FOLDER         MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020D)  /* a mount folder must be an empty NTFS folder */
 #define ORO_E_VETOED         MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020E)  /* eject: the system refused the removal */
+#define ORO_E_HAS_LETTER     MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020F)  /* add a letter: the volume has one; change it */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);

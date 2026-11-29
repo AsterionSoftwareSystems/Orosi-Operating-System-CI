@@ -357,6 +357,8 @@ static void BrowseFolder(HWND dlg)
         CoUninitialize();
 }
 
+static bool s_hasLetter;    /* the volume already has a letter: Add offers folders only (Dwight S1) */
+
 /* Add (a letter or an empty NTFS folder) or Change (a letter only) */
 static INT_PTR CALLBACK AddPathProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -377,8 +379,15 @@ static INT_PTR CALLBACK AddPathProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                 for (int id : hide)
                     ShowWindow(GetDlgItem(dlg, id), SW_HIDE);
             }
-            EnableWindow(GetDlgItem(dlg, IDC_FOLDER), FALSE);
-            EnableWindow(GetDlgItem(dlg, IDC_BROWSE), FALSE);
+            bool folderOnly = r->Kind == ChangeKind::AddPath && s_hasLetter;
+            if (folderOnly)
+            {
+                CheckRadioButton(dlg, IDC_RLETTER, IDC_RFOLDER, IDC_RFOLDER);
+                EnableWindow(GetDlgItem(dlg, IDC_RLETTER), FALSE);
+                EnableWindow(GetDlgItem(dlg, IDC_LETTER), FALSE);
+            }
+            EnableWindow(GetDlgItem(dlg, IDC_FOLDER), folderOnly);
+            EnableWindow(GetDlgItem(dlg, IDC_BROWSE), folderOnly);
             return TRUE;
         }
         case WM_COMMAND:
@@ -509,5 +518,9 @@ static INT_PTR CALLBACK PathsProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 bool AskPaths(HWND owner, const std::vector<std::wstring> &paths, ChangeRequest &request)
 {
     PathsState st = { &paths, &request };
+    s_hasLetter = false;
+    for (const std::wstring &p : paths)
+        if (p.size() == 3 && p[1] == L':')
+            s_hasLetter = true;
     return DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_PATHS), owner, PathsProc, (LPARAM)&st) == IDOK;
 }

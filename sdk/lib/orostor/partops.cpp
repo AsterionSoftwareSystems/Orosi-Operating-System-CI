@@ -567,15 +567,25 @@ bool CreateAdminKey(const wchar_t *path, HKEY &key, bool usersRead)
                                                               &sd, NULL))
         return false;
     SECURITY_ATTRIBUTES sa = { sizeof(sa), sd, FALSE };
-    LONG err = RegCreateKeyExW(HKEY_LOCAL_MACHINE, path, 0, NULL, 0, KEY_SET_VALUE | READ_CONTROL, &sa, &key, NULL);
-    LocalFree(sd);
+    DWORD disposition = 0;
+    LONG err = RegCreateKeyExW(HKEY_LOCAL_MACHINE, path, 0, NULL, 0,
+                               KEY_SET_VALUE | READ_CONTROL | (usersRead ? WRITE_DAC : 0), &sa, &key, &disposition);
     if (err != ERROR_SUCCESS)
+    {
+        LocalFree(sd);
         return false;
+    }
     if (!KeyWritableOnlyByAdmins(key))
     {
+        LocalFree(sd);
         RegCloseKey(key);
         return false;   /* an older or tampered key: do not record into it */
     }
+    /* a key an earlier build created admin-only gets the Users read ACE now (Dwight S3); only a
+       key already writable by admins alone is touched, and the write rights do not change */
+    if (usersRead && disposition == REG_OPENED_EXISTING_KEY)
+        RegSetKeySecurity(key, DACL_SECURITY_INFORMATION, sd);
+    LocalFree(sd);
     return true;
 }
 

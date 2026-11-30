@@ -344,6 +344,10 @@ DeviceClass Classify(STORAGE_BUS_TYPE bus, bool removableMedia, bool hotplug, bo
 void AddFreeRegions(std::vector<Partition> &parts, ULONGLONG usableStart, ULONGLONG usableEnd, ULONGLONG align);
 bool ParseNvmeHealthLog(const BYTE *log, SIZE_T size, NvmeHealth &out);
 bool ParseSmartAttributes(const BYTE *data, SIZE_T size, AtaSmart &out);
+/* A disk serial for display. Exactly 40 hex digits is the undecoded IDENTIFY form (hex of
+   byte-swapped ASCII): decoded, swapped, trimmed. Anything else is taken as text, trimmed.
+   False when the result is empty or unprintable. */
+bool DisplaySerial(const std::wstring &raw, std::wstring &out);
 
 /* NT paging-file name -> how to find its volume: a drive root (key "C:"), a volume GUID path
    (key "Volume{...}") or an NT device (key "\Device\HarddiskVolume2"). False if none applies. */

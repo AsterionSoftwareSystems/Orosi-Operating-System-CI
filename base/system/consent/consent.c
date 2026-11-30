@@ -4,14 +4,24 @@
  * PURPOSE:     Asks the user whether an administrative program may run
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
- * Started by the secondary logon service as SYSTEM in the user's session, on the
- * user's desktop. Command line: consent.exe <caller hwnd in hex> "<final path>" <command line>
+ * Started by the elevation broker as SYSTEM in the user's session, on the user's
+ * desktop. Command line: consent.exe <caller hwnd in hex> "<final path>" <command line>
  * The exit code is IDYES or IDNO.
+ *
+ * The prompt names the program, its publisher (the signer of an Authenticode signature
+ * the system trusts, else Unknown with a warning band), where the file came from, and on
+ * request its location, the full command line and the signer's certificate.
  */
 
 #include <windef.h>
 #include <winbase.h>
+#include <wingdi.h>
 #include <winuser.h>
+#include <wincrypt.h>
+#include <wintrust.h>
+#include <softpub.h>
+#include <prsht.h>
+#include <cryptuiapi.h>
 #include <wchar.h>
 #include <stdlib.h>
 #include <strsafe.h>
@@ -24,12 +34,28 @@
 #define OIC_SHIELD 32518
 #endif
 
+/* Window heights in dialog units, details hidden and shown */
+#define CONSENT_HEIGHT_PLAIN   120
+#define CONSENT_HEIGHT_DETAILS 214
+
 typedef struct _CONSENT_ARGS
 {
     HWND hwndCaller;
     PCWSTR ImagePath;
     PCWSTR CommandLine;
 } CONSENT_ARGS, *PCONSENT_ARGS;
+
+typedef struct _CONSENT_STATE
+{
+    PCONSENT_ARGS Args;
+    BOOL Verified;                  /* a signature the system trusts */
+    WCHAR Publisher[256];           /* the signer's name when Verified */
+    PCCERT_CONTEXT SignerCert;      /* for the certificate dialog, when Verified */
+    WCHAR Origin[300];
+    BOOL DetailsShown;
+    HBRUSH BannerBrush;
+    COLORREF BannerText;
+} CONSENT_STATE, *PCONSENT_STATE;
 
 /* One line, single blanks, no control characters, cut with its length when long */
 static
@@ -42,7 +68,6 @@ FormatCommandLine(PCWSTR CommandLine, PWSTR Display, size_t DisplayChars)
     for (Pos = 0; Pos < Total && Length + 1 < DisplayChars; Pos++)
     {
         WCHAR c = CommandLine[Pos];
-
         if (c <= L' ' || c == 0x7F)
         {
             if (!Blank)
@@ -86,39 +111,259 @@ PlaceNearCaller(HWND hwnd, HWND hwndCaller)
     SetWindowPos(hwnd, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+/* The signer of an Authenticode signature the system trusts; FALSE for no signature, an
+   untrusted chain or any failure, which the prompt all shows as Unknown. The file is the
+   final path the broker opened without write sharing, so it cannot change under the check. */
+static
+BOOL
+GetTrustedPublisher(PCWSTR Path, PWSTR Name, size_t NameChars, PCCERT_CONTEXT *SignerCert)
+{
+    GUID Action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    WINTRUST_FILE_INFO FileInfo;
+    WINTRUST_DATA Data;
+    CRYPT_PROVIDER_DATA *ProviderData;
+    CRYPT_PROVIDER_SGNR *Signer;
+    CRYPT_PROVIDER_CERT *Cert;
+    BOOL Result = FALSE;
+
+    *SignerCert = NULL;
+    Name[0] = UNICODE_NULL;
+
+    ZeroMemory(&FileInfo, sizeof(FileInfo));
+    FileInfo.cbStruct = sizeof(FileInfo);
+    FileInfo.pcwszFilePath = Path;
+
+    ZeroMemory(&Data, sizeof(Data));
+    Data.cbStruct = sizeof(Data);
+    Data.dwUIChoice = WTD_UI_NONE;
+    Data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    Data.dwUnionChoice = WTD_CHOICE_FILE;
+    Data.pFile = &FileInfo;
+    Data.dwStateAction = WTD_STATEACTION_VERIFY;
+    Data.dwProvFlags = WTD_SAFER_FLAG;
+
+    if (WinVerifyTrust(INVALID_HANDLE_VALUE, &Action, &Data) == ERROR_SUCCESS)
+    {
+        ProviderData = WTHelperProvDataFromStateData(Data.hWVTStateData);
+        Signer = ProviderData ? WTHelperGetProvSignerFromChain(ProviderData, 0, FALSE, 0) : NULL;
+        Cert = Signer ? WTHelperGetProvCertFromChain(Signer, 0) : NULL;
+        if (Cert && Cert->pCert &&
+            CertGetNameStringW(Cert->pCert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, NULL, Name, (DWORD)NameChars) > 1)
+        {
+            *SignerCert = CertDuplicateCertificateContext(Cert->pCert);
+            Result = TRUE;
+        }
+    }
+    Data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(INVALID_HANDLE_VALUE, &Action, &Data);
+    return Result;
+}
+
+/* Where the file came from, by the zone the downloader recorded in the Zone.Identifier stream */
+static
+void
+GetFileOrigin(PCWSTR Path, PWSTR Origin, size_t OriginChars)
+{
+    WCHAR StreamPath[MAX_PATH + 32];
+    HANDLE File;
+    CHAR Buffer[1024];
+    DWORD Read = 0;
+    PCSTR Line, Zone = NULL, Host = NULL, Next;
+    int ZoneId = -1;
+
+    StringCchCopyW(Origin, OriginChars, L"Hard drive on this computer");
+    if (Path[0] == L'\\' && Path[1] == L'\\')
+        StringCchCopyW(Origin, OriginChars, L"Network location");
+
+    if (FAILED(StringCchPrintfW(StreamPath, _countof(StreamPath), L"%s:Zone.Identifier", Path)))
+        return;
+    File = CreateFileW(StreamPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (File == INVALID_HANDLE_VALUE)
+        return;
+    if (!ReadFile(File, Buffer, sizeof(Buffer) - 1, &Read, NULL))
+        Read = 0;
+    CloseHandle(File);
+    Buffer[Read] = '\0';
+
+    for (Line = Buffer; *Line; Line = Next)
+    {
+        Next = strchr(Line, '\n');
+        Next = Next ? Next + 1 : Line + strlen(Line);
+        if (_strnicmp(Line, "ZoneId=", 7) == 0)
+            Zone = Line + 7;
+        else if (_strnicmp(Line, "HostUrl=", 8) == 0)
+            Host = Line + 8;
+    }
+    if (Zone)
+        ZoneId = atoi(Zone);
+    switch (ZoneId)
+    {
+        case 1:
+            StringCchCopyW(Origin, OriginChars, L"Local network");
+            break;
+        case 2:
+            StringCchCopyW(Origin, OriginChars, L"Trusted site");
+            break;
+        case 3:
+        case 4:
+            StringCchCopyW(Origin, OriginChars, L"Downloaded from the Internet");
+            if (Host)
+            {
+                WCHAR HostW[200];
+                size_t i;
+                for (i = 0; i < _countof(HostW) - 1 && Host[i] && Host[i] != '\r' && Host[i] != '\n'; i++)
+                    HostW[i] = (WCHAR)(UCHAR)Host[i];
+                HostW[i] = UNICODE_NULL;
+                if (i > 0)
+                {
+                    StringCchCatW(Origin, OriginChars, L" (");
+                    StringCchCatW(Origin, OriginChars, HostW);
+                    StringCchCatW(Origin, OriginChars, L")");
+                }
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+/* The window grows or shrinks to the given height in dialog units; the frame stays */
+static
+void
+SetDialogHeight(HWND hwnd, int DialogUnits)
+{
+    RECT Units = { 0, 0, 0, DialogUnits }, Window, Client;
+    int Frame;
+
+    MapDialogRect(hwnd, &Units);
+    if (!GetWindowRect(hwnd, &Window) || !GetClientRect(hwnd, &Client))
+        return;
+    Frame = (Window.bottom - Window.top) - (Client.bottom - Client.top);
+    SetWindowPos(hwnd, NULL, 0, 0, Window.right - Window.left, Units.bottom + Frame,
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static
+void
+ShowDetails(HWND hwnd, PCONSENT_STATE State, BOOL Show)
+{
+    static const int Controls[] = { IDC_LOCATION_LABEL, IDC_LOCATION, IDC_COMMAND_LABEL, IDC_COMMAND };
+    size_t i;
+
+    State->DetailsShown = Show;
+    SetDialogHeight(hwnd, Show ? CONSENT_HEIGHT_DETAILS : CONSENT_HEIGHT_PLAIN);
+    for (i = 0; i < _countof(Controls); i++)
+        ShowWindow(GetDlgItem(hwnd, Controls[i]), Show ? SW_SHOW : SW_HIDE);
+    ShowWindow(GetDlgItem(hwnd, IDC_CERT), (Show && State->Verified) ? SW_SHOW : SW_HIDE);
+    SetDlgItemTextW(hwnd, IDC_DETAILS, Show ? L"Hide &details" : L"Show more &details");
+}
+
+static
+void
+ShowCertificate(HWND hwnd, PCONSENT_STATE State)
+{
+    CRYPTUI_VIEWCERTIFICATE_STRUCTW View;
+
+    if (State->SignerCert == NULL)
+        return;
+    ZeroMemory(&View, sizeof(View));
+    View.dwSize = sizeof(View);
+    View.hwndParent = hwnd;
+    View.dwFlags = CRYPTUI_DISABLE_EDITPROPERTIES | CRYPTUI_DISABLE_ADDTOSTORE;
+    View.pCertContext = State->SignerCert;
+    CryptUIDlgViewCertificateW(&View, NULL);
+}
+
 static
 INT_PTR
 CALLBACK
 ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+    PCONSENT_STATE State = (PCONSENT_STATE)GetWindowLongPtrW(hwnd, DWLP_USER);
+
     switch (uMsg)
     {
         case WM_INITDIALOG:
         {
-            PCONSENT_ARGS Args = (PCONSENT_ARGS)lParam;
             HICON hIcon = LoadImageW(NULL, MAKEINTRESOURCEW(OIC_SHIELD), IMAGE_ICON, 32, 32, LR_SHARED);
-            WCHAR Display[CONSENT_MAX_COMMAND + 48];
+            WCHAR Display[CONSENT_MAX_COMMAND + 48], Line[300];
+            PCWSTR FileName;
+
+            State = (PCONSENT_STATE)lParam;
+            SetWindowLongPtrW(hwnd, DWLP_USER, (LONG_PTR)State);
+
+            /* a verified publisher gets the plain band, an unknown one the warning band */
+            State->BannerBrush = CreateSolidBrush(State->Verified ? RGB(31, 78, 159) : RGB(244, 196, 48));
+            State->BannerText = State->Verified ? RGB(255, 255, 255) : RGB(0, 0, 0);
 
             if (hIcon)
                 SendDlgItemMessageW(hwnd, IDC_SHIELD, STM_SETICON, (WPARAM)hIcon, 0);
-            SetDlgItemTextW(hwnd, IDC_IMAGE, Args->ImagePath);
-            FormatCommandLine(Args->CommandLine, Display, _countof(Display));
-            SetDlgItemTextW(hwnd, IDC_COMMAND, Display);
-            PlaceNearCaller(hwnd, Args->hwndCaller);
+            FileName = wcsrchr(State->Args->ImagePath, L'\\');
+            FileName = FileName ? FileName + 1 : State->Args->ImagePath;
+            SetDlgItemTextW(hwnd, IDC_IMAGE, FileName);
+            if (State->Verified)
+            {
+                StringCchPrintfW(Line, _countof(Line), L"Verified publisher: %s", State->Publisher);
+                SetDlgItemTextW(hwnd, IDC_HEADER_SUB, Line);
+                SetDlgItemTextW(hwnd, IDC_PUBLISHER, State->Publisher);
+            }
+            else
+            {
+                SetDlgItemTextW(hwnd, IDC_HEADER_SUB, L"Publisher: Unknown");
+                SetDlgItemTextW(hwnd, IDC_PUBLISHER, L"Unknown");
+            }
+            SetDlgItemTextW(hwnd, IDC_ORIGIN, State->Origin);
+            SetDlgItemTextW(hwnd, IDC_LOCATION, State->Args->ImagePath);
+            FormatCommandLine(State->Args->CommandLine, Display, _countof(Display));
+            SetDlgItemTextW(hwnd, IDC_COMMAND, State->Args->CommandLine[0] ? State->Args->CommandLine : Display);
+
+            ShowDetails(hwnd, State, FALSE);
+            PlaceNearCaller(hwnd, State->Args->hwndCaller);
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             SetForegroundWindow(hwnd);
             return TRUE;
         }
-        case WM_COMMAND:
-            if (LOWORD(wParam) == IDYES || LOWORD(wParam) == IDNO || LOWORD(wParam) == IDCANCEL)
+
+        case WM_CTLCOLORSTATIC:
+        {
+            int Id = GetDlgCtrlID((HWND)lParam);
+            if (State && (Id == IDC_BANNER || Id == IDC_HEADER || Id == IDC_HEADER_SUB || Id == IDC_SHIELD))
             {
-                EndDialog(hwnd, LOWORD(wParam) == IDYES ? IDYES : IDNO);
-                return TRUE;
+                SetBkMode((HDC)wParam, TRANSPARENT);
+                SetTextColor((HDC)wParam, State->BannerText);
+                return (INT_PTR)State->BannerBrush;
             }
             break;
+        }
+
+        case WM_COMMAND:
+            switch (LOWORD(wParam))
+            {
+                case IDYES:
+                case IDNO:
+                case IDCANCEL:
+                    EndDialog(hwnd, LOWORD(wParam) == IDYES ? IDYES : IDNO);
+                    return TRUE;
+                case IDC_DETAILS:
+                    ShowDetails(hwnd, State, !State->DetailsShown);
+                    return TRUE;
+                case IDC_CERT:
+                    ShowCertificate(hwnd, State);
+                    return TRUE;
+            }
+            break;
+
         case WM_CLOSE:
             EndDialog(hwnd, IDNO);
             return TRUE;
+
+        case WM_DESTROY:
+            if (State && State->BannerBrush)
+            {
+                DeleteObject(State->BannerBrush);
+                State->BannerBrush = NULL;
+            }
+            break;
     }
     return FALSE;
 }
@@ -151,6 +396,7 @@ WINAPI
 wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nShowCmd)
 {
     CONSENT_ARGS Args = { NULL, L"", L"" };
+    CONSENT_STATE State;
     PWSTR p = GetCommandLineW(), q;
     INT_PTR Answer;
 
@@ -171,11 +417,17 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
     while (*p == L' ' || *p == L'\t')
         p++;
     Args.CommandLine = p;
-
     if (Args.hwndCaller != NULL && !IsWindow(Args.hwndCaller))
         Args.hwndCaller = NULL;
 
+    ZeroMemory(&State, sizeof(State));
+    State.Args = &Args;
+    State.Verified = GetTrustedPublisher(Args.ImagePath, State.Publisher, _countof(State.Publisher), &State.SignerCert);
+    GetFileOrigin(Args.ImagePath, State.Origin, _countof(State.Origin));
+
     /* No owner: an owned dialog can be reached through its owner's thread, this one cannot */
-    Answer = DialogBoxParamW(hInstance, MAKEINTRESOURCEW(IDD_CONSENT), NULL, ConsentDlgProc, (LPARAM)&Args);
+    Answer = DialogBoxParamW(hInstance, MAKEINTRESOURCEW(IDD_CONSENT), NULL, ConsentDlgProc, (LPARAM)&State);
+    if (State.SignerCert)
+        CertFreeCertificateContext(State.SignerCert);
     return (Answer == IDYES) ? IDYES : IDNO;
 }

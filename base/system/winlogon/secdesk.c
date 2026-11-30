@@ -53,7 +53,9 @@ typedef struct _SECDESK_PROMPT
 
 /* FUNCTIONS *****************************************************************/
 
-/* The process id of the running secondary logon service host, 0 when it is not running */
+/* The process id of the service host that runs the elevation broker, 0 when it is
+ * not running. The broker is SYSTEM code in that svchost (Application Information
+ * shares the netsvcs host), so the host pid is what the prompt watches. */
 static
 DWORD
 SecDeskServicePid(VOID)
@@ -66,7 +68,7 @@ SecDeskServicePid(VOID)
     if (!hScm)
         return 0;
 
-    hService = OpenServiceW(hScm, L"seclogon", SERVICE_QUERY_STATUS);
+    hService = OpenServiceW(hScm, L"appinfo", SERVICE_QUERY_STATUS);
     if (hService)
     {
         if (QueryServiceStatusEx(hService, SC_STATUS_PROCESS_INFO, (LPBYTE)&Status, sizeof(Status), &Needed) &&

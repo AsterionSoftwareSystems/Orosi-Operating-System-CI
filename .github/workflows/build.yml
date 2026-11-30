@@ -525,6 +525,12 @@ jobs:
         if ninja -C "$OUT" -t targets all | grep -q "^credprovs_test:"; then
           ninja -C "$OUT" credprovs_test
         fi
+        # The update service, its apitest and the servicing CLI are not rostests; build them for the artifact.
+        for t in LiberNTUpdateSvc liberntupdate_service_apitest orosi-update; do
+          if ninja -C "$OUT" -t targets all | grep -q "^$t:"; then
+            ninja -C "$OUT" "$t"
+          fi
+        done
 
     - name: Collect the kmtests binaries
       # kmtest.exe + kmtest_drv.sys (and the standalone test drivers) for a lab

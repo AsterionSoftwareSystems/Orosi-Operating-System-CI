@@ -380,6 +380,37 @@ static void TestRoundTrips(void)
     CloseHandle(img);
     DeleteFileW(imgPath);
 
+    /* ---- a raw disk image tells its sector size through its GPT (protective MBR + "EFI PART") ---- */
+    img = TempFile(imgPath, ARRAYSIZE(imgPath), L"gpt512");
+    {
+        std::vector<BYTE> head(16 * 1024, 0);
+        head[510] = 0x55; head[511] = 0xAA; head[446 + 4] = 0xEE;
+        memcpy(head.data() + 512, "EFI PART", 8);
+        WriteAt(img, 0, head.data(), (DWORD)head.size());
+        LARGE_INTEGER pos; pos.QuadPart = 4 << 20; SetFilePointerEx(img, pos, NULL, FILE_BEGIN); SetEndOfFile(img);
+        ok_hex(ProbeImage(img, info), S_OK);
+        ok(info.Format == ImageFormat::Raw && info.RawSector == 512, "512-byte GPT image probed as %lu\n", info.RawSector);
+        ok_hex(CheckImageFits(img, 8 * MiB, 512, info), S_OK);
+        ok_hex(CheckImageFits(img, 8 * MiB, 4096, info), ORO_E_IMAGE_FORMAT);
+        ok_hex(WriteDevice(img, tgt, 0, 8 * MiB, 4096, nullptr, nullptr, other), ORO_E_IMAGE_FORMAT);
+        /* the same table at LBA 1 of a 4Kn disk */
+        memset(head.data() + 512, 0, 8);
+        memcpy(head.data() + 4096, "EFI PART", 8);
+        WriteAt(img, 0, head.data(), (DWORD)head.size());
+        ok_hex(ProbeImage(img, info), S_OK);
+        ok(info.RawSector == 4096, "4Kn GPT image probed as %lu\n", info.RawSector);
+        ok_hex(CheckImageFits(img, 8 * MiB, 512, info), ORO_E_IMAGE_FORMAT);
+        ok_hex(CheckImageFits(img, 8 * MiB, 4096, info), S_OK);
+        /* no protective entry: an MBR disk, which has no sector size of its own */
+        head[446 + 4] = 0x07;
+        WriteAt(img, 0, head.data(), (DWORD)head.size());
+        ok_hex(ProbeImage(img, info), S_OK);
+        ok(info.RawSector == 0, "MBR image probed as %lu\n", info.RawSector);
+        ok_hex(CheckImageFits(img, 8 * MiB, 4096, info), S_OK);
+    }
+    CloseHandle(img);
+    DeleteFileW(imgPath);
+
     /* ---- blank VHDX ---- */
     img = TempFile(imgPath, ARRAYSIZE(imgPath), L"blank");
     ok_hex(CreateBlankVhdx(img, 100 * MiB, false, 512, 4096), S_OK);

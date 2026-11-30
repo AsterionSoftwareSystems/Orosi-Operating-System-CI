@@ -1029,6 +1029,163 @@ static HANDLE OpenDiskRaw(const Disk &d)
                        NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH, NULL);
 }
 
+/* ---- after a whole-disk restore: the table must fit the target and clash with no attached disk ---- */
+
+static HRESULT ReadSector(HANDLE disk, ULONGLONG lba, ULONG sector, BYTE *buf)
+{
+    OVERLAPPED ov = {};
+    ULONGLONG at = lba * sector;
+    ov.Offset = (DWORD)at;
+    ov.OffsetHigh = (DWORD)(at >> 32);
+    DWORD got = 0;
+    if (!ReadFile(disk, buf, sector, &got, &ov))
+        return HRESULT_FROM_WIN32(GetLastError());
+    return got == sector ? S_OK : HRESULT_FROM_WIN32(ERROR_HANDLE_EOF);
+}
+
+static HRESULT ZeroSectors(HANDLE disk, ULONGLONG lba, ULONGLONG count, ULONG sector, BYTE *zero)
+{
+    for (ULONGLONG i = 0; i < count; i++)
+    {
+        OVERLAPPED ov = {};
+        ULONGLONG at = (lba + i) * sector;
+        ov.Offset = (DWORD)at;
+        ov.OffsetHigh = (DWORD)(at >> 32);
+        DWORD put = 0;
+        if (!WriteFile(disk, zero, sector, &put, &ov) || put != sector)
+            return HRESULT_FROM_WIN32(GetLastError() ? GetLastError() : ERROR_WRITE_FAULT);
+    }
+    return S_OK;
+}
+
+/* The image brought the source's table. Two things can be wrong with it on this disk:
+   its GPT describes the source's size, so AlternateLBA points mid-disk and the target's old backup GPT
+   still sits at the real end; and its disk GUID / partition GUIDs / MBR signature may belong to a disk
+   that is still attached (a clone). The layout is re-read through partmgr and written back: fstub puts
+   the backup GPT at the real last LBA (fstubex.c "write backup table") and recomputes the CRCs; new
+   identifiers go in only on a collision. The stale backup at the image's end is zeroed afterwards and
+   LBA 1 is read back. */
+static HRESULT FixupRestoredDisk(HANDLE disk, const Disk &d, ULONG sector, const Snapshot &all, ImageResult &out)
+{
+    if (!d.Id.Size || d.Id.Size % sector || sector > 8192)
+        return ORO_E_NOT_CONFIRMED;
+    ULONGLONG lastLba = d.Id.Size / sector - 1;
+    BYTE *buf = (BYTE *)VirtualAlloc(NULL, 3 * 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!buf)
+        return E_OUTOFMEMORY;
+    BYTE *lba0 = buf, *lba1 = buf + 8192, *zero = buf + 2 * 8192;
+    HRESULT hr = ReadSector(disk, 0, sector, lba0);
+    if (SUCCEEDED(hr))
+        hr = ReadSector(disk, 1, sector, lba1);
+    if (FAILED(hr))
+    {
+        VirtualFree(buf, 0, MEM_RELEASE);
+        return hr;
+    }
+    bool gpt = memcmp(lba1, "EFI PART", 8) == 0;
+    bool mbr = !gpt && lba0[510] == 0x55 && lba0[511] == 0xAA;
+    ULONGLONG oldAlt = 0;
+    GUID diskGuid = {};
+    ULONG signature = 0;
+    bool collision = false;
+    if (gpt)
+    {
+        memcpy(&oldAlt, lba1 + 32, sizeof(oldAlt));
+        memcpy(&diskGuid, lba1 + 56, sizeof(diskGuid));
+        for (const Disk &o : all.Disks)
+            if (!o.IsOptical && o.Id.Number != d.Id.Number && o.Id.Style == PARTITION_STYLE_GPT && IsEqualGUID(o.Id.GptId, diskGuid))
+                collision = true;
+    }
+    else if (mbr)
+    {
+        memcpy(&signature, lba0 + 0x1B8, sizeof(signature));
+        for (const Disk &o : all.Disks)
+            if (!o.IsOptical && o.Id.Number != d.Id.Number && o.Id.Style == PARTITION_STYLE_MBR && signature && o.Id.MbrSignature == signature)
+                collision = true;
+    }
+    DWORD returned;
+    DeviceIoControl(disk, IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
+    bool moveBackup = gpt && oldAlt != lastLba;
+    if (!collision && !moveBackup)
+    {
+        VirtualFree(buf, 0, MEM_RELEASE);
+        return S_OK;
+    }
+
+    std::vector<BYTE> layout;
+    hr = ReadLayoutRaw(disk, layout);
+    if (SUCCEEDED(hr))
+    {
+        DRIVE_LAYOUT_INFORMATION_EX *l = (DRIVE_LAYOUT_INFORMATION_EX *)layout.data();
+        if (gpt && l->PartitionStyle != PARTITION_STYLE_GPT)
+            hr = ORO_E_NOT_CONFIRMED;   /* partmgr did not read the table the image brought */
+        else if (collision)
+        {
+            if (gpt)
+            {
+                CoCreateGuid(&l->Gpt.DiskId);
+                for (ULONG i = 0; i < l->PartitionCount; i++)
+                    if (l->PartitionEntry[i].PartitionLength.QuadPart)
+                        CoCreateGuid(&l->PartitionEntry[i].Gpt.PartitionId);
+            }
+            else if (!(l->Mbr.Signature = NewSignature(d.Id.Number)))
+                hr = HRESULT_FROM_WIN32(ERROR_DISK_OPERATION_FAILED);
+        }
+        if (SUCCEEDED(hr))
+            hr = WriteLayoutRaw(disk, layout);
+    }
+    if (FAILED(hr))
+    {
+        out.Underlying = hr;
+        VirtualFree(buf, 0, MEM_RELEASE);
+        return ORO_E_NOT_CONFIRMED;     /* the data is on the disk; its table was not fixed */
+    }
+    out.IdsRegenerated = collision;
+
+    if (moveBackup)
+    {
+        /* the stale backup header and its entries at the image's end, if they are still there */
+        if (oldAlt > 33 && oldAlt < lastLba && SUCCEEDED(ReadSector(disk, oldAlt, sector, lba0)) && memcmp(lba0, "EFI PART", 8) == 0)
+        {
+            ULONGLONG entries = 0, lastUsable = 0;
+            ULONG count = 0, entrySize = 0;
+            memcpy(&entries, lba0 + 72, sizeof(entries));
+            memcpy(&lastUsable, lba0 + 48, sizeof(lastUsable));
+            memcpy(&count, lba0 + 80, sizeof(count));
+            memcpy(&entrySize, lba0 + 84, sizeof(entrySize));
+            ULONGLONG bytes = (ULONGLONG)count * entrySize;
+            ULONGLONG sectors = (bytes + sector - 1) / sector;
+            ZeroMemory(zero, sector);
+            if (bytes && bytes <= MiB && entries > lastUsable && entries + sectors <= oldAlt)
+                ZeroSectors(disk, entries, sectors, sector, zero);
+            ZeroSectors(disk, oldAlt, 1, sector, zero);
+        }
+        out.BackupGptMoved = true;
+    }
+
+    /* read back: LBA 1 now names the real last LBA, and a new GUID when one was issued */
+    hr = ReadSector(disk, 1, sector, lba1);
+    if (SUCCEEDED(hr) && gpt)
+    {
+        ULONGLONG alt = 0;
+        GUID now;
+        memcpy(&alt, lba1 + 32, sizeof(alt));
+        memcpy(&now, lba1 + 56, sizeof(now));
+        if (memcmp(lba1, "EFI PART", 8) != 0 || alt != lastLba || (collision && IsEqualGUID(now, diskGuid)))
+            hr = ORO_E_NOT_CONFIRMED;
+    }
+    else if (SUCCEEDED(hr) && mbr && collision)
+    {
+        ULONG now = 0;
+        if (SUCCEEDED(ReadSector(disk, 0, sector, lba0)))
+            memcpy(&now, lba0 + 0x1B8, sizeof(now));
+        if (now == signature)
+            hr = ORO_E_NOT_CONFIRMED;
+    }
+    VirtualFree(buf, 0, MEM_RELEASE);
+    return hr;
+}
+
 HRESULT RestoreImage(const ChangeRequest &r, ImageProgressFn cb, void *ctx, ImageResult &out, DiskIdentity *rekeyed)
 {
     out = ImageResult();
@@ -1079,13 +1236,40 @@ HRESULT RestoreImage(const ChangeRequest &r, ImageProgressFn cb, void *ctx, Imag
             for (const std::wstring &m : v.MountPoints)
                 DeleteVolumeMountPointW(m.c_str());     /* the image brings its own volumes */
 
-    hr = WriteDevice(r.Image, disk.Get(), offset, length, d.LogicalSector ? d.LogicalSector : 512, cb, ctx, out);
+    /* the other disks, for the identity check after a whole-disk restore */
+    Snapshot all;
+    if (whole)
+        Enumerate(all);
+    ULONG sector = d.LogicalSector ? d.LogicalSector : 512;
+    hr = WriteDevice(r.Image, disk.Get(), offset, length, sector, cb, ctx, out);
     DWORD returned;
+    if (FAILED(hr))
+    {
+        DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
+        disk.Close();
+        unlock();
+        /* once a write was issued the target is neither the old disk nor the image, even when that first
+           write failed halfway */
+        if (out.Touched)
+        {
+            out.Underlying = hr;
+            return ORO_E_PARTIAL_IMAGE_RESTORE;
+        }
+        return hr;
+    }
+    if (whole)
+    {
+        hr = FixupRestoredDisk(disk.Get(), d, sector, all, out);
+        if (FAILED(hr))
+        {
+            disk.Close();
+            unlock();
+            return hr;
+        }
+    }
     DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
     disk.Close();
     unlock();
-    if (FAILED(hr))
-        return hr;      /* out.Bytes says how much landed */
 
     if (!whole)
     {

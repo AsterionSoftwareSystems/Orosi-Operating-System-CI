@@ -433,6 +433,8 @@ static HRESULT FitImage(HANDLE image, ULONGLONG length, ULONG logicalSector, Ima
         return ORO_E_IMAGE_FORMAT;
     if (info.Format != ImageFormat::Raw && info.LogicalSector != logicalSector)
         return ORO_E_IMAGE_FORMAT;      /* a 4Kn image onto a 512-byte disk (or the reverse) is not the same disk */
+    if (info.Format == ImageFormat::Raw && info.RawSector && info.RawSector != logicalSector)
+        return ORO_E_IMAGE_FORMAT;      /* the raw image's GPT says it came from a disk with another sector size */
     if (info.VirtualSize % logicalSector)
         return ORO_E_IMAGE_FORMAT;
     if (info.VirtualSize > length)
@@ -481,6 +483,7 @@ HRESULT WriteDevice(HANDLE image, HANDLE device, ULONGLONG offset, ULONGLONG len
         if (FAILED(hr))
             return hr;
         sha.Add(buf.P, n);
+        out.Touched = true;     /* an unbuffered write can land some sectors and still fail */
         hr = Pwrite(device, offset + done, buf.P, n);
         if (FAILED(hr))
         {
@@ -597,13 +600,20 @@ HRESULT CreateBlankVhdx(HANDLE file, ULONGLONG size, bool fixed, ULONG logicalSe
 
 /* ---- the image handle: a plain file the user opened, with the access the verb needs ---- */
 
+/* \\?\Volume{...}\file for a local file; \Device\Mup\server\share\file for a network share, which is on no
+   local disk and is accepted as such (the user's own access still applies) */
 static std::wstring FinalVolumePath(HANDLE file)
 {
     WCHAR path[MAX_PATH + 64];
     DWORD n = GetFinalPathNameByHandleW(file, path, ARRAYSIZE(path), VOLUME_NAME_GUID);
+    if (n && n < ARRAYSIZE(path))
+        return path;
+    n = GetFinalPathNameByHandleW(file, path, ARRAYSIZE(path), VOLUME_NAME_NT);
     if (!n || n >= ARRAYSIZE(path))
         return std::wstring();
-    return path;
+    if (_wcsnicmp(path, L"\\Device\\Mup\\", 12) == 0 || _wcsnicmp(path, L"\\Device\\LanmanRedirector\\", 25) == 0)
+        return path;
+    return std::wstring();
 }
 
 bool ImageOnVolumes(HANDLE file, const Snapshot &snap)
@@ -636,7 +646,9 @@ HRESULT CheckImageHandle(HANDLE file, bool forWrite)
     if (basic.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))
         return ORO_E_IMAGE_HANDLE;
     std::wstring path = FinalVolumePath(file);
-    if (path.compare(0, 11, L"\\\\?\\Volume{") != 0 || path.find(L'\\', 11) == std::wstring::npos)
+    bool local = path.compare(0, 11, L"\\\\?\\Volume{") == 0 && path.find(L'\\', 11) != std::wstring::npos;
+    bool share = path.compare(0, 8, L"\\Device\\") == 0;
+    if (!local && !share)
         return ORO_E_IMAGE_HANDLE;
 
     /* the access granted at open: what the user had, nothing more */
@@ -737,6 +749,30 @@ static bool Intersects(const Volume &v, ULONG disk, ULONGLONG offset, ULONGLONG 
     return false;
 }
 
+/* Every volume on the range locked (no dismount); the first one in use stops everything, and the
+   caller frees what was taken. The cluster size is read before the lock: the root cannot be opened afterwards. */
+static HRESULT LockRange(const Snapshot &snap, const Disk &d, ULONGLONG offset, ULONGLONG length, std::vector<VolumeLock *> &locks)
+{
+    for (const Volume &v : snap.Volumes)
+    {
+        ULONGLONG at;
+        if (!Intersects(v, d.Id.Number, offset, length, at))
+            continue;
+        VolumeLock *l = new VolumeLock;
+        l->V = &v;
+        l->Offset = at;
+        l->ClusterBytes = v.Extents.size() == 1 ? ClusterBytes(v.GuidPath) : 0;
+        HRESULT hr = LockOnly(v, l->H);
+        if (FAILED(hr))
+        {
+            delete l;
+            return hr;
+        }
+        locks.push_back(l);
+    }
+    return S_OK;
+}
+
 HRESULT CreateImage(const ImageSource &src, HANDLE image, const ImageOptions &opt, ImageProgressFn cb, void *ctx, ImageResult &out)
 {
     out = ImageResult();
@@ -756,23 +792,11 @@ HRESULT CreateImage(const ImageSource &src, HANDLE image, const ImageOptions &op
         return HRESULT_FROM_WIN32(ERROR_CANCELLED);
     std::vector<VolumeLock *> locks;
     auto unlock = [&locks]() { for (VolumeLock *l : locks) delete l; locks.clear(); };
-    for (const Volume &v : snap.Volumes)
+    hr = LockRange(snap, d, offset, length, locks);
+    if (FAILED(hr))
     {
-        ULONGLONG at;
-        if (!Intersects(v, d.Id.Number, offset, length, at))
-            continue;
-        VolumeLock *l = new VolumeLock;
-        l->V = &v;
-        l->Offset = at;
-        l->ClusterBytes = v.Extents.size() == 1 ? ClusterBytes(v.GuidPath) : 0;   /* before the lock: the root cannot be opened afterwards */
-        hr = LockOnly(v, l->H);
-        if (FAILED(hr))
-        {
-            delete l;
-            unlock();
-            return hr;
-        }
-        locks.push_back(l);
+        unlock();
+        return hr;
     }
 
     UsedMap map;
@@ -811,11 +835,27 @@ HRESULT VerifyImageOnDevice(const ImageSource &src, HANDLE image, ImageProgressF
     if (FAILED(hr))
         return hr;
     const Disk &d = snap.Disks[0];
+    /* the same locks as a create: a mounted volume would differ from its image on every run */
+    std::vector<VolumeLock *> locks;
+    auto unlock = [&locks]() { for (VolumeLock *l : locks) delete l; locks.clear(); };
+    hr = LockRange(snap, d, offset, length, locks);
+    if (FAILED(hr))
+    {
+        unlock();
+        return hr;
+    }
     Handle disk(CreateFileW(d.Id.InterfacePath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                             OPEN_EXISTING, FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN, NULL));
     if (!disk.Valid())
-        return HRESULT_FROM_WIN32(GetLastError());
-    return CompareImage(image, disk.Get(), offset, length, d.LogicalSector ? d.LogicalSector : 512, cb, ctx, out);
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+        unlock();
+        return hr;
+    }
+    hr = CompareImage(image, disk.Get(), offset, length, d.LogicalSector ? d.LogicalSector : 512, cb, ctx, out);
+    disk.Close();
+    unlock();
+    return hr;
 }
 
 } /* namespace orostor */

@@ -252,6 +252,7 @@ static void TestDynamic(void)
     p.PhysicalSector = 4096;
     p.Fixed = false;
     std::vector<BYTE> data(1 << 20), back(1 << 20);
+    ImageInfo info;
 
     {
         VhdxFile f;
@@ -335,7 +336,6 @@ static void TestDynamic(void)
         /* a second Open on a used object is refused */
         ok_hex(r.Open(h), E_INVALIDARG);
     }
-    ImageInfo info;
     ok_hex(ProbeImage(h, info), S_OK);
     ok(info.Format == ImageFormat::VhdxDynamic && info.VirtualSize == p.VirtualSize && !info.HasParent && !info.LogDirty, "probe of a good file\n");
 
@@ -412,6 +412,86 @@ static void TestDynamic(void)
         WriteAt(h, parsed.Bat.FileOffset, &e0, 8);
         VhdxFile r5;
         ok_hex(r5.Open(h), S_OK);
+
+        /* 4b. reserved bits set in a BAT entry */
+        ULONGLONG eBits = e0 | (1ull << 3);
+        WriteAt(h, parsed.Bat.FileOffset, &eBits, 8);
+        VhdxFile r4b;
+        ok_hex(r4b.Open(h), ORO_E_IMAGE_FORMAT);
+        /* 4c. a block stored past the end of the file */
+        ULONGLONG eFar = VHDX_BAT_MAKE_ENTRY(VHDX_PAYLOAD_BLOCK_FULLY_PRESENT, (Size(h) >> 20) + 1);
+        WriteAt(h, parsed.Bat.FileOffset, &eFar, 8);
+        VhdxFile r4c;
+        ok_hex(r4c.Open(h), ORO_E_IMAGE_FORMAT);
+        WriteAt(h, parsed.Bat.FileOffset, &e0, 8);
+
+        /* 4d. metadata values a hostile file could carry: BlockSize 3 MiB, VirtualSize not sector aligned,
+           physical sector below the logical one */
+        ULONG fpBlock = 0;
+        ReadAt(h, parsed.Meta.FileOffset + fpAt, &fpBlock, 4);
+        ULONG bad3 = 3u << 20;
+        WriteAt(h, parsed.Meta.FileOffset + fpAt, &bad3, 4);
+        ok_hex(ProbeImage(h, info), ORO_E_IMAGE_FORMAT);
+        WriteAt(h, parsed.Meta.FileOffset + fpAt, &fpBlock, 4);
+        ULONG sizeAt = 0, logAt = 0, physAt = 0;
+        for (int i = 0; i < 5; i++)
+        {
+            if (Same(me[i].ItemId, MetaVirtualDiskSize)) sizeAt = me[i].Offset;
+            if (Same(me[i].ItemId, MetaLogicalSectorSize)) logAt = me[i].Offset;
+            if (Same(me[i].ItemId, MetaPhysicalSectorSize)) physAt = me[i].Offset;
+        }
+        ULONGLONG vsz = 0, vbad = p.VirtualSize + 100;
+        ReadAt(h, parsed.Meta.FileOffset + sizeAt, &vsz, 8);
+        WriteAt(h, parsed.Meta.FileOffset + sizeAt, &vbad, 8);
+        ok_hex(ProbeImage(h, info), ORO_E_IMAGE_FORMAT);
+        WriteAt(h, parsed.Meta.FileOffset + sizeAt, &vsz, 8);
+        ULONG l4k = 4096, l512 = 512;
+        WriteAt(h, parsed.Meta.FileOffset + logAt, &l4k, 4);     /* logical 4096 over physical 4096: fine */
+        ok_hex(ProbeImage(h, info), S_OK);
+        WriteAt(h, parsed.Meta.FileOffset + physAt, &l512, 4);   /* physical 512 under logical 4096: refused */
+        ok_hex(ProbeImage(h, info), ORO_E_IMAGE_FORMAT);
+        WriteAt(h, parsed.Meta.FileOffset + logAt, &l512, 4);
+        ULONG phys = 4096;
+        WriteAt(h, parsed.Meta.FileOffset + physAt, &phys, 4);
+        ok_hex(ProbeImage(h, info), S_OK);
+
+        /* 4e. regions that overlap, a BAT region too short for the disk, a log laid over a region */
+        {
+            std::vector<BYTE> t2 = good;
+            VHDX_REGION_TABLE_HEADER *rt2 = (VHDX_REGION_TABLE_HEADER *)t2.data();
+            VHDX_REGION_TABLE_ENTRY *re2 = (VHDX_REGION_TABLE_ENTRY *)(t2.data() + sizeof(*rt2));
+            ULONGLONG metaOff = 0;
+            for (ULONG e = 0; e < 2; e++) if (Same(re2[e].Guid, MetadataRegion)) metaOff = re2[e].FileOffset;
+            for (ULONG e = 0; e < 2; e++) if (Same(re2[e].Guid, BatRegion)) re2[e].FileOffset = metaOff;
+            rt2->Checksum = 0;
+            rt2->Checksum = VhdxCrc32c(t2.data(), 64 * 1024);
+            WriteAt(h, VHDX_REGION_TABLE1_OFFSET, t2.data(), 64 * 1024);
+            WriteAt(h, VHDX_REGION_TABLE2_OFFSET, t2.data(), 64 * 1024);
+            ok_hex(ProbeImage(h, info), ORO_E_IMAGE_FORMAT);
+            t2 = good;
+            for (ULONG e = 0; e < 2; e++) if (Same(re2[e].Guid, BatRegion)) re2[e].Length = 0;
+            rt2->Checksum = 0;
+            rt2->Checksum = VhdxCrc32c(t2.data(), 64 * 1024);
+            WriteAt(h, VHDX_REGION_TABLE1_OFFSET, t2.data(), 64 * 1024);
+            WriteAt(h, VHDX_REGION_TABLE2_OFFSET, t2.data(), 64 * 1024);
+            ok_hex(ProbeImage(h, info), S_OK);                 /* the probe reads no BAT... */
+            VhdxFile rShort;
+            ok_hex(rShort.Open(h), ORO_E_IMAGE_FORMAT);        /* ...the reader needs it whole */
+            WriteAt(h, VHDX_REGION_TABLE1_OFFSET, good.data(), 64 * 1024);
+            WriteAt(h, VHDX_REGION_TABLE2_OFFSET, good.data(), 64 * 1024);
+            for (int i = 0; i < 2; i++)
+            {
+                VHDX_HEADER hd = parsed.Header[i];
+                hd.LogOffset = parsed.Bat.FileOffset;
+                hd.Checksum = 0;
+                hd.Checksum = VhdxCrc32c(&hd, sizeof(hd));
+                WriteAt(h, i ? VHDX_HEADER2_OFFSET : VHDX_HEADER1_OFFSET, &hd, sizeof(hd));
+            }
+            ok_hex(ProbeImage(h, info), ORO_E_IMAGE_FORMAT);
+            WriteAt(h, VHDX_HEADER1_OFFSET, &parsed.Header[0], sizeof(VHDX_HEADER));
+            WriteAt(h, VHDX_HEADER2_OFFSET, &parsed.Header[1], sizeof(VHDX_HEADER));
+            ok_hex(ProbeImage(h, info), S_OK);
+        }
 
         /* 5. a wrong signature is not a VHDX; a file of 1000 bytes is not a raw image either */
         ULONGLONG sig = 0;
@@ -527,6 +607,7 @@ static void TestParams(void)
     q = p; q.BlockSize = 512 << 20;      ok_hex(f.Create(h, q), E_INVALIDARG);
     q = p; q.LogicalSector = 1024;       ok_hex(f.Create(h, q), E_INVALIDARG);
     q = p; q.PhysicalSector = 2048;      ok_hex(f.Create(h, q), E_INVALIDARG);
+    q = p; q.LogicalSector = 4096; q.PhysicalSector = 512; ok_hex(f.Create(h, q), E_INVALIDARG);
     q = p; q.VirtualSize = 0;            ok_hex(f.Create(h, q), E_INVALIDARG);
     q = p; q.VirtualSize += 100;         ok_hex(f.Create(h, q), E_INVALIDARG);
     q = p; q.VirtualSize = 65ull << 40;  ok_hex(f.Create(h, q), E_INVALIDARG);

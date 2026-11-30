@@ -228,6 +228,9 @@ struct ImageStatusReply
     ULONG Verified;
     ULONG Consistent;
     ULONGLONG ErrorOffset;
+    DWORD Underlying;
+    ULONG IdsRegenerated;
+    ULONG BackupGptMoved;
     ULONG Rekeyed;
     WireKey NewKey;
 };

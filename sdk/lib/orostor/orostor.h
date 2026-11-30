@@ -222,6 +222,7 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 #define ORO_E_IMAGE_ON_TARGET MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0212) /* the image file lives on the disk being imaged or restored */
 #define ORO_E_IMAGE_FORMAT   MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0213)  /* not raw and not a VHDX this build can use (parent, dirty log, unknown required part) */
 #define ORO_E_IMAGE_HANDLE   MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0214)  /* the image handle is not a plain file with the access the verb needs */
+#define ORO_E_PARTIAL_IMAGE_RESTORE MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0215) /* the restore stopped after the first write: the target is unusable; ImageResult says how far */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);
@@ -399,6 +400,8 @@ struct ImageInfo
     GUID VirtualDiskId{};
     bool HasParent = false;         /* differencing disk: not supported */
     bool LogDirty = false;          /* LogGuid set: needs a log replay by Win11 / Hyper-V first */
+    ULONG RawSector = 0;            /* raw disk image: the sector size its GPT implies (protective MBR + "EFI PART" at
+                                       512 or 4096); 0 when the image carries no GPT */
 };
 
 /* Raw file (size must be a multiple of 512) or VHDX; ORO_E_IMAGE_FORMAT otherwise */
@@ -493,6 +496,10 @@ struct ImageResult
     bool Verified = false;          /* a verify pass ran and matched */
     bool Consistent = true;         /* every source volume was locked for the copy (always, today) */
     ULONGLONG ErrorOffset = ~0ull;  /* device offset of the failed or differing byte, when one is known */
+    HRESULT Underlying = S_OK;      /* ORO_E_PARTIAL_IMAGE_RESTORE / ORO_E_NOT_CONFIRMED: the error underneath */
+    bool Touched = false;           /* at least one write to the device was issued (its first sectors may have landed) */
+    bool IdsRegenerated = false;    /* disk restore: the image's disk and partition ids were in use by an attached disk */
+    bool BackupGptMoved = false;    /* disk restore onto a larger disk: the backup GPT was rewritten at the real end */
 };
 
 /* Called between chunks; return false to cancel (HRESULT_FROM_WIN32(ERROR_CANCELLED)) */

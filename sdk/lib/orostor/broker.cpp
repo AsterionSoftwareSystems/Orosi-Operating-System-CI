@@ -337,6 +337,9 @@ static DWORD QueryImageOp(ServerState &st, const Header *h, const OperationReque
     r->Verified = op->Result.Verified;
     r->Consistent = op->Result.Consistent;
     r->ErrorOffset = op->Result.ErrorOffset;
+    r->Underlying = (DWORD)op->Result.Underlying;
+    r->IdsRegenerated = op->Result.IdsRegenerated;
+    r->BackupGptMoved = op->Result.BackupGptMoved;
     r->Rekeyed = op->Rekeyed;
     if (op->Rekeyed)
         ToWire(op->NewKey, r->NewKey);
@@ -991,6 +994,9 @@ HRESULT Client::ImageStatus(ULONG operation, ImageOperationStatus &out)
     out.Result.Verified = r.Verified != 0;
     out.Result.Consistent = r.Consistent != 0;
     out.Result.ErrorOffset = r.ErrorOffset;
+    out.Result.Underlying = (HRESULT)r.Underlying;
+    out.Result.IdsRegenerated = r.IdsRegenerated != 0;
+    out.Result.BackupGptMoved = r.BackupGptMoved != 0;
     out.Rekeyed = r.Rekeyed != 0;
     if (out.Rekeyed && !FromWire(r.NewKey, out.NewKey))
         out.Rekeyed = false;

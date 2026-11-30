@@ -157,7 +157,7 @@ HRESULT VhdxFile::Create(HANDLE file, const VhdxParams &p)
     if (file == INVALID_HANDLE_VALUE || file == NULL || File != INVALID_HANDLE_VALUE)
         return E_INVALIDARG;
     if ((p.LogicalSector != 512 && p.LogicalSector != 4096) || (p.PhysicalSector != 512 && p.PhysicalSector != 4096) ||
-        !PowerOfTwo(p.BlockSize) || p.BlockSize < VHDX_BLOCK_SIZE_MIN || p.BlockSize > VHDX_BLOCK_SIZE_MAX ||
+        p.PhysicalSector < p.LogicalSector || !PowerOfTwo(p.BlockSize) || p.BlockSize < VHDX_BLOCK_SIZE_MIN || p.BlockSize > VHDX_BLOCK_SIZE_MAX ||
         !p.VirtualSize || p.VirtualSize % p.LogicalSector || p.VirtualSize > MaxVirtual)
         return E_INVALIDARG;
     if (FileSize(file) != 0)
@@ -328,6 +328,9 @@ HRESULT VhdxFile::Finish()
     buf.assign(LogBytes, 0);
     if (FAILED(hr = Pwrite(File, LogAt, buf.data(), LogBytes)))
         return hr;
+    /* payload, BAT, metadata and log are on the medium before anything that makes the file a VHDX */
+    if (!FlushFileBuffers(File))
+        return HRESULT_FROM_WIN32(GetLastError());
 
     /* two identical region tables */
     buf.assign(VHDX_REGION_TABLE_SIZE, 0);
@@ -356,6 +359,8 @@ HRESULT VhdxFile::Finish()
     PutHeader(*(VHDX_HEADER *)buf.data(), 2, FileWriteGuid, DataWriteGuid);
     if (FAILED(hr = Pwrite(File, VHDX_HEADER2_OFFSET, buf.data(), VHDX_HEADER_SIZE)))
         return hr;
+    if (!FlushFileBuffers(File))
+        return HRESULT_FROM_WIN32(GetLastError());
 
     /* the file type identifier last: only now is this a VHDX */
     buf.assign(VHDX_FILE_ID_SIZE, 0);
@@ -446,6 +451,20 @@ static HRESULT ParseVhdx(HANDLE file, ImageInfo &info, ULONGLONG &batAt, ULONG &
     }
     if (!batAt || !metaAt || metaLen < 64 * 1024 + sizeof(VHDX_METADATA_TABLE_HEADER))
         return ORO_E_IMAGE_FORMAT;
+    /* what the file asks us to allocate is capped: the spec's metadata region is 1 MiB, a BAT of the largest
+       disk 512 MiB; the header section, the log and the two regions must not overlap */
+    if (metaLen > 16 * MiB64 || batLen > 1024 * MiB64)
+        return ORO_E_IMAGE_FORMAT;
+    if (h.LogOffset % VHDX_MB_ALIGNMENT || h.LogLength % VHDX_MB_ALIGNMENT || h.LogLength < VHDX_LOG_MIN_SIZE ||
+        h.LogOffset < VHDX_HEADER_SECTION_SIZE || h.LogOffset > size || h.LogLength > size - h.LogOffset)
+        return ORO_E_IMAGE_FORMAT;
+    {
+        ULONGLONG a[3] = { batAt, metaAt, h.LogOffset }, n[3] = { batLen, metaLen, h.LogLength };
+        for (int i = 0; i < 3; i++)
+            for (int k = i + 1; k < 3; k++)
+                if (a[i] < a[k] + n[k] && a[k] < a[i] + n[i])
+                    return ORO_E_IMAGE_FORMAT;
+    }
 
     std::vector<BYTE> meta(metaLen);
     if (FAILED(Pread(file, metaAt, meta.data(), metaLen)))
@@ -498,6 +517,7 @@ static HRESULT ParseVhdx(HANDLE file, ImageInfo &info, ULONGLONG &batAt, ULONG &
         return ORO_E_IMAGE_FORMAT;
     if (!PowerOfTwo(info.BlockSize) || info.BlockSize < VHDX_BLOCK_SIZE_MIN || info.BlockSize > VHDX_BLOCK_SIZE_MAX ||
         (info.LogicalSector != 512 && info.LogicalSector != 4096) || (info.PhysicalSector != 512 && info.PhysicalSector != 4096) ||
+        info.PhysicalSector < info.LogicalSector ||
         !info.VirtualSize || info.VirtualSize % info.LogicalSector || info.VirtualSize > MaxVirtual)
         return ORO_E_IMAGE_FORMAT;
     return S_OK;
@@ -538,7 +558,8 @@ HRESULT VhdxFile::Open(HANDLE file)
             case VHDX_PAYLOAD_BLOCK_UNMAPPED:
                 break;
             case VHDX_PAYLOAD_BLOCK_FULLY_PRESENT:
-                if (VHDX_BAT_OFFSET_BYTES(e) < VHDX_HEADER_SECTION_SIZE || VHDX_BAT_OFFSET_BYTES(e) > size ||
+                /* bits 3..19 are reserved: the offset is in whole MiB, so a set bit means a malformed entry */
+                if ((e & 0xFFFF8ull) || VHDX_BAT_OFFSET_BYTES(e) < VHDX_HEADER_SECTION_SIZE || VHDX_BAT_OFFSET_BYTES(e) > size ||
                     I.BlockSize > size - VHDX_BAT_OFFSET_BYTES(e))
                     return ORO_E_IMAGE_FORMAT;
                 break;
@@ -569,6 +590,23 @@ HRESULT ProbeImage(HANDLE file, ImageInfo &out)
     out = ImageInfo();
     out.Format = ImageFormat::Raw;
     out.VirtualSize = size;
+    /* a raw disk image's sector size shows in its GPT: a protective MBR entry (0xEE) and "EFI PART" at
+       LBA 1, which is byte 512 on a 512-byte disk and byte 4096 on a 4Kn one */
+    if (size >= 8192)
+    {
+        BYTE head[8192];
+        if (SUCCEEDED(Pread(file, 0, head, sizeof(head))) && head[510] == 0x55 && head[511] == 0xAA)
+        {
+            bool protective = false;
+            for (int i = 0; i < 4; i++)
+                if (head[446 + 16 * i + 4] == 0xEE)
+                    protective = true;
+            if (protective && memcmp(head + 512, "EFI PART", 8) == 0)
+                out.RawSector = 512;
+            else if (protective && memcmp(head + 4096, "EFI PART", 8) == 0)
+                out.RawSector = 4096;
+        }
+    }
     return S_OK;
 }
 

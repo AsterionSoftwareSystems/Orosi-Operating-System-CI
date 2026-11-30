@@ -1,6 +1,8 @@
 #define STANDALONE
 #include <apitest.h>
 
+extern void func_DiskAttributes(void);
+extern void func_DiskAttributesSet(void);
 extern void func_DriveLayout(void);
 extern void func_PhysicalDriveRaw(void);
 extern void func_StorAdapter(void);
@@ -11,6 +13,8 @@ extern void func_VirtioDisk(void);
 
 const struct test winetest_testlist[] =
 {
+    { "DiskAttributes", func_DiskAttributes },
+    { "DiskAttributesSet", func_DiskAttributesSet },
     { "DriveLayout", func_DriveLayout },
     { "PhysicalDriveRaw", func_PhysicalDriveRaw },
     { "StorAdapter", func_StorAdapter },

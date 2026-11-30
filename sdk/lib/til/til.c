@@ -519,6 +519,34 @@ SetOptionalValue(
     return RegSetValueExW(hEntry, Name, 0, Type, (const BYTE *)Data, (DWORD)Bytes);
 }
 
+/* An entry another package owns is never overwritten; an entry without an owner (written by
+ * setup) may be taken over by the package that updates that file. A read failure is not ours. */
+static
+BOOL
+MayOwn(
+    _In_ HKEY hList,
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Package)
+{
+    WCHAR Owner[TIL_MAX_NAME + 2];
+    DWORD Size = sizeof(Owner) - sizeof(WCHAR), Type, dwError;
+    HKEY hEntry;
+    BOOL Allowed;
+
+    dwError = OpenListKey(hList, Name, KEY_READ, &hEntry);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return TRUE;
+    if (dwError != ERROR_SUCCESS)
+        return FALSE;
+    ZeroMemory(Owner, sizeof(Owner));
+    dwError = RegQueryValueExW(hEntry, L"Package", NULL, &Type, (LPBYTE)Owner, &Size);
+    RegCloseKey(hEntry);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return TRUE;
+    Allowed = (dwError == ERROR_SUCCESS && Type == REG_SZ && _wcsicmp(Owner, Package) == 0);
+    return Allowed;
+}
+
 /* The servicing path records an installed file: only SYSTEM can, and only for a file whose
  * path has no reparse point or alias and whose content matches what servicing expects. */
 DWORD
@@ -539,6 +567,7 @@ TilWriteEntry(
         (Entry->ArgumentRule == TIL_ARGS_LISTED && (Entry->Arguments == NULL || Entry->Arguments[0] == UNICODE_NULL)) ||
         (Entry->ArgumentRule == TIL_ARGS_ANY && (Entry->Audit == NULL || Entry->Audit[0] == UNICODE_NULL)) ||
         (Entry->Audit != NULL && wcslen(Entry->Audit) > MAX_PATH) ||
+        (Entry->Package != NULL && wcslen(Entry->Package) > TIL_MAX_NAME) ||
         /* A COM auto-approval covers the listed classes, never every class the server hosts */
         ((Entry->Roles & TIL_ROLE_COM_AUTO_APPROVE) && (Entry->Clsids == NULL || Entry->Clsids[0] == UNICODE_NULL)) ||
         !ExpandListedPath(Entry->Path, Expanded, _countof(Expanded)))
@@ -577,6 +606,13 @@ TilWriteEntry(
         return ERROR_INVALID_DATA;
 
     dwError = CreateProtectedKey(HKEY_LOCAL_MACHINE, TIL_KEY, &hList);
+    /* Refused before anything is written, so the other package's entry stays as it is */
+    if (dwError == ERROR_SUCCESS && Entry->Package != NULL && Entry->Package[0] != UNICODE_NULL &&
+        !MayOwn(hList, Name, Entry->Package))
+    {
+        RegCloseKey(hList);
+        return ERROR_ALREADY_EXISTS;
+    }
     if (dwError == ERROR_SUCCESS)
         dwError = CreateProtectedKey(hList, Name, &hEntry);
     if (dwError == ERROR_SUCCESS)
@@ -597,6 +633,9 @@ TilWriteEntry(
                                    Entry->Audit ? (wcslen(Entry->Audit) + 1) * sizeof(WCHAR) : 0);
     if (dwError == ERROR_SUCCESS)
         dwError = SetOptionalValue(hEntry, L"Clsids", REG_MULTI_SZ, ClsidBytes ? Entry->Clsids : NULL, ClsidBytes);
+    if (dwError == ERROR_SUCCESS)
+        dwError = SetOptionalValue(hEntry, L"Package", REG_SZ, Entry->Package,
+                                   Entry->Package ? (wcslen(Entry->Package) + 1) * sizeof(WCHAR) : 0);
 
     if (hEntry != NULL)
         RegCloseKey(hEntry);
@@ -683,6 +722,8 @@ TilReadEntry(
         dwError = ReadValue(hEntry, L"Audit", REG_SZ, Snapshot->Audit, sizeof(Snapshot->Audit), TRUE);
     if (dwError == ERROR_SUCCESS)
         dwError = ReadValue(hEntry, L"Clsids", REG_MULTI_SZ, Snapshot->Clsids, sizeof(Snapshot->Clsids), TRUE);
+    if (dwError == ERROR_SUCCESS)
+        dwError = ReadValue(hEntry, L"Package", REG_SZ, Snapshot->Package, sizeof(Snapshot->Package), TRUE);
     Snapshot->Present = (dwError == ERROR_SUCCESS);
 
 done:
@@ -709,6 +750,7 @@ TilEntryFromSnapshot(
     Entry->Audit = Snapshot->Audit[0] ? Snapshot->Audit : NULL;
     Entry->Clsids = Snapshot->Clsids[0] ? Snapshot->Clsids : NULL;
     Entry->ExpectedHash = Snapshot->Sha256;
+    Entry->Package = Snapshot->Package[0] ? Snapshot->Package : NULL;
 }
 
 DWORD

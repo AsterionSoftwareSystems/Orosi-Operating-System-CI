@@ -14,7 +14,8 @@ extern "C" {
 /* One subkey per component. Values: Path (REG_EXPAND_SZ), Sha256 (REG_BINARY, 32 bytes),
  * Roles (REG_DWORD), ArgumentRule (REG_DWORD), Arguments (REG_MULTI_SZ, for TIL_ARGS_LISTED),
  * Audit (REG_SZ, the component audit reference; required for TIL_ARGS_ANY),
- * Clsids (REG_MULTI_SZ, the classes a COM auto-approval covers; required for that role). */
+ * Clsids (REG_MULTI_SZ, the classes a COM auto-approval covers; required for that role),
+ * Package (REG_SZ, the servicing package that owns the entry; another package may not replace it). */
 #define TIL_KEY L"SYSTEM\\CurrentControlSet\\Control\\TrustedImages"
 
 #define TIL_ROLE_AUTO_ELEVATE       0x00000001
@@ -51,6 +52,7 @@ typedef struct _TIL_ENTRY
     PCWSTR Audit;               /* component audit reference; required for TIL_ARGS_ANY */
     PCZZWSTR Clsids;            /* classes a COM auto-approval covers; required for that role */
     const BYTE *ExpectedHash;   /* the hash servicing verified, or NULL */
+    PCWSTR Package;             /* the servicing package that owns the entry, or NULL */
 } TIL_ENTRY, *PTIL_ENTRY;
 
 BOOL
@@ -73,6 +75,7 @@ typedef struct _TIL_SNAPSHOT
     WCHAR Arguments[1024];
     WCHAR Audit[MAX_PATH + 1];
     WCHAR Clsids[1024];
+    WCHAR Package[TIL_MAX_NAME + 1];
 } TIL_SNAPSHOT, *PTIL_SNAPSHOT;
 
 DWORD

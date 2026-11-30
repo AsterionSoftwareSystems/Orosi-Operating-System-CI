@@ -799,6 +799,25 @@ TestWriterRules(const TIL_ENTRY *Probe)
         }
     }
 
+    /* One owner per component: a second package may not replace the entry, its own package may */
+    Bad = *Probe;
+    Bad.Package = L"ln.owner.a";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Bad);
+    ok(dwError == ERROR_SUCCESS, "Writing an owned entry failed: %lu\n", dwError);
+    Bad.Package = L"ln.owner.b";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Bad);
+    ok(dwError == ERROR_ALREADY_EXISTS, "Another package replacing the entry: %lu\n", dwError);
+    {
+        static TIL_SNAPSHOT Owned;
+
+        ok(TilReadEntry(L"lnt-owner-test", &Owned) == ERROR_SUCCESS && Owned.Present && !wcscmp(Owned.Package, L"ln.owner.a"),
+           "The owner changed after a refused write\n");
+    }
+    Bad.Package = L"ln.owner.a";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Bad);
+    ok(dwError == ERROR_SUCCESS, "The owner rewriting its entry failed: %lu\n", dwError);
+    TilRemoveEntry(L"lnt-owner-test");
+
     if (!GetWindowsDirectoryW(WinDir, _countof(WinDir)) || !ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)))
         return;
     trace("The system directory is %san administrator-only location\n", TilIsAdminOnlyLocation(Source) ? "" : "NOT ");

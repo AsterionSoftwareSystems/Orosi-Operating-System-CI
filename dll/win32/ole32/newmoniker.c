@@ -169,7 +169,10 @@ static HRESULT WINAPI NewMoniker_BindToObject(IMoniker *iface, IBindCtx *pbc, IM
 static HRESULT WINAPI NewMoniker_BindToStorage(IMoniker *iface, IBindCtx *pbc, IMoniker *left,
                                               REFIID riid, void **obj)
 {
-    return IMoniker_BindToObject(iface, pbc, left, riid, obj);
+    if (!obj)
+        return E_POINTER;
+    *obj = NULL;
+    return MK_E_NOSTORAGE;
 }
 
 static HRESULT WINAPI NewMoniker_Reduce(IMoniker *iface, IBindCtx *pbc, DWORD how_far,
@@ -317,7 +320,8 @@ static const IMonikerVtbl NewMonikerVtbl =
     NewMoniker_IsSystemMoniker
 };
 
-/* "new:" followed by a CLSID with or without braces; *eaten stops after the CLSID */
+/* "new:" followed by a CLSID with or without braces; *eaten stops after the CLSID.
+ * An empty or unclosed CLSID is MK_E_SYNTAX, any other bad one CO_E_CLASSSTRING, as on Windows */
 HRESULT NewMoniker_ParseClsid(const WCHAR *display_name, CLSID *clsid, ULONG *eaten)
 {
     const WCHAR *s = display_name;
@@ -329,22 +333,21 @@ HRESULT NewMoniker_ParseClsid(const WCHAR *display_name, CLSID *clsid, ULONG *ea
     if (wcsnicmp(s, L"new:", 4))
         return MK_E_SYNTAX;
     s += 4;
+    if (!*s)
+        return MK_E_SYNTAX;
     if ((braces = (*s == '{')))
         s++;
-    for (i = 0; i < 36; i++)
-        if (!s[i])
-            return MK_E_SYNTAX;
+    for (i = 0; i < 36 && s[i]; i++)
+        ;
+    if (braces && (i < 36 || s[36] != '}'))
+        return MK_E_SYNTAX;
+    if (i < 36)
+        return CO_E_CLASSSTRING;
     memcpy(uuid, s, 36 * sizeof(WCHAR));
     uuid[36] = 0;
     if (UuidFromStringW(uuid, clsid) != RPC_S_OK)
-        return MK_E_SYNTAX;
-    s += 36;
-    if (braces)
-    {
-        if (*s != '}')
-            return MK_E_SYNTAX;
-        s++;
-    }
+        return CO_E_CLASSSTRING;
+    s += braces ? 37 : 36;
     *eaten = s - display_name;
     return S_OK;
 }

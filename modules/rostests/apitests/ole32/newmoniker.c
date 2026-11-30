@@ -77,6 +77,48 @@ static void test_parse(void)
         IMoniker_Release(mk);
 }
 
+/* Windows 11 26100: empty or unclosed is a syntax error, a bad CLSID is CO_E_CLASSSTRING */
+static void test_parse_errors(void)
+{
+    static const struct { const WCHAR *name; HRESULT hr; } rows[] =
+    {
+        { L"new:", MK_E_SYNTAX },
+        { L"new:{0002E005-0000-0000-C000-000000000046", MK_E_SYNTAX },
+        { L"new:garbage", CO_E_CLASSSTRING },
+        { L"new:{zzzzzzzz-0000-0000-C000-000000000046}", CO_E_CLASSSTRING },
+    };
+    IMoniker *mk;
+    ULONG eaten;
+    HRESULT hr;
+    int i;
+
+    for (i = 0; i < ARRAYSIZE(rows); i++)
+    {
+        mk = parse(rows[i].name, &eaten, &hr);
+        ok(hr == rows[i].hr && !mk && !eaten, "%s: 0x%08lx, eaten %lu\n", wine_dbgstr_w(rows[i].name), hr, eaten);
+        if (mk)
+            IMoniker_Release(mk);
+    }
+}
+
+static void test_bind_to_storage(void)
+{
+    IMoniker *mk;
+    IBindCtx *bc;
+    void *stg = (void *)0xdeadbeef;
+    ULONG eaten;
+    HRESULT hr;
+
+    mk = parse(CATMGR_BRACES, &eaten, &hr);
+    if (!mk)
+        return;
+    CreateBindCtx(0, &bc);
+    hr = IMoniker_BindToStorage(mk, bc, NULL, &IID_IStorage, &stg);
+    ok(hr == MK_E_NOSTORAGE && !stg, "BindToStorage: 0x%08lx, %p\n", hr, stg);
+    IBindCtx_Release(bc);
+    IMoniker_Release(mk);
+}
+
 /* Binding gives an instance, where the class moniker gives the class object */
 static void test_bind(void)
 {
@@ -212,6 +254,8 @@ START_TEST(newmoniker)
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     test_progid();
     test_parse();
+    test_parse_errors();
+    test_bind_to_storage();
     test_bind();
     test_persist();
     test_elevation();

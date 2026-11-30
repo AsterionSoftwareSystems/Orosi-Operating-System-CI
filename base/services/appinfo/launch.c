@@ -1009,6 +1009,39 @@ WatchProfileUnload(
     return TRUE;
 }
 
+/* The process is created suspended and started only if its image is the very file the broker
+ * opened and consent verified: a parent directory swapped for a junction between the open and
+ * the create would otherwise run a different binary under the verified prompt. */
+static
+BOOL
+StartedImageIsHeld(
+    _In_ HANDLE hProcess,
+    _In_ HANDLE hHeld)
+{
+    WCHAR Path[MAX_PATH];
+    DWORD Chars = _countof(Path);
+    HANDLE hStarted;
+    BY_HANDLE_FILE_INFORMATION Started, Held;
+    BOOL Same = FALSE;
+
+    if (!GetFileInformationByHandle(hHeld, &Held))
+        return FALSE;
+    if (!QueryFullProcessImageNameW(hProcess, 0, Path, &Chars))
+        return FALSE;
+    hStarted = CreateFileW(Path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (hStarted == INVALID_HANDLE_VALUE)
+        return FALSE;
+    if (GetFileInformationByHandle(hStarted, &Started))
+    {
+        Same = (Started.dwVolumeSerialNumber == Held.dwVolumeSerialNumber &&
+                Started.nFileIndexHigh == Held.nFileIndexHigh &&
+                Started.nFileIndexLow == Held.nFileIndexLow);
+    }
+    CloseHandle(hStarted);
+    return Same;
+}
+
 void
 __stdcall
 RAiLaunchAdminProcess(
@@ -1080,8 +1113,9 @@ RAiLaunchAdminProcess(
     {
         ProcessToken = Linked.LinkedToken;
         Policy = ReadPolicyDword(L"ConsentPromptBehaviorAdmin", 5);
-        if (Policy == 5)
-            Policy = 4; /* "consent for non-Windows binaries" needs the L7 signer list; treat as 4 */
+        /* 5 ("consent for non-Windows binaries") behaves as 4 here until the L7 signer list,
+         * since it is neither 0 nor 1/3 it falls to the consent prompt; the value is left
+         * unmapped so the auto-elevation path can still read the raw 5 before any decision */
         if (Policy != 0)
         {
             Prompt = BeginPrompt(&LogonId);
@@ -1203,7 +1237,7 @@ RAiLaunchAdminProcess(
                               NULL,
                               NULL,
                               FALSE,
-                              (pRequest->dwCreationFlags & APPINFO_ALLOWED_CREATION_FLAGS) | CREATE_UNICODE_ENVIRONMENT,
+                              (pRequest->dwCreationFlags & APPINFO_ALLOWED_CREATION_FLAGS) | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
                               Environment,
                               pRequest->CurrentDirectory,
                               &StartupInfo,
@@ -1211,6 +1245,15 @@ RAiLaunchAdminProcess(
     {
         dwError = GetLastError();
         WARN("CreateProcessAsUser(elevated) failed with Error %lu\n", dwError);
+        goto done;
+    }
+
+    if (!StartedImageIsHeld(ProcessInfo.hProcess, hImage))
+    {
+        TerminateProcess(ProcessInfo.hProcess, (UINT)ERROR_ACCESS_DENIED);
+        CloseHandle(ProcessInfo.hThread);
+        CloseHandle(ProcessInfo.hProcess);
+        dwError = ERROR_ACCESS_DENIED;
         goto done;
     }
 
@@ -1233,6 +1276,7 @@ RAiLaunchAdminProcess(
     pResponse->hThread = 0;
     pResponse->dwProcessId = ProcessInfo.dwProcessId;
     pResponse->dwThreadId = ProcessInfo.dwThreadId;
+    ResumeThread(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hProcess);
 

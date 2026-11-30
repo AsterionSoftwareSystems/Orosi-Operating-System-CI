@@ -52,19 +52,27 @@ static __inline BOOL TilIsDeniedAutoElevateImage(const WCHAR *Path)
     return FALSE;
 }
 
+static __inline BOOL TilIsDeniedComClass(const WCHAR *Clsid)
+{
+    SIZE_T i;
+
+    for (i = 0; i < sizeof(TilDeniedComClasses) / sizeof(TilDeniedComClasses[0]); i++)
+    {
+        if (!_wcsicmp(Clsid, TilDeniedComClasses[i]))
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /* A double-NUL list of class ids */
 static __inline BOOL TilHasDeniedComClass(const WCHAR *Clsids)
 {
     const WCHAR *Item;
-    SIZE_T i;
 
     for (Item = Clsids; Item && *Item; Item += wcslen(Item) + 1)
     {
-        for (i = 0; i < sizeof(TilDeniedComClasses) / sizeof(TilDeniedComClasses[0]); i++)
-        {
-            if (!_wcsicmp(Item, TilDeniedComClasses[i]))
-                return TRUE;
-        }
+        if (TilIsDeniedComClass(Item))
+            return TRUE;
     }
     return FALSE;
 }

@@ -287,7 +287,10 @@ EntryMatches(
     }
     /* An entry written before the denylist, or by hand, still never approves these */
     if ((Role & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) && TilIsDeniedAutoElevateImage(FinalPath))
+    {
+        DPRINT1("%S is on the built-in denylist; its entry is not used\n", FinalPath);
         return FALSE;
+    }
     Size = 0;
     if ((Role & TIL_ROLE_COM_AUTO_APPROVE) &&
         (RegQueryValueExW(hEntry, L"Audit", NULL, &Type, NULL, &Size) != ERROR_SUCCESS || Type != REG_SZ ||
@@ -327,7 +330,8 @@ TilCheckImage(
     BOOL Hashed = FALSE;
 
     *Listed = FALSE;
-    if (Role == 0 || (Role & ~TIL_ROLE_ALL) != 0)
+    /* A COM approval is per class: TilCheckComApproval */
+    if (Role == 0 || (Role & ~(TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) != 0)
         return ERROR_INVALID_PARAMETER;
 
     dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_KEY, KEY_READ, &hList);
@@ -852,4 +856,305 @@ TilRemoveEntry(
     dwError = IsProtectedKey(hList) ? RegDeleteKeyW(hList, Name) : ERROR_INVALID_SECURITY_DESCR;
     RegCloseKey(hList);
     return dwError;
+}
+
+/* ---- COM auto-approval: one key per class, apart from the image entries (TIL_COM_KEY) ---- */
+
+static
+BOOL
+IsClsidName(
+    _In_opt_ PCWSTR Clsid)
+{
+    static const WCHAR Shape[] = L"{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}";
+    SIZE_T i;
+
+    if (Clsid == NULL || wcslen(Clsid) != _countof(Shape) - 1)
+        return FALSE;
+    for (i = 0; i < _countof(Shape) - 1; i++)
+    {
+        WCHAR c = Clsid[i];
+
+        if (Shape[i] != L'X' ? c != Shape[i]
+                             : !((c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f') || (c >= L'A' && c <= L'F')))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+static
+BOOL
+ReadRequiredString(
+    _In_ HKEY hKey,
+    _In_ PCWSTR Name,
+    _Out_writes_(Chars) PWSTR Buffer,
+    _In_ DWORD Chars)
+{
+    DWORD Size = (Chars - 1) * sizeof(WCHAR), Type;
+
+    ZeroMemory(Buffer, Chars * sizeof(WCHAR));
+    return RegQueryValueExW(hKey, Name, NULL, &Type, (LPBYTE)Buffer, &Size) == ERROR_SUCCESS &&
+           Type == REG_SZ && Buffer[0] != UNICODE_NULL;
+}
+
+/* The image entry lists the class among those its server may host */
+static
+BOOL
+EntryHostsClass(
+    _In_ HKEY hEntry,
+    _In_ PCWSTR Clsid)
+{
+    WCHAR Clsids[1024];
+    DWORD Size = sizeof(Clsids) - 2 * sizeof(WCHAR), Type, Roles;
+    PCWSTR Item;
+
+    ZeroMemory(Clsids, sizeof(Clsids));
+    if (!ReadDword(hEntry, L"Roles", &Roles) || !(Roles & TIL_ROLE_COM_AUTO_APPROVE) ||
+        RegQueryValueExW(hEntry, L"Clsids", NULL, &Type, (LPBYTE)Clsids, &Size) != ERROR_SUCCESS ||
+        Type != REG_MULTI_SZ)
+    {
+        return FALSE;
+    }
+    for (Item = Clsids; *Item != UNICODE_NULL; Item += wcslen(Item) + 1)
+    {
+        if (!_wcsicmp(Item, Clsid))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* Opens the protected image entry of a component; anything unprotected makes it unusable */
+static
+DWORD
+OpenComponentEntry(
+    _In_ PCWSTR Component,
+    _Out_ PHKEY phEntry)
+{
+    HKEY hList;
+    DWORD dwError;
+
+    *phEntry = NULL;
+    dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_KEY, KEY_READ, &hList);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (!IsProtectedKey(hList))
+        dwError = ERROR_INVALID_SECURITY_DESCR;
+    else
+        dwError = OpenListKey(hList, Component, KEY_READ, phEntry);
+    RegCloseKey(hList);
+    if (dwError == ERROR_SUCCESS && !IsProtectedKey(*phEntry))
+    {
+        RegCloseKey(*phEntry);
+        *phEntry = NULL;
+        dwError = ERROR_INVALID_SECURITY_DESCR;
+    }
+    return dwError;
+}
+
+/* Present: the owner (empty for setup) and component of an existing approval */
+static
+DWORD
+ReadComApproval(
+    _In_ PCWSTR Clsid,
+    _Out_ PBOOL Present,
+    _Out_writes_(TIL_MAX_NAME + 1) PWSTR Component,
+    _Out_writes_(TIL_MAX_NAME + 1) PWSTR Package)
+{
+    HKEY hClasses, hClass;
+    DWORD Size = TIL_MAX_NAME * sizeof(WCHAR), Type, dwError;
+
+    *Present = FALSE;
+    ZeroMemory(Package, (TIL_MAX_NAME + 1) * sizeof(WCHAR));
+    ZeroMemory(Component, (TIL_MAX_NAME + 1) * sizeof(WCHAR));
+    dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_COM_KEY, KEY_READ, &hClasses);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (!IsProtectedKey(hClasses))
+    {
+        RegCloseKey(hClasses);
+        return ERROR_INVALID_SECURITY_DESCR;
+    }
+    dwError = OpenListKey(hClasses, Clsid, KEY_READ, &hClass);
+    RegCloseKey(hClasses);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (!IsProtectedKey(hClass))
+        dwError = ERROR_INVALID_SECURITY_DESCR;
+    else
+    {
+        *Present = TRUE;
+        dwError = RegQueryValueExW(hClass, L"Package", NULL, &Type, (LPBYTE)Package, &Size);
+        if (dwError == ERROR_FILE_NOT_FOUND)
+            dwError = ERROR_SUCCESS;
+        else if (dwError == ERROR_SUCCESS && Type != REG_SZ)
+            dwError = ERROR_INVALID_DATA;
+        if (dwError == ERROR_SUCCESS)
+            ReadRequiredString(hClass, L"Component", Component, TIL_MAX_NAME + 1);
+    }
+    RegCloseKey(hClass);
+    return dwError;
+}
+
+/* Approves one class, never a server: the class needs an audit, may not be on the denylist,
+ * and the named image entry must be a COM server entry that hosts it, with the same owner. */
+DWORD
+TilWriteComApproval(
+    _In_ PCWSTR Clsid,
+    _In_ const TIL_COM_APPROVAL *Approval)
+{
+    WCHAR Owner[TIL_MAX_NAME + 1], ExistingComponent[TIL_MAX_NAME + 1], ExistingPackage[TIL_MAX_NAME + 1];
+    PCWSTR Package = (Approval->Package != NULL) ? Approval->Package : L"";
+    HKEY hEntry, hClasses = NULL, hClass = NULL;
+    DWORD Size = TIL_MAX_NAME * sizeof(WCHAR), Type, dwError;
+    BOOL Present;
+
+    if (!IsClsidName(Clsid) || Approval->Component == NULL || !IsValidName(Approval->Component) ||
+        Approval->Audit == NULL || Approval->Audit[0] == UNICODE_NULL || wcslen(Approval->Audit) > MAX_PATH ||
+        wcslen(Package) > TIL_MAX_NAME)
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    if (TilIsDeniedComClass(Clsid))
+        return ERROR_ACCESS_DENIED;
+
+    dwError = OpenComponentEntry(Approval->Component, &hEntry);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    ZeroMemory(Owner, sizeof(Owner));
+    if (!EntryHostsClass(hEntry, Clsid))
+        dwError = ERROR_ACCESS_DENIED;
+    else if (RegQueryValueExW(hEntry, L"Package", NULL, &Type, (LPBYTE)Owner, &Size) == ERROR_SUCCESS &&
+             (Type != REG_SZ || _wcsicmp(Owner, Package) != 0))
+        dwError = ERROR_ACCESS_DENIED;           /* only the server entry's owner approves its classes */
+    else if (Owner[0] == UNICODE_NULL && Package[0] != UNICODE_NULL)
+        dwError = ERROR_ACCESS_DENIED;
+    RegCloseKey(hEntry);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+
+    /* Another owner's approval stays as it is */
+    dwError = ReadComApproval(Clsid, &Present, ExistingComponent, ExistingPackage);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (Present && _wcsicmp(ExistingPackage, Package) != 0)
+        return ERROR_ALREADY_EXISTS;
+
+    dwError = CreateProtectedKey(HKEY_LOCAL_MACHINE, TIL_COM_KEY, &hClasses);
+    if (dwError == ERROR_SUCCESS)
+        dwError = CreateProtectedKey(hClasses, Clsid, &hClass);
+    if (dwError == ERROR_SUCCESS)
+        dwError = RegSetValueExW(hClass, L"Component", 0, REG_SZ, (const BYTE *)Approval->Component,
+                                 (DWORD)((wcslen(Approval->Component) + 1) * sizeof(WCHAR)));
+    if (dwError == ERROR_SUCCESS)
+        dwError = RegSetValueExW(hClass, L"Audit", 0, REG_SZ, (const BYTE *)Approval->Audit,
+                                 (DWORD)((wcslen(Approval->Audit) + 1) * sizeof(WCHAR)));
+    if (dwError == ERROR_SUCCESS)
+        dwError = SetOptionalValue(hClass, L"Package", REG_SZ, Package, (wcslen(Package) + 1) * sizeof(WCHAR));
+    if (hClass != NULL)
+        RegCloseKey(hClass);
+    if (dwError != ERROR_SUCCESS && hClasses != NULL)
+        RegDeleteKeyW(hClasses, Clsid);
+    if (hClasses != NULL)
+        RegCloseKey(hClasses);
+    return dwError;
+}
+
+/* Same owner rule as TilRemoveEntry */
+DWORD
+TilRemoveComApproval(
+    _In_ PCWSTR Clsid,
+    _In_opt_ PCWSTR Package)
+{
+    WCHAR ExistingComponent[TIL_MAX_NAME + 1], ExistingPackage[TIL_MAX_NAME + 1];
+    BOOL Present, Setup = (Package == NULL || Package[0] == UNICODE_NULL);
+    HKEY hClasses;
+    DWORD dwError;
+
+    if (!IsClsidName(Clsid))
+        return ERROR_INVALID_PARAMETER;
+    dwError = ReadComApproval(Clsid, &Present, ExistingComponent, ExistingPackage);
+    if (dwError == ERROR_INVALID_SECURITY_DESCR && Setup)
+        dwError = ERROR_SUCCESS;
+    else if (dwError == ERROR_SUCCESS && !Present)
+        return ERROR_SUCCESS;
+    else if (dwError == ERROR_SUCCESS && (Setup ? ExistingPackage[0] != UNICODE_NULL : _wcsicmp(ExistingPackage, Package) != 0))
+        dwError = ERROR_ACCESS_DENIED;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_COM_KEY, KEY_READ | KEY_WRITE, &hClasses);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    dwError = IsProtectedKey(hClasses) ? RegDeleteKeyW(hClasses, Clsid) : ERROR_INVALID_SECURITY_DESCR;
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        dwError = ERROR_SUCCESS;
+    RegCloseKey(hClasses);
+    return dwError;
+}
+
+/* Approved only when the class has its own protected entry with an audit, is not denied, and the
+ * server file passes the list for COM under the component that entry names. */
+DWORD
+TilCheckComApproval(
+    _In_ PCWSTR Clsid,
+    _In_ HANDLE hServerFile,
+    _In_ PCWSTR ServerFinalPath,
+    _In_opt_ PCWSTR Arguments,
+    _Out_ PBOOL Approved)
+{
+    WCHAR Component[TIL_MAX_NAME + 1], Audit[MAX_PATH + 1];
+    BYTE FileHash[TIL_HASH_SIZE];
+    HKEY hClasses, hClass, hEntry;
+    BOOL Hashed = FALSE;
+    DWORD dwError;
+
+    *Approved = FALSE;
+    if (!IsClsidName(Clsid))
+        return ERROR_INVALID_PARAMETER;
+    if (TilIsDeniedComClass(Clsid))
+    {
+        DPRINT1("COM class %S is on the built-in denylist; it is never auto-approved\n", Clsid);
+        return ERROR_SUCCESS;
+    }
+
+    dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_COM_KEY, KEY_READ, &hClasses);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (!IsProtectedKey(hClasses))
+    {
+        DPRINT1("The COM auto-approval list is not protected; it is ignored\n");
+        RegCloseKey(hClasses);
+        return ERROR_INVALID_SECURITY_DESCR;
+    }
+    dwError = OpenListKey(hClasses, Clsid, KEY_READ, &hClass);
+    RegCloseKey(hClasses);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (!IsProtectedKey(hClass))
+        dwError = ERROR_INVALID_SECURITY_DESCR;
+    else if (!ReadRequiredString(hClass, L"Component", Component, _countof(Component)) ||
+             !IsValidName(Component) || !ReadRequiredString(hClass, L"Audit", Audit, _countof(Audit)))
+        dwError = ERROR_INVALID_DATA;
+    RegCloseKey(hClass);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+
+    dwError = OpenComponentEntry(Component, &hEntry);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    *Approved = EntryHostsClass(hEntry, Clsid) &&
+                EntryMatches(hEntry, hServerFile, ServerFinalPath, Arguments, TIL_ROLE_COM_AUTO_APPROVE,
+                             FileHash, &Hashed);
+    RegCloseKey(hEntry);
+    return ERROR_SUCCESS;
 }

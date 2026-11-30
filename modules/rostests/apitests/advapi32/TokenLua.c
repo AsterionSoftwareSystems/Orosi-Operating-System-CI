@@ -514,7 +514,7 @@ TestServiceAccountProcesses(void)
             HANDLE Process, Token;
             BYTE UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
             PTOKEN_USER User = (PTOKEN_USER)UserBuffer;
-            DWORD Type, Value;
+            DWORD Type = 0, Value = 0;
             PCSTR Account;
 
             Process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, Entry.th32ProcessID);

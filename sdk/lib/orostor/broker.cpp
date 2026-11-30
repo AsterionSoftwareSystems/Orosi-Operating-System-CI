@@ -403,6 +403,9 @@ static DWORD Handle1(ServerState &st, const BYTE *msg, DWORD size, std::vector<B
             return ERROR_SUCCESS;
         }
     }
+    if ((h->Verb == VerbSetLabel || h->Verb == VerbAssignLetter || h->Verb == VerbRemoveLetter || h->Verb == VerbChangeLetter ||
+         h->Verb == VerbVerify || h->Verb == VerbChange) && st.Running())
+        return ERROR_BUSY;      /* one write at a time: an image operation holds the device */
     if (h->Verb == VerbSetLabel || h->Verb == VerbAssignLetter || h->Verb == VerbRemoveLetter ||
         h->Verb == VerbChangeLetter)
     {
@@ -469,6 +472,8 @@ static DWORD Handle1(ServerState &st, const BYTE *msg, DWORD size, std::vector<B
             wcsnlen(q->Label, ARRAYSIZE(q->Label)) == ARRAYSIZE(q->Label) ||
             wcsnlen(q->Path, ARRAYSIZE(q->Path)) == ARRAYSIZE(q->Path))
             return ERROR_INVALID_DATA;
+        if (q->Kind == (ULONG)ChangeKind::RestoreImage)
+            return ERROR_INVALID_DATA;      /* VerbImageRestore carries a restore */
         r.Kind = (ChangeKind)q->Kind;
         r.Path = q->Path;
         r.Revision = q->Revision;

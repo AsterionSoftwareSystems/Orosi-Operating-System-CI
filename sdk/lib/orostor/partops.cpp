@@ -96,8 +96,9 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
         return HRESULT_FROM_WIN32(ERROR_WRITE_PROTECT);
 
     /* a superfloppy has no table to change; format, erase and initialize still apply */
-    if (d.SuperFloppy && (r.Kind == ChangeKind::DeletePartition || r.Kind == ChangeKind::CreateVolume))
-        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+    if (d.SuperFloppy && (r.Kind == ChangeKind::DeletePartition || r.Kind == ChangeKind::CreateVolume ||
+                          r.Kind == ChangeKind::RestoreImage))
+        return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);     /* a superfloppy image is restored whole-disk */
     for (part = 0; part < d.Parts.size(); part++)
         if (d.Parts[part].Offset == r.Offset && (r.Kind == ChangeKind::CreateVolume) == (d.Parts[part].Kind == PartKind::Free) &&
             (r.Kind != ChangeKind::RestoreImage || d.Parts[part].Length == r.Length))
@@ -182,6 +183,25 @@ static bool DiskKind(const ChangeRequest &r)
 }
 
 /* Erase / initialize: the whole disk is the target */
+/* "name · size · format" for the confirmation window. The name comes from the handle the broker holds
+   (its DOS path, else its volume GUID path), never from client text, so the high-IL window shows the file that
+   will really be read. */
+static std::wstring ImageLine(HANDLE image, const ImageInfo &info)
+{
+    WCHAR path[MAX_PATH + 64];
+    DWORD len = GetFinalPathNameByHandleW(image, path, ARRAYSIZE(path), VOLUME_NAME_DOS);
+    if (!len || len >= ARRAYSIZE(path))
+        len = GetFinalPathNameByHandleW(image, path, ARRAYSIZE(path), VOLUME_NAME_GUID);
+    std::wstring n = len && len < ARRAYSIZE(path) ? std::wstring(path) : std::wstring();
+    size_t slash = n.find_last_of(L"\\/");
+    if (slash != std::wstring::npos)
+        n = n.substr(slash + 1);
+    if (n.empty())
+        n = L"image";
+    const wchar_t *fmt = info.Format == ImageFormat::Raw ? L"raw" : info.Format == ImageFormat::VhdxFixed ? L"VHDX fixed" : L"VHDX dynamic";
+    return n + L" \x00B7 " + Size(info.VirtualSize) + L" \x00B7 " + fmt;
+}
+
 static HRESULT CheckDisk(const ChangeRequest &r, Snapshot &snap)
 {
     HRESULT hr = EnumerateTarget(r.Disk, snap);
@@ -240,8 +260,11 @@ static HRESULT ProposeDisk(const ChangeRequest &r, Proposal &out)
     if (r.Kind == ChangeKind::RestoreImage)
     {
         ImageInfo info;
-        if (SUCCEEDED(ProbeImage(r.Image, info)))
-            out.ImageBytes = info.VirtualSize;
+        HRESULT phr = ProbeImage(r.Image, info);
+        if (FAILED(phr))
+            return phr;      /* no window for an image that cannot be read */
+        out.ImageBytes = info.VirtualSize;
+        out.Paths.push_back(ImageLine(r.Image, info));
     }
     return S_OK;
 }
@@ -486,8 +509,11 @@ HRESULT ProposeChange(const ChangeRequest &r, Proposal &out)
     if (r.Kind == ChangeKind::RestoreImage)
     {
         ImageInfo info;
-        if (SUCCEEDED(ProbeImage(r.Image, info)))
-            out.ImageBytes = info.VirtualSize;
+        HRESULT phr = ProbeImage(r.Image, info);
+        if (FAILED(phr))
+            return phr;      /* no window for an image that cannot be read */
+        out.ImageBytes = info.VirtualSize;
+        out.Paths.push_back(ImageLine(r.Image, info));
     }
     return S_OK;
 }
@@ -1040,11 +1066,7 @@ HRESULT RestoreImage(const ChangeRequest &r, ImageProgressFn cb, void *ctx, Imag
         }
         locks.push_back(h);
     }
-    if (whole)
-        for (const Volume &v : snap.Volumes)
-            for (const std::wstring &m : v.MountPoints)
-                DeleteVolumeMountPointW(m.c_str());     /* the image brings its own volumes */
-
+    /* the disk opens before anything is removed: a failed open changes nothing */
     Handle disk(OpenDiskRaw(d));
     if (!disk.Valid())
     {
@@ -1052,6 +1074,11 @@ HRESULT RestoreImage(const ChangeRequest &r, ImageProgressFn cb, void *ctx, Imag
         unlock();
         return hr;
     }
+    if (whole)
+        for (const Volume &v : snap.Volumes)
+            for (const std::wstring &m : v.MountPoints)
+                DeleteVolumeMountPointW(m.c_str());     /* the image brings its own volumes */
+
     hr = WriteDevice(r.Image, disk.Get(), offset, length, d.LogicalSector ? d.LogicalSector : 512, cb, ctx, out);
     DWORD returned;
     DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);

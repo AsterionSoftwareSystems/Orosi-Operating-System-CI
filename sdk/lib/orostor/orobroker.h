@@ -57,6 +57,8 @@ enum Verb : ULONG
     VerbImageStatus = 33,
     VerbImageCancel = 34,
 };
+/* While an image operation runs, VerbChange, the volume verbs and VerbVerify answer ERROR_BUSY: one
+   write at a time per broker, so a change confirmed in a second window cannot interleave with a restore */
 
 enum ImageOpState : ULONG { ImageOpRunning = 1, ImageOpDone = 2, ImageOpFailed = 3, ImageOpCancelled = 4 };
 
@@ -150,7 +152,8 @@ struct ChangeWire
     WCHAR Letter;
     BOOLEAN Quick;
     ULONG Style;        /* EraseDisk / InitializeDisk */
-    WCHAR Path[MAX_PATH];   /* AddPath / RemovePath / ChangePath */
+    WCHAR Path[MAX_PATH];   /* AddPath / RemovePath / ChangePath. No handle crosses this wire: VerbChange refuses
+                               RestoreImage, a restore travels on VerbImageRestore (progress, cancel) */
 };
 
 struct ChangeReply

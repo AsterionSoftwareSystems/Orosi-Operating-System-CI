@@ -94,6 +94,8 @@ static INT_PTR CALLBACK ConfirmProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                     sub = Res(IDS_CONF_PATHS_SUB); pathsFmt = IDS_CONF_PATHS_CHANGE; break;
                 case ChangeKind::EjectDisk: title = IDS_CONF_EJECT; button = IDS_CONF_BTN_EJECT;
                     sub = Res(IDS_CONF_EJECT_SUB); pathsFmt = IDS_CONF_PATHS_EJECT; break;
+                case ChangeKind::RestoreImage: title = IDS_CONF_RESTORE; button = IDS_CONF_BTN_RESTORE;
+                    sub = Fmt(IDS_CONF_RESTORE_SUB, p.Paths.empty() ? L"" : p.Paths[0].c_str()); break;  /* Lost lists the target volumes */
             }
 
             LOGFONTW lf;
@@ -173,7 +175,7 @@ bool ShowConfirm(HWND owner, const ChangeRequest &request, const Proposal &propo
     /* the typed name guards every change that destroys data; create, initialize, mount and
        unmount destroy none */
     bool typed = request.Kind == ChangeKind::DeletePartition || request.Kind == ChangeKind::FormatVolume ||
-                 request.Kind == ChangeKind::EraseDisk;
+                 request.Kind == ChangeKind::EraseDisk || request.Kind == ChangeKind::RestoreImage;
     ConfirmState st = { &request, &proposal, typed, NULL };
     return DialogBoxParamW(g_hinst, MAKEINTRESOURCEW(IDD_CONFIRM), owner, ConfirmProc, (LPARAM)&st) == IDOK;
 }

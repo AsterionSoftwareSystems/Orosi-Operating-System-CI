@@ -249,7 +249,8 @@ struct ChangeRequest
     std::wstring Path;          /* AddPath / RemovePath: "E:\\" or an empty NTFS folder; ChangePath: the old
                                    letter's root, Letter the new one */
     HANDLE Image = NULL;        /* RestoreImage: the image file, opened for reading by the caller. Length 0 =
-                                   the whole disk; else Offset/Length name the partition */
+                                   the whole disk; else Offset/Length name the partition. The window's image
+                                   name is taken from the handle itself, never from Path or other client text */
 };
 
 struct ProposalRegion
@@ -268,7 +269,8 @@ struct Proposal
     std::vector<std::wstring> Lost;     /* volumes whose data goes */
     std::vector<std::wstring> Paths;    /* unmount / mount: each volume and the paths it loses or gets */
     ULONGLONG AffectedBytes = 0;
-    ULONGLONG ImageBytes = 0;   /* RestoreImage: what the image holds; the rest of the target is left as it is */
+    ULONGLONG ImageBytes = 0;   /* RestoreImage: what the image holds; the rest of the target is left as it is.
+                                   Paths[0] = "name · size · format" for the window */
 };
 
 /* Re-identifies the target, refuses protected, changed or invalid requests (before any

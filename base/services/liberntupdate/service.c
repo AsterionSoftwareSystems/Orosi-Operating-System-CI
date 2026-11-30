@@ -1,0 +1,300 @@
+/*
+ * PROJECT:     LiberNT Update
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Minimal SYSTEM servicing broker (TIL proposal, option A)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ *
+ * The service owns the SYSTEM boundary.  It does not implement TIL writes:
+ * those remain in the TIL-facing servicing work.  It re-verifies the stored
+ * signed package, invokes the existing libservicing operation, and records
+ * the operation and manifest digest in a protected servicing journal.
+ */
+
+#include "../../system/servicing/libservicing/libservicing.h"
+#include "../../system/servicing/libservicing/update_service_protocol.h"
+#include <sddl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+
+static SERVICE_STATUS_HANDLE g_statusHandle;
+static HANDLE g_stopEvent;
+
+static VOID SetStatus(DWORD state, DWORD win32Error)
+{
+    SERVICE_STATUS s;
+
+    memset(&s, 0, sizeof(s));
+    s.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    s.dwCurrentState = state;
+    s.dwControlsAccepted = (state == SERVICE_RUNNING) ? SERVICE_ACCEPT_STOP : 0;
+    s.dwWin32ExitCode = win32Error;
+    s.dwWaitHint = (state == SERVICE_START_PENDING) ? 5000 : 0;
+    SetServiceStatus(g_statusHandle, &s);
+}
+
+static VOID WINAPI Control(DWORD code)
+{
+    if (code == SERVICE_CONTROL_STOP && g_stopEvent)
+        SetEvent(g_stopEvent);
+}
+
+static BOOL IsLocalSystem(VOID)
+{
+    SID_IDENTIFIER_AUTHORITY nt = SECURITY_NT_AUTHORITY;
+    PSID sid = NULL;
+    BOOL member = FALSE;
+
+    if (AllocateAndInitializeSid(&nt, 1, SECURITY_LOCAL_SYSTEM_RID, 0, 0, 0,
+                                 0, 0, 0, 0, &sid))
+    {
+        CheckTokenMembership(NULL, sid, &member);
+        FreeSid(sid);
+    }
+    return member;
+}
+
+/* Access to the pipe is necessary but not sufficient: a low/medium IL
+ * administrator must not be able to ask a SYSTEM service to change servicing
+ * state.  Check the impersonated client token, then revert before doing work.
+ */
+static BOOL ClientIsHighIntegrity(HANDLE pipe)
+{
+    HANDLE token = NULL;
+    BYTE *buf = NULL;
+    DWORD bytes = 0;
+    TOKEN_MANDATORY_LABEL *label;
+    BOOL result = FALSE;
+
+    if (!ImpersonateNamedPipeClient(pipe))
+        return FALSE;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token))
+        goto done;
+    GetTokenInformation(token, TokenIntegrityLevel, NULL, 0, &bytes);
+    if (!bytes)
+        goto done;
+    buf = (BYTE *)malloc(bytes);
+    if (!buf || !GetTokenInformation(token, TokenIntegrityLevel, buf, bytes, &bytes))
+        goto done;
+    label = (TOKEN_MANDATORY_LABEL *)buf;
+    if (GetSidSubAuthorityCount(label->Label.Sid) &&
+        *GetSidSubAuthority(label->Label.Sid,
+                            *GetSidSubAuthorityCount(label->Label.Sid) - 1) >=
+        SECURITY_MANDATORY_HIGH_RID)
+        result = TRUE;
+done:
+    if (token)
+        CloseHandle(token);
+    free(buf);
+    RevertToSelf();
+    return result;
+}
+
+static BOOL SafeField(const WCHAR *s)
+{
+    size_t n;
+
+    if (!s || !s[0])
+        return FALSE;
+    n = wcslen(s);
+    if (n > 64)
+        return FALSE;
+    while (*s)
+    {
+        if (!((*s >= L'a' && *s <= L'z') || (*s >= L'A' && *s <= L'Z') ||
+              (*s >= L'0' && *s <= L'9') || *s == L'.' || *s == L'_' || *s == L'-'))
+            return FALSE;
+        s++;
+    }
+    return TRUE;
+}
+
+static DWORD AppendTilJournal(const LN_TARGET *target, const LN_UPDATE_SERVICE_REQUEST *req,
+                              const char *manifest, const char *phase, DWORD error)
+{
+    WCHAR *path;
+    HANDLE file;
+    char id[65], ver[65], verb[33];
+    char line[512];
+    int n;
+    DWORD written;
+
+    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, req->packageId, -1,
+                             id, sizeof(id), NULL, NULL) ||
+        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, req->version, -1,
+                             ver, sizeof(ver), NULL, NULL) ||
+        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, req->verb, -1,
+                             verb, sizeof(verb), NULL, NULL))
+        return ERROR_NO_UNICODE_TRANSLATION;
+    path = LnTargetPath(target, L"journal\\til-operations.jsonl");
+    if (!path)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    file = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                       NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    free(path);
+    if (file == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    n = _snprintf(line, sizeof(line),
+                  "{\"verb\":\"%s\",\"id\":\"%s\",\"version\":\"%s\","
+                  "\"manifestSha256\":\"%s\",\"phase\":\"%s\",\"error\":%lu}\n",
+                  verb, id, ver, manifest && manifest[0] ? manifest : "",
+                  phase, (unsigned long)error);
+    if (n < 0 || (size_t)n >= sizeof(line))
+    {
+        CloseHandle(file);
+        return ERROR_INSUFFICIENT_BUFFER;
+    }
+    if (!WriteFile(file, line, (DWORD)n, &written, NULL) || written != (DWORD)n ||
+        !FlushFileBuffers(file))
+    {
+        DWORD e = GetLastError();
+        CloseHandle(file);
+        return e ? e : ERROR_WRITE_FAULT;
+    }
+    CloseHandle(file);
+    return ERROR_SUCCESS;
+}
+
+static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
+                           LN_UPDATE_SERVICE_RESPONSE *resp)
+{
+    LN_TARGET target;
+    LN_MANIFEST manifest;
+    char id[65], ver[65];
+    DWORD error;
+    char tx[65];
+
+    memset(resp, 0, sizeof(*resp));
+    resp->protocol = LN_UPDATE_SERVICE_PROTOCOL;
+    wcsncpy(resp->operation, req->verb,
+            sizeof(resp->operation) / sizeof(resp->operation[0]) - 1);
+    if (req->protocol != LN_UPDATE_SERVICE_PROTOCOL ||
+        !SafeField(req->packageId) || !SafeField(req->version))
+        return ERROR_INVALID_PARAMETER;
+    if (wcscmp(req->verb, L"confirm") && wcscmp(req->verb, L"rollback") &&
+        wcscmp(req->verb, L"remove-package"))
+        return ERROR_INVALID_FUNCTION;
+    if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, req->packageId, -1,
+                             id, sizeof(id), NULL, NULL) ||
+        !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, req->version, -1,
+                             ver, sizeof(ver), NULL, NULL))
+        return ERROR_NO_UNICODE_TRANSLATION;
+    error = LnTargetOpen(&target, LnTargetOnline, NULL, FALSE);
+    if (error)
+        return error;
+    memset(&manifest, 0, sizeof(manifest));
+    error = LnServicingVerifyStored(&target, id, ver, &manifest);
+    if (error)
+        return error;
+    strcpy(resp->manifestSha256, manifest.manifestSha256);
+    if (AppendTilJournal(&target, req, manifest.manifestSha256, "requested", 0))
+    {
+        LnManifestFree(&manifest);
+        return ERROR_WRITE_FAULT;
+    }
+    if (!wcscmp(req->verb, L"confirm"))
+        error = LnServicingConfirmHealth(&target, id, ver);
+    else if (!wcscmp(req->verb, L"rollback"))
+        error = LnServicingRollback(&target, id, ver, tx);
+    else
+        error = LnServicingRemovePackage(&target, id, ver);
+    {
+        DWORD journalError = AppendTilJournal(&target, req, manifest.manifestSha256,
+                                              "completed", error);
+        if (!error && journalError)
+            error = journalError;
+    }
+    LnManifestFree(&manifest);
+    return error;
+}
+
+static HANDLE MakePipe(VOID)
+{
+    SECURITY_ATTRIBUTES sa;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    HANDLE pipe;
+
+    memset(&sa, 0, sizeof(sa));
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;;GA;;;SY)(A;;GA;;;BA)", SDDL_REVISION_1, &sd, NULL))
+        return INVALID_HANDLE_VALUE;
+    sa.nLength = sizeof(sa);
+    sa.lpSecurityDescriptor = sd;
+    pipe = CreateNamedPipeW(LN_UPDATE_SERVICE_PIPE, PIPE_ACCESS_DUPLEX,
+                            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+                            1, sizeof(LN_UPDATE_SERVICE_RESPONSE),
+                            sizeof(LN_UPDATE_SERVICE_REQUEST), 0, &sa);
+    LocalFree(sd);
+    return pipe;
+}
+
+static VOID Serve(VOID)
+{
+    for (;;)
+    {
+        HANDLE pipe = MakePipe();
+        LN_UPDATE_SERVICE_REQUEST req;
+        LN_UPDATE_SERVICE_RESPONSE resp;
+        DWORD got, sent;
+
+        if (pipe == INVALID_HANDLE_VALUE)
+            break;
+        if (!ConnectNamedPipe(pipe, NULL) && GetLastError() != ERROR_PIPE_CONNECTED)
+        {
+            CloseHandle(pipe);
+            if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
+                break;
+            continue;
+        }
+        memset(&req, 0, sizeof(req));
+        memset(&resp, 0, sizeof(resp));
+        if (!ReadFile(pipe, &req, sizeof(req), &got, NULL) ||
+            got != sizeof(req) || !ClientIsHighIntegrity(pipe))
+            resp.error = ERROR_ACCESS_DENIED;
+        else
+            resp.error = HandleRequest(&req, &resp);
+        resp.protocol = LN_UPDATE_SERVICE_PROTOCOL;
+        WriteFile(pipe, &resp, sizeof(resp), &sent, NULL);
+        FlushFileBuffers(pipe);
+        DisconnectNamedPipe(pipe);
+        CloseHandle(pipe);
+        if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
+            break;
+    }
+}
+
+static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
+{
+    (void)argc;
+    (void)argv;
+    g_statusHandle = RegisterServiceCtrlHandlerW(L"LiberNTUpdateSvc", Control);
+    if (!g_statusHandle)
+        return;
+    SetStatus(SERVICE_START_PENDING, 0);
+    if (!IsLocalSystem())
+    {
+        SetStatus(SERVICE_STOPPED, ERROR_ACCESS_DENIED);
+        return;
+    }
+    g_stopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!g_stopEvent)
+    {
+        SetStatus(SERVICE_STOPPED, GetLastError());
+        return;
+    }
+    SetStatus(SERVICE_RUNNING, 0);
+    Serve();
+    CloseHandle(g_stopEvent);
+    g_stopEvent = NULL;
+    SetStatus(SERVICE_STOPPED, 0);
+}
+
+int wmain(void)
+{
+    SERVICE_TABLE_ENTRYW table[] = {
+        { L"LiberNTUpdateSvc", ServiceMain },
+        { NULL, NULL }
+    };
+    return StartServiceCtrlDispatcherW(table) ? 0 : (int)GetLastError();
+}

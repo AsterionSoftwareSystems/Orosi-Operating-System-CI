@@ -1860,8 +1860,15 @@ InstallCurrentDriver(
 static VOID
 RunDeviceRunOnceEntries(VOID)
 {
+    /* One pass over the entries present now: a command that requeues itself runs at the next logon */
+    struct
+    {
+        WCHAR Name[256];
+        WCHAR Command[1024];
+    } *Entries;
+    const DWORD MaxEntries = 64;
+    DWORD Count = 0, Index, i;
     HKEY hKey;
-    DWORD Index = 0;
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
                       L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
@@ -1872,30 +1879,43 @@ RunDeviceRunOnceEntries(VOID)
         return;
     }
 
-    for (;;)
+    Entries = HeapAlloc(GetProcessHeap(), 0, MaxEntries * sizeof(*Entries));
+    if (!Entries)
     {
-        WCHAR Name[256], Command[1024], Expanded[1024];
-        DWORD NameLength = _countof(Name), DataSize = sizeof(Command) - sizeof(WCHAR), Type;
-        STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
-        PROCESS_INFORMATION ProcessInfo;
+        RegCloseKey(hKey);
+        return;
+    }
+
+    for (Index = 0; Count < MaxEntries; Index++)
+    {
+        DWORD NameLength = _countof(Entries[Count].Name);
+        DWORD DataSize = sizeof(Entries[Count].Command) - sizeof(WCHAR);
+        DWORD Type;
         LONG rc;
 
-        rc = RegEnumValueW(hKey, Index, Name, &NameLength, NULL, &Type, (LPBYTE)Command, &DataSize);
+        rc = RegEnumValueW(hKey, Index, Entries[Count].Name, &NameLength, NULL, &Type,
+                           (LPBYTE)Entries[Count].Command, &DataSize);
         if (rc == ERROR_MORE_DATA)
-        {
-            Index++;
             continue;
-        }
         if (rc != ERROR_SUCCESS)
             break;
-        Command[DataSize / sizeof(WCHAR)] = UNICODE_NULL;
-        if ((Type != REG_SZ && Type != REG_EXPAND_SZ) || _wcsnicmp(Command, L"rundll32", 8) != 0)
+        Entries[Count].Command[DataSize / sizeof(WCHAR)] = UNICODE_NULL;
+        if ((Type != REG_SZ && Type != REG_EXPAND_SZ) ||
+            _wcsnicmp(Entries[Count].Command, L"rundll32", 8) != 0)
         {
-            Index++;
             continue;
         }
-        RegDeleteValueW(hKey, Name);
-        if (!ExpandEnvironmentStringsW(Command, Expanded, _countof(Expanded)))
+        Count++;
+    }
+
+    for (i = 0; i < Count; i++)
+    {
+        STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+        PROCESS_INFORMATION ProcessInfo;
+        WCHAR Expanded[1024];
+
+        RegDeleteValueW(hKey, Entries[i].Name);
+        if (!ExpandEnvironmentStringsW(Entries[i].Command, Expanded, _countof(Expanded)))
             continue;
         TRACE("Running %s\n", debugstr_w(Expanded));
         if (CreateProcessW(NULL, Expanded, NULL, NULL, FALSE, 0, NULL, NULL, &StartupInfo, &ProcessInfo))
@@ -1905,6 +1925,8 @@ RunDeviceRunOnceEntries(VOID)
             CloseHandle(ProcessInfo.hProcess);
         }
     }
+
+    HeapFree(GetProcessHeap(), 0, Entries);
     RegCloseKey(hKey);
 }
 

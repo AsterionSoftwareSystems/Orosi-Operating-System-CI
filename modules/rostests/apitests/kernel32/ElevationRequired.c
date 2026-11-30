@@ -292,6 +292,7 @@ START_TEST(ElevationRequired)
         goto Cleanup;
     }
 
+    Lua = ReadEnableLua();
     Error = Launch(NULL, Invoker, NULL);
     ok(Error == ERROR_SUCCESS, "asInvoker: got %lu\n", Error);
     Error = Launch(NULL, Highest, NULL);
@@ -305,11 +306,14 @@ START_TEST(ElevationRequired)
     else
         ok(Error == ERROR_SUCCESS, "highestAvailable: got %lu\n", Error);
 
+    /* with the policy off nothing asks for elevation, whoever the caller is (Windows starts the program) */
     Error = Launch(NULL, Admin, NULL);
     if (IsElevated(NULL))
         ok(Error == ERROR_SUCCESS, "elevated caller: got %lu\n", Error);
-    else
+    else if (Lua == 1)
         ok(Error == ERROR_ELEVATION_REQUIRED, "non-elevated caller: got %lu\n", Error);
+    else
+        ok(Error == ERROR_SUCCESS, "non-elevated caller with EnableLUA=0: got %lu, Windows starts the program\n", Error);
 
     Restricted = MakeNonAdminToken();
     if (!Restricted || IsElevated(Restricted))
@@ -319,7 +323,11 @@ START_TEST(ElevationRequired)
     else
     {
         Error = Launch(Restricted, Admin, PlainEnv);
-        ok(Error == ERROR_ELEVATION_REQUIRED, "requireAdministrator: got %lu\n", Error);
+        if (Lua == 1)
+            ok(Error == ERROR_ELEVATION_REQUIRED, "requireAdministrator: got %lu\n", Error);
+        else
+            ok(Error != ERROR_ELEVATION_REQUIRED, "requireAdministrator with EnableLUA=0: got %lu, Windows asks nothing\n", Error);
+        trace("requireAdministrator from the restricted token (EnableLUA=%lu): %lu\n", Lua, Error);
 
         Error = Launch(Restricted, Admin, InvokerEnv);
         ok(Error != ERROR_ELEVATION_REQUIRED, "RunAsInvoker: got %lu\n", Error);
@@ -338,8 +346,7 @@ START_TEST(ElevationRequired)
     if (Restricted)
         CloseHandle(Restricted);
 
-    /* Matrix table C with a real logon token (T-LIM when EnableLUA=1, T-ADM when 0) */
-    Lua = ReadEnableLua();
+    /* The manifest cases with a real logon token (T-LIM when EnableLUA=1, T-ADM when 0) */
     Split = LogonTestAdministrator(&UserCreated);
     if (Split)
     {

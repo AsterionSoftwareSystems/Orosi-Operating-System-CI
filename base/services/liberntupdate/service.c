@@ -21,6 +21,9 @@
 static SERVICE_STATUS_HANDLE g_statusHandle;
 static HANDLE g_stopEvent;
 
+#define LN_UPDATE_DEV_CERT_SHA256 \
+    "829459d8db6adc0a4fe7500e0572149e1d469b6a3707cf48e374b7660d754a34"
+
 static BOOL WaitPipeIo(HANDLE pipe, OVERLAPPED *ov, DWORD timeout, DWORD *bytes)
 {
     HANDLE events[2] = { ov->hEvent, g_stopEvent };
@@ -201,7 +204,6 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
     DWORD error;
     char tx[65];
     const char *journalManifest = "";
-    char pinnedCert[65];
 
     memset(resp, 0, sizeof(*resp));
     resp->protocol = LN_UPDATE_SERVICE_PROTOCOL;
@@ -221,12 +223,9 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
     error = LnTargetOpen(&target, LnTargetOnline, NULL, FALSE);
     if (error)
         return error;
-    error = LnPinnedCertSha256(&target, pinnedCert);
-    if (error || strcmp(pinnedCert,
-                        "829459d8db6adc0a4fe7500e0572149e1d469b6a3707cf48e374b7660d754a34"))
-        return error ? error : LN_E_CERT_MISMATCH;
     memset(&manifest, 0, sizeof(manifest));
-    error = LnServicingVerifyStored(&target, id, ver, &manifest);
+    error = LnServicingVerifyStoredPinned(&target, id, ver,
+                                          LN_UPDATE_DEV_CERT_SHA256, &manifest);
     if (error && !wcscmp(req->verb, L"confirm"))
     {
         LnManifestFree(&manifest);
@@ -331,22 +330,35 @@ static DWORD Serve(VOID)
         LN_UPDATE_SERVICE_RESPONSE resp;
         DWORD got, sent;
         BOOL connected;
+        DWORD connectError = ERROR_SUCCESS;
 
         ResetEvent(ov.hEvent);
         connected = ConnectNamedPipe(pipe, &ov);
         if (!connected)
         {
-            DWORD e = GetLastError();
-            if (e == ERROR_PIPE_CONNECTED)
+            connectError = GetLastError();
+            if (connectError == ERROR_PIPE_CONNECTED)
                 connected = TRUE;
-            else if (e == ERROR_IO_PENDING)
+            else if (connectError == ERROR_IO_PENDING)
+            {
                 connected = WaitPipeIo(pipe, &ov, INFINITE, &got);
+                if (!connected)
+                    connectError = GetLastError();
+            }
         }
         if (!connected)
         {
-            serviceError = WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0 ?
-                ERROR_SUCCESS : GetLastError();
-            break;
+            if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
+            {
+                serviceError = ERROR_SUCCESS;
+                break;
+            }
+            /* A client may connect and close before the overlapped connect
+             * completes (ERROR_NO_DATA). It is a per-connection failure, not
+             * a service failure; reset the instance and keep listening. */
+            (void)connectError;
+            DisconnectNamedPipe(pipe);
+            continue;
         }
         memset(&req, 0, sizeof(req));
         memset(&resp, 0, sizeof(resp));

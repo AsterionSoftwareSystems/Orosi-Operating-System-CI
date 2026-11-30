@@ -6,7 +6,8 @@
  * Rows:
  *   SVC-1 fixed protocol and pipe name;
  *   SVC-2 request reaches the SYSTEM broker and returns a bounded response;
- *   SVC-3 an unknown package is rejected before any servicing mutation.
+ *   SVC-3 an unknown package is rejected before any servicing mutation;
+ *   SVC-8 a wrong trust certificate is rejected by the service pin.
  * A VM run with a signed fixture additionally checks the three verbs and the
  * journal's manifestSha256 field.
  */
@@ -170,6 +171,16 @@ int wmain(void)
         }
         printf("SVC-7 PASS: unterminated version rejected\n");
     }
-    printf("SVC-8 SKIP: fake-server pre-start and corrupted-store rollback require isolated fixture VM\n");
+    error = Call(L"confirm", &response);
+    if (error == LN_E_CERT_MISMATCH)
+        printf("SVC-8 PASS: wrong trust certificate rejected by pinned byte hash\n");
+    else if (error == LN_E_NOT_FOUND)
+        printf("SVC-8 SKIP: install a wrong certificate in an isolated fixture VM\n");
+    else
+    {
+        printf("SVC-8 FAIL: wrong-certificate row returned 0x%08x\n", (unsigned)error);
+        return 1;
+    }
+    printf("SVC-9 SKIP: fake-server pre-start and corrupted-store rollback require isolated fixture VM\n");
     return 0;
 }

@@ -180,6 +180,11 @@ DWORD LnServicingVerifyPackage(const WCHAR *pkgDir, const WCHAR *pinnedCerPath, 
 /* Same checks over the copy held in the store (manifest, catalog, signature, objects). */
 /* Same checks over the copy held in the store (manifest, catalog, signature, objects). */
 DWORD LnServicingVerifyStored(const LN_TARGET *t, const char *packageId, const char *version, LN_MANIFEST *out);
+/* Same stored-package verification, additionally pinning the exact certificate
+ * bytes read by VerifyCommon to an expected SHA-256 value. */
+DWORD LnServicingVerifyStoredPinned(const LN_TARGET *t, const char *packageId,
+                                    const char *version, const char *expectedCertSha256,
+                                    LN_MANIFEST *out);
 
 /* The root-of-trust check alone (manifest.sig over the given manifest bytes against
  * the pinned certificate), without the payload pass: a downloader can refuse an

@@ -495,7 +495,7 @@ TestServiceAccountProcesses(void)
     Size = sizeof(NetworkServiceSid);
     if (!CreateWellKnownSid(WinNetworkServiceSid, NULL, NetworkServiceSid, &Size))
         return;
-    if (!EnableProcessPrivilege(SE_DEBUG_NAME))
+    if (!EnableProcessPrivilege(L"SeDebugPrivilege"))
     {
         skip("SeDebugPrivilege is not available; the service processes cannot be opened\n");
         return;

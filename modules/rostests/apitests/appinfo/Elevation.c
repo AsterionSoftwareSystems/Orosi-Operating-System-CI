@@ -1178,7 +1178,8 @@ TestRegistration(void)
     static const GUID RpcInterfaceEvent = { 0xbc90d167, 0x9470, 0x4139, { 0xa9, 0xba, 0xbe, 0x0b, 0xbb, 0xf5, 0xb7, 0x4d } };
     static const WCHAR Win11Dacl[] = L"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"
                                      L"(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CR;;;AU)";
-    static BYTE Buffer[16384];
+    /* The SCM interface takes at most 8 KB per query (RPC_X_BAD_STUB_DATA above that) */
+    static BYTE Buffer[8192];
     LPQUERY_SERVICE_CONFIGW Config = (LPQUERY_SERVICE_CONFIGW)Buffer;
     LPSERVICE_REQUIRED_PRIVILEGES_INFOW Required = (LPSERVICE_REQUIRED_PRIVILEGES_INFOW)Buffer;
     PSERVICE_TRIGGER_INFO Triggers = (PSERVICE_TRIGGER_INFO)Buffer;

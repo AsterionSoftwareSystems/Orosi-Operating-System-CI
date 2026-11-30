@@ -3356,6 +3356,35 @@ BasepIsTokenElevated(
     return Elevation.TokenIsElevated != 0;
 }
 
+/* The filtered half of a UAC pair: the only token for which highestAvailable has a higher level to ask for. */
+static
+BOOLEAN
+BasepIsTokenLimited(
+    _In_opt_ HANDLE hUserToken)
+{
+    TOKEN_ELEVATION_TYPE Type;
+    HANDLE TokenHandle = hUserToken;
+    ULONG Length;
+    NTSTATUS Status;
+
+    if (!TokenHandle)
+    {
+        Status = NtOpenProcessToken(NtCurrentProcess(), TOKEN_QUERY, &TokenHandle);
+        if (!NT_SUCCESS(Status))
+            return FALSE;
+    }
+
+    Status = NtQueryInformationToken(TokenHandle,
+                                     TokenElevationType,
+                                     &Type,
+                                     sizeof(Type),
+                                     &Length);
+    if (TokenHandle != hUserToken)
+        NtClose(TokenHandle);
+
+    return NT_SUCCESS(Status) && Type == TokenElevationTypeLimited;
+}
+
 static
 BOOLEAN
 BasepIsInstallerImage(
@@ -3461,7 +3490,11 @@ BasepImageRequiresElevation(
                                NULL);
         ReleaseActCtx(ActCtxHandle);
 
-        if (Queried && RunLevel.RunLevel == ACTCTX_RUN_LEVEL_REQUIRE_ADMIN)
+        /* requireAdministrator always asks; highestAvailable only when the caller is the
+           filtered half of a pair, since a standard user or a full token has nothing higher. */
+        if (Queried &&
+            (RunLevel.RunLevel == ACTCTX_RUN_LEVEL_REQUIRE_ADMIN ||
+             (RunLevel.RunLevel == ACTCTX_RUN_LEVEL_HIGHEST_AVAILABLE && BasepIsTokenLimited(hUserToken))))
         {
             SetLastError(LastError);
             return !BasepEnvironmentHasRunAsInvoker(lpEnvironment, dwCreationFlags);

@@ -121,7 +121,7 @@ HRESULT AssignLetter(const VolumeTarget &t, wchar_t letter)
 }
 
 /* Everything is validated before the old letter goes. If the new letter then
-   fails, the old one is put back; after ORO_E_NOT_CONFIRMED nothing is undone (S2): the
+   fails, the old one is put back; after ORO_E_NOT_CONFIRMED nothing is undone: the
    caller re-reads and shows what is mounted. */
 HRESULT ChangeLetter(const VolumeTarget &t, wchar_t oldLetter, wchar_t newLetter)
 {

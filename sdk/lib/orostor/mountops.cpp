@@ -276,7 +276,7 @@ static HRESULT CheckPath(const ChangeRequest &r, Snapshot &snap, size_t &vol)
                 return HRESULT_FROM_WIN32(ERROR_ALREADY_ASSIGNED);
             if (IsLetter(path))
             {
-                /* a volume takes one letter: a second one is a Change, as diskmgmt greys Add (S1) */
+                /* a volume takes one letter: a second one is a Change, as diskmgmt greys Add */
                 for (const std::wstring &m : v.MountPoints)
                     if (IsLetter(NormalPath(m)))
                         return ORO_E_HAS_LETTER;
@@ -415,7 +415,7 @@ struct EjectPlan
 {
     Snapshot All;
     size_t Target = 0;              /* index into All.Disks */
-    std::vector<size_t> Disks;      /* every disk the removal takes: a reader's other LUNs too (S2) */
+    std::vector<size_t> Disks;      /* every disk the removal takes: a reader's other LUNs too */
     std::vector<size_t> Volumes;    /* every volume on them */
     DEVINST Node = 0;
 };

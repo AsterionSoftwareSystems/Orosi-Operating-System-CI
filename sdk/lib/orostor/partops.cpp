@@ -299,7 +299,7 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
         }
         locks.push_back(h);
     }
-    /* only the mount points actually removed are re-added if we stop before writing (S2) */
+    /* only the mount points actually removed are re-added if we stop before writing */
     std::vector<std::pair<std::wstring, std::wstring>> removed;
     for (const Volume &v : snap.Volumes)
         for (const std::wstring &m : v.MountPoints)
@@ -378,7 +378,7 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
     unlock();
 
     /* re-key: same device, new table identity; read back through it once the old volumes are
-       gone (bounded wait, S3) */
+       gone (bounded wait) */
     DiskIdentity id = d.Id;
     id.Style = r.Style;
     id.GptId = r.Style == PARTITION_STYLE_GPT ? create.Gpt.DiskId : GUID();
@@ -471,7 +471,7 @@ void FillDevice(const Disk &d, Proposal &out)
                      Size(d.Id.Size).c_str(), serial.c_str(), d.Id.Number);
     out.Device = line;
     out.ConfirmText = ConfirmName(d);
-    /* two disks with the same product name: the typed name also carries the number (S2) */
+    /* two disks with the same product name: the typed name also carries the number */
     Snapshot all;
     if (!d.Product.empty() && SUCCEEDED(Enumerate(all)))
         for (const Disk &o : all.Disks)

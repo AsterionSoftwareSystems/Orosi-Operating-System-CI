@@ -779,6 +779,26 @@ TestWriterRules(const TIL_ENTRY *Probe)
     dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
     ok(dwError == ERROR_INVALID_PARAMETER, "COM approval without classes: %lu\n", dwError);
 
+    /* Servicing's snapshot: absent is told apart from present, and a snapshot writes back as it was */
+    {
+        static TIL_SNAPSHOT Snapshot;
+        TIL_ENTRY Back;
+
+        dwError = TilReadEntry(L"lnt-no-such-entry", &Snapshot);
+        ok(dwError == ERROR_SUCCESS && !Snapshot.Present, "Absent entry: %lu, present %d\n", dwError, Snapshot.Present);
+        dwError = TilReadEntry(ELEV_AUTO_ENTRY, &Snapshot);
+        ok(dwError == ERROR_SUCCESS && Snapshot.Present && Snapshot.Roles == Probe->Roles &&
+           Snapshot.ArgumentRule == Probe->ArgumentRule && !wcscmp(Snapshot.Arguments, L"probe"),
+           "Reading the probe entry: %lu, present %d, roles %lu, rule %lu\n", dwError, Snapshot.Present,
+           Snapshot.Roles, Snapshot.ArgumentRule);
+        if (dwError == ERROR_SUCCESS && Snapshot.Present)
+        {
+            TilEntryFromSnapshot(&Snapshot, &Back);
+            dwError = TilWriteEntry(ELEV_AUTO_ENTRY, &Back);
+            ok(dwError == ERROR_SUCCESS, "Writing the snapshot back failed: %lu\n", dwError);
+        }
+    }
+
     if (!GetWindowsDirectoryW(WinDir, _countof(WinDir)) || !ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)))
         return;
     trace("The system directory is %san administrator-only location\n", TilIsAdminOnlyLocation(Source) ? "" : "NOT ");

@@ -608,6 +608,109 @@ TilWriteEntry(
     return dwError;
 }
 
+static
+DWORD
+ReadValue(
+    _In_ HKEY hEntry,
+    _In_ PCWSTR Name,
+    _In_ DWORD Type,
+    _Out_writes_bytes_(Bytes) PVOID Data,
+    _In_ DWORD Bytes,
+    _In_ BOOL Optional)
+{
+    DWORD Size = Bytes, Found, dwError;
+
+    ZeroMemory(Data, Bytes);
+    /* Strings keep room for two terminators */
+    if (Type != REG_DWORD && Type != REG_BINARY)
+        Size -= 2 * sizeof(WCHAR);
+    dwError = RegQueryValueExW(hEntry, Name, NULL, &Found, Data, &Size);
+    if (dwError == ERROR_FILE_NOT_FOUND && Optional)
+        return ERROR_SUCCESS;
+    if (dwError == ERROR_SUCCESS && (Found != Type && !(Type == REG_EXPAND_SZ && Found == REG_SZ)))
+        return ERROR_INVALID_DATA;
+    if (dwError == ERROR_SUCCESS && (Type == REG_DWORD || Type == REG_BINARY) && Size != Bytes)
+        return ERROR_INVALID_DATA;
+    return dwError;
+}
+
+/* "Absent" only when the list or the entry does not exist; anything unreadable or unprotected
+ * is an error, so servicing never records a present entry as absent */
+DWORD
+TilReadEntry(
+    _In_ PCWSTR Name,
+    _Out_ PTIL_SNAPSHOT Snapshot)
+{
+    HKEY hList = NULL, hEntry = NULL;
+    DWORD dwError;
+
+    ZeroMemory(Snapshot, sizeof(*Snapshot));
+    if (!IsValidName(Name))
+        return ERROR_INVALID_PARAMETER;
+    dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_KEY, KEY_READ, &hList);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (!IsProtectedKey(hList))
+    {
+        dwError = ERROR_INVALID_SECURITY_DESCR;
+        goto done;
+    }
+    dwError = OpenListKey(hList, Name, KEY_READ, &hEntry);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+    {
+        dwError = ERROR_SUCCESS;
+        goto done;
+    }
+    if (dwError != ERROR_SUCCESS)
+        goto done;
+    if (!IsProtectedKey(hEntry))
+    {
+        dwError = ERROR_INVALID_SECURITY_DESCR;
+        goto done;
+    }
+    dwError = ReadValue(hEntry, L"Path", REG_EXPAND_SZ, Snapshot->Path, sizeof(Snapshot->Path), FALSE);
+    if (dwError == ERROR_SUCCESS)
+        dwError = ReadValue(hEntry, L"Sha256", REG_BINARY, Snapshot->Sha256, sizeof(Snapshot->Sha256), FALSE);
+    if (dwError == ERROR_SUCCESS)
+        dwError = ReadValue(hEntry, L"Roles", REG_DWORD, &Snapshot->Roles, sizeof(DWORD), FALSE);
+    if (dwError == ERROR_SUCCESS)
+        dwError = ReadValue(hEntry, L"ArgumentRule", REG_DWORD, &Snapshot->ArgumentRule, sizeof(DWORD), FALSE);
+    if (dwError == ERROR_SUCCESS)
+        dwError = ReadValue(hEntry, L"Arguments", REG_MULTI_SZ, Snapshot->Arguments, sizeof(Snapshot->Arguments), TRUE);
+    if (dwError == ERROR_SUCCESS)
+        dwError = ReadValue(hEntry, L"Audit", REG_SZ, Snapshot->Audit, sizeof(Snapshot->Audit), TRUE);
+    if (dwError == ERROR_SUCCESS)
+        dwError = ReadValue(hEntry, L"Clsids", REG_MULTI_SZ, Snapshot->Clsids, sizeof(Snapshot->Clsids), TRUE);
+    Snapshot->Present = (dwError == ERROR_SUCCESS);
+
+done:
+    if (hEntry != NULL)
+        RegCloseKey(hEntry);
+    if (hList != NULL)
+        RegCloseKey(hList);
+    if (dwError != ERROR_SUCCESS)
+        ZeroMemory(Snapshot, sizeof(*Snapshot));
+    return dwError;
+}
+
+/* The entry to write back; its expected hash is the snapshot's, so the restored file must match */
+VOID
+TilEntryFromSnapshot(
+    _In_ const TIL_SNAPSHOT *Snapshot,
+    _Out_ PTIL_ENTRY Entry)
+{
+    ZeroMemory(Entry, sizeof(*Entry));
+    Entry->Path = Snapshot->Path;
+    Entry->Roles = Snapshot->Roles;
+    Entry->ArgumentRule = Snapshot->ArgumentRule;
+    Entry->Arguments = Snapshot->Arguments[0] ? Snapshot->Arguments : NULL;
+    Entry->Audit = Snapshot->Audit[0] ? Snapshot->Audit : NULL;
+    Entry->Clsids = Snapshot->Clsids[0] ? Snapshot->Clsids : NULL;
+    Entry->ExpectedHash = Snapshot->Sha256;
+}
+
 DWORD
 TilRemoveEntry(
     _In_ PCWSTR Name)

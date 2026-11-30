@@ -62,6 +62,29 @@ TilWriteEntry(
     _In_ PCWSTR Name,
     _In_ const TIL_ENTRY *Entry);
 
+/* What an entry holds, so servicing can put it back exactly (TilEntryFromSnapshot) */
+typedef struct _TIL_SNAPSHOT
+{
+    BOOL Present;
+    WCHAR Path[MAX_PATH + 1];
+    BYTE Sha256[TIL_HASH_SIZE];
+    DWORD Roles;
+    DWORD ArgumentRule;
+    WCHAR Arguments[1024];
+    WCHAR Audit[MAX_PATH + 1];
+    WCHAR Clsids[1024];
+} TIL_SNAPSHOT, *PTIL_SNAPSHOT;
+
+DWORD
+TilReadEntry(
+    _In_ PCWSTR Name,
+    _Out_ PTIL_SNAPSHOT Snapshot);
+
+VOID
+TilEntryFromSnapshot(
+    _In_ const TIL_SNAPSHOT *Snapshot,
+    _Out_ PTIL_ENTRY Entry);
+
 DWORD
 TilRemoveEntry(
     _In_ PCWSTR Name);

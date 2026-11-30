@@ -184,44 +184,6 @@ static bool RemovableDisk(const Disk &d)
     return d.RemovableMedia || (d.Hotplug.Ok() && d.Hotplug.Value) || d.Class == DeviceClass::External;
 }
 
-/* Some ATA stacks report the IDENTIFY serial as hex text of byte-swapped ASCII ("4d51..." for
-   "QM..."): decode, swap, trim; anything still unprintable is "not available" */
-static bool DisplaySerial(const std::wstring &raw, std::wstring &out)
-{
-    std::wstring s = raw;
-    bool hex = s.size() >= 8 && s.size() % 4 == 0;
-    for (wchar_t c : s)
-        if (!c || !wcschr(L"0123456789abcdefABCDEF", c))
-            hex = false;
-    if (hex)
-    {
-        std::wstring dec;
-        for (size_t i = 0; i + 1 < s.size(); i += 2)
-            dec += (wchar_t)wcstoul(s.substr(i, 2).c_str(), NULL, 16);
-        for (size_t i = 0; i + 1 < dec.size(); i += 2)
-        {
-            wchar_t c = dec[i];
-            dec[i] = dec[i + 1];
-            dec[i + 1] = c;
-        }
-        bool printable = true;
-        for (wchar_t c : dec)
-            if (c < 0x20 || c > 0x7E)
-                printable = false;
-        if (printable)
-            s = dec;
-    }
-    while (!s.empty() && (s[0] == L' ' || s[0] == 0))
-        s.erase(0, 1);
-    while (!s.empty() && (s[s.size() - 1] == L' ' || s[s.size() - 1] == 0))
-        s.erase(s.size() - 1);
-    for (wchar_t c : s)
-        if (c < 0x20 || c == 0x7F)
-            return false;
-    out = s;
-    return !s.empty();
-}
-
 /* Palette slots: 0 ESP, 1 MSR, 2 recovery, 3+ data cycle, 7 other */
 int PartColor(const Disk &d, size_t index)
 {
@@ -626,7 +588,7 @@ std::vector<Section> AppModel::Details() const
         if (!d->Revision.empty())
             dev.Rows.push_back(Row(IDS_R_FIRMWARE, d->Revision));
         std::wstring serial;
-        if (DisplaySerial(d->Id.Serial, serial))
+        if (orostor::DisplaySerial(d->Id.Serial, serial))
             dev.Rows.push_back(Row(IDS_R_SERIAL, serial));
         else if (!d->Id.Serial.empty())
             dev.Rows.push_back(NaRow(IDS_R_SERIAL, Avail::NotSupported, L"StorageDeviceProperty SerialNumber"));

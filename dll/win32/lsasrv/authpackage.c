@@ -1851,7 +1851,7 @@ LsapShouldSplitToken(
         return FALSE;
     }
 
-    if (LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 0) == 0)
+    if (LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 1) == 0)
         return FALSE;
 
     if (LsapGetIntegrityRid(TokenInfo1) != SECURITY_MANDATORY_HIGH_RID)

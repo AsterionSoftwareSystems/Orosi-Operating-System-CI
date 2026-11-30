@@ -2813,11 +2813,10 @@ IntUipiGetTargetIntegrity(PPROCESSINFO ppiTarget, PWND Window)
     return IntGetProcessIntegrity(ppiTarget->peProcess);
 }
 
-/* UIPI is part of the UAC policy: with the EnableLUA value absent or zero,
- * message isolation stays off and a LUA=0 session keeps its pre-UIPI behavior.
- * Read once at driver init from the same policy key LSA consults for token
- * filtering; absent value or any read failure leaves it off. */
-static BOOLEAN gUipiPolicyEnabled = FALSE;
+/* UIPI is part of the UAC policy: message isolation is on unless EnableLUA is a
+ * REG_DWORD 0; Windows treats a missing or non-DWORD value as 1. Read once at
+ * driver init from the same policy key LSA consults for token filtering. */
+static BOOLEAN gUipiPolicyEnabled = TRUE;
 
 VOID FASTCALL
 IntUipiInitializePolicy(VOID)
@@ -2838,12 +2837,12 @@ IntUipiInitializePolicy(VOID)
                                NULL,
                                NULL);
 
-    gUipiPolicyEnabled = FALSE;
+    gUipiPolicyEnabled = TRUE;
     Status = ZwOpenKey(&KeyHandle, KEY_READ, &ObjectAttributes);
     if (!NT_SUCCESS(Status))
     {
-        /* A missing policy key or value means the feature stays off; any
-         * other failure on a box that configures it deserves a trail. */
+        /* A missing policy key keeps the Windows default (on); any other
+         * failure on a box that configures it deserves a trail. */
         if (Status != STATUS_OBJECT_NAME_NOT_FOUND)
             ERR("ZwOpenKey(%wZ) failed: 0x%08lx\n", &KeyName, Status);
         return;
@@ -2865,7 +2864,11 @@ IntUipiInitializePolicy(VOID)
         {
             gUipiPolicyEnabled = (*(DWORD *)ValueInfo->Data != 0);
         }
-        else if (!NT_SUCCESS(Status) && Status != STATUS_OBJECT_NAME_NOT_FOUND)
+        else if (NT_SUCCESS(Status))
+        {
+            gUipiPolicyEnabled = TRUE;
+        }
+        else if (Status != STATUS_OBJECT_NAME_NOT_FOUND)
         {
             ERR("ZwQueryValueKey(%wZ) failed: 0x%08lx\n", &ValueName, Status);
         }

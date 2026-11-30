@@ -2709,7 +2709,8 @@ SmpLoadDataFromRegistry(OUT PUNICODE_STRING InitialCommand)
     return Status;
 }
 
-/* Records the boot-time EnableLUA so Settings can tell the effective state from a pending change. */
+/* Records the boot-time EnableLUA so Settings can tell the effective state from a pending
+ * change. Display aid only, not a trust anchor: enforcement reads the policy key at boot. */
 static
 VOID
 SmpRecordEnableLUA(VOID)
@@ -2719,7 +2720,7 @@ SmpRecordEnableLUA(VOID)
     UCHAR Buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) + sizeof(ULONG)];
     PKEY_VALUE_PARTIAL_INFORMATION Info = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
     HANDLE KeyHandle;
-    ULONG Length, EnableLUA = 0;
+    ULONG Length, EnableLUA = 1;
     NTSTATUS Status;
 
     RtlInitUnicodeString(&KeyName,

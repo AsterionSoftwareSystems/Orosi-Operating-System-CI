@@ -28,26 +28,6 @@ extern "C" DWORD SHELL_ElevateProcess(HWND hwnd, LPCWSTR ApplicationName, LPCWST
                                       LPCWSTR CurrentDirectory, DWORD CreationFlags,
                                       const STARTUPINFOW *pStartupInfo, PROCESS_INFORMATION *pProcessInfo);
 
-#ifndef TokenElevationTypeLimited
-#define TokenElevationTypeLimited 3
-#endif
-
-/* A limited administrator token has an elevated one linked to it; the broker can use that. */
-static BOOL SHELL_IsTokenLimited(void)
-{
-    HANDLE hToken;
-    DWORD dwType = 0, cbSize;
-    BOOL bLimited = FALSE;
-
-    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
-    {
-        if (GetTokenInformation(hToken, TokenElevationType, &dwType, sizeof(dwType), &cbSize))
-            bLimited = (dwType == TokenElevationTypeLimited);
-        CloseHandle(hToken);
-    }
-    return bLimited;
-}
-
 WINE_DEFAULT_DEBUG_CHANNEL(exec);
 
 EXTERN_C BOOL PathIsExeW(LPCWSTR lpszPath);
@@ -620,27 +600,6 @@ PromptAndRunProcessAs(
     INT_PTR dlgret;
     hwnd = SHELL_GetUsableDialogOwner(hwnd);
 
-    // A limited administrator asks the elevation broker, which prompts for consent and starts
-    // the program with the linked token. What the broker will not do falls through to the
-    // credentials dialog below (standard users, credential policy modes, LUA off, no broker).
-    if (SHELL_IsTokenLimited())
-    {
-        DWORD dwElevate = SHELL_ElevateProcess(hwnd, NULL, Cmd, Dir, CreationFlags, pSI, pPI);
-        if (dwElevate == ERROR_SUCCESS)
-            return S_OK;
-        if (dwElevate == ERROR_CANCELLED)
-        {
-            SetLastError(ERROR_CANCELLED);
-            pPI->hProcess = NULL;
-            return S_FALSE;
-        }
-        if (dwElevate != ERROR_ELEVATION_REQUIRED && dwElevate != ERROR_SERVICE_NOT_ACTIVE)
-        {
-            SHELL_ErrorBox(hwnd, dwElevate);
-            pPI->hProcess = NULL;
-            return E_FAIL;
-        }
-    }
 again:
     dlgret = DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_RUN_AS),
                              hwnd, RunAsDlgProc, (LPARAM)&data);
@@ -685,6 +644,60 @@ again:
     }
     SecureZeroMemory(&data, sizeof(data));
     return HRESULT_FROM_WIN32(error);
+}
+
+/* Same rule as kernel32: only EnableLUA=1 turns UAC on */
+static BOOL SHELL_IsLuaEnabled(void)
+{
+    DWORD Value = 0, Size = sizeof(Value), Type;
+    HKEY hKey;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                      0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+    {
+        return FALSE;
+    }
+    if (RegQueryValueExW(hKey, L"EnableLUA", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
+        Type != REG_DWORD)
+    {
+        Value = 0;
+    }
+    RegCloseKey(hKey);
+    return Value == 1;
+}
+
+/* "runas" and a 740 retry go to the elevation service, never to the Run As dialog.
+ * S_FALSE means the user refused (ERROR_CANCELLED). */
+static
+HRESULT
+SHELL_RunAsAdministrator(
+    _In_opt_ HWND hwnd,
+    _In_ LPWSTR Cmd,
+    _In_ DWORD CreationFlags,
+    _In_opt_ LPWSTR Env,
+    _In_opt_ LPCWSTR Dir,
+    _In_ STARTUPINFOW *pSI,
+    _Out_ PROCESS_INFORMATION *pPI)
+{
+    DWORD dwError;
+
+    /* With UAC off there is no split token: run with the caller's token, as Windows does */
+    if (!SHELL_IsLuaEnabled())
+    {
+        if (CreateProcessW(NULL, Cmd, NULL, NULL, FALSE, CreationFlags, Env, Dir, pSI, pPI))
+            return S_OK;
+        dwError = GetLastError();
+        pPI->hProcess = NULL;
+        SetLastError(dwError);
+        return HRESULT_FROM_WIN32(dwError);
+    }
+
+    dwError = SHELL_ElevateProcess(SHELL_GetUsableDialogOwner(hwnd), NULL, Cmd, Dir, CreationFlags, pSI, pPI);
+    if (dwError == ERROR_SUCCESS)
+        return S_OK;
+    pPI->hProcess = NULL;
+    SetLastError(dwError);
+    return dwError == ERROR_CANCELLED ? S_FALSE : HRESULT_FROM_WIN32(dwError);
 }
 
 /*************************************************************************
@@ -780,22 +793,33 @@ static UINT_PTR SHELL_ExecuteW(const WCHAR *lpCmd, WCHAR *env, BOOL shWait,
     }
 
     BOOL createdProcess = FALSE;
-    BOOL promptRunAs = psei->lpVerb && !StrCmpIW(L"runas", psei->lpVerb) && !SHELL_IsTokenElevated();
-    if (!promptRunAs)
+    /* "Run as different user" is the only way into the Run As dialog */
+    BOOL runAsUser = psei->lpVerb && !StrCmpIW(L"runasuser", psei->lpVerb);
+    BOOL elevate = psei->lpVerb && !StrCmpIW(L"runas", psei->lpVerb) && !SHELL_IsTokenElevated();
+    if (!elevate && !runAsUser)
     {
         createdProcess = CreateProcessW(NULL, (LPWSTR)lpCmd, NULL, NULL, FALSE,
                                         dwCreationFlags, env, lpDirectory, &startup, &info);
         // The image manifest asks for an administrator: elevate as "runas" would.
-        promptRunAs = !createdProcess && GetLastError() == ERROR_ELEVATION_REQUIRED;
+        elevate = !createdProcess && GetLastError() == ERROR_ELEVATION_REQUIRED;
     }
-    if (promptRunAs)
+    if (elevate || runAsUser)
     {
-        HRESULT hr = PromptAndRunProcessAs(psei->hwnd, (LPWSTR)lpCmd, dwCreationFlags,
-                                                 env, lpDirectory, &startup, &info);
+        HRESULT hr;
+
+        if (runAsUser)
+            hr = PromptAndRunProcessAs(psei->hwnd, (LPWSTR)lpCmd, dwCreationFlags,
+                                       env, lpDirectory, &startup, &info);
+        else
+            hr = SHELL_RunAsAdministrator(psei->hwnd, (LPWSTR)lpCmd, dwCreationFlags,
+                                          env, lpDirectory, &startup, &info);
         createdProcess = hr == S_OK;
         if (hr == S_FALSE)
         {
-            retval = 33; // Pretend cancel is success.
+            /* A refusal fails with ERROR_CANCELLED and shows no error, as on Windows */
+            retval = SE_ERR_ACCESSDENIED;
+            lasterror = ERROR_CANCELLED;
+            SetLastError(ERROR_CANCELLED);
             goto done;
         }
     }
@@ -2392,7 +2416,7 @@ static void do_error_dialog(UINT_PTR retval, HWND hwnd, PCWSTR filename)
 
 static UINT_PTR ExecuteFailed(UINT_PTR retval, SHELLEXECUTEINFOW &sei, LPCWSTR lpFile, BOOL AllowOpenWith = TRUE)
 {
-    if (retval <= 32 && !(sei.fMask & SEE_MASK_FLAG_NO_UI))
+    if (retval <= 32 && !(sei.fMask & SEE_MASK_FLAG_NO_UI) && GetLastError() != ERROR_CANCELLED)
     {
         if (retval == SE_ERR_NOASSOC && !(sei.fMask & SEE_MASK_CLASSALL) && AllowOpenWith)
             retval = InvokeOpenWith(sei.hwnd, sei);

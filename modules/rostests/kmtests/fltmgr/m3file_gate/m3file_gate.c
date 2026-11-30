@@ -267,10 +267,11 @@ PreQueryDirectory(
     _In_ PCFLT_RELATED_OBJECTS FltObjects,
     _Outptr_result_maybenull_ PVOID *CompletionContext)
 {
-    UNREFERENCED_PARAMETER(Data);
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
-    InterlockedIncrement(&PreQueryDirectoryCount);
+    /* Directory control also carries change notifications; count only enumerations */
+    if (Data->Iopb->MinorFunction == IRP_MN_QUERY_DIRECTORY)
+        InterlockedIncrement(&PreQueryDirectoryCount);
     return FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 
@@ -332,7 +333,7 @@ static CONST FLT_OPERATION_REGISTRATION Operations[] =
     { IRP_MJ_READ, FLTFL_OPERATION_REGISTRATION_SKIP_PAGING_IO, PreRead, PostRead },
     { IRP_MJ_WRITE, FLTFL_OPERATION_REGISTRATION_SKIP_PAGING_IO, PreWrite, PostWrite },
     { IRP_MJ_SET_INFORMATION, 0, PreSetInformation, NULL },
-    { IRP_MJ_QUERY_DIRECTORY, 0, PreQueryDirectory, NULL },
+    { IRP_MJ_DIRECTORY_CONTROL, 0, PreQueryDirectory, NULL },
     { IRP_MJ_CLEANUP, 0, PreCleanup, NULL },
     { IRP_MJ_CLOSE, 0, PreClose, NULL },
     { IRP_MJ_OPERATION_END }

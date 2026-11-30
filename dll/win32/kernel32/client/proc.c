@@ -3441,7 +3441,8 @@ BasepIsLuaEnabled(void)
         Value = 1;
     }
     RegCloseKey(PolicyKey);
-    return Value == 1;
+    /* only a REG_DWORD 0 disables UAC; any other value, like lsasrv, is on */
+    return Value != 0;
 }
 
 static

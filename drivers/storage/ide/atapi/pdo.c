@@ -11,6 +11,24 @@
 
 /* GLOBALS ********************************************************************/
 
+/* Must not be paged */
+static
+DECLSPEC_NOINLINE_FROM_PAGED
+BOOLEAN
+AtaPdoIsDeviceGone(
+    _In_ PATAPORT_DEVICE_EXTENSION DevExt)
+{
+    PATAPORT_CHANNEL_EXTENSION ChanExt = DevExt->Common.FdoExt;
+    KIRQL OldLevel;
+    BOOLEAN Gone;
+
+    KeAcquireSpinLock(&ChanExt->PdoListLock, &OldLevel);
+    Gone = DevExt->RemovalPending || DevExt->ReportedMissing;
+    KeReleaseSpinLock(&ChanExt->PdoListLock, OldLevel);
+
+    return Gone;
+}
+
 static
 CODE_SEG("PAGE")
 NTSTATUS
@@ -56,7 +74,11 @@ AtaPdoStartDevice(
         DevExt->Device.DeviceFlags |= DEVICE_PNP_STARTED;
     }
 
-    AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP | QUEUE_FLAG_FROZEN_REMOVED);
+    /* The port worker also freezes with FROZEN_REMOVED a device that vanished from the bus */
+    if (AtaPdoIsDeviceGone(DevExt))
+        AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP);
+    else
+        AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP | QUEUE_FLAG_FROZEN_REMOVED);
     return STATUS_SUCCESS;
 }
 
@@ -111,7 +133,8 @@ AtaPdoRemoveDevice(
         DevExt->Device.PowerIdleCounter = NULL;
         if (PowerIdleCounter)
             PoRegisterDeviceForIdleDetection(DevExt->Common.Self, 0, 0, PowerDeviceD3);
-        DevExt->Device.DeviceFlags &= ~DEVICE_PNP_STARTED;
+        /* The port worker updates other bits of DeviceFlags without waiting for us */
+        InterlockedAnd((PLONG)&DevExt->Device.DeviceFlags, ~(LONG)DEVICE_PNP_STARTED);
     }
 
     Status = STATUS_SUCCESS;

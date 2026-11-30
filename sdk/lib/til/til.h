@@ -12,7 +12,8 @@ extern "C" {
 #endif
 
 /* One subkey per component. Values: Path (REG_EXPAND_SZ), Sha256 (REG_BINARY, 32 bytes),
- * Roles (REG_DWORD), ArgumentRule (REG_DWORD), Arguments (REG_MULTI_SZ, for TIL_ARGS_LISTED). */
+ * Roles (REG_DWORD), ArgumentRule (REG_DWORD), Arguments (REG_MULTI_SZ, for TIL_ARGS_LISTED),
+ * Audit (REG_SZ, the component audit reference; required for TIL_ARGS_ANY). */
 #define TIL_KEY L"SYSTEM\\CurrentControlSet\\Control\\TrustedImages"
 
 #define TIL_ROLE_AUTO_ELEVATE       0x00000001
@@ -21,7 +22,7 @@ extern "C" {
 #define TIL_ROLE_ALL                0x00000007
 
 #define TIL_ARGS_NONE       0   /* nothing after the program name */
-#define TIL_ARGS_ANY        1   /* the component audit shows no argument can steer it */
+#define TIL_ARGS_ANY        1   /* the component audit (Audit value) shows no argument can steer it */
 #define TIL_ARGS_LISTED     2   /* exactly one of the Arguments strings */
 
 #define TIL_HASH_SIZE       32
@@ -47,6 +48,7 @@ TilWriteEntry(
     _In_ DWORD Roles,
     _In_ DWORD ArgumentRule,
     _In_opt_ PCZZWSTR Arguments,
+    _In_opt_ PCWSTR Audit,
     _In_opt_ const BYTE *ExpectedHash);
 
 DWORD

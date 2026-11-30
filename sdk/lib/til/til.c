@@ -80,6 +80,29 @@ done:
     return Protected;
 }
 
+/* Opened without following links; a link key is never part of the list */
+static
+DWORD
+OpenListKey(
+    _In_ HKEY hParent,
+    _In_ PCWSTR SubKey,
+    _In_ REGSAM Access,
+    _Out_ PHKEY phKey)
+{
+    DWORD dwError, Type, Size = 0;
+
+    dwError = RegOpenKeyExW(hParent, SubKey, REG_OPTION_OPEN_LINK, Access, phKey);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (RegQueryValueExW(*phKey, L"SymbolicLinkValue", NULL, &Type, NULL, &Size) == ERROR_SUCCESS)
+    {
+        RegCloseKey(*phKey);
+        *phKey = NULL;
+        return ERROR_INVALID_SECURITY_DESCR;
+    }
+    return ERROR_SUCCESS;
+}
+
 static
 BOOL
 IsValidName(
@@ -154,7 +177,10 @@ ArgumentsAllowed(
             return Length == 0;
 
         case TIL_ARGS_ANY:
-            return TRUE;
+            /* Only with the reference of the audit that allows it */
+            Size = 0;
+            return RegQueryValueExW(hEntry, L"Audit", NULL, &Type, NULL, &Size) == ERROR_SUCCESS &&
+                   Type == REG_SZ && Size > sizeof(WCHAR);
 
         case TIL_ARGS_LISTED:
             ZeroMemory(Allowed, sizeof(Allowed));
@@ -292,7 +318,7 @@ TilCheckImage(
     if (Role == 0 || (Role & ~TIL_ROLE_ALL) != 0)
         return ERROR_INVALID_PARAMETER;
 
-    dwError = RegOpenKeyExW(HKEY_LOCAL_MACHINE, TIL_KEY, 0, KEY_READ, &hList);
+    dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_KEY, KEY_READ, &hList);
     if (dwError == ERROR_FILE_NOT_FOUND)
         return ERROR_SUCCESS;
     if (dwError != ERROR_SUCCESS)
@@ -314,7 +340,7 @@ TilCheckImage(
             break;
         }
         if (dwError == ERROR_SUCCESS)
-            dwError = RegOpenKeyExW(hList, Name, 0, KEY_READ, &hEntry);
+            dwError = OpenListKey(hList, Name, KEY_READ, &hEntry);
         if (dwError != ERROR_SUCCESS)
             break;
         if (!IsProtectedKey(hEntry))
@@ -374,6 +400,7 @@ TilWriteEntry(
     _In_ DWORD Roles,
     _In_ DWORD ArgumentRule,
     _In_opt_ PCZZWSTR Arguments,
+    _In_opt_ PCWSTR Audit,
     _In_opt_ const BYTE *ExpectedHash)
 {
     WCHAR Expanded[MAX_PATH], Final[MAX_PATH + 4];
@@ -386,6 +413,8 @@ TilWriteEntry(
 
     if (!IsValidName(Name) || Roles == 0 || (Roles & ~TIL_ROLE_ALL) != 0 || ArgumentRule > TIL_ARGS_LISTED ||
         (ArgumentRule == TIL_ARGS_LISTED && (Arguments == NULL || Arguments[0] == UNICODE_NULL)) ||
+        (ArgumentRule == TIL_ARGS_ANY && (Audit == NULL || Audit[0] == UNICODE_NULL)) ||
+        (Audit != NULL && wcslen(Audit) > MAX_PATH) ||
         !ExpandListedPath(Path, Expanded, _countof(Expanded)))
     {
         return ERROR_INVALID_PARAMETER;
@@ -431,6 +460,11 @@ TilWriteEntry(
         dwError = RegSetValueExW(hEntry, L"Arguments", 0, REG_MULTI_SZ, (const BYTE *)Arguments, (DWORD)ArgumentBytes);
     else if (dwError == ERROR_SUCCESS)
         RegDeleteValueW(hEntry, L"Arguments");
+    if (dwError == ERROR_SUCCESS && Audit != NULL && Audit[0] != UNICODE_NULL)
+        dwError = RegSetValueExW(hEntry, L"Audit", 0, REG_SZ, (const BYTE *)Audit,
+                                 (DWORD)((wcslen(Audit) + 1) * sizeof(WCHAR)));
+    else if (dwError == ERROR_SUCCESS)
+        RegDeleteValueW(hEntry, L"Audit");
 
     if (hEntry != NULL)
         RegCloseKey(hEntry);
@@ -451,7 +485,7 @@ TilRemoveEntry(
 
     if (!IsValidName(Name))
         return ERROR_INVALID_PARAMETER;
-    dwError = RegOpenKeyExW(HKEY_LOCAL_MACHINE, TIL_KEY, 0, KEY_READ | KEY_WRITE, &hList);
+    dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_KEY, KEY_READ | KEY_WRITE, &hList);
     if (dwError != ERROR_SUCCESS)
         return dwError;
     dwError = IsProtectedKey(hList) ? RegDeleteKeyW(hList, Name) : ERROR_INVALID_SECURITY_DESCR;

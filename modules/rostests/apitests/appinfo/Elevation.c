@@ -799,7 +799,7 @@ TestAutoElevation(HANDLE Lua)
     }
     /* The test stands in for the servicing path, which is the only writer of the list */
     dwError = TilWriteEntry(ELEV_AUTO_ENTRY, L"%SystemRoot%\\System32\\" ELEV_AUTO_IMAGE, TIL_ROLE_AUTO_ELEVATE,
-                            TIL_ARGS_LISTED, L"probe\0", NULL);
+                            TIL_ARGS_LISTED, L"probe\0", NULL, NULL);
     ok(dwError == ERROR_SUCCESS, "Writing the trusted image entry failed: %lu\n", dwError);
     if (dwError != ERROR_SUCCESS)
         goto Cleanup;
@@ -884,7 +884,7 @@ TestAutoElevation(HANDLE Lua)
         LocalFree(Loose);
         ok(TilRemoveEntry(ELEV_AUTO_ENTRY) == ERROR_SUCCESS, "Removing the loosened entry failed\n");
         dwError = TilWriteEntry(ELEV_AUTO_ENTRY, L"%SystemRoot%\\System32\\" ELEV_AUTO_IMAGE, TIL_ROLE_AUTO_ELEVATE,
-                                TIL_ARGS_LISTED, L"probe\0", NULL);
+                                TIL_ARGS_LISTED, L"probe\0", NULL, NULL);
         ok(dwError == ERROR_SUCCESS, "Rewriting the entry failed: %lu\n", dwError);
     }
 

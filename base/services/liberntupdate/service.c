@@ -28,7 +28,9 @@ static BOOL WaitPipeIo(HANDLE pipe, OVERLAPPED *ov, DWORD timeout, DWORD *bytes)
 
     if (wait != WAIT_OBJECT_0)
     {
+        DWORD ignored;
         CancelIoEx(pipe, ov);
+        GetOverlappedResult(pipe, ov, &ignored, TRUE);
         return FALSE;
     }
     return GetOverlappedResult(pipe, ov, bytes, TRUE);
@@ -111,7 +113,8 @@ done:
     if (token)
         CloseHandle(token);
     free(buf);
-    RevertToSelf();
+    if (!RevertToSelf())
+        ExitProcess(ERROR_ACCESS_DENIED);
     return result;
 }
 
@@ -198,6 +201,7 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
     DWORD error;
     char tx[65];
     const char *journalManifest = "";
+    char pinnedCert[65];
 
     memset(resp, 0, sizeof(*resp));
     resp->protocol = LN_UPDATE_SERVICE_PROTOCOL;
@@ -217,6 +221,10 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
     error = LnTargetOpen(&target, LnTargetOnline, NULL, FALSE);
     if (error)
         return error;
+    error = LnPinnedCertSha256(&target, pinnedCert);
+    if (error || strcmp(pinnedCert,
+                        "829459d8db6adc0a4fe7500e0572149e1d469b6a3707cf48e374b7660d754a34"))
+        return error ? error : LN_E_CERT_MISMATCH;
     memset(&manifest, 0, sizeof(manifest));
     error = LnServicingVerifyStored(&target, id, ver, &manifest);
     if (error && !wcscmp(req->verb, L"confirm"))
@@ -239,8 +247,19 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
         LnManifestFree(&manifest);
         return ERROR_WRITE_FAULT;
     }
-    if (!wcscmp(req->verb, L"confirm"))
-        error = LnServicingConfirmHealth(&target, id, ver);
+    if (!error)
+    {
+        if (!wcscmp(req->verb, L"confirm"))
+            error = LnServicingConfirmHealthVerified(&target, &manifest);
+        else if (!wcscmp(req->verb, L"rollback"))
+        {
+            error = LnServicingRollbackVerified(&target, &manifest, tx);
+            if (!error)
+                strcpy(resp->transaction, tx);
+        }
+        else
+            error = LnServicingRemovePackageVerified(&target, &manifest);
+    }
     else if (!wcscmp(req->verb, L"rollback"))
     {
         error = LnServicingRollback(&target, id, ver, tx);
@@ -273,26 +292,36 @@ static HANDLE MakePipe(VOID)
     sa.lpSecurityDescriptor = sd;
     pipe = CreateNamedPipeW(LN_UPDATE_SERVICE_PIPE,
                             PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
-                            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+                            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
+                                PIPE_REJECT_REMOTE_CLIENTS,
                             1, sizeof(LN_UPDATE_SERVICE_RESPONSE),
                             sizeof(LN_UPDATE_SERVICE_REQUEST), 0, &sa);
+    if (pipe == INVALID_HANDLE_VALUE)
+    {
+        DWORD error = GetLastError();
+        LocalFree(sd);
+        SetLastError(error);
+        return INVALID_HANDLE_VALUE;
+    }
     LocalFree(sd);
     return pipe;
 }
 
-static VOID Serve(VOID)
+static DWORD Serve(VOID)
 {
     HANDLE pipe = MakePipe();
     OVERLAPPED ov;
+    DWORD serviceError = ERROR_SUCCESS;
 
     if (pipe == INVALID_HANDLE_VALUE)
-        return;
+        return GetLastError();
     memset(&ov, 0, sizeof(ov));
     ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!ov.hEvent)
     {
+        serviceError = GetLastError();
         CloseHandle(pipe);
-        return;
+        return serviceError;
     }
     /* Keep this first instance alive across requests.  Disconnecting a client
      * does not release the pipe name, so a user cannot squat between clients. */
@@ -314,7 +343,11 @@ static VOID Serve(VOID)
                 connected = WaitPipeIo(pipe, &ov, INFINITE, &got);
         }
         if (!connected)
+        {
+            serviceError = WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0 ?
+                ERROR_SUCCESS : GetLastError();
             break;
+        }
         memset(&req, 0, sizeof(req));
         memset(&resp, 0, sizeof(resp));
         ResetEvent(ov.hEvent);
@@ -341,14 +374,13 @@ static VOID Serve(VOID)
         connected = WriteFile(pipe, &resp, sizeof(resp), &sent, &ov);
         if (!connected && GetLastError() == ERROR_IO_PENDING)
             connected = WaitPipeIo(pipe, &ov, 10000, &sent);
-        if (connected && sent == sizeof(resp))
-            FlushFileBuffers(pipe);
         DisconnectNamedPipe(pipe);
         if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
             break;
     }
     CloseHandle(ov.hEvent);
     CloseHandle(pipe);
+    return serviceError;
 }
 
 static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
@@ -371,10 +403,16 @@ static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
         return;
     }
     SetStatus(SERVICE_RUNNING, 0);
-    Serve();
-    CloseHandle(g_stopEvent);
-    g_stopEvent = NULL;
-    SetStatus(SERVICE_STOPPED, 0);
+    {
+        DWORD error = Serve();
+
+        if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
+            error = ERROR_SUCCESS;
+        CloseHandle(g_stopEvent);
+        g_stopEvent = NULL;
+        SetStatus(SERVICE_STOPPED, error);
+        return;
+    }
 }
 
 int wmain(void)

@@ -44,6 +44,32 @@ done:
     return ok;
 }
 
+static BOOL ServerIsUpdateService(HANDLE pipe)
+{
+    ULONG pipePid, servicePid;
+    SC_HANDLE scm = NULL, service = NULL;
+    SERVICE_STATUS_PROCESS status;
+    DWORD bytes;
+    BOOL ok = FALSE;
+
+    if (!GetNamedPipeServerProcessId(pipe, &pipePid))
+        return FALSE;
+    scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (!scm)
+        return FALSE;
+    service = OpenServiceW(scm, L"LiberNTUpdateSvc", SERVICE_QUERY_STATUS);
+    if (service && QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO,
+                                        (LPBYTE)&status, sizeof(status), &bytes))
+    {
+        servicePid = status.dwProcessId;
+        ok = servicePid != 0 && pipePid == servicePid;
+    }
+    if (service)
+        CloseServiceHandle(service);
+    CloseServiceHandle(scm);
+    return ok;
+}
+
 DWORD LnUpdateServiceCall(const WCHAR *verb, const WCHAR *packageId,
                           const WCHAR *version, LN_UPDATE_SERVICE_RESPONSE *response)
 {
@@ -68,10 +94,20 @@ DWORD LnUpdateServiceCall(const WCHAR *verb, const WCHAR *packageId,
                        NULL);
     if (pipe == INVALID_HANDLE_VALUE)
         return GetLastError();
-    if (!ServerIsLocalSystem(pipe))
+    if (!ServerIsLocalSystem(pipe) || !ServerIsUpdateService(pipe))
     {
         CloseHandle(pipe);
         return ERROR_ACCESS_DENIED;
+    }
+    {
+        DWORD mode = PIPE_READMODE_MESSAGE;
+
+        if (!SetNamedPipeHandleState(pipe, &mode, NULL, NULL))
+        {
+            DWORD error = GetLastError();
+            CloseHandle(pipe);
+            return error;
+        }
     }
     if (!TransactNamedPipe(pipe, &request, sizeof(request), response,
                            sizeof(*response), &read, NULL))

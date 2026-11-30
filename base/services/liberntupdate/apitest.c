@@ -32,6 +32,16 @@ static int Call(const WCHAR *verb, LN_UPDATE_SERVICE_RESPONSE *response)
                        0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (pipe == INVALID_HANDLE_VALUE)
         return (int)GetLastError();
+    {
+        DWORD mode = PIPE_READMODE_MESSAGE;
+
+        if (!SetNamedPipeHandleState(pipe, &mode, NULL, NULL))
+        {
+            DWORD error = GetLastError();
+            CloseHandle(pipe);
+            return (int)error;
+        }
+    }
     if (!TransactNamedPipe(pipe, &request, sizeof(request), response,
                            sizeof(*response), &got, NULL))
     {
@@ -57,6 +67,16 @@ static int CallRaw(const LN_UPDATE_SERVICE_REQUEST *request,
                        NULL);
     if (pipe == INVALID_HANDLE_VALUE)
         return (int)GetLastError();
+    {
+        DWORD mode = PIPE_READMODE_MESSAGE;
+
+        if (!SetNamedPipeHandleState(pipe, &mode, NULL, NULL))
+        {
+            DWORD error = GetLastError();
+            CloseHandle(pipe);
+            return (int)error;
+        }
+    }
     if (!TransactNamedPipe(pipe, (LPVOID)request, sizeof(*request), response,
                            sizeof(*response), &got, NULL))
     {

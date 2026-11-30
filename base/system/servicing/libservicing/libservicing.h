@@ -243,6 +243,10 @@ DWORD LnServicingRollback(const LN_TARGET *t, const char *packageId, const char 
 DWORD LnServicingRemovePackage(const LN_TARGET *t, const char *packageId, const char *version);
 /* Re-checks every final hash and, only then, writes confirmed / healthConfirmed. */
 DWORD LnServicingConfirmHealth(const LN_TARGET *t, const char *packageId, const char *version);
+/* Service-boundary variants consume one already-verified in-memory manifest. */
+DWORD LnServicingRollbackVerified(const LN_TARGET *t, const LN_MANIFEST *verified, char txId[65]);
+DWORD LnServicingRemovePackageVerified(const LN_TARGET *t, const LN_MANIFEST *verified);
+DWORD LnServicingConfirmHealthVerified(const LN_TARGET *t, const LN_MANIFEST *verified);
 DWORD LnServicingExportLog(const LN_TARGET *t, const WCHAR *destDir);
 
 /* ---- fetch.c: HTTP download for add-package --from ---------------------- */

@@ -52,8 +52,9 @@ typedef struct _TIL_ENTRY
     PCWSTR Audit;               /* component audit reference; required for TIL_ARGS_ANY */
     PCZZWSTR Clsids;            /* classes a COM auto-approval covers; required for that role */
     const BYTE *ExpectedHash;   /* the hash servicing verified, or NULL */
-    /* The servicing package that owns the entry. NULL skips the owner check: only setup rows and
-     * the restore of an ownerless snapshot may pass it; servicing writes always name the package. */
+    /* The servicing package that owns the entry; NULL only for setup rows and the restore of an
+     * ownerless snapshot. NULL never replaces an owned entry; a package takes over an ownerless
+     * one only for the same file and without widening it. */
     PCWSTR Package;
 } TIL_ENTRY, *PTIL_ENTRY;
 
@@ -90,9 +91,12 @@ TilEntryFromSnapshot(
     _In_ const TIL_SNAPSHOT *Snapshot,
     _Out_ PTIL_ENTRY Entry);
 
+/* Writers check ownership, then write: callers serialize list writes (LiberNTUpdateSvc serves
+ * one request at a time; setup runs alone). */
 DWORD
 TilRemoveEntry(
-    _In_ PCWSTR Name);
+    _In_ PCWSTR Name,
+    _In_opt_ PCWSTR Package);
 
 #ifdef __cplusplus
 }

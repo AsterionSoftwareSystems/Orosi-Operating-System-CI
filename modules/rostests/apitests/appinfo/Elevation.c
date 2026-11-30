@@ -759,6 +759,85 @@ TestStandardUserAuto(PCWSTR Listed)
     NetUserDel(NULL, ELEV_STANDARD_USER);
 }
 
+/* One owner per entry: the owner rewrites, nobody else replaces or removes; a package takes
+ * over a setup (ownerless) entry only for the same file and without widening it */
+static
+void
+TestOwnership(const TIL_ENTRY *Probe)
+{
+    static TIL_SNAPSHOT Owned;
+    WCHAR Source[MAX_PATH], Other[MAX_PATH], SystemDir[MAX_PATH];
+    TIL_ENTRY Entry;
+    DWORD dwError;
+
+    if (!ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)) ||
+        !GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
+        return;
+    StringCchPrintfW(Other, _countof(Other), L"%ls\\lntautoelev2.exe", SystemDir);
+
+    /* Owned entries */
+    Entry = *Probe;
+    Entry.Package = L"ln.owner.a";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_SUCCESS, "Writing an owned entry failed: %lu\n", dwError);
+    Entry.Package = L"ln.owner.b";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_ALREADY_EXISTS, "Another package replacing the entry: %lu\n", dwError);
+    Entry.Package = NULL;
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_ALREADY_EXISTS, "A write without a package over an owned entry: %lu\n", dwError);
+    ok(TilReadEntry(L"lnt-owner-test", &Owned) == ERROR_SUCCESS && Owned.Present && !wcscmp(Owned.Package, L"ln.owner.a"),
+       "The owner changed after a refused write\n");
+    Entry.Package = L"ln.owner.a";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_SUCCESS, "The owner rewriting its entry failed: %lu\n", dwError);
+    dwError = TilRemoveEntry(L"lnt-owner-test", L"ln.owner.b");
+    ok(dwError == ERROR_ACCESS_DENIED, "Another package removing the entry: %lu\n", dwError);
+    dwError = TilRemoveEntry(L"lnt-owner-test", NULL);
+    ok(dwError == ERROR_ACCESS_DENIED, "Removing an owned entry without a package: %lu\n", dwError);
+    dwError = TilRemoveEntry(L"lnt-owner-test", L"ln.owner.a");
+    ok(dwError == ERROR_SUCCESS, "The owner removing its entry failed: %lu\n", dwError);
+
+    /* A setup (ownerless) entry */
+    Entry = *Probe;
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_SUCCESS, "Writing a setup entry failed: %lu\n", dwError);
+    dwError = TilRemoveEntry(L"lnt-owner-test", L"ln.owner.b");
+    ok(dwError == ERROR_ACCESS_DENIED, "A package removing a setup entry: %lu\n", dwError);
+    if (CopyFileW(Source, Other, FALSE))
+    {
+        Entry.Path = L"%SystemRoot%\\System32\\lntautoelev2.exe";
+        Entry.Package = L"ln.owner.b";
+        dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+        ok(dwError == ERROR_ALREADY_EXISTS, "Taking over a setup entry for another file: %lu\n", dwError);
+        DeleteFileW(Other);
+    }
+    else
+    {
+        skip("Cannot copy the second image: %lu\n", GetLastError());
+    }
+    Entry = *Probe;
+    Entry.Package = L"ln.owner.b";
+    Entry.ArgumentRule = TIL_ARGS_ANY;
+    Entry.Arguments = NULL;
+    Entry.Audit = L"uac/til-audit/test.md";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_ALREADY_EXISTS, "Taking over a setup entry with wider arguments: %lu\n", dwError);
+    Entry = *Probe;
+    Entry.Package = L"ln.owner.b";
+    Entry.Roles = TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_COM_AUTO_APPROVE;
+    Entry.Clsids = L"{3E5FC7F9-9A51-4367-9063-A120244FBEC7}\0";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_ALREADY_EXISTS, "Taking over a setup entry with another role: %lu\n", dwError);
+    Entry = *Probe;
+    Entry.Package = L"ln.owner.b";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_SUCCESS, "Taking over a setup entry for the same file failed: %lu\n", dwError);
+    ok(TilReadEntry(L"lnt-owner-test", &Owned) == ERROR_SUCCESS && Owned.Present && !wcscmp(Owned.Package, L"ln.owner.b"),
+       "The updating package does not own the entry it took over\n");
+    TilRemoveEntry(L"lnt-owner-test", L"ln.owner.b");
+}
+
 /* What the writer refuses: "any" arguments without an audit, a COM approval without its classes,
  * and a uiAccess image in a directory users can write */
 static
@@ -799,24 +878,7 @@ TestWriterRules(const TIL_ENTRY *Probe)
         }
     }
 
-    /* One owner per component: a second package may not replace the entry, its own package may */
-    Bad = *Probe;
-    Bad.Package = L"ln.owner.a";
-    dwError = TilWriteEntry(L"lnt-owner-test", &Bad);
-    ok(dwError == ERROR_SUCCESS, "Writing an owned entry failed: %lu\n", dwError);
-    Bad.Package = L"ln.owner.b";
-    dwError = TilWriteEntry(L"lnt-owner-test", &Bad);
-    ok(dwError == ERROR_ALREADY_EXISTS, "Another package replacing the entry: %lu\n", dwError);
-    {
-        static TIL_SNAPSHOT Owned;
-
-        ok(TilReadEntry(L"lnt-owner-test", &Owned) == ERROR_SUCCESS && Owned.Present && !wcscmp(Owned.Package, L"ln.owner.a"),
-           "The owner changed after a refused write\n");
-    }
-    Bad.Package = L"ln.owner.a";
-    dwError = TilWriteEntry(L"lnt-owner-test", &Bad);
-    ok(dwError == ERROR_SUCCESS, "The owner rewriting its entry failed: %lu\n", dwError);
-    TilRemoveEntry(L"lnt-owner-test");
+    TestOwnership(Probe);
 
     if (!GetWindowsDirectoryW(WinDir, _countof(WinDir)) || !ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)))
         return;
@@ -838,7 +900,7 @@ TestWriterRules(const TIL_ENTRY *Probe)
     {
         skip("Cannot create the user-writable directory: %lu\n", GetLastError());
     }
-    TilRemoveEntry(L"lnt-writer-rule");
+    TilRemoveEntry(L"lnt-writer-rule", NULL);
     DeleteFileW(Image);
     RemoveDirectoryW(Dir);
     LocalFree(Writable.lpSecurityDescriptor);
@@ -1036,7 +1098,7 @@ TestAutoElevation(HANDLE Lua)
         }
         RegCloseKey(hEntry);
         LocalFree(Loose);
-        ok(TilRemoveEntry(ELEV_AUTO_ENTRY) == ERROR_SUCCESS, "Removing the loosened entry failed\n");
+        ok(TilRemoveEntry(ELEV_AUTO_ENTRY, NULL) == ERROR_SUCCESS, "Removing the loosened entry failed\n");
         ExpectPrompt(Lua, "auto", Listed, "Not on the list");
         dwError = TilWriteEntry(ELEV_AUTO_ENTRY, &ProbeEntry);
         ok(dwError == ERROR_SUCCESS, "Rewriting the entry failed: %lu\n", dwError);
@@ -1080,7 +1142,7 @@ Cleanup:
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, TIL_KEY, 0, KEY_READ, &hList) == ERROR_SUCCESS)
     {
         RegCloseKey(hList);
-        TilRemoveEntry(ELEV_AUTO_ENTRY);
+        TilRemoveEntry(ELEV_AUTO_ENTRY, NULL);
     }
     StringCchPrintfW(Control, _countof(Control), L"%ls\\%ls", MockDir, ELEV_AUTO_IMAGE);
     DeleteFileW(Control);

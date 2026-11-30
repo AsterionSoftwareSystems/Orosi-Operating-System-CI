@@ -519,32 +519,80 @@ SetOptionalValue(
     return RegSetValueExW(hEntry, Name, 0, Type, (const BYTE *)Data, (DWORD)Bytes);
 }
 
-/* An entry another package owns is never overwritten; an entry without an owner (written by
- * setup) may be taken over by the package that updates that file. A read failure is not ours. */
+/* Every item of Sub (NULL: none) is in Super */
 static
 BOOL
-MayOwn(
-    _In_ HKEY hList,
-    _In_ PCWSTR Name,
-    _In_ PCWSTR Package)
+IsSubList(
+    _In_opt_ PCZZWSTR Sub,
+    _In_opt_ PCZZWSTR Super,
+    _In_ BOOL IgnoreCase)
 {
-    WCHAR Owner[TIL_MAX_NAME + 2];
-    DWORD Size = sizeof(Owner) - sizeof(WCHAR), Type, dwError;
-    HKEY hEntry;
-    BOOL Allowed;
+    PCWSTR Item, Other;
+    BOOL Found;
 
-    dwError = OpenListKey(hList, Name, KEY_READ, &hEntry);
-    if (dwError == ERROR_FILE_NOT_FOUND)
-        return TRUE;
-    if (dwError != ERROR_SUCCESS)
-        return FALSE;
-    ZeroMemory(Owner, sizeof(Owner));
-    dwError = RegQueryValueExW(hEntry, L"Package", NULL, &Type, (LPBYTE)Owner, &Size);
-    RegCloseKey(hEntry);
-    if (dwError == ERROR_FILE_NOT_FOUND)
-        return TRUE;
-    Allowed = (dwError == ERROR_SUCCESS && Type == REG_SZ && _wcsicmp(Owner, Package) == 0);
-    return Allowed;
+    for (Item = Sub; Item != NULL && *Item != UNICODE_NULL; Item += wcslen(Item) + 1)
+    {
+        for (Found = FALSE, Other = Super; !Found && Other != NULL && *Other != UNICODE_NULL; Other += wcslen(Other) + 1)
+            Found = IgnoreCase ? !_wcsicmp(Item, Other) : !wcscmp(Item, Other);
+        if (!Found)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* none < listed < any */
+static
+DWORD
+ArgumentRank(
+    _In_ DWORD Rule)
+{
+    return Rule == TIL_ARGS_NONE ? 0 : Rule == TIL_ARGS_LISTED ? 1 : 2;
+}
+
+/* Who may write over an existing entry:
+ * - an owned entry: its owner only (a write without a package never replaces it);
+ * - an ownerless (setup) entry: setup itself, or a package taking it over for the same file,
+ *   without widening its roles, arguments or classes; only the hash may change.
+ * Anything unreadable counts as someone else's. */
+static
+DWORD
+CheckOwnership(
+    _In_ PCWSTR Name,
+    _In_ const TIL_ENTRY *Entry,
+    _In_ PCWSTR Expanded)
+{
+    WCHAR Previous[MAX_PATH];
+    PTIL_SNAPSHOT Existing;
+    BOOL Package = (Entry->Package != NULL && Entry->Package[0] != UNICODE_NULL);
+    DWORD dwError;
+
+    Existing = HeapAlloc(GetProcessHeap(), 0, sizeof(*Existing));
+    if (Existing == NULL)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    dwError = TilReadEntry(Name, Existing);
+    if (dwError != ERROR_SUCCESS || !Existing->Present)
+        goto done;
+    if (Existing->Package[0] != UNICODE_NULL)
+    {
+        if (!Package || _wcsicmp(Existing->Package, Entry->Package) != 0)
+            dwError = ERROR_ALREADY_EXISTS;
+        goto done;
+    }
+    if (!Package)
+        goto done;
+    if (!ExpandListedPath(Existing->Path, Previous, _countof(Previous)) || _wcsicmp(Previous, Expanded) != 0 ||
+        (Entry->Roles & ~Existing->Roles) != 0 ||
+        ArgumentRank(Entry->ArgumentRule) > ArgumentRank(Existing->ArgumentRule) ||
+        (Entry->ArgumentRule == TIL_ARGS_LISTED &&
+         !IsSubList(Entry->Arguments, Existing->Arguments[0] ? Existing->Arguments : NULL, FALSE)) ||
+        !IsSubList(Entry->Clsids, Existing->Clsids[0] ? Existing->Clsids : NULL, TRUE))
+    {
+        dwError = ERROR_ALREADY_EXISTS;
+    }
+
+done:
+    HeapFree(GetProcessHeap(), 0, Existing);
+    return dwError;
 }
 
 /* The servicing path records an installed file: only SYSTEM can, and only for a file whose
@@ -605,14 +653,11 @@ TilWriteEntry(
     if (Entry->ExpectedHash != NULL && memcmp(Entry->ExpectedHash, Hash, TIL_HASH_SIZE) != 0)
         return ERROR_INVALID_DATA;
 
+    /* Refused before anything is written, so another owner's entry stays as it is */
+    dwError = CheckOwnership(Name, Entry, Expanded);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
     dwError = CreateProtectedKey(HKEY_LOCAL_MACHINE, TIL_KEY, &hList);
-    /* Refused before anything is written, so the other package's entry stays as it is */
-    if (dwError == ERROR_SUCCESS && Entry->Package != NULL && Entry->Package[0] != UNICODE_NULL &&
-        !MayOwn(hList, Name, Entry->Package))
-    {
-        RegCloseKey(hList);
-        return ERROR_ALREADY_EXISTS;
-    }
     if (dwError == ERROR_SUCCESS)
         dwError = CreateProtectedKey(hList, Name, &hEntry);
     if (dwError == ERROR_SUCCESS)
@@ -753,15 +798,35 @@ TilEntryFromSnapshot(
     Entry->Package = Snapshot->Package[0] ? Snapshot->Package : NULL;
 }
 
+/* A package removes only its own entries; without a package (setup), only ownerless ones.
+ * Otherwise a package could remove setup's entry and then claim the name for another file. */
 DWORD
 TilRemoveEntry(
-    _In_ PCWSTR Name)
+    _In_ PCWSTR Name,
+    _In_opt_ PCWSTR Package)
 {
+    PTIL_SNAPSHOT Existing;
     HKEY hList;
     DWORD dwError;
 
     if (!IsValidName(Name))
         return ERROR_INVALID_PARAMETER;
+    Existing = HeapAlloc(GetProcessHeap(), 0, sizeof(*Existing));
+    if (Existing == NULL)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    dwError = TilReadEntry(Name, Existing);
+    /* An entry that lost its protection is never trusted; setup may still clear it away */
+    if (dwError == ERROR_INVALID_SECURITY_DESCR && (Package == NULL || Package[0] == UNICODE_NULL))
+        dwError = ERROR_SUCCESS;
+    else if (dwError == ERROR_SUCCESS && Existing->Present &&
+        !((Package != NULL && Package[0] != UNICODE_NULL) ? !_wcsicmp(Existing->Package, Package)
+                                                            : Existing->Package[0] == UNICODE_NULL))
+    {
+        dwError = ERROR_ACCESS_DENIED;
+    }
+    HeapFree(GetProcessHeap(), 0, Existing);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
     dwError = OpenListKey(HKEY_LOCAL_MACHINE, TIL_KEY, KEY_READ | KEY_WRITE, &hList);
     if (dwError != ERROR_SUCCESS)
         return dwError;

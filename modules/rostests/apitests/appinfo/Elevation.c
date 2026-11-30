@@ -11,6 +11,7 @@
 #include <lm.h>
 #include <sddl.h>
 #include <shellapi.h>
+#include <userenv.h>
 #include <winioctl.h>
 #include <appinfo_c.h>
 #include <rpcdcep.h>
@@ -758,6 +759,71 @@ TestStandardUserAuto(PCWSTR Listed)
     NetUserDel(NULL, ELEV_STANDARD_USER);
 }
 
+/* A user-writable directory on the machine PATH: a control run with the machine environment
+ * loads the DLL planted there; the silently elevated probe does not */
+static
+void
+TestMachinePathPlant(HANDLE Lua, PCWSTR Listed, PCWSTR PlantSource, SECURITY_ATTRIBUTES *Readable)
+{
+    static const WCHAR EnvKey[] = L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
+    WCHAR WinDir[MAX_PATH], Dir[MAX_PATH], Plant[MAX_PATH], SystemDir[MAX_PATH], Control[2 * MAX_PATH];
+    static WCHAR OldPath[8192], NewPath[8192 + MAX_PATH];
+    STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+    PROCESS_INFORMATION ProcessInfo;
+    DWORD Size = sizeof(OldPath) - sizeof(WCHAR), Type = REG_EXPAND_SZ, ExitCode = 0;
+    PVOID Environment = NULL;
+    HKEY hKey;
+
+    if (!GetWindowsDirectoryW(WinDir, _countof(WinDir)) || !GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
+        return;
+    StringCchPrintfW(Dir, _countof(Dir), L"%ls\\Temp\\LntPathPlant", WinDir);
+    StringCchPrintfW(Plant, _countof(Plant), L"%ls\\lntplant.dll", Dir);
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, EnvKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
+    {
+        skip("Cannot open the machine environment\n");
+        return;
+    }
+    ZeroMemory(OldPath, sizeof(OldPath));
+    if (RegQueryValueExW(hKey, L"Path", NULL, &Type, (LPBYTE)OldPath, &Size) != ERROR_SUCCESS ||
+        (Type != REG_SZ && Type != REG_EXPAND_SZ) ||
+        (!CreateDirectoryW(Dir, Readable) && GetLastError() != ERROR_ALREADY_EXISTS) ||
+        !CopyFileW(PlantSource, Plant, FALSE))
+    {
+        skip("Cannot set up the machine PATH plant: %lu\n", GetLastError());
+        RegCloseKey(hKey);
+        return;
+    }
+    StringCchPrintfW(NewPath, _countof(NewPath), L"%ls;%ls", OldPath, Dir);
+    if (RegSetValueExW(hKey, L"Path", 0, Type, (const BYTE *)NewPath, (DWORD)((wcslen(NewPath) + 1) * sizeof(WCHAR))) !=
+        ERROR_SUCCESS)
+    {
+        skip("Cannot extend the machine PATH\n");
+        goto Cleanup;
+    }
+
+    StringCchPrintfW(Control, _countof(Control), L"\"%ls\" probe", Listed);
+    if (CreateEnvironmentBlock(&Environment, NULL, FALSE) &&
+        CreateProcessW(Listed, Control, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, Environment,
+                       SystemDir, &StartupInfo, &ProcessInfo))
+    {
+        WaitForSingleObject(ProcessInfo.hProcess, 30000);
+        GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
+        CloseHandle(ProcessInfo.hThread);
+        CloseHandle(ProcessInfo.hProcess);
+    }
+    if (Environment)
+        DestroyEnvironmentBlock(Environment);
+    if (!(ExitCode & 2))
+        skip("Control run: the DLL on the machine PATH does not load (exit 0x%lx); the row is void\n", ExitCode);
+    ExpectSilent(Lua, "auto", Listed, "User-writable directory on the machine PATH");
+
+Cleanup:
+    RegSetValueExW(hKey, L"Path", 0, Type, (const BYTE *)OldPath, (DWORD)((wcslen(OldPath) + 1) * sizeof(WCHAR)));
+    RegCloseKey(hKey);
+    DeleteFileW(Plant);
+    RemoveDirectoryW(Dir);
+}
+
 /* autoElevate: a listed system component at policy 5 starts without a prompt. Every way of
  * naming or changing it that is not exactly the listed file, and policy 2, prompts. */
 static
@@ -838,6 +904,7 @@ TestAutoElevation(HANDLE Lua)
     PolicySet = TRUE;
 
     ExpectSilent(Lua, "auto", Listed, "Listed image, policy 5");
+    TestMachinePathPlant(Lua, Listed, PlantSource, &Readable);
     ExpectPrompt(Lua, "autobad", Listed, "Disallowed argument");
 
     if (GetShortPathNameW(Listed, Short, _countof(Short)) && _wcsicmp(Short, Listed) != 0)
@@ -883,6 +950,7 @@ TestAutoElevation(HANDLE Lua)
         RegCloseKey(hEntry);
         LocalFree(Loose);
         ok(TilRemoveEntry(ELEV_AUTO_ENTRY) == ERROR_SUCCESS, "Removing the loosened entry failed\n");
+        ExpectPrompt(Lua, "auto", Listed, "Not on the list");
         dwError = TilWriteEntry(ELEV_AUTO_ENTRY, L"%SystemRoot%\\System32\\" ELEV_AUTO_IMAGE, TIL_ROLE_AUTO_ELEVATE,
                                 TIL_ARGS_LISTED, L"probe\0", NULL, NULL);
         ok(dwError == ERROR_SUCCESS, "Rewriting the entry failed: %lu\n", dwError);
@@ -905,6 +973,17 @@ TestAutoElevation(HANDLE Lua)
 
     SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Ignored, &IgnoredHad);
     ExpectPrompt(Lua, "auto", Listed, "Listed image, policy 2");
+
+    /* Policy 4 (consent) is never silent: a prompt, or the credentials path while that is not ours */
+    SetPolicyDword(L"ConsentPromptBehaviorAdmin", 4, &Ignored, &IgnoredHad);
+    {
+        BOOL Prompted;
+
+        ExitCode = RunAutoChild(Lua, "auto", Listed, &Prompted);
+        ok((Prompted && ExitCode == ERROR_CANCELLED) || (!Prompted && ExitCode == ERROR_ELEVATION_REQUIRED),
+           "Listed image, policy 4: prompted %d, exit 0x%lx; expected a prompt or ERROR_ELEVATION_REQUIRED\n",
+           Prompted, ExitCode);
+    }
 
     TestStandardUserAuto(Listed);
 

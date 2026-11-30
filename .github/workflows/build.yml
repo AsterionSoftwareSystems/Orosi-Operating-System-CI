@@ -573,6 +573,8 @@ jobs:
         fi
         # Hooked helper hosts (add_rostests_file targets under base/) that apitests start from beside them.
         [ -d "$OUT/base" ] && find "$OUT/base" -type f -name '*_test.exe' -exec cp -v {} apitests-out/amd64/ \;
+        # The update service and its apitest are built but not installed by the image.
+        [ -d "$OUT/base/services/liberntupdate" ] && find "$OUT/base/services/liberntupdate" -maxdepth 1 -type f -name '*.exe' -exec cp -v {} apitests-out/amd64/ \;
         ls -lR apitests-out | head -100
 
     - name: Upload the apitests binaries

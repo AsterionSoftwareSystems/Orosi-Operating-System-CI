@@ -33,9 +33,30 @@ WINE_DEFAULT_DEBUG_CHANNEL(svcdesk);
 /* One lock for every grant: the window station and desktop DACLs are edited read-modify-write, and
    seclogon and appinfo each link this library, in one svchost or in two */
 #define DESKTOP_ACCESS_MUTEX L"Global\\LiberNT.SvcDesk.DesktopAccess"
+#define DESKTOP_ACCESS_WAIT_MS (30 * 1000)
 static CRITICAL_SECTION DesktopAccessLock;
 static HANDLE DesktopAccessMutex;
 static INIT_ONCE DesktopAccessLockInit = INIT_ONCE_STATIC_INIT;
+
+/* Every service account may create global names: a mutex that SYSTEM did not create is not ours */
+static
+BOOL
+IsOwnedBySystem(
+    _In_ HANDLE hObject)
+{
+    PSECURITY_DESCRIPTOR SecurityDescriptor = NULL;
+    PSID Owner = NULL;
+    BOOL bSystem;
+
+    if (GetSecurityInfo(hObject, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION,
+                        &Owner, NULL, NULL, NULL, &SecurityDescriptor) != ERROR_SUCCESS)
+    {
+        return FALSE;
+    }
+    bSystem = Owner != NULL && IsWellKnownSid(Owner, WinLocalSystemSid);
+    LocalFree(SecurityDescriptor);
+    return bSystem;
+}
 
 static
 BOOL
@@ -50,6 +71,13 @@ InitDesktopAccessLock(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
                                                              &Attributes.lpSecurityDescriptor, NULL))
     {
         DesktopAccessMutex = CreateMutexW(&Attributes, FALSE, DESKTOP_ACCESS_MUTEX);
+        if (DesktopAccessMutex && GetLastError() == ERROR_ALREADY_EXISTS && !IsOwnedBySystem(DesktopAccessMutex))
+        {
+            ERR("%S exists and is not owned by SYSTEM; it is not used\n", DESKTOP_ACCESS_MUTEX);
+            CloseHandle(DesktopAccessMutex);
+            DesktopAccessMutex = NULL;
+            SetLastError(ERROR_ACCESS_DENIED);
+        }
         LocalFree(Attributes.lpSecurityDescriptor);
     }
     if (DesktopAccessMutex == NULL)
@@ -57,15 +85,24 @@ InitDesktopAccessLock(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
     return TRUE;
 }
 
+/* A holder that never lets go makes the caller fail, never hang */
 static
-VOID
+DWORD
 AcquireDesktopAccessLock(VOID)
 {
+    DWORD dwWait;
+
     InitOnceExecuteOnce(&DesktopAccessLockInit, InitDesktopAccessLock, NULL, NULL);
     EnterCriticalSection(&DesktopAccessLock);
+    if (DesktopAccessMutex == NULL)
+        return ERROR_SUCCESS;
     /* An abandoned mutex is owned all the same; the DACLs it guarded are re-read before every edit */
-    if (DesktopAccessMutex)
-        WaitForSingleObject(DesktopAccessMutex, INFINITE);
+    dwWait = WaitForSingleObject(DesktopAccessMutex, DESKTOP_ACCESS_WAIT_MS);
+    if (dwWait == WAIT_OBJECT_0 || dwWait == WAIT_ABANDONED)
+        return ERROR_SUCCESS;
+    LeaveCriticalSection(&DesktopAccessLock);
+    ERR("The shared desktop access lock was not released within %u ms\n", DESKTOP_ACCESS_WAIT_MS);
+    return dwWait == WAIT_TIMEOUT ? ERROR_TIMEOUT : GetLastError();
 }
 
 static
@@ -491,7 +528,13 @@ GrantDesktopAccess(
         return NULL;
     }
 
-    AcquireDesktopAccessLock();
+    dwError = AcquireDesktopAccessLock();
+    if (dwError != ERROR_SUCCESS)
+    {
+        HeapFree(GetProcessHeap(), 0, SidBuffer);
+        *pdwError = dwError;
+        return NULL;
+    }
     dwError = OpenDesktopPath(DesktopPath, SessionId, &hWinSta, &hDesktop);
     if (dwError != ERROR_SUCCESS)
         goto done;
@@ -560,11 +603,18 @@ ReleaseDesktopGrant(
 {
     HWINSTA hWinSta;
     HDESK hDesktop;
+    BOOL bShared;
 
-    AcquireDesktopAccessLock();
+    /* The release cannot be refused: without the shared lock it still runs under the module's own */
+    bShared = AcquireDesktopAccessLock() == ERROR_SUCCESS;
+    if (!bShared)
+        EnterCriticalSection(&DesktopAccessLock);
     if (--Grant->Count != 0)
     {
-        ReleaseDesktopAccessLock();
+        if (bShared)
+            ReleaseDesktopAccessLock();
+        else
+            LeaveCriticalSection(&DesktopAccessLock);
         return;
     }
     RemoveEntryList(&Grant->ListEntry);
@@ -574,7 +624,10 @@ ReleaseDesktopGrant(
     if (hWinSta && Grant->WinStaAdded)
         RevokeSid(hWinSta, Grant->Sid);
     CloseDesktopPath(hWinSta, hDesktop);
-    ReleaseDesktopAccessLock();
+    if (bShared)
+        ReleaseDesktopAccessLock();
+    else
+        LeaveCriticalSection(&DesktopAccessLock);
     HeapFree(GetProcessHeap(), 0, Grant);
 }
 
@@ -645,7 +698,9 @@ CheckClientDesktopPath(
 
     if (wcslen(DesktopPath) >= MAX_PATH)
         return ERROR_INVALID_PARAMETER;
-    AcquireDesktopAccessLock();
+    dwError = AcquireDesktopAccessLock();
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
     dwError = OpenDesktopPath(DesktopPath, SessionId, &hWinSta, &hDesktop);
     if (dwError == ERROR_SUCCESS)
         dwError = CheckClientDesktopAccess(hBinding, hWinSta, hDesktop);

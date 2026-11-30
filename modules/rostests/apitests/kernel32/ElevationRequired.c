@@ -324,8 +324,13 @@ START_TEST(ElevationRequired)
         Error = Launch(Restricted, Admin, InvokerEnv);
         ok(Error != ERROR_ELEVATION_REQUIRED, "RunAsInvoker: got %lu\n", Error);
 
+        /* a restricted copy keeps the source token's elevation type: from a filtered runner it is
+           still Limited and highestAvailable asks for elevation, like the runner row above */
         Error = Launch(Restricted, Highest, PlainEnv);
-        ok(Error != ERROR_ELEVATION_REQUIRED, "highestAvailable: got %lu\n", Error);
+        if (GetTokenDword(Restricted, TokenElevationType) == TokenElevationTypeLimited)
+            ok(Error == ERROR_ELEVATION_REQUIRED, "highestAvailable from a restricted Limited token: got %lu\n", Error);
+        else
+            ok(Error != ERROR_ELEVATION_REQUIRED, "highestAvailable: got %lu\n", Error);
 
         Error = Launch(Restricted, Invoker, PlainEnv);
         ok(Error != ERROR_ELEVATION_REQUIRED, "asInvoker: got %lu\n", Error);

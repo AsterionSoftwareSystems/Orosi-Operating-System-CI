@@ -165,9 +165,13 @@ RunChild(HWND Target, DWORD TargetThread, BOOL ExpectBlocked)
         SbxChildFail(&Failures, CHILD_WINDOW_DISALLOW_POSTED, "same-level window-disallowed not posted", GetLastError());
 
     Posted = PostThreadMessageW(TargetThread, WM_SBX_THREAD, 0, 0);
-    if (!Posted)
-        SbxChildFail(&Failures, CHILD_THREAD_POSTED,
-                     "PostThreadMessage failed", GetLastError());
+    if (ExpectBlocked)
+    {
+        if (Posted) SbxChildFail(&Failures, CHILD_THREAD_POSTED, "thread message posted across integrity", 0);
+        else if (GetLastError() != ERROR_ACCESS_DENIED) SbxChildFail(&Failures, CHILD_BLOCKED_WRONG_ERROR, "blocked thread message error", GetLastError());
+    }
+    else if (!Posted)
+        SbxChildFail(&Failures, CHILD_THREAD_POSTED, "same-level thread message blocked", GetLastError());
 
     Posted = SendNotifyMessageW(Target, WM_SBX_BLOCKED, 0, 0);
     if (ExpectBlocked && Posted)
@@ -289,9 +293,12 @@ RunScenario(HANDLE Token, BOOL ExpectBlocked, BOOL Filtered, DWORD ExpectedExit,
     {
         ok(gReceived[0] >= 1, "%s: same-level message not delivered\n", Tag);
     }
-    ok(gReceived[WM_SBX_THREAD - WM_SBX_BLOCKED] == 1,
-       "%s: thread message delivery count %lu\n", Tag,
-       gReceived[WM_SBX_THREAD - WM_SBX_BLOCKED]);
+    if (ExpectBlocked)
+        ok(gReceived[WM_SBX_THREAD - WM_SBX_BLOCKED] == 0, "%s: thread message delivered across integrity %lu\n", Tag, gReceived[WM_SBX_THREAD - WM_SBX_BLOCKED]);
+    else
+        ok(gReceived[WM_SBX_THREAD - WM_SBX_BLOCKED] == 1,
+           "%s: thread message delivery count %lu\n", Tag,
+           gReceived[WM_SBX_THREAD - WM_SBX_BLOCKED]);
 }
 
 static void
@@ -302,7 +309,7 @@ SetupFilterApi(void)
     ok(ChangeWindowMessageFilterEx(gWindow, WM_SBX_WINDOW_ALLOWED, MSGFLT_ALLOW, &Filter), "ChangeWindowMessageFilterEx(allow) failed %lu\n", GetLastError());
     ok(Filter.ExtStatus == MSGFLTINFO_NONE, "first allow ExtStatus %lu\n", Filter.ExtStatus);
     ok(ChangeWindowMessageFilterEx(gWindow, WM_SBX_WINDOW_ALLOWED, MSGFLT_ALLOW, &Filter), "second allow failed %lu\n", GetLastError());
-    ok(Filter.ExtStatus == MSGFLTINFO_NONE, "second allow ExtStatus %lu\n", Filter.ExtStatus);
+    ok(Filter.ExtStatus == MSGFLTINFO_ALREADYALLOWED_FORWND, "second allow ExtStatus %lu\n", Filter.ExtStatus);
     ok(ChangeWindowMessageFilter(WM_SBX_PROCESS_ALLOWED, MSGFLT_ADD), "ChangeWindowMessageFilter(add) failed %lu\n", GetLastError());
     ok(ChangeWindowMessageFilterEx(gWindow, WM_SBX_PROCESS_ALLOWED, MSGFLT_ALLOW, &Filter), "allow over process filter failed %lu\n", GetLastError());
     ok(Filter.ExtStatus == MSGFLTINFO_NONE, "process-allowed ExtStatus %lu\n", Filter.ExtStatus);
@@ -319,8 +326,9 @@ TestInvalidFilterApi(void)
        GetLastError() == ERROR_INVALID_PARAMETER,
        "native window reset behavior %lu\n", GetLastError());
     ok(!ChangeWindowMessageFilterEx(gWindow, WM_USER + 101, 7, NULL), "invalid action accepted\n");
-    ok(ChangeWindowMessageFilter(WM_USER + 100, MSGFLT_RESET),
-       "legacy MSGFLT_RESET failed %lu\n", GetLastError());
+    SetLastError(0);
+    ok(!ChangeWindowMessageFilter(WM_USER + 100, MSGFLT_RESET) && GetLastError() == ERROR_INVALID_PARAMETER,
+       "legacy MSGFLT_RESET behavior %lu\n", GetLastError());
     Filter.cbSize = 1;
     ok(!ChangeWindowMessageFilterEx(gWindow, WM_USER + 102, MSGFLT_ALLOW, &Filter), "bad cbSize accepted\n");
 }

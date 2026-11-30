@@ -2512,10 +2512,16 @@ HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","DisplayName",0x00000000,%APPIN
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ErrorControl",0x00010001,0x00000001
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs"
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ObjectName",0x00000000,"LocalSystem"
-HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","RequiredPrivileges",0x00010000,"SeAssignPrimaryTokenPrivilege","SeIncreaseQuotaPrivilege","SeTcbPrivilege","SeImpersonatePrivilege","SeChangeNotifyPrivilege"
-HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","RequiredPrivileges",0x00010000,"SeAssignPrimaryTokenPrivilege","SeIncreaseQuotaPrivilege","SeTcbPrivilege","SeBackupPrivilege","SeRestorePrivilege","SeDebugPrivilege","SeAuditPrivilege","SeChangeNotifyPrivilege","SeImpersonatePrivilege","SeCreatePermanentPrivilege","SeLoadDriverPrivilege","SeSystemEnvironmentPrivilege"
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Start",0x00010001,0x00000003
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Type",0x00010001,0x00000020
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\appinfo.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo\Security","Security",0x00000001,01,00,14,80,a0,00,00,00,ac,00,00,00,14,00,00,00,30,00,00,00,02,00,1c,00,01,00,00,00,02,80,14,00,ff,01,0f,00,01,01,00,00,00,00,00,01,00,00,00,00,02,00,70,00,05,00,00,00,00,00,14,00,fd,01,02,00,01,01,00,00,00,00,00,05,12,00,00,00,00,00,18,00,ff,01,0f,00,01,02,00,00,00,00,00,05,20,00,00,00,20,02,00,00,00,00,14,00,9d,01,02,00,01,01,00,00,00,00,00,05,04,00,00,00,00,00,14,00,8d,01,02,00,01,01,00,00,00,00,00,05,06,00,00,00,00,00,14,00,00,01,00,00,01,01,00,00,00,00,00,05,0b,00,00,00,01,01,00,00,00,00,00,05,12,00,00,00,01,01,00,00,00,00,00,05,12,00,00,00
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo\TriggerInfo\0","Action",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo\TriggerInfo\0","Data0",0x00000001,30,00,35,00,35,00,30,00,64,00,36,00,64,00,64,00,2d,00,33,00,30,00,34,00,65,00,2d,00,34,00,64,00,37,00,66,00,2d,00,39,00,30,00,37,00,36,00,2d,00,37,00,30,00,61,00,35,00,65,00,33,00,64,00,35,00,62,00,32,00,66,00,32,00,00,00
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo\TriggerInfo\0","DataType0",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo\TriggerInfo\0","GUID",0x00000001,67,d1,90,bc,70,94,39,41,a9,ba,be,0b,bb,f5,b7,4d
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo\TriggerInfo\0","Type",0x00010001,0x00000006
 
 ; Secondary Logon service
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon","DependOnService",0x00010000,"RPCSS"

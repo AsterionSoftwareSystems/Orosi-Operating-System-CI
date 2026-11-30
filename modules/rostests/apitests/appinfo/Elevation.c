@@ -676,7 +676,7 @@ TestPairedCaller(void)
     /* The shell starts the stopped service for a limited caller (no RPC trigger fires yet) */
     if (!LimitedMayStartAppInfo(Lua2))
     {
-        skip("The service DACL does not let the limited caller start the service (Start=2 deviation)\n");
+        skip("The service DACL does not let this limited caller start the service (no Interactive SID?)\n");
     }
     else if (StopAppInfo())
     {

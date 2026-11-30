@@ -53,6 +53,7 @@ extern void func_PIDL(void);
 extern void func_RealShellExecuteEx(void);
 extern void func_RegItemDisplayName(void);
 extern void func_RegItemParse(void);
+extern void func_RunAsVerb(void);
 extern void func_RegenerateUserEnvironment(void);
 extern void func_SHAppBarMessage(void);
 extern void func_SHChangeNotify(void);
@@ -159,6 +160,7 @@ const struct test winetest_testlist[] =
     { "RealShellExecuteEx", func_RealShellExecuteEx },
     { "RegItemDisplayName", func_RegItemDisplayName },
     { "RegItemParse", func_RegItemParse },
+    { "RunAsVerb", func_RunAsVerb },
     { "RegenerateUserEnvironment", func_RegenerateUserEnvironment },
     { "SHAppBarMessage", func_SHAppBarMessage },
     { "SHChangeNotify", func_SHChangeNotify },

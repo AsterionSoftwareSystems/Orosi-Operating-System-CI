@@ -50,6 +50,7 @@ list(APPEND SOURCE
     RecentDocs.cpp
     RegItemDisplayName.cpp
     RegItemParse.cpp
+    RunAsVerb.cpp
     RegenerateUserEnvironment.cpp
     SearchFolder.cpp
     SHAppBarMessage.cpp

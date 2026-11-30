@@ -673,6 +673,119 @@ typedef struct _REASSIGN_BLOCKS {
   DWORD BlockNumber[1];
 } REASSIGN_BLOCKS, *PREASSIGN_BLOCKS;
 
+/* Online/offline and read-only disk attributes, as in the Win11 SDK */
+#define IOCTL_DISK_GET_DISK_ATTRIBUTES CTL_CODE(IOCTL_DISK_BASE,0x003c,METHOD_BUFFERED,FILE_ANY_ACCESS)
+#define IOCTL_DISK_SET_DISK_ATTRIBUTES CTL_CODE(IOCTL_DISK_BASE,0x003d,METHOD_BUFFERED,FILE_READ_ACCESS | FILE_WRITE_ACCESS)
+
+#define DISK_ATTRIBUTE_OFFLINE   0x0000000000000001
+#define DISK_ATTRIBUTE_READ_ONLY 0x0000000000000002
+
+typedef struct _GET_DISK_ATTRIBUTES {
+  DWORD Version;
+  DWORD Reserved1;
+  DWORDLONG Attributes;
+} GET_DISK_ATTRIBUTES, *PGET_DISK_ATTRIBUTES;
+
+typedef struct _SET_DISK_ATTRIBUTES {
+  DWORD Version;
+  BOOLEAN Persist;
+  BYTE Reserved1[3];
+  DWORDLONG Attributes;
+  DWORDLONG AttributesMask;
+  DWORD Reserved2[4];
+} SET_DISK_ATTRIBUTES, *PSET_DISK_ATTRIBUTES;
+
+/* SMART through the disk class driver, as in the Win11 SDK */
+#define SMART_GET_VERSION        CTL_CODE(IOCTL_DISK_BASE,0x0020,METHOD_BUFFERED,FILE_READ_ACCESS)
+#define SMART_SEND_DRIVE_COMMAND CTL_CODE(IOCTL_DISK_BASE,0x0021,METHOD_BUFFERED,FILE_READ_ACCESS | FILE_WRITE_ACCESS)
+#define SMART_RCV_DRIVE_DATA     CTL_CODE(IOCTL_DISK_BASE,0x0022,METHOD_BUFFERED,FILE_READ_ACCESS | FILE_WRITE_ACCESS)
+
+typedef struct _GETVERSIONINPARAMS {
+  BYTE bVersion;
+  BYTE bRevision;
+  BYTE bReserved;
+  BYTE bIDEDeviceMap;
+  DWORD fCapabilities;
+  DWORD dwReserved[4];
+} GETVERSIONINPARAMS, *PGETVERSIONINPARAMS, *LPGETVERSIONINPARAMS;
+
+#define CAP_ATA_ID_CMD   1
+#define CAP_ATAPI_ID_CMD 2
+#define CAP_SMART_CMD    4
+
+typedef struct _IDEREGS {
+  BYTE bFeaturesReg;
+  BYTE bSectorCountReg;
+  BYTE bSectorNumberReg;
+  BYTE bCylLowReg;
+  BYTE bCylHighReg;
+  BYTE bDriveHeadReg;
+  BYTE bCommandReg;
+  BYTE bReserved;
+} IDEREGS, *PIDEREGS, *LPIDEREGS;
+
+#define IDE_ATAPI_IDENTIFY 0xA1
+#define IDE_ATA_IDENTIFY   0xEC
+
+#pragma pack(push, 1)
+typedef struct _SENDCMDINPARAMS {
+  DWORD cBufferSize;
+  IDEREGS irDriveRegs;
+  BYTE bDriveNumber;
+  BYTE bReserved[3];
+  DWORD dwReserved[4];
+  BYTE bBuffer[1];
+} SENDCMDINPARAMS, *PSENDCMDINPARAMS, *LPSENDCMDINPARAMS;
+#pragma pack(pop)
+
+#define SMART_NO_ERROR          0
+#define SMART_IDE_ERROR         1
+#define SMART_INVALID_FLAG      2
+#define SMART_INVALID_COMMAND   3
+#define SMART_INVALID_BUFFER    4
+#define SMART_INVALID_DRIVE     5
+#define SMART_INVALID_IOCTL     6
+#define SMART_ERROR_NO_MEM      7
+#define SMART_INVALID_REGISTER  8
+#define SMART_NOT_SUPPORTED     9
+#define SMART_NO_IDE_DEVICE     10
+
+typedef struct _DRIVERSTATUS {
+  BYTE bDriverError;
+  BYTE bIDEError;
+  BYTE bReserved[2];
+  DWORD dwReserved[2];
+} DRIVERSTATUS, *PDRIVERSTATUS, *LPDRIVERSTATUS;
+
+#pragma pack(push, 1)
+typedef struct _SENDCMDOUTPARAMS {
+  DWORD cBufferSize;
+  DRIVERSTATUS DriverStatus;
+  BYTE bBuffer[1];
+} SENDCMDOUTPARAMS, *PSENDCMDOUTPARAMS, *LPSENDCMDOUTPARAMS;
+#pragma pack(pop)
+
+#define READ_ATTRIBUTE_BUFFER_SIZE  512
+#define IDENTIFY_BUFFER_SIZE        512
+#define READ_THRESHOLD_BUFFER_SIZE  512
+#define SMART_LOG_SECTOR_SIZE       512
+
+#define READ_ATTRIBUTES         0xD0
+#define READ_THRESHOLDS         0xD1
+#define ENABLE_DISABLE_AUTOSAVE 0xD2
+#define SAVE_ATTRIBUTE_VALUES   0xD3
+#define EXECUTE_OFFLINE_DIAGS   0xD4
+#define SMART_READ_LOG          0xD5
+#define SMART_WRITE_LOG         0xD6
+#define ENABLE_SMART            0xD8
+#define DISABLE_SMART           0xD9
+#define RETURN_SMART_STATUS     0xDA
+#define ENABLE_DISABLE_AUTO_OFFLINE 0xDB
+
+#define SMART_CMD     0xB0
+#define SMART_CYL_LOW 0x4F
+#define SMART_CYL_HI  0xC2
+
 #endif /* _NTDDDISK_H_ */
 
 // #ifndef _NTDDSER_

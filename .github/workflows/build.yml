@@ -187,6 +187,7 @@ jobs:
         ninja -C ${{steps.configure.outputs.outdir}} submodules
 
     - name: Build images
+      timeout-minutes: 100
       run: |
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         ninja -C ${{steps.configure.outputs.outdir}} bootcd liberntimg liberntvhd -k0
@@ -549,6 +550,8 @@ jobs:
         OUT=${{steps.configure.outputs.outdir}}
         mkdir -p apitests-out/amd64 apitests-out/wow64
         find "$OUT/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/amd64/ \;
+        # Helpers the apitests start from beside them.
+        find "$OUT/modules/rostests/apitests" -type f \( -name '*_helper.exe' -o -name 'sandbox_unsigned.dll' \) -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/apitests" ]; then
           find "$OUT/_wow64_i386/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/wow64/ \;
         fi
@@ -1277,6 +1280,10 @@ jobs:
         $out = "${{steps.configure.outputs.outdir}}"
         New-Item -ItemType Directory -Force -Path apitests-out/amd64, apitests-out/wow64 | Out-Null
         Get-ChildItem -Recurse "$out/modules/rostests/apitests" -Filter '*_apitest.exe' -File |
+            ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
+        # Helpers the apitests start from beside them.
+        Get-ChildItem -Recurse "$out/modules/rostests/apitests" -File |
+            Where-Object { $_.Name -like '*_helper.exe' -or $_.Name -eq 'sandbox_unsigned.dll' } |
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
         if (Test-Path "$out/_wow64_i386/modules/rostests/apitests") {
             Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/apitests" -Filter '*_apitest.exe' -File |

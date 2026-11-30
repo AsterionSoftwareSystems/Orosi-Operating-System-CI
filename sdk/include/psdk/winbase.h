@@ -2126,6 +2126,27 @@ GetNamedPipeClientProcessId(
     _In_ HANDLE Pipe,
     _Out_ PULONG ClientProcessId);
 
+WINBASEAPI
+BOOL
+WINAPI
+GetNamedPipeClientSessionId(
+    _In_ HANDLE Pipe,
+    _Out_ PULONG ClientSessionId);
+
+WINBASEAPI
+BOOL
+WINAPI
+GetNamedPipeServerProcessId(
+    _In_ HANDLE Pipe,
+    _Out_ PULONG ServerProcessId);
+
+WINBASEAPI
+BOOL
+WINAPI
+GetNamedPipeServerSessionId(
+    _In_ HANDLE Pipe,
+    _Out_ PULONG ServerSessionId);
+
 BOOL
 WINAPI
 GetNamedPipeHandleStateA(

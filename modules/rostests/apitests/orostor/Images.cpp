@@ -363,7 +363,8 @@ static void TestRoundTrips(void)
         VHDX_HEADER h = {};
         ReadAt(img, VHDX_HEADER1_OFFSET, &h, sizeof(h));
         ok(h.Signature == 0, "a cancelled VHDX carries a header\n");
-        ok_hex(ProbeImage(img, info), Size(img) % 512 ? ORO_E_IMAGE_FORMAT : S_OK);
+        HRESULT probeExpected = Size(img) % 512 ? ORO_E_IMAGE_FORMAT : S_OK;
+        ok_hex(ProbeImage(img, info), probeExpected);
         ok(info.Format == ImageFormat::Raw || FAILED(ProbeImage(img, info)), "a cancelled VHDX probes as VHDX\n");
     }
     CloseHandle(img);

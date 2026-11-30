@@ -97,7 +97,7 @@ static void CheckFile(HANDLE h, Parsed &out, const wchar_t *tag)
     ok(ReadAt(h, 0, buf.data(), 64 * 1024), "%S: read identifier\n", tag);
     const VHDX_FILE_IDENTIFIER *id = (const VHDX_FILE_IDENTIFIER *)buf.data();
     ok(id->Signature == VHDX_FILE_SIGNATURE, "%S: signature %I64x\n", tag, id->Signature);
-    ok(wcsncmp(id->Creator, L"Orosi", 5) == 0, "%S: creator %.16S\n", tag, id->Creator);
+    ok(wcsncmp(id->Creator, L"Orosi", 5) == 0, "%S: creator %.*ls\n", tag, 16, id->Creator);
 
     /* both headers valid, sequence 1 then 2, clean log at 1 MiB */
     for (int i = 0; i < 2; i++)
@@ -110,7 +110,7 @@ static void CheckFile(HANDLE h, Parsed &out, const wchar_t *tag)
         ok(VhdxCrc32c(&c, sizeof(c)) == hd.Checksum, "%S: header %d checksum\n", tag, i);
         ok(hd.Version == 1 && hd.LogVersion == 0, "%S: header %d versions %u/%u\n", tag, i, hd.Version, hd.LogVersion);
         ok(hd.SequenceNumber == (ULONGLONG)(i + 1), "%S: header %d sequence %I64u\n", tag, i, hd.SequenceNumber);
-        ok(hd.LogOffset == 1024 * 1024 && hd.LogLength == 1024 * 1024, "%S: header %d log %I64x/%x\n", tag, i, hd.LogOffset, hd.LogLength);
+        ok(hd.LogOffset == 1024 * 1024 && hd.LogLength == 1024 * 1024, "%S: header %d log %I64x/%lx\n", tag, i, hd.LogOffset, hd.LogLength);
         ok(NullGuid(hd.LogGuid), "%S: header %d log not clean\n", tag, i);
         ok(!NullGuid(hd.FileWriteGuid) && !NullGuid(hd.DataWriteGuid), "%S: header %d write guids\n", tag, i);
         for (size_t k = 0; k < sizeof(hd.Reserved); k++)

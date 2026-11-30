@@ -1210,6 +1210,9 @@ DriverEntry(
 
     DriverObject->DriverUnload = DriverUnload;
 
+    /* Read the UIPI policy once at init; the UIPI gates test the cached flag */
+    IntUipiInitializePolicy();
+
     /* Register Object Manager Callbacks */
     CalloutData.ProcessCallout = Win32kProcessCallback;
     CalloutData.ThreadCallout = Win32kThreadCallback;

@@ -648,10 +648,10 @@ again:
 
 /* Per-thread marker of a refused elevation, so the failure path shows no error whatever
  * API calls run between the refusal and ExecuteFailed. */
+static LONG s_Slot = (LONG)TLS_OUT_OF_INDEXES;
+
 static DWORD SHELL_RefusalSlot(void)
 {
-    static LONG s_Slot = (LONG)TLS_OUT_OF_INDEXES;
-
     if (s_Slot == (LONG)TLS_OUT_OF_INDEXES)
     {
         DWORD dwSlot = TlsAlloc();
@@ -662,6 +662,14 @@ static DWORD SHELL_RefusalSlot(void)
         }
     }
     return (DWORD)s_Slot;
+}
+
+/* Called from DllMain on DLL_PROCESS_DETACH when shell32 is unloaded, not at process exit */
+EXTERN_C VOID SHELL_FreeExecuteSlots(VOID)
+{
+    LONG Slot = InterlockedExchange(&s_Slot, (LONG)TLS_OUT_OF_INDEXES);
+    if (Slot != (LONG)TLS_OUT_OF_INDEXES)
+        TlsFree((DWORD)Slot);
 }
 
 static VOID SHELL_SetRefused(BOOL bRefused)

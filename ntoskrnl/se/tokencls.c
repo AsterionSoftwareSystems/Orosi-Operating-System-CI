@@ -1648,7 +1648,7 @@ NtQueryInformationToken(
                         break;
                     case TokenElevation:
                         /* 0 for the filtered half of a pair; otherwise by the groups and
-                           privileges held, as Windows answers (ARCH 5 deviation closed) */
+                           privileges held, as Windows answers */
                         Value = (Token->TokenFlags & TOKEN_LUA) ? 0 : SepTokenIsElevatedByContent(Token);
                         break;
                     case TokenVirtualizationAllowed:

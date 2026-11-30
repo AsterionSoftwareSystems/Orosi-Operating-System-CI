@@ -41,6 +41,8 @@ HRESULT WINAPI ObjrefMoniker_CreateInstance(IClassFactory *iface, IUnknown *pUnk
 HRESULT WINAPI PointerMoniker_CreateInstance(IClassFactory *iface, IUnknown *pUnk, REFIID riid, void **ppv);
 HRESULT NewMoniker_GetClassObject(REFIID riid, void **obj);
 HRESULT NewMoniker_CreateFromDisplayName(const WCHAR *display_name, ULONG *eaten, IMoniker **moniker);
+HRESULT NewMoniker_ParseClsid(const WCHAR *display_name, CLSID *clsid, ULONG *eaten);
+HRESULT ElevationMoniker_CreateFromDisplayName(const WCHAR *display_name, ULONG *eaten, IMoniker **moniker);
 #ifndef __REACTOS__
 HRESULT WINAPI ComCat_CreateInstance(IClassFactory *iface, IUnknown *pUnk, REFIID riid, void **ppv);
 #endif

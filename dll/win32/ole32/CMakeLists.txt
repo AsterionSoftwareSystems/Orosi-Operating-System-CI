@@ -31,6 +31,7 @@ list(APPEND SOURCE
     compositemoniker.c
     datacache.c
     defaulthandler.c
+    elevationmoniker.c
     dictionary.c
     filelockbytes.c
     filemoniker.c

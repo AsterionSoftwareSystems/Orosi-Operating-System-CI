@@ -318,17 +318,14 @@ static const IMonikerVtbl NewMonikerVtbl =
 };
 
 /* "new:" followed by a CLSID with or without braces; *eaten stops after the CLSID */
-HRESULT NewMoniker_CreateFromDisplayName(const WCHAR *display_name, ULONG *eaten, IMoniker **moniker)
+HRESULT NewMoniker_ParseClsid(const WCHAR *display_name, CLSID *clsid, ULONG *eaten)
 {
     const WCHAR *s = display_name;
     WCHAR uuid[37];
     BOOL braces;
-    CLSID clsid;
-    HRESULT hr;
     int i;
 
     *eaten = 0;
-    *moniker = NULL;
     if (wcsnicmp(s, L"new:", 4))
         return MK_E_SYNTAX;
     s += 4;
@@ -339,7 +336,7 @@ HRESULT NewMoniker_CreateFromDisplayName(const WCHAR *display_name, ULONG *eaten
             return MK_E_SYNTAX;
     memcpy(uuid, s, 36 * sizeof(WCHAR));
     uuid[36] = 0;
-    if (UuidFromStringW(uuid, &clsid) != RPC_S_OK)
+    if (UuidFromStringW(uuid, clsid) != RPC_S_OK)
         return MK_E_SYNTAX;
     s += 36;
     if (braces)
@@ -348,9 +345,22 @@ HRESULT NewMoniker_CreateFromDisplayName(const WCHAR *display_name, ULONG *eaten
             return MK_E_SYNTAX;
         s++;
     }
-    hr = create_new_moniker(&clsid, moniker);
-    if (SUCCEEDED(hr))
-        *eaten = s - display_name;
+    *eaten = s - display_name;
+    return S_OK;
+}
+
+HRESULT NewMoniker_CreateFromDisplayName(const WCHAR *display_name, ULONG *eaten, IMoniker **moniker)
+{
+    CLSID clsid;
+    ULONG n;
+    HRESULT hr;
+
+    *eaten = 0;
+    *moniker = NULL;
+    if (FAILED(hr = NewMoniker_ParseClsid(display_name, &clsid, &n)))
+        return hr;
+    if (SUCCEEDED(hr = create_new_moniker(&clsid, moniker)))
+        *eaten = n;
     return hr;
 }
 

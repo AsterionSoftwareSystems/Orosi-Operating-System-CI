@@ -133,6 +133,74 @@ static void test_persist(void)
     IMoniker_Release(mk);
 }
 
+#define ELEV_ADMIN   L"Elevation:Administrator!new:{0002E005-0000-0000-C000-000000000046}"
+#define ELEV_HIGHEST L"Elevation:Highest!new:{0002E005-0000-0000-C000-000000000046}"
+
+static BOOL uac_off(void)
+{
+    DWORD value = 1, size = sizeof(value);
+
+    return RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                        L"EnableLUA", RRF_RT_REG_DWORD, NULL, &value, &size) == ERROR_SUCCESS && !value;
+}
+
+static void test_elevation(void)
+{
+    static const WCHAR *bad[] =
+    {
+        L"Elevation:Administrator",
+        L"Elevation:Admin!new:{0002E005-0000-0000-C000-000000000046}",
+        L"Elevation:Administrator!clsid:0002E005-0000-0000-C000-000000000046",
+        L"Elevation:Administrator!new:{0002E005-0000-0000-C000-000000000046}!new:{0002E005-0000-0000-C000-000000000046}",
+    };
+    ICatInformation *info = NULL;
+    IMoniker *mk;
+    IBindCtx *bc;
+    WCHAR *name;
+    ULONG eaten;
+    HRESULT hr;
+    int i;
+
+    mk = parse(ELEV_ADMIN, &eaten, &hr);
+    ok(hr == S_OK, "parse Administrator: 0x%08lx\n", hr);
+    ok(eaten == 66, "eaten %lu, expected 66 (the whole name)\n", eaten);
+    if (mk)
+    {
+        CreateBindCtx(0, &bc);
+        hr = IMoniker_GetDisplayName(mk, bc, NULL, &name);
+        ok(hr == S_OK, "GetDisplayName: 0x%08lx\n", hr);
+        if (SUCCEEDED(hr))
+        {
+            ok(!wcscmp(name, ELEV_ADMIN), "display name %s\n", wine_dbgstr_w(name));
+            CoTaskMemFree(name);
+        }
+        IBindCtx_Release(bc);
+        IMoniker_Release(mk);
+    }
+    mk = parse(ELEV_HIGHEST, &eaten, &hr);
+    ok(hr == S_OK, "parse Highest: 0x%08lx\n", hr);
+    ok(eaten == 60, "eaten %lu, expected 60\n", eaten);
+    if (mk)
+        IMoniker_Release(mk);
+
+    for (i = 0; i < ARRAYSIZE(bad); i++)
+    {
+        mk = parse(bad[i], &eaten, &hr);
+        ok(FAILED(hr) && !mk, "%s: 0x%08lx, moniker %p\n", wine_dbgstr_w(bad[i]), hr, mk);
+        if (mk)
+            IMoniker_Release(mk);
+    }
+
+    /* With UAC on, never an unelevated instance: refused until AppInfo provides the activation */
+    hr = CoGetObject(ELEV_ADMIN, NULL, &IID_ICatInformation, (void **)&info);
+    if (uac_off())
+        ok(hr == S_OK, "UAC off: plain activation expected, 0x%08lx\n", hr);
+    else
+        ok(hr == HRESULT_FROM_WIN32(ERROR_SERVICE_NOT_ACTIVE), "UAC on: 0x%08lx\n", hr);
+    if (info)
+        ICatInformation_Release(info);
+}
+
 START_TEST(newmoniker)
 {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
@@ -140,5 +208,6 @@ START_TEST(newmoniker)
     test_parse();
     test_bind();
     test_persist();
+    test_elevation();
     CoUninitialize();
 }

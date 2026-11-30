@@ -32,18 +32,18 @@ static LONG Started;
 static LONG Attached;
 static LONG SeenNtfs;
 static LONG SeenFat;
-static LONG PreCreate;
-static LONG PostCreate;
+static LONG PreCreateCount;
+static LONG PostCreateCount;
 static LONG Redirected;
 static LONG NameQueried;
-static LONG PreRead;
-static LONG PostRead;
-static LONG PreWrite;
-static LONG PostWrite;
-static LONG PreSetInformation;
-static LONG PreQueryDirectory;
-static LONG PreCleanup;
-static LONG PreClose;
+static LONG PreReadCount;
+static LONG PostReadCount;
+static LONG PreWriteCount;
+static LONG PostWriteCount;
+static LONG PreSetInformationCount;
+static LONG PreQueryDirectoryCount;
+static LONG PreCleanupCount;
+static LONG PreCloseCount;
 static LONG StreamContexts;
 static LONG StreamContextCleanups;
 
@@ -103,7 +103,7 @@ PreCreate(
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
 
-    InterlockedIncrement(&PreCreate);
+    InterlockedIncrement(&PreCreateCount);
     Status = FltGetFileNameInformation(Data,
                                        FLT_FILE_NAME_NORMALIZED |
                                        FLT_FILE_NAME_QUERY_DEFAULT,
@@ -153,7 +153,7 @@ PostCreate(
     UNREFERENCED_PARAMETER(CompletionContext);
     UNREFERENCED_PARAMETER(Flags);
 
-    InterlockedIncrement(&PostCreate);
+    InterlockedIncrement(&PostCreateCount);
     if (!NT_SUCCESS(Data->IoStatus.Status) || FltObjects->FileObject == NULL)
         return FLT_POSTOP_FINISHED_PROCESSING;
 
@@ -191,7 +191,7 @@ PreRead(
     UNREFERENCED_PARAMETER(Data);
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
-    InterlockedIncrement(&PreRead);
+    InterlockedIncrement(&PreReadCount);
     return FLT_PREOP_SUCCESS_WITH_CALLBACK;
 }
 
@@ -208,7 +208,7 @@ PostRead(
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
     UNREFERENCED_PARAMETER(Flags);
-    InterlockedIncrement(&PostRead);
+    InterlockedIncrement(&PostReadCount);
     return FLT_POSTOP_FINISHED_PROCESSING;
 }
 
@@ -223,7 +223,7 @@ PreWrite(
     UNREFERENCED_PARAMETER(Data);
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
-    InterlockedIncrement(&PreWrite);
+    InterlockedIncrement(&PreWriteCount);
     return FLT_PREOP_SUCCESS_WITH_CALLBACK;
 }
 
@@ -240,7 +240,7 @@ PostWrite(
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
     UNREFERENCED_PARAMETER(Flags);
-    InterlockedIncrement(&PostWrite);
+    InterlockedIncrement(&PostWriteCount);
     return FLT_POSTOP_FINISHED_PROCESSING;
 }
 
@@ -255,7 +255,7 @@ PreSetInformation(
     UNREFERENCED_PARAMETER(Data);
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
-    InterlockedIncrement(&PreSetInformation);
+    InterlockedIncrement(&PreSetInformationCount);
     return FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 
@@ -270,7 +270,7 @@ PreQueryDirectory(
     UNREFERENCED_PARAMETER(Data);
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
-    InterlockedIncrement(&PreQueryDirectory);
+    InterlockedIncrement(&PreQueryDirectoryCount);
     return FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 
@@ -285,7 +285,7 @@ PreCleanup(
     UNREFERENCED_PARAMETER(Data);
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
-    InterlockedIncrement(&PreCleanup);
+    InterlockedIncrement(&PreCleanupCount);
     return FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 
@@ -300,7 +300,7 @@ PreClose(
     UNREFERENCED_PARAMETER(Data);
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
-    InterlockedIncrement(&PreClose);
+    InterlockedIncrement(&PreCloseCount);
     return FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 
@@ -372,18 +372,18 @@ ResetCounts(VOID)
     InterlockedExchange(&Attached, 0);
     InterlockedExchange(&SeenNtfs, 0);
     InterlockedExchange(&SeenFat, 0);
-    InterlockedExchange(&PreCreate, 0);
-    InterlockedExchange(&PostCreate, 0);
+    InterlockedExchange(&PreCreateCount, 0);
+    InterlockedExchange(&PostCreateCount, 0);
     InterlockedExchange(&Redirected, 0);
     InterlockedExchange(&NameQueried, 0);
-    InterlockedExchange(&PreRead, 0);
-    InterlockedExchange(&PostRead, 0);
-    InterlockedExchange(&PreWrite, 0);
-    InterlockedExchange(&PostWrite, 0);
-    InterlockedExchange(&PreSetInformation, 0);
-    InterlockedExchange(&PreQueryDirectory, 0);
-    InterlockedExchange(&PreCleanup, 0);
-    InterlockedExchange(&PreClose, 0);
+    InterlockedExchange(&PreReadCount, 0);
+    InterlockedExchange(&PostReadCount, 0);
+    InterlockedExchange(&PreWriteCount, 0);
+    InterlockedExchange(&PostWriteCount, 0);
+    InterlockedExchange(&PreSetInformationCount, 0);
+    InterlockedExchange(&PreQueryDirectoryCount, 0);
+    InterlockedExchange(&PreCleanupCount, 0);
+    InterlockedExchange(&PreCloseCount, 0);
     InterlockedExchange(&StreamContexts, 0);
     InterlockedExchange(&StreamContextCleanups, 0);
 }
@@ -429,14 +429,14 @@ CheckFilter(VOID)
 {
     ok(Started != 0, "filter was not started\n");
     ok(Attached > 0, "filter did not attach to a disk filesystem\n");
-    ok(PreCreate > 0 && PostCreate > 0, "create callbacks did not run\n");
+    ok(PreCreateCount > 0 && PostCreateCount > 0, "create callbacks did not run\n");
     ok(NameQueried > 0, "normalized name query did not run\n");
     ok(Redirected > 0, "STATUS_REPARSE redirection did not run\n");
-    ok(PreWrite > 0 && PostWrite > 0, "write callbacks did not run\n");
-    ok(PreRead > 0 && PostRead > 0, "read callbacks did not run\n");
-    ok(PreSetInformation > 0, "set-information callback did not run\n");
-    ok(PreQueryDirectory > 0, "query-directory callback did not run\n");
-    ok(PreCleanup > 0 && PreClose > 0, "cleanup/close callbacks did not run\n");
+    ok(PreWriteCount > 0 && PostWriteCount > 0, "write callbacks did not run\n");
+    ok(PreReadCount > 0 && PostReadCount > 0, "read callbacks did not run\n");
+    ok(PreSetInformationCount > 0, "set-information callback did not run\n");
+    ok(PreQueryDirectoryCount > 0, "query-directory callback did not run\n");
+    ok(PreCleanupCount > 0 && PreCloseCount > 0, "cleanup/close callbacks did not run\n");
     ok(StreamContexts > 0, "stream context was not attached\n");
 }
 

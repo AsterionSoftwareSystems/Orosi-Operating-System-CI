@@ -1,0 +1,460 @@
+/*
+ * PROJECT:     LiberNT trusted image list
+ * LICENSE:     GPL-2.0+ (https://spdx.org/licenses/GPL-2.0+)
+ * PURPOSE:     The protected list of system images that may be trusted without a prompt
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <stdarg.h>
+#include <string.h>
+#include <wchar.h>
+
+#define WIN32_NO_STATUS
+#define _INC_WINDOWS
+#define COM_NO_WINDOWS_H
+#include <windef.h>
+#include <winbase.h>
+#include <winreg.h>
+#include <aclapi.h>
+#include <sddl.h>
+#include <bcrypt.h>
+
+#define NTOS_MODE_USER
+#include <ndk/rtlfuncs.h>
+
+#define NDEBUG
+#include <debug.h>
+
+#include "til.h"
+
+/* Owned by SYSTEM, written by SYSTEM only; administrators may read it */
+#define TIL_SDDL L"O:SYG:SYD:P(A;CI;KA;;;SY)(A;CI;KR;;;BA)"
+
+#define TIL_WRITE_RIGHTS (KEY_SET_VALUE | KEY_CREATE_SUB_KEY | KEY_CREATE_LINK | DELETE | WRITE_DAC | \
+                          WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL)
+
+#define TIL_READ_CHUNK      (64 * 1024)
+#define TIL_MAX_IMAGE_SIZE  (512 * 1024 * 1024)
+
+/* Anything but SYSTEM-owned, protected and SYSTEM-only for writes makes the whole list untrusted */
+static
+BOOL
+IsProtectedKey(
+    _In_ HKEY hKey)
+{
+    PSECURITY_DESCRIPTOR Descriptor = NULL;
+    SECURITY_DESCRIPTOR_CONTROL Control;
+    ACL_SIZE_INFORMATION AclInfo;
+    PACCESS_ALLOWED_ACE Ace;
+    PSID Owner = NULL;
+    PACL Dacl = NULL;
+    DWORD Revision, i;
+    BOOL Protected = FALSE;
+
+    if (GetSecurityInfo(hKey, SE_REGISTRY_KEY, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                        &Owner, NULL, &Dacl, NULL, &Descriptor) != ERROR_SUCCESS)
+    {
+        return FALSE;
+    }
+    if (Owner == NULL || !IsWellKnownSid(Owner, WinLocalSystemSid) || Dacl == NULL ||
+        !GetSecurityDescriptorControl(Descriptor, &Control, &Revision) || !(Control & SE_DACL_PROTECTED) ||
+        !GetAclInformation(Dacl, &AclInfo, sizeof(AclInfo), AclSizeInformation))
+    {
+        goto done;
+    }
+    for (i = 0; i < AclInfo.AceCount; i++)
+    {
+        if (!GetAce(Dacl, i, (PVOID *)&Ace))
+            goto done;
+        if (Ace->Header.AceType == ACCESS_DENIED_ACE_TYPE)
+            continue;
+        if (Ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE)
+            goto done;
+        if ((Ace->Mask & TIL_WRITE_RIGHTS) && !IsWellKnownSid((PSID)&Ace->SidStart, WinLocalSystemSid))
+            goto done;
+    }
+    Protected = TRUE;
+
+done:
+    LocalFree(Descriptor);
+    return Protected;
+}
+
+static
+BOOL
+IsValidName(
+    _In_ PCWSTR Name)
+{
+    SIZE_T Length = wcslen(Name), i;
+
+    if (Length == 0 || Length > TIL_MAX_NAME)
+        return FALSE;
+    for (i = 0; i < Length; i++)
+    {
+        if (!((Name[i] >= L'A' && Name[i] <= L'Z') || (Name[i] >= L'a' && Name[i] <= L'z') ||
+              (Name[i] >= L'0' && Name[i] <= L'9') || Name[i] == L'.' || Name[i] == L'_' || Name[i] == L'-'))
+        {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static
+BOOL
+ExpandListedPath(
+    _In_ PCWSTR Path,
+    _Out_writes_(Chars) PWSTR Expanded,
+    _In_ DWORD Chars)
+{
+    DWORD Length = ExpandEnvironmentStringsW(Path, Expanded, Chars);
+
+    /* Only an absolute path on a drive letter; nothing left unexpanded */
+    return Length != 0 && Length <= Chars && Expanded[0] != UNICODE_NULL && Expanded[1] == L':' &&
+           Expanded[2] == L'\\' && wcschr(Expanded, L'%') == NULL;
+}
+
+static
+BOOL
+ReadDword(
+    _In_ HKEY hKey,
+    _In_ PCWSTR Name,
+    _Out_ PDWORD Value)
+{
+    DWORD Size = sizeof(*Value), Type;
+
+    *Value = 0;
+    return RegQueryValueExW(hKey, Name, NULL, &Type, (LPBYTE)Value, &Size) == ERROR_SUCCESS &&
+           Type == REG_DWORD && Size == sizeof(*Value);
+}
+
+static
+BOOL
+ArgumentsAllowed(
+    _In_ HKEY hEntry,
+    _In_ DWORD Rule,
+    _In_opt_ PCWSTR Arguments)
+{
+    WCHAR Allowed[1024];
+    DWORD Size = sizeof(Allowed) - 2 * sizeof(WCHAR), Type;
+    SIZE_T Length;
+    PCWSTR Item;
+
+    if (Arguments == NULL)
+        Arguments = L"";
+    while (*Arguments == L' ' || *Arguments == L'\t')
+        Arguments++;
+    Length = wcslen(Arguments);
+    while (Length > 0 && (Arguments[Length - 1] == L' ' || Arguments[Length - 1] == L'\t'))
+        Length--;
+
+    switch (Rule)
+    {
+        case TIL_ARGS_NONE:
+            return Length == 0;
+
+        case TIL_ARGS_ANY:
+            return TRUE;
+
+        case TIL_ARGS_LISTED:
+            ZeroMemory(Allowed, sizeof(Allowed));
+            if (RegQueryValueExW(hEntry, L"Arguments", NULL, &Type, (LPBYTE)Allowed, &Size) != ERROR_SUCCESS ||
+                Type != REG_MULTI_SZ)
+            {
+                return FALSE;
+            }
+            for (Item = Allowed; *Item != UNICODE_NULL; Item += wcslen(Item) + 1)
+            {
+                if (wcslen(Item) == Length && wcsncmp(Item, Arguments, Length) == 0)
+                    return TRUE;
+            }
+            return FALSE;
+    }
+    return FALSE;
+}
+
+/* The content of the file behind this handle; the caller holds it without write sharing */
+DWORD
+TilHashFile(
+    _In_ HANDLE hFile,
+    _Out_writes_bytes_(TIL_HASH_SIZE) PBYTE Hash)
+{
+    BCRYPT_ALG_HANDLE hAlgorithm = NULL;
+    BCRYPT_HASH_HANDLE hHash = NULL;
+    OVERLAPPED Overlapped;
+    LARGE_INTEGER Size, Offset;
+    NTSTATUS Status;
+    PBYTE Buffer;
+    DWORD Read = 0, dwError = ERROR_SUCCESS;
+
+    if (!GetFileSizeEx(hFile, &Size))
+        return GetLastError();
+    if (Size.QuadPart > TIL_MAX_IMAGE_SIZE)
+        return ERROR_FILE_TOO_LARGE;
+    Buffer = HeapAlloc(GetProcessHeap(), 0, TIL_READ_CHUNK);
+    if (Buffer == NULL)
+        return ERROR_NOT_ENOUGH_MEMORY;
+
+    Status = BCryptOpenAlgorithmProvider(&hAlgorithm, BCRYPT_SHA256_ALGORITHM, NULL, 0);
+    if (BCRYPT_SUCCESS(Status))
+        Status = BCryptCreateHash(hAlgorithm, &hHash, NULL, 0, NULL, 0, 0);
+    for (Offset.QuadPart = 0; BCRYPT_SUCCESS(Status) && Offset.QuadPart < Size.QuadPart; Offset.QuadPart += Read)
+    {
+        ZeroMemory(&Overlapped, sizeof(Overlapped));
+        Overlapped.Offset = Offset.LowPart;
+        Overlapped.OffsetHigh = (DWORD)Offset.HighPart;
+        if (!ReadFile(hFile, Buffer, TIL_READ_CHUNK, &Read, &Overlapped))
+        {
+            dwError = GetLastError();
+            break;
+        }
+        if (Read == 0)
+        {
+            dwError = ERROR_HANDLE_EOF;
+            break;
+        }
+        Status = BCryptHashData(hHash, Buffer, Read, 0);
+    }
+    if (dwError == ERROR_SUCCESS && BCRYPT_SUCCESS(Status))
+        Status = BCryptFinishHash(hHash, Hash, TIL_HASH_SIZE, 0);
+    if (dwError == ERROR_SUCCESS && !BCRYPT_SUCCESS(Status))
+        dwError = RtlNtStatusToDosError(Status);
+
+    if (hHash != NULL)
+        BCryptDestroyHash(hHash);
+    if (hAlgorithm != NULL)
+        BCryptCloseAlgorithmProvider(hAlgorithm, 0);
+    HeapFree(GetProcessHeap(), 0, Buffer);
+    return dwError;
+}
+
+/* One entry: listed path, role, argument rule, then the content hash, in that order */
+static
+BOOL
+EntryMatches(
+    _In_ HKEY hEntry,
+    _In_ HANDLE hFile,
+    _In_ PCWSTR FinalPath,
+    _In_opt_ PCWSTR Arguments,
+    _In_ DWORD Role,
+    _Inout_updates_bytes_(TIL_HASH_SIZE) PBYTE FileHash,
+    _Inout_ PBOOL Hashed)
+{
+    WCHAR Path[MAX_PATH + 1], Expanded[MAX_PATH];
+    BYTE ListedHash[TIL_HASH_SIZE];
+    DWORD Size = sizeof(Path) - sizeof(WCHAR), Type, Roles, Rule;
+
+    ZeroMemory(Path, sizeof(Path));
+    if (RegQueryValueExW(hEntry, L"Path", NULL, &Type, (LPBYTE)Path, &Size) != ERROR_SUCCESS ||
+        (Type != REG_EXPAND_SZ && Type != REG_SZ) ||
+        !ExpandListedPath(Path, Expanded, _countof(Expanded)) ||
+        _wcsicmp(Expanded, FinalPath) != 0)
+    {
+        return FALSE;
+    }
+    if (!ReadDword(hEntry, L"Roles", &Roles) || (Roles & Role) != Role ||
+        !ReadDword(hEntry, L"ArgumentRule", &Rule) || !ArgumentsAllowed(hEntry, Rule, Arguments))
+    {
+        return FALSE;
+    }
+    Size = sizeof(ListedHash);
+    if (RegQueryValueExW(hEntry, L"Sha256", NULL, &Type, ListedHash, &Size) != ERROR_SUCCESS ||
+        Type != REG_BINARY || Size != sizeof(ListedHash))
+    {
+        return FALSE;
+    }
+    if (!*Hashed)
+    {
+        if (TilHashFile(hFile, FileHash) != ERROR_SUCCESS)
+            return FALSE;
+        *Hashed = TRUE;
+    }
+    return memcmp(ListedHash, FileHash, TIL_HASH_SIZE) == 0;
+}
+
+/* Listed only on an exact path, role, argument and content match in a protected list. A list
+ * that fails its protection check counts as empty, so the caller falls back to its prompt. */
+DWORD
+TilCheckImage(
+    _In_ HANDLE hFile,
+    _In_ PCWSTR FinalPath,
+    _In_opt_ PCWSTR Arguments,
+    _In_ DWORD Role,
+    _Out_ PBOOL Listed)
+{
+    WCHAR Name[TIL_MAX_NAME + 1];
+    BYTE FileHash[TIL_HASH_SIZE];
+    HKEY hList = NULL, hEntry;
+    DWORD Index, Chars, dwError;
+    BOOL Hashed = FALSE;
+
+    *Listed = FALSE;
+    if (Role == 0 || (Role & ~TIL_ROLE_ALL) != 0)
+        return ERROR_INVALID_PARAMETER;
+
+    dwError = RegOpenKeyExW(HKEY_LOCAL_MACHINE, TIL_KEY, 0, KEY_READ, &hList);
+    if (dwError == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (!IsProtectedKey(hList))
+    {
+        DPRINT1("The trusted image list is not protected; it is ignored\n");
+        RegCloseKey(hList);
+        return ERROR_INVALID_SECURITY_DESCR;
+    }
+
+    for (Index = 0; !*Listed; Index++)
+    {
+        Chars = _countof(Name);
+        dwError = RegEnumKeyExW(hList, Index, Name, &Chars, NULL, NULL, NULL, NULL);
+        if (dwError == ERROR_NO_MORE_ITEMS)
+        {
+            dwError = ERROR_SUCCESS;
+            break;
+        }
+        if (dwError == ERROR_SUCCESS)
+            dwError = RegOpenKeyExW(hList, Name, 0, KEY_READ, &hEntry);
+        if (dwError != ERROR_SUCCESS)
+            break;
+        if (!IsProtectedKey(hEntry))
+        {
+            DPRINT1("Trusted image entry %S is not protected; the list is ignored\n", Name);
+            dwError = ERROR_INVALID_SECURITY_DESCR;
+        }
+        else if (EntryMatches(hEntry, hFile, FinalPath, Arguments, Role, FileHash, &Hashed))
+        {
+            *Listed = TRUE;
+        }
+        RegCloseKey(hEntry);
+        if (dwError != ERROR_SUCCESS)
+            break;
+    }
+    RegCloseKey(hList);
+    if (dwError != ERROR_SUCCESS)
+        *Listed = FALSE;
+    return dwError;
+}
+
+static
+DWORD
+CreateProtectedKey(
+    _In_ HKEY hParent,
+    _In_ PCWSTR SubKey,
+    _Out_ PHKEY phKey)
+{
+    SECURITY_ATTRIBUTES Attributes = { sizeof(Attributes), NULL, FALSE };
+    DWORD Disposition, dwError;
+
+    *phKey = NULL;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(TIL_SDDL, SDDL_REVISION_1,
+                                                             &Attributes.lpSecurityDescriptor, NULL))
+    {
+        return GetLastError();
+    }
+    dwError = RegCreateKeyExW(hParent, SubKey, 0, NULL, REG_OPTION_NON_VOLATILE, KEY_READ | KEY_WRITE,
+                              &Attributes, phKey, &Disposition);
+    LocalFree(Attributes.lpSecurityDescriptor);
+    /* An existing key keeps its own descriptor: it must already be ours */
+    if (dwError == ERROR_SUCCESS && !IsProtectedKey(*phKey))
+    {
+        RegCloseKey(*phKey);
+        *phKey = NULL;
+        dwError = ERROR_INVALID_SECURITY_DESCR;
+    }
+    return dwError;
+}
+
+/* The servicing path records an installed file: only SYSTEM can, and only for a file whose
+ * path has no reparse point or alias and whose content matches what servicing expects. */
+DWORD
+TilWriteEntry(
+    _In_ PCWSTR Name,
+    _In_ PCWSTR Path,
+    _In_ DWORD Roles,
+    _In_ DWORD ArgumentRule,
+    _In_opt_ PCZZWSTR Arguments,
+    _In_opt_ const BYTE *ExpectedHash)
+{
+    WCHAR Expanded[MAX_PATH], Final[MAX_PATH + 4];
+    BYTE Hash[TIL_HASH_SIZE];
+    HANDLE hFile;
+    HKEY hList = NULL, hEntry = NULL;
+    PCWSTR Item, Compared;
+    SIZE_T ArgumentBytes = 0;
+    DWORD Length, dwError;
+
+    if (!IsValidName(Name) || Roles == 0 || (Roles & ~TIL_ROLE_ALL) != 0 || ArgumentRule > TIL_ARGS_LISTED ||
+        (ArgumentRule == TIL_ARGS_LISTED && (Arguments == NULL || Arguments[0] == UNICODE_NULL)) ||
+        !ExpandListedPath(Path, Expanded, _countof(Expanded)))
+    {
+        return ERROR_INVALID_PARAMETER;
+    }
+    if (ArgumentRule == TIL_ARGS_LISTED)
+    {
+        for (Item = Arguments; *Item != UNICODE_NULL; Item += wcslen(Item) + 1)
+            ;
+        ArgumentBytes = (Item - Arguments + 1) * sizeof(WCHAR);
+        if (ArgumentBytes > 1024 * sizeof(WCHAR) - 2 * sizeof(WCHAR))
+            return ERROR_INVALID_PARAMETER;
+    }
+
+    hFile = CreateFileW(Expanded, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    Length = GetFinalPathNameByHandleW(hFile, Final, _countof(Final), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    Compared = (Length >= 4 && wcsncmp(Final, L"\\\\?\\", 4) == 0) ? Final + 4 : Final;
+    if (Length == 0 || Length >= _countof(Final) || _wcsicmp(Compared, Expanded) != 0)
+        dwError = ERROR_BAD_PATHNAME;
+    else
+        dwError = TilHashFile(hFile, Hash);
+    CloseHandle(hFile);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    if (ExpectedHash != NULL && memcmp(ExpectedHash, Hash, TIL_HASH_SIZE) != 0)
+        return ERROR_INVALID_DATA;
+
+    dwError = CreateProtectedKey(HKEY_LOCAL_MACHINE, TIL_KEY, &hList);
+    if (dwError == ERROR_SUCCESS)
+        dwError = CreateProtectedKey(hList, Name, &hEntry);
+    if (dwError == ERROR_SUCCESS)
+        dwError = RegSetValueExW(hEntry, L"Path", 0, REG_EXPAND_SZ, (const BYTE *)Path,
+                                 (DWORD)((wcslen(Path) + 1) * sizeof(WCHAR)));
+    if (dwError == ERROR_SUCCESS)
+        dwError = RegSetValueExW(hEntry, L"Sha256", 0, REG_BINARY, Hash, sizeof(Hash));
+    if (dwError == ERROR_SUCCESS)
+        dwError = RegSetValueExW(hEntry, L"Roles", 0, REG_DWORD, (const BYTE *)&Roles, sizeof(Roles));
+    if (dwError == ERROR_SUCCESS)
+        dwError = RegSetValueExW(hEntry, L"ArgumentRule", 0, REG_DWORD, (const BYTE *)&ArgumentRule,
+                                 sizeof(ArgumentRule));
+    if (dwError == ERROR_SUCCESS && ArgumentRule == TIL_ARGS_LISTED)
+        dwError = RegSetValueExW(hEntry, L"Arguments", 0, REG_MULTI_SZ, (const BYTE *)Arguments, (DWORD)ArgumentBytes);
+    else if (dwError == ERROR_SUCCESS)
+        RegDeleteValueW(hEntry, L"Arguments");
+
+    if (hEntry != NULL)
+        RegCloseKey(hEntry);
+    /* A half-written entry never matches: it is removed rather than left behind */
+    if (dwError != ERROR_SUCCESS && hList != NULL)
+        RegDeleteKeyW(hList, Name);
+    if (hList != NULL)
+        RegCloseKey(hList);
+    return dwError;
+}
+
+DWORD
+TilRemoveEntry(
+    _In_ PCWSTR Name)
+{
+    HKEY hList;
+    DWORD dwError;
+
+    if (!IsValidName(Name))
+        return ERROR_INVALID_PARAMETER;
+    dwError = RegOpenKeyExW(HKEY_LOCAL_MACHINE, TIL_KEY, 0, KEY_READ | KEY_WRITE, &hList);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
+    dwError = IsProtectedKey(hList) ? RegDeleteKeyW(hList, Name) : ERROR_INVALID_SECURITY_DESCR;
+    RegCloseKey(hList);
+    return dwError;
+}

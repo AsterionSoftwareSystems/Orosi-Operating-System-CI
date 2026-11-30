@@ -8,6 +8,7 @@
 #include "precomp.h"
 
 #include <lm.h>
+#include <tlhelp32.h>
 #include <ntsecapi.h>
 #include <ndk/setypes.h>
 
@@ -455,6 +456,101 @@ GetLogonId(HANDLE Token)
 /* Two logon sessions of one user: the LUA token of the second is paired with the
  * full token of the first, as LSA does it, then the pair is broken with a NULL link.
  * Needs SeTcbPrivilege and the right to create a local user. */
+/* Enables one privilege on the process token; the service processes belong to other accounts */
+static
+BOOL
+EnableProcessPrivilege(PCWSTR Name)
+{
+    HANDLE Token;
+    TOKEN_PRIVILEGES Privileges;
+    BOOL Ret;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &Token))
+        return FALSE;
+    Privileges.PrivilegeCount = 1;
+    Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    Ret = LookupPrivilegeValueW(NULL, Name, &Privileges.Privileges[0].Luid) &&
+          AdjustTokenPrivileges(Token, FALSE, &Privileges, 0, NULL, NULL) &&
+          GetLastError() == ERROR_SUCCESS;
+    CloseHandle(Token);
+    return Ret;
+}
+
+/* The processes of LocalService and NetworkService answer TokenElevation 1 at both policies,
+   as on Windows: the service control manager logs those accounts on as services, and a
+   service logon of an account holding an elevating privilege is elevated. Needs a runner
+   that can open the service processes (SeDebugPrivilege). */
+static
+void
+TestServiceAccountProcesses(void)
+{
+    BYTE LocalServiceSid[SECURITY_MAX_SID_SIZE], NetworkServiceSid[SECURITY_MAX_SID_SIZE];
+    DWORD Size, Checked = 0, Opened = 0, Lua = ReadEnableLua();
+    HANDLE Snapshot;
+    PROCESSENTRY32W Entry;
+
+    Size = sizeof(LocalServiceSid);
+    if (!CreateWellKnownSid(WinLocalServiceSid, NULL, LocalServiceSid, &Size))
+        return;
+    Size = sizeof(NetworkServiceSid);
+    if (!CreateWellKnownSid(WinNetworkServiceSid, NULL, NetworkServiceSid, &Size))
+        return;
+    if (!EnableProcessPrivilege(SE_DEBUG_NAME))
+    {
+        skip("SeDebugPrivilege is not available; the service processes cannot be opened\n");
+        return;
+    }
+    Snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (Snapshot == INVALID_HANDLE_VALUE)
+    {
+        skip("CreateToolhelp32Snapshot failed: %lu\n", GetLastError());
+        return;
+    }
+    Entry.dwSize = sizeof(Entry);
+    if (Process32FirstW(Snapshot, &Entry))
+    {
+        do
+        {
+            HANDLE Process, Token;
+            BYTE UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+            PTOKEN_USER User = (PTOKEN_USER)UserBuffer;
+            DWORD Type, Value;
+            PCSTR Account;
+
+            Process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, Entry.th32ProcessID);
+            if (!Process)
+                continue;
+            if (!OpenProcessToken(Process, TOKEN_QUERY, &Token))
+            {
+                CloseHandle(Process);
+                continue;
+            }
+            Opened++;
+            if (GetTokenInformation(Token, TokenUser, User, sizeof(UserBuffer), &Size))
+            {
+                Account = EqualSid(User->User.Sid, LocalServiceSid) ? "LocalService" :
+                          EqualSid(User->User.Sid, NetworkServiceSid) ? "NetworkService" : NULL;
+                if (Account)
+                {
+                    Checked++;
+                    ok(GetTokenDword(Token, TokenElevationType, &Type) && Type == TokenElevationTypeDefault,
+                       "%s process %lu (EnableLUA=%lu): type %lu, expected Default\n", Account, Entry.th32ProcessID, Lua, Type);
+                    ok(GetTokenDword(Token, TokenElevation, &Value) && Value == 1,
+                       "%s process %lu (EnableLUA=%lu): elevation %lu, Windows says 1\n", Account, Entry.th32ProcessID, Lua, Value);
+                    trace("%s process %lu (EnableLUA=%lu): integrity 0x%lx\n", Account, Entry.th32ProcessID, Lua, GetIntegrityRid(Token));
+                }
+            }
+            CloseHandle(Token);
+            CloseHandle(Process);
+        } while (Process32NextW(Snapshot, &Entry));
+    }
+    CloseHandle(Snapshot);
+    if (Checked == 0)
+        skip("No LocalService or NetworkService process could be checked (%lu processes opened)\n", Opened);
+    else
+        trace("%lu service-account processes checked\n", Checked);
+}
+
 static
 void
 TestTwoSessions(void)
@@ -702,6 +798,7 @@ START_TEST(TokenLua)
        "TokenElevationType = %lu, expected %u\n", Value, TokenElevationTypeLimited);
 
     TestElevationByContent();
+    TestServiceAccountProcesses();
 
     /* What a Medium process of the same user can do with our elevated token */
     Ret = GetTokenInformation(Process, TokenIntegrityLevel, Label, sizeof(Buffer), &Size);

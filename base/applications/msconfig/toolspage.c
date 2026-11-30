@@ -103,11 +103,10 @@ ToolsPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
                 {
                     if (ListView_GetSelectionMark(hToolsListCtrl) != -1)
                     {
-                        if (SHGetSpecialFolderPath(NULL, szTemp, ListItems_Locations[ListView_GetSelectionMark(hToolsListCtrl)], FALSE))
-                            Ptr = PathAddBackslash(szTemp);
-
-                        if (!Ptr)
-                            Ptr = szTemp;
+                        /* Never a search for a bare tool name: no folder, no launch */
+                        if (!SHGetSpecialFolderPath(NULL, szTemp, ListItems_Locations[ListView_GetSelectionMark(hToolsListCtrl)], FALSE) ||
+                            (Ptr = PathAddBackslash(szTemp)) == NULL)
+                            break;
 
                         szTemp2[0] = _T('\0');
                         LoadString(hInst, ListItems_Cmds[ListView_GetSelectionMark(hToolsListCtrl)], Ptr, 256);
@@ -157,11 +156,9 @@ ToolsPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
                         lpnmitem = (LPNMITEMACTIVATE) lParam;
                         if (lpnmitem->iItem > -1)
                         {
-                            if (SHGetSpecialFolderPath(NULL, szTemp, ListItems_Locations[ListView_GetSelectionMark(hToolsListCtrl)], FALSE))
-                                Ptr = PathAddBackslash(szTemp);
-
-                            if (!Ptr)
-                                Ptr = szTemp;
+                            if (!SHGetSpecialFolderPath(NULL, szTemp, ListItems_Locations[ListView_GetSelectionMark(hToolsListCtrl)], FALSE) ||
+                                (Ptr = PathAddBackslash(szTemp)) == NULL)
+                                break;
 
                             szTemp2[0] = _T('\0');
                             LoadString(hInst, ListItems_Cmds[lpnmitem->iItem], Ptr, 256);

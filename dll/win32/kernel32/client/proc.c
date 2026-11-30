@@ -3496,8 +3496,10 @@ BasepImageRequiresElevation(
         return FALSE;
 
     /* With the policy off Windows ignores the manifest levels: the program starts with the
-       caller's token, whoever the caller is, and nothing asks for elevation. */
-    if (!BasepIsLuaEnabled())
+       caller's token and nothing asks for elevation. A filtered token says the boot ran with
+       the policy on, and a change of the policy counts only at the next boot, so such a
+       caller keeps asking, as the elevation verbs do. */
+    if (!BasepIsLuaEnabled() && !BasepIsTokenLimited(hUserToken))
         return FALSE;
 
     LastError = GetLastError();

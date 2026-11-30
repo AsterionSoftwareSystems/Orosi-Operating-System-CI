@@ -12,6 +12,16 @@
 
 #pragma once
 
+/* Compiled as C++, use the static_assert keyword for the on-disk size checks: the C_ASSERT
+   macro expands to a declaration whose language linkage clashes with another header's own
+   C_ASSERT when both are pulled into one C++ translation unit. In C, C_ASSERT is kept. */
+#ifdef __cplusplus
+#define VHDXFMT_SIZE_ASSERT(e) static_assert(e, #e)
+#else
+#define VHDXFMT_SIZE_ASSERT(e) C_ASSERT(e)
+#endif
+
+
 /* ========================================================================== */
 /* Signatures                                                                  */
 /* ========================================================================== */
@@ -177,7 +187,7 @@ typedef struct _VHDX_FILE_IDENTIFIER {
     /* Remaining bytes to 64KB are reserved zeros */
 } VHDX_FILE_IDENTIFIER, *PVHDX_FILE_IDENTIFIER;
 
-C_ASSERT(sizeof(VHDX_FILE_IDENTIFIER) == 520);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_FILE_IDENTIFIER) == 520);
 
 /* --- Header (4KB structure at 64KB or 128KB) --- */
 
@@ -195,7 +205,7 @@ typedef struct _VHDX_HEADER {
     UCHAR   Reserved[4016];            /* Must be zero */
 } VHDX_HEADER, *PVHDX_HEADER;
 
-C_ASSERT(sizeof(VHDX_HEADER) == 4096);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_HEADER) == 4096);
 
 /* --- Region Table Header (16 bytes) --- */
 
@@ -206,7 +216,7 @@ typedef struct _VHDX_REGION_TABLE_HEADER {
     ULONG   Reserved;
 } VHDX_REGION_TABLE_HEADER, *PVHDX_REGION_TABLE_HEADER;
 
-C_ASSERT(sizeof(VHDX_REGION_TABLE_HEADER) == 16);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_REGION_TABLE_HEADER) == 16);
 
 /* --- Region Table Entry (32 bytes) --- */
 
@@ -217,7 +227,7 @@ typedef struct _VHDX_REGION_TABLE_ENTRY {
     ULONG   Required;                   /* 1 = must understand to open */
 } VHDX_REGION_TABLE_ENTRY, *PVHDX_REGION_TABLE_ENTRY;
 
-C_ASSERT(sizeof(VHDX_REGION_TABLE_ENTRY) == 32);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_REGION_TABLE_ENTRY) == 32);
 
 /* --- Metadata Table Header (32 bytes) --- */
 
@@ -228,7 +238,7 @@ typedef struct _VHDX_METADATA_TABLE_HEADER {
     UCHAR   Reserved2[20];
 } VHDX_METADATA_TABLE_HEADER, *PVHDX_METADATA_TABLE_HEADER;
 
-C_ASSERT(sizeof(VHDX_METADATA_TABLE_HEADER) == 32);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_METADATA_TABLE_HEADER) == 32);
 
 /* --- Metadata Table Entry (32 bytes) --- */
 
@@ -240,7 +250,7 @@ typedef struct _VHDX_METADATA_TABLE_ENTRY {
     ULONG   Reserved;
 } VHDX_METADATA_TABLE_ENTRY, *PVHDX_METADATA_TABLE_ENTRY;
 
-C_ASSERT(sizeof(VHDX_METADATA_TABLE_ENTRY) == 32);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_METADATA_TABLE_ENTRY) == 32);
 
 /* --- File Parameters metadata item (8 bytes) --- */
 
@@ -249,7 +259,7 @@ typedef struct _VHDX_FILE_PARAMETERS {
     ULONG   Flags;                      /* VHDX_FILE_PARAMS_* */
 } VHDX_FILE_PARAMETERS, *PVHDX_FILE_PARAMETERS;
 
-C_ASSERT(sizeof(VHDX_FILE_PARAMETERS) == 8);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_FILE_PARAMETERS) == 8);
 
 /* --- Parent Locator Header (20 bytes) --- */
 
@@ -259,7 +269,7 @@ typedef struct _VHDX_PARENT_LOCATOR_HEADER {
     USHORT  KeyValueCount;
 } VHDX_PARENT_LOCATOR_HEADER, *PVHDX_PARENT_LOCATOR_HEADER;
 
-C_ASSERT(sizeof(VHDX_PARENT_LOCATOR_HEADER) == 20);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_PARENT_LOCATOR_HEADER) == 20);
 
 /* --- Parent Locator Entry (12 bytes) --- */
 
@@ -270,7 +280,7 @@ typedef struct _VHDX_PARENT_LOCATOR_ENTRY {
     USHORT  ValueLength;                /* In bytes (UTF-16LE) */
 } VHDX_PARENT_LOCATOR_ENTRY, *PVHDX_PARENT_LOCATOR_ENTRY;
 
-C_ASSERT(sizeof(VHDX_PARENT_LOCATOR_ENTRY) == 12);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_PARENT_LOCATOR_ENTRY) == 12);
 
 /* --- Log Entry Header (64 bytes) --- */
 
@@ -287,7 +297,7 @@ typedef struct _VHDX_LOG_ENTRY_HEADER {
     ULONG64 LastFileOffset;
 } VHDX_LOG_ENTRY_HEADER, *PVHDX_LOG_ENTRY_HEADER;
 
-C_ASSERT(sizeof(VHDX_LOG_ENTRY_HEADER) == 64);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_LOG_ENTRY_HEADER) == 64);
 
 /* --- Log Descriptor (32 bytes) --- */
 
@@ -299,7 +309,7 @@ typedef struct _VHDX_LOG_DESCRIPTOR {
     ULONG64 SequenceNumber;
 } VHDX_LOG_DESCRIPTOR, *PVHDX_LOG_DESCRIPTOR;
 
-C_ASSERT(sizeof(VHDX_LOG_DESCRIPTOR) == 32);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_LOG_DESCRIPTOR) == 32);
 
 /* --- Log Data Sector (4096 bytes) --- */
 
@@ -310,6 +320,6 @@ typedef struct _VHDX_LOG_DATA_SECTOR {
     ULONG   SequenceLow;              /* Lower 32 bits of sequence number */
 } VHDX_LOG_DATA_SECTOR, *PVHDX_LOG_DATA_SECTOR;
 
-C_ASSERT(sizeof(VHDX_LOG_DATA_SECTOR) == 4096);
+VHDXFMT_SIZE_ASSERT(sizeof(VHDX_LOG_DATA_SECTOR) == 4096);
 
 #pragma pack(pop)

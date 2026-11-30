@@ -1596,9 +1596,22 @@ SeclCreateProcessElevatedW(
     }
 
     Desktop = (pRequest->Desktop && pRequest->Desktop[0]) ? pRequest->Desktop : L"WinSta0\\Default";
-    EnterCriticalSection(&DesktopAccessLock);
-    dwError = CheckClientDesktopAccess(hBinding, Desktop);
-    LeaveCriticalSection(&DesktopAccessLock);
+    if (wcslen(Desktop) >= MAX_PATH)
+    {
+        dwError = ERROR_INVALID_PARAMETER;
+        goto done;
+    }
+    /* the caller must be able to use the desktop it names, in its own session */
+    {
+        HWINSTA hWinSta = NULL;
+        HDESK hDesk = NULL;
+        EnterCriticalSection(&DesktopAccessLock);
+        dwError = OpenDesktopPath(Desktop, SessionId, &hWinSta, &hDesk);
+        if (dwError == ERROR_SUCCESS)
+            dwError = CheckClientDesktopAccess(hBinding, hWinSta, hDesk);
+        CloseDesktopPath(hWinSta, hDesk);
+        LeaveCriticalSection(&DesktopAccessLock);
+    }
     if (dwError != ERROR_SUCCESS)
     {
         dwError = ERROR_ACCESS_DENIED;

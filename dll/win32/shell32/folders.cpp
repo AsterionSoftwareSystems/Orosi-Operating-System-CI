@@ -86,6 +86,42 @@ static void InitIconOverlays(void)
 
 BOOL GetIconOverlay(LPCITEMIDLIST pidl, WCHAR * wTemp, int* pIndex);
 
+/* An .exe whose manifest asks for requireAdministrator gets the shield overlay, as on Windows */
+static BOOL SHELL32_ExeRequiresAdmin(IShellFolder *psf, PCUITEMID_CHILD pidl)
+{
+    STRRET str;
+    WCHAR szPath[MAX_PATH];
+    HMODULE hMod;
+    HRSRC hRes;
+    BOOL bAdmin = FALSE;
+
+    if (FAILED(psf->GetDisplayNameOf(pidl, SHGDN_FORPARSING, &str)) ||
+        FAILED(StrRetToBufW(&str, pidl, szPath, _countof(szPath))) ||
+        _wcsicmp(PathFindExtensionW(szPath), L".exe") != 0)
+    {
+        return FALSE;
+    }
+
+    hMod = LoadLibraryExW(szPath, NULL, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    if (!hMod)
+        return FALSE;
+    hRes = FindResourceW(hMod, MAKEINTRESOURCEW(1), RT_MANIFEST);
+    if (hRes)
+    {
+        DWORD cb = SizeofResource(hMod, hRes);
+        HGLOBAL hGlob = LoadResource(hMod, hRes);
+        const char *pData = hGlob ? (const char *)LockResource(hGlob) : NULL;
+        if (pData && cb)
+        {
+            /* The level value is case sensitive; the manifest is UTF-8 in practice */
+            for (DWORD i = 0; i + 20 <= cb && !bAdmin; i++)
+                bAdmin = !memcmp(pData + i, "requireAdministrator", 20);
+        }
+    }
+    FreeLibrary(hMod);
+    return bAdmin;
+}
+
 HRESULT SHELL32_GetItemOverlay(IShellFolder *psf, PCIDLIST_ABSOLUTE pidlFolder, PCUITEMID_CHILD pidl, int *pIndex, BOOL bIconIndex)
 {
     WCHAR szOverlay[MAX_PATH];
@@ -116,6 +152,8 @@ HRESULT SHELL32_GetItemOverlay(IShellFolder *psf, PCIDLIST_ABSOLUTE pidlFolder, 
                 iImage = SHGetIconOverlayIndexW(NULL, 0x0FFFFFFE);
             else if (attrs & SFGAO_SHARE)
                 iImage = SHGetIconOverlayIndexW(NULL, 0x0FFFFFFF);
+            else if (SHELL32_ExeRequiresAdmin(psf, pidl))
+                iImage = SHGetIconOverlayIndexW(NULL, 0x0FFFFFFD);
         }
     }
 

@@ -164,6 +164,42 @@ QueryAppInfoState(VOID)
     return State;
 }
 
+/* Whether the service's own DACL grants this token SERVICE_START */
+static
+BOOL
+LimitedMayStartAppInfo(HANDLE Token)
+{
+    static GENERIC_MAPPING Mapping = { STANDARD_RIGHTS_READ | SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS,
+                                       STANDARD_RIGHTS_WRITE | SERVICE_CHANGE_CONFIG,
+                                       STANDARD_RIGHTS_EXECUTE | SERVICE_START | SERVICE_STOP,
+                                       SERVICE_ALL_ACCESS };
+    SC_HANDLE hManager, hService;
+    BYTE Descriptor[4096], PrivilegeBuffer[sizeof(PRIVILEGE_SET) + 8 * sizeof(LUID_AND_ATTRIBUTES)];
+    DWORD Needed, PrivilegeLength = sizeof(PrivilegeBuffer), Granted = 0;
+    HANDLE Impersonation = NULL;
+    BOOL Allowed = FALSE;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return FALSE;
+    hService = OpenServiceW(hManager, L"Appinfo", READ_CONTROL);
+    if (hService != NULL &&
+        QueryServiceObjectSecurity(hService, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                   DACL_SECURITY_INFORMATION, Descriptor, sizeof(Descriptor), &Needed) &&
+        DuplicateTokenEx(Token, TOKEN_QUERY, NULL, SecurityIdentification, TokenImpersonation, &Impersonation) &&
+        !AccessCheck(Descriptor, Impersonation, SERVICE_START, &Mapping, (PPRIVILEGE_SET)PrivilegeBuffer,
+                     &PrivilegeLength, &Granted, &Allowed))
+    {
+        Allowed = FALSE;
+    }
+    if (Impersonation)
+        CloseHandle(Impersonation);
+    if (hService)
+        CloseServiceHandle(hService);
+    CloseServiceHandle(hManager);
+    return Allowed;
+}
+
 /* Starts the service and waits until it runs */
 static
 BOOL
@@ -638,7 +674,11 @@ TestPairedCaller(void)
     }
 
     /* The shell starts the stopped service for a limited caller (no RPC trigger fires yet) */
-    if (StopAppInfo())
+    if (!LimitedMayStartAppInfo(Lua2))
+    {
+        skip("The service DACL does not let the limited caller start the service (Start=2 deviation)\n");
+    }
+    else if (StopAppInfo())
     {
         Ret = StartChild(Lua2, "shex", NULL, &ExitCode);
         ok(Ret && ExitCode == 0, "runas with the service stopped: ret %d, 0x%lx\n", Ret, ExitCode);

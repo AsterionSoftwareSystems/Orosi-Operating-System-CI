@@ -62,14 +62,15 @@ IsSuffix(
     _In_ PCWSTR Suffix)
 {
     UNICODE_STRING Tail;
+    UNICODE_STRING End;
 
     RtlInitUnicodeString(&Tail, Suffix);
     if (Name == NULL || Name->Length < Tail.Length)
         return FALSE;
 
-    return RtlCompareMemory((PUCHAR)Name->Buffer + Name->Length - Tail.Length,
-                            Tail.Buffer,
-                            Tail.Length) == Tail.Length;
+    End.Length = End.MaximumLength = Tail.Length;
+    End.Buffer = (PWCH)((PUCHAR)Name->Buffer + Name->Length - Tail.Length);
+    return RtlEqualUnicodeString(&End, &Tail, TRUE);
 }
 
 static

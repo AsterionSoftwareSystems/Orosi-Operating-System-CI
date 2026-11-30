@@ -1797,11 +1797,6 @@ UserPostThreadMessage( PTHREADINFO pti,
         EngSetLastError(ERROR_MESSAGE_SYNC_ONLY );
         return FALSE;
     }
-    if (!IntUipiIsAllowed(gptiCurrent ? gptiCurrent->ppi : NULL, pti->ppi, NULL, Msg))
-    {
-        EngSetLastError(ERROR_ACCESS_DENIED);
-        return FALSE;
-    }
     Message.hwnd = NULL;
     Message.message = Msg;
     Message.wParam = wParam;
@@ -3177,6 +3172,12 @@ NtUserPostThreadMessage(DWORD idThread,
             !pThread->MessageQueue ||
             (pThread->TIF_flags & TIF_INCLEANUP))
         {
+            ObDereferenceObject( peThread );
+            goto exit;
+        }
+        if (!IntUipiIsAllowed(gptiCurrent ? gptiCurrent->ppi : NULL, pThread->ppi, NULL, Msg))
+        {
+            EngSetLastError(ERROR_ACCESS_DENIED);
             ObDereferenceObject( peThread );
             goto exit;
         }

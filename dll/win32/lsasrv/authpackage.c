@@ -1852,6 +1852,41 @@ LsapTokenIsElevated(
     return NT_SUCCESS(Status) && Elevation.TokenIsElevated != 0;
 }
 
+/* The privileges that elevate an account on their own; the kernel keeps the same list
+ * (SepIsElevatingPrivilege). Windows counts them only for a logon that is split, so
+ * the LSA, which reads the policy, decides where they apply. */
+static
+BOOLEAN
+LsapHoldsElevatingPrivilege(
+    _In_opt_ PTOKEN_PRIVILEGES Privileges)
+{
+    ULONG i;
+
+    if (Privileges == NULL)
+        return FALSE;
+    for (i = 0; i < Privileges->PrivilegeCount; i++)
+    {
+        if (Privileges->Privileges[i].Luid.HighPart != 0)
+            continue;
+        switch (Privileges->Privileges[i].Luid.LowPart)
+        {
+            case SE_CREATE_TOKEN_PRIVILEGE:
+            case SE_TCB_PRIVILEGE:
+            case SE_TAKE_OWNERSHIP_PRIVILEGE:
+            case SE_BACKUP_PRIVILEGE:
+            case SE_RESTORE_PRIVILEGE:
+            case SE_DEBUG_PRIVILEGE:
+            case SE_IMPERSONATE_PRIVILEGE:
+            case SE_RELABEL_PRIVILEGE:
+            case SE_LOAD_DRIVER_PRIVILEGE:
+                return TRUE;
+            default:
+                break;
+        }
+    }
+    return FALSE;
+}
+
 /* An elevated account runs at High, as Windows labels it: raise the token already
  * created and the label in TokenInfo1, which the full half of a pair is created from. */
 static
@@ -1902,9 +1937,8 @@ LsapRaiseIntegrityToHigh(
  * the built-in Administrator only when the policy asks for it. */
 static
 BOOLEAN
-LsapShouldSplitToken(
+LsapIsSplitLogon(
     _In_ SECURITY_LOGON_TYPE LogonType,
-    _In_ HANDLE TokenHandle,
     _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1)
 {
     PSID UserSid = TokenInfo1->User.User.Sid;
@@ -1923,9 +1957,6 @@ LsapShouldSplitToken(
 
     /* the system accounts are never split, whatever they hold */
     if (LsapGetIntegrityRid(TokenInfo1) == SECURITY_MANDATORY_SYSTEM_RID)
-        return FALSE;
-
-    if (!LsapTokenIsElevated(TokenHandle))
         return FALSE;
 
     Count = *RtlSubAuthorityCountSid(UserSid);
@@ -2123,6 +2154,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     ULONG PackageId;
     SECURITY_LOGON_TYPE LogonType;
     LUID ElevatedLogonId = {0, 0};
+    BOOLEAN SplitLogon = FALSE, Elevated = FALSE;
     NTSTATUS Status;
 
     PUNICODE_STRING UserName = NULL;
@@ -2410,12 +2442,22 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         goto done;
     }
 
-    /* An account elevated by something other than Administrators (Backup Operators, a
-       privilege holder) got the Medium label from the group list; it runs at High like
-       every elevated account, and the full half of a pair below is created from that label */
-    if (TokenInformationType == LsaTokenInformationV1 &&
-        LsapGetIntegrityRid(TokenInfo1) < SECURITY_MANDATORY_HIGH_RID &&
-        LsapTokenIsElevated(TokenHandle))
+    /* An administrator-class group elevates the logon whatever the policy says; a privilege
+       alone only when the logon is split for it, as Windows leaves a privilege holder at
+       Medium with the policy off. The kernel answers for the groups here (no pair exists
+       yet, so TokenElevation is the group half); the LSA adds the privilege half. */
+    if (TokenInformationType == LsaTokenInformationV1)
+    {
+        SplitLogon = LsapIsSplitLogon(LogonType, TokenInfo1);
+        Elevated = LsapTokenIsElevated(TokenHandle) ||
+                   (SplitLogon && LsapHoldsElevatingPrivilege(TokenInfo1->Privileges));
+    }
+
+    /* An account elevated by something other than Administrators got the Medium label
+       from the group list; it runs at High like every elevated account, and the full
+       half of a pair below is created from that label */
+    if (Elevated &&
+        LsapGetIntegrityRid(TokenInfo1) < SECURITY_MANDATORY_HIGH_RID)
     {
         Status = LsapRaiseIntegrityToHigh(TokenHandle, TokenInfo1);
         if (!NT_SUCCESS(Status))
@@ -2426,8 +2468,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     }
 
     /* An elevated account's interactive logon runs filtered; the elevated token stays linked */
-    if (TokenInformationType == LsaTokenInformationV1 &&
-        LsapShouldSplitToken(LogonType, TokenHandle, TokenInfo1))
+    if (SplitLogon && Elevated)
     {
         Status = LsapCreateLinkedTokens(&TokenHandle,
                                         &ElevatedLogonId,

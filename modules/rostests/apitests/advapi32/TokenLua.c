@@ -269,10 +269,12 @@ SetAccountPrivilege(PCWSTR UserName, PCWSTR Privilege, BOOL Grant)
 
 /* One interactive logon of an elevated account, checked against the shape Windows gives it:
    EnableLUA=1: the filtered half (type 3, elevation 0, Medium) linked to the full half
-   (type 2, elevation 1, High); EnableLUA=0: one token, type 1, elevation 1, High. */
+   (type 2, elevation 1, High); EnableLUA=0: one token, type 1, and High / elevation 1 when a
+   group elevates the account (ElevatedWhenLuaOff), Medium / elevation 0 when only a privilege
+   does, as Windows answers. */
 static
 void
-CheckElevatedLogon(PCWSTR UserName, PCWSTR Password, PCSTR What)
+CheckElevatedLogon(PCWSTR UserName, PCWSTR Password, PCSTR What, BOOL ElevatedWhenLuaOff)
 {
     HANDLE Token = NULL, Lua = NULL;
     TOKEN_LINKED_TOKEN Link = {NULL};
@@ -309,9 +311,19 @@ CheckElevatedLogon(PCWSTR UserName, PCWSTR Password, PCSTR What)
     else
     {
         ok(Type == TokenElevationTypeDefault, "%s: EnableLUA=0 logon has type %lu\n", What, Type);
-        ok(Value == 1, "%s: an unsplit elevated account reports elevation %lu, expected 1\n", What, Value);
-        ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_HIGH_RID, "%s: an elevated account is at 0x%lx, not High\n",
-           What, GetIntegrityRid(Token));
+        if (ElevatedWhenLuaOff)
+        {
+            ok(Value == 1, "%s: an unsplit elevated account reports elevation %lu, expected 1\n", What, Value);
+            ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_HIGH_RID, "%s: an elevated account is at 0x%lx, not High\n",
+               What, GetIntegrityRid(Token));
+        }
+        else
+        {
+            ok(Value == 0, "%s: a privilege-only account reports elevation %lu with the policy off, Windows says 0\n",
+               What, Value);
+            ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_MEDIUM_RID, "%s: a privilege-only account is at 0x%lx, not Medium\n",
+               What, GetIntegrityRid(Token));
+        }
     }
 
     /* the LUA transform leaves the groups deny-only and drops the privileges: not elevated, whatever it was */
@@ -327,8 +339,9 @@ CheckElevatedLogon(PCWSTR UserName, PCWSTR Password, PCSTR What)
 
 /* TokenElevation, the integrity level and the split follow one predicate, what the token holds:
    a member of Backup Operators alone, or a holder of SeBackupPrivilege or SeLoadDriverPrivilege
-   alone, is elevated and runs at High (split under EnableLUA=1); a plain user is neither; the LUA
-   copy of any of them is not elevated. Needs the right to create a local user. */
+   alone, is split under EnableLUA=1; with the policy off the group member is elevated at High and
+   the privilege holder stays at Medium, unelevated, as Windows does; a plain user is neither; the
+   LUA copy of any of them is not elevated. Needs the right to create a local user. */
 static
 void
 TestElevationByContent(void)
@@ -368,7 +381,7 @@ TestElevationByContent(void)
     /* the same account holding SeBackupPrivilege alone: elevated by the privilege */
     if (SetAccountPrivilege(ELEV_TEST_USER, L"SeBackupPrivilege", TRUE))
     {
-        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeBackupPrivilege holder");
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeBackupPrivilege holder", FALSE);
         SetAccountPrivilege(ELEV_TEST_USER, L"SeBackupPrivilege", FALSE);
     }
     else
@@ -380,7 +393,7 @@ TestElevationByContent(void)
        splits such a user */
     if (SetAccountPrivilege(ELEV_TEST_USER, L"SeLoadDriverPrivilege", TRUE))
     {
-        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeLoadDriverPrivilege holder");
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeLoadDriverPrivilege holder", FALSE);
         SetAccountPrivilege(ELEV_TEST_USER, L"SeLoadDriverPrivilege", FALSE);
     }
     else
@@ -390,7 +403,7 @@ TestElevationByContent(void)
 
     /* the same account in Backup Operators: elevated by the group */
     if (AddToBuiltinAlias(WinBuiltinBackupOperatorsSid, ELEV_TEST_USER))
-        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "Backup Operators member");
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "Backup Operators member", TRUE);
     else
         skip("Cannot add the user to Backup Operators\n");
 

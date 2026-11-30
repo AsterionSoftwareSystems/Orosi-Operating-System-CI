@@ -889,7 +889,12 @@ SepRmLogonSessionHasFullToken(
 
 BOOLEAN
 NTAPI
-SepTokenIsElevatedByContent(
+SepTokenHasAdminClassGroup(
+    _In_ PTOKEN Token);
+
+BOOLEAN
+NTAPI
+SepTokenHoldsElevatingPrivilege(
     _In_ PTOKEN Token);
 
 NTSTATUS

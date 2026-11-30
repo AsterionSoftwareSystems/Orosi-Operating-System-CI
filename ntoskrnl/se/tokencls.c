@@ -1647,9 +1647,14 @@ NtQueryInformationToken(
                             Value = TokenElevationTypeDefault;
                         break;
                     case TokenElevation:
-                        /* 0 for the filtered half of a pair; otherwise by the groups and
-                           privileges held, as Windows answers */
-                        Value = (Token->TokenFlags & TOKEN_LUA) ? 0 : SepTokenIsElevatedByContent(Token);
+                        /* 0 for the filtered half of a pair; otherwise an administrator-class
+                           group elevates always, a privilege only a logon split for it, as
+                           Windows answers with the policy on and off */
+                        if (Token->TokenFlags & TOKEN_LUA)
+                            Value = 0;
+                        else
+                            Value = SepTokenHasAdminClassGroup(Token) ||
+                                    (SepTokenHoldsElevatingPrivilege(Token) && SepRmLogonSessionHasFullToken(Token));
                         break;
                     case TokenVirtualizationAllowed:
                         Value = !!(Token->TokenFlags & TOKEN_VIRTUALIZE_ALLOWED);

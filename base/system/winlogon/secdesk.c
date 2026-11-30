@@ -33,6 +33,9 @@ static CRITICAL_SECTION SecDeskLock;
 static HANDLE SecDeskIdleEvent;
 static const WCHAR SecDeskBackdropClass[] = L"WinlogonSecurePromptBackdrop";
 
+/* The user's desktop is dimmed to this percentage of its own brightness behind the prompt */
+#define SECDESK_DIM_PERCENT 55
+
 /* What the prompt thread works with. Shared by Begin and the thread through a
  * reference count; the session state it stands behind is cleared by the thread
  * alone once the thread runs. */
@@ -152,6 +155,80 @@ SecDeskPromptRelease(
     }
 }
 
+/* Capture of the user's desktop for the backdrop: taken by winlogon alone, while the
+ * calling thread still sits on the user's desktop, and darkened in place. The bitmap
+ * belongs to the backdrop window that receives it and is deleted with that window;
+ * a failed capture leaves NULL and the backdrop paints a plain dark fill instead. */
+static
+HBITMAP
+SecDeskCaptureDimmedDesktop(VOID)
+{
+    HDC hdcScreen, hdcMem;
+    HBITMAP hBitmap, hOld;
+    BITMAPINFO BitmapInfo;
+    VOID *Bits;
+    INT Width, Height, x, y;
+    BYTE *Row;
+    UINT i;
+
+    Width = GetSystemMetrics(SM_CXSCREEN);
+    Height = GetSystemMetrics(SM_CYSCREEN);
+    if (Width <= 0 || Height <= 0)
+        return NULL;
+
+    ZeroMemory(&BitmapInfo, sizeof(BitmapInfo));
+    BitmapInfo.bmiHeader.biSize = sizeof(BitmapInfo.bmiHeader);
+    BitmapInfo.bmiHeader.biWidth = Width;
+    BitmapInfo.bmiHeader.biHeight = -Height; /* top-down */
+    BitmapInfo.bmiHeader.biPlanes = 1;
+    BitmapInfo.bmiHeader.biBitCount = 32;
+    BitmapInfo.bmiHeader.biCompression = BI_RGB;
+
+    hdcScreen = GetDC(NULL);
+    if (hdcScreen == NULL)
+        return NULL;
+    hdcMem = CreateCompatibleDC(hdcScreen);
+    if (hdcMem == NULL)
+    {
+        ReleaseDC(NULL, hdcScreen);
+        return NULL;
+    }
+
+    hBitmap = CreateDIBSection(hdcScreen, &BitmapInfo, DIB_RGB_COLORS, &Bits, NULL, 0);
+    if (hBitmap == NULL)
+    {
+        DeleteDC(hdcMem);
+        ReleaseDC(NULL, hdcScreen);
+        return NULL;
+    }
+
+    hOld = (HBITMAP)SelectObject(hdcMem, hBitmap);
+    if (!BitBlt(hdcMem, 0, 0, Width, Height, hdcScreen, 0, 0, SRCCOPY))
+    {
+        SelectObject(hdcMem, hOld);
+        DeleteObject(hBitmap);
+        hBitmap = NULL;
+    }
+    else
+    {
+        SelectObject(hdcMem, hOld);
+        /* Darken every pixel toward black; the unused alpha byte is left alone */
+        for (y = 0; y < Height; y++)
+        {
+            Row = (BYTE *)Bits + (SIZE_T)y * ((SIZE_T)Width * 4);
+            for (x = 0; x < Width; x++)
+            {
+                for (i = 0; i < 3; i++)
+                    Row[x * 4 + i] = (BYTE)((UINT)Row[x * 4 + i] * SECDESK_DIM_PERCENT / 100);
+            }
+        }
+        GdiFlush();
+    }
+    DeleteDC(hdcMem);
+    ReleaseDC(NULL, hdcScreen);
+    return hBitmap;
+}
+
 static
 LRESULT
 CALLBACK
@@ -159,13 +236,36 @@ SecDeskBackdropProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     switch (uMsg)
     {
+        case WM_CREATE:
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW *)lParam)->lpCreateParams);
+            return 0;
         case WM_ERASEBKGND:
         {
+            HBITMAP hBitmap = (HBITMAP)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
             RECT rc;
+
             GetClientRect(hwnd, &rc);
+            if (hBitmap != NULL)
+            {
+                HDC hdcMem = CreateCompatibleDC((HDC)wParam);
+
+                if (hdcMem != NULL)
+                {
+                    HGDIOBJ hOld = SelectObject(hdcMem, hBitmap);
+
+                    BitBlt((HDC)wParam, 0, 0, rc.right, rc.bottom, hdcMem, 0, 0, SRCCOPY);
+                    SelectObject(hdcMem, hOld);
+                    DeleteDC(hdcMem);
+                    return 1;
+                }
+                /* fall through to the plain fill when the memory DC fails */
+            }
             FillRect((HDC)wParam, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
             return 1;
         }
+        case WM_DESTROY:
+            DeleteObject((HGDIOBJ)GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+            return 0;
         case WM_CLOSE:
             /* Only the prompt thread takes it down */
             return 0;
@@ -218,27 +318,37 @@ SecDeskPromptThread(
     PWLSESSION Session = Prompt->Session;
     HANDLE Handles[2] = { Prompt->hEnd, Prompt->hBroker };
     HWND hwndBackdrop = NULL;
+    HBITMAP hDimmed = NULL;
     DWORD Start, Elapsed, Wait, Result;
     MSG msg;
+
+    /* The capture belongs to the user's current desktop, so it happens before the
+     * thread leaves it; a failed capture is not fatal, the backdrop fills dark */
+    hDimmed = SecDeskCaptureDimmedDesktop();
 
     /* Everything below happens on the Winlogon desktop */
     if (!SetThreadDesktop(Session->WinlogonDesktop))
     {
         ERR("Secure-desktop prompt: SetThreadDesktop failed (error %lu)\n", GetLastError());
+        if (hDimmed != NULL)
+            DeleteObject(hDimmed);
         goto Failed;
     }
 
     /* Not topmost: the prompt the broker starts afterwards must come above it.
-     * Never activated: it must not take the keyboard from the prompt. */
+     * Never activated: it must not take the keyboard from the prompt.
+     * The window takes the captured bitmap over lpCreateParams and owns it. */
     hwndBackdrop = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                                    SecDeskBackdropClass, L"",
                                    WS_POPUP,
                                    0, 0,
                                    GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN),
-                                   NULL, NULL, hAppInstance, NULL);
+                                   NULL, NULL, hAppInstance, hDimmed);
     if (!hwndBackdrop)
     {
         ERR("Secure-desktop prompt: backdrop window failed (error %lu)\n", GetLastError());
+        if (hDimmed != NULL)
+            DeleteObject(hDimmed);
         goto Failed;
     }
 

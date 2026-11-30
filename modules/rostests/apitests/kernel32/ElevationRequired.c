@@ -8,6 +8,17 @@
 #include "precomp.h"
 #include <winbase.h>
 #include <winuser.h>
+#include <lm.h>
+#include <sddl.h>
+
+#ifndef TokenElevationTypeLimited
+#define TokenElevationTypeDefault 1
+#define TokenElevationTypeFull    2
+#define TokenElevationTypeLimited 3
+#endif
+
+#define ELEVREQ_TEST_USER     L"LntElevReqAdmin"
+#define ELEVREQ_TEST_PASSWORD L"Lnt!ElevReq#2026q"
 
 static const char ManifestFormat[] =
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
@@ -102,6 +113,91 @@ IsElevated(HANDLE Token)
     return !Ret || Elevation.TokenIsElevated;
 }
 
+static DWORD
+GetTokenDword(HANDLE Token, TOKEN_INFORMATION_CLASS Class)
+{
+    DWORD Value = 0xdeadbeef, Size;
+
+    GetTokenInformation(Token, Class, &Value, sizeof(Value), &Size);
+    return Value;
+}
+
+static DWORD
+ReadEnableLua(void)
+{
+    HKEY Key;
+    DWORD Value = 0, Size = sizeof(Value), Type;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                      L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                      0, KEY_READ, &Key) != ERROR_SUCCESS)
+        return 0;
+    if (RegQueryValueExW(Key, L"EnableLUA", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
+        Type != REG_DWORD)
+        Value = 0;
+    RegCloseKey(Key);
+    return Value;
+}
+
+/* A local user that is a member of Administrators, logged on interactively: with EnableLUA=1 the
+   token is the filtered half of a pair (T-LIM), with EnableLUA=0 a plain administrator (T-ADM). */
+static HANDLE
+LogonTestAdministrator(BOOL *UserCreated)
+{
+    USER_INFO_1 User = { 0 };
+    LOCALGROUP_MEMBERS_INFO_0 Member;
+    BYTE AdminsBuffer[SECURITY_MAX_SID_SIZE], UserBuffer[SECURITY_MAX_SID_SIZE];
+    DWORD Size = sizeof(AdminsBuffer), UserSize = sizeof(UserBuffer);
+    WCHAR GroupName[256], Domain[256];
+    DWORD NameLength = ARRAYSIZE(GroupName), DomainLength = ARRAYSIZE(Domain);
+    SID_NAME_USE Use;
+    NET_API_STATUS NetStatus;
+    HANDLE Token = NULL;
+
+    *UserCreated = FALSE;
+    NetUserDel(NULL, ELEVREQ_TEST_USER);
+    User.usri1_name = ELEVREQ_TEST_USER;
+    User.usri1_password = ELEVREQ_TEST_PASSWORD;
+    User.usri1_priv = USER_PRIV_USER;
+    User.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
+    NetStatus = NetUserAdd(NULL, 1, (LPBYTE)&User, NULL);
+    if (NetStatus != NERR_Success)
+    {
+        skip("NetUserAdd failed %lu; the split-administrator checks need a local user\n", NetStatus);
+        return NULL;
+    }
+    *UserCreated = TRUE;
+
+    if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, NULL, AdminsBuffer, &Size) ||
+        !LookupAccountSidW(NULL, AdminsBuffer, GroupName, &NameLength, Domain, &DomainLength, &Use))
+    {
+        skip("Cannot resolve the Administrators alias: %lu\n", GetLastError());
+        return NULL;
+    }
+    /* by SID (level 0): the ".\\name" form of level 3 is not mapped on every system */
+    DomainLength = ARRAYSIZE(Domain);
+    if (!LookupAccountNameW(NULL, ELEVREQ_TEST_USER, UserBuffer, &UserSize, Domain, &DomainLength, &Use))
+    {
+        skip("Cannot resolve the test user: %lu\n", GetLastError());
+        return NULL;
+    }
+    Member.lgrmi0_sid = UserBuffer;
+    NetStatus = NetLocalGroupAddMembers(NULL, GroupName, 0, (LPBYTE)&Member, 1);
+    if (NetStatus != NERR_Success)
+    {
+        skip("NetLocalGroupAddMembers(%ls) failed %lu\n", GroupName, NetStatus);
+        return NULL;
+    }
+
+    if (!LogonUserW(ELEVREQ_TEST_USER, L".", ELEVREQ_TEST_PASSWORD,
+                    LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token))
+    {
+        skip("LogonUserW failed %lu\n", GetLastError());
+        return NULL;
+    }
+    return Token;
+}
+
 static BOOL
 Is32BitX86Image(PCWSTR Path)
 {
@@ -179,8 +275,9 @@ START_TEST(ElevationRequired)
     WCHAR Dir[MAX_PATH], Admin[MAX_PATH], Invoker[MAX_PATH], Highest[MAX_PATH];
     WCHAR InvokerEnv[] = L"__COMPAT_LAYER=RunAsInvoker\0SystemRoot=C:\\Windows\0";
     WCHAR PlainEnv[] = L"SystemRoot=C:\\Windows\0";
-    HANDLE Restricted;
-    DWORD Error;
+    HANDLE Restricted, Self, Split = NULL;
+    DWORD Error, RunnerType = 0, Lua, Type, Elevation;
+    BOOL UserCreated = FALSE;
 
     GetTempPathW(ARRAYSIZE(Dir), Dir);
     StringCchPrintfW(Admin, ARRAYSIZE(Admin), L"%selev_admin.exe", Dir);
@@ -198,7 +295,15 @@ START_TEST(ElevationRequired)
     Error = Launch(NULL, Invoker, NULL);
     ok(Error == ERROR_SUCCESS, "asInvoker: got %lu\n", Error);
     Error = Launch(NULL, Highest, NULL);
-    ok(Error == ERROR_SUCCESS, "highestAvailable: got %lu\n", Error);
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Self))
+    {
+        RunnerType = GetTokenDword(Self, TokenElevationType);
+        CloseHandle(Self);
+    }
+    if (RunnerType == TokenElevationTypeLimited)
+        ok(Error == ERROR_ELEVATION_REQUIRED, "highestAvailable from the filtered runner: got %lu\n", Error);
+    else
+        ok(Error == ERROR_SUCCESS, "highestAvailable: got %lu\n", Error);
 
     Error = Launch(NULL, Admin, NULL);
     if (IsElevated(NULL))
@@ -219,14 +324,80 @@ START_TEST(ElevationRequired)
         Error = Launch(Restricted, Admin, InvokerEnv);
         ok(Error != ERROR_ELEVATION_REQUIRED, "RunAsInvoker: got %lu\n", Error);
 
+        /* a restricted copy keeps the source token's elevation type: from a filtered runner it is
+           still Limited and highestAvailable asks for elevation, like the runner row above */
         Error = Launch(Restricted, Highest, PlainEnv);
-        ok(Error != ERROR_ELEVATION_REQUIRED, "highestAvailable: got %lu\n", Error);
+        if (GetTokenDword(Restricted, TokenElevationType) == TokenElevationTypeLimited)
+            ok(Error == ERROR_ELEVATION_REQUIRED, "highestAvailable from a restricted Limited token: got %lu\n", Error);
+        else
+            ok(Error != ERROR_ELEVATION_REQUIRED, "highestAvailable: got %lu\n", Error);
 
         Error = Launch(Restricted, Invoker, PlainEnv);
         ok(Error != ERROR_ELEVATION_REQUIRED, "asInvoker: got %lu\n", Error);
     }
     if (Restricted)
         CloseHandle(Restricted);
+
+    /* Matrix table C with a real logon token (T-LIM when EnableLUA=1, T-ADM when 0) */
+    Lua = ReadEnableLua();
+    Split = LogonTestAdministrator(&UserCreated);
+    if (Split)
+    {
+        Type = GetTokenDword(Split, TokenElevationType);
+        Elevation = GetTokenDword(Split, TokenElevation);
+        trace("EnableLUA=%lu: the administrator's logon token has type %lu, elevation %lu\n", Lua, Type, Elevation);
+        if (Lua == 1)
+        {
+            TOKEN_LINKED_TOKEN Link = { NULL };
+            DWORD Size;
+
+            ok(Type == TokenElevationTypeLimited, "EnableLUA=1: interactive administrator type %lu, expected %u\n",
+               Type, TokenElevationTypeLimited);
+            ok(Elevation == 0, "EnableLUA=1: the filtered token reports elevation %lu\n", Elevation);
+
+            Error = Launch(Split, Highest, PlainEnv);
+            ok(Error == ERROR_ELEVATION_REQUIRED, "highestAvailable from T-LIM: got %lu, expected 740\n", Error);
+            Error = Launch(Split, Admin, PlainEnv);
+            ok(Error == ERROR_ELEVATION_REQUIRED, "requireAdministrator from T-LIM: got %lu, expected 740\n", Error);
+            /* these rows only need "not 740"; the error itself says whether the runner could
+               assign the token (0) or lacked SeAssignPrimaryTokenPrivilege (1314) */
+            Error = Launch(Split, Invoker, PlainEnv);
+            ok(Error != ERROR_ELEVATION_REQUIRED, "asInvoker from T-LIM: got %lu\n", Error);
+            trace("asInvoker from T-LIM: %lu\n", Error);
+            Error = Launch(Split, Highest, InvokerEnv);
+            ok(Error != ERROR_ELEVATION_REQUIRED, "highestAvailable + RunAsInvoker from T-LIM: got %lu\n", Error);
+            trace("highestAvailable + RunAsInvoker from T-LIM: %lu\n", Error);
+
+            /* the other half: an identification-level copy without SeTcbPrivilege, enough to query */
+            if (GetTokenInformation(Split, TokenLinkedToken, &Link, sizeof(Link), &Size) && Link.LinkedToken)
+            {
+                ok(GetTokenDword(Link.LinkedToken, TokenElevationType) == TokenElevationTypeFull,
+                   "the linked token is not the full half\n");
+                ok(GetTokenDword(Link.LinkedToken, TokenElevation) == 1,
+                   "the full half reports elevation %lu\n", GetTokenDword(Link.LinkedToken, TokenElevation));
+                CloseHandle(Link.LinkedToken);
+            }
+            else
+            {
+                ok(FALSE, "TokenLinkedToken failed: %lu\n", GetLastError());
+            }
+        }
+        else
+        {
+            ok(Type == TokenElevationTypeDefault, "EnableLUA=0: administrator type %lu, expected %u\n",
+               Type, TokenElevationTypeDefault);
+            ok(Elevation == 1, "EnableLUA=0: the administrator reports elevation %lu\n", Elevation);
+            Error = Launch(Split, Highest, PlainEnv);
+            ok(Error != ERROR_ELEVATION_REQUIRED, "highestAvailable from T-ADM: got %lu\n", Error);
+            trace("highestAvailable from T-ADM: %lu\n", Error);
+            Error = Launch(Split, Admin, PlainEnv);
+            ok(Error != ERROR_ELEVATION_REQUIRED, "requireAdministrator from T-ADM: got %lu\n", Error);
+            trace("requireAdministrator from T-ADM: %lu\n", Error);
+        }
+        CloseHandle(Split);
+    }
+    if (UserCreated)
+        NetUserDel(NULL, ELEVREQ_TEST_USER);
 
 Cleanup:
     DeleteFileW(Admin);

@@ -8,6 +8,8 @@
 #include "precomp.h"
 
 #include <lm.h>
+#include <tlhelp32.h>
+#include <ntsecapi.h>
 #include <ndk/setypes.h>
 
 #ifndef TokenElevationTypeLimited
@@ -177,6 +179,266 @@ TestMediumChild(HANDLE Process, HANDLE Lua)
 
 #define PAIR_TEST_USER     L"LntLuaPairTest"
 #define PAIR_TEST_PASSWORD L"Lnt!LuaPair#2026q"
+#define ELEV_TEST_USER     L"LntLuaElevTest"
+#define ELEV_TEST_PASSWORD L"Lnt!LuaElev#2026q"
+
+/* Adds the user to a built-in alias by SID (level 0): the ".\\name" form of level 3 is not
+   mapped on every system */
+static
+BOOL
+AddToBuiltinAlias(WELL_KNOWN_SID_TYPE Alias, PCWSTR UserName)
+{
+    BYTE SidBuffer[SECURITY_MAX_SID_SIZE], UserBuffer[SECURITY_MAX_SID_SIZE];
+    DWORD Size = sizeof(SidBuffer), UserSize = sizeof(UserBuffer);
+    WCHAR GroupName[256], Domain[256];
+    DWORD NameLength = ARRAYSIZE(GroupName), DomainLength = ARRAYSIZE(Domain);
+    SID_NAME_USE Use;
+    LOCALGROUP_MEMBERS_INFO_0 Member;
+    NET_API_STATUS NetStatus;
+
+    if (!CreateWellKnownSid(Alias, NULL, SidBuffer, &Size) ||
+        !LookupAccountSidW(NULL, SidBuffer, GroupName, &NameLength, Domain, &DomainLength, &Use))
+        return FALSE;
+    DomainLength = ARRAYSIZE(Domain);
+    if (!LookupAccountNameW(NULL, UserName, UserBuffer, &UserSize, Domain, &DomainLength, &Use))
+        return FALSE;
+    Member.lgrmi0_sid = UserBuffer;
+    NetStatus = NetLocalGroupAddMembers(NULL, GroupName, 0, (LPBYTE)&Member, 1);
+    if (NetStatus != NERR_Success)
+        trace("NetLocalGroupAddMembers(%ls, level 0) failed %lu\n", GroupName, NetStatus);
+    return NetStatus == NERR_Success;
+}
+
+static
+DWORD
+ReadEnableLua(void)
+{
+    HKEY Key;
+    DWORD Value = 0, Size = sizeof(Value), Kind;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                      0, KEY_READ, &Key) != ERROR_SUCCESS)
+        return 0;
+    if (RegQueryValueExW(Key, L"EnableLUA", NULL, &Kind, (LPBYTE)&Value, &Size) != ERROR_SUCCESS || Kind != REG_DWORD)
+        Value = 0;
+    RegCloseKey(Key);
+    return Value;
+}
+
+static
+DWORD
+GetIntegrityRid(HANDLE Token)
+{
+    BYTE Buffer[256];
+    PTOKEN_MANDATORY_LABEL Label = (PTOKEN_MANDATORY_LABEL)Buffer;
+    DWORD Size;
+
+    if (!GetTokenInformation(Token, TokenIntegrityLevel, Buffer, sizeof(Buffer), &Size))
+        return 0xffffffff;
+    return *GetSidSubAuthority(Label->Label.Sid, *GetSidSubAuthorityCount(Label->Label.Sid) - 1);
+}
+
+/* Grant or revoke one privilege to a local account through the LSA policy */
+static
+BOOL
+SetAccountPrivilege(PCWSTR UserName, PCWSTR Privilege, BOOL Grant)
+{
+    LSA_OBJECT_ATTRIBUTES Attributes = {0};
+    LSA_HANDLE Policy = NULL;
+    LSA_UNICODE_STRING Right;
+    BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
+    DWORD SidSize = sizeof(SidBuffer);
+    WCHAR Domain[256];
+    DWORD DomainSize = ARRAYSIZE(Domain);
+    SID_NAME_USE Use;
+    NTSTATUS Status;
+
+    if (!LookupAccountNameW(NULL, UserName, SidBuffer, &SidSize, Domain, &DomainSize, &Use))
+        return FALSE;
+    if (!NT_SUCCESS(LsaOpenPolicy(NULL, &Attributes, POLICY_LOOKUP_NAMES | POLICY_CREATE_ACCOUNT, &Policy)))
+        return FALSE;
+    Right.Buffer = (PWSTR)Privilege;
+    Right.Length = (USHORT)(wcslen(Privilege) * sizeof(WCHAR));
+    Right.MaximumLength = Right.Length + sizeof(WCHAR);
+    if (Grant)
+        Status = LsaAddAccountRights(Policy, SidBuffer, &Right, 1);
+    else
+        Status = LsaRemoveAccountRights(Policy, SidBuffer, FALSE, &Right, 1);
+    LsaClose(Policy);
+    return NT_SUCCESS(Status);
+}
+
+/* One interactive logon of an elevated account, checked against the shape Windows gives it:
+   EnableLUA=1: the filtered half (type 3, elevation 0, Medium) linked to the full half
+   (type 2, elevation 1, High); EnableLUA=0: one token, type 1, and High / elevation 1 when a
+   group elevates the account (ElevatedWhenLuaOff), Medium / elevation 0 when only a privilege
+   does, as Windows answers. */
+static
+void
+CheckElevatedLogon(PCWSTR UserName, PCWSTR Password, PCSTR What, BOOL ElevatedWhenLuaOff)
+{
+    HANDLE Token = NULL, Lua = NULL;
+    TOKEN_LINKED_TOKEN Link = {NULL};
+    DWORD Lua1 = ReadEnableLua(), Type, Value, Size;
+    BOOL Ret;
+
+    Ret = LogonUserW(UserName, L".", Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token);
+    ok(Ret, "%s: LogonUserW failed: %lu\n", What, GetLastError());
+    if (!Ret)
+        return;
+
+    ok(GetTokenDword(Token, TokenElevationType, &Type), "%s: TokenElevationType failed: %lu\n", What, GetLastError());
+    ok(GetTokenDword(Token, TokenElevation, &Value), "%s: TokenElevation failed: %lu\n", What, GetLastError());
+    trace("%s (EnableLUA=%lu): type %lu, elevation %lu, integrity 0x%lx\n", What, Lua1, Type, Value, GetIntegrityRid(Token));
+    if (Lua1 == 1)
+    {
+        ok(Type == TokenElevationTypeLimited, "%s: EnableLUA=1 logon is not split, type %lu\n", What, Type);
+        ok(Value == 0, "%s: the filtered half reports elevation %lu\n", What, Value);
+        ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_MEDIUM_RID, "%s: the filtered half is at 0x%lx, not Medium\n",
+           What, GetIntegrityRid(Token));
+        Ret = GetTokenInformation(Token, TokenLinkedToken, &Link, sizeof(Link), &Size);
+        ok(Ret, "%s: TokenLinkedToken failed: %lu\n", What, GetLastError());
+        if (Ret)
+        {
+            ok(GetTokenDword(Link.LinkedToken, TokenElevationType, &Type) && Type == TokenElevationTypeFull,
+               "%s: the linked half has type %lu\n", What, Type);
+            ok(GetTokenDword(Link.LinkedToken, TokenElevation, &Value) && Value == 1,
+               "%s: the full half reports elevation %lu, Windows says 1\n", What, Value);
+            ok(GetIntegrityRid(Link.LinkedToken) == SECURITY_MANDATORY_HIGH_RID, "%s: the full half is at 0x%lx, not High\n",
+               What, GetIntegrityRid(Link.LinkedToken));
+            CloseHandle(Link.LinkedToken);
+        }
+    }
+    else
+    {
+        ok(Type == TokenElevationTypeDefault, "%s: EnableLUA=0 logon has type %lu\n", What, Type);
+        if (ElevatedWhenLuaOff)
+        {
+            ok(Value == 1, "%s: an unsplit elevated account reports elevation %lu, expected 1\n", What, Value);
+            ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_HIGH_RID, "%s: an elevated account is at 0x%lx, not High\n",
+               What, GetIntegrityRid(Token));
+        }
+        else
+        {
+            ok(Value == 0, "%s: a privilege-only account reports elevation %lu with the policy off, Windows says 0\n",
+               What, Value);
+            ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_MEDIUM_RID, "%s: a privilege-only account is at 0x%lx, not Medium\n",
+               What, GetIntegrityRid(Token));
+        }
+    }
+
+    /* the LUA transform leaves the groups deny-only and drops the privileges: not elevated, whatever it was */
+    Ret = CreateRestrictedToken(Token, LUA_TOKEN, 0, NULL, 0, NULL, 0, NULL, &Lua);
+    ok(Ret, "%s: CreateRestrictedToken(LUA_TOKEN) failed: %lu\n", What, GetLastError());
+    if (Ret)
+    {
+        ok(GetTokenDword(Lua, TokenElevation, &Value) && Value == 0, "%s: the LUA copy reports elevation %lu\n", What, Value);
+        CloseHandle(Lua);
+    }
+    CloseHandle(Token);
+}
+
+/* TokenElevation, the integrity level and the split follow one predicate, what the token holds:
+   a member of Backup Operators alone, or a holder of SeBackupPrivilege or SeLoadDriverPrivilege
+   alone, is split under EnableLUA=1; with the policy off the group member is elevated at High and
+   the privilege holder stays at Medium, unelevated, as Windows does; a plain user is neither; the
+   LUA copy of any of them is not elevated. Needs the right to create a local user. */
+static
+void
+TestElevationByContent(void)
+{
+    USER_INFO_1 User = {0};
+    HANDLE Token = NULL;
+    DWORD Type, Value;
+    NET_API_STATUS NetStatus;
+    BOOL Ret;
+
+    NetUserDel(NULL, ELEV_TEST_USER);
+    User.usri1_name = ELEV_TEST_USER;
+    User.usri1_password = ELEV_TEST_PASSWORD;
+    User.usri1_priv = USER_PRIV_USER;
+    User.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
+    NetStatus = NetUserAdd(NULL, 1, (LPBYTE)&User, NULL);
+    if (NetStatus != NERR_Success)
+    {
+        skip("NetUserAdd failed %lu; the elevation-by-content checks need a local user\n", NetStatus);
+        return;
+    }
+
+    /* a plain user: not elevated, not split, Medium */
+    Ret = LogonUserW(ELEV_TEST_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token);
+    ok(Ret, "LogonUserW (user) failed: %lu\n", GetLastError());
+    if (Ret)
+    {
+        ok(GetTokenDword(Token, TokenElevation, &Value) && Value == 0, "A plain user reports elevation %lu\n", Value);
+        ok(GetTokenDword(Token, TokenElevationType, &Type) && Type == TokenElevationTypeDefault,
+           "A plain user has type %lu\n", Type);
+        ok(GetIntegrityRid(Token) == SECURITY_MANDATORY_MEDIUM_RID, "A plain user is at 0x%lx, not Medium\n",
+           GetIntegrityRid(Token));
+        CloseHandle(Token);
+        Token = NULL;
+    }
+
+    /* the same account holding SeBackupPrivilege alone: elevated by the privilege */
+    if (SetAccountPrivilege(ELEV_TEST_USER, L"SeBackupPrivilege", TRUE))
+    {
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeBackupPrivilege holder", FALSE);
+
+        /* a service logon of the same account is never split and answers elevation 1 at both
+           policies, as Windows does for a service account holding one such privilege */
+        if (SetAccountPrivilege(ELEV_TEST_USER, L"SeServiceLogonRight", TRUE))
+        {
+            HANDLE Service = NULL;
+            DWORD SvcType = 0, SvcValue = 0;
+
+            if (LogonUserW(ELEV_TEST_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_SERVICE, LOGON32_PROVIDER_DEFAULT, &Service))
+            {
+                ok(GetTokenDword(Service, TokenElevationType, &SvcType) && SvcType == TokenElevationTypeDefault,
+                   "SeBackupPrivilege holder, service logon: type %lu, expected Default\n", SvcType);
+                ok(GetTokenDword(Service, TokenElevation, &SvcValue) && SvcValue == 1,
+                   "SeBackupPrivilege holder, service logon: elevation %lu, Windows says 1\n", SvcValue);
+                trace("SeBackupPrivilege holder, service logon (EnableLUA=%lu): integrity 0x%lx\n",
+                      ReadEnableLua(), GetIntegrityRid(Service));
+                CloseHandle(Service);
+            }
+            else
+            {
+                skip("Service logon of the test user failed: %lu\n", GetLastError());
+            }
+            SetAccountPrivilege(ELEV_TEST_USER, L"SeServiceLogonRight", FALSE);
+        }
+        else
+        {
+            skip("Cannot grant SeServiceLogonRight to the user\n");
+        }
+
+        SetAccountPrivilege(ELEV_TEST_USER, L"SeBackupPrivilege", FALSE);
+    }
+    else
+    {
+        skip("Cannot grant SeBackupPrivilege to the user\n");
+    }
+
+    /* the same account holding SeLoadDriverPrivilege alone: elevated by the privilege, as Windows
+       splits such a user */
+    if (SetAccountPrivilege(ELEV_TEST_USER, L"SeLoadDriverPrivilege", TRUE))
+    {
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeLoadDriverPrivilege holder", FALSE);
+        SetAccountPrivilege(ELEV_TEST_USER, L"SeLoadDriverPrivilege", FALSE);
+    }
+    else
+    {
+        skip("Cannot grant SeLoadDriverPrivilege to the user\n");
+    }
+
+    /* the same account in Backup Operators: elevated by the group */
+    if (AddToBuiltinAlias(WinBuiltinBackupOperatorsSid, ELEV_TEST_USER))
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "Backup Operators member", TRUE);
+    else
+        skip("Cannot add the user to Backup Operators\n");
+
+    NetUserDel(NULL, ELEV_TEST_USER);
+}
 
 static
 LUID
@@ -194,6 +456,101 @@ GetLogonId(HANDLE Token)
 /* Two logon sessions of one user: the LUA token of the second is paired with the
  * full token of the first, as LSA does it, then the pair is broken with a NULL link.
  * Needs SeTcbPrivilege and the right to create a local user. */
+/* Enables one privilege on the process token; the service processes belong to other accounts */
+static
+BOOL
+EnableProcessPrivilege(PCWSTR Name)
+{
+    HANDLE Token;
+    TOKEN_PRIVILEGES Privileges;
+    BOOL Ret;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &Token))
+        return FALSE;
+    Privileges.PrivilegeCount = 1;
+    Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    Ret = LookupPrivilegeValueW(NULL, Name, &Privileges.Privileges[0].Luid) &&
+          AdjustTokenPrivileges(Token, FALSE, &Privileges, 0, NULL, NULL) &&
+          GetLastError() == ERROR_SUCCESS;
+    CloseHandle(Token);
+    return Ret;
+}
+
+/* The processes of LocalService and NetworkService answer TokenElevation 1 at both policies,
+   as on Windows: the service control manager logs those accounts on as services, and a
+   service logon of an account holding an elevating privilege is elevated. Needs a runner
+   that can open the service processes (SeDebugPrivilege). */
+static
+void
+TestServiceAccountProcesses(void)
+{
+    BYTE LocalServiceSid[SECURITY_MAX_SID_SIZE], NetworkServiceSid[SECURITY_MAX_SID_SIZE];
+    DWORD Size, Checked = 0, Opened = 0, Lua = ReadEnableLua();
+    HANDLE Snapshot;
+    PROCESSENTRY32W Entry;
+
+    Size = sizeof(LocalServiceSid);
+    if (!CreateWellKnownSid(WinLocalServiceSid, NULL, LocalServiceSid, &Size))
+        return;
+    Size = sizeof(NetworkServiceSid);
+    if (!CreateWellKnownSid(WinNetworkServiceSid, NULL, NetworkServiceSid, &Size))
+        return;
+    if (!EnableProcessPrivilege(L"SeDebugPrivilege"))
+    {
+        skip("SeDebugPrivilege is not available; the service processes cannot be opened\n");
+        return;
+    }
+    Snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (Snapshot == INVALID_HANDLE_VALUE)
+    {
+        skip("CreateToolhelp32Snapshot failed: %lu\n", GetLastError());
+        return;
+    }
+    Entry.dwSize = sizeof(Entry);
+    if (Process32FirstW(Snapshot, &Entry))
+    {
+        do
+        {
+            HANDLE Process, Token;
+            BYTE UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+            PTOKEN_USER User = (PTOKEN_USER)UserBuffer;
+            DWORD Type = 0, Value = 0;
+            PCSTR Account;
+
+            Process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, Entry.th32ProcessID);
+            if (!Process)
+                continue;
+            if (!OpenProcessToken(Process, TOKEN_QUERY, &Token))
+            {
+                CloseHandle(Process);
+                continue;
+            }
+            Opened++;
+            if (GetTokenInformation(Token, TokenUser, User, sizeof(UserBuffer), &Size))
+            {
+                Account = EqualSid(User->User.Sid, LocalServiceSid) ? "LocalService" :
+                          EqualSid(User->User.Sid, NetworkServiceSid) ? "NetworkService" : NULL;
+                if (Account)
+                {
+                    Checked++;
+                    ok(GetTokenDword(Token, TokenElevationType, &Type) && Type == TokenElevationTypeDefault,
+                       "%s process %lu (EnableLUA=%lu): type %lu, expected Default\n", Account, Entry.th32ProcessID, Lua, Type);
+                    ok(GetTokenDword(Token, TokenElevation, &Value) && Value == 1,
+                       "%s process %lu (EnableLUA=%lu): elevation %lu, Windows says 1\n", Account, Entry.th32ProcessID, Lua, Value);
+                    trace("%s process %lu (EnableLUA=%lu): integrity 0x%lx\n", Account, Entry.th32ProcessID, Lua, GetIntegrityRid(Token));
+                }
+            }
+            CloseHandle(Token);
+            CloseHandle(Process);
+        } while (Process32NextW(Snapshot, &Entry));
+    }
+    CloseHandle(Snapshot);
+    if (Checked == 0)
+        skip("No LocalService or NetworkService process could be checked (%lu processes opened)\n", Opened);
+    else
+        trace("%lu service-account processes checked\n", Checked);
+}
+
 static
 void
 TestTwoSessions(void)
@@ -439,6 +796,9 @@ START_TEST(TokenLua)
     ok(GetTokenDword(Lua, TokenElevation, &Value) && Value == 0, "TokenElevation = %lu\n", Value);
     ok(GetTokenDword(Lua, TokenElevationType, &Value) && Value == TokenElevationTypeLimited,
        "TokenElevationType = %lu, expected %u\n", Value, TokenElevationTypeLimited);
+
+    TestElevationByContent();
+    TestServiceAccountProcesses();
 
     /* What a Medium process of the same user can do with our elevated token */
     Ret = GetTokenInformation(Process, TokenIntegrityLevel, Label, sizeof(Buffer), &Size);

@@ -1017,6 +1017,39 @@ SepIsLuaPrivilege(
     }
 }
 
+/**
+ * @brief
+ * Whether a token holds an enabled administrator-class group. This half of
+ * what TokenElevation reports elevates an account whatever the policy says,
+ * as Windows labels a Backup Operators member High with the policy off.
+ */
+BOOLEAN
+NTAPI
+SepTokenHasAdminClassGroup(
+    _In_ PTOKEN Token)
+{
+    BOOLEAN Elevated = FALSE;
+    ULONG i;
+
+    PAGED_CODE();
+
+    SepAcquireTokenLockShared(Token);
+
+    for (i = 1; i < Token->UserAndGroupCount && !Elevated; i++)
+    {
+        ULONG Attributes = Token->UserAndGroups[i].Attributes;
+
+        if (Attributes & SE_GROUP_INTEGRITY)
+            continue;
+        if (!(Attributes & SE_GROUP_ENABLED) || (Attributes & SE_GROUP_USE_FOR_DENY_ONLY))
+            continue;
+        Elevated = SepIsAdminClassSid(Token->UserAndGroups[i].Sid);
+    }
+
+    SepReleaseTokenLock(Token);
+    return Elevated;
+}
+
 static
 NTSTATUS
 SepPerformTokenFiltering(
@@ -1610,6 +1643,7 @@ SepPerformTokenFiltering(
         }
 
         AccessToken->TokenFlags |= TOKEN_LUA;
+        AccessToken->TokenFlags &= ~TOKEN_ELEVATED_LOGON;
     }
 
     Status = STATUS_SUCCESS;

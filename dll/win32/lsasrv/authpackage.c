@@ -1832,11 +1832,123 @@ LsapSetPrivileges(
 
 #define LSAP_UAC_POLICY_KEY L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"
 
-/* An interactive logon of an Administrators member gets a filtered token when LUA
- * is on; the built-in Administrator only when the policy asks for it. */
+/* The one predicate behind High integrity, the split and TokenElevation: the kernel's
+ * answer on the unfiltered token (an enabled administrator-class group or an elevating
+ * privilege), so LSA and the kernel cannot drift apart. */
 static
 BOOLEAN
-LsapShouldSplitToken(
+LsapTokenIsElevated(
+    _In_ HANDLE TokenHandle)
+{
+    TOKEN_ELEVATION Elevation = {0};
+    ULONG Length;
+    NTSTATUS Status;
+
+    Status = NtQueryInformationToken(TokenHandle,
+                                     TokenElevation,
+                                     &Elevation,
+                                     sizeof(Elevation),
+                                     &Length);
+    return NT_SUCCESS(Status) && Elevation.TokenIsElevated != 0;
+}
+
+/* The privileges that elevate an account on their own. Windows counts them for a logon
+ * that is split and for a service logon, not for an unsplit interactive, batch or network
+ * one; the LSA, which knows the type and the policy, decides and marks the token. */
+static
+BOOLEAN
+LsapHoldsElevatingPrivilege(
+    _In_opt_ PTOKEN_PRIVILEGES Privileges)
+{
+    ULONG i;
+
+    if (Privileges == NULL)
+        return FALSE;
+    for (i = 0; i < Privileges->PrivilegeCount; i++)
+    {
+        if (Privileges->Privileges[i].Luid.HighPart != 0)
+            continue;
+        switch (Privileges->Privileges[i].Luid.LowPart)
+        {
+            case SE_CREATE_TOKEN_PRIVILEGE:
+            case SE_TCB_PRIVILEGE:
+            case SE_TAKE_OWNERSHIP_PRIVILEGE:
+            case SE_BACKUP_PRIVILEGE:
+            case SE_RESTORE_PRIVILEGE:
+            case SE_DEBUG_PRIVILEGE:
+            case SE_IMPERSONATE_PRIVILEGE:
+            case SE_RELABEL_PRIVILEGE:
+            case SE_LOAD_DRIVER_PRIVILEGE:
+                return TRUE;
+            default:
+                break;
+        }
+    }
+    return FALSE;
+}
+
+/* What TokenElevation reports besides the administrator-class groups: the LSA's verdict */
+static
+NTSTATUS
+LsapMarkElevatedLogon(
+    _In_ HANDLE TokenHandle)
+{
+    ULONG ElevatedLogon = 1;
+
+    return NtSetInformationToken(TokenHandle, TokenOrosiElevatedLogon, &ElevatedLogon, sizeof(ElevatedLogon));
+}
+
+/* An elevated account runs at High, as Windows labels it: raise the token already
+ * created and the label in TokenInfo1, which the full half of a pair is created from. */
+static
+NTSTATUS
+LsapRaiseIntegrityToHigh(
+    _In_ HANDLE TokenHandle,
+    _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1)
+{
+    static SID_IDENTIFIER_AUTHORITY MandatoryAuthority = {SECURITY_MANDATORY_LABEL_AUTHORITY};
+    TOKEN_MANDATORY_LABEL Label;
+    PSID HighSid = NULL;
+    ULONG i;
+    NTSTATUS Status;
+
+    Status = RtlAllocateAndInitializeSid(&MandatoryAuthority,
+                                         1,
+                                         SECURITY_MANDATORY_HIGH_RID,
+                                         0, 0, 0, 0, 0, 0, 0,
+                                         &HighSid);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Label.Label.Sid = HighSid;
+    Label.Label.Attributes = SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED;
+    Status = NtSetInformationToken(TokenHandle, TokenIntegrityLevel, &Label, sizeof(Label));
+    if (!NT_SUCCESS(Status))
+    {
+        RtlFreeSid(HighSid);
+        /* no label at all: integrity labels are disabled on this system */
+        return (Status == STATUS_NOT_FOUND) ? STATUS_SUCCESS : Status;
+    }
+
+    for (i = 0; TokenInfo1->Groups != NULL && i < TokenInfo1->Groups->GroupCount; i++)
+    {
+        if (TokenInfo1->Groups->Groups[i].Attributes & SE_GROUP_INTEGRITY)
+        {
+            RtlFreeSid(TokenInfo1->Groups->Groups[i].Sid);
+            TokenInfo1->Groups->Groups[i].Sid = HighSid;
+            return STATUS_SUCCESS;
+        }
+    }
+
+    RtlFreeSid(HighSid);
+    return STATUS_SUCCESS;
+}
+
+/* An interactive logon of an elevated account gets a filtered token when LUA is on;
+ * the built-in Administrator only when the policy asks for it. */
+static
+BOOLEAN
+LsapIsSplitLogon(
     _In_ SECURITY_LOGON_TYPE LogonType,
     _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1)
 {
@@ -1851,10 +1963,11 @@ LsapShouldSplitToken(
         return FALSE;
     }
 
-    if (LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 0) == 0)
+    if (LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 1) == 0)
         return FALSE;
 
-    if (LsapGetIntegrityRid(TokenInfo1) != SECURITY_MANDATORY_HIGH_RID)
+    /* the system accounts are never split, whatever they hold */
+    if (LsapGetIntegrityRid(TokenInfo1) == SECURITY_MANDATORY_SYSTEM_RID)
         return FALSE;
 
     Count = *RtlSubAuthorityCountSid(UserSid);
@@ -2003,6 +2116,14 @@ LsapCreateLinkedTokens(
         goto done;
     }
 
+    /* a pair exists only for a logon judged elevated: the full half reports it */
+    Status = LsapMarkElevatedLogon(ElevatedToken);
+    if (!NT_SUCCESS(Status))
+    {
+        ERR("Marking the elevated half failed (Status 0x%08lx)\n", Status);
+        goto done;
+    }
+
     Linked.LinkedToken = ElevatedToken;
     Status = NtSetInformationToken(LimitedToken, TokenLinkedToken, &Linked, sizeof(Linked));
     if (!NT_SUCCESS(Status))
@@ -2052,6 +2173,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     ULONG PackageId;
     SECURITY_LOGON_TYPE LogonType;
     LUID ElevatedLogonId = {0, 0};
+    BOOLEAN SplitLogon = FALSE, Elevated = FALSE;
     NTSTATUS Status;
 
     PUNICODE_STRING UserName = NULL;
@@ -2339,9 +2461,45 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         goto done;
     }
 
-    /* An administrator's interactive logon runs filtered; the elevated token stays linked */
-    if (TokenInformationType == LsaTokenInformationV1 &&
-        LsapShouldSplitToken(LogonType, TokenInfo1))
+    /* An administrator-class group elevates the logon whatever the policy says. A privilege
+       alone elevates a logon that is split for it and a service logon (Windows answers 1 for
+       a service account holding only SeImpersonate, at both policies), not an unsplit
+       interactive, batch or network logon, which Windows leaves at Medium. The kernel
+       answers for the groups here (nothing is marked yet, so TokenElevation is the group
+       half); the LSA adds the privilege half and marks the token with its verdict. */
+    if (TokenInformationType == LsaTokenInformationV1)
+    {
+        SplitLogon = LsapIsSplitLogon(LogonType, TokenInfo1);
+        Elevated = LsapTokenIsElevated(TokenHandle) ||
+                   ((SplitLogon || LogonType == Service) &&
+                    LsapHoldsElevatingPrivilege(TokenInfo1->Privileges));
+        if (Elevated)
+        {
+            Status = LsapMarkElevatedLogon(TokenHandle);
+            if (!NT_SUCCESS(Status))
+            {
+                ERR("Marking the logon elevated failed (Status 0x%08lx)\n", Status);
+                goto done;
+            }
+        }
+    }
+
+    /* An account elevated by something other than Administrators got the Medium label
+       from the group list; it runs at High like every elevated account, and the full
+       half of a pair below is created from that label */
+    if (Elevated &&
+        LsapGetIntegrityRid(TokenInfo1) < SECURITY_MANDATORY_HIGH_RID)
+    {
+        Status = LsapRaiseIntegrityToHigh(TokenHandle, TokenInfo1);
+        if (!NT_SUCCESS(Status))
+        {
+            ERR("Raising an elevated account to High integrity failed (Status 0x%08lx)\n", Status);
+            goto done;
+        }
+    }
+
+    /* An elevated account's interactive logon runs filtered; the elevated token stays linked */
+    if (SplitLogon && Elevated)
     {
         Status = LsapCreateLinkedTokens(&TokenHandle,
                                         &ElevatedLogonId,

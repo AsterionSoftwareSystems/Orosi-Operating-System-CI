@@ -85,6 +85,8 @@ typedef struct _TOKEN_AUDIT_POLICY_INFORMATION
 // Token flags private to the kernel, above the public TOKEN_* bits
 //
 #define TOKEN_LUA              0x00400000UL
+/* set by the LSA for a logon it judged elevated by what it holds; TokenElevation reports it */
+#define TOKEN_ELEVATED_LOGON   0x00800000UL
 
 //
 // Security descriptor internal helpers
@@ -885,6 +887,11 @@ SeTokenOpenAccessAllowed(
 BOOLEAN
 NTAPI
 SepRmLogonSessionHasFullToken(
+    _In_ PTOKEN Token);
+
+BOOLEAN
+NTAPI
+SepTokenHasAdminClassGroup(
     _In_ PTOKEN Token);
 
 NTSTATUS

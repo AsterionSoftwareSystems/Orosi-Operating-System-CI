@@ -233,6 +233,69 @@ static const INFORMATION_CLASS_INFO SeTokenInformationClass[] = {
 
 /* PRIVATE FUNCTIONS **********************************************************/
 
+/* The logon authority records whether it judged a logon elevated by what it holds;
+   TokenElevation reports it next to the administrator-class groups. Set-only, TCB
+   privilege of the caller, never on the filtered half of a pair. */
+static
+NTSTATUS
+SepSetElevatedLogonMark(
+    _In_ HANDLE TokenHandle,
+    _In_reads_bytes_(Length) PVOID Information,
+    _In_ ULONG Length,
+    _In_ KPROCESSOR_MODE PreviousMode)
+{
+    PTOKEN Token;
+    ULONG Mark = 0;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    if (Length != sizeof(ULONG))
+        return STATUS_INFO_LENGTH_MISMATCH;
+
+    _SEH2_TRY
+    {
+        if (PreviousMode != KernelMode)
+            ProbeForRead(Information, sizeof(ULONG), sizeof(ULONG));
+        Mark = *(PULONG)Information;
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        _SEH2_YIELD(return _SEH2_GetExceptionCode());
+    }
+    _SEH2_END;
+
+    if (!SeSinglePrivilegeCheck(SeTcbPrivilege, PreviousMode))
+        return STATUS_PRIVILEGE_NOT_HELD;
+
+    Status = ObReferenceObjectByHandle(TokenHandle,
+                                       TOKEN_ADJUST_DEFAULT,
+                                       SeTokenObjectType,
+                                       PreviousMode,
+                                       (PVOID*)&Token,
+                                       NULL);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    SepAcquireTokenLockExclusive(Token);
+    if (Token->TokenFlags & TOKEN_LUA)
+    {
+        /* the filtered half of a pair answers 0 whatever it is told */
+        Status = STATUS_INVALID_PARAMETER;
+    }
+    else
+    {
+        if (Mark)
+            Token->TokenFlags |= TOKEN_ELEVATED_LOGON;
+        else
+            Token->TokenFlags &= ~TOKEN_ELEVATED_LOGON;
+        ExAllocateLocallyUniqueId(&Token->ModifiedId);
+    }
+    SepReleaseTokenLock(Token);
+    ObDereferenceObject(Token);
+    return Status;
+}
+
 /**
  * @brief
  * Computes the size needed to marshal a SID_AND_ATTRIBUTES array with each
@@ -1647,7 +1710,14 @@ NtQueryInformationToken(
                             Value = TokenElevationTypeDefault;
                         break;
                     case TokenElevation:
-                        Value = (Token->TokenFlags & TOKEN_LUA) ? 0 : SeTokenIsAdmin(Token);
+                        /* 0 for the filtered half of a pair; otherwise an administrator-class
+                           group elevates always, and the LSA marks the logons it judged elevated
+                           by a privilege, per logon type and policy, as Windows answers */
+                        if (Token->TokenFlags & TOKEN_LUA)
+                            Value = 0;
+                        else
+                            Value = SepTokenHasAdminClassGroup(Token) ||
+                                    !!(Token->TokenFlags & TOKEN_ELEVATED_LOGON);
                         break;
                     case TokenVirtualizationAllowed:
                         Value = !!(Token->TokenFlags & TOKEN_VIRTUALIZE_ALLOWED);
@@ -1964,6 +2034,10 @@ NtSetInformationToken(
     PAGED_CODE();
 
     PreviousMode = ExGetPreviousMode();
+
+    /* the logon authority's verdict lives outside the public class range */
+    if (TokenInformationClass == TokenOrosiElevatedLogon)
+        return SepSetElevatedLogonMark(TokenHandle, TokenInformation, TokenInformationLength, PreviousMode);
 
     Status = DefaultSetInfoBufferCheck(TokenInformationClass,
                                        SeTokenInformationClass,

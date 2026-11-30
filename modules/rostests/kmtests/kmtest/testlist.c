@@ -25,6 +25,7 @@ KMT_TESTFUNC Test_SeAuditAlarm;
 KMT_TESTFUNC Test_SeSecurityDirectory;
 KMT_TESTFUNC Test_SeSaclParts;
 KMT_TESTFUNC Test_FltMgrIo;
+KMT_TESTFUNC Test_M3FileGate;
 KMT_TESTFUNC Test_FltMgrScan;
 KMT_TESTFUNC Test_FltMgrTx;
 KMT_TESTFUNC Test_CmFlushReaders;
@@ -126,6 +127,7 @@ const KMT_TEST TestList[] =
     { "SeSecurityDirectory",          Test_SeSecurityDirectory },
     { "SeSaclParts",                  Test_SeSaclParts },
     { "FltMgrIo",                     Test_FltMgrIo },
+    { "M3FileGate",                   Test_M3FileGate },
     { "FltMgrScan",                   Test_FltMgrScan },
     { "FltMgrTx",                     Test_FltMgrTx },
     { "CmFlushReaders",               Test_CmFlushReaders },

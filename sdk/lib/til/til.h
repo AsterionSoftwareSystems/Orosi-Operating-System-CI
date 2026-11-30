@@ -13,7 +13,8 @@ extern "C" {
 
 /* One subkey per component. Values: Path (REG_EXPAND_SZ), Sha256 (REG_BINARY, 32 bytes),
  * Roles (REG_DWORD), ArgumentRule (REG_DWORD), Arguments (REG_MULTI_SZ, for TIL_ARGS_LISTED),
- * Audit (REG_SZ, the component audit reference; required for TIL_ARGS_ANY). */
+ * Audit (REG_SZ, the component audit reference; required for TIL_ARGS_ANY),
+ * Clsids (REG_MULTI_SZ, the classes a COM auto-approval covers; required for that role). */
 #define TIL_KEY L"SYSTEM\\CurrentControlSet\\Control\\TrustedImages"
 
 #define TIL_ROLE_AUTO_ELEVATE       0x00000001
@@ -41,15 +42,25 @@ TilCheckImage(
     _In_ DWORD Role,
     _Out_ PBOOL Listed);
 
+typedef struct _TIL_ENTRY
+{
+    PCWSTR Path;                /* may start with %SystemRoot% */
+    DWORD Roles;
+    DWORD ArgumentRule;
+    PCZZWSTR Arguments;         /* TIL_ARGS_LISTED */
+    PCWSTR Audit;               /* component audit reference; required for TIL_ARGS_ANY */
+    PCZZWSTR Clsids;            /* classes a COM auto-approval covers; required for that role */
+    const BYTE *ExpectedHash;   /* the hash servicing verified, or NULL */
+} TIL_ENTRY, *PTIL_ENTRY;
+
+BOOL
+TilIsAdminOnlyLocation(
+    _In_ PCWSTR FilePath);
+
 DWORD
 TilWriteEntry(
     _In_ PCWSTR Name,
-    _In_ PCWSTR Path,
-    _In_ DWORD Roles,
-    _In_ DWORD ArgumentRule,
-    _In_opt_ PCZZWSTR Arguments,
-    _In_opt_ PCWSTR Audit,
-    _In_opt_ const BYTE *ExpectedHash);
+    _In_ const TIL_ENTRY *Entry);
 
 DWORD
 TilRemoveEntry(

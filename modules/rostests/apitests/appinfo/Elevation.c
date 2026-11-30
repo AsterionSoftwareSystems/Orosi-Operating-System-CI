@@ -759,6 +759,52 @@ TestStandardUserAuto(PCWSTR Listed)
     NetUserDel(NULL, ELEV_STANDARD_USER);
 }
 
+/* What the writer refuses: "any" arguments without an audit, a COM approval without its classes,
+ * and a uiAccess image in a directory users can write */
+static
+void
+TestWriterRules(const TIL_ENTRY *Probe)
+{
+    SECURITY_ATTRIBUTES Writable = { sizeof(Writable), NULL, FALSE };
+    WCHAR WinDir[MAX_PATH], Dir[MAX_PATH], Image[MAX_PATH], Source[MAX_PATH];
+    TIL_ENTRY Bad;
+    DWORD dwError;
+
+    Bad = *Probe;
+    Bad.ArgumentRule = TIL_ARGS_ANY;
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "\"any\" arguments without an audit: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Roles = TIL_ROLE_COM_AUTO_APPROVE;
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "COM approval without classes: %lu\n", dwError);
+
+    if (!GetWindowsDirectoryW(WinDir, _countof(WinDir)) || !ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)))
+        return;
+    trace("The system directory is %san administrator-only location\n", TilIsAdminOnlyLocation(Source) ? "" : "NOT ");
+    StringCchPrintfW(Dir, _countof(Dir), L"%ls\\Temp\\LntUiaWritable", WinDir);
+    StringCchPrintfW(Image, _countof(Image), L"%ls\\%ls", Dir, ELEV_AUTO_IMAGE);
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GA;;;BU)",
+                                                             SDDL_REVISION_1, &Writable.lpSecurityDescriptor, NULL) &&
+        (CreateDirectoryW(Dir, &Writable) || GetLastError() == ERROR_ALREADY_EXISTS) && CopyFileW(Source, Image, FALSE))
+    {
+        ok(!TilIsAdminOnlyLocation(Image), "A directory Users can write counts as administrator-only\n");
+        Bad = *Probe;
+        Bad.Path = Image;
+        Bad.Roles = TIL_ROLE_UI_ACCESS;
+        dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+        ok(dwError == ERROR_ACCESS_DENIED, "uiAccess image in a user-writable directory: %lu\n", dwError);
+    }
+    else
+    {
+        skip("Cannot create the user-writable directory: %lu\n", GetLastError());
+    }
+    TilRemoveEntry(L"lnt-writer-rule");
+    DeleteFileW(Image);
+    RemoveDirectoryW(Dir);
+    LocalFree(Writable.lpSecurityDescriptor);
+}
+
 /* A user-writable directory on the machine PATH: a control run with the machine environment
  * loads the DLL planted there; the silently elevated probe does not */
 static
@@ -843,6 +889,8 @@ TestAutoElevation(HANDLE Lua)
     HKEY hList, hEntry;
     PWSTR Slash;
     BYTE Byte = 0;
+    static const TIL_ENTRY ProbeEntry = { L"%SystemRoot%\\System32\\" ELEV_AUTO_IMAGE, TIL_ROLE_AUTO_ELEVATE,
+                                          TIL_ARGS_LISTED, L"probe\0", NULL, NULL, NULL };
 
     if (!GetModuleFileNameW(NULL, Source, _countof(Source)) || (Slash = wcsrchr(Source, L'\\')) == NULL ||
         !GetSystemDirectoryW(SystemDir, _countof(SystemDir)) || !GetWindowsDirectoryW(WinDir, _countof(WinDir)))
@@ -864,11 +912,11 @@ TestAutoElevation(HANDLE Lua)
         return;
     }
     /* The test stands in for the servicing path, which is the only writer of the list */
-    dwError = TilWriteEntry(ELEV_AUTO_ENTRY, L"%SystemRoot%\\System32\\" ELEV_AUTO_IMAGE, TIL_ROLE_AUTO_ELEVATE,
-                            TIL_ARGS_LISTED, L"probe\0", NULL, NULL);
+    dwError = TilWriteEntry(ELEV_AUTO_ENTRY, &ProbeEntry);
     ok(dwError == ERROR_SUCCESS, "Writing the trusted image entry failed: %lu\n", dwError);
     if (dwError != ERROR_SUCCESS)
         goto Cleanup;
+    TestWriterRules(&ProbeEntry);
 
     /* A DLL the probe asks for, where a caller-chosen directory would find it */
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;OICI;GRGX;;;WD)(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)",
@@ -951,8 +999,7 @@ TestAutoElevation(HANDLE Lua)
         LocalFree(Loose);
         ok(TilRemoveEntry(ELEV_AUTO_ENTRY) == ERROR_SUCCESS, "Removing the loosened entry failed\n");
         ExpectPrompt(Lua, "auto", Listed, "Not on the list");
-        dwError = TilWriteEntry(ELEV_AUTO_ENTRY, L"%SystemRoot%\\System32\\" ELEV_AUTO_IMAGE, TIL_ROLE_AUTO_ELEVATE,
-                                TIL_ARGS_LISTED, L"probe\0", NULL, NULL);
+        dwError = TilWriteEntry(ELEV_AUTO_ENTRY, &ProbeEntry);
         ok(dwError == ERROR_SUCCESS, "Rewriting the entry failed: %lu\n", dwError);
     }
 

@@ -18,6 +18,7 @@
 #include <aclapi.h>
 #include <sddl.h>
 #include <bcrypt.h>
+#include <strsafe.h>
 
 #define NTOS_MODE_USER
 #include <ndk/rtlfuncs.h>
@@ -391,42 +392,174 @@ CreateProtectedKey(
     return dwError;
 }
 
+/* NT SERVICE\TrustedInstaller, where present */
+#define TIL_TRUSTED_INSTALLER_SID L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+
+/* Rights on a directory that let someone plant a file in it or put another directory in its place */
+#define TIL_DIR_PLANT_RIGHTS   (FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_DELETE_CHILD | FILE_WRITE_EA)
+#define TIL_DIR_REPLACE_RIGHTS (FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL)
+
+static
+BOOL
+IsAdministrativeSid(
+    _In_ PSID Sid)
+{
+    PSID TrustedInstaller = NULL;
+    BOOL Trusted;
+
+    if (IsWellKnownSid(Sid, WinLocalSystemSid) || IsWellKnownSid(Sid, WinBuiltinAdministratorsSid))
+        return TRUE;
+    if (!ConvertStringSidToSidW(TIL_TRUSTED_INSTALLER_SID, &TrustedInstaller))
+        return FALSE;
+    Trusted = EqualSid(Sid, TrustedInstaller);
+    LocalFree(TrustedInstaller);
+    return Trusted;
+}
+
+/* Only administrators may change this directory (Forbidden rights) and it has an administrative owner */
+static
+BOOL
+IsAdminOnlyDirectory(
+    _In_ PCWSTR Directory,
+    _In_ ACCESS_MASK Forbidden)
+{
+    PSECURITY_DESCRIPTOR Descriptor = NULL;
+    ACL_SIZE_INFORMATION AclInfo;
+    PACCESS_ALLOWED_ACE Ace;
+    PSID Owner = NULL;
+    PACL Dacl = NULL;
+    DWORD i;
+    BOOL AdminOnly = FALSE;
+
+    if (GetNamedSecurityInfoW((LPWSTR)Directory, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                              &Owner, NULL, &Dacl, NULL, &Descriptor) != ERROR_SUCCESS)
+    {
+        return FALSE;
+    }
+    /* No DACL (a file system without ACLs) lets everyone in */
+    if (Owner == NULL || !IsAdministrativeSid(Owner) || Dacl == NULL ||
+        !GetAclInformation(Dacl, &AclInfo, sizeof(AclInfo), AclSizeInformation))
+    {
+        goto done;
+    }
+    for (i = 0; i < AclInfo.AceCount; i++)
+    {
+        if (!GetAce(Dacl, i, (PVOID *)&Ace))
+            goto done;
+        /* An inherit-only ACE shapes children, which are checked on their own */
+        if (Ace->Header.AceFlags & INHERIT_ONLY_ACE)
+            continue;
+        if (Ace->Header.AceType == ACCESS_DENIED_ACE_TYPE)
+            continue;
+        if (Ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE)
+            goto done;
+        if ((Ace->Mask & Forbidden) && !IsAdministrativeSid((PSID)&Ace->SidStart))
+            goto done;
+    }
+    AdminOnly = TRUE;
+
+done:
+    LocalFree(Descriptor);
+    return AdminOnly;
+}
+
+/* No one but administrators can plant a file next to this one, or swap any directory on its path */
+BOOL
+TilIsAdminOnlyLocation(
+    _In_ PCWSTR FilePath)
+{
+    WCHAR Directory[MAX_PATH];
+    PWSTR Slash;
+    BOOL Parent = TRUE;
+
+    if (FAILED(StringCchCopyW(Directory, _countof(Directory), FilePath)) || Directory[1] != L':' || Directory[2] != L'\\')
+        return FALSE;
+    while ((Slash = wcsrchr(Directory, L'\\')) != NULL)
+    {
+        /* Keep the root as "X:\" */
+        Slash[Slash == Directory + 2 ? 1 : 0] = UNICODE_NULL;
+        if (!IsAdminOnlyDirectory(Directory, Parent ? (TIL_DIR_PLANT_RIGHTS | TIL_DIR_REPLACE_RIGHTS)
+                                                    : TIL_DIR_REPLACE_RIGHTS))
+        {
+            return FALSE;
+        }
+        Parent = FALSE;
+        if (Slash == Directory + 2)
+            break;
+    }
+    return TRUE;
+}
+
+static
+SIZE_T
+MultiStringBytes(
+    _In_ PCZZWSTR List)
+{
+    PCWSTR Item;
+
+    for (Item = List; *Item != UNICODE_NULL; Item += wcslen(Item) + 1)
+        ;
+    return (Item - List + 1) * sizeof(WCHAR);
+}
+
+static
+DWORD
+SetOptionalValue(
+    _In_ HKEY hEntry,
+    _In_ PCWSTR Name,
+    _In_ DWORD Type,
+    _In_opt_ PCWSTR Data,
+    _In_ SIZE_T Bytes)
+{
+    if (Data == NULL || Data[0] == UNICODE_NULL)
+    {
+        RegDeleteValueW(hEntry, Name);
+        return ERROR_SUCCESS;
+    }
+    return RegSetValueExW(hEntry, Name, 0, Type, (const BYTE *)Data, (DWORD)Bytes);
+}
+
 /* The servicing path records an installed file: only SYSTEM can, and only for a file whose
  * path has no reparse point or alias and whose content matches what servicing expects. */
 DWORD
 TilWriteEntry(
     _In_ PCWSTR Name,
-    _In_ PCWSTR Path,
-    _In_ DWORD Roles,
-    _In_ DWORD ArgumentRule,
-    _In_opt_ PCZZWSTR Arguments,
-    _In_opt_ PCWSTR Audit,
-    _In_opt_ const BYTE *ExpectedHash)
+    _In_ const TIL_ENTRY *Entry)
 {
     WCHAR Expanded[MAX_PATH], Final[MAX_PATH + 4];
     BYTE Hash[TIL_HASH_SIZE];
     HANDLE hFile;
     HKEY hList = NULL, hEntry = NULL;
-    PCWSTR Item, Compared;
-    SIZE_T ArgumentBytes = 0;
+    PCWSTR Compared;
+    SIZE_T ArgumentBytes = 0, ClsidBytes = 0;
     DWORD Length, dwError;
 
-    if (!IsValidName(Name) || Roles == 0 || (Roles & ~TIL_ROLE_ALL) != 0 || ArgumentRule > TIL_ARGS_LISTED ||
-        (ArgumentRule == TIL_ARGS_LISTED && (Arguments == NULL || Arguments[0] == UNICODE_NULL)) ||
-        (ArgumentRule == TIL_ARGS_ANY && (Audit == NULL || Audit[0] == UNICODE_NULL)) ||
-        (Audit != NULL && wcslen(Audit) > MAX_PATH) ||
-        !ExpandListedPath(Path, Expanded, _countof(Expanded)))
+    if (!IsValidName(Name) || Entry->Roles == 0 || (Entry->Roles & ~TIL_ROLE_ALL) != 0 ||
+        Entry->ArgumentRule > TIL_ARGS_LISTED ||
+        (Entry->ArgumentRule == TIL_ARGS_LISTED && (Entry->Arguments == NULL || Entry->Arguments[0] == UNICODE_NULL)) ||
+        (Entry->ArgumentRule == TIL_ARGS_ANY && (Entry->Audit == NULL || Entry->Audit[0] == UNICODE_NULL)) ||
+        (Entry->Audit != NULL && wcslen(Entry->Audit) > MAX_PATH) ||
+        /* A COM auto-approval covers the listed classes, never every class the server hosts */
+        ((Entry->Roles & TIL_ROLE_COM_AUTO_APPROVE) && (Entry->Clsids == NULL || Entry->Clsids[0] == UNICODE_NULL)) ||
+        !ExpandListedPath(Entry->Path, Expanded, _countof(Expanded)))
     {
         return ERROR_INVALID_PARAMETER;
     }
-    if (ArgumentRule == TIL_ARGS_LISTED)
+    if (Entry->ArgumentRule == TIL_ARGS_LISTED)
     {
-        for (Item = Arguments; *Item != UNICODE_NULL; Item += wcslen(Item) + 1)
-            ;
-        ArgumentBytes = (Item - Arguments + 1) * sizeof(WCHAR);
+        ArgumentBytes = MultiStringBytes(Entry->Arguments);
         if (ArgumentBytes > 1024 * sizeof(WCHAR) - 2 * sizeof(WCHAR))
             return ERROR_INVALID_PARAMETER;
     }
+    if (Entry->Clsids != NULL && Entry->Clsids[0] != UNICODE_NULL)
+    {
+        ClsidBytes = MultiStringBytes(Entry->Clsids);
+        if (ClsidBytes > 1024 * sizeof(WCHAR) - 2 * sizeof(WCHAR))
+            return ERROR_INVALID_PARAMETER;
+    }
+    /* The hash pins the file, not its directory: a DLL planted beside a uiAccess image runs with it */
+    if ((Entry->Roles & TIL_ROLE_UI_ACCESS) && !TilIsAdminOnlyLocation(Expanded))
+        return ERROR_ACCESS_DENIED;
 
     hFile = CreateFileW(Expanded, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (hFile == INVALID_HANDLE_VALUE)
@@ -440,31 +573,30 @@ TilWriteEntry(
     CloseHandle(hFile);
     if (dwError != ERROR_SUCCESS)
         return dwError;
-    if (ExpectedHash != NULL && memcmp(ExpectedHash, Hash, TIL_HASH_SIZE) != 0)
+    if (Entry->ExpectedHash != NULL && memcmp(Entry->ExpectedHash, Hash, TIL_HASH_SIZE) != 0)
         return ERROR_INVALID_DATA;
 
     dwError = CreateProtectedKey(HKEY_LOCAL_MACHINE, TIL_KEY, &hList);
     if (dwError == ERROR_SUCCESS)
         dwError = CreateProtectedKey(hList, Name, &hEntry);
     if (dwError == ERROR_SUCCESS)
-        dwError = RegSetValueExW(hEntry, L"Path", 0, REG_EXPAND_SZ, (const BYTE *)Path,
-                                 (DWORD)((wcslen(Path) + 1) * sizeof(WCHAR)));
+        dwError = RegSetValueExW(hEntry, L"Path", 0, REG_EXPAND_SZ, (const BYTE *)Entry->Path,
+                                 (DWORD)((wcslen(Entry->Path) + 1) * sizeof(WCHAR)));
     if (dwError == ERROR_SUCCESS)
         dwError = RegSetValueExW(hEntry, L"Sha256", 0, REG_BINARY, Hash, sizeof(Hash));
     if (dwError == ERROR_SUCCESS)
-        dwError = RegSetValueExW(hEntry, L"Roles", 0, REG_DWORD, (const BYTE *)&Roles, sizeof(Roles));
+        dwError = RegSetValueExW(hEntry, L"Roles", 0, REG_DWORD, (const BYTE *)&Entry->Roles, sizeof(DWORD));
     if (dwError == ERROR_SUCCESS)
-        dwError = RegSetValueExW(hEntry, L"ArgumentRule", 0, REG_DWORD, (const BYTE *)&ArgumentRule,
-                                 sizeof(ArgumentRule));
-    if (dwError == ERROR_SUCCESS && ArgumentRule == TIL_ARGS_LISTED)
-        dwError = RegSetValueExW(hEntry, L"Arguments", 0, REG_MULTI_SZ, (const BYTE *)Arguments, (DWORD)ArgumentBytes);
-    else if (dwError == ERROR_SUCCESS)
-        RegDeleteValueW(hEntry, L"Arguments");
-    if (dwError == ERROR_SUCCESS && Audit != NULL && Audit[0] != UNICODE_NULL)
-        dwError = RegSetValueExW(hEntry, L"Audit", 0, REG_SZ, (const BYTE *)Audit,
-                                 (DWORD)((wcslen(Audit) + 1) * sizeof(WCHAR)));
-    else if (dwError == ERROR_SUCCESS)
-        RegDeleteValueW(hEntry, L"Audit");
+        dwError = RegSetValueExW(hEntry, L"ArgumentRule", 0, REG_DWORD, (const BYTE *)&Entry->ArgumentRule,
+                                 sizeof(DWORD));
+    if (dwError == ERROR_SUCCESS)
+        dwError = SetOptionalValue(hEntry, L"Arguments", REG_MULTI_SZ,
+                                   Entry->ArgumentRule == TIL_ARGS_LISTED ? Entry->Arguments : NULL, ArgumentBytes);
+    if (dwError == ERROR_SUCCESS)
+        dwError = SetOptionalValue(hEntry, L"Audit", REG_SZ, Entry->Audit,
+                                   Entry->Audit ? (wcslen(Entry->Audit) + 1) * sizeof(WCHAR) : 0);
+    if (dwError == ERROR_SUCCESS)
+        dwError = SetOptionalValue(hEntry, L"Clsids", REG_MULTI_SZ, ClsidBytes ? Entry->Clsids : NULL, ClsidBytes);
 
     if (hEntry != NULL)
         RegCloseKey(hEntry);

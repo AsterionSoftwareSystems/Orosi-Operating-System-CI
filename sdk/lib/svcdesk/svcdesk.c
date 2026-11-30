@@ -18,6 +18,7 @@
 #include <rpc.h>
 #include <aclapi.h>
 #include <strsafe.h>
+#include <sddl.h>
 
 #define NTOS_MODE_USER
 #include <ndk/obfuncs.h>
@@ -29,8 +30,11 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(svcdesk);
 
-/* One lock for every grant of the process: seclogon and appinfo may share a svchost */
+/* One lock for every grant: the window station and desktop DACLs are edited read-modify-write, and
+   seclogon and appinfo each link this library, in one svchost or in two */
+#define DESKTOP_ACCESS_MUTEX L"Global\\LiberNT.SvcDesk.DesktopAccess"
 static CRITICAL_SECTION DesktopAccessLock;
+static HANDLE DesktopAccessMutex;
 static INIT_ONCE DesktopAccessLockInit = INIT_ONCE_STATIC_INIT;
 
 static
@@ -38,7 +42,18 @@ BOOL
 CALLBACK
 InitDesktopAccessLock(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
 {
+    SECURITY_ATTRIBUTES Attributes = { sizeof(Attributes), NULL, FALSE };
+
     InitializeCriticalSection(&DesktopAccessLock);
+    /* SYSTEM only: nobody else may hold or release it */
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)", SDDL_REVISION_1,
+                                                             &Attributes.lpSecurityDescriptor, NULL))
+    {
+        DesktopAccessMutex = CreateMutexW(&Attributes, FALSE, DESKTOP_ACCESS_MUTEX);
+        LocalFree(Attributes.lpSecurityDescriptor);
+    }
+    if (DesktopAccessMutex == NULL)
+        ERR("The shared desktop access lock is unavailable (error %lu); grants serialize in this module only\n", GetLastError());
     return TRUE;
 }
 
@@ -48,6 +63,18 @@ AcquireDesktopAccessLock(VOID)
 {
     InitOnceExecuteOnce(&DesktopAccessLockInit, InitDesktopAccessLock, NULL, NULL);
     EnterCriticalSection(&DesktopAccessLock);
+    /* An abandoned mutex is owned all the same; the DACLs it guarded are re-read before every edit */
+    if (DesktopAccessMutex)
+        WaitForSingleObject(DesktopAccessMutex, INFINITE);
+}
+
+static
+VOID
+ReleaseDesktopAccessLock(VOID)
+{
+    if (DesktopAccessMutex)
+        ReleaseMutex(DesktopAccessMutex);
+    LeaveCriticalSection(&DesktopAccessLock);
 }
 
 
@@ -521,7 +548,7 @@ done:
     if (dwError != ERROR_SUCCESS)
         Grant = NULL;
     CloseDesktopPath(hWinSta, hDesktop);
-    LeaveCriticalSection(&DesktopAccessLock);
+    ReleaseDesktopAccessLock();
     HeapFree(GetProcessHeap(), 0, SidBuffer);
     *pdwError = dwError;
     return Grant;
@@ -537,7 +564,7 @@ ReleaseDesktopGrant(
     AcquireDesktopAccessLock();
     if (--Grant->Count != 0)
     {
-        LeaveCriticalSection(&DesktopAccessLock);
+        ReleaseDesktopAccessLock();
         return;
     }
     RemoveEntryList(&Grant->ListEntry);
@@ -547,7 +574,7 @@ ReleaseDesktopGrant(
     if (hWinSta && Grant->WinStaAdded)
         RevokeSid(hWinSta, Grant->Sid);
     CloseDesktopPath(hWinSta, hDesktop);
-    LeaveCriticalSection(&DesktopAccessLock);
+    ReleaseDesktopAccessLock();
     HeapFree(GetProcessHeap(), 0, Grant);
 }
 
@@ -623,7 +650,7 @@ CheckClientDesktopPath(
     if (dwError == ERROR_SUCCESS)
         dwError = CheckClientDesktopAccess(hBinding, hWinSta, hDesktop);
     CloseDesktopPath(hWinSta, hDesktop);
-    LeaveCriticalSection(&DesktopAccessLock);
+    ReleaseDesktopAccessLock();
     return dwError;
 }
 

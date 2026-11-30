@@ -10,6 +10,15 @@
 static const LPCWSTR UacPolicyKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
 static const LPCWSTR UacBootKey = L"SYSTEM\\CurrentControlSet\\Control\\Session Manager";
 
+static bool
+IsKnownCombo(DWORD admin, DWORD secureDesktop)
+{
+    return (admin == 0 && secureDesktop == 0) ||
+           (admin == 5 && secureDesktop == 0) ||
+           (admin == 5 && secureDesktop == 1) ||
+           (admin == 2 && secureDesktop == 1);
+}
+
 static int
 SliderPosition(DWORD admin, DWORD secureDesktop)
 {
@@ -77,7 +86,7 @@ BuildUac(PageBuilder &page)
 {
     SettingsHost *host = page.Host;
     DWORD boot = ReadDword(HKEY_LOCAL_MACHINE, UacBootKey, L"EnableLUABoot", (DWORD)-1);
-    DWORD current = ReadDword(HKEY_LOCAL_MACHINE, UacPolicyKey, L"EnableLUA", 0);
+    DWORD current = ReadDword(HKEY_LOCAL_MACHINE, UacPolicyKey, L"EnableLUA", 1);
     DWORD admin = ReadDword(HKEY_LOCAL_MACHINE, UacPolicyKey, L"ConsentPromptBehaviorAdmin", 5);
     DWORD secureDesktop = ReadDword(HKEY_LOCAL_MACHINE, UacPolicyKey, L"PromptOnSecureDesktop", 1);
     DWORD effective = boot == (DWORD)-1 ? current : boot;
@@ -96,8 +105,17 @@ BuildUac(PageBuilder &page)
     }
 
     page.Group(Str(IDS_UAC_NOTIFY));
-    page.Slider(Str(IDS_UAC_NOTIFY), Str(IDS_UAC_NOTIFY_DESC), L"shield_checkmark_20_regular", 0, 3,
-                SliderPosition(admin, secureDesktop),
-                [host](int position) { ApplySlider(position, host->Window()); })
-        .Label = [](int position) { return SliderLabel(position); };
+    if (!IsKnownCombo(admin, secureDesktop))
+    {
+        page.Info(Str(IDS_UAC_CUSTOM),
+                  Printf(L"ConsentPromptBehaviorAdmin=%lu, PromptOnSecureDesktop=%lu", admin, secureDesktop),
+                  L"shield_20_regular");
+    }
+    SettingRow &slider = page.Slider(Str(IDS_UAC_NOTIFY), Str(IDS_UAC_NOTIFY_DESC),
+                                     L"shield_checkmark_20_regular", 0, 3,
+                                     SliderPosition(admin, secureDesktop),
+                                     [host](int position) { ApplySlider(position, host->Window()); });
+    slider.Label = [](int position) { return SliderLabel(position); };
+    /* a standard user's write cannot succeed; refuse up front like the Windows page */
+    slider.Enabled = IsAdmin();
 }

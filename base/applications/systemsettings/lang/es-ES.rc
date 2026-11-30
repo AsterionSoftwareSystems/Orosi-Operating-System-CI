@@ -823,4 +823,5 @@ BEGIN
     IDS_UAC_LVL_NODIM "Notify me only when apps try to make changes to my computer (do not dim the desktop)"
     IDS_UAC_LVL_DEFAULT "Notify me only when apps try to make changes to my computer (default)"
     IDS_UAC_LVL_ALWAYS "Always notify"
+    IDS_UAC_CUSTOM "Custom setting (not one of the four slider combinations)"
 END

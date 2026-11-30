@@ -101,6 +101,13 @@ coclass ClassMoniker { interface IMoniker; }
 
 [
     threading(both),
+    progid("new"),
+    uuid(ecabafc6-7f19-11d2-978e-0000f8757e2a)
+]
+coclass NewMoniker { interface IMoniker; }
+
+[
+    threading(both),
     uuid(00000320-0000-0000-c000-000000000046)
 ]
 coclass PSFactoryBuffer { interface IPSFactoryBuffer; }

@@ -1888,6 +1888,11 @@ HKLM,"SYSTEM\CurrentControlSet\Services\swenum","ErrorControl",0x00010001,0x0000
 HKLM,"SYSTEM\CurrentControlSet\Services\swenum","ImagePath",0x00020000,"system32\drivers\swenum.sys"
 HKLM,"SYSTEM\CurrentControlSet\Services\swenum","Start",0x00010001,0x00000000
 HKLM,"SYSTEM\CurrentControlSet\Services\swenum","Type",0x00010001,0x00000001
+; Root devnode for it, present from the first boot as on Windows (machine.inf installs it)
+HKLM,"SYSTEM\CurrentControlSet\Enum\Root\SYSTEM\0000","HardwareID",0x00010000,"ROOT\SWENUM"
+HKLM,"SYSTEM\CurrentControlSet\Enum\Root\SYSTEM\0000","Service",0x00000000,"swenum"
+HKLM,"SYSTEM\CurrentControlSet\Enum\Root\SYSTEM\0000","ClassGUID",0x00000000,"{4d36e97d-e325-11ce-bfc1-08002be10318}"
+HKLM,"SYSTEM\CurrentControlSet\Enum\Root\SYSTEM\0000","DeviceDesc",0x00000000,"Plug and Play Software Device Enumerator"
 
 ; Base Filtering Engine (BFE) — stub, dev-nt6-1 branch
 HKLM,"SYSTEM\CurrentControlSet\Services\BFE","DisplayName",0x00000000,"Base Filtering Engine"

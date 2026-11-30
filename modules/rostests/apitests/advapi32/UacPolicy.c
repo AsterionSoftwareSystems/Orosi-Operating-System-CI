@@ -1,12 +1,12 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
- * PURPOSE:     UAC policy values under Policies\System (DESIGN.md lane L7, matrix table G)
+ * PURPOSE:     UAC policy values under Policies\System
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
- * Checks that the Policies\System values of matrix table G exist with the defaults
+ * Checks that the Policies\System values listed below exist with the defaults
  * Windows 11 10.0.26100.1742 ships (measured with reg query on the reference VM).
- * EnableLUA's value is pinned by lane L9; only its presence is checked here.
+ * EnableLUA's value is checked elsewhere; only its presence is checked here.
  * FilterAdministratorToken is absent on Windows 11 by default; absent or 0 passes.
  */
 

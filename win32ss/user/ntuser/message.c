@@ -2813,6 +2813,67 @@ IntUipiGetTargetIntegrity(PPROCESSINFO ppiTarget, PWND Window)
     return IntGetProcessIntegrity(ppiTarget->peProcess);
 }
 
+/* UIPI is part of the UAC policy: with the EnableLUA value absent or zero,
+ * message isolation stays off and a LUA=0 session keeps its pre-UIPI behavior.
+ * Read once at driver init from the same policy key LSA consults for token
+ * filtering; absent value or any read failure leaves it off. */
+static BOOLEAN gUipiPolicyEnabled = FALSE;
+
+VOID FASTCALL
+IntUipiInitializePolicy(VOID)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    UNICODE_STRING KeyName, ValueName;
+    HANDLE KeyHandle;
+    PKEY_VALUE_PARTIAL_INFORMATION ValueInfo;
+    ULONG Size;
+    NTSTATUS Status;
+
+    RtlInitUnicodeString(&KeyName,
+                         L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System");
+    RtlInitUnicodeString(&ValueName, L"EnableLUA");
+    InitializeObjectAttributes(&ObjectAttributes,
+                               &KeyName,
+                               OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE,
+                               NULL,
+                               NULL);
+
+    gUipiPolicyEnabled = FALSE;
+    Status = ZwOpenKey(&KeyHandle, KEY_READ, &ObjectAttributes);
+    if (!NT_SUCCESS(Status))
+    {
+        /* A missing policy key or value means the feature stays off; any
+         * other failure on a box that configures it deserves a trail. */
+        if (Status != STATUS_OBJECT_NAME_NOT_FOUND)
+            ERR("ZwOpenKey(%wZ) failed: 0x%08lx\n", &KeyName, Status);
+        return;
+    }
+
+    Size = sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(DWORD);
+    ValueInfo = ExAllocatePoolWithTag(PagedPool, Size, USERTAG_SECURITY);
+    if (ValueInfo != NULL)
+    {
+        Status = ZwQueryValueKey(KeyHandle,
+                                 &ValueName,
+                                 KeyValuePartialInformation,
+                                 ValueInfo,
+                                 Size,
+                                 &Size);
+        if (NT_SUCCESS(Status) &&
+            ValueInfo->Type == REG_DWORD &&
+            ValueInfo->DataLength == sizeof(DWORD))
+        {
+            gUipiPolicyEnabled = (*(DWORD *)ValueInfo->Data != 0);
+        }
+        else if (!NT_SUCCESS(Status) && Status != STATUS_OBJECT_NAME_NOT_FOUND)
+        {
+            ERR("ZwQueryValueKey(%wZ) failed: 0x%08lx\n", &ValueName, Status);
+        }
+        ExFreePoolWithTag(ValueInfo, USERTAG_SECURITY);
+    }
+    ZwClose(KeyHandle);
+}
+
 /* The caller may drive the target thread's input (injected input, a hook on it, an attach):
  * its integrity is not below the target's, or its token carries UIAccess */
 BOOL FASTCALL
@@ -2821,6 +2882,8 @@ IntUipiIsThreadAllowed(PPROCESSINFO ppiCaller, PTHREADINFO ptiTarget, PWND Windo
     PTOKEN Token;
     BOOLEAN UiAccess;
 
+    if (!gUipiPolicyEnabled)
+        return TRUE;
     if (!ppiCaller || !ptiTarget || !ptiTarget->ppi || ppiCaller == ptiTarget->ppi)
         return TRUE;
     if (IntGetProcessIntegrity(ppiCaller->peProcess) >= IntUipiGetTargetIntegrity(ptiTarget->ppi, Window))
@@ -2854,6 +2917,8 @@ IntUipiIsAllowed(PPROCESSINFO ppiSender, PPROCESSINFO ppiTarget, PWND Window, UI
     ULONG i;
     PUSER_MSG_FILTER Filter;
 
+    if (!gUipiPolicyEnabled)
+        return TRUE;
     if (!ppiSender || !ppiTarget || ppiSender == ppiTarget)
         return TRUE;
     if (IntGetProcessIntegrity(ppiSender->peProcess) >= IntUipiGetTargetIntegrity(ppiTarget, Window))

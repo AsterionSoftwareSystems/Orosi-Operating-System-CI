@@ -291,6 +291,7 @@ typedef struct _USER_MSG_FILTER
 
 ULONG FASTCALL IntGetProcessIntegrity(PEPROCESS Process);
 ULONG FASTCALL IntUipiGetTargetIntegrity(struct _PROCESSINFO *ppiTarget, struct _WND *Window);
+VOID FASTCALL IntUipiInitializePolicy(VOID);
 BOOL FASTCALL IntUipiIsThreadAllowed(struct _PROCESSINFO *ppiCaller, struct _THREADINFO *ptiTarget, struct _WND *Window);
 BOOL FASTCALL IntUipiCheckWindowChange(struct _WND *Window);
 BOOL FASTCALL IntUipiIsAllowed(struct _PROCESSINFO *ppiSender, struct _PROCESSINFO *ppiTarget, struct _WND *Window, UINT Msg);

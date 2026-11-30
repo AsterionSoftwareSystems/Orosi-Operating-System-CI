@@ -11,6 +11,7 @@ list(APPEND SOURCE
     page_accounts.cpp
     page_time.cpp
     page_misc.cpp
+    page_uac.cpp
     pointer.cpp
     bootloader.cpp
     ${REACTOS_SOURCE_DIR}/base/system/dwm/settings.c)

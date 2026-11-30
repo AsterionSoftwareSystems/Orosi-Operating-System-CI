@@ -802,3 +802,15 @@
 #define IDS_LOCK_CLOCK_TOP             888
 #define IDS_LOCK_CLOCK_BOTTOM_LEFT     889
 #define IDS_LOCK_CLOCK_ADMIN_DESC      890
+#define IDS_PAGE_UAC                   1001
+#define IDS_UAC_STATE                  1002
+#define IDS_UAC_ON                     1003
+#define IDS_UAC_OFF                    1004
+#define IDS_UAC_RESTART_TITLE          1005
+#define IDS_UAC_RESTART_DESC           1006
+#define IDS_UAC_NOTIFY                 1007
+#define IDS_UAC_NOTIFY_DESC            1008
+#define IDS_UAC_LVL_NEVER              1009
+#define IDS_UAC_LVL_NODIM              1010
+#define IDS_UAC_LVL_DEFAULT            1011
+#define IDS_UAC_LVL_ALWAYS             1012

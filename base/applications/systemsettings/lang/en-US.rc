@@ -809,3 +809,19 @@ BEGIN
     IDS_LOCK_CLOCK_BOTTOM_LEFT "Bottom left"
     IDS_LOCK_CLOCK_ADMIN_DESC "Applies to everyone on this PC. Only an administrator can change it."
 END
+
+STRINGTABLE
+BEGIN
+    IDS_PAGE_UAC "User Account Control"
+    IDS_UAC_STATE "User Account Control"
+    IDS_UAC_ON "On (read at boot)"
+    IDS_UAC_OFF "Off (read at boot)"
+    IDS_UAC_RESTART_TITLE "Restart required"
+    IDS_UAC_RESTART_DESC "The User Account Control setting changed since this computer started. Restart to apply it."
+    IDS_UAC_NOTIFY "Notify me about changes"
+    IDS_UAC_NOTIFY_DESC "Choose when you are notified before apps make changes that need administrator permission"
+    IDS_UAC_LVL_NEVER "Never notify"
+    IDS_UAC_LVL_NODIM "Notify me only when apps try to make changes to my computer (do not dim the desktop)"
+    IDS_UAC_LVL_DEFAULT "Notify me only when apps try to make changes to my computer (default)"
+    IDS_UAC_LVL_ALWAYS "Always notify"
+END

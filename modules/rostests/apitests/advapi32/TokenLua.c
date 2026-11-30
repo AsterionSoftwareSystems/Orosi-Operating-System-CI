@@ -181,23 +181,31 @@ TestMediumChild(HANDLE Process, HANDLE Lua)
 #define ELEV_TEST_USER     L"LntLuaElevTest"
 #define ELEV_TEST_PASSWORD L"Lnt!LuaElev#2026q"
 
+/* Adds the user to a built-in alias by SID (level 0): the ".\\name" form of level 3 is not
+   mapped on every system */
 static
 BOOL
 AddToBuiltinAlias(WELL_KNOWN_SID_TYPE Alias, PCWSTR UserName)
 {
-    BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
-    DWORD Size = sizeof(SidBuffer);
-    WCHAR GroupName[256], Domain[256], Account[300];
+    BYTE SidBuffer[SECURITY_MAX_SID_SIZE], UserBuffer[SECURITY_MAX_SID_SIZE];
+    DWORD Size = sizeof(SidBuffer), UserSize = sizeof(UserBuffer);
+    WCHAR GroupName[256], Domain[256];
     DWORD NameLength = ARRAYSIZE(GroupName), DomainLength = ARRAYSIZE(Domain);
     SID_NAME_USE Use;
-    LOCALGROUP_MEMBERS_INFO_3 Member;
+    LOCALGROUP_MEMBERS_INFO_0 Member;
+    NET_API_STATUS NetStatus;
 
     if (!CreateWellKnownSid(Alias, NULL, SidBuffer, &Size) ||
         !LookupAccountSidW(NULL, SidBuffer, GroupName, &NameLength, Domain, &DomainLength, &Use))
         return FALSE;
-    StringCchPrintfW(Account, ARRAYSIZE(Account), L".\\%s", UserName);
-    Member.lgrmi3_domainandname = Account;
-    return NetLocalGroupAddMembers(NULL, GroupName, 3, (LPBYTE)&Member, 1) == NERR_Success;
+    DomainLength = ARRAYSIZE(Domain);
+    if (!LookupAccountNameW(NULL, UserName, UserBuffer, &UserSize, Domain, &DomainLength, &Use))
+        return FALSE;
+    Member.lgrmi0_sid = UserBuffer;
+    NetStatus = NetLocalGroupAddMembers(NULL, GroupName, 0, (LPBYTE)&Member, 1);
+    if (NetStatus != NERR_Success)
+        trace("NetLocalGroupAddMembers(%ls, level 0) failed %lu\n", GroupName, NetStatus);
+    return NetStatus == NERR_Success;
 }
 
 static

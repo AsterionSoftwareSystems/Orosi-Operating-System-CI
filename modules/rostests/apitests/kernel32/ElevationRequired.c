@@ -145,10 +145,10 @@ static HANDLE
 LogonTestAdministrator(BOOL *UserCreated)
 {
     USER_INFO_1 User = { 0 };
-    LOCALGROUP_MEMBERS_INFO_3 Member;
-    BYTE AdminsBuffer[SECURITY_MAX_SID_SIZE];
-    DWORD Size = sizeof(AdminsBuffer);
-    WCHAR GroupName[256], Domain[256], Account[300];
+    LOCALGROUP_MEMBERS_INFO_0 Member;
+    BYTE AdminsBuffer[SECURITY_MAX_SID_SIZE], UserBuffer[SECURITY_MAX_SID_SIZE];
+    DWORD Size = sizeof(AdminsBuffer), UserSize = sizeof(UserBuffer);
+    WCHAR GroupName[256], Domain[256];
     DWORD NameLength = ARRAYSIZE(GroupName), DomainLength = ARRAYSIZE(Domain);
     SID_NAME_USE Use;
     NET_API_STATUS NetStatus;
@@ -174,9 +174,15 @@ LogonTestAdministrator(BOOL *UserCreated)
         skip("Cannot resolve the Administrators alias: %lu\n", GetLastError());
         return NULL;
     }
-    StringCchPrintfW(Account, ARRAYSIZE(Account), L".\\%s", ELEVREQ_TEST_USER);
-    Member.lgrmi3_domainandname = Account;
-    NetStatus = NetLocalGroupAddMembers(NULL, GroupName, 3, (LPBYTE)&Member, 1);
+    /* by SID (level 0): the ".\\name" form of level 3 is not mapped on every system */
+    DomainLength = ARRAYSIZE(Domain);
+    if (!LookupAccountNameW(NULL, ELEVREQ_TEST_USER, UserBuffer, &UserSize, Domain, &DomainLength, &Use))
+    {
+        skip("Cannot resolve the test user: %lu\n", GetLastError());
+        return NULL;
+    }
+    Member.lgrmi0_sid = UserBuffer;
+    NetStatus = NetLocalGroupAddMembers(NULL, GroupName, 0, (LPBYTE)&Member, 1);
     if (NetStatus != NERR_Success)
     {
         skip("NetLocalGroupAddMembers(%ls) failed %lu\n", GroupName, NetStatus);

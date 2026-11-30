@@ -113,8 +113,9 @@ static HRESULT WINAPI ElevationMoniker_GetSizeMax(IMoniker *iface, ULARGE_INTEGE
 }
 
 /* With UAC off the request is plain activation of an instance with the caller's token, as on
- * Windows. With UAC on it needs AppInfo's elevated activation, which does not exist yet:
- * refuse, never activate unelevated. */
+ * Windows: a local server only, so an in-proc class is REGDB_E_CLASSNOTREG there too. With UAC
+ * on it needs AppInfo's elevated activation, which does not exist yet: refuse, never activate
+ * unelevated. */
 static HRESULT WINAPI ElevationMoniker_BindToObject(IMoniker *iface, IBindCtx *pbc, IMoniker *left,
                                                    REFIID riid, void **obj)
 {
@@ -141,7 +142,9 @@ static HRESULT WINAPI ElevationMoniker_BindToObject(IMoniker *iface, IBindCtx *p
     bindopts.cbStruct = sizeof(bindopts);
     if (FAILED(hr = IBindCtx_GetBindOptions(pbc, (BIND_OPTS *)&bindopts)))
         return hr;
-    return CoCreateInstance(&moniker->clsid, NULL, bindopts.dwClassContext ? bindopts.dwClassContext : CLSCTX_SERVER,
+    return CoCreateInstance(&moniker->clsid, NULL,
+                            CLSCTX_LOCAL_SERVER |
+                            (bindopts.dwClassContext & (CLSCTX_ACTIVATE_32_BIT_SERVER | CLSCTX_ACTIVATE_64_BIT_SERVER)),
                             riid, obj);
 }
 

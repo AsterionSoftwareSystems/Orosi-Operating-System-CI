@@ -182,6 +182,11 @@ static void test_elevation(void)
     ok(eaten == 60, "eaten %lu, expected 60\n", eaten);
     if (mk)
         IMoniker_Release(mk);
+    mk = parse(L"elevation:highest!NEW:{0002E005-0000-0000-C000-000000000046}", &eaten, &hr);
+    ok(hr == S_OK, "parse in mixed case: 0x%08lx\n", hr);
+    ok(eaten == 60, "eaten %lu, expected 60\n", eaten);
+    if (mk)
+        IMoniker_Release(mk);
 
     for (i = 0; i < ARRAYSIZE(bad); i++)
     {
@@ -191,10 +196,11 @@ static void test_elevation(void)
             IMoniker_Release(mk);
     }
 
-    /* With UAC on, never an unelevated instance: refused until AppInfo provides the activation */
+    /* With UAC on, never an unelevated instance: refused until AppInfo provides the activation.
+     * With UAC off, plain activation of a local server: this in-proc class is not one. */
     hr = CoGetObject(ELEV_ADMIN, NULL, &IID_ICatInformation, (void **)&info);
     if (uac_off())
-        ok(hr == S_OK, "UAC off: plain activation expected, 0x%08lx\n", hr);
+        ok(hr == REGDB_E_CLASSNOTREG, "UAC off, in-proc class: 0x%08lx\n", hr);
     else
         ok(hr == HRESULT_FROM_WIN32(ERROR_SERVICE_NOT_ACTIVE), "UAC on: 0x%08lx\n", hr);
     if (info)

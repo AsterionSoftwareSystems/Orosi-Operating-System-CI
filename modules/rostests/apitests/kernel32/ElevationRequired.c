@@ -346,7 +346,7 @@ START_TEST(ElevationRequired)
     if (Restricted)
         CloseHandle(Restricted);
 
-    /* Matrix table C with a real logon token (T-LIM when EnableLUA=1, T-ADM when 0) */
+    /* The manifest cases with a real logon token (T-LIM when EnableLUA=1, T-ADM when 0) */
     Split = LogonTestAdministrator(&UserCreated);
     if (Split)
     {

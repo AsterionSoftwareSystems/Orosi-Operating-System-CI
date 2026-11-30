@@ -231,13 +231,23 @@ OpenDesktopPath(
 
     *phWinSta = OpenWindowStationW(WinStaName, FALSE, WinStaAccess);
     if (*phWinSta == NULL)
-        return GetLastError();
+    {
+        dwError = GetLastError();
+        ERR("OpenWindowStation(%S, 0x%lx) failed with error %lu\n", WinStaName, WinStaAccess, dwError);
+        return dwError;
+    }
 
     hOldWinSta = GetProcessWindowStation();
     if (!SetProcessWindowStation(*phWinSta))
-        return GetLastError();
+    {
+        dwError = GetLastError();
+        ERR("SetProcessWindowStation(%S) failed with error %lu\n", WinStaName, dwError);
+        return dwError;
+    }
     *phDesktop = OpenDesktopW(DesktopName, 0, FALSE, DesktopAccess);
     dwError = *phDesktop ? ERROR_SUCCESS : GetLastError();
+    if (*phDesktop == NULL)
+        ERR("OpenDesktop(%S\\%S, 0x%lx) failed with error %lu\n", WinStaName, DesktopName, DesktopAccess, dwError);
     SetProcessWindowStation(hOldWinSta);
     return dwError;
 }
@@ -267,14 +277,26 @@ CheckClientDesktopAccess(
     DWORD dwError;
 
     if (RpcImpersonateClient(hBinding) != RPC_S_OK)
+    {
+        ERR("Cannot impersonate the client for the desktop check\n");
         return ERROR_ACCESS_DENIED;
+    }
 
     if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hClientToken))
+    {
         dwError = GetLastError();
+        ERR("OpenThreadToken on the impersonated client failed with error %lu\n", dwError);
+    }
     else if (IsServiceAccountToken(hClientToken))
+    {
         dwError = ERROR_ACCESS_DENIED;
+    }
     else
+    {
         dwError = OpenDesktopPath(DesktopPath, GRANT_WINSTA_ACCESS, GRANT_DESKTOP_ACCESS, &hWinSta, &hDesktop);
+        if (dwError != ERROR_SUCCESS)
+            ERR("The client cannot open %S itself (error %lu); nothing is granted\n", DesktopPath, dwError);
+    }
 
     RpcRevertToSelf();
 
@@ -282,6 +304,26 @@ CheckClientDesktopAccess(
     if (hClientToken != NULL)
         CloseHandle(hClientToken);
     return dwError;
+}
+
+/* A caller that runs as a service account has no interactive desktop to share: no grant, no error */
+static
+BOOL
+SeclCallerIsServiceAccount(
+    _In_ handle_t hBinding)
+{
+    HANDLE hClientToken = NULL;
+    BOOL bService = FALSE;
+
+    if (RpcImpersonateClient(hBinding) != RPC_S_OK)
+        return FALSE;
+    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hClientToken))
+    {
+        bService = IsServiceAccountToken(hClientToken);
+        CloseHandle(hClientToken);
+    }
+    RpcRevertToSelf();
+    return bService;
 }
 
 /* Windows grants the new logon access to the window station and desktop it inherits */
@@ -315,6 +357,7 @@ GrantDesktopAccess(
     if (Sid == NULL)
     {
         *pdwError = GetLastError();
+        ERR("No SID to grant %S to (error %lu)\n", DesktopPath, *pdwError);
         return NULL;
     }
 
@@ -352,9 +395,17 @@ GrantDesktopAccess(
     dwError = OpenDesktopPath(DesktopPath, READ_CONTROL | WRITE_DAC | WINSTA_ENUMDESKTOPS, READ_CONTROL | WRITE_DAC,
                               &hWinSta, &hDesktop);
     if (dwError == ERROR_SUCCESS)
+    {
         dwError = AllowSid(hWinSta, Sid, GRANT_WINSTA_ACCESS, &Grant->WinStaAdded);
+        if (dwError != ERROR_SUCCESS)
+            ERR("Granting the window station of %S failed with error %lu\n", DesktopPath, dwError);
+    }
     if (dwError == ERROR_SUCCESS)
+    {
         dwError = AllowSid(hDesktop, Sid, GRANT_DESKTOP_ACCESS, &Grant->DesktopAdded);
+        if (dwError != ERROR_SUCCESS)
+            ERR("Granting the desktop %S failed with error %lu\n", DesktopPath, dwError);
+    }
     if (dwError != ERROR_SUCCESS)
     {
         if (Grant->WinStaAdded)
@@ -882,12 +933,16 @@ SeclCreateProcessWithLogonW(
     ZeroMemory(&StartupInfo, sizeof(StartupInfo));
     StartupInfo.cb = sizeof(StartupInfo);
     StartupInfo.lpDesktop = pRequest->Desktop ? pRequest->Desktop : L"WinSta0\\Default";
-    if (pRequest->dwDesktopInherited)
+    if (pRequest->dwDesktopInherited && !SeclCallerIsServiceAccount(hBinding))
     {
+        /* a process that cannot reach its window station dies in user32 before the caller sees it;
+           the refused grant is the honest answer */
         Grant = GrantDesktopAccess(hBinding, hToken, StartupInfo.lpDesktop, &dwError);
         if (Grant == NULL)
-            WARN("Granting access to %S failed with Error %lu\n", StartupInfo.lpDesktop, dwError);
-        dwError = ERROR_SUCCESS;
+        {
+            ERR("Granting access to %S failed with error %lu; the process is not created\n", StartupInfo.lpDesktop, dwError);
+            goto done;
+        }
     }
 
     /* FIXME: Get the rest of the startup info from the caller */
@@ -1523,10 +1578,14 @@ SeclCreateProcessElevatedW(
         goto done;
     }
 
-    if (pRequest->dwDesktopInherited)
+    if (pRequest->dwDesktopInherited && !SeclCallerIsServiceAccount(hBinding))
     {
         Grant = GrantDesktopAccess(hBinding, Linked.LinkedToken, Desktop, &dwError);
-        dwError = ERROR_SUCCESS;
+        if (Grant == NULL)
+        {
+            ERR("Granting access to %S failed with error %lu; the elevated process is not created\n", Desktop, dwError);
+            goto done;
+        }
     }
 
     if (!CreateEnvironmentBlock(&Environment, Linked.LinkedToken, FALSE))

@@ -1588,6 +1588,8 @@ PortPdoPnp(
 
         case IRP_MN_REMOVE_DEVICE:
             PdoExtension->PnpState = dsRemoved;
+            /* A later AddDevice of the class driver must be able to claim the unit again */
+            PdoExtension->DeviceClaimed = FALSE;
             Status = STATUS_SUCCESS;
             break;
 

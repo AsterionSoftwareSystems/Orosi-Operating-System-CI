@@ -220,7 +220,11 @@ int wmain(int argc, WCHAR **argv)
         err = LnUpdateServiceCall(cmd, argv[a], argv[a + 1], &response);
         if (err)
             return Fail("service request", err);
-        printf("%ls succeeded (manifest %s)\n", cmd, response.manifestSha256);
+        if (!wcscmp(cmd, L"rollback"))
+            printf("%ls succeeded (transaction %s; manifest %s)\n", cmd,
+                   response.transaction, response.manifestSha256);
+        else
+            printf("%ls succeeded (manifest %s)\n", cmd, response.manifestSha256);
         return 0;
     }
 

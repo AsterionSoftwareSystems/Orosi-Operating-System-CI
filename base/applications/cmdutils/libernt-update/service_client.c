@@ -9,6 +9,41 @@
 #include <string.h>
 #include <wchar.h>
 
+static BOOL ServerIsLocalSystem(HANDLE pipe)
+{
+    ULONG pid;
+    HANDLE process = NULL, token = NULL;
+    BYTE *buf = NULL;
+    DWORD bytes = 0;
+    TOKEN_USER *user;
+    SID_IDENTIFIER_AUTHORITY nt = SECURITY_NT_AUTHORITY;
+    PSID system = NULL;
+    BOOL ok = FALSE;
+
+    if (!GetNamedPipeServerProcessId(pipe, &pid))
+        return FALSE;
+    process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process || !OpenProcessToken(process, TOKEN_QUERY, &token))
+        goto done;
+    GetTokenInformation(token, TokenUser, NULL, 0, &bytes);
+    if (!bytes || !(buf = (BYTE *)malloc(bytes)) ||
+        !GetTokenInformation(token, TokenUser, buf, bytes, &bytes) ||
+        !AllocateAndInitializeSid(&nt, 1, SECURITY_LOCAL_SYSTEM_RID, 0, 0, 0,
+                                  0, 0, 0, 0, &system))
+        goto done;
+    user = (TOKEN_USER *)buf;
+    ok = EqualSid(user->User.Sid, system);
+done:
+    if (system)
+        FreeSid(system);
+    free(buf);
+    if (token)
+        CloseHandle(token);
+    if (process)
+        CloseHandle(process);
+    return ok;
+}
+
 DWORD LnUpdateServiceCall(const WCHAR *verb, const WCHAR *packageId,
                           const WCHAR *version, LN_UPDATE_SERVICE_RESPONSE *response)
 {
@@ -28,9 +63,16 @@ DWORD LnUpdateServiceCall(const WCHAR *verb, const WCHAR *packageId,
     wcscpy(request.version, version);
     memset(response, 0, sizeof(*response));
     pipe = CreateFileW(LN_UPDATE_SERVICE_PIPE, GENERIC_READ | GENERIC_WRITE,
-                       0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+                       0, NULL, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                       NULL);
     if (pipe == INVALID_HANDLE_VALUE)
         return GetLastError();
+    if (!ServerIsLocalSystem(pipe))
+    {
+        CloseHandle(pipe);
+        return ERROR_ACCESS_DENIED;
+    }
     if (!TransactNamedPipe(pipe, &request, sizeof(request), response,
                            sizeof(*response), &read, NULL))
     {

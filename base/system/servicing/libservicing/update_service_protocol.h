@@ -29,6 +29,7 @@ typedef struct _LN_UPDATE_SERVICE_RESPONSE
     DWORD error;
     WCHAR operation[32];
     char manifestSha256[65];
+    char transaction[65];
 } LN_UPDATE_SERVICE_RESPONSE;
 
 #endif

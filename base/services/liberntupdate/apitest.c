@@ -45,6 +45,29 @@ static int Call(const WCHAR *verb, LN_UPDATE_SERVICE_RESPONSE *response)
     return (int)response->error;
 }
 
+static int CallRaw(const LN_UPDATE_SERVICE_REQUEST *request,
+                   LN_UPDATE_SERVICE_RESPONSE *response)
+{
+    HANDLE pipe;
+    DWORD got = 0;
+
+    pipe = CreateFileW(LN_UPDATE_SERVICE_PIPE, GENERIC_READ | GENERIC_WRITE,
+                       0, NULL, OPEN_EXISTING,
+                       FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                       NULL);
+    if (pipe == INVALID_HANDLE_VALUE)
+        return (int)GetLastError();
+    if (!TransactNamedPipe(pipe, (LPVOID)request, sizeof(*request), response,
+                           sizeof(*response), &got, NULL))
+    {
+        DWORD error = GetLastError();
+        CloseHandle(pipe);
+        return (int)error;
+    }
+    CloseHandle(pipe);
+    return got == sizeof(*response) ? (int)response->error : ERROR_INVALID_DATA;
+}
+
 int wmain(void)
 {
     LN_UPDATE_SERVICE_RESPONSE response;
@@ -72,5 +95,61 @@ int wmain(void)
     }
     printf("SVC-2 PASS: bounded response for high-integrity client\n");
     printf("SVC-3 PASS: unknown package rejected before mutation\n");
+    {
+        LN_UPDATE_SERVICE_REQUEST bad;
+
+        memset(&bad, 0, sizeof(bad));
+        bad.protocol = LN_UPDATE_SERVICE_PROTOCOL;
+        memset(bad.verb, 'A', sizeof(bad.verb));
+        wcscpy(bad.packageId, L"valid-id");
+        wcscpy(bad.version, L"1.0.0");
+        error = CallRaw(&bad, &response);
+        if (error != ERROR_INVALID_PARAMETER)
+        {
+            printf("SVC-4 FAIL: unterminated field returned 0x%08x\n", (unsigned)error);
+            return 1;
+        }
+        printf("SVC-4 PASS: unterminated field rejected\n");
+
+        memset(&bad, 0, sizeof(bad));
+        bad.protocol = LN_UPDATE_SERVICE_PROTOCOL;
+        wcscpy(bad.verb, L"confirm");
+        wcscpy(bad.packageId, L"..");
+        wcscpy(bad.version, L"1.0.0");
+        error = CallRaw(&bad, &response);
+        if (error != ERROR_INVALID_PARAMETER)
+        {
+            printf("SVC-5 FAIL: traversal id returned 0x%08x\n", (unsigned)error);
+            return 1;
+        }
+        printf("SVC-5 PASS: traversal id rejected\n");
+
+        memset(&bad, 0, sizeof(bad));
+        bad.protocol = LN_UPDATE_SERVICE_PROTOCOL;
+        wcscpy(bad.verb, L"confirm");
+        memset(bad.packageId, 'A', sizeof(bad.packageId));
+        wcscpy(bad.version, L"1.0.0");
+        error = CallRaw(&bad, &response);
+        if (error != ERROR_INVALID_PARAMETER)
+        {
+            printf("SVC-6 FAIL: unterminated package id returned 0x%08x\n", (unsigned)error);
+            return 1;
+        }
+        printf("SVC-6 PASS: unterminated package id rejected\n");
+
+        memset(&bad, 0, sizeof(bad));
+        bad.protocol = LN_UPDATE_SERVICE_PROTOCOL;
+        wcscpy(bad.verb, L"confirm");
+        wcscpy(bad.packageId, L"valid-id");
+        memset(bad.version, 'A', sizeof(bad.version));
+        error = CallRaw(&bad, &response);
+        if (error != ERROR_INVALID_PARAMETER)
+        {
+            printf("SVC-7 FAIL: unterminated version returned 0x%08x\n", (unsigned)error);
+            return 1;
+        }
+        printf("SVC-7 PASS: unterminated version rejected\n");
+    }
+    printf("SVC-8 SKIP: fake-server pre-start and corrupted-store rollback require isolated fixture VM\n");
     return 0;
 }

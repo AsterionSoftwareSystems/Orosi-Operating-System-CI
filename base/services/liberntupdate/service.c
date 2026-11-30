@@ -21,6 +21,19 @@
 static SERVICE_STATUS_HANDLE g_statusHandle;
 static HANDLE g_stopEvent;
 
+static BOOL WaitPipeIo(HANDLE pipe, OVERLAPPED *ov, DWORD timeout, DWORD *bytes)
+{
+    HANDLE events[2] = { ov->hEvent, g_stopEvent };
+    DWORD wait = WaitForMultipleObjects(2, events, FALSE, timeout);
+
+    if (wait != WAIT_OBJECT_0)
+    {
+        CancelIoEx(pipe, ov);
+        return FALSE;
+    }
+    return GetOverlappedResult(pipe, ov, bytes, TRUE);
+}
+
 static VOID SetStatus(DWORD state, DWORD win32Error)
 {
     SERVICE_STATUS s;
@@ -30,14 +43,18 @@ static VOID SetStatus(DWORD state, DWORD win32Error)
     s.dwCurrentState = state;
     s.dwControlsAccepted = (state == SERVICE_RUNNING) ? SERVICE_ACCEPT_STOP : 0;
     s.dwWin32ExitCode = win32Error;
-    s.dwWaitHint = (state == SERVICE_START_PENDING) ? 5000 : 0;
+    s.dwWaitHint = (state == SERVICE_START_PENDING) ? 5000 :
+                   (state == SERVICE_STOP_PENDING) ? 15000 : 0;
     SetServiceStatus(g_statusHandle, &s);
 }
 
 static VOID WINAPI Control(DWORD code)
 {
     if (code == SERVICE_CONTROL_STOP && g_stopEvent)
+    {
+        SetStatus(SERVICE_STOP_PENDING, ERROR_SUCCESS);
         SetEvent(g_stopEvent);
+    }
 }
 
 static BOOL IsLocalSystem(VOID)
@@ -65,11 +82,18 @@ static BOOL ClientIsHighIntegrity(HANDLE pipe)
     BYTE *buf = NULL;
     DWORD bytes = 0;
     TOKEN_MANDATORY_LABEL *label;
+    TOKEN_ELEVATION_TYPE elevationType;
     BOOL result = FALSE;
 
     if (!ImpersonateNamedPipeClient(pipe))
         return FALSE;
     if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token))
+        goto done;
+    if (GetTokenInformation(token, TokenElevationType, &elevationType,
+                            sizeof(elevationType), &bytes) &&
+        elevationType == TokenElevationTypeLimited)
+        goto done;
+    if (IsTokenRestricted(token))
         goto done;
     GetTokenInformation(token, TokenIntegrityLevel, NULL, 0, &bytes);
     if (!bytes)
@@ -98,7 +122,9 @@ static BOOL SafeField(const WCHAR *s)
     if (!s || !s[0])
         return FALSE;
     n = wcslen(s);
-    if (n > 64)
+    if (!n || n > 64 ||
+        !((s[0] >= L'a' && s[0] <= L'z') || (s[0] >= L'A' && s[0] <= L'Z') ||
+          (s[0] >= L'0' && s[0] <= L'9')))
         return FALSE;
     while (*s)
     {
@@ -108,6 +134,13 @@ static BOOL SafeField(const WCHAR *s)
         s++;
     }
     return TRUE;
+}
+
+static BOOL RequestFieldsTerminated(const LN_UPDATE_SERVICE_REQUEST *req)
+{
+    return wmemchr(req->verb, 0, LN_UPDATE_SERVICE_VERB_MAX) != NULL &&
+           wmemchr(req->packageId, 0, LN_UPDATE_SERVICE_ID_MAX) != NULL &&
+           wmemchr(req->version, 0, LN_UPDATE_SERVICE_ID_MAX) != NULL;
 }
 
 static DWORD AppendTilJournal(const LN_TARGET *target, const LN_UPDATE_SERVICE_REQUEST *req,
@@ -164,6 +197,7 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
     char id[65], ver[65];
     DWORD error;
     char tx[65];
+    const char *journalManifest = "";
 
     memset(resp, 0, sizeof(*resp));
     resp->protocol = LN_UPDATE_SERVICE_PROTOCOL;
@@ -185,10 +219,22 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
         return error;
     memset(&manifest, 0, sizeof(manifest));
     error = LnServicingVerifyStored(&target, id, ver, &manifest);
-    if (error)
+    if (error && !wcscmp(req->verb, L"confirm"))
+    {
+        LnManifestFree(&manifest);
         return error;
-    strcpy(resp->manifestSha256, manifest.manifestSha256);
-    if (AppendTilJournal(&target, req, manifest.manifestSha256, "requested", 0))
+    }
+    if (!error)
+    {
+        journalManifest = manifest.manifestSha256;
+        strcpy(resp->manifestSha256, journalManifest);
+    }
+    else if (AppendTilJournal(&target, req, "", "verify-failed", error))
+    {
+        LnManifestFree(&manifest);
+        return ERROR_WRITE_FAULT;
+    }
+    if (AppendTilJournal(&target, req, journalManifest, "requested", error))
     {
         LnManifestFree(&manifest);
         return ERROR_WRITE_FAULT;
@@ -196,11 +242,15 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
     if (!wcscmp(req->verb, L"confirm"))
         error = LnServicingConfirmHealth(&target, id, ver);
     else if (!wcscmp(req->verb, L"rollback"))
+    {
         error = LnServicingRollback(&target, id, ver, tx);
+        if (!error)
+            strcpy(resp->transaction, tx);
+    }
     else
         error = LnServicingRemovePackage(&target, id, ver);
     {
-        DWORD journalError = AppendTilJournal(&target, req, manifest.manifestSha256,
+        DWORD journalError = AppendTilJournal(&target, req, journalManifest,
                                               "completed", error);
         if (!error && journalError)
             error = journalError;
@@ -221,7 +271,8 @@ static HANDLE MakePipe(VOID)
         return INVALID_HANDLE_VALUE;
     sa.nLength = sizeof(sa);
     sa.lpSecurityDescriptor = sd;
-    pipe = CreateNamedPipeW(LN_UPDATE_SERVICE_PIPE, PIPE_ACCESS_DUPLEX,
+    pipe = CreateNamedPipeW(LN_UPDATE_SERVICE_PIPE,
+                            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
                             PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
                             1, sizeof(LN_UPDATE_SERVICE_RESPONSE),
                             sizeof(LN_UPDATE_SERVICE_REQUEST), 0, &sa);
@@ -231,37 +282,73 @@ static HANDLE MakePipe(VOID)
 
 static VOID Serve(VOID)
 {
+    HANDLE pipe = MakePipe();
+    OVERLAPPED ov;
+
+    if (pipe == INVALID_HANDLE_VALUE)
+        return;
+    memset(&ov, 0, sizeof(ov));
+    ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!ov.hEvent)
+    {
+        CloseHandle(pipe);
+        return;
+    }
+    /* Keep this first instance alive across requests.  Disconnecting a client
+     * does not release the pipe name, so a user cannot squat between clients. */
     for (;;)
     {
-        HANDLE pipe = MakePipe();
         LN_UPDATE_SERVICE_REQUEST req;
         LN_UPDATE_SERVICE_RESPONSE resp;
         DWORD got, sent;
+        BOOL connected;
 
-        if (pipe == INVALID_HANDLE_VALUE)
-            break;
-        if (!ConnectNamedPipe(pipe, NULL) && GetLastError() != ERROR_PIPE_CONNECTED)
+        ResetEvent(ov.hEvent);
+        connected = ConnectNamedPipe(pipe, &ov);
+        if (!connected)
         {
-            CloseHandle(pipe);
+            DWORD e = GetLastError();
+            if (e == ERROR_PIPE_CONNECTED)
+                connected = TRUE;
+            else if (e == ERROR_IO_PENDING)
+                connected = WaitPipeIo(pipe, &ov, INFINITE, &got);
+        }
+        if (!connected)
+            break;
+        memset(&req, 0, sizeof(req));
+        memset(&resp, 0, sizeof(resp));
+        ResetEvent(ov.hEvent);
+        connected = ReadFile(pipe, &req, sizeof(req), &got, &ov);
+        if (!connected && GetLastError() == ERROR_IO_PENDING)
+            connected = WaitPipeIo(pipe, &ov, 10000, &got);
+        if (!connected || got != sizeof(req))
+        {
+            /* Do not write a response to a client that timed out while
+             * holding the connection open; this keeps stop bounded too. */
+            DisconnectNamedPipe(pipe);
             if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
                 break;
             continue;
         }
-        memset(&req, 0, sizeof(req));
-        memset(&resp, 0, sizeof(resp));
-        if (!ReadFile(pipe, &req, sizeof(req), &got, NULL) ||
-            got != sizeof(req) || !ClientIsHighIntegrity(pipe))
+        if (!RequestFieldsTerminated(&req))
+            resp.error = ERROR_INVALID_PARAMETER;
+        else if (!ClientIsHighIntegrity(pipe))
             resp.error = ERROR_ACCESS_DENIED;
         else
             resp.error = HandleRequest(&req, &resp);
         resp.protocol = LN_UPDATE_SERVICE_PROTOCOL;
-        WriteFile(pipe, &resp, sizeof(resp), &sent, NULL);
-        FlushFileBuffers(pipe);
+        ResetEvent(ov.hEvent);
+        connected = WriteFile(pipe, &resp, sizeof(resp), &sent, &ov);
+        if (!connected && GetLastError() == ERROR_IO_PENDING)
+            connected = WaitPipeIo(pipe, &ov, 10000, &sent);
+        if (connected && sent == sizeof(resp))
+            FlushFileBuffers(pipe);
         DisconnectNamedPipe(pipe);
-        CloseHandle(pipe);
         if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
             break;
     }
+    CloseHandle(ov.hEvent);
+    CloseHandle(pipe);
 }
 
 static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)

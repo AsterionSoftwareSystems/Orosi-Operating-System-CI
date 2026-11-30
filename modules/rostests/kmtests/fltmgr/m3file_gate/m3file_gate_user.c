@@ -13,14 +13,17 @@ ExerciseFileOperations(VOID)
 {
     static const CHAR Data[] = "m3-file-gate";
     CHAR Readback[sizeof(Data)];
-    WCHAR Input[MAX_PATH], Store[MAX_PATH], Renamed[MAX_PATH];
+    WCHAR Volume[8], Input[MAX_PATH], Store[MAX_PATH], Renamed[MAX_PATH];
     HANDLE File, Find;
     DWORD Bytes;
     WIN32_FIND_DATAW FindData;
 
-    StringCbCopyW(Input, sizeof(Input), M3FILE_GATE_INPUT_PATH);
+    if (GetEnvironmentVariableW(L"M3FILE_GATE_VOLUME", Volume, RTL_NUMBER_OF(Volume)) < 2 ||
+        Volume[1] != L':')
+        StringCbCopyW(Volume, sizeof(Volume), L"C:");
+    StringCbPrintfW(Input, sizeof(Input), L"%ls\\Program Files\\M3FileGate\\m3file-gate.txt", Volume);
     StringCbCopyW(Store, sizeof(Store), M3FILE_GATE_STORE_USER_PATH);
-    StringCbCopyW(Renamed, sizeof(Renamed), L"C:\\Program Files\\M3FileGate\\m3file-gate-renamed.txt");
+    StringCbPrintfW(Renamed, sizeof(Renamed), L"%ls\\Program Files\\M3FileGate\\m3file-gate-renamed.txt", Volume);
     CreateDirectoryW(L"C:\\Users\\Public\\M3FileGateStore", NULL);
     DeleteFileW(Store);
     DeleteFileW(Renamed);

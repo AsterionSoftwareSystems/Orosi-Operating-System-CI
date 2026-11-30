@@ -106,7 +106,7 @@ static void test_bind_to_storage(void)
 {
     IMoniker *mk;
     IBindCtx *bc;
-    void *stg = (void *)0xdeadbeef;
+    void *stg = (void *)(ULONG_PTR)0xdeadbeef;
     ULONG eaten;
     HRESULT hr;
 

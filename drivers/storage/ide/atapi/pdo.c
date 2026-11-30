@@ -38,7 +38,7 @@ AtaPdoStartDevice(
 {
     PAGED_CODE();
 
-    if (!(DevExt->Device.DeviceFlags & DEVICE_PNP_STARTED))
+    if (!DevExt->PnpStarted)
     {
         PATAPORT_PORT_DATA PortData = DevExt->Device.PortData;
 
@@ -71,7 +71,7 @@ AtaPdoStartDevice(
                               FALSE,
                               NULL);
 
-        DevExt->Device.DeviceFlags |= DEVICE_PNP_STARTED;
+        DevExt->PnpStarted = TRUE;
     }
 
     /* The port worker also freezes with FROZEN_REMOVED a device that vanished from the bus */
@@ -133,8 +133,7 @@ AtaPdoRemoveDevice(
         DevExt->Device.PowerIdleCounter = NULL;
         if (PowerIdleCounter)
             PoRegisterDeviceForIdleDetection(DevExt->Common.Self, 0, 0, PowerDeviceD3);
-        /* The port worker updates other bits of DeviceFlags without waiting for us */
-        InterlockedAnd((PLONG)&DevExt->Device.DeviceFlags, ~(LONG)DEVICE_PNP_STARTED);
+        DevExt->PnpStarted = FALSE;
     }
 
     Status = STATUS_SUCCESS;

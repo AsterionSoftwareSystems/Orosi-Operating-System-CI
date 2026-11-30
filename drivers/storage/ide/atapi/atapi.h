@@ -89,7 +89,6 @@ typedef struct _ATAPORT_IO_CONTEXT
 #define DEVICE_IS_SUPER_FLOPPY                   0x00000080
 #define DEVICE_IS_PDO_REMOVABLE                  0x00000100
 #define DEVICE_UNINITIALIZED                     0x00000200
-#define DEVICE_PNP_STARTED                       0x00000400
 #define DEVICE_DESCRIPTOR_SENSE                  0x00000800
 #define DEVICE_PIO_VIA_DMA                       0x00001000
 #define DEVICE_PIO_FOR_LBA48_XFER                0x00002000
@@ -464,6 +463,8 @@ typedef struct _ATAPORT_DEVICE_EXTENSION
     BOOLEAN RemovalPending;
     BOOLEAN NotPresent;
     BOOLEAN DeviceClaimed;
+    /* Set and cleared only by the PnP start and remove paths, which PnP serialises */
+    BOOLEAN PnpStarted;
 
     /** PDO list entry. */
     SINGLE_LIST_ENTRY ListEntry;

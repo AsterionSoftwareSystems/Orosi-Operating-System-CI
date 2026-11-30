@@ -702,6 +702,105 @@ Cleanup:
     NetUserDel(NULL, ELEV_TEST_USER);
 }
 
+/* The registration Windows 11 26100 ships, apart from what LiberNT has no counterpart for
+ * (ProfSvc, service SIDs, Windows' own interface triggers) */
+static
+void
+TestRegistration(void)
+{
+    static const PCWSTR Privileges[] =
+    {
+        L"SeAssignPrimaryTokenPrivilege", L"SeIncreaseQuotaPrivilege", L"SeTcbPrivilege", L"SeBackupPrivilege",
+        L"SeRestorePrivilege", L"SeDebugPrivilege", L"SeAuditPrivilege", L"SeChangeNotifyPrivilege",
+        L"SeImpersonatePrivilege", L"SeCreatePermanentPrivilege", L"SeLoadDriverPrivilege", L"SeSystemEnvironmentPrivilege"
+    };
+    static const GUID RpcInterfaceEvent = { 0xbc90d167, 0x9470, 0x4139, { 0xa9, 0xba, 0xbe, 0x0b, 0xbb, 0xf5, 0xb7, 0x4d } };
+    static const WCHAR Win11Dacl[] = L"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"
+                                     L"(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CR;;;AU)";
+    static BYTE Buffer[16384];
+    LPQUERY_SERVICE_CONFIGW Config = (LPQUERY_SERVICE_CONFIGW)Buffer;
+    LPSERVICE_REQUIRED_PRIVILEGES_INFOW Required = (LPSERVICE_REQUIRED_PRIVILEGES_INFOW)Buffer;
+    PSERVICE_TRIGGER_INFO Triggers = (PSERVICE_TRIGGER_INFO)Buffer;
+    PSECURITY_DESCRIPTOR Expected = NULL;
+    LPWSTR Have = NULL, Want = NULL;
+    SC_HANDLE hManager, hService;
+    DWORD Needed, Count, i, j;
+    BOOL Found;
+    PCWSTR Item;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    hService = hManager ? OpenServiceW(hManager, L"Appinfo", SERVICE_QUERY_CONFIG | READ_CONTROL) : NULL;
+    if (hService == NULL)
+    {
+        skip("Cannot open the Application Information service: %lu\n", GetLastError());
+        if (hManager)
+            CloseServiceHandle(hManager);
+        return;
+    }
+
+    ok(QueryServiceConfigW(hService, Config, sizeof(Buffer), &Needed), "QueryServiceConfig failed: %lu\n", GetLastError());
+    ok(Config->dwServiceType == SERVICE_WIN32_SHARE_PROCESS, "Type 0x%lx\n", Config->dwServiceType);
+    ok(Config->dwStartType == SERVICE_DEMAND_START, "Start %lu, expected demand start\n", Config->dwStartType);
+    ok(Config->dwErrorControl == SERVICE_ERROR_NORMAL, "ErrorControl %lu\n", Config->dwErrorControl);
+    ok(Config->lpServiceStartName && !_wcsicmp(Config->lpServiceStartName, L"LocalSystem"), "Account %s\n",
+       wine_dbgstr_w(Config->lpServiceStartName));
+    ok(Config->lpBinaryPathName && wcsstr(Config->lpBinaryPathName, L"svchost.exe -k netsvcs") != NULL, "Image %s\n",
+       wine_dbgstr_w(Config->lpBinaryPathName));
+
+    ZeroMemory(Buffer, sizeof(Buffer));
+    ok(QueryServiceConfig2W(hService, SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO, Buffer, sizeof(Buffer), &Needed),
+       "Querying the privileges failed: %lu\n", GetLastError());
+    for (Count = 0, Item = Required->pmszRequiredPrivileges; Item && *Item; Item += wcslen(Item) + 1)
+        Count++;
+    ok(Count == _countof(Privileges), "%lu required privileges, expected %u\n", Count, (unsigned)_countof(Privileges));
+    for (i = 0; i < _countof(Privileges); i++)
+    {
+        for (Found = FALSE, Item = Required->pmszRequiredPrivileges; !Found && Item && *Item; Item += wcslen(Item) + 1)
+            Found = !_wcsicmp(Item, Privileges[i]);
+        ok(Found, "%ls is not required\n", Privileges[i]);
+    }
+
+    /* Started over RPC by its own interface, as Windows' Appinfo is by its interfaces */
+    ZeroMemory(Buffer, sizeof(Buffer));
+    ok(QueryServiceConfig2W(hService, SERVICE_CONFIG_TRIGGER_INFO, Buffer, sizeof(Buffer), &Needed),
+       "Querying the triggers failed: %lu\n", GetLastError());
+    for (Found = FALSE, i = 0; !Found && i < Triggers->cTriggers; i++)
+    {
+        PSERVICE_TRIGGER Trigger = &Triggers->pTriggers[i];
+
+        if (Trigger->dwTriggerType != SERVICE_TRIGGER_TYPE_NETWORK_ENDPOINT ||
+            Trigger->dwAction != SERVICE_TRIGGER_ACTION_SERVICE_START || Trigger->pTriggerSubtype == NULL ||
+            !IsEqualGUID(Trigger->pTriggerSubtype, &RpcInterfaceEvent))
+            continue;
+        for (j = 0; !Found && j < Trigger->cDataItems; j++)
+        {
+            Found = Trigger->pDataItems[j].dwDataType == SERVICE_TRIGGER_DATA_TYPE_STRING &&
+                    !_wcsicmp((PCWSTR)Trigger->pDataItems[j].pData, L"0550d6dd-304e-4d7f-9076-70a5e3d5b2f2");
+        }
+    }
+    ok(Found, "No RPC interface start trigger for IAppInfo among %lu triggers\n", Triggers->cTriggers);
+
+    /* The Windows service DACL, rendered by the same converter on both sides */
+    ZeroMemory(Buffer, sizeof(Buffer));
+    if (QueryServiceObjectSecurity(hService, DACL_SECURITY_INFORMATION, Buffer, sizeof(Buffer), &Needed) &&
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(Buffer, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &Have, NULL) &&
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(Win11Dacl, SDDL_REVISION_1, &Expected, NULL) &&
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(Expected, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &Want, NULL))
+    {
+        ok(!wcscmp(Have, Want), "Service DACL %ls, expected %ls\n", Have, Want);
+    }
+    else
+    {
+        ok(FALSE, "Reading the service DACL failed: %lu\n", GetLastError());
+    }
+    LocalFree(Have);
+    LocalFree(Want);
+    LocalFree(Expected);
+
+    CloseServiceHandle(hService);
+    CloseServiceHandle(hManager);
+}
+
 /* The secondary logon service no longer has the elevation procedure (number 1) */
 static
 void
@@ -772,6 +871,7 @@ START_TEST(Elevation)
     }
 
     TestSeclogonProcGone();
+    TestRegistration();
 
     /* Demand-started: the children below may not start it themselves */
     if (!StartAppInfo())

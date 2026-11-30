@@ -752,12 +752,17 @@ AtaFdoDeviceListInsert(
         }
         else
         {
-            if (CurrentDevExt->Device.AtaScsiAddress.AsULONG == Address)
+            /* By identity: a replacement device can share the address */
+            if (CurrentDevExt == DevExt)
                 break;
         }
 
         PrevEntry = Entry;
     }
+
+    /* A device that is not in the list has nothing to unlink */
+    if (!DoInsert && !Entry)
+        goto Exit;
 
     /* The device list is ordered by SCSI address (Path:Target:Lun), smallest first */
     if (PrevEntry)
@@ -779,8 +784,9 @@ AtaFdoDeviceListInsert(
         if (DoInsert)
             PushEntryList(&ChanExt->PdoList, &DevExt->ListEntry);
         else
-            PopEntryList(&DevExt->ListEntry);
+            PopEntryList(&ChanExt->PdoList);
     }
 
+Exit:
     KeReleaseSpinLock(&ChanExt->PdoListLock, OldLevel);
 }

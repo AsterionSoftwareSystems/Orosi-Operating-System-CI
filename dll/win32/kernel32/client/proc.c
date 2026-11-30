@@ -3417,6 +3417,31 @@ BasepIsInstallerImage(
            wcsstr(LowerName, L"update") != NULL;
 }
 
+/* The master switch of User Account Control, read per call like the installer policy */
+static
+BOOLEAN
+BasepIsLuaEnabled(void)
+{
+    HKEY PolicyKey;
+    DWORD Value = 0, Size = sizeof(Value), Type;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                      L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                      0,
+                      KEY_READ,
+                      &PolicyKey) != ERROR_SUCCESS)
+    {
+        return FALSE;
+    }
+    if (RegQueryValueExW(PolicyKey, L"EnableLUA", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
+        Type != REG_DWORD || Size != sizeof(DWORD))
+    {
+        Value = 0;
+    }
+    RegCloseKey(PolicyKey);
+    return Value == 1;
+}
+
 static
 BOOLEAN
 BasepIsInstallerDetectionEnabled(void)
@@ -3468,6 +3493,11 @@ BasepImageRequiresElevation(
     BOOL Queried;
 
     if (!lpApplicationName || BasepIsTokenElevated(hUserToken))
+        return FALSE;
+
+    /* With the policy off Windows ignores the manifest levels: the program starts with the
+       caller's token, whoever the caller is, and nothing asks for elevation. */
+    if (!BasepIsLuaEnabled())
         return FALSE;
 
     LastError = GetLastError();

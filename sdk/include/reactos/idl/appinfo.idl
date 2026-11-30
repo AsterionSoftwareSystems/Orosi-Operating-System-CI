@@ -1,0 +1,47 @@
+/*
+ * Application Information service interface definition
+ *
+ * The wire format is LiberNT's own, so the interface has its own UUID: a client
+ * built for the Windows interface must never parse this format by mistake.
+ */
+
+#include <ms-dtyp.idl>
+
+/* A launch request carries no credentials, no token and no process id: the
+ * service takes the caller from the call itself. */
+typedef struct _APPINFO_LAUNCH_REQUEST
+{
+    [string] WCHAR *ApplicationName;
+    [string] WCHAR *CommandLine;
+    [string] WCHAR *CurrentDirectory;
+    [string] WCHAR *Desktop;
+    DWORD dwCreationFlags;
+    DWORD dwShowCmd;
+    DWORD_PTR hwndOwner;
+    DWORD dwDesktopInherited;
+} APPINFO_LAUNCH_REQUEST, *PAPPINFO_LAUNCH_REQUEST;
+
+typedef struct _APPINFO_LAUNCH_RESPONSE
+{
+    DWORD_PTR hProcess;
+    DWORD_PTR hThread;
+    DWORD dwProcessId;
+    DWORD dwThreadId;
+    DWORD dwError;
+} APPINFO_LAUNCH_RESPONSE, *PAPPINFO_LAUNCH_RESPONSE;
+
+[
+    uuid(0550d6dd-304e-4d7f-9076-70a5e3d5b2f2),
+    version(1.0),
+    pointer_default(unique)
+]
+interface IAppInfo
+{
+    /* Function 0 */
+    void
+    __stdcall
+    RAiLaunchAdminProcess(
+        [in] handle_t hBinding,
+        [in, ref] APPINFO_LAUNCH_REQUEST *pRequest,
+        [out, ref] APPINFO_LAUNCH_RESPONSE *pResponse);
+}

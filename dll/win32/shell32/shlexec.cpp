@@ -636,33 +636,23 @@ PromptAndRunProcessAs(
         }
         if (dwElevate != ERROR_ELEVATION_REQUIRED && dwElevate != ERROR_SERVICE_NOT_ACTIVE)
         {
-            SHELL_ErrorBox(hwnd, dwElevate);
             pPI->hProcess = NULL;
-            return E_FAIL;
+            return HRESULT_FROM_WIN32(dwElevate);
         }
     }
-again:
     dlgret = DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_RUN_AS),
                              hwnd, RunAsDlgProc, (LPARAM)&data);
+    HRESULT hr;
     if (dlgret == IDOK && data.Name)
     {
+        // A logon that fails (bad password, restricted account) fails the call with that error,
+        // as Win11 does; the dialog is not shown again.
         if (CreateProcessWithLogonW(data.Name, data.Domain, data.Password, data.LogonFlags,
                                     NULL, Cmd, CreationFlags, Env, Dir, pSI, pPI))
             error = ERROR_SUCCESS;
         else
             error = GetLastError();
-        switch (error)
-        {
-            case ERROR_LOGON_FAILURE:
-            case ERROR_NO_SUCH_USER:
-            case ERROR_INVALID_ACCOUNT_NAME:
-            case ERROR_ACCOUNT_DISABLED:
-            case ERROR_ACCOUNT_RESTRICTION:
-            case ERROR_INVALID_LOGON_HOURS:
-            case ERROR_PASSWORD_EXPIRED:
-                SHELL_ErrorBox(hwnd, error);
-                goto again;
-        }
+        hr = HRESULT_FROM_WIN32(error);
     }
     else if (dlgret == IDOK)
     {
@@ -671,20 +661,22 @@ again:
             error = ERROR_SUCCESS;
         else
             error = GetLastError();
+        hr = HRESULT_FROM_WIN32(error);
     }
     else if (dlgret == IDCANCEL)
     {
         SetLastError(ERROR_CANCELLED);
-        pPI->hProcess = NULL;
-        return S_FALSE;
+        hr = S_FALSE;
     }
     else
     {
-        pPI->hProcess = NULL;
-        return E_FAIL;
+        hr = E_FAIL;
     }
+    // the typed credentials leave the stack on every exit, not only after a logon attempt
     SecureZeroMemory(&data, sizeof(data));
-    return HRESULT_FROM_WIN32(error);
+    if (hr != S_OK)
+        pPI->hProcess = NULL;
+    return hr;
 }
 
 /*************************************************************************
@@ -793,9 +785,13 @@ static UINT_PTR SHELL_ExecuteW(const WCHAR *lpCmd, WCHAR *env, BOOL shWait,
         HRESULT hr = PromptAndRunProcessAs(psei->hwnd, (LPWSTR)lpCmd, dwCreationFlags,
                                                  env, lpDirectory, &startup, &info);
         createdProcess = hr == S_OK;
-        if (hr == S_FALSE)
+        if (!createdProcess)
         {
-            retval = 33; // Pretend cancel is success.
+            // Win11: the call fails. ERROR_CANCELLED when the prompt was dismissed, the logon
+            // error when the credentials were refused; hInstApp SE_ERR_ACCESSDENIED, no process.
+            lasterror = hr == S_FALSE ? ERROR_CANCELLED
+                      : HRESULT_FACILITY(hr) == FACILITY_WIN32 ? HRESULT_CODE(hr) : ERROR_ACCESS_DENIED;
+            retval = SE_ERR_ACCESSDENIED;
             goto done;
         }
     }
@@ -829,9 +825,9 @@ done:
     {
         if (!SetCurrentDirectoryW(curdir))
             ERR("cannot return to directory %s\n", debugstr_w(curdir));
-        if (lasterror)
-            RestoreLastError(lasterror);
     }
+    if (lasterror)
+        RestoreLastError(lasterror);
     return retval;
 }
 
@@ -2392,12 +2388,18 @@ static void do_error_dialog(UINT_PTR retval, HWND hwnd, PCWSTR filename)
 
 static UINT_PTR ExecuteFailed(UINT_PTR retval, SHELLEXECUTEINFOW &sei, LPCWSTR lpFile, BOOL AllowOpenWith = TRUE)
 {
-    if (retval <= 32 && !(sei.fMask & SEE_MASK_FLAG_NO_UI))
+    // A prompt the user dismissed is not an error to report; the dialog must not disturb the
+    // last error the caller reads afterwards.
+    const DWORD error = GetLastError();
+    if (retval <= 32 && !(sei.fMask & SEE_MASK_FLAG_NO_UI) && error != ERROR_CANCELLED)
     {
         if (retval == SE_ERR_NOASSOC && !(sei.fMask & SEE_MASK_CLASSALL) && AllowOpenWith)
             retval = InvokeOpenWith(sei.hwnd, sei);
         if (retval <= 32)
+        {
             do_error_dialog(retval, sei.hwnd, lpFile);
+            SetLastError(error);
+        }
     }
     sei.hInstApp = (HINSTANCE)UlongToHandle(retval > 32 ? 33 : retval);
     return retval;
@@ -3096,6 +3098,9 @@ ShellExecuteExW(LPSHELLEXECUTEINFOW sei)
 
     dwError = ShellExecute_Normal(sei);
 
+    // ExecuteFailed has already shown the error dialog for a failed execute unless the caller
+    // passed SEE_MASK_FLAG_NO_UI (a cancelled Run As shows none); when this stub is implemented
+    // it must report only what ExecuteFailed did not, or a logon failure gets two dialogs.
     if (dwError && dwError != ERROR_DLL_NOT_FOUND && dwError != ERROR_CANCELLED)
         ShellExecute_ShowError(sei, NULL, dwError);
 

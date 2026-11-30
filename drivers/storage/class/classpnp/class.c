@@ -2916,6 +2916,22 @@ RetryRequest:
         }
 
         //
+        // Refuse a block size the transfer path cannot address (ServiceTransferRequest
+        // asserts PAGE_SIZE % BytesPerSector == 0). A device's LBAs are in its own
+        // blocks, so substituting a smaller size would address the wrong data: take
+        // the failure path below instead, which leaves the device without usable
+        // media and does not cache the answer as the last known capacity.
+        //
+
+        if (ClasspCalculateLogicalSectorSize(Fdo, readCapacityData.BytesPerBlock) > PAGE_SIZE) {
+            TracePrint((TRACE_LEVEL_ERROR, TRACE_FLAG_INIT, "ClassReadDriveCapacity on Fdo %p: unsupported block size, media unusable.", Fdo));
+            status = STATUS_NOT_SUPPORTED;
+        }
+    }
+
+    if (NT_SUCCESS(status)) {
+
+        //
         // Read out and store the drive information.
         //
 

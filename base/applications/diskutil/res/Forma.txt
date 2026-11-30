@@ -1,0 +1,17 @@
+The following icons are Orosi Forma art (Orosi original, Leeway Open
+Software), approved by the owner on 2026-11-29 for Orosi Disk Utility.
+The .svg files are their masters; the .ico files are rendered from them
+at 16-256 px.
+
+license    = "Forma (Licencia de arte Forma, basada en CC BY-SA 4.0 + condición de marca Orosi)"
+trademark  = "Orosi — Leeway Open Software (debe permanecer visible en derivados)"
+provenance = "Orosi original (Leeway Open Software)"
+
+See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
+TRADEMARK-OROSI.md next to it.
+
+disk.ico       Internal disk (copy of mscutils/diskmgmt/res/hdisk.ico)
+diskplain.ico  Plain disk (copy of comdlg32/res/icons/hdisk.ico)
+optical.ico    Optical drive (copy of comdlg32/res/icons/cdrom.ico)
+usbdrive.ico   USB flash drive (external removable disk)
+vdisk.ico      Virtual disk (VHD/VHDX attached or image file)

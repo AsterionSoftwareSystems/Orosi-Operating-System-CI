@@ -1,0 +1,452 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    IDS_APPTITLE           "Disk Utility"
+    IDS_GRP_INTERNAL       "Internal"
+    IDS_GRP_EXTERNAL       "External"
+    IDS_GRP_OPTICAL        "Optical"
+    IDS_GRP_VIRTUAL        "Virtual"
+    IDS_ACT_INFO           "Info"
+    IDS_ACT_MOUNT          "Mount"
+    IDS_ACT_UNMOUNT        "Unmount"
+    IDS_ACT_PARTITION      "Partition"
+    IDS_ACT_ERASE          "Erase"
+    IDS_ACT_FORMAT         "Format"
+    IDS_ACT_RESIZE         "Resize"
+    IDS_ACT_FIRSTAID       "First Aid"
+    IDS_ACT_IMAGE          "Create Image"
+    IDS_ACT_RESTORE        "Restore"
+    IDS_ACT_EJECT          "Eject"
+    IDS_WHY_BUILD          "Changes are not available in this build yet."
+    IDS_WHY_NOTREMOVABLE   "Only removable devices can be ejected."
+    IDS_WHY_PROTECTED      "This partition is used by the system and is protected."
+    IDS_WHY_NOVOLUME       "There is no volume here."
+    IDS_KIND_DATA          "Basic data"
+    IDS_KIND_ESP           "EFI system"
+    IDS_KIND_MSR           "Reserved"
+    IDS_KIND_RECOVERY      "Recovery"
+    IDS_KIND_LDMMETA       "LDM metadata"
+    IDS_KIND_LDMDATA       "Dynamic volume"
+    IDS_KIND_EXTENDED      "Extended partition"
+    IDS_KIND_OTHER         "Other"
+    IDS_KIND_FREE          "Unallocated"
+    IDS_KIND_FREEEXT       "Free space"
+    IDS_SCHEME_GPT         "GUID partition table"
+    IDS_SCHEME_MBR         "Master boot record"
+    IDS_SCHEME_RAW         "Not initialized"
+    IDS_DISK_SUB           "%s · %s · %s · %s"
+    IDS_SIDE_SUB           "%s · %s"
+    IDS_SIDE_NOMEDIA       "No disc · %s"
+    IDS_DISK_N             "Disk %u"
+    IDS_BADGE_NONE         "—"
+    IDS_PILL_HEALTHY       "Healthy"
+    IDS_PILL_WORN          "Healthy · %u%% worn"
+    IDS_PILL_PREDICT       "Failure predicted"
+    IDS_PILL_ATTENTION     "Needs attention"
+    IDS_PILL_UNKNOWN       "Health not reported"
+    IDS_PILL_MOUNTED       "Mounted"
+    IDS_PILL_NOFS          "No file system"
+    IDS_PILL_NOTMOUNTED    "Not mounted"
+    IDS_PILL_UNALLOC       "Unallocated"
+    IDS_PILL_NOMEDIA       "No media"
+    IDS_MAP_DISK           "Partition map"
+    IDS_MAP_VOLUME         "Location on disk"
+    IDS_MAP_SUB            "%s · %u regions"
+    IDS_MAP_HINT           "Filled part = used space · hatched = unallocated"
+    IDS_MAP_NONE           "This disk has no partition table."
+    IDS_SEC_DEVICE         "Device"
+    IDS_SEC_HEALTH         "Health"
+    IDS_SEC_VOLUME         "Volume"
+    IDS_SEC_PARTITION      "Partition"
+    IDS_SEC_REGION         "Region"
+    IDS_SEC_SPACE          "Space"
+    IDS_R_MODEL            "Model"
+    IDS_R_FIRMWARE         "Firmware"
+    IDS_R_SERIAL           "Serial"
+    IDS_R_BUS              "Bus"
+    IDS_R_CAPACITY         "Capacity"
+    IDS_R_SECTORS          "Sectors"
+    IDS_R_ALIGNMENT        "Alignment"
+    IDS_R_MEDIA            "Media"
+    IDS_R_STATE            "State"
+    IDS_R_PATH             "Device path"
+    IDS_R_INSTANCE         "Device instance"
+    IDS_V_SECTORS          "%u B logical · %s physical"
+    IDS_V_ALIGNED          "All partitions 1 MiB aligned"
+    IDS_V_MISALIGNED       "%u partitions not 1 MiB aligned"
+    IDS_V_SSD              "Solid state"
+    IDS_V_HDD              "Rotational"
+    IDS_V_TRIM             "%s · TRIM enabled"
+    IDS_V_ONLINE           "Online"
+    IDS_V_OFFLINE          "Offline"
+    IDS_V_READONLY         "read-only"
+    IDS_V_WRITABLE         "read/write"
+    IDS_V_STATE            "%s · %s"
+    IDS_R_STATUS           "Status"
+    IDS_R_PCTUSED          "Percentage used"
+    IDS_R_SPARE            "Available spare"
+    IDS_R_TEMP             "Temperature"
+    IDS_R_HOURS            "Power-on hours"
+    IDS_R_MEDIAERR         "Media errors"
+    IDS_R_UNSAFE           "Unsafe shutdowns"
+    IDS_R_REALLOC          "Reallocated sectors"
+    IDS_R_PENDING          "Pending sectors"
+    IDS_R_PREDICT          "Failure prediction"
+    IDS_R_SELFTEST         "Self-test"
+    IDS_V_SPARE            "%u%% (threshold %u%%)"
+    IDS_V_TEMP             "%d °C"
+    IDS_V_TEMPWARN         "%d °C (warning at %d °C)"
+    IDS_V_PREDICT_OK       "No failure predicted"
+    IDS_V_PREDICT_BAD      "The device predicts a failure"
+    IDS_V_NVME_OK          "No critical warning (NVMe health log)"
+    IDS_V_NVME_WARN        "Critical warning 0x%02X (NVMe health log)"
+    IDS_V_PERCENT          "%u%%"
+    IDS_NA                 "Not available · %s"
+    IDS_NA_ADMIN           "Requires administrator · %s"
+    IDS_NA_NOMEDIA         "No media"
+    IDS_NA_FAILED          "Error %u · %s"
+    IDS_NA_PLAIN           "Not available"
+    IDS_R_FS               "File system"
+    IDS_R_LABEL            "Label"
+    IDS_R_MOUNTS           "Mount points"
+    IDS_R_VOLPATH          "Volume path"
+    IDS_R_VSERIAL          "Serial number"
+    IDS_R_ROLE             "Role"
+    IDS_V_NOMOUNTS         "None"
+    IDS_V_FSNONE           "None (raw)"
+    IDS_ROLE_BOOT          "Boot (Windows)"
+    IDS_ROLE_SYSTEM        "System"
+    IDS_ROLE_PAGEFILE      "Page file"
+    IDS_ROLE_RECOVERY      "Recovery"
+    IDS_ROLE_DATA          "Data"
+    IDS_R_TYPE             "Type"
+    IDS_R_PGUID            "Partition GUID"
+    IDS_R_OFFSET           "Offset"
+    IDS_R_SIZE             "Size"
+    IDS_R_GPTATTR          "GPT attributes"
+    IDS_R_ACTIVE           "Active"
+    IDS_R_NUMBER           "Partition number"
+    IDS_R_MBRTYPE          "MBR type"
+    IDS_R_DISKID           "Disk identifier"
+    IDS_V_YES              "Yes"
+    IDS_V_NO               "No"
+    IDS_V_NONE             "None"
+    IDS_SPACE              "%s used of %s · %s free"
+    IDS_STATUS             "%u devices · %u volumes"
+    IDS_STATUS_UPDATED     "Updated %02u:%02u"
+    IDS_STATUS_ISSUES      "%u items could not be read"
+    IDS_ELEV_NO            "Elevate"
+    IDS_ELEV_YES           "Elevated"
+    IDS_FREE_TITLE         "Unallocated space"
+    IDS_FREE_SUB           "%s on %s"
+    IDS_VOL_SUB            "%s · %s on %s · partition %u"
+    IDS_EMPTY              "Select a disk or volume."
+    IDS_SEARCH             "Find a disk or volume"
+    IDS_V_BYTES            "%s bytes"
+    IDS_V_FREE             "%s free"
+    IDS_V_ALIGNED1         "%s · 1 MiB aligned"
+    IDS_ROLE_UNKNOWN       "Unknown (treated as protected)"
+    IDS_ELEV_BROKER        "Administrator helper connected"
+    IDS_TIP_BROKER         "Start the administrator helper. It reads data that needs administrator rights, such as SMART, and applies label and drive-letter changes."
+    IDS_ACT_MORE           "More"
+    IDS_LOCALDISK          "Local Disk"
+    IDS_FSVOLUME           "%s volume"
+    IDS_MENU_LABEL         "Change label…"
+    IDS_MENU_ADDLETTER     "Add drive letter…"
+    IDS_MENU_CHANGELETTER  "Change drive letter…"
+    IDS_MENU_REMOVELETTER  "Remove drive letter %s"
+    IDS_DONE_LABEL         "Label changed"
+    IDS_DONE_LETTER        "Drive letter changed"
+    IDS_ERR_NOTCONFIRMED   "Finished, but the result could not be confirmed; the view shows what is mounted now"
+    IDS_ERR_PROTECTED      "Not done: the volume is protected"
+    IDS_ERR_CHANGED        "Not done: the disk changed since you selected it"
+    IDS_ERR_OP             "Not done: %s"
+    IDS_WAIT_BROKER        "Approve the administrator helper to continue"
+    IDS_WARN_LETTER        "Some programs that rely on drive letters might not run correctly. Do you want to continue?"
+    IDS_ERR_LOSTLETTER     "The new letter failed and the old letter %s could not be put back"
+    IDS_WHY_NOLETTERS      "No drive letter changes on a protected volume."
+    IDS_MENU_DELETE        "Delete partition…"
+    IDS_CONF_DELETE        "Delete this partition?"
+    IDS_CONF_CREATE        "Create a new volume here?"
+    IDS_CONF_FORMAT        "Format this volume?"
+    IDS_CONF_DELETE_SUB    "Everything on it will be deleted. This cannot be undone."
+    IDS_CONF_CREATE_SUB    "A %s %s volume will be created in the unallocated space."
+    IDS_CONF_FORMAT_SUB    "All files on it will be deleted and it will be formatted as %s."
+    IDS_CONF_LOST          "Volumes that will be lost: %s"
+    IDS_CONF_PROMPT        "To confirm, type the disk name: %s"
+    IDS_CONF_NOPROMPT      "Check the disk above, then confirm."
+    IDS_CONF_BTN_DELETE    "Delete"
+    IDS_CONF_BTN_CREATE    "Create"
+    IDS_CONF_BTN_FORMAT    "Format"
+    IDS_DONE_DELETE        "Partition deleted"
+    IDS_DONE_CREATE        "Volume created"
+    IDS_DONE_FORMAT        "Volume formatted"
+    IDS_ERR_INUSE          "Not done: the volume is in use. Close the programs using it and try again"
+    IDS_CANCELLED          "Cancelled; nothing was changed"
+    IDS_LETTER_NONE        "None"
+    IDS_ACT_INITIALIZE     "Initialize"
+    IDS_CONF_ERASE         "Erase this disk?"
+    IDS_CONF_ERASE_SUB     "Everything on it will be deleted and it will get a new, empty %s partition table. This cannot be undone."
+    IDS_CONF_INIT          "Initialize this disk?"
+    IDS_CONF_INIT_SUB      "It will get a new, empty %s partition table."
+    IDS_CONF_BTN_ERASE     "Erase disk"
+    IDS_CONF_BTN_INIT      "Initialize"
+    IDS_DONE_ERASE         "Disk erased"
+    IDS_DONE_INIT          "Disk initialized"
+    IDS_ERR_PARTIALERASE   "The disk was erased; the new volume could not be created"
+    IDS_ERR_INITIALIZED    "Not done: the disk is already initialized"
+    IDS_DLG_INIT           "Initialize disk"
+    IDS_FS_NONE            "None (empty table)"
+    IDS_ERR_UNINIT         "The partition table was removed; the disk is not initialized. Use Initialize"
+    IDS_FA_TITLE           "First Aid · %s"
+    IDS_FA_CLEAN           "Verify completed. The checker reported no problems."
+    IDS_FA_PROBLEMS        "Verify completed. The checker reported problems (status 0x%08X)."
+    IDS_FA_INCOMPLETE      "Verify did not complete (0x%08X)."
+    IDS_FA_DIRTY           "The volume is marked dirty: it will be checked at the next start."
+    IDS_FA_NOTDIRTY        "The volume is not marked dirty."
+    IDS_FA_DIRTYNA         "Dirty bit: %s"
+    IDS_FA_READONLY        "Verify ran read-only: nothing on the volume was changed."
+    IDS_FA_TEMPLETTER      "A temporary drive letter was used for the check and removed."
+    IDS_FA_REPAIR          "Repair"
+    IDS_FA_JOURNAL         "Report saved to the Journal: %s"
+    IDS_FA_NOOUTPUT        "(the checker printed nothing)"
+    IDS_FA_RUNNING         "Verifying %s…"
+    IDS_FA_DONE            "First Aid verify finished"
+    IDS_WHY_FSUNSUPPORTED  "There is no checker for %s in Orosi yet (CONTRACTS 7); First Aid supports NTFS and FAT."
+    IDS_FA_INUSE           "The volume was in use while it was checked: the findings may include changes made during the check."
+    IDS_FA_SYSTEM          "This is the system volume: for a reliable result use Repair, which checks it at the next start."
+    IDS_WHY_REPAIRLATER    "Repair arrives in a later build."
+    IDS_ERR_PARTIALLETTER  "Volume created and formatted; the drive letter was not assigned"
+    IDS_ERR_PARTIALMOUNTS  "Not done; some mount points could not be restored"
+    IDS_ERR_PENDING        "The partition was created; its volume is not visible yet"
+    IDS_WHY_INEXTENDED     "Logical drives inside an extended partition are not supported yet."
+    IDS_STATUS_BROKERFAIL  "Administrator helper not started (0x%08X)"
+    IDS_WHY_DISKPROTECTED  "This disk holds a system, boot, page-file, recovery or unidentified volume."
+    IDS_BADGE_UNMOUNTED    "Unmounted"
+    IDS_V_UNMOUNTED        "not mounted"
+    IDS_DONE_UNMOUNT       "Volume unmounted"
+    IDS_DONE_MOUNT         "Volume mounted"
+    IDS_DONE_UNMOUNTALL    "Volumes on the disk unmounted"
+    IDS_DONE_MOUNTALL      "Volumes on the disk mounted"
+    IDS_ERR_NOTMOUNTED     "Not done: the volume is not mounted"
+    IDS_ERR_MOUNTED        "Not done: the volume is already mounted"
+    IDS_CONF_UNMOUNT       "Unmount this volume?"
+    IDS_CONF_MOUNT         "Mount this volume?"
+    IDS_CONF_UNMOUNTALL    "Unmount every volume on this disk?"
+    IDS_CONF_MOUNTALL      "Mount every volume on this disk?"
+    IDS_CONF_UNMOUNT_SUB   "Its drive letter and folder paths are removed and the file system is dismounted. The files stay on the disk; Mount gives the paths back."
+    IDS_CONF_MOUNT_SUB     "The paths it had before it was unmounted are restored; if its letter has been taken, it gets the next free one."
+    IDS_CONF_BTN_UNMOUNT   "Unmount"
+    IDS_CONF_BTN_MOUNT     "Mount"
+    IDS_CONF_PATHS_UNMOUNT "Paths that will be removed: %s"
+    IDS_CONF_PATHS_MOUNT   "Will be mounted: %s"
+    IDS_MENU_INFO          "Information"
+    IDS_MENU_FIRSTAID      "First Aid (verify)"
+    IDS_MENU_FIRSTAIDVOL   "First Aid (verify)"
+    IDS_MENU_MOUNT         "Mount…"
+    IDS_MENU_UNMOUNT       "Unmount…"
+    IDS_MENU_MOUNTALL      "Mount all volumes…"
+    IDS_MENU_UNMOUNTALL    "Unmount all volumes…"
+    IDS_MENU_INITIALIZE    "Initialize…"
+    IDS_MENU_ERASE         "Erase…"
+    IDS_MENU_NEWPART       "New partition…"
+    IDS_MENU_FORMAT        "Format…"
+    IDS_MENU_IMAGE         "Create disk image (VHDX) — not in this build"
+    IDS_MENU_ONLINE        "Online / Offline — requires driver support"
+    IDS_MENU_COPYPATH      "Copy disk path"
+    IDS_MENU_COPYNUMBER    "Copy disk number (%lu)"
+    IDS_MENU_COPYVOLPATH   "Copy volume path"
+    IDS_MENU_REFRESH       "Refresh\tF5"
+    IDS_TIP_ELEVATE        "Run Disk Utility as administrator: it restarts on the same selection, and changes need no further approval"
+    IDS_TIP_ELEVATED       "Disk Utility is running as administrator"
+    IDS_TIP_OVERFLOW       "The commands that do not fit"
+    IDS_ACT_OVERFLOW       "Others"
+    IDS_WHY_UNKNOWNROLE    "Disk Utility could not tell what this volume is used for, so it is protected. Refresh; if it stays, the status bar lists the issue."
+    IDS_WHY_NOLETTER       "This volume is mounted without a drive letter: give it one with Change Drive Letter and Paths (More)."
+    IDS_WHY_RESIZE         "Resize arrives in a later build."
+    IDS_WHY_IMAGES         "Disk images arrive with virtual disk (VHDX) support."
+    IDS_WHY_FADISK         "First Aid checks volumes: select one, or right-click the disk."
+    IDS_WHY_NOFREE         "There is no unallocated space on this disk."
+    IDS_WHY_SUPERFLOPPY    "This medium has no partition table (one volume over the whole device); Erase gives it one."
+    IDS_WHY_OPTICALEJECT   "Use the drive's eject button; optical eject arrives in a later build."
+    IDS_WHY_ONLINE         "Online and Offline need driver support that Orosi does not have yet."
+    IDS_WHY_MOUNTALL       "Needs a disk without system volumes, with volumes in that state."
+    IDS_MENU_PATHS         "Change Drive Letter and Paths…"
+    IDS_MENU_EJECT         "Eject"
+    IDS_CONF_PATHS         "Change this volume's drive letter or paths?"
+    IDS_CONF_PATHS_SUB     "Programs that rely on a drive letter or path may stop working."
+    IDS_CONF_PATHS_CHANGE  "Change: %s"
+    IDS_CONF_BTN_APPLY     "Apply"
+    IDS_CONF_EJECT         "Eject this disk?"
+    IDS_CONF_EJECT_SUB     "Its volumes are dismounted and the device is prepared for safe removal. Close open files first."
+    IDS_CONF_PATHS_EJECT   "Volumes: %s"
+    IDS_CONF_BTN_EJECT     "Eject"
+    IDS_DONE_PATHS         "Drive letter and paths changed"
+    IDS_DONE_EJECT         "The disk can be removed safely"
+    IDS_ERR_FOLDER         "Not done: a mount folder must be an empty folder on another NTFS volume"
+    IDS_ERR_VETOED         "Not ejected: the system or a program is still using the device"
+    IDS_ERR_LETTERTAKEN    "Not done: that drive letter or path is already in use"
+    IDS_ERR_LABELLONG      "Not done: the label is too long (FAT and exFAT: 11 characters, NTFS: 32)"
+    IDS_PATHS_BROWSE       "Choose an empty folder on an NTFS volume"
+    IDS_PATHS_CHANGETITLE  "Change drive letter %s"
+    IDS_FA_NEEDADMIN       "Verify needs administrator rights: nothing was checked, so there is no verdict. Use Requires elevation, or run First Aid again after approving."
+    IDS_ELEV_CANCELLED     "Administrator approval was cancelled or did not succeed, so nothing was changed. An administrator account without a password usually cannot approve."
+    IDS_ELEV_BLANK         "Administrator approval failed: that account could not log on. Accounts without a password cannot approve elevation; use one with a password."
+    IDS_ELEV_FAILED        "Administrator approval failed (0x%08X): %s"
+    IDS_ERR_PARTIALRESTORE "Mounted; some folder paths were not restored (changed, a junction, or no longer empty): add them again with Change Drive Letter and Paths"
+    IDS_ERR_HASLETTER      "Not done: the volume already has a drive letter; use Change to give it another"
+    IDS_CONF_RESTORE       "Restore this image?"
+    IDS_CONF_RESTORE_SUB   "Everything on the target is replaced by %s. Cancelling midway leaves the target unusable. This cannot be undone."
+    IDS_CONF_BTN_RESTORE   "Restore image"
+    IDS_ELEV_WAITING       "Waiting for the elevated Disk Utility window…"
+    IDS_BUS_BASE + 0      "Unknown"
+    IDS_BUS_BASE + 1      "SCSI"
+    IDS_BUS_BASE + 2      "ATAPI"
+    IDS_BUS_BASE + 3      "ATA"
+    IDS_BUS_BASE + 4      "IEEE 1394"
+    IDS_BUS_BASE + 5      "SSA"
+    IDS_BUS_BASE + 6      "Fibre Channel"
+    IDS_BUS_BASE + 7      "USB"
+    IDS_BUS_BASE + 8      "RAID"
+    IDS_BUS_BASE + 9      "iSCSI"
+    IDS_BUS_BASE + 10     "SAS"
+    IDS_BUS_BASE + 11     "SATA"
+    IDS_BUS_BASE + 12     "SD"
+    IDS_BUS_BASE + 13     "MMC"
+    IDS_BUS_BASE + 14     "Virtual"
+    IDS_BUS_BASE + 15     "Virtual (file)"
+    IDS_BUS_BASE + 16     "Storage Spaces"
+    IDS_BUS_BASE + 17     "NVMe"
+    IDS_BUS_BASE + 18     "SCM"
+    IDS_BUS_BASE + 19     "UFS"
+    IDS_BUS_BASE + 20     "NVMe-oF"
+END
+
+IDD_LABEL DIALOGEX 0, 0, 230, 62
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Change label"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&Label (up to 32 characters):", -1, 8, 8, 214, 9
+    EDITTEXT        IDC_VALUE, 8, 20, 214, 13, ES_AUTOHSCROLL
+    DEFPUSHBUTTON   "OK", IDOK, 118, 40, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 172, 40, 50, 14
+END
+
+IDD_CONFIRM DIALOGEX 0, 0, 320, 196
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Disk Utility"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "", IDC_CTITLE, 10, 8, 300, 14
+    LTEXT           "", IDC_CSUB, 10, 24, 300, 18
+    LTEXT           "", IDC_CDEVICE, 10, 46, 300, 10
+    CONTROL         "", IDC_CMAP, "Static", SS_OWNERDRAW, 10, 60, 300, 26
+    LTEXT           "", IDC_CLOST, 10, 92, 300, 20
+    LTEXT           "", IDC_CPROMPT, 10, 116, 300, 10
+    EDITTEXT        IDC_VALUE, 10, 128, 300, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "Cancel", IDCANCEL, 204, 172, 50, 14
+    PUSHBUTTON      "", IDOK, 260, 172, 50, 14, WS_DISABLED
+END
+
+IDD_FIRSTAID DIALOGEX 0, 0, 340, 230
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "First Aid"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "", IDC_CTITLE, 10, 8, 320, 14
+    LTEXT           "Verify  >  Review  >  Repair", -1, 10, 24, 320, 10
+    LTEXT           "", IDC_CSUB, 10, 38, 320, 18
+    LTEXT           "", IDC_CDEVICE, 10, 58, 320, 10
+    EDITTEXT        IDC_VALUE, 10, 72, 320, 96, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL
+    LTEXT           "", IDC_CLOST, 10, 172, 320, 18
+    LTEXT           "", IDC_CPROMPT, 10, 192, 320, 10
+    PUSHBUTTON      "Repair", IDOK, 224, 208, 50, 14, WS_DISABLED
+    DEFPUSHBUTTON   "Close", IDCANCEL, 280, 208, 50, 14
+END
+
+IDD_ERASE DIALOGEX 0, 0, 240, 110
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Erase disk"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&Partition table:", -1, 8, 10, 74, 9
+    COMBOBOX        IDC_SCHEME, 84, 8, 148, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&File system:", IDC_CSUB, 8, 30, 74, 9
+    COMBOBOX        IDC_FS, 84, 28, 148, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&Label:", IDC_CDEVICE, 8, 50, 74, 9
+    EDITTEXT        IDC_LABEL, 84, 48, 148, 13, ES_AUTOHSCROLL
+    DEFPUSHBUTTON   "OK", IDOK, 128, 86, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 182, 86, 50, 14
+END
+
+IDD_NEWVOL DIALOGEX 0, 0, 240, 130
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "New volume"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&Size (MB):", -1, 8, 10, 70, 9
+    EDITTEXT        IDC_VOLSIZE, 84, 8, 70, 13, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "", IDC_SIZEMAX, 160, 10, 72, 9
+    LTEXT           "&File system:", -1, 8, 30, 70, 9
+    COMBOBOX        IDC_FS, 84, 28, 70, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&Label:", -1, 8, 50, 70, 9
+    EDITTEXT        IDC_LABEL, 84, 48, 148, 13, ES_AUTOHSCROLL
+    LTEXT           "&Drive letter:", -1, 8, 70, 70, 9
+    COMBOBOX        IDC_LETTER, 84, 68, 70, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK", IDOK, 128, 106, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 182, 106, 50, 14
+END
+
+IDD_FORMAT DIALOGEX 0, 0, 240, 104
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Format"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&File system:", -1, 8, 10, 70, 9
+    COMBOBOX        IDC_FS, 84, 8, 70, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT           "&Label:", -1, 8, 30, 70, 9
+    EDITTEXT        IDC_LABEL, 84, 28, 148, 13, ES_AUTOHSCROLL
+    AUTOCHECKBOX    "&Quick format", IDC_QUICK, 84, 48, 148, 10
+    DEFPUSHBUTTON   "OK", IDOK, 128, 80, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 182, 80, 50, 14
+END
+
+IDD_LETTER DIALOGEX 0, 0, 230, 62
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Drive letter"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "&Drive letter:", -1, 8, 8, 214, 9
+    COMBOBOX        IDC_VALUE, 8, 20, 60, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "OK", IDOK, 118, 40, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 172, 40, 50, 14
+END
+
+IDD_PATHS DIALOGEX 0, 0, 250, 120
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Change Drive Letter and Paths"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    LTEXT           "Allow access to this volume by using the following drive letter and paths:", -1, 8, 8, 234, 18
+    LISTBOX         IDC_PATHLIST, 8, 28, 234, 50, LBS_NOTIFY | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    PUSHBUTTON      "&Add...", IDC_PADD, 8, 84, 54, 14
+    PUSHBUTTON      "&Change...", IDC_PCHANGE, 66, 84, 54, 14
+    PUSHBUTTON      "&Remove", IDC_PREMOVE, 124, 84, 54, 14
+    PUSHBUTTON      "Close", IDCANCEL, 188, 102, 54, 14
+END
+
+IDD_ADDPATH DIALOGEX 0, 0, 250, 92
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Add drive letter or path"
+FONT 9, "MS Shell Dlg 2"
+BEGIN
+    AUTORADIOBUTTON "Assign the following &drive letter:", IDC_RLETTER, 8, 10, 150, 10, WS_GROUP | WS_TABSTOP
+    COMBOBOX        IDC_LETTER, 168, 8, 40, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTORADIOBUTTON "&Mount in the following empty NTFS folder:", IDC_RFOLDER, 8, 28, 200, 10
+    EDITTEXT        IDC_FOLDER, 20, 42, 168, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "B&rowse...", IDC_BROWSE, 192, 41, 50, 14
+    DEFPUSHBUTTON   "OK", IDOK, 138, 72, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 192, 72, 50, 14
+END

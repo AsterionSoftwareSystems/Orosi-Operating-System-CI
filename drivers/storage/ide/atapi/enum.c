@@ -106,9 +106,6 @@ AtaPdoFillIdentificationStrings(
 {
     PIDENTIFY_DEVICE_DATA IdentifyData = &DevExt->IdentifyDeviceData;
     PCHAR End;
-    ULONG i;
-    NTSTATUS Status;
-    size_t Remaining;
 
     PAGED_CODE();
 
@@ -157,20 +154,15 @@ AtaPdoFillIdentificationStrings(
         AtaTrimIdString(DevExt->RevisionNumber, End);
     }
 
-    End = DevExt->SerialNumber;
-    Remaining = sizeof(DevExt->SerialNumber);
-
-    /* Format the serial number */
-    for (i = 0; i < sizeof(IdentifyData->SerialNumber); ++i)
+    /* Byte-swapped ATA string without the trailing padding, as Windows reports it */
+    AtaCopyIdStringUnsafe((PUCHAR)DevExt->SerialNumber,
+                          IdentifyData->SerialNumber,
+                          sizeof(IdentifyData->SerialNumber));
+    End = &DevExt->SerialNumber[sizeof(IdentifyData->SerialNumber)];
+    *End = ANSI_NULL;
+    while (End > DevExt->SerialNumber && (End[-1] == ' ' || End[-1] == ANSI_NULL))
     {
-        Status = RtlStringCchPrintfExA(End,
-                                       Remaining,
-                                       &End,
-                                       &Remaining,
-                                       0,
-                                       "%2x",
-                                       IdentifyData->SerialNumber[i]);
-        ASSERT(NT_SUCCESS(Status));
+        *--End = ANSI_NULL;
     }
 
     INFO("FriendlyName: '%s'\n", DevExt->FriendlyName);
@@ -250,8 +242,19 @@ AtaDeviceSetAddressingMode(
     DevExt->Device.TotalSectors = TotalSectors;
 
     DevExt->Device.SectorSize = AtaDevBytesPerLogicalSector(IdentifyData);
-    ASSERT(DevExt->Device.SectorSize >= ATA_MIN_SECTOR_SIZE);
-    DevExt->Device.SectorSize = max(DevExt->Device.SectorSize, ATA_MIN_SECTOR_SIZE);
+
+    /* NT drives logical sectors of 512 to 4096 bytes, powers of two; anything else is not a usable IDENTIFY answer */
+    if ((DevExt->Device.SectorSize < ATA_MIN_SECTOR_SIZE) ||
+        (DevExt->Device.SectorSize > ATA_MAX_SECTOR_SIZE) ||
+        (DevExt->Device.SectorSize & (DevExt->Device.SectorSize - 1)))
+    {
+        ERR("Unsupported logical sector size %lu reported by IDENTIFY, no usable media\n",
+            DevExt->Device.SectorSize);
+
+        /* The device's LBAs are in its own blocks: keep it for pass-through, without media (as for an unknown geometry) */
+        DevExt->Device.SectorSize = ATA_MIN_SECTOR_SIZE;
+        DevExt->Device.TotalSectors = 1;
+    }
 
     INFO("Total sectors %I64u of size %lu, CHS %u:%u:%u\n",
          DevExt->Device.TotalSectors,

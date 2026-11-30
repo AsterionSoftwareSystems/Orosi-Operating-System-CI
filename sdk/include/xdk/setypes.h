@@ -1221,6 +1221,7 @@ typedef enum _TOKEN_INFORMATION_CLASS {
   TokenIsLessPrivilegedAppContainer,
   TokenIsSandboxed,
   TokenOriginatingProcessTrustLevel,
+  TokenOrosiElevatedLogon,
   MaxTokenInfoClass
 } TOKEN_INFORMATION_CLASS, *PTOKEN_INFORMATION_CLASS;
 

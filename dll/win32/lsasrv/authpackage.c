@@ -1852,9 +1852,9 @@ LsapTokenIsElevated(
     return NT_SUCCESS(Status) && Elevation.TokenIsElevated != 0;
 }
 
-/* The privileges that elevate an account on their own; the kernel keeps the same list
- * (SepIsElevatingPrivilege). Windows counts them only for a logon that is split, so
- * the LSA, which reads the policy, decides where they apply. */
+/* The privileges that elevate an account on their own. Windows counts them for a logon
+ * that is split and for a service logon, not for an unsplit interactive, batch or network
+ * one; the LSA, which knows the type and the policy, decides and marks the token. */
 static
 BOOLEAN
 LsapHoldsElevatingPrivilege(
@@ -1885,6 +1885,17 @@ LsapHoldsElevatingPrivilege(
         }
     }
     return FALSE;
+}
+
+/* What TokenElevation reports besides the administrator-class groups: the LSA's verdict */
+static
+NTSTATUS
+LsapMarkElevatedLogon(
+    _In_ HANDLE TokenHandle)
+{
+    ULONG ElevatedLogon = 1;
+
+    return NtSetInformationToken(TokenHandle, TokenOrosiElevatedLogon, &ElevatedLogon, sizeof(ElevatedLogon));
 }
 
 /* An elevated account runs at High, as Windows labels it: raise the token already
@@ -2102,6 +2113,14 @@ LsapCreateLinkedTokens(
     if (!NT_SUCCESS(Status))
     {
         ERR("NtCreateToken(elevated) failed (Status 0x%08lx)\n", Status);
+        goto done;
+    }
+
+    /* a pair exists only for a logon judged elevated: the full half reports it */
+    Status = LsapMarkElevatedLogon(ElevatedToken);
+    if (!NT_SUCCESS(Status))
+    {
+        ERR("Marking the elevated half failed (Status 0x%08lx)\n", Status);
         goto done;
     }
 
@@ -2442,15 +2461,27 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         goto done;
     }
 
-    /* An administrator-class group elevates the logon whatever the policy says; a privilege
-       alone only when the logon is split for it, as Windows leaves a privilege holder at
-       Medium with the policy off. The kernel answers for the groups here (no pair exists
-       yet, so TokenElevation is the group half); the LSA adds the privilege half. */
+    /* An administrator-class group elevates the logon whatever the policy says. A privilege
+       alone elevates a logon that is split for it and a service logon (Windows answers 1 for
+       a service account holding only SeImpersonate, at both policies), not an unsplit
+       interactive, batch or network logon, which Windows leaves at Medium. The kernel
+       answers for the groups here (nothing is marked yet, so TokenElevation is the group
+       half); the LSA adds the privilege half and marks the token with its verdict. */
     if (TokenInformationType == LsaTokenInformationV1)
     {
         SplitLogon = LsapIsSplitLogon(LogonType, TokenInfo1);
         Elevated = LsapTokenIsElevated(TokenHandle) ||
-                   (SplitLogon && LsapHoldsElevatingPrivilege(TokenInfo1->Privileges));
+                   ((SplitLogon || LogonType == Service) &&
+                    LsapHoldsElevatingPrivilege(TokenInfo1->Privileges));
+        if (Elevated)
+        {
+            Status = LsapMarkElevatedLogon(TokenHandle);
+            if (!NT_SUCCESS(Status))
+            {
+                ERR("Marking the logon elevated failed (Status 0x%08lx)\n", Status);
+                goto done;
+            }
+        }
     }
 
     /* An account elevated by something other than Administrators got the Medium label

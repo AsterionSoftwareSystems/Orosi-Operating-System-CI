@@ -1017,33 +1017,6 @@ SepIsLuaPrivilege(
     }
 }
 
-/* The privileges that make an account elevated on their own, the ones a LUA token loses;
-   lsasrv keeps the same list, since the policy gate on this half lives there. */
-static
-BOOLEAN
-SepIsElevatingPrivilege(
-    _In_ PLUID Luid)
-{
-    if (Luid->HighPart != 0)
-        return FALSE;
-
-    switch (Luid->LowPart)
-    {
-        case SE_CREATE_TOKEN_PRIVILEGE:
-        case SE_TCB_PRIVILEGE:
-        case SE_TAKE_OWNERSHIP_PRIVILEGE:
-        case SE_BACKUP_PRIVILEGE:
-        case SE_RESTORE_PRIVILEGE:
-        case SE_DEBUG_PRIVILEGE:
-        case SE_IMPERSONATE_PRIVILEGE:
-        case SE_RELABEL_PRIVILEGE:
-        case SE_LOAD_DRIVER_PRIVILEGE:
-            return TRUE;
-        default:
-            return FALSE;
-    }
-}
-
 /**
  * @brief
  * Whether a token holds an enabled administrator-class group. This half of
@@ -1071,34 +1044,6 @@ SepTokenHasAdminClassGroup(
         if (!(Attributes & SE_GROUP_ENABLED) || (Attributes & SE_GROUP_USE_FOR_DENY_ONLY))
             continue;
         Elevated = SepIsAdminClassSid(Token->UserAndGroups[i].Sid);
-    }
-
-    SepReleaseTokenLock(Token);
-    return Elevated;
-}
-
-/**
- * @brief
- * Whether a token holds an elevating privilege. Windows counts this half only
- * for a logon that was split for it: with the policy off such an account stays
- * unelevated at Medium, so TokenElevation combines it with the pair the split
- * leaves behind.
- */
-BOOLEAN
-NTAPI
-SepTokenHoldsElevatingPrivilege(
-    _In_ PTOKEN Token)
-{
-    BOOLEAN Elevated = FALSE;
-    ULONG i;
-
-    PAGED_CODE();
-
-    SepAcquireTokenLockShared(Token);
-
-    for (i = 0; i < Token->PrivilegeCount && !Elevated; i++)
-    {
-        Elevated = SepIsElevatingPrivilege(&Token->Privileges[i].Luid);
     }
 
     SepReleaseTokenLock(Token);

@@ -229,6 +229,8 @@ static const INFORMATION_CLASS_INFO SeTokenInformationClass[] = {
     IQS_SAME(ULONG, ULONG, ICIF_QUERY),
     /* TokenOriginatingProcessTrustLevel */
     IQS_NONE,
+    /* TokenOrosiElevatedLogon */
+    IQS_SAME(ULONG, ULONG, ICIF_SET),
 };
 
 /* PRIVATE FUNCTIONS **********************************************************/
@@ -1648,13 +1650,13 @@ NtQueryInformationToken(
                         break;
                     case TokenElevation:
                         /* 0 for the filtered half of a pair; otherwise an administrator-class
-                           group elevates always, a privilege only a logon split for it, as
-                           Windows answers with the policy on and off */
+                           group elevates always, and the LSA marks the logons it judged elevated
+                           by a privilege, per logon type and policy, as Windows answers */
                         if (Token->TokenFlags & TOKEN_LUA)
                             Value = 0;
                         else
                             Value = SepTokenHasAdminClassGroup(Token) ||
-                                    (SepTokenHoldsElevatingPrivilege(Token) && SepRmLogonSessionHasFullToken(Token));
+                                    !!(Token->TokenFlags & TOKEN_ELEVATED_LOGON);
                         break;
                     case TokenVirtualizationAllowed:
                         Value = !!(Token->TokenFlags & TOKEN_VIRTUALIZE_ALLOWED);
@@ -2344,6 +2346,39 @@ NtSetInformationToken(
                 /* Unlock the token */
                 SepReleaseTokenLock(Token);
 
+                break;
+            }
+
+            case TokenOrosiElevatedLogon:
+            {
+                ULONG ElevatedLogon = 0;
+
+                _SEH2_TRY
+                {
+                    /* Buffer size was already verified, no need to check here again */
+                    ElevatedLogon = *(PULONG)TokenInformation;
+                }
+                _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+                {
+                    Status = _SEH2_GetExceptionCode();
+                    _SEH2_YIELD(goto Cleanup);
+                }
+                _SEH2_END;
+
+                /* Only the logon authority says what a logon holds */
+                if (!SeSinglePrivilegeCheck(SeTcbPrivilege, PreviousMode))
+                {
+                    Status = STATUS_PRIVILEGE_NOT_HELD;
+                    break;
+                }
+
+                SepAcquireTokenLockExclusive(Token);
+                if (ElevatedLogon)
+                    Token->TokenFlags |= TOKEN_ELEVATED_LOGON;
+                else
+                    Token->TokenFlags &= ~TOKEN_ELEVATED_LOGON;
+                ExAllocateLocallyUniqueId(&Token->ModifiedId);
+                SepReleaseTokenLock(Token);
                 break;
             }
 

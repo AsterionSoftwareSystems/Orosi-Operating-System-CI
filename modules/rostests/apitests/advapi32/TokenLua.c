@@ -382,6 +382,35 @@ TestElevationByContent(void)
     if (SetAccountPrivilege(ELEV_TEST_USER, L"SeBackupPrivilege", TRUE))
     {
         CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeBackupPrivilege holder", FALSE);
+
+        /* a service logon of the same account is never split and answers elevation 1 at both
+           policies, as Windows does for a service account holding one such privilege */
+        if (SetAccountPrivilege(ELEV_TEST_USER, L"SeServiceLogonRight", TRUE))
+        {
+            HANDLE Service = NULL;
+            DWORD SvcType = 0, SvcValue = 0;
+
+            if (LogonUserW(ELEV_TEST_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_SERVICE, LOGON32_PROVIDER_DEFAULT, &Service))
+            {
+                ok(GetTokenDword(Service, TokenElevationType, &SvcType) && SvcType == TokenElevationTypeDefault,
+                   "SeBackupPrivilege holder, service logon: type %lu, expected Default\n", SvcType);
+                ok(GetTokenDword(Service, TokenElevation, &SvcValue) && SvcValue == 1,
+                   "SeBackupPrivilege holder, service logon: elevation %lu, Windows says 1\n", SvcValue);
+                trace("SeBackupPrivilege holder, service logon (EnableLUA=%lu): integrity 0x%lx\n",
+                      ReadEnableLua(), GetIntegrityRid(Service));
+                CloseHandle(Service);
+            }
+            else
+            {
+                skip("Service logon of the test user failed: %lu\n", GetLastError());
+            }
+            SetAccountPrivilege(ELEV_TEST_USER, L"SeServiceLogonRight", FALSE);
+        }
+        else
+        {
+            skip("Cannot grant SeServiceLogonRight to the user\n");
+        }
+
         SetAccountPrivilege(ELEV_TEST_USER, L"SeBackupPrivilege", FALSE);
     }
     else

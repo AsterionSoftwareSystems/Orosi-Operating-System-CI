@@ -857,6 +857,24 @@ TestWriterRules(const TIL_ENTRY *Probe)
     Bad.Roles = TIL_ROLE_COM_AUTO_APPROVE;
     dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
     ok(dwError == ERROR_INVALID_PARAMETER, "COM approval without classes: %lu\n", dwError);
+    Bad.Clsids = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}\0";
+    Bad.Audit = NULL;
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "COM approval without an audit: %lu\n", dwError);
+
+    /* The built-in denylist holds with an audit and whatever the hash */
+    Bad.Audit = L"uac/til-audit/probe.md";
+    Bad.Clsids = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}\0{3e5fc7f9-9a51-4367-9063-a120244fbec7}\0";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "COM approval of CMSTPLUA: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Path = L"%SystemRoot%\\System32\\cmstp.exe";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "autoElevate of cmstp.exe: %lu\n", dwError);
+    Bad.Path = L"%SystemRoot%\\System32\\cmd.exe";
+    Bad.Roles = TIL_ROLE_UI_ACCESS;
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "uiAccess of cmd.exe: %lu\n", dwError);
 
     /* Servicing's snapshot: absent is told apart from present, and a snapshot writes back as it was */
     {

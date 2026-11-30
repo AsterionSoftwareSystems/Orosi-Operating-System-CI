@@ -326,9 +326,9 @@ CheckElevatedLogon(PCWSTR UserName, PCWSTR Password, PCSTR What)
 }
 
 /* TokenElevation, the integrity level and the split follow one predicate, what the token holds:
-   a member of Backup Operators alone, or a holder of SeBackupPrivilege alone, is elevated and
-   runs at High (split under EnableLUA=1); a plain user is neither; the LUA copy of any of them
-   is not elevated. Needs the right to create a local user. */
+   a member of Backup Operators alone, or a holder of SeBackupPrivilege or SeLoadDriverPrivilege
+   alone, is elevated and runs at High (split under EnableLUA=1); a plain user is neither; the LUA
+   copy of any of them is not elevated. Needs the right to create a local user. */
 static
 void
 TestElevationByContent(void)
@@ -374,6 +374,18 @@ TestElevationByContent(void)
     else
     {
         skip("Cannot grant SeBackupPrivilege to the user\n");
+    }
+
+    /* the same account holding SeLoadDriverPrivilege alone: elevated by the privilege, as Windows
+       splits such a user */
+    if (SetAccountPrivilege(ELEV_TEST_USER, L"SeLoadDriverPrivilege", TRUE))
+    {
+        CheckElevatedLogon(ELEV_TEST_USER, ELEV_TEST_PASSWORD, "SeLoadDriverPrivilege holder");
+        SetAccountPrivilege(ELEV_TEST_USER, L"SeLoadDriverPrivilege", FALSE);
+    }
+    else
+    {
+        skip("Cannot grant SeLoadDriverPrivilege to the user\n");
     }
 
     /* the same account in Backup Operators: elevated by the group */

@@ -1036,6 +1036,7 @@ SepIsElevatingPrivilege(
         case SE_DEBUG_PRIVILEGE:
         case SE_IMPERSONATE_PRIVILEGE:
         case SE_RELABEL_PRIVILEGE:
+        case SE_LOAD_DRIVER_PRIVILEGE:
             return TRUE;
         default:
             return FALSE;

@@ -826,7 +826,8 @@ TestOwnership(const TIL_ENTRY *Probe)
     Entry = *Probe;
     Entry.Package = L"ln.owner.b";
     Entry.Roles = TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_COM_AUTO_APPROVE;
-    Entry.Clsids = L"{3E5FC7F9-9A51-4367-9063-A120244FBEC7}\0";
+    Entry.Clsids = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}\0";
+    Entry.Audit = L"uac/til-audit/test.md";
     dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
     ok(dwError == ERROR_ALREADY_EXISTS, "Taking over a setup entry with another role: %lu\n", dwError);
     Entry = *Probe;
@@ -836,6 +837,76 @@ TestOwnership(const TIL_ENTRY *Probe)
     ok(TilReadEntry(L"lnt-owner-test", &Owned) == ERROR_SUCCESS && Owned.Present && !wcscmp(Owned.Package, L"ln.owner.b"),
        "The updating package does not own the entry it took over\n");
     TilRemoveEntry(L"lnt-owner-test", L"ln.owner.b");
+}
+
+/* COM auto-approval is per class: the server entry only makes the image eligible */
+static
+void
+TestComApproval(const TIL_ENTRY *Probe)
+{
+    static const WCHAR Clsid[] = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}";
+    static const WCHAR Cmstplua[] = L"{3E5FC7F9-9A51-4367-9063-A120244FBEC7}";
+    TIL_COM_APPROVAL Approval = { L"lnt-com-server", L"uac/til-audit/probe-com.md", NULL };
+    WCHAR Source[MAX_PATH];
+    TIL_ENTRY Server;
+    HANDLE hServer;
+    BOOL Approved = TRUE, Listed = TRUE;
+    DWORD dwError;
+
+    Server = *Probe;
+    Server.Roles = TIL_ROLE_COM_AUTO_APPROVE;
+    Server.Audit = L"uac/til-audit/probe.md";
+    Server.Clsids = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}\0";
+    Server.Package = NULL;
+    dwError = TilWriteEntry(L"lnt-com-server", &Server);
+    ok(dwError == ERROR_SUCCESS, "Writing the COM server entry failed: %lu\n", dwError);
+    if (dwError != ERROR_SUCCESS || !ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)))
+        return;
+
+    dwError = TilWriteComApproval(Cmstplua, &Approval);
+    ok(dwError == ERROR_ACCESS_DENIED, "Approving CMSTPLUA: %lu\n", dwError);
+    dwError = TilWriteComApproval(L"{11111111-2222-3333-4444-555555555555}", &Approval);
+    ok(dwError == ERROR_ACCESS_DENIED, "Approving a class the server entry does not host: %lu\n", dwError);
+    Approval.Audit = NULL;
+    dwError = TilWriteComApproval(Clsid, &Approval);
+    ok(dwError == ERROR_INVALID_PARAMETER, "Approving a class without an audit: %lu\n", dwError);
+    Approval.Audit = L"uac/til-audit/probe-com.md";
+    Approval.Component = ELEV_AUTO_ENTRY;
+    dwError = TilWriteComApproval(Clsid, &Approval);
+    ok(dwError == ERROR_ACCESS_DENIED, "Approving through an entry without the COM role: %lu\n", dwError);
+    Approval.Component = L"lnt-com-server";
+    Approval.Package = L"ln.owner.b";
+    dwError = TilWriteComApproval(Clsid, &Approval);
+    ok(dwError == ERROR_ACCESS_DENIED, "A package approving a class of a setup server entry: %lu\n", dwError);
+    Approval.Package = NULL;
+    dwError = TilWriteComApproval(Clsid, &Approval);
+    ok(dwError == ERROR_SUCCESS, "Approving the class failed: %lu\n", dwError);
+
+    hServer = CreateFileW(Source, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(hServer != INVALID_HANDLE_VALUE, "Cannot open the server image: %lu\n", GetLastError());
+    if (hServer != INVALID_HANDLE_VALUE)
+    {
+        dwError = TilCheckImage(hServer, Source, L"probe", TIL_ROLE_COM_AUTO_APPROVE, &Listed);
+        ok(dwError == ERROR_INVALID_PARAMETER && !Listed, "The image role alone approved a class: %lu, %d\n", dwError, Listed);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && Approved, "The approved class: %lu, %d\n", dwError, Approved);
+        dwError = TilCheckComApproval(Cmstplua, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "CMSTPLUA: %lu, %d\n", dwError, Approved);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"other", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "The approved class with unlisted arguments: %lu, %d\n", dwError, Approved);
+    }
+
+    dwError = TilRemoveComApproval(Clsid, L"ln.owner.b");
+    ok(dwError == ERROR_ACCESS_DENIED, "A package removing a setup approval: %lu\n", dwError);
+    dwError = TilRemoveComApproval(Clsid, NULL);
+    ok(dwError == ERROR_SUCCESS, "Removing the approval failed: %lu\n", dwError);
+    if (hServer != INVALID_HANDLE_VALUE)
+    {
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "The removed approval: %lu, %d\n", dwError, Approved);
+        CloseHandle(hServer);
+    }
+    TilRemoveEntry(L"lnt-com-server", NULL);
 }
 
 /* What the writer refuses: "any" arguments without an audit, a COM approval without its classes,
@@ -875,6 +946,8 @@ TestWriterRules(const TIL_ENTRY *Probe)
     Bad.Roles = TIL_ROLE_UI_ACCESS;
     dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
     ok(dwError == ERROR_ACCESS_DENIED, "uiAccess of cmd.exe: %lu\n", dwError);
+
+    TestComApproval(Probe);
 
     /* Servicing's snapshot: absent is told apart from present, and a snapshot writes back as it was */
     {

@@ -11,6 +11,24 @@
 
 /* GLOBALS ********************************************************************/
 
+/* Must not be paged */
+static
+DECLSPEC_NOINLINE_FROM_PAGED
+BOOLEAN
+AtaPdoIsDeviceGone(
+    _In_ PATAPORT_DEVICE_EXTENSION DevExt)
+{
+    PATAPORT_CHANNEL_EXTENSION ChanExt = DevExt->Common.FdoExt;
+    KIRQL OldLevel;
+    BOOLEAN Gone;
+
+    KeAcquireSpinLock(&ChanExt->PdoListLock, &OldLevel);
+    Gone = DevExt->RemovalPending || DevExt->ReportedMissing;
+    KeReleaseSpinLock(&ChanExt->PdoListLock, OldLevel);
+
+    return Gone;
+}
+
 static
 CODE_SEG("PAGE")
 NTSTATUS
@@ -20,7 +38,7 @@ AtaPdoStartDevice(
 {
     PAGED_CODE();
 
-    if (!(DevExt->Device.DeviceFlags & DEVICE_PNP_STARTED))
+    if (!DevExt->PnpStarted)
     {
         PATAPORT_PORT_DATA PortData = DevExt->Device.PortData;
 
@@ -53,10 +71,15 @@ AtaPdoStartDevice(
                               FALSE,
                               NULL);
 
-        DevExt->Device.DeviceFlags |= DEVICE_PNP_STARTED;
+        DevExt->PnpStarted = TRUE;
     }
 
-    AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP);
+    /* The port worker also freezes with FROZEN_REMOVED a device that vanished from the bus */
+    if (AtaPdoIsDeviceGone(DevExt))
+        AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP | QUEUE_FLAG_FROZEN_PNP_REMOVED);
+    else
+        AtaReqThawQueue(DevExt,
+                        QUEUE_FLAG_FROZEN_PNP | QUEUE_FLAG_FROZEN_PNP_REMOVED | QUEUE_FLAG_FROZEN_REMOVED);
     return STATUS_SUCCESS;
 }
 
@@ -89,7 +112,8 @@ AtaPdoRemoveDevice(
 
     PAGED_CODE();
 
-    AtaReqFreezeQueue(DevExt, QUEUE_FLAG_FROZEN_REMOVED);
+    /* Not FROZEN_REMOVED: the port worker would take a present device for a vanished one */
+    AtaReqFreezeQueue(DevExt, QUEUE_FLAG_FROZEN_PNP_REMOVED);
     AtaReqFlushDeviceQueue(&DevExt->Device);
     AtaPdoWmiRegistration(DevExt, FALSE);
 
@@ -100,6 +124,18 @@ AtaPdoRemoveDevice(
         AtaFdoDeviceListInsert(ChanExt, DevExt, FALSE);
         AtaPdoFreeDevice(DevExt);
         WasRemoved = TRUE;
+    }
+    else if (FinalRemove)
+    {
+        PULONG PowerIdleCounter = DevExt->Device.PowerIdleCounter;
+
+        /* The device stays present and its stack can be added again: drop the class driver's
+         * claim and redo the start-time setup on the next start */
+        DevExt->DeviceClaimed = FALSE;
+        DevExt->Device.PowerIdleCounter = NULL;
+        if (PowerIdleCounter)
+            PoRegisterDeviceForIdleDetection(DevExt->Common.Self, 0, 0, PowerDeviceD3);
+        DevExt->PnpStarted = FALSE;
     }
 
     Status = STATUS_SUCCESS;

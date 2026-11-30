@@ -89,7 +89,6 @@ typedef struct _ATAPORT_IO_CONTEXT
 #define DEVICE_IS_SUPER_FLOPPY                   0x00000080
 #define DEVICE_IS_PDO_REMOVABLE                  0x00000100
 #define DEVICE_UNINITIALIZED                     0x00000200
-#define DEVICE_PNP_STARTED                       0x00000400
 #define DEVICE_DESCRIPTOR_SENSE                  0x00000800
 #define DEVICE_PIO_VIA_DMA                       0x00001000
 #define DEVICE_PIO_FOR_LBA48_XFER                0x00002000
@@ -109,6 +108,8 @@ typedef struct _ATAPORT_IO_CONTEXT
 #define QUEUE_FLAG_FROZEN_QUEUE_FREEZE       0x00000010
 #define QUEUE_FLAG_FROZEN_POWER              0x00000020
 #define QUEUE_FLAG_FROZEN_REMOVED            0x00000040
+/* Removed by PnP while still present; unlike FROZEN_REMOVED it does not mean the device vanished */
+#define QUEUE_FLAG_FROZEN_PNP_REMOVED        0x00000080
 #define QUEUE_FLAG_FROZEN_QUEUE_LOCK         0x00080000
 
 #define QUEUE_FLAGS_FROZEN \
@@ -118,6 +119,7 @@ typedef struct _ATAPORT_IO_CONTEXT
      QUEUE_FLAG_FROZEN_QUEUE_FREEZE | \
      QUEUE_FLAG_FROZEN_POWER | \
      QUEUE_FLAG_FROZEN_REMOVED | \
+     QUEUE_FLAG_FROZEN_PNP_REMOVED | \
      QUEUE_FLAG_FROZEN_QUEUE_LOCK)
 
 #define QUEUE_FLAGS_FROZEN_NOT_BYPASS \
@@ -464,6 +466,8 @@ typedef struct _ATAPORT_DEVICE_EXTENSION
     BOOLEAN RemovalPending;
     BOOLEAN NotPresent;
     BOOLEAN DeviceClaimed;
+    /* Set and cleared only by the PnP start and remove paths, which PnP serialises */
+    BOOLEAN PnpStarted;
 
     /** PDO list entry. */
     SINGLE_LIST_ENTRY ListEntry;

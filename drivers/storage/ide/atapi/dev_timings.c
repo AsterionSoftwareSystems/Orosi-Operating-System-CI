@@ -322,7 +322,7 @@ AtaPortSelectTimings(
         Config[i].MinMwDmaCycleTime = DevExt->MinimumMultiWordDmaCycleTime;
         Config[i].IsFixedDisk = !IS_ATAPI(&DevExt->Device);
         Config[i].IoReadySupported = !!DevExt->IdentifyDeviceData.Capabilities.IordySupported;
-        Config[i].IsNewDevice = !(DevExt->Device.DeviceFlags & DEVICE_PNP_STARTED);
+        Config[i].IsNewDevice = !DevExt->PnpStarted;
         Config[i].FriendlyName = DevExt->FriendlyName;
     }
 

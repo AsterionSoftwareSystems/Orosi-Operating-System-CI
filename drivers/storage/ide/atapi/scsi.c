@@ -1127,7 +1127,7 @@ AtaReqDeviceQueueAddSrb(
 {
     PIRP Irp = Srb->OriginalRequest;
 
-    if (Device->QueueFlags & QUEUE_FLAG_FROZEN_REMOVED)
+    if (Device->QueueFlags & (QUEUE_FLAG_FROZEN_REMOVED | QUEUE_FLAG_FROZEN_PNP_REMOVED))
     {
         Srb->SrbStatus = SRB_STATUS_NO_DEVICE;
         return STATUS_NO_SUCH_DEVICE;

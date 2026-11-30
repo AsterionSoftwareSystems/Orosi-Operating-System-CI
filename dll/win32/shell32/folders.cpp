@@ -86,22 +86,85 @@ static void InitIconOverlays(void)
 
 BOOL GetIconOverlay(LPCITEMIDLIST pidl, WCHAR * wTemp, int* pIndex);
 
-/* An .exe whose manifest asks for requireAdministrator gets the shield overlay, as on Windows */
+/* An .exe whose manifest asks for requireAdministrator gets the shield overlay, as on Windows.
+ * The overlay is asked for every painted item, so the answer is cached per path, size and
+ * last-write time, and files that would be recalled from offline storage are not opened. */
+#define SHIELD_CACHE_SIZE 64
+
+typedef struct _SHIELD_CACHE_ENTRY
+{
+    WCHAR Path[MAX_PATH];
+    FILETIME LastWrite;
+    ULONGLONG Size;
+    DWORD Tick;
+    BOOL RequiresAdmin;
+} SHIELD_CACHE_ENTRY;
+
+static SHIELD_CACHE_ENTRY s_ShieldCache[SHIELD_CACHE_SIZE];
+static DWORD s_ShieldTick;
+extern CRITICAL_SECTION SHELL32_ShieldCS;
+static CRITICAL_SECTION_DEBUG s_ShieldCSDebug =
+{
+    0, 0, &SHELL32_ShieldCS,
+    { &s_ShieldCSDebug.ProcessLocksList, &s_ShieldCSDebug.ProcessLocksList },
+      0, 0, { (DWORD_PTR)(__FILE__ ": SHELL32_ShieldCS") }
+};
+CRITICAL_SECTION SHELL32_ShieldCS = { &s_ShieldCSDebug, -1, 0, 0, 0, 0 };
+
+static BOOL ManifestRequiresAdmin(const char *pData, DWORD cb)
+{
+    static const char *Values[] = { "level=\"requireAdministrator\"", "level='requireAdministrator'" };
+
+    for (SIZE_T v = 0; v < _countof(Values); v++)
+    {
+        SIZE_T cch = strlen(Values[v]);
+        for (DWORD i = 0; i + cch <= cb; i++)
+        {
+            if (!memcmp(pData + i, Values[v], cch))
+                return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 static BOOL SHELL32_ExeRequiresAdmin(IShellFolder *psf, PCUITEMID_CHILD pidl)
 {
     STRRET str;
     WCHAR szPath[MAX_PATH];
+    WIN32_FILE_ATTRIBUTE_DATA Info;
+    ULONGLONG Size;
     HMODULE hMod;
     HRSRC hRes;
     BOOL bAdmin = FALSE;
+    UINT i, iSlot = 0;
 
     if (FAILED(psf->GetDisplayNameOf(pidl, SHGDN_FORPARSING, &str)) ||
         FAILED(StrRetToBufW(&str, pidl, szPath, _countof(szPath))) ||
-        _wcsicmp(PathFindExtensionW(szPath), L".exe") != 0)
+        _wcsicmp(PathFindExtensionW(szPath), L".exe") != 0 ||
+        !GetFileAttributesExW(szPath, GetFileExInfoStandard, &Info) ||
+        (Info.dwFileAttributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN |
+                                  FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_DIRECTORY)))
     {
         return FALSE;
     }
+    Size = ((ULONGLONG)Info.nFileSizeHigh << 32) | Info.nFileSizeLow;
 
+    EnterCriticalSection(&SHELL32_ShieldCS);
+    for (i = 0; i < SHIELD_CACHE_SIZE; i++)
+    {
+        SHIELD_CACHE_ENTRY *e = &s_ShieldCache[i];
+        if (e->Path[0] && !_wcsicmp(e->Path, szPath) && e->Size == Size &&
+            !CompareFileTime(&e->LastWrite, &Info.ftLastWriteTime))
+        {
+            e->Tick = ++s_ShieldTick;
+            bAdmin = e->RequiresAdmin;
+            LeaveCriticalSection(&SHELL32_ShieldCS);
+            return bAdmin;
+        }
+    }
+    LeaveCriticalSection(&SHELL32_ShieldCS);
+
+    /* Not cached: read the manifest outside the lock (mapped as data only) */
     hMod = LoadLibraryExW(szPath, NULL, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
     if (!hMod)
         return FALSE;
@@ -111,14 +174,24 @@ static BOOL SHELL32_ExeRequiresAdmin(IShellFolder *psf, PCUITEMID_CHILD pidl)
         DWORD cb = SizeofResource(hMod, hRes);
         HGLOBAL hGlob = LoadResource(hMod, hRes);
         const char *pData = hGlob ? (const char *)LockResource(hGlob) : NULL;
+        /* UTF-8 manifests only; UTF-16 ones are rare and not recognised yet */
         if (pData && cb)
-        {
-            /* The level value is case sensitive; the manifest is UTF-8 in practice */
-            for (DWORD i = 0; i + 20 <= cb && !bAdmin; i++)
-                bAdmin = !memcmp(pData + i, "requireAdministrator", 20);
-        }
+            bAdmin = ManifestRequiresAdmin(pData, cb);
     }
     FreeLibrary(hMod);
+
+    EnterCriticalSection(&SHELL32_ShieldCS);
+    for (i = 1; i < SHIELD_CACHE_SIZE; i++)
+    {
+        if (s_ShieldCache[i].Tick < s_ShieldCache[iSlot].Tick)
+            iSlot = i;
+    }
+    StringCchCopyW(s_ShieldCache[iSlot].Path, MAX_PATH, szPath);
+    s_ShieldCache[iSlot].LastWrite = Info.ftLastWriteTime;
+    s_ShieldCache[iSlot].Size = Size;
+    s_ShieldCache[iSlot].Tick = ++s_ShieldTick;
+    s_ShieldCache[iSlot].RequiresAdmin = bAdmin;
+    LeaveCriticalSection(&SHELL32_ShieldCS);
     return bAdmin;
 }
 

@@ -451,14 +451,13 @@ HBITMAP CDefaultContextMenu::GetShieldBitmap()
         return NULL;
     }
 
-    BITMAPINFOHEADER bih = {
-        .biSize = sizeof(BITMAPINFOHEADER),
-        .biWidth = cx,
-        .biHeight = cy,
-        .biPlanes = 1,
-        .biBitCount = 32,
-        .biCompression = BI_RGB,
-    };
+    BITMAPINFOHEADER bih = {};
+    bih.biSize = sizeof(BITMAPINFOHEADER);
+    bih.biWidth = cx;
+    bih.biHeight = cy;
+    bih.biPlanes = 1;
+    bih.biBitCount = 32;
+    bih.biCompression = BI_RGB;
 
     HBITMAP hbmp = CreateDIBSection(hdcMem, (BITMAPINFO*)&bih, DIB_RGB_COLORS, NULL, NULL, 0);
     if (hbmp)

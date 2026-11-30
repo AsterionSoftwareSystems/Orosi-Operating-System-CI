@@ -11,6 +11,7 @@ list(APPEND SOURCE
     LocalAuth.c
     ServerRestart.c
     ServerIdentity.c
+    ServerPid.c
     TcpListen.c
     testlist.c
     ${CMAKE_CURRENT_BINARY_DIR}/embedded_c.c

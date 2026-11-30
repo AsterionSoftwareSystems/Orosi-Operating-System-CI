@@ -47,6 +47,10 @@ typedef struct _FDO_EXTENSION
     volatile LONG Removed;
     PDEVICE_OBJECT PhysicalDiskDO;
     KEVENT SyncEvent;
+    KSPIN_LOCK AttributesLock;
+    ULONGLONG DiskAttributes;
+    KEVENT AttributesEvent;
+    BOOLEAN AttributesLoaded;
 
     BOOLEAN LayoutValid;
     PDRIVE_LAYOUT_INFORMATION_EX LayoutCache;
@@ -146,6 +150,42 @@ typedef struct _PARTITION_EXTENSION
 } PARTITION_EXTENSION, *PPARTITION_EXTENSION;
 
 #define PARTMGR_HOLD_TIMEOUT_SECONDS 20
+
+NTSTATUS
+PartMgrValidateDiskAttributes(
+    _In_reads_bytes_(Length) const SET_DISK_ATTRIBUTES *Attributes,
+    _In_ ULONG Length);
+
+CODE_SEG("PAGE")
+NTSTATUS
+PartMgrReadDiskAttributes(
+    _In_ PFDO_EXTENSION FdoExtension,
+    _Out_ PULONG Attributes);
+
+CODE_SEG("PAGE")
+NTSTATUS
+PartMgrWriteDiskAttributes(
+    _In_ PFDO_EXTENSION FdoExtension,
+    _In_ ULONG Attributes);
+
+CODE_SEG("PAGE")
+NTSTATUS
+PartMgrSetDiskAttributes(
+    _In_ PFDO_EXTENSION FdoExtension,
+    _In_ PIRP Irp);
+
+FORCEINLINE
+ULONGLONG
+PartMgrGetDiskAttributes(_In_ PFDO_EXTENSION FdoExtension)
+{
+    ULONGLONG Attributes;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&FdoExtension->AttributesLock, &OldIrql);
+    Attributes = FdoExtension->DiskAttributes;
+    KeReleaseSpinLock(&FdoExtension->AttributesLock, OldIrql);
+    return Attributes;
+}
 
 C_ASSERT(FIELD_OFFSET(FDO_EXTENSION, RemoveLock) == FIELD_OFFSET(PARTITION_EXTENSION, RemoveLock));
 C_ASSERT(FIELD_OFFSET(FDO_EXTENSION, Removed) == FIELD_OFFSET(PARTITION_EXTENSION, Removed));

@@ -1,5 +1,6 @@
 
 list(APPEND SOURCE
+    attributes.c
     partition.c
     partmgr.c
     utils.c)

@@ -1257,6 +1257,28 @@ FdoHandleStartDevice(
 {
     PAGED_CODE();
 
+    if (!FdoExtension->AttributesLoaded)
+    {
+        ULONG Attributes;
+        KIRQL OldIrql;
+        NTSTATUS Status = PartMgrReadDiskAttributes(FdoExtension, &Attributes);
+        if (!NT_SUCCESS(Status))
+        {
+            /* One bad registry value must not fail the disk stack */
+            ERR("Cannot load stored disk attributes (0x%lx), using 0\n", Status);
+            Attributes = 0;
+        }
+        if (Attributes & DISK_ATTRIBUTE_OFFLINE)
+        {
+            ERR("Stored OFFLINE attribute is not supported, refusing disk start\n");
+            return STATUS_NOT_SUPPORTED;
+        }
+        KeAcquireSpinLock(&FdoExtension->AttributesLock, &OldIrql);
+        FdoExtension->DiskAttributes = Attributes;
+        KeReleaseSpinLock(&FdoExtension->AttributesLock, OldIrql);
+        FdoExtension->AttributesLoaded = TRUE;
+    }
+
     // Obtain the disk device number.
     // It is not expected to change, thus not in PartMgrRefreshDiskData().
     STORAGE_DEVICE_NUMBER deviceNumber;
@@ -1545,6 +1567,8 @@ PartMgrAddDevice(
     KeInitializeEvent(&deviceExtension->SyncEvent, SynchronizationEvent, TRUE);
     IoInitializeRemoveLock(&deviceExtension->RemoveLock, TAG_PARTMGR, 0, 0);
     KeInitializeSpinLock(&deviceExtension->Perf.Lock);
+    KeInitializeSpinLock(&deviceExtension->AttributesLock);
+    KeInitializeEvent(&deviceExtension->AttributesEvent, SynchronizationEvent, TRUE);
     ExInitializeNPagedLookasideList(&deviceExtension->Perf.ContextLookaside,
                                     NULL,
                                     NULL,
@@ -1565,6 +1589,29 @@ PartMgrAddDevice(
 
 static
 NTSTATUS
+FdoIoctlDiskGetAttributes(
+    _In_ PFDO_EXTENSION FdoExtension,
+    _In_ PIRP Irp)
+{
+    PIO_STACK_LOCATION IoStack = IoGetCurrentIrpStackLocation(Irp);
+    PGET_DISK_ATTRIBUTES Attributes = Irp->AssociatedIrp.SystemBuffer;
+    KIRQL OldIrql;
+
+    Irp->IoStatus.Information = 0;
+    if (IoStack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(*Attributes))
+        return STATUS_BUFFER_TOO_SMALL;
+
+    Attributes->Version = sizeof(*Attributes);
+    Attributes->Reserved1 = 0;
+    KeAcquireSpinLock(&FdoExtension->AttributesLock, &OldIrql);
+    Attributes->Attributes = FdoExtension->DiskAttributes;
+    KeReleaseSpinLock(&FdoExtension->AttributesLock, OldIrql);
+    Irp->IoStatus.Information = sizeof(*Attributes);
+    return STATUS_SUCCESS;
+}
+
+static
+NTSTATUS
 NTAPI
 PartMgrDeviceControl(
     _In_ PDEVICE_OBJECT DeviceObject,
@@ -1580,6 +1627,47 @@ PartMgrDeviceControl(
     INFO("IRP_MJ_DEVICE_CONTROL %p Irp %p IOCTL %x isFdo: %u\n",
         DeviceObject, Irp, ioStack->Parameters.DeviceIoControl.IoControlCode, fdoExtension->IsFDO);
 
+    if (fdoExtension->IsFDO &&
+        ioStack->Parameters.DeviceIoControl.IoControlCode == IOCTL_DISK_SET_DISK_ATTRIBUTES)
+    {
+        if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+            return PartMgrFailIrp(Irp, STATUS_INVALID_DEVICE_STATE);
+        status = PartMgrSetDiskAttributes(fdoExtension, Irp);
+        Irp->IoStatus.Status = status;
+        IoCompleteRequest(Irp, IO_NO_INCREMENT);
+        return status;
+    }
+
+    PFDO_EXTENSION diskExtension = fdoExtension->IsFDO
+        ? fdoExtension : fdoExtension->LowerDevice->DeviceExtension;
+    if (PartMgrGetDiskAttributes(diskExtension) & DISK_ATTRIBUTE_READ_ONLY)
+    {
+        switch (ioStack->Parameters.DeviceIoControl.IoControlCode)
+        {
+            case IOCTL_DISK_IS_WRITABLE:
+            case IOCTL_DISK_SET_PARTITION_INFO:
+            case IOCTL_DISK_SET_PARTITION_INFO_EX:
+            case IOCTL_DISK_SET_DRIVE_LAYOUT:
+            case IOCTL_DISK_SET_DRIVE_LAYOUT_EX:
+            case IOCTL_DISK_CREATE_DISK:
+            case IOCTL_DISK_DELETE_DRIVE_LAYOUT:
+            case IOCTL_DISK_GROW_PARTITION:
+            case IOCTL_DISK_REASSIGN_BLOCKS:
+            case IOCTL_DISK_REASSIGN_BLOCKS_EX:
+                return PartMgrFailIrp(Irp, STATUS_MEDIA_WRITE_PROTECTED);
+            case IOCTL_STORAGE_MANAGE_DATA_SET_ATTRIBUTES:
+                if (ioStack->Parameters.DeviceIoControl.InputBufferLength >=
+                    sizeof(DEVICE_MANAGE_DATA_SET_ATTRIBUTES))
+                {
+                    PDEVICE_MANAGE_DATA_SET_ATTRIBUTES Data = Irp->AssociatedIrp.SystemBuffer;
+                    if (Data->Action != DeviceDsmAction_None &&
+                        !IsDsmActionNonDestructive(Data->Action))
+                        return PartMgrFailIrp(Irp, STATUS_MEDIA_WRITE_PROTECTED);
+                }
+                break;
+        }
+    }
+
     if (KeGetCurrentIrql() > APC_LEVEL)
     {
         return ForwardIrpAndForget(DeviceObject, Irp);
@@ -1592,6 +1680,10 @@ PartMgrDeviceControl(
 
     switch (ioStack->Parameters.DeviceIoControl.IoControlCode)
     {
+        case IOCTL_DISK_GET_DISK_ATTRIBUTES:
+            status = FdoIoctlDiskGetAttributes(fdoExtension, Irp);
+            break;
+
         case IOCTL_DISK_PERFORMANCE:
             status = FdoIoctlDiskPerformance(fdoExtension, Irp);
             break;
@@ -1819,6 +1911,12 @@ PartMgrReadWrite(
 {
     PPARTITION_EXTENSION partExt = DeviceObject->DeviceExtension;
     PIO_STACK_LOCATION ioStack = IoGetCurrentIrpStackLocation(Irp);
+
+    PFDO_EXTENSION diskExtension = partExt->IsFDO
+        ? (PFDO_EXTENSION)partExt : partExt->LowerDevice->DeviceExtension;
+    if (ioStack->MajorFunction == IRP_MJ_WRITE &&
+        (PartMgrGetDiskAttributes(diskExtension) & DISK_ATTRIBUTE_READ_ONLY))
+        return PartMgrFailIrp(Irp, STATUS_MEDIA_WRITE_PROTECTED);
 
     if (!partExt->IsFDO)
     {

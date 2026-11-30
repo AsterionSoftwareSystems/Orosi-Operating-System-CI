@@ -69,6 +69,8 @@ StopRpcServer(VOID)
 #define APPINFO_ELEVATED_PROCESS_ACCESS (SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION)
 #define APPINFO_ALLOWED_CREATION_FLAGS (CREATE_NEW_CONSOLE | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | \
                                      DETACHED_PROCESS | CREATE_DEFAULT_ERROR_MODE | CREATE_BREAKAWAY_FROM_JOB)
+/* The caller does not choose job breakaway for a child it gets without a prompt */
+#define APPINFO_AUTO_APPROVED_CREATION_FLAGS (APPINFO_ALLOWED_CREATION_FLAGS & ~CREATE_BREAKAWAY_FROM_JOB)
 
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
@@ -673,8 +675,9 @@ RAiLaunchAdminProcess(
                               NULL,
                               NULL,
                               FALSE,
-                              (pRequest->dwCreationFlags & APPINFO_ALLOWED_CREATION_FLAGS) | CREATE_UNICODE_ENVIRONMENT |
-                                  (AutoApproved ? CREATE_SUSPENDED : 0),
+                              (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
+                                                                         : APPINFO_ALLOWED_CREATION_FLAGS)) |
+                                  CREATE_UNICODE_ENVIRONMENT | (AutoApproved ? CREATE_SUSPENDED : 0),
                               Environment,
                               CurrentDirectory,
                               &StartupInfo,

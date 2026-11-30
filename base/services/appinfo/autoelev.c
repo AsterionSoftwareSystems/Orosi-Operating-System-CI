@@ -86,7 +86,8 @@ IsAutoApprovedImage(
     if (_wcsicmp(SearchedPath, FinalPath) != 0)
         return FALSE;
 
-    /* Directly in the system directory, which only administrators can write */
+    /* Directly in the system directory, which only administrators can write. The manifest read
+     * and the identity check after creation reopen names; that holds only for such a directory. */
     Length = GetSystemDirectoryW(SystemDir, _countof(SystemDir));
     if (Length == 0 || Length >= _countof(SystemDir) || _wcsnicmp(FinalPath, SystemDir, Length) != 0 ||
         FinalPath[Length] != L'\\' || wcschr(FinalPath + Length + 1, L'\\') != NULL)
@@ -138,8 +139,8 @@ AppendVariable(
     return TRUE;
 }
 
-/* The system variables plus who the user is: nothing the caller can write (its environment,
- * HKCU\Environment) reaches the elevated child. Freed with HeapFree. */
+/* The system variables with a fixed PATH, plus who the user is: nothing the caller can write
+ * (its environment, HKCU\Environment, a directory on PATH) reaches the elevated child. Freed with HeapFree. */
 DWORD
 CreateSanitizedEnvironment(
     _In_ HANDLE hToken,
@@ -170,6 +171,17 @@ CreateSanitizedEnvironment(
     Ok = GetUserProfileDirectoryW(hToken, Profile, &ProfileChars) &&
          GetTokenInformation(hToken, TokenUser, UserBuffer, sizeof(UserBuffer), &Length) &&
          LookupAccountSidW(NULL, ((PTOKEN_USER)UserBuffer)->User.Sid, User, &UserChars, Domain, &DomainChars, &Use);
+    if (Ok)
+    {
+        WCHAR Windows[MAX_PATH], Path[3 * MAX_PATH + 32];
+
+        /* Installers add user-writable directories to the machine PATH; only these stay */
+        Length = GetSystemWindowsDirectoryW(Windows, _countof(Windows));
+        Ok = Length != 0 && Length < _countof(Windows) &&
+             SUCCEEDED(StringCchPrintfW(Path, _countof(Path), L"%ls\\System32;%ls;%ls\\System32\\Wbem",
+                                        Windows, Windows, Windows)) &&
+             AppendVariable(&Block, L"PATH", Path);
+    }
     if (Ok)
     {
         Ok = AppendVariable(&Block, L"USERPROFILE", Profile) &&

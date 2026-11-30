@@ -1797,6 +1797,11 @@ UserPostThreadMessage( PTHREADINFO pti,
         EngSetLastError(ERROR_MESSAGE_SYNC_ONLY );
         return FALSE;
     }
+    if (!IntUipiIsAllowed(gptiCurrent ? gptiCurrent->ppi : NULL, pti->ppi, NULL, Msg))
+    {
+        EngSetLastError(ERROR_ACCESS_DENIED);
+        return FALSE;
+    }
     Message.hwnd = NULL;
     Message.message = Msg;
     Message.wParam = wParam;
@@ -2981,19 +2986,26 @@ IntChangeWindowMessageFilter(HWND hwnd, UINT Msg, DWORD Action)
         return 1;
     }
 
+    if (Filter)
+    {
+        DWORD Status = MSGFLTINFO_NONE;
+
+        if (Filter->allow == (Action == 1))
+            Status = Filter->allow ? MSGFLTINFO_ALREADYALLOWED_FORWND : MSGFLTINFO_ALREADYDISALLOWED_FORWND;
+        Filter->allow = (Action == 1);
+        return 1 | (Status << 8);
+    }
+
+    Filter = ExAllocatePoolWithTag(PagedPool, sizeof(*Filter), USERTAG_MSGFILTER);
     if (!Filter)
     {
-        Filter = ExAllocatePoolWithTag(PagedPool, sizeof(*Filter), USERTAG_MSGFILTER);
-        if (!Filter)
-        {
-            EngSetLastError(ERROR_NOT_ENOUGH_MEMORY);
-            return 0;
-        }
-        Filter->hwnd = hwnd;
-        Filter->message = Msg;
-        InsertTailList(&ppi->MsgFilterList, &Filter->ListEntry);
+        EngSetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
     }
+    Filter->hwnd = hwnd;
+    Filter->message = Msg;
     Filter->allow = (Action == 1);
+    InsertTailList(&ppi->MsgFilterList, &Filter->ListEntry);
     return 1;
 }
 

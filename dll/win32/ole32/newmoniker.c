@@ -321,7 +321,7 @@ static const IMonikerVtbl NewMonikerVtbl =
 };
 
 /* "new:" followed by a CLSID with or without braces; *eaten stops after the CLSID.
- * An empty or unclosed CLSID is MK_E_SYNTAX, any other bad one CO_E_CLASSSTRING, as on Windows */
+ * An empty name or a brace never closed is MK_E_SYNTAX, any other bad CLSID CO_E_CLASSSTRING, as on Windows */
 HRESULT NewMoniker_ParseClsid(const WCHAR *display_name, CLSID *clsid, ULONG *eaten)
 {
     const WCHAR *s = display_name;
@@ -339,9 +339,9 @@ HRESULT NewMoniker_ParseClsid(const WCHAR *display_name, CLSID *clsid, ULONG *ea
         s++;
     for (i = 0; i < 36 && s[i]; i++)
         ;
-    if (braces && (i < 36 || s[36] != '}'))
+    if (braces && !wcschr(s, '}'))
         return MK_E_SYNTAX;
-    if (i < 36)
+    if (i < 36 || (braces && s[36] != '}'))
         return CO_E_CLASSSTRING;
     memcpy(uuid, s, 36 * sizeof(WCHAR));
     uuid[36] = 0;

@@ -77,7 +77,7 @@ static void test_parse(void)
         IMoniker_Release(mk);
 }
 
-/* Windows 11 26100: empty or unclosed is a syntax error, a bad CLSID is CO_E_CLASSSTRING */
+/* Windows 11 26100: empty or never closed is a syntax error, a bad CLSID is CO_E_CLASSSTRING */
 static void test_parse_errors(void)
 {
     static const struct { const WCHAR *name; HRESULT hr; } rows[] =
@@ -85,6 +85,7 @@ static void test_parse_errors(void)
         { L"new:", MK_E_SYNTAX },
         { L"new:{0002E005-0000-0000-C000-000000000046", MK_E_SYNTAX },
         { L"new:garbage", CO_E_CLASSSTRING },
+        { L"new:{abc}", CO_E_CLASSSTRING },
         { L"new:{zzzzzzzz-0000-0000-C000-000000000046}", CO_E_CLASSSTRING },
     };
     IMoniker *mk;

@@ -1963,7 +1963,7 @@ LsapIsSplitLogon(
         return FALSE;
     }
 
-    if (LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 0) == 0)
+    if (LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 1) == 0)
         return FALSE;
 
     /* the system accounts are never split, whatever they hold */

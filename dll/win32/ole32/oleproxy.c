@@ -215,6 +215,8 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID iid,LPVOID *ppv)
         return IClassFactory_QueryInterface(&ObjrefMonikerCF, iid, ppv);
     if (IsEqualCLSID(rclsid, &CLSID_PointerMoniker))
         return IClassFactory_QueryInterface(&PointerMonikerCF, iid, ppv);
+    if (IsEqualCLSID(rclsid, &CLSID_NewMoniker))
+        return NewMoniker_GetClassObject(iid, ppv);
 #ifdef __REACTOS__
     if (IsEqualGUID(rclsid, &CLSID_StdComponentCategoriesMgr))
     {

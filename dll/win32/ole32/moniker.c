@@ -905,7 +905,14 @@ HRESULT WINAPI MkParseDisplayName(LPBC pbc, LPCOLESTR szDisplayName,
     *pchEaten = 0;
     *ppmk = NULL;
 
-    if (!wcsnicmp(szDisplayName, L"clsid:", 6))
+    /* An elevation request never falls back to another kind of moniker */
+    if (!wcsnicmp(szDisplayName, L"Elevation:", 10))
+    {
+        hr = ElevationMoniker_CreateFromDisplayName(szDisplayName, &chEaten, &moniker);
+        if (FAILED(hr))
+            return hr;
+    }
+    else if (!wcsnicmp(szDisplayName, L"clsid:", 6))
     {
         hr = ClassMoniker_CreateFromDisplayName(pbc, szDisplayName, &chEaten, &moniker);
         if (FAILED(hr) && (hr != MK_E_SYNTAX))

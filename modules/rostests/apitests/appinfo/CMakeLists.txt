@@ -15,6 +15,6 @@ add_executable(appinfo_apitest
 
 target_link_libraries(appinfo_apitest wine ${PSEH_LIB})
 set_module_type(appinfo_apitest win32cui)
-add_importlibs(appinfo_apitest advapi32 netapi32 user32 rpcrt4 msvcrt kernel32 ntdll)
+add_importlibs(appinfo_apitest advapi32 netapi32 shell32 user32 rpcrt4 msvcrt kernel32 ntdll)
 add_pch(appinfo_apitest precomp.h "${PCH_SKIP_SOURCE}")
 add_rostests_file(TARGET appinfo_apitest)

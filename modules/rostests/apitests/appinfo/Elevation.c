@@ -10,7 +10,9 @@
 #include <winuser.h>
 #include <lm.h>
 #include <sddl.h>
+#include <shellapi.h>
 #include <appinfo_c.h>
+#include <rpcdcep.h>
 
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
@@ -103,6 +105,63 @@ CallBroker(
         dwError == RPC_S_UNKNOWN_IF)
         dwError = ERROR_SERVICE_NOT_ACTIVE;
     return dwError;
+}
+
+/* Stops the service and waits until it has stopped */
+static
+BOOL
+StopAppInfo(VOID)
+{
+    SC_HANDLE hManager, hService;
+    SERVICE_STATUS_PROCESS Status;
+    SERVICE_STATUS Control;
+    DWORD Size, Waited;
+    BOOL Stopped = FALSE;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return FALSE;
+    hService = OpenServiceW(hManager, L"Appinfo", SERVICE_STOP | SERVICE_QUERY_STATUS);
+    if (hService != NULL)
+    {
+        ControlService(hService, SERVICE_CONTROL_STOP, &Control);
+        for (Waited = 0; Waited <= 10000; Waited += 100)
+        {
+            if (!QueryServiceStatusEx(hService, SC_STATUS_PROCESS_INFO, (LPBYTE)&Status, sizeof(Status), &Size))
+                break;
+            if (Status.dwCurrentState == SERVICE_STOPPED)
+            {
+                Stopped = TRUE;
+                break;
+            }
+            Sleep(100);
+        }
+        CloseServiceHandle(hService);
+    }
+    CloseServiceHandle(hManager);
+    return Stopped;
+}
+
+static
+DWORD
+QueryAppInfoState(VOID)
+{
+    SC_HANDLE hManager, hService;
+    SERVICE_STATUS_PROCESS Status;
+    DWORD Size, State = 0;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return 0;
+    hService = OpenServiceW(hManager, L"Appinfo", SERVICE_QUERY_STATUS);
+    if (hService != NULL)
+    {
+        if (QueryServiceStatusEx(hService, SC_STATUS_PROCESS_INFO, (LPBYTE)&Status, sizeof(Status), &Size))
+            State = Status.dwCurrentState;
+        CloseServiceHandle(hService);
+    }
+    CloseServiceHandle(hManager);
+    return State;
 }
 
 /* Starts the service and waits until it runs */
@@ -225,6 +284,27 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         }
         RevertToSelf();
         return dwError;
+    }
+
+    /* shex: what the shell does for "runas", with the service possibly stopped */
+    if (!strcmp(Mode, "shex"))
+    {
+        SHELLEXECUTEINFOW Info = { sizeof(Info) };
+        WCHAR CmdExe[MAX_PATH];
+
+        StringCchPrintfW(CmdExe, _countof(CmdExe), L"%ls\\cmd.exe", SystemDir);
+        Info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+        Info.lpVerb = L"runas";
+        Info.lpFile = CmdExe;
+        Info.lpParameters = L"/c exit 0";
+        Info.nShow = SW_HIDE;
+        if (!ShellExecuteExW(&Info))
+            return ELEV_CHILD_UNEXPECTED | GetLastError();
+        if (Info.hProcess == NULL)
+            return ELEV_CHILD_UNEXPECTED;
+        WaitForSingleObject(Info.hProcess, 30000);
+        CloseHandle(Info.hProcess);
+        return 0;
     }
 
     /* elev: a variable of ours must not reach the elevated side (cmd's 'set X' exits 1 when X is
@@ -557,6 +637,19 @@ TestPairedCaller(void)
            "Impersonating caller: ret %d, error %lu\n", Ret, ExitCode);
     }
 
+    /* The shell starts the stopped service for a limited caller (no RPC trigger fires yet) */
+    if (StopAppInfo())
+    {
+        Ret = StartChild(Lua2, "shex", NULL, &ExitCode);
+        ok(Ret && ExitCode == 0, "runas with the service stopped: ret %d, 0x%lx\n", Ret, ExitCode);
+        ok(QueryAppInfoState() == SERVICE_RUNNING, "The service was not started on demand\n");
+        StartAppInfo();
+    }
+    else
+    {
+        skip("Cannot stop the Application Information service\n");
+    }
+
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 
     TestOpenPrompt(Lua2);
@@ -567,6 +660,50 @@ Cleanup:
     if (T2) CloseHandle(T2);
     if (T1) CloseHandle(T1);
     NetUserDel(NULL, ELEV_TEST_USER);
+}
+
+/* The secondary logon service no longer has the elevation procedure (number 1) */
+static
+void
+TestSeclogonProcGone(void)
+{
+    static const RPC_CLIENT_INTERFACE Seclogon =
+    {
+        sizeof(RPC_CLIENT_INTERFACE),
+        {{0x12b81e99, 0xf207, 0x4a4c, {0x85, 0xd3, 0x77, 0xb4, 0x2f, 0x76, 0xfd, 0x14}}, {1, 0}},
+        {{0x8a885d04, 0x1ceb, 0x11c9, {0x9f, 0xe8, 0x08, 0x00, 0x2b, 0x10, 0x48, 0x60}}, {2, 0}},
+        NULL, 0, NULL, 0, NULL, 0
+    };
+    RPC_WSTR StringBinding = NULL;
+    RPC_BINDING_HANDLE hBinding = NULL;
+    RPC_MESSAGE Message;
+    RPC_STATUS Status;
+
+    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"seclogon", NULL, &StringBinding) != RPC_S_OK)
+        return;
+    Status = RpcBindingFromStringBindingW(StringBinding, &hBinding);
+    RpcStringFreeW(&StringBinding);
+    if (Status != RPC_S_OK)
+        return;
+
+    ZeroMemory(&Message, sizeof(Message));
+    Message.Handle = hBinding;
+    Message.DataRepresentation = NDR_LOCAL_DATA_REPRESENTATION;
+    Message.RpcInterfaceInformation = (PVOID)&Seclogon;
+    Message.ProcNum = 1;
+    Message.BufferLength = 16;
+    Status = I_RpcGetBuffer(&Message);
+    if (Status == RPC_S_OK)
+    {
+        ZeroMemory(Message.Buffer, 16);
+        Status = I_RpcSendReceive(&Message);
+        I_RpcFreeBuffer(&Message);
+    }
+    if (Status == RPC_S_SERVER_UNAVAILABLE)
+        skip("The secondary logon service is not running\n");
+    else
+        ok(Status == RPC_S_PROCNUM_OUT_OF_RANGE, "seclogon procedure 1 returned %ld\n", Status);
+    RpcBindingFree(&hBinding);
 }
 
 START_TEST(Elevation)
@@ -593,6 +730,8 @@ START_TEST(Elevation)
             MultiByteToWideChar(CP_ACP, 0, Argv[5], -1, Extra, _countof(Extra));
         ExitProcess(RunChild(Argv[3], (HANDLE)(ULONG_PTR)strtoull(Argv[4], NULL, 16), Extra));
     }
+
+    TestSeclogonProcGone();
 
     /* Demand-started: the children below may not start it themselves */
     if (!StartAppInfo())

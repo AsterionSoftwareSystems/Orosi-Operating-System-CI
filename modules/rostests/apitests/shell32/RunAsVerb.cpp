@@ -87,7 +87,14 @@ START_TEST(RunAsVerb)
     ok(FindVerb(verbs, count, L"open") >= 0, "no open verb among %u\n", count);
     ok(runas >= 0, "no runas verb among %u\n", count);
     if (HasExefileVerb(L"runasuser"))
+    {
         ok(runasuser >= 0, "no runasuser verb with CMF_EXTENDEDVERBS among %u\n", count);
+        ok(runasuser > runas, "runasuser at %d, not after runas at %d\n", runasuser, runas);
+    }
+    else if (runas >= 0 && runas + 1 >= (int)count)
+    {
+        skip("runas is the last verb and exefile has no runasuser: nothing after the shield to check\n");
+    }
     DestroyMenu(hMenu);
 
     /* runasuser is an extended verb: only on Shift+right-click */

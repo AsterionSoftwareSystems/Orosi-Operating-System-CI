@@ -109,9 +109,9 @@ if (STACK_PROTECTOR)
     target_link_libraries(libntoskrnl INTERFACE gcc_ssp_nt)
 endif()
 
-if(MSVC_IDE)
-    set_source_files_properties(${NTOSKRNL_ASM_SOURCE} PROPERTIES COMPILE_DEFINITIONS "CONFIG_SMP")
-endif()
+# The MSVC asm preprocessing step does not see target definitions; without this the
+# amd64 interrupt dispatch calls ISRs without taking their interrupt spin lock.
+set_source_files_properties(${NTOSKRNL_ASM_SOURCE} PROPERTIES COMPILE_DEFINITIONS "CONFIG_SMP")
 
 add_asm_files(ntoskrnl_asm ${NTOSKRNL_ASM_SOURCE})
 

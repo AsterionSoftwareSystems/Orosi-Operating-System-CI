@@ -673,7 +673,10 @@ CredWorker(
     for (;;)
     {
         if (!ReadFile(Worker->RecordPipe, &Record, sizeof(Record), &Read, NULL) || Read != sizeof(Record))
+        {
+            SecureZeroMemory(&Record, sizeof(Record));
             break;
+        }
         if (Record.Size != sizeof(Record) || Record.Version != CONSENT_RECORD_VERSION)
         {
             SecureZeroMemory(&Record, sizeof(Record));
@@ -721,6 +724,8 @@ CredWorker(
 
         SecureZeroMemory(&Record, sizeof(Record));
         Tries++;
+        /* record success before telling consent: the start depends on the broker's own
+         * LogonUser, so a verdict write cut off at the deadline still leaves a correct answer */
         if (Verdict == CONSENT_VERDICT_OK)
             Worker->Allowed = TRUE;
         else if (Tries >= CONSENT_MAX_TRIES)
@@ -734,6 +739,7 @@ CredWorker(
         if (Verdict == CONSENT_VERDICT_OK || Verdict == CONSENT_VERDICT_REFUSED)
             break;
     }
+    SecureZeroMemory(&Record, sizeof(Record));
     return 0;
 }
 
@@ -756,7 +762,7 @@ AskCredentials(
 {
     HANDLE hSelf = NULL, hSystem = NULL, hThread = NULL;
     HANDLE RecordRead = NULL, RecordWrite = NULL, VerdictRead = NULL, VerdictWrite = NULL;
-    SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, TRUE };
+    SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
     STARTUPINFOEXW Si;
     PROCESS_INFORMATION Pi = { 0 };
     PCRED_WORKER Worker = NULL;
@@ -798,13 +804,6 @@ AskCredentials(
         dwError = GetLastError();
         goto done;
     }
-    /* only consent's two ends inherit */
-    if (!SetHandleInformation(RecordRead, HANDLE_FLAG_INHERIT, 0) ||
-        !SetHandleInformation(VerdictWrite, HANDLE_FLAG_INHERIT, 0))
-    {
-        dwError = GetLastError();
-        goto done;
-    }
 
     CmdChars = wcslen(Exe) + wcslen(FinalPath) + (FixedAccount ? wcslen(FixedAccount) : 0) +
                (CommandLine ? wcslen(CommandLine) : 0) + 128;
@@ -837,6 +836,16 @@ AskCredentials(
     InheritList[1] = VerdictRead;
     if (!UpdateProcThreadAttribute(Si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                    InheritList, sizeof(InheritList), NULL, NULL))
+    {
+        dwError = GetLastError();
+        goto done;
+    }
+
+    /* the broker's own ends are never inheritable; only consent's two ends are made so, here
+     * under the lock right before the create, so the window a foreign netsvcs launch could
+     * inherit them in is as small as possible (the bounded join below covers the rest) */
+    if (!SetHandleInformation(RecordWrite, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) ||
+        !SetHandleInformation(VerdictRead, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
     {
         dwError = GetLastError();
         goto done;
@@ -1056,7 +1065,9 @@ RAiLaunchAdminProcess(
      * caller sent. An enabled administrator is already elevated: not the broker's business. A
      * split administrator uses ConsentPromptBehaviorAdmin and its own linked token. A standard
      * user uses ConsentPromptBehaviorUser and the token of an administrator's new logon. */
-    if (TokenIsAdministrator(hCallerToken))
+    if (TokenIsAdministrator(hCallerToken) ||
+        (GetTokenInformation(hCallerToken, TokenElevationType, &Type, sizeof(Type), &Length) &&
+         Type == TokenElevationTypeFull))
     {
         dwError = ERROR_ELEVATION_REQUIRED;
         goto done;
@@ -1090,7 +1101,9 @@ RAiLaunchAdminProcess(
                     StringCchPrintfW(Account, _countof(Account), L"%ls\\%ls", Domain, User);
                 /* the caller's own account, verified by LogonUser; the process still runs with
                  * the caller's linked token (same logon, same profile) */
-                dwError = AskCredentials(SessionId, Desktop, FinalPath, pRequest->CommandLine,
+                /* a password is typed on the interactive desktop, never one the caller made
+                 * (L4 moves this to the secure desktop) */
+                dwError = AskCredentials(SessionId, L"WinSta0\\Default", FinalPath, pRequest->CommandLine,
                                          hwndOwner, Account, TRUE, CallerSid, &Allowed, &VerifiedToken);
             }
             else
@@ -1122,7 +1135,7 @@ RAiLaunchAdminProcess(
             goto done;
         }
         hwndOwner = AllowedOwner(pRequest->hwndOwner, CallerPid);
-        dwError = AskCredentials(SessionId, Desktop, FinalPath, pRequest->CommandLine,
+        dwError = AskCredentials(SessionId, L"WinSta0\\Default", FinalPath, pRequest->CommandLine,
                                  hwndOwner, NULL, FALSE, NULL, &Allowed, &VerifiedToken);
         if (dwError != ERROR_SUCCESS)
             goto done;

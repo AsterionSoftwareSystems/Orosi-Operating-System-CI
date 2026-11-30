@@ -1082,9 +1082,9 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             else
                 g_model.Note = SUCCEEDED(hr) ? Res(id) : OpError(hr);
             ViewsRefresh();
-            /* the eject outcome is what the user waits for before pulling the device: say it
-               where it cannot be missed (Pam step 8 R6) */
-            if (id == IDS_DONE_EJECT)
+            /* eject, erase and initialize outcomes are what the user waits for: say them where
+               they cannot be missed, since the status bar can be hidden */
+            if (id == IDS_DONE_EJECT || id == IDS_DONE_ERASE || id == IDS_DONE_INIT)
                 MessageBoxW(hwnd, g_model.Note.c_str(), Res(IDS_APPTITLE).c_str(),
                             MB_OK | (SUCCEEDED(hr) ? MB_ICONINFORMATION : MB_ICONWARNING));
             StartRefresh(hwnd);

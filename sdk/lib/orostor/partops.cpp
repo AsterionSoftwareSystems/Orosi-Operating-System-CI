@@ -241,6 +241,36 @@ static ULONG NewSignature(ULONG self)
     return 0;
 }
 
+/* Erase clears the first and last MiB like diskpart clean: CREATE_DISK keeps sector 0's boot
+   code, so a superfloppy's FAT boot sector (or a stale backup GPT) would be found again */
+static HRESULT ZeroDiskEnds(HANDLE disk, const Disk &d)
+{
+    ULONG sector = d.LogicalSector ? d.LogicalSector : 512;
+    ULONGLONG span = d.Id.Size < 2 * MiB ? d.Id.Size : MiB;
+    span -= span % sector;
+    if (!span)
+        return S_OK;
+    BYTE *zero = (BYTE *)VirtualAlloc(NULL, (SIZE_T)span, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!zero)
+        return E_OUTOFMEMORY;
+    ULONGLONG tail = (d.Id.Size - span) - (d.Id.Size - span) % sector;
+    ULONGLONG at[2] = { 0, tail };
+    HRESULT hr = S_OK;
+    for (int i = 0; i < 2 && SUCCEEDED(hr); i++)
+    {
+        LARGE_INTEGER pos;
+        pos.QuadPart = (LONGLONG)at[i];
+        DWORD written = 0;
+        if (!SetFilePointerEx(disk, pos, NULL, FILE_BEGIN) ||
+            !WriteFile(disk, zero, (DWORD)span, &written, NULL))
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        else if (written != span)
+            hr = HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
+    }
+    VirtualFree(zero, 0, MEM_RELEASE);
+    return hr;
+}
+
 static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
 {
     Snapshot snap;
@@ -311,6 +341,19 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
             return hr;
         }
         deleted = true;
+    }
+    if (r.Kind == ChangeKind::EraseDisk)
+    {
+        hr = ZeroDiskEnds(disk.Get(), d);
+        if (FAILED(hr))
+        {
+            DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
+            disk.Close();
+            unlock();
+            if (!deleted)
+                restore();
+            return deleted ? ORO_E_ERASE_UNINITIALIZED : hr;
+        }
     }
     if (!DeviceIoControl(disk.Get(), IOCTL_DISK_CREATE_DISK, &create, sizeof(create), NULL, 0, &returned, NULL))
     {

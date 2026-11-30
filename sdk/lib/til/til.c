@@ -27,6 +27,7 @@
 #include <debug.h>
 
 #include "til.h"
+#include "tildeny.h"
 
 /* Owned by SYSTEM, written by SYSTEM only; administrators may read it */
 #define TIL_SDDL L"O:SYG:SYD:P(A;CI;KA;;;SY)(A;CI;KR;;;BA)"
@@ -281,6 +282,16 @@ EntryMatches(
     }
     if (!ReadDword(hEntry, L"Roles", &Roles) || (Roles & Role) != Role ||
         !ReadDword(hEntry, L"ArgumentRule", &Rule) || !ArgumentsAllowed(hEntry, Rule, Arguments))
+    {
+        return FALSE;
+    }
+    /* An entry written before the denylist, or by hand, still never approves these */
+    if ((Role & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) && TilIsDeniedAutoElevateImage(FinalPath))
+        return FALSE;
+    Size = 0;
+    if ((Role & TIL_ROLE_COM_AUTO_APPROVE) &&
+        (RegQueryValueExW(hEntry, L"Audit", NULL, &Type, NULL, &Size) != ERROR_SUCCESS || Type != REG_SZ ||
+         Size <= sizeof(WCHAR)))
     {
         return FALSE;
     }
@@ -613,7 +624,8 @@ TilWriteEntry(
     if (!IsValidName(Name) || Entry->Roles == 0 || (Entry->Roles & ~TIL_ROLE_ALL) != 0 ||
         Entry->ArgumentRule > TIL_ARGS_LISTED ||
         (Entry->ArgumentRule == TIL_ARGS_LISTED && (Entry->Arguments == NULL || Entry->Arguments[0] == UNICODE_NULL)) ||
-        (Entry->ArgumentRule == TIL_ARGS_ANY && (Entry->Audit == NULL || Entry->Audit[0] == UNICODE_NULL)) ||
+        ((Entry->ArgumentRule == TIL_ARGS_ANY || (Entry->Roles & TIL_ROLE_COM_AUTO_APPROVE)) &&
+         (Entry->Audit == NULL || Entry->Audit[0] == UNICODE_NULL)) ||
         (Entry->Audit != NULL && wcslen(Entry->Audit) > MAX_PATH) ||
         (Entry->Package != NULL && wcslen(Entry->Package) > TIL_MAX_NAME) ||
         /* A COM auto-approval covers the listed classes, never every class the server hosts */
@@ -633,6 +645,13 @@ TilWriteEntry(
         ClsidBytes = MultiStringBytes(Entry->Clsids);
         if (ClsidBytes > 1024 * sizeof(WCHAR) - 2 * sizeof(WCHAR))
             return ERROR_INVALID_PARAMETER;
+    }
+    /* Refused whatever the signature: elevated, these run what the caller hands them */
+    if (((Entry->Roles & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) &&
+         (TilIsDeniedAutoElevateImage(Entry->Path) || TilIsDeniedAutoElevateImage(Expanded))) ||
+        TilHasDeniedComClass(Entry->Clsids))
+    {
+        return ERROR_ACCESS_DENIED;
     }
     /* The hash pins the file, not its directory: a DLL planted beside a uiAccess image runs with it */
     if ((Entry->Roles & TIL_ROLE_UI_ACCESS) && !TilIsAdminOnlyLocation(Expanded))

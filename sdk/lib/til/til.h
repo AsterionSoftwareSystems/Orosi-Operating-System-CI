@@ -13,7 +13,7 @@ extern "C" {
 
 /* One subkey per component. Values: Path (REG_EXPAND_SZ), Sha256 (REG_BINARY, 32 bytes),
  * Roles (REG_DWORD), ArgumentRule (REG_DWORD), Arguments (REG_MULTI_SZ, for TIL_ARGS_LISTED),
- * Audit (REG_SZ, the component audit reference; required for TIL_ARGS_ANY),
+ * Audit (REG_SZ, the component audit reference; required for TIL_ARGS_ANY and COM auto-approval),
  * Clsids (REG_MULTI_SZ, the classes a COM auto-approval covers; required for that role),
  * Package (REG_SZ, the servicing package that owns the entry; another package may not replace it). */
 #define TIL_KEY L"SYSTEM\\CurrentControlSet\\Control\\TrustedImages"
@@ -49,7 +49,7 @@ typedef struct _TIL_ENTRY
     DWORD Roles;
     DWORD ArgumentRule;
     PCZZWSTR Arguments;         /* TIL_ARGS_LISTED */
-    PCWSTR Audit;               /* component audit reference; required for TIL_ARGS_ANY */
+    PCWSTR Audit;               /* component audit reference; TIL_ARGS_ANY and COM auto-approval */
     PCZZWSTR Clsids;            /* classes a COM auto-approval covers; required for that role */
     const BYTE *ExpectedHash;   /* the hash servicing verified, or NULL */
     /* The servicing package that owns the entry; NULL only for setup rows and the restore of an
@@ -62,6 +62,7 @@ BOOL
 TilIsAdminOnlyLocation(
     _In_ PCWSTR FilePath);
 
+/* ERROR_ACCESS_DENIED for an image or class on the built-in denylist (tildeny.h) */
 DWORD
 TilWriteEntry(
     _In_ PCWSTR Name,

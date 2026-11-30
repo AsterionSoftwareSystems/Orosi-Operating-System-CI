@@ -646,6 +646,45 @@ again:
     return HRESULT_FROM_WIN32(error);
 }
 
+/* Per-thread marker of a refused elevation, so the failure path shows no error whatever
+ * API calls run between the refusal and ExecuteFailed. */
+static DWORD SHELL_RefusalSlot(void)
+{
+    static LONG s_Slot = (LONG)TLS_OUT_OF_INDEXES;
+
+    if (s_Slot == (LONG)TLS_OUT_OF_INDEXES)
+    {
+        DWORD dwSlot = TlsAlloc();
+        if (dwSlot != TLS_OUT_OF_INDEXES &&
+            InterlockedCompareExchange(&s_Slot, (LONG)dwSlot, (LONG)TLS_OUT_OF_INDEXES) != (LONG)TLS_OUT_OF_INDEXES)
+        {
+            TlsFree(dwSlot);
+        }
+    }
+    return (DWORD)s_Slot;
+}
+
+static VOID SHELL_SetRefused(BOOL bRefused)
+{
+    DWORD dwSlot = SHELL_RefusalSlot(), dwError = GetLastError();
+    if (dwSlot != TLS_OUT_OF_INDEXES)
+        TlsSetValue(dwSlot, bRefused ? (LPVOID)1 : NULL);
+    SetLastError(dwError);
+}
+
+static BOOL SHELL_TakeRefused(VOID)
+{
+    DWORD dwSlot = SHELL_RefusalSlot(), dwError = GetLastError();
+    BOOL bRefused = FALSE;
+    if (dwSlot != TLS_OUT_OF_INDEXES)
+    {
+        bRefused = TlsGetValue(dwSlot) != NULL;
+        TlsSetValue(dwSlot, NULL);
+    }
+    SetLastError(dwError);
+    return bRefused;
+}
+
 /* Same rule as kernel32: only EnableLUA=1 turns UAC on */
 static BOOL SHELL_IsLuaEnabled(void)
 {
@@ -679,10 +718,19 @@ SHELL_RunAsAdministrator(
     _In_ STARTUPINFOW *pSI,
     _Out_ PROCESS_INFORMATION *pPI)
 {
-    DWORD dwError;
+    DWORD dwError, dwType = 0, cbSize;
+    HANDLE hToken;
 
-    /* With UAC off there is no split token: run with the caller's token, as Windows does */
-    if (!SHELL_IsLuaEnabled())
+    /* A split (limited) token always goes to the service, even if EnableLUA was turned off
+     * after the boot that made the split. Only a token without a split and UAC off runs
+     * the program directly, as Windows does. */
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+    {
+        if (!GetTokenInformation(hToken, TokenElevationType, &dwType, sizeof(dwType), &cbSize))
+            dwType = 0;
+        CloseHandle(hToken);
+    }
+    if (dwType != 3 /* TokenElevationTypeLimited */ && !SHELL_IsLuaEnabled())
     {
         if (CreateProcessW(NULL, Cmd, NULL, NULL, FALSE, CreationFlags, Env, Dir, pSI, pPI))
             return S_OK;
@@ -819,6 +867,7 @@ static UINT_PTR SHELL_ExecuteW(const WCHAR *lpCmd, WCHAR *env, BOOL shWait,
             /* A refusal fails with ERROR_CANCELLED and shows no error, as on Windows */
             retval = SE_ERR_ACCESSDENIED;
             lasterror = ERROR_CANCELLED;
+            SHELL_SetRefused(TRUE);
             SetLastError(ERROR_CANCELLED);
             goto done;
         }
@@ -2416,7 +2465,14 @@ static void do_error_dialog(UINT_PTR retval, HWND hwnd, PCWSTR filename)
 
 static UINT_PTR ExecuteFailed(UINT_PTR retval, SHELLEXECUTEINFOW &sei, LPCWSTR lpFile, BOOL AllowOpenWith = TRUE)
 {
-    if (retval <= 32 && !(sei.fMask & SEE_MASK_FLAG_NO_UI) && GetLastError() != ERROR_CANCELLED)
+    if (SHELL_TakeRefused() && retval <= 32)
+    {
+        /* The user refused the elevation: fail with ERROR_CANCELLED and show nothing */
+        sei.hInstApp = (HINSTANCE)UlongToHandle(SE_ERR_ACCESSDENIED);
+        SetLastError(ERROR_CANCELLED);
+        return SE_ERR_ACCESSDENIED;
+    }
+    if (retval <= 32 && !(sei.fMask & SEE_MASK_FLAG_NO_UI))
     {
         if (retval == SE_ERR_NOASSOC && !(sei.fMask & SEE_MASK_CLASSALL) && AllowOpenWith)
             retval = InvokeOpenWith(sei.hwnd, sei);
@@ -2456,6 +2512,8 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
     DWORD len;
     UINT_PTR retval = SE_ERR_NOASSOC;
     BOOL appKnownSingular = FALSE, bVerbResolved = FALSE;
+
+    SHELL_SetRefused(FALSE);
 
     /* make a local copy of the LPSHELLEXECUTEINFO structure and work with this from now on */
     sei->hProcess = NULL;

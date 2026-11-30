@@ -89,10 +89,108 @@ static int CallRaw(const LN_UPDATE_SERVICE_REQUEST *request,
     return got == sizeof(*response) ? (int)response->error : ERROR_INVALID_DATA;
 }
 
-int wmain(void)
+static DWORD ReadTilJournal(BYTE **data, size_t *len)
+{
+    LN_TARGET target;
+    WCHAR *path;
+    DWORD error;
+
+    *data = NULL;
+    *len = 0;
+    error = LnTargetOpen(&target, LnTargetOnline, NULL, FALSE);
+    if (error)
+        return error;
+    path = LnTargetPath(&target, L"journal\\til-operations.jsonl");
+    if (!path)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    error = LnReadFileAll(path, data, len);
+    free(path);
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+        return ERROR_SUCCESS;
+    return error;
+}
+
+static int WrongCertificateRow(void)
+{
+    LN_UPDATE_SERVICE_RESPONSE response;
+    BYTE *before = NULL, *after = NULL, *delta = NULL;
+    size_t beforeLen = 0, afterLen = 0, deltaLen;
+    DWORD error;
+
+    error = ReadTilJournal(&before, &beforeLen);
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+    {
+        printf("SVC-8 SKIP: online servicing target is not initialized\n");
+        return 0;
+    }
+    if (error)
+    {
+        printf("SVC-8 FAIL: read journal before wrong-cert call returned 0x%08x\n",
+               (unsigned)error);
+        return 1;
+    }
+    error = (DWORD)Call(L"rollback", &response);
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PIPE_BUSY)
+    {
+        printf("SVC-8 SKIP: LiberNTUpdateSvc is not installed or running\n");
+        free(before);
+        return 0;
+    }
+    if (error != LN_E_CERT_MISMATCH)
+    {
+        printf("SVC-8 FAIL: wrong-certificate rollback returned 0x%08x\n",
+               (unsigned)error);
+        free(before);
+        return 1;
+    }
+    error = ReadTilJournal(&after, &afterLen);
+    if (error || afterLen < beforeLen)
+    {
+        printf("SVC-8 FAIL: read journal after wrong-cert call returned 0x%08x\n",
+               (unsigned)(error ? error : ERROR_INVALID_DATA));
+        free(before);
+        free(after);
+        return 1;
+    }
+    deltaLen = afterLen - beforeLen;
+    delta = (BYTE *)malloc(deltaLen + 1);
+    if (!delta)
+    {
+        free(before);
+        free(after);
+        return 1;
+    }
+    memcpy(delta, after + beforeLen, deltaLen);
+    delta[deltaLen] = 0;
+    if (!strstr((const char *)delta, "\"phase\":\"verify-failed\"") ||
+        strstr((const char *)delta, "\"phase\":\"requested\"") ||
+        strstr((const char *)delta, "\"phase\":\"completed\""))
+    {
+        printf("SVC-8 FAIL: wrong-cert journal delta lacks verify-failed-only record\n");
+        free(delta);
+        free(before);
+        free(after);
+        return 1;
+    }
+    printf("SVC-8 PASS: rollback rejects wrong certificate; no requested/completed journal row\n");
+    free(delta);
+    free(before);
+    free(after);
+    return 0;
+}
+
+int wmain(int argc, WCHAR **argv)
 {
     LN_UPDATE_SERVICE_RESPONSE response;
     int error;
+
+    if (argc == 2 && !wcscmp(argv[1], L"wrongcert"))
+        return WrongCertificateRow();
+    if (argc != 1)
+    {
+        printf("usage: liberntupdate_service_apitest [wrongcert]\n");
+        return 1;
+    }
 
     printf("SVC-1 protocol=%u request=%u response=%u\n",
            LN_UPDATE_SERVICE_PROTOCOL,
@@ -171,16 +269,7 @@ int wmain(void)
         }
         printf("SVC-7 PASS: unterminated version rejected\n");
     }
-    error = Call(L"rollback", &response);
-    if (error == LN_E_CERT_MISMATCH)
-        printf("SVC-8 PASS: rollback rejects wrong trust certificate by pinned byte hash\n");
-    else if (error == LN_E_NOT_FOUND)
-        printf("SVC-8 SKIP: install a wrong certificate in an isolated fixture VM; verify no completed journal row\n");
-    else
-    {
-        printf("SVC-8 FAIL: wrong-certificate row returned 0x%08x\n", (unsigned)error);
-        return 1;
-    }
+    printf("SVC-8 SKIP: run `liberntupdate_service_apitest wrongcert` with an isolated wrong certificate\n");
     printf("SVC-9 SKIP: fake-server pre-start and corrupted-store rollback require isolated fixture VM\n");
     return 0;
 }

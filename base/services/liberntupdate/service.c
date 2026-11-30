@@ -22,7 +22,7 @@ static SERVICE_STATUS_HANDLE g_statusHandle;
 static HANDLE g_stopEvent;
 
 #define LN_UPDATE_DEV_CERT_SHA256 \
-    "829459d8db6adc0a4fe7500e0572149e1d469b6a3707cf48e374b7660d754a34"
+    "36c2df8ffba094d94f7cb21501a49c1f8c174113ec903b6c8e9ac1069b27bea2"
 
 static BOOL WaitPipeIo(HANDLE pipe, OVERLAPPED *ov, DWORD timeout, DWORD *bytes)
 {
@@ -153,11 +153,13 @@ static DWORD AppendTilJournal(const LN_TARGET *target, const LN_UPDATE_SERVICE_R
                               const char *manifest, const char *phase, DWORD error)
 {
     WCHAR *path;
+    WCHAR *journalDir;
     HANDLE file;
     char id[65], ver[65], verb[33];
     char line[512];
     int n;
     DWORD written;
+    DWORD journalError;
 
     if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, req->packageId, -1,
                              id, sizeof(id), NULL, NULL) ||
@@ -166,6 +168,13 @@ static DWORD AppendTilJournal(const LN_TARGET *target, const LN_UPDATE_SERVICE_R
         !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, req->verb, -1,
                              verb, sizeof(verb), NULL, NULL))
         return ERROR_NO_UNICODE_TRANSLATION;
+    journalDir = LnTargetPath(target, L"journal");
+    if (!journalDir)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    journalError = LnEnsureDir(journalDir);
+    free(journalDir);
+    if (journalError)
+        return journalError;
     path = LnTargetPath(target, L"journal\\til-operations.jsonl");
     if (!path)
         return ERROR_NOT_ENOUGH_MEMORY;

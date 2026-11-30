@@ -111,6 +111,8 @@ ToolsPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 
                         szTemp2[0] = _T('\0');
                         LoadString(hInst, ListItems_Cmds[ListView_GetSelectionMark(hToolsListCtrl)], Ptr, 256);
+                        /* An unquoted path with a space would run whatever sits at its first word */
+                        PathQuoteSpaces(szTemp);
                         LoadString(hInst, ListItems_Params[ListView_GetSelectionMark(hToolsListCtrl)], szTemp2, 256);
                         if (_tcslen(szTemp2))
                         {
@@ -163,6 +165,7 @@ ToolsPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 
                             szTemp2[0] = _T('\0');
                             LoadString(hInst, ListItems_Cmds[lpnmitem->iItem], Ptr, 256);
+                            PathQuoteSpaces(szTemp);
                             LoadString(hInst, ListItems_Params[lpnmitem->iItem], szTemp2, 256);
                             if (_tcslen(szTemp2))
                             {

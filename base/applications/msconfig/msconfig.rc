@@ -13,7 +13,8 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDI_APPICON ICON "res/msconfig.ico"
 
-#include <reactos/manifest_exe.rc>
+/* requireAdministrator + autoElevate: started without a prompt only when the trusted image list has it */
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "res/msconfig.exe.manifest"
 
 /* UTF-8 */
 #pragma code_page(65001)

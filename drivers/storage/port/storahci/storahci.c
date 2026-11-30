@@ -4229,7 +4229,7 @@ UCHAR DeviceInquiryRequest(__in PAHCI_ADAPTER_EXTENSION AdapterExtension, __in P
             case VPD_SUPPORTED_PAGES:
                 {
                     DPRINT("\tVPD_SUPPORTED_PAGES\n");
-                    RequiredDataBufferLength = sizeof(VPD_SUPPORTED_PAGES_PAGE) + 4;
+                    RequiredDataBufferLength = sizeof(VPD_SUPPORTED_PAGES_PAGE) + 5;
 
                     if (DataBufferLength < RequiredDataBufferLength)
                     {
@@ -4242,11 +4242,12 @@ UCHAR DeviceInquiryRequest(__in PAHCI_ADAPTER_EXTENSION AdapterExtension, __in P
                     VpdOutputBuffer->DeviceType = PortExtension->DeviceParams.AccessType;
                     VpdOutputBuffer->DeviceTypeQualifier = 0;
                     VpdOutputBuffer->PageCode = VPD_SUPPORTED_PAGES;
-                    VpdOutputBuffer->PageLength = 4;
+                    VpdOutputBuffer->PageLength = 5;
                     VpdOutputBuffer->SupportedPageList[0] = VPD_SUPPORTED_PAGES;
-                    VpdOutputBuffer->SupportedPageList[1] = VPD_BLOCK_LIMITS;
-                    VpdOutputBuffer->SupportedPageList[2] = VPD_BLOCK_DEVICE_CHARACTERISTICS;
-                    VpdOutputBuffer->SupportedPageList[3] = VPD_LOGICAL_BLOCK_PROVISIONING;
+                    VpdOutputBuffer->SupportedPageList[1] = VPD_SERIAL_NUMBER;
+                    VpdOutputBuffer->SupportedPageList[2] = VPD_BLOCK_LIMITS;
+                    VpdOutputBuffer->SupportedPageList[3] = VPD_BLOCK_DEVICE_CHARACTERISTICS;
+                    VpdOutputBuffer->SupportedPageList[4] = VPD_LOGICAL_BLOCK_PROVISIONING;
 
                     NT_ASSERT(VpdOutputBuffer->DeviceType == DIRECT_ACCESS_DEVICE);
                 }
@@ -4322,7 +4323,22 @@ UCHAR DeviceInquiryRequest(__in PAHCI_ADAPTER_EXTENSION AdapterExtension, __in P
                 break;
             case VPD_SERIAL_NUMBER:
                 {
+                    PVPD_SERIAL_NUMBER_PAGE SerialPage = (PVPD_SERIAL_NUMBER_PAGE)DataBuffer;
+                    ULONG SerialLength = (ULONG)strlen((PCHAR)PortExtension->DeviceParams.SerialNumber);
+
                     DPRINT("\tVPD_SERIAL_NUMBER\n");
+                    RequiredDataBufferLength = FIELD_OFFSET(VPD_SERIAL_NUMBER_PAGE, SerialNumber) + SerialLength;
+                    if (DataBufferLength < RequiredDataBufferLength)
+                    {
+                        AhciDebugPrint("\tDataBufferLength: %d Required: %d\n", DataBufferLength, RequiredDataBufferLength);
+                        return SRB_STATUS_INVALID_REQUEST;
+                    }
+
+                    /* IDENTIFY serial, byte-swapped and trimmed when the device was identified */
+                    SerialPage->DeviceType = PortExtension->DeviceParams.AccessType;
+                    SerialPage->PageCode = VPD_SERIAL_NUMBER;
+                    SerialPage->PageLength = (UCHAR)SerialLength;
+                    StorPortCopyMemory(SerialPage->SerialNumber, PortExtension->DeviceParams.SerialNumber, SerialLength);
                 }
                 break;
             case VPD_DEVICE_IDENTIFIERS:

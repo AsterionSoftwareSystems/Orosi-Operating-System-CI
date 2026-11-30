@@ -3431,12 +3431,14 @@ BasepIsLuaEnabled(void)
                       KEY_READ,
                       &PolicyKey) != ERROR_SUCCESS)
     {
-        return FALSE;
+        /* a missing policy key reads as EnableLUA on */
+        return TRUE;
     }
     if (RegQueryValueExW(PolicyKey, L"EnableLUA", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
         Type != REG_DWORD || Size != sizeof(DWORD))
     {
-        Value = 0;
+        /* a missing or non-DWORD value reads as on; only a REG_DWORD 0 disables UAC */
+        Value = 1;
     }
     RegCloseKey(PolicyKey);
     return Value == 1;

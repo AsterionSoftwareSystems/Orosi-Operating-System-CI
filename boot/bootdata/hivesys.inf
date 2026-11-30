@@ -2513,7 +2513,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ErrorControl",0x00010001,0x000
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs"
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ObjectName",0x00000000,"LocalSystem"
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","RequiredPrivileges",0x00010000,"SeAssignPrimaryTokenPrivilege","SeIncreaseQuotaPrivilege","SeTcbPrivilege","SeImpersonatePrivilege","SeChangeNotifyPrivilege"
-HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Start",0x00010001,0x00000003
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Type",0x00010001,0x00000020
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\appinfo.dll"
 

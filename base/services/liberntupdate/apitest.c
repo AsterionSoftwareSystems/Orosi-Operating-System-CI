@@ -171,11 +171,11 @@ int wmain(void)
         }
         printf("SVC-7 PASS: unterminated version rejected\n");
     }
-    error = Call(L"confirm", &response);
+    error = Call(L"rollback", &response);
     if (error == LN_E_CERT_MISMATCH)
-        printf("SVC-8 PASS: wrong trust certificate rejected by pinned byte hash\n");
+        printf("SVC-8 PASS: rollback rejects wrong trust certificate by pinned byte hash\n");
     else if (error == LN_E_NOT_FOUND)
-        printf("SVC-8 SKIP: install a wrong certificate in an isolated fixture VM\n");
+        printf("SVC-8 SKIP: install a wrong certificate in an isolated fixture VM; verify no completed journal row\n");
     else
     {
         printf("SVC-8 FAIL: wrong-certificate row returned 0x%08x\n", (unsigned)error);

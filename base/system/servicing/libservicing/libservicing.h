@@ -178,7 +178,6 @@ DWORD LnPinnedCertSha256(const LN_TARGET *t, char hash[65]);
  * pinnedCerPath: the trusted development certificate (the target's trust\ directory). */
 DWORD LnServicingVerifyPackage(const WCHAR *pkgDir, const WCHAR *pinnedCerPath, LN_MANIFEST *out);
 /* Same checks over the copy held in the store (manifest, catalog, signature, objects). */
-/* Same checks over the copy held in the store (manifest, catalog, signature, objects). */
 DWORD LnServicingVerifyStored(const LN_TARGET *t, const char *packageId, const char *version, LN_MANIFEST *out);
 /* Same stored-package verification, additionally pinning the exact certificate
  * bytes read by VerifyCommon to an expected SHA-256 value. */

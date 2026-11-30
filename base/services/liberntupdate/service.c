@@ -241,6 +241,13 @@ static DWORD HandleRequest(const LN_UPDATE_SERVICE_REQUEST *req,
         LnManifestFree(&manifest);
         return ERROR_WRITE_FAULT;
     }
+    if (error == LN_E_CERT_MISMATCH)
+    {
+        /* Recovery may use the by-name path for damaged package data, but
+         * never when the root of trust itself is wrong. */
+        LnManifestFree(&manifest);
+        return error;
+    }
     if (AppendTilJournal(&target, req, journalManifest, "requested", error))
     {
         LnManifestFree(&manifest);
@@ -330,21 +337,16 @@ static DWORD Serve(VOID)
         LN_UPDATE_SERVICE_RESPONSE resp;
         DWORD got, sent;
         BOOL connected;
-        DWORD connectError = ERROR_SUCCESS;
 
         ResetEvent(ov.hEvent);
         connected = ConnectNamedPipe(pipe, &ov);
         if (!connected)
         {
-            connectError = GetLastError();
-            if (connectError == ERROR_PIPE_CONNECTED)
+            DWORD e = GetLastError();
+            if (e == ERROR_PIPE_CONNECTED)
                 connected = TRUE;
-            else if (connectError == ERROR_IO_PENDING)
-            {
+            else if (e == ERROR_IO_PENDING)
                 connected = WaitPipeIo(pipe, &ov, INFINITE, &got);
-                if (!connected)
-                    connectError = GetLastError();
-            }
         }
         if (!connected)
         {
@@ -354,10 +356,9 @@ static DWORD Serve(VOID)
                 break;
             }
             /* A client may connect and close before the overlapped connect
-             * completes (ERROR_NO_DATA). It is a per-connection failure, not
-             * a service failure; reset the instance and keep listening. */
-            (void)connectError;
+             * completes (ERROR_NO_DATA). Reset the instance and keep listening. */
             DisconnectNamedPipe(pipe);
+            Sleep(100);
             continue;
         }
         memset(&req, 0, sizeof(req));

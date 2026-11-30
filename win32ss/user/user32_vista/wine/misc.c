@@ -581,13 +581,13 @@ BOOL WINAPI ChangeWindowMessageFilter( UINT message, DWORD flag )
 {
     DWORD action;
 
-    if ((flag != MSGFLT_RESET && flag != MSGFLT_ADD && flag != MSGFLT_REMOVE) ||
+    if ((flag != MSGFLT_ADD && flag != MSGFLT_REMOVE) ||
         message > 0xFFFF)
     {
         SetLastError( ERROR_INVALID_PARAMETER );
         return FALSE;
     }
-    action = (flag == MSGFLT_ADD) ? MSGFLT_ALLOW : MSGFLT_RESET;
+    action = (flag == MSGFLT_ADD) ? MSGFLT_ALLOW : 0;
     return NtUserCallHwndParam( NULL, (message & 0xFFFF) | (action << 16),
                                 HWNDPARAM_ROUTINE_ROS_CHANGEMESSAGEFILTER ) != 0;
 }

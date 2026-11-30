@@ -56,7 +56,7 @@ AtaPdoStartDevice(
         DevExt->Device.DeviceFlags |= DEVICE_PNP_STARTED;
     }
 
-    AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP);
+    AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP | QUEUE_FLAG_FROZEN_REMOVED);
     return STATUS_SUCCESS;
 }
 
@@ -100,6 +100,18 @@ AtaPdoRemoveDevice(
         AtaFdoDeviceListInsert(ChanExt, DevExt, FALSE);
         AtaPdoFreeDevice(DevExt);
         WasRemoved = TRUE;
+    }
+    else if (FinalRemove)
+    {
+        PULONG PowerIdleCounter = DevExt->Device.PowerIdleCounter;
+
+        /* The device stays present and its stack can be added again: drop the class driver's
+         * claim and redo the start-time setup on the next start */
+        DevExt->DeviceClaimed = FALSE;
+        DevExt->Device.PowerIdleCounter = NULL;
+        if (PowerIdleCounter)
+            PoRegisterDeviceForIdleDetection(DevExt->Common.Self, 0, 0, PowerDeviceD3);
+        DevExt->Device.DeviceFlags &= ~DEVICE_PNP_STARTED;
     }
 
     Status = STATUS_SUCCESS;

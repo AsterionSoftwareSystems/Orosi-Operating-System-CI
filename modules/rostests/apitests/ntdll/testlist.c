@@ -46,6 +46,10 @@ extern void func_LdrQueryProcessModuleInformation(void);
 extern void func_load_notifications(void);
 extern void func_memmove(void);
 extern void func_memset(void);
+extern void func_Breakpoint(void);
+extern void func_ExceptionLoaderList(void);
+extern void func_FastFail(void);
+extern void func_IoCounters(void);
 extern void func_MemoryAccounting(void);
 extern void func_NtAcceptConnectPort(void);
 extern void func_NtAccessCheck(void);
@@ -74,6 +78,7 @@ extern void func_InstructionCacheMigration(void);
 #endif
 extern void func_NtCreateFile(void);
 extern void func_NtCreateDirectoryObjectEx(void);
+extern void func_NtDeleteFile(void);
 extern void func_NtCreateKey(void);
 extern void func_NtCreateKeyCached(void);
 extern void func_NtCreateProfile(void);
@@ -87,9 +92,11 @@ extern void func_NtDeleteKey(void);
 extern void func_NtDuplicateObject(void);
 extern void func_NtDuplicateToken(void);
 extern void func_NtFilterToken(void);
+extern void func_NtFlushInstructionCache(void);
 extern void func_NtFreeVirtualMemory(void);
 extern void func_NtGetNextProcess(void);
 extern void func_NtImpersonateAnonymousToken(void);
+extern void func_NtInitializeRegistry(void);
 extern void func_NtLoadUnloadKey(void);
 extern void func_NtMapViewOfSection(void);
 extern void func_NtMapViewOfSection_ImageZeroBits(void);
@@ -102,10 +109,13 @@ extern void func_NtOpenKey(void);
 extern void func_NtOpenKeyEx(void);
 extern void func_NtOpenProcessToken(void);
 extern void func_NtOpenThreadToken(void);
+extern void func_NtPowerInformation(void);
 extern void func_NtProtectVirtualMemory(void);
 extern void func_NtOpenMaximumAllowed(void);
 extern void func_ObTraverse(void);
 extern void func_DbgPrintEx(void);
+extern void func_NtOpenFileBackupIntent(void);
+extern void func_NtQueryAttributesFile(void);
 extern void func_NtQueryInformationFile(void);
 extern void func_NtQueryDirectoryFile(void);
 extern void func_NtQueryInformationProcess(void);
@@ -116,14 +126,17 @@ extern void func_NtQueryObject(void);
 extern void func_NtQueryObjectName(void);
 extern void func_NtQueryOpenSubKeys(void);
 extern void func_NtQuerySection(void);
+extern void func_NtQuerySecurityObject(void);
 extern void func_NtQuerySystemEnvironmentValue(void);
 extern void func_NtQuerySystemInformation(void);
+extern void func_NtQuerySystemMemoryInformation(void);
 extern void func_NtQueryValueKey(void);
 extern void func_NtQueryVolumeInformationFile(void);
 extern void func_VolumeDeviceOpen(void);
 extern void func_NtRaiseException(void);
 extern void func_NtReadFile(void);
 extern void func_NtReadFileAsync(void);
+extern void func_NtReadFileLockWait(void);
 extern void func_NtSaveKey(void);
 extern void func_NtSetDefaultLocale(void);
 extern void func_NtSetInformationFile(void);
@@ -140,6 +153,7 @@ extern void func_NtTerminateThread(void);
 extern void func_NtUnloadDriver(void);
 extern void func_NtWnfState(void);
 extern void func_NtWriteFile(void);
+extern void func_NtWriteFileNonCached(void);
 extern void func_NtdllDefWindowProc(void);
 extern void func_RtlAllocateHeap(void);
 extern void func_RtlCreateTagHeap(void);
@@ -210,6 +224,7 @@ extern void func_RtlpApplyLengthFunction(void);
 extern void func_RtlpEnsureBufferSize(void);
 extern void func_RtlQueryEnvironmentVariable(void);
 extern void func_RtlQueryEnvironmentVariable_U(void);
+extern void func_RtlQueryRegistryValues(void);
 extern void func_RtlQueryTimeZoneInformation(void);
 extern void func_RtlReAllocateHeap(void);
 extern void func_RtlSRWLock(void);
@@ -237,6 +252,7 @@ extern void func_SharedUserData(void);
 extern void func_StackOverflow(void);
 extern void func_ScanfSecure(void);
 extern void func_StackProbe(void);
+extern void func_SystemTimeAtBoot(void);
 extern void func_TimerResolution(void);
 extern void func_SehHandlerLocals(void);
 extern void func_UserHiveLinks(void);
@@ -248,6 +264,7 @@ extern void func_ProcessPoolQuota(void);
 extern void func_ProcessUserModeIopl(void);
 extern void func_LinkReparseLimit(void);
 extern void func_ObjectQuotaLimit(void);
+extern void func_ObHandleRace(void);
 extern void func_RtlWnfAndSqm(void);
 extern void func_WinSqmSession(void);
 extern void func_RtlCheckPortableOperatingSystem(void);
@@ -297,6 +314,11 @@ const struct test winetest_testlist[] =
     { "load_notifications",             func_load_notifications },
     { "memmove",                        func_memmove },
     { "memset",                         func_memset },
+    { "ApiSetMap",                      func_ApiSetMap },
+    { "Breakpoint",                     func_Breakpoint },
+    { "ExceptionLoaderList",            func_ExceptionLoaderList },
+    { "FastFail",                       func_FastFail },
+    { "IoCounters",                     func_IoCounters },
     { "MemoryAccounting",               func_MemoryAccounting },
     { "NtAcceptConnectPort",            func_NtAcceptConnectPort },
     { "NtAccessCheck",                  func_NtAccessCheck },
@@ -325,6 +347,7 @@ const struct test winetest_testlist[] =
 #endif
     { "NtCreateFile",                   func_NtCreateFile },
     { "NtCreateDirectoryObjectEx",      func_NtCreateDirectoryObjectEx },
+    { "NtDeleteFile",                   func_NtDeleteFile },
     { "NtCreateKey",                    func_NtCreateKey },
     { "NtCreateKeyCached",              func_NtCreateKeyCached },
     { "NtCreateProfile",                func_NtCreateProfile },
@@ -338,9 +361,11 @@ const struct test winetest_testlist[] =
     { "NtDuplicateObject",              func_NtDuplicateObject },
     { "NtDuplicateToken",               func_NtDuplicateToken },
     { "NtFilterToken",                  func_NtFilterToken },
+    { "NtFlushInstructionCache",        func_NtFlushInstructionCache },
     { "NtFreeVirtualMemory",            func_NtFreeVirtualMemory },
     { "NtGetNextProcess",               func_NtGetNextProcess },
     { "NtImpersonateAnonymousToken",    func_NtImpersonateAnonymousToken },
+    { "NtInitializeRegistry",           func_NtInitializeRegistry },
     { "NtLoadUnloadKey",                func_NtLoadUnloadKey },
     { "NtMapViewOfSection",             func_NtMapViewOfSection },
     { "NtMapViewOfSection_ImageZeroBits", func_NtMapViewOfSection_ImageZeroBits },
@@ -353,10 +378,13 @@ const struct test winetest_testlist[] =
     { "NtOpenKey",                      func_NtOpenKey },
     { "NtOpenProcessToken",             func_NtOpenProcessToken },
     { "NtOpenThreadToken",              func_NtOpenThreadToken },
+    { "NtPowerInformation",             func_NtPowerInformation },
     { "NtProtectVirtualMemory",         func_NtProtectVirtualMemory },
     { "NtOpenMaximumAllowed",           func_NtOpenMaximumAllowed },
     { "ObTraverse",                     func_ObTraverse },
     { "DbgPrintEx",                     func_DbgPrintEx },
+    { "NtOpenFileBackupIntent",         func_NtOpenFileBackupIntent },
+    { "NtQueryAttributesFile",          func_NtQueryAttributesFile },
     { "NtQueryInformationFile",         func_NtQueryInformationFile },
     { "NtQueryDirectoryFile",           func_NtQueryDirectoryFile },
     { "NtQueryInformationProcess",      func_NtQueryInformationProcess },
@@ -367,14 +395,17 @@ const struct test winetest_testlist[] =
     { "NtQueryObjectName",              func_NtQueryObjectName },
     { "NtQueryOpenSubKeys",             func_NtQueryOpenSubKeys },
     { "NtQuerySection",                 func_NtQuerySection },
+    { "NtQuerySecurityObject",          func_NtQuerySecurityObject },
     { "NtQuerySystemEnvironmentValue",  func_NtQuerySystemEnvironmentValue },
     { "NtQuerySystemInformation",       func_NtQuerySystemInformation },
+    { "NtQuerySystemMemoryInformation", func_NtQuerySystemMemoryInformation },
     { "NtQueryValueKey",                func_NtQueryValueKey },
     { "NtQueryVolumeInformationFile",   func_NtQueryVolumeInformationFile },
     { "VolumeDeviceOpen",               func_VolumeDeviceOpen },
     { "NtRaiseException",               func_NtRaiseException },
     { "NtReadFile",                     func_NtReadFile },
     { "NtReadFileAsync",                func_NtReadFileAsync },
+    { "NtReadFileLockWait",             func_NtReadFileLockWait },
     { "NtSaveKey",                      func_NtSaveKey},
     { "NtSetDefaultLocale",             func_NtSetDefaultLocale },
     { "NtSetInformationFile",           func_NtSetInformationFile },
@@ -391,6 +422,7 @@ const struct test winetest_testlist[] =
     { "NtUnloadDriver",                 func_NtUnloadDriver },
     { "NtWnfState",                     func_NtWnfState },
     { "NtWriteFile",                    func_NtWriteFile },
+    { "NtWriteFileNonCached",           func_NtWriteFileNonCached },
     { "NtdllDefWindowProc",             func_NtdllDefWindowProc },
     { "RtlAllocateHeap",                func_RtlAllocateHeap },
     { "RtlCreateTagHeap", func_RtlCreateTagHeap },
@@ -462,6 +494,7 @@ const struct test winetest_testlist[] =
     { "RtlpEnsureBufferSize",           func_RtlpEnsureBufferSize },
     { "RtlQueryEnvironmentVariable",    func_RtlQueryEnvironmentVariable },
     { "RtlQueryEnvironmentVariable_U",  func_RtlQueryEnvironmentVariable_U },
+    { "RtlQueryRegistryValues",         func_RtlQueryRegistryValues },
     { "RtlQueryTimeZoneInformation",    func_RtlQueryTimeZoneInformation },
     { "RtlReAllocateHeap",              func_RtlReAllocateHeap },
     { "RtlSRWLock",                     func_RtlSRWLock },
@@ -486,6 +519,7 @@ const struct test winetest_testlist[] =
     { "StackOverflow",                  func_StackOverflow },
     { "ScanfSecure",                    func_ScanfSecure },
     { "StackProbe",                     func_StackProbe },
+    { "SystemTimeAtBoot",               func_SystemTimeAtBoot },
     { "TimerResolution",                func_TimerResolution },
     { "SehHandlerLocals",               func_SehHandlerLocals },
     { "UserHiveLinks",                  func_UserHiveLinks },
@@ -505,6 +539,7 @@ const struct test winetest_testlist[] =
     { "ProcessUserModeIopl",            func_ProcessUserModeIopl },
     { "LinkReparseLimit",               func_LinkReparseLimit },
     { "ObjectQuotaLimit",               func_ObjectQuotaLimit },
+    { "ObHandleRace",                   func_ObHandleRace },
     { "RtlWnfAndSqm", func_RtlWnfAndSqm },
     { "WinSqmSession", func_WinSqmSession },
     { "RtlCheckPortableOperatingSystem", func_RtlCheckPortableOperatingSystem },

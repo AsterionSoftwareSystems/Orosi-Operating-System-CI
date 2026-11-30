@@ -549,10 +549,6 @@ BuildAccessibility(PageBuilder &page)
 void
 BuildPrivacy(PageBuilder &page)
 {
-    SettingsHost *host = page.Host;
-    DWORD level = ReadDword(HKEY_LOCAL_MACHINE, DATA_COLLECTION_KEY, L"AllowTelemetry", 1);
-    bool admin = IsAdmin();
-
     page.Group(Str(IDS_ACTIVITY));
     page.Toggle(Str(IDS_TRACK_DOCS), Str(IDS_TRACK_DOCS_DESC), L"history_20_regular",
                 ReadDword(HKEY_CURRENT_USER, ADVANCED_KEY, L"Start_TrackDocs", 1) != 0,

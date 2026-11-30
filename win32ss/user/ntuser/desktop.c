@@ -9,7 +9,7 @@
 /* INCLUDES ******************************************************************/
 
 #include <win32k.h>
-#include <reactos/buildno.h>
+#include <reactos/buildstamp.h>
 #include <ndk/inbvfuncs.h>
 #include "wallpaperspan.h"
 DBG_DEFAULT_CHANNEL(UserDesktop);
@@ -297,64 +297,14 @@ GetSystemVersionString(OUT PWSTR pwszzVersion,
                        IN BOOLEAN InSafeMode)
 {
     NTSTATUS Status;
-
-    RTL_OSVERSIONINFOEXW VerInfo;
-    UNICODE_STRING BuildLabString;
-    UNICODE_STRING CSDVersionString;
-    RTL_QUERY_REGISTRY_TABLE VersionConfigurationTable[] =
-    {
-        {
-            NULL,
-            RTL_QUERY_REGISTRY_DIRECT,
-            L"BuildLab",
-            &BuildLabString,
-            REG_NONE, NULL, 0
-        },
-        {
-            NULL,
-            RTL_QUERY_REGISTRY_DIRECT,
-            L"CSDVersion",
-            &CSDVersionString,
-            REG_NONE, NULL, 0
-        },
-
-        {0}
-    };
-
-    WCHAR BuildLabBuffer[256];
-    WCHAR VersionBuffer[256];
     PWCHAR EndBuffer;
-    PWCHAR Hash, Revision, Compiler, Scan;
-    PCSTR Arch, ArchEnd;
-    INT ArchLength;
 
-    VerInfo.dwOSVersionInfoSize = sizeof(VerInfo);
-
-    /*
-     * This call is uniquely used to retrieve the current CSD numbers.
-     * All the rest (major, minor, ...) is either retrieved from the
-     * SharedUserData structure, or from the registry.
-     */
-    RtlGetVersion((PRTL_OSVERSIONINFOW)&VerInfo);
-
-    /*
-     * - Retrieve the BuildLab string from the registry (set by the kernel).
-     * - In kernel-mode, szCSDVersion is not initialized. Initialize it
-     *   and query its value from the registry.
-     */
-    RtlZeroMemory(BuildLabBuffer, sizeof(BuildLabBuffer));
-    RtlInitEmptyUnicodeString(&BuildLabString,
-                              BuildLabBuffer,
-                              sizeof(BuildLabBuffer));
-    RtlZeroMemory(VerInfo.szCSDVersion, sizeof(VerInfo.szCSDVersion));
-    RtlInitEmptyUnicodeString(&CSDVersionString,
-                              VerInfo.szCSDVersion,
-                              sizeof(VerInfo.szCSDVersion));
-    Status = RtlQueryRegistryValues(RTL_REGISTRY_WINDOWS_NT,
-                                    L"",
-                                    VersionConfigurationTable,
-                                    NULL,
-                                    NULL);
+    /* Safe Mode has one line to show it on, the desktop has two */
+    Status = RtlStringCchCopyW(pwszzVersion,
+                               cchDest,
+                               InSafeMode
+                                   ? LIBERNT_BUILD_HEADING L" " LIBERNT_BUILD_STAMP_W L"\n"
+                                   : LIBERNT_BUILD_HEADING L"\n" LIBERNT_BUILD_STAMP_W L"\n");
     if (!NT_SUCCESS(Status))
     {
         /* Indicate nothing is there */
@@ -3501,9 +3451,7 @@ NtUserSwitchDesktop(HDESK hdesk)
      * interactive window station: pulse the legacy (NT 3.5+)
      * event and send the desktop-switch notification (Vista+) */
     KePulseEvent(gpDisplaySession->DesktopSwitchEvent, EVENT_INCREMENT, FALSE);
-#if (_WIN32_WINNT >= _WIN32_WINNT_VISTA)
     IntNotifyWinEvent(EVENT_SYSTEM_DESKTOPSWITCH, NULL, OBJID_WINDOW, CHILDID_SELF, 0);
-#endif
 
     TRACE("SwitchDesktop gpdeskInputDesktop 0x%p\n", gpdeskInputDesktop);
     if (pdeskPrevious != NULL)

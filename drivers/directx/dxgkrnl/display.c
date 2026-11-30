@@ -1601,6 +1601,8 @@ DxgkpAdvancedColorFindLocked(
 {
     ULONG Index;
 
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
+
     for (Index = 0; Index < Adapter->AdvancedColorCount; Index++)
     {
         if (Adapter->AdvancedColor[Index].TargetId == TargetId)
@@ -1616,6 +1618,8 @@ DxgkpAdvancedColorRecordLocked(
     _In_ D3DDDI_VIDEO_PRESENT_TARGET_ID TargetId)
 {
     LONG Index = DxgkpAdvancedColorFindLocked(Adapter, TargetId);
+
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
 
     if (Index < 0 && Adapter->AdvancedColorCount < DXGKP_ADVANCED_COLOR_TARGETS)
     {
@@ -2638,6 +2642,9 @@ DxgkpDisplayCommitVidPnCandidateWithTarget(
          */
         if (Adapter->MiniportContext != NULL &&
             Adapter->MiniportContext->IsDisplayOnlyDriver &&
+            DxgkVidPnCoreDisplayOnlyTakesLargestSource(
+                VidPn->TargetModeSets[ActiveTargetIndex] != NULL ?
+                    VidPn->TargetModeSets[ActiveTargetIndex]->NumModes : 0) &&
             VidPn->SourceModeSets[ActiveSourceId] != NULL &&
             VidPn->SourceModeSets[ActiveSourceId]->NumModes > 0)
         {
@@ -2770,6 +2777,10 @@ DxgkpDisplayCommitVidPnCandidateWithTarget(
             BOOLEAN FoundSource = FALSE;
             SIZE_T BestSourceIndex = (SIZE_T)-1;
             ULONGLONG BestSourceScore = ~0ULL;
+            ULONG PinnedFormatRank = MAXULONG;
+
+            C_ASSERT(DXGK_VIDPN_CORE_FORMAT_A8R8G8B8 == D3DDDIFMT_A8R8G8B8);
+            C_ASSERT(DXGK_VIDPN_CORE_FORMAT_X8R8G8B8 == D3DDDIFMT_X8R8G8B8);
             for (i = 0; i < SrcSet->NumModes; i++)
             {
                 if (!PreferClosestPostSourceMode &&
@@ -2778,14 +2789,22 @@ DxgkpDisplayCommitVidPnCandidateWithTarget(
                     (UINT)SrcSet->Modes[i].Format.Graphics.PrimSurfSize.cx == DesiredWidth &&
                     (UINT)SrcSet->Modes[i].Format.Graphics.PrimSurfSize.cy == DesiredHeight)
                 {
-                    SrcSet->PinnedModeId = SrcSet->Modes[i].Id;
-                    SourceWidth = SrcSet->Modes[i].Format.Graphics.PrimSurfSize.cx;
-                    SourceHeight = SrcSet->Modes[i].Format.Graphics.PrimSurfSize.cy;
-                    FoundSource = TRUE;
-                    DXGKRNL_TRACE("DxgkpCommitVidPnToMiniport: pinned source mode id=%u "
-                                  "(%ux%u)\n", SrcSet->PinnedModeId,
-                                  SourceWidth, SourceHeight);
-                    break;
+                    ULONG FormatRank = DxgkVidPnCoreSourceFormatRank((ULONG)SrcSet->Modes[i].Format.Graphics.PixelFormat);
+
+                    if (FormatRank < PinnedFormatRank)
+                    {
+                        PinnedFormatRank = FormatRank;
+                        SrcSet->PinnedModeId = SrcSet->Modes[i].Id;
+                        SourceWidth = SrcSet->Modes[i].Format.Graphics.PrimSurfSize.cx;
+                        SourceHeight = SrcSet->Modes[i].Format.Graphics.PrimSurfSize.cy;
+                        FoundSource = TRUE;
+                        DXGKRNL_TRACE("DxgkpCommitVidPnToMiniport: pinned source mode id=%u "
+                                      "(%ux%u)\n", SrcSet->PinnedModeId,
+                                      SourceWidth, SourceHeight);
+                    }
+                    if (FormatRank == 0)
+                        break;
+                    continue;
                 }
 
                 if (Adapter->PostDisplayWidth > 0 && Adapter->PostDisplayHeight > 0)
@@ -3137,8 +3156,7 @@ DxgkpDisplayCommitVidPnCandidateWithTarget(
             /* The driver queued connection changes.  The rebuild worker
              * drains them through DxgkDdiQueryConnectionChange only when
              * this is set; otherwise it rebuilds from stale state. */
-            InterlockedExchange(&Adapter->ConnectorChangePending, 1);
-            (VOID)DxgkVidPnQueueHotPlugRebuild(Adapter);
+            (VOID)DxgkVidPnQueueConnectionChangeDrain(Adapter);
         }
 
         {
@@ -3454,6 +3472,8 @@ DxgkpDisplayCommitVidPnWhileSharedPrimaryLocked(
     if (Adapter == NULL)
         return STATUS_INVALID_PARAMETER;
     DxgkpBeginSharedSurfaceMutationLocked(Adapter);
+    ASSERT(KeGetCurrentIrql() < DISPATCH_LEVEL);
+
     (VOID)KeWaitForSingleObject(&Adapter->VidPnMutex, Executive, KernelMode, FALSE, NULL);
     hVidPn = (D3DKMDT_HVIDPN)Adapter->VidPn;
     if (!DxgkVidPnReference(hVidPn))
@@ -3800,6 +3820,14 @@ DxgkpPresentSourceRects(
         DxgkpPresentExitDiag(2, "no-shadow-or-vidpn", Adapter, &SharedSurface, Status);
         goto Cleanup;
     }
+    if (!SharedSurface.VidPnCommitted)
+    {
+        /* A shared primary belongs to a source in a VidPN path; a detached desktop has none, so its shadow is the desktop. */
+        ASSERT(SharedSurface.HeadlessDesktop);
+        Status = STATUS_SUCCESS;
+        goto Cleanup;
+    }
+    ASSERT(!SharedSurface.HeadlessDesktop);
 
     if (Count > DXGK_DIRTY_RECT_SLOTS)
     {
@@ -4113,6 +4141,8 @@ DxgkpPresentTimerDpc(
     UNREFERENCED_PARAMETER(Dpc);
     UNREFERENCED_PARAMETER(SystemArgument1);
     UNREFERENCED_PARAMETER(SystemArgument2);
+
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
 
     if (Adapter == NULL || InterlockedCompareExchange(&Adapter->SharedSurfaceAvailable, 0, 0) == 0 || !Adapter->PresentTimerActive || Adapter->FunctionalDeviceObject == NULL)
         return;
@@ -4635,7 +4665,8 @@ DxgkpDisplayDispatch(
                 {
                     DxgkVidPnDestroyDisplayModeCache(g_DisplayAdapter);
                     Status = DxgkVidPnQueryVideoModes(g_DisplayAdapter, NULL, 0, &NumModes->NumModes, FALSE);
-                    if (!NT_SUCCESS(Status) && !g_DisplayAdapter->MiniportContext->IsDisplayOnlyDriver)
+                    if (!NT_SUCCESS(Status) && !g_DisplayAdapter->MiniportContext->IsDisplayOnlyDriver &&
+                        !DxgkResetHoldsMiniport(g_DisplayAdapter))
                         break;
                 }
                 if (!NT_SUCCESS(Status))
@@ -4678,7 +4709,8 @@ DxgkpDisplayDispatch(
                                 &ModeCount, Stack->Parameters.DeviceIoControl.IoControlCode == IOCTL_VIDEO_QUERY_CURRENT_MODE);
                     if (NT_SUCCESS(Status))
                         BytesReturned = ModeCount * sizeof(*ModeInfo);
-                    if (NT_SUCCESS(Status) || !g_DisplayAdapter->MiniportContext->IsDisplayOnlyDriver)
+                    if (NT_SUCCESS(Status) ||
+                        (!g_DisplayAdapter->MiniportContext->IsDisplayOnlyDriver && !DxgkResetHoldsMiniport(g_DisplayAdapter)))
                         break;
                 }
                 DxgkpSnapshotCommittedDisplayState(g_DisplayAdapter, &CommittedWidth, &CommittedHeight, NULL);

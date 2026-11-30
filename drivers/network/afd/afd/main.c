@@ -331,7 +331,6 @@ AfdCreateSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
     PFILE_FULL_EA_INFORMATION EaInfo;
     PAFD_CREATE_PACKET ConnectInfo = NULL;
     //ULONG EaLength;
-    PWCHAR EaInfoValue = NULL;
     //UINT Disposition;
     UINT i;
     NTSTATUS Status = STATUS_SUCCESS;
@@ -366,10 +365,12 @@ AfdCreateSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
         ConnectInfo = (PAFD_CREATE_PACKET)(EaInfo->EaName + EaInfo->EaNameLength + 1);
         EaInfoValue = (PWCHAR)(((PCHAR)ConnectInfo) + sizeof(AFD_CREATE_PACKET));
 
-        //EaLength = sizeof(FILE_FULL_EA_INFORMATION) + EaInfo->EaNameLength + EaInfo->EaValueLength;
-
-        AFD_DbgPrint(MID_TRACE,("EaInfo: %p, EaInfoValue: %p\n",
-                                EaInfo, EaInfoValue));
+        if (!NT_SUCCESS(Status))
+        {
+            Irp->IoStatus.Status = Status;
+            IoCompleteRequest(Irp, IO_NO_INCREMENT);
+            return Status;
+        }
     }
 
     AFD_DbgPrint(MID_TRACE,("About to allocate the new FCB\n"));
@@ -423,9 +424,7 @@ AfdCreateSocket(PDEVICE_OBJECT DeviceObject, PIRP Irp,
     AFD_DbgPrint(MID_TRACE,("%p: Checking command channel\n", FCB));
 
     if( ConnectInfo ) {
-        PAFD_CREATE_PACKET_NT6 ConnectInfoNt6 = (PAFD_CREATE_PACKET_NT6)ConnectInfo;
         PWCHAR TransportName = ConnectInfo->TransportName;
-        ULONG SizeOfTransportName = ConnectInfo->SizeOfTransportName;
 
         if (EaInfo->EaValueLength >= FIELD_OFFSET(AFD_CREATE_PACKET_NT6, TransportName) + sizeof(WCHAR) &&
             ConnectInfoNt6->SizeOfTransportName ==

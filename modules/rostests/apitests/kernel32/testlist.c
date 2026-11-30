@@ -26,6 +26,7 @@ extern void func_CallbackCallingConventions(void);
 extern void func_CallbackMayRunLong(void);
 extern void func_Arm64ThreadContext(void);
 extern void func_ConsoleAlias(void);
+extern void func_ConsoleCharInput(void);
 extern void func_ConsoleCommandHistory(void);
 extern void func_ConsoleCP(void);
 extern void func_ConsoleFontInfo(void);
@@ -35,6 +36,7 @@ extern void func_ConsoleDbcsCells(void);
 extern void func_ConsoleEchoWide(void);
 extern void func_ConsoleInsertMode(void);
 extern void func_ConsoleProcessInheritance(void);
+extern void func_ConsoleReadSharedInput(void);
 extern void func_ConsoleVirtualTerminal(void);
 extern void func_CopyContext(void);
 extern void func_CpuSetsApi(void);
@@ -146,6 +148,7 @@ extern void func_lstrlen(void);
 extern void func_MailslotRead(void);
 extern void func_MappedImageRename(void);
 extern void func_MappedReadAfterWrite(void);
+extern void func_MaximumProcessorCount(void);
 extern void func_MuiResources(void);
 extern void func_MultiByteToWideChar(void);
 extern void func_NamedPipeClientComputerName(void);
@@ -158,6 +161,7 @@ extern void func_PerfProvider(void);
 extern void func_Pipes(void);
 extern void func_PackageIdentity(void);
 extern void func_PackageNames(void);
+extern void func_ParentHandleList(void);
 extern void func_PixeloramaCompat(void);
 extern void func_ProcessAffinityUpdateMode(void);
 extern void func_ProcessPreferredUILanguages(void);
@@ -206,6 +210,7 @@ extern void func_ExitedClientId(void);
 extern void func_ExitedProcessImage(void);
 extern void func_ThreadKernelStack(void);
 extern void func_SleepTickRounding(void);
+extern void func_SleepZeroPriority(void);
 extern void func_SwitchToThreadPriority(void);
 extern void func_QueryInterruptTimePrecise(void);
 extern void func_ProcessAffinityQueued(void);
@@ -224,6 +229,7 @@ extern void func_UEFIFirmware(void);
 extern void func_VolumeMountPoints(void);
 extern void func_WaitFileHandle(void);
 extern void func_WaitForMultipleObjects(void);
+extern void func_WakeIdleProcessor(void);
 extern void func_WorkingSetTrimDirty(void);
 extern void func_WerRegisterFile(void);
 extern void func_WerRegistration(void);
@@ -270,6 +276,7 @@ const struct test winetest_testlist[] =
     { "CallbackMayRunLong",          func_CallbackMayRunLong },
     { "Arm64ThreadContext",          func_Arm64ThreadContext },
     { "ConsoleAlias", func_ConsoleAlias },
+    { "ConsoleCharInput",            func_ConsoleCharInput },
     { "ConsoleCommandHistory",     func_ConsoleCommandHistory },
     { "ConsoleCP",                   func_ConsoleCP },
     { "ConsoleFontInfo",           func_ConsoleFontInfo },
@@ -279,6 +286,7 @@ const struct test winetest_testlist[] =
     { "ConsoleEchoWide",             func_ConsoleEchoWide },
     { "ConsoleInsertMode",           func_ConsoleInsertMode },
     { "ConsoleProcessInheritance",   func_ConsoleProcessInheritance },
+    { "ConsoleReadSharedInput",      func_ConsoleReadSharedInput },
     { "ConsoleVirtualTerminal",      func_ConsoleVirtualTerminal },
     { "CopyContext",                 func_CopyContext },
     { "CpuSetsApi",                  func_CpuSetsApi },
@@ -388,6 +396,7 @@ const struct test winetest_testlist[] =
     { "MailslotRead",                func_MailslotRead },
     { "MappedImageRename",           func_MappedImageRename },
     { "MappedReadAfterWrite",        func_MappedReadAfterWrite },
+    { "MaximumProcessorCount",       func_MaximumProcessorCount },
     { "MuiResources",                func_MuiResources },
     { "MultiByteToWideChar",         func_MultiByteToWideChar },
     { "NamedPipeClientComputerName", func_NamedPipeClientComputerName },
@@ -400,6 +409,7 @@ const struct test winetest_testlist[] =
     { "Pipes",                       func_Pipes },
     { "PackageIdentity",             func_PackageIdentity },
     { "PackageNames",                func_PackageNames },
+    { "ParentHandleList",            func_ParentHandleList },
     { "PixeloramaCompat",            func_PixeloramaCompat },
     { "ProcessAffinityUpdateMode",   func_ProcessAffinityUpdateMode },
     { "ProcessPreferredUILanguages", func_ProcessPreferredUILanguages },
@@ -445,6 +455,7 @@ const struct test winetest_testlist[] =
     { "ExitedProcessImage",          func_ExitedProcessImage },
     { "ThreadKernelStack",           func_ThreadKernelStack },
     { "SleepTickRounding",           func_SleepTickRounding },
+    { "SleepZeroPriority",           func_SleepZeroPriority },
     { "SwitchToThreadPriority",      func_SwitchToThreadPriority },
     { "QueryInterruptTimePrecise",   func_QueryInterruptTimePrecise },
     { "ProcessAffinityQueued",       func_ProcessAffinityQueued },
@@ -463,6 +474,7 @@ const struct test winetest_testlist[] =
     { "VolumeMountPoints",           func_VolumeMountPoints },
     { "WaitFileHandle",              func_WaitFileHandle },
     { "WaitForMultipleObjects",      func_WaitForMultipleObjects },
+    { "WakeIdleProcessor",           func_WakeIdleProcessor },
     { "WorkingSetTrimDirty",         func_WorkingSetTrimDirty },
     { "WerRegisterFile",             func_WerRegisterFile },
     { "WerRegistration",             func_WerRegistration },

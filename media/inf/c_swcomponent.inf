@@ -35,7 +35,7 @@ AddService = , 0x00000002
 
 [Strings]
 ; Non-localizable
-LiberNT = "Orosi Project"
+LiberNT = "LiberNT Project"
 
 ; Localizable
 SoftwareComponentClassName = "Software components"

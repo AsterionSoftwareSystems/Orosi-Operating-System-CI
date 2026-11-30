@@ -29,12 +29,14 @@ static VOID XHCI_ReleaseSpinLock(_Inout_ PKSPIN_LOCK SpinLock, _In_ KIRQL OldIrq
         KeReleaseSpinLock(SpinLock, OldIrql);
 }
 
+#if DBG
 static inline BOOLEAN XHCI_IsLockIrql(VOID)
 {
     KIRQL Irql = KeGetCurrentIrql();
 
     return Irql == DISPATCH_LEVEL || Irql == HIGH_LEVEL;
 }
+#endif
 
 #undef KeAcquireSpinLock
 #undef KeReleaseSpinLock
@@ -3463,7 +3465,7 @@ XHCI_FindSlotByTopology(
     for (SlotIndex = 1; SlotIndex <= Extension->MaxSlots && SlotIndex <= XHCI_MAX_SLOTS; SlotIndex++)
     {
         PXHCI_DEVICE_SLOT Slot = &Extension->DeviceSlots[SlotIndex];
-        if (!Slot->InUse)
+        if (!Slot->InUse || Slot->UsbDeviceAddress != 0)
             continue;
 
         if (Slot->RouteString == RouteString && Slot->RootPortNumber == RootPort)
@@ -7710,6 +7712,8 @@ XHCI_TransferPollDpc(
     UNREFERENCED_PARAMETER(SystemArg1);
     UNREFERENCED_PARAMETER(SystemArg2);
 
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
+
     if (!Extension)
         return;
 
@@ -7821,6 +7825,7 @@ XHCI_CompleteDeferredTransferLocked(
     PXHCI_ENDPOINT Endpoint;
     PUSBPORT_TRANSFER_PARAMETERS TransferParameters;
     ULONG BytesTransferred;
+
     BOOLEAN IsIsochronous;
 
     ASSERT(Extension != NULL);

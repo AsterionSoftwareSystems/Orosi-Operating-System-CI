@@ -26,6 +26,7 @@ HANDLE ProcessHeap;
 SETUPDATA SetupData;
 
 PPARTENTRY InstallPartition = NULL;
+static BOOLEAN InstallVolumeFormatted = FALSE;
 #define InstallVolume (InstallPartition->Volume)
 
 PPARTENTRY SystemPartition = NULL;

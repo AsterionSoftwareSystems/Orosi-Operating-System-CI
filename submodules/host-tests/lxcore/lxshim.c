@@ -283,6 +283,11 @@ LxTmpfsFileInode(PLX_FILE File)
 }
 
 VOID
+LxTmpfsFileAccessed(PLX_FILE File)
+{
+}
+
+VOID
 LxTmpfsFileModified(PLX_FILE File)
 {
 }

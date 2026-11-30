@@ -41,7 +41,7 @@ LoadOrderGroup = Extended Base
 
 [Strings]
 ; Non-localizable
-LiberNT = "Orosi Project"
+LiberNT = "LiberNT Project"
 
 ; Localizable
 GenericMfg = "(Standard system devices)"

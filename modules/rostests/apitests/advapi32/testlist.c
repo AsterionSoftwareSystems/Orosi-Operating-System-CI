@@ -36,6 +36,7 @@ extern void func_LookupAccountName(void);
 extern void func_LookupAccountSid(void);
 extern void func_MachineGuid(void);
 extern void func_NotifyBootConfigStatus(void);
+extern void func_WindowsVersionValues(void);
 extern void func_OpenTrace(void);
 extern void func_PrivilegeNames(void);
 extern void func_QueryServiceConfig(void);
@@ -49,6 +50,7 @@ extern void func_RegCreateKeyLink(void);
 extern void func_RegNotifyThreadAgnostic(void);
 extern void func_RegNotifyThreadExit(void);
 extern void func_RegLoadAppKey(void);
+extern void func_RegLoadMUIString(void);
 extern void func_RegOpenKeyExW(void);
 extern void func_RegOpenKeyTransacted(void);
 extern void func_RegQueryInfoKey(void);
@@ -118,6 +120,7 @@ const struct test winetest_testlist[] =
     { "LookupAccountSid", func_LookupAccountSid },
     { "MachineGuid", func_MachineGuid },
     { "NotifyBootConfigStatus", func_NotifyBootConfigStatus },
+    { "WindowsVersionValues", func_WindowsVersionValues },
     { "OpenTrace", func_OpenTrace },
     { "PrivilegeNames", func_PrivilegeNames },
     { "QueryServiceConfig", func_QueryServiceConfig },
@@ -131,6 +134,7 @@ const struct test winetest_testlist[] =
     { "RegNotifyThreadAgnostic", func_RegNotifyThreadAgnostic },
     { "RegNotifyThreadExit", func_RegNotifyThreadExit },
     { "RegLoadAppKey", func_RegLoadAppKey },
+    { "RegLoadMUIString", func_RegLoadMUIString },
     { "RegQueryInfoKey", func_RegQueryInfoKey },
     { "RegQueryMultipleValues", func_RegQueryMultipleValues },
     { "RegOpenKeyExW", func_RegOpenKeyExW },

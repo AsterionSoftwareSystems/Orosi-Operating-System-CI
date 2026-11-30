@@ -322,10 +322,6 @@ set(RDPSERVER_DIR "" CACHE PATH
 set(RDPSERVER_CONFIG_DIR "" CACHE PATH
     "Directory with a private rdpserver.ini and its TLS certificate/key for the RDP console server")
 
-cmake_dependent_option(ENABLE_ROSV
-                       "Whether to build the ROSV VMX hypervisor driver and its user-mode tools." OFF
-                       "ARCH STREQUAL amd64" OFF)
-
 cmake_dependent_option(FREELDR_HTTP_BOOT
                        "Whether to build the FreeLdr UEFI HTTP boot path." OFF
                        "LATTEPANDAMU_SUPPORT OR RPI_SUPPORT" OFF)
@@ -392,7 +388,10 @@ set(USE_DUMMY_PSEH FALSE CACHE BOOL
 "Whether to disable PSEH support.")
 
 set(REACTOS_TARGET_NT "0xA00" CACHE STRING
-"Target NT version (e.g. 0x502, 0x600, 0x601, 0xA00)")
+"Target NT version (0xA00 or later)")
+if(REACTOS_TARGET_NT LESS 0xA00)
+    message(FATAL_ERROR "LiberNT requires NT 10 or later")
+endif()
 
 set(REACTOS_GRAPHICS_DRIVER_MODEL "WDDM" CACHE STRING
 "Display driver model to build. Specify XPDM or WDDM.")

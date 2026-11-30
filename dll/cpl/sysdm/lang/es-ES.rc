@@ -63,7 +63,6 @@ BEGIN
     PUSHBUTTON "Configuración", IDC_STAREC, 194, 172, 50, 15
     PUSHBUTTON "Ajustes del sistema", IDC_SYSSETTINGS, 6, 202, 80, 15
     PUSHBUTTON "Variables de entorno", IDC_ENVVAR, 88, 202, 80, 15
-    PUSHBUTTON "Informar de errores", IDC_ERRORREPORT, 170, 202, 80, 15
 END
 
 IDD_SYSSETTINGS DIALOGEX 0, 0, 221, 106

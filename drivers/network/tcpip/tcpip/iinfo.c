@@ -68,24 +68,56 @@ static VOID IfInfoDetectType(PLAN_ADAPTER IF, PIF_INFO_ROW Row)
     {
         switch (Medium)
         {
-            case NdisPhysicalMediumWirelessLan:
-#if (_WIN32_WINNT >= _WIN32_WINNT_VISTA)
-                Row->Type = IF_TYPE_IEEE80211;
-#else
-                Row->Type = MIB_IF_TYPE_ETHERNET;
+            NdisStatus = NDISCall(IF,
+                                  NdisRequestQueryInformation,
+                                  OID_GEN_PHYSICAL_MEDIUM,
+                                  &Medium,
+                                  sizeof(ULONG));
+            if (NdisStatus == NDIS_STATUS_SUCCESS)
+            {
+                switch (Medium)
+                {
+#if 0
+                    case NdisPhysicalMediumUnspecified:
 #endif
-                break;
-#if (_WIN32_WINNT >= _WIN32_WINNT_VISTA)
-            case NdisPhysicalMediumNative802_11:
-                Row->Type = IF_TYPE_IEEE80211;
-                break;
+                    case NdisPhysicalMediumWirelessLan:
+                        /* Win2003: MIB_IF_TYPE_ETHERNET; Vista+: IF_TYPE_IEEE80211 */
+                        OutData->if_type = IF_TYPE_IEEE80211;
+                        break;
+#if 0
+                    case NdisPhysicalMediumCableModem:
+                    case NdisPhysicalMediumPhoneLine:
+                    case NdisPhysicalMediumPowerLine:
+                    case NdisPhysicalMediumDSL:
+                    case NdisPhysicalMediumFibreChannel:
+                    case NdisPhysicalMedium1394:
+                    case NdisPhysicalMediumWirelessWan:
 #endif
-            case NdisPhysicalMedium802_3:
-                Row->Type = MIB_IF_TYPE_ETHERNET;
-                break;
-            case NdisPhysicalMedium802_5:
-                Row->Type = MIB_IF_TYPE_TOKENRING;
-                break;
+                    /* NDIS 6.0+ (Vista+) */
+                    case NdisPhysicalMediumNative802_11:
+                        OutData->if_type = IF_TYPE_IEEE80211;
+                        break;
+#if 0
+                    case NdisPhysicalMediumBluetooth:
+                    case NdisPhysicalMediumInfiniband:
+                    case NdisPhysicalMediumWiMax:
+                    case NdisPhysicalMediumUWB:
+#endif
+                    case NdisPhysicalMedium802_3:
+                        OutData->if_type = MIB_IF_TYPE_ETHERNET;
+                        break;
+
+                    case NdisPhysicalMedium802_5:
+                        OutData->if_type = MIB_IF_TYPE_TOKENRING;
+                        break;
+#if 0
+                    case NdisPhysicalMediumIrda:
+                    case NdisPhysicalMediumWiredWAN:
+                    case NdisPhysicalMediumWiredCoWan:
+                    case NdisPhysicalMediumOther:
+#endif
+                }
+            }
         }
     }
 

@@ -3,8 +3,10 @@ list(APPEND SOURCE
     ../include/msgtrace.c
     button.c
     ButtonShield.c
+    ClassModule.c
     EditImeContext.c
     imagelist.c
+    ListViewActivate.c
     ListViewGroups.c
     LoadIconWithScaleDown.c
     propsheet.c

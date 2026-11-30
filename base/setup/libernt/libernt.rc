@@ -25,6 +25,9 @@ IDR_FILESECURITY RCDATA "../../../boot/bootdata/filesecurity.txt"
 
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "libernt.exe.manifest"
 
+/* The file security of the preinstalled image */
+IDR_FILESECURITY RCDATA "../../../boot/bootdata/filesecurity.txt"
+
 /* UTF-8 */
 #pragma code_page(65001)
 

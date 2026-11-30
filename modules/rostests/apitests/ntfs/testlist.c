@@ -16,6 +16,7 @@ extern void func_DismountRemount(void);
 extern void func_AppendAfterWrite(void);
 extern void func_ClearDirtyAfterCheck(void);
 extern void func_NamedStreams(void);
+extern void func_ConcurrentIo(void);
 
 const struct test winetest_testlist[] =
 {
@@ -27,5 +28,6 @@ const struct test winetest_testlist[] =
     { "AppendAfterWrite", func_AppendAfterWrite },
     { "ClearDirtyAfterCheck", func_ClearDirtyAfterCheck },
     { "NamedStreams", func_NamedStreams },
+    { "ConcurrentIo", func_ConcurrentIo },
     { 0, 0 }
 };

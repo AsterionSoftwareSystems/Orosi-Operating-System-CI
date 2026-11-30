@@ -1,6 +1,7 @@
 #pragma once
 
-#define IDD_CONSENT        100
+#define IDD_CONSENT             100
+#define IDD_CONSENT_CREDENTIALS 101
 
 #define IDC_SHIELD         1001
 #define IDC_HEADER         1002
@@ -15,3 +16,8 @@
 #define IDC_LOCATION       1011
 #define IDC_COMMAND_LABEL  1012
 #define IDC_CERT           1013
+#define IDC_USER_LABEL     1014
+#define IDC_USER           1015
+#define IDC_PASSWORD_LABEL 1016
+#define IDC_PASSWORD       1017
+#define IDC_STATUS         1018

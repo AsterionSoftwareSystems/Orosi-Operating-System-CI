@@ -5,8 +5,13 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
  * Started by the elevation broker as SYSTEM in the user's session, on the user's
- * desktop. Command line: consent.exe <caller hwnd in hex> "<final path>" <command line>
- * The exit code is IDYES or IDNO.
+ * desktop. Command lines:
+ *   consent.exe <caller hwnd in hex> "<final path>" <command line>
+ *       the consent prompt (Yes / No); the exit code is IDYES or IDNO
+ *   consent.exe /c "<account or empty>" <record pipe in hex> <verdict pipe in hex> <caller hwnd> "<final path>" <command line>
+ *       the credential prompt: an administrator's name and password, typed here and sent to the
+ *       broker over the inherited record pipe; the broker alone runs the logon and answers on the
+ *       verdict pipe, as many times as it allows. IDYES only after the broker's "ok".
  *
  * The prompt names the program, its publisher (the signer of an Authenticode signature
  * the system trusts, else Unknown with a warning band), where the file came from, and on
@@ -22,6 +27,7 @@
 #include <softpub.h>
 #include <prsht.h>
 #include <cryptuiapi.h>
+#include <lm.h>
 #include <wchar.h>
 #include <stdlib.h>
 #include <strsafe.h>
@@ -35,14 +41,37 @@
 #endif
 
 /* Window heights in dialog units, details hidden and shown */
-#define CONSENT_HEIGHT_PLAIN   120
-#define CONSENT_HEIGHT_DETAILS 214
+#define CONSENT_HEIGHT_PLAIN       120
+#define CONSENT_HEIGHT_DETAILS     214
+#define CREDENTIAL_HEIGHT_PLAIN    172
+#define CREDENTIAL_HEIGHT_DETAILS  266
+
+/* The record consent writes and the verdicts the broker answers; both sides keep these */
+#define CONSENT_RECORD_VERSION 1
+typedef struct _CONSENT_CREDENTIAL_RECORD
+{
+    DWORD Size;
+    DWORD Version;
+    WCHAR User[256];
+    WCHAR Domain[256];
+    WCHAR Password[256];
+} CONSENT_CREDENTIAL_RECORD, *PCONSENT_CREDENTIAL_RECORD;
+
+#define CONSENT_VERDICT_OK          0
+#define CONSENT_VERDICT_WRONG       1
+#define CONSENT_VERDICT_NOT_ADMIN   2
+#define CONSENT_VERDICT_REFUSED     3
+#define CONSENT_VERDICT_RESTRICTED  4
 
 typedef struct _CONSENT_ARGS
 {
     HWND hwndCaller;
     PCWSTR ImagePath;
     PCWSTR CommandLine;
+    BOOL Credentials;               /* the credential prompt */
+    PCWSTR Account;                 /* the account the broker fixed, or empty */
+    HANDLE RecordPipe;              /* consent writes */
+    HANDLE VerdictPipe;             /* consent reads */
 } CONSENT_ARGS, *PCONSENT_ARGS;
 
 typedef struct _CONSENT_STATE
@@ -249,9 +278,11 @@ ShowDetails(HWND hwnd, PCONSENT_STATE State, BOOL Show)
 {
     static const int Controls[] = { IDC_LOCATION_LABEL, IDC_LOCATION, IDC_COMMAND_LABEL, IDC_COMMAND };
     size_t i;
+    int Plain = State->Args->Credentials ? CREDENTIAL_HEIGHT_PLAIN : CONSENT_HEIGHT_PLAIN;
+    int Details = State->Args->Credentials ? CREDENTIAL_HEIGHT_DETAILS : CONSENT_HEIGHT_DETAILS;
 
     State->DetailsShown = Show;
-    SetDialogHeight(hwnd, Show ? CONSENT_HEIGHT_DETAILS : CONSENT_HEIGHT_PLAIN);
+    SetDialogHeight(hwnd, Show ? Details : Plain);
     for (i = 0; i < _countof(Controls); i++)
         ShowWindow(GetDlgItem(hwnd, Controls[i]), Show ? SW_SHOW : SW_HIDE);
     ShowWindow(GetDlgItem(hwnd, IDC_CERT), (Show && State->Verified) ? SW_SHOW : SW_HIDE);
@@ -272,6 +303,85 @@ ShowCertificate(HWND hwnd, PCONSENT_STATE State)
     View.dwFlags = CRYPTUI_DISABLE_EDITPROPERTIES | CRYPTUI_DISABLE_ADDTOSTORE;
     View.pCertContext = State->SignerCert;
     CryptUIDlgViewCertificateW(&View, NULL);
+}
+
+/* The enabled user accounts of the local Administrators group, by SID (level 2), as the
+   choices of the credential prompt; the broker still decides whom it accepts */
+static
+void
+FillAdministrators(HWND Combo)
+{
+    PLOCALGROUP_MEMBERS_INFO_2 Members = NULL;
+    DWORD Read = 0, Total = 0, i;
+
+    if (NetLocalGroupGetMembers(NULL, L"Administrators", 2, (LPBYTE *)&Members, MAX_PREFERRED_LENGTH,
+                                &Read, &Total, NULL) != NERR_Success || Members == NULL)
+    {
+        return;
+    }
+    for (i = 0; i < Read; i++)
+    {
+        PCWSTR Name;
+        PUSER_INFO_1 User = NULL;
+        BOOL Enabled = TRUE;
+
+        if (Members[i].lgrmi2_sidusage != SidTypeUser || Members[i].lgrmi2_domainandname == NULL)
+            continue;
+        Name = wcschr(Members[i].lgrmi2_domainandname, L'\\');
+        Name = Name ? Name + 1 : Members[i].lgrmi2_domainandname;
+        if (NetUserGetInfo(NULL, Name, 1, (LPBYTE *)&User) == NERR_Success && User != NULL)
+        {
+            Enabled = !(User->usri1_flags & UF_ACCOUNTDISABLE);
+            NetApiBufferFree(User);
+        }
+        if (Enabled && SendMessageW(Combo, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)Name) == CB_ERR)
+            SendMessageW(Combo, CB_ADDSTRING, 0, (LPARAM)Name);
+    }
+    NetApiBufferFree(Members);
+}
+
+/* Writes the typed credentials to the broker and reads its verdict; the record and the typed
+   password leave memory before this returns, whatever the verdict */
+static
+DWORD
+SendCredentials(HWND hwnd, PCONSENT_ARGS Args)
+{
+    CONSENT_CREDENTIAL_RECORD Record;
+    WCHAR Account[512];
+    PCWSTR Separator;
+    DWORD Written = 0, Read = 0, Verdict = CONSENT_VERDICT_REFUSED;
+
+    ZeroMemory(&Record, sizeof(Record));
+    Record.Size = sizeof(Record);
+    Record.Version = CONSENT_RECORD_VERSION;
+
+    GetDlgItemTextW(hwnd, IDC_USER, Account, _countof(Account));
+    Separator = wcschr(Account, L'\\');
+    if (Separator)
+    {
+        StringCchCopyNW(Record.Domain, _countof(Record.Domain), Account, Separator - Account);
+        StringCchCopyW(Record.User, _countof(Record.User), Separator + 1);
+    }
+    else if ((Separator = wcschr(Account, L'@')) != NULL)
+    {
+        StringCchCopyW(Record.User, _countof(Record.User), Account);
+    }
+    else
+    {
+        StringCchCopyW(Record.Domain, _countof(Record.Domain), L".");
+        StringCchCopyW(Record.User, _countof(Record.User), Account);
+    }
+    GetDlgItemTextW(hwnd, IDC_PASSWORD, Record.Password, _countof(Record.Password));
+    SetDlgItemTextW(hwnd, IDC_PASSWORD, L"");
+
+    if (WriteFile(Args->RecordPipe, &Record, sizeof(Record), &Written, NULL) && Written == sizeof(Record))
+    {
+        if (!ReadFile(Args->VerdictPipe, &Verdict, sizeof(Verdict), &Read, NULL) || Read != sizeof(Verdict))
+            Verdict = CONSENT_VERDICT_REFUSED;
+    }
+    SecureZeroMemory(&Record, sizeof(Record));
+    SecureZeroMemory(Account, sizeof(Account));
+    return Verdict;
 }
 
 static
@@ -317,10 +427,35 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             FormatCommandLine(State->Args->CommandLine, Display, _countof(Display));
             SetDlgItemTextW(hwnd, IDC_COMMAND, State->Args->CommandLine[0] ? State->Args->CommandLine : Display);
 
+            if (State->Args->Credentials)
+            {
+                HWND Combo = GetDlgItem(hwnd, IDC_USER);
+                SendDlgItemMessageW(hwnd, IDC_PASSWORD, EM_LIMITTEXT, 255, 0);
+                SendMessageW(Combo, CB_LIMITTEXT, 511, 0);
+                if (State->Args->Account[0])
+                {
+                    /* the broker fixed the account: only the password is asked */
+                    SendMessageW(Combo, CB_ADDSTRING, 0, (LPARAM)State->Args->Account);
+                    SendMessageW(Combo, CB_SETCURSEL, 0, 0);
+                    EnableWindow(Combo, FALSE);
+                }
+                else
+                {
+                    FillAdministrators(Combo);
+                    if (SendMessageW(Combo, CB_GETCOUNT, 0, 0) > 0)
+                        SendMessageW(Combo, CB_SETCURSEL, 0, 0);
+                }
+            }
+
             ShowDetails(hwnd, State, FALSE);
             PlaceNearCaller(hwnd, State->Args->hwndCaller);
             SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             SetForegroundWindow(hwnd);
+            if (State->Args->Credentials)
+            {
+                SetFocus(GetDlgItem(hwnd, State->Args->Account[0] ? IDC_PASSWORD : IDC_USER));
+                return FALSE;
+            }
             return TRUE;
         }
 
@@ -340,9 +475,37 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             switch (LOWORD(wParam))
             {
                 case IDYES:
+                    if (State->Args->Credentials)
+                    {
+                        DWORD Verdict = SendCredentials(hwnd, State->Args);
+                        switch (Verdict)
+                        {
+                            case CONSENT_VERDICT_OK:
+                                EndDialog(hwnd, IDYES);
+                                break;
+                            case CONSENT_VERDICT_WRONG:
+                                SetDlgItemTextW(hwnd, IDC_STATUS, L"The user name or password is incorrect. Try again.");
+                                SetFocus(GetDlgItem(hwnd, IDC_PASSWORD));
+                                break;
+                            case CONSENT_VERDICT_NOT_ADMIN:
+                                SetDlgItemTextW(hwnd, IDC_STATUS, L"This account cannot approve the request. Use an administrator account.");
+                                SetFocus(GetDlgItem(hwnd, IsWindowEnabled(GetDlgItem(hwnd, IDC_USER)) ? IDC_USER : IDC_PASSWORD));
+                                break;
+                            case CONSENT_VERDICT_RESTRICTED:
+                                SetDlgItemTextW(hwnd, IDC_STATUS, L"Account restrictions are preventing this user from signing in.");
+                                SetFocus(GetDlgItem(hwnd, IDC_PASSWORD));
+                                break;
+                            default:
+                                EndDialog(hwnd, IDNO);
+                                break;
+                        }
+                        return TRUE;
+                    }
+                    EndDialog(hwnd, IDYES);
+                    return TRUE;
                 case IDNO:
                 case IDCANCEL:
-                    EndDialog(hwnd, LOWORD(wParam) == IDYES ? IDYES : IDNO);
+                    EndDialog(hwnd, IDNO);
                     return TRUE;
                 case IDC_DETAILS:
                     ShowDetails(hwnd, State, !State->DetailsShown);
@@ -363,6 +526,8 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 DeleteObject(State->BannerBrush);
                 State->BannerBrush = NULL;
             }
+            if (State && State->Args->Credentials)
+                SetDlgItemTextW(hwnd, IDC_PASSWORD, L"");
             break;
     }
     return FALSE;
@@ -391,31 +556,62 @@ SkipArgument(PWSTR p)
     return p;
 }
 
+/* Cuts a quoted argument out of the command line in place; NULL when it is not quoted */
+static
+PWSTR
+TakeQuoted(PWSTR *Cursor)
+{
+    PWSTR p = *Cursor, q;
+
+    if (*p != L'"')
+        return NULL;
+    q = wcschr(p + 1, L'"');
+    if (q == NULL)
+        return NULL;
+    *q = UNICODE_NULL;
+    *Cursor = q + 1;
+    while (**Cursor == L' ' || **Cursor == L'\t')
+        (*Cursor)++;
+    return p + 1;
+}
+
 int
 WINAPI
 wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nShowCmd)
 {
-    CONSENT_ARGS Args = { NULL, L"", L"" };
+    CONSENT_ARGS Args = { NULL, L"", L"", FALSE, L"", NULL, NULL };
     CONSENT_STATE State;
-    PWSTR p = GetCommandLineW(), q;
+    PWSTR p = GetCommandLineW(), q, Quoted;
     INT_PTR Answer;
 
-    /* consent.exe <caller hwnd> "<path>" <command line> */
     p = SkipArgument(p);
     if (*p == UNICODE_NULL)
         return IDNO;
+
+    /* /c "<account>" <record pipe> <verdict pipe> ... : the credential prompt */
+    if ((p[0] == L'/' || p[0] == L'-') && (p[1] == L'c' || p[1] == L'C') && (p[2] == L' ' || p[2] == L'\t'))
+    {
+        p = SkipArgument(p);
+        Quoted = TakeQuoted(&p);
+        if (Quoted == NULL)
+            return IDNO;
+        Args.Account = Quoted;
+        Args.RecordPipe = (HANDLE)(ULONG_PTR)wcstoull(p, &q, 16);
+        p = SkipArgument(p);
+        Args.VerdictPipe = (HANDLE)(ULONG_PTR)wcstoull(p, &q, 16);
+        p = SkipArgument(p);
+        if (Args.RecordPipe == NULL || Args.VerdictPipe == NULL || *p == UNICODE_NULL)
+            return IDNO;
+        Args.Credentials = TRUE;
+    }
+
+    /* <caller hwnd> "<path>" <command line> */
     Args.hwndCaller = (HWND)(ULONG_PTR)wcstoull(p, &q, 16);
     p = SkipArgument(p);
-    if (*p != L'"')
+    Quoted = TakeQuoted(&p);
+    if (Quoted == NULL)
         return IDNO;
-    Args.ImagePath = p + 1;
-    q = wcschr(p + 1, L'"');
-    if (q == NULL)
-        return IDNO;
-    *q = UNICODE_NULL;
-    p = q + 1;
-    while (*p == L' ' || *p == L'\t')
-        p++;
+    Args.ImagePath = Quoted;
     Args.CommandLine = p;
     if (Args.hwndCaller != NULL && !IsWindow(Args.hwndCaller))
         Args.hwndCaller = NULL;
@@ -426,8 +622,14 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
     GetFileOrigin(Args.ImagePath, State.Origin, _countof(State.Origin));
 
     /* No owner: an owned dialog can be reached through its owner's thread, this one cannot */
-    Answer = DialogBoxParamW(hInstance, MAKEINTRESOURCEW(IDD_CONSENT), NULL, ConsentDlgProc, (LPARAM)&State);
+    Answer = DialogBoxParamW(hInstance,
+                             MAKEINTRESOURCEW(Args.Credentials ? IDD_CONSENT_CREDENTIALS : IDD_CONSENT),
+                             NULL, ConsentDlgProc, (LPARAM)&State);
     if (State.SignerCert)
         CertFreeCertificateContext(State.SignerCert);
+    if (Args.RecordPipe)
+        CloseHandle(Args.RecordPipe);
+    if (Args.VerdictPipe)
+        CloseHandle(Args.VerdictPipe);
     return (Answer == IDYES) ? IDYES : IDNO;
 }

@@ -652,7 +652,8 @@ typedef struct _CRED_WORKER
     HANDLE RecordPipe;  /* the broker reads */
     HANDLE VerdictPipe; /* the broker writes */
     BOOL VerifyOnly;    /* admin 1/3: only confirm the password, the caller's linked token is used */
-    PSID VerifySid;     /* in VerifyOnly, the account the password must belong to (the caller) */
+    PSID VerifySid;     /* in VerifyOnly, the account the password must belong to: VerifySidBuf or NULL */
+    BYTE VerifySidBuf[SECURITY_MAX_SID_SIZE];
     BOOL Allowed;
     HANDLE Token;       /* the process token for the standard-user case (NULL when VerifyOnly) */
 } CRED_WORKER, *PCRED_WORKER;
@@ -878,7 +879,13 @@ AskCredentials(
         Worker->RecordPipe = RecordRead;
         Worker->VerdictPipe = VerdictWrite;
         Worker->VerifyOnly = VerifyOnly;
-        Worker->VerifySid = VerifySid;
+        /* copy the caller SID into the worker so it owns what it compares; a worker abandoned
+         * on the bounded-join path must never read the handler's returned stack frame */
+        if (VerifySid != NULL && IsValidSid(VerifySid) &&
+            CopySid(sizeof(Worker->VerifySidBuf), Worker->VerifySidBuf, VerifySid))
+        {
+            Worker->VerifySid = (PSID)Worker->VerifySidBuf;
+        }
         hThread = CreateThread(NULL, 0, CredWorker, Worker, 0, NULL);
         if (hThread == NULL)
         {

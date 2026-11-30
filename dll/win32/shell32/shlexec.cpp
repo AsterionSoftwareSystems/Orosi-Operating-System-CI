@@ -639,11 +639,11 @@ PromptAndRunProcessAs(
     return hr;
 }
 
-/* Per-thread marker of a refused elevation, so the failure path shows no error whatever
- * API calls run between the refusal and ExecuteFailed. */
+/* Per-thread error of a failed elevation or Run As, so ExecuteFailed reports that error
+ * (or nothing, for a refusal) whatever API calls run in between. */
 static LONG s_Slot = (LONG)TLS_OUT_OF_INDEXES;
 
-static DWORD SHELL_RefusalSlot(void)
+static DWORD SHELL_FailureSlot(void)
 {
     if (s_Slot == (LONG)TLS_OUT_OF_INDEXES)
     {
@@ -665,25 +665,25 @@ EXTERN_C VOID SHELL_FreeExecuteSlots(VOID)
         TlsFree((DWORD)Slot);
 }
 
-static VOID SHELL_SetRefused(BOOL bRefused)
+static VOID SHELL_SetFailure(DWORD dwFailure)
 {
-    DWORD dwSlot = SHELL_RefusalSlot(), dwError = GetLastError();
+    DWORD dwSlot = SHELL_FailureSlot(), dwError = GetLastError();
     if (dwSlot != TLS_OUT_OF_INDEXES)
-        TlsSetValue(dwSlot, bRefused ? (LPVOID)1 : NULL);
+        TlsSetValue(dwSlot, (LPVOID)(ULONG_PTR)dwFailure);
     SetLastError(dwError);
 }
 
-static BOOL SHELL_TakeRefused(VOID)
+static DWORD SHELL_TakeFailure(VOID)
 {
-    DWORD dwSlot = SHELL_RefusalSlot(), dwError = GetLastError();
-    BOOL bRefused = FALSE;
+    DWORD dwSlot = SHELL_FailureSlot(), dwError = GetLastError();
+    DWORD dwFailure = 0;
     if (dwSlot != TLS_OUT_OF_INDEXES)
     {
-        bRefused = TlsGetValue(dwSlot) != NULL;
+        dwFailure = (DWORD)(ULONG_PTR)TlsGetValue(dwSlot);
         TlsSetValue(dwSlot, NULL);
     }
     SetLastError(dwError);
-    return bRefused;
+    return dwFailure;
 }
 
 /* Same rule as kernel32: only EnableLUA=1 turns UAC on */
@@ -870,9 +870,8 @@ static UINT_PTR SHELL_ExecuteW(const WCHAR *lpCmd, WCHAR *env, BOOL shWait,
             lasterror = hr == S_FALSE ? ERROR_CANCELLED
                       : HRESULT_FACILITY(hr) == FACILITY_WIN32 ? HRESULT_CODE(hr) : ERROR_ACCESS_DENIED;
             retval = SE_ERR_ACCESSDENIED;
-            /* A refusal shows no error, whatever runs before ExecuteFailed */
-            if (hr == S_FALSE)
-                SHELL_SetRefused(TRUE);
+            /* ExecuteFailed reports this error, or nothing for a refusal */
+            SHELL_SetFailure(lasterror);
             SetLastError(lasterror);
             goto done;
         }
@@ -2470,13 +2469,17 @@ static void do_error_dialog(UINT_PTR retval, HWND hwnd, PCWSTR filename)
 
 static UINT_PTR ExecuteFailed(UINT_PTR retval, SHELLEXECUTEINFOW &sei, LPCWSTR lpFile, BOOL AllowOpenWith = TRUE)
 {
-    if (SHELL_TakeRefused() && retval <= 32)
+    const DWORD failure = SHELL_TakeFailure();
+    if (failure == ERROR_CANCELLED && retval <= 32)
     {
         /* The user refused the elevation: fail with ERROR_CANCELLED and show nothing */
         sei.hInstApp = (HINSTANCE)UlongToHandle(SE_ERR_ACCESSDENIED);
         SetLastError(ERROR_CANCELLED);
         return SE_ERR_ACCESSDENIED;
     }
+    /* The box and the caller see the logon or elevation error, not a later one */
+    if (failure && retval <= 32)
+        SetLastError(failure);
     // A prompt the user dismissed is not an error to report; the dialog must not disturb the
     // last error the caller reads afterwards.
     const DWORD error = GetLastError();
@@ -2524,7 +2527,7 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
     UINT_PTR retval = SE_ERR_NOASSOC;
     BOOL appKnownSingular = FALSE, bVerbResolved = FALSE;
 
-    SHELL_SetRefused(FALSE);
+    SHELL_SetFailure(0);
 
     /* make a local copy of the LPSHELLEXECUTEINFO structure and work with this from now on */
     sei->hProcess = NULL;

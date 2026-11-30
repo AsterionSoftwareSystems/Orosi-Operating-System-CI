@@ -76,9 +76,10 @@ AtaPdoStartDevice(
 
     /* The port worker also freezes with FROZEN_REMOVED a device that vanished from the bus */
     if (AtaPdoIsDeviceGone(DevExt))
-        AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP);
+        AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP | QUEUE_FLAG_FROZEN_PNP_REMOVED);
     else
-        AtaReqThawQueue(DevExt, QUEUE_FLAG_FROZEN_PNP | QUEUE_FLAG_FROZEN_REMOVED);
+        AtaReqThawQueue(DevExt,
+                        QUEUE_FLAG_FROZEN_PNP | QUEUE_FLAG_FROZEN_PNP_REMOVED | QUEUE_FLAG_FROZEN_REMOVED);
     return STATUS_SUCCESS;
 }
 
@@ -111,7 +112,8 @@ AtaPdoRemoveDevice(
 
     PAGED_CODE();
 
-    AtaReqFreezeQueue(DevExt, QUEUE_FLAG_FROZEN_REMOVED);
+    /* Not FROZEN_REMOVED: the port worker would take a present device for a vanished one */
+    AtaReqFreezeQueue(DevExt, QUEUE_FLAG_FROZEN_PNP_REMOVED);
     AtaReqFlushDeviceQueue(&DevExt->Device);
     AtaPdoWmiRegistration(DevExt, FALSE);
 

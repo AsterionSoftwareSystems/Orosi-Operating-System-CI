@@ -104,6 +104,9 @@ struct VerifyJob
 };
 
 static Op *s_pending;       /* waits for the broker to connect */
+static bool s_elevating;    /* an elevated copy is starting; this window closes once it is up */
+static bool s_closePending; /* it is up, but an operation is still running here */
+static LONG s_opsRunning;
 
 static HRESULT DoLabel(const Op &o)
 {
@@ -129,6 +132,7 @@ static DWORD WINAPI OpThread(LPVOID param)
         job->Name = o->Name;
         HRESULT vhr = g_model.Elevated ? orostor::VerifyVolume(o->Target, job->Result)
                                        : g_broker.Verify(o->Target, job->Result);
+        InterlockedDecrement(&s_opsRunning);
         if (!PostMessageW(o->Hwnd, WM_DU_VERIFYDONE, (WPARAM)vhr, (LPARAM)job))
             delete job;
         delete o;
@@ -174,6 +178,7 @@ static DWORD WINAPI OpThread(LPVOID param)
                 done = IDS_ERR_LOSTLETTER;
             break;
     }
+    InterlockedDecrement(&s_opsRunning);
     PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)hr, MAKELPARAM(done, o->OldLetter));
     delete o;
     return 0;
@@ -181,11 +186,20 @@ static DWORD WINAPI OpThread(LPVOID param)
 
 static void RunOp(Op *o)
 {
+    /* no new operation while the elevated copy takes over (Dwight e577 SHOULD 1) */
+    if (s_elevating || s_closePending)
+    {
+        PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)HRESULT_FROM_WIN32(ERROR_BUSY), 0);
+        delete o;
+        return;
+    }
+    InterlockedIncrement(&s_opsRunning);
     HANDLE t = CreateThread(NULL, 0, OpThread, o, 0, NULL);
     if (t)
         CloseHandle(t);
     else
     {
+        InterlockedDecrement(&s_opsRunning);
         PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)HRESULT_FROM_WIN32(GetLastError()), 0);
         delete o;
     }
@@ -737,8 +751,6 @@ struct ElevWait
     HWND Hwnd;
     HANDLE Process;
 };
-static bool s_elevating;
-
 static DWORD WINAPI ElevWaitThread(LPVOID param)
 {
     ElevWait *w = (ElevWait *)param;
@@ -793,9 +805,9 @@ static void Elevate(HWND hwnd)
             ViewsRefresh();
             return;
         }
+        err = GetLastError();
         CloseHandle(sei.hProcess);
         delete w;
-        err = GetLastError();
         ok = FALSE;
     }
     g_model.Note = ElevationFailure(hwnd, HRESULT_FROM_WIN32(ok || !err ? ERROR_CANCELLED : err), true);
@@ -1069,6 +1081,11 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             ViewsRefresh();
             ShowFirstAid(hwnd, job->Name, (HRESULT)wp, job->Result);
             delete job;
+            if (s_closePending && !s_opsRunning)
+            {
+                DestroyWindow(hwnd);
+                return 0;
+            }
             StartRefresh(hwnd);
             return 0;
         }
@@ -1087,6 +1104,11 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (id == IDS_DONE_EJECT || id == IDS_DONE_ERASE || id == IDS_DONE_INIT)
                 MessageBoxW(hwnd, g_model.Note.c_str(), Res(IDS_APPTITLE).c_str(),
                             MB_OK | (SUCCEEDED(hr) ? MB_ICONINFORMATION : MB_ICONWARNING));
+            if (s_closePending && !s_opsRunning)
+            {
+                DestroyWindow(hwnd);
+                return 0;
+            }
             StartRefresh(hwnd);
             return 0;
         }
@@ -1097,7 +1119,11 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             s_elevating = false;
             if (wp == ERROR_SUCCESS)
             {
-                DestroyWindow(hwnd);
+                /* an operation already running here finishes and reports first */
+                if (s_opsRunning)
+                    s_closePending = true;
+                else
+                    DestroyWindow(hwnd);
                 return 0;
             }
             g_model.Note = ElevationFailure(hwnd, HRESULT_FROM_WIN32((DWORD)wp), true);

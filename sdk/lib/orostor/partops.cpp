@@ -243,7 +243,7 @@ static ULONG NewSignature(ULONG self)
 
 /* Erase clears the first and last MiB like diskpart clean: CREATE_DISK keeps sector 0's boot
    code, so a superfloppy's FAT boot sector (or a stale backup GPT) would be found again */
-static HRESULT ZeroDiskEnds(HANDLE disk, const Disk &d)
+static HRESULT ZeroDiskEnds(HANDLE disk, const Disk &d, bool &touched)
 {
     ULONG sector = d.LogicalSector ? d.LogicalSector : 512;
     ULONGLONG span = d.Id.Size < 2 * MiB ? d.Id.Size : MiB;
@@ -261,8 +261,13 @@ static HRESULT ZeroDiskEnds(HANDLE disk, const Disk &d)
         LARGE_INTEGER pos;
         pos.QuadPart = (LONGLONG)at[i];
         DWORD written = 0;
-        if (!SetFilePointerEx(disk, pos, NULL, FILE_BEGIN) ||
-            !WriteFile(disk, zero, (DWORD)span, &written, NULL))
+        if (!SetFilePointerEx(disk, pos, NULL, FILE_BEGIN))
+        {
+            hr = HRESULT_FROM_WIN32(GetLastError());
+            break;
+        }
+        touched = true;     /* a failed write may still have landed in part */
+        if (!WriteFile(disk, zero, (DWORD)span, &written, NULL))
             hr = HRESULT_FROM_WIN32(GetLastError());
         else if (written != span)
             hr = HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
@@ -342,17 +347,19 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
         }
         deleted = true;
     }
+    /* MUST M: on a RAW disk the zeroing is the first write, so it counts like the delete */
+    bool touched = false;
     if (r.Kind == ChangeKind::EraseDisk)
     {
-        hr = ZeroDiskEnds(disk.Get(), d);
+        hr = ZeroDiskEnds(disk.Get(), d, touched);
         if (FAILED(hr))
         {
             DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
             disk.Close();
             unlock();
-            if (!deleted)
+            if (!deleted && !touched)
                 restore();
-            return deleted ? ORO_E_ERASE_UNINITIALIZED : hr;
+            return deleted || touched ? ORO_E_ERASE_UNINITIALIZED : hr;
         }
     }
     if (!DeviceIoControl(disk.Get(), IOCTL_DISK_CREATE_DISK, &create, sizeof(create), NULL, 0, &returned, NULL))
@@ -361,10 +368,10 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
         DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
         disk.Close();
         unlock();
-        if (!deleted)
+        if (!deleted && !touched)
             restore();
         /* the old table is gone and no new one exists: say exactly that */
-        return deleted ? ORO_E_ERASE_UNINITIALIZED : hr;
+        return deleted || touched ? ORO_E_ERASE_UNINITIALIZED : hr;
     }
     DeviceIoControl(disk.Get(), IOCTL_DISK_UPDATE_PROPERTIES, NULL, 0, NULL, 0, &returned, NULL);
     disk.Close();

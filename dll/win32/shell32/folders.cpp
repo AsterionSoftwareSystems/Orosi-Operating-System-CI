@@ -89,7 +89,7 @@ BOOL GetIconOverlay(LPCITEMIDLIST pidl, WCHAR * wTemp, int* pIndex);
 /* An .exe whose manifest asks for requireAdministrator gets the shield overlay, as on Windows.
  * The overlay is asked for every painted item, so the answer is cached per path, size and
  * last-write time, and files that would be recalled from offline storage are not opened. */
-#define SHIELD_CACHE_SIZE 64
+#define SHIELD_CACHE_SIZE 256
 
 typedef struct _SHIELD_CACHE_ENTRY
 {
@@ -165,10 +165,9 @@ static BOOL SHELL32_ExeRequiresAdmin(IShellFolder *psf, PCUITEMID_CHILD pidl)
     LeaveCriticalSection(&SHELL32_ShieldCS);
 
     /* Not cached: read the manifest outside the lock (mapped as data only) */
+    /* A file that cannot be mapped (not PE, locked) is cached as "no shield" too */
     hMod = LoadLibraryExW(szPath, NULL, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-    if (!hMod)
-        return FALSE;
-    hRes = FindResourceW(hMod, MAKEINTRESOURCEW(1), RT_MANIFEST);
+    hRes = hMod ? FindResourceW(hMod, MAKEINTRESOURCEW(1), RT_MANIFEST) : NULL;
     if (hRes)
     {
         DWORD cb = SizeofResource(hMod, hRes);
@@ -178,7 +177,8 @@ static BOOL SHELL32_ExeRequiresAdmin(IShellFolder *psf, PCUITEMID_CHILD pidl)
         if (pData && cb)
             bAdmin = ManifestRequiresAdmin(pData, cb);
     }
-    FreeLibrary(hMod);
+    if (hMod)
+        FreeLibrary(hMod);
 
     EnterCriticalSection(&SHELL32_ShieldCS);
     for (i = 1; i < SHIELD_CACHE_SIZE; i++)

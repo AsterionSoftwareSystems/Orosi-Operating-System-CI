@@ -804,7 +804,6 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
     UINT cIds = 0, indexFirst = *pIndexMenu, indexDefault = indexFirst;
     int iDefVerbIndex = -1;
 
-    mii.fMask = MIIM_ID | MIIM_TYPE | MIIM_STATE | MIIM_DATA;
     mii.fType = MFT_STRING;
 
     POSITION it = m_StaticEntries.GetHeadPosition();
@@ -963,11 +962,11 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
                 forceFirstPos = FALSE;
             }
 
+            /* not MIIM_TYPE: InsertMenuItemW refuses it together with MIIM_BITMAP */
+            mii.fMask = MIIM_ID | MIIM_FTYPE | MIIM_STRING | MIIM_STATE | MIIM_DATA;
+            mii.hbmpItem = hShieldBitmap;
             if (hShieldBitmap)
-            {
                 mii.fMask |= MIIM_BITMAP;
-                mii.hbmpItem = hShieldBitmap;
-            }
             mii.fState = fState;
             mii.wID = iIdCmdFirst + cIds;
             if (InsertMenuItemW(hMenu, forceFirstPos ? indexFirst : pos, TRUE, &mii))

@@ -229,11 +229,72 @@ static const INFORMATION_CLASS_INFO SeTokenInformationClass[] = {
     IQS_SAME(ULONG, ULONG, ICIF_QUERY),
     /* TokenOriginatingProcessTrustLevel */
     IQS_NONE,
-    /* TokenOrosiElevatedLogon */
-    IQS_SAME(ULONG, ULONG, ICIF_SET),
 };
 
 /* PRIVATE FUNCTIONS **********************************************************/
+
+/* The logon authority records whether it judged a logon elevated by what it holds;
+   TokenElevation reports it next to the administrator-class groups. Set-only, TCB
+   privilege of the caller, never on the filtered half of a pair. */
+static
+NTSTATUS
+SepSetElevatedLogonMark(
+    _In_ HANDLE TokenHandle,
+    _In_reads_bytes_(Length) PVOID Information,
+    _In_ ULONG Length,
+    _In_ KPROCESSOR_MODE PreviousMode)
+{
+    PTOKEN Token;
+    ULONG Mark = 0;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    if (Length != sizeof(ULONG))
+        return STATUS_INFO_LENGTH_MISMATCH;
+
+    _SEH2_TRY
+    {
+        if (PreviousMode != KernelMode)
+            ProbeForRead(Information, sizeof(ULONG), sizeof(ULONG));
+        Mark = *(PULONG)Information;
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        _SEH2_YIELD(return _SEH2_GetExceptionCode());
+    }
+    _SEH2_END;
+
+    if (!SeSinglePrivilegeCheck(SeTcbPrivilege, PreviousMode))
+        return STATUS_PRIVILEGE_NOT_HELD;
+
+    Status = ObReferenceObjectByHandle(TokenHandle,
+                                       TOKEN_ADJUST_DEFAULT,
+                                       SeTokenObjectType,
+                                       PreviousMode,
+                                       (PVOID*)&Token,
+                                       NULL);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    SepAcquireTokenLockExclusive(Token);
+    if (Token->TokenFlags & TOKEN_LUA)
+    {
+        /* the filtered half of a pair answers 0 whatever it is told */
+        Status = STATUS_INVALID_PARAMETER;
+    }
+    else
+    {
+        if (Mark)
+            Token->TokenFlags |= TOKEN_ELEVATED_LOGON;
+        else
+            Token->TokenFlags &= ~TOKEN_ELEVATED_LOGON;
+        ExAllocateLocallyUniqueId(&Token->ModifiedId);
+    }
+    SepReleaseTokenLock(Token);
+    ObDereferenceObject(Token);
+    return Status;
+}
 
 /**
  * @brief
@@ -1974,6 +2035,10 @@ NtSetInformationToken(
 
     PreviousMode = ExGetPreviousMode();
 
+    /* the logon authority's verdict lives outside the public class range */
+    if (TokenInformationClass == TokenOrosiElevatedLogon)
+        return SepSetElevatedLogonMark(TokenHandle, TokenInformation, TokenInformationLength, PreviousMode);
+
     Status = DefaultSetInfoBufferCheck(TokenInformationClass,
                                        SeTokenInformationClass,
                                        RTL_NUMBER_OF(SeTokenInformationClass),
@@ -2346,39 +2411,6 @@ NtSetInformationToken(
                 /* Unlock the token */
                 SepReleaseTokenLock(Token);
 
-                break;
-            }
-
-            case TokenOrosiElevatedLogon:
-            {
-                ULONG ElevatedLogon = 0;
-
-                _SEH2_TRY
-                {
-                    /* Buffer size was already verified, no need to check here again */
-                    ElevatedLogon = *(PULONG)TokenInformation;
-                }
-                _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
-                {
-                    Status = _SEH2_GetExceptionCode();
-                    _SEH2_YIELD(goto Cleanup);
-                }
-                _SEH2_END;
-
-                /* Only the logon authority says what a logon holds */
-                if (!SeSinglePrivilegeCheck(SeTcbPrivilege, PreviousMode))
-                {
-                    Status = STATUS_PRIVILEGE_NOT_HELD;
-                    break;
-                }
-
-                SepAcquireTokenLockExclusive(Token);
-                if (ElevatedLogon)
-                    Token->TokenFlags |= TOKEN_ELEVATED_LOGON;
-                else
-                    Token->TokenFlags &= ~TOKEN_ELEVATED_LOGON;
-                ExAllocateLocallyUniqueId(&Token->ModifiedId);
-                SepReleaseTokenLock(Token);
                 break;
             }
 

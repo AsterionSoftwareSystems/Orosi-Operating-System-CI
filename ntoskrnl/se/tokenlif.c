@@ -1643,6 +1643,7 @@ SepPerformTokenFiltering(
         }
 
         AccessToken->TokenFlags |= TOKEN_LUA;
+        AccessToken->TokenFlags &= ~TOKEN_ELEVATED_LOGON;
     }
 
     Status = STATUS_SUCCESS;

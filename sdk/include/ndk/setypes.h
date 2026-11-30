@@ -72,6 +72,13 @@ Author:
 #define SE_DELEGATE_SESSION_USER_IMPERSONATE_PRIVILEGE (36L)
 #define SE_MAX_WELL_KNOWN_PRIVILEGE       (SE_DELEGATE_SESSION_USER_IMPERSONATE_PRIVILEGE)
 
+//
+// Private token information class, outside the public range: the logon authority's
+// elevation verdict, which TokenElevation reports next to the administrator-class
+// groups. Set-only, TCB privilege, refused on a filtered token.
+//
+#define TokenOrosiElevatedLogon           ((TOKEN_INFORMATION_CLASS)0x100)
+
 #else
 
 //

@@ -198,12 +198,12 @@ struct VolumeTarget
     ULONGLONG Offset = 0;       /* its partition's offset on Disk */
 };
 
-/* Non-destructive changes (ARCH 3.4: no broker confirmation window). Each re-identifies the
+/* Non-destructive changes (no broker confirmation window). Each re-identifies the
    target, checks it, acts, and reads the result back. */
 HRESULT SetLabel(const VolumeTarget &target, const std::wstring &label);
 HRESULT AssignLetter(const VolumeTarget &target, wchar_t letter);   /* refused on protected volumes */
 HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused on protected volumes */
-/* ---- Destructive changes (ARCH 3.4): propose, confirm in the broker's window, execute ---- */
+/* ---- Destructive changes: propose, confirm in the broker's window, execute ---- */
 
 #define ORO_E_CHANGED       MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0204)   /* layout revision differs */
 #define ORO_E_IN_USE        MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0205)   /* the volume cannot be locked */
@@ -268,7 +268,7 @@ struct Proposal
 HRESULT ProposeChange(const ChangeRequest &request, Proposal &out);
 /* Re-validates and performs the change, then reads it back. Never call without a fresh
    confirmation of the same request. EraseDisk / InitializeDisk give the disk a new GPT GUID or
-   MBR signature: the new identity comes back in rekeyed (Dwight S4). */
+   MBR signature: the new identity comes back in rekeyed. */
 HRESULT ExecuteChange(const ChangeRequest &request, DiskIdentity *rekeyed = nullptr);
 
 /* NTFS and FAT32 always; exFAT when the system has its formatter (uexfat.dll) */

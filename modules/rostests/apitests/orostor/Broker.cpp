@@ -182,7 +182,7 @@ static void TestSession(void)
                 else
                 {
                     ok(SUCCEEDED(vhr) || vhr == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED), "verify 0x%lx\n", vhr);
-                    /* in process as a standard user: "requires administrator", never a verdict (Pam std1) */
+                    /* in process as a standard user: "requires administrator", never a verdict */
                     VerifyResult dr;
                     HRESULT dhr = orostor::VerifyVolume(boot, dr);
                     ok(dhr == HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED) ? (!dr.Completed && !dr.Clean) : (SUCCEEDED(dhr) && dr.Clean),

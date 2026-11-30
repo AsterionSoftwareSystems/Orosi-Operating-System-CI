@@ -35,16 +35,16 @@ const ULONG Version = 1;
 const DWORD MaxMessage = 64 * 1024;     /* a verify report carries the checker's text */
 const DWORD IdleTimeoutMs = 5 * 60 * 1000;
 
-/* Rulings (Dwight, ARCH 3.4): a destructive or forced verb is confirmed afresh in the broker's
+/* Rules: a destructive or forced verb is confirmed afresh in the broker's
    own window every time, never cached; no message field may skip that confirmation; the broker
    window never takes focus or input from the client. */
 enum Verb : ULONG
 {
     VerbHello = 1,
-    VerbQuerySmart = 2,     /* read-only, no confirmation (ARCH 3.1) */
+    VerbQuerySmart = 2,     /* read-only, no confirmation */
     VerbReadBench = 3,      /* read-only, no confirmation; returns timings only */
     VerbVerify = 4,         /* read-only file system check, no confirmation */
-    VerbSetLabel = 10,      /* non-destructive changes: no confirmation window (ARCH 3.4) */
+    VerbSetLabel = 10,      /* non-destructive changes: no confirmation window */
     VerbAssignLetter = 11,
     VerbRemoveLetter = 12,
     VerbChangeLetter = 13,  /* Letter = old, Label[0] = new */
@@ -66,7 +66,7 @@ struct Header
     DWORD Status;       /* reply: Win32 error, ERROR_SUCCESS when the verb ran */
 };
 
-/* What the client saw; the broker re-enumerates and refuses any difference (ARCH 4.6) */
+/* What the client saw; the broker re-enumerates and refuses any difference */
 struct WireKey
 {
     WCHAR InstanceId[200];

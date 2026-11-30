@@ -162,7 +162,7 @@ static std::wstring Letters(const Volume &v)
 static bool Unmounted(const Partition &p, const Volume &v)
 {
     /* the real state: Unmount recorded its paths, or the volume is offline (no file system answers
-       and no path); a mounted volume kept without a letter is not unmounted (Pam step 2) */
+       and no path); a mounted volume kept without a letter is not unmounted */
     return v.MountPoints.empty() && p.Kind != PartKind::Esp && p.Kind != PartKind::Msr &&
            (v.Unmounted || (!v.Mounted.Ok() && v.Mounted.State != Avail::AccessDenied));
 }
@@ -185,7 +185,7 @@ static bool RemovableDisk(const Disk &d)
 }
 
 /* Some ATA stacks report the IDENTIFY serial as hex text of byte-swapped ASCII ("4d51..." for
-   "QM..."): decode, swap, trim; anything still unprintable is "not available" (Pam std1) */
+   "QM..."): decode, swap, trim; anything still unprintable is "not available" */
 static bool DisplaySerial(const std::wstring &raw, std::wstring &out)
 {
     std::wstring s = raw;
@@ -252,7 +252,7 @@ static bool ListedInSidebar(const Partition &p)
 void AppModel::Replace(Snapshot &snap, std::vector<orostor::Health> &health)
 {
     /* keep the selection the user made across refreshes; a snapshot taken while the disk is
-       briefly gone (locks, arrival/removal) falls back without forgetting it (Pam step 7/8) */
+       briefly gone (locks, arrival/removal) falls back without forgetting it */
     if (WantInstance.empty())
         RememberSelection();
     std::wstring instance = WantInstance;
@@ -935,7 +935,7 @@ std::vector<ActionVM> AppModel::Actions() const
                     a.Reason = Res(IDS_WHY_NOVOLUME);
     }
 
-    /* More: label and drive-letter changes on a volume (non-destructive, ARCH 3.4) */
+    /* More: label and drive-letter changes on a volume (non-destructive) */
     if (p && p->Kind != PartKind::Free && !d->IsOptical)
     {
         ActionVM more;

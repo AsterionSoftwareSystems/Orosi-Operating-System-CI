@@ -12,7 +12,7 @@
 namespace orostor
 {
 
-/* Re-identify just the target disk and its volumes (Dwight S4), then find the volume the
+/* Re-identify just the target disk and its volumes, then find the volume the
    client saw: same disk identity, same partition offset, same volume GUID path */
 static HRESULT Locate(const VolumeTarget &t, Snapshot &snap, const Volume *&vol)
 {
@@ -120,7 +120,7 @@ HRESULT AssignLetter(const VolumeTarget &t, wchar_t letter)
     return S_OK;
 }
 
-/* Everything is validated before the old letter goes (Dwight S1). If the new letter then
+/* Everything is validated before the old letter goes. If the new letter then
    fails, the old one is put back; after ORO_E_NOT_CONFIRMED nothing is undone (S2): the
    caller re-reads and shows what is mounted. */
 HRESULT ChangeLetter(const VolumeTarget &t, wchar_t oldLetter, wchar_t newLetter)

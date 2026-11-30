@@ -157,7 +157,7 @@ static bool HasPath(const std::vector<std::wstring> &paths, const std::wstring &
     return false;
 }
 
-/* An elevated folder mount must land where the window says (Dwight MUST K). The folder is opened
+/* An elevated folder mount must land where the window says. The folder is opened
    without following a reparse point; its final path must equal the request, so no component is
    a junction; emptiness, file system and host volume come from that handle. The caller keeps the
    handle open across SetVolumeMountPoint. */
@@ -349,14 +349,14 @@ static HRESULT ExecutePath(const ChangeRequest &r)
     std::wstring path = NormalPath(r.Path);
     if (r.Kind == ChangeKind::ChangePath)
     {
-        /* validated before the old letter goes, put back if the new one fails (step 4a) */
+        /* validated before the old letter goes, put back if the new one fails */
         VolumeTarget t;
         t.Disk = snap.Disks[0].Id;
         t.GuidPath = v.GuidPath;
         t.Offset = r.Offset;
         return ChangeLetter(t, path[0], r.Letter);
     }
-    /* a folder is checked again right before the mount and held open across it (MUST K) */
+    /* a folder is checked again right before the mount and held open across it */
     Handle dir;
     if (r.Kind == ChangeKind::AddPath && !IsLetter(path) && FAILED(hr = OpenFolder(path, v.GuidPath, dir)))
         return hr;
@@ -492,7 +492,7 @@ static HRESULT ProposeEject(const ChangeRequest &r, Proposal &out)
     for (size_t di : p.Disks)
         if (di != p.Target)
         {
-            /* the other disks of the same device go too: say so (Dwight S2) */
+            /* the other disks of the same device go too: say so */
             const Disk &o = p.All.Disks[di];
             WCHAR line[96];
             StringCchPrintfW(line, ARRAYSIZE(line), L"also removed: %s %lu", o.IsOptical ? L"optical drive" : L"disk", o.Id.Number);
@@ -571,7 +571,7 @@ static HRESULT ExecuteEject(const ChangeRequest &r)
     if (!requested && !mediaEjected)
         return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
 
-    /* read back (Dwight S4): the disk is gone, or it reports no medium */
+    /* read back: the disk is gone, or it reports no medium */
     for (int attempt = 0; attempt < 20; attempt++)
     {
         Snapshot now;
@@ -769,7 +769,7 @@ static HRESULT MountVolumes(const Snapshot &snap, const std::vector<size_t> &vol
         DWORD err = ERROR_NO_MORE_ITEMS;
 
         /* an Unmount that took the volume offline (Win11, mountvol /p): back online before it gets
-           paths, so a letter never points at an offline volume (Dwight step-7 S1) */
+           paths, so a letter never points at an offline volume */
         std::wstring dev = guid;
         if (!dev.empty() && dev[dev.size() - 1] == L'\\')
             dev.erase(dev.size() - 1);
@@ -793,7 +793,7 @@ static HRESULT MountVolumes(const Snapshot &snap, const std::vector<size_t> &vol
                     continue;   /* taken since: the next free letter below */
             }
             /* a recorded folder may have become a junction since the Unmount: the same check as
-               Add, held across the mount (Dwight step-7 MUST K); a failing one is kept, not followed */
+               Add, held across the mount; a failing one is kept, not followed */
             else if (FAILED(OpenFolder(NormalPath(m), guid, dir)))
             {
                 missed.push_back(m);
@@ -827,7 +827,7 @@ static HRESULT MountVolumes(const Snapshot &snap, const std::vector<size_t> &vol
                 result = any ? ORO_E_NOT_CONFIRMED : HRESULT_FROM_WIN32(err);
             continue;
         }
-        /* folders that did not come back stay recorded and are reported (Dwight step-7 S2) */
+        /* folders that did not come back stay recorded and are reported */
         if (missed.empty())
             Forget(guid);
         else

@@ -357,7 +357,7 @@ static void BrowseFolder(HWND dlg)
         CoUninitialize();
 }
 
-static bool s_hasLetter;    /* the volume already has a letter: Add offers folders only (Dwight S1) */
+static bool s_hasLetter;    /* the volume already has a letter: Add offers folders only */
 
 /* Add (a letter or an empty NTFS folder) or Change (a letter only) */
 static INT_PTR CALLBACK AddPathProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)

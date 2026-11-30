@@ -186,7 +186,7 @@ static DWORD WINAPI OpThread(LPVOID param)
 
 static void RunOp(Op *o)
 {
-    /* no new operation while the elevated copy takes over (Dwight e577 SHOULD 1) */
+    /* no new operation while the elevated copy takes over */
     if (s_elevating || s_closePending)
     {
         PostMessageW(o->Hwnd, WM_DU_OPDONE, (WPARAM)HRESULT_FROM_WIN32(ERROR_BUSY), 0);
@@ -406,7 +406,7 @@ static std::wstring OpError(HRESULT hr)
     return Fmt(IDS_ERR_OP, text.c_str());
 }
 
-/* First Aid verify: read-only, no confirmation (ARCH 3.1); through the broker when unelevated */
+/* First Aid verify: read-only, no confirmation; through the broker when unelevated */
 static void StartVerify(HWND hwnd)
 {
     Op *o = new Op;
@@ -714,7 +714,7 @@ static void ShowContextMenu(HWND hwnd, int x, int y)
     }
 }
 
-/* A failed or cancelled elevation says so (Pam: a blank-password Run As closed silently). With
+/* A failed or cancelled elevation says so (a blank-password Run As used to close silently). With
    an action waiting, it is a message box; otherwise the status bar. */
 static std::wstring ElevationFailure(HWND hwnd, HRESULT hr, bool loud)
 {
@@ -788,7 +788,7 @@ static void Elevate(HWND hwnd)
     sei.lpParameters = params;
     sei.nShow = SW_SHOWNORMAL;
     /* close only when an elevated copy really started: the Orosi Run As dialog returns success
-       with no process when it is cancelled or the logon fails (Pam step 8 R10) */
+       with no process when it is cancelled or the logon fails */
     SetLastError(ERROR_SUCCESS);
     BOOL ok = ShellExecuteExW(&sei);
     DWORD err = GetLastError();
@@ -868,7 +868,7 @@ static DWORD WINAPI BrokerConnectThread(LPVOID param)
     return 0;
 }
 
-/* Starts "diskutil.exe /broker <name> <our pid>" through consent (ARCH 3.2) */
+/* Starts "diskutil.exe /broker <name> <our pid>" through consent */
 static void StartBroker(HWND hwnd)
 {
     if (g_model.Elevated || g_broker.Connected() || InterlockedCompareExchange(&s_brokerStarting, 1, 0) != 0)

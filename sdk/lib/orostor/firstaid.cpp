@@ -104,7 +104,7 @@ HRESULT VerifyVolume(const VolumeTarget &t, VerifyResult &out)
     h.Close();
 
     /* the checker reads the volume device: without read access (a standard user) there is no
-       verdict to give, only "requires administrator" (Pam std1: clean 0, 0xC0000032) */
+       verdict to give, only "requires administrator" (a standard user gets 0xC0000032) */
     {
         Handle rd(CreateFileW(dev.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL));
         if (!rd.Valid() && (GetLastError() == ERROR_ACCESS_DENIED || GetLastError() == ERROR_PRIVILEGE_NOT_HELD))

@@ -395,7 +395,7 @@ static LRESULT CALLBACK SideProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 /* ================= Toolbar ================= */
 
 /* Buttons that fit are drawn in order; the rest go to the » menu, so every command stays
-   reachable at any width and DPI (Pam step 2, 150% at 1024x768). The elevation button sits
+   reachable at any width and DPI (150% at 1024x768). The elevation button sits
    at the right edge and overflows last. */
 static struct
 {
@@ -816,7 +816,7 @@ static void ContentPaint(HDC dc, const RECT &rc)
             std::vector<int> w = SegWidths(segs, map.right - map.left - Sc(36));
             int sx = map.left + Sc(18), by = map.top + Sc(40);
             /* the caption follows the selection: a region too narrow for its own caption gets one
-               that may cover its neighbours' (Pam step 2: OROSIBOOT showed Orosi's caption) */
+               that may cover its neighbours' (OROSIBOOT once showed Orosi's caption) */
             int capL = 0, capR = 0;
             int cx = sx;
             for (size_t i = 0; i < segs.size(); cx += w[i] + Sc(3), i++)

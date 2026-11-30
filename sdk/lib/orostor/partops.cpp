@@ -140,7 +140,7 @@ static HRESULT Check(const ChangeRequest &r, Snapshot &snap, size_t &part)
                 return HRESULT_FROM_WIN32(ERROR_INVALID_DRIVE);
             if (r.Letter)
             {
-                /* a requested letter already in use is refused before the window (MUST E) */
+                /* a requested letter already in use is refused before the window */
                 wchar_t c = (wchar_t)towupper(r.Letter);
                 WCHAR dos[3] = { c, L':', 0 }, target[MAX_PATH];
                 if ((GetLogicalDrives() & (1u << (c - L'A'))) || QueryDosDeviceW(dos, target, ARRAYSIZE(target)))
@@ -187,7 +187,7 @@ static HRESULT CheckDisk(const ChangeRequest &r, Snapshot &snap)
     /* protected partitions or roles, including unknown ones, anywhere on the disk */
     if (DiskHasProtected(snap, 0))
         return ORO_E_PROTECTED;
-    /* dynamic disks (LDM) are not handled here (Dwight S1) */
+    /* dynamic disks (LDM) are not handled here */
     for (const Partition &q : d.Parts)
         if (q.Kind == PartKind::LdmData || q.Kind == PartKind::LdmMetadata)
             return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
@@ -336,7 +336,7 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
     bool deleted = false;
     if (d.Id.Style != PARTITION_STYLE_RAW)
     {
-        /* MUST H: nothing written yet if this fails, so everything goes back */
+        /* nothing written yet if this fails, so everything goes back */
         if (!DeviceIoControl(disk.Get(), IOCTL_DISK_DELETE_DRIVE_LAYOUT, NULL, 0, NULL, 0, &returned, NULL))
         {
             hr = HRESULT_FROM_WIN32(GetLastError());
@@ -347,7 +347,7 @@ static HRESULT ExecuteDisk(const ChangeRequest &r, DiskIdentity *rekeyed)
         }
         deleted = true;
     }
-    /* MUST M: on a RAW disk the zeroing is the first write, so it counts like the delete */
+    /* on a RAW disk the zeroing is the first write, so it counts like the delete */
     bool touched = false;
     if (r.Kind == ChangeKind::EraseDisk)
     {
@@ -484,7 +484,7 @@ void FillDevice(const Disk &d, Proposal &out)
             }
 }
 
-/* ---- execution helpers (handles opened from our own enumeration, ARCH 3.3) ---- */
+/* ---- execution helpers (handles opened from our own enumeration) ---- */
 
 static HANDLE OpenDiskRw(const Disk &d)
 {
@@ -631,7 +631,7 @@ bool CreateAdminKey(const wchar_t *path, HKEY &key, bool usersRead)
         RegCloseKey(key);
         return false;   /* an older or tampered key: do not record into it */
     }
-    /* a key an earlier build created admin-only gets the Users read ACE now (Dwight S3); only a
+    /* a key an earlier build created admin-only gets the Users read ACE now; only a
        key already writable by admins alone is touched, and the write rights do not change */
     if (usersRead && disposition == REG_OPENED_EXISTING_KEY)
         RegSetKeySecurity(key, DACL_SECURITY_INFORMATION, sd);
@@ -723,20 +723,20 @@ void ReleaseRoot(wchar_t letter, bool temp)
 }
 
 /* Removes temporary letters a crashed run left behind, only where the letter still points at
-   the volume it was given to (Dwight step-5 S1) */
+   the volume it was given to */
 void SweepTempLetters()
 {
     HKEY key;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, TempLetterKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE | READ_CONTROL, &key) != ERROR_SUCCESS)
         return;
-    /* fail closed: a key someone else can write is not ours to trust (Dwight MUST F b) */
+    /* fail closed: a key someone else can write is not ours to trust */
     if (!KeyWritableOnlyByAdmins(key))
     {
         OutputDebugStringW(L"orostor: TemporaryLetters key is writable by others; sweep skipped\n");
         RegCloseKey(key);
         return;
     }
-    /* roles of every volume: a protected or unknown one keeps its letter (MUST F a) */
+    /* roles of every volume: a protected or unknown one keeps its letter */
     Snapshot snap;
     Enumerate(snap);
     std::vector<std::wstring> done;
@@ -862,7 +862,7 @@ HRESULT ExecuteChange(const ChangeRequest &r, DiskIdentity *rekeyed)
             found = true;
         }
         /* the layout write failed or the entry vanished: the partition stays, so its mount
-           points go back (Dwight S1); if they cannot, say so */
+           points go back; if they cannot, say so */
         if (!found || FAILED(hr = WriteLayoutRaw(disk.Get(), buf)))
         {
             HRESULT why = found ? hr : ORO_E_CHANGED;
@@ -931,7 +931,7 @@ HRESULT ExecuteChange(const ChangeRequest &r, DiskIdentity *rekeyed)
         return S_OK;
 
     /* Mount Manager may have given the new volume a letter of its own on arrival: replace it
-       with the requested one, then read back (Dwight MUST E) */
+       with the requested one, then read back */
     wchar_t want = (wchar_t)towupper(r.Letter);
     WCHAR names[MAX_PATH] = L"";
     DWORD need = 0;

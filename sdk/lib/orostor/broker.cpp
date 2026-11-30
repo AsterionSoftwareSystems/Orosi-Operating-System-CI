@@ -264,7 +264,7 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
         r.Quick = q->Quick != FALSE;
         r.Style = (PARTITION_STYLE)q->Style;
 
-        /* no confirmation callback, no destructive verb (no skip, ARCH 3.5) */
+        /* no confirmation callback, no destructive verb (no skip) */
         if (!confirm)
             return ERROR_ACCESS_DENIED;
         Proposal p;
@@ -463,7 +463,7 @@ HRESULT Client::Connect(const wchar_t *pipeName, HANDLE serverProcess, DWORD tim
     for (;;)
     {
         /* identification by default; impersonation only on the separate fallback connection
-           for ImpersonateNamedPipeClient file opens, when that lands (ARCH 3.3) */
+           for ImpersonateNamedPipeClient file opens, when that lands */
         h = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
                         SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, NULL);
         if (h != INVALID_HANDLE_VALUE)

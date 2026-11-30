@@ -188,7 +188,9 @@ GetTrustedPublisher(PCWSTR Path, PWSTR Name, size_t NameChars, PCCERT_CONTEXT *S
     return Result;
 }
 
-/* Where the file came from, by the zone the downloader recorded in the Zone.Identifier stream */
+/* Where the file came from, by the zone the downloader recorded in the Zone.Identifier stream.
+   Only the zone category is shown: the stream is written by whoever made the file, so its
+   other fields (the host, the referrer) are that party's text and have no place in the prompt. */
 static
 void
 GetFileOrigin(PCWSTR Path, PWSTR Origin, size_t OriginChars)
@@ -197,7 +199,7 @@ GetFileOrigin(PCWSTR Path, PWSTR Origin, size_t OriginChars)
     HANDLE File;
     CHAR Buffer[1024];
     DWORD Read = 0;
-    PCSTR Line, Zone = NULL, Host = NULL, Next;
+    PCSTR Line, Zone = NULL, Next;
     int ZoneId = -1;
 
     StringCchCopyW(Origin, OriginChars, L"Hard drive on this computer");
@@ -220,8 +222,6 @@ GetFileOrigin(PCWSTR Path, PWSTR Origin, size_t OriginChars)
         Next = Next ? Next + 1 : Line + strlen(Line);
         if (_strnicmp(Line, "ZoneId=", 7) == 0)
             Zone = Line + 7;
-        else if (_strnicmp(Line, "HostUrl=", 8) == 0)
-            Host = Line + 8;
     }
     if (Zone)
         ZoneId = atoi(Zone);
@@ -236,20 +236,6 @@ GetFileOrigin(PCWSTR Path, PWSTR Origin, size_t OriginChars)
         case 3:
         case 4:
             StringCchCopyW(Origin, OriginChars, L"Downloaded from the Internet");
-            if (Host)
-            {
-                WCHAR HostW[200];
-                size_t i;
-                for (i = 0; i < _countof(HostW) - 1 && Host[i] && Host[i] != '\r' && Host[i] != '\n'; i++)
-                    HostW[i] = (WCHAR)(UCHAR)Host[i];
-                HostW[i] = UNICODE_NULL;
-                if (i > 0)
-                {
-                    StringCchCatW(Origin, OriginChars, L" (");
-                    StringCchCatW(Origin, OriginChars, HostW);
-                    StringCchCatW(Origin, OriginChars, L")");
-                }
-            }
             break;
         default:
             break;

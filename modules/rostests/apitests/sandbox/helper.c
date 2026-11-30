@@ -961,9 +961,21 @@ RunUipiChild(int argc, char **argv)
             HelperFail(&Failures, CHILD_UIPI_WINDOW_DISALLOW_POSTED,
                        "window-disallowed message result", GetLastError());
     }
-    if (!PostThreadMessageFn(TargetThread, WM_USER + 5, 0, 0))
+    Posted = PostThreadMessageFn(TargetThread, WM_USER + 5, 0, 0);
+    if (ExpectBlocked)
+    {
+        if (Posted)
+            HelperFail(&Failures, CHILD_UIPI_THREAD_BLOCKED,
+                       "thread message posted across integrity", 0);
+        else if (GetLastError() != ERROR_ACCESS_DENIED)
+            HelperFail(&Failures, CHILD_UIPI_WRONG_ERROR,
+                       "blocked thread message error", GetLastError());
+    }
+    else if (!Posted)
+    {
         HelperFail(&Failures, CHILD_UIPI_THREAD_BLOCKED,
-                   "PostThreadMessage blocked", GetLastError());
+                   "same-level thread message blocked", GetLastError());
+    }
     Posted = SendNotifyMessageFn(Target, WM_USER + 1, 0, 0);
     if (ExpectBlocked && Posted)
         HelperFail(&Failures, CHILD_UIPI_NOTIFY_POSTED,

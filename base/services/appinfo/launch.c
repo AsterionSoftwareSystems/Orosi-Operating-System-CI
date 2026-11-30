@@ -547,17 +547,39 @@ TokenIsAdministrator(
 {
     SID_IDENTIFIER_AUTHORITY Nt = { SECURITY_NT_AUTHORITY };
     PSID Admins = NULL;
+    HANDLE hImpersonation = NULL;
     BOOL IsMember = FALSE;
 
-    if (!AllocateAndInitializeSid(&Nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
-                                  0, 0, 0, 0, 0, 0, &Admins))
-    {
+    /* CheckTokenMembership runs an access check, which needs an impersonation token; the
+     * callers hold primary tokens. Deny-only membership (a filtered token) stays FALSE. */
+    if (!DuplicateTokenEx(hToken, TOKEN_QUERY, NULL, SecurityIdentification, TokenImpersonation, &hImpersonation))
         return FALSE;
+    if (AllocateAndInitializeSid(&Nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
+                                 0, 0, 0, 0, 0, 0, &Admins))
+    {
+        if (!CheckTokenMembership(hImpersonation, Admins, &IsMember))
+            IsMember = FALSE;
+        FreeSid(Admins);
     }
-    if (!CheckTokenMembership(hToken, Admins, &IsMember))
-        IsMember = FALSE;
-    FreeSid(Admins);
+    CloseHandle(hImpersonation);
     return IsMember;
+}
+
+/* The logon's account is the one the caller holds (admin 1/3 verifies the caller's own password) */
+static
+BOOL
+LogonTokenIsUser(
+    _In_ HANDLE hToken,
+    _In_opt_ PSID Sid)
+{
+    BYTE Buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD Length;
+
+    if (Sid == NULL)
+        return FALSE;
+    if (!GetTokenInformation(hToken, TokenUser, Buffer, sizeof(Buffer), &Length))
+        return FALSE;
+    return EqualSid(((PTOKEN_USER)Buffer)->User.Sid, Sid);
 }
 
 static
@@ -630,6 +652,7 @@ typedef struct _CRED_WORKER
     HANDLE RecordPipe;  /* the broker reads */
     HANDLE VerdictPipe; /* the broker writes */
     BOOL VerifyOnly;    /* admin 1/3: only confirm the password, the caller's linked token is used */
+    PSID VerifySid;     /* in VerifyOnly, the account the password must belong to (the caller) */
     BOOL Allowed;
     HANDLE Token;       /* the process token for the standard-user case (NULL when VerifyOnly) */
 } CRED_WORKER, *PCRED_WORKER;
@@ -656,6 +679,10 @@ CredWorker(
             SecureZeroMemory(&Record, sizeof(Record));
             break;
         }
+        /* never trust the length of input from a pipe: force the terminators */
+        Record.User[_countof(Record.User) - 1] = UNICODE_NULL;
+        Record.Domain[_countof(Record.Domain) - 1] = UNICODE_NULL;
+        Record.Password[_countof(Record.Password) - 1] = UNICODE_NULL;
 
         hLogon = NULL;
         hUse = NULL;
@@ -667,7 +694,9 @@ CredWorker(
         {
             if (Worker->VerifyOnly)
             {
-                Verdict = CONSENT_VERDICT_OK;
+                /* the password must be the caller's own account, not any valid account */
+                Verdict = LogonTokenIsUser(hLogon, Worker->VerifySid) ?
+                          CONSENT_VERDICT_OK : CONSENT_VERDICT_WRONG;
             }
             else
             {
@@ -721,6 +750,7 @@ AskCredentials(
     _In_ DWORD_PTR hwndOwner,
     _In_opt_ PCWSTR FixedAccount,
     _In_ BOOL VerifyOnly,
+    _In_opt_ PSID VerifySid,
     _Out_ PBOOL Allowed,
     _Out_ PHANDLE phToken)
 {
@@ -729,20 +759,19 @@ AskCredentials(
     SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, TRUE };
     STARTUPINFOEXW Si;
     PROCESS_INFORMATION Pi = { 0 };
-    CRED_WORKER Worker;
+    PCRED_WORKER Worker = NULL;
     SIZE_T AttrSize = 0;
     HANDLE InheritList[2];
     WCHAR Exe[MAX_PATH];
     PWSTR Cmd = NULL;
     SIZE_T CmdChars;
-    BOOL LockHeld = FALSE, Created = FALSE;
+    BOOL LockHeld = FALSE, Created = FALSE, Abandoned = FALSE;
     DWORD dwError = ERROR_SUCCESS;
 
     *Allowed = FALSE;
     *phToken = NULL;
     ZeroMemory(&Si, sizeof(Si));
     Si.StartupInfo.cb = sizeof(Si);
-    ZeroMemory(&Worker, sizeof(Worker));
 
     if (!GetSystemDirectoryW(Exe, _countof(Exe)) ||
         FAILED(StringCchCatW(Exe, _countof(Exe), L"\\consent.exe")))
@@ -829,14 +858,24 @@ AskCredentials(
     LeaveCriticalSection(&InheritLock);
     LockHeld = FALSE;
 
-    Worker.RecordPipe = RecordRead;
-    Worker.VerdictPipe = VerdictWrite;
-    Worker.VerifyOnly = VerifyOnly;
-    hThread = CreateThread(NULL, 0, CredWorker, &Worker, 0, NULL);
-    if (hThread == NULL)
+    Worker = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*Worker));
+    if (Worker == NULL)
     {
-        dwError = GetLastError();
+        dwError = ERROR_NOT_ENOUGH_MEMORY;
         TerminateProcess(Pi.hProcess, IDNO);
+    }
+    else
+    {
+        Worker->RecordPipe = RecordRead;
+        Worker->VerdictPipe = VerdictWrite;
+        Worker->VerifyOnly = VerifyOnly;
+        Worker->VerifySid = VerifySid;
+        hThread = CreateThread(NULL, 0, CredWorker, Worker, 0, NULL);
+        if (hThread == NULL)
+        {
+            dwError = GetLastError();
+            TerminateProcess(Pi.hProcess, IDNO);
+        }
     }
 
     if (WaitForSingleObject(Pi.hProcess, CONSENT_TIMEOUT_MS) != WAIT_OBJECT_0)
@@ -845,21 +884,34 @@ AskCredentials(
         WaitForSingleObject(Pi.hProcess, 5000);
     }
 
-    /* consent has gone, so its pipe ends are closed and the worker's read ends */
+    /* consent has gone; unblock the worker's own pipe I/O and join it under a bound. A write
+     * end inherited by another service could outlive consent, so the read never ends on its
+     * own: cancelling the worker's synchronous I/O does. If even that does not free it, the
+     * elevation is refused and the worker, its struct and its pipe ends are abandoned (never
+     * touched again), which is safe because nothing waits on them. */
     if (hThread != NULL)
     {
-        WaitForSingleObject(hThread, INFINITE);
-        CloseHandle(hThread);
-    }
-
-    if (dwError == ERROR_SUCCESS)
-    {
-        *Allowed = Worker.Allowed;
-        *phToken = Worker.Token;
-    }
-    else if (Worker.Token != NULL)
-    {
-        CloseHandle(Worker.Token);
+        CancelSynchronousIo(hThread);
+        if (WaitForSingleObject(hThread, 10000) == WAIT_OBJECT_0)
+        {
+            if (dwError == ERROR_SUCCESS)
+            {
+                *Allowed = Worker->Allowed;
+                *phToken = Worker->Token;
+            }
+            else if (Worker->Token != NULL)
+            {
+                CloseHandle(Worker->Token);
+            }
+            CloseHandle(hThread);
+            HeapFree(GetProcessHeap(), 0, Worker);
+            Worker = NULL;
+        }
+        else
+        {
+            CloseHandle(hThread);
+            Abandoned = TRUE;
+        }
     }
 
 done:
@@ -873,10 +925,14 @@ done:
         DeleteProcThreadAttributeList(Si.lpAttributeList);
         HeapFree(GetProcessHeap(), 0, Si.lpAttributeList);
     }
-    if (RecordRead != NULL) CloseHandle(RecordRead);
+    if (!Abandoned)
+    {
+        if (RecordRead != NULL) CloseHandle(RecordRead);
+        if (VerdictWrite != NULL) CloseHandle(VerdictWrite);
+        if (Worker != NULL) HeapFree(GetProcessHeap(), 0, Worker);
+    }
     if (RecordWrite != NULL) CloseHandle(RecordWrite);
     if (VerdictRead != NULL) CloseHandle(VerdictRead);
-    if (VerdictWrite != NULL) CloseHandle(VerdictWrite);
     if (LockHeld) LeaveCriticalSection(&InheritLock);
     if (Cmd != NULL) HeapFree(GetProcessHeap(), 0, Cmd);
     if (hSystem != NULL) CloseHandle(hSystem);
@@ -966,6 +1022,7 @@ RAiLaunchAdminProcess(
     DWORD SessionId = 0, CallerPid = 0, Policy, Length, dwError, Type = 0;
     DWORD_PTR hwndOwner = 0;
     HANDLE ProcessToken = NULL, VerifiedToken = NULL;
+    BYTE CallerUserBuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
     WCHAR ProfileUser[256], ProfileDomain[256];
     BOOL Allowed = FALSE, StandardUser = FALSE, ProfileLoaded = FALSE;
 
@@ -1026,12 +1083,15 @@ RAiLaunchAdminProcess(
             if (Policy == 1 || Policy == 3)
             {
                 WCHAR User[256], Domain[256], Account[256] = L"";
+                PSID CallerSid = NULL;
+                if (GetTokenInformation(hCallerToken, TokenUser, CallerUserBuf, sizeof(CallerUserBuf), &Length))
+                    CallerSid = ((PTOKEN_USER)CallerUserBuf)->User.Sid;
                 if (GetTokenUserAndDomain(hCallerToken, User, _countof(User), Domain, _countof(Domain)))
                     StringCchPrintfW(Account, _countof(Account), L"%ls\\%ls", Domain, User);
                 /* the caller's own account, verified by LogonUser; the process still runs with
                  * the caller's linked token (same logon, same profile) */
                 dwError = AskCredentials(SessionId, Desktop, FinalPath, pRequest->CommandLine,
-                                         hwndOwner, Account, TRUE, &Allowed, &VerifiedToken);
+                                         hwndOwner, Account, TRUE, CallerSid, &Allowed, &VerifiedToken);
             }
             else
             {
@@ -1063,7 +1123,7 @@ RAiLaunchAdminProcess(
         }
         hwndOwner = AllowedOwner(pRequest->hwndOwner, CallerPid);
         dwError = AskCredentials(SessionId, Desktop, FinalPath, pRequest->CommandLine,
-                                 hwndOwner, NULL, FALSE, &Allowed, &VerifiedToken);
+                                 hwndOwner, NULL, FALSE, NULL, &Allowed, &VerifiedToken);
         if (dwError != ERROR_SUCCESS)
             goto done;
         if (!Allowed || VerifiedToken == NULL)
@@ -1089,6 +1149,8 @@ RAiLaunchAdminProcess(
         Profile.lpUserName = ProfileUser;
         if (LoadUserProfileW(ProcessToken, &Profile))
             ProfileLoaded = TRUE;
+        else
+            ERR("LoadUserProfile failed with %lu; the elevated process runs without the administrator profile\n", GetLastError());
     }
 
     if (pRequest->dwDesktopInherited && !CallerIsServiceAccount(hBinding))

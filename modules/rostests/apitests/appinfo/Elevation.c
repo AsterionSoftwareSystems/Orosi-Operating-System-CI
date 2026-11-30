@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API Tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Tests the elevation broker of the secondary logon service
+ * PURPOSE:     Tests the launch interface of the Application Information service
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -10,7 +10,7 @@
 #include <winuser.h>
 #include <lm.h>
 #include <sddl.h>
-#include <seclogon_c.h>
+#include <appinfo_c.h>
 
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
@@ -21,6 +21,16 @@
 #define ELEV_POLICY_KEY    L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"
 #define ELEV_CONSENT_TITLE L"User Account Control"
 #define ELEV_IMAGE_DIR     L"\\Temp\\LntElevation"
+
+void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
+{
+    return HeapAlloc(GetProcessHeap(), 0, len);
+}
+
+void __RPC_USER midl_user_free(void __RPC_FAR * ptr)
+{
+    HeapFree(GetProcessHeap(), 0, ptr);
+}
 
 /* "WinSta0\\Default" style name of the window station and desktop this thread uses */
 static
@@ -45,9 +55,9 @@ DWORD
 CallBroker(
     _In_opt_ PCWSTR CommandLine,
     _In_opt_ PCWSTR ApplicationName,
-    _Out_ SECL_RESPONSE *Response)
+    _Out_ APPINFO_LAUNCH_RESPONSE *Response)
 {
-    SECL_ELEVATE_REQUEST Request = { 0 };
+    APPINFO_LAUNCH_REQUEST Request = { 0 };
     RPC_WSTR StringBinding = NULL;
     handle_t hBinding = NULL;
     DWORD dwError;
@@ -67,7 +77,7 @@ CallBroker(
         Request.dwDesktopInherited = FALSE;
     }
 
-    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"seclogon", NULL,
+    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"appinfo", NULL,
                                  &StringBinding) != RPC_S_OK)
         return ERROR_SERVICE_NOT_ACTIVE;
     if (RpcBindingFromStringBindingW(StringBinding, &hBinding) != RPC_S_OK)
@@ -79,7 +89,7 @@ CallBroker(
 
     RpcTryExcept
     {
-        SeclCreateProcessElevatedW(hBinding, &Request, Response);
+        RAiLaunchAdminProcess(hBinding, &Request, Response);
         dwError = Response->dwError;
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
@@ -89,9 +99,45 @@ CallBroker(
     RpcEndExcept;
     RpcBindingFree(&hBinding);
 
-    if (dwError == RPC_S_SERVER_UNAVAILABLE || dwError == EPT_S_NOT_REGISTERED || dwError == RPC_S_PROCNUM_OUT_OF_RANGE)
+    if (dwError == RPC_S_SERVER_UNAVAILABLE || dwError == EPT_S_NOT_REGISTERED || dwError == RPC_S_PROCNUM_OUT_OF_RANGE ||
+        dwError == RPC_S_UNKNOWN_IF)
         dwError = ERROR_SERVICE_NOT_ACTIVE;
     return dwError;
+}
+
+/* Starts the service and waits until it runs */
+static
+BOOL
+StartAppInfo(VOID)
+{
+    SC_HANDLE hManager, hService;
+    SERVICE_STATUS_PROCESS Status;
+    DWORD Size, Waited;
+    BOOL Running = FALSE;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return FALSE;
+    hService = OpenServiceW(hManager, L"Appinfo", SERVICE_START | SERVICE_QUERY_STATUS);
+    if (hService != NULL)
+    {
+        if (!StartServiceW(hService, 0, NULL) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING)
+            trace("StartService(Appinfo) failed with %lu\n", GetLastError());
+        for (Waited = 0; Waited <= 10000; Waited += 100)
+        {
+            if (!QueryServiceStatusEx(hService, SC_STATUS_PROCESS_INFO, (LPBYTE)&Status, sizeof(Status), &Size))
+                break;
+            if (Status.dwCurrentState == SERVICE_RUNNING)
+            {
+                Running = TRUE;
+                break;
+            }
+            Sleep(100);
+        }
+        CloseServiceHandle(hService);
+    }
+    CloseServiceHandle(hManager);
+    return Running;
 }
 
 static
@@ -132,7 +178,7 @@ static
 DWORD
 RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
 {
-    SECL_RESPONSE Response;
+    APPINFO_LAUNCH_RESPONSE Response;
     WCHAR SystemDir[MAX_PATH], Cmd[MAX_PATH + 64], Subst[MAX_PATH + 16];
     DWORD dwError, Failures = 0, Value, ExitCode = 0xffffffff;
     HANDLE hProcess, hToken;
@@ -148,7 +194,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         if (dwError == ERROR_SERVICE_NOT_ACTIVE)
         {
             /* Not reachable: a service that is gone, or a pipe we may not open */
-            hProcess = CreateFileW(L"\\\\.\\pipe\\lrpc\\seclogon", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+            hProcess = CreateFileW(L"\\\\.\\pipe\\lrpc\\appinfo", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
             if (hProcess == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED)
                 return ELEV_CHILD_PIPE_DENIED;
             if (hProcess != INVALID_HANDLE_VALUE)
@@ -171,7 +217,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         if (dwError == ERROR_SERVICE_NOT_ACTIVE)
         {
             /* The pipe itself may already refuse the impersonating thread */
-            hProcess = CreateFileW(L"\\\\.\\pipe\\lrpc\\seclogon", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+            hProcess = CreateFileW(L"\\\\.\\pipe\\lrpc\\appinfo", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
             if (hProcess == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED)
                 dwError = ELEV_CHILD_PIPE_DENIED;
             else if (hProcess != INVALID_HANDLE_VALUE)
@@ -527,7 +573,7 @@ START_TEST(Elevation)
 {
     char **Argv;
     int Argc = winetest_get_mainargs(&Argv);
-    SECL_RESPONSE Response;
+    APPINFO_LAUNCH_RESPONSE Response;
     TOKEN_PRIVILEGES Enable;
     SID_IDENTIFIER_AUTHORITY WorldAuthority = { SECURITY_WORLD_SID_AUTHORITY };
     SID_IDENTIFIER_AUTHORITY NtAuthority = { SECURITY_NT_AUTHORITY };
@@ -548,11 +594,18 @@ START_TEST(Elevation)
         ExitProcess(RunChild(Argv[3], (HANDLE)(ULONG_PTR)strtoull(Argv[4], NULL, 16), Extra));
     }
 
+    /* Demand-started: the children below may not start it themselves */
+    if (!StartAppInfo())
+    {
+        skip("The Application Information service cannot be started (%lu)\n", GetLastError());
+        return;
+    }
+
     /* Our own call: a non-limited caller is sent to the credentials path */
     dwError = CallBroker(L"cmd.exe /c exit 0", NULL, &Response);
     if (dwError == ERROR_SERVICE_NOT_ACTIVE)
     {
-        skip("The secondary logon service is not running\n");
+        skip("The Application Information service does not answer\n");
         return;
     }
     if (Response.hProcess != 0)

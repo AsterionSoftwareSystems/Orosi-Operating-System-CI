@@ -52,7 +52,9 @@ typedef struct _TIL_ENTRY
     PCWSTR Audit;               /* component audit reference; required for TIL_ARGS_ANY */
     PCZZWSTR Clsids;            /* classes a COM auto-approval covers; required for that role */
     const BYTE *ExpectedHash;   /* the hash servicing verified, or NULL */
-    PCWSTR Package;             /* the servicing package that owns the entry, or NULL */
+    /* The servicing package that owns the entry. NULL skips the owner check: only setup rows and
+     * the restore of an ownerless snapshot may pass it; servicing writes always name the package. */
+    PCWSTR Package;
 } TIL_ENTRY, *PTIL_ENTRY;
 
 BOOL

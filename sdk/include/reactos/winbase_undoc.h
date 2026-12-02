@@ -34,6 +34,31 @@ extern "C" {
 #define STARTF_INHERITDESKTOP   0x40000000
 #define STARTF_SCREENSAVER      0x80000000
 
+/*
+ * Create a process directly from an already-opened image file handle, so the
+ * elevation broker can launch the exact file it verified. Base-private; the
+ * parameters mirror CreateProcessAsUserW with the image handle placed first.
+ * Only user mode (which pulls in winbase.h) sees it; win32k includes this header
+ * too but has no STARTUPINFO/PROCESS_INFORMATION types.
+ */
+#if defined(_WINBASE_)
+BOOL
+WINAPI
+BaseCreateProcessFromImageHandleW(
+    _In_ HANDLE hImage,
+    _In_opt_ HANDLE hToken,
+    _In_opt_ LPCWSTR lpApplicationName,
+    _Inout_opt_ LPWSTR lpCommandLine,
+    _In_opt_ LPSECURITY_ATTRIBUTES lpProcessAttributes,
+    _In_opt_ LPSECURITY_ATTRIBUTES lpThreadAttributes,
+    _In_ BOOL bInheritHandles,
+    _In_ DWORD dwCreationFlags,
+    _In_opt_ LPVOID lpEnvironment,
+    _In_opt_ LPCWSTR lpCurrentDirectory,
+    _In_ LPSTARTUPINFOW lpStartupInfo,
+    _Out_ LPPROCESS_INFORMATION lpProcessInformation);
+#endif /* _WINBASE_ */
+
 #ifdef __cplusplus
 }
 #endif

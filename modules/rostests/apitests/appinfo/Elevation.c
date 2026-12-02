@@ -15,8 +15,10 @@
 #include <winioctl.h>
 #include <appinfo_c.h>
 #include <rpcdcep.h>
+#include <tlhelp32.h>
 #include <winver.h>
 #include <til.h>
+#include <aclapi.h>
 
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
@@ -309,6 +311,18 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         return dwError;
     }
 
+    if (!strcmp(Mode, "nls"))
+    {
+        /* Code page 850 is mapped on demand through NtGetNlsSectionPtr; 0x82 is U+00E9 there */
+        WCHAR Wide[4] = { 0 };
+
+        if (MultiByteToWideChar(850, 0, "\x82", 1, Wide, _countof(Wide)) != 1 || Wide[0] != 0x00E9)
+            return ELEV_CHILD_UNEXPECTED | 1;
+        if (CompareStringW(LOCALE_INVARIANT, 0, L"a", 1, L"B", 1) != CSTR_LESS_THAN)
+            return ELEV_CHILD_UNEXPECTED | 2;
+        return 0;
+    }
+
     if (!strcmp(Mode, "callapp"))
     {
         StringCchPrintfW(Cmd, _countof(Cmd), L"\"%ls\" /c exit 0", Extra);
@@ -426,6 +440,234 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
     return Failures;
 }
 
+/* A runner started as a service sits on a non-interactive window station; the children, the
+ * prompts and the input-desktop checks all need the console's */
+static
+void
+AttachToConsoleDesktop(void)
+{
+    HWINSTA hWinSta;
+    HDESK hDesktop;
+    WCHAR Name[64];
+    DWORD Length;
+
+    if (GetUserObjectInformationW(GetProcessWindowStation(), UOI_NAME, Name, sizeof(Name), &Length) &&
+        !_wcsicmp(Name, L"WinSta0"))
+    {
+        return;
+    }
+    hWinSta = OpenWindowStationW(L"WinSta0", FALSE, MAXIMUM_ALLOWED);
+    if (hWinSta == NULL || !SetProcessWindowStation(hWinSta))
+    {
+        trace("Cannot attach to WinSta0: %lu\n", GetLastError());
+        return;
+    }
+    hDesktop = OpenDesktopW(L"Default", 0, FALSE, MAXIMUM_ALLOWED);
+    if (hDesktop == NULL || !SetThreadDesktop(hDesktop))
+        trace("Cannot attach to WinSta0\\Default: %lu\n", GetLastError());
+}
+
+/* The session of the console user's shell, or the active console session */
+static
+DWORD
+GetConsoleUserSession(void)
+{
+    PROCESSENTRY32W Entry = { sizeof(Entry) };
+    DWORD Session = 0xFFFFFFFF;
+    HANDLE hSnapshot;
+
+    hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (hSnapshot != INVALID_HANDLE_VALUE)
+    {
+        if (Process32FirstW(hSnapshot, &Entry))
+        {
+            do
+            {
+                if (!_wcsicmp(Entry.szExeFile, L"explorer.exe") && ProcessIdToSessionId(Entry.th32ProcessID, &Session))
+                    break;
+                Session = 0xFFFFFFFF;
+            } while (Process32NextW(hSnapshot, &Entry));
+        }
+        CloseHandle(hSnapshot);
+    }
+    return Session != 0xFFFFFFFF ? Session : WTSGetActiveConsoleSessionId();
+}
+
+/* A logon made here belongs to no console session; the session holds its children and prompts */
+static
+BOOL
+MoveTokenToOurSession(HANDLE Token)
+{
+    DWORD Session;
+
+    return ProcessIdToSessionId(GetCurrentProcessId(), &Session) &&
+           SetTokenInformation(Token, TokenSessionId, &Session, sizeof(Session));
+}
+
+/* A SYSTEM runner started as a service is in session 0, away from the console user's desktop:
+ * the suite reruns itself as SYSTEM on that session's WinSta0\Default and reports its result */
+static
+BOOL
+RerunInConsoleSession(DWORD *ExitCode)
+{
+    STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+    PROCESS_INFORMATION ProcessInfo;
+    TOKEN_PRIVILEGES Enable;
+    HANDLE Token = NULL, Primary = NULL;
+    DWORD Session = 0, Console = GetConsoleUserSession();
+    BOOL Ret = FALSE;
+
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &Session) || Console == 0xFFFFFFFF || Console == Session)
+        return FALSE;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &Token))
+        return FALSE;
+    Enable.PrivilegeCount = 1;
+    Enable.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    LookupPrivilegeValueW(NULL, L"SeTcbPrivilege", &Enable.Privileges[0].Luid);
+    AdjustTokenPrivileges(Token, FALSE, &Enable, 0, NULL, NULL);
+    if (GetLastError() == ERROR_SUCCESS &&
+        DuplicateTokenEx(Token, MAXIMUM_ALLOWED, NULL, SecurityImpersonation, TokenPrimary, &Primary) &&
+        SetTokenInformation(Primary, TokenSessionId, &Console, sizeof(Console)))
+    {
+        StartupInfo.lpDesktop = (LPWSTR)L"WinSta0\\Default";
+        StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        StartupInfo.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        StartupInfo.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        StartupInfo.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        SetHandleInformation(StartupInfo.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        SetHandleInformation(StartupInfo.hStdError, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        trace("Rerunning in console session %lu (we are in session %lu)\n", Console, Session);
+        if (CreateProcessAsUserW(Primary, NULL, GetCommandLineW(), NULL, NULL, TRUE, 0, NULL, NULL, &StartupInfo,
+                                 &ProcessInfo))
+        {
+            CloseHandle(ProcessInfo.hThread);
+            WaitForSingleObject(ProcessInfo.hProcess, INFINITE);
+            Ret = GetExitCodeProcess(ProcessInfo.hProcess, ExitCode);
+            CloseHandle(ProcessInfo.hProcess);
+        }
+    }
+    if (!Ret)
+        trace("Cannot rerun in console session %lu: %lu\n", Console, GetLastError());
+    if (Primary)
+        CloseHandle(Primary);
+    CloseHandle(Token);
+    return Ret;
+}
+
+#define ELEV_DESKTOP_ACCESS (DESKTOP_READOBJECTS | DESKTOP_CREATEWINDOW | DESKTOP_CREATEMENU | DESKTOP_HOOKCONTROL | \
+                             DESKTOP_JOURNALRECORD | DESKTOP_JOURNALPLAYBACK | DESKTOP_ENUMERATE | \
+                             DESKTOP_WRITEOBJECTS | DESKTOP_SWITCHDESKTOP | STANDARD_RIGHTS_REQUIRED)
+
+typedef struct _ELEV_DESKTOP_GRANT
+{
+    HANDLE Object;
+    BOOL IsDesktop;
+    PSECURITY_DESCRIPTOR Saved;
+} ELEV_DESKTOP_GRANT;
+
+static ELEV_DESKTOP_GRANT DesktopGrants[8];
+static DWORD DesktopGrantCount;
+
+static
+BOOL
+GrantWindowObject(HANDLE Object, BOOL IsDesktop, PSID Sid, DWORD Access)
+{
+    EXPLICIT_ACCESSW Entry = { 0 };
+    PSECURITY_DESCRIPTOR Saved = NULL;
+    PACL Dacl = NULL, NewDacl = NULL;
+    DWORD dwError;
+
+    if (DesktopGrantCount >= _countof(DesktopGrants) ||
+        GetSecurityInfo(Object, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &Dacl, NULL, &Saved) !=
+            ERROR_SUCCESS)
+    {
+        return FALSE;
+    }
+    Entry.grfAccessPermissions = Access;
+    Entry.grfAccessMode = GRANT_ACCESS;
+    Entry.grfInheritance = NO_INHERITANCE;
+    Entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    Entry.Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+    Entry.Trustee.ptstrName = (LPWSTR)Sid;
+    dwError = SetEntriesInAclW(1, &Entry, Dacl, &NewDacl);
+    if (dwError == ERROR_SUCCESS)
+        dwError = SetSecurityInfo(Object, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NewDacl, NULL);
+    if (NewDacl != NULL)
+        LocalFree(NewDacl);
+    if (dwError != ERROR_SUCCESS)
+    {
+        LocalFree(Saved);
+        return FALSE;
+    }
+    DesktopGrants[DesktopGrantCount].Object = Object;
+    DesktopGrants[DesktopGrantCount].IsDesktop = IsDesktop;
+    DesktopGrants[DesktopGrantCount].Saved = Saved;
+    DesktopGrantCount++;
+    return TRUE;
+}
+
+/* Winlogon grants the console's window station and desktop to the interactive logon only; a
+ * logon of ours must be granted them too, or the broker rightly refuses the desktop it names */
+static
+BOOL
+GrantConsoleDesktop(HANDLE Token)
+{
+    BYTE Buffer[4096];
+    PTOKEN_GROUPS Groups = (PTOKEN_GROUPS)Buffer;
+    PSID LogonSid = NULL;
+    HWINSTA hWinSta;
+    HDESK hDesktop;
+    DWORD Length, i;
+
+    if (!GetTokenInformation(Token, TokenGroups, Buffer, sizeof(Buffer), &Length))
+        return FALSE;
+    for (i = 0; i < Groups->GroupCount; i++)
+    {
+        if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID)
+            LogonSid = Groups->Groups[i].Sid;
+    }
+    if (LogonSid == NULL)
+        return FALSE;
+    hWinSta = OpenWindowStationW(L"WinSta0", FALSE, READ_CONTROL | WRITE_DAC);
+    if (hWinSta == NULL)
+        return FALSE;
+    if (!GrantWindowObject(hWinSta, FALSE, LogonSid, WINSTA_ALL_ACCESS | STANDARD_RIGHTS_REQUIRED))
+    {
+        CloseWindowStation(hWinSta);
+        return FALSE;
+    }
+    hDesktop = OpenDesktopW(L"Default", 0, FALSE, READ_CONTROL | WRITE_DAC);
+    if (hDesktop == NULL)
+        return FALSE;
+    if (!GrantWindowObject(hDesktop, TRUE, LogonSid, ELEV_DESKTOP_ACCESS))
+    {
+        CloseDesktop(hDesktop);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static
+void
+UndoConsoleDesktopGrants(DWORD Mark)
+{
+    BOOL Present, Defaulted;
+    PACL Dacl;
+
+    while (DesktopGrantCount > Mark)
+    {
+        ELEV_DESKTOP_GRANT *Grant = &DesktopGrants[--DesktopGrantCount];
+
+        if (GetSecurityDescriptorDacl(Grant->Saved, &Present, &Dacl, &Defaulted))
+            SetSecurityInfo(Grant->Object, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, Dacl, NULL);
+        LocalFree(Grant->Saved);
+        if (Grant->IsDesktop)
+            CloseDesktop((HDESK)Grant->Object);
+        else
+            CloseWindowStation((HWINSTA)Grant->Object);
+    }
+}
+
 static
 BOOL
 StartChildAsync(HANDLE Token, PCSTR Mode, HANDLE Inherited, PCWSTR Extra, HANDLE *phChild)
@@ -444,7 +686,8 @@ StartChildAsync(HANDLE Token, PCSTR Mode, HANDLE Inherited, PCWSTR Extra, HANDLE
         return FALSE;
     StringCchPrintfW(CommandLine, _countof(CommandLine), L"\"%ls\" Elevation child %hs %p \"%ls\"", Exe, Mode, Dup,
                      Extra ? Extra : L"");
-    Ret = CreateProcessAsUserW(Token, Exe, CommandLine, NULL, NULL, Dup != NULL, CREATE_NO_WINDOW, NULL, NULL,
+    StartupInfo.lpDesktop = (LPWSTR)L"WinSta0\\Default";
+    Ret =CreateProcessAsUserW(Token, Exe, CommandLine, NULL, NULL, Dup != NULL, CREATE_NO_WINDOW, NULL, NULL,
                                &StartupInfo, &ProcessInfo);
     if (Ret)
     {
@@ -550,8 +793,8 @@ TestOpenPrompt(HANDLE Lua)
     SECURITY_ATTRIBUTES Readable = { sizeof(Readable), NULL, FALSE };
     HANDLE hChild = NULL;
     HWND hwndPrompt = NULL;
-    DWORD ExitCode, Previous = 0, Tick;
-    BOOL HadValue = FALSE, Ret;
+    DWORD ExitCode, Previous = 0, PreviousSecure = 0, Tick;
+    BOOL HadValue = FALSE, HadSecure = FALSE, Ret;
 
     if (!GetWindowsDirectoryW(Dir, _countof(Dir)) || !GetSystemDirectoryW(Source, _countof(Source)))
         return;
@@ -577,9 +820,16 @@ TestOpenPrompt(HANDLE Lua)
         skip("Cannot copy the image: %lu\n", GetLastError());
         goto Cleanup;
     }
-    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Previous, &HadValue))
+    /* On the caller's desktop, where this test can see the prompt (2 would force the secure one) */
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 4, &Previous, &HadValue))
     {
         skip("Cannot set the consent policy\n");
+        goto Cleanup;
+    }
+    if (!SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousSecure, &HadSecure))
+    {
+        skip("Cannot set the secure-desktop policy\n");
+        RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
         goto Cleanup;
     }
 
@@ -622,6 +872,7 @@ TestOpenPrompt(HANDLE Lua)
         MoveFileW(Moved, Dir);
 
 Restore:
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousSecure, HadSecure);
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 Cleanup:
     DeleteFileW(Image);
@@ -629,7 +880,145 @@ Cleanup:
     LocalFree(Readable.lpSecurityDescriptor);
 }
 
+/* Policies 1 and 2 force the secure desktop whatever PromptOnSecureDesktop says, as Win11
+ * does. A prompt there can be neither found nor closed from the caller's desktop, so the
+ * proof is negative: the request stays pending, nothing shows here, and the logon is busy.
+ * This runs last: the pending prompt holds the logon's prompt slot until consent times out,
+ * and the session sits on the secure desktop until then. */
+static
+void
+TestForcedSecureDesktop(HANDLE Lua)
+{
+    WCHAR Dir[MAX_PATH], Image[MAX_PATH], Source[MAX_PATH];
+    SECURITY_ATTRIBUTES Readable = { sizeof(Readable), NULL, FALSE };
+    HANDLE hChild = NULL;
+    HWND hwndPrompt;
+    DWORD ExitCode = 0, Previous = 0, PreviousPsd = 0, Tick, Busy = 0;
+    BOOL HadValue = FALSE, HadPsd = FALSE, Ret, Refused = FALSE, Found = FALSE;
+
+    if (!GetWindowsDirectoryW(Dir, _countof(Dir)) || !GetSystemDirectoryW(Source, _countof(Source)))
+        return;
+    StringCchCatW(Dir, _countof(Dir), ELEV_IMAGE_DIR);
+    StringCchPrintfW(Image, _countof(Image), L"%ls\\cmd.exe", Dir);
+    StringCchCatW(Source, _countof(Source), L"\\cmd.exe");
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;OICI;GRGX;;;WD)(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)",
+                                                              SDDL_REVISION_1, &Readable.lpSecurityDescriptor, NULL) ||
+        (!CreateDirectoryW(Dir, &Readable) && GetLastError() != ERROR_ALREADY_EXISTS) ||
+        !CopyFileW(Source, Image, FALSE))
+    {
+        skip("Cannot set up the forced-desktop image: %lu\n", GetLastError());
+        goto Cleanup;
+    }
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Previous, &HadValue) ||
+        !SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd))
+    {
+        skip("Cannot set the policies\n");
+        goto Restore;
+    }
+
+    Ret = StartChildAsync(Lua, "callapp", NULL, Image, &hChild);
+    ok(Ret, "Starting the forced-desktop child failed: %lu\n", GetLastError());
+    if (!Ret)
+        goto Restore;
+    for (Tick = 0; Tick < 100 && !Refused && !Found; Tick++)
+    {
+        if (WaitForSingleObject(hChild, 100) == WAIT_OBJECT_0)
+        {
+            GetExitCodeProcess(hChild, &ExitCode);
+            Refused = TRUE;
+            break;
+        }
+        hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
+        if (hwndPrompt != NULL)
+        {
+            Found = TRUE;
+            PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        }
+    }
+    if (Found)
+    {
+        WaitChild(hChild, 30000, &ExitCode);
+        ok(FALSE, "Policy 2 with PromptOnSecureDesktop=0 showed the prompt on the caller's desktop\n");
+        hChild = NULL;
+    }
+    else if (Refused)
+    {
+        CloseHandle(hChild);
+        hChild = NULL;
+        if (ExitCode == ERROR_ACCESS_DENIED)
+            skip("The secure desktop cannot be held in this environment\n");
+        else
+            ok(FALSE, "The forced-prompt request ended early: %lu\n", ExitCode);
+    }
+    else
+    {
+        /* Pending and nothing here: the prompt is up on the secure desktop, so the logon is busy */
+        Ret = StartChild(Lua, "call", NULL, &Busy);
+        ok(Ret && Busy == ERROR_BUSY, "Second request during the forced prompt: ret %d, error %lu\n", Ret, Busy);
+        TerminateProcess(hChild, 0);
+        CloseHandle(hChild);
+        hChild = NULL;
+    }
+
+Restore:
+    RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
+Cleanup:
+    if (hChild != NULL)
+        CloseHandle(hChild);
+    DeleteFileW(Image);
+    RemoveDirectoryW(Dir);
+    LocalFree(Readable.lpSecurityDescriptor);
+}
+
 /* Runs a child that asks for Image; a consent prompt that shows up is noted and closed */
+/* The input desktop is not the caller's: the secure desktop, or one this process may not open */
+static
+BOOL
+InputDesktopIsSecure(void)
+{
+    WCHAR Name[64];
+    DWORD Needed;
+    HDESK hDesk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    BOOL Secure;
+
+    if (hDesk == NULL)
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    Secure = GetUserObjectInformationW(hDesk, UOI_NAME, Name, sizeof(Name), &Needed) && !_wcsicmp(Name, L"Winlogon");
+    CloseDesktop(hDesk);
+    return Secure;
+}
+
+/* A prompt on the secure desktop cannot be closed from here: end consent.exe abnormally (neither
+ * yes nor no), which the broker must take as a refusal */
+static
+BOOL
+EndConsentProcess(void)
+{
+    PROCESSENTRY32W Entry = { sizeof(Entry) };
+    HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0), hProcess;
+    BOOL Ended = FALSE;
+
+    if (hSnap == INVALID_HANDLE_VALUE)
+        return FALSE;
+    if (Process32FirstW(hSnap, &Entry))
+    {
+        do
+        {
+            if (_wcsicmp(Entry.szExeFile, L"consent.exe") != 0)
+                continue;
+            hProcess = OpenProcess(PROCESS_TERMINATE, FALSE, Entry.th32ProcessID);
+            if (hProcess != NULL)
+            {
+                Ended |= TerminateProcess(hProcess, 0xC0000409);
+                CloseHandle(hProcess);
+            }
+        } while (Process32NextW(hSnap, &Entry));
+    }
+    CloseHandle(hSnap);
+    return Ended;
+}
+
 static
 DWORD
 RunAutoChild(HANDLE Token, PCSTR Mode, PCWSTR Image, BOOL *Prompted)
@@ -674,6 +1063,31 @@ ExpectPrompt(HANDLE Token, PCSTR Mode, PCWSTR Image, PCSTR Row)
 
     ok(Prompted && ExitCode == ERROR_CANCELLED, "%s: prompted %d, exit 0x%lx; expected the closed prompt\n",
        Row, Prompted, ExitCode);
+}
+
+/* The prompt must take the secure desktop and its abnormal end must refuse; a silent start would
+ * exit 0 without the desktop ever switching. The session must stay unlocked: a locked session is
+ * on the Winlogon desktop too. */
+static
+void
+ExpectSecurePrompt(HANDLE Token, PCSTR Mode, PCWSTR Image, PCSTR Row)
+{
+    HANDLE hChild;
+    DWORD ExitCode = 0xffffffff, Tick;
+    BOOL Seen = FALSE, Ended = FALSE;
+
+    if (!StartChildAsync(Token, Mode, NULL, Image, &hChild))
+    {
+        ok(FALSE, "%s: starting the child failed: %lu\n", Row, GetLastError());
+        return;
+    }
+    for (Tick = 0; Tick < 300 && !Seen && WaitForSingleObject(hChild, 100) == WAIT_TIMEOUT; Tick++)
+        Seen = InputDesktopIsSecure();
+    for (Tick = 0; Seen && Tick < 100 && !(Ended = EndConsentProcess()); Tick++)
+        Sleep(100);
+    WaitChild(hChild, 30000, &ExitCode);
+    ok(Seen && Ended && ExitCode == ERROR_CANCELLED, "%s: secure desktop seen %d, consent.exe ended %d, exit 0x%lx\n",
+       Row, Seen, Ended, ExitCode);
 }
 
 /* A directory junction, made the way mklink /j does */
@@ -731,7 +1145,7 @@ TestStandardUserAuto(PCWSTR Listed)
 {
     USER_INFO_1 User = { 0 };
     HANDLE Token = NULL;
-    DWORD ExitCode;
+    DWORD ExitCode, Mark = DesktopGrantCount;
     BOOL Prompted;
 
     NetUserDel(NULL, ELEV_STANDARD_USER);
@@ -751,10 +1165,12 @@ TestStandardUserAuto(PCWSTR Listed)
     }
     else
     {
+        ok(MoveTokenToOurSession(Token) && GrantConsoleDesktop(Token), "Granting the console desktop to the standard user failed: %lu\n", GetLastError());
         ExitCode = RunAutoChild(Token, "auto", Listed, &Prompted);
         ok(!Prompted && ExitCode == ERROR_ELEVATION_REQUIRED,
            "Standard user: prompted %d, exit 0x%lx; expected ERROR_ELEVATION_REQUIRED (the credential path)\n",
            Prompted, ExitCode);
+        UndoConsoleDesktopGrants(Mark);
         CloseHandle(Token);
     }
     NetUserDel(NULL, ELEV_STANDARD_USER);
@@ -1133,8 +1549,8 @@ TestAutoElevation(HANDLE Lua)
     PSECURITY_DESCRIPTOR Loose = NULL;
     STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
     PROCESS_INFORMATION ProcessInfo;
-    DWORD Previous = 0, ExitCode = 0, Written, dwError, Ignored;
-    BOOL HadValue = FALSE, PolicySet = FALSE, Mocked = FALSE, IgnoredHad;
+    DWORD Previous = 0, PreviousPsd = 0, ExitCode = 0, Written, dwError, Ignored;
+    BOOL HadValue = FALSE, HadPsd = FALSE, PolicySet = FALSE, PsdSet = FALSE, Mocked = FALSE, IgnoredHad;
     HANDLE hFile;
     HKEY hList, hEntry;
     PWSTR Slash;
@@ -1200,10 +1616,53 @@ TestAutoElevation(HANDLE Lua)
         goto Cleanup;
     }
     PolicySet = TRUE;
+    /* These rows are about which requests prompt, not where: keep the prompt findable here */
+    PsdSet = SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd);
+    ok(PsdSet, "Cannot set PromptOnSecureDesktop\n");
 
     ExpectSilent(Lua, "auto", Listed, "Listed image, policy 5");
     TestMachinePathPlant(Lua, Listed, PlantSource, &Readable);
     ExpectPrompt(Lua, "autobad", Listed, "Disallowed argument");
+
+    /* The bare-name hijack: the probe's own name planted in the caller's directory is found there
+     * first, as CreateProcess would find it; outside the system directory it must prompt */
+    StringCchPrintfW(Control, _countof(Control), L"%ls\\%ls", PlantDir, ELEV_AUTO_IMAGE);
+    if (GetEnvironmentVariableW(L"LNT_PLANT_DIR", NULL, 0) != 0 && CopyFileW(Source, Control, FALSE))
+    {
+        ExpectPrompt(Lua, "auto", ELEV_AUTO_IMAGE, "Bare name planted in the caller's directory");
+        DeleteFileW(Control);
+    }
+    else
+        skip("Cannot plant the probe under its bare name: %lu\n", GetLastError());
+
+    /* A caller directory named "x\semi;y" is one directory: split as a search list it would reach "x\semi",
+     * and the image planted only there would be found */
+    if (GetEnvironmentVariableW(L"LNT_PLANT_DIR", NULL, 0) != 0)
+    {
+        WCHAR Sibling[MAX_PATH], SemiDir[MAX_PATH], SiblingImage[MAX_PATH];
+        BOOL Prompted;
+        DWORD ExitCode;
+
+        StringCchPrintfW(Sibling, _countof(Sibling), L"%ls\\semi", PlantDir);
+        StringCchPrintfW(SemiDir, _countof(SemiDir), L"%ls\\semi;y", PlantDir);
+        StringCchPrintfW(SiblingImage, _countof(SiblingImage), L"%ls\\lntsemi.exe", Sibling);
+        if ((CreateDirectoryW(Sibling, &Readable) || GetLastError() == ERROR_ALREADY_EXISTS) &&
+            (CreateDirectoryW(SemiDir, &Readable) || GetLastError() == ERROR_ALREADY_EXISTS) &&
+            CopyFileW(Source, SiblingImage, FALSE))
+        {
+            SetEnvironmentVariableW(L"LNT_PLANT_DIR", SemiDir);
+            ExitCode = RunAutoChild(Lua, "auto", L"lntsemi.exe", &Prompted);
+            ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_FILE_NOT_FOUND),
+               "Caller directory containing ';': prompted %d, exit 0x%lx; expected the bare name not found\n",
+               Prompted, ExitCode);
+            SetEnvironmentVariableW(L"LNT_PLANT_DIR", PlantDir);
+            DeleteFileW(SiblingImage);
+        }
+        else
+            skip("Cannot set up the ';' directory: %lu\n", GetLastError());
+        RemoveDirectoryW(SemiDir);
+        RemoveDirectoryW(Sibling);
+    }
 
     if (GetShortPathNameW(Listed, Short, _countof(Short)) && _wcsicmp(Short, Listed) != 0)
         ExpectPrompt(Lua, "auto", Short, "8.3 alias");
@@ -1268,23 +1727,20 @@ TestAutoElevation(HANDLE Lua)
     }
     ok(CopyFileW(Source, Listed, FALSE), "Restoring the probe failed: %lu\n", GetLastError());
 
-    SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Ignored, &IgnoredHad);
-    ExpectPrompt(Lua, "auto", Listed, "Listed image, policy 2");
-
-    /* Policy 4 (consent) is never silent: a prompt, or the credentials path while that is not ours */
+    /* Only policy 5 approves silently: a listed image prompts under every other value */
     SetPolicyDword(L"ConsentPromptBehaviorAdmin", 4, &Ignored, &IgnoredHad);
-    {
-        BOOL Prompted;
-
-        ExitCode = RunAutoChild(Lua, "auto", Listed, &Prompted);
-        ok((Prompted && ExitCode == ERROR_CANCELLED) || (!Prompted && ExitCode == ERROR_ELEVATION_REQUIRED),
-           "Listed image, policy 4: prompted %d, exit 0x%lx; expected a prompt or ERROR_ELEVATION_REQUIRED\n",
-           Prompted, ExitCode);
-    }
+    ExpectPrompt(Lua, "auto", Listed, "Listed image, policy 4");
+    SetPolicyDword(L"ConsentPromptBehaviorAdmin", 3, &Ignored, &IgnoredHad);
+    ExpectPrompt(Lua, "auto", Listed, "Listed image, policy 3 (credentials)");
+    /* "Always notify": the worst place for a silent approval; its prompt is always on the secure desktop */
+    SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Ignored, &IgnoredHad);
+    ExpectSecurePrompt(Lua, "auto", Listed, "Listed image, policy 2");
 
     TestStandardUserAuto(Listed);
 
 Cleanup:
+    if (PsdSet)
+        RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
     if (PolicySet)
         RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
     SetEnvironmentVariableW(L"LNT_PLANT_DIR", NULL);
@@ -1304,18 +1760,22 @@ Cleanup:
     LocalFree(Readable.lpSecurityDescriptor);
 }
 
-/* ConsentPromptBehaviorAdmin as Windows reads it: 1 and 3 ask for credentials (the shell's
- * dialog, so the broker declines); 2, 4, 5 and an unknown value ask for consent */
+/* ConsentPromptBehaviorAdmin as Windows reads it: 1 and 3 ask the split admin for its own
+ * password, 2, 4, 5 and an unknown value ask for consent; the broker shows both prompts. With
+ * PromptOnSecureDesktop off, 1 and 2 still prompt on the secure desktop; the others on the
+ * caller's. Every prompt is refused here, which gives ERROR_CANCELLED. */
 static
 void
 TestAdminPolicyValues(HANDLE Lua)
 {
-    static const struct { DWORD Value; BOOL Consent; } Rows[] =
+    enum { CallerDesktop, SecureDesktop };
+    static const struct { DWORD Value; int Expect; } Rows[] =
     {
-        { 1, FALSE }, { 2, TRUE }, { 3, FALSE }, { 4, TRUE }, { 5, TRUE }, { 9, TRUE }
+        { 1, SecureDesktop }, { 2, SecureDesktop }, { 3, CallerDesktop }, { 4, CallerDesktop }, { 5, CallerDesktop },
+        { 9, CallerDesktop }
     };
-    DWORD Previous = 0, Ignored, ExitCode, Tick, i;
-    BOOL HadValue = FALSE, Ret;
+    DWORD Previous = 0, PreviousSecure = 0, Ignored, ExitCode, Tick, i;
+    BOOL HadValue = FALSE, HadSecure = FALSE, Ret, Seen, Ended;
     HANDLE hChild;
     HWND hwndPrompt;
 
@@ -1324,38 +1784,53 @@ TestAdminPolicyValues(HANDLE Lua)
         skip("Cannot set the consent policy\n");
         return;
     }
+    if (!SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousSecure, &HadSecure))
+    {
+        skip("Cannot set the secure-desktop policy\n");
+        RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+        return;
+    }
     for (i = 0; i < _countof(Rows); i++)
     {
         BOOL Unused;
 
         SetPolicyDword(L"ConsentPromptBehaviorAdmin", Rows[i].Value, &Ignored, &Unused);
-        if (!Rows[i].Consent)
-        {
-            Ret = StartChild(Lua, "call", NULL, &ExitCode);
-            ok(Ret && ExitCode == ERROR_ELEVATION_REQUIRED, "Policy %lu: ret %d, error %lu\n", Rows[i].Value, Ret, ExitCode);
-            continue;
-        }
         hwndPrompt = NULL;
+        Seen = FALSE;
+        Ended = TRUE;
         Ret = StartChildAsync(Lua, "call", NULL, NULL, &hChild);
         ok(Ret, "Policy %lu: starting the child failed: %lu\n", Rows[i].Value, GetLastError());
         if (!Ret)
             continue;
-        for (Tick = 0; Tick < 300 && hwndPrompt == NULL; Tick++)
+        for (Tick = 0; Tick < 300 && !Seen; Tick++)
         {
-            hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
-            if (hwndPrompt == NULL)
+            if (Rows[i].Expect == SecureDesktop)
+                Seen = InputDesktopIsSecure();
+            else
+                Seen = (hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE)) != NULL;
+            if (!Seen)
             {
                 if (WaitForSingleObject(hChild, 0) == WAIT_OBJECT_0)
                     break;
                 Sleep(100);
             }
         }
-        if (hwndPrompt != NULL)
+        if (Rows[i].Expect == SecureDesktop)
+        {
+            /* Give consent.exe time to start on the held desktop, then refuse through it */
+            for (Tick = 0, Ended = FALSE; Seen && Tick < 100 && !(Ended = EndConsentProcess()); Tick++)
+                Sleep(100);
+        }
+        else if (hwndPrompt != NULL)
+        {
+            ok(!InputDesktopIsSecure(), "Policy %lu: the caller-desktop prompt switched desktops\n", Rows[i].Value);
             PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        }
         WaitChild(hChild, 30000, &ExitCode);
-        ok(hwndPrompt != NULL && ExitCode == ERROR_CANCELLED, "Policy %lu: prompt %p, error %lu\n",
-           Rows[i].Value, hwndPrompt, ExitCode);
+        ok(Seen && Ended && ExitCode == ERROR_CANCELLED, "Policy %lu: %s prompt seen %d, consent.exe ended %d, error %lu\n", Rows[i].Value,
+           Rows[i].Expect == SecureDesktop ? "secure-desktop" : "caller-desktop", Seen, Ended, ExitCode);
     }
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousSecure, HadSecure);
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 }
 
@@ -1370,7 +1845,10 @@ TestPairedCaller(void)
     NET_API_STATUS NetStatus;
     HANDLE T1 = NULL, T2 = NULL, Lua2 = NULL, Imp = NULL;
     TOKEN_LINKED_TOKEN Link;
-    DWORD ExitCode, Previous = 0, Value;
+    PROFILEINFOW Profile = { sizeof(Profile) };
+    BYTE UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    PWSTR SidString = NULL;
+    DWORD ExitCode, Previous = 0, Value, Length;
     BOOL HadValue = FALSE, Ret;
 
     NetUserDel(NULL, ELEV_TEST_USER);
@@ -1417,6 +1895,22 @@ TestPairedCaller(void)
             goto Cleanup;
     }
 
+    Ret = MoveTokenToOurSession(T1) && MoveTokenToOurSession(Lua2) && GrantConsoleDesktop(T1) &&
+          GrantConsoleDesktop(Lua2);
+    ok(Ret, "Granting the console desktop to the test logons failed: %lu\n", GetLastError());
+    if (!Ret)
+        goto Cleanup;
+
+    /* Winlogon loads an interactive logon's profile; the elevated start's environment reads it */
+    if (GetTokenInformation(T1, TokenUser, UserBuffer, sizeof(UserBuffer), &Length))
+        ConvertSidToStringSidW(((PTOKEN_USER)UserBuffer)->User.Sid, &SidString);
+    Profile.lpUserName = (LPWSTR)ELEV_TEST_USER;
+    Profile.dwFlags = PI_NOUI;
+    Ret = LoadUserProfileW(T1, &Profile);
+    ok(Ret, "Loading the test user's profile failed: %lu\n", GetLastError());
+    if (!Ret)
+        goto Cleanup;
+
     if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 0, &Previous, &HadValue))
     {
         skip("Cannot set the lab consent policy\n");
@@ -1460,13 +1954,22 @@ TestPairedCaller(void)
     TestOpenPrompt(Lua2);
     TestAdminPolicyValues(Lua2);
     TestAutoElevation(Lua2);
+    TestForcedSecureDesktop(Lua2);
 
 Cleanup:
+    UndoConsoleDesktopGrants(0);
+    if (Profile.hProfile) UnloadUserProfile(T1, Profile.hProfile);
     if (Imp) CloseHandle(Imp);
     if (Lua2) CloseHandle(Lua2);
     if (T2) CloseHandle(T2);
     if (T1) CloseHandle(T1);
     NetUserDel(NULL, ELEV_TEST_USER);
+    /* The suite creates ELEV_TEST_USER itself, so any profile of it is ours to delete */
+    if (SidString)
+    {
+        DeleteProfileW(SidString, NULL, NULL);
+        LocalFree(SidString);
+    }
 }
 
 /* The registration Windows 11 26100 ships, apart from what LiberNT has no counterpart for
@@ -1621,13 +2124,15 @@ START_TEST(Elevation)
     TOKEN_PRIVILEGES Enable;
     SID_IDENTIFIER_AUTHORITY WorldAuthority = { SECURITY_WORLD_SID_AUTHORITY };
     SID_IDENTIFIER_AUTHORITY NtAuthority = { SECURITY_NT_AUTHORITY };
-    SID_AND_ATTRIBUTES Restricting[4] = { { NULL, 0 }, { NULL, 0 }, { NULL, 0 }, { NULL, 0 } };
+    SID_AND_ATTRIBUTES Restricting[6] = { { NULL, 0 } };
     PSID InteractiveSid = NULL;
+    PSID UsersSid = NULL;
     BYTE UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE], GroupBuffer[4096];
     DWORD RestrictingCount = 0, Length, i;
     HANDLE Process = NULL, Low = NULL, Restricted = NULL;
     DWORD dwError, Value, ExitCode;
-    BOOL Ret;
+    WCHAR OwnDir[MAX_PATH] = L"", SavedDir[MAX_PATH];
+    BOOL Ret, Limited;
 
     if (Argc >= 5 && !strcmp(Argv[2], "child"))
     {
@@ -1637,6 +2142,13 @@ START_TEST(Elevation)
             MultiByteToWideChar(CP_ACP, 0, Argv[5], -1, Extra, _countof(Extra));
         ExitProcess(RunChild(Argv[3], (HANDLE)(ULONG_PTR)strtoull(Argv[4], NULL, 16), Extra));
     }
+
+    if (RerunInConsoleSession(&ExitCode))
+    {
+        ok(ExitCode == 0, "The console-session run reports %lu failures\n", ExitCode);
+        return;
+    }
+    AttachToConsoleDesktop();
 
     TestSeclogonProcGone();
     TestRegistration();
@@ -1648,8 +2160,23 @@ START_TEST(Elevation)
         return;
     }
 
-    /* Our own call: a non-limited caller is sent to the credentials path */
-    dwError = CallBroker(L"cmd.exe /c exit 0", NULL, &Response);
+    ok(OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &Process), "OpenProcessToken failed: %lu\n", GetLastError());
+    if (!Process)
+        return;
+    Limited = GetTokenDword(Process, TokenElevationType, &Value) && Value == TokenElevationTypeLimited;
+
+    /* Our own call, made from our own directory, which has no cmd.exe: a bare name is searched
+     * as CreateProcess does, not only there. A limited runner would get a real prompt, so it
+     * names an image that does not exist instead. */
+    Length = GetModuleFileNameW(NULL, OwnDir, _countof(OwnDir));
+    if (Length != 0 && Length < _countof(OwnDir) && wcsrchr(OwnDir, L'\\'))
+        *wcsrchr(OwnDir, L'\\') = UNICODE_NULL;
+    if (!GetCurrentDirectoryW(_countof(SavedDir), SavedDir))
+        SavedDir[0] = UNICODE_NULL;
+    SetCurrentDirectoryW(OwnDir);
+    dwError = CallBroker(Limited ? L"lnt-no-such-image.exe" : L"cmd.exe /c exit 0", NULL, &Response);
+    if (SavedDir[0])
+        SetCurrentDirectoryW(SavedDir);
     if (dwError == ERROR_SERVICE_NOT_ACTIVE)
     {
         skip("The Application Information service does not answer\n");
@@ -1657,11 +2184,8 @@ START_TEST(Elevation)
     }
     if (Response.hProcess != 0)
         CloseHandle((HANDLE)Response.hProcess);
-    ok(OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &Process), "OpenProcessToken failed: %lu\n", GetLastError());
-    if (!Process)
-        return;
-    if (GetTokenDword(Process, TokenElevationType, &Value) && Value == TokenElevationTypeLimited)
-        trace("The runner itself is limited: broker answered %lu\n", dwError);
+    if (Limited)
+        ok(dwError == ERROR_FILE_NOT_FOUND, "Missing image from a limited caller: got %lu\n", dwError);
     else
         ok(dwError == ERROR_ELEVATION_REQUIRED || dwError == ERROR_ACCESS_DENIED,
            "Unpaired caller: expected ERROR_ELEVATION_REQUIRED, got %lu\n", dwError);
@@ -1675,12 +2199,15 @@ START_TEST(Elevation)
         ok(Ret && (ExitCode == ERROR_ACCESS_DENIED || ExitCode == ELEV_CHILD_PIPE_DENIED),
            "Low caller: ret %d, error %lu\n", Ret, ExitCode);
         trace("Low caller refused %s\n", ExitCode == ELEV_CHILD_PIPE_DENIED ? "at the pipe" : "by the broker");
+        /* The NLS tables come from the kernel, whatever the caller's token may open */
+        Ret = StartChild(Low, "nls", NULL, &ExitCode);
+        ok(Ret && ExitCode == 0, "NLS under a Low token: ret %d, code %lx\n", Ret, ExitCode);
         CloseHandle(Low);
     }
     else
         skip("Cannot build a Low token: %lu\n", GetLastError());
-    /* A restricted token has restricting SIDs; WRITE_RESTRICTED alone is not one. The user,
-     * the logon SID and Everyone stay so the restricted child can still start at all. */
+    /* A restricted token has restricting SIDs; WRITE_RESTRICTED alone is not one. Users is among
+     * them because System32 component files grant BU, not Everyone or Interactive, as on Win11. */
     if (GetTokenInformation(Process, TokenUser, UserBuffer, sizeof(UserBuffer), &Length))
         Restricting[RestrictingCount++].Sid = ((PTOKEN_USER)UserBuffer)->User.Sid;
     if (GetTokenInformation(Process, TokenGroups, GroupBuffer, sizeof(GroupBuffer), &Length))
@@ -1688,12 +2215,14 @@ START_TEST(Elevation)
         PTOKEN_GROUPS Groups = (PTOKEN_GROUPS)GroupBuffer;
         for (i = 0; i < Groups->GroupCount; i++)
         {
-            if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID)
+            if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID && RestrictingCount < 3)
                 Restricting[RestrictingCount++].Sid = Groups->Groups[i].Sid;
         }
     }
     if (AllocateAndInitializeSid(&NtAuthority, 1, SECURITY_INTERACTIVE_RID, 0, 0, 0, 0, 0, 0, 0, &InteractiveSid))
         Restricting[RestrictingCount++].Sid = InteractiveSid;
+    if (AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_USERS, 0, 0, 0, 0, 0, 0, &UsersSid))
+        Restricting[RestrictingCount++].Sid = UsersSid;
     if (AllocateAndInitializeSid(&WorldAuthority, 1, SECURITY_WORLD_RID, 0, 0, 0, 0, 0, 0, 0, &Restricting[RestrictingCount].Sid))
     {
         RestrictingCount++;
@@ -1701,12 +2230,16 @@ START_TEST(Elevation)
         {
             Ret = StartChild(Restricted, "call", NULL, &ExitCode);
             ok(Ret && ExitCode == ERROR_ACCESS_DENIED, "Restricted caller: ret %d, error %lu\n", Ret, ExitCode);
+            Ret = StartChild(Restricted, "nls", NULL, &ExitCode);
+            ok(Ret && ExitCode == 0, "NLS under a restricted token: ret %d, code %lx\n", Ret, ExitCode);
             CloseHandle(Restricted);
         }
         FreeSid(Restricting[RestrictingCount - 1].Sid);
     }
     if (InteractiveSid)
         FreeSid(InteractiveSid);
+    if (UsersSid)
+        FreeSid(UsersSid);
 
     /* The elevated start itself needs SeTcbPrivilege and a local user */
     Enable.PrivilegeCount = 1;

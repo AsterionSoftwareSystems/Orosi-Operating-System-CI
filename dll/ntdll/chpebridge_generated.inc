@@ -1738,15 +1738,11 @@ ULONG_PTR NTAPI ChpeStubNtGetNextProcess(ULONG a0, ULONG a1, ULONG a2, ULONG a3,
     return 0;
 }
 
-/* Native definition: dll/ntdll/rtl/nls.c */
-#ifdef NtGetNlsSectionPtr
-#undef NtGetNlsSectionPtr
-#endif
-NTSTATUS NTAPI NtGetNlsSectionPtr(ULONG a0, ULONG a1, PVOID a2, PVOID a3, PVOID a4);
-NTSTATUS NTAPI ChpeAutoNtGetNlsSectionPtr(ULONG a0, ULONG a1, PVOID a2, PVOID a3, PVOID a4)
+NTSTATUS NTAPI ChpeAutoNtGetNlsSectionPtr(ULONG a0, ULONG a1, PVOID a2, PVOID * a3, PSIZE_T a4)
 {
     return NtGetNlsSectionPtr(a0, a1, a2, a3, a4);
 }
+_Static_assert(__builtin_types_compatible_p(__typeof__(&ChpeAutoNtGetNlsSectionPtr), __typeof__(&NtGetNlsSectionPtr)), "NtGetNlsSectionPtr bridge signature mismatch");
 
 /* No public prototype: ABI slots and arity from native ntdll.spec. */
 NTSTATUS NTAPI NtGetNotificationResourceManager(PVOID a0, PVOID a1, ULONG a2, PVOID a3, PVOID a4, ULONG a5, PVOID a6);
@@ -1791,15 +1787,11 @@ NTSTATUS NTAPI ChpeAutoNtImpersonateThread(HANDLE a0, HANDLE a1, PSECURITY_QUALI
 }
 _Static_assert(__builtin_types_compatible_p(__typeof__(&ChpeAutoNtImpersonateThread), __typeof__(&NtImpersonateThread)), "NtImpersonateThread bridge signature mismatch");
 
-/* Native definition: dll/ntdll/rtl/nls.c */
-#ifdef NtInitializeNlsFiles
-#undef NtInitializeNlsFiles
-#endif
-NTSTATUS NTAPI NtInitializeNlsFiles(PVOID a0, PVOID a1, PVOID a2);
-NTSTATUS NTAPI ChpeAutoNtInitializeNlsFiles(PVOID a0, PVOID a1, PVOID a2)
+NTSTATUS NTAPI ChpeAutoNtInitializeNlsFiles(PVOID * a0, PLCID a1, PLARGE_INTEGER a2)
 {
     return NtInitializeNlsFiles(a0, a1, a2);
 }
+_Static_assert(__builtin_types_compatible_p(__typeof__(&ChpeAutoNtInitializeNlsFiles), __typeof__(&NtInitializeNlsFiles)), "NtInitializeNlsFiles bridge signature mismatch");
 
 NTSTATUS NTAPI ChpeAutoNtInitializeRegistry(USHORT a0)
 {

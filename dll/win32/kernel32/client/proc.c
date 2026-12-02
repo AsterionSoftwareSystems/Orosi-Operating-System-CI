@@ -2880,6 +2880,8 @@ BasepCaptureExtendedAttributes(
     return TRUE;
 }
 
+static BOOL BasepQueryFileIdentity(IN HANDLE Handle, OUT PLONGLONG FileId, OUT PULONG VolumeSerial);
+
 static BOOL
 BasepCreateUserProcess(IN HANDLE UserToken,
                         IN HANDLE SaferToken,
@@ -2901,6 +2903,8 @@ BasepCreateUserProcess(IN HANDLE UserToken,
                         IN SIZE_T HandleCount,
                         IN PPROCESS_PRIORITY_CLASS PriorityClass,
                         IN PBASE_CREATE_EXTENDED_ATTRIBUTES Extended,
+                        IN LONGLONG VerifiedImageId,
+                        IN ULONG VerifiedImageSerial,
                         OUT LPPROCESS_INFORMATION ProcessInformation)
 {
     struct
@@ -3178,6 +3182,10 @@ BasepCreateUserProcess(IN HANDLE UserToken,
     RtlZeroMemory(&CreateInfo, sizeof(CreateInfo));
     CreateInfo.Size = sizeof(CreateInfo);
     CreateInfo.State = PsCreateInitialState;
+    /* A verified image id needs the kernel to hand back the file it actually
+       mapped, so request the image handles on the output of the create */
+    if (VerifiedImageId != 0)
+        CreateInfo.InitState.WriteOutputOnExit = TRUE;
     Status = NtCreateUserProcess(&ProcessHandle, &ThreadHandle, PROCESS_ALL_ACCESS, THREAD_ALL_ACCESS, ProcessObjectAttributesPtr, ThreadObjectAttributesPtr, ProcessFlags, THREAD_CREATE_FLAGS_CREATE_SUSPENDED, ProcessParameters, &CreateInfo, AttributeList);
     if (LowBoxToken)
     {
@@ -3189,6 +3197,22 @@ BasepCreateUserProcess(IN HANDLE UserToken,
 
     if (NT_SUCCESS(Status))
     {
+        /* The kernel mapped the image from a fresh by-name open; it must be the file
+           the caller verified, or the suspended process is terminated */
+        if (VerifiedImageId != 0)
+        {
+            LONGLONG MappedId;
+            ULONG MappedSerial;
+            if (!CreateInfo.SuccessState.FileHandle ||
+                !BasepQueryFileIdentity(CreateInfo.SuccessState.FileHandle, &MappedId, &MappedSerial) ||
+                MappedId != VerifiedImageId || MappedSerial != VerifiedImageSerial)
+            {
+                if (CreateInfo.SuccessState.FileHandle) NtClose(CreateInfo.SuccessState.FileHandle);
+                if (CreateInfo.SuccessState.SectionHandle) NtClose(CreateInfo.SuccessState.SectionHandle);
+                Status = STATUS_INVALID_PARAMETER;
+                goto Failure;
+            }
+        }
         if (CreateInfo.SuccessState.FileHandle) NtClose(CreateInfo.SuccessState.FileHandle);
         if (CreateInfo.SuccessState.SectionHandle) NtClose(CreateInfo.SuccessState.SectionHandle);
     }
@@ -3556,22 +3580,167 @@ BasepImageRequiresElevation(
 }
 
 /*
+ * Query the volume-relative identity (file id + volume serial) of a handle so
+ * two handles can be compared without trusting their path spelling.
+ */
+static
+BOOL
+BasepQueryFileIdentity(IN HANDLE Handle,
+                       OUT PLONGLONG FileId,
+                       OUT PULONG VolumeSerial)
+{
+    NTSTATUS Status;
+    IO_STATUS_BLOCK IoStatusBlock;
+    FILE_INTERNAL_INFORMATION InternalInfo;
+    struct
+    {
+        FILE_FS_VOLUME_INFORMATION Info;
+        WCHAR Label[64];
+    } VolumeInfo;
+
+    Status = NtQueryInformationFile(Handle,
+                                    &IoStatusBlock,
+                                    &InternalInfo,
+                                    sizeof(InternalInfo),
+                                    FileInternalInformation);
+    if (!NT_SUCCESS(Status)) return FALSE;
+
+    Status = NtQueryVolumeInformationFile(Handle,
+                                          &IoStatusBlock,
+                                          &VolumeInfo,
+                                          sizeof(VolumeInfo),
+                                          FileFsVolumeInformation);
+    /* A long label overflows the fixed buffer but the serial is already set */
+    if (!NT_SUCCESS(Status) && Status != STATUS_BUFFER_OVERFLOW) return FALSE;
+
+    /* A file system without per-file ids returns 0; refuse rather than let two
+       different files on it compare equal */
+    if (InternalInfo.IndexNumber.QuadPart == 0)
+        return FALSE;
+    *FileId = InternalInfo.IndexNumber.QuadPart;
+    *VolumeSerial = VolumeInfo.Info.VolumeSerialNumber;
+    return TRUE;
+}
+
+/*
+ * Validate a caller-supplied image handle and duplicate it for section creation,
+ * so elevation/Safer/AppCompat all run on the verified file, not a re-open.
+ */
+static
+BOOL
+BasepImageHandleToFileHandle(IN HANDLE ImageHandle,
+                             IN POBJECT_ATTRIBUTES NameAttributes,
+                             IN BOOLEAN HaveApplicationName,
+                             OUT PHANDLE FileHandle)
+{
+    NTSTATUS Status;
+    IO_STATUS_BLOCK IoStatusBlock;
+    OBJECT_BASIC_INFORMATION BasicInfo;
+    FILE_FS_DEVICE_INFORMATION DeviceInfo;
+    HANDLE NameHandle, DupHandle;
+    LONGLONG HandleId, NameId;
+    ULONG HandleSerial, NameSerial;
+
+    *FileHandle = NULL;
+
+    /* It must be a real file on mass storage, not a pipe, socket or console */
+    Status = NtQueryVolumeInformationFile(ImageHandle,
+                                          &IoStatusBlock,
+                                          &DeviceInfo,
+                                          sizeof(DeviceInfo),
+                                          FileFsDeviceInformation);
+    if (!NT_SUCCESS(Status) ||
+        (DeviceInfo.DeviceType != FILE_DEVICE_DISK &&
+         DeviceInfo.DeviceType != FILE_DEVICE_CD_ROM &&
+         DeviceInfo.DeviceType != FILE_DEVICE_DISK_FILE_SYSTEM &&
+         DeviceInfo.DeviceType != FILE_DEVICE_CD_ROM_FILE_SYSTEM &&
+         DeviceInfo.DeviceType != FILE_DEVICE_NETWORK_FILE_SYSTEM))
+    {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+
+    /* The handle must already carry execute access; we never widen it */
+    Status = NtQueryObject(ImageHandle,
+                           ObjectBasicInformation,
+                           &BasicInfo,
+                           sizeof(BasicInfo),
+                           NULL);
+    if (!NT_SUCCESS(Status) || !(BasicInfo.GrantedAccess & FILE_EXECUTE))
+    {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+
+    /* If a name was given it must denote the very file the handle is open on */
+    if (HaveApplicationName)
+    {
+        Status = NtOpenFile(&NameHandle,
+                            SYNCHRONIZE | FILE_READ_ATTRIBUTES,
+                            NameAttributes,
+                            &IoStatusBlock,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE);
+        if (!NT_SUCCESS(Status))
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+
+        if (!BasepQueryFileIdentity(ImageHandle, &HandleId, &HandleSerial) ||
+            !BasepQueryFileIdentity(NameHandle, &NameId, &NameSerial))
+        {
+            NtClose(NameHandle);
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        NtClose(NameHandle);
+
+        if (HandleId != NameId || HandleSerial != NameSerial)
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+    }
+
+    /* Duplicate with the handle's own rights; the section comes from this copy,
+       so the launched image is exactly the file the caller verified */
+    Status = NtDuplicateObject(NtCurrentProcess(),
+                               ImageHandle,
+                               NtCurrentProcess(),
+                               &DupHandle,
+                               0,
+                               0,
+                               DUPLICATE_SAME_ACCESS);
+    if (!NT_SUCCESS(Status))
+    {
+        BaseSetLastNTError(Status);
+        return FALSE;
+    }
+
+    *FileHandle = DupHandle;
+    return TRUE;
+}
+
+/*
  * @implemented
  */
+static
 BOOL
 WINAPI
-CreateProcessInternalW(IN HANDLE hUserToken,
-                       IN LPCWSTR lpApplicationName,
-                       IN LPWSTR lpCommandLine,
-                       IN LPSECURITY_ATTRIBUTES lpProcessAttributes,
-                       IN LPSECURITY_ATTRIBUTES lpThreadAttributes,
-                       IN BOOL bInheritHandles,
-                       IN DWORD dwCreationFlags,
-                       IN LPVOID lpEnvironment,
-                       IN LPCWSTR lpCurrentDirectory,
-                       IN LPSTARTUPINFOW lpStartupInfo,
-                       IN LPPROCESS_INFORMATION lpProcessInformation,
-                       OUT PHANDLE hNewToken)
+BasepCreateProcessInternalW(IN HANDLE hUserToken,
+                            IN LPCWSTR lpApplicationName,
+                            IN LPWSTR lpCommandLine,
+                            IN LPSECURITY_ATTRIBUTES lpProcessAttributes,
+                            IN LPSECURITY_ATTRIBUTES lpThreadAttributes,
+                            IN BOOL bInheritHandles,
+                            IN DWORD dwCreationFlags,
+                            IN LPVOID lpEnvironment,
+                            IN LPCWSTR lpCurrentDirectory,
+                            IN LPSTARTUPINFOW lpStartupInfo,
+                            IN LPPROCESS_INFORMATION lpProcessInformation,
+                            OUT PHANDLE hNewToken,
+                            IN HANDLE hImageHandle)
 {
     //
     // Core variables used for creating the initial process and thread
@@ -3588,7 +3757,9 @@ CreateProcessInternalW(IN HANDLE hUserToken,
     ULONG ParameterFlags, PrivilegeValue, HardErrorMode, ErrorResponse;
     ULONG_PTR ErrorParameters[2];
     BOOLEAN InJob, SaferNeeded, UseLargePages, HavePrivilege;
-    BOOLEAN QuerySection, SkipSaferAndAppCompat;
+    BOOLEAN QuerySection, SkipSaferAndAppCompat, ImageHandleUsed;
+    LONGLONG VerifiedImageId;
+    ULONG VerifiedImageSerial;
     CONTEXT Context;
     BASE_API_MESSAGE CsrMsg[2];
     PBASE_CREATE_PROCESS CreateProcessMsg;
@@ -3676,6 +3847,9 @@ CreateProcessInternalW(IN HANDLE hUserToken,
     QuerySection = FALSE;
     InJob = FALSE;
     SkipSaferAndAppCompat = FALSE;
+    ImageHandleUsed = FALSE;
+    VerifiedImageId = 0;
+    VerifiedImageSerial = 0;
     ParameterFlags = 0;
     Flags = 0;
     DebugHandle = NULL;
@@ -4218,26 +4392,61 @@ StartScan:
                                OBJ_CASE_INSENSITIVE,
                                SxsWin32RelativePath.ContainingDirectory,
                                NULL);
-    Status = NtOpenFile(&FileHandle,
-                        SYNCHRONIZE |
-                        FILE_READ_ATTRIBUTES |
-                        FILE_READ_DATA |
-                        FILE_EXECUTE,
-                        &LocalObjectAttributes,
-                        &IoStatusBlock,
-                        FILE_SHARE_READ | FILE_SHARE_DELETE,
-                        FILE_SYNCHRONOUS_IO_NONALERT |
-                        FILE_NON_DIRECTORY_FILE);
-    if (!NT_SUCCESS(Status))
+    if (hImageHandle && !ImageHandleUsed)
     {
-        /* Try to open the app just for execute purposes instead */
+        /* First pass only: the caller handed us the already-opened image. Any later
+           retry (cmd, an IFEO debugger, VDM or Safer) re-opens the replacement by
+           name, so the handle is honoured once and never for a redirected image. */
+        if (!BasepImageHandleToFileHandle(hImageHandle,
+                                          &LocalObjectAttributes,
+                                          lpApplicationName != NULL,
+                                          &FileHandle))
+        {
+            RtlReleaseRelativeName(&SxsWin32RelativePath);
+            Result = FALSE;
+            goto Quickie;
+        }
+        ImageHandleUsed = TRUE;
+        /* Remember what the handle points to, to check the token path below; if its
+           identity cannot be read, refuse rather than skip that check */
+        if (!BasepQueryFileIdentity(FileHandle, &VerifiedImageId, &VerifiedImageSerial))
+        {
+            NtClose(FileHandle);
+            FileHandle = NULL;
+            RtlReleaseRelativeName(&SxsWin32RelativePath);
+            SetLastError(ERROR_INVALID_HANDLE);
+            Result = FALSE;
+            goto Quickie;
+        }
+        Status = STATUS_SUCCESS;
+    }
+    else
+    {
+        /* A by-name open is a redirect, not the handle's file, so the token-path
+           identity check below must not compare against the original id */
+        VerifiedImageId = 0;
+        VerifiedImageSerial = 0;
         Status = NtOpenFile(&FileHandle,
-                            SYNCHRONIZE | FILE_EXECUTE,
+                            SYNCHRONIZE |
+                            FILE_READ_ATTRIBUTES |
+                            FILE_READ_DATA |
+                            FILE_EXECUTE,
                             &LocalObjectAttributes,
                             &IoStatusBlock,
                             FILE_SHARE_READ | FILE_SHARE_DELETE,
                             FILE_SYNCHRONOUS_IO_NONALERT |
                             FILE_NON_DIRECTORY_FILE);
+        if (!NT_SUCCESS(Status))
+        {
+            /* Try to open the app just for execute purposes instead */
+            Status = NtOpenFile(&FileHandle,
+                                SYNCHRONIZE | FILE_EXECUTE,
+                                &LocalObjectAttributes,
+                                &IoStatusBlock,
+                                FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                FILE_SYNCHRONOUS_IO_NONALERT |
+                                FILE_NON_DIRECTORY_FILE);
+        }
     }
 
     /* Failure path, display which file failed to open */
@@ -4496,6 +4705,8 @@ StartScan:
     }
 
     if (NT_SUCCESS(Status) &&
+        /* reads the manifest by name; the handle's deny-write/delete share and the
+           identity check keep that name equal to the handle (section-read is a follow-up) */
         BasepImageRequiresElevation(hUserToken, lpApplicationName, lpEnvironment, dwCreationFlags, ImageMachine))
     {
         DPRINT1("Image %S requires elevation\n", lpApplicationName);
@@ -5187,7 +5398,7 @@ StartScan:
         || TokenHandle
        )
     {
-        Result = BasepCreateUserProcess(hUserToken, TokenHandle, JobHandle, &PathName, lpApplicationName, lpCommandLine, lpEnvironment, lpCurrentDirectory, &StartupInfo, dwCreationFlags | NoWindow, bInheritHandles, lpProcessAttributes, lpThreadAttributes, ParameterFlags, Flags, ParentProcess, InheritHandleList, InheritHandleCount, &PriorityClass, &ExtendedAttributes, lpProcessInformation);
+        Result = BasepCreateUserProcess(hUserToken, TokenHandle, JobHandle, &PathName, lpApplicationName, lpCommandLine, lpEnvironment, lpCurrentDirectory, &StartupInfo, dwCreationFlags | NoWindow, bInheritHandles, lpProcessAttributes, lpThreadAttributes, ParameterFlags, Flags, ParentProcess, InheritHandleList, InheritHandleCount, &PriorityClass, &ExtendedAttributes, VerifiedImageId, VerifiedImageSerial, lpProcessInformation);
         goto Quickie;
     }
 
@@ -6018,6 +6229,77 @@ Quickie:
 
     /* Finally, return the API's result */
     return Result;
+}
+
+/*
+ * @implemented
+ */
+BOOL
+WINAPI
+CreateProcessInternalW(IN HANDLE hUserToken,
+                       IN LPCWSTR lpApplicationName,
+                       IN LPWSTR lpCommandLine,
+                       IN LPSECURITY_ATTRIBUTES lpProcessAttributes,
+                       IN LPSECURITY_ATTRIBUTES lpThreadAttributes,
+                       IN BOOL bInheritHandles,
+                       IN DWORD dwCreationFlags,
+                       IN LPVOID lpEnvironment,
+                       IN LPCWSTR lpCurrentDirectory,
+                       IN LPSTARTUPINFOW lpStartupInfo,
+                       IN LPPROCESS_INFORMATION lpProcessInformation,
+                       OUT PHANDLE hNewToken)
+{
+    return BasepCreateProcessInternalW(hUserToken,
+                                       lpApplicationName,
+                                       lpCommandLine,
+                                       lpProcessAttributes,
+                                       lpThreadAttributes,
+                                       bInheritHandles,
+                                       dwCreationFlags,
+                                       lpEnvironment,
+                                       lpCurrentDirectory,
+                                       lpStartupInfo,
+                                       lpProcessInformation,
+                                       hNewToken,
+                                       NULL);
+}
+
+/*
+ * @implemented
+ *
+ * Private: create a process from an already-opened, caller-verified image
+ * handle (the elevation broker opens and checks the file, then launches it
+ * through this entry so Safer/AppCompat/manifest run on that same file).
+ * Parameters mirror CreateProcessAsUserW, with the image handle first.
+ */
+BOOL
+WINAPI
+BaseCreateProcessFromImageHandleW(IN HANDLE hImage,
+                                  IN HANDLE hToken,
+                                  IN LPCWSTR lpApplicationName,
+                                  IN LPWSTR lpCommandLine,
+                                  IN LPSECURITY_ATTRIBUTES lpProcessAttributes,
+                                  IN LPSECURITY_ATTRIBUTES lpThreadAttributes,
+                                  IN BOOL bInheritHandles,
+                                  IN DWORD dwCreationFlags,
+                                  IN LPVOID lpEnvironment,
+                                  IN LPCWSTR lpCurrentDirectory,
+                                  IN LPSTARTUPINFOW lpStartupInfo,
+                                  IN LPPROCESS_INFORMATION lpProcessInformation)
+{
+    return BasepCreateProcessInternalW(hToken,
+                                       lpApplicationName,
+                                       lpCommandLine,
+                                       lpProcessAttributes,
+                                       lpThreadAttributes,
+                                       bInheritHandles,
+                                       dwCreationFlags,
+                                       lpEnvironment,
+                                       lpCurrentDirectory,
+                                       lpStartupInfo,
+                                       lpProcessInformation,
+                                       NULL,
+                                       hImage);
 }
 
 /*

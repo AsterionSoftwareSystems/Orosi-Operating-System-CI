@@ -701,4 +701,248 @@ NtSetDefaultUILanguage(IN LANGID LanguageId)
     return Status;
 }
 
+/* NT 6+ NLS DATA FILES ******************************************************/
+
+#define EXP_NLS_SECTION_SORTKEYS  9
+#define EXP_NLS_SECTION_CASEMAP   10
+#define EXP_NLS_SECTION_CODEPAGE  11
+#define EXP_NLS_SECTION_NORMALIZE 12
+
+static
+NTSTATUS
+ExpNlsBuildCodePageFileName(
+    _In_ ULONG CodePage,
+    _Out_writes_(FileNameLength) PWCHAR FileName,
+    _In_ USHORT FileNameLength)
+{
+    WCHAR DigitsBuffer[11];
+    USHORT DigitsLength;
+    UNICODE_STRING Digits;
+    UNICODE_STRING Name;
+    NTSTATUS Status;
+
+    RtlInitEmptyUnicodeString(&Name, FileName, FileNameLength * sizeof(WCHAR));
+    Status = RtlAppendUnicodeToString(&Name, L"c_");
+    if (!NT_SUCCESS(Status)) return Status;
+
+    RtlInitEmptyUnicodeString(&Digits, DigitsBuffer, sizeof(DigitsBuffer));
+    Status = RtlIntegerToUnicodeString(CodePage, 10, &Digits);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    DigitsLength = Digits.Length;
+    while (DigitsLength < 3 * sizeof(WCHAR))
+    {
+        Status = RtlAppendUnicodeToString(&Name, L"0");
+        if (!NT_SUCCESS(Status)) return Status;
+        DigitsLength += sizeof(WCHAR);
+    }
+
+    Status = RtlAppendUnicodeStringToString(&Name, &Digits);
+    if (!NT_SUCCESS(Status)) return Status;
+    return RtlAppendUnicodeToString(&Name, L".nls");
+}
+
+static
+NTSTATUS
+ExpNlsGetFileName(
+    _In_ ULONG Type,
+    _In_ ULONG Id,
+    _Out_writes_(FileNameLength) PWCHAR FileName,
+    _In_ USHORT FileNameLength)
+{
+    PCWSTR Source;
+    UNICODE_STRING Name;
+
+    switch (Type)
+    {
+        case EXP_NLS_SECTION_SORTKEYS:
+            if (Id) return STATUS_INVALID_PARAMETER_1;
+            Source = L"sortdefault.nls";
+            break;
+
+        case EXP_NLS_SECTION_CASEMAP:
+            if (Id) return STATUS_UNSUCCESSFUL;
+            Source = L"l_intl.nls";
+            break;
+
+        case EXP_NLS_SECTION_CODEPAGE:
+            return ExpNlsBuildCodePageFileName(Id, FileName, FileNameLength);
+
+        case EXP_NLS_SECTION_NORMALIZE:
+            switch (Id)
+            {
+                case 1: Source = L"normnfc.nls"; break;
+                case 2: Source = L"normnfd.nls"; break;
+                case 5: Source = L"normnfkc.nls"; break;
+                case 6: Source = L"normnfkd.nls"; break;
+                case 13: Source = L"normidna.nls"; break;
+                default: return STATUS_OBJECT_NAME_NOT_FOUND;
+            }
+            break;
+
+        default:
+            return STATUS_INVALID_PARAMETER_1;
+    }
+
+    RtlInitEmptyUnicodeString(&Name, FileName, FileNameLength * sizeof(WCHAR));
+    return RtlAppendUnicodeToString(&Name, Source);
+}
+
+/* Opened in kernel mode, as Windows does: the tables are system data every process needs,
+ * so the caller's token (restricted, low or AppContainer) must not decide whether it gets them. */
+static
+NTSTATUS
+ExpNlsMapFile(
+    _In_ PCWSTR FileName,
+    _Out_ PVOID *BaseAddress,
+    _Out_ PSIZE_T ViewSize)
+{
+    WCHAR PathBuffer[64];
+    UNICODE_STRING Path;
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    IO_STATUS_BLOCK IoStatusBlock;
+    HANDLE FileHandle;
+    HANDLE SectionHandle;
+    PVOID Section;
+    PVOID Base = NULL;
+    SIZE_T Size = 0;
+    NTSTATUS Status;
+
+    RtlInitEmptyUnicodeString(&Path, PathBuffer, sizeof(PathBuffer));
+    Status = RtlAppendUnicodeToString(&Path, L"\\SystemRoot\\System32\\");
+    if (!NT_SUCCESS(Status)) return Status;
+    Status = RtlAppendUnicodeToString(&Path, FileName);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    InitializeObjectAttributes(&ObjectAttributes, &Path, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = ZwOpenFile(&FileHandle,
+                        FILE_READ_DATA | SYNCHRONIZE,
+                        &ObjectAttributes,
+                        &IoStatusBlock,
+                        FILE_SHARE_READ,
+                        FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    InitializeObjectAttributes(&ObjectAttributes, NULL, OBJ_KERNEL_HANDLE, NULL, NULL);
+    Status = ZwCreateSection(&SectionHandle, SECTION_MAP_READ, &ObjectAttributes, NULL, PAGE_READONLY, SEC_COMMIT, FileHandle);
+    ZwClose(FileHandle);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    Status = ObReferenceObjectByHandle(SectionHandle, SECTION_MAP_READ, MmSectionObjectType, KernelMode, &Section, NULL);
+    ZwClose(SectionHandle);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    Status = MmMapViewOfSection(Section, PsGetCurrentProcess(), &Base, 0, 0, NULL, &Size, ViewShare, 0, PAGE_READONLY);
+    ObDereferenceObject(Section);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    *BaseAddress = Base;
+    *ViewSize = Size;
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS
+NTAPI
+NtGetNlsSectionPtr(
+    _In_ ULONG SectionType,
+    _In_ ULONG SectionData,
+    _In_opt_ PVOID ContextData,
+    _Out_ PVOID *SectionPointer,
+    _Out_ PSIZE_T SectionSize)
+{
+    KPROCESSOR_MODE PreviousMode = ExGetPreviousMode();
+    WCHAR FileName[20];
+    PVOID Base;
+    SIZE_T Size;
+    NTSTATUS Status;
+    PAGED_CODE();
+
+    UNREFERENCED_PARAMETER(ContextData);
+
+    if (!SectionPointer || !SectionSize) return STATUS_INVALID_PARAMETER;
+    if (PreviousMode != KernelMode)
+    {
+        _SEH2_TRY
+        {
+            ProbeForWritePointer(SectionPointer);
+            ProbeForWriteSize_t(SectionSize);
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            _SEH2_YIELD(return _SEH2_GetExceptionCode());
+        }
+        _SEH2_END;
+    }
+
+    Status = ExpNlsGetFileName(SectionType, SectionData, FileName, RTL_NUMBER_OF(FileName));
+    if (!NT_SUCCESS(Status)) return Status;
+    Status = ExpNlsMapFile(FileName, &Base, &Size);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    _SEH2_TRY
+    {
+        *SectionPointer = Base;
+        *SectionSize = Size;
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        MmUnmapViewOfSection(PsGetCurrentProcess(), Base);
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
+    return Status;
+}
+
+NTSTATUS
+NTAPI
+NtInitializeNlsFiles(
+    _Out_ PVOID *BaseAddress,
+    _Out_ PLCID DefaultLocaleId,
+    _Out_opt_ PLARGE_INTEGER DefaultCasingTableSize)
+{
+    KPROCESSOR_MODE PreviousMode = ExGetPreviousMode();
+    PVOID Base;
+    SIZE_T Size;
+    NTSTATUS Status;
+    PAGED_CODE();
+
+    if (!BaseAddress || !DefaultLocaleId) return STATUS_INVALID_PARAMETER;
+    if (PreviousMode != KernelMode)
+    {
+        _SEH2_TRY
+        {
+            ProbeForWritePointer(BaseAddress);
+            ProbeForWriteUlong((PULONG)DefaultLocaleId);
+            if (DefaultCasingTableSize)
+                ProbeForWriteLargeInteger(DefaultCasingTableSize);
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            _SEH2_YIELD(return _SEH2_GetExceptionCode());
+        }
+        _SEH2_END;
+    }
+
+    Status = ExpNlsMapFile(L"locale.nls", &Base, &Size);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    _SEH2_TRY
+    {
+        *BaseAddress = Base;
+        *DefaultLocaleId = PsDefaultSystemLocaleId;
+        /* No separate casing table is mapped here; report none rather than leave it unset */
+        if (DefaultCasingTableSize)
+            DefaultCasingTableSize->QuadPart = 0;
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        MmUnmapViewOfSection(PsGetCurrentProcess(), Base);
+        Status = _SEH2_GetExceptionCode();
+    }
+    _SEH2_END;
+
+    return Status;
+}
+
 /* EOF */

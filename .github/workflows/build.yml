@@ -552,6 +552,8 @@ jobs:
         find "$OUT/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/amd64/ \;
         # Helpers the apitests start from beside them.
         find "$OUT/modules/rostests/apitests" -type f \( -name '*_helper.exe' -o -name 'sandbox_unsigned.dll' \) -exec cp -v {} apitests-out/amd64/ \;
+        # The appinfo test probes (add_rostests_file targets) run beside appinfo_apitest.
+        [ -d "$OUT/modules/rostests/apitests/appinfo" ] && find "$OUT/modules/rostests/apitests/appinfo" -type f -name 'appinfo_*.exe' ! -name '*_apitest.exe' -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/apitests" ]; then
           find "$OUT/_wow64_i386/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/wow64/ \;
         fi
@@ -1285,6 +1287,11 @@ jobs:
         Get-ChildItem -Recurse "$out/modules/rostests/apitests" -File |
             Where-Object { $_.Name -like '*_helper.exe' -or $_.Name -eq 'sandbox_unsigned.dll' } |
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
+        if (Test-Path "$out/modules/rostests/apitests/appinfo") {
+            Get-ChildItem -Recurse "$out/modules/rostests/apitests/appinfo" -Filter 'appinfo_*.exe' -File |
+                Where-Object { $_.Name -notlike '*_apitest.exe' } |
+                ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
+        }
         if (Test-Path "$out/_wow64_i386/modules/rostests/apitests") {
             Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/apitests" -Filter '*_apitest.exe' -File |
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/wow64/ }

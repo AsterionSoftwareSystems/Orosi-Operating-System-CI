@@ -1065,9 +1065,10 @@ RAiActivateElevatedClass(
     PWSTR CommandLine = NULL;
     PCWSTR Desktop, ConsentDesktop;
     LUID LogonId;
-    DWORD SessionId = 0, CallerPid = 0, Policy, Length, dwError;
+    DWORD SessionId = 0, CallerPid = 0, Length, dwError;
     DWORD_PTR hwndOwner = 0;
-    BOOL Allowed = FALSE, AutoApproved = FALSE;
+    APPINFO_ADMIN_PROMPT Prompted;
+    BOOL Allowed = FALSE, AutoApproved = FALSE, ForceSecureDesktop = FALSE;
     handle_t hSecureDesktop = NULL;
     HRESULT hr = E_INVALIDARG;
 
@@ -1094,9 +1095,9 @@ RAiActivateElevatedClass(
         hr = E_UNEXPECTED;
         goto done;
     }
-    /* 1 and 3 ask for credentials, which this path does not offer; 2 and 4 are consent, as on Windows */
-    Policy = ReadPolicyDword(L"ConsentPromptBehaviorAdmin", 5);
-    if (Policy == 1 || Policy == 3)
+    /* The one reading of ConsentPromptBehaviorAdmin; credentials are not offered on this path yet */
+    Prompted = AppInfoAdminPrompt(&ForceSecureDesktop);
+    if (Prompted == AppInfoPromptCredentials)
     {
         hr = HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED);
         goto done;
@@ -1129,9 +1130,9 @@ RAiActivateElevatedClass(
         goto done;
     }
 
-    /* Policy 5 lets a listed class through without a prompt; the list ships empty and refuses
-     * the denylisted classes itself */
-    if (Policy == 5)
+    /* Consent-or-auto lets a listed class through without a prompt; the list ships empty and
+     * refuses the denylisted classes itself */
+    if (Prompted == AppInfoPromptConsentOrAuto)
     {
         BOOL Approved = FALSE;
 
@@ -1144,7 +1145,7 @@ RAiActivateElevatedClass(
         }
     }
 
-    if (Policy != 0 && !AutoApproved)
+    if (Prompted != AppInfoPromptNone && !AutoApproved)
     {
         DWORD OwnerPid = 0;
 
@@ -1155,8 +1156,8 @@ RAiActivateElevatedClass(
             goto done;
         }
         ConsentDesktop = Desktop;
-        /* policy 2 is consent on the secure desktop whatever PromptOnSecureDesktop says */
-        if (Policy == 2 || ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
+        /* policies 1 and 2 use the secure desktop whatever PromptOnSecureDesktop says */
+        if (ForceSecureDesktop || ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
         {
             dwError = SecureDesktopBegin(SessionId, CONSENT_TIMEOUT_MS, &hSecureDesktop);
             if (dwError != ERROR_SUCCESS)

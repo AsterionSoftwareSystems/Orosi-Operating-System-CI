@@ -364,8 +364,10 @@ S1WriteFileDirect(
     return Status;
 }
 
+/* A rename, never a copy. Atomicity is NOT assumed (ntfs_new has no journal; fs-review/S1-BOOT-CLASS-REVIEW.md):
+ * the hash resolver in the swap code handles every torn state. A copy+delete fallback would only add one. */
 static NTSTATUS
-S1MoveFileEx(
+S1RenameStrict(
     _In_ PCWSTR Source,
     _In_ PCWSTR Target,
     _In_ BOOLEAN ReplaceIfExists)
@@ -379,8 +381,24 @@ S1MoveFileEx(
 
     /* Rename-by-handle requires DELETE access on the handle (Windows and
      * Orosi), so the open must grant it and share FILE_SHARE_DELETE. */
-    Status = S1NtOpen(Source, FILE_READ_DATA | FILE_WRITE_DATA | DELETE,
-                      FILE_OPEN, &Handle);
+    {
+        ULONG Try;
+
+        /* A just-written file can be held briefly by a scanner or a lazy closer (STATUS_SHARING_VIOLATION on
+         * the DELETE open); the host test hit it. A few short retries, then the error stands. */
+        for (Try = 0; ; Try++)
+        {
+            Status = S1NtOpen(Source, FILE_READ_DATA | FILE_WRITE_DATA | DELETE, FILE_OPEN, &Handle);
+            if (NT_SUCCESS(Status) || Status != STATUS_SHARING_VIOLATION || Try >= 20)
+                break;
+            {
+                LARGE_INTEGER Delay;
+
+                Delay.QuadPart = -1000000;      /* 100 ms */
+                NtDelayExecution(FALSE, &Delay);
+            }
+        }
+    }
     if (!NT_SUCCESS(Status))
         return Status;
     RtlInitUnicodeString(&NewName, Target);
@@ -399,6 +417,19 @@ S1MoveFileEx(
                                   FileRenameInformation);
     RtlFreeHeap(RtlGetProcessHeap(), 0, Rename);
     NtClose(Handle);
+    return Status;
+}
+
+static NTSTATUS
+S1MoveFileEx(
+    _In_ PCWSTR Source,
+    _In_ PCWSTR Target,
+    _In_ BOOLEAN ReplaceIfExists)
+{
+    HANDLE Handle;
+    NTSTATUS Status = S1RenameStrict(Source, Target, ReplaceIfExists);
+    IO_STATUS_BLOCK IoStatus;
+
     if (Status == STATUS_ACCESS_DENIED)
     {
         /* The BootExecute context can hold file rights without directory
@@ -952,6 +983,28 @@ S1BootLogAppend(
  * the KD serial); DbgPrint lands in the kernel debugger on debug builds,
  * which is the reliable channel for a native applier (Dwight's diag run).
  * The same line also goes to logs\boot.log for machines without a debugger. */
+/* Boot-class dirty check (B1 review M4): nothing may be written to the volume before it. S1Log appends to
+ * logs\boot.log, which would mark the volume dirty, so until S1LogFlushDeferred() the lines are kept in memory
+ * (DbgPrint still shows them at once). */
+static BOOLEAN g_S1LogDeferred = FALSE;
+static CHAR g_S1LogHold[6144];
+static SIZE_T g_S1LogHoldLen = 0;
+
+static VOID
+S1LogDefer(VOID)
+{
+    g_S1LogDeferred = TRUE;
+}
+
+static VOID
+S1LogFlushDeferred(VOID)
+{
+    g_S1LogDeferred = FALSE;
+    if (g_S1LogHoldLen)
+        S1BootLogAppend(g_S1LogHold, g_S1LogHoldLen);
+    g_S1LogHoldLen = 0;
+}
+
 static VOID
 S1Log(
     _In_ PCWSTR Msg)
@@ -974,13 +1027,48 @@ S1Log(
     Len = snprintf(Stamped, sizeof(Stamped), "%04d-%02d-%02dT%02d:%02d:%02dZ %s\r\n",
                    Tf.Year, Tf.Month, Tf.Day, Tf.Hour, Tf.Minute, Tf.Second, Narrow);
     if (Len > 0 && (size_t)Len < sizeof(Stamped))
-        S1BootLogAppend(Stamped, (SIZE_T)Len);
+    {
+        if (g_S1LogDeferred)
+        {
+            if (g_S1LogHoldLen + (SIZE_T)Len <= sizeof(g_S1LogHold))
+            {
+                memcpy(g_S1LogHold + g_S1LogHoldLen, Stamped, (SIZE_T)Len);
+                g_S1LogHoldLen += (SIZE_T)Len;
+            }
+        }
+        else
+            S1BootLogAppend(Stamped, (SIZE_T)Len);
+    }
 }
 #else
+/* Host harness: the boot.log append is a counted mutation (it is the write that marked the volume dirty before the
+ * dirty check in the real applier), and the same in-memory deferral applies. */
+static BOOLEAN g_S1LogDeferred = FALSE;
+static ULONG g_S1LogHeldLines = 0;
+
+static VOID
+S1LogDefer(VOID)
+{
+    g_S1LogDeferred = TRUE;
+}
+
+static VOID
+S1LogFlushDeferred(VOID)
+{
+    g_S1LogDeferred = FALSE;
+    if (g_S1LogHeldLines)
+        g_ShimMutations++;                  /* one append of the held lines */
+    g_S1LogHeldLines = 0;
+}
+
 static VOID
 S1Log(_In_ PCWSTR Msg)
 {
     (void)Msg;
+    if (g_S1LogDeferred)
+        g_S1LogHeldLines++;
+    else
+        g_ShimMutations++;                  /* a boot.log append */
 }
 #endif
 
@@ -1156,6 +1244,21 @@ S1VerifyPlanAgainstManifest(
                 break;
             }
         }
+        if (Found)
+        {
+            /* The signed manifest alone decides the class: a swap-file op must name a payload that declares
+             * class:"boot", and a boot payload must never be applied as an ordinary replace (it would skip
+             * the pre-image and the swap). A plan cannot upgrade or downgrade an item. */
+            const char *ClassA;
+            size_t ClassLen;
+            S1Bool IsBoot = S1_FALSE;
+
+            snprintf(Path, sizeof(Path), "payloads.%zu.class", f);
+            if (S1JsonGetString(Root, Path, &ClassA, &ClassLen) && ClassLen == 4 && memcmp(ClassA, "boot", 4) == 0)
+                IsBoot = S1_TRUE;
+            if ((Op->Type == S1_OP_SWAP_FILE) != (IsBoot == S1_TRUE))
+                Found = S1_FALSE;
+        }
         if (!Found)
         {
             RtlFreeHeap(RtlGetProcessHeap(), 0, ManifestData);
@@ -1248,6 +1351,618 @@ S1BuildBackupPath(
     return STATUS_SUCCESS;
 }
 
+/* ------------------------------------------------------- boot class: swap
+ * S1-BOOT-CLASS-DESIGN.md + fs-review/S1-BOOT-CLASS-REVIEW.md + fs-review/S1-B1-REVIEW.md (Stanley).
+ * ntfs_new has no journal: a rename is not atomic across a power cut and a file can end up missing or in
+ * \found.NNN. So nothing here trusts order or atomicity: every state is decided by CONTENT HASH, a device-level
+ * volume flush follows each durable step, and "X is missing or unknown" is a normal state resolved by COPYING the
+ * verified X.old back. The kernel/HAL/bootvid trio is handled as ONE unit (review N1): pass 1 stages and
+ * pre-images all of it, pass 2 does the renames, so the .old set is always a coherent generation before any
+ * default file changes, and a mixed default trio is restored as a whole.
+ * Per file X: X.old is the verified pre-image (extension replaced: the Fallback entry names them and the
+ * online check refuses an install whose names do not match it), X.old.tmp the pre-image being written, X.new the
+ * staged copy, X.pre the displaced file. X.old is never renamed or overwritten in place by a swap. Hashes taken
+ * in the same boot as the write are served by the cache (review N5): they catch copy bugs, the real gate is the
+ * re-hash on the next boot. */
+
+static ULONG g_SwapWork = 0;            /* swap files that really changed in this run */
+static BOOLEAN g_SwapGroupRan = FALSE;
+static NTSTATUS g_SwapGroupStatus = STATUS_SUCCESS;
+
+#ifndef STATUS_S1_VOLUME_DIRTY
+#define STATUS_S1_VOLUME_DIRTY ((NTSTATUS)0xE0000002L)
+#endif
+#ifndef FSCTL_IS_VOLUME_DIRTY
+#define FSCTL_IS_VOLUME_DIRTY 0x00090078
+#endif
+#define S1_MAX_SWAP_FILES 8
+
+static BOOLEAN
+S1FileExists(_In_ PCWSTR Path)
+{
+    HANDLE Probe;
+
+    if (!NT_SUCCESS(S1NtOpen(Path, FILE_READ_DATA, FILE_OPEN, &Probe)))
+        return FALSE;
+    NtClose(Probe);
+    return TRUE;
+}
+
+static VOID
+S1DeleteQuiet(_In_ PCWSTR Path)
+{
+    HANDLE Handle;
+
+    if (NT_SUCCESS(S1NtOpen(Path, DELETE, FILE_OPEN, &Handle)))
+    {
+        FILE_DISPOSITION_INFORMATION DeleteInfo;
+        IO_STATUS_BLOCK IoStatus;
+
+        DeleteInfo.DeleteFile = TRUE;
+        NtSetInformationFile(Handle, &IoStatus, &DeleteInfo, sizeof(DeleteInfo), FileDispositionInformation);
+        NtClose(Handle);
+    }
+}
+
+/* Remove the displaced X.pre after a good swap. A scanner can hold a just-renamed file for a moment, and a
+ * renamed MAPPED image cannot be deleted until it is unmapped, so: a few retries, then leave it (the next swap
+ * deletes a stale X.pre first). Never an error. */
+static VOID
+S1DeleteRetry(_In_ PCWSTR Path)
+{
+    ULONG Try;
+
+    for (Try = 0; Try < 10 && S1FileExists(Path); Try++)
+    {
+        LARGE_INTEGER Delay;
+
+        S1DeleteQuiet(Path);
+        if (!S1FileExists(Path))
+            break;
+        Delay.QuadPart = -1000000;          /* 100 ms */
+        NtDelayExecution(FALSE, &Delay);
+    }
+}
+
+/* Volume flush: FlushFileBuffers on the VOLUME handle. It reaches the disk's write cache only if the file system
+ * sends IRP_MJ_FLUSH_BUFFERS down (cut-1059 device flush, d543e79c6b / dev-line 2f1be760b5d). The applier CANNOT
+ * detect a base without it: such a build reports success and the steps are not durable. The branch may only ship
+ * on a base that contains that commit (review M1). */
+static NTSTATUS
+S1VolumeFlush(VOID)
+{
+#ifndef S1_HOST_APPLIER
+    HANDLE Volume;
+    IO_STATUS_BLOCK IoStatus;
+    NTSTATUS Status = S1NtOpen(g_VolumeRoot, FILE_READ_DATA | FILE_WRITE_DATA, FILE_OPEN, &Volume);
+
+    if (!NT_SUCCESS(Status))
+    {
+        S1LogWriteStep(L"volume-open", Status);
+        return Status;
+    }
+    Status = NtFlushBuffersFile(Volume, &IoStatus);
+    NtClose(Volume);
+    if (!NT_SUCCESS(Status))
+        S1LogWriteStep(L"volume-flush", Status);
+    return Status;
+#else
+    return STATUS_SUCCESS;
+#endif
+}
+
+/* The swap-boot dirty check (review M4). It must run BEFORE this applier writes anything to the volume: the
+ * volume-dirty lifecycle marks C: dirty on the first metadata write, so any journal or attempt write first
+ * would make the check always fail. autochk has already repaired the volume in BootExecute. Dirty (or
+ * unknown) = unrepaired: refuse. Called from NtProcessStartup right after the plan is parsed, read-only so far. */
+static NTSTATUS
+S1CheckVolumeClean(VOID)
+{
+#ifndef S1_HOST_APPLIER
+    HANDLE Volume;
+    IO_STATUS_BLOCK IoStatus;
+    ULONG Flags = 0;
+    NTSTATUS Status = S1NtOpen(g_VolumeRoot, FILE_READ_DATA, FILE_OPEN, &Volume);
+
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = NtFsControlFile(Volume, NULL, NULL, NULL, &IoStatus, FSCTL_IS_VOLUME_DIRTY, NULL, 0, &Flags, sizeof(Flags));
+    NtClose(Volume);
+    if (!NT_SUCCESS(Status))
+        return Status;                  /* cannot tell: refuse */
+    if (Flags & 1 /* VOLUME_IS_DIRTY */)
+        return STATUS_S1_VOLUME_DIRTY;
+#else
+    /* host harness: the fake volume answers dirty when S1_FAKE_DIRTY is set, and records how many mutating file
+     * operations the applier had issued before asking (it must be 0). Defined by host_applier.c. */
+    return ShimQueryVolumeDirty();
+#endif
+    return STATUS_SUCCESS;
+}
+
+/* 1 = the file hashes to Want, 0 = it exists but differs, -1 = absent or unreadable */
+static int
+S1HashIs(_In_ PCWSTR Path, _In_ const uint8_t Want[S1_SHA256_SIZE])
+{
+    uint8_t Actual[S1_SHA256_SIZE];
+
+    if (!S1FileExists(Path) || !NT_SUCCESS(S1HashFile(Path, Actual)))
+        return -1;
+    return memcmp(Actual, Want, S1_SHA256_SIZE) == 0 ? 1 : 0;
+}
+
+static NTSTATUS
+S1SwapSidePath(
+    _In_ PCWSTR Target,
+    _In_ PCWSTR Suffix,
+    _In_ BOOLEAN ReplaceExtension,
+    _Out_ PWSTR Out,
+    _In_ size_t OutCch)
+{
+    PCWSTR Slash = wcsrchr(Target, L'\\');
+    PCWSTR Dot = wcsrchr(Target, L'.');
+    size_t Keep = wcslen(Target);
+
+    if (ReplaceExtension && Dot && (!Slash || Dot > Slash))
+        Keep = (size_t)(Dot - Target);
+    if (Keep + wcslen(Suffix) + 1 > OutCch)
+        return STATUS_INVALID_PARAMETER;
+    memcpy(Out, Target, Keep * sizeof(WCHAR));
+    wcscpy(Out + Keep, Suffix);
+    return STATUS_SUCCESS;
+}
+
+/* Volume-root-relative plan target -> full path (same composition as S1ApplyOperation). */
+static VOID
+S1SwapTargetPath(_In_ const S1_PLAN_OP *Op, _Out_ PWSTR Out, _In_ size_t OutCch)
+{
+    WCHAR TargetW[MAX_PATH * 2];
+
+    S1Widen(TargetW, Op->Target, MAX_PATH * 2);
+    if (swprintf(Out, (ULONG)OutCch, L"%s%s", g_VolumeRoot, TargetW) < 0)
+        Out[0] = 0;
+}
+
+/* Copy Source to Target, check the hash, then a volume flush. Target is deleted again on any failure. */
+static NTSTATUS
+S1CopyFileVerified(
+    _In_ PCWSTR Source,
+    _In_ PCWSTR Target,
+    _In_ const uint8_t Want[S1_SHA256_SIZE])
+{
+    PVOID Data;
+    ULONG Size;
+    NTSTATUS Status = S1ReadWholeFile(Source, &Data, &Size);
+
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = S1WriteFileDirect(Target, Data, Size);
+    RtlFreeHeap(RtlGetProcessHeap(), 0, Data);
+    if (NT_SUCCESS(Status))
+        Status = S1VolumeFlush();
+    if (NT_SUCCESS(Status) && S1HashIs(Target, Want) != 1)
+        Status = STATUS_S1_HASH_MISMATCH;
+    if (!NT_SUCCESS(Status))
+        S1DeleteQuiet(Target);
+    return Status;
+}
+
+/* Displace the target (X -> X.pre) and rename the staged X.new in, a volume flush after each rename. A failed
+ * step puts X.pre back when X is gone. X.old is not touched. */
+static NTSTATUS
+S1SwapRenames(
+    _In_ PCWSTR TargetW,
+    _In_ PCWSTR NewPath,
+    _In_ PCWSTR PrePath)
+{
+    NTSTATUS Status;
+
+    S1DeleteQuiet(PrePath);
+    if (S1FileExists(TargetW))
+    {
+        Status = S1RenameStrict(TargetW, PrePath, FALSE);
+        if (NT_SUCCESS(Status))
+            Status = S1VolumeFlush();
+        if (!NT_SUCCESS(Status))
+        {
+            if (!S1FileExists(TargetW) && S1FileExists(PrePath))
+                S1RenameStrict(PrePath, TargetW, FALSE);
+            return Status;
+        }
+    }
+    Status = S1RenameStrict(NewPath, TargetW, FALSE);
+    if (NT_SUCCESS(Status))
+        Status = S1VolumeFlush();
+    if (!NT_SUCCESS(Status) && !S1FileExists(TargetW) && S1FileExists(PrePath))
+        S1RenameStrict(PrePath, TargetW, FALSE);
+    return Status;
+}
+
+/* Stage Source as TargetW.new (hash verified) and swap it in. Used to restore from X.old. */
+static NTSTATUS
+S1SwapInstall(
+    _In_ PCWSTR Source,
+    _In_ PCWSTR TargetW,
+    _In_ const uint8_t Want[S1_SHA256_SIZE])
+{
+    WCHAR NewPath[MAX_PATH * 2], PrePath[MAX_PATH * 2];
+    NTSTATUS Status;
+
+    Status = S1SwapSidePath(TargetW, L".new", FALSE, NewPath, RTL_NUMBER_OF(NewPath));
+    if (NT_SUCCESS(Status))
+        Status = S1SwapSidePath(TargetW, L".pre", FALSE, PrePath, RTL_NUMBER_OF(PrePath));
+    if (!NT_SUCCESS(Status))
+        return Status;
+    S1DeleteQuiet(NewPath);
+    Status = S1CopyFileVerified(Source, NewPath, Want);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = S1SwapRenames(TargetW, NewPath, PrePath);
+    if (!NT_SUCCESS(Status))
+    {
+        S1DeleteQuiet(NewPath);
+        return Status;
+    }
+    if (S1HashIs(TargetW, Want) != 1)
+        return STATUS_S1_HASH_MISMATCH;
+    S1DeleteQuiet(PrePath);                 /* best effort: a mapped, renamed image cannot be deleted yet */
+    return STATUS_SUCCESS;
+}
+
+/* Restore ONE file X to its original content from the first verified copy of Orig: X.old, X.pre, X.old.tmp. */
+static NTSTATUS
+S1SwapRestoreOne(
+    _In_ const S1_PLAN_OP *Op,
+    _In_ PCWSTR TargetW)
+{
+    WCHAR OldPath[MAX_PATH * 2], OldTmpPath[MAX_PATH * 2], PrePath[MAX_PATH * 2];
+    NTSTATUS Status;
+    PCWSTR Source = NULL;
+
+    if (S1HashIs(TargetW, Op->OriginalSha256) == 1)
+        return STATUS_SUCCESS;
+    Status = S1SwapSidePath(TargetW, L".old", TRUE, OldPath, RTL_NUMBER_OF(OldPath));
+    if (NT_SUCCESS(Status))
+        Status = S1SwapSidePath(TargetW, L".old.tmp", TRUE, OldTmpPath, RTL_NUMBER_OF(OldTmpPath));
+    if (NT_SUCCESS(Status))
+        Status = S1SwapSidePath(TargetW, L".pre", FALSE, PrePath, RTL_NUMBER_OF(PrePath));
+    if (!NT_SUCCESS(Status))
+        return Status;
+    if (S1HashIs(OldPath, Op->OriginalSha256) == 1)
+        Source = OldPath;
+    else if (S1HashIs(PrePath, Op->OriginalSha256) == 1)
+        Source = PrePath;
+    else if (S1HashIs(OldTmpPath, Op->OriginalSha256) == 1)
+        Source = OldTmpPath;
+    if (!Source)
+        return STATUS_S1_HASH_MISMATCH;     /* nothing verified to go back to: fail closed */
+    return S1SwapInstall(Source, TargetW, Op->OriginalSha256);
+}
+
+/* TRUE when some swap file of the plan is not yet at its new content (read-only). */
+static BOOLEAN
+S1PlanNeedsSwapWork(_In_ const S1_PLAN *Plan)
+{
+    ULONG i;
+    WCHAR TargetW[MAX_PATH * 2];
+
+    for (i = 0; i < Plan->OperationCount; i++)
+    {
+        if (Plan->Operations[i].Type != S1_OP_SWAP_FILE)
+            continue;
+        S1SwapTargetPath(&Plan->Operations[i], TargetW, RTL_NUMBER_OF(TargetW));
+        if (S1HashIs(TargetW, Plan->Operations[i].ExpectedSha256) != 1)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* The whole swap set as one unit (review N1 + M2 + M5). Total and hash-only:
+ *   every X == New                    -> done.
+ *   some X != Orig (absent, torn, mixed generation, only under \found.NNN) -> restore THOSE by copying a verified
+ *                                        Orig first, so everything is Orig, then proceed.
+ *   pass 1: stage all X.new (verified) and take all pre-images through X.old.tmp -> X.old (verified, flushed);
+ *           nothing in the default set has changed yet, so a cut here leaves the old set intact.
+ *   pass 2: per file X -> X.pre, X.new -> X, a volume flush after each rename.
+ *   pass 3: every X must hash to New, else restore the whole set from the (coherent) X.old files. */
+static NTSTATUS
+S1SwapApplyGroup(_In_ const S1_PLAN *Plan)
+{
+    const S1_PLAN_OP *Ops[S1_MAX_SWAP_FILES];
+    WCHAR Target[S1_MAX_SWAP_FILES][MAX_PATH * 2];
+    WCHAR NewP[S1_MAX_SWAP_FILES][MAX_PATH * 2];
+    WCHAR OldP[S1_MAX_SWAP_FILES][MAX_PATH * 2];
+    WCHAR OldTmpP[S1_MAX_SWAP_FILES][MAX_PATH * 2];
+    WCHAR PreP[S1_MAX_SWAP_FILES][MAX_PATH * 2];
+    ULONG n = 0, i, AlreadyNew = 0;
+    NTSTATUS Status;
+
+    for (i = 0; i < Plan->OperationCount; i++)
+    {
+        WCHAR ObjectPath[MAX_PATH * 2];
+
+        if (Plan->Operations[i].Type != S1_OP_SWAP_FILE)
+            continue;
+        if (n >= S1_MAX_SWAP_FILES)
+            return STATUS_INVALID_PARAMETER;
+        Ops[n] = &Plan->Operations[i];
+        S1SwapTargetPath(Ops[n], Target[n], RTL_NUMBER_OF(Target[n]));
+        Status = S1BuildObjectPath(Ops[n], ObjectPath, MAX_PATH * 2);   /* validates the source path */
+        if (NT_SUCCESS(Status))
+            Status = S1SwapSidePath(Target[n], L".new", FALSE, NewP[n], RTL_NUMBER_OF(NewP[n]));
+        if (NT_SUCCESS(Status))
+            Status = S1SwapSidePath(Target[n], L".old", TRUE, OldP[n], RTL_NUMBER_OF(OldP[n]));
+        if (NT_SUCCESS(Status))
+            Status = S1SwapSidePath(Target[n], L".old.tmp", TRUE, OldTmpP[n], RTL_NUMBER_OF(OldTmpP[n]));
+        if (NT_SUCCESS(Status))
+            Status = S1SwapSidePath(Target[n], L".pre", FALSE, PreP[n], RTL_NUMBER_OF(PreP[n]));
+        if (!NT_SUCCESS(Status))
+            return Status;
+        n++;
+    }
+    if (n == 0)
+        return STATUS_SUCCESS;
+
+    for (i = 0; i < n; i++)
+    {
+        if (S1HashIs(Target[i], Ops[i]->ExpectedSha256) == 1)
+            AlreadyNew++;
+    }
+    if (AlreadyNew == n)
+        return STATUS_SUCCESS;              /* the set is in place (second boot, or a resumed swap) */
+
+    /* Everything back to Orig first: a partial or mixed set never gets built upon. */
+    for (i = 0; i < n; i++)
+    {
+        Status = S1SwapRestoreOne(Ops[i], Target[i]);
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
+
+    /* pass 1a: stage every new file (verified), nothing renamed yet */
+    for (i = 0; i < n; i++)
+    {
+        WCHAR ObjectPath[MAX_PATH * 2];
+
+        S1BuildObjectPath(Ops[i], ObjectPath, MAX_PATH * 2);
+        S1DeleteQuiet(NewP[i]);
+        Status = S1CopyFileVerified(ObjectPath, NewP[i], Ops[i]->ExpectedSha256);
+        if (!NT_SUCCESS(Status))
+            goto cleanup_new;
+    }
+    /* pass 1b: every pre-image, through .old.tmp (X untouched, X.old absent only briefly) */
+    for (i = 0; i < n; i++)
+    {
+        if (S1HashIs(OldP[i], Ops[i]->OriginalSha256) == 1)
+            continue;
+        S1DeleteQuiet(OldTmpP[i]);
+        Status = S1CopyFileVerified(Target[i], OldTmpP[i], Ops[i]->OriginalSha256);
+        if (!NT_SUCCESS(Status))
+            goto cleanup_new;
+        S1DeleteQuiet(OldP[i]);
+        Status = S1RenameStrict(OldTmpP[i], OldP[i], FALSE);
+        if (NT_SUCCESS(Status))
+            Status = S1VolumeFlush();
+        if (!NT_SUCCESS(Status))
+            goto cleanup_new;
+    }
+    /* pass 2: the renames, back to back */
+    for (i = 0; i < n; i++)
+    {
+        Status = S1SwapRenames(Target[i], NewP[i], PreP[i]);
+        if (!NT_SUCCESS(Status))
+            goto restore_all;
+    }
+    /* pass 3: the whole set must be the new content */
+    for (i = 0; i < n; i++)
+    {
+        if (S1HashIs(Target[i], Ops[i]->ExpectedSha256) != 1)
+        {
+            Status = STATUS_S1_HASH_MISMATCH;
+            goto restore_all;
+        }
+    }
+    for (i = 0; i < n; i++)
+        S1DeleteRetry(PreP[i]);             /* best effort: a mapped, renamed image cannot be deleted yet */
+    g_SwapWork += n;
+    return STATUS_SUCCESS;
+
+restore_all:
+    for (i = 0; i < n; i++)
+        S1SwapRestoreOne(Ops[i], Target[i]);    /* the .old set is coherent; best effort, the error stays */
+cleanup_new:
+    for (i = 0; i < n; i++)
+        S1DeleteQuiet(NewP[i]);
+    return Status;
+}
+
+/* Rollback of the whole swap set (review: group restore, not per-op). Every file that is not original needs a
+ * verified source (X.old, X.pre, X.old.tmp) BEFORE any file is touched, so a missing pre-image can never leave
+ * a half-restored, mixed trio. Runs once per process. */
+static BOOLEAN g_SwapRestoreRan = FALSE;
+static NTSTATUS g_SwapRestoreStatus = STATUS_SUCCESS;
+
+static NTSTATUS
+S1SwapRestoreGroup(_In_ const S1_PLAN *Plan)
+{
+    ULONG i;
+    WCHAR TargetW[MAX_PATH * 2], A[MAX_PATH * 2];
+    NTSTATUS Status;
+
+    for (i = 0; i < Plan->OperationCount; i++)
+    {
+        const S1_PLAN_OP *Op = &Plan->Operations[i];
+        BOOLEAN Have = FALSE;
+
+        if (Op->Type != S1_OP_SWAP_FILE)
+            continue;
+        S1SwapTargetPath(Op, TargetW, RTL_NUMBER_OF(TargetW));
+        if (S1HashIs(TargetW, Op->OriginalSha256) == 1)
+            continue;
+        if (NT_SUCCESS(S1SwapSidePath(TargetW, L".old", TRUE, A, RTL_NUMBER_OF(A))) &&
+            S1HashIs(A, Op->OriginalSha256) == 1)
+            Have = TRUE;
+        else if (NT_SUCCESS(S1SwapSidePath(TargetW, L".pre", FALSE, A, RTL_NUMBER_OF(A))) &&
+                 S1HashIs(A, Op->OriginalSha256) == 1)
+            Have = TRUE;
+        else if (NT_SUCCESS(S1SwapSidePath(TargetW, L".old.tmp", TRUE, A, RTL_NUMBER_OF(A))) &&
+                 S1HashIs(A, Op->OriginalSha256) == 1)
+            Have = TRUE;
+        if (!Have)
+            return STATUS_S1_HASH_MISMATCH; /* fail closed: change nothing */
+    }
+    Status = STATUS_SUCCESS;
+    for (i = 0; i < Plan->OperationCount; i++)
+    {
+        NTSTATUS One;
+
+        if (Plan->Operations[i].Type != S1_OP_SWAP_FILE)
+            continue;
+        S1SwapTargetPath(&Plan->Operations[i], TargetW, RTL_NUMBER_OF(TargetW));
+        One = S1SwapRestoreOne(&Plan->Operations[i], TargetW);
+        if (!NT_SUCCESS(One) && NT_SUCCESS(Status))
+            Status = One;
+    }
+    return Status;
+}
+
+/* B2: pending\bootstate is read by freeldr (read-only FS code) to decide whether a boot-try counter in CMOS
+ * means "the new set already failed once". ARMED right before the reboot into the new set, CLEAR when the
+ * transaction is confirmed (libservicing) or rolled back (here). Best effort: with no CMOS byte configured in
+ * freeldr.ini, or on EFI, the file is simply ignored and B1 behaviour applies. */
+static VOID
+S1WriteBootState(_In_ PCSTR Text)
+{
+    WCHAR Path[MAX_PATH * 2];
+
+    if (swprintf(Path, RTL_NUMBER_OF(Path), L"%s\\pending\\bootstate", g_ServicingRoot) < 0)
+        return;
+    if (NT_SUCCESS(S1WriteFileDirect(Path, (PVOID)Text, (ULONG)strlen(Text))))
+        S1VolumeFlush();
+}
+
+/* B2 review M1: did THIS boot load the previous kernel set? SystemStartOptions (HKLM\SYSTEM\CurrentControlSet\
+ * Control) is the load option string the loader handed the kernel, and both the automatic and the manual
+ * Fallback entry put /KERNEL=, /HAL= or /BOOTVID= with a *.old file in it. No loader marker needed. */
+static BOOLEAN
+S1OptionsUseOldTrio(_In_ PCWSTR Options)
+{
+    static const PCWSTR Keys[] = { L"/KERNEL=", L"/HAL=", L"/BOOTVID=" };
+    ULONG k;
+
+    for (k = 0; k < RTL_NUMBER_OF(Keys); k++)
+    {
+        size_t KeyLen = wcslen(Keys[k]);
+        PCWSTR p = Options;
+
+        while (*p)
+        {
+            if ((p == Options || p[-1] == L' ' || p[-1] == L'\t') && _wcsnicmp(p, Keys[k], KeyLen) == 0)
+            {
+                PCWSTR Value = p + KeyLen;
+                size_t Len = 0;
+
+                while (Value[Len] && Value[Len] != L' ' && Value[Len] != L'\t')
+                    Len++;
+                if (Len >= 4 && _wcsnicmp(Value + Len - 4, L".old", 4) == 0)
+                    return TRUE;
+            }
+            p++;
+        }
+    }
+    return FALSE;
+}
+
+static BOOLEAN
+S1BootIsFallback(VOID)
+{
+#ifndef S1_HOST_APPLIER
+    static const PCWSTR Keys[] =
+    {
+        L"\\Registry\\Machine\\System\\CurrentControlSet\\Control",
+        L"\\Registry\\Machine\\System\\ControlSet001\\Control"
+    };
+    ULONG i;
+
+    for (i = 0; i < RTL_NUMBER_OF(Keys); i++)
+    {
+        UNICODE_STRING Name, Value;
+        OBJECT_ATTRIBUTES Attr;
+        HANDLE Key;
+        UCHAR Buffer[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + 1024];
+        PKEY_VALUE_PARTIAL_INFORMATION Info = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
+        ULONG Length;
+        NTSTATUS Status;
+
+        RtlInitUnicodeString(&Name, Keys[i]);
+        InitializeObjectAttributes(&Attr, &Name, OBJ_CASE_INSENSITIVE, NULL, NULL);
+        if (!NT_SUCCESS(NtOpenKey(&Key, KEY_QUERY_VALUE, &Attr)))
+            continue;
+        RtlInitUnicodeString(&Value, L"SystemStartOptions");
+        Status = NtQueryValueKey(Key, &Value, KeyValuePartialInformation, Buffer, sizeof(Buffer) - sizeof(WCHAR), &Length);
+        NtClose(Key);
+        if (NT_SUCCESS(Status) && Info->Type == REG_SZ)
+        {
+            ((PWCHAR)Info->Data)[Info->DataLength / sizeof(WCHAR)] = 0;
+            return S1OptionsUseOldTrio((PCWSTR)Info->Data);
+        }
+    }
+#endif
+    return FALSE;                           /* unreadable here: B1 behaviour (confirm is stricter) */
+}
+
+/* a boot-class plan, and this boot is running the previous kernel set */
+static BOOLEAN
+S1FallbackBootWithSwap(_In_ const S1_PLAN *Plan)
+{
+    ULONG i;
+
+    for (i = 0; i < Plan->OperationCount; i++)
+    {
+        if (Plan->Operations[i].Type == S1_OP_SWAP_FILE)
+            return S1BootIsFallback();
+    }
+    return FALSE;
+}
+
+/* B2 review M2: no live transaction but bootstate still says ARMED (a CLEAR was lost): clear it, or the loader
+ * keeps booting the old set of an updated, confirmed system. */
+static VOID
+S1HealBootState(VOID)
+{
+#ifndef S1_HOST_APPLIER
+    WCHAR Path[MAX_PATH * 2];
+    PVOID Data;
+    ULONG Size;
+
+    if (swprintf(Path, RTL_NUMBER_OF(Path), L"%s\\pending\\bootstate", g_ServicingRoot) < 0)
+        return;
+    if (!NT_SUCCESS(S1ReadWholeFile(Path, &Data, &Size)))
+        return;
+    if (Size >= 5 && memcmp(Data, "ARMED", 5) == 0)
+    {
+        S1Log(L"S1: stale ARMED boot state without a plan, clearing it");
+        S1WriteFileDirect(Path, (PVOID)"CLEAR\n", 6);
+        S1VolumeFlush();
+    }
+    RtlFreeHeap(RtlGetProcessHeap(), 0, Data);
+#endif
+}
+
+static VOID
+S1RebootNow(VOID)
+{
+#ifndef S1_HOST_APPLIER
+    BOOLEAN Was;
+
+    S1Log(L"S1: boot-class change, rebooting into the new set");
+    RtlAdjustPrivilege(19 /* SE_SHUTDOWN_PRIVILEGE */, TRUE, FALSE, &Was);
+    NtShutdownSystem(ShutdownReboot);
+#else
+    S1Log(L"S1: (host) boot-class change, reboot requested");
+#endif
+}
+
 static NTSTATUS
 S1ApplyOperation(
     _In_ const S1_PLAN *Plan,
@@ -1274,6 +1989,16 @@ S1ApplyOperation(
     Status = S1BuildObjectPath(Op, ObjectPath, MAX_PATH * 2);
     if (!NT_SUCCESS(Status))
         return Status;
+    if (Op->Type == S1_OP_SWAP_FILE)
+    {
+        /* the whole swap set is applied together on the first swap op (review N1) */
+        if (!g_SwapGroupRan)
+        {
+            g_SwapGroupRan = TRUE;
+            g_SwapGroupStatus = S1SwapApplyGroup(Plan);
+        }
+        return g_SwapGroupStatus;
+    }
     Status = S1BuildBackupPath(Plan, Op, BackupPath, MAX_PATH * 2);
     if (!NT_SUCCESS(Status))
         return Status;
@@ -1392,6 +2117,15 @@ S1RevertOperation(
                      g_VolumeRoot, TargetW) > 0)
             wcscpy(TargetW, FullTarget);
     }
+    if (Op->Type == S1_OP_SWAP_FILE)
+    {
+        if (!g_SwapRestoreRan)
+        {
+            g_SwapRestoreRan = TRUE;
+            g_SwapRestoreStatus = S1SwapRestoreGroup(Plan);
+        }
+        return g_SwapRestoreStatus;
+    }
     Status = S1BuildBackupPath(Plan, Op, BackupPath, MAX_PATH * 2);
     if (!NT_SUCCESS(Status))
         return Status;
@@ -1457,6 +2191,8 @@ NtProcessStartup(
 
     (void)ProcessParameters;
 
+    S1LogDefer();                           /* no volume write until the boot-class dirty check (review M4) */
+
 #ifndef S1_HOST_APPLIER
     /* Find the servicing tree first: everything below reads and writes
      * under it. Failing here means the applier cannot do anything
@@ -1465,6 +2201,7 @@ NtProcessStartup(
     Status = S1ResolveServicingRoot();
     if (!NT_SUCCESS(Status))
     {
+        S1LogFlushDeferred();
         S1Log(L"S1: cannot resolve the servicing root");
         NtTerminateProcess(NtCurrentProcess(), 1);
     }
@@ -1481,12 +2218,15 @@ NtProcessStartup(
 #ifndef S1_HOST_APPLIER
         HANDLE RootProbe;
 
+        S1LogFlushDeferred();
+
         if (!NT_SUCCESS(S1NtOpen(S1_ROOT, FILE_READ_DATA, FILE_OPEN, &RootProbe)))
             S1Log(L"S1: servicing tree is not installed, exit 0");
         else
         {
             NtClose(RootProbe);
             S1Log(L"S1: no plan, exit 0");
+            S1HealBootState();
         }
 #else
         S1Log(L"S1: no plan, exit 0");
@@ -1495,6 +2235,7 @@ NtProcessStartup(
     }
     if (!NT_SUCCESS(Status))
     {
+        S1LogFlushDeferred();
         S1Log(L"S1: plan read failed, exit 0");
         NtTerminateProcess(NtCurrentProcess(), 0);
     }
@@ -1504,6 +2245,7 @@ NtProcessStartup(
     if (!S1PlanParse((const char *)PlanData, PlanSize, &Plan) ||
         !S1PlanCheckTransactionId(&Plan))
     {
+        S1LogFlushDeferred();               /* a broken plan cannot be a swap: writes are fine */
         S1JournalLoad(&Journal, &ChainIntact);
         S1JournalOrHalt(&Journal, "unknown", "verify", -1, "failed", "0xC0000001");
         RtlFreeHeap(RtlGetProcessHeap(), 0, PlanData);
@@ -1512,6 +2254,36 @@ NtProcessStartup(
     RtlFreeHeap(RtlGetProcessHeap(), 0, PlanData);
 
     S1JournalLoad(&Journal, &ChainIntact);
+
+    /* 2b. Boot class (review M4): the volume must be clean BEFORE this applier writes anything (journal,
+     * attempt, backup, swap), because its first write marks the volume dirty. autochk has already run.
+     * Everything above is read-only. Only checked when a swap still has work to do (the second boot of an
+     * installed set does not need a clean volume). Dirty = unrepaired: a verified failure. */
+    if (S1PlanNeedsSwapWork(&Plan))
+    {
+        NTSTATUS Clean = S1CheckVolumeClean();
+
+        S1LogFlushDeferred();               /* the verdict is in: from here on writes are allowed */
+        if (!NT_SUCCESS(Clean))
+        {
+            char Err[16];
+
+            S1Log(L"S1: boot-class swap refused, the volume is dirty or cannot be queried");
+            S1JournalOrHalt(&Journal, Plan.TransactionId, "failed", -1, "failed", S1StatusText(Clean, Err));
+            Attempt.Attempt = 1;
+            Attempt.FailureRecorded = S1_TRUE;
+            Attempt.HealthConfirmed = S1_FALSE;
+            snprintf(Attempt.LastResult, sizeof(Attempt.LastResult), "%s", "failed");
+            S1AttemptLoad(Plan.TransactionId, &Attempt);
+            Attempt.Attempt++;
+            Attempt.FailureRecorded = S1_TRUE;
+            snprintf(Attempt.LastResult, sizeof(Attempt.LastResult), "%s", "failed");
+            S1AttemptSave(&Attempt);
+            NtTerminateProcess(NtCurrentProcess(), 0);
+        }
+    }
+    else
+        S1LogFlushDeferred();               /* nothing to swap: no dirty check needed */
 
     /* 3. Trust root: the signed package manifest (never the plan). */
     Status = S1VerifyPlanAgainstManifest(&Plan);
@@ -1564,12 +2336,13 @@ NtProcessStartup(
     }
 
     /* 5. Two attempts without a health confirmation revert. */
-    if (S1ShouldRollback(Attempt.Attempt, Attempt.HealthConfirmed))
+    if (S1ShouldRollback(Attempt.Attempt, Attempt.HealthConfirmed) || S1FallbackBootWithSwap(&Plan))
     {
         const char *Reason = (Attempt.FailureRecorded || strcmp(Attempt.LastResult, "started") == 0)
                             ? (Attempt.FailureRecorded ? "verifiable-failure" : "unexpected-reboot")
                             : "unexpected-reboot";
-        S1Log(L"S1: two attempts without health, rolling back");
+        S1Log(S1FallbackBootWithSwap(&Plan) ? L"S1: booted the previous kernel set, rolling back now"
+                                            : L"S1: two attempts without health, rolling back");
         S1JournalOrHalt(&Journal, Plan.TransactionId, "rollback-prepared", -1,
                         "started", Reason);
         {
@@ -1606,6 +2379,7 @@ NtProcessStartup(
             }
         }
         S1JournalOrHalt(&Journal, Plan.TransactionId, "rolled-back", -1, "ok", NULL);
+        S1WriteBootState("CLEAR\n");
         Attempt.Attempt = 0;
         Attempt.FailureRecorded = S1_FALSE;
         snprintf(Attempt.LastResult, sizeof(Attempt.LastResult), "%s", "none");
@@ -1637,6 +2411,17 @@ NtProcessStartup(
                     NtClose(PlanHandle);
                 }
             }
+        }
+        {
+            BOOLEAN HadSwap = FALSE;
+
+            for (i = 0; i < Plan.OperationCount; i++)
+            {
+                if (Plan.Operations[i].Type == S1_OP_SWAP_FILE)
+                    HadSwap = TRUE;
+            }
+            if (HadSwap)
+                S1RebootNow();          /* the old set is back on disk; boot it */
         }
         NtTerminateProcess(NtCurrentProcess(), 0);
     }
@@ -1701,6 +2486,22 @@ NtProcessStartup(
         }
         S1JournalOrHalt(&Journal, Plan.TransactionId, "applying",
                         (int)Plan.Operations[i].Seq, "ok", NULL);
+    }
+
+    /* 6b. Boot class: the files used by THIS boot were swapped on disk, so the new set only runs after a
+     * reboot. Record pending-first-boot, restart the attempt count (the next boot is the first boot of the new
+     * set, and two unconfirmed boots must not already count this one), and reboot before logon. */
+    if (g_SwapWork != 0)
+    {
+        S1JournalOrHalt(&Journal, Plan.TransactionId, "pending-first-boot", -1, "ok", NULL);
+        Attempt.Attempt = 0;
+        Attempt.FailureRecorded = S1_FALSE;
+        snprintf(Attempt.LastResult, sizeof(Attempt.LastResult), "%s", "swapped");
+        S1AttemptSave(&Attempt);
+        S1Log(L"S1: swapped");
+        S1WriteBootState("ARMED\n");
+        S1RebootNow();
+        NtTerminateProcess(NtCurrentProcess(), 0);
     }
 
     /* 7. Applied, not confirmed: confirmation requires the service health

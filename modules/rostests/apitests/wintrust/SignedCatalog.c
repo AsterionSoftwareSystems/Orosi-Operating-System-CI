@@ -1059,7 +1059,7 @@ BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BYTE *In
                                  0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
     static const BYTE Serial[] = { 0x02, 0x01, 0x2a, 0x18, 0x11 };
     CMSG_SIGNER_INFO *Signer = NULL;
-    DWORD Size = 0, HashSize = 32, Length = 4;
+    DWORD Size = 0, HashSize = 32, Length = 2;
     SYSTEMTIME Time;
     char Text[24];
 
@@ -1088,10 +1088,8 @@ BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BYTE *In
             Time.wSecond);
     memcpy(Info + Length, Text, 17);
     Length += 17;
-    Info[0] = 0x04;
+    Info[0] = 0x30;
     Info[1] = (BYTE)(Length - 2);
-    Info[2] = 0x30;
-    Info[3] = (BYTE)(Length - 4);
     return Length;
 }
 
@@ -1137,9 +1135,9 @@ AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *Gen
     if (!TokenMsg)
         return FALSE;
     if (CryptMsgUpdate(TokenMsg, Info, InfoSize, TRUE) &&
-        CryptMsgGetParam(TokenMsg, CMSG_ENCODED_MESSAGE, 0, NULL, &TokenSize) &&
+        CryptMsgGetParam(TokenMsg, CMSG_CONTENT_PARAM, 0, NULL, &TokenSize) &&
         (Token = HeapAlloc(GetProcessHeap(), 0, TokenSize)) &&
-        CryptMsgGetParam(TokenMsg, CMSG_ENCODED_MESSAGE, 0, Token, &TokenSize))
+        CryptMsgGetParam(TokenMsg, CMSG_CONTENT_PARAM, 0, Token, &TokenSize))
     {
         TokenBlob.cbData = TokenSize;
         TokenBlob.pbData = Token;

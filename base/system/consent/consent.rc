@@ -9,20 +9,62 @@
 
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
-IDD_CONSENT DIALOGEX 0, 0, 320, 132
+/* The window is 120 units high with the details hidden and 214 with them shown */
+IDD_CONSENT DIALOGEX 0, 0, 320, 214
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION
 EXSTYLE WS_EX_TOPMOST
 CAPTION "User Account Control"
 FONT 8, "MS Shell Dlg"
 BEGIN
+    LTEXT           "", IDC_BANNER, 0, 0, 320, 40, SS_NOTIFY | NOT WS_GROUP
     ICON            "", IDC_SHIELD, 10, 10, 20, 20
-    LTEXT           "Do you want to allow this program to make changes to this computer?", IDC_HEADER, 40, 10, 270, 18
-    LTEXT           "Program:", -1, 40, 34, 40, 8
-    LTEXT           "", IDC_IMAGE, 84, 34, 226, 18
-    LTEXT           "Command:", -1, 40, 56, 40, 8
-    LTEXT           "", IDC_COMMAND, 84, 56, 226, 26
-    LTEXT           "Publisher:", -1, 40, 86, 40, 8
-    LTEXT           "Unknown", IDC_PUBLISHER, 84, 86, 226, 8
-    DEFPUSHBUTTON   "&No", IDNO, 206, 108, 50, 14
-    PUSHBUTTON      "&Yes", IDYES, 260, 108, 50, 14
+    LTEXT           "Do you want to allow this app to make changes to your device?", IDC_HEADER, 40, 8, 272, 18
+    LTEXT           "", IDC_HEADER_SUB, 40, 27, 272, 9
+    LTEXT           "Program name:", -1, 10, 50, 62, 8
+    LTEXT           "", IDC_IMAGE, 76, 50, 234, 10, SS_ENDELLIPSIS
+    LTEXT           "Publisher:", -1, 10, 64, 62, 8
+    LTEXT           "", IDC_PUBLISHER, 76, 64, 234, 10, SS_ENDELLIPSIS
+    LTEXT           "File origin:", -1, 10, 78, 62, 8
+    LTEXT           "", IDC_ORIGIN, 76, 78, 234, 10, SS_ENDELLIPSIS
+    PUSHBUTTON      "Show more &details", IDC_DETAILS, 10, 98, 84, 14
+    DEFPUSHBUTTON   "&No", IDNO, 206, 98, 50, 14
+    PUSHBUTTON      "&Yes", IDYES, 260, 98, 50, 14
+    LTEXT           "Program location:", IDC_LOCATION_LABEL, 10, 128, 62, 8, NOT WS_VISIBLE
+    LTEXT           "", IDC_LOCATION, 76, 128, 234, 18, SS_PATHELLIPSIS | NOT WS_VISIBLE
+    LTEXT           "Command line:", IDC_COMMAND_LABEL, 10, 150, 62, 8, NOT WS_VISIBLE
+    EDITTEXT        IDC_COMMAND, 76, 150, 234, 36, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_VISIBLE
+    PUSHBUTTON      "Show information about this publisher's &certificate", IDC_CERT, 76, 192, 234, 14, NOT WS_VISIBLE
+END
+
+/* The credential prompt: 172 units high with the details hidden and 266 with them shown */
+IDD_CONSENT_CREDENTIALS DIALOGEX 0, 0, 320, 266
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION
+EXSTYLE WS_EX_TOPMOST
+CAPTION "User Account Control"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT           "", IDC_BANNER, 0, 0, 320, 40, SS_NOTIFY | NOT WS_GROUP
+    ICON            "", IDC_SHIELD, 10, 10, 20, 20
+    LTEXT           "Do you want to allow this app to make changes to your device?", IDC_HEADER, 40, 8, 272, 18
+    LTEXT           "", IDC_HEADER_SUB, 40, 27, 272, 9
+    LTEXT           "Program name:", -1, 10, 50, 62, 8
+    LTEXT           "", IDC_IMAGE, 76, 50, 234, 10, SS_ENDELLIPSIS
+    LTEXT           "Publisher:", -1, 10, 64, 62, 8
+    LTEXT           "", IDC_PUBLISHER, 76, 64, 234, 10, SS_ENDELLIPSIS
+    LTEXT           "File origin:", -1, 10, 78, 62, 8
+    LTEXT           "", IDC_ORIGIN, 76, 78, 234, 10, SS_ENDELLIPSIS
+    LTEXT           "To continue, enter an administrator's user name and password.", -1, 10, 94, 300, 8
+    LTEXT           "User name:", IDC_USER_LABEL, 10, 110, 62, 8
+    COMBOBOX        IDC_USER, 76, 108, 234, 80, CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Password:", IDC_PASSWORD_LABEL, 10, 128, 62, 8
+    EDITTEXT        IDC_PASSWORD, 76, 126, 234, 12, ES_PASSWORD | ES_AUTOHSCROLL
+    LTEXT           "", IDC_STATUS, 10, 142, 300, 9
+    PUSHBUTTON      "Show more &details", IDC_DETAILS, 10, 152, 84, 14
+    PUSHBUTTON      "&No", IDNO, 206, 152, 50, 14
+    DEFPUSHBUTTON   "&Yes", IDYES, 260, 152, 50, 14
+    LTEXT           "Program location:", IDC_LOCATION_LABEL, 10, 182, 62, 8, NOT WS_VISIBLE
+    LTEXT           "", IDC_LOCATION, 76, 182, 234, 18, SS_PATHELLIPSIS | NOT WS_VISIBLE
+    LTEXT           "Command line:", IDC_COMMAND_LABEL, 10, 204, 62, 8, NOT WS_VISIBLE
+    EDITTEXT        IDC_COMMAND, 76, 204, 234, 36, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | NOT WS_VISIBLE
+    PUSHBUTTON      "Show information about this publisher's &certificate", IDC_CERT, 76, 246, 234, 14, NOT WS_VISIBLE
 END

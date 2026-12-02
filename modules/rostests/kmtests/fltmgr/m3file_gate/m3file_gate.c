@@ -7,7 +7,6 @@
 #include <ntifs.h>
 #include <fltkernel.h>
 
-#define KMT_DEFINE_TEST_FUNCTIONS
 #include <kmt_test.h>
 
 #define NDEBUG

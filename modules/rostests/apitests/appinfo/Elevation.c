@@ -1624,6 +1624,17 @@ TestAutoElevation(HANDLE Lua)
     TestMachinePathPlant(Lua, Listed, PlantSource, &Readable);
     ExpectPrompt(Lua, "autobad", Listed, "Disallowed argument");
 
+    /* The bare-name hijack: the probe's own name planted in the caller's directory is found there
+     * first, as CreateProcess would find it; outside the system directory it must prompt */
+    StringCchPrintfW(Control, _countof(Control), L"%ls\\%ls", PlantDir, ELEV_AUTO_IMAGE);
+    if (GetEnvironmentVariableW(L"LNT_PLANT_DIR", NULL, 0) != 0 && CopyFileW(Source, Control, FALSE))
+    {
+        ExpectPrompt(Lua, "auto", ELEV_AUTO_IMAGE, "Bare name planted in the caller's directory");
+        DeleteFileW(Control);
+    }
+    else
+        skip("Cannot plant the probe under its bare name: %lu\n", GetLastError());
+
     if (GetShortPathNameW(Listed, Short, _countof(Short)) && _wcsicmp(Short, Listed) != 0)
         ExpectPrompt(Lua, "auto", Short, "8.3 alias");
     else

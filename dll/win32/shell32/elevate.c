@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT shell32
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Asks the secondary logon service to start a program elevated
+ * PURPOSE:     Asks the Application Information service to start a program elevated
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -9,8 +9,9 @@
 #include <windef.h>
 #include <winbase.h>
 #include <winuser.h>
+#include <winsvc.h>
 #include <rpc.h>
-#include "seclogon_c.h"
+#include "appinfo_c.h"
 
 void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
 {
@@ -22,11 +23,81 @@ void __RPC_USER midl_user_free(void __RPC_FAR * ptr)
     HeapFree(GetProcessHeap(), 0, ptr);
 }
 
-/* The server runs as LocalSystem. Naming it makes rpcrt4 refuse a process that took the endpoint first. */
+/* rpcrt4 compares the owner of the pipe with this Sid, so a user's program that took the endpoint is refused */
 static const SID LocalSystemSid = { SID_REVISION, 1, {SECURITY_NT_AUTHORITY}, { SECURITY_LOCAL_SYSTEM_RID } };
 
-/* ERROR_ELEVATION_REQUIRED: no broker path for this caller (standard user, credential
- * policy, LUA off); ERROR_CANCELLED: the user said no; ERROR_SERVICE_NOT_ACTIVE: no broker. */
+/* Private rpcrt4 export: the pipe's server must be this process, checked on every new connection */
+typedef RPC_STATUS (WINAPI *FN_I_RpcBindingSetExpectedServerPID)(RPC_BINDING_HANDLE, ULONG);
+
+#define APPINFO_START_WAIT_MS 5000
+
+/* The service is demand-started: the SCM does not fire RPC triggers yet, so the client starts it */
+static
+DWORD
+GetAppInfoProcessId(
+    _In_ BOOL bStart,
+    _Out_ PDWORD pdwProcessId)
+{
+    SC_HANDLE hManager, hService;
+    SERVICE_STATUS_PROCESS Status;
+    DWORD dwError = ERROR_SUCCESS, dwSize, dwWaited = 0;
+
+    *pdwProcessId = 0;
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return ERROR_SERVICE_NOT_ACTIVE;
+    hService = OpenServiceW(hManager, L"Appinfo", SERVICE_QUERY_STATUS | (bStart ? SERVICE_START : 0));
+    if (hService == NULL && bStart)
+        hService = OpenServiceW(hManager, L"Appinfo", SERVICE_QUERY_STATUS);
+    if (hService == NULL)
+    {
+        CloseServiceHandle(hManager);
+        return ERROR_SERVICE_NOT_ACTIVE;
+    }
+
+    for (;;)
+    {
+        if (!QueryServiceStatusEx(hService, SC_STATUS_PROCESS_INFO, (LPBYTE)&Status, sizeof(Status), &dwSize))
+        {
+            dwError = ERROR_SERVICE_NOT_ACTIVE;
+            break;
+        }
+        if (Status.dwCurrentState == SERVICE_RUNNING && Status.dwProcessId != 0)
+        {
+            *pdwProcessId = Status.dwProcessId;
+            break;
+        }
+        if (Status.dwCurrentState == SERVICE_STOPPED)
+        {
+            if (!bStart || (!StartServiceW(hService, 0, NULL) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING))
+            {
+                dwError = ERROR_SERVICE_NOT_ACTIVE;
+                break;
+            }
+            bStart = FALSE;
+        }
+        else if (Status.dwCurrentState != SERVICE_START_PENDING)
+        {
+            dwError = ERROR_SERVICE_NOT_ACTIVE;
+            break;
+        }
+        if (dwWaited >= APPINFO_START_WAIT_MS)
+        {
+            dwError = ERROR_SERVICE_NOT_ACTIVE;
+            break;
+        }
+        Sleep(100);
+        dwWaited += 100;
+    }
+
+    CloseServiceHandle(hService);
+    CloseServiceHandle(hManager);
+    return dwError;
+}
+
+/* ERROR_ELEVATION_REQUIRED: no elevation path for this caller (standard user, credential
+ * policy, LUA off); ERROR_CANCELLED: the user said no; ERROR_SERVICE_NOT_ACTIVE: no service;
+ * ERROR_ACCESS_DENIED: the endpoint is not served by the Application Information service. */
 DWORD
 SHELL_ElevateProcess(
     _In_opt_ HWND hwnd,
@@ -37,15 +108,25 @@ SHELL_ElevateProcess(
     _In_opt_ const STARTUPINFOW *pStartupInfo,
     _Out_ PROCESS_INFORMATION *pProcessInfo)
 {
-    SECL_ELEVATE_REQUEST Request = { 0 };
-    SECL_RESPONSE Response = { 0 };
+    APPINFO_LAUNCH_REQUEST Request = { 0 };
+    APPINFO_LAUNCH_RESPONSE Response = { 0 };
     RPC_SECURITY_QOS_V3_W Qos = { RPC_C_SECURITY_QOS_VERSION_3, RPC_C_QOS_CAPABILITIES_DEFAULT, RPC_C_QOS_IDENTITY_DYNAMIC,
                                   RPC_C_IMP_LEVEL_IMPERSONATE, 0, { NULL }, (PSID)&LocalSystemSid };
+    FN_I_RpcBindingSetExpectedServerPID pSetExpectedServerPID;
     RPC_WSTR StringBinding = NULL;
     handle_t hBinding = NULL;
-    DWORD dwError;
+    DWORD dwError, dwServerPid, dwAfterPid;
 
     ZeroMemory(pProcessInfo, sizeof(*pProcessInfo));
+
+    pSetExpectedServerPID = (FN_I_RpcBindingSetExpectedServerPID)
+        GetProcAddress(GetModuleHandleW(L"rpcrt4.dll"), "I_RpcBindingSetExpectedServerPID");
+    if (pSetExpectedServerPID == NULL)
+        return ERROR_SERVICE_NOT_ACTIVE;
+
+    dwError = GetAppInfoProcessId(TRUE, &dwServerPid);
+    if (dwError != ERROR_SUCCESS)
+        return dwError;
 
     Request.ApplicationName = (WCHAR *)ApplicationName;
     Request.CommandLine = (WCHAR *)CommandLine;
@@ -58,7 +139,7 @@ SHELL_ElevateProcess(
                         ? pStartupInfo->wShowWindow : SW_SHOWNORMAL;
     Request.hwndOwner = (DWORD_PTR)hwnd;
 
-    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"seclogon",
+    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"appinfo",
                                  NULL, &StringBinding) != RPC_S_OK)
     {
         return ERROR_SERVICE_NOT_ACTIVE;
@@ -72,6 +153,8 @@ SHELL_ElevateProcess(
 
     dwError = RpcBindingSetAuthInfoExW(hBinding, NULL, RPC_C_AUTHN_LEVEL_NONE, RPC_C_AUTHN_WINNT,
                                        NULL, 0, (RPC_SECURITY_QOS *)&Qos);
+    if (dwError == RPC_S_OK)
+        dwError = pSetExpectedServerPID(hBinding, dwServerPid);
     if (dwError != RPC_S_OK)
     {
         RpcBindingFree(&hBinding);
@@ -80,7 +163,7 @@ SHELL_ElevateProcess(
 
     RpcTryExcept
     {
-        SeclCreateProcessElevatedW(hBinding, &Request, &Response);
+        RAiLaunchAdminProcess(hBinding, &Request, &Response);
         dwError = Response.dwError;
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
@@ -91,6 +174,17 @@ SHELL_ElevateProcess(
 
     RpcBindingFree(&hBinding);
 
+    /* An answer is trusted only if the same service process is still the one running */
+    if (dwError == ERROR_SUCCESS &&
+        (GetAppInfoProcessId(FALSE, &dwAfterPid) != ERROR_SUCCESS || dwAfterPid != dwServerPid))
+    {
+        if (Response.hProcess)
+            CloseHandle((HANDLE)Response.hProcess);
+        if (Response.hThread)
+            CloseHandle((HANDLE)Response.hThread);
+        dwError = ERROR_ACCESS_DENIED;
+    }
+
     if (dwError == ERROR_SUCCESS)
     {
         pProcessInfo->hProcess = (HANDLE)Response.hProcess;
@@ -99,7 +193,8 @@ SHELL_ElevateProcess(
         pProcessInfo->dwThreadId = Response.dwThreadId;
     }
     else if (dwError == RPC_S_SERVER_UNAVAILABLE || dwError == EPT_S_NOT_REGISTERED ||
-             dwError == RPC_S_PROCNUM_OUT_OF_RANGE)
+             dwError == RPC_S_PROCNUM_OUT_OF_RANGE || dwError == RPC_S_UNKNOWN_IF ||
+             dwError == RPC_S_CALL_FAILED || dwError == RPC_S_CALL_FAILED_DNE)
     {
         dwError = ERROR_SERVICE_NOT_ACTIVE;
     }

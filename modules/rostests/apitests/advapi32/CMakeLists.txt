@@ -59,7 +59,6 @@ list(APPEND SOURCE
     SaferRules.c
     SddlNullAcl.c
     SechostTraceForward.c
-    Elevation.c
     SeclogonCaller.c
     ServiceArgs.c
     ServiceConfig2.c

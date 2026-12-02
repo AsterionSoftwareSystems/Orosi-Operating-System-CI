@@ -12,7 +12,7 @@ include_directories(
     ${CMAKE_CURRENT_BINARY_DIR})
 
 add_rpc_files(client
-    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/seclogon.idl)
+    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/appinfo.idl)
 
 add_definitions(
     -D_SHELL32_
@@ -128,7 +128,7 @@ list(APPEND PCH_SKIP_SOURCE
     elevate.c
     network_address.c
     vista.c
-    ${CMAKE_CURRENT_BINARY_DIR}/seclogon_c.c
+    ${CMAKE_CURRENT_BINARY_DIR}/appinfo_c.c
     ${CMAKE_CURRENT_BINARY_DIR}/shell32_stubs.c)
 
 file(GLOB_RECURSE shell32_rc_deps res/*.*)

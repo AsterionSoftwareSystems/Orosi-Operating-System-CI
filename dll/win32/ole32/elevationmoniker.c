@@ -112,15 +112,35 @@ static HRESULT WINAPI ElevationMoniker_GetSizeMax(IMoniker *iface, ULARGE_INTEGE
     return E_NOTIMPL;
 }
 
-/* With UAC off the request is plain activation of an instance with the caller's token, as on
- * Windows: a local server only, so an in-proc class is REGDB_E_CLASSNOTREG there too. With UAC
- * on it needs AppInfo's elevated activation, which does not exist yet: refuse, never activate
- * unelevated. */
+/* The token type of this process (TokenElevationType*) and whether it is elevated */
+static DWORD caller_elevation(BOOL *elevated)
+{
+    TOKEN_ELEVATION_TYPE type = TokenElevationTypeDefault;
+    TOKEN_ELEVATION elevation = { 0 };
+    HANDLE token;
+    DWORD size;
+
+    *elevated = FALSE;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        return TokenElevationTypeDefault;
+    GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size);
+    if (GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size))
+        *elevated = elevation.TokenIsElevated != 0;
+    CloseHandle(token);
+    return type;
+}
+
+/* UAC off, an elevated caller, or Highest for a user with no split token: plain activation of a
+ * local server with the caller's token, as on Windows (an in-proc class is REGDB_E_CLASSNOTREG).
+ * A limited caller goes to AppInfo. Administrator for a standard user needs the credential
+ * prompt, which this path does not have yet: refused, never activated unelevated. */
 static HRESULT WINAPI ElevationMoniker_BindToObject(IMoniker *iface, IBindCtx *pbc, IMoniker *left,
                                                    REFIID riid, void **obj)
 {
     ElevationMoniker *moniker = impl_from_IMoniker(iface);
-    BIND_OPTS2 bindopts;
+    BIND_OPTS3 bindopts;
+    DWORD type, clsctx;
+    BOOL elevated;
     HRESULT hr;
 
     TRACE("%p, %p, %p, %s, %p.\n", iface, pbc, left, debugstr_guid(riid), obj);
@@ -132,20 +152,26 @@ static HRESULT WINAPI ElevationMoniker_BindToObject(IMoniker *iface, IBindCtx *p
         return E_INVALIDARG;
     if (left || !moniker->has_clsid)
         return MK_E_NOOBJECT;
-    if (uac_enabled())
-    {
-        WARN("elevated activation of %s is not available\n", debugstr_guid(&moniker->clsid));
-        return HRESULT_FROM_WIN32(ERROR_SERVICE_NOT_ACTIVE);
-    }
 
     memset(&bindopts, 0, sizeof(bindopts));
     bindopts.cbStruct = sizeof(bindopts);
     if (FAILED(hr = IBindCtx_GetBindOptions(pbc, (BIND_OPTS *)&bindopts)))
         return hr;
-    return CoCreateInstance(&moniker->clsid, NULL,
-                            CLSCTX_LOCAL_SERVER |
-                            (bindopts.dwClassContext & (CLSCTX_ACTIVATE_32_BIT_SERVER | CLSCTX_ACTIVATE_64_BIT_SERVER)),
-                            riid, obj);
+    clsctx = CLSCTX_LOCAL_SERVER |
+             (bindopts.dwClassContext & (CLSCTX_ACTIVATE_32_BIT_SERVER | CLSCTX_ACTIVATE_64_BIT_SERVER));
+
+    type = caller_elevation(&elevated);
+    if (!uac_enabled() || elevated || (type == TokenElevationTypeDefault && moniker->highest))
+        return CoCreateInstance(&moniker->clsid, NULL, clsctx, riid, obj);
+    if (type != TokenElevationTypeLimited)
+    {
+        WARN("%s for a standard user needs the credential prompt\n", debugstr_guid(&moniker->clsid));
+        return HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED);
+    }
+    /* hwnd is in BIND_OPTS3 only; a smaller structure leaves it NULL */
+    return ElevationMoniker_ActivateElevated(&moniker->clsid, moniker->highest, clsctx,
+                                             bindopts.cbStruct >= sizeof(BIND_OPTS3) ? bindopts.hwnd : NULL,
+                                             riid, obj);
 }
 
 static HRESULT WINAPI ElevationMoniker_BindToStorage(IMoniker *iface, IBindCtx *pbc, IMoniker *left,

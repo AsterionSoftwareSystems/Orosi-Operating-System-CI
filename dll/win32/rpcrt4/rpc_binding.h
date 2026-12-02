@@ -92,6 +92,9 @@ typedef struct _RpcConnection
   struct list conn_pool_entry;
   ULONG assoc_group_id; /* association group returned during binding */
   LUID token_id; /* token the connection was opened under; the transport may carry it as the caller identity */
+#ifdef __REACTOS__
+  ULONG expected_server_pid; /* 0, or the only process the pipe's server end may belong to */
+#endif
   RPC_ASYNC_STATE *async_state;
   struct _RpcAssoc *assoc; /* association this connection is part of */
 
@@ -149,6 +152,9 @@ typedef struct _RpcBinding
   RpcAuthInfo *AuthInfo;
   RpcQualityOfService *QOS;
   LPWSTR CookieAuth;
+#ifdef __REACTOS__
+  ULONG ExpectedServerPid; /* I_RpcBindingSetExpectedServerPID */
+#endif
 } RpcBinding;
 
 LPWSTR RPCRT4_strndupW(LPCWSTR src, INT len);

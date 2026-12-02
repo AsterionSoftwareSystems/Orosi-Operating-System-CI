@@ -110,8 +110,8 @@ GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath)
             for (Index = 0; Index < dwValues; Index++)
             {
                 dwValueLength = MAX_KEY_LENGTH;
-                dwDataLength = MAX_VALUE_NAME;
-                Data = HeapAlloc(GetProcessHeap(), 0, MAX_VALUE_NAME * sizeof(TCHAR));
+                dwDataLength = (MAX_VALUE_NAME - 1) * sizeof(TCHAR);
+                Data = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, MAX_VALUE_NAME * sizeof(TCHAR));
                 if (Data == NULL)
                     break;
 
@@ -135,9 +135,10 @@ GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath)
                         for(SubIndex = 0; SubIndex < dwSubValues; SubIndex++)
                         {
                             dwValueLength = MAX_KEY_LENGTH;
-                            dwDataLength = MAX_VALUE_NAME;
+                            dwDataLength = (MAX_VALUE_NAME - 1) * sizeof(TCHAR);
                             if(RegEnumValue(hSubKey, SubIndex, szSubValueName, &dwValueLength, NULL, NULL, (LPBYTE)Data, &dwDataLength) == ERROR_SUCCESS)
                             {
+                                Data[dwDataLength / sizeof(TCHAR)] = _T('\0');
                                 item.iSubItem = -1;
                                 if (!_tcscmp(szSubValueName, _T("command")))
                                     item.iSubItem = 1;
@@ -181,13 +182,15 @@ GetAutostartEntriesFromRegistry ( HKEY hRootKey, TCHAR* KeyName )
             for (Index = 0, retVal = ERROR_SUCCESS; Index < dwValues; Index++)
             {
                 dwValueLength = MAX_KEY_LENGTH;
-                dwDataLength = MAX_VALUE_NAME;
-                Data = HeapAlloc(GetProcessHeap(), 0, MAX_VALUE_NAME * sizeof(TCHAR));
+                dwDataLength = (MAX_VALUE_NAME - 1) * sizeof(TCHAR);
+                Data = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, MAX_VALUE_NAME * sizeof(TCHAR));
                 if (Data == NULL)
                     break;
                 retVal = RegEnumValue(hKey, Index, lpValueName, &dwValueLength, NULL, &dwType, (LPBYTE)Data, &dwDataLength);
                 if (retVal == ERROR_SUCCESS)
                 {
+                    /* HKCU Run values are the unelevated user's data: never trust their terminator */
+                    Data[dwDataLength / sizeof(TCHAR)] = _T('\0');
                     memset(&item, 0, sizeof(LV_ITEM));
                     item.mask = LVIF_TEXT;
                     item.iImage = 0;

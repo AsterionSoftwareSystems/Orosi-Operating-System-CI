@@ -380,7 +380,8 @@ static void get_caller_token_id(LUID *token_id)
 static RpcConnection *RpcAssoc_GetIdleConnection(RpcAssoc *assoc,
                                                  const RPC_SYNTAX_IDENTIFIER *InterfaceId,
                                                  const RPC_SYNTAX_IDENTIFIER *TransferSyntax, const RpcAuthInfo *AuthInfo,
-                                                 const RpcQualityOfService *QOS)
+                                                 const RpcQualityOfService *QOS,
+                                                 ULONG ExpectedServerPid)
 {
     RpcConnection *Connection;
     LUID token_id;
@@ -397,6 +398,9 @@ static RpcConnection *RpcAssoc_GetIdleConnection(RpcAssoc *assoc,
                     sizeof(RPC_SYNTAX_IDENTIFIER)) &&
             RpcAuthInfo_IsEqual(Connection->AuthInfo, AuthInfo) &&
             RpcQualityOfService_IsEqual(Connection->QOS, QOS) &&
+#ifdef __REACTOS__
+            Connection->expected_server_pid == ExpectedServerPid &&
+#endif
             Connection->token_id.LowPart == token_id.LowPart &&
             Connection->token_id.HighPart == token_id.HighPart)
         {
@@ -415,13 +419,14 @@ RPC_STATUS RpcAssoc_GetClientConnection(RpcAssoc *assoc,
                                         const RPC_SYNTAX_IDENTIFIER *InterfaceId,
                                         const RPC_SYNTAX_IDENTIFIER *TransferSyntax, RpcAuthInfo *AuthInfo,
                                         RpcQualityOfService *QOS, LPCWSTR CookieAuth,
+                                        ULONG ExpectedServerPid,
                                         RpcConnection **Connection, BOOL *from_cache)
 {
     RpcConnection *NewConnection;
     RPC_STATUS status;
     BOOL first_connection;
 
-    *Connection = RpcAssoc_GetIdleConnection(assoc, InterfaceId, TransferSyntax, AuthInfo, QOS);
+    *Connection = RpcAssoc_GetIdleConnection(assoc, InterfaceId, TransferSyntax, AuthInfo, QOS, ExpectedServerPid);
     if (*Connection) {
         TRACE("return idle connection %p for association %p\n", *Connection, assoc);
         if (from_cache) *from_cache = TRUE;
@@ -443,6 +448,9 @@ RPC_STATUS RpcAssoc_GetClientConnection(RpcAssoc *assoc,
 
     NewConnection->assoc = assoc;
     get_caller_token_id(&NewConnection->token_id);
+#ifdef __REACTOS__
+    NewConnection->expected_server_pid = ExpectedServerPid;
+#endif
     status = RPCRT4_OpenClientConnection(NewConnection);
     if (status != RPC_S_OK)
     {

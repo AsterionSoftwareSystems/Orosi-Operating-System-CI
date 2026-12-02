@@ -9,6 +9,8 @@
  *     "targetFamily":"Orosi", "architecture":"amd64", "certificateSha256":"<64 hex>",
  *     "payloads":[ {"path":"a.dll","target":"Windows\\System32\\a.dll","sha256":"<64 hex>"},
  *                  {"action":"delete","target":"Windows\\System32\\old.dll"} ] }
+ *   A replace item may carry "trust": {"component":"...", "roles":["autoElevate"|"uiAccess"|"comAutoApprove"],
+ *     "arguments":{"rule":"none"|"any"|"listed","values":[...]}, "audit":"...", "clsid":["{...}"]}
  */
 
 #include "libservicing.h"
@@ -45,6 +47,170 @@ static BOOL IsId(const char *s, size_t max)
     return TRUE;
 }
 
+/* ---- trust: the optional TIL authorization of an item (TIL-SERVICING-PROPOSAL.md) ---- */
+
+#define TRUST_MAX_VALUES        16
+#define TRUST_MAX_LIST_CHARS    1022
+#define TRUST_MAX_AUDIT         260
+
+static BOOL IsClsid(const char *s)
+{
+    static const char shape[] = "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}";
+    size_t i;
+
+    if (strlen(s) != sizeof(shape) - 1)
+        return FALSE;
+    for (i = 0; i < sizeof(shape) - 1; i++)
+    {
+        char c = s[i];
+
+        if (shape[i] != 'X' ? c != shape[i]
+                            : !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* 1..16 non-empty strings into a double-NUL list of at most 1022 characters (the TIL's limit) */
+static WCHAR *ParseStringList(const LN_JSON *array, BOOL (*valid)(const char *))
+{
+    const LN_JSON *v;
+    size_t count = 0, chars = 0;
+    WCHAR *list, *out, *w;
+
+    if (!array || array->type != LnJsonArray)
+        return NULL;
+    for (v = array->child; v; v = v->next)
+    {
+        if (v->type != LnJsonString || !v->str || !v->str[0] || (valid && !valid(v->str)))
+            return NULL;
+        count++;
+        chars += strlen(v->str) + 1;                    /* UTF-8 bytes bound the UTF-16 units */
+    }
+    if (count == 0 || count > TRUST_MAX_VALUES || chars + 1 > TRUST_MAX_LIST_CHARS)
+        return NULL;
+    list = calloc(chars + 1, sizeof(WCHAR));
+    if (!list)
+        return NULL;
+    for (out = list, v = array->child; v; v = v->next)
+    {
+        w = LnUtf8ToWide(v->str);
+        if (!w)
+        {
+            free(list);
+            return NULL;
+        }
+        wcscpy(out, w);
+        out += wcslen(w) + 1;
+        free(w);
+    }
+    *out = 0;
+    return list;
+}
+
+static BOOL HasExtension(const WCHAR *target, const WCHAR *ext)
+{
+    size_t n = wcslen(target), e = wcslen(ext);
+
+    return n > e && !_wcsicmp(target + n - e, ext);
+}
+
+/* autoElevate and COM approval: directly in System32; uiAccess: System32 or Program Files subtrees.
+ * Drivers never; the directory chain of a uiAccess target is checked again when the entry is written. */
+static BOOL TrustTargetAllowed(const LN_ITEM *item, DWORD roles)
+{
+    static const WCHAR System32[] = L"Windows\\System32\\";
+    const WCHAR *t = item->target;
+    BOOL inSystem32 = !_wcsnicmp(t, System32, wcslen(System32));
+
+    if (item->driverStart != -1 || HasExtension(t, L".sys"))
+        return FALSE;
+    if ((roles & (LN_TRUST_ROLE_AUTO_ELEVATE | LN_TRUST_ROLE_COM_AUTO_APPROVE)) &&
+        (!inSystem32 || wcschr(t + wcslen(System32), L'\\') != NULL))
+        return FALSE;
+    if ((roles & LN_TRUST_ROLE_UI_ACCESS) && !inSystem32 &&
+        _wcsnicmp(t, L"Program Files\\", 14) && _wcsnicmp(t, L"Program Files (x86)\\", 20))
+        return FALSE;
+    if ((roles & (LN_TRUST_ROLE_AUTO_ELEVATE | LN_TRUST_ROLE_UI_ACCESS)) && !HasExtension(t, L".exe"))
+        return FALSE;
+    if ((roles & LN_TRUST_ROLE_COM_AUTO_APPROVE) && !HasExtension(t, L".exe") && !HasExtension(t, L".dll"))
+        return FALSE;
+    return TRUE;
+}
+
+static BOOL ParseTrust(const LN_JSON *obj, LN_ITEM *item)
+{
+    const LN_JSON *trust = LnJsonGet(obj, "trust"), *roles, *args, *v;
+    const char *s, *rule;
+    LN_TRUST *tr = &item->trust;
+
+    if (!trust)
+        return TRUE;
+    if (trust->type != LnJsonObject || item->isDelete)
+        return FALSE;
+
+    s = LnJsonGetString(trust, "component");
+    if (!IsId(s, 64))
+        return FALSE;
+    strcpy(tr->component, s);
+
+    roles = LnJsonGet(trust, "roles");
+    if (!roles || roles->type != LnJsonArray)
+        return FALSE;
+    for (v = roles->child; v; v = v->next)
+    {
+        if (v->type != LnJsonString || !v->str)
+            return FALSE;
+        if (!strcmp(v->str, "autoElevate"))
+            tr->roles |= LN_TRUST_ROLE_AUTO_ELEVATE;
+        else if (!strcmp(v->str, "uiAccess"))
+            tr->roles |= LN_TRUST_ROLE_UI_ACCESS;
+        else if (!strcmp(v->str, "comAutoApprove"))
+            tr->roles |= LN_TRUST_ROLE_COM_AUTO_APPROVE;
+        else
+            return FALSE;
+    }
+    if (!tr->roles)
+        return FALSE;
+
+    args = LnJsonGet(trust, "arguments");
+    rule = (args && args->type == LnJsonObject) ? LnJsonGetString(args, "rule") : NULL;
+    if (!rule)
+        return FALSE;
+    if (!strcmp(rule, "none"))
+        tr->argumentRule = LN_TRUST_ARGS_NONE;
+    else if (!strcmp(rule, "any"))
+        tr->argumentRule = LN_TRUST_ARGS_ANY;
+    else if (!strcmp(rule, "listed"))
+    {
+        tr->argumentRule = LN_TRUST_ARGS_LISTED;
+        tr->arguments = ParseStringList(LnJsonGet(args, "values"), NULL);
+        if (!tr->arguments)
+            return FALSE;
+    }
+    else
+        return FALSE;
+
+    /* "any arguments" only with the audit that shows no argument can steer the component */
+    s = LnJsonGetString(trust, "audit");
+    if (s)
+    {
+        if (!s[0] || strlen(s) > TRUST_MAX_AUDIT || !(tr->audit = LnUtf8ToWide(s)))
+            return FALSE;
+    }
+    else if (tr->argumentRule == LN_TRUST_ARGS_ANY)
+        return FALSE;
+
+    /* A COM approval covers listed classes, never every class the server hosts */
+    v = LnJsonGet(trust, "clsid");
+    if (v && !(tr->clsids = ParseStringList(v, IsClsid)))
+        return FALSE;
+    if ((tr->roles & LN_TRUST_ROLE_COM_AUTO_APPROVE) && !tr->clsids)
+        return FALSE;
+
+    return TrustTargetAllowed(item, tr->roles);
+}
+
 void LnManifestFree(LN_MANIFEST *m)
 {
     size_t i;
@@ -53,6 +219,9 @@ void LnManifestFree(LN_MANIFEST *m)
     {
         free(m->items[i].path);
         free(m->items[i].target);
+        free(m->items[i].trust.arguments);
+        free(m->items[i].trust.audit);
+        free(m->items[i].trust.clsids);
     }
     free(m->items);
     memset(m, 0, sizeof(*m));
@@ -156,6 +325,8 @@ DWORD LnManifestParse(const char *text, size_t len, LN_MANIFEST *m)
                 goto bad;
             strcpy(item->sha256, sha);
         }
+        if (!ParseTrust(it, item))
+            goto bad;
     }
 
     /* the same target twice (case-insensitively) would make the result order-dependent */
@@ -166,6 +337,9 @@ DWORD LnManifestParse(const char *text, size_t len, LN_MANIFEST *m)
         for (j = i + 1; j < m->itemCount; j++)
         {
             if (!_wcsicmp(m->items[i].target, m->items[j].target))
+                goto bad;
+            /* one entry per component: a second one would overwrite the first */
+            if (m->items[i].trust.component[0] && !_stricmp(m->items[i].trust.component, m->items[j].trust.component))
                 goto bad;
         }
     }

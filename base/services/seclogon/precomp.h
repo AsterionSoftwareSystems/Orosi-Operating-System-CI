@@ -32,7 +32,6 @@
 #include <wine/debug.h>
 
 extern HINSTANCE hDllInstance;
-extern CRITICAL_SECTION DesktopAccessLock;
 extern PSVCHOST_GLOBAL_DATA lpServiceGlobals;
 
 DWORD

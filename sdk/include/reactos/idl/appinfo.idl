@@ -1,0 +1,75 @@
+/*
+ * Application Information service interface definition
+ *
+ * The wire format is LiberNT's own, so the interface has its own UUID: a client
+ * built for the Windows interface must never parse this format by mistake.
+ */
+
+#include <ms-dtyp.idl>
+
+/* A launch request carries no credentials, no token and no process id: the
+ * service takes the caller from the call itself. */
+typedef struct _APPINFO_LAUNCH_REQUEST
+{
+    [string] WCHAR *ApplicationName;
+    [string] WCHAR *CommandLine;
+    [string] WCHAR *CurrentDirectory;
+    [string] WCHAR *Desktop;
+    DWORD dwCreationFlags;
+    DWORD dwShowCmd;
+    DWORD_PTR hwndOwner;
+    DWORD dwDesktopInherited;
+} APPINFO_LAUNCH_REQUEST, *PAPPINFO_LAUNCH_REQUEST;
+
+typedef struct _APPINFO_LAUNCH_RESPONSE
+{
+    DWORD_PTR hProcess;
+    DWORD_PTR hThread;
+    DWORD dwProcessId;
+    DWORD dwThreadId;
+    DWORD dwError;
+} APPINFO_LAUNCH_RESPONSE, *PAPPINFO_LAUNCH_RESPONSE;
+
+/* An elevated COM activation: the class only. The service reads the registration, the display
+ * name and the server from HKLM itself; nothing the caller sends is shown or run. */
+typedef struct _APPINFO_CLASS_REQUEST
+{
+    GUID Clsid;
+    DWORD Level;                /* APPINFO_LEVEL_* */
+    DWORD ClsCtx;               /* CLSCTX_LOCAL_SERVER and the bitness flags only */
+    DWORD_PTR hwndOwner;
+    [string] WCHAR *Desktop;
+} APPINFO_CLASS_REQUEST, *PAPPINFO_CLASS_REQUEST;
+
+typedef struct _APPINFO_CLASS_RESPONSE
+{
+    LONG hr;                    /* an HRESULT; widl has no HRESULT in ms-dtyp.idl */
+    DWORD dwServerPid;          /* the caller then fetches the class from RpcSs, once */
+} APPINFO_CLASS_RESPONSE, *PAPPINFO_CLASS_RESPONSE;
+
+cpp_quote("#define APPINFO_LEVEL_ADMINISTRATOR 1")
+cpp_quote("#define APPINFO_LEVEL_HIGHEST 2")
+
+[
+    uuid(0550d6dd-304e-4d7f-9076-70a5e3d5b2f2),
+    version(1.0),
+    pointer_default(unique)
+]
+interface IAppInfo
+{
+    /* Function 0 */
+    void
+    __stdcall
+    RAiLaunchAdminProcess(
+        [in] handle_t hBinding,
+        [in, ref] APPINFO_LAUNCH_REQUEST *pRequest,
+        [out, ref] APPINFO_LAUNCH_RESPONSE *pResponse);
+
+    /* Function 1 */
+    void
+    __stdcall
+    RAiActivateElevatedClass(
+        [in] handle_t hBinding,
+        [in, ref] APPINFO_CLASS_REQUEST *pRequest,
+        [out, ref] APPINFO_CLASS_RESPONSE *pResponse);
+}

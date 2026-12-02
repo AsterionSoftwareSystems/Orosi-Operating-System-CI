@@ -13,6 +13,8 @@
         @{ Target = 'Windows\System32\foo.dll'; Content = 'text' }      replace/create with that content
         @{ Target = 'Windows\System32\old.dll'; Delete = $true }        delete
         @{ Target = 'Windows\System32\drivers\d.sys'; Content = 'x'; DriverStart = 3 }   driver
+        @{ Target = 'Windows\System32
+toskrnl.exe'; Content = 'x'; Class = 'boot' }     boot-class (swap route)
 
     Switches for negative fixtures:
         -Unsigned          no catalog.cat at all (valid for a non-driver package: the catalog is optional)
@@ -68,11 +70,13 @@ foreach ($it in $Items) {
     }
     $rel = ('f{0}.bin' -f $n++)
     $file = Join-Path $OutDir ('payload\' + $rel)
-    if ($it.ContainsKey('Source')) { Copy-Item -LiteralPath $it.Source -Destination $file } else { [IO.File]::WriteAllText($file, [string]$it.Content, $utf8) }
+    if ($it.ContainsKey('Source')) { Copy-Item -LiteralPath $it.Source -Destination $file }
+    elseif ($it.Content -is [byte[]]) { [IO.File]::WriteAllBytes($file, $it.Content) }   # binary payload (lab stubs)
+    else { [IO.File]::WriteAllText($file, [string]$it.Content, $utf8) }
     $sha = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
     $entry = [ordered]@{ path = $rel; target = $it.Target; sha256 = $sha }
     if ($it.ContainsKey('DriverStart')) { $entry.driverStart = [int]$it.DriverStart }
-    if ($it.ContainsKey('Class')) { $entry.class = [string]$it.Class }
+    if ($it.ContainsKey('Class')) { $entry.class = [string]$it.Class }           # 'boot' = boot-class swap route
     $payloads += $entry
 }
 

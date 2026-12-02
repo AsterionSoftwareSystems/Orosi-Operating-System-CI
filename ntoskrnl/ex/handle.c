@@ -428,6 +428,7 @@ ExpFreeHandleTableEntry(IN PHANDLE_TABLE HandleTable,
 
     /* Sanity checks */
     ASSERT(HandleTableEntry->Object == NULL);
+    ASSERT(HandleTableEntry->Object != EXHANDLE_TABLE_ENTRY_RESERVED);
     ASSERT(HandleTableEntry == ExpLookupHandleTableEntry(HandleTable, Handle));
 
     /* A reused entry must never inherit per-handle state. */
@@ -794,7 +795,7 @@ ExpAllocateHandleTableEntry(IN PHANDLE_TABLE HandleTable,
     LONG Count;
     ULONG BaseHandle, CurrentNextHandle, EntryIndex, i, NextHandle, Processor, SelectedProcessor;
     ULONG_PTR PageBase;
-    BOOLEAN Result;
+    BOOLEAN Result, Refused;
 
     if (HandleTable->Rundown)
     {
@@ -818,15 +819,34 @@ ExpAllocateHandleTableEntry(IN PHANDLE_TABLE HandleTable,
             {
                 ExAcquirePushLockExclusive(&FreeList->FreeListLock);
                 Entry = FreeList->FirstFreeHandleEntry;
+                Refused = FALSE;
                 if (Entry != NULL)
                 {
                     NextEntry = Entry->NextFreeHandleEntry;
-                    FreeList->FirstFreeHandleEntry = NextEntry;
-                    if (!NextEntry) FreeList->LastFreeHandleEntry = NULL;
-                    Count = ++FreeList->HandleCount;
-                    if (Count > FreeList->HighWaterMark) FreeList->HighWaterMark = Count;
+                    /* Rundown may have begun after the lock-free check; the lock orders us after the setter */
+                    if (HandleTable->Rundown)
+                    {
+                        Refused = TRUE;
+                    }
+                    else
+                    {
+                        FreeList->FirstFreeHandleEntry = NextEntry;
+                        if (!NextEntry) FreeList->LastFreeHandleEntry = NULL;
+                        Count = ++FreeList->HandleCount;
+                        if (Count > FreeList->HighWaterMark) FreeList->HighWaterMark = Count;
+                        /* Born locked: a sweep or handle walker reaching this slot before the object is
+                           published waits for it, some while holding HandleTableListLock, so nothing
+                           between here and the publish may block */
+                        Entry->Object = EXHANDLE_TABLE_ENTRY_RESERVED;
+                    }
                 }
                 ExReleasePushLockExclusive(&FreeList->FreeListLock);
+
+                if (Refused)
+                {
+                    NewHandle->GenericHandleOverlay = NULL;
+                    return NULL;
+                }
 
                 if (Entry != NULL)
                 {
@@ -849,6 +869,13 @@ ExpAllocateHandleTableEntry(IN PHANDLE_TABLE HandleTable,
 
             Processor++;
             if (Processor == ExpFreeListCount) Processor = 0;
+        }
+
+        /* Never grow a table that is being torn down */
+        if (HandleTable->Rundown)
+        {
+            NewHandle->GenericHandleOverlay = NULL;
+            return NULL;
         }
 
         /* Grow the table once if no processor list supplied an entry */
@@ -931,12 +958,28 @@ ExpCreateHandle(IN PHANDLE_TABLE HandleTable,
                                     (HandleTableEntry->Value & ~EXHANDLE_TABLE_ENTRY_LOCK_BIT) :
                                     (HandleTableEntry->Value | EXHANDLE_TABLE_ENTRY_LOCK_BIT)));
         if (LockedEntry) *LockedEntry = NewEntry;
+
+        /* A sweep or lookup may have waited on the reserved value; let it re-read the entry */
+        KeMemoryBarrier();
+        if (HandleTable->HandleContentionEvent.Value) ExfUnblockPushLock(&HandleTable->HandleContentionEvent, NULL);
     }
 
     KeLeaveCriticalRegion();
 
     /* Return the handle value */
     return Handle.GenericHandleOverlay;
+}
+
+/* The reserved value must read as a locked entry and strip to a NULL object header */
+C_ASSERT(((ULONG_PTR)EXHANDLE_TABLE_ENTRY_RESERVED & EXHANDLE_TABLE_ENTRY_LOCK_BIT) == 0);
+C_ASSERT(((ULONG_PTR)EXHANDLE_TABLE_ENTRY_RESERVED & ~OBJ_HANDLE_ATTRIBUTES) == 0);
+
+VOID
+NTAPI
+ExSetHandleTableRundown(IN PHANDLE_TABLE HandleTable)
+{
+    /* Full fence: the allocator reads the flag lock-free before its free-list pop */
+    InterlockedOr((volatile LONG *)&HandleTable->Flags, EXHANDLE_TABLE_RUNDOWN_FLAG);
 }
 
 HANDLE

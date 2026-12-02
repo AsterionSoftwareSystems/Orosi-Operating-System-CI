@@ -2164,6 +2164,9 @@ ObpCloseHandleCallback(IN PHANDLE_TABLE_ENTRY HandleTableEntry,
 {
     POBP_CLOSE_HANDLE_CONTEXT CloseContext = (POBP_CLOSE_HANDLE_CONTEXT)Context;
 
+    /* The sweep locked this entry, so it cannot be one still waiting for its object */
+    ASSERT(HandleTableEntry->Object != EXHANDLE_TABLE_ENTRY_RESERVED);
+
     /* Simply decrement the handle count */
     ObpCloseHandleTableEntry(CloseContext->HandleTable,
                              HandleTableEntry,
@@ -2367,7 +2370,7 @@ ObClearProcessHandleTable(IN PEPROCESS Process)
 
     /* Teardown has begun: refuse further handle allocation so a thread still
        exiting cannot insert an entry behind the sweep */
-    HandleTable->Rundown = TRUE;
+    ExSetHandleTableRundown(HandleTable);
 
     /* Fill out the context */
     Context.AccessMode = UserMode;
@@ -2543,7 +2546,7 @@ ObKillProcess(IN PEPROCESS Process)
     if (!HandleTable) return;
 
     /* Refuse further handle allocation before the final sweep */
-    HandleTable->Rundown = TRUE;
+    ExSetHandleTableRundown(HandleTable);
 
     /* Disable hard errors while we close handles */
     HardErrors = IoSetThreadHardErrorMode(FALSE);

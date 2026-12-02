@@ -2709,6 +2709,59 @@ SmpLoadDataFromRegistry(OUT PUNICODE_STRING InitialCommand)
     return Status;
 }
 
+/* Records the boot-time EnableLUA so Settings can tell the effective state from a pending
+ * change. Display aid only, not a trust anchor: enforcement reads the policy key at boot. */
+static
+VOID
+SmpRecordEnableLUA(VOID)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    UNICODE_STRING KeyName, ValueName;
+    UCHAR Buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) + sizeof(ULONG)];
+    PKEY_VALUE_PARTIAL_INFORMATION Info = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
+    HANDLE KeyHandle;
+    ULONG Length, EnableLUA = 1;
+    NTSTATUS Status;
+
+    RtlInitUnicodeString(&KeyName,
+        L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System");
+    InitializeObjectAttributes(&ObjectAttributes, &KeyName, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenKey(&KeyHandle, KEY_QUERY_VALUE, &ObjectAttributes);
+    if (NT_SUCCESS(Status))
+    {
+        RtlInitUnicodeString(&ValueName, L"EnableLUA");
+        Status = NtQueryValueKey(KeyHandle,
+                                 &ValueName,
+                                 KeyValuePartialInformation,
+                                 Info,
+                                 sizeof(Buffer),
+                                 &Length);
+        NtClose(KeyHandle);
+        if (NT_SUCCESS(Status) &&
+            Info->Type == REG_DWORD &&
+            Info->DataLength == sizeof(ULONG))
+        {
+            EnableLUA = *(PULONG)Info->Data;
+        }
+    }
+
+    RtlInitUnicodeString(&KeyName,
+        L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Control\\Session Manager");
+    InitializeObjectAttributes(&ObjectAttributes, &KeyName, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenKey(&KeyHandle, KEY_SET_VALUE, &ObjectAttributes);
+    if (!NT_SUCCESS(Status))
+    {
+        DPRINT1("SMSS: Cannot open the Session Manager key to record EnableLUA: 0x%x\n", Status);
+        return;
+    }
+
+    RtlInitUnicodeString(&ValueName, L"EnableLUABoot");
+    Status = NtSetValueKey(KeyHandle, &ValueName, 0, REG_DWORD, &EnableLUA, sizeof(EnableLUA));
+    if (!NT_SUCCESS(Status))
+        DPRINT1("SMSS: Cannot record EnableLUABoot: 0x%x\n", Status);
+    NtClose(KeyHandle);
+}
+
 NTSTATUS
 NTAPI
 SmpInit(IN PUNICODE_STRING InitialCommand,
@@ -2829,6 +2882,8 @@ SmpInit(IN PUNICODE_STRING InitialCommand,
         *ProcessHandle = SmpWindowsSubSysProcess;
         NtSetEvent(EventHandle, NULL);
         NtClose(EventHandle);
+
+        SmpRecordEnableLUA();
     }
 
     /* All done */

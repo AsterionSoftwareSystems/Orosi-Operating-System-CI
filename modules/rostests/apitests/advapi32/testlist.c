@@ -79,6 +79,7 @@ extern void func_TokenDefaultPrivileges(void);
 extern void func_TokenIntegrity(void);
 extern void func_TokenIntegrityLevel(void);
 extern void func_TokenUac(void);
+extern void func_UacPolicy(void);
 extern void func_TraceGuids(void);
 extern void func_UserHiveAccess(void);
 
@@ -161,6 +162,7 @@ const struct test winetest_testlist[] =
     { "TokenIntegrity", func_TokenIntegrity },
     { "TokenIntegrityLevel", func_TokenIntegrityLevel },
     { "TokenUac", func_TokenUac },
+    { "UacPolicy", func_UacPolicy },
     { "TraceGuids", func_TraceGuids },
     { "UserHiveAccess", func_UserHiveAccess },
     { 0, 0 }

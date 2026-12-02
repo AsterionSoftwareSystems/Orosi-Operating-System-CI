@@ -24,6 +24,7 @@ static const PageInfo Pages[] =
       L"easeofaccess;accessibility;easeofaccess-keyboard;easeofaccess-mouse;easeofaccess-highcontrast" },
     { PageId::Privacy, IDS_PAGE_PRIVACY, L"shield_20_regular", PageId::None, BuildPrivacy, L"privacy;windowsdefender" },
     { PageId::Legacy, IDS_PAGE_LEGACY, L"settings_20_regular", PageId::None, NULL, NULL },
+    { PageId::Uac, IDS_PAGE_UAC, L"shield_checkmark_20_regular", PageId::Privacy, BuildUac, L"uac;useraccountcontrol" },
     { PageId::Display, IDS_PAGE_DISPLAY, L"desktop_20_regular", PageId::System, BuildDisplay,
       L"display;screenrotation;display-advanced;easeofaccess-display" },
     { PageId::Sound, IDS_PAGE_SOUND, L"speaker_2_20_regular", PageId::System, BuildSound,

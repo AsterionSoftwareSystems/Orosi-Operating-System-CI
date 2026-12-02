@@ -78,6 +78,7 @@ list(APPEND SOURCE
     TokenIntegrity.c
     TokenIntegrityLevel.c
     TokenUac.c
+    UacPolicy.c
     TraceGuids.c
     UserHiveAccess.c
     svchlp.c)

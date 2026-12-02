@@ -86,7 +86,8 @@ PspInitializeProcessSecurity(IN PEPROCESS Process,
         Status = SeSubProcessToken(ParentToken,
                                    &NewToken,
                                    TRUE,
-                                   MmGetSessionId(Process));
+                                   MmGetSessionId(Process),
+                                   TRUE);
 
         /* Dereference the Parent */
         ObFastDereferenceObject(&Parent->Token, ParentToken);
@@ -299,7 +300,8 @@ PspSetPrimaryToken(IN PEPROCESS Process,
         Status = SeSubProcessToken((PTOKEN)NewToken,
                                    &ProcessToken,
                                    FALSE,
-                                   MmGetSessionId(Process));
+                                   MmGetSessionId(Process),
+                                   FALSE);
         if (!NT_SUCCESS(Status))
         {
             if (!Token) ObDereferenceObject(NewToken);

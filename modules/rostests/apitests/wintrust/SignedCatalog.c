@@ -739,6 +739,55 @@ TestStapledCatalog(VOID)
     DeleteFileW(Stapled);
 }
 
+#ifndef szOID_RSA_data
+#define szOID_RSA_data "1.2.840.113549.1.7.1"
+#endif
+
+/* The indirect-data bytes under the plain id-data OID still prove nothing about the
+ * image: Windows 11 fails content that is neither indirect data nor a catalog's CTL
+ * with CRYPT_E_BAD_MSG, splitting the rejection by content type */
+static
+VOID
+TestIdDataContent(VOID)
+{
+    WCHAR IdData[MAX_PATH], Self[MAX_PATH];
+    SIP_SUBJECTINFO Info;
+    GUID Subject = PeSubject;
+    SIP_INDIRECT_DATA *Indirect = NULL;
+    BYTE *Encoded = NULL, *Signed = NULL;
+    DWORD Size = 0, EncodedSize = 0, SignedSize = 0, Index = 0;
+    BOOL Ret;
+
+    swprintf(IdData, RTL_NUMBER_OF(IdData), L"%lslntwtiddata.exe", TempDir);
+    GetModuleFileNameW(NULL, Self, RTL_NUMBER_OF(Self));
+    ok(CopyFileW(Self, IdData, FALSE), "Cannot copy the image (%lu)\n", GetLastError());
+    ZeroMemory(&Info, sizeof(Info));
+    Info.cbSize = sizeof(Info);
+    Info.pgSubjectType = &Subject;
+    Info.pwsFileName = IdData;
+    Info.DigestAlgorithm.pszObjId = (LPSTR)szOID_NIST_sha256;
+    Info.dwEncodingType = X509_ASN_ENCODING | PKCS_7_ASN_ENCODING;
+    Info.hFile = CreateFileW(IdData, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    Ret = Info.hFile != INVALID_HANDLE_VALUE &&
+          CryptSIPCreateIndirectData(&Info, &Size, NULL) &&
+          (Indirect = HeapAlloc(GetProcessHeap(), 0, Size)) &&
+          CryptSIPCreateIndirectData(&Info, &Size, Indirect) &&
+          CryptEncodeObject(X509_ASN_ENCODING, SPC_INDIRECT_DATA_CONTENT_STRUCT, Indirect, NULL, &EncodedSize) &&
+          (Encoded = HeapAlloc(GetProcessHeap(), 0, EncodedSize)) &&
+          CryptEncodeObject(X509_ASN_ENCODING, SPC_INDIRECT_DATA_CONTENT_STRUCT, Indirect, Encoded, &EncodedSize) &&
+          SignContent(szOID_RSA_data, Encoded, EncodedSize, NULL, &Signed, &SignedSize) &&
+          CryptSIPPutSignedDataMsg(&Info, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, &Index, SignedSize, Signed);
+    ok(Ret, "Cannot build the id-data signature (%lu)\n", GetLastError());
+    if (Info.hFile != INVALID_HANDLE_VALUE)
+        CloseHandle(Info.hFile);
+    if (Ret)
+        ok_hex(VerifyImageFile(IdData, NULL), CRYPT_E_BAD_MSG);
+    HeapFree(GetProcessHeap(), 0, Signed);
+    HeapFree(GetProcessHeap(), 0, Encoded);
+    HeapFree(GetProcessHeap(), 0, Indirect);
+    DeleteFileW(IdData);
+}
+
 static
 VOID
 TestUnalignedImage(VOID)
@@ -1358,12 +1407,10 @@ TestTimeStampToken(VOID)
     {
         { &Leaf, FALSE, FALSE, CERT_E_EXPIRED, FALSE, 0, 1, FALSE },
         { &Tsa, TRUE, FALSE, ERROR_SUCCESS, TRUE, SGNR_TYPE_TIMESTAMP, 1, FALSE },
-        { &Tsa, TRUE, TRUE, (LONG)0xdeadbeef, FALSE, 0, 0, FALSE },
+        { &Tsa, TRUE, TRUE, (LONG)NTE_BAD_HASH, FALSE, 0, 0, FALSE },
         { &CodeSigner, TRUE, FALSE, CERT_E_EXPIRED, FALSE, 0, 0, FALSE },
         /* A TSTInfo inside a second OCTET STRING is not an RFC 3161 timestamp:
-           Win11 rejects the token at parse and counts no countersigner. Orosi
-           accepts the double wrap (PARITY-BACKLOG), so this case fails there
-           until the product row lands. */
+           Windows 11 rejects the token at parse and counts no countersigner */
         { &Tsa, TRUE, FALSE, (LONG)0x8009310b, FALSE, 0, 0, TRUE },
     };
     GUID Generic = WINTRUST_ACTION_GENERIC_VERIFY_V2;
@@ -1403,10 +1450,7 @@ TestTimeStampToken(VOID)
         Data.pFile = &File;
         Data.dwStateAction = WTD_STATEACTION_VERIFY;
         Ret = WinVerifyTrust(INVALID_HANDLE_VALUE, &Generic, &Data);
-        if (Cases[i].Result == (LONG)0xdeadbeef)
-            ok(Ret != ERROR_SUCCESS, "a timestamp with a forged imprint was trusted\n");
-        else
-            ok_hex(Ret, Cases[i].Result);
+        ok_hex(Ret, Cases[i].Result);
         ProvData = WTHelperProvDataFromStateData(Data.hWVTStateData);
         Signer = ProvData && ProvData->csSigners ? &ProvData->pasSigners[0] : NULL;
         ok(Signer != NULL, "no signer\n");
@@ -1620,6 +1664,7 @@ START_TEST(SignedCatalog)
     ok(CreateSignedImage(szOID_NIST_sha256, 0, NULL, Digest, &DigestSize), "Cannot sign the image (%lu)\n", GetLastError());
     TestImage(Digest, DigestSize);
     TestStapledCatalog();
+    TestIdDataContent();
     TestSha1Image();
     TestMsi();
     TestUnalignedImage();

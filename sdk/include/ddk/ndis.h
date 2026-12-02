@@ -11452,6 +11452,45 @@ NdisIfQueryBindingIfIndex(
 
 #endif
 
+#if (NDIS_SUPPORT_NDIS685)
+
+/* The NDIS_POLL_* types are defined with the other poll types above. */
+
+_IRQL_requires_(PASSIVE_LEVEL)
+NDISAPI
+NDIS_STATUS
+NTAPI
+NdisRegisterPoll(
+  _In_ NDIS_HANDLE NdisHandle,
+  _In_opt_ PVOID Context,
+  _In_ NDIS_POLL_CHARACTERISTICS const *Characteristics,
+  _Out_ NDIS_POLL_HANDLE *PollHandle);
+
+_IRQL_requires_(PASSIVE_LEVEL)
+NDISAPI
+VOID
+NTAPI
+NdisDeregisterPoll(
+  _In_ NDIS_POLL_HANDLE PollHandle);
+
+_IRQL_requires_max_(DISPATCH_LEVEL)
+NDISAPI
+VOID
+NTAPI
+NdisSetPollAffinity(
+  _In_ NDIS_POLL_HANDLE PollHandle,
+  _In_ PROCESSOR_NUMBER const *PollAffinity);
+
+_IRQL_requires_max_(HIGH_LEVEL)
+NDISAPI
+VOID
+NTAPI
+NdisRequestPoll(
+  _In_ NDIS_POLL_HANDLE PollHandle,
+  _Reserved_ PVOID Reserved);
+
+#endif /* NDIS_SUPPORT_NDIS685 */
+
 #ifdef __cplusplus
 }
 #endif

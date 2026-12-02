@@ -907,8 +907,6 @@ NtInitializeNlsFiles(
     NTSTATUS Status;
     PAGED_CODE();
 
-    UNREFERENCED_PARAMETER(DefaultCasingTableSize);
-
     if (!BaseAddress || !DefaultLocaleId) return STATUS_INVALID_PARAMETER;
     if (PreviousMode != KernelMode)
     {
@@ -916,6 +914,8 @@ NtInitializeNlsFiles(
         {
             ProbeForWritePointer(BaseAddress);
             ProbeForWriteUlong((PULONG)DefaultLocaleId);
+            if (DefaultCasingTableSize)
+                ProbeForWriteLargeInteger(DefaultCasingTableSize);
         }
         _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
         {
@@ -931,6 +931,9 @@ NtInitializeNlsFiles(
     {
         *BaseAddress = Base;
         *DefaultLocaleId = PsDefaultSystemLocaleId;
+        /* No separate casing table is mapped here; report none rather than leave it unset */
+        if (DefaultCasingTableSize)
+            DefaultCasingTableSize->QuadPart = 0;
     }
     _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
     {

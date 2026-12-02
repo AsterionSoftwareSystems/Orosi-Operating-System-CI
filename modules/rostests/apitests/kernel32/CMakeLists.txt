@@ -51,6 +51,7 @@ list(APPEND SOURCE
     CreateDirectoryRoot.c
     CreateProcess.c
     CreateProcessFromImageHandle.c
+    ProcessExitLpcClients.c
     DefaultActCtx.c
     ElevationRequired.c
     DeleteFileCase.c

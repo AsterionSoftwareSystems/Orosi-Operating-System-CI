@@ -38,6 +38,7 @@ extern void func_ConsoleInsertMode(void);
 extern void func_ConsoleProcessInheritance(void);
 extern void func_ConsoleReadSharedInput(void);
 extern void func_ConsoleVirtualTerminal(void);
+extern void func_ProcessExitLpcClients(void);
 extern void func_CopyContext(void);
 extern void func_CpuSetsApi(void);
 extern void func_CreateAfterMissingName(void);
@@ -295,6 +296,7 @@ const struct test winetest_testlist[] =
     { "CreateAfterMissingName",      func_CreateAfterMissingName },
     { "CreateDirectoryRoot",         func_CreateDirectoryRoot },
     { "CreateProcess",               func_CreateProcess },
+    { "ProcessExitLpcClients",       func_ProcessExitLpcClients },
     { "CreateProcessFromImageHandle", func_CreateProcessFromImageHandle },
     { "DefaultActCtx",               func_DefaultActCtx },
     { "ElevationRequired",           func_ElevationRequired },

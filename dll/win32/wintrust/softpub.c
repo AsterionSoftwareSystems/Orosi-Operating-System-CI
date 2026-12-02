@@ -1409,14 +1409,12 @@ static CMSG_SIGNER_INFO *SOFTPUB_GetTokenSigner(CRYPT_PROVIDER_DATA *data, HCRYP
     return NULL;
 }
 
-static DWORD SOFTPUB_VerifyTimeStampToken(CRYPT_PROVIDER_DATA *data, DWORD signerIdx, DWORD counterIdx,
- HCRYPTMSG msg)
+static DWORD SOFTPUB_VerifyTimeStampToken(CRYPT_PROVIDER_DATA *data, DWORD signerIdx,
+ const CRYPT_PROVIDER_SGNR *counter, HCRYPTMSG msg, PCCERT_CONTEXT *tokenCert, FILETIME *time)
 {
-    CRYPT_PROVIDER_SGNR *counter = &data->pasSigners[signerIdx].pasCounterSigners[counterIdx];
     PCCERT_CONTEXT cert = NULL;
     CERT_INFO certInfo;
-    FILETIME time;
-    DWORD store, err = ERROR_SUCCESS;
+    DWORD store, err;
 
     memset(&certInfo, 0, sizeof(certInfo));
     certInfo.Issuer = counter->psSigner->Issuer;
@@ -1425,36 +1423,32 @@ static DWORD SOFTPUB_VerifyTimeStampToken(CRYPT_PROVIDER_DATA *data, DWORD signe
         cert = CertGetSubjectCertificateFromStore(data->pahStores[store], data->dwEncoding, &certInfo);
     if (!cert)
     {
-        counter->dwError = TRUST_E_NO_SIGNER_CERT;
         data->padwTrustStepErrors[TRUSTERROR_STEP_MSG_COUNTERSIGCERT] = CRYPT_E_NOT_FOUND;
         return TRUST_E_COUNTER_SIGNER;
     }
 
-    data->psPfns->pfnAddCert2Chain(data, signerIdx, TRUE, counterIdx, cert);
     if (!CryptMsgControl(msg, 0, CMSG_CTRL_VERIFY_SIGNATURE, cert->pCertInfo))
-        counter->dwError = GetLastError();
+        err = GetLastError();
     else
-        counter->dwError = SOFTPUB_CheckTimeStampInfo(msg, &data->pasSigners[signerIdx].psSigner->EncryptedHash, &time);
-    if (counter->dwError)
+        err = SOFTPUB_CheckTimeStampInfo(msg, &data->pasSigners[signerIdx].psSigner->EncryptedHash, time);
+    if (err)
     {
-        data->padwTrustStepErrors[TRUSTERROR_STEP_MSG_COUNTERSIGINFO] = counter->dwError;
-        err = counter->dwError;
+        data->padwTrustStepErrors[TRUSTERROR_STEP_MSG_COUNTERSIGINFO] = err;
+        CertFreeCertificateContext(cert);
+        return err;
     }
-    else if (SOFTPUB_IsTimeStampCert(cert))
-    {
-        counter->dwSignerType = SGNR_TYPE_TIMESTAMP;
-        counter->sftVerifyAsOf = time;
-        data->pasSigners[signerIdx].sftVerifyAsOf = time;
-    }
-    CertFreeCertificateContext(cert);
-    return err;
+    *tokenCert = cert;
+    return ERROR_SUCCESS;
 }
 
 static DWORD SOFTPUB_SaveTimeStampToken(CRYPT_PROVIDER_DATA *data, DWORD signerIdx, const CRYPT_ATTR_BLOB *token)
 {
     CRYPT_PROVIDER_SGNR sgnr = { sizeof(sgnr), { 0 } };
+    PCCERT_CONTEXT cert = NULL;
     HCERTSTORE store;
     HCRYPTMSG msg;
+    FILETIME time;
+    BOOL added = FALSE;
     DWORD err;
 
     if (!(msg = SOFTPUB_OpenTimeStampToken(data, token)))
@@ -1466,19 +1460,35 @@ static DWORD SOFTPUB_SaveTimeStampToken(CRYPT_PROVIDER_DATA *data, DWORD signerI
         return err;
     }
     sgnr.sftVerifyAsOf = data->sftSystemTime;
-    if (!data->psPfns->pfnAddSgnr2Chain(data, TRUE, signerIdx, &sgnr))
-    {
-        err = GetLastError();
-        data->psPfns->pfnFree(sgnr.psSigner);
-        CryptMsgClose(msg);
-        return err;
-    }
     if ((store = CertOpenStore(CERT_STORE_PROV_MSG, data->dwEncoding, 0, 0, msg)))
     {
         data->psPfns->pfnAddStore2Chain(data, store);
         CertCloseStore(store, 0);
     }
-    err = SOFTPUB_VerifyTimeStampToken(data, signerIdx, data->pasSigners[signerIdx].csCounterSigners - 1, msg);
+    err = SOFTPUB_VerifyTimeStampToken(data, signerIdx, &sgnr, msg, &cert, &time);
+    /* Windows 11 counts a token countersigner only when the token validates
+       and its signer holds the timestamping EKU; a valid token from any
+       other signer is ignored rather than counted or failed. */
+    if (!err && SOFTPUB_IsTimeStampCert(cert))
+    {
+        sgnr.dwSignerType = SGNR_TYPE_TIMESTAMP;
+        sgnr.sftVerifyAsOf = time;
+        if (!data->psPfns->pfnAddSgnr2Chain(data, TRUE, signerIdx, &sgnr))
+            err = GetLastError();
+        else
+        {
+            added = TRUE;
+            if (!data->psPfns->pfnAddCert2Chain(data, signerIdx, TRUE,
+             data->pasSigners[signerIdx].csCounterSigners - 1, cert))
+                err = GetLastError();
+            else
+                data->pasSigners[signerIdx].sftVerifyAsOf = time;
+        }
+    }
+    if (cert)
+        CertFreeCertificateContext(cert);
+    if (!added)
+        data->psPfns->pfnFree(sgnr.psSigner);
     CryptMsgClose(msg);
     return err;
 }

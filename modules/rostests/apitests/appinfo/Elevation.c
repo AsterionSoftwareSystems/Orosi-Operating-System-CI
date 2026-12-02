@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API Tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Tests the elevation broker of the secondary logon service
+ * PURPOSE:     Tests the launch interface of the Application Information service
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -10,7 +10,9 @@
 #include <winuser.h>
 #include <lm.h>
 #include <sddl.h>
-#include <seclogon_c.h>
+#include <shellapi.h>
+#include <appinfo_c.h>
+#include <rpcdcep.h>
 
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
@@ -21,6 +23,16 @@
 #define ELEV_POLICY_KEY    L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"
 #define ELEV_CONSENT_TITLE L"User Account Control"
 #define ELEV_IMAGE_DIR     L"\\Temp\\LntElevation"
+
+void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
+{
+    return HeapAlloc(GetProcessHeap(), 0, len);
+}
+
+void __RPC_USER midl_user_free(void __RPC_FAR * ptr)
+{
+    HeapFree(GetProcessHeap(), 0, ptr);
+}
 
 /* "WinSta0\\Default" style name of the window station and desktop this thread uses */
 static
@@ -45,9 +57,9 @@ DWORD
 CallBroker(
     _In_opt_ PCWSTR CommandLine,
     _In_opt_ PCWSTR ApplicationName,
-    _Out_ SECL_RESPONSE *Response)
+    _Out_ APPINFO_LAUNCH_RESPONSE *Response)
 {
-    SECL_ELEVATE_REQUEST Request = { 0 };
+    APPINFO_LAUNCH_REQUEST Request = { 0 };
     RPC_WSTR StringBinding = NULL;
     handle_t hBinding = NULL;
     DWORD dwError;
@@ -67,7 +79,7 @@ CallBroker(
         Request.dwDesktopInherited = FALSE;
     }
 
-    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"seclogon", NULL,
+    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"appinfo", NULL,
                                  &StringBinding) != RPC_S_OK)
         return ERROR_SERVICE_NOT_ACTIVE;
     if (RpcBindingFromStringBindingW(StringBinding, &hBinding) != RPC_S_OK)
@@ -79,7 +91,7 @@ CallBroker(
 
     RpcTryExcept
     {
-        SeclCreateProcessElevatedW(hBinding, &Request, Response);
+        RAiLaunchAdminProcess(hBinding, &Request, Response);
         dwError = Response->dwError;
     }
     RpcExcept(EXCEPTION_EXECUTE_HANDLER)
@@ -89,9 +101,138 @@ CallBroker(
     RpcEndExcept;
     RpcBindingFree(&hBinding);
 
-    if (dwError == RPC_S_SERVER_UNAVAILABLE || dwError == EPT_S_NOT_REGISTERED || dwError == RPC_S_PROCNUM_OUT_OF_RANGE)
+    if (dwError == RPC_S_SERVER_UNAVAILABLE || dwError == EPT_S_NOT_REGISTERED || dwError == RPC_S_PROCNUM_OUT_OF_RANGE ||
+        dwError == RPC_S_UNKNOWN_IF)
         dwError = ERROR_SERVICE_NOT_ACTIVE;
     return dwError;
+}
+
+/* Stops the service and waits until it has stopped */
+static
+BOOL
+StopAppInfo(VOID)
+{
+    SC_HANDLE hManager, hService;
+    SERVICE_STATUS_PROCESS Status;
+    SERVICE_STATUS Control;
+    DWORD Size, Waited;
+    BOOL Stopped = FALSE;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return FALSE;
+    hService = OpenServiceW(hManager, L"Appinfo", SERVICE_STOP | SERVICE_QUERY_STATUS);
+    if (hService != NULL)
+    {
+        ControlService(hService, SERVICE_CONTROL_STOP, &Control);
+        for (Waited = 0; Waited <= 10000; Waited += 100)
+        {
+            if (!QueryServiceStatusEx(hService, SC_STATUS_PROCESS_INFO, (LPBYTE)&Status, sizeof(Status), &Size))
+                break;
+            if (Status.dwCurrentState == SERVICE_STOPPED)
+            {
+                Stopped = TRUE;
+                break;
+            }
+            Sleep(100);
+        }
+        CloseServiceHandle(hService);
+    }
+    CloseServiceHandle(hManager);
+    return Stopped;
+}
+
+static
+DWORD
+QueryAppInfoState(VOID)
+{
+    SC_HANDLE hManager, hService;
+    SERVICE_STATUS_PROCESS Status;
+    DWORD Size, State = 0;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return 0;
+    hService = OpenServiceW(hManager, L"Appinfo", SERVICE_QUERY_STATUS);
+    if (hService != NULL)
+    {
+        if (QueryServiceStatusEx(hService, SC_STATUS_PROCESS_INFO, (LPBYTE)&Status, sizeof(Status), &Size))
+            State = Status.dwCurrentState;
+        CloseServiceHandle(hService);
+    }
+    CloseServiceHandle(hManager);
+    return State;
+}
+
+/* Whether the service's own DACL grants this token SERVICE_START */
+static
+BOOL
+LimitedMayStartAppInfo(HANDLE Token)
+{
+    static GENERIC_MAPPING Mapping = { STANDARD_RIGHTS_READ | SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS,
+                                       STANDARD_RIGHTS_WRITE | SERVICE_CHANGE_CONFIG,
+                                       STANDARD_RIGHTS_EXECUTE | SERVICE_START | SERVICE_STOP,
+                                       SERVICE_ALL_ACCESS };
+    SC_HANDLE hManager, hService;
+    BYTE Descriptor[4096], PrivilegeBuffer[sizeof(PRIVILEGE_SET) + 8 * sizeof(LUID_AND_ATTRIBUTES)];
+    DWORD Needed, PrivilegeLength = sizeof(PrivilegeBuffer), Granted = 0;
+    HANDLE Impersonation = NULL;
+    BOOL Allowed = FALSE;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return FALSE;
+    hService = OpenServiceW(hManager, L"Appinfo", READ_CONTROL);
+    if (hService != NULL &&
+        QueryServiceObjectSecurity(hService, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                   DACL_SECURITY_INFORMATION, Descriptor, sizeof(Descriptor), &Needed) &&
+        DuplicateTokenEx(Token, TOKEN_QUERY, NULL, SecurityIdentification, TokenImpersonation, &Impersonation) &&
+        !AccessCheck(Descriptor, Impersonation, SERVICE_START, &Mapping, (PPRIVILEGE_SET)PrivilegeBuffer,
+                     &PrivilegeLength, &Granted, &Allowed))
+    {
+        Allowed = FALSE;
+    }
+    if (Impersonation)
+        CloseHandle(Impersonation);
+    if (hService)
+        CloseServiceHandle(hService);
+    CloseServiceHandle(hManager);
+    return Allowed;
+}
+
+/* Starts the service and waits until it runs */
+static
+BOOL
+StartAppInfo(VOID)
+{
+    SC_HANDLE hManager, hService;
+    SERVICE_STATUS_PROCESS Status;
+    DWORD Size, Waited;
+    BOOL Running = FALSE;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return FALSE;
+    hService = OpenServiceW(hManager, L"Appinfo", SERVICE_START | SERVICE_QUERY_STATUS);
+    if (hService != NULL)
+    {
+        if (!StartServiceW(hService, 0, NULL) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING)
+            trace("StartService(Appinfo) failed with %lu\n", GetLastError());
+        for (Waited = 0; Waited <= 10000; Waited += 100)
+        {
+            if (!QueryServiceStatusEx(hService, SC_STATUS_PROCESS_INFO, (LPBYTE)&Status, sizeof(Status), &Size))
+                break;
+            if (Status.dwCurrentState == SERVICE_RUNNING)
+            {
+                Running = TRUE;
+                break;
+            }
+            Sleep(100);
+        }
+        CloseServiceHandle(hService);
+    }
+    CloseServiceHandle(hManager);
+    return Running;
 }
 
 static
@@ -132,7 +273,7 @@ static
 DWORD
 RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
 {
-    SECL_RESPONSE Response;
+    APPINFO_LAUNCH_RESPONSE Response;
     WCHAR SystemDir[MAX_PATH], Cmd[MAX_PATH + 64], Subst[MAX_PATH + 16];
     DWORD dwError, Failures = 0, Value, ExitCode = 0xffffffff;
     HANDLE hProcess, hToken;
@@ -148,7 +289,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         if (dwError == ERROR_SERVICE_NOT_ACTIVE)
         {
             /* Not reachable: a service that is gone, or a pipe we may not open */
-            hProcess = CreateFileW(L"\\\\.\\pipe\\lrpc\\seclogon", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+            hProcess = CreateFileW(L"\\\\.\\pipe\\lrpc\\appinfo", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
             if (hProcess == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED)
                 return ELEV_CHILD_PIPE_DENIED;
             if (hProcess != INVALID_HANDLE_VALUE)
@@ -171,7 +312,7 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         if (dwError == ERROR_SERVICE_NOT_ACTIVE)
         {
             /* The pipe itself may already refuse the impersonating thread */
-            hProcess = CreateFileW(L"\\\\.\\pipe\\lrpc\\seclogon", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+            hProcess = CreateFileW(L"\\\\.\\pipe\\lrpc\\appinfo", GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
             if (hProcess == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED)
                 dwError = ELEV_CHILD_PIPE_DENIED;
             else if (hProcess != INVALID_HANDLE_VALUE)
@@ -179,6 +320,27 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         }
         RevertToSelf();
         return dwError;
+    }
+
+    /* shex: what the shell does for "runas", with the service possibly stopped */
+    if (!strcmp(Mode, "shex"))
+    {
+        SHELLEXECUTEINFOW Info = { sizeof(Info) };
+        WCHAR CmdExe[MAX_PATH];
+
+        StringCchPrintfW(CmdExe, _countof(CmdExe), L"%ls\\cmd.exe", SystemDir);
+        Info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+        Info.lpVerb = L"runas";
+        Info.lpFile = CmdExe;
+        Info.lpParameters = L"/c exit 0";
+        Info.nShow = SW_HIDE;
+        if (!ShellExecuteExW(&Info))
+            return ELEV_CHILD_UNEXPECTED | GetLastError();
+        if (Info.hProcess == NULL)
+            return ELEV_CHILD_UNEXPECTED;
+        WaitForSingleObject(Info.hProcess, 30000);
+        CloseHandle(Info.hProcess);
+        return 0;
     }
 
     /* elev: a variable of ours must not reach the elevated side (cmd's 'set X' exits 1 when X is
@@ -511,6 +673,23 @@ TestPairedCaller(void)
            "Impersonating caller: ret %d, error %lu\n", Ret, ExitCode);
     }
 
+    /* The shell starts the stopped service for a limited caller (no RPC trigger fires yet) */
+    if (!LimitedMayStartAppInfo(Lua2))
+    {
+        skip("The service DACL does not let this limited caller start the service (no Interactive SID?)\n");
+    }
+    else if (StopAppInfo())
+    {
+        Ret = StartChild(Lua2, "shex", NULL, &ExitCode);
+        ok(Ret && ExitCode == 0, "runas with the service stopped: ret %d, 0x%lx\n", Ret, ExitCode);
+        ok(QueryAppInfoState() == SERVICE_RUNNING, "The service was not started on demand\n");
+        StartAppInfo();
+    }
+    else
+    {
+        skip("Cannot stop the Application Information service\n");
+    }
+
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 
     TestOpenPrompt(Lua2);
@@ -523,11 +702,155 @@ Cleanup:
     NetUserDel(NULL, ELEV_TEST_USER);
 }
 
+/* The registration Windows 11 26100 ships, apart from what LiberNT has no counterpart for
+ * (ProfSvc, service SIDs, Windows' own interface triggers) */
+static
+void
+TestRegistration(void)
+{
+    static const PCWSTR Privileges[] =
+    {
+        L"SeAssignPrimaryTokenPrivilege", L"SeIncreaseQuotaPrivilege", L"SeTcbPrivilege", L"SeBackupPrivilege",
+        L"SeRestorePrivilege", L"SeDebugPrivilege", L"SeAuditPrivilege", L"SeChangeNotifyPrivilege",
+        L"SeImpersonatePrivilege", L"SeCreatePermanentPrivilege", L"SeLoadDriverPrivilege", L"SeSystemEnvironmentPrivilege"
+    };
+    static const GUID RpcInterfaceEvent = { 0xbc90d167, 0x9470, 0x4139, { 0xa9, 0xba, 0xbe, 0x0b, 0xbb, 0xf5, 0xb7, 0x4d } };
+    static const WCHAR Win11Dacl[] = L"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)"
+                                     L"(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;CR;;;AU)";
+    /* The SCM interface takes at most 8 KB per query (RPC_X_BAD_STUB_DATA above that) */
+    static BYTE Buffer[8192];
+    LPQUERY_SERVICE_CONFIGW Config = (LPQUERY_SERVICE_CONFIGW)Buffer;
+    LPSERVICE_REQUIRED_PRIVILEGES_INFOW Required = (LPSERVICE_REQUIRED_PRIVILEGES_INFOW)Buffer;
+    PSERVICE_TRIGGER_INFO Triggers = (PSERVICE_TRIGGER_INFO)Buffer;
+    PSECURITY_DESCRIPTOR Expected = NULL;
+    LPWSTR Have = NULL, Want = NULL;
+    SC_HANDLE hManager, hService;
+    DWORD Needed, Count, i, j;
+    BOOL Found;
+    PCWSTR Item;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    hService = hManager ? OpenServiceW(hManager, L"Appinfo", SERVICE_QUERY_CONFIG | READ_CONTROL) : NULL;
+    if (hService == NULL)
+    {
+        skip("Cannot open the Application Information service: %lu\n", GetLastError());
+        if (hManager)
+            CloseServiceHandle(hManager);
+        return;
+    }
+
+    ok(QueryServiceConfigW(hService, Config, sizeof(Buffer), &Needed), "QueryServiceConfig failed: %lu\n", GetLastError());
+    ok(Config->dwServiceType == SERVICE_WIN32_SHARE_PROCESS, "Type 0x%lx\n", Config->dwServiceType);
+    ok(Config->dwStartType == SERVICE_DEMAND_START, "Start %lu, expected demand start\n", Config->dwStartType);
+    ok(Config->dwErrorControl == SERVICE_ERROR_NORMAL, "ErrorControl %lu\n", Config->dwErrorControl);
+    ok(Config->lpServiceStartName && !_wcsicmp(Config->lpServiceStartName, L"LocalSystem"), "Account %s\n",
+       wine_dbgstr_w(Config->lpServiceStartName));
+    ok(Config->lpBinaryPathName && wcsstr(Config->lpBinaryPathName, L"svchost.exe -k netsvcs") != NULL, "Image %s\n",
+       wine_dbgstr_w(Config->lpBinaryPathName));
+
+    ZeroMemory(Buffer, sizeof(Buffer));
+    ok(QueryServiceConfig2W(hService, SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO, Buffer, sizeof(Buffer), &Needed),
+       "Querying the privileges failed: %lu\n", GetLastError());
+    for (Count = 0, Item = Required->pmszRequiredPrivileges; Item && *Item; Item += wcslen(Item) + 1)
+        Count++;
+    ok(Count == _countof(Privileges), "%lu required privileges, expected %u\n", Count, (unsigned)_countof(Privileges));
+    for (i = 0; i < _countof(Privileges); i++)
+    {
+        for (Found = FALSE, Item = Required->pmszRequiredPrivileges; !Found && Item && *Item; Item += wcslen(Item) + 1)
+            Found = !_wcsicmp(Item, Privileges[i]);
+        ok(Found, "%ls is not required\n", Privileges[i]);
+    }
+
+    /* Started over RPC by its own interface, as Windows' Appinfo is by its interfaces */
+    ZeroMemory(Buffer, sizeof(Buffer));
+    ok(QueryServiceConfig2W(hService, SERVICE_CONFIG_TRIGGER_INFO, Buffer, sizeof(Buffer), &Needed),
+       "Querying the triggers failed: %lu\n", GetLastError());
+    for (Found = FALSE, i = 0; !Found && i < Triggers->cTriggers; i++)
+    {
+        PSERVICE_TRIGGER Trigger = &Triggers->pTriggers[i];
+
+        if (Trigger->dwTriggerType != SERVICE_TRIGGER_TYPE_NETWORK_ENDPOINT ||
+            Trigger->dwAction != SERVICE_TRIGGER_ACTION_SERVICE_START || Trigger->pTriggerSubtype == NULL ||
+            !IsEqualGUID(Trigger->pTriggerSubtype, &RpcInterfaceEvent))
+            continue;
+        for (j = 0; !Found && j < Trigger->cDataItems; j++)
+        {
+            Found = Trigger->pDataItems[j].dwDataType == SERVICE_TRIGGER_DATA_TYPE_STRING &&
+                    !_wcsicmp((PCWSTR)Trigger->pDataItems[j].pData, L"0550d6dd-304e-4d7f-9076-70a5e3d5b2f2");
+        }
+    }
+    ok(Found, "No RPC interface start trigger for IAppInfo among %lu triggers\n", Triggers->cTriggers);
+
+    /* The Windows service DACL, rendered by the same converter on both sides */
+    ZeroMemory(Buffer, sizeof(Buffer));
+    if (QueryServiceObjectSecurity(hService, DACL_SECURITY_INFORMATION, Buffer, sizeof(Buffer), &Needed) &&
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(Buffer, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &Have, NULL) &&
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(Win11Dacl, SDDL_REVISION_1, &Expected, NULL) &&
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(Expected, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &Want, NULL))
+    {
+        ok(!wcscmp(Have, Want), "Service DACL %ls, expected %ls\n", Have, Want);
+    }
+    else
+    {
+        ok(FALSE, "Reading the service DACL failed: %lu\n", GetLastError());
+    }
+    LocalFree(Have);
+    LocalFree(Want);
+    LocalFree(Expected);
+
+    CloseServiceHandle(hService);
+    CloseServiceHandle(hManager);
+}
+
+/* The secondary logon service no longer has the elevation procedure (number 1) */
+static
+void
+TestSeclogonProcGone(void)
+{
+    static const RPC_CLIENT_INTERFACE Seclogon =
+    {
+        sizeof(RPC_CLIENT_INTERFACE),
+        {{0x12b81e99, 0xf207, 0x4a4c, {0x85, 0xd3, 0x77, 0xb4, 0x2f, 0x76, 0xfd, 0x14}}, {1, 0}},
+        {{0x8a885d04, 0x1ceb, 0x11c9, {0x9f, 0xe8, 0x08, 0x00, 0x2b, 0x10, 0x48, 0x60}}, {2, 0}},
+        NULL, 0, NULL, 0, NULL, 0
+    };
+    RPC_WSTR StringBinding = NULL;
+    RPC_BINDING_HANDLE hBinding = NULL;
+    RPC_MESSAGE Message;
+    RPC_STATUS Status;
+
+    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)L"seclogon", NULL, &StringBinding) != RPC_S_OK)
+        return;
+    Status = RpcBindingFromStringBindingW(StringBinding, &hBinding);
+    RpcStringFreeW(&StringBinding);
+    if (Status != RPC_S_OK)
+        return;
+
+    ZeroMemory(&Message, sizeof(Message));
+    Message.Handle = hBinding;
+    Message.DataRepresentation = NDR_LOCAL_DATA_REPRESENTATION;
+    Message.RpcInterfaceInformation = (PVOID)&Seclogon;
+    Message.ProcNum = 1;
+    Message.BufferLength = 16;
+    Status = I_RpcGetBuffer(&Message);
+    if (Status == RPC_S_OK)
+    {
+        ZeroMemory(Message.Buffer, 16);
+        Status = I_RpcSendReceive(&Message);
+        I_RpcFreeBuffer(&Message);
+    }
+    if (Status == RPC_S_SERVER_UNAVAILABLE)
+        skip("The secondary logon service is not running\n");
+    else
+        ok(Status == RPC_S_PROCNUM_OUT_OF_RANGE, "seclogon procedure 1 returned %ld\n", Status);
+    RpcBindingFree(&hBinding);
+}
+
 START_TEST(Elevation)
 {
     char **Argv;
     int Argc = winetest_get_mainargs(&Argv);
-    SECL_RESPONSE Response;
+    APPINFO_LAUNCH_RESPONSE Response;
     TOKEN_PRIVILEGES Enable;
     SID_IDENTIFIER_AUTHORITY WorldAuthority = { SECURITY_WORLD_SID_AUTHORITY };
     SID_IDENTIFIER_AUTHORITY NtAuthority = { SECURITY_NT_AUTHORITY };
@@ -548,11 +871,21 @@ START_TEST(Elevation)
         ExitProcess(RunChild(Argv[3], (HANDLE)(ULONG_PTR)strtoull(Argv[4], NULL, 16), Extra));
     }
 
+    TestSeclogonProcGone();
+    TestRegistration();
+
+    /* Demand-started: the children below may not start it themselves */
+    if (!StartAppInfo())
+    {
+        skip("The Application Information service cannot be started (%lu)\n", GetLastError());
+        return;
+    }
+
     /* Our own call: a non-limited caller is sent to the credentials path */
     dwError = CallBroker(L"cmd.exe /c exit 0", NULL, &Response);
     if (dwError == ERROR_SERVICE_NOT_ACTIVE)
     {
-        skip("The secondary logon service is not running\n");
+        skip("The Application Information service does not answer\n");
         return;
     }
     if (Response.hProcess != 0)

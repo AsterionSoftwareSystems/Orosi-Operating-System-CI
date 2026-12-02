@@ -8,8 +8,20 @@
 
 set(ICU_PAYLOAD_RELEASE "72.1-1")
 set(ICU_PAYLOAD_SHA256_arm64 "9d5d74e3f85066116953d168303d0577e2a218bfc48ed12b003fb9339906e8c8")
-# amd64 and i386: provisional, from a local build; no release asset is published yet.
-set(ICU_PAYLOAD_SHA256_amd64 "67ee365167f9394e41354221a7499ea2cc52a545b5d0c1250a96cc1c1403e275")
+# amd64: our own payload, built 2026-12-02 by sdk/tools/icu_payload.py from unicode-org's
+# icu4c-72_1-src.tgz, whose bytes were verified against the ICU project's published SHASUM512 before
+# the build. icu_payload.py now writes reproducible archives, so this hash survives a rebuild of the
+# same sources. It is OUR zip: a configure that reaches the published release asset instead gets a
+# hash mismatch and keeps the stub icu.dll, which is deliberate - the published amd64 asset is a
+# third-party build with no attestation and no checked correspondence to the source tarball. Pass
+# -DICU_PAYLOAD=<our zip> to catalog the full ICU until the payload is published on our own channel.
+set(ICU_PAYLOAD_SHA256_amd64 "bc0aced4f7bb25fcba106fb308fd346ea128ea99db4d945531769544164f1cbb")
+# A zip hash only says the archive is ours; pin the file that actually ships too. Checked after the
+# extract below, and it is the only check a -DICU_PAYLOAD zip gets. Empty means "do not check".
+set(ICU_PAYLOAD_DLL_SHA256_amd64 "189f21dc6bd69dd1cf8381347050ce3131935f7972695783673aa88a5b730fac")
+# i386: still the provisional hash of a local build nobody can reproduce, left alone on purpose.
+# Rebuild it the way amd64 was done when i386 is wanted; see the ICU payload report in the hive
+# (shared/libernt/lab/ICU-PAYLOAD-SHA.md).
 set(ICU_PAYLOAD_SHA256_i386 "bb2057ed660e78538afc28bb39904ec72ecf3279375840ff88f4751aacd5b2bc")
 set(ICU_PAYLOAD "" CACHE FILEPATH "Local ICU payload .zip used instead of downloading the release asset")
 
@@ -59,5 +71,15 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_payload_zip}"
 
 if(NOT EXISTS "${_payload_extract}/system32/icu.dll")
     message(FATAL_ERROR "The ICU payload lacks system32/icu.dll")
+endif()
+
+# The dll is what gets cataloged and installed, so verify it and not only its wrapper.
+set(_payload_dll_want "${ICU_PAYLOAD_DLL_SHA256_${ARCH}}")
+if(_payload_dll_want)
+    file(SHA256 "${_payload_extract}/system32/icu.dll" _payload_dll_hash)
+    if(NOT _payload_dll_hash STREQUAL _payload_dll_want)
+        message(FATAL_ERROR "The ICU payload icu.dll is not the pinned one "
+            "(SHA256 ${_payload_dll_hash}, expected ${_payload_dll_want})")
+    endif()
 endif()
 set_property(GLOBAL APPEND PROPERTY CI_SYSTEM_FILES "${_payload_extract}/system32/icu.dll")

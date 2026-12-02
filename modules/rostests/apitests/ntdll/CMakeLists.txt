@@ -70,6 +70,7 @@ list(APPEND SOURCE
     LdrEnumResources.c
     LdrFindResource_U.c
     LdrForwarderPath.c
+    LdrFindResourceEx_U.c
     LdrGetDllHandleByName.c
     LdrInitLoaderLock.c
     LdrLoadDll.c

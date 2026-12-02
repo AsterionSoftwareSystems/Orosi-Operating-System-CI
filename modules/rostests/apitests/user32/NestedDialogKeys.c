@@ -103,8 +103,47 @@ static void TestNested(DWORD InnerStyle, DWORD InnerExStyle, BOOL ClearControlPa
     DestroyWindow(hOuter);
 }
 
+/* A popup dialog owned by another dialog (a modal dialog of a property sheet) is not nested in
+ * it: Tab and Escape stay with the owned dialog, even with WS_EX_CONTROLPARENT. */
+static void TestOwnedPopup(void)
+{
+    HWND hOuter, hInner, hEdit1, hEdit2;
+
+    hOuter = CreateTemplateDialog(WS_POPUP | WS_CAPTION | WS_VISIBLE | WS_SYSMENU, 0, NULL, OuterProc);
+    ok(hOuter != NULL, "owned popup: outer dialog creation failed, error %lu\n", GetLastError());
+    if (!hOuter)
+        return;
+    hInner = CreateTemplateDialog(WS_POPUP | WS_CAPTION | WS_VISIBLE, WS_EX_CONTROLPARENT, hOuter, InnerProc);
+    ok(hInner != NULL, "owned popup: inner dialog creation failed, error %lu\n", GetLastError());
+    if (!hInner)
+    {
+        DestroyWindow(hOuter);
+        return;
+    }
+    ok(GetWindow(hInner, GW_OWNER) == hOuter, "owned popup: owner %p, expected %p\n",
+       GetWindow(hInner, GW_OWNER), hOuter);
+    hEdit1 = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER,
+                             10, 10, 150, 20, hInner, (HMENU)1301, NULL, NULL);
+    hEdit2 = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER,
+                             10, 40, 150, 20, hInner, (HMENU)1302, NULL, NULL);
+    SetForegroundWindow(hInner);
+
+    SetFocus(hEdit1);
+    ok_int(SendDlgKey(hInner, WM_KEYDOWN, VK_TAB), TRUE);
+    ok(GetFocus() == hEdit2, "owned popup: tab moved the focus to %p, expected %p\n", GetFocus(), hEdit2);
+
+    g_LastCommand = g_InnerCommand = 0;
+    ok_int(SendDlgKey(hInner, WM_KEYDOWN, VK_ESCAPE), TRUE);
+    ok(g_LastCommand == 0, "owned popup: escape sent 0x%Ix to the owner\n", g_LastCommand);
+    ok(g_InnerCommand == IDCANCEL, "owned popup: escape sent 0x%Ix to the owned dialog\n", g_InnerCommand);
+
+    DestroyWindow(hInner);
+    DestroyWindow(hOuter);
+}
+
 START_TEST(NestedDialogKeys)
 {
+    TestOwnedPopup();
     TestNested(WS_CHILD | WS_VISIBLE | DS_CONTROL, WS_EX_CONTROLPARENT, FALSE, TRUE, "control+controlparent");
     TestNested(WS_CHILD | WS_VISIBLE | DS_CONTROL, 0, FALSE, TRUE, "control");
     TestNested(WS_CHILD | WS_VISIBLE | DS_CONTROL, 0, TRUE, FALSE, "control without controlparent");

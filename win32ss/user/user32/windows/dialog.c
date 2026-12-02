@@ -548,7 +548,9 @@ static HWND DIALOG_FindMsgDestination( HWND hwndDlg )
 #ifndef WOW64_I386_RUNTIME
         PWND pWnd;
 #endif
-        HWND hParent = GetParent(hwndDlg);
+        /* Only a child is nested in its parent dialog. GetParent returns the owner of a popup,
+         * and a modal dialog owned by a dialog (a property sheet) would lose its own keys. */
+        HWND hParent = GetAncestor(hwndDlg, GA_PARENT);
         if (!hParent) break;
 // ReactOS
         if (!IsWindow(hParent)) break;

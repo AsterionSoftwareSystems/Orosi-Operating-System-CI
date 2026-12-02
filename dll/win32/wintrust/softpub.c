@@ -1354,25 +1354,27 @@ static BOOL SOFTPUB_ImprintMatches(const CRYPT_DER_BLOB *imprint, const CRYPT_DA
 static DWORD SOFTPUB_CheckTimeStampInfo(HCRYPTMSG msg, const CRYPT_DATA_BLOB *signature, FILETIME *time)
 {
     CRYPT_SEQUENCE_OF_ANY *info = NULL;
-    CRYPT_DATA_BLOB *octets = NULL;
     BYTE *content = NULL;
     DWORD size = 0, err = TRUST_E_TIME_STAMP;
 
     if (CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, NULL, &size) && (content = malloc(size)) &&
      CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, content, &size))
     {
-        if ((octets = SOFTPUB_DecodeLocal(X509_OCTET_STRING, content, size)))
-            info = SOFTPUB_DecodeLocal(X509_SEQUENCE_OF_ANY, octets->pbData, octets->cbData);
-        else
-            info = SOFTPUB_DecodeLocal(X509_SEQUENCE_OF_ANY, content, size);
+        /* The eContent octets hold the TSTInfo SEQUENCE itself. Windows 11
+           rejects a TSTInfo nested in a second OCTET STRING with the
+           decoder's error instead of unwrapping it. */
+        if (!(info = SOFTPUB_DecodeLocal(X509_SEQUENCE_OF_ANY, content, size)))
+            err = GetLastError();
     }
-    size = sizeof(*time);
-    /* FIXME: the Windows 11 error for a timestamp whose imprint does not match the signature is unmeasured */
-    if (info && info->cValue > 4 && CryptDecodeObjectEx(X509_ASN_ENCODING, X509_CHOICE_OF_TIME,
-     info->rgValue[4].pbData, info->rgValue[4].cbData, 0, NULL, time, &size))
-        err = SOFTPUB_ImprintMatches(&info->rgValue[2], signature) ? ERROR_SUCCESS : TRUST_E_BAD_DIGEST;
+    if (info)
+    {
+        size = sizeof(*time);
+        /* FIXME: the Windows 11 error for a timestamp whose imprint does not match the signature is unmeasured */
+        if (info->cValue > 4 && CryptDecodeObjectEx(X509_ASN_ENCODING, X509_CHOICE_OF_TIME,
+         info->rgValue[4].pbData, info->rgValue[4].cbData, 0, NULL, time, &size))
+            err = SOFTPUB_ImprintMatches(&info->rgValue[2], signature) ? ERROR_SUCCESS : TRUST_E_BAD_DIGEST;
+    }
     LocalFree(info);
-    LocalFree(octets);
     free(content);
     return err;
 }
@@ -1436,7 +1438,7 @@ static DWORD SOFTPUB_VerifyTimeStampToken(CRYPT_PROVIDER_DATA *data, DWORD signe
     if (counter->dwError)
     {
         data->padwTrustStepErrors[TRUSTERROR_STEP_MSG_COUNTERSIGINFO] = counter->dwError;
-        err = TRUST_E_COUNTER_SIGNER;
+        err = counter->dwError;
     }
     else if (SOFTPUB_IsTimeStampCert(cert))
     {

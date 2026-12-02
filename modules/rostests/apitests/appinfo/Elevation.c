@@ -2072,8 +2072,9 @@ START_TEST(Elevation)
     TOKEN_PRIVILEGES Enable;
     SID_IDENTIFIER_AUTHORITY WorldAuthority = { SECURITY_WORLD_SID_AUTHORITY };
     SID_IDENTIFIER_AUTHORITY NtAuthority = { SECURITY_NT_AUTHORITY };
-    SID_AND_ATTRIBUTES Restricting[4] = { { NULL, 0 }, { NULL, 0 }, { NULL, 0 }, { NULL, 0 } };
+    SID_AND_ATTRIBUTES Restricting[6] = { { NULL, 0 } };
     PSID InteractiveSid = NULL;
+    PSID UsersSid = NULL;
     BYTE UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE], GroupBuffer[4096];
     DWORD RestrictingCount = 0, Length, i;
     HANDLE Process = NULL, Low = NULL, Restricted = NULL;
@@ -2137,8 +2138,8 @@ START_TEST(Elevation)
     }
     else
         skip("Cannot build a Low token: %lu\n", GetLastError());
-    /* A restricted token has restricting SIDs; WRITE_RESTRICTED alone is not one. The user,
-     * the logon SID and Everyone stay so the restricted child can still start at all. */
+    /* A restricted token has restricting SIDs; WRITE_RESTRICTED alone is not one. Users is among
+     * them because System32 component files grant BU, not Everyone or Interactive, as on Win11. */
     if (GetTokenInformation(Process, TokenUser, UserBuffer, sizeof(UserBuffer), &Length))
         Restricting[RestrictingCount++].Sid = ((PTOKEN_USER)UserBuffer)->User.Sid;
     if (GetTokenInformation(Process, TokenGroups, GroupBuffer, sizeof(GroupBuffer), &Length))
@@ -2146,12 +2147,14 @@ START_TEST(Elevation)
         PTOKEN_GROUPS Groups = (PTOKEN_GROUPS)GroupBuffer;
         for (i = 0; i < Groups->GroupCount; i++)
         {
-            if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID)
+            if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID && RestrictingCount < 3)
                 Restricting[RestrictingCount++].Sid = Groups->Groups[i].Sid;
         }
     }
     if (AllocateAndInitializeSid(&NtAuthority, 1, SECURITY_INTERACTIVE_RID, 0, 0, 0, 0, 0, 0, 0, &InteractiveSid))
         Restricting[RestrictingCount++].Sid = InteractiveSid;
+    if (AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_USERS, 0, 0, 0, 0, 0, 0, &UsersSid))
+        Restricting[RestrictingCount++].Sid = UsersSid;
     if (AllocateAndInitializeSid(&WorldAuthority, 1, SECURITY_WORLD_RID, 0, 0, 0, 0, 0, 0, 0, &Restricting[RestrictingCount].Sid))
     {
         RestrictingCount++;
@@ -2165,6 +2168,8 @@ START_TEST(Elevation)
     }
     if (InteractiveSid)
         FreeSid(InteractiveSid);
+    if (UsersSid)
+        FreeSid(UsersSid);
 
     /* The elevated start itself needs SeTcbPrivilege and a local user */
     Enable.PrivilegeCount = 1;

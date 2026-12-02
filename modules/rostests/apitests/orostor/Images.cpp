@@ -183,6 +183,13 @@ static void TestHandles(void)
         /* the live bitmap of C: has to fit the engine's map (read-only, no lock); the free count is sampled
            on both sides of the read and only a quiet bracket is judged, so other writers cannot fail it */
         DWORD spc = 0, bps = 0, fcBefore = 0, fcAfter = 0, tc = 0;
+        /* NTFS keeps TotalReserved clusters out of GetDiskFreeSpaceW's caller-available free
+           yet leaves them clear in the bitmap, so the lower bound subtracts them too */
+        ULONGLONG reserved = 0;
+        NTFS_VOLUME_DATA_BUFFER vd;
+        DWORD vdGot = 0;
+        if (DeviceIoControl(vol, FSCTL_GET_NTFS_VOLUME_DATA, NULL, 0, &vd, sizeof(vd), &vdGot, NULL))
+            reserved = (ULONGLONG)vd.TotalReserved.QuadPart;
         HRESULT hr = E_FAIL;
         UsedMap m;
         ULONGLONG bytes = 0;
@@ -199,14 +206,18 @@ static void TestHandles(void)
             quiet = fcBefore == fcAfter;
         }
         if (spc && bps)
-            trace("C: bitmap: 0x%lx, %I64u of %I64u MiB used (free clusters say %I64u MiB free before, %I64u after)\n", hr,
-                  m.UsedBytes() / MiB, bytes / MiB, (ULONGLONG)fcBefore * spc * bps / MiB, (ULONGLONG)fcAfter * spc * bps / MiB);
+            trace("C: bitmap: 0x%lx, %I64u of %I64u MiB used (free %I64u MiB before, %I64u after, reserved %I64u MiB)\n", hr,
+                  m.UsedBytes() / MiB, bytes / MiB, (ULONGLONG)fcBefore * spc * bps / MiB, (ULONGLONG)fcAfter * spc * bps / MiB,
+                  reserved * spc * bps / MiB);
         if (SUCCEEDED(hr) && !quiet)
             skip("C: free space moved during every bitmap read\n");
         else if (SUCCEEDED(hr))
-            ok(m.UsedBytes() <= bytes && m.UsedBytes() >= bytes - (ULONGLONG)fcAfter * spc * bps,
-               "bitmap usage %I64u outside [%I64u, %I64u] (free clusters %lu of %lu)\n",
-               m.UsedBytes(), bytes - (ULONGLONG)fcAfter * spc * bps, bytes, fcAfter, tc);
+        {
+            ULONGLONG floor = bytes - (ULONGLONG)(fcAfter + reserved) * spc * bps;
+            ok(m.UsedBytes() <= bytes && m.UsedBytes() >= floor,
+               "bitmap usage %I64u outside [%I64u, %I64u] (free %lu reserved %I64u of %lu)\n",
+               m.UsedBytes(), floor, bytes, fcAfter, reserved, tc);
+        }
         CloseHandle(vol);
     }
     else

@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Shared print path: a print-preview frame (ribbon + page canvas)
  *              and thin wrappers over the system print / page-setup dialogs,
  *              built once so WordPad, Paint and future apps share it.

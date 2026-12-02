@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Shared print path: preview frame + print/page-setup dialog wrappers.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PROVENANCE:  sdk/lib/leewayui/LEEWAYUI-PROVENANCE.md

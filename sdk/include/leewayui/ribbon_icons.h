@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI
- * LICENSE:     LGPL-2.1-or-later
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Aureline ribbon icon ids (G10). Stable ids an app stores in
  *              LeewayUICommand.icon_id; the stock resolver maps each to its
  *              Aureline master at 16/32 px + a mono variant.

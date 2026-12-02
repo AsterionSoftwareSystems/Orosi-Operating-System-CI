@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI  -  print-preview frame demo
- * LICENSE:     LGPL-2.1-or-later
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
  * Exercises the shared print-preview frame with a dummy multi-page document.

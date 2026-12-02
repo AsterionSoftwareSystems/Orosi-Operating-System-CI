@@ -60,7 +60,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): APP-INVENTORY.md, RIBBON-CONTROLS-DESIGN.md, Windows Ribbon Framework (public docs), in-tree examples (comctl32 v6, uxtheme, ATL patterns, mspaint/wordpad UI concepts). No Microsoft code, assets, or control templates copied.
 - Third-party code added: none (clean-room, original implementation)
 - Artwork: placeholder glyphs drawn in code (Aureline art deferred to F1/F2)
-- Licence: LGPL-2.1-or-later
+- Licence: LGPL-3.0-or-later
 - IP clearance: proof-of-work prototype; distribution clearance NOT assumed (design §8).
 
 ---

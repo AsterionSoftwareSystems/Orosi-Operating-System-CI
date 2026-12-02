@@ -109,6 +109,38 @@ SplitServerCommand(
     return SUCCEEDED(StringCchCopyW(Arguments, ArgChars, Rest));
 }
 
+/* LocalizedString as SHLoadIndirectString reads it: "@file,-id" loads the string resource, plain
+ * text is used as it is. RegLoadMUIStringW takes only the indirect form, and without a byte
+ * count it needs REG_MUI_STRING_TRUNCATE. */
+static
+BOOL
+ReadDisplayName(
+    _In_ HKEY hClass,
+    _Out_writes_(Chars) PWSTR Name,
+    _In_ DWORD Chars)
+{
+    WCHAR Raw[MAX_PATH + 64];
+    DWORD Size = sizeof(Raw) - sizeof(WCHAR);
+
+    ZeroMemory(Raw, sizeof(Raw));
+    Name[0] = UNICODE_NULL;
+    if (RegGetValueW(hClass, NULL, L"LocalizedString", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, NULL, Raw, &Size) !=
+        ERROR_SUCCESS)
+    {
+        return FALSE;
+    }
+    if (Raw[0] != L'@')
+        return SUCCEEDED(StringCchCopyW(Name, Chars, Raw)) && Name[0] != UNICODE_NULL;
+    if (RegLoadMUIStringW(hClass, L"LocalizedString", Name, (Chars - 1) * sizeof(WCHAR), NULL,
+                          REG_MUI_STRING_TRUNCATE, NULL) != ERROR_SUCCESS)
+    {
+        Name[0] = UNICODE_NULL;
+        return FALSE;
+    }
+    Name[Chars - 1] = UNICODE_NULL;
+    return Name[0] != UNICODE_NULL && Name[0] != L'@';
+}
+
 /* Resolves the class from HKLM only (never HKCR or the caller's hive), in the view the request
  * names. Every refusal uses the code Windows 11 returns for the same registration. */
 HRESULT
@@ -140,12 +172,8 @@ ResolveElevatedClass(
     }
 
     hr = CO_E_MISSING_DISPLAYNAME_;
-    if (RegLoadMUIStringW(hClass, L"LocalizedString", Class->DisplayName, sizeof(Class->DisplayName) - sizeof(WCHAR),
-                          NULL, 0, NULL) != ERROR_SUCCESS ||
-        Class->DisplayName[0] == UNICODE_NULL)
-    {
+    if (!ReadDisplayName(hClass, Class->DisplayName, _countof(Class->DisplayName)))
         goto done;
-    }
     /* consent takes the name as one quoted argument */
     for (Size = 0; Class->DisplayName[Size] != UNICODE_NULL; Size++)
     {

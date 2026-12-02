@@ -139,8 +139,9 @@ static void test_bind(void)
     if (!mk)
         return;
     CreateBindCtx(0, &bc);
+    /* the error comes from the class's own factory (the category manager says CLASS_E_CLASSNOTAVAILABLE) */
     hr = IMoniker_BindToObject(mk, bc, NULL, &IID_IClassFactory, (void **)&factory);
-    ok(hr == E_NOINTERFACE, "an instance is not a class factory: 0x%08lx\n", hr);
+    ok(FAILED(hr) && !factory, "an instance is not a class factory: 0x%08lx, %p\n", hr, factory);
     if (factory)
         IClassFactory_Release(factory);
     IBindCtx_Release(bc);

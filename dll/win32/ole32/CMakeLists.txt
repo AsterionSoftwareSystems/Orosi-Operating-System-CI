@@ -14,6 +14,7 @@ spec2def(ole32.dll ole32.spec ADD_IMPORTLIB NO_PRIVATE_WARNINGS)
 generate_idl_iids(dcom.idl)
 add_idl_headers(ole32idl dcom.idl irot.idl)
 add_rpc_files(client irot.idl)
+add_rpc_files(client ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/appinfo.idl)
 
 add_rpcproxy_files(
     dcom.idl
@@ -59,6 +60,7 @@ if(MSVC AND (ARCH STREQUAL "i386"))
 endif()
 
 list(APPEND PCH_SKIP_SOURCE
+    elevactivate.c
     guid.c
     ${CMAKE_CURRENT_BINARY_DIR}/dcom_p.c
     ${CMAKE_CURRENT_BINARY_DIR}/ole32_objidl_p.c
@@ -74,6 +76,7 @@ add_library(ole32 MODULE
     ole32res.rc
     ${CMAKE_CURRENT_BINARY_DIR}/dcom_i.c
     ${CMAKE_CURRENT_BINARY_DIR}/irot_c.c
+    ${CMAKE_CURRENT_BINARY_DIR}/appinfo_c.c
     ${CMAKE_CURRENT_BINARY_DIR}/ole32.def)
 
 if(MSVC)

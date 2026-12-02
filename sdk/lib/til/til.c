@@ -15,6 +15,7 @@
 #include <windef.h>
 #include <winbase.h>
 #include <winreg.h>
+#include <winver.h>
 #include <aclapi.h>
 #include <sddl.h>
 #include <bcrypt.h>
@@ -610,6 +611,56 @@ done:
     return dwError;
 }
 
+static
+BOOL
+IsClsidName(
+    _In_opt_ PCWSTR Clsid);
+
+/* A renamed copy or link keeps the names its version resource was built with */
+static
+BOOL
+IsDeniedByVersionNames(
+    _In_ PCWSTR Path)
+{
+    static const PCWSTR Fields[] = { L"OriginalFilename", L"InternalName" };
+    struct { WORD Language, CodePage; } *Translation;
+    WCHAR Query[64], Name[MAX_PATH];
+    PWSTR Value;
+    PVOID Data;
+    DWORD Size, Ignored;
+    UINT Length, Count, i, j;
+    BOOL Denied = FALSE;
+
+    Size = GetFileVersionInfoSizeW(Path, &Ignored);
+    if (Size == 0)
+        return FALSE;
+    Data = HeapAlloc(GetProcessHeap(), 0, Size);
+    if (Data == NULL)
+        return TRUE;                                     /* fail closed */
+    if (GetFileVersionInfoW(Path, 0, Size, Data) &&
+        VerQueryValueW(Data, L"\\VarFileInfo\\Translation", (LPVOID *)&Translation, &Count))
+    {
+        Count /= sizeof(*Translation);
+        for (i = 0; i < Count && !Denied; i++)
+        {
+            for (j = 0; j < _countof(Fields) && !Denied; j++)
+            {
+                StringCchPrintfW(Query, _countof(Query), L"\\StringFileInfo\\%04x%04x\\%ls",
+                                 Translation[i].Language, Translation[i].CodePage, Fields[j]);
+                if (!VerQueryValueW(Data, Query, (LPVOID *)&Value, &Length) || Length == 0 || Value[0] == UNICODE_NULL)
+                    continue;
+                /* InternalName often has no extension */
+                StringCchCopyW(Name, _countof(Name), Value);
+                if (wcschr(Name, L'.') == NULL)
+                    StringCchCatW(Name, _countof(Name), L".exe");
+                Denied = TilIsDeniedAutoElevateImage(Name);
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Data);
+    return Denied;
+}
+
 /* The servicing path records an installed file: only SYSTEM can, and only for a file whose
  * path has no reparse point or alias and whose content matches what servicing expects. */
 DWORD
@@ -646,9 +697,17 @@ TilWriteEntry(
     }
     if (Entry->Clsids != NULL && Entry->Clsids[0] != UNICODE_NULL)
     {
+        PCWSTR Item;
+
         ClsidBytes = MultiStringBytes(Entry->Clsids);
         if (ClsidBytes > 1024 * sizeof(WCHAR) - 2 * sizeof(WCHAR))
             return ERROR_INVALID_PARAMETER;
+        /* Only the braced form, so the denylist compare sees every class as it is written */
+        for (Item = Entry->Clsids; *Item != UNICODE_NULL; Item += wcslen(Item) + 1)
+        {
+            if (!IsClsidName(Item))
+                return ERROR_INVALID_PARAMETER;
+        }
     }
     /* Refused whatever the signature: elevated, these run what the caller hands them */
     if (((Entry->Roles & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) &&
@@ -668,6 +727,8 @@ TilWriteEntry(
     Compared = (Length >= 4 && wcsncmp(Final, L"\\\\?\\", 4) == 0) ? Final + 4 : Final;
     if (Length == 0 || Length >= _countof(Final) || _wcsicmp(Compared, Expanded) != 0)
         dwError = ERROR_BAD_PATHNAME;
+    else if ((Entry->Roles & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) && IsDeniedByVersionNames(Expanded))
+        dwError = ERROR_ACCESS_DENIED;
     else
         dwError = TilHashFile(hFile, Hash);
     CloseHandle(hFile);

@@ -62,6 +62,7 @@ typedef struct _CONSENT_CREDENTIAL_RECORD
 #define CONSENT_VERDICT_NOT_ADMIN   2
 #define CONSENT_VERDICT_REFUSED     3
 #define CONSENT_VERDICT_RESTRICTED  4
+#define CONSENT_VERDICT_LOCKED      5
 
 typedef struct _CONSENT_ARGS
 {
@@ -513,6 +514,10 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                                 break;
                             case CONSENT_VERDICT_RESTRICTED:
                                 SetDlgItemTextW(hwnd, IDC_STATUS, L"Account restrictions are preventing this user from signing in.");
+                                SetFocus(GetDlgItem(hwnd, IDC_PASSWORD));
+                                break;
+                            case CONSENT_VERDICT_LOCKED:
+                                SetDlgItemTextW(hwnd, IDC_STATUS, L"The referenced account is currently locked out and may not be logged on to.");
                                 SetFocus(GetDlgItem(hwnd, IDC_PASSWORD));
                                 break;
                             default:

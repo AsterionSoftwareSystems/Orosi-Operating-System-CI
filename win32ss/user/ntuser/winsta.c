@@ -353,7 +353,8 @@ IntWinStaOkToClose(
     PWIN32_OKAYTOCLOSEMETHOD_PARAMETERS OkToCloseParameters = Parameters;
     PPROCESSINFO ppi;
 
-    ppi = PsGetCurrentProcessWin32Process();
+    /* Judge the process that owns the handle, not the session we are attached to */
+    ppi = OkToCloseParameters->Process ? PsGetProcessWin32Process(OkToCloseParameters->Process) : NULL;
 
     if (ppi && (OkToCloseParameters->Handle == ppi->hwinsta))
     {

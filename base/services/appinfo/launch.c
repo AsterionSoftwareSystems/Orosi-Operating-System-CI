@@ -442,6 +442,7 @@ OpenElevationImage(
     _In_ DWORD FinalPathChars)
 {
     WCHAR Candidate[MAX_PATH], Found[MAX_PATH], Drive[3] = L"?:", Target[MAX_PATH];
+    WCHAR SearchList[4 * MAX_PATH + 16];
     HANDLE hFile = INVALID_HANDLE_VALUE;
     DWORD dwError = ERROR_SUCCESS, Length;
     PCWSTR Source, End;
@@ -481,10 +482,35 @@ OpenElevationImage(
         return ERROR_INVALID_PARAMETER;
     }
 
+    /* As CreateProcess searches a bare name: the caller's directory, then System32, System and
+     * Windows. Not the caller's PATH, which the caller sets for a process that runs elevated. */
+    SearchList[0] = UNICODE_NULL;
+    if (CurrentDirectory != NULL && CurrentDirectory[0] != UNICODE_NULL &&
+        (FAILED(StringCchCopyW(SearchList, _countof(SearchList), CurrentDirectory)) ||
+         FAILED(StringCchCatW(SearchList, _countof(SearchList), L";"))))
+    {
+        return ERROR_FILENAME_EXCED_RANGE;
+    }
+    Length = GetSystemDirectoryW(Found, _countof(Found));
+    if (Length == 0 || Length >= _countof(Found) ||
+        FAILED(StringCchCatW(SearchList, _countof(SearchList), Found)))
+    {
+        return ERROR_BAD_PATHNAME;
+    }
+    Length = GetWindowsDirectoryW(Found, _countof(Found));
+    if (Length == 0 || Length >= _countof(Found) ||
+        FAILED(StringCchCatW(SearchList, _countof(SearchList), L";")) ||
+        FAILED(StringCchCatW(SearchList, _countof(SearchList), Found)) ||
+        FAILED(StringCchCatW(SearchList, _countof(SearchList), L"\\System;")) ||
+        FAILED(StringCchCatW(SearchList, _countof(SearchList), Found)))
+    {
+        return ERROR_BAD_PATHNAME;
+    }
+
     if (RpcImpersonateClient(hBinding) != RPC_S_OK)
         return ERROR_ACCESS_DENIED;
 
-    if (!SearchPathW(CurrentDirectory, Candidate, L".exe", _countof(Found), Found, NULL))
+    if (!SearchPathW(SearchList, Candidate, L".exe", _countof(Found), Found, NULL))
     {
         dwError = GetLastError();
     }

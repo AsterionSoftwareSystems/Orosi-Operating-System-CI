@@ -311,6 +311,18 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         return dwError;
     }
 
+    if (!strcmp(Mode, "nls"))
+    {
+        /* Code page 850 is mapped on demand through NtGetNlsSectionPtr; 0x82 is U+00E9 there */
+        WCHAR Wide[4] = { 0 };
+
+        if (MultiByteToWideChar(850, 0, "\x82", 1, Wide, _countof(Wide)) != 1 || Wide[0] != 0x00E9)
+            return ELEV_CHILD_UNEXPECTED | 1;
+        if (CompareStringW(LOCALE_INVARIANT, 0, L"a", 1, L"B", 1) != CSTR_LESS_THAN)
+            return ELEV_CHILD_UNEXPECTED | 2;
+        return 0;
+    }
+
     if (!strcmp(Mode, "callapp"))
     {
         StringCchPrintfW(Cmd, _countof(Cmd), L"\"%ls\" /c exit 0", Extra);
@@ -2134,6 +2146,9 @@ START_TEST(Elevation)
         ok(Ret && (ExitCode == ERROR_ACCESS_DENIED || ExitCode == ELEV_CHILD_PIPE_DENIED),
            "Low caller: ret %d, error %lu\n", Ret, ExitCode);
         trace("Low caller refused %s\n", ExitCode == ELEV_CHILD_PIPE_DENIED ? "at the pipe" : "by the broker");
+        /* The NLS tables come from the kernel, whatever the caller's token may open */
+        Ret = StartChild(Low, "nls", NULL, &ExitCode);
+        ok(Ret && ExitCode == 0, "NLS under a Low token: ret %d, code %lx\n", Ret, ExitCode);
         CloseHandle(Low);
     }
     else
@@ -2162,6 +2177,8 @@ START_TEST(Elevation)
         {
             Ret = StartChild(Restricted, "call", NULL, &ExitCode);
             ok(Ret && ExitCode == ERROR_ACCESS_DENIED, "Restricted caller: ret %d, error %lu\n", Ret, ExitCode);
+            Ret = StartChild(Restricted, "nls", NULL, &ExitCode);
+            ok(Ret && ExitCode == 0, "NLS under a restricted token: ret %d, code %lx\n", Ret, ExitCode);
             CloseHandle(Restricted);
         }
         FreeSid(Restricting[RestrictingCount - 1].Sid);

@@ -1053,13 +1053,13 @@ typedef struct _TIMESTAMP_CASE
 
 static
 DWORD
-BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BYTE *Info)
+BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BOOL DoubleWrap, BYTE *Info)
 {
     static const BYTE Head[] = { 0x02, 0x01, 0x01, 0x06, 0x03, 0x2a, 0x03, 0x04, 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09,
                                  0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
     static const BYTE Serial[] = { 0x02, 0x01, 0x2a, 0x18, 0x11 };
     CMSG_SIGNER_INFO *Signer = NULL;
-    DWORD Size = 0, HashSize = 32, Length = 2;
+    DWORD Size = 0, HashSize = 32, Length = DoubleWrap ? 4 : 2;
     SYSTEMTIME Time;
     char Text[24];
 
@@ -1088,14 +1088,26 @@ BuildTimeStampInfo(HCRYPTMSG Msg, const FILETIME *GenTime, BOOL Tamper, BYTE *In
             Time.wSecond);
     memcpy(Info + Length, Text, 17);
     Length += 17;
-    Info[0] = 0x30;
-    Info[1] = (BYTE)(Length - 2);
+    if (DoubleWrap)
+    {
+        /* The non-conformant shape: the TSTInfo inside a second OCTET STRING */
+        Info[0] = 0x04;
+        Info[1] = (BYTE)(Length - 2);
+        Info[2] = 0x30;
+        Info[3] = (BYTE)(Length - 4);
+    }
+    else
+    {
+        Info[0] = 0x30;
+        Info[1] = (BYTE)(Length - 2);
+    }
     return Length;
 }
 
 static
 BOOL
-AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *GenTime, BOOL Tamper)
+AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *GenTime, BOOL Tamper,
+                  BOOL DoubleWrap)
 {
     BYTE Info[128], TimeData[32], *Token = NULL, *Encoded = NULL;
     CRYPT_ATTR_BLOB TimeBlob = { sizeof(TimeData), TimeData }, TokenBlob;
@@ -1109,7 +1121,7 @@ AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *Gen
     DWORD InfoSize, TokenSize = 0, EncodedSize = 0;
     BOOL Ret = FALSE;
 
-    InfoSize = BuildTimeStampInfo(Msg, GenTime, Tamper, Info);
+    InfoSize = BuildTimeStampInfo(Msg, GenTime, Tamper, DoubleWrap, Info);
     if (!InfoSize || !CryptEncodeObject(X509_ASN_ENCODING, PKCS_UTC_TIME, GenTime, TimeData, &TimeBlob.cbData))
         return FALSE;
     ZeroMemory(&Signer, sizeof(Signer));
@@ -1159,7 +1171,7 @@ AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *Gen
 static
 BOOL
 CreateTimestampedImage(PCCERT_CONTEXT Countersigner, const FILETIME *SigningTime, BOOL Tamper, BOOL OmitCert,
-                       BOOL Token)
+                       BOOL Token, BOOL DoubleWrap)
 {
     BYTE TimeData[32], *Encoded = NULL, *Signed = NULL, *Final = NULL;
     CRYPT_ATTR_BLOB TimeBlob = { sizeof(TimeData), TimeData };
@@ -1205,7 +1217,7 @@ CreateTimestampedImage(PCCERT_CONTEXT Countersigner, const FILETIME *SigningTime
         SignContent(SPC_INDIRECT_DATA_OBJID, Encoded, EncodedSize, OmitCert ? NULL : Countersigner, &Signed, &SignedSize) &&
         (Msg = CryptMsgOpenToDecode(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0, 0, 0, NULL, NULL)) &&
         CryptMsgUpdate(Msg, Signed, SignedSize, TRUE) &&
-        (Token ? AddTimeStampToken(Msg, Countersigner, SigningTime, Tamper) : CryptMsgCountersign(Msg, 0, 1, &Countersign)) &&
+        (Token ? AddTimeStampToken(Msg, Countersigner, SigningTime, Tamper, DoubleWrap) : CryptMsgCountersign(Msg, 0, 1, &Countersign)) &&
         CryptMsgGetParam(Msg, CMSG_ENCODED_MESSAGE, 0, NULL, &FinalSize) &&
         (Final = HeapAlloc(GetProcessHeap(), 0, FinalSize)) &&
         CryptMsgGetParam(Msg, CMSG_ENCODED_MESSAGE, 0, Final, &FinalSize))
@@ -1268,7 +1280,7 @@ TestTimestamp(VOID)
 
         winetest_push_context("case %lu", i);
         DeleteFileW(ImagePath);
-        ok(CreateTimestampedImage(*Cases[i].Countersigner, &SigningTime, Cases[i].Tamper, Cases[i].OmitCert, FALSE),
+        ok(CreateTimestampedImage(*Cases[i].Countersigner, &SigningTime, Cases[i].Tamper, Cases[i].OmitCert, FALSE, FALSE),
            "Cannot create the image (0x%lx)\n", GetLastError());
         File.pcwszFilePath = ImagePath;
         Data.dwUIChoice = WTD_UI_NONE;
@@ -1340,12 +1352,19 @@ TestTimeStampToken(VOID)
         LONG Result;
         BOOL GenTimeUsed;
         DWORD SignerType;
+        DWORD CounterSigners;
+        BOOL DoubleWrap;
     } Cases[] =
     {
-        { &Leaf, FALSE, FALSE, CERT_E_EXPIRED, FALSE, 0 },
-        { &Tsa, TRUE, FALSE, ERROR_SUCCESS, TRUE, SGNR_TYPE_TIMESTAMP },
-        { &Tsa, TRUE, TRUE, (LONG)0xdeadbeef, FALSE, 0 },
-        { &CodeSigner, TRUE, FALSE, CERT_E_EXPIRED, FALSE, 0 },
+        { &Leaf, FALSE, FALSE, CERT_E_EXPIRED, FALSE, 0, 1, FALSE },
+        { &Tsa, TRUE, FALSE, ERROR_SUCCESS, TRUE, SGNR_TYPE_TIMESTAMP, 1, FALSE },
+        { &Tsa, TRUE, TRUE, (LONG)0xdeadbeef, FALSE, 0, 0, FALSE },
+        { &CodeSigner, TRUE, FALSE, CERT_E_EXPIRED, FALSE, 0, 0, FALSE },
+        /* A TSTInfo inside a second OCTET STRING is not an RFC 3161 timestamp:
+           Win11 rejects the token at parse and counts no countersigner. Orosi
+           accepts the double wrap (PARITY-BACKLOG), so this case fails there
+           until the product row lands. */
+        { &Tsa, TRUE, FALSE, (LONG)0x8009310b, FALSE, 0, 0, TRUE },
     };
     GUID Generic = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     CRYPT_PROVIDER_DATA *ProvData;
@@ -1373,7 +1392,8 @@ TestTimeStampToken(VOID)
         winetest_push_context("case %lu", i);
         DeleteFileW(ImagePath);
         SigningCert = ExpiredSigner;
-        ok(CreateTimestampedImage(*Cases[i].Countersigner, &GenTime, Cases[i].Tamper, Cases[i].Token, Cases[i].Token),
+        ok(CreateTimestampedImage(*Cases[i].Countersigner, &GenTime, Cases[i].Tamper, Cases[i].Token, Cases[i].Token,
+                              Cases[i].DoubleWrap),
            "Cannot create the image (0x%lx)\n", GetLastError());
         SigningCert = NULL;
         File.pcwszFilePath = ImagePath;
@@ -1395,7 +1415,7 @@ TestTimeStampToken(VOID)
             ok((CompareFileTime(&Signer->sftVerifyAsOf, &Expected) == 0) == Cases[i].GenTimeUsed,
                "signer verified as of %08lx%08lx\n", Signer->sftVerifyAsOf.dwHighDateTime,
                Signer->sftVerifyAsOf.dwLowDateTime);
-            ok_long(Signer->csCounterSigners, 1);
+            ok_long(Signer->csCounterSigners, Cases[i].CounterSigners);
             if (Signer->csCounterSigners)
                 ok_hex(Signer->pasCounterSigners[0].dwSignerType, Cases[i].SignerType);
         }
@@ -1492,7 +1512,7 @@ TestRevocation(VOID)
 
     /* The test certificates have no CRL distribution point, so a checked certificate is of unknown status */
     DeleteFileW(ImagePath);
-    ok(CreateTimestampedImage(Tsa, &SigningTime, FALSE, FALSE, FALSE), "Cannot create the image (0x%lx)\n", GetLastError());
+    ok(CreateTimestampedImage(Tsa, &SigningTime, FALSE, FALSE, FALSE, FALSE), "Cannot create the image (0x%lx)\n", GetLastError());
     CheckRevocation(WTD_REVOKE_NONE, 0, CERT_TRUST_REVOCATION_STATUS_UNKNOWN, 0, __LINE__);
     CheckRevocation(WTD_REVOKE_NONE, WTD_REVOCATION_CHECK_NONE, 0, 0, __LINE__);
     CheckRevocation(WTD_REVOKE_NONE, WTD_REVOCATION_CHECK_END_CERT, CERT_TRUST_REVOCATION_STATUS_UNKNOWN,
@@ -1522,14 +1542,14 @@ TestRevocation(VOID)
 
     /* Only timestamp countersigners skip revocation checking by default */
     DeleteFileW(ImagePath);
-    ok(CreateTimestampedImage(CodeSigner, &SigningTime, FALSE, FALSE, FALSE), "Cannot create the image (0x%lx)\n", GetLastError());
+    ok(CreateTimestampedImage(CodeSigner, &SigningTime, FALSE, FALSE, FALSE, FALSE), "Cannot create the image (0x%lx)\n", GetLastError());
     CheckRevocation(WTD_REVOKE_NONE, 0, CERT_TRUST_REVOCATION_STATUS_UNKNOWN, CERT_TRUST_REVOCATION_STATUS_UNKNOWN,
                     __LINE__);
 
     /* The chain asks for the usage of the action */
     DeleteFileW(ImagePath);
     SigningCert = Tsa;
-    ok(CreateTimestampedImage(Tsa, &SigningTime, FALSE, FALSE, FALSE), "Cannot create the image (0x%lx)\n", GetLastError());
+    ok(CreateTimestampedImage(Tsa, &SigningTime, FALSE, FALSE, FALSE, FALSE), "Cannot create the image (0x%lx)\n", GetLastError());
     SigningCert = NULL;
     Ret = VerifyImage(&Generic, WTD_REVOKE_NONE, 0, &Data, &File);
     ok_hex(Ret, CERT_E_WRONG_USAGE);

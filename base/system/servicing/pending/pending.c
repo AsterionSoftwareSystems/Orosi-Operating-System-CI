@@ -44,6 +44,12 @@
 #else
 #include <ntndk.h>
 
+/* The user-native NDK path does not emit the KEY_VALUE Type constants
+ * from cmtypes.h ($if _WDMDDK_); S1BootIsFallback needs REG_SZ. */
+#ifndef REG_SZ
+#define REG_SZ 1
+#endif
+
 WCHAR g_ServicingRoot[MAX_PATH * 2];
 WCHAR g_VolumeRoot[MAX_PATH * 2];
 WCHAR g_S1PlanPath[MAX_PATH * 2];
@@ -1841,6 +1847,64 @@ S1WriteBootState(_In_ PCSTR Text)
         S1VolumeFlush();
 }
 
+/* "ARMED" plus one "old <target>" line per swapped file other than the trio: on a fallback boot freeldr, the
+ * kernel, smss and wininit load those from their .old pre-image (S1-BOOT-DRIVERS-DESIGN.md,
+ * S1-GROUP3-DESIGN.md). The trio needs no line: the fallback entry names its .old files itself. The first
+ * five bytes stay "ARMED" for the boot-try loader. */
+static VOID
+S1BootStateArmedText(_In_ const S1_PLAN *Plan, _Out_writes_z_(Cch) PSTR Out, _In_ size_t Cch)
+{
+    static const PCSTR Trio[] = { "ntoskrnl.exe", "ntkrnlmp.exe", "ntkrnlpa.exe", "ntkrpamp.exe", "bootvid.dll" };
+    size_t Used, i;
+
+    if (Cch < 7)
+    {
+        if (Cch)
+            Out[0] = 0;
+        return;
+    }
+    memcpy(Out, "ARMED\n", 7);
+    Used = 6;
+    for (i = 0; i < Plan->OperationCount; i++)
+    {
+        const S1_PLAN_OP *Op = &Plan->Operations[i];
+        const char *Target = Op->Target;
+        size_t Len;
+
+        if (Op->Type != S1_OP_SWAP_FILE)
+            continue;
+        while (*Target == '\\' || *Target == '/')
+            Target++;
+        {
+            /* the trio needs no line (the fallback entry names its .old files); everything else is listed:
+             * drivers for the loader and the kernel, ntdll/win32k/the critical processes for the kernel,
+             * smss and wininit */
+            const char *Base = strrchr(Target, '\\');
+            size_t k;
+            BOOLEAN IsTrio = FALSE;
+
+            Base = Base ? Base + 1 : Target;
+            for (k = 0; k < RTL_NUMBER_OF(Trio); k++)
+            {
+                if (_stricmp(Base, Trio[k]) == 0)
+                    IsTrio = TRUE;
+            }
+            if (_strnicmp(Base, "hal", 3) == 0 && strlen(Base) > 4 && _stricmp(Base + strlen(Base) - 4, ".dll") == 0)
+                IsTrio = TRUE;
+            if (IsTrio)
+                continue;
+        }
+        Len = strlen(Target);
+        if (Used + 4 + Len + 1 >= Cch)
+            break;
+        memcpy(Out + Used, "old ", 4);
+        memcpy(Out + Used + 4, Target, Len);
+        Used += 4 + Len;
+        Out[Used++] = '\n';
+        Out[Used] = 0;
+    }
+}
+
 /* B2 review M1: did THIS boot load the previous kernel set? SystemStartOptions (HKLM\SYSTEM\CurrentControlSet\
  * Control) is the load option string the loader handed the kernel, and both the automatic and the manual
  * Fallback entry put /KERNEL=, /HAL= or /BOOTVID= with a *.old file in it. No loader marker needed. */
@@ -2499,7 +2563,12 @@ NtProcessStartup(
         snprintf(Attempt.LastResult, sizeof(Attempt.LastResult), "%s", "swapped");
         S1AttemptSave(&Attempt);
         S1Log(L"S1: swapped");
-        S1WriteBootState("ARMED\n");
+        {
+            static CHAR ArmedText[4096];
+
+            S1BootStateArmedText(&Plan, ArmedText, sizeof(ArmedText));
+            S1WriteBootState(ArmedText);
+        }
         S1RebootNow();
         NtTerminateProcess(NtCurrentProcess(), 0);
     }

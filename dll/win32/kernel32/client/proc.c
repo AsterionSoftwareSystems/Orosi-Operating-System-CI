@@ -3409,6 +3409,35 @@ BasepIsTokenLimited(
     return NT_SUCCESS(Status) && Type == TokenElevationTypeLimited;
 }
 
+/* A caller the broker already granted: it starts a uiAccess image directly, no new 740 */
+static
+BOOLEAN
+BasepTokenHasUiAccess(
+    _In_opt_ HANDLE hUserToken)
+{
+    DWORD UiAccess;
+    HANDLE TokenHandle = hUserToken;
+    ULONG Length;
+    NTSTATUS Status;
+
+    if (!TokenHandle)
+    {
+        Status = NtOpenProcessToken(NtCurrentProcess(), TOKEN_QUERY, &TokenHandle);
+        if (!NT_SUCCESS(Status))
+            return FALSE;
+    }
+
+    Status = NtQueryInformationToken(TokenHandle,
+                                     TokenUIAccess,
+                                     &UiAccess,
+                                     sizeof(UiAccess),
+                                     &Length);
+    if (TokenHandle != hUserToken)
+        NtClose(TokenHandle);
+
+    return NT_SUCCESS(Status) && UiAccess != 0;
+}
+
 static
 BOOLEAN
 BasepIsInstallerImage(
@@ -3517,7 +3546,7 @@ BasepImageRequiresElevation(
     ACTCTXW ActCtx;
     HANDLE ActCtxHandle;
     DWORD LastError;
-    BOOL Queried;
+    BOOL Queried, UiAccess = FALSE;
 
     if (!lpApplicationName || BasepIsTokenElevated(hUserToken))
         return FALSE;
@@ -3547,6 +3576,13 @@ BasepImageRequiresElevation(
                                &RunLevel,
                                sizeof(RunLevel),
                                NULL);
+
+        if (Queried && RunLevel.RunLevel == ACTCTX_RUN_LEVEL_AS_INVOKER)
+        {
+            /* The uiAccess attribute rides the run-level information, not the
+               applicationSettings entities QueryActCtxSettingsW reads */
+            UiAccess = (RunLevel.UiAccess != 0);
+        }
         ReleaseActCtx(ActCtxHandle);
 
         /* requireAdministrator always asks; highestAvailable only when the caller is the
@@ -3554,6 +3590,18 @@ BasepImageRequiresElevation(
         if (Queried &&
             (RunLevel.RunLevel == ACTCTX_RUN_LEVEL_REQUIRE_ADMIN ||
              (RunLevel.RunLevel == ACTCTX_RUN_LEVEL_HIGHEST_AVAILABLE && BasepIsTokenLimited(hUserToken))))
+        {
+            SetLastError(LastError);
+            return !BasepEnvironmentHasRunAsInvoker(lpEnvironment, dwCreationFlags);
+        }
+
+        /* A uiAccess image is started by the AppInfo broker, which validates it and launches
+           it without a prompt, withholding only the grant when validation fails (Win11 measured).
+           Route every caller that is not already elevated - a split admin's limited token and a
+           standard user alike - so the broker can grant; an elevated or full admin token starts
+           the image itself. A caller the broker already granted starts it directly, or the
+           broker's own launch would loop back here. */
+        if (UiAccess && !BasepIsTokenElevated(hUserToken) && !BasepTokenHasUiAccess(hUserToken))
         {
             SetLastError(LastError);
             return !BasepEnvironmentHasRunAsInvoker(lpEnvironment, dwCreationFlags);

@@ -190,6 +190,8 @@ static void TestHandles(void)
         DWORD vdGot = 0;
         if (DeviceIoControl(vol, FSCTL_GET_NTFS_VOLUME_DATA, NULL, 0, &vd, sizeof(vd), &vdGot, NULL))
             reserved = (ULONGLONG)vd.TotalReserved.QuadPart;
+        else
+            trace("C: FSCTL_GET_NTFS_VOLUME_DATA failed %lu; reserved count unavailable\n", GetLastError());
         HRESULT hr = E_FAIL;
         UsedMap m;
         ULONGLONG bytes = 0;
@@ -213,10 +215,10 @@ static void TestHandles(void)
             skip("C: free space moved during every bitmap read\n");
         else if (SUCCEEDED(hr))
         {
-            ULONGLONG floor = bytes - (ULONGLONG)(fcAfter + reserved) * spc * bps;
-            ok(m.UsedBytes() <= bytes && m.UsedBytes() >= floor,
+            ULONGLONG lowUsed = bytes - (ULONGLONG)(fcAfter + reserved) * spc * bps;
+            ok(m.UsedBytes() <= bytes && m.UsedBytes() >= lowUsed,
                "bitmap usage %I64u outside [%I64u, %I64u] (free %lu reserved %I64u of %lu)\n",
-               m.UsedBytes(), floor, bytes, fcAfter, reserved, tc);
+               m.UsedBytes(), lowUsed, bytes, fcAfter, reserved, tc);
         }
         CloseHandle(vol);
     }

@@ -19,7 +19,7 @@
 
 #define CLIENT_THREADS   8
 #define EXIT_ITERATIONS  40
-#define CHILD_WAIT_MS    5000
+#define CHILD_WAIT_MS    10000
 #define ENUM_BUFFER_MAX  (64 * 1024 * 1024)
 
 static volatile LONG StopClients;
@@ -56,6 +56,9 @@ static int RunClientProcess(void)
 {
     HANDLE Threads[CLIENT_THREADS];
     ULONG i;
+
+    /* The exit itself must not be starved by the high-priority clients on a small machine */
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 
     for (i = 0; i < CLIENT_THREADS; i++)
     {

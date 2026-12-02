@@ -896,12 +896,10 @@ TestComApproval(const TIL_ENTRY *Probe)
         dwError = TilCheckComApproval(Clsid, hServer, Source, L"other", &Approved);
         ok(dwError == ERROR_SUCCESS && !Approved, "The approved class with unlisted arguments: %lu, %d\n", dwError, Approved);
 
-        /* Another owner's server entry under the same name does not inherit the approval */
-        dwError = TilRemoveEntry(L"lnt-com-server", NULL);
-        ok(dwError == ERROR_SUCCESS, "Removing the setup server entry failed: %lu\n", dwError);
+        /* A package taking over the setup server entry does not inherit the setup approval */
         Server.Package = L"ln.owner.b";
         dwError = TilWriteEntry(L"lnt-com-server", &Server);
-        ok(dwError == ERROR_SUCCESS, "Writing a package's server entry failed: %lu\n", dwError);
+        ok(dwError == ERROR_SUCCESS, "Taking over the setup server entry failed: %lu\n", dwError);
         dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
         ok(dwError == ERROR_SUCCESS && !Approved, "The setup approval on a package's server entry: %lu, %d\n",
            dwError, Approved);
@@ -909,6 +907,20 @@ TestComApproval(const TIL_ENTRY *Probe)
         Server.Package = NULL;
         dwError = TilWriteEntry(L"lnt-com-server", &Server);
         ok(dwError == ERROR_SUCCESS, "Writing the setup server entry back failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && Approved, "The setup approval with a setup server entry again: %lu, %d\n",
+           dwError, Approved);
+
+        /* Removing the server entry removes its owner's approvals; a new entry starts without them */
+        dwError = TilRemoveEntry(L"lnt-com-server", NULL);
+        ok(dwError == ERROR_SUCCESS, "Removing the setup server entry failed: %lu\n", dwError);
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Writing a new setup server entry failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "An approval that outlived its server entry: %lu, %d\n",
+           dwError, Approved);
+        dwError = TilWriteComApproval(Clsid, &Approval);
+        ok(dwError == ERROR_SUCCESS, "Approving the class again failed: %lu\n", dwError);
     }
 
     dwError = TilRemoveComApproval(Clsid, L"ln.owner.b");

@@ -483,9 +483,10 @@ OpenElevationImage(
     }
 
     /* As CreateProcess searches a bare name: the caller's directory, then System32, System and
-     * Windows. Not the caller's PATH, which the caller sets for a process that runs elevated. */
+     * Windows. Not the caller's PATH, which the caller sets for a process that runs elevated.
+     * A directory with ';' in its name cannot be one list entry, so it is not searched. */
     SearchList[0] = UNICODE_NULL;
-    if (CurrentDirectory != NULL && CurrentDirectory[0] != UNICODE_NULL &&
+    if (CurrentDirectory != NULL && CurrentDirectory[0] != UNICODE_NULL && wcschr(CurrentDirectory, L';') == NULL &&
         (FAILED(StringCchCopyW(SearchList, _countof(SearchList), CurrentDirectory)) ||
          FAILED(StringCchCatW(SearchList, _countof(SearchList), L";"))))
     {

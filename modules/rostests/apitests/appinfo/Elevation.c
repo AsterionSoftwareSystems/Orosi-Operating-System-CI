@@ -1473,7 +1473,7 @@ TestStandardUserUiAccess(PCWSTR Listed)
                         }
                         else
                         {
-                            skip("Cannot create the 0x2010 child: %lu\n", GetLastError());
+                            ok(0, "Cannot create the 0x2010 child: %lu\n", GetLastError());
                         }
                     }
                 }

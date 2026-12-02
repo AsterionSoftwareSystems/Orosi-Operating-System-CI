@@ -292,8 +292,10 @@ EntryMatches(
     {
         return FALSE;
     }
+    /* uiAccess trusts the image, not the command line: the argument rule governs auto-elevation only */
     if (!ReadDword(hEntry, L"Roles", &Roles) || (Roles & Role) != Role ||
-        !ReadDword(hEntry, L"ArgumentRule", &Rule) || !ArgumentsAllowed(hEntry, Rule, Arguments))
+        !ReadDword(hEntry, L"ArgumentRule", &Rule) ||
+        (Role != TIL_ROLE_UI_ACCESS && !ArgumentsAllowed(hEntry, Rule, Arguments)))
     {
         return FALSE;
     }

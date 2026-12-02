@@ -2707,7 +2707,7 @@
 @ stdcall -arch=win64 KseRegisterShimEx(ptr ptr long ptr)
 @ stdcall -arch=win64 KseSetDeviceFlags(ptr ptr int64)
 @ stdcall -arch=win64 KseUnregisterShim(ptr ptr ptr)
-@ stub -arch=win64 LdrFindResourceEx_U
+@ stdcall -arch=win64 LdrFindResourceEx_U(long ptr ptr long ptr)
 @ stub -arch=win64 LdrResSearchResource
 @ stub -arch=win64 MmAddVerifierSpecialThunks
 @ stub -arch=win64 MmAllocateContiguousMemoryEx

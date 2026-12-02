@@ -1635,6 +1635,35 @@ TestAutoElevation(HANDLE Lua)
     else
         skip("Cannot plant the probe under its bare name: %lu\n", GetLastError());
 
+    /* A caller directory named "x\semi;y" is one directory: split as a search list it would reach "x\semi",
+     * and the image planted only there would be found */
+    if (GetEnvironmentVariableW(L"LNT_PLANT_DIR", NULL, 0) != 0)
+    {
+        WCHAR Sibling[MAX_PATH], SemiDir[MAX_PATH], SiblingImage[MAX_PATH];
+        BOOL Prompted;
+        DWORD ExitCode;
+
+        StringCchPrintfW(Sibling, _countof(Sibling), L"%ls\\semi", PlantDir);
+        StringCchPrintfW(SemiDir, _countof(SemiDir), L"%ls\\semi;y", PlantDir);
+        StringCchPrintfW(SiblingImage, _countof(SiblingImage), L"%ls\\lntsemi.exe", Sibling);
+        if ((CreateDirectoryW(Sibling, &Readable) || GetLastError() == ERROR_ALREADY_EXISTS) &&
+            (CreateDirectoryW(SemiDir, &Readable) || GetLastError() == ERROR_ALREADY_EXISTS) &&
+            CopyFileW(Source, SiblingImage, FALSE))
+        {
+            SetEnvironmentVariableW(L"LNT_PLANT_DIR", SemiDir);
+            ExitCode = RunAutoChild(Lua, "auto", L"lntsemi.exe", &Prompted);
+            ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_FILE_NOT_FOUND),
+               "Caller directory containing ';': prompted %d, exit 0x%lx; expected the bare name not found\n",
+               Prompted, ExitCode);
+            SetEnvironmentVariableW(L"LNT_PLANT_DIR", PlantDir);
+            DeleteFileW(SiblingImage);
+        }
+        else
+            skip("Cannot set up the ';' directory: %lu\n", GetLastError());
+        RemoveDirectoryW(SemiDir);
+        RemoveDirectoryW(Sibling);
+    }
+
     if (GetShortPathNameW(Listed, Short, _countof(Short)) && _wcsicmp(Short, Listed) != 0)
         ExpectPrompt(Lua, "auto", Short, "8.3 alias");
     else

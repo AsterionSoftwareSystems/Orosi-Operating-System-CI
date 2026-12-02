@@ -895,6 +895,20 @@ TestComApproval(const TIL_ENTRY *Probe)
         ok(dwError == ERROR_SUCCESS && !Approved, "CMSTPLUA: %lu, %d\n", dwError, Approved);
         dwError = TilCheckComApproval(Clsid, hServer, Source, L"other", &Approved);
         ok(dwError == ERROR_SUCCESS && !Approved, "The approved class with unlisted arguments: %lu, %d\n", dwError, Approved);
+
+        /* Another owner's server entry under the same name does not inherit the approval */
+        dwError = TilRemoveEntry(L"lnt-com-server", NULL);
+        ok(dwError == ERROR_SUCCESS, "Removing the setup server entry failed: %lu\n", dwError);
+        Server.Package = L"ln.owner.b";
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Writing a package's server entry failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "The setup approval on a package's server entry: %lu, %d\n",
+           dwError, Approved);
+        TilRemoveEntry(L"lnt-com-server", L"ln.owner.b");
+        Server.Package = NULL;
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Writing the setup server entry back failed: %lu\n", dwError);
     }
 
     dwError = TilRemoveComApproval(Clsid, L"ln.owner.b");

@@ -109,8 +109,11 @@ BEGIN
 END
 RC
 "$TRIPLE-windres" icu.rc -O coff -o icu.res
+# --no-insert-timestamp zeroes the PE TimeDateStamp. Without it the only difference between two
+# builds of the same sources was that field, which was enough to change the dll hash and, through it,
+# the zip hash - so no pin could survive a rebuild.
 "$TRIPLE-clang++" -shared -o /out/icu.dll icu.def icu.res \
-    -Wl,--whole-archive $LIBS -Wl,--no-whole-archive -static -s -ladvapi32
+    -Wl,--whole-archive $LIBS -Wl,--no-whole-archive -Wl,--no-insert-timestamp -static -s -ladvapi32
 [ "$(stat -c %s /out/icu.dll)" -gt 20000000 ] || { echo "icu.dll lacks the ICU data" >&2; exit 1; }
 cp icu/LICENSE /out/ICU-LICENSE
 '''

@@ -68,6 +68,7 @@ typedef struct _CONSENT_ARGS
     HWND hwndCaller;
     PCWSTR ImagePath;
     PCWSTR CommandLine;
+    PCWSTR DisplayName;             /* a COM class's LocalizedString (/n), or NULL */
     BOOL Credentials;               /* the credential prompt */
     PCWSTR Account;                 /* the account the broker fixed, or empty */
     HANDLE RecordPipe;              /* consent writes */
@@ -396,7 +397,8 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 SendDlgItemMessageW(hwnd, IDC_SHIELD, STM_SETICON, (WPARAM)hIcon, 0);
             FileName = wcsrchr(State->Args->ImagePath, L'\\');
             FileName = FileName ? FileName + 1 : State->Args->ImagePath;
-            SetDlgItemTextW(hwnd, IDC_IMAGE, FileName);
+            /* the program row names the class for a COM elevation; the location row shows its server */
+            SetDlgItemTextW(hwnd, IDC_IMAGE, State->Args->DisplayName ? State->Args->DisplayName : FileName);
             if (State->Verified)
             {
                 StringCchPrintfW(Line, _countof(Line), L"Verified publisher: %s", State->Publisher);
@@ -565,7 +567,7 @@ int
 WINAPI
 wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nShowCmd)
 {
-    CONSENT_ARGS Args = { NULL, L"", L"", FALSE, L"", NULL, NULL };
+    CONSENT_ARGS Args = { NULL, L"", L"", NULL, FALSE, L"", NULL, NULL };
     CONSENT_STATE State;
     PWSTR p = GetCommandLineW(), q, Quoted;
     INT_PTR Answer;
@@ -573,6 +575,16 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
     p = SkipArgument(p);
     if (*p == UNICODE_NULL)
         return IDNO;
+
+    /* /n "<name>" ...: the name of an elevated COM class, which AppInfo read from HKLM */
+    if ((p[0] == L'/' || p[0] == L'-') && (p[1] == L'n' || p[1] == L'N') && (p[2] == L' ' || p[2] == L'\t'))
+    {
+        p = SkipArgument(p);
+        Quoted = TakeQuoted(&p);
+        if (Quoted == NULL || Quoted[0] == UNICODE_NULL)
+            return IDNO;
+        Args.DisplayName = Quoted;
+    }
 
     /* /c "<account>" <record pipe> <verdict pipe> ... : the credential prompt */
     if ((p[0] == L'/' || p[0] == L'-') && (p[1] == L'c' || p[1] == L'C') && (p[2] == L' ' || p[2] == L'\t'))

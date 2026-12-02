@@ -62,4 +62,36 @@ ProcessRunsImage(
     _In_ HANDLE hProcess,
     _In_ HANDLE hImage);
 
+/* comact.c */
+#ifndef CLSCTX_LOCAL_SERVER
+#define CLSCTX_LOCAL_SERVER 0x4
+#endif
+#ifndef CLSCTX_ACTIVATE_32_BIT_SERVER
+#define CLSCTX_ACTIVATE_32_BIT_SERVER 0x40000
+#define CLSCTX_ACTIVATE_64_BIT_SERVER 0x80000
+#endif
+
+typedef struct _ELEVATED_CLASS
+{
+    WCHAR DisplayName[256];         /* LocalizedString: the name consent shows */
+    WCHAR IconReference[MAX_PATH];  /* optional */
+    WCHAR ServerPath[MAX_PATH];     /* LocalServer32 exe, or the surrogate */
+    WCHAR Arguments[512];           /* LocalServer32 arguments */
+    WCHAR DllPath[MAX_PATH];        /* surrogate class: the DLL that runs in it */
+    BOOL Surrogate;
+} ELEVATED_CLASS, *PELEVATED_CLASS;
+
+HRESULT
+ResolveElevatedClass(
+    _In_ const GUID *Clsid,
+    _In_ DWORD ClsCtx,
+    _Out_ PELEVATED_CLASS Class);
+
+HRESULT
+BuildElevatedServerCommand(
+    _In_ const GUID *Clsid,
+    _In_ const ELEVATED_CLASS *Class,
+    _In_ PCWSTR FinalServerPath,
+    _Out_ PWSTR *CommandLine);
+
 #endif /* _APPINFO_PCH_ */

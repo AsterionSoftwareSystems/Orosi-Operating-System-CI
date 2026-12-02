@@ -69,6 +69,7 @@ typedef struct _CONSENT_ARGS
     PCWSTR ImagePath;
     PCWSTR CommandLine;
     PCWSTR DisplayName;             /* a COM class's LocalizedString (/n), or NULL */
+    PCWSTR IconReference;           /* a COM class's registered icon (/i), or NULL */
     BOOL Credentials;               /* the credential prompt */
     PCWSTR Account;                 /* the account the broker fixed, or empty */
     HANDLE RecordPipe;              /* consent writes */
@@ -85,6 +86,7 @@ typedef struct _CONSENT_STATE
     BOOL DetailsShown;
     HBRUSH BannerBrush;
     COLORREF BannerText;
+    HICON OwnedIcon;                /* a class icon we loaded and must free */
 } CONSENT_STATE, *PCONSENT_STATE;
 
 /* One line, single blanks, no control characters, cut with its length when long */
@@ -371,6 +373,32 @@ SendCredentials(HWND hwnd, PCONSENT_ARGS Args)
     return Verdict;
 }
 
+/* Load the elevated class's own icon from its registered reference, as data only
+ * (no code from the referenced module runs); the shield is the fallback. */
+static
+HICON
+LoadClassIcon(PCWSTR Reference)
+{
+    WCHAR Path[MAX_PATH];
+    HICON hIcon = NULL;
+    PWSTR Comma;
+    int Index = 0;
+
+    if (FAILED(StringCchCopyW(Path, _countof(Path), Reference)))
+        return NULL;
+    Comma = wcsrchr(Path, L',');
+    if (Comma != NULL)
+    {
+        Index = _wtoi(Comma + 1);
+        *Comma = UNICODE_NULL;
+    }
+    if (Path[0] == UNICODE_NULL)
+        return NULL;
+    if (PrivateExtractIconsW(Path, Index, 32, 32, &hIcon, NULL, 1, LR_DEFAULTCOLOR) == 0)
+        return NULL;
+    return hIcon;
+}
+
 static
 INT_PTR
 CALLBACK
@@ -393,7 +421,11 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             State->BannerBrush = CreateSolidBrush(State->Verified ? RGB(31, 78, 159) : RGB(244, 196, 48));
             State->BannerText = State->Verified ? RGB(255, 255, 255) : RGB(0, 0, 0);
 
-            if (hIcon)
+            if (State->Args->IconReference && State->Args->IconReference[0])
+                State->OwnedIcon = LoadClassIcon(State->Args->IconReference);
+            if (State->OwnedIcon)
+                SendDlgItemMessageW(hwnd, IDC_SHIELD, STM_SETICON, (WPARAM)State->OwnedIcon, 0);
+            else if (hIcon)
                 SendDlgItemMessageW(hwnd, IDC_SHIELD, STM_SETICON, (WPARAM)hIcon, 0);
             FileName = wcsrchr(State->Args->ImagePath, L'\\');
             FileName = FileName ? FileName + 1 : State->Args->ImagePath;
@@ -514,6 +546,11 @@ ConsentDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 DeleteObject(State->BannerBrush);
                 State->BannerBrush = NULL;
             }
+            if (State && State->OwnedIcon)
+            {
+                DestroyIcon(State->OwnedIcon);
+                State->OwnedIcon = NULL;
+            }
             if (State && State->Args->Credentials)
                 SetDlgItemTextW(hwnd, IDC_PASSWORD, L"");
             break;
@@ -567,7 +604,7 @@ int
 WINAPI
 wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nShowCmd)
 {
-    CONSENT_ARGS Args = { NULL, L"", L"", NULL, FALSE, L"", NULL, NULL };
+    CONSENT_ARGS Args = { NULL, L"", L"", NULL, NULL, FALSE, L"", NULL, NULL };
     CONSENT_STATE State;
     PWSTR p = GetCommandLineW(), q, Quoted;
     INT_PTR Answer;
@@ -584,6 +621,16 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
         if (Quoted == NULL || Quoted[0] == UNICODE_NULL)
             return IDNO;
         Args.DisplayName = Quoted;
+    }
+
+    /* /i "<icon reference>": the class's registered icon, shown in place of the shield */
+    if ((p[0] == L'/' || p[0] == L'-') && (p[1] == L'i' || p[1] == L'I') && (p[2] == L' ' || p[2] == L'\t'))
+    {
+        p = SkipArgument(p);
+        Quoted = TakeQuoted(&p);
+        if (Quoted == NULL)
+            return IDNO;
+        Args.IconReference = Quoted;
     }
 
     /* /c "<account>" <record pipe> <verdict pipe> ... : the credential prompt */

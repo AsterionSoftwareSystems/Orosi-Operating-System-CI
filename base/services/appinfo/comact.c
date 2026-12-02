@@ -155,6 +155,9 @@ ResolveElevatedClass(
 
     /* Optional; consent falls back to the server's own icon */
     ReadExpandedPath(hClass, L"Elevation", L"IconReference", Class->IconReference, _countof(Class->IconReference));
+    /* A quote in the reference would break the quoted argument consent is given */
+    if (wcschr(Class->IconReference, L'"') != NULL)
+        Class->IconReference[0] = UNICODE_NULL;
 
     hr = REGDB_E_CLASSNOTREG_;
     if (ReadExpandedPath(hClass, L"LocalServer32", NULL, Command, _countof(Command)))

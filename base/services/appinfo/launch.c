@@ -557,6 +557,7 @@ AskConsent(
     _In_ PCWSTR FinalPath,
     _In_ PCWSTR CommandLine,
     _In_opt_ PCWSTR DisplayName,
+    _In_opt_ PCWSTR IconReference,
     _In_ DWORD_PTR hwndOwner,
     _Out_ PBOOL Allowed)
 {
@@ -577,21 +578,19 @@ AskConsent(
     }
 
     CmdChars = wcslen(Exe) + wcslen(FinalPath) + (CommandLine ? wcslen(CommandLine) : 0) +
-               (DisplayName ? wcslen(DisplayName) : 0) + 64;
+               (DisplayName ? wcslen(DisplayName) : 0) + (IconReference ? wcslen(IconReference) : 0) + 64;
     Cmd = HeapAlloc(GetProcessHeap(), 0, CmdChars * sizeof(WCHAR));
     if (Cmd == NULL)
         return ERROR_NOT_ENOUGH_MEMORY;
+    /* /n "<name>" and /i "<icon>" are the COM class's LocalizedString and icon, both read
+     * from HKLM by this service; neither is caller text */
+    StringCchPrintfW(Cmd, CmdChars, L"\"%ls\"", Exe);
     if (DisplayName != NULL)
-    {
-        /* /n "<name>": a COM class's LocalizedString, read from HKLM by this service */
-        StringCchPrintfW(Cmd, CmdChars, L"\"%ls\" /n \"%ls\" %Ix \"%ls\" %ls", Exe, DisplayName, hwndOwner,
-                         FinalPath, CommandLine ? CommandLine : L"");
-    }
-    else
-    {
-        StringCchPrintfW(Cmd, CmdChars, L"\"%ls\" %Ix \"%ls\" %ls", Exe, hwndOwner, FinalPath,
-                         CommandLine ? CommandLine : L"");
-    }
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /n \"%ls\"", DisplayName);
+    if (IconReference != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /i \"%ls\"", IconReference);
+    StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" %Ix \"%ls\" %ls", hwndOwner,
+                     FinalPath, CommandLine ? CommandLine : L"");
 
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &hSelf) ||
         !DuplicateTokenEx(hSelf, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &hSystem) ||
@@ -733,7 +732,7 @@ RAiLaunchAdminProcess(
         {
             hwndOwner = pRequest->hwndOwner;
         }
-        dwError = AskConsent(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, NULL, hwndOwner, &Allowed);
+        dwError = AskConsent(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, NULL, NULL, hwndOwner, &Allowed);
         /* consent.exe is gone here on every path (AskConsent waits for it or ends it) */
         if (hSecureDesktop != NULL)
         {
@@ -1175,7 +1174,8 @@ RAiActivateElevatedClass(
             hwndOwner = pRequest->hwndOwner;
         }
         dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
-                             Class.DisplayName, hwndOwner, &Allowed);
+                             Class.DisplayName, Class.IconReference[0] ? Class.IconReference : NULL,
+                             hwndOwner, &Allowed);
         if (hSecureDesktop != NULL)
         {
             SecureDesktopEnd(hSecureDesktop);

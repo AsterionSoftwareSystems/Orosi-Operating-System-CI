@@ -1808,6 +1808,7 @@ SeAssignSecurityEx(
     PACL AllocatedDacl = NULL;
     PACL AllocatedSacl = NULL;
     PSID LabelSid = NULL;
+    UCHAR LabelSidBuffer[FIELD_OFFSET(SID, SubAuthority) + sizeof(ULONG)];
     ULONG LabelAceLength = 0;
     ULONG TokenRid;
     BOOLEAN DaclIsInherited;
@@ -2024,7 +2025,7 @@ SeAssignSecurityEx(
         TokenRid = SepGetTokenIntegrityRid(Token);
         if (TokenRid < SECURITY_MANDATORY_MEDIUM_RID)
         {
-            LabelSid = SepMandatorySidFromRid(TokenRid);
+            LabelSid = SepMandatorySidFromRidBuffered(TokenRid, (PSID)LabelSidBuffer);
             if (LabelSid)
             {
                 LabelAceLength = ALIGN_UP_BY(FIELD_OFFSET(SYSTEM_MANDATORY_LABEL_ACE, SidStart) + RtlLengthSid(LabelSid), sizeof(ULONG));

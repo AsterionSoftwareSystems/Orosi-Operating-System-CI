@@ -35,6 +35,12 @@ LLVM_MINGW_HOST = {
 LLVM_MINGW_HOST["arm64"] = LLVM_MINGW_HOST["aarch64"]
 LLVM_MINGW_HOST["AMD64"] = LLVM_MINGW_HOST["x86_64"]
 LICENSE = "ICU-LICENSE"
+# The payload archives are reproducible: a zip stores each entry's mtime and permissions, so
+# writing them from the filesystem made two builds of byte-identical files hash differently and
+# no pinned zip hash could survive a rebuild. Every entry is written with this fixed DOS
+# timestamp (the earliest a zip can express), fixed permissions and a fixed order instead.
+ZIP_DATE_TIME = (1980, 1, 1, 0, 0, 0)
+ZIP_MODE = 0o644
 TRIPLE = {"amd64": "x86_64-w64-mingw32", "arm64": "aarch64-w64-mingw32", "i386": "i686-w64-mingw32"}
 MSI_ARCH = {
     "amd64": ("x64", "System64Folder", "yes", "x64;1033"),
@@ -138,17 +144,26 @@ def build(arch, out):
 
 
 def write_zip(root, arch, release, output):
+    manifest = json.dumps({
+        "name": "libernt-icu",
+        "release": release,
+        "arch": arch,
+        "icu": ICU_VERSION,
+        "license": "Unicode-3.0",
+        "system32": ["icu.dll"],
+    }, indent=2) + "\n"
+    entries = {
+        (Path("system32") / "icu.dll").as_posix(): (root / "icu.dll").read_bytes(),
+        (Path("licenses") / LICENSE).as_posix(): (root / LICENSE).read_bytes(),
+        "payload.json": manifest.encode(),
+    }
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.write(root / "icu.dll", Path("system32") / "icu.dll")
-        archive.write(root / LICENSE, Path("licenses") / LICENSE)
-        archive.writestr("payload.json", json.dumps({
-            "name": "libernt-icu",
-            "release": release,
-            "arch": arch,
-            "icu": ICU_VERSION,
-            "license": "Unicode-3.0",
-            "system32": ["icu.dll"],
-        }, indent=2) + "\n")
+        for name in sorted(entries):
+            info = zipfile.ZipInfo(name, date_time=ZIP_DATE_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3                      # Unix, so external_attr is read as a mode
+            info.external_attr = ZIP_MODE << 16
+            archive.writestr(info, entries[name])
 
 
 def write_msi(root, arch, release, version, output, work):
@@ -191,9 +206,11 @@ def main():
     parser.add_argument("--release", required=True, help="payload release, e.g. 72.1-1")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--no-build", action="store_true", help="package an existing icu.dll in --out")
+    parser.add_argument("--no-msi", action="store_true",
+                        help="write only the .zip the build catalogs; skips the .msi and needs no msitools")
     args = parser.parse_args()
 
-    for tool in ("wixl", "msibuild") + (() if args.no_build else ("docker",)):
+    for tool in (() if args.no_msi else ("wixl", "msibuild")) + (() if args.no_build else ("docker",)):
         if not shutil.which(tool):
             sys.exit(f"{tool} is required")
     args.out = args.out.resolve()
@@ -207,8 +224,9 @@ def main():
     stem = f"libernt-icu-{args.release}-{args.arch}"
     with tempfile.TemporaryDirectory() as work:
         write_zip(args.out, args.arch, args.release, args.out / f"{stem}.zip")
-        write_msi(args.out, args.arch, args.release, version, args.out / f"{stem}.msi", Path(work))
-    for suffix in (".zip", ".msi"):
+        if not args.no_msi:
+            write_msi(args.out, args.arch, args.release, version, args.out / f"{stem}.msi", Path(work))
+    for suffix in ((".zip",) if args.no_msi else (".zip", ".msi")):
         path = args.out / f"{stem}{suffix}"
         print(f"{sha256(path)}  {path.name}  {path.stat().st_size} bytes")
 

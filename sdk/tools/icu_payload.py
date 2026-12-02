@@ -35,10 +35,8 @@ LLVM_MINGW_HOST = {
 LLVM_MINGW_HOST["arm64"] = LLVM_MINGW_HOST["aarch64"]
 LLVM_MINGW_HOST["AMD64"] = LLVM_MINGW_HOST["x86_64"]
 LICENSE = "ICU-LICENSE"
-# The payload archives are reproducible: a zip stores each entry's mtime and permissions, so
-# writing them from the filesystem made two builds of byte-identical files hash differently and
-# no pinned zip hash could survive a rebuild. Every entry is written with this fixed DOS
-# timestamp (the earliest a zip can express), fixed permissions and a fixed order instead.
+# A zip records each entry's mtime and mode, so the archives are written from memory in sorted
+# order with this fixed timestamp and mode to keep them reproducible.
 ZIP_DATE_TIME = (1980, 1, 1, 0, 0, 0)
 ZIP_MODE = 0o644
 TRIPLE = {"amd64": "x86_64-w64-mingw32", "arm64": "aarch64-w64-mingw32", "i386": "i686-w64-mingw32"}
@@ -109,9 +107,7 @@ BEGIN
 END
 RC
 "$TRIPLE-windres" icu.rc -O coff -o icu.res
-# --no-insert-timestamp zeroes the PE TimeDateStamp. Without it the only difference between two
-# builds of the same sources was that field, which was enough to change the dll hash and, through it,
-# the zip hash - so no pin could survive a rebuild.
+# --no-insert-timestamp zeroes the PE TimeDateStamp, the only bytes that differed between builds.
 "$TRIPLE-clang++" -shared -o /out/icu.dll icu.def icu.res \
     -Wl,--whole-archive $LIBS -Wl,--no-whole-archive -Wl,--no-insert-timestamp -static -s -ladvapi32
 [ "$(stat -c %s /out/icu.dll)" -gt 20000000 ] || { echo "icu.dll lacks the ICU data" >&2; exit 1; }

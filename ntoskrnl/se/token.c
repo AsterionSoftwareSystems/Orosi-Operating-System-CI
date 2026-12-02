@@ -2897,6 +2897,26 @@ SepMandatorySidFromRid(
     }
 }
 
+/* Any level up to System has a label SID: the five well-known levels keep their static
+ * SIDs, anything else in range (0x2010 medium plus, for one) is built into the caller's
+ * buffer, which must hold a SID header plus one subauthority */
+PSID
+NTAPI
+SepMandatorySidFromRidBuffered(
+    _In_ ULONG Rid,
+    _Out_ PSID Buffer)
+{
+    PSID Sid = SepMandatorySidFromRid(Rid);
+
+    if (Sid != NULL)
+        return Sid;
+    if (Rid > SECURITY_MANDATORY_SYSTEM_RID)
+        return NULL;
+    RtlInitializeSid(Buffer, &SeMandatoryLabelAuthority, 1);
+    *RtlSubAuthoritySid(Buffer, 0) = Rid;
+    return Buffer;
+}
+
 NTSTATUS
 NTAPI
 SeSetObjectMandatoryLabel(
@@ -2905,6 +2925,7 @@ SeSetObjectMandatoryLabel(
     _In_ ULONG Policy)
 {
     UCHAR AclBuffer[sizeof(ACL) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) + SECURITY_MAX_SID_SIZE];
+    UCHAR LabelSidBuffer[FIELD_OFFSET(SID, SubAuthority) + sizeof(ULONG)];
     PACL Acl = (PACL)AclBuffer;
     SECURITY_DESCRIPTOR Sd;
     PSID Sid;
@@ -2912,7 +2933,7 @@ SeSetObjectMandatoryLabel(
 
     PAGED_CODE();
 
-    Sid = SepMandatorySidFromRid(Rid);
+    Sid = SepMandatorySidFromRidBuffered(Rid, (PSID)LabelSidBuffer);
     if (!Sid) return STATUS_INVALID_PARAMETER;
 
     Status = RtlCreateAcl(Acl, sizeof(AclBuffer), ACL_REVISION);

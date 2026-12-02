@@ -903,10 +903,13 @@ PspCreateProcess(OUT PHANDLE ProcessHandle,
 
     {
         PTOKEN LabelToken = PsReferencePrimaryToken(Process);
-        SeSetObjectMandatoryLabel(Process,
-                                  SepGetTokenIntegrityRid(LabelToken),
-                                  SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP);
+        /* An unlabeled process object would silently drop the token's level to Medium */
+        Status = SeSetObjectMandatoryLabel(Process,
+                                           SepGetTokenIntegrityRid(LabelToken),
+                                           SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP);
         ObFastDereferenceObject(&Process->Token, LabelToken);
+        if (!NT_SUCCESS(Status))
+            goto Cleanup;
     }
     Process->Pcb.BasePriority =
         (SCHAR)PspComputeQuantumAndPriority(Process,

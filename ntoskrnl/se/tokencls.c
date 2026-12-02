@@ -2672,7 +2672,7 @@ NtSetInformationToken(
             {
                 TOKEN_MANDATORY_LABEL CapturedLabel;
                 PSID_AND_ATTRIBUTES Integrity;
-                PSID NewSid = NULL, CapturedSid;
+                PSID CapturedSid;
                 ULONG NewRid = 0, OldRid;
                 BOOLEAN HasTcbPrivilege;
 
@@ -2709,17 +2709,9 @@ NtSetInformationToken(
                 NewRid = *RtlSubAuthoritySid(CapturedSid, 0);
                 SepReleaseSid(CapturedSid, PreviousMode, FALSE);
 
-                switch (NewRid)
-                {
-                    case SECURITY_MANDATORY_UNTRUSTED_RID: NewSid = SeUntrustedMandatorySid; break;
-                    case SECURITY_MANDATORY_LOW_RID: NewSid = SeLowMandatorySid; break;
-                    case SECURITY_MANDATORY_MEDIUM_RID: NewSid = SeMediumMandatorySid; break;
-                    case SECURITY_MANDATORY_HIGH_RID: NewSid = SeHighMandatorySid; break;
-                    case SECURITY_MANDATORY_SYSTEM_RID: NewSid = SeSystemMandatorySid; break;
-                    default: break;
-                }
-
-                if (NewSid == NULL)
+                /* Windows accepts any level under the mandatory authority, not only the named
+                 * five - 0x2010 (medium plus) is how a uiAccess grant steps a standard user */
+                if (NewRid > SECURITY_MANDATORY_SYSTEM_RID)
                 {
                     Status = STATUS_INVALID_PARAMETER;
                     break;
@@ -2743,7 +2735,8 @@ NtSetInformationToken(
                     break;
                 }
 
-                RtlCopySid(RtlLengthSid(Integrity->Sid), Integrity->Sid, NewSid);
+                /* The integrity SID keeps its shape; only the RID changes */
+                *RtlSubAuthoritySid(Integrity->Sid, 0) = NewRid;
                 ExAllocateLocallyUniqueId(&Token->ModifiedId);
                 SepReleaseTokenLock(Token);
                 SeSetObjectMandatoryLabel(Token,

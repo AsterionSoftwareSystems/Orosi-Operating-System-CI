@@ -50,6 +50,7 @@
 #define UIA_GROUPS_CHANGED 0x080
 #define UIA_TOKEN_UNREADABLE 0x100
 #define UIA_WRITE_ALLOWED  0x200
+#define UIA_LABEL_MISSING  0x400
 #define UIA_EXIT_CODE      0x1000
 #define UIA_GRANTED        (UIA_UIACCESS | UIA_LIMITED | UIA_IL_ABOVE_MEDIUM | UIA_EXITED_ZERO)
 #define UIA_GRANTED_STD    (UIA_UIACCESS | UIA_IL_ABOVE_MEDIUM | UIA_EXITED_ZERO)
@@ -469,6 +470,18 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         }
         if (WriteProcessMemory(hProcess, (PVOID)0x10000, &Byte, 1, &Written) || GetLastError() != ERROR_ACCESS_DENIED)
             Failures |= UIA_WRITE_ALLOWED;
+        /* The broker's handle is limited by design; the object label is what must stop a
+         * same-user Medium open by pid of a process running above Medium */
+        if ((Failures & UIA_IL_ABOVE_MEDIUM) != 0)
+        {
+            HANDLE hDirect = OpenProcess(PROCESS_VM_WRITE, FALSE, Response.dwProcessId);
+
+            if (hDirect != NULL)
+            {
+                Failures |= UIA_LABEL_MISSING;
+                CloseHandle(hDirect);
+            }
+        }
         if (WaitForSingleObject(hProcess, 30000) == WAIT_OBJECT_0 && GetExitCodeProcess(hProcess, &ExitCode))
         {
             if (ExitCode == 0)
@@ -1377,6 +1390,104 @@ TestStandardUserUiAccess(PCWSTR Listed)
     }
     else
     {
+        HANDLE Dup = NULL;
+
+        /* The kernel half of the grant: a duplicated Medium token takes the 0x2010 label and
+         * reads it back; only a runner without SeTcb may be refused, and only with that error */
+        if (DuplicateTokenEx(Token, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &Dup))
+        {
+            SID_IDENTIFIER_AUTHORITY MandatoryAuthority = SECURITY_MANDATORY_LABEL_AUTHORITY;
+            TOKEN_MANDATORY_LABEL Label;
+            PSID LabelSid;
+            BYTE LabelBuf[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+            DWORD LabelRid = 0, Size;
+
+            if (AllocateAndInitializeSid(&MandatoryAuthority, 1, 0x2010,
+                                         0, 0, 0, 0, 0, 0, 0, &LabelSid))
+            {
+                Label.Label.Sid = LabelSid;
+                Label.Label.Attributes = 0;
+                if (SetTokenInformation(Dup, TokenIntegrityLevel, &Label,
+                                        (DWORD)(sizeof(Label) + GetLengthSid(LabelSid))))
+                {
+                    if (GetTokenInformation(Dup, TokenIntegrityLevel, LabelBuf, sizeof(LabelBuf), &Size))
+                    {
+                        PSID Sid = ((PTOKEN_MANDATORY_LABEL)LabelBuf)->Label.Sid;
+
+                        LabelRid = *GetSidSubAuthority(Sid, *GetSidSubAuthorityCount(Sid) - 1);
+                    }
+                    ok(LabelRid == 0x2010, "0x2010 integrity label round-trip: read 0x%lx\n", LabelRid);
+
+                    /* The level must reach the process OBJECT, or any Medium process of the
+                     * user could inject into it: a suspended child on the 0x2010 token carries
+                     * the S-1-16-8208 label with both policies */
+                    if (LabelRid == 0x2010)
+                    {
+                        WCHAR SystemDir[MAX_PATH], Cmd[MAX_PATH + 32];
+                        STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+                        PROCESS_INFORMATION ProcessInfo;
+
+                        if (GetSystemDirectoryW(SystemDir, _countof(SystemDir)) &&
+                            SUCCEEDED(StringCchPrintfW(Cmd, _countof(Cmd), L"%ls\\cmd.exe /c exit 0", SystemDir)) &&
+                            CreateProcessAsUserW(Dup, NULL, Cmd, NULL, NULL, FALSE,
+                                                 CREATE_SUSPENDED | CREATE_NO_WINDOW, NULL, SystemDir,
+                                                 &StartupInfo, &ProcessInfo))
+                        {
+                            BYTE Sd[256];
+                            DWORD Needed = 0;
+
+                            if (GetKernelObjectSecurity(ProcessInfo.hProcess, LABEL_SECURITY_INFORMATION,
+                                                        Sd, sizeof(Sd), &Needed))
+                            {
+                                PACL Sacl;
+                                BOOL Present, Defaulted;
+
+                                LabelRid = 0;
+                                Size = 0;
+                                if (GetSecurityDescriptorSacl((PSECURITY_DESCRIPTOR)Sd, &Present, &Sacl, &Defaulted) &&
+                                    Present && Sacl != NULL && Sacl->AceCount > 0)
+                                {
+                                    PSYSTEM_MANDATORY_LABEL_ACE Ace;
+
+                                    if (GetAce(Sacl, 0, (PVOID *)&Ace))
+                                    {
+                                        PSID Sid = (PSID)&Ace->SidStart;
+
+                                        LabelRid = *GetSidSubAuthority(Sid, *GetSidSubAuthorityCount(Sid) - 1);
+                                        Size = Ace->Mask;
+                                    }
+                                }
+                                ok(LabelRid == 0x2010 &&
+                                   (Size & (SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP)) ==
+                                   (SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP),
+                                   "Process object label: RID 0x%lx, policy 0x%lx; expected 0x2010 with both policies\n",
+                                   LabelRid, Size);
+                            }
+                            else
+                            {
+                                skip("Cannot read the child process label: %lu\n", GetLastError());
+                            }
+                            TerminateProcess(ProcessInfo.hProcess, 0);
+                            CloseHandle(ProcessInfo.hThread);
+                            CloseHandle(ProcessInfo.hProcess);
+                        }
+                        else
+                        {
+                            skip("Cannot create the 0x2010 child: %lu\n", GetLastError());
+                        }
+                    }
+                }
+                else
+                {
+                    ok(GetLastError() == ERROR_PRIVILEGE_NOT_HELD,
+                       "Setting the 0x2010 label failed: %lu (only a runner without SeTcb may fail)\n",
+                       GetLastError());
+                }
+                FreeSid(LabelSid);
+            }
+            CloseHandle(Dup);
+        }
+
         ExitCode = RunAutoChild(Token, "uia", Listed, &Prompted);
         ok(!Prompted && ExitCode == UIA_GRANTED_STD,
            "Standard user, listed uiAccess image: prompted %d, facts 0x%lx; expected 0x%x (1 UIAccess, 8 IL above "

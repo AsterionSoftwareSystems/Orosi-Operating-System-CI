@@ -497,9 +497,12 @@ PspCreateThread(OUT PHANDLE ThreadHandle,
     {
         {
             PTOKEN LabelToken = PsReferencePrimaryToken(Process);
-            SeSetObjectMandatoryLabel(Thread,
-                                      SepGetTokenIntegrityRid(LabelToken),
-                                      SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP);
+            NTSTATUS LabelStatus;
+
+            LabelStatus = SeSetObjectMandatoryLabel(Thread,
+                                                    SepGetTokenIntegrityRid(LabelToken),
+                                                    SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP);
+            ASSERT(NT_SUCCESS(LabelStatus));
             ObFastDereferenceObject(&Process->Token, LabelToken);
         }
         /* Wrap in SEH to protect against bad user-mode pointers */

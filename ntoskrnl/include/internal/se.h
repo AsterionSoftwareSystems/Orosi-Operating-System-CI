@@ -707,6 +707,12 @@ NTAPI
 SepMandatorySidFromRid(
     _In_ ULONG Rid);
 
+PSID
+NTAPI
+SepMandatorySidFromRidBuffered(
+    _In_ ULONG Rid,
+    _Out_ PSID Buffer);
+
 NTSTATUS
 NTAPI
 SepCopyLowBoxInfo(

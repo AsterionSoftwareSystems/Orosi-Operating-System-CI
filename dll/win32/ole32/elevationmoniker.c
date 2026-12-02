@@ -132,8 +132,8 @@ static DWORD caller_elevation(BOOL *elevated)
 
 /* UAC off, an elevated caller, or Highest for a user with no split token: plain activation of a
  * local server with the caller's token, as on Windows (an in-proc class is REGDB_E_CLASSNOTREG).
- * A limited caller goes to AppInfo. Administrator for a standard user needs the credential
- * prompt, which this path does not have yet: refused, never activated unelevated. */
+ * A limited caller, and Administrator for a standard user (AppInfo's credential prompt), go to
+ * AppInfo; neither is ever activated unelevated. */
 static HRESULT WINAPI ElevationMoniker_BindToObject(IMoniker *iface, IBindCtx *pbc, IMoniker *left,
                                                    REFIID riid, void **obj)
 {
@@ -163,11 +163,6 @@ static HRESULT WINAPI ElevationMoniker_BindToObject(IMoniker *iface, IBindCtx *p
     type = caller_elevation(&elevated);
     if (!uac_enabled() || elevated || (type == TokenElevationTypeDefault && moniker->highest))
         return CoCreateInstance(&moniker->clsid, NULL, clsctx, riid, obj);
-    if (type != TokenElevationTypeLimited)
-    {
-        WARN("%s for a standard user needs the credential prompt\n", debugstr_guid(&moniker->clsid));
-        return HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED);
-    }
     /* hwnd is in BIND_OPTS3 only; a smaller structure leaves it NULL */
     return ElevationMoniker_ActivateElevated(&moniker->clsid, moniker->highest, clsctx,
                                              bindopts.cbStruct >= sizeof(BIND_OPTS3) ? bindopts.hwnd : NULL,

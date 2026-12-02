@@ -1450,15 +1450,17 @@ NtLoadKeyEx(IN POBJECT_ATTRIBUTES TargetKey,
     UNICODE_STRING TargetKeyName, SourceFileName;
     HANDLE KmTargetKeyRootDir = NULL, KmSourceFileRootDir = NULL;
     PCM_KEY_BODY KeyBody = NULL;
+    PCM_KEY_BODY RootKeyBody = NULL;
     PCM_KEY_BODY AppRoot = NULL;
     PCMHIVE AppHive = NULL;
     HANDLE AppHandle = NULL;
     ULONG HandleAttributes;
     KPROCESSOR_MODE AppAccessMode;
+    REG_LOAD_KEY_INFORMATION LoadKeyInfo;
+    CMP_CALLBACK_CALL CallbackCall;
 
     PAGED_CODE();
 
-    UNREFERENCED_PARAMETER(Event);
     UNREFERENCED_PARAMETER(IoStatus);
 
     if (RootHandle != NULL && !(Flags & REG_APP_HIVE))
@@ -1574,6 +1576,42 @@ NtLoadKeyEx(IN POBJECT_ATTRIBUTES TargetKey,
             goto Cleanup;
     }
 
+    /* Reference the target root key for the notify Object (best-effort) */
+    if (KmTargetKeyRootDir)
+    {
+        if (!NT_SUCCESS(ObReferenceObjectByHandle(KmTargetKeyRootDir,
+                                                  KEY_READ,
+                                                  CmpKeyObjectType,
+                                                  KernelMode,
+                                                  (PVOID*)&RootKeyBody,
+                                                  NULL)))
+        {
+            RootKeyBody = NULL;
+        }
+    }
+
+    /* Setup the callback: captured and privileged, no side effect yet */
+    LoadKeyInfo.Object = RootKeyBody;
+    LoadKeyInfo.KeyName = &TargetKeyName;
+    LoadKeyInfo.SourceFile = &SourceFileName;
+    LoadKeyInfo.Flags = Flags;
+    LoadKeyInfo.TrustClassObject = KeyBody;
+    LoadKeyInfo.UserEvent = Event;
+    LoadKeyInfo.DesiredAccess = DesiredAccess;
+    LoadKeyInfo.RootHandle = RootHandle;
+    LoadKeyInfo.CallContext = NULL;
+    LoadKeyInfo.ObjectContext = NULL;
+    LoadKeyInfo.Reserved = NULL;
+    if (CmpPreCallbacks(&CallbackCall,
+                        RegNtPreLoadKey,
+                        RegNtPostLoadKey,
+                        &LoadKeyInfo,
+                        &LoadKeyInfo.CallContext,
+                        &LoadKeyInfo.ObjectContext,
+                        RootKeyBody,
+                        NULL,
+                        &Status))
+    {
     if (Flags & REG_APP_HIVE)
     {
         CmpLockRegistryExclusive();
@@ -1631,6 +1669,13 @@ NtLoadKeyEx(IN POBJECT_ATTRIBUTES TargetKey,
                            Flags,
                            KeyBody);
     }
+
+    /* Do post callback */
+    Status = CmpPostCallbacks(&CallbackCall, Status);
+    }
+
+    /* Dereference the notify root key, if any */
+    if (RootKeyBody) ObDereferenceObject(RootKeyBody);
 
     /* Dereference the trust key, if any */
     if (KeyBody) ObDereferenceObject(KeyBody);

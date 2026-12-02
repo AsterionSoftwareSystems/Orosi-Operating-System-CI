@@ -16,7 +16,7 @@ add_library(seclogon MODULE
     ${CMAKE_CURRENT_BINARY_DIR}/seclogon.def)
 
 set_module_type(seclogon win32dll UNICODE)
-target_link_libraries(seclogon wine ${PSEH_LIB})
+target_link_libraries(seclogon svcdesk wine ${PSEH_LIB})
 add_importlibs(seclogon userenv user32 win32u advapi32 rpcrt4 msvcrt kernel32 ntdll)
 add_pch(seclogon precomp.h SOURCE)
 add_cd_file(TARGET seclogon DESTINATION reactos/system32 FOR all)

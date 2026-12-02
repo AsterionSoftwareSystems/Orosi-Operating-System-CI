@@ -627,6 +627,7 @@ done:
 #define CONSENT_VERDICT_NOT_ADMIN   2
 #define CONSENT_VERDICT_REFUSED     3
 #define CONSENT_VERDICT_RESTRICTED  4
+#define CONSENT_VERDICT_LOCKED      5
 #define CONSENT_WRONG_DELAY_MS   1000
 
 typedef struct _CONSENT_CREDENTIAL_RECORD
@@ -831,8 +832,10 @@ CredWorker(
         }
         else
         {
-            Verdict = (GetLastError() == ERROR_ACCOUNT_RESTRICTION) ?
-                      CONSENT_VERDICT_RESTRICTED : CONSENT_VERDICT_WRONG;
+            DWORD LogonError = GetLastError();
+            Verdict = (LogonError == ERROR_ACCOUNT_LOCKED_OUT) ? CONSENT_VERDICT_LOCKED :
+                      (LogonError == ERROR_ACCOUNT_RESTRICTION) ? CONSENT_VERDICT_RESTRICTED :
+                      CONSENT_VERDICT_WRONG;
         }
 
         SecureZeroMemory(&Record, sizeof(Record));

@@ -1517,6 +1517,17 @@ SeSubProcessToken(
         }
         if (NT_SUCCESS(Status))
         {
+            /* A token object label tracks its integrity level: the derive builds the descriptor
+             * without a SACL, so set the level's label here - a granted or elevated token must
+             * read back its own level, not the Medium default. */
+            Status = SeSetObjectMandatoryLabel(NewToken,
+                                               SepGetTokenIntegrityRid(NewToken),
+                                               SYSTEM_MANDATORY_LABEL_NO_WRITE_UP);
+            if (!NT_SUCCESS(Status))
+                ObDereferenceObject(NewToken);
+        }
+        if (NT_SUCCESS(Status))
+        {
             /* Set the session ID */
             NewToken->SessionId = SessionId;
             NewToken->TokenInUse = InUse;

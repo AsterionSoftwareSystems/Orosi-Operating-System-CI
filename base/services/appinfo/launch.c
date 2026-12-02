@@ -12,6 +12,7 @@
 #include <appinfo_s.h>
 #include <wlsecdesk_c.h>
 #include <svcdesk.h>
+#include <winbase_undoc.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(appinfo);
 
@@ -1398,19 +1399,22 @@ RAiLaunchAdminProcess(
     StartupInfo.lpDesktop = (LPWSTR)Desktop;
     StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
     StartupInfo.wShowWindow = (WORD)pRequest->dwShowCmd;
-    if (!CreateProcessAsUserW(ProcessToken,
-                              FinalPath,
-                              CommandLine,
-                              NULL,
-                              NULL,
-                              FALSE,
-                              (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
-                                                                         : APPINFO_ALLOWED_CREATION_FLAGS)) |
-                                  CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
-                              Environment,
-                              CurrentDirectory,
-                              &StartupInfo,
-                              &ProcessInfo))
+    /* Launch the already-opened, verified file itself rather than re-opening
+     * FinalPath by name, which closes the gap between the check and the map. */
+    if (!BaseCreateProcessFromImageHandleW(hImage,
+                                           ProcessToken,
+                                           FinalPath,
+                                           CommandLine,
+                                           NULL,
+                                           NULL,
+                                           FALSE,
+                                           (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
+                                                                                      : APPINFO_ALLOWED_CREATION_FLAGS)) |
+                                               CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+                                           Environment,
+                                           CurrentDirectory,
+                                           &StartupInfo,
+                                           &ProcessInfo))
     {
         dwError = GetLastError();
         WARN("CreateProcessAsUser(elevated) failed with Error %lu\n", dwError);

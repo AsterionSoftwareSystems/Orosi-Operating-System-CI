@@ -21,6 +21,7 @@ typedef LSTATUS (WINAPI *PFN_SHREGCREATEUSKEYW)(LPCWSTR, REGSAM, HUSKEY, PHUSKEY
 typedef LSTATUS (WINAPI *PFN_SHREGCLOSEUSKEY)(HUSKEY);
 typedef LSTATUS (WINAPI *PFN_SHREGWRITEUSVALUEW)(HUSKEY, LPCWSTR, DWORD, const void *, DWORD, DWORD);
 typedef LSTATUS (WINAPI *PFN_REGLOADMUISTRINGA)(HKEY, LPCSTR, LPSTR, DWORD, LPDWORD, DWORD, LPCSTR);
+typedef LSTATUS (WINAPI *PFN_REGLOADMUISTRINGW)(HKEY, LPCWSTR, LPWSTR, DWORD, LPDWORD, DWORD, LPCWSTR);
 
 static PFN_REGRESTOREKEYW pRegRestoreKeyW;
 static PFN_REGOPENUSERCLASSESROOT pRegOpenUserClassesRoot;
@@ -28,6 +29,9 @@ static PFN_SHREGCREATEUSKEYW pSHRegCreateUSKeyW;
 static PFN_SHREGCLOSEUSKEY pSHRegCloseUSKey;
 static PFN_SHREGWRITEUSVALUEW pSHRegWriteUSValueW;
 static PFN_REGLOADMUISTRINGA pRegLoadMUIStringA;
+static PFN_REGLOADMUISTRINGW pRegLoadMUIStringW;
+
+#define IDS_MUI_DISPLAY_NAME 4200   /* KernelBaseRegistry.rc */
 
 static
 VOID
@@ -547,6 +551,48 @@ TestRegLoadMUIStringA(VOID)
     ok_long(Error, ERROR_CALL_NOT_IMPLEMENTED);
 }
 
+/* The way AppInfo reads a COM class's LocalizedString: "@file,-id" loads the string resource with no
+ * byte count and REG_MUI_STRING_TRUNCATE; plain text is not an indirect string. */
+static
+VOID
+TestRegLoadMUIStringW(VOID)
+{
+    WCHAR Module[MAX_PATH], Value[MAX_PATH + 16], Buffer[64];
+    HKEY hKey;
+    LONG Error;
+
+    if (!pRegLoadMUIStringW)
+    {
+        skip("RegLoadMUIStringW is not available\n");
+        return;
+    }
+    if (!GetModuleFileNameW(NULL, Module, _countof(Module)) ||
+        RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\LiberNTMuiStringTest", 0, NULL, REG_OPTION_VOLATILE,
+                        KEY_ALL_ACCESS, NULL, &hKey, NULL) != ERROR_SUCCESS)
+    {
+        skip("no test key\n");
+        return;
+    }
+
+    StringCchPrintfW(Value, _countof(Value), L"@%s,-%u", Module, IDS_MUI_DISPLAY_NAME);
+    RegSetValueExW(hKey, L"LocalizedString", 0, REG_SZ, (const BYTE *)Value, (DWORD)(wcslen(Value) + 1) * sizeof(WCHAR));
+    ZeroMemory(Buffer, sizeof(Buffer));
+    Error = pRegLoadMUIStringW(hKey, L"LocalizedString", Buffer, sizeof(Buffer) - sizeof(WCHAR), NULL,
+                               REG_MUI_STRING_TRUNCATE, NULL);
+    ok_long(Error, ERROR_SUCCESS);
+    ok(!wcscmp(Buffer, L"LiberNT MUI display name"), "got %S\n", Buffer);
+
+    RegSetValueExW(hKey, L"Plain", 0, REG_SZ, (const BYTE *)L"Plain name", sizeof(L"Plain name"));
+    Error = pRegLoadMUIStringW(hKey, L"Plain", Buffer, sizeof(Buffer), NULL, REG_MUI_STRING_TRUNCATE, NULL);
+    ok_long(Error, ERROR_INVALID_DATA);
+
+    Error = pRegLoadMUIStringW(hKey, L"Missing", Buffer, sizeof(Buffer), NULL, REG_MUI_STRING_TRUNCATE, NULL);
+    ok_long(Error, ERROR_FILE_NOT_FOUND);
+
+    RegCloseKey(hKey);
+    RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\LiberNTMuiStringTest");
+}
+
 START_TEST(KernelBaseRegistry)
 {
     HMODULE KernelBase, Kernel32;
@@ -563,6 +609,7 @@ START_TEST(KernelBaseRegistry)
     pSHRegCloseUSKey = (PFN_SHREGCLOSEUSKEY)GetProcAddress(KernelBase, "SHRegCloseUSKey");
     pSHRegWriteUSValueW = (PFN_SHREGWRITEUSVALUEW)GetProcAddress(KernelBase, "SHRegWriteUSValueW");
     pRegLoadMUIStringA = (PFN_REGLOADMUISTRINGA)GetProcAddress(KernelBase, "RegLoadMUIStringA");
+    pRegLoadMUIStringW = (PFN_REGLOADMUISTRINGW)GetProcAddress(KernelBase, "RegLoadMUIStringW");
 
     ok(GetProcAddress(Kernel32, "RegRestoreKeyW") != NULL, "kernel32 does not export RegRestoreKeyW\n");
     ok(GetProcAddress(Kernel32, "RegOpenUserClassesRoot") != NULL, "kernel32 does not export RegOpenUserClassesRoot\n");
@@ -571,4 +618,5 @@ START_TEST(KernelBaseRegistry)
     TestRegOpenUserClassesRoot();
     TestSHRegCreateUSKey();
     TestRegLoadMUIStringA();
+    TestRegLoadMUIStringW();
 }

@@ -189,6 +189,92 @@ static void TestPaths(void)
     CHECK(!LnTargetItemAllowed(L"Windows\\System32\\drivers\\win32k.sys", 3));
 }
 
+/* The optional trust field (TIL-SERVICING-PROPOSAL.md section 1) */
+static void TestManifestTrust(void)
+{
+    LN_MANIFEST m;
+    static const char head[] = "{\"schemaVersion\":1,\"packageId\":\"p.id\",\"releaseVersion\":\"1.0\",\"type\":\"system-component\","
+        "\"targetFamily\":\"Orosi\",\"architecture\":\"amd64\","
+        "\"certificateSha256\":\"829459d8db6adc0a4fe7500e0572149e1d469b6a3707cf48e374b7660d754a34\",\"payloads\":[";
+    static const char item[] = "{\"path\":\"a.bin\",\"target\":\"%s\","
+        "\"sha256\":\"197c7c60ef8a8470a38d1a9212bdfde9cfe6fd4be910825fe6ac7880ac765d16\"%s}";
+    static const char sys32[] = "Windows\\\\System32\\\\msconfig.exe";
+    char text[2048], one[1024];
+
+#define MKT(target, trust) do { sprintf(one, item, target, trust); strcpy(text, head); strcat(text, one); strcat(text, "]}"); } while (0)
+    Section("manifest trust");
+
+    MKT(sys32, ",\"trust\":{\"component\":\"msconfig\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(0, LnManifestParse(text, strlen(text), &m));
+    CHECK(!strcmp(m.items[0].trust.component, "msconfig") && m.items[0].trust.roles == LN_TRUST_ROLE_AUTO_ELEVATE &&
+          m.items[0].trust.argumentRule == LN_TRUST_ARGS_NONE && !m.items[0].trust.arguments);
+    LnManifestFree(&m);
+
+    MKT(sys32, "");
+    CHECK_ERR(0, LnManifestParse(text, strlen(text), &m));
+    CHECK(m.items[0].trust.component[0] == 0 && m.items[0].trust.roles == 0);
+    LnManifestFree(&m);
+
+    MKT(sys32, ",\"trust\":{\"component\":\"msconfig\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"listed\",\"values\":[\"/a\",\"/b c\"]}}");
+    CHECK_ERR(0, LnManifestParse(text, strlen(text), &m));
+    CHECK(m.items[0].trust.arguments && !wcscmp(m.items[0].trust.arguments, L"/a") &&
+          !wcscmp(m.items[0].trust.arguments + 3, L"/b c") && m.items[0].trust.arguments[7] == 0);
+    LnManifestFree(&m);
+
+    /* "any" needs the audit reference */
+    MKT(sys32, ",\"trust\":{\"component\":\"msconfig\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"any\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    MKT(sys32, ",\"trust\":{\"component\":\"msconfig\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"any\"},\"audit\":\"uac/til-audit/msconfig.md\"}");
+    CHECK_ERR(0, LnManifestParse(text, strlen(text), &m));
+    CHECK(m.items[0].trust.audit && !wcscmp(m.items[0].trust.audit, L"uac/til-audit/msconfig.md"));
+    LnManifestFree(&m);
+
+    /* comAutoApprove needs well-formed class ids */
+    MKT("Windows\\\\System32\\\\srv.dll", ",\"trust\":{\"component\":\"srv\",\"roles\":[\"comAutoApprove\"],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    MKT("Windows\\\\System32\\\\srv.dll", ",\"trust\":{\"component\":\"srv\",\"roles\":[\"comAutoApprove\"],\"arguments\":{\"rule\":\"none\"},\"clsid\":[\"{not-a-clsid}\"]}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    MKT("Windows\\\\System32\\\\srv.dll", ",\"trust\":{\"component\":\"srv\",\"roles\":[\"comAutoApprove\"],\"arguments\":{\"rule\":\"none\"},\"clsid\":[\"{3E5FC7F9-9A51-4367-9063-A120244FBEC7}\"]}");
+    CHECK_ERR(0, LnManifestParse(text, strlen(text), &m));
+    CHECK(m.items[0].trust.clsids && !wcscmp(m.items[0].trust.clsids, L"{3E5FC7F9-9A51-4367-9063-A120244FBEC7}"));
+    LnManifestFree(&m);
+
+    /* Where each role may point */
+    MKT("Windows\\\\System32\\\\sub\\\\x.exe", ",\"trust\":{\"component\":\"x\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    MKT("Program Files\\\\App\\\\x.exe", ",\"trust\":{\"component\":\"x\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    MKT("Program Files\\\\App\\\\x.exe", ",\"trust\":{\"component\":\"x\",\"roles\":[\"uiAccess\"],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(0, LnManifestParse(text, strlen(text), &m));
+    LnManifestFree(&m);
+    MKT("Windows\\\\System32\\\\x.dll", ",\"trust\":{\"component\":\"x\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+
+    /* Malformed: unknown role, no roles, unknown rule, bad component id, trust on a delete item */
+    MKT(sys32, ",\"trust\":{\"component\":\"msconfig\",\"roles\":[\"admin\"],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    MKT(sys32, ",\"trust\":{\"component\":\"msconfig\",\"roles\":[],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    MKT(sys32, ",\"trust\":{\"component\":\"msconfig\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"some\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    MKT(sys32, ",\"trust\":{\"component\":\"ms config\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"none\"}}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+    strcpy(text, head);
+    strcat(text, "{\"action\":\"delete\",\"target\":\"Windows\\\\System32\\\\old.exe\",\"trust\":{\"component\":\"old\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"none\"}}}]}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+
+    /* One entry per component */
+    strcpy(text, head);
+    sprintf(one, item, sys32, ",\"trust\":{\"component\":\"c\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"none\"}}");
+    strcat(text, one);
+    strcat(text, ",");
+    sprintf(one, item, "Windows\\\\System32\\\\other.exe", ",\"trust\":{\"component\":\"C\",\"roles\":[\"autoElevate\"],\"arguments\":{\"rule\":\"none\"}}");
+    strcat(text, one);
+    strcat(text, "]}");
+    CHECK_ERR(LN_E_MANIFEST_INVALID, LnManifestParse(text, strlen(text), &m));
+#undef MKT
+}
+
 static void TestManifest(void)
 {
     LN_MANIFEST m;
@@ -1749,6 +1835,7 @@ int wmain(int argc, WCHAR **argv)
     TestJson();
     TestPaths();
     TestManifest();
+    TestManifestTrust();
     TestTransactionId();
     TestJournal();
     TestTarget();

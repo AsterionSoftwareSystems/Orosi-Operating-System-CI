@@ -70,6 +70,8 @@ StopRpcServer(VOID)
 #define APPINFO_ELEVATED_PROCESS_ACCESS (SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION)
 #define APPINFO_ALLOWED_CREATION_FLAGS (CREATE_NEW_CONSOLE | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | \
                                      DETACHED_PROCESS | CREATE_DEFAULT_ERROR_MODE | CREATE_BREAKAWAY_FROM_JOB)
+/* The caller does not choose job breakaway for a child it gets without a prompt */
+#define APPINFO_AUTO_APPROVED_CREATION_FLAGS (APPINFO_ALLOWED_CREATION_FLAGS & ~CREATE_BREAKAWAY_FROM_JOB)
 
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
@@ -410,6 +412,7 @@ OpenElevationImage(
     _In_opt_ PCWSTR CommandLine,
     _In_opt_ PCWSTR CurrentDirectory,
     _Out_ PHANDLE phFile,
+    _Out_writes_(MAX_PATH) PWSTR SearchedPath,
     _Out_writes_(FinalPathChars) PWSTR FinalPath,
     _In_ DWORD FinalPathChars)
 {
@@ -419,6 +422,7 @@ OpenElevationImage(
     PCWSTR Source, End;
 
     *phFile = NULL;
+    SearchedPath[0] = UNICODE_NULL;
     FinalPath[0] = UNICODE_NULL;
 
     if (ApplicationName != NULL && ApplicationName[0] != UNICODE_NULL)
@@ -505,6 +509,7 @@ OpenElevationImage(
         goto fail;
     }
 
+    StringCchCopyW(SearchedPath, MAX_PATH, Found);
     *phFile = hFile;
     return ERROR_SUCCESS;
 
@@ -600,13 +605,13 @@ RAiLaunchAdminProcess(
     PVOID Environment = NULL;
     STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
     PROCESS_INFORMATION ProcessInfo = { 0 };
-    WCHAR FinalPath[MAX_PATH];
+    WCHAR SearchedPath[MAX_PATH], FinalPath[MAX_PATH], SystemDir[MAX_PATH];
     PWSTR CommandLine = NULL;
-    PCWSTR Desktop;
+    PCWSTR Desktop, CurrentDirectory = NULL;
     LUID LogonId;
     DWORD SessionId = 0, CallerPid = 0, Policy, Length, dwError;
     DWORD_PTR hwndOwner = 0;
-    BOOL Allowed = FALSE;
+    BOOL Allowed = FALSE, AutoApproved = FALSE;
     handle_t hSecureDesktop = NULL;
     PCWSTR ConsentDesktop;
 
@@ -640,7 +645,7 @@ RAiLaunchAdminProcess(
     }
 
     dwError = OpenElevationImage(hBinding, pRequest->ApplicationName, pRequest->CommandLine,
-                                 pRequest->CurrentDirectory, &hImage, FinalPath, _countof(FinalPath));
+                                 pRequest->CurrentDirectory, &hImage, SearchedPath, FinalPath, _countof(FinalPath));
     if (dwError != ERROR_SUCCESS)
         goto done;
 
@@ -652,7 +657,11 @@ RAiLaunchAdminProcess(
         goto done;
     }
 
-    if (Policy != 0)
+    /* Policy 5 is "consent for non-Windows binaries": a listed system component needs none */
+    if (Policy == 5)
+        AutoApproved = IsAutoApprovedImage(hImage, SearchedPath, FinalPath, pRequest->CommandLine);
+
+    if (Policy != 0 && !AutoApproved)
     {
         DWORD OwnerPid = 0;
 
@@ -718,13 +727,41 @@ RAiLaunchAdminProcess(
         }
     }
 
-    if (!CreateEnvironmentBlock(&Environment, Linked.LinkedToken, FALSE))
+    if (AutoApproved)
+    {
+        /* Nothing the caller chose but the listed arguments: its argv[0], directory and
+         * variables stay out, so the DLL search sees only administrator-owned directories */
+        PCWSTR Arguments = GetCommandArguments(pRequest->CommandLine);
+
+        dwError = CreateSanitizedEnvironment(Linked.LinkedToken, &Environment);
+        if (dwError != ERROR_SUCCESS)
+            goto done;
+        Length = (DWORD)(wcslen(FinalPath) + wcslen(Arguments) + 4);
+        CommandLine = HeapAlloc(GetProcessHeap(), 0, Length * sizeof(WCHAR));
+        if (CommandLine == NULL)
+        {
+            dwError = ERROR_NOT_ENOUGH_MEMORY;
+            goto done;
+        }
+        StringCchPrintfW(CommandLine, Length, Arguments[0] ? L"\"%ls\" %ls" : L"\"%ls\"", FinalPath, Arguments);
+        if (!GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
+        {
+            dwError = GetLastError();
+            goto done;
+        }
+        CurrentDirectory = SystemDir;
+    }
+    else if (!CreateEnvironmentBlock(&Environment, Linked.LinkedToken, FALSE))
     {
         dwError = GetLastError();
         goto done;
     }
+    else
+    {
+        CurrentDirectory = pRequest->CurrentDirectory;
+    }
 
-    if (pRequest->CommandLine != NULL)
+    if (!AutoApproved && pRequest->CommandLine != NULL)
     {
         Length = (DWORD)wcslen(pRequest->CommandLine) + 1;
         CommandLine = HeapAlloc(GetProcessHeap(), 0, Length * sizeof(WCHAR));
@@ -745,15 +782,32 @@ RAiLaunchAdminProcess(
                               NULL,
                               NULL,
                               FALSE,
-                              (pRequest->dwCreationFlags & APPINFO_ALLOWED_CREATION_FLAGS) | CREATE_UNICODE_ENVIRONMENT,
+                              (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
+                                                                         : APPINFO_ALLOWED_CREATION_FLAGS)) |
+                                  CREATE_UNICODE_ENVIRONMENT | (AutoApproved ? CREATE_SUSPENDED : 0),
                               Environment,
-                              pRequest->CurrentDirectory,
+                              CurrentDirectory,
                               &StartupInfo,
                               &ProcessInfo))
     {
         dwError = GetLastError();
         WARN("CreateProcessAsUser(elevated) failed with Error %lu\n", dwError);
         goto done;
+    }
+
+    if (AutoApproved)
+    {
+        /* Started by path: it must be the file that was hashed, or it never runs */
+        if (!ProcessRunsImage(ProcessInfo.hProcess, hImage))
+        {
+            ERR("The process started for %S does not run the listed file; it is ended\n", FinalPath);
+            TerminateProcess(ProcessInfo.hProcess, ERROR_ACCESS_DENIED);
+            CloseHandle(ProcessInfo.hThread);
+            CloseHandle(ProcessInfo.hProcess);
+            dwError = ERROR_ACCESS_DENIED;
+            goto done;
+        }
+        ResumeThread(ProcessInfo.hThread);
     }
 
     if (Grant && WatchDesktopGrant(Grant, ProcessInfo.hProcess))
@@ -780,7 +834,9 @@ done:
         CloseHandle(hImage);
     if (CommandLine != NULL)
         HeapFree(GetProcessHeap(), 0, CommandLine);
-    if (Environment != NULL)
+    if (Environment != NULL && AutoApproved)
+        HeapFree(GetProcessHeap(), 0, Environment);
+    else if (Environment != NULL)
         DestroyEnvironmentBlock(Environment);
     if (Grant != NULL)
         ReleaseDesktopGrant(Grant);

@@ -1,0 +1,53 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "win11-msvc-amd64",
+      "displayName": "Windows 11 (MSVC, amd64)",
+      "description": "Standalone Win11 build with MSVC toolchain (amd64)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ARCH": "amd64"
+      },
+      "binaryDir": "${sourceDir}/build-win11-msvc-amd64"
+    },
+    {
+      "name": "win11-clang-amd64",
+      "displayName": "Windows 11 (Clang, amd64) - MSYS2",
+      "description": "Standalone Win11 build with Clang from MSYS2 (amd64)",
+      "generator": "Ninja Multi-Config",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ARCH": "amd64",
+        "CMAKE_C_COMPILER": "C:/msys64/clang64/bin/clang.exe",
+        "CMAKE_CXX_COMPILER": "C:/msys64/clang64/bin/clang++.exe",
+        "CMAKE_RC_COMPILER": "C:/msys64/clang64/bin/windres.exe"
+      },
+      "binaryDir": "${sourceDir}/build-win11-clang-amd64"
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "win11-msvc-amd64",
+      "configurePreset": "win11-msvc-amd64",
+      "jobs": 0
+    },
+    {
+      "name": "win11-clang-amd64",
+      "configurePreset": "win11-clang-amd64",
+      "jobs": 0
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "win11-msvc-amd64",
+      "configurePreset": "win11-msvc-amd64"
+    },
+    {
+      "name": "win11-clang-amd64",
+      "configurePreset": "win11-clang-amd64"
+    }
+  ]
+}

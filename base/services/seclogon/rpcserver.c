@@ -898,6 +898,45 @@ SeclClientPrimaryToken(
 }
 
 
+/* The LimitBlankPasswordUse policy (default on; absent reads as on) */
+static
+BOOL
+SeclLimitBlankPasswordUse(VOID)
+{
+    HKEY hKey;
+    DWORD Value = 1, Size = sizeof(Value), Type;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                      L"SYSTEM\\CurrentControlSet\\Control\\Lsa",
+                      0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+    {
+        return TRUE;
+    }
+    if (RegQueryValueExW(hKey, L"LimitBlankPasswordUse", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
+        Type != REG_DWORD)
+    {
+        Value = 1;
+    }
+    RegCloseKey(hKey);
+    return Value != 0;
+}
+
+/* The policy covers local accounts only: an empty domain, ".", or this computer's name */
+static
+BOOL
+SeclTargetIsLocal(
+    _In_opt_ PCWSTR Domain)
+{
+    WCHAR Computer[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD Length = _countof(Computer);
+
+    if (Domain == NULL || Domain[0] == UNICODE_NULL)
+        return TRUE;
+    if (Domain[0] == L'.' && Domain[1] == UNICODE_NULL)
+        return TRUE;
+    return GetComputerNameW(Computer, &Length) && _wcsicmp(Domain, Computer) == 0;
+}
+
 VOID
 __stdcall
 SeclCreateProcessWithLogonW(
@@ -969,6 +1008,19 @@ SeclCreateProcessWithLogonW(
                        LOGON32_LOGON_INTERACTIVE,
                        LOGON32_PROVIDER_DEFAULT,
                        &hToken);
+        /* Applied after the logon succeeds so a missing account keeps its own error; msv1_0
+           skips this policy for a trusted caller, so the secondary logon enforces it here. */
+        if (rc != FALSE &&
+            (pRequest->Password == NULL || pRequest->Password[0] == UNICODE_NULL) &&
+            SeclTargetIsLocal(pRequest->Domain) &&
+            SeclLimitBlankPasswordUse())
+        {
+            CloseHandle(hToken);
+            hToken = NULL;
+            dwError = ERROR_ACCOUNT_RESTRICTION;
+            WARN("Blank password refused for the secondary logon (LimitBlankPasswordUse)\n");
+            goto done;
+        }
     }
     if (rc == FALSE)
     {

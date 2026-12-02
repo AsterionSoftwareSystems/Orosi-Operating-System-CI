@@ -1182,6 +1182,7 @@ RAiLaunchAdminProcess(
     DWORD SessionId = 0, CallerPid = 0, Length, dwError, Type = 0, UserPolicy;
     DWORD_PTR hwndOwner = 0;
     HANDLE ProcessToken = NULL, VerifiedToken = NULL;
+    BOOL ForceSecureDesktop = FALSE;
     handle_t hSecureDesktop = NULL;
     PSID CallerSid = NULL;
     BYTE CallerUserBuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
@@ -1233,7 +1234,7 @@ RAiLaunchAdminProcess(
         Linked.LinkedToken != NULL)
     {
         ProcessToken = Linked.LinkedToken;
-        Policy = AppInfoAdminPrompt(NULL);
+        Policy = AppInfoAdminPrompt(&ForceSecureDesktop);
 
         /* The credential modes run here, against the caller's own account: a plain appinfo client
          * answers ERROR_ELEVATION_REQUIRED, but the broker can verify the password and elevate. */
@@ -1277,9 +1278,10 @@ RAiLaunchAdminProcess(
 
         /* The policy is the broker's to read; both prompts go to the secure desktop when it says
          * so, and a secure desktop that cannot be held refuses the request (no quieter prompt
-         * instead). An absent value means on, as on Windows. */
+         * instead). An absent value means on, as on Windows. Policies 1 and 2 force the secure
+         * desktop whatever PromptOnSecureDesktop says, as Win11 does. */
         ConsentDesktop = Desktop;
-        if (ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
+        if (ForceSecureDesktop || ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
         {
             dwError = SecureDesktopBegin(SessionId, CONSENT_TIMEOUT_MS, &hSecureDesktop);
             if (dwError != ERROR_SUCCESS)

@@ -46,8 +46,16 @@ CheckChildImage(HANDLE Process, LPCWSTR Expected, BOOL BaseNameOnly)
     DWORD Length = ARRAYSIZE(ChildImage);
     LPCWSTR Have, Slash;
 
-    if (!pQueryImageName || !pQueryImageName(Process, 0, ChildImage, &Length))
+    if (!pQueryImageName)
+    {
+        ok(FALSE, "QueryFullProcessImageNameW is unavailable; cannot verify the child image\n");
         return;
+    }
+    if (!pQueryImageName(Process, 0, ChildImage, &Length))
+    {
+        ok(FALSE, "QueryFullProcessImageNameW failed with %lu\n", GetLastError());
+        return;
+    }
 
     Have = ChildImage;
     if (BaseNameOnly)
@@ -194,6 +202,96 @@ START_TEST(CreateProcessFromImageHandle)
             CloseHandle(Handle);
         }
         DeleteFileW(Script);
+    }
+
+    /* (f) a primary token routes through the token path; the mapped image is still X */
+    {
+        HANDLE SelfToken, DupToken = NULL;
+        if (OpenProcessToken(GetCurrentProcess(),
+                             TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &SelfToken))
+        {
+            if (DuplicateTokenEx(SelfToken, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation,
+                                 TokenPrimary, &DupToken))
+            {
+                Handle = OpenImage(Image, GENERIC_READ | GENERIC_EXECUTE);
+                if (Handle != INVALID_HANDLE_VALUE)
+                {
+                    StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine),
+                                     L"\"%s\" CreateProcessFromImageHandle exit", Image);
+                    if (ok(pCreateFromHandle(Handle, DupToken, Image, CommandLine, NULL, NULL, FALSE,
+                                             0, NULL, NULL, &StartupInfo, &ProcessInfo),
+                           "creating from a handle with a primary token failed with %lu\n", GetLastError()))
+                    {
+                        CheckChildImage(ProcessInfo.hProcess, Image, FALSE);
+                        ok(WaitForSingleObject(ProcessInfo.hProcess, 30000) == WAIT_OBJECT_0,
+                           "the token-path child did not exit\n");
+                        CloseHandle(ProcessInfo.hThread);
+                        CloseHandle(ProcessInfo.hProcess);
+                    }
+                    CloseHandle(Handle);
+                }
+                CloseHandle(DupToken);
+            }
+            CloseHandle(SelfToken);
+        }
+    }
+
+    /* (g) an IFEO debugger redirect drops the handle and launches the debugger by name */
+    {
+        WCHAR KeyPath[MAX_PATH], Debugger[MAX_PATH + 16], System[MAX_PATH];
+        LPCWSTR Base = wcsrchr(Image, L'\\');
+        HKEY Key;
+
+        Base = Base ? Base + 1 : Image;
+        if (GetSystemDirectoryW(System, ARRAYSIZE(System)) &&
+            SUCCEEDED(StringCchPrintfW(KeyPath, ARRAYSIZE(KeyPath),
+                L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\%s", Base)) &&
+            RegCreateKeyExW(HKEY_LOCAL_MACHINE, KeyPath, 0, NULL, 0, KEY_SET_VALUE, NULL, &Key, NULL) == ERROR_SUCCESS)
+        {
+            StringCchPrintfW(Debugger, ARRAYSIZE(Debugger), L"%s\\cmd.exe /c exit", System);
+            RegSetValueExW(Key, L"Debugger", 0, REG_SZ, (const BYTE *)Debugger,
+                           (DWORD)((wcslen(Debugger) + 1) * sizeof(WCHAR)));
+
+            Handle = OpenImage(Image, GENERIC_READ | GENERIC_EXECUTE);
+            if (Handle != INVALID_HANDLE_VALUE)
+            {
+                StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine),
+                                 L"\"%s\" CreateProcessFromImageHandle exit", Image);
+                if (ok(pCreateFromHandle(Handle, NULL, Image, CommandLine, NULL, NULL, FALSE,
+                                         0, NULL, NULL, &StartupInfo, &ProcessInfo),
+                       "the IFEO redirect failed with %lu\n", GetLastError()))
+                {
+                    CheckChildImage(ProcessInfo.hProcess, L"cmd.exe", TRUE);
+                    WaitForSingleObject(ProcessInfo.hProcess, 30000);
+                    CloseHandle(ProcessInfo.hThread);
+                    CloseHandle(ProcessInfo.hProcess);
+                }
+                CloseHandle(Handle);
+            }
+            RegDeleteValueW(Key, L"Debugger");
+            RegCloseKey(Key);
+            RegDeleteKeyW(HKEY_LOCAL_MACHINE, KeyPath);
+        }
+        else
+        {
+            skip("IFEO is not writable (needs admin): the debugger-redirect row is skipped\n");
+        }
+    }
+
+    /* (h) a NULL application name still checks the resolved command-line image against the handle */
+    Handle = OpenImage(Image, GENERIC_READ | GENERIC_EXECUTE);
+    ok(Handle != INVALID_HANDLE_VALUE, "reopening for the NULL-name row failed with %lu\n", GetLastError());
+    if (Handle != INVALID_HANDLE_VALUE)
+    {
+        StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine),
+                         L"\"%s\" CreateProcessFromImageHandle exit", Other);
+        SetLastError(0xdeadbeef);
+        ok(!pCreateFromHandle(Handle, NULL, NULL, CommandLine, NULL, NULL, FALSE,
+                              0, NULL, NULL, &StartupInfo, &ProcessInfo),
+           "a NULL name over a mismatched command line unexpectedly succeeded\n");
+        ok(GetLastError() == ERROR_INVALID_PARAMETER,
+           "NULL-name mismatch set error %lu, expected ERROR_INVALID_PARAMETER\n", GetLastError());
+        CloseHandle(Handle);
     }
 
 Cleanup:

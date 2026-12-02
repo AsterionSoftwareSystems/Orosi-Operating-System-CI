@@ -41,6 +41,7 @@ extern void func_CpuSetsApi(void);
 extern void func_CreateAfterMissingName(void);
 extern void func_CreateDirectoryRoot(void);
 extern void func_CreateProcess(void);
+extern void func_CreateProcessFromImageHandle(void);
 extern void func_DefaultActCtx(void);
 extern void func_ElevationRequired(void);
 extern void func_DeleteFileCase(void);
@@ -285,6 +286,7 @@ const struct test winetest_testlist[] =
     { "CreateAfterMissingName",      func_CreateAfterMissingName },
     { "CreateDirectoryRoot",         func_CreateDirectoryRoot },
     { "CreateProcess",               func_CreateProcess },
+    { "CreateProcessFromImageHandle", func_CreateProcessFromImageHandle },
     { "DefaultActCtx",               func_DefaultActCtx },
     { "ElevationRequired",           func_ElevationRequired },
     { "DeleteFileCase",              func_DeleteFileCase },

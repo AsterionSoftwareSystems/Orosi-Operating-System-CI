@@ -366,6 +366,26 @@ NtQueryDefaultLocale(
 NTSYSCALLAPI
 NTSTATUS
 NTAPI
+NtGetNlsSectionPtr(
+    _In_ ULONG SectionType,
+    _In_ ULONG SectionData,
+    _In_opt_ PVOID ContextData,
+    _Out_ PVOID *SectionPointer,
+    _Out_ PSIZE_T SectionSize
+);
+
+NTSYSCALLAPI
+NTSTATUS
+NTAPI
+NtInitializeNlsFiles(
+    _Out_ PVOID *BaseAddress,
+    _Out_ PLCID DefaultLocaleId,
+    _Out_opt_ PLARGE_INTEGER DefaultCasingTableSize
+);
+
+NTSYSCALLAPI
+NTSTATUS
+NTAPI
 NtQueryLicenseValue(
     _In_ PUNICODE_STRING ValueName,
     _Out_opt_ PULONG Type,

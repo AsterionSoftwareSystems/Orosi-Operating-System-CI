@@ -1696,14 +1696,14 @@
 @ stdcall -stub -version=0x600+ ZwGetMUIRegistryInfo(long ptr ptr)
 @ stdcall -version=0x600+ ZwGetNextProcess(ptr long long long ptr)
 @ stdcall -version=0x600+ ZwGetNextThread(ptr ptr long long long ptr)
-@ stdcall -version=0x600+ ZwGetNlsSectionPtr(long long ptr ptr ptr) NtGetNlsSectionPtr
+@ stdcall -version=0x600+ ZwGetNlsSectionPtr(long long ptr ptr ptr)
 @ stdcall -version=0x600+ ZwGetNotificationResourceManager(ptr ptr long ptr ptr long ptr) NtGetNotificationResourceManager
 @ stdcall ZwGetPlugPlayEvent(long long ptr long)
 @ stdcall ZwGetWriteWatch(long long ptr long ptr ptr ptr)
 @ stdcall ZwImpersonateAnonymousToken(ptr)
 @ stdcall ZwImpersonateClientOfPort(ptr ptr)
 @ stdcall ZwImpersonateThread(ptr ptr ptr)
-@ stdcall -stub -version=0x600+ ZwInitializeNlsFiles(ptr ptr ptr ptr)
+@ stdcall -version=0x600+ ZwInitializeNlsFiles(ptr ptr ptr)
 @ stdcall ZwInitializeRegistry(long)
 @ stdcall ZwInitiatePowerAction(long long long long)
 @ stdcall ZwIsProcessInJob(long long)

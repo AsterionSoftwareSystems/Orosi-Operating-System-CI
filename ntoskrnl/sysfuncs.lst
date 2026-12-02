@@ -93,11 +93,13 @@ NtFreeVirtualMemory 4
 NtFsControlFile 10
 NtGetContextThread 2
 NtGetDevicePowerState 2
+NtGetNlsSectionPtr 5
 NtGetPlugPlayEvent 4
 NtGetWriteWatch 7
 NtImpersonateAnonymousToken 1
 NtImpersonateClientOfPort 2
 NtImpersonateThread 3
+NtInitializeNlsFiles 3
 NtInitializeRegistry 1
 NtInitiatePowerAction 4
 NtIsProcessInJob 2

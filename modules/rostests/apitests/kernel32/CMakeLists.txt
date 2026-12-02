@@ -48,6 +48,7 @@ list(APPEND SOURCE
     CreateAfterMissingName.c
     CreateDirectoryRoot.c
     CreateProcess.c
+    CreateProcessFromImageHandle.c
     DefaultActCtx.c
     ElevationRequired.c
     DeleteFileCase.c

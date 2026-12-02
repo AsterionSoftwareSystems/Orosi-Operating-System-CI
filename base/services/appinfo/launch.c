@@ -1179,6 +1179,7 @@ LaunchHeldImageAsUser(
 {
     BOOLEAN Impersonating = NT_SUCCESS(RtlImpersonateSelf(SecurityImpersonation));
     BOOL Launched;
+    DWORD LastError;
 
     if (Impersonating)
     {
@@ -1188,10 +1189,15 @@ LaunchHeldImageAsUser(
     Launched = BaseCreateProcessFromImageHandleW(hImage, Token, Path, CommandLine, NULL, NULL, FALSE,
                                                  CreationFlags, Environment, CurrentDirectory,
                                                  StartupInfo, ProcessInfo);
+    /* capture the failure before RevertToSelf, which would overwrite the last error */
+    LastError = Launched ? ERROR_SUCCESS : GetLastError();
     if (Impersonating)
         RevertToSelf();
     if (!Launched)
+    {
+        SetLastError(LastError);
         return FALSE;
+    }
     /* The elevated process and thread belong to the user, not to this service */
     ApplyUserSecurity(ProcessInfo->hProcess, Token);
     ApplyUserSecurity(ProcessInfo->hThread, Token);

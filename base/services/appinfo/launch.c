@@ -13,6 +13,7 @@
 #include <wlsecdesk_c.h>
 #include <svcdesk.h>
 #include <winbase_undoc.h>
+#include <ndk/setypes.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(appinfo);
 
@@ -1127,6 +1128,39 @@ WatchProfileUnload(
     return TRUE;
 }
 
+/* Give an object the security the token carries by default (its user as owner, the token's
+ * default DACL), the way CreateProcessAsUserW does, instead of this SYSTEM service's own. */
+static
+VOID
+ApplyUserSecurity(_In_ HANDLE Object, _In_ HANDLE Token)
+{
+    BYTE OwnerBuf[256], GroupBuf[256];
+    PTOKEN_OWNER Owner = (PTOKEN_OWNER)OwnerBuf;
+    PTOKEN_PRIMARY_GROUP Group = (PTOKEN_PRIMARY_GROUP)GroupBuf;
+    PTOKEN_DEFAULT_DACL Dacl;
+    SECURITY_DESCRIPTOR Sd;
+    DWORD Len = 0;
+
+    GetTokenInformation(Token, TokenDefaultDacl, NULL, 0, &Len);
+    if (Len == 0)
+        return;
+    Dacl = (PTOKEN_DEFAULT_DACL)HeapAlloc(GetProcessHeap(), 0, Len);
+    if (Dacl == NULL)
+        return;
+    if (GetTokenInformation(Token, TokenDefaultDacl, Dacl, Len, &Len) &&
+        GetTokenInformation(Token, TokenOwner, Owner, sizeof(OwnerBuf), &Len) &&
+        GetTokenInformation(Token, TokenPrimaryGroup, Group, sizeof(GroupBuf), &Len) &&
+        InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION))
+    {
+        SetSecurityDescriptorOwner(&Sd, Owner->Owner, FALSE);
+        SetSecurityDescriptorGroup(&Sd, Group->PrimaryGroup, FALSE);
+        SetSecurityDescriptorDacl(&Sd, TRUE, Dacl->DefaultDacl, FALSE);
+        SetKernelObjectSecurity(Object, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                        DACL_SECURITY_INFORMATION, &Sd);
+    }
+    HeapFree(GetProcessHeap(), 0, Dacl);
+}
+
 /* The process is created suspended and started only if its image is the very file the broker
  * opened and consent verified: a parent directory swapped for a junction between the open and
  * the create would otherwise run a different binary under the verified prompt. */
@@ -1399,26 +1433,40 @@ RAiLaunchAdminProcess(
     StartupInfo.lpDesktop = (LPWSTR)Desktop;
     StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
     StartupInfo.wShowWindow = (WORD)pRequest->dwShowCmd;
-    /* Launch the already-opened, verified file itself rather than re-opening
-     * FinalPath by name, which closes the gap between the check and the map. */
-    if (!BaseCreateProcessFromImageHandleW(hImage,
-                                           ProcessToken,
-                                           FinalPath,
-                                           CommandLine,
-                                           NULL,
-                                           NULL,
-                                           FALSE,
-                                           (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
-                                                                                      : APPINFO_ALLOWED_CREATION_FLAGS)) |
-                                               CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
-                                           Environment,
-                                           CurrentDirectory,
-                                           &StartupInfo,
-                                           &ProcessInfo))
+    /* Assigning a token that is not this service's own needs SeAssignPrimaryTokenPrivilege,
+     * which CreateProcessAsUserW used to enable around the call; do it here for the direct one. */
     {
-        dwError = GetLastError();
-        WARN("CreateProcessAsUser(elevated) failed with Error %lu\n", dwError);
-        goto done;
+        BOOLEAN Impersonating = NT_SUCCESS(RtlImpersonateSelf(SecurityImpersonation));
+        BOOL Launched;
+        if (Impersonating)
+        {
+            BOOLEAN OldState;
+            RtlAdjustPrivilege(SE_ASSIGNPRIMARYTOKEN_PRIVILEGE, TRUE, TRUE, &OldState);
+        }
+        /* Launch the already-opened, verified file itself rather than re-opening FinalPath
+         * by name, which closes the gap between the check and the map. */
+        Launched = BaseCreateProcessFromImageHandleW(hImage,
+                                                     ProcessToken,
+                                                     FinalPath,
+                                                     CommandLine,
+                                                     NULL,
+                                                     NULL,
+                                                     FALSE,
+                                                     (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
+                                                                                                : APPINFO_ALLOWED_CREATION_FLAGS)) |
+                                                         CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+                                                     Environment,
+                                                     CurrentDirectory,
+                                                     &StartupInfo,
+                                                     &ProcessInfo);
+        if (Impersonating)
+            RevertToSelf();
+        if (!Launched)
+        {
+            dwError = GetLastError();
+            WARN("BaseCreateProcessFromImageHandleW(elevated) failed with Error %lu\n", dwError);
+            goto done;
+        }
     }
 
     /* Started by path and resumed only once it is the file that was verified (and, for a
@@ -1453,6 +1501,9 @@ RAiLaunchAdminProcess(
     pResponse->hThread = 0;
     pResponse->dwProcessId = ProcessInfo.dwProcessId;
     pResponse->dwThreadId = ProcessInfo.dwThreadId;
+    /* The elevated process and thread belong to the user, not to this service */
+    ApplyUserSecurity(ProcessInfo.hProcess, ProcessToken);
+    ApplyUserSecurity(ProcessInfo.hThread, ProcessToken);
     ResumeThread(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hProcess);

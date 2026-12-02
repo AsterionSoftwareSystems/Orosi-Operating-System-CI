@@ -1811,14 +1811,14 @@ end:
 
 static void insert_picture(void)
 {
-    static const WCHAR filter[] = L"Image files (*.bmp;*.png;*.jpg;*.gif) *.bmp;*.png;*.jpg;*.jpeg;*.gif All files *.* ";
+    static const WCHAR filter[] = L"Image files (*.bmp;*.png;*.jpg;*.gif)\0*.bmp;*.png;*.jpg;*.jpeg;*.gif\0All files\0*.*\0";
     OPENFILENAMEW ofn;
     WCHAR path[MAX_PATH];
     HGLOBAL rtf;
     UINT width, height;
 
     ZeroMemory(&ofn, sizeof(ofn));
-    path[0] = L' ';
+    path[0] = L'\0';
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hMainWnd;
     ofn.lpstrFilter = filter;

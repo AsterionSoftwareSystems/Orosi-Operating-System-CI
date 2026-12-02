@@ -1139,15 +1139,15 @@ CreateJunction(PCWSTR Link, PCWSTR Target)
 }
 
 /* A user with no administrator rights: never a silent start; the broker asks for an
- * administrator's credentials (ConsentPromptBehaviorUser 3), and closing that prompt refuses */
+ * administrator's credentials (ConsentPromptBehaviorUser 1 or 3), and closing that prompt refuses */
 static
 void
 TestStandardUserAuto(PCWSTR Listed)
 {
     USER_INFO_1 User = { 0 };
     HANDLE Token = NULL;
-    DWORD ExitCode, Mark = DesktopGrantCount, PreviousUser;
-    BOOL Prompted, HadUser, UserSet;
+    DWORD ExitCode, Mark = DesktopGrantCount, PreviousUser, Ignored;
+    BOOL Prompted, HadUser, UserSet, IgnoredHad;
 
     /* 3 prompts for credentials on the desktop PromptOnSecureDesktop names (0 here) */
     UserSet = SetPolicyDword(L"ConsentPromptBehaviorUser", 3, &PreviousUser, &HadUser);
@@ -1178,6 +1178,11 @@ TestStandardUserAuto(PCWSTR Listed)
         ExitCode = RunAutoChild(Token, "auto", Listed, &Prompted);
         ok(Prompted && ExitCode == ERROR_CANCELLED,
            "Standard user: prompted %d, exit 0x%lx; expected the closed credential prompt\n", Prompted, ExitCode);
+        /* 1 is the secure-desktop variant: forced whatever PromptOnSecureDesktop says */
+        if (SetPolicyDword(L"ConsentPromptBehaviorUser", 1, &Ignored, &IgnoredHad))
+            ExpectSecurePrompt(Token, "auto", Listed, "Standard user, ConsentPromptBehaviorUser 1");
+        else
+            skip("Cannot set ConsentPromptBehaviorUser 1\n");
         UndoConsoleDesktopGrants(Mark);
         CloseHandle(Token);
     }

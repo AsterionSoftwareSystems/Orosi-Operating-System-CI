@@ -627,6 +627,7 @@ done:
 #define CONSENT_VERDICT_NOT_ADMIN   2
 #define CONSENT_VERDICT_REFUSED     3
 #define CONSENT_VERDICT_RESTRICTED  4
+#define CONSENT_WRONG_DELAY_MS   1000
 
 typedef struct _CONSENT_CREDENTIAL_RECORD
 {
@@ -839,6 +840,10 @@ CredWorker(
          * LogonUser, so a verdict write cut off at the deadline still leaves a correct answer */
         if (Verdict == CONSENT_VERDICT_OK)
             Worker->Allowed = TRUE;
+        else
+            /* With no give-up cap, throttle guessing; the 2-minute consent deadline still
+             * bounds the whole session, and account lockout applies to the logon as well */
+            Sleep(CONSENT_WRONG_DELAY_MS);
 
         if (!WriteFile(Worker->VerdictPipe, &Verdict, sizeof(Verdict), &Written, NULL) ||
             Written != sizeof(Verdict))

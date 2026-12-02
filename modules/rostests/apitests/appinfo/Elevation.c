@@ -1138,7 +1138,8 @@ CreateJunction(PCWSTR Link, PCWSTR Target)
     return Ret;
 }
 
-/* A user with no administrator rights: never a silent start, and no prompt from the broker */
+/* A user with no administrator rights: never a silent start; the broker asks for an
+ * administrator's credentials (ConsentPromptBehaviorUser 3), and closing that prompt refuses */
 static
 void
 TestStandardUserAuto(PCWSTR Listed)
@@ -1167,9 +1168,8 @@ TestStandardUserAuto(PCWSTR Listed)
     {
         ok(MoveTokenToOurSession(Token) && GrantConsoleDesktop(Token), "Granting the console desktop to the standard user failed: %lu\n", GetLastError());
         ExitCode = RunAutoChild(Token, "auto", Listed, &Prompted);
-        ok(!Prompted && ExitCode == ERROR_ELEVATION_REQUIRED,
-           "Standard user: prompted %d, exit 0x%lx; expected ERROR_ELEVATION_REQUIRED (the credential path)\n",
-           Prompted, ExitCode);
+        ok(Prompted && ExitCode == ERROR_CANCELLED,
+           "Standard user: prompted %d, exit 0x%lx; expected the closed credential prompt\n", Prompted, ExitCode);
         UndoConsoleDesktopGrants(Mark);
         CloseHandle(Token);
     }
@@ -2132,7 +2132,7 @@ START_TEST(Elevation)
     HANDLE Process = NULL, Low = NULL, Restricted = NULL;
     DWORD dwError, Value, ExitCode;
     WCHAR OwnDir[MAX_PATH] = L"", SavedDir[MAX_PATH];
-    BOOL Ret, Limited;
+    BOOL Ret, Limited, Prompting;
 
     if (Argc >= 5 && !strcmp(Argv[2], "child"))
     {
@@ -2164,17 +2164,19 @@ START_TEST(Elevation)
     if (!Process)
         return;
     Limited = GetTokenDword(Process, TokenElevationType, &Value) && Value == TokenElevationTypeLimited;
+    /* A standard user is prompted for credentials as a limited caller is for consent */
+    Prompting = Limited || (GetTokenDword(Process, TokenElevation, &Value) && Value == 0);
 
     /* Our own call, made from our own directory, which has no cmd.exe: a bare name is searched
-     * as CreateProcess does, not only there. A limited runner would get a real prompt, so it
-     * names an image that does not exist instead. */
+     * as CreateProcess does, not only there. A limited or standard runner would get a real
+     * prompt, so it names an image that does not exist instead. */
     Length = GetModuleFileNameW(NULL, OwnDir, _countof(OwnDir));
     if (Length != 0 && Length < _countof(OwnDir) && wcsrchr(OwnDir, L'\\'))
         *wcsrchr(OwnDir, L'\\') = UNICODE_NULL;
     if (!GetCurrentDirectoryW(_countof(SavedDir), SavedDir))
         SavedDir[0] = UNICODE_NULL;
     SetCurrentDirectoryW(OwnDir);
-    dwError = CallBroker(Limited ? L"lnt-no-such-image.exe" : L"cmd.exe /c exit 0", NULL, &Response);
+    dwError = CallBroker(Prompting ? L"lnt-no-such-image.exe" : L"cmd.exe /c exit 0", NULL, &Response);
     if (SavedDir[0])
         SetCurrentDirectoryW(SavedDir);
     if (dwError == ERROR_SERVICE_NOT_ACTIVE)
@@ -2184,8 +2186,8 @@ START_TEST(Elevation)
     }
     if (Response.hProcess != 0)
         CloseHandle((HANDLE)Response.hProcess);
-    if (Limited)
-        ok(dwError == ERROR_FILE_NOT_FOUND, "Missing image from a limited caller: got %lu\n", dwError);
+    if (Prompting)
+        ok(dwError == ERROR_FILE_NOT_FOUND, "Missing image from a limited or standard caller: got %lu\n", dwError);
     else
         ok(dwError == ERROR_ELEVATION_REQUIRED || dwError == ERROR_ACCESS_DENIED,
            "Unpaired caller: expected ERROR_ELEVATION_REQUIRED, got %lu\n", dwError);

@@ -1,18 +1,131 @@
 /*
  * PROJECT:     LeewayUI
  * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
- * PURPOSE:     Theme skeleton implementation for light/dark/high-contrast
+ * PURPOSE:     Theme object: light/dark/high-contrast/classic detection, Aureline palette, system-colour paths
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  * PROVENANCE:  sdk/lib/leewayui/LEEWAYUI-PROVENANCE.md
  */
 
 #include <windows.h>
+#include <uxtheme.h>
 #include <leewayui/theme.h>
 
 struct ILeewayTheme {
-    LeewayThemeMode current_mode;
-    HBRUSH background_brush;
+    LeewayThemeMode mode;
+    LeewayThemePref pref;
+    COLORREF colors[LWUI_COLOR_COUNT];
+    HBRUSH brushes[LWUI_COLOR_COUNT];
 };
+
+static const WCHAR *const g_color_names[LWUI_COLOR_COUNT] = {
+    L"STRIP_BG", L"BAND_BG", L"BAND_BG2", L"TAB_TEXT", L"TAB_BORDER", L"GROUP_BORDER",
+    L"GROUP_LABEL_BG", L"GROUP_LABEL_TEXT", L"TEXT", L"TEXT_DISABLED", L"HOVER_BG", L"HOVER_BORDER",
+    L"PRESSED_BG", L"PRESSED_BORDER", L"PRESSED_TEXT", L"CHECKED_BG", L"CHECKED_BORDER", L"SEPARATOR",
+    L"POPUP_BG", L"POPUP_BORDER", L"KEYTIP_BG", L"KEYTIP_TEXT", L"KEYTIP_BORDER", L"APPBUTTON_BG",
+    L"APPBUTTON_TEXT", L"FOCUS", L"CONTEXT_TINT", L"PLACEHOLDER_BG", L"PLACEHOLDER_TEXT",
+};
+
+/* Aureline light: Aero-inspired blues, our own values (design §9). */
+/* Flat-white light theme matching the owner's Paint reference (values sampled by
+ * Pam from owner-reference-paint-ribbon-es.png): white tab strip, flat #F5F6F7
+ * body with no gradient (BAND_BG == BAND_BG2), grey dividers, no Aero blue. */
+static const COLORREF g_light[LWUI_COLOR_COUNT] = {
+    RGB(255, 255, 255), RGB(245, 246, 247), RGB(245, 246, 247), RGB(30, 30, 30), RGB(218, 219, 220), RGB(227, 228, 229),
+    RGB(245, 246, 247), RGB(68, 68, 68), RGB(30, 30, 30), RGB(160, 160, 160), RGB(229, 241, 251), RGB(112, 176, 232),
+    RGB(201, 224, 247), RGB(98, 162, 228), RGB(30, 30, 30), RGB(201, 224, 247), RGB(98, 162, 228), RGB(227, 228, 229),
+    RGB(255, 255, 255), RGB(197, 207, 223), RGB(240, 240, 240), RGB(30, 30, 30), RGB(140, 140, 140), RGB(25, 121, 202),
+    RGB(255, 255, 255), RGB(25, 121, 202), RGB(236, 222, 184), RGB(230, 231, 232), RGB(120, 120, 120),
+};
+
+static const COLORREF g_dark[LWUI_COLOR_COUNT] = {
+    RGB(32, 36, 42), RGB(45, 50, 58), RGB(38, 42, 50), RGB(220, 226, 234), RGB(70, 78, 90), RGB(70, 78, 90),
+    RGB(38, 42, 50), RGB(170, 180, 195), RGB(230, 234, 240), RGB(120, 128, 140), RGB(62, 72, 88), RGB(100, 140, 200),
+    RGB(50, 80, 120), RGB(90, 140, 210), RGB(230, 234, 240), RGB(40, 100, 172), RGB(120, 185, 250), RGB(70, 78, 90),
+    RGB(40, 44, 52), RGB(90, 100, 115), RGB(60, 64, 72), RGB(255, 255, 255), RGB(140, 150, 165), RGB(31, 95, 184),
+    RGB(255, 255, 255), RGB(111, 176, 242), RGB(96, 84, 52), RGB(60, 70, 86), RGB(200, 216, 236),
+};
+
+static BOOL ReadAppsUseLightTheme(void)
+{
+    HKEY key;
+    DWORD value = 1, size = sizeof(value), type = 0;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                      0, KEY_READ, &key) != ERROR_SUCCESS)
+        return TRUE;
+    if (RegQueryValueExW(key, L"AppsUseLightTheme", NULL, &type, (LPBYTE)&value, &size) != ERROR_SUCCESS || type != REG_DWORD)
+        value = 1;
+    RegCloseKey(key);
+    return value != 0;
+}
+
+static LeewayThemeMode DetectMode(void)
+{
+    HIGHCONTRASTW hc;
+    ZeroMemory(&hc, sizeof(hc));
+    hc.cbSize = sizeof(hc);
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON))
+        return LEEWAY_THEME_MODE_HIGH_CONTRAST;
+    if (!IsThemeActive())
+        return LEEWAY_THEME_MODE_CLASSIC;
+    return ReadAppsUseLightTheme() ? LEEWAY_THEME_MODE_LIGHT : LEEWAY_THEME_MODE_DARK;
+}
+
+/* System-colour path (design §3/§5): no custom fills, state shown by framing. */
+static void FillSystemPalette(COLORREF *c)
+{
+    COLORREF face = GetSysColor(COLOR_BTNFACE), text = GetSysColor(COLOR_BTNTEXT);
+    COLORREF hilite = GetSysColor(COLOR_HIGHLIGHT), hitext = GetSysColor(COLOR_HIGHLIGHTTEXT);
+    COLORREF gray = GetSysColor(COLOR_GRAYTEXT), shadow = GetSysColor(COLOR_BTNSHADOW);
+    COLORREF window = GetSysColor(COLOR_WINDOW), wtext = GetSysColor(COLOR_WINDOWTEXT);
+    c[LWUI_COLOR_STRIP_BG] = face;       c[LWUI_COLOR_BAND_BG] = face;        c[LWUI_COLOR_BAND_BG2] = face;
+    c[LWUI_COLOR_TAB_TEXT] = text;       c[LWUI_COLOR_TAB_BORDER] = shadow;   c[LWUI_COLOR_GROUP_BORDER] = shadow;
+    c[LWUI_COLOR_GROUP_LABEL_BG] = face; c[LWUI_COLOR_GROUP_LABEL_TEXT] = text;
+    c[LWUI_COLOR_TEXT] = text;           c[LWUI_COLOR_TEXT_DISABLED] = gray;
+    c[LWUI_COLOR_HOVER_BG] = face;       c[LWUI_COLOR_HOVER_BORDER] = hilite;
+    c[LWUI_COLOR_PRESSED_BG] = hilite;   c[LWUI_COLOR_PRESSED_BORDER] = hilite; c[LWUI_COLOR_PRESSED_TEXT] = hitext;
+    c[LWUI_COLOR_CHECKED_BG] = hilite;   c[LWUI_COLOR_CHECKED_BORDER] = hilite;
+    c[LWUI_COLOR_SEPARATOR] = shadow;    c[LWUI_COLOR_POPUP_BG] = window;     c[LWUI_COLOR_POPUP_BORDER] = wtext;
+    c[LWUI_COLOR_KEYTIP_BG] = window;    c[LWUI_COLOR_KEYTIP_TEXT] = wtext;   c[LWUI_COLOR_KEYTIP_BORDER] = wtext;
+    c[LWUI_COLOR_APPBUTTON_BG] = hilite; c[LWUI_COLOR_APPBUTTON_TEXT] = hitext;
+    c[LWUI_COLOR_FOCUS] = text;          c[LWUI_COLOR_CONTEXT_TINT] = hilite;
+    c[LWUI_COLOR_PLACEHOLDER_BG] = face; c[LWUI_COLOR_PLACEHOLDER_TEXT] = text;
+}
+
+static void DropBrushes(ILeewayTheme *theme)
+{
+    for (int i = 0; i < LWUI_COLOR_COUNT; i++) {
+        if (theme->brushes[i]) {
+            DeleteObject(theme->brushes[i]);
+            theme->brushes[i] = NULL;
+        }
+    }
+}
+
+static LeewayThemeMode ResolveMode(ILeewayTheme *theme)
+{
+    LeewayThemeMode sys = DetectMode();
+    if (sys == LEEWAY_THEME_MODE_HIGH_CONTRAST || sys == LEEWAY_THEME_MODE_CLASSIC) return sys;
+    if (theme->pref == LEEWAY_THEME_PREF_LIGHT) return LEEWAY_THEME_MODE_LIGHT;
+    if (theme->pref == LEEWAY_THEME_PREF_DARK) return LEEWAY_THEME_MODE_DARK;
+    return sys;
+}
+
+static void Reload(ILeewayTheme *theme)
+{
+    theme->mode = ResolveMode(theme);
+    switch (theme->mode) {
+    case LEEWAY_THEME_MODE_LIGHT:
+        CopyMemory(theme->colors, g_light, sizeof(theme->colors));
+        break;
+    case LEEWAY_THEME_MODE_DARK:
+        CopyMemory(theme->colors, g_dark, sizeof(theme->colors));
+        break;
+    default:
+        FillSystemPalette(theme->colors);
+        break;
+    }
+    DropBrushes(theme);
+}
 
 HRESULT LeewayThemeCreate(ILeewayTheme **out_theme)
 {
@@ -20,15 +133,12 @@ HRESULT LeewayThemeCreate(ILeewayTheme **out_theme)
         return E_INVALIDARG;
     }
 
-    ILeewayTheme *theme = (ILeewayTheme *)HeapAlloc(GetProcessHeap(), 0, sizeof(ILeewayTheme));
+    ILeewayTheme *theme = (ILeewayTheme *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(ILeewayTheme));
     if (!theme) {
         return E_OUTOFMEMORY;
     }
 
-    /* Default to light theme */
-    theme->current_mode = LEEWAY_THEME_MODE_LIGHT;
-    theme->background_brush = CreateSolidBrush(RGB(255, 255, 255));
-
+    Reload(theme);
     *out_theme = theme;
     return S_OK;
 }
@@ -38,17 +148,53 @@ void LeewayThemeDestroy(ILeewayTheme *theme)
     if (!theme) {
         return;
     }
-
-    if (theme->background_brush) {
-        DeleteObject(theme->background_brush);
-    }
-
+    DropBrushes(theme);
     HeapFree(GetProcessHeap(), 0, theme);
 }
 
 LeewayThemeMode LeewayThemeGetMode(ILeewayTheme *theme)
 {
-    return theme ? theme->current_mode : LEEWAY_THEME_MODE_LIGHT;
+    return theme ? theme->mode : LEEWAY_THEME_MODE_LIGHT;
+}
+
+void LeewayThemeSetPreference(ILeewayTheme *theme, LeewayThemePref pref)
+{
+    if (!theme) return;
+    theme->pref = pref;
+    Reload(theme);
+}
+
+void LeewayThemeApplyAppOverride(ILeewayTheme *theme, const WCHAR *app_name)
+{
+    if (!theme || !app_name || !app_name[0]) return;
+    LeewayThemePref pref = LEEWAY_THEME_PREF_SYSTEM;
+    WCHAR key[256]; wsprintfW(key, L"Software\\Leeway\\%s", app_name); key[255] = 0;
+    HKEY h;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, key, 0, KEY_READ, &h) == ERROR_SUCCESS) {
+        DWORD type = 0, cb; WCHAR sv[16]; DWORD dv = 0;
+        cb = sizeof(sv);
+        if (RegQueryValueExW(h, L"Theme", NULL, &type, (LPBYTE)sv, &cb) == ERROR_SUCCESS) {
+            if (type == REG_SZ) {
+                sv[15] = 0;
+                if (lstrcmpiW(sv, L"light") == 0) pref = LEEWAY_THEME_PREF_LIGHT;
+                else if (lstrcmpiW(sv, L"dark") == 0) pref = LEEWAY_THEME_PREF_DARK;
+            } else if (type == REG_DWORD) {
+                CopyMemory(&dv, sv, sizeof(dv));
+                if (dv == 1) pref = LEEWAY_THEME_PREF_LIGHT; else if (dv == 2) pref = LEEWAY_THEME_PREF_DARK;
+            }
+        }
+        RegCloseKey(h);
+    }
+    theme->pref = pref;
+    Reload(theme);
+}
+
+COLORREF LeewayThemeGetColor(ILeewayTheme *theme, LeewayThemeColor which)
+{
+    if (!theme || which < 0 || which >= LWUI_COLOR_COUNT) {
+        return RGB(0, 0, 0);
+    }
+    return theme->colors[which];
 }
 
 HBRUSH LeewayThemeGetBrush(ILeewayTheme *theme, const WCHAR *name)
@@ -56,17 +202,32 @@ HBRUSH LeewayThemeGetBrush(ILeewayTheme *theme, const WCHAR *name)
     if (!theme || !name) {
         return NULL;
     }
+    for (int i = 0; i < LWUI_COLOR_COUNT; i++) {
+        if (lstrcmpiW(name, g_color_names[i]) == 0) {
+            if (!theme->brushes[i]) {
+                theme->brushes[i] = CreateSolidBrush(theme->colors[i]);
+            }
+            return theme->brushes[i];
+        }
+    }
+    return NULL;
+}
 
-    /* Skeleton: just return the background brush for any name */
-    return theme->background_brush;
+BOOL LeewayThemeIsFlat(ILeewayTheme *theme)
+{
+    return theme && (theme->mode == LEEWAY_THEME_MODE_HIGH_CONTRAST || theme->mode == LEEWAY_THEME_MODE_CLASSIC);
 }
 
 void LeewayThemeOnSettingChange(ILeewayTheme *theme)
 {
-    /* Skeleton: no-op; in real implementation would re-query system theme */
+    if (theme) {
+        Reload(theme);
+    }
 }
 
 void LeewayThemeOnThemeChange(ILeewayTheme *theme)
 {
-    /* Skeleton: no-op; in real implementation would refresh theme state */
+    if (theme) {
+        Reload(theme);
+    }
 }

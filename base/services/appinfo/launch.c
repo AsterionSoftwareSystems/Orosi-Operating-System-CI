@@ -1393,6 +1393,8 @@ RAiLaunchAdminProcess(
         }
         Credentials = TRUE;
         StandardUser = TRUE;
+        /* 1 is "credentials on the secure desktop", forced as admin policies 1 and 2 are */
+        ForceSecureDesktop = (UserPolicy == 1);
     }
 
     if (StandardUser || (Policy != AppInfoPromptNone && !AutoApproved))
@@ -1886,6 +1888,8 @@ RAiActivateElevatedClass(
         }
         Credentials = TRUE;
         StandardUser = TRUE;
+        /* 1 is "credentials on the secure desktop", forced as admin policies 1 and 2 are */
+        ForceSecureDesktop = (UserPolicy == 1);
     }
     else
     {

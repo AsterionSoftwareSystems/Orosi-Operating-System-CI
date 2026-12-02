@@ -616,6 +616,549 @@ done:
     return dwError;
 }
 
+/* CREDENTIAL MODE *********************************************************/
+
+/* The wire shared with consent.exe: it writes one record, the broker answers one verdict. */
+#define CONSENT_RECORD_VERSION      1
+#define CONSENT_VERDICT_OK          0
+#define CONSENT_VERDICT_WRONG       1
+#define CONSENT_VERDICT_NOT_ADMIN   2
+#define CONSENT_VERDICT_REFUSED     3
+#define CONSENT_VERDICT_RESTRICTED  4
+#define CONSENT_MAX_TRIES           3
+
+typedef struct _CONSENT_CREDENTIAL_RECORD
+{
+    DWORD Size;
+    DWORD Version;
+    WCHAR User[256];
+    WCHAR Domain[256];
+    WCHAR Password[256];
+} CONSENT_CREDENTIAL_RECORD;
+
+static INIT_ONCE InheritInit = INIT_ONCE_STATIC_INIT;
+static CRITICAL_SECTION InheritLock;
+
+static
+BOOL
+CALLBACK
+InitInheritLock(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
+{
+    InitializeCriticalSection(&InheritLock);
+    return TRUE;
+}
+
+/* The local Administrators alias is enabled in the token (a limited token carries it
+ * deny-only, so this is FALSE for the limited half of a split administrator). */
+static
+BOOL
+TokenIsAdministrator(
+    _In_ HANDLE hToken)
+{
+    SID_IDENTIFIER_AUTHORITY Nt = { SECURITY_NT_AUTHORITY };
+    PSID Admins = NULL;
+    HANDLE hImpersonation = NULL;
+    BOOL IsMember = FALSE;
+
+    /* CheckTokenMembership runs an access check, which needs an impersonation token; the
+     * callers hold primary tokens. Deny-only membership (a filtered token) stays FALSE. */
+    if (!DuplicateTokenEx(hToken, TOKEN_QUERY, NULL, SecurityIdentification, TokenImpersonation, &hImpersonation))
+        return FALSE;
+    if (AllocateAndInitializeSid(&Nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
+                                 0, 0, 0, 0, 0, 0, &Admins))
+    {
+        if (!CheckTokenMembership(hImpersonation, Admins, &IsMember))
+            IsMember = FALSE;
+        FreeSid(Admins);
+    }
+    CloseHandle(hImpersonation);
+    return IsMember;
+}
+
+/* The logon's account is the one the caller holds (admin 1/3 verifies the caller's own password) */
+static
+BOOL
+LogonTokenIsUser(
+    _In_ HANDLE hToken,
+    _In_opt_ PSID Sid)
+{
+    BYTE Buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD Length;
+
+    if (Sid == NULL)
+        return FALSE;
+    if (!GetTokenInformation(hToken, TokenUser, Buffer, sizeof(Buffer), &Length))
+        return FALSE;
+    return EqualSid(((PTOKEN_USER)Buffer)->User.Sid, Sid);
+}
+
+static
+BOOL
+GetTokenUserAndDomain(
+    _In_ HANDLE hToken,
+    _Out_writes_(UserChars) PWSTR User,
+    _In_ DWORD UserChars,
+    _Out_writes_(DomainChars) PWSTR Domain,
+    _In_ DWORD DomainChars)
+{
+    BYTE Buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD Length = 0, cu = UserChars, cd = DomainChars;
+    SID_NAME_USE Use;
+
+    if (!GetTokenInformation(hToken, TokenUser, Buffer, sizeof(Buffer), &Length))
+        return FALSE;
+    return LookupAccountSidW(NULL, ((PTOKEN_USER)Buffer)->User.Sid, User, &cu, Domain, &cd, &Use);
+}
+
+/* An owner window is honoured only when it belongs to the caller's process */
+static
+DWORD_PTR
+AllowedOwner(
+    _In_ DWORD_PTR hwndOwner,
+    _In_ DWORD CallerPid)
+{
+    DWORD OwnerPid = 0;
+
+    if (hwndOwner != 0 && IsWindow((HWND)hwndOwner) &&
+        GetWindowThreadProcessId((HWND)hwndOwner, &OwnerPid) && OwnerPid == CallerPid)
+    {
+        return hwndOwner;
+    }
+    return 0;
+}
+
+/* The primary token a typed account's new process runs with: the linked (full) token when
+ * the logon split, the token itself otherwise; NULL when that token is not an administrator. */
+static
+HANDLE
+ProcessTokenFromLogon(
+    _In_ HANDLE hLogon)
+{
+    TOKEN_LINKED_TOKEN Linked = { NULL };
+    HANDLE hUse = NULL;
+    DWORD Type = 0, Length;
+
+    if (GetTokenInformation(hLogon, TokenElevationType, &Type, sizeof(Type), &Length) &&
+        Type == TokenElevationTypeLimited &&
+        GetTokenInformation(hLogon, TokenLinkedToken, &Linked, sizeof(Linked), &Length) &&
+        Linked.LinkedToken != NULL)
+    {
+        hUse = Linked.LinkedToken;
+    }
+    else if (!DuplicateTokenEx(hLogon, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &hUse))
+    {
+        hUse = NULL;
+    }
+    if (hUse != NULL && !TokenIsAdministrator(hUse))
+    {
+        CloseHandle(hUse);
+        hUse = NULL;
+    }
+    return hUse;
+}
+
+typedef struct _CRED_WORKER
+{
+    HANDLE RecordPipe;  /* the broker reads */
+    HANDLE VerdictPipe; /* the broker writes */
+    BOOL VerifyOnly;    /* admin 1/3: only confirm the password, the caller's linked token is used */
+    PSID VerifySid;     /* in VerifyOnly, the account the password must belong to: VerifySidBuf or NULL */
+    BYTE VerifySidBuf[SECURITY_MAX_SID_SIZE];
+    BOOL Allowed;
+    HANDLE Token;       /* the process token for the standard-user case (NULL when VerifyOnly) */
+} CRED_WORKER, *PCRED_WORKER;
+
+/* One try per record consent sends: the broker runs LogonUser, zeroes the record, answers a
+ * verdict, and stops on the first success or after three tries. */
+static
+DWORD
+WINAPI
+CredWorker(
+    _In_ LPVOID Param)
+{
+    PCRED_WORKER Worker = (PCRED_WORKER)Param;
+    CONSENT_CREDENTIAL_RECORD Record;
+    HANDLE hLogon, hUse;
+    DWORD Read = 0, Written = 0, Verdict, Tries = 0;
+
+    for (;;)
+    {
+        if (!ReadFile(Worker->RecordPipe, &Record, sizeof(Record), &Read, NULL) || Read != sizeof(Record))
+        {
+            SecureZeroMemory(&Record, sizeof(Record));
+            break;
+        }
+        if (Record.Size != sizeof(Record) || Record.Version != CONSENT_RECORD_VERSION)
+        {
+            SecureZeroMemory(&Record, sizeof(Record));
+            break;
+        }
+        /* never trust the length of input from a pipe: force the terminators */
+        Record.User[_countof(Record.User) - 1] = UNICODE_NULL;
+        Record.Domain[_countof(Record.Domain) - 1] = UNICODE_NULL;
+        Record.Password[_countof(Record.Password) - 1] = UNICODE_NULL;
+
+        hLogon = NULL;
+        hUse = NULL;
+        Verdict = CONSENT_VERDICT_WRONG;
+        if (LogonUserW(Record.User,
+                       Record.Domain[0] ? Record.Domain : NULL,
+                       Record.Password,
+                       LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &hLogon))
+        {
+            if (Worker->VerifyOnly)
+            {
+                /* the password must be the caller's own account, not any valid account */
+                Verdict = LogonTokenIsUser(hLogon, Worker->VerifySid) ?
+                          CONSENT_VERDICT_OK : CONSENT_VERDICT_WRONG;
+            }
+            else
+            {
+                hUse = ProcessTokenFromLogon(hLogon);
+                if (hUse != NULL)
+                {
+                    Worker->Token = hUse;
+                    Verdict = CONSENT_VERDICT_OK;
+                }
+                else
+                {
+                    Verdict = CONSENT_VERDICT_NOT_ADMIN;
+                }
+            }
+            CloseHandle(hLogon);
+        }
+        else
+        {
+            Verdict = (GetLastError() == ERROR_ACCOUNT_RESTRICTION) ?
+                      CONSENT_VERDICT_RESTRICTED : CONSENT_VERDICT_WRONG;
+        }
+
+        SecureZeroMemory(&Record, sizeof(Record));
+        Tries++;
+        /* record success before telling consent: the start depends on the broker's own
+         * LogonUser, so a verdict write cut off at the deadline still leaves a correct answer */
+        if (Verdict == CONSENT_VERDICT_OK)
+            Worker->Allowed = TRUE;
+        else if (Tries >= CONSENT_MAX_TRIES)
+            Verdict = CONSENT_VERDICT_REFUSED;
+
+        if (!WriteFile(Worker->VerdictPipe, &Verdict, sizeof(Verdict), &Written, NULL) ||
+            Written != sizeof(Verdict))
+        {
+            break;
+        }
+        if (Verdict == CONSENT_VERDICT_OK || Verdict == CONSENT_VERDICT_REFUSED)
+            break;
+    }
+    SecureZeroMemory(&Record, sizeof(Record));
+    return 0;
+}
+
+/* consent.exe in credential mode, with one record pipe and one verdict pipe inherited and
+ * nothing else of the broker's. The broker serves the records on a worker thread while it
+ * waits the same two minutes for consent; the verified token (standard-user case) comes back. */
+static
+DWORD
+AskCredentials(
+    _In_ DWORD SessionId,
+    _In_ PCWSTR DesktopPath,
+    _In_ PCWSTR FinalPath,
+    _In_opt_ PCWSTR CommandLine,
+    _In_ DWORD_PTR hwndOwner,
+    _In_opt_ PCWSTR FixedAccount,
+    _In_ BOOL VerifyOnly,
+    _In_opt_ PSID VerifySid,
+    _Out_ PBOOL Allowed,
+    _Out_ PHANDLE phToken)
+{
+    HANDLE hSelf = NULL, hSystem = NULL, hThread = NULL;
+    HANDLE RecordRead = NULL, RecordWrite = NULL, VerdictRead = NULL, VerdictWrite = NULL;
+    SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
+    STARTUPINFOEXW Si;
+    PROCESS_INFORMATION Pi = { 0 };
+    PCRED_WORKER Worker = NULL;
+    SIZE_T AttrSize = 0;
+    HANDLE InheritList[2];
+    WCHAR Exe[MAX_PATH];
+    PWSTR Cmd = NULL;
+    SIZE_T CmdChars;
+    BOOL LockHeld = FALSE, Created = FALSE, Abandoned = FALSE;
+    DWORD dwError = ERROR_SUCCESS;
+
+    *Allowed = FALSE;
+    *phToken = NULL;
+    ZeroMemory(&Si, sizeof(Si));
+    Si.StartupInfo.cb = sizeof(Si);
+
+    if (!GetSystemDirectoryW(Exe, _countof(Exe)) ||
+        FAILED(StringCchCatW(Exe, _countof(Exe), L"\\consent.exe")))
+    {
+        return ERROR_BAD_PATHNAME;
+    }
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &hSelf) ||
+        !DuplicateTokenEx(hSelf, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &hSystem) ||
+        !SetTokenInformation(hSystem, TokenSessionId, &SessionId, sizeof(SessionId)))
+    {
+        dwError = GetLastError();
+        goto done;
+    }
+
+    InitOnceExecuteOnce(&InheritInit, InitInheritLock, NULL, NULL);
+    EnterCriticalSection(&InheritLock);
+    LockHeld = TRUE;
+
+    /* record: consent writes, broker reads; verdict: broker writes, consent reads */
+    if (!CreatePipe(&RecordRead, &RecordWrite, &Sa, 0) ||
+        !CreatePipe(&VerdictRead, &VerdictWrite, &Sa, 0))
+    {
+        dwError = GetLastError();
+        goto done;
+    }
+
+    CmdChars = wcslen(Exe) + wcslen(FinalPath) + (FixedAccount ? wcslen(FixedAccount) : 0) +
+               (CommandLine ? wcslen(CommandLine) : 0) + 128;
+    Cmd = HeapAlloc(GetProcessHeap(), 0, CmdChars * sizeof(WCHAR));
+    if (Cmd == NULL)
+    {
+        dwError = ERROR_NOT_ENOUGH_MEMORY;
+        goto done;
+    }
+    StringCchPrintfW(Cmd, CmdChars, L"\"%ls\" /c \"%ls\" %Ix %Ix %Ix \"%ls\" %ls",
+                     Exe, FixedAccount ? FixedAccount : L"",
+                     (ULONG_PTR)RecordWrite, (ULONG_PTR)VerdictRead, hwndOwner,
+                     FinalPath, CommandLine ? CommandLine : L"");
+
+    InitializeProcThreadAttributeList(NULL, 1, 0, &AttrSize);
+    Si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, AttrSize);
+    if (Si.lpAttributeList == NULL)
+    {
+        dwError = ERROR_NOT_ENOUGH_MEMORY;
+        goto done;
+    }
+    if (!InitializeProcThreadAttributeList(Si.lpAttributeList, 1, 0, &AttrSize))
+    {
+        dwError = GetLastError();
+        HeapFree(GetProcessHeap(), 0, Si.lpAttributeList);
+        Si.lpAttributeList = NULL;
+        goto done;
+    }
+    InheritList[0] = RecordWrite;
+    InheritList[1] = VerdictRead;
+    if (!UpdateProcThreadAttribute(Si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                   InheritList, sizeof(InheritList), NULL, NULL))
+    {
+        dwError = GetLastError();
+        goto done;
+    }
+
+    /* the broker's own ends are never inheritable; only consent's two ends are made so, here
+     * under the lock right before the create, so the window a foreign netsvcs launch could
+     * inherit them in is as small as possible (the bounded join below covers the rest) */
+    if (!SetHandleInformation(RecordWrite, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) ||
+        !SetHandleInformation(VerdictRead, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))
+    {
+        dwError = GetLastError();
+        goto done;
+    }
+
+    Si.StartupInfo.lpDesktop = (LPWSTR)DesktopPath;
+    if (!CreateProcessAsUserW(hSystem, Exe, Cmd, NULL, NULL, TRUE,
+                              CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
+                              NULL, NULL, &Si.StartupInfo, &Pi))
+    {
+        dwError = GetLastError();
+        goto done;
+    }
+    Created = TRUE;
+
+    /* the broker keeps only its own ends from here */
+    CloseHandle(RecordWrite); RecordWrite = NULL;
+    CloseHandle(VerdictRead); VerdictRead = NULL;
+    LeaveCriticalSection(&InheritLock);
+    LockHeld = FALSE;
+
+    Worker = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*Worker));
+    if (Worker == NULL)
+    {
+        dwError = ERROR_NOT_ENOUGH_MEMORY;
+        TerminateProcess(Pi.hProcess, IDNO);
+    }
+    else
+    {
+        Worker->RecordPipe = RecordRead;
+        Worker->VerdictPipe = VerdictWrite;
+        Worker->VerifyOnly = VerifyOnly;
+        /* copy the caller SID into the worker so it owns what it compares; a worker abandoned
+         * on the bounded-join path must never read the handler's returned stack frame */
+        if (VerifySid != NULL && IsValidSid(VerifySid) &&
+            CopySid(sizeof(Worker->VerifySidBuf), Worker->VerifySidBuf, VerifySid))
+        {
+            Worker->VerifySid = (PSID)Worker->VerifySidBuf;
+        }
+        hThread = CreateThread(NULL, 0, CredWorker, Worker, 0, NULL);
+        if (hThread == NULL)
+        {
+            dwError = GetLastError();
+            TerminateProcess(Pi.hProcess, IDNO);
+        }
+    }
+
+    if (WaitForSingleObject(Pi.hProcess, CONSENT_TIMEOUT_MS) != WAIT_OBJECT_0)
+    {
+        TerminateProcess(Pi.hProcess, IDNO);
+        WaitForSingleObject(Pi.hProcess, 5000);
+    }
+
+    /* consent has gone; unblock the worker's own pipe I/O and join it under a bound. A write
+     * end inherited by another service could outlive consent, so the read never ends on its
+     * own: cancelling the worker's synchronous I/O does. If even that does not free it, the
+     * elevation is refused and the worker, its struct and its pipe ends are abandoned (never
+     * touched again), which is safe because nothing waits on them. */
+    if (hThread != NULL)
+    {
+        CancelSynchronousIo(hThread);
+        if (WaitForSingleObject(hThread, 10000) == WAIT_OBJECT_0)
+        {
+            if (dwError == ERROR_SUCCESS)
+            {
+                *Allowed = Worker->Allowed;
+                *phToken = Worker->Token;
+            }
+            else if (Worker->Token != NULL)
+            {
+                CloseHandle(Worker->Token);
+            }
+            CloseHandle(hThread);
+            HeapFree(GetProcessHeap(), 0, Worker);
+            Worker = NULL;
+        }
+        else
+        {
+            CloseHandle(hThread);
+            Abandoned = TRUE;
+        }
+    }
+
+done:
+    if (Created)
+    {
+        CloseHandle(Pi.hThread);
+        CloseHandle(Pi.hProcess);
+    }
+    if (Si.lpAttributeList != NULL)
+    {
+        DeleteProcThreadAttributeList(Si.lpAttributeList);
+        HeapFree(GetProcessHeap(), 0, Si.lpAttributeList);
+    }
+    if (!Abandoned)
+    {
+        if (RecordRead != NULL) CloseHandle(RecordRead);
+        if (VerdictWrite != NULL) CloseHandle(VerdictWrite);
+        if (Worker != NULL) HeapFree(GetProcessHeap(), 0, Worker);
+    }
+    if (RecordWrite != NULL) CloseHandle(RecordWrite);
+    if (VerdictRead != NULL) CloseHandle(VerdictRead);
+    if (LockHeld) LeaveCriticalSection(&InheritLock);
+    if (Cmd != NULL) HeapFree(GetProcessHeap(), 0, Cmd);
+    if (hSystem != NULL) CloseHandle(hSystem);
+    if (hSelf != NULL) CloseHandle(hSelf);
+    return dwError;
+}
+
+typedef struct _PROFILE_WATCH
+{
+    HANDLE Process;
+    HANDLE Token;
+    HANDLE Profile;
+} PROFILE_WATCH, *PPROFILE_WATCH;
+
+static
+DWORD
+WINAPI
+ProfileWatchThread(
+    _In_ LPVOID Param)
+{
+    PPROFILE_WATCH Watch = (PPROFILE_WATCH)Param;
+
+    WaitForSingleObject(Watch->Process, INFINITE);
+    UnloadUserProfile(Watch->Token, Watch->Profile);
+    CloseHandle(Watch->Token);
+    CloseHandle(Watch->Process);
+    HeapFree(GetProcessHeap(), 0, Watch);
+    return 0;
+}
+
+/* Unload the standard user's borrowed profile and drop its token when the process exits. On
+ * success the watcher owns the token; on failure the caller keeps it and cleans up inline. */
+static
+BOOL
+WatchProfileUnload(
+    _In_ HANDLE hToken,
+    _In_ HANDLE hProfile,
+    _In_ HANDLE hProcess)
+{
+    PPROFILE_WATCH Watch;
+    HANDLE hThread, hDupProcess = NULL;
+
+    if (!DuplicateHandle(GetCurrentProcess(), hProcess, GetCurrentProcess(), &hDupProcess,
+                         SYNCHRONIZE, FALSE, 0))
+    {
+        return FALSE;
+    }
+    Watch = HeapAlloc(GetProcessHeap(), 0, sizeof(*Watch));
+    if (Watch == NULL)
+    {
+        CloseHandle(hDupProcess);
+        return FALSE;
+    }
+    Watch->Process = hDupProcess;
+    Watch->Token = hToken;
+    Watch->Profile = hProfile;
+    hThread = CreateThread(NULL, 0, ProfileWatchThread, Watch, 0, NULL);
+    if (hThread == NULL)
+    {
+        CloseHandle(hDupProcess);
+        HeapFree(GetProcessHeap(), 0, Watch);
+        return FALSE;
+    }
+    CloseHandle(hThread);
+    return TRUE;
+}
+
+/* The process is created suspended and started only if its image is the very file the broker
+ * opened and consent verified: a parent directory swapped for a junction between the open and
+ * the create would otherwise run a different binary under the verified prompt. */
+static
+BOOL
+StartedImageIsHeld(
+    _In_ HANDLE hProcess,
+    _In_ HANDLE hHeld)
+{
+    WCHAR Path[MAX_PATH];
+    DWORD Chars = _countof(Path);
+    HANDLE hStarted;
+    BY_HANDLE_FILE_INFORMATION Started, Held;
+    BOOL Same = FALSE;
+
+    if (!GetFileInformationByHandle(hHeld, &Held))
+        return FALSE;
+    if (!QueryFullProcessImageNameW(hProcess, 0, Path, &Chars))
+        return FALSE;
+    hStarted = CreateFileW(Path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (hStarted == INVALID_HANDLE_VALUE)
+        return FALSE;
+    if (GetFileInformationByHandle(hStarted, &Started))
+    {
+        Same = (Started.dwVolumeSerialNumber == Held.dwVolumeSerialNumber &&
+                Started.nFileIndexHigh == Held.nFileIndexHigh &&
+                Started.nFileIndexLow == Held.nFileIndexLow);
+    }
+    CloseHandle(hStarted);
+    return Same;
+}
+
 void
 __stdcall
 RAiLaunchAdminProcess(
@@ -628,17 +1171,23 @@ RAiLaunchAdminProcess(
     PPENDING_PROMPT Prompt = NULL;
     PDESKTOP_GRANT Grant = NULL;
     PVOID Environment = NULL;
+    PROFILEINFOW Profile = { sizeof(Profile) };
     STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
     PROCESS_INFORMATION ProcessInfo = { 0 };
     WCHAR SearchedPath[MAX_PATH], FinalPath[MAX_PATH], SystemDir[MAX_PATH];
     PWSTR CommandLine = NULL;
-    PCWSTR Desktop, CurrentDirectory = NULL;
+    PCWSTR Desktop, ConsentDesktop, CurrentDirectory = NULL, FixedAccount = NULL;
     LUID LogonId;
-    DWORD SessionId = 0, CallerPid = 0, Policy, Length, dwError;
+    APPINFO_ADMIN_PROMPT Policy = AppInfoPromptConsent;
+    DWORD SessionId = 0, CallerPid = 0, Length, dwError, Type = 0, UserPolicy;
     DWORD_PTR hwndOwner = 0;
-    BOOL Allowed = FALSE, AutoApproved = FALSE;
+    HANDLE ProcessToken = NULL, VerifiedToken = NULL;
     handle_t hSecureDesktop = NULL;
-    PCWSTR ConsentDesktop;
+    PSID CallerSid = NULL;
+    BYTE CallerUserBuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    WCHAR Account[256] = L"", User[256], Domain[256], ProfileUser[256], ProfileDomain[256];
+    BOOL Allowed = FALSE, AutoApproved = FALSE, Credentials = FALSE, VerifyOnly = FALSE;
+    BOOL StandardUser = FALSE, ProfileLoaded = FALSE;
 
     TRACE("RAiLaunchAdminProcess(%p %p %p)\n", hBinding, pRequest, pResponse);
 
@@ -647,14 +1196,6 @@ RAiLaunchAdminProcess(
     dwError = OpenElevationCaller(hBinding, &hCallerProcess, &hCallerToken, &LogonId, &SessionId, &CallerPid);
     if (dwError != ERROR_SUCCESS)
         goto done;
-
-    /* The credential modes of the policy are the shell's credentials dialog, not ours */
-    Policy = AppInfoAdminPrompt(NULL);
-    if (Policy == AppInfoPromptCredentials)
-    {
-        dwError = ERROR_ELEVATION_REQUIRED;
-        goto done;
-    }
 
     Desktop = (pRequest->Desktop && pRequest->Desktop[0]) ? pRequest->Desktop : L"WinSta0\\Default";
     if (wcslen(Desktop) >= MAX_PATH)
@@ -674,22 +1215,59 @@ RAiLaunchAdminProcess(
     if (dwError != ERROR_SUCCESS)
         goto done;
 
-    /* The broker holds SeTcbPrivilege, so this is the primary elevated token */
-    if (!GetTokenInformation(hCallerToken, TokenLinkedToken, &Linked, sizeof(Linked), &Length) ||
-        Linked.LinkedToken == NULL)
+    /* The caller's token and the policy decide the prompt and the token, never anything the
+     * caller sent. An enabled administrator is already elevated: not the broker's business. A
+     * split administrator uses ConsentPromptBehaviorAdmin and its own linked token. A standard
+     * user uses ConsentPromptBehaviorUser and the token of an administrator's new logon. */
+    if (TokenIsAdministrator(hCallerToken) ||
+        (GetTokenInformation(hCallerToken, TokenElevationType, &Type, sizeof(Type), &Length) &&
+         Type == TokenElevationTypeFull))
     {
         dwError = ERROR_ELEVATION_REQUIRED;
         goto done;
     }
 
-    /* Policy 5 is "consent for non-Windows binaries": a listed system component needs none */
-    if (Policy == AppInfoPromptConsentOrAuto)
-        AutoApproved = IsAutoApprovedImage(hImage, SearchedPath, FinalPath, pRequest->CommandLine);
-
-    if (Policy != AppInfoPromptNone && !AutoApproved)
+    if (GetTokenInformation(hCallerToken, TokenElevationType, &Type, sizeof(Type), &Length) &&
+        Type == TokenElevationTypeLimited &&
+        GetTokenInformation(hCallerToken, TokenLinkedToken, &Linked, sizeof(Linked), &Length) &&
+        Linked.LinkedToken != NULL)
     {
-        DWORD OwnerPid = 0;
+        ProcessToken = Linked.LinkedToken;
+        Policy = AppInfoAdminPrompt(NULL);
 
+        /* The credential modes run here, against the caller's own account: a plain appinfo client
+         * answers ERROR_ELEVATION_REQUIRED, but the broker can verify the password and elevate. */
+        if (Policy == AppInfoPromptCredentials)
+        {
+            Credentials = TRUE;
+            VerifyOnly = TRUE;
+            if (GetTokenInformation(hCallerToken, TokenUser, CallerUserBuf, sizeof(CallerUserBuf), &Length))
+                CallerSid = ((PTOKEN_USER)CallerUserBuf)->User.Sid;
+            if (GetTokenUserAndDomain(hCallerToken, User, _countof(User), Domain, _countof(Domain)))
+                StringCchPrintfW(Account, _countof(Account), L"%ls\\%ls", Domain, User);
+            FixedAccount = Account;
+        }
+        /* Policy 5 is "consent for non-Windows binaries": a listed system component needs none */
+        else if (Policy == AppInfoPromptConsentOrAuto)
+        {
+            AutoApproved = IsAutoApprovedImage(hImage, SearchedPath, FinalPath, pRequest->CommandLine);
+        }
+    }
+    else
+    {
+        UserPolicy = ReadPolicyDword(L"ConsentPromptBehaviorUser", 3);
+        if (UserPolicy != 1 && UserPolicy != 3)
+        {
+            /* user 0 and any unknown value deny the standard user */
+            dwError = ERROR_ACCESS_DENIED;
+            goto done;
+        }
+        Credentials = TRUE;
+        StandardUser = TRUE;
+    }
+
+    if (StandardUser || (Policy != AppInfoPromptNone && !AutoApproved))
+    {
         Prompt = BeginPrompt(&LogonId);
         if (Prompt == NULL)
         {
@@ -697,9 +1275,9 @@ RAiLaunchAdminProcess(
             goto done;
         }
 
-        /* The policy is the broker's to read; the prompt goes to the secure desktop when it says so,
-         * and a secure desktop that cannot be held refuses the request (no quieter prompt instead).
-         * An absent value means on, as on Windows. */
+        /* The policy is the broker's to read; both prompts go to the secure desktop when it says
+         * so, and a secure desktop that cannot be held refuses the request (no quieter prompt
+         * instead). An absent value means on, as on Windows. */
         ConsentDesktop = Desktop;
         if (ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
         {
@@ -714,14 +1292,19 @@ RAiLaunchAdminProcess(
         }
         /* The caller's window can own the prompt only on the caller's desktop; on the
          * secure desktop the prompt owns itself */
-        if (ConsentDesktop == Desktop &&
-            pRequest->hwndOwner != 0 && IsWindow((HWND)pRequest->hwndOwner) &&
-            GetWindowThreadProcessId((HWND)pRequest->hwndOwner, &OwnerPid) && OwnerPid == CallerPid)
+        if (ConsentDesktop == Desktop)
+            hwndOwner = AllowedOwner(pRequest->hwndOwner, CallerPid);
+
+        if (Credentials)
         {
-            hwndOwner = pRequest->hwndOwner;
+            dwError = AskCredentials(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, hwndOwner,
+                                     FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
         }
-        dwError = AskConsent(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, hwndOwner, &Allowed);
-        /* consent.exe is gone here on every path (AskConsent waits for it or ends it) */
+        else
+        {
+            dwError = AskConsent(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, hwndOwner, &Allowed);
+        }
+        /* consent.exe is gone here on every path (the prompt call waits for it or ends it) */
         if (hSecureDesktop != NULL)
         {
             SecureDesktopEnd(hSecureDesktop);
@@ -729,22 +1312,36 @@ RAiLaunchAdminProcess(
         }
         if (dwError != ERROR_SUCCESS)
             goto done;
-        if (!Allowed)
+        if (!Allowed || (StandardUser && VerifiedToken == NULL))
         {
             dwError = ERROR_CANCELLED;
             goto done;
         }
+        if (StandardUser)
+            ProcessToken = VerifiedToken;
     }
 
-    if (!SetTokenInformation(Linked.LinkedToken, TokenSessionId, &SessionId, sizeof(SessionId)))
+    if (!SetTokenInformation(ProcessToken, TokenSessionId, &SessionId, sizeof(SessionId)))
     {
         dwError = GetLastError();
         goto done;
     }
 
+    /* A standard user's new logon loads the administrator's profile, unloaded when the
+     * process exits (as the secondary-logon service does for runas) */
+    if (StandardUser &&
+        GetTokenUserAndDomain(ProcessToken, ProfileUser, _countof(ProfileUser), ProfileDomain, _countof(ProfileDomain)))
+    {
+        Profile.lpUserName = ProfileUser;
+        if (LoadUserProfileW(ProcessToken, &Profile))
+            ProfileLoaded = TRUE;
+        else
+            ERR("LoadUserProfile failed with %lu; the elevated process runs without the administrator profile\n", GetLastError());
+    }
+
     if (pRequest->dwDesktopInherited && !CallerIsServiceAccount(hBinding))
     {
-        Grant = GrantDesktopAccess(hBinding, Linked.LinkedToken, Desktop, SessionId, &dwError);
+        Grant = GrantDesktopAccess(hBinding, ProcessToken, Desktop, SessionId, &dwError);
         if (Grant == NULL)
         {
             ERR("Granting access to %S failed with error %lu; the elevated process is not created\n", Desktop, dwError);
@@ -758,7 +1355,7 @@ RAiLaunchAdminProcess(
          * variables stay out, so the DLL search sees only administrator-owned directories */
         PCWSTR Arguments = GetCommandArguments(pRequest->CommandLine);
 
-        dwError = CreateSanitizedEnvironment(Linked.LinkedToken, &Environment);
+        dwError = CreateSanitizedEnvironment(ProcessToken, &Environment);
         if (dwError != ERROR_SUCCESS)
             goto done;
         Length = (DWORD)(wcslen(FinalPath) + wcslen(Arguments) + 4);
@@ -776,7 +1373,7 @@ RAiLaunchAdminProcess(
         }
         CurrentDirectory = SystemDir;
     }
-    else if (!CreateEnvironmentBlock(&Environment, Linked.LinkedToken, FALSE))
+    else if (!CreateEnvironmentBlock(&Environment, ProcessToken, FALSE))
     {
         dwError = GetLastError();
         goto done;
@@ -801,7 +1398,7 @@ RAiLaunchAdminProcess(
     StartupInfo.lpDesktop = (LPWSTR)Desktop;
     StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
     StartupInfo.wShowWindow = (WORD)pRequest->dwShowCmd;
-    if (!CreateProcessAsUserW(Linked.LinkedToken,
+    if (!CreateProcessAsUserW(ProcessToken,
                               FinalPath,
                               CommandLine,
                               NULL,
@@ -809,7 +1406,7 @@ RAiLaunchAdminProcess(
                               FALSE,
                               (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
                                                                          : APPINFO_ALLOWED_CREATION_FLAGS)) |
-                                  CREATE_UNICODE_ENVIRONMENT | (AutoApproved ? CREATE_SUSPENDED : 0),
+                                  CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
                               Environment,
                               CurrentDirectory,
                               &StartupInfo,
@@ -820,23 +1417,28 @@ RAiLaunchAdminProcess(
         goto done;
     }
 
-    if (AutoApproved)
+    /* Started by path and resumed only once it is the file that was verified (and, for a
+     * listed component, the file that was hashed) */
+    if (!StartedImageIsHeld(ProcessInfo.hProcess, hImage) ||
+        (AutoApproved && !ProcessRunsImage(ProcessInfo.hProcess, hImage)))
     {
-        /* Started by path: it must be the file that was hashed, or it never runs */
-        if (!ProcessRunsImage(ProcessInfo.hProcess, hImage))
-        {
-            ERR("The process started for %S does not run the listed file; it is ended\n", FinalPath);
-            TerminateProcess(ProcessInfo.hProcess, ERROR_ACCESS_DENIED);
-            CloseHandle(ProcessInfo.hThread);
-            CloseHandle(ProcessInfo.hProcess);
-            dwError = ERROR_ACCESS_DENIED;
-            goto done;
-        }
-        ResumeThread(ProcessInfo.hThread);
+        ERR("The process started for %S does not run the verified file; it is ended\n", FinalPath);
+        TerminateProcess(ProcessInfo.hProcess, (UINT)ERROR_ACCESS_DENIED);
+        CloseHandle(ProcessInfo.hThread);
+        CloseHandle(ProcessInfo.hProcess);
+        dwError = ERROR_ACCESS_DENIED;
+        goto done;
     }
 
     if (Grant && WatchDesktopGrant(Grant, ProcessInfo.hProcess))
         Grant = NULL;
+
+    if (StandardUser && ProfileLoaded &&
+        WatchProfileUnload(VerifiedToken, Profile.hProfile, ProcessInfo.hProcess))
+    {
+        VerifiedToken = NULL;
+        ProfileLoaded = FALSE;
+    }
 
     /* The caller may wait for and query the process, nothing more */
     if (!DuplicateHandle(GetCurrentProcess(), ProcessInfo.hProcess, hCallerProcess,
@@ -847,6 +1449,7 @@ RAiLaunchAdminProcess(
     pResponse->hThread = 0;
     pResponse->dwProcessId = ProcessInfo.dwProcessId;
     pResponse->dwThreadId = ProcessInfo.dwThreadId;
+    ResumeThread(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hProcess);
 
@@ -854,7 +1457,7 @@ done:
     if (hSecureDesktop != NULL)
         SecureDesktopEnd(hSecureDesktop);
     if (dwError != ERROR_SUCCESS)
-        ERR("Elevation request of process %lu (session %lu, policy %lu) ends with Error %lu\n", CallerPid, SessionId, Policy, dwError);
+        ERR("Elevation request of process %lu (session %lu, policy %d) ends with Error %lu\n", CallerPid, SessionId, (int)Policy, dwError);
     if (hImage != NULL)
         CloseHandle(hImage);
     if (CommandLine != NULL)
@@ -867,6 +1470,10 @@ done:
         ReleaseDesktopGrant(Grant);
     if (Prompt != NULL)
         EndPrompt(Prompt);
+    if (ProfileLoaded)
+        UnloadUserProfile(VerifiedToken, Profile.hProfile);
+    if (VerifiedToken != NULL)
+        CloseHandle(VerifiedToken);
     if (Linked.LinkedToken != NULL)
         CloseHandle(Linked.LinkedToken);
     if (hCallerToken != NULL)

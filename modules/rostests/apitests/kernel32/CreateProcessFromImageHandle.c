@@ -294,6 +294,38 @@ START_TEST(CreateProcessFromImageHandle)
         CloseHandle(Handle);
     }
 
+    /* (i) a non-PE handle with a primary token also redirects through cmd by name */
+    {
+        HANDLE SelfToken, DupToken = NULL;
+        if (WriteTextFile(Script, "@exit /b 0\r\n") &&
+            OpenProcessToken(GetCurrentProcess(),
+                             TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &SelfToken))
+        {
+            if (DuplicateTokenEx(SelfToken, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation,
+                                 TokenPrimary, &DupToken))
+            {
+                Handle = OpenImage(Script, GENERIC_READ | GENERIC_EXECUTE);
+                if (Handle != INVALID_HANDLE_VALUE)
+                {
+                    StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\"", Script);
+                    if (ok(pCreateFromHandle(Handle, DupToken, Script, CommandLine, NULL, NULL, FALSE,
+                                             0, NULL, NULL, &StartupInfo, &ProcessInfo),
+                           "the token-path script redirect failed with %lu\n", GetLastError()))
+                    {
+                        CheckChildImage(ProcessInfo.hProcess, L"cmd.exe", TRUE);
+                        WaitForSingleObject(ProcessInfo.hProcess, 30000);
+                        CloseHandle(ProcessInfo.hThread);
+                        CloseHandle(ProcessInfo.hProcess);
+                    }
+                    CloseHandle(Handle);
+                }
+                CloseHandle(DupToken);
+            }
+            CloseHandle(SelfToken);
+            DeleteFileW(Script);
+        }
+    }
+
 Cleanup:
     DeleteFileW(Image);
     DeleteFileW(Other);

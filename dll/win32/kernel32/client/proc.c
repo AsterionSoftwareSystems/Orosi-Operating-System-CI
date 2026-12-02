@@ -3609,8 +3609,8 @@ BasepQueryFileIdentity(IN HANDLE Handle,
     /* A long label overflows the fixed buffer but the serial is already set */
     if (!NT_SUCCESS(Status) && Status != STATUS_BUFFER_OVERFLOW) return FALSE;
 
-    /* A volume with no real per-file id (FAT, CDFS) returns 0; refuse rather than
-       let two different files compare equal */
+    /* A file system without per-file ids returns 0; refuse rather than let two
+       different files on it compare equal */
     if (InternalInfo.IndexNumber.QuadPart == 0)
         return FALSE;
     *FileId = InternalInfo.IndexNumber.QuadPart;
@@ -4403,12 +4403,25 @@ StartScan:
             goto Quickie;
         }
         ImageHandleUsed = TRUE;
-        /* Remember what the handle points to, to check the token path below */
-        BasepQueryFileIdentity(FileHandle, &VerifiedImageId, &VerifiedImageSerial);
+        /* Remember what the handle points to, to check the token path below; if its
+           identity cannot be read, refuse rather than skip that check */
+        if (!BasepQueryFileIdentity(FileHandle, &VerifiedImageId, &VerifiedImageSerial))
+        {
+            NtClose(FileHandle);
+            FileHandle = NULL;
+            RtlReleaseRelativeName(&SxsWin32RelativePath);
+            SetLastError(ERROR_INVALID_HANDLE);
+            Result = FALSE;
+            goto Quickie;
+        }
         Status = STATUS_SUCCESS;
     }
     else
     {
+        /* A by-name open is a redirect, not the handle's file, so the token-path
+           identity check below must not compare against the original id */
+        VerifiedImageId = 0;
+        VerifiedImageSerial = 0;
         Status = NtOpenFile(&FileHandle,
                             SYNCHRONIZE |
                             FILE_READ_ATTRIBUTES |

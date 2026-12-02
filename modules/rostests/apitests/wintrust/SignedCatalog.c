@@ -688,7 +688,7 @@ TestStapledCatalog(VOID)
     }
 
     ok(StapleSignature(Stapled, Catalog, CatalogSize), "Cannot staple the catalog (%lu)\n", GetLastError());
-    ok_hex(VerifyImageFile(Stapled, NULL), TRUST_E_SUBJECT_FORM_UNKNOWN);
+    ok_hex(VerifyImageFile(Stapled, NULL), TRUST_E_BAD_DIGEST);
 
     /* The signed image's own signature, with the catalog's added as a nested signature */
     ZeroMemory(&Info, sizeof(Info));
@@ -726,7 +726,7 @@ TestStapledCatalog(VOID)
         ok_long(Settings.cSecondarySigs, 1);
         Settings.dwFlags = WSS_VERIFY_SPECIFIC;
         Settings.dwIndex = 1;
-        ok_hex(VerifyImageFile(Nested, &Settings), TRUST_E_SUBJECT_FORM_UNKNOWN);
+        ok_hex(VerifyImageFile(Nested, &Settings), TRUST_E_BAD_DIGEST);
     }
 
     if (Msg)

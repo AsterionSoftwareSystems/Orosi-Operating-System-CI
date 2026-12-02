@@ -627,7 +627,6 @@ done:
 #define CONSENT_VERDICT_NOT_ADMIN   2
 #define CONSENT_VERDICT_REFUSED     3
 #define CONSENT_VERDICT_RESTRICTED  4
-#define CONSENT_MAX_TRIES           3
 
 typedef struct _CONSENT_CREDENTIAL_RECORD
 {
@@ -771,7 +770,7 @@ typedef struct _CRED_WORKER
 } CRED_WORKER, *PCRED_WORKER;
 
 /* One try per record consent sends: the broker runs LogonUser, zeroes the record, answers a
- * verdict, and stops on the first success or after three tries. */
+ * verdict, and stops on the first success or when consent closes the pipe (Cancel). */
 static
 DWORD
 WINAPI
@@ -781,7 +780,7 @@ CredWorker(
     PCRED_WORKER Worker = (PCRED_WORKER)Param;
     CONSENT_CREDENTIAL_RECORD Record;
     HANDLE hLogon, hUse;
-    DWORD Read = 0, Written = 0, Verdict, Tries = 0;
+    DWORD Read = 0, Written = 0, Verdict;
 
     for (;;)
     {
@@ -836,20 +835,17 @@ CredWorker(
         }
 
         SecureZeroMemory(&Record, sizeof(Record));
-        Tries++;
         /* record success before telling consent: the start depends on the broker's own
          * LogonUser, so a verdict write cut off at the deadline still leaves a correct answer */
         if (Verdict == CONSENT_VERDICT_OK)
             Worker->Allowed = TRUE;
-        else if (Tries >= CONSENT_MAX_TRIES)
-            Verdict = CONSENT_VERDICT_REFUSED;
 
         if (!WriteFile(Worker->VerdictPipe, &Verdict, sizeof(Verdict), &Written, NULL) ||
             Written != sizeof(Verdict))
         {
             break;
         }
-        if (Verdict == CONSENT_VERDICT_OK || Verdict == CONSENT_VERDICT_REFUSED)
+        if (Verdict == CONSENT_VERDICT_OK)
             break;
     }
     SecureZeroMemory(&Record, sizeof(Record));

@@ -3071,7 +3071,8 @@ IopCreateFile(OUT PHANDLE FileHandle,
 
             /* Get the parameters and validate them */
             NamedPipeCreateParameters = ExtraCreateParameters;
-            if ((NamedPipeCreateParameters->NamedPipeType > FILE_PIPE_MESSAGE_TYPE) ||
+            /* The type word also carries FILE_PIPE_REJECT_REMOTE_CLIENTS */
+            if ((NamedPipeCreateParameters->NamedPipeType & ~FILE_PIPE_TYPE_VALID_MASK) ||
                 (NamedPipeCreateParameters->ReadMode > FILE_PIPE_MESSAGE_MODE) ||
                 (NamedPipeCreateParameters->CompletionMode > FILE_PIPE_COMPLETE_OPERATION) ||
                 (ShareAccess & FILE_SHARE_DELETE) ||

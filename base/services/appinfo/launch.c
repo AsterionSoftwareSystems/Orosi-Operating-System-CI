@@ -1387,8 +1387,8 @@ RAiLaunchAdminProcess(
         UserPolicy = ReadPolicyDword(L"ConsentPromptBehaviorUser", 3);
         if (UserPolicy != 1 && UserPolicy != 3)
         {
-            /* user 0 and any unknown value deny the standard user */
-            dwError = ERROR_ACCESS_DENIED;
+            /* user 0 and any unknown value refuse the standard user at once, with the error Windows gives */
+            dwError = ERROR_ACCESS_DISABLED_BY_POLICY;
             goto done;
         }
         Credentials = TRUE;

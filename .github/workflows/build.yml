@@ -187,7 +187,7 @@ jobs:
         ninja -C ${{steps.configure.outputs.outdir}} submodules
 
     - name: Build images
-      timeout-minutes: 100
+      timeout-minutes: 170
       run: |
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         ninja -C ${{steps.configure.outputs.outdir}} bootcd liberntimg liberntvhd -k0

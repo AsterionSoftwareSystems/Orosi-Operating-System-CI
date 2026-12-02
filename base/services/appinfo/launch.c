@@ -903,6 +903,8 @@ AskCredentials(
     _In_ PCWSTR DesktopPath,
     _In_ PCWSTR FinalPath,
     _In_opt_ PCWSTR CommandLine,
+    _In_opt_ PCWSTR DisplayName,
+    _In_opt_ PCWSTR IconReference,
     _In_ DWORD_PTR hwndOwner,
     _In_opt_ PCWSTR FixedAccount,
     _In_ BOOL VerifyOnly,
@@ -956,15 +958,22 @@ AskCredentials(
     }
 
     CmdChars = wcslen(Exe) + wcslen(FinalPath) + (FixedAccount ? wcslen(FixedAccount) : 0) +
-               (CommandLine ? wcslen(CommandLine) : 0) + 128;
+               (CommandLine ? wcslen(CommandLine) : 0) + (DisplayName ? wcslen(DisplayName) : 0) +
+               (IconReference ? wcslen(IconReference) : 0) + 128;
     Cmd = HeapAlloc(GetProcessHeap(), 0, CmdChars * sizeof(WCHAR));
     if (Cmd == NULL)
     {
         dwError = ERROR_NOT_ENOUGH_MEMORY;
         goto done;
     }
-    StringCchPrintfW(Cmd, CmdChars, L"\"%ls\" /c \"%ls\" %Ix %Ix %Ix \"%ls\" %ls",
-                     Exe, FixedAccount ? FixedAccount : L"",
+    /* /n and /i come before /c, as for AskConsent: a COM class's HKLM name and icon */
+    StringCchPrintfW(Cmd, CmdChars, L"\"%ls\"", Exe);
+    if (DisplayName != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /n \"%ls\"", DisplayName);
+    if (IconReference != NULL)
+        StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /i \"%ls\"", IconReference);
+    StringCchPrintfW(Cmd + wcslen(Cmd), CmdChars - wcslen(Cmd), L" /c \"%ls\" %Ix %Ix %Ix \"%ls\" %ls",
+                     FixedAccount ? FixedAccount : L"",
                      (ULONG_PTR)RecordWrite, (ULONG_PTR)VerdictRead, hwndOwner,
                      FinalPath, CommandLine ? CommandLine : L"");
 
@@ -1418,8 +1427,8 @@ RAiLaunchAdminProcess(
 
         if (Credentials)
         {
-            dwError = AskCredentials(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, hwndOwner,
-                                     FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
+            dwError = AskCredentials(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, NULL, NULL,
+                                     hwndOwner, FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
         }
         else
         {
@@ -1922,6 +1931,8 @@ RAiActivateElevatedClass(
     if (StandardUser || (Prompted != AppInfoPromptNone && !AutoApproved))
     {
         DWORD OwnerPid = 0;
+        PCWSTR Icon = (Class.IconReference[0] && IconReferenceIsAdminSafe(Class.IconReference)) ? Class.IconReference
+                                                                                               : NULL;
 
         Prompt = BeginPrompt(&LogonId);
         if (Prompt == NULL)
@@ -1951,14 +1962,13 @@ RAiActivateElevatedClass(
         if (Credentials)
         {
             dwError = AskCredentials(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
-                                     hwndOwner, FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
+                                     Class.DisplayName, Icon, hwndOwner, FixedAccount, VerifyOnly, CallerSid,
+                                     &Allowed, &VerifiedToken);
         }
         else
         {
             dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
-                                 Class.DisplayName,
-                                 (Class.IconReference[0] && IconReferenceIsAdminSafe(Class.IconReference)) ? Class.IconReference : NULL,
-                                 hwndOwner, &Allowed);
+                                 Class.DisplayName, Icon, hwndOwner, &Allowed);
         }
         if (hSecureDesktop != NULL)
         {

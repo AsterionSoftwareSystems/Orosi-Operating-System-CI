@@ -10,6 +10,7 @@
 #include "precomp.h"
 
 #include <appinfo_s.h>
+#include <wlsecdesk_c.h>
 #include <svcdesk.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(appinfo);
@@ -91,6 +92,85 @@ InitPendingPromptLock(PINIT_ONCE InitOnce, PVOID Parameter, PVOID *Context)
 {
     InitializeCriticalSection(&PendingPromptLock);
     return TRUE;
+}
+
+/* The winlogon of the caller's session holds the secure desktop around the prompt. The answer
+ * of Begin is never trusted alone: consent.exe is started on WinSta0\Winlogon by that fixed
+ * name, and the binding asks for identification only. Any failure refuses the request. */
+#define SECL_SECURE_DESKTOP L"WinSta0\\Winlogon"
+
+static
+DWORD
+SecureDesktopBegin(
+    _In_ DWORD SessionId,
+    _In_ DWORD TimeoutMs,
+    _Out_ handle_t *phBinding)
+{
+    RPC_SECURITY_QOS Qos = { RPC_C_SECURITY_QOS_VERSION, RPC_C_QOS_CAPABILITIES_DEFAULT,
+                             RPC_C_QOS_IDENTITY_STATIC, RPC_C_IMP_LEVEL_IDENTIFY };
+    WCHAR Endpoint[64];
+    RPC_WSTR StringBinding = NULL;
+    handle_t hBinding = NULL;
+    DWORD dwError;
+
+    *phBinding = NULL;
+    StringCchPrintfW(Endpoint, _countof(Endpoint), L"wlsecdesk-%lu", SessionId);
+    if (RpcStringBindingComposeW(NULL, (RPC_WSTR)L"ncalrpc", NULL, (RPC_WSTR)Endpoint, NULL, &StringBinding) != RPC_S_OK)
+        return ERROR_ACCESS_DENIED;
+    if (RpcBindingFromStringBindingW(StringBinding, &hBinding) != RPC_S_OK)
+    {
+        RpcStringFreeW(&StringBinding);
+        return ERROR_ACCESS_DENIED;
+    }
+    RpcStringFreeW(&StringBinding);
+    /* Identification only: whatever answers must not get to act as the service; in our
+     * runtime this call is what opens the pipe with SECURITY_IDENTIFICATION, so without
+     * it there is no prompt */
+    if (RpcBindingSetAuthInfoExW(hBinding, NULL, RPC_C_AUTHN_LEVEL_CONNECT, RPC_C_AUTHN_WINNT, NULL, 0, &Qos) != RPC_S_OK)
+    {
+        ERR("The secure-desktop binding cannot be set to identification level\n");
+        RpcBindingFree(&hBinding);
+        return ERROR_ACCESS_DENIED;
+    }
+
+    RpcTryExcept
+    {
+        dwError = WlSecureDesktopBegin(hBinding, TimeoutMs);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwError = RpcExceptionCode();
+    }
+    RpcEndExcept;
+
+    if (dwError != ERROR_SUCCESS)
+    {
+        RpcBindingFree(&hBinding);
+        return dwError;
+    }
+    *phBinding = hBinding;
+    return ERROR_SUCCESS;
+}
+
+static
+VOID
+SecureDesktopEnd(
+    _In_ handle_t hBinding)
+{
+    DWORD dwError;
+
+    RpcTryExcept
+    {
+        dwError = WlSecureDesktopEnd(hBinding);
+    }
+    RpcExcept(EXCEPTION_EXECUTE_HANDLER)
+    {
+        dwError = RpcExceptionCode();
+    }
+    RpcEndExcept;
+    if (dwError != ERROR_SUCCESS)
+        ERR("The secure desktop could not be released: Error %lu (winlogon returns on its own)\n", dwError);
+    RpcBindingFree(&hBinding);
 }
 
 /* One prompt per logon session at a time */
@@ -552,6 +632,8 @@ RAiLaunchAdminProcess(
     DWORD SessionId = 0, CallerPid = 0, Policy, Length, dwError;
     DWORD_PTR hwndOwner = 0;
     BOOL Allowed = FALSE;
+    handle_t hSecureDesktop = NULL;
+    PCWSTR ConsentDesktop;
 
     TRACE("RAiLaunchAdminProcess(%p %p %p)\n", hBinding, pRequest, pResponse);
 
@@ -605,12 +687,37 @@ RAiLaunchAdminProcess(
             dwError = ERROR_BUSY;
             goto done;
         }
-        if (pRequest->hwndOwner != 0 && IsWindow((HWND)pRequest->hwndOwner) &&
+
+        /* The policy is the broker's to read; the prompt goes to the secure desktop when it says so,
+         * and a secure desktop that cannot be held refuses the request (no quieter prompt instead).
+         * An absent value means on, as on Windows. */
+        ConsentDesktop = Desktop;
+        if (ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
+        {
+            dwError = SecureDesktopBegin(SessionId, CONSENT_TIMEOUT_MS, &hSecureDesktop);
+            if (dwError != ERROR_SUCCESS)
+            {
+                ERR("The secure desktop of session %lu could not be held: Error %lu\n", SessionId, dwError);
+                dwError = ERROR_ACCESS_DENIED;
+                goto done;
+            }
+            ConsentDesktop = SECL_SECURE_DESKTOP;
+        }
+        /* The caller's window can own the prompt only on the caller's desktop; on the
+         * secure desktop the prompt owns itself */
+        if (ConsentDesktop == Desktop &&
+            pRequest->hwndOwner != 0 && IsWindow((HWND)pRequest->hwndOwner) &&
             GetWindowThreadProcessId((HWND)pRequest->hwndOwner, &OwnerPid) && OwnerPid == CallerPid)
         {
             hwndOwner = pRequest->hwndOwner;
         }
-        dwError = AskConsent(SessionId, Desktop, FinalPath, pRequest->CommandLine, hwndOwner, &Allowed);
+        dwError = AskConsent(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, hwndOwner, &Allowed);
+        /* consent.exe is gone here on every path (AskConsent waits for it or ends it) */
+        if (hSecureDesktop != NULL)
+        {
+            SecureDesktopEnd(hSecureDesktop);
+            hSecureDesktop = NULL;
+        }
         if (dwError != ERROR_SUCCESS)
             goto done;
         if (!Allowed)
@@ -690,6 +797,10 @@ RAiLaunchAdminProcess(
     CloseHandle(ProcessInfo.hProcess);
 
 done:
+    if (hSecureDesktop != NULL)
+        SecureDesktopEnd(hSecureDesktop);
+    if (dwError != ERROR_SUCCESS)
+        ERR("Elevation request of process %lu (session %lu, policy %lu) ends with Error %lu\n", CallerPid, SessionId, Policy, dwError);
     if (hImage != NULL)
         CloseHandle(hImage);
     if (CommandLine != NULL)

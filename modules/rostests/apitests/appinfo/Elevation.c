@@ -1198,6 +1198,11 @@ TestStandardUserAuto(PCWSTR Listed)
             ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_ACCESS_DISABLED_BY_POLICY),
                "Standard user, ConsentPromptBehaviorUser 0: prompted %d, exit 0x%lx; expected the policy refusal\n",
                Prompted, ExitCode);
+            /* The shell's runas must hand the same error to its caller, with no prompt */
+            ExitCode = RunAutoChild(Token, "shex", NULL, &Prompted);
+            ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_ACCESS_DISABLED_BY_POLICY),
+               "Standard user, ConsentPromptBehaviorUser 0, runas: prompted %d, exit 0x%lx; expected the policy refusal\n",
+               Prompted, ExitCode);
         }
         else
             skip("Cannot set ConsentPromptBehaviorUser 0\n");

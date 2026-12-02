@@ -208,12 +208,29 @@ ResolveElevatedClass(
     {
         goto done;
     }
-    Size = sizeof(Command) - sizeof(WCHAR);
-    ZeroMemory(Command, sizeof(Command));
-    if (RegGetValueW(hAppId, NULL, L"DllSurrogate", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, &Type, Command, &Size) !=
-        ERROR_SUCCESS)
+    /* An empty value names the system surrogate; a missing one is not registered */
     {
-        goto done;
+        WCHAR Raw[MAX_PATH + 512];
+        DWORD Length;
+
+        Size = sizeof(Raw) - sizeof(WCHAR);
+        ZeroMemory(Raw, sizeof(Raw));
+        if (RegGetValueW(hAppId, NULL, L"DllSurrogate", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, &Type,
+                         Raw, &Size) != ERROR_SUCCESS)
+        {
+            goto done;
+        }
+        Command[0] = UNICODE_NULL;
+        if (Type == REG_EXPAND_SZ && Raw[0] != UNICODE_NULL)
+        {
+            Length = ExpandEnvironmentStringsW(Raw, Command, _countof(Command));
+            if (Length == 0 || Length > _countof(Command))
+                goto done;
+        }
+        else if (FAILED(StringCchCopyW(Command, _countof(Command), Raw)))
+        {
+            goto done;
+        }
     }
     Class->Surrogate = TRUE;
     if (Command[0] == UNICODE_NULL)

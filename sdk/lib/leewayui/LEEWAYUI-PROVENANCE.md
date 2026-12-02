@@ -4,7 +4,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 
 ## Rules (every entry affirms these)
 
-1. **Original code only.** No third-party source without a per-file licence check recorded below. Nothing GPL-3 / LGPLv3+ / AGPL, and no MPL-pasted code, enters the LGPL-2.1+ tree.
+1. **Original code only.** No third-party source without a per-file licence check recorded below. Nothing GPL-3 / LGPLv3+ / AGPL, and no MPL-pasted code, enters the LGPL-3.0+ tree.
 2. **Sources consulted are listed**, per commit, as *inspiration only* — behaviour/idea, never copied expression (clean-room).
 3. **Artwork origin recorded**: each icon/glyph names its Aureline master + author and confirms it was not traced or sampled from any Microsoft or other proprietary asset.
 4. **IP items stay flagged** (open patent/trademark/licence clearance, `RIBBON-CONTROLS-DESIGN.md` §8) — no commit assumes distribution clearance.
@@ -19,7 +19,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): <public docs / concepts, or "none">
 - Third-party code added: none | <name + licence + check result>
 - Artwork: n/a | <Aureline master, author, "not traced/sampled from proprietary assets">
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 ```
 
@@ -33,7 +33,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): LibreOffice source on github.com/LibreOffice/core + docs.libreoffice.org (architecture concepts only, no code); Microsoft Learn (Windows Ribbon Framework docs); Google Patents / Justia (patent metadata); secondary blogs for the retired Office UI licence. All cited in the doc.
 - Third-party code added: none
 - Artwork: n/a
-- Licence: LGPL-2.1+ (documentation)
+- Licence: LGPL-3.0+ (documentation)
 - IP clearance: research is NOT distribution clearance; open items tracked.
 
 ### 2026-11-08 — RIBBON-CONTROLS-DESIGN.md (Meredith)
@@ -42,7 +42,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): APP-MODERNIZATION-PLAN.md, APP-INVENTORY.md (in-tree); public ribbon/Notebookbar behaviour concepts (idea-level, via the research doc). No Microsoft or LibreOffice code/markup/assets.
 - Third-party code added: none
 - Artwork: n/a (describes that Aureline art will be used; no art committed)
-- Licence: LGPL-2.1+ (documentation)
+- Licence: LGPL-3.0+ (documentation)
 - IP clearance: design/prototype only; distribution clearance NOT assumed (design §8).
 
 ### 2026-11-08 — RIBBON-DECISIONS.md (god, recorded here for the trail)
@@ -51,7 +51,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted: the research doc above.
 - Third-party code added: none
 - Artwork: n/a
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping authorized; distribution clearance pending counsel.
 
 ### 2026-11-08 — F0 ribbon skeleton (Leeway Open Software)
@@ -73,7 +73,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): RIBBON-CONTROLS-DESIGN.md §3/§5; public Windows API documentation for the calls named above. No Microsoft colour tables or theme files.
 - Third-party code added: none
 - Artwork: n/a (palette values are our own)
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 
 ### 2026-11-10 — ribbon.h / ribbon.cpp: F1 D-R1 plain-C API and working control (Leeway Open Software)
@@ -82,7 +82,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): RIBBON-CONTROLS-DESIGN.md, RIBBON-APPS-SPEC.md, the two reviews, Pam's frame.h; public Win32 API documentation (TrackMouseEvent, CopyAcceleratorTable, GetKeyNameText, WM_NOTIFY, DrawIconEx, DrawState). Behaviour described from the design, not from any product's code; no Microsoft ribbon code, markup, metrics tables or resources.
 - Third-party code added: none
 - Artwork: placeholder glyph (rounded tile with the label's initial) drawn in code; Aureline masters arrive through the resolver (icons/README.md)
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 
 ### 2026-11-10 — ribbon_test.cpp: the Photo Viewer ribbon on F1; test CMake import libraries (Leeway Open Software)
@@ -91,7 +91,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): RIBBON-APPS-SPEC.md §1; shimgvw resource ids (in-tree LiberNT source, LGPL/GPL-compatible, used as id values only).
 - Third-party code added: none
 - Artwork: demo icons are coloured discs drawn in code; not shipped
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 
 ### 2026-11-10 — ribbon.h / ribbon.cpp: Paint framework gaps G13-G17, G19 (Leeway Open Software)
@@ -100,7 +100,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): RIBBON-APPS-SPEC.md §2, RIBBON-CONTROLS-DESIGN.md §2; public Win32 documentation for the combo box messages. No Microsoft ribbon code, markup, metrics or assets.
 - Third-party code added: none
 - Artwork: n/a (swatches and placeholder glyphs drawn in code)
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 
 ### 2026-11-10 — ribbon_test.cpp: Paint-layout mode (Leeway Open Software)
@@ -109,7 +109,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): RIBBON-APPS-SPEC.md §2; mspaint resource ids from the in-tree source (values only).
 - Third-party code added: none
 - Artwork: n/a (demo palette colours are plain RGB values; demo icons are discs drawn in code)
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 
 ### 2026-11-11 — ribbon.cpp: MSAA accessibility tree, G20 (Leeway Open Software)
@@ -118,7 +118,7 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): RIBBON-CONTROLS-DESIGN.md §3; public Microsoft Active Accessibility documentation (interface contract, role and state constants from the SDK header). No code copied.
 - Third-party code added: none
 - Artwork: n/a
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 
 ### 2026-11-11 — ribbon.cpp: themed combo box for dark mode (Leeway Open Software)
@@ -127,14 +127,14 @@ Audit trail for the clean-room LeewayUI ribbon (OWNER DECISION 2026-11-08, `RIBB
 - Sources consulted (inspiration only): public Win32 documentation for EDIT control messages.
 - Third-party code added: none
 - Artwork: n/a
-- Licence: LGPL-2.1+
+- Licence: LGPL-3.0+
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 
 ### 2026-11-11 — ribbon.cpp: keytip badge placement (Leeway Open Software)
 - Type: code (F1, cosmetic)
 - Change: badge positions per item kind (tabs below the tab, QAT below the icon, large on the bottom edge, large split at the control bottom, small centred on the icon at the edge, gallery expander on itself); badge height 14.
 - Sources consulted (inspiration only): RIBBON-CONTROLS-DESIGN.md §3 (keytip behaviour described from behaviour, not copied).
-- Third-party code added: none. Artwork: n/a. Licence: LGPL-2.1+.
+- Third-party code added: none. Artwork: n/a. Licence: LGPL-3.0+.
 - IP clearance: prototyping only — distribution clearance NOT assumed (see design §8)
 ## Game shell (G0, 2026-11-11)
 game.h, gamestats/gamesave/gameanim/gameshell.cpp are original Leeway code (no third-party source). The stats/save/physics maths are written from scratch; CRC-32 is the standard IEEE polynomial (0xEDB88320).

@@ -178,8 +178,12 @@ DWORD LnPinnedCertSha256(const LN_TARGET *t, char hash[65]);
  * pinnedCerPath: the trusted development certificate (the target's trust\ directory). */
 DWORD LnServicingVerifyPackage(const WCHAR *pkgDir, const WCHAR *pinnedCerPath, LN_MANIFEST *out);
 /* Same checks over the copy held in the store (manifest, catalog, signature, objects). */
-/* Same checks over the copy held in the store (manifest, catalog, signature, objects). */
 DWORD LnServicingVerifyStored(const LN_TARGET *t, const char *packageId, const char *version, LN_MANIFEST *out);
+/* Same stored-package verification, additionally pinning the exact certificate
+ * bytes read by VerifyCommon to an expected SHA-256 value. */
+DWORD LnServicingVerifyStoredPinned(const LN_TARGET *t, const char *packageId,
+                                    const char *version, const char *expectedCertSha256,
+                                    LN_MANIFEST *out);
 
 /* The root-of-trust check alone (manifest.sig over the given manifest bytes against
  * the pinned certificate), without the payload pass: a downloader can refuse an
@@ -243,6 +247,10 @@ DWORD LnServicingRollback(const LN_TARGET *t, const char *packageId, const char 
 DWORD LnServicingRemovePackage(const LN_TARGET *t, const char *packageId, const char *version);
 /* Re-checks every final hash and, only then, writes confirmed / healthConfirmed. */
 DWORD LnServicingConfirmHealth(const LN_TARGET *t, const char *packageId, const char *version);
+/* Service-boundary variants consume one already-verified in-memory manifest. */
+DWORD LnServicingRollbackVerified(const LN_TARGET *t, const LN_MANIFEST *verified, char txId[65]);
+DWORD LnServicingRemovePackageVerified(const LN_TARGET *t, const LN_MANIFEST *verified);
+DWORD LnServicingConfirmHealthVerified(const LN_TARGET *t, const LN_MANIFEST *verified);
 DWORD LnServicingExportLog(const LN_TARGET *t, const WCHAR *destDir);
 
 /* ---- fetch.c: HTTP download for add-package --from ---------------------- */

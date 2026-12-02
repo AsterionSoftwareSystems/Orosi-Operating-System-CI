@@ -325,7 +325,8 @@ static DWORD VerifyCatalog(const WCHAR *catPath, const LN_MANIFEST *m, const cha
 
 /* t == NULL: pkgDir is a package folder (payload\<path>). t != NULL: pkgDir is the copy held in the
  * store (packages\<id>\<ver>) and the payloads are the store objects, checked by hash. */
-static DWORD VerifyCommon(const LN_TARGET *t, const WCHAR *pkgDir, const WCHAR *cerPath, LN_MANIFEST *out)
+static DWORD VerifyCommon(const LN_TARGET *t, const WCHAR *pkgDir, const WCHAR *cerPath,
+                          const char *expectedCertSha256, LN_MANIFEST *out)
 {
     LN_MANIFEST m;
     WCHAR *manifestPath, *catPath, *payloadDir;
@@ -347,6 +348,11 @@ static DWORD VerifyCommon(const LN_TARGET *t, const WCHAR *pkgDir, const WCHAR *
         return LN_E_CERT_MISMATCH;
     }
     LnSha256Hex(cerBytes, cerLen, pinned);
+    if (expectedCertSha256 && strcmp(pinned, expectedCertSha256))
+    {
+        free(cerBytes);
+        return LN_E_CERT_MISMATCH;
+    }
 
     manifestPath = LnJoin(pkgDir, L"manifest.json");
     catPath = LnJoin(pkgDir, L"catalog.cat");
@@ -437,7 +443,7 @@ done_nomanifest:
 
 DWORD LnServicingVerifyPackage(const WCHAR *pkgDir, const WCHAR *pinnedCerPath, LN_MANIFEST *out)
 {
-    return VerifyCommon(NULL, pkgDir, pinnedCerPath, out);
+    return VerifyCommon(NULL, pkgDir, pinnedCerPath, NULL, out);
 }
 
 /* The root-of-trust check alone (manifest.sig over the manifest bytes against the
@@ -478,7 +484,8 @@ DWORD LnVerifyManifestSignatureMem(const BYTE *man, size_t mlen, const WCHAR *si
     return err;
 }
 
-DWORD LnServicingVerifyStored(const LN_TARGET *t, const char *packageId, const char *version, LN_MANIFEST *out)
+DWORD LnServicingVerifyStoredPinned(const LN_TARGET *t, const char *packageId, const char *version,
+                                    const char *expectedCertSha256, LN_MANIFEST *out)
 {
     WCHAR *wid = LnUtf8ToWide(packageId), *wver = LnUtf8ToWide(version), *rel, *dir, *cer;
     LN_MANIFEST m, installed;
@@ -512,7 +519,7 @@ DWORD LnServicingVerifyStored(const LN_TARGET *t, const char *packageId, const c
         free(cer);
         return ERROR_NOT_ENOUGH_MEMORY;
     }
-    err = VerifyCommon(t, dir, cer, &m);
+    err = VerifyCommon(t, dir, cer, expectedCertSha256, &m);
     free(dir);
     free(cer);
     if (err)
@@ -530,4 +537,9 @@ DWORD LnServicingVerifyStored(const LN_TARGET *t, const char *packageId, const c
     else
         LnManifestFree(&m);
     return err;
+}
+
+DWORD LnServicingVerifyStored(const LN_TARGET *t, const char *packageId, const char *version, LN_MANIFEST *out)
+{
+    return LnServicingVerifyStoredPinned(t, packageId, version, NULL, out);
 }

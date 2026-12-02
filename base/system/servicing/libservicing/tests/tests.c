@@ -194,7 +194,7 @@ static void TestManifest(void)
     LN_MANIFEST m;
     static const char head[] = "{\"schemaVersion\":1,\"packageId\":\"p.id\",\"releaseVersion\":\"1.0\",\"type\":\"driver\","
         "\"targetFamily\":\"Orosi\",\"architecture\":\"amd64\","
-        "\"certificateSha256\":\"829459d8db6adc0a4fe7500e0572149e1d469b6a3707cf48e374b7660d754a34\",\"payloads\":[";
+        "\"certificateSha256\":\"36c2df8ffba094d94f7cb21501a49c1f8c174113ec903b6c8e9ac1069b27bea2\",\"payloads\":[";
     static const char sha[] = "197c7c60ef8a8470a38d1a9212bdfde9cfe6fd4be910825fe6ac7880ac765d16";
     char text[1400];
 

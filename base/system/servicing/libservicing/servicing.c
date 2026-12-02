@@ -147,6 +147,55 @@ static DWORD CtxInit(CTX *c, const LN_TARGET *t, const char *id, const char *ver
     return err;
 }
 
+static DWORD ManifestClone(const LN_MANIFEST *src, LN_MANIFEST *dst)
+{
+    size_t i;
+
+    memset(dst, 0, sizeof(*dst));
+    *dst = *src;
+    dst->items = NULL;
+    if (!src->itemCount)
+        return ERROR_SUCCESS;
+    dst->items = (LN_ITEM *)calloc(src->itemCount, sizeof(*dst->items));
+    if (!dst->items)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    for (i = 0; i < src->itemCount; i++)
+    {
+        dst->items[i] = src->items[i];
+        if (src->items[i].path)
+        {
+            dst->items[i].path = _wcsdup(src->items[i].path);
+            if (!dst->items[i].path)
+                goto fail;
+        }
+        if (src->items[i].target)
+        {
+            dst->items[i].target = _wcsdup(src->items[i].target);
+            if (!dst->items[i].target)
+                goto fail;
+        }
+    }
+    return ERROR_SUCCESS;
+fail:
+    LnManifestFree(dst);
+    return ERROR_NOT_ENOUGH_MEMORY;
+}
+
+static DWORD CtxInitVerified(CTX *c, const LN_TARGET *t,
+                             const LN_MANIFEST *verified)
+{
+    DWORD err;
+
+    memset(c, 0, sizeof(*c));
+    c->t = t;
+    c->op = "install";
+    err = ManifestClone(verified, &c->m);
+    if (!err)
+        LnTransactionId(t->identity, c->m.packageId, c->m.releaseVersion,
+                        c->m.manifestSha256, c->op, c->txid);
+    return err;
+}
+
 static const LN_JENTRY *LastOf(const LN_JOURNAL *j, const char *txid)
 {
     return LnJournalLast(j, txid);
@@ -1380,27 +1429,20 @@ cleanup:
 
 /* ---- rollback ----------------------------------------------------------- */
 
-DWORD LnServicingRollback(const LN_TARGET *t, const char *packageId, const char *version, char txId[65])
+static DWORD RollbackCtx(CTX *c, char txId[65])
 {
-    CTX c;
     LN_JOURNAL j;
     const LN_JENTRY *last;
     DWORD err;
 
     if (txId)
         txId[0] = 0;
-    err = CtxInit(&c, t, packageId, version, "apply");
-    if (err)
-        return err;
     if (txId)
-        strcpy(txId, c.txid);
-    err = LnJournalRead(t, &j);
+        strcpy(txId, c->txid);
+    err = LnJournalRead(c->t, &j);
     if (err)
-    {
-        LnManifestFree(&c.m);
         return err;
-    }
-    last = LastOf(&j, c.txid);
+    last = LastOf(&j, c->txid);
     if (!last)
         err = LN_E_NOT_FOUND;
     else if (!strcmp(last->phase, "rolled-back") || !strcmp(last->phase, "staged"))
@@ -1411,21 +1453,50 @@ DWORD LnServicingRollback(const LN_TARGET *t, const char *packageId, const char 
         /* re-read the phase: a rolled-back transaction needs nothing more */
         LN_JOURNAL j2;
 
-        err = LnJournalRead(t, &j2);
+        err = LnJournalRead(c->t, &j2);
         if (!err)
         {
-            last = LastOf(&j2, c.txid);
+            last = LastOf(&j2, c->txid);
             if (last && !strcmp(last->phase, "rolled-back"))
             {
                 LnJournalFree(&j2);
-                LnManifestFree(&c.m);
                 return ERROR_SUCCESS;
             }
             LnJournalFree(&j2);
         }
     }
     if (!err || err == ERROR_SUCCESS)
-        err = DoRollback(&c, NULL);
+        err = DoRollback(c, NULL);
+    return err;
+}
+
+DWORD LnServicingRollback(const LN_TARGET *t, const char *packageId, const char *version, char txId[65])
+{
+    CTX c;
+    DWORD err;
+
+    if (txId)
+        txId[0] = 0;
+    err = CtxInit(&c, t, packageId, version, "apply");
+
+    if (!err)
+        err = RollbackCtx(&c, txId);
+    LnManifestFree(&c.m);
+    return err;
+}
+
+DWORD LnServicingRollbackVerified(const LN_TARGET *t, const LN_MANIFEST *verified,
+                                  char txId[65])
+{
+    CTX c;
+    DWORD err;
+
+    if (txId)
+        txId[0] = 0;
+    err = CtxInitVerified(&c, t, verified);
+
+    if (!err)
+        err = RollbackCtx(&c, txId);
     LnManifestFree(&c.m);
     return err;
 }
@@ -1514,6 +1585,67 @@ DWORD LnServicingConfirmHealth(const LN_TARGET *t, const char *packageId, const 
     return err;
 }
 
+DWORD LnServicingConfirmHealthVerified(const LN_TARGET *t, const LN_MANIFEST *verified)
+{
+    CTX c;
+    LN_JOURNAL j;
+    const LN_JENTRY *last;
+    size_t i;
+    DWORD err = CtxInitVerified(&c, t, verified);
+    BOOL early = FALSE;
+    BOOL already = FALSE;
+
+    if (err)
+        return err;
+    err = LnJournalRead(t, &j);
+    if (err)
+        goto done;
+    last = LastOf(&j, c.txid);
+    if (!last)
+        err = LN_E_NOT_FOUND;
+    else if (!strcmp(last->phase, "confirmed"))
+        err = ERROR_SUCCESS;
+    else if (strcmp(last->phase, "applied") && strcmp(last->phase, "pending-first-boot"))
+        err = LN_E_BAD_STATE;
+    already = last && !strcmp(last->phase, "confirmed");
+    early = last && !strcmp(last->phase, "pending-first-boot");
+    LnJournalFree(&j);
+    if (err || already)
+        goto done;
+    for (i = 0; i < c.m.itemCount && !err; i++)
+    {
+        WCHAR *tp = LnTargetFile(t, c.m.items[i].target);
+        char h[65];
+
+        if (!tp)
+        {
+            err = ERROR_NOT_ENOUGH_MEMORY;
+            break;
+        }
+        err = CurrentHash(tp, h);
+        free(tp);
+        if (!err && (c.m.items[i].isDelete ? h[0] != 0 : strcmp(h, c.m.items[i].sha256)))
+            err = LN_E_VERIFY_FINAL;
+    }
+    if (err)
+    {
+        LogLine(t, c.txid, "confirm refused: a target does not match its final hash");
+        if (!early)
+            LnAttemptRecordFailure(t, c.txid);
+        goto done;
+    }
+    err = Journal(&c, "confirmed", "ok", NULL);
+    if (!err)
+    {
+        LnAttemptSetHealth(t, c.txid);
+        RemovePlanOf(&c);
+        RemoveAttemptRecord(t, c.txid);
+    }
+done:
+    LnManifestFree(&c.m);
+    return err;
+}
+
 /* ---- remove-package ------------------------------------------------------ */
 
 DWORD LnServicingRemovePackage(const LN_TARGET *t, const char *packageId, const char *version)
@@ -1549,6 +1681,37 @@ DWORD LnServicingRemovePackage(const LN_TARGET *t, const char *packageId, const 
     err = LnStoreRemovePackage(t, packageId, version);
     RemoveAttemptRecord(t, c.txid);             /* idempotent: close this transaction's leftover record */
     LogLine(t, c.txid, "remove-package: store entry removed (objects are immutable and stay)");
+    LnManifestFree(&c.m);
+    return err;
+}
+
+DWORD LnServicingRemovePackageVerified(const LN_TARGET *t, const LN_MANIFEST *verified)
+{
+    CTX c;
+    LN_JOURNAL j;
+    const LN_JENTRY *last;
+    DWORD err = CtxInitVerified(&c, t, verified);
+
+    if (err)
+        return err;
+    err = LnJournalRead(t, &j);
+    if (err)
+        goto done;
+    last = LastOf(&j, c.txid);
+    if (last && strcmp(last->phase, "rolled-back") &&
+        strcmp(last->phase, "staged") && strcmp(last->phase, "failed"))
+    {
+        LnJournalFree(&j);
+        err = RollbackCtx(&c, NULL);
+        if (err)
+            goto done;
+    }
+    else
+        LnJournalFree(&j);
+    err = LnStoreRemovePackage(t, c.m.packageId, c.m.releaseVersion);
+    RemoveAttemptRecord(t, c.txid);
+    LogLine(t, c.txid, "remove-package: store entry removed (objects are immutable and stay)");
+done:
     LnManifestFree(&c.m);
     return err;
 }

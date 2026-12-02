@@ -19,6 +19,7 @@
  */
 
 #include "../../../system/servicing/libservicing/libservicing.h"
+#include "service_client.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,12 @@ static void Usage(void)
           "  add-package --from <url>   fetch the package over HTTP, then verify and stage it\n"
           "  apply <id> <version> [--confirm] | confirm <id> <version> | rollback <id> <version>\n"
           "  remove-package <id> <version> | pending | export-log <dest-dir>\n", stderr);
+}
+
+static BOOL IsServiceVerb(const WCHAR *cmd)
+{
+    return !wcscmp(cmd, L"confirm") || !wcscmp(cmd, L"rollback") ||
+           !wcscmp(cmd, L"remove-package");
 }
 
 static const char *ErrName(DWORD e)
@@ -201,6 +208,26 @@ int wmain(int argc, WCHAR **argv)
         return (Usage(), 1);
     cmd = argv[a++];
 
+    /* These operations must cross the SYSTEM boundary.  The image mode is
+     * deliberately rejected: an offline target has no running service and
+     * must be handled by the bootstrap/applier, not by an admin CLI. */
+    if (IsServiceVerb(cmd))
+    {
+        LN_UPDATE_SERVICE_RESPONSE response;
+
+        if (mode == LnTargetImage || a + 1 >= argc)
+            return (Usage(), 1);
+        err = LnUpdateServiceCall(cmd, argv[a], argv[a + 1], &response);
+        if (err)
+            return Fail("service request", err);
+        if (!wcscmp(cmd, L"rollback"))
+            printf("%ls succeeded (transaction %s; manifest %s)\n", cmd,
+                   response.transaction, response.manifestSha256);
+        else
+            printf("%ls succeeded (manifest %s)\n", cmd, response.manifestSha256);
+        return 0;
+    }
+
     err = LnTargetOpen(&t, mode, image, !wcscmp(cmd, L"init") || !wcscmp(cmd, L"add-package"));
     if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
     {
@@ -315,11 +342,14 @@ int wmain(int argc, WCHAR **argv)
             printf("applied, every final hash verified (transaction %s)\n", txid);
             if (confirm)
             {
-                err = LnServicingConfirmHealth(&t, id, ver);
+                LN_UPDATE_SERVICE_RESPONSE response;
+
+                err = mode == LnTargetImage ? ERROR_NOT_SUPPORTED :
+                      LnUpdateServiceCall(L"confirm", argv[a], argv[a + 1], &response);
                 if (err)
                     rc = Fail("confirm", err);
                 else
-                    puts("confirmed");
+                    printf("confirmed (manifest %s)\n", response.manifestSha256);
             }
         }
     }

@@ -24,6 +24,17 @@ static HANDLE g_stopEvent;
 #define LN_UPDATE_DEV_CERT_SHA256 \
     "36c2df8ffba094d94f7cb21501a49c1f8c174113ec903b6c8e9ac1069b27bea2"
 
+static VOID LogServiceFailure(const WCHAR *stage, DWORD error)
+{
+    WCHAR text[256];
+
+    _snwprintf(text, sizeof(text) / sizeof(text[0]) - 1,
+               L"LiberNTUpdateSvc: %ls failed (%lu)\r\n", stage,
+               (unsigned long)error);
+    text[sizeof(text) / sizeof(text[0]) - 1] = 0;
+    OutputDebugStringW(text);
+}
+
 static BOOL WaitPipeIo(HANDLE pipe, OVERLAPPED *ov, DWORD timeout, DWORD *bytes)
 {
     HANDLE events[2] = { ov->hEvent, g_stopEvent };
@@ -62,19 +73,42 @@ static VOID WINAPI Control(DWORD code)
     }
 }
 
-static BOOL IsLocalSystem(VOID)
+static BOOL IsLocalSystem(DWORD *failureError)
 {
-    SID_IDENTIFIER_AUTHORITY nt = SECURITY_NT_AUTHORITY;
-    PSID sid = NULL;
-    BOOL member = FALSE;
+    HANDLE token = NULL;
+    TOKEN_USER *user = NULL;
+    DWORD bytes = 0;
+    BOOL result = FALSE;
 
-    if (AllocateAndInitializeSid(&nt, 1, SECURITY_LOCAL_SYSTEM_RID, 0, 0, 0,
-                                 0, 0, 0, 0, &sid))
+    *failureError = ERROR_ACCESS_DENIED;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
     {
-        CheckTokenMembership(NULL, sid, &member);
-        FreeSid(sid);
+        *failureError = GetLastError();
+        goto done;
     }
-    return member;
+    GetTokenInformation(token, TokenUser, NULL, 0, &bytes);
+    if (!bytes)
+    {
+        *failureError = GetLastError();
+        goto done;
+    }
+    user = (TOKEN_USER *)malloc(bytes);
+    if (!user || !GetTokenInformation(token, TokenUser, user, bytes, &bytes))
+    {
+        if (!user)
+            *failureError = ERROR_NOT_ENOUGH_MEMORY;
+        else
+            *failureError = GetLastError();
+        goto done;
+    }
+    result = IsWellKnownSid(user->User.Sid, WinLocalSystemSid);
+    if (result)
+        *failureError = ERROR_SUCCESS;
+done:
+    free(user);
+    if (token)
+        CloseHandle(token);
+    return result;
 }
 
 /* Access to the pipe is necessary but not sufficient: a low/medium IL
@@ -302,7 +336,10 @@ static HANDLE MakePipe(VOID)
     memset(&sa, 0, sizeof(sa));
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
             L"D:P(A;;GA;;;SY)(A;;GA;;;BA)", SDDL_REVISION_1, &sd, NULL))
+    {
+        LogServiceFailure(L"ConvertStringSecurityDescriptor", GetLastError());
         return INVALID_HANDLE_VALUE;
+    }
     sa.nLength = sizeof(sa);
     sa.lpSecurityDescriptor = sd;
     pipe = CreateNamedPipeW(LN_UPDATE_SERVICE_PIPE,
@@ -314,6 +351,7 @@ static HANDLE MakePipe(VOID)
     if (pipe == INVALID_HANDLE_VALUE)
     {
         DWORD error = GetLastError();
+        LogServiceFailure(L"CreateNamedPipe", error);
         LocalFree(sd);
         SetLastError(error);
         return INVALID_HANDLE_VALUE;
@@ -329,12 +367,16 @@ static DWORD Serve(VOID)
     DWORD serviceError = ERROR_SUCCESS;
 
     if (pipe == INVALID_HANDLE_VALUE)
+    {
+        LogServiceFailure(L"MakePipe", GetLastError());
         return GetLastError();
+    }
     memset(&ov, 0, sizeof(ov));
     ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!ov.hEvent)
     {
         serviceError = GetLastError();
+        LogServiceFailure(L"CreateEvent(Serve)", serviceError);
         CloseHandle(pipe);
         return serviceError;
     }
@@ -407,20 +449,27 @@ static DWORD Serve(VOID)
 
 static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
 {
+    DWORD systemError;
+
     (void)argc;
     (void)argv;
     g_statusHandle = RegisterServiceCtrlHandlerW(L"LiberNTUpdateSvc", Control);
     if (!g_statusHandle)
-        return;
-    SetStatus(SERVICE_START_PENDING, 0);
-    if (!IsLocalSystem())
     {
+        LogServiceFailure(L"RegisterServiceCtrlHandler", GetLastError());
+        return;
+    }
+    SetStatus(SERVICE_START_PENDING, 0);
+    if (!IsLocalSystem(&systemError))
+    {
+        LogServiceFailure(L"IsLocalSystem", systemError);
         SetStatus(SERVICE_STOPPED, ERROR_ACCESS_DENIED);
         return;
     }
     g_stopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!g_stopEvent)
     {
+        LogServiceFailure(L"CreateEvent(ServiceMain)", GetLastError());
         SetStatus(SERVICE_STOPPED, GetLastError());
         return;
     }
@@ -430,6 +479,8 @@ static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
 
         if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
             error = ERROR_SUCCESS;
+        if (error)
+            LogServiceFailure(L"Serve", error);
         CloseHandle(g_stopEvent);
         g_stopEvent = NULL;
         SetStatus(SERVICE_STOPPED, error);

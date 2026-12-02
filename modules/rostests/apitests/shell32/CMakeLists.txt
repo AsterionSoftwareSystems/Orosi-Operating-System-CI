@@ -51,6 +51,7 @@ list(APPEND SOURCE
     RegItemDisplayName.cpp
     RegItemParse.cpp
     RegenerateUserEnvironment.cpp
+    RunAsVerb.cpp
     SearchFolder.cpp
     SHAppBarMessage.cpp
     SHChangeNotify.cpp

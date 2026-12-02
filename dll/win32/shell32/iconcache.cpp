@@ -1548,12 +1548,16 @@ EXTERN_C INT WINAPI SHGetIconOverlayIndexW(LPCWSTR pszIconPath, INT iIconIndex)
 
     TRACE("%s, %d\n", debugstr_w(pszIconPath), iIconIndex);
 
+    WCHAR szShieldPath[MAX_PATH];
+
     if (!pszIconPath)
     {
         if (iIconIndex == (INT)0x0FFFFFFF)
             iShellIcon = IDI_SHELL_SHARE - 1;
         else if (iIconIndex == (INT)0x0FFFFFFE)
             iShellIcon = IDI_SHELL_SHORTCUT - 1;
+        else if (iIconIndex == (INT)0x0FFFFFFD)
+            iShellIcon = -1; /* elevation shield, loaded from user32 below */
         else
             return -1;
     }
@@ -1567,7 +1571,20 @@ EXTERN_C INT WINAPI SHGetIconOverlayIndexW(LPCWSTR pszIconPath, INT iIconIndex)
     if (iImage >= 0)
         return iImage;
 
-    iImage = pszIconPath ? SIC_GetIconIndex(pszIconPath, iIconIndex, 0) : SIC_LoadOverlayIcon(iShellIcon);
+    if (pszIconPath)
+        iImage = SIC_GetIconIndex(pszIconPath, iIconIndex, 0);
+    else if (iIconIndex == (INT)0x0FFFFFFD)
+    {
+        UINT cch = GetSystemDirectoryW(szShieldPath, _countof(szShieldPath));
+        iImage = -1;
+        if (cch && cch < _countof(szShieldPath) &&
+            SUCCEEDED(StringCchCatW(szShieldPath, _countof(szShieldPath), L"\\user32.dll")))
+        {
+            iImage = SIC_GetIconIndex(szShieldPath, -32518, 0);
+        }
+    }
+    else
+        iImage = SIC_LoadOverlayIcon(iShellIcon);
     if (iImage < 0)
         return -1;
 

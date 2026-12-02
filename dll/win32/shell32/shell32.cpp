@@ -470,6 +470,8 @@ HINSTANCE   shell32_hInstance;
  * NOTES
  *  calling oleinitialize here breaks sone apps.
  */
+EXTERN_C VOID SHELL_FreeExecuteSlots(VOID);
+
 STDAPI_(BOOL) DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID fImpLoad)
 {
     TRACE("%p 0x%x %p\n", hInstance, dwReason, fImpLoad);
@@ -498,6 +500,8 @@ STDAPI_(BOOL) DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID fImpLoad)
         shell32_hInstance = NULL;
         SIC_Destroy();
         FreeChangeNotifications();
+        if (!fImpLoad)
+            SHELL_FreeExecuteSlots();
         gModule.Term();
     }
     return TRUE;

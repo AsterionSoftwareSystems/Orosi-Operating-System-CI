@@ -607,6 +607,138 @@ TestImage(const BYTE *Digest, DWORD DigestSize)
     ok(Size == DigestSize && !memcmp(Hash, Digest, DigestSize), "unexpected file hash\n");
 }
 
+#ifndef szOID_NESTED_SIGNATURE
+#define szOID_NESTED_SIGNATURE "1.3.6.1.4.1.311.2.4.1"
+#endif
+
+/* Copies this image to Path and staples Signature into its certificate table */
+static
+BOOL
+StapleSignature(const WCHAR *Path, const BYTE *Signature, DWORD SignatureSize)
+{
+    WCHAR Self[MAX_PATH];
+    SIP_SUBJECTINFO Info;
+    GUID Subject = PeSubject;
+    DWORD Index = 0;
+    BOOL Ret;
+
+    GetModuleFileNameW(NULL, Self, RTL_NUMBER_OF(Self));
+    if (!CopyFileW(Self, Path, FALSE))
+        return FALSE;
+    ZeroMemory(&Info, sizeof(Info));
+    Info.cbSize = sizeof(Info);
+    Info.pgSubjectType = &Subject;
+    Info.pwsFileName = Path;
+    Info.dwEncodingType = X509_ASN_ENCODING | PKCS_7_ASN_ENCODING;
+    Info.hFile = CreateFileW(Path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (Info.hFile == INVALID_HANDLE_VALUE)
+        return FALSE;
+    Ret = CryptSIPPutSignedDataMsg(&Info, X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, &Index, SignatureSize,
+                                   (BYTE *)Signature);
+    CloseHandle(Info.hFile);
+    return Ret;
+}
+
+static
+LONG
+VerifyImageFile(const WCHAR *Path, WINTRUST_SIGNATURE_SETTINGS *Settings)
+{
+    GUID Generic = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    WINTRUST_FILE_INFO File = { sizeof(File) };
+    WINTRUST_DATA Data = { sizeof(Data) };
+    LONG Ret;
+
+    File.pcwszFilePath = Path;
+    Data.dwUIChoice = WTD_UI_NONE;
+    Data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    Data.dwUnionChoice = WTD_CHOICE_FILE;
+    Data.pFile = &File;
+    Data.pSignatureSettings = Settings;
+    Data.dwStateAction = WTD_STATEACTION_VERIFY;
+    Ret = WinVerifyTrust(INVALID_HANDLE_VALUE, &Generic, &Data);
+    Data.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust(INVALID_HANDLE_VALUE, &Generic, &Data);
+    return Ret;
+}
+
+/* A trusted signature over something else (here the catalog's CTL) proves nothing about an
+ * image: neither as its signature nor as a nested one */
+static
+VOID
+TestStapledCatalog(VOID)
+{
+    WINTRUST_SIGNATURE_SETTINGS Settings = { sizeof(Settings) };
+    WCHAR Stapled[MAX_PATH], Nested[MAX_PATH];
+    CRYPT_ATTR_BLOB Value;
+    CRYPT_ATTRIBUTE Attribute = { (LPSTR)szOID_NESTED_SIGNATURE, 1, &Value };
+    CMSG_CTRL_ADD_SIGNER_UNAUTH_ATTR_PARA Para = { sizeof(Para), 0, { 0, NULL } };
+    BYTE *Catalog = NULL, *Primary = NULL, *Combined = NULL;
+    DWORD CatalogSize = 0, PrimarySize = 0, CombinedSize = 0, Encoding = 0;
+    SIP_SUBJECTINFO Info;
+    GUID Subject = PeSubject;
+    HCRYPTMSG Msg = NULL;
+    BOOL Ret;
+
+    swprintf(Stapled, RTL_NUMBER_OF(Stapled), L"%lslntwtstapled.exe", TempDir);
+    swprintf(Nested, RTL_NUMBER_OF(Nested), L"%lslntwtnested.exe", TempDir);
+    if (!ReadBytes(CatalogPath, &Catalog, &CatalogSize))
+    {
+        ok(FALSE, "Cannot read the signed catalog (%lu)\n", GetLastError());
+        return;
+    }
+
+    ok(StapleSignature(Stapled, Catalog, CatalogSize), "Cannot staple the catalog (%lu)\n", GetLastError());
+    ok_hex(VerifyImageFile(Stapled, NULL), TRUST_E_SUBJECT_FORM_UNKNOWN);
+
+    /* The signed image's own signature, with the catalog's added as a nested signature */
+    ZeroMemory(&Info, sizeof(Info));
+    Info.cbSize = sizeof(Info);
+    Info.pgSubjectType = &Subject;
+    Info.pwsFileName = ImagePath;
+    Info.dwEncodingType = X509_ASN_ENCODING | PKCS_7_ASN_ENCODING;
+    Info.hFile = CreateFileW(ImagePath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    Ret = Info.hFile != INVALID_HANDLE_VALUE &&
+          CryptSIPGetSignedDataMsg(&Info, &Encoding, 0, &PrimarySize, NULL) &&
+          (Primary = HeapAlloc(GetProcessHeap(), 0, PrimarySize)) &&
+          CryptSIPGetSignedDataMsg(&Info, &Encoding, 0, &PrimarySize, Primary);
+    if (Info.hFile != INVALID_HANDLE_VALUE)
+        CloseHandle(Info.hFile);
+    Value.cbData = CatalogSize;
+    Value.pbData = Catalog;
+    Ret = Ret &&
+          CryptEncodeObject(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, PKCS_ATTRIBUTE, &Attribute, NULL,
+                            &Para.blob.cbData) &&
+          (Para.blob.pbData = HeapAlloc(GetProcessHeap(), 0, Para.blob.cbData)) &&
+          CryptEncodeObject(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, PKCS_ATTRIBUTE, &Attribute, Para.blob.pbData,
+                            &Para.blob.cbData) &&
+          (Msg = CryptMsgOpenToDecode(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0, 0, 0, NULL, NULL)) &&
+          CryptMsgUpdate(Msg, Primary, PrimarySize, TRUE) &&
+          CryptMsgControl(Msg, 0, CMSG_CTRL_ADD_SIGNER_UNAUTH_ATTR, &Para) &&
+          CryptMsgGetParam(Msg, CMSG_ENCODED_MESSAGE, 0, NULL, &CombinedSize) &&
+          (Combined = HeapAlloc(GetProcessHeap(), 0, CombinedSize)) &&
+          CryptMsgGetParam(Msg, CMSG_ENCODED_MESSAGE, 0, Combined, &CombinedSize) &&
+          StapleSignature(Nested, Combined, CombinedSize);
+    ok(Ret, "Cannot build the nested signature (%lu)\n", GetLastError());
+    if (Ret)
+    {
+        Settings.dwFlags = WSS_GET_SECONDARY_SIG_COUNT;
+        ok_hex(VerifyImageFile(Nested, &Settings), ERROR_SUCCESS);
+        ok_long(Settings.cSecondarySigs, 1);
+        Settings.dwFlags = WSS_VERIFY_SPECIFIC;
+        Settings.dwIndex = 1;
+        ok_hex(VerifyImageFile(Nested, &Settings), TRUST_E_SUBJECT_FORM_UNKNOWN);
+    }
+
+    if (Msg)
+        CryptMsgClose(Msg);
+    HeapFree(GetProcessHeap(), 0, Combined);
+    HeapFree(GetProcessHeap(), 0, Para.blob.pbData);
+    HeapFree(GetProcessHeap(), 0, Primary);
+    HeapFree(GetProcessHeap(), 0, Catalog);
+    DeleteFileW(Nested);
+    DeleteFileW(Stapled);
+}
+
 static
 VOID
 TestUnalignedImage(VOID)
@@ -1469,6 +1601,7 @@ START_TEST(SignedCatalog)
     TestCatalogFile();
     ok(CreateSignedImage(szOID_NIST_sha256, 0, NULL, Digest, &DigestSize), "Cannot sign the image (%lu)\n", GetLastError());
     TestImage(Digest, DigestSize);
+    TestStapledCatalog();
     TestSha1Image();
     TestMsi();
     TestUnalignedImage();

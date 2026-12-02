@@ -325,12 +325,11 @@ SameTokenUser(
 }
 
 /* The table of callers the broker serves: an interactive logon, Medium or above, not
- * sandboxed or restricted, and (for the process token) the limited side of a pair. */
+ * sandboxed or restricted. Each call decides what a split, standard or elevated caller gets. */
 static
 DWORD
 CheckElevationCallerToken(
-    _In_ HANDLE hToken,
-    _In_ BOOL RequireLimited)
+    _In_ HANDLE hToken)
 {
     LUID LogonId;
     DWORD Value;
@@ -349,11 +348,6 @@ CheckElevationCallerToken(
         return ERROR_ACCESS_DENIED;
     if (!GetTokenDword(hToken, TokenSandBoxInert, &Value) || Value != 0)
         return ERROR_ACCESS_DENIED;
-    if (RequireLimited &&
-        (!GetTokenDword(hToken, TokenElevationType, &Value) || Value != TokenElevationTypeLimited))
-    {
-        return ERROR_ELEVATION_REQUIRED;
-    }
     return ERROR_SUCCESS;
 }
 
@@ -387,7 +381,7 @@ OpenElevationCaller(
     if (!OpenProcessToken(hProcess, TOKEN_QUERY | TOKEN_DUPLICATE, &hToken))
         goto done;
 
-    dwError = CheckElevationCallerToken(hToken, TRUE);
+    dwError = CheckElevationCallerToken(hToken);
     if (dwError != ERROR_SUCCESS)
         goto done;
 
@@ -403,7 +397,7 @@ OpenElevationCaller(
     if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hThreadToken) &&
         GetTokenInformation(hThreadToken, TokenImpersonationLevel, &Level, sizeof(Level), &Length) &&
         Level >= SecurityImpersonation &&
-        CheckElevationCallerToken(hThreadToken, FALSE) == ERROR_SUCCESS &&
+        CheckElevationCallerToken(hThreadToken) == ERROR_SUCCESS &&
         GetTokenLogonId(hThreadToken, &ThreadLogonId) &&
         RtlEqualLuid(&ThreadLogonId, LogonId) &&
         SameTokenUser(hThreadToken, hToken))
@@ -1783,10 +1777,11 @@ IconReferenceIsAdminSafe(PCWSTR Reference)
     return GetDriveTypeW(Root) == DRIVE_FIXED && TilIsAdminOnlyLocation(Path);
 }
 
-/* The Elevation: moniker of a limited caller. The class, its server and the name the prompt shows
- * come from HKLM; the server starts with the full token and its class goes to this caller, once.
- * Order: caller, policy, registration, the held file that runs, the COM approval list on that
- * file, consent, launch, ticket. Each refusal is final. */
+/* The Elevation: moniker of a split administrator, or of a standard user asking for Administrator.
+ * The class, its server and the name the prompt shows come from HKLM; the server starts with the
+ * full token and its class goes to this caller, once. Order: caller, policy, registration, the
+ * held file that runs, the COM approval list on that file, the prompt, launch, ticket. Each
+ * refusal is final. */
 void
 __stdcall
 RAiActivateElevatedClass(
@@ -1795,22 +1790,28 @@ RAiActivateElevatedClass(
     APPINFO_CLASS_RESPONSE *pResponse)
 {
     HANDLE hCallerProcess = NULL, hCallerToken = NULL, hServerFile = NULL, hDllFile = NULL;
+    HANDLE ProcessToken = NULL, VerifiedToken = NULL;
     TOKEN_LINKED_TOKEN Linked = { NULL };
     PPENDING_PROMPT Prompt = NULL;
     PELEVATED_SERVER_WATCH Watch = NULL;
     PDESKTOP_GRANT Grant = NULL;
     PVOID Environment = NULL;
+    PROFILEINFOW Profile = { sizeof(Profile) };
     STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
     PROCESS_INFORMATION ProcessInfo = { 0 };
     ELEVATED_CLASS Class;
     WCHAR ServerFinal[MAX_PATH], DllFinal[MAX_PATH], SystemDir[MAX_PATH], ClassText[39];
+    WCHAR Account[256] = L"", User[256], Domain[256], ProfileUser[256], ProfileDomain[256];
+    BYTE CallerUserBuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    PSID CallerSid = NULL;
     PWSTR CommandLine = NULL;
-    PCWSTR Desktop, ConsentDesktop;
+    PCWSTR Desktop, ConsentDesktop, FixedAccount = NULL;
     LUID LogonId;
-    DWORD SessionId = 0, CallerPid = 0, Length, dwError;
+    DWORD SessionId = 0, CallerPid = 0, Length, dwError, Type = 0, UserPolicy;
     DWORD_PTR hwndOwner = 0;
-    APPINFO_ADMIN_PROMPT Prompted;
+    APPINFO_ADMIN_PROMPT Prompted = AppInfoPromptConsent;
     BOOL Allowed = FALSE, AutoApproved = FALSE, ForceSecureDesktop = FALSE;
+    BOOL Credentials = FALSE, VerifyOnly = FALSE, StandardUser = FALSE, ProfileLoaded = FALSE;
     handle_t hSecureDesktop = NULL;
     HRESULT hr = E_INVALIDARG;
 
@@ -1824,7 +1825,6 @@ RAiActivateElevatedClass(
         goto done;
     }
 
-    /* Only a limited caller gets here: an elevated or unsplit caller activates as itself */
     dwError = OpenElevationCaller(hBinding, &hCallerProcess, &hCallerToken, &LogonId, &SessionId, &CallerPid);
     if (dwError != ERROR_SUCCESS)
     {
@@ -1837,9 +1837,48 @@ RAiActivateElevatedClass(
         hr = E_UNEXPECTED;
         goto done;
     }
-    /* The one reading of ConsentPromptBehaviorAdmin; credentials are not offered on this path yet */
-    Prompted = AppInfoAdminPrompt(&ForceSecureDesktop);
-    if (Prompted == AppInfoPromptCredentials)
+    /* An enabled administrator activates as itself; ole32 does not come here for one */
+    if (TokenIsAdministrator(hCallerToken) ||
+        (GetTokenInformation(hCallerToken, TokenElevationType, &Type, sizeof(Type), &Length) &&
+         Type == TokenElevationTypeFull))
+    {
+        hr = HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED);
+        goto done;
+    }
+    /* As for RAiLaunchAdminProcess: a split administrator uses ConsentPromptBehaviorAdmin and its
+     * linked token, and the credential modes verify its own password. A standard user asking for
+     * Administrator uses ConsentPromptBehaviorUser and the token of an administrator's new logon;
+     * Highest for a standard user activates as the caller and never comes here. */
+    if (Type == TokenElevationTypeLimited &&
+        GetTokenInformation(hCallerToken, TokenLinkedToken, &Linked, sizeof(Linked), &Length) &&
+        Linked.LinkedToken != NULL)
+    {
+        ProcessToken = Linked.LinkedToken;
+        Prompted = AppInfoAdminPrompt(&ForceSecureDesktop);
+        if (Prompted == AppInfoPromptCredentials)
+        {
+            Credentials = TRUE;
+            VerifyOnly = TRUE;
+            if (GetTokenInformation(hCallerToken, TokenUser, CallerUserBuf, sizeof(CallerUserBuf), &Length))
+                CallerSid = ((PTOKEN_USER)CallerUserBuf)->User.Sid;
+            if (GetTokenUserAndDomain(hCallerToken, User, _countof(User), Domain, _countof(Domain)))
+                StringCchPrintfW(Account, _countof(Account), L"%ls\\%ls", Domain, User);
+            FixedAccount = Account;
+        }
+    }
+    else if (Type == TokenElevationTypeDefault && pRequest->Level == APPINFO_LEVEL_ADMINISTRATOR)
+    {
+        UserPolicy = ReadPolicyDword(L"ConsentPromptBehaviorUser", 3);
+        if (UserPolicy != 1 && UserPolicy != 3)
+        {
+            /* user 0 and any unknown value deny the standard user */
+            hr = E_ACCESSDENIED;
+            goto done;
+        }
+        Credentials = TRUE;
+        StandardUser = TRUE;
+    }
+    else
     {
         hr = HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED);
         goto done;
@@ -1865,16 +1904,9 @@ RAiActivateElevatedClass(
         goto done;
     }
 
-    if (!GetTokenInformation(hCallerToken, TokenLinkedToken, &Linked, sizeof(Linked), &Length) ||
-        Linked.LinkedToken == NULL)
-    {
-        hr = HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED);
-        goto done;
-    }
-
     /* Consent-or-auto lets a listed class through without a prompt; the list ships empty and
      * refuses the denylisted classes itself */
-    if (Prompted == AppInfoPromptConsentOrAuto)
+    if (!Credentials && Prompted == AppInfoPromptConsentOrAuto)
     {
         BOOL Approved = FALSE;
 
@@ -1887,7 +1919,7 @@ RAiActivateElevatedClass(
         }
     }
 
-    if (Prompted != AppInfoPromptNone && !AutoApproved)
+    if (StandardUser || (Prompted != AppInfoPromptNone && !AutoApproved))
     {
         DWORD OwnerPid = 0;
 
@@ -1916,10 +1948,18 @@ RAiActivateElevatedClass(
         {
             hwndOwner = pRequest->hwndOwner;
         }
-        dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
-                             Class.DisplayName,
-                             (Class.IconReference[0] && IconReferenceIsAdminSafe(Class.IconReference)) ? Class.IconReference : NULL,
-                             hwndOwner, &Allowed);
+        if (Credentials)
+        {
+            dwError = AskCredentials(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
+                                     hwndOwner, FixedAccount, VerifyOnly, CallerSid, &Allowed, &VerifiedToken);
+        }
+        else
+        {
+            dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
+                                 Class.DisplayName,
+                                 (Class.IconReference[0] && IconReferenceIsAdminSafe(Class.IconReference)) ? Class.IconReference : NULL,
+                                 hwndOwner, &Allowed);
+        }
         if (hSecureDesktop != NULL)
         {
             SecureDesktopEnd(hSecureDesktop);
@@ -1930,25 +1970,37 @@ RAiActivateElevatedClass(
             hr = HRESULT_FROM_WIN32(dwError);
             goto done;
         }
-        if (!Allowed)
+        if (!Allowed || (StandardUser && VerifiedToken == NULL))
         {
             hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
             goto done;
         }
+        if (StandardUser)
+            ProcessToken = VerifiedToken;
     }
 
     /* The launch: the full token in the caller's session and desktop, the system's environment
      * and directory, the command line rebuilt from the registration */
-    if (!SetTokenInformation(Linked.LinkedToken, TokenSessionId, &SessionId, sizeof(SessionId)) ||
+    if (!SetTokenInformation(ProcessToken, TokenSessionId, &SessionId, sizeof(SessionId)) ||
         !GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
     {
         hr = HRESULT_FROM_WIN32(GetLastError());
         goto done;
     }
+    /* A standard user's server runs in the administrator's profile until it exits */
+    if (StandardUser &&
+        GetTokenUserAndDomain(ProcessToken, ProfileUser, _countof(ProfileUser), ProfileDomain, _countof(ProfileDomain)))
+    {
+        Profile.lpUserName = ProfileUser;
+        if (LoadUserProfileW(ProcessToken, &Profile))
+            ProfileLoaded = TRUE;
+        else
+            ERR("LoadUserProfile failed with %lu; the elevated server runs without the administrator profile\n", GetLastError());
+    }
     /* The server's windows live on the caller's desktop, as for RAiLaunchAdminProcess */
     if (!CallerIsServiceAccount(hBinding))
     {
-        Grant = GrantDesktopAccess(hBinding, Linked.LinkedToken, Desktop, SessionId, &dwError);
+        Grant = GrantDesktopAccess(hBinding, ProcessToken, Desktop, SessionId, &dwError);
         if (Grant == NULL)
         {
             ERR("Granting access to %S failed with error %lu; the elevated server is not started\n", Desktop, dwError);
@@ -1956,7 +2008,7 @@ RAiActivateElevatedClass(
             goto done;
         }
     }
-    dwError = CreateSanitizedEnvironment(Linked.LinkedToken, &Environment);
+    dwError = CreateSanitizedEnvironment(ProcessToken, &Environment);
     if (dwError != ERROR_SUCCESS)
     {
         hr = HRESULT_FROM_WIN32(dwError);
@@ -1967,13 +2019,14 @@ RAiActivateElevatedClass(
         goto done;
 
     StartupInfo.lpDesktop = (LPWSTR)Desktop;
-    /* Suspended until RpcSs holds the ticket, so the server cannot register before it */
-    if (!CreateProcessAsUserW(Linked.LinkedToken, ServerFinal, CommandLine, NULL, NULL, FALSE,
-                              CREATE_UNICODE_ENVIRONMENT | CREATE_DEFAULT_ERROR_MODE | CREATE_SUSPENDED,
-                              Environment, SystemDir, &StartupInfo, &ProcessInfo))
+    /* The held, checked file itself, not the path again; suspended until RpcSs holds the
+     * ticket, so the server cannot register before it */
+    if (!LaunchHeldImageAsUser(hServerFile, ProcessToken, ServerFinal, CommandLine,
+                               CREATE_UNICODE_ENVIRONMENT | CREATE_DEFAULT_ERROR_MODE | CREATE_SUSPENDED,
+                               Environment, SystemDir, &StartupInfo, &ProcessInfo))
     {
         hr = HRESULT_FROM_WIN32(GetLastError());
-        WARN("CreateProcessAsUser(elevated server) failed with 0x%08lx\n", hr);
+        WARN("BaseCreateProcessFromImageHandleW(elevated server) failed with 0x%08lx\n", hr);
         goto done;
     }
     if (!ProcessRunsImage(ProcessInfo.hProcess, hServerFile))
@@ -1987,6 +2040,11 @@ RAiActivateElevatedClass(
         goto kill;
     if (Grant && WatchDesktopGrant(Grant, ProcessInfo.hProcess))
         Grant = NULL;
+    if (ProfileLoaded && WatchProfileUnload(VerifiedToken, Profile.hProfile, ProcessInfo.hProcess))
+    {
+        VerifiedToken = NULL;
+        ProfileLoaded = FALSE;
+    }
 
     Watch = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*Watch));
     if (Watch == NULL ||
@@ -2038,6 +2096,10 @@ done:
         CloseHandle(hDllFile);
     if (hServerFile != NULL)
         CloseHandle(hServerFile);
+    if (ProfileLoaded)
+        UnloadUserProfile(VerifiedToken, Profile.hProfile);
+    if (VerifiedToken != NULL)
+        CloseHandle(VerifiedToken);
     if (Linked.LinkedToken != NULL)
         CloseHandle(Linked.LinkedToken);
     if (hCallerToken != NULL)

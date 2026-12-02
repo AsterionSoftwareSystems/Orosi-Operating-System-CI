@@ -2053,7 +2053,8 @@ TestRegistration(void)
     ok(Config->dwErrorControl == SERVICE_ERROR_NORMAL, "ErrorControl %lu\n", Config->dwErrorControl);
     ok(Config->lpServiceStartName && !_wcsicmp(Config->lpServiceStartName, L"LocalSystem"), "Account %s\n",
        wine_dbgstr_w(Config->lpServiceStartName));
-    ok(Config->lpBinaryPathName && wcsstr(Config->lpBinaryPathName, L"svchost.exe -k netsvcs") != NULL, "Image %s\n",
+    /* Orosi hosts Appinfo in its own svchost group; Windows 11 shares netsvcs and isolates by service SID. */
+    ok(Config->lpBinaryPathName && wcsstr(Config->lpBinaryPathName, L"svchost.exe -k appinfo") != NULL, "Image %s\n",
        wine_dbgstr_w(Config->lpBinaryPathName));
 
     ZeroMemory(Buffer, sizeof(Buffer));

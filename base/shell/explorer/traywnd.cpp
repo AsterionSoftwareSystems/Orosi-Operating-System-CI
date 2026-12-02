@@ -3681,7 +3681,8 @@ ChangePos:
                     newSettings.uMMTaskbarMode != g_TaskbarSettings.uMMTaskbarMode ||
                     newSettings.dwStartMenuStyle != g_TaskbarSettings.dwStartMenuStyle ||
                     newSettings.sr.AutoHide != g_TaskbarSettings.sr.AutoHide ||
-                    newSettings.sr.AlwaysOnTop != g_TaskbarSettings.sr.AlwaysOnTop)
+                    newSettings.sr.AlwaysOnTop != g_TaskbarSettings.sr.AlwaysOnTop ||
+                    newSettings.sr.SmSmallIcons != g_TaskbarSettings.sr.SmSmallIcons)
                 {
                     ERR("TraySettings broadcast: applying lock=%d small=%d glom=%lu sd=%d seconds=%d autotray=%d autohide=%d\n",
                         newSettings.bLock, newSettings.bSmallIcons, newSettings.dwTaskbarGlomLevel,

@@ -259,6 +259,12 @@ static BOOL CustomizeClassic_OnOK(HWND hwnd)
         }
     }
 
+    /* Persist first: the entries above only changed g_TaskbarSettings in memory,
+       and the next Explorer would start from the old blob. Save broadcasts too,
+       but the tray skips its own write; the broadcast below is what rebuilds
+       the classic band. */
+    g_TaskbarSettings.Save();
+
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"TraySettings",
                         SMTO_ABORTIFHUNG, 200, NULL);
     return TRUE;

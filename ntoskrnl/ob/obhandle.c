@@ -843,8 +843,8 @@ ObpCloseHandleTableEntry(IN PHANDLE_TABLE HandleTable,
             ObjectHeader->HandleCount,
             ObjectHeader->PointerCount);
 
-    /* Check if the object has an Okay To Close procedure */
-    if (ObjectType->TypeInfo.OkayToCloseProcedure)
+    /* The rundown sweep must close every handle; honor this veto only for real closes */
+    if (!IgnoreHandleProtection && ObjectType->TypeInfo.OkayToCloseProcedure)
     {
         /* Call it and check if it's not letting us close it */
         ObpCalloutStart(&CalloutIrql);

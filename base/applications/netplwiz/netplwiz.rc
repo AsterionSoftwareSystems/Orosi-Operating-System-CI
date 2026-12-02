@@ -1,0 +1,12 @@
+#include <windef.h>
+#include <winuser.h>
+
+#define REACTOS_STR_FILE_DESCRIPTION  "Advanced User Accounts Control Panel"
+#define REACTOS_STR_INTERNAL_NAME     "netplwiz"
+#define REACTOS_STR_ORIGINAL_FILENAME "netplwiz.exe"
+#include <reactos/version.rc>
+
+#include <reactos/manifest_exe.rc>
+
+/* The User Accounts icon, as Windows gives netplwiz.exe */
+1 ICON "../../../dll/cpl/usrmgr/resources/applet.ico"

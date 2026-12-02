@@ -636,7 +636,7 @@ RAiLaunchAdminProcess(
     LUID LogonId;
     DWORD SessionId = 0, CallerPid = 0, Policy, Length, dwError;
     DWORD_PTR hwndOwner = 0;
-    BOOL Allowed = FALSE, AutoApproved = FALSE;
+    BOOL Allowed = FALSE, AutoApproved = FALSE, ForceSecureDesktop = FALSE;
     handle_t hSecureDesktop = NULL;
     PCWSTR ConsentDesktop;
 
@@ -649,7 +649,7 @@ RAiLaunchAdminProcess(
         goto done;
 
     /* The credential modes of the policy are the shell's credentials dialog, not ours */
-    Policy = AppInfoAdminPrompt(NULL);
+    Policy = AppInfoAdminPrompt(&ForceSecureDesktop);
     if (Policy == AppInfoPromptCredentials)
     {
         dwError = ERROR_ELEVATION_REQUIRED;
@@ -699,9 +699,10 @@ RAiLaunchAdminProcess(
 
         /* The policy is the broker's to read; the prompt goes to the secure desktop when it says so,
          * and a secure desktop that cannot be held refuses the request (no quieter prompt instead).
-         * An absent value means on, as on Windows. */
+         * An absent value means on, as on Windows. Policies 1 and 2 force the secure desktop
+         * whatever PromptOnSecureDesktop says, as Win11 does. */
         ConsentDesktop = Desktop;
-        if (ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
+        if (ForceSecureDesktop || ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
         {
             dwError = SecureDesktopBegin(SessionId, CONSENT_TIMEOUT_MS, &hSecureDesktop);
             if (dwError != ERROR_SUCCESS)

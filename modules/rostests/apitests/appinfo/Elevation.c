@@ -629,6 +629,97 @@ Cleanup:
     LocalFree(Readable.lpSecurityDescriptor);
 }
 
+/* Policies 1 and 2 force the secure desktop whatever PromptOnSecureDesktop says, as Win11
+ * does. A prompt there can be neither found nor closed from the caller's desktop, so the
+ * proof is negative: the request stays pending, nothing shows here, and the logon is busy.
+ * This runs last: the pending prompt holds the logon's prompt slot until consent times out,
+ * and the session sits on the secure desktop until then. */
+static
+void
+TestForcedSecureDesktop(HANDLE Lua)
+{
+    WCHAR Dir[MAX_PATH], Image[MAX_PATH], Source[MAX_PATH];
+    SECURITY_ATTRIBUTES Readable = { sizeof(Readable), NULL, FALSE };
+    HANDLE hChild = NULL;
+    HWND hwndPrompt;
+    DWORD ExitCode = 0, Previous = 0, PreviousPsd = 0, Tick, Busy = 0;
+    BOOL HadValue = FALSE, HadPsd = FALSE, Ret, Refused = FALSE, Found = FALSE;
+
+    if (!GetWindowsDirectoryW(Dir, _countof(Dir)) || !GetSystemDirectoryW(Source, _countof(Source)))
+        return;
+    StringCchCatW(Dir, _countof(Dir), ELEV_IMAGE_DIR);
+    StringCchPrintfW(Image, _countof(Image), L"%ls\\cmd.exe", Dir);
+    StringCchCatW(Source, _countof(Source), L"\\cmd.exe");
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;OICI;GRGX;;;WD)(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)",
+                                                              SDDL_REVISION_1, &Readable.lpSecurityDescriptor, NULL) ||
+        (!CreateDirectoryW(Dir, &Readable) && GetLastError() != ERROR_ALREADY_EXISTS) ||
+        !CopyFileW(Source, Image, FALSE))
+    {
+        skip("Cannot set up the forced-desktop image: %lu\n", GetLastError());
+        goto Cleanup;
+    }
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Previous, &HadValue) ||
+        !SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd))
+    {
+        skip("Cannot set the policies\n");
+        goto Restore;
+    }
+
+    Ret = StartChildAsync(Lua, "callapp", NULL, Image, &hChild);
+    ok(Ret, "Starting the forced-desktop child failed: %lu\n", GetLastError());
+    if (!Ret)
+        goto Restore;
+    for (Tick = 0; Tick < 100 && !Refused && !Found; Tick++)
+    {
+        if (WaitForSingleObject(hChild, 100) == WAIT_OBJECT_0)
+        {
+            GetExitCodeProcess(hChild, &ExitCode);
+            Refused = TRUE;
+            break;
+        }
+        hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
+        if (hwndPrompt != NULL)
+        {
+            Found = TRUE;
+            PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        }
+    }
+    if (Found)
+    {
+        WaitChild(hChild, 30000, &ExitCode);
+        ok(FALSE, "Policy 2 with PromptOnSecureDesktop=0 showed the prompt on the caller's desktop\n");
+        hChild = NULL;
+    }
+    else if (Refused)
+    {
+        CloseHandle(hChild);
+        hChild = NULL;
+        if (ExitCode == ERROR_ACCESS_DENIED)
+            skip("The secure desktop cannot be held in this environment\n");
+        else
+            ok(FALSE, "The forced-prompt request ended early: %lu\n", ExitCode);
+    }
+    else
+    {
+        /* Pending and nothing here: the prompt is up on the secure desktop, so the logon is busy */
+        Ret = StartChild(Lua, "call", NULL, &Busy);
+        ok(Ret && Busy == ERROR_BUSY, "Second request during the forced prompt: ret %d, error %lu\n", Ret, Busy);
+        TerminateProcess(hChild, 0);
+        CloseHandle(hChild);
+        hChild = NULL;
+    }
+
+Restore:
+    RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
+Cleanup:
+    if (hChild != NULL)
+        CloseHandle(hChild);
+    DeleteFileW(Image);
+    RemoveDirectoryW(Dir);
+    LocalFree(Readable.lpSecurityDescriptor);
+}
+
 /* Runs a child that asks for Image; a consent prompt that shows up is noted and closed */
 static
 DWORD
@@ -1460,6 +1551,7 @@ TestPairedCaller(void)
     TestOpenPrompt(Lua2);
     TestAdminPolicyValues(Lua2);
     TestAutoElevation(Lua2);
+    TestForcedSecureDesktop(Lua2);
 
 Cleanup:
     if (Imp) CloseHandle(Imp);

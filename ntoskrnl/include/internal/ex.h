@@ -186,6 +186,10 @@ C_ASSERT(MAX_FAST_REFS + 1 == MEMORY_ALLOCATION_ALIGNMENT);
 // Various bits tagged on the handle or handle table
 //
 #define EXHANDLE_TABLE_ENTRY_LOCK_BIT    1
+/* HANDLE_TABLE.Rundown, as a bit of the Flags union for interlocked use */
+#define EXHANDLE_TABLE_RUNDOWN_FLAG      0x4
+/* Object value of an allocated entry whose object pointer is not published yet: non-zero and locked */
+#define EXHANDLE_TABLE_ENTRY_RESERVED    ((PVOID)(ULONG_PTR)2)
 #define FREE_HANDLE_MASK                -1
 
 //
@@ -599,6 +603,12 @@ NTAPI
 ExCreateHandle(
     IN PHANDLE_TABLE HandleTable,
     IN PHANDLE_TABLE_ENTRY HandleTableEntry
+);
+
+VOID
+NTAPI
+ExSetHandleTableRundown(
+    IN PHANDLE_TABLE HandleTable
 );
 
 HANDLE

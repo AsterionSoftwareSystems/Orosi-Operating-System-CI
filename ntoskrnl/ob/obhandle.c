@@ -1670,8 +1670,9 @@ ObpCreateUnnamedHandle(IN PVOID Object,
 
     /* Detach and fail */
     if (AttachedToProcess) KeUnstackDetachProcess(&ApcState);
-    ObpEndHandleCallbacks(&CallbackState, STATUS_INSUFFICIENT_RESOURCES, 0);
-    return STATUS_INSUFFICIENT_RESOURCES;
+    Status = HandleTable->Rundown ? STATUS_PROCESS_IS_TERMINATING : STATUS_INSUFFICIENT_RESOURCES;
+    ObpEndHandleCallbacks(&CallbackState, Status, 0);
+    return Status;
 }
 
 /*++
@@ -1938,8 +1939,9 @@ ObpCreateHandle(IN OB_OPEN_REASON OpenReason,
 
     /* Detach if necessary and fail */
     if (AttachedToProcess) KeUnstackDetachProcess(&ApcState);
-    ObpEndHandleCallbacks(&CallbackState, STATUS_INSUFFICIENT_RESOURCES, 0);
-    return STATUS_INSUFFICIENT_RESOURCES;
+    Status = HandleTable->Rundown ? STATUS_PROCESS_IS_TERMINATING : STATUS_INSUFFICIENT_RESOURCES;
+    ObpEndHandleCallbacks(&CallbackState, Status, 0);
+    return Status;
 }
 
 /*++
@@ -2947,7 +2949,7 @@ ObDuplicateObject(IN PEPROCESS SourceProcess,
 
         /* Deference the object and set failure status */
         ObDereferenceObject(SourceObject);
-        Status = STATUS_INSUFFICIENT_RESOURCES;
+        Status = HandleTable->Rundown ? STATUS_PROCESS_IS_TERMINATING : STATUS_INSUFFICIENT_RESOURCES;
     }
 
 Exit:

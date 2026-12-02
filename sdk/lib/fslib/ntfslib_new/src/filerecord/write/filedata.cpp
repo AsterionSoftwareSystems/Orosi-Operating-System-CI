@@ -940,9 +940,17 @@ WriteRunBytes(_In_ PVolume DiskVolume,
 static BOOLEAN
 AttributeContentIsOrdered(_In_ PAttribute Attribute)
 {
+    /*
+     * A security descriptor, EA set or reparse point that reads back as
+     * zeros or as a previous owner's bytes fails to parse, which denies or
+     * breaks every open of the file: the same class as a broken list.
+     */
     return Attribute->AttributeType == TypeIndexAllocation ||
            Attribute->AttributeType == TypeAttributeList ||
-           Attribute->AttributeType == TypeBitmap;
+           Attribute->AttributeType == TypeBitmap ||
+           Attribute->AttributeType == TypeSecurityDescriptor ||
+           Attribute->AttributeType == TypeEA ||
+           Attribute->AttributeType == TypeReparsePoint;
 }
 
 /*
@@ -1010,6 +1018,29 @@ OrderRecordAfterRunBytes(_In_ PVolume DiskVolume,
         Offset = 0;
     }
     return STATUS_SUCCESS;
+}
+
+/*
+ * Clusters a record has just dropped are reusable as soon as they are
+ * released: the next allocation can hand them to another file, whose record
+ * and content can reach the disk before this record's rewrite does, since
+ * the kernel environment's cache commits dirty blocks in no dependency
+ * order. A cut then leaves two records naming the same clusters, and this
+ * file exposing the other file's bytes. So the record that no longer names
+ * the runs is made durable before they are released. Without an attribute
+ * list every attribute lives in this record, which is the only record the
+ * caller rewrote: commit its block. With a list, or from an extension
+ * record, the rewrite may span the list and several records: flush.
+ */
+NTSTATUS
+FileRecord::CommitBeforeRelease()
+{
+    if ((Header && Header->BaseFileRecord != 0) ||
+        FindAttributeInRecord(TypeAttributeList, NULL, NULL))
+    {
+        return DiskVolume->FlushVolume();
+    }
+    return DiskVolume->CommitRecord(this);
 }
 
 static NTSTATUS
@@ -1099,6 +1130,11 @@ FileRecord::NormalizeSecurityAttributeList()
     Status = BuildNonResidentMappingSegment(Attribute, Runs, 0, 0, 0,
                                             ClusterCount * ClusterSize,
                                             Length, Length, 0);
+    if (!NT_SUCCESS(Status))
+        goto Restore;
+    /* A record naming a list extent that never landed loses every
+     * attribute of the file (r149): order it after the list content. */
+    Status = OrderRecordAfterRunBytes(DiskVolume, this, Runs, 0, Length);
     if (!NT_SUCCESS(Status))
         goto Restore;
     WriteAttempted = TRUE;
@@ -1367,6 +1403,15 @@ Publish:
     Status = PrepareAutomaticTimestamps(NTFS_BASIC_INFO_CHANGE_TIME, NULL);
     if (!NT_SUCCESS(Status))
         goto Restore;
+    /* The record names the descriptor written above: order it after it
+     * (synchronously when a mapping update spreads the pointer). */
+    Status = OrderRecordAfterRunBytes(DiskVolume,
+                                      MappingUpdate ? NULL : AttributeOwner,
+                                      NewRuns,
+                                      0,
+                                      BufferLength);
+    if (!NT_SUCCESS(Status))
+        goto Restore;
     if (MappingUpdate)
     {
         Status = CommitNonResidentMappingUpdate(&MappingUpdate);
@@ -1386,7 +1431,7 @@ Publish:
     if (!NT_SUCCESS(Status))
         goto Restore;
     Committed = TRUE;
-    if (OldRuns)
+    if (OldRuns && NT_SUCCESS(CommitBeforeRelease()))
         (void)DiskVolume->ReleaseClusters(OldRuns);
     ClearDataRunCache();
     ClearExtentCache();
@@ -1951,7 +1996,9 @@ FileRecord::DeleteNamedDataStream(_In_ PWSTR StreamName)
     }
     else if (OldRuns)
     {
-        Status = DiskVolume->ReleaseClusters(OldRuns);
+        Status = CommitBeforeRelease();
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->ReleaseClusters(OldRuns);
     }
     FreeDataRun(OldRuns);
     NtfsReleaseRecordScratch(DiskVolume, RecordBackup, RecordBufferSize);
@@ -2376,6 +2423,15 @@ FileRecord::MaterializeWofCompressedData(
     if (!NT_SUCCESS(Status))
         goto Restore;
 
+    /* The record names the decompressed content written above. */
+    Status = OrderRecordAfterRunBytes(DiskVolume,
+                                      MappingUpdate ? NULL : this,
+                                      MaterializedRuns,
+                                      0,
+                                      LogicalSize);
+    if (!NT_SUCCESS(Status))
+        goto Restore;
+
     Status = MappingUpdate
         ? CommitNonResidentMappingUpdate(
             &MappingUpdate)
@@ -2389,7 +2445,14 @@ FileRecord::MaterializeWofCompressedData(
     InvalidateWofCompression();
 
     ReleaseStatus = STATUS_SUCCESS;
-    if (OldLogicalRuns &&
+    if ((OldLogicalRuns && !ReuseLogicalRuns) ||
+        OldBackingRuns ||
+        OldReparseRuns)
+    {
+        ReleaseStatus = CommitBeforeRelease();
+    }
+    if (NT_SUCCESS(ReleaseStatus) &&
+        OldLogicalRuns &&
         !ReuseLogicalRuns)
     {
         Status = DiskVolume->ReleaseClusters(
@@ -2397,7 +2460,7 @@ FileRecord::MaterializeWofCompressedData(
         if (!NT_SUCCESS(Status))
             ReleaseStatus = Status;
     }
-    if (OldBackingRuns)
+    if (NT_SUCCESS(ReleaseStatus) && OldBackingRuns)
     {
         Status = DiskVolume->ReleaseClusters(
             OldBackingRuns);
@@ -2407,7 +2470,7 @@ FileRecord::MaterializeWofCompressedData(
             ReleaseStatus = Status;
         }
     }
-    if (OldReparseRuns)
+    if (NT_SUCCESS(ReleaseStatus) && OldReparseRuns)
     {
         Status = DiskVolume->ReleaseClusters(
             OldReparseRuns);
@@ -4192,6 +4255,15 @@ FileRecord::SetSparse(_In_ AttributeType AttrType,
         NULL);
     if (!NT_SUCCESS(Status))
         goto Restore;
+    /* Holes now map to clusters zeroed above; a record that lands first
+     * would show their previous content. */
+    Status = OrderRecordAfterRunBytes(DiskVolume,
+                                      MappingUpdate ? NULL : this,
+                                      AllocatedRuns,
+                                      0,
+                                      ~(ULONGLONG)0);
+    if (!NT_SUCCESS(Status))
+        goto Restore;
     Status = MappingUpdate
         ? CommitNonResidentMappingUpdate(
             &MappingUpdate)
@@ -4649,8 +4721,12 @@ FileRecord::SetZeroData(
     Committed = TRUE;
     if (ReleasedRuns)
     {
-        Status = DiskVolume->ReleaseClusters(
-            ReleasedRuns);
+        Status = CommitBeforeRelease();
+        if (NT_SUCCESS(Status))
+        {
+            Status = DiskVolume->ReleaseClusters(
+                ReleasedRuns);
+        }
     }
     goto Done;
 
@@ -5584,7 +5660,7 @@ FileRecord::ResizeSparseData(
     Committed = TRUE;
     if (ReleasedRuns)
     {
-        Status = DiskVolume->FlushVolume();
+        Status = CommitBeforeRelease();
         if (NT_SUCCESS(Status))
         {
             Status = DiskVolume->ReleaseClusters(
@@ -5882,7 +5958,7 @@ FileRecord::ResizeNonResidentStream(
 
     if (ReleasedRuns)
     {
-        Status = DiskVolume->FlushVolume();
+        Status = CommitBeforeRelease();
         if (NT_SUCCESS(Status))
         {
             Status = DiskVolume->ReleaseClusters(
@@ -7196,7 +7272,7 @@ FileRecord::WriteCompressedUnits(_Inout_ PAttribute* Attribute,
 
     if (OldPhysicalRuns)
     {
-        Status = DiskVolume->FlushVolume();
+        Status = CommitBeforeRelease();
         if (NT_SUCCESS(Status))
             Status = DiskVolume->ReleaseClusters(OldPhysicalRuns);
     }
@@ -7526,7 +7602,11 @@ FileRecord::ShrinkCompressedUnits(_Inout_ PAttribute* Attribute,
     ClearDataRunCache();
     *Attribute = TargetAttribute;
     if (ReleasedRuns)
-        Status = DiskVolume->ReleaseClusters(ReleasedRuns);
+    {
+        Status = CommitBeforeRelease();
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->ReleaseClusters(ReleasedRuns);
+    }
     goto Done;
 
 Restore:
@@ -8351,7 +8431,11 @@ UpdateRecord:
     AttributeOwner->ClearDataRunCache();
     Committed = TRUE;
     if (OldPhysicalRuns)
-        Status = DiskVolume->ReleaseClusters(OldPhysicalRuns);
+    {
+        Status = CommitBeforeRelease();
+        if (NT_SUCCESS(Status))
+            Status = DiskVolume->ReleaseClusters(OldPhysicalRuns);
+    }
     goto Done;
 
 Restore:

@@ -9,6 +9,7 @@ list(APPEND SOURCE
     DynamicTimeZone.c
     Environment.c
     FileMapping.c
+    Heap.c
     SystemInfo.c
     Time.c
     TimeZone.c

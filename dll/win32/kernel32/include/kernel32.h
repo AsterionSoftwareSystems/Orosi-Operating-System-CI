@@ -60,7 +60,6 @@ BasepApplyThreadAttributeList(
 #define debugstr_guid
 
 #include "wine/unicode.h"
-#include "baseheap.h"
 
 #define MAGIC(c1,c2,c3,c4)  ((c1) + ((c2)<<8) + ((c3)<<16) + ((c4)<<24))
 
@@ -187,10 +186,6 @@ extern SYSTEM_BASIC_INFORMATION BaseCachedSysInfo;
 extern BOOLEAN BaseRunningInServerProcess;
 
 /* FUNCTION PROTOTYPES *******************************************************/
-
-VOID
-NTAPI
-BaseDllInitializeMemoryManager(VOID);
 
 PTEB GetTeb(VOID);
 

@@ -15,6 +15,7 @@
 #include <winioctl.h>
 #include <appinfo_c.h>
 #include <rpcdcep.h>
+#include <winver.h>
 #include <til.h>
 
 #ifndef TokenElevationTypeLimited
@@ -946,6 +947,37 @@ TestWriterRules(const TIL_ENTRY *Probe)
     Bad.Roles = TIL_ROLE_UI_ACCESS;
     dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
     ok(dwError == ERROR_ACCESS_DENIED, "uiAccess of cmd.exe: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Path = L"%SystemRoot%\\System32\\dllhost.exe";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "autoElevate of dllhost.exe: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Roles |= TIL_ROLE_COM_AUTO_APPROVE;
+    Bad.Audit = L"uac/til-audit/probe.md";
+    Bad.Clsids = L"0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0\0";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "An unbraced class id: %lu\n", dwError);
+
+    /* A renamed copy of an interpreter is caught by its version resource names */
+    {
+        WCHAR CmdPath[MAX_PATH], CopyPath[MAX_PATH];
+        DWORD Ignored;
+
+        if (ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\cmd.exe", CmdPath, _countof(CmdPath)) &&
+            ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\lntcmdcopy.exe", CopyPath, _countof(CopyPath)) &&
+            GetFileVersionInfoSizeW(CmdPath, &Ignored) != 0 && CopyFileW(CmdPath, CopyPath, FALSE))
+        {
+            Bad = *Probe;
+            Bad.Path = L"%SystemRoot%\\System32\\lntcmdcopy.exe";
+            dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+            ok(dwError == ERROR_ACCESS_DENIED, "autoElevate of a renamed cmd.exe: %lu\n", dwError);
+            DeleteFileW(CopyPath);
+        }
+        else
+        {
+            skip("No versioned cmd.exe to copy: %lu\n", GetLastError());
+        }
+    }
 
     TestComApproval(Probe);
 

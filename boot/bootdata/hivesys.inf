@@ -2510,7 +2510,7 @@ HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","DependOnService",0x00010000,"R
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Description",0x00000000,%APPINFO_SERVICE_DESCRIPTION%
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","DisplayName",0x00000000,%APPINFO_SERVICE%
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ErrorControl",0x00010001,0x00000001
-HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs"
+HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k appinfo"
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","ObjectName",0x00000000,"LocalSystem"
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","RequiredPrivileges",0x00010000,"SeAssignPrimaryTokenPrivilege","SeIncreaseQuotaPrivilege","SeTcbPrivilege","SeBackupPrivilege","SeRestorePrivilege","SeDebugPrivilege","SeAuditPrivilege","SeChangeNotifyPrivilege","SeImpersonatePrivilege","SeCreatePermanentPrivilege","SeLoadDriverPrivilege","SeSystemEnvironmentPrivilege"
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Start",0x00010001,0x00000003

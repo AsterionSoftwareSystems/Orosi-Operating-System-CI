@@ -539,7 +539,7 @@ static DWORD SOFTPUB_VerifySubjectContent(CRYPT_PROVIDER_DATA *data, HANDLE file
         return SOFTPUB_VerifyImageHash(data, file);
     if (IsEqualGUID(&data->pPDSip->gSubject, &catalog) && SOFTPUB_InnerContentIs(data, szOID_CTL))
         return ERROR_SUCCESS;
-    return TRUST_E_SUBJECT_FORM_UNKNOWN;
+    return TRUST_E_BAD_DIGEST;
 }
 
 #endif

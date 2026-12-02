@@ -539,7 +539,11 @@ static DWORD SOFTPUB_VerifySubjectContent(CRYPT_PROVIDER_DATA *data, HANDLE file
         return SOFTPUB_VerifyImageHash(data, file);
     if (IsEqualGUID(&data->pPDSip->gSubject, &catalog) && SOFTPUB_InnerContentIs(data, szOID_CTL))
         return ERROR_SUCCESS;
-    return TRUST_E_BAD_DIGEST;
+    /* Windows 11 26100.9457 fails a CTL over a non-catalog subject as a bad digest
+       and any other content (measured: id-data) with CRYPT_E_BAD_MSG */
+    if (SOFTPUB_InnerContentIs(data, szOID_CTL))
+        return TRUST_E_BAD_DIGEST;
+    return CRYPT_E_BAD_MSG;
 }
 
 #endif

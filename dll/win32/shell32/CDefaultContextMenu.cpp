@@ -816,6 +816,7 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
         HBITMAP hShieldBitmap = NULL;
 
         fState = MFS_ENABLED;
+        idVerbRes = 0; /* per item: "runas" right after "open" must not get the "Open" string */
 
         /* set first entry as default */
         if (first)
@@ -842,9 +843,10 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
         else if (info.Verb.CompareNoCase(L"printto") == 0)
             hide = true;
         else if (info.Verb.CompareNoCase(L"runas") == 0)
+        {
+            idVerbRes = IDS_RUNAS_VERB;
             hShieldBitmap = GetShieldBitmap();
-        else
-            idVerbRes = 0;
+        }
 
         /* By default use verb for menu item name */
         mii.dwTypeData = (LPWSTR)info.Verb.GetString();

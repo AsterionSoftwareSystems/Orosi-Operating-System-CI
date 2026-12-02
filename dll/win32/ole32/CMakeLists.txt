@@ -31,6 +31,7 @@ list(APPEND SOURCE
     compositemoniker.c
     datacache.c
     defaulthandler.c
+    elevationmoniker.c
     dictionary.c
     filelockbytes.c
     filemoniker.c
@@ -38,6 +39,7 @@ list(APPEND SOURCE
     git.c
     itemmoniker.c
     marshal.c
+    newmoniker.c
     moniker.c
     ole2.c
     ole2stubs.c

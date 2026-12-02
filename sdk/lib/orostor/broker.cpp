@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi storage core library
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Elevated broker: pipe server with identity checks, client, read-only verbs
+ * PURPOSE:     Elevated broker: pipe server with identity checks, client, verbs and image operations
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -128,7 +128,226 @@ static const Disk *FindKey(const Snapshot &snap, const WireKey &key, DWORD &stat
     return nullptr;
 }
 
-static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, ConfirmFn confirm, void *ctx)
+
+/* ---- image operations: one worker at a time, polled by the client ---- */
+
+struct ImageOp
+{
+    ULONG Id;
+    ULONG Verb;
+    HANDLE Thread;
+    HANDLE Cancel;
+    HANDLE Image;           /* our duplicate of the client's handle; closed with the operation */
+    CRITICAL_SECTION Lock;
+    ULONG State;            /* ImageOpState */
+    HRESULT Status;
+    ImageProgress Progress;
+    ImageResult Result;
+    bool Rekeyed;
+    DiskIdentity NewKey;
+    ImageSource Source;
+    ImageOptions Options;
+    ChangeRequest Request;
+};
+
+static bool CALLBACK OpProgress(const ImageProgress &p, void *ctx)
+{
+    ImageOp *op = (ImageOp *)ctx;
+    EnterCriticalSection(&op->Lock);
+    op->Progress = p;
+    LeaveCriticalSection(&op->Lock);
+    return WaitForSingleObject(op->Cancel, 0) != WAIT_OBJECT_0;
+}
+
+static DWORD WINAPI OpThread(LPVOID p)
+{
+    ImageOp *op = (ImageOp *)p;
+    ImageResult result;
+    DiskIdentity key;
+    key.Number = (ULONG)-1;
+    HRESULT hr;
+    if (op->Verb == VerbImageCreate)
+        hr = CreateImage(op->Source, op->Image, op->Options, OpProgress, op, result);
+    else if (op->Verb == VerbImageVerifyDevice)
+        hr = VerifyImageOnDevice(op->Source, op->Image, OpProgress, op, result);
+    else
+        hr = RestoreImage(op->Request, OpProgress, op, result, &key);
+    EnterCriticalSection(&op->Lock);
+    op->Result = result;
+    op->Status = hr;
+    op->Rekeyed = key.Number != (ULONG)-1;
+    if (op->Rekeyed)
+        op->NewKey = key;
+    op->State = hr == HRESULT_FROM_WIN32(ERROR_CANCELLED) ? ImageOpCancelled : SUCCEEDED(hr) ? ImageOpDone : ImageOpFailed;
+    LeaveCriticalSection(&op->Lock);
+    return 0;
+}
+
+struct ServerState
+{
+    HANDLE Caller;
+    ImageOp *Op;
+    ULONG NextId;
+
+    explicit ServerState(HANDLE caller) : Caller(caller), Op(nullptr), NextId(1) {}
+    ~ServerState() { Finish(); }
+
+    bool Running()
+    {
+        if (!Op)
+            return false;
+        EnterCriticalSection(&Op->Lock);
+        bool r = Op->State == ImageOpRunning;
+        LeaveCriticalSection(&Op->Lock);
+        return r;
+    }
+    /* The session ends: a confirmed restore runs to its end; a create or verify that
+       nobody will collect is cancelled. Either way the worker is joined before the process exits. */
+    void Finish()
+    {
+        if (!Op)
+            return;
+        if (Op->Verb != VerbImageRestore)
+            SetEvent(Op->Cancel);
+        WaitForSingleObject(Op->Thread, INFINITE);
+        Drop();
+    }
+    void Drop()
+    {
+        if (!Op)
+            return;
+        CloseHandle(Op->Thread);
+        CloseHandle(Op->Cancel);
+        if (Op->Image != INVALID_HANDLE_VALUE)
+            CloseHandle(Op->Image);
+        DeleteCriticalSection(&Op->Lock);
+        delete Op;
+        Op = nullptr;
+    }
+};
+
+static DWORD StartImageOp(ServerState &st, const Header *h, const ImageWire *q, ConfirmFn confirm, void *ctx, std::vector<BYTE> &reply)
+{
+    DiskIdentity id;
+    if (!FromWire(q->Key, id) || q->Format < 1 || q->Format > 3 || (q->BlockSize & (q->BlockSize - 1)) ||
+        q->BlockSize < (1u << 20) || q->BlockSize > (256u << 20))
+        return ERROR_INVALID_DATA;
+    if (st.Running())
+        return ERROR_BUSY;
+    st.Drop();      /* the previous, finished operation */
+
+    /* the image file: the client's handle, with the client's access */
+    HANDLE dup = INVALID_HANDLE_VALUE;
+    if (!DuplicateHandle(st.Caller, (HANDLE)(ULONG_PTR)q->ImageHandle, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS))
+        return ERROR_INVALID_HANDLE;
+    HRESULT hr = CheckImageHandle(dup, h->Verb == VerbImageCreate);
+    if (FAILED(hr))
+    {
+        CloseHandle(dup);
+        return (DWORD)hr;
+    }
+
+    ImageOp *op = new ImageOp();
+    op->Verb = h->Verb;
+    op->Image = dup;
+    op->Thread = NULL;
+    op->Cancel = NULL;
+    if (h->Verb == VerbImageRestore)
+    {
+        /* no confirmation callback, no destructive verb (no skip) */
+        if (!confirm)
+        {
+            CloseHandle(dup);
+            delete op;
+            return ERROR_ACCESS_DENIED;
+        }
+        op->Request.Kind = ChangeKind::RestoreImage;
+        op->Request.Disk = id;
+        op->Request.Revision = q->Revision;
+        op->Request.Offset = q->Offset;
+        op->Request.Length = q->Length;
+        op->Request.Image = dup;
+        Proposal p;
+        hr = ProposeChange(op->Request, p);
+        if (SUCCEEDED(hr) && !confirm(op->Request, p, ctx))
+            hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        if (FAILED(hr))
+        {
+            CloseHandle(dup);
+            delete op;
+            return (DWORD)hr;
+        }
+    }
+    else
+    {
+        op->Source.Disk = id;
+        op->Source.Revision = q->Revision;
+        op->Source.Offset = q->Offset;
+        op->Source.Length = q->Length;
+        op->Options.Format = (ImageFormat)q->Format;
+        op->Options.SkipUnused = (q->Flags & 1) != 0;
+        op->Options.VerifyAfter = (q->Flags & 2) != 0;
+        op->Options.BlockSize = q->BlockSize;
+    }
+    op->Id = st.NextId++;
+    op->State = ImageOpRunning;
+    op->Status = S_OK;
+    op->Rekeyed = false;
+    InitializeCriticalSection(&op->Lock);
+    op->Cancel = CreateEventW(NULL, TRUE, FALSE, NULL);
+    op->Thread = op->Cancel ? CreateThread(NULL, 0, OpThread, op, 0, NULL) : NULL;
+    if (!op->Thread)
+    {
+        if (op->Cancel)
+            CloseHandle(op->Cancel);
+        DeleteCriticalSection(&op->Lock);
+        CloseHandle(dup);
+        delete op;
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+    st.Op = op;
+    reply.assign(sizeof(OperationReply), 0);
+    ((OperationReply *)reply.data())->OperationId = op->Id;
+    return ERROR_SUCCESS;
+}
+
+static DWORD QueryImageOp(ServerState &st, const Header *h, const OperationRequest *q, std::vector<BYTE> &reply)
+{
+    ImageOp *op = st.Op;
+    if (!op || op->Id != q->OperationId)
+        return ERROR_NOT_FOUND;
+    if (h->Verb == VerbImageCancel)
+    {
+        SetEvent(op->Cancel);
+        return ERROR_SUCCESS;
+    }
+    reply.assign(sizeof(ImageStatusReply), 0);
+    ImageStatusReply *r = (ImageStatusReply *)reply.data();
+    EnterCriticalSection(&op->Lock);
+    r->OperationId = op->Id;
+    r->State = op->State;
+    r->Status = (DWORD)op->Status;
+    r->Phase = op->Progress.Phase;
+    r->Total = op->Progress.Total;
+    r->Done = op->Progress.Done;
+    r->ProgressWritten = op->Progress.Written;
+    r->Bytes = op->Result.Bytes;
+    r->Written = op->Result.Written;
+    memcpy(r->Sha256, op->Result.Sha256, sizeof(r->Sha256));
+    r->Verified = op->Result.Verified;
+    r->Consistent = op->Result.Consistent;
+    r->ErrorOffset = op->Result.ErrorOffset;
+    r->Underlying = (DWORD)op->Result.Underlying;
+    r->IdsRegenerated = op->Result.IdsRegenerated;
+    r->BackupGptMoved = op->Result.BackupGptMoved;
+    r->Rekeyed = op->Rekeyed;
+    if (op->Rekeyed)
+        ToWire(op->NewKey, r->NewKey);
+    LeaveCriticalSection(&op->Lock);
+    return ERROR_SUCCESS;
+}
+
+static DWORD Handle1(ServerState &st, const BYTE *msg, DWORD size, std::vector<BYTE> &reply, ConfirmFn confirm, void *ctx)
 {
     const Header *h = (const Header *)msg;
 
@@ -187,6 +406,9 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
             return ERROR_SUCCESS;
         }
     }
+    if ((h->Verb == VerbSetLabel || h->Verb == VerbAssignLetter || h->Verb == VerbRemoveLetter || h->Verb == VerbChangeLetter ||
+         h->Verb == VerbVerify || h->Verb == VerbChange) && st.Running())
+        return ERROR_BUSY;      /* one write at a time: an image operation holds the device */
     if (h->Verb == VerbSetLabel || h->Verb == VerbAssignLetter || h->Verb == VerbRemoveLetter ||
         h->Verb == VerbChangeLetter)
     {
@@ -253,6 +475,8 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
             wcsnlen(q->Label, ARRAYSIZE(q->Label)) == ARRAYSIZE(q->Label) ||
             wcsnlen(q->Path, ARRAYSIZE(q->Path)) == ARRAYSIZE(q->Path))
             return ERROR_INVALID_DATA;
+        if (q->Kind == (ULONG)ChangeKind::RestoreImage)
+            return ERROR_INVALID_DATA;      /* VerbImageRestore carries a restore */
         r.Kind = (ChangeKind)q->Kind;
         r.Path = q->Path;
         r.Revision = q->Revision;
@@ -288,6 +512,18 @@ static DWORD Handle1(const BYTE *msg, DWORD size, std::vector<BYTE> &reply, Conf
         if (hasKey)
             ToWire(rekeyed, cr->NewKey);
         return ERROR_SUCCESS;
+    }
+    if (h->Verb == VerbImageCreate || h->Verb == VerbImageRestore || h->Verb == VerbImageVerifyDevice)
+    {
+        if (size != sizeof(ImageWire))
+            return ERROR_INVALID_DATA;
+        return StartImageOp(st, h, (const ImageWire *)msg, confirm, ctx, reply);
+    }
+    if (h->Verb == VerbImageStatus || h->Verb == VerbImageCancel)
+    {
+        if (size != sizeof(OperationRequest))
+            return ERROR_INVALID_DATA;
+        return QueryImageOp(st, h, (const OperationRequest *)msg, reply);
     }
     return ERROR_INVALID_FUNCTION;
 }
@@ -334,7 +570,8 @@ int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requi
     if (requireElevated)
         SweepTempLetters();
 
-    Handle caller(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, callerPid));
+    /* PROCESS_DUP_HANDLE: image files arrive as the caller's own handles */
+    Handle caller(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_DUP_HANDLE, FALSE, callerPid));
     if (!caller.Valid())
         return 3;
 
@@ -381,6 +618,7 @@ int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requi
     }
 
     std::vector<BYTE> msg(MaxMessage), reply;
+    ServerState state(caller.Get());    /* joins a running image operation on every exit */
     for (;;)
     {
         ResetEvent(ov.hEvent);
@@ -402,7 +640,7 @@ int RunServer(const wchar_t *pipeName, DWORD callerPid, DWORD idleMs, bool requi
             return 9;               /* includes ERROR_MORE_DATA: oversized message */
 
         reply.clear();
-        DWORD status = Handle1(msg.data(), bytes, reply, confirm, confirmContext);
+        DWORD status = Handle1(state, msg.data(), bytes, reply, confirm, confirmContext);
         if (status == ERROR_INVALID_DATA)
             return 10;              /* malformed: drop the connection, end */
         if (reply.empty())
@@ -693,6 +931,85 @@ HRESULT Client::Change(const ChangeRequest &r, DiskIdentity *rekeyed)
     if (SUCCEEDED(hr) && reply.Rekeyed && rekeyed)
         FromWire(reply.NewKey, *rekeyed);
     return hr;
+}
+
+static HRESULT ImageCall(Client &c, ULONG verb, const DiskIdentity &id, ULONGLONG revision, ULONGLONG offset, ULONGLONG length,
+                         HANDLE image, const ImageOptions *opt, ULONG &operation)
+{
+    ImageWire q = {};
+    OperationReply r = {};
+    operation = 0;
+    Fill(q.H, verb, sizeof(q));
+    ToWire(id, q.Key);
+    q.Revision = revision;
+    q.Offset = offset;
+    q.Length = length;
+    q.Format = opt ? (ULONG)opt->Format : (ULONG)ImageFormat::Raw;
+    q.Flags = opt ? ((opt->SkipUnused ? 1 : 0) | (opt->VerifyAfter ? 2 : 0)) : 0;
+    q.BlockSize = opt ? opt->BlockSize : 32u << 20;
+    q.ImageHandle = (ULONGLONG)(ULONG_PTR)image;
+    HRESULT hr = c.Call(&q, sizeof(q), &r, sizeof(r));
+    if (SUCCEEDED(hr))
+        operation = r.OperationId;
+    return hr;
+}
+
+HRESULT Client::ImageCreate(const ImageSource &source, HANDLE image, const ImageOptions &options, ULONG &operation)
+{
+    return ImageCall(*this, VerbImageCreate, source.Disk, source.Revision, source.Offset, source.Length, image, &options, operation);
+}
+
+HRESULT Client::ImageVerify(const ImageSource &source, HANDLE image, ULONG &operation)
+{
+    return ImageCall(*this, VerbImageVerifyDevice, source.Disk, source.Revision, source.Offset, source.Length, image, nullptr, operation);
+}
+
+HRESULT Client::ImageRestore(const ChangeRequest &r, ULONG &operation)
+{
+    operation = 0;
+    if (r.Kind != ChangeKind::RestoreImage)
+        return E_INVALIDARG;
+    return ImageCall(*this, VerbImageRestore, r.Disk, r.Revision, r.Offset, r.Length, r.Image, nullptr, operation);
+}
+
+HRESULT Client::ImageStatus(ULONG operation, ImageOperationStatus &out)
+{
+    OperationRequest q = {};
+    ImageStatusReply r = {};
+    Fill(q.H, VerbImageStatus, sizeof(q));
+    q.OperationId = operation;
+    HRESULT hr = Call(&q, sizeof(q), &r, sizeof(r));
+    if (FAILED(hr))
+        return hr;
+    out = ImageOperationStatus();
+    out.State = r.State;
+    out.Status = (HRESULT)r.Status;
+    out.Progress.Phase = r.Phase;
+    out.Progress.Total = r.Total;
+    out.Progress.Done = r.Done;
+    out.Progress.Written = r.ProgressWritten;
+    out.Result.Bytes = r.Bytes;
+    out.Result.Written = r.Written;
+    memcpy(out.Result.Sha256, r.Sha256, sizeof(out.Result.Sha256));
+    out.Result.Verified = r.Verified != 0;
+    out.Result.Consistent = r.Consistent != 0;
+    out.Result.ErrorOffset = r.ErrorOffset;
+    out.Result.Underlying = (HRESULT)r.Underlying;
+    out.Result.IdsRegenerated = r.IdsRegenerated != 0;
+    out.Result.BackupGptMoved = r.BackupGptMoved != 0;
+    out.Rekeyed = r.Rekeyed != 0;
+    if (out.Rekeyed && !FromWire(r.NewKey, out.NewKey))
+        out.Rekeyed = false;
+    return S_OK;
+}
+
+HRESULT Client::ImageCancel(ULONG operation)
+{
+    OperationRequest q = {};
+    Header r = {};
+    Fill(q.H, VerbImageCancel, sizeof(q));
+    q.OperationId = operation;
+    return Call(&q, sizeof(q), &r, sizeof(r));
 }
 
 } /* namespace broker */

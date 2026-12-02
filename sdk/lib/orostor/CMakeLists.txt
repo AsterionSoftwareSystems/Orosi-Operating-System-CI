@@ -5,9 +5,12 @@ list(APPEND SOURCE
     firstaid.cpp
     catalog.cpp
     health.cpp
+    images.cpp
     layout.cpp
     mountops.cpp
     partops.cpp
+    vdisk.cpp
+    vhdx.cpp
     volops.cpp
     watcher.cpp
     orobroker.h

@@ -2926,6 +2926,14 @@ IntUipiIsAllowed(PPROCESSINFO ppiSender, PPROCESSINFO ppiTarget, PWND Window, UI
         return TRUE;
     if (IntGetProcessIntegrity(ppiSender->peProcess) >= IntUipiGetTargetIntegrity(ppiTarget, Window))
         return TRUE;
+    if (ppiSender->peProcess)
+    {
+        PTOKEN Token = PsReferencePrimaryToken(ppiSender->peProcess);
+        BOOL UiAccess = !!(Token->TokenFlags & TOKEN_UIACCESS);
+        PsDereferencePrimaryToken(Token);
+        if (UiAccess)
+            return TRUE;
+    }
     if (Window && Window->fnid == FNID_DESKTOP)
         return TRUE;
 

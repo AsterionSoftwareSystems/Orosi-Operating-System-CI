@@ -520,13 +520,26 @@ error:
 }
 
 #ifdef __REACTOS__
-static BOOL SOFTPUB_HasIndirectData(CRYPT_PROVIDER_DATA *data)
+static BOOL SOFTPUB_InnerContentIs(CRYPT_PROVIDER_DATA *data, LPCSTR expected)
 {
-    char oid[sizeof(SPC_INDIRECT_DATA_OBJID)];
+    char oid[64];
     DWORD size = sizeof(oid);
 
     return CryptMsgGetParam(data->hMsg, CMSG_INNER_CONTENT_TYPE_PARAM, 0, oid, &size) &&
-           !strcmp(oid, SPC_INDIRECT_DATA_OBJID);
+           !strcmp(oid, expected);
+}
+
+/* Only a catalog signs its own content (a CTL). Any other subject needs indirect data
+ * whose digest matches the file, or a stapled foreign signature would verify. */
+static DWORD SOFTPUB_VerifySubjectContent(CRYPT_PROVIDER_DATA *data, HANDLE file)
+{
+    static const GUID catalog = { 0xDE351A43, 0x8E59, 0x11D0, { 0x8C,0x47,0x00,0xC0,0x4F,0xC2,0x95,0xEE } };
+
+    if (SOFTPUB_InnerContentIs(data, SPC_INDIRECT_DATA_OBJID))
+        return SOFTPUB_VerifyImageHash(data, file);
+    if (IsEqualGUID(&data->pPDSip->gSubject, &catalog) && SOFTPUB_InnerContentIs(data, szOID_CTL))
+        return ERROR_SUCCESS;
+    return TRUST_E_SUBJECT_FORM_UNKNOWN;
 }
 
 #endif
@@ -619,8 +632,7 @@ static DWORD SOFTPUB_LoadFileMessage(CRYPT_PROVIDER_DATA *data)
     if (err)
         goto error;
 #ifdef __REACTOS__
-    if (SOFTPUB_HasIndirectData(data))
-        err = SOFTPUB_VerifyImageHash(data, data->pWintrustData->pFile->hFile);
+    err = SOFTPUB_VerifySubjectContent(data, data->pWintrustData->pFile->hFile);
 #else
     err = SOFTPUB_VerifyImageHash(data, data->pWintrustData->pFile->hFile);
 #endif
@@ -1195,7 +1207,7 @@ static DWORD SOFTPUB_SelectSecondarySignature(CRYPT_PROVIDER_DATA *data, DWORD i
     }
     if (!err && data->pWintrustData->dwUnionChoice == WTD_CHOICE_FILE &&
      data->pWintrustData->pFile)
-        err = SOFTPUB_VerifyImageHash(data, data->pWintrustData->pFile->hFile);
+        err = SOFTPUB_VerifySubjectContent(data, data->pWintrustData->pFile->hFile);
     return err;
 }
 #endif

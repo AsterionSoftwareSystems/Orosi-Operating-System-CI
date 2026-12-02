@@ -610,6 +610,12 @@ SepDuplicateToken(
     AccessToken->ModifiedId = Token->ModifiedId;
 
     AccessToken->TokenFlags = Token->TokenFlags & ~TOKEN_SESSION_NOT_REFERENCED;
+    if ((AccessToken->TokenFlags & TOKEN_UIACCESS) &&
+        PreviousMode != KernelMode &&
+        !SeSinglePrivilegeCheck(SeTcbPrivilege, PreviousMode))
+    {
+        AccessToken->TokenFlags &= ~TOKEN_UIACCESS;
+    }
 
     /* Reference the logon session */
     Status = SepRmReferenceLogonSession(&AccessToken->AuthenticationId);
@@ -1187,6 +1193,12 @@ SepPerformTokenFiltering(
     /* Copy the mutable fields */
     AccessToken->SessionId = Token->SessionId;
     AccessToken->TokenFlags = (Token->TokenFlags & ~TOKEN_SESSION_NOT_REFERENCED) | TOKEN_IS_FILTERED;
+    if ((AccessToken->TokenFlags & TOKEN_UIACCESS) &&
+        PreviousMode != KernelMode &&
+        !SeSinglePrivilegeCheck(SeTcbPrivilege, PreviousMode))
+    {
+        AccessToken->TokenFlags &= ~TOKEN_UIACCESS;
+    }
 
     /* Reference the logon session */
     Status = SepRmReferenceLogonSession(&AccessToken->AuthenticationId);
@@ -2894,7 +2906,7 @@ NtCreateLowBoxToken(
     NewToken->LowBoxInfo = LowBox;
     LowBox = NULL;
     NewToken->TokenFlags |= TOKEN_LOWBOX;
-    NewToken->TokenFlags &= ~TOKEN_NOT_LOW;
+    NewToken->TokenFlags &= ~(TOKEN_NOT_LOW | TOKEN_UIACCESS);
     NewToken->ParentTokenId = Token->TokenId;
 
     if (NewToken->IntegrityLevelIndex != 0)

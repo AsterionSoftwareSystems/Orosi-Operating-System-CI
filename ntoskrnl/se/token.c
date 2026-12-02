@@ -1488,6 +1488,27 @@ SeSubProcessToken(
         }
         if (NT_SUCCESS(Status))
         {
+            if (NewToken->TokenFlags & TOKEN_UIACCESS)
+            {
+                NewToken->TokenFlags &= ~TOKEN_UIACCESS;
+                if ((NewToken->TokenFlags & TOKEN_LUA) &&
+                    NewToken->IntegrityLevelIndex != 0 &&
+                    NewToken->IntegrityLevelIndex < NewToken->UserAndGroupCount &&
+                    SepGetTokenIntegrityRid(NewToken) > SECURITY_MANDATORY_MEDIUM_RID)
+                {
+                    PSID_AND_ATTRIBUTES Integrity = &NewToken->UserAndGroups[NewToken->IntegrityLevelIndex];
+
+                    RtlCopySid(RtlLengthSid(Integrity->Sid), Integrity->Sid, SeMediumMandatorySid);
+                    Status = SeSetObjectMandatoryLabel(NewToken,
+                                                       SECURITY_MANDATORY_MEDIUM_RID,
+                                                       SYSTEM_MANDATORY_LABEL_NO_WRITE_UP);
+                    if (!NT_SUCCESS(Status))
+                        ObDereferenceObject(NewToken);
+                }
+            }
+        }
+        if (NT_SUCCESS(Status))
+        {
             /* Set the session ID */
             NewToken->SessionId = SessionId;
             NewToken->TokenInUse = InUse;

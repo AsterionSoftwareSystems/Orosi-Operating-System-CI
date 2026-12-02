@@ -909,7 +909,11 @@ PspCreateProcess(OUT PHANDLE ProcessHandle,
                                            SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP);
         ObFastDereferenceObject(&Process->Token, LabelToken);
         if (!NT_SUCCESS(Status))
-            goto Cleanup;
+        {
+            /* We failed, close the handle and clean up */
+            ObCloseHandle(hProcess, PreviousMode);
+            goto CleanupWithRef;
+        }
     }
     Process->Pcb.BasePriority =
         (SCHAR)PspComputeQuantumAndPriority(Process,

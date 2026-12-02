@@ -2492,6 +2492,7 @@ co_UserCreateWindowEx(CREATESTRUCTW* Cs,
    PWND Window = NULL, ParentWindow = NULL, OwnerWindow;
    HWND hWnd, hWndParent, hWndOwner, hwndInsertAfter;
    PWINSTATION_OBJECT WinSta;
+   BOOL WinStaReferenced = FALSE;
    PCLS Class = NULL;
    UNICODE_STRING NVClassName;
    WCHAR NVClassBuffer[256 + 1];
@@ -2519,6 +2520,7 @@ co_UserCreateWindowEx(CREATESTRUCTW* Cs,
    }
    WinSta = pti->rpdesk->rpwinstaParent;
    ObReferenceObjectByPointer(WinSta, KernelMode, ExWindowStationObjectType, 0);
+   WinStaReferenced = TRUE;
 
    pCsw = NULL;
    pCbtCreate = NULL;
@@ -2633,6 +2635,7 @@ co_UserCreateWindowEx(CREATESTRUCTW* Cs,
    UserRefObjectCo(Window, &Ref);
    UserDereferenceObject(Window);
    ObDereferenceObject(WinSta);
+   WinStaReferenced = FALSE;
 
    /* NCCREATE, WM_NCCALCSIZE and Hooks need the original values */
    Cs->lpszName = (LPCWSTR) WindowName;
@@ -2991,6 +2994,9 @@ co_UserCreateWindowEx(CREATESTRUCTW* Cs,
    IntCompositionOnWindowCreate(Window);
 
 cleanup:
+   if (WinStaReferenced)
+      ObDereferenceObject(WinSta);
+
    if (!ret)
    {
        TRACE("co_UserCreateWindowEx(): Error Created window!\n");

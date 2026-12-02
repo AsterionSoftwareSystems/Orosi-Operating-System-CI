@@ -106,7 +106,7 @@ LeewayUITabstripCreate(
     pTabstrip = (PLWUI_TABSTRIP_INTERNAL)HeapAlloc(
         GetProcessHeap(),
         HEAP_ZERO_MEMORY,
-        sizeof(LWU_TABSTRIP_INTERNAL)
+        sizeof(LWUI_TABSTRIP_INTERNAL)
     );
 
     if (!pTabstrip)

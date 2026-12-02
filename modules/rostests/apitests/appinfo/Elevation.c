@@ -15,6 +15,7 @@
 #include <winioctl.h>
 #include <appinfo_c.h>
 #include <rpcdcep.h>
+#include <tlhelp32.h>
 #include <winver.h>
 #include <til.h>
 
@@ -550,8 +551,8 @@ TestOpenPrompt(HANDLE Lua)
     SECURITY_ATTRIBUTES Readable = { sizeof(Readable), NULL, FALSE };
     HANDLE hChild = NULL;
     HWND hwndPrompt = NULL;
-    DWORD ExitCode, Previous = 0, Tick;
-    BOOL HadValue = FALSE, Ret;
+    DWORD ExitCode, Previous = 0, PreviousSecure = 0, Tick;
+    BOOL HadValue = FALSE, HadSecure = FALSE, Ret;
 
     if (!GetWindowsDirectoryW(Dir, _countof(Dir)) || !GetSystemDirectoryW(Source, _countof(Source)))
         return;
@@ -577,9 +578,16 @@ TestOpenPrompt(HANDLE Lua)
         skip("Cannot copy the image: %lu\n", GetLastError());
         goto Cleanup;
     }
-    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Previous, &HadValue))
+    /* On the caller's desktop, where this test can see the prompt (2 would force the secure one) */
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 4, &Previous, &HadValue))
     {
         skip("Cannot set the consent policy\n");
+        goto Cleanup;
+    }
+    if (!SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousSecure, &HadSecure))
+    {
+        skip("Cannot set the secure-desktop policy\n");
+        RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
         goto Cleanup;
     }
 
@@ -622,6 +630,7 @@ TestOpenPrompt(HANDLE Lua)
         MoveFileW(Moved, Dir);
 
 Restore:
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousSecure, HadSecure);
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 Cleanup:
     DeleteFileW(Image);
@@ -1224,8 +1233,8 @@ TestAutoElevation(HANDLE Lua)
     PSECURITY_DESCRIPTOR Loose = NULL;
     STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
     PROCESS_INFORMATION ProcessInfo;
-    DWORD Previous = 0, ExitCode = 0, Written, dwError, Ignored;
-    BOOL HadValue = FALSE, PolicySet = FALSE, Mocked = FALSE, IgnoredHad;
+    DWORD Previous = 0, PreviousPsd = 0, ExitCode = 0, Written, dwError, Ignored;
+    BOOL HadValue = FALSE, HadPsd = FALSE, PolicySet = FALSE, PsdSet = FALSE, Mocked = FALSE, IgnoredHad;
     HANDLE hFile;
     HKEY hList, hEntry;
     PWSTR Slash;
@@ -1291,6 +1300,9 @@ TestAutoElevation(HANDLE Lua)
         goto Cleanup;
     }
     PolicySet = TRUE;
+    /* These rows are about which requests prompt, not where: keep the prompt findable here */
+    PsdSet = SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd);
+    ok(PsdSet, "Cannot set PromptOnSecureDesktop\n");
 
     ExpectSilent(Lua, "auto", Listed, "Listed image, policy 5");
     TestMachinePathPlant(Lua, Listed, PlantSource, &Readable);
@@ -1359,23 +1371,18 @@ TestAutoElevation(HANDLE Lua)
     }
     ok(CopyFileW(Source, Listed, FALSE), "Restoring the probe failed: %lu\n", GetLastError());
 
-    SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Ignored, &IgnoredHad);
-    ExpectPrompt(Lua, "auto", Listed, "Listed image, policy 2");
-
-    /* Policy 4 (consent) is never silent: a prompt, or the credentials path while that is not ours */
+    /* Only policy 5 approves silently. Policy 2 prompts too, but always on the secure desktop,
+     * where this test cannot see it (TestForcedSecureDesktop covers that); 4 is the same consent here */
     SetPolicyDword(L"ConsentPromptBehaviorAdmin", 4, &Ignored, &IgnoredHad);
-    {
-        BOOL Prompted;
-
-        ExitCode = RunAutoChild(Lua, "auto", Listed, &Prompted);
-        ok((Prompted && ExitCode == ERROR_CANCELLED) || (!Prompted && ExitCode == ERROR_ELEVATION_REQUIRED),
-           "Listed image, policy 4: prompted %d, exit 0x%lx; expected a prompt or ERROR_ELEVATION_REQUIRED\n",
-           Prompted, ExitCode);
-    }
+    ExpectPrompt(Lua, "auto", Listed, "Listed image, policy 4");
+    SetPolicyDword(L"ConsentPromptBehaviorAdmin", 3, &Ignored, &IgnoredHad);
+    ExpectPrompt(Lua, "auto", Listed, "Listed image, policy 3 (credentials)");
 
     TestStandardUserAuto(Listed);
 
 Cleanup:
+    if (PsdSet)
+        RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
     if (PolicySet)
         RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
     SetEnvironmentVariableW(L"LNT_PLANT_DIR", NULL);
@@ -1395,18 +1402,68 @@ Cleanup:
     LocalFree(Readable.lpSecurityDescriptor);
 }
 
-/* ConsentPromptBehaviorAdmin as Windows reads it: 1 and 3 ask for credentials (the shell's
- * dialog, so the broker declines); 2, 4, 5 and an unknown value ask for consent */
+/* The input desktop is not the caller's: the secure desktop, or one this process may not open */
+static
+BOOL
+InputDesktopIsSecure(void)
+{
+    WCHAR Name[64];
+    DWORD Needed;
+    HDESK hDesk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    BOOL Secure;
+
+    if (hDesk == NULL)
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    Secure = GetUserObjectInformationW(hDesk, UOI_NAME, Name, sizeof(Name), &Needed) && !_wcsicmp(Name, L"Winlogon");
+    CloseDesktop(hDesk);
+    return Secure;
+}
+
+/* A prompt on the secure desktop cannot be closed from here: end consent.exe with a refusal */
+static
+BOOL
+EndConsentProcess(void)
+{
+    PROCESSENTRY32W Entry = { sizeof(Entry) };
+    HANDLE hSnap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0), hProcess;
+    BOOL Ended = FALSE;
+
+    if (hSnap == INVALID_HANDLE_VALUE)
+        return FALSE;
+    if (Process32FirstW(hSnap, &Entry))
+    {
+        do
+        {
+            if (_wcsicmp(Entry.szExeFile, L"consent.exe") != 0)
+                continue;
+            hProcess = OpenProcess(PROCESS_TERMINATE, FALSE, Entry.th32ProcessID);
+            if (hProcess != NULL)
+            {
+                Ended |= TerminateProcess(hProcess, IDNO);
+                CloseHandle(hProcess);
+            }
+        } while (Process32NextW(hSnap, &Entry));
+    }
+    CloseHandle(hSnap);
+    return Ended;
+}
+
+/* ConsentPromptBehaviorAdmin as Windows reads it: 1 and 3 ask the split admin for its own
+ * password, 2, 4, 5 and an unknown value ask for consent; the broker shows both prompts. With
+ * PromptOnSecureDesktop off, 1 and 2 still prompt on the secure desktop; the others on the
+ * caller's. Every prompt is refused here, which gives ERROR_CANCELLED. */
 static
 void
 TestAdminPolicyValues(HANDLE Lua)
 {
-    static const struct { DWORD Value; BOOL Consent; } Rows[] =
+    enum { CallerDesktop, SecureDesktop };
+    static const struct { DWORD Value; int Expect; } Rows[] =
     {
-        { 1, FALSE }, { 2, TRUE }, { 3, FALSE }, { 4, TRUE }, { 5, TRUE }, { 9, TRUE }
+        { 1, SecureDesktop }, { 2, SecureDesktop }, { 3, CallerDesktop }, { 4, CallerDesktop }, { 5, CallerDesktop },
+        { 9, CallerDesktop }
     };
-    DWORD Previous = 0, Ignored, ExitCode, Tick, i;
-    BOOL HadValue = FALSE, Ret;
+    DWORD Previous = 0, PreviousSecure = 0, Ignored, ExitCode, Tick, i;
+    BOOL HadValue = FALSE, HadSecure = FALSE, Ret, Seen;
     HANDLE hChild;
     HWND hwndPrompt;
 
@@ -1415,38 +1472,52 @@ TestAdminPolicyValues(HANDLE Lua)
         skip("Cannot set the consent policy\n");
         return;
     }
+    if (!SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousSecure, &HadSecure))
+    {
+        skip("Cannot set the secure-desktop policy\n");
+        RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+        return;
+    }
     for (i = 0; i < _countof(Rows); i++)
     {
         BOOL Unused;
 
         SetPolicyDword(L"ConsentPromptBehaviorAdmin", Rows[i].Value, &Ignored, &Unused);
-        if (!Rows[i].Consent)
-        {
-            Ret = StartChild(Lua, "call", NULL, &ExitCode);
-            ok(Ret && ExitCode == ERROR_ELEVATION_REQUIRED, "Policy %lu: ret %d, error %lu\n", Rows[i].Value, Ret, ExitCode);
-            continue;
-        }
         hwndPrompt = NULL;
+        Seen = FALSE;
         Ret = StartChildAsync(Lua, "call", NULL, NULL, &hChild);
         ok(Ret, "Policy %lu: starting the child failed: %lu\n", Rows[i].Value, GetLastError());
         if (!Ret)
             continue;
-        for (Tick = 0; Tick < 300 && hwndPrompt == NULL; Tick++)
+        for (Tick = 0; Tick < 300 && !Seen; Tick++)
         {
-            hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
-            if (hwndPrompt == NULL)
+            if (Rows[i].Expect == SecureDesktop)
+                Seen = InputDesktopIsSecure();
+            else
+                Seen = (hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE)) != NULL;
+            if (!Seen)
             {
                 if (WaitForSingleObject(hChild, 0) == WAIT_OBJECT_0)
                     break;
                 Sleep(100);
             }
         }
-        if (hwndPrompt != NULL)
+        if (Rows[i].Expect == SecureDesktop)
+        {
+            /* Give consent.exe time to start on the held desktop, then refuse through it */
+            for (Tick = 0; Seen && Tick < 100 && !EndConsentProcess(); Tick++)
+                Sleep(100);
+        }
+        else if (hwndPrompt != NULL)
+        {
+            ok(!InputDesktopIsSecure(), "Policy %lu: the caller-desktop prompt switched desktops\n", Rows[i].Value);
             PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        }
         WaitChild(hChild, 30000, &ExitCode);
-        ok(hwndPrompt != NULL && ExitCode == ERROR_CANCELLED, "Policy %lu: prompt %p, error %lu\n",
-           Rows[i].Value, hwndPrompt, ExitCode);
+        ok(Seen && ExitCode == ERROR_CANCELLED, "Policy %lu: %s prompt seen %d, error %lu\n", Rows[i].Value,
+           Rows[i].Expect == SecureDesktop ? "secure-desktop" : "caller-desktop", Seen, ExitCode);
     }
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousSecure, HadSecure);
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 }
 

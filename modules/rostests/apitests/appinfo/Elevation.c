@@ -868,7 +868,7 @@ Cleanup:
     LocalFree(Readable.lpSecurityDescriptor);
 }
 
-/* Policy 2 forces the secure desktop whatever PromptOnSecureDesktop says, as Win11
+/* Policies 1 and 2 force the secure desktop whatever PromptOnSecureDesktop says, as Win11
  * does. A prompt there can be neither found nor closed from the caller's desktop, so the
  * proof is negative: the request stays pending, nothing shows here, and the logon is busy.
  * This runs last: the pending prompt holds the logon's prompt slot until consent times out,
@@ -1710,7 +1710,7 @@ Cleanup:
 
 /* ConsentPromptBehaviorAdmin as Windows reads it: 1 and 3 ask the split admin for its own
  * password, 2, 4, 5 and an unknown value ask for consent; the broker shows both prompts. With
- * PromptOnSecureDesktop off, 2 still prompts on the secure desktop; the others on the
+ * PromptOnSecureDesktop off, 1 and 2 still prompt on the secure desktop; the others on the
  * caller's. Every prompt is refused here, which gives ERROR_CANCELLED. */
 static
 void
@@ -1719,7 +1719,7 @@ TestAdminPolicyValues(HANDLE Lua)
     enum { CallerDesktop, SecureDesktop };
     static const struct { DWORD Value; int Expect; } Rows[] =
     {
-        { 1, CallerDesktop }, { 2, SecureDesktop }, { 3, CallerDesktop }, { 4, CallerDesktop }, { 5, CallerDesktop },
+        { 1, SecureDesktop }, { 2, SecureDesktop }, { 3, CallerDesktop }, { 4, CallerDesktop }, { 5, CallerDesktop },
         { 9, CallerDesktop }
     };
     DWORD Previous = 0, PreviousSecure = 0, Ignored, ExitCode, Tick, i;

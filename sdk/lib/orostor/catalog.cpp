@@ -163,6 +163,12 @@ static void ReadProperties(HANDLE h, Disk &d)
         else
             d.Attributes.Fail(GetLastError(), L"IOCTL_DISK_GET_DISK_ATTRIBUTES");
     }
+    else
+    {
+        /* the fixed-disk writability and attribute IOCTLs do not apply to optical media */
+        d.Writable.Fail(ERROR_NOT_SUPPORTED, L"IOCTL_DISK_IS_WRITABLE");
+        d.Attributes.Fail(ERROR_NOT_SUPPORTED, L"IOCTL_DISK_GET_DISK_ATTRIBUTES");
+    }
 }
 
 static void ReadGeometry(HANDLE h, HANDLE readHandle, Disk &d)

@@ -7,18 +7,26 @@
 #include "precomp.h"
 #include <ndk/rtlfuncs.h>
 #include <ndk/obfuncs.h>
+#include <ndk/extypes.h>
+#include <ndk/exfuncs.h>
 
 #ifndef STATUS_PROCESS_IS_TERMINATING
 #define STATUS_PROCESS_IS_TERMINATING ((NTSTATUS)0xC000010AL)
+#endif
+#ifndef STATUS_INFO_LENGTH_MISMATCH
+#define STATUS_INFO_LENGTH_MISMATCH ((NTSTATUS)0xC0000004L)
 #endif
 
 #define CLIENT_THREADS   8
 #define EXIT_ITERATIONS  40
 #define CHILD_WAIT_MS    5000
+#define ENUM_BUFFER_MAX  (64 * 1024 * 1024)
 
 static volatile LONG StopClients;
+static volatile LONG StopEnumeration;
 
-/* Each thread holds an open ALPC connection and keeps creating handles until the process exits. */
+/* Each thread holds an open ALPC connection and keeps creating handles until the process exits;
+   every other one runs at high priority so it preempts the exiting threads. */
 static DWORD WINAPI ClientThread(LPVOID Parameter)
 {
     static const PCWSTR Endpoints[] = { L"\\\\.\\pipe\\lrpc\\epmapper", L"\\\\.\\pipe\\lrpc\\appinfo" };
@@ -26,7 +34,8 @@ static DWORD WINAPI ClientThread(LPVOID Parameter)
     HANDLE hEvent;
     ULONG i;
 
-    UNREFERENCED_PARAMETER(Parameter);
+    if (Parameter)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 
     for (i = 0; i < _countof(Endpoints) && hPort == INVALID_HANDLE_VALUE; i++)
         hPort = CreateFileW(Endpoints[i], GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
@@ -50,7 +59,7 @@ static int RunClientProcess(void)
 
     for (i = 0; i < CLIENT_THREADS; i++)
     {
-        Threads[i] = CreateThread(NULL, 0, ClientThread, NULL, 0, NULL);
+        Threads[i] = CreateThread(NULL, 0, ClientThread, (LPVOID)(ULONG_PTR)(i & 1), 0, NULL);
         if (!Threads[i])
             return 3;
     }
@@ -60,16 +69,51 @@ static int RunClientProcess(void)
     ExitProcess(0);
 }
 
+/* Walk every handle table on the system while the clients exit, so the walker meets entries in flight. */
+static DWORD WINAPI EnumerateHandlesThread(LPVOID Parameter)
+{
+    PULONG Completed = Parameter;
+    PVOID Buffer = NULL;
+    ULONG Size = 256 * 1024, Returned;
+    NTSTATUS Status;
+
+    while (!StopEnumeration)
+    {
+        if (!Buffer)
+            Buffer = HeapAlloc(GetProcessHeap(), 0, Size);
+        if (!Buffer)
+            break;
+
+        Returned = 0;
+        Status = NtQuerySystemInformation(SystemHandleInformation, Buffer, Size, &Returned);
+        if (Status == STATUS_INFO_LENGTH_MISMATCH)
+        {
+            HeapFree(GetProcessHeap(), 0, Buffer);
+            Buffer = NULL;
+            Size = max(Size * 2, Returned + 64 * 1024);
+            if (Size > ENUM_BUFFER_MAX)
+                break;
+            continue;
+        }
+        if (Status >= 0)
+            (*Completed)++;
+    }
+
+    if (Buffer)
+        HeapFree(GetProcessHeap(), 0, Buffer);
+    return 0;
+}
+
 START_TEST(ProcessExitLpcClients)
 {
     PROCESS_INFORMATION ProcessInfo;
     STARTUPINFOW StartupInfo;
     WCHAR Application[MAX_PATH];
     WCHAR CommandLine[MAX_PATH * 2];
-    HANDLE hEvent, hDuplicate;
+    HANDLE hEvent, hDuplicate, hEnumerator;
     DWORD WaitResult, ExitCode;
     NTSTATUS Status;
-    ULONG Iteration, Completed = 0;
+    ULONG Iteration, Completed = 0, Enumerations = 0;
     int ArgumentCount;
     char **Arguments;
     BOOL Result;
@@ -91,6 +135,9 @@ START_TEST(ProcessExitLpcClients)
 
     hEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
     ok(hEvent != NULL, "CreateEventW failed with %lu\n", GetLastError());
+
+    hEnumerator = CreateThread(NULL, 0, EnumerateHandlesThread, &Enumerations, 0, NULL);
+    ok(hEnumerator != NULL, "CreateThread for the handle walker failed with %lu\n", GetLastError());
 
     for (Iteration = 0; Iteration < EXIT_ITERATIONS; Iteration++)
     {
@@ -130,7 +177,16 @@ START_TEST(ProcessExitLpcClients)
         CloseHandle(ProcessInfo.hProcess);
     }
 
+    InterlockedExchange(&StopEnumeration, 1);
+    if (hEnumerator)
+    {
+        WaitResult = WaitForSingleObject(hEnumerator, 2 * CHILD_WAIT_MS);
+        ok(WaitResult == WAIT_OBJECT_0, "Handle walker did not finish: %#lx\n", WaitResult);
+        CloseHandle(hEnumerator);
+    }
+
     ok(Completed == EXIT_ITERATIONS, "%lu of %u client processes exited cleanly\n", Completed, EXIT_ITERATIONS);
+    ok(Enumerations > 0, "The handle walker never completed an enumeration\n");
 
     if (hEvent)
         CloseHandle(hEvent);

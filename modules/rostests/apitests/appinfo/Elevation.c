@@ -11,8 +11,12 @@
 #include <lm.h>
 #include <sddl.h>
 #include <shellapi.h>
+#include <userenv.h>
+#include <winioctl.h>
 #include <appinfo_c.h>
 #include <rpcdcep.h>
+#include <winver.h>
+#include <til.h>
 
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
@@ -23,6 +27,9 @@
 #define ELEV_POLICY_KEY    L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"
 #define ELEV_CONSENT_TITLE L"User Account Control"
 #define ELEV_IMAGE_DIR     L"\\Temp\\LntElevation"
+#define ELEV_STANDARD_USER L"LntElevationStd"
+#define ELEV_AUTO_IMAGE    L"lntautoelev.exe"
+#define ELEV_AUTO_ENTRY    L"lnt-autoelev-test"
 
 void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
 {
@@ -62,13 +69,17 @@ CallBroker(
     APPINFO_LAUNCH_REQUEST Request = { 0 };
     RPC_WSTR StringBinding = NULL;
     handle_t hBinding = NULL;
-    DWORD dwError;
+    DWORD dwError, Length;
 
-    WCHAR Desktop[256];
+    WCHAR Desktop[256], Current[MAX_PATH];
 
     ZeroMemory(Response, sizeof(*Response));
     Request.ApplicationName = (WCHAR *)ApplicationName;
     Request.CommandLine = (WCHAR *)CommandLine;
+    /* As the shell does: the caller's own directory goes along */
+    Length = GetCurrentDirectoryW(_countof(Current), Current);
+    if (Length != 0 && Length < _countof(Current))
+        Request.CurrentDirectory = Current;
     Request.dwShowCmd = SW_HIDE;
     Request.dwCreationFlags = CREATE_NO_WINDOW;
     Request.dwDesktopInherited = TRUE;
@@ -320,6 +331,30 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         }
         RevertToSelf();
         return dwError;
+    }
+
+    /* auto, autobad: the autoElevate probe named by Extra, with its listed argument or another
+     * one, from the planted directory and with a variable of ours; the probe's exit code */
+    if (!strcmp(Mode, "auto") || !strcmp(Mode, "autobad"))
+    {
+        WCHAR PlantDir[MAX_PATH];
+
+        Value = GetEnvironmentVariableW(L"LNT_PLANT_DIR", PlantDir, _countof(PlantDir));
+        if (Value != 0 && Value < _countof(PlantDir))
+            SetCurrentDirectoryW(PlantDir);
+        SetEnvironmentVariableW(L"LNT_ELEVATION_TEST", L"1");
+        StringCchPrintfW(Cmd, _countof(Cmd), L"\"%ls\" %ls", Extra, strcmp(Mode, "auto") ? L"other" : L"probe");
+        dwError = CallBroker(Cmd, NULL, &Response);
+        if (dwError != ERROR_SUCCESS)
+            return dwError == ERROR_CANCELLED || dwError == ERROR_ELEVATION_REQUIRED ? dwError
+                                                                                    : ELEV_CHILD_UNEXPECTED | dwError;
+        hProcess = (HANDLE)Response.hProcess;
+        if (hProcess == NULL)
+            return ELEV_CHILD_UNEXPECTED;
+        if (WaitForSingleObject(hProcess, 30000) != WAIT_OBJECT_0 || !GetExitCodeProcess(hProcess, &ExitCode))
+            ExitCode = ELEV_CHILD_UNEXPECTED;
+        CloseHandle(hProcess);
+        return ExitCode;
     }
 
     /* shex: what the shell does for "runas", with the service possibly stopped */
@@ -594,6 +629,681 @@ Cleanup:
     LocalFree(Readable.lpSecurityDescriptor);
 }
 
+/* Runs a child that asks for Image; a consent prompt that shows up is noted and closed */
+static
+DWORD
+RunAutoChild(HANDLE Token, PCSTR Mode, PCWSTR Image, BOOL *Prompted)
+{
+    HANDLE hChild;
+    HWND hwndPrompt;
+    DWORD ExitCode = 0xffffffff, Tick;
+
+    *Prompted = FALSE;
+    if (!StartChildAsync(Token, Mode, NULL, Image, &hChild))
+        return ExitCode;
+    for (Tick = 0; Tick < 300 && WaitForSingleObject(hChild, 100) == WAIT_TIMEOUT; Tick++)
+    {
+        hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
+        if (hwndPrompt != NULL)
+        {
+            *Prompted = TRUE;
+            PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        }
+    }
+    WaitChild(hChild, 30000, &ExitCode);
+    return ExitCode;
+}
+
+static
+void
+ExpectSilent(HANDLE Token, PCSTR Mode, PCWSTR Image, PCSTR Row)
+{
+    BOOL Prompted;
+    DWORD ExitCode = RunAutoChild(Token, Mode, Image, &Prompted);
+
+    ok(!Prompted && ExitCode == 0, "%s: prompted %d, exit 0x%lx (1 not elevated, 2 planted DLL loaded, 4 not in the "
+       "system directory, 8 caller variable visible, 10000000+err broker error)\n", Row, Prompted, ExitCode);
+}
+
+static
+void
+ExpectPrompt(HANDLE Token, PCSTR Mode, PCWSTR Image, PCSTR Row)
+{
+    BOOL Prompted;
+    DWORD ExitCode = RunAutoChild(Token, Mode, Image, &Prompted);
+
+    ok(Prompted && ExitCode == ERROR_CANCELLED, "%s: prompted %d, exit 0x%lx; expected the closed prompt\n",
+       Row, Prompted, ExitCode);
+}
+
+/* A directory junction, made the way mklink /j does */
+static
+BOOL
+CreateJunction(PCWSTR Link, PCWSTR Target)
+{
+    struct
+    {
+        DWORD ReparseTag;
+        WORD ReparseDataLength;
+        WORD Reserved;
+        WORD SubstituteNameOffset;
+        WORD SubstituteNameLength;
+        WORD PrintNameOffset;
+        WORD PrintNameLength;
+        WCHAR PathBuffer[2 * MAX_PATH + 8];
+    } Reparse = { 0 };
+    WCHAR Substitute[MAX_PATH + 8];
+    SIZE_T SubstituteChars, PrintChars = wcslen(Target);
+    HANDLE hLink;
+    DWORD Returned;
+    BOOL Ret;
+
+    StringCchPrintfW(Substitute, _countof(Substitute), L"\\??\\%ls", Target);
+    SubstituteChars = wcslen(Substitute);
+    if (!CreateDirectoryW(Link, NULL))
+        return FALSE;
+    hLink = CreateFileW(Link, GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (hLink == INVALID_HANDLE_VALUE)
+    {
+        RemoveDirectoryW(Link);
+        return FALSE;
+    }
+    Reparse.ReparseTag = IO_REPARSE_TAG_MOUNT_POINT;
+    Reparse.SubstituteNameLength = (WORD)(SubstituteChars * sizeof(WCHAR));
+    Reparse.PrintNameOffset = (WORD)((SubstituteChars + 1) * sizeof(WCHAR));
+    Reparse.PrintNameLength = (WORD)(PrintChars * sizeof(WCHAR));
+    CopyMemory(Reparse.PathBuffer, Substitute, SubstituteChars * sizeof(WCHAR));
+    CopyMemory(Reparse.PathBuffer + SubstituteChars + 1, Target, PrintChars * sizeof(WCHAR));
+    Reparse.ReparseDataLength = (WORD)(4 * sizeof(WORD) + (SubstituteChars + PrintChars + 2) * sizeof(WCHAR));
+    Ret = DeviceIoControl(hLink, FSCTL_SET_REPARSE_POINT, &Reparse, Reparse.ReparseDataLength + 8, NULL, 0,
+                          &Returned, NULL);
+    CloseHandle(hLink);
+    if (!Ret)
+        RemoveDirectoryW(Link);
+    return Ret;
+}
+
+/* A user with no administrator rights: never a silent start, and no prompt from the broker */
+static
+void
+TestStandardUserAuto(PCWSTR Listed)
+{
+    USER_INFO_1 User = { 0 };
+    HANDLE Token = NULL;
+    DWORD ExitCode;
+    BOOL Prompted;
+
+    NetUserDel(NULL, ELEV_STANDARD_USER);
+    User.usri1_name = ELEV_STANDARD_USER;
+    User.usri1_password = ELEV_TEST_PASSWORD;
+    User.usri1_priv = USER_PRIV_USER;
+    User.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
+    if (NetUserAdd(NULL, 1, (LPBYTE)&User, NULL) != NERR_Success)
+    {
+        skip("The standard-user row needs a local user\n");
+        return;
+    }
+    if (!LogonUserW(ELEV_STANDARD_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT,
+                    &Token))
+    {
+        skip("Cannot log the standard user on: %lu\n", GetLastError());
+    }
+    else
+    {
+        ExitCode = RunAutoChild(Token, "auto", Listed, &Prompted);
+        ok(!Prompted && ExitCode == ERROR_ELEVATION_REQUIRED,
+           "Standard user: prompted %d, exit 0x%lx; expected ERROR_ELEVATION_REQUIRED (the credential path)\n",
+           Prompted, ExitCode);
+        CloseHandle(Token);
+    }
+    NetUserDel(NULL, ELEV_STANDARD_USER);
+}
+
+/* One owner per entry: the owner rewrites, nobody else replaces or removes; a package takes
+ * over a setup (ownerless) entry only for the same file and without widening it */
+static
+void
+TestOwnership(const TIL_ENTRY *Probe)
+{
+    static TIL_SNAPSHOT Owned;
+    WCHAR Source[MAX_PATH], Other[MAX_PATH], SystemDir[MAX_PATH];
+    TIL_ENTRY Entry;
+    DWORD dwError;
+
+    if (!ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)) ||
+        !GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
+        return;
+    StringCchPrintfW(Other, _countof(Other), L"%ls\\lntautoelev2.exe", SystemDir);
+
+    /* Owned entries */
+    Entry = *Probe;
+    Entry.Package = L"ln.owner.a";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_SUCCESS, "Writing an owned entry failed: %lu\n", dwError);
+    Entry.Package = L"ln.owner.b";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_ALREADY_EXISTS, "Another package replacing the entry: %lu\n", dwError);
+    Entry.Package = NULL;
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_ALREADY_EXISTS, "A write without a package over an owned entry: %lu\n", dwError);
+    ok(TilReadEntry(L"lnt-owner-test", &Owned) == ERROR_SUCCESS && Owned.Present && !wcscmp(Owned.Package, L"ln.owner.a"),
+       "The owner changed after a refused write\n");
+    Entry.Package = L"ln.owner.a";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_SUCCESS, "The owner rewriting its entry failed: %lu\n", dwError);
+    dwError = TilRemoveEntry(L"lnt-owner-test", L"ln.owner.b");
+    ok(dwError == ERROR_ACCESS_DENIED, "Another package removing the entry: %lu\n", dwError);
+    dwError = TilRemoveEntry(L"lnt-owner-test", NULL);
+    ok(dwError == ERROR_ACCESS_DENIED, "Removing an owned entry without a package: %lu\n", dwError);
+    dwError = TilRemoveEntry(L"lnt-owner-test", L"ln.owner.a");
+    ok(dwError == ERROR_SUCCESS, "The owner removing its entry failed: %lu\n", dwError);
+
+    /* A setup (ownerless) entry */
+    Entry = *Probe;
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_SUCCESS, "Writing a setup entry failed: %lu\n", dwError);
+    dwError = TilRemoveEntry(L"lnt-owner-test", L"ln.owner.b");
+    ok(dwError == ERROR_ACCESS_DENIED, "A package removing a setup entry: %lu\n", dwError);
+    if (CopyFileW(Source, Other, FALSE))
+    {
+        Entry.Path = L"%SystemRoot%\\System32\\lntautoelev2.exe";
+        Entry.Package = L"ln.owner.b";
+        dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+        ok(dwError == ERROR_ALREADY_EXISTS, "Taking over a setup entry for another file: %lu\n", dwError);
+        DeleteFileW(Other);
+    }
+    else
+    {
+        skip("Cannot copy the second image: %lu\n", GetLastError());
+    }
+    Entry = *Probe;
+    Entry.Package = L"ln.owner.b";
+    Entry.ArgumentRule = TIL_ARGS_ANY;
+    Entry.Arguments = NULL;
+    Entry.Audit = L"uac/til-audit/test.md";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_ALREADY_EXISTS, "Taking over a setup entry with wider arguments: %lu\n", dwError);
+    Entry = *Probe;
+    Entry.Package = L"ln.owner.b";
+    Entry.Roles = TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_COM_AUTO_APPROVE;
+    Entry.Clsids = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}\0";
+    Entry.Audit = L"uac/til-audit/test.md";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_ALREADY_EXISTS, "Taking over a setup entry with another role: %lu\n", dwError);
+    Entry = *Probe;
+    Entry.Package = L"ln.owner.b";
+    dwError = TilWriteEntry(L"lnt-owner-test", &Entry);
+    ok(dwError == ERROR_SUCCESS, "Taking over a setup entry for the same file failed: %lu\n", dwError);
+    ok(TilReadEntry(L"lnt-owner-test", &Owned) == ERROR_SUCCESS && Owned.Present && !wcscmp(Owned.Package, L"ln.owner.b"),
+       "The updating package does not own the entry it took over\n");
+    TilRemoveEntry(L"lnt-owner-test", L"ln.owner.b");
+}
+
+/* COM auto-approval is per class: the server entry only makes the image eligible */
+static
+void
+TestComApproval(const TIL_ENTRY *Probe)
+{
+    static const WCHAR Clsid[] = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}";
+    static const WCHAR Cmstplua[] = L"{3E5FC7F9-9A51-4367-9063-A120244FBEC7}";
+    TIL_COM_APPROVAL Approval = { L"lnt-com-server", L"uac/til-audit/probe-com.md", NULL };
+    WCHAR Source[MAX_PATH];
+    TIL_ENTRY Server;
+    HANDLE hServer;
+    BOOL Approved = TRUE, Listed = TRUE;
+    DWORD dwError;
+
+    Server = *Probe;
+    Server.Roles = TIL_ROLE_COM_AUTO_APPROVE;
+    Server.Audit = L"uac/til-audit/probe.md";
+    Server.Clsids = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}\0";
+    Server.Package = NULL;
+    dwError = TilWriteEntry(L"lnt-com-server", &Server);
+    ok(dwError == ERROR_SUCCESS, "Writing the COM server entry failed: %lu\n", dwError);
+    if (dwError != ERROR_SUCCESS || !ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)))
+        return;
+
+    dwError = TilWriteComApproval(Cmstplua, &Approval);
+    ok(dwError == ERROR_ACCESS_DENIED, "Approving CMSTPLUA: %lu\n", dwError);
+    dwError = TilWriteComApproval(L"{11111111-2222-3333-4444-555555555555}", &Approval);
+    ok(dwError == ERROR_ACCESS_DENIED, "Approving a class the server entry does not host: %lu\n", dwError);
+    Approval.Audit = NULL;
+    dwError = TilWriteComApproval(Clsid, &Approval);
+    ok(dwError == ERROR_INVALID_PARAMETER, "Approving a class without an audit: %lu\n", dwError);
+    Approval.Audit = L"uac/til-audit/probe-com.md";
+    Approval.Component = ELEV_AUTO_ENTRY;
+    dwError = TilWriteComApproval(Clsid, &Approval);
+    ok(dwError == ERROR_ACCESS_DENIED, "Approving through an entry without the COM role: %lu\n", dwError);
+    Approval.Component = L"lnt-com-server";
+    Approval.Package = L"ln.owner.b";
+    dwError = TilWriteComApproval(Clsid, &Approval);
+    ok(dwError == ERROR_ACCESS_DENIED, "A package approving a class of a setup server entry: %lu\n", dwError);
+    Approval.Package = NULL;
+    dwError = TilWriteComApproval(Clsid, &Approval);
+    ok(dwError == ERROR_SUCCESS, "Approving the class failed: %lu\n", dwError);
+
+    hServer = CreateFileW(Source, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(hServer != INVALID_HANDLE_VALUE, "Cannot open the server image: %lu\n", GetLastError());
+    if (hServer != INVALID_HANDLE_VALUE)
+    {
+        dwError = TilCheckImage(hServer, Source, L"probe", TIL_ROLE_COM_AUTO_APPROVE, &Listed);
+        ok(dwError == ERROR_INVALID_PARAMETER && !Listed, "The image role alone approved a class: %lu, %d\n", dwError, Listed);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && Approved, "The approved class: %lu, %d\n", dwError, Approved);
+        dwError = TilCheckComApproval(Cmstplua, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "CMSTPLUA: %lu, %d\n", dwError, Approved);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"other", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "The approved class with unlisted arguments: %lu, %d\n", dwError, Approved);
+
+        /* A package taking over the setup server entry does not inherit the setup approval */
+        Server.Package = L"ln.owner.b";
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Taking over the setup server entry failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "The setup approval on a package's server entry: %lu, %d\n",
+           dwError, Approved);
+        TilRemoveEntry(L"lnt-com-server", L"ln.owner.b");
+        Server.Package = NULL;
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Writing the setup server entry back failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && Approved, "The setup approval with a setup server entry again: %lu, %d\n",
+           dwError, Approved);
+
+        /* Removing the server entry removes its owner's approvals; a new entry starts without them */
+        dwError = TilRemoveEntry(L"lnt-com-server", NULL);
+        ok(dwError == ERROR_SUCCESS, "Removing the setup server entry failed: %lu\n", dwError);
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Writing a new setup server entry failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "An approval that outlived its server entry: %lu, %d\n",
+           dwError, Approved);
+        dwError = TilWriteComApproval(Clsid, &Approval);
+        ok(dwError == ERROR_SUCCESS, "Approving the class again failed: %lu\n", dwError);
+    }
+
+    dwError = TilRemoveComApproval(Clsid, L"ln.owner.b");
+    ok(dwError == ERROR_ACCESS_DENIED, "A package removing a setup approval: %lu\n", dwError);
+    dwError = TilRemoveComApproval(Clsid, NULL);
+    ok(dwError == ERROR_SUCCESS, "Removing the approval failed: %lu\n", dwError);
+    if (hServer != INVALID_HANDLE_VALUE)
+    {
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "The removed approval: %lu, %d\n", dwError, Approved);
+        CloseHandle(hServer);
+    }
+    TilRemoveEntry(L"lnt-com-server", NULL);
+}
+
+/* What the writer refuses: "any" arguments without an audit, a COM approval without its classes,
+ * and a uiAccess image in a directory users can write */
+static
+void
+TestWriterRules(const TIL_ENTRY *Probe)
+{
+    SECURITY_ATTRIBUTES Writable = { sizeof(Writable), NULL, FALSE };
+    WCHAR WinDir[MAX_PATH], Dir[MAX_PATH], Image[MAX_PATH], Source[MAX_PATH];
+    TIL_ENTRY Bad;
+    DWORD dwError;
+
+    Bad = *Probe;
+    Bad.ArgumentRule = TIL_ARGS_ANY;
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "\"any\" arguments without an audit: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Roles = TIL_ROLE_COM_AUTO_APPROVE;
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "COM approval without classes: %lu\n", dwError);
+    Bad.Clsids = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}\0";
+    Bad.Audit = NULL;
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "COM approval without an audit: %lu\n", dwError);
+
+    /* The built-in denylist holds with an audit and whatever the hash */
+    Bad.Audit = L"uac/til-audit/probe.md";
+    Bad.Clsids = L"{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}\0{3e5fc7f9-9a51-4367-9063-a120244fbec7}\0";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "COM approval of CMSTPLUA: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Path = L"%SystemRoot%\\System32\\cmstp.exe";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "autoElevate of cmstp.exe: %lu\n", dwError);
+    Bad.Path = L"%SystemRoot%\\System32\\cmd.exe";
+    Bad.Roles = TIL_ROLE_UI_ACCESS;
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "uiAccess of cmd.exe: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Path = L"%SystemRoot%\\System32\\dllhost.exe";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "autoElevate of dllhost.exe: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Roles |= TIL_ROLE_COM_AUTO_APPROVE;
+    Bad.Audit = L"uac/til-audit/probe.md";
+    Bad.Clsids = L"0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0\0";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "An unbraced class id: %lu\n", dwError);
+
+    /* A renamed copy of an interpreter is caught by its version resource names */
+    {
+        WCHAR CmdPath[MAX_PATH], CopyPath[MAX_PATH];
+        DWORD Ignored;
+
+        if (ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\cmd.exe", CmdPath, _countof(CmdPath)) &&
+            ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\lntcmdcopy.exe", CopyPath, _countof(CopyPath)) &&
+            GetFileVersionInfoSizeW(CmdPath, &Ignored) != 0 && CopyFileW(CmdPath, CopyPath, FALSE))
+        {
+            Bad = *Probe;
+            Bad.Path = L"%SystemRoot%\\System32\\lntcmdcopy.exe";
+            dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+            ok(dwError == ERROR_ACCESS_DENIED, "autoElevate of a renamed cmd.exe: %lu\n", dwError);
+            DeleteFileW(CopyPath);
+        }
+        else
+        {
+            skip("No versioned cmd.exe to copy: %lu\n", GetLastError());
+        }
+    }
+
+    TestComApproval(Probe);
+
+    /* Servicing's snapshot: absent is told apart from present, and a snapshot writes back as it was */
+    {
+        static TIL_SNAPSHOT Snapshot;
+        TIL_ENTRY Back;
+
+        dwError = TilReadEntry(L"lnt-no-such-entry", &Snapshot);
+        ok(dwError == ERROR_SUCCESS && !Snapshot.Present, "Absent entry: %lu, present %d\n", dwError, Snapshot.Present);
+        dwError = TilReadEntry(ELEV_AUTO_ENTRY, &Snapshot);
+        ok(dwError == ERROR_SUCCESS && Snapshot.Present && Snapshot.Roles == Probe->Roles &&
+           Snapshot.ArgumentRule == Probe->ArgumentRule && !wcscmp(Snapshot.Arguments, L"probe"),
+           "Reading the probe entry: %lu, present %d, roles %lu, rule %lu\n", dwError, Snapshot.Present,
+           Snapshot.Roles, Snapshot.ArgumentRule);
+        if (dwError == ERROR_SUCCESS && Snapshot.Present)
+        {
+            TilEntryFromSnapshot(&Snapshot, &Back);
+            dwError = TilWriteEntry(ELEV_AUTO_ENTRY, &Back);
+            ok(dwError == ERROR_SUCCESS, "Writing the snapshot back failed: %lu\n", dwError);
+        }
+    }
+
+    TestOwnership(Probe);
+
+    if (!GetWindowsDirectoryW(WinDir, _countof(WinDir)) || !ExpandEnvironmentStringsW(Probe->Path, Source, _countof(Source)))
+        return;
+    trace("The system directory is %san administrator-only location\n", TilIsAdminOnlyLocation(Source) ? "" : "NOT ");
+    StringCchPrintfW(Dir, _countof(Dir), L"%ls\\Temp\\LntUiaWritable", WinDir);
+    StringCchPrintfW(Image, _countof(Image), L"%ls\\%ls", Dir, ELEV_AUTO_IMAGE);
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GA;;;BU)",
+                                                             SDDL_REVISION_1, &Writable.lpSecurityDescriptor, NULL) &&
+        (CreateDirectoryW(Dir, &Writable) || GetLastError() == ERROR_ALREADY_EXISTS) && CopyFileW(Source, Image, FALSE))
+    {
+        ok(!TilIsAdminOnlyLocation(Image), "A directory Users can write counts as administrator-only\n");
+        Bad = *Probe;
+        Bad.Path = Image;
+        Bad.Roles = TIL_ROLE_UI_ACCESS;
+        dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+        ok(dwError == ERROR_ACCESS_DENIED, "uiAccess image in a user-writable directory: %lu\n", dwError);
+    }
+    else
+    {
+        skip("Cannot create the user-writable directory: %lu\n", GetLastError());
+    }
+    TilRemoveEntry(L"lnt-writer-rule", NULL);
+    DeleteFileW(Image);
+    RemoveDirectoryW(Dir);
+    LocalFree(Writable.lpSecurityDescriptor);
+}
+
+/* A user-writable directory on the machine PATH: a control run with the machine environment
+ * loads the DLL planted there; the silently elevated probe does not */
+static
+void
+TestMachinePathPlant(HANDLE Lua, PCWSTR Listed, PCWSTR PlantSource, SECURITY_ATTRIBUTES *Readable)
+{
+    static const WCHAR EnvKey[] = L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
+    WCHAR WinDir[MAX_PATH], Dir[MAX_PATH], Plant[MAX_PATH], SystemDir[MAX_PATH], Control[2 * MAX_PATH];
+    static WCHAR OldPath[8192], NewPath[8192 + MAX_PATH];
+    STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+    PROCESS_INFORMATION ProcessInfo;
+    DWORD Size = sizeof(OldPath) - sizeof(WCHAR), Type = REG_EXPAND_SZ, ExitCode = 0;
+    PVOID Environment = NULL;
+    HKEY hKey;
+
+    if (!GetWindowsDirectoryW(WinDir, _countof(WinDir)) || !GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
+        return;
+    StringCchPrintfW(Dir, _countof(Dir), L"%ls\\Temp\\LntPathPlant", WinDir);
+    StringCchPrintfW(Plant, _countof(Plant), L"%ls\\lntplant.dll", Dir);
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, EnvKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
+    {
+        skip("Cannot open the machine environment\n");
+        return;
+    }
+    ZeroMemory(OldPath, sizeof(OldPath));
+    if (RegQueryValueExW(hKey, L"Path", NULL, &Type, (LPBYTE)OldPath, &Size) != ERROR_SUCCESS ||
+        (Type != REG_SZ && Type != REG_EXPAND_SZ) ||
+        (!CreateDirectoryW(Dir, Readable) && GetLastError() != ERROR_ALREADY_EXISTS) ||
+        !CopyFileW(PlantSource, Plant, FALSE))
+    {
+        skip("Cannot set up the machine PATH plant: %lu\n", GetLastError());
+        RegCloseKey(hKey);
+        return;
+    }
+    StringCchPrintfW(NewPath, _countof(NewPath), L"%ls;%ls", OldPath, Dir);
+    if (RegSetValueExW(hKey, L"Path", 0, Type, (const BYTE *)NewPath, (DWORD)((wcslen(NewPath) + 1) * sizeof(WCHAR))) !=
+        ERROR_SUCCESS)
+    {
+        skip("Cannot extend the machine PATH\n");
+        goto Cleanup;
+    }
+
+    StringCchPrintfW(Control, _countof(Control), L"\"%ls\" probe", Listed);
+    if (CreateEnvironmentBlock(&Environment, NULL, FALSE) &&
+        CreateProcessW(Listed, Control, NULL, NULL, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, Environment,
+                       SystemDir, &StartupInfo, &ProcessInfo))
+    {
+        WaitForSingleObject(ProcessInfo.hProcess, 30000);
+        GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
+        CloseHandle(ProcessInfo.hThread);
+        CloseHandle(ProcessInfo.hProcess);
+    }
+    if (Environment)
+        DestroyEnvironmentBlock(Environment);
+    if (!(ExitCode & 2))
+        skip("Control run: the DLL on the machine PATH does not load (exit 0x%lx); the row is void\n", ExitCode);
+    ExpectSilent(Lua, "auto", Listed, "User-writable directory on the machine PATH");
+
+Cleanup:
+    RegSetValueExW(hKey, L"Path", 0, Type, (const BYTE *)OldPath, (DWORD)((wcslen(OldPath) + 1) * sizeof(WCHAR)));
+    RegCloseKey(hKey);
+    DeleteFileW(Plant);
+    RemoveDirectoryW(Dir);
+}
+
+/* autoElevate: a listed system component at policy 5 starts without a prompt. Every way of
+ * naming or changing it that is not exactly the listed file, and policy 2, prompts. */
+static
+void
+TestAutoElevation(HANDLE Lua)
+{
+    WCHAR Source[MAX_PATH], SystemDir[MAX_PATH], WinDir[MAX_PATH], Listed[MAX_PATH], Short[MAX_PATH];
+    WCHAR PlantDir[MAX_PATH], Plant[MAX_PATH], PlantSource[MAX_PATH], Junction[MAX_PATH], Via[MAX_PATH];
+    WCHAR MockRoot[MAX_PATH], MockDir[MAX_PATH], Mock[MAX_PATH], Control[2 * MAX_PATH];
+    SECURITY_ATTRIBUTES Readable = { sizeof(Readable), NULL, FALSE };
+    PSECURITY_DESCRIPTOR Loose = NULL;
+    STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+    PROCESS_INFORMATION ProcessInfo;
+    DWORD Previous = 0, ExitCode = 0, Written, dwError, Ignored;
+    BOOL HadValue = FALSE, PolicySet = FALSE, Mocked = FALSE, IgnoredHad;
+    HANDLE hFile;
+    HKEY hList, hEntry;
+    PWSTR Slash;
+    BYTE Byte = 0;
+    static const TIL_ENTRY ProbeEntry = { L"%SystemRoot%\\System32\\" ELEV_AUTO_IMAGE, TIL_ROLE_AUTO_ELEVATE,
+                                          TIL_ARGS_LISTED, L"probe\0", NULL, NULL, NULL };
+
+    if (!GetModuleFileNameW(NULL, Source, _countof(Source)) || (Slash = wcsrchr(Source, L'\\')) == NULL ||
+        !GetSystemDirectoryW(SystemDir, _countof(SystemDir)) || !GetWindowsDirectoryW(WinDir, _countof(WinDir)))
+        return;
+    StringCchCopyW(Slash + 1, _countof(Source) - (Slash + 1 - Source), L"appinfo_autoelev.exe");
+    StringCchPrintfW(Listed, _countof(Listed), L"%ls\\%ls", SystemDir, ELEV_AUTO_IMAGE);
+    StringCchPrintfW(PlantDir, _countof(PlantDir), L"%ls\\Temp\\LntPlant", WinDir);
+    StringCchPrintfW(Plant, _countof(Plant), L"%ls\\lntplant.dll", PlantDir);
+    StringCchPrintfW(PlantSource, _countof(PlantSource), L"%ls\\msimg32.dll", SystemDir);
+    StringCchPrintfW(Junction, _countof(Junction), L"%ls\\Temp\\LntJunction", WinDir);
+    StringCchPrintfW(Via, _countof(Via), L"%ls\\%ls", Junction, ELEV_AUTO_IMAGE);
+    StringCchPrintfW(MockRoot, _countof(MockRoot), L"\\\\?\\%ls ", WinDir);
+    StringCchPrintfW(MockDir, _countof(MockDir), L"%ls\\System32", MockRoot);
+    StringCchPrintfW(Mock, _countof(Mock), L"%ls \\System32\\%ls", WinDir, ELEV_AUTO_IMAGE);
+
+    if (!CopyFileW(Source, Listed, FALSE))
+    {
+        skip("Cannot install the autoElevate probe from %ls: %lu\n", Source, GetLastError());
+        return;
+    }
+    /* The test stands in for the servicing path, which is the only writer of the list */
+    dwError = TilWriteEntry(ELEV_AUTO_ENTRY, &ProbeEntry);
+    ok(dwError == ERROR_SUCCESS, "Writing the trusted image entry failed: %lu\n", dwError);
+    if (dwError != ERROR_SUCCESS)
+        goto Cleanup;
+    TestWriterRules(&ProbeEntry);
+
+    /* A DLL the probe asks for, where a caller-chosen directory would find it */
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;OICI;GRGX;;;WD)(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)",
+                                                             SDDL_REVISION_1, &Readable.lpSecurityDescriptor, NULL) &&
+        (CreateDirectoryW(PlantDir, &Readable) || GetLastError() == ERROR_ALREADY_EXISTS) &&
+        CopyFileW(PlantSource, Plant, FALSE))
+    {
+        SetEnvironmentVariableW(L"LNT_PLANT_DIR", PlantDir);
+        /* Control: started normally from there, the probe does load it */
+        StringCchPrintfW(Control, _countof(Control), L"\"%ls\" probe", Listed);
+        if (CreateProcessW(Listed, Control, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, PlantDir, &StartupInfo,
+                           &ProcessInfo))
+        {
+            WaitForSingleObject(ProcessInfo.hProcess, 30000);
+            GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
+            CloseHandle(ProcessInfo.hThread);
+            CloseHandle(ProcessInfo.hProcess);
+        }
+        if (!(ExitCode & 2))
+            skip("Control run: the planted DLL does not load from there either (exit 0x%lx); the plant check is void\n",
+                 ExitCode);
+    }
+    else
+    {
+        skip("Cannot plant the DLL: %lu\n", GetLastError());
+    }
+
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 5, &Previous, &HadValue))
+    {
+        skip("Cannot set the consent policy\n");
+        goto Cleanup;
+    }
+    PolicySet = TRUE;
+
+    ExpectSilent(Lua, "auto", Listed, "Listed image, policy 5");
+    TestMachinePathPlant(Lua, Listed, PlantSource, &Readable);
+    ExpectPrompt(Lua, "autobad", Listed, "Disallowed argument");
+
+    if (GetShortPathNameW(Listed, Short, _countof(Short)) && _wcsicmp(Short, Listed) != 0)
+        ExpectPrompt(Lua, "auto", Short, "8.3 alias");
+    else
+        skip("The volume has no 8.3 alias for the probe\n");
+
+    if (CreateJunction(Junction, SystemDir))
+    {
+        ExpectPrompt(Lua, "auto", Via, "Through a junction");
+        RemoveDirectoryW(Junction);
+    }
+    else
+    {
+        skip("Cannot create a junction: %lu\n", GetLastError());
+    }
+
+    /* A mock "Windows " directory with a byte-identical copy: same hash, not the listed path */
+    if ((CreateDirectoryW(MockRoot, &Readable) || GetLastError() == ERROR_ALREADY_EXISTS) &&
+        (CreateDirectoryW(MockDir, &Readable) || GetLastError() == ERROR_ALREADY_EXISTS))
+    {
+        StringCchPrintfW(Control, _countof(Control), L"%ls\\%ls", MockDir, ELEV_AUTO_IMAGE);
+        Mocked = CopyFileW(Listed, Control, FALSE);
+    }
+    if (Mocked)
+        ExpectPrompt(Lua, "auto", Mock, "Mock directory with a trailing space");
+    else
+        skip("Cannot create the trailing-space mock directory: %lu\n", GetLastError());
+
+    /* An entry whose key others may write makes the whole list untrusted */
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, TIL_KEY L"\\" ELEV_AUTO_ENTRY, 0, WRITE_DAC, &hEntry) == ERROR_SUCCESS)
+    {
+        if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;CI;KA;;;SY)(A;CI;KA;;;BU)", SDDL_REVISION_1,
+                                                                 &Loose, NULL) &&
+            RegSetKeySecurity(hEntry, DACL_SECURITY_INFORMATION, Loose) == ERROR_SUCCESS)
+        {
+            ExpectPrompt(Lua, "auto", Listed, "Entry writable by Users");
+        }
+        else
+        {
+            skip("Cannot loosen the entry: %lu\n", GetLastError());
+        }
+        RegCloseKey(hEntry);
+        LocalFree(Loose);
+        ok(TilRemoveEntry(ELEV_AUTO_ENTRY, NULL) == ERROR_SUCCESS, "Removing the loosened entry failed\n");
+        ExpectPrompt(Lua, "auto", Listed, "Not on the list");
+        dwError = TilWriteEntry(ELEV_AUTO_ENTRY, &ProbeEntry);
+        ok(dwError == ERROR_SUCCESS, "Rewriting the entry failed: %lu\n", dwError);
+    }
+
+    /* One byte more: the listed path, but not the listed content */
+    hFile = CreateFileW(Listed, FILE_APPEND_DATA, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (hFile != INVALID_HANDLE_VALUE && WriteFile(hFile, &Byte, 1, &Written, NULL))
+    {
+        CloseHandle(hFile);
+        ExpectPrompt(Lua, "auto", Listed, "One byte changed");
+    }
+    else
+    {
+        if (hFile != INVALID_HANDLE_VALUE)
+            CloseHandle(hFile);
+        skip("Cannot change the probe: %lu\n", GetLastError());
+    }
+    ok(CopyFileW(Source, Listed, FALSE), "Restoring the probe failed: %lu\n", GetLastError());
+
+    SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Ignored, &IgnoredHad);
+    ExpectPrompt(Lua, "auto", Listed, "Listed image, policy 2");
+
+    /* Policy 4 (consent) is never silent: a prompt, or the credentials path while that is not ours */
+    SetPolicyDword(L"ConsentPromptBehaviorAdmin", 4, &Ignored, &IgnoredHad);
+    {
+        BOOL Prompted;
+
+        ExitCode = RunAutoChild(Lua, "auto", Listed, &Prompted);
+        ok((Prompted && ExitCode == ERROR_CANCELLED) || (!Prompted && ExitCode == ERROR_ELEVATION_REQUIRED),
+           "Listed image, policy 4: prompted %d, exit 0x%lx; expected a prompt or ERROR_ELEVATION_REQUIRED\n",
+           Prompted, ExitCode);
+    }
+
+    TestStandardUserAuto(Listed);
+
+Cleanup:
+    if (PolicySet)
+        RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+    SetEnvironmentVariableW(L"LNT_PLANT_DIR", NULL);
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, TIL_KEY, 0, KEY_READ, &hList) == ERROR_SUCCESS)
+    {
+        RegCloseKey(hList);
+        TilRemoveEntry(ELEV_AUTO_ENTRY, NULL);
+    }
+    StringCchPrintfW(Control, _countof(Control), L"%ls\\%ls", MockDir, ELEV_AUTO_IMAGE);
+    DeleteFileW(Control);
+    RemoveDirectoryW(MockDir);
+    RemoveDirectoryW(MockRoot);
+    RemoveDirectoryW(Junction);
+    DeleteFileW(Plant);
+    RemoveDirectoryW(PlantDir);
+    DeleteFileW(Listed);
+    LocalFree(Readable.lpSecurityDescriptor);
+}
+
 /* ConsentPromptBehaviorAdmin as Windows reads it: 1 and 3 ask for credentials (the shell's
  * dialog, so the broker declines); 2, 4, 5 and an unknown value ask for consent */
 static
@@ -749,6 +1459,7 @@ TestPairedCaller(void)
 
     TestOpenPrompt(Lua2);
     TestAdminPolicyValues(Lua2);
+    TestAutoElevation(Lua2);
 
 Cleanup:
     if (Imp) CloseHandle(Imp);

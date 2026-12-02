@@ -53,4 +53,26 @@ StartRpcServer(VOID);
 DWORD
 StopRpcServer(VOID);
 
+/* autoelev.c */
+PCWSTR
+GetCommandArguments(
+    _In_opt_ PCWSTR CommandLine);
+
+BOOL
+IsAutoApprovedImage(
+    _In_ HANDLE hImage,
+    _In_ PCWSTR SearchedPath,
+    _In_ PCWSTR FinalPath,
+    _In_opt_ PCWSTR CommandLine);
+
+DWORD
+CreateSanitizedEnvironment(
+    _In_ HANDLE hToken,
+    _Out_ PVOID *Environment);
+
+BOOL
+ProcessRunsImage(
+    _In_ HANDLE hProcess,
+    _In_ HANDLE hImage);
+
 #endif /* _APPINFO_PCH_ */

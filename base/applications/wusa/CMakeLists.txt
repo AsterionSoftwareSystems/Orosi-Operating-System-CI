@@ -5,5 +5,5 @@
 add_rc_deps(resource.rc ${CMAKE_CURRENT_SOURCE_DIR}/res/setup.ico ${CMAKE_CURRENT_SOURCE_DIR}/res/wusa.exe.manifest)
 add_executable(wusa wusa.c args.c lnpkview.c resource.rc)
 set_module_type(wusa win32gui UNICODE)
-add_importlibs(wusa comctl32 shell32 user32 advapi32 msvcrt kernel32)
+add_importlibs(wusa comctl32 shell32 user32 gdi32 advapi32 msvcrt kernel32)
 add_cd_file(TARGET wusa DESTINATION reactos/system32 FOR all)

@@ -3182,6 +3182,10 @@ BasepCreateUserProcess(IN HANDLE UserToken,
     RtlZeroMemory(&CreateInfo, sizeof(CreateInfo));
     CreateInfo.Size = sizeof(CreateInfo);
     CreateInfo.State = PsCreateInitialState;
+    /* A verified image id needs the kernel to hand back the file it actually
+       mapped, so request the image handles on the output of the create */
+    if (VerifiedImageId != 0)
+        CreateInfo.InitState.WriteOutputOnExit = TRUE;
     Status = NtCreateUserProcess(&ProcessHandle, &ThreadHandle, PROCESS_ALL_ACCESS, THREAD_ALL_ACCESS, ProcessObjectAttributesPtr, ThreadObjectAttributesPtr, ProcessFlags, THREAD_CREATE_FLAGS_CREATE_SUSPENDED, ProcessParameters, &CreateInfo, AttributeList);
     if (LowBoxToken)
     {

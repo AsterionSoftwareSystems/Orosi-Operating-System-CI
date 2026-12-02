@@ -1912,6 +1912,7 @@ Cleanup:
     if (T2) CloseHandle(T2);
     if (T1) CloseHandle(T1);
     NetUserDel(NULL, ELEV_TEST_USER);
+    /* The suite creates ELEV_TEST_USER itself, so any profile of it is ours to delete */
     if (SidString)
     {
         DeleteProfileW(SidString, NULL, NULL);

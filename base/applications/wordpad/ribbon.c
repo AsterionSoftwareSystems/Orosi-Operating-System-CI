@@ -473,19 +473,6 @@ static BOOL ribbon_id_in_preview_tab(UINT32 id)
            id == ID_PREVIEW_PREVPAGE || id == ID_PREVIEW_NEXTPAGE || id == ID_CLOSE_PREVIEW;
 }
 
-static void ribbon_recent_label(int index, WCHAR *buffer, UINT cch)
-{
-    LPCWSTR path = registry_get_recent_file(index);
-    LPCWSTR name;
-
-    buffer[0] = L'\0';
-    if (!path || !path[0])
-        return;
-    name = wcsrchr(path, L'\\');
-    name = name ? name + 1 : path;
-    lstrcpynW(buffer, name, cch);
-}
-
 static HRESULT CALLBACK ribbon_query_state(UINT32 id, LeewayUICommandState *state, void *ctx)
 {
     static WCHAR comboLabel[64];

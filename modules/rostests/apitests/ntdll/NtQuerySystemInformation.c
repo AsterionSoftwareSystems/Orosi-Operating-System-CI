@@ -146,6 +146,8 @@ TestShortModuleBuffer(VOID)
            "Second module differs: %s\n", Full->Modules[1].FullPathName);
     }
     RtlFreeHeap(RtlGetProcessHeap(), 0, Full);
+}
+
 /* PE CheckSum and TimeDateStamp of \SystemRoot\System32\<Name>, from the file's headers */
 static
 BOOLEAN

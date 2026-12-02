@@ -2363,6 +2363,10 @@ ObClearProcessHandleTable(IN PEPROCESS Process)
     /* Enter a critical region */
     KeEnterCriticalRegion();
 
+    /* Teardown has begun: refuse further handle allocation so a thread still
+       exiting cannot insert an entry behind the sweep */
+    HandleTable->Rundown = TRUE;
+
     /* Fill out the context */
     Context.AccessMode = UserMode;
     Context.HandleTable = HandleTable;
@@ -2535,6 +2539,9 @@ ObKillProcess(IN PEPROCESS Process)
     /* Get the object table */
     HandleTable = Process->ObjectTable;
     if (!HandleTable) return;
+
+    /* Refuse further handle allocation before the final sweep */
+    HandleTable->Rundown = TRUE;
 
     /* Disable hard errors while we close handles */
     HardErrors = IoSetThreadHardErrorMode(FALSE);

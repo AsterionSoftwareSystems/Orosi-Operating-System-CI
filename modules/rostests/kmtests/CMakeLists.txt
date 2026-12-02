@@ -684,6 +684,7 @@ list(APPEND KMTEST_SOURCE
     fltmgr/fltmgr_tx/fltmgr_tx_user.c
     fltmgr/fltmgr_load/fltmgr_user.c
     fltmgr/fltmgr_register/fltmgr_reg_user.c
+    fltmgr/m3file_gate/m3file_gate_user.c
 
     ntos_cm/CmFlushReaders_user.c
 
@@ -796,6 +797,7 @@ add_dependencies(kmtest_drivers
     fltmgrio_drv
     fltmgr_create
     fltmgrreg_drv
+    m3filegate_drv
     ntfstxfrecovery_drv
     hidp_drv
     ioadddeviceunload_drv

@@ -1142,23 +1142,64 @@ ApplyUserSecurity(_In_ HANDLE Object, _In_ HANDLE Token)
     DWORD Len = 0;
 
     GetTokenInformation(Token, TokenDefaultDacl, NULL, 0, &Len);
-    if (Len == 0)
-        return;
-    Dacl = (PTOKEN_DEFAULT_DACL)HeapAlloc(GetProcessHeap(), 0, Len);
-    if (Dacl == NULL)
-        return;
-    if (GetTokenInformation(Token, TokenDefaultDacl, Dacl, Len, &Len) &&
-        GetTokenInformation(Token, TokenOwner, Owner, sizeof(OwnerBuf), &Len) &&
+    if (Len != 0 && (Dacl = (PTOKEN_DEFAULT_DACL)HeapAlloc(GetProcessHeap(), 0, Len)) != NULL)
+    {
+        /* Set the DACL on its own, so a refused owner cannot drop it with the same call */
+        if (GetTokenInformation(Token, TokenDefaultDacl, Dacl, Len, &Len) &&
+            InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION))
+        {
+            SetSecurityDescriptorDacl(&Sd, TRUE, Dacl->DefaultDacl, FALSE);
+            if (!SetKernelObjectSecurity(Object, DACL_SECURITY_INFORMATION, &Sd))
+                WARN("could not set the elevated object's DACL: %lu\n", GetLastError());
+        }
+        HeapFree(GetProcessHeap(), 0, Dacl);
+    }
+    if (GetTokenInformation(Token, TokenOwner, Owner, sizeof(OwnerBuf), &Len) &&
         GetTokenInformation(Token, TokenPrimaryGroup, Group, sizeof(GroupBuf), &Len) &&
         InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION))
     {
         SetSecurityDescriptorOwner(&Sd, Owner->Owner, FALSE);
         SetSecurityDescriptorGroup(&Sd, Group->PrimaryGroup, FALSE);
-        SetSecurityDescriptorDacl(&Sd, TRUE, Dacl->DefaultDacl, FALSE);
-        SetKernelObjectSecurity(Object, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-                                        DACL_SECURITY_INFORMATION, &Sd);
+        if (!SetKernelObjectSecurity(Object, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION, &Sd))
+            WARN("could not set the elevated object's owner: %lu\n", GetLastError());
     }
-    HeapFree(GetProcessHeap(), 0, Dacl);
+}
+
+/* Launch a verified image handle as the elevated user: enable the primary-token privilege
+ * (as CreateProcessAsUserW would) around the direct call, then give the suspended process and
+ * thread the user's own default security before the caller resumes it. */
+static
+BOOL
+LaunchHeldImageAsUser(
+    _In_ HANDLE hImage,
+    _In_ HANDLE Token,
+    _In_ PCWSTR Path,
+    _In_ PWSTR CommandLine,
+    _In_ DWORD CreationFlags,
+    _In_opt_ LPVOID Environment,
+    _In_opt_ PCWSTR CurrentDirectory,
+    _In_ LPSTARTUPINFOW StartupInfo,
+    _Out_ LPPROCESS_INFORMATION ProcessInfo)
+{
+    BOOLEAN Impersonating = NT_SUCCESS(RtlImpersonateSelf(SecurityImpersonation));
+    BOOL Launched;
+
+    if (Impersonating)
+    {
+        BOOLEAN OldState;
+        RtlAdjustPrivilege(SE_ASSIGNPRIMARYTOKEN_PRIVILEGE, TRUE, TRUE, &OldState);
+    }
+    Launched = BaseCreateProcessFromImageHandleW(hImage, Token, Path, CommandLine, NULL, NULL, FALSE,
+                                                 CreationFlags, Environment, CurrentDirectory,
+                                                 StartupInfo, ProcessInfo);
+    if (Impersonating)
+        RevertToSelf();
+    if (!Launched)
+        return FALSE;
+    /* The elevated process and thread belong to the user, not to this service */
+    ApplyUserSecurity(ProcessInfo->hProcess, Token);
+    ApplyUserSecurity(ProcessInfo->hThread, Token);
+    return TRUE;
 }
 
 /* The process is created suspended and started only if its image is the very file the broker
@@ -1433,40 +1474,23 @@ RAiLaunchAdminProcess(
     StartupInfo.lpDesktop = (LPWSTR)Desktop;
     StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
     StartupInfo.wShowWindow = (WORD)pRequest->dwShowCmd;
-    /* Assigning a token that is not this service's own needs SeAssignPrimaryTokenPrivilege,
-     * which CreateProcessAsUserW used to enable around the call; do it here for the direct one. */
+    /* Launch the already-opened, verified file itself rather than re-opening FinalPath by
+     * name, which closes the gap between the check and the map. */
+    if (!LaunchHeldImageAsUser(hImage,
+                               ProcessToken,
+                               FinalPath,
+                               CommandLine,
+                               (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
+                                                                          : APPINFO_ALLOWED_CREATION_FLAGS)) |
+                                   CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+                               Environment,
+                               CurrentDirectory,
+                               &StartupInfo,
+                               &ProcessInfo))
     {
-        BOOLEAN Impersonating = NT_SUCCESS(RtlImpersonateSelf(SecurityImpersonation));
-        BOOL Launched;
-        if (Impersonating)
-        {
-            BOOLEAN OldState;
-            RtlAdjustPrivilege(SE_ASSIGNPRIMARYTOKEN_PRIVILEGE, TRUE, TRUE, &OldState);
-        }
-        /* Launch the already-opened, verified file itself rather than re-opening FinalPath
-         * by name, which closes the gap between the check and the map. */
-        Launched = BaseCreateProcessFromImageHandleW(hImage,
-                                                     ProcessToken,
-                                                     FinalPath,
-                                                     CommandLine,
-                                                     NULL,
-                                                     NULL,
-                                                     FALSE,
-                                                     (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
-                                                                                                : APPINFO_ALLOWED_CREATION_FLAGS)) |
-                                                         CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
-                                                     Environment,
-                                                     CurrentDirectory,
-                                                     &StartupInfo,
-                                                     &ProcessInfo);
-        if (Impersonating)
-            RevertToSelf();
-        if (!Launched)
-        {
-            dwError = GetLastError();
-            WARN("BaseCreateProcessFromImageHandleW(elevated) failed with Error %lu\n", dwError);
-            goto done;
-        }
+        dwError = GetLastError();
+        WARN("BaseCreateProcessFromImageHandleW(elevated) failed with Error %lu\n", dwError);
+        goto done;
     }
 
     /* Started by path and resumed only once it is the file that was verified (and, for a
@@ -1501,9 +1525,6 @@ RAiLaunchAdminProcess(
     pResponse->hThread = 0;
     pResponse->dwProcessId = ProcessInfo.dwProcessId;
     pResponse->dwThreadId = ProcessInfo.dwThreadId;
-    /* The elevated process and thread belong to the user, not to this service */
-    ApplyUserSecurity(ProcessInfo.hProcess, ProcessToken);
-    ApplyUserSecurity(ProcessInfo.hThread, ProcessToken);
     ResumeThread(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hThread);
     CloseHandle(ProcessInfo.hProcess);

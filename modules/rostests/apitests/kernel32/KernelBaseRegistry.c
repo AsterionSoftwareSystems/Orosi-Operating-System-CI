@@ -576,6 +576,22 @@ TestRegLoadMUIStringW(VOID)
 
     StringCchPrintfW(Value, _countof(Value), L"@%s,-%u", Module, IDS_MUI_DISPLAY_NAME);
     RegSetValueExW(hKey, L"LocalizedString", 0, REG_SZ, (const BYTE *)Value, (DWORD)(wcslen(Value) + 1) * sizeof(WCHAR));
+
+    /* AppInfo first reads the raw value: an expandable type needs RRF_NOEXPAND */
+    {
+        WCHAR Raw[MAX_PATH + 16];
+        DWORD Size = sizeof(Raw), Type = REG_NONE;
+
+        Error = RegGetValueW(hKey, NULL, L"LocalizedString", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                             &Type, Raw, &Size);
+        ok_long(Error, ERROR_SUCCESS);
+        ok_long(Type, REG_SZ);
+        ok(Error != ERROR_SUCCESS || !wcscmp(Raw, Value), "got %S\n", Raw);
+        Size = sizeof(Raw);
+        Error = RegGetValueW(hKey, NULL, L"LocalizedString", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, &Type, Raw, &Size);
+        ok_long(Error, ERROR_INVALID_PARAMETER);
+    }
+
     ZeroMemory(Buffer, sizeof(Buffer));
     Error = pRegLoadMUIStringW(hKey, L"LocalizedString", Buffer, sizeof(Buffer) - sizeof(WCHAR), NULL,
                                REG_MUI_STRING_TRUNCATE, NULL);

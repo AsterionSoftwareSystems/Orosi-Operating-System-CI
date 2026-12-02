@@ -120,17 +120,28 @@ ReadDisplayName(
     _In_ DWORD Chars)
 {
     WCHAR Raw[MAX_PATH + 64];
-    DWORD Size = sizeof(Raw) - sizeof(WCHAR);
+    DWORD Size = sizeof(Raw) - sizeof(WCHAR), Type = REG_NONE, Expanded;
 
     ZeroMemory(Raw, sizeof(Raw));
     Name[0] = UNICODE_NULL;
-    if (RegGetValueW(hClass, NULL, L"LocalizedString", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, NULL, Raw, &Size) !=
-        ERROR_SUCCESS)
+    /* the raw text: RegLoadMUIStringW expands an indirect path itself */
+    if (RegGetValueW(hClass, NULL, L"LocalizedString", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, &Type,
+                     Raw, &Size) != ERROR_SUCCESS)
     {
         return FALSE;
     }
     if (Raw[0] != L'@')
-        return SUCCEEDED(StringCchCopyW(Name, Chars, Raw)) && Name[0] != UNICODE_NULL;
+    {
+        if (Type != REG_EXPAND_SZ)
+            return SUCCEEDED(StringCchCopyW(Name, Chars, Raw)) && Name[0] != UNICODE_NULL;
+        Expanded = ExpandEnvironmentStringsW(Raw, Name, Chars);
+        if (Expanded == 0 || Expanded > Chars)
+        {
+            Name[0] = UNICODE_NULL;
+            return FALSE;
+        }
+        return Name[0] != UNICODE_NULL;
+    }
     if (RegLoadMUIStringW(hClass, L"LocalizedString", Name, (Chars - 1) * sizeof(WCHAR), NULL,
                           REG_MUI_STRING_TRUNCATE, NULL) != ERROR_SUCCESS)
     {

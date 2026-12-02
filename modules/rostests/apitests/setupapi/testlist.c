@@ -10,7 +10,9 @@ extern void func_DriverStoreVerifyHashOnce(void);
 extern void func_AcpiDeviceCapabilities(void);
 extern void func_ClassInstallParams(void);
 extern void func_devclass(void);
+extern void func_DeviceClassName(void);
 extern void func_DeviceDescription(void);
+extern void func_DeviceExtension(void);
 extern void func_DriverFeatureScore(void);
 extern void func_DriverPackageSignerScore(void);
 extern void func_DevicePdoName(void);
@@ -24,7 +26,13 @@ extern void func_InvalidDeviceInfoSet(void);
 extern void func_LegacyDeviceParent(void);
 extern void func_NetInterfaceNames(void);
 extern void func_NewDeviceInstall(void);
+extern void func_ParentIdPrefix(void);
+extern void func_PciBridgeWindows(void);
+extern void func_PciDebuggerDevice(void);
+extern void func_PciDeviceIds(void);
+extern void func_ProcessorDeviceIds(void);
 extern void func_SetupInstallServicesFromInfSectionEx(void);
+extern void func_SoftwareComponent(void);
 extern void func_SetupCommitFileQueue(void);
 extern void func_SetupDiClassProperty(void);
 extern void func_SetupDiInstallClassExA(void);
@@ -45,7 +53,9 @@ const struct test winetest_testlist[] =
     { "AcpiDeviceCapabilities", func_AcpiDeviceCapabilities },
     { "ClassInstallParams", func_ClassInstallParams },
     { "devclass", func_devclass },
+    { "DeviceClassName", func_DeviceClassName },
     { "DeviceDescription", func_DeviceDescription },
+    { "DeviceExtension", func_DeviceExtension },
     { "DriverFeatureScore", func_DriverFeatureScore },
     { "DriverPackageSignerScore", func_DriverPackageSignerScore },
     { "DevicePdoName", func_DevicePdoName },
@@ -59,7 +69,13 @@ const struct test winetest_testlist[] =
     { "LegacyDeviceParent", func_LegacyDeviceParent },
     { "NetInterfaceNames", func_NetInterfaceNames },
     { "NewDeviceInstall", func_NewDeviceInstall },
+    { "ParentIdPrefix", func_ParentIdPrefix },
+    { "PciBridgeWindows", func_PciBridgeWindows },
+    { "PciDebuggerDevice", func_PciDebuggerDevice },
+    { "PciDeviceIds", func_PciDeviceIds },
+    { "ProcessorDeviceIds", func_ProcessorDeviceIds },
     { "SetupInstallServicesFromInfSectionEx", func_SetupInstallServicesFromInfSectionEx},
+    { "SoftwareComponent", func_SoftwareComponent },
     { "SetupCommitFileQueue", func_SetupCommitFileQueue },
     { "SetupDiClassProperty", func_SetupDiClassProperty },
     { "SetupDiInstallClassExA", func_SetupDiInstallClassExA},

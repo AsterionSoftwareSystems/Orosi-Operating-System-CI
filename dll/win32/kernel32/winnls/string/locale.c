@@ -406,7 +406,7 @@ done:
     }
     return (data->matches < 4);  /* no need to continue for perfect match */
 }
-#endif // 0 See kernel32_vista
+#endif
 
 /***********************************************************************
  *		parse_locale_name
@@ -415,7 +415,7 @@ done:
  * Unix format is: lang[_country][.charset][@modifier]
  * Windows format is: lang[-script][-country][_modifier]
  */
-#if 0 // See kernel32_vista
+#if 0
 static void parse_locale_name( const WCHAR *str, struct locale_name *name )
 {
     static const WCHAR sepW[] = {'-','_','.','@',0};

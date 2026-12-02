@@ -35,6 +35,7 @@ list(APPEND SOURCE
     LookupAccountSid.c
     MachineGuid.c
     NotifyBootConfigStatus.c
+    WindowsVersionValues.c
     OpenTrace.c
     PrivilegeNames.c
     QueryServiceConfig.c
@@ -48,6 +49,7 @@ list(APPEND SOURCE
     RegNotifyThreadAgnostic.c
     RegNotifyThreadExit.c
     RegLoadAppKey.c
+    RegLoadMUIString.c
     RegOpenKeyExW.c
     RegOpenKeyTransacted.c
     RegQueryInfoKey.c

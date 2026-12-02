@@ -8,12 +8,26 @@
 #include "vidsch_policy_core.h"
 #include "fault_policy_core.h"
 
+static VOID
+TestCompletionAlreadyRetired(VOID)
+{
+    ok_bool_true(VidSchPolicyCompletionAlreadyRetired(FALSE, 40542, 40542), "repeated latest fence");
+    ok_bool_true(VidSchPolicyCompletionAlreadyRetired(FALSE, 40500, 40542), "older fence");
+    ok_bool_false(VidSchPolicyCompletionAlreadyRetired(FALSE, 40543, 40542), "next fence");
+    ok_bool_false(VidSchPolicyCompletionAlreadyRetired(TRUE, 40542, 40542), "preemption");
+    ok_bool_false(VidSchPolicyCompletionAlreadyRetired(FALSE, 0, 40542), "fence zero");
+    ok_bool_false(VidSchPolicyCompletionAlreadyRetired(FALSE, 5, 0), "nothing completed");
+    ok_bool_true(VidSchPolicyCompletionAlreadyRetired(FALSE, 0xFFFFFFF0, 0x10), "wrapped completion");
+    ok_bool_false(VidSchPolicyCompletionAlreadyRetired(FALSE, 0x10, 0xFFFFFFF0), "wrapped next fence");
+}
+
 START_TEST(DxgkGpuFaultPolicy)
 {
     PVOID Context = (PVOID)(ULONG_PTR)0x1111;
     PVOID Device = (PVOID)(ULONG_PTR)0x2222;
     SOFTGPU_FAULT_RETIREMENT Retirement;
 
+    TestCompletionAlreadyRetired();
     ok(VidSchPolicyDependentNodes(0, 0, 4) == 0, "no dependents\n");
     ok(VidSchPolicyDependentNodes(0x1, 0, 4) == 0, "the reset node is not its own dependent\n");
     ok(VidSchPolicyDependentNodes(0x7, 1, 4) == 0x5, "dependents without the reset node\n");
@@ -70,6 +84,19 @@ START_TEST(DxgkGpuFaultPolicy)
     ok_bool_false(
         VidSchPolicyIgnoreEngineInterrupt(0, 6),
         "an idle engine's interrupts are processed");
+
+    ok_bool_true(VidSchPolicyResetAbortedFence(5, 4, 6), "a fence after the last completed one is aborted");
+    ok_bool_true(VidSchPolicyResetAbortedFence(6, 4, 6), "the last aborted fence itself is aborted");
+    ok_bool_false(VidSchPolicyResetAbortedFence(4, 4, 6), "the last completed fence is not aborted");
+    ok_bool_false(VidSchPolicyResetAbortedFence(7, 4, 6), "a fence after the last aborted one survives the reset");
+    ok_bool_false(VidSchPolicyResetAbortedFence(4, 4, 4), "nothing is aborted when the hardware queue was empty");
+    ok_bool_true(VidSchPolicyResetAbortedFence(1, 0xFFFFFFFEu, 2), "the aborted range crosses the 32-bit wrap");
+
+    ok_bool_true(VidSchPolicyResetHoldsMiniport(TRUE, Device, Context), "a recovery on another thread holds the miniport");
+    ok_bool_true(VidSchPolicyResetHoldsMiniport(TRUE, NULL, Context), "a recovery still draining calls holds the miniport");
+    ok_bool_false(VidSchPolicyResetHoldsMiniport(TRUE, Context, Context), "the recovering thread itself is not held off");
+    ok_bool_false(VidSchPolicyResetHoldsMiniport(FALSE, Device, Context), "an exclusive owner outside a recovery holds nothing");
+    ok_bool_false(VidSchPolicyResetHoldsMiniport(FALSE, NULL, Context), "nothing holds the miniport outside a recovery");
 
     ok_bool_true(
         VidSchPolicyResubmissionAllowed(0, 0, 1),

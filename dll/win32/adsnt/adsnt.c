@@ -16,12 +16,15 @@
 #include <adserr.h>
 #include <lm.h>
 #include <sddl.h>
+#include <strsafe.h>
 #include <wine/debug.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(adsnt);
 
 /* The WinNT Namespace Object class Windows 11 registers for the WinNT provider */
 static const CLSID CLSID_WinNTNamespaceObject = {0x250e91a0, 0x0367, 0x11cf, {0xab, 0xc4, 0x02, 0x60, 0x8c, 0x9e, 0x75, 0x53}};
+/* The WinNT Provider Object class Windows 11 registers under the WinNT ProgID */
+static const CLSID CLSID_WinNTProviderObject = {0x8b20cd60, 0x0f29, 0x11cf, {0xab, 0xc4, 0x02, 0x60, 0x8c, 0x9e, 0x75, 0x53}};
 static const GUID LIBID_ActiveDsTypeLibrary = {0x97d25db0, 0x0363, 0x11cf, {0xab, 0xc4, 0x02, 0x60, 0x8c, 0x9e, 0x75, 0x53}};
 
 static const WCHAR WinNTPrefix[] = L"WinNT://";
@@ -36,6 +39,7 @@ typedef enum
 typedef struct
 {
     IADsGroup IADsGroup_iface;
+    IADsContainer IADsContainer_iface;
     LONG ref;
     OBJECT_TYPE type;
     WCHAR name[UNLEN + 1];
@@ -47,6 +51,12 @@ typedef struct
     IADsOpenDSObject IADsOpenDSObject_iface;
     LONG ref;
 } NAMESPACE;
+
+typedef struct
+{
+    IParseDisplayName IParseDisplayName_iface;
+    LONG ref;
+} PROVIDER;
 
 static HRESULT get_type_info(REFIID iid, ITypeInfo **info)
 {
@@ -87,14 +97,26 @@ static HRESULT parse_path(PCWSTR path, WCHAR *container, WCHAR *name, WCHAR *cls
 
     rest = path + ARRAYSIZE(WinNTPrefix) - 1;
     slash = wcschr(rest, '/');
-    len = slash ? (SIZE_T)(slash - rest) : wcslen(rest);
+    comma = slash ? NULL : wcschr(rest, ',');
+    len = slash ? (SIZE_T)(slash - rest) : comma ? (SIZE_T)(comma - rest) : wcslen(rest);
     if (!len || len > MAX_COMPUTERNAME_LENGTH)
         return E_ADS_BAD_PATHNAME;
     memcpy(container, rest, len * sizeof(WCHAR));
     container[len] = 0;
 
     if (!slash)
+    {
+        if (comma)
+        {
+            if (wcslen(comma + 1) >= cls_size)
+                return E_ADS_BAD_PATHNAME;
+            lstrcpyW(cls, comma + 1);
+        }
+        /* TODO: a domain or another computer */
+        if (!is_local_container(container))
+            return HRESULT_FROM_WIN32(ERROR_BAD_NETPATH);
         return S_OK;
+    }
 
     last = wcsrchr(slash, '/') + 1;
     comma = wcschr(last, ',');
@@ -170,9 +192,15 @@ static HRESULT WINAPI object_QueryInterface(IADsGroup *iface, REFIID riid, void 
         IADsGroup_AddRef(iface);
         return S_OK;
     }
+    if (object->type == ObjectComputer && IsEqualGUID(riid, &IID_IADsContainer))
+    {
+        *obj = &object->IADsContainer_iface;
+        IADsGroup_AddRef(iface);
+        return S_OK;
+    }
 
-    /* TODO: IADsUser, IADsContainer and the computer's interfaces */
-    TRACE("unsupported interface %s\n", debugstr_guid(riid));
+    /* TODO: IADsUser, IADsComputer, IADsComputerOperations and IADsPropertyList */
+    FIXME("unsupported interface %s\n", debugstr_guid(riid));
     return E_NOINTERFACE;
 }
 
@@ -454,6 +482,180 @@ static const IADsGroupVtbl ObjectVtbl =
     group_Remove
 };
 
+static HRESULT open_object(PCWSTR path, IDispatch **disp);
+
+static inline ADS_OBJECT *impl_from_IADsContainer(IADsContainer *iface)
+{
+    return CONTAINING_RECORD(iface, ADS_OBJECT, IADsContainer_iface);
+}
+
+static HRESULT WINAPI container_QueryInterface(IADsContainer *iface, REFIID riid, void **obj)
+{
+    return IADsGroup_QueryInterface(&impl_from_IADsContainer(iface)->IADsGroup_iface, riid, obj);
+}
+
+static ULONG WINAPI container_AddRef(IADsContainer *iface)
+{
+    return IADsGroup_AddRef(&impl_from_IADsContainer(iface)->IADsGroup_iface);
+}
+
+static ULONG WINAPI container_Release(IADsContainer *iface)
+{
+    return IADsGroup_Release(&impl_from_IADsContainer(iface)->IADsGroup_iface);
+}
+
+static HRESULT WINAPI container_GetTypeInfoCount(IADsContainer *iface, UINT *count)
+{
+    *count = 1;
+    return S_OK;
+}
+
+static HRESULT WINAPI container_GetTypeInfo(IADsContainer *iface, UINT index, LCID lcid, ITypeInfo **info)
+{
+    if (index)
+        return DISP_E_BADINDEX;
+    return get_type_info(&IID_IADsContainer, info);
+}
+
+static HRESULT WINAPI container_GetIDsOfNames(IADsContainer *iface, REFIID riid, LPOLESTR *names, UINT count,
+                                              LCID lcid, DISPID *ids)
+{
+    ITypeInfo *info;
+    HRESULT hr;
+
+    hr = container_GetTypeInfo(iface, 0, lcid, &info);
+    if (FAILED(hr))
+        return hr;
+    hr = ITypeInfo_GetIDsOfNames(info, names, count, ids);
+    ITypeInfo_Release(info);
+    return hr;
+}
+
+static HRESULT WINAPI container_Invoke(IADsContainer *iface, DISPID id, REFIID riid, LCID lcid, WORD flags,
+                                       DISPPARAMS *params, VARIANT *result, EXCEPINFO *excep, UINT *arg)
+{
+    ITypeInfo *info;
+    HRESULT hr;
+
+    hr = container_GetTypeInfo(iface, 0, lcid, &info);
+    if (FAILED(hr))
+        return hr;
+    hr = ITypeInfo_Invoke(info, iface, id, flags, params, result, excep, arg);
+    ITypeInfo_Release(info);
+    return hr;
+}
+
+static HRESULT WINAPI container_get_Count(IADsContainer *iface, LONG *count)
+{
+    /* TODO: enumerate the computer's users and groups */
+    FIXME("%p\n", count);
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_get__NewEnum(IADsContainer *iface, IUnknown **enumerator)
+{
+    /* TODO: enumerate the computer's users and groups */
+    FIXME("%p\n", enumerator);
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_get_Filter(IADsContainer *iface, VARIANT *filter)
+{
+    /* TODO: the class filter used by enumeration */
+    FIXME("%p\n", filter);
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_put_Filter(IADsContainer *iface, VARIANT filter)
+{
+    /* TODO: the class filter used by enumeration */
+    FIXME("%s\n", debugstr_variant(&filter));
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_get_Hints(IADsContainer *iface, VARIANT *hints)
+{
+    FIXME("%p\n", hints);
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_put_Hints(IADsContainer *iface, VARIANT hints)
+{
+    FIXME("%s\n", debugstr_variant(&hints));
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_GetObject(IADsContainer *iface, BSTR cls, BSTR relative, IDispatch **disp)
+{
+    ADS_OBJECT *object = impl_from_IADsContainer(iface);
+    WCHAR path[ARRAYSIZE(WinNTPrefix) + MAX_COMPUTERNAME_LENGTH + UNLEN + 64];
+    HRESULT hr;
+
+    TRACE("%s %s %p\n", debugstr_w(cls), debugstr_w(relative), disp);
+
+    if (!disp)
+        return E_POINTER;
+    *disp = NULL;
+    if (!relative || !relative[0])
+        return E_ADS_BAD_PATHNAME;
+    if (cls && cls[0])
+        hr = StringCchPrintfW(path, ARRAYSIZE(path), L"%s%s/%s,%s", WinNTPrefix, object->name, relative, cls);
+    else
+        hr = StringCchPrintfW(path, ARRAYSIZE(path), L"%s%s/%s", WinNTPrefix, object->name, relative);
+    if (FAILED(hr))
+        return E_ADS_BAD_PATHNAME;
+    return open_object(path, disp);
+}
+
+static HRESULT WINAPI container_Create(IADsContainer *iface, BSTR cls, BSTR relative, IDispatch **disp)
+{
+    /* TODO: create a local user or group */
+    FIXME("%s %s %p\n", debugstr_w(cls), debugstr_w(relative), disp);
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_Delete(IADsContainer *iface, BSTR cls, BSTR relative)
+{
+    /* TODO: delete a local user or group */
+    FIXME("%s %s\n", debugstr_w(cls), debugstr_w(relative));
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_CopyHere(IADsContainer *iface, BSTR source, BSTR name, IDispatch **disp)
+{
+    FIXME("%s %s %p\n", debugstr_w(source), debugstr_w(name), disp);
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI container_MoveHere(IADsContainer *iface, BSTR source, BSTR name, IDispatch **disp)
+{
+    /* TODO: rename a local user or group */
+    FIXME("%s %s %p\n", debugstr_w(source), debugstr_w(name), disp);
+    return E_NOTIMPL;
+}
+
+static const IADsContainerVtbl ContainerVtbl =
+{
+    container_QueryInterface,
+    container_AddRef,
+    container_Release,
+    container_GetTypeInfoCount,
+    container_GetTypeInfo,
+    container_GetIDsOfNames,
+    container_Invoke,
+    container_get_Count,
+    container_get__NewEnum,
+    container_get_Filter,
+    container_put_Filter,
+    container_get_Hints,
+    container_put_Hints,
+    container_GetObject,
+    container_Create,
+    container_Delete,
+    container_CopyHere,
+    container_MoveHere
+};
+
 static HRESULT find_account(PCWSTR name, PCWSTR cls, OBJECT_TYPE *type)
 {
     BOOL want_group = !lstrcmpiW(cls, L"group"), want_user = !lstrcmpiW(cls, L"user");
@@ -461,6 +663,7 @@ static HRESULT find_account(PCWSTR name, PCWSTR cls, OBJECT_TYPE *type)
     USER_INFO_0 *user = NULL;
     NET_API_STATUS status;
 
+    *type = ObjectGroup;
     /* TODO: services, printers and the other WinNT classes */
     if (cls[0] && !want_group && !want_user)
         return E_ADS_UNKNOWN_OBJECT;
@@ -516,6 +719,7 @@ static HRESULT open_object(PCWSTR path, IDispatch **disp)
     if (!object)
         return E_OUTOFMEMORY;
     object->IADsGroup_iface.lpVtbl = &ObjectVtbl;
+    object->IADsContainer_iface.lpVtbl = &ContainerVtbl;
     object->ref = 1;
     object->type = type;
     lstrcpyW(object->container, container);
@@ -542,6 +746,7 @@ static HRESULT WINAPI namespace_QueryInterface(IADsOpenDSObject *iface, REFIID r
     }
 
     /* TODO: IADs, IADsContainer and IParseDisplayName on the namespace */
+    FIXME("unsupported interface %s\n", debugstr_guid(riid));
     return E_NOINTERFACE;
 }
 
@@ -624,6 +829,71 @@ static const IADsOpenDSObjectVtbl NamespaceVtbl =
     namespace_OpenDSObject
 };
 
+static inline PROVIDER *impl_from_IParseDisplayName(IParseDisplayName *iface)
+{
+    return CONTAINING_RECORD(iface, PROVIDER, IParseDisplayName_iface);
+}
+
+static HRESULT WINAPI provider_QueryInterface(IParseDisplayName *iface, REFIID riid, void **obj)
+{
+    *obj = NULL;
+    if (IsEqualGUID(riid, &IID_IUnknown) || IsEqualGUID(riid, &IID_IParseDisplayName))
+    {
+        *obj = iface;
+        IParseDisplayName_AddRef(iface);
+        return S_OK;
+    }
+
+    /* TODO: IADs and IADsContainer on the provider object */
+    FIXME("unsupported interface %s\n", debugstr_guid(riid));
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI provider_AddRef(IParseDisplayName *iface)
+{
+    return InterlockedIncrement(&impl_from_IParseDisplayName(iface)->ref);
+}
+
+static ULONG WINAPI provider_Release(IParseDisplayName *iface)
+{
+    PROVIDER *provider = impl_from_IParseDisplayName(iface);
+    LONG ref = InterlockedDecrement(&provider->ref);
+
+    if (!ref)
+        HeapFree(GetProcessHeap(), 0, provider);
+    return ref;
+}
+
+static HRESULT WINAPI provider_ParseDisplayName(IParseDisplayName *iface, IBindCtx *ctx, LPOLESTR name, ULONG *eaten,
+                                                IMoniker **moniker)
+{
+    IDispatch *disp;
+    HRESULT hr;
+
+    TRACE("%p %s %p %p\n", ctx, debugstr_w(name), eaten, moniker);
+
+    if (!name || !eaten || !moniker)
+        return E_POINTER;
+    *eaten = 0;
+    *moniker = NULL;
+    hr = open_object(name, &disp);
+    if (FAILED(hr))
+        return hr;
+    hr = CreatePointerMoniker((IUnknown *)disp, moniker);
+    IDispatch_Release(disp);
+    if (SUCCEEDED(hr))
+        *eaten = lstrlenW(name);
+    return hr;
+}
+
+static const IParseDisplayNameVtbl ProviderVtbl =
+{
+    provider_QueryInterface,
+    provider_AddRef,
+    provider_Release,
+    provider_ParseDisplayName
+};
+
 static HRESULT WINAPI factory_QueryInterface(IClassFactory *iface, REFIID riid, void **obj)
 {
     *obj = NULL;
@@ -681,12 +951,45 @@ static const IClassFactoryVtbl FactoryVtbl =
 
 static IClassFactory NamespaceFactory = { &FactoryVtbl };
 
+static HRESULT WINAPI provider_factory_CreateInstance(IClassFactory *iface, IUnknown *outer, REFIID riid, void **obj)
+{
+    PROVIDER *provider;
+    HRESULT hr;
+
+    *obj = NULL;
+    if (outer)
+        return CLASS_E_NOAGGREGATION;
+
+    provider = HeapAlloc(GetProcessHeap(), 0, sizeof(*provider));
+    if (!provider)
+        return E_OUTOFMEMORY;
+    provider->IParseDisplayName_iface.lpVtbl = &ProviderVtbl;
+    provider->ref = 1;
+
+    hr = IParseDisplayName_QueryInterface(&provider->IParseDisplayName_iface, riid, obj);
+    IParseDisplayName_Release(&provider->IParseDisplayName_iface);
+    return hr;
+}
+
+static const IClassFactoryVtbl ProviderFactoryVtbl =
+{
+    factory_QueryInterface,
+    factory_AddRef,
+    factory_Release,
+    provider_factory_CreateInstance,
+    factory_LockServer
+};
+
+static IClassFactory ProviderFactory = { &ProviderFactoryVtbl };
+
 HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **obj)
 {
     TRACE("%s %s %p\n", debugstr_guid(clsid), debugstr_guid(riid), obj);
 
     if (IsEqualGUID(clsid, &CLSID_WinNTNamespaceObject))
         return IClassFactory_QueryInterface(&NamespaceFactory, riid, obj);
+    if (IsEqualGUID(clsid, &CLSID_WinNTProviderObject))
+        return IClassFactory_QueryInterface(&ProviderFactory, riid, obj);
 
     *obj = NULL;
     return CLASS_E_CLASSNOTAVAILABLE;

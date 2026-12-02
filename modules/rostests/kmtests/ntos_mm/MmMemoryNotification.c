@@ -44,18 +44,19 @@ QueryCondition(
     _In_ HANDLE Handle,
     _Out_ PLONG State)
 {
-    PKEVENT Event = NULL;
+    PKEVENT Event;
     NTSTATUS Status;
 
     *State = -1;
 
-    Status = ObReferenceObjectByHandle(Handle, EVENT_QUERY_STATE, *ExEventObjectType, KernelMode, (PVOID *)&Event, NULL);
+    Status = ObReferenceObjectByHandle(Handle, EVENT_QUERY_STATE, *ExEventObjectType, KernelMode,
+                                       (PVOID *)&Event, NULL);
     ok_eq_hex(Status, STATUS_SUCCESS);
     if (!NT_SUCCESS(Status))
         return FALSE;
 
     /* Every waiter has to see the condition, so it is a notification event */
-    ok_eq_int(Event->Header.Type, NotificationEvent);
+    ok_eq_int(Event->Header.Type, EventNotificationObject);
 
     *State = KeReadStateEvent(Event);
     ObDereferenceObject(Event);

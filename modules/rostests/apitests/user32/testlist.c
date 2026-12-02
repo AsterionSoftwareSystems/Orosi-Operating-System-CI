@@ -74,6 +74,7 @@ extern void func_GhostWindow(void);
 extern void func_GW_ENABLEDPOPUP(void);
 extern void func_HiddenChildWindowPos(void);
 extern void func_ImeWindow(void);
+extern void func_ImeWindowZOrder(void);
 extern void func_InitializeLpkHooks(void);
 extern void func_InjectTouchInput(void);
 extern void func_InputMessageSource(void);
@@ -132,6 +133,7 @@ extern void func_SetScrollRange(void);
 extern void func_SetWindowPlacement(void);
 extern void func_ShellHookShowActive(void);
 extern void func_SharedInputLanguage(void);
+extern void func_SetWindowPosOwnerTree(void);
 extern void func_SetWindowPosZOrder(void);
 extern void func_WindowDisplayAffinity(void);
 extern void func_WindowRegionFrame(void);
@@ -234,6 +236,7 @@ const struct test winetest_testlist[] =
     { "GW_ENABLEDPOPUP", func_GW_ENABLEDPOPUP },
     { "HiddenChildWindowPos", func_HiddenChildWindowPos },
     { "ImeWindow", func_ImeWindow },
+    { "ImeWindowZOrder", func_ImeWindowZOrder },
     { "InitializeLpkHooks", func_InitializeLpkHooks },
     { "InjectTouchInput", func_InjectTouchInput },
     { "InputMessageSource", func_InputMessageSource },
@@ -292,6 +295,7 @@ const struct test winetest_testlist[] =
     { "SetWindowPlacement", func_SetWindowPlacement },
     { "ShellHookShowActive", func_ShellHookShowActive },
     { "SharedInputLanguage", func_SharedInputLanguage },
+    { "SetWindowPosOwnerTree", func_SetWindowPosOwnerTree },
     { "SetWindowPosZOrder", func_SetWindowPosZOrder },
     { "WindowDisplayAffinity", func_WindowDisplayAffinity },
     { "WindowRegionFrame", func_WindowRegionFrame },

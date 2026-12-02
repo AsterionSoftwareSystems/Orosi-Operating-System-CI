@@ -25,6 +25,7 @@ list(APPEND SOURCE
     Control_RunDLLW.cpp
     DragDrop.cpp
     ExtractIconEx.cpp
+    FileTypeName.cpp
     FindExecutable.cpp
     FontsFolderExtension.cpp
     GetDisplayNameOf.cpp
@@ -48,6 +49,7 @@ list(APPEND SOURCE
     SHGetFolderPathToken.cpp
     RealShellExecuteEx.cpp
     RecentDocs.cpp
+    RunFileDlg.cpp
     RegItemDisplayName.cpp
     RegItemParse.cpp
     RegenerateUserEnvironment.cpp

@@ -3271,6 +3271,8 @@ DxgkGpuVaCreateProcess(
         DXGK_CB_FULL(Adapter, DxgkDdiCreateProcess) != NULL)
     {
         DXGKARG_CREATEPROCESS CreateArgs;
+        BOOLEAN SystemProcess;
+        BOOLEAN GdiProcess;
 
         if (DXGK_CB_FULL(Adapter, DxgkDdiDestroyProcess) == NULL)
             return STATUS_NOT_SUPPORTED;
@@ -3278,8 +3280,13 @@ DxgkGpuVaCreateProcess(
         RtlZeroMemory(&CreateArgs, sizeof(CreateArgs));
         CreateArgs.hDxgkProcess = (HANDLE)Process;
         CreateArgs.Flags.Value  = 0;
-        CreateArgs.Flags.SystemProcess =
-            PsIsSystemProcess(Process->Process) ? 1 : 0;
+        /* CDD renders from the System process here; Windows runs it in the GDI process */
+        DxgkGpuVaCoreProcessKind(Process->PagingProcess,
+                                 PsIsSystemProcess(Process->Process),
+                                 &SystemProcess,
+                                 &GdiProcess);
+        CreateArgs.Flags.SystemProcess = SystemProcess ? 1 : 0;
+        CreateArgs.Flags.GdiProcess = GdiProcess ? 1 : 0;
         CreateArgs.NumPasid     = 0;
         CreateArgs.pPasid       = NULL;
 
@@ -3414,6 +3421,28 @@ GpuVaAddressSpaceEnd(
     return GPUVA_DEFAULT_SPACE_SIZE;
 }
 
+static D3DGPU_VIRTUAL_ADDRESS
+GpuVaFindUserRegion(
+    _In_ PDXGKRNL_PROCESS       Process,
+    _In_ D3DGPU_VIRTUAL_ADDRESS MinAddress,
+    _In_ D3DGPU_VIRTUAL_ADDRESS MaxAddress,
+    _In_ ULONGLONG              Size,
+    _In_ ULONGLONG              Alignment)
+{
+    D3DGPU_VIRTUAL_ADDRESS Address;
+    ULONGLONG Floor;
+
+    if (DxgkGpuVaCoreUnboundedFloor(MinAddress, MaxAddress, GPUVA_START_ADDRESS, GpuVaAddressSpaceEnd(Process), &Floor))
+    {
+        ASSERT(Floor > MinAddress);
+        ASSERT(Floor < MaxAddress);
+        Address = GpuVaFindFreeRegion(Process, Floor, MaxAddress, Size, Alignment);
+        if (Address != 0)
+            return Address;
+    }
+    return GpuVaFindFreeRegion(Process, MinAddress, MaxAddress, Size, Alignment);
+}
+
 NTSTATUS
 DxgkGpuVaPlanReserve(_In_ PDXGKRNL_PROCESS Process, _In_ D3DGPU_VIRTUAL_ADDRESS BaseAddress, _In_ D3DGPU_VIRTUAL_ADDRESS MinAddress, _In_ D3DGPU_VIRTUAL_ADDRESS MaxAddress, _In_ ULONGLONG SizeInBytes, _In_ D3DDDIGPUVIRTUALADDRESS_RESERVATION_TYPE ReservationType, _Out_ D3DGPU_VIRTUAL_ADDRESS *OutAddress)
 {
@@ -3472,7 +3501,7 @@ DxgkGpuVaPlanReserve(_In_ PDXGKRNL_PROCESS Process, _In_ D3DGPU_VIRTUAL_ADDRESS 
     }
     else
     {
-        ActualAddress = GpuVaFindFreeRegion(Process, MinAddress, MaxAddress, SizeInBytes, GPUVA_RESERVATION_ALIGNMENT);
+        ActualAddress = GpuVaFindUserRegion(Process, MinAddress, MaxAddress, SizeInBytes, GPUVA_RESERVATION_ALIGNMENT);
         if (ActualAddress == 0)
         {
             ExReleaseFastMutex(&Process->GpuVaLock);
@@ -3583,7 +3612,7 @@ DxgkGpuVaPlanMap(_In_ PDXGKRNL_ADAPTER Adapter, _In_ PDXGKRNL_PROCESS Process, _
             ExReleaseFastMutex(&Process->GpuVaLock);
             return STATUS_QUOTA_EXCEEDED;
         }
-        ActualAddress = GpuVaFindFreeRegion(Process, MinAddress, MaxAddress, SizeInBytes, GPUVA_RESERVATION_ALIGNMENT);
+        ActualAddress = GpuVaFindUserRegion(Process, MinAddress, MaxAddress, SizeInBytes, GPUVA_RESERVATION_ALIGNMENT);
         if (ActualAddress == 0)
         {
             ExReleaseFastMutex(&Process->GpuVaLock);
@@ -3689,7 +3718,7 @@ DxgkGpuVaReserve(
     else
     {
         /* Find a free region. */
-        ActualAddress = GpuVaFindFreeRegion(Process, MinAddress, MaxAddress, SizeInBytes, GPUVA_RESERVATION_ALIGNMENT);
+        ActualAddress = GpuVaFindUserRegion(Process, MinAddress, MaxAddress, SizeInBytes, GPUVA_RESERVATION_ALIGNMENT);
         if (ActualAddress == 0)
         {
             ExReleaseFastMutex(&Process->GpuVaLock);
@@ -4739,7 +4768,7 @@ DxgkGpuVaMap(
     }
     else
     {
-        ActualAddress = GpuVaFindFreeRegion(Process, MinAddress, MaxAddress, SizeInBytes, GPUVA_RESERVATION_ALIGNMENT);
+        ActualAddress = GpuVaFindUserRegion(Process, MinAddress, MaxAddress, SizeInBytes, GPUVA_RESERVATION_ALIGNMENT);
         if (ActualAddress == 0)
         {
             ExReleaseFastMutex(&Process->GpuVaLock);
@@ -5050,8 +5079,6 @@ DxgkGpuVaUnmapFencePage(
     return DxgkGpuVaFlushPageTableUpdates(Process);
 }
 
-#define GPUVA_ORPHAN_GRACE (10ULL * 1000 * 1000)
-
 static VOID
 GpuVaReleaseMapReservations(
     _Inout_ PDXGKRNL_PROCESS Process,
@@ -5075,8 +5102,9 @@ GpuVaReleaseMapReservations(
 
             if (Range->ReservationBase != Base || Range->ReservationSize != Size || Range->MapAllocated != First->MapAllocated)
                 break;
-            if (Range->GpuVirtualAddress != Cursor || Range->State == GpuVaStateMapped || Range->Protection.SystemUseOnly
-                || Range->OrphanOwner == NULL || (Range->OrphanOwner != Owner && Now - Range->OrphanTime < GPUVA_ORPHAN_GRACE))
+            if (Range->GpuVirtualAddress != Cursor ||
+                !DxgkGpuVaCoreOrphanReleasable(Range->MapAllocated, Range->State == GpuVaStateMapped, (BOOLEAN)Range->Protection.SystemUseOnly,
+                                               Range->OrphanOwner, Owner, Now - Range->OrphanTime))
                 Releasable = FALSE;
             Cursor = Range->GpuVirtualAddress + Range->SizeInBytes;
             End = End->Flink;
@@ -5107,6 +5135,7 @@ DxgkGpuVaInvalidateAllocation(
     _In_ PDXGKVMM_ALLOCATION LogicalAllocation)
 {
     BOOLEAN ReleaseMapRanges = FALSE;
+    PVOID OrphanOwner;
     PLIST_ENTRY Entry;
 
     PAGED_CODE();
@@ -5114,6 +5143,8 @@ DxgkGpuVaInvalidateAllocation(
     if (Adapter == NULL || Process == NULL || Process->Adapter != Adapter || LogicalAllocation == NULL)
         return;
 
+    OrphanOwner = DxgkGpuVaCoreOrphanOwner(LogicalAllocation, LogicalAllocation->ContextAllocation,
+                                           LogicalAllocation->Device, Process);
     ExAcquireFastMutex(&Process->GpuVaLock);
     for (Entry = Process->GpuVaRangeList.Flink; Entry != &Process->GpuVaRangeList; Entry = Entry->Flink)
     {
@@ -5126,7 +5157,7 @@ DxgkGpuVaInvalidateAllocation(
         ReleaseMapRanges |= Range->MapAllocated;
         if (Range->MapAllocated)
         {
-            Range->OrphanOwner = LogicalAllocation->Device != NULL ? (PVOID)LogicalAllocation->Device : (PVOID)Process;
+            Range->OrphanOwner = OrphanOwner;
             Range->OrphanTime = KeQueryInterruptTime();
         }
         Range->State = GpuVaStateReserved;
@@ -5139,7 +5170,7 @@ DxgkGpuVaInvalidateAllocation(
         Range->DriverProtection = 0;
     }
     if (ReleaseMapRanges)
-        GpuVaReleaseMapReservations(Process, NULL);
+        GpuVaReleaseMapReservations(Process, OrphanOwner == (PVOID)LogicalAllocation ? OrphanOwner : NULL);
     KeMemoryBarrier();
     ExReleaseFastMutex(&Process->GpuVaLock);
 }

@@ -8,6 +8,7 @@ list(APPEND SOURCE
     AppendAfterWrite.c
     ClearDirtyAfterCheck.c
     NamedStreams.c
+    ConcurrentIo.c
     testlist.c)
 
 add_executable(ntfs_apitest ${SOURCE})

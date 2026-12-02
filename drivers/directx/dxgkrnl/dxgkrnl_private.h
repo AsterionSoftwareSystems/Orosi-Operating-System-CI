@@ -84,6 +84,7 @@
 #include "node_stats_core.h"
 #include "postdisplay_core.h"
 #include "vsync_power_core.h"
+#include "vidsch_policy_core.h"
 
 /* ---- WDDM DDI interface version selection ------------------------------ */
 /*
@@ -565,6 +566,13 @@ extern TDR_CONFIG g_TdrConfig;
 BOOLEAN DxgkpBootLogHoldsDisplay(VOID);
 BOOLEAN DxgkpScreenLogRequested(VOID);
 
+NTSTATUS
+DxgkDetachBootScreen(
+    _In_ PHYSICAL_ADDRESS ApertureBase,
+    _In_ ULONG AperturePageSize,
+    _In_ ULONG FirstPage,
+    _In_ ULONG PageCount);
+
 /* Direct counters include every committed tracked submission.  The public
  * virtgpu escape path also precharges queued PREPARED work against these
  * initial admission limits; other producers are not quota-gated yet. */
@@ -796,6 +804,9 @@ struct _DXGKRNL_ADAPTER
     volatile LONG               BasicDisplayUiSuppressed;
     BOOLEAN                     IsBasicDisplayFallback;
     volatile LONG               MiniportStartFailed;
+    BOOLEAN                     StartDeferred;
+    PCM_RESOURCE_LIST           DeferredResources;
+    PCM_RESOURCE_LIST           DeferredTranslatedResources;
 
     /* Serializes concurrent PnP and boot-display handover stop requests. */
     KEVENT                      AdapterStopCompletedEvent;
@@ -955,6 +966,7 @@ struct _DXGKRNL_ADAPTER
     BOOLEAN                     SupportMultiPlaneOverlay;
     UINT                        MaxOverlayPlanes;
     BOOLEAN                     IndependentVidPnVSyncControl;
+    BOOLEAN                     SupportContextlessPresent;
     BOOLEAN                     DisplayableSupport;
     ULONG                       DriverCapsWddmVersion;
     BOOLEAN                     SurpriseRemovalHandled;
@@ -1209,9 +1221,11 @@ struct _DXGKRNL_ADAPTER
     struct _DXGKP_DISPLAY_MODE_CACHE *DisplayModeCache;
     ULONG                       DisplayModeGeneration;
     DECLSPEC_ALIGN(8) volatile LONG64 HotPlugGeneration;
+    LONG64                      HotPlugRebuiltGeneration;
     volatile LONG               HotPlugWorkActive;
     WORK_QUEUE_ITEM             HotPlugWorkItem;
     volatile LONG               ConnectorChangePending;
+    BOOLEAN                     HotPlugDetectEnabled;
 
     /*
      * Link re-training after SetTimingsFromVidPn reports
@@ -2070,6 +2084,8 @@ struct _DXGKRNL_PROCESS
     /* Referenced owning process object and immutable adapter identity. */
     PEPROCESS                   Process;
     PDXGKRNL_ADAPTER            Adapter;
+    /* The adapter's paging process: same EPROCESS as the System record, own GPU VA space. */
+    BOOLEAN                     PagingProcess;
 
     /*
      * Shared adapter-handle/device ownership and serialized KMD process DDI
@@ -2354,6 +2370,9 @@ typedef struct _DXGKRNL_SYNC_OBJECT
  */
 extern KSPIN_LOCK   DxgkAdapterGlobalListLock;
 extern LIST_ENTRY   DxgkAdapterGlobalListHead;
+
+VOID
+DxgkStartDeferredAdapters(VOID);
 
 /*
  * GDxgControlDeviceObject
@@ -2721,6 +2740,18 @@ DxgkAcquireKmdCallForDispatch(
 VOID
 DxgkReleaseKmdCall(
     _In_ PDXGKRNL_ADAPTER Adapter);
+
+FORCEINLINE
+BOOLEAN
+DxgkResetHoldsMiniport(
+    _In_ PDXGKRNL_ADAPTER Adapter)
+{
+    PVOID Owner = InterlockedCompareExchangePointer((PVOID volatile *)&Adapter->KmdExclusiveOwnerThread, NULL, NULL);
+
+    return VidSchPolicyResetHoldsMiniport(InterlockedCompareExchange(&Adapter->TdrWorkQueued, 0, 0) != 0,
+                                          Owner,
+                                          (PVOID)PsGetCurrentThread());
+}
 
 VOID
 DxgkBeginKmdExclusive(
@@ -3345,6 +3376,11 @@ DxgkAcquireProcessRecord(
     _Out_ PDXGKRNL_PROCESS *OutProcessRecord);
 
 NTSTATUS
+DxgkAcquirePagingProcessRecord(
+    _In_ PDXGKRNL_ADAPTER Adapter,
+    _Out_ PDXGKRNL_PROCESS *OutProcessRecord);
+
+NTSTATUS
 DxgkCreateCddDevice(
     _Inout_ D3DKMT_CREATEDEVICE *CreateDevice);
 
@@ -3801,6 +3837,10 @@ DxgkVidPnRebuildForHotPlug(
 
 NTSTATUS
 DxgkVidPnQueueHotPlugRebuild(
+    _In_ PDXGKRNL_ADAPTER Adapter);
+
+NTSTATUS
+DxgkVidPnQueueConnectionChangeDrain(
     _In_ PDXGKRNL_ADAPTER Adapter);
 
 VOID

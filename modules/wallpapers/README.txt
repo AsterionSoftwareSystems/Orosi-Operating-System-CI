@@ -28,6 +28,7 @@ clearance status, and required provenance record.
 | Layered Glass.png       | Unrecorded   | Unrecorded      | Owner supplied          |
 | Persian Windows.png     | Unrecorded   | Unrecorded      | Owner supplied          |
 | BlueHorizon.png         | Unrecorded   | Unrecorded      | Unrecorded              |
+| Fog Ridge.jpg           | Pexels       | raulling        | pexels.com              |
 |-------------------------|--------------|-----------------|-------------------------|
 
 * The exact content type and account tier are not recorded. These images must
@@ -53,5 +54,10 @@ updating HKCU Control Panel\Desktop\Wallpaper in boot/bootdata/hivedef.inf.
 That value is not overwritten when it already exists, so an upgrade keeps the
 wallpaper set in the default user hive. BlueHorizon.png, the previous
 default, stays installed and selectable.
+"Fog Ridge.jpg" is the Pexels photo of fog drifting across a conifer ridge by
+the contributor "raulling", free to use under the Pexels License. It was
+resampled from 7000 x 4667 to 1920 x 1280 using the same JPEG settings as the
+other wallpapers. Its size is 324,085 bytes, down from 4,742,546 bytes. Its
+provenance record is in LICENSE.txt.
 
 The wallpapers are included in every built image.

@@ -26,6 +26,7 @@ extern void func_CShellLink(void);
 extern void func_CUserNotification(void);
 extern void func_DragDrop(void);
 extern void func_ExtractIconEx(void);
+extern void func_FileTypeName(void);
 extern void func_FindExecutable(void);
 extern void func_FontsFolderExtension(void);
 extern void func_GetDisplayNameOf(void);
@@ -98,6 +99,7 @@ extern void func_Thumbnails(void);
 extern void func_ShellItemProperties(void);
 extern void func_SearchFolder(void);
 extern void func_RecentDocs(void);
+extern void func_RunFileDlg(void);
 extern void func_PreviewHandler(void);
 
 const struct test winetest_testlist[] =
@@ -107,6 +109,7 @@ const struct test winetest_testlist[] =
     { "ShellItemProperties", func_ShellItemProperties },
     { "SearchFolder", func_SearchFolder },
     { "RecentDocs", func_RecentDocs },
+    { "RunFileDlg", func_RunFileDlg },
     { "PreviewHandler", func_PreviewHandler },
     { "WindowPropertyStore", func_WindowPropertyStore },
     { "StartMenuPin", func_StartMenuPin },
@@ -133,6 +136,7 @@ const struct test winetest_testlist[] =
     //{ "CUserNotification", func_CUserNotification }, // Test is broken on Win 2003
     { "DragDrop", func_DragDrop },
     { "ExtractIconEx", func_ExtractIconEx },
+    { "FileTypeName", func_FileTypeName },
     { "FindExecutable", func_FindExecutable },
     { "FontsFolderExtension", func_FontsFolderExtension },
     { "GetDisplayNameOf", func_GetDisplayNameOf },

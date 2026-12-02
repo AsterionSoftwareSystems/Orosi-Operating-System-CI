@@ -920,7 +920,7 @@ DxgkpReleasePresentEntry(
         return;
     if (Entry->RedirectedBltPresentAdmitted)
     {
-        DxgkQueueRedirectedBltPresent(Entry->RedirectedBltWork, &Entry->RedirectedBltPresent, FALSE, NULL, 0, NULL, NULL);
+        DxgkQueueRedirectedBltPresent(Entry->RedirectedBltWork, &Entry->RedirectedBltPresent, FALSE, NULL, 0, NULL, NULL, 0, 0);
         Entry->RedirectedBltWork = NULL;
         Entry->RedirectedBltPresentAdmitted = FALSE;
     }
@@ -1027,7 +1027,9 @@ DxgkpCompleteRedirectedBltPresent(
                                   DirtyRects,
                                   DirtyRectCount,
                                   Entry->Context,
-                                  Entry->GdiBltTexture);
+                                  Entry->GdiBltTexture,
+                                  Entry->SubmissionNodeOrdinal,
+                                  Entry->SubmissionFenceId);
     Entry->GdiBltTexture = NULL;
     Entry->RedirectedBltWork = NULL;
     Entry->RedirectedBltPresentAdmitted = FALSE;
@@ -2316,6 +2318,12 @@ DxgkpCaptureDesktop(
     Generation = DxgkVidPnGetCompositorGeneration(Adapter, SharedSurface.VidPnSourceId);
     if (Generation == 0)
         goto Cleanup;
+    if (SharedSurface.HeadlessDesktop)
+    {
+        ASSERT(!SharedSurface.VidPnCommitted);
+        Capture->Flags = DXGK_DESKTOP_CAPTURE_NEEDS_COMPOSITOR;
+        goto Cleanup;
+    }
     if (SharedSurface.PrimaryAllocation == NULL ||
         SharedSurface.PrimaryWidth < Capture->Width ||
         SharedSurface.PrimaryHeight < Capture->Height ||
@@ -2607,6 +2615,7 @@ DxgkReleaseCddGdiBltBindings(
 }
 
 /* Copies a window's GDI blt texture rects into its CDD redirection surface on the CDD context and publishes the copy. */
+/* FIXME: drivers that require the GDI device to own a STAGING_CPUVISIBLE surface refuse this copy into the device-less shared redirection surface */
 NTSTATUS
 DxgkExecuteCddGdiBitBlt(
     _In_ PDXGKRNL_GDI_BLT_TEXTURE Texture,
@@ -3795,7 +3804,43 @@ typedef struct _DXGKP_RENDERKM_BITBLT
     RECT SubRects[DXGK_PRESENT_CORE_MAX_SUBRECTS];
 } DXGKP_RENDERKM_BITBLT;
 
-/* A GDI copy-only bitblt through DxgkDdiRenderKm into this pass's DMA buffer; outputs fold back into PresentArgs. */
+static NTSTATUS
+DxgkpRenderGdiBitBlt(
+    _In_ PDXGKRNL_ADAPTER Adapter,
+    _In_ HANDLE MiniportContext,
+    _In_ const DXGKP_RENDERKM_BITBLT *Buffer,
+    _In_reads_(DXGK_PRESENT_MAX_INDEX + 1) DXGK_ALLOCATIONLIST *Allocations,
+    _Inout_ DXGKARG_PRESENT *PresentArgs)
+{
+    DXGKARG_RENDERGDI RenderGdi = { Buffer, Buffer->Command.CommandSize };
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(DXGK_CB_FULL(Adapter, DxgkDdiRenderGdi) != NULL);
+    ASSERT(Buffer->Command.CommandSize <= sizeof(*Buffer));
+    ASSERT(PresentArgs->DmaBufferGpuVirtualAddress != 0);
+    ASSERT(PresentArgs->pPatchLocationListOut == NULL || PresentArgs->PatchLocationListOutSize == 0);
+
+    RenderGdi.pDmaBuffer = PresentArgs->pDmaBuffer;
+    RenderGdi.DmaBufferGpuVirtualAddress = PresentArgs->DmaBufferGpuVirtualAddress;
+    RenderGdi.DmaSize = PresentArgs->DmaSize;
+    RenderGdi.pDmaBufferPrivateData = PresentArgs->pDmaBufferPrivateData;
+    RenderGdi.DmaBufferPrivateDataSize = PresentArgs->DmaBufferPrivateDataSize;
+    RenderGdi.pAllocationList = Allocations;
+    RenderGdi.AllocationListSize = DXGK_PRESENT_MAX_INDEX + 1;
+    RenderGdi.MultipassOffset = PresentArgs->MultipassOffset;
+
+    Status = DXGK_CB_FULL(Adapter, DxgkDdiRenderGdi)(MiniportContext, &RenderGdi);
+
+    PresentArgs->pDmaBuffer = RenderGdi.pDmaBuffer;
+    PresentArgs->pDmaBufferPrivateData = RenderGdi.pDmaBufferPrivateData;
+    PresentArgs->DmaBufferPrivateDataSize = RenderGdi.DmaBufferPrivateDataSize;
+    PresentArgs->MultipassOffset = RenderGdi.MultipassOffset;
+    return Status;
+}
+
+/* A GDI copy-only bitblt into this pass's DMA buffer, through DxgkDdiRenderGdi on a virtual-addressing context and
+ * DxgkDdiRenderKm otherwise; outputs fold back into PresentArgs. */
 static NTSTATUS
 DxgkpRenderKmBitBlt(
     _In_ PDXGKRNL_ADAPTER Adapter,
@@ -3809,12 +3854,16 @@ DxgkpRenderKmBitBlt(
     DXGK_ALLOCATIONLIST RenderAllocations[DXGK_PRESENT_MAX_INDEX + 1];
     DXGKP_RENDERKM_BITBLT Buffer;
     DXGKARG_RENDER Render;
+    DXGK_PRESENT_GDI_COMMAND_DDI Ddi;
     UINT SubRectCount = PresentArgs->SubRectCnt;
     UINT Index;
     NTSTATUS Status;
 
     PAGED_CODE();
-    if (DXGK_CB_FULL(Adapter, DxgkDdiRenderKm) == NULL)
+    Ddi = DxgkPresentCoreGdiCommandDdi(VirtualPresent,
+                                       DXGK_CB_FULL(Adapter, DxgkDdiRenderKm) != NULL,
+                                       DXGK_CB_FULL(Adapter, DxgkDdiRenderGdi) != NULL);
+    if (Ddi == DxgkPresentGdiCommandDdiNone)
         return STATUS_NOT_SUPPORTED;
     if (SubRectCount == 0 || SubRectCount > RTL_NUMBER_OF(Buffer.SubRects) || PresentArgs->pDstSubRects == NULL)
         return STATUS_INVALID_PARAMETER;
@@ -3844,6 +3893,10 @@ DxgkpRenderKmBitBlt(
     Buffer.Command.Command.BitBlt.SrcPitch = Entry->GdiSourcePitch;
     Buffer.Command.Command.BitBlt.DstPitch = Entry->GdiDestinationPitch;
     RtlCopyMemory(Buffer.SubRects, PresentArgs->pDstSubRects, SubRectCount * sizeof(RECT));
+
+    if (Ddi == DxgkPresentGdiCommandDdiRenderGdi)
+        return DxgkpRenderGdiBitBlt(Adapter, MiniportContext, &Buffer, RenderAllocations, PresentArgs);
+    ASSERT(Ddi == DxgkPresentGdiCommandDdiRenderKm);
 
     RtlZeroMemory(&Render, sizeof(Render));
     Render.pCommand = &Buffer;
@@ -4072,15 +4125,6 @@ DxgkpExecuteFullPresentMeasured(
     Status = DxgkpWaitForPresentWrites(Entry, FALSE);
     if (!NT_SUCCESS(Status))
         goto PresentCleanup;
-    if (Entry->SharedSurface.HeadlessDesktop &&
-        Entry->CompositorGeneration != 0 && Entry->DestinationIsSharedPrimary)
-    {
-        /* The detached desktop is also read by CDD's capture context. Drain
-         * the previous copy/read before this context overwrites that primary. */
-        Status = DxgkVidMmWaitForTrackedSubmissions(Entry->DestinationAllocation, FALSE);
-        if (!NT_SUCCESS(Status))
-            goto PresentCleanup;
-    }
     /*
      * A miniport that implements DxgkDdiPresent copies on the GPU; only a
      * display-only miniport, which has no present DDI at all, needs the port
@@ -5627,9 +5671,16 @@ DxgkpBuildMmioFlip(
     {
         return STATUS_NOT_SUPPORTED;
     }
-    PresentContext = Entry->Context != NULL ? Entry->Context->hMiniportContext : Entry->Device->hMiniportDevice;
-    if (PresentContext == NULL || (Entry->Context == NULL && Adapter->SchedulingCaps.MultiEngineAware))
-        return STATUS_INVALID_HANDLE;
+    if (DxgkPresentCoreContextless(Adapter->SupportContextlessPresent, FALSE))
+    {
+        PresentContext = NULL;
+    }
+    else
+    {
+        PresentContext = Entry->Context != NULL ? Entry->Context->hMiniportContext : Entry->Device->hMiniportDevice;
+        if (PresentContext == NULL || (Entry->Context == NULL && Adapter->SchedulingCaps.MultiEngineAware))
+            return STATUS_INVALID_HANDLE;
+    }
 
     Status = DxgkVidPnAcquireScanoutLease(Adapter, Entry->Device, Entry->VidPnSourceId,
                  Entry->Window, Entry->CompositorGeneration, &ScanoutLease);
@@ -5694,6 +5745,7 @@ DxgkpBuildMmioFlip(
         Status = STATUS_DEVICE_REMOVED;
         goto Cleanup;
     }
+    ASSERT(PresentContext != NULL || Adapter->SupportContextlessPresent);
     Status = DXGK_CB_FULL(Adapter, DxgkDdiPresent)(PresentContext, &PresentArgs);
     if (NT_SUCCESS(Status) && PresentArgs.pDmaBuffer != NULL)
         Status = STATUS_INVALID_DEVICE_STATE;
@@ -6252,43 +6304,15 @@ DxgkpPrepareDetachedDesktopPresent(
     _In_ PDXGKRNL_ADAPTER Adapter,
     _Inout_ PDXGKRNL_PRESENT_ENTRY Entry)
 {
-    NTSTATUS Status;
-    BOOLEAN Program;
+    UNREFERENCED_PARAMETER(Adapter);
 
     if (Entry->Type != DxgkPresentTypeFlip ||
         !Entry->SharedSurface.HeadlessDesktop)
         return STATUS_SUCCESS;
 
-    /* There is no CRTC/vblank on a detached desktop. A registered compositor
-     * still publishes real pixels for screen reads: copy its finished buffer
-     * into the desktop primary using normal GPU DMA instead of admitting an
-     * MMIO flip which can never scan out. Keep this conversion at admission,
-     * before later commands can enter the submitting context's stream. */
-    if (Entry->CompositorGeneration == 0)
-        return STATUS_GRAPHICS_PRESENT_OCCLUDED;
-    if (!Entry->SharedSurface.RundownHeld ||
-        Entry->SharedSurface.PrimaryHandle == NULL ||
-        Entry->hDestination != 0 || Entry->DestinationAllocation != NULL)
-        return STATUS_INVALID_PARAMETER;
-    Status = DxgkVidPnAcquireScanoutLease(Adapter, Entry->Device,
-                 Entry->VidPnSourceId, Entry->Window,
-                 Entry->CompositorGeneration, &Program);
-    if (Program)
-        DxgkVidPnReleaseScanoutLease();
-    if (!NT_SUCCESS(Status))
-        return Status;
-    if (Program)
-        return STATUS_INVALID_DEVICE_STATE;
-    Status = DxgkVidMmReferenceAllocation(Entry->SharedSurface.PrimaryHandle,
-                 Adapter, NULL, &Entry->DestinationAllocation);
-    if (!NT_SUCCESS(Status))
-        return Status;
-    Entry->hDestination = (D3DKMT_HANDLE)(ULONG_PTR)Entry->SharedSurface.PrimaryHandle;
-    Entry->DestinationIsSharedPrimary = TRUE;
-    Entry->Type = DxgkPresentTypeBlt;
-    Entry->FlipInterval = D3DDDI_FLIPINTERVAL_IMMEDIATE;
-    Entry->SourceGpuOnly = TRUE;
-    return STATUS_SUCCESS;
+    /* A detached desktop has no VidPN path: no flip scans out and its shared primary is outside the miniport contract. */
+    ASSERT(!Entry->SharedSurface.VidPnCommitted);
+    return STATUS_GRAPHICS_PRESENT_OCCLUDED;
 }
 
 static NTSTATUS

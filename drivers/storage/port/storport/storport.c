@@ -357,6 +357,10 @@ PortMiniportTimerDpc(
     TimerRoutine = NULL;
 
     OldIrql = PortAcquireTimerLock(DeviceExtension);
+
+    ASSERT(OldIrql == DISPATCH_LEVEL);
+    ASSERT(KeGetCurrentIrql() == max((KIRQL)DISPATCH_LEVEL, (KIRQL)DeviceExtension->InterruptIrql));
+
     if (DeviceExtension->MiniportTimerArmed)
     {
         DeviceExtension->MiniportTimerArmed = FALSE;
@@ -545,6 +549,8 @@ PortRequestCompletionDpc(
     UNREFERENCED_PARAMETER(SystemArgument1);
     UNREFERENCED_PARAMETER(SystemArgument2);
 
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
+
     while ((Entry = ExInterlockedRemoveHeadList(&DeviceExtension->CompletionListHead,
                                                 &DeviceExtension->CompletionLock)) != NULL)
     {
@@ -580,6 +586,9 @@ PortMiniportTimerRequestDpc(
      * request fields synchronized at that IRQL, but apply each request from
      * this DPC after dropping the lock.
      */
+
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
+
     for (;;)
     {
         OldIrql = PortAcquireTimerLock(DeviceExtension);
@@ -1652,6 +1661,8 @@ PortMiniportTimerExDpc(
     UNREFERENCED_PARAMETER(Dpc);
     UNREFERENCED_PARAMETER(SystemArgument1);
     UNREFERENCED_PARAMETER(SystemArgument2);
+
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
 
     if (MiniportTimer && MiniportTimer->Callback)
         MiniportTimer->Callback(MiniportTimer->HwDeviceExtension, MiniportTimer->CallbackContext);
@@ -2828,7 +2839,7 @@ StorPortGetDeviceBase(
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 STORPORT_API
 PVOID
@@ -2839,9 +2850,16 @@ StorPortGetLogicalUnit(
     _In_ UCHAR TargetId,
     _In_ UCHAR Lun)
 {
-    DPRINT1("StorPortGetLogicalUnit()\n");
-    UNIMPLEMENTED;
-    return NULL;
+    PMINIPORT_DEVICE_EXTENSION MiniportExtension;
+
+    DPRINT("StorPortGetLogicalUnit(%p %u %u %u)\n", HwDeviceExtension, PathId, TargetId, Lun);
+
+    if (HwDeviceExtension == NULL)
+        return NULL;
+    MiniportExtension = CONTAINING_RECORD(HwDeviceExtension, MINIPORT_DEVICE_EXTENSION, HwDeviceExtension);
+    ASSERT(MiniportExtension->Miniport != NULL);
+    ASSERT(MiniportExtension->Miniport->DeviceExtension != NULL);
+    return PortFindLuExtension(MiniportExtension->Miniport->DeviceExtension, PathId, TargetId, Lun);
 }
 
 

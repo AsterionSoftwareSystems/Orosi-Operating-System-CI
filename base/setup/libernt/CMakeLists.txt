@@ -13,6 +13,7 @@ list(APPEND SOURCE
     alongside.c
     diskinfo.c
     diskpage.c
+    filesec.c
     frame.c
     langpage.c
     filesec.c

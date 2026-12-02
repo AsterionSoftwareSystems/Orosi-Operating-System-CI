@@ -1314,6 +1314,20 @@ IoAllocateErrorLogEntry(
   _In_ PVOID IoObject,
   _In_ UCHAR EntrySize);
 
+#if (NTDDI_VERSION >= NTDDI_WINTHRESHOLD)
+#define DEVICE_WITH_IRP_EXTENSION ((PDEVICE_OBJECT) -1)
+
+_Must_inspect_result_
+_IRQL_requires_max_(DISPATCH_LEVEL)
+NTKERNELAPI
+PIRP
+NTAPI
+IoAllocateIrpEx(
+  _In_ PDEVICE_OBJECT DeviceObject,
+  _In_ CCHAR StackSize,
+  _In_ BOOLEAN ChargeQuota);
+#endif
+
 _Must_inspect_result_
 _IRQL_requires_max_(DISPATCH_LEVEL)
 NTKERNELAPI
@@ -1841,6 +1855,18 @@ IoGetDriverDirectory(
   _In_ DRIVER_DIRECTORY_TYPE DirectoryType,
   _In_ ULONG Flags,
   _Out_ PHANDLE DriverDirectoryHandle);
+
+_IRQL_requires_max_(PASSIVE_LEVEL)
+_Must_inspect_result_
+NTKERNELAPI
+NTSTATUS
+NTAPI
+IoGetDeviceDirectory(
+  _In_ PDEVICE_OBJECT PhysicalDeviceObject,
+  _In_ DEVICE_DIRECTORY_TYPE DirectoryType,
+  _In_ ULONG Flags,
+  _In_ PVOID Reserved,
+  _Out_ PHANDLE DeviceDirectoryHandle);
 #endif
 
 #if (NTDDI_VERSION >= NTDDI_WIN8)

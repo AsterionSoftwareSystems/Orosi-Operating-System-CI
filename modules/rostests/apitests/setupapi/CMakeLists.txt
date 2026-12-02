@@ -8,7 +8,9 @@ list(APPEND SOURCE
     AcpiDeviceCapabilities.c
     ClassInstallParams.c
     devclass.c
+    DeviceClassName.c
     DeviceDescription.c
+    DeviceExtension.c
     DriverFeatureScore.c
     DriverPackageSignerScore.c
     DevicePdoName.c
@@ -21,6 +23,11 @@ list(APPEND SOURCE
     LegacyDeviceParent.c
     NetInterfaceNames.c
     NewDeviceInstall.c
+    ParentIdPrefix.c
+    PciBridgeWindows.c
+    PciDebuggerDevice.c
+    PciDeviceIds.c
+    ProcessorDeviceIds.c
     SetupCommitFileQueue.c
     SetupDiClassProperty.c
     SetupDiInstallClassExA.c
@@ -29,6 +36,7 @@ list(APPEND SOURCE
     SetupInstallFile.c
     SetupInstallRegisterDlls.c
     SetupInstallServicesFromInfSectionEx.c
+    SoftwareComponent.c
     SysButtonDevices.c
     UsbHubInformation.c
     UsbInterfaceIds.c
@@ -37,4 +45,5 @@ list(APPEND SOURCE
 add_executable(setupapi_apitest ${SOURCE})
 set_module_type(setupapi_apitest win32cui)
 add_importlibs(setupapi_apitest advapi32 cfgmgr32 setupapi user32 ole32 wintrust crypt32 msvcrt kernel32)
+add_importlibs(setupapi_apitest advapi32 cfgmgr32 newdev setupapi user32 ole32 msvcrt kernel32)
 add_rostests_file(TARGET setupapi_apitest)

@@ -1040,6 +1040,26 @@ FormatClassText(
                      Clsid->Data4[4], Clsid->Data4[5], Clsid->Data4[6], Clsid->Data4[7]);
 }
 
+/* The class's registered icon is parsed by consent as SYSTEM; only pass it on when its file sits
+ * in an administrator-only location on a fixed drive, exactly as the server image must. */
+static
+BOOL
+IconReferenceIsAdminSafe(PCWSTR Reference)
+{
+    WCHAR Path[MAX_PATH], Root[4] = L"?:\\";
+    PWSTR Comma;
+
+    if (FAILED(StringCchCopyW(Path, _countof(Path), Reference)))
+        return FALSE;
+    Comma = wcsrchr(Path, L',');
+    if (Comma != NULL)
+        *Comma = UNICODE_NULL;
+    if (Path[0] == UNICODE_NULL || Path[1] != L':' || Path[2] != L'\\')
+        return FALSE;
+    Root[0] = Path[0];
+    return GetDriveTypeW(Root) == DRIVE_FIXED && TilIsAdminOnlyLocation(Path);
+}
+
 /* The Elevation: moniker of a limited caller. The class, its server and the name the prompt shows
  * come from HKLM; the server starts with the full token and its class goes to this caller, once.
  * Order: caller, policy, registration, the held file that runs, the COM approval list on that
@@ -1174,7 +1194,8 @@ RAiActivateElevatedClass(
             hwndOwner = pRequest->hwndOwner;
         }
         dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
-                             Class.DisplayName, Class.IconReference[0] ? Class.IconReference : NULL,
+                             Class.DisplayName,
+                             (Class.IconReference[0] && IconReferenceIsAdminSafe(Class.IconReference)) ? Class.IconReference : NULL,
                              hwndOwner, &Allowed);
         if (hSecureDesktop != NULL)
         {

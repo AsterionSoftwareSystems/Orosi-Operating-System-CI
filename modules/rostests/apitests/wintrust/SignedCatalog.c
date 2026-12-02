@@ -1137,9 +1137,9 @@ AddTimeStampToken(HCRYPTMSG Msg, PCCERT_CONTEXT TokenSigner, const FILETIME *Gen
     if (!TokenMsg)
         return FALSE;
     if (CryptMsgUpdate(TokenMsg, Info, InfoSize, TRUE) &&
-        CryptMsgGetParam(TokenMsg, CMSG_CONTENT_PARAM, 0, NULL, &TokenSize) &&
+        CryptMsgGetParam(TokenMsg, CMSG_ENCODED_MESSAGE, 0, NULL, &TokenSize) &&
         (Token = HeapAlloc(GetProcessHeap(), 0, TokenSize)) &&
-        CryptMsgGetParam(TokenMsg, CMSG_CONTENT_PARAM, 0, Token, &TokenSize))
+        CryptMsgGetParam(TokenMsg, CMSG_ENCODED_MESSAGE, 0, Token, &TokenSize))
     {
         TokenBlob.cbData = TokenSize;
         TokenBlob.pbData = Token;

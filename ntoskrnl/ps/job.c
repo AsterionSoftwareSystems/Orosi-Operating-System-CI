@@ -2407,8 +2407,12 @@ PspSetJobUIRestrictions(
     NTSTATUS Status = STATUS_SUCCESS;
     PEJOB ChainJob;
 
-    /* Reject restrictions we do not know about */
-    if (UIRestrictionsClass & ~JOB_OBJECT_UILIMIT_ALL)
+    /* The SDK defines IME (0x100) and INJECTION (0x200) on top of the classic
+       limits, with ALL at 0x3FF. IME is accepted. INJECTION is rejected on
+       purpose: win32k has no UI-injection enforcement for jobs, so storing it
+       would promise a protection that does not exist (documented divergence
+       from Win11, native-parity-02/job-query-classes). */
+    if (UIRestrictionsClass & ~(JOB_OBJECT_UILIMIT_ALL & ~JOB_OBJECT_UILIMIT_INJECTION))
     {
         return STATUS_INVALID_PARAMETER;
     }
@@ -2948,6 +2952,7 @@ NtQueryInformationJobObject(
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION ExtendedLimit;
     JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION BasicAndIo;
     JOBOBJECT_BASIC_UI_RESTRICTIONS UiRestrictions;
+    JOBOBJECT_END_OF_JOB_TIME_INFORMATION EndOfJobTime;
     ULONG RequiredLength, RequiredAlign, ReturnRequiredLength;
 
     PAGED_CODE();
@@ -3083,9 +3088,22 @@ NtQueryInformationJobObject(
         Status = STATUS_SUCCESS;
         break;
     }
-    case JobObjectSecurityLimitInformation:
     case JobObjectEndOfJobTimeInformation:
+    {
+        ExEnterCriticalRegionAndAcquireResourceShared(&Job->JobLock);
+        EndOfJobTime.EndOfJobTimeAction = Job->EndOfJobTimeAction;
+        ExReleaseResourceAndLeaveCriticalRegion(&Job->JobLock);
+
+        JobInfoBuffer = &EndOfJobTime;
+        Status = STATUS_SUCCESS;
+        break;
+    }
     case JobObjectAssociateCompletionPortInformation:
+        /* Win11: the completion port class is set-only; the query is rejected */
+        DPRINT1("Class %d not queryable\n", JobInformationClass);
+        Status = STATUS_INVALID_INFO_CLASS;
+        break;
+    case JobObjectSecurityLimitInformation:
     case JobObjectJobSetInformation:
         DPRINT1("Class %d not implemented\n", JobInformationClass);
         Status = STATUS_NOT_IMPLEMENTED;
@@ -3322,10 +3340,39 @@ NtSetInformationJobObject(
         Status = PspSetJobUIRestrictions(Job, UiRestrictions.UIRestrictionsClass);
         break;
     }
+    case JobObjectEndOfJobTimeInformation:
+    {
+        JOBOBJECT_END_OF_JOB_TIME_INFORMATION EndOfJobTime = {0};
+
+        _SEH2_TRY
+        {
+            EndOfJobTime = *(PJOBOBJECT_END_OF_JOB_TIME_INFORMATION)JobInformation;
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            Status = _SEH2_GetExceptionCode();
+            goto Exit;
+        }
+        _SEH2_END;
+
+        /* Win11 (measured): the action accepts the SDK values 0 (TERMINATE)
+           and 1 (POST) and rejects anything above POST */
+        ExAcquireResourceExclusiveLite(&Job->JobLock, TRUE);
+        if (EndOfJobTime.EndOfJobTimeAction > JOB_OBJECT_POST_AT_END_OF_JOB)
+        {
+            ExReleaseResourceLite(&Job->JobLock);
+            Status = STATUS_INVALID_PARAMETER;
+            break;
+        }
+        Job->EndOfJobTimeAction = EndOfJobTime.EndOfJobTimeAction;
+        ExReleaseResourceLite(&Job->JobLock);
+
+        Status = STATUS_SUCCESS;
+        break;
+    }
     case JobObjectBasicAccountingInformation:
     case JobObjectBasicAndIoAccountingInformation:
     case JobObjectBasicProcessIdList:
-    case JobObjectEndOfJobTimeInformation:
     case JobObjectJobSetInformation:
     case JobObjectSecurityLimitInformation:
         DPRINT1("Class %d not implemented\n", JobInformationClass);

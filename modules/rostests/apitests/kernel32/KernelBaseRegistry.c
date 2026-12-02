@@ -590,6 +590,24 @@ TestRegLoadMUIStringW(VOID)
         Size = sizeof(Raw);
         Error = RegGetValueW(hKey, NULL, L"LocalizedString", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, &Type, Raw, &Size);
         ok_long(Error, ERROR_INVALID_PARAMETER);
+
+        /* An AppID's DllSurrogate the same way: an empty value is a value, an expandable path stays raw */
+        RegSetValueExW(hKey, L"EmptySurrogate", 0, REG_SZ, (const BYTE *)L"", sizeof(WCHAR));
+        Size = sizeof(Raw);
+        Raw[0] = L'x';
+        Error = RegGetValueW(hKey, NULL, L"EmptySurrogate", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                             &Type, Raw, &Size);
+        ok_long(Error, ERROR_SUCCESS);
+        ok_long(Type, REG_SZ);
+        ok(Raw[0] == UNICODE_NULL, "got %S\n", Raw);
+        RegSetValueExW(hKey, L"ExpandSurrogate", 0, REG_EXPAND_SZ, (const BYTE *)L"%SystemRoot%\\s.exe",
+                       sizeof(L"%SystemRoot%\\s.exe"));
+        Size = sizeof(Raw);
+        Error = RegGetValueW(hKey, NULL, L"ExpandSurrogate", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                             &Type, Raw, &Size);
+        ok_long(Error, ERROR_SUCCESS);
+        ok_long(Type, REG_EXPAND_SZ);
+        ok(Error != ERROR_SUCCESS || !wcscmp(Raw, L"%SystemRoot%\\s.exe"), "got %S\n", Raw);
     }
 
     ZeroMemory(Buffer, sizeof(Buffer));

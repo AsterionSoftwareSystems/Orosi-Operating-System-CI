@@ -237,7 +237,7 @@ ReadPolicyDword(
 }
 
 /* ConsentPromptBehaviorAdmin as Windows reads it: 0 elevates without asking, 1 and 3 ask for
- * credentials, 2, 4 and 5 ask for consent; 1 and 2 always use the secure desktop. An unknown
+ * credentials, 2, 4 and 5 ask for consent; 2 always uses the secure desktop. An unknown
  * value asks for consent. */
 APPINFO_ADMIN_PROMPT
 AppInfoAdminPrompt(
@@ -246,7 +246,7 @@ AppInfoAdminPrompt(
     DWORD Policy = ReadPolicyDword(L"ConsentPromptBehaviorAdmin", 5);
 
     if (ForceSecureDesktop != NULL)
-        *ForceSecureDesktop = (Policy == 1 || Policy == 2);
+        *ForceSecureDesktop = (Policy == 2);
     switch (Policy)
     {
         case 0:
@@ -1278,7 +1278,7 @@ RAiLaunchAdminProcess(
 
         /* The policy is the broker's to read; both prompts go to the secure desktop when it says
          * so, and a secure desktop that cannot be held refuses the request (no quieter prompt
-         * instead). An absent value means on, as on Windows. Policies 1 and 2 force the secure
+         * instead). An absent value means on, as on Windows. Policy 2 forces the secure
          * desktop whatever PromptOnSecureDesktop says, as Win11 does. */
         ConsentDesktop = Desktop;
         if (ForceSecureDesktop || ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)

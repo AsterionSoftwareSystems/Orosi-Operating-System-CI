@@ -28,7 +28,6 @@ list(APPEND SOURCE
     client/except.c
     client/fiber.c
     client/handle.c
-    client/heapmem.c
     client/job.c
     client/loader.c
     client/mui.c

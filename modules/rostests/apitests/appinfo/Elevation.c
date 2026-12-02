@@ -2070,6 +2070,22 @@ TestRegistration(void)
         ok(Found, "%ls is not required\n", Privileges[i]);
     }
 
+    /* The group hosts Appinfo alone, so the hosting process is Appinfo's own */
+    {
+        static const WCHAR Expected[] = L"Appinfo\0";
+        HKEY hGroups;
+        DWORD Type = 0, Size = sizeof(Buffer);
+
+        ZeroMemory(Buffer, sizeof(Buffer));
+        ok(RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\svchost", 0, KEY_QUERY_VALUE, &hGroups) == ERROR_SUCCESS,
+           "Cannot open the svchost group list: %lu\n", GetLastError());
+        ok(RegQueryValueExW(hGroups, L"appinfo", NULL, &Type, Buffer, &Size) == ERROR_SUCCESS, "No appinfo group: %lu\n", GetLastError());
+        ok(Type == REG_MULTI_SZ, "appinfo group type %lu\n", Type);
+        ok(Size == sizeof(Expected) && !memcmp(Buffer, Expected, sizeof(Expected)), "appinfo group is %s, expected Appinfo alone\n",
+           wine_dbgstr_w((PCWSTR)Buffer));
+        RegCloseKey(hGroups);
+    }
+
     /* Started over RPC by its own interface, as Windows' Appinfo is by its interfaces */
     ZeroMemory(Buffer, sizeof(Buffer));
     ok(QueryServiceConfig2W(hService, SERVICE_CONFIG_TRIGGER_INFO, Buffer, sizeof(Buffer), &Needed),

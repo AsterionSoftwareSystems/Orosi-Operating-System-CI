@@ -12,6 +12,8 @@
 #include <appinfo_s.h>
 #include <wlsecdesk_c.h>
 #include <svcdesk.h>
+#include <winbase_undoc.h>
+#include <ndk/setypes.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(appinfo);
 
@@ -652,7 +654,8 @@ done:
 #define CONSENT_VERDICT_NOT_ADMIN   2
 #define CONSENT_VERDICT_REFUSED     3
 #define CONSENT_VERDICT_RESTRICTED  4
-#define CONSENT_MAX_TRIES           3
+#define CONSENT_VERDICT_LOCKED      5
+#define CONSENT_WRONG_DELAY_MS   1000
 
 typedef struct _CONSENT_CREDENTIAL_RECORD
 {
@@ -796,7 +799,7 @@ typedef struct _CRED_WORKER
 } CRED_WORKER, *PCRED_WORKER;
 
 /* One try per record consent sends: the broker runs LogonUser, zeroes the record, answers a
- * verdict, and stops on the first success or after three tries. */
+ * verdict, and stops on the first success or when consent closes the pipe (Cancel). */
 static
 DWORD
 WINAPI
@@ -806,7 +809,7 @@ CredWorker(
     PCRED_WORKER Worker = (PCRED_WORKER)Param;
     CONSENT_CREDENTIAL_RECORD Record;
     HANDLE hLogon, hUse;
-    DWORD Read = 0, Written = 0, Verdict, Tries = 0;
+    DWORD Read = 0, Written = 0, Verdict;
 
     for (;;)
     {
@@ -856,25 +859,28 @@ CredWorker(
         }
         else
         {
-            Verdict = (GetLastError() == ERROR_ACCOUNT_RESTRICTION) ?
-                      CONSENT_VERDICT_RESTRICTED : CONSENT_VERDICT_WRONG;
+            DWORD LogonError = GetLastError();
+            Verdict = (LogonError == ERROR_ACCOUNT_LOCKED_OUT) ? CONSENT_VERDICT_LOCKED :
+                      (LogonError == ERROR_ACCOUNT_RESTRICTION) ? CONSENT_VERDICT_RESTRICTED :
+                      CONSENT_VERDICT_WRONG;
         }
 
         SecureZeroMemory(&Record, sizeof(Record));
-        Tries++;
         /* record success before telling consent: the start depends on the broker's own
          * LogonUser, so a verdict write cut off at the deadline still leaves a correct answer */
         if (Verdict == CONSENT_VERDICT_OK)
             Worker->Allowed = TRUE;
-        else if (Tries >= CONSENT_MAX_TRIES)
-            Verdict = CONSENT_VERDICT_REFUSED;
+        else
+            /* With no give-up cap, throttle guessing; the 2-minute consent deadline still
+             * bounds the whole session, and account lockout applies to the logon as well */
+            Sleep(CONSENT_WRONG_DELAY_MS);
 
         if (!WriteFile(Worker->VerdictPipe, &Verdict, sizeof(Verdict), &Written, NULL) ||
             Written != sizeof(Verdict))
         {
             break;
         }
-        if (Verdict == CONSENT_VERDICT_OK || Verdict == CONSENT_VERDICT_REFUSED)
+        if (Verdict == CONSENT_VERDICT_OK)
             break;
     }
     SecureZeroMemory(&Record, sizeof(Record));
@@ -1153,6 +1159,86 @@ WatchProfileUnload(
     return TRUE;
 }
 
+/* Give an object the security the token carries by default (its user as owner, the token's
+ * default DACL), the way CreateProcessAsUserW does, instead of this SYSTEM service's own. */
+static
+VOID
+ApplyUserSecurity(_In_ HANDLE Object, _In_ HANDLE Token)
+{
+    BYTE OwnerBuf[256], GroupBuf[256];
+    PTOKEN_OWNER Owner = (PTOKEN_OWNER)OwnerBuf;
+    PTOKEN_PRIMARY_GROUP Group = (PTOKEN_PRIMARY_GROUP)GroupBuf;
+    PTOKEN_DEFAULT_DACL Dacl;
+    SECURITY_DESCRIPTOR Sd;
+    DWORD Len = 0;
+
+    GetTokenInformation(Token, TokenDefaultDacl, NULL, 0, &Len);
+    if (Len != 0 && (Dacl = (PTOKEN_DEFAULT_DACL)HeapAlloc(GetProcessHeap(), 0, Len)) != NULL)
+    {
+        /* Set the DACL on its own, so a refused owner cannot drop it with the same call */
+        if (GetTokenInformation(Token, TokenDefaultDacl, Dacl, Len, &Len) &&
+            InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION))
+        {
+            SetSecurityDescriptorDacl(&Sd, TRUE, Dacl->DefaultDacl, FALSE);
+            if (!SetKernelObjectSecurity(Object, DACL_SECURITY_INFORMATION, &Sd))
+                WARN("could not set the elevated object's DACL: %lu\n", GetLastError());
+        }
+        HeapFree(GetProcessHeap(), 0, Dacl);
+    }
+    if (GetTokenInformation(Token, TokenOwner, Owner, sizeof(OwnerBuf), &Len) &&
+        GetTokenInformation(Token, TokenPrimaryGroup, Group, sizeof(GroupBuf), &Len) &&
+        InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION))
+    {
+        SetSecurityDescriptorOwner(&Sd, Owner->Owner, FALSE);
+        SetSecurityDescriptorGroup(&Sd, Group->PrimaryGroup, FALSE);
+        if (!SetKernelObjectSecurity(Object, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION, &Sd))
+            WARN("could not set the elevated object's owner: %lu\n", GetLastError());
+    }
+}
+
+/* Launch a verified image handle as the elevated user: enable the primary-token privilege
+ * (as CreateProcessAsUserW would) around the direct call, then give the suspended process and
+ * thread the user's own default security before the caller resumes it. */
+static
+BOOL
+LaunchHeldImageAsUser(
+    _In_ HANDLE hImage,
+    _In_ HANDLE Token,
+    _In_ PCWSTR Path,
+    _In_ PWSTR CommandLine,
+    _In_ DWORD CreationFlags,
+    _In_opt_ LPVOID Environment,
+    _In_opt_ PCWSTR CurrentDirectory,
+    _In_ LPSTARTUPINFOW StartupInfo,
+    _Out_ LPPROCESS_INFORMATION ProcessInfo)
+{
+    BOOLEAN Impersonating = NT_SUCCESS(RtlImpersonateSelf(SecurityImpersonation));
+    BOOL Launched;
+    DWORD LastError;
+
+    if (Impersonating)
+    {
+        BOOLEAN OldState;
+        RtlAdjustPrivilege(SE_ASSIGNPRIMARYTOKEN_PRIVILEGE, TRUE, TRUE, &OldState);
+    }
+    Launched = BaseCreateProcessFromImageHandleW(hImage, Token, Path, CommandLine, NULL, NULL, FALSE,
+                                                 CreationFlags, Environment, CurrentDirectory,
+                                                 StartupInfo, ProcessInfo);
+    /* capture the failure before RevertToSelf, which would overwrite the last error */
+    LastError = Launched ? ERROR_SUCCESS : GetLastError();
+    if (Impersonating)
+        RevertToSelf();
+    if (!Launched)
+    {
+        SetLastError(LastError);
+        return FALSE;
+    }
+    /* The elevated process and thread belong to the user, not to this service */
+    ApplyUserSecurity(ProcessInfo->hProcess, Token);
+    ApplyUserSecurity(ProcessInfo->hThread, Token);
+    return TRUE;
+}
+
 /* The process is created suspended and started only if its image is the very file the broker
  * opened and consent verified: a parent directory swapped for a junction between the open and
  * the create would otherwise run a different binary under the verified prompt. */
@@ -1427,22 +1513,22 @@ RAiLaunchAdminProcess(
     StartupInfo.lpDesktop = (LPWSTR)Desktop;
     StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
     StartupInfo.wShowWindow = (WORD)pRequest->dwShowCmd;
-    if (!CreateProcessAsUserW(ProcessToken,
-                              FinalPath,
-                              CommandLine,
-                              NULL,
-                              NULL,
-                              FALSE,
-                              (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
-                                                                         : APPINFO_ALLOWED_CREATION_FLAGS)) |
-                                  CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
-                              Environment,
-                              CurrentDirectory,
-                              &StartupInfo,
-                              &ProcessInfo))
+    /* Launch the already-opened, verified file itself rather than re-opening FinalPath by
+     * name, which closes the gap between the check and the map. */
+    if (!LaunchHeldImageAsUser(hImage,
+                               ProcessToken,
+                               FinalPath,
+                               CommandLine,
+                               (pRequest->dwCreationFlags & (AutoApproved ? APPINFO_AUTO_APPROVED_CREATION_FLAGS
+                                                                          : APPINFO_ALLOWED_CREATION_FLAGS)) |
+                                   CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+                               Environment,
+                               CurrentDirectory,
+                               &StartupInfo,
+                               &ProcessInfo))
     {
         dwError = GetLastError();
-        WARN("CreateProcessAsUser(elevated) failed with Error %lu\n", dwError);
+        WARN("BaseCreateProcessFromImageHandleW(elevated) failed with Error %lu\n", dwError);
         goto done;
     }
 

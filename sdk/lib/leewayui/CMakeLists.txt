@@ -6,6 +6,10 @@ add_library(leewayui_static STATIC
     aureline_icons.cpp
     tabstrip.cpp
     print.cpp
+    gamestats.cpp
+    gamesave.cpp
+    gameanim.cpp
+    gameshell.cpp
 )
 
 target_include_directories(leewayui_static PUBLIC

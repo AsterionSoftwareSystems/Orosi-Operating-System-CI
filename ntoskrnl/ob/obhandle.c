@@ -1670,7 +1670,7 @@ ObpCreateUnnamedHandle(IN PVOID Object,
 
     /* Detach and fail */
     if (AttachedToProcess) KeUnstackDetachProcess(&ApcState);
-    Status = HandleTable->Rundown ? STATUS_PROCESS_IS_TERMINATING : STATUS_INSUFFICIENT_RESOURCES;
+    Status = ((PHANDLE_TABLE)HandleTable)->Rundown ? STATUS_PROCESS_IS_TERMINATING : STATUS_INSUFFICIENT_RESOURCES;
     ObpEndHandleCallbacks(&CallbackState, Status, 0);
     return Status;
 }
@@ -1939,7 +1939,7 @@ ObpCreateHandle(IN OB_OPEN_REASON OpenReason,
 
     /* Detach if necessary and fail */
     if (AttachedToProcess) KeUnstackDetachProcess(&ApcState);
-    Status = HandleTable->Rundown ? STATUS_PROCESS_IS_TERMINATING : STATUS_INSUFFICIENT_RESOURCES;
+    Status = ((PHANDLE_TABLE)HandleTable)->Rundown ? STATUS_PROCESS_IS_TERMINATING : STATUS_INSUFFICIENT_RESOURCES;
     ObpEndHandleCallbacks(&CallbackState, Status, 0);
     return Status;
 }

@@ -189,7 +189,8 @@ C_ASSERT(MAX_FAST_REFS + 1 == MEMORY_ALLOCATION_ALIGNMENT);
 /* HANDLE_TABLE.Rundown, as a bit of the Flags union for interlocked use */
 #define EXHANDLE_TABLE_RUNDOWN_FLAG      0x4
 /* Object value of an allocated entry whose object pointer is not published yet: non-zero and locked */
-#define EXHANDLE_TABLE_ENTRY_RESERVED    ((PVOID)(ULONG_PTR)2)
+#define EXHANDLE_TABLE_ENTRY_RESERVED_VALUE 2
+#define EXHANDLE_TABLE_ENTRY_RESERVED    ((PVOID)(ULONG_PTR)EXHANDLE_TABLE_ENTRY_RESERVED_VALUE)
 #define FREE_HANDLE_MASK                -1
 
 //

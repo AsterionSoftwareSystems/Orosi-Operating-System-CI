@@ -428,7 +428,6 @@ ExpFreeHandleTableEntry(IN PHANDLE_TABLE HandleTable,
 
     /* Sanity checks */
     ASSERT(HandleTableEntry->Object == NULL);
-    ASSERT(HandleTableEntry->Object != EXHANDLE_TABLE_ENTRY_RESERVED);
     ASSERT(HandleTableEntry == ExpLookupHandleTableEntry(HandleTable, Handle));
 
     /* A reused entry must never inherit per-handle state. */
@@ -823,7 +822,8 @@ ExpAllocateHandleTableEntry(IN PHANDLE_TABLE HandleTable,
                 if (Entry != NULL)
                 {
                     NextEntry = Entry->NextFreeHandleEntry;
-                    /* Rundown may have begun after the lock-free check; the lock orders us after the setter */
+                    /* Rundown may have begun after the lock-free check; the setter passes through this lock
+                       after raising the flag, so either we see it here or it finds our reserved entry */
                     if (HandleTable->Rundown)
                     {
                         Refused = TRUE;
@@ -971,15 +971,30 @@ ExpCreateHandle(IN PHANDLE_TABLE HandleTable,
 }
 
 /* The reserved value must read as a locked entry and strip to a NULL object header */
-C_ASSERT(((ULONG_PTR)EXHANDLE_TABLE_ENTRY_RESERVED & EXHANDLE_TABLE_ENTRY_LOCK_BIT) == 0);
-C_ASSERT(((ULONG_PTR)EXHANDLE_TABLE_ENTRY_RESERVED & ~OBJ_HANDLE_ATTRIBUTES) == 0);
+C_ASSERT((EXHANDLE_TABLE_ENTRY_RESERVED_VALUE & EXHANDLE_TABLE_ENTRY_LOCK_BIT) == 0);
+C_ASSERT((EXHANDLE_TABLE_ENTRY_RESERVED_VALUE & ~OBJ_HANDLE_ATTRIBUTES) == 0);
 
 VOID
 NTAPI
 ExSetHandleTableRundown(IN PHANDLE_TABLE HandleTable)
 {
+    ULONG i;
+
     /* Full fence: the allocator reads the flag lock-free before its free-list pop */
     InterlockedOr((volatile LONG *)&HandleTable->Flags, EXHANDLE_TABLE_RUNDOWN_FLAG);
+    ASSERT(HandleTable->Rundown);
+
+    /* Pass through every allocator lock: an allocation that held one has left its reserved
+       entry for the sweep to wait on, and one that comes later sees the flag and is refused */
+    KeEnterCriticalRegion();
+    for (i = 0; i < ExpFreeListCount; i++)
+    {
+        ExAcquirePushLockExclusive(&HandleTable->FreeLists[i].FreeListLock);
+        ExReleasePushLockExclusive(&HandleTable->FreeLists[i].FreeListLock);
+    }
+    ExAcquirePushLockExclusive(&HandleTable->HandleTableLock);
+    ExReleasePushLockExclusive(&HandleTable->HandleTableLock);
+    KeLeaveCriticalRegion();
 }
 
 HANDLE

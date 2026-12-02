@@ -89,6 +89,7 @@ extern void func_SHShouldShowWizards(void);
 extern void func_SHSimpleIDListFromPath(void);
 extern void func_SHRestricted(void);
 extern void func_SHSetUnreadMailCountW(void);
+extern void func_SHTestTokenPrivilegeW(void);
 extern void func_StrRStr(void);
 extern void func_StartMenuPin(void);
 
@@ -199,6 +200,7 @@ const struct test winetest_testlist[] =
     { "SHSimpleIDListFromPath", func_SHSimpleIDListFromPath },
     { "SHRestricted", func_SHRestricted },
     { "SHSetUnreadMailCountW", func_SHSetUnreadMailCountW },
+    { "SHTestTokenPrivilegeW", func_SHTestTokenPrivilegeW },
     { "StrRStr", func_StrRStr },
 
     { "Win81Ordinals", func_Win81Ordinals },

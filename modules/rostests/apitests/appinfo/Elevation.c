@@ -32,6 +32,32 @@
 #define ELEV_STANDARD_USER L"LntElevationStd"
 #define ELEV_AUTO_IMAGE    L"lntautoelev.exe"
 #define ELEV_AUTO_ENTRY    L"lnt-autoelev-test"
+#define ELEV_UIA_IMAGE     L"lntuiaccess.exe"
+#define ELEV_UIA_IMAGE2    L"lntuiaccess2.exe"
+#define ELEV_UIA_RA_IMAGE  L"lntuiaccessra.exe"
+#define ELEV_UIA_ENTRY     L"lnt-uiaccess-test"
+#define ELEV_UIA_SUB_ENTRY L"lnt-uiaccess-sub"
+#define ELEV_UIA_SUBDIR    L"LntUIA"
+
+/* The facts a uiAccess row reports: what the started process's token holds and how it ended */
+#define UIA_UIACCESS       0x001
+#define UIA_ELEVATED       0x002
+#define UIA_LIMITED        0x004
+#define UIA_IL_ABOVE_MEDIUM 0x008
+#define UIA_IL_MEDIUM      0x010
+#define UIA_PRIVS_CHANGED  0x020
+#define UIA_EXITED_ZERO    0x040
+#define UIA_GROUPS_CHANGED 0x080
+#define UIA_TOKEN_UNREADABLE 0x100
+#define UIA_WRITE_ALLOWED  0x200
+#define UIA_EXIT_CODE      0x1000
+#define UIA_GRANTED        (UIA_UIACCESS | UIA_LIMITED | UIA_IL_ABOVE_MEDIUM | UIA_EXITED_ZERO)
+#define UIA_GRANTED_STD    (UIA_UIACCESS | UIA_IL_ABOVE_MEDIUM | UIA_EXITED_ZERO)
+#define UIA_PLAIN          (UIA_LIMITED | UIA_IL_MEDIUM | UIA_EXITED_ZERO)
+#define UIA_THEFT_LABEL_HIGH 0x1
+#define UIA_THEFT_DUP_CLEAN  0x2
+#define UIA_THEFT_NO_CHILD   0x4
+#define UIA_THEFT_OK         (UIA_THEFT_LABEL_HIGH | UIA_THEFT_DUP_CLEAN | UIA_THEFT_NO_CHILD | UIA_EXITED_ZERO)
 
 void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
 {
@@ -369,6 +395,193 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
             ExitCode = ELEV_CHILD_UNEXPECTED;
         CloseHandle(hProcess);
         return ExitCode;
+    }
+
+    if (!strcmp(Mode, "uia") || !strcmp(Mode, "uiachild") || !strcmp(Mode, "uiacwd") || !strcmp(Mode, "uialowbox"))
+    {
+        BYTE Label[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+        BYTE OwnPriv[1024], NewPriv[1024], OwnGrp[4096], NewGrp[4096];
+        DWORD Size;
+
+        if (!strcmp(Mode, "uiacwd"))
+        {
+            WCHAR PlantDir[MAX_PATH], Path[4096];
+
+            Value = GetEnvironmentVariableW(L"LNT_UIA_PLANT", PlantDir, _countof(PlantDir));
+            if (Value == 0 || Value >= _countof(PlantDir))
+                return ELEV_CHILD_UNEXPECTED;
+            SetCurrentDirectoryW(PlantDir);
+            SetEnvironmentVariableW(L"LNT_ELEVATION_TEST", L"1");
+            if (GetEnvironmentVariableW(L"PATH", Path, _countof(Path)) < _countof(Path))
+            {
+                WCHAR NewPath[4608];
+
+                StringCchPrintfW(NewPath, _countof(NewPath), L"%ls\\LntUIAPath;%ls", PlantDir, Path);
+                SetEnvironmentVariableW(L"PATH", NewPath);
+            }
+        }
+        StringCchPrintfW(Cmd, _countof(Cmd), L"\"%ls\" %hs", Extra,
+                         !strcmp(Mode, "uiachild") ? "child" : !strcmp(Mode, "uialowbox") ? "lowbox" : "hold");
+        dwError = CallBroker(Cmd, NULL, &Response);
+        if (dwError != ERROR_SUCCESS)
+            return ELEV_CHILD_UNEXPECTED | dwError;
+        hProcess = (HANDLE)Response.hProcess;
+        if (hProcess == NULL)
+            return ELEV_CHILD_UNEXPECTED;
+        if (OpenProcessToken(hProcess, TOKEN_QUERY, &hToken))
+        {
+            HANDLE hOwn = NULL;
+
+            if (GetTokenDword(hToken, TokenUIAccess, &Value) && Value != 0)
+                Failures |= UIA_UIACCESS;
+            if (GetTokenDword(hToken, TokenElevation, &Value) && Value != 0)
+                Failures |= UIA_ELEVATED;
+            if (GetTokenDword(hToken, TokenElevationType, &Value) && Value == TokenElevationTypeLimited)
+                Failures |= UIA_LIMITED;
+            if (GetTokenInformation(hToken, TokenIntegrityLevel, Label, sizeof(Label), &Size))
+            {
+                PSID Sid = ((PTOKEN_MANDATORY_LABEL)Label)->Label.Sid;
+                DWORD Rid = *GetSidSubAuthority(Sid, *GetSidSubAuthorityCount(Sid) - 1);
+
+                Failures |= Rid > SECURITY_MANDATORY_MEDIUM_RID ? UIA_IL_ABOVE_MEDIUM : UIA_IL_MEDIUM;
+            }
+            if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hOwn))
+            {
+                if (GetTokenInformation(hOwn, TokenPrivileges, OwnPriv, sizeof(OwnPriv), &Size) &&
+                    GetTokenInformation(hToken, TokenPrivileges, NewPriv, sizeof(NewPriv), &Size) &&
+                    ((PTOKEN_PRIVILEGES)OwnPriv)->PrivilegeCount != ((PTOKEN_PRIVILEGES)NewPriv)->PrivilegeCount)
+                {
+                    Failures |= UIA_PRIVS_CHANGED;
+                }
+                if (GetTokenInformation(hOwn, TokenGroups, OwnGrp, sizeof(OwnGrp), &Size) &&
+                    GetTokenInformation(hToken, TokenGroups, NewGrp, sizeof(NewGrp), &Size) &&
+                    ((PTOKEN_GROUPS)OwnGrp)->GroupCount != ((PTOKEN_GROUPS)NewGrp)->GroupCount)
+                {
+                    Failures |= UIA_GROUPS_CHANGED;
+                }
+                CloseHandle(hOwn);
+            }
+            CloseHandle(hToken);
+        }
+        else
+        {
+            Failures |= UIA_TOKEN_UNREADABLE;
+        }
+        if (WriteProcessMemory(hProcess, (PVOID)0x10000, &Byte, 1, &Written) || GetLastError() != ERROR_ACCESS_DENIED)
+            Failures |= UIA_WRITE_ALLOWED;
+        if (WaitForSingleObject(hProcess, 30000) == WAIT_OBJECT_0 && GetExitCodeProcess(hProcess, &ExitCode))
+        {
+            if (ExitCode == 0)
+                Failures |= UIA_EXITED_ZERO;
+            else
+                Failures |= UIA_EXIT_CODE | ((ExitCode & 0xff) << 16);
+        }
+        CloseHandle(hProcess);
+        return Failures;
+    }
+
+    if (!strcmp(Mode, "uiacp"))
+    {
+        STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+        PROCESS_INFORMATION ProcessInfo;
+
+        StringCchPrintfW(Cmd, _countof(Cmd), L"\"%ls\" hold", Extra);
+        if (CreateProcessW(NULL, Cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &StartupInfo, &ProcessInfo))
+        {
+            TerminateProcess(ProcessInfo.hProcess, 0);
+            CloseHandle(ProcessInfo.hThread);
+            CloseHandle(ProcessInfo.hProcess);
+            return ELEV_CHILD_UNEXPECTED;
+        }
+        return GetLastError();
+    }
+
+    /* The grant must not be stealable: the granted token's object label is High, a duplicate
+     * made by this Medium caller carries no UIAccess, and no child started from it either */
+    if (!strcmp(Mode, "uiatheft"))
+    {
+        HANDLE hDup = NULL, hChildToken = NULL;
+        PSECURITY_DESCRIPTOR Descriptor;
+        PACL Sacl;
+        BOOL Present, Defaulted;
+        BYTE Sd[256];
+        DWORD Needed = 0, Value2 = 0;
+        STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+        PROCESS_INFORMATION ProcessInfo;
+
+        StringCchPrintfW(Cmd, _countof(Cmd), L"\"%ls\" hold", Extra);
+        dwError = CallBroker(Cmd, NULL, &Response);
+        if (dwError != ERROR_SUCCESS)
+            return ELEV_CHILD_UNEXPECTED | dwError;
+        hProcess = (HANDLE)Response.hProcess;
+        if (hProcess == NULL)
+            return ELEV_CHILD_UNEXPECTED;
+
+        if (OpenProcessToken(hProcess, TOKEN_QUERY, &hToken))
+        {
+            Descriptor = (PSECURITY_DESCRIPTOR)Sd;
+            if (GetKernelObjectSecurity(hToken, LABEL_SECURITY_INFORMATION, Sd, sizeof(Sd), &Needed) &&
+                GetSecurityDescriptorSacl(Descriptor, &Present, &Sacl, &Defaulted) && Present && Sacl != NULL &&
+                Sacl->AceCount > 0)
+            {
+                PSYSTEM_MANDATORY_LABEL_ACE Ace;
+
+                if (GetAce(Sacl, 0, (PVOID *)&Ace))
+                {
+                    PSID Sid = (PSID)&Ace->SidStart;
+                    DWORD Rid = *GetSidSubAuthority(Sid, *GetSidSubAuthorityCount(Sid) - 1);
+
+                    if (Rid == SECURITY_MANDATORY_HIGH_RID)
+                        Failures |= UIA_THEFT_LABEL_HIGH;
+                }
+            }
+            CloseHandle(hToken);
+            hToken = NULL;
+        }
+        if (OpenProcessToken(hProcess, TOKEN_DUPLICATE, &hToken))
+        {
+            if (!DuplicateTokenEx(hToken, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &hDup))
+            {
+                Failures |= UIA_THEFT_DUP_CLEAN | UIA_THEFT_NO_CHILD;
+            }
+            else
+            {
+                if (GetTokenDword(hDup, TokenUIAccess, &Value2) && Value2 == 0)
+                    Failures |= UIA_THEFT_DUP_CLEAN;
+                if (!CreateProcessWithTokenW(hDup, 0, NULL, Cmd, CREATE_NO_WINDOW, NULL, NULL,
+                                             &StartupInfo, &ProcessInfo))
+                {
+                    Failures |= UIA_THEFT_NO_CHILD;
+                }
+                else
+                {
+                    if (OpenProcessToken(ProcessInfo.hProcess, TOKEN_QUERY, &hChildToken))
+                    {
+                        Value2 = 1;
+                        if (GetTokenDword(hChildToken, TokenUIAccess, &Value2) && Value2 == 0)
+                            Failures |= UIA_THEFT_NO_CHILD;
+                        CloseHandle(hChildToken);
+                    }
+                    WaitForSingleObject(ProcessInfo.hProcess, 30000);
+                    CloseHandle(ProcessInfo.hThread);
+                    CloseHandle(ProcessInfo.hProcess);
+                }
+                CloseHandle(hDup);
+            }
+            CloseHandle(hToken);
+        }
+        else
+        {
+            Failures |= UIA_THEFT_DUP_CLEAN | UIA_THEFT_NO_CHILD;
+            trace("The granted token refuses TOKEN_DUPLICATE from this caller\n");
+        }
+        if (WaitForSingleObject(hProcess, 30000) == WAIT_OBJECT_0 && GetExitCodeProcess(hProcess, &ExitCode) &&
+            ExitCode == 0)
+        {
+            Failures |= UIA_EXITED_ZERO;
+        }
+        CloseHandle(hProcess);
+        return Failures;
     }
 
     /* shex: what the shell does for "runas", with the service possibly stopped */
@@ -1136,6 +1349,399 @@ CreateJunction(PCWSTR Link, PCWSTR Target)
     if (!Ret)
         RemoveDirectoryW(Link);
     return Ret;
+}
+
+static
+void
+TestStandardUserUiAccess(PCWSTR Listed)
+{
+    USER_INFO_1 User = { 0 };
+    HANDLE Token = NULL;
+    DWORD ExitCode;
+    BOOL Prompted;
+
+    NetUserDel(NULL, ELEV_STANDARD_USER);
+    User.usri1_name = ELEV_STANDARD_USER;
+    User.usri1_password = ELEV_TEST_PASSWORD;
+    User.usri1_priv = USER_PRIV_USER;
+    User.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
+    if (NetUserAdd(NULL, 1, (LPBYTE)&User, NULL) != NERR_Success)
+    {
+        skip("The standard-user uiAccess row needs a local user\n");
+        return;
+    }
+    if (!LogonUserW(ELEV_STANDARD_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT,
+                    &Token))
+    {
+        skip("Cannot log the standard user on: %lu\n", GetLastError());
+    }
+    else
+    {
+        ExitCode = RunAutoChild(Token, "uia", Listed, &Prompted);
+        ok(!Prompted && ExitCode == UIA_GRANTED_STD,
+           "Standard user, listed uiAccess image: prompted %d, facts 0x%lx; expected 0x%x (1 UIAccess, 8 IL above "
+           "medium, 40 exited 0 - the 0x2010 grant, Win11 measured)\n",
+           Prompted, ExitCode, (unsigned)UIA_GRANTED_STD);
+        CloseHandle(Token);
+    }
+    NetUserDel(NULL, ELEV_STANDARD_USER);
+}
+
+/* uiAccess (T15): a listed image in a secure path starts with no prompt on the caller's
+ * limited token plus TokenUIAccess and a stepped High label - never the full token, no added
+ * privilege or group. Every way of not being that image starts without the grant. A child of
+ * a granted process keeps nothing of the grant. The shell path answers CreateProcess with
+ * ERROR_ELEVATION_REQUIRED; an elevated caller starts the image directly. */
+static
+void
+TestUiAccess(HANDLE Lua)
+{
+    WCHAR Source[MAX_PATH], ProbeSrc[MAX_PATH], SystemDir[MAX_PATH], Listed[MAX_PATH], Second[MAX_PATH], RaImage[MAX_PATH];
+    WCHAR SubDir[MAX_PATH], SubImage[MAX_PATH], Control[2 * MAX_PATH];
+    PSECURITY_DESCRIPTOR Loose = NULL;
+    STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+    PROCESS_INFORMATION ProcessInfo;
+    DWORD Previous = 0, ExitCode = 0, Written, dwError, Value = 0;
+    BOOL HadValue = FALSE, PolicySet = FALSE, Prompted;
+    HANDLE hFile, hToken;
+    PWSTR Slash;
+    BYTE Byte = 0;
+    static const TIL_ENTRY UiEntry = { L"%SystemRoot%\\System32\\" ELEV_UIA_IMAGE, TIL_ROLE_UI_ACCESS,
+                                       TIL_ARGS_LISTED, L"hold\0child\0lowbox\0", NULL, NULL, NULL };
+    TIL_ENTRY SubEntry = { NULL, TIL_ROLE_UI_ACCESS, TIL_ARGS_LISTED, L"hold\0", NULL, NULL, NULL };
+
+    if (!GetModuleFileNameW(NULL, Source, _countof(Source)) || (Slash = wcsrchr(Source, L'\\')) == NULL ||
+        !GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
+    {
+        return;
+    }
+    StringCchPrintfW(Listed, _countof(Listed), L"%ls\\%ls", SystemDir, ELEV_UIA_IMAGE);
+    StringCchPrintfW(Second, _countof(Second), L"%ls\\%ls", SystemDir, ELEV_UIA_IMAGE2);
+    StringCchPrintfW(RaImage, _countof(RaImage), L"%ls\\%ls", SystemDir, ELEV_UIA_RA_IMAGE);
+    StringCchPrintfW(SubDir, _countof(SubDir), L"%ls\\%ls", SystemDir, ELEV_UIA_SUBDIR);
+    StringCchPrintfW(SubImage, _countof(SubImage), L"%ls\\%ls", SubDir, ELEV_UIA_IMAGE);
+
+    StringCchCopyW(Slash + 1, _countof(Source) - (Slash + 1 - Source), ELEV_UIA_IMAGE);
+    StringCchCopyW(ProbeSrc, _countof(ProbeSrc), Source);
+    if (!CopyFileW(ProbeSrc, Listed, FALSE))
+    {
+        skip("Cannot install the uiAccess probe from %ls: %lu\n", ProbeSrc, GetLastError());
+        return;
+    }
+    CopyFileW(ProbeSrc, Second, FALSE);
+    StringCchCopyW(Slash + 1, _countof(Source) - (Slash + 1 - Source), ELEV_UIA_RA_IMAGE);
+    CopyFileW(Source, RaImage, FALSE);
+
+    /* The test stands in for the servicing path, which is the only writer of the list */
+    dwError = TilWriteEntry(ELEV_UIA_ENTRY, &UiEntry);
+    ok(dwError == ERROR_SUCCESS, "Writing the uiAccess entry failed: %lu\n", dwError);
+    if (dwError != ERROR_SUCCESS)
+        goto Cleanup;
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 5, &Previous, &HadValue))
+    {
+        skip("Cannot set the consent policy\n");
+        goto Cleanup;
+    }
+    PolicySet = TRUE;
+
+    ExitCode = RunAutoChild(Lua, "uia", Listed, &Prompted);
+    ok(!Prompted && ExitCode == UIA_GRANTED,
+       "Listed image: prompted %d, facts 0x%lx; expected 0x%x (1 UIAccess, 2 elevated, 4 limited type, 8 IL above "
+       "medium, 10 IL medium, 20 privilege count changed, 40 exited 0, 80 group count changed, 100 token unreadable, "
+       "200 write allowed, 1000+ the probe's exit code)\n", Prompted, ExitCode, (unsigned)UIA_GRANTED);
+
+    /* A child the granted process starts keeps nothing of the grant */
+    ExitCode = RunAutoChild(Lua, "uiachild", Listed, &Prompted);
+    ok(!Prompted && ExitCode == UIA_GRANTED,
+       "Child of a granted process: prompted %d, facts 0x%lx; expected 0x%x (probe exit 1 grant inherited, "
+       "2 child IL above medium)\n", Prompted, ExitCode, (unsigned)UIA_GRANTED);
+
+    /* The grant cannot be stolen: the token's object label is High, a duplicate made from a
+     * Medium caller carries no UIAccess and no child started from it does either */
+    ExitCode = RunAutoChild(Lua, "uiatheft", Listed, &Prompted);
+    ok(!Prompted && ExitCode == UIA_THEFT_OK,
+       "Stealing the grant: prompted %d, facts 0x%lx; expected 0x%x (1 label High, 2 duplicate clean or "
+       "refused, 4 no UIAccess child, 40 probe exited 0)\n", Prompted, ExitCode, (unsigned)UIA_THEFT_OK);
+
+    /* An AppContainer made from the granted token is a sandbox: it never carries the grant */
+    ExitCode = RunAutoChild(Lua, "uialowbox", Listed, &Prompted);
+    ok(!Prompted && ExitCode == UIA_GRANTED,
+       "Lowbox from the granted token: prompted %d, facts 0x%lx; expected 0x%x (probe exit 1 lowbox kept "
+       "UIAccess, 4 not an AppContainer, 100 setup failed, 200 lowbox creation failed)\n",
+       Prompted, ExitCode, (unsigned)UIA_GRANTED);
+
+    /* Nothing the caller can write reaches the granted process: a DLL in the caller's current
+     * directory, a variable of the caller and a PATH entry of the caller all stay out */
+    {
+        WCHAR WinDir[MAX_PATH], PlantDir[MAX_PATH], Plant[MAX_PATH], PlantSource[MAX_PATH];
+        SECURITY_ATTRIBUTES Readable = { sizeof(Readable), NULL, FALSE };
+
+        if (GetWindowsDirectoryW(WinDir, _countof(WinDir)) &&
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                L"D:(A;OICI;GRGX;;;WD)(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)", SDDL_REVISION_1,
+                &Readable.lpSecurityDescriptor, NULL))
+        {
+            StringCchPrintfW(PlantDir, _countof(PlantDir), L"%ls\\Temp\\LntUIAPlant", WinDir);
+            StringCchPrintfW(Plant, _countof(Plant), L"%ls\\lntplant.dll", PlantDir);
+            StringCchPrintfW(PlantSource, _countof(PlantSource), L"%ls\\msimg32.dll", SystemDir);
+            if ((CreateDirectoryW(PlantDir, &Readable) || GetLastError() == ERROR_ALREADY_EXISTS) &&
+                CopyFileW(PlantSource, Plant, FALSE))
+            {
+                SetEnvironmentVariableW(L"LNT_UIA_PLANT", PlantDir);
+                ExitCode = RunAutoChild(Lua, "uiacwd", Listed, &Prompted);
+                ok(!Prompted && ExitCode == UIA_GRANTED,
+                   "Planted cwd/DLL/PATH: prompted %d, facts 0x%lx; expected 0x%x (probe exit 2 planted DLL "
+                   "loaded, 4 caller variable visible, 8 caller PATH entry visible)\n",
+                   Prompted, ExitCode, (unsigned)UIA_GRANTED);
+                SetEnvironmentVariableW(L"LNT_UIA_PLANT", NULL);
+                DeleteFileW(Plant);
+                RemoveDirectoryW(PlantDir);
+            }
+            else
+            {
+                skip("Cannot plant the DLL: %lu\n", GetLastError());
+            }
+            LocalFree(Readable.lpSecurityDescriptor);
+        }
+        else
+        {
+            skip("Cannot build the plant directory's descriptor\n");
+        }
+    }
+
+    /* The shell route: CreateProcess sends the limited caller to the broker */
+    {
+        HANDLE hChild = NULL;
+
+        if (StartChildAsync(Lua, "uiacp", NULL, Listed, &hChild))
+        {
+            WaitChild(hChild, 60000, &ExitCode);
+            ok(ExitCode == ERROR_ELEVATION_REQUIRED,
+               "CreateProcess from a limited caller: error %lu, expected ERROR_ELEVATION_REQUIRED\n", ExitCode);
+        }
+        else
+        {
+            ok(FALSE, "Starting the CreateProcess child failed: %lu\n", GetLastError());
+        }
+    }
+
+    /* An elevated caller starts the image directly, without the grant (Win11 measured) */
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+    {
+        if (GetTokenDword(hToken, TokenElevation, &Value) && Value != 0)
+        {
+            StringCchPrintfW(Control, _countof(Control), L"\"%ls\" hold", Listed);
+            if (CreateProcessW(NULL, Control, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &StartupInfo,
+                               &ProcessInfo))
+            {
+                ExitCode = 0xffffffff;
+                if (WaitForSingleObject(ProcessInfo.hProcess, 30000) == WAIT_OBJECT_0)
+                    GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
+                ok(ExitCode == 0, "Elevated caller, direct start: exit 0x%lx\n", ExitCode);
+                CloseHandle(ProcessInfo.hThread);
+                CloseHandle(ProcessInfo.hProcess);
+            }
+            else
+            {
+                ok(FALSE, "Elevated caller cannot start the probe: %lu\n", GetLastError());
+            }
+        }
+        else
+        {
+            skip("The runner is not elevated; the direct-start row needs an elevated runner\n");
+        }
+        CloseHandle(hToken);
+    }
+
+    /* An image that is not listed is untrusted: the broker refuses it, it never starts */
+    ExitCode = RunAutoChild(Lua, "uia", Second, &Prompted);
+    ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_CANCELLED),
+       "Unlisted image: prompted %d, facts 0x%lx; expected the trust refusal 0x%x\n",
+       Prompted, ExitCode, (unsigned)(ELEV_CHILD_UNEXPECTED | ERROR_CANCELLED));
+
+    /* One byte more: the listed path, but not the listed content, so untrusted and refused */
+    hFile = CreateFileW(Listed, FILE_APPEND_DATA, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (hFile != INVALID_HANDLE_VALUE && WriteFile(hFile, &Byte, 1, &Written, NULL))
+    {
+        CloseHandle(hFile);
+        ExitCode = RunAutoChild(Lua, "uia", Listed, &Prompted);
+        ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_CANCELLED),
+           "One byte changed: prompted %d, facts 0x%lx; expected the trust refusal 0x%x\n",
+           Prompted, ExitCode, (unsigned)(ELEV_CHILD_UNEXPECTED | ERROR_CANCELLED));
+    }
+    else
+    {
+        if (hFile != INVALID_HANDLE_VALUE)
+            CloseHandle(hFile);
+        skip("Cannot change the probe: %lu\n", GetLastError());
+    }
+    ok(CopyFileW(ProbeSrc, Listed, FALSE), "Restoring the probe failed: %lu\n", GetLastError());
+
+    /* A byte-identical copy outside the listed path is not the listed file: the hash alone
+     * never decides, so the copy is untrusted and refused, never granted */
+    ExitCode = RunAutoChild(Lua, "uia", ProbeSrc, &Prompted);
+    ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_CANCELLED),
+       "Byte-identical copy outside the listed path: prompted %d, facts 0x%lx; expected the trust refusal 0x%x\n",
+       Prompted, ExitCode, (unsigned)(ELEV_CHILD_UNEXPECTED | ERROR_CANCELLED));
+
+    /* A subdirectory of the system directory is a secure location too - until someone
+     * loosens its ACL, after which the grant is withheld and the writer refuses new entries */
+    if (CreateDirectoryW(SubDir, NULL) || GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        if (CopyFileW(Listed, SubImage, FALSE))
+        {
+            SubEntry.Path = SubImage;
+            dwError = TilWriteEntry(ELEV_UIA_SUB_ENTRY, &SubEntry);
+            ok(dwError == ERROR_SUCCESS, "Writing the subdirectory entry failed: %lu\n", dwError);
+            if (dwError == ERROR_SUCCESS)
+            {
+                ExitCode = RunAutoChild(Lua, "uia", SubImage, &Prompted);
+                ok(!Prompted && ExitCode == UIA_GRANTED,
+                   "Listed image in a secure subdirectory: prompted %d, facts 0x%lx; expected 0x%x\n",
+                   Prompted, ExitCode, (unsigned)UIA_GRANTED);
+
+                if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                        L"D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GWGR;;;BU)", SDDL_REVISION_1, &Loose, NULL) &&
+                    SetFileSecurityW(SubDir, DACL_SECURITY_INFORMATION, Loose))
+                {
+                    ExitCode = RunAutoChild(Lua, "uia", SubImage, &Prompted);
+                    ok(!Prompted && ExitCode == UIA_PLAIN,
+                       "Directory loosened to Users: prompted %d, facts 0x%lx; expected 0x%x\n",
+                       Prompted, ExitCode, (unsigned)UIA_PLAIN);
+
+                    dwError = TilWriteEntry(ELEV_UIA_SUB_ENTRY, &SubEntry);
+                    ok(dwError == ERROR_ACCESS_DENIED,
+                       "Writing an entry into a user-writable directory: %lu, expected ERROR_ACCESS_DENIED\n", dwError);
+                }
+                else
+                {
+                    skip("Cannot loosen the subdirectory: %lu\n", GetLastError());
+                }
+                TilRemoveEntry(ELEV_UIA_SUB_ENTRY, NULL);
+            }
+            DeleteFileW(SubImage);
+        }
+        else
+        {
+            skip("Cannot copy the probe into the subdirectory: %lu\n", GetLastError());
+        }
+        RemoveDirectoryW(SubDir);
+        LocalFree(Loose);
+    }
+    else
+    {
+        skip("Cannot create the subdirectory: %lu\n", GetLastError());
+    }
+
+    /* uiAccess with requireAdministrator is an elevation like any other: it prompts */
+    if (GetFileAttributesW(RaImage) != INVALID_FILE_ATTRIBUTES)
+        ExpectPrompt(Lua, "callapp", RaImage, "uiAccess with requireAdministrator");
+
+    TestStandardUserUiAccess(Listed);
+
+Cleanup:
+    if (PolicySet)
+        RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+    TilRemoveEntry(ELEV_UIA_ENTRY, NULL);
+    DeleteFileW(Listed);
+    DeleteFileW(Second);
+    DeleteFileW(RaImage);
+}
+
+struct _PROMPT_TEXT_SEARCH
+{
+    PCWSTR Needle;
+    BOOL Found;
+};
+
+static
+BOOL
+TextContainsNoCase(PCWSTR Text, PCWSTR Needle)
+{
+    SIZE_T NeedleChars = wcslen(Needle);
+
+    for (; *Text != UNICODE_NULL; Text++)
+    {
+        if (_wcsnicmp(Text, Needle, NeedleChars) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static
+BOOL
+CALLBACK
+PromptTextProc(HWND hwnd, LPARAM lParam)
+{
+    struct _PROMPT_TEXT_SEARCH *Search = (struct _PROMPT_TEXT_SEARCH *)lParam;
+    WCHAR Text[512];
+
+    if (GetWindowTextW(hwnd, Text, _countof(Text)) > 0 && TextContainsNoCase(Text, Search->Needle))
+    {
+        Search->Found = TRUE;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* A copy of cmd.exe outside the system directories is never auto-approved: the broker prompts,
+ * and the prompt names the planted full path, so what the user consents to is the file that runs */
+static
+void
+TestPlantedConsentPath(HANDLE Lua)
+{
+    WCHAR Copy[MAX_PATH], SystemDir[MAX_PATH], CmdExe[MAX_PATH];
+    struct _PROMPT_TEXT_SEARCH Search;
+    HANDLE hChild;
+    HWND hwndPrompt = NULL;
+    DWORD Previous = 0, PreviousPsd = 0, ExitCode = 0xffffffff, Tick;
+    BOOL HadValue = FALSE, HadPsd = FALSE, Shown = FALSE;
+    PWSTR Slash;
+
+    if (!GetModuleFileNameW(NULL, Copy, _countof(Copy)) || (Slash = wcsrchr(Copy, L'\\')) == NULL ||
+        !GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
+    {
+        return;
+    }
+    StringCchCopyW(Slash + 1, _countof(Copy) - (Slash + 1 - Copy), L"lntcmdcopy.exe");
+    StringCchPrintfW(CmdExe, _countof(CmdExe), L"%ls\\cmd.exe", SystemDir);
+    if (!CopyFileW(CmdExe, Copy, FALSE))
+    {
+        skip("Cannot plant the cmd.exe copy: %lu\n", GetLastError());
+        return;
+    }
+
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 5, &Previous, &HadValue) ||
+        !SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd))
+    {
+        goto Cleanup;
+    }
+
+    if (!StartChildAsync(Lua, "callapp", NULL, Copy, &hChild))
+        goto Cleanup;
+    for (Tick = 0; Tick < 300 && WaitForSingleObject(hChild, 100) == WAIT_TIMEOUT; Tick++)
+    {
+        if (hwndPrompt == NULL)
+            hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
+        if (hwndPrompt != NULL && !Shown)
+        {
+            Search.Needle = Copy;
+            Search.Found = FALSE;
+            EnumChildWindows(hwndPrompt, PromptTextProc, (LPARAM)&Search);
+            Shown = Search.Found;
+            PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        }
+    }
+    WaitChild(hChild, 30000, &ExitCode);
+    ok(Shown, "The consent prompt does not show the planted path %ls\n", Copy);
+    ok(ExitCode == ERROR_CANCELLED, "Planted cmd.exe copy: exit 0x%lx; expected the closed prompt\n", ExitCode);
+
+Cleanup:
+    if (HadPsd)
+        RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
+    if (HadValue)
+        RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+    DeleteFileW(Copy);
 }
 
 /* A user with no administrator rights: never a silent start; the broker asks for an
@@ -1992,6 +2598,8 @@ TestPairedCaller(void)
     TestOpenPrompt(Lua2);
     TestAdminPolicyValues(Lua2);
     TestAutoElevation(Lua2);
+    TestUiAccess(Lua2);
+    TestPlantedConsentPath(Lua2);
     TestForcedSecureDesktop(Lua2);
 
 Cleanup:

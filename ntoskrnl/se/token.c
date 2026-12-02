@@ -1430,6 +1430,10 @@ SepCreateSubProcessTokenSd(
  * @param[in] SessionId
  * Session ID for the token to be assigned.
  *
+ * @param[in] InheritFromParent
+ * TRUE when the token is derived for a child process from its parent (a uiAccess grant does not
+ * spread), FALSE when an explicit token is assigned at creation (the broker launch keeps it).
+ *
  * @return
  * Returns STATUS_SUCCESS if token subtracting and duplication have completed successfully.
  * A failure NTSTATUS code is returned otherwise.
@@ -1440,7 +1444,8 @@ SeSubProcessToken(
     _In_ PTOKEN ParentToken,
     _Out_ PTOKEN *Token,
     _In_ BOOLEAN InUse,
-    _In_ ULONG SessionId)
+    _In_ ULONG SessionId,
+    _In_ BOOLEAN InheritFromParent)
 {
     PTOKEN NewToken;
     OBJECT_ATTRIBUTES ObjectAttributes;
@@ -1488,7 +1493,10 @@ SeSubProcessToken(
         }
         if (NT_SUCCESS(Status))
         {
-            if (NewToken->TokenFlags & TOKEN_UIACCESS)
+            /* A granted uiAccess token keeps the grant only when the broker launches the process
+             * with that token itself; a child the granted process starts inherits nothing (Win11
+             * measured), so only the parent-inheritance derive strips the grant. */
+            if (InheritFromParent && (NewToken->TokenFlags & TOKEN_UIACCESS))
             {
                 NewToken->TokenFlags &= ~TOKEN_UIACCESS;
                 if ((NewToken->TokenFlags & TOKEN_LUA) &&

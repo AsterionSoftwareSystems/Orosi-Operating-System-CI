@@ -508,7 +508,8 @@ SeSubProcessToken(
     _In_ PTOKEN Parent,
     _Out_ PTOKEN *Token,
     _In_ BOOLEAN InUse,
-    _In_ ULONG SessionId);
+    _In_ ULONG SessionId,
+    _In_ BOOLEAN InheritFromParent);
 
 NTSTATUS
 NTAPI

@@ -19,7 +19,7 @@
 #include "windef.h"
 
 /* @makedep: test.mp4 */
-test.mp4 RCDATA "test.mp4"
+test.mp4 RCDATA test.mp4
 
 /* @makedep: test-eng.mp4 */
 test-eng.mp4 RCDATA "test-eng.mp4"

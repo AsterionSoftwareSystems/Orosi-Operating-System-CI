@@ -109,47 +109,33 @@ SplitServerCommand(
     return SUCCEEDED(StringCchCopyW(Arguments, ArgChars, Rest));
 }
 
-/* LocalizedString as SHLoadIndirectString reads it: "@file,-id" loads the string resource, plain
- * text is used as it is. RegLoadMUIStringW takes only the indirect form, and without a byte
- * count it needs REG_MUI_STRING_TRUNCATE. */
+/* LocalizedString must be the indirect "@file,-id" form: Windows 11 refuses plain text with
+ * HRESULT_FROM_WIN32(ERROR_INVALID_DATA) before any prompt. Without a byte count
+ * RegLoadMUIStringW needs REG_MUI_STRING_TRUNCATE. */
 static
-BOOL
+HRESULT
 ReadDisplayName(
     _In_ HKEY hClass,
     _Out_writes_(Chars) PWSTR Name,
     _In_ DWORD Chars)
 {
-    WCHAR Raw[MAX_PATH + 64];
-    DWORD Size = sizeof(Raw) - sizeof(WCHAR), Type = REG_NONE, Expanded;
+    LSTATUS Error;
 
-    ZeroMemory(Raw, sizeof(Raw));
     Name[0] = UNICODE_NULL;
-    /* the raw text: RegLoadMUIStringW expands an indirect path itself */
-    if (RegGetValueW(hClass, NULL, L"LocalizedString", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, &Type,
-                     Raw, &Size) != ERROR_SUCCESS)
-    {
-        return FALSE;
-    }
-    if (Raw[0] != L'@')
-    {
-        if (Type != REG_EXPAND_SZ)
-            return SUCCEEDED(StringCchCopyW(Name, Chars, Raw)) && Name[0] != UNICODE_NULL;
-        Expanded = ExpandEnvironmentStringsW(Raw, Name, Chars);
-        if (Expanded == 0 || Expanded > Chars)
-        {
-            Name[0] = UNICODE_NULL;
-            return FALSE;
-        }
-        return Name[0] != UNICODE_NULL;
-    }
-    if (RegLoadMUIStringW(hClass, L"LocalizedString", Name, (Chars - 1) * sizeof(WCHAR), NULL,
-                          REG_MUI_STRING_TRUNCATE, NULL) != ERROR_SUCCESS)
+    Error = RegLoadMUIStringW(hClass, L"LocalizedString", Name, (Chars - 1) * sizeof(WCHAR), NULL,
+                              REG_MUI_STRING_TRUNCATE, NULL);
+    Name[Chars - 1] = UNICODE_NULL;
+    if (Error == ERROR_INVALID_DATA)
     {
         Name[0] = UNICODE_NULL;
-        return FALSE;
+        return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
     }
-    Name[Chars - 1] = UNICODE_NULL;
-    return Name[0] != UNICODE_NULL && Name[0] != L'@';
+    if (Error != ERROR_SUCCESS || Name[0] == UNICODE_NULL || Name[0] == L'@')
+    {
+        Name[0] = UNICODE_NULL;
+        return CO_E_MISSING_DISPLAYNAME_;
+    }
+    return S_OK;
 }
 
 /* Resolves the class from HKLM only (never HKCR or the caller's hive), in the view the request
@@ -182,8 +168,8 @@ ResolveElevatedClass(
         goto done;
     }
 
-    hr = CO_E_MISSING_DISPLAYNAME_;
-    if (!ReadDisplayName(hClass, Class->DisplayName, _countof(Class->DisplayName)))
+    hr = ReadDisplayName(hClass, Class->DisplayName, _countof(Class->DisplayName));
+    if (FAILED(hr))
         goto done;
     /* consent takes the name as one quoted argument */
     for (Size = 0; Class->DisplayName[Size] != UNICODE_NULL; Size++)

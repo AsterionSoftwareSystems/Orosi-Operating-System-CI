@@ -730,7 +730,7 @@ static HRESULT create_surrogate_server(REFCLSID rclsid, HANDLE *process)
     return S_OK;
 }
 
-HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj)
+HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj, BOOL start_server)
 {
     PMInterfacePointer objref = NULL;
     IServiceProvider *local_server;
@@ -752,7 +752,7 @@ HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj)
         if (SUCCEEDED(hr = rpcss_get_class_object(rclsid, &objref)))
             break;
 
-        if (tries == 1)
+        if (tries == 1 && start_server)
         {
             if ((hr = create_local_service(rclsid)) && (hr = create_server(rclsid, &process)) &&
                 (hr = create_surrogate_server(rclsid, &process)) )

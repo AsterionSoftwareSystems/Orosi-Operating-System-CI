@@ -52,5 +52,18 @@ interface Irpcss
     HRESULT irpcss_start_local_service(
         [in] handle_t handle,
         [in] const GUID *clsid);
+
+    /* AppInfo only: the class that server_pid registers is handed to caller_pid alone, once */
+    HRESULT irpcss_elevated_ticket(
+        [in] handle_t handle,
+        [in] const GUID *clsid,
+        [in] DWORD caller_pid,
+        [in] DWORD server_pid);
+
+    /* AppInfo only: S_OK once fetched, S_FALSE while pending, E_ABORT when it expired unused */
+    HRESULT irpcss_elevated_ticket_state(
+        [in] handle_t handle,
+        [in] const GUID *clsid,
+        [in] DWORD server_pid);
 #endif
 }

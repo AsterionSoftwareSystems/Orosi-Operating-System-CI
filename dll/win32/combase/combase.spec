@@ -280,6 +280,7 @@
 @ stdcall InternalTlsAllocData(ptr)
 @ stub InternalUnmarshalObjRef
 @ stdcall IsErrorPropagationEnabled()
+@ stdcall LnCoGetElevatedClassObject(ptr ptr ptr)
 @ stub NdrExtStubInitialize
 @ stub NdrOleDllGetClassObject
 @ stub NdrpFindInterface

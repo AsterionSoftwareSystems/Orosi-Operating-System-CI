@@ -58,11 +58,249 @@ struct registered_class
     HANDLE process;
     ULONG pid;       /* the registering process */
     DWORD integrity; /* its integrity level; only callers at the same level see the class */
+    unsigned int elevated : 1;      /* made by the server of an elevated activation: never in the open table */
+    struct elevated_ticket *ticket; /* while its one caller has not fetched it */
 #endif
 };
 
 static CRITICAL_SECTION registered_classes_cs = { NULL, -1, 0, 0, 0, 0 };
 static struct list registered_classes = LIST_INIT(registered_classes);
+
+#ifdef __REACTOS__
+/* An elevated activation brokered by AppInfo: the class its server registers is handed to one
+ * caller process, once. Both processes are held open, so neither pid can be reused meanwhile. */
+struct elevated_ticket
+{
+    struct list entry;
+    GUID clsid;
+    HANDLE caller;
+    HANDLE server;
+    ULONG caller_pid;
+    ULONG server_pid;
+    LUID caller_logon;
+    DWORD created;
+    unsigned int fetched : 1;
+};
+
+#define ELEVATED_TICKET_MS 30000
+#define ELEVATED_TICKETS_PER_CALLER 4
+
+/* Under registered_classes_cs. A ticket stays after it is used or expires so that AppInfo can read
+ * its state, and is freed after twice the window in any case. */
+static struct list elevated_tickets = LIST_INIT(elevated_tickets);
+
+static BOOL ticket_expired(const struct elevated_ticket *ticket)
+{
+    return GetTickCount() - ticket->created >= ELEVATED_TICKET_MS ||
+           WaitForSingleObject(ticket->caller, 0) != WAIT_TIMEOUT ||
+           WaitForSingleObject(ticket->server, 0) != WAIT_TIMEOUT;
+}
+
+static void ticket_free(struct elevated_ticket *ticket)
+{
+    struct registered_class *cur;
+
+    LIST_FOR_EACH_ENTRY(cur, &registered_classes, struct registered_class, entry)
+    {
+        if (cur->ticket == ticket)
+            cur->ticket = NULL;
+    }
+    list_remove(&ticket->entry);
+    CloseHandle(ticket->caller);
+    CloseHandle(ticket->server);
+    free(ticket);
+}
+
+static void tickets_purge(void)
+{
+    struct elevated_ticket *ticket, *next;
+
+    LIST_FOR_EACH_ENTRY_SAFE(ticket, next, &elevated_tickets, struct elevated_ticket, entry)
+    {
+        if (GetTickCount() - ticket->created >= 2 * ELEVATED_TICKET_MS)
+            ticket_free(ticket);
+    }
+}
+
+static BOOL token_logon_id(HANDLE token, LUID *logon)
+{
+    TOKEN_STATISTICS stats;
+    DWORD size;
+
+    if (!GetTokenInformation(token, TokenStatistics, &stats, sizeof(stats), &size))
+        return FALSE;
+    *logon = stats.AuthenticationId;
+    return TRUE;
+}
+
+/* The client of this call runs as SYSTEM in the process that hosts the Appinfo service. Orosi has
+ * no per-service SIDs, so the host process is the finest identity; every service in it is SYSTEM
+ * already, which can create elevated processes on its own. */
+static BOOL caller_is_appinfo(handle_t h)
+{
+    SERVICE_STATUS_PROCESS status;
+    SC_HANDLE manager, service;
+    BYTE buffer[SECURITY_MAX_SID_SIZE + sizeof(TOKEN_USER)];
+    HANDLE token;
+    DWORD size;
+    ULONG pid;
+    BOOL system = FALSE, host = FALSE;
+
+    if (I_RpcBindingInqLocalClientPID(h, &pid) != RPC_S_OK || !pid)
+        return FALSE;
+    if (RpcImpersonateClient(h) != RPC_S_OK)
+        return FALSE;
+    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token))
+    {
+        system = GetTokenInformation(token, TokenUser, buffer, sizeof(buffer), &size) &&
+                 IsWellKnownSid(((TOKEN_USER *)buffer)->User.Sid, WinLocalSystemSid);
+        CloseHandle(token);
+    }
+    RpcRevertToSelf();
+    if (!system)
+        return FALSE;
+
+    if ((manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT)))
+    {
+        if ((service = OpenServiceW(manager, L"Appinfo", SERVICE_QUERY_STATUS)))
+        {
+            host = QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, (BYTE *)&status, sizeof(status), &size) &&
+                   status.dwCurrentState == SERVICE_RUNNING && status.dwProcessId == pid;
+            CloseServiceHandle(service);
+        }
+        CloseServiceHandle(manager);
+    }
+    return host;
+}
+
+HRESULT __cdecl irpcss_elevated_ticket(handle_t h, const GUID *clsid, DWORD caller_pid, DWORD server_pid)
+{
+    struct elevated_ticket *ticket, *cur;
+    HANDLE token;
+    unsigned int live = 0;
+    HRESULT hr = S_OK;
+
+    if (!caller_is_appinfo(h))
+    {
+        ERR("an elevated activation ticket was asked for by a client that is not AppInfo\n");
+        return E_ACCESSDENIED;
+    }
+    if (!caller_pid || !server_pid || caller_pid == server_pid)
+        return E_INVALIDARG;
+    if (!(ticket = calloc(1, sizeof(*ticket))))
+        return E_OUTOFMEMORY;
+    ticket->clsid = *clsid;
+    ticket->caller_pid = caller_pid;
+    ticket->server_pid = server_pid;
+    ticket->created = GetTickCount();
+
+    /* RpcSs runs as Network Service: open both processes with AppInfo's token */
+    if (RpcImpersonateClient(h) != RPC_S_OK)
+    {
+        free(ticket);
+        return E_ACCESSDENIED;
+    }
+    ticket->caller = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, caller_pid);
+    ticket->server = OpenProcess(SYNCHRONIZE, FALSE, server_pid);
+    if (!ticket->caller || !ticket->server)
+        hr = HRESULT_FROM_WIN32(GetLastError());
+    else if (!OpenProcessToken(ticket->caller, TOKEN_QUERY, &token))
+        hr = HRESULT_FROM_WIN32(GetLastError());
+    else
+    {
+        if (!token_logon_id(token, &ticket->caller_logon))
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        CloseHandle(token);
+    }
+    RpcRevertToSelf();
+
+    EnterCriticalSection(&registered_classes_cs);
+    tickets_purge();
+    LIST_FOR_EACH_ENTRY(cur, &elevated_tickets, struct elevated_ticket, entry)
+    {
+        if (cur->caller_pid == caller_pid && !cur->fetched && !ticket_expired(cur))
+            live++;
+    }
+    if (SUCCEEDED(hr) && live >= ELEVATED_TICKETS_PER_CALLER)
+        hr = HRESULT_FROM_WIN32(ERROR_BUSY);
+    if (SUCCEEDED(hr))
+    {
+        list_add_tail(&elevated_tickets, &ticket->entry);
+        ticket = NULL;
+    }
+    LeaveCriticalSection(&registered_classes_cs);
+
+    if (ticket)
+    {
+        if (ticket->caller) CloseHandle(ticket->caller);
+        if (ticket->server) CloseHandle(ticket->server);
+        free(ticket);
+    }
+    return hr;
+}
+
+HRESULT __cdecl irpcss_elevated_ticket_state(handle_t h, const GUID *clsid, DWORD server_pid)
+{
+    struct elevated_ticket *ticket;
+    HRESULT hr = E_ABORT;
+
+    if (!caller_is_appinfo(h))
+        return E_ACCESSDENIED;
+
+    EnterCriticalSection(&registered_classes_cs);
+    LIST_FOR_EACH_ENTRY(ticket, &elevated_tickets, struct elevated_ticket, entry)
+    {
+        if (ticket->server_pid == server_pid && IsEqualGUID(&ticket->clsid, clsid))
+        {
+            if (ticket->fetched)
+                hr = S_OK;
+            else if (!ticket_expired(ticket))
+                hr = S_FALSE;
+            if (hr != S_FALSE)
+                ticket_free(ticket);
+            break;
+        }
+    }
+    LeaveCriticalSection(&registered_classes_cs);
+    return hr;
+}
+
+/* The pending ticket of the server that is registering clsid, or NULL. Under registered_classes_cs. */
+static struct elevated_ticket *ticket_for_server(ULONG pid, const GUID *clsid)
+{
+    struct elevated_ticket *ticket;
+
+    LIST_FOR_EACH_ENTRY(ticket, &elevated_tickets, struct elevated_ticket, entry)
+    {
+        if (ticket->server_pid == pid && IsEqualGUID(&ticket->clsid, clsid) && !ticket->fetched &&
+            !ticket_expired(ticket))
+            return ticket;
+    }
+    return NULL;
+}
+
+/* Whether this client is the one caller of the ticket, by its process and logon session */
+static BOOL ticket_caller_matches(handle_t h, const struct elevated_ticket *ticket)
+{
+    HANDLE token;
+    LUID logon;
+    ULONG pid;
+    BOOL match = FALSE;
+
+    if (I_RpcBindingInqLocalClientPID(h, &pid) != RPC_S_OK || pid != ticket->caller_pid)
+        return FALSE;
+    if (RpcImpersonateClient(h) != RPC_S_OK)
+        return FALSE;
+    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token))
+    {
+        match = token_logon_id(token, &logon) && logon.LowPart == ticket->caller_logon.LowPart &&
+                logon.HighPart == ticket->caller_logon.HighPart;
+        CloseHandle(token);
+    }
+    RpcRevertToSelf();
+    return match;
+}
+#endif
 
 HRESULT __cdecl irpcss_server_register(handle_t h, const GUID *clsid, unsigned int flags,
         PMInterfacePointer object, unsigned int *cookie)
@@ -99,6 +337,10 @@ HRESULT __cdecl irpcss_server_register(handle_t h, const GUID *clsid, unsigned i
 #endif
 
     EnterCriticalSection(&registered_classes_cs);
+#ifdef __REACTOS__
+    if ((entry->ticket = ticket_for_server(entry->pid, clsid)))
+        entry->elevated = 1;
+#endif
     list_add_tail(&registered_classes, &entry->entry);
     LeaveCriticalSection(&registered_classes_cs);
 
@@ -143,6 +385,24 @@ HRESULT __cdecl irpcss_server_revoke(handle_t h, unsigned int cookie)
     return S_OK;
 }
 
+#ifdef __REACTOS__
+/* A class registered by another integrity level is not handed out, as on Windows. The class of an
+ * elevated activation goes to its one caller, once, and to nobody else whatever its level; this
+ * marks the ticket used, so call it only to hand the class out. Under registered_classes_cs. */
+static BOOL class_visible(handle_t h, struct registered_class *cur, const GUID *clsid, DWORD integrity)
+{
+    if (memcmp(clsid, &cur->clsid, sizeof(*clsid)))
+        return FALSE;
+    if (!cur->elevated)
+        return rpcss_integrity_visible(cur->integrity, integrity);
+    if (!cur->ticket || cur->ticket->fetched || ticket_expired(cur->ticket) || !ticket_caller_matches(h, cur->ticket))
+        return FALSE;
+    cur->ticket->fetched = 1;
+    cur->ticket = NULL;
+    return TRUE;
+}
+#endif
+
 HRESULT __cdecl irpcss_get_class_object(handle_t h, const GUID *clsid,
         PMInterfacePointer *object)
 {
@@ -168,8 +428,7 @@ HRESULT __cdecl irpcss_get_class_object(handle_t h, const GUID *clsid,
     LIST_FOR_EACH_ENTRY(cur, &registered_classes, struct registered_class, entry)
     {
 #ifdef __REACTOS__
-        /* a class registered by another integrity level is not handed out, as on Windows */
-        if (!memcmp(clsid, &cur->clsid, sizeof(*clsid)) && rpcss_integrity_visible(cur->integrity, integrity))
+        if (class_visible(h, cur, clsid, integrity))
 #else
         if (!memcmp(clsid, &cur->clsid, sizeof(*clsid)))
 #endif

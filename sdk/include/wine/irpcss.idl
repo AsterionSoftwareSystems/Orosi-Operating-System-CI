@@ -60,6 +60,13 @@ interface Irpcss
         [in] DWORD caller_pid,
         [in] DWORD server_pid);
 
+    /* The caller of an elevated activation: only the registration of its ticketed server, never
+     * an ordinary one of the same class */
+    HRESULT irpcss_get_elevated_class_object(
+        [in] handle_t handle,
+        [in] const GUID *clsid,
+        [out] PMInterfacePointer *object);
+
     /* AppInfo only: S_OK once fetched, S_FALSE while pending, E_ABORT when it expired unused */
     HRESULT irpcss_elevated_ticket_state(
         [in] handle_t handle,

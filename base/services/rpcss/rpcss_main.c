@@ -387,19 +387,40 @@ HRESULT __cdecl irpcss_server_revoke(handle_t h, unsigned int cookie)
 
 #ifdef __REACTOS__
 /* A class registered by another integrity level is not handed out, as on Windows. The class of an
- * elevated activation goes to its one caller, once, and to nobody else whatever its level; this
- * marks the ticket used, so call it only to hand the class out. Under registered_classes_cs. */
+ * elevated activation never is: only irpcss_get_elevated_class_object reaches it. */
 static BOOL class_visible(handle_t h, struct registered_class *cur, const GUID *clsid, DWORD integrity)
 {
-    if (memcmp(clsid, &cur->clsid, sizeof(*clsid)))
-        return FALSE;
-    if (!cur->elevated)
-        return rpcss_integrity_visible(cur->integrity, integrity);
-    if (!cur->ticket || cur->ticket->fetched || ticket_expired(cur->ticket) || !ticket_caller_matches(h, cur->ticket))
-        return FALSE;
-    cur->ticket->fetched = 1;
-    cur->ticket = NULL;
-    return TRUE;
+    return !memcmp(clsid, &cur->clsid, sizeof(*clsid)) && !cur->elevated &&
+           rpcss_integrity_visible(cur->integrity, integrity);
+}
+
+/* The registration of the server whose ticket names this caller, once. An ordinary registration of
+ * the same class, at any level, never answers an elevated activation. */
+HRESULT __cdecl irpcss_get_elevated_class_object(handle_t h, const GUID *clsid, PMInterfacePointer *object)
+{
+    struct registered_class *cur;
+
+    *object = NULL;
+    EnterCriticalSection(&registered_classes_cs);
+    LIST_FOR_EACH_ENTRY(cur, &registered_classes, struct registered_class, entry)
+    {
+        if (!cur->elevated || memcmp(clsid, &cur->clsid, sizeof(*clsid)) || !cur->ticket ||
+            cur->ticket->fetched || ticket_expired(cur->ticket) || !ticket_caller_matches(h, cur->ticket))
+            continue;
+        *object = MIDL_user_allocate(FIELD_OFFSET(MInterfacePointer, abData[cur->object->ulCntData]));
+        if (*object)
+        {
+            (*object)->ulCntData = cur->object->ulCntData;
+            memcpy((*object)->abData, cur->object->abData, cur->object->ulCntData);
+            cur->ticket->fetched = 1;
+            cur->ticket = NULL;
+            if (cur->single_use)
+                scm_revoke_class(cur);
+        }
+        break;
+    }
+    LeaveCriticalSection(&registered_classes_cs);
+    return *object ? S_OK : E_NOINTERFACE;
 }
 #endif
 

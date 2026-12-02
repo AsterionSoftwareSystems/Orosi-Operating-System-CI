@@ -730,6 +730,21 @@ static HRESULT create_surrogate_server(REFCLSID rclsid, HANDLE *process)
     return S_OK;
 }
 
+#ifdef __REACTOS__
+static HRESULT rpcss_get_elevated_class_object(REFCLSID rclsid, PMInterfacePointer *objref)
+{
+    RPCSS_CALL_START
+    hr = irpcss_get_elevated_class_object(get_irpcss_handle(), rclsid, objref);
+    RPCSS_CALL_END
+}
+
+/* start_server FALSE: an elevated activation AppInfo started; only its own registration answers */
+static HRESULT rpcss_get_class_object_for(REFCLSID rclsid, PMInterfacePointer *objref, BOOL start_server)
+{
+    return start_server ? rpcss_get_class_object(rclsid, objref) : rpcss_get_elevated_class_object(rclsid, objref);
+}
+#endif
+
 HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj, BOOL start_server)
 {
     PMInterfacePointer objref = NULL;
@@ -749,7 +764,7 @@ HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj, BOO
         DWORD index, start_ticks;
         HANDLE process = 0, wait_handle;
 
-        if (SUCCEEDED(hr = rpcss_get_class_object(rclsid, &objref)))
+        if (SUCCEEDED(hr = rpcss_get_class_object_for(rclsid, &objref, start_server)))
             break;
 
         if (tries == 1 && start_server)
@@ -771,7 +786,7 @@ HRESULT rpc_get_local_class_object(REFCLSID rclsid, REFIID riid, void **obj, BOO
                 CloseHandle(process);
                 return E_NOINTERFACE;
             }
-        } while (GetTickCount() - start_ticks < 1000 && FAILED(hr = rpcss_get_class_object(rclsid, &objref)));
+        } while (GetTickCount() - start_ticks < 1000 && FAILED(hr = rpcss_get_class_object_for(rclsid, &objref, start_server)));
 
         if (wait_handle) CloseHandle(wait_handle);
         if (objref) break;

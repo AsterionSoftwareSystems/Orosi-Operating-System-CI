@@ -2091,7 +2091,8 @@ START_TEST(Elevation)
     DWORD RestrictingCount = 0, Length, i;
     HANDLE Process = NULL, Low = NULL, Restricted = NULL;
     DWORD dwError, Value, ExitCode;
-    BOOL Ret;
+    WCHAR OwnDir[MAX_PATH] = L"", SavedDir[MAX_PATH];
+    BOOL Ret, Limited;
 
     if (Argc >= 5 && !strcmp(Argv[2], "child"))
     {
@@ -2119,8 +2120,23 @@ START_TEST(Elevation)
         return;
     }
 
-    /* Our own call: a non-limited caller is sent to the credentials path */
-    dwError = CallBroker(L"cmd.exe /c exit 0", NULL, &Response);
+    ok(OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &Process), "OpenProcessToken failed: %lu\n", GetLastError());
+    if (!Process)
+        return;
+    Limited = GetTokenDword(Process, TokenElevationType, &Value) && Value == TokenElevationTypeLimited;
+
+    /* Our own call, made from our own directory, which has no cmd.exe: a bare name is searched
+     * as CreateProcess does, not only there. A limited runner would get a real prompt, so it
+     * names an image that does not exist instead. */
+    Length = GetModuleFileNameW(NULL, OwnDir, _countof(OwnDir));
+    if (Length != 0 && Length < _countof(OwnDir) && wcsrchr(OwnDir, L'\\'))
+        *wcsrchr(OwnDir, L'\\') = UNICODE_NULL;
+    if (!GetCurrentDirectoryW(_countof(SavedDir), SavedDir))
+        SavedDir[0] = UNICODE_NULL;
+    SetCurrentDirectoryW(OwnDir);
+    dwError = CallBroker(Limited ? L"lnt-no-such-image.exe" : L"cmd.exe /c exit 0", NULL, &Response);
+    if (SavedDir[0])
+        SetCurrentDirectoryW(SavedDir);
     if (dwError == ERROR_SERVICE_NOT_ACTIVE)
     {
         skip("The Application Information service does not answer\n");
@@ -2128,11 +2144,8 @@ START_TEST(Elevation)
     }
     if (Response.hProcess != 0)
         CloseHandle((HANDLE)Response.hProcess);
-    ok(OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &Process), "OpenProcessToken failed: %lu\n", GetLastError());
-    if (!Process)
-        return;
-    if (GetTokenDword(Process, TokenElevationType, &Value) && Value == TokenElevationTypeLimited)
-        trace("The runner itself is limited: broker answered %lu\n", dwError);
+    if (Limited)
+        ok(dwError == ERROR_FILE_NOT_FOUND, "Missing image from a limited caller: got %lu\n", dwError);
     else
         ok(dwError == ERROR_ELEVATION_REQUIRED || dwError == ERROR_ACCESS_DENIED,
            "Unpaired caller: expected ERROR_ELEVATION_REQUIRED, got %lu\n", dwError);

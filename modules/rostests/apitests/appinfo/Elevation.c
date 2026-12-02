@@ -1793,7 +1793,10 @@ TestPairedCaller(void)
     NET_API_STATUS NetStatus;
     HANDLE T1 = NULL, T2 = NULL, Lua2 = NULL, Imp = NULL;
     TOKEN_LINKED_TOKEN Link;
-    DWORD ExitCode, Previous = 0, Value;
+    PROFILEINFOW Profile = { sizeof(Profile) };
+    BYTE UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    PWSTR SidString = NULL;
+    DWORD ExitCode, Previous = 0, Value, Length;
     BOOL HadValue = FALSE, Ret;
 
     NetUserDel(NULL, ELEV_TEST_USER);
@@ -1846,6 +1849,16 @@ TestPairedCaller(void)
     if (!Ret)
         goto Cleanup;
 
+    /* Winlogon loads an interactive logon's profile; the elevated start's environment reads it */
+    if (GetTokenInformation(T1, TokenUser, UserBuffer, sizeof(UserBuffer), &Length))
+        ConvertSidToStringSidW(((PTOKEN_USER)UserBuffer)->User.Sid, &SidString);
+    Profile.lpUserName = (LPWSTR)ELEV_TEST_USER;
+    Profile.dwFlags = PI_NOUI;
+    Ret = LoadUserProfileW(T1, &Profile);
+    ok(Ret, "Loading the test user's profile failed: %lu\n", GetLastError());
+    if (!Ret)
+        goto Cleanup;
+
     if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 0, &Previous, &HadValue))
     {
         skip("Cannot set the lab consent policy\n");
@@ -1893,11 +1906,17 @@ TestPairedCaller(void)
 
 Cleanup:
     UndoConsoleDesktopGrants(0);
+    if (Profile.hProfile) UnloadUserProfile(T1, Profile.hProfile);
     if (Imp) CloseHandle(Imp);
     if (Lua2) CloseHandle(Lua2);
     if (T2) CloseHandle(T2);
     if (T1) CloseHandle(T1);
     NetUserDel(NULL, ELEV_TEST_USER);
+    if (SidString)
+    {
+        DeleteProfileW(SidString, NULL, NULL);
+        LocalFree(SidString);
+    }
 }
 
 /* The registration Windows 11 26100 ships, apart from what LiberNT has no counterpart for

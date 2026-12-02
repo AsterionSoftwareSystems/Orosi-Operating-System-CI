@@ -5,6 +5,7 @@ add_library(leewayui_static STATIC
     dpi.cpp
     aureline_icons.cpp
     tabstrip.cpp
+    print.cpp
 )
 
 target_include_directories(leewayui_static PUBLIC

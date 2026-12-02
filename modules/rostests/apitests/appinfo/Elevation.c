@@ -1146,14 +1146,21 @@ TestStandardUserAuto(PCWSTR Listed)
 {
     USER_INFO_1 User = { 0 };
     HANDLE Token = NULL;
-    DWORD ExitCode, Mark = DesktopGrantCount, PreviousUser, Ignored;
-    BOOL Prompted, HadUser, UserSet, IgnoredHad;
+    DWORD ExitCode, Mark = DesktopGrantCount, PreviousUser, PreviousPsd, Ignored;
+    BOOL Prompted, HadUser, HadPsd, UserSet, IgnoredHad;
 
-    /* 3 prompts for credentials on the desktop PromptOnSecureDesktop names (0 here) */
+    /* 3 prompts for credentials on the desktop PromptOnSecureDesktop names, set to 0 here so that
+     * only policy 1 can take the secure desktop */
+    if (!SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd))
+    {
+        skip("Cannot set PromptOnSecureDesktop\n");
+        return;
+    }
     UserSet = SetPolicyDword(L"ConsentPromptBehaviorUser", 3, &PreviousUser, &HadUser);
     if (!UserSet)
     {
         skip("Cannot set ConsentPromptBehaviorUser\n");
+        RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
         return;
     }
     NetUserDel(NULL, ELEV_STANDARD_USER);
@@ -1165,6 +1172,7 @@ TestStandardUserAuto(PCWSTR Listed)
     {
         skip("The standard-user row needs a local user\n");
         RestorePolicyDword(L"ConsentPromptBehaviorUser", PreviousUser, HadUser);
+        RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
         return;
     }
     if (!LogonUserW(ELEV_STANDARD_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT,
@@ -1188,6 +1196,7 @@ TestStandardUserAuto(PCWSTR Listed)
     }
     NetUserDel(NULL, ELEV_STANDARD_USER);
     RestorePolicyDword(L"ConsentPromptBehaviorUser", PreviousUser, HadUser);
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
 }
 
 /* One owner per entry: the owner rewrites, nobody else replaces or removes; a package takes

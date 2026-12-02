@@ -218,6 +218,11 @@ HRESULT RemoveLetter(const VolumeTarget &target, wchar_t letter);   /* refused o
 #define ORO_E_VETOED         MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020E)  /* eject: the system refused the removal */
 #define ORO_E_HAS_LETTER     MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x020F)  /* add a letter: the volume has one; change it */
 #define ORO_E_PARTIAL_RESTORE MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0210) /* mounted; some recorded folders not restored */
+#define ORO_E_IMAGE_TOO_BIG  MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0211)  /* the image is larger than its target */
+#define ORO_E_IMAGE_ON_TARGET MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0212) /* the image file lives on the disk being imaged or restored */
+#define ORO_E_IMAGE_FORMAT   MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0213)  /* not raw and not a VHDX this build can use (parent, dirty log, unknown required part) */
+#define ORO_E_IMAGE_HANDLE   MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0214)  /* the image handle is not a plain file with the access the verb needs */
+#define ORO_E_PARTIAL_IMAGE_RESTORE MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x0215) /* the restore stopped after the first write: the target is unusable; ImageResult says how far */
 
 /* Changes whenever the partition table (or the disk's GPT GUID / MBR signature) changes */
 ULONGLONG LayoutRevision(const Disk &disk);
@@ -226,8 +231,9 @@ ULONGLONG LayoutRevision(const Disk &disk);
    disk and are refused on a disk with a protected volume (mountvol /p, then re-assign) */
 enum class ChangeKind : ULONG { DeletePartition = 1, CreateVolume = 2, FormatVolume = 3, EraseDisk = 4, InitializeDisk = 5,
                                 UnmountVolume = 6, MountVolume = 7, UnmountAll = 8, MountAll = 9,
-                                AddPath = 10, RemovePath = 11, ChangePath = 12, EjectDisk = 13 };
-static const ULONG ChangeKindLast = 13;
+                                AddPath = 10, RemovePath = 11, ChangePath = 12, EjectDisk = 13,
+                                RestoreImage = 14 };
+static const ULONG ChangeKindLast = 14;
 
 struct ChangeRequest
 {
@@ -243,6 +249,9 @@ struct ChangeRequest
     PARTITION_STYLE Style = PARTITION_STYLE_GPT;    /* EraseDisk / InitializeDisk: the new table */
     std::wstring Path;          /* AddPath / RemovePath: "E:\\" or an empty NTFS folder; ChangePath: the old
                                    letter's root, Letter the new one */
+    HANDLE Image = NULL;        /* RestoreImage: the image file, opened for reading by the caller. Length 0 =
+                                   the whole disk; else Offset/Length name the partition. The window's image
+                                   name is taken from the handle itself, never from Path or other client text */
 };
 
 struct ProposalRegion
@@ -261,6 +270,8 @@ struct Proposal
     std::vector<std::wstring> Lost;     /* volumes whose data goes */
     std::vector<std::wstring> Paths;    /* unmount / mount: each volume and the paths it loses or gets */
     ULONGLONG AffectedBytes = 0;
+    ULONGLONG ImageBytes = 0;   /* RestoreImage: what the image holds; the rest of the target is left as it is.
+                                   Paths[0] = "name · size · format" for the window */
 };
 
 /* Re-identifies the target, refuses protected, changed or invalid requests (before any
@@ -376,5 +387,188 @@ public:
 private:
     void *Handles[3] = {};
 };
+
+/* ---- Image files: raw and VHDX ([MS-VHDX] 8.0) through our own reader and writer ---- */
+
+enum class ImageFormat : ULONG { Raw = 1, VhdxFixed = 2, VhdxDynamic = 3 };
+
+/* What an image file is. For a VHDX, HasParent and LogDirty come back set rather than failing,
+   so a UI can say why the file cannot be restored from. */
+struct ImageInfo
+{
+    ImageFormat Format = ImageFormat::Raw;
+    ULONGLONG VirtualSize = 0;      /* raw: the file size */
+    ULONG LogicalSector = 512;
+    ULONG PhysicalSector = 512;
+    ULONG BlockSize = 0;            /* VHDX payload block */
+    GUID VirtualDiskId{};
+    bool HasParent = false;         /* differencing disk: not supported */
+    bool LogDirty = false;          /* LogGuid set: needs a log replay by Win11 / Hyper-V first */
+    ULONG RawSector = 0;            /* raw disk image: the sector size its GPT implies (protective MBR + "EFI PART" at
+                                       512 or 4096); 0 when the image carries no GPT */
+};
+
+/* Raw file (size must be a multiple of 512) or VHDX; ORO_E_IMAGE_FORMAT otherwise */
+HRESULT ProbeImage(HANDLE file, ImageInfo &out);
+
+struct VhdxParams
+{
+    ULONGLONG VirtualSize = 0;      /* multiple of LogicalSector, at most 64 TiB */
+    ULONG BlockSize = 32u << 20;    /* power of two, 1 MiB..256 MiB (Hyper-V's dynamic default is 32 MiB) */
+    ULONG LogicalSector = 512;      /* 512 or 4096 */
+    ULONG PhysicalSector = 4096;    /* 512 or 4096 */
+    bool Fixed = false;             /* LeaveBlocksAllocated: every block present up front */
+};
+
+/* One VHDX file, written or read through a caller-owned handle (not closed here). A file being
+   written has no signature or headers until Finish(): a cancelled or crashed write never leaves a
+   mountable file behind. Not for differencing disks. */
+class VhdxFile
+{
+public:
+    VhdxFile();
+    ~VhdxFile();
+    VhdxFile(const VhdxFile &) = delete;
+    VhdxFile &operator=(const VhdxFile &) = delete;
+
+    HRESULT Create(HANDLE file, const VhdxParams &params);  /* lays the file out; file must be empty */
+    HRESULT Open(HANDLE file);          /* refuses HasParent, LogDirty, unknown required regions or items */
+    HRESULT Write(ULONGLONG offset, const void *data, ULONG length);  /* sector aligned; allocates blocks */
+    HRESULT Read(ULONGLONG offset, void *data, ULONG length);         /* zeros where nothing is stored */
+    HRESULT Finish();                   /* metadata, BAT, region tables, headers, identifier, flush */
+
+    const ImageInfo &Info() const { return I; }
+    ULONG BlockCount() const { return Blocks; }
+    ULONG BlockState(ULONG block) const;                /* VHDX_PAYLOAD_BLOCK_* */
+    ULONGLONG BlockFileOffset(ULONG block) const;       /* 0 when not stored */
+    ULONG BatIndex(ULONG block) const { return block + block / ChunkRatio; }   /* sector-bitmap entries interleaved */
+    ULONG BatEntries() const { return Blocks + (Blocks ? (Blocks - 1) / ChunkRatio : 0); }
+    ULONGLONG BatOffset() const { return BatAt; }
+    ULONGLONG MetadataOffset() const { return MetaAt; }
+    ULONGLONG FileBytes() const;        /* current end of file */
+
+private:
+    HANDLE File;
+    ImageInfo I;
+    std::vector<ULONGLONG> Bat;         /* every entry, payload and sector bitmap */
+    ULONG Blocks = 0;
+    ULONG ChunkRatio = 1;
+    ULONGLONG BatAt = 0, BatBytes = 0, MetaAt = 0, NextFree = 0;
+    GUID FileWriteGuid{}, DataWriteGuid{};
+    bool Writing = false;
+    bool Finished = false;
+
+    HRESULT Allocate(ULONG block);
+};
+
+/* CRC-32C (Castagnoli), as the VHDX headers and region tables use it; exported for tests */
+ULONG VhdxCrc32c(const void *data, SIZE_T length);
+
+/* ---- Image engine (IMAGES.md): create an image of a disk or partition, restore one, verify ---- */
+
+struct ImageOptions
+{
+    ImageFormat Format = ImageFormat::VhdxDynamic;
+    bool SkipUnused = true;         /* NTFS/FAT: FSCTL_GET_VOLUME_BITMAP decides; other file systems copy whole */
+    bool VerifyAfter = false;       /* read the written image back and compare its hash */
+    ULONG BlockSize = 32u << 20;    /* VHDX payload block */
+};
+
+struct ImageSource                  /* a disk (Length 0) or one partition on it */
+{
+    DiskIdentity Disk;
+    ULONGLONG Revision = 0;         /* LayoutRevision the user looked at */
+    ULONGLONG Offset = 0;
+    ULONGLONG Length = 0;
+};
+
+enum ImagePhase : ULONG { ImagePhaseLock = 1, ImagePhaseBitmap = 2, ImagePhaseCopy = 3, ImagePhaseVerify = 4, ImagePhaseFinish = 5 };
+
+struct ImageProgress
+{
+    ULONGLONG Total = 0;            /* bytes to process */
+    ULONGLONG Done = 0;
+    ULONGLONG Written = 0;          /* bytes stored (less than Done when unused space is skipped) */
+    ULONG Phase = 0;                /* ImagePhase */
+};
+
+struct ImageResult
+{
+    ULONGLONG Bytes = 0;            /* source bytes covered */
+    ULONGLONG Written = 0;
+    BYTE Sha256[32] = {};           /* of the image's logical contents: skipped space hashes as zeros */
+    bool Verified = false;          /* a verify pass ran and matched */
+    bool Consistent = true;         /* every source volume was locked for the copy (always, today) */
+    ULONGLONG ErrorOffset = ~0ull;  /* device offset of the failed or differing byte, when one is known */
+    HRESULT Underlying = S_OK;      /* ORO_E_PARTIAL_IMAGE_RESTORE / ORO_E_NOT_CONFIRMED: the error underneath */
+    bool Touched = false;           /* at least one write to the device was issued (its first sectors may have landed) */
+    bool IdsRegenerated = false;    /* disk restore: the image's disk and partition ids were in use by an attached disk */
+    bool BackupGptMoved = false;    /* disk restore onto a larger disk: the backup GPT was rewritten at the real end */
+};
+
+/* Called between chunks; return false to cancel (HRESULT_FROM_WIN32(ERROR_CANCELLED)) */
+typedef bool (CALLBACK *ImageProgressFn)(const ImageProgress &progress, void *context);
+
+/* Which 1 MiB granules of a device range hold data. Empty Bits = everything is used. */
+struct UsedMap
+{
+    static const ULONG Granule = 1u << 20;
+    ULONGLONG Base = 0;
+    ULONGLONG Length = 0;
+    std::vector<BYTE> Bits;
+
+    void Init(ULONGLONG base, ULONGLONG length, bool used);
+    bool Used(ULONGLONG offset) const;
+    void Mark(ULONGLONG offset, ULONGLONG length, bool used);
+    ULONGLONG UsedBytes() const;
+};
+
+/* FSCTL_GET_VOLUME_BITMAP on a volume handle: its range in map is cleared, then the allocated
+   clusters are marked. A file system without the FSCTL leaves the map untouched (Win32 error). */
+HRESULT ReadVolumeBitmap(HANDLE volume, ULONG clusterBytes, ULONGLONG volumeOffsetOnDisk, UsedMap &map);
+
+/* The engines on opened handles (no identity checks here; the tests use plain files as disks).
+   device: unbuffered reads need sector-aligned offsets, which the range guarantees. */
+HRESULT WriteImage(HANDLE device, ULONGLONG offset, ULONGLONG length, ULONG logicalSector, ULONG physicalSector,
+                   const UsedMap *used, HANDLE image, const ImageOptions &options, ImageProgressFn cb, void *ctx, ImageResult &out);
+/* The image's contents onto the device range (blocks a VHDX does not store are written as zeros);
+   refuses an image larger than the range, a 4Kn/512 mismatch, a parent or a dirty log */
+HRESULT WriteDevice(HANDLE image, HANDLE device, ULONGLONG offset, ULONGLONG length, ULONG logicalSector,
+                    ImageProgressFn cb, void *ctx, ImageResult &out);
+/* Stored blocks against the device; ORO_E_NOT_CONFIRMED with ErrorOffset at the first difference */
+HRESULT CompareImage(HANDLE image, HANDLE device, ULONGLONG offset, ULONGLONG length, ULONG logicalSector,
+                     ImageProgressFn cb, void *ctx, ImageResult &out);
+HRESULT HashImage(HANDLE image, ImageProgressFn cb, void *ctx, BYTE sha256[32]);   /* logical contents, as WriteImage hashes them */
+HRESULT HashFile(HANDLE file, ImageProgressFn cb, void *ctx, BYTE sha256[32]);     /* the bytes of a file */
+HRESULT CheckImageFits(HANDLE image, ULONGLONG targetLength, ULONG logicalSector, ImageInfo &info);
+HRESULT CreateBlankVhdx(HANDLE file, ULONGLONG size, bool fixed, ULONG logicalSector, ULONG physicalSector);
+
+/* A plain file (not a directory, reparse point, volume or device) whose granted access
+   covers the verb: read for restore/verify, read + write for create. ORO_E_IMAGE_HANDLE otherwise. */
+HRESULT CheckImageHandle(HANDLE file, bool forWrite);
+/* The file lives on a volume with an extent on one of the snapshot's disks */
+bool ImageOnVolumes(HANDLE file, const Snapshot &snap);
+
+/* By identity (the broker). Create: re-identifies and checks the revision, refuses protected
+   sources and an image on the source disk (ORO_E_IMAGE_ON_TARGET), locks every volume on the
+   range (ORO_E_IN_USE: nothing is copied), reads the bitmaps, copies through the disk handle. */
+HRESULT CreateImage(const ImageSource &source, HANDLE image, const ImageOptions &options, ImageProgressFn cb, void *ctx, ImageResult &out);
+HRESULT VerifyImageOnDevice(const ImageSource &source, HANDLE image, ImageProgressFn cb, void *ctx, ImageResult &out);
+/* Restore = ChangeKind::RestoreImage: ProposeChange validates (size, sector, protection, revision)
+   and describes it; this executes after the broker's confirmation: lock + dismount, write, update,
+   read back; a disk target comes back re-keyed. ExecuteChange(RestoreImage) calls it without progress. */
+HRESULT RestoreImage(const ChangeRequest &request, ImageProgressFn cb, void *ctx, ImageResult &out, DiskIdentity *rekeyed);
+
+/* ---- SYSTEM backend: attach and detach through the VirtDisk API when the machine has it ---- */
+
+struct VdiskCapabilities
+{
+    Field<bool> Attach;         /* contract L"virtdisk.dll": absent on Orosi today (CONTRACTS 8, VD lane) */
+};
+VdiskCapabilities QueryVdiskCapabilities();
+/* VHD, VHDX or ISO by extension; an ISO is always read-only; the disk stays attached after the
+   call (permanent lifetime, as Disk Management's Attach VHD). physicalPath = \\.\PhysicalDriveN */
+HRESULT AttachImage(const std::wstring &path, bool readOnly, std::wstring &physicalPath);
+HRESULT DetachImage(const std::wstring &path);
 
 } /* namespace orostor */

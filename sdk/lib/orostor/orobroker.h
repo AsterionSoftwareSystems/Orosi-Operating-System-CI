@@ -49,6 +49,27 @@ enum Verb : ULONG
     VerbRemoveLetter = 12,
     VerbChangeLetter = 13,  /* Letter = old, Label[0] = new */
     VerbChange = 20,        /* destructive: propose -> broker window -> execute, in one request */
+    /* Image operations (IMAGES.md 4): start, then poll; one per broker at a time. The image file is
+       the client's own handle, duplicated here. Status and Cancel can start nothing. */
+    VerbImageCreate = 30,   /* read-only: locks the source volumes, no window */
+    VerbImageRestore = 31,  /* destructive: propose -> broker window -> the worker starts */
+    VerbImageVerifyDevice = 32,
+    VerbImageStatus = 33,
+    VerbImageCancel = 34,
+};
+/* While an image operation runs, VerbChange, the volume verbs and VerbVerify answer ERROR_BUSY: one
+   write at a time per broker, so a change confirmed in a second window cannot interleave with a restore */
+
+enum ImageOpState : ULONG { ImageOpRunning = 1, ImageOpDone = 2, ImageOpFailed = 3, ImageOpCancelled = 4 };
+
+struct ImageOperationStatus
+{
+    ULONG State = 0;            /* ImageOpState */
+    HRESULT Status = S_OK;      /* when failed */
+    ImageProgress Progress;
+    ImageResult Result;         /* when done, failed or cancelled */
+    bool Rekeyed = false;       /* a restore onto a disk: the disk's new identity */
+    DiskIdentity NewKey;
 };
 
 /* Shows the broker's own confirmation window for p and returns true only when the user
@@ -131,7 +152,8 @@ struct ChangeWire
     WCHAR Letter;
     BOOLEAN Quick;
     ULONG Style;        /* EraseDisk / InitializeDisk */
-    WCHAR Path[MAX_PATH];   /* AddPath / RemovePath / ChangePath */
+    WCHAR Path[MAX_PATH];   /* AddPath / RemovePath / ChangePath. No handle crosses this wire: VerbChange refuses
+                               RestoreImage, a restore travels on VerbImageRestore (progress, cancel) */
 };
 
 struct ChangeReply
@@ -163,6 +185,54 @@ struct BenchReply
     ULONGLONG Bytes;
     ULONGLONG Microseconds;
     ULONG Ios;
+};
+
+struct ImageWire
+{
+    Header H;
+    WireKey Key;
+    ULONGLONG Revision;
+    ULONGLONG Offset;       /* Length 0 = the whole disk */
+    ULONGLONG Length;
+    ULONG Format;           /* orostor::ImageFormat (create) */
+    ULONG Flags;            /* 1 skip unused, 2 verify after */
+    ULONG BlockSize;
+    ULONGLONG ImageHandle;  /* the client's HANDLE value, duplicated from the caller process */
+};
+
+struct OperationReply
+{
+    Header H;
+    ULONG OperationId;
+};
+
+struct OperationRequest
+{
+    Header H;
+    ULONG OperationId;
+};
+
+struct ImageStatusReply
+{
+    Header H;
+    ULONG OperationId;
+    ULONG State;            /* ImageOpState */
+    DWORD Status;           /* HRESULT */
+    ULONG Phase;
+    ULONGLONG Total;
+    ULONGLONG Done;
+    ULONGLONG ProgressWritten;
+    ULONGLONG Bytes;
+    ULONGLONG Written;
+    BYTE Sha256[32];
+    ULONG Verified;
+    ULONG Consistent;
+    ULONGLONG ErrorOffset;
+    DWORD Underlying;
+    ULONG IdsRegenerated;
+    ULONG BackupGptMoved;
+    ULONG Rekeyed;
+    WireKey NewKey;
 };
 #pragma pack(pop)
 
@@ -207,6 +277,13 @@ public:
     /* blocks until the user answered the broker's window and the change ran */
     HRESULT Change(const ChangeRequest &request, DiskIdentity *rekeyed = nullptr);
     HRESULT Verify(const VolumeTarget &target, VerifyResult &out);
+    /* image operations: the call returns once the broker has started the worker (Restore: once the
+       user answered the window); then poll ImageStatus until State != ImageOpRunning */
+    HRESULT ImageCreate(const ImageSource &source, HANDLE image, const ImageOptions &options, ULONG &operation);
+    HRESULT ImageRestore(const ChangeRequest &request, ULONG &operation);   /* Kind = RestoreImage, Image set */
+    HRESULT ImageVerify(const ImageSource &source, HANDLE image, ULONG &operation);
+    HRESULT ImageStatus(ULONG operation, ImageOperationStatus &out);
+    HRESULT ImageCancel(ULONG operation);
 
     /* Raw message exchange; exposed for protocol tests */
     HRESULT Call(const void *request, DWORD requestSize, void *reply, DWORD replySize);

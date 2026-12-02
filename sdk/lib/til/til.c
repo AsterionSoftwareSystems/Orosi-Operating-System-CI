@@ -257,6 +257,11 @@ TilHashFile(
     return dwError;
 }
 
+static
+BOOL
+IsDeniedByVersionNames(
+    _In_ PCWSTR Path);
+
 /* One entry: listed path, role, argument rule, then the content hash, in that order */
 static
 BOOL
@@ -311,7 +316,15 @@ EntryMatches(
             return FALSE;
         *Hashed = TRUE;
     }
-    return memcmp(ListedHash, FileHash, TIL_HASH_SIZE) == 0;
+    if (memcmp(ListedHash, FileHash, TIL_HASH_SIZE) != 0)
+        return FALSE;
+    /* A renamed interpreter listed before the write-time check */
+    if ((Role & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) && IsDeniedByVersionNames(FinalPath))
+    {
+        DPRINT1("%S has a denylisted version name; its entry is not used\n", FinalPath);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 /* Listed only on an exact path, role, argument and content match in a protected list. A list
@@ -957,6 +970,22 @@ ReadRequiredString(
            Type == REG_SZ && Buffer[0] != UNICODE_NULL;
 }
 
+/* Absent reads as empty; a value of another type fails */
+static
+BOOL
+ReadOptionalString(
+    _In_ HKEY hKey,
+    _In_ PCWSTR Name,
+    _Out_writes_(Chars) PWSTR Buffer,
+    _In_ DWORD Chars)
+{
+    DWORD Size = (Chars - 1) * sizeof(WCHAR), Type, dwError;
+
+    ZeroMemory(Buffer, Chars * sizeof(WCHAR));
+    dwError = RegQueryValueExW(hKey, Name, NULL, &Type, (LPBYTE)Buffer, &Size);
+    return dwError == ERROR_FILE_NOT_FOUND || (dwError == ERROR_SUCCESS && Type == REG_SZ);
+}
+
 /* The image entry lists the class among those its server may host */
 static
 BOOL
@@ -1167,7 +1196,7 @@ TilCheckComApproval(
     _In_opt_ PCWSTR Arguments,
     _Out_ PBOOL Approved)
 {
-    WCHAR Component[TIL_MAX_NAME + 1], Audit[MAX_PATH + 1];
+    WCHAR Component[TIL_MAX_NAME + 1], Audit[MAX_PATH + 1], Owner[TIL_MAX_NAME + 1], EntryOwner[TIL_MAX_NAME + 1];
     BYTE FileHash[TIL_HASH_SIZE];
     HKEY hClasses, hClass, hEntry;
     BOOL Hashed = FALSE;
@@ -1202,7 +1231,8 @@ TilCheckComApproval(
     if (!IsProtectedKey(hClass))
         dwError = ERROR_INVALID_SECURITY_DESCR;
     else if (!ReadRequiredString(hClass, L"Component", Component, _countof(Component)) ||
-             !IsValidName(Component) || !ReadRequiredString(hClass, L"Audit", Audit, _countof(Audit)))
+             !IsValidName(Component) || !ReadRequiredString(hClass, L"Audit", Audit, _countof(Audit)) ||
+             !ReadOptionalString(hClass, L"Package", Owner, _countof(Owner)))
         dwError = ERROR_INVALID_DATA;
     RegCloseKey(hClass);
     if (dwError != ERROR_SUCCESS)
@@ -1213,7 +1243,9 @@ TilCheckComApproval(
         return ERROR_SUCCESS;
     if (dwError != ERROR_SUCCESS)
         return dwError;
-    *Approved = EntryHostsClass(hEntry, Clsid) &&
+    /* A later owner's entry under the same name does not inherit the approval */
+    *Approved = ReadOptionalString(hEntry, L"Package", EntryOwner, _countof(EntryOwner)) &&
+                !_wcsicmp(Owner, EntryOwner) && EntryHostsClass(hEntry, Clsid) &&
                 EntryMatches(hEntry, hServerFile, ServerFinalPath, Arguments, TIL_ROLE_COM_AUTO_APPROVE,
                              FileHash, &Hashed);
     RegCloseKey(hEntry);

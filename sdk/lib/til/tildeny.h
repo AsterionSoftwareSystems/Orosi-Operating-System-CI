@@ -23,6 +23,10 @@ static const WCHAR * const TilDeniedAutoElevateImages[] =
     /* launchers whose command line picks the code: a surrogate class, a .cpl, a process, a task, CHM script */
     L"dllhost.exe", L"control.exe", L"conhost.exe", L"runas.exe", L"schtasks.exe", L"at.exe",
     L"hh.exe", L"wsl.exe", L"bash.exe", L"wslhost.exe",
+    /* installers and service control that act on a caller-named package, cab or service */
+    L"wusa.exe", L"pkgmgr.exe", L"dism.exe", L"sc.exe",
+    /* write a caller-named file from a caller-named source */
+    L"certutil.exe", L"bitsadmin.exe",
 };
 
 /* Elevated, these hand a medium-IL caller process creation or caller-named file writes */

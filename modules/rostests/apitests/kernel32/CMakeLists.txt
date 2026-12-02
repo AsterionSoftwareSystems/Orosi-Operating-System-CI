@@ -52,6 +52,7 @@ list(APPEND SOURCE
     CreateProcess.c
     CreateProcessFromImageHandle.c
     ProcessExitLpcClients.c
+    ProcessExitWindowStation.c
     DefaultActCtx.c
     ElevationRequired.c
     DeleteFileCase.c

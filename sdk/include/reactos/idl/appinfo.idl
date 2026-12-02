@@ -43,7 +43,7 @@ typedef struct _APPINFO_CLASS_REQUEST
 
 typedef struct _APPINFO_CLASS_RESPONSE
 {
-    HRESULT hr;
+    LONG hr;                    /* an HRESULT; widl has no HRESULT in ms-dtyp.idl */
     DWORD dwServerPid;          /* the caller then fetches the class from RpcSs, once */
 } APPINFO_CLASS_RESPONSE, *PAPPINFO_CLASS_RESPONSE;
 

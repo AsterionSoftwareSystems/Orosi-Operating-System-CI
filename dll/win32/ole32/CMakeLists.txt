@@ -14,6 +14,7 @@ spec2def(ole32.dll ole32.spec ADD_IMPORTLIB NO_PRIVATE_WARNINGS)
 generate_idl_iids(dcom.idl)
 add_idl_headers(ole32idl dcom.idl irot.idl)
 add_rpc_files(client irot.idl)
+include_directories(${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl)
 add_rpc_files(client ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/appinfo.idl)
 
 add_rpcproxy_files(

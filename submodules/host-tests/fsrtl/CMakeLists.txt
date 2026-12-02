@@ -5,8 +5,7 @@
 
 add_executable(fsrtl_expression
     t_fsrtlexpr.c
-    ${REACTOS_HOST_SOURCE_ROOT}/ntos/fsrtl/unicodename.c
-    ${REACTOS_HOST_SOURCE_ROOT}/ntos/fsrtl/ansiname.c)
+    ${REACTOS_HOST_SOURCE_ROOT}/ntoskrnl/fsrtl/name.c)
 target_include_directories(fsrtl_expression PRIVATE
     include
     ${REACTOS_HOST_SOURCE_ROOT}/modules/rostests/kmtests/ntos_fsrtl)

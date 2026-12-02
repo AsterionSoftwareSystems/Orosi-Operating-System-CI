@@ -34,7 +34,7 @@ const WCHAR *reg_type_to_wchar(DWORD type)
 
 static const WCHAR *multi_separator = L"\\0";
 
-static WCHAR *reg_data_to_wchar(DWORD type, const BYTE *src, DWORD size_bytes)
+WCHAR *reg_data_to_wchar(DWORD type, const BYTE *src, DWORD size_bytes)
 {
     WCHAR *buffer = NULL;
     int i;

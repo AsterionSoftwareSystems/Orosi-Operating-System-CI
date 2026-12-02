@@ -3450,7 +3450,7 @@ BOOLEAN
 BasepIsInstallerDetectionEnabled(void)
 {
     HKEY PolicyKey;
-    DWORD EnableLUA = 0;
+    DWORD EnableLUA = 1;
     DWORD EnableInstaller = 1;
     DWORD Value, Size, Type;
     LONG Result;

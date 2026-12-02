@@ -81,6 +81,7 @@ enum class PageId
     Controller,
     Accessibility,
     Privacy,
+    Uac,
     Search,
     Legacy,
     Count
@@ -423,5 +424,6 @@ void BuildGaming(PageBuilder &page);
 void BuildController(PageBuilder &page);
 void BuildAccessibility(PageBuilder &page);
 void BuildPrivacy(PageBuilder &page);
+void BuildUac(PageBuilder &page);
 
 extern HINSTANCE Instance;

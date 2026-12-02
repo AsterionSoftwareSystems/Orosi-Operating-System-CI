@@ -1882,8 +1882,8 @@ RAiActivateElevatedClass(
         UserPolicy = ReadPolicyDword(L"ConsentPromptBehaviorUser", 3);
         if (UserPolicy != 1 && UserPolicy != 3)
         {
-            /* user 0 and any unknown value deny the standard user */
-            hr = E_ACCESSDENIED;
+            /* the same refusal as the runas path, as an HRESULT */
+            hr = HRESULT_FROM_WIN32(ERROR_ACCESS_DISABLED_BY_POLICY);
             goto done;
         }
         Credentials = TRUE;

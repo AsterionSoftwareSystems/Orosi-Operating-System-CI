@@ -16,6 +16,8 @@
 #include <ndk/setypes.h>
 #include <irpcss_c.h>
 #include <til.h>
+#include <softpub.h>
+#include <mssip.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(appinfo);
 
@@ -77,6 +79,9 @@ StopRpcServer(VOID)
 /* The caller does not choose job breakaway for a child it gets without a prompt */
 #define APPINFO_AUTO_APPROVED_CREATION_FLAGS (APPINFO_ALLOWED_CREATION_FLAGS & ~CREATE_BREAKAWAY_FROM_JOB)
 
+#ifndef TokenElevationTypeDefault
+#define TokenElevationTypeDefault 1
+#endif
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
 #endif
@@ -1287,6 +1292,206 @@ StartedImageIsHeld(
     return Same;
 }
 
+/* uiAccess: the image's own manifest, through the loader's parser; the file is held open
+ * without write or delete sharing, so this path still names the content that was checked.
+ * Only asInvoker carries the grant; a uiAccess image that asks for an administrator goes
+ * through the normal consent path. */
+
+/* A validly Authenticode-signed image chains to a trusted root, checked on the held handle
+ * (never re-opened by name). Only ERROR_SUCCESS is trusted; a stub or any error counts as
+ * untrusted, so a broken WinVerifyTrust fails closed. The chain alone is not enough: wintrust
+ * skips the image-hash check for a signature that is not Authenticode indirect data, so the
+ * decoded signature must be PE-image indirect data, or a stapled catalog signature would pass
+ * with nothing binding it to this image's bytes. */
+static
+BOOL
+WinVerifyTrustOk(
+    _In_ HANDLE hImage)
+{
+    WINTRUST_FILE_INFO FileInfo;
+    WINTRUST_DATA TrustData;
+    CRYPT_PROVIDER_DATA *ProviderData;
+    GUID Action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    BOOL Trusted = FALSE;
+
+    ZeroMemory(&FileInfo, sizeof(FileInfo));
+    FileInfo.cbStruct = sizeof(FileInfo);
+    FileInfo.hFile = hImage;
+    ZeroMemory(&TrustData, sizeof(TrustData));
+    TrustData.cbStruct = sizeof(TrustData);
+    TrustData.dwUIChoice = WTD_UI_NONE;
+    TrustData.fdwRevocationChecks = WTD_REVOKE_NONE;
+    TrustData.dwUnionChoice = WTD_CHOICE_FILE;
+    TrustData.pFile = &FileInfo;
+    TrustData.dwStateAction = WTD_STATEACTION_VERIFY;
+    if (WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &Action, &TrustData) == ERROR_SUCCESS)
+    {
+        ProviderData = WTHelperProvDataFromStateData(TrustData.hWVTStateData);
+        if (ProviderData != NULL && ProviderData->hMsg != NULL && ProviderData->pPDSip != NULL &&
+            ProviderData->pPDSip->psIndirectData != NULL)
+        {
+            char ContentType[sizeof(SPC_INDIRECT_DATA_OBJID)];
+            DWORD ContentTypeSize = sizeof(ContentType);
+
+            /* psIndirectData is untyped: read it as SIP_INDIRECT_DATA only once the inner content
+             * is known to be indirect data (a stapled catalog decodes to a CTL_INFO instead), then
+             * require the indirect data to describe a PE image, the test the verifier hashes on. */
+            if (CryptMsgGetParam(ProviderData->hMsg, CMSG_INNER_CONTENT_TYPE_PARAM, 0,
+                                 ContentType, &ContentTypeSize) &&
+                !strcmp(ContentType, SPC_INDIRECT_DATA_OBJID) &&
+                ProviderData->pPDSip->psIndirectData->Data.pszObjId != NULL &&
+                !strcmp(ProviderData->pPDSip->psIndirectData->Data.pszObjId, SPC_PE_IMAGE_DATA_OBJID))
+            {
+                Trusted = TRUE;
+            }
+        }
+    }
+    TrustData.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &Action, &TrustData);
+    return Trusted;
+}
+
+/* The uiAccess trust question is only "is this image trusted": listed by content hash on the
+ * held handle (the argument rule governs auto-elevation only), or validly Authenticode-signed. */
+static
+BOOL
+UiAccessImageTrusted(
+    _In_ HANDLE hImage,
+    _In_ PCWSTR FinalPath)
+{
+    BOOL Listed = FALSE;
+
+    if (TilCheckImage(hImage, FinalPath, NULL, TIL_ROLE_UI_ACCESS, &Listed) == ERROR_SUCCESS && Listed)
+        return TRUE;
+    return WinVerifyTrustOk(hImage);
+}
+
+static
+BOOL
+ImageRequestsUiAccess(
+    _In_ PCWSTR FinalPath)
+{
+    ACTCTXW ActCtx = { sizeof(ActCtx) };
+    ACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION RunLevel;
+    HANDLE hActCtx;
+    BOOL UiAccess = FALSE;
+
+    ActCtx.dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID;
+    ActCtx.lpSource = FinalPath;
+    ActCtx.lpResourceName = MAKEINTRESOURCEW(1);
+    hActCtx = CreateActCtxW(&ActCtx);
+    if (hActCtx == INVALID_HANDLE_VALUE)
+        return FALSE;
+    /* The uiAccess attribute rides the run-level information, not the
+     * applicationSettings entities QueryActCtxSettingsW reads */
+    if (QueryActCtxW(0, hActCtx, NULL, RunlevelInformationInActivationContext,
+                     &RunLevel, sizeof(RunLevel), NULL) &&
+        RunLevel.RunLevel == ACTCTX_RUN_LEVEL_AS_INVOKER &&
+        RunLevel.UiAccess != 0)
+    {
+        UiAccess = TRUE;
+    }
+    ReleaseActCtx(hActCtx);
+    return UiAccess;
+}
+
+/* The grant of a validated image: TokenUIAccess plus a stepped integrity label on the caller's
+ * token (Win11 measured: a split admin's uiAccess token is Limited + 0x3000, a standard user's
+ * is Default + 0x2010). The broker's SeTcbPrivilege allows both; no privilege or group is added. */
+static
+BOOL
+GrantUiAccess(
+    _In_ HANDLE hToken,
+    _In_ DWORD IntegrityRid)
+{
+    SID_IDENTIFIER_AUTHORITY MandatoryAuthority = SECURITY_MANDATORY_LABEL_AUTHORITY;
+    TOKEN_MANDATORY_LABEL Label;
+    PSID HighSid;
+    ULONG Value = 1;
+    BOOL Ok;
+
+    if (!SetTokenInformation(hToken, TokenUIAccess, &Value, sizeof(Value)))
+        return FALSE;
+
+    if (!AllocateAndInitializeSid(&MandatoryAuthority, 1, IntegrityRid,
+                                  0, 0, 0, 0, 0, 0, 0, &HighSid))
+    {
+        return FALSE;
+    }
+    Label.Label.Sid = HighSid;
+    Label.Label.Attributes = 0;
+    Ok = SetTokenInformation(hToken, TokenIntegrityLevel, &Label,
+                             (DWORD)(sizeof(Label) + GetLengthSid(HighSid)));
+    FreeSid(HighSid);
+    return Ok;
+}
+
+/* The token of a uiAccess launch: a duplicate of the caller's own token. The grant needs the
+ * image in a secure location; a split admin's filtered half gets High, a standard user (a
+ * non-elevated Default token) gets 0x2010, and an unreadable elevation answer grants nothing.
+ * The grant is all or nothing: a token that could not be marked runs unmarked, never refused. */
+static
+DWORD
+PrepareUiAccessToken(
+    _In_ HANDLE hCallerToken,
+    _In_ PCWSTR FinalPath,
+    _Out_ PHANDLE phLaunchToken,
+    _Out_ PBOOL pGranted)
+{
+    HANDLE hLaunchToken;
+    DWORD Value, Elevated, SecurePaths, GrantRid = 0;
+
+    *phLaunchToken = NULL;
+    *pGranted = FALSE;
+
+    SecurePaths = ReadPolicyDword(L"EnableSecureUIAPaths", 1);
+    if ((SecurePaths == 0 || TilIsAdminOnlyLocation(FinalPath)) &&
+        GetTokenDword(hCallerToken, TokenElevationType, &Value))
+    {
+        if (Value == TokenElevationTypeLimited)
+        {
+            GrantRid = SECURITY_MANDATORY_HIGH_RID;
+        }
+        else if (Value == TokenElevationTypeDefault)
+        {
+            /* A standard user is a non-elevated Default token; a full admin is Default but
+             * elevated, and starts the image itself. */
+            Elevated = 1;
+            if (GetTokenDword(hCallerToken, TokenElevation, &Elevated) && Elevated == 0)
+                GrantRid = 0x2010;
+        }
+    }
+
+    if (!DuplicateTokenEx(hCallerToken, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation,
+                          TokenPrimary, &hLaunchToken))
+    {
+        return GetLastError();
+    }
+
+    if (GrantRid != 0)
+    {
+        if (GrantUiAccess(hLaunchToken, GrantRid))
+        {
+            *pGranted = TRUE;
+            if (SecurePaths == 0)
+                WARN("Granting uiAccess to %S while EnableSecureUIAPaths is off\n", FinalPath);
+        }
+        else
+        {
+            /* The grant is all or nothing: a token that could not be marked runs unmarked */
+            CloseHandle(hLaunchToken);
+            if (!DuplicateTokenEx(hCallerToken, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation,
+                                  TokenPrimary, &hLaunchToken))
+            {
+                return GetLastError();
+            }
+        }
+    }
+
+    *phLaunchToken = hLaunchToken;
+    return ERROR_SUCCESS;
+}
+
 void
 __stdcall
 RAiLaunchAdminProcess(
@@ -1309,14 +1514,14 @@ RAiLaunchAdminProcess(
     APPINFO_ADMIN_PROMPT Policy = AppInfoPromptConsent;
     DWORD SessionId = 0, CallerPid = 0, Length, dwError, Type = 0, UserPolicy;
     DWORD_PTR hwndOwner = 0;
-    HANDLE ProcessToken = NULL, VerifiedToken = NULL;
+    HANDLE ProcessToken = NULL, VerifiedToken = NULL, UiAccessToken = NULL;
     BOOL ForceSecureDesktop = FALSE;
     handle_t hSecureDesktop = NULL;
     PSID CallerSid = NULL;
     BYTE CallerUserBuf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
     WCHAR Account[256] = L"", User[256], Domain[256], ProfileUser[256], ProfileDomain[256];
     BOOL Allowed = FALSE, AutoApproved = FALSE, Credentials = FALSE, VerifyOnly = FALSE;
-    BOOL StandardUser = FALSE, ProfileLoaded = FALSE;
+    BOOL StandardUser = FALSE, ProfileLoaded = FALSE, UiAccess = FALSE;
 
     TRACE("RAiLaunchAdminProcess(%p %p %p)\n", hBinding, pRequest, pResponse);
 
@@ -1349,14 +1554,46 @@ RAiLaunchAdminProcess(
      * split administrator uses ConsentPromptBehaviorAdmin and its own linked token. A standard
      * user uses ConsentPromptBehaviorUser and the token of an administrator's new logon. */
     if (TokenIsAdministrator(hCallerToken) ||
-        (GetTokenInformation(hCallerToken, TokenElevationType, &Type, sizeof(Type), &Length) &&
-         Type == TokenElevationTypeFull))
+        !GetTokenInformation(hCallerToken, TokenElevationType, &Type, sizeof(Type), &Length) ||
+        Type == TokenElevationTypeFull)
     {
         dwError = ERROR_ELEVATION_REQUIRED;
         goto done;
     }
+    /* A Default token marked elevated (the LSA elevated-logon mark) without being an
+     * administrator is not the broker's business either; an unreadable elevation answer
+     * refuses, never falls through to a prompt. */
+    if (Type == TokenElevationTypeDefault)
+    {
+        DWORD Elevated = 1;
 
-    if (GetTokenInformation(hCallerToken, TokenElevationType, &Type, sizeof(Type), &Length) &&
+        if (!GetTokenDword(hCallerToken, TokenElevation, &Elevated) || Elevated != 0)
+        {
+            dwError = ERROR_ELEVATION_REQUIRED;
+            goto done;
+        }
+    }
+
+    /* A uiAccess (asInvoker) image never prompts: it is validated and launched here. Trust is
+     * decided first - an untrusted image is refused (ERROR_CANCELLED), never started without
+     * the grant; a trusted one is granted in a secure location and started without the grant
+     * outside one, as Win11 does. A granted launch gets the same hygiene as an auto-approved
+     * one: nothing the caller chose but the arguments reaches the elevated process. */
+    if (ImageRequestsUiAccess(FinalPath))
+    {
+        if (!UiAccessImageTrusted(hImage, FinalPath))
+        {
+            dwError = ERROR_CANCELLED;
+            goto done;
+        }
+        dwError = PrepareUiAccessToken(hCallerToken, FinalPath, &UiAccessToken, &UiAccess);
+        if (dwError != ERROR_SUCCESS)
+            goto done;
+        ProcessToken = UiAccessToken;
+        AutoApproved = UiAccess;
+        Policy = AppInfoPromptNone;
+    }
+    else if (GetTokenInformation(hCallerToken, TokenElevationType, &Type, sizeof(Type), &Length) &&
         Type == TokenElevationTypeLimited &&
         GetTokenInformation(hCallerToken, TokenLinkedToken, &Linked, sizeof(Linked), &Length) &&
         Linked.LinkedToken != NULL)
@@ -1607,6 +1844,8 @@ done:
         UnloadUserProfile(VerifiedToken, Profile.hProfile);
     if (VerifiedToken != NULL)
         CloseHandle(VerifiedToken);
+    if (UiAccessToken != NULL)
+        CloseHandle(UiAccessToken);
     if (Linked.LinkedToken != NULL)
         CloseHandle(Linked.LinkedToken);
     if (hCallerToken != NULL)

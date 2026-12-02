@@ -12,7 +12,7 @@
 #include <appinfo_s.h>
 #include <wlsecdesk_c.h>
 #include <svcdesk.h>
-#include <irpcss.h>
+#include <irpcss_c.h>
 #include <til.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(appinfo);

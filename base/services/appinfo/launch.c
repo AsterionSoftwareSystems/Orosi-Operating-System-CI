@@ -1031,6 +1031,7 @@ RAiActivateElevatedClass(
     TOKEN_LINKED_TOKEN Linked = { NULL };
     PPENDING_PROMPT Prompt = NULL;
     PELEVATED_SERVER_WATCH Watch = NULL;
+    PDESKTOP_GRANT Grant = NULL;
     PVOID Environment = NULL;
     STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
     PROCESS_INFORMATION ProcessInfo = { 0 };
@@ -1068,8 +1069,9 @@ RAiActivateElevatedClass(
         hr = E_UNEXPECTED;
         goto done;
     }
+    /* 1 and 3 ask for credentials, which this path does not offer; 2 and 4 are consent, as on Windows */
     Policy = ReadPolicyDword(L"ConsentPromptBehaviorAdmin", 5);
-    if (Policy == 1 || Policy == 3 || Policy == 4)
+    if (Policy == 1 || Policy == 3)
     {
         hr = HRESULT_FROM_WIN32(ERROR_ELEVATION_REQUIRED);
         goto done;
@@ -1128,7 +1130,8 @@ RAiActivateElevatedClass(
             goto done;
         }
         ConsentDesktop = Desktop;
-        if (ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
+        /* policy 2 is consent on the secure desktop whatever PromptOnSecureDesktop says */
+        if (Policy == 2 || ReadPolicyDword(L"PromptOnSecureDesktop", 1) != 0)
         {
             dwError = SecureDesktopBegin(SessionId, CONSENT_TIMEOUT_MS, &hSecureDesktop);
             if (dwError != ERROR_SUCCESS)
@@ -1172,6 +1175,17 @@ RAiActivateElevatedClass(
         hr = HRESULT_FROM_WIN32(GetLastError());
         goto done;
     }
+    /* The server's windows live on the caller's desktop, as for RAiLaunchAdminProcess */
+    if (!CallerIsServiceAccount(hBinding))
+    {
+        Grant = GrantDesktopAccess(hBinding, Linked.LinkedToken, Desktop, SessionId, &dwError);
+        if (Grant == NULL)
+        {
+            ERR("Granting access to %S failed with error %lu; the elevated server is not started\n", Desktop, dwError);
+            hr = HRESULT_FROM_WIN32(dwError);
+            goto done;
+        }
+    }
     dwError = CreateSanitizedEnvironment(Linked.LinkedToken, &Environment);
     if (dwError != ERROR_SUCCESS)
     {
@@ -1201,6 +1215,8 @@ RAiActivateElevatedClass(
     hr = MintElevatedTicket(&pRequest->Clsid, CallerPid, ProcessInfo.dwProcessId);
     if (FAILED(hr))
         goto kill;
+    if (Grant && WatchDesktopGrant(Grant, ProcessInfo.hProcess))
+        Grant = NULL;
 
     Watch = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*Watch));
     if (Watch == NULL ||
@@ -1246,6 +1262,8 @@ done:
         SecureDesktopEnd(hSecureDesktop);
     if (Prompt != NULL)
         EndPrompt(Prompt);
+    if (Grant != NULL)
+        ReleaseDesktopGrant(Grant);
     if (hDllFile != NULL)
         CloseHandle(hDllFile);
     if (hServerFile != NULL)

@@ -1,0 +1,944 @@
+/*
+ * PROJECT:     Orosi Explorer
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Windows 11 style Start menu host (StartMenuStyle 1)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "precomp.h"
+
+/* Geometry at 96 dpi, measured on the reference (taskbar-w11/ref/startmenu/W11-METRICS.md) */
+enum
+{
+    SM3_WIDTH = 642,            /* with the 1 px border */
+    SM3_HEIGHT = 670,
+    SM3_GAP = 12,               /* menu bottom to taskbar top */
+    SM3_RADIUS = 8,
+    SM3_SEARCH_X = 33,
+    SM3_SEARCH_Y = 34,
+    SM3_SEARCH_W = 573,
+    SM3_SEARCH_H = 30,
+    SM3_SEARCH_GLYPH_X = 22,    /* from the pill's left edge */
+    SM3_SEARCH_TEXT_X = 43,
+    SM3_HEADER_X = 64,
+    SM3_PINNED_Y = 111,         /* top of the header text */
+    SM3_ALLAPPS_X = 498,
+    SM3_ALLAPPS_Y = 106,
+    SM3_ALLAPPS_W = 77,
+    SM3_ALLAPPS_H = 22,
+    SM3_RECOMMENDED_Y = 431,
+    SM3_SEPARATOR_Y = 605,
+    SM3_BOTTOM_Y = 606,         /* bottom bar, 62 tall, to the border */
+    SM3_AVATAR_X = 64,
+    SM3_AVATAR_Y = 621,
+    SM3_AVATAR_D = 30,
+    SM3_NAME_X = 108,
+    SM3_POWER_X = 560,          /* 16x16 glyph */
+    SM3_POWER_Y = 629,
+    SM3_POWER_D = 16,
+    SM3_HOT_PAD = 12,           /* hover rectangle around the bottom bar glyphs */
+    SM3_SLIDE = 9,
+    SM3_ANIM_MS = 150,
+    SM3_TIMER_ANIM = 1,
+    SM3_IDC_SEARCH = 1000
+};
+
+enum SM3ANIMPHASE { SM3A_NONE, SM3A_OPEN, SM3A_CLOSE };
+enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_POWER, SM3H_USER };
+
+struct SM3PALETTE
+{
+    COLORREF Border, MenuBg, BottomBg, Sep;
+    COLORREF SearchFill, SearchBorder, ButtonFill, ButtonBorder;
+    COLORREF Text, Cue, Accent, HotFill, AvatarBg, AvatarFg;
+};
+
+/* Colours from the reference light and dark captures */
+static const SM3PALETTE g_SM3PalLight =
+{
+    RGB(190, 190, 190), RGB(242, 242, 242), RGB(238, 238, 238), RGB(224, 224, 224),
+    RGB(255, 255, 255), RGB(228, 228, 228), RGB(255, 255, 255), RGB(228, 228, 228),
+    RGB( 26,  26,  26), RGB( 96,  96,  96), RGB(  0, 103, 192), RGB(229, 229, 229),
+    RGB(204, 204, 204), RGB(255, 255, 255)
+};
+static const SM3PALETTE g_SM3PalDark =
+{
+    RGB( 64,  64,  64), RGB( 36,  36,  36), RGB( 28,  28,  28), RGB( 25,  25,  25),
+    RGB( 32,  32,  32), RGB( 51,  51,  51), RGB( 49,  49,  49), RGB( 58,  58,  58),
+    RGB(255, 255, 255), RGB(160, 160, 160), RGB( 76, 160, 232), RGB( 48,  48,  48),
+    RGB( 96,  96,  96), RGB(255, 255, 255)
+};
+static SM3PALETTE g_SM3Pal = g_SM3PalLight;
+static HBRUSH g_SM3EditBrush = NULL;
+
+static VOID
+SM3ClassicPalette(SM3PALETTE *pPal)
+{
+    pPal->Border = GetSysColor(COLOR_3DDKSHADOW);
+    pPal->MenuBg = GetSysColor(COLOR_MENU);
+    pPal->BottomBg = GetSysColor(COLOR_3DFACE);
+    pPal->Sep = GetSysColor(COLOR_3DSHADOW);
+    pPal->SearchFill = GetSysColor(COLOR_WINDOW);
+    pPal->SearchBorder = GetSysColor(COLOR_3DSHADOW);
+    pPal->ButtonFill = GetSysColor(COLOR_3DFACE);
+    pPal->ButtonBorder = GetSysColor(COLOR_3DSHADOW);
+    pPal->Text = GetSysColor(COLOR_MENUTEXT);
+    pPal->Cue = GetSysColor(COLOR_GRAYTEXT);
+    pPal->Accent = GetSysColor(COLOR_HIGHLIGHT);
+    pPal->HotFill = GetSysColor(COLOR_3DLIGHT);
+    pPal->AvatarBg = GetSysColor(COLOR_3DSHADOW);
+    pPal->AvatarFg = GetSysColor(COLOR_3DFACE);
+}
+
+/* Same choice as the Orosi menu: the taskbar material decides, else the colour scheme */
+static VOID
+SM3SelectPalette(VOID)
+{
+    COLORREF crTaskbar;
+
+    if (IsAppThemed())
+    {
+        g_SM3Pal = (DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_DARK) ? g_SM3PalDark : g_SM3PalLight;
+        if (ShellGetTaskbarMaterial(&crTaskbar))
+            g_SM3Pal = ShellColorIsLight(crTaskbar) ? g_SM3PalLight : g_SM3PalDark;
+    }
+    else
+    {
+        SM3ClassicPalette(&g_SM3Pal);
+    }
+
+    if (g_SM3EditBrush)
+        DeleteObject(g_SM3EditBrush);
+    g_SM3EditBrush = CreateSolidBrush(g_SM3Pal.SearchFill);
+}
+
+static double
+SM3EaseOut(double t)
+{
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+    double u = 1.0 - t;
+    return 1.0 - u * u * u;
+}
+
+static double
+SM3EaseIn(double t)
+{
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+    return t * t * t;
+}
+
+/* The reference centres the menu when the taskbar is centred (TaskbarAl absent or 1) */
+static BOOL
+SM3IsTaskbarCentered(VOID)
+{
+    DWORD dwValue = 1, cbSize = sizeof(dwValue);
+
+    if (SHGetValueW(HKEY_CURRENT_USER,
+                    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                    L"TaskbarAl", NULL, &dwValue, &cbSize) != ERROR_SUCCESS)
+        return TRUE;
+    return dwValue != 0;
+}
+
+typedef CWinTraits<WS_POPUP | WS_CLIPCHILDREN,
+                   WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED> CStartMenu3Traits;
+
+class CStartMenu3Wnd :
+    public CWindowImpl<CStartMenu3Wnd, CWindow, CStartMenu3Traits>
+{
+public:
+    DECLARE_WND_CLASS_EX(L"StartMenu3", CS_DROPSHADOW, COLOR_WINDOW)
+
+    ITrayWindow *m_Tray;
+    HWND m_hwndTray;
+    HWND m_hwndEdit;
+    HFONT m_hFontText;      /* search cue, user name */
+    HFONT m_hFontHeader;    /* Pinned, Recommended */
+    HFONT m_hFontSmall;     /* All apps */
+    int m_iDpi;
+    SIZE m_size;
+
+    RECT m_rcSearch, m_rcAllApps, m_rcPower, m_rcUser, m_rcName;
+    int m_iHot;
+    int m_iPressed;
+    BOOL m_bTracking;
+    BOOL m_bInMenu;
+
+    int m_AnimPhase;
+    ULONGLONG m_AnimT0;
+    ULONGLONG m_LastDismiss;
+    POINT m_ptFinal;
+    int m_dxSlide, m_dySlide;
+    UINT m_uPosition;
+    WCHAR m_szUser[128];
+
+    CStartMenu3Wnd() :
+        m_Tray(NULL), m_hwndTray(NULL), m_hwndEdit(NULL),
+        m_hFontText(NULL), m_hFontHeader(NULL), m_hFontSmall(NULL),
+        m_iDpi(96), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
+        m_bTracking(FALSE), m_bInMenu(FALSE),
+        m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
+        m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM)
+    {
+        ZeroMemory(&m_size, sizeof(m_size));
+        ZeroMemory(&m_ptFinal, sizeof(m_ptFinal));
+        ZeroMemory(&m_rcSearch, sizeof(m_rcSearch));
+        ZeroMemory(&m_rcAllApps, sizeof(m_rcAllApps));
+        ZeroMemory(&m_rcPower, sizeof(m_rcPower));
+        ZeroMemory(&m_rcUser, sizeof(m_rcUser));
+        ZeroMemory(&m_rcName, sizeof(m_rcName));
+        m_szUser[0] = UNICODE_NULL;
+    }
+
+    int Sc(int v) const { return MulDiv(v, m_iDpi, 96); }
+    int MenuW() const { return Sc(SM3_WIDTH); }
+    int MenuH() const { return Sc(SM3_HEIGHT); }
+
+    BOOL Init(ITrayWindow *pTray, HWND hwndTray)
+    {
+        m_Tray = pTray;
+        m_hwndTray = hwndTray;
+        return Create(hwndTray, CWindow::rcDefault, NULL) != NULL;
+    }
+
+    VOID Term()
+    {
+        if (IsWindow())
+            DestroyWindow();
+    }
+
+    BOOL IsMenuVisible()
+    {
+        return IsWindow() && IsWindowVisible() && m_AnimPhase != SM3A_CLOSE;
+    }
+
+    VOID BuildFonts()
+    {
+        NONCLIENTMETRICSW ncm;
+        LOGFONTW lf;
+
+        ncm.cbSize = sizeof(ncm);
+        ZeroMemory(&lf, sizeof(lf));
+        if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0))
+            lf = ncm.lfMenuFont;
+
+        StringCchCopyW(lf.lfFaceName, _countof(lf.lfFaceName), L"Segoe UI");
+        lf.lfItalic = FALSE;
+        lf.lfQuality = ANTIALIASED_QUALITY;
+
+        lf.lfHeight = -Sc(14);
+        lf.lfWeight = FW_NORMAL;
+        m_hFontText = CreateFontIndirectW(&lf);
+
+        lf.lfWeight = FW_SEMIBOLD;
+        m_hFontHeader = CreateFontIndirectW(&lf);
+
+        lf.lfHeight = -Sc(12);
+        lf.lfWeight = FW_NORMAL;
+        m_hFontSmall = CreateFontIndirectW(&lf);
+    }
+
+    VOID DestroyFonts()
+    {
+        if (m_hFontText) { DeleteObject(m_hFontText); m_hFontText = NULL; }
+        if (m_hFontHeader) { DeleteObject(m_hFontHeader); m_hFontHeader = NULL; }
+        if (m_hFontSmall) { DeleteObject(m_hFontSmall); m_hFontSmall = NULL; }
+    }
+
+    /* Rounded corners: a layered window with LWA_ALPHA has no per pixel alpha */
+    VOID ApplyRegion()
+    {
+        int w = MenuW(), h = MenuH();
+        HRGN hrgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, Sc(SM3_RADIUS) * 2, Sc(SM3_RADIUS) * 2);
+        if (hrgn)
+            SetWindowRgn(hrgn, IsWindowVisible());
+    }
+
+    VOID Layout()
+    {
+        SetRect(&m_rcSearch, Sc(SM3_SEARCH_X), Sc(SM3_SEARCH_Y),
+                Sc(SM3_SEARCH_X + SM3_SEARCH_W), Sc(SM3_SEARCH_Y + SM3_SEARCH_H));
+        SetRect(&m_rcAllApps, Sc(SM3_ALLAPPS_X), Sc(SM3_ALLAPPS_Y),
+                Sc(SM3_ALLAPPS_X + SM3_ALLAPPS_W), Sc(SM3_ALLAPPS_Y + SM3_ALLAPPS_H));
+        SetRect(&m_rcPower, Sc(SM3_POWER_X - SM3_HOT_PAD), Sc(SM3_POWER_Y - SM3_HOT_PAD),
+                Sc(SM3_POWER_X + SM3_POWER_D + SM3_HOT_PAD), Sc(SM3_POWER_Y + SM3_POWER_D + SM3_HOT_PAD));
+        SetRect(&m_rcUser, Sc(SM3_AVATAR_X), Sc(SM3_AVATAR_Y),
+                Sc(SM3_AVATAR_X + SM3_AVATAR_D), Sc(SM3_AVATAR_Y + SM3_AVATAR_D));
+        SetRect(&m_rcName, Sc(SM3_NAME_X), Sc(SM3_AVATAR_Y),
+                Sc(SM3_POWER_X - SM3_HOT_PAD), Sc(SM3_AVATAR_Y + SM3_AVATAR_D));
+
+        if (m_hwndEdit)
+        {
+            int cy = Sc(20);
+            int y = (m_rcSearch.top + m_rcSearch.bottom - cy) / 2;
+            ::SetWindowPos(m_hwndEdit, NULL,
+                           m_rcSearch.left + Sc(SM3_SEARCH_TEXT_X), y,
+                           m_rcSearch.right - Sc(14) - (m_rcSearch.left + Sc(SM3_SEARCH_TEXT_X)), cy,
+                           SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    HRESULT Popup(const RECT *prcBtn, UINT uPos)
+    {
+        if (!IsWindow())
+            return E_FAIL;
+        if (IsMenuVisible())
+            return S_FALSE;
+
+        ULONGLONG now = GetTickCount64();
+        if (now - m_LastDismiss < 300)
+            return S_FALSE;
+
+        m_uPosition = uPos;
+        SM3SelectPalette();
+
+        int w = MenuW(), h = MenuH();
+        m_size.cx = w;
+        m_size.cy = h;
+        ApplyRegion();
+
+        MONITORINFO mi;
+        mi.cbSize = sizeof(mi);
+        POINT ptRef = { prcBtn->left, prcBtn->top };
+        GetMonitorInfoW(MonitorFromPoint(ptRef, MONITOR_DEFAULTTONEAREST), &mi);
+
+        int gap = Sc(SM3_GAP);
+        BOOL bCentered = SM3IsTaskbarCentered();
+        int x, y;
+        m_dxSlide = 0;
+        m_dySlide = 0;
+        switch (uPos)
+        {
+            case ABE_TOP:
+                x = bCentered ? (mi.rcMonitor.left + mi.rcMonitor.right - w) / 2 : prcBtn->left;
+                y = prcBtn->bottom + gap;
+                m_dySlide = -Sc(SM3_SLIDE);
+                break;
+            case ABE_LEFT:
+                x = prcBtn->right + gap;
+                y = prcBtn->top;
+                m_dxSlide = -Sc(SM3_SLIDE);
+                break;
+            case ABE_RIGHT:
+                x = prcBtn->left - gap - w;
+                y = prcBtn->top;
+                m_dxSlide = Sc(SM3_SLIDE);
+                break;
+            default:
+                x = bCentered ? (mi.rcMonitor.left + mi.rcMonitor.right - w) / 2 : prcBtn->left;
+                y = prcBtn->top - gap - h;
+                m_dySlide = Sc(SM3_SLIDE);
+                break;
+        }
+
+        if (x + w > mi.rcMonitor.right) x = mi.rcMonitor.right - w;
+        if (x < mi.rcMonitor.left) x = mi.rcMonitor.left;
+        if (y + h > mi.rcMonitor.bottom) y = mi.rcMonitor.bottom - h;
+        if (y < mi.rcMonitor.top) y = mi.rcMonitor.top;
+
+        m_ptFinal.x = x;
+        m_ptFinal.y = y;
+        m_iHot = SM3H_NONE;
+        m_iPressed = SM3H_NONE;
+
+        Layout();
+        ::SetWindowTextW(m_hwndEdit, L"");
+        ::ShowWindow(m_hwndEdit, SW_SHOW);
+
+        m_AnimPhase = SM3A_OPEN;
+        m_AnimT0 = now;
+
+        SetLayeredWindowAttributes(m_hWnd, 0, 0, LWA_ALPHA);
+        SetWindowPos(HWND_TOPMOST, x + m_dxSlide, y + m_dySlide, w, h,
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        ::SetForegroundWindow(m_hWnd);
+        ::SetFocus(m_hwndEdit);
+
+        InvalidateRect(NULL, FALSE);
+        SetTimer(SM3_TIMER_ANIM, 16, NULL);
+        return S_OK;
+    }
+
+    VOID Hide()
+    {
+        if (!IsWindow() || !IsWindowVisible())
+            return;
+        if (m_AnimPhase == SM3A_CLOSE)
+            return;
+
+        Tray_OnStartMenuDismissed(m_Tray);
+
+        m_AnimPhase = SM3A_CLOSE;
+        m_AnimT0 = GetTickCount64();
+        SetTimer(SM3_TIMER_ANIM, 16, NULL);
+    }
+
+    VOID FinishHide()
+    {
+        m_AnimPhase = SM3A_NONE;
+        ShowWindow(SW_HIDE);
+        ::SetWindowTextW(m_hwndEdit, L"");
+        m_iHot = SM3H_NONE;
+        m_iPressed = SM3H_NONE;
+    }
+
+    int HitTest(POINT pt)
+    {
+        if (PtInRect(&m_rcAllApps, pt))
+            return SM3H_ALLAPPS;
+        if (PtInRect(&m_rcPower, pt))
+            return SM3H_POWER;
+        if (PtInRect(&m_rcUser, pt) || PtInRect(&m_rcName, pt))
+            return SM3H_USER;
+        return SM3H_NONE;
+    }
+
+    VOID ShowPowerMenu()
+    {
+        HMENU hMenu = CreatePopupMenu();
+        if (!hMenu)
+            return;
+
+        if (StartMenuPower_IsCommandAllowed(SM2F_SLEEP))
+            AppendMenuW(hMenu, MF_STRING, SM2F_SLEEP, SM2Str(IDS_SM2_SLEEP));
+        if (StartMenuPower_IsCommandAllowed(SM2F_HIBERNATE))
+            AppendMenuW(hMenu, MF_STRING, SM2F_HIBERNATE, SM2Str(IDS_SM2_HIBERNATE));
+        if (StartMenuPower_IsCommandAllowed(SM2F_SHUTDOWN))
+            AppendMenuW(hMenu, MF_STRING, SM2F_SHUTDOWN, SM2Str(IDS_SM2_SHUTDOWN));
+        if (StartMenuPower_IsCommandAllowed(SM2F_RESTART))
+            AppendMenuW(hMenu, MF_STRING, SM2F_RESTART, SM2Str(IDS_SM2_RESTART));
+
+        POINT pt = { m_rcPower.right, m_rcPower.top };
+        ClientToScreen(&pt);
+
+        m_bInMenu = TRUE;
+        int nCmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_NONOTIFY,
+                                  pt.x, pt.y, 0, m_hWnd, NULL);
+        m_bInMenu = FALSE;
+        DestroyMenu(hMenu);
+
+        if (nCmd)
+        {
+            Hide();
+            StartMenuPower_DoCommand(m_hwndTray, nCmd);
+        }
+        else if (::GetForegroundWindow() != m_hWnd)
+        {
+            Hide();
+        }
+    }
+
+    /* Painting */
+
+    VOID DrawTextAt(HDC hdc, HFONT hFont, COLORREF cr, LPCWSTR psz, const RECT *prc, UINT uFmt)
+    {
+        HGDIOBJ hOld = SelectObject(hdc, hFont);
+        RECT rc = *prc;
+        SetTextColor(hdc, cr);
+        DrawTextW(hdc, psz, -1, &rc, uFmt | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(hdc, hOld);
+    }
+
+    VOID DrawSearchPill(HDC hdc)
+    {
+        HPEN hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.SearchBorder);
+        HBRUSH hbr = CreateSolidBrush(g_SM3Pal.SearchFill);
+        HGDIOBJ hPenOld = SelectObject(hdc, hPen);
+        HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+        int r = m_rcSearch.bottom - m_rcSearch.top;
+        RoundRect(hdc, m_rcSearch.left, m_rcSearch.top, m_rcSearch.right, m_rcSearch.bottom, r, r);
+        SelectObject(hdc, hbrOld);
+        SelectObject(hdc, hPenOld);
+        DeleteObject(hbr);
+        DeleteObject(hPen);
+
+        /* Magnifier: a ring and a handle towards the bottom right */
+        int cx = m_rcSearch.left + Sc(SM3_SEARCH_GLYPH_X);
+        int cy = (m_rcSearch.top + m_rcSearch.bottom) / 2 - Sc(1);
+        int rad = Sc(5);
+        hPen = CreatePen(PS_SOLID, Sc(2), g_SM3Pal.Accent);
+        hPenOld = SelectObject(hdc, hPen);
+        hbrOld = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        Ellipse(hdc, cx - rad, cy - rad, cx + rad + 1, cy + rad + 1);
+        MoveToEx(hdc, cx + rad - Sc(1), cy + rad - Sc(1), NULL);
+        LineTo(hdc, cx + rad + Sc(4), cy + rad + Sc(4));
+        SelectObject(hdc, hbrOld);
+        SelectObject(hdc, hPenOld);
+        DeleteObject(hPen);
+    }
+
+    VOID DrawAllAppsButton(HDC hdc)
+    {
+        BOOL bHot = (m_iHot == SM3H_ALLAPPS);
+        HPEN hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.ButtonBorder);
+        HBRUSH hbr = CreateSolidBrush(bHot ? g_SM3Pal.HotFill : g_SM3Pal.ButtonFill);
+        HGDIOBJ hPenOld = SelectObject(hdc, hPen);
+        HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+        RoundRect(hdc, m_rcAllApps.left, m_rcAllApps.top, m_rcAllApps.right, m_rcAllApps.bottom, Sc(8), Sc(8));
+        SelectObject(hdc, hbrOld);
+        SelectObject(hdc, hPenOld);
+        DeleteObject(hbr);
+        DeleteObject(hPen);
+
+        RECT rc = m_rcAllApps;
+        rc.left += Sc(12);
+        rc.right -= Sc(20);
+        DrawTextAt(hdc, m_hFontSmall, g_SM3Pal.Text, SM2Str(IDS_SM3_ALLAPPS), &rc, DT_LEFT | DT_VCENTER);
+
+        /* Chevron */
+        int x = m_rcAllApps.right - Sc(14);
+        int cy = (m_rcAllApps.top + m_rcAllApps.bottom) / 2;
+        hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.Text);
+        hPenOld = SelectObject(hdc, hPen);
+        MoveToEx(hdc, x, cy - Sc(4), NULL);
+        LineTo(hdc, x + Sc(4), cy);
+        LineTo(hdc, x - 1, cy + Sc(5));
+        SelectObject(hdc, hPenOld);
+        DeleteObject(hPen);
+    }
+
+    VOID DrawAvatar(HDC hdc)
+    {
+        HBRUSH hbr = CreateSolidBrush(g_SM3Pal.AvatarBg);
+        HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+        HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
+        Ellipse(hdc, m_rcUser.left, m_rcUser.top, m_rcUser.right + 1, m_rcUser.bottom + 1);
+        SelectObject(hdc, hbrOld);
+        DeleteObject(hbr);
+
+        /* Head and shoulders, clipped to the circle */
+        HRGN hrgn = CreateEllipticRgn(m_rcUser.left, m_rcUser.top, m_rcUser.right + 1, m_rcUser.bottom + 1);
+        SaveDC(hdc);
+        SelectClipRgn(hdc, hrgn);
+        hbr = CreateSolidBrush(g_SM3Pal.AvatarFg);
+        hbrOld = SelectObject(hdc, hbr);
+        int d = m_rcUser.right - m_rcUser.left;
+        int cx = (m_rcUser.left + m_rcUser.right) / 2;
+        int headR = d * 17 / 100;
+        int headCy = m_rcUser.top + d * 38 / 100;
+        Ellipse(hdc, cx - headR, headCy - headR, cx + headR + 1, headCy + headR + 1);
+        int bodyR = d * 32 / 100;
+        int bodyTop = headCy + headR + Sc(2);
+        Ellipse(hdc, cx - bodyR, bodyTop, cx + bodyR + 1, bodyTop + bodyR * 2);
+        SelectObject(hdc, hbrOld);
+        DeleteObject(hbr);
+        RestoreDC(hdc, -1);
+        DeleteObject(hrgn);
+        SelectObject(hdc, hPenOld);
+    }
+
+    VOID DrawPowerButton(HDC hdc)
+    {
+        if (m_iHot == SM3H_POWER)
+        {
+            HBRUSH hbr = CreateSolidBrush(g_SM3Pal.HotFill);
+            HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+            HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
+            RoundRect(hdc, m_rcPower.left, m_rcPower.top, m_rcPower.right + 1, m_rcPower.bottom + 1, Sc(8), Sc(8));
+            SelectObject(hdc, hPenOld);
+            SelectObject(hdc, hbrOld);
+            DeleteObject(hbr);
+        }
+
+        /* Power glyph: an open ring with the stem through the gap at the top */
+        int x0 = Sc(SM3_POWER_X), y0 = Sc(SM3_POWER_Y), d = Sc(SM3_POWER_D);
+        int cx = x0 + d / 2, cy = y0 + d / 2;
+        HPEN hPen = CreatePen(PS_SOLID, Sc(2), g_SM3Pal.Text);
+        HGDIOBJ hPenOld = SelectObject(hdc, hPen);
+        HGDIOBJ hbrOld = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        SetArcDirection(hdc, AD_CLOCKWISE);
+        Arc(hdc, x0 + 1, y0 + 1, x0 + d, y0 + d,
+            cx + d * 3 / 10, y0, cx - d * 3 / 10, y0);
+        MoveToEx(hdc, cx, y0 - 1, NULL);
+        LineTo(hdc, cx, cy);
+        SelectObject(hdc, hbrOld);
+        SelectObject(hdc, hPenOld);
+        DeleteObject(hPen);
+    }
+
+    LRESULT OnPaint(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(&ps);
+        RECT rc;
+        GetClientRect(&rc);
+
+        HDC hdcMem = CreateCompatibleDC(hdc);
+        HBITMAP hbm = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+        HGDIOBJ hbmOld = SelectObject(hdcMem, hbm);
+        SetBkMode(hdcMem, TRANSPARENT);
+
+        HBRUSH hbr = CreateSolidBrush(g_SM3Pal.MenuBg);
+        FillRect(hdcMem, &rc, hbr);
+        DeleteObject(hbr);
+
+        RECT rcBottom = { 0, Sc(SM3_BOTTOM_Y), rc.right, rc.bottom };
+        hbr = CreateSolidBrush(g_SM3Pal.BottomBg);
+        FillRect(hdcMem, &rcBottom, hbr);
+        DeleteObject(hbr);
+
+        RECT rcSep = { 1, Sc(SM3_SEPARATOR_Y), rc.right - 1, Sc(SM3_SEPARATOR_Y) + 1 };
+        hbr = CreateSolidBrush(g_SM3Pal.Sep);
+        FillRect(hdcMem, &rcSep, hbr);
+        DeleteObject(hbr);
+
+        DrawSearchPill(hdcMem);
+
+        RECT rcText;
+        SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_PINNED_Y) - Sc(4), m_rcAllApps.left, Sc(SM3_PINNED_Y) + Sc(18));
+        DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_PINNED), &rcText, DT_LEFT | DT_TOP);
+        SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) - Sc(4), rc.right - Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) + Sc(18));
+        DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_RECOMMENDED), &rcText, DT_LEFT | DT_TOP);
+
+        DrawAllAppsButton(hdcMem);
+        DrawAvatar(hdcMem);
+        DrawTextAt(hdcMem, m_hFontText, g_SM3Pal.Text, m_szUser, &m_rcName, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+        DrawPowerButton(hdcMem);
+
+        /* Border, inside the rounded region */
+        HPEN hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.Border);
+        HGDIOBJ hPenOld = SelectObject(hdcMem, hPen);
+        HGDIOBJ hbrOld = SelectObject(hdcMem, GetStockObject(NULL_BRUSH));
+        RoundRect(hdcMem, 0, 0, rc.right, rc.bottom, Sc(SM3_RADIUS) * 2, Sc(SM3_RADIUS) * 2);
+        SelectObject(hdcMem, hbrOld);
+        SelectObject(hdcMem, hPenOld);
+        DeleteObject(hPen);
+
+        BitBlt(hdc, 0, 0, rc.right, rc.bottom, hdcMem, 0, 0, SRCCOPY);
+        SelectObject(hdcMem, hbmOld);
+        DeleteObject(hbm);
+        DeleteDC(hdcMem);
+        EndPaint(&ps);
+        return 0;
+    }
+
+    LRESULT OnEraseBkgnd(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        return 1;
+    }
+
+    /* The search box: cue text while empty, Esc closes the menu */
+    static LRESULT CALLBACK EditSubclassProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
+                                             UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
+    {
+        CStartMenu3Wnd *pThis = (CStartMenu3Wnd *)dwRefData;
+
+        switch (uMsg)
+        {
+            case WM_KEYDOWN:
+                if (wParam == VK_ESCAPE)
+                {
+                    pThis->Hide();
+                    return 0;
+                }
+                break;
+
+            case WM_PAINT:
+            {
+                LRESULT lRet = DefSubclassProc(hwnd, uMsg, wParam, lParam);
+                if (::GetWindowTextLengthW(hwnd) == 0)
+                {
+                    HDC hdc = ::GetDC(hwnd);
+                    if (hdc)
+                    {
+                        RECT rc;
+                        ::GetClientRect(hwnd, &rc);
+                        SetBkMode(hdc, TRANSPARENT);
+                        pThis->DrawTextAt(hdc, pThis->m_hFontText, g_SM3Pal.Cue,
+                                          SM2Str(IDS_SM3_SEARCH), &rc, DT_LEFT | DT_VCENTER);
+                        ::ReleaseDC(hwnd, hdc);
+                    }
+                }
+                return lRet;
+            }
+
+            case WM_CHAR:
+            case WM_KEYUP:
+                if (::GetWindowTextLengthW(hwnd) <= 1)
+                    ::InvalidateRect(hwnd, NULL, TRUE);
+                break;
+        }
+        return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+    }
+
+    LRESULT OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        m_iDpi = (int)ShellGetDpiForWindow(m_hWnd);
+        if (m_iDpi <= 0)
+            m_iDpi = 96;
+
+        BuildFonts();
+        SM3SelectPalette();
+
+        if (!GetCurrentLoggedOnUserName(m_szUser, _countof(m_szUser)))
+            StringCchCopyW(m_szUser, _countof(m_szUser), L"User");
+
+        m_hwndEdit = CreateWindowExW(0, L"EDIT", L"",
+                                     WS_CHILD | ES_AUTOHSCROLL | ES_LEFT,
+                                     0, 0, 10, 10,
+                                     m_hWnd, (HMENU)(INT_PTR)SM3_IDC_SEARCH,
+                                     hExplorerInstance, NULL);
+        if (m_hwndEdit)
+        {
+            ::SendMessageW(m_hwndEdit, WM_SETFONT, (WPARAM)m_hFontText, FALSE);
+            SetWindowSubclass(m_hwndEdit, EditSubclassProc, 1, (DWORD_PTR)this);
+        }
+
+        Layout();
+        ApplyRegion();
+        return 0;
+    }
+
+    LRESULT OnDestroy(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        KillTimer(SM3_TIMER_ANIM);
+        if (m_hwndEdit)
+        {
+            RemoveWindowSubclass(m_hwndEdit, EditSubclassProc, 1);
+            m_hwndEdit = NULL;
+        }
+        DestroyFonts();
+        return 0;
+    }
+
+    LRESULT OnThemeChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        SM3SelectPalette();
+        InvalidateRect(NULL, TRUE);
+        return 0;
+    }
+
+    /* Monitor DPI or display layout changed: rebuild the scaled resources */
+    LRESULT OnDpiChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        bHandled = FALSE;
+
+        int iNewDpi = (int)ShellGetDpiForWindow(m_hWnd);
+        if (iNewDpi <= 0 || iNewDpi == m_iDpi)
+            return 0;
+
+        m_iDpi = iNewDpi;
+        DestroyFonts();
+        BuildFonts();
+        if (m_hwndEdit)
+            ::SendMessageW(m_hwndEdit, WM_SETFONT, (WPARAM)m_hFontText, TRUE);
+        Layout();
+        ApplyRegion();
+        if (IsWindowVisible())
+            SetWindowPos(NULL, 0, 0, MenuW(), MenuH(), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        InvalidateRect(NULL, TRUE);
+        return 0;
+    }
+
+    LRESULT OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        if (wParam != SM3_TIMER_ANIM)
+            return 0;
+
+        ULONGLONG now = GetTickCount64();
+        double t = (double)(now - m_AnimT0) / (double)SM3_ANIM_MS;
+
+        if (m_AnimPhase == SM3A_OPEN)
+        {
+            double p = SM3EaseOut(t);
+            SetLayeredWindowAttributes(m_hWnd, 0, (BYTE)(255.0 * p), LWA_ALPHA);
+            SetWindowPos(NULL, m_ptFinal.x + (int)(m_dxSlide * (1.0 - p)),
+                         m_ptFinal.y + (int)(m_dySlide * (1.0 - p)), 0, 0,
+                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (t >= 1.0)
+            {
+                m_AnimPhase = SM3A_NONE;
+                KillTimer(SM3_TIMER_ANIM);
+            }
+        }
+        else if (m_AnimPhase == SM3A_CLOSE)
+        {
+            double p = SM3EaseIn(t);
+            SetLayeredWindowAttributes(m_hWnd, 0, (BYTE)(255.0 * (1.0 - p)), LWA_ALPHA);
+            SetWindowPos(NULL, m_ptFinal.x + (int)(m_dxSlide * p),
+                         m_ptFinal.y + (int)(m_dySlide * p), 0, 0,
+                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (t >= 1.0)
+            {
+                KillTimer(SM3_TIMER_ANIM);
+                FinishHide();
+            }
+        }
+        else
+        {
+            KillTimer(SM3_TIMER_ANIM);
+        }
+        return 0;
+    }
+
+    LRESULT OnMouseMove(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        int iHot = HitTest(pt);
+
+        if (!m_bTracking)
+        {
+            TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, m_hWnd, 0 };
+            TrackMouseEvent(&tme);
+            m_bTracking = TRUE;
+        }
+        if (iHot != m_iHot)
+        {
+            m_iHot = iHot;
+            InvalidateRect(NULL, FALSE);
+        }
+        return 0;
+    }
+
+    LRESULT OnMouseLeave(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        m_bTracking = FALSE;
+        if (m_iHot != SM3H_NONE)
+        {
+            m_iHot = SM3H_NONE;
+            InvalidateRect(NULL, FALSE);
+        }
+        return 0;
+    }
+
+    LRESULT OnLButtonDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        m_iPressed = HitTest(pt);
+        if (m_iPressed == SM3H_NONE)
+            ::SetFocus(m_hwndEdit);
+        return 0;
+    }
+
+    LRESULT OnLButtonUp(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        int iHit = HitTest(pt);
+        int iPressed = m_iPressed;
+        m_iPressed = SM3H_NONE;
+
+        if (iHit != iPressed)
+            return 0;
+
+        /* The All apps page and the account flyout come with their own phases */
+        if (iHit == SM3H_POWER)
+            ShowPowerMenu();
+        return 0;
+    }
+
+    LRESULT OnKeyDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        if (wParam == VK_ESCAPE)
+            Hide();
+        return 0;
+    }
+
+    LRESULT OnActivate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        if (LOWORD(wParam) == WA_INACTIVE && !m_bInMenu && IsMenuVisible())
+        {
+            m_LastDismiss = GetTickCount64();
+            Hide();
+        }
+        return 0;
+    }
+
+    LRESULT OnSetFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        if (m_hwndEdit)
+            ::SetFocus(m_hwndEdit);
+        return 0;
+    }
+
+    LRESULT OnCtlColorEdit(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        HDC hdc = (HDC)wParam;
+        if (!g_SM3EditBrush)
+            SM3SelectPalette();
+        SetTextColor(hdc, g_SM3Pal.Text);
+        SetBkColor(hdc, g_SM3Pal.SearchFill);
+        return (LRESULT)g_SM3EditBrush;
+    }
+
+    LRESULT OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        Hide();
+        return 0;
+    }
+
+    BEGIN_MSG_MAP(CStartMenu3Wnd)
+        MESSAGE_HANDLER(WM_CREATE, OnCreate)
+        MESSAGE_HANDLER(WM_DESTROY, OnDestroy)
+        MESSAGE_HANDLER(WM_THEMECHANGED, OnThemeChanged)
+        MESSAGE_HANDLER(WM_SETTINGCHANGE, OnDpiChange)
+        MESSAGE_HANDLER(WM_DISPLAYCHANGE, OnDpiChange)
+        MESSAGE_HANDLER(WM_PAINT, OnPaint)
+        MESSAGE_HANDLER(WM_ERASEBKGND, OnEraseBkgnd)
+        MESSAGE_HANDLER(WM_TIMER, OnTimer)
+        MESSAGE_HANDLER(WM_MOUSEMOVE, OnMouseMove)
+        MESSAGE_HANDLER(WM_MOUSELEAVE, OnMouseLeave)
+        MESSAGE_HANDLER(WM_LBUTTONDOWN, OnLButtonDown)
+        MESSAGE_HANDLER(WM_LBUTTONUP, OnLButtonUp)
+        MESSAGE_HANDLER(WM_KEYDOWN, OnKeyDown)
+        MESSAGE_HANDLER(WM_ACTIVATE, OnActivate)
+        MESSAGE_HANDLER(WM_SETFOCUS, OnSetFocus)
+        MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColorEdit)
+        MESSAGE_HANDLER(WM_CLOSE, OnClose)
+    END_MSG_MAP()
+};
+
+static CStartMenu3Wnd *g_pStartMenu3 = NULL;
+
+HRESULT StartMenu3_Create(IN ITrayWindow *Tray, IN HWND hwndTray)
+{
+    if (g_pStartMenu3)
+        return S_FALSE;
+
+    CStartMenu3Wnd *pMenu = new CStartMenu3Wnd();
+    if (!pMenu)
+        return E_OUTOFMEMORY;
+
+    if (!pMenu->Init(Tray, hwndTray))
+    {
+        delete pMenu;
+        return E_FAIL;
+    }
+
+    g_pStartMenu3 = pMenu;
+    return S_OK;
+}
+
+HRESULT StartMenu3_Popup(IN const RECT *prcStartBtn, IN UINT uPosition)
+{
+    if (!g_pStartMenu3)
+        return E_FAIL;
+    return g_pStartMenu3->Popup(prcStartBtn, uPosition);
+}
+
+VOID StartMenu3_Hide(VOID)
+{
+    if (g_pStartMenu3)
+        g_pStartMenu3->Hide();
+}
+
+BOOL StartMenu3_IsVisible(VOID)
+{
+    return g_pStartMenu3 && g_pStartMenu3->IsMenuVisible();
+}
+
+VOID StartMenu3_Destroy(VOID)
+{
+    if (g_pStartMenu3)
+    {
+        g_pStartMenu3->Term();
+        delete g_pStartMenu3;
+        g_pStartMenu3 = NULL;
+    }
+    if (g_SM3EditBrush)
+    {
+        DeleteObject(g_SM3EditBrush);
+        g_SM3EditBrush = NULL;
+    }
+}

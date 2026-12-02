@@ -365,6 +365,8 @@ static DWORD VerifyCommon(const LN_TARGET *t, const WCHAR *pkgDir, const WCHAR *
 
     /* 1. manifest: read once, parsed and (below) signature-checked from the same bytes */
     err = LnReadFileAll(manifestPath, &manBytes, &manLen);
+    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+        err = LN_E_NOT_FOUND;                           /* no such package */
     if (!err)
         err = LnManifestParse((const char *)manBytes, manLen, &m);
     if (err)

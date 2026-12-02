@@ -156,6 +156,31 @@ ReadPolicyDword(
     return Value;
 }
 
+/* ConsentPromptBehaviorAdmin as Windows reads it: 0 elevates without asking, 1 and 3 ask for
+ * credentials, 2, 4 and 5 ask for consent; 1 and 2 always use the secure desktop. An unknown
+ * value asks for consent. */
+APPINFO_ADMIN_PROMPT
+AppInfoAdminPrompt(
+    _Out_opt_ PBOOL ForceSecureDesktop)
+{
+    DWORD Policy = ReadPolicyDword(L"ConsentPromptBehaviorAdmin", 5);
+
+    if (ForceSecureDesktop != NULL)
+        *ForceSecureDesktop = (Policy == 1 || Policy == 2);
+    switch (Policy)
+    {
+        case 0:
+            return AppInfoPromptNone;
+        case 1:
+        case 3:
+            return AppInfoPromptCredentials;
+        case 5:
+            return AppInfoPromptConsentOrAuto;
+        default:
+            return AppInfoPromptConsent;
+    }
+}
+
 static
 BOOL
 GetTokenDword(
@@ -542,8 +567,8 @@ RAiLaunchAdminProcess(
         goto done;
 
     /* The credential modes of the policy are the shell's credentials dialog, not ours */
-    Policy = ReadPolicyDword(L"ConsentPromptBehaviorAdmin", 5);
-    if (Policy == 1 || Policy == 3 || Policy == 4)
+    Policy = AppInfoAdminPrompt(NULL);
+    if (Policy == AppInfoPromptCredentials)
     {
         dwError = ERROR_ELEVATION_REQUIRED;
         goto done;
@@ -576,10 +601,10 @@ RAiLaunchAdminProcess(
     }
 
     /* Policy 5 is "consent for non-Windows binaries": a listed system component needs none */
-    if (Policy == 5)
+    if (Policy == AppInfoPromptConsentOrAuto)
         AutoApproved = IsAutoApprovedImage(hImage, SearchedPath, FinalPath, pRequest->CommandLine);
 
-    if (Policy != 0 && !AutoApproved)
+    if (Policy != AppInfoPromptNone && !AutoApproved)
     {
         DWORD OwnerPid = 0;
 

@@ -1304,6 +1304,61 @@ Cleanup:
     LocalFree(Readable.lpSecurityDescriptor);
 }
 
+/* ConsentPromptBehaviorAdmin as Windows reads it: 1 and 3 ask for credentials (the shell's
+ * dialog, so the broker declines); 2, 4, 5 and an unknown value ask for consent */
+static
+void
+TestAdminPolicyValues(HANDLE Lua)
+{
+    static const struct { DWORD Value; BOOL Consent; } Rows[] =
+    {
+        { 1, FALSE }, { 2, TRUE }, { 3, FALSE }, { 4, TRUE }, { 5, TRUE }, { 9, TRUE }
+    };
+    DWORD Previous = 0, Ignored, ExitCode, Tick, i;
+    BOOL HadValue = FALSE, Ret;
+    HANDLE hChild;
+    HWND hwndPrompt;
+
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 5, &Previous, &HadValue))
+    {
+        skip("Cannot set the consent policy\n");
+        return;
+    }
+    for (i = 0; i < _countof(Rows); i++)
+    {
+        BOOL Unused;
+
+        SetPolicyDword(L"ConsentPromptBehaviorAdmin", Rows[i].Value, &Ignored, &Unused);
+        if (!Rows[i].Consent)
+        {
+            Ret = StartChild(Lua, "call", NULL, &ExitCode);
+            ok(Ret && ExitCode == ERROR_ELEVATION_REQUIRED, "Policy %lu: ret %d, error %lu\n", Rows[i].Value, Ret, ExitCode);
+            continue;
+        }
+        hwndPrompt = NULL;
+        Ret = StartChildAsync(Lua, "call", NULL, NULL, &hChild);
+        ok(Ret, "Policy %lu: starting the child failed: %lu\n", Rows[i].Value, GetLastError());
+        if (!Ret)
+            continue;
+        for (Tick = 0; Tick < 300 && hwndPrompt == NULL; Tick++)
+        {
+            hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
+            if (hwndPrompt == NULL)
+            {
+                if (WaitForSingleObject(hChild, 0) == WAIT_OBJECT_0)
+                    break;
+                Sleep(100);
+            }
+        }
+        if (hwndPrompt != NULL)
+            PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        WaitChild(hChild, 30000, &ExitCode);
+        ok(hwndPrompt != NULL && ExitCode == ERROR_CANCELLED, "Policy %lu: prompt %p, error %lu\n",
+           Rows[i].Value, hwndPrompt, ExitCode);
+    }
+    RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+}
+
 /* SeTcb + a local user: a real pair (LUA token of one logon linked to the full token of
  * another), policy 0 so no dialog is needed, and the elevated start itself. */
 static
@@ -1403,6 +1458,7 @@ TestPairedCaller(void)
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 
     TestOpenPrompt(Lua2);
+    TestAdminPolicyValues(Lua2);
     TestAutoElevation(Lua2);
 
 Cleanup:

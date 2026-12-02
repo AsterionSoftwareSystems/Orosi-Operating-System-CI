@@ -268,7 +268,13 @@ RPC_STATUS RPCRT4_OpenBinding(RpcBinding* Binding, RpcConnection** Connection,
 
   if (!Binding->server) {
      return RpcAssoc_GetClientConnection(Binding->Assoc, InterfaceId,
-         TransferSyntax, Binding->AuthInfo, Binding->QOS, Binding->CookieAuth, Connection, from_cache);
+         TransferSyntax, Binding->AuthInfo, Binding->QOS, Binding->CookieAuth,
+#ifdef __REACTOS__
+         Binding->ExpectedServerPid,
+#else
+         0,
+#endif
+         Connection, from_cache);
   } else {
     /* we already have a connection with acceptable binding, so use it */
     if (Binding->FromConn) {
@@ -1027,6 +1033,9 @@ RPC_STATUS RPC_ENTRY RpcBindingCopy(
   DestBinding->AuthInfo = SrcBinding->AuthInfo;
   if (SrcBinding->QOS) RpcQualityOfService_AddRef(SrcBinding->QOS);
   DestBinding->QOS = SrcBinding->QOS;
+#ifdef __REACTOS__
+  DestBinding->ExpectedServerPid = SrcBinding->ExpectedServerPid;
+#endif
 
   *DestinationBinding = DestBinding;
   return RPC_S_OK;
@@ -2079,6 +2088,20 @@ RPC_STATUS WINAPI I_RpcOpenClientProcess(RPC_BINDING_HANDLE Binding, ULONG Desir
         return GetLastError();
 
     *ClientProcess = process;
+    return RPC_S_OK;
+}
+
+/* No Windows equivalent: our ncalrpc client cannot verify the server through the transport the way
+   ALPC does, so a client that knows the server's process (e.g. from the SCM) names it here */
+RPC_STATUS WINAPI I_RpcBindingSetExpectedServerPID(RPC_BINDING_HANDLE Binding, ULONG ServerPid)
+{
+    RpcBinding *bind = Binding;
+
+    TRACE("%p %lu\n", Binding, ServerPid);
+
+    if (!bind || bind->server || !bind->Protseq || strcmp(bind->Protseq, "ncalrpc"))
+        return RPC_S_INVALID_BINDING;
+    bind->ExpectedServerPid = ServerPid;
     return RPC_S_OK;
 }
 #endif

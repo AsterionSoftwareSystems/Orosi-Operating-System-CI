@@ -2468,7 +2468,7 @@ static HRESULT com_get_class_object(REFCLSID rclsid, DWORD clscontext,
     /* Next try out of process */
     if (clscontext & CLSCTX_LOCAL_SERVER)
     {
-        hr = rpc_get_local_class_object(rclsid, riid, obj);
+        hr = rpc_get_local_class_object(rclsid, riid, obj, TRUE);
         if (SUCCEEDED(hr))
             return hr;
 #ifdef __REACTOS__
@@ -4466,3 +4466,15 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void **obj)
 
     return CLASS_E_CLASSNOTAVAILABLE;
 }
+
+#ifdef __REACTOS__
+/* LiberNT: the class object of an elevated activation that AppInfo started for this process.
+ * Never starts a server itself: only RpcSs's one-shot hand-over can satisfy it. */
+HRESULT WINAPI LnCoGetElevatedClassObject(REFCLSID rclsid, REFIID riid, void **obj)
+{
+    if (!rclsid || !riid || !obj)
+        return E_INVALIDARG;
+    *obj = NULL;
+    return rpc_get_local_class_object(rclsid, riid, obj, FALSE);
+}
+#endif

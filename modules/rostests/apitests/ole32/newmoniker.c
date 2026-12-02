@@ -180,6 +180,20 @@ static void test_persist(void)
 #define ELEV_ADMIN   L"Elevation:Administrator!new:{0002E005-0000-0000-C000-000000000046}"
 #define ELEV_HIGHEST L"Elevation:Highest!new:{0002E005-0000-0000-C000-000000000046}"
 
+static BOOL caller_limited(void)
+{
+    TOKEN_ELEVATION_TYPE type = TokenElevationTypeDefault;
+    HANDLE token;
+    DWORD size;
+
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size);
+        CloseHandle(token);
+    }
+    return type == TokenElevationTypeLimited;
+}
+
 static BOOL uac_off(void)
 {
     DWORD value = 1, size = sizeof(value);
@@ -240,13 +254,14 @@ static void test_elevation(void)
             IMoniker_Release(mk);
     }
 
-    /* With UAC on, never an unelevated instance: refused until AppInfo provides the activation.
-     * With UAC off, plain activation of a local server: this in-proc class is not one. */
+    /* UAC off, or an elevated caller: plain activation of a local server, and this in-proc class
+     * is not one. A limited caller goes to AppInfo, which refuses a class without an Elevation
+     * key before any prompt, as Windows 11 does (0x80080017). */
     hr = CoGetObject(ELEV_ADMIN, NULL, &IID_ICatInformation, (void **)&info);
-    if (uac_off())
-        ok(hr == REGDB_E_CLASSNOTREG, "UAC off, in-proc class: 0x%08lx\n", hr);
+    if (uac_off() || !caller_limited())
+        ok(hr == REGDB_E_CLASSNOTREG, "activation as the caller, in-proc class: 0x%08lx\n", hr);
     else
-        ok(hr == HRESULT_FROM_WIN32(ERROR_SERVICE_NOT_ACTIVE), "UAC on: 0x%08lx\n", hr);
+        ok(hr == (HRESULT)0x80080017, "limited caller, class not elevatable: 0x%08lx\n", hr);
     if (info)
         ICatInformation_Release(info);
 }

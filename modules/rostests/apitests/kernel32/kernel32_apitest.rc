@@ -7,3 +7,5 @@
 
 #include "ResourceUILanguage.rc"
 #include "ThreadPreferredUILanguages.rc"
+
+#include "KernelBaseRegistry.rc"

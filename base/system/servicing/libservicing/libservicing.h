@@ -143,6 +143,24 @@ BOOL LnTargetPathAllowed(const WCHAR *relInRoot);                          /* Ln
 DWORD LnTargetValidateReal(const LN_TARGET *t, const WCHAR *relInRoot);
 
 /* ---- manifest.c -------------------------------------------------------- */
+/* Optional trusted-image-list authorization of an item; the values match sdk/lib/til */
+#define LN_TRUST_ROLE_AUTO_ELEVATE      0x1
+#define LN_TRUST_ROLE_UI_ACCESS         0x2
+#define LN_TRUST_ROLE_COM_AUTO_APPROVE  0x4
+#define LN_TRUST_ARGS_NONE              0
+#define LN_TRUST_ARGS_ANY               1
+#define LN_TRUST_ARGS_LISTED            2
+
+typedef struct _LN_TRUST
+{
+    char component[65];           /* "" when the item carries no trust field */
+    DWORD roles;                  /* LN_TRUST_ROLE_* */
+    DWORD argumentRule;           /* LN_TRUST_ARGS_* */
+    WCHAR *arguments;             /* double-NUL list, for "listed" */
+    WCHAR *audit;                 /* component audit reference; required for "any" */
+    WCHAR *clsids;                /* double-NUL list; required for comAutoApprove */
+} LN_TRUST;
+
 typedef struct _LN_ITEM
 {
     WCHAR *path;                  /* inside payload\  (NULL for delete) */
@@ -150,6 +168,7 @@ typedef struct _LN_ITEM
     int driverStart;              /* Start value declared for a .sys (2..4), -1 otherwise */
     char sha256[65];              /* of the new content ("" for delete) */
     BOOL isDelete;
+    LN_TRUST trust;
 } LN_ITEM;
 
 typedef struct _LN_MANIFEST

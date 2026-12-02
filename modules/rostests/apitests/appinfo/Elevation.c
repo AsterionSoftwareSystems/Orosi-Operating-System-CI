@@ -1139,7 +1139,8 @@ CreateJunction(PCWSTR Link, PCWSTR Target)
 }
 
 /* A user with no administrator rights: never a silent start; the broker asks for an
- * administrator's credentials (ConsentPromptBehaviorUser 1 or 3), and closing that prompt refuses */
+ * administrator's credentials (ConsentPromptBehaviorUser 1 or 3), and closing that prompt refuses.
+ * Policy 0 refuses at once with ERROR_ACCESS_DISABLED_BY_POLICY, as Windows does. */
 static
 void
 TestStandardUserAuto(PCWSTR Listed)
@@ -1191,6 +1192,15 @@ TestStandardUserAuto(PCWSTR Listed)
             ExpectSecurePrompt(Token, "auto", Listed, "Standard user, ConsentPromptBehaviorUser 1");
         else
             skip("Cannot set ConsentPromptBehaviorUser 1\n");
+        if (SetPolicyDword(L"ConsentPromptBehaviorUser", 0, &Ignored, &IgnoredHad))
+        {
+            ExitCode = RunAutoChild(Token, "auto", Listed, &Prompted);
+            ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_ACCESS_DISABLED_BY_POLICY),
+               "Standard user, ConsentPromptBehaviorUser 0: prompted %d, exit 0x%lx; expected the policy refusal\n",
+               Prompted, ExitCode);
+        }
+        else
+            skip("Cannot set ConsentPromptBehaviorUser 0\n");
         UndoConsoleDesktopGrants(Mark);
         CloseHandle(Token);
     }

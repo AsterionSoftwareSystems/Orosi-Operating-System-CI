@@ -144,6 +144,26 @@ WCHAR *LnTargetFile(const LN_TARGET *t, const WCHAR *relInRoot);            /* f
  * anything that is not a driver. Boot-start/system-start drivers are refused here (boot-class route). */
 BOOL LnTargetItemAllowed(const WCHAR *relInRoot, int driverStart);
 BOOL LnTargetPathAllowed(const WCHAR *relInRoot);                          /* LnTargetItemAllowed(rel, -1) */
+/* Boot-class route (owner directive 2026-11-08, stage-1 condition 5 lifted): the kernel, HAL, bootvid, kdcom,
+ * ntdll, win32k*, the critical processes and drivers (driverStart 0..4, REQUIRED for a .sys) may be replaced,
+ * but only by items that declare "class":"boot" in the signed manifest. The hives, System32\boot, LiberNT\
+ * and the loader files stay refused. Group: 1 = kernel trio + kdcom, 2 = drivers, 3 = ntdll, win32k* and the
+ * critical processes; 0 = not a boot-class target. */
+BOOL LnTargetBootItemAllowed(const WCHAR *relInRoot, int driverStart);
+int LnTargetBootGroup(const WCHAR *relInRoot);
+/* TRUE when a load-option string names a *.old file for /KERNEL=, /HAL= or /BOOTVID= (the previous kernel set). */
+BOOL LnOptionsUseOldTrio(const WCHAR *options);
+/* SizeOfImage / CheckSum / TimeDateStamp from the PE headers in the first bytes of a file; FALSE if it is not a PE. */
+BOOL LnPeIdentity(const BYTE *data, size_t len, DWORD *sizeOfImage, DWORD *checkSum, DWORD *timeDateStamp);
+/* Clears pending\bootstate (CLEAR) if present; the error is returned (B2 review M2). */
+DWORD LnBootStateClear(const LN_TARGET *t);
+/* Read-only check of freeldr.ini against a kernel-trio swap (review N2). The package targets must be exactly the
+ * default entry's effective /KERNEL, /HAL and /BOOTVID files (defaults ntoskrnl.exe, hal.dll, bootvid.dll, also
+ * taken from Kernel=/Hal= keys), and another entry of [Operating Systems] must load the same three files with
+ * the extension replaced by .old, because that is where the updater keeps the previous set. FALSE with a short
+ * reason otherwise. */
+BOOL LnFreeldrFallbackMatches(const char *ini, size_t len, const WCHAR *const *targets, size_t n,
+                              char *why, size_t whyCch);
 /* Parents must not be reparse points, and the real path must equal the lexical one (8.3, junctions). */
 DWORD LnTargetValidateReal(const LN_TARGET *t, const WCHAR *relInRoot);
 
@@ -170,7 +190,8 @@ typedef struct _LN_ITEM
 {
     WCHAR *path;                  /* inside payload\  (NULL for delete) */
     WCHAR *target;                /* inside the target root */
-    int driverStart;              /* Start value declared for a .sys (2..4), -1 otherwise */
+    int driverStart;              /* Start value declared for a .sys (2..4; 0..4 for a boot-class item), -1 otherwise */
+    BOOL bootClass;               /* "class":"boot": swapped in by the boot applier, never applied inline */
     char sha256[65];              /* of the new content ("" for delete) */
     BOOL isDelete;
     LN_TRUST trust;

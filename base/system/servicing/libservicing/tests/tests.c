@@ -200,6 +200,120 @@ static void TestPaths(void)
     CHECK(!LnTargetItemAllowed(L"Windows\\System32\\drivers\\lnfix.sys", 0));                   /* boot-start */
     CHECK(!LnTargetItemAllowed(L"Windows\\System32\\drivers\\lnfix.sys", 1));                   /* system-start */
     CHECK(!LnTargetItemAllowed(L"Windows\\System32\\lnfix.sys", 3));                            /* not under drivers\ */
+    /* boot class: the kernel, HAL, ntdll and early drivers are admitted only by the boot-class check */
+    CHECK(LnTargetBootItemAllowed(L"Windows\\System32\\ntoskrnl.exe", -1));
+    CHECK(LnTargetBootItemAllowed(L"Windows\\System32\\ntkrnlmp.exe", -1));
+    CHECK(LnTargetBootItemAllowed(L"Windows\\System32\\hal.dll", -1));
+    CHECK(LnTargetBootItemAllowed(L"Windows\\System32\\halmacpi.dll", -1));
+    CHECK(LnTargetBootItemAllowed(L"Windows\\System32\\bootvid.dll", -1));
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\kdcom.dll", -1));                       /* no loader fallback (N3) */
+    /* review M3: ntdll, win32k and boot-start drivers (ntfs.sys) have no loader fallback: not in the first delivery */
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\ntdll.dll", -1));
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\win32k.sys", -1));
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\drivers\\ntfs.sys", 0));
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\hal.dll", 0));                          /* Start only for a .sys */
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\config\\SYSTEM", -1));                  /* hives never */
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\freeldr.sys", -1));                     /* loader never */
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\notepad.exe", -1));                     /* user component: not boot class */
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\LiberNTUpdatePending.exe", -1));        /* the updater itself */
+    CHECK(LnTargetBootGroup(L"Windows\\System32\\hal.dll") == 1);
+    CHECK(LnTargetBootGroup(L"Windows\\System32\\drivers\\ntfs.sys") == 2);
+    CHECK(LnTargetBootGroup(L"Windows\\System32\\ntdll.dll") == 3);
+    CHECK(LnTargetBootGroup(L"Windows\\System32\\notepad.exe") == 0);
+    CHECK(!LnTargetItemAllowed(L"Windows\\System32\\ntdll.dll", -1));                           /* the user route still refuses it */
+    {
+        /* PE identity read from the first bytes of a file (N4 kernel half) */
+        BYTE pe[512];
+        DWORD size = 0, sum = 0, ts = 0, v;
+
+        memset(pe, 0, sizeof(pe));
+        pe[0] = 'M';
+        pe[1] = 'Z';
+        v = 0x80;
+        memcpy(pe + 0x3C, &v, 4);
+        pe[0x80] = 'P';
+        pe[0x81] = 'E';
+        v = 0x4A5B6C7D;
+        memcpy(pe + 0x80 + 8, &v, 4);                       /* TimeDateStamp */
+        v = 0x00345000;
+        memcpy(pe + 0x80 + 24 + 56, &v, 4);                 /* SizeOfImage */
+        v = 0x00351234;
+        memcpy(pe + 0x80 + 24 + 64, &v, 4);                 /* CheckSum */
+        CHECK(LnPeIdentity(pe, sizeof(pe), &size, &sum, &ts));
+        CHECK(size == 0x00345000 && sum == 0x00351234 && ts == 0x4A5B6C7D);
+        pe[0] = 'X';
+        CHECK(!LnPeIdentity(pe, sizeof(pe), &size, &sum, &ts));                 /* not MZ */
+        pe[0] = 'M';
+        pe[0x80] = 'N';
+        CHECK(!LnPeIdentity(pe, sizeof(pe), &size, &sum, &ts));                 /* not PE */
+        CHECK(!LnPeIdentity(pe, 16, &size, &sum, &ts));                         /* too short */
+    }
+    /* which kernel set is running (B2 review M1): the load options name *.old files on a fallback boot */
+    CHECK(LnOptionsUseOldTrio(L"/KERNEL=ntkrnlmp.old /HAL=hal.old /BOOTVID=bootvid.old /FASTDETECT"));
+    CHECK(LnOptionsUseOldTrio(L"/FASTDETECT /kernel=ntoskrnl.OLD"));
+    CHECK(LnOptionsUseOldTrio(L"/HAL=hal.old"));
+    CHECK(!LnOptionsUseOldTrio(L"/KERNEL=ntkrnlmp.exe /FASTDETECT /KDWATCHDOG=0"));
+    CHECK(!LnOptionsUseOldTrio(L""));
+    CHECK(!LnOptionsUseOldTrio(L"/DEBUG /DEBUGPORT=COM1 /SOMEKERNEL=x.old"));       /* only the trio keys count */
+    {
+        /* freeldr.ini fallback check (review N2) against the dx2400 layout */
+        static const char ok[] =
+            "[FREELOADER]\r\nDefaultOS=ReactOS\r\nTimeOut=5\r\n[Operating Systems]\r\nReactOS=\"LiberNT\"\r\n"
+            "LiberNT_Fallback=\"LiberNT (old kernel)\"\r\n[ReactOS]\r\nBootType=Windows2003\r\n"
+            "SystemPath=partition(2)\\Windows\r\nOptions=/KERNEL=ntkrnlmp.exe /FASTDETECT\r\n"
+            "[LiberNT_Fallback]\r\nBootType=Windows2003\r\nSystemPath=partition(2)\\Windows\r\n"
+            "Options=/KERNEL=ntkrnlmp.old /HAL=hal.old /BOOTVID=bootvid.old /FASTDETECT\r\n";
+        static const char nofb[] =
+            "[FREELOADER]\r\nDefaultOS=ReactOS\r\n[Operating Systems]\r\nReactOS=\"LiberNT\"\r\n"
+            "[ReactOS]\r\nOptions=/KERNEL=ntkrnlmp.exe\r\n";
+        static const char halacpi[] =
+            "[FREELOADER]\r\nDefaultOS=A\r\n[Operating Systems]\r\nA=\"x\"\r\nB=\"y\"\r\n"
+            "[A]\r\nOptions=/KERNEL=ntkrnlmp.exe /HAL=halmacpi.dll\r\n"
+            "[B]\r\nOptions=/KERNEL=ntkrnlmp.old /HAL=hal.old /BOOTVID=bootvid.old\r\n";
+        const WCHAR *good[3] = { L"Windows\\System32\\ntkrnlmp.exe", L"Windows\\System32\\hal.dll",
+                                 L"Windows\\System32\\bootvid.dll" };
+        const WCHAR *wrongKernel[3] = { L"Windows\\System32\\ntoskrnl.exe", L"Windows\\System32\\hal.dll",
+                                        L"Windows\\System32\\bootvid.dll" };
+        const WCHAR *halmac[3] = { L"Windows\\System32\\ntkrnlmp.exe", L"Windows\\System32\\halmacpi.dll",
+                                   L"Windows\\System32\\bootvid.dll" };
+        char why[160];
+
+        static const char detecthal[] =
+            "[FREELOADER]\r\nDefaultOS=A\r\n[Operating Systems]\r\nA=\"x\"\r\nB=\"y\"\r\n"
+            "[A]\r\nSystemPath=partition(2)\\Windows\r\nOptions=/KERNEL=ntkrnlmp.exe /DETECTHAL\r\n"
+            "[B]\r\nSystemPath=partition(2)\\Windows\r\nOptions=/KERNEL=ntkrnlmp.old /HAL=hal.old /BOOTVID=bootvid.old\r\n";
+        static const char fbdetecthal[] =
+            "[FREELOADER]\r\nDefaultOS=A\r\n[Operating Systems]\r\nA=\"x\"\r\nB=\"y\"\r\n"
+            "[A]\r\nSystemPath=partition(2)\\Windows\r\nOptions=/KERNEL=ntkrnlmp.exe\r\n"
+            "[B]\r\nSystemPath=partition(2)\\Windows\r\nOptions=/KERNEL=ntkrnlmp.old /HAL=hal.old /BOOTVID=bootvid.old /DETECTHAL\r\n";
+        static const char otherpath[] =
+            "[FREELOADER]\r\nDefaultOS=A\r\n[Operating Systems]\r\nA=\"x\"\r\nB=\"y\"\r\n"
+            "[A]\r\nSystemPath=partition(2)\\Windows\r\nOptions=/KERNEL=ntkrnlmp.exe\r\n"
+            "[B]\r\nSystemPath=partition(3)\\Windows\r\nOptions=/KERNEL=ntkrnlmp.old /HAL=hal.old /BOOTVID=bootvid.old\r\n";
+        /* the dx2400's real freeldr.ini (inventory 2026-11-09): no Hal= key, comment lines, a debug entry */
+        static const char dx2400[] =
+            "[FREELOADER]\r\nDefaultOS=ReactOS\r\nTimeOut=10\r\n[Display]\r\nTitleText=LiberNT\r\nMinimalUI=Yes\r\n"
+            "[Operating Systems]\r\nReactOS=\"LiberNT\"\r\nReactOS_Debug=\"LiberNT debug (log a archivo)\"\r\n"
+            "; ROSCONFIG_PROFILE_OS_ENTRIES\r\nLiberNT_Fallback=\"LiberNT (old kernel - recovery)\"\r\n"
+            "[ReactOS]\r\nBootType=Windows2003\r\nSystemPath=partition(2)\\Windows\r\nBootLogo=LiberNT\r\n"
+            "Options=/KERNEL=ntkrnlmp.exe /FASTDETECT /KDWATCHDOG=0\r\n"
+            "[ReactOS_Debug]\r\nBootType=Windows2003\r\nSystemPath=partition(2)\\Windows\r\n"
+            "Options=/KERNEL=ntkrnlmp.exe /FASTDETECT /KDWATCHDOG=0 /DEBUG /DEBUGPORT=FILE\r\n"
+            "; ROSCONFIG_PROFILE_BOOT_ENTRIES\r\n[LiberNT_Fallback]\r\nBootType=Windows2003\r\n"
+            "SystemPath=partition(2)\\Windows\r\n"
+            "Options=/KERNEL=ntkrnlmp.old /HAL=hal.old /BOOTVID=bootvid.old /FASTDETECT /KDWATCHDOG=0\r\n";
+        CHECK(LnFreeldrFallbackMatches(dx2400, sizeof(dx2400) - 1, good, 3, why, sizeof(why)));       /* implicit hal.dll */
+        CHECK(!LnFreeldrFallbackMatches(dx2400, sizeof(dx2400) - 1, wrongKernel, 3, why, sizeof(why))); /* ntoskrnl is not loaded */
+        CHECK(LnFreeldrFallbackMatches(ok, sizeof(ok) - 1, good, 3, why, sizeof(why)));
+        CHECK(!LnFreeldrFallbackMatches(detecthal, sizeof(detecthal) - 1, good, 3, why, sizeof(why)));    /* /DETECTHAL */
+        CHECK(!LnFreeldrFallbackMatches(fbdetecthal, sizeof(fbdetecthal) - 1, good, 3, why, sizeof(why)));
+        CHECK(!LnFreeldrFallbackMatches(otherpath, sizeof(otherpath) - 1, good, 3, why, sizeof(why)));    /* SystemPath */
+        CHECK(!LnFreeldrFallbackMatches(ok, sizeof(ok) - 1, wrongKernel, 3, why, sizeof(why)));   /* default boots ntkrnlmp */
+        CHECK(!LnFreeldrFallbackMatches(nofb, sizeof(nofb) - 1, good, 3, why, sizeof(why)));      /* no fallback entry */
+        CHECK(!LnFreeldrFallbackMatches(halacpi, sizeof(halacpi) - 1, good, 3, why, sizeof(why))); /* HAL differs */
+        CHECK(!LnFreeldrFallbackMatches(halacpi, sizeof(halacpi) - 1, halmac, 3, why, sizeof(why))); /* fallback names hal.old */
+        CHECK(!LnFreeldrFallbackMatches(ok, sizeof(ok) - 1, good, 2, why, sizeof(why)));          /* not the whole trio */
+    }
     CHECK(!LnTargetItemAllowed(L"Windows\\System32\\a.dll", 3));                                /* Start only for a .sys */
     CHECK(!LnTargetItemAllowed(L"Windows\\System32\\drivers\\win32k.sys", 3));
 }

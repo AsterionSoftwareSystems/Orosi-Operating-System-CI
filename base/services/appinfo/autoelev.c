@@ -168,8 +168,7 @@ CreateSanitizedEnvironment(
     if (Block == NULL)
         return ERROR_NOT_ENOUGH_MEMORY;
 
-    Ok = GetUserProfileDirectoryW(hToken, Profile, &ProfileChars) &&
-         GetTokenInformation(hToken, TokenUser, UserBuffer, sizeof(UserBuffer), &Length) &&
+    Ok = GetTokenInformation(hToken, TokenUser, UserBuffer, sizeof(UserBuffer), &Length) &&
          LookupAccountSidW(NULL, ((PTOKEN_USER)UserBuffer)->User.Sid, User, &UserChars, Domain, &DomainChars, &Use);
     if (Ok)
     {
@@ -180,13 +179,19 @@ CreateSanitizedEnvironment(
         Ok = Length != 0 && Length < _countof(Windows) &&
              SUCCEEDED(StringCchPrintfW(Path, _countof(Path), L"%ls\\System32;%ls;%ls\\System32\\Wbem",
                                         Windows, Windows, Windows)) &&
-             AppendVariable(&Block, L"PATH", Path);
-    }
-    if (Ok)
-    {
-        Ok = AppendVariable(&Block, L"USERPROFILE", Profile) &&
+             AppendVariable(&Block, L"PATH", Path) &&
              AppendVariable(&Block, L"USERNAME", User) &&
              AppendVariable(&Block, L"USERDOMAIN", Domain);
+    }
+    /* The profile is optional: a token whose user never logged on interactively has no
+     * ProfileList key, and that must not fail the launch. USERPROFILE/HOMEDRIVE/HOMEPATH are
+     * set only when the profile resolves; without them the child keeps the Default-user
+     * USERPROFILE that CreateEnvironmentBlock set (not caller-controlled, matches Windows -
+     * never "fix" this into a caller-environment fallback). The fixed PATH and the identity
+     * are already in, and the caller's own environment is never used. */
+    if (Ok && GetUserProfileDirectoryW(hToken, Profile, &ProfileChars))
+    {
+        Ok = AppendVariable(&Block, L"USERPROFILE", Profile);
         if (Ok && Profile[0] != UNICODE_NULL && Profile[1] == L':')
         {
             WCHAR Drive[3] = { Profile[0], L':', UNICODE_NULL };

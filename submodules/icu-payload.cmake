@@ -8,11 +8,10 @@
 
 set(ICU_PAYLOAD_RELEASE "72.1-1")
 set(ICU_PAYLOAD_SHA256_arm64 "9d5d74e3f85066116953d168303d0577e2a218bfc48ed12b003fb9339906e8c8")
-# amd64: our reproducible build of the SHASUM512-verified icu4c-72_1 source (see the ICU payload
-# report in the hive); pass -DICU_PAYLOAD until it is published on a Leeway channel.
-set(ICU_PAYLOAD_SHA256_amd64 "bc0aced4f7bb25fcba106fb308fd346ea128ea99db4d945531769544164f1cbb")
+# amd64: the published release asset, reproduced from the SHASUM512-verified icu4c-72_1 source.
+set(ICU_PAYLOAD_SHA256_amd64 "5c583b89b122298d6e9765a2537ad30dea7327a1a1ac13a62ab9048aa67f53aa")
 # The dll that actually ships, checked after the extract below; empty means "do not check".
-set(ICU_PAYLOAD_DLL_SHA256_amd64 "189f21dc6bd69dd1cf8381347050ce3131935f7972695783673aa88a5b730fac")
+set(ICU_PAYLOAD_DLL_SHA256_amd64 "b579d2c841e62fddf26d6ccb337e29eb8c8eddb629ddb103976d1578cb6cb3b5")
 # i386: a provisional local-build hash that matches nothing, so the stub stays; rebuild it the way
 # amd64 was done when i386 is wanted.
 set(ICU_PAYLOAD_SHA256_i386 "bb2057ed660e78538afc28bb39904ec72ecf3279375840ff88f4751aacd5b2bc")

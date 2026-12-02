@@ -1369,10 +1369,10 @@ static DWORD SOFTPUB_CheckTimeStampInfo(HCRYPTMSG msg, const CRYPT_DATA_BLOB *si
     if (info)
     {
         size = sizeof(*time);
-        /* FIXME: the Windows 11 error for a timestamp whose imprint does not match the signature is unmeasured */
+        /* Windows 11 26100.9457 fails an imprint mismatch with NTE_BAD_HASH */
         if (info->cValue > 4 && CryptDecodeObjectEx(X509_ASN_ENCODING, X509_CHOICE_OF_TIME,
          info->rgValue[4].pbData, info->rgValue[4].cbData, 0, NULL, time, &size))
-            err = SOFTPUB_ImprintMatches(&info->rgValue[2], signature) ? ERROR_SUCCESS : TRUST_E_BAD_DIGEST;
+            err = SOFTPUB_ImprintMatches(&info->rgValue[2], signature) ? ERROR_SUCCESS : NTE_BAD_HASH;
     }
     LocalFree(info);
     free(content);

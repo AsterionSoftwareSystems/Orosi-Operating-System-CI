@@ -20,6 +20,13 @@ static const WCHAR * const TilDeniedAutoElevateImages[] =
     L"mmc.exe", L"msiexec.exe", L"regedit.exe", L"reg.exe", L"regini.exe", L"wmic.exe",
     L"msbuild.exe", L"installutil.exe", L"regasm.exe", L"regsvcs.exe", L"infdefaultinstall.exe",
     L"forfiles.exe", L"odbcconf.exe", L"pcalua.exe", L"msdt.exe",
+    /* launchers whose command line picks the code: a surrogate class, a .cpl, a process, a task, CHM script */
+    L"dllhost.exe", L"control.exe", L"conhost.exe", L"runas.exe", L"schtasks.exe", L"at.exe",
+    L"hh.exe", L"wsl.exe", L"bash.exe", L"wslhost.exe",
+    /* installers and service control that act on a caller-named package, cab or service */
+    L"wusa.exe", L"pkgmgr.exe", L"dism.exe", L"sc.exe",
+    /* write a caller-named file from a caller-named source */
+    L"certutil.exe", L"bitsadmin.exe",
 };
 
 /* Elevated, these hand a medium-IL caller process creation or caller-named file writes */

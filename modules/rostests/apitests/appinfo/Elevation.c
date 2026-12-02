@@ -15,6 +15,7 @@
 #include <winioctl.h>
 #include <appinfo_c.h>
 #include <rpcdcep.h>
+#include <winver.h>
 #include <til.h>
 
 #ifndef TokenElevationTypeLimited
@@ -894,6 +895,32 @@ TestComApproval(const TIL_ENTRY *Probe)
         ok(dwError == ERROR_SUCCESS && !Approved, "CMSTPLUA: %lu, %d\n", dwError, Approved);
         dwError = TilCheckComApproval(Clsid, hServer, Source, L"other", &Approved);
         ok(dwError == ERROR_SUCCESS && !Approved, "The approved class with unlisted arguments: %lu, %d\n", dwError, Approved);
+
+        /* A package taking over the setup server entry does not inherit the setup approval */
+        Server.Package = L"ln.owner.b";
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Taking over the setup server entry failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "The setup approval on a package's server entry: %lu, %d\n",
+           dwError, Approved);
+        TilRemoveEntry(L"lnt-com-server", L"ln.owner.b");
+        Server.Package = NULL;
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Writing the setup server entry back failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && Approved, "The setup approval with a setup server entry again: %lu, %d\n",
+           dwError, Approved);
+
+        /* Removing the server entry removes its owner's approvals; a new entry starts without them */
+        dwError = TilRemoveEntry(L"lnt-com-server", NULL);
+        ok(dwError == ERROR_SUCCESS, "Removing the setup server entry failed: %lu\n", dwError);
+        dwError = TilWriteEntry(L"lnt-com-server", &Server);
+        ok(dwError == ERROR_SUCCESS, "Writing a new setup server entry failed: %lu\n", dwError);
+        dwError = TilCheckComApproval(Clsid, hServer, Source, L"probe", &Approved);
+        ok(dwError == ERROR_SUCCESS && !Approved, "An approval that outlived its server entry: %lu, %d\n",
+           dwError, Approved);
+        dwError = TilWriteComApproval(Clsid, &Approval);
+        ok(dwError == ERROR_SUCCESS, "Approving the class again failed: %lu\n", dwError);
     }
 
     dwError = TilRemoveComApproval(Clsid, L"ln.owner.b");
@@ -946,6 +973,37 @@ TestWriterRules(const TIL_ENTRY *Probe)
     Bad.Roles = TIL_ROLE_UI_ACCESS;
     dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
     ok(dwError == ERROR_ACCESS_DENIED, "uiAccess of cmd.exe: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Path = L"%SystemRoot%\\System32\\dllhost.exe";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_ACCESS_DENIED, "autoElevate of dllhost.exe: %lu\n", dwError);
+    Bad = *Probe;
+    Bad.Roles |= TIL_ROLE_COM_AUTO_APPROVE;
+    Bad.Audit = L"uac/til-audit/probe.md";
+    Bad.Clsids = L"0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0\0";
+    dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+    ok(dwError == ERROR_INVALID_PARAMETER, "An unbraced class id: %lu\n", dwError);
+
+    /* A renamed copy of an interpreter is caught by its version resource names */
+    {
+        WCHAR CmdPath[MAX_PATH], CopyPath[MAX_PATH];
+        DWORD Ignored;
+
+        if (ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\cmd.exe", CmdPath, _countof(CmdPath)) &&
+            ExpandEnvironmentStringsW(L"%SystemRoot%\\System32\\lntcmdcopy.exe", CopyPath, _countof(CopyPath)) &&
+            GetFileVersionInfoSizeW(CmdPath, &Ignored) != 0 && CopyFileW(CmdPath, CopyPath, FALSE))
+        {
+            Bad = *Probe;
+            Bad.Path = L"%SystemRoot%\\System32\\lntcmdcopy.exe";
+            dwError = TilWriteEntry(L"lnt-writer-rule", &Bad);
+            ok(dwError == ERROR_ACCESS_DENIED, "autoElevate of a renamed cmd.exe: %lu\n", dwError);
+            DeleteFileW(CopyPath);
+        }
+        else
+        {
+            skip("No versioned cmd.exe to copy: %lu\n", GetLastError());
+        }
+    }
 
     TestComApproval(Probe);
 
@@ -1246,6 +1304,61 @@ Cleanup:
     LocalFree(Readable.lpSecurityDescriptor);
 }
 
+/* ConsentPromptBehaviorAdmin as Windows reads it: 1 and 3 ask for credentials (the shell's
+ * dialog, so the broker declines); 2, 4, 5 and an unknown value ask for consent */
+static
+void
+TestAdminPolicyValues(HANDLE Lua)
+{
+    static const struct { DWORD Value; BOOL Consent; } Rows[] =
+    {
+        { 1, FALSE }, { 2, TRUE }, { 3, FALSE }, { 4, TRUE }, { 5, TRUE }, { 9, TRUE }
+    };
+    DWORD Previous = 0, Ignored, ExitCode, Tick, i;
+    BOOL HadValue = FALSE, Ret;
+    HANDLE hChild;
+    HWND hwndPrompt;
+
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 5, &Previous, &HadValue))
+    {
+        skip("Cannot set the consent policy\n");
+        return;
+    }
+    for (i = 0; i < _countof(Rows); i++)
+    {
+        BOOL Unused;
+
+        SetPolicyDword(L"ConsentPromptBehaviorAdmin", Rows[i].Value, &Ignored, &Unused);
+        if (!Rows[i].Consent)
+        {
+            Ret = StartChild(Lua, "call", NULL, &ExitCode);
+            ok(Ret && ExitCode == ERROR_ELEVATION_REQUIRED, "Policy %lu: ret %d, error %lu\n", Rows[i].Value, Ret, ExitCode);
+            continue;
+        }
+        hwndPrompt = NULL;
+        Ret = StartChildAsync(Lua, "call", NULL, NULL, &hChild);
+        ok(Ret, "Policy %lu: starting the child failed: %lu\n", Rows[i].Value, GetLastError());
+        if (!Ret)
+            continue;
+        for (Tick = 0; Tick < 300 && hwndPrompt == NULL; Tick++)
+        {
+            hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
+            if (hwndPrompt == NULL)
+            {
+                if (WaitForSingleObject(hChild, 0) == WAIT_OBJECT_0)
+                    break;
+                Sleep(100);
+            }
+        }
+        if (hwndPrompt != NULL)
+            PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        WaitChild(hChild, 30000, &ExitCode);
+        ok(hwndPrompt != NULL && ExitCode == ERROR_CANCELLED, "Policy %lu: prompt %p, error %lu\n",
+           Rows[i].Value, hwndPrompt, ExitCode);
+    }
+    RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+}
+
 /* SeTcb + a local user: a real pair (LUA token of one logon linked to the full token of
  * another), policy 0 so no dialog is needed, and the elevated start itself. */
 static
@@ -1345,6 +1458,7 @@ TestPairedCaller(void)
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 
     TestOpenPrompt(Lua2);
+    TestAdminPolicyValues(Lua2);
     TestAutoElevation(Lua2);
 
 Cleanup:

@@ -15,6 +15,7 @@
 #include <windef.h>
 #include <winbase.h>
 #include <winreg.h>
+#include <winver.h>
 #include <aclapi.h>
 #include <sddl.h>
 #include <bcrypt.h>
@@ -256,6 +257,17 @@ TilHashFile(
     return dwError;
 }
 
+static
+BOOL
+IsDeniedByVersionNames(
+    _In_ PCWSTR Path);
+
+static
+VOID
+RemoveApprovalsOf(
+    _In_ PCWSTR Component,
+    _In_ PCWSTR Owner);
+
 /* One entry: listed path, role, argument rule, then the content hash, in that order */
 static
 BOOL
@@ -310,7 +322,15 @@ EntryMatches(
             return FALSE;
         *Hashed = TRUE;
     }
-    return memcmp(ListedHash, FileHash, TIL_HASH_SIZE) == 0;
+    if (memcmp(ListedHash, FileHash, TIL_HASH_SIZE) != 0)
+        return FALSE;
+    /* A renamed interpreter listed before the write-time check */
+    if ((Role & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) && IsDeniedByVersionNames(FinalPath))
+    {
+        DPRINT1("%S has a denylisted version name; its entry is not used\n", FinalPath);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 /* Listed only on an exact path, role, argument and content match in a protected list. A list
@@ -610,6 +630,56 @@ done:
     return dwError;
 }
 
+static
+BOOL
+IsClsidName(
+    _In_opt_ PCWSTR Clsid);
+
+/* A renamed copy or link keeps the names its version resource was built with */
+static
+BOOL
+IsDeniedByVersionNames(
+    _In_ PCWSTR Path)
+{
+    static const PCWSTR Fields[] = { L"OriginalFilename", L"InternalName" };
+    struct { WORD Language, CodePage; } *Translation;
+    WCHAR Query[64], Name[MAX_PATH];
+    PWSTR Value;
+    PVOID Data;
+    DWORD Size, Ignored;
+    UINT Length, Count, i, j;
+    BOOL Denied = FALSE;
+
+    Size = GetFileVersionInfoSizeW(Path, &Ignored);
+    if (Size == 0)
+        return FALSE;
+    Data = HeapAlloc(GetProcessHeap(), 0, Size);
+    if (Data == NULL)
+        return TRUE;                                     /* fail closed */
+    if (GetFileVersionInfoW(Path, 0, Size, Data) &&
+        VerQueryValueW(Data, L"\\VarFileInfo\\Translation", (LPVOID *)&Translation, &Count))
+    {
+        Count /= sizeof(*Translation);
+        for (i = 0; i < Count && !Denied; i++)
+        {
+            for (j = 0; j < _countof(Fields) && !Denied; j++)
+            {
+                StringCchPrintfW(Query, _countof(Query), L"\\StringFileInfo\\%04x%04x\\%ls",
+                                 Translation[i].Language, Translation[i].CodePage, Fields[j]);
+                if (!VerQueryValueW(Data, Query, (LPVOID *)&Value, &Length) || Length == 0 || Value[0] == UNICODE_NULL)
+                    continue;
+                /* InternalName often has no extension */
+                StringCchCopyW(Name, _countof(Name), Value);
+                if (wcschr(Name, L'.') == NULL)
+                    StringCchCatW(Name, _countof(Name), L".exe");
+                Denied = TilIsDeniedAutoElevateImage(Name);
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Data);
+    return Denied;
+}
+
 /* The servicing path records an installed file: only SYSTEM can, and only for a file whose
  * path has no reparse point or alias and whose content matches what servicing expects. */
 DWORD
@@ -646,9 +716,17 @@ TilWriteEntry(
     }
     if (Entry->Clsids != NULL && Entry->Clsids[0] != UNICODE_NULL)
     {
+        PCWSTR Item;
+
         ClsidBytes = MultiStringBytes(Entry->Clsids);
         if (ClsidBytes > 1024 * sizeof(WCHAR) - 2 * sizeof(WCHAR))
             return ERROR_INVALID_PARAMETER;
+        /* Only the braced form, so the denylist compare sees every class as it is written */
+        for (Item = Entry->Clsids; *Item != UNICODE_NULL; Item += wcslen(Item) + 1)
+        {
+            if (!IsClsidName(Item))
+                return ERROR_INVALID_PARAMETER;
+        }
     }
     /* Refused whatever the signature: elevated, these run what the caller hands them */
     if (((Entry->Roles & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) &&
@@ -668,6 +746,8 @@ TilWriteEntry(
     Compared = (Length >= 4 && wcsncmp(Final, L"\\\\?\\", 4) == 0) ? Final + 4 : Final;
     if (Length == 0 || Length >= _countof(Final) || _wcsicmp(Compared, Expanded) != 0)
         dwError = ERROR_BAD_PATHNAME;
+    else if ((Entry->Roles & (TIL_ROLE_AUTO_ELEVATE | TIL_ROLE_UI_ACCESS)) && IsDeniedByVersionNames(Expanded))
+        dwError = ERROR_ACCESS_DENIED;
     else
         dwError = TilHashFile(hFile, Hash);
     CloseHandle(hFile);
@@ -855,6 +935,8 @@ TilRemoveEntry(
         return dwError;
     dwError = IsProtectedKey(hList) ? RegDeleteKeyW(hList, Name) : ERROR_INVALID_SECURITY_DESCR;
     RegCloseKey(hList);
+    if (dwError == ERROR_SUCCESS)
+        RemoveApprovalsOf(Name, Package != NULL ? Package : L"");
     return dwError;
 }
 
@@ -894,6 +976,61 @@ ReadRequiredString(
     ZeroMemory(Buffer, Chars * sizeof(WCHAR));
     return RegQueryValueExW(hKey, Name, NULL, &Type, (LPBYTE)Buffer, &Size) == ERROR_SUCCESS &&
            Type == REG_SZ && Buffer[0] != UNICODE_NULL;
+}
+
+/* Absent reads as empty; a value of another type fails */
+static
+BOOL
+ReadOptionalString(
+    _In_ HKEY hKey,
+    _In_ PCWSTR Name,
+    _Out_writes_(Chars) PWSTR Buffer,
+    _In_ DWORD Chars)
+{
+    DWORD Size = (Chars - 1) * sizeof(WCHAR), Type, dwError;
+
+    ZeroMemory(Buffer, Chars * sizeof(WCHAR));
+    dwError = RegQueryValueExW(hKey, Name, NULL, &Type, (LPBYTE)Buffer, &Size);
+    return dwError == ERROR_FILE_NOT_FOUND || (dwError == ERROR_SUCCESS && Type == REG_SZ);
+}
+
+/* The owner's approvals that name a removed server entry go with it; another owner's never match it */
+static
+VOID
+RemoveApprovalsOf(
+    _In_ PCWSTR Component,
+    _In_ PCWSTR Owner)
+{
+    WCHAR Clsid[64], Name[TIL_MAX_NAME + 1], Package[TIL_MAX_NAME + 1];
+    HKEY hClasses, hClass;
+    DWORD Index = 0, Chars;
+    BOOL Remove;
+
+    if (OpenListKey(HKEY_LOCAL_MACHINE, TIL_COM_KEY, KEY_READ | KEY_WRITE, &hClasses) != ERROR_SUCCESS)
+        return;
+    if (!IsProtectedKey(hClasses))
+    {
+        RegCloseKey(hClasses);
+        return;
+    }
+    for (;;)
+    {
+        Chars = _countof(Clsid);
+        if (RegEnumKeyExW(hClasses, Index, Clsid, &Chars, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        Remove = FALSE;
+        if (IsClsidName(Clsid) && OpenListKey(hClasses, Clsid, KEY_READ, &hClass) == ERROR_SUCCESS)
+        {
+            Remove = IsProtectedKey(hClass) && ReadRequiredString(hClass, L"Component", Name, _countof(Name)) &&
+                     !_wcsicmp(Name, Component) && ReadOptionalString(hClass, L"Package", Package, _countof(Package)) &&
+                     !_wcsicmp(Package, Owner);
+            RegCloseKey(hClass);
+        }
+        if (Remove && RegDeleteKeyW(hClasses, Clsid) == ERROR_SUCCESS)
+            continue;                                    /* the next key now has this index */
+        Index++;
+    }
+    RegCloseKey(hClasses);
 }
 
 /* The image entry lists the class among those its server may host */
@@ -1106,7 +1243,7 @@ TilCheckComApproval(
     _In_opt_ PCWSTR Arguments,
     _Out_ PBOOL Approved)
 {
-    WCHAR Component[TIL_MAX_NAME + 1], Audit[MAX_PATH + 1];
+    WCHAR Component[TIL_MAX_NAME + 1], Audit[MAX_PATH + 1], Owner[TIL_MAX_NAME + 1], EntryOwner[TIL_MAX_NAME + 1];
     BYTE FileHash[TIL_HASH_SIZE];
     HKEY hClasses, hClass, hEntry;
     BOOL Hashed = FALSE;
@@ -1141,7 +1278,8 @@ TilCheckComApproval(
     if (!IsProtectedKey(hClass))
         dwError = ERROR_INVALID_SECURITY_DESCR;
     else if (!ReadRequiredString(hClass, L"Component", Component, _countof(Component)) ||
-             !IsValidName(Component) || !ReadRequiredString(hClass, L"Audit", Audit, _countof(Audit)))
+             !IsValidName(Component) || !ReadRequiredString(hClass, L"Audit", Audit, _countof(Audit)) ||
+             !ReadOptionalString(hClass, L"Package", Owner, _countof(Owner)))
         dwError = ERROR_INVALID_DATA;
     RegCloseKey(hClass);
     if (dwError != ERROR_SUCCESS)
@@ -1152,7 +1290,9 @@ TilCheckComApproval(
         return ERROR_SUCCESS;
     if (dwError != ERROR_SUCCESS)
         return dwError;
-    *Approved = EntryHostsClass(hEntry, Clsid) &&
+    /* A later owner's entry under the same name does not inherit the approval */
+    *Approved = ReadOptionalString(hEntry, L"Package", EntryOwner, _countof(EntryOwner)) &&
+                !_wcsicmp(Owner, EntryOwner) && EntryHostsClass(hEntry, Clsid) &&
                 EntryMatches(hEntry, hServerFile, ServerFinalPath, Arguments, TIL_ROLE_COM_AUTO_APPROVE,
                              FileHash, &Hashed);
     RegCloseKey(hEntry);

@@ -34,6 +34,19 @@
 extern HINSTANCE hDllInstance;
 extern PSVCHOST_GLOBAL_DATA lpServiceGlobals;
 
+typedef enum _APPINFO_ADMIN_PROMPT
+{
+    AppInfoPromptNone,              /* 0 */
+    AppInfoPromptCredentials,       /* 1, 3: the shell's credentials dialog */
+    AppInfoPromptConsent,           /* 2, 4, unknown values */
+    AppInfoPromptConsentOrAuto      /* 5: consent, except for a listed Windows image */
+} APPINFO_ADMIN_PROMPT;
+
+/* One reading of ConsentPromptBehaviorAdmin for every elevation path */
+APPINFO_ADMIN_PROMPT
+AppInfoAdminPrompt(
+    _Out_opt_ PBOOL ForceSecureDesktop);
+
 DWORD
 StartRpcServer(VOID);
 

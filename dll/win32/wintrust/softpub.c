@@ -632,6 +632,17 @@ static DWORD SOFTPUB_LoadFileMessage(CRYPT_PROVIDER_DATA *data)
     err = SOFTPUB_CreateStoreFromMessage(data);
     if (err)
         goto error;
+#ifdef __REACTOS__
+    /* Foreign content has no registered decoder; reject it with the Windows
+       error for the content type (measured on 26100.9457: TRUST_E_BAD_DIGEST
+       for a CTL over a non-catalog subject, CRYPT_E_BAD_MSG for id-data)
+       instead of the decoder lookup failure. */
+    if (!SOFTPUB_InnerContentIs(data, SPC_INDIRECT_DATA_OBJID))
+    {
+        err = SOFTPUB_VerifySubjectContent(data, data->pWintrustData->pFile->hFile);
+        goto error;
+    }
+#endif
     err = SOFTPUB_DecodeInnerContent(data);
     if (err)
         goto error;

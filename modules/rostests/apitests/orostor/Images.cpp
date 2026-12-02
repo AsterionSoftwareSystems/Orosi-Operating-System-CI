@@ -180,19 +180,33 @@ static void TestHandles(void)
     if (vol != INVALID_HANDLE_VALUE)
     {
         ok_hex(CheckImageHandle(vol, false), ORO_E_IMAGE_HANDLE);
-        /* and the live bitmap of C: fits the engine's map (read-only, no lock) */
-        DWORD spc = 0, bps = 0, fc = 0, tc = 0;
-        if (GetDiskFreeSpaceW(L"C:\\", &spc, &bps, &fc, &tc) && spc && bps)
+        /* the live bitmap of C: has to fit the engine's map (read-only, no lock); the free count is sampled
+           on both sides of the read and only a quiet bracket is judged, so other writers cannot fail it */
+        DWORD spc = 0, bps = 0, fcBefore = 0, fcAfter = 0, tc = 0;
+        HRESULT hr = E_FAIL;
+        UsedMap m;
+        ULONGLONG bytes = 0;
+        bool quiet = false;
+        for (int attempt = 0; attempt < 5 && !quiet; attempt++)
         {
-            UsedMap m;
-            ULONGLONG bytes = (ULONGLONG)tc * spc * bps;
+            if (!GetDiskFreeSpaceW(L"C:\\", &spc, &bps, &fcBefore, &tc) || !spc || !bps)
+                break;
+            bytes = (ULONGLONG)tc * spc * bps;
             m.Init(0, bytes, true);
-            HRESULT hr = ReadVolumeBitmap(vol, spc * bps, 0, m);
-            trace("C: bitmap: 0x%lx, %I64u of %I64u MiB used (free clusters say %I64u MiB free)\n", hr,
-                  m.UsedBytes() / MiB, bytes / MiB, (ULONGLONG)fc * spc * bps / MiB);
-            if (SUCCEEDED(hr))
-                ok(m.UsedBytes() <= bytes && m.UsedBytes() >= bytes - (ULONGLONG)fc * spc * bps, "bitmap usage outside [total-free, total]\n");
+            hr = ReadVolumeBitmap(vol, spc * bps, 0, m);
+            if (FAILED(hr) || !GetDiskFreeSpaceW(L"C:\\", &spc, &bps, &fcAfter, &tc))
+                break;
+            quiet = fcBefore == fcAfter;
         }
+        if (spc && bps)
+            trace("C: bitmap: 0x%lx, %I64u of %I64u MiB used (free clusters say %I64u MiB free before, %I64u after)\n", hr,
+                  m.UsedBytes() / MiB, bytes / MiB, (ULONGLONG)fcBefore * spc * bps / MiB, (ULONGLONG)fcAfter * spc * bps / MiB);
+        if (SUCCEEDED(hr) && !quiet)
+            skip("C: free space moved during every bitmap read\n");
+        else if (SUCCEEDED(hr))
+            ok(m.UsedBytes() <= bytes && m.UsedBytes() >= bytes - (ULONGLONG)fcAfter * spc * bps,
+               "bitmap usage %I64u outside [%I64u, %I64u] (free clusters %lu of %lu)\n",
+               m.UsedBytes(), bytes - (ULONGLONG)fcAfter * spc * bps, bytes, fcAfter, tc);
         CloseHandle(vol);
     }
     else

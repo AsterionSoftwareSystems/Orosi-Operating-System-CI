@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI
- * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     G0 game shell: LeewayFrame (pill + status bar), game clock, stats, save, DPI, win animation
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

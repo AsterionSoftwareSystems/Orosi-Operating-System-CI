@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI
- * LICENSE:     LGPL-2.1-or-later
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Standalone Win11 host harness for the LeewayUI ribbon (ribbon-f2
  *              per-milestone test app). No bison, no CMake: a direct g++/MinGW
  *              build linking ribbon.cpp + theme.cpp + dpi.cpp (see build-win11.sh).

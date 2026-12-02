@@ -16,7 +16,7 @@ def slugs(app):
             m=re.match(r'aur\.'+app+r'\.([a-z0-9-]+)@(?:16|32|mono)\.svg$',f)
             if m: s.add(m.group(1))
     return sorted(s)
-h=["/*"," * PROJECT:     LeewayUI"," * LICENSE:     LGPL-2.1-or-later",
+h=["/*"," * PROJECT:     LeewayUI"," * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)",
    " * PURPOSE:     Aureline ribbon icon ids (G10). Stable ids an app stores in",
    " *              LeewayUICommand.icon_id; the stock resolver maps each to its",
    " *              Aureline master at 16/32 px + a mono variant.",

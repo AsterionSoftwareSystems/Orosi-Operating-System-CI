@@ -1,6 +1,6 @@
 /*
  * PROJECT:     LeewayUI
- * LICENSE:     LGPL-2.1-or-later
+ * LICENSE:     LGPL-3.0-or-later (https://spdx.org/licenses/LGPL-3.0-or-later)
  * PURPOSE:     Stock Aureline icon resolver (G10). A ready-made LeewayUIIconResolver
  *              that loads pre-rasterised Aureline icon files for the icon_ids in
  *              ribbon_icons.h, so an app gets real ribbon icons with one call and

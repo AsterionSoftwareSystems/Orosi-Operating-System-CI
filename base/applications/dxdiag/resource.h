@@ -53,6 +53,14 @@
 #define IDC_BUTTON_AGP             3016
 #define IDC_BUTTON_TESTDD          3017
 #define IDC_BUTTON_TEST3D          3018
+#define IDC_BUTTON_TEST_D3D7       3026
+#define IDC_BUTTON_TEST_D3D8       3027
+#define IDC_BUTTON_TEST_D3D9       3028
+#define IDC_BUTTON_TEST_D3D10      3029
+#define IDC_BUTTON_TEST_D3D11      3030
+#define IDC_BUTTON_TEST_D3D12      3031
+#define IDC_BUTTON_TEST_GL1        3032
+#define IDC_BUTTON_TEST_GL3        3033
 #define IDC_STATIC_DDSTATE         3019
 #define IDC_STATIC_D3DSTATE        3020
 #define IDC_STATIC_AGPSTATE        3021
@@ -163,7 +171,10 @@
 #define IDS_DDDISABLE_MSG            10138
 #define IDS_D3DTEST_RESULT           10139
 #define IDS_D3DCFG_RUNTIME           10140
+#define IDS_D3DTEST_BENCHMARK        10141
+#define IDS_D3DTEST_FAILED           10142
+#define IDS_DDTEST_WINDOWED          10143
+#define IDS_DDTEST_FULLSCREEN        10144
 
 /* icon resource constants */
 #define IDI_APPICON 20000
-#define IDR_D3DTEST_TEXTURE 20001

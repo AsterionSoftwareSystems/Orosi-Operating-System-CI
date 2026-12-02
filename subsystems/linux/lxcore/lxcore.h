@@ -305,6 +305,7 @@ struct _LX_FILE
     BOOLEAN MountsRead;
     PSTR SynthRelative;
     BOOLEAN Flocked;
+    BOOLEAN RecordLocked;
 };
 
 typedef enum _LX_FS_KIND
@@ -639,6 +640,9 @@ struct _LX_PROCESS
     LIST_ENTRY Threads;
     volatile LONG64 Pending;
     LX_SIGINFO PendingInfo[LX_NSIG];
+    LIST_ENTRY SignalQueue;
+    ULONG SignalQueued;
+    BOOLEAN RecordLocks;
     ULONG64 SigTrampoline;
     LONG WaitStatus;
     BOOLEAN WaitStatusValid;
@@ -686,6 +690,7 @@ struct _LX_PROCESS
     ULONG64 Auxv[LX_AUXV_WORDS];
     LONG64 ExitTime;
     PLX_ITIMER RealTimer;
+    PVOID CpuTimer[2];
     ULONG Trace;
     LIST_ENTRY Timers;
     LONG NextTimerId;
@@ -1030,6 +1035,9 @@ VOID LxVforkAbandon(_Inout_ PLX_THREAD Thread);
 VOID LxPollHeadInit(_Out_ PLX_POLL_HEAD Head);
 VOID LxFlockInitialize(VOID);
 VOID LxFlockRelease(_In_ PLX_FILE File);
+VOID LxInetInitialize(VOID);
+VOID LxRecordLocksClosed(_In_ PLX_PROCESS Process, _In_ PLX_FILE File);
+VOID LxRecordLocksPurge(_In_ PLX_PROCESS Process);
 VOID LxEventSourceInit(_Out_ PLX_EVENT_SOURCE Source);
 VOID LxEventSourceSignal(_In_ PLX_EVENT_SOURCE Source);
 VOID LxPollAdd(_In_ PLX_POLL_HEAD Head, _Inout_ PLX_POLL_ENTRY Entry);
@@ -1373,6 +1381,7 @@ LONG LxTmpfsOpenFile(_In_ PLX_TMPFS_INODE Inode, _In_ ULONG Flags, _Out_ PLX_FIL
 LONG LxTmpfsCreateAnonymous(_In_ ULONG Mode, _In_ ULONG Uid, _In_ ULONG Gid, _Out_ PLX_FILE *File);
 PLX_TMPFS_INODE LxTmpfsFileInode(_In_opt_ PLX_FILE File);
 VOID LxTmpfsFileAccessed(_In_ PLX_FILE File);
+VOID LxTmpfsFileModified(_In_ PLX_FILE File);
 NTSTATUS LxTmpfsMapSection(_In_ PLX_TMPFS_INODE Inode, _In_ BOOLEAN Shared, _Out_ PHANDLE Section, _Out_opt_ PULONG64 Size);
 LONG64 LxTmpfsReadKernel(_In_ PLX_TMPFS_INODE Inode, _Out_writes_bytes_(Length) PVOID Buffer, _In_ ULONG Length,
                          _In_ ULONG64 Offset);
@@ -1566,6 +1575,7 @@ VOID LxProcessExited(_In_ PLX_PROCESS Process, _In_ NTSTATUS ExitStatus);
 VOID LxProcessThreadExited(_In_ PLX_PROCESS Process, _In_ ULONG Tid);
 VOID LxItimerRelease(_In_ PLX_PROCESS Process);
 VOID LxPosixTimersRelease(_In_ PLX_PROCESS Process, _In_ BOOLEAN Free);
+VOID LxPosixTimerDequeued(_In_ PLX_PROCESS Process, _Inout_ PLX_SIGINFO Info);
 VOID LxProcessRegister(_In_ PLX_PROCESS Process);
 VOID LxProcessUnregister(_In_ PLX_PROCESS Process);
 VOID LxProcessCloseFiles(_In_ PLX_PROCESS Process);
@@ -1639,7 +1649,9 @@ BOOLEAN LxGpuHostIoctl(_In_ PFILE_OBJECT FileObject, _Inout_ PIRP Irp, _In_ PIO_
 NTSTATUS LxIpcCreateSection(_In_ ULONG64 Size, _Out_ PVOID *Section);
 
 LONG LxSignalFromException(_In_ NTSTATUS ExceptionCode, _Out_ PLONG Code);
-VOID LxSignalSend(_In_ PLX_PROCESS Target, _In_opt_ PLX_THREAD TargetThread, _In_ LONG Signal, _In_opt_ PLX_SIGINFO Info);
+LONG LxSignalSend(_In_ PLX_PROCESS Target, _In_opt_ PLX_THREAD TargetThread, _In_ LONG Signal, _In_opt_ PLX_SIGINFO Info);
+VOID LxSignalFlushQueued(_In_ PLX_PROCESS Process, _In_opt_ PLX_THREAD Thread, _In_ LONG Signal);
+VOID LxSignalRestoreWaitMask(_In_ PLX_THREAD Thread);
 VOID LxSignalCheckPending(_In_ PLX_THREAD Thread, _Inout_ PKTRAP_FRAME TrapFrame, _Inout_opt_ PKEXCEPTION_FRAME ExceptionFrame);
 VOID LxSeccompInherit(_Inout_ PLX_THREAD Thread, _In_ PLX_THREAD Parent);
 VOID LxSeccompRelease(_Inout_ PLX_THREAD Thread);

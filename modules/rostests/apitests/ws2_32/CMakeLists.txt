@@ -3,6 +3,7 @@ list(APPEND SOURCE
     BufferedRecv.c
     BusyLoopback.c
     CloseCompletion.c
+    GetAddrInfoExW_async.c
     MulticastInterface.c
     ReuseDelivery.c
     accept_backlog.c

@@ -313,6 +313,7 @@ struct inf_file;
 extern const WCHAR *DIRID_get_string( int dirid );
 extern HINF PARSER_clone_inf( HINF hinf ) DECLSPEC_HIDDEN;
 extern const WCHAR *PARSER_get_inf_filename( HINF hinf ) DECLSPEC_HIDDEN;
+extern const WCHAR *PARSER_get_driver_store_dir( HINF hinf ) DECLSPEC_HIDDEN;
 extern WCHAR *PARSER_get_src_root( HINF hinf ) DECLSPEC_HIDDEN;
 extern WCHAR *PARSER_get_dest_dir( INFCONTEXT *context ) DECLSPEC_HIDDEN;
 
@@ -548,5 +549,17 @@ BOOL SETUPAPI_InstallFromInfSectionWithIncludes(HWND owner, HINF hinf, PCWSTR se
                                                 HDEVINFO devinfo, PSP_DEVINFO_DATA devinfo_data);
 
 BOOL SETUPAPI_InstallHardwareSection(HINF hinf, PCWSTR section, HKEY hardware_key, HKEY device_key);
+
+struct DeviceExtension
+{
+    GUID ExtensionId;
+    WCHAR InfPath[MAX_PATH];
+    WCHAR Section[LINE_LEN];
+    FILETIME DriverDate;
+    DWORDLONG DriverVersion;
+};
+
+BOOL SETUPAPI_FindDeviceExtensions(PCWSTR HardwareIds, PCWSTR CompatibleIds,
+                                   struct DeviceExtension **Extensions, DWORD *Count);
 
 #endif /* __SETUPAPI_PRIVATE_H */

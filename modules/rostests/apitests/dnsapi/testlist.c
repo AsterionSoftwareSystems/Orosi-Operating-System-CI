@@ -8,6 +8,7 @@ extern void func_HostsFile(void);
 extern void func_HostsCache(void);
 extern void func_LlmnrMdns(void);
 extern void func_NegativeCache(void);
+extern void func_ResolverCore(void);
 
 const struct test winetest_testlist[] =
 {
@@ -18,5 +19,6 @@ const struct test winetest_testlist[] =
     { "HostsCache", func_HostsCache },
     { "LlmnrMdns", func_LlmnrMdns },
     { "NegativeCache", func_NegativeCache },
+    { "ResolverCore", func_ResolverCore },
     { 0, 0 }
 };

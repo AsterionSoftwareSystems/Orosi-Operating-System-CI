@@ -3500,7 +3500,7 @@ RQueryServiceConfigW(
         if (lpDependencies != NULL)
             lpStr += dwDependenciesLength;
         else
-            lpStr += (wcslen(lpStr) + 1);
+            lpStr += 2;
         lpStr = (LPWSTR)ALIGN_UP_POINTER_BY(lpStr, sizeof(PVOID));
 
         /* Append the service start name */

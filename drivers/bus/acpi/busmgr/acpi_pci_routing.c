@@ -337,6 +337,8 @@ AcpiPrtBuildForHandle(
     return AE_OK;
 }
 
+#define ACPI_PRT_MAX_BRIDGE_DEPTH 32
+
 static
 BOOLEAN
 NTAPI

@@ -11,6 +11,7 @@ add_subdirectory(fltmgr)
 add_subdirectory(hidparse)
 add_subdirectory(kernel32)
 add_subdirectory(nsi)
+add_subdirectory(kmtwow64)
 add_subdirectory(ndis)
 add_subdirectory(ntfs)
 add_subdirectory(ntos_cc)
@@ -192,6 +193,7 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_fsrtl/FsRtlDissect.c
     ntos_fsrtl/FsRtlExpression.c
     ntos_fsrtl/FsRtlFileLockState.c
+    ntos_fsrtl/FsRtlKernelEa.c
     ntos_fsrtl/FsRtlLegal.c
     ntos_fsrtl/FsRtlMcb.c
     ntos_fsrtl/FsRtlPerFileObjectContext.c
@@ -219,6 +221,8 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_io/IoDeviceTextProperties.c
     ntos_io/IoDeviceSecurity.c
     ntos_io/IoDriverKey.c
+    ntos_io/IoDriverState.c
+    ntos_io/IoAllocateIrpEx.c
     ntos_io/IoDriverSection.c
     ntos_io/IoGetRequestorProcess.c
     ntos_io/IoEvent.c
@@ -243,6 +247,7 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_io/IoAcpiCmosRegion.c
     ntos_io/IoI8042Sync.c
     ntos_io/IoErrorLogEntry.c
+    ntos_io/IoPciBusFdo.c
     ntos_io/IoPciD3Cold.c
     ntos_io/IoPciDeviceReset.c
     ntos_io/IoPciExpressInterfaces.c
@@ -268,11 +273,13 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_kd/KdbLocks.c
     ntos_kd/KdbMemoryCommands.c
     ntos_kd/KdbObjectCommands.c
+    ntos_kd/KdbRunControl.c
     ntos_kd/KdbSchedulerCommands.c
     ntos_kd/KdbSystemBreak.c
     ntos_kd/KdShutdownCrash.c
     ntos_kd/KdbThreadApc.c
     ntos_kd/KdChangeOption.c
+    ntos_kd/KdComPortInUse.c
     ntos_kd/KdDebuggerPresent.c
     ntos_kd/KdPrintComponent.c
     ntos_kd/KdPrintStatus.c
@@ -312,6 +319,7 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_ke/KeCacheInvalidation.c
     ntos_ke/KeClockKeepAlive.c
     ntos_ke/KeClockWatchdog.c
+    ntos_ke/KeCycleTime.c
     ntos_ke/KeModern.c
     ntos_ke/KeMutex.c
     ntos_ke/KePcr.c
@@ -389,6 +397,7 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_ps/PsTls.c
     ntos_kse/Kse.c
     ntos_ps/PsProperty.c
+    ntos_ps/PsProtection.c
     ntos_ps/PsModern.c
     ntos_ps/PsWddm.c
     ntos_ps/PsProcessInfo.c
@@ -414,6 +423,8 @@ list(APPEND KMTEST_DRV_SOURCE
     rtl/RtlGuidKM.c
     rtl/RtlImageKM.c
     rtl/RtlIsProcessorFeaturePresentKM.c
+    rtl/CrtSecureKM.c
+    rtl/RtlQueryRegistryKM.c
     rtl/RtlHashTableKM.c
     rtl/RtlTimeKM.c
     rtl/RtlIsValidOemCharacter.c
@@ -552,16 +563,19 @@ if(ARCH STREQUAL "arm64" OR ARCH STREQUAL "riscv64")
         kmArm64/KeArm64SpinLock.c
         kmArm64/KeArm64SubNodeSched.c
         kmArm64/KeArm64ThreadProcess.c
-        kmArm64/KeArm64WakePlacement.c
-        rtl/Win11NewKM.c
-        ntos_mm/MmWin11KM.c
-        ntos_mm/MmMdlWin11KM.c
-        ntos_mm/MmPoolWin11KM.c
-        ntos_mm/MmSectionWin11KM.c
-        ntos_mm/MmPteWin11KM.c)
-    set(KMTEST_WIN11_TESTS TRUE)
+        kmArm64/KeArm64WakePlacement.c)
     set(KMTEST_SMP_TESTS TRUE)
 endif()
+
+# Win11 parity tests for MM and RTL: nothing in them is architecture specific
+list(APPEND KMTEST_DRV_SOURCE
+    rtl/Win11NewKM.c
+    ntos_mm/MmWin11KM.c
+    ntos_mm/MmMdlWin11KM.c
+    ntos_mm/MmPoolWin11KM.c
+    ntos_mm/MmSectionWin11KM.c
+    ntos_mm/MmPteWin11KM.c)
+set(KMTEST_WIN11_TESTS TRUE)
 
 if(ARCH_64BIT)
     spec2def(ext-ms-win-ntos-ksr-l1-1-5.dll ntos_ex/ksr.spec ADD_IMPORTLIB)
@@ -609,7 +623,7 @@ else()
     target_link_options(kmtest_drv PRIVATE -Wl,--forceinteg)
 endif()
 target_link_libraries(kmtest_drv kmtest_printf chkstk memcmp poguid wdmguid arblib wdmsec ${PSEH_LIB})
-add_importlibs(kmtest_drv battc ksecdd ndis smclib ntoskrnl hal)
+add_importlibs(kmtest_drv battc ks ksecdd ndis smclib ntoskrnl hal)
 if(REACTOS_USE_WDDM)
     add_importlibs(kmtest_drv dxgkrnl dxgmms2)
 endif()
@@ -699,6 +713,7 @@ list(APPEND KMTEST_SOURCE
     ntos_io/IoCreateFile_user.c
     ntos_io/IoDeviceObject_user.c
     ntos_io/IoHandleAccess_user.c
+    ntos_io/IoIs32bitProcess_user.c
     ntos_io/IoCustomTargetEvent_user.c
     ntos_io/IoDeviceTree_user.c
     ntos_io/IoDriverKey_user.c

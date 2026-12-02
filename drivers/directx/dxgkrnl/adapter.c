@@ -107,6 +107,11 @@ NTAPI
 InbvGetGopFrameBufferInfo(
     _Out_ PLOADER_PARAMETER_FRAMEBUFFER FrameBufferInfo);
 
+NTSTATUS
+NTAPI
+InbvSetVirtualFrameBuffer(
+    _In_opt_ PVOID VirtualFrameBuffer);
+
 /* ========================================================================
  * POST (boot) display ownership
  *
@@ -124,6 +129,68 @@ static KMUTEX g_PostDisplayOwnershipMutex;
 static KMUTEX g_MiniportRegistrationMutex;
 static UCHAR g_MiniportContextClientId;
 static PDXGKRNL_ADAPTER g_PostDisplayOwnerAdapter = NULL;
+
+static PVOID g_BootScreenCopy;
+static volatile LONG g_BootScreenDetached;
+
+/* The boot video driver keeps drawing at the firmware framebuffer's address, for the boot log and at a debugger stop; once the miniport shows other memory there it draws to a copy. */
+NTSTATUS
+DxgkDetachBootScreen(
+    _In_ PHYSICAL_ADDRESS ApertureBase,
+    _In_ ULONG AperturePageSize,
+    _In_ ULONG FirstPage,
+    _In_ ULONG PageCount)
+{
+    LOADER_PARAMETER_FRAMEBUFFER Fb;
+    PVOID Copy;
+    PVOID Installed;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+    ASSERT(ApertureBase.QuadPart >= 0);
+
+    /* TODO: a swizzling range or a CPU-visible segment placed in that window is not covered */
+    if (InterlockedCompareExchange(&g_BootScreenDetached, 0, 0) != 0 ||
+        !InbvIsBootDriverInstalled() ||
+        !InbvHasValidGopFrameBuffer() ||
+        !InbvGetGopFrameBufferInfo(&Fb) ||
+        Fb.FrameBufferBase.QuadPart <= 0 ||
+        !DxgkPostDisplayCoreApertureRunTakesBootWindow((ULONGLONG)ApertureBase.QuadPart,
+                                                       AperturePageSize,
+                                                       FirstPage,
+                                                       PageCount,
+                                                       (ULONGLONG)Fb.FrameBufferBase.QuadPart,
+                                                       Fb.FrameBufferSize))
+    {
+        return STATUS_SUCCESS;
+    }
+
+    ASSERT(Fb.FrameBufferSize != 0);
+    Copy = ExAllocatePoolWithTag(NonPagedPool, Fb.FrameBufferSize, TAG_DXGK_DISPLAY);
+    if (Copy == NULL)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    RtlZeroMemory(Copy, Fb.FrameBufferSize);
+    Installed = InterlockedCompareExchangePointer(&g_BootScreenCopy, Copy, NULL);
+    if (Installed != NULL)
+    {
+        ExFreePoolWithTag(Copy, TAG_DXGK_DISPLAY);
+        Copy = Installed;
+    }
+
+    Status = InbvSetVirtualFrameBuffer(Copy);
+    if (!NT_SUCCESS(Status))
+    {
+        DXGKRNL_ERR("DxgkDetachBootScreen: the boot video driver keeps the window at 0x%I64x, status 0x%08lX\n",
+                    Fb.FrameBufferBase.QuadPart, Status);
+        return Status;
+    }
+    if (InterlockedExchange(&g_BootScreenDetached, 1) == 0)
+    {
+        DXGKRNL_INFO("DISPLAY_BRIDGE: the boot screen left its window at 0x%I64x for a %lu-byte copy\n",
+                     Fb.FrameBufferBase.QuadPart, Fb.FrameBufferSize);
+    }
+    return STATUS_SUCCESS;
+}
 
 static NTSTATUS
 DxgkpAdapterStopInternal(
@@ -214,6 +281,183 @@ DxgkpReleaseAdapterResources(
     {
         ExFreePoolWithTag(Adapter->TranslatedResources, TAG_DXGK_RESOURCES);
         Adapter->TranslatedResources = NULL;
+    }
+}
+
+static volatile LONG DxgkpSessionStarted;
+
+static
+ULONG
+DxgkpMiniportServiceStartType(
+    _In_ PDXGKRNL_ADAPTER Adapter)
+{
+    UCHAR Buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) + sizeof(ULONG)];
+    PKEY_VALUE_PARTIAL_INFORMATION Information = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
+    UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"Start");
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    ULONG StartType = SERVICE_BOOT_START;
+    ULONG Length;
+    HANDLE Key;
+
+    PAGED_CODE();
+
+    if (Adapter->MiniportContext == NULL || Adapter->MiniportContext->RegistryPath.Buffer == NULL)
+        return StartType;
+
+    InitializeObjectAttributes(&ObjectAttributes,
+                               &Adapter->MiniportContext->RegistryPath,
+                               OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE,
+                               NULL,
+                               NULL);
+    if (!NT_SUCCESS(ZwOpenKey(&Key, KEY_QUERY_VALUE, &ObjectAttributes)))
+        return StartType;
+
+    if (NT_SUCCESS(ZwQueryValueKey(Key, &ValueName, KeyValuePartialInformation, Information, sizeof(Buffer), &Length)) &&
+        Information->Type == REG_DWORD && Information->DataLength == sizeof(ULONG))
+    {
+        StartType = *(PULONG)Information->Data;
+    }
+
+    ZwClose(Key);
+    return StartType;
+}
+
+static
+VOID
+DxgkpFreeDeferredResources(
+    _In_opt_ PCM_RESOURCE_LIST Resources,
+    _In_opt_ PCM_RESOURCE_LIST TranslatedResources)
+{
+    if (Resources != NULL)
+        ExFreePoolWithTag(Resources, TAG_DXGK_RESOURCES);
+    if (TranslatedResources != NULL)
+        ExFreePoolWithTag(TranslatedResources, TAG_DXGK_RESOURCES);
+}
+
+static
+BOOLEAN
+DxgkpDeferAdapterStart(
+    _In_ PDXGKRNL_ADAPTER Adapter,
+    _In_opt_ PCM_RESOURCE_LIST AllocatedResources,
+    _In_opt_ PCM_RESOURCE_LIST TranslatedResources)
+{
+    PCM_RESOURCE_LIST Resources, Translated;
+    BOOLEAN Deferred = FALSE;
+    KIRQL OldIrql;
+
+    PAGED_CODE();
+
+    if (!DxgkStartCoreDefersToSession(Adapter->IsBasicDisplayFallback,
+                                      DxgkpMiniportServiceStartType(Adapter),
+                                      InterlockedCompareExchange(&DxgkpSessionStarted, 0, 0) != 0))
+    {
+        return FALSE;
+    }
+
+    Resources = DxgkpCloneResourceList(AllocatedResources);
+    Translated = DxgkpCloneResourceList(TranslatedResources);
+    if ((AllocatedResources != NULL && Resources == NULL) || (TranslatedResources != NULL && Translated == NULL))
+    {
+        DxgkpFreeDeferredResources(Resources, Translated);
+        return FALSE;
+    }
+
+    KeAcquireSpinLock(&DxgkAdapterGlobalListLock, &OldIrql);
+    if (DxgkpSessionStarted == 0)
+    {
+        ASSERT(!Adapter->StartDeferred);
+        ASSERT(Adapter->DeferredResources == NULL && Adapter->DeferredTranslatedResources == NULL);
+        Adapter->DeferredResources = Resources;
+        Adapter->DeferredTranslatedResources = Translated;
+        Adapter->StartDeferred = TRUE;
+        Deferred = TRUE;
+    }
+    KeReleaseSpinLock(&DxgkAdapterGlobalListLock, OldIrql);
+
+    if (!Deferred)
+        DxgkpFreeDeferredResources(Resources, Translated);
+    else
+        DXGKRNL_INFO("DxgkpDeferAdapterStart: adapter %p starts when the first session is created\n", Adapter);
+    return Deferred;
+}
+
+static
+VOID
+DxgkpDropDeferredStart(
+    _In_ PDXGKRNL_ADAPTER Adapter)
+{
+    PCM_RESOURCE_LIST Resources, Translated;
+    KIRQL OldIrql;
+
+    KeAcquireSpinLock(&DxgkAdapterGlobalListLock, &OldIrql);
+    Resources = Adapter->DeferredResources;
+    Translated = Adapter->DeferredTranslatedResources;
+    Adapter->DeferredResources = NULL;
+    Adapter->DeferredTranslatedResources = NULL;
+    Adapter->StartDeferred = FALSE;
+    KeReleaseSpinLock(&DxgkAdapterGlobalListLock, OldIrql);
+
+    DxgkpFreeDeferredResources(Resources, Translated);
+}
+
+VOID
+DxgkStartDeferredAdapters(VOID)
+{
+    PCM_RESOURCE_LIST Resources, Translated;
+    PDEVICE_OBJECT DeviceObject;
+    PDXGKRNL_ADAPTER Adapter;
+    PLIST_ENTRY Entry;
+    NTSTATUS Status;
+    KIRQL OldIrql;
+
+    PAGED_CODE();
+
+    for (;;)
+    {
+        Adapter = NULL;
+        Resources = Translated = NULL;
+        DeviceObject = NULL;
+
+        KeAcquireSpinLock(&DxgkAdapterGlobalListLock, &OldIrql);
+        InterlockedExchange(&DxgkpSessionStarted, 1);
+        for (Entry = DxgkAdapterGlobalListHead.Flink; Entry != &DxgkAdapterGlobalListHead; Entry = Entry->Flink)
+        {
+            PDXGKRNL_ADAPTER Candidate = CONTAINING_RECORD(Entry, DXGKRNL_ADAPTER, GlobalAdapterListEntry);
+
+            if (Candidate->StartDeferred && Candidate->FunctionalDeviceObject != NULL)
+            {
+                Adapter = Candidate;
+                DeviceObject = Candidate->FunctionalDeviceObject;
+                ObReferenceObject(DeviceObject);
+                Resources = Candidate->DeferredResources;
+                Translated = Candidate->DeferredTranslatedResources;
+                Candidate->DeferredResources = NULL;
+                Candidate->DeferredTranslatedResources = NULL;
+                Candidate->StartDeferred = FALSE;
+                break;
+            }
+        }
+        KeReleaseSpinLock(&DxgkAdapterGlobalListLock, OldIrql);
+
+        if (Adapter == NULL)
+            break;
+
+        /* FIXME: a PnP stop is not serialized with a deferred start in progress */
+        if (InterlockedCompareExchange(&Adapter->RemoveRundownStarted, 0, 0) == 0 &&
+            ExAcquireRundownProtection(&Adapter->RemoveRundownRef))
+        {
+            Status = DxgkAdapterStart(Adapter, Resources, Translated);
+            if (!NT_SUCCESS(Status))
+            {
+                DXGKRNL_ERR("DxgkStartDeferredAdapters: adapter %p did not start (0x%08lX)\n", Adapter, Status);
+                if (InterlockedCompareExchange(&Adapter->MiniportStartFailed, 0, 0) != 0)
+                    IoInvalidateDeviceState(Adapter->PhysicalDeviceObject);
+            }
+            ExReleaseRundownProtection(&Adapter->RemoveRundownRef);
+        }
+
+        DxgkpFreeDeferredResources(Resources, Translated);
+        ObDereferenceObject(DeviceObject);
     }
 }
 
@@ -936,6 +1180,7 @@ DxgkpBugCheckCallback(
 
     RtlZeroMemory(&Flags, sizeof(Flags));
     (VOID)PfnEnable(Owner->MiniportDeviceContext, 0, &Flags, &Width, &Height, &ColorFormat);
+    /* TODO: write the stop screen with DxgkDdiSystemDisplayWrite; a detached boot screen draws to its copy and shows nothing */
 
 ReleaseLock:
     if (LockAtDpcLevel)
@@ -1007,6 +1252,9 @@ DxgkpTdrDdiDpcRoutine(
     UNREFERENCED_PARAMETER(Dpc);
     UNREFERENCED_PARAMETER(SystemArgument1);
     UNREFERENCED_PARAMETER(SystemArgument2);
+
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
+
     if (Adapter != NULL && InterlockedCompareExchange(&Adapter->TdrDdiTimerArmed, 1, 1) != 0)
         DxgkpBugCheckTdrFailure(Adapter, STATUS_IO_TIMEOUT);
 }
@@ -1260,9 +1508,16 @@ DxgkpTdrWorker(
         TimedOutDevice = DxgkpReferenceTimedOutDevice(Adapter, WorkNode, WorkFence);
         if (Adapter->SupportPerEngineTdr)
         {
-            Status = VidSchResetEngine(Adapter, WorkNode, TRUE);
+            BOOLEAN PagingAborted = FALSE;
+
+            Status = VidSchResetEngine(Adapter, WorkNode, TRUE, &PagingAborted);
             DdiDeadlineArmed = FALSE;
-            if (NT_SUCCESS(Status))
+            if (NT_SUCCESS(Status) && PagingAborted)
+            {
+                DXGKRNL_ERR("DxgkpTdrWorker: engine reset of node %lu aborted a paging packet, following with an adapter reset\n", WorkNode);
+                Status = STATUS_UNSUCCESSFUL;
+            }
+            else if (NT_SUCCESS(Status))
             {
                 DXGKRNL_ERR("DxgkpTdrWorker: engine reset recovered node %lu on adapter %p\n", WorkNode, Adapter);
                 if (TimedOutDevice != NULL)
@@ -1271,7 +1526,8 @@ DxgkpTdrWorker(
                 DxgkpRecordTdrRecovery(Adapter, KeQueryInterruptTime());
                 goto Exit;
             }
-            DXGKRNL_ERR("DxgkpTdrWorker: engine reset of node %lu failed 0x%08lX, promoting to an adapter reset\n", WorkNode, Status);
+            if (!PagingAborted)
+                DXGKRNL_ERR("DxgkpTdrWorker: engine reset of node %lu failed 0x%08lX, promoting to an adapter reset\n", WorkNode, Status);
             DxgkpArmTdrDdiDeadline(Adapter);
             DdiDeadlineArmed = TRUE;
         }
@@ -1602,6 +1858,8 @@ DxgkpTdrDpcRoutine(
     UNREFERENCED_PARAMETER(Dpc);
     UNREFERENCED_PARAMETER(SystemArgument1);
     UNREFERENCED_PARAMETER(SystemArgument2);
+
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
 
     if (Adapter == NULL || InterlockedCompareExchange(&Adapter->TdrTimerActive, 0, 0) == 0)
         return;
@@ -3669,6 +3927,8 @@ DxgkpStampTrackedDmaReferencesLocked(
 {
     UINT RefIndex;
 
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
+
     if (Entry->NodeOrdinal >= DXGK_MAX_TRACKED_NODES ||
         Entry->AllocationReferenceList == NULL)
     {
@@ -5043,6 +5303,8 @@ DxgkpAdapterDpcRoutine(
     UNREFERENCED_PARAMETER(SystemArgument1);
     UNREFERENCED_PARAMETER(SystemArgument2);
 
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
+
     if (Adapter == NULL)
         return;
     if (!DxgkpAcquireVidSchCallback(Adapter))
@@ -5104,6 +5366,8 @@ DxgkpNotifyDpcRoutine(
     UNREFERENCED_PARAMETER(Dpc);
     UNREFERENCED_PARAMETER(SystemArgument1);
     UNREFERENCED_PARAMETER(SystemArgument2);
+
+    ASSERT(KeGetCurrentIrql() == DISPATCH_LEVEL);
 
     if (Adapter == NULL)
         return;
@@ -6709,8 +6973,9 @@ DxgkCbMapContextAllocation(
                                            &Address);
     Count = InterlockedIncrement(&Adapter->ContextAllocationMapCount);
     if (!NT_SUCCESS(Status))
-        DXGKRNL_WARN("DxgkCbMapContextAllocation: allocation=%p pages=%I64u failed 0x%08lx\n",
-                     Args->hAllocation, (ULONGLONG)Args->SizeInPages, Status);
+        DXGKRNL_WARN("DxgkCbMapContextAllocation: allocation=%p base=0x%I64x min=0x%I64x max=0x%I64x offset=%I64u pages=%I64u failed 0x%08lx\n",
+                     Args->hAllocation, Args->BaseAddress, Args->MinimumAddress, Args->MaximumAddress,
+                     (ULONGLONG)Args->OffsetInPages, (ULONGLONG)Args->SizeInPages, Status);
     {
         DXGKRNL_VERBOSE("DxgkCbMapContextAllocation #%ld seq=#%I64d: alloc=%p base=0x%I64x min=0x%I64x max=0x%I64x offset=%I64u pages=%I64u prot=0x%I64x -> status=0x%08lx va=0x%I64x\n",
                     Count, DxgkDiagSequence(), Args->hAllocation, Args->BaseAddress, Args->MinimumAddress, Args->MaximumAddress,
@@ -6918,12 +7183,48 @@ DxgkCbIndicateConnectorChange(
         ExReleaseRundownProtection(&Adapter->ReverseCallbackRundownRef);
         return STATUS_SUCCESS;
     }
-    InterlockedExchange(&Adapter->ConnectorChangePending, 1);
-    Status = DxgkVidPnQueueHotPlugRebuild(Adapter);
+    Status = DxgkVidPnQueueConnectionChangeDrain(Adapter);
     if (Status == STATUS_DELETE_PENDING && Adapter->State == DxgkAdapterStateStarting)
         Status = STATUS_SUCCESS;
     ExReleaseRundownProtection(&Adapter->ReverseCallbackRundownRef);
     return Status;
+}
+
+typedef struct _DXGKP_UEFI_UNBLOCK_WORK
+{
+    WORK_QUEUE_ITEM         Item;
+    PDXGKRNL_ADAPTER        Adapter;
+    HANDLE                  DeviceHandle;
+    DXGK_SEGMENTMEMORYSTATE State;
+    DXGK_MEMORYRANGE        Ranges[DXGKP_MAX_UEFI_FB_RANGES];
+} DXGKP_UEFI_UNBLOCK_WORK, *PDXGKP_UEFI_UNBLOCK_WORK;
+
+static NTSTATUS
+APIENTRY
+DxgkCbUnblockUEFIFrameBufferRanges(
+    IN_CONST_HANDLE DeviceHandle,
+    IN_CONST_PDXGK_SEGMENTMEMORYSTATE SegmentMemoryState);
+
+static
+VOID
+NTAPI
+DxgkpUnblockUEFIFrameBufferRangesWorker(
+    _In_ PVOID Context)
+{
+    PDXGKP_UEFI_UNBLOCK_WORK Work = Context;
+    PDXGKRNL_ADAPTER Adapter;
+    NTSTATUS Status;
+
+    ASSERT(KeGetCurrentIrql() == PASSIVE_LEVEL);
+    ASSERT(Work != NULL);
+    ASSERT(Work->State.pMemoryRanges == (Work->State.NumUEFIFrameBufferRanges != 0 ? Work->Ranges : NULL));
+    Adapter = Work->Adapter;
+    Status = DxgkCbUnblockUEFIFrameBufferRanges(Work->DeviceHandle, &Work->State);
+    if (!NT_SUCCESS(Status))
+        DXGKRNL_WARN("DxgkCbUnblockUEFIFrameBufferRanges: deferred release on driver segment %u failed 0x%08lx\n",
+                     Work->State.DriverSegmentId, Status);
+    ExFreePoolWithTag(Work, TAG_DXGK_ADAPTER);
+    ExReleaseRundownProtection(&Adapter->ReverseCallbackRundownRef);
 }
 
 /*
@@ -6948,6 +7249,7 @@ DxgkCbUnblockUEFIFrameBufferRanges(
     PDXGKRNL_SEGMENT  Segment;
     NTSTATUS          Status = STATUS_SUCCESS;
     UINT              Named, Blocked;
+    ULONG             SegmentIndex;
     ULONG             SegmentId;
     ULONGLONG         Released[DXGKP_MAX_UEFI_FB_RANGES];
     UINT              ReleasedCount = 0;
@@ -6970,15 +7272,45 @@ DxgkCbUnblockUEFIFrameBufferRanges(
         return STATUS_INVALID_PARAMETER;
     }
 
-    /* DriverSegmentId is the miniport's 1-based segment id. */
-    SegmentId = SegmentMemoryState->DriverSegmentId;
     if (Adapter->Segments == NULL ||
-        SegmentId == 0 || SegmentId > Adapter->SegmentCount)
+        !DxgkPostDisplayCoreUefiRangeSegmentIndex(SegmentMemoryState->DriverSegmentId, Adapter->SegmentCount, &SegmentIndex))
     {
         ExReleaseRundownProtection(&Adapter->ReverseCallbackRundownRef);
         return STATUS_INVALID_PARAMETER;
     }
-    Segment = &((PDXGKRNL_SEGMENT)Adapter->Segments)[SegmentId - 1];
+    Segment = &((PDXGKRNL_SEGMENT)Adapter->Segments)[SegmentIndex];
+    SegmentId = Segment->SegmentId;
+    ASSERT(SegmentId == SegmentIndex + 1);
+
+    if (DxgkPostDisplayCoreUefiUnblockDeferred(KeGetCurrentIrql()))
+    {
+        PDXGKP_UEFI_UNBLOCK_WORK Work;
+
+        if (SegmentMemoryState->NumUEFIFrameBufferRanges > DXGKP_MAX_UEFI_FB_RANGES)
+        {
+            ExReleaseRundownProtection(&Adapter->ReverseCallbackRundownRef);
+            return STATUS_INVALID_PARAMETER;
+        }
+        Work = ExAllocatePoolZero(NonPagedPoolNx, sizeof(*Work), TAG_DXGK_ADAPTER);
+        if (Work == NULL)
+        {
+            ExReleaseRundownProtection(&Adapter->ReverseCallbackRundownRef);
+            return STATUS_INSUFFICIENT_RESOURCES;
+        }
+        Work->Adapter = Adapter;
+        Work->DeviceHandle = (HANDLE)DeviceHandle;
+        Work->State = *SegmentMemoryState;
+        Work->State.pMemoryRanges = NULL;
+        if (SegmentMemoryState->NumUEFIFrameBufferRanges != 0)
+        {
+            RtlCopyMemory(Work->Ranges, SegmentMemoryState->pMemoryRanges,
+                          SegmentMemoryState->NumUEFIFrameBufferRanges * sizeof(DXGK_MEMORYRANGE));
+            Work->State.pMemoryRanges = Work->Ranges;
+        }
+        ExInitializeWorkItem(&Work->Item, DxgkpUnblockUEFIFrameBufferRangesWorker, Work);
+        ExQueueWorkItem(&Work->Item, DelayedWorkQueue);
+        return STATUS_SUCCESS;
+    }
 
     ExAcquireFastMutex(&Segment->Lock);
 
@@ -9336,6 +9668,8 @@ DxgkpFindPhysicalMemoryObjectLocked(
 {
     PLIST_ENTRY Link;
 
+    ASSERT(KeGetCurrentIrql() == APC_LEVEL);
+
     for (Link = DxgkpPhysicalMemoryList.Flink;
          Link != &DxgkpPhysicalMemoryList;
          Link = Link->Flink)
@@ -9357,6 +9691,8 @@ DxgkpFindAdapterMemoryObjectLocked(
     _In_ HANDLE Handle)
 {
     PLIST_ENTRY ObjectLink;
+
+    ASSERT(KeGetCurrentIrql() == APC_LEVEL);
 
     for (ObjectLink = DxgkpPhysicalMemoryList.Flink;
          ObjectLink != &DxgkpPhysicalMemoryList;
@@ -9391,6 +9727,8 @@ DxgkpAdapterMemoryObjectHasAdlLocked(
 {
     PLIST_ENTRY Link;
 
+    ASSERT(KeGetCurrentIrql() == APC_LEVEL);
+
     for (Link = AdapterObject->PhysicalObject->AdlList.Flink;
          Link != &AdapterObject->PhysicalObject->AdlList;
          Link = Link->Flink)
@@ -9413,6 +9751,9 @@ DxgkpDetachAdapterMemoryObjectAdlsLocked(
     PLIST_ENTRY Link;
 
     Link = AdapterObject->PhysicalObject->AdlList.Flink;
+
+    ASSERT(KeGetCurrentIrql() == APC_LEVEL);
+
     while (Link != &AdapterObject->PhysicalObject->AdlList)
     {
         PLIST_ENTRY Next = Link->Flink;
@@ -9544,6 +9885,8 @@ static VOID
 DxgkpDetachPhysicalMemoryObjectLocked(
     _In_ PDXGKP_PHYSICAL_MEMORY_OBJECT Object)
 {
+    ASSERT(Object != NULL);
+
     RemoveEntryList(&Object->ListEntry);
 }
 
@@ -13700,10 +14043,7 @@ DxgkpCompleteAdapterStart(
         }
     }
     if (QueueHotPlug)
-    {
-        (VOID)DxgkGpuVaInitializePageTablePool(Adapter);
         (VOID)DxgkVidPnQueueHotPlugRebuild(Adapter);
-    }
 }
 
 typedef struct _DXGKP_ADAPTER_START_PROGRESS
@@ -14696,6 +15036,8 @@ DxgkAdapterStart(
      * memory working set. Capture the potential connectors now, before the
      * paging context and desktop allocate persistent GPU resources. */
     Status = DxgkPnpCacheInitialChildRelations(Adapter);
+    if (NT_SUCCESS(Status))
+        Status = DxgkPnpEnableHotPlugDetection(Adapter);
     DxgkpEnablePeriodicInterruptHandoff(Adapter);
     DxgkEndKmdExclusive(Adapter, TRUE);
     DxgkUnblockInterruptCallbacks(Adapter);
@@ -14863,6 +15205,9 @@ DxgkAdapterStart(
                     Adapter->IndependentVidPnVSyncControl =
                         DxgkCapsCoreInterfaceVersionAtLeast(Adapter->MiniportContext->InitData.s.Version, DXGK_CAPS_CORE_LEVEL_WDDM_2_7) &&
                         Caps->MiscCaps.IndependentVidPnVSyncControl;
+                    Adapter->SupportContextlessPresent =
+                        DxgkCapsCoreInterfaceVersionAtLeast(Adapter->MiniportContext->InitData.s.Version, DXGK_CAPS_CORE_LEVEL_WDDM_2_4) &&
+                        Caps->MiscCaps.SupportContextlessPresent;
                     Adapter->DisplayableSupport =
                         DxgkCapsCoreInterfaceVersionAtLeast(Adapter->MiniportContext->InitData.s.Version, DXGK_CAPS_CORE_LEVEL_WDDM_3_0) &&
                         Caps->MiscCaps.DisplayableSupport;
@@ -15130,6 +15475,7 @@ DxgkAdapterStart(
     {
         InterlockedExchange(&Adapter->SubmitDmaStopping, 0);
         InterlockedExchange(&Adapter->VidSchStopping, 0);
+        (VOID)DxgkGpuVaInitializePageTablePool(Adapter);
     }
     if (DxgkAdapterStartRoleRequiresDisplayPipeline(Role))
         DxgkPresentResume(Adapter);
@@ -15274,10 +15620,13 @@ DxgkAdapterStart(
     Status = STATUS_SUCCESS;
     DxgkpCompleteAdapterStart(Adapter, StartGeneration, Status, TRUE);
 
-    /* A link that failed to train during the initial commit could not be
-     * retried while the adapter was still starting. */
+    /* A link that failed to train during the initial commit, or a connector
+     * change the driver indicated, could not be handled while the adapter
+     * was still starting. */
     if (InterlockedExchange(&Adapter->LinkRetrainPending, 0) != 0)
         (VOID)DxgkVidPnQueueHotPlugRebuild(Adapter);
+    if (InterlockedCompareExchange(&Adapter->ConnectorChangePending, 0, 0) != 0)
+        (VOID)DxgkVidPnQueueConnectionChangeDrain(Adapter);
     return Status;
 
 StartRollback:
@@ -15322,6 +15671,7 @@ DxgkpStopMiniportForTeardown(
         return STATUS_DELETE_PENDING;
     }
 
+    DxgkPnpDisableHotPlugDetection(Adapter);
     Status = Adapter->MiniportContext->InitData.s.DxgkDdiStopDevice(Adapter->MiniportDeviceContext);
     if (NT_SUCCESS(Status))
     {
@@ -16655,10 +17005,15 @@ DxgkpMiniportPnpDispatch(
             if (NT_SUCCESS(Status))
             {
                 LowerStart100ns = DxgkpTraceNow100ns();
-                Status = DxgkAdapterStart(
-                             Adapter,
-                             Stack->Parameters.StartDevice.AllocatedResources,
-                             Stack->Parameters.StartDevice.AllocatedResourcesTranslated);
+                if (!DxgkpDeferAdapterStart(Adapter,
+                                            Stack->Parameters.StartDevice.AllocatedResources,
+                                            Stack->Parameters.StartDevice.AllocatedResourcesTranslated))
+                {
+                    Status = DxgkAdapterStart(
+                                 Adapter,
+                                 Stack->Parameters.StartDevice.AllocatedResources,
+                                 Stack->Parameters.StartDevice.AllocatedResourcesTranslated);
+                }
                 AdapterStartUs = DxgkpTraceElapsedUs(LowerStart100ns);
                 if (!NT_SUCCESS(Status) &&
                     InterlockedCompareExchange(&Adapter->MiniportStartFailed, 0, 0) != 0 &&
@@ -16824,6 +17179,7 @@ DxgkpMiniportPnpDispatch(
 
         case IRP_MN_STOP_DEVICE:
         {
+            DxgkpDropDeferredStart(Adapter);
             Status = DxgkAdapterStop(Adapter);
             if (!NT_SUCCESS(Status))
             {
@@ -16839,6 +17195,8 @@ DxgkpMiniportPnpDispatch(
         case IRP_MN_REMOVE_DEVICE:
         {
             PDEVICE_OBJECT LowerDevice = Adapter->LowerDeviceObject;
+
+            DxgkpDropDeferredStart(Adapter);
 
             if (LowerDevice != NULL)
                 ObReferenceObject(LowerDevice);
@@ -17939,6 +18297,7 @@ DxgkpAddDeviceRegistered(
     Adapter->VidMmDestroyWorkerCount = 0;
     Adapter->VidMmDestroyQueuesBlocked = 1;
     Adapter->HotPlugGeneration = 0;
+    Adapter->HotPlugRebuiltGeneration = 0;
     Adapter->HotPlugWorkActive = 0;
     Adapter->ChildEnumerationEpoch = 0;
     Adapter->ChildRelationsEnumerated = 0;

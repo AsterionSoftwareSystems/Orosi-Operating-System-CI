@@ -520,7 +520,7 @@ SeclCreateProcessWithLogonW(
     }
 
     /* Create Process */
-    if (pRequest->hToken != 0)
+    if (rc && pRequest->hToken != 0)
     {
         rc = SeclCreateTokenProcess(hToken,
                                     pRequest,
@@ -530,7 +530,7 @@ SeclCreateProcessWithLogonW(
                                     &StartupInfo,
                                     &ProcessInfo);
     }
-    else
+    else if (rc)
     {
         rc = CreateProcessAsUserW(hToken,
                                   pRequest->ApplicationName,

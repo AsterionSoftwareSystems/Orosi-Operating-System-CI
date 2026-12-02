@@ -20,6 +20,7 @@ list(APPEND SOURCE
     MessageWaitingIndicator.c
     TermsrvAppInstallMode.c
     ConsoleAlias.c
+    ConsoleCharInput.c
     ApiSetCoreSynch.c
     AppModelRuntime.c
     ApplicationRecovery.c
@@ -42,6 +43,7 @@ list(APPEND SOURCE
     ConsoleEchoWide.c
     ConsoleInsertMode.c
     ConsoleProcessInheritance.c
+    ConsoleReadSharedInput.c
     ConsoleVirtualTerminal.c
     CopyContext.c
     CpuSetsApi.c
@@ -155,6 +157,7 @@ list(APPEND SOURCE
     Mailslot.c
     MappedImageRename.c
     MappedReadAfterWrite.c
+    MaximumProcessorCount.c
     MuiResources.c
     MultiByteToWideChar.c
     NamedPipeClientComputerName.c
@@ -167,6 +170,7 @@ list(APPEND SOURCE
     Pipes.c
     PackageIdentity.c
     PackageNames.c
+    ParentHandleList.c
     PixeloramaCompat.c
     ProcessAffinityUpdateMode.c
     ProcessPreferredUILanguages.c
@@ -216,6 +220,7 @@ list(APPEND SOURCE
     ExitedProcessImage.c
     ThreadKernelStack.c
     SleepTickRounding.c
+    SleepZeroPriority.c
     SwitchToThreadPriority.c
     QueryInterruptTimePrecise.c
     ProcessAffinityQueued.c
@@ -233,6 +238,7 @@ list(APPEND SOURCE
     VolumeMountPoints.c
     WaitFileHandle.c
     WaitForMultipleObjects.c
+    WakeIdleProcessor.c
     WorkingSetTrimDirty.c
     WerRegisterFile.c
     WerRegistration.c
@@ -263,6 +269,7 @@ set_module_type(kernel32_apitest win32cui)
 add_delay_importlibs(kernel32_apitest advapi32 shlwapi)
 add_importlibs(kernel32_apitest advapi32 netapi32 user32 msvcrt kernel32 ntdll)
 add_dependencies(kernel32_apitest FormatMessage utf8acp_on utf8acp_off)
+add_dependencies(kernel32_apitest FormatMessage)
 add_pch(kernel32_apitest precomp.h "${PCH_SKIP_SOURCE}")
 add_rostests_file(TARGET kernel32_apitest)
 

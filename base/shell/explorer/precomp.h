@@ -513,6 +513,7 @@ BOOL ClassicStartMenu_TranslateMenuMessage(IN OUT MSG *pMsg, OUT LRESULT *plRet)
 BOOL ClassicStartMenu_IsMenuMessage(IN MSG *pMsg);
 
 #include "startmnu2.h"
+#include "startmnu3.h"
 #include "trayflyouts.h"
 
 /*

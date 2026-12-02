@@ -865,6 +865,12 @@ static const START_MENU_HOST g_StartMenu2Host =
     NULL, NULL, NULL, NULL
 };
 
+static const START_MENU_HOST g_StartMenu3Host =
+{
+    StartMenu3_Create, StartMenu3_Popup, StartMenu3_Hide, StartMenu3_IsVisible, StartMenu3_Destroy,
+    NULL, NULL, NULL, NULL
+};
+
 static const START_MENU_HOST g_ClassicStartMenuHost =
 {
     ClassicStartMenu_Create, ClassicStartMenu_Popup, ClassicStartMenu_Hide, ClassicStartMenu_IsVisible,
@@ -1331,9 +1337,9 @@ public:
                 m_StartMenuHost->Create(this, m_hWnd);
                 return;
             case 1:
-                /* Until the Windows 11 host lands (phase 2) style 1 shows the Orosi menu */
-                WARN("StartMenuStyle 1 (Windows 11) is not built yet, using the Orosi menu\n");
-                /* fall through */
+                m_StartMenuHost = &g_StartMenu3Host;
+                m_StartMenuHost->Create(this, m_hWnd);
+                return;
             default:
                 m_StartMenuHost = &g_StartMenu2Host;
                 m_StartMenuHost->Create(this, m_hWnd);

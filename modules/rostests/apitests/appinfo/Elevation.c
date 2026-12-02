@@ -18,6 +18,7 @@
 #include <tlhelp32.h>
 #include <winver.h>
 #include <til.h>
+#include <aclapi.h>
 
 #ifndef TokenElevationTypeLimited
 #define TokenElevationTypeLimited 3
@@ -427,6 +428,234 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
     return Failures;
 }
 
+/* A runner started as a service sits on a non-interactive window station; the children, the
+ * prompts and the input-desktop checks all need the console's */
+static
+void
+AttachToConsoleDesktop(void)
+{
+    HWINSTA hWinSta;
+    HDESK hDesktop;
+    WCHAR Name[64];
+    DWORD Length;
+
+    if (GetUserObjectInformationW(GetProcessWindowStation(), UOI_NAME, Name, sizeof(Name), &Length) &&
+        !_wcsicmp(Name, L"WinSta0"))
+    {
+        return;
+    }
+    hWinSta = OpenWindowStationW(L"WinSta0", FALSE, MAXIMUM_ALLOWED);
+    if (hWinSta == NULL || !SetProcessWindowStation(hWinSta))
+    {
+        trace("Cannot attach to WinSta0: %lu\n", GetLastError());
+        return;
+    }
+    hDesktop = OpenDesktopW(L"Default", 0, FALSE, MAXIMUM_ALLOWED);
+    if (hDesktop == NULL || !SetThreadDesktop(hDesktop))
+        trace("Cannot attach to WinSta0\\Default: %lu\n", GetLastError());
+}
+
+/* The session of the console user's shell, or the active console session */
+static
+DWORD
+GetConsoleUserSession(void)
+{
+    PROCESSENTRY32W Entry = { sizeof(Entry) };
+    DWORD Session = 0xFFFFFFFF;
+    HANDLE hSnapshot;
+
+    hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (hSnapshot != INVALID_HANDLE_VALUE)
+    {
+        if (Process32FirstW(hSnapshot, &Entry))
+        {
+            do
+            {
+                if (!_wcsicmp(Entry.szExeFile, L"explorer.exe") && ProcessIdToSessionId(Entry.th32ProcessID, &Session))
+                    break;
+                Session = 0xFFFFFFFF;
+            } while (Process32NextW(hSnapshot, &Entry));
+        }
+        CloseHandle(hSnapshot);
+    }
+    return Session != 0xFFFFFFFF ? Session : WTSGetActiveConsoleSessionId();
+}
+
+/* A logon made here belongs to no console session; the session holds its children and prompts */
+static
+BOOL
+MoveTokenToOurSession(HANDLE Token)
+{
+    DWORD Session;
+
+    return ProcessIdToSessionId(GetCurrentProcessId(), &Session) &&
+           SetTokenInformation(Token, TokenSessionId, &Session, sizeof(Session));
+}
+
+/* A SYSTEM runner started as a service is in session 0, away from the console user's desktop:
+ * the suite reruns itself as SYSTEM on that session's WinSta0\Default and reports its result */
+static
+BOOL
+RerunInConsoleSession(DWORD *ExitCode)
+{
+    STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
+    PROCESS_INFORMATION ProcessInfo;
+    TOKEN_PRIVILEGES Enable;
+    HANDLE Token = NULL, Primary = NULL;
+    DWORD Session = 0, Console = GetConsoleUserSession();
+    BOOL Ret = FALSE;
+
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &Session) || Console == 0xFFFFFFFF || Console == Session)
+        return FALSE;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &Token))
+        return FALSE;
+    Enable.PrivilegeCount = 1;
+    Enable.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    LookupPrivilegeValueW(NULL, L"SeTcbPrivilege", &Enable.Privileges[0].Luid);
+    AdjustTokenPrivileges(Token, FALSE, &Enable, 0, NULL, NULL);
+    if (GetLastError() == ERROR_SUCCESS &&
+        DuplicateTokenEx(Token, MAXIMUM_ALLOWED, NULL, SecurityImpersonation, TokenPrimary, &Primary) &&
+        SetTokenInformation(Primary, TokenSessionId, &Console, sizeof(Console)))
+    {
+        StartupInfo.lpDesktop = (LPWSTR)L"WinSta0\\Default";
+        StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        StartupInfo.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        StartupInfo.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        StartupInfo.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        SetHandleInformation(StartupInfo.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        SetHandleInformation(StartupInfo.hStdError, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        trace("Rerunning in console session %lu (we are in session %lu)\n", Console, Session);
+        if (CreateProcessAsUserW(Primary, NULL, GetCommandLineW(), NULL, NULL, TRUE, 0, NULL, NULL, &StartupInfo,
+                                 &ProcessInfo))
+        {
+            CloseHandle(ProcessInfo.hThread);
+            WaitForSingleObject(ProcessInfo.hProcess, INFINITE);
+            Ret = GetExitCodeProcess(ProcessInfo.hProcess, ExitCode);
+            CloseHandle(ProcessInfo.hProcess);
+        }
+    }
+    if (!Ret)
+        trace("Cannot rerun in console session %lu: %lu\n", Console, GetLastError());
+    if (Primary)
+        CloseHandle(Primary);
+    CloseHandle(Token);
+    return Ret;
+}
+
+#define ELEV_DESKTOP_ACCESS (DESKTOP_READOBJECTS | DESKTOP_CREATEWINDOW | DESKTOP_CREATEMENU | DESKTOP_HOOKCONTROL | \
+                             DESKTOP_JOURNALRECORD | DESKTOP_JOURNALPLAYBACK | DESKTOP_ENUMERATE | \
+                             DESKTOP_WRITEOBJECTS | DESKTOP_SWITCHDESKTOP | STANDARD_RIGHTS_REQUIRED)
+
+typedef struct _ELEV_DESKTOP_GRANT
+{
+    HANDLE Object;
+    BOOL IsDesktop;
+    PSECURITY_DESCRIPTOR Saved;
+} ELEV_DESKTOP_GRANT;
+
+static ELEV_DESKTOP_GRANT DesktopGrants[8];
+static DWORD DesktopGrantCount;
+
+static
+BOOL
+GrantWindowObject(HANDLE Object, BOOL IsDesktop, PSID Sid, DWORD Access)
+{
+    EXPLICIT_ACCESSW Entry = { 0 };
+    PSECURITY_DESCRIPTOR Saved = NULL;
+    PACL Dacl = NULL, NewDacl = NULL;
+    DWORD dwError;
+
+    if (DesktopGrantCount >= _countof(DesktopGrants) ||
+        GetSecurityInfo(Object, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &Dacl, NULL, &Saved) !=
+            ERROR_SUCCESS)
+    {
+        return FALSE;
+    }
+    Entry.grfAccessPermissions = Access;
+    Entry.grfAccessMode = GRANT_ACCESS;
+    Entry.grfInheritance = NO_INHERITANCE;
+    Entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    Entry.Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+    Entry.Trustee.ptstrName = (LPWSTR)Sid;
+    dwError = SetEntriesInAclW(1, &Entry, Dacl, &NewDacl);
+    if (dwError == ERROR_SUCCESS)
+        dwError = SetSecurityInfo(Object, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NewDacl, NULL);
+    if (NewDacl != NULL)
+        LocalFree(NewDacl);
+    if (dwError != ERROR_SUCCESS)
+    {
+        LocalFree(Saved);
+        return FALSE;
+    }
+    DesktopGrants[DesktopGrantCount].Object = Object;
+    DesktopGrants[DesktopGrantCount].IsDesktop = IsDesktop;
+    DesktopGrants[DesktopGrantCount].Saved = Saved;
+    DesktopGrantCount++;
+    return TRUE;
+}
+
+/* Winlogon grants the console's window station and desktop to the interactive logon only; a
+ * logon of ours must be granted them too, or the broker rightly refuses the desktop it names */
+static
+BOOL
+GrantConsoleDesktop(HANDLE Token)
+{
+    BYTE Buffer[4096];
+    PTOKEN_GROUPS Groups = (PTOKEN_GROUPS)Buffer;
+    PSID LogonSid = NULL;
+    HWINSTA hWinSta;
+    HDESK hDesktop;
+    DWORD Length, i;
+
+    if (!GetTokenInformation(Token, TokenGroups, Buffer, sizeof(Buffer), &Length))
+        return FALSE;
+    for (i = 0; i < Groups->GroupCount; i++)
+    {
+        if ((Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID)
+            LogonSid = Groups->Groups[i].Sid;
+    }
+    if (LogonSid == NULL)
+        return FALSE;
+    hWinSta = OpenWindowStationW(L"WinSta0", FALSE, READ_CONTROL | WRITE_DAC);
+    if (hWinSta == NULL)
+        return FALSE;
+    if (!GrantWindowObject(hWinSta, FALSE, LogonSid, WINSTA_ALL_ACCESS | STANDARD_RIGHTS_REQUIRED))
+    {
+        CloseWindowStation(hWinSta);
+        return FALSE;
+    }
+    hDesktop = OpenDesktopW(L"Default", 0, FALSE, READ_CONTROL | WRITE_DAC);
+    if (hDesktop == NULL)
+        return FALSE;
+    if (!GrantWindowObject(hDesktop, TRUE, LogonSid, ELEV_DESKTOP_ACCESS))
+    {
+        CloseDesktop(hDesktop);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static
+void
+UndoConsoleDesktopGrants(DWORD Mark)
+{
+    BOOL Present, Defaulted;
+    PACL Dacl;
+
+    while (DesktopGrantCount > Mark)
+    {
+        ELEV_DESKTOP_GRANT *Grant = &DesktopGrants[--DesktopGrantCount];
+
+        if (GetSecurityDescriptorDacl(Grant->Saved, &Present, &Dacl, &Defaulted))
+            SetSecurityInfo(Grant->Object, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, Dacl, NULL);
+        LocalFree(Grant->Saved);
+        if (Grant->IsDesktop)
+            CloseDesktop((HDESK)Grant->Object);
+        else
+            CloseWindowStation((HWINSTA)Grant->Object);
+    }
+}
+
 static
 BOOL
 StartChildAsync(HANDLE Token, PCSTR Mode, HANDLE Inherited, PCWSTR Extra, HANDLE *phChild)
@@ -445,7 +674,8 @@ StartChildAsync(HANDLE Token, PCSTR Mode, HANDLE Inherited, PCWSTR Extra, HANDLE
         return FALSE;
     StringCchPrintfW(CommandLine, _countof(CommandLine), L"\"%ls\" Elevation child %hs %p \"%ls\"", Exe, Mode, Dup,
                      Extra ? Extra : L"");
-    Ret = CreateProcessAsUserW(Token, Exe, CommandLine, NULL, NULL, Dup != NULL, CREATE_NO_WINDOW, NULL, NULL,
+    StartupInfo.lpDesktop = (LPWSTR)L"WinSta0\\Default";
+    Ret =CreateProcessAsUserW(Token, Exe, CommandLine, NULL, NULL, Dup != NULL, CREATE_NO_WINDOW, NULL, NULL,
                                &StartupInfo, &ProcessInfo);
     if (Ret)
     {
@@ -903,7 +1133,7 @@ TestStandardUserAuto(PCWSTR Listed)
 {
     USER_INFO_1 User = { 0 };
     HANDLE Token = NULL;
-    DWORD ExitCode;
+    DWORD ExitCode, Mark = DesktopGrantCount;
     BOOL Prompted;
 
     NetUserDel(NULL, ELEV_STANDARD_USER);
@@ -923,10 +1153,12 @@ TestStandardUserAuto(PCWSTR Listed)
     }
     else
     {
+        ok(MoveTokenToOurSession(Token) && GrantConsoleDesktop(Token), "Granting the console desktop to the standard user failed: %lu\n", GetLastError());
         ExitCode = RunAutoChild(Token, "auto", Listed, &Prompted);
         ok(!Prompted && ExitCode == ERROR_ELEVATION_REQUIRED,
            "Standard user: prompted %d, exit 0x%lx; expected ERROR_ELEVATION_REQUIRED (the credential path)\n",
            Prompted, ExitCode);
+        UndoConsoleDesktopGrants(Mark);
         CloseHandle(Token);
     }
     NetUserDel(NULL, ELEV_STANDARD_USER);
@@ -1608,6 +1840,12 @@ TestPairedCaller(void)
             goto Cleanup;
     }
 
+    Ret = MoveTokenToOurSession(T1) && MoveTokenToOurSession(Lua2) && GrantConsoleDesktop(T1) &&
+          GrantConsoleDesktop(Lua2);
+    ok(Ret, "Granting the console desktop to the test logons failed: %lu\n", GetLastError());
+    if (!Ret)
+        goto Cleanup;
+
     if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 0, &Previous, &HadValue))
     {
         skip("Cannot set the lab consent policy\n");
@@ -1654,6 +1892,7 @@ TestPairedCaller(void)
     TestForcedSecureDesktop(Lua2);
 
 Cleanup:
+    UndoConsoleDesktopGrants(0);
     if (Imp) CloseHandle(Imp);
     if (Lua2) CloseHandle(Lua2);
     if (T2) CloseHandle(T2);
@@ -1829,6 +2068,13 @@ START_TEST(Elevation)
             MultiByteToWideChar(CP_ACP, 0, Argv[5], -1, Extra, _countof(Extra));
         ExitProcess(RunChild(Argv[3], (HANDLE)(ULONG_PTR)strtoull(Argv[4], NULL, 16), Extra));
     }
+
+    if (RerunInConsoleSession(&ExitCode))
+    {
+        ok(ExitCode == 0, "The console-session run reports %lu failures\n", ExitCode);
+        return;
+    }
+    AttachToConsoleDesktop();
 
     TestSeclogonProcGone();
     TestRegistration();

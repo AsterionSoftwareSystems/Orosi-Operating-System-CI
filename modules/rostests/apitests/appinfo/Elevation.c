@@ -1146,9 +1146,16 @@ TestStandardUserAuto(PCWSTR Listed)
 {
     USER_INFO_1 User = { 0 };
     HANDLE Token = NULL;
-    DWORD ExitCode, Mark = DesktopGrantCount;
-    BOOL Prompted;
+    DWORD ExitCode, Mark = DesktopGrantCount, PreviousUser;
+    BOOL Prompted, HadUser, UserSet;
 
+    /* 3 prompts for credentials on the desktop PromptOnSecureDesktop names (0 here) */
+    UserSet = SetPolicyDword(L"ConsentPromptBehaviorUser", 3, &PreviousUser, &HadUser);
+    if (!UserSet)
+    {
+        skip("Cannot set ConsentPromptBehaviorUser\n");
+        return;
+    }
     NetUserDel(NULL, ELEV_STANDARD_USER);
     User.usri1_name = ELEV_STANDARD_USER;
     User.usri1_password = ELEV_TEST_PASSWORD;
@@ -1157,6 +1164,7 @@ TestStandardUserAuto(PCWSTR Listed)
     if (NetUserAdd(NULL, 1, (LPBYTE)&User, NULL) != NERR_Success)
     {
         skip("The standard-user row needs a local user\n");
+        RestorePolicyDword(L"ConsentPromptBehaviorUser", PreviousUser, HadUser);
         return;
     }
     if (!LogonUserW(ELEV_STANDARD_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT,
@@ -1174,6 +1182,7 @@ TestStandardUserAuto(PCWSTR Listed)
         CloseHandle(Token);
     }
     NetUserDel(NULL, ELEV_STANDARD_USER);
+    RestorePolicyDword(L"ConsentPromptBehaviorUser", PreviousUser, HadUser);
 }
 
 /* One owner per entry: the owner rewrites, nobody else replaces or removes; a package takes

@@ -2757,21 +2757,9 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
     if (sei_tmp.fMask & SEE_MASK_CLASSALL)
     {
         retval = SHELL_execute_class(wszApplicationName, &sei_tmp, sei, execfunc);
-        if (retval <= 32 && !(sei_tmp.fMask & SEE_MASK_FLAG_NO_UI))
-        {
-            OPENASINFO Info;
-
-            //FIXME
-            // need full path
-
-            Info.pcszFile = wszApplicationName;
-            Info.pcszClass = NULL;
-            Info.oaifInFlags = OAIF_ALLOW_REGISTRATION | OAIF_EXEC;
-
-            //if (SHOpenWithDialog(sei_tmp.hwnd, &Info) != S_OK)
-            DBG_UNREFERENCED_LOCAL_VARIABLE(Info);
-            do_error_dialog(retval, sei_tmp.hwnd, wszApplicationName);
-        }
+        /* the shared failure path: a refused elevation or Run As stays silent here too */
+        if (retval <= 32)
+            retval = ExecuteFailed(retval, *sei, wszApplicationName, FALSE);
         sei->hInstApp = (HINSTANCE)(retval > 32 ? 33 : retval);
         return retval > 32;
     }

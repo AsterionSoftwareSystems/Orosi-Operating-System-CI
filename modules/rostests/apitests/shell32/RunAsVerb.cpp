@@ -27,6 +27,25 @@ static UINT CollectVerbs(IContextMenu *pcm, HMENU hMenu, UINT idFirst, WCHAR ver
     return count;
 }
 
+/* Menu text of the item whose verb is Verb */
+static BOOL ItemText(IContextMenu *pcm, HMENU hMenu, UINT idFirst, PCWSTR Verb, PWSTR Text, int cch)
+{
+    int i, n = GetMenuItemCount(hMenu);
+
+    for (i = 0; i < n; i++)
+    {
+        WCHAR verb[64] = L"";
+        UINT id = GetMenuItemID(hMenu, i);
+
+        if (id == (UINT)-1 || id < idFirst ||
+            FAILED(pcm->GetCommandString(id - idFirst, GCS_VERBW, NULL, (LPSTR)verb, _countof(verb))) ||
+            _wcsicmp(verb, Verb))
+            continue;
+        return GetMenuStringW(hMenu, id, Text, cch, MF_BYCOMMAND) > 0;
+    }
+    return FALSE;
+}
+
 static int FindVerb(WCHAR verbs[][64], UINT count, PCWSTR verb)
 {
     for (UINT i = 0; i < count; i++)
@@ -94,6 +113,16 @@ START_TEST(RunAsVerb)
     else if (runas >= 0 && runas + 1 >= (int)count)
     {
         skip("runas is the last verb and exefile has no runasuser: nothing after the shield to check\n");
+    }
+    {
+        WCHAR openText[128], runasText[128];
+
+        /* runas follows open on exefile; it must not reuse the "Open" text */
+        if (ItemText(pcm, hMenu, 1, L"open", openText, _countof(openText)) &&
+            ItemText(pcm, hMenu, 1, L"runas", runasText, _countof(runasText)))
+        {
+            ok(wcscmp(openText, runasText) != 0, "runas is labelled like open: %s\n", wine_dbgstr_w(runasText));
+        }
     }
     DestroyMenu(hMenu);
 

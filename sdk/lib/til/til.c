@@ -262,6 +262,12 @@ BOOL
 IsDeniedByVersionNames(
     _In_ PCWSTR Path);
 
+static
+VOID
+RemoveApprovalsOf(
+    _In_ PCWSTR Component,
+    _In_ PCWSTR Owner);
+
 /* One entry: listed path, role, argument rule, then the content hash, in that order */
 static
 BOOL
@@ -929,6 +935,8 @@ TilRemoveEntry(
         return dwError;
     dwError = IsProtectedKey(hList) ? RegDeleteKeyW(hList, Name) : ERROR_INVALID_SECURITY_DESCR;
     RegCloseKey(hList);
+    if (dwError == ERROR_SUCCESS)
+        RemoveApprovalsOf(Name, Package != NULL ? Package : L"");
     return dwError;
 }
 
@@ -984,6 +992,45 @@ ReadOptionalString(
     ZeroMemory(Buffer, Chars * sizeof(WCHAR));
     dwError = RegQueryValueExW(hKey, Name, NULL, &Type, (LPBYTE)Buffer, &Size);
     return dwError == ERROR_FILE_NOT_FOUND || (dwError == ERROR_SUCCESS && Type == REG_SZ);
+}
+
+/* The owner's approvals that name a removed server entry go with it; another owner's never match it */
+static
+VOID
+RemoveApprovalsOf(
+    _In_ PCWSTR Component,
+    _In_ PCWSTR Owner)
+{
+    WCHAR Clsid[64], Name[TIL_MAX_NAME + 1], Package[TIL_MAX_NAME + 1];
+    HKEY hClasses, hClass;
+    DWORD Index = 0, Chars;
+    BOOL Remove;
+
+    if (OpenListKey(HKEY_LOCAL_MACHINE, TIL_COM_KEY, KEY_READ | KEY_WRITE, &hClasses) != ERROR_SUCCESS)
+        return;
+    if (!IsProtectedKey(hClasses))
+    {
+        RegCloseKey(hClasses);
+        return;
+    }
+    for (;;)
+    {
+        Chars = _countof(Clsid);
+        if (RegEnumKeyExW(hClasses, Index, Clsid, &Chars, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        Remove = FALSE;
+        if (IsClsidName(Clsid) && OpenListKey(hClasses, Clsid, KEY_READ, &hClass) == ERROR_SUCCESS)
+        {
+            Remove = IsProtectedKey(hClass) && ReadRequiredString(hClass, L"Component", Name, _countof(Name)) &&
+                     !_wcsicmp(Name, Component) && ReadOptionalString(hClass, L"Package", Package, _countof(Package)) &&
+                     !_wcsicmp(Package, Owner);
+            RegCloseKey(hClass);
+        }
+        if (Remove && RegDeleteKeyW(hClasses, Clsid) == ERROR_SUCCESS)
+            continue;                                    /* the next key now has this index */
+        Index++;
+    }
+    RegCloseKey(hClasses);
 }
 
 /* The image entry lists the class among those its server may host */

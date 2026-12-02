@@ -40,6 +40,7 @@ extern void func_wow64_native_process(void);
 extern void func_LdrEnumResources(void);
 extern void func_LdrFindResource_U(void);
 extern void func_LdrForwarderPath(void);
+extern void func_LdrFindResourceEx_U(void);
 extern void func_LdrGetDllHandleByName(void);
 extern void func_LdrInitLoaderLock(void);
 extern void func_LdrLoadDll(void);
@@ -308,6 +309,7 @@ const struct test winetest_testlist[] =
     { "LdrEnumResources",               func_LdrEnumResources },
     { "LdrFindResource_U",              func_LdrFindResource_U },
     { "LdrForwarderPath",               func_LdrForwarderPath },
+    { "LdrFindResourceEx_U",            func_LdrFindResourceEx_U },
     { "LdrGetDllHandleByName",          func_LdrGetDllHandleByName },
     { "LdrInitLoaderLock",              func_LdrInitLoaderLock },
     { "LdrLoadDll",                     func_LdrLoadDll },

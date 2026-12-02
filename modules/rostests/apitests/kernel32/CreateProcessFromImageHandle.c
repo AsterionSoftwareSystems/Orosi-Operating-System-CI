@@ -75,6 +75,7 @@ START_TEST(CreateProcessFromImageHandle)
     STARTUPINFOW StartupInfo = { sizeof(StartupInfo) };
     PROCESS_INFORMATION ProcessInfo;
     PFN_CREATE_FROM_HANDLE pCreateFromHandle;
+    BOOL Ret;
     HANDLE Handle;
     char **Arguments;
     int Count;
@@ -120,9 +121,10 @@ START_TEST(CreateProcessFromImageHandle)
     {
         StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine),
                          L"\"%s\" CreateProcessFromImageHandle exit", Image);
-        if (ok(pCreateFromHandle(Handle, NULL, Image, CommandLine, NULL, NULL, FALSE,
-                                 0, NULL, NULL, &StartupInfo, &ProcessInfo),
-               "creating from the matching handle failed with %lu\n", GetLastError()))
+        Ret = pCreateFromHandle(Handle, NULL, Image, CommandLine, NULL, NULL, FALSE,
+                                 0, NULL, NULL, &StartupInfo, &ProcessInfo);
+        ok(Ret, "creating from the matching handle failed with %lu\n", GetLastError());
+        if (Ret)
         {
             CheckChildImage(ProcessInfo.hProcess, Image, FALSE);
             ok(WaitForSingleObject(ProcessInfo.hProcess, 30000) == WAIT_OBJECT_0,
@@ -190,9 +192,10 @@ START_TEST(CreateProcessFromImageHandle)
         if (Handle != INVALID_HANDLE_VALUE)
         {
             StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\"", Script);
-            if (ok(pCreateFromHandle(Handle, NULL, Script, CommandLine, NULL, NULL, FALSE,
-                                     0, NULL, NULL, &StartupInfo, &ProcessInfo),
-                   "the script redirect failed with %lu\n", GetLastError()))
+            Ret = pCreateFromHandle(Handle, NULL, Script, CommandLine, NULL, NULL, FALSE,
+                                     0, NULL, NULL, &StartupInfo, &ProcessInfo);
+            ok(Ret, "the script redirect failed with %lu\n", GetLastError());
+            if (Ret)
             {
                 CheckChildImage(ProcessInfo.hProcess, L"cmd.exe", TRUE);
                 WaitForSingleObject(ProcessInfo.hProcess, 30000);
@@ -218,9 +221,10 @@ START_TEST(CreateProcessFromImageHandle)
                 {
                     StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine),
                                      L"\"%s\" CreateProcessFromImageHandle exit", Image);
-                    if (ok(pCreateFromHandle(Handle, DupToken, Image, CommandLine, NULL, NULL, FALSE,
-                                             0, NULL, NULL, &StartupInfo, &ProcessInfo),
-                           "creating from a handle with a primary token failed with %lu\n", GetLastError()))
+                    Ret = pCreateFromHandle(Handle, DupToken, Image, CommandLine, NULL, NULL, FALSE,
+                                             0, NULL, NULL, &StartupInfo, &ProcessInfo);
+                    ok(Ret, "creating from a handle with a primary token failed with %lu\n", GetLastError());
+                    if (Ret)
                     {
                         CheckChildImage(ProcessInfo.hProcess, Image, FALSE);
                         ok(WaitForSingleObject(ProcessInfo.hProcess, 30000) == WAIT_OBJECT_0,
@@ -257,9 +261,10 @@ START_TEST(CreateProcessFromImageHandle)
             {
                 StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine),
                                  L"\"%s\" CreateProcessFromImageHandle exit", Image);
-                if (ok(pCreateFromHandle(Handle, NULL, Image, CommandLine, NULL, NULL, FALSE,
-                                         0, NULL, NULL, &StartupInfo, &ProcessInfo),
-                       "the IFEO redirect failed with %lu\n", GetLastError()))
+                Ret = pCreateFromHandle(Handle, NULL, Image, CommandLine, NULL, NULL, FALSE,
+                                         0, NULL, NULL, &StartupInfo, &ProcessInfo);
+                ok(Ret, "the IFEO redirect failed with %lu\n", GetLastError());
+                if (Ret)
                 {
                     CheckChildImage(ProcessInfo.hProcess, L"cmd.exe", TRUE);
                     WaitForSingleObject(ProcessInfo.hProcess, 30000);
@@ -308,9 +313,10 @@ START_TEST(CreateProcessFromImageHandle)
                 if (Handle != INVALID_HANDLE_VALUE)
                 {
                     StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\"", Script);
-                    if (ok(pCreateFromHandle(Handle, DupToken, Script, CommandLine, NULL, NULL, FALSE,
-                                             0, NULL, NULL, &StartupInfo, &ProcessInfo),
-                           "the token-path script redirect failed with %lu\n", GetLastError()))
+                    Ret = pCreateFromHandle(Handle, DupToken, Script, CommandLine, NULL, NULL, FALSE,
+                                             0, NULL, NULL, &StartupInfo, &ProcessInfo);
+                    ok(Ret, "the token-path script redirect failed with %lu\n", GetLastError());
+                    if (Ret)
                     {
                         CheckChildImage(ProcessInfo.hProcess, L"cmd.exe", TRUE);
                         WaitForSingleObject(ProcessInfo.hProcess, 30000);

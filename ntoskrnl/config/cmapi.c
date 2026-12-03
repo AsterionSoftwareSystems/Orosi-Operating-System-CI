@@ -927,9 +927,6 @@ Quickie:
     if (FlusherLocked) CmpUnlockHiveFlusher((PCMHIVE)Hive);
     CmpReleaseKcbLock(Kcb);
     CmpUnlockRegistry();
-    /* keep the live virtualization switch current */
-    if (NT_SUCCESS(Status))
-        CmpVirtualizationPolicyMaybeChanged(ValueName);
     return Status;
 }
 
@@ -1089,9 +1086,6 @@ Quickie:
     CmpUnlockHiveFlusher((PCMHIVE)Hive);
     CmpReleaseKcbLock(Kcb);
     CmpUnlockRegistry();
-    /* keep the live virtualization switch current */
-    if (NT_SUCCESS(Status))
-        CmpVirtualizationPolicyMaybeChanged(&ValueName);
     return Status;
 }
 

@@ -445,12 +445,14 @@ LuafvStoreExists(
     NTSTATUS Status;
 
     InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)StorePath,
-                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
     Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL,
                              FILE_READ_ATTRIBUTES, &ObjAttr, &Iosb, NULL,
                              FILE_ATTRIBUTE_NORMAL,
                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                             FILE_OPEN, FILE_NON_DIRECTORY_FILE, NULL, 0, 0);
+                             FILE_OPEN,
+                             FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
     if (NT_SUCCESS(Status))
     {
         FltClose(Handle);
@@ -507,13 +509,14 @@ LuafvProbeOpen(
     return Status;
 }
 
-/* Whether the caller's real write would be denied by the real ACL: probe the
- * file for write access, and for a not-yet-existing file probe the parent
- * directory for add access. Only an explicit denial redirects; any other result
- * keeps the real path. */
+/* Whether the caller cannot create a NEW file at the real path: the file does
+ * not exist and the parent directory denies add access. An existing file whose
+ * write is denied is deliberately NOT reported here - redirecting it to an empty
+ * store copy before copy-on-write would hide the real contents (data loss), so
+ * that case keeps the real result until copy-on-write lands. */
 static
 BOOLEAN
-LuafvRealWriteWouldBeDenied(
+LuafvNewFileWriteDenied(
     _In_ PFLT_INSTANCE Instance,
     _In_ PFLT_FILE_NAME_INFORMATION NameInfo)
 {
@@ -521,13 +524,9 @@ LuafvRealWriteWouldBeDenied(
 
     Status = LuafvProbeOpen(Instance, &NameInfo->Name, FILE_WRITE_DATA,
                             FILE_NON_DIRECTORY_FILE);
-    if (Status == STATUS_ACCESS_DENIED)
-        return TRUE;
-    if (NT_SUCCESS(Status))
-        return FALSE;
     if (Status != STATUS_OBJECT_NAME_NOT_FOUND &&
         Status != STATUS_OBJECT_PATH_NOT_FOUND)
-        return FALSE;
+        return FALSE;  /* file exists (allowed or denied) or some other error */
 
     /* The file does not exist: a new create. Test the parent for add access. */
     if (NameInfo->ParentDir.Length == 0)
@@ -586,16 +585,22 @@ LuafvCreateStoreTree(
             continue;
 
         Dir.Length = Dir.MaximumLength = (USHORT)(i * sizeof(WCHAR));
+        /* Enforce the caller's own rights (the store dirs are the user's own, so
+         * nothing legitimate is lost) and never traverse a reparse point, so a
+         * planted junction cannot steer directory creation elsewhere. */
         InitializeObjectAttributes(&ObjAttr, &Dir,
-                                   OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+                                   OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                                   NULL, NULL);
         Handle = NULL;
         Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL,
                                  FILE_LIST_DIRECTORY, &ObjAttr, &Iosb, NULL,
                                  FILE_ATTRIBUTE_NORMAL,
                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                 FILE_OPEN_IF, FILE_DIRECTORY_FILE, NULL, 0, 0);
-        if (NT_SUCCESS(Status))
-            FltClose(Handle);
+                                 FILE_OPEN_IF,
+                                 FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+        if (!NT_SUCCESS(Status))
+            return;  /* a level could not be created in the caller's own store */
+        FltClose(Handle);
     }
 }
 
@@ -678,7 +683,7 @@ LuafvPreCreate(
                         Callback = LuafvReparseToStore(Data, &StorePath);
                     }
                     else if (LuafvDispositionCreates(Data) &&
-                             LuafvRealWriteWouldBeDenied(FltObjects->Instance, NameInfo))
+                             LuafvNewFileWriteDenied(FltObjects->Instance, NameInfo))
                     {
                         LuafvCreateStoreTree(FltObjects->Instance, &StorePath);
                         Callback = LuafvReparseToStore(Data, &StorePath);

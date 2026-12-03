@@ -137,6 +137,20 @@ LsapCheckLogonProcess(PLSA_API_MSG RequestMsg,
 
     Context->ClientProcessHandle = ProcessHandle;
 
+    /* A WoW64 client lays out the request payload with 4-byte pointers. */
+    {
+        PVOID Wow64Info = NULL;
+        ULONG ReturnLength = 0;
+
+        Status = NtQueryInformationProcess(ProcessHandle,
+                                           ProcessWow64Information,
+                                           &Wow64Info,
+                                           sizeof(Wow64Info),
+                                           &ReturnLength);
+        Context->ClientWow64 = NT_SUCCESS(Status) && (Wow64Info != NULL);
+        Status = STATUS_SUCCESS;
+    }
+
     switch (RequestMsg->ConnectInfo.TrustedCaller)
     {
         case NO:
@@ -297,6 +311,9 @@ AuthPortThreadRoutine(PVOID Param)
 
                 LsapLockLogonSessions();
 
+                if (LsapWow64IsWow64Request(&RequestMsg, LogonContext))
+                    LsapWow64ToNative(&RequestMsg);
+
                 switch (RequestMsg.ApiNumber)
                 {
                     case LSASS_REQUEST_CALL_AUTHENTICATION_PACKAGE:
@@ -356,6 +373,9 @@ AuthPortThreadRoutine(PVOID Param)
                         ReplyMsg = &RequestMsg;
                         break;
                 }
+
+                if (LsapWow64IsWow64Request(&RequestMsg, LogonContext))
+                    LsapWow64FromNative(&RequestMsg);
 
                 LsapUnlockLogonSessions();
                 break;

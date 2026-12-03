@@ -48,15 +48,16 @@ enum
     SM3_GRID_COLS = 6,
     SM3_GRID_ROWS = 3,
     SM3_CELL_W = 96,
-    SM3_CELL_H = 92,            /* estimate: the reference profile had one row */
+    SM3_CELL_H = 84,
     SM3_CELL_RADIUS = 4,
     SM3_CELL_ICON = 32,
     SM3_CELL_ICON_Y = 12,
-    SM3_CELL_LABEL_Y = 52,
-    SM3_CELL_LABEL_H = 30,
-    SM3_DOTS_X = 618,           /* page dots, centred on the grid height */
+    SM3_CELL_LABEL_Y = 52,      /* two lines of 17 px */
+    SM3_CELL_LABEL_H = 34,
+    SM3_DOTS_X = 623,           /* page dots, a column centred on the grid height */
     SM3_DOT_D = 4,
-    SM3_DOT_GAP = 10
+    SM3_DOT_ACTIVE_D = 6,
+    SM3_DOT_GAP = 12
 };
 
 enum SM3ANIMPHASE { SM3A_NONE, SM3A_OPEN, SM3A_CLOSE };
@@ -78,6 +79,7 @@ struct SM3PALETTE
     COLORREF Border, MenuBg, BottomBg, Sep;
     COLORREF SearchFill, SearchBorder, ButtonFill, ButtonBorder;
     COLORREF Text, Cue, Accent, HotFill, AvatarBg, AvatarFg;
+    COLORREF CellHover, CellPressed, Dot;    /* pinned grid */
 };
 
 /* Colours from the reference light and dark captures */
@@ -86,14 +88,16 @@ static const SM3PALETTE g_SM3PalLight =
     RGB(190, 190, 190), RGB(242, 242, 242), RGB(238, 238, 238), RGB(224, 224, 224),
     RGB(255, 255, 255), RGB(228, 228, 228), RGB(255, 255, 255), RGB(228, 228, 228),
     RGB( 26,  26,  26), RGB( 96,  96,  96), RGB(  0, 103, 192), RGB(229, 229, 229),
-    RGB(204, 204, 204), RGB(255, 255, 255)
+    RGB(204, 204, 204), RGB(255, 255, 255),
+    RGB(251, 251, 251), RGB(249, 249, 249), RGB(134, 134, 134)
 };
 static const SM3PALETTE g_SM3PalDark =
 {
     RGB( 64,  64,  64), RGB( 36,  36,  36), RGB( 28,  28,  28), RGB( 25,  25,  25),
     RGB( 32,  32,  32), RGB( 51,  51,  51), RGB( 49,  49,  49), RGB( 58,  58,  58),
     RGB(255, 255, 255), RGB(160, 160, 160), RGB( 76, 160, 232), RGB( 48,  48,  48),
-    RGB( 96,  96,  96), RGB(255, 255, 255)
+    RGB( 96,  96,  96), RGB(255, 255, 255),
+    RGB( 49,  49,  49), RGB( 45,  45,  45), RGB(155, 155, 155)
 };
 static SM3PALETTE g_SM3Pal = g_SM3PalLight;
 static HBRUSH g_SM3EditBrush = NULL;
@@ -115,6 +119,9 @@ SM3ClassicPalette(SM3PALETTE *pPal)
     pPal->HotFill = GetSysColor(COLOR_3DLIGHT);
     pPal->AvatarBg = GetSysColor(COLOR_3DSHADOW);
     pPal->AvatarFg = GetSysColor(COLOR_3DFACE);
+    pPal->CellHover = GetSysColor(COLOR_3DLIGHT);
+    pPal->CellPressed = GetSysColor(COLOR_3DSHADOW);
+    pPal->Dot = GetSysColor(COLOR_GRAYTEXT);
 }
 
 /* Same choice as the Orosi menu: the taskbar material decides, else the colour scheme */
@@ -608,7 +615,7 @@ public:
 
             if (m_iHot == SM3H_PIN0 + i || (m_iFocus == SM3F_PINS && m_iSel == i))
             {
-                HBRUSH hbr = CreateSolidBrush(g_SM3Pal.HotFill);
+                HBRUSH hbr = CreateSolidBrush(m_iPressed == SM3H_PIN0 + i ? g_SM3Pal.CellPressed : g_SM3Pal.CellHover);
                 HGDIOBJ hbrOld = SelectObject(hdc, hbr);
                 HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
                 RoundRect(hdc, rc.left, rc.top, rc.right + 1, rc.bottom + 1,
@@ -626,36 +633,41 @@ public:
                              rc.right - Sc(4), rc.top + Sc(SM3_CELL_LABEL_Y + SM3_CELL_LABEL_H) };
             HGDIOBJ hOld = SelectObject(hdc, m_hFontSmall);
             SetTextColor(hdc, g_SM3Pal.Text);
-            DrawTextW(hdc, Pin.szName, -1, &rcLabel,
-                      DT_CENTER | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX);
+            /* Two centred lines, wrapped on words, clipped like the reference */
+            DrawTextW(hdc, Pin.szName, -1, &rcLabel, DT_CENTER | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
             SelectObject(hdc, hOld);
         }
 
+        /* Page dots: one colour, the current page's dot is the larger one */
         int cPages = PageCount();
         if (cPages > 1)
         {
-            int d = Sc(SM3_DOT_D);
             int yFirst = (m_rcGrid.top + m_rcGrid.bottom) / 2 - (cPages - 1) * Sc(SM3_DOT_GAP) / 2;
+            HBRUSH hbr = CreateSolidBrush(g_SM3Pal.Dot);
+            HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+            HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
             for (int p = 0; p < cPages; p++)
             {
+                int d = Sc(p == m_iPage ? SM3_DOT_ACTIVE_D : SM3_DOT_D);
                 int x = Sc(SM3_DOTS_X) - d / 2, y = yFirst + p * Sc(SM3_DOT_GAP) - d / 2;
-                HBRUSH hbr = CreateSolidBrush(p == m_iPage ? g_SM3Pal.Accent : g_SM3Pal.Cue);
-                HGDIOBJ hbrOld = SelectObject(hdc, hbr);
-                HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
                 Ellipse(hdc, x, y, x + d + 1, y + d + 1);
-                SelectObject(hdc, hPenOld);
-                SelectObject(hdc, hbrOld);
-                DeleteObject(hbr);
             }
+            SelectObject(hdc, hPenOld);
+            SelectObject(hdc, hbrOld);
+            DeleteObject(hbr);
         }
     }
 
     /* ---- Keyboard --------------------------------------------------------------- */
 
-    /* Next zone in Tab order; the grid is skipped while it has nothing to show */
+    /* Next zone in the reference's Tab order (search, grid, All apps, account);
+       the grid is skipped while it has nothing to show, the power button is
+       reached with Right from the account */
     int NextFocusZone(int iZone, int dir) const
     {
-        static const int Order[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_USER, SM3F_POWER };
+        static const int Order[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_USER };
+        if (iZone == SM3F_POWER)
+            iZone = SM3F_USER;
         const int cZones = (int)_countof(Order);
         int i = 0;
 
@@ -698,8 +710,9 @@ public:
         InvalidateRect(NULL, FALSE);
     }
 
-    /* An arrow inside the grid: past the top or bottom row the zone changes,
-       past the first or last column the page turns */
+    /* An arrow inside the grid, as the reference moves: Up past the first row goes
+       to the search box, Down past the last row turns the page in the same column,
+       Left and Right run through the cells in reading order and across pages */
     VOID MoveSel(int dx, int dy)
     {
         int cVisible = VisibleCount();
@@ -714,31 +727,38 @@ public:
             SetFocusZone(SM3F_SEARCH);
             return;
         }
-        if (dy > 0 && row == cRows - 1)
+        if (dy > 0 && (row == cRows - 1 || m_iSel + SM3_GRID_COLS >= cVisible))
         {
-            SetFocusZone(SM3F_ALLAPPS);
+            if (m_iPage + 1 < PageCount())
+            {
+                TurnPage(1);
+                m_iSel = col < VisibleCount() ? col : VisibleCount() - 1;
+                InvalidateRect(NULL, FALSE);
+            }
             return;
         }
-        if (dx > 0 && col == SM3_GRID_COLS - 1 && m_iPage + 1 < PageCount())
+        if (dx > 0 && m_iSel == cVisible - 1)
         {
-            TurnPage(1);
-            m_iSel = row * SM3_GRID_COLS;
-            if (m_iSel >= VisibleCount())
-                m_iSel = VisibleCount() - 1;
-            InvalidateRect(NULL, FALSE);
+            if (m_iPage + 1 < PageCount())
+            {
+                TurnPage(1);
+                m_iSel = 0;
+                InvalidateRect(NULL, FALSE);
+            }
             return;
         }
-        if (dx < 0 && col == 0 && m_iPage > 0)
+        if (dx < 0 && m_iSel == 0)
         {
-            TurnPage(-1);
-            m_iSel = row * SM3_GRID_COLS + SM3_GRID_COLS - 1;
-            if (m_iSel >= VisibleCount())
+            if (m_iPage > 0)
+            {
+                TurnPage(-1);
                 m_iSel = VisibleCount() - 1;
-            InvalidateRect(NULL, FALSE);
+                InvalidateRect(NULL, FALSE);
+            }
             return;
         }
 
-        int iNew = (row + dy) * SM3_GRID_COLS + col + dx;
+        int iNew = m_iSel + dx + dy * SM3_GRID_COLS;
         if (iNew < 0)
             iNew = 0;
         if (iNew >= cVisible)
@@ -790,10 +810,14 @@ public:
         switch (vk)
         {
             case VK_LEFT:
-                if (bPins) MoveSel(-1, 0); else SetFocusZone(NextFocusZone(m_iFocus, -1));
+                if (bPins) MoveSel(-1, 0);
+                else if (m_iFocus == SM3F_POWER) SetFocusZone(SM3F_USER);
+                else SetFocusZone(NextFocusZone(m_iFocus, -1));
                 return TRUE;
             case VK_RIGHT:
-                if (bPins) MoveSel(1, 0); else SetFocusZone(NextFocusZone(m_iFocus, 1));
+                if (bPins) MoveSel(1, 0);
+                else if (m_iFocus == SM3F_USER) SetFocusZone(SM3F_POWER);
+                else SetFocusZone(NextFocusZone(m_iFocus, 1));
                 return TRUE;
             case VK_UP:
                 if (bPins) MoveSel(0, -1); else SetFocusZone(NextFocusZone(m_iFocus, -1));
@@ -852,7 +876,8 @@ public:
                 return;
         }
 
-        HPEN hPen = CreatePen(PS_SOLID, Sc(2), g_SM3Pal.Accent);
+        /* The reference ring is the text colour, 2 px, on the cell edge */
+        HPEN hPen = CreatePen(PS_SOLID, Sc(2), g_SM3Pal.Text);
         HGDIOBJ hPenOld = SelectObject(hdc, hPen);
         HGDIOBJ hbrOld = SelectObject(hdc, GetStockObject(NULL_BRUSH));
         RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, Sc(SM3_CELL_RADIUS) * 2, Sc(SM3_CELL_RADIUS) * 2);

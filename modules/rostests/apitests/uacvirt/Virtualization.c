@@ -842,8 +842,8 @@ static void RunPolicyRows(VUSER *U1)
 }
 
 /* S4/S6: the per-process opt-out takes effect at once, and virtualization follows the effective token of the
- * thread: an impersonating thread is never redirected, even when the copy of the token carries the flags */
-static void RunOptOutRows(VUSER *U1)
+ * thread: a thread impersonating another logon is not redirected (measured) */
+static void RunOptOutRows(VUSER *U1, VUSER *U2)
 {
     char Out[1024];
     WCHAR Store[MAX_PATH];
@@ -872,13 +872,37 @@ static void RunOptOutRows(VUSER *U1)
     ok(Code != 0 && Has(Out, "win32=5"), "S4: the registry write must be refused after the opt-out: %s\n", Out);
     ok(!StoreValue(U1, L"", L"o", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"o", KEY_WOW64_32KEY), "S4: a value appeared after the opt-out\n");
 
-    Code = RunProbe(U1, L"uacvirt32.exe", L"imp fw \"C:\\Program Files\\VirtT\\i.txt\" x", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "S6: a write from an impersonating thread must never be redirected: %s\n", Out);
-    StorePath(U1, L"Program Files\\VirtT\\i.txt", Store, _countof(Store));
-    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\i.txt"), "S6: a file appeared for the impersonating thread\n");
-    Code = RunProbe(U1, L"uacvirt32.exe", L"imp rw HKLM\\SOFTWARE\\VirtT i 1", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "S6: a registry write from an impersonating thread must never be redirected: %s\n", Out);
-    ok(!StoreValue(U1, L"", L"i", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"i", KEY_WOW64_32KEY), "S6: a value appeared for the impersonating thread\n");
+    /* S6a (measured): a thread impersonating the logon token of another user reads Enabled 0, so its writes are
+     * refused and nothing lands in either user's store */
+    {
+        WCHAR Args[400];
+
+        StringCchPrintfW(Args, _countof(Args), L"impuser %ls %ls fw \"C:\\Program Files\\VirtT\\i.txt\" x", U2->Name, g_Password);
+        Code = RunProbe(U1, L"uacvirt32.exe", Args, Out, sizeof(Out));
+        if (Has(Out, "impuser FAIL"))
+            skip("S6a: the 32-bit probe cannot log the other user on (needs LogonUser from a WoW64 process): %s\n", Out);
+        else
+        {
+        ok(Has(Out, "VirtualizationEnabled=0"), "S6a: the effective token of the other user must read Enabled 0: %s\n", Out);
+        ok(Code != 0 && Has(Out, "win32=5"), "S6a: a write from a thread impersonating another logon must be refused: %s\n", Out);
+        StorePath(U1, L"Program Files\\VirtT\\i.txt", Store, _countof(Store));
+        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\i.txt"), "S6a: a file appeared in the first user's store or the real location\n");
+        StorePath(U2, L"Program Files\\VirtT\\i.txt", Store, _countof(Store));
+        ok(!Exists(Store), "S6a: a file appeared in the second user's store\n");
+        StringCchPrintfW(Args, _countof(Args), L"impuser %ls %ls rw HKLM\\SOFTWARE\\VirtT i 1", U2->Name, g_Password);
+        Code = RunProbe(U1, L"uacvirt32.exe", Args, Out, sizeof(Out));
+        ok(Code != 0 && Has(Out, "win32=5"), "S6a: a registry write from a thread impersonating another logon must be refused: %s\n", Out);
+        ok(!StoreValue(U1, L"", L"i", &V) && !StoreValue(U2, L"", L"i", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"i", KEY_WOW64_32KEY),
+           "S6a: a value appeared for the thread impersonating another logon\n");
+        }
+    }
+
+    /* S6b (not measured on the reference): a copy of the own token keeps its flags; the effective flags and where
+     * the write landed are recorded, nothing is asserted */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"imp fw \"C:\\Program Files\\VirtT\\i2.txt\" x", Out, sizeof(Out));
+    StorePath(U1, L"Program Files\\VirtT\\i2.txt", Store, _countof(Store));
+    trace("S6b: own-token copy, exit %d, store file %s, real file %s: %s\n", Code, Exists(Store) ? "yes" : "no",
+          Exists(PROBE_REAL_DIR L"\\i2.txt") ? "yes" : "no", Out);
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
     RemoveDirectoryW(PROBE_REAL_DIR);
@@ -926,7 +950,7 @@ START_TEST(Virtualization)
         RunRegistryRows(&U1, &U2);
         RunHardeningRows(&U1);
         RunPolicyRows(&U1);
-        RunOptOutRows(&U1);
+        RunOptOutRows(&U1, &U2);
     }
     FreeUser(&U1);
     FreeUser(&U2);

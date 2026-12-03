@@ -613,6 +613,26 @@ int main(int argc, char **argv)
             return 1;
         return Dispatch(argc - 1, argv + 1);
     }
+    if (argc > 4 && !strcmp(argv[1], "impuser"))
+    {
+        /* impuser <user> <password> <command...>: log another user on and run the command on a thread that
+         * impersonates that token (the test accounts are throwaway ones with a random password) */
+        HANDLE Logon, Thread = NULL;
+        DWORD Allowed = 9, Enabled = 9, Len;
+
+        if (!LogonUserA(argv[2], ".", argv[3], LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Logon))
+            return Fail("impuser", GetLastError());
+        if (!ImpersonateLoggedOnUser(Logon))
+            return Fail("impuser", GetLastError());
+        if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &Thread))
+        {
+            GetTokenInformation(Thread, (TOKEN_INFORMATION_CLASS)PROBE_TOKEN_VIRT_ALLOWED, &Allowed, sizeof(Allowed), &Len);
+            GetTokenInformation(Thread, (TOKEN_INFORMATION_CLASS)PROBE_TOKEN_VIRT_ENABLED, &Enabled, sizeof(Enabled), &Len);
+            CloseHandle(Thread);
+        }
+        printf("impuser effective token VirtualizationAllowed=%lu VirtualizationEnabled=%lu\n", Allowed, Enabled);
+        return Dispatch(argc - 3, argv + 3);
+    }
     if (argc > 2 && !strcmp(argv[1], "imp"))
     {
         HANDLE Token, Dup;

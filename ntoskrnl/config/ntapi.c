@@ -579,7 +579,8 @@ NTSTATUS
 NTAPI
 NtDeleteKey(IN HANDLE KeyHandle)
 {
-    PCM_KEY_BODY KeyObject;
+    PCM_KEY_BODY KeyObject, HandleObject;
+    BOOLEAN Twin = FALSE;
     NTSTATUS Status;
     REG_DELETE_KEY_INFORMATION DeleteKeyInfo;
     CMP_CALLBACK_CALL CallbackCall;
@@ -591,6 +592,14 @@ NtDeleteKey(IN HANDLE KeyHandle)
     Status = CmpReferenceKeyForWrite(KeyHandle, DELETE, FALSE, ExGetPreviousMode(), &KeyObject);
     if (Status == STATUS_OBJECT_NAME_NOT_FOUND) Status = STATUS_ACCESS_DENIED;
     if (!NT_SUCCESS(Status)) return Status;
+
+    /* Whether the delete was sent to the caller's store twin */
+    if (NT_SUCCESS(ObReferenceObjectByHandle(KeyHandle, 0, CmpKeyObjectType, ExGetPreviousMode(),
+                                             (PVOID*)&HandleObject, NULL)))
+    {
+        Twin = (HandleObject != KeyObject);
+        ObDereferenceObject(HandleObject);
+    }
 
     if (KeyObject->KeyControlBlock->Flags & KEY_PREDEF_HANDLE)
     {
@@ -629,6 +638,10 @@ NtDeleteKey(IN HANDLE KeyHandle)
         /* Do post callback */
         Status = CmpPostCallbacks(&CallbackCall, Status);
     }
+
+    /* A store twin with subkeys of its own is not deleted; Win11 answers that as denied (measured) */
+    if (Twin && Status == STATUS_CANNOT_DELETE)
+        Status = STATUS_ACCESS_DENIED;
 
     /* Dereference and return status */
     ObDereferenceObject(KeyObject);

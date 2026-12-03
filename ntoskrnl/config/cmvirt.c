@@ -693,25 +693,10 @@ CmpQueryKeyCounts(
 }
 
 /*
- * The merged list of a virtualized key is every entry of First followed by the entries of Second
- * that First does not hold. Win11 lists subkeys machine first and values store first (measured).
- */
-static
-VOID
-CmpMergeOrder(
-    _In_ PCM_KEY_BODY KeyBody,
-    _In_ PCM_KEY_BODY Store,
-    _In_ BOOLEAN Values,
-    _Out_ PCM_KEY_BODY *First,
-    _Out_ PCM_KEY_BODY *Second)
-{
-    *First = Values ? Store : KeyBody;
-    *Second = Values ? KeyBody : Store;
-}
-
-/*
- * Enumeration through a virtualized handle, in the merged order. Returns FALSE (and touches
- * nothing) when the caller has no store key, so the plain machine enumeration runs.
+ * Enumeration through a virtualized handle. The merged list (measured on Win11, for subkeys and
+ * values alike) is the machine entries the store does not shadow, then every store entry.
+ * Returns FALSE (and touches nothing) when the caller has no store key, so the plain machine
+ * enumeration runs.
  */
 BOOLEAN
 NTAPI
@@ -726,27 +711,15 @@ CmpEnumerateVirtualKey(
     _In_ KPROCESSOR_MODE PreviousMode,
     _Out_ PNTSTATUS Status)
 {
-    KEY_FULL_INFORMATION Full;
-    PCM_KEY_BODY Store, First, Second;
-    PVOID NameBuffer = NULL;
+    PCM_KEY_BODY Store;
+    PVOID NameBuffer;
     UNICODE_STRING Name;
-    ULONG FirstCount, Entry, Skip;
+    ULONG Entry, Unshadowed = 0;
 
     if (!NT_SUCCESS(CmpReferenceStoreOfKeyBody(KeyBody, Values ? KEY_QUERY_VALUE : KEY_ENUMERATE_SUB_KEYS,
                                                FALSE, PreviousMode, &Store)))
     {
         return FALSE;
-    }
-    CmpMergeOrder(KeyBody, Store, Values, &First, &Second);
-
-    *Status = CmpQueryKeyCounts(First, &Full);
-    if (!NT_SUCCESS(*Status))
-        goto Quickie;
-    FirstCount = Values ? Full.Values : Full.SubKeys;
-    if (Index < FirstCount)
-    {
-        *Status = CmpEnumerateOne(First, Values, Index, Class, Buffer, Length, ResultLength);
-        goto Quickie;
     }
 
     NameBuffer = ExAllocatePoolWithTag(PagedPool, CM_ENUM_NAME_BUFFER_SIZE, TAG_CM);
@@ -756,20 +729,22 @@ CmpEnumerateVirtualKey(
         goto Quickie;
     }
 
-    Skip = Index - FirstCount;
     for (Entry = 0;; Entry++)
     {
-        *Status = CmpEnumerateName(Second, Values, Entry, NameBuffer, &Name);
+        *Status = CmpEnumerateName(KeyBody, Values, Entry, NameBuffer, &Name);
+        if (*Status == STATUS_NO_MORE_ENTRIES)
+            break;
         if (!NT_SUCCESS(*Status))
-            break;
-        if (CmpStoreShadows(First, Values, &Name))
+            goto Quickie;
+        if (CmpStoreShadows(Store, Values, &Name))
             continue;
-        if (Skip-- == 0)
+        if (Unshadowed++ == Index)
         {
-            *Status = CmpEnumerateOne(Second, Values, Entry, Class, Buffer, Length, ResultLength);
-            break;
+            *Status = CmpEnumerateOne(KeyBody, Values, Entry, Class, Buffer, Length, ResultLength);
+            goto Quickie;
         }
     }
+    *Status = CmpEnumerateOne(Store, Values, Index - Unshadowed, Class, Buffer, Length, ResultLength);
 
 Quickie:
     if (NameBuffer)
@@ -820,7 +795,7 @@ CmpQueryVirtualKeyCounts(
     _Out_ PNTSTATUS Status)
 {
     KEY_FULL_INFORMATION Real, Virtual;
-    PCM_KEY_BODY Store, First, Second;
+    PCM_KEY_BODY Store;
     PVOID NameBuffer;
     ULONG Extra;
 
@@ -843,16 +818,15 @@ CmpQueryVirtualKeyCounts(
         goto Quickie;
 
     *Merged = Real;
-    CmpMergeOrder(KeyBody, Store, FALSE, &First, &Second);
-    *Status = CmpCountUnshadowed(First, Second, FALSE, Virtual.SubKeys, NameBuffer, &Extra);
+    *Status = CmpCountUnshadowed(Store, KeyBody, FALSE, Real.SubKeys, NameBuffer, &Extra);
     if (!NT_SUCCESS(*Status))
         goto Quickie;
-    Merged->SubKeys = Real.SubKeys + Extra;
-    CmpMergeOrder(KeyBody, Store, TRUE, &First, &Second);
-    *Status = CmpCountUnshadowed(First, Second, TRUE, Real.Values, NameBuffer, &Extra);
+    Merged->SubKeys = Virtual.SubKeys + Extra;
+    *Status = CmpCountUnshadowed(Store, KeyBody, TRUE, Real.Values, NameBuffer, &Extra);
     if (!NT_SUCCESS(*Status))
         goto Quickie;
     Merged->Values = Virtual.Values + Extra;
+    /* The maxima span both layers, a shadowed machine value included (measured) */
     Merged->MaxNameLen = max(Real.MaxNameLen, Virtual.MaxNameLen);
     Merged->MaxClassLen = max(Real.MaxClassLen, Virtual.MaxClassLen);
     Merged->MaxValueNameLen = max(Real.MaxValueNameLen, Virtual.MaxValueNameLen);

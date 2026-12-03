@@ -31,6 +31,7 @@ BOOL WINAPI UnlockWindowStation(HWINSTA hWinSta);
 /* How long End waits for the prompt thread's return before it fails the caller;
  * a normal return is instant, the thread's own watchdog bounds the worst case */
 #define SECDESK_RETURN_WAIT_MS   (30 * 1000)
+#define SECDESK_RETURN_POLL_MS   (250)
 
 static CRITICAL_SECTION SecDeskLock;
 /* Signalled while no prompt is held; the SAS, lock and logoff paths wait on it */
@@ -678,7 +679,9 @@ WlSecureDesktopEnd(
     handle_t hBinding)
 {
     PWLSESSION Session = WLSession;
-    DWORD Pid, Error;
+    DWORD Pid, Error, Waited;
+    ULONG Generation;
+    BOOL Returned;
 
     Error = SecDeskCheckCaller(hBinding, &Pid);
     if (Error != ERROR_SUCCESS)
@@ -709,17 +712,29 @@ WlSecureDesktopEnd(
         return ERROR_ACCESS_DENIED;
     }
 
-    /* The prompt thread does the return and clears the state */
+    /* The prompt thread does the return and clears the state; remember this prompt's
+     * generation so the wait below answers for THIS prompt only - the idle event is
+     * shared and manual-reset, and a Begin that wins the gap re-arms it */
+    Generation = Session->SecurePromptGeneration;
     ERR("Secure-desktop slot: end requested by %lu\n", Pid);
     SetEvent(Session->SecurePromptEnd);
 
     LeaveCriticalSection(&SecDeskLock);
 
     /* The caller launches, and the next queued request begins, only on a desktop that
-     * is really back and a slot that is really free: wait for the prompt thread's
-     * return. Bounded; on a timeout the caller refuses its request (fail closed) and
-     * the thread's own watchdog still returns it - the slot clears either way. */
-    if (WaitForSingleObject(SecDeskIdleEvent, SECDESK_RETURN_WAIT_MS) != WAIT_OBJECT_0)
+     * is really back and a slot that is really free: wait until the generation moves
+     * past this prompt's. Bounded; on a timeout the caller refuses its request (fail
+     * closed) and the thread's own watchdog still returns it - the slot clears either
+     * way. The poll bounds the spurious wait a re-armed idle event could add. */
+    Returned = FALSE;
+    for (Waited = 0; Waited < SECDESK_RETURN_WAIT_MS && !Returned; Waited += SECDESK_RETURN_POLL_MS)
+    {
+        WaitForSingleObject(SecDeskIdleEvent, SECDESK_RETURN_POLL_MS);
+        EnterCriticalSection(&SecDeskLock);
+        Returned = (Session->SecurePromptGeneration != Generation);
+        LeaveCriticalSection(&SecDeskLock);
+    }
+    if (!Returned)
     {
         ERR("Secure-desktop slot: the prompt thread did not return in %lu ms, failing the caller\n", (DWORD)SECDESK_RETURN_WAIT_MS);
         return ERROR_GEN_FAILURE;

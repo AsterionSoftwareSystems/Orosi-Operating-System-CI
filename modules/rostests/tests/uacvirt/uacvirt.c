@@ -133,6 +133,27 @@ static int FileWrite(const char *Path, const char *Text)
     return 0;
 }
 
+static int FileAppend(const char *Path, const char *Text)
+{
+    HANDLE File = CreateFileA(Path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD Done;
+
+    if (File == INVALID_HANDLE_VALUE)
+        return Fail("fa", GetLastError());
+    SetFilePointer(File, 0, NULL, FILE_END);
+    if (!WriteFile(File, Text, (DWORD)strlen(Text), &Done, NULL))
+    {
+        DWORD Err = GetLastError();
+
+        CloseHandle(File);
+        return Fail("fa", Err);
+    }
+    CloseHandle(File);
+    printf("fa ok %lu bytes\n", Done);
+    return 0;
+}
+
 static int FileRead(const char *Path)
 {
     HANDLE File = CreateFileA(Path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
@@ -691,6 +712,8 @@ static int Dispatch(int argc, char **argv)
         return FileWrite(argv[2], argv[3]);
     if (!strcmp(C, "fr") && argc == 3)
         return FileRead(argv[2]);
+    if (!strcmp(C, "fa") && argc == 4)
+        return FileAppend(argv[2], argv[3]);
     if (!strcmp(C, "fd") && argc == 3)
         return FileDelete(argv[2]);
     if (!strcmp(C, "fmv") && argc == 4)

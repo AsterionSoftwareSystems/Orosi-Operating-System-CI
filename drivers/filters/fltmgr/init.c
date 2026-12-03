@@ -6,6 +6,7 @@
  */
 
 #include "fltmgr.h"
+#include <wdmsec.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -20,19 +21,35 @@ FltpCreateNamedDevice(
     _In_ PDRIVER_OBJECT DriverObject,
     _In_ PCWSTR DeviceName,
     _In_ PCWSTR LinkName,
+    _In_ BOOLEAN AdminOnly,
     _Out_ PDEVICE_OBJECT *DeviceObject)
 {
     UNICODE_STRING Name, Link;
     NTSTATUS Status;
 
     RtlInitUnicodeString(&Name, DeviceName);
-    Status = IoCreateDevice(DriverObject,
-                            0,
-                            &Name,
-                            FILE_DEVICE_DISK_FILE_SYSTEM,
-                            FILE_DEVICE_SECURE_OPEN,
-                            FALSE,
-                            DeviceObject);
+    if (AdminOnly)
+    {
+        Status = IoCreateDeviceSecure(DriverObject,
+                                      0,
+                                      &Name,
+                                      FILE_DEVICE_DISK_FILE_SYSTEM,
+                                      FILE_DEVICE_SECURE_OPEN,
+                                      FALSE,
+                                      &SDDL_DEVOBJ_SYS_ALL_ADM_ALL,
+                                      NULL,
+                                      DeviceObject);
+    }
+    else
+    {
+        Status = IoCreateDevice(DriverObject,
+                                0,
+                                &Name,
+                                FILE_DEVICE_DISK_FILE_SYSTEM,
+                                FILE_DEVICE_SECURE_OPEN,
+                                FALSE,
+                                DeviceObject);
+    }
     if (!NT_SUCCESS(Status))
     {
         return Status;
@@ -195,6 +212,16 @@ FltpQueryInstanceByName(
     return Status;
 }
 
+static CONST ULONG FltpMaxClass[] =
+{
+    0,
+    FilterAggregateStandardInformation,
+    FilterVolumeStandardInformation,
+    InstanceAggregateStandardInformation,
+    InstanceAggregateStandardInformation,
+    InstanceAggregateStandardInformation
+};
+
 static
 NTSTATUS
 FltpQuery(
@@ -224,10 +251,18 @@ FltpQuery(
         return STATUS_INSUFFICIENT_RESOURCES;
     }
     RtlCopyMemory(Request, Output, InLength);
+    RtlZeroMemory(Output, OutLength);
 
     Status = FltpSliceQuery(Request, InLength, Names);
     if (!NT_SUCCESS(Status))
     {
+        goto Done;
+    }
+
+    if (Request->Kind < FltQueryKindFilter || Request->Kind > FltQueryKindInstance ||
+        Request->InformationClass > FltpMaxClass[Request->Kind])
+    {
+        Status = STATUS_INVALID_PARAMETER;
         goto Done;
     }
 
@@ -309,7 +344,7 @@ FltpQuery(
         ExReleaseRundownProtection(&Filter->Base.RundownRef);
     }
 
-    if (NT_SUCCESS(Status))
+    if (NT_SUCCESS(Status) || Status == STATUS_BUFFER_TOO_SMALL)
     {
         Irp->IoStatus.Information = Returned;
     }
@@ -517,6 +552,7 @@ DriverEntry(
     Status = FltpCreateNamedDevice(DriverObject,
                                    L"\\FileSystem\\Filters\\FltMgr",
                                    L"\\DosDevices\\FltMgr",
+                                   TRUE,
                                    &FltGlobals.ControlDevice);
     if (!NT_SUCCESS(Status))
     {
@@ -526,6 +562,7 @@ DriverEntry(
     Status = FltpCreateNamedDevice(DriverObject,
                                    L"\\FileSystem\\Filters\\FltMgrMsg",
                                    L"\\DosDevices\\FltMgrMsg",
+                                   FALSE,
                                    &FltGlobals.MessageDevice);
     if (!NT_SUCCESS(Status))
     {

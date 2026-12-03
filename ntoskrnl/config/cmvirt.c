@@ -331,6 +331,11 @@ CmpTakePrefix(
     return TRUE;
 }
 
+/* The levels of the store path a resolved key is checked at */
+#define CM_STORE_LEVEL_STORE    0   /* VirtualStore or below */
+#define CM_STORE_LEVEL_CLASSES  1   /* exactly <sid>\Software\Classes or <sid>_Classes */
+#define CM_STORE_LEVEL_SOFTWARE 2   /* exactly <sid>\Software */
+
 /*
  * The store key actually reached must be the caller's own: at or under
  * \REGISTRY\USER\<sid>\Software\Classes\VirtualStore or \REGISTRY\USER\<sid>_Classes\VirtualStore,
@@ -343,8 +348,9 @@ BOOLEAN
 CmpIsBoundStoreKey(
     _In_ PCM_KEY_BODY Body,
     _In_ PCUNICODE_STRING StorePath,
-    _In_ BOOLEAN ClassesLevel)
+    _In_ ULONG Level)
 {
+    static const UNICODE_STRING UserSoftware = RTL_CONSTANT_STRING(L"\\Software");
     static const UNICODE_STRING UserStore = RTL_CONSTANT_STRING(L"\\Software\\Classes\\VirtualStore");
     static const UNICODE_STRING ClassesStore = RTL_CONSTANT_STRING(L"_Classes\\VirtualStore");
     static const UNICODE_STRING UserClasses = RTL_CONSTANT_STRING(L"\\Software\\Classes");
@@ -373,7 +379,9 @@ CmpIsBoundStoreKey(
     Rest = *Name;
     if (CmpTakePrefix(&Rest, &CmpUserRoot) && CmpTakePrefix(&Rest, &Sid))
     {
-        if (ClassesLevel)
+        if (Level == CM_STORE_LEVEL_SOFTWARE)
+            Bound = CmpTakePrefix(&Rest, &UserSoftware) && !Rest.Length;
+        else if (Level == CM_STORE_LEVEL_CLASSES)
             Bound = (CmpTakePrefix(&Rest, &UserClasses) || CmpTakePrefix(&Rest, &ClassesHive)) && !Rest.Length;
         else
             Bound = (CmpTakePrefix(&Rest, &UserStore) || CmpTakePrefix(&Rest, &ClassesStore)) &&
@@ -405,7 +413,8 @@ CmpReferenceVirtualStoreKey(
     CM_PARSE_CONTEXT ParseContext;
     UNICODE_STRING Part;
     PVOID Object;
-    USHORT i, Start, ClassesEnd = 0;
+    static const UNICODE_STRING ClassesTail = RTL_CONSTANT_STRING(L"\\Classes");
+    USHORT i, Start, ClassesEnd = 0, SoftwareEnd;
     NTSTATUS Status;
     BOOLEAN Last;
 
@@ -425,8 +434,10 @@ CmpReferenceVirtualStoreKey(
                 break;
             }
         }
-        if (!ClassesEnd)
+        if (!ClassesEnd || ClassesEnd * sizeof(WCHAR) < CmpUserRoot.Length + ClassesTail.Length)
             return STATUS_OBJECT_NAME_INVALID;
+        /* and the Software level where \Classes begins (the store path is built as <sid>\Software\Classes\...) */
+        SoftwareEnd = ClassesEnd - ClassesTail.Length / sizeof(WCHAR);
 
         /* The user's hive \REGISTRY\USER\<sid> is loaded; create what follows it */
         Start = (CmpUserRoot.Length / sizeof(WCHAR));
@@ -457,14 +468,15 @@ CmpReferenceVirtualStoreKey(
             }
             /* Software\Classes may be the user's link to <sid>_Classes and nowhere else: checked
                before anything is created below it */
-            if (i == ClassesEnd && !CmpIsBoundStoreKey(Object, StorePath, TRUE))
+            if ((i == ClassesEnd && !CmpIsBoundStoreKey(Object, StorePath, CM_STORE_LEVEL_CLASSES)) ||
+                (i == SoftwareEnd && !CmpIsBoundStoreKey(Object, StorePath, CM_STORE_LEVEL_SOFTWARE)))
             {
                 ObDereferenceObject(Object);
                 return STATUS_ACCESS_DENIED;
             }
             if (Last)
             {
-                if (!CmpIsBoundStoreKey(Object, StorePath, FALSE))
+                if (!CmpIsBoundStoreKey(Object, StorePath, CM_STORE_LEVEL_STORE))
                 {
                     ObDereferenceObject(Object);
                     return STATUS_ACCESS_DENIED;
@@ -483,7 +495,7 @@ CmpReferenceVirtualStoreKey(
     Status = CmpReferenceKeyByKernelName(StorePath, DesiredAccess, PreviousMode, &ParseContext, GrantedAccess, &Object);
     if (!NT_SUCCESS(Status))
         return Status;
-    if (!CmpIsBoundStoreKey(Object, StorePath, FALSE))
+    if (!CmpIsBoundStoreKey(Object, StorePath, CM_STORE_LEVEL_STORE))
     {
         ObDereferenceObject(Object);
         return STATUS_ACCESS_DENIED;

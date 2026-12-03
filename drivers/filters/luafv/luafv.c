@@ -81,9 +81,9 @@ LuafvIsExecutableExtension(
 {
     static CONST PCWSTR Excluded[] =
     {
-        L".exe", L".dll", L".sys", L".com", L".scr", L".drv",
-        L".cpl", L".ocx", L".bat", L".cmd", L".pif", L".msi",
-        L".vbs", L".js"
+        L".exe", L".dll", L".sys", L".drv", L".ocx", L".cpl",
+        L".ax", L".com", L".scr", L".bat", L".cmd", L".vbs",
+        L".js", L".msi"
     };
     UNICODE_STRING Bare = *FinalComponent;
     USHORT Chars = (USHORT)(Bare.Length / sizeof(WCHAR));

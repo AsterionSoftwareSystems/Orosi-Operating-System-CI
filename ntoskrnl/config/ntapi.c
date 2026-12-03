@@ -2425,8 +2425,45 @@ NtSetInformationKey(IN HANDLE KeyHandle,
                     IN PVOID KeyInformation,
                     IN ULONG KeyInformationLength)
 {
-    UNIMPLEMENTED;
-    return STATUS_NOT_IMPLEMENTED;
+    KPROCESSOR_MODE PreviousMode = ExGetPreviousMode();
+    PCM_KEY_BODY KeyBody;
+    ULONG ControlFlags;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    if (KeyInformationClass != KeyControlFlagsInformation)
+    {
+        UNIMPLEMENTED;
+        return STATUS_NOT_IMPLEMENTED;
+    }
+    if (KeyInformationLength != sizeof(KEY_CONTROL_FLAGS_INFORMATION))
+        return STATUS_INFO_LENGTH_MISMATCH;
+
+    _SEH2_TRY
+    {
+        if (PreviousMode != KernelMode)
+            ProbeForRead(KeyInformation, KeyInformationLength, sizeof(ULONG));
+        ControlFlags = ((PKEY_CONTROL_FLAGS_INFORMATION)KeyInformation)->ControlFlags;
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        _SEH2_YIELD(return _SEH2_GetExceptionCode());
+    }
+    _SEH2_END;
+
+    Status = ObReferenceObjectByHandle(KeyHandle,
+                                       KEY_SET_VALUE,
+                                       CmpKeyObjectType,
+                                       PreviousMode,
+                                       (PVOID*)&KeyBody,
+                                       NULL);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = CmSetKeyControlFlags(KeyBody->KeyControlBlock, ControlFlags);
+    ObDereferenceObject(KeyBody);
+    return Status;
 }
 
 NTSTATUS

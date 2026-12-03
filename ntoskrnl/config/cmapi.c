@@ -930,6 +930,56 @@ Quickie:
     return Status;
 }
 
+/* The UAC virtualization control flags live in the key node and are cached in the KCB */
+NTSTATUS
+NTAPI
+CmSetKeyControlFlags(
+    _In_ PCM_KEY_CONTROL_BLOCK Kcb,
+    _In_ ULONG ControlFlags)
+{
+    NTSTATUS Status = STATUS_SUCCESS;
+    PCM_KEY_NODE Node;
+    PHHIVE Hive;
+
+    if (ControlFlags & ~REG_KEY_CONTROL_FLAGS_VALID)
+        return STATUS_INVALID_PARAMETER;
+
+    CmpLockRegistry();
+    CmpAcquireKcbLockExclusive(Kcb);
+    if (Kcb->Delete)
+    {
+        Status = STATUS_KEY_DELETED;
+        goto Quickie;
+    }
+
+    Hive = Kcb->KeyHive;
+    CmpLockHiveFlusherShared((PCMHIVE)Hive);
+    Node = (PCM_KEY_NODE)HvGetCell(Hive, Kcb->KeyCell);
+    if (!Node)
+    {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+    }
+    else
+    {
+        if (!HvMarkCellDirty(Hive, Kcb->KeyCell, FALSE))
+        {
+            Status = STATUS_NO_LOG_SPACE;
+        }
+        else
+        {
+            Node->VirtControlFlags = ControlFlags;
+            Kcb->KcbVirtControlFlags = ControlFlags;
+        }
+        HvReleaseCell(Hive, Kcb->KeyCell);
+    }
+    CmpUnlockHiveFlusher((PCMHIVE)Hive);
+
+Quickie:
+    CmpReleaseKcbLock(Kcb);
+    CmpUnlockRegistry();
+    return Status;
+}
+
 NTSTATUS
 NTAPI
 CmDeleteValueKey(IN PCM_KEY_CONTROL_BLOCK Kcb,
@@ -1664,8 +1714,21 @@ CmQueryKey(_In_ PCM_KEY_CONTROL_BLOCK Kcb,
                                                   Length,
                                                   ResultLength);
 #else
-                /* KEY_USER_FLAGS_INFORMATION removed at Vista+ */
-                Status = STATUS_INVALID_PARAMETER;
+                PKEY_FLAGS_INFORMATION FlagsInfo = KeyInformation;
+
+                *ResultLength = sizeof(*FlagsInfo);
+                if (Length < *ResultLength)
+                {
+                    Status = STATUS_BUFFER_TOO_SMALL;
+                }
+                else
+                {
+                    FlagsInfo->Wow64Flags = Kcb->KcbUserFlags;
+                    FlagsInfo->KeyFlags = ((Kcb->Flags & KEY_IS_VOLATILE) ? REG_FLAG_VOLATILE : 0) |
+                                          ((Kcb->Flags & KEY_SYM_LINK) ? REG_FLAG_LINK : 0);
+                    FlagsInfo->ControlFlags = Kcb->KcbVirtControlFlags;
+                    Status = STATUS_SUCCESS;
+                }
 #endif
                 break;
             }

@@ -815,9 +815,9 @@ static void RunPolicyRows(VUSER *U1)
         if (LogonUserW(U1->Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Fresh.Token))
         {
             RunProbe(&Fresh, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
-            /* Allowed of a new logon under policy 0 is being measured on the reference: recorded, not asserted */
-            ok(Has(Out, "VirtualizationEnabled=0"), "S1: a token from a new logon must read Enabled 0 while the policy is 0: %s\n", Out);
-            trace("S1: new logon after the policy flip: %s\n", Out);
+            /* measured on the reference: a token created while the policy is 0 reads Allowed 0 and Enabled 0 */
+            ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
+               "S1: a token from a new logon must read Allowed/Enabled 0 while the policy is 0: %s\n", Out);
             CloseHandle(Fresh.Token);
         }
         else
@@ -838,6 +838,44 @@ static void RunPolicyRows(VUSER *U1)
         RegDeleteValueW(H, L"EnableVirtualization");
     RegCloseKey(H);
     DeleteFileW(Store);
+    RemoveDirectoryW(PROBE_REAL_DIR);
+}
+
+/* S4/S6: the per-process opt-out takes effect at once, and virtualization follows the effective token of the
+ * thread: an impersonating thread is never redirected, even when the copy of the token carries the flags */
+static void RunOptOutRows(VUSER *U1)
+{
+    char Out[1024];
+    WCHAR Store[MAX_PATH];
+    DWORD V;
+    int Code;
+
+    CreateDirectoryW(PROBE_REAL_DIR, NULL);
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
+    {
+        HKEY K;
+
+        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", 0, NULL, 0, KEY_ALL_ACCESS | KEY_WOW64_32KEY, NULL, &K, NULL) == ERROR_SUCCESS)
+            RegCloseKey(K);
+    }
+
+    Code = RunProbe(U1, L"uacvirt32.exe", L"off fw \"C:\\Program Files\\VirtT\\o.txt\" x", Out, sizeof(Out));
+    ok(Has(Out, "tokset ok") && Code != 0 && Has(Out, "win32=5"), "S4: after clearing its own flag the write must be refused: %s\n", Out);
+    StorePath(U1, L"Program Files\\VirtT\\o.txt", Store, _countof(Store));
+    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\o.txt"), "S4: a file appeared after the opt-out\n");
+    Code = RunProbe(U1, L"uacvirt32.exe", L"off rw HKLM\\SOFTWARE\\VirtT o 1", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "S4: the registry write must be refused after the opt-out: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"o", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"o", KEY_WOW64_32KEY), "S4: a value appeared after the opt-out\n");
+
+    Code = RunProbe(U1, L"uacvirt32.exe", L"imp fw \"C:\\Program Files\\VirtT\\i.txt\" x", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "S6: a write from an impersonating thread must never be redirected: %s\n", Out);
+    StorePath(U1, L"Program Files\\VirtT\\i.txt", Store, _countof(Store));
+    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\i.txt"), "S6: a file appeared for the impersonating thread\n");
+    Code = RunProbe(U1, L"uacvirt32.exe", L"imp rw HKLM\\SOFTWARE\\VirtT i 1", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "S6: a registry write from an impersonating thread must never be redirected: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"i", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"i", KEY_WOW64_32KEY), "S6: a value appeared for the impersonating thread\n");
+
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
     RemoveDirectoryW(PROBE_REAL_DIR);
 }
 
@@ -883,6 +921,7 @@ START_TEST(Virtualization)
         RunRegistryRows(&U1, &U2);
         RunHardeningRows(&U1);
         RunPolicyRows(&U1);
+        RunOptOutRows(&U1);
     }
     FreeUser(&U1);
     FreeUser(&U2);

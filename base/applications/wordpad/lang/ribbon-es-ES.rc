@@ -1,5 +1,5 @@
 #pragma code_page(65001)
-/* GENERATED: ribbon labels, Spanish */
+/* ribbon labels (maintained by hand), Spanish */
 LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 STRINGTABLE
 BEGIN

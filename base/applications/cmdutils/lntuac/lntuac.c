@@ -16,6 +16,8 @@
 #define POLICY_KEY      L"Microsoft\\Windows\\CurrentVersion\\Policies\\System"
 #define LOADED_NAME     L"LNTUAC_OFFLINE"
 #define HIVE_REL        L"\\System32\\config\\SOFTWARE"
+#define SYSHIVE_REL     L"\\System32\\config\\SYSTEM"
+#define LOADED_SYS      L"LNTUAC_OFFSYS"
 
 enum { EXIT_OK = 0, EXIT_USAGE = 1, EXIT_NOTFOUND = 2, EXIT_PRIV = 3, EXIT_LOAD = 4, EXIT_WRITE = 5 };
 
@@ -61,6 +63,43 @@ FileExists(PCWSTR Path)
     return A != INVALID_FILE_ATTRIBUTES && !(A & FILE_ATTRIBUTE_DIRECTORY);
 }
 
+/* Same file on the same volume, whatever the spelling (8.3, \?\, subst, mount points). */
+static BOOL
+SameFile(PCWSTR A, PCWSTR B)
+{
+    BY_HANDLE_FILE_INFORMATION Ia, Ib;
+    HANDLE Ha, Hb;
+    BOOL Same = FALSE;
+
+    Ha = CreateFileW(A, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                     FILE_ATTRIBUTE_NORMAL, NULL);
+    Hb = CreateFileW(B, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                     FILE_ATTRIBUTE_NORMAL, NULL);
+    if (Ha != INVALID_HANDLE_VALUE && Hb != INVALID_HANDLE_VALUE &&
+        GetFileInformationByHandle(Ha, &Ia) && GetFileInformationByHandle(Hb, &Ib))
+    {
+        Same = Ia.dwVolumeSerialNumber == Ib.dwVolumeSerialNumber &&
+               Ia.nFileIndexHigh == Ib.nFileIndexHigh && Ia.nFileIndexLow == Ib.nFileIndexLow;
+    }
+    if (Ha != INVALID_HANDLE_VALUE) CloseHandle(Ha);
+    if (Hb != INVALID_HANDLE_VALUE) CloseHandle(Hb);
+    return Same;
+}
+
+static BOOL
+IsRunningSystem(PCWSTR Dir)
+{
+    WCHAR Running[MAX_PATH], P1[MAX_PATH + 32], P2[MAX_PATH + 32];
+
+    if (!GetWindowsDirectoryW(Running, ARRAYSIZE(Running)))
+        return FALSE;
+    if (!_wcsicmp(Running, Dir))
+        return TRUE;
+    _snwprintf(P1, ARRAYSIZE(P1), L"%s%s", Running, HIVE_REL);
+    _snwprintf(P2, ARRAYSIZE(P2), L"%s%s", Dir, HIVE_REL);
+    return SameFile(P1, P2);
+}
+
 /* Accepts "D:", "D:\" or "D:\Windows" (any folder that holds System32\config\SOFTWARE). */
 static BOOL
 ResolveWindowsDir(PCWSTR Arg, WCHAR *Out, SIZE_T Count)
@@ -103,6 +142,8 @@ FindInstallation(WCHAR *Out, SIZE_T Count)
             continue;
         _snwprintf(Candidate, ARRAYSIZE(Candidate), L"%c:\\Windows", Drive);
         if (!ResolveWindowsDir(Candidate, Candidate, ARRAYSIZE(Candidate)))
+            continue;
+        if (IsRunningSystem(Candidate))
             continue;
         Found++;
         wprintf(L"found installation: %s\n", Candidate);
@@ -175,10 +216,45 @@ Apply(HKEY Software, ACTION Action)
     return EXIT_OK;
 }
 
+/* After a disable the L9 upgrade rule must not turn UAC back on at the next start, so the
+   pending mark and its attempt counter are removed. Offline, EnableLUABoot is set to the
+   new value as well, so Settings reads truthfully before the first boot. */
+static void
+ApplySystem(HKEY System, ACTION Action, BOOL Offline)
+{
+    HKEY Key;
+    DWORD Current = 1, Size = sizeof(Current), Value = (Action == ActEnable) ? 1 : 0;
+    WCHAR Path[96];
+
+    if (Action == ActStatus)
+        return;
+    if (Action == ActDisable &&
+        RegOpenKeyExW(System, Offline ? L"Setup" : L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &Key) == ERROR_SUCCESS)
+    {
+        RegDeleteValueW(Key, L"OrosiUacUpgradePending");
+        RegDeleteValueW(Key, L"OrosiUacUpgradeAttempts");
+        RegCloseKey(Key);
+    }
+    if (!Offline)
+        return;
+    if (RegOpenKeyExW(System, L"Select", 0, KEY_QUERY_VALUE, &Key) == ERROR_SUCCESS)
+    {
+        RegQueryValueExW(Key, L"Current", NULL, NULL, (BYTE *)&Current, &Size);
+        RegCloseKey(Key);
+    }
+    _snwprintf(Path, ARRAYSIZE(Path), L"ControlSet%03lu\\Control\\Session Manager", Current);
+    if (RegOpenKeyExW(System, Path, 0, KEY_SET_VALUE, &Key) == ERROR_SUCCESS)
+    {
+        RegSetValueExW(Key, L"EnableLUABoot", 0, REG_DWORD, (BYTE *)&Value, sizeof(Value));
+        RegFlushKey(Key);
+        RegCloseKey(Key);
+    }
+}
+
 int wmain(int argc, WCHAR **argv)
 {
     ACTION Action;
-    WCHAR Dir[MAX_PATH], Hive[MAX_PATH + 32], Running[MAX_PATH];
+    WCHAR Dir[MAX_PATH], Hive[MAX_PATH + 32];
     BOOL Online = FALSE, Auto = FALSE;
     PCWSTR Target = NULL;
     HKEY Software;
@@ -229,6 +305,12 @@ int wmain(int argc, WCHAR **argv)
         }
         Rc = Apply(Software, Action);
         RegCloseKey(Software);
+        if (Rc == EXIT_OK &&
+            RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"", 0, KEY_SET_VALUE, &Software) == ERROR_SUCCESS)
+        {
+            ApplySystem(Software, Action, FALSE);
+            RegCloseKey(Software);
+        }
         return Rc;
     }
 
@@ -247,7 +329,7 @@ int wmain(int argc, WCHAR **argv)
     }
 
     /* Never load the hive of the system this tool runs in: it is already loaded. */
-    if (GetWindowsDirectoryW(Running, ARRAYSIZE(Running)) && !_wcsicmp(Running, Dir))
+    if (IsRunningSystem(Dir))
     {
         wprintf(L"%s is the running system; use /online\n", Dir);
         return EXIT_USAGE;
@@ -261,6 +343,9 @@ int wmain(int argc, WCHAR **argv)
 
     _snwprintf(Hive, ARRAYSIZE(Hive), L"%s%s", Dir, HIVE_REL);
     wprintf(L"installation: %s\n", Dir);
+    /* A run killed between load and unload leaves the fixed name mounted until reboot. */
+    RegUnLoadKeyW(HKEY_LOCAL_MACHINE, LOADED_NAME);
+    RegUnLoadKeyW(HKEY_LOCAL_MACHINE, LOADED_SYS);
     Err = RegLoadKeyW(HKEY_LOCAL_MACHINE, LOADED_NAME, Hive);
     if (Err != ERROR_SUCCESS)
     {
@@ -277,6 +362,26 @@ int wmain(int argc, WCHAR **argv)
     Rc = Apply(Software, Action);
     RegFlushKey(Software);
     RegCloseKey(Software);
+    if (Rc == EXIT_OK && Action != ActStatus)
+    {
+        WCHAR SysHive[MAX_PATH + 32];
+
+        _snwprintf(SysHive, ARRAYSIZE(SysHive), L"%s%s", Dir, SYSHIVE_REL);
+        if (RegLoadKeyW(HKEY_LOCAL_MACHINE, LOADED_SYS, SysHive) == ERROR_SUCCESS)
+        {
+            if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, LOADED_SYS, 0, KEY_SET_VALUE | KEY_QUERY_VALUE, &Software) == ERROR_SUCCESS)
+            {
+                ApplySystem(Software, Action, TRUE);
+                RegFlushKey(Software);
+                RegCloseKey(Software);
+            }
+            RegUnLoadKeyW(HKEY_LOCAL_MACHINE, LOADED_SYS);
+        }
+        else
+        {
+            wprintf(L"note: the SYSTEM hive could not be loaded; the L9 upgrade mark was not cleared\n");
+        }
+    }
     /* Every path unloads, so a failure never leaves the hive locked for the next run. */
     Err = RegUnLoadKeyW(HKEY_LOCAL_MACHINE, LOADED_NAME);
     if (Err != ERROR_SUCCESS)

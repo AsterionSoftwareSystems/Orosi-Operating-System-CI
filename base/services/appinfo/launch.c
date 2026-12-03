@@ -2198,7 +2198,7 @@ RAiActivateElevatedClass(
         goto done;
     }
 
-    if (ReadPolicyDword(L"EnableLUA", 1) != 1)
+    if (!UacOnThisBoot())
     {
         hr = E_UNEXPECTED;
         goto done;

@@ -212,7 +212,7 @@ WlApplyUacUpgradeRule(VOID)
             ERR("WL: UAC upgrade rule: cannot turn UAC on; it stays as installed\n");
             return;
         }
-        /* LSA reads EnableLUA per logon, so this boot's first logon is already split. */
+        /* LSA reads EnableLUABoot per logon, so this boot's first logon is already split. */
         UacWriteDword(UAC_SESSION_KEY, L"EnableLUABoot", 1);
         UacClearUpgradeState();
         TRACE("WL: UAC upgrade rule: an administrator other than RID 500 exists; UAC is on\n");

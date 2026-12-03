@@ -2709,8 +2709,8 @@ SmpLoadDataFromRegistry(OUT PUNICODE_STRING InitialCommand)
     return Status;
 }
 
-/* Records the boot-time EnableLUA so Settings can tell the effective state from a pending
- * change. Display aid only, not a trust anchor: enforcement reads the policy key at boot. */
+/* Records the boot-time EnableLUA: UAC consumers read it, so a policy change takes effect at
+ * the next start, as on Windows, and Settings can show the change as pending. */
 static
 VOID
 SmpRecordEnableLUA(VOID)

@@ -3470,32 +3470,42 @@ BasepIsInstallerImage(
            wcsstr(LowerName, L"update") != NULL;
 }
 
-/* The master switch of User Account Control, read per call like the installer policy */
+/* EnableLUA as this boot started (smss records it), else the policy; a REG_DWORD 0 is off */
+static
+DWORD
+BasepUacBootValue(void)
+{
+    HKEY Key;
+    DWORD Value, Size = sizeof(Value), Type;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager",
+                      0, KEY_QUERY_VALUE, &Key) == ERROR_SUCCESS)
+    {
+        LONG Result = RegQueryValueExW(Key, L"EnableLUABoot", NULL, &Type, (LPBYTE)&Value, &Size);
+
+        RegCloseKey(Key);
+        if (Result == ERROR_SUCCESS && Type == REG_DWORD && Size == sizeof(DWORD))
+            return Value;
+    }
+    Size = sizeof(Value);
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+                      0, KEY_QUERY_VALUE, &Key) != ERROR_SUCCESS)
+        return 1;
+    if (RegQueryValueExW(Key, L"EnableLUA", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
+        Type != REG_DWORD || Size != sizeof(DWORD))
+    {
+        Value = 1;
+    }
+    RegCloseKey(Key);
+    return Value;
+}
+
+/* The master switch of User Account Control */
 static
 BOOLEAN
 BasepIsLuaEnabled(void)
 {
-    HKEY PolicyKey;
-    DWORD Value = 0, Size = sizeof(Value), Type;
-
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
-                      L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
-                      0,
-                      KEY_READ,
-                      &PolicyKey) != ERROR_SUCCESS)
-    {
-        /* a missing policy key reads as EnableLUA on */
-        return TRUE;
-    }
-    if (RegQueryValueExW(PolicyKey, L"EnableLUA", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
-        Type != REG_DWORD || Size != sizeof(DWORD))
-    {
-        /* a missing or non-DWORD value reads as on; only a REG_DWORD 0 disables UAC */
-        Value = 1;
-    }
-    RegCloseKey(PolicyKey);
-    /* only a REG_DWORD 0 disables UAC; any other value, like lsasrv, is on */
-    return Value != 0;
+    return BasepUacBootValue() != 0;
 }
 
 static
@@ -3517,11 +3527,6 @@ BasepIsInstallerDetectionEnabled(void)
         return FALSE;
 
     Size = sizeof(Value);
-    if (RegQueryValueExW(PolicyKey, L"EnableLUA", NULL, &Type, (LPBYTE)&Value, &Size) == ERROR_SUCCESS &&
-        Type == REG_DWORD && Size == sizeof(DWORD))
-        EnableLUA = Value;
-
-    Size = sizeof(Value);
     Result = RegQueryValueExW(PolicyKey, L"EnableInstallerDetection", NULL, &Type,
                               (LPBYTE)&Value, &Size);
     if (Result == ERROR_SUCCESS && Type == REG_DWORD && Size == sizeof(DWORD))
@@ -3530,6 +3535,7 @@ BasepIsInstallerDetectionEnabled(void)
 
     RegCloseKey(PolicyKey);
 
+    EnableLUA = BasepUacBootValue();
     return EnableLUA == 1 && EnableInstaller == 1;
 }
 

@@ -2881,6 +2881,7 @@ BasepCaptureExtendedAttributes(
 }
 
 static BOOL BasepQueryFileIdentity(IN HANDLE Handle, OUT PLONGLONG FileId, OUT PULONG VolumeSerial);
+static VOID BasepSetProcessVirtualization(_In_ HANDLE ProcessHandle, _In_opt_ LPCWSTR lpApplicationName, _In_ USHORT ImageMachine);
 
 static BOOL
 BasepCreateUserProcess(IN HANDLE UserToken,
@@ -3287,6 +3288,12 @@ BasepCreateUserProcess(IN HANDLE UserToken,
         Status = NtAssignProcessToJobObject(Extended->JobList[JobIndex], ProcessHandle);
         if (!NT_SUCCESS(Status)) goto Failure;
     }
+
+    /* Explicit-token creations (CreateProcessAsUser and friends) decide virtualization
+     * here, as the main path does before its resume: an inherited Enabled must not reach
+     * a 64-bit or manifested child, and an eligible 32-bit image is virtualized even
+     * when its creator went through a token. */
+    BasepSetProcessVirtualization(ProcessHandle, ImagePathName, ImageInformation.Machine);
 
     if (!(CreationFlags & CREATE_SUSPENDED)) NtResumeThread(ThreadHandle, &ResumeCount);
     ProcessInformation->hProcess = ProcessHandle;

@@ -2625,6 +2625,9 @@ NtSetInformationProcess(
             ULONG Value;
             PTOKEN Token;
 
+            /* The ABI number the thunks and Windows agree on */
+            C_ASSERT(ProcessTokenVirtualizationEnabled == 48);
+
             /* Check buffer length */
             if (ProcessInformationLength != sizeof(ULONG))
             {

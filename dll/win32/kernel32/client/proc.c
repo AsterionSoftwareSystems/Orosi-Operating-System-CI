@@ -3613,7 +3613,9 @@ BasepSetProcessVirtualization(
     }
     Status = NtSetInformationProcess(ProcessHandle, ProcessTokenVirtualizationEnabled,
                                      &Enabled, sizeof(Enabled));
-    if (!NT_SUCCESS(Status) && Enabled)
+    /* ACCESS_DENIED is the expected answer for a token the LSA did not allow
+     * (an elevated or SYSTEM creator's child), not a failure worth logging */
+    if (!NT_SUCCESS(Status) && Status != STATUS_ACCESS_DENIED && Enabled)
         DPRINT1("Switching UAC virtualization on failed (Status 0x%08lx)\n", Status);
 
     SetLastError(LastError);

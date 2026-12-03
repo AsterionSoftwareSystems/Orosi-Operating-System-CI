@@ -83,7 +83,8 @@ typedef struct tagBOARD
     HBITMAP hFacesBMP;
     HBITMAP hLedsBMP;
     HBITMAP hMinesNative;   /* native strip for the tile size, or NULL: the 16 px strip is stretched */
-    unsigned tile;          /* tile edge in pixels: 16, 24, 32 or 48 */
+    unsigned tile;          /* tile edge in pixels: 16, 24, 32 or 48, or smaller when the board must fit the screen */
+    unsigned tile_pref;     /* the chosen edge before the fit to the work area */
     unsigned src_tile;      /* edge of the tiles in the strip in use */
     unsigned tile_opt;      /* 0 auto by DPI, 1 small (16), 2 medium (24), 3 large (32) */
     LwgShell *shell;

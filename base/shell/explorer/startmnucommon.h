@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi Explorer
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Pieces every Start menu host shares (START-W11-PLAN phase 1b)
+ * PURPOSE:     Pieces every Start menu host shares
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 

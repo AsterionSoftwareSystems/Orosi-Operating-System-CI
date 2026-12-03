@@ -7,7 +7,7 @@
 
 #include "precomp.h"
 
-/* Geometry at 96 dpi, measured on the reference (taskbar-w11/ref/startmenu/W11-METRICS.md) */
+/* Geometry at 96 dpi, measured on Windows 11 */
 enum
 {
     SM3_WIDTH = 642,            /* with the 1 px border */

@@ -596,7 +596,45 @@ static int Usage(void)
     return 1;
 }
 
+static int Dispatch(int argc, char **argv);
+
+/* off <command...>: clear the virtualization flag of this process first, then run the command.
+ * imp <command...>: run the command on a thread that impersonates a copy of the process token; the flags of
+ * that effective token are printed first */
 int main(int argc, char **argv)
+{
+    if (argc > 2 && !strcmp(argv[1], "off"))
+    {
+        if (TokSet("0"))
+            return 1;
+        return Dispatch(argc - 1, argv + 1);
+    }
+    if (argc > 2 && !strcmp(argv[1], "imp"))
+    {
+        HANDLE Token, Dup;
+        DWORD Allowed = 9, Enabled = 9, Len;
+
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &Token))
+            return Fail("imp", GetLastError());
+        if (!DuplicateTokenEx(Token, MAXIMUM_ALLOWED, NULL, SecurityImpersonation, TokenImpersonation, &Dup))
+        {
+            DWORD Err = GetLastError();
+
+            CloseHandle(Token);
+            return Fail("imp", Err);
+        }
+        CloseHandle(Token);
+        if (!SetThreadToken(NULL, Dup))
+            return Fail("imp", GetLastError());
+        GetTokenInformation(Dup, (TOKEN_INFORMATION_CLASS)PROBE_TOKEN_VIRT_ALLOWED, &Allowed, sizeof(Allowed), &Len);
+        GetTokenInformation(Dup, (TOKEN_INFORMATION_CLASS)PROBE_TOKEN_VIRT_ENABLED, &Enabled, sizeof(Enabled), &Len);
+        printf("imp effective token VirtualizationAllowed=%lu VirtualizationEnabled=%lu\n", Allowed, Enabled);
+        return Dispatch(argc - 1, argv + 1);
+    }
+    return Dispatch(argc, argv);
+}
+
+static int Dispatch(int argc, char **argv)
 {
     const char *C = argc > 1 ? argv[1] : "";
 

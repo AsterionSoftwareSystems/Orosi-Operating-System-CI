@@ -1454,6 +1454,7 @@ NTSTATUS WINAPI wow64_NtSetInformationProcess( UINT *args )
     case ProcessWorkingSetWatch:  /* void */
     case ProcessEnableAlignmentFaultFixup:  /* BOOLEAN */
     case ProcessWx86Information:  /* ULONG */
+    case ProcessTokenVirtualizationEnabled:  /* ULONG */
     case ProcessSessionInformation:  /* PROCESS_SESSION_INFORMATION */
     case ProcessForegroundInformation:  /* PROCESS_FOREGROUND_BACKGROUND */
     case ProcessBreakOnTermination:  /* ULONG */

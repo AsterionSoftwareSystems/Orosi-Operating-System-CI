@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Legacy-application probe for file and registry virtualization (T14): writes, reads, lists and
+ * PURPOSE:     Legacy-application probe for file and registry virtualization: writes, reads, lists and
  *              deletes under protected locations and prints what the system answered
  * COPYRIGHT:   Copyright 2026 Leeway Open Software <281492504+LeewayOpenSoftware@users.noreply.github.com>
  */
@@ -10,22 +10,22 @@
 #include <stdio.h>
 #include <string.h>
 
-#define M3_TOKEN_VIRT_ALLOWED 24
-#define M3_TOKEN_VIRT_ENABLED 25
+#define PROBE_TOKEN_VIRT_ALLOWED 24
+#define PROBE_TOKEN_VIRT_ENABLED 25
 
 typedef LONG (NTAPI *PFN_LASTNT)(VOID);
 typedef LONG (NTAPI *PFN_QUERYKEY)(HANDLE, ULONG, PVOID, ULONG, PULONG);
 typedef LONG (NTAPI *PFN_SETINFO)(HANDLE, PVOID, PVOID, ULONG, ULONG);
 typedef DWORD (WINAPI *PFN_FINALPATH)(HANDLE, LPSTR, DWORD, DWORD);
 
-typedef struct { LONG Status; ULONG_PTR Information; } M3_IOSB;
+typedef struct { LONG Status; ULONG_PTR Information; } PROBE_IOSB;
 typedef struct
 {
     BOOLEAN ReplaceIfExists;
     HANDLE RootDirectory;
     ULONG FileNameLength;
     WCHAR FileName[260];
-} M3_RENAME;
+} PROBE_RENAME;
 
 static LONG LastNt(void)
 {
@@ -72,8 +72,8 @@ static int Tok(void)
 
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
         return Fail("tok", GetLastError());
-    OkA = GetTokenInformation(Token, (TOKEN_INFORMATION_CLASS)M3_TOKEN_VIRT_ALLOWED, &Allowed, sizeof(Allowed), &Len);
-    OkE = GetTokenInformation(Token, (TOKEN_INFORMATION_CLASS)M3_TOKEN_VIRT_ENABLED, &Enabled, sizeof(Enabled), &Len);
+    OkA = GetTokenInformation(Token, (TOKEN_INFORMATION_CLASS)PROBE_TOKEN_VIRT_ALLOWED, &Allowed, sizeof(Allowed), &Len);
+    OkE = GetTokenInformation(Token, (TOKEN_INFORMATION_CLASS)PROBE_TOKEN_VIRT_ENABLED, &Enabled, sizeof(Enabled), &Len);
     if (GetTokenInformation(Token, TokenIntegrityLevel, Label, sizeof(Buf), &Len))
         Rid = *GetSidSubAuthority(Label->Label.Sid, *GetSidSubAuthorityCount(Label->Label.Sid) - 1);
     GetTokenInformation(Token, TokenElevation, &El, sizeof(El), &Len);
@@ -96,7 +96,7 @@ static int TokSet(const char *Arg)
 
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &Token))
         return Fail("tokset", GetLastError());
-    if (!SetTokenInformation(Token, (TOKEN_INFORMATION_CLASS)M3_TOKEN_VIRT_ENABLED, &Value, sizeof(Value)))
+    if (!SetTokenInformation(Token, (TOKEN_INFORMATION_CLASS)PROBE_TOKEN_VIRT_ENABLED, &Value, sizeof(Value)))
     {
         DWORD Err = GetLastError();
 
@@ -171,8 +171,9 @@ static int FileRenameRel(const char *Path, const char *NewName)
     char Dir[MAX_PATH];
     char *Slash;
     HANDLE File, Parent;
-    M3_RENAME Ren;
-    M3_IOSB Iosb;
+    int Got;
+    PROBE_RENAME Ren;
+    PROBE_IOSB Iosb;
     LONG St;
     PFN_SETINFO SetInfo = (PFN_SETINFO)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtSetInformationFile");
 
@@ -197,7 +198,16 @@ static int FileRenameRel(const char *Path, const char *NewName)
     }
     memset(&Ren, 0, sizeof(Ren));
     Ren.RootDirectory = Parent;
-    Ren.FileNameLength = (ULONG)MultiByteToWideChar(CP_ACP, 0, NewName, -1, Ren.FileName, 260) * 2 - 2;
+    Got = MultiByteToWideChar(CP_ACP, 0, NewName, -1, Ren.FileName, 260);
+    if (!Got)
+    {
+        DWORD Err = GetLastError();
+
+        CloseHandle(Parent);
+        CloseHandle(File);
+        return Fail("frn", Err);
+    }
+    Ren.FileNameLength = (Got - 1) * 2;
     St = SetInfo(File, &Iosb, &Ren, sizeof(Ren), 10 /* FileRenameInformation */);
     CloseHandle(Parent);
     CloseHandle(File);
@@ -428,7 +438,7 @@ static int RegNotify(const char *Key, const char *Ms)
 
 static int Usage(void)
 {
-    printf("m3virt: tok | tokset <0|1> | fw <path> <text> | fr <path> | fd <path> | fmv <a> <b> | frn <path> <newname> |\n"
+    printf("uacvirt: tok | tokset <0|1> | fw <path> <text> | fr <path> | fd <path> | fmv <a> <b> | frn <path> <newname> |\n"
            "        fls <dir> | fn <path> | rw <key> <name> <dword> | rc <key> | rr <key> <name|(default)> |\n"
            "        rd <key> [name] | rls <key> | rnotify <key> <ms>\n");
     return 1;

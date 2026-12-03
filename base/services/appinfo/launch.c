@@ -90,6 +90,8 @@ typedef struct _PENDING_PROMPT
 {
     LIST_ENTRY ListEntry;
     LUID LogonId;
+    HANDLE IdleEvent;   /* manual-reset, set while no prompt is outstanding for the logon */
+    BOOL Outstanding;
 } PENDING_PROMPT, *PPENDING_PROMPT;
 
 static LIST_ENTRY PendingPromptList = { &PendingPromptList, &PendingPromptList };
@@ -200,18 +202,67 @@ BeginPrompt(
         Prompt = CONTAINING_RECORD(Entry, PENDING_PROMPT, ListEntry);
         if (RtlEqualLuid(&Prompt->LogonId, LogonId))
         {
+            if (Prompt->Outstanding)
+            {
+                LeaveCriticalSection(&PendingPromptLock);
+                return NULL;
+            }
+            Prompt->Outstanding = TRUE;
+            ResetEvent(Prompt->IdleEvent);
             LeaveCriticalSection(&PendingPromptLock);
-            return NULL;
+            return Prompt;
         }
     }
     Prompt = HeapAlloc(GetProcessHeap(), 0, sizeof(*Prompt));
     if (Prompt != NULL)
     {
         Prompt->LogonId = *LogonId;
-        InsertTailList(&PendingPromptList, &Prompt->ListEntry);
+        Prompt->IdleEvent = CreateEventW(NULL, TRUE, TRUE, NULL);
+        if (Prompt->IdleEvent == NULL)
+        {
+            HeapFree(GetProcessHeap(), 0, Prompt);
+            Prompt = NULL;
+        }
+        else
+        {
+            Prompt->Outstanding = TRUE;
+            ResetEvent(Prompt->IdleEvent);
+            InsertTailList(&PendingPromptList, &Prompt->ListEntry);
+        }
     }
     LeaveCriticalSection(&PendingPromptLock);
     return Prompt;
+}
+
+/* A second request while a consent is open queues behind it (Win11 serializes consent), it is
+ * not refused. The outstanding prompt always ends within the consent timeout, so the wait is
+ * bounded; on expiry the caller fails busy as before. The slot is never freed, so the event
+ * handle stays valid for the waiter. */
+static
+DWORD
+WaitPromptEnd(
+    _In_ PLUID LogonId,
+    _In_ DWORD TimeoutMs)
+{
+    PLIST_ENTRY Entry;
+    PPENDING_PROMPT Prompt;
+    HANDLE Event = NULL;
+
+    EnterCriticalSection(&PendingPromptLock);
+    for (Entry = PendingPromptList.Flink; Entry != &PendingPromptList; Entry = Entry->Flink)
+    {
+        Prompt = CONTAINING_RECORD(Entry, PENDING_PROMPT, ListEntry);
+        if (RtlEqualLuid(&Prompt->LogonId, LogonId))
+        {
+            Event = Prompt->IdleEvent;
+            break;
+        }
+    }
+    LeaveCriticalSection(&PendingPromptLock);
+
+    if (Event == NULL)
+        return ERROR_SUCCESS;
+    return WaitForSingleObject(Event, TimeoutMs) == WAIT_OBJECT_0 ? ERROR_SUCCESS : ERROR_BUSY;
 }
 
 static
@@ -220,9 +271,9 @@ EndPrompt(
     _In_ PPENDING_PROMPT Prompt)
 {
     EnterCriticalSection(&PendingPromptLock);
-    RemoveEntryList(&Prompt->ListEntry);
+    Prompt->Outstanding = FALSE;
+    SetEvent(Prompt->IdleEvent);
     LeaveCriticalSection(&PendingPromptLock);
-    HeapFree(GetProcessHeap(), 0, Prompt);
 }
 
 static
@@ -2177,11 +2228,17 @@ RAiActivateElevatedClass(
         PCWSTR Icon = (Class.IconReference[0] && IconReferenceIsAdminSafe(Class.IconReference)) ? Class.IconReference
                                                                                                : NULL;
 
-        Prompt = BeginPrompt(&LogonId);
-        if (Prompt == NULL)
+        for (;;)
         {
-            hr = HRESULT_FROM_WIN32(ERROR_BUSY);
-            goto done;
+            Prompt = BeginPrompt(&LogonId);
+            if (Prompt != NULL)
+                break;
+            dwError = WaitPromptEnd(&LogonId, CONSENT_TIMEOUT_MS + 30000);
+            if (dwError != ERROR_SUCCESS)
+            {
+                hr = HRESULT_FROM_WIN32(dwError);
+                goto done;
+            }
         }
         ConsentDesktop = Desktop;
         /* policies 1 and 2 use the secure desktop whatever PromptOnSecureDesktop says */

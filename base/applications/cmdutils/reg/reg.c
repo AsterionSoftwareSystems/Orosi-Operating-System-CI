@@ -292,6 +292,7 @@ enum operations {
     REG_LOAD,
     REG_UNLOAD,
     REG_COMPARE,
+    REG_FLAGS,
     REG_INVALID
 };
 
@@ -312,6 +313,7 @@ static enum operations get_operation(const WCHAR *str, int *op_help)
         { L"load",    REG_LOAD,    STRING_LOAD_USAGE },
         { L"unload",  REG_UNLOAD,  STRING_UNLOAD_USAGE },
         { L"compare", REG_COMPARE, STRING_COMPARE_USAGE },
+        { L"flags",   REG_FLAGS,   STRING_FLAGS_USAGE },
         { NULL,    -1,          0 }
     };
 
@@ -362,7 +364,9 @@ int __cdecl wmain(int argc, WCHAR *argvW[])
         if (argc > 3) goto invalid;
 
         output_message(op_help);
-        output_message(STRING_REG_VIEW_USAGE);
+        /* The REG FLAGS usage text describes its views itself */
+        if (op != REG_FLAGS)
+            output_message(STRING_REG_VIEW_USAGE);
         return 0;
     }
 
@@ -395,6 +399,9 @@ int __cdecl wmain(int argc, WCHAR *argvW[])
 
     if (op == REG_COMPARE)
         return reg_compare(argc, argvW);
+
+    if (op == REG_FLAGS)
+        return reg_flags(argc, argvW);
 
     return reg_query(argc, argvW);
 

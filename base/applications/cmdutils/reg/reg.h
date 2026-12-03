@@ -50,6 +50,9 @@ int reg_add(int argc, WCHAR *argvW[]);
 /* copy.c */
 int reg_copy(int argc, WCHAR *argvW[]);
 
+/* flags.c */
+int reg_flags(int argc, WCHAR *argvW[]);
+
 /* delete.c */
 int reg_delete(int argc, WCHAR *argvW[]);
 

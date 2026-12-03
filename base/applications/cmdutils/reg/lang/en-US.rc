@@ -6,9 +6,34 @@ STRINGTABLE
   REG [operation] [parameters]\n\n\
 Supported operations:\n\
   ADD | COPY | DELETE | EXPORT | IMPORT | QUERY |\n\
-  SAVE | RESTORE | LOAD | UNLOAD | COMPARE\n\n\
+  SAVE | RESTORE | LOAD | UNLOAD | COMPARE | FLAGS\n\n\
 For help on a specific operation, type:\n\
   REG [operation] /?\n\n"
+
+    STRING_FLAGS_USAGE, "\n\
+REG FLAGS KeyName [QUERY |\n\
+                   SET [DONT_VIRTUALIZE] [DONT_SILENT_FAIL] [RECURSE_FLAG]]\n\
+                  [/reg:32 | /reg:64]\n\
+\n\
+  Keyname    ""HKLM\\Software""[\\SubKey] (Restricted to these keys on\n\
+        local machine only).\n\
+    SubKey   The full name of a registry key under HKLM\\Software.\n\
+  DONT_VIRTUALIZE DONT_SILENT_FAIL RECURSE_FLAG\n\
+    Used with SET; flags specified on the command line will be set,\n\
+        while those not specified will be cleared.\n\
+\n\
+  /reg:32  Specifies the key should be accessed using the 32-bit registry view.\n\
+\n\
+  /reg:64  Specifies the key should be accessed using the 64-bit registry view.\n\
+\n\
+Examples:\n\
+\n\
+  REG FLAGS HKLM\\Software\\MyCo\\MyApp QUERY\n\
+    Displays the current flags of the key MyApp.\n\
+\n\
+  REG FLAGS HKLM\\Software\\MyCo\\MyApp SET DONT_VIRTUALIZE /s\n\
+    Sets the DONT_VIRTUALIZE flag (and clears DONT_SILENT_FAIL and\n\
+    RECURSE_FLAG) on MyApp and all its subkeys\n\n"
 
     STRING_ADD_USAGE, "REG ADD <key> [/v value_name | /ve] [/t type] [/s separator] [/d data] [/f]\n\n\
   Adds a key to the registry or adds a new value to a given registry key.\n\n\

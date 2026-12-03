@@ -2620,6 +2620,54 @@ NtSetInformationProcess(
     /* Check what kind of information class this is */
     switch (ProcessInformationClass)
     {
+        case ProcessTokenVirtualizationEnabled:
+        {
+            ULONG Value;
+            PTOKEN Token;
+
+            /* Check buffer length */
+            if (ProcessInformationLength != sizeof(ULONG))
+            {
+                Status = STATUS_INFO_LENGTH_MISMATCH;
+                break;
+            }
+
+            /* Use SEH for capture */
+            _SEH2_TRY
+            {
+                Value = *(PULONG)ProcessInformation;
+            }
+            _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+            {
+                Status = _SEH2_GetExceptionCode();
+                _SEH2_YIELD(break);
+            }
+            _SEH2_END;
+
+            /* The creator of a process holds a full-access process handle but may
+             * have no access to the child's token - a standard user's token DACL
+             * admits only its own logon - so the virtualization switch is set
+             * through the process, as on Windows. Enabling still requires a token
+             * the LSA allowed to virtualize; clearing never does. */
+            Token = PsReferencePrimaryToken(Process);
+            SepAcquireTokenLockExclusive(Token);
+            if (Value && !(Token->TokenFlags & TOKEN_VIRTUALIZE_ALLOWED))
+            {
+                Status = STATUS_ACCESS_DENIED;
+            }
+            else
+            {
+                if (Value)
+                    Token->TokenFlags |= TOKEN_VIRTUALIZE_ENABLED;
+                else
+                    Token->TokenFlags &= ~TOKEN_VIRTUALIZE_ENABLED;
+                ExAllocateLocallyUniqueId(&Token->ModifiedId);
+            }
+            SepReleaseTokenLock(Token);
+            PsDereferencePrimaryToken(Token);
+            break;
+        }
+
         case ProcessWx86Information:
 
             /* Check buffer length */

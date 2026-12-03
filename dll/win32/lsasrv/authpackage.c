@@ -2846,19 +2846,24 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         goto done;
     }
 
-    /* The origin is the caller's logon session; the filtered half inherits it */
+    /* The origin is the caller's effective logon session (its thread token when it
+       impersonates, as on Windows); the filtered half inherits it */
     {
         HANDLE ClientToken;
         TOKEN_STATISTICS ClientStats;
+        SECPKG_CLIENT_INFO Caller;
         ULONG StatsLength;
 
+        RtlZeroMemory(&Caller, sizeof(Caller));
         if (NT_SUCCESS(NtOpenProcessToken(LogonContext->ClientProcessHandle, TOKEN_QUERY, &ClientToken)))
         {
             if (NT_SUCCESS(NtQueryInformationToken(ClientToken, TokenStatistics, &ClientStats,
                                                    sizeof(ClientStats), &StatsLength)))
-                OriginLogonId = ClientStats.AuthenticationId;
+                Caller.LogonId = ClientStats.AuthenticationId;
             NtClose(ClientToken);
         }
+        LsapQueryCaller(&RequestMsg->h, &Caller);
+        OriginLogonId = Caller.LogonId;
         LsapSetTokenOrigin(TokenHandle, &OriginLogonId);
     }
 

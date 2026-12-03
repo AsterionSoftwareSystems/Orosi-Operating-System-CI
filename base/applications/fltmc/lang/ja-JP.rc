@@ -29,3 +29,14 @@ BEGIN
     IDS_ERROR_UNLOAD    "フィルターを解放するのに失敗した (0x%X)\n"
     IDS_ERROR_VOLUMES   "ボリュームを列挙するのに失敗した (0x%X)\n"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_USAGE_INSTANCES "Lists the instances of a filter or of a volume\n fltmc.exe instances [-f filter | -v volume]\n\n"
+    IDS_USAGE_ATTACH    "Attaches a filter instance to a volume\n fltmc.exe attach filter volume [-i instance] [-a altitude]\n\n"
+    IDS_USAGE_DETACH    "Detaches a filter instance from a volume\n fltmc.exe detach filter volume [instance]\n\n"
+    IDS_DISPLAY_INSTANCES "Filter                Volume Name                              Altitude        Instance Name       Frame   SprtFtrs\n"
+    IDS_ERROR_INSTANCES "Failed to list the instances (0x%X)\n"
+    IDS_ERROR_ATTACH    "Failed to attach the filter (0x%X)\n"
+    IDS_ERROR_DETACH    "Failed to detach the filter (0x%X)\n"
+END

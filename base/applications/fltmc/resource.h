@@ -15,3 +15,13 @@
 #define IDS_ERROR_LOAD              22
 #define IDS_ERROR_UNLOAD            23
 #define IDS_ERROR_VOLUMES           24
+
+#define IDS_USAGE_INSTANCES         5
+#define IDS_USAGE_ATTACH            6
+#define IDS_USAGE_DETACH            7
+
+#define IDS_DISPLAY_INSTANCES       13
+
+#define IDS_ERROR_INSTANCES         25
+#define IDS_ERROR_ATTACH            26
+#define IDS_ERROR_DETACH            27

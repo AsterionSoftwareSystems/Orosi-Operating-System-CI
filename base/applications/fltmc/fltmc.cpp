@@ -85,10 +85,12 @@ EnableLoadPrivilege()
 }
 
 static void
-Text(_In_ PVOID Base, _In_ USHORT Offset, _In_ USHORT Length, _Out_writes_(Count) PWSTR Out, _In_ ULONG Count)
+Text(_In_ PVOID Base, _In_ ULONG Total, _In_ USHORT Offset, _In_ USHORT Length, _Out_writes_(Count) PWSTR Out, _In_ ULONG Count)
 {
     ULONG Chars = Length / sizeof(WCHAR);
 
+    if ((ULONG)Offset + Length > Total)
+        Chars = 0;
     if (Chars >= Count)
         Chars = Count - 1;
     CopyMemory(Out, (PUCHAR)Base + Offset, Chars * sizeof(WCHAR));
@@ -177,6 +179,7 @@ GrowRows(ROW *Rows, ULONG *Capacity, ULONG Count)
 
     *Capacity = *Capacity ? *Capacity * 2 : 32;
     return (ROW *)HeapReAlloc(GetProcessHeap(), 0, Rows, *Capacity * sizeof(ROW));
+
 }
 
 static HRESULT
@@ -192,6 +195,8 @@ CollectFilters(_Out_ ROW **Out, _Out_ ULONG *Count)
     *Count = 0;
 
     Rows = (ROW *)HeapAlloc(GetProcessHeap(), 0, 32 * sizeof(ROW));
+    if (Rows == NULL)
+        return E_OUTOFMEMORY;
     Capacity = 32;
 
     hr = FilterFindFirst(FilterAggregateStandardInformation, Buffer, sizeof(Buffer), &Bytes, &Find);
@@ -201,19 +206,21 @@ CollectFilters(_Out_ ROW **Out, _Out_ ULONG *Count)
         ROW *Row;
 
         Rows = GrowRows(Rows, &Capacity, *Count);
+        if (Rows == NULL)
+            return E_OUTOFMEMORY;
         Row = &Rows[(*Count)++];
         ZeroMemory(Row, sizeof(*Row));
         if (Info->Flags & FLTFL_ASI_IS_MINIFILTER)
         {
-            Text(Info, Info->Type.MiniFilter.FilterNameBufferOffset, Info->Type.MiniFilter.FilterNameLength, Row->Filter, _countof(Row->Filter));
-            Text(Info, Info->Type.MiniFilter.FilterAltitudeBufferOffset, Info->Type.MiniFilter.FilterAltitudeLength, Row->Altitude, _countof(Row->Altitude));
+            Text(Info, Bytes, Info->Type.MiniFilter.FilterNameBufferOffset, Info->Type.MiniFilter.FilterNameLength, Row->Filter, _countof(Row->Filter));
+            Text(Info, Bytes, Info->Type.MiniFilter.FilterAltitudeBufferOffset, Info->Type.MiniFilter.FilterAltitudeLength, Row->Altitude, _countof(Row->Altitude));
             Row->Instances = Info->Type.MiniFilter.NumberOfInstances;
             Row->Frame = Info->Type.MiniFilter.FrameID;
         }
         else
         {
-            Text(Info, Info->Type.LegacyFilter.FilterNameBufferOffset, Info->Type.LegacyFilter.FilterNameLength, Row->Filter, _countof(Row->Filter));
-            Text(Info, Info->Type.LegacyFilter.FilterAltitudeBufferOffset, Info->Type.LegacyFilter.FilterAltitudeLength, Row->Altitude, _countof(Row->Altitude));
+            Text(Info, Bytes, Info->Type.LegacyFilter.FilterNameBufferOffset, Info->Type.LegacyFilter.FilterNameLength, Row->Filter, _countof(Row->Filter));
+            Text(Info, Bytes, Info->Type.LegacyFilter.FilterAltitudeBufferOffset, Info->Type.LegacyFilter.FilterAltitudeLength, Row->Altitude, _countof(Row->Altitude));
         }
         hr = FilterFindNext(Find, FilterAggregateStandardInformation, Buffer, sizeof(Buffer), &Bytes);
     }
@@ -291,13 +298,15 @@ CollectInstances(_In_opt_ LPCWSTR FilterName, _In_opt_ LPCWSTR VolumeName, _Inou
             ROW *Row;
 
             *Rows = GrowRows(*Rows, Capacity, *Count);
+            if (*Rows == NULL)
+                return E_OUTOFMEMORY;
             Row = &(*Rows)[(*Count)++];
             ZeroMemory(Row, sizeof(*Row));
-            Text(Info, Info->Type.MiniFilter.FilterNameBufferOffset, Info->Type.MiniFilter.FilterNameLength, Row->Filter, _countof(Row->Filter));
-            Text(Info, Info->Type.MiniFilter.VolumeNameBufferOffset, Info->Type.MiniFilter.VolumeNameLength, Nt, _countof(Nt));
+            Text(Info, Bytes, Info->Type.MiniFilter.FilterNameBufferOffset, Info->Type.MiniFilter.FilterNameLength, Row->Filter, _countof(Row->Filter));
+            Text(Info, Bytes, Info->Type.MiniFilter.VolumeNameBufferOffset, Info->Type.MiniFilter.VolumeNameLength, Nt, _countof(Nt));
             VolumeDisplayName(Nt, Row->Volume, _countof(Row->Volume));
-            Text(Info, Info->Type.MiniFilter.AltitudeBufferOffset, Info->Type.MiniFilter.AltitudeLength, Row->Altitude, _countof(Row->Altitude));
-            Text(Info, Info->Type.MiniFilter.InstanceNameBufferOffset, Info->Type.MiniFilter.InstanceNameLength, Row->Instance, _countof(Row->Instance));
+            Text(Info, Bytes, Info->Type.MiniFilter.AltitudeBufferOffset, Info->Type.MiniFilter.AltitudeLength, Row->Altitude, _countof(Row->Altitude));
+            Text(Info, Bytes, Info->Type.MiniFilter.InstanceNameBufferOffset, Info->Type.MiniFilter.InstanceNameLength, Row->Instance, _countof(Row->Instance));
             Row->Frame = Info->Type.MiniFilter.FrameID;
             Row->Features = Info->Type.MiniFilter.SupportedFeatures;
         }
@@ -325,6 +334,9 @@ ListInstances(_In_opt_ LPCWSTR FilterName, _In_opt_ LPCWSTR VolumeName)
     ROW *Rows = (ROW *)HeapAlloc(GetProcessHeap(), 0, 32 * sizeof(ROW));
     ULONG Capacity = 32, Count = 0, i;
     HRESULT hr = S_OK;
+
+    if (Rows == NULL)
+        return Fail(IDS_ERR_INSTANCES, E_OUTOFMEMORY);
 
     if (VolumeName != NULL)
     {
@@ -428,7 +440,7 @@ ListVolumes()
         WCHAR Volume[128], Dos[16];
         PCWSTR FileSystem;
 
-        Text(Info, FIELD_OFFSET(FILTER_VOLUME_STANDARD_INFORMATION, FilterVolumeName), Info->FilterVolumeNameLength, Volume, _countof(Volume));
+        Text(Info, Bytes, FIELD_OFFSET(FILTER_VOLUME_STANDARD_INFORMATION, FilterVolumeName), Info->FilterVolumeNameLength, Volume, _countof(Volume));
         if (FAILED(FilterGetDosName(Volume, Dos, _countof(Dos))))
             Dos[0] = UNICODE_NULL;
 

@@ -168,6 +168,10 @@ START_TEST(RegVirtualization)
         Length = sizeof(Value);
         Error = RegQueryValueExW(Key, VIRT_VALUE, NULL, NULL, (PBYTE)&Value, &Length);
         ok(Error == ERROR_SUCCESS && Value == Data, "Overlay read: %ld, 0x%lx\n", Error, Value);
+        /* A value delete works on the store only: a machine-only value is not found there */
+        Error = RegDeleteValueW(Key, L"LntVirtualizationNeverSet");
+        ok(Error == ERROR_FILE_NOT_FOUND, "Virtualized delete of a value the store lacks: %ld\n", Error);
+
         /* A delete the handle was refused is not virtualized in this cycle */
         ok(RegDeleteKeyW(Key, L"") != ERROR_SUCCESS, "The machine key could be deleted\n");
 

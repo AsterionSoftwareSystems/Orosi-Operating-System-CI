@@ -397,7 +397,14 @@ CmpReferenceKeyForWrite(
 
     Status = CmpReferenceStoreOfKeyBody(Body, Access, Create, PreviousMode, KeyBody);
     ObDereferenceObject(Body);
-    return NT_SUCCESS(Status) ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
+    if (NT_SUCCESS(Status))
+        return STATUS_SUCCESS;
+
+    /* A store-only operation (value delete) finds nothing when the caller has no store key yet:
+       not found, as Win11 answers for a value the store does not hold (measured, err 2) */
+    if (!Create && Status == STATUS_OBJECT_NAME_NOT_FOUND)
+        return STATUS_OBJECT_NAME_NOT_FOUND;
+    return STATUS_ACCESS_DENIED;
 }
 
 /* Whether a store key already holds a subkey or value of that name, so the machine one is shadowed */

@@ -234,3 +234,29 @@ BEGIN
     IDS_TRAYWND_UNDO_TILE "&Undo Tile"
     IDS_TRAYDESKBTN_TOOLTIP "Show Desktop/Windows"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SM2_SHUTDOWN "Apagar"
+    IDS_SM2_RESTART "Reiniciar"
+    IDS_SM2_LOGOFF "Cerrar sesión"
+    IDS_SM2_LOCK "Bloquear"
+    IDS_SM2_SLEEP "Suspender"
+    IDS_SM2_HIBERNATE "Hibernar"
+    IDS_SM2_ERROR "No se pudo completar la operación (error %lu)."
+    IDS_SM2_DOCUMENTS "Documentos"
+    IDS_SM2_PICTURES "Imágenes"
+    IDS_SM2_MUSIC "Música"
+    IDS_SM2_GAMES "Juegos"
+    IDS_SM2_COMPUTER "Equipo"
+    IDS_SM2_SETTINGS "Configuración"
+    IDS_SM2_DEVICES "Dispositivos"
+    IDS_SM2_ASSIST "Asistencia de red"
+    IDS_SM2_ALLPROGRAMS "Todos los programas"
+    IDS_SM2_BACK "Atrás"
+    IDS_SM2_NOMATCH "Ningún elemento coincide con la búsqueda."
+    IDS_SM2_RENAME "Cambiar nombre"
+    IDS_SM2_RENAME_FAILED "No se pudo cambiar el nombre del elemento."
+    IDS_SM2_REMOVE "Quitar de esta lista"
+    IDS_SM2_SEARCH "Buscar programas y archivos"
+END

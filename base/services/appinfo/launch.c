@@ -332,6 +332,27 @@ ReadPolicyDword(
     return Value;
 }
 
+/* Whether UAC was on when this boot started (smss records EnableLUABoot); without the record,
+ * the live policy. Only a REG_DWORD 0 is off, as for the LSA. */
+static
+BOOL
+UacOnThisBoot(VOID)
+{
+    HKEY hKey;
+    DWORD Value, Size = sizeof(Value), Type;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager", 0,
+                      KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        LONG Status = RegQueryValueExW(hKey, L"EnableLUABoot", NULL, &Type, (LPBYTE)&Value, &Size);
+
+        RegCloseKey(hKey);
+        if (Status == ERROR_SUCCESS && Type == REG_DWORD && Size == sizeof(Value))
+            return Value != 0;
+    }
+    return ReadPolicyDword(L"EnableLUA", 1) != 0;
+}
+
 /* ConsentPromptBehaviorAdmin as Windows reads it: 0 elevates without asking, 1 and 3 ask for
  * credentials, 2, 4 and 5 ask for consent; 1 and 2 always use the secure desktop. An unknown
  * value asks for consent. */
@@ -1685,6 +1706,12 @@ RAiLaunchAdminProcess(
         GetTokenInformation(hCallerToken, TokenLinkedToken, &Linked, sizeof(Linked), &Length) &&
         Linked.LinkedToken != NULL)
     {
+        /* With UAC off at boot the LSA split no logon, so the pair was built by its caller: refused */
+        if (!UacOnThisBoot())
+        {
+            dwError = ERROR_ACCESS_DENIED;
+            goto done;
+        }
         ProcessToken = Linked.LinkedToken;
         Policy = AppInfoAdminPrompt(&ForceSecureDesktop);
 

@@ -1,9 +1,30 @@
+Source: Orosi Forma (Orosi original, Leeway Open Software)
+Manifest: 10_graficos_pendientes/shellframe/propuestas_orosi/manifest.json
+          sha256 6fee5cb4cb41d25e2e5b11f3db4ad29490101a5c235397ed94624997e86aa677
+Licence: Forma (see Forma.txt beside this file)
+
+2026-12-03: the 131 SVGs in this directory now hold the Orosi native redraw
+(24-unit grid, 1.8 stroke, round caps and joins), drawn without the Fluent
+paths; the ic_fluent_* names are kept for compatibility only. The listing and
+LICENSE below describe the historical source. Because icons.cpp fills path
+data only, each Orosi drawing is stored as its filled outline (strokes
+expanded, shapes converted to paths, one M/L/C/Z path, nonzero fill). The
+fill colour in the file is a placeholder; the shell paints each glyph in the
+colour of the current theme, so one set serves light and dark.
+
+WHAT THIS REPLACED, kept as the record of it. Until 2026-12-03 this directory held the
+Microsoft Fluent UI System Icons, listed below. LICENSE beside this file is their MIT
+licence and covers that superseded set, not the art now in this directory. The entries
+below name the upstream files the superseded icons came from, and the names that the
+current icons keep for compatibility.
+
 Source: Microsoft Fluent UI System Icons
 Repository: https://github.com/microsoft/fluentui-system-icons
 Revision: 4d685f77b2cb8f3f412a74ec8d920c8c91149528
 License: MIT (see LICENSE)
 
 Files used, copied unmodified and drawn from their path data at run time:
+
 - assets/Accessibility/SVG/ic_fluent_accessibility_20_regular.svg
 - assets/Add/SVG/ic_fluent_add_16_regular.svg
 - assets/Add Circle/SVG/ic_fluent_add_circle_20_regular.svg
@@ -135,12 +156,3 @@ Files used, copied unmodified and drawn from their path data at run time:
 - assets/Window Multiple/SVG/ic_fluent_window_multiple_20_regular.svg
 - assets/Wrench/SVG/ic_fluent_wrench_20_regular.svg
 - assets/Zoom In/SVG/ic_fluent_zoom_in_20_regular.svg
-
-2026-12-03: the 131 SVGs listed above now hold the Orosi native redraw
-(24-unit grid, 1.8 stroke, round caps and joins), drawn without the Fluent
-paths; the ic_fluent_* names are kept for compatibility only. The listing and
-LICENSE above describe the historical source. Because icons.cpp fills path
-data only, each Orosi drawing is stored as its filled outline (strokes
-expanded, shapes converted to paths, one M/L/C/Z path, nonzero fill). The
-fill colour in the file is a placeholder; the shell paints each glyph in the
-colour of the current theme, so one set serves light and dark.

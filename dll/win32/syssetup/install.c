@@ -27,6 +27,7 @@
 #include <ndk/exfuncs.h>
 #include <ntsecapi.h>
 #include <ntsam.h>
+#include <sddl.h>
 #include <strsafe.h>
 #define WIDL_using_Windows_System_Profile
 #include <windows.system.profile.h>
@@ -1799,6 +1800,47 @@ error:
 
 
 
+/* COMPONENTDIR of boot/bootdata/filesecurity.txt: what setup creates under Program Files gets it */
+#define PROGRAM_FILES_OWNER L"O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464" \
+                            L"G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+#define PROGRAM_FILES_DACL L"D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)" \
+    L"(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)" \
+    L"(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)" \
+    L"(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)" \
+    L"(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)"
+
+static
+BOOL
+CreateProgramFilesDirectory(
+    _In_ PCWSTR Path)
+{
+    static const PCWSTR Descriptors[] = { PROGRAM_FILES_OWNER PROGRAM_FILES_DACL, PROGRAM_FILES_DACL };
+    SECURITY_ATTRIBUTES Attributes = { sizeof(Attributes), NULL, FALSE };
+    DWORD Error = ERROR_SUCCESS;
+    ULONG Index;
+    BOOL Ok = FALSE;
+
+    /* The TrustedInstaller owner needs SeRestorePrivilege; without it the protected DACL alone */
+    pSetupEnablePrivilege(SE_RESTORE_NAME, TRUE);
+    for (Index = 0; Index < ARRAYSIZE(Descriptors) && !Ok; Index++)
+    {
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Descriptors[Index], SDDL_REVISION_1,
+                                                                  &Attributes.lpSecurityDescriptor, NULL))
+        {
+            Error = GetLastError();
+            continue;
+        }
+        Ok = CreateDirectoryW(Path, &Attributes);
+        Error = Ok ? ERROR_SUCCESS : GetLastError();
+        LocalFree(Attributes.lpSecurityDescriptor);
+        if (Error == ERROR_ALREADY_EXISTS)
+            break;
+    }
+    pSetupEnablePrivilege(SE_RESTORE_NAME, FALSE);
+    SetLastError(Error);
+    return Ok;
+}
+
 BOOL
 InitializeProgramFilesDir(VOID)
 {
@@ -1891,9 +1933,7 @@ InitializeProgramFilesDir(VOID)
 
     RegCloseKey(hKey);
 
-    /* Create directory */
-    // FIXME: Security!
-    if (!CreateDirectoryW(szProgramFilesDirPath, NULL))
+    if (!CreateProgramFilesDirectory(szProgramFilesDirPath))
     {
         if (GetLastError() != ERROR_ALREADY_EXISTS &&
             GetFileAttributesW(szProgramFilesDirPath) == INVALID_FILE_ATTRIBUTES)
@@ -1903,9 +1943,7 @@ InitializeProgramFilesDir(VOID)
         }
     }
 
-    /* Create directory */
-    // FIXME: Security!
-    if (!CreateDirectoryW(szCommonFilesDirPath, NULL))
+    if (!CreateProgramFilesDirectory(szCommonFilesDirPath))
     {
         if (GetLastError() != ERROR_ALREADY_EXISTS)
         {
@@ -2046,13 +2084,13 @@ InitializeProgramFilesDir(VOID)
 
     RegCloseKey(hKey);
 
-    if (!CreateDirectoryW(szProgramFilesDirPath, NULL) &&
+    if (!CreateProgramFilesDirectory(szProgramFilesDirPath) &&
         GetLastError() != ERROR_ALREADY_EXISTS)
     {
         DPRINT1("Warning: %lu\n", GetLastError());
     }
 
-    if (!CreateDirectoryW(szCommonFilesDirPath, NULL) &&
+    if (!CreateProgramFilesDirectory(szCommonFilesDirPath) &&
         GetLastError() != ERROR_ALREADY_EXISTS)
     {
         DPRINT1("Warning: %lu\n", GetLastError());

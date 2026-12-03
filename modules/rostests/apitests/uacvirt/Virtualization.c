@@ -459,6 +459,93 @@ static BOOL MakeJunction(PCWSTR Link, PCWSTR Target)
     return Ok;
 }
 
+/* modify an existing protected file: the edit lands in a store copy, the real file never changes */
+static void RunModifyRows(VUSER *U1, VUSER *U2)
+{
+    WCHAR Store[MAX_PATH], Link[MAX_PATH];
+    char Out[1024], Buf[256];
+    HANDLE Hold;
+    int Code;
+
+    CreateDirectoryW(PROBE_REAL_DIR, NULL);
+
+    WriteReal(PROBE_REAL_DIR L"\\m1.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m1.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtT\\m1.txt\" edit", Out, sizeof(Out));
+    ok(Code == 0, "modify existing: the edit of a protected file fails: %s\n", Out);
+    ok(ReadAll(Store, Buf, sizeof(Buf)) && !strcmp(Buf, "origedit"), "modify existing: store copy %ls holds '%s', expected 'origedit'\n", Store, Buf);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\m1.txt", "orig", "modify existing");
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\m1.txt\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, ": origedit"), "modify existing: read back through the real path: %s\n", Out);
+    Code = RunProbe(U2, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\m1.txt\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, ": orig") && !Has(Out, "edit"), "modify existing: another user must read the original: %s\n", Out);
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\m1.txt\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, ": orig") && !Has(Out, "edit"), "modify existing: a process that is not virtualized must read the original: %s\n", Out);
+
+    /* a file held open without read sharing: the real error comes back and no partial copy stays */
+    WriteReal(PROBE_REAL_DIR L"\\m2.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m2.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Hold = CreateFileW(PROBE_REAL_DIR L"\\m2.txt", GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtT\\m2.txt\" edit", Out, sizeof(Out));
+    ok(Code != 0, "modify existing: an edit of a file held without sharing must fail: %s\n", Out);
+    ok(!Exists(Store), "modify existing: a partial store copy was left behind: %ls\n", Store);
+    if (Hold != INVALID_HANDLE_VALUE)
+        CloseHandle(Hold);
+
+    /* a junction planted at the store parent towards System32 must not carry the copy */
+    CreateDirectoryW(L"C:\\Program Files\\VirtCJ", NULL);
+    WriteReal(L"C:\\Program Files\\VirtCJ\\m3.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtCJ", Link, _countof(Link));
+    EnsureDirs(Link);
+    RemoveDirectoryW(Link);
+    if (MakeJunction(Link, L"\\??\\C:\\Windows\\System32"))
+    {
+        DeleteFileW(L"C:\\Windows\\System32\\m3.txt");
+        Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtCJ\\m3.txt\" edit", Out, sizeof(Out));
+        ok(Code != 0 && Has(Out, "win32=5"), "modify existing: an edit through a junction at the store parent must be denied: %s\n", Out);
+        ok(!Exists(L"C:\\Windows\\System32\\m3.txt") && !Exists(L"C:\\Windows\\SysWOW64\\m3.txt"),
+           "modify existing: a copy appeared at the junction target\n");
+        CheckRealUnchanged(L"C:\\Program Files\\VirtCJ\\m3.txt", "orig", "modify existing");
+        DeleteFileW(L"C:\\Windows\\System32\\m3.txt");
+        RemoveDirectoryW(Link);
+    }
+    else
+        ok(0, "modify existing: cannot plant a junction at the store parent: %lu\n", GetLastError());
+    DeleteFileW(L"C:\\Program Files\\VirtCJ\\m3.txt");
+    RemoveDirectoryW(L"C:\\Program Files\\VirtCJ");
+
+    /* delete and rename of a protected file are denied for real and leave nothing in the store */
+    WriteReal(PROBE_REAL_DIR L"\\m4.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m4.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fd \"C:\\Program Files\\VirtT\\m4.txt\"", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "modify existing: delete of a protected file must be denied: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fmv \"C:\\Program Files\\VirtT\\m4.txt\" \"C:\\Program Files\\VirtT\\m4b.txt\"", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "modify existing: rename of a protected file must be denied: %s\n", Out);
+    ok(!Exists(Store), "modify existing: delete or rename left a store entry\n");
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\m4.txt", "orig", "modify existing");
+
+    /* control: the same edit with the flag cleared gets the real refusal and nothing in the store */
+    WriteReal(PROBE_REAL_DIR L"\\m5.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m5.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"off fa \"C:\\Program Files\\VirtT\\m5.txt\" edit", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "modify existing: the edit with the flag cleared must be denied: %s\n", Out);
+    ok(!Exists(Store), "modify existing: a store copy appeared with the flag cleared\n");
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\m5.txt", "orig", "modify existing");
+
+    DeleteFileW(Store);
+    DeleteFileW(PROBE_REAL_DIR L"\\m1.txt");
+    DeleteFileW(PROBE_REAL_DIR L"\\m2.txt");
+    DeleteFileW(PROBE_REAL_DIR L"\\m4.txt");
+    DeleteFileW(PROBE_REAL_DIR L"\\m5.txt");
+    StorePath(U1, L"Program Files\\VirtT\\m1.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    RemoveDirectoryW(PROBE_REAL_DIR);
+}
+
 /* a junction planted in the user's own store towards a protected directory must not carry a create */
 static void RunFileHardeningRows(VUSER *U1)
 {
@@ -1140,6 +1227,7 @@ START_TEST(Virtualization)
         RunTokenRows(&U1);
         RunFileRows(&U1, &U2);
         RunFileHardeningRows(&U1);
+        RunModifyRows(&U1, &U2);
         RunRegistryRows(&U1, &U2);
         RunHardeningRows(&U1);
         RunPolicyRows(&U1);

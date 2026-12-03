@@ -621,6 +621,41 @@ static int Usage(void)
     return 1;
 }
 
+/* child <exe> <args...>: start another probe from this folder and wait for it (its output goes to the same pipe) */
+static int RunChild(int argc, char **argv)
+{
+    char Dir[MAX_PATH], Cmd[1024];
+    STARTUPINFOA Si = { sizeof(Si) };
+    PROCESS_INFORMATION Pi;
+    DWORD Code = 1;
+    int i;
+    char *Slash;
+
+    GetModuleFileNameA(NULL, Dir, sizeof(Dir));
+    Slash = strrchr(Dir, 92);
+    if (Slash)
+        *Slash = 0;
+    _snprintf(Cmd, sizeof(Cmd), "\"%s\\%s\"", Dir, argv[2]);
+    Cmd[sizeof(Cmd) - 1] = 0;
+    for (i = 3; i < argc; i++)
+    {
+        strncat(Cmd, " ", sizeof(Cmd) - strlen(Cmd) - 1);
+        strncat(Cmd, argv[i], sizeof(Cmd) - strlen(Cmd) - 1);
+    }
+    fflush(stdout);
+    Si.dwFlags = STARTF_USESTDHANDLES;
+    Si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    Si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    Si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    if (!CreateProcessA(NULL, Cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, Dir, &Si, &Pi))
+        return Fail("child", GetLastError());
+    WaitForSingleObject(Pi.hProcess, 15000);
+    GetExitCodeProcess(Pi.hProcess, &Code);
+    CloseHandle(Pi.hProcess);
+    CloseHandle(Pi.hThread);
+    return Code ? 1 : 0;
+}
+
 static int Dispatch(int argc, char **argv);
 
 /* off <command...>: clear the virtualization flag of this process first, then run the command.
@@ -634,6 +669,8 @@ int main(int argc, char **argv)
             return 1;
         return Dispatch(argc - 1, argv + 1);
     }
+    if (argc > 2 && !strcmp(argv[1], "child"))
+        return RunChild(argc, argv);
     if (argc > 3 && !strcmp(argv[1], "subst"))
     {
         /* subst <dir> <command...>: map C: to <dir> for this logon session while the command runs */

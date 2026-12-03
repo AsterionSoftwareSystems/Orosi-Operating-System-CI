@@ -402,6 +402,13 @@ static void RunTokenRows(VUSER *U1)
         Code = RunProbe(U1, L"uacvirt64.exe", L"on tokset 1", Out, sizeof(Out));
         trace("opt-out: tokset 1 from a 64-bit process, exit %d: %s\n", Code, Out);
     }
+    /* a 64-bit child of a virtualized parent starts with the flag clear */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"child uacvirt64.exe tok", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, "VirtualizationAllowed=1") && Has(Out, "VirtualizationEnabled=0"),
+       "token flags: a 64-bit child of a virtualized parent must read Allowed 1 Enabled 0: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"child uacvirt32m.exe tok", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"),
+       "token flags: a manifested child of a virtualized parent must read Enabled 0: %s\n", Out);
     Code = RunProbe(NULL, L"uacvirt32.exe", L"tokset 1", Out, sizeof(Out));
     ok(Code != 0 && Has(Out, "win32=5"), "opt-out: tokset 1 on a token that is not Allowed (elevated runner) must be denied: %s\n", Out);
 }

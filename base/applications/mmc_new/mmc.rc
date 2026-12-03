@@ -9,6 +9,8 @@
 #define REACTOS_STR_ORIGINAL_FILENAME "mmc.exe"
 #include <reactos/version.rc>
 
+#include <reactos/manifest_exe_highestavailable.rc>
+
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDA_MMC ACCELERATORS

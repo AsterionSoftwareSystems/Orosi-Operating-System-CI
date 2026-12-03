@@ -19,6 +19,7 @@
  */
 
 #include <windef.h>
+#include <winuser.h>
 
 #include "resource.h"
 
@@ -30,5 +31,7 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 #define REACTOS_STR_INTERNAL_NAME     "regedt32"
 #define REACTOS_STR_ORIGINAL_FILENAME "regedt32.exe"
 #include <reactos/version.rc>
+
+#include <reactos/manifest_exe_highestavailable.rc>
 
 IDI_REGEDIT ICON "res/regedt32.ico"

@@ -27,6 +27,10 @@ enum
     SM3_ALLAPPS_W = 77,
     SM3_ALLAPPS_H = 22,
     SM3_RECOMMENDED_Y = 431,
+    SM3_MORE_X = 512,           /* "More >" button on the Recommended header line */
+    SM3_MORE_Y = 426,
+    SM3_MORE_W = 63,
+    SM3_MORE_H = 22,
     SM3_SEPARATOR_Y = 605,
     SM3_BOTTOM_Y = 606,         /* bottom bar, 62 tall, to the border */
     SM3_AVATAR_X = 64,
@@ -61,10 +65,10 @@ enum
 };
 
 enum SM3ANIMPHASE { SM3A_NONE, SM3A_OPEN, SM3A_CLOSE };
-enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_POWER, SM3H_USER, SM3H_PIN0 = 100 /* + visible pin index */ };
+enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_MORE, SM3H_POWER, SM3H_USER, SM3H_PIN0 = 100 /* + visible pin index */ };
 
 /* Keyboard focus zones, in Tab order */
-enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_USER, SM3F_POWER };
+enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER, SM3F_POWER };
 
 /* One pinned program: its shortcut in the Start pinned list and what the cell shows */
 struct SM3PIN
@@ -198,7 +202,8 @@ public:
     int m_iDpi;
     SIZE m_size;
 
-    RECT m_rcSearch, m_rcAllApps, m_rcPower, m_rcUser, m_rcName;
+    RECT m_rcSearch, m_rcAllApps, m_rcMore, m_rcPower, m_rcUser, m_rcName;
+    BOOL m_bClamped;            /* the monitor is too short for the full menu: no Recommended */
     int m_iHot;
     int m_iPressed;
     BOOL m_bTracking;
@@ -225,7 +230,7 @@ public:
     CStartMenu3Wnd() :
         m_Tray(NULL), m_hwndTray(NULL), m_hwndEdit(NULL),
         m_hFontText(NULL), m_hFontHeader(NULL), m_hFontSmall(NULL),
-        m_iDpi(96), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
+        m_iDpi(96), m_bClamped(FALSE), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
         m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
         m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM), m_iPage(0),
@@ -236,6 +241,7 @@ public:
         ZeroMemory(&m_ptFinal, sizeof(m_ptFinal));
         ZeroMemory(&m_rcSearch, sizeof(m_rcSearch));
         ZeroMemory(&m_rcAllApps, sizeof(m_rcAllApps));
+        ZeroMemory(&m_rcMore, sizeof(m_rcMore));
         ZeroMemory(&m_rcPower, sizeof(m_rcPower));
         ZeroMemory(&m_rcUser, sizeof(m_rcUser));
         ZeroMemory(&m_rcName, sizeof(m_rcName));
@@ -317,9 +323,13 @@ public:
     }
 
     /* Rounded corners: a layered window with LWA_ALPHA has no per pixel alpha */
+    /* The window may be shorter than the design when the monitor is: the bottom
+       bar and everything in it keep their distance from the bottom edge */
+    int FromBottom(int yDesign) const { return m_size.cy - Sc(SM3_HEIGHT - yDesign); }
+
     VOID ApplyRegion()
     {
-        int w = MenuW(), h = MenuH();
+        int w = m_size.cx, h = m_size.cy;
         HRGN hrgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, Sc(SM3_RADIUS) * 2, Sc(SM3_RADIUS) * 2);
         if (hrgn)
             SetWindowRgn(hrgn, IsWindowVisible());
@@ -331,12 +341,14 @@ public:
                 Sc(SM3_SEARCH_X + SM3_SEARCH_W), Sc(SM3_SEARCH_Y + SM3_SEARCH_H));
         SetRect(&m_rcAllApps, Sc(SM3_ALLAPPS_X), Sc(SM3_ALLAPPS_Y),
                 Sc(SM3_ALLAPPS_X + SM3_ALLAPPS_W), Sc(SM3_ALLAPPS_Y + SM3_ALLAPPS_H));
-        SetRect(&m_rcPower, Sc(SM3_POWER_X - SM3_HOT_PAD), Sc(SM3_POWER_Y - SM3_HOT_PAD),
-                Sc(SM3_POWER_X + SM3_POWER_D + SM3_HOT_PAD), Sc(SM3_POWER_Y + SM3_POWER_D + SM3_HOT_PAD));
-        SetRect(&m_rcUser, Sc(SM3_AVATAR_X), Sc(SM3_AVATAR_Y),
-                Sc(SM3_AVATAR_X + SM3_AVATAR_D), Sc(SM3_AVATAR_Y + SM3_AVATAR_D));
-        SetRect(&m_rcName, Sc(SM3_NAME_X), Sc(SM3_AVATAR_Y),
-                Sc(SM3_POWER_X - SM3_HOT_PAD), Sc(SM3_AVATAR_Y + SM3_AVATAR_D));
+        SetRect(&m_rcMore, Sc(SM3_MORE_X), Sc(SM3_MORE_Y),
+                Sc(SM3_MORE_X + SM3_MORE_W), Sc(SM3_MORE_Y + SM3_MORE_H));
+        SetRect(&m_rcPower, Sc(SM3_POWER_X - SM3_HOT_PAD), FromBottom(SM3_POWER_Y - SM3_HOT_PAD),
+                Sc(SM3_POWER_X + SM3_POWER_D + SM3_HOT_PAD), FromBottom(SM3_POWER_Y + SM3_POWER_D + SM3_HOT_PAD));
+        SetRect(&m_rcUser, Sc(SM3_AVATAR_X), FromBottom(SM3_AVATAR_Y),
+                Sc(SM3_AVATAR_X + SM3_AVATAR_D), FromBottom(SM3_AVATAR_Y + SM3_AVATAR_D));
+        SetRect(&m_rcName, Sc(SM3_NAME_X), FromBottom(SM3_AVATAR_Y),
+                Sc(SM3_POWER_X - SM3_HOT_PAD), FromBottom(SM3_AVATAR_Y + SM3_AVATAR_D));
         SetRect(&m_rcGrid, Sc(SM3_GRID_X), Sc(SM3_GRID_Y),
                 Sc(SM3_GRID_X + SM3_GRID_COLS * SM3_CELL_W), Sc(SM3_GRID_Y + SM3_GRID_ROWS * SM3_CELL_H));
 
@@ -365,17 +377,29 @@ public:
         m_uPosition = uPos;
         SM3SelectPalette();
 
-        int w = MenuW(), h = MenuH();
-        m_size.cx = w;
-        m_size.cy = h;
-        ApplyRegion();
-
         MONITORINFO mi;
         mi.cbSize = sizeof(mi);
         POINT ptRef = { prcBtn->left, prcBtn->top };
         GetMonitorInfoW(MonitorFromPoint(ptRef, MONITOR_DEFAULTTONEAREST), &mi);
 
         int gap = Sc(SM3_GAP);
+
+        /* A short monitor clamps the menu between the gap and the taskbar, as the
+           reference does; the Recommended section is then left out */
+        int w = MenuW(), h = MenuH();
+        int hAvail = (uPos == ABE_BOTTOM || uPos == ABE_TOP)
+                         ? (uPos == ABE_BOTTOM ? prcBtn->top - mi.rcMonitor.top : mi.rcMonitor.bottom - prcBtn->bottom) - 2 * gap
+                         : mi.rcMonitor.bottom - mi.rcMonitor.top - 2 * gap;
+        m_bClamped = hAvail < h;
+        if (m_bClamped)
+        {
+            /* Never below the search pill plus the bottom bar */
+            int hMin = Sc(SM3_SEARCH_Y + SM3_SEARCH_H + SM3_HEIGHT - SM3_BOTTOM_Y);
+            h = hAvail > hMin ? hAvail : hMin;
+        }
+        m_size.cx = w;
+        m_size.cy = h;
+        ApplyRegion();
         BOOL bCentered = SM3IsTaskbarCentered();
         int x, y;
         m_dxSlide = 0;
@@ -665,7 +689,7 @@ public:
        reached with Right from the account */
     int NextFocusZone(int iZone, int dir) const
     {
-        static const int Order[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_USER };
+        static const int Order[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER };
         if (iZone == SM3F_POWER)
             iZone = SM3F_USER;
         const int cZones = (int)_countof(Order);
@@ -676,8 +700,11 @@ public:
         for (int n = 0; n < cZones; n++)
         {
             i = (i + dir + cZones) % cZones;
-            if (Order[i] != SM3F_PINS || VisibleCount() > 0)
-                return Order[i];
+            if (Order[i] == SM3F_PINS && VisibleCount() == 0)
+                continue;
+            if (Order[i] == SM3F_MORE && m_bClamped)
+                continue;
+            return Order[i];
         }
         return SM3F_SEARCH;
     }
@@ -864,6 +891,10 @@ public:
                 rc = m_rcAllApps;
                 InflateRect(&rc, Sc(4), Sc(4));
                 break;
+            case SM3F_MORE:
+                rc = m_rcMore;
+                InflateRect(&rc, Sc(4), Sc(4));
+                break;
             case SM3F_USER:
                 rc = m_rcUser;
                 rc.right = m_rcName.right;
@@ -899,6 +930,8 @@ public:
         }
         if (PtInRect(&m_rcAllApps, pt))
             return SM3H_ALLAPPS;
+        if (!m_bClamped && PtInRect(&m_rcMore, pt))
+            return SM3H_MORE;
         if (PtInRect(&m_rcPower, pt))
             return SM3H_POWER;
         if (PtInRect(&m_rcUser, pt) || PtInRect(&m_rcName, pt))
@@ -986,27 +1019,27 @@ public:
         DeleteObject(hPen);
     }
 
-    VOID DrawAllAppsButton(HDC hdc)
+    /* The small "text >" buttons on the section header lines (All apps, More) */
+    VOID DrawChevronButton(HDC hdc, const RECT &rcButton, UINT idsText, BOOL bHot)
     {
-        BOOL bHot = (m_iHot == SM3H_ALLAPPS);
         HPEN hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.ButtonBorder);
         HBRUSH hbr = CreateSolidBrush(bHot ? g_SM3Pal.HotFill : g_SM3Pal.ButtonFill);
         HGDIOBJ hPenOld = SelectObject(hdc, hPen);
         HGDIOBJ hbrOld = SelectObject(hdc, hbr);
-        RoundRect(hdc, m_rcAllApps.left, m_rcAllApps.top, m_rcAllApps.right, m_rcAllApps.bottom, Sc(8), Sc(8));
+        RoundRect(hdc, rcButton.left, rcButton.top, rcButton.right, rcButton.bottom, Sc(8), Sc(8));
         SelectObject(hdc, hbrOld);
         SelectObject(hdc, hPenOld);
         DeleteObject(hbr);
         DeleteObject(hPen);
 
-        RECT rc = m_rcAllApps;
+        RECT rc = rcButton;
         rc.left += Sc(12);
         rc.right -= Sc(20);
-        DrawTextAt(hdc, m_hFontSmall, g_SM3Pal.Text, SM2Str(IDS_SM3_ALLAPPS), &rc, DT_LEFT | DT_VCENTER);
+        DrawTextAt(hdc, m_hFontSmall, g_SM3Pal.Text, SM2Str(idsText), &rc, DT_LEFT | DT_VCENTER);
 
         /* Chevron */
-        int x = m_rcAllApps.right - Sc(14);
-        int cy = (m_rcAllApps.top + m_rcAllApps.bottom) / 2;
+        int x = rcButton.right - Sc(14);
+        int cy = (rcButton.top + rcButton.bottom) / 2;
         hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.Text);
         hPenOld = SelectObject(hdc, hPen);
         MoveToEx(hdc, x, cy - Sc(4), NULL);
@@ -1091,12 +1124,12 @@ public:
         FillRect(hdcMem, &rc, hbr);
         DeleteObject(hbr);
 
-        RECT rcBottom = { 0, Sc(SM3_BOTTOM_Y), rc.right, rc.bottom };
+        RECT rcBottom = { 0, FromBottom(SM3_BOTTOM_Y), rc.right, rc.bottom };
         hbr = CreateSolidBrush(g_SM3Pal.BottomBg);
         FillRect(hdcMem, &rcBottom, hbr);
         DeleteObject(hbr);
 
-        RECT rcSep = { 1, Sc(SM3_SEPARATOR_Y), rc.right - 1, Sc(SM3_SEPARATOR_Y) + 1 };
+        RECT rcSep = { 1, FromBottom(SM3_SEPARATOR_Y), rc.right - 1, FromBottom(SM3_SEPARATOR_Y) + 1 };
         hbr = CreateSolidBrush(g_SM3Pal.Sep);
         FillRect(hdcMem, &rcSep, hbr);
         DeleteObject(hbr);
@@ -1106,11 +1139,18 @@ public:
         RECT rcText;
         SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_PINNED_Y) - Sc(4), m_rcAllApps.left, Sc(SM3_PINNED_Y) + Sc(18));
         DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_PINNED), &rcText, DT_LEFT | DT_TOP);
-        SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) - Sc(4), rc.right - Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) + Sc(18));
-        DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_RECOMMENDED), &rcText, DT_LEFT | DT_TOP);
+
+        /* Recommended: on the reference the section stays empty, header and More
+           button only, and it is left out when the monitor clamps the menu */
+        if (!m_bClamped)
+        {
+            SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) - Sc(4), m_rcMore.left, Sc(SM3_RECOMMENDED_Y) + Sc(18));
+            DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_RECOMMENDED), &rcText, DT_LEFT | DT_TOP);
+            DrawChevronButton(hdcMem, m_rcMore, IDS_SM3_MORE, m_iHot == SM3H_MORE);
+        }
 
         DrawPins(hdcMem);
-        DrawAllAppsButton(hdcMem);
+        DrawChevronButton(hdcMem, m_rcAllApps, IDS_SM3_ALLAPPS, m_iHot == SM3H_ALLAPPS);
         DrawAvatar(hdcMem);
         DrawTextAt(hdcMem, m_hFontText, g_SM3Pal.Text, m_szUser, &m_rcName, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         DrawPowerButton(hdcMem);
@@ -1194,6 +1234,8 @@ public:
         m_iDpi = (int)ShellGetDpiForWindow(m_hWnd);
         if (m_iDpi <= 0)
             m_iDpi = 96;
+        m_size.cx = MenuW();
+        m_size.cy = MenuH();
 
         BuildFonts();
         SM3SelectPalette();
@@ -1252,10 +1294,14 @@ public:
         BuildFonts();
         if (m_hwndEdit)
             ::SendMessageW(m_hwndEdit, WM_SETFONT, (WPARAM)m_hFontText, TRUE);
+        /* Full design size until the next Popup clamps it to the monitor again */
+        m_size.cx = MenuW();
+        m_size.cy = MenuH();
+        m_bClamped = FALSE;
         Layout();
         ApplyRegion();
         if (IsWindowVisible())
-            SetWindowPos(NULL, 0, 0, MenuW(), MenuH(), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(NULL, 0, 0, m_size.cx, m_size.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         InvalidateRect(NULL, TRUE);
         return 0;
     }

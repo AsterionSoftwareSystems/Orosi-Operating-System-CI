@@ -263,4 +263,5 @@ BEGIN
     IDS_SM3_PINNED "Anclado"
     IDS_SM3_ALLAPPS "Todas las aplicaciones"
     IDS_SM3_RECOMMENDED "Recomendado"
+    IDS_SM3_MORE "Más"
 END

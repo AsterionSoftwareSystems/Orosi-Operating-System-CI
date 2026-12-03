@@ -516,6 +516,7 @@ ImportRegistryFile(
     HINF hInf;
     UINT ErrorLine;
     WCHAR FileNameBuffer[MAX_PATH];
+    WCHAR ArchSection[64];
 
     /* Load the INF file from the installation media */
     CombinePaths(FileNameBuffer, ARRAYSIZE(FileNameBuffer), 2,
@@ -541,16 +542,21 @@ ImportRegistryFile(
     }
 #endif
 
-    if (!registry_callback(hInf, L"AddReg", FALSE))
+    /* The section the caller names (txtsetup.sif HiveInfs lines), then its architecture variant */
+    if (!Section || !*Section)
+        Section = L"AddReg";
+    RtlStringCchPrintfW(ArchSection, ARRAYSIZE(ArchSection), L"%s.NT" INF_ARCH, Section);
+
+    if (!registry_callback(hInf, Section, FALSE))
     {
-        DPRINT1("registry_callback() failed\n");
+        DPRINT1("registry_callback(%S) failed\n", Section);
         SpInfCloseInfFile(hInf);
         return FALSE;
     }
 
-    if (!registry_callback(hInf, L"AddReg.NT" INF_ARCH, FALSE))
+    if (!registry_callback(hInf, ArchSection, FALSE))
     {
-        DPRINT1("registry_callback() failed\n");
+        DPRINT1("registry_callback(%S) failed\n", ArchSection);
         SpInfCloseInfFile(hInf);
         return FALSE;
     }

@@ -499,7 +499,7 @@ OpenElevationCaller(
     if (I_RpcBindingInqLocalClientPID(hBinding, &ClientPid) != RPC_S_OK)
         return ERROR_ACCESS_DENIED;
 
-    hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_DUP_HANDLE, FALSE, ClientPid);
+    hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_DUP_HANDLE | SYNCHRONIZE, FALSE, ClientPid);
     if (hProcess == NULL)
         return ERROR_ACCESS_DENIED;
 

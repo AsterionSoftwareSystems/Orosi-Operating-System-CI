@@ -265,7 +265,10 @@ BOOL
 CallerGone(
     _In_ HANDLE CallerProcess)
 {
-    return WaitForSingleObject(CallerProcess, 0) == WAIT_OBJECT_0;
+    /* Only a timeout proves the caller alive: a signaled handle means it exited,
+     * and a failed wait (say, a handle without SYNCHRONIZE) must not read as
+     * alive - refuse rather than raise a prompt for a requester we cannot vouch for */
+    return WaitForSingleObject(CallerProcess, 0) != WAIT_TIMEOUT;
 }
 
 /* A second request while a consent is open queues behind it (Win11 serializes consent), it is
@@ -500,6 +503,8 @@ OpenElevationCaller(
     if (I_RpcBindingInqLocalClientPID(hBinding, &ClientPid) != RPC_S_OK)
         return ERROR_ACCESS_DENIED;
 
+    /* SYNCHRONIZE is what lets CallerGone wait on this handle later; without it
+     * every wait fails and the dead-caller checks cannot work */
     hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_DUP_HANDLE | SYNCHRONIZE, FALSE, ClientPid);
     if (hProcess == NULL)
         return ERROR_ACCESS_DENIED;
@@ -1846,6 +1851,14 @@ RAiLaunchAdminProcess(
             ProcessToken = VerifiedToken;
     }
 
+    /* The caller may have died during its own prompt: nothing launches for a
+     * requester that is gone */
+    if (CallerGone(hCallerProcess))
+    {
+        dwError = ERROR_CANCELLED;
+        goto done;
+    }
+
     if (!SetTokenInformation(ProcessToken, TokenSessionId, &SessionId, sizeof(SessionId)))
     {
         dwError = GetLastError();
@@ -2420,6 +2433,14 @@ RAiActivateElevatedClass(
 
     /* The launch: the full token in the caller's session and desktop, the system's environment
      * and directory, the command line rebuilt from the registration */
+    /* The caller may have died during its own prompt: nothing launches for a
+     * requester that is gone */
+    if (CallerGone(hCallerProcess))
+    {
+        hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+        goto done;
+    }
+
     if (!SetTokenInformation(ProcessToken, TokenSessionId, &SessionId, sizeof(SessionId)) ||
         !GetSystemDirectoryW(SystemDir, _countof(SystemDir)))
     {

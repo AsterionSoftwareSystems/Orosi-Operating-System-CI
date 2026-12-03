@@ -2091,25 +2091,14 @@ NtSetInformationToken(
         NeededAccess |= TOKEN_ADJUST_SESSIONID;
     }
 
-    if (TokenHandle == (HANDLE)-4 && TokenInformationClass == TokenVirtualizationEnabled)
-    {
-        /* GetCurrentProcessToken()'s pseudo-handle: Win11 accepts it for this class
-         * (measured on Windows 11), resolved here and nowhere else, and only for
-         * this class, so no other set path widens what a pseudo-handle grants. The
-         * checks below (Allowed before enabling, exact length, SEH capture) are the
-         * opened-handle path's own. -5 and -6 stay invalid until measured. */
-        Token = PsReferencePrimaryToken(PsGetCurrentProcess());
-        Status = STATUS_SUCCESS;
-    }
-    else
-    {
-        Status = ObReferenceObjectByHandle(TokenHandle,
-                                           NeededAccess,
-                                           SeTokenObjectType,
-                                           PreviousMode,
-                                           (PVOID*)&Token,
-                                           NULL);
-    }
+    /* the current-token pseudo-handle is not accepted here: Win11 answers
+     * STATUS_INVALID_HANDLE for a set through it (measured on Windows 11) */
+    Status = ObReferenceObjectByHandle(TokenHandle,
+                                       NeededAccess,
+                                       SeTokenObjectType,
+                                       PreviousMode,
+                                       (PVOID*)&Token,
+                                       NULL);
     if (NT_SUCCESS(Status))
     {
         switch (TokenInformationClass)
@@ -2908,12 +2897,11 @@ NtSetInformationToken(
                 _SEH2_END;
 
                 SepAcquireTokenLockExclusive(Token);
-                /* Windows enables virtualization only on a token that is allowed to be
-                 * virtualized; the handle already carries TOKEN_ADJUST_DEFAULT */
+                /* a token that may not be virtualized: Win11 accepts the call and
+                 * leaves the flag clear (measured: success, reads back 0) */
                 if (Value && !(Token->TokenFlags & TOKEN_VIRTUALIZE_ALLOWED))
                 {
                     SepReleaseTokenLock(Token);
-                    Status = STATUS_ACCESS_DENIED;
                     break;
                 }
                 if (Value)

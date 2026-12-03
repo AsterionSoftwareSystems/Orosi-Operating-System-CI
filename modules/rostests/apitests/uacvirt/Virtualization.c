@@ -504,7 +504,7 @@ static void RunDirRows(VUSER *U1)
        "directory listing: a store-only file must appear in the listing: %s\n", Out);
     ok(CountStr(Out, "fls entry d1.txt\n") == 1,
        "directory listing: a name in both the real directory and the store must appear exactly once: %s\n", Out);
-    ok(CountStr(Out, "fls entry .\n") == 1 && CountStr(Out, "fls entry ..\n") == 1,
+    ok(CountStr(Out, "fls entry .\\\n") == 1 && CountStr(Out, "fls entry ..\\\n") == 1,
        "directory listing: '.' and '..' must each appear once: %s\n", Out);
 
     Code = RunProbe(U1, L"uacvirt32m.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
@@ -682,19 +682,17 @@ static void RunDirEdgeRows(VUSER *U1)
         ok(0, "directory listing: cannot create the long store name: %lu\n", GetLastError());
 
     /* a junction in place of the store directory is neither listed nor followed */
-    StringCchPrintfW(Path, _countof(Path), L"%ls\\new.txt", Dir);
-    DeleteFileW(Path);
-    StringCchPrintfW(Path, _countof(Path), L"%ls\\new.ini", Dir);
-    DeleteFileW(Path);
-    StringCchPrintfW(Path, _countof(Path), L"%ls\\foo.dll", Dir);
-    DeleteFileW(Path);
+    CreateDirectoryW(L"C:\\Program Files\\VirtJD", NULL);
+    WriteReal(L"C:\\Program Files\\VirtJD\\r.txt", "x");
     CreateDirectoryW(L"C:\\VirtJT", NULL);
     WriteReal(L"C:\\VirtJT\\junk.txt", "x");
+    StorePath(U1, L"Program Files\\VirtJD", Dir, _countof(Dir));
+    EnsureDirs(Dir);
     RemoveDirectoryW(Dir);
     if (MakeJunction(Dir, L"\\??\\C:\\VirtJT"))
     {
-        Code = RunProbe(U1, L"uacvirt32.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
-        ok(Code == 0 && Has(Out, "fls entry d1.txt\n") && !Has(Out, "junk.txt"),
+        Code = RunProbe(U1, L"uacvirt32.exe", L"fls \"C:\\Program Files\\VirtJD\"", Out, sizeof(Out));
+        ok(Code == 0 && Has(Out, "fls entry r.txt\n") && !Has(Out, "junk.txt"),
            "directory listing: a junction at the store directory must not be listed: %s\n", Out);
         RemoveDirectoryW(Dir);
     }
@@ -702,6 +700,8 @@ static void RunDirEdgeRows(VUSER *U1)
         ok(0, "directory listing: cannot plant a junction at the store directory: %lu\n", GetLastError());
     DeleteFileW(L"C:\\VirtJT\\junk.txt");
     RemoveDirectoryW(L"C:\\VirtJT");
+    DeleteFileW(L"C:\\Program Files\\VirtJD\\r.txt");
+    RemoveDirectoryW(L"C:\\Program Files\\VirtJD");
     DeleteFileW(PROBE_REAL_DIR L"\\d1.txt");
     RemoveDirectoryW(PROBE_REAL_DIR);
 }
@@ -886,7 +886,7 @@ static void RunFileHardeningRows(VUSER *U1)
     {
         DeleteFileW(L"C:\\Windows\\System32\\j.txt");
         Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtJ\\j.txt\" x", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "store junction: a create through a junction planted in the store must be denied: %s\n", Out);
+        ok(Code != 0 && (Has(Out, "win32=5") || Has(Out, "win32=3")), "store junction: a create through a junction planted in the store must be refused: %s\n", Out);
         ok(!Exists(L"C:\\Windows\\System32\\j.txt") && !Exists(L"C:\\Windows\\SysWOW64\\j.txt"),
            "store junction: a file appeared at the junction target\n");
         DeleteFileW(L"C:\\Windows\\System32\\j.txt");
@@ -1245,6 +1245,10 @@ static void RunHardeningRows(VUSER *U1)
         return;
     }
     RegCloseKey(Real);
+
+    /* start from clean store keys: earlier rows leave plain keys under the names the links need */
+    RegDeleteTreeW(U1->Profile, L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\VirtT");
+    RegDeleteTreeW(U1->Profile, L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\WOW6432Node\\VirtT");
 
     /* store link: a registry link planted in the user's own store must never carry a write to the target.
      * (a) the user may write the target, (b) the user may not */

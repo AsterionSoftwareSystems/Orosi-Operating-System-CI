@@ -360,44 +360,54 @@ static int FileListRaw(const char *DirName, const char *Mode)
     return 0;
 }
 
-typedef struct { HANDLE Dir; int Loops; } STRESS;
+typedef struct { HANDLE Dir; volatile LONG *Arrived; LONG Target; } STRESS;
 
 static DWORD WINAPI StressThread(PVOID Arg)
 {
     STRESS *S = Arg;
     HANDLE Event = CreateEventA(NULL, TRUE, FALSE, NULL);
     unsigned char Buf[4096];
-    int i;
+    PROBE_IOSB Iosb;
+    LONG St;
 
-    for (i = 0; i < S->Loops; i++)
+    InterlockedIncrement(S->Arrived);
+    while (*S->Arrived < S->Target)
+        Sleep(0);
+    /* first query of a fresh handle, no restart, then drain the real and the store side */
+    St = DirQuery(S->Dir, Event, Buf, sizeof(Buf), FALSE, FALSE, &Iosb);
+    while (St >= 0)
     {
-        PROBE_IOSB Iosb;
-        LONG St;
-
         ResetEvent(Event);
-        St = DirQuery(S->Dir, Event, Buf, sizeof(Buf), FALSE, TRUE, &Iosb);
-        (void)St;
+        St = DirQuery(S->Dir, Event, Buf, sizeof(Buf), FALSE, FALSE, &Iosb);
     }
     CloseHandle(Event);
     return 0;
 }
 
-/* flsstress <dir> <loops>: two threads query one overlapped directory handle with restarts */
+/* flsstress <dir> <loops>: each loop opens a new overlapped handle; two threads meet at a barrier, issue the first
+   query together and drain to the end */
 static int FileListStress(const char *DirName, int Loops)
 {
-    STRESS S;
-    HANDLE T[2];
+    int i;
 
-    S.Dir = OpenDirList(DirName, FILE_FLAG_OVERLAPPED);
-    S.Loops = Loops;
-    if (S.Dir == INVALID_HANDLE_VALUE)
-        return Fail("flsstress", GetLastError());
-    T[0] = CreateThread(NULL, 0, StressThread, &S, 0, NULL);
-    T[1] = CreateThread(NULL, 0, StressThread, &S, 0, NULL);
-    WaitForMultipleObjects(2, T, TRUE, 120000);
-    CloseHandle(T[0]);
-    CloseHandle(T[1]);
-    CloseHandle(S.Dir);
+    for (i = 0; i < Loops; i++)
+    {
+        volatile LONG Arrived = 0;
+        STRESS S;
+        HANDLE T[2];
+
+        S.Dir = OpenDirList(DirName, FILE_FLAG_OVERLAPPED);
+        S.Arrived = &Arrived;
+        S.Target = 2;
+        if (S.Dir == INVALID_HANDLE_VALUE)
+            return Fail("flsstress", GetLastError());
+        T[0] = CreateThread(NULL, 0, StressThread, &S, 0, NULL);
+        T[1] = CreateThread(NULL, 0, StressThread, &S, 0, NULL);
+        WaitForMultipleObjects(2, T, TRUE, 60000);
+        CloseHandle(T[0]);
+        CloseHandle(T[1]);
+        CloseHandle(S.Dir);
+    }
     printf("flsstress ok\n");
     return 0;
 }

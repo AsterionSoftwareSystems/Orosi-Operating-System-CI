@@ -21,16 +21,6 @@ typedef struct _LUAFV_STREAM_CONTEXT
     ULONG Magic;
 } LUAFV_STREAM_CONTEXT, *PLUAFV_STREAM_CONTEXT;
 
-/* Protected root a volume-relative path falls under, or none. */
-typedef enum _LUAFV_ROOT
-{
-    LuafvRootNone = 0,
-    LuafvRootProgramFiles,
-    LuafvRootProgramFilesX86,
-    LuafvRootWindows,
-    LuafvRootProgramData
-} LUAFV_ROOT;
-
 extern PFLT_FILTER gLuafvFilter;
 
 #endif /* _LUAFV_H_ */

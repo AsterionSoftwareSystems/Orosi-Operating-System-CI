@@ -482,7 +482,8 @@ static void RunFileHardeningRows(VUSER *U1)
         RemoveDirectoryW(Link);
     }
     else
-        skip("store junction: cannot plant a junction in the store: %lu\n", GetLastError());
+        ok(0, "store junction: cannot plant a junction in the store: %lu
+", GetLastError());
 
     /* the redirect resolves through the real system volume, not through a remapped C: */
     CreateDirectoryW(L"C:\\VirtRemap", NULL);

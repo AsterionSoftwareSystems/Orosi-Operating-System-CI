@@ -245,7 +245,7 @@ MiHighestAddressFromZeroBits(
 
     if (ZeroBits != 0 && ZeroBits < 32)
     {
-        if (ZeroBits > 21)
+        if (ZeroBits > 16)
             return STATUS_INVALID_PARAMETER;
 
         Highest = min(Highest, ~0ULL >> (ZeroBits + 32));

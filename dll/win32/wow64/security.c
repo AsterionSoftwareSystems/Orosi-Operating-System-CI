@@ -493,6 +493,7 @@ NTSTATUS WINAPI wow64_NtQueryInformationToken( UINT *args )
     case TokenElevationType:  /* TOKEN_ELEVATION_TYPE */
     case TokenElevation: /* TOKEN_ELEVATION */
     case TokenSessionId:  /* ULONG */
+    case TokenVirtualizationAllowed:  /* ULONG */
     case TokenVirtualizationEnabled:  /* ULONG */
     case TokenUIAccess:  /* ULONG */
     case TokenIsAppContainer:  /* ULONG */

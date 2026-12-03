@@ -1734,6 +1734,15 @@ LuafvPostDirectoryControl(
         return FLT_POSTOP_FINISHED_PROCESSING;
     }
 
+    /* A held-over entry is formatted in the class of the query that produced it;
+     * if the caller switched class, drop it and query the store fresh. */
+    if (Ctx->Pending != NULL && Ctx->PendingClass != InfoClass)
+    {
+        ExFreePoolWithTag(Ctx->Pending, LUAFV_POOL_TAG);
+        Ctx->Pending = NULL;
+        Ctx->PendingLen = 0;
+    }
+
     /* A store entry held over from a previous call (it did not fit then): return
      * it now if it fits, else report the overflow again. */
     if (Ctx->Pending != NULL)
@@ -1829,9 +1838,16 @@ LuafvPostDirectoryControl(
             {
                 RtlCopyMemory(Ctx->Pending, Scratch, Returned);
                 Ctx->PendingLen = Returned;
+                Ctx->PendingClass = InfoClass;
+                /* No partial entry: never report more bytes than the buffer holds. */
+                Data->IoStatus.Status = STATUS_BUFFER_OVERFLOW;
             }
-            /* No partial entry: never report more bytes than the buffer holds. */
-            Data->IoStatus.Status = STATUS_BUFFER_OVERFLOW;
+            else
+            {
+                /* The store cursor already advanced past this entry and it cannot
+                 * be held; fail the query rather than silently drop the entry. */
+                Data->IoStatus.Status = STATUS_INSUFFICIENT_RESOURCES;
+            }
             Data->IoStatus.Information = 0;
         }
         break;

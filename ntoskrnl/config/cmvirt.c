@@ -37,7 +37,13 @@ CmpVirtualizedToken(
         Token = SubjectContext->PrimaryToken;
     }
 
-    return (Token && (Token->TokenFlags & TOKEN_VIRTUALIZE_ENABLED)) ? Token : NULL;
+    if (!Token || !(Token->TokenFlags & TOKEN_VIRTUALIZE_ENABLED))
+        return NULL;
+
+    /* Whatever its flag says, an elevated or High (or above) token is never virtualized */
+    if (SeTokenIsAdmin(Token) || SepGetTokenIntegrityRid(Token) >= SECURITY_MANDATORY_HIGH_RID)
+        return NULL;
+    return Token;
 }
 
 BOOLEAN
@@ -60,21 +66,29 @@ CmpIsInVirtualStore(
 {
     static const WCHAR Marker[] = L"_CLASSES\\VIRTUALSTORE";
     const USHORT MarkerChars = _countof(Marker) - 1;
+    UNICODE_STRING Prefix;
     PUNICODE_STRING Name;
-    USHORT i, j, Chars;
+    USHORT i, j, Chars, Root = CmpUserRoot.Length / sizeof(WCHAR);
     BOOLEAN Inside = FALSE;
 
     Name = CmpConstructName(Kcb);
     if (!Name)
         return TRUE;
     Chars = Name->Length / sizeof(WCHAR);
-    for (i = 0; !Inside && i + MarkerChars <= Chars; i++)
+
+    /* Only \REGISTRY\USER\<hive>_Classes\VirtualStore[\...]: the marker ends the second component */
+    Prefix.Buffer = Name->Buffer;
+    Prefix.Length = Prefix.MaximumLength = min(Name->Length, CmpUserRoot.Length);
+    if (RtlEqualUnicodeString(&Prefix, &CmpUserRoot, TRUE))
     {
-        for (j = 0; j < MarkerChars && RtlUpcaseUnicodeChar(Name->Buffer[i + j]) == Marker[j]; j++);
-        if (j == MarkerChars &&
-            (i + j == Chars || Name->Buffer[i + j] == OBJ_NAME_PATH_SEPARATOR))
+        for (i = Root; i < Chars && Name->Buffer[i] != OBJ_NAME_PATH_SEPARATOR; i++);
+        /* i is the end of the hive name; the marker straddles it */
+        if (i - Root >= _countof(L"_CLASSES") - 1 && i + _countof(L"\\VIRTUALSTORE") - 1 <= Chars)
         {
-            Inside = TRUE;
+            i -= _countof(L"_CLASSES") - 1;
+            for (j = 0; j < MarkerChars && RtlUpcaseUnicodeChar(Name->Buffer[i + j]) == Marker[j]; j++);
+            Inside = (j == MarkerChars &&
+                      (i + j == Chars || Name->Buffer[i + j] == OBJ_NAME_PATH_SEPARATOR));
         }
     }
     ExFreePoolWithTag(Name, TAG_CM);

@@ -62,7 +62,7 @@ SetVirtualizationExclusions(VOID)
         DPRINT1("Cannot open HKLM\\SOFTWARE\n");
         return;
     }
-    for (i = 0; i < _countof(Keys); i++)
+    for (i = 0; i < ARRAYSIZE(Keys); i++)
         ExcludeFromVirtualization(hSoftware, Keys[i]);
 
     /* Every virtualized process is 32-bit, so on a 64-bit system its HKLM\SOFTWARE is the
@@ -71,7 +71,7 @@ SetVirtualizationExclusions(VOID)
     if (RegOpenKeyExW(hSoftware, L"WOW6432Node", 0, KEY_CREATE_SUB_KEY | KEY_ENUMERATE_SUB_KEYS,
                       &hWow64) == ERROR_SUCCESS)
     {
-        for (i = 0; i < _countof(Keys); i++)
+        for (i = 0; i < ARRAYSIZE(Keys); i++)
             ExcludeFromVirtualization(hWow64, Keys[i]);
         RegCloseKey(hWow64);
     }

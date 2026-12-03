@@ -146,7 +146,7 @@ ResolveElevatedClass(
     _In_ DWORD ClsCtx,
     _Out_ PELEVATED_CLASS Class)
 {
-    WCHAR Text[39], KeyPath[80], AppId[39], Command[MAX_PATH + 512];
+    WCHAR Text[39], KeyPath[80], AppId[40], Command[MAX_PATH + 512];
     REGSAM View = (ClsCtx & CLSCTX_ACTIVATE_32_BIT_SERVER) ? KEY_WOW64_32KEY : KEY_WOW64_64KEY;
     HKEY hClass = NULL, hAppId = NULL;
     DWORD Enabled = 0, Size, Type;

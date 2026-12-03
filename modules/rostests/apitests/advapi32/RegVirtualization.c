@@ -14,6 +14,35 @@
 #define VIRT_OLD_KEY    L"SOFTWARE\\Microsoft"
 #define VIRT_OLD_STORE  L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\Microsoft"
 #define VIRT_VALUE      L"LntVirtualized"
+#define VIRT_LINK_STORE L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\LntVirtualizationLink"
+#define VIRT_LINK_KEY   L"SOFTWARE\\LntVirtualizationLink\\Sub"
+
+/* A link its user plants in the store must not be followed by a virtualized write */
+static
+void
+TestStoreLink(void)
+{
+    static const WCHAR Target[] = L"\\REGISTRY\\MACHINE\\SOFTWARE\\LntVirtualizationLinkTarget";
+    HKEY Link, Key;
+    LONG Error;
+
+    Error = RegCreateKeyExW(HKEY_CURRENT_USER, VIRT_LINK_STORE, 0, NULL, REG_OPTION_VOLATILE | REG_OPTION_CREATE_LINK,
+                            KEY_ALL_ACCESS | KEY_CREATE_LINK, NULL, &Link, NULL);
+    if (Error != ERROR_SUCCESS)
+    {
+        skip("Cannot plant a link in the store: %ld\n", Error);
+        return;
+    }
+    RegSetValueExW(Link, L"SymbolicLinkValue", 0, REG_LINK, (const BYTE *)Target, sizeof(Target) - sizeof(WCHAR));
+
+    Error = RegCreateKeyExW(HKEY_LOCAL_MACHINE, VIRT_LINK_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL);
+    ok(Error == ERROR_ACCESS_DENIED, "Virtualized create through a planted store link: %ld\n", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(Key);
+
+    NtDeleteKey(Link);
+    RegCloseKey(Link);
+}
 
 static
 DWORD
@@ -60,6 +89,7 @@ CleanUp(HANDLE Token)
 START_TEST(RegVirtualization)
 {
     KEY_FLAGS_INFORMATION Flags;
+    KEY_CONTROL_FLAGS_INFORMATION Control;
     HANDLE Token;
     HKEY Key;
     DWORD Disposition, Value, Data = 0x1234;
@@ -132,6 +162,17 @@ START_TEST(RegVirtualization)
         ok(Error == ERROR_SUCCESS && Value == Data, "Overlay read: %ld, 0x%lx\n", Error, Value);
         /* A delete the handle was refused is not virtualized in this cycle */
         ok(RegDeleteKeyW(Key, L"") != ERROR_SUCCESS, "The machine key could be deleted\n");
+
+        /* The recorded access never sets the control flags of a machine key */
+        Control.ControlFlags = REG_KEY_DONT_VIRTUALIZE;
+        Status = NtSetInformationKey(Key, KeyControlFlagsInformation, &Control, sizeof(Control));
+        ok(Status == STATUS_ACCESS_DENIED, "Control flags set through a virtualized handle: 0x%lx\n", Status);
+
+        /* The same handle used by a caller that is not virtualized now: the real refusal */
+        ok(SetVirtualization(Token, 0), "Disabling virtualization failed: %lu\n", GetLastError());
+        Error = RegSetValueExW(Key, VIRT_VALUE, 0, REG_DWORD, (PBYTE)&Data, sizeof(Data));
+        ok(Error == ERROR_ACCESS_DENIED, "Write through the handle with virtualization off: %ld\n", Error);
+        ok(SetVirtualization(Token, 1), "Enabling virtualization failed: %lu\n", GetLastError());
         RegCloseKey(Key);
     }
 
@@ -165,6 +206,8 @@ START_TEST(RegVirtualization)
                 RegCloseKey(Key);
         }
     }
+
+    TestStoreLink();
 
     CleanUp(Token);
     CloseHandle(Token);

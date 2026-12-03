@@ -585,6 +585,7 @@ static void RunDirEdgeRows(VUSER *U1)
     Code = RunProbe(U1, L"uacvirt32.exe", L"flsstress \"C:\\Program Files\\VirtT\" 1000", Out, sizeof(Out));
     After = SystemHandleCount();
     ok(Code == 0 && Has(Out, "flsstress ok"), "directory listing: concurrent restarts on an overlapped handle failed: %s\n", Out);
+    trace("directory listing: System handle count %lu -> %lu (delta %ld)\n", Before, After, (long)After - (long)Before);
     ok(Before != 0 && After != 0 && After < Before + 50 && Before < After + 50,
        "directory listing: System handle count moved from %lu to %lu\n", Before, After);
 

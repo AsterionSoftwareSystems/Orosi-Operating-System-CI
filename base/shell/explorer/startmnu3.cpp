@@ -207,6 +207,8 @@ public:
     CAtlArray<SM3PIN> m_Pins;   /* the Start pinned list, in list order */
     int m_iPage;
     RECT m_rcGrid;
+    CComPtr<IContextMenu2> m_ContextMenu2;  /* the pin's shell menu while it is up */
+    CComPtr<IContextMenu3> m_ContextMenu3;
 
     CStartMenu3Wnd() :
         m_Tray(NULL), m_hwndTray(NULL), m_hwndEdit(NULL),
@@ -549,9 +551,18 @@ public:
             return;
         }
 
+        /* Owner-drawn and dynamic submenus (Send to) need the menu messages forwarded */
+        m_ContextMenu2.Release();
+        m_ContextMenu3.Release();
+        Menu->QueryInterface(IID_PPV_ARG(IContextMenu3, &m_ContextMenu3));
+        if (!m_ContextMenu3)
+            Menu->QueryInterface(IID_PPV_ARG(IContextMenu2, &m_ContextMenu2));
+
         m_bInMenu = TRUE;
         UINT idCmd = TrackPopupMenuEx(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, ptScreen.x, ptScreen.y, m_hWnd, NULL);
         m_bInMenu = FALSE;
+        m_ContextMenu3.Release();
+        m_ContextMenu2.Release();
         DestroyMenu(hMenu);
 
         if (m_bDestroyPending)
@@ -1127,6 +1138,11 @@ public:
         return 0;
     }
 
+    LRESULT OnContextMenuMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        return StartMenuShellMenu_HandleMessage(m_ContextMenu2, m_ContextMenu3, uMsg, wParam, lParam, bHandled);
+    }
+
     LRESULT OnActivate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
         if (LOWORD(wParam) == WA_INACTIVE && !m_bInMenu && IsMenuVisible())
@@ -1176,6 +1192,10 @@ public:
         MESSAGE_HANDLER(WM_RBUTTONUP, OnRButtonUp)
         MESSAGE_HANDLER(WM_MOUSEWHEEL, OnMouseWheel)
         MESSAGE_HANDLER(WM_KEYDOWN, OnKeyDown)
+        MESSAGE_HANDLER(WM_INITMENUPOPUP, OnContextMenuMessage)
+        MESSAGE_HANDLER(WM_DRAWITEM, OnContextMenuMessage)
+        MESSAGE_HANDLER(WM_MEASUREITEM, OnContextMenuMessage)
+        MESSAGE_HANDLER(WM_MENUCHAR, OnContextMenuMessage)
         MESSAGE_HANDLER(WM_ACTIVATE, OnActivate)
         MESSAGE_HANDLER(WM_SETFOCUS, OnSetFocus)
         MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColorEdit)

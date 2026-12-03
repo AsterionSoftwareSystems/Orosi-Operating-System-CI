@@ -2943,22 +2943,7 @@ public:
     LRESULT OnContextMenuMessage(UINT uMsg, WPARAM wParam, LPARAM lParam,
                                  BOOL &bHandled)
     {
-        if (m_ContextMenu3)
-        {
-            LRESULT lResult = 0;
-            HRESULT hr = m_ContextMenu3->HandleMenuMsg2(uMsg, wParam, lParam,
-                                                        &lResult);
-            bHandled = SUCCEEDED(hr);
-            return lResult;
-        }
-        if (m_ContextMenu2)
-        {
-            HRESULT hr = m_ContextMenu2->HandleMenuMsg(uMsg, wParam, lParam);
-            bHandled = SUCCEEDED(hr);
-            return 0;
-        }
-        bHandled = FALSE;
-        return 0;
+        return StartMenuShellMenu_HandleMessage(m_ContextMenu2, m_ContextMenu3, uMsg, wParam, lParam, bHandled);
     }
 
     LRESULT OnSetFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)

@@ -1003,6 +1003,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPWSTR lpCmdLine, int 
 {
     (void)hPrev;
 
+    /* winlogon's SAS launch may set __COMPAT_LAYER=RunAsInvoker to open us without elevation;
+       drop it so tools started from here (Run new task) are not forced to the limited token. */
+    {
+        WCHAR CompatLayer[64];
+        DWORD CompatLen = GetEnvironmentVariableW(L"__COMPAT_LAYER", CompatLayer, _countof(CompatLayer));
+        if (CompatLen > 0 && CompatLen < _countof(CompatLayer) && wcscmp(CompatLayer, L"RunAsInvoker") == 0)
+            SetEnvironmentVariableW(L"__COMPAT_LAYER", NULL);
+    }
+
     /* before the instance mutex, so the native one can take it */
     if (RelaunchNative(nCmdShow))
         return 0;

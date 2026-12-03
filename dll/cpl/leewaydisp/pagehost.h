@@ -4,7 +4,6 @@
  * PURPOSE:     Page component ABI between the Explorer view (shell32) and leewaydisp.cpl
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
- * Mirrors hive/shared/libernt/shell/personalization-cp-namespace/DESIGN.md.
  */
 
 #pragma once

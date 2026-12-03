@@ -15,7 +15,6 @@
  *
  * Build (from this directory, MinGW/Clang on PATH):
  *   clang --target=x86_64-w64-mingw32 -O1 -Wall -Wextra -Wno-unused-parameter -DUNICODE -D_UNICODE -I../../../system/servicing/pending -I<shim dir> pathtest.c ../bundle-not-needed... (see S1-E2E.md pattern)
- *   clang --target=x86_64-w64-mingw32 -O1 -Wall -Wextra -Wno-unused-parameter -DUNICODE -D_UNICODE -I../../../system/servicing/pending -I"C:/Users/Nicolas/HarnessAgents/hive/shared/leeway/libernt-update/s1-e2e" pathtest.c "../../../system/servicing/pending/s1core.c" -mconsole -o pathtest.exe -lmsvcrt-os -lkernel32 -lntdll
  *   ./pathtest.exe
  */
 

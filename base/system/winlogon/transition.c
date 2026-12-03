@@ -2,7 +2,7 @@
  * PROJECT:     LiberNT winlogon
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Crossfade across a desktop switch: the last frame of the old desktop covers the
- *              new one and fades out over it (INVESTIGACION.md 6.3, 6.4).
+ *              new one and fades out over it.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # PROJECT:     LiberNT logon transitions
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
-# PURPOSE:     Classifier for rec3.py timelines (INVESTIGACION 6.4 rev. 4 + the 0b+ budgets):
+# PURPOSE:     Classifier for rec3.py timelines:
 #              EMPTY/DARK runs, fades, mode switches, frozen frames and the harness mark per case
 #              window, measured against the budget of the transition named in the case mark.
 #              Phase 3 measures and reports; --gate makes a budget miss the exit code (Phase 4).

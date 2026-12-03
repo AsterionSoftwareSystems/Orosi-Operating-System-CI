@@ -56,7 +56,7 @@ typedef struct tagLOGON_SOUND_DATA
 
 /* FUNCTIONS ****************************************************************/
 
-/* Host mode has no GINA; these are the WLX duties winlogon takes over (PHASE3-PLAN §10.3). */
+/* Host mode has no GINA; these are the WLX duties winlogon takes over. */
 static VOID
 WlDisplaySasNotice(IN PWLSESSION Session)
 {

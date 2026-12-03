@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT winlogon
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     The timed-shutdown reminder through wlrmdr.exe (PHASE3-PLAN commit 13):
+ * PURPOSE:     The timed-shutdown reminder through wlrmdr.exe:
  *              spawned as the signed-in user on the user's desktop, dismissed through
  *              its stop event, never waited on, never terminated. The inline dialog in
  *              shutdown.c stays the fallback whenever this cannot run.

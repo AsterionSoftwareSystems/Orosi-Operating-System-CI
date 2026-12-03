@@ -1358,7 +1358,7 @@ PcVideoInitializeBootFramebuffer(
     RtlZeroMemory(FrameBuffer, sizeof(*FrameBuffer));
 
     /* Boot straight into the mode the display driver will keep, so the boot screen is never redrawn
-     * after a mode change (INVESTIGACION.md 6.4: one resolution from the boot logo to the desktop). */
+     * after a mode change (one resolution from the boot logo to the desktop). */
     if (PcVideoEdidPreferredSize(&PreferredWidth, &PreferredHeight))
         TRACE("Boot framebuffer: EDID preferred %lux%lu\n", PreferredWidth, PreferredHeight);
 

@@ -515,7 +515,7 @@ co_IntInitializeDesktopGraphics(VOID)
     /* Setup Menu */
     MenuInit();
 
-    /* The first paint after the mode set keeps the boot logo, not a blank desktop (INVESTIGACION.md 6.3). */
+    /* The first paint after the mode set keeps the boot logo, not a blank desktop. */
     SpiSetBootScreenWallpaper();
 
     /* Show the desktop */

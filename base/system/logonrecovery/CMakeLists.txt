@@ -5,7 +5,7 @@ list(APPEND SOURCE
     main.c
     logonrecovery.h)
 
-# Closed dependency set (PHASE3-PLAN 8.11 a): kernel32, user32, gdi32, rpcrt4 and the static
+# Closed dependency set: kernel32, user32, gdi32, rpcrt4 and the static
 # credser and wlui client; no COM, no credprovs.dll, no GDI+. The VM leg checks the module list.
 add_executable(logonrecovery ${SOURCE} logonrecovery.rc)
 set_module_type(logonrecovery win32gui UNICODE)

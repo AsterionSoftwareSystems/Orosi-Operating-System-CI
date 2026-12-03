@@ -2319,6 +2319,14 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
 
     if (RequestMsg->LogonUser.Request.LocalGroupsCount > 0)
     {
+        /* Only a trusted (TCB) caller may choose the groups of a new token;
+           for anyone else this would be a privilege escalation. */
+        if (!LogonContext->TrustedCaller)
+        {
+            Status = STATUS_PRIVILEGE_NOT_HELD;
+            goto done;
+        }
+
         Status = LsapCopyLocalGroups(LogonContext,
                                      RequestMsg->LogonUser.Request.LocalGroups,
                                      RequestMsg->LogonUser.Request.LocalGroupsCount,

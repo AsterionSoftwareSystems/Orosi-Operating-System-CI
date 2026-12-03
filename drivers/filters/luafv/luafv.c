@@ -257,7 +257,11 @@ LuafvInstanceSetup(
     _In_ DEVICE_TYPE VolumeDeviceType,
     _In_ FLT_FILESYSTEM_TYPE VolumeFilesystemType)
 {
-    UNREFERENCED_PARAMETER(FltObjects);
+    PDEVICE_OBJECT DiskDevice = NULL;
+    UNICODE_STRING DosName = { 0, 0, NULL };
+    NTSTATUS Status;
+    BOOLEAN IsSystemVolume = FALSE;
+
     UNREFERENCED_PARAMETER(Flags);
     UNREFERENCED_PARAMETER(VolumeFilesystemType);
 
@@ -265,7 +269,29 @@ LuafvInstanceSetup(
     if (VolumeDeviceType != FILE_DEVICE_DISK_FILE_SYSTEM)
         return STATUS_FLT_DO_NOT_ATTACH;
 
-    return STATUS_SUCCESS;
+    /* Attach only to the system volume. The store lives under the system-drive
+     * profile, and anchoring every store path and probe to this one volume's
+     * device name (not a per-session drive letter) is what keeps a redirect off
+     * the caller's device map. Compare the volume's DOS name with the system
+     * root drive letter. */
+    Status = FltGetDiskDeviceObject(FltObjects->Volume, &DiskDevice);
+    if (!NT_SUCCESS(Status))
+        return STATUS_FLT_DO_NOT_ATTACH;
+    Status = IoVolumeDeviceToDosName(DiskDevice, &DosName);
+    ObDereferenceObject(DiskDevice);
+    if (!NT_SUCCESS(Status))
+        return STATUS_FLT_DO_NOT_ATTACH;
+
+    if (DosName.Length >= 2 * sizeof(WCHAR) &&
+        DosName.Buffer[1] == L':' &&
+        RtlUpcaseUnicodeChar(DosName.Buffer[0]) ==
+            RtlUpcaseUnicodeChar(SharedUserData->NtSystemRoot[0]))
+    {
+        IsSystemVolume = TRUE;
+    }
+    ExFreePool(DosName.Buffer);
+
+    return IsSystemVolume ? STATUS_SUCCESS : STATUS_FLT_DO_NOT_ATTACH;
 }
 
 static
@@ -281,20 +307,24 @@ LuafvInstanceQueryTeardown(
 }
 
 /* Build the per-user virtual store path for a volume-relative path:
- * \??\<profile>\AppData\Local\VirtualStore<relative>, where <profile> is the
- * caller's ProfileImagePath from ProfileList with a leading %SystemDrive%
- * expanded to the system-root drive. On success the caller frees
- * StorePath->Buffer with ExFreePoolWithTag(.., LUAFV_POOL_TAG). */
+ * <Volume>\<profile-tail>\AppData\Local\VirtualStore<relative>, where <Volume>
+ * is the system volume's device name (NameInfo->Volume) and <profile-tail> is
+ * the caller's ProfileImagePath from ProfileList with its drive specifier (a
+ * leading %SystemDrive% or "X:") removed. Anchoring to the device name rather
+ * than a "\??\" drive keeps the resolved target off the caller's per-session
+ * device map, so the store opens and the reparse cannot be steered elsewhere.
+ * On success the caller frees StorePath->Buffer with
+ * ExFreePoolWithTag(.., LUAFV_POOL_TAG). */
 static
 NTSTATUS
 LuafvBuildStorePath(
+    _In_ PCUNICODE_STRING Volume,
     _In_ PSID Sid,
     _In_ PCUNICODE_STRING Relative,
     _Out_ PUNICODE_STRING StorePath)
 {
     static CONST UNICODE_STRING ListPrefix =
         RTL_CONSTANT_STRING(L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\");
-    static CONST UNICODE_STRING DevicePrefix = RTL_CONSTANT_STRING(L"\\??\\");
     static CONST UNICODE_STRING StoreSubPath = RTL_CONSTANT_STRING(L"\\AppData\\Local\\VirtualStore");
     static CONST UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"ProfileImagePath");
     static CONST UNICODE_STRING SystemDriveVar = RTL_CONSTANT_STRING(L"%SystemDrive%");
@@ -307,7 +337,7 @@ LuafvBuildStorePath(
     PKEY_VALUE_PARTIAL_INFORMATION ValueInfo = NULL;
     ULONG ValueLen = 0;
     ULONG Total;
-    UNICODE_STRING Profile, ProfileHead, ProfileTail, Drive;
+    UNICODE_STRING Profile, ProfileTail;
 
     StorePath->Length = 0;
     StorePath->MaximumLength = 0;
@@ -371,31 +401,37 @@ LuafvBuildStorePath(
            Profile.Buffer[Profile.Length / sizeof(WCHAR) - 1] == UNICODE_NULL)
         Profile.Length -= sizeof(WCHAR);
 
-    /* Expand a leading %SystemDrive% to the system-root drive letter. Shipped
-     * ProfileList values use no other variable; any that remains is left literal
-     * and the resulting path simply will not resolve (no redirect). */
+    /* Strip the profile's drive specifier so the tail can be anchored to the
+     * volume device name. A leading %SystemDrive% or an explicit "X:" drive is
+     * removed; anything else cannot be anchored, so the path will not resolve
+     * (no redirect). The tail must keep its leading separator. */
     if (Profile.Length >= SystemDriveVar.Length &&
         RtlPrefixUnicodeString((PCUNICODE_STRING)&SystemDriveVar, &Profile, TRUE))
     {
-        Drive.Buffer = SharedUserData->NtSystemRoot;
-        Drive.Length = 2 * sizeof(WCHAR);
-        Drive.MaximumLength = Drive.Length;
-        ProfileHead = Drive;
         ProfileTail.Buffer = (PWCH)((PUCHAR)Profile.Buffer + SystemDriveVar.Length);
         ProfileTail.Length = Profile.Length - SystemDriveVar.Length;
-        ProfileTail.MaximumLength = ProfileTail.Length;
+    }
+    else if (Profile.Length >= 2 * sizeof(WCHAR) && Profile.Buffer[1] == L':')
+    {
+        ProfileTail.Buffer = (PWCH)((PUCHAR)Profile.Buffer + 2 * sizeof(WCHAR));
+        ProfileTail.Length = Profile.Length - 2 * sizeof(WCHAR);
     }
     else
     {
-        ProfileHead.Buffer = NULL;
-        ProfileHead.Length = ProfileHead.MaximumLength = 0;
-        ProfileTail = Profile;
+        ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
+        return STATUS_OBJECT_PATH_INVALID;
+    }
+    ProfileTail.MaximumLength = ProfileTail.Length;
+    if (ProfileTail.Length < sizeof(WCHAR) || ProfileTail.Buffer[0] != L'\\')
+    {
+        ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
+        return STATUS_OBJECT_PATH_INVALID;
     }
 
-    /* \??\ + drive + profile tail + \AppData\Local\VirtualStore + relative.
-     * Sum in ULONG and bound to a UNICODE_STRING so a long profile or relative
-     * path cannot wrap the length and silently truncate the redirect target. */
-    Total = (ULONG)DevicePrefix.Length + ProfileHead.Length + ProfileTail.Length +
+    /* <volume device name> + profile tail + \AppData\Local\VirtualStore +
+     * relative. Sum in ULONG and bound to a UNICODE_STRING so a long profile or
+     * relative path cannot wrap the length and silently truncate the target. */
+    Total = (ULONG)Volume->Length + ProfileTail.Length +
             (ULONG)StoreSubPath.Length + Relative->Length;
     if (Total > UNICODE_STRING_MAX_BYTES - sizeof(WCHAR))
     {
@@ -410,9 +446,7 @@ LuafvBuildStorePath(
     }
     StorePath->Length = 0;
     StorePath->MaximumLength = (USHORT)(Total + sizeof(WCHAR));
-    RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)&DevicePrefix);
-    if (ProfileHead.Length != 0)
-        RtlAppendUnicodeStringToString(StorePath, &ProfileHead);
+    RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)Volume);
     RtlAppendUnicodeStringToString(StorePath, &ProfileTail);
     RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)&StoreSubPath);
     RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)Relative);
@@ -441,8 +475,10 @@ LuafvStoreExists(
 {
     OBJECT_ATTRIBUTES ObjAttr;
     IO_STATUS_BLOCK Iosb;
+    FILE_ATTRIBUTE_TAG_INFORMATION TagInfo;
     HANDLE Handle = NULL;
     NTSTATUS Status;
+    BOOLEAN Usable = FALSE;
 
     InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)StorePath,
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
@@ -455,10 +491,15 @@ LuafvStoreExists(
                              FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
     if (NT_SUCCESS(Status))
     {
+        /* A store entry that is itself a reparse point could be a planted
+         * junction aimed at a protected target; never redirect a create to it. */
+        Status = ZwQueryInformationFile(Handle, &Iosb, &TagInfo, sizeof(TagInfo),
+                                        FileAttributeTagInformation);
+        Usable = NT_SUCCESS(Status) &&
+                 !(TagInfo.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
         FltClose(Handle);
-        return TRUE;
     }
-    return FALSE;
+    return Usable;
 }
 
 /* Redirect the create to the store path with STATUS_REPARSE. */
@@ -522,7 +563,7 @@ LuafvNewFileWriteDenied(
 {
     NTSTATUS Status;
     UNICODE_STRING Parent;
-    USHORT Total;
+    ULONG Total;
     BOOLEAN Denied;
 
     Status = LuafvProbeOpen(Instance, &NameInfo->Name, FILE_WRITE_DATA,
@@ -532,18 +573,24 @@ LuafvNewFileWriteDenied(
         return FALSE;  /* file exists (allowed or denied) or some other error */
 
     /* The file does not exist: a new create. ParentDir is volume-relative, so the
-     * parent must be probed as the full Volume + ParentDir path. */
+     * parent must be probed as the full Volume + ParentDir path. Sum in ULONG so
+     * the two lengths cannot wrap a USHORT. */
     if (NameInfo->Volume.Length == 0 || NameInfo->ParentDir.Length == 0)
         return FALSE;
-    Total = NameInfo->Volume.Length + NameInfo->ParentDir.Length;
+    Total = (ULONG)NameInfo->Volume.Length + NameInfo->ParentDir.Length;
+    if (Total > UNICODE_STRING_MAX_BYTES)
+        return FALSE;
     Parent.Buffer = ExAllocatePoolWithTag(PagedPool, Total, LUAFV_POOL_TAG);
     if (Parent.Buffer == NULL)
         return FALSE;
     Parent.Length = 0;
-    Parent.MaximumLength = Total;
+    Parent.MaximumLength = (USHORT)Total;
     RtlAppendUnicodeStringToString(&Parent, &NameInfo->Volume);
     RtlAppendUnicodeStringToString(&Parent, &NameInfo->ParentDir);
-    if (Parent.Length >= sizeof(WCHAR) &&
+    /* Strip a trailing separator only when the parent is more than the volume
+     * root: a root-level new file has ParentDir "\", and the bare volume device
+     * name must keep its "\" to open as the root directory. */
+    if (Parent.Length > NameInfo->Volume.Length + sizeof(WCHAR) &&
         Parent.Buffer[Parent.Length / sizeof(WCHAR) - 1] == L'\\')
         Parent.Length -= sizeof(WCHAR);
 
@@ -570,55 +617,96 @@ LuafvDispositionCreates(
 }
 
 /* Create the store directory tree up to the file's parent, in the caller's
- * context, so the redirected create lands in the per-user store. Existing levels
- * (the profile) simply open. */
+ * context, so the redirected create lands in the per-user store. The walk opens
+ * the volume root by its device name and then each component RELATIVE to its
+ * parent handle, so no full path is re-parsed between the per-level reparse
+ * checks: a component that is a reparse point (a planted junction aimed outside
+ * the store) stops the walk and fails the redirect rather than being traversed.
+ * Existing levels (the profile) just open. Returns the first failure status. */
 static
-VOID
+NTSTATUS
 LuafvCreateStoreTree(
     _In_ PFLT_INSTANCE Instance,
+    _In_ PCUNICODE_STRING Volume,
     _In_ PCUNICODE_STRING StorePath)
 {
     OBJECT_ATTRIBUTES ObjAttr;
     IO_STATUS_BLOCK Iosb;
-    HANDLE Handle;
-    UNICODE_STRING Dir;
+    FILE_ATTRIBUTE_TAG_INFORMATION TagInfo;
+    HANDLE Parent = NULL;
+    HANDLE Child;
+    UNICODE_STRING Component;
     NTSTATUS Status;
     USHORT Chars = StorePath->Length / sizeof(WCHAR);
+    USHORT VolChars = Volume->Length / sizeof(WCHAR);
     USHORT LastSep = 0;
-    USHORT i;
+    USHORT i, SegStart;
 
     for (i = 0; i < Chars; i++)
     {
         if (StorePath->Buffer[i] == L'\\')
             LastSep = i;
     }
-    if (LastSep == 0)
-        return;
+    /* The store path must extend past the volume root for there to be a tree. */
+    if (VolChars == 0 || LastSep <= VolChars || VolChars > Chars)
+        return STATUS_OBJECT_PATH_INVALID;
 
-    Dir.Buffer = StorePath->Buffer;
-    for (i = 1; i <= LastSep; i++)
+    /* Open the volume root directory absolutely, enforcing the caller's rights. */
+    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)Volume,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Parent, NULL,
+                             FILE_LIST_DIRECTORY | FILE_TRAVERSE, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_OPEN,
+                             FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    /* Create each component between the volume root and the final component. */
+    i = VolChars;
+    while (i < LastSep)
     {
-        if (i != LastSep && StorePath->Buffer[i] != L'\\')
-            continue;
+        while (i < LastSep && StorePath->Buffer[i] == L'\\')
+            i++;
+        SegStart = i;
+        while (i < LastSep && StorePath->Buffer[i] != L'\\')
+            i++;
+        if (i == SegStart)
+            break;
 
-        Dir.Length = Dir.MaximumLength = (USHORT)(i * sizeof(WCHAR));
-        /* Enforce the caller's own rights (the store dirs are the user's own, so
-         * nothing legitimate is lost) and never traverse a reparse point, so a
-         * planted junction cannot steer directory creation elsewhere. */
-        InitializeObjectAttributes(&ObjAttr, &Dir,
+        Component.Buffer = &StorePath->Buffer[SegStart];
+        Component.Length = Component.MaximumLength = (USHORT)((i - SegStart) * sizeof(WCHAR));
+
+        InitializeObjectAttributes(&ObjAttr, &Component,
                                    OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
-                                   NULL, NULL);
-        Handle = NULL;
-        Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL,
-                                 FILE_LIST_DIRECTORY, &ObjAttr, &Iosb, NULL,
+                                   Parent, NULL);
+        Child = NULL;
+        Status = FltCreateFileEx(gLuafvFilter, Instance, &Child, NULL,
+                                 FILE_LIST_DIRECTORY | FILE_TRAVERSE, &ObjAttr, &Iosb, NULL,
                                  FILE_ATTRIBUTE_NORMAL,
                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                  FILE_OPEN_IF,
                                  FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+        FltClose(Parent);
         if (!NT_SUCCESS(Status))
-            return;  /* a level could not be created in the caller's own store */
-        FltClose(Handle);
+            return Status;  /* a level could not be created in the caller's store */
+
+        Status = ZwQueryInformationFile(Child, &Iosb, &TagInfo, sizeof(TagInfo),
+                                        FileAttributeTagInformation);
+        if (NT_SUCCESS(Status) &&
+            (TagInfo.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        {
+            FltClose(Child);
+            return STATUS_REPARSE_POINT_ENCOUNTERED;
+        }
+
+        Parent = Child;
     }
+
+    FltClose(Parent);
+    return STATUS_SUCCESS;
 }
 
 static
@@ -635,11 +723,13 @@ LuafvPreCreate(
 
     UNREFERENCED_PARAMETER(CompletionContext);
 
-    /* Only virtualize creates issued from user mode. A kernel- or system-issued
-     * create runs in an arbitrary thread, so its subject context is not the
-     * requester's; restricting to user mode makes the current thread the subject
-     * that the eligibility check and the access probe evaluate. */
-    if (Data->RequestorMode != UserMode)
+    /* Only virtualize creates issued from user mode AND still running on the
+     * originating thread. The eligibility check and the access probe read the
+     * current thread's subject context, so that thread must be the requester: a
+     * kernel/system create, or a user create pended and resumed on a worker
+     * thread, would otherwise be evaluated against the wrong (often SYSTEM)
+     * token. Both conditions gate, fail-safe. */
+    if (Data->RequestorMode != UserMode || Data->Thread != PsGetCurrentThread())
         return FLT_PREOP_SUCCESS_NO_CALLBACK;
 
     /* Eligibility is a token property; test it before the costlier normalized
@@ -687,7 +777,8 @@ LuafvPreCreate(
 
             if (NT_SUCCESS(Status))
             {
-                Status = LuafvBuildStorePath(UserInfo->User.Sid, &Relative, &StorePath);
+                Status = LuafvBuildStorePath(&NameInfo->Volume, UserInfo->User.Sid,
+                                             &Relative, &StorePath);
                 ExFreePool(UserInfo);
                 if (NT_SUCCESS(Status) && StorePath.Buffer != NULL)
                 {
@@ -709,8 +800,15 @@ LuafvPreCreate(
                     else if (LuafvDispositionCreates(Data) &&
                              LuafvNewFileWriteDenied(FltObjects->Instance, NameInfo))
                     {
-                        LuafvCreateStoreTree(FltObjects->Instance, &StorePath);
-                        Callback = LuafvReparseToStore(Data, &StorePath);
+                        /* Only redirect once the full store tree is in place; if a
+                         * level failed or a reparse point was refused, keep the
+                         * real result rather than reparse to a path that is not
+                         * there. */
+                        if (NT_SUCCESS(LuafvCreateStoreTree(FltObjects->Instance,
+                                                            &NameInfo->Volume, &StorePath)))
+                        {
+                            Callback = LuafvReparseToStore(Data, &StorePath);
+                        }
                     }
 
                     ExFreePoolWithTag(StorePath.Buffer, LUAFV_POOL_TAG);

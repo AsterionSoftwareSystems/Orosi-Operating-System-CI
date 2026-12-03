@@ -13,6 +13,22 @@ static const UNICODE_STRING CmpVirtualScope = RTL_CONSTANT_STRING(L"\\REGISTRY\\
 static const UNICODE_STRING CmpUserRoot = RTL_CONSTANT_STRING(L"\\REGISTRY\\USER\\");
 static const UNICODE_STRING CmpStoreRoot = RTL_CONSTANT_STRING(L"_Classes\\VirtualStore\\MACHINE\\SOFTWARE");
 
+/* The token's own switch, read the way every kernel consumer (luafv included) reads it */
+static
+BOOLEAN
+CmpTokenVirtualizationEnabled(
+    _In_ PTOKEN Token)
+{
+    PULONG Enabled = NULL;
+    BOOLEAN Result;
+
+    if (!NT_SUCCESS(SeQueryInformationToken(Token, TokenVirtualizationEnabled, (PVOID*)&Enabled)) || !Enabled)
+        return FALSE;
+    Result = (*Enabled != 0);
+    ExFreePool(Enabled);
+    return Result;
+}
+
 /* The caller's effective token decides; the logon authority grants eligibility only while
  * EnableLUA and EnableVirtualization are on, so a policy-off boot has no virtualized token. */
 static
@@ -37,7 +53,7 @@ CmpVirtualizedToken(
         Token = SubjectContext->PrimaryToken;
     }
 
-    if (!Token || !(Token->TokenFlags & TOKEN_VIRTUALIZE_ENABLED))
+    if (!Token || !CmpTokenVirtualizationEnabled(Token))
         return NULL;
 
     /* Whatever its flag says, an elevated or High (or above) token is never virtualized */

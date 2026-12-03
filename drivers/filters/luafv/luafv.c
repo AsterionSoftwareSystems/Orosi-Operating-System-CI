@@ -963,6 +963,26 @@ LuafvCopyToStore(
                 break;
             Offset.QuadPart += Got;
         }
+
+        /* Carry the original timestamps and attributes onto the copy (best effort;
+         * a failure here does not fail the copy). Never carry the read-only bit:
+         * a read-only store copy would block the very write this copy enables. */
+        if (NT_SUCCESS(Status))
+        {
+            FILE_BASIC_INFORMATION Basic;
+            ULONG BasicLen;
+
+            if (NT_SUCCESS(FltQueryInformationFile(Instance, SourceObj, &Basic,
+                                                   sizeof(Basic), FileBasicInformation,
+                                                   &BasicLen)))
+            {
+                Basic.FileAttributes &= ~FILE_ATTRIBUTE_READONLY;
+                if (Basic.FileAttributes == 0)
+                    Basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+                FltSetInformationFile(Instance, DestObj, &Basic, sizeof(Basic),
+                                      FileBasicInformation);
+            }
+        }
     }
 
 Done:

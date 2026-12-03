@@ -157,7 +157,7 @@ NT5_DrawBaseBackground(HDC hdcDesktop)
                 HDC hTempDC;
 
                 /* Paint the blue centre block */
-                hBrush = CreateSolidBrush(RGB(90, 126, 220));
+                hBrush = CreateSolidBrush(RGB(16, 26, 58));
                 SelectObject(hdcMem, hBrush);
                 PatBlt(hdcMem,
                         0,
@@ -214,7 +214,7 @@ NT5_DrawBaseBackground(HDC hdcDesktop)
                 HDC hTempDC;
 
                 /* Create the blue brush and paint the top bar */
-                hBrush = CreateSolidBrush(RGB(0, 48, 156));
+                hBrush = CreateSolidBrush(RGB(10, 17, 39));
                 SelectObject(hdcMem, hBrush);
                 PatBlt(hdcMem, 0, 0, g_pInfo->cx, NT5_TOP_BORDER_HEIGHT, PATCOPY);
                 DeleteObject(hBrush);
@@ -243,12 +243,12 @@ NT5_DrawBaseBackground(HDC hdcDesktop)
                                     0,
                                     NT5_TOP_BORDER_HEIGHT - bitmap.bmHeight,
                                     g_pInfo->cx,
-                                    NT5_TOP_BORDER_HEIGHT,
+                                    bitmap.bmHeight,
                                     hTempDC,
                                     0,
                                     0,
                                     bitmap.bmWidth,
-                                    NT5_TOP_BORDER_HEIGHT,
+                                    bitmap.bmHeight,
                                     SRCCOPY);
 
                         /* Delete the DC */
@@ -297,12 +297,12 @@ NT5_DrawBaseBackground(HDC hdcDesktop)
                                     0,
                                     g_pInfo->cy - NT5_BOTTOM_BORDER_HEIGHT,
                                     g_pInfo->cx,
-                                    g_pInfo->cy - NT5_BOTTOM_BORDER_HEIGHT + bitmap.bmHeight,
+                                    bitmap.bmHeight,
                                     hTempDC,
                                     0,
                                     0,
                                     bitmap.bmWidth,
-                                    g_pInfo->cy - NT5_BOTTOM_BORDER_HEIGHT + bitmap.bmHeight,
+                                    bitmap.bmHeight,
                                     SRCCOPY);
 
                         /* Delete the DC */
@@ -316,17 +316,17 @@ NT5_DrawBaseBackground(HDC hdcDesktop)
                 /* Setup the left hand vertex */
                 vertex[0].x     = 0;
                 vertex[0].y     = g_pInfo->cy - NT5_BOTTOM_BORDER_HEIGHT + 2; // paint over 1 pixel of the bitmap
-                vertex[0].Red   = 0x3900;
-                vertex[0].Green = 0x3400;
-                vertex[0].Blue  = 0xAE00;
+                vertex[0].Red   = 0x1500;
+                vertex[0].Green = 0x1D00;
+                vertex[0].Blue  = 0x3F00;
                 vertex[0].Alpha = 0x0000;
 
                 /* Setup the right hand vertex */
                 vertex[1].x     = g_pInfo->cx;
                 vertex[1].y     = g_pInfo->cy;
-                vertex[1].Red   = 0x0000;
-                vertex[1].Green = 0x3000;
-                vertex[1].Blue  = 0x9600;
+                vertex[1].Red   = 0x0C00;
+                vertex[1].Green = 0x1B00;
+                vertex[1].Blue  = 0x3300;
                 vertex[1].Alpha = 0x0000;
 
                 /* Set the vertex structs */

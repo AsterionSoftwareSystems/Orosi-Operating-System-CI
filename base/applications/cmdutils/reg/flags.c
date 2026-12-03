@@ -15,6 +15,7 @@
 #define REG_KEY_DONT_VIRTUALIZE     0x0002
 #define REG_KEY_DONT_SILENT_FAIL    0x0004
 #define REG_KEY_RECURSE_FLAG        0x0008
+#define REG_FLAG_LINK               0x0002
 /* KEY_INFORMATION_CLASS and KEY_SET_INFORMATION_CLASS values (Vista and later) */
 #define KEY_FLAGS_CLASS             5
 #define KEY_CONTROL_FLAGS_CLASS     2
@@ -57,8 +58,10 @@ static int flags_error(LONG rc)
 static LONG set_flags(HKEY key, ULONG flags, BOOL recurse)
 {
     KEY_CONTROL_FLAGS_INFORMATION info;
+    KEY_FLAGS_INFORMATION key_info;
     WCHAR name[MAX_PATH];
     DWORD index, len;
+    ULONG length;
     NTSTATUS status;
     HKEY subkey;
     LONG rc;
@@ -78,9 +81,22 @@ static LONG set_flags(HKEY key, ULONG flags, BOOL recurse)
             return ERROR_SUCCESS;
         if (rc)
             return rc;
-        rc = RegOpenKeyExW(key, name, 0, KEY_SET_VALUE | KEY_ENUMERATE_SUB_KEYS, &subkey);
+        /* A symbolic link is not followed: it may lead out of HKLM\Software or back up the tree */
+        rc = RegOpenKeyExW(key, name, REG_OPTION_OPEN_LINK, KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_ENUMERATE_SUB_KEYS,
+                           &subkey);
         if (rc)
             return rc;
+        status = NtQueryKey(subkey, (KEY_INFORMATION_CLASS)KEY_FLAGS_CLASS, &key_info, sizeof(key_info), &length);
+        if (!NT_SUCCESS(status))
+        {
+            RegCloseKey(subkey);
+            return RtlNtStatusToDosError(status);
+        }
+        if (key_info.KeyFlags & REG_FLAG_LINK)
+        {
+            RegCloseKey(subkey);
+            continue;
+        }
         rc = set_flags(subkey, flags, TRUE);
         RegCloseKey(subkey);
         if (rc)

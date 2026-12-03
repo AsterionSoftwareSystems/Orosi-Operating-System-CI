@@ -16,6 +16,40 @@
 #define FLT_PORT_EA_NAME_LENGTH     7
 #define FLT_PORT_VALID_OPTIONS      0x00000001
 
+typedef enum _FLT_QUERY_KIND
+{
+    FltQueryKindFilter = 1,
+    FltQueryKindVolume,
+    FltQueryKindFilterInstance,
+    FltQueryKindVolumeInstance,
+    FltQueryKindInstance
+} FLT_QUERY_KIND;
+
+/* Input of IOCTL_FILTER_FIND_FIRST/NEXT/GET_INFO. The strings follow the header, in order: Filter, Volume, Instance. */
+typedef struct _FLT_QUERY_REQUEST
+{
+    ULONG Kind;
+    ULONG InformationClass;
+    ULONG Index;
+    USHORT FilterLength;
+    USHORT VolumeLength;
+    USHORT InstanceLength;
+    USHORT Reserved;
+    WCHAR Strings[ANYSIZE_ARRAY];
+
+} FLT_QUERY_REQUEST, *PFLT_QUERY_REQUEST;
+
+/* Input of IOCTL_FILTER_ATTATCH/DETATCH. */
+typedef struct _FLT_ATTACH_REQUEST
+{
+    USHORT FilterLength;
+    USHORT VolumeLength;
+    USHORT InstanceLength;
+    USHORT AltitudeLength;
+    WCHAR Strings[ANYSIZE_ARRAY];
+
+} FLT_ATTACH_REQUEST, *PFLT_ATTACH_REQUEST;
+
 typedef struct _FILTER_NAME
 {
     USHORT Length;

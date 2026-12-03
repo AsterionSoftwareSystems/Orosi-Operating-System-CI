@@ -916,7 +916,15 @@ static void RunOptOutRows(VUSER *U1, VUSER *U2)
         StringCchPrintfW(Args, _countof(Args), L"impuser %ls %ls fw \"C:\\Program Files\\VirtT\\i.txt\" x", U2->Name, g_Password);
         Code = RunProbe(U1, L"uacvirt32.exe", Args, Out, sizeof(Out));
         if (Has(Out, "impuser FAIL"))
+        {
+            /* LogonUser from a WoW64 process is a separate open item; the 64-bit probe still shows the
+             * effective flags of the other user's logon token (weaker: that process is never virtualized itself) */
             skip("S6a: the 32-bit probe cannot log the other user on (needs LogonUser from a WoW64 process): %s\n", Out);
+            StringCchPrintfW(Args, _countof(Args), L"impuser %ls %ls fw \"C:\\Program Files\\VirtT\\i.txt\" x", U2->Name, g_Password);
+            RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
+            ok(Has(Out, "VirtualizationEnabled=0"), "S6a (64-bit probe): the effective token of the other user must read Enabled 0: %s\n", Out);
+            ok(Has(Out, "win32=5"), "S6a (64-bit probe): the write must be refused: %s\n", Out);
+        }
         else
         {
         ok(Has(Out, "VirtualizationEnabled=0"), "S6a: the effective token of the other user must read Enabled 0: %s\n", Out);

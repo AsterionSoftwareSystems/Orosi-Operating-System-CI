@@ -10,7 +10,7 @@ include_directories(
 list(APPEND SOURCE
     fltlib.c
     message.c
-    stubs.c
+    find.c
     ${CMAKE_CURRENT_BINARY_DIR}/fltlib.def)
 
 add_library(fltlib MODULE ${SOURCE} rsrc.rc)

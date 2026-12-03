@@ -1769,6 +1769,16 @@ CmpGetVirtualizationTarget(
 
 NTSTATUS
 NTAPI
+CmpReferenceStoreOfKeyBody(
+    _In_ PCM_KEY_BODY Body,
+    _In_ ACCESS_MASK Access,
+    _In_ BOOLEAN Create,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PCM_KEY_BODY *StoreBody
+);
+
+NTSTATUS
+NTAPI
 CmpReferenceKeyForWrite(
     _In_ HANDLE KeyHandle,
     _In_ ACCESS_MASK Access,

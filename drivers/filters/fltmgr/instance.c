@@ -871,6 +871,7 @@ FltGetInstanceInformation(
             RtlZeroMemory(Standard, sizeof(*Standard));
             Standard->Flags = FLTFL_IASI_IS_MINIFILTER;
             Standard->Type.MiniFilter.FrameID = 0;
+            Standard->Type.MiniFilter.SupportedFeatures = 0xF;
             Standard->Type.MiniFilter.VolumeFileSystemType = Volume->FileSystemType;
             Offset = sizeof(*Standard);
             Standard->Type.MiniFilter.InstanceNameLength = Instance->Name.Length;

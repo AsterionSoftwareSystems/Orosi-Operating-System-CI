@@ -503,7 +503,7 @@ public:
             if (m_Pins[i].hIcon)
                 DestroyIcon(m_Pins[i].hIcon);
         }
-        m_Pins.RemoveAll();
+        m_Pins.SetCount(0);
     }
 
     VOID ReloadPins()

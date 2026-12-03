@@ -402,6 +402,53 @@ LuafvBuildStorePath(
     return STATUS_SUCCESS;
 }
 
+/* Whether a virtualized copy already exists in the store. The probe open is
+ * issued below our own instance so it does not re-enter this callback. */
+static
+BOOLEAN
+LuafvStoreExists(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PCUNICODE_STRING StorePath)
+{
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    HANDLE Handle = NULL;
+    NTSTATUS Status;
+
+    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)StorePath,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL,
+                             FILE_READ_ATTRIBUTES, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_OPEN, FILE_NON_DIRECTORY_FILE, NULL, 0, 0);
+    if (NT_SUCCESS(Status))
+    {
+        FltClose(Handle);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* Redirect the create to the store path with STATUS_REPARSE. */
+static
+FLT_PREOP_CALLBACK_STATUS
+LuafvReparseToStore(
+    _Inout_ PFLT_CALLBACK_DATA Data,
+    _In_ PCUNICODE_STRING StorePath)
+{
+    NTSTATUS Status;
+
+    Status = IoReplaceFileObjectName(Data->Iopb->TargetFileObject,
+                                     StorePath->Buffer, StorePath->Length);
+    if (!NT_SUCCESS(Status))
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+
+    Data->IoStatus.Status = STATUS_REPARSE;
+    Data->IoStatus.Information = IO_REPARSE;
+    return FLT_PREOP_COMPLETE;
+}
+
 static
 FLT_PREOP_CALLBACK_STATUS
 FLTAPI
@@ -414,7 +461,6 @@ LuafvPreCreate(
     UNICODE_STRING Relative;
     NTSTATUS Status;
 
-    UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
 
     /* Eligibility is a token property; test it before the costlier normalized
@@ -462,13 +508,26 @@ LuafvPreCreate(
 
             if (NT_SUCCESS(Status))
             {
-                /* Resolve the per-user store target. The access-denial probe,
-                 * copy-on-write and the reparse that use it land in the next
-                 * commit; this commit keeps the real result. */
                 Status = LuafvBuildStorePath(UserInfo->User.Sid, &Relative, &StorePath);
                 ExFreePool(UserInfo);
                 if (NT_SUCCESS(Status) && StorePath.Buffer != NULL)
+                {
+                    FLT_PREOP_CALLBACK_STATUS Callback = FLT_PREOP_SUCCESS_NO_CALLBACK;
+
+                    /* A virtualized copy already exists: redirect the create to
+                     * it. The access-denial probe and copy-on-write that create a
+                     * new store copy land in the next commits. */
+                    if (LuafvStoreExists(FltObjects->Instance, &StorePath))
+                        Callback = LuafvReparseToStore(Data, &StorePath);
+
                     ExFreePoolWithTag(StorePath.Buffer, LUAFV_POOL_TAG);
+
+                    if (Callback == FLT_PREOP_COMPLETE)
+                    {
+                        FltReleaseFileNameInformation(NameInfo);
+                        return FLT_PREOP_COMPLETE;
+                    }
+                }
             }
         }
     }

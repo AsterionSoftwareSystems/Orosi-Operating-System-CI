@@ -223,7 +223,20 @@ TestStoreFinalLink(HANDLE Token)
     }
     RegCloseKey(Key);
 
-    RegDeleteKeyW(HKEY_CURRENT_USER, VIRT_OLD_STORE);
+    /* The store twin must be gone for the link to take its place: only the test's own value is
+       removed, and a profile whose twin holds anything else keeps it and skips the case */
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, VIRT_OLD_STORE, 0, KEY_SET_VALUE, &Key) == ERROR_SUCCESS)
+    {
+        RegDeleteValueW(Key, VIRT_VALUE);
+        RegCloseKey(Key);
+    }
+    DeleteIfEmpty(VIRT_OLD_STORE);
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, VIRT_OLD_STORE, 0, KEY_QUERY_VALUE, &Key) == ERROR_SUCCESS)
+    {
+        RegCloseKey(Key);
+        skip("The store key of HKLM\\SOFTWARE\\Microsoft holds data: link case not run\n");
+        goto Done;
+    }
     Error = RegCreateKeyExW(HKEY_CURRENT_USER, VIRT_OLD_STORE, 0, NULL, REG_OPTION_VOLATILE | REG_OPTION_CREATE_LINK,
                             KEY_ALL_ACCESS | KEY_CREATE_LINK, NULL, &Link, NULL);
     if (Error != ERROR_SUCCESS)

@@ -1910,6 +1910,116 @@ MsvpRefreshCredentialsForAccount(
 }
 
 /*
+ * WoW64 support: a 32-bit client builds MSV1_0_INTERACTIVE_LOGON with
+ * 32-bit UNICODE_STRINGs. Detect such clients and convert the submit
+ * buffer to the native layout; every client-supplied offset and length
+ * is bounded against the submit buffer size.
+ */
+typedef struct _MSV1_0_INTERACTIVE_LOGON32
+{
+    MSV1_0_LOGON_SUBMIT_TYPE MessageType;
+    UNICODE_STRING32 LogonDomainName;
+    UNICODE_STRING32 UserName;
+    UNICODE_STRING32 Password;
+} MSV1_0_INTERACTIVE_LOGON32, *PMSV1_0_INTERACTIVE_LOGON32;
+
+static
+BOOLEAN
+MsvClientIsWow64(VOID)
+{
+    SECPKG_CLIENT_INFO ClientInfo;
+    HANDLE ProcessHandle;
+    PVOID Wow64Info = NULL;
+    BOOLEAN Wow64 = FALSE;
+
+    if ((LsaGetClientInfo == NULL) ||
+        !NT_SUCCESS(LsaGetClientInfo(&ClientInfo)))
+    {
+        return FALSE;
+    }
+
+    ProcessHandle = OpenProcess(PROCESS_QUERY_INFORMATION,
+                                FALSE,
+                                ClientInfo.ProcessID);
+    if (ProcessHandle == NULL)
+        return FALSE;
+
+    if (NT_SUCCESS(NtQueryInformationProcess(ProcessHandle,
+                                             ProcessWow64Information,
+                                             &Wow64Info,
+                                             sizeof(Wow64Info),
+                                             NULL)))
+    {
+        Wow64 = (Wow64Info != NULL);
+    }
+
+    CloseHandle(ProcessHandle);
+    return Wow64;
+}
+
+static
+NTSTATUS
+MsvConvertString32(
+    _In_ const UNICODE_STRING32 *Source,
+    _In_ ULONG Base32,
+    _In_ PVOID Buffer,
+    _In_ ULONG BufferSize,
+    _Out_ PUNICODE_STRING Target)
+{
+    ULONG Offset;
+
+    Target->Length = Source->Length;
+    Target->MaximumLength = Source->Length;
+
+    if (Source->Length == 0)
+    {
+        Target->Buffer = NULL;
+        return STATUS_SUCCESS;
+    }
+
+    if (Source->Buffer < Base32)
+        return STATUS_INVALID_PARAMETER;
+
+    Offset = Source->Buffer - Base32;
+    if ((Offset > BufferSize) || (Source->Length > BufferSize - Offset))
+        return STATUS_INVALID_PARAMETER;
+
+    Target->Buffer = (PWCH)((ULONG_PTR)Buffer + Offset);
+    return STATUS_SUCCESS;
+}
+
+static
+NTSTATUS
+MsvConvertLogonInfo32(
+    _In_ PVOID Buffer,
+    _In_ PVOID ClientBufferBase,
+    _In_ ULONG SubmitBufferSize,
+    _Out_ PMSV1_0_INTERACTIVE_LOGON Converted)
+{
+    PMSV1_0_INTERACTIVE_LOGON32 Info32 = (PMSV1_0_INTERACTIVE_LOGON32)Buffer;
+    ULONG Base32 = (ULONG)(ULONG_PTR)ClientBufferBase;
+    NTSTATUS Status;
+
+    if (SubmitBufferSize < sizeof(*Info32))
+        return STATUS_INVALID_PARAMETER;
+
+    Converted->MessageType = Info32->MessageType;
+
+    Status = MsvConvertString32(&Info32->LogonDomainName, Base32, Buffer, SubmitBufferSize,
+                                &Converted->LogonDomainName);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = MsvConvertString32(&Info32->UserName, Base32, Buffer, SubmitBufferSize,
+                                &Converted->UserName);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    return MsvConvertString32(&Info32->Password, Base32, Buffer, SubmitBufferSize,
+                              &Converted->Password);
+}
+
+/*
  * Handle Network logon
  */
 static
@@ -2097,6 +2207,8 @@ LsaApLogonUserEx2(IN PLSA_CLIENT_REQUEST ClientRequest,
         PlainNetwork)
     {
         PMSV1_0_INTERACTIVE_LOGON LogonInfo;
+        MSV1_0_INTERACTIVE_LOGON LogonInfoStorage;
+        BOOLEAN ClientWow64;
         ULONG_PTR PtrOffset;
 
         if (SubmitBufferSize < sizeof(MSV1_0_INTERACTIVE_LOGON))
@@ -2106,6 +2218,21 @@ LsaApLogonUserEx2(IN PLSA_CLIENT_REQUEST ClientRequest,
         }
 
         LogonInfo = (PMSV1_0_INTERACTIVE_LOGON)ProtocolSubmitBuffer;
+
+        ClientWow64 = MsvClientIsWow64();
+        if (ClientWow64)
+        {
+            Status = MsvConvertLogonInfo32(ProtocolSubmitBuffer,
+                                           ClientBufferBase,
+                                           SubmitBufferSize,
+                                           &LogonInfoStorage);
+            if (!NT_SUCCESS(Status))
+            {
+                ERR("Invalid WoW64 submit buffer\n");
+                return Status;
+            }
+            LogonInfo = &LogonInfoStorage;
+        }
 
         if (LogonInfo->MessageType != MsV1_0InteractiveLogon &&
             LogonInfo->MessageType != MsV1_0WorkstationUnlockLogon)
@@ -2134,7 +2261,8 @@ LsaApLogonUserEx2(IN PLSA_CLIENT_REQUEST ClientRequest,
         if (LogonInfo->LogonDomainName.Length)
         {
             // TODO: Check for Buffer limits wrt. ClientBufferBase and alignment.
-            LogonInfo->LogonDomainName.Buffer = FIXUP_POINTER(LogonInfo->LogonDomainName.Buffer, PtrOffset);
+            if (!ClientWow64)
+                LogonInfo->LogonDomainName.Buffer = FIXUP_POINTER(LogonInfo->LogonDomainName.Buffer, PtrOffset);
             LogonInfo->LogonDomainName.MaximumLength = LogonInfo->LogonDomainName.Length;
         }
         else
@@ -2148,7 +2276,8 @@ LsaApLogonUserEx2(IN PLSA_CLIENT_REQUEST ClientRequest,
 
         /* UserName is mandatory and cannot be an empty string */
         // TODO: Check for Buffer limits wrt. ClientBufferBase and alignment.
-        LogonInfo->UserName.Buffer = FIXUP_POINTER(LogonInfo->UserName.Buffer, PtrOffset);
+        if (!ClientWow64)
+            LogonInfo->UserName.Buffer = FIXUP_POINTER(LogonInfo->UserName.Buffer, PtrOffset);
         LogonInfo->UserName.MaximumLength = LogonInfo->UserName.Length;
 
         Status = RtlValidateUnicodeString(0, &LogonInfo->UserName);
@@ -2170,7 +2299,8 @@ LsaApLogonUserEx2(IN PLSA_CLIENT_REQUEST ClientRequest,
         if (LogonInfo->Password.Length)
         {
             // TODO: Check for Buffer limits wrt. ClientBufferBase and alignment.
-            LogonInfo->Password.Buffer = FIXUP_POINTER(LogonInfo->Password.Buffer, PtrOffset);
+            if (!ClientWow64)
+                LogonInfo->Password.Buffer = FIXUP_POINTER(LogonInfo->Password.Buffer, PtrOffset);
             LogonInfo->Password.MaximumLength = LogonInfo->Password.Length;
         }
         else

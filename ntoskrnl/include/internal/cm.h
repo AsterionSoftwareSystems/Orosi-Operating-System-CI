@@ -1767,6 +1767,16 @@ CmpGetVirtualizationTarget(
     _Out_ PUNICODE_STRING StorePath
 );
 
+NTSTATUS
+NTAPI
+CmpReferenceKeyForWrite(
+    _In_ HANDLE KeyHandle,
+    _In_ ACCESS_MASK Access,
+    _In_ BOOLEAN Create,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PCM_KEY_BODY *KeyBody
+);
+
 BOOLEAN
 NTAPI
 CmpIsVirtualizedCaller(

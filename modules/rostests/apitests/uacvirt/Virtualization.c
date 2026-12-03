@@ -29,6 +29,7 @@ typedef struct
 
 static WCHAR g_ProbeDir[MAX_PATH];
 static WCHAR g_Password[40];
+static BOOL g_LastViaSeclogon;   /* the last probe was started through seclogon (a new logon) */
 
 BOOLEAN WINAPI SystemFunction036(PVOID Buffer, ULONG Length);   /* RtlGenRandom */
 
@@ -130,6 +131,7 @@ static int RunProbe(const VUSER *User, PCWSTR Exe, PCWSTR Args, char *Out, DWORD
     static UINT Seq;
 
     Out[0] = 0;
+    g_LastViaSeclogon = FALSE;
     if (!CreatePipe(&Read, &Write, &Sa, 0))
         return -1;
     SetHandleInformation(Read, HANDLE_FLAG_INHERIT, 0);
@@ -161,6 +163,7 @@ static int RunProbe(const VUSER *User, PCWSTR Exe, PCWSTR Args, char *Out, DWORD
         StringCchPrintfW(Full, _countof(Full), L"\"%ls\\cmd.exe\" /c \"%ls > %ls 2>&1\"", Sys, Cmd, OutFile);
         Ok = CreateProcessWithLogonW(User->Name, L".", g_Password, 0, NULL, Full, CREATE_NO_WINDOW, NULL, g_ProbeDir, &Si2, &Pi);
         ViaFile = Ok;
+        g_LastViaSeclogon = TRUE;
     }
     if (!Ok)
     {
@@ -780,8 +783,12 @@ static void RunHardeningRows(VUSER *U1)
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
 }
 
-/* S1: EnableVirtualization is read live. A process created after the write to 0 is not eligible and its write is
- * refused; after the write back to 1 the next process is virtualized again */
+/* S1: EnableVirtualization is read only when the logon token is created (measured on the reference).
+ *  - the same logon after the policy is set to 0: Allowed 1 Enabled 1 and the write still virtualizes
+ *  - a new logon while it is 0: Allowed 0 Enabled 0, the write is refused
+ *  - set back to 1, a new logon: Allowed 1 Enabled 1 and the write virtualizes again
+ * A probe started through seclogon is a new logon every time, so the same-logon rows only run when the probes
+ * are started with the token of the existing logon. */
 static void RunPolicyRows(VUSER *U1)
 {
     static const WCHAR Policy[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
@@ -790,6 +797,7 @@ static void RunPolicyRows(VUSER *U1)
     BOOL Had;
     char Out[1024];
     WCHAR Store[MAX_PATH];
+    VUSER Fresh;
     int Code;
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, Policy, 0, KEY_READ | KEY_WRITE | KEY_WOW64_64KEY, &H) != ERROR_SUCCESS)
@@ -799,45 +807,67 @@ static void RunPolicyRows(VUSER *U1)
     }
     Had = RegQueryValueExW(H, L"EnableVirtualization", NULL, NULL, (LPBYTE)&Old, &Len) == ERROR_SUCCESS;
     CreateDirectoryW(PROBE_REAL_DIR, NULL);
-    StorePath(U1, L"Program Files\\VirtT\\p.txt", Store, _countof(Store));
-    DeleteFileW(Store);
 
     RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&Zero, sizeof(Zero));
-    /* a new process in the logon that already exists: Enabled must read 0; Allowed is recorded (the token of an
-     * existing logon keeps the flag it was created with) */
+
+    /* same logon: no live gate */
     RunProbe(U1, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
-    ok(Has(Out, "VirtualizationEnabled=0"), "S1: with EnableVirtualization=0 a new process must read Enabled 0: %s\n", Out);
-    trace("S1: same logon after the policy flip: %s\n", Out);
+    if (g_LastViaSeclogon)
+        skip("S1: probes start through seclogon (a new logon each time); the same-logon rows need the logon token path\n");
+    else
     {
-        VUSER Fresh = *U1;
-
-        Fresh.Token = NULL;
-        if (LogonUserW(U1->Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Fresh.Token))
-        {
-            RunProbe(&Fresh, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
-            /* measured on the reference: a token created while the policy is 0 reads Allowed 0 and Enabled 0 */
-            ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
-               "S1: a token from a new logon must read Allowed/Enabled 0 while the policy is 0: %s\n", Out);
-            CloseHandle(Fresh.Token);
-        }
-        else
-            skip("S1: cannot create a second logon\n");
+        ok(Has(Out, "VirtualizationAllowed=1") && Has(Out, "VirtualizationEnabled=1"),
+           "S1: the existing logon must keep Allowed/Enabled 1 after the policy flip: %s\n", Out);
+        StorePath(U1, L"Program Files\\VirtT\\p0.txt", Store, _countof(Store));
+        DeleteFileW(Store);
+        Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p0.txt\" same", Out, sizeof(Out));
+        ok(Code == 0 && Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p0.txt"),
+           "S1: the write of the existing logon must still be virtualized after the policy flip: %s\n", Out);
+        DeleteFileW(Store);
     }
-    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p.txt\" off", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "S1: the write must be refused while virtualization is off: %s\n", Out);
-    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p.txt"), "S1: a file appeared while virtualization is off\n");
 
+    /* a new logon while the policy is 0 */
+    Fresh = *U1;
+    Fresh.Token = NULL;
+    if (LogonUserW(U1->Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Fresh.Token))
+    {
+        RunProbe(&Fresh, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
+        ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
+           "S1: a token from a new logon must read Allowed/Enabled 0 while the policy is 0: %s\n", Out);
+        StorePath(U1, L"Program Files\\VirtT\\p1.txt", Store, _countof(Store));
+        Code = RunProbe(&Fresh, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p1.txt\" off", Out, sizeof(Out));
+        ok(Code != 0 && Has(Out, "win32=5"), "S1: the write of a new logon must be refused while the policy is 0: %s\n", Out);
+        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p1.txt"), "S1: a file appeared for a new logon while the policy is 0\n");
+        CloseHandle(Fresh.Token);
+    }
+    else
+        skip("S1: cannot create a new logon\n");
+
+    /* back to 1: the next new logon is virtualized again */
     RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&One, sizeof(One));
-    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p.txt\" on", Out, sizeof(Out));
-    ok(Code == 0 && Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p.txt"),
-       "S1: the next process after setting 1 must be virtualized again: %s\n", Out);
+    Fresh = *U1;
+    Fresh.Token = NULL;
+    if (LogonUserW(U1->Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Fresh.Token))
+    {
+        RunProbe(&Fresh, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
+        ok(Has(Out, "VirtualizationAllowed=1") && Has(Out, "VirtualizationEnabled=1"),
+           "S1: a new logon after setting 1 must read Allowed/Enabled 1: %s\n", Out);
+        StorePath(U1, L"Program Files\\VirtT\\p2.txt", Store, _countof(Store));
+        DeleteFileW(Store);
+        Code = RunProbe(&Fresh, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p2.txt\" on", Out, sizeof(Out));
+        ok(Code == 0 && Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p2.txt"),
+           "S1: a new logon after setting 1 must be virtualized again: %s\n", Out);
+        DeleteFileW(Store);
+        CloseHandle(Fresh.Token);
+    }
+    else
+        skip("S1: cannot create a new logon\n");
 
     if (Had)
         RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&Old, sizeof(Old));
     else
         RegDeleteValueW(H, L"EnableVirtualization");
     RegCloseKey(H);
-    DeleteFileW(Store);
     RemoveDirectoryW(PROBE_REAL_DIR);
 }
 

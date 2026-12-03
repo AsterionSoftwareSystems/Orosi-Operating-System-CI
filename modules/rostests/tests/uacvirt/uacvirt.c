@@ -613,6 +613,12 @@ int main(int argc, char **argv)
             return 1;
         return Dispatch(argc - 1, argv + 1);
     }
+    if (argc > 2 && !strcmp(argv[1], "on"))
+    {
+        if (TokSet("1", 1))
+            return 1;
+        return Dispatch(argc - 1, argv + 1);
+    }
     if (argc > 4 && !strcmp(argv[1], "impuser"))
     {
         /* impuser <user> <password> <command...>: log another user on and run the command on a thread that

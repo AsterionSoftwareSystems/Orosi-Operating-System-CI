@@ -235,6 +235,31 @@ static void MakeOutDir(VUSER *U)
     LocalFree(Sa.lpSecurityDescriptor);
 }
 
+/* The S6a rows impersonate another user's token; without SeImpersonate that is identification level only */
+static void GrantImpersonate(PCWSTR Name, BOOL Add)
+{
+    BYTE SidBuf[SECURITY_MAX_SID_SIZE];
+    WCHAR Dom[256];
+    DWORD SidLen = sizeof(SidBuf), DomLen = _countof(Dom);
+    SID_NAME_USE Use;
+    LSA_OBJECT_ATTRIBUTES Oa = { 0 };
+    LSA_HANDLE Pol;
+    LSA_UNICODE_STRING Priv;
+
+    if (!LookupAccountNameW(NULL, Name, SidBuf, &SidLen, Dom, &DomLen, &Use))
+        return;
+    if (LsaOpenPolicy(NULL, &Oa, POLICY_ALL_ACCESS, &Pol) != 0)
+        return;
+    Priv.Buffer = (PWSTR)L"SeImpersonatePrivilege";
+    Priv.Length = (USHORT)(lstrlenW(Priv.Buffer) * sizeof(WCHAR));
+    Priv.MaximumLength = Priv.Length + sizeof(WCHAR);
+    if (Add)
+        LsaAddAccountRights(Pol, SidBuf, &Priv, 1);
+    else
+        LsaRemoveAccountRights(Pol, SidBuf, FALSE, &Priv, 1);
+    LsaClose(Pol);
+}
+
 static BOOL MakeUser(VUSER *U, PCWSTR Name)
 {
     USER_INFO_1 Info = { 0 };
@@ -250,6 +275,7 @@ static BOOL MakeUser(VUSER *U, PCWSTR Name)
     Info.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
     if (NetUserAdd(NULL, 1, (LPBYTE)&Info, NULL) != NERR_Success)
         return FALSE;
+    GrantImpersonate(Name, TRUE);
     if (!LogonUserW(Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &U->Token))
         return FALSE;
     Pi.lpUserName = (LPWSTR)Name;
@@ -271,6 +297,7 @@ static void FreeUser(VUSER *U)
         UnloadUserProfile(U->Token, U->Profile);
     if (U->Token)
         CloseHandle(U->Token);
+    GrantImpersonate(U->Name, FALSE);
     NetUserDel(NULL, U->Name);
     if (U->SidStr[0])
         DeleteProfileW(U->SidStr, NULL, NULL);
@@ -372,8 +399,8 @@ static void RunTokenRows(VUSER *U1)
     ok(Code == 0, "S4: tokset 0 on an eligible process fails: %s\n", Out);
     if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
-        Code = RunProbe(U1, L"uacvirt64.exe", L"tokset 1", Out, sizeof(Out));
-        ok(Code != 0, "S4: tokset 1 from an ineligible process must fail, got: %s\n", Out);
+        Code = RunProbe(U1, L"uacvirt64.exe", L"on tokset 1", Out, sizeof(Out));
+        trace("S4: tokset 1 from a 64-bit process, exit %d: %s\n", Code, Out);
     }
 }
 
@@ -735,6 +762,13 @@ static void RunHardeningRows(VUSER *U1)
             ok(Code != 0 && Has(Out, "win32=5"), "MUST-1%c: the write through a planted store link must be denied: %s\n", 'a' + Variant, Out);
             ok(!RealHasValue(L"SOFTWARE\\VirtTarget", L"v", 0), "MUST-1%c: the link target received the value\n", 'a' + Variant);
             ok(!RealHasValue(L"SOFTWARE\\VirtT", L"v", KEY_WOW64_32KEY), "MUST-1%c: the real key received the value\n", 'a' + Variant);
+            StringCchPrintfW(Args, _countof(Args), L"rls %hs", StoreLinkKey);
+            RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
+            ok(!Has(Out, "value v"), "MUST-1%c: a value was stored on the link node: %s\n", 'a' + Variant, Out);
+            StringCchPrintfW(Args, _countof(Args), L"rls %hs", StoreLinkKeyWow);
+            RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
+            ok(!Has(Out, "value v"), "MUST-1%c: a value was stored on the Wow6432Node link node: %s\n", 'a' + Variant, Out);
+            ok(!StoreValue(U1, L"", L"v", &V), "MUST-1%c: a value reached the store twin of the key\n", 'a' + Variant);
             StringCchPrintfW(Args, _countof(Args), L"rdl %hs", StoreLinkKey);
             RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
             StringCchPrintfW(Args, _countof(Args), L"rdl %hs", StoreLinkKeyWow);
@@ -907,6 +941,19 @@ static void RunOptOutRows(VUSER *U1, VUSER *U2)
     Code = RunProbe(U1, L"uacvirt32.exe", L"off rw HKLM\\SOFTWARE\\VirtT o 1", Out, sizeof(Out));
     ok(Code != 0 && Has(Out, "win32=5"), "S4: the registry write must be refused after the opt-out: %s\n", Out);
     ok(!StoreValue(U1, L"", L"o", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"o", KEY_WOW64_32KEY), "S4: a value appeared after the opt-out\n");
+
+    /* a 64-bit process is never redirected, even after it sets the flag */
+    if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
+    {
+        Code = RunProbe(U1, L"uacvirt64.exe", L"on fw \"C:\\Program Files\\VirtT\\n64.txt\" x", Out, sizeof(Out));
+        ok(Code != 0 && Has(Out, "win32=5"), "S4: a 64-bit process must still be refused after tokset 1: %s\n", Out);
+        StorePath(U1, L"Program Files\\VirtT\\n64.txt", Store, _countof(Store));
+        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\n64.txt"), "S4: a file appeared for a 64-bit process after tokset 1\n");
+        Code = RunProbe(U1, L"uacvirt64.exe", L"on rw HKLM\\SOFTWARE\\VirtT n64 1", Out, sizeof(Out));
+        ok(Code != 0 && Has(Out, "win32=5"), "S4: a 64-bit registry write must still be refused after tokset 1: %s\n", Out);
+        ok(!StoreValue(U1, L"", L"n64", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_32KEY) &&
+           !RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_64KEY), "S4: a value appeared for a 64-bit process after tokset 1\n");
+    }
 
     /* S6a (measured): a thread impersonating the logon token of another user reads Enabled 0, so its writes are
      * refused and nothing lands in either user's store */

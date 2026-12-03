@@ -2102,7 +2102,7 @@ HRESULT CTipbarAccessible::Initialize()
     ITypeLib *pTypeLib;
     hr = ::LoadRegTypeLib(LIBID_Accessibility, 1, 0, 0, &pTypeLib);
     if (FAILED(hr))
-        hr = ::LoadTypeLib(L"OLEACC.DLL", &pTypeLib);
+        hr = ::LoadTypeLibEx(L"OLEACC.DLL", REGKIND_NONE, &pTypeLib); /* type info only; no HKLM registration write */
 
     if (SUCCEEDED(hr))
     {

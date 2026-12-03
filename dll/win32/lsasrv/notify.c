@@ -58,6 +58,7 @@ LsapGetNotificationEntry(
 }
 
 
+
 static
 NTSTATUS
 LsapAddNotification(
@@ -85,10 +86,19 @@ LsapAddNotification(
     pEntry->ClientId = pRequestMsg->h.ClientId;
 
     /* Open the client process */
-    Status = NtOpenProcess(&hProcess,
-                           PROCESS_DUP_HANDLE,
-                           NULL,
-                           pEntry->ClientId.UniqueProcess);
+    {
+        CLIENT_ID ClientId;
+        OBJECT_ATTRIBUTES ObjectAttributes;
+
+        ClientId.UniqueProcess = pEntry->ClientId.UniqueProcess;
+        ClientId.UniqueThread = NULL;
+        /* this kernel probes ObjectAttributes unconditionally; NULL faults */
+        InitializeObjectAttributes(&ObjectAttributes, NULL, 0, NULL, NULL);
+        Status = NtOpenProcess(&hProcess,
+                               PROCESS_DUP_HANDLE,
+                               &ObjectAttributes,
+                               &ClientId);
+    }
     if (!NT_SUCCESS(Status))
     {
         ERR("NtOpenProcess() failed (Status 0x%08lx)\n", Status);

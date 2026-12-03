@@ -238,6 +238,41 @@ CmpReferenceVirtualStoreKey(
     return Status;
 }
 
+/* The caller's store key twinned with a machine key body, opened (or made) in the caller's mode */
+NTSTATUS
+NTAPI
+CmpReferenceStoreOfKeyBody(
+    _In_ PCM_KEY_BODY Body,
+    _In_ ACCESS_MASK Access,
+    _In_ BOOLEAN Create,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PCM_KEY_BODY *StoreBody)
+{
+    SECURITY_SUBJECT_CONTEXT SubjectContext;
+    UNICODE_STRING StorePath;
+    NTSTATUS Status = STATUS_ACCESS_DENIED;
+    ULONG Flags;
+
+    *StoreBody = NULL;
+    SeCaptureSubjectContext(&SubjectContext);
+    CmpLockRegistry();
+    CmpAcquireKcbLockShared(Body->KeyControlBlock);
+    if (!Body->KeyControlBlock->Delete)
+    {
+        Status = CmpGetVirtualizationTarget(Body->KeyControlBlock, NULL, &SubjectContext, PreviousMode,
+                                            &Flags, &StorePath);
+    }
+    CmpReleaseKcbLock(Body->KeyControlBlock);
+    CmpUnlockRegistry();
+    SeReleaseSubjectContext(&SubjectContext);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = CmpReferenceVirtualStoreKey(&StorePath, Create, Access, PreviousMode, StoreBody);
+    ExFreePoolWithTag(StorePath.Buffer, TAG_CM);
+    return Status;
+}
+
 /*
  * References a key handle for a write. When the handle lacks the access but its open recorded
  * it for virtualization (VirtualAccess), the write goes to the caller's store key instead, which
@@ -252,11 +287,8 @@ CmpReferenceKeyForWrite(
     _In_ KPROCESSOR_MODE PreviousMode,
     _Out_ PCM_KEY_BODY *KeyBody)
 {
-    SECURITY_SUBJECT_CONTEXT SubjectContext;
-    UNICODE_STRING StorePath;
     PCM_KEY_BODY Body;
-    NTSTATUS Status, Target = STATUS_ACCESS_DENIED;
-    ULONG Flags;
+    NTSTATUS Status;
 
     Status = ObReferenceObjectByHandle(KeyHandle, Access, CmpKeyObjectType, PreviousMode, (PVOID*)KeyBody, NULL);
     if (Status != STATUS_ACCESS_DENIED || PreviousMode != UserMode)
@@ -270,22 +302,7 @@ CmpReferenceKeyForWrite(
         return STATUS_ACCESS_DENIED;
     }
 
-    SeCaptureSubjectContext(&SubjectContext);
-    CmpLockRegistry();
-    CmpAcquireKcbLockShared(Body->KeyControlBlock);
-    if (!Body->KeyControlBlock->Delete)
-    {
-        Target = CmpGetVirtualizationTarget(Body->KeyControlBlock, NULL, &SubjectContext, PreviousMode,
-                                            &Flags, &StorePath);
-    }
-    CmpReleaseKcbLock(Body->KeyControlBlock);
-    CmpUnlockRegistry();
-    SeReleaseSubjectContext(&SubjectContext);
+    Status = CmpReferenceStoreOfKeyBody(Body, Access, Create, PreviousMode, KeyBody);
     ObDereferenceObject(Body);
-    if (!NT_SUCCESS(Target))
-        return STATUS_ACCESS_DENIED;
-
-    Status = CmpReferenceVirtualStoreKey(&StorePath, Create, Access, PreviousMode, KeyBody);
-    ExFreePoolWithTag(StorePath.Buffer, TAG_CM);
     return NT_SUCCESS(Status) ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
 }

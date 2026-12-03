@@ -1076,13 +1076,32 @@ NtQueryValueKey(IN HANDLE KeyHandle,
                         NULL,
                         &Status))
     {
+        PCM_KEY_BODY StoreObject = NULL;
+
+        /* A virtualized handle sees its store's value over the machine key's */
+        Status = STATUS_OBJECT_NAME_NOT_FOUND;
+        if ((KeyObject->VirtualFlags & CM_KEY_BODY_VIRTUAL) &&
+            NT_SUCCESS(CmpReferenceStoreOfKeyBody(KeyObject, KEY_QUERY_VALUE, FALSE, PreviousMode, &StoreObject)))
+        {
+            Status = CmpTransQueryValueKey(StoreObject,
+                                           &ValueNameCopy,
+                                           KeyValueInformationClass,
+                                           KeyValueInformation,
+                                           Length,
+                                           ResultLength);
+            ObDereferenceObject(StoreObject);
+        }
+
         /* Call the internal API */
-        Status = CmpTransQueryValueKey(KeyObject,
-                                       &ValueNameCopy,
-                                       KeyValueInformationClass,
-                                       KeyValueInformation,
-                                       Length,
-                                       ResultLength);
+        if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+        {
+            Status = CmpTransQueryValueKey(KeyObject,
+                                           &ValueNameCopy,
+                                           KeyValueInformationClass,
+                                           KeyValueInformation,
+                                           Length,
+                                           ResultLength);
+        }
 
         /* Do the post callback */
         Status = CmpPostCallbacks(&CallbackCall, Status);

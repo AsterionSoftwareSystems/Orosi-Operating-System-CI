@@ -244,7 +244,7 @@ START_TEST(RegVirtualization)
     Error = QueryDword(HKEY_CURRENT_USER, VIRT_STORE_KEY, VIRT_VALUE, &Value);
     ok(Error == ERROR_SUCCESS && Value == Data, "Store value: %ld, 0x%lx\n", Error, Value);
 
-    /* Row 2: an existing machine key; the store value wins, the machine key is untouched */
+    /* An existing machine key; the store value wins, the machine key is untouched */
     Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &Key);
     ok(Error == ERROR_SUCCESS, "Virtualized open of HKLM\\%ls for write: %ld\n", VIRT_OLD_KEY, Error);
     if (Error == ERROR_SUCCESS)

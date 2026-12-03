@@ -168,13 +168,9 @@ LuafvTokenIsHighIntegrity(
     return High;
 }
 
-/* Eligibility gate. The thread EFFECTIVE token is the only switch: it is
- * virtualization-enabled (and not high-integrity) for the eligible case. The
- * policy is captured into the token at logon/process creation, so the driver
- * reads no policy value. Using the effective token means an impersonated write
- * is never redirected; an identification/anonymous client token cannot be used
- * for access, so it is not eligible either. The flag is read live every time, so
- * a per-process opt-out takes effect immediately. */
+/* Eligibility: the thread effective token must be virtualization-enabled and not
+ * high-integrity. The effective token excludes impersonated and anonymous clients
+ * (rationale in the commit history). */
 static
 BOOLEAN
 LuafvRequestorIsVirtualizationEnabled(
@@ -485,13 +481,15 @@ LuafvStoreExists(
     IO_STATUS_BLOCK Iosb;
     FILE_ATTRIBUTE_TAG_INFORMATION TagInfo;
     HANDLE Handle = NULL;
+    PFILE_OBJECT FileObj = NULL;
     NTSTATUS Status;
+    ULONG Returned;
     BOOLEAN Usable = FALSE;
 
     InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)StorePath,
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
                                NULL, NULL);
-    Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL,
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, &FileObj,
                              FILE_READ_ATTRIBUTES, &ObjAttr, &Iosb, NULL,
                              FILE_ATTRIBUTE_NORMAL,
                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -499,12 +497,13 @@ LuafvStoreExists(
                              FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
     if (NT_SUCCESS(Status))
     {
-        /* A store entry that is itself a reparse point could be a planted
-         * junction aimed at a protected target; never redirect a create to it. */
-        Status = ZwQueryInformationFile(Handle, &Iosb, &TagInfo, sizeof(TagInfo),
-                                        FileAttributeTagInformation);
+        /* Never redirect to a store entry that is itself a reparse point. Query
+         * below our instance so the request does not re-enter filters above us. */
+        Status = FltQueryInformationFile(Instance, FileObj, &TagInfo, sizeof(TagInfo),
+                                         FileAttributeTagInformation, &Returned);
         Usable = NT_SUCCESS(Status) &&
                  !(TagInfo.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
+        ObDereferenceObject(FileObj);
         FltClose(Handle);
     }
     return Usable;
@@ -636,20 +635,28 @@ NTSTATUS
 LuafvCreateStoreTree(
     _In_ PFLT_INSTANCE Instance,
     _In_ PCUNICODE_STRING Volume,
-    _In_ PCUNICODE_STRING StorePath)
+    _In_ PCUNICODE_STRING StorePath,
+    _Out_opt_ PHANDLE FinalDir)
 {
     OBJECT_ATTRIBUTES ObjAttr;
     IO_STATUS_BLOCK Iosb;
     FILE_ATTRIBUTE_TAG_INFORMATION TagInfo;
     HANDLE Parent = NULL;
     HANDLE Child;
+    PFILE_OBJECT ChildObj;
     UNICODE_STRING Component;
     UNICODE_STRING VolumeRoot;
     NTSTATUS Status;
+    ULONG Returned;
     USHORT Chars = StorePath->Length / sizeof(WCHAR);
     USHORT VolChars = Volume->Length / sizeof(WCHAR);
     USHORT LastSep = 0;
     USHORT i, SegStart;
+
+    /* When requested, the final directory handle is returned open so the caller
+     * can create the store file relative to it (no re-parse of the full path). */
+    if (FinalDir != NULL)
+        *FinalDir = NULL;
 
     for (i = 0; i < Chars; i++)
     {
@@ -663,11 +670,8 @@ LuafvCreateStoreTree(
         StorePath->Buffer[VolChars] != L'\\')
         return STATUS_OBJECT_PATH_INVALID;
 
-    /* Open the volume ROOT directory: the device name plus the trailing
-     * separator that StorePath already carries. The bare device name is a
-     * volume (DASD) object, not a directory, so opening it with
-     * FILE_DIRECTORY_FILE fails - or hands back a volume handle that is the
-     * wrong parent for the relative walk - and the redirect would never fire. */
+    /* Open the volume ROOT directory (device name + the trailing separator the
+     * store path carries); the bare device name is a volume object, not a dir. */
     VolumeRoot.Buffer = StorePath->Buffer;
     VolumeRoot.Length = VolumeRoot.MaximumLength = (USHORT)((VolChars + 1) * sizeof(WCHAR));
     InitializeObjectAttributes(&ObjAttr, &VolumeRoot,
@@ -701,7 +705,8 @@ LuafvCreateStoreTree(
                                    OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
                                    Parent, NULL);
         Child = NULL;
-        Status = FltCreateFileEx(gLuafvFilter, Instance, &Child, NULL,
+        ChildObj = NULL;
+        Status = FltCreateFileEx(gLuafvFilter, Instance, &Child, &ChildObj,
                                  FILE_LIST_DIRECTORY | FILE_TRAVERSE, &ObjAttr, &Iosb, NULL,
                                  FILE_ATTRIBUTE_NORMAL,
                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -711,11 +716,11 @@ LuafvCreateStoreTree(
         if (!NT_SUCCESS(Status))
             return Status;  /* a level could not be created in the caller's store */
 
-        Status = ZwQueryInformationFile(Child, &Iosb, &TagInfo, sizeof(TagInfo),
-                                        FileAttributeTagInformation);
-        /* Fail closed: if the attribute query fails, or the level is a reparse
-         * point, stop rather than descend - a planted junction must never be
-         * traversed, and an unverifiable level is treated as one. */
+        /* Fail closed: a failed query or a reparse-point level stops the walk, so
+         * a planted junction is never descended (query below our instance). */
+        Status = FltQueryInformationFile(Instance, ChildObj, &TagInfo, sizeof(TagInfo),
+                                         FileAttributeTagInformation, &Returned);
+        ObDereferenceObject(ChildObj);
         if (!NT_SUCCESS(Status))
         {
             FltClose(Child);
@@ -730,7 +735,10 @@ LuafvCreateStoreTree(
         Parent = Child;
     }
 
-    FltClose(Parent);
+    if (FinalDir != NULL)
+        *FinalDir = Parent;  /* caller closes it after the relative create */
+    else
+        FltClose(Parent);
     return STATUS_SUCCESS;
 }
 
@@ -867,12 +875,15 @@ LuafvCopyToStore(
 {
     OBJECT_ATTRIBUTES ObjAttr;
     IO_STATUS_BLOCK Iosb;
-    HANDLE Source = NULL, Dest = NULL;
+    HANDLE Source = NULL, Dest = NULL, FinalDir = NULL;
     PFILE_OBJECT SourceObj = NULL, DestObj = NULL;
+    UNICODE_STRING Final;
     NTSTATUS Status;
     PVOID Buffer = NULL;
     LARGE_INTEGER Offset;
     ULONG Got;
+    USHORT k, LastSep = 0;
+    USHORT Chars = StorePath->Length / sizeof(WCHAR);
     ULONG Disposition = (Data->Iopb->Parameters.Create.Options >> 24) & 0xFF;
     /* Only open/open-if keep the existing content; overwrite and supersede
      * truncate it, so the store copy can start empty and skip the read-copy. */
@@ -892,18 +903,26 @@ LuafvCopyToStore(
             return Status;
     }
 
-    Status = LuafvCreateStoreTree(Instance, Volume, StorePath);
+    Status = LuafvCreateStoreTree(Instance, Volume, StorePath, &FinalDir);
     if (!NT_SUCCESS(Status))
         goto Done;
 
-    /* Create the store copy fresh. If another writer created it first, use it
-     * only once it is a real (non-reparse) store file; otherwise keep the real
-     * result rather than reparse to a planted entry. */
-    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)StorePath,
+    /* Create the store copy fresh, relative to the walk's final directory handle
+     * so the create itself re-parses no path. If another writer created it first,
+     * use it only once it is a real (non-reparse) store file; otherwise keep the
+     * real result rather than reparse to a planted entry. */
+    for (k = 0; k < Chars; k++)
+    {
+        if (StorePath->Buffer[k] == L'\\')
+            LastSep = k;
+    }
+    Final.Buffer = &StorePath->Buffer[LastSep + 1];
+    Final.Length = Final.MaximumLength = (USHORT)((Chars - (LastSep + 1)) * sizeof(WCHAR));
+    InitializeObjectAttributes(&ObjAttr, &Final,
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
-                               NULL, NULL);
+                               FinalDir, NULL);
     Status = FltCreateFileEx(gLuafvFilter, Instance, &Dest, &DestObj,
-                             FILE_WRITE_DATA | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                             FILE_WRITE_DATA | DELETE | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
                              FILE_ATTRIBUTE_NORMAL, 0, FILE_CREATE,
                              FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
                                  FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
@@ -950,20 +969,26 @@ Done:
     if (Buffer != NULL)
         ExFreePoolWithTag(Buffer, LUAFV_POOL_TAG);
     if (DestObj != NULL)
+    {
+        /* On failure, delete the partial copy through its own handle (exact, no
+         * path re-parse) so a later open never reads truncated data. */
+        if (!NT_SUCCESS(Status))
+        {
+            FILE_DISPOSITION_INFORMATION Disp;
+            Disp.DeleteFile = TRUE;
+            FltSetInformationFile(Instance, DestObj, &Disp, sizeof(Disp),
+                                  FileDispositionInformation);
+        }
         ObDereferenceObject(DestObj);
+    }
     if (Dest != NULL)
         FltClose(Dest);
     if (SourceObj != NULL)
         ObDereferenceObject(SourceObj);
     if (Source != NULL)
         FltClose(Source);
-    if (!NT_SUCCESS(Status) && Dest != NULL)
-    {
-        InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)StorePath,
-                                   OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
-                                   NULL, NULL);
-        ZwDeleteFile(&ObjAttr);
-    }
+    if (FinalDir != NULL)
+        FltClose(FinalDir);
     return Status;
 }
 
@@ -981,12 +1006,8 @@ LuafvPreCreate(
 
     UNREFERENCED_PARAMETER(CompletionContext);
 
-    /* Only virtualize creates issued from user mode AND still running on the
-     * originating thread. The eligibility check and the access probe read the
-     * current thread's subject context, so that thread must be the requester: a
-     * kernel/system create, or a user create pended and resumed on a worker
-     * thread, would otherwise be evaluated against the wrong (often SYSTEM)
-     * token. Both conditions gate, fail-safe. */
+    /* Virtualize only a user-mode create still on its originating thread, so the
+     * current thread's token is the requester's (not a worker/SYSTEM thread). */
     if (Data->RequestorMode != UserMode || Data->Thread != PsGetCurrentThread())
         return FLT_PREOP_SUCCESS_NO_CALLBACK;
 
@@ -1060,7 +1081,7 @@ LuafvPreCreate(
                              LuafvNewFileWriteDenied(FltObjects->Instance, NameInfo))
                     {
                         if (NT_SUCCESS(LuafvCreateStoreTree(FltObjects->Instance,
-                                                            &NameInfo->Volume, &StorePath)))
+                                                            &NameInfo->Volume, &StorePath, NULL)))
                         {
                             Callback = LuafvReparseToStore(Data, &StorePath);
                         }

@@ -17,6 +17,8 @@
 #define UAC_SESSION_KEY     L"SYSTEM\\CurrentControlSet\\Control\\Session Manager"
 #define UAC_SAM_WAIT_MS     60000
 #define UAC_SAM_RETRY_MS    500
+#define UAC_ATTEMPTS_VALUE  L"OrosiUacUpgradeAttempts"
+#define UAC_UNKNOWN_BOOTS   3
 
 typedef enum _UAC_ADMIN_RESULT
 {
@@ -43,6 +45,14 @@ UacWriteDword(
     _In_ DWORD Value)
 {
     return RegSetKeyValueW(HKEY_LOCAL_MACHINE, Key, Name, REG_DWORD, &Value, sizeof(Value)) == ERROR_SUCCESS;
+}
+
+static VOID
+UacClearUpgradeState(VOID)
+{
+    RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, UAC_SETUP_KEY, UAC_DEFERRED_VALUE);
+    RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, UAC_SETUP_KEY, UAC_ATTEMPTS_VALUE);
+    RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, UAC_SETUP_KEY, UAC_PENDING_VALUE);
 }
 
 /* SAM starts after the LSA readiness event, so the first connect may come too early. */
@@ -157,21 +167,44 @@ done:
 }
 
 /*
- * Setup marks an upgrade (txtsetup.sif HiveInfs.Upgrade). Before the first logon,
- * UAC goes on only when another administrator can still sign in; otherwise it stays
- * off and Settings or OOBE asks. An evaluation SAM cannot answer keeps UAC off and
- * the mark, so the next boot decides.
+ * Setup marks an upgrade (txtsetup.sif HiveInfs.Upgrade). Before the first logon, UAC
+ * goes on only when another administrator can still sign in; otherwise it stays off and
+ * Settings or OOBE asks. A path that cannot prove another administrator keeps UAC off:
+ * lockout-safe, never a machine without an administrator who can approve an elevation.
  */
 VOID
 WlApplyUacUpgradeRule(VOID)
 {
     UAC_ADMIN_RESULT Result;
-    DWORD Pending = 0;
+    DWORD Pending = 0, Current = 0, Attempts = 0;
 
     if (!UacReadDword(UAC_SETUP_KEY, UAC_PENDING_VALUE, &Pending) || Pending == 0)
         return;
 
+    /* 1061 shipped an explicit 0 and the hive value is NOCLOBBER: a 1 now was chosen before the upgrade. */
+    if (UacReadDword(UAC_POLICY_KEY, L"EnableLUA", &Current) && Current != 0)
+    {
+        UacClearUpgradeState();
+        TRACE("WL: L9 upgrade: UAC was already on; it stays on\n");
+        return;
+    }
+
     Result = UacFindUsableAdmin();
+    if (Result == UacAdminUnknown)
+    {
+        /* SAM may answer on a later boot; after a few tries the ask moves to Settings or OOBE. */
+        UacReadDword(UAC_SETUP_KEY, UAC_ATTEMPTS_VALUE, &Attempts);
+        if (++Attempts < UAC_UNKNOWN_BOOTS)
+        {
+            UacWriteDword(UAC_POLICY_KEY, L"EnableLUA", 0);
+            UacWriteDword(UAC_SESSION_KEY, L"EnableLUABoot", 0);
+            UacWriteDword(UAC_SETUP_KEY, UAC_ATTEMPTS_VALUE, Attempts);
+            ERR("WL: L9 upgrade: SAM did not answer (boot %lu); UAC stays off for now\n", Attempts);
+            return;
+        }
+        Result = UacAdminNone;
+    }
+
     if (Result == UacAdminFound)
     {
         if (!UacWriteDword(UAC_POLICY_KEY, L"EnableLUA", 1))
@@ -181,23 +214,15 @@ WlApplyUacUpgradeRule(VOID)
         }
         /* LSA reads EnableLUA per logon, so this boot's first logon is already split. */
         UacWriteDword(UAC_SESSION_KEY, L"EnableLUABoot", 1);
-        RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, UAC_SETUP_KEY, UAC_DEFERRED_VALUE);
-        RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, UAC_SETUP_KEY, UAC_PENDING_VALUE);
+        UacClearUpgradeState();
         TRACE("WL: L9 upgrade: an administrator other than RID 500 exists; UAC is on\n");
         return;
     }
 
-    /* Fail closed: an absent EnableLUA reads as 1 in LSA, so write the 0 explicitly. */
+    /* Lockout-safe: an absent EnableLUA reads as 1 in LSA, so the 0 is written explicitly. */
     UacWriteDword(UAC_POLICY_KEY, L"EnableLUA", 0);
     UacWriteDword(UAC_SESSION_KEY, L"EnableLUABoot", 0);
-    if (Result == UacAdminNone)
-    {
-        UacWriteDword(UAC_SETUP_KEY, UAC_DEFERRED_VALUE, 1);
-        RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, UAC_SETUP_KEY, UAC_PENDING_VALUE);
-        ERR("WL: L9 upgrade: no enabled administrator other than RID 500; UAC stays off\n");
-    }
-    else
-    {
-        ERR("WL: L9 upgrade: SAM did not answer; UAC stays off until the next boot decides\n");
-    }
+    UacClearUpgradeState();
+    UacWriteDword(UAC_SETUP_KEY, UAC_DEFERRED_VALUE, 1);
+    ERR("WL: L9 upgrade: no enabled administrator other than RID 500; UAC stays off and Settings asks\n");
 }

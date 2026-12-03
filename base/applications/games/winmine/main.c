@@ -147,6 +147,7 @@ static void ChooseTile( BOARD *p_board )
         break;
     }
     p_board->tile = tile;
+    p_board->tile_pref = tile;
     p_board->src_tile = 16;
     if( p_board->hMinesNative ) {
         DeleteObject( p_board->hMinesNative );
@@ -340,6 +341,38 @@ static void MoveOnScreen(RECT* rect)
     ShiftBetween(&rect->top, &rect->bottom, mi.rcWork.top, mi.rcWork.bottom);
 }
 
+/* The largest tile edge, at most the chosen one, with which the whole window (frame and menu
+ * included) still fits the work area of the nearest monitor: a 99x99 custom board at 16 px
+ * is wider and taller than most screens and used to land off-screen. Every other size
+ * (margins, LEDs, face) scales with the tile through SC(), so the window shrinks with it. */
+static unsigned FitTile( BOARD *p_board, unsigned tile )
+{
+    HMONITOR hMonitor;
+    MONITORINFO mi;
+    RECT frame = { 0, 0, 0, 0 };
+    int avail, fit;
+
+    hMonitor = MonitorFromWindow( p_board->hWnd, MONITOR_DEFAULTTONEAREST );
+    mi.cbSize = sizeof(mi);
+    if( !hMonitor || !GetMonitorInfoW( hMonitor, &mi ) )
+        return tile;
+    AdjustWindowRect( &frame, wnd_style, TRUE );
+
+    /* width = cols * tile + tile * 2 * BOARD_WMARGIN / 16 */
+    avail = (mi.rcWork.right - mi.rcWork.left) - (frame.right - frame.left);
+    fit = MulDiv( avail, 16, (int)p_board->cols * 16 + BOARD_WMARGIN * 2 );
+    if( fit < (int)tile )
+        tile = fit;
+    /* height = rows * tile + tile * (LED_HEIGHT + 3 * BOARD_HMARGIN) / 16 */
+    avail = (mi.rcWork.bottom - mi.rcWork.top) - (frame.bottom - frame.top);
+    fit = MulDiv( avail, 16, (int)p_board->rows * 16 + LED_HEIGHT + BOARD_HMARGIN * 3 );
+    if( fit < (int)tile )
+        tile = fit;
+    if( tile < 6 )
+        tile = 6;
+    return tile;
+}
+
 static void LayoutBoard( BOARD *p_board );
 
 static void CreateBoard( BOARD *p_board )
@@ -376,6 +409,9 @@ static void LayoutBoard( BOARD *p_board )
 {
     int left, top, bottom, right;
     RECT wnd_rect;
+
+    /* refit from the chosen edge, so a smaller board after a huge one grows back */
+    p_board->tile = FitTile( p_board, p_board->tile_pref ? p_board->tile_pref : p_board->tile );
 
     p_board->width = p_board->cols * p_board->tile + SC( p_board, BOARD_WMARGIN * 2 );
 

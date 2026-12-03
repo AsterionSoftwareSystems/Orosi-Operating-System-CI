@@ -274,6 +274,25 @@ Done:
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\LntOther");
 }
 
+/* Whether a handle to a machine key really holds write access, so writing through it would change the machine key */
+static
+BOOL
+HoldsRealWrite(HKEY Key)
+{
+    OBJECT_BASIC_INFORMATION Info;
+    NTSTATUS Status;
+
+    Status = NtQueryObject(Key, ObjectBasicInformation, &Info, sizeof(Info), NULL);
+    ok(NT_SUCCESS(Status), "NtQueryObject: 0x%lx\n", Status);
+    if (!NT_SUCCESS(Status) || (Info.GrantedAccess & (KEY_SET_VALUE | KEY_CREATE_SUB_KEY)))
+    {
+        ok(0, "Virtualized open granted real write (0x%lx): nothing is written through it\n",
+           NT_SUCCESS(Status) ? Info.GrantedAccess : 0);
+        return TRUE;
+    }
+    return FALSE;
+}
+
 /*
  * A machine key with a store twin, as Win11 shows it to a virtualized caller (measured): merged
  * counts, subkeys machine first and values store first; delete and rename act on the twin only,
@@ -304,6 +323,11 @@ TestShadowedKey(void)
     ok(Error == ERROR_SUCCESS, "Virtualized open: %ld\n", Error);
     if (Error != ERROR_SUCCESS)
         return;
+    if (HoldsRealWrite(Key))
+    {
+        RegCloseKey(Key);
+        return;
+    }
     Error = RegQueryInfoKeyW(Key, NULL, NULL, NULL, &SubKeys0, NULL, NULL, &Values0, NULL, NULL, NULL, NULL);
     ok(Error == ERROR_SUCCESS, "RegQueryInfoKey: %ld\n", Error);
     ok(RegSetValueExW(Key, VIRT_VALUE, 0, REG_DWORD, (PBYTE)&Data, sizeof(Data)) == ERROR_SUCCESS, "Store value\n");
@@ -336,8 +360,13 @@ TestShadowedKey(void)
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, 0, KEY_READ | KEY_WRITE, &Key) == ERROR_SUCCESS)
     {
-        RegSetValueExW(Key, VIRT_VALUE, 0, REG_DWORD, (PBYTE)&Data, sizeof(Data));
+        BOOL Real = HoldsRealWrite(Key);
+
+        if (!Real)
+            RegSetValueExW(Key, VIRT_VALUE, 0, REG_DWORD, (PBYTE)&Data, sizeof(Data));
         RegCloseKey(Key);
+        if (Real)
+            return;
     }
     ok(RegDeleteKeyW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY) == ERROR_SUCCESS, "Shadowed key: twin not deleted\n");
     ok(RegOpenKeyExW(HKEY_CURRENT_USER, VIRT_OLD_STORE, 0, KEY_READ, &Key) == ERROR_FILE_NOT_FOUND, "Twin left\n");

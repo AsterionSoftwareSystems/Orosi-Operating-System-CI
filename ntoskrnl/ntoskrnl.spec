@@ -48,6 +48,7 @@
 @ stdcall CcZeroData(ptr ptr ptr long)
 @ stdcall CmRegisterCallback(ptr ptr ptr)
 @ stdcall CmUnRegisterCallback(long long)
+@ stdcall CmpIsVirtualizationPolicyEnabled()
 @ stdcall DbgBreakPoint()
 @ stdcall DbgBreakPointWithStatus(long)
 @ stdcall DbgCommandString(ptr ptr)

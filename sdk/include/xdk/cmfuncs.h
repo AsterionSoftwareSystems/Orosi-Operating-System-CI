@@ -75,3 +75,9 @@ CmGetBoundTransaction(
 
 $endif (_WDMDDK_)
 
+/* ReactOS-only: the live EnableVirtualization switch of UAC virtualization,
+ * owned by the configuration manager (no Windows equivalent) */
+NTKERNELAPI
+BOOLEAN
+NTAPI
+CmpIsVirtualizationPolicyEnabled(VOID);

@@ -451,6 +451,7 @@ ObDereferenceObjectDeferDeleteWithTag(
     ObDereferenceObjectDeferDelete(Object);
 }
 
+/* CmpReferenceKeyByKernelName (config/cmvirt.c) copies this with a kernel-mode name capture: keep it in step */
 NTSTATUS
 NTAPI
 ObReferenceObjectByName(IN PUNICODE_STRING ObjectPath,

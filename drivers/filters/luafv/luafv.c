@@ -266,6 +266,9 @@ LuafvDirEnumContextCleanup(
         ExFreePoolWithTag(Ctx->StorePath.Buffer, LUAFV_POOL_TAG);
     if (Ctx->RealDir.Buffer != NULL)
         ExFreePoolWithTag(Ctx->RealDir.Buffer, LUAFV_POOL_TAG);
+    if (Ctx->Pattern.Buffer != NULL)
+        ExFreePoolWithTag(Ctx->Pattern.Buffer, LUAFV_POOL_TAG);
+    FltDeletePushLock(&Ctx->Lock);
 }
 
 static
@@ -1344,6 +1347,48 @@ LuafvRealHasEntry(
             Status != STATUS_OBJECT_PATH_NOT_FOUND);
 }
 
+/* Replace the captured search pattern (first query and every restart). */
+static
+VOID
+LuafvCapturePattern(
+    _Inout_ PLUAFV_DIRENUM_CONTEXT Ctx,
+    _In_opt_ PUNICODE_STRING Src)
+{
+    if (Ctx->Pattern.Buffer != NULL)
+    {
+        ExFreePoolWithTag(Ctx->Pattern.Buffer, LUAFV_POOL_TAG);
+        Ctx->Pattern.Buffer = NULL;
+        Ctx->Pattern.Length = Ctx->Pattern.MaximumLength = 0;
+    }
+    if (Src == NULL || Src->Length == 0 || Src->Length > 512 * sizeof(WCHAR))
+        return;
+    Ctx->Pattern.Buffer = ExAllocatePoolWithTag(PagedPool, Src->Length, LUAFV_POOL_TAG);
+    if (Ctx->Pattern.Buffer == NULL)
+        return;
+    RtlCopyMemory(Ctx->Pattern.Buffer, Src->Buffer, Src->Length);
+    Ctx->Pattern.Length = Ctx->Pattern.MaximumLength = Src->Length;
+}
+
+/* The directory-entry information classes whose file name we can read and merge. */
+static
+BOOLEAN
+LuafvDirClassSupported(
+    _In_ FILE_INFORMATION_CLASS InfoClass)
+{
+    switch (InfoClass)
+    {
+    case FileDirectoryInformation:
+    case FileFullDirectoryInformation:
+    case FileBothDirectoryInformation:
+    case FileIdBothDirectoryInformation:
+    case FileIdFullDirectoryInformation:
+    case FileNamesInformation:
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
 /* Decide once per handle whether its enumeration merges: the directory must be
  * in scope and a non-reparse store directory for it must exist. On success the
  * context owns the store directory handle and the store/real paths. The caller
@@ -1435,6 +1480,7 @@ LuafvDirEnumDecide(
     Ctx->StoreDirObj = DirObj;
     Ctx->StorePath = StorePath;
     Ctx->RealDir = RealDir;
+    LuafvCapturePattern(Ctx, Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName);
     Ctx->RestartStore = TRUE;
     Ctx->NoMerge = FALSE;
     FltReleaseFileNameInformation(NameInfo);
@@ -1466,11 +1512,13 @@ LuafvPostDirectoryControl(
     PLUAFV_DIRENUM_CONTEXT NewCtx = NULL;
     FILE_INFORMATION_CLASS InfoClass;
     UNICODE_STRING Name;
+    PUNICODE_STRING PatArg;
     PVOID UserBuffer;
     PVOID Scratch = NULL;
     PMDL Mdl;
     ULONG Length, Returned;
     NTSTATUS Status;
+    BOOLEAN First;
 
     UNREFERENCED_PARAMETER(CompletionContext);
 
@@ -1497,6 +1545,7 @@ LuafvPostDirectoryControl(
         if (!NT_SUCCESS(Status))
             return FLT_POSTOP_FINISHED_PROCESSING;
         RtlZeroMemory(NewCtx, sizeof(LUAFV_DIRENUM_CONTEXT));
+        FltInitializePushLock(&NewCtx->Lock);
         Status = FltSetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
                                            FLT_SET_CONTEXT_KEEP_IF_EXISTS, NewCtx,
                                            (PFLT_CONTEXT *)&Ctx);
@@ -1511,37 +1560,53 @@ LuafvPostDirectoryControl(
         }
     }
 
+    /* Serialize concurrent queries on the same (possibly overlapped) handle, so
+     * the decision and the whole store phase move together; otherwise two
+     * queries could both decide and leak the store handle, object and paths. */
+    FltAcquirePushLockExclusive(&Ctx->Lock);
+
+    InfoClass = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileInformationClass;
+
     if (!Ctx->Decided)
     {
         Ctx->Decided = TRUE;
         Ctx->NoMerge = TRUE;
-        LuafvDirEnumDecide(Data, FltObjects, Ctx);
+        /* Only merge a class whose file name we can read. */
+        if (LuafvDirClassSupported(InfoClass))
+            LuafvDirEnumDecide(Data, FltObjects, Ctx);
     }
     if (Ctx->NoMerge)
     {
+        FltReleasePushLock(&Ctx->Lock);
         FltReleaseContext(Ctx);
         return FLT_POSTOP_FINISHED_PROCESSING;
     }
 
-    /* A restart re-runs the real scan, so restart the store side too. */
+    /* A restart re-runs the real scan, so restart the store side and re-capture
+     * the (possibly new) search pattern. */
     if (Data->Iopb->OperationFlags & SL_RESTART_SCAN)
     {
         Ctx->StorePhase = FALSE;
         Ctx->RestartStore = TRUE;
+        LuafvCapturePattern(Ctx, Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName);
     }
 
     if (!Ctx->StorePhase)
     {
-        if (Data->IoStatus.Status == STATUS_NO_MORE_FILES)
-            Ctx->StorePhase = TRUE;   /* real side done; begin serving the store */
+        /* The real side is finished for this pattern once it reports no more
+         * files, or - for an exact name that has no real match - no such file;
+         * both hand off to the store so a store-only name is still found. */
+        if (Data->IoStatus.Status == STATUS_NO_MORE_FILES ||
+            Data->IoStatus.Status == STATUS_NO_SUCH_FILE)
+            Ctx->StorePhase = TRUE;
         else
         {
+            FltReleasePushLock(&Ctx->Lock);
             FltReleaseContext(Ctx);
             return FLT_POSTOP_FINISHED_PROCESSING;
         }
     }
 
-    InfoClass = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileInformationClass;
     Length = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.Length;
     Mdl = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.MdlAddress;
     if (Mdl != NULL)
@@ -1550,6 +1615,7 @@ LuafvPostDirectoryControl(
         UserBuffer = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.DirectoryBuffer;
     if (UserBuffer == NULL || Length < sizeof(FILE_NAMES_INFORMATION))
     {
+        FltReleasePushLock(&Ctx->Lock);
         FltReleaseContext(Ctx);
         return FLT_POSTOP_FINISHED_PROCESSING;
     }
@@ -1557,22 +1623,32 @@ LuafvPostDirectoryControl(
     Scratch = ExAllocatePoolWithTag(PagedPool, Length, LUAFV_POOL_TAG);
     if (Scratch == NULL)
     {
+        FltReleasePushLock(&Ctx->Lock);
         FltReleaseContext(Ctx);
         return FLT_POSTOP_FINISHED_PROCESSING;
     }
 
+    First = Ctx->RestartStore;  /* is this the first store query of the scan? */
     for (;;)
     {
+        /* The search pattern is applied on the restart (first) store query; the
+         * store file object then keeps it for the rest of the scan. */
+        PatArg = (Ctx->RestartStore && Ctx->Pattern.Length > 0) ? &Ctx->Pattern : NULL;
         Returned = 0;
         Status = FltQueryDirectoryFile(FltObjects->Instance, Ctx->StoreDirObj, Scratch,
-                                       Length, InfoClass, TRUE, NULL, Ctx->RestartStore,
+                                       Length, InfoClass, TRUE, PatArg, Ctx->RestartStore,
                                        &Returned);
         Ctx->RestartStore = FALSE;
         if (!NT_SUCCESS(Status) || Returned == 0)
         {
-            /* Store exhausted (or a class we cannot read): the listing ends. */
-            Data->IoStatus.Status = STATUS_NO_MORE_FILES;
-            Data->IoStatus.Information = 0;
+            /* Store exhausted: end with no-more-files, unless this is the first
+             * store query and nothing matched, in which case keep the real
+             * status (e.g. no-such-file for an exact-name lookup). */
+            if (!First)
+            {
+                Data->IoStatus.Status = STATUS_NO_MORE_FILES;
+                Data->IoStatus.Information = 0;
+            }
             break;
         }
         if (!LuafvDirEntryFileName(InfoClass, Scratch, &Name))
@@ -1597,6 +1673,7 @@ LuafvPostDirectoryControl(
     }
 
     ExFreePoolWithTag(Scratch, LUAFV_POOL_TAG);
+    FltReleasePushLock(&Ctx->Lock);
     FltReleaseContext(Ctx);
     return FLT_POSTOP_FINISHED_PROCESSING;
 }

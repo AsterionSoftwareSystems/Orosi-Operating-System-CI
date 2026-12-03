@@ -26,10 +26,12 @@ typedef struct _LUAFV_STREAM_CONTEXT
  * (those not present in the real directory) are returned to the caller. */
 typedef struct _LUAFV_DIRENUM_CONTEXT
 {
+    EX_PUSH_LOCK Lock;          /* serializes concurrent queries on this handle */
     HANDLE StoreDir;            /* open store directory, NULL until the store phase */
     PFILE_OBJECT StoreDirObj;   /* its file object, for FltQueryDirectoryFile */
     UNICODE_STRING StorePath;   /* store directory path (pool-allocated buffer) */
     UNICODE_STRING RealDir;     /* real directory path, for de-duplication probes */
+    UNICODE_STRING Pattern;     /* caller search pattern, applied to the store side */
     BOOLEAN Decided;            /* scope/eligibility evaluated for this handle */
     BOOLEAN NoMerge;            /* this handle never merges (ineligible/out of scope) */
     BOOLEAN StorePhase;         /* the real enumeration is exhausted */

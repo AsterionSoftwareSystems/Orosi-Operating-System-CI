@@ -85,6 +85,10 @@ LuafvPathInScope(
         return FALSE;
     if (LuafvRelativeStartsWith(Relative, L"\\ProgramData\\Microsoft\\Windows\\"))
         return FALSE;
+    /* The system registry hives, held exclusively here, must never be copied
+     * into the user-readable store (a HiveNightmare-class leak; see commit). */
+    if (LuafvRelativeStartsWith(Relative, L"\\Windows\\System32\\config\\"))
+        return FALSE;
     /* Never treat a path that is already inside a virtual store as a candidate,
      * so a redirected create cannot nest a store within a store even when the
      * profile lives outside \Users. */
@@ -892,9 +896,10 @@ LuafvExistingWriteDenied(
     return Checked && (AccessStatus == STATUS_ACCESS_DENIED);
 }
 
-/* Carry the source file's extended attributes onto the copy (best effort). */
+/* Carry the source EAs onto the copy. Returns STATUS_ACCESS_DENIED when the
+ * caller cannot read them (deny the copy, never silently strip); else SUCCESS. */
 static
-VOID
+NTSTATUS
 LuafvCopyEas(
     _In_ PFLT_INSTANCE Instance,
     _In_ PCUNICODE_STRING SourceName,
@@ -920,11 +925,12 @@ LuafvCopyEas(
      * READ_ATTRIBUTES only lets file systems that reject a read-EA-only open accept it. */
     Status = FltCreateFileEx(gLuafvFilter, Instance, &Source, &SourceObj,
                              FILE_READ_EA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, &ObjAttr,
-                             &Iosb, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
+                             &Iosb, NULL, FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
                              FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
-                                 FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+                                 FILE_OPEN_REPARSE_POINT, NULL, 0, IO_IGNORE_SHARE_ACCESS_CHECK);
     if (!NT_SUCCESS(Status))
-        return;
+        return Status;  /* ACCESS_DENIED here = no read-EA right: deny the copy */
 
     /* Query regardless of the EA-size hint (it reads as zero on some file systems
      * even when EAs exist); size from it when present, with slack + one retry. */
@@ -1011,6 +1017,8 @@ Cleanup:
         ObDereferenceObject(SourceObj);
     if (Source != NULL)
         FltClose(Source);
+    /* The source EAs were readable: the EA set above is best effort. */
+    return STATUS_SUCCESS;
 }
 
 /* Copy the real file into a freshly created store copy, reading the source with
@@ -1048,9 +1056,10 @@ LuafvCopyToStore(
                                    NULL, NULL);
         Status = FltCreateFileEx(gLuafvFilter, Instance, &Source, &SourceObj,
                                  FILE_READ_DATA | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
-                                 FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
+                                 FILE_ATTRIBUTE_NORMAL,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
                                  FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
-                                     FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+                                     FILE_OPEN_REPARSE_POINT, NULL, 0, IO_IGNORE_SHARE_ACCESS_CHECK);
         if (!NT_SUCCESS(Status))
             return Status;
     }
@@ -1123,7 +1132,10 @@ LuafvCopyToStore(
 
             /* Carry the source extended attributes first: setting EAs updates the
              * change/write time, so it must precede the timestamp carry-over. */
-            LuafvCopyEas(Instance, &NameInfo->Name, Dest);
+            Status = LuafvCopyEas(Instance, &NameInfo->Name, Dest);
+            if (Status == STATUS_ACCESS_DENIED)
+                goto Done;
+            Status = STATUS_SUCCESS;
 
             /* Carry the original timestamps and attributes (best effort). Never
              * carry the read-only bit: a read-only copy would block the write. */

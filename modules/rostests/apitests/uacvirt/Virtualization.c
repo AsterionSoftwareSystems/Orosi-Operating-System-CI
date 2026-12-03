@@ -812,6 +812,7 @@ static void RunPolicyRows(VUSER *U1)
 
     /* same logon: no live gate */
     RunProbe(U1, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
+    trace("S1: runner path for the same-logon rows: %s (a skip is not a pass)\n", g_LastViaSeclogon ? "seclogon" : "logon token");
     if (g_LastViaSeclogon)
         skip("S1: probes start through seclogon (a new logon each time); the same-logon rows need the logon token path\n");
     else
@@ -835,6 +836,8 @@ static void RunPolicyRows(VUSER *U1)
         ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
            "S1: a token from a new logon must read Allowed/Enabled 0 while the policy is 0: %s\n", Out);
         StorePath(U1, L"Program Files\\VirtT\\p1.txt", Store, _countof(Store));
+        DeleteFileW(Store);
+        DeleteFileW(PROBE_REAL_DIR L"\\p1.txt");
         Code = RunProbe(&Fresh, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p1.txt\" off", Out, sizeof(Out));
         ok(Code != 0 && Has(Out, "win32=5"), "S1: the write of a new logon must be refused while the policy is 0: %s\n", Out);
         ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p1.txt"), "S1: a file appeared for a new logon while the policy is 0\n");
@@ -868,6 +871,9 @@ static void RunPolicyRows(VUSER *U1)
     else
         RegDeleteValueW(H, L"EnableVirtualization");
     RegCloseKey(H);
+    DeleteFileW(PROBE_REAL_DIR L"\\p0.txt");
+    DeleteFileW(PROBE_REAL_DIR L"\\p1.txt");
+    DeleteFileW(PROBE_REAL_DIR L"\\p2.txt");
     RemoveDirectoryW(PROBE_REAL_DIR);
 }
 

@@ -259,7 +259,7 @@ LuafvInstanceQueryTeardown(
 static
 NTSTATUS
 LuafvBuildStorePath(
-    _In_ PACCESS_TOKEN Token,
+    _In_ PSID Sid,
     _In_ PCUNICODE_STRING Relative,
     _Out_ PUNICODE_STRING StorePath)
 {
@@ -271,26 +271,22 @@ LuafvBuildStorePath(
     static CONST UNICODE_STRING SystemDriveVar = RTL_CONSTANT_STRING(L"%SystemDrive%");
 
     NTSTATUS Status;
-    PTOKEN_USER UserInfo = NULL;
     UNICODE_STRING SidString = { 0, 0, NULL };
     UNICODE_STRING KeyPath = { 0, 0, NULL };
     OBJECT_ATTRIBUTES ObjAttr;
     HANDLE KeyHandle = NULL;
     PKEY_VALUE_PARTIAL_INFORMATION ValueInfo = NULL;
     ULONG ValueLen = 0;
+    ULONG Total;
     UNICODE_STRING Profile, ProfileHead, ProfileTail, Drive;
-    USHORT TotalLen;
 
     StorePath->Length = 0;
     StorePath->MaximumLength = 0;
     StorePath->Buffer = NULL;
 
-    /* Caller SID as a string. */
-    Status = SeQueryInformationToken(Token, TokenUser, (PVOID *)&UserInfo);
-    if (!NT_SUCCESS(Status))
-        return Status;
-    Status = RtlConvertSidToUnicodeString(&SidString, UserInfo->User.Sid, TRUE);
-    ExFreePool(UserInfo);
+    /* Caller SID as a string (the caller captured the SID under the token lock
+     * and released it, so no lock is held across the registry work below). */
+    Status = RtlConvertSidToUnicodeString(&SidString, Sid, TRUE);
     if (!NT_SUCCESS(Status))
         return Status;
 
@@ -332,7 +328,8 @@ LuafvBuildStorePath(
     ZwClose(KeyHandle);
     if (!NT_SUCCESS(Status) ||
         (ValueInfo->Type != REG_EXPAND_SZ && ValueInfo->Type != REG_SZ) ||
-        ValueInfo->DataLength < sizeof(WCHAR))
+        ValueInfo->DataLength < sizeof(WCHAR) ||
+        ValueInfo->DataLength > UNICODE_STRING_MAX_BYTES)
     {
         ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
         return NT_SUCCESS(Status) ? STATUS_OBJECT_TYPE_MISMATCH : Status;
@@ -345,7 +342,9 @@ LuafvBuildStorePath(
            Profile.Buffer[Profile.Length / sizeof(WCHAR) - 1] == UNICODE_NULL)
         Profile.Length -= sizeof(WCHAR);
 
-    /* Expand a leading %SystemDrive% to the system-root drive letter. */
+    /* Expand a leading %SystemDrive% to the system-root drive letter. Shipped
+     * ProfileList values use no other variable; any that remains is left literal
+     * and the resulting path simply will not resolve (no redirect). */
     if (Profile.Length >= SystemDriveVar.Length &&
         RtlPrefixUnicodeString((PCUNICODE_STRING)&SystemDriveVar, &Profile, TRUE))
     {
@@ -364,23 +363,39 @@ LuafvBuildStorePath(
         ProfileTail = Profile;
     }
 
-    /* \??\ + drive + profile tail + \AppData\Local\VirtualStore + relative. */
-    TotalLen = DevicePrefix.Length + ProfileHead.Length + ProfileTail.Length +
-               StoreSubPath.Length + Relative->Length;
-    StorePath->Buffer = ExAllocatePoolWithTag(PagedPool, TotalLen + sizeof(WCHAR), LUAFV_POOL_TAG);
+    /* \??\ + drive + profile tail + \AppData\Local\VirtualStore + relative.
+     * Sum in ULONG and bound to a UNICODE_STRING so a long profile or relative
+     * path cannot wrap the length and silently truncate the redirect target. */
+    Total = (ULONG)DevicePrefix.Length + ProfileHead.Length + ProfileTail.Length +
+            (ULONG)StoreSubPath.Length + Relative->Length;
+    if (Total > UNICODE_STRING_MAX_BYTES - sizeof(WCHAR))
+    {
+        ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
+        return STATUS_NAME_TOO_LONG;
+    }
+    StorePath->Buffer = ExAllocatePoolWithTag(PagedPool, Total + sizeof(WCHAR), LUAFV_POOL_TAG);
     if (StorePath->Buffer == NULL)
     {
         ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
         return STATUS_INSUFFICIENT_RESOURCES;
     }
     StorePath->Length = 0;
-    StorePath->MaximumLength = TotalLen + sizeof(WCHAR);
+    StorePath->MaximumLength = (USHORT)(Total + sizeof(WCHAR));
     RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)&DevicePrefix);
     if (ProfileHead.Length != 0)
         RtlAppendUnicodeStringToString(StorePath, &ProfileHead);
     RtlAppendUnicodeStringToString(StorePath, &ProfileTail);
     RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)&StoreSubPath);
     RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)Relative);
+
+    /* Exact-fit buffer: if any component did not append, the target is wrong. */
+    if (StorePath->Length != (USHORT)Total)
+    {
+        ExFreePoolWithTag(StorePath->Buffer, LUAFV_POOL_TAG);
+        StorePath->Buffer = NULL;
+        ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
+        return STATUS_UNSUCCESSFUL;
+    }
     StorePath->Buffer[StorePath->Length / sizeof(WCHAR)] = UNICODE_NULL;
 
     ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
@@ -433,20 +448,28 @@ LuafvPreCreate(
             LuafvCreateHasWriteIntent(Data))
         {
             SECURITY_SUBJECT_CONTEXT Subject;
+            PTOKEN_USER UserInfo = NULL;
             UNICODE_STRING StorePath;
 
-            /* Resolve the per-user store target for the candidate. The
-             * access-denial probe, copy-on-write and the reparse that use it
-             * land in the next commit; this commit keeps the real result. */
+            /* Capture the caller SID under the token lock, then release it and do
+             * the registry work and store resolution without holding the lock. */
             SeCaptureSubjectContext(&Subject);
             SeLockSubjectContext(&Subject);
-            Status = LuafvBuildStorePath(SeQuerySubjectContextToken(&Subject),
-                                         &Relative, &StorePath);
+            Status = SeQueryInformationToken(SeQuerySubjectContextToken(&Subject),
+                                             TokenUser, (PVOID *)&UserInfo);
             SeUnlockSubjectContext(&Subject);
             SeReleaseSubjectContext(&Subject);
 
-            if (NT_SUCCESS(Status) && StorePath.Buffer != NULL)
-                ExFreePoolWithTag(StorePath.Buffer, LUAFV_POOL_TAG);
+            if (NT_SUCCESS(Status))
+            {
+                /* Resolve the per-user store target. The access-denial probe,
+                 * copy-on-write and the reparse that use it land in the next
+                 * commit; this commit keeps the real result. */
+                Status = LuafvBuildStorePath(UserInfo->User.Sid, &Relative, &StorePath);
+                ExFreePool(UserInfo);
+                if (NT_SUCCESS(Status) && StorePath.Buffer != NULL)
+                    ExFreePoolWithTag(StorePath.Buffer, LUAFV_POOL_TAG);
+            }
         }
     }
 

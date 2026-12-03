@@ -55,10 +55,13 @@
 #define UIA_GRANTED        (UIA_UIACCESS | UIA_LIMITED | UIA_IL_ABOVE_MEDIUM | UIA_EXITED_ZERO)
 #define UIA_GRANTED_STD    (UIA_UIACCESS | UIA_IL_ABOVE_MEDIUM | UIA_EXITED_ZERO)
 #define UIA_PLAIN          (UIA_LIMITED | UIA_IL_MEDIUM | UIA_EXITED_ZERO)
-#define UIA_THEFT_LABEL_HIGH 0x1
-#define UIA_THEFT_DUP_CLEAN  0x2
-#define UIA_THEFT_NO_CHILD   0x4
-#define UIA_THEFT_OK         (UIA_THEFT_LABEL_HIGH | UIA_THEFT_DUP_CLEAN | UIA_THEFT_NO_CHILD | UIA_EXITED_ZERO)
+#define UIA_THEFT_LABEL_HIGH    0x1
+#define UIA_THEFT_DUP_CLEAN     0x2
+#define UIA_THEFT_NO_CHILD      0x4
+#define UIA_THEFT_DUP_DENIED    0x8
+#define UIA_THEFT_ADJUST_DENIED 0x10
+#define UIA_THEFT_OK            (UIA_THEFT_LABEL_HIGH | UIA_THEFT_DUP_CLEAN | UIA_THEFT_NO_CHILD | \
+                                 UIA_THEFT_DUP_DENIED | UIA_THEFT_ADJUST_DENIED | UIA_EXITED_ZERO)
 
 void __RPC_FAR * __RPC_USER midl_user_allocate(SIZE_T len)
 {
@@ -530,7 +533,9 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         if (hProcess == NULL)
             return ELEV_CHILD_UNEXPECTED;
 
-        if (OpenProcessToken(hProcess, TOKEN_QUERY, &hToken))
+        /* Reading the mandatory label needs READ_CONTROL (NT maps LABEL_SECURITY_INFORMATION to
+         * it); the owner holds it and NO_WRITE_UP does not block a read. */
+        if (OpenProcessToken(hProcess, TOKEN_QUERY | READ_CONTROL, &hToken))
         {
             Descriptor = (PSECURITY_DESCRIPTOR)Sd;
             if (GetKernelObjectSecurity(hToken, LABEL_SECURITY_INFORMATION, Sd, sizeof(Sd), &Needed) &&
@@ -587,6 +592,26 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         {
             Failures |= UIA_THEFT_DUP_CLEAN | UIA_THEFT_NO_CHILD;
             trace("The granted token refuses TOKEN_DUPLICATE from this caller\n");
+        }
+        /* Hardening regression: the granted token is High-labeled, so a Medium same-user caller
+         * is denied TOKEN_DUPLICATE and TOKEN_ADJUST_DEFAULT outright */
+        if (OpenProcessToken(hProcess, TOKEN_DUPLICATE, &hToken))
+        {
+            CloseHandle(hToken);
+            hToken = NULL;
+        }
+        else if (GetLastError() == ERROR_ACCESS_DENIED)
+        {
+            Failures |= UIA_THEFT_DUP_DENIED;
+        }
+        if (OpenProcessToken(hProcess, TOKEN_ADJUST_DEFAULT, &hToken))
+        {
+            CloseHandle(hToken);
+            hToken = NULL;
+        }
+        else if (GetLastError() == ERROR_ACCESS_DENIED)
+        {
+            Failures |= UIA_THEFT_ADJUST_DENIED;
         }
         if (WaitForSingleObject(hProcess, 30000) == WAIT_OBJECT_0 && GetExitCodeProcess(hProcess, &ExitCode) &&
             ExitCode == 0)
@@ -1572,7 +1597,8 @@ TestUiAccess(HANDLE Lua)
     ExitCode = RunAutoChild(Lua, "uiatheft", Listed, &Prompted);
     ok(!Prompted && ExitCode == UIA_THEFT_OK,
        "Stealing the grant: prompted %d, facts 0x%lx; expected 0x%x (1 label High, 2 duplicate clean or "
-       "refused, 4 no UIAccess child, 40 probe exited 0)\n", Prompted, ExitCode, (unsigned)UIA_THEFT_OK);
+       "refused, 4 no UIAccess child, 8 duplicate denied, 10 adjust-default denied, 40 probe exited 0)\n",
+       Prompted, ExitCode, (unsigned)UIA_THEFT_OK);
 
     /* An AppContainer made from the granted token is a sandbox: it never carries the grant */
     ExitCode = RunAutoChild(Lua, "uialowbox", Listed, &Prompted);

@@ -14,9 +14,41 @@
 #include <ntsecapi.h>
 #include <ntsam.h>
 #include <sddl.h>
+#include <ndk/cmfuncs.h>
 
 #define NDEBUG
 #include <debug.h>
+
+/* Win11 ships these machine keys excluded from UAC registry virtualization, for their whole subtree:
+ * a legacy write below them stays a real access failure and creates nothing in a VirtualStore. */
+VOID
+SetVirtualizationExclusions(VOID)
+{
+    static const PCWSTR Keys[] =
+    {
+        L"SOFTWARE\\Classes",
+        L"SOFTWARE\\Microsoft\\Windows",
+        L"SOFTWARE\\Microsoft\\Windows NT",
+    };
+    KEY_CONTROL_FLAGS_INFORMATION Flags;
+    NTSTATUS Status;
+    HKEY hKey;
+    ULONG i;
+
+    Flags.ControlFlags = REG_KEY_DONT_VIRTUALIZE | REG_KEY_DONT_SILENT_FAIL | REG_KEY_RECURSE_FLAG;
+    for (i = 0; i < _countof(Keys); i++)
+    {
+        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, Keys[i], 0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) != ERROR_SUCCESS)
+        {
+            DPRINT1("Cannot open HKLM\\%S\n", Keys[i]);
+            continue;
+        }
+        Status = NtSetInformationKey(hKey, KeyControlFlagsInformation, &Flags, sizeof(Flags));
+        if (!NT_SUCCESS(Status))
+            DPRINT1("Cannot exclude HKLM\\%S from virtualization: 0x%08lx\n", Keys[i], Status);
+        RegCloseKey(hKey);
+    }
+}
 
 #define TICKS_PER_DAY -864000000000LL
 #define TICKS_PER_MINUTE -600000000LL

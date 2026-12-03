@@ -989,7 +989,7 @@ LsapCopyLocalGroups(
                                      SidHeaderLength,
                                      NULL);
         if (!NT_SUCCESS(Status))
-        goto done;
+            goto done;
 
         SidLength = RtlLengthSid(SidHeader);
         TRACE("Sid %lu: Length %lu\n", i, SidLength);
@@ -1000,7 +1000,7 @@ LsapCopyLocalGroups(
         if (DstSid == NULL)
         {
             Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto done;
+            goto done;
         }
 
         Status = NtReadVirtualMemory(LogonContext->ClientProcessHandle,
@@ -1011,7 +1011,7 @@ LsapCopyLocalGroups(
         if (!NT_SUCCESS(Status))
         {
             RtlFreeHeap(RtlGetProcessHeap(), 0, DstSid);
-        goto done;
+            goto done;
         }
 
         LocalGroups->Groups[i].Sid = DstSid;
@@ -1547,7 +1547,7 @@ LsapAddSamGroups(
         if (!NT_SUCCESS(Status))
         {
             TRACE("LsapAppendSidToGroups failed (Status %08lx)\n", Status);
-        goto done;
+            goto done;
         }
     }
 
@@ -1561,7 +1561,7 @@ LsapAddSamGroups(
         if (!NT_SUCCESS(Status))
         {
             TRACE("LsapAppendSidToGroups failed (Status %08lx)\n", Status);
-        goto done;
+            goto done;
         }
     }
 
@@ -2190,6 +2190,35 @@ LsapIsSplitLogon(
     return TRUE;
 }
 
+/* UAC virtualization is offered to an interactive logon that runs limited (a split
+ * administrator's filtered half or a standard user) while both policies are on. */
+static
+BOOLEAN
+LsapIsVirtualizationEligible(
+    _In_ SECURITY_LOGON_TYPE LogonType,
+    _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1,
+    _In_ BOOLEAN SplitLogon,
+    _In_ BOOLEAN Elevated)
+{
+    if (LogonType != Interactive &&
+        LogonType != RemoteInteractive &&
+        LogonType != CachedInteractive &&
+        LogonType != Unlock)
+    {
+        return FALSE;
+    }
+
+    /* an elevated logon left unsplit (the built-in Administrator) runs with its full token */
+    if (Elevated && !SplitLogon)
+        return FALSE;
+
+    if (LsapGetIntegrityRid(TokenInfo1) >= SECURITY_MANDATORY_HIGH_RID && !SplitLogon)
+        return FALSE;
+
+    return LsapUacOnThisBoot() != 0 &&
+           LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableVirtualization", 1) != 0;
+}
+
 /* The filtered token must not inherit a default DACL that rests on Administrators,
  * which only denies inside it: the user and the system own what it creates, the
  * logon session may read and execute. */
@@ -2536,7 +2565,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("LsapCopyLocalGroups failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
         }
 
         TRACE("GroupCount: %lu\n", LocalGroups->GroupCount);
@@ -2616,7 +2645,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("LsapAddLocalGroupsToTokenInfo() failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
         }
     }
 
@@ -2766,7 +2795,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("NtCreateToken failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
         }
     }
     else
@@ -2795,7 +2824,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
             {
                 ERR("Marking the logon elevated failed (Status 0x%08lx)\n", Status);
                 LsapReportUacFailure(0, L"marking the logon elevated", Status, AccountName, LogonType);
-        goto done;
+                goto done;
             }
         }
     }
@@ -2811,7 +2840,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         {
             ERR("Raising an elevated account to High integrity failed (Status 0x%08lx)\n", Status);
             LsapReportUacFailure(1, L"raising integrity", Status, AccountName, LogonType);
-        goto done;
+            goto done;
         }
     }
 
@@ -2826,7 +2855,21 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         {
             ERR("LsapCreateLinkedTokens failed (Status 0x%08lx)\n", Status);
             LsapReportUacFailure(2, L"linking the tokens", Status, AccountName, LogonType);
-        goto done;
+            goto done;
+        }
+    }
+
+    if (TokenInformationType == LsaTokenInformationV1 &&
+        LsapIsVirtualizationEligible(LogonType, TokenInfo1, SplitLogon, Elevated))
+    {
+        ULONG Allowed = TRUE;
+
+        Status = NtSetInformationToken(TokenHandle, TokenVirtualizationAllowed, &Allowed, sizeof(Allowed));
+        if (!NT_SUCCESS(Status))
+        {
+            ERR("Allowing UAC virtualization failed (Status 0x%08lx)\n", Status);
+            /* virtualization is a compatibility feature: never fail the logon over it */
+            Status = STATUS_SUCCESS;
         }
     }
 
@@ -2905,7 +2948,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("LsapSetLogonSessionData(elevated) failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
         }
     }
 

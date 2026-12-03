@@ -81,6 +81,7 @@ typedef struct _LSAP_LOGON_CONTEXT
     HANDLE ClientProcessHandle;
     HANDLE ConnectionHandle;
     BOOL TrustedCaller;
+    BOOL ClientWow64;
 } LSAP_LOGON_CONTEXT, *PLSAP_LOGON_CONTEXT;
 
 typedef struct _SAMPR_ULONG_ARRAY
@@ -126,6 +127,20 @@ LsapCallAuthenticationPackage(PLSA_API_MSG RequestMsg,
 NTSTATUS
 LsapLogonUser(PLSA_API_MSG RequestMsg,
               PLSAP_LOGON_CONTEXT LogonContext);
+
+/* wow64.c */
+BOOLEAN
+LsapWow64IsWow64Request(
+    _In_ PLSA_API_MSG RequestMsg,
+    _In_opt_ PLSAP_LOGON_CONTEXT LogonContext);
+
+VOID
+LsapWow64ToNative(
+    _Inout_ PLSA_API_MSG RequestMsg);
+
+VOID
+LsapWow64FromNative(
+    _Inout_ PLSA_API_MSG RequestMsg);
 
 VOID
 LsapTerminateLogon(

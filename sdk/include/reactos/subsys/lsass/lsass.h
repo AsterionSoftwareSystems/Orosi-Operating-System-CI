@@ -219,4 +219,96 @@ LsapClientCall(
     _In_ HANDLE PortHandle,
     _Inout_ PLSA_API_MSG ApiMessage);
 
+/*
+ * WoW64 wire layout. The port header is width-independent on the wire
+ * (32-bit clients connect and call successfully today), but a 32-bit
+ * client builds the request PAYLOAD with 4-byte pointers, so every
+ * pointer-bearing structure lands at different offsets than the native
+ * union. Measured on the wave-3 image (lab leg lsaw1, 2026-12-03):
+ * connect, register and the pointer-free lookup succeed from WoW64;
+ * LsaLogonUser fails STATUS_NO_SUCH_PACKAGE because the server reads
+ * AuthenticationPackage at the 64-bit offset. These structures describe
+ * the 32-bit payload as the server receives it: it sits exactly where
+ * the native union starts (offset 48: header 40 + ApiNumber 4 +
+ * Status 4), and all members are 4-byte aligned, so they compile
+ * identically in the 64-bit server. lsasrv/wow64.c converts to and
+ * from the native layout for the pointer-bearing request kinds.
+ */
+typedef struct _LSA_WOW64_STRING
+{
+    USHORT Length;
+    USHORT MaximumLength;
+    ULONG Buffer;
+} LSA_WOW64_STRING;
+
+typedef struct _QUOTA_LIMITS32
+{
+    ULONG PagedPoolLimit;
+    ULONG NonPagedPoolLimit;
+    ULONG MinimumWorkingSetSize;
+    ULONG MaximumWorkingSetSize;
+    ULONG PagefileLimit;
+    LARGE_INTEGER TimeLimit;
+} QUOTA_LIMITS32;
+
+typedef struct _LSA_LOGON_USER_MSG32
+{
+    union
+    {
+        struct
+        {
+            LSA_WOW64_STRING OriginName;
+            ULONG LogonType;
+            ULONG AuthenticationPackage;
+            ULONG AuthenticationInformation;
+            ULONG AuthenticationInformationLength;
+            ULONG LocalGroups;
+            ULONG LocalGroupsCount;
+            TOKEN_SOURCE SourceContext;
+        } Request;
+        struct
+        {
+            ULONG ProfileBuffer;
+            ULONG ProfileBufferLength;
+            LUID LogonId;
+            ULONG Token;
+            QUOTA_LIMITS32 Quotas;
+            NTSTATUS SubStatus;
+        } Reply;
+    };
+} LSA_LOGON_USER_MSG32;
+
+typedef struct _LSA_CALL_AUTHENTICATION_PACKAGE_MSG32
+{
+    union
+    {
+        struct
+        {
+            ULONG AuthenticationPackage;
+            ULONG ProtocolSubmitBuffer;
+            ULONG SubmitBufferLength;
+        } Request;
+        struct
+        {
+            ULONG ProtocolReturnBuffer;
+            ULONG ReturnBufferLength;
+            NTSTATUS ProtocolStatus;
+        } Reply;
+    };
+} LSA_CALL_AUTHENTICATION_PACKAGE_MSG32;
+
+typedef struct _LSA_API_MSG32
+{
+    PORT_MESSAGE h;
+    LSA_API_NUMBER ApiNumber;
+    NTSTATUS Status;
+    union
+    {
+        LSA_CONNECTION_INFO ConnectInfo;
+        LSA_LOGON_USER_MSG32 LogonUser;
+        LSA_CALL_AUTHENTICATION_PACKAGE_MSG32 CallAuthenticationPackage;
+        LSA_LOOKUP_AUTHENTICATION_PACKAGE_MSG LookupAuthenticationPackage;
+    };
+} LSA_API_MSG32, *PLSA_API_MSG32;
+
 #endif /* __INCLUDE_LSASS_LSASS_H */

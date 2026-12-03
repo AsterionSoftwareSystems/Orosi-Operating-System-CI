@@ -118,9 +118,17 @@ START_TEST(RegVirtualization)
             RegDeleteKeyW(HKEY_LOCAL_MACHINE, VIRT_NEW_KEY);
         }
         ok(GetTokenDword(Token, TokenVirtualizationEnabled) == 0, "Virtualization enabled without being allowed\n");
+        /* An elevated runner keeps its real result: whatever its create did, nothing went to a store */
+        Error = RegOpenKeyExW(HKEY_CURRENT_USER, VIRT_STORE_KEY, 0, KEY_READ, &Key);
+        ok(Error == ERROR_FILE_NOT_FOUND, "A token not allowed virtualization wrote to a store: %ld\n", Error);
+        if (Error == ERROR_SUCCESS)
+            RegCloseKey(Key);
         CloseHandle(Token);
         return;
     }
+    /* The main case: a split administrator's limited half (Administrators deny-only) is virtualized */
+    trace("Elevation type %lu\n", GetTokenDword(Token, TokenElevationType));
+    ok(GetTokenDword(Token, TokenElevationType) != TokenElevationTypeFull, "A full token is allowed virtualization\n");
     CleanUp(Token);
 
     /* With the switch off the real refusal stands */

@@ -244,16 +244,20 @@ do_reg_operation(HANDLE KeyHandle,
   if (Flags & FLG_ADDREG_KEYONLY)
     return TRUE;
 
-#if 0
   if (Flags & (FLG_ADDREG_NOCLOBBER | FLG_ADDREG_OVERWRITEONLY))
     {
-      BOOL exists = !RegQueryValueExW( hkey, ValueName, NULL, NULL, NULL, NULL );
-      if (exists && (flags & FLG_ADDREG_NOCLOBBER))
+      /* An upgrade keeps a value the installed system already has, as setupapi does */
+      UNICODE_STRING DefaultName = RTL_CONSTANT_STRING(L"");
+      ULONG Length;
+      NTSTATUS Status = NtQueryValueKey(KeyHandle, ValueName ? ValueName : &DefaultName,
+                                        KeyValueBasicInformation, NULL, 0, &Length);
+      BOOLEAN Exists = (Status != STATUS_OBJECT_NAME_NOT_FOUND);
+
+      if (Exists && (Flags & FLG_ADDREG_NOCLOBBER))
         return TRUE;
-      if (!exists & (flags & FLG_ADDREG_OVERWRITEONLY))
+      if (!Exists && (Flags & FLG_ADDREG_OVERWRITEONLY))
         return TRUE;
     }
-#endif
 
   switch (Flags & FLG_ADDREG_TYPE_MASK)
     {

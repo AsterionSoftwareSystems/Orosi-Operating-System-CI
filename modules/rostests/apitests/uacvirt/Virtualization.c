@@ -489,6 +489,10 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     ok(Code == 0 && Has(Out, ": orig") && !Has(Out, "edit"), "modify existing: another user must read the original: %s\n", Out);
     Code = RunProbe(NULL, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\m1.txt\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, ": orig") && !Has(Out, "edit"), "modify existing: a process that is not virtualized must read the original: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32m.exe", L"fr \"C:\\Program Files\\VirtT\\m1.txt\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, ": orig") && !Has(Out, "edit"), "read merge: a manifested process of the same user must read the original: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt64.exe", L"fr \"C:\\Program Files\\VirtT\\m1.txt\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, ": orig") && !Has(Out, "edit"), "read merge: a 64-bit process of the same user must read the original: %s\n", Out);
 
     /* a file held open without read sharing: the real error comes back and no partial copy stays */
     WriteReal(PROBE_REAL_DIR L"\\m2.txt", "orig");
@@ -553,13 +557,14 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     CheckRealUnchanged(PROBE_REAL_DIR L"\\m6.txt", "orig", "overwrite existing");
     DeleteFileW(Store);
 
-    /* named stream of a protected file: the real file and the user's view of it stay as they were (expected to fail
-     * until the stream is excluded from the copy; the observed result is the record) */
+    /* named stream of a protected file: left on the real file, so the write gets the real refusal, the real file and
+     * the user's view of it stay as they were and nothing is stored */
     WriteReal(PROBE_REAL_DIR L"\\m7.txt", "orig");
     StorePath(U1, L"Program Files\\VirtT\\m7.txt", Store, _countof(Store));
     DeleteFileW(Store);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\m7.txt:s\" x", Out, sizeof(Out));
-    trace("named stream: write exit %d: %s\n", Code, Out);
+    ok(Code != 0 && Has(Out, "win32=5"), "named stream: the write must get the real refusal: %s\n", Out);
+    ok(!Exists(Store), "named stream: a store copy appeared\n");
     CheckRealUnchanged(PROBE_REAL_DIR L"\\m7.txt", "orig", "named stream");
     Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\m7.txt\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, ": orig"), "named stream: the file must still read as the original through the real path: %s\n", Out);

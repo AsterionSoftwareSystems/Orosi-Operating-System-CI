@@ -3367,16 +3367,6 @@ HRESULT WINAPI ShellExecCmdLine(
     if (dwSeclFlags & SECL_USE_IDLIST)
         dwFlags |= SEE_MASK_INVOKEIDLIST;
 
-    if (dwSeclFlags & SECL_RUNAS)
-    {
-        dwSize = 0;
-        hr = AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, lpCommand, L"runas", NULL, &dwSize);
-        if (SUCCEEDED(hr) && dwSize != 0)
-        {
-            pszVerb = L"runas";
-        }
-    }
-
     if (PathIsURLW(lpCommand) || UrlIsW(lpCommand, URLIS_APPLIABLE))
     {
         StringCchCopyW(szFile, _countof(szFile), lpCommand);
@@ -3449,6 +3439,17 @@ HRESULT WINAPI ShellExecCmdLine(
                 }
                 return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
             }
+        }
+    }
+
+    /* Ask about the resolved file: the raw command line carries arguments and may lack an extension. */
+    if (dwSeclFlags & SECL_RUNAS)
+    {
+        dwSize = 0;
+        hr = AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, szFile, L"runas", NULL, &dwSize);
+        if (SUCCEEDED(hr) && dwSize != 0)
+        {
+            pszVerb = L"runas";
         }
     }
 

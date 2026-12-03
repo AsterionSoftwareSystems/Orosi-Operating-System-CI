@@ -1,6 +1,6 @@
-# LiberNT-LDW build identity and integration history
+# Orosi build identity and integration history
 
-This file follows the owner's LBI policy of 2026-11-08 (`shared/libernt/lbi/OWNER-LBI-SPEC-INTEGRATION-CUTS-2026-11-08.md` in the hive) and his correction of the same day.
+This file follows the build identity policy of 2026-11-08 and its correction of the same day.
 
 ## Identity format
 

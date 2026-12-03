@@ -25,7 +25,7 @@
 
 <br>
 
-[![Download the latest build](https://img.shields.io/badge/Download-Latest_build-0161B6?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LeewayOpenSoftware/OrosiNT-LDW/releases)
+[![Download the latest build](https://img.shields.io/badge/Download-Latest_build-0161B6?style=for-the-badge&logo=github&logoColor=white)](https://github.com/LeewayOpenSoftware/Orosi/releases)
 
 </div>
 
@@ -242,11 +242,11 @@ Supported build hosts and compiler configurations should be verified against the
 
 The current development repository is:
 
-[Leeway Open Software — LiberNT-LDW](https://github.com/LeewayOpenSoftware/LiberNT-LDW)
+[Leeway Open Software — Orosi](https://github.com/LeewayOpenSoftware/Orosi)
 
 ```sh
-git clone https://github.com/LeewayOpenSoftware/LiberNT-LDW.git
-cd LiberNT-LDW
+git clone https://github.com/LeewayOpenSoftware/Orosi.git
+cd Orosi
 ```
 
 Select the appropriate development branch before configuring or building.
@@ -374,16 +374,16 @@ Orosi may selectively integrate upstream improvements while maintaining independ
 **Orosi is not the official LiberNT project and does not represent the official development direction of LiberNT or ReactOS.**
 
 ### Upstream Projects
-**Upstream:** As of November 17, 2026, this repository is no longer part of the LiberNT fork network and is now listed directly under ReactOS. Development and maintenance continue independently under Leeway Open Software.
+**Repository:** since December 3, 2026, Orosi is developed in its own repository, https://github.com/LeewayOpenSoftware/Orosi, outside any fork network. The full commit history and authorship are preserved.
 
-**Leeway Development Repository:** https://github.com/LeewayOpenSoftware/LiberNT-LDW
+**Development repository:** https://github.com/LeewayOpenSoftware/Orosi
 
 - [LiberNT](https://github.com/LiberNT/LiberNT)
 - [ReactOS](https://github.com/reactos/reactos)
 
 ### Leeway Development Works
 
-Orosi's development originates in **LiberNT-LDW (Leeway Development Works)**, the Leeway Open Software development repository based on LiberNT.
+Orosi's development originates in **LiberNT-LDW (Leeway Development Works)**, the Leeway Open Software development repository based on LiberNT. That history continues in the Orosi repository.
 
 LDW provides a research and integration environment for compatibility improvements, subsystem development, hardware validation and experimental implementations.
 

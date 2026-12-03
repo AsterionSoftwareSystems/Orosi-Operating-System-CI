@@ -31,7 +31,7 @@
 #      OVERLAY_DIR  per-VM directories made by run-vm.sh               (default /c/LiberNT/vm/overlays)
 #      OUT_ROOT   output root                                          (default E:/LiberNT/results/smoke)
 #      IMGDIR     where CI images are fetched (IMG_DIR also works)     (default C:/LiberNT/images)
-#      REPO       owner/name for run ids and base lookup               (default LeewayOpenSoftware/LiberNT-LDW)
+#      REPO       owner/name for run ids and base lookup               (default LeewayOpenSoftware/Orosi)
 #      GH         gh binary                                            (default C:/LiberNT/tools/gh/bin/gh.exe)
 #      BASE       force the base label: MAIN or "NOV1-BASE (no caption fix)"  (default: looked up with gh)
 #      MAIN_FIX   commit that carries the caption fix                  (default b0b3ceb5d4)
@@ -59,7 +59,7 @@ fi
 IMGARG=${1:?usage: libernt-smoke.sh <image.img|artifact.zip|run-id> [name]}
 OUT_ROOT=${OUT_ROOT:-E:/LiberNT/results/smoke}
 IMG_DIR=${IMGDIR:-${IMG_DIR:-C:/LiberNT/images}}
-REPO=${REPO:-LeewayOpenSoftware/LiberNT-LDW}
+REPO=${REPO:-LeewayOpenSoftware/Orosi}
 GH=${GH:-C:/LiberNT/tools/gh/bin/gh.exe}
 RAM=${RAM:-3072}
 BOOT_TIMEOUT=${BOOT_TIMEOUT:-240}

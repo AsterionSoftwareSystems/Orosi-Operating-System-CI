@@ -886,6 +886,7 @@ const CStartMenu2Flyout::FLYITEM CStartMenu2Flyout::c_Items[5] =
 
 class CStartMenu2Wnd;
 static VOID StartMenu2DestroyInstance(CStartMenu2Wnd *pMenu);
+static VOID StartMenu2FinalRelease(CStartMenu2Wnd *pMenu);
 
 class CStartMenu2Wnd :
     public CWindowImpl<CStartMenu2Wnd, CWindow, CStartMenu2Traits>
@@ -958,6 +959,7 @@ public:
     BOOL m_bTracking;
     BOOL m_bInContextMenu;
     BOOL m_bDestroyPending;
+    BOOL m_bDeleteOnFinal;
     CComPtr<IContextMenu2> m_ContextMenu2;
     CComPtr<IContextMenu3> m_ContextMenu3;
 
@@ -970,7 +972,7 @@ public:
         m_iHot(-1), m_iSel(-1), m_iPressed(-1),
         m_AnimPhase(SM2A_NONE), m_AnimT0(0), m_dxSlide(0), m_dySlide(0),
         m_hwndFlyout(NULL), m_LastDismiss(0), m_uPosition(ABE_BOTTOM),
-        m_bTracking(FALSE), m_bInContextMenu(FALSE), m_bDestroyPending(FALSE)
+        m_bTracking(FALSE), m_bInContextMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE)
     {
         ZeroMemory(&m_HotIn, sizeof(m_HotIn));
         ZeroMemory(&m_HotOut, sizeof(m_HotOut));
@@ -1024,6 +1026,14 @@ public:
         m_bDestroyPending = TRUE;
         EndMenu();
         return TRUE;
+    }
+
+    /* ATL calls this once the outermost message frame of the window has
+       unwound, so the object can be freed here and nowhere earlier */
+    virtual void OnFinalMessage(HWND) override
+    {
+        if (m_bDeleteOnFinal)
+            StartMenu2FinalRelease(this);
     }
 
     BOOL IsMenuVisible()
@@ -2370,6 +2380,7 @@ public:
 
             if (m_bDestroyPending)
             {
+                m_bInContextMenu = FALSE;
                 StartMenu2DestroyInstance(this);
                 return;
             }
@@ -3073,9 +3084,8 @@ BOOL StartMenu2_IsVisible(VOID)
     return g_pStartMenu2 && g_pStartMenu2->IsMenuVisible();
 }
 
-static VOID StartMenu2DestroyInstance(CStartMenu2Wnd *pMenu)
+static VOID StartMenu2FinalRelease(CStartMenu2Wnd *pMenu)
 {
-    pMenu->Term();
     delete pMenu;
 
     /* The edit brush is shared: a host created meanwhile keeps it */
@@ -3083,6 +3093,21 @@ static VOID StartMenu2DestroyInstance(CStartMenu2Wnd *pMenu)
     {
         DeleteObject(g_SM2EditBrush);
         g_SM2EditBrush = NULL;
+    }
+}
+
+static VOID StartMenu2DestroyInstance(CStartMenu2Wnd *pMenu)
+{
+    if (pMenu->IsWindow())
+    {
+        /* Deleted from OnFinalMessage: inside DestroyWindow when no frame of
+           the window is on the stack, else when the outermost one unwinds */
+        pMenu->m_bDeleteOnFinal = TRUE;
+        pMenu->Term();
+    }
+    else
+    {
+        StartMenu2FinalRelease(pMenu);
     }
 }
 

@@ -147,6 +147,7 @@ typedef CWinTraits<WS_POPUP | WS_CLIPCHILDREN,
 
 class CStartMenu3Wnd;
 static VOID StartMenu3DestroyInstance(CStartMenu3Wnd *pMenu);
+static VOID StartMenu3FinalRelease(CStartMenu3Wnd *pMenu);
 
 class CStartMenu3Wnd :
     public CWindowImpl<CStartMenu3Wnd, CWindow, CStartMenu3Traits>
@@ -169,6 +170,7 @@ public:
     BOOL m_bTracking;
     BOOL m_bInMenu;
     BOOL m_bDestroyPending;
+    BOOL m_bDeleteOnFinal;
 
     int m_AnimPhase;
     ULONGLONG m_AnimT0;
@@ -182,7 +184,7 @@ public:
         m_Tray(NULL), m_hwndTray(NULL), m_hwndEdit(NULL),
         m_hFontText(NULL), m_hFontHeader(NULL), m_hFontSmall(NULL),
         m_iDpi(96), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
-        m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE),
+        m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
         m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM)
     {
@@ -222,6 +224,14 @@ public:
         m_bDestroyPending = TRUE;
         EndMenu();
         return TRUE;
+    }
+
+    /* ATL calls this once the outermost message frame of the window has
+       unwound, so the object can be freed here and nowhere earlier */
+    virtual void OnFinalMessage(HWND) override
+    {
+        if (m_bDeleteOnFinal)
+            StartMenu3FinalRelease(this);
     }
 
     BOOL IsMenuVisible()
@@ -949,9 +959,8 @@ BOOL StartMenu3_IsVisible(VOID)
     return g_pStartMenu3 && g_pStartMenu3->IsMenuVisible();
 }
 
-static VOID StartMenu3DestroyInstance(CStartMenu3Wnd *pMenu)
+static VOID StartMenu3FinalRelease(CStartMenu3Wnd *pMenu)
 {
-    pMenu->Term();
     delete pMenu;
 
     /* The edit brush is shared: a host created meanwhile keeps it */
@@ -959,6 +968,21 @@ static VOID StartMenu3DestroyInstance(CStartMenu3Wnd *pMenu)
     {
         DeleteObject(g_SM3EditBrush);
         g_SM3EditBrush = NULL;
+    }
+}
+
+static VOID StartMenu3DestroyInstance(CStartMenu3Wnd *pMenu)
+{
+    if (pMenu->IsWindow())
+    {
+        /* Deleted from OnFinalMessage: inside DestroyWindow when no frame of
+           the window is on the stack, else when the outermost one unwinds */
+        pMenu->m_bDeleteOnFinal = TRUE;
+        pMenu->Term();
+    }
+    else
+    {
+        StartMenu3FinalRelease(pMenu);
     }
 }
 

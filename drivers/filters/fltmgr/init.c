@@ -344,9 +344,16 @@ FltpQuery(
         ExReleaseRundownProtection(&Filter->Base.RundownRef);
     }
 
-    if (NT_SUCCESS(Status) || Status == STATUS_BUFFER_TOO_SMALL)
+    if (NT_SUCCESS(Status))
     {
         Irp->IoStatus.Information = Returned;
+    }
+    else if (Status == STATUS_BUFFER_TOO_SMALL && OutLength >= sizeof(ULONG))
+    {
+        /* Private warning pair: the needed size travels as a ULONG in the output. */
+        *(PULONG)Output = Returned;
+        Irp->IoStatus.Information = sizeof(ULONG);
+        Status = STATUS_BUFFER_OVERFLOW;
     }
 
 Done:

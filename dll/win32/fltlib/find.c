@@ -35,8 +35,13 @@ static
 HRESULT
 StatusToHResult(_In_ NTSTATUS Status)
 {
-    ULONG Error = RtlNtStatusToDosError(Status);
+    ULONG Error;
 
+    /* Filter Manager statuses (0xC01Cxxxx) surface as 0x801Fxxxx. */
+    if ((Status & 0xFFFF0000) == 0xC01C0000)
+        return (HRESULT)(0x801F0000 | (Status & 0xFFFF));
+
+    Error = RtlNtStatusToDosError(Status);
     if (Error == ERROR_MR_MID_NOT_FOUND)
         return HRESULT_FROM_NT(Status);
 
@@ -53,7 +58,7 @@ DeviceIoctl(_In_ ULONG Access,
             _In_ ULONG OutLength,
             _Out_opt_ PULONG BytesReturned)
 {
-    IO_STATUS_BLOCK IoStatusBlock;
+    IO_STATUS_BLOCK IoStatusBlock = { 0 };
     NTSTATUS Status;
     HANDLE hFltMgr;
 
@@ -95,9 +100,14 @@ DeviceIoctl(_In_ ULONG Access,
         return S_OK;
     }
 
-    /* A too-small buffer reports the size the caller needs. */
-    if (Status == STATUS_BUFFER_TOO_SMALL && BytesReturned != NULL)
-        *BytesReturned = (ULONG)IoStatusBlock.Information;
+    /* STATUS_BUFFER_OVERFLOW with a ULONG carries the size the caller needs. */
+    if (Status == STATUS_BUFFER_OVERFLOW && IoStatusBlock.Information == sizeof(ULONG) &&
+        Out != NULL && OutLength >= sizeof(ULONG))
+    {
+        if (BytesReturned != NULL)
+            *BytesReturned = *(PULONG)Out;
+        return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+    }
 
     return StatusToHResult(Status);
 }

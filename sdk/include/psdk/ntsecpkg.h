@@ -291,6 +291,13 @@ typedef struct LSA_DISPATCH_TABLE {
 } LSA_DISPATCH_TABLE,
  *PLSA_DISPATCH_TABLE;
 
+#ifdef __REACTOS__
+/* ReactOS: SECPKG_CLIENT_INFO.ClientFlags bit set by lsasrv when the
+   connected client is a WoW64 process; packages use it to parse WoW64
+   submit buffers. The verdict comes from the connection, never the client. */
+#define SECPKG_CLIENT_FLAG_WOW64 0x01
+#endif
+
 typedef struct _LSA_SECPKG_FUNCTION_TABLE {
     PLSA_CREATE_LOGON_SESSION CreateLogonSession;
     PLSA_DELETE_LOGON_SESSION DeleteLogonSession;

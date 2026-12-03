@@ -1923,38 +1923,29 @@ typedef struct _MSV1_0_INTERACTIVE_LOGON32
     UNICODE_STRING32 Password;
 } MSV1_0_INTERACTIVE_LOGON32, *PMSV1_0_INTERACTIVE_LOGON32;
 
+
 static
-BOOLEAN
-MsvClientIsWow64(VOID)
+NTSTATUS
+MsvQueryClientWow64(
+    _Out_ PBOOLEAN ClientWow64)
 {
     SECPKG_CLIENT_INFO ClientInfo;
-    HANDLE ProcessHandle;
-    PVOID Wow64Info = NULL;
-    BOOLEAN Wow64 = FALSE;
+    NTSTATUS Status;
 
-    if ((LsaGetClientInfo == NULL) ||
-        !NT_SUCCESS(LsaGetClientInfo(&ClientInfo)))
-    {
-        return FALSE;
-    }
+    /* The width verdict is lsasrv's per-connection state, carried in
+       SECPKG_CLIENT_INFO.ClientFlags; never a client flag, never a PID
+       lookup. Fail closed when the source is unavailable. */
+    *ClientWow64 = FALSE;
 
-    ProcessHandle = OpenProcess(PROCESS_QUERY_INFORMATION,
-                                FALSE,
-                                ClientInfo.ProcessID);
-    if (ProcessHandle == NULL)
-        return FALSE;
+    if (LsaGetClientInfo == NULL)
+        return STATUS_INTERNAL_ERROR;
 
-    if (NT_SUCCESS(NtQueryInformationProcess(ProcessHandle,
-                                             ProcessWow64Information,
-                                             &Wow64Info,
-                                             sizeof(Wow64Info),
-                                             NULL)))
-    {
-        Wow64 = (Wow64Info != NULL);
-    }
+    Status = LsaGetClientInfo(&ClientInfo);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
-    CloseHandle(ProcessHandle);
-    return Wow64;
+    *ClientWow64 = (ClientInfo.ClientFlags & SECPKG_CLIENT_FLAG_WOW64) != 0;
+    return STATUS_SUCCESS;
 }
 
 static
@@ -2004,6 +1995,7 @@ MsvConvertLogonInfo32(
         return STATUS_INVALID_PARAMETER;
 
     Converted->MessageType = Info32->MessageType;
+
 
     Status = MsvConvertString32(&Info32->LogonDomainName, Base32, Buffer, SubmitBufferSize,
                                 &Converted->LogonDomainName);
@@ -2211,7 +2203,14 @@ LsaApLogonUserEx2(IN PLSA_CLIENT_REQUEST ClientRequest,
         BOOLEAN ClientWow64;
         ULONG_PTR PtrOffset;
 
-        if (SubmitBufferSize < sizeof(MSV1_0_INTERACTIVE_LOGON))
+        /* Fail closed when the client width cannot be determined: parsing a
+           32-bit buffer with the native fix-ups has no bounds. */
+        Status = MsvQueryClientWow64(&ClientWow64);
+        if (!NT_SUCCESS(Status))
+            return Status;
+
+        if (SubmitBufferSize < (ClientWow64 ? sizeof(MSV1_0_INTERACTIVE_LOGON32) :
+                                              sizeof(MSV1_0_INTERACTIVE_LOGON)))
         {
             ERR("Invalid SubmitBufferSize %lu\n", SubmitBufferSize);
             return STATUS_INVALID_PARAMETER;
@@ -2219,7 +2218,6 @@ LsaApLogonUserEx2(IN PLSA_CLIENT_REQUEST ClientRequest,
 
         LogonInfo = (PMSV1_0_INTERACTIVE_LOGON)ProtocolSubmitBuffer;
 
-        ClientWow64 = MsvClientIsWow64();
         if (ClientWow64)
         {
             Status = MsvConvertLogonInfo32(ProtocolSubmitBuffer,

@@ -565,6 +565,8 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                     DWORD cchExpand;
                     SHELLEXECUTEINFOW sei = { sizeof(sei) };
                     NMRUNFILEDLGW nmrfd;
+                    /* Ctrl+Shift with Enter or OK runs the command elevated, as on Windows. */
+                    BOOL bRunAs = (GetKeyState(VK_CONTROL) < 0) && (GetKeyState(VK_SHIFT) < 0);
 
                     ic = GetWindowTextLengthW(htxt);
                     if (ic == 0)
@@ -587,6 +589,7 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                     GetWindowTextW(htxt, psz, ic + 1);
                     sei.hwnd = hwnd;
                     sei.nShow = SW_SHOWNORMAL;
+                    sei.lpVerb = bRunAs ? L"runas" : NULL;
                     sei.lpFile = psz;
                     StrTrimW(psz, L" \t");
 
@@ -659,11 +662,14 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                             break;
 
                         case RF_OK:
+                        {
                             /* We use SECL_NO_UI because we don't want to see
                              * errors here, but we will try again below and
                              * there we will output our errors. */
-                            if (SUCCEEDED(ShellExecCmdLine(hwnd, pszExpanded, pszStartDir, SW_SHOWNORMAL, NULL,
-                                                           SECL_ALLOW_NONEXE | SECL_NO_UI)))
+                            HRESULT hrExec = ShellExecCmdLine(hwnd, pszExpanded, pszStartDir, SW_SHOWNORMAL, NULL,
+                                                              SECL_ALLOW_NONEXE | SECL_NO_UI |
+                                                              (bRunAs ? SECL_RUNAS : 0));
+                            if (SUCCEEDED(hrExec))
                             {
                                 /* Call GetWindowText again in case the contents of the edit box have changed. */
                                 GetWindowTextW(htxt, psz, ic + 1);
@@ -671,7 +677,8 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                                 EndDialog(hwnd, IDOK);
                                 break;
                             }
-                            else if (ShellExecuteExW(&sei))
+                            /* A declined consent must not bring up a second prompt. */
+                            else if (hrExec != HRESULT_FROM_WIN32(ERROR_CANCELLED) && ShellExecuteExW(&sei))
                             {
                                 /* Call GetWindowText again in case the contents of the edit box have changed. */
                                 GetWindowTextW(htxt, psz, ic + 1);
@@ -679,6 +686,7 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                                 EndDialog(hwnd, IDOK);
                                 break;
                             }
+                        }
 
                         /* Fall-back */
                         case RF_RETRY:

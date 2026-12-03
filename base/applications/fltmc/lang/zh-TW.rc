@@ -1,44 +1,29 @@
-/* Chinese Traditional translation by Chan Chilung (eason066@gmail.com) 2020 */
-
 LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
 
 STRINGTABLE
 BEGIN
-    IDS_USAGE "\n有效的命令︰\n\
-               load        載入一個篩選器驅動程式\n\
-               unload      卸載一個篩選器驅動程式\n\
-               filters     列出在系統登錄的篩選器驅動程式\n\n\
-               volumes     列出所有磁碟區\n\n"
-
-    IDS_USAGE_LOAD      "載入一個篩選器驅動程式\n"
-    IDS_USAGE_UNLOAD    "卸載一個篩選器驅動程式\n"
-    IDS_USAGE_FILTERS   "列出所有在系統登錄的篩選器驅動程式\n"
-    IDS_USAGE_VOLUMES   "列出所有磁碟區\n"
-END
-
-STRINGTABLE
-BEGIN
-    IDS_DISPLAY_FILTERS1    "篩選器名稱                      數量 實例        高度        框架\n"
-    IDS_DISPLAY_FILTERS2    "篩選器名稱                      數量 實例       框架\n"
-    IDS_DISPLAY_VOLUMES     "DOS 名稱                        磁碟區名稱                               檔案系統     狀態\n"
-END
-
-STRINGTABLE
-BEGIN
-    IDS_ERROR_PRIV      "無法設定驅動程式的載入次序 (0x%X)\n"
-    IDS_ERROR_FILTERS   "無法列出篩選器 (0x%X)\n"
-    IDS_ERROR_LOAD      "無法載入篩選器驅動程式 (0x%X)\n"
-    IDS_ERROR_UNLOAD    "無法卸載篩選器驅動程式 (0x%X)\n"
-    IDS_ERROR_VOLUMES   "無法列出磁碟區 (0x%X)\n"
-END
-
-STRINGTABLE
-BEGIN
-    IDS_USAGE_INSTANCES "Lists the instances of a filter or of a volume\n fltmc.exe instances [-f filter | -v volume]\n\n"
-    IDS_USAGE_ATTACH    "Attaches a filter instance to a volume\n fltmc.exe attach filter volume [-i instance] [-a altitude]\n\n"
-    IDS_USAGE_DETACH    "Detaches a filter instance from a volume\n fltmc.exe detach filter volume [instance]\n\n"
-    IDS_DISPLAY_INSTANCES "Filter                Volume Name                              Altitude        Instance Name       Frame   SprtFtrs\n"
-    IDS_ERROR_INSTANCES "Failed to list the instances (0x%X)\n"
-    IDS_ERROR_ATTACH    "Failed to attach the filter (0x%X)\n"
-    IDS_ERROR_DETACH    "Failed to detach the filter (0x%X)\n"
+    IDS_USAGE "Valid commands:\n    load        Loads a Filter driver\n    unload      Unloads a Filter driver\n    filters     Lists the Filters currently registered in the system\n    instances   Lists the Instances for a Filter or Volume currently\n                registered in the system\n    volumes     Lists all volumes/RDRs in the system\n    attach      Creates a Filter Instance to a Volume\n    detach      Removes a Filter Instance from a Volume\n\n    Use fltmc help [ command ] for help on a specific command\n"
+    IDS_INVALID "\n** Invalid command\n"
+    IDS_USAGE_LOAD "   load -- Loads a Filter driver\n\n   fltmc load [ filterName ]\n\n"
+    IDS_USAGE_UNLOAD "   unload -- Unloads a Filter driver\n\n   fltmc unload [ filterName ]\n\n"
+    IDS_USAGE_FILTERS "   filters -- Lists the Filters currently registered in the system\n\n   fltmc filters\n\n"
+    IDS_USAGE_INSTANCES "   instances -- Lists the Instances for a Filter or Volume currently registered in the system\n\n   fltmc instances [ -f filterName | -v volumeName ]\n\n"
+    IDS_USAGE_VOLUMES "   volumes -- Lists all volumes/RDRs in the system\n\n   fltmc volumes\n\n"
+    IDS_USAGE_ATTACH "   attach -- Attaches a filter to the specified Volume\n\n   fltmc attach [ filterName ] [ volumeName ] [[-i instanceName ][-a altitude]]\n\n       The filterName is the name for the Filter that is used\n       by the driver to register and to load the Filter using this command line.\n\n       The volumeName is the name of the volume, such as c: or d:\n\n       The instanceName is the name for the instance to be attached\n       This is optional if an altitude is provided\n\n       *Note: If no altitude is provided, the necessary keys must\n              already exist in the registry to describe the altitude\n              for the given name\n\n       The altitude is optional if an instanceName is provided\n       If specified, this new instance is placed at this explicit altitude\n       If a name is specified as well, the new instance will be given\n       the name specified\n\n       If the attachment is successful, an Instance Name will be displayed\n       to identify the instance created by this attachment\n\n"
+    IDS_USAGE_DETACH "\n   detach -- Detaches a Filter Instance from the specified Volume\n\n   fltmc detach [ filterName ] [ volumeName ] [ instanceName ]\n\n       The filterName is the name for the Filter that is used\n       by the driver to register and to load the Filter using this command line\n\n       The volumeName is the name of the volume to which the instance\n       is currently attached, such as c: or d:\n\n       The instanceName is the identifier returned by the attach command\n       If no instanceName is give, the default instance for the Volume\n       specified will be removed\n\n"
+    IDS_HEAD_FILTERS "\nFilter Name                     Num Instances    Altitude    Frame\n------------------------------  -------------  ------------  -----\n"
+    IDS_HEAD_INST "Filter                Volume Name                              Altitude        Instance Name       Frame   SprtFtrs  VlStatus\n--------------------  -------------------------------------  ------------  ----------------------  -----   --------  --------\n"
+    IDS_HEAD_INST_F "\nInstances for %s filter:\n\nVolume Name                              Altitude        Instance Name       Frame  VlStatus\n-------------------------------------  ------------  ----------------------  -----  --------\n"
+    IDS_HEAD_INST_V "Instances for %s volume:\n\nFilter                  Altitude        Instance Name       Frame   SprtFtrs  VlStatus\n--------------------  ------------  ----------------------  -----   --------  --------\n"
+    IDS_HEAD_VOLUMES "Dos Name                        Volume Name                              FileSystem   Status\n------------------------------  ---------------------------------------  ----------  --------\n"
+    IDS_ERR_FILTERS "\nFilter listing failed with error: 0x%08x\n"
+    IDS_ERR_INSTANCES "\nInstance listing failed with error: 0x%08x\n"
+    IDS_ERR_VOLUMES "\nVolume listing failed with error: 0x%08x\n"
+    IDS_ERR_LOAD "\nLoad failed with error: 0x%08x\n"
+    IDS_ERR_UNLOAD "\nUnload failed with error: 0x%08x\n"
+    IDS_ERR_ATTACH "\nAttach failed with error: 0x%08x\n"
+    IDS_ERR_DETACH "\nDetach failed with error: 0x%08x\n"
+    IDS_ERR_PRIV "\nFailed to enable the driver load privilege: 0x%08x\n"
+    IDS_TEXT_FILTER_NOT_FOUND "The system could not find the filter specified.\n"
+    IDS_ATTACHED "\nInstance Name: %s\n"
 END

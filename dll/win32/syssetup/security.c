@@ -21,33 +21,60 @@
 
 /* Win11 ships these machine keys excluded from UAC registry virtualization, for their whole subtree:
  * a legacy write below them stays a real access failure and creates nothing in a VirtualStore. */
+static
+VOID
+ExcludeFromVirtualization(
+    _In_ HKEY hRoot,
+    _In_ PCWSTR Path)
+{
+    KEY_CONTROL_FLAGS_INFORMATION Flags;
+    NTSTATUS Status;
+    HKEY hKey;
+
+    Flags.ControlFlags = REG_KEY_DONT_VIRTUALIZE | REG_KEY_DONT_SILENT_FAIL | REG_KEY_RECURSE_FLAG;
+    if (RegCreateKeyExW(hRoot, Path, 0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) != ERROR_SUCCESS)
+    {
+        DPRINT1("Cannot open %S\n", Path);
+        return;
+    }
+    Status = NtSetInformationKey(hKey, KeyControlFlagsInformation, &Flags, sizeof(Flags));
+    if (!NT_SUCCESS(Status))
+        DPRINT1("Cannot exclude %S from virtualization: 0x%08lx\n", Path, Status);
+    RegCloseKey(hKey);
+}
+
 VOID
 SetVirtualizationExclusions(VOID)
 {
     static const PCWSTR Keys[] =
     {
-        L"SOFTWARE\\Classes",
-        L"SOFTWARE\\Microsoft\\Windows",
-        L"SOFTWARE\\Microsoft\\Windows NT",
+        L"Classes",
+        L"Microsoft\\Windows",
+        L"Microsoft\\Windows NT",
     };
-    KEY_CONTROL_FLAGS_INFORMATION Flags;
-    NTSTATUS Status;
-    HKEY hKey;
+    HKEY hSoftware, hWow64;
     ULONG i;
 
-    Flags.ControlFlags = REG_KEY_DONT_VIRTUALIZE | REG_KEY_DONT_SILENT_FAIL | REG_KEY_RECURSE_FLAG;
-    for (i = 0; i < _countof(Keys); i++)
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE", 0, KEY_CREATE_SUB_KEY | KEY_ENUMERATE_SUB_KEYS,
+                      &hSoftware) != ERROR_SUCCESS)
     {
-        if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, Keys[i], 0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) != ERROR_SUCCESS)
-        {
-            DPRINT1("Cannot open HKLM\\%S\n", Keys[i]);
-            continue;
-        }
-        Status = NtSetInformationKey(hKey, KeyControlFlagsInformation, &Flags, sizeof(Flags));
-        if (!NT_SUCCESS(Status))
-            DPRINT1("Cannot exclude HKLM\\%S from virtualization: 0x%08lx\n", Keys[i], Status);
-        RegCloseKey(hKey);
+        DPRINT1("Cannot open HKLM\\SOFTWARE\n");
+        return;
     }
+    for (i = 0; i < _countof(Keys); i++)
+        ExcludeFromVirtualization(hSoftware, Keys[i]);
+
+    /* Every virtualized process is 32-bit, so on a 64-bit system its HKLM\SOFTWARE is the
+       WOW6432Node view: the same three keys are excluded there. A system without the view
+       (32-bit) does not get one created. */
+    if (RegOpenKeyExW(hSoftware, L"WOW6432Node", 0, KEY_CREATE_SUB_KEY | KEY_ENUMERATE_SUB_KEYS,
+                      &hWow64) == ERROR_SUCCESS)
+    {
+        for (i = 0; i < _countof(Keys); i++)
+            ExcludeFromVirtualization(hWow64, Keys[i]);
+        RegCloseKey(hWow64);
+    }
+    RegCloseKey(hSoftware);
 }
 
 #define TICKS_PER_DAY -864000000000LL

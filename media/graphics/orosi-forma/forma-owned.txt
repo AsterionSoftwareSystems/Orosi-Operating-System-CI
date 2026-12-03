@@ -20,6 +20,7 @@ base/applications/fwsettings/res/fwsettings.ico
 base/applications/games/solitaire/solitaire.ico
 base/applications/games/spider/spider.ico
 base/applications/games/winmine/rc/winemine.ico
+base/applications/iexplore/iexplore.ico
 base/applications/kbswitch/indicdll/res/10.ico
 base/applications/kbswitch/indicdll/res/11.ico
 base/applications/kbswitch/indicdll/res/12.ico

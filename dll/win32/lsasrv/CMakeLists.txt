@@ -10,6 +10,8 @@ add_rpc_files(server
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/dpapi.idl)
 spec2def(lsasrv.dll lsasrv.spec ADD_IMPORTLIB)
 
+add_message_headers(UNICODE lsaevent.mc)
+
 list(APPEND SOURCE
     authpackage.c
     authport.c
@@ -43,4 +45,5 @@ set_module_type(lsasrv win32dll UNICODE)
 target_link_libraries(lsasrv wine ${PSEH_LIB})
 add_importlibs(lsasrv samsrv rpcrt4 msvcrt kernel32 advapi32 bcrypt ntdll)
 add_pch(lsasrv lsasrv.h SOURCE)
+add_dependencies(lsasrv lsaevent)
 add_cd_file(TARGET lsasrv DESTINATION reactos/system32 FOR all)

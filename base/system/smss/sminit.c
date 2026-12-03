@@ -2710,7 +2710,7 @@ SmpLoadDataFromRegistry(OUT PUNICODE_STRING InitialCommand)
 }
 
 /* Records the boot-time EnableLUA: UAC consumers read it, so a policy change takes effect at
- * the next start, as on Windows, and Settings can show the change as pending. */
+ * the next start, as on Windows. The old record goes first: absent, readers use the policy. */
 static
 VOID
 SmpRecordEnableLUA(VOID)
@@ -2719,9 +2719,26 @@ SmpRecordEnableLUA(VOID)
     UNICODE_STRING KeyName, ValueName;
     UCHAR Buffer[FIELD_OFFSET(KEY_VALUE_PARTIAL_INFORMATION, Data) + sizeof(ULONG)];
     PKEY_VALUE_PARTIAL_INFORMATION Info = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
-    HANDLE KeyHandle;
+    HANDLE KeyHandle, SessionKey;
     ULONG Length, EnableLUA = 1;
     NTSTATUS Status;
+
+    RtlInitUnicodeString(&KeyName,
+        L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Control\\Session Manager");
+    InitializeObjectAttributes(&ObjectAttributes, &KeyName, OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = NtOpenKey(&SessionKey, KEY_SET_VALUE, &ObjectAttributes);
+    if (!NT_SUCCESS(Status))
+    {
+        DPRINT1("SMSS: Cannot open the Session Manager key to record EnableLUA: 0x%x\n", Status);
+        return;
+    }
+    RtlInitUnicodeString(&ValueName, L"EnableLUABoot");
+    Status = NtDeleteValueKey(SessionKey, &ValueName);
+    if (!NT_SUCCESS(Status) && Status != STATUS_OBJECT_NAME_NOT_FOUND)
+    {
+        /* A record that cannot be removed may be stale: write over it below, or say so */
+        DPRINT1("SMSS: Cannot remove the previous EnableLUABoot: 0x%x\n", Status);
+    }
 
     RtlInitUnicodeString(&KeyName,
         L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System");
@@ -2745,21 +2762,11 @@ SmpRecordEnableLUA(VOID)
         }
     }
 
-    RtlInitUnicodeString(&KeyName,
-        L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Control\\Session Manager");
-    InitializeObjectAttributes(&ObjectAttributes, &KeyName, OBJ_CASE_INSENSITIVE, NULL, NULL);
-    Status = NtOpenKey(&KeyHandle, KEY_SET_VALUE, &ObjectAttributes);
-    if (!NT_SUCCESS(Status))
-    {
-        DPRINT1("SMSS: Cannot open the Session Manager key to record EnableLUA: 0x%x\n", Status);
-        return;
-    }
-
     RtlInitUnicodeString(&ValueName, L"EnableLUABoot");
-    Status = NtSetValueKey(KeyHandle, &ValueName, 0, REG_DWORD, &EnableLUA, sizeof(EnableLUA));
+    Status = NtSetValueKey(SessionKey, &ValueName, 0, REG_DWORD, &EnableLUA, sizeof(EnableLUA));
     if (!NT_SUCCESS(Status))
         DPRINT1("SMSS: Cannot record EnableLUABoot: 0x%x\n", Status);
-    NtClose(KeyHandle);
+    NtClose(SessionKey);
 }
 
 NTSTATUS

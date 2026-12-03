@@ -3536,7 +3536,7 @@ BasepIsInstallerDetectionEnabled(void)
     RegCloseKey(PolicyKey);
 
     EnableLUA = BasepUacBootValue();
-    return EnableLUA == 1 && EnableInstaller == 1;
+    return EnableLUA != 0 && EnableInstaller == 1;
 }
 
 static

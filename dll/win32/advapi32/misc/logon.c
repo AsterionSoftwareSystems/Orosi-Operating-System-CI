@@ -1434,10 +1434,6 @@ LogonUserExW(
     _Out_opt_ LPDWORD pdwProfileLength,
     _Out_opt_ PQUOTA_LIMITS pQuotaLimits)
 {
-    SID_IDENTIFIER_AUTHORITY LocalAuthority = {SECURITY_LOCAL_SID_AUTHORITY};
-    SID_IDENTIFIER_AUTHORITY SystemAuthority = {SECURITY_NT_AUTHORITY};
-    PSID LogonSid = NULL;
-    PSID LocalSid = NULL;
     LSA_STRING OriginName;
     UNICODE_STRING DomainName;
     UNICODE_STRING UserName;
@@ -1446,12 +1442,9 @@ LogonUserExW(
     ULONG AuthInfoLength;
     ULONG_PTR Ptr;
     TOKEN_SOURCE TokenSource;
-    PTOKEN_GROUPS TokenGroups = NULL;
-    PSID_AND_ATTRIBUTES Groups;
     PMSV1_0_INTERACTIVE_PROFILE ProfileBuffer = NULL;
     ULONG ProfileBufferLength = 0;
     LUID Luid = {0, 0};
-    LUID LogonId = {0, 0};
     HANDLE TokenHandle = NULL;
     QUOTA_LIMITS QuotaLimits;
     SECURITY_LOGON_TYPE LogonType;
@@ -1565,69 +1558,21 @@ LogonUserExW(
                       Password.Buffer,
                       Password.MaximumLength);
 
-    /* Create the Logon SID */
-    AllocateLocallyUniqueId(&LogonId);
-    Status = RtlAllocateAndInitializeSid(&SystemAuthority,
-                                         SECURITY_LOGON_IDS_RID_COUNT,
-                                         SECURITY_LOGON_IDS_RID,
-                                         LogonId.HighPart,
-                                         LogonId.LowPart,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         &LogonSid);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    /* Create the Local SID */
-    Status = RtlAllocateAndInitializeSid(&LocalAuthority,
-                                         1,
-                                         SECURITY_LOCAL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         SECURITY_NULL_RID,
-                                         &LocalSid);
-    if (!NT_SUCCESS(Status))
-        goto done;
-
-    /* Allocate and set the token groups */
-    TokenGroups = RtlAllocateHeap(RtlGetProcessHeap(),
-                                  HEAP_ZERO_MEMORY,
-                                  sizeof(TOKEN_GROUPS) + ((2 - ANYSIZE_ARRAY) * sizeof(SID_AND_ATTRIBUTES)));
-    if (TokenGroups == NULL)
-    {
-        Status = STATUS_INSUFFICIENT_RESOURCES;
-        goto done;
-    }
-
-    TokenGroups->GroupCount = 2;
-    Groups = TokenGroups->Groups;
-    Groups[0].Sid = LogonSid;
-    Groups[0].Attributes = SE_GROUP_MANDATORY | SE_GROUP_ENABLED |
-                           SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_LOGON_ID;
-    Groups[1].Sid = LocalSid;
-    Groups[1].Attributes = SE_GROUP_MANDATORY | SE_GROUP_ENABLED |
-                           SE_GROUP_ENABLED_BY_DEFAULT;
-
     /* Set the token source */
     RtlCopyMemory(TokenSource.SourceName,
                   AdvapiTokenSourceName,
                   sizeof(TokenSource.SourceName));
     AllocateLocallyUniqueId(&TokenSource.SourceIdentifier);
 
+    /* The LSA accepts caller-supplied token groups only from trusted (TCB)
+       callers; the logon-session and LOCAL groups are added by the LSA. */
     Status = LsaLogonUser(LsaHandle,
                           &OriginName,
                           LogonType,
                           AuthenticationPackage,
                           (PVOID)AuthInfo,
                           AuthInfoLength,
-                          TokenGroups,
+                          NULL,
                           &TokenSource,
                           (PVOID*)&ProfileBuffer,
                           &ProfileBufferLength,
@@ -1678,14 +1623,6 @@ done:
             CloseHandle(TokenHandle);
     }
 
-    if (TokenGroups != NULL)
-        RtlFreeHeap(RtlGetProcessHeap(), 0, TokenGroups);
-
-    if (LocalSid != NULL)
-        RtlFreeSid(LocalSid);
-
-    if (LogonSid != NULL)
-        RtlFreeSid(LogonSid);
 
     if (AuthInfo != NULL)
         RtlFreeHeap(RtlGetProcessHeap(), 0, AuthInfo);

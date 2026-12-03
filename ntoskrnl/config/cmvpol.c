@@ -35,21 +35,36 @@ CmpReadVirtualizationPolicy(VOID)
     PKEY_VALUE_PARTIAL_INFORMATION Info = (PKEY_VALUE_PARTIAL_INFORMATION)Buffer;
     ULONG Length;
     NTSTATUS Status;
-    BOOLEAN Enabled = TRUE;
+    /* An open or read error keeps the last answer; only a genuinely absent
+     * key or value (or a malformed value) means on, as on Windows */
+    BOOLEAN Enabled = CmpVirtualizationPolicyEnabled;
 
     InitializeObjectAttributes(&ObjectAttributes, (PUNICODE_STRING)&PoliciesSystemPath,
                                OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
     Status = ZwOpenKey(&KeyHandle, KEY_QUERY_VALUE, &ObjectAttributes);
-    if (NT_SUCCESS(Status))
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+    {
+        Enabled = TRUE;
+    }
+    else if (NT_SUCCESS(Status))
     {
         Status = ZwQueryValueKey(KeyHandle, (PUNICODE_STRING)&ValueName,
                                  KeyValuePartialInformation, Buffer, sizeof(Buffer), &Length);
-        if (NT_SUCCESS(Status) && Info->Type == REG_DWORD && Info->DataLength == sizeof(ULONG))
-            Enabled = (*(PULONG)Info->Data != 0);
+        if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+        {
+            Enabled = TRUE;
+        }
+        else if (NT_SUCCESS(Status))
+        {
+            Enabled = (Info->Type == REG_DWORD && Info->DataLength == sizeof(ULONG)) ?
+                      (*(PULONG)Info->Data != 0) : TRUE;
+        }
         ZwClose(KeyHandle);
     }
 
-    /* An absent value means on, as on Windows; so does an unreadable key */
+    /* Changes that bypass CmSetValueKey/CmDeleteValueKey (deleting the policy key,
+     * RegRestoreKey/RegReplaceKey over the hive, a hive reload) leave the answer
+     * stale until the next watched write; the policy is not a security boundary */
     CmpVirtualizationPolicyEnabled = Enabled;
     CmpVirtualizationPolicyRead = TRUE;
 }

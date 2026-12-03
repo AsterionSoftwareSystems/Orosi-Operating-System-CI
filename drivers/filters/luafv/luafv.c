@@ -18,6 +18,9 @@
 
 PFLT_FILTER gLuafvFilter = NULL;
 
+/* Copy-on-write chunk size for populating a store copy from the real file. */
+#define LUAFV_COPY_CHUNK (64 * 1024)
+
 /* Volume-relative prefixes of the protected roots. The exact set of protected
  * ProgramData subtrees and the final non-virtualized extension list are pinned
  * by the Win11 26100 reference measurements and refined there. */
@@ -731,6 +734,203 @@ LuafvCreateStoreTree(
     return STATUS_SUCCESS;
 }
 
+/* A disposition that opens or replaces an existing file, so a denied write to it
+ * needs a copy-on-write rather than a fresh store file. */
+static
+BOOLEAN
+LuafvDispositionOpensExisting(
+    _In_ PFLT_CALLBACK_DATA Data)
+{
+    ULONG Disposition = (Data->Iopb->Parameters.Create.Options >> 24) & 0xFF;
+
+    return (Disposition == FILE_OPEN ||
+            Disposition == FILE_OPEN_IF ||
+            Disposition == FILE_OVERWRITE ||
+            Disposition == FILE_OVERWRITE_IF ||
+            Disposition == FILE_SUPERSEDE);
+}
+
+/* Whether the caller's requested write to an existing real file is denied, so a
+ * modify must copy-on-write into the store. The decision is SeAccessCheck on the
+ * real file's security descriptor against the create's own AccessState, with no
+ * write open, so no oplock or sharing side effect. FALSE if the file is absent,
+ * its descriptor cannot be read, or the write is actually granted. */
+static
+BOOLEAN
+LuafvExistingWriteDenied(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PFLT_CALLBACK_DATA Data,
+    _In_ PFLT_FILE_NAME_INFORMATION NameInfo)
+{
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    HANDLE Handle = NULL;
+    NTSTATUS Status, AccessStatus = STATUS_SUCCESS;
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    ULONG SdLen = 0;
+    PACCESS_STATE AccessState;
+    ACCESS_MASK WriteBits, Granted = 0;
+    ULONG Disposition;
+    BOOLEAN Checked = FALSE;
+
+    if (Data->Iopb->Parameters.Create.SecurityContext == NULL ||
+        Data->Iopb->Parameters.Create.SecurityContext->AccessState == NULL)
+        return FALSE;
+    AccessState = Data->Iopb->Parameters.Create.SecurityContext->AccessState;
+
+    /* The concrete content write the create wants; only a data modify is
+     * virtualized. Delete and permission changes are intentionally excluded, so a
+     * delete/rename of a protected file falls through to the real file-system
+     * denial rather than being copied into the store. */
+    WriteBits = Data->Iopb->Parameters.Create.SecurityContext->DesiredAccess &
+                (FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES);
+    if (Data->Iopb->Parameters.Create.SecurityContext->DesiredAccess &
+        (GENERIC_WRITE | GENERIC_ALL))
+        WriteBits |= FILE_WRITE_DATA;
+    Disposition = (Data->Iopb->Parameters.Create.Options >> 24) & 0xFF;
+    if (Disposition == FILE_OVERWRITE || Disposition == FILE_OVERWRITE_IF ||
+        Disposition == FILE_SUPERSEDE)
+        WriteBits |= FILE_WRITE_DATA;
+    if (WriteBits == 0)
+        return FALSE;
+
+    /* Read the descriptor in the caller's context; if the file is not there or
+     * unreadable there is nothing to copy. */
+    InitializeObjectAttributes(&ObjAttr, &NameInfo->Name,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL,
+                             READ_CONTROL | FILE_READ_ATTRIBUTES, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_OPEN,
+                             FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    if (!NT_SUCCESS(Status))
+        return FALSE;
+
+    Status = ZwQuerySecurityObject(Handle,
+                                   OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                   DACL_SECURITY_INFORMATION, NULL, 0, &SdLen);
+    if (Status == STATUS_BUFFER_TOO_SMALL && SdLen > 0)
+    {
+        Sd = ExAllocatePoolWithTag(PagedPool, SdLen, LUAFV_POOL_TAG);
+        if (Sd != NULL)
+        {
+            Status = ZwQuerySecurityObject(Handle,
+                                           OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                           DACL_SECURITY_INFORMATION, Sd, SdLen, &SdLen);
+            if (NT_SUCCESS(Status))
+            {
+                SeLockSubjectContext(&AccessState->SubjectSecurityContext);
+                SeAccessCheck(Sd, &AccessState->SubjectSecurityContext, TRUE, WriteBits,
+                              0, NULL, IoGetFileObjectGenericMapping(), UserMode,
+                              &Granted, &AccessStatus);
+                SeUnlockSubjectContext(&AccessState->SubjectSecurityContext);
+                Checked = TRUE;
+            }
+            ExFreePoolWithTag(Sd, LUAFV_POOL_TAG);
+        }
+    }
+
+    FltClose(Handle);
+    return Checked && (AccessStatus == STATUS_ACCESS_DENIED);
+}
+
+/* Copy the real file into a freshly created store copy, reading the source with
+ * the caller's rights only and building the store tree with the same no-reparse
+ * walk. A partial copy is removed so a later open never reads truncated data. */
+static
+NTSTATUS
+LuafvCopyToStore(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PFLT_FILE_NAME_INFORMATION NameInfo,
+    _In_ PCUNICODE_STRING Volume,
+    _In_ PCUNICODE_STRING StorePath)
+{
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    HANDLE Source = NULL, Dest = NULL;
+    PFILE_OBJECT SourceObj = NULL, DestObj = NULL;
+    NTSTATUS Status;
+    PVOID Buffer = NULL;
+    LARGE_INTEGER Offset;
+    ULONG Got;
+
+    InitializeObjectAttributes(&ObjAttr, &NameInfo->Name,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Source, &SourceObj,
+                             FILE_READ_DATA | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
+                             FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                 FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = LuafvCreateStoreTree(Instance, Volume, StorePath);
+    if (!NT_SUCCESS(Status))
+        goto Done;
+
+    /* Create the store copy fresh; a collision is an unexpected planted entry. */
+    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)StorePath,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Dest, &DestObj,
+                             FILE_WRITE_DATA | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL, 0, FILE_CREATE,
+                             FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                 FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    if (!NT_SUCCESS(Status))
+        goto Done;
+
+    Buffer = ExAllocatePoolWithTag(PagedPool, LUAFV_COPY_CHUNK, LUAFV_POOL_TAG);
+    if (Buffer == NULL)
+    {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto Done;
+    }
+
+    Offset.QuadPart = 0;
+    for (;;)
+    {
+        Got = 0;
+        Status = FltReadFile(Instance, SourceObj, &Offset, LUAFV_COPY_CHUNK, Buffer,
+                             FLTFL_IO_OPERATION_DO_NOT_UPDATE_BYTE_OFFSET, &Got, NULL, NULL);
+        if (Status == STATUS_END_OF_FILE)
+        {
+            Status = STATUS_SUCCESS;
+            break;
+        }
+        if (!NT_SUCCESS(Status) || Got == 0)
+            break;
+        Status = FltWriteFile(Instance, DestObj, &Offset, Got, Buffer,
+                              FLTFL_IO_OPERATION_DO_NOT_UPDATE_BYTE_OFFSET, NULL, NULL, NULL);
+        if (!NT_SUCCESS(Status))
+            break;
+        Offset.QuadPart += Got;
+    }
+
+Done:
+    if (Buffer != NULL)
+        ExFreePoolWithTag(Buffer, LUAFV_POOL_TAG);
+    if (DestObj != NULL)
+        ObDereferenceObject(DestObj);
+    if (Dest != NULL)
+        FltClose(Dest);
+    if (SourceObj != NULL)
+        ObDereferenceObject(SourceObj);
+    if (Source != NULL)
+        FltClose(Source);
+    if (!NT_SUCCESS(Status) && Dest != NULL)
+    {
+        InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)StorePath,
+                                   OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                                   NULL, NULL);
+        ZwDeleteFile(&ObjAttr);
+    }
+    return Status;
+}
+
 static
 FLT_PREOP_CALLBACK_STATUS
 FLTAPI
@@ -822,12 +1022,21 @@ LuafvPreCreate(
                     else if (LuafvDispositionCreates(Data) &&
                              LuafvNewFileWriteDenied(FltObjects->Instance, NameInfo))
                     {
-                        /* Only redirect once the full store tree is in place; if a
-                         * level failed or a reparse point was refused, keep the
-                         * real result rather than reparse to a path that is not
-                         * there. */
+                        /* New denied file: redirect only once the store tree is in
+                         * place, else keep the real result. */
                         if (NT_SUCCESS(LuafvCreateStoreTree(FltObjects->Instance,
                                                             &NameInfo->Volume, &StorePath)))
+                        {
+                            Callback = LuafvReparseToStore(Data, &StorePath);
+                        }
+                    }
+                    else if (LuafvDispositionOpensExisting(Data) &&
+                             LuafvExistingWriteDenied(FltObjects->Instance, Data, NameInfo))
+                    {
+                        /* Existing denied file: copy-on-write into the store, then
+                         * redirect; a failed copy keeps the real result. */
+                        if (NT_SUCCESS(LuafvCopyToStore(FltObjects->Instance, NameInfo,
+                                                        &NameInfo->Volume, &StorePath)))
                         {
                             Callback = LuafvReparseToStore(Data, &StorePath);
                         }

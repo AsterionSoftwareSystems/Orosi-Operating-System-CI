@@ -575,7 +575,7 @@ static int CountEa(PCWSTR Path)
     St = Fn(H, &Iosb, Buf.Raw, sizeof(Buf.Raw), FALSE, NULL, 0, NULL, TRUE);
     CloseHandle(H);
     if (St < 0)
-        return 0;
+        return St == (LONG)0xC0000052 ? 0 : -1;     /* only STATUS_NO_EAS_ON_FILE means none */
     for (;;)
     {
         ULONG Next = *(const ULONG *)E;

@@ -251,6 +251,142 @@ LuafvInstanceQueryTeardown(
     return STATUS_SUCCESS;
 }
 
+/* Build the per-user virtual store path for a volume-relative path:
+ * \??\<profile>\AppData\Local\VirtualStore<relative>, where <profile> is the
+ * caller's ProfileImagePath from ProfileList with a leading %SystemDrive%
+ * expanded to the system-root drive. On success the caller frees
+ * StorePath->Buffer with ExFreePoolWithTag(.., LUAFV_POOL_TAG). */
+static
+NTSTATUS
+LuafvBuildStorePath(
+    _In_ PACCESS_TOKEN Token,
+    _In_ PCUNICODE_STRING Relative,
+    _Out_ PUNICODE_STRING StorePath)
+{
+    static CONST UNICODE_STRING ListPrefix =
+        RTL_CONSTANT_STRING(L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\");
+    static CONST UNICODE_STRING DevicePrefix = RTL_CONSTANT_STRING(L"\\??\\");
+    static CONST UNICODE_STRING StoreSubPath = RTL_CONSTANT_STRING(L"\\AppData\\Local\\VirtualStore");
+    static CONST UNICODE_STRING ValueName = RTL_CONSTANT_STRING(L"ProfileImagePath");
+    static CONST UNICODE_STRING SystemDriveVar = RTL_CONSTANT_STRING(L"%SystemDrive%");
+
+    NTSTATUS Status;
+    PTOKEN_USER UserInfo = NULL;
+    UNICODE_STRING SidString = { 0, 0, NULL };
+    UNICODE_STRING KeyPath = { 0, 0, NULL };
+    OBJECT_ATTRIBUTES ObjAttr;
+    HANDLE KeyHandle = NULL;
+    PKEY_VALUE_PARTIAL_INFORMATION ValueInfo = NULL;
+    ULONG ValueLen = 0;
+    UNICODE_STRING Profile, ProfileHead, ProfileTail, Drive;
+    USHORT TotalLen;
+
+    StorePath->Length = 0;
+    StorePath->MaximumLength = 0;
+    StorePath->Buffer = NULL;
+
+    /* Caller SID as a string. */
+    Status = SeQueryInformationToken(Token, TokenUser, (PVOID *)&UserInfo);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = RtlConvertSidToUnicodeString(&SidString, UserInfo->User.Sid, TRUE);
+    ExFreePool(UserInfo);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    /* Open HKLM ...\ProfileList\<SID>. */
+    KeyPath.MaximumLength = ListPrefix.Length + SidString.Length;
+    KeyPath.Buffer = ExAllocatePoolWithTag(PagedPool, KeyPath.MaximumLength, LUAFV_POOL_TAG);
+    if (KeyPath.Buffer == NULL)
+    {
+        RtlFreeUnicodeString(&SidString);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    RtlCopyUnicodeString(&KeyPath, (PCUNICODE_STRING)&ListPrefix);
+    RtlAppendUnicodeStringToString(&KeyPath, &SidString);
+    RtlFreeUnicodeString(&SidString);
+
+    InitializeObjectAttributes(&ObjAttr, &KeyPath,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+    Status = ZwOpenKey(&KeyHandle, KEY_QUERY_VALUE, &ObjAttr);
+    ExFreePoolWithTag(KeyPath.Buffer, LUAFV_POOL_TAG);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    /* Read ProfileImagePath. */
+    Status = ZwQueryValueKey(KeyHandle, (PUNICODE_STRING)&ValueName,
+                             KeyValuePartialInformation, NULL, 0, &ValueLen);
+    if (Status != STATUS_BUFFER_TOO_SMALL && Status != STATUS_BUFFER_OVERFLOW)
+    {
+        ZwClose(KeyHandle);
+        return NT_SUCCESS(Status) ? STATUS_UNSUCCESSFUL : Status;
+    }
+    ValueInfo = ExAllocatePoolWithTag(PagedPool, ValueLen, LUAFV_POOL_TAG);
+    if (ValueInfo == NULL)
+    {
+        ZwClose(KeyHandle);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    Status = ZwQueryValueKey(KeyHandle, (PUNICODE_STRING)&ValueName,
+                             KeyValuePartialInformation, ValueInfo, ValueLen, &ValueLen);
+    ZwClose(KeyHandle);
+    if (!NT_SUCCESS(Status) ||
+        (ValueInfo->Type != REG_EXPAND_SZ && ValueInfo->Type != REG_SZ) ||
+        ValueInfo->DataLength < sizeof(WCHAR))
+    {
+        ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
+        return NT_SUCCESS(Status) ? STATUS_OBJECT_TYPE_MISMATCH : Status;
+    }
+
+    Profile.Buffer = (PWCH)ValueInfo->Data;
+    Profile.Length = (USHORT)(ValueInfo->DataLength - sizeof(WCHAR));
+    Profile.MaximumLength = Profile.Length;
+    while (Profile.Length >= sizeof(WCHAR) &&
+           Profile.Buffer[Profile.Length / sizeof(WCHAR) - 1] == UNICODE_NULL)
+        Profile.Length -= sizeof(WCHAR);
+
+    /* Expand a leading %SystemDrive% to the system-root drive letter. */
+    if (Profile.Length >= SystemDriveVar.Length &&
+        RtlPrefixUnicodeString((PCUNICODE_STRING)&SystemDriveVar, &Profile, TRUE))
+    {
+        Drive.Buffer = SharedUserData->NtSystemRoot;
+        Drive.Length = 2 * sizeof(WCHAR);
+        Drive.MaximumLength = Drive.Length;
+        ProfileHead = Drive;
+        ProfileTail.Buffer = (PWCH)((PUCHAR)Profile.Buffer + SystemDriveVar.Length);
+        ProfileTail.Length = Profile.Length - SystemDriveVar.Length;
+        ProfileTail.MaximumLength = ProfileTail.Length;
+    }
+    else
+    {
+        ProfileHead.Buffer = NULL;
+        ProfileHead.Length = ProfileHead.MaximumLength = 0;
+        ProfileTail = Profile;
+    }
+
+    /* \??\ + drive + profile tail + \AppData\Local\VirtualStore + relative. */
+    TotalLen = DevicePrefix.Length + ProfileHead.Length + ProfileTail.Length +
+               StoreSubPath.Length + Relative->Length;
+    StorePath->Buffer = ExAllocatePoolWithTag(PagedPool, TotalLen + sizeof(WCHAR), LUAFV_POOL_TAG);
+    if (StorePath->Buffer == NULL)
+    {
+        ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+    StorePath->Length = 0;
+    StorePath->MaximumLength = TotalLen + sizeof(WCHAR);
+    RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)&DevicePrefix);
+    if (ProfileHead.Length != 0)
+        RtlAppendUnicodeStringToString(StorePath, &ProfileHead);
+    RtlAppendUnicodeStringToString(StorePath, &ProfileTail);
+    RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)&StoreSubPath);
+    RtlAppendUnicodeStringToString(StorePath, (PCUNICODE_STRING)Relative);
+    StorePath->Buffer[StorePath->Length / sizeof(WCHAR)] = UNICODE_NULL;
+
+    ExFreePoolWithTag(ValueInfo, LUAFV_POOL_TAG);
+    return STATUS_SUCCESS;
+}
+
 static
 FLT_PREOP_CALLBACK_STATUS
 FLTAPI
@@ -296,10 +432,21 @@ LuafvPreCreate(
             !LuafvIsExecutableExtension(&NameInfo->FinalComponent) &&
             LuafvCreateHasWriteIntent(Data))
         {
-            /* Eligible token, in-scope path, not an excluded type, write intent:
-             * a candidate for redirection. The per-user store resolver, the
-             * access-denial probe, copy-on-write and the reparse land in the
-             * next commits; this commit keeps the real result. */
+            SECURITY_SUBJECT_CONTEXT Subject;
+            UNICODE_STRING StorePath;
+
+            /* Resolve the per-user store target for the candidate. The
+             * access-denial probe, copy-on-write and the reparse that use it
+             * land in the next commit; this commit keeps the real result. */
+            SeCaptureSubjectContext(&Subject);
+            SeLockSubjectContext(&Subject);
+            Status = LuafvBuildStorePath(SeQuerySubjectContextToken(&Subject),
+                                         &Relative, &StorePath);
+            SeUnlockSubjectContext(&Subject);
+            SeReleaseSubjectContext(&Subject);
+
+            if (NT_SUCCESS(Status) && StorePath.Buffer != NULL)
+                ExFreePoolWithTag(StorePath.Buffer, LUAFV_POOL_TAG);
         }
     }
 

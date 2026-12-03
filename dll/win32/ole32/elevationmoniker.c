@@ -43,11 +43,15 @@ static ElevationMoniker *unsafe_impl_from_IMoniker(IMoniker *iface)
     return impl_from_IMoniker(iface);
 }
 
-/* UAC is on unless EnableLUA is explicitly 0, as on Windows */
+/* UAC is on unless EnableLUA was explicitly 0 when this boot started, as on Windows */
 static BOOL uac_enabled(void)
 {
     DWORD value = 1, size = sizeof(value);
 
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"System\\CurrentControlSet\\Control\\Session Manager",
+                     L"EnableLUABoot", RRF_RT_REG_DWORD, NULL, &value, &size) == ERROR_SUCCESS)
+        return value != 0;
+    size = sizeof(value);
     if (RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
                      L"EnableLUA", RRF_RT_REG_DWORD, NULL, &value, &size) != ERROR_SUCCESS)
         return TRUE;

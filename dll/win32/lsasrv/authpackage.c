@@ -1831,6 +1831,17 @@ LsapSetPrivileges(
 
 
 #define LSAP_UAC_POLICY_KEY L"\\Registry\\Machine\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System"
+#define LSAP_SESSION_MANAGER_KEY L"\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\Control\\Session Manager"
+
+/* EnableLUA as this boot started (smss records it); a policy change waits for a restart, as on Windows */
+static
+ULONG
+LsapUacOnThisBoot(VOID)
+{
+    ULONG Value = LsapReadPolicyDword(LSAP_SESSION_MANAGER_KEY, L"EnableLUABoot", MAXULONG);
+
+    return Value != MAXULONG ? Value : LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 1);
+}
 
 /* The one predicate behind High integrity, the split and TokenElevation: the kernel's
  * answer on the unfiltered token (an enabled administrator-class group or an elevating
@@ -1963,7 +1974,7 @@ LsapIsSplitLogon(
         return FALSE;
     }
 
-    if (LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 1) == 0)
+    if (LsapUacOnThisBoot() == 0)
         return FALSE;
 
     /* the system accounts are never split, whatever they hold */

@@ -686,12 +686,23 @@ static DWORD SHELL_TakeFailure(VOID)
     return dwFailure;
 }
 
-/* Same rule as kernel32: only EnableLUA=1 turns UAC on */
+/* Same rule as kernel32: only EnableLUA=1 turns UAC on, as it was when this boot started */
 static BOOL SHELL_IsLuaEnabled(void)
 {
     DWORD Value = 0, Size = sizeof(Value), Type;
     HKEY hKey;
 
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager",
+                      0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        LONG Result = RegQueryValueExW(hKey, L"EnableLUABoot", NULL, &Type, (LPBYTE)&Value, &Size);
+
+        RegCloseKey(hKey);
+        if (Result == ERROR_SUCCESS && Type == REG_DWORD && Size == sizeof(Value))
+            return Value == 1;
+        Value = 0;
+        Size = sizeof(Value);
+    }
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
                       0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
     {

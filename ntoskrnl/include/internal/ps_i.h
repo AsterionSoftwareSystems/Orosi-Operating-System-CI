@@ -393,7 +393,7 @@ static const INFORMATION_CLASS_INFO PsProcessInfoClass[] =
         ICIF_QUERY | ICIF_QUERY_SIZE_VARIABLE
     ),
     /* ProcessTokenVirtualizationEnabled */
-    IQS_NONE,
+    IQS_SAME(ULONG, ULONG, ICIF_SET),
     /* ProcessConsoleHostProcess */
     IQS_NONE,
     /* ProcessWindowInformation */

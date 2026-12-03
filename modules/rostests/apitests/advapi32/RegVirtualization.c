@@ -194,6 +194,73 @@ CleanUp(HANDLE Token)
     DeleteIfEmpty(L"Software\\Classes\\VirtualStore");
 }
 
+/* The store key of an existing machine key is itself a link the user planted (to a key the user
+   may write): opening the machine key for write and setting a value must not follow it */
+static
+void
+TestStoreFinalLink(HANDLE Token)
+{
+    BYTE UserBuffer[SECURITY_MAX_SID_SIZE + sizeof(TOKEN_USER)];
+    PTOKEN_USER User = (PTOKEN_USER)UserBuffer;
+    WCHAR Target[160];
+    PWSTR SidString;
+    DWORD Length, Data = 1, Value;
+    HKEY Link, Key;
+    LONG Error;
+
+    if (!GetTokenInformation(Token, TokenUser, UserBuffer, sizeof(UserBuffer), &Length) ||
+        !ConvertSidToStringSidW(User->User.Sid, &SidString))
+    {
+        skip("No user SID\n");
+        return;
+    }
+    StringCchPrintfW(Target, _countof(Target), L"\\REGISTRY\\USER\\%ls\\Software\\LntOther", SidString);
+    LocalFree(SidString);
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\LntOther", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL) != ERROR_SUCCESS)
+    {
+        skip("Cannot create the link target\n");
+        return;
+    }
+    RegCloseKey(Key);
+
+    RegDeleteKeyW(HKEY_CURRENT_USER, VIRT_OLD_STORE);
+    Error = RegCreateKeyExW(HKEY_CURRENT_USER, VIRT_OLD_STORE, 0, NULL, REG_OPTION_VOLATILE | REG_OPTION_CREATE_LINK,
+                            KEY_ALL_ACCESS | KEY_CREATE_LINK, NULL, &Link, NULL);
+    if (Error != ERROR_SUCCESS)
+    {
+        skip("Cannot plant a link as the store key: %ld\n", Error);
+        goto Done;
+    }
+    RegSetValueExW(Link, L"SymbolicLinkValue", 0, REG_LINK, (const BYTE *)Target, (DWORD)(wcslen(Target) * sizeof(WCHAR)));
+
+    Error = RegCreateKeyExW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, 0, NULL, 0, KEY_READ | KEY_WRITE, NULL, &Key, NULL);
+    if (Error == ERROR_SUCCESS)
+    {
+        Error = RegSetValueExW(Key, VIRT_VALUE, 0, REG_DWORD, (PBYTE)&Data, sizeof(Data));
+        ok(Error == ERROR_ACCESS_DENIED, "Value write with the store key linked out: %ld\n", Error);
+        RegCloseKey(Key);
+    }
+    else
+    {
+        ok(Error == ERROR_ACCESS_DENIED, "Open with the store key linked out: %ld\n", Error);
+    }
+    ok(QueryDword(HKEY_CURRENT_USER, L"Software\\LntOther", VIRT_VALUE, &Value) == ERROR_FILE_NOT_FOUND,
+       "The write followed the planted link\n");
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, VIRT_OLD_STORE, REG_OPTION_OPEN_LINK, KEY_QUERY_VALUE, &Key) == ERROR_SUCCESS)
+    {
+        Length = sizeof(Value);
+        ok(RegQueryValueExW(Key, VIRT_VALUE, NULL, NULL, (PBYTE)&Value, &Length) == ERROR_FILE_NOT_FOUND,
+           "The write landed on the planted link key\n");
+        RegCloseKey(Key);
+    }
+
+    NtDeleteKey(Link);
+    RegCloseKey(Link);
+Done:
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\LntOther");
+    RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\LntOther");
+}
+
 START_TEST(RegVirtualization)
 {
     KEY_FLAGS_INFORMATION Flags;
@@ -345,6 +412,7 @@ START_TEST(RegVirtualization)
     }
 
     TestStoreLink();
+    TestStoreFinalLink(Token);
     TestClassesLink(Token);
 
     CleanUp(Token);

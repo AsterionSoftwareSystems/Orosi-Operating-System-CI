@@ -1020,6 +1020,41 @@ SetPolicyDword(PCWSTR Name, DWORD Value, DWORD *Previous, BOOL *HadValue)
 }
 
 static
+DWORD
+QueryDword(PCWSTR Key, PCWSTR Name, DWORD Default)
+{
+    HKEY hKey;
+    DWORD Value = Default, Size = sizeof(Value), Type;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, Key, 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return Default;
+    if (RegQueryValueExW(hKey, Name, NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS || Type != REG_DWORD)
+        Value = Default;
+    RegCloseKey(hKey);
+    return Value;
+}
+
+/* The shell's rule: only EnableLUA=1 sends a runas to the broker */
+static
+BOOL
+ShellSeesUacOn(VOID)
+{
+    return QueryDword(ELEV_POLICY_KEY, L"EnableLUA", 0) == 1;
+}
+
+/* The broker's rule for a linked pair: UAC as it was when this boot started */
+static
+BOOL
+UacOnThisBoot(VOID)
+{
+    DWORD Boot = QueryDword(L"SYSTEM\\CurrentControlSet\\Control\\Session Manager", L"EnableLUABoot", 0xffffffff);
+
+    if (Boot != 0xffffffff)
+        return Boot != 0;
+    return QueryDword(ELEV_POLICY_KEY, L"EnableLUA", 1) != 0;
+}
+
+static
 void
 RestorePolicyDword(PCWSTR Name, DWORD Previous, BOOL HadValue)
 {
@@ -1941,11 +1976,17 @@ TestStandardUserAuto(PCWSTR Listed)
             ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_ACCESS_DISABLED_BY_POLICY),
                "Standard user, ConsentPromptBehaviorUser 0: prompted %d, exit 0x%lx; expected the policy refusal\n",
                Prompted, ExitCode);
-            /* The shell's runas must hand the same error to its caller, with no prompt */
+            /* The shell's runas must hand the same error to its caller, with no prompt. With UAC
+             * off the policy does not apply: the shell runs the program, as Windows does. */
             ExitCode = RunAutoChild(Token, "shex", NULL, &Prompted);
-            ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_ACCESS_DISABLED_BY_POLICY),
-               "Standard user, ConsentPromptBehaviorUser 0, runas: prompted %d, exit 0x%lx; expected the policy refusal\n",
-               Prompted, ExitCode);
+            if (ShellSeesUacOn())
+                ok(!Prompted && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_ACCESS_DISABLED_BY_POLICY),
+                   "Standard user, ConsentPromptBehaviorUser 0, runas: prompted %d, exit 0x%lx; expected the policy refusal\n",
+                   Prompted, ExitCode);
+            else
+                ok(!Prompted && ExitCode == 0,
+                   "Standard user, ConsentPromptBehaviorUser 0, runas with UAC off: prompted %d, exit 0x%lx; expected a plain run\n",
+                   Prompted, ExitCode);
         }
         else
             skip("Cannot set ConsentPromptBehaviorUser 0\n");
@@ -2630,7 +2671,7 @@ TestPairedCaller(void)
     BYTE UserBuffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
     PWSTR SidString = NULL;
     DWORD ExitCode, Previous = 0, Value, Length;
-    BOOL HadValue = FALSE, Ret;
+    BOOL HadValue = FALSE, Ret, Refused = FALSE;
 
     NetUserDel(NULL, ELEV_TEST_USER);
     User.usri1_name = ELEV_TEST_USER;
@@ -2665,6 +2706,8 @@ TestPairedCaller(void)
     }
     else
     {
+        /* The broker refuses a pair it could not have seen made: UAC off at boot */
+        Refused = !UacOnThisBoot();
         Ret = CreateRestrictedToken(T2, LUA_TOKEN, 0, NULL, 0, NULL, 0, NULL, &Lua2);
         ok(Ret, "CreateRestrictedToken(LUA_TOKEN) failed: %lu\n", GetLastError());
         if (!Ret)
@@ -2701,9 +2744,13 @@ TestPairedCaller(void)
     /* The limited side gets its program started with the elevated token */
     Ret = StartChild(Lua2, "elev", NULL, &ExitCode);
     ok(Ret, "Starting the limited child failed: %lu\n", GetLastError());
-    ok(Ret && ExitCode == 0, "Elevated start failures: 0x%lx (1 no handle, 2 thread handle, 4 WriteProcessMemory allowed, "
-       "8 not elevated, 10 token not readable, 20 no exit, 40 caller environment visible, 80 subst image accepted, "
-       "100 control run blind to the variable, 10000000+err broker error)\n", ExitCode);
+    if (Refused)
+        ok(Ret && ExitCode == (ELEV_CHILD_UNEXPECTED | ERROR_ACCESS_DENIED),
+           "UAC off at boot, caller-built pair: 0x%lx; expected the broker's refusal (access denied)\n", ExitCode);
+    else
+        ok(Ret && ExitCode == 0, "Elevated start failures: 0x%lx (1 no handle, 2 thread handle, 4 WriteProcessMemory allowed, "
+           "8 not elevated, 10 token not readable, 20 no exit, 40 caller environment visible, 80 subst image accepted, "
+           "100 control run blind to the variable, 10000000+err broker error)\n", ExitCode);
 
     /* A thread impersonating the other logon of the same user is refused */
     if (DuplicateTokenEx(T1, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenImpersonation, &Imp))
@@ -2721,7 +2768,8 @@ TestPairedCaller(void)
     else if (StopAppInfo())
     {
         Ret = StartChild(Lua2, "shex", NULL, &ExitCode);
-        ok(Ret && ExitCode == 0, "runas with the service stopped: ret %d, 0x%lx\n", Ret, ExitCode);
+        ok(Ret && ExitCode == (Refused ? (ELEV_CHILD_UNEXPECTED | ERROR_ACCESS_DENIED) : 0),
+           "runas with the service stopped: ret %d, 0x%lx\n", Ret, ExitCode);
         ok(QueryAppInfoState() == SERVICE_RUNNING, "The service was not started on demand\n");
         StartAppInfo();
     }
@@ -2732,6 +2780,11 @@ TestPairedCaller(void)
 
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 
+    if (Refused)
+    {
+        skip("UAC was off at boot: the prompt rows need a split the broker accepts\n");
+        goto Cleanup;
+    }
     TestOpenPrompt(Lua2);
     TestAdminPolicyValues(Lua2);
     TestAutoElevation(Lua2);

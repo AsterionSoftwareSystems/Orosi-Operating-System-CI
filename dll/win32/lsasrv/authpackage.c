@@ -2138,7 +2138,7 @@ LsapIsVirtualizationEligible(
     if (LsapGetIntegrityRid(TokenInfo1) >= SECURITY_MANDATORY_HIGH_RID && !SplitLogon)
         return FALSE;
 
-    return LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 1) != 0 &&
+    return LsapUacOnThisBoot() != 0 &&
            LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableVirtualization", 1) != 0;
 }
 

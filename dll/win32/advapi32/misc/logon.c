@@ -1564,8 +1564,7 @@ LogonUserExW(
                   sizeof(TokenSource.SourceName));
     AllocateLocallyUniqueId(&TokenSource.SourceIdentifier);
 
-    /* The LSA accepts caller-supplied token groups only from trusted (TCB)
-       callers; the logon-session and LOCAL groups are added by the LSA. */
+    /* Only TCB callers may pass groups; the LSA adds the logon-session and LOCAL SIDs. */
     Status = LsaLogonUser(LsaHandle,
                           &OriginName,
                           LogonType,

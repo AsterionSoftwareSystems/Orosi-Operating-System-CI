@@ -1175,6 +1175,127 @@ LsapAddDefaultGroups(
 
 static
 NTSTATUS
+LsapAddLogonSessionSids(
+    IN PVOID TokenInformation,
+    IN LSA_TOKEN_INFORMATION_TYPE TokenInformationType,
+    IN PLUID LogonId)
+{
+    /* Win11 parity: the LSA mints the logon-session SID from the LUID it
+       assigned to the session and adds LOCAL; skip either when the groups
+       already carry one, so a trusted caller's own SIDs stay untouched. */
+    PLSA_TOKEN_INFORMATION_V1 TokenInfo1;
+    PTOKEN_GROUPS Groups;
+    SID_IDENTIFIER_AUTHORITY NtAuthority = {SECURITY_NT_AUTHORITY};
+    SID_IDENTIFIER_AUTHORITY LocalAuthority = {SECURITY_LOCAL_SID_AUTHORITY};
+    PSID LogonSid = NULL;
+    PSID LocalSid = NULL;
+    BOOLEAN HaveLogonSid = FALSE;
+    BOOLEAN HaveLocalSid = FALSE;
+    ULONG Length;
+    ULONG Count;
+    ULONG i;
+    NTSTATUS Status;
+
+    if (TokenInformationType != LsaTokenInformationV1)
+        return STATUS_SUCCESS;
+
+    TokenInfo1 = (PLSA_TOKEN_INFORMATION_V1)TokenInformation;
+    if (TokenInfo1->Groups == NULL)
+        return STATUS_SUCCESS;
+
+    Status = RtlAllocateAndInitializeSid(&NtAuthority,
+                                         SECURITY_LOGON_IDS_RID_COUNT,
+                                         SECURITY_LOGON_IDS_RID,
+                                         LogonId->HighPart,
+                                         LogonId->LowPart,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         &LogonSid);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    Status = RtlAllocateAndInitializeSid(&LocalAuthority,
+                                         1,
+                                         SECURITY_LOCAL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         SECURITY_NULL_RID,
+                                         &LocalSid);
+    if (!NT_SUCCESS(Status))
+    {
+        RtlFreeSid(LogonSid);
+        return Status;
+    }
+
+    for (i = 0; i < TokenInfo1->Groups->GroupCount; i++)
+    {
+        if (TokenInfo1->Groups->Groups[i].Attributes & SE_GROUP_LOGON_ID)
+            HaveLogonSid = TRUE;
+        else if (RtlEqualSid(TokenInfo1->Groups->Groups[i].Sid, LocalSid))
+            HaveLocalSid = TRUE;
+    }
+
+    Count = TokenInfo1->Groups->GroupCount +
+            (HaveLogonSid ? 0 : 1) + (HaveLocalSid ? 0 : 1);
+    if (Count == TokenInfo1->Groups->GroupCount)
+    {
+        RtlFreeSid(LogonSid);
+        RtlFreeSid(LocalSid);
+        return STATUS_SUCCESS;
+    }
+
+    Length = sizeof(TOKEN_GROUPS) + (Count - ANYSIZE_ARRAY) * sizeof(SID_AND_ATTRIBUTES);
+    Groups = RtlAllocateHeap(RtlGetProcessHeap(), HEAP_ZERO_MEMORY, Length);
+    if (Groups == NULL)
+    {
+        RtlFreeSid(LogonSid);
+        RtlFreeSid(LocalSid);
+        return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    Groups->GroupCount = TokenInfo1->Groups->GroupCount;
+    for (i = 0; i < TokenInfo1->Groups->GroupCount; i++)
+    {
+        Groups->Groups[i].Sid = TokenInfo1->Groups->Groups[i].Sid;
+        Groups->Groups[i].Attributes = TokenInfo1->Groups->Groups[i].Attributes;
+    }
+    RtlFreeHeap(RtlGetProcessHeap(), 0, TokenInfo1->Groups);
+    TokenInfo1->Groups = Groups;
+
+    if (!HaveLogonSid)
+    {
+        Groups->Groups[Groups->GroupCount].Sid = LogonSid;
+        Groups->Groups[Groups->GroupCount].Attributes =
+            SE_GROUP_ENABLED | SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_MANDATORY |
+            SE_GROUP_LOGON_ID;
+        Groups->GroupCount++;
+    }
+    else
+        RtlFreeSid(LogonSid);
+
+    if (!HaveLocalSid)
+    {
+        Groups->Groups[Groups->GroupCount].Sid = LocalSid;
+        Groups->Groups[Groups->GroupCount].Attributes =
+            SE_GROUP_ENABLED | SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_MANDATORY;
+        Groups->GroupCount++;
+    }
+    else
+        RtlFreeSid(LocalSid);
+
+    return STATUS_SUCCESS;
+}
+
+
+static
+NTSTATUS
 LsapAppendSidToGroups(
     IN PTOKEN_GROUPS *TokenGroups,
     IN PSID DomainSid,
@@ -2319,9 +2440,11 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
 
     if (RequestMsg->LogonUser.Request.LocalGroupsCount > 0)
     {
-        /* Only a trusted (TCB) caller may choose the groups of a new token;
-           for anyone else this would be a privilege escalation. */
-        if (!LogonContext->TrustedCaller)
+        /* Only a TCB holder may choose the groups of a new token - via a
+           trusted connection or the client process privilege; for anyone
+           else this would be a privilege escalation. */
+        if (!LogonContext->TrustedCaller &&
+            !LsapIsTrustedClient(LogonContext->ClientProcessHandle))
         {
             Status = STATUS_PRIVILEGE_NOT_HELD;
             goto done;
@@ -2424,6 +2547,15 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddDefaultGroups() failed (Status 0x%08lx)\n", Status);
+        goto done;
+    }
+
+    Status = LsapAddLogonSessionSids(TokenInformation,
+                                     TokenInformationType,
+                                     &RequestMsg->LogonUser.Reply.LogonId);
+    if (!NT_SUCCESS(Status))
+    {
+        ERR("LsapAddLogonSessionSids() failed (Status 0x%08lx)\n", Status);
         goto done;
     }
 

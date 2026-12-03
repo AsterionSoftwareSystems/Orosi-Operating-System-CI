@@ -67,24 +67,71 @@ LsapWow64ConvertString32(
     return STATUS_SUCCESS;
 }
 
+static
+BOOLEAN
+LsapWow64ClientProcessIsWow64(
+    _In_ HANDLE UniqueProcess)
+{
+    /* POLICY_CHANGE_NOTIFY arrives on the untrusted port, which has no
+       logon context; decide from the client process itself. Rare call. */
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    CLIENT_ID ClientId;
+    HANDLE ProcessHandle;
+    PVOID Wow64Info = NULL;
+    BOOLEAN Wow64 = FALSE;
+
+    ClientId.UniqueProcess = UniqueProcess;
+    ClientId.UniqueThread = NULL;
+    InitializeObjectAttributes(&ObjectAttributes, NULL, 0, NULL, NULL);
+    if (!NT_SUCCESS(NtOpenProcess(&ProcessHandle,
+                                  PROCESS_QUERY_LIMITED_INFORMATION,
+                                  &ObjectAttributes,
+                                  &ClientId)))
+        return FALSE;
+
+    if (NT_SUCCESS(NtQueryInformationProcess(ProcessHandle,
+                                             ProcessWow64Information,
+                                             &Wow64Info,
+                                             sizeof(Wow64Info),
+                                             NULL)))
+    {
+        Wow64 = (Wow64Info != NULL);
+    }
+
+    NtClose(ProcessHandle);
+    return Wow64;
+}
+
 BOOLEAN
 LsapWow64IsWow64Request(
     _In_ PLSA_API_MSG RequestMsg,
     _In_opt_ PLSAP_LOGON_CONTEXT LogonContext)
 {
+    if (LogonContext == NULL)
+    {
+        /* The policy-change notification arrives on the untrusted port with
+           no logon context; its request carries a HANDLE, so a WoW64 caller
+           still needs the payload converted. Decide from the client process. */
+        if (RequestMsg->ApiNumber == LSASS_REQUEST_POLICY_CHANGE_NOTIFY)
+            return LsapWow64ClientProcessIsWow64(RequestMsg->h.ClientId.UniqueProcess);
+        return FALSE;
+    }
 
-    if (LogonContext == NULL || !LogonContext->ClientWow64)
+    if (!LogonContext->ClientWow64)
         return FALSE;
 
     switch (RequestMsg->ApiNumber)
     {
         case LSASS_REQUEST_LOGON_USER:
         case LSASS_REQUEST_CALL_AUTHENTICATION_PACKAGE:
+        case LSASS_REQUEST_POLICY_CHANGE_NOTIFY:
             return TRUE;
 
         default:
-            return FALSE;
+            break;
     }
+
+    return FALSE;
 }
 
 VOID
@@ -113,6 +160,17 @@ LsapWow64ToNative(
             Msg->Request.LocalGroups = LsapWow64Ptr(Wire->Request.LocalGroups);
             Msg->Request.LocalGroupsCount = Wire->Request.LocalGroupsCount;
             Msg->Request.SourceContext = Wire->Request.SourceContext;
+            break;
+        }
+
+        case LSASS_REQUEST_POLICY_CHANGE_NOTIFY:
+        {
+            PLSA_POLICY_CHANGE_NOTIFY_MSG Msg = &RequestMsg->PolicyChangeNotify;
+            const LSA_POLICY_CHANGE_NOTIFY_MSG32 *Wire = &WireMsg.PolicyChangeNotify;
+
+            Msg->Request.InformationClass = (POLICY_NOTIFICATION_INFORMATION_CLASS)Wire->Request.InformationClass;
+            Msg->Request.NotificationEventHandle = LsapWow64Ptr(Wire->Request.NotificationEventHandle);
+            Msg->Request.Register = Wire->Request.Register;
             break;
         }
 

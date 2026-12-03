@@ -232,7 +232,10 @@ LsapClientCall(
  * the native union starts (offset 48: header 40 + ApiNumber 4 +
  * Status 4), and all members are 4-byte aligned, so they compile
  * identically in the 64-bit server. lsasrv/wow64.c converts to and
- * from the native layout for the pointer-bearing request kinds.
+ * from the native layout for the pointer-bearing request kinds
+ * (LOGON_USER, CALL_AUTHENTICATION_PACKAGE, POLICY_CHANGE_NOTIFY);
+ * GET_LOGON_SESSION_DATA's reply pointer stays unconverted and is
+ * tracked in PARITY-BACKLOG.md.
  */
 typedef struct _LSA_WOW64_STRING
 {
@@ -278,6 +281,23 @@ typedef struct _LSA_LOGON_USER_MSG32
     };
 } LSA_LOGON_USER_MSG32;
 
+typedef struct _LSA_POLICY_CHANGE_NOTIFY_MSG32
+{
+    union
+    {
+        struct
+        {
+            ULONG InformationClass;
+            ULONG NotificationEventHandle;
+            BOOLEAN Register;
+        } Request;
+        struct
+        {
+            ULONG Dummy;
+        } Reply;
+    };
+} LSA_POLICY_CHANGE_NOTIFY_MSG32;
+
 typedef struct _LSA_CALL_AUTHENTICATION_PACKAGE_MSG32
 {
     union
@@ -308,6 +328,7 @@ typedef struct _LSA_API_MSG32
         LSA_LOGON_USER_MSG32 LogonUser;
         LSA_CALL_AUTHENTICATION_PACKAGE_MSG32 CallAuthenticationPackage;
         LSA_LOOKUP_AUTHENTICATION_PACKAGE_MSG LookupAuthenticationPackage;
+        LSA_POLICY_CHANGE_NOTIFY_MSG32 PolicyChangeNotify;
     };
 } LSA_API_MSG32, *PLSA_API_MSG32;
 

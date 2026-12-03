@@ -158,6 +158,23 @@ QueryDword(HKEY Root, PCWSTR Path, PCWSTR Name, DWORD *Value)
     return RegGetValueW(Root, Path, Name, RRF_RT_REG_DWORD, NULL, Value, &Size);
 }
 
+/* Removes a store key only when nothing else is left in it */
+static
+void
+DeleteIfEmpty(PCWSTR Path)
+{
+    DWORD SubKeys, Values;
+    HKEY Key;
+    LONG Error;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, Path, 0, KEY_QUERY_VALUE, &Key) != ERROR_SUCCESS)
+        return;
+    Error = RegQueryInfoKeyW(Key, NULL, NULL, NULL, &SubKeys, NULL, NULL, &Values, NULL, NULL, NULL, NULL);
+    RegCloseKey(Key);
+    if (Error == ERROR_SUCCESS && !SubKeys && !Values)
+        RegDeleteKeyW(HKEY_CURRENT_USER, Path);
+}
+
 static
 void
 CleanUp(HANDLE Token)
@@ -171,6 +188,10 @@ CleanUp(HANDLE Token)
         RegDeleteValueW(Key, VIRT_VALUE);
         RegCloseKey(Key);
     }
+    DeleteIfEmpty(VIRT_OLD_STORE);
+    DeleteIfEmpty(L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE");
+    DeleteIfEmpty(L"Software\\Classes\\VirtualStore\\MACHINE");
+    DeleteIfEmpty(L"Software\\Classes\\VirtualStore");
 }
 
 START_TEST(RegVirtualization)
@@ -286,14 +307,17 @@ START_TEST(RegVirtualization)
 
     /* A key flagged don't-virtualize keeps the real refusal */
     ok(SetVirtualization(Token, 1), "Enabling virtualization failed: %lu\n", GetLastError());
-    Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_QUERY_VALUE, &Key);
+    /* Setup flags Microsoft\Windows NT; CurrentVersion below it is covered through the recurse flag */
+    Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT", 0, KEY_QUERY_VALUE, &Key);
     if (Error == ERROR_SUCCESS)
     {
         Status = NtQueryKey(Key, KeyFlagsInformation, &Flags, sizeof(Flags), &Length);
         RegCloseKey(Key);
-        if (!NT_SUCCESS(Status) || !(Flags.ControlFlags & REG_KEY_DONT_VIRTUALIZE))
+        if (!NT_SUCCESS(Status) ||
+            (Flags.ControlFlags & (REG_KEY_DONT_VIRTUALIZE | REG_KEY_RECURSE_FLAG)) !=
+            (REG_KEY_DONT_VIRTUALIZE | REG_KEY_RECURSE_FLAG))
         {
-            skip("Windows NT\\CurrentVersion carries no don't-virtualize flag (0x%lx): installed before the exclusions\n",
+            skip("Microsoft\\Windows NT is not flagged don't-virtualize|recurse (0x%lx): installed before the exclusions\n",
                  NT_SUCCESS(Status) ? Flags.ControlFlags : Status);
         }
         else

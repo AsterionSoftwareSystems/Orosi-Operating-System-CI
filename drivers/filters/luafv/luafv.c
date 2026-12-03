@@ -907,7 +907,7 @@ LuafvCopyEas(
     PFILE_OBJECT SourceObj = NULL;
     PVOID InBuf = NULL, OutBuf = NULL;
     NTSTATUS Status;
-    ULONG Returned, Cap, InLen, InOff, OutLen;
+    ULONG Returned, Cap, InLen, InOff, OutLen, OutEnd;
     PFILE_FULL_EA_INFORMATION PrevOut = NULL;
 
     /* Open the source for FILE_READ_EA in the caller's context: a kernel-mode
@@ -960,6 +960,7 @@ LuafvCopyEas(
 
     InOff = 0;
     OutLen = 0;
+    OutEnd = 0;
     for (;;)
     {
         PFILE_FULL_EA_INFORMATION Ea;
@@ -979,13 +980,17 @@ LuafvCopyEas(
                     _strnicmp(Ea->EaName, "$KERNEL.", 8) == 0);
         if (!IsKernel)
         {
-            PFILE_FULL_EA_INFORMATION Out = (PFILE_FULL_EA_INFORMATION)((PUCHAR)OutBuf + OutLen);
+            PFILE_FULL_EA_INFORMATION Out;
+            if (OutLen + EntryLen > InLen)
+                break;  /* never write past OutBuf (guards an unaligned source) */
+            Out = (PFILE_FULL_EA_INFORMATION)((PUCHAR)OutBuf + OutLen);
             RtlCopyMemory(Out, Ea, EntryLen);
             Out->NextEntryOffset = 0;
             if (PrevOut != NULL)
                 PrevOut->NextEntryOffset = (ULONG)((PUCHAR)Out - (PUCHAR)PrevOut);
             PrevOut = Out;
-            OutLen += (EntryLen + 3) & ~3u;
+            OutEnd = OutLen + EntryLen;       /* unpadded end of the last kept entry */
+            OutLen += (EntryLen + 3) & ~3u;   /* 4-byte aligned start of the next */
         }
 
         if (Next == 0 || Next < EntryLen || InOff + Next > InLen)
@@ -993,8 +998,10 @@ LuafvCopyEas(
         InOff += Next;
     }
 
+    /* Set only up to the last entry's real end: the trailing 4-byte padding is
+     * not part of the list and must not be read by NtSetEaFile. */
     if (PrevOut != NULL)
-        (VOID)ZwSetEaFile(Dest, &Iosb, OutBuf, OutLen);
+        (VOID)ZwSetEaFile(Dest, &Iosb, OutBuf, OutEnd);
 
 Cleanup:
     if (OutBuf != NULL)
@@ -1748,8 +1755,9 @@ LuafvPostDirectoryControl(
         }
         else
         {
+            /* No partial entry: never report more bytes than the buffer holds. */
             Data->IoStatus.Status = STATUS_BUFFER_OVERFLOW;
-            Data->IoStatus.Information = Ctx->PendingLen;
+            Data->IoStatus.Information = 0;
         }
         FltReleasePushLock(&Ctx->Lock);
         FltReleaseContext(Ctx);
@@ -1822,8 +1830,9 @@ LuafvPostDirectoryControl(
                 RtlCopyMemory(Ctx->Pending, Scratch, Returned);
                 Ctx->PendingLen = Returned;
             }
+            /* No partial entry: never report more bytes than the buffer holds. */
             Data->IoStatus.Status = STATUS_BUFFER_OVERFLOW;
-            Data->IoStatus.Information = Returned;
+            Data->IoStatus.Information = 0;
         }
         break;
     }

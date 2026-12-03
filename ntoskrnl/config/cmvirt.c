@@ -270,6 +270,7 @@ CmpReferenceKeyByKernelName(
     _In_ ACCESS_MASK DesiredAccess,
     _In_ KPROCESSOR_MODE AccessMode,
     _Inout_ PCM_PARSE_CONTEXT ParseContext,
+    _Out_opt_ PACCESS_MASK GrantedAccess,
     _Out_ PVOID *Object)
 {
     OBP_LOOKUP_CONTEXT LookupContext;
@@ -298,9 +299,15 @@ CmpReferenceKeyByKernelName(
         if (NT_SUCCESS(Status))
         {
             if (ObpCheckObjectReference(Found, &AccessState, FALSE, AccessMode, &Status))
+            {
                 *Object = Found;
+                if (GrantedAccess)
+                    *GrantedAccess = AccessState.PreviouslyGrantedAccess;
+            }
             else
+            {
                 ObDereferenceObject(Found);
+            }
         }
         SeDeleteAccessState(&AccessState);
     }
@@ -309,10 +316,74 @@ CmpReferenceKeyByKernelName(
     return Status;
 }
 
+/* Takes Prefix off the front of Rest, ignoring case; FALSE when Rest does not start with it */
+static
+BOOLEAN
+CmpTakePrefix(
+    _Inout_ PUNICODE_STRING Rest,
+    _In_ PCUNICODE_STRING Prefix)
+{
+    if (!RtlPrefixUnicodeString(Prefix, Rest, TRUE))
+        return FALSE;
+    Rest->Buffer += Prefix->Length / sizeof(WCHAR);
+    Rest->Length -= Prefix->Length;
+    Rest->MaximumLength = Rest->Length;
+    return TRUE;
+}
+
+/*
+ * The store key actually reached must be the caller's own: at or under
+ * \REGISTRY\USER\<sid>\Software\Classes\VirtualStore or \REGISTRY\USER\<sid>_Classes\VirtualStore,
+ * <sid> being the one the store path was built from (the caller token's user). The components
+ * before VirtualStore lie in a hive the user controls, so a link planted there is followed and
+ * only this check on the result keeps the store per-user and out of the virtualized scope.
+ */
+static
+BOOLEAN
+CmpIsBoundStoreKey(
+    _In_ PCM_KEY_BODY Body,
+    _In_ PCUNICODE_STRING StorePath)
+{
+    static const UNICODE_STRING UserStore = RTL_CONSTANT_STRING(L"\\Software\\Classes\\VirtualStore");
+    static const UNICODE_STRING ClassesStore = RTL_CONSTANT_STRING(L"_Classes\\VirtualStore");
+    PCM_KEY_CONTROL_BLOCK Kcb = Body->KeyControlBlock;
+    UNICODE_STRING Sid, Rest;
+    PUNICODE_STRING Name = NULL;
+    USHORT i, Root = CmpUserRoot.Length / sizeof(WCHAR);
+    BOOLEAN Bound = FALSE;
+
+    for (i = Root; i < StorePath->Length / sizeof(WCHAR) && StorePath->Buffer[i] != OBJ_NAME_PATH_SEPARATOR; i++);
+    Sid.Buffer = StorePath->Buffer + Root;
+    Sid.Length = Sid.MaximumLength = (i - Root) * sizeof(WCHAR);
+    if (!Sid.Length)
+        return FALSE;
+
+    CmpLockRegistry();
+    CmpAcquireKcbLockShared(Kcb);
+    if (!Kcb->Delete)
+        Name = CmpConstructName(Kcb);
+    CmpReleaseKcbLock(Kcb);
+    CmpUnlockRegistry();
+    if (!Name)
+        return FALSE;
+
+    Rest = *Name;
+    if (CmpTakePrefix(&Rest, &CmpUserRoot) && CmpTakePrefix(&Rest, &Sid) &&
+        (CmpTakePrefix(&Rest, &UserStore) || CmpTakePrefix(&Rest, &ClassesStore)) &&
+        (!Rest.Length || Rest.Buffer[0] == OBJ_NAME_PATH_SEPARATOR))
+    {
+        Bound = TRUE;
+    }
+    ExFreePoolWithTag(Name, TAG_CM);
+    return Bound;
+}
+
 /*
  * References the store key in the caller's own access mode, never as kernel, so the
  * caller's token and the store's normal ACLs decide. With Create the missing keys of the
- * path are created one by one. Must be called with no registry lock held.
+ * path are created one by one; FinalContext, when given, carries the caller's create options
+ * for the last key and receives its disposition. The key reached must be bound to the caller
+ * (CmpIsBoundStoreKey), else STATUS_ACCESS_DENIED. Must be called with no registry lock held.
  */
 NTSTATUS
 NTAPI
@@ -321,6 +392,8 @@ CmpReferenceVirtualStoreKey(
     _In_ BOOLEAN Create,
     _In_ ACCESS_MASK DesiredAccess,
     _In_ KPROCESSOR_MODE PreviousMode,
+    _Inout_opt_ PCM_PARSE_CONTEXT FinalContext,
+    _Out_opt_ PACCESS_MASK GrantedAccess,
     _Out_ PCM_KEY_BODY *KeyBody)
 {
     CM_PARSE_CONTEXT ParseContext;
@@ -328,6 +401,7 @@ CmpReferenceVirtualStoreKey(
     PVOID Object;
     USHORT i, Start;
     NTSTATUS Status;
+    BOOLEAN Last;
 
     *KeyBody = NULL;
     ASSERT(PreviousMode == UserMode);
@@ -343,21 +417,33 @@ CmpReferenceVirtualStoreKey(
             Part.Buffer = StorePath->Buffer;
             Part.Length = Part.MaximumLength = i * sizeof(WCHAR);
 
+            Last = (i == StorePath->Length / sizeof(WCHAR));
             RtlZeroMemory(&ParseContext, sizeof(ParseContext));
+            if (Last && FinalContext)
+                ParseContext = *FinalContext;
             ParseContext.CreateOperation = TRUE;
-            ParseContext.CreateOptions = REG_OPTION_NON_VOLATILE;
+            if (!(Last && FinalContext))
+                ParseContext.CreateOptions = REG_OPTION_NON_VOLATILE;
             Status = CmpReferenceKeyByKernelName(&Part,
-                                                 (i == StorePath->Length / sizeof(WCHAR)) ? DesiredAccess : KEY_CREATE_SUB_KEY,
+                                                 Last ? DesiredAccess : KEY_CREATE_SUB_KEY,
                                                  PreviousMode,
                                                  &ParseContext,
+                                                 Last ? GrantedAccess : NULL,
                                                  &Object);
             if (!NT_SUCCESS(Status))
             {
                 /* The first component is the user's loaded hive: never created here */
                 return Status;
             }
-            if (i == StorePath->Length / sizeof(WCHAR))
+            if (Last)
             {
+                if (!CmpIsBoundStoreKey(Object, StorePath))
+                {
+                    ObDereferenceObject(Object);
+                    return STATUS_ACCESS_DENIED;
+                }
+                if (FinalContext)
+                    FinalContext->Disposition = ParseContext.Disposition;
                 *KeyBody = Object;
                 return STATUS_SUCCESS;
             }
@@ -367,10 +453,16 @@ CmpReferenceVirtualStoreKey(
     }
 
     RtlZeroMemory(&ParseContext, sizeof(ParseContext));
-    Status = CmpReferenceKeyByKernelName(StorePath, DesiredAccess, PreviousMode, &ParseContext, &Object);
-    if (NT_SUCCESS(Status))
-        *KeyBody = Object;
-    return Status;
+    Status = CmpReferenceKeyByKernelName(StorePath, DesiredAccess, PreviousMode, &ParseContext, GrantedAccess, &Object);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    if (!CmpIsBoundStoreKey(Object, StorePath))
+    {
+        ObDereferenceObject(Object);
+        return STATUS_ACCESS_DENIED;
+    }
+    *KeyBody = Object;
+    return STATUS_SUCCESS;
 }
 
 /* The caller's store key twinned with a machine key body, opened (or made) in the caller's mode */
@@ -414,7 +506,7 @@ CmpReferenceStoreOfKeyBody(
     if (!NT_SUCCESS(Status))
         return Status;
 
-    Status = CmpReferenceVirtualStoreKey(&StorePath, Create, Access, PreviousMode, StoreBody);
+    Status = CmpReferenceVirtualStoreKey(&StorePath, Create, Access, PreviousMode, NULL, NULL, StoreBody);
     ExFreePoolWithTag(StorePath.Buffer, TAG_CM);
     return Status;
 }

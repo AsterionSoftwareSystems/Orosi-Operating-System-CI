@@ -295,8 +295,8 @@ HoldsRealWrite(HKEY Key)
 
 /*
  * A machine key with a store twin, as Win11 shows it to a virtualized caller (measured): merged
- * counts, subkeys machine first and values store first; delete and rename act on the twin only,
- * and without a twin the machine key cannot be deleted.
+ * counts, the machine entries first and then the store's; delete and rename act on the twin only,
+ * a twin with subkeys is not deleted, and without a twin the machine key cannot be deleted.
  */
 static
 void
@@ -343,8 +343,10 @@ TestShadowedKey(void)
     Error = RegEnumKeyExW(Key, SubKeys0, Name, &Chars, NULL, NULL, NULL, NULL);
     ok(Error == ERROR_SUCCESS && !_wcsicmp(Name, L"LntVirtualizationSub"), "Store subkey not after the machine ones: %ld\n", Error);
     Chars = _countof(Name);
-    Error = RegEnumValueW(Key, 0, Name, &Chars, NULL, NULL, NULL, NULL);
-    ok(Error == ERROR_SUCCESS && !_wcsicmp(Name, VIRT_VALUE), "Store value not first: %ld\n", Error);
+    Error = RegEnumValueW(Key, Values0, Name, &Chars, NULL, NULL, NULL, NULL);
+    ok(Error == ERROR_SUCCESS && !_wcsicmp(Name, VIRT_VALUE), "Store value not after the machine ones: %ld\n", Error);
+    /* A twin with a subkey of its own is not deleted, and the answer is denied */
+    ok(RegDeleteKeyW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY) == ERROR_ACCESS_DENIED, "Twin with a subkey: delete not denied\n");
     ok(RegDeleteKeyW(Key, L"LntVirtualizationSub") == ERROR_SUCCESS, "Store-only subkey not deleted\n");
 
     Status = NtRenameKey(Key, &NewName);

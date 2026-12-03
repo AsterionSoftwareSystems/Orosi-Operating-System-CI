@@ -40,20 +40,20 @@ LuafvRelativeStartsWith(
 }
 
 static
-LUAFV_ROOT
-LuafvClassifyRoot(
+BOOLEAN
+LuafvPathInScope(
     _In_ PCUNICODE_STRING Relative)
 {
-    /* Program Files (x86) must be tested before Program Files. */
-    if (LuafvRelativeStartsWith(Relative, L"\\Program Files (x86)\\"))
-        return LuafvRootProgramFilesX86;
-    if (LuafvRelativeStartsWith(Relative, L"\\Program Files\\"))
-        return LuafvRootProgramFiles;
-    if (LuafvRelativeStartsWith(Relative, L"\\Windows\\"))
-        return LuafvRootWindows;
-    if (LuafvRelativeStartsWith(Relative, L"\\ProgramData\\"))
-        return LuafvRootProgramData;
-    return LuafvRootNone;
+    /* The virtual store covers the system drive except the per-user profiles and
+     * the measured excluded subtree; redirection itself is triggered only by a
+     * real access denial (in the write path). Because the store lives under a
+     * user profile, excluding \Users also keeps a store path from re-entering
+     * virtualization. */
+    if (LuafvRelativeStartsWith(Relative, L"\\Users\\"))
+        return FALSE;
+    if (LuafvRelativeStartsWith(Relative, L"\\ProgramData\\Microsoft\\Windows\\"))
+        return FALSE;
+    return TRUE;
 }
 
 static
@@ -177,6 +177,37 @@ LuafvRequestorIsVirtualizationEnabled(
     return Result;
 }
 
+/* A create carries write intent when it requests write/append/delete access or
+ * will create, overwrite or supersede the file. Only such a create can need a
+ * redirect; a pure read is served by the read-merge path. */
+static
+BOOLEAN
+LuafvCreateHasWriteIntent(
+    _In_ PFLT_CALLBACK_DATA Data)
+{
+    ACCESS_MASK DesiredAccess = 0;
+    ULONG Disposition;
+
+    if (Data->Iopb->Parameters.Create.SecurityContext != NULL)
+        DesiredAccess = Data->Iopb->Parameters.Create.SecurityContext->DesiredAccess;
+
+    if (DesiredAccess & (FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA |
+                         FILE_WRITE_ATTRIBUTES | DELETE | WRITE_DAC | WRITE_OWNER |
+                         GENERIC_WRITE | GENERIC_ALL))
+    {
+        return TRUE;
+    }
+
+    Disposition = (Data->Iopb->Parameters.Create.Options >> 24) & 0xFF;
+    if (Disposition == FILE_CREATE || Disposition == FILE_OVERWRITE ||
+        Disposition == FILE_OVERWRITE_IF || Disposition == FILE_SUPERSEDE)
+    {
+        return TRUE;
+    }
+
+    return FALSE;
+}
+
 static
 VOID
 FLTAPI
@@ -261,12 +292,14 @@ LuafvPreCreate(
         Relative.Length = NameInfo->Name.Length - NameInfo->Volume.Length;
         Relative.MaximumLength = Relative.Length;
 
-        if (LuafvClassifyRoot(&Relative) != LuafvRootNone &&
-            !LuafvIsExecutableExtension(&NameInfo->FinalComponent))
+        if (LuafvPathInScope(&Relative) &&
+            !LuafvIsExecutableExtension(&NameInfo->FinalComponent) &&
+            LuafvCreateHasWriteIntent(Data))
         {
-            /* Eligible token, candidate path under a protected root. The write
-             * and read redirect to the per-user store are added in later
-             * commits; this commit gates eligibility and classifies only. */
+            /* Eligible token, in-scope path, not an excluded type, write intent:
+             * a candidate for redirection. The per-user store resolver, the
+             * access-denial probe, copy-on-write and the reparse land in the
+             * next commits; this commit keeps the real result. */
         }
     }
 

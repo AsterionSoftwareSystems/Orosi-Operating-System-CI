@@ -62,6 +62,9 @@ enum
 enum SM3ANIMPHASE { SM3A_NONE, SM3A_OPEN, SM3A_CLOSE };
 enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_POWER, SM3H_USER, SM3H_PIN0 = 100 /* + visible pin index */ };
 
+/* Keyboard focus zones, in Tab order */
+enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_USER, SM3F_POWER };
+
 /* One pinned program: its shortcut in the Start pinned list and what the cell shows */
 struct SM3PIN
 {
@@ -207,6 +210,8 @@ public:
     CAtlArray<SM3PIN> m_Pins;   /* the Start pinned list, in list order */
     int m_iPage;
     RECT m_rcGrid;
+    int m_iFocus;               /* SM3FOCUS zone the keyboard is in */
+    int m_iSel;                 /* visible pin index while the grid has focus */
     CComPtr<IContextMenu2> m_ContextMenu2;  /* the pin's shell menu while it is up */
     CComPtr<IContextMenu3> m_ContextMenu3;
 
@@ -216,7 +221,8 @@ public:
         m_iDpi(96), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
         m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
-        m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM), m_iPage(0)
+        m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM), m_iPage(0),
+        m_iFocus(SM3F_SEARCH), m_iSel(-1)
     {
         ZeroMemory(&m_rcGrid, sizeof(m_rcGrid));
         ZeroMemory(&m_size, sizeof(m_size));
@@ -440,6 +446,8 @@ public:
         ::SetWindowTextW(m_hwndEdit, L"");
         m_iHot = SM3H_NONE;
         m_iPressed = SM3H_NONE;
+        m_iFocus = SM3F_SEARCH;
+        m_iSel = -1;
     }
 
     /* ---- Pinned grid ------------------------------------------------------------ */
@@ -598,7 +606,7 @@ public:
             const SM3PIN &Pin = m_Pins[m_iPage * PerPage() + i];
             RECT rc = CellRect(i);
 
-            if (m_iHot == SM3H_PIN0 + i)
+            if (m_iHot == SM3H_PIN0 + i || (m_iFocus == SM3F_PINS && m_iSel == i))
             {
                 HBRUSH hbr = CreateSolidBrush(g_SM3Pal.HotFill);
                 HGDIOBJ hbrOld = SelectObject(hdc, hbr);
@@ -640,6 +648,217 @@ public:
                 DeleteObject(hbr);
             }
         }
+    }
+
+    /* ---- Keyboard --------------------------------------------------------------- */
+
+    /* Next zone in Tab order; the grid is skipped while it has nothing to show */
+    int NextFocusZone(int iZone, int dir) const
+    {
+        static const int Order[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_USER, SM3F_POWER };
+        const int cZones = (int)_countof(Order);
+        int i = 0;
+
+        while (i < cZones && Order[i] != iZone)
+            i++;
+        for (int n = 0; n < cZones; n++)
+        {
+            i = (i + dir + cZones) % cZones;
+            if (Order[i] != SM3F_PINS || VisibleCount() > 0)
+                return Order[i];
+        }
+        return SM3F_SEARCH;
+    }
+
+    VOID SetFocusZone(int iZone)
+    {
+        m_iFocus = iZone;
+        if (iZone == SM3F_PINS)
+        {
+            if (m_iSel < 0 || m_iSel >= VisibleCount())
+                m_iSel = 0;
+        }
+        else
+        {
+            m_iSel = -1;
+        }
+        InvalidateRect(NULL, FALSE);
+    }
+
+    VOID TurnPage(int dir)
+    {
+        int iPage = m_iPage + dir;
+
+        if (iPage < 0 || iPage >= PageCount())
+            return;
+        m_iPage = iPage;
+        m_iHot = SM3H_NONE;
+        if (m_iSel >= VisibleCount())
+            m_iSel = VisibleCount() - 1;
+        InvalidateRect(NULL, FALSE);
+    }
+
+    /* An arrow inside the grid: past the top or bottom row the zone changes,
+       past the first or last column the page turns */
+    VOID MoveSel(int dx, int dy)
+    {
+        int cVisible = VisibleCount();
+        if (cVisible == 0 || m_iSel < 0)
+            return;
+
+        int col = m_iSel % SM3_GRID_COLS, row = m_iSel / SM3_GRID_COLS;
+        int cRows = (cVisible + SM3_GRID_COLS - 1) / SM3_GRID_COLS;
+
+        if (dy < 0 && row == 0)
+        {
+            SetFocusZone(SM3F_SEARCH);
+            return;
+        }
+        if (dy > 0 && row == cRows - 1)
+        {
+            SetFocusZone(SM3F_ALLAPPS);
+            return;
+        }
+        if (dx > 0 && col == SM3_GRID_COLS - 1 && m_iPage + 1 < PageCount())
+        {
+            TurnPage(1);
+            m_iSel = row * SM3_GRID_COLS;
+            if (m_iSel >= VisibleCount())
+                m_iSel = VisibleCount() - 1;
+            InvalidateRect(NULL, FALSE);
+            return;
+        }
+        if (dx < 0 && col == 0 && m_iPage > 0)
+        {
+            TurnPage(-1);
+            m_iSel = row * SM3_GRID_COLS + SM3_GRID_COLS - 1;
+            if (m_iSel >= VisibleCount())
+                m_iSel = VisibleCount() - 1;
+            InvalidateRect(NULL, FALSE);
+            return;
+        }
+
+        int iNew = (row + dy) * SM3_GRID_COLS + col + dx;
+        if (iNew < 0)
+            iNew = 0;
+        if (iNew >= cVisible)
+            iNew = cVisible - 1;
+        m_iSel = iNew;
+        InvalidateRect(NULL, FALSE);
+    }
+
+    /* Keys the search box hands over; TRUE when the menu took the key */
+    BOOL OnEditKey(UINT vk)
+    {
+        BOOL bShift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+
+        switch (vk)
+        {
+            case VK_ESCAPE:
+                Hide();
+                return TRUE;
+            case VK_TAB:
+                SetFocusZone(NextFocusZone(m_iFocus, bShift ? -1 : 1));
+                return TRUE;
+            case VK_F10:
+                if (!bShift)
+                    return FALSE;
+                /* fall through */
+            case VK_APPS:
+                if (m_iFocus == SM3F_PINS && m_iSel >= 0 && m_iSel < VisibleCount())
+                {
+                    RECT rc = CellRect(m_iSel);
+                    POINT pt = { (rc.left + rc.right) / 2, rc.top + Sc(SM3_CELL_LABEL_Y) };
+                    ClientToScreen(&pt);
+                    ShowPinContextMenu(m_iSel, pt);
+                }
+                return TRUE;
+        }
+
+        if (m_iFocus == SM3F_SEARCH)
+        {
+            /* The edit keeps its caret keys; Down leaves it */
+            if (vk == VK_DOWN)
+            {
+                SetFocusZone(NextFocusZone(SM3F_SEARCH, 1));
+                return TRUE;
+            }
+            return FALSE;
+        }
+
+        BOOL bPins = (m_iFocus == SM3F_PINS);
+        switch (vk)
+        {
+            case VK_LEFT:
+                if (bPins) MoveSel(-1, 0); else SetFocusZone(NextFocusZone(m_iFocus, -1));
+                return TRUE;
+            case VK_RIGHT:
+                if (bPins) MoveSel(1, 0); else SetFocusZone(NextFocusZone(m_iFocus, 1));
+                return TRUE;
+            case VK_UP:
+                if (bPins) MoveSel(0, -1); else SetFocusZone(NextFocusZone(m_iFocus, -1));
+                return TRUE;
+            case VK_DOWN:
+                if (bPins) MoveSel(0, 1); else SetFocusZone(NextFocusZone(m_iFocus, 1));
+                return TRUE;
+            case VK_PRIOR:
+                if (bPins) TurnPage(-1);
+                return TRUE;
+            case VK_NEXT:
+                if (bPins) TurnPage(1);
+                return TRUE;
+            case VK_HOME:
+                if (bPins) { m_iSel = 0; InvalidateRect(NULL, FALSE); }
+                return TRUE;
+            case VK_END:
+                if (bPins) { m_iSel = VisibleCount() - 1; InvalidateRect(NULL, FALSE); }
+                return TRUE;
+            case VK_RETURN:
+            case VK_SPACE:
+                if (bPins)
+                    LaunchPin(m_iSel);
+                else if (m_iFocus == SM3F_POWER)
+                    ShowPowerMenu();
+                /* All apps and the account come with their own phases */
+                return TRUE;
+        }
+        return FALSE;
+    }
+
+    VOID DrawFocus(HDC hdc)
+    {
+        RECT rc;
+
+        switch (m_iFocus)
+        {
+            case SM3F_PINS:
+                if (m_iSel < 0 || m_iSel >= VisibleCount())
+                    return;
+                rc = CellRect(m_iSel);
+                break;
+            case SM3F_ALLAPPS:
+                rc = m_rcAllApps;
+                InflateRect(&rc, Sc(4), Sc(4));
+                break;
+            case SM3F_USER:
+                rc = m_rcUser;
+                rc.right = m_rcName.right;
+                InflateRect(&rc, Sc(6), Sc(6));
+                break;
+            case SM3F_POWER:
+                rc = m_rcPower;
+                break;
+            default:
+                return;
+        }
+
+        HPEN hPen = CreatePen(PS_SOLID, Sc(2), g_SM3Pal.Accent);
+        HGDIOBJ hPenOld = SelectObject(hdc, hPen);
+        HGDIOBJ hbrOld = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, Sc(SM3_CELL_RADIUS) * 2, Sc(SM3_CELL_RADIUS) * 2);
+        SelectObject(hdc, hbrOld);
+        SelectObject(hdc, hPenOld);
+        DeleteObject(hPen);
     }
 
     int HitTest(POINT pt)
@@ -870,6 +1089,7 @@ public:
         DrawAvatar(hdcMem);
         DrawTextAt(hdcMem, m_hFontText, g_SM3Pal.Text, m_szUser, &m_rcName, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         DrawPowerButton(hdcMem);
+        DrawFocus(hdcMem);
 
         /* Border, inside the rounded region */
         HPEN hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.Border);
@@ -902,11 +1122,8 @@ public:
         switch (uMsg)
         {
             case WM_KEYDOWN:
-                if (wParam == VK_ESCAPE)
-                {
-                    pThis->Hide();
+                if (pThis->OnEditKey((UINT)wParam))
                     return 0;
-                }
                 break;
 
             case WM_PAINT:
@@ -929,6 +1146,9 @@ public:
             }
 
             case WM_CHAR:
+                if (wParam == L'\t' || wParam == L'\r')
+                    return 0;   /* taken as keys above; keep the edit quiet */
+                /* fall through */
             case WM_KEYUP:
                 if (::GetWindowTextLengthW(hwnd) <= 1)
                     ::InvalidateRect(hwnd, NULL, TRUE);
@@ -1085,6 +1305,11 @@ public:
         m_iPressed = HitTest(pt);
         if (m_iPressed == SM3H_NONE)
             ::SetFocus(m_hwndEdit);
+        else if (m_iPressed >= SM3H_PIN0)
+        {
+            m_iFocus = SM3F_PINS;
+            m_iSel = m_iPressed - SM3H_PIN0;
+        }
         return 0;
     }
 
@@ -1121,20 +1346,13 @@ public:
 
     LRESULT OnMouseWheel(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
-        int iPage = m_iPage + (GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
-
-        if (iPage < 0 || iPage >= PageCount())
-            return 0;
-        m_iPage = iPage;
-        m_iHot = SM3H_NONE;
-        InvalidateRect(NULL, FALSE);
+        TurnPage(GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
         return 0;
     }
 
     LRESULT OnKeyDown(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
-        if (wParam == VK_ESCAPE)
-            Hide();
+        OnEditKey((UINT)wParam);
         return 0;
     }
 

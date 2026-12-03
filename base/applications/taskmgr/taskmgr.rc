@@ -22,7 +22,7 @@ IDI_WINDOWSM ICON "res/windowsm.ico"
 IDB_TRAYMASK BITMAP "res/traymask.bmp"
 IDB_TRAYICON BITMAP "res/trayicon.bmp"
 
-#include <reactos/manifest_exe.rc>
+#include <reactos/manifest_exe_highestavailable.rc>
 
 /* UTF-8 */
 #pragma code_page(65001)

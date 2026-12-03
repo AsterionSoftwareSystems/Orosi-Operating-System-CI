@@ -6,6 +6,6 @@
 #define REACTOS_STR_ORIGINAL_FILENAME "devmgmt.exe"
 #include <reactos/version.rc>
 
-#include <reactos/manifest_exe.rc>
+#include <reactos/manifest_exe_highestavailable.rc>
 
 1 ICON devmgmt.ico

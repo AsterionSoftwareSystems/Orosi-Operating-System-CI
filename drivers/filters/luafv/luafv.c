@@ -1590,22 +1590,22 @@ Cleanup:
     FltReleaseFileNameInformation(NameInfo);
 }
 
-/* Post-operation for IRP_MN_QUERY_DIRECTORY: once the real directory is
- * exhausted, return the store directory's entries that the real directory does
- * not already have, one per call, so a virtualized process sees its own
- * virtual-store files merged into the listing. Only the same user's own
- * virtualized enumeration is affected. */
+/* The directory-merge work, run at passive level in a safe context (inline when
+ * the post-op is already safe, else deferred to a worker). Eligibility, the SID
+ * and the store-directory open were decided in the pre-op on the requester
+ * thread; this only enumerates the store and injects store-only entries, which
+ * needs no requester context (the store handle is open and de-dup is by
+ * existence). */
 static
 FLT_POSTOP_CALLBACK_STATUS
 FLTAPI
-LuafvPostDirectoryControl(
+LuafvDirMergeSafe(
     _Inout_ PFLT_CALLBACK_DATA Data,
     _In_ PCFLT_RELATED_OBJECTS FltObjects,
     _In_opt_ PVOID CompletionContext,
     _In_ FLT_POST_OPERATION_FLAGS Flags)
 {
     PLUAFV_DIRENUM_CONTEXT Ctx = NULL;
-    PLUAFV_DIRENUM_CONTEXT NewCtx = NULL;
     FILE_INFORMATION_CLASS InfoClass;
     UNICODE_STRING Name;
     PUNICODE_STRING PatArg;
@@ -1620,89 +1620,20 @@ LuafvPostDirectoryControl(
 
     if (Flags & FLTFL_POST_OPERATION_DRAINING)
         return FLT_POSTOP_FINISHED_PROCESSING;
-    if (Data->Iopb->MinorFunction != IRP_MN_QUERY_DIRECTORY)
-        return FLT_POSTOP_FINISHED_PROCESSING;
-    /* The merge issues file operations, so it needs passive level and the
-     * requester's own context; otherwise leave the real result untouched. */
-    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
-        return FLT_POSTOP_FINISHED_PROCESSING;
-    if (Data->RequestorMode != UserMode || Data->Thread != PsGetCurrentThread())
-        return FLT_POSTOP_FINISHED_PROCESSING;
-    if (!LuafvRequestorIsVirtualizationEnabled(Data))
-        return FLT_POSTOP_FINISHED_PROCESSING;
 
     Status = FltGetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
                                        (PFLT_CONTEXT *)&Ctx);
     if (!NT_SUCCESS(Status))
-    {
-        Status = FltAllocateContext(gLuafvFilter, FLT_STREAMHANDLE_CONTEXT,
-                                    sizeof(LUAFV_DIRENUM_CONTEXT), PagedPool,
-                                    (PFLT_CONTEXT *)&NewCtx);
-        if (!NT_SUCCESS(Status))
-            return FLT_POSTOP_FINISHED_PROCESSING;
-        RtlZeroMemory(NewCtx, sizeof(LUAFV_DIRENUM_CONTEXT));
-        FltInitializePushLock(&NewCtx->Lock);
-        Status = FltSetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
-                                           FLT_SET_CONTEXT_KEEP_IF_EXISTS, NewCtx,
-                                           (PFLT_CONTEXT *)&Ctx);
-        if (NT_SUCCESS(Status))
-            Ctx = NewCtx;            /* ours was installed; keep our reference */
-        else if (Status == STATUS_FLT_CONTEXT_ALREADY_DEFINED)
-            FltReleaseContext(NewCtx); /* a racing call installed one; use Ctx */
-        else
-        {
-            FltReleaseContext(NewCtx);
-            return FLT_POSTOP_FINISHED_PROCESSING;
-        }
-    }
+        return FLT_POSTOP_FINISHED_PROCESSING;
 
-    /* Serialize concurrent queries on the same (possibly overlapped) handle, so
-     * the decision and the whole store phase move together; otherwise two
-     * queries could both decide and leak the store handle, object and paths. */
     FltAcquirePushLockExclusive(&Ctx->Lock);
 
     InfoClass = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileInformationClass;
-
-    if (!Ctx->Decided)
-    {
-        Ctx->Decided = TRUE;
-        Ctx->NoMerge = TRUE;
-        /* Only merge a class whose file name we can read. */
-        if (LuafvDirClassSupported(InfoClass))
-            LuafvDirEnumDecide(Data, FltObjects, Ctx);
-    }
-    if (Ctx->NoMerge)
+    if (Ctx->NoMerge || !LuafvDirClassSupported(InfoClass))
     {
         FltReleasePushLock(&Ctx->Lock);
         FltReleaseContext(Ctx);
         return FLT_POSTOP_FINISHED_PROCESSING;
-    }
-
-    /* A later query on a merging handle may use a different, unsupported class;
-     * reject it before consuming any store entry. */
-    if (!LuafvDirClassSupported(InfoClass))
-    {
-        FltReleasePushLock(&Ctx->Lock);
-        FltReleaseContext(Ctx);
-        return FLT_POSTOP_FINISHED_PROCESSING;
-    }
-
-    /* A restart re-runs the real scan, so restart the store side and re-capture
-     * the (possibly new) search pattern. */
-    if (Data->Iopb->OperationFlags & SL_RESTART_SCAN)
-    {
-        Ctx->StorePhase = FALSE;
-        Ctx->RestartStore = TRUE;
-        if (Ctx->Pending != NULL)
-        {
-            ExFreePoolWithTag(Ctx->Pending, LUAFV_POOL_TAG);
-            Ctx->Pending = NULL;
-            Ctx->PendingLen = 0;
-        }
-        /* Replace the pattern only when the caller supplies a new one; a NULL
-         * FileName on a restart keeps the original template on both sides. */
-        if (Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName != NULL)
-            LuafvCapturePattern(Ctx, Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName);
     }
 
     if (!Ctx->StorePhase)
@@ -1725,8 +1656,10 @@ LuafvPostDirectoryControl(
     Mdl = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.MdlAddress;
     if (Mdl != NULL)
         UserBuffer = MmGetSystemAddressForMdlSafe(Mdl, NormalPagePriority);
-    else
+    else if (Data->Thread == PsGetCurrentThread())
         UserBuffer = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.DirectoryBuffer;
+    else
+        UserBuffer = NULL;  /* deferred off the requester thread with no MDL */
     if (UserBuffer == NULL || Length < sizeof(FILE_NAMES_INFORMATION))
     {
         FltReleasePushLock(&Ctx->Lock);
@@ -1859,6 +1792,40 @@ LuafvPostDirectoryControl(
     return FLT_POSTOP_FINISHED_PROCESSING;
 }
 
+/* The file system may complete a directory query at a raised IRQL or on a
+ * worker thread. The merge must run at passive level, so run it inline when
+ * safe, otherwise defer it; the requester-specific decision was already made in
+ * the pre-op, so the deferred context is fine. */
+static
+FLT_POSTOP_CALLBACK_STATUS
+FLTAPI
+LuafvPostDirectoryControl(
+    _Inout_ PFLT_CALLBACK_DATA Data,
+    _In_ PCFLT_RELATED_OBJECTS FltObjects,
+    _In_opt_ PVOID CompletionContext,
+    _In_ FLT_POST_OPERATION_FLAGS Flags)
+{
+    FLT_POSTOP_CALLBACK_STATUS Ret;
+
+    UNREFERENCED_PARAMETER(CompletionContext);
+
+    if (Flags & FLTFL_POST_OPERATION_DRAINING)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (Data->Iopb->MinorFunction != IRP_MN_QUERY_DIRECTORY)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+
+    if (KeGetCurrentIrql() == PASSIVE_LEVEL)
+        return LuafvDirMergeSafe(Data, FltObjects, NULL, Flags);
+
+    return FltDoCompletionProcessingWhenSafe(Data, FltObjects, NULL, Flags,
+                                             LuafvDirMergeSafe, &Ret);
+}
+
+/* Pre-operation for a directory query. The decision that needs the requester's
+ * own token - eligibility, the caller SID and opening the store directory with
+ * the caller's rights - is made here, on the requester thread, and cached in the
+ * per-handle context; the post-op (which the file system may run elsewhere) only
+ * replays it. Returns a callback only when this handle actually merges. */
 static
 FLT_PREOP_CALLBACK_STATUS
 FLTAPI
@@ -1867,13 +1834,82 @@ LuafvPreDirectoryControl(
     _In_ PCFLT_RELATED_OBJECTS FltObjects,
     _Outptr_result_maybenull_ PVOID *CompletionContext)
 {
-    UNREFERENCED_PARAMETER(FltObjects);
+    PLUAFV_DIRENUM_CONTEXT Ctx = NULL;
+    PLUAFV_DIRENUM_CONTEXT NewCtx = NULL;
+    FILE_INFORMATION_CLASS InfoClass;
+    NTSTATUS Status;
+    BOOLEAN Merge;
+
     UNREFERENCED_PARAMETER(CompletionContext);
 
-    /* Only a directory query needs the post-op merge. */
-    if (Data->Iopb->MinorFunction == IRP_MN_QUERY_DIRECTORY)
-        return FLT_PREOP_SUCCESS_WITH_CALLBACK;
-    return FLT_PREOP_SUCCESS_NO_CALLBACK;
+    if (Data->Iopb->MinorFunction != IRP_MN_QUERY_DIRECTORY)
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+    if (Data->RequestorMode != UserMode || Data->Thread != PsGetCurrentThread())
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+    if (!LuafvRequestorIsVirtualizationEnabled(Data))
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+
+    InfoClass = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileInformationClass;
+    if (!LuafvDirClassSupported(InfoClass))
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+
+    Status = FltGetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
+                                       (PFLT_CONTEXT *)&Ctx);
+    if (!NT_SUCCESS(Status))
+    {
+        Status = FltAllocateContext(gLuafvFilter, FLT_STREAMHANDLE_CONTEXT,
+                                    sizeof(LUAFV_DIRENUM_CONTEXT), PagedPool,
+                                    (PFLT_CONTEXT *)&NewCtx);
+        if (!NT_SUCCESS(Status))
+            return FLT_PREOP_SUCCESS_NO_CALLBACK;
+        RtlZeroMemory(NewCtx, sizeof(LUAFV_DIRENUM_CONTEXT));
+        FltInitializePushLock(&NewCtx->Lock);
+        Status = FltSetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
+                                           FLT_SET_CONTEXT_KEEP_IF_EXISTS, NewCtx,
+                                           (PFLT_CONTEXT *)&Ctx);
+        if (NT_SUCCESS(Status))
+            Ctx = NewCtx;
+        else if (Status == STATUS_FLT_CONTEXT_ALREADY_DEFINED)
+            FltReleaseContext(NewCtx);
+        else
+        {
+            FltReleaseContext(NewCtx);
+            return FLT_PREOP_SUCCESS_NO_CALLBACK;
+        }
+    }
+
+    FltAcquirePushLockExclusive(&Ctx->Lock);
+
+    if (!Ctx->Decided)
+    {
+        Ctx->Decided = TRUE;
+        Ctx->NoMerge = TRUE;
+        LuafvDirEnumDecide(Data, FltObjects, Ctx);
+    }
+
+    /* A restart re-runs the real scan, so restart the store side, drop any held
+     * entry, and re-capture a new search pattern (a NULL keeps the old one). */
+    if (Data->Iopb->OperationFlags & SL_RESTART_SCAN)
+    {
+        Ctx->StorePhase = FALSE;
+        Ctx->RestartStore = TRUE;
+        if (Ctx->Pending != NULL)
+        {
+            ExFreePoolWithTag(Ctx->Pending, LUAFV_POOL_TAG);
+            Ctx->Pending = NULL;
+            Ctx->PendingLen = 0;
+        }
+        if (Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName != NULL)
+            LuafvCapturePattern(Ctx, Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName);
+    }
+
+    Merge = !Ctx->NoMerge;
+    FltReleasePushLock(&Ctx->Lock);
+    FltReleaseContext(Ctx);
+
+    return Merge ? FLT_PREOP_SUCCESS_WITH_CALLBACK : FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 
 static CONST FLT_OPERATION_REGISTRATION LuafvOperations[] =

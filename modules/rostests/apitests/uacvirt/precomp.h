@@ -11,6 +11,7 @@
 #include <userenv.h>
 #include <sddl.h>
 #include <ntsecapi.h>
+#include <winioctl.h>
 #include <strsafe.h>
 
 #endif /* _UACVIRT_APITEST_PRECOMP_H_ */

@@ -613,6 +613,19 @@ int main(int argc, char **argv)
             return 1;
         return Dispatch(argc - 1, argv + 1);
     }
+    if (argc > 3 && !strcmp(argv[1], "subst"))
+    {
+        /* subst <dir> <command...>: map C: to <dir> for this logon session while the command runs */
+        char Raw[300];
+        int Rc;
+
+        snprintf(Raw, sizeof(Raw), "%c%c??%c%s", 92, 92, 92, argv[2]);
+        if (!DefineDosDeviceA(DDD_RAW_TARGET_PATH, "C:", Raw))
+            return Fail("subst", GetLastError());
+        Rc = Dispatch(argc - 2, argv + 2);
+        DefineDosDeviceA(DDD_REMOVE_DEFINITION | DDD_RAW_TARGET_PATH | DDD_EXACT_MATCH_ON_REMOVE, "C:", Raw);
+        return Rc;
+    }
     if (argc > 2 && !strcmp(argv[1], "on"))
     {
         if (TokSet("1", 1))

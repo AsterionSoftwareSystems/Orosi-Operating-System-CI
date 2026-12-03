@@ -402,6 +402,105 @@ static void RunTokenRows(VUSER *U1)
         Code = RunProbe(U1, L"uacvirt64.exe", L"on tokset 1", Out, sizeof(Out));
         trace("S4: tokset 1 from a 64-bit process, exit %d: %s\n", Code, Out);
     }
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"tokset 1", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "S4: tokset 1 on a token that is not Allowed (elevated runner) must be denied: %s\n", Out);
+}
+
+typedef struct
+{
+    ULONG ReparseTag;
+    USHORT ReparseDataLength;
+    USHORT Reserved;
+    USHORT SubstituteNameOffset;
+    USHORT SubstituteNameLength;
+    USHORT PrintNameOffset;
+    USHORT PrintNameLength;
+    WCHAR PathBuffer[MAX_PATH];
+} MOUNTPOINT_BUF;
+
+static void EnsureDirs(PCWSTR Path)
+{
+    WCHAR Tmp[MAX_PATH];
+    PWSTR P;
+
+    StringCchCopyW(Tmp, _countof(Tmp), Path);
+    for (P = Tmp + 3; *P; P++)
+    {
+        if (*P == L'\\')
+        {
+            *P = 0;
+            CreateDirectoryW(Tmp, NULL);
+            *P = L'\\';
+        }
+    }
+    CreateDirectoryW(Tmp, NULL);
+}
+
+/* plant a junction at Link (which must not exist) pointing at the NT path Target */
+static BOOL MakeJunction(PCWSTR Link, PCWSTR Target)
+{
+    MOUNTPOINT_BUF Buf = { 0 };
+    HANDLE H;
+    DWORD Len = (DWORD)(lstrlenW(Target) * sizeof(WCHAR)), Got;
+    BOOL Ok;
+
+    if (!CreateDirectoryW(Link, NULL))
+        return FALSE;
+    H = CreateFileW(Link, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (H == INVALID_HANDLE_VALUE)
+        return FALSE;
+    Buf.ReparseTag = IO_REPARSE_TAG_MOUNT_POINT;
+    Buf.SubstituteNameLength = (USHORT)Len;
+    Buf.PrintNameOffset = (USHORT)(Len + sizeof(WCHAR));
+    memcpy(Buf.PathBuffer, Target, Len);
+    Buf.ReparseDataLength = (USHORT)(8 + Len + 2 * sizeof(WCHAR));
+    Ok = DeviceIoControl(H, FSCTL_SET_REPARSE_POINT, &Buf, 8 + Buf.ReparseDataLength, NULL, 0, &Got, NULL);
+    CloseHandle(H);
+    return Ok;
+}
+
+/* a junction planted in the user's own store towards a protected directory must not carry a create */
+static void RunFileHardeningRows(VUSER *U1)
+{
+    WCHAR Link[MAX_PATH], Remap[MAX_PATH], Store[MAX_PATH];
+    char Out[1024];
+    int Code;
+
+    CreateDirectoryW(PROBE_REAL_DIR, NULL);
+
+    StorePath(U1, L"Program Files\\VirtJ", Link, _countof(Link));
+    EnsureDirs(Link);
+    RemoveDirectoryW(Link);
+    if (MakeJunction(Link, L"\\??\\C:\\Windows\\System32"))
+    {
+        DeleteFileW(L"C:\\Windows\\System32\\j.txt");
+        Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtJ\\j.txt\" x", Out, sizeof(Out));
+        ok(Code != 0 && Has(Out, "win32=5"), "MUST-1 (files): a create through a junction planted in the store must be denied: %s\n", Out);
+        ok(!Exists(L"C:\\Windows\\System32\\j.txt") && !Exists(L"C:\\Windows\\SysWOW64\\j.txt"),
+           "MUST-1 (files): a file appeared at the junction target\n");
+        DeleteFileW(L"C:\\Windows\\System32\\j.txt");
+        RemoveDirectoryW(Link);
+    }
+    else
+        skip("MUST-1 (files): cannot plant a junction in the store: %lu\n", GetLastError());
+
+    /* the redirect resolves through the real system volume, not through a remapped C: */
+    CreateDirectoryW(L"C:\\VirtRemap", NULL);
+    CreateDirectoryW(L"C:\\VirtRemap\\Program Files", NULL);
+    CreateDirectoryW(L"C:\\VirtRemap\\Program Files\\VirtT", NULL);
+    StringCchCopyW(Remap, _countof(Remap), L"C:\\VirtRemap\\Program Files\\VirtT\\r.txt");
+    DeleteFileW(Remap);
+    StorePath(U1, L"Program Files\\VirtT\\r.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"subst C:\\VirtRemap fw \"C:\\Program Files\\VirtT\\r.txt\" x", Out, sizeof(Out));
+    ok(!Exists(Remap), "C: remap: a file appeared under the remapped C:: %s\n", Out);
+    ok(Code == 0 && Exists(Store), "C: remap: the write must land in the store of the real system volume: %s\n", Out);
+    DeleteFileW(Remap);
+    DeleteFileW(Store);
+    RemoveDirectoryW(L"C:\\VirtRemap\\Program Files\\VirtT");
+    RemoveDirectoryW(L"C:\\VirtRemap\\Program Files");
+    RemoveDirectoryW(L"C:\\VirtRemap");
+    RemoveDirectoryW(PROBE_REAL_DIR);
 }
 
 static void RunFileRows(VUSER *U1, VUSER *U2)
@@ -1038,6 +1137,7 @@ START_TEST(Virtualization)
     {
         RunTokenRows(&U1);
         RunFileRows(&U1, &U2);
+        RunFileHardeningRows(&U1);
         RunRegistryRows(&U1, &U2);
         RunHardeningRows(&U1);
         RunPolicyRows(&U1);

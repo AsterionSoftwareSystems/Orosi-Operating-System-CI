@@ -2113,6 +2113,35 @@ LsapIsSplitLogon(
     return TRUE;
 }
 
+/* UAC virtualization is offered to an interactive logon that runs limited (a split
+ * administrator's filtered half or a standard user) while both policies are on. */
+static
+BOOLEAN
+LsapIsVirtualizationEligible(
+    _In_ SECURITY_LOGON_TYPE LogonType,
+    _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1,
+    _In_ BOOLEAN SplitLogon,
+    _In_ BOOLEAN Elevated)
+{
+    if (LogonType != Interactive &&
+        LogonType != RemoteInteractive &&
+        LogonType != CachedInteractive &&
+        LogonType != Unlock)
+    {
+        return FALSE;
+    }
+
+    /* an elevated logon left unsplit (the built-in Administrator) runs with its full token */
+    if (Elevated && !SplitLogon)
+        return FALSE;
+
+    if (LsapGetIntegrityRid(TokenInfo1) >= SECURITY_MANDATORY_HIGH_RID && !SplitLogon)
+        return FALSE;
+
+    return LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableLUA", 1) != 0 &&
+           LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableVirtualization", 1) != 0;
+}
+
 /* The filtered token must not inherit a default DACL that rests on Administrators,
  * which only denies inside it: the user and the system own what it creates, the
  * logon session may read and execute. */
@@ -2747,6 +2776,19 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         {
             ERR("LsapCreateLinkedTokens failed (Status 0x%08lx)\n", Status);
             LsapReportUacFailure(2, L"linking the tokens", Status, AccountName, LogonType);
+            goto done;
+        }
+    }
+
+    if (TokenInformationType == LsaTokenInformationV1 &&
+        LsapIsVirtualizationEligible(LogonType, TokenInfo1, SplitLogon, Elevated))
+    {
+        ULONG Allowed = TRUE;
+
+        Status = NtSetInformationToken(TokenHandle, TokenVirtualizationAllowed, &Allowed, sizeof(Allowed));
+        if (!NT_SUCCESS(Status))
+        {
+            ERR("Allowing UAC virtualization failed (Status 0x%08lx)\n", Status);
             goto done;
         }
     }

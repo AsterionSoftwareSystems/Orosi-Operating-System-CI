@@ -324,6 +324,8 @@ CmpDoCreateChild(IN PHHIVE Hive,
     KeyBody->NotifyClosed = FALSE;
     KeyBody->NotifyBlock = NULL;
     KeyBody->KeyControlBlock = NULL;
+    KeyBody->VirtualFlags = 0;
+    KeyBody->VirtualAccess = 0;
     KeyBody->KcbLocked = FALSE;
     KeyBody->Trans.TransPtr = NULL;
     KeyBody->KtmUow = NULL;
@@ -705,6 +707,71 @@ CmpGrantBackupRestoreAccess(
     AccessState->RemainingDesiredAccess = 0;
 }
 
+/* A handle of a virtualized caller on a machine key it may virtualize merges its reads with the store */
+static
+VOID
+CmpMarkVirtualKeyBody(
+    _In_ PCM_KEY_BODY KeyBody,
+    _In_ PACCESS_STATE AccessState,
+    _In_ KPROCESSOR_MODE AccessMode)
+{
+    UNICODE_STRING StorePath;
+    ULONG Flags;
+
+    if (!CmpIsVirtualizedCaller(&AccessState->SubjectSecurityContext, AccessMode))
+        return;
+    if (NT_SUCCESS(CmpGetVirtualizationTarget(KeyBody->KeyControlBlock, NULL, &AccessState->SubjectSecurityContext,
+                                              AccessMode, &Flags, &StorePath)))
+    {
+        KeyBody->VirtualFlags |= CM_KEY_BODY_VIRTUAL;
+        ExFreePoolWithTag(StorePath.Buffer, TAG_CM);
+    }
+}
+
+/*
+ * The real check refused an open. A virtualized caller still opens the key with the access the
+ * check grants once the write part is taken out; the write part it may virtualize is kept in the
+ * key body for the write paths to send to its store, never granted on the real key. A key that
+ * may not be virtualized is opened that way too (the silent fail) unless REG_KEY_DONT_SILENT_FAIL.
+ */
+static
+BOOLEAN
+CmpVirtualizeDeniedOpen(
+    _In_ PCM_KEY_BODY KeyBody,
+    _In_ PACCESS_STATE AccessState,
+    _In_ KPROCESSOR_MODE AccessMode,
+    _Out_ PNTSTATUS Status)
+{
+    UNICODE_STRING StorePath;
+    ACCESS_MASK Desired = AccessState->RemainingDesiredAccess;
+    ACCESS_MASK Write = Desired & CM_VIRTUAL_WRITE_ACCESS;
+    NTSTATUS Target;
+    ULONG Flags;
+
+    if (!Write || !CmpIsVirtualizedCaller(&AccessState->SubjectSecurityContext, AccessMode))
+        return FALSE;
+
+    Target = CmpGetVirtualizationTarget(KeyBody->KeyControlBlock, NULL, &AccessState->SubjectSecurityContext,
+                                        AccessMode, &Flags, &StorePath);
+    if (NT_SUCCESS(Target))
+        ExFreePoolWithTag(StorePath.Buffer, TAG_CM);
+    else if (!(Flags & REG_KEY_DONT_VIRTUALIZE) || (Flags & REG_KEY_DONT_SILENT_FAIL))
+        return FALSE;
+
+    /* Only the read part (and the access-system-security bit the caller may hold) is checked again */
+    AccessState->RemainingDesiredAccess = Desired & ~(KEY_WRITE | DELETE | WRITE_DAC | WRITE_OWNER);
+    if (!ObCheckObjectAccess(KeyBody, AccessState, FALSE, AccessMode, Status))
+    {
+        AccessState->RemainingDesiredAccess = Desired;
+        return FALSE;
+    }
+
+    if (NT_SUCCESS(Target))
+        KeyBody->VirtualAccess = Write;
+    *Status = STATUS_SUCCESS;
+    return TRUE;
+}
+
 NTSTATUS
 NTAPI
 CmpDoOpen(IN PHHIVE Hive,
@@ -898,6 +965,8 @@ CmpDoOpen(IN PHHIVE Hive,
         KeyBody = (PCM_KEY_BODY)(*Object);
         KeyBody->KeyControlBlock = Kcb;
         KeyBody->Type = CM_KEY_BODY_TYPE;
+        KeyBody->VirtualFlags = 0;
+        KeyBody->VirtualAccess = 0;
         KeyBody->NotifyClosed = FALSE;
         KeyBody->Trans.TransPtr = NULL;
         KeyBody->KtmUow = NULL;
@@ -924,7 +993,8 @@ CmpDoOpen(IN PHHIVE Hive,
                                  AccessState,
                                  FALSE,
                                  EffectiveMode,
-                                 &Status))
+                                 &Status) &&
+            !(Status == STATUS_ACCESS_DENIED && CmpVirtualizeDeniedOpen(KeyBody, AccessState, EffectiveMode, &Status)))
         {
             /* Access check failed */
             ObDereferenceObject(*Object);
@@ -935,6 +1005,7 @@ CmpDoOpen(IN PHHIVE Hive,
         else
         {
             KeyBody->KcbLocked = FALSE;
+            CmpMarkVirtualKeyBody(KeyBody, AccessState, EffectiveMode);
         }
     }
     else
@@ -2003,6 +2074,76 @@ CmpBuildHashStackAndLookupCache(
     return Status;
 }
 
+/*
+ * A virtualized caller's create that the machine key refuses, or open of a machine key that does
+ * not exist, continues in its store. Under the parse locks only the target is computed: Parent is
+ * the deepest machine key found, and the missing part starts at NextName and runs to the end of
+ * the remaining name.
+ */
+static
+VOID
+CmpPrepareVirtualReparse(
+    _In_ PCM_KEY_CONTROL_BLOCK Parent,
+    _In_ PCUNICODE_STRING NextName,
+    _In_ PCUNICODE_STRING RemainingName,
+    _In_ PACCESS_STATE AccessState,
+    _In_ KPROCESSOR_MODE AccessMode,
+    _Out_ PUNICODE_STRING StorePath)
+{
+    UNICODE_STRING Missing;
+    ULONG Flags;
+
+    if (!Parent || !CmpIsVirtualizedCaller(&AccessState->SubjectSecurityContext, AccessMode))
+        return;
+
+    Missing.Buffer = NextName->Buffer;
+    Missing.Length = Missing.MaximumLength =
+        (USHORT)((PUCHAR)RemainingName->Buffer + RemainingName->Length - (PUCHAR)NextName->Buffer);
+    if (!NT_SUCCESS(CmpGetVirtualizationTarget(Parent, &Missing, &AccessState->SubjectSecurityContext,
+                                               AccessMode, &Flags, StorePath)))
+    {
+        RtlZeroMemory(StorePath, sizeof(*StorePath));
+    }
+}
+
+/*
+ * With every registry lock released: a create first makes the store keys above its target in the
+ * caller's mode, then the lookup restarts at the store path (the symbolic link mechanism), so the
+ * object manager opens or creates the store key with the caller's access, options and disposition.
+ * When the store cannot be prepared the original result stands.
+ */
+static
+NTSTATUS
+CmpFinishVirtualReparse(
+    _Inout_ PUNICODE_STRING StorePath,
+    _In_opt_ PCM_PARSE_CONTEXT ParseContext,
+    _In_ KPROCESSOR_MODE AccessMode,
+    _Inout_ PUNICODE_STRING CompleteName,
+    _In_ NTSTATUS Status)
+{
+    UNICODE_STRING Parent = *StorePath;
+    PCM_KEY_BODY StoreParent;
+
+    if (ParseContext && ParseContext->CreateOperation)
+    {
+        while (Parent.Length && Parent.Buffer[Parent.Length / sizeof(WCHAR) - 1] != OBJ_NAME_PATH_SEPARATOR)
+            Parent.Length -= sizeof(WCHAR);
+        if (Parent.Length)
+            Parent.Length -= sizeof(WCHAR);
+        if (!Parent.Length ||
+            !NT_SUCCESS(CmpReferenceVirtualStoreKey(&Parent, TRUE, KEY_CREATE_SUB_KEY, AccessMode, &StoreParent)))
+        {
+            ExFreePoolWithTag(StorePath->Buffer, TAG_CM);
+            return Status;
+        }
+        ObDereferenceObject(StoreParent);
+    }
+
+    ExFreePool(CompleteName->Buffer);
+    *CompleteName = *StorePath;
+    return STATUS_REPARSE;
+}
+
 NTSTATUS
 NTAPI
 CmpParseKey(IN PVOID ParseObject,
@@ -2027,6 +2168,7 @@ CmpParseKey(IN PVOID ParseObject,
     PCM_PARSE_CONTEXT ParseContext = Context;
     PCM_PARSE_CONTEXT OpenContext = NULL;
     ULONG TotalRemainingSubkeys = 0, MatchRemainSubkeyLevel = 0, TotalSubkeys = 0;
+    UNICODE_STRING VirtualStorePath = { 0 };
     ULONG LockedKcbArray[CMP_KCBS_IN_ARRAY_LIMIT];
     PULONG LockedKcbs;
     BOOLEAN IsKeyCached = FALSE;
@@ -2381,6 +2523,13 @@ KeyCachedOpenNow:
                         /* Check for reparse (in this case, someone beat us) */
                         if (Status == STATUS_REPARSE) break;
 
+                        if (Status == STATUS_ACCESS_DENIED)
+                        {
+                            CmpPrepareVirtualReparse(ParentKcb, &NextName, RemainingName, AccessState,
+                                                     AccessMode, &VirtualStorePath);
+                            break;
+                        }
+
                         /* Update disposition */
                         ParseContext->Disposition = REG_CREATED_NEW_KEY;
                         break;
@@ -2389,6 +2538,8 @@ KeyCachedOpenNow:
                     {
                         /* Key not found */
                         Status = STATUS_OBJECT_NAME_NOT_FOUND;
+                        CmpPrepareVirtualReparse(ParentKcb, &NextName, RemainingName, AccessState,
+                                                 AccessMode, &VirtualStorePath);
                         break;
                     }
                 }
@@ -2500,6 +2651,9 @@ Quickie:
 
     /* Unlock the registry */
     CmpUnlockRegistry();
+
+    if (VirtualStorePath.Buffer)
+        Status = CmpFinishVirtualReparse(&VirtualStorePath, ParseContext, AccessMode, CompleteName, Status);
     return Status;
 }
 

@@ -260,7 +260,17 @@ typedef struct _CM_KEY_BODY
     CM_TRANS_PTR Trans;
     GUID *KtmUow;
     LIST_ENTRY ContextListHead;
+
+    /* UAC registry virtualization: reads merge with the caller's store (CM_KEY_BODY_VIRTUAL),
+       and the write access the real key denied is redirected there (never granted here) */
+    UCHAR VirtualFlags;
+    ACCESS_MASK VirtualAccess;
 } CM_KEY_BODY, *PCM_KEY_BODY;
+
+#define CM_KEY_BODY_VIRTUAL                       0x01
+
+/* The access a virtualized open may redirect to the store instead of being refused */
+#define CM_VIRTUAL_WRITE_ACCESS                   (KEY_SET_VALUE | KEY_CREATE_SUB_KEY)
 
 C_ASSERT(FIELD_OFFSET(CM_KEY_BODY, AccessCheckedLayerHeight) == 0x4);
 C_ASSERT(sizeof(PVOID) != 8 || FIELD_OFFSET(CM_KEY_BODY, KeyControlBlock) == 0x8);
@@ -1755,6 +1765,13 @@ CmpGetVirtualizationTarget(
     _In_ KPROCESSOR_MODE PreviousMode,
     _Out_ PULONG ControlFlags,
     _Out_ PUNICODE_STRING StorePath
+);
+
+BOOLEAN
+NTAPI
+CmpIsVirtualizedCaller(
+    _In_ PSECURITY_SUBJECT_CONTEXT SubjectContext,
+    _In_ KPROCESSOR_MODE PreviousMode
 );
 
 NTSTATUS

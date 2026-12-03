@@ -28,6 +28,10 @@ BOOL WINAPI UnlockWindowStation(HWINSTA hWinSta);
 /* Slack on top of the broker's timeout before winlogon returns alone */
 #define SECDESK_WATCHDOG_SLACK_MS (10 * 1000)
 
+/* How long End waits for the prompt thread's return before it fails the caller;
+ * a normal return is instant, the thread's own watchdog bounds the worst case */
+#define SECDESK_RETURN_WAIT_MS   (30 * 1000)
+
 static CRITICAL_SECTION SecDeskLock;
 /* Signalled while no prompt is held; the SAS, lock and logoff paths wait on it */
 static HANDLE SecDeskIdleEvent;
@@ -301,9 +305,19 @@ SecDeskReturn(
     if (!SwitchBack)
         ERR("Secure-desktop return: the session is no longer logged on and unlocked, the desktop stays\n");
     else if (!SwitchDesktop(Session->ApplicationDesktop))
+    {
         ERR("Secure-desktop return: SwitchDesktop failed (error %lu)\n", GetLastError());
+        Sleep(200);
+        if (!SwitchDesktop(Session->ApplicationDesktop))
+            ERR("Secure-desktop return: SwitchDesktop retry failed (error %lu); input stays off the user desktop until the next prompt or SAS\n", GetLastError());
+    }
     if (!UnlockWindowStation(Session->InteractiveWindowStation))
+    {
         ERR("Secure-desktop return: UnlockWindowStation failed (error %lu)\n", GetLastError());
+        Sleep(200);
+        if (!UnlockWindowStation(Session->InteractiveWindowStation))
+            ERR("Secure-desktop return: UnlockWindowStation retry failed (error %lu)\n", GetLastError());
+    }
 }
 
 /* One thread per prompt: it owns the backdrop window, holds the switch, and
@@ -653,7 +667,7 @@ WlSecureDesktopBegin(
         return ERROR_GEN_FAILURE;
     }
 
-    TRACE("Secure-desktop prompt begun by %lu, %lu ms\n", Pid, dwTimeoutMs);
+    ERR("Secure-desktop slot: begun by %lu (generation %lu, %lu ms)\n", Pid, (unsigned long)Prompt->Generation, dwTimeoutMs);
     return ERROR_SUCCESS;
 }
 
@@ -696,10 +710,21 @@ WlSecureDesktopEnd(
     }
 
     /* The prompt thread does the return and clears the state */
+    ERR("Secure-desktop slot: end requested by %lu\n", Pid);
     SetEvent(Session->SecurePromptEnd);
 
     LeaveCriticalSection(&SecDeskLock);
 
-    TRACE("Secure-desktop prompt of %lu ending\n", Pid);
+    /* The caller launches, and the next queued request begins, only on a desktop that
+     * is really back and a slot that is really free: wait for the prompt thread's
+     * return. Bounded; on a timeout the caller refuses its request (fail closed) and
+     * the thread's own watchdog still returns it - the slot clears either way. */
+    if (WaitForSingleObject(SecDeskIdleEvent, SECDESK_RETURN_WAIT_MS) != WAIT_OBJECT_0)
+    {
+        ERR("Secure-desktop slot: the prompt thread did not return in %lu ms, failing the caller\n", (DWORD)SECDESK_RETURN_WAIT_MS);
+        return ERROR_GEN_FAILURE;
+    }
+
+    ERR("Secure-desktop slot: returned, free for the next request\n");
     return ERROR_SUCCESS;
 }

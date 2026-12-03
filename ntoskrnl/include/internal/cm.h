@@ -271,7 +271,7 @@ typedef struct _CM_KEY_BODY
 #define CM_KEY_BODY_VIRTUAL                       0x01
 
 /* The access a virtualized open may redirect to the store instead of being refused */
-#define CM_VIRTUAL_WRITE_ACCESS                   (KEY_SET_VALUE | KEY_CREATE_SUB_KEY)
+#define CM_VIRTUAL_WRITE_ACCESS                   (KEY_SET_VALUE | KEY_CREATE_SUB_KEY | DELETE)
 
 C_ASSERT(FIELD_OFFSET(CM_KEY_BODY, AccessCheckedLayerHeight) == 0x4);
 C_ASSERT(sizeof(PVOID) != 8 || FIELD_OFFSET(CM_KEY_BODY, KeyControlBlock) == 0x8);
@@ -1789,6 +1789,15 @@ CmpEnumerateVirtualKey(
     _In_ ULONG Length,
     _Out_ PULONG ResultLength,
     _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PNTSTATUS Status
+);
+
+BOOLEAN
+NTAPI
+CmpQueryVirtualKeyCounts(
+    _In_ PCM_KEY_BODY KeyBody,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PKEY_FULL_INFORMATION Merged,
     _Out_ PNTSTATUS Status
 );
 

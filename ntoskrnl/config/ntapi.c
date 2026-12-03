@@ -586,13 +586,10 @@ NtDeleteKey(IN HANDLE KeyHandle)
     PAGED_CODE();
     DPRINT("NtDeleteKey(KH 0x%p)\n", KeyHandle);
 
-    /* Verify that the handle is valid and is a registry key */
-    Status = ObReferenceObjectByHandle(KeyHandle,
-                                       DELETE,
-                                       CmpKeyObjectType,
-                                       ExGetPreviousMode(),
-                                       (PVOID*)&KeyObject,
-                                       NULL);
+    /* Verify that the handle is valid and is a registry key. Through a virtualized handle the
+       caller's store twin is deleted, the machine key never (Win11: without a twin, denied) */
+    Status = CmpReferenceKeyForWrite(KeyHandle, DELETE, FALSE, ExGetPreviousMode(), &KeyObject);
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND) Status = STATUS_ACCESS_DENIED;
     if (!NT_SUCCESS(Status)) return Status;
 
     if (KeyObject->KeyControlBlock->Flags & KEY_PREDEF_HANDLE)
@@ -967,6 +964,56 @@ NtQueryKey(IN HANDLE KeyHandle,
                                   KeyInformation,
                                   Length,
                                   ResultLength);
+
+        /* Through a virtualized handle the counts are those of the merged view */
+        if ((NT_SUCCESS(Status) || Status == STATUS_BUFFER_OVERFLOW) && KeyObject->VirtualOwner &&
+            (KeyInformationClass == KeyFullInformation || KeyInformationClass == KeyCachedInformation))
+        {
+            KEY_FULL_INFORMATION Merged;
+            NTSTATUS MergeStatus;
+
+            if (CmpQueryVirtualKeyCounts(KeyObject, PreviousMode, &Merged, &MergeStatus))
+            {
+                if (!NT_SUCCESS(MergeStatus))
+                {
+                    Status = MergeStatus;
+                }
+                else
+                {
+                    _SEH2_TRY
+                    {
+                        if (KeyInformationClass == KeyFullInformation &&
+                            Length >= FIELD_OFFSET(KEY_FULL_INFORMATION, Class))
+                        {
+                            PKEY_FULL_INFORMATION Full = KeyInformation;
+
+                            Full->SubKeys = Merged.SubKeys;
+                            Full->MaxNameLen = Merged.MaxNameLen;
+                            Full->MaxClassLen = Merged.MaxClassLen;
+                            Full->Values = Merged.Values;
+                            Full->MaxValueNameLen = Merged.MaxValueNameLen;
+                            Full->MaxValueDataLen = Merged.MaxValueDataLen;
+                        }
+                        else if (KeyInformationClass == KeyCachedInformation &&
+                                 Length >= sizeof(KEY_CACHED_INFORMATION))
+                        {
+                            PKEY_CACHED_INFORMATION Cached = KeyInformation;
+
+                            Cached->SubKeys = Merged.SubKeys;
+                            Cached->MaxNameLen = Merged.MaxNameLen;
+                            Cached->Values = Merged.Values;
+                            Cached->MaxValueNameLen = Merged.MaxValueNameLen;
+                            Cached->MaxValueDataLen = Merged.MaxValueDataLen;
+                        }
+                    }
+                    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        Status = _SEH2_GetExceptionCode();
+                    }
+                    _SEH2_END;
+                }
+            }
+        }
 
         /* Do the post callback */
         Status = CmpPostCallbacks(&CallbackCall, Status);
@@ -2199,7 +2246,9 @@ NtRenameKey(IN HANDLE KeyHandle,
         }
     }
 
-    Status = ObReferenceObjectByHandle(KeyHandle, KEY_WRITE, CmpKeyObjectType, PreviousMode, (PVOID*)&KeyObject, NULL);
+    /* Through a virtualized handle the caller's store twin is renamed, inside the store */
+    Status = CmpReferenceKeyForWrite(KeyHandle, KEY_WRITE, FALSE, PreviousMode, &KeyObject);
+    if (Status == STATUS_OBJECT_NAME_NOT_FOUND) Status = STATUS_ACCESS_DENIED;
     if (!NT_SUCCESS(Status)) goto Exit;
 
     RenameKeyInfo.Object = KeyObject;

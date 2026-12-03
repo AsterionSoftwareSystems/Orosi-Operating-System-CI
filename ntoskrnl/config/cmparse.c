@@ -772,6 +772,9 @@ CmpVirtualizeDeniedOpen(
 
     /* Only the read part (and the access-system-security bit the caller may hold) is checked again */
     AccessState->RemainingDesiredAccess = Desired & ~(KEY_WRITE | DELETE | WRITE_DAC | WRITE_OWNER);
+    /* A delete-only open (RegDeleteKey) keeps a real check: the caller must be able to read the key's security */
+    if (!AccessState->RemainingDesiredAccess)
+        AccessState->RemainingDesiredAccess = READ_CONTROL;
     if (!ObCheckObjectAccess(KeyBody, AccessState, FALSE, AccessMode, Status))
     {
         AccessState->RemainingDesiredAccess = Desired;

@@ -527,6 +527,36 @@ static void RunDirRows(VUSER *U1)
     RemoveDirectoryW(PROBE_REAL_DIR);
 }
 
+typedef LONG (NTAPI *PFN_SETEA)(HANDLE, PVOID, PVOID, ULONG);
+
+/* set one extended attribute on a file; returns FALSE with the error left in LastError */
+static BOOL SetEa(PCWSTR Path, const char *Name, const char *Value)
+{
+    struct { LONG Status; ULONG_PTR Info; } Iosb;
+    union { char Raw[256]; ULONG Align; } Buf;
+    PFN_SETEA Fn = (PFN_SETEA)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtSetEaFile");
+    HANDLE H = CreateFileW(Path, FILE_WRITE_EA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    ULONG NameLen = (ULONG)strlen(Name), ValLen = (ULONG)strlen(Value);
+    LONG St;
+
+    if (H == INVALID_HANDLE_VALUE)
+        return FALSE;
+    memset(&Buf, 0, sizeof(Buf));
+    *(PULONG)Buf.Raw = 0;
+    Buf.Raw[5] = (char)NameLen;
+    *(PUSHORT)(Buf.Raw + 6) = (USHORT)ValLen;
+    memcpy(Buf.Raw + 8, Name, NameLen);
+    memcpy(Buf.Raw + 8 + NameLen + 1, Value, ValLen);
+    St = Fn(H, &Iosb, Buf.Raw, (8 + NameLen + 1 + ValLen + 3) & ~3);
+    CloseHandle(H);
+    if (St < 0)
+    {
+        SetLastError((DWORD)St);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static DWORD SystemHandleCount(void)
 {
     HANDLE H = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 4);
@@ -709,6 +739,27 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     ok(Code != 0 && Has(Out, "win32=5"), "modify existing: the edit with the flag cleared must be denied: %s\n", Out);
     ok(!Exists(Store), "modify existing: a store copy appeared with the flag cleared\n");
     CheckRealUnchanged(PROBE_REAL_DIR L"\\m5.txt", "orig", "modify existing");
+
+    /* extended attributes: a user EA travels to the store copy, a kernel-reserved one does not */
+    WriteReal(PROBE_REAL_DIR L"\\m9.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m9.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    if (SetEa(PROBE_REAL_DIR L"\\m9.txt", "USEREA", "abc"))
+    {
+        BOOL Kernel = SetEa(PROBE_REAL_DIR L"\\m9.txt", "$KERNEL.PURGE.TESTEA", "k");
+
+        Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtT\\m9.txt\" edit", Out, sizeof(Out));
+        ok(Code == 0 && Exists(Store), "copy on write EA: the edit of a protected file with an EA fails: %s\n", Out);
+        Code = RunProbe(U1, L"uacvirt32.exe", L"fea \"C:\\Program Files\\VirtT\\m9.txt\"", Out, sizeof(Out));
+        ok(Code == 0 && Has(Out, "ea USEREA 3\n"), "copy on write EA: the store copy must carry the user EA: %s\n", Out);
+        ok(!Has(Out, "$KERNEL"), "copy on write EA: a kernel-reserved EA reached the store copy: %s\n", Out);
+        if (!Kernel)
+            trace("copy on write EA: a kernel-reserved EA cannot be set from user mode here; only the absence check ran\n");
+    }
+    else
+        ok(0, "copy on write EA: cannot set an EA on the source: %lu\n", GetLastError());
+    DeleteFileW(Store);
+    DeleteFileW(PROBE_REAL_DIR L"\\m9.txt");
 
     /* overwrite of a protected file: the store copy holds exactly the new data */
     WriteReal(PROBE_REAL_DIR L"\\m6.txt", "orig");

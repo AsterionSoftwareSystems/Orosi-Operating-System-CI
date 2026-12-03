@@ -11,7 +11,9 @@
 
 static const UNICODE_STRING CmpVirtualScope = RTL_CONSTANT_STRING(L"\\REGISTRY\\MACHINE\\SOFTWARE");
 static const UNICODE_STRING CmpUserRoot = RTL_CONSTANT_STRING(L"\\REGISTRY\\USER\\");
-static const UNICODE_STRING CmpStoreRoot = RTL_CONSTANT_STRING(L"_Classes\\VirtualStore\\MACHINE\\SOFTWARE");
+/* HKCU\Software\Classes\VirtualStore: a plain key of the user's hive here, and on a system that
+   loads a separate classes hive a link (outside the store, so followed) to <sid>_Classes */
+static const UNICODE_STRING CmpStoreRoot = RTL_CONSTANT_STRING(L"\\Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE");
 
 /* The token's own switch, read the way every kernel consumer (luafv included) reads it */
 static
@@ -72,7 +74,7 @@ CmpIsVirtualizedCaller(
 }
 
 /*
- * A key inside a VirtualStore (\REGISTRY\USER\<sid>_Classes\VirtualStore or below). The store
+ * A key inside a VirtualStore (HKCU\Software\Classes\VirtualStore or below, in either spelling). The store
  * lives in a hive its user controls entirely, so a symbolic link planted there is never followed.
  */
 BOOLEAN
@@ -80,11 +82,12 @@ NTAPI
 CmpIsInVirtualStore(
     _In_ PCM_KEY_CONTROL_BLOCK Kcb)
 {
-    static const WCHAR Marker[] = L"_CLASSES\\VIRTUALSTORE";
-    const USHORT MarkerChars = _countof(Marker) - 1;
-    UNICODE_STRING Prefix;
+    static const UNICODE_STRING UserStore = RTL_CONSTANT_STRING(L"\\SOFTWARE\\CLASSES\\VIRTUALSTORE");
+    static const UNICODE_STRING ClassesHive = RTL_CONSTANT_STRING(L"_CLASSES");
+    static const UNICODE_STRING ClassesStore = RTL_CONSTANT_STRING(L"\\VIRTUALSTORE");
+    UNICODE_STRING Prefix, Rest, Probe;
     PUNICODE_STRING Name;
-    USHORT i, j, Chars, Root = CmpUserRoot.Length / sizeof(WCHAR);
+    USHORT i, Chars, Root = CmpUserRoot.Length / sizeof(WCHAR);
     BOOLEAN Inside = FALSE;
 
     Name = CmpConstructName(Kcb);
@@ -92,19 +95,28 @@ CmpIsInVirtualStore(
         return TRUE;
     Chars = Name->Length / sizeof(WCHAR);
 
-    /* Only \REGISTRY\USER\<hive>_Classes\VirtualStore[\...]: the marker ends the second component */
+    /* \REGISTRY\USER\<hive>\Software\Classes\VirtualStore[\...] or \REGISTRY\USER\<hive>_Classes\VirtualStore[\...] */
     Prefix.Buffer = Name->Buffer;
     Prefix.Length = Prefix.MaximumLength = min(Name->Length, CmpUserRoot.Length);
     if (RtlEqualUnicodeString(&Prefix, &CmpUserRoot, TRUE))
     {
         for (i = Root; i < Chars && Name->Buffer[i] != OBJ_NAME_PATH_SEPARATOR; i++);
-        /* i is the end of the hive name; the marker straddles it */
-        if (i - Root >= _countof(L"_CLASSES") - 1 && i + _countof(L"\\VIRTUALSTORE") - 1 <= Chars)
+        Rest.Buffer = Name->Buffer + i;
+        Rest.Length = Rest.MaximumLength = (Chars - i) * sizeof(WCHAR);
+
+        if (RtlPrefixUnicodeString(&UserStore, &Rest, TRUE) &&
+            (Rest.Length == UserStore.Length || Rest.Buffer[UserStore.Length / sizeof(WCHAR)] == OBJ_NAME_PATH_SEPARATOR))
         {
-            i -= _countof(L"_CLASSES") - 1;
-            for (j = 0; j < MarkerChars && RtlUpcaseUnicodeChar(Name->Buffer[i + j]) == Marker[j]; j++);
-            Inside = (j == MarkerChars &&
-                      (i + j == Chars || Name->Buffer[i + j] == OBJ_NAME_PATH_SEPARATOR));
+            Inside = TRUE;
+        }
+        else if (i - Root >= ClassesHive.Length / sizeof(WCHAR) &&
+                 RtlPrefixUnicodeString(&ClassesStore, &Rest, TRUE) &&
+                 (Rest.Length == ClassesStore.Length ||
+                  Rest.Buffer[ClassesStore.Length / sizeof(WCHAR)] == OBJ_NAME_PATH_SEPARATOR))
+        {
+            Probe.Buffer = Name->Buffer + i - ClassesHive.Length / sizeof(WCHAR);
+            Probe.Length = Probe.MaximumLength = ClassesHive.Length;
+            Inside = RtlEqualUnicodeString(&Probe, &ClassesHive, TRUE);
         }
     }
     ExFreePoolWithTag(Name, TAG_CM);
@@ -322,7 +334,7 @@ CmpReferenceVirtualStoreKey(
 
     if (Create)
     {
-        /* The store root under \REGISTRY\USER\<sid>_Classes exists; create what follows */
+        /* The user's hive \REGISTRY\USER\<sid> is loaded; create what follows it */
         Start = (CmpUserRoot.Length / sizeof(WCHAR));
         for (i = Start; i <= StorePath->Length / sizeof(WCHAR); i++)
         {
@@ -341,7 +353,7 @@ CmpReferenceVirtualStoreKey(
                                                  &Object);
             if (!NT_SUCCESS(Status))
             {
-                /* The first component (<sid>_Classes) is the user's loaded class hive: never created here */
+                /* The first component is the user's loaded hive: never created here */
                 return Status;
             }
             if (i == StorePath->Length / sizeof(WCHAR))

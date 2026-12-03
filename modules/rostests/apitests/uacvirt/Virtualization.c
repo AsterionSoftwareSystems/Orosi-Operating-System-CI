@@ -408,30 +408,59 @@ static void RunFileRows(VUSER *U1, VUSER *U2)
         ok(P && !strstr(P + 5, "entry b.txt"), "F4: b.txt listed twice: %s\n", Out);
     }
 
-    /* F8: executable extensions are never virtualized */
+    /* F8: the 14 measured executable extensions are refused; other types, ps1 and jar included, are virtualized */
     {
-        static const WCHAR *Exts[] = { L"x.exe", L"x.dll", L"x.bat", L"x.cmd", L"x.sys" };
+        static const struct { PCWSTR Name; BOOL Virtualized; } Exts[] = {
+            { L"x.exe", FALSE }, { L"x.dll", FALSE }, { L"x.sys", FALSE }, { L"x.drv", FALSE }, { L"x.ocx", FALSE },
+            { L"x.cpl", FALSE }, { L"x.ax", FALSE }, { L"x.com", FALSE }, { L"x.scr", FALSE }, { L"x.bat", FALSE },
+            { L"x.cmd", FALSE }, { L"x.vbs", FALSE }, { L"x.js", FALSE }, { L"x.msi", FALSE },
+            { L"x.ps1", TRUE }, { L"x.jar", TRUE }, { L"x.ini", TRUE }, { L"x.log", TRUE }, { L"x.dat", TRUE },
+        };
         UINT i;
 
         for (i = 0; i < _countof(Exts); i++)
         {
             WCHAR Args[300], Real[MAX_PATH];
 
-            StringCchPrintfW(Args, _countof(Args), L"fw \"C:\\Program Files\\VirtT\\%ls\" x", Exts[i]);
+            StringCchPrintfW(Args, _countof(Args), L"fw \"C:\\Program Files\\VirtT\\%ls\" x", Exts[i].Name);
             Code = RunProbe(U1, L"uacvirt32.exe", Args, Out, sizeof(Out));
-            ok(Code != 0 && Has(Out, "win32=5"), "F8: %ls must be access denied: %s\n", Exts[i], Out);
-            StringCchPrintfW(Real, _countof(Real), L"%ls\\%ls", PROBE_REAL_DIR, Exts[i]);
+            if (Exts[i].Virtualized)
+                ok(Code == 0, "F8: %ls must be virtualized: %s\n", Exts[i].Name, Out);
+            else
+                ok(Code != 0 && Has(Out, "win32=5"), "F8: %ls must be access denied: %s\n", Exts[i].Name, Out);
+            StringCchPrintfW(Real, _countof(Real), L"%ls\\%ls", PROBE_REAL_DIR, Exts[i].Name);
             ok(!Exists(Real), "F8: real %ls must not exist\n", Real);
-            StringCchPrintfW(Args, _countof(Args), L"Program Files\\VirtT\\%ls", Exts[i]);
+            StringCchPrintfW(Args, _countof(Args), L"Program Files\\VirtT\\%ls", Exts[i].Name);
             StorePath(U1, Args, Store, _countof(Store));
-            ok(!Exists(Store), "F8: store %ls must not exist\n", Store);
+            ok(Exists(Store) == Exts[i].Virtualized, "F8: store %ls must %sexist\n", Store, Exts[i].Virtualized ? "" : "not ");
         }
     }
 
-    /* F9: system directories that are never redirected */
-    Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\Windows\\System32\\config\\vt.txt x", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "F9: write under System32\\config must be denied: %s\n", Out);
-    ok(!Exists(L"C:\\Windows\\System32\\config\\vt.txt"), "F9: the real file exists\n");
+    /* F9: a 32-bit write under System32 is mapped to SysWOW64 first and then virtualized below Windows\SysWOW64 */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\Windows\\System32\\VirtT.txt wow", Out, sizeof(Out));
+    ok(Code == 0, "F9: write under System32: %s\n", Out);
+    StorePath(U1, L"Windows\\SysWOW64\\VirtT.txt", Store, _countof(Store));
+    ok(Exists(Store), "F9: store file %ls missing\n", Store);
+    ok(!Exists(L"C:\\Windows\\System32\\VirtT.txt") && !Exists(L"C:\\Windows\\SysWOW64\\VirtT.txt"), "F9: a real file was created\n");
+
+    /* F12: the drive root is virtualized; ProgramData\Microsoft\Windows is excluded */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\VirtT.txt root", Out, sizeof(Out));
+    ok(Code == 0, "F12: write at the drive root: %s\n", Out);
+    StorePath(U1, L"VirtT.txt", Store, _countof(Store));
+    ok(Exists(Store) && !Exists(L"C:\\VirtT.txt"), "F12: drive root write must land in the store only\n");
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\ProgramData\\Microsoft\\Windows\\VirtT.txt pd", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "F12: ProgramData\\Microsoft\\Windows must be denied: %s\n", Out);
+    ok(!Exists(L"C:\\ProgramData\\Microsoft\\Windows\\VirtT.txt"), "F12: real file created under ProgramData\\Microsoft\\Windows\n");
+
+    /* F6: delete and rename of a never-shadowed real file are denied, not virtualized */
+    WriteReal(PROBE_REAL_DIR L"\\d.txt", "dreal");
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fd \"C:\\Program Files\\VirtT\\d.txt\"", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "F6: delete of a real file must be denied: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fmv \"C:\\Program Files\\VirtT\\d.txt\" \"C:\\Program Files\\VirtT\\d2.txt\"", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "F6: rename of a real file must be denied: %s\n", Out);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\d.txt", "dreal", "F6");
+    ok(!Exists(PROBE_REAL_DIR L"\\d2.txt"), "F6: the renamed file exists\n");
+    DeleteFileW(PROBE_REAL_DIR L"\\d.txt");
 
     /* F7: Windows directory is redirected like Program Files */
     CreateDirectoryW(L"C:\\Windows\\VirtT", NULL);
@@ -493,7 +522,7 @@ static void RegCheckRealKey(const char *Row)
 static BOOL StoreValue(const VUSER *U, PCWSTR Sub, PCWSTR Name, DWORD *Value)
 {
     /* a 32-bit program's store key sits below WOW6432Node; look there first, then at the plain path */
-    static const PCWSTR Bases[] = { PROBE_STORE_KEY_WOW, PROBE_STORE_KEY };
+    static const PCWSTR Bases[] = { PROBE_STORE_KEY_WOW };
     HKEY Key;
     WCHAR Path[256];
     DWORD Len;
@@ -564,12 +593,13 @@ static void RunRegistryRows(VUSER *U1, VUSER *U2)
     ok(Code == 0, "R4: subkey create: %s\n", Out);
     ok(RegOpenKeyExW(Key, L"sub", 0, KEY_READ, &Sub) != ERROR_SUCCESS, "R4: the real subkey exists\n");
 
-    /* R6: the default exclusions refuse and store nothing */
+    /* R6: the measured DONT_VIRTUALIZE subtrees refuse and store nothing */
     {
         static const WCHAR *Cases[] = {
             L"rw HKLM\\SOFTWARE\\Classes\\VirtT v 1",
-            L"rw HKLM\\SOFTWARE\\Microsoft\\Windows\\VirtT v 1",
-            L"rw \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\VirtT\" v 1",
+            L"rw HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\VirtT v 1",
+            L"rw HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Installer\\VirtT v 1",
+            L"rw \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\VirtT\" v 1",
         };
         UINT i;
 
@@ -577,6 +607,42 @@ static void RunRegistryRows(VUSER *U1, VUSER *U2)
         {
             Code = RunProbe(U1, L"uacvirt32.exe", Cases[i], Out, sizeof(Out));
             ok(Code != 0 && Has(Out, "win32=5"), "R6: %ls must be denied: %s\n", Cases[i], Out);
+        }
+    }
+
+    /* R13: below Microsoft (outside the excluded subtrees) the write is virtualized, and the store key is the
+     * WOW6432Node one */
+    {
+        HKEY Ms = NULL;
+        DWORD Ignored;
+
+        Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\Microsoft\\VirtTms v 1", Out, sizeof(Out));
+        ok(Code == 0, "R13: write below SOFTWARE\\Microsoft must be virtualized: %s\n", Out);
+        ok(RegOpenKeyExW(U1->Profile, L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\VirtTms", 0,
+                         KEY_READ, &Ms) == ERROR_SUCCESS, "R13: the store key below WOW6432Node is missing\n");
+        if (Ms)
+            RegCloseKey(Ms);
+        Ms = NULL;
+        Ignored = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VirtTms", 0, KEY_READ | KEY_WOW64_32KEY, &Ms);
+        ok(Ignored != ERROR_SUCCESS, "R13: the real key SOFTWARE\\Microsoft\\VirtTms exists\n");
+        if (Ignored == ERROR_SUCCESS)
+            RegCloseKey(Ms);
+    }
+
+    /* R5: delete of a never-shadowed real key is denied, not virtualized */
+    {
+        HKEY RealSub = NULL;
+
+        if (RegCreateKeyExW(Key, L"realsub", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &RealSub, NULL) == ERROR_SUCCESS)
+        {
+            RegCloseKey(RealSub);
+            RealSub = NULL;
+            Code = RunProbe(U1, L"uacvirt32.exe", L"rd HKLM\\SOFTWARE\\VirtT\\realsub", Out, sizeof(Out));
+            ok(Code != 0 && Has(Out, "win32=5"), "R5: delete of a real key must be denied: %s\n", Out);
+            ok(RegOpenKeyExW(Key, L"realsub", 0, KEY_READ, &RealSub) == ERROR_SUCCESS, "R5: the real key is gone\n");
+            if (RealSub)
+                RegCloseKey(RealSub);
+            RegDeleteKeyW(Key, L"realsub");
         }
     }
 
@@ -714,6 +780,50 @@ static void RunHardeningRows(VUSER *U1)
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
 }
 
+/* S1: EnableVirtualization is read live. A process created after the write to 0 is not eligible and its write is
+ * refused; after the write back to 1 the next process is virtualized again */
+static void RunPolicyRows(VUSER *U1)
+{
+    static const WCHAR Policy[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
+    HKEY H;
+    DWORD Old = 1, Len = sizeof(Old), Zero = 0, One = 1;
+    BOOL Had;
+    char Out[1024];
+    WCHAR Store[MAX_PATH];
+    int Code;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, Policy, 0, KEY_READ | KEY_WRITE | KEY_WOW64_64KEY, &H) != ERROR_SUCCESS)
+    {
+        skip("S1: cannot open the policy key\n");
+        return;
+    }
+    Had = RegQueryValueExW(H, L"EnableVirtualization", NULL, NULL, (LPBYTE)&Old, &Len) == ERROR_SUCCESS;
+    CreateDirectoryW(PROBE_REAL_DIR, NULL);
+    StorePath(U1, L"Program Files\\VirtT\\p.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+
+    RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&Zero, sizeof(Zero));
+    RunProbe(U1, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
+    ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
+       "S1: with EnableVirtualization=0 a new process must read Allowed/Enabled 0: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p.txt\" off", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "S1: the write must be refused while virtualization is off: %s\n", Out);
+    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p.txt"), "S1: a file appeared while virtualization is off\n");
+
+    RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&One, sizeof(One));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p.txt\" on", Out, sizeof(Out));
+    ok(Code == 0 && Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p.txt"),
+       "S1: the next process after setting 1 must be virtualized again: %s\n", Out);
+
+    if (Had)
+        RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&Old, sizeof(Old));
+    else
+        RegDeleteValueW(H, L"EnableVirtualization");
+    RegCloseKey(H);
+    DeleteFileW(Store);
+    RemoveDirectoryW(PROBE_REAL_DIR);
+}
+
 START_TEST(Virtualization)
 {
     VUSER U1, U2;
@@ -755,6 +865,7 @@ START_TEST(Virtualization)
         RunFileRows(&U1, &U2);
         RunRegistryRows(&U1, &U2);
         RunHardeningRows(&U1);
+        RunPolicyRows(&U1);
     }
     FreeUser(&U1);
     FreeUser(&U2);

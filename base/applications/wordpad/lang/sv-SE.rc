@@ -175,6 +175,7 @@ END
 STRINGTABLE
 BEGIN
     STRING_DEFAULT_FILENAME,     "Dokument"
+    STRING_APP_NAME,     "WordPad"
     STRING_PROMPT_SAVE_CHANGES,  "Spara ändringar i '%s'?"
     STRING_SEARCH_FINISHED,      "Sökningen i dokumentet har slutförts."
     STRING_LOAD_RICHED_FAILED,   "Misslyckades att ladda RichEdit-biblioteket."

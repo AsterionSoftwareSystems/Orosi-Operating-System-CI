@@ -175,6 +175,7 @@ END
 STRINGTABLE
 BEGIN
     STRING_DEFAULT_FILENAME,     "文書"
+    STRING_APP_NAME,     "WordPad"
     STRING_PROMPT_SAVE_CHANGES,  "'%s'への変更を保存しますか?"
     STRING_SEARCH_FINISHED,      "文書の検索を完了。"
     STRING_LOAD_RICHED_FAILED,   "RichEditライブラリの読み込みに失敗。"

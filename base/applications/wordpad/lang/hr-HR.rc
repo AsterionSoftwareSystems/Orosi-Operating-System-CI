@@ -172,6 +172,7 @@ END
 STRINGTABLE
 BEGIN
     STRING_DEFAULT_FILENAME,     "Dokument"
+    STRING_APP_NAME,     "WordPad"
     STRING_PROMPT_SAVE_CHANGES,  "Spremi promjene u '%s'?"
     STRING_SEARCH_FINISHED,      "Završeno pretraživanje dokumenta."
     STRING_LOAD_RICHED_FAILED,   "Neuspješno učitavanje RichEdit knjižnice."

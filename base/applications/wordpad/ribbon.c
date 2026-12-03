@@ -36,6 +36,36 @@
 #include <leewayui/print.h>
 
 #include "wordpad.h"
+#include "ribbon_strings.h"
+
+/* Label text comes from the resource string tables (en-US, es-ES, ...); the literal is the fallback */
+static const WCHAR *ribbon_tr(const WCHAR *en)
+{
+    static WCHAR *cache[ARRAY_SIZE(g_ribbonStrings)];
+    size_t i;
+
+    if (!en)
+        return en;
+    for (i = 0; i < ARRAY_SIZE(g_ribbonStrings); i++)
+    {
+        WCHAR buf[256];
+
+        if (wcscmp(g_ribbonStrings[i].en, en) != 0)
+            continue;
+        if (cache[i])
+            return cache[i];
+        if (LoadStringW(GetModuleHandleW(NULL), g_ribbonStrings[i].id, buf, ARRAY_SIZE(buf)) > 0)
+        {
+            cache[i] = _wcsdup(buf);
+            if (cache[i])
+                return cache[i];
+        }
+        break;
+    }
+    return en;
+}
+
+#define TR(s) ribbon_tr(s)
 
 static ILeewayRibbon *g_ribbon;
 static HWND g_mainWnd;
@@ -60,6 +90,7 @@ static LeewayUICommand ribbon_commands[] = {
     { ID_FILE_SAVE,      L"Save",             L"Save the document",                     L"S",  LWUI_AUR_COMMON_SAVE, TRUE,  FALSE, TRUE },
     { ID_FILE_SAVEAS,    L"Save as",          L"Save the document with a new name or type", L"A", LWUI_AUR_COMMON_SAVEAS, TRUE, FALSE, TRUE },
     { ID_PRINT,          L"Print",            L"Print the document",                    L"P",  LWUI_AUR_COMMON_PRINT, TRUE,  FALSE, TRUE },
+    { ID_PREVIEW,        L"Print preview",    L"Preview the document before printing",  L"V",  LWUI_ICON_NONE, TRUE,  FALSE, TRUE },
     { ID_PRINTSETUP,     L"Page setup",       L"Change page layout settings",           L"G",  LWUI_AUR_COMMON_PAGESETUP, TRUE,  FALSE, TRUE },
     { ID_VIEWPROPERTIES, L"Properties",       L"Document display properties",           L"I",  LWUI_AUR_COMMON_PROPERTIES, TRUE,  FALSE, TRUE },
     { ID_SEND_MAIL,      L"Send in e-mail",   L"Send a copy in an e-mail (not available yet)", L"D", LWUI_AUR_COMMON_EMAIL, FALSE, FALSE, TRUE },
@@ -158,6 +189,7 @@ static LeewayUICommand ribbon_commands[] = {
     { 1814, L"Aqua",      NULL, L"E", LWUI_ICON_NONE, TRUE, FALSE, TRUE },
     { 1815, L"White",     NULL, L"F", LWUI_ICON_NONE, TRUE, FALSE, TRUE },
     { 1816, L"Automatic", NULL, L"M", LWUI_ICON_NONE, TRUE, FALSE, TRUE },
+    { LWUI_APPMENU,      L"File",             NULL,                                     NULL,  LWUI_ICON_NONE, TRUE,  FALSE, TRUE },
 };
 
 /* matches wordpad.c textcolors[] */
@@ -173,7 +205,7 @@ static const COLORREF ribbon_textcolors[] =
 
 static const UINT ribbon_appmenu[] = {
     ID_FILE_NEW, ID_FILE_OPEN, ID_FILE_SAVE, ID_FILE_SAVEAS,
-    ID_PRINT, ID_PRINTSETUP, ID_VIEWPROPERTIES, ID_SEND_MAIL,
+    ID_PRINT, ID_PREVIEW, ID_PRINTSETUP, ID_VIEWPROPERTIES, ID_SEND_MAIL,
     ID_ABOUT, ID_FILE_EXIT
 };
 
@@ -256,7 +288,7 @@ static const LeewayUIPlacement ribbon_pv_page_controls[] = {
     { ID_CLOSE_PREVIEW,     LWUI_CONTROL_BUTTON_LARGE, NULL, 0 },
 };
 
-static const LeewayUIGroup ribbon_home_groups[] = {
+static LeewayUIGroup ribbon_home_groups[] = {
     { L"Clipboard", NULL, 0, 0, ARRAY_SIZE(ribbon_clipboard_controls), ribbon_clipboard_controls, 0 },
     { L"Font", L"FO", 0, ID_FONTSETTINGS, ARRAY_SIZE(ribbon_font_controls), ribbon_font_controls, 2 },
     { L"Paragraph", L"GR", 0, ID_PARAFORMAT, ARRAY_SIZE(ribbon_paragraph_controls), ribbon_paragraph_controls, 2 },
@@ -264,19 +296,19 @@ static const LeewayUIGroup ribbon_home_groups[] = {
     { L"Editing", L"ED", 0, 0, ARRAY_SIZE(ribbon_editing_controls), ribbon_editing_controls, 0 },
 };
 
-static const LeewayUIGroup ribbon_view_groups[] = {
+static LeewayUIGroup ribbon_view_groups[] = {
     { L"Zoom", L"ZM", 0, 0, ARRAY_SIZE(ribbon_zoom_controls), ribbon_zoom_controls, 0 },
     { L"Show or hide", L"HW", 0, 0, ARRAY_SIZE(ribbon_show_controls), ribbon_show_controls, 0 },
     { L"Settings", L"TS", 0, 0, ARRAY_SIZE(ribbon_settings_controls), ribbon_settings_controls, 0 },
 };
 
-static const LeewayUIGroup ribbon_preview_groups[] = {
+static LeewayUIGroup ribbon_preview_groups[] = {
     { L"Print", NULL, 0, 0, ARRAY_SIZE(ribbon_pv_print_controls), ribbon_pv_print_controls, 0 },
     { L"Zoom", L"ZM", 0, 0, ARRAY_SIZE(ribbon_pv_zoom_controls), ribbon_pv_zoom_controls, 0 },
     { L"Preview", NULL, 0, 0, ARRAY_SIZE(ribbon_pv_page_controls), ribbon_pv_page_controls, 0 },
 };
 
-static const LeewayUITab ribbon_tabs[] = {
+static LeewayUITab ribbon_tabs[] = {
     { TAB_HOME,         L"Home",          L"H", NULL,            ARRAY_SIZE(ribbon_home_groups),     ribbon_home_groups },
     { TAB_VIEW,         L"View",          L"V", NULL,            ARRAY_SIZE(ribbon_view_groups),     ribbon_view_groups },
     { TAB_PRINTPREVIEW, L"Print preview", L"P", L"PrintPreview", ARRAY_SIZE(ribbon_preview_groups),  ribbon_preview_groups },
@@ -294,10 +326,10 @@ static const LeewayUILayout ribbon_layout = {
 
 static void ribbon_set_colour_collection(UINT32 command)
 {
-    static const WCHAR *colour_labels[17] = {
-        L"Black", L"Maroon", L"Green", L"Olive", L"Navy", L"Purple", L"Teal", L"Gray",
-        L"Silver", L"Red", L"Lime", L"Yellow", L"Blue", L"Fuchsia", L"Aqua", L"White",
-        L"Automatic"
+    const WCHAR *colour_labels[17] = {
+        TR(L"Black"), TR(L"Maroon"), TR(L"Green"), TR(L"Olive"), TR(L"Navy"), TR(L"Purple"), TR(L"Teal"), TR(L"Gray"),
+        TR(L"Silver"), TR(L"Red"), TR(L"Lime"), TR(L"Yellow"), TR(L"Blue"), TR(L"Fuchsia"), TR(L"Aqua"), TR(L"White"),
+        TR(L"Automatic")
     };
     LeewayUICollectionItem items[17];
     UINT i;
@@ -314,44 +346,44 @@ static void ribbon_set_colour_collection(UINT32 command)
 
 static void ribbon_set_static_collections(void)
 {
-    static const LeewayUICollectionItem saveas[] = {
-        { ID_SAVEAS_RICHTEXT, L"Rich Text" },
-        { ID_SAVEAS_TEXT,     L"Plain text" },
-        { ID_SAVEAS_OTHER,    L"Other formats" },
+    LeewayUICollectionItem saveas[] = {
+        { ID_SAVEAS_RICHTEXT, TR(L"Rich Text") },
+        { ID_SAVEAS_TEXT,     TR(L"Plain text") },
+        { ID_SAVEAS_OTHER,    TR(L"Other formats") },
     };
-    static const LeewayUICollectionItem print[] = {
-        { ID_PRINT,       L"Print" },
-        { ID_PRINT_QUICK, L"Quick print" },
-        { ID_PREVIEW,     L"Print preview" },
+    LeewayUICollectionItem print[] = {
+        { ID_PRINT,       TR(L"Print") },
+        { ID_PRINT_QUICK, TR(L"Quick print") },
+        { ID_PREVIEW,     TR(L"Print preview") },
     };
-    static const LeewayUICollectionItem paste[] = {
-        { ID_EDIT_PASTE,        L"Paste" },
-        { ID_EDIT_PASTESPECIAL, L"Paste special..." },
+    LeewayUICollectionItem paste[] = {
+        { ID_EDIT_PASTE,        TR(L"Paste") },
+        { ID_EDIT_PASTESPECIAL, TR(L"Paste special...") },
     };
-    static const LeewayUICollectionItem list[] = {
-        { ID_BULLET,       L"Bullets" },
-        { ID_BULLET + 1,   L"Numbering" },
-        { ID_BULLET + 2,   L"Lower-case letters" },
-        { ID_BULLET + 3,   L"Upper-case letters" },
-        { ID_BULLET + 4,   L"Lower-case roman" },
-        { ID_BULLET + 5,   L"Upper-case roman" },
+    LeewayUICollectionItem list[] = {
+        { ID_BULLET,       TR(L"Bullets") },
+        { ID_BULLET + 1,   TR(L"Numbering") },
+        { ID_BULLET + 2,   TR(L"Lower-case letters") },
+        { ID_BULLET + 3,   TR(L"Upper-case letters") },
+        { ID_BULLET + 4,   TR(L"Lower-case roman") },
+        { ID_BULLET + 5,   TR(L"Upper-case roman") },
     };
-    static const LeewayUICollectionItem spacing[] = {
+    LeewayUICollectionItem spacing[] = {
         { ID_LINESPACING_100, L"1.0" },
         { ID_LINESPACING_115, L"1.15" },
         { ID_LINESPACING_150, L"1.5" },
         { ID_LINESPACING_200, L"2.0" },
     };
-    static const LeewayUICollectionItem wrap[] = {
-        { ID_WORDWRAP_OPT_NONE,   L"No wrap" },
-        { ID_WORDWRAP_OPT_WINDOW, L"Wrap to window" },
-        { ID_WORDWRAP_OPT_MARGIN, L"Wrap to ruler" },
+    LeewayUICollectionItem wrap[] = {
+        { ID_WORDWRAP_OPT_NONE,   TR(L"No wrap") },
+        { ID_WORDWRAP_OPT_WINDOW, TR(L"Wrap to window") },
+        { ID_WORDWRAP_OPT_MARGIN, TR(L"Wrap to ruler") },
     };
-    static const LeewayUICollectionItem units[] = {
-        { ID_UNITS_INCHES,      L"Inches" },
-        { ID_UNITS_CENTIMETERS, L"Centimeters" },
-        { ID_UNITS_POINTS,      L"Points" },
-        { ID_UNITS_PICAS,       L"Picas" },
+    LeewayUICollectionItem units[] = {
+        { ID_UNITS_INCHES,      TR(L"Inches") },
+        { ID_UNITS_CENTIMETERS, TR(L"Centimeters") },
+        { ID_UNITS_POINTS,      TR(L"Points") },
+        { ID_UNITS_PICAS,       TR(L"Picas") },
     };
 
     LeewayRibbonSetCollection(g_ribbon, ID_FILE_SAVEAS, saveas, ARRAY_SIZE(saveas), 0);
@@ -461,6 +493,24 @@ static void ribbon_build_size_combo(void)
 
 /* ---- state helpers ---- */
 
+static void ribbon_localize(void)
+{
+    LeewayUIGroup *groups[] = { ribbon_home_groups, ribbon_view_groups, ribbon_preview_groups };
+    UINT counts[] = { ARRAY_SIZE(ribbon_home_groups), ARRAY_SIZE(ribbon_view_groups), ARRAY_SIZE(ribbon_preview_groups) };
+    UINT i, j;
+
+    for (i = 0; i < ARRAY_SIZE(ribbon_commands); i++)
+    {
+        ribbon_commands[i].label = TR(ribbon_commands[i].label);
+        ribbon_commands[i].tooltip = TR(ribbon_commands[i].tooltip);
+    }
+    for (i = 0; i < ARRAY_SIZE(groups); i++)
+        for (j = 0; j < counts[i]; j++)
+            groups[i][j].label = TR(groups[i][j].label);
+    for (i = 0; i < ARRAY_SIZE(ribbon_tabs); i++)
+        ribbon_tabs[i].label = TR(ribbon_tabs[i].label);
+}
+
 static HWND ribbon_editor(void)
 {
     return GetDlgItem(g_mainWnd, IDC_EDITOR);
@@ -480,6 +530,9 @@ static HRESULT CALLBACK ribbon_query_state(UINT32 id, LeewayUICommandState *stat
     BOOL preview = preview_isactive();
     CHARFORMAT2W fmt;
     PARAFORMAT2 pf;
+
+    if (id == LWUI_APPMENU)
+        return E_NOTIMPL;
 
     if (preview)
     {
@@ -750,6 +803,8 @@ BOOL ribbon_create(HWND hMainWnd)
     HACCEL hAccel;
     g_mainWnd = hMainWnd;
     g_cfRichText = RegisterClipboardFormatW(L"Rich Text Format");
+
+    ribbon_localize();
 
     if (FAILED(LeewayRibbonCreate(hMainWnd, ribbon_commands, ARRAY_SIZE(ribbon_commands),
                                   ribbon_execute, ribbon_query_state, NULL, &g_ribbon)))

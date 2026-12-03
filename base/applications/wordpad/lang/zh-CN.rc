@@ -179,6 +179,7 @@ END
 STRINGTABLE
 BEGIN
     STRING_DEFAULT_FILENAME,     "文档"
+    STRING_APP_NAME,     "WordPad"
     STRING_PROMPT_SAVE_CHANGES,  "要保存“%s”吗？"
     STRING_SEARCH_FINISHED,      "文件查找结束。"
     STRING_LOAD_RICHED_FAILED,   "RichEdit 加载失败。"

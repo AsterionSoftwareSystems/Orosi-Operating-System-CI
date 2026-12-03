@@ -176,6 +176,7 @@ END
 STRINGTABLE
 BEGIN
     STRING_DEFAULT_FILENAME,     "Dokumentum"
+    STRING_APP_NAME,     "WordPad"
     STRING_PROMPT_SAVE_CHANGES,  "Menti '%s' változtatásait?"
     STRING_SEARCH_FINISHED,      "Befejeződött a keresés a dokumentumban."
     STRING_LOAD_RICHED_FAILED,   "Nem sikerült betölteni a RichEdit függvénykönyvtárat."

@@ -34,6 +34,7 @@ typedef struct _LUAFV_DIRENUM_CONTEXT
     UNICODE_STRING Pattern;     /* caller search pattern, applied to the store side */
     PVOID Pending;              /* a store entry too big for the last buffer, held over */
     ULONG PendingLen;           /* its length */
+    FILE_INFORMATION_CLASS PendingClass;  /* the class the held entry is formatted in */
     BOOLEAN Decided;            /* scope/eligibility evaluated for this handle */
     BOOLEAN NoMerge;            /* this handle never merges (ineligible/out of scope) */
     BOOLEAN StorePhase;         /* the real enumeration is exhausted */

@@ -2195,6 +2195,7 @@ LsaApLogonUserEx2(IN PLSA_CLIENT_REQUEST ClientRequest,
         LogonUserName = &LogonInfo->UserName;
         LogonDomain = &LogonInfo->LogonDomainName;
         LogonPwdData.IsNetwork = FALSE;
+        LogonPwdData.SecurityLogonType = LogonType;
         LogonPwdData.PlainPwd = &LogonInfo->Password;
         LogonPwdData.ComputerName = &ComputerName;
 

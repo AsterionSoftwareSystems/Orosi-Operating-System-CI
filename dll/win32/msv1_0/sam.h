@@ -29,6 +29,10 @@ typedef struct _LSA_SAM_PWD_DATA
     LSA_SAM_NETLOGON_TYPE LogonType;
     LANMAN_SESSION_KEY LanmanSessionKey;
     USER_SESSION_KEY UserSessionKey;
+
+    /* Input: the SECURITY_LOGON_TYPE of the request (Interactive/Unlock/Network/...),
+       so the safe-mode RID 500 recovery can admit only a console logon */
+    SECURITY_LOGON_TYPE SecurityLogonType;
 } LSA_SAM_PWD_DATA, *PLSA_SAM_PWD_DATA;
 
 /**

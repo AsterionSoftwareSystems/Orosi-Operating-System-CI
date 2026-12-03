@@ -3540,6 +3540,41 @@ BasepIsInstallerDetectionEnabled(void)
 }
 
 /*
+ * The one manifest run-level parse behind both the elevation and the
+ * virtualization decision, so the two cannot disagree. CreateActCtxW reads the
+ * embedded manifest first and falls back to an external <image>.manifest (the
+ * Win11 precedence, see rtl actctx). No manifest anywhere - or a broken one,
+ * which fails the activation context the same way - leaves *Queried FALSE and
+ * the image counts as unmanifested.
+ */
+static
+VOID
+BasepQueryImageRunLevel(
+    _In_ LPCWSTR ImagePath,
+    _Out_ PACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION RunLevel,
+    _Out_ PBOOL Queried)
+{
+    ACTCTXW ActCtx;
+    HANDLE ActCtxHandle;
+
+    *Queried = FALSE;
+    RtlZeroMemory(RunLevel, sizeof(*RunLevel));
+
+    RtlZeroMemory(&ActCtx, sizeof(ActCtx));
+    ActCtx.cbSize = sizeof(ActCtx);
+    ActCtx.dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID;
+    ActCtx.lpSource = ImagePath;
+    ActCtx.lpResourceName = MAKEINTRESOURCEW(1);
+    ActCtxHandle = CreateActCtxW(&ActCtx);
+    if (ActCtxHandle == INVALID_HANDLE_VALUE)
+        return;
+
+    *Queried = QueryActCtxW(0, ActCtxHandle, NULL, RunlevelInformationInActivationContext,
+                            RunLevel, sizeof(*RunLevel), NULL) != 0;
+    ReleaseActCtx(ActCtxHandle);
+}
+
+/*
  * UAC virtualization: an eligible logon (TokenVirtualizationAllowed) has it switched on
  * for a 32-bit x86 image that names no requestedExecutionLevel, and off for any other
  * image, so a virtualized parent does not pass the switch to a 64-bit or manifested child.
@@ -3552,9 +3587,9 @@ BasepSetProcessVirtualization(
     _In_ USHORT ImageMachine)
 {
     ACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION RunLevel;
-    ACTCTXW ActCtx;
-    HANDLE ActCtxHandle, TokenHandle;
+    HANDLE TokenHandle;
     ULONG Allowed = 0, Enabled, Length;
+    BOOL Queried;
     DWORD LastError = GetLastError();
     NTSTATUS Status;
 
@@ -3565,26 +3600,15 @@ BasepSetProcessVirtualization(
     Status = NtQueryInformationToken(TokenHandle, TokenVirtualizationAllowed, &Allowed, sizeof(Allowed), &Length);
     if (NT_SUCCESS(Status) && Allowed)
     {
+        /* Runs after the command-line scan, so lpApplicationName is the resolved image
+         * even when the CreateProcess caller passed only a command line; the NULL check
+         * is defensive. */
         Enabled = (ImageMachine == IMAGE_FILE_MACHINE_I386 && lpApplicationName != NULL);
         if (Enabled)
         {
-            RtlZeroMemory(&ActCtx, sizeof(ActCtx));
-            ActCtx.cbSize = sizeof(ActCtx);
-            ActCtx.dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID;
-            ActCtx.lpSource = lpApplicationName;
-            ActCtx.lpResourceName = MAKEINTRESOURCEW(1);
-            ActCtxHandle = CreateActCtxW(&ActCtx);
-            if (ActCtxHandle != INVALID_HANDLE_VALUE)
-            {
-                RtlZeroMemory(&RunLevel, sizeof(RunLevel));
-                if (QueryActCtxW(0, ActCtxHandle, NULL, RunlevelInformationInActivationContext,
-                                 &RunLevel, sizeof(RunLevel), NULL) &&
-                    RunLevel.RunLevel != ACTCTX_RUN_LEVEL_UNSPECIFIED)
-                {
-                    Enabled = FALSE;
-                }
-                ReleaseActCtx(ActCtxHandle);
-            }
+            BasepQueryImageRunLevel(lpApplicationName, &RunLevel, &Queried);
+            if (Queried && RunLevel.RunLevel != ACTCTX_RUN_LEVEL_UNSPECIFIED)
+                Enabled = FALSE;
         }
         NtSetInformationToken(TokenHandle, TokenVirtualizationEnabled, &Enabled, sizeof(Enabled));
     }
@@ -3603,8 +3627,6 @@ BasepImageRequiresElevation(
     _In_ USHORT ImageMachine)
 {
     ACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION RunLevel;
-    ACTCTXW ActCtx;
-    HANDLE ActCtxHandle;
     DWORD LastError;
     BOOL Queried, UiAccess = FALSE;
 
@@ -3620,61 +3642,44 @@ BasepImageRequiresElevation(
 
     LastError = GetLastError();
 
-    RtlZeroMemory(&ActCtx, sizeof(ActCtx));
-    ActCtx.cbSize = sizeof(ActCtx);
-    ActCtx.dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID;
-    ActCtx.lpSource = lpApplicationName;
-    ActCtx.lpResourceName = MAKEINTRESOURCEW(1);
-    ActCtxHandle = CreateActCtxW(&ActCtx);
-    if (ActCtxHandle != INVALID_HANDLE_VALUE)
+    BasepQueryImageRunLevel(lpApplicationName, &RunLevel, &Queried);
+
+    if (Queried && RunLevel.RunLevel == ACTCTX_RUN_LEVEL_AS_INVOKER)
     {
-        RtlZeroMemory(&RunLevel, sizeof(RunLevel));
-        Queried = QueryActCtxW(0,
-                               ActCtxHandle,
-                               NULL,
-                               RunlevelInformationInActivationContext,
-                               &RunLevel,
-                               sizeof(RunLevel),
-                               NULL);
-
-        if (Queried && RunLevel.RunLevel == ACTCTX_RUN_LEVEL_AS_INVOKER)
-        {
-            /* The uiAccess attribute rides the run-level information, not the
-               applicationSettings entities QueryActCtxSettingsW reads */
-            UiAccess = (RunLevel.UiAccess != 0);
-        }
-        ReleaseActCtx(ActCtxHandle);
-
-        /* requireAdministrator always asks; highestAvailable only when the caller is the
-           filtered half of a pair, since a standard user or a full token has nothing higher. */
-        if (Queried &&
-            (RunLevel.RunLevel == ACTCTX_RUN_LEVEL_REQUIRE_ADMIN ||
-             (RunLevel.RunLevel == ACTCTX_RUN_LEVEL_HIGHEST_AVAILABLE && BasepIsTokenLimited(hUserToken))))
-        {
-            SetLastError(LastError);
-            return !BasepEnvironmentHasRunAsInvoker(lpEnvironment, dwCreationFlags);
-        }
-
-        /* A uiAccess image is started by the AppInfo broker, which validates it and launches
-           it without a prompt, withholding only the grant when validation fails (Win11 measured).
-           Route every caller that is not already elevated - a split admin's limited token and a
-           standard user alike - so the broker can grant; an elevated or full admin token starts
-           the image itself. A caller the broker already granted starts it directly, or the
-           broker's own launch would loop back here. */
-        if (UiAccess && !BasepIsTokenElevated(hUserToken) && !BasepTokenHasUiAccess(hUserToken))
-        {
-            SetLastError(LastError);
-            return !BasepEnvironmentHasRunAsInvoker(lpEnvironment, dwCreationFlags);
-        }
-
-        if (Queried && RunLevel.RunLevel != ACTCTX_RUN_LEVEL_UNSPECIFIED)
-        {
-            SetLastError(LastError);
-            return FALSE;
-        }
-
-        /* A manifest without requestedExecutionLevel counts as unmanifested. */
+        /* The uiAccess attribute rides the run-level information, not the
+           applicationSettings entities QueryActCtxSettingsW reads */
+        UiAccess = (RunLevel.UiAccess != 0);
     }
+
+    /* requireAdministrator always asks; highestAvailable only when the caller is the
+       filtered half of a pair, since a standard user or a full token has nothing higher. */
+    if (Queried &&
+        (RunLevel.RunLevel == ACTCTX_RUN_LEVEL_REQUIRE_ADMIN ||
+         (RunLevel.RunLevel == ACTCTX_RUN_LEVEL_HIGHEST_AVAILABLE && BasepIsTokenLimited(hUserToken))))
+    {
+        SetLastError(LastError);
+        return !BasepEnvironmentHasRunAsInvoker(lpEnvironment, dwCreationFlags);
+    }
+
+    /* A uiAccess image is started by the AppInfo broker, which validates it and launches
+       it without a prompt, withholding only the grant when validation fails (Win11 measured).
+       Route every caller that is not already elevated - a split admin's limited token and a
+       standard user alike - so the broker can grant; an elevated or full admin token starts
+       the image itself. A caller the broker already granted starts it directly, or the
+       broker's own launch would loop back here. */
+    if (UiAccess && !BasepIsTokenElevated(hUserToken) && !BasepTokenHasUiAccess(hUserToken))
+    {
+        SetLastError(LastError);
+        return !BasepEnvironmentHasRunAsInvoker(lpEnvironment, dwCreationFlags);
+    }
+
+    if (Queried && RunLevel.RunLevel != ACTCTX_RUN_LEVEL_UNSPECIFIED)
+    {
+        SetLastError(LastError);
+        return FALSE;
+    }
+
+    /* A manifest without requestedExecutionLevel counts as unmanifested. */
 
     SetLastError(LastError);
 

@@ -2288,6 +2288,25 @@ LsapSetLimitedDefaultDacl(
     return Status;
 }
 
+/* Record the caller's logon session as the token origin, so a caller in that session may
+   impersonate the token without SeImpersonatePrivilege (Windows LsaLogonUser does the same). */
+static
+VOID
+LsapSetTokenOrigin(
+    _In_ HANDLE TokenHandle,
+    _In_ PLUID OriginLogonId)
+{
+    TOKEN_ORIGIN Origin;
+    NTSTATUS Status;
+
+    if (OriginLogonId->LowPart == 0 && OriginLogonId->HighPart == 0)
+        return;
+    Origin.OriginatingLogonSession = *OriginLogonId;
+    Status = NtSetInformationToken(TokenHandle, TokenOrigin, &Origin, sizeof(Origin));
+    if (!NT_SUCCESS(Status))
+        ERR("Setting the token origin failed (Status 0x%08lx)\n", Status);
+}
+
 /* Builds the UAC pair of a logon: the filtered token takes the full one's place in
  * the logon session, the elevated token gets a logon session of its own and is
  * reachable only through the link. LSA keeps no handle on it afterwards. */
@@ -2297,7 +2316,8 @@ LsapCreateLinkedTokens(
     _Inout_ PHANDLE TokenHandle,
     _Out_ PLUID ElevatedLogonId,
     _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1,
-    _In_ PTOKEN_SOURCE TokenSource)
+    _In_ PTOKEN_SOURCE TokenSource,
+    _In_ PLUID OriginLogonId)
 {
     TOKEN_PRIVILEGES NoPrivileges = {0};
     OBJECT_ATTRIBUTES ObjectAttributes;
@@ -2368,6 +2388,8 @@ LsapCreateLinkedTokens(
         ERR("NtCreateToken(elevated) failed (Status 0x%08lx)\n", Status);
         goto done;
     }
+
+    LsapSetTokenOrigin(ElevatedToken, OriginLogonId);
 
     /* a pair exists only for a logon judged elevated: the full half reports it */
     Status = LsapMarkElevatedLogon(ElevatedToken);
@@ -2511,6 +2533,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     ULONG PackageId;
     SECURITY_LOGON_TYPE LogonType;
     LUID ElevatedLogonId = {0, 0};
+    LUID OriginLogonId = {0, 0};
     BOOLEAN SplitLogon = FALSE, Elevated = FALSE;
     NTSTATUS Status;
 
@@ -2823,6 +2846,22 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         goto done;
     }
 
+    /* The origin is the caller's logon session; the filtered half inherits it */
+    {
+        HANDLE ClientToken;
+        TOKEN_STATISTICS ClientStats;
+        ULONG StatsLength;
+
+        if (NT_SUCCESS(NtOpenProcessToken(LogonContext->ClientProcessHandle, TOKEN_QUERY, &ClientToken)))
+        {
+            if (NT_SUCCESS(NtQueryInformationToken(ClientToken, TokenStatistics, &ClientStats,
+                                                   sizeof(ClientStats), &StatsLength)))
+                OriginLogonId = ClientStats.AuthenticationId;
+            NtClose(ClientToken);
+        }
+        LsapSetTokenOrigin(TokenHandle, &OriginLogonId);
+    }
+
     /* An administrator-class group elevates the logon whatever the policy says. A privilege
        alone elevates a logon that is split for it and a service logon (Windows answers 1 for
        a service account holding only SeImpersonate, at both policies), not an unsplit
@@ -2868,7 +2907,8 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         Status = LsapCreateLinkedTokens(&TokenHandle,
                                         &ElevatedLogonId,
                                         TokenInfo1,
-                                        &RequestMsg->LogonUser.Request.SourceContext);
+                                        &RequestMsg->LogonUser.Request.SourceContext,
+                                        &OriginLogonId);
         if (!NT_SUCCESS(Status))
         {
             ERR("LsapCreateLinkedTokens failed (Status 0x%08lx)\n", Status);

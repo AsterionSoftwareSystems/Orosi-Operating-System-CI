@@ -499,6 +499,7 @@ typedef struct _START_MENU_HOST
     VOID (*RefreshSettings)(VOID);          /* optional: the Start menu settings changed */
     BOOL (*TranslateMenuMessage)(IN OUT MSG *pMsg, OUT LRESULT *plRet); /* optional: tray message pre-pass */
     BOOL (*IsMenuMessage)(IN MSG *pMsg);    /* optional: the message belongs to the menu */
+    VOID (*PinsChanged)(VOID);              /* optional: the Start pinned list changed */
 } START_MENU_HOST;
 
 /* The classic band (StartMenuStyle 7) as a host */

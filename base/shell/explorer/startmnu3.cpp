@@ -40,11 +40,35 @@ enum
     SM3_SLIDE = 9,
     SM3_ANIM_MS = 150,
     SM3_TIMER_ANIM = 1,
-    SM3_IDC_SEARCH = 1000
+    SM3_IDC_SEARCH = 1000,
+
+    /* Pinned grid: 6 x 3 cells per page, icon above a two-line label */
+    SM3_GRID_X = 32,
+    SM3_GRID_Y = 141,           /* the icon row of the reference starts 12 px lower */
+    SM3_GRID_COLS = 6,
+    SM3_GRID_ROWS = 3,
+    SM3_CELL_W = 96,
+    SM3_CELL_H = 92,            /* estimate: the reference profile had one row */
+    SM3_CELL_RADIUS = 4,
+    SM3_CELL_ICON = 32,
+    SM3_CELL_ICON_Y = 12,
+    SM3_CELL_LABEL_Y = 52,
+    SM3_CELL_LABEL_H = 30,
+    SM3_DOTS_X = 618,           /* page dots, centred on the grid height */
+    SM3_DOT_D = 4,
+    SM3_DOT_GAP = 10
 };
 
 enum SM3ANIMPHASE { SM3A_NONE, SM3A_OPEN, SM3A_CLOSE };
-enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_POWER, SM3H_USER };
+enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_POWER, SM3H_USER, SM3H_PIN0 = 100 /* + visible pin index */ };
+
+/* One pinned program: its shortcut in the Start pinned list and what the cell shows */
+struct SM3PIN
+{
+    WCHAR szShortcut[MAX_PATH];
+    WCHAR szName[MAX_PATH];
+    HICON hIcon;
+};
 
 struct SM3PALETTE
 {
@@ -180,14 +204,19 @@ public:
     UINT m_uPosition;
     WCHAR m_szUser[128];
 
+    CAtlArray<SM3PIN> m_Pins;   /* the Start pinned list, in list order */
+    int m_iPage;
+    RECT m_rcGrid;
+
     CStartMenu3Wnd() :
         m_Tray(NULL), m_hwndTray(NULL), m_hwndEdit(NULL),
         m_hFontText(NULL), m_hFontHeader(NULL), m_hFontSmall(NULL),
         m_iDpi(96), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
         m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
-        m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM)
+        m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM), m_iPage(0)
     {
+        ZeroMemory(&m_rcGrid, sizeof(m_rcGrid));
         ZeroMemory(&m_size, sizeof(m_size));
         ZeroMemory(&m_ptFinal, sizeof(m_ptFinal));
         ZeroMemory(&m_rcSearch, sizeof(m_rcSearch));
@@ -293,6 +322,8 @@ public:
                 Sc(SM3_AVATAR_X + SM3_AVATAR_D), Sc(SM3_AVATAR_Y + SM3_AVATAR_D));
         SetRect(&m_rcName, Sc(SM3_NAME_X), Sc(SM3_AVATAR_Y),
                 Sc(SM3_POWER_X - SM3_HOT_PAD), Sc(SM3_AVATAR_Y + SM3_AVATAR_D));
+        SetRect(&m_rcGrid, Sc(SM3_GRID_X), Sc(SM3_GRID_Y),
+                Sc(SM3_GRID_X + SM3_GRID_COLS * SM3_CELL_W), Sc(SM3_GRID_Y + SM3_GRID_ROWS * SM3_CELL_H));
 
         if (m_hwndEdit)
         {
@@ -409,8 +440,206 @@ public:
         m_iPressed = SM3H_NONE;
     }
 
+    /* ---- Pinned grid ------------------------------------------------------------ */
+
+    int PerPage() const { return SM3_GRID_COLS * SM3_GRID_ROWS; }
+
+    int PageCount() const
+    {
+        return (int)((m_Pins.GetCount() + PerPage() - 1) / PerPage());
+    }
+
+    int VisibleCount() const
+    {
+        int cLeft = (int)m_Pins.GetCount() - m_iPage * PerPage();
+        return cLeft < 0 ? 0 : (cLeft > PerPage() ? PerPage() : cLeft);
+    }
+
+    RECT CellRect(int iVisible) const
+    {
+        RECT rc;
+        int col = iVisible % SM3_GRID_COLS, row = iVisible / SM3_GRID_COLS;
+        rc.left = Sc(SM3_GRID_X + col * SM3_CELL_W);
+        rc.top = Sc(SM3_GRID_Y + row * SM3_CELL_H);
+        rc.right = Sc(SM3_GRID_X + (col + 1) * SM3_CELL_W);
+        rc.bottom = Sc(SM3_GRID_Y + (row + 1) * SM3_CELL_H);
+        return rc;
+    }
+
+    static BOOL CALLBACK AddPinCallback(PCWSTR pszShortcut, PCWSTR pszTarget, PCWSTR pszAppId,
+                                        const FILETIME *pCreationTime, LPARAM lParam)
+    {
+        CAtlArray<SM3PIN> *pPins = (CAtlArray<SM3PIN> *)lParam;
+        SM3PIN Pin;
+        SHFILEINFOW sfi;
+
+        ZeroMemory(&Pin, sizeof(Pin));
+        if (FAILED(StringCchCopyW(Pin.szShortcut, _countof(Pin.szShortcut), pszShortcut)))
+            return TRUE;
+        StringCchCopyW(Pin.szName, _countof(Pin.szName), PathFindFileNameW(pszShortcut));
+        PathRemoveExtensionW(Pin.szName);
+
+        ZeroMemory(&sfi, sizeof(sfi));
+        if (SHGetFileInfoW(pszShortcut, 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON))
+            Pin.hIcon = sfi.hIcon;
+        pPins->Add(Pin);
+        return TRUE;
+    }
+
+    VOID FreePins()
+    {
+        for (SIZE_T i = 0; i < m_Pins.GetCount(); i++)
+        {
+            if (m_Pins[i].hIcon)
+                DestroyIcon(m_Pins[i].hIcon);
+        }
+        m_Pins.RemoveAll();
+    }
+
+    VOID ReloadPins()
+    {
+        FreePins();
+        StartPin_Enum(AddPinCallback, (LPARAM)&m_Pins);
+        if (m_iPage >= PageCount())
+            m_iPage = PageCount() ? PageCount() - 1 : 0;
+        if (IsWindow())
+            InvalidateRect(NULL, FALSE);
+    }
+
+    VOID LaunchPin(int iVisible)
+    {
+        int idx = m_iPage * PerPage() + iVisible;
+        WCHAR szPath[MAX_PATH];
+
+        if (idx < 0 || (SIZE_T)idx >= m_Pins.GetCount())
+            return;
+        StringCchCopyW(szPath, _countof(szPath), m_Pins[idx].szShortcut);
+        Hide();
+        if ((INT_PTR)ShellExecuteW(NULL, NULL, szPath, NULL, NULL, SW_SHOWNORMAL) > 32)
+            StartMenuUsage_SetLastUsed(SM2_RECENT_LINK_KEY, szPath);
+    }
+
+    /* The shortcut's own shell menu; Unpin from Start and Pin to Taskbar come from shell32 */
+    VOID ShowPinContextMenu(int iVisible, POINT ptScreen)
+    {
+        int idx = m_iPage * PerPage() + iVisible;
+        if (idx < 0 || (SIZE_T)idx >= m_Pins.GetCount())
+            return;
+
+        CComHeapPtr<ITEMIDLIST> pidl;
+        if (FAILED(SHParseDisplayName(m_Pins[idx].szShortcut, NULL, &pidl, 0, NULL)))
+            return;
+        CComPtr<IShellFolder> Parent;
+        PCUITEMID_CHILD pidlChild;
+        if (FAILED(SHBindToParent(pidl, IID_PPV_ARG(IShellFolder, &Parent), &pidlChild)))
+            return;
+        CComPtr<IContextMenu> Menu;
+        if (FAILED(Parent->GetUIObjectOf(m_hWnd, 1, &pidlChild, IID_IContextMenu, NULL, (void **)&Menu)))
+            return;
+
+        HMENU hMenu = CreatePopupMenu();
+        if (!hMenu)
+            return;
+        const UINT idFirst = 1, idLast = 0x7fff;
+        if (FAILED(Menu->QueryContextMenu(hMenu, 0, idFirst, idLast, CMF_NORMAL)) || GetMenuItemCount(hMenu) == 0)
+        {
+            DestroyMenu(hMenu);
+            return;
+        }
+
+        m_bInMenu = TRUE;
+        UINT idCmd = TrackPopupMenuEx(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, ptScreen.x, ptScreen.y, m_hWnd, NULL);
+        m_bInMenu = FALSE;
+        DestroyMenu(hMenu);
+
+        if (m_bDestroyPending)
+        {
+            StartMenu3DestroyInstance(this);
+            return;
+        }
+        if (idCmd < idFirst)
+            return;
+
+        WCHAR szVerb[64] = L"";
+        Menu->GetCommandString(idCmd - idFirst, GCS_VERBW, NULL, (LPSTR)szVerb, _countof(szVerb));
+        if (lstrcmpiW(szVerb, L"startunpin") && lstrcmpiW(szVerb, L"taskbarpin") && lstrcmpiW(szVerb, L"taskbarunpin"))
+            Hide();
+
+        CMINVOKECOMMANDINFOEX Info = { sizeof(Info) };
+        Info.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE;
+        Info.hwnd = m_hWnd;
+        Info.lpVerb = MAKEINTRESOURCEA(idCmd - idFirst);
+        Info.lpVerbW = MAKEINTRESOURCEW(idCmd - idFirst);
+        Info.nShow = SW_SHOWNORMAL;
+        Info.ptInvoke = ptScreen;
+        Menu->InvokeCommand((LPCMINVOKECOMMANDINFO)&Info);
+        /* A pin change comes back through StartMenu3_PinsChanged */
+    }
+
+    VOID DrawPins(HDC hdc)
+    {
+        int cVisible = VisibleCount();
+
+        for (int i = 0; i < cVisible; i++)
+        {
+            const SM3PIN &Pin = m_Pins[m_iPage * PerPage() + i];
+            RECT rc = CellRect(i);
+
+            if (m_iHot == SM3H_PIN0 + i)
+            {
+                HBRUSH hbr = CreateSolidBrush(g_SM3Pal.HotFill);
+                HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+                HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
+                RoundRect(hdc, rc.left, rc.top, rc.right + 1, rc.bottom + 1,
+                          Sc(SM3_CELL_RADIUS) * 2, Sc(SM3_CELL_RADIUS) * 2);
+                SelectObject(hdc, hPenOld);
+                SelectObject(hdc, hbrOld);
+                DeleteObject(hbr);
+            }
+
+            int cx = Sc(SM3_CELL_ICON);
+            if (Pin.hIcon)
+                DrawIconEx(hdc, (rc.left + rc.right - cx) / 2, rc.top + Sc(SM3_CELL_ICON_Y), Pin.hIcon, cx, cx, 0, NULL, DI_NORMAL);
+
+            RECT rcLabel = { rc.left + Sc(4), rc.top + Sc(SM3_CELL_LABEL_Y),
+                             rc.right - Sc(4), rc.top + Sc(SM3_CELL_LABEL_Y + SM3_CELL_LABEL_H) };
+            HGDIOBJ hOld = SelectObject(hdc, m_hFontSmall);
+            SetTextColor(hdc, g_SM3Pal.Text);
+            DrawTextW(hdc, Pin.szName, -1, &rcLabel,
+                      DT_CENTER | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX);
+            SelectObject(hdc, hOld);
+        }
+
+        int cPages = PageCount();
+        if (cPages > 1)
+        {
+            int d = Sc(SM3_DOT_D);
+            int yFirst = (m_rcGrid.top + m_rcGrid.bottom) / 2 - (cPages - 1) * Sc(SM3_DOT_GAP) / 2;
+            for (int p = 0; p < cPages; p++)
+            {
+                int x = Sc(SM3_DOTS_X) - d / 2, y = yFirst + p * Sc(SM3_DOT_GAP) - d / 2;
+                HBRUSH hbr = CreateSolidBrush(p == m_iPage ? g_SM3Pal.Accent : g_SM3Pal.Cue);
+                HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+                HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
+                Ellipse(hdc, x, y, x + d + 1, y + d + 1);
+                SelectObject(hdc, hPenOld);
+                SelectObject(hdc, hbrOld);
+                DeleteObject(hbr);
+            }
+        }
+    }
+
     int HitTest(POINT pt)
     {
+        if (PtInRect(&m_rcGrid, pt))
+        {
+            int col = (pt.x - m_rcGrid.left) / Sc(SM3_CELL_W);
+            int row = (pt.y - m_rcGrid.top) / Sc(SM3_CELL_H);
+            int i = row * SM3_GRID_COLS + col;
+            if (col < SM3_GRID_COLS && i < VisibleCount())
+                return SM3H_PIN0 + i;
+            return SM3H_NONE;
+        }
         if (PtInRect(&m_rcAllApps, pt))
             return SM3H_ALLAPPS;
         if (PtInRect(&m_rcPower, pt))
@@ -623,6 +852,7 @@ public:
         SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) - Sc(4), rc.right - Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) + Sc(18));
         DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_RECOMMENDED), &rcText, DT_LEFT | DT_TOP);
 
+        DrawPins(hdcMem);
         DrawAllAppsButton(hdcMem);
         DrawAvatar(hdcMem);
         DrawTextAt(hdcMem, m_hFontText, g_SM3Pal.Text, m_szUser, &m_rcName, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
@@ -719,6 +949,7 @@ public:
 
         Layout();
         ApplyRegion();
+        ReloadPins();
         return 0;
     }
 
@@ -731,6 +962,7 @@ public:
             m_hwndEdit = NULL;
         }
         DestroyFonts();
+        FreePins();
         return 0;
     }
 
@@ -854,8 +1086,35 @@ public:
             return 0;
 
         /* The All apps page and the account flyout come with their own phases */
-        if (iHit == SM3H_POWER)
+        if (iHit >= SM3H_PIN0)
+            LaunchPin(iHit - SM3H_PIN0);
+        else if (iHit == SM3H_POWER)
             ShowPowerMenu();
+        return 0;
+    }
+
+    LRESULT OnRButtonUp(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        int iHit = HitTest(pt);
+
+        if (iHit >= SM3H_PIN0)
+        {
+            ClientToScreen(&pt);
+            ShowPinContextMenu(iHit - SM3H_PIN0, pt);
+        }
+        return 0;
+    }
+
+    LRESULT OnMouseWheel(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        int iPage = m_iPage + (GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
+
+        if (iPage < 0 || iPage >= PageCount())
+            return 0;
+        m_iPage = iPage;
+        m_iHot = SM3H_NONE;
+        InvalidateRect(NULL, FALSE);
         return 0;
     }
 
@@ -912,6 +1171,8 @@ public:
         MESSAGE_HANDLER(WM_MOUSELEAVE, OnMouseLeave)
         MESSAGE_HANDLER(WM_LBUTTONDOWN, OnLButtonDown)
         MESSAGE_HANDLER(WM_LBUTTONUP, OnLButtonUp)
+        MESSAGE_HANDLER(WM_RBUTTONUP, OnRButtonUp)
+        MESSAGE_HANDLER(WM_MOUSEWHEEL, OnMouseWheel)
         MESSAGE_HANDLER(WM_KEYDOWN, OnKeyDown)
         MESSAGE_HANDLER(WM_ACTIVATE, OnActivate)
         MESSAGE_HANDLER(WM_SETFOCUS, OnSetFocus)
@@ -957,6 +1218,12 @@ VOID StartMenu3_Hide(VOID)
 BOOL StartMenu3_IsVisible(VOID)
 {
     return g_pStartMenu3 && g_pStartMenu3->IsMenuVisible();
+}
+
+VOID StartMenu3_PinsChanged(VOID)
+{
+    if (g_pStartMenu3)
+        g_pStartMenu3->ReloadPins();
 }
 
 static VOID StartMenu3FinalRelease(CStartMenu3Wnd *pMenu)

@@ -14,3 +14,4 @@ HRESULT StartMenu3_Popup(IN const RECT *prcStartBtn, IN UINT uPosition);
 VOID StartMenu3_Hide(VOID);
 BOOL StartMenu3_IsVisible(VOID);
 VOID StartMenu3_Destroy(VOID);
+VOID StartMenu3_PinsChanged(VOID);

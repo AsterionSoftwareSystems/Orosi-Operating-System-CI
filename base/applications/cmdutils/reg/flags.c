@@ -123,7 +123,7 @@ int reg_flags(int argc, WCHAR *argvW[])
     /* Only keys of HKLM\Software carry these flags */
     if (root != HKEY_LOCAL_MACHINE || !path || _wcsnicmp(path, L"Software", 8) || (path[8] && path[8] != '\\'))
     {
-        output_message(STRING_INVALID_KEY);
+        output_message(STRING_FLAGS_NOT_SOFTWARE);
         return 1;
     }
 

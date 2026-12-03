@@ -10,6 +10,9 @@ Supported operations:\n\
 For help on a specific operation, type:\n\
   REG [operation] /?\n\n"
 
+    STRING_FLAGS_NOT_SOFTWARE, "ERROR: This operation can only be performed on subkeys of HKLM\\Software.\n\
+Type ""REG FLAGS /?"" for usage.\n"
+
     STRING_FLAGS_USAGE, "\n\
 REG FLAGS KeyName [QUERY |\n\
                    SET [DONT_VIRTUALIZE] [DONT_SILENT_FAIL] [RECURSE_FLAG]]\n\

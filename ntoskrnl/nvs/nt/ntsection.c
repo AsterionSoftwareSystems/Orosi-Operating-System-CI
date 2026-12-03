@@ -2718,8 +2718,23 @@ NtMapViewOfSection(
     if ((ULONG_PTR)MM_HIGHEST_VAD_ADDRESS - (ULONG_PTR)SafeBase < SafeSize)
         return STATUS_INVALID_PARAMETER;
 
-    if ((ZeroBits > 21 && ZeroBits < 32) || (ZeroBits >= 32 && sizeof(ZeroBits) < sizeof(ULONG64)))
-        return STATUS_INVALID_PARAMETER_4;
+    /* Win11: the count form tops out at 21; above that the value is a mask
+       whose smeared ceiling must still hold at least one page. */
+    if (ZeroBits > 21)
+    {
+        ULONG64 Mask;
+        ULONG Shift;
+
+        if (sizeof(ZeroBits) < sizeof(ULONG64))
+            return STATUS_INVALID_PARAMETER;
+
+        Mask = (ULONG64)ZeroBits;
+        for (Shift = 1; Shift < sizeof(Mask) * 8; Shift <<= 1)
+            Mask |= Mask >> Shift;
+
+        if (Mask < 0xFFF)
+            return STATUS_INVALID_PARAMETER;
+    }
 
     if (SafeBase != NULL && ZeroBits != 0 &&
         ((ZeroBits < 32) ? (((ULONG64)(ULONG_PTR)SafeBase >> (32 - ZeroBits)) != 0)

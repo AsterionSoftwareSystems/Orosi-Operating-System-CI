@@ -499,7 +499,9 @@ public:
     VOID ReloadPins()
     {
         FreePins();
-        StartPin_Enum(AddPinCallback, (LPARAM)&m_Pins);
+        /* The policy that hides Pin to Start also hides the pinned section */
+        if (!StartPin_IsDisabled())
+            StartPin_Enum(AddPinCallback, (LPARAM)&m_Pins);
         if (m_iPage >= PageCount())
             m_iPage = PageCount() ? PageCount() - 1 : 0;
         if (IsWindow())

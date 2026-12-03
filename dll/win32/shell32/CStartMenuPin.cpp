@@ -599,7 +599,7 @@ CStartMenuPin::QueryContextMenu(HMENU hMenu, UINT indexMenu, UINT idCmdFirst, UI
 
         PCWSTR pszText = bPinned ? g_PinKinds[Kind].pszUnpinText : g_PinKinds[Kind].pszPinText;
         if (!InsertMenuW(hMenu, indexMenu + cInserted, MF_BYPOSITION | MF_STRING, idCmdFirst + Kind, pszText))
-            return HRESULT_FROM_WIN32(GetLastError());
+            break;
         m_HasCommand[Kind] = TRUE;
         m_Unpin[Kind] = bPinned;
         cInserted++;

@@ -37,8 +37,32 @@ TestClassesLink(HANDLE Token)
 
     if (!GetEnvironmentVariableW(L"LNT_VIRT_LINK_ROW", Target, _countof(Target)))
     {
-        skip("Set LNT_VIRT_LINK_ROW=1 to run the Software\\Classes link row (it recreates the key)\n");
+        skip("Set LNT_VIRT_LINK_ROW=1 to run the Software\\Classes link row (throwaway profiles only)\n");
         return;
+    }
+    /* A real profile keeps its file associations: anything beyond VirtualStore in Software\Classes stops the row */
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, KEY_READ, &Key) == ERROR_SUCCESS)
+    {
+        WCHAR SubKey[64];
+        DWORD Index, Chars;
+        BOOL Foreign = FALSE;
+
+        for (Index = 0; !Foreign; Index++)
+        {
+            LONG Enum;
+
+            Chars = _countof(SubKey);
+            Enum = RegEnumKeyExW(Key, Index, SubKey, &Chars, NULL, NULL, NULL, NULL);
+            if (Enum == ERROR_NO_MORE_ITEMS)
+                break;
+            Foreign = (Enum != ERROR_SUCCESS || _wcsicmp(SubKey, L"VirtualStore") != 0);
+        }
+        RegCloseKey(Key);
+        if (Foreign)
+        {
+            skip("Software\\Classes holds class registrations: not a throwaway profile, link row not run\n");
+            return;
+        }
     }
     if (!GetTokenInformation(Token, TokenUser, UserBuffer, sizeof(UserBuffer), &Length) ||
         !ConvertSidToStringSidW(User->User.Sid, &SidString))

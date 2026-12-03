@@ -1745,6 +1745,13 @@ CmFlushKey(
 
 NTSTATUS
 NTAPI
+CmSetKeyControlFlags(
+    _In_ PCM_KEY_CONTROL_BLOCK Kcb,
+    _In_ ULONG ControlFlags
+);
+
+NTSTATUS
+NTAPI
 CmDeleteValueKey(
     IN PCM_KEY_CONTROL_BLOCK Kcb,
     IN UNICODE_STRING ValueName

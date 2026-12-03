@@ -961,6 +961,8 @@ CmpCreateKeyControlBlock(IN PHHIVE Hive,
 
             /* Setup the other data */
             Kcb->KcbLastWriteTime = Node->LastWriteTime;
+            Kcb->KcbUserFlags = Node->UserFlags;
+            Kcb->KcbVirtControlFlags = Node->VirtControlFlags;
             Kcb->KcbMaxNameLen = (USHORT)Node->MaxNameLen;
             Kcb->KcbMaxValueNameLen = (USHORT)Node->MaxValueNameLen;
             Kcb->KcbMaxValueDataLen = Node->MaxValueDataLen;
@@ -1016,6 +1018,8 @@ CmpCreateKeyControlBlock(IN PHHIVE Hive,
                 Kcb->SubKeyCount = Node->SubKeyCounts[Stable] +
                                    Node->SubKeyCounts[Volatile];
                 Kcb->KcbLastWriteTime = Node->LastWriteTime;
+                Kcb->KcbUserFlags = Node->UserFlags;
+                Kcb->KcbVirtControlFlags = Node->VirtControlFlags;
                 Kcb->KcbMaxNameLen = (USHORT)Node->MaxNameLen;
                 Kcb->KcbMaxValueNameLen = (USHORT)Node->MaxValueNameLen;
                 Kcb->KcbMaxValueDataLen = Node->MaxValueDataLen;

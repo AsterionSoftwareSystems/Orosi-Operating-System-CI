@@ -858,6 +858,19 @@ LsapCallAuthenticationPackage(PLSA_API_MSG RequestMsg,
 }
 
 
+/* 32-bit TOKEN_GROUPS wire layout for WoW64 clients (see wow64.c). */
+typedef struct _LSAP_SID_AND_ATTRIBUTES32
+{
+    ULONG Sid;
+    ULONG Attributes;
+} LSAP_SID_AND_ATTRIBUTES32, *PLSAP_SID_AND_ATTRIBUTES32;
+
+typedef struct _LSAP_TOKEN_GROUPS32
+{
+    ULONG GroupCount;
+    LSAP_SID_AND_ATTRIBUTES32 Groups[ANYSIZE_ARRAY];
+} LSAP_TOKEN_GROUPS32, *PLSAP_TOKEN_GROUPS32;
+
 static
 NTSTATUS
 LsapCopyLocalGroups(
@@ -875,6 +888,12 @@ LsapCopyLocalGroups(
     ULONG AllocatedSids = 0;
     ULONG i;
     NTSTATUS Status;
+    BOOLEAN Wow64 = LogonContext->ClientWow64;
+    PLSAP_TOKEN_GROUPS32 Groups32 = NULL;
+    ULONG Attributes;
+
+    if (Wow64 && ClientGroupsCount > 1024)
+        return STATUS_INVALID_PARAMETER;
 
     LocalGroupsLength = sizeof(TOKEN_GROUPS) +
                         (ClientGroupsCount - ANYSIZE_ARRAY) * sizeof(SID_AND_ATTRIBUTES);
@@ -887,13 +906,42 @@ LsapCopyLocalGroups(
         return STATUS_INSUFFICIENT_RESOURCES;
     }
 
-    Status = NtReadVirtualMemory(LogonContext->ClientProcessHandle,
-                                 ClientGroups,
-                                 LocalGroups,
-                                 LocalGroupsLength,
-                                 NULL);
-    if (!NT_SUCCESS(Status))
-        goto done;
+    if (Wow64)
+    {
+        /* The client buffer holds a 32-bit TOKEN_GROUPS; read it raw and
+           convert the descriptors. Every SID pointer is a client address. */
+        ULONG WireLength = sizeof(LSAP_TOKEN_GROUPS32) +
+                           (ClientGroupsCount - ANYSIZE_ARRAY) * sizeof(LSAP_SID_AND_ATTRIBUTES32);
+
+        Groups32 = RtlAllocateHeap(RtlGetProcessHeap(),
+                                   HEAP_ZERO_MEMORY,
+                                   WireLength);
+        if (Groups32 == NULL)
+        {
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+            goto done;
+        }
+
+        Status = NtReadVirtualMemory(LogonContext->ClientProcessHandle,
+                                     ClientGroups,
+                                     Groups32,
+                                     WireLength,
+                                     NULL);
+        if (!NT_SUCCESS(Status))
+            goto done;
+
+        LocalGroups->GroupCount = Groups32->GroupCount;
+    }
+    else
+    {
+        Status = NtReadVirtualMemory(LogonContext->ClientProcessHandle,
+                                     ClientGroups,
+                                     LocalGroups,
+                                     LocalGroupsLength,
+                                     NULL);
+        if (!NT_SUCCESS(Status))
+            goto done;
+    }
 
 
     SidHeaderLength  = RtlLengthRequiredSid(0);
@@ -908,7 +956,16 @@ LsapCopyLocalGroups(
 
     for (i = 0; i < ClientGroupsCount; i++)
     {
-        SrcSid = LocalGroups->Groups[i].Sid;
+        if (Wow64)
+        {
+            SrcSid = UlongToPtr(Groups32->Groups[i].Sid);
+            Attributes = Groups32->Groups[i].Attributes;
+        }
+        else
+        {
+            SrcSid = LocalGroups->Groups[i].Sid;
+            Attributes = LocalGroups->Groups[i].Attributes;
+        }
 
         Status = NtReadVirtualMemory(LogonContext->ClientProcessHandle,
                                      SrcSid,
@@ -942,12 +999,16 @@ LsapCopyLocalGroups(
         }
 
         LocalGroups->Groups[i].Sid = DstSid;
+        LocalGroups->Groups[i].Attributes = Attributes;
         AllocatedSids++;
     }
 
     *TokenGroups = LocalGroups;
 
 done:
+    if (Groups32 != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, Groups32);
+
     if (SidHeader != NULL)
         RtlFreeHeap(RtlGetProcessHeap(), 0, SidHeader);
 
@@ -2424,6 +2485,8 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
 
     PUNICODE_STRING UserName = NULL;
     PUNICODE_STRING LogonDomainName = NULL;
+    UNICODE_STRING Wow64UserName;
+    UNICODE_STRING Wow64DomainName;
     PROCESS_SESSION_INFORMATION ClientSession;
 //    UNICODE_STRING LogonServer;
 
@@ -2551,6 +2614,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
 
     LsapSetClientContext(NULL);
 
+
     if (!NT_SUCCESS(Status))
     {
         ERR("LsaApLogonUser/Ex/2 failed (Status 0x%08lx)\n", Status);
@@ -2576,7 +2640,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddDefaultGroups() failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
     }
 
     Status = LsapAddLogonSessionSids(TokenInformation,
@@ -2593,7 +2657,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddSamGroups() failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
     }
 
     Status = LsapAddIntegrityGroup(TokenInformation,
@@ -2601,7 +2665,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddIntegrityGroup() failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
     }
 
     Status = LsapSetTokenOwner(TokenInformation,
@@ -2609,7 +2673,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapSetTokenOwner() failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
     }
 
     Status = LsapAddTokenDefaultDacl(TokenInformation,
@@ -2617,7 +2681,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddTokenDefaultDacl() failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
     }
 
     Status = LsapSetPrivileges(TokenInformation,
@@ -2625,7 +2689,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapSetPrivileges() failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
     }
 
     if (TokenInformationType == LsaTokenInformationNull)
@@ -2745,7 +2809,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
             {
                 ERR("Marking the logon elevated failed (Status 0x%08lx)\n", Status);
                 LsapReportUacFailure(0, L"marking the logon elevated", Status, AccountName, LogonType);
-                goto done;
+            goto done;
             }
         }
     }
@@ -2799,8 +2863,32 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         LogonType == Service ||
         LogonType == Unlock)
     {
-        UserName = &((PMSV1_0_INTERACTIVE_LOGON)LocalAuthInfo)->UserName;
-        LogonDomainName = &((PMSV1_0_INTERACTIVE_LOGON)LocalAuthInfo)->LogonDomainName;
+        if (LogonContext->ClientWow64)
+        {
+            /* LocalAuthInfo holds the 32-bit submit layout; convert the
+               descriptors against the client's original buffer address. */
+            PLSA_MSV1_0_INTERACTIVE_LOGON32 Info32 = (PLSA_MSV1_0_INTERACTIVE_LOGON32)LocalAuthInfo;
+            ULONG Base32 = (ULONG)(ULONG_PTR)RequestMsg->LogonUser.Request.AuthenticationInformation;
+            ULONG AuthSize = RequestMsg->LogonUser.Request.AuthenticationInformationLength;
+
+            Status = LsapWow64ConvertString32(&Info32->UserName, Base32, LocalAuthInfo, AuthSize,
+                                              &Wow64UserName);
+            if (!NT_SUCCESS(Status))
+                goto done;
+
+            Status = LsapWow64ConvertString32(&Info32->LogonDomainName, Base32, LocalAuthInfo, AuthSize,
+                                              &Wow64DomainName);
+            if (!NT_SUCCESS(Status))
+                goto done;
+
+            UserName = &Wow64UserName;
+            LogonDomainName = &Wow64DomainName;
+        }
+        else
+        {
+            UserName = &((PMSV1_0_INTERACTIVE_LOGON)LocalAuthInfo)->UserName;
+            LogonDomainName = &((PMSV1_0_INTERACTIVE_LOGON)LocalAuthInfo)->LogonDomainName;
+        }
     }
     else
     {
@@ -2824,7 +2912,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapSetLogonSessionData failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
     }
 
     /* The elevated token's session describes the same logon */
@@ -2858,7 +2946,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("NtDuplicateObject failed (Status 0x%08lx)\n", Status);
-        goto done;
+            goto done;
     }
 
 done:

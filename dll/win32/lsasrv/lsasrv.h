@@ -129,6 +129,14 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
               PLSAP_LOGON_CONTEXT LogonContext);
 
 /* wow64.c */
+NTSTATUS
+LsapWow64ConvertString32(
+    _In_ const LSA_WOW64_STRING *Source,
+    _In_ ULONG Base32,
+    _In_ PVOID Buffer,
+    _In_ ULONG BufferSize,
+    _Out_ PUNICODE_STRING Target);
+
 BOOLEAN
 LsapWow64IsWow64Request(
     _In_ PLSA_API_MSG RequestMsg,

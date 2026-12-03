@@ -1325,8 +1325,8 @@ public:
         return TRUE;
     }
 
-    /* StartMenuStyle: 0 Orosi (startmnu2), 1 Windows 11 (startmnu3, phase 2 of
-       START-W11-PLAN), 7 classic band. Read once per host; a change swaps the host live. */
+    /* StartMenuStyle: 0 Orosi (startmnu2), 1 Windows 11 (startmnu3), 7 classic band.
+       Read once per host; a change swaps the host live. */
     VOID CreateStartMenuHost()
     {
         m_dwStartMenuStyle = g_TaskbarSettings.dwStartMenuStyle;

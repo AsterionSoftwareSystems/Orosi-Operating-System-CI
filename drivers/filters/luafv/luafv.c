@@ -21,6 +21,11 @@ PFLT_FILTER gLuafvFilter = NULL;
 /* Copy-on-write chunk size for populating a store copy from the real file. */
 #define LUAFV_COPY_CHUNK (64 * 1024)
 
+/* Upper bound on a single directory-enumeration entry (class header plus a
+ * 255-WCHAR name, rounded), so the store query always captures one whole entry
+ * even when the caller buffer is tiny. */
+#define LUAFV_DIR_ENTRY_MAX 0x400
+
 /* Volume-relative prefixes of the protected roots. The exact set of protected
  * ProgramData subtrees and the final non-virtualized extension list are pinned
  * by the Win11 26100 reference measurements and refined there. */
@@ -268,6 +273,8 @@ LuafvDirEnumContextCleanup(
         ExFreePoolWithTag(Ctx->RealDir.Buffer, LUAFV_POOL_TAG);
     if (Ctx->Pattern.Buffer != NULL)
         ExFreePoolWithTag(Ctx->Pattern.Buffer, LUAFV_POOL_TAG);
+    if (Ctx->Pending != NULL)
+        ExFreePoolWithTag(Ctx->Pending, LUAFV_POOL_TAG);
     FltDeletePushLock(&Ctx->Lock);
 }
 
@@ -1598,7 +1605,7 @@ LuafvPostDirectoryControl(
     PVOID UserBuffer;
     PVOID Scratch = NULL;
     PMDL Mdl;
-    ULONG Length, Returned;
+    ULONG Length, ScratchLen, Returned;
     NTSTATUS Status;
     BOOLEAN First;
 
@@ -1664,13 +1671,31 @@ LuafvPostDirectoryControl(
         return FLT_POSTOP_FINISHED_PROCESSING;
     }
 
+    /* A later query on a merging handle may use a different, unsupported class;
+     * reject it before consuming any store entry. */
+    if (!LuafvDirClassSupported(InfoClass))
+    {
+        FltReleasePushLock(&Ctx->Lock);
+        FltReleaseContext(Ctx);
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    }
+
     /* A restart re-runs the real scan, so restart the store side and re-capture
      * the (possibly new) search pattern. */
     if (Data->Iopb->OperationFlags & SL_RESTART_SCAN)
     {
         Ctx->StorePhase = FALSE;
         Ctx->RestartStore = TRUE;
-        LuafvCapturePattern(Ctx, Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName);
+        if (Ctx->Pending != NULL)
+        {
+            ExFreePoolWithTag(Ctx->Pending, LUAFV_POOL_TAG);
+            Ctx->Pending = NULL;
+            Ctx->PendingLen = 0;
+        }
+        /* Replace the pattern only when the caller supplies a new one; a NULL
+         * FileName on a restart keeps the original template on both sides. */
+        if (Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName != NULL)
+            LuafvCapturePattern(Ctx, Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileName);
     }
 
     if (!Ctx->StorePhase)
@@ -1702,7 +1727,40 @@ LuafvPostDirectoryControl(
         return FLT_POSTOP_FINISHED_PROCESSING;
     }
 
-    Scratch = ExAllocatePoolWithTag(PagedPool, Length, LUAFV_POOL_TAG);
+    /* A store entry held over from a previous call (it did not fit then): return
+     * it now if it fits, else report the overflow again. */
+    if (Ctx->Pending != NULL)
+    {
+        if (Ctx->PendingLen <= Length)
+        {
+            __try
+            {
+                RtlCopyMemory(UserBuffer, Ctx->Pending, Ctx->PendingLen);
+                Data->IoStatus.Status = STATUS_SUCCESS;
+                Data->IoStatus.Information = Ctx->PendingLen;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+            ExFreePoolWithTag(Ctx->Pending, LUAFV_POOL_TAG);
+            Ctx->Pending = NULL;
+            Ctx->PendingLen = 0;
+        }
+        else
+        {
+            Data->IoStatus.Status = STATUS_BUFFER_OVERFLOW;
+            Data->IoStatus.Information = Ctx->PendingLen;
+        }
+        FltReleasePushLock(&Ctx->Lock);
+        FltReleaseContext(Ctx);
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    }
+
+    /* Query into a buffer big enough for one whole entry, so an entry larger than
+     * the caller buffer is captured (and reported as an overflow) rather than
+     * silently ending the listing. */
+    ScratchLen = (Length >= LUAFV_DIR_ENTRY_MAX) ? Length : LUAFV_DIR_ENTRY_MAX;
+    Scratch = ExAllocatePoolWithTag(PagedPool, ScratchLen, LUAFV_POOL_TAG);
     if (Scratch == NULL)
     {
         FltReleasePushLock(&Ctx->Lock);
@@ -1718,7 +1776,7 @@ LuafvPostDirectoryControl(
         PatArg = (Ctx->RestartStore && Ctx->Pattern.Length > 0) ? &Ctx->Pattern : NULL;
         Returned = 0;
         Status = FltQueryDirectoryFile(FltObjects->Instance, Ctx->StoreDirObj, Scratch,
-                                       Length, InfoClass, TRUE, PatArg, Ctx->RestartStore,
+                                       ScratchLen, InfoClass, TRUE, PatArg, Ctx->RestartStore,
                                        &Returned);
         Ctx->RestartStore = FALSE;
         if (!NT_SUCCESS(Status) || Returned == 0)
@@ -1741,15 +1799,31 @@ LuafvPostDirectoryControl(
             continue;  /* already in the real listing: skip */
 
         *(PULONG)Scratch = 0;  /* single entry: NextEntryOffset = 0 */
-        __try
+        if (Returned <= Length)
         {
-            RtlCopyMemory(UserBuffer, Scratch, Returned);
-            Data->IoStatus.Status = STATUS_SUCCESS;
-            Data->IoStatus.Information = Returned;
+            __try
+            {
+                RtlCopyMemory(UserBuffer, Scratch, Returned);
+                Data->IoStatus.Status = STATUS_SUCCESS;
+                Data->IoStatus.Information = Returned;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                /* Leave the real result if the caller buffer cannot be written. */
+            }
         }
-        __except (EXCEPTION_EXECUTE_HANDLER)
+        else
         {
-            /* Leave the real result if the caller buffer cannot be written. */
+            /* The entry does not fit: hold it and report the overflow; the next
+             * call returns it. */
+            Ctx->Pending = ExAllocatePoolWithTag(PagedPool, Returned, LUAFV_POOL_TAG);
+            if (Ctx->Pending != NULL)
+            {
+                RtlCopyMemory(Ctx->Pending, Scratch, Returned);
+                Ctx->PendingLen = Returned;
+            }
+            Data->IoStatus.Status = STATUS_BUFFER_OVERFLOW;
+            Data->IoStatus.Information = Returned;
         }
         break;
     }

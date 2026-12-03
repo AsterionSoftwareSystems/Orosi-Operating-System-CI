@@ -2183,8 +2183,16 @@ LsapReportUacFailureThread(
     return 0;
 }
 
+/* One event per stage per minute; the next one reports how many were held back. */
+#define LSAP_UAC_EVENT_STAGES       3
+#define LSAP_UAC_EVENT_INTERVAL_MS  60000
+
+static volatile LONG LsapUacEventLastTick[LSAP_UAC_EVENT_STAGES];
+static volatile LONG LsapUacEventHeld[LSAP_UAC_EVENT_STAGES];
+
 static VOID
 LsapReportUacFailure(
+    _In_ ULONG StageIndex,
     _In_ PCWSTR Stage,
     _In_ NTSTATUS Status,
     _In_opt_ PUNICODE_STRING AccountName,
@@ -2192,6 +2200,16 @@ LsapReportUacFailure(
 {
     PLSAP_UAC_EVENT Event;
     WCHAR Name[64] = L"-";
+    LONG Now = (LONG)GetTickCount();
+    LONG Last = LsapUacEventLastTick[StageIndex];
+    LONG Held;
+
+    if (Last != 0 && (ULONG)(Now - Last) < LSAP_UAC_EVENT_INTERVAL_MS)
+    {
+        InterlockedIncrement(&LsapUacEventHeld[StageIndex]);
+        return;
+    }
+    InterlockedExchange(&LsapUacEventLastTick[StageIndex], Now ? Now : 1);
 
     Event = LsapAllocateHeap(sizeof(*Event));
     if (Event == NULL)
@@ -2205,11 +2223,13 @@ LsapReportUacFailure(
         Name[Chars] = UNICODE_NULL;
     }
 
+    Held = InterlockedExchange(&LsapUacEventHeld[StageIndex], 0);
     swprintf(Event->Text, RTL_NUMBER_OF(Event->Text),
              L"The logon was denied because the elevation token split failed (%ls). "
              L"Account: %ls. Logon type: %lu. Status: 0x%08lX. "
-             L"The user was not given a full token. Set EnableLUA to 0 to recover.",
-             Stage, Name, (ULONG)LogonType, (ULONG)Status);
+             L"The user was not given a full token. Set EnableLUA to 0 to recover. "
+             L"Similar failures held back in the last minute: %ld.",
+             Stage, Name, (ULONG)LogonType, (ULONG)Status, Held);
 
     if (!QueueUserWorkItem(LsapReportUacFailureThread, Event, WT_EXECUTELONGFUNCTION))
         LsapFreeHeap(Event);
@@ -2544,7 +2564,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
             if (!NT_SUCCESS(Status))
             {
                 ERR("Marking the logon elevated failed (Status 0x%08lx)\n", Status);
-                LsapReportUacFailure(L"marking the logon elevated", Status, AccountName, LogonType);
+                LsapReportUacFailure(0, L"marking the logon elevated", Status, AccountName, LogonType);
                 goto done;
             }
         }
@@ -2560,7 +2580,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("Raising an elevated account to High integrity failed (Status 0x%08lx)\n", Status);
-            LsapReportUacFailure(L"raising integrity", Status, AccountName, LogonType);
+            LsapReportUacFailure(1, L"raising integrity", Status, AccountName, LogonType);
             goto done;
         }
     }
@@ -2575,7 +2595,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("LsapCreateLinkedTokens failed (Status 0x%08lx)\n", Status);
-            LsapReportUacFailure(L"linking the tokens", Status, AccountName, LogonType);
+            LsapReportUacFailure(2, L"linking the tokens", Status, AccountName, LogonType);
             goto done;
         }
     }

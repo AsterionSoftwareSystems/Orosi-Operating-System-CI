@@ -1493,9 +1493,8 @@ SeSubProcessToken(
         }
         if (NT_SUCCESS(Status))
         {
-            /* A granted uiAccess token keeps the grant only when the broker launches the process
-             * with that token itself; a child the granted process starts inherits nothing (Win11
-             * measured), so only the parent-inheritance derive strips the grant. */
+            /* Only a child inheriting its parent's token loses a uiAccess grant; the broker's
+             * explicit-token launch keeps it. */
             if (InheritFromParent && (NewToken->TokenFlags & TOKEN_UIACCESS))
             {
                 NewToken->TokenFlags &= ~TOKEN_UIACCESS;
@@ -1507,19 +1506,12 @@ SeSubProcessToken(
                     PSID_AND_ATTRIBUTES Integrity = &NewToken->UserAndGroups[NewToken->IntegrityLevelIndex];
 
                     RtlCopySid(RtlLengthSid(Integrity->Sid), Integrity->Sid, SeMediumMandatorySid);
-                    Status = SeSetObjectMandatoryLabel(NewToken,
-                                                       SECURITY_MANDATORY_MEDIUM_RID,
-                                                       SYSTEM_MANDATORY_LABEL_NO_WRITE_UP);
-                    if (!NT_SUCCESS(Status))
-                        ObDereferenceObject(NewToken);
                 }
             }
         }
         if (NT_SUCCESS(Status))
         {
-            /* A token object label tracks its integrity level: the derive builds the descriptor
-             * without a SACL, so set the level's label here - a granted or elevated token must
-             * read back its own level, not the Medium default. */
+            /* The derive builds the descriptor without a SACL; label the token at its IL. */
             Status = SeSetObjectMandatoryLabel(NewToken,
                                                SepGetTokenIntegrityRid(NewToken),
                                                SYSTEM_MANDATORY_LABEL_NO_WRITE_UP);

@@ -1725,6 +1725,7 @@ HKLM,"SYSTEM\CurrentControlSet\Control\ServiceGroupOrder","List",0x00010000, \
  "FSFilter Security Enhancer", \
  "FSFilter Open File", \
  "FSFilter Physical Quota Management", \
+ "FSFilter Virtualization", \
  "FSFilter Encryption", \
  "FSFilter Compression", \
  "FSFilter HSM", \
@@ -2687,6 +2688,17 @@ HKLM,"SYSTEM\CurrentControlSet\Services\fltmgr","Group",0x00000000,"FSFilter Inf
 HKLM,"SYSTEM\CurrentControlSet\Services\fltmgr","ImagePath",0x00020000,"system32\drivers\fltmgr.sys"
 HKLM,"SYSTEM\CurrentControlSet\Services\fltmgr","Start",0x00010001,0x00000000
 HKLM,"SYSTEM\CurrentControlSet\Services\fltmgr","Type",0x00010001,0x00000002
+
+; User-account-control file virtualization minifilter
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv","Group",0x00000000,"FSFilter Virtualization"
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv","ImagePath",0x00020000,"system32\drivers\luafv.sys"
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv","Type",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv","DependOnService",0x00010000,"FltMgr"
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv\Instances","DefaultInstance",0x00000000,"luafv"
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv\Instances\luafv","Altitude",0x00000000,"135000"
+HKLM,"SYSTEM\CurrentControlSet\Services\luafv\Instances\luafv","Flags",0x00010001,0x00000000
 
 ; ControlSet selection settings
 HKLM,"SYSTEM\Select","Current",0x00010003,0x00000001

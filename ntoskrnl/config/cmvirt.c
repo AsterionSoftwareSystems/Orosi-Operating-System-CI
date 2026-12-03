@@ -40,6 +40,15 @@ CmpVirtualizedToken(
     return (Token && (Token->TokenFlags & TOKEN_VIRTUALIZE_ENABLED)) ? Token : NULL;
 }
 
+BOOLEAN
+NTAPI
+CmpIsVirtualizedCaller(
+    _In_ PSECURITY_SUBJECT_CONTEXT SubjectContext,
+    _In_ KPROCESSOR_MODE PreviousMode)
+{
+    return CmpVirtualizedToken(SubjectContext, PreviousMode) != NULL;
+}
+
 /* The nearest key that speaks decides: the key itself, else an ancestor with REG_KEY_RECURSE_FLAG */
 static
 ULONG

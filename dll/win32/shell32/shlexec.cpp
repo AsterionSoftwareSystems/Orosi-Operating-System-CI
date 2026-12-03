@@ -686,7 +686,7 @@ static DWORD SHELL_TakeFailure(VOID)
     return dwFailure;
 }
 
-/* Same rule as kernel32: only EnableLUA=1 turns UAC on, as it was when this boot started */
+/* Same rule as lsasrv: UAC is off only when EnableLUA was a REG_DWORD 0 at boot */
 static BOOL SHELL_IsLuaEnabled(void)
 {
     DWORD Value = 0, Size = sizeof(Value), Type;
@@ -699,22 +699,21 @@ static BOOL SHELL_IsLuaEnabled(void)
 
         RegCloseKey(hKey);
         if (Result == ERROR_SUCCESS && Type == REG_DWORD && Size == sizeof(Value))
-            return Value == 1;
-        Value = 0;
+            return Value != 0;
         Size = sizeof(Value);
     }
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
                       0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
     {
-        return FALSE;
+        return TRUE;
     }
     if (RegQueryValueExW(hKey, L"EnableLUA", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
-        Type != REG_DWORD)
+        Type != REG_DWORD || Size != sizeof(Value))
     {
-        Value = 0;
+        Value = 1;
     }
     RegCloseKey(hKey);
-    return Value == 1;
+    return Value != 0;
 }
 
 /* "runas" and a 740 retry go to the elevation service, never to the Run As dialog.

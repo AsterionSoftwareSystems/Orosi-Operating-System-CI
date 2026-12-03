@@ -235,31 +235,6 @@ static void MakeOutDir(VUSER *U)
     LocalFree(Sa.lpSecurityDescriptor);
 }
 
-/* The other-user token rows impersonate another user's token; without SeImpersonate that is identification level only */
-static void GrantImpersonate(PCWSTR Name, BOOL Add)
-{
-    BYTE SidBuf[SECURITY_MAX_SID_SIZE];
-    WCHAR Dom[256];
-    DWORD SidLen = sizeof(SidBuf), DomLen = _countof(Dom);
-    SID_NAME_USE Use;
-    LSA_OBJECT_ATTRIBUTES Oa = { 0 };
-    LSA_HANDLE Pol;
-    LSA_UNICODE_STRING Priv;
-
-    if (!LookupAccountNameW(NULL, Name, SidBuf, &SidLen, Dom, &DomLen, &Use))
-        return;
-    if (LsaOpenPolicy(NULL, &Oa, POLICY_ALL_ACCESS, &Pol) != 0)
-        return;
-    Priv.Buffer = (PWSTR)L"SeImpersonatePrivilege";
-    Priv.Length = (USHORT)(lstrlenW(Priv.Buffer) * sizeof(WCHAR));
-    Priv.MaximumLength = Priv.Length + sizeof(WCHAR);
-    if (Add)
-        LsaAddAccountRights(Pol, SidBuf, &Priv, 1);
-    else
-        LsaRemoveAccountRights(Pol, SidBuf, FALSE, &Priv, 1);
-    LsaClose(Pol);
-}
-
 static BOOL MakeUser(VUSER *U, PCWSTR Name)
 {
     USER_INFO_1 Info = { 0 };
@@ -275,7 +250,6 @@ static BOOL MakeUser(VUSER *U, PCWSTR Name)
     Info.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
     if (NetUserAdd(NULL, 1, (LPBYTE)&Info, NULL) != NERR_Success)
         return FALSE;
-    GrantImpersonate(Name, TRUE);
     if (!LogonUserW(Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &U->Token))
         return FALSE;
     Pi.lpUserName = (LPWSTR)Name;
@@ -297,7 +271,6 @@ static void FreeUser(VUSER *U)
         UnloadUserProfile(U->Token, U->Profile);
     if (U->Token)
         CloseHandle(U->Token);
-    GrantImpersonate(U->Name, FALSE);
     NetUserDel(NULL, U->Name);
     if (U->SidStr[0])
         DeleteProfileW(U->SidStr, NULL, NULL);

@@ -8,6 +8,7 @@
 #include "precomp.h"
 #include <ndk/cmfuncs.h>
 #include <ndk/obfuncs.h>
+#include <sddl.h>
 
 #define VIRT_NEW_KEY    L"SOFTWARE\\LntVirtualizationTest"
 #define VIRT_STORE_KEY  L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\LntVirtualizationTest"
@@ -16,6 +17,68 @@
 #define VIRT_VALUE      L"LntVirtualized"
 #define VIRT_LINK_STORE L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\LntVirtualizationLink"
 #define VIRT_LINK_KEY   L"SOFTWARE\\LntVirtualizationLink\\Sub"
+
+/*
+ * HKCU\Software\Classes replaced by a link out of the store (here to HKCU\Software\LntOther): the
+ * store key reached is not the caller's own, so the virtualized write is refused and lands nowhere.
+ * Destructive for the profile's Software\Classes, so it runs only with LNT_VIRT_LINK_ROW=1.
+ */
+static
+void
+TestClassesLink(HANDLE Token)
+{
+    BYTE UserBuffer[256];
+    PTOKEN_USER User = (PTOKEN_USER)UserBuffer;
+    WCHAR Target[256];
+    PWSTR SidString = NULL;
+    HKEY Link, Key;
+    DWORD Length;
+    LONG Error;
+
+    if (!GetEnvironmentVariableW(L"LNT_VIRT_LINK_ROW", Target, _countof(Target)))
+    {
+        skip("Set LNT_VIRT_LINK_ROW=1 to run the Software\\Classes link row (it recreates the key)\n");
+        return;
+    }
+    if (!GetTokenInformation(Token, TokenUser, UserBuffer, sizeof(UserBuffer), &Length) ||
+        !ConvertSidToStringSidW(User->User.Sid, &SidString))
+    {
+        skip("Cannot read the user SID\n");
+        return;
+    }
+    StringCchPrintfW(Target, _countof(Target), L"\\REGISTRY\\USER\\%ls\\Software\\LntOther", SidString);
+    LocalFree(SidString);
+
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes");
+    RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\Classes");
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\LntOther", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL) == ERROR_SUCCESS)
+        RegCloseKey(Key);
+    Error = RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, NULL, REG_OPTION_VOLATILE | REG_OPTION_CREATE_LINK,
+                            KEY_ALL_ACCESS | KEY_CREATE_LINK, NULL, &Link, NULL);
+    if (Error != ERROR_SUCCESS)
+    {
+        skip("Cannot replace Software\\Classes with a link: %ld\n", Error);
+        goto Restore;
+    }
+    RegSetValueExW(Link, L"SymbolicLinkValue", 0, REG_LINK, (const BYTE *)Target, (DWORD)(wcslen(Target) * sizeof(WCHAR)));
+
+    Error = RegCreateKeyExW(HKEY_LOCAL_MACHINE, VIRT_NEW_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL);
+    ok(Error == ERROR_ACCESS_DENIED, "Virtualized create with Software\\Classes linked out of the profile store: %ld\n", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(Key);
+    Error = RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\LntOther\\VirtualStore", 0, KEY_READ, &Key);
+    ok(Error == ERROR_FILE_NOT_FOUND, "The redirected write landed under the link target: %ld\n", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(Key);
+
+    NtDeleteKey(Link);
+    RegCloseKey(Link);
+Restore:
+    RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\LntOther");
+    RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\LntOther");
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL) == ERROR_SUCCESS)
+        RegCloseKey(Key);
+}
 
 /* A link its user plants in the store must not be followed by a virtualized write */
 static
@@ -220,6 +283,7 @@ START_TEST(RegVirtualization)
     }
 
     TestStoreLink();
+    TestClassesLink(Token);
 
     CleanUp(Token);
     CloseHandle(Token);

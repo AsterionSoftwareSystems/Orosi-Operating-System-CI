@@ -247,6 +247,57 @@ Quickie:
 }
 
 /*
+ * ObReferenceObjectByName with the name captured as kernel data: the store path is built in
+ * kernel pool, and a user-mode capture would probe it as user memory and fault. The lookup itself
+ * still runs in the caller's access mode, so the caller's token and the store's ACLs decide.
+ */
+static
+NTSTATUS
+CmpReferenceKeyByKernelName(
+    _In_ PCUNICODE_STRING Path,
+    _In_ ACCESS_MASK DesiredAccess,
+    _In_ KPROCESSOR_MODE AccessMode,
+    _Inout_ PCM_PARSE_CONTEXT ParseContext,
+    _Out_ PVOID *Object)
+{
+    OBP_LOOKUP_CONTEXT LookupContext;
+    AUX_ACCESS_DATA AuxData;
+    ACCESS_STATE AccessState;
+    UNICODE_STRING Name;
+    PVOID Found = NULL;
+    NTSTATUS Status;
+
+    *Object = NULL;
+    Status = ObpCaptureObjectName(&Name, (PUNICODE_STRING)Path, KernelMode, TRUE);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    if (!Name.Length)
+    {
+        ObpFreeObjectNameBuffer(&Name);
+        return STATUS_OBJECT_NAME_INVALID;
+    }
+
+    Status = SeCreateAccessState(&AccessState, &AuxData, DesiredAccess, &CmpKeyObjectType->TypeInfo.GenericMapping);
+    if (NT_SUCCESS(Status))
+    {
+        Status = ObpLookupObjectName(NULL, &Name, OBJ_CASE_INSENSITIVE, CmpKeyObjectType, AccessMode, ParseContext,
+                                     NULL, NULL, &AccessState, &LookupContext, &Found);
+        ObpReleaseLookupContext(&LookupContext);
+        if (NT_SUCCESS(Status))
+        {
+            if (ObpCheckObjectReference(Found, &AccessState, FALSE, AccessMode, &Status))
+                *Object = Found;
+            else
+                ObDereferenceObject(Found);
+        }
+        SeDeleteAccessState(&AccessState);
+    }
+
+    ObpFreeObjectNameBuffer(&Name);
+    return Status;
+}
+
+/*
  * References the store key in the caller's own access mode, never as kernel, so the
  * caller's token and the store's normal ACLs decide. With Create the missing keys of the
  * path are created one by one. Must be called with no registry lock held.
@@ -283,14 +334,11 @@ CmpReferenceVirtualStoreKey(
             RtlZeroMemory(&ParseContext, sizeof(ParseContext));
             ParseContext.CreateOperation = TRUE;
             ParseContext.CreateOptions = REG_OPTION_NON_VOLATILE;
-            Status = ObReferenceObjectByName(&Part,
-                                             OBJ_CASE_INSENSITIVE,
-                                             NULL,
-                                             (i == StorePath->Length / sizeof(WCHAR)) ? DesiredAccess : KEY_CREATE_SUB_KEY,
-                                             CmpKeyObjectType,
-                                             PreviousMode,
-                                             &ParseContext,
-                                             &Object);
+            Status = CmpReferenceKeyByKernelName(&Part,
+                                                 (i == StorePath->Length / sizeof(WCHAR)) ? DesiredAccess : KEY_CREATE_SUB_KEY,
+                                                 PreviousMode,
+                                                 &ParseContext,
+                                                 &Object);
             if (!NT_SUCCESS(Status))
             {
                 /* The first component (<sid>_Classes) is the user's loaded class hive: never created here */
@@ -307,14 +355,7 @@ CmpReferenceVirtualStoreKey(
     }
 
     RtlZeroMemory(&ParseContext, sizeof(ParseContext));
-    Status = ObReferenceObjectByName((PUNICODE_STRING)StorePath,
-                                     OBJ_CASE_INSENSITIVE,
-                                     NULL,
-                                     DesiredAccess,
-                                     CmpKeyObjectType,
-                                     PreviousMode,
-                                     &ParseContext,
-                                     &Object);
+    Status = CmpReferenceKeyByKernelName(StorePath, DesiredAccess, PreviousMode, &ParseContext, &Object);
     if (NT_SUCCESS(Status))
         *KeyBody = Object;
     return Status;

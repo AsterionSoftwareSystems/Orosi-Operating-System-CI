@@ -3539,6 +3539,60 @@ BasepIsInstallerDetectionEnabled(void)
     return EnableLUA != 0 && EnableInstaller == 1;
 }
 
+/*
+ * UAC virtualization: an eligible logon (TokenVirtualizationAllowed) has it switched on
+ * for a 32-bit x86 image that names no requestedExecutionLevel, and off for any other
+ * image, so a virtualized parent does not pass the switch to a 64-bit or manifested child.
+ */
+static
+VOID
+BasepSetProcessVirtualization(
+    _In_ HANDLE ProcessHandle,
+    _In_opt_ LPCWSTR lpApplicationName,
+    _In_ USHORT ImageMachine)
+{
+    ACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION RunLevel;
+    ACTCTXW ActCtx;
+    HANDLE ActCtxHandle, TokenHandle;
+    ULONG Allowed = 0, Enabled, Length;
+    DWORD LastError = GetLastError();
+    NTSTATUS Status;
+
+    Status = NtOpenProcessToken(ProcessHandle, TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &TokenHandle);
+    if (!NT_SUCCESS(Status))
+        return;
+
+    Status = NtQueryInformationToken(TokenHandle, TokenVirtualizationAllowed, &Allowed, sizeof(Allowed), &Length);
+    if (NT_SUCCESS(Status) && Allowed)
+    {
+        Enabled = (ImageMachine == IMAGE_FILE_MACHINE_I386 && lpApplicationName != NULL);
+        if (Enabled)
+        {
+            RtlZeroMemory(&ActCtx, sizeof(ActCtx));
+            ActCtx.cbSize = sizeof(ActCtx);
+            ActCtx.dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID;
+            ActCtx.lpSource = lpApplicationName;
+            ActCtx.lpResourceName = MAKEINTRESOURCEW(1);
+            ActCtxHandle = CreateActCtxW(&ActCtx);
+            if (ActCtxHandle != INVALID_HANDLE_VALUE)
+            {
+                RtlZeroMemory(&RunLevel, sizeof(RunLevel));
+                if (QueryActCtxW(0, ActCtxHandle, NULL, RunlevelInformationInActivationContext,
+                                 &RunLevel, sizeof(RunLevel), NULL) &&
+                    RunLevel.RunLevel != ACTCTX_RUN_LEVEL_UNSPECIFIED)
+                {
+                    Enabled = FALSE;
+                }
+                ReleaseActCtx(ActCtxHandle);
+            }
+        }
+        NtSetInformationToken(TokenHandle, TokenVirtualizationEnabled, &Enabled, sizeof(Enabled));
+    }
+
+    NtClose(TokenHandle);
+    SetLastError(LastError);
+}
+
 static
 BOOLEAN
 BasepImageRequiresElevation(
@@ -6075,6 +6129,8 @@ StartScan:
         Result = FALSE;
         goto Quickie;
     }
+
+    BasepSetProcessVirtualization(ProcessHandle, lpApplicationName, ImageInformation.Machine);
 
     /* Finally, resume the thread to actually get the process started */
     if (!(dwCreationFlags & CREATE_SUSPENDED))

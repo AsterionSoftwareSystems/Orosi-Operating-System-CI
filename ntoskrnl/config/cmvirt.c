@@ -573,7 +573,8 @@ CmpReferenceKeyForWrite(
 
     if (!NT_SUCCESS(ObReferenceObjectByHandle(KeyHandle, 0, CmpKeyObjectType, PreviousMode, (PVOID*)&Body, NULL)))
         return STATUS_ACCESS_DENIED;
-    if ((Body->VirtualAccess & Access) != Access)
+    if ((Body->VirtualAccess & (Access & CM_VIRTUAL_WRITE_ACCESS)) != (Access & CM_VIRTUAL_WRITE_ACCESS) ||
+        !(Access & CM_VIRTUAL_WRITE_ACCESS))
     {
         ObDereferenceObject(Body);
         return STATUS_ACCESS_DENIED;
@@ -644,10 +645,73 @@ CmpEnumerateOne(
     return CmpTransEnumerateKey(Body, Index, Class, Buffer, Length, ResultLength);
 }
 
+#define CM_ENUM_NAME_BUFFER_SIZE (FIELD_OFFSET(KEY_VALUE_BASIC_INFORMATION, Name) + MAXUSHORT)
+
+/* The name of the Index-th subkey or value of a key, enumerated into NameBuffer */
+static
+NTSTATUS
+CmpEnumerateName(
+    _In_ PCM_KEY_BODY Body,
+    _In_ BOOLEAN Values,
+    _In_ ULONG Index,
+    _Out_writes_bytes_(CM_ENUM_NAME_BUFFER_SIZE) PVOID NameBuffer,
+    _Out_ PUNICODE_STRING Name)
+{
+    NTSTATUS Status;
+    ULONG Got;
+
+    Status = CmpEnumerateOne(Body, Values, Index, Values ? KeyValueBasicInformation : KeyBasicInformation,
+                             NameBuffer, CM_ENUM_NAME_BUFFER_SIZE, &Got);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    if (Values)
+    {
+        Name->Buffer = ((PKEY_VALUE_BASIC_INFORMATION)NameBuffer)->Name;
+        Name->Length = (USHORT)((PKEY_VALUE_BASIC_INFORMATION)NameBuffer)->NameLength;
+    }
+    else
+    {
+        Name->Buffer = ((PKEY_BASIC_INFORMATION)NameBuffer)->Name;
+        Name->Length = (USHORT)((PKEY_BASIC_INFORMATION)NameBuffer)->NameLength;
+    }
+    Name->MaximumLength = Name->Length;
+    return STATUS_SUCCESS;
+}
+
+/* The fixed part of KeyFullInformation: counts and maxima */
+static
+NTSTATUS
+CmpQueryKeyCounts(
+    _In_ PCM_KEY_BODY Body,
+    _Out_ PKEY_FULL_INFORMATION Full)
+{
+    NTSTATUS Status;
+    ULONG Got;
+
+    Status = CmpTransQueryKey(Body, KeyFullInformation, Full, FIELD_OFFSET(KEY_FULL_INFORMATION, Class), &Got);
+    return Status == STATUS_BUFFER_OVERFLOW ? STATUS_SUCCESS : Status;
+}
+
 /*
- * Enumeration through a virtualized handle: the caller's store entries come first, then the
- * machine entries the store does not shadow. Returns FALSE (and touches nothing) when the
- * caller has no store key, so the plain machine enumeration runs.
+ * The merged list of a virtualized key is every entry of First followed by the entries of Second
+ * that First does not hold. Win11 lists subkeys machine first and values store first (measured).
+ */
+static
+VOID
+CmpMergeOrder(
+    _In_ PCM_KEY_BODY KeyBody,
+    _In_ PCM_KEY_BODY Store,
+    _In_ BOOLEAN Values,
+    _Out_ PCM_KEY_BODY *First,
+    _Out_ PCM_KEY_BODY *Second)
+{
+    *First = Values ? Store : KeyBody;
+    *Second = Values ? KeyBody : Store;
+}
+
+/*
+ * Enumeration through a virtualized handle, in the merged order. Returns FALSE (and touches
+ * nothing) when the caller has no store key, so the plain machine enumeration runs.
  */
 BOOLEAN
 NTAPI
@@ -663,65 +727,140 @@ CmpEnumerateVirtualKey(
     _Out_ PNTSTATUS Status)
 {
     KEY_FULL_INFORMATION Full;
-    PCM_KEY_BODY Store;
-    PVOID Name = NULL;
-    UNICODE_STRING NameString;
-    ULONG StoreCount, Real, Skip, Got;
-    const ULONG NameBufferSize = FIELD_OFFSET(KEY_VALUE_BASIC_INFORMATION, Name) + MAXUSHORT;
+    PCM_KEY_BODY Store, First, Second;
+    PVOID NameBuffer = NULL;
+    UNICODE_STRING Name;
+    ULONG FirstCount, Entry, Skip;
 
     if (!NT_SUCCESS(CmpReferenceStoreOfKeyBody(KeyBody, Values ? KEY_QUERY_VALUE : KEY_ENUMERATE_SUB_KEYS,
                                                FALSE, PreviousMode, &Store)))
     {
         return FALSE;
     }
+    CmpMergeOrder(KeyBody, Store, Values, &First, &Second);
 
-    *Status = CmpTransQueryKey(Store, KeyFullInformation, &Full, FIELD_OFFSET(KEY_FULL_INFORMATION, Class), &Got);
-    if (!NT_SUCCESS(*Status) && *Status != STATUS_BUFFER_OVERFLOW)
+    *Status = CmpQueryKeyCounts(First, &Full);
+    if (!NT_SUCCESS(*Status))
         goto Quickie;
-    StoreCount = Values ? Full.Values : Full.SubKeys;
-    if (Index < StoreCount)
+    FirstCount = Values ? Full.Values : Full.SubKeys;
+    if (Index < FirstCount)
     {
-        *Status = CmpEnumerateOne(Store, Values, Index, Class, Buffer, Length, ResultLength);
+        *Status = CmpEnumerateOne(First, Values, Index, Class, Buffer, Length, ResultLength);
         goto Quickie;
     }
 
-    Name = ExAllocatePoolWithTag(PagedPool, NameBufferSize, TAG_CM);
-    if (!Name)
+    NameBuffer = ExAllocatePoolWithTag(PagedPool, CM_ENUM_NAME_BUFFER_SIZE, TAG_CM);
+    if (!NameBuffer)
     {
         *Status = STATUS_INSUFFICIENT_RESOURCES;
         goto Quickie;
     }
 
-    Skip = Index - StoreCount;
-    for (Real = 0;; Real++)
+    Skip = Index - FirstCount;
+    for (Entry = 0;; Entry++)
     {
-        *Status = CmpEnumerateOne(KeyBody, Values, Real, Values ? KeyValueBasicInformation : KeyBasicInformation,
-                                  Name, NameBufferSize, &Got);
+        *Status = CmpEnumerateName(Second, Values, Entry, NameBuffer, &Name);
         if (!NT_SUCCESS(*Status))
             break;
-        if (Values)
-        {
-            NameString.Buffer = ((PKEY_VALUE_BASIC_INFORMATION)Name)->Name;
-            NameString.Length = (USHORT)((PKEY_VALUE_BASIC_INFORMATION)Name)->NameLength;
-        }
-        else
-        {
-            NameString.Buffer = ((PKEY_BASIC_INFORMATION)Name)->Name;
-            NameString.Length = (USHORT)((PKEY_BASIC_INFORMATION)Name)->NameLength;
-        }
-        NameString.MaximumLength = NameString.Length;
-        if (CmpStoreShadows(Store, Values, &NameString))
+        if (CmpStoreShadows(First, Values, &Name))
             continue;
         if (Skip-- == 0)
         {
-            *Status = CmpEnumerateOne(KeyBody, Values, Real, Class, Buffer, Length, ResultLength);
+            *Status = CmpEnumerateOne(Second, Values, Entry, Class, Buffer, Length, ResultLength);
             break;
         }
     }
 
 Quickie:
-    if (Name)
-        ExFreePoolWithTag(Name, TAG_CM);
+    if (NameBuffer)
+        ExFreePoolWithTag(NameBuffer, TAG_CM);
+    ObDereferenceObject(Store);
+    return TRUE;
+}
+
+/* How many of Count entries of Second are not held by First */
+static
+NTSTATUS
+CmpCountUnshadowed(
+    _In_ PCM_KEY_BODY First,
+    _In_ PCM_KEY_BODY Second,
+    _In_ BOOLEAN Values,
+    _In_ ULONG Count,
+    _Inout_ PVOID NameBuffer,
+    _Out_ PULONG Unshadowed)
+{
+    UNICODE_STRING Name;
+    NTSTATUS Status;
+    ULONG Entry;
+
+    *Unshadowed = 0;
+    for (Entry = 0; Entry < Count; Entry++)
+    {
+        Status = CmpEnumerateName(Second, Values, Entry, NameBuffer, &Name);
+        if (Status == STATUS_NO_MORE_ENTRIES)
+            break;
+        if (!NT_SUCCESS(Status))
+            return Status;
+        if (!CmpStoreShadows(First, Values, &Name))
+            (*Unshadowed)++;
+    }
+    return STATUS_SUCCESS;
+}
+
+/*
+ * The counts of a virtualized key as its merged enumeration shows it: each subkey and value once.
+ * The maxima cover the machine key and the store key. FALSE when the caller has no store key.
+ */
+BOOLEAN
+NTAPI
+CmpQueryVirtualKeyCounts(
+    _In_ PCM_KEY_BODY KeyBody,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PKEY_FULL_INFORMATION Merged,
+    _Out_ PNTSTATUS Status)
+{
+    KEY_FULL_INFORMATION Real, Virtual;
+    PCM_KEY_BODY Store, First, Second;
+    PVOID NameBuffer;
+    ULONG Extra;
+
+    if (!NT_SUCCESS(CmpReferenceStoreOfKeyBody(KeyBody, KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS, FALSE,
+                                               PreviousMode, &Store)))
+    {
+        return FALSE;
+    }
+
+    NameBuffer = ExAllocatePoolWithTag(PagedPool, CM_ENUM_NAME_BUFFER_SIZE, TAG_CM);
+    if (!NameBuffer)
+    {
+        *Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto Quickie;
+    }
+    *Status = CmpQueryKeyCounts(KeyBody, &Real);
+    if (NT_SUCCESS(*Status))
+        *Status = CmpQueryKeyCounts(Store, &Virtual);
+    if (!NT_SUCCESS(*Status))
+        goto Quickie;
+
+    *Merged = Real;
+    CmpMergeOrder(KeyBody, Store, FALSE, &First, &Second);
+    *Status = CmpCountUnshadowed(First, Second, FALSE, Virtual.SubKeys, NameBuffer, &Extra);
+    if (!NT_SUCCESS(*Status))
+        goto Quickie;
+    Merged->SubKeys = Real.SubKeys + Extra;
+    CmpMergeOrder(KeyBody, Store, TRUE, &First, &Second);
+    *Status = CmpCountUnshadowed(First, Second, TRUE, Real.Values, NameBuffer, &Extra);
+    if (!NT_SUCCESS(*Status))
+        goto Quickie;
+    Merged->Values = Virtual.Values + Extra;
+    Merged->MaxNameLen = max(Real.MaxNameLen, Virtual.MaxNameLen);
+    Merged->MaxClassLen = max(Real.MaxClassLen, Virtual.MaxClassLen);
+    Merged->MaxValueNameLen = max(Real.MaxValueNameLen, Virtual.MaxValueNameLen);
+    Merged->MaxValueDataLen = max(Real.MaxValueDataLen, Virtual.MaxValueDataLen);
+
+Quickie:
+    if (NameBuffer)
+        ExFreePoolWithTag(NameBuffer, TAG_CM);
     ObDereferenceObject(Store);
     return TRUE;
 }

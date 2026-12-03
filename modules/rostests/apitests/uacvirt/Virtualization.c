@@ -819,12 +819,12 @@ static void RunHardeningRows(VUSER *U1)
 {
     static const char *StoreLinkKey = "HKCU\\Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\VirtT";
     static const char *StoreLinkKeyWow = "HKCU\\Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\WOW6432Node\\VirtT";
-    char Out[1024], Before[256], After[256];
+    char Out[1024], WowOut[1024], Before[256], After[256];
     WCHAR Sddl[256], Args[512], LocalAppData[MAX_PATH], Path[MAX_PATH];
     SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
     HKEY Real, Target, Store;
     DWORD V;
-    int Code, Variant;
+    int Code, WowCode, Variant;
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
     RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtTarget");
@@ -854,8 +854,8 @@ static void RunHardeningRows(VUSER *U1)
         StringCchPrintfW(Args, _countof(Args), L"rlink %hs \\REGISTRY\\MACHINE\\SOFTWARE\\VirtTarget", StoreLinkKey);
         Code = RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
         StringCchPrintfW(Args, _countof(Args), L"rlink %hs \\REGISTRY\\MACHINE\\SOFTWARE\\VirtTarget", StoreLinkKeyWow);
-        RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
-        if (Code == 0)
+        WowCode = RunProbe(U1, L"uacvirt64.exe", Args, WowOut, sizeof(WowOut));
+        if (Code == 0 && WowCode == 0 && Has(WowOut, "rlink ok"))
         {
             Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT v 1", Out, sizeof(Out));
             ok(Code != 0 && Has(Out, "win32=5"), "store link (%c): the write through a planted store link must be denied: %s\n", 'a' + Variant, Out);
@@ -876,7 +876,7 @@ static void RunHardeningRows(VUSER *U1)
             RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
         }
         else
-            skip("store link (%c): the user cannot plant the link in the own store: %s\n", 'a' + Variant, Out);
+            ok(0, "store link (%c): the links could not be planted in the own store (native: %s, Wow6432Node: %s)\n", 'a' + Variant, Out, WowOut);
         RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtTarget");
     }
 

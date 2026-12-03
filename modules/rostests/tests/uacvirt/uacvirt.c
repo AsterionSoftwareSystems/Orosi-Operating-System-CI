@@ -412,6 +412,43 @@ static int FileListStress(const char *DirName, int Loops)
     return 0;
 }
 
+typedef LONG (NTAPI *PFN_QEA)(HANDLE, PVOID, PVOID, ULONG, BOOLEAN, PVOID, ULONG, PVOID, BOOLEAN);
+
+/* fea <path>: list the extended attributes of a file */
+static int FileEa(const char *Path)
+{
+    PFN_QEA Fn = (PFN_QEA)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryEaFile");
+    HANDLE H = CreateFileA(Path, GENERIC_READ | FILE_READ_EA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    union { char Raw[2048]; ULONG Align; } Buf;
+    PROBE_IOSB Iosb;
+    LONG St;
+    const char *E = Buf.Raw;
+
+    if (H == INVALID_HANDLE_VALUE)
+        return Fail("fea", GetLastError());
+    St = Fn(H, &Iosb, Buf.Raw, sizeof(Buf.Raw), FALSE, NULL, 0, NULL, TRUE);
+    CloseHandle(H);
+    if (St < 0)
+    {
+        printf("fea none nt=0x%08lx\n", (ULONG)St);
+        return 0;
+    }
+    for (;;)
+    {
+        ULONG Next = *(const ULONG *)E;
+        UCHAR NameLen = (UCHAR)E[5];
+        USHORT ValLen = *(const USHORT *)(E + 6);
+
+        printf("ea %.*s %u\n", NameLen, E + 8, ValLen);
+        if (!Next)
+            break;
+        E += Next;
+    }
+    printf("fea ok\n");
+    return 0;
+}
+
 /* flsp <pattern>: list what FindFirstFile returns for the pattern or exact name */
 static int FileFind(const char *Pattern)
 {
@@ -923,6 +960,8 @@ static int Dispatch(int argc, char **argv)
         return FileListRaw(argv[2], argv[3]);
     if (!strcmp(C, "flsstress") && argc == 4)
         return FileListStress(argv[2], atoi(argv[3]));
+    if (!strcmp(C, "fea") && argc == 3)
+        return FileEa(argv[2]);
     if (!strcmp(C, "flsp") && argc == 3)
         return FileFind(argv[2]);
     if (!strcmp(C, "fls") && argc == 3)

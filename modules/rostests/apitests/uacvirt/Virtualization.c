@@ -878,7 +878,7 @@ static void RunFileHardeningRows(VUSER *U1)
     DeleteFileW(Store);
     Code = RunProbe(U1, L"uacvirt32.exe", L"subst C:\\VirtRemap fw \"C:\\Program Files\\VirtT\\r.txt\" x", Out, sizeof(Out));
     ok(!Exists(Remap), "C: remap: a file appeared under the remapped C:: %s\n", Out);
-    ok(Code == 0 && Exists(Store), "C: remap: the write must land in the store of the real system volume: %s\n", Out);
+    ok(Code != 0 && Has(Out, "win32=5") && !Exists(Store), "C: remap: the write with a remapped C: must be denied and leave no store file: %s\n", Out);
     DeleteFileW(Remap);
     DeleteFileW(Store);
     RemoveDirectoryW(L"C:\\VirtRemap\\Program Files\\VirtT");
@@ -1431,17 +1431,18 @@ static void RunOptOutRows(VUSER *U1, VUSER *U2)
     ok(Code != 0 && Has(Out, "win32=5"), "opt-out: the registry write must be refused after the opt-out: %s\n", Out);
     ok(!StoreValue(U1, L"", L"o", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"o", KEY_WOW64_32KEY), "opt-out: a value appeared after the opt-out\n");
 
-    /* a 64-bit process is never redirected, even after it sets the flag */
+    /* a 64-bit process that sets the flag is redirected like any other (measured on the reference system) */
     if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
         Code = RunProbe(U1, L"uacvirt64.exe", L"on fw \"C:\\Program Files\\VirtT\\n64.txt\" x", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "opt-out: a 64-bit process must still be refused after tokset 1: %s\n", Out);
         StorePath(U1, L"Program Files\\VirtT\\n64.txt", Store, _countof(Store));
-        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\n64.txt"), "opt-out: a file appeared for a 64-bit process after tokset 1\n");
+        ok(Code == 0 && Exists(Store), "flag set in a 64-bit process: the write must land in the store: %s\n", Out);
+        ok(!Exists(PROBE_REAL_DIR L"\\n64.txt"), "flag set in a 64-bit process: a file appeared at the real location\n");
+        DeleteFileW(Store);
         Code = RunProbe(U1, L"uacvirt64.exe", L"on rw HKLM\\SOFTWARE\\VirtT n64 1", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "opt-out: a 64-bit registry write must still be refused after tokset 1: %s\n", Out);
-        ok(!StoreValue(U1, L"", L"n64", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_32KEY) &&
-           !RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_64KEY), "opt-out: a value appeared for a 64-bit process after tokset 1\n");
+        ok(Code == 0, "flag set in a 64-bit process: the registry write must be redirected: %s\n", Out);
+        ok(!RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_32KEY) && !RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_64KEY),
+           "flag set in a 64-bit process: the real key received the value\n");
     }
 
     /* other-user token (measured): a thread impersonating the logon token of another user reads Enabled 0, so its writes are

@@ -862,9 +862,9 @@ static int Dispatch(int argc, char **argv);
  * that effective token are printed first */
 int main(int argc, char **argv)
 {
-    if (argc > 2 && (!strcmp(argv[1], "off") || !strcmp(argv[1], "offopen")))
+    if (argc > 2 && (!strcmp(argv[1], "off") || !strcmp(argv[1], "offopen") || !strcmp(argv[1], "offp")))
     {
-        if (TokSet("0", !strcmp(argv[1], "off")))
+        if (TokSet("0", !strcmp(argv[1], "offp")))
             return 1;
         return Dispatch(argc - 1, argv + 1);
     }
@@ -883,9 +883,9 @@ int main(int argc, char **argv)
         DefineDosDeviceA(DDD_REMOVE_DEFINITION | DDD_RAW_TARGET_PATH | DDD_EXACT_MATCH_ON_REMOVE, "C:", Raw);
         return Rc;
     }
-    if (argc > 2 && !strcmp(argv[1], "on"))
+    if (argc > 2 && (!strcmp(argv[1], "on") || !strcmp(argv[1], "onp")))
     {
-        if (TokSet("1", 1))
+        if (TokSet("1", !strcmp(argv[1], "onp")))
             return 1;
         return Dispatch(argc - 1, argv + 1);
     }

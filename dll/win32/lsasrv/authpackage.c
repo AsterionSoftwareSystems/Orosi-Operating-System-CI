@@ -892,7 +892,10 @@ LsapCopyLocalGroups(
     PLSAP_TOKEN_GROUPS32 Groups32 = NULL;
     ULONG Attributes;
 
-    if (Wow64 && ClientGroupsCount > 1024)
+    /* The count comes from the client request; cap it on every path so the
+       size math below cannot wrap and the fill loop stays inside the
+       allocation. */
+    if (ClientGroupsCount > 1024)
         return STATUS_INVALID_PARAMETER;
 
     LocalGroupsLength = sizeof(TOKEN_GROUPS) +
@@ -930,7 +933,6 @@ LsapCopyLocalGroups(
         if (!NT_SUCCESS(Status))
             goto done;
 
-        LocalGroups->GroupCount = Groups32->GroupCount;
     }
     else
     {
@@ -942,6 +944,10 @@ LsapCopyLocalGroups(
         if (!NT_SUCCESS(Status))
             goto done;
     }
+
+    /* The in-buffer GroupCount is client-controlled; only the request count
+       matches what was read and what the fill loop below writes. */
+    LocalGroups->GroupCount = ClientGroupsCount;
 
 
     SidHeaderLength  = RtlLengthRequiredSid(0);

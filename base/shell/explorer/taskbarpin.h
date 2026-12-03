@@ -23,6 +23,7 @@ typedef BOOL (CALLBACK *TASKBAR_PIN_ENUM_PROC)(PCWSTR pszShortcut,
 
 BOOL TaskbarPin_IsPinnable(PCWSTR pszSource, CStringW *pTarget = NULL);
 BOOL TaskbarPin_IsDisabled();
+BOOL StartPin_IsDisabled();
 BOOL TaskbarPin_ResolveTarget(PCWSTR pszSource, CStringW &Target);
 HRESULT TaskbarPin_Find(PCWSTR pszTarget, CStringW *pShortcut = NULL, PCWSTR pszAppId = NULL);
 HRESULT TaskbarPin_Enum(TASKBAR_PIN_ENUM_PROC pfnCallback, LPARAM lParam);

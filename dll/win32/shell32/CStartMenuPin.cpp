@@ -588,9 +588,11 @@ CStartMenuPin::QueryContextMenu(HMENU hMenu, UINT indexMenu, UINT idCmdFirst, UI
         if (IsPinningDisabled(Kind))
             continue;
 
+        /* A list that cannot be read is skipped like a disabled one: returning an
+           error after an insert would leave an item whose id the next handler reuses */
         HRESULT hr = FindPinnedShortcut(Kind, Target, NULL);
         if (FAILED(hr))
-            return hr;
+            continue;
         BOOL bPinned = hr == S_OK;
         if (!bPinned && !bPinnable)
             continue;

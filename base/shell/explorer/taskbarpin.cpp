@@ -264,17 +264,31 @@ TaskbarPin_Launch(PCWSTR pszSource, HANDLE *phProcess)
 }
 
 static BOOL
-ReadTaskbarPinPolicy(HKEY hRoot)
+ReadPinPolicy(HKEY hRoot, PCWSTR pszValue)
 {
     DWORD dwValue = 0, cbValue = sizeof(dwValue), dwType = 0;
-    return SHGetValueW(hRoot, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer", L"NoPinningToTaskbar", &dwType, &dwValue, &cbValue) == ERROR_SUCCESS &&
+    return SHGetValueW(hRoot, L"Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer", pszValue, &dwType, &dwValue, &cbValue) == ERROR_SUCCESS &&
            dwType == REG_DWORD && dwValue != 0;
+}
+
+static BOOL
+ReadTaskbarPinPolicy(HKEY hRoot)
+{
+    return ReadPinPolicy(hRoot, L"NoPinningToTaskbar");
 }
 
 BOOL
 TaskbarPin_IsDisabled()
 {
     return ReadTaskbarPinPolicy(HKEY_CURRENT_USER) || ReadTaskbarPinPolicy(HKEY_LOCAL_MACHINE);
+}
+
+/* The policy that removes the Start menu's pinned list, as shell32 reads it */
+BOOL
+StartPin_IsDisabled()
+{
+    return ReadPinPolicy(HKEY_CURRENT_USER, L"NoStartMenuPinnedList") ||
+           ReadPinPolicy(HKEY_LOCAL_MACHINE, L"NoStartMenuPinnedList");
 }
 
 BOOL

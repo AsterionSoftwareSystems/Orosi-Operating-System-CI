@@ -4759,6 +4759,12 @@ HandleTrayContextMenu:
 
     LRESULT OnStartPinChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
+        /* An unregistered message id is 0 and would route WM_NULL here */
+        if (!m_StartPinChangedMsg)
+        {
+            bHandled = FALSE;
+            return 0;
+        }
         if (m_StartMenuHost && m_StartMenuHost->PinsChanged)
             m_StartMenuHost->PinsChanged();
         return 0;

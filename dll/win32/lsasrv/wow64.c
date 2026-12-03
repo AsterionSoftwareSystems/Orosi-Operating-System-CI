@@ -2,15 +2,15 @@
  * PROJECT:         ReactOS Local Security Authority Server
  * PURPOSE:         WoW64 client message translation
  *
- * A 32-bit client sends the LSA_API_MSG payload with 4-byte pointers.
- * The kernel normalizes the port header to the native layout and copies
- * the payload verbatim, so the 32-bit payload overlays the native union
- * (see LSA_API_MSG32 in sdk/include/reactos/subsys/lsass/lsass.h).
- * LsapWow64ToNative converts a received request to the native layout
- * before dispatch; LsapWow64FromNative rewrites the reply in the 32-bit
- * layout so the client reads its own wire format. Only the request kinds
- * whose payload contains pointers need conversion; the lookup payload is
- * width-clean and passes through untouched.
+ * A 32-bit client sends the LSA_API_MSG payload with 4-byte pointers
+ * while the port header stays width-independent, so pointer-bearing
+ * request kinds arrive with 32-bit field offsets (see LSA_API_MSG32 in
+ * sdk/include/reactos/subsys/lsass/lsass.h and the lsaw1 measurement
+ * cited there). LsapWow64ToNative converts a received request to the
+ * native layout before dispatch; LsapWow64FromNative rewrites the reply
+ * in the 32-bit layout so the client reads its own wire format. Only
+ * the request kinds whose payload contains pointers need conversion;
+ * the lookup payload is width-clean and passes through untouched.
  */
 
 #include "lsasrv.h"
@@ -36,11 +36,43 @@ LsapWow64Addr(
     return (ULONG)(Addr & MAXULONG);
 }
 
+
+NTSTATUS
+LsapWow64ConvertString32(
+    _In_ const LSA_WOW64_STRING *Source,
+    _In_ ULONG Base32,
+    _In_ PVOID Buffer,
+    _In_ ULONG BufferSize,
+    _Out_ PUNICODE_STRING Target)
+{
+    ULONG Offset;
+
+    Target->Length = Source->Length;
+    Target->MaximumLength = Source->Length;
+
+    if (Source->Length == 0)
+    {
+        Target->Buffer = NULL;
+        return STATUS_SUCCESS;
+    }
+
+    if (Source->Buffer < Base32)
+        return STATUS_INVALID_PARAMETER;
+
+    Offset = Source->Buffer - Base32;
+    if ((Offset > BufferSize) || (Source->Length > BufferSize - Offset))
+        return STATUS_INVALID_PARAMETER;
+
+    Target->Buffer = (PWCH)((ULONG_PTR)Buffer + Offset);
+    return STATUS_SUCCESS;
+}
+
 BOOLEAN
 LsapWow64IsWow64Request(
     _In_ PLSA_API_MSG RequestMsg,
     _In_opt_ PLSAP_LOGON_CONTEXT LogonContext)
 {
+
     if (LogonContext == NULL || !LogonContext->ClientWow64)
         return FALSE;
 

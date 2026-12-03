@@ -311,4 +311,14 @@ typedef struct _LSA_API_MSG32
     };
 } LSA_API_MSG32, *PLSA_API_MSG32;
 
+/* 32-bit MSV1_0 interactive logon submit buffer, as read back by lsasrv
+   for the session data of a WoW64 logon. */
+typedef struct _LSA_MSV1_0_INTERACTIVE_LOGON32
+{
+    ULONG MessageType;
+    LSA_WOW64_STRING LogonDomainName;
+    LSA_WOW64_STRING UserName;
+    LSA_WOW64_STRING Password;
+} LSA_MSV1_0_INTERACTIVE_LOGON32, *PLSA_MSV1_0_INTERACTIVE_LOGON32;
+
 #endif /* __INCLUDE_LSASS_LSASS_H */

@@ -27,9 +27,9 @@
 #      RUNVM      run-vm.sh: boots NAME RAM [qemu args], honours LABEL, IMG, PAYLOAD, ACCEL, PORT
 #                                                                       (default: the copy next to this script)
 #      MONPY      mon.py: sends one HMP command to the VM monitor      (default: the copy next to this script)
-#      VMDIR      directory holding RUNNING.txt (the VM cap register)  (default /e/LiberNT/vm)
+#      VMDIR      directory holding RUNNING.txt (the VM cap register)  (default /c/LiberNT/vm)
 #      OVERLAY_DIR  per-VM directories made by run-vm.sh               (default /c/LiberNT/vm/overlays)
-#      OUT_ROOT   output root                                          (default E:/LiberNT/results/smoke)
+#      OUT_ROOT   output root                                          (default C:/LiberNT/results/smoke)
 #      IMGDIR     where CI images are fetched (IMG_DIR also works)     (default C:/LiberNT/images)
 #      REPO       owner/name for run ids and base lookup               (default LeewayOpenSoftware/Orosi)
 #      GH         gh binary                                            (default C:/LiberNT/tools/gh/bin/gh.exe)
@@ -40,10 +40,10 @@
 #      ACCEL      whpx | tcg               (default whpx)
 #      BOOT_TIMEOUT  seconds to wait for the desktop (default 240)
 #      KEEP_VM=1  leave the VM running when done
-#      VMDIR      directory holding run-vm.sh and mon.py (default: /e/LiberNT/vm)
+#      VMDIR      directory holding run-vm.sh and mon.py (default: /c/LiberNT/vm)
 #
 # The guest is driven only through the QEMU monitor (sendkey / screendump), never the host input.
-# The VM is registered in E:/LiberNT/vm/RUNNING.txt while it runs and always removed on exit.
+# The VM is registered in C:/LiberNT/vm/RUNNING.txt while it runs and always removed on exit.
 
 set -u
 # Run from a private copy of this script and its helpers: sh reads a script incrementally, so editing the file while
@@ -57,13 +57,13 @@ if [ -z "${SMOKE_SNAP:-}" ]; then
   sh "$_snap/libernt-smoke.sh" "$@"; _rc=$?; rm -rf "$_snap"; exit $_rc
 fi
 IMGARG=${1:?usage: libernt-smoke.sh <image.img|artifact.zip|run-id> [name]}
-OUT_ROOT=${OUT_ROOT:-E:/LiberNT/results/smoke}
+OUT_ROOT=${OUT_ROOT:-C:/LiberNT/results/smoke}
 IMG_DIR=${IMGDIR:-${IMG_DIR:-C:/LiberNT/images}}
 REPO=${REPO:-LeewayOpenSoftware/Orosi}
 GH=${GH:-C:/LiberNT/tools/gh/bin/gh.exe}
 RAM=${RAM:-3072}
 BOOT_TIMEOUT=${BOOT_TIMEOUT:-240}
-VMDIR=${VMDIR:-/e/LiberNT/vm}          # where RUNNING.txt lives (the VM-cap register)
+VMDIR=${VMDIR:-/c/LiberNT/vm}          # where RUNNING.txt lives (the VM-cap register)
 RUNNING=${RUNNING:-$VMDIR/RUNNING.txt}
 Q=${QEMU:-/c/msys64/ucrt64/bin}
 PY=${PY:-/c/msys64/usr/bin/python3}
@@ -457,7 +457,7 @@ lumdelta() {
 #  (c) click the button of the NON-minimised active window: does it minimise?
 #  (b) does the button show hover / pressed under the QMP pointer? (luminance of the button rectangle, x1000)
 #  (a) after the click: did a NEW window open (a window at a different position/size) instead of the old one?
-#  (d) the same click with the PS/2 relative pointer (stepped path, E:/LiberNT/vm/click.py), on the minimised window.
+#  (d) the same click with the PS/2 relative pointer (stepped path, C:/LiberNT/vm/click.py), on the minimised window.
 # Informational lines only (INFO); the FAIL for the QMP restore is logged above.
 taskbar_probe() {
   lb=$1; bx0=$TBX; by0=$((SH - TB / 2)); rx=$((bx0 - 22)); ry=$((SH - TB + 8)); rbox=44x30+$rx+$ry; ob=$box0

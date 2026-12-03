@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright 2026 Leeway Open Software
 # mon.py NAME CMD...   send HMP commands to a VM started by run-vm.sh (monitor on 127.0.0.1:<vm/NAME/monitor.port>)
-#   python3 mon.py creed-p1 "screendump E:/LiberNT/results/x.ppm"   (then: magick x.ppm x.png)
+#   python3 mon.py creed-p1 "screendump C:/LiberNT/results/x.ppm"   (then: magick x.ppm x.png)
 #   python3 mon.py creed-p1 "sendkey ctrl-alt-delete"
 #   python3 mon.py creed-p1 --type "notepad"     types text with sendkey (us layout), one key at a time
 import socket, sys, time, os

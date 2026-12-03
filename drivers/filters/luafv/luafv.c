@@ -916,22 +916,24 @@ LuafvCopyEas(
     InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)SourceName,
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
                                NULL, NULL);
+    /* FILE_READ_EA is the access the real DACL is checked against (so a caller
+     * without read-EA copies nothing); FILE_READ_ATTRIBUTES is added only so file
+     * systems that reject a read-EA-only open still accept it. */
     Status = FltCreateFileEx(gLuafvFilter, Instance, &Source, &SourceObj,
-                             FILE_READ_EA | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
-                             FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
+                             FILE_READ_EA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, &ObjAttr,
+                             &Iosb, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
                              FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
                                  FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
     if (!NT_SUCCESS(Status))
         return;
 
+    /* Size the buffer from the EA-size hint when available, but query regardless:
+     * the hint is the on-disk size and some file systems report it as zero even
+     * when the file has extended attributes. ZwQueryEaFile returns the real list
+     * (or no-EAs). Allocate with slack and retry once at the cap on overflow. */
     Status = FltQueryInformationFile(Instance, SourceObj, &EaInfo, sizeof(EaInfo),
                                      FileEaInformation, &Returned);
-    if (!NT_SUCCESS(Status) || EaInfo.EaSize == 0)
-        goto Cleanup;
-
-    /* EaSize is the on-disk size and can be smaller than the full-EA list, so
-     * allocate with slack and retry once at the cap on overflow. */
-    Cap = EaInfo.EaSize + 0x1000;
+    Cap = (NT_SUCCESS(Status) && EaInfo.EaSize > 0) ? EaInfo.EaSize + 0x1000 : 0x1000;
     if (Cap > 0x10000)
         Cap = 0x10000;
     InBuf = ExAllocatePoolWithTag(PagedPool, Cap, LUAFV_POOL_TAG);

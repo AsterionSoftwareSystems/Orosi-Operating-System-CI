@@ -863,6 +863,11 @@ static void RunOptOutRows(VUSER *U1)
     ok(Has(Out, "tokset ok") && Code != 0 && Has(Out, "win32=5"), "S4: after clearing its own flag the write must be refused: %s\n", Out);
     StorePath(U1, L"Program Files\\VirtT\\o.txt", Store, _countof(Store));
     ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\o.txt"), "S4: a file appeared after the opt-out\n");
+    /* the opt-out above used the process pseudo-handle (GetCurrentProcessToken); now through an opened handle */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"offopen fw \"C:\\Program Files\\VirtT\\o2.txt\" x", Out, sizeof(Out));
+    ok(Has(Out, "tokset ok") && Code != 0 && Has(Out, "win32=5"), "S4: opt-out through an opened handle: %s\n", Out);
+    StorePath(U1, L"Program Files\\VirtT\\o2.txt", Store, _countof(Store));
+    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\o2.txt"), "S4: a file appeared after the opt-out through an opened handle\n");
     Code = RunProbe(U1, L"uacvirt32.exe", L"off rw HKLM\\SOFTWARE\\VirtT o 1", Out, sizeof(Out));
     ok(Code != 0 && Has(Out, "win32=5"), "S4: the registry write must be refused after the opt-out: %s\n", Out);
     ok(!StoreValue(U1, L"", L"o", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"o", KEY_WOW64_32KEY), "S4: a value appeared after the opt-out\n");

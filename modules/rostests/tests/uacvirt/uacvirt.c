@@ -91,22 +91,26 @@ static int Tok(void)
     return 0;
 }
 
-static int TokSet(const char *Arg)
+/* Pseudo selects the process pseudo-handle (-4), the handle GetCurrentProcessToken returns; otherwise the
+ * token is opened with TOKEN_ADJUST_DEFAULT */
+static int TokSet(const char *Arg, int Pseudo)
 {
-    HANDLE Token;
+    HANDLE Token = (HANDLE)(LONG_PTR)-4;
     DWORD Value = (DWORD)atoi(Arg);
 
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &Token))
+    if (!Pseudo && !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &Token))
         return Fail("tokset", GetLastError());
     if (!SetTokenInformation(Token, (TOKEN_INFORMATION_CLASS)PROBE_TOKEN_VIRT_ENABLED, &Value, sizeof(Value)))
     {
         DWORD Err = GetLastError();
 
-        CloseHandle(Token);
+        if (!Pseudo)
+            CloseHandle(Token);
         return Fail("tokset", Err);
     }
-    CloseHandle(Token);
-    printf("tokset ok enabled=%lu\n", Value);
+    if (!Pseudo)
+        CloseHandle(Token);
+    printf("tokset ok enabled=%lu via %s\n", Value, Pseudo ? "pseudo-handle" : "opened handle");
     return 0;
 }
 
@@ -590,7 +594,7 @@ static int RegSetHandle(const char *Handle, const char *Name, const char *Value)
 
 static int Usage(void)
 {
-    printf("uacvirt: tok | tokset <0|1> | fw <path> <text> | fr <path> | fd <path> | fmv <a> <b> | frn <path> <newname> |\n"
+    printf("uacvirt: tok | tokset <0|1> | toksetp <0|1> | fw <path> <text> | fr <path> | fd <path> | fmv <a> <b> | frn <path> <newname> |\n"
            "        fls <dir> | fn <path> | rw <key> <name> <dword> | rc <key> | rr <key> <name|(default)> |\n"
            "        rd <key> [name] | rls <key> | rnotify <key> <ms>\n");
     return 1;
@@ -603,9 +607,9 @@ static int Dispatch(int argc, char **argv);
  * that effective token are printed first */
 int main(int argc, char **argv)
 {
-    if (argc > 2 && !strcmp(argv[1], "off"))
+    if (argc > 2 && (!strcmp(argv[1], "off") || !strcmp(argv[1], "offopen")))
     {
-        if (TokSet("0"))
+        if (TokSet("0", !strcmp(argv[1], "off")))
             return 1;
         return Dispatch(argc - 1, argv + 1);
     }
@@ -641,7 +645,9 @@ static int Dispatch(int argc, char **argv)
     if (!strcmp(C, "tok"))
         return Tok();
     if (!strcmp(C, "tokset") && argc == 3)
-        return TokSet(argv[2]);
+        return TokSet(argv[2], 0);
+    if (!strcmp(C, "toksetp") && argc == 3)
+        return TokSet(argv[2], 1);
     if (!strcmp(C, "fw") && argc == 4)
         return FileWrite(argv[2], argv[3]);
     if (!strcmp(C, "fr") && argc == 3)

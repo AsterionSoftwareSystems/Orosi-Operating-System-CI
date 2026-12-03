@@ -274,9 +274,23 @@ START_TEST(RegVirtualization)
         }
         else
         {
+            DWORD One = 1;
+
+            /* DONT_SILENT_FAIL clear (Win11): the write open succeeds with the read access only, and the
+               write itself is refused with nothing stored anywhere */
             Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0,
-                                  KEY_SET_VALUE, &Key);
-            ok(Error == ERROR_ACCESS_DENIED, "Excluded key opened for write: %ld\n", Error);
+                                  KEY_QUERY_VALUE | KEY_SET_VALUE, &Key);
+            ok(Error == ERROR_SUCCESS, "Excluded key, write open (silent fail): %ld\n", Error);
+            if (Error == ERROR_SUCCESS)
+            {
+                Error = RegSetValueExW(Key, VIRT_VALUE, 0, REG_DWORD, (PBYTE)&One, sizeof(One));
+                ok(Error == ERROR_ACCESS_DENIED, "Write to an excluded key: %ld\n", Error);
+                RegCloseKey(Key);
+            }
+            Error = RegOpenKeyExW(HKEY_CURRENT_USER,
+                                  L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\Microsoft\\Windows NT", 0,
+                                  KEY_READ, &Key);
+            ok(Error == ERROR_FILE_NOT_FOUND, "An excluded key got a store twin: %ld\n", Error);
             if (Error == ERROR_SUCCESS)
                 RegCloseKey(Key);
         }

@@ -41,17 +41,46 @@ LuafvRelativeStartsWith(
 
 static
 BOOLEAN
+LuafvRelativeContains(
+    _In_ PCUNICODE_STRING Relative,
+    _In_ PCWSTR Needle)
+{
+    UNICODE_STRING NeedleString;
+    UNICODE_STRING Window;
+    USHORT Chars, NeedleChars, i;
+
+    RtlInitUnicodeString(&NeedleString, Needle);
+    if (NeedleString.Length == 0 || Relative->Length < NeedleString.Length)
+        return FALSE;
+
+    NeedleChars = NeedleString.Length / sizeof(WCHAR);
+    Chars = Relative->Length / sizeof(WCHAR);
+    Window.Length = Window.MaximumLength = NeedleString.Length;
+    for (i = 0; i + NeedleChars <= Chars; i++)
+    {
+        Window.Buffer = &Relative->Buffer[i];
+        if (RtlEqualUnicodeString(&Window, &NeedleString, TRUE))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static
+BOOLEAN
 LuafvPathInScope(
     _In_ PCUNICODE_STRING Relative)
 {
     /* The virtual store covers the system drive except the per-user profiles and
      * the measured excluded subtree; redirection itself is triggered only by a
-     * real access denial (in the write path). Because the store lives under a
-     * user profile, excluding \Users also keeps a store path from re-entering
-     * virtualization. */
+     * real access denial (in the write path). */
     if (LuafvRelativeStartsWith(Relative, L"\\Users\\"))
         return FALSE;
     if (LuafvRelativeStartsWith(Relative, L"\\ProgramData\\Microsoft\\Windows\\"))
+        return FALSE;
+    /* Never treat a path that is already inside a virtual store as a candidate,
+     * so a redirected create cannot nest a store within a store even when the
+     * profile lives outside \Users. */
+    if (LuafvRelativeContains(Relative, L"\\AppData\\Local\\VirtualStore\\"))
         return FALSE;
     return TRUE;
 }
@@ -449,6 +478,127 @@ LuafvReparseToStore(
     return FLT_PREOP_COMPLETE;
 }
 
+/* A single probe open that ENFORCES the real ACL in the caller's context
+ * (OBJ_FORCE_ACCESS_CHECK) and is issued below our own instance so it never
+ * re-enters this callback. It can only observe access the caller already has; it
+ * never weakens or grants access. Returns the open status; closes any handle. */
+static
+NTSTATUS
+LuafvProbeOpen(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PCUNICODE_STRING Name,
+    _In_ ACCESS_MASK DesiredAccess,
+    _In_ ULONG CreateOptions)
+{
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    HANDLE Handle = NULL;
+    NTSTATUS Status;
+
+    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)Name,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL, DesiredAccess, &ObjAttr,
+                             &Iosb, NULL, FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_OPEN, CreateOptions, NULL, 0, 0);
+    if (NT_SUCCESS(Status))
+        FltClose(Handle);
+    return Status;
+}
+
+/* Whether the caller's real write would be denied by the real ACL: probe the
+ * file for write access, and for a not-yet-existing file probe the parent
+ * directory for add access. Only an explicit denial redirects; any other result
+ * keeps the real path. */
+static
+BOOLEAN
+LuafvRealWriteWouldBeDenied(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PFLT_FILE_NAME_INFORMATION NameInfo)
+{
+    NTSTATUS Status;
+
+    Status = LuafvProbeOpen(Instance, &NameInfo->Name, FILE_WRITE_DATA,
+                            FILE_NON_DIRECTORY_FILE);
+    if (Status == STATUS_ACCESS_DENIED)
+        return TRUE;
+    if (NT_SUCCESS(Status))
+        return FALSE;
+    if (Status != STATUS_OBJECT_NAME_NOT_FOUND &&
+        Status != STATUS_OBJECT_PATH_NOT_FOUND)
+        return FALSE;
+
+    /* The file does not exist: a new create. Test the parent for add access. */
+    if (NameInfo->ParentDir.Length == 0)
+        return FALSE;
+    Status = LuafvProbeOpen(Instance, &NameInfo->ParentDir, FILE_ADD_FILE,
+                            FILE_DIRECTORY_FILE);
+    return (Status == STATUS_ACCESS_DENIED);
+}
+
+/* A disposition that creates the file when it is absent, so the redirected
+ * create can itself populate the store. Open/overwrite of an existing file needs
+ * a copy-on-write first and is handled in a later commit. */
+static
+BOOLEAN
+LuafvDispositionCreates(
+    _In_ PFLT_CALLBACK_DATA Data)
+{
+    ULONG Disposition = (Data->Iopb->Parameters.Create.Options >> 24) & 0xFF;
+
+    return (Disposition == FILE_CREATE ||
+            Disposition == FILE_OPEN_IF ||
+            Disposition == FILE_OVERWRITE_IF ||
+            Disposition == FILE_SUPERSEDE);
+}
+
+/* Create the store directory tree up to the file's parent, in the caller's
+ * context, so the redirected create lands in the per-user store. Existing levels
+ * (the profile) simply open. */
+static
+VOID
+LuafvCreateStoreTree(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PCUNICODE_STRING StorePath)
+{
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    HANDLE Handle;
+    UNICODE_STRING Dir;
+    NTSTATUS Status;
+    USHORT Chars = StorePath->Length / sizeof(WCHAR);
+    USHORT LastSep = 0;
+    USHORT i;
+
+    for (i = 0; i < Chars; i++)
+    {
+        if (StorePath->Buffer[i] == L'\\')
+            LastSep = i;
+    }
+    if (LastSep == 0)
+        return;
+
+    Dir.Buffer = StorePath->Buffer;
+    for (i = 1; i <= LastSep; i++)
+    {
+        if (i != LastSep && StorePath->Buffer[i] != L'\\')
+            continue;
+
+        Dir.Length = Dir.MaximumLength = (USHORT)(i * sizeof(WCHAR));
+        InitializeObjectAttributes(&ObjAttr, &Dir,
+                                   OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE, NULL, NULL);
+        Handle = NULL;
+        Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL,
+                                 FILE_LIST_DIRECTORY, &ObjAttr, &Iosb, NULL,
+                                 FILE_ATTRIBUTE_NORMAL,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 FILE_OPEN_IF, FILE_DIRECTORY_FILE, NULL, 0, 0);
+        if (NT_SUCCESS(Status))
+            FltClose(Handle);
+    }
+}
+
 static
 FLT_PREOP_CALLBACK_STATUS
 FLTAPI
@@ -514,11 +664,25 @@ LuafvPreCreate(
                 {
                     FLT_PREOP_CALLBACK_STATUS Callback = FLT_PREOP_SUCCESS_NO_CALLBACK;
 
-                    /* A virtualized copy already exists: redirect the create to
-                     * it. The access-denial probe and copy-on-write that create a
-                     * new store copy land in the next commits. */
+                    /* A virtualized copy already exists: redirect to it. Else, if
+                     * the caller's real write would be denied and the create
+                     * would populate a new file, create the store tree and
+                     * redirect so the write lands in the per-user store. A denied
+                     * open/overwrite of an existing real file needs a
+                     * copy-on-write first and is handled in a later commit.
+                     * Note: the exists-check and the reparse are not atomic; if
+                     * the store copy is removed in between, the redirected open
+                     * fails not-found (rare; a post-op retry is a follow-up). */
                     if (LuafvStoreExists(FltObjects->Instance, &StorePath))
+                    {
                         Callback = LuafvReparseToStore(Data, &StorePath);
+                    }
+                    else if (LuafvDispositionCreates(Data) &&
+                             LuafvRealWriteWouldBeDenied(FltObjects->Instance, NameInfo))
+                    {
+                        LuafvCreateStoreTree(FltObjects->Instance, &StorePath);
+                        Callback = LuafvReparseToStore(Data, &StorePath);
+                    }
 
                     ExFreePoolWithTag(StorePath.Buffer, LUAFV_POOL_TAG);
 

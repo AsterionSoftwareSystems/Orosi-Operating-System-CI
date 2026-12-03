@@ -167,7 +167,7 @@ SecureDesktopBegin(
 }
 
 static
-VOID
+DWORD
 SecureDesktopEnd(
     _In_ handle_t hBinding)
 {
@@ -183,8 +183,9 @@ SecureDesktopEnd(
     }
     RpcEndExcept;
     if (dwError != ERROR_SUCCESS)
-        ERR("The secure desktop could not be released: Error %lu (winlogon returns on its own)\n", dwError);
+        ERR("The secure desktop could not be released: Error %lu\n", dwError);
     RpcBindingFree(&hBinding);
+    return dwError;
 }
 
 /* One prompt per logon session at a time; *Busy tells "one is open" apart from a slot that
@@ -1825,11 +1826,14 @@ RAiLaunchAdminProcess(
             dwError = AskConsent(SessionId, ConsentDesktop, FinalPath, pRequest->CommandLine, NULL, NULL, hwndOwner,
                                  &Allowed);
         }
-        /* consent.exe is gone here on every path (the prompt call waits for it or ends it) */
+        /* consent.exe is gone here on every path (the prompt call waits for it or ends it).
+         * The End is synchronous: nothing launches on a desktop that is not really back */
         if (hSecureDesktop != NULL)
         {
-            SecureDesktopEnd(hSecureDesktop);
+            DWORD EndError = SecureDesktopEnd(hSecureDesktop);
             hSecureDesktop = NULL;
+            if (EndError != ERROR_SUCCESS && dwError == ERROR_SUCCESS)
+                dwError = ERROR_ACCESS_DENIED;
         }
         if (dwError != ERROR_SUCCESS)
             goto done;
@@ -2392,10 +2396,13 @@ RAiActivateElevatedClass(
             dwError = AskConsent(SessionId, ConsentDesktop, Class.Surrogate ? DllFinal : ServerFinal, L"",
                                  Class.DisplayName, Icon, hwndOwner, &Allowed);
         }
+        /* The End is synchronous: nothing launches on a desktop that is not really back */
         if (hSecureDesktop != NULL)
         {
-            SecureDesktopEnd(hSecureDesktop);
+            DWORD EndError = SecureDesktopEnd(hSecureDesktop);
             hSecureDesktop = NULL;
+            if (EndError != ERROR_SUCCESS && dwError == ERROR_SUCCESS)
+                dwError = ERROR_ACCESS_DENIED;
         }
         if (dwError != ERROR_SUCCESS)
         {

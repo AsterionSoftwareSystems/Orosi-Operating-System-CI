@@ -4,10 +4,11 @@
  * PURPOSE:     File virtualization minifilter: for a virtualization-enabled
  *              token, a write denied under a protected root is redirected to
  *              the per-user virtual store and reads merge the store over the
- *              original. This commit adds the protected-root classifier and the
- *              executable-extension exclusion; the token eligibility gate, the
- *              per-user store resolver, write redirection and read merge land in
- *              later commits.
+ *              original. This source registers the filter, gates on the caller
+ *              token's virtualization-enabled flag, and classifies the path
+ *              against the protected roots and the executable-extension
+ *              exclusion; the per-user store resolver, write redirection and
+ *              read merge land in later commits.
  */
 
 #include "luafv.h"
@@ -94,6 +95,41 @@ LuafvIsExecutableExtension(
     return FALSE;
 }
 
+/* The caller's primary token is virtualization-enabled only for the eligible
+ * case (a 32-bit unmanifested interactive process on an allowed token, with the
+ * policy on at creation). Elevated, service, SYSTEM, network and 64-bit callers
+ * are never enabled, so this is the single eligibility gate; no policy value is
+ * read here. */
+static
+BOOLEAN
+LuafvRequestorIsVirtualizationEnabled(
+    _In_ PFLT_CALLBACK_DATA Data)
+{
+    PEPROCESS Process;
+    PACCESS_TOKEN Token;
+    PULONG Enabled = NULL;
+    NTSTATUS Status;
+    BOOLEAN Result = FALSE;
+
+    Process = FltGetRequestorProcess(Data);
+    if (Process == NULL)
+        return FALSE;
+
+    Token = PsReferencePrimaryToken(Process);
+    if (Token == NULL)
+        return FALSE;
+
+    Status = SeQueryInformationToken(Token, TokenVirtualizationEnabled, (PVOID *)&Enabled);
+    PsDereferencePrimaryToken(Token);
+
+    if (NT_SUCCESS(Status) && Enabled != NULL)
+    {
+        Result = (*Enabled != 0);
+        ExFreePool(Enabled);
+    }
+    return Result;
+}
+
 static
 VOID
 FLTAPI
@@ -152,6 +188,11 @@ LuafvPreCreate(
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
 
+    /* Eligibility is a token property; test it before the costlier normalized
+     * name query so an ineligible caller pays nothing. */
+    if (!LuafvRequestorIsVirtualizationEnabled(Data))
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+
     if (Data->Iopb->TargetFileObject == NULL ||
         (Data->Iopb->Parameters.Create.Options & FILE_OPEN_BY_FILE_ID))
     {
@@ -176,9 +217,9 @@ LuafvPreCreate(
         if (LuafvClassifyRoot(&Relative) != LuafvRootNone &&
             !LuafvIsExecutableExtension(&NameInfo->FinalComponent))
         {
-            /* Candidate path under a protected root. The token eligibility
-             * gate and the write/read redirect are added in later commits;
-             * this commit only classifies and keeps the real result. */
+            /* Eligible token, candidate path under a protected root. The write
+             * and read redirect to the per-user store are added in later
+             * commits; this commit gates eligibility and classifies only. */
         }
     }
 

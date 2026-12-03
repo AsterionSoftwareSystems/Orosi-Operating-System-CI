@@ -145,6 +145,9 @@ SM3IsTaskbarCentered(VOID)
 typedef CWinTraits<WS_POPUP | WS_CLIPCHILDREN,
                    WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED> CStartMenu3Traits;
 
+class CStartMenu3Wnd;
+static VOID StartMenu3DestroyInstance(CStartMenu3Wnd *pMenu);
+
 class CStartMenu3Wnd :
     public CWindowImpl<CStartMenu3Wnd, CWindow, CStartMenu3Traits>
 {
@@ -165,6 +168,7 @@ public:
     int m_iPressed;
     BOOL m_bTracking;
     BOOL m_bInMenu;
+    BOOL m_bDestroyPending;
 
     int m_AnimPhase;
     ULONGLONG m_AnimT0;
@@ -178,7 +182,7 @@ public:
         m_Tray(NULL), m_hwndTray(NULL), m_hwndEdit(NULL),
         m_hFontText(NULL), m_hFontHeader(NULL), m_hFontSmall(NULL),
         m_iDpi(96), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
-        m_bTracking(FALSE), m_bInMenu(FALSE),
+        m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
         m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM)
     {
@@ -207,6 +211,17 @@ public:
     {
         if (IsWindow())
             DestroyWindow();
+    }
+
+    /* A live style switch can tear the host down from inside a popup menu's
+       modal loop: end the menu and let the caller finish the destruction */
+    BOOL DeferDestroy()
+    {
+        if (!m_bInMenu)
+            return FALSE;
+        m_bDestroyPending = TRUE;
+        EndMenu();
+        return TRUE;
     }
 
     BOOL IsMenuVisible()
@@ -418,6 +433,12 @@ public:
                                   pt.x, pt.y, 0, m_hWnd, NULL);
         m_bInMenu = FALSE;
         DestroyMenu(hMenu);
+
+        if (m_bDestroyPending)
+        {
+            StartMenu3DestroyInstance(this);
+            return;
+        }
 
         if (nCmd)
         {
@@ -928,17 +949,24 @@ BOOL StartMenu3_IsVisible(VOID)
     return g_pStartMenu3 && g_pStartMenu3->IsMenuVisible();
 }
 
-VOID StartMenu3_Destroy(VOID)
+static VOID StartMenu3DestroyInstance(CStartMenu3Wnd *pMenu)
 {
-    if (g_pStartMenu3)
-    {
-        g_pStartMenu3->Term();
-        delete g_pStartMenu3;
-        g_pStartMenu3 = NULL;
-    }
-    if (g_SM3EditBrush)
+    pMenu->Term();
+    delete pMenu;
+
+    /* The edit brush is shared: a host created meanwhile keeps it */
+    if (!g_pStartMenu3 && g_SM3EditBrush)
     {
         DeleteObject(g_SM3EditBrush);
         g_SM3EditBrush = NULL;
     }
+}
+
+VOID StartMenu3_Destroy(VOID)
+{
+    CStartMenu3Wnd *pMenu = g_pStartMenu3;
+
+    g_pStartMenu3 = NULL;
+    if (pMenu && !pMenu->DeferDestroy())
+        StartMenu3DestroyInstance(pMenu);
 }

@@ -1148,6 +1148,13 @@ public:
             case WM_CHAR:
                 if (wParam == L'\t' || wParam == L'\r')
                     return 0;   /* taken as keys above; keep the edit quiet */
+                if (pThis->m_iFocus != SM3F_SEARCH)
+                {
+                    if (wParam == L' ')
+                        return 0;   /* Space acted on the focused element */
+                    if (wParam >= L' ')
+                        pThis->SetFocusZone(SM3F_SEARCH);   /* typing goes to the search box */
+                }
                 /* fall through */
             case WM_KEYUP:
                 if (::GetWindowTextLengthW(hwnd) <= 1)

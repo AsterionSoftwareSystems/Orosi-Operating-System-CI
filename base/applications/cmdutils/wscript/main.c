@@ -547,10 +547,13 @@ static BOOL load_typelib(void)
 {
     ITypeLib *typelib;
     HRESULT hres;
+    WCHAR tlbpath[MAX_PATH];
 
-    /* REGKIND_NONE: only the type info is needed; a relative path would otherwise make
-       LoadTypeLib register the library (HKLM write), which a filtered admin cannot do. */
-    hres = LoadTypeLibEx(L"wscript.exe", REGKIND_NONE, &typelib);
+    /* Load this host's own embedded type library by full path: only the type info is needed, and a
+       full path avoids the implicit HKLM registration and loading a planted typelib from the cwd. */
+    if(!GetModuleFileNameW(NULL, tlbpath, ARRAY_SIZE(tlbpath)))
+        return FALSE;
+    hres = LoadTypeLibEx(tlbpath, REGKIND_NONE, &typelib);
     if(FAILED(hres))
         return FALSE;
 

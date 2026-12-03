@@ -95,6 +95,10 @@ DeviceIoctl(_In_ ULONG Access,
         return S_OK;
     }
 
+    /* A too-small buffer reports the size the caller needs. */
+    if (Status == STATUS_BUFFER_TOO_SMALL && BytesReturned != NULL)
+        *BytesReturned = (ULONG)IoStatusBlock.Information;
+
     return StatusToHResult(Status);
 }
 

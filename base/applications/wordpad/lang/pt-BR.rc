@@ -178,6 +178,7 @@ END
 STRINGTABLE
 BEGIN
     STRING_DEFAULT_FILENAME,     "Documento"
+    STRING_APP_NAME,     "WordPad"
     STRING_PROMPT_SAVE_CHANGES,  "Salvar as alterações de '%s'?"
     STRING_SEARCH_FINISHED,      "Acabou a pesquisa do documento."
     STRING_LOAD_RICHED_FAILED,   "Falha ao carregar a biblioteca RichEdit."

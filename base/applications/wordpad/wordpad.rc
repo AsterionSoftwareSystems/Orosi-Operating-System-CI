@@ -207,10 +207,10 @@ BEGIN
     STRING_PREVIEW_CLOSE,            "Close"
     STRING_PREVIEW_PAGE,             "Page"
     STRING_PREVIEW_PAGES,            "Pages"
-    STRING_UNITS_CM,                 "#msgctxt#unit: centimeter#cm"
-    STRING_UNITS_IN,                 "#msgctxt#unit: inch#in"
+    STRING_UNITS_CM,                 "cm"
+    STRING_UNITS_IN,                 "in"
     STRING_UNITS_INCH,               "inch"
-    STRING_UNITS_PT,                 "#msgctxt#unit: point#pt"
+    STRING_UNITS_PT,                 "pt"
 END
 
 STRINGTABLE
@@ -339,23 +339,23 @@ BEGIN
     "1",          ID_BACK_1,          VIRTKEY, CONTROL
     "2",          ID_BACK_2,          VIRTKEY, CONTROL
     VK_F3,        ID_FIND_NEXT,       VIRTKEY
-    "#msgctxt#accelerator Align Left#L",   ID_ALIGN_LEFT, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Align Center#E", ID_ALIGN_CENTER, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Align Right#R",  ID_ALIGN_RIGHT, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Find#F",         ID_FIND, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Replace#H",      ID_REPLACE, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Select All#A",   ID_EDIT_SELECTALL, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Cut#X",          ID_EDIT_CUT, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Copy#C",         ID_EDIT_COPY, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Undo#Z",         ID_EDIT_UNDO, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Redo#Y",         ID_EDIT_REDO, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Bold#B",         ID_FORMAT_BOLD, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Italic#I",       ID_FORMAT_ITALIC, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Underline#U",    ID_FORMAT_UNDERLINE, VIRTKEY, CONTROL
-    "#msgctxt#accelerator New#N",          ID_FILE_NEW, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Open#O",         ID_FILE_OPEN, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Save#S",         ID_FILE_SAVE, VIRTKEY, CONTROL
-    "#msgctxt#accelerator Print#P",        ID_PRINT, VIRTKEY, CONTROL
+    "L",   ID_ALIGN_LEFT, VIRTKEY, CONTROL
+    "E", ID_ALIGN_CENTER, VIRTKEY, CONTROL
+    "R",  ID_ALIGN_RIGHT, VIRTKEY, CONTROL
+    "F",         ID_FIND, VIRTKEY, CONTROL
+    "H",      ID_REPLACE, VIRTKEY, CONTROL
+    "A",   ID_EDIT_SELECTALL, VIRTKEY, CONTROL
+    "X",          ID_EDIT_CUT, VIRTKEY, CONTROL
+    "C",         ID_EDIT_COPY, VIRTKEY, CONTROL
+    "Z",         ID_EDIT_UNDO, VIRTKEY, CONTROL
+    "Y",         ID_EDIT_REDO, VIRTKEY, CONTROL
+    "B",         ID_FORMAT_BOLD, VIRTKEY, CONTROL
+    "I",       ID_FORMAT_ITALIC, VIRTKEY, CONTROL
+    "U",    ID_FORMAT_UNDERLINE, VIRTKEY, CONTROL
+    "N",          ID_FILE_NEW, VIRTKEY, CONTROL
+    "O",         ID_FILE_OPEN, VIRTKEY, CONTROL
+    "S",         ID_FILE_SAVE, VIRTKEY, CONTROL
+    "P",        ID_PRINT, VIRTKEY, CONTROL
 END
 #endif
 
@@ -375,3 +375,5 @@ IDI_WORDPAD ICON "wordpad.ico"
 
 /* @makedep: zoom.cur */
 IDC_ZOOM CURSOR "zoom.cur"
+
+#include "lang/ribbon-en-US.rc"

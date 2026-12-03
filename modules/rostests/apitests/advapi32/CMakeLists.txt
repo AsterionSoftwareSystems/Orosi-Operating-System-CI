@@ -56,6 +56,7 @@ list(APPEND SOURCE
     RegQueryInfoKey.c
     RegQueryMultipleValues.c
     RegQueryValueExW.c
+    RegVirtualization.c
     RtlEncryptMemory.c
     SaferIdentifyLevel.c
     SaferLevels.c

@@ -1743,6 +1743,30 @@ CmFlushKey(
     IN BOOLEAN EclusiveLock
 );
 
+//
+// UAC registry virtualization
+//
+NTSTATUS
+NTAPI
+CmpGetVirtualizationTarget(
+    _In_ PCM_KEY_CONTROL_BLOCK Kcb,
+    _In_opt_ PCUNICODE_STRING Remaining,
+    _In_ PSECURITY_SUBJECT_CONTEXT SubjectContext,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PULONG ControlFlags,
+    _Out_ PUNICODE_STRING StorePath
+);
+
+NTSTATUS
+NTAPI
+CmpReferenceVirtualStoreKey(
+    _In_ PCUNICODE_STRING StorePath,
+    _In_ BOOLEAN Create,
+    _In_ ACCESS_MASK DesiredAccess,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PCM_KEY_BODY *KeyBody
+);
+
 NTSTATUS
 NTAPI
 CmSetKeyControlFlags(

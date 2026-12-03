@@ -10,6 +10,9 @@
 #define REACTOS_STR_FILE_VERSION      "5.1.2600"
 #include <reactos/version.rc>
 
+/* Message table (event-log) resource, generated from lsaevent.mc */
+#include <lsaevent.rc>
+
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 /*

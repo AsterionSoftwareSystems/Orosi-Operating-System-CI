@@ -495,6 +495,9 @@ NTSTATUS WINAPI wow64_NtQueryInformationToken( UINT *args )
     case TokenSessionId:  /* ULONG */
     case TokenVirtualizationAllowed:  /* ULONG */
     case TokenVirtualizationEnabled:  /* ULONG */
+#ifdef __REACTOS__
+    case TokenMandatoryPolicy:  /* TOKEN_MANDATORY_POLICY */
+#endif
     case TokenUIAccess:  /* ULONG */
     case TokenIsAppContainer:  /* ULONG */
 #ifdef __REACTOS__

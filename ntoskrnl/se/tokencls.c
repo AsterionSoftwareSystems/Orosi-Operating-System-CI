@@ -2094,7 +2094,7 @@ NtSetInformationToken(
     if (TokenHandle == (HANDLE)-4 && TokenInformationClass == TokenVirtualizationEnabled)
     {
         /* GetCurrentProcessToken()'s pseudo-handle: Win11 accepts it for this class
-         * (measured, M3-WIN11-REF 1.1), resolved here and nowhere else, and only for
+         * (measured on Windows 11), resolved here and nowhere else, and only for
          * this class, so no other set path widens what a pseudo-handle grants. The
          * checks below (Allowed before enabling, exact length, SEH capture) are the
          * opened-handle path's own. -5 and -6 stay invalid until measured. */

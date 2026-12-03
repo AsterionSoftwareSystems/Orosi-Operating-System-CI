@@ -3612,8 +3612,8 @@ BasepSetProcessVirtualization(
          * is defensive. */
         /* Measured rule: Allowed && 32-bit && unmanifested && UAC on this boot.
          * EnableVirtualization is read at logon (LSA grants Allowed), not here:
-         * flipping it mid-logon changes nothing until the next logon (M3-WIN11-REF
-         * 1.3 erratum). */
+         * flipping it mid-logon changes nothing until the next logon (measured on
+         * Windows 11). */
         Enabled = (ImageMachine == IMAGE_FILE_MACHINE_I386 && lpApplicationName != NULL &&
                    BasepIsLuaEnabled());
         if (Enabled)

@@ -548,7 +548,9 @@ static BOOL load_typelib(void)
     ITypeLib *typelib;
     HRESULT hres;
 
-    hres = LoadTypeLib(L"wscript.exe", &typelib);
+    /* REGKIND_NONE: only the type info is needed; a relative path would otherwise make
+       LoadTypeLib register the library (HKLM write), which a filtered admin cannot do. */
+    hres = LoadTypeLibEx(L"wscript.exe", REGKIND_NONE, &typelib);
     if(FAILED(hres))
         return FALSE;
 

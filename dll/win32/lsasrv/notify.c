@@ -58,7 +58,6 @@ LsapGetNotificationEntry(
 }
 
 
-
 static
 NTSTATUS
 LsapAddNotification(

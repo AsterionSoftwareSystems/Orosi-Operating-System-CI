@@ -16,6 +16,15 @@
 #include "lsasrv.h"
 
 static
+HANDLE
+LsapWow64Handle(
+    _In_ ULONG Value)
+{
+    /* Windows thunks sign-extend handles: (HANDLE)-1 stays -1. */
+    return LongToHandle((LONG)Value);
+}
+
+static
 PVOID
 LsapWow64Ptr(
     _In_ ULONG Value)
@@ -169,7 +178,7 @@ LsapWow64ToNative(
             const LSA_POLICY_CHANGE_NOTIFY_MSG32 *Wire = &WireMsg.PolicyChangeNotify;
 
             Msg->Request.InformationClass = (POLICY_NOTIFICATION_INFORMATION_CLASS)Wire->Request.InformationClass;
-            Msg->Request.NotificationEventHandle = LsapWow64Ptr(Wire->Request.NotificationEventHandle);
+            Msg->Request.NotificationEventHandle = LsapWow64Handle(Wire->Request.NotificationEventHandle);
             Msg->Request.Register = Wire->Request.Register;
             break;
         }

@@ -177,9 +177,9 @@ static const INFORMATION_CLASS_INFO SeTokenInformationClass[] = {
     /* TokenAccessInformation */
     IQS_NONE,
     /* TokenVirtualizationAllowed */
-    IQS_SAME(ULONG, ULONG, ICIF_QUERY),
+    IQS_SAME(ULONG, ULONG, ICIF_QUERY | ICIF_SET),
     /* TokenVirtualizationEnabled */
-    IQS_SAME(ULONG, ULONG, ICIF_QUERY),
+    IQS_SAME(ULONG, ULONG, ICIF_QUERY | ICIF_SET),
     /* TokenIntegrityLevel */
     IQS_SAME(TOKEN_MANDATORY_LABEL, ULONG, ICIF_QUERY | ICIF_QUERY_SIZE_VARIABLE | ICIF_SET | ICIF_SET_SIZE_VARIABLE),
     /* TokenUIAccess */
@@ -2805,6 +2805,74 @@ NtSetInformationToken(
                     Token->TokenFlags |= TOKEN_UIACCESS;
                 else
                     Token->TokenFlags &= ~TOKEN_UIACCESS;
+                ExAllocateLocallyUniqueId(&Token->ModifiedId);
+                SepReleaseTokenLock(Token);
+                break;
+            }
+            case TokenVirtualizationAllowed:
+            {
+                ULONG Value;
+
+                _SEH2_TRY
+                {
+                    Value = *(PULONG)TokenInformation;
+                }
+                _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+                {
+                    Status = _SEH2_GetExceptionCode();
+                    _SEH2_YIELD(goto Cleanup);
+                }
+                _SEH2_END;
+
+                /* Only a TCB holder (LSA at logon) decides that a token may be virtualized */
+                if (!SeSinglePrivilegeCheck(SeTcbPrivilege, PreviousMode))
+                {
+                    Status = STATUS_PRIVILEGE_NOT_HELD;
+                    break;
+                }
+
+                SepAcquireTokenLockExclusive(Token);
+                if (Value)
+                {
+                    Token->TokenFlags |= TOKEN_VIRTUALIZE_ALLOWED;
+                }
+                else
+                {
+                    /* a token that may no longer be virtualized is not virtualized */
+                    Token->TokenFlags &= ~(TOKEN_VIRTUALIZE_ALLOWED | TOKEN_VIRTUALIZE_ENABLED);
+                }
+                ExAllocateLocallyUniqueId(&Token->ModifiedId);
+                SepReleaseTokenLock(Token);
+                break;
+            }
+            case TokenVirtualizationEnabled:
+            {
+                ULONG Value;
+
+                _SEH2_TRY
+                {
+                    Value = *(PULONG)TokenInformation;
+                }
+                _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+                {
+                    Status = _SEH2_GetExceptionCode();
+                    _SEH2_YIELD(goto Cleanup);
+                }
+                _SEH2_END;
+
+                SepAcquireTokenLockExclusive(Token);
+                /* Windows enables virtualization only on a token that is allowed to be
+                 * virtualized; the handle already carries TOKEN_ADJUST_DEFAULT */
+                if (Value && !(Token->TokenFlags & TOKEN_VIRTUALIZE_ALLOWED))
+                {
+                    SepReleaseTokenLock(Token);
+                    Status = STATUS_ACCESS_DENIED;
+                    break;
+                }
+                if (Value)
+                    Token->TokenFlags |= TOKEN_VIRTUALIZE_ENABLED;
+                else
+                    Token->TokenFlags &= ~TOKEN_VIRTUALIZE_ENABLED;
                 ExAllocateLocallyUniqueId(&Token->ModifiedId);
                 SepReleaseTokenLock(Token);
                 break;

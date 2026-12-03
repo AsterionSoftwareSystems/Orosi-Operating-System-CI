@@ -536,11 +536,45 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     ok(!Exists(Store), "modify existing: a store copy appeared with the flag cleared\n");
     CheckRealUnchanged(PROBE_REAL_DIR L"\\m5.txt", "orig", "modify existing");
 
+    /* overwrite of a protected file: the store copy holds exactly the new data */
+    WriteReal(PROBE_REAL_DIR L"\\m6.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m6.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\m6.txt\" new", Out, sizeof(Out));
+    ok(Code == 0, "overwrite existing: the overwrite of a protected file fails: %s\n", Out);
+    ok(ReadAll(Store, Buf, sizeof(Buf)) && !strcmp(Buf, "new"), "overwrite existing: store copy holds '%s', expected 'new'\n", Buf);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\m6.txt", "orig", "overwrite existing");
+    DeleteFileW(Store);
+
+    /* named stream of a protected file: the real file and the user's view of it stay as they were (expected to fail
+     * until the stream is excluded from the copy; the observed result is the record) */
+    WriteReal(PROBE_REAL_DIR L"\\m7.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m7.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\m7.txt:s\" x", Out, sizeof(Out));
+    trace("named stream: write exit %d: %s\n", Code, Out);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\m7.txt", "orig", "named stream");
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\m7.txt\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, ": orig"), "named stream: the file must still read as the original through the real path: %s\n", Out);
+    DeleteFileW(Store);
+
+    /* the (x86) folder is mirrored under its own name in the store */
+    CreateDirectoryW(L"C:\\Program Files (x86)\\VirtT", NULL);
+    StorePath(U1, L"Program Files (x86)\\VirtT\\y.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files (x86)\\VirtT\\y.txt\" y", Out, sizeof(Out));
+    ok(Code == 0 && Exists(Store) && !Exists(L"C:\\Program Files (x86)\\VirtT\\y.txt"),
+       "x86 folder: a write must land in the store under Program Files (x86): %s\n", Out);
+    DeleteFileW(Store);
+    RemoveDirectoryW(L"C:\\Program Files (x86)\\VirtT");
+
     DeleteFileW(Store);
     DeleteFileW(PROBE_REAL_DIR L"\\m1.txt");
     DeleteFileW(PROBE_REAL_DIR L"\\m2.txt");
     DeleteFileW(PROBE_REAL_DIR L"\\m4.txt");
     DeleteFileW(PROBE_REAL_DIR L"\\m5.txt");
+    DeleteFileW(PROBE_REAL_DIR L"\\m6.txt");
+    DeleteFileW(PROBE_REAL_DIR L"\\m7.txt");
     StorePath(U1, L"Program Files\\VirtT\\m1.txt", Store, _countof(Store));
     DeleteFileW(Store);
     RemoveDirectoryW(PROBE_REAL_DIR);

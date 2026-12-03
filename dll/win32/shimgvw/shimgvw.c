@@ -524,6 +524,18 @@ Preview_SaveReplacing(GpImage *pImage, LPCWSTR pszFile, const CLSID *pClsid, con
 }
 
 static GUID g_OrigFormat; /* raw format of the file as loaded: a rotated GpImage reports MemoryBMP */
+static INT s_LossyAnswer = 0; /* the lossy-rotation question is asked once per session (IDYES / IDNO) */
+
+/* The lossless JPEG transform is an encoder parameter. A gdiplus whose encoder parameter list
+ * is a stub (ReactOS/Orosi) ignores the parameter, writes the untouched pixels back and reports
+ * success, which silently drops the rotation: only trust the transform where the encoder
+ * lists its parameters at all. */
+static BOOL
+Preview_EncoderTakesParameters(GpImage *pImage, const CLSID *pClsid)
+{
+    UINT size = 0;
+    return GdipGetEncoderParameterListSize(pImage, pClsid, &size) == Ok && size != 0;
+}
 
 static VOID
 Preview_FlushRotation(PPREVIEW_DATA pData)
@@ -558,13 +570,16 @@ Preview_FlushRotation(PPREVIEW_DATA pData)
         /* lossless: transform the stored file, not the decoded pixels (needs 16 px aligned sides) */
         if (SUCCEEDED(LoadImageFromPath(g_szFile, &pOrig)) && pOrig)
         {
-            value = (turns == 1) ? 13 : (turns == 2) ? 14 : 15; /* EncoderValueTransformRotate90/180/270 */
-            params.Count = 1;
-            params.Parameter[0].Guid = s_EncTransform;
-            params.Parameter[0].NumberOfValues = 1;
-            params.Parameter[0].Type = EncoderParameterValueTypeLong;
-            params.Parameter[0].Value = &value;
-            done = Preview_SaveReplacing(pOrig, g_szFile, &clsid, &params);
+            if (Preview_EncoderTakesParameters(pOrig, &clsid))
+            {
+                value = (turns == 1) ? 13 : (turns == 2) ? 14 : 15; /* EncoderValueTransformRotate90/180/270 */
+                params.Count = 1;
+                params.Parameter[0].Guid = s_EncTransform;
+                params.Parameter[0].NumberOfValues = 1;
+                params.Parameter[0].Type = EncoderParameterValueTypeLong;
+                params.Parameter[0].Value = &value;
+                done = Preview_SaveReplacing(pOrig, g_szFile, &clsid, &params);
+            }
             GdipDisposeImage(pOrig);
         }
         if (!done)
@@ -573,7 +588,9 @@ Preview_FlushRotation(PPREVIEW_DATA pData)
             if (!LoadStringW(g_hInstance, IDS_ROTATE_LOSSY, szText, _countof(szText)))
                 StringCchCopyW(szText, _countof(szText), L"This picture cannot be rotated without re-encoding it, which loses some quality. Save the rotation anyway?");
             LoadStringW(g_hInstance, IDS_APPTITLE, szTitle, _countof(szTitle));
-            if (MessageBoxW(pData->m_hwnd, szText, szTitle, MB_ICONQUESTION | MB_YESNO) == IDYES)
+            if (s_LossyAnswer == 0)
+                s_LossyAnswer = MessageBoxW(pData->m_hwnd, szText, szTitle, MB_ICONQUESTION | MB_YESNO);
+            if (s_LossyAnswer == IDYES)
             {
                 value = 100;
                 params.Count = 1;

@@ -573,6 +573,16 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","DefaultPassword"
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon","DefaultUserName"
 ; UAC as installed: the upgrade rule in winlogon decides from it, never the shipped default
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","EnableLUA"
+; the other UAC policies as the administrator set them (each reader defaults an absent one to the shipped value)
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","ConsentPromptBehaviorAdmin"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","ConsentPromptBehaviorUser"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","PromptOnSecureDesktop"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","FilterAdministratorToken"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","ValidateAdminCodeSignatures"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","EnableInstallerDetection"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","EnableVirtualization"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","EnableSecureUIAPaths"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","EnableUIADesktopToggle"
 HKCU,"Control Panel\International"
 HKCU,"Keyboard Layout\Preload"
 

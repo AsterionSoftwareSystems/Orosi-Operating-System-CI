@@ -234,8 +234,7 @@ LsapClientCall(
  * identically in the 64-bit server. lsasrv/wow64.c converts to and
  * from the native layout for the pointer-bearing request kinds
  * (LOGON_USER, CALL_AUTHENTICATION_PACKAGE, POLICY_CHANGE_NOTIFY);
- * GET_LOGON_SESSION_DATA's reply pointer stays unconverted and is
- * tracked in PARITY-BACKLOG.md.
+ * GET_LOGON_SESSION_DATA's reply pointer stays unconverted for now.
  */
 typedef struct _LSA_WOW64_STRING
 {

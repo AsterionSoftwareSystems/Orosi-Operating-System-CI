@@ -136,39 +136,44 @@ LuafvTokenIsHighIntegrity(
     return High;
 }
 
-/* The caller's primary token is virtualization-enabled only for the eligible
- * case (a 32-bit unmanifested interactive process on an allowed token, with the
- * policy on at creation). Elevated, service, SYSTEM, network and 64-bit callers
- * are never enabled; as defence in depth a high-integrity token is also refused.
- * This is the single eligibility gate; no policy value is read here. */
+/* Eligibility gate. The thread EFFECTIVE token is the only switch: it is
+ * virtualization-enabled (and not high-integrity) for the eligible case. The
+ * policy is captured into the token at logon/process creation, so the driver
+ * reads no policy value. Using the effective token means an impersonated write
+ * is never redirected; an identification/anonymous client token cannot be used
+ * for access, so it is not eligible either. The flag is read live every time, so
+ * a per-process opt-out takes effect immediately. */
 static
 BOOLEAN
 LuafvRequestorIsVirtualizationEnabled(
     _In_ PFLT_CALLBACK_DATA Data)
 {
-    PEPROCESS Process;
+    SECURITY_SUBJECT_CONTEXT Subject;
     PACCESS_TOKEN Token;
     PULONG Enabled = NULL;
     NTSTATUS Status;
     BOOLEAN Result = FALSE;
 
-    Process = FltGetRequestorProcess(Data);
-    if (Process == NULL)
-        return FALSE;
+    UNREFERENCED_PARAMETER(Data);
 
-    Token = PsReferencePrimaryToken(Process);
-    if (Token == NULL)
-        return FALSE;
+    SeCaptureSubjectContext(&Subject);
+    SeLockSubjectContext(&Subject);
 
-    Status = SeQueryInformationToken(Token, TokenVirtualizationEnabled, (PVOID *)&Enabled);
-    if (NT_SUCCESS(Status) && Enabled != NULL)
+    if (Subject.ClientToken == NULL ||
+        Subject.ImpersonationLevel >= SecurityImpersonation)
     {
-        if (*Enabled != 0)
-            Result = !LuafvTokenIsHighIntegrity(Token);
-        ExFreePool(Enabled);
+        Token = SeQuerySubjectContextToken(&Subject);
+        Status = SeQueryInformationToken(Token, TokenVirtualizationEnabled, (PVOID *)&Enabled);
+        if (NT_SUCCESS(Status) && Enabled != NULL)
+        {
+            if (*Enabled != 0)
+                Result = !LuafvTokenIsHighIntegrity(Token);
+            ExFreePool(Enabled);
+        }
     }
 
-    PsDereferencePrimaryToken(Token);
+    SeUnlockSubjectContext(&Subject);
+    SeReleaseSubjectContext(&Subject);
     return Result;
 }
 

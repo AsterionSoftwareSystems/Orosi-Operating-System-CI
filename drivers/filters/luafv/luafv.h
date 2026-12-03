@@ -21,6 +21,21 @@ typedef struct _LUAFV_STREAM_CONTEXT
     ULONG Magic;
 } LUAFV_STREAM_CONTEXT, *PLUAFV_STREAM_CONTEXT;
 
+/* Per-handle directory-enumeration state for the listing merge: once the real
+ * directory is exhausted, the store directory is enumerated and its entries
+ * (those not present in the real directory) are returned to the caller. */
+typedef struct _LUAFV_DIRENUM_CONTEXT
+{
+    HANDLE StoreDir;            /* open store directory, NULL until the store phase */
+    PFILE_OBJECT StoreDirObj;   /* its file object, for FltQueryDirectoryFile */
+    UNICODE_STRING StorePath;   /* store directory path (pool-allocated buffer) */
+    UNICODE_STRING RealDir;     /* real directory path, for de-duplication probes */
+    BOOLEAN Decided;            /* scope/eligibility evaluated for this handle */
+    BOOLEAN NoMerge;            /* this handle never merges (ineligible/out of scope) */
+    BOOLEAN StorePhase;         /* the real enumeration is exhausted */
+    BOOLEAN RestartStore;       /* the next store query restarts the scan */
+} LUAFV_DIRENUM_CONTEXT, *PLUAFV_DIRENUM_CONTEXT;
+
 extern PFLT_FILTER gLuafvFilter;
 
 #endif /* _LUAFV_H_ */

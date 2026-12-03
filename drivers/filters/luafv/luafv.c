@@ -248,6 +248,27 @@ LuafvStreamContextCleanup(
 }
 
 static
+VOID
+FLTAPI
+LuafvDirEnumContextCleanup(
+    _In_ PFLT_CONTEXT Context,
+    _In_ FLT_CONTEXT_TYPE ContextType)
+{
+    PLUAFV_DIRENUM_CONTEXT Ctx = (PLUAFV_DIRENUM_CONTEXT)Context;
+
+    UNREFERENCED_PARAMETER(ContextType);
+
+    if (Ctx->StoreDirObj != NULL)
+        ObDereferenceObject(Ctx->StoreDirObj);
+    if (Ctx->StoreDir != NULL)
+        FltClose(Ctx->StoreDir);
+    if (Ctx->StorePath.Buffer != NULL)
+        ExFreePoolWithTag(Ctx->StorePath.Buffer, LUAFV_POOL_TAG);
+    if (Ctx->RealDir.Buffer != NULL)
+        ExFreePoolWithTag(Ctx->RealDir.Buffer, LUAFV_POOL_TAG);
+}
+
+static
 NTSTATUS
 FLTAPI
 LuafvInstanceSetup(
@@ -1175,6 +1196,362 @@ LuafvPreSetInformation(
     return FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 
+/* Extract the file name from a directory-enumeration entry for the supported
+ * information classes. Returns FALSE for a class we do not merge. */
+static
+BOOLEAN
+LuafvDirEntryFileName(
+    _In_ FILE_INFORMATION_CLASS InfoClass,
+    _In_ PVOID Entry,
+    _Out_ PUNICODE_STRING Name)
+{
+    PWCH Buffer;
+    ULONG Length;
+
+    switch (InfoClass)
+    {
+    case FileDirectoryInformation:
+        Buffer = ((PFILE_DIRECTORY_INFORMATION)Entry)->FileName;
+        Length = ((PFILE_DIRECTORY_INFORMATION)Entry)->FileNameLength;
+        break;
+    case FileFullDirectoryInformation:
+        Buffer = ((PFILE_FULL_DIR_INFORMATION)Entry)->FileName;
+        Length = ((PFILE_FULL_DIR_INFORMATION)Entry)->FileNameLength;
+        break;
+    case FileBothDirectoryInformation:
+        Buffer = ((PFILE_BOTH_DIR_INFORMATION)Entry)->FileName;
+        Length = ((PFILE_BOTH_DIR_INFORMATION)Entry)->FileNameLength;
+        break;
+    case FileIdBothDirectoryInformation:
+        Buffer = ((PFILE_ID_BOTH_DIR_INFORMATION)Entry)->FileName;
+        Length = ((PFILE_ID_BOTH_DIR_INFORMATION)Entry)->FileNameLength;
+        break;
+    case FileIdFullDirectoryInformation:
+        Buffer = ((PFILE_ID_FULL_DIR_INFORMATION)Entry)->FileName;
+        Length = ((PFILE_ID_FULL_DIR_INFORMATION)Entry)->FileNameLength;
+        break;
+    case FileNamesInformation:
+        Buffer = ((PFILE_NAMES_INFORMATION)Entry)->FileName;
+        Length = ((PFILE_NAMES_INFORMATION)Entry)->FileNameLength;
+        break;
+    default:
+        return FALSE;
+    }
+
+    if (Length > MAXUSHORT)
+        return FALSE;
+    Name->Buffer = Buffer;
+    Name->Length = Name->MaximumLength = (USHORT)Length;
+    return TRUE;
+}
+
+/* Whether a name is already present in the real directory (so a store entry of
+ * the same name is a duplicate and must not be injected). "." and ".." count as
+ * present. Fails closed: an unverifiable name is treated as present (skipped). */
+static
+BOOLEAN
+LuafvRealHasEntry(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PCUNICODE_STRING RealDir,
+    _In_ PCUNICODE_STRING Name)
+{
+    static CONST UNICODE_STRING Sep = RTL_CONSTANT_STRING(L"\\");
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    UNICODE_STRING Full;
+    HANDLE Handle = NULL;
+    NTSTATUS Status;
+    ULONG Total;
+
+    if ((Name->Length == sizeof(WCHAR) && Name->Buffer[0] == L'.') ||
+        (Name->Length == 2 * sizeof(WCHAR) && Name->Buffer[0] == L'.' &&
+         Name->Buffer[1] == L'.'))
+        return TRUE;
+
+    Total = (ULONG)RealDir->Length + sizeof(WCHAR) + Name->Length;
+    if (Total > UNICODE_STRING_MAX_BYTES)
+        return TRUE;
+    Full.Buffer = ExAllocatePoolWithTag(PagedPool, Total, LUAFV_POOL_TAG);
+    if (Full.Buffer == NULL)
+        return TRUE;
+    Full.Length = 0;
+    Full.MaximumLength = (USHORT)Total;
+    RtlAppendUnicodeStringToString(&Full, RealDir);
+    RtlAppendUnicodeStringToString(&Full, (PCUNICODE_STRING)&Sep);
+    RtlAppendUnicodeStringToString(&Full, (PCUNICODE_STRING)Name);
+
+    InitializeObjectAttributes(&ObjAttr, &Full,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Handle, NULL,
+                             FILE_READ_ATTRIBUTES, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_OPEN, FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    if (NT_SUCCESS(Status))
+        FltClose(Handle);
+    ExFreePoolWithTag(Full.Buffer, LUAFV_POOL_TAG);
+
+    /* Anything but an explicit not-found means the name is already there. */
+    return (Status != STATUS_OBJECT_NAME_NOT_FOUND &&
+            Status != STATUS_OBJECT_PATH_NOT_FOUND);
+}
+
+/* Decide once per handle whether its enumeration merges: the directory must be
+ * in scope and a non-reparse store directory for it must exist. On success the
+ * context owns the store directory handle and the store/real paths. The caller
+ * has already confirmed the token is eligible. */
+static
+VOID
+LuafvDirEnumDecide(
+    _Inout_ PFLT_CALLBACK_DATA Data,
+    _In_ PCFLT_RELATED_OBJECTS FltObjects,
+    _Inout_ PLUAFV_DIRENUM_CONTEXT Ctx)
+{
+    PFLT_FILE_NAME_INFORMATION NameInfo = NULL;
+    SECURITY_SUBJECT_CONTEXT Subject;
+    PTOKEN_USER UserInfo = NULL;
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    FILE_ATTRIBUTE_TAG_INFORMATION TagInfo;
+    UNICODE_STRING Relative, StorePath = { 0, 0, NULL }, RealDir = { 0, 0, NULL };
+    HANDLE DirHandle = NULL;
+    PFILE_OBJECT DirObj = NULL;
+    NTSTATUS Status;
+    ULONG Total, Returned;
+
+    Status = FltGetFileNameInformation(Data,
+                                       FLT_FILE_NAME_NORMALIZED | FLT_FILE_NAME_QUERY_DEFAULT,
+                                       &NameInfo);
+    if (!NT_SUCCESS(Status))
+        return;
+    FltParseFileNameInformation(NameInfo);
+
+    if (NameInfo->Name.Length <= NameInfo->Volume.Length)
+        goto Cleanup;
+    Relative.Buffer = (PWCH)((PUCHAR)NameInfo->Name.Buffer + NameInfo->Volume.Length);
+    Relative.Length = Relative.MaximumLength = NameInfo->Name.Length - NameInfo->Volume.Length;
+
+    if (!LuafvPathInScope(&Relative))
+        goto Cleanup;
+
+    SeCaptureSubjectContext(&Subject);
+    SeLockSubjectContext(&Subject);
+    Status = SeQueryInformationToken(SeQuerySubjectContextToken(&Subject),
+                                     TokenUser, (PVOID *)&UserInfo);
+    SeUnlockSubjectContext(&Subject);
+    SeReleaseSubjectContext(&Subject);
+    if (!NT_SUCCESS(Status))
+        goto Cleanup;
+
+    Status = LuafvBuildStorePath(&NameInfo->Volume, UserInfo->User.Sid, &Relative, &StorePath);
+    ExFreePool(UserInfo);
+    if (!NT_SUCCESS(Status) || StorePath.Buffer == NULL)
+        goto Cleanup;
+
+    Total = (ULONG)NameInfo->Volume.Length + Relative.Length;
+    if (Total == 0 || Total > UNICODE_STRING_MAX_BYTES)
+        goto Cleanup;
+    RealDir.Buffer = ExAllocatePoolWithTag(PagedPool, Total, LUAFV_POOL_TAG);
+    if (RealDir.Buffer == NULL)
+        goto Cleanup;
+    RealDir.Length = 0;
+    RealDir.MaximumLength = (USHORT)Total;
+    RtlAppendUnicodeStringToString(&RealDir, &NameInfo->Volume);
+    RtlAppendUnicodeStringToString(&RealDir, &Relative);
+
+    /* Open the store directory for synchronous enumeration, in the caller's
+     * context; if it is not there or is a reparse point, do not merge. */
+    InitializeObjectAttributes(&ObjAttr, &StorePath,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, FltObjects->Instance, &DirHandle, &DirObj,
+                             FILE_LIST_DIRECTORY | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             FILE_OPEN,
+                             FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                 FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    if (!NT_SUCCESS(Status))
+        goto Cleanup;
+    Status = FltQueryInformationFile(FltObjects->Instance, DirObj, &TagInfo,
+                                     sizeof(TagInfo), FileAttributeTagInformation, &Returned);
+    if (!NT_SUCCESS(Status) || (TagInfo.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    {
+        ObDereferenceObject(DirObj);
+        FltClose(DirHandle);
+        goto Cleanup;
+    }
+
+    /* Commit: the context takes ownership of the handle and both paths. */
+    Ctx->StoreDir = DirHandle;
+    Ctx->StoreDirObj = DirObj;
+    Ctx->StorePath = StorePath;
+    Ctx->RealDir = RealDir;
+    Ctx->RestartStore = TRUE;
+    Ctx->NoMerge = FALSE;
+    FltReleaseFileNameInformation(NameInfo);
+    return;
+
+Cleanup:
+    if (StorePath.Buffer != NULL)
+        ExFreePoolWithTag(StorePath.Buffer, LUAFV_POOL_TAG);
+    if (RealDir.Buffer != NULL)
+        ExFreePoolWithTag(RealDir.Buffer, LUAFV_POOL_TAG);
+    FltReleaseFileNameInformation(NameInfo);
+}
+
+/* Post-operation for IRP_MN_QUERY_DIRECTORY: once the real directory is
+ * exhausted, return the store directory's entries that the real directory does
+ * not already have, one per call, so a virtualized process sees its own
+ * virtual-store files merged into the listing. Only the same user's own
+ * virtualized enumeration is affected. */
+static
+FLT_POSTOP_CALLBACK_STATUS
+FLTAPI
+LuafvPostDirectoryControl(
+    _Inout_ PFLT_CALLBACK_DATA Data,
+    _In_ PCFLT_RELATED_OBJECTS FltObjects,
+    _In_opt_ PVOID CompletionContext,
+    _In_ FLT_POST_OPERATION_FLAGS Flags)
+{
+    PLUAFV_DIRENUM_CONTEXT Ctx = NULL;
+    PLUAFV_DIRENUM_CONTEXT NewCtx = NULL;
+    FILE_INFORMATION_CLASS InfoClass;
+    UNICODE_STRING Name;
+    PVOID UserBuffer;
+    PVOID Scratch = NULL;
+    PMDL Mdl;
+    ULONG Length, Returned;
+    NTSTATUS Status;
+
+    UNREFERENCED_PARAMETER(CompletionContext);
+
+    if (Flags & FLTFL_POST_OPERATION_DRAINING)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (Data->Iopb->MinorFunction != IRP_MN_QUERY_DIRECTORY)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    /* The merge issues file operations, so it needs passive level and the
+     * requester's own context; otherwise leave the real result untouched. */
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (Data->RequestorMode != UserMode || Data->Thread != PsGetCurrentThread())
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (!LuafvRequestorIsVirtualizationEnabled(Data))
+        return FLT_POSTOP_FINISHED_PROCESSING;
+
+    Status = FltGetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
+                                       (PFLT_CONTEXT *)&Ctx);
+    if (!NT_SUCCESS(Status))
+    {
+        Status = FltAllocateContext(gLuafvFilter, FLT_STREAMHANDLE_CONTEXT,
+                                    sizeof(LUAFV_DIRENUM_CONTEXT), PagedPool,
+                                    (PFLT_CONTEXT *)&NewCtx);
+        if (!NT_SUCCESS(Status))
+            return FLT_POSTOP_FINISHED_PROCESSING;
+        RtlZeroMemory(NewCtx, sizeof(LUAFV_DIRENUM_CONTEXT));
+        Status = FltSetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
+                                           FLT_SET_CONTEXT_KEEP_IF_EXISTS, NewCtx,
+                                           (PFLT_CONTEXT *)&Ctx);
+        if (NT_SUCCESS(Status))
+            Ctx = NewCtx;            /* ours was installed; keep our reference */
+        else if (Status == STATUS_FLT_CONTEXT_ALREADY_DEFINED)
+            FltReleaseContext(NewCtx); /* a racing call installed one; use Ctx */
+        else
+        {
+            FltReleaseContext(NewCtx);
+            return FLT_POSTOP_FINISHED_PROCESSING;
+        }
+    }
+
+    if (!Ctx->Decided)
+    {
+        Ctx->Decided = TRUE;
+        Ctx->NoMerge = TRUE;
+        LuafvDirEnumDecide(Data, FltObjects, Ctx);
+    }
+    if (Ctx->NoMerge)
+    {
+        FltReleaseContext(Ctx);
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    }
+
+    /* A restart re-runs the real scan, so restart the store side too. */
+    if (Data->Iopb->OperationFlags & SL_RESTART_SCAN)
+    {
+        Ctx->StorePhase = FALSE;
+        Ctx->RestartStore = TRUE;
+    }
+
+    if (!Ctx->StorePhase)
+    {
+        if (Data->IoStatus.Status == STATUS_NO_MORE_FILES)
+            Ctx->StorePhase = TRUE;   /* real side done; begin serving the store */
+        else
+        {
+            FltReleaseContext(Ctx);
+            return FLT_POSTOP_FINISHED_PROCESSING;
+        }
+    }
+
+    InfoClass = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileInformationClass;
+    Length = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.Length;
+    Mdl = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.MdlAddress;
+    if (Mdl != NULL)
+        UserBuffer = MmGetSystemAddressForMdlSafe(Mdl, NormalPagePriority);
+    else
+        UserBuffer = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.DirectoryBuffer;
+    if (UserBuffer == NULL || Length < sizeof(FILE_NAMES_INFORMATION))
+    {
+        FltReleaseContext(Ctx);
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    }
+
+    Scratch = ExAllocatePoolWithTag(PagedPool, Length, LUAFV_POOL_TAG);
+    if (Scratch == NULL)
+    {
+        FltReleaseContext(Ctx);
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    }
+
+    for (;;)
+    {
+        Returned = 0;
+        Status = FltQueryDirectoryFile(FltObjects->Instance, Ctx->StoreDirObj, Scratch,
+                                       Length, InfoClass, TRUE, NULL, Ctx->RestartStore,
+                                       &Returned);
+        Ctx->RestartStore = FALSE;
+        if (!NT_SUCCESS(Status) || Returned == 0)
+        {
+            /* Store exhausted (or a class we cannot read): the listing ends. */
+            Data->IoStatus.Status = STATUS_NO_MORE_FILES;
+            Data->IoStatus.Information = 0;
+            break;
+        }
+        if (!LuafvDirEntryFileName(InfoClass, Scratch, &Name))
+            break;  /* unsupported class: leave the real result */
+        if (LuafvRealHasEntry(FltObjects->Instance, &Ctx->RealDir, &Name))
+            continue;  /* already in the real listing: skip */
+
+        *(PULONG)Scratch = 0;  /* single entry: NextEntryOffset = 0 */
+        __try
+        {
+            RtlCopyMemory(UserBuffer, Scratch, Returned);
+            Data->IoStatus.Status = STATUS_SUCCESS;
+            Data->IoStatus.Information = Returned;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            /* Leave the real result if the caller buffer cannot be written. */
+        }
+        break;
+    }
+
+    ExFreePoolWithTag(Scratch, LUAFV_POOL_TAG);
+    FltReleaseContext(Ctx);
+    return FLT_POSTOP_FINISHED_PROCESSING;
+}
+
 static
 FLT_PREOP_CALLBACK_STATUS
 FLTAPI
@@ -1183,9 +1560,12 @@ LuafvPreDirectoryControl(
     _In_ PCFLT_RELATED_OBJECTS FltObjects,
     _Outptr_result_maybenull_ PVOID *CompletionContext)
 {
-    UNREFERENCED_PARAMETER(Data);
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
+
+    /* Only a directory query needs the post-op merge. */
+    if (Data->Iopb->MinorFunction == IRP_MN_QUERY_DIRECTORY)
+        return FLT_PREOP_SUCCESS_WITH_CALLBACK;
     return FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 
@@ -1195,13 +1575,14 @@ static CONST FLT_OPERATION_REGISTRATION LuafvOperations[] =
     { IRP_MJ_READ, FLTFL_OPERATION_REGISTRATION_SKIP_PAGING_IO, LuafvPreRead, NULL },
     { IRP_MJ_WRITE, FLTFL_OPERATION_REGISTRATION_SKIP_PAGING_IO, LuafvPreWrite, NULL },
     { IRP_MJ_SET_INFORMATION, 0, LuafvPreSetInformation, NULL },
-    { IRP_MJ_DIRECTORY_CONTROL, 0, LuafvPreDirectoryControl, NULL },
+    { IRP_MJ_DIRECTORY_CONTROL, 0, LuafvPreDirectoryControl, LuafvPostDirectoryControl },
     { IRP_MJ_OPERATION_END }
 };
 
 static CONST FLT_CONTEXT_REGISTRATION LuafvContexts[] =
 {
     { FLT_STREAM_CONTEXT, 0, LuafvStreamContextCleanup, sizeof(LUAFV_STREAM_CONTEXT), LUAFV_POOL_TAG },
+    { FLT_STREAMHANDLE_CONTEXT, 0, LuafvDirEnumContextCleanup, sizeof(LUAFV_DIRENUM_CONTEXT), LUAFV_POOL_TAG },
     { FLT_CONTEXT_END }
 };
 

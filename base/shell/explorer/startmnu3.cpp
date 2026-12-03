@@ -52,8 +52,8 @@ enum
     SM3_CELL_RADIUS = 4,
     SM3_CELL_ICON = 32,
     SM3_CELL_ICON_Y = 12,
-    SM3_CELL_LABEL_Y = 52,      /* two lines of 17 px */
-    SM3_CELL_LABEL_H = 34,
+    SM3_CELL_LABEL_Y = 52,      /* two lines, 17 px apart, end inside the cell */
+    SM3_CELL_LABEL_H = 32,
     SM3_DOTS_X = 623,           /* page dots, a column centred on the grid height */
     SM3_DOT_D = 4,
     SM3_DOT_ACTIVE_D = 6,

@@ -49,6 +49,7 @@ list(APPEND SOURCE
     ${REACTOS_SOURCE_DIR}/ntoskrnl/config/cmsysini.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/config/cmtrans.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/config/cmvalche.c
+    ${REACTOS_SOURCE_DIR}/ntoskrnl/config/cmvirt.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/config/cmwraprs.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/config/ntapi.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/dbgk/dbgkobj.c

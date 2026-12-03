@@ -1,0 +1,230 @@
+/*
+ * PROJECT:     ReactOS Kernel
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     UAC registry virtualization: eligibility, per-key flags and the per-user store
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "ntoskrnl.h"
+#define NDEBUG
+#include "debug.h"
+
+static const UNICODE_STRING CmpVirtualScope = RTL_CONSTANT_STRING(L"\\REGISTRY\\MACHINE\\SOFTWARE");
+static const UNICODE_STRING CmpUserRoot = RTL_CONSTANT_STRING(L"\\REGISTRY\\USER\\");
+static const UNICODE_STRING CmpStoreRoot = RTL_CONSTANT_STRING(L"_Classes\\VirtualStore\\MACHINE\\SOFTWARE");
+
+/* The caller's effective token decides; the logon authority grants eligibility only while
+ * EnableLUA and EnableVirtualization are on, so a policy-off boot has no virtualized token. */
+static
+PTOKEN
+CmpVirtualizedToken(
+    _In_ PSECURITY_SUBJECT_CONTEXT SubjectContext,
+    _In_ KPROCESSOR_MODE PreviousMode)
+{
+    PTOKEN Token;
+
+    if (PreviousMode != UserMode)
+        return NULL;
+
+    if (SubjectContext->ClientToken)
+    {
+        if (SubjectContext->ImpersonationLevel < SecurityImpersonation)
+            return NULL;
+        Token = SubjectContext->ClientToken;
+    }
+    else
+    {
+        Token = SubjectContext->PrimaryToken;
+    }
+
+    return (Token && (Token->TokenFlags & TOKEN_VIRTUALIZE_ENABLED)) ? Token : NULL;
+}
+
+/* The nearest key that speaks decides: the key itself, else an ancestor with REG_KEY_RECURSE_FLAG */
+static
+ULONG
+CmpEffectiveControlFlags(
+    _In_ PCM_KEY_CONTROL_BLOCK Kcb)
+{
+    PCM_KEY_CONTROL_BLOCK Ancestor;
+
+    if (Kcb->KcbVirtControlFlags)
+        return Kcb->KcbVirtControlFlags;
+    for (Ancestor = Kcb->ParentKcb; Ancestor; Ancestor = Ancestor->ParentKcb)
+    {
+        if (Ancestor->KcbVirtControlFlags & REG_KEY_RECURSE_FLAG)
+            return Ancestor->KcbVirtControlFlags;
+    }
+    return 0;
+}
+
+/* The part of a machine path below \REGISTRY\MACHINE\SOFTWARE, with its leading separator */
+static
+BOOLEAN
+CmpVirtualRelativePath(
+    _In_ PCUNICODE_STRING Name,
+    _Out_ PUNICODE_STRING Relative)
+{
+    UNICODE_STRING Prefix;
+
+    if (Name->Length < CmpVirtualScope.Length)
+        return FALSE;
+    Prefix.Buffer = Name->Buffer;
+    Prefix.Length = Prefix.MaximumLength = CmpVirtualScope.Length;
+    if (!RtlEqualUnicodeString(&Prefix, &CmpVirtualScope, TRUE))
+        return FALSE;
+    if (Name->Length > CmpVirtualScope.Length &&
+        Name->Buffer[CmpVirtualScope.Length / sizeof(WCHAR)] != OBJ_NAME_PATH_SEPARATOR)
+    {
+        return FALSE;
+    }
+
+    Relative->Buffer = Name->Buffer + CmpVirtualScope.Length / sizeof(WCHAR);
+    Relative->Length = Relative->MaximumLength = Name->Length - CmpVirtualScope.Length;
+    return TRUE;
+}
+
+/*
+ * Decides whether an access the real check denied may be virtualized. Kcb is the real key,
+ * or for a create the deepest existing key of the path, and Remaining the components below
+ * it that do not exist yet. On STATUS_SUCCESS StorePath (freed with ExFreePoolWithTag TAG_CM)
+ * names the per-user store key. STATUS_ACCESS_DENIED means the real result stands; then
+ * *ControlFlags still tells a virtualized caller whether the key forbids the silent fallback.
+ */
+NTSTATUS
+NTAPI
+CmpGetVirtualizationTarget(
+    _In_ PCM_KEY_CONTROL_BLOCK Kcb,
+    _In_opt_ PCUNICODE_STRING Remaining,
+    _In_ PSECURITY_SUBJECT_CONTEXT SubjectContext,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PULONG ControlFlags,
+    _Out_ PUNICODE_STRING StorePath)
+{
+    UNICODE_STRING Relative, Sid = { 0 };
+    PUNICODE_STRING KeyName;
+    PTOKEN Token;
+    ULONG Length;
+    NTSTATUS Status = STATUS_ACCESS_DENIED;
+
+    *ControlFlags = 0;
+    RtlZeroMemory(StorePath, sizeof(*StorePath));
+
+    Token = CmpVirtualizedToken(SubjectContext, PreviousMode);
+    if (!Token)
+        return STATUS_ACCESS_DENIED;
+
+    KeyName = CmpConstructName(Kcb);
+    if (!KeyName)
+        return STATUS_ACCESS_DENIED;
+    if (!CmpVirtualRelativePath(KeyName, &Relative))
+        goto Quickie;
+
+    *ControlFlags = CmpEffectiveControlFlags(Kcb);
+    if (*ControlFlags & REG_KEY_DONT_VIRTUALIZE)
+        goto Quickie;
+
+    if (!NT_SUCCESS(RtlConvertSidToUnicodeString(&Sid, Token->UserAndGroups[0].Sid, TRUE)))
+        goto Quickie;
+
+    Length = CmpUserRoot.Length + Sid.Length + CmpStoreRoot.Length + Relative.Length;
+    if (Remaining && Remaining->Length)
+        Length += sizeof(WCHAR) + Remaining->Length;
+    if (Length > UNICODE_STRING_MAX_BYTES)
+        goto Quickie;
+
+    StorePath->Buffer = ExAllocatePoolWithTag(PagedPool, Length, TAG_CM);
+    if (!StorePath->Buffer)
+        goto Quickie;
+    StorePath->MaximumLength = (USHORT)Length;
+    RtlCopyUnicodeString(StorePath, &CmpUserRoot);
+    RtlAppendUnicodeStringToString(StorePath, &Sid);
+    RtlAppendUnicodeStringToString(StorePath, &CmpStoreRoot);
+    RtlAppendUnicodeStringToString(StorePath, &Relative);
+    if (Remaining && Remaining->Length)
+    {
+        RtlAppendUnicodeToString(StorePath, L"\\");
+        RtlAppendUnicodeStringToString(StorePath, Remaining);
+    }
+    Status = STATUS_SUCCESS;
+
+Quickie:
+    if (Sid.Buffer)
+        RtlFreeUnicodeString(&Sid);
+    ExFreePoolWithTag(KeyName, TAG_CM);
+    return Status;
+}
+
+/*
+ * References the store key in the caller's own access mode, never as kernel, so the
+ * caller's token and the store's normal ACLs decide. With Create the missing keys of the
+ * path are created one by one. Must be called with no registry lock held.
+ */
+NTSTATUS
+NTAPI
+CmpReferenceVirtualStoreKey(
+    _In_ PCUNICODE_STRING StorePath,
+    _In_ BOOLEAN Create,
+    _In_ ACCESS_MASK DesiredAccess,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PCM_KEY_BODY *KeyBody)
+{
+    CM_PARSE_CONTEXT ParseContext;
+    UNICODE_STRING Part;
+    PVOID Object;
+    USHORT i, Start;
+    NTSTATUS Status;
+
+    *KeyBody = NULL;
+    ASSERT(PreviousMode == UserMode);
+
+    if (Create)
+    {
+        /* The store root under \REGISTRY\USER\<sid>_Classes exists; create what follows */
+        Start = (CmpUserRoot.Length / sizeof(WCHAR));
+        for (i = Start; i <= StorePath->Length / sizeof(WCHAR); i++)
+        {
+            if (i < StorePath->Length / sizeof(WCHAR) && StorePath->Buffer[i] != OBJ_NAME_PATH_SEPARATOR)
+                continue;
+            Part.Buffer = StorePath->Buffer;
+            Part.Length = Part.MaximumLength = i * sizeof(WCHAR);
+
+            RtlZeroMemory(&ParseContext, sizeof(ParseContext));
+            ParseContext.CreateOperation = TRUE;
+            ParseContext.CreateOptions = REG_OPTION_NON_VOLATILE;
+            Status = ObReferenceObjectByName(&Part,
+                                             OBJ_CASE_INSENSITIVE,
+                                             NULL,
+                                             (i == StorePath->Length / sizeof(WCHAR)) ? DesiredAccess : KEY_CREATE_SUB_KEY,
+                                             CmpKeyObjectType,
+                                             PreviousMode,
+                                             &ParseContext,
+                                             &Object);
+            if (!NT_SUCCESS(Status))
+            {
+                /* The first component (<sid>_Classes) is the user's loaded class hive: never created here */
+                return Status;
+            }
+            if (i == StorePath->Length / sizeof(WCHAR))
+            {
+                *KeyBody = Object;
+                return STATUS_SUCCESS;
+            }
+            ObDereferenceObject(Object);
+        }
+        return STATUS_OBJECT_NAME_INVALID;
+    }
+
+    RtlZeroMemory(&ParseContext, sizeof(ParseContext));
+    Status = ObReferenceObjectByName((PUNICODE_STRING)StorePath,
+                                     OBJ_CASE_INSENSITIVE,
+                                     NULL,
+                                     DesiredAccess,
+                                     CmpKeyObjectType,
+                                     PreviousMode,
+                                     &ParseContext,
+                                     &Object);
+    if (NT_SUCCESS(Status))
+        *KeyBody = Object;
+    return Status;
+}

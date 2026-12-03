@@ -31,7 +31,8 @@ ExcludeFromVirtualization(
     NTSTATUS Status;
     HKEY hKey;
 
-    Flags.ControlFlags = REG_KEY_DONT_VIRTUALIZE | REG_KEY_DONT_SILENT_FAIL | REG_KEY_RECURSE_FLAG;
+    /* As measured on Win11 26100 (reg flags QUERY): DONT_SILENT_FAIL is clear on all of them */
+    Flags.ControlFlags = REG_KEY_DONT_VIRTUALIZE | REG_KEY_RECURSE_FLAG;
     if (RegCreateKeyExW(hRoot, Path, 0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) != ERROR_SUCCESS)
     {
         DPRINT1("Cannot open %S\n", Path);

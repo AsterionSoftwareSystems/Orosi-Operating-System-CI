@@ -541,6 +541,11 @@ static NTSTATUS
 ApplyUpgradeFileSecurity(
     _In_ PUSETUP_DATA pSetupData)
 {
+    static const PCWSTR ProgramFilesFolders[] =
+    {
+        L"Program Files", L"Program Files\\Common Files",
+        L"Program Files (x86)", L"Program Files (x86)\\Common Files",
+    };
     UPGRADE_SECURITY_ITEMS Collect = { 0 };
     NTSTATUS Status;
     ULONG Index;
@@ -550,6 +555,17 @@ ApplyUpgradeFileSecurity(
     ASSERT(Collect.RootLength != 0 && Collect.VolumeRoot[Collect.RootLength - 1] == L'\\');
 
     CollectUpgradeTarget(&Collect, pSetupData->DestinationPath.Buffer, TRUE);
+    /* An older setup left these folders the root's writable ACL; they take the image's */
+    for (Index = 0; Index < ARRAYSIZE(ProgramFilesFolders); Index++)
+    {
+        WCHAR Folder[MAX_PATH];
+
+        if (SUCCEEDED(StringCchPrintfW(Folder, ARRAYSIZE(Folder), L"%s%s",
+                                       Collect.VolumeRoot, ProgramFilesFolders[Index])))
+        {
+            CollectUpgradeTarget(&Collect, Folder, TRUE);
+        }
+    }
     Status = EnumerateUpgradeTargets(pSetupData, CollectUpgradeTarget, &Collect);
     if (NT_SUCCESS(Status) && Collect.Failed)
         Status = STATUS_NO_MEMORY;

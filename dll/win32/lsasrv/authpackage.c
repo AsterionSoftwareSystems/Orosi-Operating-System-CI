@@ -1259,11 +1259,8 @@ LsapAddLogonSessionSids(
     IN BOOLEAN TrustedCaller,
     IN PLUID LogonId)
 {
-    /* Win11 parity: the LSA mints the logon-session SID from the LUID it
-       assigned to the session and adds LOCAL; skip either when the groups
-       already carry one, so a trusted caller's own SIDs stay untouched.
-       Win11 adds no LOCAL for interactive or network logons through the
-       untrusted LogonUser path; batch, service and trusted callers keep it. */
+    /* Win11: mint the logon-session SID from the assigned LUID; add LOCAL
+       except for untrusted interactive/network LogonUser. Skip either when present. */
     PLSA_TOKEN_INFORMATION_V1 TokenInfo1;
     PTOKEN_GROUPS Groups;
     SID_IDENTIFIER_AUTHORITY NtAuthority = {SECURITY_NT_AUTHORITY};

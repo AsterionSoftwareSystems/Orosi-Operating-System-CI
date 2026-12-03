@@ -2114,7 +2114,7 @@ LsapIsSplitLogon(
 }
 
 /* UAC virtualization is offered to an interactive logon that runs limited (a split
- * administrator's filtered half or a standard user) while UAC is on for this boot. */
+ * administrator's filtered half or a standard user) while both policies are on. */
 static
 BOOLEAN
 LsapIsVirtualizationEligible(
@@ -2138,10 +2138,8 @@ LsapIsVirtualizationEligible(
     if (LsapGetIntegrityRid(TokenInfo1) >= SECURITY_MANDATORY_HIGH_RID && !SplitLogon)
         return FALSE;
 
-    /* EnableVirtualization is a live switch enforced at process creation and at the
-     * redirection seams; baking it into the token at logon would outlive a live
-     * re-enable. Eligibility only asks that UAC is on for this boot. */
-    return LsapUacOnThisBoot() != 0;
+    return LsapUacOnThisBoot() != 0 &&
+           LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableVirtualization", 1) != 0;
 }
 
 /* The filtered token must not inherit a default DACL that rests on Administrators,

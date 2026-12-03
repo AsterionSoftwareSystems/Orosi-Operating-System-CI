@@ -15,9 +15,9 @@ RequireLogonToChangePassword = 0
 ClearTextPassword = 0
 
 ; Lockout Options
-LockoutBadCount = 0
-;ResetLockoutCount = 30
-;LockoutDuration = 30
+LockoutBadCount = 10
+ResetLockoutCount = 10
+LockoutDuration = 10
 
 ; Account Options
 LSAAnonymousNameLookup = 0

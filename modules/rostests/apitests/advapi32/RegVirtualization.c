@@ -1,7 +1,7 @@
 /*
  * PROJECT:     ReactOS API tests
  * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
- * PURPOSE:     UAC registry virtualization (T14 registry rows)
+ * PURPOSE:     UAC registry virtualization
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -227,7 +227,7 @@ START_TEST(RegVirtualization)
     ok(SetVirtualization(Token, 1), "Enabling virtualization failed: %lu\n", GetLastError());
     ok(GetTokenDword(Token, TokenVirtualizationEnabled) == 1, "Virtualization not enabled\n");
 
-    /* T14 row 1: a new machine key and its value land in the caller's store */
+    /* A new machine key and its value land in the caller's store */
     Error = RegCreateKeyExW(HKEY_LOCAL_MACHINE, VIRT_NEW_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, &Disposition);
     ok(Error == ERROR_SUCCESS, "Virtualized create under HKLM\\SOFTWARE: %ld\n", Error);
     if (Error == ERROR_SUCCESS)
@@ -244,7 +244,7 @@ START_TEST(RegVirtualization)
     Error = QueryDword(HKEY_CURRENT_USER, VIRT_STORE_KEY, VIRT_VALUE, &Value);
     ok(Error == ERROR_SUCCESS && Value == Data, "Store value: %ld, 0x%lx\n", Error, Value);
 
-    /* T14 row 2: an existing machine key; the store value wins, the machine key is untouched */
+    /* Row 2: an existing machine key; the store value wins, the machine key is untouched */
     Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &Key);
     ok(Error == ERROR_SUCCESS, "Virtualized open of HKLM\\%ls for write: %ld\n", VIRT_OLD_KEY, Error);
     if (Error == ERROR_SUCCESS)
@@ -284,7 +284,7 @@ START_TEST(RegVirtualization)
     Error = QueryDword(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, VIRT_VALUE, &Value);
     ok(Error == ERROR_FILE_NOT_FOUND, "The machine value was written: %ld\n", Error);
 
-    /* T14 row 6: a key flagged don't-virtualize keeps the real refusal */
+    /* A key flagged don't-virtualize keeps the real refusal */
     ok(SetVirtualization(Token, 1), "Enabling virtualization failed: %lu\n", GetLastError());
     Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_QUERY_VALUE, &Key);
     if (Error == ERROR_SUCCESS)

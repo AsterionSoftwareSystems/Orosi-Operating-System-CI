@@ -2120,41 +2120,37 @@ CmpPrepareVirtualReparse(
 }
 
 /*
- * With every registry lock released: a create first makes the store keys above its target in the
- * caller's mode, then the lookup restarts at the store path (the symbolic link mechanism), so the
- * object manager opens or creates the store key with the caller's access, options and disposition.
- * When the store cannot be prepared the original result stands.
+ * With every registry lock released, the store key is opened, or created with the caller's
+ * options, in the caller's mode and checked to be the caller's own (CmpReferenceVirtualStoreKey),
+ * and that key is the result of the parse: the access it was granted and its disposition are
+ * handed back for the handle. No second lookup by name follows, so nothing can be swapped in
+ * between the check and the handle. When the store cannot be reached the original result stands.
  */
 static
 NTSTATUS
-CmpFinishVirtualReparse(
+CmpFinishInVirtualStore(
     _Inout_ PUNICODE_STRING StorePath,
-    _In_opt_ PCM_PARSE_CONTEXT ParseContext,
+    _Inout_opt_ PCM_PARSE_CONTEXT ParseContext,
+    _Inout_ PACCESS_STATE AccessState,
     _In_ KPROCESSOR_MODE AccessMode,
-    _Inout_ PUNICODE_STRING CompleteName,
-    _In_ NTSTATUS Status)
+    _In_ NTSTATUS Status,
+    _Out_ PVOID *Object)
 {
-    UNICODE_STRING Parent = *StorePath;
-    PCM_KEY_BODY StoreParent;
+    BOOLEAN Create = (ParseContext && ParseContext->CreateOperation);
+    ACCESS_MASK Granted = 0;
+    PCM_KEY_BODY StoreKey;
+    NTSTATUS StoreStatus;
 
-    if (ParseContext && ParseContext->CreateOperation)
-    {
-        while (Parent.Length && Parent.Buffer[Parent.Length / sizeof(WCHAR) - 1] != OBJ_NAME_PATH_SEPARATOR)
-            Parent.Length -= sizeof(WCHAR);
-        if (Parent.Length)
-            Parent.Length -= sizeof(WCHAR);
-        if (!Parent.Length ||
-            !NT_SUCCESS(CmpReferenceVirtualStoreKey(&Parent, TRUE, KEY_CREATE_SUB_KEY, AccessMode, &StoreParent)))
-        {
-            ExFreePoolWithTag(StorePath->Buffer, TAG_CM);
-            return Status;
-        }
-        ObDereferenceObject(StoreParent);
-    }
+    StoreStatus = CmpReferenceVirtualStoreKey(StorePath, Create, AccessState->OriginalDesiredAccess, AccessMode,
+                                              Create ? ParseContext : NULL, &Granted, &StoreKey);
+    ExFreePoolWithTag(StorePath->Buffer, TAG_CM);
+    if (!NT_SUCCESS(StoreStatus))
+        return Status;
 
-    ExFreePool(CompleteName->Buffer);
-    *CompleteName = *StorePath;
-    return STATUS_REPARSE;
+    AccessState->PreviouslyGrantedAccess |= Granted;
+    AccessState->RemainingDesiredAccess = 0;
+    *Object = StoreKey;
+    return STATUS_SUCCESS;
 }
 
 NTSTATUS
@@ -2666,7 +2662,7 @@ Quickie:
     CmpUnlockRegistry();
 
     if (VirtualStorePath.Buffer)
-        Status = CmpFinishVirtualReparse(&VirtualStorePath, ParseContext, AccessMode, CompleteName, Status);
+        Status = CmpFinishInVirtualStore(&VirtualStorePath, ParseContext, AccessState, AccessMode, Status, Object);
     return Status;
 }
 

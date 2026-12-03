@@ -1829,6 +1829,8 @@ CmpReferenceVirtualStoreKey(
     _In_ BOOLEAN Create,
     _In_ ACCESS_MASK DesiredAccess,
     _In_ KPROCESSOR_MODE PreviousMode,
+    _Inout_opt_ PCM_PARSE_CONTEXT FinalContext,
+    _Out_opt_ PACCESS_MASK GrantedAccess,
     _Out_ PCM_KEY_BODY *KeyBody
 );
 

@@ -2102,7 +2102,16 @@ HRESULT CTipbarAccessible::Initialize()
     ITypeLib *pTypeLib;
     hr = ::LoadRegTypeLib(LIBID_Accessibility, 1, 0, 0, &pTypeLib);
     if (FAILED(hr))
-        hr = ::LoadTypeLibEx(L"OLEACC.DLL", REGKIND_NONE, &pTypeLib); /* type info only; no HKLM registration write */
+    {
+        /* Full System32 path: type info only, never a cwd or app-dir copy, and no HKLM registration write. */
+        WCHAR oleaccPath[MAX_PATH];
+        UINT cch = ::GetSystemDirectoryW(oleaccPath, _countof(oleaccPath));
+        if (cch > 0 && cch < _countof(oleaccPath) - 12)
+        {
+            lstrcatW(oleaccPath, L"\\OLEACC.DLL");
+            hr = ::LoadTypeLibEx(oleaccPath, REGKIND_NONE, &pTypeLib);
+        }
+    }
 
     if (SUCCEEDED(hr))
     {

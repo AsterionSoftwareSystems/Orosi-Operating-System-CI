@@ -527,6 +527,108 @@ static void RunDirRows(VUSER *U1)
     RemoveDirectoryW(PROBE_REAL_DIR);
 }
 
+static DWORD SystemHandleCount(void)
+{
+    HANDLE H = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 4);
+    DWORD N = 0;
+
+    if (H)
+    {
+        if (!GetProcessHandleCount(H, &N))
+            N = 0;
+        CloseHandle(H);
+    }
+    return N;
+}
+
+/* listing edge cases: executables, junctions, restarts, patterns, exact names, concurrency, long names */
+static void RunDirEdgeRows(VUSER *U1)
+{
+    WCHAR Dir[MAX_PATH], Path[MAX_PATH], Long[MAX_PATH + 300];
+    char Out[8192];
+    DWORD Before, After;
+    HANDLE H;
+    int Code, i, P1, P2;
+
+    CreateDirectoryW(PROBE_REAL_DIR, NULL);
+    WriteReal(PROBE_REAL_DIR L"\\d1.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT", Dir, _countof(Dir));
+    EnsureDirs(Dir);
+    StringCchPrintfW(Path, _countof(Path), L"%ls\\new.txt", Dir);
+    WriteReal(Path, "x");
+    StringCchPrintfW(Path, _countof(Path), L"%ls\\new.ini", Dir);
+    WriteReal(Path, "x");
+    StringCchPrintfW(Path, _countof(Path), L"%ls\\foo.dll", Dir);
+    WriteReal(Path, "x");
+
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, "fls entry new.txt\n") && !Has(Out, "foo.dll"),
+       "directory listing: a planted executable-type store file must not be listed: %s\n", Out);
+
+    Code = RunProbe(U1, L"uacvirt32.exe", L"flsq \"C:\\Program Files\\VirtT\" restart", Out, sizeof(Out));
+    P1 = CountStr(Out, "pass1 entry ");
+    P2 = CountStr(Out, "pass2 entry ");
+    ok(Code == 0 && P1 > 2 && P1 == P2 && Has(Out, "pass1 entry len=7 new.txt") && Has(Out, "pass2 entry len=7 new.txt"),
+       "directory listing: a restarted scan must return the same set (%d, %d): %s\n", P1, P2, Out);
+
+    Code = RunProbe(U1, L"uacvirt32.exe", L"flsp \"C:\\Program Files\\VirtT\\*.ini\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, "fls entry new.ini\n") && !Has(Out, "new.txt") && !Has(Out, "d1.txt") && Has(Out, "fls ok 1 entries"),
+       "directory listing: a pattern must filter the real and the store side: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"flsp \"C:\\Program Files\\VirtT\\d1.txt\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, "fls entry d1.txt\n") && Has(Out, "fls ok 1 entries"),
+       "directory listing: an exact real name must return only that entry: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"flsp \"C:\\Program Files\\VirtT\\new.txt\"", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, "fls entry new.txt\n") && Has(Out, "fls ok 1 entries"),
+       "directory listing: an exact store-only name must be found: %s\n", Out);
+
+    Before = SystemHandleCount();
+    Code = RunProbe(U1, L"uacvirt32.exe", L"flsstress \"C:\\Program Files\\VirtT\" 1000", Out, sizeof(Out));
+    After = SystemHandleCount();
+    ok(Code == 0 && Has(Out, "flsstress ok"), "directory listing: concurrent restarts on an overlapped handle failed: %s\n", Out);
+    ok(Before != 0 && After != 0 && After < Before + 50 && Before < After + 50,
+       "directory listing: System handle count moved from %lu to %lu\n", Before, After);
+
+    /* a 255-character store name does not fit a small buffer: overflow first, then the entry */
+    StringCchPrintfW(Long, _countof(Long), L"\\\\?\\%ls\\", Dir);
+    for (i = 0; i < 255; i++)
+        StringCchCatW(Long, _countof(Long), L"a");
+    H = CreateFileW(Long, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+    if (H != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(H);
+        Code = RunProbe(U1, L"uacvirt32.exe", L"flsq \"C:\\Program Files\\VirtT\" small", Out, sizeof(Out));
+        ok(Code == 0 && Has(Out, "small status 80000005") && Has(Out, "small entry len=255 aaaa"),
+           "directory listing: a long store name with a small buffer must overflow and then return: %s\n", Out);
+        DeleteFileW(Long);
+    }
+    else
+        ok(0, "directory listing: cannot create the long store name: %lu\n", GetLastError());
+
+    /* a junction in place of the store directory is neither listed nor followed */
+    StringCchPrintfW(Path, _countof(Path), L"%ls\\new.txt", Dir);
+    DeleteFileW(Path);
+    StringCchPrintfW(Path, _countof(Path), L"%ls\\new.ini", Dir);
+    DeleteFileW(Path);
+    StringCchPrintfW(Path, _countof(Path), L"%ls\\foo.dll", Dir);
+    DeleteFileW(Path);
+    CreateDirectoryW(L"C:\\VirtJT", NULL);
+    WriteReal(L"C:\\VirtJT\\junk.txt", "x");
+    RemoveDirectoryW(Dir);
+    if (MakeJunction(Dir, L"\\??\\C:\\VirtJT"))
+    {
+        Code = RunProbe(U1, L"uacvirt32.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
+        ok(Code == 0 && Has(Out, "fls entry d1.txt\n") && !Has(Out, "junk.txt"),
+           "directory listing: a junction at the store directory must not be listed: %s\n", Out);
+        RemoveDirectoryW(Dir);
+    }
+    else
+        ok(0, "directory listing: cannot plant a junction at the store directory: %lu\n", GetLastError());
+    DeleteFileW(L"C:\\VirtJT\\junk.txt");
+    RemoveDirectoryW(L"C:\\VirtJT");
+    DeleteFileW(PROBE_REAL_DIR L"\\d1.txt");
+    RemoveDirectoryW(PROBE_REAL_DIR);
+}
+
 static void RunModifyRows(VUSER *U1, VUSER *U2)
 {
     WCHAR Store[MAX_PATH], Link[MAX_PATH];
@@ -1335,6 +1437,7 @@ START_TEST(Virtualization)
         RunFileHardeningRows(&U1);
         RunModifyRows(&U1, &U2);
         RunDirRows(&U1);
+        RunDirEdgeRows(&U1);
         RunRegistryRows(&U1, &U2);
         RunHardeningRows(&U1);
         RunPolicyRows(&U1);

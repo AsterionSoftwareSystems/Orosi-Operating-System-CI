@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 #define PROBE_TOKEN_VIRT_ALLOWED 23
 #define PROBE_TOKEN_VIRT_ENABLED 24
@@ -262,6 +263,157 @@ static int FileList(const char *Dir)
     do
     {
         printf("fls entry %s%s\n", Fd.cFileName, (Fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? "\\" : "");
+        Count++;
+    } while (FindNextFileA(Find, &Fd));
+    FindClose(Find);
+    printf("fls ok %u entries\n", Count);
+    return 0;
+}
+
+typedef LONG (NTAPI *PFN_QDIR)(HANDLE, HANDLE, PVOID, PVOID, PROBE_IOSB *, PVOID, ULONG, ULONG, BOOLEAN, PVOID, BOOLEAN);
+
+static LONG DirQuery(HANDLE Dir, HANDLE Event, PVOID Buf, ULONG Len, BOOLEAN Single, BOOLEAN Restart, PROBE_IOSB *Iosb)
+{
+    PFN_QDIR Fn = (PFN_QDIR)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryDirectoryFile");
+    LONG St = Fn(Dir, Event, NULL, NULL, Iosb, Buf, Len, 3, Single, NULL, Restart);
+
+    if (St == 0x103)
+    {
+        WaitForSingleObject(Event ? Event : Dir, INFINITE);
+        St = Iosb->Status;
+    }
+    return St;
+}
+
+static void PrintEntryName(const char *Tag, const unsigned char *E)
+{
+    char Name[600];
+    ULONG Len = *(const ULONG *)(E + 60);
+    int N = WideCharToMultiByte(CP_ACP, 0, (const WCHAR *)(E + 94), Len / 2, Name, sizeof(Name) - 1, NULL, NULL);
+
+    Name[N > 0 ? N : 0] = 0;
+    printf("%s entry len=%d %s\n", Tag, N, Name);
+}
+
+static HANDLE OpenDirList(const char *Dir, DWORD Flags)
+{
+    return CreateFileA(Dir, FILE_LIST_DIRECTORY | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | Flags, NULL);
+}
+
+static void DrainDir(HANDLE Dir, const char *Tag, BOOLEAN Restart)
+{
+    unsigned char Buf[8192];
+    PROBE_IOSB Iosb;
+    LONG St = DirQuery(Dir, NULL, Buf, sizeof(Buf), FALSE, Restart, &Iosb);
+
+    while (St >= 0)
+    {
+        const unsigned char *E = Buf;
+
+        for (;;)
+        {
+            ULONG Next = *(const ULONG *)E;
+
+            PrintEntryName(Tag, E);
+            if (!Next)
+                break;
+            E += Next;
+        }
+        St = DirQuery(Dir, NULL, Buf, sizeof(Buf), FALSE, FALSE, &Iosb);
+    }
+}
+
+/* flsq <dir> restart: two full passes, the second after a restart; small: one entry at a time with a 512-byte buffer */
+static int FileListRaw(const char *DirName, const char *Mode)
+{
+    HANDLE Dir = OpenDirList(DirName, 0);
+    unsigned char Buf[8192];
+    PROBE_IOSB Iosb;
+    LONG St;
+
+    if (Dir == INVALID_HANDLE_VALUE)
+        return Fail("flsq", GetLastError());
+    if (!strcmp(Mode, "restart"))
+    {
+        DrainDir(Dir, "pass1", TRUE);
+        DrainDir(Dir, "pass2", TRUE);
+    }
+    else
+    {
+        for (;;)
+        {
+            St = DirQuery(Dir, NULL, Buf, 512, TRUE, FALSE, &Iosb);
+            if (St == (LONG)0x80000005)
+            {
+                printf("small status 80000005\n");
+                St = DirQuery(Dir, NULL, Buf, sizeof(Buf), TRUE, FALSE, &Iosb);
+                printf("small retry status %08lx\n", (ULONG)St);
+            }
+            if (St < 0)
+                break;
+            PrintEntryName("small", Buf);
+        }
+    }
+    CloseHandle(Dir);
+    printf("flsq ok\n");
+    return 0;
+}
+
+typedef struct { HANDLE Dir; int Loops; } STRESS;
+
+static DWORD WINAPI StressThread(PVOID Arg)
+{
+    STRESS *S = Arg;
+    HANDLE Event = CreateEventA(NULL, TRUE, FALSE, NULL);
+    unsigned char Buf[4096];
+    int i;
+
+    for (i = 0; i < S->Loops; i++)
+    {
+        PROBE_IOSB Iosb;
+        LONG St;
+
+        ResetEvent(Event);
+        St = DirQuery(S->Dir, Event, Buf, sizeof(Buf), FALSE, TRUE, &Iosb);
+        (void)St;
+    }
+    CloseHandle(Event);
+    return 0;
+}
+
+/* flsstress <dir> <loops>: two threads query one overlapped directory handle with restarts */
+static int FileListStress(const char *DirName, int Loops)
+{
+    STRESS S;
+    HANDLE T[2];
+
+    S.Dir = OpenDirList(DirName, FILE_FLAG_OVERLAPPED);
+    S.Loops = Loops;
+    if (S.Dir == INVALID_HANDLE_VALUE)
+        return Fail("flsstress", GetLastError());
+    T[0] = CreateThread(NULL, 0, StressThread, &S, 0, NULL);
+    T[1] = CreateThread(NULL, 0, StressThread, &S, 0, NULL);
+    WaitForMultipleObjects(2, T, TRUE, 120000);
+    CloseHandle(T[0]);
+    CloseHandle(T[1]);
+    CloseHandle(S.Dir);
+    printf("flsstress ok\n");
+    return 0;
+}
+
+/* flsp <pattern>: list what FindFirstFile returns for the pattern or exact name */
+static int FileFind(const char *Pattern)
+{
+    WIN32_FIND_DATAA Fd;
+    HANDLE Find = FindFirstFileA(Pattern, &Fd);
+    unsigned Count = 0;
+
+    if (Find == INVALID_HANDLE_VALUE)
+        return Fail("flsp", GetLastError());
+    do
+    {
+        printf("fls entry %s\n", Fd.cFileName);
         Count++;
     } while (FindNextFileA(Find, &Fd));
     FindClose(Find);
@@ -757,6 +909,12 @@ static int Dispatch(int argc, char **argv)
         return FileMove(argv[2], argv[3]);
     if (!strcmp(C, "frn") && argc == 4)
         return FileRenameRel(argv[2], argv[3]);
+    if (!strcmp(C, "flsq") && argc == 4)
+        return FileListRaw(argv[2], argv[3]);
+    if (!strcmp(C, "flsstress") && argc == 4)
+        return FileListStress(argv[2], atoi(argv[3]));
+    if (!strcmp(C, "flsp") && argc == 3)
+        return FileFind(argv[2]);
     if (!strcmp(C, "fls") && argc == 3)
         return FileList(argv[2]);
     if (!strcmp(C, "fn") && argc == 3)

@@ -521,6 +521,9 @@ LuafvNewFileWriteDenied(
     _In_ PFLT_FILE_NAME_INFORMATION NameInfo)
 {
     NTSTATUS Status;
+    UNICODE_STRING Parent;
+    USHORT Total;
+    BOOLEAN Denied;
 
     Status = LuafvProbeOpen(Instance, &NameInfo->Name, FILE_WRITE_DATA,
                             FILE_NON_DIRECTORY_FILE);
@@ -528,12 +531,26 @@ LuafvNewFileWriteDenied(
         Status != STATUS_OBJECT_PATH_NOT_FOUND)
         return FALSE;  /* file exists (allowed or denied) or some other error */
 
-    /* The file does not exist: a new create. Test the parent for add access. */
-    if (NameInfo->ParentDir.Length == 0)
+    /* The file does not exist: a new create. ParentDir is volume-relative, so the
+     * parent must be probed as the full Volume + ParentDir path. */
+    if (NameInfo->Volume.Length == 0 || NameInfo->ParentDir.Length == 0)
         return FALSE;
-    Status = LuafvProbeOpen(Instance, &NameInfo->ParentDir, FILE_ADD_FILE,
-                            FILE_DIRECTORY_FILE);
-    return (Status == STATUS_ACCESS_DENIED);
+    Total = NameInfo->Volume.Length + NameInfo->ParentDir.Length;
+    Parent.Buffer = ExAllocatePoolWithTag(PagedPool, Total, LUAFV_POOL_TAG);
+    if (Parent.Buffer == NULL)
+        return FALSE;
+    Parent.Length = 0;
+    Parent.MaximumLength = Total;
+    RtlAppendUnicodeStringToString(&Parent, &NameInfo->Volume);
+    RtlAppendUnicodeStringToString(&Parent, &NameInfo->ParentDir);
+    if (Parent.Length >= sizeof(WCHAR) &&
+        Parent.Buffer[Parent.Length / sizeof(WCHAR) - 1] == L'\\')
+        Parent.Length -= sizeof(WCHAR);
+
+    Status = LuafvProbeOpen(Instance, &Parent, FILE_ADD_FILE, FILE_DIRECTORY_FILE);
+    Denied = (Status == STATUS_ACCESS_DENIED);
+    ExFreePoolWithTag(Parent.Buffer, LUAFV_POOL_TAG);
+    return Denied;
 }
 
 /* A disposition that creates the file when it is absent, so the redirected
@@ -617,6 +634,13 @@ LuafvPreCreate(
     NTSTATUS Status;
 
     UNREFERENCED_PARAMETER(CompletionContext);
+
+    /* Only virtualize creates issued from user mode. A kernel- or system-issued
+     * create runs in an arbitrary thread, so its subject context is not the
+     * requester's; restricting to user mode makes the current thread the subject
+     * that the eligibility check and the access probe evaluate. */
+    if (Data->RequestorMode != UserMode)
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
 
     /* Eligibility is a token property; test it before the costlier normalized
      * name query so an ineligible caller pays nothing. */

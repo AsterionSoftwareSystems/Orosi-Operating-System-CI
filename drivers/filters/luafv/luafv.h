@@ -35,7 +35,9 @@ typedef struct _LUAFV_DIRENUM_CONTEXT
     PVOID Pending;              /* a store entry too big for the last buffer, held over */
     ULONG PendingLen;           /* its length */
     FILE_INFORMATION_CLASS PendingClass;  /* the class the held entry is formatted in */
-    BOOLEAN Decided;            /* scope/eligibility evaluated for this handle */
+    BOOLEAN Decided;            /* store directory resolution attempted for this handle */
+    BOOLEAN EligDecided;        /* virtualization eligibility captured (create or first query) */
+    BOOLEAN Eligible;           /* this handle is virtualization-eligible (sticky) */
     BOOLEAN NoMerge;            /* this handle never merges (ineligible/out of scope) */
     BOOLEAN StorePhase;         /* the real enumeration is exhausted */
     BOOLEAN RestartStore;       /* the next store query restarts the scan */

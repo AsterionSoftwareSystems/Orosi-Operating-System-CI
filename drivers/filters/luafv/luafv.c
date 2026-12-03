@@ -1204,14 +1204,9 @@ LuafvPreCreate(
 
     UNREFERENCED_PARAMETER(CompletionContext);
 
-    /* Virtualize only a user-mode create still on its originating thread, so the
-     * current thread's token is the requester's (not a worker/SYSTEM thread). */
+    /* A create off the originating thread, by file id, or with no target cannot
+     * be stamped here; it falls back to a first-query capture. */
     if (Data->RequestorMode != UserMode || Data->Thread != PsGetCurrentThread())
-        return FLT_PREOP_SUCCESS_NO_CALLBACK;
-
-    /* Eligibility is a token property; test it before the costlier normalized
-     * name query so an ineligible caller pays nothing. */
-    if (!LuafvRequestorIsVirtualizationEnabled(Data))
         return FLT_PREOP_SUCCESS_NO_CALLBACK;
 
     if (Data->Iopb->TargetFileObject == NULL ||
@@ -1220,12 +1215,17 @@ LuafvPreCreate(
         return FLT_PREOP_SUCCESS_NO_CALLBACK;
     }
 
+    /* Copy-on-write redirects only an eligible caller; either way the create
+     * falls through to the post-op, which stamps enumeration eligibility. */
+    if (!LuafvRequestorIsVirtualizationEnabled(Data))
+        return FLT_PREOP_SUCCESS_WITH_CALLBACK;
+
     Status = FltGetFileNameInformation(Data,
                                        FLT_FILE_NAME_NORMALIZED |
                                        FLT_FILE_NAME_QUERY_DEFAULT,
                                        &NameInfo);
     if (!NT_SUCCESS(Status))
-        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+        return FLT_PREOP_SUCCESS_WITH_CALLBACK;
 
     FltParseFileNameInformation(NameInfo);
 
@@ -1308,7 +1308,110 @@ LuafvPreCreate(
     }
 
     FltReleaseFileNameInformation(NameInfo);
-    return FLT_PREOP_SUCCESS_NO_CALLBACK;
+    return FLT_PREOP_SUCCESS_WITH_CALLBACK;
+}
+
+/* Capture this handle's enumeration eligibility once, under the opening token,
+ * so a later query on a reverted context cannot change the merge decision. */
+static
+FLT_POSTOP_CALLBACK_STATUS
+FLTAPI
+LuafvPostCreate(
+    _Inout_ PFLT_CALLBACK_DATA Data,
+    _In_ PCFLT_RELATED_OBJECTS FltObjects,
+    _In_opt_ PVOID CompletionContext,
+    _In_ FLT_POST_OPERATION_FLAGS Flags)
+{
+    PLUAFV_DIRENUM_CONTEXT Ctx = NULL;
+    PLUAFV_DIRENUM_CONTEXT NewCtx = NULL;
+    PFLT_FILE_NAME_INFORMATION NameInfo = NULL;
+    UNICODE_STRING Relative;
+    BOOLEAN Eligible, IsDir;
+    ULONG Options;
+    NTSTATUS Status;
+
+    UNREFERENCED_PARAMETER(CompletionContext);
+
+    /* Only a fully opened file object is safe to touch: STATUS_REPARSE and other
+     * informational success codes leave it unopened, so require STATUS_SUCCESS. */
+    if (Flags & FLTFL_POST_OPERATION_DRAINING)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (Data->IoStatus.Status != STATUS_SUCCESS || FltObjects->FileObject == NULL)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (Data->RequestorMode != UserMode || Data->Thread != PsGetCurrentThread())
+        return FLT_POSTOP_FINISHED_PROCESSING;
+
+    /* Only directory handles enumerate; the open flags say so directly, else
+     * FltIsDirectory resolves it (no information query on the hot path). */
+    Options = Data->Iopb->Parameters.Create.Options;
+    if (Options & FILE_NON_DIRECTORY_FILE)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (Options & FILE_DIRECTORY_FILE)
+        IsDir = TRUE;
+    else if (!NT_SUCCESS(FltIsDirectory(FltObjects->FileObject, FltObjects->Instance, &IsDir)))
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    if (!IsDir)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+
+    Status = FltGetFileNameInformation(Data,
+                                       FLT_FILE_NAME_NORMALIZED | FLT_FILE_NAME_QUERY_DEFAULT,
+                                       &NameInfo);
+    if (!NT_SUCCESS(Status))
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    FltParseFileNameInformation(NameInfo);
+    if (NameInfo->Name.Length <= NameInfo->Volume.Length)
+    {
+        FltReleaseFileNameInformation(NameInfo);
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    }
+    Relative.Buffer = (PWCH)((PUCHAR)NameInfo->Name.Buffer + NameInfo->Volume.Length);
+    Relative.Length = Relative.MaximumLength = NameInfo->Name.Length - NameInfo->Volume.Length;
+    if (!LuafvPathInScope(&Relative))
+    {
+        FltReleaseFileNameInformation(NameInfo);
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    }
+    FltReleaseFileNameInformation(NameInfo);
+
+    /* Same helper as the create redirect, so the two views cannot diverge. */
+    Eligible = LuafvRequestorIsVirtualizationEnabled(Data);
+
+    Status = FltGetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
+                                       (PFLT_CONTEXT *)&Ctx);
+    if (!NT_SUCCESS(Status))
+    {
+        Status = FltAllocateContext(gLuafvFilter, FLT_STREAMHANDLE_CONTEXT,
+                                    sizeof(LUAFV_DIRENUM_CONTEXT), PagedPool,
+                                    (PFLT_CONTEXT *)&NewCtx);
+        if (!NT_SUCCESS(Status))
+            return FLT_POSTOP_FINISHED_PROCESSING;
+        RtlZeroMemory(NewCtx, sizeof(LUAFV_DIRENUM_CONTEXT));
+        FltInitializePushLock(&NewCtx->Lock);
+        Status = FltSetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
+                                           FLT_SET_CONTEXT_KEEP_IF_EXISTS, NewCtx,
+                                           (PFLT_CONTEXT *)&Ctx);
+        if (NT_SUCCESS(Status))
+            Ctx = NewCtx;
+        else if (Status == STATUS_FLT_CONTEXT_ALREADY_DEFINED)
+            FltReleaseContext(NewCtx);
+        else
+        {
+            FltReleaseContext(NewCtx);
+            return FLT_POSTOP_FINISHED_PROCESSING;
+        }
+    }
+
+    FltAcquirePushLockExclusive(&Ctx->Lock);
+    if (!Ctx->EligDecided)
+    {
+        Ctx->EligDecided = TRUE;
+        Ctx->Eligible = Eligible;
+    }
+    FltReleasePushLock(&Ctx->Lock);
+    FltReleaseContext(Ctx);
+    return FLT_POSTOP_FINISHED_PROCESSING;
 }
 
 static
@@ -1862,8 +1965,6 @@ LuafvPreDirectoryControl(
         return FLT_PREOP_SUCCESS_NO_CALLBACK;
     if (Data->RequestorMode != UserMode || Data->Thread != PsGetCurrentThread())
         return FLT_PREOP_SUCCESS_NO_CALLBACK;
-    if (!LuafvRequestorIsVirtualizationEnabled(Data))
-        return FLT_PREOP_SUCCESS_NO_CALLBACK;
 
     InfoClass = Data->Iopb->Parameters.DirectoryControl.QueryDirectory.FileInformationClass;
     if (!LuafvDirClassSupported(InfoClass))
@@ -1896,11 +1997,20 @@ LuafvPreDirectoryControl(
 
     FltAcquirePushLockExclusive(&Ctx->Lock);
 
+    /* Eligibility is sticky per handle (stamped by the create post-op); a
+     * handle it could not stamp is captured once here, never re-tested. */
+    if (!Ctx->EligDecided)
+    {
+        Ctx->EligDecided = TRUE;
+        Ctx->Eligible = LuafvRequestorIsVirtualizationEnabled(Data);
+    }
+
     if (!Ctx->Decided)
     {
         Ctx->Decided = TRUE;
         Ctx->NoMerge = TRUE;
-        LuafvDirEnumDecide(Data, FltObjects, Ctx);
+        if (Ctx->Eligible)
+            LuafvDirEnumDecide(Data, FltObjects, Ctx);
     }
 
     /* A restart re-runs the real scan, so restart the store side, drop any held
@@ -1937,7 +2047,7 @@ LuafvPreDirectoryControl(
 
 static CONST FLT_OPERATION_REGISTRATION LuafvOperations[] =
 {
-    { IRP_MJ_CREATE, 0, LuafvPreCreate, NULL },
+    { IRP_MJ_CREATE, 0, LuafvPreCreate, LuafvPostCreate },
     { IRP_MJ_READ, FLTFL_OPERATION_REGISTRATION_SKIP_PAGING_IO, LuafvPreRead, NULL },
     { IRP_MJ_WRITE, FLTFL_OPERATION_REGISTRATION_SKIP_PAGING_IO, LuafvPreWrite, NULL },
     { IRP_MJ_SET_INFORMATION, 0, LuafvPreSetInformation, NULL },

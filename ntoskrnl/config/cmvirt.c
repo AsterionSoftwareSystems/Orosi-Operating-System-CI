@@ -49,6 +49,58 @@ CmpIsVirtualizedCaller(
     return CmpVirtualizedToken(SubjectContext, PreviousMode) != NULL;
 }
 
+/*
+ * A key inside a VirtualStore (\REGISTRY\USER\<sid>_Classes\VirtualStore or below). The store
+ * lives in a hive its user controls entirely, so a symbolic link planted there is never followed.
+ */
+BOOLEAN
+NTAPI
+CmpIsInVirtualStore(
+    _In_ PCM_KEY_CONTROL_BLOCK Kcb)
+{
+    static const WCHAR Marker[] = L"_CLASSES\\VIRTUALSTORE";
+    const USHORT MarkerChars = _countof(Marker) - 1;
+    PUNICODE_STRING Name;
+    USHORT i, j, Chars;
+    BOOLEAN Inside = FALSE;
+
+    Name = CmpConstructName(Kcb);
+    if (!Name)
+        return TRUE;
+    Chars = Name->Length / sizeof(WCHAR);
+    for (i = 0; !Inside && i + MarkerChars <= Chars; i++)
+    {
+        for (j = 0; j < MarkerChars && RtlUpcaseUnicodeChar(Name->Buffer[i + j]) == Marker[j]; j++);
+        if (j == MarkerChars &&
+            (i + j == Chars || Name->Buffer[i + j] == OBJ_NAME_PATH_SEPARATOR))
+        {
+            Inside = TRUE;
+        }
+    }
+    ExFreePoolWithTag(Name, TAG_CM);
+    return Inside;
+}
+
+/* The user of the virtualized caller, kept on a key body so its store follows that user only */
+PSID
+NTAPI
+CmpCaptureVirtualOwner(
+    _In_ PSECURITY_SUBJECT_CONTEXT SubjectContext,
+    _In_ KPROCESSOR_MODE PreviousMode)
+{
+    PTOKEN Token = CmpVirtualizedToken(SubjectContext, PreviousMode);
+    PSID Sid;
+    ULONG Length;
+
+    if (!Token)
+        return NULL;
+    Length = RtlLengthSid(Token->UserAndGroups[0].Sid);
+    Sid = ExAllocatePoolWithTag(PagedPool, Length, TAG_CM);
+    if (Sid)
+        RtlCopySid(Length, Sid, Token->UserAndGroups[0].Sid);
+    return Sid;
+}
+
 /* The nearest key that speaks decides: the key itself, else an ancestor with REG_KEY_RECURSE_FLAG */
 static
 ULONG
@@ -251,10 +303,21 @@ CmpReferenceStoreOfKeyBody(
     SECURITY_SUBJECT_CONTEXT SubjectContext;
     UNICODE_STRING StorePath;
     NTSTATUS Status = STATUS_ACCESS_DENIED;
+    PTOKEN Token;
     ULONG Flags;
 
     *StoreBody = NULL;
     SeCaptureSubjectContext(&SubjectContext);
+
+    /* The store is the opener's: a duplicated or inherited handle used by anyone else, or by a
+       caller that is not virtualized now, gets the real refusal */
+    Token = CmpVirtualizedToken(&SubjectContext, PreviousMode);
+    if (!Token || !Body->VirtualOwner || !RtlEqualSid(Token->UserAndGroups[0].Sid, Body->VirtualOwner))
+    {
+        SeReleaseSubjectContext(&SubjectContext);
+        return STATUS_ACCESS_DENIED;
+    }
+
     CmpLockRegistry();
     CmpAcquireKcbLockShared(Body->KeyControlBlock);
     if (!Body->KeyControlBlock->Delete)

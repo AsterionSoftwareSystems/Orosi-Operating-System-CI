@@ -92,6 +92,9 @@ CmpGetSymbolicLink(IN PHHIVE Hive,
     /* Make sure we're not being deleted */
     if (SymbolicKcb->Delete) return STATUS_OBJECT_NAME_NOT_FOUND;
 
+    /* A link its user planted in a VirtualStore is never followed (UAC registry virtualization) */
+    if (CmpIsInVirtualStore(SymbolicKcb)) return STATUS_ACCESS_DENIED;
+
     /* Get the key node */
     Node = (PCM_KEY_NODE)HvGetCell(SymbolicKcb->KeyHive, SymbolicKcb->KeyCell);
     if (!Node) goto Exit;
@@ -326,6 +329,7 @@ CmpDoCreateChild(IN PHHIVE Hive,
     KeyBody->KeyControlBlock = NULL;
     KeyBody->VirtualFlags = 0;
     KeyBody->VirtualAccess = 0;
+    KeyBody->VirtualOwner = NULL;
     KeyBody->KcbLocked = FALSE;
     KeyBody->Trans.TransPtr = NULL;
     KeyBody->KtmUow = NULL;
@@ -723,8 +727,16 @@ CmpMarkVirtualKeyBody(
     if (NT_SUCCESS(CmpGetVirtualizationTarget(KeyBody->KeyControlBlock, NULL, &AccessState->SubjectSecurityContext,
                                               AccessMode, &Flags, &StorePath)))
     {
-        KeyBody->VirtualFlags |= CM_KEY_BODY_VIRTUAL;
         ExFreePoolWithTag(StorePath.Buffer, TAG_CM);
+        KeyBody->VirtualOwner = CmpCaptureVirtualOwner(&AccessState->SubjectSecurityContext, AccessMode);
+        if (KeyBody->VirtualOwner)
+            KeyBody->VirtualFlags |= CM_KEY_BODY_VIRTUAL;
+        else
+            KeyBody->VirtualAccess = 0;
+    }
+    else
+    {
+        KeyBody->VirtualAccess = 0;
     }
 }
 
@@ -967,6 +979,7 @@ CmpDoOpen(IN PHHIVE Hive,
         KeyBody->Type = CM_KEY_BODY_TYPE;
         KeyBody->VirtualFlags = 0;
         KeyBody->VirtualAccess = 0;
+        KeyBody->VirtualOwner = NULL;
         KeyBody->NotifyClosed = FALSE;
         KeyBody->Trans.TransPtr = NULL;
         KeyBody->KtmUow = NULL;

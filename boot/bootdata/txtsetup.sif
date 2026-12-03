@@ -555,6 +555,7 @@ AddReg = comreg.inf,AddReg
 AddReg = caroots.inf,AddReg
 AddReg = registry.inf,AddReg
 AddReg = comreg.inf,AddReg
+AddReg = registry.inf,AddReg.Upgrade
 
 ; Settings an upgrade takes back from the installed system after applying the
 ; registry above: a whole key, or one value when a value name is given.

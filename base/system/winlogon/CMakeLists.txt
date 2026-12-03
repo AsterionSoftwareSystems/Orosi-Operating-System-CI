@@ -24,6 +24,7 @@ list(APPEND SOURCE
     setup.c
     shutdown.c
     transition.c
+    uacupgrade.c
     winlogon.c
     wlx.c
     winlogon.h

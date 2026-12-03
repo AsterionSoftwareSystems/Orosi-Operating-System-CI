@@ -500,6 +500,9 @@ WinMain(
     /* Wait for the LSA server */
     WaitForLsass();
 
+    /* Before the first logon: the UAC default an upgrade leaves behind */
+    WlApplyUacUpgradeRule();
+
     PublishThemeTrustFact();
 
     /* Init Notifications */

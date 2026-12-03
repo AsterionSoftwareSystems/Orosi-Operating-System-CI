@@ -678,4 +678,8 @@ WlBootSpinnerShow(
 VOID
 WlBootSpinnerStop(VOID);
 
+/* uacupgrade.c */
+VOID
+WlApplyUacUpgradeRule(VOID);
+
 #endif /* __WINLOGON_MAIN_H__ */

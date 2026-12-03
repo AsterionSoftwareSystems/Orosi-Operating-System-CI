@@ -85,21 +85,62 @@ LuafvIsExecutableExtension(
         L".cpl", L".ocx", L".bat", L".cmd", L".pif", L".msi",
         L".vbs", L".js"
     };
+    UNICODE_STRING Bare = *FinalComponent;
+    USHORT Chars = (USHORT)(Bare.Length / sizeof(WCHAR));
+    USHORT Pos;
     ULONG Index;
+
+    /* A data-stream suffix (name:stream or name::$DATA) must not hide the real
+     * extension from the exclusion, so trim at the first colon. */
+    for (Pos = 0; Pos < Chars; Pos++)
+    {
+        if (Bare.Buffer[Pos] == L':')
+        {
+            Bare.Length = (USHORT)(Pos * sizeof(WCHAR));
+            break;
+        }
+    }
 
     for (Index = 0; Index < RTL_NUMBER_OF(Excluded); Index++)
     {
-        if (LuafvComponentHasSuffix(FinalComponent, Excluded[Index]))
+        if (LuafvComponentHasSuffix(&Bare, Excluded[Index]))
             return TRUE;
     }
     return FALSE;
 }
 
+/* Defence in depth: never virtualize an elevated or high-integrity token even
+ * if its enabled flag were set, matching the registry virtualization side. The
+ * level is read fail-safe: an unreadable level is treated as high. */
+static
+BOOLEAN
+LuafvTokenIsHighIntegrity(
+    _In_ PACCESS_TOKEN Token)
+{
+    PTOKEN_MANDATORY_LABEL Label = NULL;
+    BOOLEAN High = TRUE;
+    PUCHAR Count;
+    NTSTATUS Status;
+
+    Status = SeQueryInformationToken(Token, TokenIntegrityLevel, (PVOID *)&Label);
+    if (NT_SUCCESS(Status) && Label != NULL)
+    {
+        Count = RtlSubAuthorityCountSid(Label->Label.Sid);
+        if (Count != NULL && *Count > 0)
+        {
+            ULONG Rid = *RtlSubAuthoritySid(Label->Label.Sid, (ULONG)(*Count - 1));
+            High = (Rid >= SECURITY_MANDATORY_HIGH_RID);
+        }
+        ExFreePool(Label);
+    }
+    return High;
+}
+
 /* The caller's primary token is virtualization-enabled only for the eligible
  * case (a 32-bit unmanifested interactive process on an allowed token, with the
  * policy on at creation). Elevated, service, SYSTEM, network and 64-bit callers
- * are never enabled, so this is the single eligibility gate; no policy value is
- * read here. */
+ * are never enabled; as defence in depth a high-integrity token is also refused.
+ * This is the single eligibility gate; no policy value is read here. */
 static
 BOOLEAN
 LuafvRequestorIsVirtualizationEnabled(
@@ -120,13 +161,14 @@ LuafvRequestorIsVirtualizationEnabled(
         return FALSE;
 
     Status = SeQueryInformationToken(Token, TokenVirtualizationEnabled, (PVOID *)&Enabled);
-    PsDereferencePrimaryToken(Token);
-
     if (NT_SUCCESS(Status) && Enabled != NULL)
     {
-        Result = (*Enabled != 0);
+        if (*Enabled != 0)
+            Result = !LuafvTokenIsHighIntegrity(Token);
         ExFreePool(Enabled);
     }
+
+    PsDereferencePrimaryToken(Token);
     return Result;
 }
 

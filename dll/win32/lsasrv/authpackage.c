@@ -2789,7 +2789,8 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("Allowing UAC virtualization failed (Status 0x%08lx)\n", Status);
-            goto done;
+            /* virtualization is a compatibility feature: never fail the logon over it */
+            Status = STATUS_SUCCESS;
         }
     }
 

@@ -89,6 +89,11 @@ LuafvPathInScope(
      * into the user-readable store (a HiveNightmare-class leak; see commit). */
     if (LuafvRelativeStartsWith(Relative, L"\\Windows\\System32\\config\\"))
         return FALSE;
+    /* The paging files are held exclusively and must never reach the store. */
+    if (LuafvRelativeStartsWith(Relative, L"\\pagefile.sys") ||
+        LuafvRelativeStartsWith(Relative, L"\\hiberfil.sys") ||
+        LuafvRelativeStartsWith(Relative, L"\\swapfile.sys"))
+        return FALSE;
     /* Never treat a path that is already inside a virtual store as a candidate,
      * so a redirected create cannot nest a store within a store even when the
      * profile lives outside \Users. */
@@ -896,6 +901,68 @@ LuafvExistingWriteDenied(
     return Checked && (AccessStatus == STATUS_ACCESS_DENIED);
 }
 
+/* Open a copy-on-write source past an exclusive share, but never through a hard
+ * link: a link in scope would let a standard user read a protected target (a
+ * registry hive, a paging file). The share bypass is used only for a confirmed
+ * single-link file; otherwise the source is reopened share-checked, and the
+ * copy is denied if that cannot open. */
+static
+NTSTATUS
+LuafvOpenCowSource(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PCUNICODE_STRING Name,
+    _In_ ACCESS_MASK DesiredAccess,
+    _Outptr_ PHANDLE Handle,
+    _Outptr_ PFILE_OBJECT *FileObject)
+{
+    OBJECT_ATTRIBUTES ObjAttr;
+    IO_STATUS_BLOCK Iosb;
+    FILE_STANDARD_INFORMATION Std;
+    HANDLE H = NULL;
+    PFILE_OBJECT O = NULL;
+    NTSTATUS Status;
+    ULONG Returned;
+
+    *Handle = NULL;
+    *FileObject = NULL;
+
+    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)Name,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &H, &O,
+                             DesiredAccess | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
+                             FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                 FILE_OPEN_REPARSE_POINT, NULL, 0, IO_IGNORE_SHARE_ACCESS_CHECK);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    /* Keep the bypass only for a confirmed single-link file; reopen share-checked
+     * for more than one link or an unreadable link count (fail closed). */
+    Status = FltQueryInformationFile(Instance, O, &Std, sizeof(Std),
+                                     FileStandardInformation, &Returned);
+    if (!NT_SUCCESS(Status) || Std.NumberOfLinks > 1)
+    {
+        ObDereferenceObject(O);
+        FltClose(H);
+        H = NULL;
+        O = NULL;
+        Status = FltCreateFileEx(gLuafvFilter, Instance, &H, &O,
+                                 DesiredAccess | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                                 FILE_ATTRIBUTE_NORMAL,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
+                                 FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                     FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+        if (!NT_SUCCESS(Status))
+            return Status;
+    }
+
+    *Handle = H;
+    *FileObject = O;
+    return STATUS_SUCCESS;
+}
+
 /* Carry the source EAs onto the copy. Returns STATUS_ACCESS_DENIED when the
  * caller cannot read them (deny the copy, never silently strip); else SUCCESS. */
 static
@@ -905,7 +972,6 @@ LuafvCopyEas(
     _In_ PCUNICODE_STRING SourceName,
     _In_ HANDLE Dest)
 {
-    OBJECT_ATTRIBUTES ObjAttr;
     IO_STATUS_BLOCK Iosb;
     FILE_EA_INFORMATION EaInfo;
     HANDLE Source = NULL;
@@ -917,18 +983,10 @@ LuafvCopyEas(
 
     /* Open the source for FILE_READ_EA in the caller's context: a kernel-mode
      * ZwQueryEaFile does not re-check the handle, so without this a caller that
-     * lacks read-EA on the real file would get its EAs copied into the store. */
-    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)SourceName,
-                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
-                               NULL, NULL);
-    /* READ_EA is the access-checked right (no read-EA copies nothing); the added
+     * lacks read-EA on the real file would get its EAs copied into the store.
      * READ_ATTRIBUTES only lets file systems that reject a read-EA-only open accept it. */
-    Status = FltCreateFileEx(gLuafvFilter, Instance, &Source, &SourceObj,
-                             FILE_READ_EA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, &ObjAttr,
-                             &Iosb, NULL, FILE_ATTRIBUTE_NORMAL,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
-                             FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
-                                 FILE_OPEN_REPARSE_POINT, NULL, 0, IO_IGNORE_SHARE_ACCESS_CHECK);
+    Status = LuafvOpenCowSource(Instance, SourceName, FILE_READ_EA | FILE_READ_ATTRIBUTES,
+                                &Source, &SourceObj);
     if (!NT_SUCCESS(Status))
         return Status;  /* ACCESS_DENIED here = no read-EA right: deny the copy */
 
@@ -1051,15 +1109,8 @@ LuafvCopyToStore(
 
     if (CopyContents)
     {
-        InitializeObjectAttributes(&ObjAttr, &NameInfo->Name,
-                                   OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
-                                   NULL, NULL);
-        Status = FltCreateFileEx(gLuafvFilter, Instance, &Source, &SourceObj,
-                                 FILE_READ_DATA | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
-                                 FILE_ATTRIBUTE_NORMAL,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
-                                 FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
-                                     FILE_OPEN_REPARSE_POINT, NULL, 0, IO_IGNORE_SHARE_ACCESS_CHECK);
+        Status = LuafvOpenCowSource(Instance, &NameInfo->Name, FILE_READ_DATA,
+                                    &Source, &SourceObj);
         if (!NT_SUCCESS(Status))
             return Status;
     }

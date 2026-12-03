@@ -255,6 +255,18 @@ FreePromptSlotIfIdle(
     }
 }
 
+/* A request that queued behind an open consent outlives its caller when the caller dies
+ * while parked, and raising a prompt for a requester that no longer exists would let a
+ * user approve a launch nobody asked for. The held caller handle makes the check immune
+ * to pid reuse. */
+static
+BOOL
+CallerGone(
+    _In_ HANDLE CallerProcess)
+{
+    return WaitForSingleObject(CallerProcess, 0) == WAIT_OBJECT_0;
+}
+
 /* A second request while a consent is open queues behind it (Win11 serializes consent), it is
  * not refused. The outstanding prompt always ends within the consent timeout, so the wait is
  * bounded; on expiry the caller fails busy as before. The Waiters count pins the slot while a
@@ -1773,6 +1785,12 @@ RAiLaunchAdminProcess(
                 dwError = WaitPromptEnd(&LogonId, (DWORD)(Deadline - Now));
                 if (dwError != ERROR_SUCCESS)
                     goto done;
+                /* a requester that died while queued gets no prompt */
+                if (CallerGone(hCallerProcess))
+                {
+                    dwError = ERROR_CANCELLED;
+                    goto done;
+                }
             }
         }
 
@@ -2334,6 +2352,12 @@ RAiActivateElevatedClass(
                 if (dwError != ERROR_SUCCESS)
                 {
                     hr = HRESULT_FROM_WIN32(dwError);
+                    goto done;
+                }
+                /* a requester that died while queued gets no prompt */
+                if (CallerGone(hCallerProcess))
+                {
+                    hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
                     goto done;
                 }
             }

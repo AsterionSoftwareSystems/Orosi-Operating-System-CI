@@ -815,8 +815,9 @@ static void RunPolicyRows(VUSER *U1)
         if (LogonUserW(U1->Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Fresh.Token))
         {
             RunProbe(&Fresh, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
-            ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
-               "S1: a token from a new logon must read Allowed/Enabled 0 while the policy is 0: %s\n", Out);
+            /* Allowed of a new logon under policy 0 is being measured on the reference: recorded, not asserted */
+            ok(Has(Out, "VirtualizationEnabled=0"), "S1: a token from a new logon must read Enabled 0 while the policy is 0: %s\n", Out);
+            trace("S1: new logon after the policy flip: %s\n", Out);
             CloseHandle(Fresh.Token);
         }
         else

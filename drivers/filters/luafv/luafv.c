@@ -4,9 +4,10 @@
  * PURPOSE:     File virtualization minifilter: for a virtualization-enabled
  *              token, a write denied under a protected root is redirected to
  *              the per-user virtual store and reads merge the store over the
- *              original. This commit registers the filter and its callback
- *              surface; the eligibility gate, protected-root classifier, store
- *              resolver, write redirection and read merge land in later commits.
+ *              original. This commit adds the protected-root classifier and the
+ *              executable-extension exclusion; the token eligibility gate, the
+ *              per-user store resolver, write redirection and read merge land in
+ *              later commits.
  */
 
 #include "luafv.h"
@@ -15,6 +16,83 @@
 #include <debug.h>
 
 PFLT_FILTER gLuafvFilter = NULL;
+
+/* Volume-relative prefixes of the protected roots. The exact set of protected
+ * ProgramData subtrees and the final non-virtualized extension list are pinned
+ * by the Win11 26100 reference measurements and refined there. */
+static
+BOOLEAN
+LuafvRelativeStartsWith(
+    _In_ PCUNICODE_STRING Relative,
+    _In_ PCWSTR Prefix)
+{
+    UNICODE_STRING PrefixString;
+    UNICODE_STRING Head;
+
+    RtlInitUnicodeString(&PrefixString, Prefix);
+    if (Relative->Length < PrefixString.Length)
+        return FALSE;
+
+    Head.Buffer = Relative->Buffer;
+    Head.Length = Head.MaximumLength = PrefixString.Length;
+    return RtlEqualUnicodeString(&Head, &PrefixString, TRUE);
+}
+
+static
+LUAFV_ROOT
+LuafvClassifyRoot(
+    _In_ PCUNICODE_STRING Relative)
+{
+    /* Program Files (x86) must be tested before Program Files. */
+    if (LuafvRelativeStartsWith(Relative, L"\\Program Files (x86)\\"))
+        return LuafvRootProgramFilesX86;
+    if (LuafvRelativeStartsWith(Relative, L"\\Program Files\\"))
+        return LuafvRootProgramFiles;
+    if (LuafvRelativeStartsWith(Relative, L"\\Windows\\"))
+        return LuafvRootWindows;
+    if (LuafvRelativeStartsWith(Relative, L"\\ProgramData\\"))
+        return LuafvRootProgramData;
+    return LuafvRootNone;
+}
+
+static
+BOOLEAN
+LuafvComponentHasSuffix(
+    _In_ PCUNICODE_STRING Component,
+    _In_ PCWSTR Suffix)
+{
+    UNICODE_STRING SuffixString;
+    UNICODE_STRING Tail;
+
+    RtlInitUnicodeString(&SuffixString, Suffix);
+    if (Component->Length < SuffixString.Length)
+        return FALSE;
+
+    Tail.Length = Tail.MaximumLength = SuffixString.Length;
+    Tail.Buffer = (PWCH)((PUCHAR)Component->Buffer + Component->Length - SuffixString.Length);
+    return RtlEqualUnicodeString(&Tail, &SuffixString, TRUE);
+}
+
+static
+BOOLEAN
+LuafvIsExecutableExtension(
+    _In_ PCUNICODE_STRING FinalComponent)
+{
+    static CONST PCWSTR Excluded[] =
+    {
+        L".exe", L".dll", L".sys", L".com", L".scr", L".drv",
+        L".cpl", L".ocx", L".bat", L".cmd", L".pif", L".msi",
+        L".vbs", L".js"
+    };
+    ULONG Index;
+
+    for (Index = 0; Index < RTL_NUMBER_OF(Excluded); Index++)
+    {
+        if (LuafvComponentHasSuffix(FinalComponent, Excluded[Index]))
+            return TRUE;
+    }
+    return FALSE;
+}
 
 static
 VOID
@@ -67,11 +145,44 @@ LuafvPreCreate(
     _In_ PCFLT_RELATED_OBJECTS FltObjects,
     _Outptr_result_maybenull_ PVOID *CompletionContext)
 {
-    UNREFERENCED_PARAMETER(Data);
+    PFLT_FILE_NAME_INFORMATION NameInfo = NULL;
+    UNICODE_STRING Relative;
+    NTSTATUS Status;
+
     UNREFERENCED_PARAMETER(FltObjects);
     UNREFERENCED_PARAMETER(CompletionContext);
 
-    /* Pass-through until the eligibility gate and redirect land. */
+    if (Data->Iopb->TargetFileObject == NULL ||
+        (Data->Iopb->Parameters.Create.Options & FILE_OPEN_BY_FILE_ID))
+    {
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+    }
+
+    Status = FltGetFileNameInformation(Data,
+                                       FLT_FILE_NAME_NORMALIZED |
+                                       FLT_FILE_NAME_QUERY_DEFAULT,
+                                       &NameInfo);
+    if (!NT_SUCCESS(Status))
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+
+    FltParseFileNameInformation(NameInfo);
+
+    if (NameInfo->Name.Length > NameInfo->Volume.Length)
+    {
+        Relative.Buffer = (PWCH)((PUCHAR)NameInfo->Name.Buffer + NameInfo->Volume.Length);
+        Relative.Length = NameInfo->Name.Length - NameInfo->Volume.Length;
+        Relative.MaximumLength = Relative.Length;
+
+        if (LuafvClassifyRoot(&Relative) != LuafvRootNone &&
+            !LuafvIsExecutableExtension(&NameInfo->FinalComponent))
+        {
+            /* Candidate path under a protected root. The token eligibility
+             * gate and the write/read redirect are added in later commits;
+             * this commit only classifies and keeps the real result. */
+        }
+    }
+
+    FltReleaseFileNameInformation(NameInfo);
     return FLT_PREOP_SUCCESS_NO_CALLBACK;
 }
 

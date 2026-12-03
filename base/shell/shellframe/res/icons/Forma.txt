@@ -1,5 +1,6 @@
 The following icons are Orosi Forma art (Orosi original, Leeway Open
-Software). Third-party art in this directory keeps its own licence list.
+Software). There is no third-party art in this directory at present; the superseded
+set and its licence are recorded in SOURCE.txt.
 
 license    = "Forma (Licencia de arte Forma, basada en CC BY-SA 4.0 + condición de marca Orosi)"
 trademark  = "Orosi — Leeway Open Software (debe permanecer visible en derivados)"

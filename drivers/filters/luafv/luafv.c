@@ -916,9 +916,8 @@ LuafvCopyEas(
     InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)SourceName,
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
                                NULL, NULL);
-    /* FILE_READ_EA is the access the real DACL is checked against (so a caller
-     * without read-EA copies nothing); FILE_READ_ATTRIBUTES is added only so file
-     * systems that reject a read-EA-only open still accept it. */
+    /* READ_EA is the access-checked right (no read-EA copies nothing); the added
+     * READ_ATTRIBUTES only lets file systems that reject a read-EA-only open accept it. */
     Status = FltCreateFileEx(gLuafvFilter, Instance, &Source, &SourceObj,
                              FILE_READ_EA | FILE_READ_ATTRIBUTES | SYNCHRONIZE, &ObjAttr,
                              &Iosb, NULL, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
@@ -927,10 +926,8 @@ LuafvCopyEas(
     if (!NT_SUCCESS(Status))
         return;
 
-    /* Size the buffer from the EA-size hint when available, but query regardless:
-     * the hint is the on-disk size and some file systems report it as zero even
-     * when the file has extended attributes. ZwQueryEaFile returns the real list
-     * (or no-EAs). Allocate with slack and retry once at the cap on overflow. */
+    /* Query regardless of the EA-size hint (it reads as zero on some file systems
+     * even when EAs exist); size from it when present, with slack + one retry. */
     Status = FltQueryInformationFile(Instance, SourceObj, &EaInfo, sizeof(EaInfo),
                                      FileEaInformation, &Returned);
     Cap = (NT_SUCCESS(Status) && EaInfo.EaSize > 0) ? EaInfo.EaSize + 0x1000 : 0x1000;
@@ -1592,12 +1589,8 @@ Cleanup:
     FltReleaseFileNameInformation(NameInfo);
 }
 
-/* The directory-merge work, run at passive level in a safe context (inline when
- * the post-op is already safe, else deferred to a worker). Eligibility, the SID
- * and the store-directory open were decided in the pre-op on the requester
- * thread; this only enumerates the store and injects store-only entries, which
- * needs no requester context (the store handle is open and de-dup is by
- * existence). */
+/* The directory-merge work, at passive level in a safe context: the pre-op made
+ * the requester-context decision; this enumerates the store and injects entries. */
 static
 FLT_POSTOP_CALLBACK_STATUS
 FLTAPI
@@ -1621,6 +1614,10 @@ LuafvDirMergeSafe(
     UNREFERENCED_PARAMETER(CompletionContext);
 
     if (Flags & FLTFL_POST_OPERATION_DRAINING)
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    /* The merge opens files and takes paged pool, so it must be passive. If it is
+     * entered inline at APC level, leave the real result. */
+    if (KeGetCurrentIrql() != PASSIVE_LEVEL)
         return FLT_POSTOP_FINISHED_PROCESSING;
 
     Status = FltGetStreamHandleContext(FltObjects->Instance, FltObjects->FileObject,
@@ -1819,15 +1816,18 @@ LuafvPostDirectoryControl(
     if (KeGetCurrentIrql() == PASSIVE_LEVEL)
         return LuafvDirMergeSafe(Data, FltObjects, NULL, Flags);
 
-    return FltDoCompletionProcessingWhenSafe(Data, FltObjects, NULL, Flags,
-                                             LuafvDirMergeSafe, &Ret);
+    /* FltDoCompletionProcessingWhenSafe returns a BOOLEAN; the real post-op
+     * status is in Ret. It runs the callback inline below DISPATCH (so the
+     * callback itself bails if it is entered at APC level) and queues to a worker
+     * at DISPATCH. */
+    if (!FltDoCompletionProcessingWhenSafe(Data, FltObjects, NULL, Flags,
+                                           LuafvDirMergeSafe, &Ret))
+        return FLT_POSTOP_FINISHED_PROCESSING;
+    return Ret;
 }
 
-/* Pre-operation for a directory query. The decision that needs the requester's
- * own token - eligibility, the caller SID and opening the store directory with
- * the caller's rights - is made here, on the requester thread, and cached in the
- * per-handle context; the post-op (which the file system may run elsewhere) only
- * replays it. Returns a callback only when this handle actually merges. */
+/* Pre-operation for a directory query: make the requester-context decision
+ * (eligibility, SID, store-dir open) here and cache it for the post-op merge. */
 static
 FLT_PREOP_CALLBACK_STATUS
 FLTAPI
@@ -1911,7 +1911,16 @@ LuafvPreDirectoryControl(
     FltReleasePushLock(&Ctx->Lock);
     FltReleaseContext(Ctx);
 
-    return Merge ? FLT_PREOP_SUCCESS_WITH_CALLBACK : FLT_PREOP_SUCCESS_NO_CALLBACK;
+    if (!Merge)
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+
+    /* Lock the caller buffer into an MDL now, so the post-op can write merged
+     * entries even when the file system completes the query on a worker thread
+     * (where the plain user buffer is not addressable). */
+    if (!NT_SUCCESS(FltLockUserBuffer(Data)))
+        return FLT_PREOP_SUCCESS_NO_CALLBACK;
+
+    return FLT_PREOP_SUCCESS_WITH_CALLBACK;
 }
 
 static CONST FLT_OPERATION_REGISTRATION LuafvOperations[] =

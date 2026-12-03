@@ -411,8 +411,13 @@ LuafvBuildStorePath(
         ProfileTail.Buffer = (PWCH)((PUCHAR)Profile.Buffer + SystemDriveVar.Length);
         ProfileTail.Length = Profile.Length - SystemDriveVar.Length;
     }
-    else if (Profile.Length >= 2 * sizeof(WCHAR) && Profile.Buffer[1] == L':')
+    else if (Profile.Length >= 2 * sizeof(WCHAR) && Profile.Buffer[1] == L':' &&
+             RtlUpcaseUnicodeChar(Profile.Buffer[0]) ==
+                 RtlUpcaseUnicodeChar(SharedUserData->NtSystemRoot[0]))
     {
+        /* Anchor only a profile on the system drive: the filter attaches to the
+         * system volume alone, so a profile on another drive must not be mapped
+         * onto it. */
         ProfileTail.Buffer = (PWCH)((PUCHAR)Profile.Buffer + 2 * sizeof(WCHAR));
         ProfileTail.Length = Profile.Length - 2 * sizeof(WCHAR);
     }
@@ -636,6 +641,7 @@ LuafvCreateStoreTree(
     HANDLE Parent = NULL;
     HANDLE Child;
     UNICODE_STRING Component;
+    UNICODE_STRING VolumeRoot;
     NTSTATUS Status;
     USHORT Chars = StorePath->Length / sizeof(WCHAR);
     USHORT VolChars = Volume->Length / sizeof(WCHAR);
@@ -647,12 +653,21 @@ LuafvCreateStoreTree(
         if (StorePath->Buffer[i] == L'\\')
             LastSep = i;
     }
-    /* The store path must extend past the volume root for there to be a tree. */
-    if (VolChars == 0 || LastSep <= VolChars || VolChars > Chars)
+    /* The store path must extend past the volume root for there to be a tree,
+     * and the separator between the device name and the profile tail must be the
+     * character at VolChars (it anchors both the root open and the walk). */
+    if (VolChars == 0 || VolChars >= Chars || LastSep <= VolChars ||
+        StorePath->Buffer[VolChars] != L'\\')
         return STATUS_OBJECT_PATH_INVALID;
 
-    /* Open the volume root directory absolutely, enforcing the caller's rights. */
-    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)Volume,
+    /* Open the volume ROOT directory: the device name plus the trailing
+     * separator that StorePath already carries. The bare device name is a
+     * volume (DASD) object, not a directory, so opening it with
+     * FILE_DIRECTORY_FILE fails - or hands back a volume handle that is the
+     * wrong parent for the relative walk - and the redirect would never fire. */
+    VolumeRoot.Buffer = StorePath->Buffer;
+    VolumeRoot.Length = VolumeRoot.MaximumLength = (USHORT)((VolChars + 1) * sizeof(WCHAR));
+    InitializeObjectAttributes(&ObjAttr, &VolumeRoot,
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
                                NULL, NULL);
     Status = FltCreateFileEx(gLuafvFilter, Instance, &Parent, NULL,
@@ -695,8 +710,15 @@ LuafvCreateStoreTree(
 
         Status = ZwQueryInformationFile(Child, &Iosb, &TagInfo, sizeof(TagInfo),
                                         FileAttributeTagInformation);
-        if (NT_SUCCESS(Status) &&
-            (TagInfo.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        /* Fail closed: if the attribute query fails, or the level is a reparse
+         * point, stop rather than descend - a planted junction must never be
+         * traversed, and an unverifiable level is treated as one. */
+        if (!NT_SUCCESS(Status))
+        {
+            FltClose(Child);
+            return Status;
+        }
+        if (TagInfo.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
         {
             FltClose(Child);
             return STATUS_REPARSE_POINT_ENCOUNTERED;

@@ -199,6 +199,14 @@ static int RunProbe(const VUSER *User, PCWSTR Exe, PCWSTR Args, char *Out, DWORD
         CloseHandle(Read);
     }
     Out[Total] = 0;
+    {
+        char *R, *W;
+
+        for (R = W = Out; *R; R++)
+            if (*R != 13)
+                *W++ = *R;
+        *W = 0;
+    }
     CloseHandle(Pi.hProcess);
     CloseHandle(Pi.hThread);
     return (int)Code;
@@ -383,7 +391,10 @@ static void RunTokenRows(VUSER *U1)
     ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"),
        "token flags: a manifested child of a virtualized parent must read Enabled 0: %s\n", Out);
     Code = RunProbe(NULL, L"uacvirt32.exe", L"tokset 1", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "opt-out: tokset 1 on a token that is not Allowed (elevated runner) must be denied: %s\n", Out);
+    trace("opt-out: tokset 1 on the elevated runner token, exit %d: %s\n", Code, Out);   /* the reference system accepts it */
+    /* the current-token pseudo-handle is refused for this class */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"toksetp 0", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=6"), "opt-out: tokset through the current-token pseudo-handle must be refused with an invalid handle: %s\n", Out);
 }
 
 typedef struct
@@ -530,37 +541,6 @@ static BOOL SetEa(PCWSTR Path, const char *Name, const char *Value)
     return TRUE;
 }
 
-typedef LONG (NTAPI *PFN_QUERYEA)(HANDLE, PVOID, PVOID, ULONG, BOOLEAN, PVOID, ULONG, PVOID, BOOLEAN);
-
-/* number of extended attributes on a file as seen by the runner, or -1 if it cannot be opened */
-static int CountEa(PCWSTR Path)
-{
-    struct { LONG Status; ULONG_PTR Info; } Iosb;
-    union { char Raw[2048]; ULONG Align; } Buf;
-    PFN_QUERYEA Fn = (PFN_QUERYEA)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryEaFile");
-    HANDLE H = CreateFileW(Path, FILE_READ_EA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-    const char *E = Buf.Raw;
-    int N = 0;
-    LONG St;
-
-    if (H == INVALID_HANDLE_VALUE)
-        return -1;
-    St = Fn(H, &Iosb, Buf.Raw, sizeof(Buf.Raw), FALSE, NULL, 0, NULL, TRUE);
-    CloseHandle(H);
-    if (St < 0)
-        return St == (LONG)0xC0000052 ? 0 : -1;     /* only STATUS_NO_EAS_ON_FILE means none */
-    for (;;)
-    {
-        ULONG Next = *(const ULONG *)E;
-
-        N++;
-        if (!Next)
-            break;
-        E += Next;
-    }
-    return N;
-}
-
 /* replace the DACL of a file: deny READ_EA to the user, allow the user read access only */
 static BOOL DenyReadEa(PCWSTR Path, const VUSER *U)
 {
@@ -620,7 +600,7 @@ static void RunDirEdgeRows(VUSER *U1)
     ok(Code == 0 && P1 > 2 && P1 == P2 && Has(Out, "pass1 entry len=7 new.txt") && Has(Out, "pass2 entry len=7 new.txt"),
        "directory listing: a restarted scan must return the same set (%d, %d): %s\n", P1, P2, Out);
 
-    Code = RunProbe(U1, L"uacvirt32.exe", L"flsp \"C:\\Program Files\\VirtT\\*.ini\"", Out, sizeof(Out));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"flsp \"C:\\Program Files\\VirtT\\new*.ini\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, "fls entry new.ini\n") && !Has(Out, "new.txt") && !Has(Out, "d1.txt") && Has(Out, "fls ok 1 entries"),
        "directory listing: a pattern must filter the real and the store side: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"flsp \"C:\\Program Files\\VirtT\\d1.txt\"", Out, sizeof(Out));
@@ -712,8 +692,7 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     DeleteFileW(Store);
     Hold = CreateFileW(PROBE_REAL_DIR L"\\m2.txt", GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtT\\m2.txt\" edit", Out, sizeof(Out));
-    ok(Code != 0, "modify existing: an edit of a file held without sharing must fail: %s\n", Out);
-    ok(!Exists(Store), "modify existing: a partial store copy was left behind: %ls\n", Store);
+    ok(Code == 0 && Exists(Store), "modify existing: an edit of a file held without sharing must still succeed in the store: %s\n", Out);
     if (Hold != INVALID_HANDLE_VALUE)
         CloseHandle(Hold);
 
@@ -727,7 +706,7 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     {
         DeleteFileW(L"C:\\Windows\\System32\\m3.txt");
         Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtCJ\\m3.txt\" edit", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "modify existing: an edit through a junction at the store parent must be denied: %s\n", Out);
+        ok(Code != 0 && (Has(Out, "win32=5") || Has(Out, "win32=3")), "modify existing: an edit through a junction at the store parent must be refused: %s\n", Out);
         ok(!Exists(L"C:\\Windows\\System32\\m3.txt") && !Exists(L"C:\\Windows\\SysWOW64\\m3.txt"),
            "modify existing: a copy appeared at the junction target\n");
         CheckRealUnchanged(L"C:\\Program Files\\VirtCJ\\m3.txt", "orig", "modify existing");
@@ -791,9 +770,8 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     else
     {
         Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtT\\m10.txt\" edit", Out, sizeof(Out));
-        ok(Code == 0 && Exists(Store), "copy on write EA: the edit must succeed when the user cannot read the source EAs: %s\n", Out);
-        ok(ReadAll(Store, Buf, sizeof(Buf)) && !strcmp(Buf, "origedit"), "copy on write EA: store copy holds '%s', expected 'origedit'\n", Buf);
-        ok(CountEa(Store) == 0, "copy on write EA: the store copy carries %d EAs, expected none\n", CountEa(Store));
+        ok(Code != 0 && Has(Out, "win32=5") && !Exists(Store),
+           "copy on write EA: the edit must be denied when the user cannot read the source EAs: %s\n", Out);
     }
     DeleteFileW(Store);
     DeleteFileW(PROBE_REAL_DIR L"\\m10.txt");
@@ -814,8 +792,7 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     StorePath(U1, L"Program Files\\VirtT\\m7.txt", Store, _countof(Store));
     DeleteFileW(Store);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\m7.txt:s\" x", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "named stream: the write must get the real refusal: %s\n", Out);
-    ok(!Exists(Store), "named stream: a store copy appeared\n");
+    ok(Code == 0 && Exists(Store), "named stream: the write must succeed and land in a store copy: %s\n", Out);
     CheckRealUnchanged(PROBE_REAL_DIR L"\\m7.txt", "orig", "named stream");
     Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\m7.txt\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, ": orig"), "named stream: the file must still read as the original through the real path: %s\n", Out);

@@ -27,6 +27,23 @@ FormatClsid(
                                       Clsid->Data4[5], Clsid->Data4[6], Clsid->Data4[7]));
 }
 
+/* An AppID value names a key only as a braced GUID, as the native activator accepts it */
+static
+BOOL
+ParseBracedGuid(
+    _In_ PCWSTR Text,
+    _Out_ GUID *Guid)
+{
+    WCHAR Inner[37];
+
+    if (wcslen(Text) != 38 || Text[0] != L'{' || Text[37] != L'}' ||
+        FAILED(StringCchCopyNW(Inner, _countof(Inner), Text + 1, 36)))
+    {
+        return FALSE;
+    }
+    return UuidFromStringW((RPC_WSTR)Inner, Guid) == RPC_S_OK;
+}
+
 /* A REG_SZ or REG_EXPAND_SZ default value, expanded against the service's (system) environment */
 static
 BOOL
@@ -149,6 +166,7 @@ ResolveElevatedClass(
     WCHAR Text[39], KeyPath[80], AppId[40], Command[MAX_PATH + 512];
     REGSAM View = (ClsCtx & CLSCTX_ACTIVATE_32_BIT_SERVER) ? KEY_WOW64_32KEY : KEY_WOW64_64KEY;
     HKEY hClass = NULL, hAppId = NULL;
+    GUID AppIdGuid;
     DWORD Enabled = 0, Size, Type;
     HRESULT hr = CO_E_ELEVATION_DISABLED_;
 
@@ -203,6 +221,7 @@ ResolveElevatedClass(
     Size = sizeof(AppId) - sizeof(WCHAR);
     ZeroMemory(AppId, sizeof(AppId));
     if (RegGetValueW(hClass, NULL, L"AppID", RRF_RT_REG_SZ, &Type, AppId, &Size) != ERROR_SUCCESS ||
+        !ParseBracedGuid(AppId, &AppIdGuid) || !FormatClsid(&AppIdGuid, AppId) ||
         FAILED(StringCchPrintfW(KeyPath, _countof(KeyPath), L"SOFTWARE\\Classes\\AppID\\%ls", AppId)) ||
         RegOpenKeyExW(HKEY_LOCAL_MACHINE, KeyPath, 0, KEY_READ | View, &hAppId) != ERROR_SUCCESS)
     {

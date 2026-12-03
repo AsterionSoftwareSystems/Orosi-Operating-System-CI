@@ -127,6 +127,9 @@ InstallSecurity(
 VOID
 InstallLiveCDPrivileges(VOID);
 
+VOID
+SetVirtualizationExclusions(VOID);
+
 DWORD
 InstallTargetSystem(VOID);
 

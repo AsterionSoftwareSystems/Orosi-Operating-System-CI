@@ -1682,6 +1682,7 @@ InstallLiveCD(VOID)
     InitializeProgramFilesDir();
     if (!CommonInstall())
         goto error;
+    SetVirtualizationExclusions();
     CreateMachineGuid();
 
     bPreinstall = IsPreinstallSetup();

@@ -1651,6 +1651,8 @@ ConfigureTargetSystem(
     InstallStartMenuItems(&ItemsData, Settings->Upgrade);
 
     ReportTargetPhase(7);
+    /* an upgrade keeps the old SOFTWARE hive, which may predate the exclusions */
+    SetVirtualizationExclusions();
     if (!Settings->Upgrade)
     {
         ZeroMemory(&Notify, sizeof(Notify));

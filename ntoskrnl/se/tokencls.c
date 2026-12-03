@@ -782,6 +782,40 @@ SeQueryInformationToken(
             break;
         }
 
+        case TokenVirtualizationAllowed:
+        {
+            PULONG VirtFlag;
+
+            DPRINT("SeQueryInformationToken(TokenVirtualizationAllowed)\n");
+            VirtFlag = ExAllocatePoolWithTag(PagedPool, sizeof(ULONG), TAG_SE);
+            if (VirtFlag == NULL)
+            {
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                break;
+            }
+            *VirtFlag = (Token->TokenFlags & TOKEN_VIRTUALIZE_ALLOWED) ? 1 : 0;
+            *TokenInformation = VirtFlag;
+            Status = STATUS_SUCCESS;
+            break;
+        }
+
+        case TokenVirtualizationEnabled:
+        {
+            PULONG VirtFlag;
+
+            DPRINT("SeQueryInformationToken(TokenVirtualizationEnabled)\n");
+            VirtFlag = ExAllocatePoolWithTag(PagedPool, sizeof(ULONG), TAG_SE);
+            if (VirtFlag == NULL)
+            {
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                break;
+            }
+            *VirtFlag = (Token->TokenFlags & TOKEN_VIRTUALIZE_ENABLED) ? 1 : 0;
+            *TokenInformation = VirtFlag;
+            Status = STATUS_SUCCESS;
+            break;
+        }
+
         default:
             DPRINT1("SeQueryInformationToken(%d) invalid information class\n", TokenInformationClass);
             Status = STATUS_INVALID_INFO_CLASS;

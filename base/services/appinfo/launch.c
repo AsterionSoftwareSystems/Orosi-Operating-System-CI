@@ -92,6 +92,7 @@ typedef struct _PENDING_PROMPT
     LUID LogonId;
     HANDLE IdleEvent;   /* manual-reset, set while no prompt is outstanding for the logon */
     BOOL Outstanding;
+    ULONG Waiters;      /* parked behind the outstanding prompt; pins the slot while nonzero */
 } PENDING_PROMPT, *PPENDING_PROMPT;
 
 static LIST_ENTRY PendingPromptList = { &PendingPromptList, &PendingPromptList };
@@ -186,15 +187,18 @@ SecureDesktopEnd(
     RpcBindingFree(&hBinding);
 }
 
-/* One prompt per logon session at a time */
+/* One prompt per logon session at a time; *Busy tells "one is open" apart from a slot that
+ * could not be created */
 static
 PPENDING_PROMPT
 BeginPrompt(
-    _In_ PLUID LogonId)
+    _In_ PLUID LogonId,
+    _Out_ PBOOL Busy)
 {
     PLIST_ENTRY Entry;
     PPENDING_PROMPT Prompt;
 
+    *Busy = FALSE;
     InitOnceExecuteOnce(&PendingPromptInit, InitPendingPromptLock, NULL, NULL);
     EnterCriticalSection(&PendingPromptLock);
     for (Entry = PendingPromptList.Flink; Entry != &PendingPromptList; Entry = Entry->Flink)
@@ -204,6 +208,7 @@ BeginPrompt(
         {
             if (Prompt->Outstanding)
             {
+                *Busy = TRUE;
                 LeaveCriticalSection(&PendingPromptLock);
                 return NULL;
             }
@@ -217,6 +222,7 @@ BeginPrompt(
     if (Prompt != NULL)
     {
         Prompt->LogonId = *LogonId;
+        Prompt->Waiters = 0;
         Prompt->IdleEvent = CreateEventW(NULL, TRUE, TRUE, NULL);
         if (Prompt->IdleEvent == NULL)
         {
@@ -234,10 +240,25 @@ BeginPrompt(
     return Prompt;
 }
 
+/* The caller holds PendingPromptLock; the slot goes away once no prompt is outstanding and no
+ * waiter is parked, so idle logons do not accumulate slots */
+static
+VOID
+FreePromptSlotIfIdle(
+    _In_ PPENDING_PROMPT Prompt)
+{
+    if (!Prompt->Outstanding && Prompt->Waiters == 0)
+    {
+        RemoveEntryList(&Prompt->ListEntry);
+        CloseHandle(Prompt->IdleEvent);
+        HeapFree(GetProcessHeap(), 0, Prompt);
+    }
+}
+
 /* A second request while a consent is open queues behind it (Win11 serializes consent), it is
  * not refused. The outstanding prompt always ends within the consent timeout, so the wait is
- * bounded; on expiry the caller fails busy as before. The slot is never freed, so the event
- * handle stays valid for the waiter. */
+ * bounded; on expiry the caller fails busy as before. The Waiters count pins the slot while a
+ * waiter is parked, and caps how many RPC threads one logon can park on the broker. */
 static
 DWORD
 WaitPromptEnd(
@@ -245,8 +266,8 @@ WaitPromptEnd(
     _In_ DWORD TimeoutMs)
 {
     PLIST_ENTRY Entry;
-    PPENDING_PROMPT Prompt;
-    HANDLE Event = NULL;
+    PPENDING_PROMPT Prompt = NULL;
+    DWORD Wait;
 
     EnterCriticalSection(&PendingPromptLock);
     for (Entry = PendingPromptList.Flink; Entry != &PendingPromptList; Entry = Entry->Flink)
@@ -254,15 +275,29 @@ WaitPromptEnd(
         Prompt = CONTAINING_RECORD(Entry, PENDING_PROMPT, ListEntry);
         if (RtlEqualLuid(&Prompt->LogonId, LogonId))
         {
-            Event = Prompt->IdleEvent;
+            if (Prompt->Waiters >= 4)
+            {
+                LeaveCriticalSection(&PendingPromptLock);
+                return ERROR_BUSY;
+            }
+            Prompt->Waiters++;
             break;
         }
+        Prompt = NULL;
     }
     LeaveCriticalSection(&PendingPromptLock);
 
-    if (Event == NULL)
+    if (Prompt == NULL)
         return ERROR_SUCCESS;
-    return WaitForSingleObject(Event, TimeoutMs) == WAIT_OBJECT_0 ? ERROR_SUCCESS : ERROR_BUSY;
+
+    Wait = WaitForSingleObject(Prompt->IdleEvent, TimeoutMs);
+
+    EnterCriticalSection(&PendingPromptLock);
+    Prompt->Waiters--;
+    FreePromptSlotIfIdle(Prompt);
+    LeaveCriticalSection(&PendingPromptLock);
+
+    return Wait == WAIT_OBJECT_0 ? ERROR_SUCCESS : ERROR_BUSY;
 }
 
 static
@@ -273,6 +308,7 @@ EndPrompt(
     EnterCriticalSection(&PendingPromptLock);
     Prompt->Outstanding = FALSE;
     SetEvent(Prompt->IdleEvent);
+    FreePromptSlotIfIdle(Prompt);
     LeaveCriticalSection(&PendingPromptLock);
 }
 
@@ -1687,10 +1723,12 @@ RAiLaunchAdminProcess(
 
     if (StandardUser || (Policy != AppInfoPromptNone && !AutoApproved))
     {
-        Prompt = BeginPrompt(&LogonId);
+        BOOL Busy;
+
+        Prompt = BeginPrompt(&LogonId, &Busy);
         if (Prompt == NULL)
         {
-            dwError = ERROR_BUSY;
+            dwError = Busy ? ERROR_BUSY : ERROR_NOT_ENOUGH_MEMORY;
             goto done;
         }
 
@@ -2228,16 +2266,31 @@ RAiActivateElevatedClass(
         PCWSTR Icon = (Class.IconReference[0] && IconReferenceIsAdminSafe(Class.IconReference)) ? Class.IconReference
                                                                                                : NULL;
 
-        for (;;)
         {
-            Prompt = BeginPrompt(&LogonId);
-            if (Prompt != NULL)
-                break;
-            dwError = WaitPromptEnd(&LogonId, CONSENT_TIMEOUT_MS + 30000);
-            if (dwError != ERROR_SUCCESS)
+            BOOL Busy;
+            ULONGLONG Deadline = GetTickCount64() + CONSENT_TIMEOUT_MS + 30000;
+
+            for (;;)
             {
-                hr = HRESULT_FROM_WIN32(dwError);
-                goto done;
+                Prompt = BeginPrompt(&LogonId, &Busy);
+                if (Prompt != NULL)
+                    break;
+                if (!Busy)
+                {
+                    hr = HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY);
+                    goto done;
+                }
+                if (GetTickCount64() >= Deadline)
+                {
+                    hr = HRESULT_FROM_WIN32(ERROR_BUSY);
+                    goto done;
+                }
+                dwError = WaitPromptEnd(&LogonId, (DWORD)(Deadline - GetTickCount64()));
+                if (dwError != ERROR_SUCCESS)
+                {
+                    hr = HRESULT_FROM_WIN32(dwError);
+                    goto done;
+                }
             }
         }
         ConsentDesktop = Desktop;

@@ -306,3 +306,138 @@ CmpReferenceKeyForWrite(
     ObDereferenceObject(Body);
     return NT_SUCCESS(Status) ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
 }
+
+/* Whether a store key already holds a subkey or value of that name, so the machine one is shadowed */
+static
+BOOLEAN
+CmpStoreShadows(
+    _In_ PCM_KEY_BODY Store,
+    _In_ BOOLEAN Values,
+    _In_ PCUNICODE_STRING Name)
+{
+    PCM_KEY_CONTROL_BLOCK Kcb = Store->KeyControlBlock;
+    KEY_VALUE_BASIC_INFORMATION Probe;
+    PCM_KEY_NODE Node;
+    BOOLEAN Found = FALSE;
+    ULONG Length;
+    NTSTATUS Status;
+
+    if (Values)
+    {
+        Status = CmQueryValueKey(Kcb, *Name, KeyValueBasicInformation, &Probe, sizeof(Probe), &Length);
+        return Status != STATUS_OBJECT_NAME_NOT_FOUND && Status != STATUS_KEY_DELETED;
+    }
+
+    CmpLockRegistry();
+    CmpAcquireKcbLockShared(Kcb);
+    if (!Kcb->Delete)
+    {
+        Node = (PCM_KEY_NODE)HvGetCell(Kcb->KeyHive, Kcb->KeyCell);
+        if (Node)
+        {
+            Found = CmpFindSubKeyByName(Kcb->KeyHive, Node, Name) != HCELL_NIL;
+            HvReleaseCell(Kcb->KeyHive, Kcb->KeyCell);
+        }
+    }
+    CmpReleaseKcbLock(Kcb);
+    CmpUnlockRegistry();
+    return Found;
+}
+
+static
+NTSTATUS
+CmpEnumerateOne(
+    _In_ PCM_KEY_BODY Body,
+    _In_ BOOLEAN Values,
+    _In_ ULONG Index,
+    _In_ ULONG Class,
+    _Out_ PVOID Buffer,
+    _In_ ULONG Length,
+    _Out_ PULONG ResultLength)
+{
+    if (Values)
+        return CmpTransEnumerateValueKey(Body, Index, Class, Buffer, Length, ResultLength);
+    return CmpTransEnumerateKey(Body, Index, Class, Buffer, Length, ResultLength);
+}
+
+/*
+ * Enumeration through a virtualized handle: the caller's store entries come first, then the
+ * machine entries the store does not shadow. Returns FALSE (and touches nothing) when the
+ * caller has no store key, so the plain machine enumeration runs.
+ */
+BOOLEAN
+NTAPI
+CmpEnumerateVirtualKey(
+    _In_ PCM_KEY_BODY KeyBody,
+    _In_ BOOLEAN Values,
+    _In_ ULONG Index,
+    _In_ ULONG Class,
+    _Out_ PVOID Buffer,
+    _In_ ULONG Length,
+    _Out_ PULONG ResultLength,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PNTSTATUS Status)
+{
+    KEY_FULL_INFORMATION Full;
+    PCM_KEY_BODY Store;
+    PVOID Name = NULL;
+    UNICODE_STRING NameString;
+    ULONG StoreCount, Real, Skip, Got;
+    const ULONG NameBufferSize = FIELD_OFFSET(KEY_VALUE_BASIC_INFORMATION, Name) + MAXUSHORT;
+
+    if (!NT_SUCCESS(CmpReferenceStoreOfKeyBody(KeyBody, Values ? KEY_QUERY_VALUE : KEY_ENUMERATE_SUB_KEYS,
+                                               FALSE, PreviousMode, &Store)))
+    {
+        return FALSE;
+    }
+
+    *Status = CmpTransQueryKey(Store, KeyFullInformation, &Full, FIELD_OFFSET(KEY_FULL_INFORMATION, Class), &Got);
+    if (!NT_SUCCESS(*Status) && *Status != STATUS_BUFFER_OVERFLOW)
+        goto Quickie;
+    StoreCount = Values ? Full.Values : Full.SubKeys;
+    if (Index < StoreCount)
+    {
+        *Status = CmpEnumerateOne(Store, Values, Index, Class, Buffer, Length, ResultLength);
+        goto Quickie;
+    }
+
+    Name = ExAllocatePoolWithTag(PagedPool, NameBufferSize, TAG_CM);
+    if (!Name)
+    {
+        *Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto Quickie;
+    }
+
+    Skip = Index - StoreCount;
+    for (Real = 0;; Real++)
+    {
+        *Status = CmpEnumerateOne(KeyBody, Values, Real, Values ? KeyValueBasicInformation : KeyBasicInformation,
+                                  Name, NameBufferSize, &Got);
+        if (!NT_SUCCESS(*Status))
+            break;
+        if (Values)
+        {
+            NameString.Buffer = ((PKEY_VALUE_BASIC_INFORMATION)Name)->Name;
+            NameString.Length = (USHORT)((PKEY_VALUE_BASIC_INFORMATION)Name)->NameLength;
+        }
+        else
+        {
+            NameString.Buffer = ((PKEY_BASIC_INFORMATION)Name)->Name;
+            NameString.Length = (USHORT)((PKEY_BASIC_INFORMATION)Name)->NameLength;
+        }
+        NameString.MaximumLength = NameString.Length;
+        if (CmpStoreShadows(Store, Values, &NameString))
+            continue;
+        if (Skip-- == 0)
+        {
+            *Status = CmpEnumerateOne(KeyBody, Values, Real, Class, Buffer, Length, ResultLength);
+            break;
+        }
+    }
+
+Quickie:
+    if (Name)
+        ExFreePoolWithTag(Name, TAG_CM);
+    ObDereferenceObject(Store);
+    return TRUE;
+}

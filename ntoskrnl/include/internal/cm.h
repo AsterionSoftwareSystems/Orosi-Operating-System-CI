@@ -1777,6 +1777,20 @@ CmpReferenceStoreOfKeyBody(
     _Out_ PCM_KEY_BODY *StoreBody
 );
 
+BOOLEAN
+NTAPI
+CmpEnumerateVirtualKey(
+    _In_ PCM_KEY_BODY KeyBody,
+    _In_ BOOLEAN Values,
+    _In_ ULONG Index,
+    _In_ ULONG Class,
+    _Out_ PVOID Buffer,
+    _In_ ULONG Length,
+    _Out_ PULONG ResultLength,
+    _In_ KPROCESSOR_MODE PreviousMode,
+    _Out_ PNTSTATUS Status
+);
+
 NTSTATUS
 NTAPI
 CmpReferenceKeyForWrite(

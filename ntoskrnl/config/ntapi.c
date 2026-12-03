@@ -720,13 +720,18 @@ NtEnumerateKey(IN HANDLE KeyHandle,
                         NULL,
                         &Status))
     {
-        /* Call the internal API */
-        Status = CmpTransEnumerateKey(KeyObject,
-                                      Index,
-                                      KeyInformationClass,
-                                      KeyInformation,
-                                      Length,
-                                      ResultLength);
+        /* Call the internal API (a virtualized handle lists its store's subkeys too) */
+        if (!(KeyObject->VirtualFlags & CM_KEY_BODY_VIRTUAL) ||
+            !CmpEnumerateVirtualKey(KeyObject, FALSE, Index, KeyInformationClass, KeyInformation, Length,
+                                    ResultLength, PreviousMode, &Status))
+        {
+            Status = CmpTransEnumerateKey(KeyObject,
+                                          Index,
+                                          KeyInformationClass,
+                                          KeyInformation,
+                                          Length,
+                                          ResultLength);
+        }
 
         /* Do the post callback */
         Status = CmpPostCallbacks(&CallbackCall, Status);
@@ -824,13 +829,18 @@ NtEnumerateValueKey(IN HANDLE KeyHandle,
                         NULL,
                         &Status))
     {
-        /* Call the internal API */
-        Status = CmpTransEnumerateValueKey(KeyObject,
-                                           Index,
-                                           KeyValueInformationClass,
-                                           KeyValueInformation,
-                                           Length,
-                                           ResultLength);
+        /* Call the internal API (a virtualized handle lists its store's values first) */
+        if (!(KeyObject->VirtualFlags & CM_KEY_BODY_VIRTUAL) ||
+            !CmpEnumerateVirtualKey(KeyObject, TRUE, Index, KeyValueInformationClass, KeyValueInformation, Length,
+                                    ResultLength, PreviousMode, &Status))
+        {
+            Status = CmpTransEnumerateValueKey(KeyObject,
+                                               Index,
+                                               KeyValueInformationClass,
+                                               KeyValueInformation,
+                                               Length,
+                                               ResultLength);
+        }
 
         /* Do the post callback */
         Status = CmpPostCallbacks(&CallbackCall, Status);

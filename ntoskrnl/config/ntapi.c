@@ -1117,13 +1117,8 @@ NtSetValueKey(IN HANDLE KeyHandle,
 
     PreviousMode = ExGetPreviousMode();
 
-    /* Verify that the handle is valid and is a registry key */
-    Status = ObReferenceObjectByHandle(KeyHandle,
-                                       KEY_SET_VALUE,
-                                       CmpKeyObjectType,
-                                       PreviousMode,
-                                       (PVOID*)&KeyObject,
-                                       NULL);
+    /* Verify that the handle is valid and is a registry key (or a virtualized one's store) */
+    Status = CmpReferenceKeyForWrite(KeyHandle, KEY_SET_VALUE, TRUE, PreviousMode, &KeyObject);
     if (!NT_SUCCESS(Status))
         return Status;
 
@@ -1281,13 +1276,8 @@ NtDeleteValueKey(IN HANDLE KeyHandle,
 
     PAGED_CODE();
 
-    /* Verify that the handle is valid and is a registry key */
-    Status = ObReferenceObjectByHandle(KeyHandle,
-                                       KEY_SET_VALUE,
-                                       CmpKeyObjectType,
-                                       PreviousMode,
-                                       (PVOID*)&KeyObject,
-                                       NULL);
+    /* Verify that the handle is valid and is a registry key (or a virtualized one's store) */
+    Status = CmpReferenceKeyForWrite(KeyHandle, KEY_SET_VALUE, FALSE, PreviousMode, &KeyObject);
     if (!NT_SUCCESS(Status))
         return Status;
 

@@ -1157,6 +1157,13 @@ ZoomWnd_OnPaint(PPREVIEW_DATA pData, HWND hwnd)
         GetClientRect(hwnd, &rcClient);
         ZoomWnd_OnDraw(pData, hDC, &ps.rcPaint, &rcClient);
         EndPaint(hwnd, &ps);
+
+        /* The pill is a layered popup over this picture area. A window manager that does not
+         * recompose layered windows (no DWM) keeps whatever was last blended under it, so a
+         * window that covered the pill and went away stays printed there: re-blend the pill
+         * whenever the picture area under it repaints. */
+        if (Preview_IsMainWnd(pData->m_hwnd) && pData->m_pPill)
+            VPill_Refresh(pData->m_pPill);
     }
 }
 

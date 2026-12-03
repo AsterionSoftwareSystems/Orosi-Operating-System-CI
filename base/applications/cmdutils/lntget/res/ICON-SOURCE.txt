@@ -1,16 +1,10 @@
 LntGet application icon source notice
 =====================================
 
-The artwork in lntget.png was supplied directly by the user for use as the
-LntGet application icon. It was copied without modification from:
+lntget.png and lntget.ico both carry Orosi Forma art from the owner
+manifest (the 128 px Forma export of LntGet); see Forma.txt.
 
-    /Users/mac/Downloads/pngegg.png
-
-Original SHA-256:
-
-    70fbf16131a2513db05af5967f168132284be46a830dbd2732a9880d3e716299
-
-lntget.ico no longer derives from that image: it now carries Orosi Forma art
-from the owner manifest, so this notice covers lntget.png only. No license or
-original-author information accompanied the supplied image. Do not describe
-this artwork as MIT-licensed unless its license is independently established.
+The image previously stored as lntget.png was supplied by the user without
+licence or author information (SHA-256
+70fbf16131a2513db05af5967f168132284be46a830dbd2732a9880d3e716299). It is no
+longer part of the tree.

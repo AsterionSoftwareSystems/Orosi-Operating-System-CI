@@ -9,3 +9,4 @@ See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
 TRADEMARK-OROSI.md next to it.
 
 lntget.ico
+lntget.png

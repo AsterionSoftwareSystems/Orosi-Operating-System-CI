@@ -3546,29 +3546,6 @@ BasepIsInstallerDetectionEnabled(void)
     return EnableLUA != 0 && EnableInstaller == 1;
 }
 
-/* EnableVirtualization is a live switch: turning it off stops virtualization for
- * the next created process, with no reboot and no re-logon, so the creation-time
- * decision reads the policy every time. Absent means on, as on Windows. */
-static
-BOOLEAN
-BasepIsVirtualizationEnabled(void)
-{
-    HKEY Key;
-    DWORD Value = 1, Size, Type;
-
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
-                      0, KEY_QUERY_VALUE, &Key) != ERROR_SUCCESS)
-        return TRUE;
-    Size = sizeof(Value);
-    if (RegQueryValueExW(Key, L"EnableVirtualization", NULL, &Type, (LPBYTE)&Value, &Size) != ERROR_SUCCESS ||
-        Type != REG_DWORD || Size != sizeof(DWORD))
-    {
-        Value = 1;
-    }
-    RegCloseKey(Key);
-    return Value != 0;
-}
-
 /*
  * The one manifest run-level parse behind both the elevation and the
  * virtualization decision, so the two cannot disagree. CreateActCtxW reads the
@@ -3633,10 +3610,12 @@ BasepSetProcessVirtualization(
         /* Runs after the command-line scan, so lpApplicationName is the resolved image
          * even when the CreateProcess caller passed only a command line; the NULL check
          * is defensive. */
-        /* Measured rule: Allowed && 32-bit && unmanifested && live EnableVirtualization
-         * && UAC on this boot. */
+        /* Measured rule: Allowed && 32-bit && unmanifested && UAC on this boot.
+         * EnableVirtualization is read at logon (LSA grants Allowed), not here:
+         * flipping it mid-logon changes nothing until the next logon (M3-WIN11-REF
+         * 1.3 erratum). */
         Enabled = (ImageMachine == IMAGE_FILE_MACHINE_I386 && lpApplicationName != NULL &&
-                   BasepIsLuaEnabled() && BasepIsVirtualizationEnabled());
+                   BasepIsLuaEnabled());
         if (Enabled)
         {
             BasepQueryImageRunLevel(lpApplicationName, &RunLevel, &Queried);

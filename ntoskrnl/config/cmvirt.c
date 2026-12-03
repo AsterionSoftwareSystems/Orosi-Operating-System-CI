@@ -342,10 +342,13 @@ static
 BOOLEAN
 CmpIsBoundStoreKey(
     _In_ PCM_KEY_BODY Body,
-    _In_ PCUNICODE_STRING StorePath)
+    _In_ PCUNICODE_STRING StorePath,
+    _In_ BOOLEAN ClassesLevel)
 {
     static const UNICODE_STRING UserStore = RTL_CONSTANT_STRING(L"\\Software\\Classes\\VirtualStore");
     static const UNICODE_STRING ClassesStore = RTL_CONSTANT_STRING(L"_Classes\\VirtualStore");
+    static const UNICODE_STRING UserClasses = RTL_CONSTANT_STRING(L"\\Software\\Classes");
+    static const UNICODE_STRING ClassesHive = RTL_CONSTANT_STRING(L"_Classes");
     PCM_KEY_CONTROL_BLOCK Kcb = Body->KeyControlBlock;
     UNICODE_STRING Sid, Rest;
     PUNICODE_STRING Name = NULL;
@@ -368,11 +371,13 @@ CmpIsBoundStoreKey(
         return FALSE;
 
     Rest = *Name;
-    if (CmpTakePrefix(&Rest, &CmpUserRoot) && CmpTakePrefix(&Rest, &Sid) &&
-        (CmpTakePrefix(&Rest, &UserStore) || CmpTakePrefix(&Rest, &ClassesStore)) &&
-        (!Rest.Length || Rest.Buffer[0] == OBJ_NAME_PATH_SEPARATOR))
+    if (CmpTakePrefix(&Rest, &CmpUserRoot) && CmpTakePrefix(&Rest, &Sid))
     {
-        Bound = TRUE;
+        if (ClassesLevel)
+            Bound = (CmpTakePrefix(&Rest, &UserClasses) || CmpTakePrefix(&Rest, &ClassesHive)) && !Rest.Length;
+        else
+            Bound = (CmpTakePrefix(&Rest, &UserStore) || CmpTakePrefix(&Rest, &ClassesStore)) &&
+                    (!Rest.Length || Rest.Buffer[0] == OBJ_NAME_PATH_SEPARATOR);
     }
     ExFreePoolWithTag(Name, TAG_CM);
     return Bound;
@@ -396,10 +401,11 @@ CmpReferenceVirtualStoreKey(
     _Out_opt_ PACCESS_MASK GrantedAccess,
     _Out_ PCM_KEY_BODY *KeyBody)
 {
+    static const UNICODE_STRING StoreTail = RTL_CONSTANT_STRING(L"\\VirtualStore\\MACHINE\\SOFTWARE");
     CM_PARSE_CONTEXT ParseContext;
     UNICODE_STRING Part;
     PVOID Object;
-    USHORT i, Start;
+    USHORT i, Start, ClassesEnd = 0;
     NTSTATUS Status;
     BOOLEAN Last;
 
@@ -408,6 +414,20 @@ CmpReferenceVirtualStoreKey(
 
     if (Create)
     {
+        /* The Classes level ends where \VirtualStore\MACHINE\SOFTWARE begins */
+        for (i = CmpUserRoot.Length / sizeof(WCHAR); i + StoreTail.Length / sizeof(WCHAR) <= StorePath->Length / sizeof(WCHAR); i++)
+        {
+            Part.Buffer = StorePath->Buffer + i;
+            Part.Length = Part.MaximumLength = StoreTail.Length;
+            if (RtlEqualUnicodeString(&Part, &StoreTail, TRUE))
+            {
+                ClassesEnd = i;
+                break;
+            }
+        }
+        if (!ClassesEnd)
+            return STATUS_OBJECT_NAME_INVALID;
+
         /* The user's hive \REGISTRY\USER\<sid> is loaded; create what follows it */
         Start = (CmpUserRoot.Length / sizeof(WCHAR));
         for (i = Start; i <= StorePath->Length / sizeof(WCHAR); i++)
@@ -435,9 +455,16 @@ CmpReferenceVirtualStoreKey(
                 /* The first component is the user's loaded hive: never created here */
                 return Status;
             }
+            /* Software\Classes may be the user's link to <sid>_Classes and nowhere else: checked
+               before anything is created below it */
+            if (i == ClassesEnd && !CmpIsBoundStoreKey(Object, StorePath, TRUE))
+            {
+                ObDereferenceObject(Object);
+                return STATUS_ACCESS_DENIED;
+            }
             if (Last)
             {
-                if (!CmpIsBoundStoreKey(Object, StorePath))
+                if (!CmpIsBoundStoreKey(Object, StorePath, FALSE))
                 {
                     ObDereferenceObject(Object);
                     return STATUS_ACCESS_DENIED;
@@ -456,7 +483,7 @@ CmpReferenceVirtualStoreKey(
     Status = CmpReferenceKeyByKernelName(StorePath, DesiredAccess, PreviousMode, &ParseContext, GrantedAccess, &Object);
     if (!NT_SUCCESS(Status))
         return Status;
-    if (!CmpIsBoundStoreKey(Object, StorePath))
+    if (!CmpIsBoundStoreKey(Object, StorePath, FALSE))
     {
         ObDereferenceObject(Object);
         return STATUS_ACCESS_DENIED;

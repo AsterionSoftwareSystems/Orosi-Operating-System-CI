@@ -17,6 +17,8 @@ typedef LONG (NTAPI *PFN_LASTNT)(VOID);
 typedef LONG (NTAPI *PFN_QUERYKEY)(HANDLE, ULONG, PVOID, ULONG, PULONG);
 typedef LONG (NTAPI *PFN_SETINFO)(HANDLE, PVOID, PVOID, ULONG, ULONG);
 typedef DWORD (WINAPI *PFN_FINALPATH)(HANDLE, LPSTR, DWORD, DWORD);
+typedef LONG (NTAPI *PFN_SETKEY)(HANDLE, ULONG, PVOID, ULONG);
+typedef LONG (NTAPI *PFN_DELKEY)(HANDLE);
 
 typedef struct { LONG Status; ULONG_PTR Information; } PROBE_IOSB;
 typedef struct
@@ -436,6 +438,156 @@ static int RegNotify(const char *Key, const char *Ms)
     return 0;
 }
 
+static int RegLink(const char *Key, const char *Target)
+{
+    const char *Sub;
+    HKEY Root = ParseRoot(Key, &Sub), H;
+    LONG Err;
+    WCHAR Wide[260];
+    int Len;
+
+    if (!Root)
+        return Fail("rlink", ERROR_INVALID_PARAMETER);
+    Len = MultiByteToWideChar(CP_ACP, 0, Target, -1, Wide, 260);
+    if (!Len)
+        return Fail("rlink", GetLastError());
+    Err = RegCreateKeyExA(Root, Sub, 0, NULL, REG_OPTION_CREATE_LINK, KEY_ALL_ACCESS | KEY_CREATE_LINK, NULL, &H, NULL);
+    if (Err)
+        return Fail("rlink", (DWORD)Err);
+    Err = RegSetValueExW(H, L"SymbolicLinkValue", 0, REG_LINK, (const BYTE *)Wide, (DWORD)(Len - 1) * sizeof(WCHAR));
+    RegCloseKey(H);
+    if (Err)
+        return Fail("rlink", (DWORD)Err);
+    printf("rlink ok\n");
+    return 0;
+}
+
+static int RegDeleteLink(const char *Key)
+{
+    const char *Sub;
+    HKEY Root = ParseRoot(Key, &Sub), H;
+    LONG Err, St;
+    PFN_DELKEY DelKey = (PFN_DELKEY)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtDeleteKey");
+
+    if (!Root || !DelKey)
+        return Fail("rdl", ERROR_INVALID_PARAMETER);
+    Err = RegOpenKeyExA(Root, Sub, REG_OPTION_OPEN_LINK, DELETE, &H);
+    if (Err)
+        return Fail("rdl", (DWORD)Err);
+    St = DelKey(H);
+    RegCloseKey(H);
+    if (St < 0)
+    {
+        printf("rdl FAIL nt=0x%08lx\n", (ULONG)St);
+        return 1;
+    }
+    printf("rdl ok\n");
+    return 0;
+}
+
+/* rflags <key> [flags]: set the key control flags through an open handle, or print the flags and
+ * virtualization information the handle reports (two classes, raw words) */
+static int RegFlags(const char *Key, const char *Flags)
+{
+    const char *Sub;
+    HKEY Root = ParseRoot(Key, &Sub), H;
+    LONG Err, St;
+    PFN_SETKEY SetKey = (PFN_SETKEY)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtSetInformationKey");
+    PFN_QUERYKEY QueryKey = (PFN_QUERYKEY)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryKey");
+    ULONG Buf[8], Len = 0, i;
+
+    if (!Root || !SetKey || !QueryKey)
+        return Fail("rflags", ERROR_INVALID_PARAMETER);
+    Err = RegOpenKeyExA(Root, Sub, 0, Flags ? (KEY_READ | KEY_SET_VALUE) : KEY_READ, &H);
+    if (Err)
+        return Fail("rflags", (DWORD)Err);
+    if (Flags)
+    {
+        ULONG Value = strtoul(Flags, NULL, 0);
+
+        St = SetKey(H, 2 /* KeyControlFlagsInformation */, &Value, sizeof(Value));
+        RegCloseKey(H);
+        if (St < 0)
+        {
+            printf("rflags FAIL nt=0x%08lx\n", (ULONG)St);
+            return 1;
+        }
+        printf("rflags ok set 0x%lx\n", Value);
+        return 0;
+    }
+    memset(Buf, 0, sizeof(Buf));
+    St = QueryKey(H, 5 /* KeyFlagsInformation */, Buf, sizeof(Buf), &Len);
+    printf("rflags flags nt=0x%08lx len=%lu:", (ULONG)St, Len);
+    for (i = 0; i < Len / 4 && i < 8; i++)
+        printf(" 0x%lx", Buf[i]);
+    printf("\n");
+    memset(Buf, 0, sizeof(Buf));
+    St = QueryKey(H, 6 /* KeyVirtualizationInformation */, Buf, sizeof(Buf), &Len);
+    printf("rflags virtualization nt=0x%08lx len=%lu:", (ULONG)St, Len);
+    for (i = 0; i < Len / 4 && i < 8; i++)
+        printf(" 0x%lx", Buf[i]);
+    printf("\n");
+    RegCloseKey(H);
+    return 0;
+}
+
+/* rdup <key> <child exe> <name> <dword>: open the key for writing, let a child (in this folder) inherit the
+ * handle and set a value through it; the child prints what it got */
+static int RegDup(const char *Key, const char *Child, const char *Name, const char *Value)
+{
+    const char *Sub;
+    HKEY Root = ParseRoot(Key, &Sub), H;
+    LONG Err;
+    char Dir[MAX_PATH], Cmd[1024];
+    STARTUPINFOA Si = { sizeof(Si) };
+    PROCESS_INFORMATION Pi;
+    DWORD Code = (DWORD)-1;
+    char *Slash;
+
+    if (!Root || !GetModuleFileNameA(NULL, Dir, sizeof(Dir)) || !(Slash = strrchr(Dir, '\\')))
+        return Fail("rdup", ERROR_INVALID_PARAMETER);
+    *Slash = 0;
+    Err = RegOpenKeyExA(Root, Sub, 0, KEY_READ | KEY_SET_VALUE, &H);
+    if (Err)
+        return Fail("rdup", (DWORD)Err);
+    printf("rdup open ok handle=0x%lx\n", (ULONG)(ULONG_PTR)H);
+    SetHandleInformation(H, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    _snprintf(Cmd, sizeof(Cmd), "\"%s\\%s\" rset 0x%lx %s %s", Dir, Child, (ULONG)(ULONG_PTR)H, Name, Value);
+    Cmd[sizeof(Cmd) - 1] = 0;
+    fflush(stdout);
+    Si.dwFlags = STARTF_USESTDHANDLES;
+    Si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    Si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    Si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    if (!CreateProcessA(NULL, Cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, Dir, &Si, &Pi))
+    {
+        DWORD E = GetLastError();
+
+        RegCloseKey(H);
+        return Fail("rdup", E);
+    }
+    WaitForSingleObject(Pi.hProcess, 15000);
+    GetExitCodeProcess(Pi.hProcess, &Code);
+    CloseHandle(Pi.hProcess);
+    CloseHandle(Pi.hThread);
+    RegCloseKey(H);
+    printf("rdup child exit=%lu\n", Code);
+    return Code ? 1 : 0;
+}
+
+/* rset <handle> <name> <dword>: write a value through a handle inherited from the parent */
+static int RegSetHandle(const char *Handle, const char *Name, const char *Value)
+{
+    HKEY H = (HKEY)(ULONG_PTR)strtoul(Handle, NULL, 0);
+    DWORD V = (DWORD)strtoul(Value, NULL, 0);
+    LONG Err = RegSetValueExA(H, Name, 0, REG_DWORD, (const BYTE *)&V, sizeof(V));
+
+    if (Err)
+        return Fail("rset", (DWORD)Err);
+    printf("rset ok\n");
+    return 0;
+}
+
 static int Usage(void)
 {
     printf("uacvirt: tok | tokset <0|1> | fw <path> <text> | fr <path> | fd <path> | fmv <a> <b> | frn <path> <newname> |\n"
@@ -478,5 +630,15 @@ int main(int argc, char **argv)
         return RegList(argv[2]);
     if (!strcmp(C, "rnotify") && argc == 4)
         return RegNotify(argv[2], argv[3]);
+    if (!strcmp(C, "rlink") && argc == 4)
+        return RegLink(argv[2], argv[3]);
+    if (!strcmp(C, "rdl") && argc == 3)
+        return RegDeleteLink(argv[2]);
+    if (!strcmp(C, "rflags") && (argc == 3 || argc == 4))
+        return RegFlags(argv[2], argc == 4 ? argv[3] : NULL);
+    if (!strcmp(C, "rdup") && argc == 6)
+        return RegDup(argv[2], argv[3], argv[4], argv[5]);
+    if (!strcmp(C, "rset") && argc == 5)
+        return RegSetHandle(argv[2], argv[3], argv[4]);
     return Usage();
 }

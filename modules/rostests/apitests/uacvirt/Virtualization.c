@@ -9,12 +9,12 @@
 
 #include "precomp.h"
 
-#define PROBE_PASSWORD   L"Lnt!UacVirt#2026q"
 #define PROBE_USER1      L"LntVirtStd1"
 #define PROBE_USER2      L"LntVirtStd2"
 #define PROBE_REAL_DIR   L"C:\\Program Files\\VirtT"
 #define PROBE_REAL_KEY   L"SOFTWARE\\VirtT"
 #define PROBE_STORE_KEY  L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\VirtT"
+#define PROBE_STORE_KEY_WOW L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\WOW6432Node\\VirtT"
 
 typedef struct
 {
@@ -22,10 +22,34 @@ typedef struct
     HANDLE Token;
     HANDLE Profile;     /* HKCU of the user, from LoadUserProfile */
     WCHAR Dir[MAX_PATH];
+    WCHAR SidStr[96];
+    WCHAR OutDir[MAX_PATH];     /* per-run output folder, readable by this user and administrators only */
     BOOL Loaded;
 } VUSER;
 
 static WCHAR g_ProbeDir[MAX_PATH];
+static WCHAR g_Password[40];
+
+BOOLEAN WINAPI SystemFunction036(PVOID Buffer, ULONG Length);   /* RtlGenRandom */
+
+/* A fresh random password per run, kept in memory only */
+static BOOL InitPassword(void)
+{
+    static const WCHAR Alphabet[] = L"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    BYTE Random[24];
+    UINT i;
+
+    if (!SystemFunction036(Random, sizeof(Random)))
+        return FALSE;
+    g_Password[0] = L'A';
+    g_Password[1] = L'a';
+    g_Password[2] = L'1';
+    g_Password[3] = L'!';
+    for (i = 0; i < sizeof(Random); i++)
+        g_Password[4 + i] = Alphabet[Random[i] % (_countof(Alphabet) - 1)];
+    g_Password[4 + sizeof(Random)] = 0;
+    return TRUE;
+}
 
 static BOOL EnablePrivilege(PCWSTR Name)
 {
@@ -127,10 +151,15 @@ static int RunProbe(const VUSER *User, PCWSTR Exe, PCWSTR Args, char *Out, DWORD
         CloseHandle(Read);
         Read = NULL;
         GetSystemDirectoryW(Sys, _countof(Sys));
-        StringCchPrintfW(OutFile, _countof(OutFile), L"C:\\Users\\Public\\vout%u.txt", ++Seq);
+        if (!User->OutDir[0])
+        {
+            trace("No output folder for %ls\n", User->Name);
+            return -1;
+        }
+        StringCchPrintfW(OutFile, _countof(OutFile), L"%ls\\o%u.txt", User->OutDir, ++Seq);
         DeleteFileW(OutFile);
         StringCchPrintfW(Full, _countof(Full), L"\"%ls\\cmd.exe\" /c \"%ls > %ls 2>&1\"", Sys, Cmd, OutFile);
-        Ok = CreateProcessWithLogonW(User->Name, L".", PROBE_PASSWORD, 0, NULL, Full, CREATE_NO_WINDOW, NULL, g_ProbeDir, &Si2, &Pi);
+        Ok = CreateProcessWithLogonW(User->Name, L".", g_Password, 0, NULL, Full, CREATE_NO_WINDOW, NULL, g_ProbeDir, &Si2, &Pi);
         ViaFile = Ok;
     }
     if (!Ok)
@@ -145,11 +174,17 @@ static int RunProbe(const VUSER *User, PCWSTR Exe, PCWSTR Args, char *Out, DWORD
     GetExitCodeProcess(Pi.hProcess, &Code);
     if (ViaFile)
     {
-        HANDLE File = CreateFileW(OutFile, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        HANDLE File = CreateFileW(OutFile, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                                  FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+        BY_HANDLE_FILE_INFORMATION Info;
 
         if (File != INVALID_HANDLE_VALUE)
         {
-            ReadFile(File, Out, OutSize - 1, &Total, NULL);
+            if (GetFileInformationByHandle(File, &Info) && Info.nNumberOfLinks == 1 &&
+                !(Info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+                ReadFile(File, Out, OutSize - 1, &Total, NULL);
+            else
+                trace("Refusing to read %ls: links or reparse point\n", OutFile);
             CloseHandle(File);
         }
         DeleteFileW(OutFile);
@@ -171,6 +206,32 @@ static BOOL Has(const char *Out, const char *Text)
     return strstr(Out, Text) != NULL;
 }
 
+/* the user SID string, then a random output folder that only this user and the administrators can open */
+static void MakeOutDir(VUSER *U)
+{
+    BYTE Sid[SECURITY_MAX_SID_SIZE];
+    DWORD SidLen = sizeof(Sid), DomLen = 128;
+    WCHAR Domain[128], Sddl[256], *Str = NULL;
+    SID_NAME_USE Use;
+    SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
+    DWORD Rnd = 0;
+
+    U->SidStr[0] = 0;
+    U->OutDir[0] = 0;
+    if (!LookupAccountNameW(NULL, U->Name, Sid, &SidLen, Domain, &DomLen, &Use) || !ConvertSidToStringSidW(Sid, &Str))
+        return;
+    StringCchCopyW(U->SidStr, _countof(U->SidStr), Str);
+    LocalFree(Str);
+    SystemFunction036(&Rnd, sizeof(Rnd));
+    StringCchPrintfW(Sddl, _countof(Sddl), L"D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;%ls)", U->SidStr);
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &Sa.lpSecurityDescriptor, NULL))
+        return;
+    StringCchPrintfW(U->OutDir, _countof(U->OutDir), L"C:\\Users\\Public\\uv%08lx", Rnd);
+    if (!CreateDirectoryW(U->OutDir, &Sa))
+        U->OutDir[0] = 0;
+    LocalFree(Sa.lpSecurityDescriptor);
+}
+
 static BOOL MakeUser(VUSER *U, PCWSTR Name)
 {
     USER_INFO_1 Info = { 0 };
@@ -181,12 +242,12 @@ static BOOL MakeUser(VUSER *U, PCWSTR Name)
     U->Name = Name;
     NetUserDel(NULL, Name);
     Info.usri1_name = (LPWSTR)Name;
-    Info.usri1_password = PROBE_PASSWORD;
+    Info.usri1_password = g_Password;
     Info.usri1_priv = USER_PRIV_USER;
     Info.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
     if (NetUserAdd(NULL, 1, (LPBYTE)&Info, NULL) != NERR_Success)
         return FALSE;
-    if (!LogonUserW(Name, L".", PROBE_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &U->Token))
+    if (!LogonUserW(Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &U->Token))
         return FALSE;
     Pi.lpUserName = (LPWSTR)Name;
     Pi.dwFlags = PI_NOUI;
@@ -195,7 +256,9 @@ static BOOL MakeUser(VUSER *U, PCWSTR Name)
         U->Loaded = TRUE;
         U->Profile = Pi.hProfile;
     }
-    GetUserProfileDirectoryW(U->Token, U->Dir, &Len);
+    if (!GetUserProfileDirectoryW(U->Token, U->Dir, &Len))
+        U->Dir[0] = 0;
+    MakeOutDir(U);
     return TRUE;
 }
 
@@ -206,6 +269,30 @@ static void FreeUser(VUSER *U)
     if (U->Token)
         CloseHandle(U->Token);
     NetUserDel(NULL, U->Name);
+    if (U->SidStr[0])
+        DeleteProfileW(U->SidStr, NULL, NULL);
+    if (U->OutDir[0])
+    {
+        WCHAR Pattern[MAX_PATH], File[MAX_PATH];
+        WIN32_FIND_DATAW Fd;
+        HANDLE Find;
+
+        StringCchPrintfW(Pattern, _countof(Pattern), L"%ls\\*", U->OutDir);
+        Find = FindFirstFileW(Pattern, &Fd);
+        if (Find != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                if (!(Fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                {
+                    StringCchPrintfW(File, _countof(File), L"%ls\\%ls", U->OutDir, Fd.cFileName);
+                    DeleteFileW(File);
+                }
+            } while (FindNextFileW(Find, &Fd));
+            FindClose(Find);
+        }
+        RemoveDirectoryW(U->OutDir);
+    }
 }
 
 static void StorePath(const VUSER *U, PCWSTR Rest, WCHAR *Out, size_t Count)
@@ -395,7 +482,7 @@ static void RegCheckRealKey(const char *Row)
     HKEY Key;
     DWORD Value, Len = sizeof(Value);
 
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY, 0, KEY_READ, &Key) == ERROR_SUCCESS)
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY, 0, KEY_READ | KEY_WOW64_32KEY, &Key) == ERROR_SUCCESS)
     {
         ok(RegQueryValueExW(Key, L"v", NULL, NULL, (LPBYTE)&Value, &Len) != ERROR_SUCCESS,
            "%s: the real key got the virtualized value v\n", Row);
@@ -405,19 +492,29 @@ static void RegCheckRealKey(const char *Row)
 
 static BOOL StoreValue(const VUSER *U, PCWSTR Sub, PCWSTR Name, DWORD *Value)
 {
+    /* a 32-bit program's store key sits below WOW6432Node; look there first, then at the plain path */
+    static const PCWSTR Bases[] = { PROBE_STORE_KEY_WOW, PROBE_STORE_KEY };
     HKEY Key;
     WCHAR Path[256];
-    DWORD Len = sizeof(*Value);
-    BOOL Ret;
+    DWORD Len;
+    UINT i;
 
     if (!U->Loaded)
         return FALSE;
-    StringCchPrintfW(Path, _countof(Path), L"%ls%ls", PROBE_STORE_KEY, Sub);
-    if (RegOpenKeyExW(U->Profile, Path, 0, KEY_READ, &Key) != ERROR_SUCCESS)
-        return FALSE;
-    Ret = RegQueryValueExW(Key, Name, NULL, NULL, (LPBYTE)Value, &Len) == ERROR_SUCCESS;
-    RegCloseKey(Key);
-    return Ret;
+    for (i = 0; i < _countof(Bases); i++)
+    {
+        StringCchPrintfW(Path, _countof(Path), L"%ls%ls", Bases[i], Sub);
+        if (RegOpenKeyExW(U->Profile, Path, 0, KEY_READ, &Key) != ERROR_SUCCESS)
+            continue;
+        Len = sizeof(*Value);
+        if (RegQueryValueExW(Key, Name, NULL, NULL, (LPBYTE)Value, &Len) == ERROR_SUCCESS)
+        {
+            RegCloseKey(Key);
+            return TRUE;
+        }
+        RegCloseKey(Key);
+    }
+    return FALSE;
 }
 
 static void RunRegistryRows(VUSER *U1, VUSER *U2)
@@ -427,8 +524,8 @@ static void RunRegistryRows(VUSER *U1, VUSER *U2)
     DWORD V = 0, Five = 5;
     int Code;
 
-    RegDeleteKeyW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY);
-    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL) != ERROR_SUCCESS)
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY, KEY_WOW64_32KEY, 0);
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY, 0, NULL, 0, KEY_ALL_ACCESS | KEY_WOW64_32KEY, NULL, &Key, NULL) != ERROR_SUCCESS)
     {
         skip("Cannot create HKLM\\SOFTWARE\\VirtT\n");
         return;
@@ -502,8 +599,119 @@ static void RunRegistryRows(VUSER *U1, VUSER *U2)
     ok(Code != 0, "R10: the second user must not read the first user's virtualized value: %s\n", Out);
 
     RegCloseKey(Key);
-    RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT\\sub");
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT\\sub", KEY_WOW64_32KEY, 0);
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\VirtT");
+}
+
+static BOOL RealHasValue(PCWSTR Key, PCWSTR Name, REGSAM Wow)
+{
+    HKEY H;
+    DWORD V, Len = sizeof(V);
+    BOOL Ret = FALSE;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, Key, 0, KEY_READ | Wow, &H) == ERROR_SUCCESS)
+    {
+        Ret = RegQueryValueExW(H, Name, NULL, NULL, (LPBYTE)&V, &Len) == ERROR_SUCCESS;
+        RegCloseKey(H);
+    }
+    return Ret;
+}
+
+/* Rows that need the whole mechanism (registry and file redirection plus the token flags): the first runs
+ * read as expected failures until the redirection exists. Each must end denied, with the real target and the
+ * store unchanged. */
+static void RunHardeningRows(VUSER *U1)
+{
+    static const char *StoreLinkKey = "HKCU\\Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\VirtT";
+    static const char *StoreLinkKeyWow = "HKCU\\Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\WOW6432Node\\VirtT";
+    char Out[1024], Before[256], After[256];
+    WCHAR Sddl[256], Args[512], LocalAppData[MAX_PATH], Path[MAX_PATH];
+    SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, FALSE };
+    HKEY Real, Target, Store;
+    DWORD V;
+    int Code, Variant;
+
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtTarget");
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", 0, NULL, 0, KEY_ALL_ACCESS | KEY_WOW64_32KEY, NULL, &Real, NULL) != ERROR_SUCCESS)
+    {
+        skip("Cannot create HKLM\\SOFTWARE\\VirtT\n");
+        return;
+    }
+    RegCloseKey(Real);
+
+    /* MUST-1: a registry link planted in the user's own store must never carry a write to the target.
+     * (a) the user may write the target, (b) the user may not */
+    for (Variant = 0; Variant < 2; Variant++)
+    {
+        if (Variant == 0)
+            StringCchPrintfW(Sddl, _countof(Sddl), L"D:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;0x2;;;%ls)", U1->SidStr);
+        else
+            StringCchCopyW(Sddl, _countof(Sddl), L"D:P(A;;KA;;;BA)(A;;KA;;;SY)");
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &Sa.lpSecurityDescriptor, NULL) ||
+            RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtTarget", 0, NULL, 0, KEY_ALL_ACCESS, &Sa, &Target, NULL) != ERROR_SUCCESS)
+        {
+            skip("MUST-1: cannot create the link target\n");
+            break;
+        }
+        RegCloseKey(Target);
+        LocalFree(Sa.lpSecurityDescriptor);
+        StringCchPrintfW(Args, _countof(Args), L"rlink %hs \\REGISTRY\\MACHINE\\SOFTWARE\\VirtTarget", StoreLinkKey);
+        Code = RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
+        StringCchPrintfW(Args, _countof(Args), L"rlink %hs \\REGISTRY\\MACHINE\\SOFTWARE\\VirtTarget", StoreLinkKeyWow);
+        RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
+        if (Code == 0)
+        {
+            Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT v 1", Out, sizeof(Out));
+            ok(Code != 0 && Has(Out, "win32=5"), "MUST-1%c: the write through a planted store link must be denied: %s\n", 'a' + Variant, Out);
+            ok(!RealHasValue(L"SOFTWARE\\VirtTarget", L"v", 0), "MUST-1%c: the link target received the value\n", 'a' + Variant);
+            ok(!RealHasValue(L"SOFTWARE\\VirtT", L"v", KEY_WOW64_32KEY), "MUST-1%c: the real key received the value\n", 'a' + Variant);
+            StringCchPrintfW(Args, _countof(Args), L"rdl %hs", StoreLinkKey);
+            RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
+            StringCchPrintfW(Args, _countof(Args), L"rdl %hs", StoreLinkKeyWow);
+            RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
+        }
+        else
+            skip("MUST-1%c: the user cannot plant the link in the own store: %s\n", 'a' + Variant, Out);
+        RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtTarget");
+    }
+
+    /* MUST-2: a virtual handle carried into a process that is not virtualized */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rdup HKLM\\SOFTWARE\\VirtT uacvirt64.exe w 1", Out, sizeof(Out));
+    ok(Has(Out, "rset FAIL win32=5"), "MUST-2: the child must be denied on the inherited handle: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"w", &V), "MUST-2: a value reached the store through the inherited handle\n");
+    ok(!RealHasValue(L"SOFTWARE\\VirtT", L"w", KEY_WOW64_32KEY), "MUST-2: the real key received the value\n");
+
+    /* MUST-4: control flags cannot be set through a virtual handle; and DONT_VIRTUALIZE set by an administrator is honoured */
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT", Before, sizeof(Before));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT 2", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "c0000022"), "MUST-4: setting flags through a virtual handle must be denied: %s\n", Out);
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT", After, sizeof(After));
+    ok(!strcmp(Before, After), "MUST-4: the key flags changed: before '%s' after '%s'\n", Before, After);
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT 2", Out, sizeof(Out));
+    ok(Code == 0, "MUST-4: the administrator cannot set DONT_VIRTUALIZE: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT x 1", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5"), "MUST-4: a DONT_VIRTUALIZE key must refuse the write: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"x", &V), "MUST-4: a DONT_VIRTUALIZE key still got a store value\n");
+    RunProbe(NULL, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT 0", Out, sizeof(Out));
+
+    /* R0: an elevated process is never virtualized, even unmanifested and 32-bit */
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT r0 1", Out, sizeof(Out));
+    ok(Code == 0 && RealHasValue(L"SOFTWARE\\VirtT", L"r0", KEY_WOW64_32KEY), "R0: the elevated write must change the real key: %s\n", Out);
+    ok(RegOpenKeyExW(HKEY_CURRENT_USER, PROBE_STORE_KEY_WOW, 0, KEY_READ, &Store) != ERROR_SUCCESS &&
+       RegOpenKeyExW(HKEY_CURRENT_USER, PROBE_STORE_KEY, 0, KEY_READ, &Store) != ERROR_SUCCESS,
+       "R0: the elevated runner got a registry store key\n");
+    CreateDirectoryW(PROBE_REAL_DIR, NULL);
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\r0.txt\" r0", Out, sizeof(Out));
+    ok(Code == 0 && Exists(PROBE_REAL_DIR L"\\r0.txt"), "R0: the elevated write must create the real file: %s\n", Out);
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", LocalAppData, _countof(LocalAppData)))
+    {
+        StringCchPrintfW(Path, _countof(Path), L"%ls\\VirtualStore\\Program Files\\VirtT\\r0.txt", LocalAppData);
+        ok(!Exists(Path), "R0: the elevated runner got a file store copy %ls\n", Path);
+    }
+    DeleteFileW(PROBE_REAL_DIR L"\\r0.txt");
+    RemoveDirectoryW(PROBE_REAL_DIR);
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
 }
 
 START_TEST(Virtualization)
@@ -526,17 +734,27 @@ START_TEST(Virtualization)
     EnablePrivilege(L"SeAssignPrimaryTokenPrivilege");
     EnablePrivilege(L"SeIncreaseQuotaPrivilege");
 
+    if (!InitPassword())
+    {
+        skip("Cannot generate a random password\n");
+        return;
+    }
     Have1 = MakeUser(&U1, PROBE_USER1);
     Have2 = MakeUser(&U2, PROBE_USER2);
     if (!Have1 || !Have2)
     {
         skip("Cannot create or log on the standard users: %lu\n", GetLastError());
     }
+    else if (!U1.Loaded || !U1.Dir[0] || !U2.Loaded || !U2.Dir[0])
+    {
+        skip("The user profiles did not load; the store rows would look in the wrong place\n");
+    }
     else
     {
         RunTokenRows(&U1);
         RunFileRows(&U1, &U2);
         RunRegistryRows(&U1, &U2);
+        RunHardeningRows(&U1);
     }
     FreeUser(&U1);
     FreeUser(&U2);

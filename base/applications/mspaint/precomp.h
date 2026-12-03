@@ -30,7 +30,7 @@
 #include <commctrl.h>
 #include <stdlib.h>
 #define _USE_MATH_DEFINES /* for M_PI */
-#include <math.h>
+#include <cmath> /* not <math.h>: paint_ribbon.cpp pulls in the C++ library, whose <cmath> must come first */
 #include <shellapi.h>
 #include <htmlhelp.h>
 #include <strsafe.h>

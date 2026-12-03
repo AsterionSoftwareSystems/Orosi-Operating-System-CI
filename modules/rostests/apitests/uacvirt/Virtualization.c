@@ -803,9 +803,25 @@ static void RunPolicyRows(VUSER *U1)
     DeleteFileW(Store);
 
     RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&Zero, sizeof(Zero));
+    /* a new process in the logon that already exists: Enabled must read 0; Allowed is recorded (the token of an
+     * existing logon keeps the flag it was created with) */
     RunProbe(U1, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
-    ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
-       "S1: with EnableVirtualization=0 a new process must read Allowed/Enabled 0: %s\n", Out);
+    ok(Has(Out, "VirtualizationEnabled=0"), "S1: with EnableVirtualization=0 a new process must read Enabled 0: %s\n", Out);
+    trace("S1: same logon after the policy flip: %s\n", Out);
+    {
+        VUSER Fresh = *U1;
+
+        Fresh.Token = NULL;
+        if (LogonUserW(U1->Name, L".", g_Password, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Fresh.Token))
+        {
+            RunProbe(&Fresh, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
+            ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
+               "S1: a token from a new logon must read Allowed/Enabled 0 while the policy is 0: %s\n", Out);
+            CloseHandle(Fresh.Token);
+        }
+        else
+            skip("S1: cannot create a second logon\n");
+    }
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p.txt\" off", Out, sizeof(Out));
     ok(Code != 0 && Has(Out, "win32=5"), "S1: the write must be refused while virtualization is off: %s\n", Out);
     ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p.txt"), "S1: a file appeared while virtualization is off\n");

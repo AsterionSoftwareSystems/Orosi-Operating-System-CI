@@ -64,6 +64,9 @@ typedef struct _SECPKG_CLIENT_INFO
     HANDLE ClientToken;
 } SECPKG_CLIENT_INFO, *PSECPKG_CLIENT_INFO;
 
+/* Must match SECPKG_CLIENT_FLAG_WOW64 in sdk/include/psdk/ntsecpkg.h */
+#define SECPKG_CLIENT_FLAG_WOW64 0x01
+
 /* Must keep the ntsecpkg.h (Windows SDK) layout the packages are built with */
 C_ASSERT(FIELD_OFFSET(SECPKG_CLIENT_INFO, ImpersonationLevel) == 20);
 C_ASSERT(sizeof(SECPKG_CLIENT_INFO) == 24 + sizeof(HANDLE));
@@ -441,9 +444,12 @@ LsapAllocateClientBuffer(IN PLSA_CLIENT_REQUEST ClientRequest,
     LogonContext = (PLSAP_LOGON_CONTEXT)ClientRequest;
 
     Length = LengthRequired;
+    /* Keep WoW64 client buffers inside the 32-bit range. This kernel reads
+       ZeroBits N (1..21) as "top N bits of the low 32 zeroed" and rejects
+       32, so 1 is the widest usable constraint (below 2 GB). */
     return NtAllocateVirtualMemory(LogonContext->ClientProcessHandle,
                                    ClientBaseAddress,
-                                   0,
+                                   LogonContext->ClientWow64 ? 1 : 0,
                                    &Length,
                                    MEM_COMMIT,
                                    PAGE_READWRITE);
@@ -676,6 +682,12 @@ LsapGetClientInfo(
     }
 
     ClientInfo->HasTcbPrivilege = (BOOLEAN)LsapIsTrustedClient(LogonContext->ClientProcessHandle);
+
+#ifdef __REACTOS__
+    /* Hand the connection's width verdict to the package (see ntsecpkg.h) */
+    if (LogonContext->ClientWow64)
+        ClientInfo->ClientFlags |= SECPKG_CLIENT_FLAG_WOW64;
+#endif
 
     /* The process token is the fallback; the request's own token wins */
     if (Call->Message != NULL)
@@ -932,7 +944,6 @@ LsapCopyLocalGroups(
                                      NULL);
         if (!NT_SUCCESS(Status))
             goto done;
-
     }
     else
     {
@@ -948,7 +959,6 @@ LsapCopyLocalGroups(
     /* The in-buffer GroupCount is client-controlled; only the request count
        matches what was read and what the fill loop below writes. */
     LocalGroups->GroupCount = ClientGroupsCount;
-
 
     SidHeaderLength  = RtlLengthRequiredSid(0);
     SidHeader = RtlAllocateHeap(RtlGetProcessHeap(),
@@ -979,7 +989,7 @@ LsapCopyLocalGroups(
                                      SidHeaderLength,
                                      NULL);
         if (!NT_SUCCESS(Status))
-            goto done;
+        goto done;
 
         SidLength = RtlLengthSid(SidHeader);
         TRACE("Sid %lu: Length %lu\n", i, SidLength);
@@ -990,7 +1000,7 @@ LsapCopyLocalGroups(
         if (DstSid == NULL)
         {
             Status = STATUS_INSUFFICIENT_RESOURCES;
-            goto done;
+        goto done;
         }
 
         Status = NtReadVirtualMemory(LogonContext->ClientProcessHandle,
@@ -1001,7 +1011,7 @@ LsapCopyLocalGroups(
         if (!NT_SUCCESS(Status))
         {
             RtlFreeHeap(RtlGetProcessHeap(), 0, DstSid);
-            goto done;
+        goto done;
         }
 
         LocalGroups->Groups[i].Sid = DstSid;
@@ -1537,7 +1547,7 @@ LsapAddSamGroups(
         if (!NT_SUCCESS(Status))
         {
             TRACE("LsapAppendSidToGroups failed (Status %08lx)\n", Status);
-            goto done;
+        goto done;
         }
     }
 
@@ -1551,7 +1561,7 @@ LsapAddSamGroups(
         if (!NT_SUCCESS(Status))
         {
             TRACE("LsapAppendSidToGroups failed (Status %08lx)\n", Status);
-            goto done;
+        goto done;
         }
     }
 
@@ -2180,35 +2190,6 @@ LsapIsSplitLogon(
     return TRUE;
 }
 
-/* UAC virtualization is offered to an interactive logon that runs limited (a split
- * administrator's filtered half or a standard user) while both policies are on. */
-static
-BOOLEAN
-LsapIsVirtualizationEligible(
-    _In_ SECURITY_LOGON_TYPE LogonType,
-    _In_ PLSA_TOKEN_INFORMATION_V1 TokenInfo1,
-    _In_ BOOLEAN SplitLogon,
-    _In_ BOOLEAN Elevated)
-{
-    if (LogonType != Interactive &&
-        LogonType != RemoteInteractive &&
-        LogonType != CachedInteractive &&
-        LogonType != Unlock)
-    {
-        return FALSE;
-    }
-
-    /* an elevated logon left unsplit (the built-in Administrator) runs with its full token */
-    if (Elevated && !SplitLogon)
-        return FALSE;
-
-    if (LsapGetIntegrityRid(TokenInfo1) >= SECURITY_MANDATORY_HIGH_RID && !SplitLogon)
-        return FALSE;
-
-    return LsapUacOnThisBoot() != 0 &&
-           LsapReadPolicyDword(LSAP_UAC_POLICY_KEY, L"EnableVirtualization", 1) != 0;
-}
-
 /* The filtered token must not inherit a default DACL that rests on Administrators,
  * which only denies inside it: the user and the system own what it creates, the
  * logon session may read and execute. */
@@ -2555,7 +2536,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("LsapCopyLocalGroups failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
         }
 
         TRACE("GroupCount: %lu\n", LocalGroups->GroupCount);
@@ -2620,7 +2601,6 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
 
     LsapSetClientContext(NULL);
 
-
     if (!NT_SUCCESS(Status))
     {
         ERR("LsaApLogonUser/Ex/2 failed (Status 0x%08lx)\n", Status);
@@ -2636,7 +2616,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("LsapAddLocalGroupsToTokenInfo() failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
         }
     }
 
@@ -2646,7 +2626,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddDefaultGroups() failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
     }
 
     Status = LsapAddLogonSessionSids(TokenInformation,
@@ -2663,7 +2643,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddSamGroups() failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
     }
 
     Status = LsapAddIntegrityGroup(TokenInformation,
@@ -2671,7 +2651,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddIntegrityGroup() failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
     }
 
     Status = LsapSetTokenOwner(TokenInformation,
@@ -2679,7 +2659,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapSetTokenOwner() failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
     }
 
     Status = LsapAddTokenDefaultDacl(TokenInformation,
@@ -2687,7 +2667,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapAddTokenDefaultDacl() failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
     }
 
     Status = LsapSetPrivileges(TokenInformation,
@@ -2695,7 +2675,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapSetPrivileges() failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
     }
 
     if (TokenInformationType == LsaTokenInformationNull)
@@ -2786,7 +2766,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("NtCreateToken failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
         }
     }
     else
@@ -2815,7 +2795,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
             {
                 ERR("Marking the logon elevated failed (Status 0x%08lx)\n", Status);
                 LsapReportUacFailure(0, L"marking the logon elevated", Status, AccountName, LogonType);
-            goto done;
+        goto done;
             }
         }
     }
@@ -2831,7 +2811,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         {
             ERR("Raising an elevated account to High integrity failed (Status 0x%08lx)\n", Status);
             LsapReportUacFailure(1, L"raising integrity", Status, AccountName, LogonType);
-            goto done;
+        goto done;
         }
     }
 
@@ -2846,21 +2826,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         {
             ERR("LsapCreateLinkedTokens failed (Status 0x%08lx)\n", Status);
             LsapReportUacFailure(2, L"linking the tokens", Status, AccountName, LogonType);
-            goto done;
-        }
-    }
-
-    if (TokenInformationType == LsaTokenInformationV1 &&
-        LsapIsVirtualizationEligible(LogonType, TokenInfo1, SplitLogon, Elevated))
-    {
-        ULONG Allowed = TRUE;
-
-        Status = NtSetInformationToken(TokenHandle, TokenVirtualizationAllowed, &Allowed, sizeof(Allowed));
-        if (!NT_SUCCESS(Status))
-        {
-            ERR("Allowing UAC virtualization failed (Status 0x%08lx)\n", Status);
-            /* virtualization is a compatibility feature: never fail the logon over it */
-            Status = STATUS_SUCCESS;
+        goto done;
         }
     }
 
@@ -2876,6 +2842,12 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
             PLSA_MSV1_0_INTERACTIVE_LOGON32 Info32 = (PLSA_MSV1_0_INTERACTIVE_LOGON32)LocalAuthInfo;
             ULONG Base32 = (ULONG)(ULONG_PTR)RequestMsg->LogonUser.Request.AuthenticationInformation;
             ULONG AuthSize = RequestMsg->LogonUser.Request.AuthenticationInformationLength;
+
+            if (AuthSize < sizeof(*Info32))
+            {
+                Status = STATUS_INVALID_PARAMETER;
+                goto done;
+            }
 
             Status = LsapWow64ConvertString32(&Info32->UserName, Base32, LocalAuthInfo, AuthSize,
                                               &Wow64UserName);
@@ -2918,7 +2890,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("LsapSetLogonSessionData failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
     }
 
     /* The elevated token's session describes the same logon */
@@ -2933,7 +2905,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
         if (!NT_SUCCESS(Status))
         {
             ERR("LsapSetLogonSessionData(elevated) failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
         }
     }
 
@@ -2952,7 +2924,7 @@ LsapLogonUser(PLSA_API_MSG RequestMsg,
     if (!NT_SUCCESS(Status))
     {
         ERR("NtDuplicateObject failed (Status 0x%08lx)\n", Status);
-            goto done;
+        goto done;
     }
 
 done:

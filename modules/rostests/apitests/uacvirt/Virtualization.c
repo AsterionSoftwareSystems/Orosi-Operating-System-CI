@@ -1,20 +1,20 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     T14 rows: file and registry virtualization for legacy 32-bit applications. The probes
- *              m3v32.exe (no manifest), m3v32m.exe (asInvoker) and m3v64.exe run as standard users and as
+ * PURPOSE:     File and registry virtualization for legacy 32-bit applications. The probes
+ *              uacvirt32.exe (no manifest), uacvirt32m.exe (asInvoker) and uacvirt64.exe run as standard users and as
  *              the elevated runner; every write row also checks that the real location is unchanged
  * COPYRIGHT:   Copyright 2026 Leeway Open Software <281492504+LeewayOpenSoftware@users.noreply.github.com>
  */
 
 #include "precomp.h"
 
-#define M3_PASSWORD   L"Lnt!M3Virt#2026q"
-#define M3_USER1      L"LntM3Std1"
-#define M3_USER2      L"LntM3Std2"
-#define M3_REAL_DIR   L"C:\\Program Files\\M3T"
-#define M3_REAL_KEY   L"SOFTWARE\\M3T"
-#define M3_STORE_KEY  L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\M3T"
+#define PROBE_PASSWORD   L"Lnt!UacVirt#2026q"
+#define PROBE_USER1      L"LntVirtStd1"
+#define PROBE_USER2      L"LntVirtStd2"
+#define PROBE_REAL_DIR   L"C:\\Program Files\\VirtT"
+#define PROBE_REAL_KEY   L"SOFTWARE\\VirtT"
+#define PROBE_STORE_KEY  L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\VirtT"
 
 typedef struct
 {
@@ -23,7 +23,7 @@ typedef struct
     HANDLE Profile;     /* HKCU of the user, from LoadUserProfile */
     WCHAR Dir[MAX_PATH];
     BOOL Loaded;
-} M3USER;
+} VUSER;
 
 static WCHAR g_ProbeDir[MAX_PATH];
 
@@ -64,12 +64,12 @@ static BOOL ProbeExists(PCWSTR Dir, PCWSTR Name)
     return GetFileAttributesW(Path) != INVALID_FILE_ATTRIBUTES;
 }
 
-/* LNT_M3_DIR, the folder of this test, or C:\m3 - whichever holds m3v32.exe */
+/* LNT_UACVIRT_DIR, the folder of this test, or C:\uacvirt - whichever holds uacvirt32.exe */
 static BOOL FindProbes(void)
 {
     WCHAR Dir[MAX_PATH], *Slash;
 
-    if (GetEnvironmentVariableW(L"LNT_M3_DIR", Dir, _countof(Dir)) && ProbeExists(Dir, L"m3v32.exe"))
+    if (GetEnvironmentVariableW(L"LNT_UACVIRT_DIR", Dir, _countof(Dir)) && ProbeExists(Dir, L"uacvirt32.exe"))
     {
         StringCchCopyW(g_ProbeDir, _countof(g_ProbeDir), Dir);
         return TRUE;
@@ -77,15 +77,15 @@ static BOOL FindProbes(void)
     if (GetModuleFileNameW(NULL, Dir, _countof(Dir)) && (Slash = wcsrchr(Dir, L'\\')) != NULL)
     {
         *Slash = 0;
-        if (ProbeExists(Dir, L"m3v32.exe"))
+        if (ProbeExists(Dir, L"uacvirt32.exe"))
         {
             StringCchCopyW(g_ProbeDir, _countof(g_ProbeDir), Dir);
             return TRUE;
         }
     }
-    if (ProbeExists(L"C:\\m3", L"m3v32.exe"))
+    if (ProbeExists(L"C:\\uacvirt", L"uacvirt32.exe"))
     {
-        StringCchCopyW(g_ProbeDir, _countof(g_ProbeDir), L"C:\\m3");
+        StringCchCopyW(g_ProbeDir, _countof(g_ProbeDir), L"C:\\uacvirt");
         return TRUE;
     }
     return FALSE;
@@ -94,7 +94,7 @@ static BOOL FindProbes(void)
 /* Runs a probe as User (NULL: as this process), returns its exit code or -1; Out gets stdout and stderr.
  * The token path needs SeAssignPrimaryToken; without it the seclogon path runs the probe through cmd with the
  * output in a file the user can write */
-static int RunProbe(const M3USER *User, PCWSTR Exe, PCWSTR Args, char *Out, DWORD OutSize)
+static int RunProbe(const VUSER *User, PCWSTR Exe, PCWSTR Args, char *Out, DWORD OutSize)
 {
     SECURITY_ATTRIBUTES Sa = { sizeof(Sa), NULL, TRUE };
     STARTUPINFOW Si = { sizeof(Si) };
@@ -127,10 +127,10 @@ static int RunProbe(const M3USER *User, PCWSTR Exe, PCWSTR Args, char *Out, DWOR
         CloseHandle(Read);
         Read = NULL;
         GetSystemDirectoryW(Sys, _countof(Sys));
-        StringCchPrintfW(OutFile, _countof(OutFile), L"C:\\Users\\Public\\m3out%u.txt", ++Seq);
+        StringCchPrintfW(OutFile, _countof(OutFile), L"C:\\Users\\Public\\vout%u.txt", ++Seq);
         DeleteFileW(OutFile);
         StringCchPrintfW(Full, _countof(Full), L"\"%ls\\cmd.exe\" /c \"%ls > %ls 2>&1\"", Sys, Cmd, OutFile);
-        Ok = CreateProcessWithLogonW(User->Name, L".", M3_PASSWORD, 0, NULL, Full, CREATE_NO_WINDOW, NULL, g_ProbeDir, &Si2, &Pi);
+        Ok = CreateProcessWithLogonW(User->Name, L".", PROBE_PASSWORD, 0, NULL, Full, CREATE_NO_WINDOW, NULL, g_ProbeDir, &Si2, &Pi);
         ViaFile = Ok;
     }
     if (!Ok)
@@ -171,7 +171,7 @@ static BOOL Has(const char *Out, const char *Text)
     return strstr(Out, Text) != NULL;
 }
 
-static BOOL MakeUser(M3USER *U, PCWSTR Name)
+static BOOL MakeUser(VUSER *U, PCWSTR Name)
 {
     USER_INFO_1 Info = { 0 };
     PROFILEINFOW Pi = { sizeof(Pi) };
@@ -181,12 +181,12 @@ static BOOL MakeUser(M3USER *U, PCWSTR Name)
     U->Name = Name;
     NetUserDel(NULL, Name);
     Info.usri1_name = (LPWSTR)Name;
-    Info.usri1_password = M3_PASSWORD;
+    Info.usri1_password = PROBE_PASSWORD;
     Info.usri1_priv = USER_PRIV_USER;
     Info.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
     if (NetUserAdd(NULL, 1, (LPBYTE)&Info, NULL) != NERR_Success)
         return FALSE;
-    if (!LogonUserW(Name, L".", M3_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &U->Token))
+    if (!LogonUserW(Name, L".", PROBE_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &U->Token))
         return FALSE;
     Pi.lpUserName = (LPWSTR)Name;
     Pi.dwFlags = PI_NOUI;
@@ -199,7 +199,7 @@ static BOOL MakeUser(M3USER *U, PCWSTR Name)
     return TRUE;
 }
 
-static void FreeUser(M3USER *U)
+static void FreeUser(VUSER *U)
 {
     if (U->Loaded)
         UnloadUserProfile(U->Token, U->Profile);
@@ -208,7 +208,7 @@ static void FreeUser(M3USER *U)
     NetUserDel(NULL, U->Name);
 }
 
-static void StorePath(const M3USER *U, PCWSTR Rest, WCHAR *Out, size_t Count)
+static void StorePath(const VUSER *U, PCWSTR Rest, WCHAR *Out, size_t Count)
 {
     StringCchPrintfW(Out, Count, L"%ls\\AppData\\Local\\VirtualStore\\%ls", U->Dir, Rest);
 }
@@ -257,63 +257,63 @@ static void CheckRealUnchanged(PCWSTR Path, const char *Expected, const char *Ro
     }
 }
 
-static void RunTokenRows(M3USER *U1)
+static void RunTokenRows(VUSER *U1)
 {
     char Out[1024];
     int Code;
 
-    /* T14-P1/P2: the flags per program and per account */
-    Code = RunProbe(U1, L"m3v32.exe", L"tok", Out, sizeof(Out));
-    ok(Code == 0, "P1: m3v32 tok as a standard user exits %d: %s\n", Code, Out);
+    /* P1/P2: the flags per program and per account */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
+    ok(Code == 0, "P1: uacvirt32 tok as a standard user exits %d: %s\n", Code, Out);
     ok(Has(Out, "VirtualizationAllowed=1") && Has(Out, "VirtualizationEnabled=1"),
-       "P2: standard user m3v32 must be Allowed/Enabled 1/1: %s\n", Out);
-    Code = RunProbe(U1, L"m3v32m.exe", L"tok", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: manifested m3v32m must be Enabled 0: %s\n", Out);
-    if (ProbeExists(g_ProbeDir, L"m3v64.exe"))
+       "P2: standard user uacvirt32 must be Allowed/Enabled 1/1: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32m.exe", L"tok", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: manifested uacvirt32m must be Enabled 0: %s\n", Out);
+    if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
-        Code = RunProbe(U1, L"m3v64.exe", L"tok", Out, sizeof(Out));
-        ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: 64-bit m3v64 must be Enabled 0: %s\n", Out);
+        Code = RunProbe(U1, L"uacvirt64.exe", L"tok", Out, sizeof(Out));
+        ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: 64-bit uacvirt64 must be Enabled 0: %s\n", Out);
     }
-    Code = RunProbe(NULL, L"m3v32.exe", L"tok", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: elevated runner m3v32 must be Enabled 0: %s\n", Out);
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
+    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: elevated runner uacvirt32 must be Enabled 0: %s\n", Out);
 
-    /* T14-S4: switching it off from the process itself, then the flag reads back 0 */
-    Code = RunProbe(U1, L"m3v32.exe", L"tokset 0", Out, sizeof(Out));
+    /* S4: switching it off from the process itself, then the flag reads back 0 */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"tokset 0", Out, sizeof(Out));
     ok(Code == 0, "S4: tokset 0 on an eligible process fails: %s\n", Out);
-    if (ProbeExists(g_ProbeDir, L"m3v64.exe"))
+    if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
-        Code = RunProbe(U1, L"m3v64.exe", L"tokset 1", Out, sizeof(Out));
+        Code = RunProbe(U1, L"uacvirt64.exe", L"tokset 1", Out, sizeof(Out));
         ok(Code != 0, "S4: tokset 1 from an ineligible process must fail, got: %s\n", Out);
     }
 }
 
-static void RunFileRows(M3USER *U1, M3USER *U2)
+static void RunFileRows(VUSER *U1, VUSER *U2)
 {
     char Out[1024], Buf[256];
     WCHAR Store[MAX_PATH];
     int Code;
 
-    CreateDirectoryW(M3_REAL_DIR, NULL);
+    CreateDirectoryW(PROBE_REAL_DIR, NULL);
 
-    /* T14-F1/F2: write goes to the store, read comes back, the real file never appears */
-    Code = RunProbe(U1, L"m3v32.exe", L"fw \"C:\\Program Files\\M3T\\a.txt\" one", Out, sizeof(Out));
+    /* F1/F2: write goes to the store, read comes back, the real file never appears */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\a.txt\" one", Out, sizeof(Out));
     ok(Code == 0, "F1: redirected write fails: %s\n", Out);
-    StorePath(U1, L"Program Files\\M3T\\a.txt", Store, _countof(Store));
+    StorePath(U1, L"Program Files\\VirtT\\a.txt", Store, _countof(Store));
     ok(ReadAll(Store, Buf, sizeof(Buf)) && !strcmp(Buf, "one"), "F1: store file %ls holds '%s', expected 'one'\n", Store, Buf);
-    CheckRealUnchanged(M3_REAL_DIR L"\\a.txt", NULL, "F1");
-    Code = RunProbe(U1, L"m3v32.exe", L"fr \"C:\\Program Files\\M3T\\a.txt\"", Out, sizeof(Out));
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\a.txt", NULL, "F1");
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\a.txt\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, ": one"), "F2: read of the redirected file: %s\n", Out);
 
-    /* T14-F3: copy on write over an existing real file */
-    WriteReal(M3_REAL_DIR L"\\b.txt", "real");
-    Code = RunProbe(U1, L"m3v32.exe", L"fw \"C:\\Program Files\\M3T\\b.txt\" mine", Out, sizeof(Out));
+    /* F3: copy on write over an existing real file */
+    WriteReal(PROBE_REAL_DIR L"\\b.txt", "real");
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\b.txt\" mine", Out, sizeof(Out));
     ok(Code == 0, "F3: overwrite of a real file fails: %s\n", Out);
-    Code = RunProbe(U1, L"m3v32.exe", L"fr \"C:\\Program Files\\M3T\\b.txt\"", Out, sizeof(Out));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\b.txt\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, ": mine"), "F3: user must read the store copy: %s\n", Out);
-    CheckRealUnchanged(M3_REAL_DIR L"\\b.txt", "real", "F3");
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\b.txt", "real", "F3");
 
-    /* T14-F4: merged listing, each name once */
-    Code = RunProbe(U1, L"m3v32.exe", L"fls \"C:\\Program Files\\M3T\"", Out, sizeof(Out));
+    /* F4: merged listing, each name once */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, "a.txt") && Has(Out, "b.txt"), "F4: merged listing misses an entry: %s\n", Out);
     {
         const char *P = strstr(Out, "b.txt");
@@ -321,7 +321,7 @@ static void RunFileRows(M3USER *U1, M3USER *U2)
         ok(P && !strstr(P + 5, "entry b.txt"), "F4: b.txt listed twice: %s\n", Out);
     }
 
-    /* T14-F8: executable extensions are never virtualized */
+    /* F8: executable extensions are never virtualized */
     {
         static const WCHAR *Exts[] = { L"x.exe", L"x.dll", L"x.bat", L"x.cmd", L"x.sys" };
         UINT i;
@@ -330,64 +330,64 @@ static void RunFileRows(M3USER *U1, M3USER *U2)
         {
             WCHAR Args[300], Real[MAX_PATH];
 
-            StringCchPrintfW(Args, _countof(Args), L"fw \"C:\\Program Files\\M3T\\%ls\" x", Exts[i]);
-            Code = RunProbe(U1, L"m3v32.exe", Args, Out, sizeof(Out));
+            StringCchPrintfW(Args, _countof(Args), L"fw \"C:\\Program Files\\VirtT\\%ls\" x", Exts[i]);
+            Code = RunProbe(U1, L"uacvirt32.exe", Args, Out, sizeof(Out));
             ok(Code != 0 && Has(Out, "win32=5"), "F8: %ls must be access denied: %s\n", Exts[i], Out);
-            StringCchPrintfW(Real, _countof(Real), L"%ls\\%ls", M3_REAL_DIR, Exts[i]);
+            StringCchPrintfW(Real, _countof(Real), L"%ls\\%ls", PROBE_REAL_DIR, Exts[i]);
             ok(!Exists(Real), "F8: real %ls must not exist\n", Real);
-            StringCchPrintfW(Args, _countof(Args), L"Program Files\\M3T\\%ls", Exts[i]);
+            StringCchPrintfW(Args, _countof(Args), L"Program Files\\VirtT\\%ls", Exts[i]);
             StorePath(U1, Args, Store, _countof(Store));
             ok(!Exists(Store), "F8: store %ls must not exist\n", Store);
         }
     }
 
-    /* T14-F9: system directories that are never redirected */
-    Code = RunProbe(U1, L"m3v32.exe", L"fw C:\\Windows\\System32\\config\\m3.txt x", Out, sizeof(Out));
+    /* F9: system directories that are never redirected */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\Windows\\System32\\config\\vt.txt x", Out, sizeof(Out));
     ok(Code != 0 && Has(Out, "win32=5"), "F9: write under System32\\config must be denied: %s\n", Out);
-    ok(!Exists(L"C:\\Windows\\System32\\config\\m3.txt"), "F9: the real file exists\n");
+    ok(!Exists(L"C:\\Windows\\System32\\config\\vt.txt"), "F9: the real file exists\n");
 
-    /* T14-F7: Windows directory is redirected like Program Files */
-    CreateDirectoryW(L"C:\\Windows\\M3T", NULL);
-    Code = RunProbe(U1, L"m3v32.exe", L"fw C:\\Windows\\M3T\\w.txt win", Out, sizeof(Out));
+    /* F7: Windows directory is redirected like Program Files */
+    CreateDirectoryW(L"C:\\Windows\\VirtT", NULL);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\Windows\\VirtT\\w.txt win", Out, sizeof(Out));
     ok(Code == 0, "F7: write under C:\\Windows is not redirected: %s\n", Out);
-    CheckRealUnchanged(L"C:\\Windows\\M3T\\w.txt", NULL, "F7");
+    CheckRealUnchanged(L"C:\\Windows\\VirtT\\w.txt", NULL, "F7");
 
-    /* T14-F10: the ineligible programs and the elevated runner see the real result only */
-    Code = RunProbe(U1, L"m3v32m.exe", L"fw \"C:\\Program Files\\M3T\\c.txt\" c", Out, sizeof(Out));
+    /* F10: the ineligible programs and the elevated runner see the real result only */
+    Code = RunProbe(U1, L"uacvirt32m.exe", L"fw \"C:\\Program Files\\VirtT\\c.txt\" c", Out, sizeof(Out));
     ok(Code != 0 && Has(Out, "win32=5"), "F10: manifested program must be denied: %s\n", Out);
-    if (ProbeExists(g_ProbeDir, L"m3v64.exe"))
+    if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
-        Code = RunProbe(U1, L"m3v64.exe", L"fw \"C:\\Program Files\\M3T\\c.txt\" c", Out, sizeof(Out));
+        Code = RunProbe(U1, L"uacvirt64.exe", L"fw \"C:\\Program Files\\VirtT\\c.txt\" c", Out, sizeof(Out));
         ok(Code != 0 && Has(Out, "win32=5"), "F10: 64-bit program must be denied: %s\n", Out);
     }
-    StorePath(U1, L"Program Files\\M3T\\c.txt", Store, _countof(Store));
+    StorePath(U1, L"Program Files\\VirtT\\c.txt", Store, _countof(Store));
     ok(!Exists(Store), "F10: store file for an ineligible program: %ls\n", Store);
-    Code = RunProbe(NULL, L"m3v32.exe", L"fw \"C:\\Program Files\\M3T\\e.txt\" elevated", Out, sizeof(Out));
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\e.txt\" elevated", Out, sizeof(Out));
     ok(Code == 0, "F10: the elevated runner must write for real: %s\n", Out);
-    CheckRealUnchanged(M3_REAL_DIR L"\\e.txt", "elevated", "F10");
-    DeleteFileW(M3_REAL_DIR L"\\e.txt");
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\e.txt", "elevated", "F10");
+    DeleteFileW(PROBE_REAL_DIR L"\\e.txt");
 
-    /* T14-F11: another user sees the real location only and cannot open the store directly */
-    Code = RunProbe(U2, L"m3v32.exe", L"fr \"C:\\Program Files\\M3T\\a.txt\"", Out, sizeof(Out));
+    /* F11: another user sees the real location only and cannot open the store directly */
+    Code = RunProbe(U2, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\a.txt\"", Out, sizeof(Out));
     ok(Code != 0, "F11: the second user must not read the first user's redirected file: %s\n", Out);
     {
         WCHAR Args[400];
 
-        StringCchPrintfW(Args, _countof(Args), L"fr \"%ls\\AppData\\Local\\VirtualStore\\Program Files\\M3T\\a.txt\"", U1->Dir);
-        Code = RunProbe(U2, L"m3v32.exe", Args, Out, sizeof(Out));
+        StringCchPrintfW(Args, _countof(Args), L"fr \"%ls\\AppData\\Local\\VirtualStore\\Program Files\\VirtT\\a.txt\"", U1->Dir);
+        Code = RunProbe(U2, L"uacvirt32.exe", Args, Out, sizeof(Out));
         ok(Code != 0 && Has(Out, "win32=5"), "F11: a direct open of the other user's store must be denied: %s\n", Out);
     }
-    Code = RunProbe(U2, L"m3v32.exe", L"fw \"C:\\Program Files\\M3T\\a.txt\" two", Out, sizeof(Out));
+    Code = RunProbe(U2, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\a.txt\" two", Out, sizeof(Out));
     ok(Code == 0, "F11: the second user gets a store of their own: %s\n", Out);
-    Code = RunProbe(U1, L"m3v32.exe", L"fr \"C:\\Program Files\\M3T\\a.txt\"", Out, sizeof(Out));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\a.txt\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, ": one"), "F11: the first user's copy is untouched: %s\n", Out);
 
-    /* T14-F5: deleting a store-only file removes it from the store; the layered file keeps the real one */
-    Code = RunProbe(U1, L"m3v32.exe", L"fd \"C:\\Program Files\\M3T\\a.txt\"", Out, sizeof(Out));
+    /* F5: deleting a store-only file removes it from the store; the layered file keeps the real one */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fd \"C:\\Program Files\\VirtT\\a.txt\"", Out, sizeof(Out));
     ok(Code == 0, "F5: delete of a store-only file: %s\n", Out);
-    StorePath(U1, L"Program Files\\M3T\\a.txt", Store, _countof(Store));
+    StorePath(U1, L"Program Files\\VirtT\\a.txt", Store, _countof(Store));
     ok(!Exists(Store), "F5: the store file is still there\n");
-    CheckRealUnchanged(M3_REAL_DIR L"\\b.txt", "real", "F5");
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\b.txt", "real", "F5");
 }
 
 static void RegCheckRealKey(const char *Row)
@@ -395,7 +395,7 @@ static void RegCheckRealKey(const char *Row)
     HKEY Key;
     DWORD Value, Len = sizeof(Value);
 
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, M3_REAL_KEY, 0, KEY_READ, &Key) == ERROR_SUCCESS)
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY, 0, KEY_READ, &Key) == ERROR_SUCCESS)
     {
         ok(RegQueryValueExW(Key, L"v", NULL, NULL, (LPBYTE)&Value, &Len) != ERROR_SUCCESS,
            "%s: the real key got the virtualized value v\n", Row);
@@ -403,7 +403,7 @@ static void RegCheckRealKey(const char *Row)
     }
 }
 
-static BOOL StoreValue(const M3USER *U, PCWSTR Sub, PCWSTR Name, DWORD *Value)
+static BOOL StoreValue(const VUSER *U, PCWSTR Sub, PCWSTR Name, DWORD *Value)
 {
     HKEY Key;
     WCHAR Path[256];
@@ -412,7 +412,7 @@ static BOOL StoreValue(const M3USER *U, PCWSTR Sub, PCWSTR Name, DWORD *Value)
 
     if (!U->Loaded)
         return FALSE;
-    StringCchPrintfW(Path, _countof(Path), L"%ls%ls", M3_STORE_KEY, Sub);
+    StringCchPrintfW(Path, _countof(Path), L"%ls%ls", PROBE_STORE_KEY, Sub);
     if (RegOpenKeyExW(U->Profile, Path, 0, KEY_READ, &Key) != ERROR_SUCCESS)
         return FALSE;
     Ret = RegQueryValueExW(Key, Name, NULL, NULL, (LPBYTE)Value, &Len) == ERROR_SUCCESS;
@@ -420,35 +420,35 @@ static BOOL StoreValue(const M3USER *U, PCWSTR Sub, PCWSTR Name, DWORD *Value)
     return Ret;
 }
 
-static void RunRegistryRows(M3USER *U1, M3USER *U2)
+static void RunRegistryRows(VUSER *U1, VUSER *U2)
 {
     char Out[1024];
     HKEY Key, Sub;
     DWORD V = 0, Five = 5;
     int Code;
 
-    RegDeleteKeyW(HKEY_LOCAL_MACHINE, M3_REAL_KEY);
-    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, M3_REAL_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL) != ERROR_SUCCESS)
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY);
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, PROBE_REAL_KEY, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Key, NULL) != ERROR_SUCCESS)
     {
-        skip("Cannot create HKLM\\SOFTWARE\\M3T\n");
+        skip("Cannot create HKLM\\SOFTWARE\\VirtT\n");
         return;
     }
 
-    /* T14-R1: denied value write lands in the user's store */
-    Code = RunProbe(U1, L"m3v32.exe", L"rw HKLM\\SOFTWARE\\M3T v 1", Out, sizeof(Out));
+    /* R1: denied value write lands in the user's store */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT v 1", Out, sizeof(Out));
     ok(Code == 0, "R1: redirected value write fails: %s\n", Out);
     ok(StoreValue(U1, L"", L"v", &V) && V == 1, "R1: the store value is missing or wrong (%lu)\n", V);
     RegCheckRealKey("R1");
 
-    /* T14-R2: layered read, then a write over a real value */
+    /* R2: layered read, then a write over a real value */
     RegSetValueExW(Key, L"r", 0, REG_DWORD, (LPBYTE)&Five, sizeof(Five));
-    Code = RunProbe(U1, L"m3v32.exe", L"rr HKLM\\SOFTWARE\\M3T v", Out, sizeof(Out));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rr HKLM\\SOFTWARE\\VirtT v", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, "data=1"), "R2: store value read: %s\n", Out);
-    Code = RunProbe(U1, L"m3v32.exe", L"rr HKLM\\SOFTWARE\\M3T r", Out, sizeof(Out));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rr HKLM\\SOFTWARE\\VirtT r", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, "data=5"), "R2: real value read through: %s\n", Out);
-    Code = RunProbe(U1, L"m3v32.exe", L"rw HKLM\\SOFTWARE\\M3T r 7", Out, sizeof(Out));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT r 7", Out, sizeof(Out));
     ok(Code == 0, "R2: write over a real value: %s\n", Out);
-    Code = RunProbe(U1, L"m3v32.exe", L"rr HKLM\\SOFTWARE\\M3T r", Out, sizeof(Out));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rr HKLM\\SOFTWARE\\VirtT r", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, "data=7"), "R2: the user must now read 7: %s\n", Out);
     V = 0;
     {
@@ -458,57 +458,57 @@ static void RunRegistryRows(M3USER *U1, M3USER *U2)
            "R2: the real value r changed to %lu\n", V);
     }
 
-    /* T14-R3: merged listing */
-    Code = RunProbe(U1, L"m3v32.exe", L"rls HKLM\\SOFTWARE\\M3T", Out, sizeof(Out));
+    /* R3: merged listing */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rls HKLM\\SOFTWARE\\VirtT", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, "value v") && Has(Out, "value r"), "R3: merged value list misses an entry: %s\n", Out);
 
-    /* T14-R4: a subkey is created in the store only */
-    Code = RunProbe(U1, L"m3v32.exe", L"rc HKLM\\SOFTWARE\\M3T\\sub", Out, sizeof(Out));
+    /* R4: a subkey is created in the store only */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rc HKLM\\SOFTWARE\\VirtT\\sub", Out, sizeof(Out));
     ok(Code == 0, "R4: subkey create: %s\n", Out);
     ok(RegOpenKeyExW(Key, L"sub", 0, KEY_READ, &Sub) != ERROR_SUCCESS, "R4: the real subkey exists\n");
 
-    /* T14-R6: the default exclusions refuse and store nothing */
+    /* R6: the default exclusions refuse and store nothing */
     {
         static const WCHAR *Cases[] = {
-            L"rw HKLM\\SOFTWARE\\Classes\\M3T v 1",
-            L"rw HKLM\\SOFTWARE\\Microsoft\\Windows\\M3T v 1",
-            L"rw \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\M3T\" v 1",
+            L"rw HKLM\\SOFTWARE\\Classes\\VirtT v 1",
+            L"rw HKLM\\SOFTWARE\\Microsoft\\Windows\\VirtT v 1",
+            L"rw \"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\VirtT\" v 1",
         };
         UINT i;
 
         for (i = 0; i < _countof(Cases); i++)
         {
-            Code = RunProbe(U1, L"m3v32.exe", Cases[i], Out, sizeof(Out));
+            Code = RunProbe(U1, L"uacvirt32.exe", Cases[i], Out, sizeof(Out));
             ok(Code != 0 && Has(Out, "win32=5"), "R6: %ls must be denied: %s\n", Cases[i], Out);
         }
     }
 
-    /* T14-R9: HKCU is real, HKLM\SYSTEM is out of scope */
-    Code = RunProbe(U1, L"m3v32.exe", L"rw HKCU\\Software\\M3T v 1", Out, sizeof(Out));
+    /* R9: HKCU is real, HKLM\SYSTEM is out of scope */
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKCU\\Software\\VirtT v 1", Out, sizeof(Out));
     ok(Code == 0, "R9: HKCU write: %s\n", Out);
-    Code = RunProbe(U1, L"m3v32.exe", L"rw HKLM\\SYSTEM\\M3T v 1", Out, sizeof(Out));
+    Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SYSTEM\\VirtT v 1", Out, sizeof(Out));
     ok(Code != 0 && Has(Out, "win32=5"), "R9: HKLM\\SYSTEM must be denied: %s\n", Out);
 
-    /* T14-R8: ineligible programs and the elevated runner */
-    Code = RunProbe(U1, L"m3v32m.exe", L"rw HKLM\\SOFTWARE\\M3T w 1", Out, sizeof(Out));
+    /* R8: ineligible programs and the elevated runner */
+    Code = RunProbe(U1, L"uacvirt32m.exe", L"rw HKLM\\SOFTWARE\\VirtT w 1", Out, sizeof(Out));
     ok(Code != 0 && Has(Out, "win32=5"), "R8: manifested program must be denied: %s\n", Out);
     ok(!StoreValue(U1, L"", L"w", &V), "R8: a store value exists for an ineligible program\n");
-    Code = RunProbe(NULL, L"m3v32.exe", L"rw HKLM\\SOFTWARE\\M3T e 1", Out, sizeof(Out));
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT e 1", Out, sizeof(Out));
     ok(Code == 0, "R8: the elevated runner must write for real: %s\n", Out);
     ok(!StoreValue(U1, L"", L"e", &V), "R8: elevated write also reached the store\n");
 
-    /* T14-R10: another user sees the real value only */
-    Code = RunProbe(U2, L"m3v32.exe", L"rr HKLM\\SOFTWARE\\M3T v", Out, sizeof(Out));
+    /* R10: another user sees the real value only */
+    Code = RunProbe(U2, L"uacvirt32.exe", L"rr HKLM\\SOFTWARE\\VirtT v", Out, sizeof(Out));
     ok(Code != 0, "R10: the second user must not read the first user's virtualized value: %s\n", Out);
 
     RegCloseKey(Key);
-    RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\M3T\\sub");
-    RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\M3T");
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT\\sub");
+    RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\VirtT");
 }
 
 START_TEST(Virtualization)
 {
-    M3USER U1, U2;
+    VUSER U1, U2;
     BOOL Have1, Have2;
 
     if (!IsElevated())
@@ -518,7 +518,7 @@ START_TEST(Virtualization)
     }
     if (!FindProbes())
     {
-        skip("m3v32.exe not found (LNT_M3_DIR, the test folder or C:\\m3)\n");
+        skip("uacvirt32.exe not found (LNT_UACVIRT_DIR, the test folder or C:\\uacvirt)\n");
         return;
     }
     EnablePrivilege(L"SeBackupPrivilege");
@@ -526,8 +526,8 @@ START_TEST(Virtualization)
     EnablePrivilege(L"SeAssignPrimaryTokenPrivilege");
     EnablePrivilege(L"SeIncreaseQuotaPrivilege");
 
-    Have1 = MakeUser(&U1, M3_USER1);
-    Have2 = MakeUser(&U2, M3_USER2);
+    Have1 = MakeUser(&U1, PROBE_USER1);
+    Have2 = MakeUser(&U2, PROBE_USER2);
     if (!Have1 || !Have2)
     {
         skip("Cannot create or log on the standard users: %lu\n", GetLastError());
@@ -540,7 +540,7 @@ START_TEST(Virtualization)
     }
     FreeUser(&U1);
     FreeUser(&U2);
-    DeleteFileW(M3_REAL_DIR L"\\b.txt");
-    RemoveDirectoryW(M3_REAL_DIR);
-    RemoveDirectoryW(L"C:\\Windows\\M3T");
+    DeleteFileW(PROBE_REAL_DIR L"\\b.txt");
+    RemoveDirectoryW(PROBE_REAL_DIR);
+    RemoveDirectoryW(L"C:\\Windows\\VirtT");
 }

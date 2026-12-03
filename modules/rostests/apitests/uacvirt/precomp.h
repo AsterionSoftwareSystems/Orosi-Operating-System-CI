@@ -1,5 +1,5 @@
-#ifndef _M3VIRT_APITEST_PRECOMP_H_
-#define _M3VIRT_APITEST_PRECOMP_H_
+#ifndef _UACVIRT_APITEST_PRECOMP_H_
+#define _UACVIRT_APITEST_PRECOMP_H_
 
 #define WIN32_NO_STATUS
 #define _INC_WINDOWS
@@ -11,4 +11,4 @@
 #include <userenv.h>
 #include <strsafe.h>
 
-#endif /* _M3VIRT_APITEST_PRECOMP_H_ */
+#endif /* _UACVIRT_APITEST_PRECOMP_H_ */

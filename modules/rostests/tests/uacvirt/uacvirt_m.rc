@@ -8,4 +8,4 @@
 #include <windef.h>
 #include <winuser.h>
 
-CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "m3virt_m.exe.manifest"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "uacvirt_m.exe.manifest"

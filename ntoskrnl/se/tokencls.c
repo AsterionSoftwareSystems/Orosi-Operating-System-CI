@@ -2091,12 +2091,25 @@ NtSetInformationToken(
         NeededAccess |= TOKEN_ADJUST_SESSIONID;
     }
 
-    Status = ObReferenceObjectByHandle(TokenHandle,
-                                       NeededAccess,
-                                       SeTokenObjectType,
-                                       PreviousMode,
-                                       (PVOID*)&Token,
-                                       NULL);
+    if (TokenHandle == (HANDLE)-4 && TokenInformationClass == TokenVirtualizationEnabled)
+    {
+        /* GetCurrentProcessToken()'s pseudo-handle: Win11 accepts it for this class
+         * (measured, M3-WIN11-REF 1.1), resolved here and nowhere else, and only for
+         * this class, so no other set path widens what a pseudo-handle grants. The
+         * checks below (Allowed before enabling, exact length, SEH capture) are the
+         * opened-handle path's own. -5 and -6 stay invalid until measured. */
+        Token = PsReferencePrimaryToken(PsGetCurrentProcess());
+        Status = STATUS_SUCCESS;
+    }
+    else
+    {
+        Status = ObReferenceObjectByHandle(TokenHandle,
+                                           NeededAccess,
+                                           SeTokenObjectType,
+                                           PreviousMode,
+                                           (PVOID*)&Token,
+                                           NULL);
+    }
     if (NT_SUCCESS(Status))
     {
         switch (TokenInformationClass)

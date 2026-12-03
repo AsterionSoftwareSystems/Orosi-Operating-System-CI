@@ -557,6 +557,52 @@ static BOOL SetEa(PCWSTR Path, const char *Name, const char *Value)
     return TRUE;
 }
 
+typedef LONG (NTAPI *PFN_QUERYEA)(HANDLE, PVOID, PVOID, ULONG, BOOLEAN, PVOID, ULONG, PVOID, BOOLEAN);
+
+/* number of extended attributes on a file as seen by the runner, or -1 if it cannot be opened */
+static int CountEa(PCWSTR Path)
+{
+    struct { LONG Status; ULONG_PTR Info; } Iosb;
+    union { char Raw[2048]; ULONG Align; } Buf;
+    PFN_QUERYEA Fn = (PFN_QUERYEA)GetProcAddress(GetModuleHandleA("ntdll.dll"), "NtQueryEaFile");
+    HANDLE H = CreateFileW(Path, FILE_READ_EA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    const char *E = Buf.Raw;
+    int N = 0;
+    LONG St;
+
+    if (H == INVALID_HANDLE_VALUE)
+        return -1;
+    St = Fn(H, &Iosb, Buf.Raw, sizeof(Buf.Raw), FALSE, NULL, 0, NULL, TRUE);
+    CloseHandle(H);
+    if (St < 0)
+        return 0;
+    for (;;)
+    {
+        ULONG Next = *(const ULONG *)E;
+
+        N++;
+        if (!Next)
+            break;
+        E += Next;
+    }
+    return N;
+}
+
+/* replace the DACL of a file: deny READ_EA to the user, allow the user read access only */
+static BOOL DenyReadEa(PCWSTR Path, const VUSER *U)
+{
+    WCHAR Sddl[512];
+    PSECURITY_DESCRIPTOR Sd;
+    BOOL Ok;
+
+    StringCchPrintfW(Sddl, _countof(Sddl), L"D:PAI(D;;0x8;;;%ls)(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x120089;;;%ls)", U->SidStr, U->SidStr);
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &Sd, NULL))
+        return FALSE;
+    Ok = SetFileSecurityW(Path, DACL_SECURITY_INFORMATION, Sd);
+    LocalFree(Sd);
+    return Ok;
+}
+
 static DWORD SystemHandleCount(void)
 {
     HANDLE H = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 4);
@@ -760,6 +806,24 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
         ok(0, "copy on write EA: cannot set an EA on the source: %lu\n", GetLastError());
     DeleteFileW(Store);
     DeleteFileW(PROBE_REAL_DIR L"\\m9.txt");
+
+    /* a source whose EAs the user may not read: the copy still succeeds and carries none */
+    WriteReal(PROBE_REAL_DIR L"\\m10.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m10.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    if (!SetEa(PROBE_REAL_DIR L"\\m10.txt", "USEREA", "abc"))
+        ok(0, "copy on write EA: cannot set an EA on the source: %lu\n", GetLastError());
+    else if (!DenyReadEa(PROBE_REAL_DIR L"\\m10.txt", U1))
+        ok(0, "copy on write EA: cannot deny EA reads on the source: %lu\n", GetLastError());
+    else
+    {
+        Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtT\\m10.txt\" edit", Out, sizeof(Out));
+        ok(Code == 0 && Exists(Store), "copy on write EA: the edit must succeed when the user cannot read the source EAs: %s\n", Out);
+        ok(ReadAll(Store, Buf, sizeof(Buf)) && !strcmp(Buf, "origedit"), "copy on write EA: store copy holds '%s', expected 'origedit'\n", Buf);
+        ok(CountEa(Store) == 0, "copy on write EA: the store copy carries %d EAs, expected none\n", CountEa(Store));
+    }
+    DeleteFileW(Store);
+    DeleteFileW(PROBE_REAL_DIR L"\\m10.txt");
 
     /* overwrite of a protected file: the store copy holds exactly the new data */
     WriteReal(PROBE_REAL_DIR L"\\m6.txt", "orig");

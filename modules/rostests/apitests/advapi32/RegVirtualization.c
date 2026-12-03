@@ -274,6 +274,79 @@ Done:
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\LntOther");
 }
 
+/*
+ * A machine key with a store twin, as Win11 shows it to a virtualized caller (measured): merged
+ * counts, subkeys machine first and values store first; delete and rename act on the twin only,
+ * and without a twin the machine key cannot be deleted.
+ */
+static
+void
+TestShadowedKey(void)
+{
+    static const WCHAR Renamed[] = L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\LntVirtualizationRenamed";
+    UNICODE_STRING NewName = RTL_CONSTANT_STRING(L"LntVirtualizationRenamed");
+    DWORD SubKeys0, Values0, SubKeys, Values, Data = 1, Chars;
+    WCHAR Name[MAX_PATH];
+    NTSTATUS Status;
+    HKEY Key, Sub;
+    LONG Error;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, VIRT_OLD_STORE, 0, KEY_QUERY_VALUE, &Key) == ERROR_SUCCESS)
+    {
+        RegCloseKey(Key);
+        skip("The store key of HKLM\\SOFTWARE\\Microsoft holds data: shadowed-key cases not run\n");
+        return;
+    }
+
+    ok(RegDeleteKeyW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY) == ERROR_ACCESS_DENIED, "Machine key deleted without a twin\n");
+
+    Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, 0, KEY_READ | KEY_WRITE, &Key);
+    ok(Error == ERROR_SUCCESS, "Virtualized open: %ld\n", Error);
+    if (Error != ERROR_SUCCESS)
+        return;
+    Error = RegQueryInfoKeyW(Key, NULL, NULL, NULL, &SubKeys0, NULL, NULL, &Values0, NULL, NULL, NULL, NULL);
+    ok(Error == ERROR_SUCCESS, "RegQueryInfoKey: %ld\n", Error);
+    ok(RegSetValueExW(Key, VIRT_VALUE, 0, REG_DWORD, (PBYTE)&Data, sizeof(Data)) == ERROR_SUCCESS, "Store value\n");
+    Error = RegCreateKeyExW(Key, L"LntVirtualizationSub", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &Sub, NULL);
+    ok(Error == ERROR_SUCCESS, "Store subkey: %ld\n", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(Sub);
+
+    Error = RegQueryInfoKeyW(Key, NULL, NULL, NULL, &SubKeys, NULL, NULL, &Values, NULL, NULL, NULL, NULL);
+    ok(Error == ERROR_SUCCESS && SubKeys == SubKeys0 + 1 && Values == Values0 + 1,
+       "Merged counts: %ld, %lu subkeys (was %lu), %lu values (was %lu)\n", Error, SubKeys, SubKeys0, Values, Values0);
+    Chars = _countof(Name);
+    Error = RegEnumKeyExW(Key, SubKeys0, Name, &Chars, NULL, NULL, NULL, NULL);
+    ok(Error == ERROR_SUCCESS && !_wcsicmp(Name, L"LntVirtualizationSub"), "Store subkey not after the machine ones: %ld\n", Error);
+    Chars = _countof(Name);
+    Error = RegEnumValueW(Key, 0, Name, &Chars, NULL, NULL, NULL, NULL);
+    ok(Error == ERROR_SUCCESS && !_wcsicmp(Name, VIRT_VALUE), "Store value not first: %ld\n", Error);
+    ok(RegDeleteKeyW(Key, L"LntVirtualizationSub") == ERROR_SUCCESS, "Store-only subkey not deleted\n");
+
+    Status = NtRenameKey(Key, &NewName);
+    ok(Status == STATUS_SUCCESS, "Rename of the shadowed key: 0x%lx\n", Status);
+    RegCloseKey(Key);
+    Error = RegOpenKeyExW(HKEY_CURRENT_USER, Renamed, 0, KEY_READ, &Key);
+    ok(Error == ERROR_SUCCESS, "The twin was not renamed inside the store: %ld\n", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(Key);
+    RegDeleteKeyW(HKEY_CURRENT_USER, Renamed);
+    ok(RegOpenKeyExW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, 0, KEY_READ, &Key) == ERROR_SUCCESS, "Machine key gone after rename\n");
+    RegCloseKey(Key);
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, 0, KEY_READ | KEY_WRITE, &Key) == ERROR_SUCCESS)
+    {
+        RegSetValueExW(Key, VIRT_VALUE, 0, REG_DWORD, (PBYTE)&Data, sizeof(Data));
+        RegCloseKey(Key);
+    }
+    ok(RegDeleteKeyW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY) == ERROR_SUCCESS, "Shadowed key: twin not deleted\n");
+    ok(RegOpenKeyExW(HKEY_CURRENT_USER, VIRT_OLD_STORE, 0, KEY_READ, &Key) == ERROR_FILE_NOT_FOUND, "Twin left\n");
+    Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE, VIRT_OLD_KEY, 0, KEY_READ, &Key);
+    ok(Error == ERROR_SUCCESS, "Machine key gone after the delete: %ld\n", Error);
+    if (Error == ERROR_SUCCESS)
+        RegCloseKey(Key);
+}
+
 START_TEST(RegVirtualization)
 {
     KEY_FLAGS_INFORMATION Flags;
@@ -360,9 +433,6 @@ START_TEST(RegVirtualization)
         Error = RegDeleteValueW(Key, L"LntVirtualizationNeverSet");
         ok(Error == ERROR_FILE_NOT_FOUND, "Virtualized delete of a value the store lacks: %ld\n", Error);
 
-        /* A delete the handle was refused is not virtualized in this cycle */
-        ok(RegDeleteKeyW(Key, L"") != ERROR_SUCCESS, "The machine key could be deleted\n");
-
         /* The recorded access never sets the control flags of a machine key */
         Control.ControlFlags = REG_KEY_DONT_VIRTUALIZE;
         Status = NtSetInformationKey(Key, KeyControlFlagsInformation, &Control, sizeof(Control));
@@ -426,6 +496,7 @@ START_TEST(RegVirtualization)
 
     TestStoreLink();
     TestStoreFinalLink(Token);
+    TestShadowedKey();
     TestClassesLink(Token);
 
     CleanUp(Token);

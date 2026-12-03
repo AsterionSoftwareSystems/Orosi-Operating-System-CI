@@ -2551,6 +2551,41 @@ WlHostLogonFailed(
 
 /* ---- WLX duties absorbed from msgina --------------------------------------------- */
 
+/* Return a copy of Environment with __COMPAT_LAYER=RunAsInvoker appended, so a highestAvailable
+ * in-box tool opens with the filtered token instead of failing when no elevation path exists.
+ * Caller frees with HeapFree. */
+static PWCHAR
+WlHlEnvWithRunAsInvoker(
+    _In_opt_ PVOID Environment)
+{
+    static const WCHAR Var[] = L"__COMPAT_LAYER=RunAsInvoker";
+    PCWSTR Src = (PCWSTR)Environment;
+    SIZE_T Used = 0;
+    PWCHAR Block, Out;
+
+    if (Src)
+    {
+        PCWSTR p = Src;
+        while (*p)
+            p += wcslen(p) + 1;
+        Used = (SIZE_T)(p - Src);
+    }
+
+    Block = HeapAlloc(GetProcessHeap(), 0, (Used + ARRAYSIZE(Var) + 1) * sizeof(WCHAR));
+    if (!Block)
+        return NULL;
+    Out = Block;
+    if (Used)
+    {
+        memcpy(Out, Src, Used * sizeof(WCHAR));
+        Out += Used;
+    }
+    memcpy(Out, Var, sizeof(Var));
+    Out += ARRAYSIZE(Var);
+    *Out = L'\0';
+    return Block;
+}
+
 static BOOL
 WlHlRunAsUser(
     _In_ PWLSESSION Session,
@@ -2574,8 +2609,23 @@ WlHlRunAsUser(
                               CREATE_UNICODE_ENVIRONMENT, Environment, NULL, &Si, &Pi);
     if (!Ok)
     {
-        ERR("WL: CreateProcessAsUser(%ls) failed %lu\n", Command, GetLastError());
-        return FALSE;
+        DWORD Err = GetLastError();
+        ERR("WL: CreateProcessAsUser(%ls) failed %lu\n", Command, Err);
+        if (Err == ERROR_ELEVATION_REQUIRED)
+        {
+            /* No auto-elevation path yet: open the tool with the caller's filtered token. */
+            PWCHAR Retry = WlHlEnvWithRunAsInvoker(Environment);
+            if (Retry)
+            {
+                Ok = CreateProcessAsUserW(Session->UserToken, NULL, CommandLine, NULL, NULL, FALSE,
+                                          CREATE_UNICODE_ENVIRONMENT, Retry, NULL, &Si, &Pi);
+                HeapFree(GetProcessHeap(), 0, Retry);
+                if (!Ok)
+                    ERR("WL: CreateProcessAsUser(%ls) RunAsInvoker retry failed %lu\n", Command, GetLastError());
+            }
+        }
+        if (!Ok)
+            return FALSE;
     }
     CloseHandle(Pi.hThread);
     if (Process)

@@ -467,6 +467,66 @@ static BOOL MakeJunction(PCWSTR Link, PCWSTR Target)
 }
 
 /* modify an existing protected file: the edit lands in a store copy, the real file never changes */
+static int CountStr(const char *Hay, const char *Needle)
+{
+    int N = 0;
+    const char *P = Hay;
+
+    while ((P = strstr(P, Needle)) != NULL)
+    {
+        N++;
+        P += strlen(Needle);
+    }
+    return N;
+}
+
+/* a listing of a protected directory shows the user's store entries merged in, once each, only for eligible programs */
+static void RunDirRows(VUSER *U1)
+{
+    WCHAR Store[MAX_PATH], Store2[MAX_PATH];
+    char Out[8192];
+    int Code;
+
+    CreateDirectoryW(PROBE_REAL_DIR, NULL);
+    WriteReal(PROBE_REAL_DIR L"\\d1.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\new.txt", Store, _countof(Store));
+    StorePath(U1, L"Program Files\\VirtT\\d1.txt", Store2, _countof(Store2));
+    DeleteFileW(Store);
+    DeleteFileW(Store2);
+
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\new.txt\" x", Out, sizeof(Out));
+    ok(Code == 0 && Exists(Store), "directory listing: setup write did not reach the store: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtT\\d1.txt\" edit", Out, sizeof(Out));
+    ok(Code == 0 && Exists(Store2), "directory listing: setup edit did not reach the store: %s\n", Out);
+
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
+    ok(Code == 0 && CountStr(Out, "fls entry new.txt\n") == 1,
+       "directory listing: a store-only file must appear in the listing: %s\n", Out);
+    ok(CountStr(Out, "fls entry d1.txt\n") == 1,
+       "directory listing: a name in both the real directory and the store must appear exactly once: %s\n", Out);
+    ok(CountStr(Out, "fls entry .\n") == 1 && CountStr(Out, "fls entry ..\n") == 1,
+       "directory listing: '.' and '..' must each appear once: %s\n", Out);
+
+    Code = RunProbe(U1, L"uacvirt32m.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
+    ok(Code == 0 && CountStr(Out, "fls entry d1.txt\n") == 1 && !Has(Out, "new.txt"),
+       "directory listing: a manifested program must see only the real entries: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt64.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
+    ok(Code == 0 && CountStr(Out, "fls entry d1.txt\n") == 1 && !Has(Out, "new.txt"),
+       "directory listing: a 64-bit program must see only the real entries: %s\n", Out);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"off fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
+    ok(Code == 0 && !Has(Out, "new.txt"),
+       "directory listing: a program with the flag cleared must see only the real entries: %s\n", Out);
+    Code = RunProbe(NULL, L"uacvirt32.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
+    ok(Code == 0 && !Has(Out, "new.txt"),
+       "directory listing: the elevated runner must see only the real entries: %s\n", Out);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\d1.txt", "orig", "directory listing");
+
+    DeleteFileW(Store);
+    DeleteFileW(Store2);
+    DeleteFileW(PROBE_REAL_DIR L"\\d1.txt");
+    RemoveDirectoryW(PROBE_REAL_DIR);
+}
+
 static void RunModifyRows(VUSER *U1, VUSER *U2)
 {
     WCHAR Store[MAX_PATH], Link[MAX_PATH];
@@ -1274,6 +1334,7 @@ START_TEST(Virtualization)
         RunFileRows(&U1, &U2);
         RunFileHardeningRows(&U1);
         RunModifyRows(&U1, &U2);
+        RunDirRows(&U1);
         RunRegistryRows(&U1, &U2);
         RunHardeningRows(&U1);
         RunPolicyRows(&U1);

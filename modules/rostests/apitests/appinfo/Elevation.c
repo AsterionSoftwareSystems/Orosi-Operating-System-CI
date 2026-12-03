@@ -1077,7 +1077,7 @@ TestOpenPrompt(HANDLE Lua)
 {
     WCHAR Dir[MAX_PATH], Moved[MAX_PATH], Image[MAX_PATH], Source[MAX_PATH];
     SECURITY_ATTRIBUTES Readable = { sizeof(Readable), NULL, FALSE };
-    HANDLE hChild = NULL;
+    HANDLE hChild = NULL, hSecond = NULL;
     HWND hwndPrompt = NULL;
     DWORD ExitCode, Previous = 0, PreviousSecure = 0, Tick;
     BOOL HadValue = FALSE, HadSecure = FALSE, Ret;
@@ -1145,12 +1145,36 @@ TestOpenPrompt(HANDLE Lua)
     if (Ret)
         MoveFileW(Moved, Dir);
 
-    Ret = StartChild(Lua, "call", NULL, &ExitCode);
-    ok(Ret && ExitCode == ERROR_BUSY, "Second request during the prompt: ret %d, error %lu\n", Ret, ExitCode);
+    /* Win11 queues a second request of the logon behind the open consent, then prompts it */
+    Ret = StartChildAsync(Lua, "call", NULL, NULL, &hSecond);
+    ok(Ret, "Starting the second child failed: %lu\n", GetLastError());
+    if (Ret)
+        ok(WaitForSingleObject(hSecond, 2000) == WAIT_TIMEOUT, "Second request during the prompt did not wait\n");
 
     PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
     WaitChild(hChild, 30000, &ExitCode);
     ok(ExitCode == ERROR_CANCELLED, "Closed prompt: expected ERROR_CANCELLED, got %lu\n", ExitCode);
+
+    if (hSecond != NULL)
+    {
+        hwndPrompt = NULL;
+        for (Tick = 0; Tick < 300 && hwndPrompt == NULL; Tick++)
+        {
+            hwndPrompt = FindWindowW(NULL, ELEV_CONSENT_TITLE);
+            if (hwndPrompt == NULL)
+            {
+                if (WaitForSingleObject(hSecond, 0) == WAIT_OBJECT_0)
+                    break;
+                Sleep(100);
+            }
+        }
+        ok(hwndPrompt != NULL, "The queued request got no prompt of its own\n");
+        if (hwndPrompt != NULL)
+            PostMessageW(hwndPrompt, WM_CLOSE, 0, 0);
+        WaitChild(hSecond, 30000, &ExitCode);
+        ok(ExitCode == ERROR_CANCELLED, "Queued request after its prompt closed: expected ERROR_CANCELLED, got %lu\n",
+           ExitCode);
+    }
 
     Ret = MoveFileW(Dir, Moved);
     ok(Ret, "The image directory cannot be renamed after the prompt: %lu\n", GetLastError());
@@ -1168,7 +1192,7 @@ Cleanup:
 
 /* Policies 1 and 2 force the secure desktop whatever PromptOnSecureDesktop says, as Win11
  * does. A prompt there can be neither found nor closed from the caller's desktop, so the
- * proof is negative: the request stays pending, nothing shows here, and the logon is busy.
+ * proof is negative: the request stays pending, nothing shows here, and a second one waits.
  * This runs last: the pending prompt holds the logon's prompt slot until consent times out,
  * and the session sits on the secure desktop until then. */
 static
@@ -1177,9 +1201,9 @@ TestForcedSecureDesktop(HANDLE Lua)
 {
     WCHAR Dir[MAX_PATH], Image[MAX_PATH], Source[MAX_PATH];
     SECURITY_ATTRIBUTES Readable = { sizeof(Readable), NULL, FALSE };
-    HANDLE hChild = NULL;
+    HANDLE hChild = NULL, hSecond = NULL;
     HWND hwndPrompt;
-    DWORD ExitCode = 0, Previous = 0, PreviousPsd = 0, Tick, Busy = 0;
+    DWORD ExitCode = 0, Previous = 0, PreviousPsd = 0, Tick;
     BOOL HadValue = FALSE, HadPsd = FALSE, Ret, Refused = FALSE, Found = FALSE;
 
     if (!GetWindowsDirectoryW(Dir, _countof(Dir)) || !GetSystemDirectoryW(Source, _countof(Source)))
@@ -1238,9 +1262,15 @@ TestForcedSecureDesktop(HANDLE Lua)
     }
     else
     {
-        /* Pending and nothing here: the prompt is up on the secure desktop, so the logon is busy */
-        Ret = StartChild(Lua, "call", NULL, &Busy);
-        ok(Ret && Busy == ERROR_BUSY, "Second request during the forced prompt: ret %d, error %lu\n", Ret, Busy);
+        /* Pending and nothing here: the prompt is up on the secure desktop, so a second request waits */
+        Ret = StartChildAsync(Lua, "call", NULL, NULL, &hSecond);
+        ok(Ret, "Starting the second child failed: %lu\n", GetLastError());
+        if (Ret)
+        {
+            ok(WaitForSingleObject(hSecond, 2000) == WAIT_TIMEOUT, "Second request during the forced prompt did not wait\n");
+            TerminateProcess(hSecond, 0);
+            CloseHandle(hSecond);
+        }
         TerminateProcess(hChild, 0);
         CloseHandle(hChild);
         hChild = NULL;

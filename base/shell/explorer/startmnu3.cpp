@@ -351,6 +351,10 @@ public:
                 Sc(SM3_POWER_X - SM3_HOT_PAD), FromBottom(SM3_AVATAR_Y + SM3_AVATAR_D));
         SetRect(&m_rcGrid, Sc(SM3_GRID_X), Sc(SM3_GRID_Y),
                 Sc(SM3_GRID_X + SM3_GRID_COLS * SM3_CELL_W), Sc(SM3_GRID_Y + SM3_GRID_ROWS * SM3_CELL_H));
+        /* A clamped menu cuts the grid at the bottom bar: nothing under the bar
+           is hit or painted as a cell */
+        if (m_rcGrid.bottom > FromBottom(SM3_SEPARATOR_Y))
+            m_rcGrid.bottom = FromBottom(SM3_SEPARATOR_Y);
 
         if (m_hwndEdit)
         {
@@ -632,6 +636,10 @@ public:
     {
         int cVisible = VisibleCount();
 
+        /* Cells end at the grid rectangle, which a clamped menu cuts at the bottom bar */
+        int iSaved = SaveDC(hdc);
+        IntersectClipRect(hdc, m_rcGrid.left, m_rcGrid.top, m_rcGrid.right, m_rcGrid.bottom);
+
         for (int i = 0; i < cVisible; i++)
         {
             const SM3PIN &Pin = m_Pins[m_iPage * PerPage() + i];
@@ -661,6 +669,8 @@ public:
             DrawTextW(hdc, Pin.szName, -1, &rcLabel, DT_CENTER | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
             SelectObject(hdc, hOld);
         }
+
+        RestoreDC(hdc, iSaved);
 
         /* Page dots: one colour, the current page's dot is the larger one */
         int cPages = PageCount();

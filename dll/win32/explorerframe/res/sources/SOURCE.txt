@@ -9,3 +9,8 @@ Files used:
 The bitmaps rasterise the path unmodified at its native 20x20 viewBox and fill
 it with a vertical ramp derived from the Win8 theme accent (54 127 239); the
 hot bitmap is the same path over a lifted ramp.
+
+Orosi update: ic_fluent_chevron_right_20_filled.svg and the 13 bitmaps in res/ are now the
+Orosi claro set (native redrawn geometry, historic file name kept for path compatibility;
+the Microsoft path above is no longer reused). BrandBand strips 240-247 are opaque on
+#F8F9FB; the consumer still fills white (brandband.cpp), a faint tint step is expected.

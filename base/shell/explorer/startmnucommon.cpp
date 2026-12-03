@@ -265,3 +265,25 @@ StartMenuPower_DoCommand(HWND hwndOwner, int nCmd)
     }
     bInProgress = FALSE;
 }
+
+/* ---- Shell context menus --------------------------------------------------------- */
+
+LRESULT StartMenuShellMenu_HandleMessage(IN IContextMenu2 *pMenu2, IN IContextMenu3 *pMenu3,
+                                         IN UINT uMsg, IN WPARAM wParam, IN LPARAM lParam, OUT BOOL &bHandled)
+{
+    if (pMenu3)
+    {
+        LRESULT lResult = 0;
+        HRESULT hr = pMenu3->HandleMenuMsg2(uMsg, wParam, lParam, &lResult);
+        bHandled = SUCCEEDED(hr);
+        return lResult;
+    }
+    if (pMenu2)
+    {
+        HRESULT hr = pMenu2->HandleMenuMsg(uMsg, wParam, lParam);
+        bHandled = SUCCEEDED(hr);
+        return 0;
+    }
+    bHandled = FALSE;
+    return 0;
+}

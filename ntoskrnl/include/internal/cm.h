@@ -1559,6 +1559,14 @@ CmEnumerateValueKey(
     IN ULONG Length,
     IN PULONG ResultLength);
 
+BOOLEAN
+NTAPI
+CmpIsVirtualizationPolicyEnabled(VOID);
+
+VOID
+NTAPI
+CmpVirtualizationPolicyMaybeChanged(IN PCUNICODE_STRING ValueName);
+
 NTSTATUS
 NTAPI
 CmSetValueKey(

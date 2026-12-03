@@ -216,7 +216,7 @@ Apply(HKEY Software, ACTION Action)
     return EXIT_OK;
 }
 
-/* After a disable the L9 upgrade rule must not turn UAC back on at the next start, so the
+/* After a disable the UAC upgrade rule must not turn UAC back on at the next start, so the
    pending mark and its attempt counter are removed. Offline, EnableLUABoot is set to the
    new value as well, so Settings reads truthfully before the first boot. */
 static void
@@ -231,9 +231,12 @@ ApplySystem(HKEY System, ACTION Action, BOOL Offline)
     if (Action == ActDisable &&
         RegOpenKeyExW(System, Offline ? L"Setup" : L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &Key) == ERROR_SUCCESS)
     {
-        RegDeleteValueW(Key, L"OrosiUacUpgradePending");
-        RegDeleteValueW(Key, L"OrosiUacUpgradeAttempts");
+        LONG A = RegDeleteValueW(Key, L"OrosiUacUpgradePending");
+        LONG B = RegDeleteValueW(Key, L"OrosiUacUpgradeAttempts");
+
         RegCloseKey(Key);
+        if ((A != ERROR_SUCCESS && A != ERROR_FILE_NOT_FOUND) || (B != ERROR_SUCCESS && B != ERROR_FILE_NOT_FOUND))
+            wprintf(L"note: the UAC upgrade mark could not be cleared; the upgrade rule may turn UAC back on\n");
     }
     if (!Offline)
         return;
@@ -379,7 +382,7 @@ int wmain(int argc, WCHAR **argv)
         }
         else
         {
-            wprintf(L"note: the SYSTEM hive could not be loaded; the L9 upgrade mark was not cleared\n");
+            wprintf(L"note: the SYSTEM hive could not be loaded; the UAC upgrade mark was not cleared\n");
         }
     }
     /* Every path unloads, so a failure never leaves the hive locked for the next run. */

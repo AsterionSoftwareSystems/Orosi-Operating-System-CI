@@ -5,7 +5,7 @@
  *              boot spinner (ntoskrnl/inbv). The kernel renders its spinner at the interrupt time
  *              and hands the display over at the current phase; winlogon renders at the same clock
  *              (the shared user page) over the same screen rectangle, so the hand-over from the
- *              boot screen to the logon UI has no jump (owner fluidity rule; INVESTIGACION.md 6.3).
+ *              boot screen to the logon UI has no jump.
  *              Geometry and animation come from the shared header the kernel uses too (bootspin.h),
  *              so there is one source for both.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software

@@ -95,7 +95,7 @@ SetShellReadyEvent(IN LPCWSTR lpEventName)
 }
 
 /* Forces the first paint of the desktop and of the taskbar, so winlogon's desktop switch lands on
- * content rather than on windows that exist but have not painted yet (PHASE3-PLAN §6.3.1).
+ * content rather than on windows that exist but have not painted yet.
  * UpdateWindow sends WM_PAINT synchronously, also to the desktop thread. */
 static VOID
 PaintBeforeDesktopSwitch(IN ITrayWindow *Tray)

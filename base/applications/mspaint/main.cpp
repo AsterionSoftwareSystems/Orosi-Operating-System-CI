@@ -803,7 +803,6 @@ LRESULT CMainWindow::OnCreate(UINT nMsg, WPARAM wParam, LPARAM lParam, BOOL& bHa
         WCHAR szMsg[64];
         StringCchPrintfW(szMsg, _countof(szMsg), L"PAINT: ribbon init failed 0x%08lX\n", (ULONG)hrRibbon);
         OutputDebugStringW(szMsg);
-        { FILE *f = _wfopen(L"C:/Users/Nicolas/AppData/Local/Temp/pv/rib.txt", L"a"); if (f) { fputws(szMsg, f); fclose(f);} }
     }
 
     // Create the status bar

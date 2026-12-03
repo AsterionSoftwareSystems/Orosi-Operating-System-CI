@@ -2,7 +2,7 @@
  * PROJECT:     LiberNT winlogon
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Host-mode logon: what msgina did for the logged-out SAS, done by
- *              winlogon with the LogonUI host (PHASE3-PLAN §3 commit 6, §10.3).
+ *              winlogon with the LogonUI host.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -673,7 +673,7 @@ WlHlScenarioExpected(
     }
 }
 
-/* Runs on an RPC thread: the serialization is untrusted input (PHASE3-PLAN §5.1, Q1). */
+/* Runs on an RPC thread: the serialization is untrusted input. */
 static DWORD
 WlHlSubmitHandler(
     _In_ PWLUI_LAUNCH_STATE State,
@@ -2284,7 +2284,7 @@ WlHostIsLockOk(
 
 /* ---- status and hand-offs used by HandleLogon, HandleLogoff and HandleShutdown ------- */
 
-/* Windows 11 wording (INVESTIGACION.md 2.3, 0b/0b+): the logon steps stay under "Welcome", the
+/* Windows 11 wording: the logon steps stay under "Welcome", the
  * logoff steps read "Signing out". 0 keeps what the host shows. */
 UINT
 WlHostStatusText(
@@ -2374,7 +2374,7 @@ WlHostThemeWatch(VOID)
         ERR("WL: ThemeWatchForStart unavailable or failed; the session gets no theme hooks\n");
 }
 
-/* ---- the desktop switch (PHASE3-PLAN §6.3.1, commit 8) ---------------------------------- */
+/* ---- the desktop switch ---------------------------------- */
 
 /* ShellDesktopSwitchEvent for this logon: SYSTEM owns it, the user may only signal it. */
 VOID

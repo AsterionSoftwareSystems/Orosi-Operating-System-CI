@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # PROJECT:     LiberNT logon transitions
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
-# PURPOSE:     Black-frame recorder for the Phase 3 legs (PHASE3-PLAN commit 11, INVESTIGACION 6.4):
+# PURPOSE:     Black-frame recorder for the Phase 3 legs:
 #              QEMU HMP screendump loop at ~60 ms, EMPTY / DARK / CONTENT classes, full-resolution
 #              8x8 block diff for frozen frames and hung spinners, mode changes, serial marks.
 # COPYRIGHT:   Copyright 2026 Leeway Open Software

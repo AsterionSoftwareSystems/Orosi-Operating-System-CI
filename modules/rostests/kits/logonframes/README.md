@@ -1,6 +1,6 @@
 # logonframes: black-frame recorder and classifier for the logon transitions
 
-Phase 3 of the LogonUI work (PHASE3-PLAN commit 11; criterion INVESTIGACION 6.4 rev. 4 with the
+Phase 3 of the LogonUI work (measurement and reporting framework):
 0b+ budgets). In Phase 3 the kit **measures and reports**; it becomes a gate in Phase 4
 (`classify3.py --gate`).
 
@@ -75,5 +75,5 @@ was done before measuring Orosi (see the commit message).
 
 - `rec3.py`: recorder (runs next to the VM).
 - `classify3.py`: offline classifier and report.
-- Lab copy: `hive/shared/libernt/logonui-1123/phase3/kit/` (same files); the source of truth is
+
   this directory.

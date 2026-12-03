@@ -2,7 +2,7 @@
  * PROJECT:     LiberNT winlogon
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Launching and supervising the logon UI process on the Winlogon
- *              desktop, driven by the recovery levels (PHASE3-PLAN §8.9).
+ *              desktop, driven by the recovery levels.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 

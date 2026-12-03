@@ -6,8 +6,7 @@
  *              the incremental (HvLE) log the hive writer produces.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
- * Plan: hive/shared/libernt/design-cmlib-hive15-write.md and
- * cmlib/HIVE15-DEFAULT-PLAN.md. Newly created hives default to
+ * Newly created hives default to
  * HSYS_MINOR_NEW_DEFAULT (1.5; 1.3 with LIBERNT_LEGACY_HIVE_FORMAT); the tests
  * flip the format through HvSetHiveFormatVersion and back.
  */

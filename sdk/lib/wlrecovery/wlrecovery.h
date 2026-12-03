@@ -1,9 +1,9 @@
 /*
  * PROJECT:     LiberNT winlogon
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Recovery levels for the logon UI process (PHASE3-PLAN §8.9):
- *              which tier to launch next, with bounded budgets. Pure logic
- *              with an injected clock so it can be tested without winlogon.
+ * PURPOSE:     Recovery levels for the logon UI process: which tier to launch next,
+ *              with bounded budgets. Pure logic with an injected clock so it can be
+ *              tested without winlogon.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 

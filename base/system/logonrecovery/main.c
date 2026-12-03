@@ -2,7 +2,7 @@
  * PROJECT:     LiberNT logon recovery
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Minimal supervised recovery component: a resource dialog that talks the
- *              same wlui interface as the LogonUI host (PHASE3-PLAN 8.11 a, commit 9).
+ *              same wlui interface as the LogonUI host.
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 

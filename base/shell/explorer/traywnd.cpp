@@ -868,14 +868,14 @@ static const START_MENU_HOST g_StartMenu2Host =
 static const START_MENU_HOST g_StartMenu3Host =
 {
     StartMenu3_Create, StartMenu3_Popup, StartMenu3_Hide, StartMenu3_IsVisible, StartMenu3_Destroy,
-    NULL, NULL, NULL, NULL
+    NULL, NULL, NULL, NULL, StartMenu3_PinsChanged
 };
 
 static const START_MENU_HOST g_ClassicStartMenuHost =
 {
     ClassicStartMenu_Create, ClassicStartMenu_Popup, ClassicStartMenu_Hide, ClassicStartMenu_IsVisible,
     ClassicStartMenu_Destroy, ClassicStartMenu_SettingsChanged, ClassicStartMenu_RefreshSettings,
-    ClassicStartMenu_TranslateMenuMessage, ClassicStartMenu_IsMenuMessage
+    ClassicStartMenu_TranslateMenuMessage, ClassicStartMenu_IsMenuMessage, NULL
 };
 
 
@@ -894,6 +894,7 @@ class CTrayWindow :
 
     const START_MENU_HOST *m_StartMenuHost;
     DWORD m_dwStartMenuStyle;
+    UINT m_StartPinChangedMsg;      /* shell32 posts it when the Start pinned list changes */
 
     CComPtr<IDeskBand> m_TaskBand;
     CComPtr<IContextMenu> m_ContextMenu;
@@ -951,6 +952,7 @@ public:
         m_pShowDesktopButton(NULL),
         m_StartMenuHost(NULL),
         m_dwStartMenuStyle(0),
+        m_StartPinChangedMsg(RegisterWindowMessageW(START_PIN_CHANGED_MESSAGE)),
         m_Theme(NULL),
         m_Font(NULL),
         m_DesktopWnd(NULL),
@@ -4755,6 +4757,13 @@ HandleTrayContextMenu:
         return 0;
     }
 
+    LRESULT OnStartPinChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        if (m_StartMenuHost && m_StartMenuHost->PinsChanged)
+            m_StartMenuHost->PinsChanged();
+        return 0;
+    }
+
     LRESULT OnTaskbarSettingsChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         TaskbarSettings* newSettings = (TaskbarSettings*)lParam;
@@ -4845,6 +4854,7 @@ HandleTrayContextMenu:
         MESSAGE_HANDLER(WM_SETFOCUS, OnSetFocus)
         MESSAGE_HANDLER(WM_GETMINMAXINFO, OnGetMinMaxInfo)
         MESSAGE_HANDLER(TWM_SETTINGSCHANGED, OnTaskbarSettingsChanged)
+        MESSAGE_HANDLER(m_StartPinChangedMsg, OnStartPinChanged)
         MESSAGE_HANDLER(TWM_OPENSTARTMENU, OnOpenStartMenu)
         MESSAGE_HANDLER(TWM_SHOWVOLUMEFLYOUT, OnShowVolumeFlyout)
         MESSAGE_HANDLER(TWM_SHOWNETWORKFLYOUT, OnShowNetworkFlyout)

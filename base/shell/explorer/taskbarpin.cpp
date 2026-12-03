@@ -304,8 +304,9 @@ TaskbarPin_IsPinnable(PCWSTR pszSource, CStringW *pTarget)
     return TRUE;
 }
 
+/* One list under the User Pinned folder: TaskBar or StartMenu */
 static HRESULT
-GetTaskbarPinFolder(BOOL bCreate, CStringW &Folder)
+GetPinFolder(PCWSTR pszList, BOOL bCreate, CStringW &Folder)
 {
     WCHAR szFolder[MAX_PATH];
     PWSTR pszFolder = NULL;
@@ -325,7 +326,7 @@ GetTaskbarPinFolder(BOOL bCreate, CStringW &Folder)
             hr = HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
         }
     }
-    if (FAILED(hr) || !PathAppendW(szFolder, L"TaskBar"))
+    if (FAILED(hr) || !PathAppendW(szFolder, pszList))
         return FAILED(hr) ? hr : HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
 
     DWORD Attributes = GetFileAttributesW(szFolder);
@@ -343,6 +344,12 @@ GetTaskbarPinFolder(BOOL bCreate, CStringW &Folder)
     }
     Folder = szFolder;
     return S_OK;
+}
+
+static HRESULT
+GetTaskbarPinFolder(BOOL bCreate, CStringW &Folder)
+{
+    return GetPinFolder(L"TaskBar", bCreate, Folder);
 }
 
 typedef struct _TASKBAR_PIN_DIR_ENTRY
@@ -567,14 +574,14 @@ EnumTaskbarPinFolder(PCWSTR pszFolder, TASKBAR_PIN_ENUM_PROC pfnCallback, LPARAM
     return Scan.bSkipped ? S_FALSE : S_OK;
 }
 
-HRESULT
-TaskbarPin_Enum(TASKBAR_PIN_ENUM_PROC pfnCallback, LPARAM lParam)
+static HRESULT
+EnumPinList(PCWSTR pszList, TASKBAR_PIN_ENUM_PROC pfnCallback, LPARAM lParam)
 {
     if (!pfnCallback)
         return E_INVALIDARG;
 
     CStringW Folder;
-    HRESULT hr = GetTaskbarPinFolder(FALSE, Folder);
+    HRESULT hr = GetPinFolder(pszList, FALSE, Folder);
     if (FAILED(hr))
     {
         return (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ||
@@ -589,6 +596,18 @@ TaskbarPin_Enum(TASKBAR_PIN_ENUM_PROC pfnCallback, LPARAM lParam)
         return hr;
 
     return EnumTaskbarPinFolder(Folder, pfnCallback, lParam);
+}
+
+HRESULT
+TaskbarPin_Enum(TASKBAR_PIN_ENUM_PROC pfnCallback, LPARAM lParam)
+{
+    return EnumPinList(L"TaskBar", pfnCallback, lParam);
+}
+
+HRESULT
+StartPin_Enum(TASKBAR_PIN_ENUM_PROC pfnCallback, LPARAM lParam)
+{
+    return EnumPinList(L"StartMenu", pfnCallback, lParam);
 }
 
 struct TASKBAR_PIN_FIND_DATA

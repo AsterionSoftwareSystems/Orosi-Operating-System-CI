@@ -884,6 +884,9 @@ const CStartMenu2Flyout::FLYITEM CStartMenu2Flyout::c_Items[5] =
     { IDS_SM2_LOCK, SM2F_LOCK },
 };
 
+class CStartMenu2Wnd;
+static VOID StartMenu2DestroyInstance(CStartMenu2Wnd *pMenu);
+
 class CStartMenu2Wnd :
     public CWindowImpl<CStartMenu2Wnd, CWindow, CStartMenu2Traits>
 {
@@ -954,6 +957,7 @@ public:
     WCHAR m_szUser[128];
     BOOL m_bTracking;
     BOOL m_bInContextMenu;
+    BOOL m_bDestroyPending;
     CComPtr<IContextMenu2> m_ContextMenu2;
     CComPtr<IContextMenu3> m_ContextMenu3;
 
@@ -966,7 +970,7 @@ public:
         m_iHot(-1), m_iSel(-1), m_iPressed(-1),
         m_AnimPhase(SM2A_NONE), m_AnimT0(0), m_dxSlide(0), m_dySlide(0),
         m_hwndFlyout(NULL), m_LastDismiss(0), m_uPosition(ABE_BOTTOM),
-        m_bTracking(FALSE), m_bInContextMenu(FALSE)
+        m_bTracking(FALSE), m_bInContextMenu(FALSE), m_bDestroyPending(FALSE)
     {
         ZeroMemory(&m_HotIn, sizeof(m_HotIn));
         ZeroMemory(&m_HotOut, sizeof(m_HotOut));
@@ -1009,6 +1013,17 @@ public:
     {
         if (IsWindow())
             DestroyWindow();
+    }
+
+    /* A live style switch can tear the host down from inside a popup menu's
+       modal loop: end the menu and let the caller finish the destruction */
+    BOOL DeferDestroy()
+    {
+        if (!m_bInContextMenu)
+            return FALSE;
+        m_bDestroyPending = TRUE;
+        EndMenu();
+        return TRUE;
     }
 
     BOOL IsMenuVisible()
@@ -2353,6 +2368,12 @@ public:
             m_ContextMenu2.Release();
             PostMessageW(WM_NULL, 0, 0);
 
+            if (m_bDestroyPending)
+            {
+                StartMenu2DestroyInstance(this);
+                return;
+            }
+
             if (idCommand == SM2_CONTEXT_REMOVE_RECENT)
             {
                 RemoveRecentItem(Row.pItem);
@@ -3052,17 +3073,24 @@ BOOL StartMenu2_IsVisible(VOID)
     return g_pStartMenu2 && g_pStartMenu2->IsMenuVisible();
 }
 
-VOID StartMenu2_Destroy(VOID)
+static VOID StartMenu2DestroyInstance(CStartMenu2Wnd *pMenu)
 {
-    if (g_pStartMenu2)
-    {
-        g_pStartMenu2->Term();
-        delete g_pStartMenu2;
-        g_pStartMenu2 = NULL;
-    }
-    if (g_SM2EditBrush)
+    pMenu->Term();
+    delete pMenu;
+
+    /* The edit brush is shared: a host created meanwhile keeps it */
+    if (!g_pStartMenu2 && g_SM2EditBrush)
     {
         DeleteObject(g_SM2EditBrush);
         g_SM2EditBrush = NULL;
     }
+}
+
+VOID StartMenu2_Destroy(VOID)
+{
+    CStartMenu2Wnd *pMenu = g_pStartMenu2;
+
+    g_pStartMenu2 = NULL;
+    if (pMenu && !pMenu->DeferDestroy())
+        StartMenu2DestroyInstance(pMenu);
 }

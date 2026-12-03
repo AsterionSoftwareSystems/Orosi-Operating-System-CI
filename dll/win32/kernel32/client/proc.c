@@ -3594,38 +3594,28 @@ BasepSetProcessVirtualization(
     _In_ USHORT ImageMachine)
 {
     ACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION RunLevel;
-    HANDLE TokenHandle;
-    ULONG Allowed = 0, Enabled, Length;
+    ULONG Enabled;
     BOOL Queried;
     DWORD LastError = GetLastError();
     NTSTATUS Status;
 
-    Status = NtOpenProcessToken(ProcessHandle, TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &TokenHandle);
-    if (!NT_SUCCESS(Status))
-        return;
-
-    Status = NtQueryInformationToken(TokenHandle, TokenVirtualizationAllowed, &Allowed, sizeof(Allowed), &Length);
-    if (NT_SUCCESS(Status) && Allowed)
+    /* Eligibility: image and boot policy here, the Allowed gate in the kernel.
+     * The switch is set through the process handle: the creator may have no access
+     * to the child's token at all - a standard user's token DACL admits only its
+     * own logon - while the creator always holds a full-access process handle. */
+    Enabled = (ImageMachine == IMAGE_FILE_MACHINE_I386 && lpApplicationName != NULL &&
+               BasepIsLuaEnabled());
+    if (Enabled)
     {
-        /* Runs after the command-line scan, so lpApplicationName is the resolved image
-         * even when the CreateProcess caller passed only a command line; the NULL check
-         * is defensive. */
-        /* Measured rule: Allowed && 32-bit && unmanifested && UAC on this boot.
-         * EnableVirtualization is read at logon (LSA grants Allowed), not here:
-         * flipping it mid-logon changes nothing until the next logon (measured on
-         * Windows 11). */
-        Enabled = (ImageMachine == IMAGE_FILE_MACHINE_I386 && lpApplicationName != NULL &&
-                   BasepIsLuaEnabled());
-        if (Enabled)
-        {
-            BasepQueryImageRunLevel(lpApplicationName, &RunLevel, &Queried);
-            if (Queried && RunLevel.RunLevel != ACTCTX_RUN_LEVEL_UNSPECIFIED)
-                Enabled = FALSE;
-        }
-        NtSetInformationToken(TokenHandle, TokenVirtualizationEnabled, &Enabled, sizeof(Enabled));
+        BasepQueryImageRunLevel(lpApplicationName, &RunLevel, &Queried);
+        if (Queried && RunLevel.RunLevel != ACTCTX_RUN_LEVEL_UNSPECIFIED)
+            Enabled = FALSE;
     }
+    Status = NtSetInformationProcess(ProcessHandle, ProcessTokenVirtualizationEnabled,
+                                     &Enabled, sizeof(Enabled));
+    if (!NT_SUCCESS(Status) && Enabled)
+        DPRINT1("Switching UAC virtualization on failed (Status 0x%08lx)\n", Status);
 
-    NtClose(TokenHandle);
     SetLastError(LastError);
 }
 

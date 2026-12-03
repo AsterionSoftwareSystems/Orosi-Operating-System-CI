@@ -97,3 +97,4 @@
 #define STRING_UNLOAD_USAGE           515
 #define STRING_COMPARE_USAGE          516
 #define STRING_FLAGS_USAGE            517
+#define STRING_FLAGS_NOT_SOFTWARE     518

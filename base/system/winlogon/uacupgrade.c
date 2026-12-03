@@ -2,7 +2,7 @@
  * PROJECT:     LiberNT winlogon
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     UAC default on an upgraded system: turned on only when an enabled
- *              administrator other than RID 500 exists (UAC DESIGN L9 upgrade rule).
+ *              administrator other than RID 500 exists (the UAC upgrade rule).
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -185,7 +185,7 @@ WlApplyUacUpgradeRule(VOID)
     if (UacReadDword(UAC_POLICY_KEY, L"EnableLUA", &Current) && Current != 0)
     {
         UacClearUpgradeState();
-        TRACE("WL: L9 upgrade: UAC was already on; it stays on\n");
+        TRACE("WL: UAC upgrade rule: UAC was already on; it stays on\n");
         return;
     }
 
@@ -199,7 +199,7 @@ WlApplyUacUpgradeRule(VOID)
             UacWriteDword(UAC_POLICY_KEY, L"EnableLUA", 0);
             UacWriteDword(UAC_SESSION_KEY, L"EnableLUABoot", 0);
             UacWriteDword(UAC_SETUP_KEY, UAC_ATTEMPTS_VALUE, Attempts);
-            ERR("WL: L9 upgrade: SAM did not answer (boot %lu); UAC stays off for now\n", Attempts);
+            ERR("WL: UAC upgrade rule: SAM did not answer (boot %lu); UAC stays off for now\n", Attempts);
             return;
         }
         Result = UacAdminNone;
@@ -209,13 +209,13 @@ WlApplyUacUpgradeRule(VOID)
     {
         if (!UacWriteDword(UAC_POLICY_KEY, L"EnableLUA", 1))
         {
-            ERR("WL: L9 upgrade: cannot turn UAC on; it stays as installed\n");
+            ERR("WL: UAC upgrade rule: cannot turn UAC on; it stays as installed\n");
             return;
         }
         /* LSA reads EnableLUA per logon, so this boot's first logon is already split. */
         UacWriteDword(UAC_SESSION_KEY, L"EnableLUABoot", 1);
         UacClearUpgradeState();
-        TRACE("WL: L9 upgrade: an administrator other than RID 500 exists; UAC is on\n");
+        TRACE("WL: UAC upgrade rule: an administrator other than RID 500 exists; UAC is on\n");
         return;
     }
 
@@ -224,5 +224,5 @@ WlApplyUacUpgradeRule(VOID)
     UacWriteDword(UAC_SESSION_KEY, L"EnableLUABoot", 0);
     UacClearUpgradeState();
     UacWriteDword(UAC_SETUP_KEY, UAC_DEFERRED_VALUE, 1);
-    ERR("WL: L9 upgrade: no enabled administrator other than RID 500; UAC stays off and Settings asks\n");
+    ERR("WL: UAC upgrade rule: no enabled administrator other than RID 500; UAC stays off and Settings asks\n");
 }

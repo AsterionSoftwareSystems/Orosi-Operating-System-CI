@@ -259,7 +259,7 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer","NoSimpleStartMenu",0x00010003,1
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System",,0x00000012
-HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","EnableLUA",0x00010003,0
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","EnableLUA",0x00010003,1
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","ConsentPromptBehaviorAdmin",0x00010003,5
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","ConsentPromptBehaviorUser",0x00010003,3
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System","PromptOnSecureDesktop",0x00010003,1
@@ -12052,3 +12052,7 @@ COUNTRY_ZM="贊比亞"
 COUNTRY_ZW="津巴布韋"
 
 ; EOF
+
+; Written by an upgrade alone (txtsetup.sif HiveInfs.Upgrade); winlogon applies the UAC upgrade rule once.
+[AddReg.Upgrade]
+HKLM,"SYSTEM\Setup","OrosiUacUpgradePending",0x00010001,1

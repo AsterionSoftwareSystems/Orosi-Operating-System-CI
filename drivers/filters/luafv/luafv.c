@@ -890,30 +890,114 @@ static
 VOID
 LuafvCopyEas(
     _In_ PFLT_INSTANCE Instance,
-    _In_ PFILE_OBJECT SourceObj,
-    _In_ HANDLE Source,
+    _In_ PCUNICODE_STRING SourceName,
     _In_ HANDLE Dest)
 {
-    FILE_EA_INFORMATION EaInfo;
+    OBJECT_ATTRIBUTES ObjAttr;
     IO_STATUS_BLOCK Iosb;
-    PVOID Buffer;
+    FILE_EA_INFORMATION EaInfo;
+    HANDLE Source = NULL;
+    PFILE_OBJECT SourceObj = NULL;
+    PVOID InBuf = NULL, OutBuf = NULL;
     NTSTATUS Status;
-    ULONG Returned;
+    ULONG Returned, Cap, InLen, InOff, OutLen;
+    PFILE_FULL_EA_INFORMATION PrevOut = NULL;
+
+    /* Open the source for FILE_READ_EA in the caller's context: a kernel-mode
+     * ZwQueryEaFile does not re-check the handle, so without this a caller that
+     * lacks read-EA on the real file would get its EAs copied into the store. */
+    InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)SourceName,
+                               OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
+                               NULL, NULL);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, &Source, &SourceObj,
+                             FILE_READ_EA | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
+                             FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                 FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    if (!NT_SUCCESS(Status))
+        return;
 
     Status = FltQueryInformationFile(Instance, SourceObj, &EaInfo, sizeof(EaInfo),
                                      FileEaInformation, &Returned);
-    if (!NT_SUCCESS(Status) || EaInfo.EaSize == 0 || EaInfo.EaSize > 0x10000)
-        return;
+    if (!NT_SUCCESS(Status) || EaInfo.EaSize == 0)
+        goto Cleanup;
 
-    Buffer = ExAllocatePoolWithTag(PagedPool, EaInfo.EaSize, LUAFV_POOL_TAG);
-    if (Buffer == NULL)
-        return;
+    /* EaSize is the on-disk size and can be smaller than the full-EA list, so
+     * allocate with slack and retry once at the cap on overflow. */
+    Cap = EaInfo.EaSize + 0x1000;
+    if (Cap > 0x10000)
+        Cap = 0x10000;
+    InBuf = ExAllocatePoolWithTag(PagedPool, Cap, LUAFV_POOL_TAG);
+    if (InBuf == NULL)
+        goto Cleanup;
+    Status = ZwQueryEaFile(Source, &Iosb, InBuf, Cap, FALSE, NULL, 0, NULL, TRUE);
+    if (Status == STATUS_BUFFER_OVERFLOW && Cap < 0x10000)
+    {
+        ExFreePoolWithTag(InBuf, LUAFV_POOL_TAG);
+        Cap = 0x10000;
+        InBuf = ExAllocatePoolWithTag(PagedPool, Cap, LUAFV_POOL_TAG);
+        if (InBuf == NULL)
+            goto Cleanup;
+        Status = ZwQueryEaFile(Source, &Iosb, InBuf, Cap, FALSE, NULL, 0, NULL, TRUE);
+    }
+    if (!NT_SUCCESS(Status) || Iosb.Information == 0)
+        goto Cleanup;
+    InLen = (ULONG)Iosb.Information;
 
-    Status = ZwQueryEaFile(Source, &Iosb, Buffer, EaInfo.EaSize, FALSE, NULL, 0, NULL, TRUE);
-    if (NT_SUCCESS(Status) && Iosb.Information > 0)
-        (VOID)ZwSetEaFile(Dest, &Iosb, Buffer, (ULONG)Iosb.Information);
+    /* Rebuild the list without any $KERNEL.* entry: a kernel-mode set would write
+     * kernel-trusted EA state onto the user-writable copy. Bounds-check as we go. */
+    OutBuf = ExAllocatePoolWithTag(PagedPool, InLen, LUAFV_POOL_TAG);
+    if (OutBuf == NULL)
+        goto Cleanup;
+    RtlZeroMemory(OutBuf, InLen);
 
-    ExFreePoolWithTag(Buffer, LUAFV_POOL_TAG);
+    InOff = 0;
+    OutLen = 0;
+    for (;;)
+    {
+        PFILE_FULL_EA_INFORMATION Ea;
+        ULONG EntryLen, Next;
+        BOOLEAN IsKernel;
+
+        if (InOff + FIELD_OFFSET(FILE_FULL_EA_INFORMATION, EaName) > InLen)
+            break;
+        Ea = (PFILE_FULL_EA_INFORMATION)((PUCHAR)InBuf + InOff);
+        EntryLen = FIELD_OFFSET(FILE_FULL_EA_INFORMATION, EaName) +
+                   Ea->EaNameLength + 1 + Ea->EaValueLength;
+        if (InOff + EntryLen > InLen)
+            break;
+        Next = Ea->NextEntryOffset;
+
+        IsKernel = (Ea->EaNameLength >= 8 &&
+                    _strnicmp(Ea->EaName, "$KERNEL.", 8) == 0);
+        if (!IsKernel)
+        {
+            PFILE_FULL_EA_INFORMATION Out = (PFILE_FULL_EA_INFORMATION)((PUCHAR)OutBuf + OutLen);
+            RtlCopyMemory(Out, Ea, EntryLen);
+            Out->NextEntryOffset = 0;
+            if (PrevOut != NULL)
+                PrevOut->NextEntryOffset = (ULONG)((PUCHAR)Out - (PUCHAR)PrevOut);
+            PrevOut = Out;
+            OutLen += (EntryLen + 3) & ~3u;
+        }
+
+        if (Next == 0 || Next < EntryLen || InOff + Next > InLen)
+            break;
+        InOff += Next;
+    }
+
+    if (PrevOut != NULL)
+        (VOID)ZwSetEaFile(Dest, &Iosb, OutBuf, OutLen);
+
+Cleanup:
+    if (OutBuf != NULL)
+        ExFreePoolWithTag(OutBuf, LUAFV_POOL_TAG);
+    if (InBuf != NULL)
+        ExFreePoolWithTag(InBuf, LUAFV_POOL_TAG);
+    if (SourceObj != NULL)
+        ObDereferenceObject(SourceObj);
+    if (Source != NULL)
+        FltClose(Source);
 }
 
 /* Copy the real file into a freshly created store copy, reading the source with
@@ -977,7 +1061,7 @@ LuafvCopyToStore(
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
                                FinalDir, NULL);
     Status = FltCreateFileEx(gLuafvFilter, Instance, &Dest, &DestObj,
-                             FILE_WRITE_DATA | DELETE | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                             FILE_WRITE_DATA | FILE_WRITE_EA | DELETE | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
                              FILE_ATTRIBUTE_NORMAL, 0, FILE_CREATE,
                              FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
                                  FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
@@ -1019,14 +1103,17 @@ LuafvCopyToStore(
             Offset.QuadPart += Got;
         }
 
-        /* Carry the original timestamps and attributes onto the copy (best effort;
-         * a failure here does not fail the copy). Never carry the read-only bit:
-         * a read-only store copy would block the very write this copy enables. */
         if (NT_SUCCESS(Status))
         {
             FILE_BASIC_INFORMATION Basic;
             ULONG BasicLen;
 
+            /* Carry the source extended attributes first: setting EAs updates the
+             * change/write time, so it must precede the timestamp carry-over. */
+            LuafvCopyEas(Instance, &NameInfo->Name, Dest);
+
+            /* Carry the original timestamps and attributes (best effort). Never
+             * carry the read-only bit: a read-only copy would block the write. */
             if (NT_SUCCESS(FltQueryInformationFile(Instance, SourceObj, &Basic,
                                                    sizeof(Basic), FileBasicInformation,
                                                    &BasicLen)))
@@ -1037,11 +1124,6 @@ LuafvCopyToStore(
                 (VOID)FltSetInformationFile(Instance, DestObj, &Basic, sizeof(Basic),
                                             FileBasicInformation);
             }
-
-            /* Carry the source extended attributes onto the copy, if any
-             * (best effort; parity with the real file for an app that reads
-             * them back). */
-            LuafvCopyEas(Instance, SourceObj, Source, Dest);
         }
     }
 

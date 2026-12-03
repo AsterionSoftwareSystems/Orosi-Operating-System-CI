@@ -375,7 +375,7 @@ static int RegDelete(const char *Key, const char *Name)
     return 0;
 }
 
-static int RegList(const char *Key)
+static int RegList(const char *Key, DWORD Options)
 {
     const char *Sub;
     HKEY Root = ParseRoot(Key, &Sub), H;
@@ -385,7 +385,7 @@ static int RegList(const char *Key)
 
     if (!Root)
         return Fail("rls", ERROR_INVALID_PARAMETER);
-    Err = RegOpenKeyExA(Root, Sub, 0, KEY_READ, &H);
+    Err = RegOpenKeyExA(Root, Sub, Options, KEY_READ, &H);
     if (Err)
         return Fail("rls", (DWORD)Err);
     for (i = 0;; i++)
@@ -710,7 +710,9 @@ static int Dispatch(int argc, char **argv)
     if (!strcmp(C, "rd") && (argc == 3 || argc == 4))
         return RegDelete(argv[2], argc == 4 ? argv[3] : NULL);
     if (!strcmp(C, "rls") && argc == 3)
-        return RegList(argv[2]);
+        return RegList(argv[2], 0);
+    if (!strcmp(C, "rlsl") && argc == 3)
+        return RegList(argv[2], REG_OPTION_OPEN_LINK);
     if (!strcmp(C, "rnotify") && argc == 4)
         return RegNotify(argv[2], argv[3]);
     if (!strcmp(C, "rlink") && argc == 4)

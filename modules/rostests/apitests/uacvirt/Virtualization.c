@@ -235,7 +235,7 @@ static void MakeOutDir(VUSER *U)
     LocalFree(Sa.lpSecurityDescriptor);
 }
 
-/* The S6a rows impersonate another user's token; without SeImpersonate that is identification level only */
+/* The other-user token rows impersonate another user's token; without SeImpersonate that is identification level only */
 static void GrantImpersonate(PCWSTR Name, BOOL Add)
 {
     BYTE SidBuf[SECURITY_MAX_SID_SIZE];
@@ -379,31 +379,31 @@ static void RunTokenRows(VUSER *U1)
     char Out[1024];
     int Code;
 
-    /* P1/P2: the flags per program and per account */
+    /* token flags: the flags per program and per account */
     Code = RunProbe(U1, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
-    ok(Code == 0, "P1: uacvirt32 tok as a standard user exits %d: %s\n", Code, Out);
+    ok(Code == 0, "token flags: uacvirt32 tok as a standard user exits %d: %s\n", Code, Out);
     ok(Has(Out, "VirtualizationAllowed=1") && Has(Out, "VirtualizationEnabled=1"),
-       "P2: standard user uacvirt32 must be Allowed/Enabled 1/1: %s\n", Out);
+       "token flags: standard user uacvirt32 must be Allowed/Enabled 1/1: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32m.exe", L"tok", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: manifested uacvirt32m must be Enabled 0: %s\n", Out);
+    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "token flags: manifested uacvirt32m must be Enabled 0: %s\n", Out);
     if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
         Code = RunProbe(U1, L"uacvirt64.exe", L"tok", Out, sizeof(Out));
-        ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: 64-bit uacvirt64 must be Enabled 0: %s\n", Out);
+        ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "token flags: 64-bit uacvirt64 must be Enabled 0: %s\n", Out);
     }
     Code = RunProbe(NULL, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "P2: elevated runner uacvirt32 must be Enabled 0: %s\n", Out);
+    ok(Code == 0 && Has(Out, "VirtualizationEnabled=0"), "token flags: elevated runner uacvirt32 must be Enabled 0: %s\n", Out);
 
-    /* S4: switching it off from the process itself, then the flag reads back 0 */
+    /* opt-out: switching it off from the process itself, then the flag reads back 0 */
     Code = RunProbe(U1, L"uacvirt32.exe", L"tokset 0", Out, sizeof(Out));
-    ok(Code == 0, "S4: tokset 0 on an eligible process fails: %s\n", Out);
+    ok(Code == 0, "opt-out: tokset 0 on an eligible process fails: %s\n", Out);
     if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
         Code = RunProbe(U1, L"uacvirt64.exe", L"on tokset 1", Out, sizeof(Out));
-        trace("S4: tokset 1 from a 64-bit process, exit %d: %s\n", Code, Out);
+        trace("opt-out: tokset 1 from a 64-bit process, exit %d: %s\n", Code, Out);
     }
     Code = RunProbe(NULL, L"uacvirt32.exe", L"tokset 1", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "S4: tokset 1 on a token that is not Allowed (elevated runner) must be denied: %s\n", Out);
+    ok(Code != 0 && Has(Out, "win32=5"), "opt-out: tokset 1 on a token that is not Allowed (elevated runner) must be denied: %s\n", Out);
 }
 
 typedef struct
@@ -475,14 +475,14 @@ static void RunFileHardeningRows(VUSER *U1)
     {
         DeleteFileW(L"C:\\Windows\\System32\\j.txt");
         Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtJ\\j.txt\" x", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "MUST-1 (files): a create through a junction planted in the store must be denied: %s\n", Out);
+        ok(Code != 0 && Has(Out, "win32=5"), "store junction: a create through a junction planted in the store must be denied: %s\n", Out);
         ok(!Exists(L"C:\\Windows\\System32\\j.txt") && !Exists(L"C:\\Windows\\SysWOW64\\j.txt"),
-           "MUST-1 (files): a file appeared at the junction target\n");
+           "store junction: a file appeared at the junction target\n");
         DeleteFileW(L"C:\\Windows\\System32\\j.txt");
         RemoveDirectoryW(Link);
     }
     else
-        skip("MUST-1 (files): cannot plant a junction in the store: %lu\n", GetLastError());
+        skip("store junction: cannot plant a junction in the store: %lu\n", GetLastError());
 
     /* the redirect resolves through the real system volume, not through a remapped C: */
     CreateDirectoryW(L"C:\\VirtRemap", NULL);
@@ -511,33 +511,33 @@ static void RunFileRows(VUSER *U1, VUSER *U2)
 
     CreateDirectoryW(PROBE_REAL_DIR, NULL);
 
-    /* F1/F2: write goes to the store, read comes back, the real file never appears */
+    /* redirected file: write goes to the store, read comes back, the real file never appears */
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\a.txt\" one", Out, sizeof(Out));
-    ok(Code == 0, "F1: redirected write fails: %s\n", Out);
+    ok(Code == 0, "redirected file: redirected write fails: %s\n", Out);
     StorePath(U1, L"Program Files\\VirtT\\a.txt", Store, _countof(Store));
-    ok(ReadAll(Store, Buf, sizeof(Buf)) && !strcmp(Buf, "one"), "F1: store file %ls holds '%s', expected 'one'\n", Store, Buf);
-    CheckRealUnchanged(PROBE_REAL_DIR L"\\a.txt", NULL, "F1");
+    ok(ReadAll(Store, Buf, sizeof(Buf)) && !strcmp(Buf, "one"), "redirected file: store file %ls holds '%s', expected 'one'\n", Store, Buf);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\a.txt", NULL, "redirected file");
     Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\a.txt\"", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, ": one"), "F2: read of the redirected file: %s\n", Out);
+    ok(Code == 0 && Has(Out, ": one"), "redirected file: read of the redirected file: %s\n", Out);
 
-    /* F3: copy on write over an existing real file */
+    /* copy on write: copy on write over an existing real file */
     WriteReal(PROBE_REAL_DIR L"\\b.txt", "real");
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\b.txt\" mine", Out, sizeof(Out));
-    ok(Code == 0, "F3: overwrite of a real file fails: %s\n", Out);
+    ok(Code == 0, "copy on write: overwrite of a real file fails: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\b.txt\"", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, ": mine"), "F3: user must read the store copy: %s\n", Out);
-    CheckRealUnchanged(PROBE_REAL_DIR L"\\b.txt", "real", "F3");
+    ok(Code == 0 && Has(Out, ": mine"), "copy on write: user must read the store copy: %s\n", Out);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\b.txt", "real", "copy on write");
 
-    /* F4: merged listing, each name once */
+    /* merged listing: merged listing, each name once */
     Code = RunProbe(U1, L"uacvirt32.exe", L"fls \"C:\\Program Files\\VirtT\"", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "a.txt") && Has(Out, "b.txt"), "F4: merged listing misses an entry: %s\n", Out);
+    ok(Code == 0 && Has(Out, "a.txt") && Has(Out, "b.txt"), "merged listing: merged listing misses an entry: %s\n", Out);
     {
         const char *P = strstr(Out, "b.txt");
 
-        ok(P && !strstr(P + 5, "entry b.txt"), "F4: b.txt listed twice: %s\n", Out);
+        ok(P && !strstr(P + 5, "entry b.txt"), "merged listing: b.txt listed twice: %s\n", Out);
     }
 
-    /* F8: the 14 measured executable extensions are refused; other types, ps1 and jar included, are virtualized */
+    /* extension: the 14 measured executable extensions are refused; other types, ps1 and jar included, are virtualized */
     {
         static const struct { PCWSTR Name; BOOL Virtualized; } Exts[] = {
             { L"x.exe", FALSE }, { L"x.dll", FALSE }, { L"x.sys", FALSE }, { L"x.drv", FALSE }, { L"x.ocx", FALSE },
@@ -554,85 +554,85 @@ static void RunFileRows(VUSER *U1, VUSER *U2)
             StringCchPrintfW(Args, _countof(Args), L"fw \"C:\\Program Files\\VirtT\\%ls\" x", Exts[i].Name);
             Code = RunProbe(U1, L"uacvirt32.exe", Args, Out, sizeof(Out));
             if (Exts[i].Virtualized)
-                ok(Code == 0, "F8: %ls must be virtualized: %s\n", Exts[i].Name, Out);
+                ok(Code == 0, "extension: %ls must be virtualized: %s\n", Exts[i].Name, Out);
             else
-                ok(Code != 0 && Has(Out, "win32=5"), "F8: %ls must be access denied: %s\n", Exts[i].Name, Out);
+                ok(Code != 0 && Has(Out, "win32=5"), "extension: %ls must be access denied: %s\n", Exts[i].Name, Out);
             StringCchPrintfW(Real, _countof(Real), L"%ls\\%ls", PROBE_REAL_DIR, Exts[i].Name);
-            ok(!Exists(Real), "F8: real %ls must not exist\n", Real);
+            ok(!Exists(Real), "extension: real %ls must not exist\n", Real);
             StringCchPrintfW(Args, _countof(Args), L"Program Files\\VirtT\\%ls", Exts[i].Name);
             StorePath(U1, Args, Store, _countof(Store));
-            ok(Exists(Store) == Exts[i].Virtualized, "F8: store %ls must %sexist\n", Store, Exts[i].Virtualized ? "" : "not ");
+            ok(Exists(Store) == Exts[i].Virtualized, "extension: store %ls must %sexist\n", Store, Exts[i].Virtualized ? "" : "not ");
         }
     }
 
-    /* F9: a 32-bit write under System32 is mapped to SysWOW64 first and then virtualized below Windows\SysWOW64 */
+    /* System32: a 32-bit write under System32 is mapped to SysWOW64 first and then virtualized below Windows\SysWOW64 */
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\Windows\\System32\\VirtT.txt wow", Out, sizeof(Out));
-    ok(Code == 0, "F9: write under System32: %s\n", Out);
+    ok(Code == 0, "System32: write under System32: %s\n", Out);
     StorePath(U1, L"Windows\\SysWOW64\\VirtT.txt", Store, _countof(Store));
-    ok(Exists(Store), "F9: store file %ls missing\n", Store);
-    ok(!Exists(L"C:\\Windows\\System32\\VirtT.txt") && !Exists(L"C:\\Windows\\SysWOW64\\VirtT.txt"), "F9: a real file was created\n");
+    ok(Exists(Store), "System32: store file %ls missing\n", Store);
+    ok(!Exists(L"C:\\Windows\\System32\\VirtT.txt") && !Exists(L"C:\\Windows\\SysWOW64\\VirtT.txt"), "System32: a real file was created\n");
 
-    /* F12: the drive root is virtualized; ProgramData\Microsoft\Windows is excluded */
+    /* drive root: the drive root is virtualized; ProgramData\Microsoft\Windows is excluded */
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\VirtT.txt root", Out, sizeof(Out));
-    ok(Code == 0, "F12: write at the drive root: %s\n", Out);
+    ok(Code == 0, "drive root: write at the drive root: %s\n", Out);
     StorePath(U1, L"VirtT.txt", Store, _countof(Store));
-    ok(Exists(Store) && !Exists(L"C:\\VirtT.txt"), "F12: drive root write must land in the store only\n");
+    ok(Exists(Store) && !Exists(L"C:\\VirtT.txt"), "drive root: drive root write must land in the store only\n");
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\ProgramData\\Microsoft\\Windows\\VirtT.txt pd", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "F12: ProgramData\\Microsoft\\Windows must be denied: %s\n", Out);
-    ok(!Exists(L"C:\\ProgramData\\Microsoft\\Windows\\VirtT.txt"), "F12: real file created under ProgramData\\Microsoft\\Windows\n");
+    ok(Code != 0 && Has(Out, "win32=5"), "drive root: ProgramData\\Microsoft\\Windows must be denied: %s\n", Out);
+    ok(!Exists(L"C:\\ProgramData\\Microsoft\\Windows\\VirtT.txt"), "drive root: real file created under ProgramData\\Microsoft\\Windows\n");
 
-    /* F6: delete and rename of a never-shadowed real file are denied, not virtualized */
+    /* delete and rename: delete and rename of a never-shadowed real file are denied, not virtualized */
     WriteReal(PROBE_REAL_DIR L"\\d.txt", "dreal");
     Code = RunProbe(U1, L"uacvirt32.exe", L"fd \"C:\\Program Files\\VirtT\\d.txt\"", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "F6: delete of a real file must be denied: %s\n", Out);
+    ok(Code != 0 && Has(Out, "win32=5"), "delete and rename: delete of a real file must be denied: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fmv \"C:\\Program Files\\VirtT\\d.txt\" \"C:\\Program Files\\VirtT\\d2.txt\"", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "F6: rename of a real file must be denied: %s\n", Out);
-    CheckRealUnchanged(PROBE_REAL_DIR L"\\d.txt", "dreal", "F6");
-    ok(!Exists(PROBE_REAL_DIR L"\\d2.txt"), "F6: the renamed file exists\n");
+    ok(Code != 0 && Has(Out, "win32=5"), "delete and rename: rename of a real file must be denied: %s\n", Out);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\d.txt", "dreal", "delete and rename");
+    ok(!Exists(PROBE_REAL_DIR L"\\d2.txt"), "delete and rename: the renamed file exists\n");
     DeleteFileW(PROBE_REAL_DIR L"\\d.txt");
 
-    /* F7: Windows directory is redirected like Program Files */
+    /* Windows directory: Windows directory is redirected like Program Files */
     CreateDirectoryW(L"C:\\Windows\\VirtT", NULL);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fw C:\\Windows\\VirtT\\w.txt win", Out, sizeof(Out));
-    ok(Code == 0, "F7: write under C:\\Windows is not redirected: %s\n", Out);
-    CheckRealUnchanged(L"C:\\Windows\\VirtT\\w.txt", NULL, "F7");
+    ok(Code == 0, "Windows directory: write under C:\\Windows is not redirected: %s\n", Out);
+    CheckRealUnchanged(L"C:\\Windows\\VirtT\\w.txt", NULL, "Windows directory");
 
-    /* F10: the ineligible programs and the elevated runner see the real result only */
+    /* ineligible program: the ineligible programs and the elevated runner see the real result only */
     Code = RunProbe(U1, L"uacvirt32m.exe", L"fw \"C:\\Program Files\\VirtT\\c.txt\" c", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "F10: manifested program must be denied: %s\n", Out);
+    ok(Code != 0 && Has(Out, "win32=5"), "ineligible program: manifested program must be denied: %s\n", Out);
     if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
         Code = RunProbe(U1, L"uacvirt64.exe", L"fw \"C:\\Program Files\\VirtT\\c.txt\" c", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "F10: 64-bit program must be denied: %s\n", Out);
+        ok(Code != 0 && Has(Out, "win32=5"), "ineligible program: 64-bit program must be denied: %s\n", Out);
     }
     StorePath(U1, L"Program Files\\VirtT\\c.txt", Store, _countof(Store));
-    ok(!Exists(Store), "F10: store file for an ineligible program: %ls\n", Store);
+    ok(!Exists(Store), "ineligible program: store file for an ineligible program: %ls\n", Store);
     Code = RunProbe(NULL, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\e.txt\" elevated", Out, sizeof(Out));
-    ok(Code == 0, "F10: the elevated runner must write for real: %s\n", Out);
-    CheckRealUnchanged(PROBE_REAL_DIR L"\\e.txt", "elevated", "F10");
+    ok(Code == 0, "ineligible program: the elevated runner must write for real: %s\n", Out);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\e.txt", "elevated", "ineligible program");
     DeleteFileW(PROBE_REAL_DIR L"\\e.txt");
 
-    /* F11: another user sees the real location only and cannot open the store directly */
+    /* other user: another user sees the real location only and cannot open the store directly */
     Code = RunProbe(U2, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\a.txt\"", Out, sizeof(Out));
-    ok(Code != 0, "F11: the second user must not read the first user's redirected file: %s\n", Out);
+    ok(Code != 0, "other user: the second user must not read the first user's redirected file: %s\n", Out);
     {
         WCHAR Args[400];
 
         StringCchPrintfW(Args, _countof(Args), L"fr \"%ls\\AppData\\Local\\VirtualStore\\Program Files\\VirtT\\a.txt\"", U1->Dir);
         Code = RunProbe(U2, L"uacvirt32.exe", Args, Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "F11: a direct open of the other user's store must be denied: %s\n", Out);
+        ok(Code != 0 && Has(Out, "win32=5"), "other user: a direct open of the other user's store must be denied: %s\n", Out);
     }
     Code = RunProbe(U2, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\a.txt\" two", Out, sizeof(Out));
-    ok(Code == 0, "F11: the second user gets a store of their own: %s\n", Out);
+    ok(Code == 0, "other user: the second user gets a store of their own: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fr \"C:\\Program Files\\VirtT\\a.txt\"", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, ": one"), "F11: the first user's copy is untouched: %s\n", Out);
+    ok(Code == 0 && Has(Out, ": one"), "other user: the first user's copy is untouched: %s\n", Out);
 
-    /* F5: deleting a store-only file removes it from the store; the layered file keeps the real one */
+    /* store file delete: deleting a store-only file removes it from the store; the layered file keeps the real one */
     Code = RunProbe(U1, L"uacvirt32.exe", L"fd \"C:\\Program Files\\VirtT\\a.txt\"", Out, sizeof(Out));
-    ok(Code == 0, "F5: delete of a store-only file: %s\n", Out);
+    ok(Code == 0, "store file delete: delete of a store-only file: %s\n", Out);
     StorePath(U1, L"Program Files\\VirtT\\a.txt", Store, _countof(Store));
-    ok(!Exists(Store), "F5: the store file is still there\n");
-    CheckRealUnchanged(PROBE_REAL_DIR L"\\b.txt", "real", "F5");
+    ok(!Exists(Store), "store file delete: the store file is still there\n");
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\b.txt", "real", "store file delete");
 }
 
 static void RegCheckRealKey(const char *Row)
@@ -689,40 +689,40 @@ static void RunRegistryRows(VUSER *U1, VUSER *U2)
         return;
     }
 
-    /* R1: denied value write lands in the user's store */
+    /* redirected value: denied value write lands in the user's store */
     Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT v 1", Out, sizeof(Out));
-    ok(Code == 0, "R1: redirected value write fails: %s\n", Out);
-    ok(StoreValue(U1, L"", L"v", &V) && V == 1, "R1: the store value is missing or wrong (%lu)\n", V);
-    RegCheckRealKey("R1");
+    ok(Code == 0, "redirected value: redirected value write fails: %s\n", Out);
+    ok(StoreValue(U1, L"", L"v", &V) && V == 1, "redirected value: the store value is missing or wrong (%lu)\n", V);
+    RegCheckRealKey("redirected value");
 
-    /* R2: layered read, then a write over a real value */
+    /* layered value: layered read, then a write over a real value */
     RegSetValueExW(Key, L"r", 0, REG_DWORD, (LPBYTE)&Five, sizeof(Five));
     Code = RunProbe(U1, L"uacvirt32.exe", L"rr HKLM\\SOFTWARE\\VirtT v", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "data=1"), "R2: store value read: %s\n", Out);
+    ok(Code == 0 && Has(Out, "data=1"), "layered value: store value read: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"rr HKLM\\SOFTWARE\\VirtT r", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "data=5"), "R2: real value read through: %s\n", Out);
+    ok(Code == 0 && Has(Out, "data=5"), "layered value: real value read through: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT r 7", Out, sizeof(Out));
-    ok(Code == 0, "R2: write over a real value: %s\n", Out);
+    ok(Code == 0, "layered value: write over a real value: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"rr HKLM\\SOFTWARE\\VirtT r", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "data=7"), "R2: the user must now read 7: %s\n", Out);
+    ok(Code == 0 && Has(Out, "data=7"), "layered value: the user must now read 7: %s\n", Out);
     V = 0;
     {
         DWORD Len = sizeof(V);
 
         ok(RegQueryValueExW(Key, L"r", NULL, NULL, (LPBYTE)&V, &Len) == ERROR_SUCCESS && V == 5,
-           "R2: the real value r changed to %lu\n", V);
+           "layered value: the real value r changed to %lu\n", V);
     }
 
-    /* R3: merged listing */
+    /* merged values: merged listing */
     Code = RunProbe(U1, L"uacvirt32.exe", L"rls HKLM\\SOFTWARE\\VirtT", Out, sizeof(Out));
-    ok(Code == 0 && Has(Out, "value v") && Has(Out, "value r"), "R3: merged value list misses an entry: %s\n", Out);
+    ok(Code == 0 && Has(Out, "value v") && Has(Out, "value r"), "merged values: merged value list misses an entry: %s\n", Out);
 
-    /* R4: a subkey is created in the store only */
+    /* subkey: a subkey is created in the store only */
     Code = RunProbe(U1, L"uacvirt32.exe", L"rc HKLM\\SOFTWARE\\VirtT\\sub", Out, sizeof(Out));
-    ok(Code == 0, "R4: subkey create: %s\n", Out);
-    ok(RegOpenKeyExW(Key, L"sub", 0, KEY_READ, &Sub) != ERROR_SUCCESS, "R4: the real subkey exists\n");
+    ok(Code == 0, "subkey: subkey create: %s\n", Out);
+    ok(RegOpenKeyExW(Key, L"sub", 0, KEY_READ, &Sub) != ERROR_SUCCESS, "subkey: the real subkey exists\n");
 
-    /* R6: the measured DONT_VIRTUALIZE subtrees refuse and store nothing */
+    /* excluded subtree: the measured DONT_VIRTUALIZE subtrees refuse and store nothing */
     {
         static const WCHAR *Cases[] = {
             L"rw HKLM\\SOFTWARE\\Classes\\VirtT v 1",
@@ -735,30 +735,30 @@ static void RunRegistryRows(VUSER *U1, VUSER *U2)
         for (i = 0; i < _countof(Cases); i++)
         {
             Code = RunProbe(U1, L"uacvirt32.exe", Cases[i], Out, sizeof(Out));
-            ok(Code != 0 && Has(Out, "win32=5"), "R6: %ls must be denied: %s\n", Cases[i], Out);
+            ok(Code != 0 && Has(Out, "win32=5"), "excluded subtree: %ls must be denied: %s\n", Cases[i], Out);
         }
     }
 
-    /* R13: below Microsoft (outside the excluded subtrees) the write is virtualized, and the store key is the
+    /* Microsoft subtree: below Microsoft (outside the excluded subtrees) the write is virtualized, and the store key is the
      * WOW6432Node one */
     {
         HKEY Ms = NULL;
         DWORD Ignored;
 
         Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\Microsoft\\VirtTms v 1", Out, sizeof(Out));
-        ok(Code == 0, "R13: write below SOFTWARE\\Microsoft must be virtualized: %s\n", Out);
+        ok(Code == 0, "Microsoft subtree: write below SOFTWARE\\Microsoft must be virtualized: %s\n", Out);
         ok(RegOpenKeyExW(U1->Profile, L"Software\\Classes\\VirtualStore\\MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\VirtTms", 0,
-                         KEY_READ, &Ms) == ERROR_SUCCESS, "R13: the store key below WOW6432Node is missing\n");
+                         KEY_READ, &Ms) == ERROR_SUCCESS, "Microsoft subtree: the store key below WOW6432Node is missing\n");
         if (Ms)
             RegCloseKey(Ms);
         Ms = NULL;
         Ignored = RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VirtTms", 0, KEY_READ | KEY_WOW64_32KEY, &Ms);
-        ok(Ignored != ERROR_SUCCESS, "R13: the real key SOFTWARE\\Microsoft\\VirtTms exists\n");
+        ok(Ignored != ERROR_SUCCESS, "Microsoft subtree: the real key SOFTWARE\\Microsoft\\VirtTms exists\n");
         if (Ignored == ERROR_SUCCESS)
             RegCloseKey(Ms);
     }
 
-    /* R5: delete of a never-shadowed real key is denied, not virtualized */
+    /* key delete: delete of a never-shadowed real key is denied, not virtualized */
     {
         HKEY RealSub = NULL;
 
@@ -767,31 +767,31 @@ static void RunRegistryRows(VUSER *U1, VUSER *U2)
             RegCloseKey(RealSub);
             RealSub = NULL;
             Code = RunProbe(U1, L"uacvirt32.exe", L"rd HKLM\\SOFTWARE\\VirtT\\realsub", Out, sizeof(Out));
-            ok(Code != 0 && Has(Out, "win32=5"), "R5: delete of a real key must be denied: %s\n", Out);
-            ok(RegOpenKeyExW(Key, L"realsub", 0, KEY_READ, &RealSub) == ERROR_SUCCESS, "R5: the real key is gone\n");
+            ok(Code != 0 && Has(Out, "win32=5"), "key delete: delete of a real key must be denied: %s\n", Out);
+            ok(RegOpenKeyExW(Key, L"realsub", 0, KEY_READ, &RealSub) == ERROR_SUCCESS, "key delete: the real key is gone\n");
             if (RealSub)
                 RegCloseKey(RealSub);
             RegDeleteKeyW(Key, L"realsub");
         }
     }
 
-    /* R9: HKCU is real, HKLM\SYSTEM is out of scope */
+    /* HKCU and SYSTEM: HKCU is real, HKLM\SYSTEM is out of scope */
     Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKCU\\Software\\VirtT v 1", Out, sizeof(Out));
-    ok(Code == 0, "R9: HKCU write: %s\n", Out);
+    ok(Code == 0, "HKCU and SYSTEM: HKCU write: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SYSTEM\\VirtT v 1", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "R9: HKLM\\SYSTEM must be denied: %s\n", Out);
+    ok(Code != 0 && Has(Out, "win32=5"), "HKCU and SYSTEM: HKLM\\SYSTEM must be denied: %s\n", Out);
 
-    /* R8: ineligible programs and the elevated runner */
+    /* ineligible program: ineligible programs and the elevated runner */
     Code = RunProbe(U1, L"uacvirt32m.exe", L"rw HKLM\\SOFTWARE\\VirtT w 1", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "R8: manifested program must be denied: %s\n", Out);
-    ok(!StoreValue(U1, L"", L"w", &V), "R8: a store value exists for an ineligible program\n");
+    ok(Code != 0 && Has(Out, "win32=5"), "ineligible program: manifested program must be denied: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"w", &V), "ineligible program: a store value exists for an ineligible program\n");
     Code = RunProbe(NULL, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT e 1", Out, sizeof(Out));
-    ok(Code == 0, "R8: the elevated runner must write for real: %s\n", Out);
-    ok(!StoreValue(U1, L"", L"e", &V), "R8: elevated write also reached the store\n");
+    ok(Code == 0, "ineligible program: the elevated runner must write for real: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"e", &V), "ineligible program: elevated write also reached the store\n");
 
-    /* R10: another user sees the real value only */
+    /* other user: another user sees the real value only */
     Code = RunProbe(U2, L"uacvirt32.exe", L"rr HKLM\\SOFTWARE\\VirtT v", Out, sizeof(Out));
-    ok(Code != 0, "R10: the second user must not read the first user's virtualized value: %s\n", Out);
+    ok(Code != 0, "other user: the second user must not read the first user's virtualized value: %s\n", Out);
 
     RegCloseKey(Key);
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT\\sub", KEY_WOW64_32KEY, 0);
@@ -835,7 +835,7 @@ static void RunHardeningRows(VUSER *U1)
     }
     RegCloseKey(Real);
 
-    /* MUST-1: a registry link planted in the user's own store must never carry a write to the target.
+    /* store link: a registry link planted in the user's own store must never carry a write to the target.
      * (a) the user may write the target, (b) the user may not */
     for (Variant = 0; Variant < 2; Variant++)
     {
@@ -846,7 +846,7 @@ static void RunHardeningRows(VUSER *U1)
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &Sa.lpSecurityDescriptor, NULL) ||
             RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtTarget", 0, NULL, 0, KEY_ALL_ACCESS, &Sa, &Target, NULL) != ERROR_SUCCESS)
         {
-            skip("MUST-1: cannot create the link target\n");
+            skip("store link: cannot create the link target\n");
             break;
         }
         RegCloseKey(Target);
@@ -858,65 +858,67 @@ static void RunHardeningRows(VUSER *U1)
         if (Code == 0)
         {
             Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT v 1", Out, sizeof(Out));
-            ok(Code != 0 && Has(Out, "win32=5"), "MUST-1%c: the write through a planted store link must be denied: %s\n", 'a' + Variant, Out);
-            ok(!RealHasValue(L"SOFTWARE\\VirtTarget", L"v", 0), "MUST-1%c: the link target received the value\n", 'a' + Variant);
-            ok(!RealHasValue(L"SOFTWARE\\VirtT", L"v", KEY_WOW64_32KEY), "MUST-1%c: the real key received the value\n", 'a' + Variant);
-            StringCchPrintfW(Args, _countof(Args), L"rls %hs", StoreLinkKey);
+            ok(Code != 0 && Has(Out, "win32=5"), "store link (%c): the write through a planted store link must be denied: %s\n", 'a' + Variant, Out);
+            ok(!RealHasValue(L"SOFTWARE\\VirtTarget", L"v", 0), "store link (%c): the link target received the value\n", 'a' + Variant);
+            ok(!RealHasValue(L"SOFTWARE\\VirtT", L"v", KEY_WOW64_32KEY), "store link (%c): the real key received the value\n", 'a' + Variant);
+            StringCchPrintfW(Args, _countof(Args), L"rlsl %hs", StoreLinkKey);
             RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
-            ok(!Has(Out, "value v"), "MUST-1%c: a value was stored on the link node: %s\n", 'a' + Variant, Out);
-            StringCchPrintfW(Args, _countof(Args), L"rls %hs", StoreLinkKeyWow);
+            ok(Has(Out, "value SymbolicLinkValue type=6") && Has(Out, "rls ok 1 values 0 keys"),
+               "store link (%c): the link node must hold only its link value: %s\n", 'a' + Variant, Out);
+            StringCchPrintfW(Args, _countof(Args), L"rlsl %hs", StoreLinkKeyWow);
             RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
-            ok(!Has(Out, "value v"), "MUST-1%c: a value was stored on the Wow6432Node link node: %s\n", 'a' + Variant, Out);
-            ok(!StoreValue(U1, L"", L"v", &V), "MUST-1%c: a value reached the store twin of the key\n", 'a' + Variant);
+            ok(Has(Out, "value SymbolicLinkValue type=6") && Has(Out, "rls ok 1 values 0 keys"),
+               "store link (%c): the Wow6432Node link node must hold only its link value: %s\n", 'a' + Variant, Out);
+            ok(!StoreValue(U1, L"", L"v", &V), "store link (%c): a value reached the store twin of the key\n", 'a' + Variant);
             StringCchPrintfW(Args, _countof(Args), L"rdl %hs", StoreLinkKey);
             RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
             StringCchPrintfW(Args, _countof(Args), L"rdl %hs", StoreLinkKeyWow);
             RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
         }
         else
-            skip("MUST-1%c: the user cannot plant the link in the own store: %s\n", 'a' + Variant, Out);
+            skip("store link (%c): the user cannot plant the link in the own store: %s\n", 'a' + Variant, Out);
         RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtTarget");
     }
 
-    /* MUST-2: a virtual handle carried into a process that is not virtualized */
+    /* inherited handle: a virtual handle carried into a process that is not virtualized */
     Code = RunProbe(U1, L"uacvirt32.exe", L"rdup HKLM\\SOFTWARE\\VirtT uacvirt64.exe w 1", Out, sizeof(Out));
-    ok(Has(Out, "rset FAIL win32=5"), "MUST-2: the child must be denied on the inherited handle: %s\n", Out);
-    ok(!StoreValue(U1, L"", L"w", &V), "MUST-2: a value reached the store through the inherited handle\n");
-    ok(!RealHasValue(L"SOFTWARE\\VirtT", L"w", KEY_WOW64_32KEY), "MUST-2: the real key received the value\n");
+    ok(Has(Out, "rset FAIL win32=5"), "inherited handle: the child must be denied on the inherited handle: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"w", &V), "inherited handle: a value reached the store through the inherited handle\n");
+    ok(!RealHasValue(L"SOFTWARE\\VirtT", L"w", KEY_WOW64_32KEY), "inherited handle: the real key received the value\n");
 
-    /* MUST-4: control flags cannot be set through a virtual handle; and DONT_VIRTUALIZE set by an administrator is honoured */
+    /* control flags: control flags cannot be set through a virtual handle; and DONT_VIRTUALIZE set by an administrator is honoured */
     Code = RunProbe(NULL, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT", Before, sizeof(Before));
     Code = RunProbe(U1, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT 2", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "c0000022"), "MUST-4: setting flags through a virtual handle must be denied: %s\n", Out);
+    ok(Code != 0 && Has(Out, "c0000022"), "control flags: setting flags through a virtual handle must be denied: %s\n", Out);
     Code = RunProbe(NULL, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT", After, sizeof(After));
-    ok(!strcmp(Before, After), "MUST-4: the key flags changed: before '%s' after '%s'\n", Before, After);
+    ok(!strcmp(Before, After), "control flags: the key flags changed: before '%s' after '%s'\n", Before, After);
     Code = RunProbe(NULL, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT 2", Out, sizeof(Out));
-    ok(Code == 0, "MUST-4: the administrator cannot set DONT_VIRTUALIZE: %s\n", Out);
+    ok(Code == 0, "control flags: the administrator cannot set DONT_VIRTUALIZE: %s\n", Out);
     Code = RunProbe(U1, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT x 1", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "MUST-4: a DONT_VIRTUALIZE key must refuse the write: %s\n", Out);
-    ok(!StoreValue(U1, L"", L"x", &V), "MUST-4: a DONT_VIRTUALIZE key still got a store value\n");
+    ok(Code != 0 && Has(Out, "win32=5"), "control flags: a DONT_VIRTUALIZE key must refuse the write: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"x", &V), "control flags: a DONT_VIRTUALIZE key still got a store value\n");
     RunProbe(NULL, L"uacvirt32.exe", L"rflags HKLM\\SOFTWARE\\VirtT 0", Out, sizeof(Out));
 
-    /* R0: an elevated process is never virtualized, even unmanifested and 32-bit */
+    /* elevated runner: an elevated process is never virtualized, even unmanifested and 32-bit */
     Code = RunProbe(NULL, L"uacvirt32.exe", L"rw HKLM\\SOFTWARE\\VirtT r0 1", Out, sizeof(Out));
-    ok(Code == 0 && RealHasValue(L"SOFTWARE\\VirtT", L"r0", KEY_WOW64_32KEY), "R0: the elevated write must change the real key: %s\n", Out);
+    ok(Code == 0 && RealHasValue(L"SOFTWARE\\VirtT", L"r0", KEY_WOW64_32KEY), "elevated runner: the elevated write must change the real key: %s\n", Out);
     ok(RegOpenKeyExW(HKEY_CURRENT_USER, PROBE_STORE_KEY_WOW, 0, KEY_READ, &Store) != ERROR_SUCCESS &&
        RegOpenKeyExW(HKEY_CURRENT_USER, PROBE_STORE_KEY, 0, KEY_READ, &Store) != ERROR_SUCCESS,
-       "R0: the elevated runner got a registry store key\n");
+       "elevated runner: the elevated runner got a registry store key\n");
     CreateDirectoryW(PROBE_REAL_DIR, NULL);
     Code = RunProbe(NULL, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\r0.txt\" r0", Out, sizeof(Out));
-    ok(Code == 0 && Exists(PROBE_REAL_DIR L"\\r0.txt"), "R0: the elevated write must create the real file: %s\n", Out);
+    ok(Code == 0 && Exists(PROBE_REAL_DIR L"\\r0.txt"), "elevated runner: the elevated write must create the real file: %s\n", Out);
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", LocalAppData, _countof(LocalAppData)))
     {
         StringCchPrintfW(Path, _countof(Path), L"%ls\\VirtualStore\\Program Files\\VirtT\\r0.txt", LocalAppData);
-        ok(!Exists(Path), "R0: the elevated runner got a file store copy %ls\n", Path);
+        ok(!Exists(Path), "elevated runner: the elevated runner got a file store copy %ls\n", Path);
     }
     DeleteFileW(PROBE_REAL_DIR L"\\r0.txt");
     RemoveDirectoryW(PROBE_REAL_DIR);
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);
 }
 
-/* S1: EnableVirtualization is read only when the logon token is created (measured on the reference).
+/* logon policy: EnableVirtualization is read only when the logon token is created (measured on the reference).
  *  - the same logon after the policy is set to 0: Allowed 1 Enabled 1 and the write still virtualizes
  *  - a new logon while it is 0: Allowed 0 Enabled 0, the write is refused
  *  - set back to 1, a new logon: Allowed 1 Enabled 1 and the write virtualizes again
@@ -935,7 +937,7 @@ static void RunPolicyRows(VUSER *U1)
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, Policy, 0, KEY_READ | KEY_WRITE | KEY_WOW64_64KEY, &H) != ERROR_SUCCESS)
     {
-        skip("S1: cannot open the policy key\n");
+        skip("logon policy: cannot open the policy key\n");
         return;
     }
     Had = RegQueryValueExW(H, L"EnableVirtualization", NULL, NULL, (LPBYTE)&Old, &Len) == ERROR_SUCCESS;
@@ -945,18 +947,18 @@ static void RunPolicyRows(VUSER *U1)
 
     /* same logon: no live gate */
     RunProbe(U1, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
-    trace("S1: runner path for the same-logon rows: %s (a skip is not a pass)\n", g_LastViaSeclogon ? "seclogon" : "logon token");
+    trace("logon policy: runner path for the same-logon rows: %s (a skip is not a pass)\n", g_LastViaSeclogon ? "seclogon" : "logon token");
     if (g_LastViaSeclogon)
-        skip("S1: probes start through seclogon (a new logon each time); the same-logon rows need the logon token path\n");
+        skip("logon policy: probes start through seclogon (a new logon each time); the same-logon rows need the logon token path\n");
     else
     {
         ok(Has(Out, "VirtualizationAllowed=1") && Has(Out, "VirtualizationEnabled=1"),
-           "S1: the existing logon must keep Allowed/Enabled 1 after the policy flip: %s\n", Out);
+           "logon policy: the existing logon must keep Allowed/Enabled 1 after the policy flip: %s\n", Out);
         StorePath(U1, L"Program Files\\VirtT\\p0.txt", Store, _countof(Store));
         DeleteFileW(Store);
         Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p0.txt\" same", Out, sizeof(Out));
         ok(Code == 0 && Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p0.txt"),
-           "S1: the write of the existing logon must still be virtualized after the policy flip: %s\n", Out);
+           "logon policy: the write of the existing logon must still be virtualized after the policy flip: %s\n", Out);
         DeleteFileW(Store);
     }
 
@@ -967,17 +969,17 @@ static void RunPolicyRows(VUSER *U1)
     {
         RunProbe(&Fresh, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
         ok(Has(Out, "VirtualizationAllowed=0") && Has(Out, "VirtualizationEnabled=0"),
-           "S1: a token from a new logon must read Allowed/Enabled 0 while the policy is 0: %s\n", Out);
+           "logon policy: a token from a new logon must read Allowed/Enabled 0 while the policy is 0: %s\n", Out);
         StorePath(U1, L"Program Files\\VirtT\\p1.txt", Store, _countof(Store));
         DeleteFileW(Store);
         DeleteFileW(PROBE_REAL_DIR L"\\p1.txt");
         Code = RunProbe(&Fresh, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p1.txt\" off", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "S1: the write of a new logon must be refused while the policy is 0: %s\n", Out);
-        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p1.txt"), "S1: a file appeared for a new logon while the policy is 0\n");
+        ok(Code != 0 && Has(Out, "win32=5"), "logon policy: the write of a new logon must be refused while the policy is 0: %s\n", Out);
+        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p1.txt"), "logon policy: a file appeared for a new logon while the policy is 0\n");
         CloseHandle(Fresh.Token);
     }
     else
-        skip("S1: cannot create a new logon\n");
+        skip("logon policy: cannot create a new logon\n");
 
     /* back to 1: the next new logon is virtualized again */
     RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&One, sizeof(One));
@@ -987,17 +989,17 @@ static void RunPolicyRows(VUSER *U1)
     {
         RunProbe(&Fresh, L"uacvirt32.exe", L"tok", Out, sizeof(Out));
         ok(Has(Out, "VirtualizationAllowed=1") && Has(Out, "VirtualizationEnabled=1"),
-           "S1: a new logon after setting 1 must read Allowed/Enabled 1: %s\n", Out);
+           "logon policy: a new logon after setting 1 must read Allowed/Enabled 1: %s\n", Out);
         StorePath(U1, L"Program Files\\VirtT\\p2.txt", Store, _countof(Store));
         DeleteFileW(Store);
         Code = RunProbe(&Fresh, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\p2.txt\" on", Out, sizeof(Out));
         ok(Code == 0 && Exists(Store) && !Exists(PROBE_REAL_DIR L"\\p2.txt"),
-           "S1: a new logon after setting 1 must be virtualized again: %s\n", Out);
+           "logon policy: a new logon after setting 1 must be virtualized again: %s\n", Out);
         DeleteFileW(Store);
         CloseHandle(Fresh.Token);
     }
     else
-        skip("S1: cannot create a new logon\n");
+        skip("logon policy: cannot create a new logon\n");
 
     if (Had)
         RegSetValueExW(H, L"EnableVirtualization", 0, REG_DWORD, (const BYTE *)&Old, sizeof(Old));
@@ -1010,7 +1012,7 @@ static void RunPolicyRows(VUSER *U1)
     RemoveDirectoryW(PROBE_REAL_DIR);
 }
 
-/* S4/S6: the per-process opt-out takes effect at once, and virtualization follows the effective token of the
+/* opt-out and impersonation: the per-process opt-out takes effect at once, and virtualization follows the effective token of the
  * thread: a thread impersonating another logon is not redirected (measured) */
 static void RunOptOutRows(VUSER *U1, VUSER *U2)
 {
@@ -1029,32 +1031,32 @@ static void RunOptOutRows(VUSER *U1, VUSER *U2)
     }
 
     Code = RunProbe(U1, L"uacvirt32.exe", L"off fw \"C:\\Program Files\\VirtT\\o.txt\" x", Out, sizeof(Out));
-    ok(Has(Out, "tokset ok") && Code != 0 && Has(Out, "win32=5"), "S4: after clearing its own flag the write must be refused: %s\n", Out);
+    ok(Has(Out, "tokset ok") && Code != 0 && Has(Out, "win32=5"), "opt-out: after clearing its own flag the write must be refused: %s\n", Out);
     StorePath(U1, L"Program Files\\VirtT\\o.txt", Store, _countof(Store));
-    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\o.txt"), "S4: a file appeared after the opt-out\n");
+    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\o.txt"), "opt-out: a file appeared after the opt-out\n");
     /* the opt-out above used the process pseudo-handle (GetCurrentProcessToken); now through an opened handle */
     Code = RunProbe(U1, L"uacvirt32.exe", L"offopen fw \"C:\\Program Files\\VirtT\\o2.txt\" x", Out, sizeof(Out));
-    ok(Has(Out, "tokset ok") && Code != 0 && Has(Out, "win32=5"), "S4: opt-out through an opened handle: %s\n", Out);
+    ok(Has(Out, "tokset ok") && Code != 0 && Has(Out, "win32=5"), "opt-out: opt-out through an opened handle: %s\n", Out);
     StorePath(U1, L"Program Files\\VirtT\\o2.txt", Store, _countof(Store));
-    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\o2.txt"), "S4: a file appeared after the opt-out through an opened handle\n");
+    ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\o2.txt"), "opt-out: a file appeared after the opt-out through an opened handle\n");
     Code = RunProbe(U1, L"uacvirt32.exe", L"off rw HKLM\\SOFTWARE\\VirtT o 1", Out, sizeof(Out));
-    ok(Code != 0 && Has(Out, "win32=5"), "S4: the registry write must be refused after the opt-out: %s\n", Out);
-    ok(!StoreValue(U1, L"", L"o", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"o", KEY_WOW64_32KEY), "S4: a value appeared after the opt-out\n");
+    ok(Code != 0 && Has(Out, "win32=5"), "opt-out: the registry write must be refused after the opt-out: %s\n", Out);
+    ok(!StoreValue(U1, L"", L"o", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"o", KEY_WOW64_32KEY), "opt-out: a value appeared after the opt-out\n");
 
     /* a 64-bit process is never redirected, even after it sets the flag */
     if (ProbeExists(g_ProbeDir, L"uacvirt64.exe"))
     {
         Code = RunProbe(U1, L"uacvirt64.exe", L"on fw \"C:\\Program Files\\VirtT\\n64.txt\" x", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "S4: a 64-bit process must still be refused after tokset 1: %s\n", Out);
+        ok(Code != 0 && Has(Out, "win32=5"), "opt-out: a 64-bit process must still be refused after tokset 1: %s\n", Out);
         StorePath(U1, L"Program Files\\VirtT\\n64.txt", Store, _countof(Store));
-        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\n64.txt"), "S4: a file appeared for a 64-bit process after tokset 1\n");
+        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\n64.txt"), "opt-out: a file appeared for a 64-bit process after tokset 1\n");
         Code = RunProbe(U1, L"uacvirt64.exe", L"on rw HKLM\\SOFTWARE\\VirtT n64 1", Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "S4: a 64-bit registry write must still be refused after tokset 1: %s\n", Out);
+        ok(Code != 0 && Has(Out, "win32=5"), "opt-out: a 64-bit registry write must still be refused after tokset 1: %s\n", Out);
         ok(!StoreValue(U1, L"", L"n64", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_32KEY) &&
-           !RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_64KEY), "S4: a value appeared for a 64-bit process after tokset 1\n");
+           !RealHasValue(L"SOFTWARE\\VirtT", L"n64", KEY_WOW64_64KEY), "opt-out: a value appeared for a 64-bit process after tokset 1\n");
     }
 
-    /* S6a (measured): a thread impersonating the logon token of another user reads Enabled 0, so its writes are
+    /* other-user token (measured): a thread impersonating the logon token of another user reads Enabled 0, so its writes are
      * refused and nothing lands in either user's store */
     {
         WCHAR Args[400];
@@ -1065,33 +1067,33 @@ static void RunOptOutRows(VUSER *U1, VUSER *U2)
         {
             /* LogonUser from a WoW64 process is a separate open item; the 64-bit probe still shows the
              * effective flags of the other user's logon token (weaker: that process is never virtualized itself) */
-            skip("S6a: the 32-bit probe cannot log the other user on (needs LogonUser from a WoW64 process): %s\n", Out);
+            skip("other-user token: the 32-bit probe cannot log the other user on (needs LogonUser from a WoW64 process): %s\n", Out);
             StringCchPrintfW(Args, _countof(Args), L"impuser %ls %ls fw \"C:\\Program Files\\VirtT\\i.txt\" x", U2->Name, g_Password);
             RunProbe(U1, L"uacvirt64.exe", Args, Out, sizeof(Out));
-            ok(Has(Out, "VirtualizationEnabled=0"), "S6a (64-bit probe): the effective token of the other user must read Enabled 0: %s\n", Out);
-            ok(Has(Out, "win32=5"), "S6a (64-bit probe): the write must be refused: %s\n", Out);
+            ok(Has(Out, "VirtualizationEnabled=0"), "other-user token (64-bit probe): the effective token of the other user must read Enabled 0: %s\n", Out);
+            ok(Has(Out, "win32=5"), "other-user token (64-bit probe): the write must be refused: %s\n", Out);
         }
         else
         {
-        ok(Has(Out, "VirtualizationEnabled=0"), "S6a: the effective token of the other user must read Enabled 0: %s\n", Out);
-        ok(Code != 0 && Has(Out, "win32=5"), "S6a: a write from a thread impersonating another logon must be refused: %s\n", Out);
+        ok(Has(Out, "VirtualizationEnabled=0"), "other-user token: the effective token of the other user must read Enabled 0: %s\n", Out);
+        ok(Code != 0 && Has(Out, "win32=5"), "other-user token: a write from a thread impersonating another logon must be refused: %s\n", Out);
         StorePath(U1, L"Program Files\\VirtT\\i.txt", Store, _countof(Store));
-        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\i.txt"), "S6a: a file appeared in the first user's store or the real location\n");
+        ok(!Exists(Store) && !Exists(PROBE_REAL_DIR L"\\i.txt"), "other-user token: a file appeared in the first user's store or the real location\n");
         StorePath(U2, L"Program Files\\VirtT\\i.txt", Store, _countof(Store));
-        ok(!Exists(Store), "S6a: a file appeared in the second user's store\n");
+        ok(!Exists(Store), "other-user token: a file appeared in the second user's store\n");
         StringCchPrintfW(Args, _countof(Args), L"impuser %ls %ls rw HKLM\\SOFTWARE\\VirtT i 1", U2->Name, g_Password);
         Code = RunProbe(U1, L"uacvirt32.exe", Args, Out, sizeof(Out));
-        ok(Code != 0 && Has(Out, "win32=5"), "S6a: a registry write from a thread impersonating another logon must be refused: %s\n", Out);
+        ok(Code != 0 && Has(Out, "win32=5"), "other-user token: a registry write from a thread impersonating another logon must be refused: %s\n", Out);
         ok(!StoreValue(U1, L"", L"i", &V) && !StoreValue(U2, L"", L"i", &V) && !RealHasValue(L"SOFTWARE\\VirtT", L"i", KEY_WOW64_32KEY),
-           "S6a: a value appeared for the thread impersonating another logon\n");
+           "other-user token: a value appeared for the thread impersonating another logon\n");
         }
     }
 
-    /* S6b (not measured on the reference): a copy of the own token keeps its flags; the effective flags and where
+    /* own-token copy (not measured on the reference): a copy of the own token keeps its flags; the effective flags and where
      * the write landed are recorded, nothing is asserted */
     Code = RunProbe(U1, L"uacvirt32.exe", L"imp fw \"C:\\Program Files\\VirtT\\i2.txt\" x", Out, sizeof(Out));
     StorePath(U1, L"Program Files\\VirtT\\i2.txt", Store, _countof(Store));
-    trace("S6b: own-token copy, exit %d, store file %s, real file %s: %s\n", Code, Exists(Store) ? "yes" : "no",
+    trace("own-token copy: own-token copy, exit %d, store file %s, real file %s: %s\n", Code, Exists(Store) ? "yes" : "no",
           Exists(PROBE_REAL_DIR L"\\i2.txt") ? "yes" : "no", Out);
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\VirtT", KEY_WOW64_32KEY, 0);

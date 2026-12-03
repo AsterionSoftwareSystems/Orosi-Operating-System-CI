@@ -882,6 +882,37 @@ LuafvExistingWriteDenied(
     return Checked && (AccessStatus == STATUS_ACCESS_DENIED);
 }
 
+/* Carry the source file's extended attributes onto the copy (best effort). */
+static
+VOID
+LuafvCopyEas(
+    _In_ PFLT_INSTANCE Instance,
+    _In_ PFILE_OBJECT SourceObj,
+    _In_ HANDLE Source,
+    _In_ HANDLE Dest)
+{
+    FILE_EA_INFORMATION EaInfo;
+    IO_STATUS_BLOCK Iosb;
+    PVOID Buffer;
+    NTSTATUS Status;
+    ULONG Returned;
+
+    Status = FltQueryInformationFile(Instance, SourceObj, &EaInfo, sizeof(EaInfo),
+                                     FileEaInformation, &Returned);
+    if (!NT_SUCCESS(Status) || EaInfo.EaSize == 0 || EaInfo.EaSize > 0x10000)
+        return;
+
+    Buffer = ExAllocatePoolWithTag(PagedPool, EaInfo.EaSize, LUAFV_POOL_TAG);
+    if (Buffer == NULL)
+        return;
+
+    Status = ZwQueryEaFile(Source, &Iosb, Buffer, EaInfo.EaSize, FALSE, NULL, 0, NULL, TRUE);
+    if (NT_SUCCESS(Status) && Iosb.Information > 0)
+        (VOID)ZwSetEaFile(Dest, &Iosb, Buffer, (ULONG)Iosb.Information);
+
+    ExFreePoolWithTag(Buffer, LUAFV_POOL_TAG);
+}
+
 /* Copy the real file into a freshly created store copy, reading the source with
  * the caller's rights only and building the store tree with the same no-reparse
  * walk. A partial copy is removed so a later open never reads truncated data. */
@@ -1000,9 +1031,14 @@ LuafvCopyToStore(
                 Basic.FileAttributes &= ~FILE_ATTRIBUTE_READONLY;
                 if (Basic.FileAttributes == 0)
                     Basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
-                FltSetInformationFile(Instance, DestObj, &Basic, sizeof(Basic),
-                                      FileBasicInformation);
+                (VOID)FltSetInformationFile(Instance, DestObj, &Basic, sizeof(Basic),
+                                            FileBasicInformation);
             }
+
+            /* Carry the source extended attributes onto the copy, if any
+             * (best effort; parity with the real file for an app that reads
+             * them back). */
+            LuafvCopyEas(Instance, SourceObj, Source, Dest);
         }
     }
 
@@ -1016,9 +1052,20 @@ Done:
         if (!NT_SUCCESS(Status))
         {
             FILE_DISPOSITION_INFORMATION Disp;
+            NTSTATUS DelStatus;
             Disp.DeleteFile = TRUE;
-            FltSetInformationFile(Instance, DestObj, &Disp, sizeof(Disp),
-                                  FileDispositionInformation);
+            DelStatus = FltSetInformationFile(Instance, DestObj, &Disp, sizeof(Disp),
+                                              FileDispositionInformation);
+            if (!NT_SUCCESS(DelStatus))
+            {
+                /* Could not mark the partial copy for delete; truncate it so a
+                 * later read-merge never serves half-copied data. */
+                FILE_END_OF_FILE_INFORMATION Eof;
+                DPRINT1("LUAFV: partial store copy delete failed (0x%08lx)\n", DelStatus);
+                Eof.EndOfFile.QuadPart = 0;
+                (VOID)FltSetInformationFile(Instance, DestObj, &Eof, sizeof(Eof),
+                                            FileEndOfFileInformation);
+            }
         }
         ObDereferenceObject(DestObj);
     }
@@ -1530,6 +1577,8 @@ LuafvPostDirectoryControl(
         }
         if (!LuafvDirEntryFileName(InfoClass, Scratch, &Name))
             break;  /* unsupported class: leave the real result */
+        if (LuafvIsExecutableExtension(&Name))
+            continue;  /* never surface a planted store executable in a listing */
         if (LuafvRealHasEntry(FltObjects->Instance, &Ctx->RealDir, &Name))
             continue;  /* already in the real listing: skip */
 

@@ -1750,13 +1750,30 @@ RAiLaunchAdminProcess(
 
     if (StandardUser || (Policy != AppInfoPromptNone && !AutoApproved))
     {
-        BOOL Busy;
-
-        Prompt = BeginPrompt(&LogonId, &Busy);
-        if (Prompt == NULL)
         {
-            dwError = Busy ? ERROR_BUSY : ERROR_NOT_ENOUGH_MEMORY;
-            goto done;
+            BOOL Busy;
+            ULONGLONG Now, Deadline = GetTickCount64() + CONSENT_TIMEOUT_MS + 30000;
+
+            for (;;)
+            {
+                Prompt = BeginPrompt(&LogonId, &Busy);
+                if (Prompt != NULL)
+                    break;
+                if (!Busy)
+                {
+                    dwError = ERROR_NOT_ENOUGH_MEMORY;
+                    goto done;
+                }
+                Now = GetTickCount64();
+                if (Now >= Deadline)
+                {
+                    dwError = ERROR_BUSY;
+                    goto done;
+                }
+                dwError = WaitPromptEnd(&LogonId, (DWORD)(Deadline - Now));
+                if (dwError != ERROR_SUCCESS)
+                    goto done;
+            }
         }
 
         /* The policy is the broker's to read; both prompts go to the secure desktop when it says
@@ -2295,7 +2312,7 @@ RAiActivateElevatedClass(
 
         {
             BOOL Busy;
-            ULONGLONG Deadline = GetTickCount64() + CONSENT_TIMEOUT_MS + 30000;
+            ULONGLONG Now, Deadline = GetTickCount64() + CONSENT_TIMEOUT_MS + 30000;
 
             for (;;)
             {
@@ -2307,12 +2324,13 @@ RAiActivateElevatedClass(
                     hr = HRESULT_FROM_WIN32(ERROR_NOT_ENOUGH_MEMORY);
                     goto done;
                 }
-                if (GetTickCount64() >= Deadline)
+                Now = GetTickCount64();
+                if (Now >= Deadline)
                 {
                     hr = HRESULT_FROM_WIN32(ERROR_BUSY);
                     goto done;
                 }
-                dwError = WaitPromptEnd(&LogonId, (DWORD)(Deadline - GetTickCount64()));
+                dwError = WaitPromptEnd(&LogonId, (DWORD)(Deadline - Now));
                 if (dwError != ERROR_SUCCESS)
                 {
                     hr = HRESULT_FROM_WIN32(dwError);

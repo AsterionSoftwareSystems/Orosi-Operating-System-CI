@@ -215,6 +215,11 @@ CmpDeleteKeyObject(PVOID DeletedObject)
                                    NULL,
                                    &Status);
         CmpCleanupKeyBodyContexts(KeyBody);
+        if (KeyBody->VirtualOwner)
+        {
+            ExFreePoolWithTag(KeyBody->VirtualOwner, TAG_CM);
+            KeyBody->VirtualOwner = NULL;
+        }
     }
 
     /* Acquire hive lock */
@@ -1305,6 +1310,9 @@ CmpCreateRegistryRoot(VOID)
     RootKey->NotifyBlock = NULL;
     RootKey->ProcessID = PsGetCurrentProcessId();
     RootKey->KcbLocked = FALSE;
+    RootKey->VirtualFlags = 0;
+    RootKey->VirtualAccess = 0;
+    RootKey->VirtualOwner = NULL;
 
     /* Link with KCB */
     EnlistKeyBodyWithKCB(RootKey, 0);
@@ -1365,6 +1373,9 @@ CmpCreateRegistryRoot(VOID)
     RootObject->NotifyBlock = NULL;
     RootObject->ProcessID = PsGetCurrentProcessId();
     RootObject->KcbLocked = FALSE;
+    RootObject->VirtualFlags = 0;
+    RootObject->VirtualAccess = 0;
+    RootObject->VirtualOwner = NULL;
     EnlistKeyBodyWithKCB(RootObject, 0);
     CmpRegistryRootObject = RootObject;
 

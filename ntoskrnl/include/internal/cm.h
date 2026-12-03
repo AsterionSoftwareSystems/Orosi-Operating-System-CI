@@ -265,6 +265,7 @@ typedef struct _CM_KEY_BODY
        and the write access the real key denied is redirected there (never granted here) */
     UCHAR VirtualFlags;
     ACCESS_MASK VirtualAccess;
+    PSID VirtualOwner;
 } CM_KEY_BODY, *PCM_KEY_BODY;
 
 #define CM_KEY_BODY_VIRTUAL                       0x01
@@ -1799,6 +1800,19 @@ CmpReferenceKeyForWrite(
     _In_ BOOLEAN Create,
     _In_ KPROCESSOR_MODE PreviousMode,
     _Out_ PCM_KEY_BODY *KeyBody
+);
+
+BOOLEAN
+NTAPI
+CmpIsInVirtualStore(
+    _In_ PCM_KEY_CONTROL_BLOCK Kcb
+);
+
+PSID
+NTAPI
+CmpCaptureVirtualOwner(
+    _In_ PSECURITY_SUBJECT_CONTEXT SubjectContext,
+    _In_ KPROCESSOR_MODE PreviousMode
 );
 
 BOOLEAN

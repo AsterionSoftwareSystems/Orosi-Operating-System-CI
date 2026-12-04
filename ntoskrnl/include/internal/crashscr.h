@@ -94,8 +94,8 @@ typedef struct _KI_CRASH_REPORT
     ULONG BugCheckCode;
     ULONG_PTR Parameters[4];
     PCSTR SymbolicName;
-    PCSTR HardErrorCaption;
-    PCSTR HardErrorMessage;
+    CHAR HardErrorCaption[128];
+    CHAR HardErrorMessage[256];
 
     KI_CRASH_MODULE_CONFIDENCE ModuleConfidence;
     CHAR ModuleName[64];

@@ -1405,8 +1405,10 @@ KiBuildCrashReport(
         KiCrashSymbolicName[Index] = ANSI_NULL;
     }
     Report->SymbolicName = KiCrashSymbolicName;
-    Report->HardErrorCaption = HardErrorCaption;
-    Report->HardErrorMessage = HardErrorMessage;
+    if (HardErrorCaption)
+        RtlStringCbCopyA(Report->HardErrorCaption, sizeof(Report->HardErrorCaption), HardErrorCaption);
+    if (HardErrorMessage)
+        RtlStringCbCopyA(Report->HardErrorMessage, sizeof(Report->HardErrorMessage), HardErrorMessage);
 
     if (KiBugCheckDriver)
     {

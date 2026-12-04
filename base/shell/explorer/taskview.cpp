@@ -74,6 +74,15 @@ public:
 
     int Sc(int v) const { return ShellScaleForDpi(v); }
 
+    /* OnFinalMessage frees this object inside the destroy, so the ATL member,
+       which stores to m_hWnd afterwards, is never used to take the window down */
+    VOID Dismiss()
+    {
+        HWND hwnd = m_hWnd;
+        if (hwnd && ::IsWindow(hwnd))
+            ::DestroyWindow(hwnd);
+    }
+
     static HICON GetItemIcon(HWND hWnd, BOOL *pbOwned)
     {
         HICON hIcon = NULL;
@@ -241,7 +250,7 @@ public:
         if (!ItemCount())
         {
             TRACE("TaskView: no task windows, not opening\n");
-            DestroyWindow();
+            Dismiss();
             return;
         }
 
@@ -285,7 +294,7 @@ public:
         Refresh();
         if (!ItemCount())
         {
-            DestroyWindow();
+            Dismiss();
             return;
         }
 
@@ -320,7 +329,7 @@ public:
             m_bActivating = TRUE;
             ::SwitchToThisWindow(hWnd, TRUE);
         }
-        DestroyWindow();
+        Dismiss();
     }
 
     VOID Cancel()
@@ -332,7 +341,7 @@ public:
             m_bActivating = TRUE;
             ::SetForegroundWindow(hwndFore);
         }
-        DestroyWindow();
+        Dismiss();
     }
 
     VOID PruneDeadItems()
@@ -352,7 +361,7 @@ public:
 
         if (!ItemCount())
         {
-            DestroyWindow();
+            Dismiss();
             return;
         }
 
@@ -585,12 +594,6 @@ VOID TaskView_Destroy(VOID)
     CTrayTaskViewWnd *pView = g_pTaskView;
 
     g_pTaskView = NULL;
-    if (!pView)
-        return;
-
-    /* The view deletes itself from OnFinalMessage inside this destroy, so
-       the ATL member, which clears m_hWnd afterwards, must not be used */
-    HWND hwnd = pView->m_hWnd;
-    if (hwnd && ::IsWindow(hwnd))
-        ::DestroyWindow(hwnd);
+    if (pView)
+        pView->Dismiss();
 }

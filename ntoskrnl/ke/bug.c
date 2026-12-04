@@ -1341,6 +1341,7 @@ KiDisplayBugCheckTransport(VOID)
 #endif
 
 KI_CRASH_REPORT KiCrashReport;
+KI_CRASH_PROFILE KiCrashProfile;
 static CHAR KiCrashSymbolicName[64];
 
 static
@@ -1445,6 +1446,13 @@ KiBuildCrashReport(
     Report->Architecture = IMAGE_FILE_MACHINE_NATIVE;
     /* TODO: IncidentHash from code, module and backtrace (S6) */
     Report->Dump.State = KiCrashDumpPreparing;
+
+    KiCrashProfile.Mode = (KI_CRASH_MODE)KiCrashScreenMode;
+    KiCrashProfile.Style = (KiCrashScreenStyle == CRASH_SCREEN_STYLE_SERVER) ? KiCrashStyleServer :
+                           (KiCrashScreenStyle == CRASH_SCREEN_STYLE_OBSIDIAN) ? KiCrashStyleObsidian :
+                           KiCrashStyleOrosiBlue;
+    KiCrashProfile.Language = (KI_CRASH_LANGUAGE)KiCrashScreenLang;
+    KiCrashProfile.Flags = 0;
 }
 
 VOID

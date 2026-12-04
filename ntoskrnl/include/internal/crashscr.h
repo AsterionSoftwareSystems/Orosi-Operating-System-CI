@@ -126,6 +126,7 @@ typedef struct _KI_CRASH_REPORT
 typedef const KI_CRASH_REPORT *PCKI_CRASH_REPORT;
 
 extern KI_CRASH_REPORT KiCrashReport;
+extern KI_CRASH_PROFILE KiCrashProfile;
 
 typedef enum _KI_CRASH_SURFACE_KIND
 {

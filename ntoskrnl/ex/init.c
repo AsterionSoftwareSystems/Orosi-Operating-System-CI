@@ -2092,6 +2092,8 @@ Phase1InitializationDiscard(IN PVOID Context)
     /* Start gated SMP diagnostics now that Ps can create system threads. */
     SmpDbgStartWatchdog();
 
+    KeResolveCrashScreenConfig();
+
     /* Make sure nobody touches the loader block again */
     if (LoaderBlock == KeLoaderBlock) KeLoaderBlock = NULL;
     MmFreeLoaderBlock(LoaderBlock);

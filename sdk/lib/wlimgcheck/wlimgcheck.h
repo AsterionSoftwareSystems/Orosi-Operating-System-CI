@@ -29,6 +29,30 @@ typedef enum _WLIMG_STATUS
 #define WLIMG_REQUIRE_SYSTEM32  0x00000001  /* path must be <SystemDirectory>\<name> */
 #define WLIMG_CHECK_DIRECTORY   0x00000002  /* also verify the containing directory DACL */
 
+/* Longest SID text this records; a SID cannot print longer than this. */
+#define WLIMG_TRUSTEE_MAX 192
+
+/*
+ * Which branch of the writable test rejected the object. A WlImgFileWritable or
+ * WlImgDirectoryWritable status alone says only "something can change this"; the
+ * reason says what, so a rejection can be read without reproducing it.
+ */
+typedef enum _WLIMG_WRITABLE_REASON
+{
+    WlImgWritableNone = 0,     /* nothing was rejected on this ground */
+    WlImgWritableNoSecurity,   /* the object has no owner or no DACL */
+    WlImgWritableOwner,        /* the owner is outside SYSTEM/Administrators/TrustedInstaller */
+    WlImgWritableAce,          /* an allow entry grants write-class access to another trustee */
+    WlImgWritableAceType       /* an entry could not be read, or is of a type not evaluated */
+} WLIMG_WRITABLE_REASON;
+
+typedef struct _WLIMG_REJECT
+{
+    WLIMG_WRITABLE_REASON Reason;
+    /* The owner, or the trustee of the offending entry, as text; empty when neither applies. */
+    WCHAR Trustee[WLIMG_TRUSTEE_MAX];
+} WLIMG_REJECT, *PWLIMG_REJECT;
+
 /*
  * Opens ImagePath with FILE_SHARE_READ only (no write or delete sharing),
  * verifies it through that handle and returns the handle on success.
@@ -45,6 +69,25 @@ WlImgOpenVerified(
     _In_ PCWSTR ImagePath,
     _In_ DWORD Flags,
     _Out_ PHANDLE ImageHandle);
+
+/*
+ * As WlImgOpenVerified, and on a writable-file or writable-directory rejection
+ * also reports which branch rejected it. Reject may be NULL; it is filled on
+ * every call, with WlImgWritableNone when no writable test rejected anything.
+ */
+WLIMG_STATUS
+NTAPI
+WlImgOpenVerifiedEx(
+    _In_ PCWSTR ImagePath,
+    _In_ DWORD Flags,
+    _Out_ PHANDLE ImageHandle,
+    _Out_opt_ PWLIMG_REJECT Reject);
+
+/* Short, stable text for a reason, for logs and event entries. */
+PCWSTR
+NTAPI
+WlImgWritableReasonName(
+    _In_ WLIMG_WRITABLE_REASON Reason);
 
 /* Short, stable text for logs and event entries. */
 PCWSTR

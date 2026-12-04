@@ -151,12 +151,13 @@ WlHostLaunchOnce(
     PWLHOST_LAUNCH Launch;
     WCHAR Path[MAX_PATH];
     WCHAR CommandLine[MAX_PATH + 128];
-    WCHAR Text[MAX_PATH + 64];
+    WCHAR Text[MAX_PATH + WLIMG_TRUSTEE_MAX + 128];
     RPC_WSTR IdString = NULL;
     BYTE SystemSid[SECURITY_MAX_SID_SIZE];
     DWORD SidSize = sizeof(SystemSid);
     HANDLE Image = INVALID_HANDLE_VALUE;
     WLIMG_STATUS ImgStatus;
+    WLIMG_REJECT ImgReject;
     STARTUPINFOW Si;
     PROCESS_INFORMATION Pi;
     GUID Registered;
@@ -179,11 +180,24 @@ WlHostLaunchOnce(
         goto Fail;
 
     /* §8.9 structural verification; the handle stays open until CreateProcess has returned (P5). */
-    ImgStatus = WlImgOpenVerified(Path, WLIMG_REQUIRE_SYSTEM32 | WLIMG_CHECK_DIRECTORY, &Image);
+    ImgStatus = WlImgOpenVerifiedEx(Path, WLIMG_REQUIRE_SYSTEM32 | WLIMG_CHECK_DIRECTORY, &Image, &ImgReject);
     if (ImgStatus != WlImgOk)
     {
-        StringCchPrintfW(Text, ARRAYSIZE(Text), L"logon UI image %s rejected: %s (%lu)",
-                         Path, WlImgStatusName(ImgStatus), GetLastError());
+        WCHAR Detail[WLIMG_TRUSTEE_MAX + 64];
+
+        /* A writable file or directory says only that something can change it. Naming
+         * the branch, and the trustee when there is one, is what lets the next failure
+         * be read from the log instead of reproduced. */
+        Detail[0] = L'\0';
+        if (ImgReject.Reason != WlImgWritableNone)
+        {
+            StringCchPrintfW(Detail, ARRAYSIZE(Detail), L" [%s%s%s]",
+                             WlImgWritableReasonName(ImgReject.Reason),
+                             (ImgReject.Trustee[0] != L'\0') ? L" " : L"",
+                             ImgReject.Trustee);
+        }
+        StringCchPrintfW(Text, ARRAYSIZE(Text), L"logon UI image %s rejected: %s (%lu)%s",
+                         Path, WlImgStatusName(ImgStatus), GetLastError(), Detail);
         WlHostLog(EVENTLOG_ERROR_TYPE, Text);
         *Failure = WlRecEndImageInvalid;
         goto Fail;

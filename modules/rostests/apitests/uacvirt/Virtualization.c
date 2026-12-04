@@ -1020,6 +1020,10 @@ static void RunFileRows(VUSER *U1, VUSER *U2)
 
     /* store-only parent: a directory virtualized into the store has no real parent, yet a new file inside it must still redirect to the store (the rows above always pre-create the real parent, so this path was uncovered) */
     RemoveDirectoryW(L"C:\\Program Files\\VirtSO");
+    StorePath(U1, L"Program Files\\VirtSO\\inside.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    StorePath(U1, L"Program Files\\VirtSO", Store, _countof(Store));
+    RemoveDirectoryW(Store);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fmd \"C:\\Program Files\\VirtSO\"", Out, sizeof(Out));
     ok(Code == 0, "store-only parent: the directory create must be virtualized: %s\n", Out);
     StorePath(U1, L"Program Files\\VirtSO", Store, _countof(Store));

@@ -503,9 +503,6 @@ WinMain(
     /* Before the first logon: the UAC default an upgrade leaves behind */
     WlApplyUacUpgradeRule();
 
-    /* Retire a stale preinstall setup-account marker on an ordinary boot. */
-    WlRetireStaleSetupAccount();
-
     PublishThemeTrustFact();
 
     /* Init Notifications */

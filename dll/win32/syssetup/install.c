@@ -1302,8 +1302,8 @@ IsPreinstallSetup(VOID)
     return Error == ERROR_SUCCESS && dwType == REG_DWORD && Rid == DOMAIN_USER_RID_ADMIN;
 }
 
-/* TRUE on an in-place upgrade. Marked by OrosiUacUpgradePending in SYSTEM\\Setup
- * (the value the winlogon UAC upgrade rule consumes); a fresh install never sets
+/* TRUE on an in-place upgrade. Marked by OrosiUpgradeSetupSession in SYSTEM\\Setup
+ * (set through the upgrade-only [AddReg.Upgrade] hive section); a fresh install never sets
  * it. On an upgrade the setup session must not touch RID 500 at all. */
 static
 BOOL
@@ -1315,7 +1315,7 @@ IsUpgradeSession(VOID)
 
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
         return FALSE;
-    Error = RegQueryValueExW(hKey, L"OrosiUacUpgradePending", NULL, &dwType, (PBYTE)&Pending, &cbData);
+    Error = RegQueryValueExW(hKey, L"OrosiUpgradeSetupSession", NULL, &dwType, (PBYTE)&Pending, &cbData);
     RegCloseKey(hKey);
     return Error == ERROR_SUCCESS && dwType == REG_DWORD && Pending != 0;
 }

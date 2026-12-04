@@ -866,6 +866,7 @@ RetireUpgradeSetupAccount(VOID)
     {
         if (RestoreDone)
             RegDeleteValueW(hKey, L"SetupAccountPrevDisabled");
+        RegDeleteValueW(hKey, L"OrosiUpgradeSetupSession");
         RegDeleteValueW(hKey, L"SetupAccountRid");
         RegCloseKey(hKey);
         DPRINT1("RetireUpgradeSetupAccount: SetupAccountRid dropped; PrevDisabled kept=%d\n", !RestoreDone);

@@ -226,31 +226,3 @@ WlApplyUacUpgradeRule(VOID)
     UacWriteDword(UAC_SETUP_KEY, UAC_DEFERRED_VALUE, 1);
     ERR("WL: UAC upgrade rule: no enabled administrator other than RID 500; UAC stays off and Settings asks\n");
 }
-
-/*
- * The preinstall setup account is reached by SetupAccountRid in SYSTEM\Setup and
- * drives a credential-free setup autologon. That is only valid during the RAM
- * setup session, which is marked by Control\MiniNT. On an ordinary boot (MiniNT
- * absent) the marker must not survive to sign an account in, so retire it here --
- * this also covers an upgrade whose first-boot finish never ran.
- */
-VOID
-WlRetireStaleSetupAccount(VOID)
-{
-    HKEY Key;
-    DWORD Rid = 0, Size = sizeof(Rid);
-
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\MiniNT",
-                      0, KEY_QUERY_VALUE, &Key) == ERROR_SUCCESS)
-    {
-        RegCloseKey(Key);
-        return;
-    }
-
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, UAC_SETUP_KEY, L"SetupAccountRid",
-                     RRF_RT_REG_DWORD, NULL, &Rid, &Size) == ERROR_SUCCESS && Rid != 0)
-    {
-        RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, UAC_SETUP_KEY, L"SetupAccountRid");
-        ERR("WL: stale setup-account marker retired on a non-setup boot\n");
-    }
-}

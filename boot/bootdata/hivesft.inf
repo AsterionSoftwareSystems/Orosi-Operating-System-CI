@@ -12056,3 +12056,4 @@ COUNTRY_ZW="津巴布韋"
 ; Written by an upgrade alone (txtsetup.sif HiveInfs.Upgrade); winlogon applies the UAC upgrade rule once.
 [AddReg.Upgrade]
 HKLM,"SYSTEM\Setup","OrosiUacUpgradePending",0x00010001,1
+HKLM,"SYSTEM\Setup","OrosiUpgradeSetupSession",0x00010001,1

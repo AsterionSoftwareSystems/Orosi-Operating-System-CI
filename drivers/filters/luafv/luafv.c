@@ -1080,13 +1080,12 @@ LuafvCopyToStore(
      * truncate it, so the store copy can start empty and skip the read-copy. */
     BOOLEAN CopyContents = (Disposition == FILE_OPEN || Disposition == FILE_OPEN_IF);
 
-    if (CopyContents)
-    {
-        Status = LuafvOpenCowSource(Instance, &NameInfo->Name, FILE_READ_DATA,
-                                    &Source, &SourceObj);
-        if (!NT_SUCCESS(Status))
-            return Status;
-    }
+    /* Opened for every disposition: a truncating write needs no data, but a source
+     * another process holds without sharing must still refuse the copy. */
+    Status = LuafvOpenCowSource(Instance, &NameInfo->Name, FILE_READ_DATA,
+                                &Source, &SourceObj);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     Status = LuafvCreateStoreTree(Instance, Volume, StorePath, &FinalDir);
     if (!NT_SUCCESS(Status))

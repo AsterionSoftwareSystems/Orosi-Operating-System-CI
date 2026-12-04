@@ -116,6 +116,8 @@ KiFreezeWaitExpired(KI_FREEZE_WAIT *Wait)
     return (Wait->Now - Wait->Start) / Wait->Frequency >= 10;
 }
 
+static volatile LONG KiFreezeFailureReported;
+
 static VOID
 KiReportFreezeFailure(BOOLEAN StopKnown)
 {
@@ -126,14 +128,13 @@ KiReportFreezeFailure(BOOLEAN StopKnown)
     if (Port == NULL)
         return;
 
+    if (InterlockedCompareExchange(&KiFreezeFailureReported, TRUE, FALSE) != FALSE)
+        return;
+
     if (StopKnown)
-        RtlStringCbPrintfA(Line, sizeof(Line), "
-*** STOP: 0x%08lX: processor freeze failed
-", (ULONG)KiBugCheckData[0]);
+        RtlStringCbPrintfA(Line, sizeof(Line), "\r\n*** STOP: 0x%08lX: processor freeze failed\r\n", (ULONG)KiBugCheckData[0]);
     else
-        RtlStringCbCopyA(Line, sizeof(Line), "
-*** Processor freeze failed
-");
+        RtlStringCbCopyA(Line, sizeof(Line), "\r\n*** Processor freeze failed\r\n");
 
     for (Index = 0; Line[Index] != ANSI_NULL; Index++)
     {

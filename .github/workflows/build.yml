@@ -588,9 +588,9 @@ jobs:
         if [ -d "$OUT/_wow64_i386/modules/rostests/apitests" ]; then
           find "$OUT/_wow64_i386/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/wow64/ \;
         fi
-        find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'elevadm.exe' \) -exec cp -v {} apitests-out/amd64/ \;
+        find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/tests" ]; then
-          find "$OUT/_wow64_i386/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'elevadm.exe' \) -exec cp -v {} apitests-out/wow64/ \;
+          find "$OUT/_wow64_i386/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/wow64/ \;
         fi
         # credprov_apitest needs its harness, test modules and the hooked credprovs build beside it;
         # credprov_absent.dll must stay missing for the Framework missing-dependency case.
@@ -1332,8 +1332,14 @@ jobs:
                 ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/wow64/ }
         }
         Get-ChildItem -Recurse "$out/modules/rostests/tests" -File |
-            Where-Object { $_.Name -in 'lowil.exe', 'elevadm.exe' } |
+            Where-Object { $_.Name -in 'lowil.exe', 'elevadm.exe', 'uacvirt.exe', 'uacvirt_m.exe', 'uacvirt_a.exe' } |
             ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/amd64/ }
+        # The 32-bit uacvirt helpers are the ones virtualization applies to.
+        if (Test-Path "$out/_wow64_i386/modules/rostests/tests") {
+            Get-ChildItem -Recurse "$out/_wow64_i386/modules/rostests/tests" -File |
+                Where-Object { $_.Name -in 'lowil.exe', 'elevadm.exe', 'uacvirt.exe', 'uacvirt_m.exe', 'uacvirt_a.exe' } |
+                ForEach-Object { Copy-Item -Verbose $_.FullName apitests-out/wow64/ }
+        }
         # credprov_apitest needs its harness, test modules and the hooked credprovs build beside it;
         # credprov_absent.dll must stay missing for the Framework missing-dependency case.
         if (Test-Path "$out/modules/rostests/apitests/credprov") {

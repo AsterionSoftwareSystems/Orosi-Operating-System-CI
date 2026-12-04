@@ -582,7 +582,15 @@ VOID TaskView_ToggleCycle(IN ITrayWindow *Tray, IN BOOL bForward)
 
 VOID TaskView_Destroy(VOID)
 {
-    if (g_pTaskView && g_pTaskView->IsWindow())
-        g_pTaskView->DestroyWindow();
+    CTrayTaskViewWnd *pView = g_pTaskView;
+
     g_pTaskView = NULL;
+    if (!pView)
+        return;
+
+    /* The view deletes itself from OnFinalMessage inside this destroy, so
+       the ATL member, which clears m_hWnd afterwards, must not be used */
+    HWND hwnd = pView->m_hWnd;
+    if (hwnd && ::IsWindow(hwnd))
+        ::DestroyWindow(hwnd);
 }

@@ -266,10 +266,10 @@ CtUnload(
 
     UNREFERENCED_PARAMETER(DriverObject);
 
-    if (CtCallbackRegistered)
-        KeDeregisterBugCheckCallback(&CtCallbackRecord);
-    if (CtReasonRegistered)
-        KeDeregisterBugCheckReasonCallback(&CtReasonRecord);
+    if (CtCallbackRegistered && KeDeregisterBugCheckCallback(&CtCallbackRecord))
+        CtCallbackRegistered = FALSE;
+    if (CtReasonRegistered && KeDeregisterBugCheckReasonCallback(&CtReasonRecord))
+        CtReasonRegistered = FALSE;
     IoDeleteSymbolicLink(&Link);
     IoDeleteDevice(CtDeviceObject);
 }

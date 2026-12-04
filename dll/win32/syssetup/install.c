@@ -1302,6 +1302,77 @@ IsPreinstallSetup(VOID)
     return Error == ERROR_SUCCESS && dwType == REG_DWORD && Rid == DOMAIN_USER_RID_ADMIN;
 }
 
+/* TRUE on an in-place upgrade. Marked by OrosiUpgradeSetupSession in SYSTEM\\Setup
+ * (set through the upgrade-only [AddReg.Upgrade] hive section); a fresh install never sets
+ * it. On an upgrade the setup session must not touch RID 500 at all. */
+static
+BOOL
+IsUpgradeSession(VOID)
+{
+    HKEY hKey;
+    DWORD Pending = 0, cbData = sizeof(Pending), dwType;
+    LONG Error;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return FALSE;
+    Error = RegQueryValueExW(hKey, L"OrosiUpgradeSetupSession", NULL, &dwType, (PBYTE)&Pending, &cbData);
+    RegCloseKey(hKey);
+    return Error == ERROR_SUCCESS && dwType == REG_DWORD && Pending != 0;
+}
+
+/* TRUE only when the account-domain RID 500 positively carries a non-blank
+ * password. An in-place upgrade keeps the accounts and passwords the user
+ * already had, so a password set there must never be overwritten. */
+static
+BOOL
+SetupAccountHasPassword(VOID)
+{
+    LSA_OBJECT_ATTRIBUTES ObjectAttributes;
+    LSA_HANDLE PolicyHandle = NULL;
+    PPOLICY_ACCOUNT_DOMAIN_INFO AccountDomain = NULL;
+    SAM_HANDLE ServerHandle = NULL;
+    SAM_HANDLE DomainHandle = NULL;
+    SAM_HANDLE UserHandle = NULL;
+    PUSER_LOGON_UI_INFORMATION Info = NULL;
+    NTSTATUS Status;
+    BOOL HasPassword = TRUE;  /* fail closed: an unknown answer must not blank a credential */
+
+    memset(&ObjectAttributes, 0, sizeof(ObjectAttributes));
+    if (!NT_SUCCESS(LsaOpenPolicy(NULL, &ObjectAttributes,
+                                  POLICY_VIEW_LOCAL_INFORMATION, &PolicyHandle)))
+        return TRUE;
+
+    Status = LsaQueryInformationPolicy(PolicyHandle,
+                                       PolicyAccountDomainInformation,
+                                       (PVOID *)&AccountDomain);
+    LsaClose(PolicyHandle);
+    if (!NT_SUCCESS(Status) || AccountDomain == NULL)
+        return TRUE;
+
+    if (NT_SUCCESS(SamConnect(NULL, &ServerHandle,
+                              SAM_SERVER_CONNECT | SAM_SERVER_LOOKUP_DOMAIN, NULL)) &&
+        NT_SUCCESS(SamOpenDomain(ServerHandle, DOMAIN_LOOKUP,
+                                 AccountDomain->DomainSid, &DomainHandle)) &&
+        NT_SUCCESS(SamOpenUser(DomainHandle, USER_READ_GENERAL | USER_READ_ACCOUNT,
+                               DOMAIN_USER_RID_ADMIN, &UserHandle)) &&
+        NT_SUCCESS(SamQueryInformationUser(UserHandle, UserLogonUIInformation,
+                                           (PVOID *)&Info)) && Info != NULL)
+    {
+        HasPassword = !Info->PasswordIsBlank;
+    }
+
+    if (Info != NULL)
+        SamFreeMemory(Info);
+    if (UserHandle != NULL)
+        SamCloseHandle(UserHandle);
+    if (DomainHandle != NULL)
+        SamCloseHandle(DomainHandle);
+    if (ServerHandle != NULL)
+        SamCloseHandle(ServerHandle);
+    LsaFreeMemory(AccountDomain);
+    return HasPassword;
+}
+
 /* Enable the account-domain RID 500 for the setup session and point the
  * autologon at it. The name is resolved from the SID, so a localized SAM
  * works; the account is addressed by RID, so no name lookup can touch the
@@ -1327,6 +1398,17 @@ PrepareSetupAccount(VOID)
     HKEY hKey = NULL;
     NTSTATUS Status = STATUS_UNSUCCESSFUL;
     LONG Error;
+
+    /* Do not disturb an account that already has a password: on an upgrade the
+       built-in administrator may carry one, and blanking it to drive a setup
+       autologon would both destroy the credential and leave the machine
+       signing in with no password. Leave it untouched and let the normal
+       logon path run. */
+    if (SetupAccountHasPassword())
+    {
+        DPRINT1("PrepareSetupAccount: RID 500 already has a password; left untouched\n");
+        return STATUS_SUCCESS;
+    }
 
     memset(&ObjectAttributes, 0, sizeof(ObjectAttributes));
     Status = LsaOpenPolicy(NULL, &ObjectAttributes,
@@ -1416,6 +1498,19 @@ PrepareSetupAccount(VOID)
                                      (PVOID *)&ControlInfo);
     if (!NT_SUCCESS(Status))
         goto done;
+
+    /* Remember whether RID 500 was disabled before the setup session enables it,
+       so an in-place upgrade can restore that state when it completes. */
+    {
+        HKEY hSetupKey;
+        DWORD PrevDisabled = (ControlInfo->UserAccountControl & USER_ACCOUNT_DISABLED) ? 1 : 0;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hSetupKey) == ERROR_SUCCESS)
+        {
+            RegSetValueExW(hSetupKey, L"SetupAccountPrevDisabled", 0, REG_DWORD,
+                           (const BYTE *)&PrevDisabled, sizeof(PrevDisabled));
+            RegCloseKey(hSetupKey);
+        }
+    }
 
     ControlInfo->UserAccountControl &= ~USER_ACCOUNT_DISABLED;
     Status = SamSetInformationUser(UserHandle,
@@ -1746,10 +1841,16 @@ InstallLiveCD(VOID)
     if (bPreinstall)
     {
         /* F2: the setup session runs as RID 500 itself, enabled by RID;
-         * it is retired after the OOBE by F3. */
-        Status = PrepareSetupAccount();
-        if (!NT_SUCCESS(Status))
-            goto error;
+         * it is retired after the OOBE by F3. On an in-place upgrade RID 500 is
+         * a real account that must not be enabled, blanked or auto-signed-in, so
+         * the setup account is not prepared: the logon page is shown and the
+         * user signs in to finish the upgrade. */
+        if (!IsUpgradeSession())
+        {
+            Status = PrepareSetupAccount();
+            if (!NT_SUCCESS(Status))
+                goto error;
+        }
         ScheduleFirstBootSetup();
         if (EndSystemSetup() != ERROR_SUCCESS)
             goto error;

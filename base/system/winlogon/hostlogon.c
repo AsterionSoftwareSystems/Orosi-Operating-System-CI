@@ -1298,6 +1298,17 @@ done:
     return Name[0] != UNICODE_NULL;
 }
 
+/* A preinstall or in-place upgrade session is marked by SetupAccountRid in
+ * SYSTEM\\Setup; sign-in there is owned by the setup-account path, never a
+ * silent blank-password logon. */
+static BOOL
+WlHlSetupAccountPresent(VOID)
+{
+    DWORD Rid = 0, Size = sizeof(Rid);
+    return RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", L"SetupAccountRid",
+                        RRF_RT_REG_DWORD, NULL, &Rid, &Size) == ERROR_SUCCESS && Rid != 0;
+}
+
 /*
  * Windows signs in by itself when the logon page would list one account and it has no password:
  * only at the first logged-out state after boot, only where the page needs no Ctrl+Alt+Del and
@@ -1318,6 +1329,8 @@ WlHlTryBlankLogon(VOID)
     g_BlankLogonTried = TRUE;
     if (!WlHlDisableCad() || WlHlDomainJoined() || WlHlHasLegalNotice() ||
         WlHlPolicyDword(L"DontDisplayLastUserName", 0) != 0)
+        return FALSE;
+    if (WlHlSetupAccountPresent())
         return FALSE;
     if (WlHlWinlogonNumber(L"IgnoreShiftOverride", 0) == 0 && (GetAsyncKeyState(VK_SHIFT) & 0x8000))
     {

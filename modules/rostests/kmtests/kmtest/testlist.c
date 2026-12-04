@@ -14,6 +14,7 @@ KMT_TESTFUNC Test_CcPinMappedData;
 KMT_TESTFUNC Test_CcPinRead;
 KMT_TESTFUNC Test_CcSetFileSizes;
 KMT_TESTFUNC Test_Example;
+KMT_TESTFUNC Test_FsRtlSectorInfo;
 KMT_TESTFUNC Test_FileAttributes;
 KMT_TESTFUNC Test_FindFile;
 KMT_TESTFUNC Test_PipeClientComputerName;
@@ -118,6 +119,7 @@ const KMT_TEST TestList[] =
     { "CcPinRead",                     Test_CcPinRead },
     { "CcSetFileSizes",                Test_CcSetFileSizes },
     { "-Example",                     Test_Example },
+    { "FsRtlSectorInfo",               Test_FsRtlSectorInfo },
     { "FileAttributes",               Test_FileAttributes },
     { "FindFile",                     Test_FindFile },
     { "PipeClientComputerName",       Test_PipeClientComputerName },

@@ -150,6 +150,9 @@ SendIoctl(_In_ HANDLE Handle,
         }
     }
 
+    if ((Status & 0xFFFF0000) == 0xC01C0000)
+        return 0x801F0000 | (Status & 0xFFFF);
+
     return RtlNtStatusToDosError(Status);
 }
 

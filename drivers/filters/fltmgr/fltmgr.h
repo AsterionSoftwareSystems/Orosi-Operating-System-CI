@@ -204,6 +204,7 @@ typedef struct _FLTP_IRP_CTRL
     PFLTP_STATUS_CALLBACK StatusCallbacks;
     KEVENT SyncEvent;
     NTSTATUS LowerStatus;
+    NTSTATUS CompletedStatus;
     PMDL OriginalMdl;
     PVOID OriginalUserBuffer;
     PVOID OriginalSystemBuffer;
@@ -244,6 +245,7 @@ typedef struct _FLTP_IRP_CTRL
 #define FLTP_IRPCTRL_FREE_IRP        0x00004000
 #define FLTP_IRPCTRL_BUSY            0x00008000
 #define FLTP_IRPCTRL_NAME_CHANGE     0x00010000
+#define FLTP_IRPCTRL_POST_DONE       0x00020000
 
 typedef struct _FLTP_RELATED_OBJECTS
 {

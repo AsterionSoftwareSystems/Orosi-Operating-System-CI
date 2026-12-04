@@ -1551,21 +1551,43 @@ RegRemoveObsoleteSettings(
  * set of nodes. The device - most visibly the ATAPI CD-ROM - is left with a
  * duplicated stack, and its drive letter stays bound to the stale instance
  * that first boot no longer presents, so the volume is lettered but cannot be
- * read. We delete the legacy nodes, the child nodes that hang off them, and
- * the orphaned drive-letter bindings, so each device enumerates exactly once.
+ * read.
+ *
+ * The stack descends through several PnP levels, each stamping the next with a
+ * fresh ParentIdPrefix, e.g.
+ *
+ *   PCI\VEN_8086&DEV_7010\3&..&0&21          (function node, matched here)
+ *     ParentIdPrefix "4&..&0"
+ *   PCIIDE\IDEChannel\4&..&0&<n>             (channel)
+ *     ParentIdPrefix "5&..&0"
+ *   IDE\CdRom..\5&..&0&1.0.0                 (the lettered device)
+ *
+ * so we start at the legacy PCI node and walk the ParentIdPrefix chain as a
+ * transitive closure: every descendant node is removed and its own
+ * ParentIdPrefix folded back in, until the set stops growing. Then the orphaned
+ * MountedDevices bindings (whose unique id embeds a descendant prefix) are
+ * dropped so the re-enumerated device reclaims its letter on first boot.
  *
  * Matching is strict: a PCI node is removed only when its recorded location
- * reproduces the legacy DevFn it currently carries AND the current layout
- * would place it elsewhere. Children and letter bindings are matched by the
- * node's own ParentIdPrefix, never by device class, so nothing that keeps its
- * identity across the upgrade is touched.
+ * reproduces the legacy DevFn it currently carries AND the current layout would
+ * place it elsewhere; descendants are matched only by a captured ParentIdPrefix
+ * followed by '&'. Nothing that keeps its identity across the upgrade - and the
+ * disk letter, which MountedDevices keys by MBR signature, not an instance path
+ * - is touched.
  */
 
 #define DEVNODE_LEGACY_DEVFN(Dev, Fn)   (((Dev) & 0x1F) | (((Fn) & 0x07) << 5))
 #define DEVNODE_CURRENT_DEVFN(Dev, Fn)  ((((Dev) & 0x1F) << 3) | ((Fn) & 0x07))
 
-#define MAX_STALE_NODES     16
-#define ENUM_PCI_PATH       L"SYSTEM\\ControlSet001\\Enum\\PCI"
+#define MAX_STALE_NODES     64
+/*
+ * ControlSet001 is the concrete set this setup library creates and populates
+ * (see RegInitializeRegistry); CurrentControlSet is only a symlink to it, so we
+ * address the carried-over hive through the concrete name as the rest of this
+ * file does.
+ */
+#define ENUM_ROOT_PATH      L"SYSTEM\\ControlSet001\\Enum"
+#define ENUM_PCI_PATH       ENUM_ROOT_PATH L"\\PCI"
 #define MOUNTEDDEVICES_PATH L"SYSTEM\\MountedDevices"
 
 typedef struct _STALE_NODE_SET
@@ -1574,6 +1596,7 @@ typedef struct _STALE_NODE_SET
     WCHAR ParentIdPrefix[MAX_STALE_NODES][MAX_PATH];
 } STALE_NODE_SET, *PSTALE_NODE_SET;
 
+/* Case-insensitive: does String begin with Prefix? */
 static BOOLEAN
 PrefixMatchW(
     _In_ PCWSTR String,
@@ -1591,6 +1614,30 @@ PrefixMatchW(
     return TRUE;
 }
 
+/* Like PrefixMatchW, but the prefix must end on a node boundary ('&' or the
+ * end of the string), so "5&7b5f5ff3&0" does not match "5&7b5f5ff3&00..". */
+static BOOLEAN
+PrefixMatchBoundaryW(
+    _In_ PCWSTR String,
+    _In_ PCWSTR Prefix)
+{
+    ULONG i = 0;
+
+    while (Prefix[i])
+    {
+        WCHAR a = String[i];
+        WCHAR b = Prefix[i];
+        if (a >= L'A' && a <= L'Z') a = a + (L'a' - L'A');
+        if (b >= L'A' && b <= L'Z') b = b + (L'a' - L'A');
+        if (a != b)
+            return FALSE;
+        ++i;
+    }
+    return (String[i] == UNICODE_NULL || String[i] == L'&');
+}
+
+/* Does the (binary) blob contain Needle as a wide substring that ends on a node
+ * boundary ('&' or end of data)? */
 static BOOLEAN
 ContainsWideString(
     _In_ PCUCHAR Data,
@@ -1600,7 +1647,7 @@ ContainsWideString(
     const WCHAR *p = (const WCHAR *)Data;
     ULONG cchData = ByteLength / sizeof(WCHAR);
     ULONG cchNeedle = 0;
-    ULONG i;
+    ULONG i, j;
 
     while (Needle[cchNeedle])
         ++cchNeedle;
@@ -1609,12 +1656,27 @@ ContainsWideString(
 
     for (i = 0; i + cchNeedle <= cchData; ++i)
     {
-        if (PrefixMatchW(&p[i], Needle))
-            return TRUE;
+        BOOLEAN hit = TRUE;
+        for (j = 0; j < cchNeedle; ++j)
+        {
+            WCHAR a = p[i + j];
+            WCHAR b = Needle[j];
+            if (a >= L'A' && a <= L'Z') a = a + (L'a' - L'A');
+            if (b >= L'A' && b <= L'Z') b = b + (L'a' - L'A');
+            if (a != b) { hit = FALSE; break; }
+        }
+        if (hit)
+        {
+            ULONG k = i + cchNeedle;
+            if (k >= cchData || p[k] == UNICODE_NULL || p[k] == L'&')
+                return TRUE;
+        }
     }
     return FALSE;
 }
 
+/* Parse the trailing '&'-delimited field of an instance id as a one-byte DevFn.
+ * Anything with a separator (a bridged, multi-level path) is left alone. */
 static BOOLEAN
 ParseTrailingDevFn(
     _In_ PCWSTR InstanceId,
@@ -1678,6 +1740,32 @@ ReadNodeValue(
     return STATUS_SUCCESS;
 }
 
+/* Copy a node's ParentIdPrefix (a REG_SZ that may lack a terminator in the
+ * hive) into Prefix, bounded by the stored length. Returns FALSE if absent. */
+static BOOLEAN
+ReadParentIdPrefix(
+    _In_ HANDLE InstanceKey,
+    _Out_writes_(cchPrefix) PWSTR Prefix,
+    _In_ ULONG cchPrefix)
+{
+    PKEY_VALUE_PARTIAL_INFORMATION Info;
+    BOOLEAN Ok = FALSE;
+
+    Prefix[0] = UNICODE_NULL;
+    if (!NT_SUCCESS(ReadNodeValue(InstanceKey, L"ParentIdPrefix", &Info)))
+        return FALSE;
+
+    if ((Info->Type == REG_SZ || Info->Type == REG_EXPAND_SZ) &&
+        Info->DataLength >= sizeof(WCHAR))
+    {
+        RtlStringCchCopyNW(Prefix, cchPrefix, (PCWSTR)Info->Data,
+                           Info->DataLength / sizeof(WCHAR));
+        Ok = (Prefix[0] != UNICODE_NULL);
+    }
+    RtlFreeHeap(ProcessHeap, 0, Info);
+    return Ok;
+}
+
 static VOID
 RememberStalePrefix(
     _Inout_ PSTALE_NODE_SET Stale,
@@ -1696,9 +1784,34 @@ RememberStalePrefix(
         }
     }
     if (Stale->Count >= MAX_STALE_NODES)
+    {
+        DPRINT1("Upgrade: stale-node set full (%u), dropping prefix '%S'\n",
+                MAX_STALE_NODES, Prefix);
         return;
+    }
     RtlStringCchCopyW(Stale->ParentIdPrefix[Stale->Count], MAX_PATH, Prefix);
     ++Stale->Count;
+}
+
+/* Delete a subkey tree; returns the status so callers never spin on a failure. */
+static NTSTATUS
+DeleteKeptSubkeyStatus(
+    _In_ HANDLE Parent,
+    _In_ PCWSTR SubkeyName)
+{
+    UNICODE_STRING Name;
+    HANDLE KeyHandle;
+    NTSTATUS Status;
+
+    RtlInitUnicodeString(&Name, SubkeyName);
+    Status = OpenKeptKey(Parent, &Name, KEY_ENUMERATE_SUB_KEYS | DELETE, &KeyHandle);
+    if (!NT_SUCCESS(Status))
+        return Status;
+
+    DeleteKeptChildren(KeyHandle);
+    Status = NtDeleteKey(KeyHandle);
+    NtClose(KeyHandle);
+    return Status;
 }
 
 /* Is this a legacy-encoded PCI function node that the current layout replaces?
@@ -1707,7 +1820,7 @@ static BOOLEAN
 IsStaleLegacyPciNode(
     _In_ HANDLE InstanceKey,
     _In_ PCWSTR InstanceId,
-    _Out_ PWSTR ParentIdPrefix,
+    _Out_writes_(cchParentIdPrefix) PWSTR ParentIdPrefix,
     _In_ ULONG cchParentIdPrefix)
 {
     PKEY_VALUE_PARTIAL_INFORMATION Info;
@@ -1738,12 +1851,7 @@ IsStaleLegacyPciNode(
         return FALSE;
 
     /* It is stale. Capture its ParentIdPrefix so its children can follow. */
-    if (NT_SUCCESS(ReadNodeValue(InstanceKey, L"ParentIdPrefix", &Info)))
-    {
-        if ((Info->Type == REG_SZ || Info->Type == REG_EXPAND_SZ) && Info->DataLength >= sizeof(WCHAR))
-            RtlStringCchCopyW(ParentIdPrefix, cchParentIdPrefix, (PCWSTR)Info->Data);
-        RtlFreeHeap(ProcessHeap, 0, Info);
-    }
+    ReadParentIdPrefix(InstanceKey, ParentIdPrefix, cchParentIdPrefix);
     return TRUE;
 }
 
@@ -1788,9 +1896,10 @@ PurgeStalePciNodes(
         }
 
         /*
-         * On deletion we re-read the same index without advancing: removing an
-         * instance shifts the remaining ones down into its slot, the same way
-         * DeleteKeptChildren keeps draining index 0.
+         * On a successful delete we re-read the same index without advancing:
+         * the instance that follows shifts into the freed slot, the same way
+         * DeleteKeptChildren keeps draining index 0. On a failed delete we must
+         * advance, or setup would spin on the same node forever.
          */
         for (InstIndex = 0; ; )
         {
@@ -1820,19 +1929,8 @@ PurgeStalePciNodes(
                 RememberStalePrefix(Stale, Prefix);
                 DPRINT1("Upgrade: removing stale PCI node %S\\%S (ParentIdPrefix '%S')\n",
                         HwName, InstName, Prefix);
-                /* OpenKeptKey/DeleteKeptChildren/NtDeleteKey, then re-scan index 0 */
-                {
-                    HANDLE DelKey;
-                    RtlInitUnicodeString(&Name, InstName);
-                    if (NT_SUCCESS(OpenKeptKey(HwKey, &Name,
-                                               KEY_ENUMERATE_SUB_KEYS | DELETE, &DelKey)))
-                    {
-                        DeleteKeptChildren(DelKey);
-                        NtDeleteKey(DelKey);
-                        NtClose(DelKey);
-                    }
-                }
-                /* do not advance: the next instance now sits at this index */
+                if (!NT_SUCCESS(DeleteKeptSubkeyStatus(HwKey, InstName)))
+                    ++InstIndex; /* could not delete: move on, never spin on it */
             }
             else
             {
@@ -1845,105 +1943,118 @@ PurgeStalePciNodes(
     NtClose(PciKey);
 }
 
+/*
+ * Transitive closure: starting from the ParentIdPrefix of each removed PCI node,
+ * delete every descendant device node (PCIIDE channel, IDE/SCSI disk and
+ * CD-ROM) and fold each one's own ParentIdPrefix back into the set, until the
+ * set stops growing. Every enumerator is walked because a storage stack can
+ * descend through PCIIDE and surface under IDE or SCSI; matching stays bound to
+ * a captured ParentIdPrefix, so no unrelated enumerator entry is affected.
+ */
 static VOID
-DeleteKeptSubkey(
-    _In_ HANDLE Parent,
-    _In_ PCWSTR SubkeyName)
-{
-    UNICODE_STRING Name;
-    HANDLE KeyHandle;
-
-    RtlInitUnicodeString(&Name, SubkeyName);
-    if (NT_SUCCESS(OpenKeptKey(Parent, &Name,
-                               KEY_ENUMERATE_SUB_KEYS | DELETE, &KeyHandle)))
-    {
-        DeleteKeptChildren(KeyHandle);
-        NtDeleteKey(KeyHandle);
-        NtClose(KeyHandle);
-    }
-}
-
-/* Delete child device nodes whose instance id begins with a stale
- * ParentIdPrefix (the ATAPI channels, disks and CD-ROMs behind a removed
- * controller), under one child bus (Enum\IDE, Enum\SCSI, ...). */
-static VOID
-PurgeStaleBusChildren(
+PurgeStaleDeviceClosure(
     _In_ HANDLE Hklm,
-    _In_ PCWSTR BusKeyPath,
-    _In_ PSTALE_NODE_SET Stale)
+    _Inout_ PSTALE_NODE_SET Stale)
 {
-    HANDLE BusKey, HwKey;
-    PKEY_BASIC_INFORMATION HwInfo, InstInfo;
+    HANDLE EnumKey, EnumeratorKey, HwKey, InstKey;
+    PKEY_BASIC_INFORMATION Info;
     UNICODE_STRING Name;
+    WCHAR Prefix[MAX_PATH];
+    WCHAR EnumeratorName[MAX_PATH];
     WCHAR HwName[MAX_PATH];
     WCHAR InstName[MAX_PATH];
+    WCHAR ChildPrefix[MAX_PATH];
     NTSTATUS Status;
-    ULONG HwIndex, InstIndex, i;
-    BOOLEAN Match;
+    ULONG Expanded, EnumIndex, HwIndex, InstIndex;
 
-    if (!NT_SUCCESS(OpenKeptKeyPath(Hklm, BusKeyPath, KEY_ENUMERATE_SUB_KEYS, &BusKey)))
+    if (!NT_SUCCESS(OpenKeptKeyPath(Hklm, ENUM_ROOT_PATH, KEY_ENUMERATE_SUB_KEYS, &EnumKey)))
         return;
 
-    for (HwIndex = 0; ; ++HwIndex)
+    /* Each pass consumes the prefixes the previous pass appended. */
+    for (Expanded = 0; Expanded < Stale->Count; ++Expanded)
     {
-        HwInfo = QueryKeptEntry(BusKey, FALSE, HwIndex, &Status);
-        if (!HwInfo)
-            break;
-        if (HwInfo->NameLength >= sizeof(HwName))
-        {
-            RtlFreeHeap(ProcessHeap, 0, HwInfo);
-            continue;
-        }
-        RtlCopyMemory(HwName, HwInfo->Name, HwInfo->NameLength);
-        HwName[HwInfo->NameLength / sizeof(WCHAR)] = UNICODE_NULL;
-        RtlFreeHeap(ProcessHeap, 0, HwInfo);
+        RtlStringCchCopyW(Prefix, ARRAYSIZE(Prefix), Stale->ParentIdPrefix[Expanded]);
 
-        RtlInitUnicodeString(&Name, HwName);
-        if (!NT_SUCCESS(OpenKeptKey(BusKey, &Name,
-                                    KEY_ENUMERATE_SUB_KEYS | DELETE, &HwKey)))
+        for (EnumIndex = 0; ; ++EnumIndex)
         {
-            continue;
-        }
-
-        for (InstIndex = 0; ; )
-        {
-            InstInfo = QueryKeptEntry(HwKey, FALSE, InstIndex, &Status);
-            if (!InstInfo)
+            Info = QueryKeptEntry(EnumKey, FALSE, EnumIndex, &Status);
+            if (!Info)
                 break;
-            if (InstInfo->NameLength >= sizeof(InstName))
+            if (Info->NameLength >= sizeof(EnumeratorName))
             {
-                RtlFreeHeap(ProcessHeap, 0, InstInfo);
-                ++InstIndex;
+                RtlFreeHeap(ProcessHeap, 0, Info);
                 continue;
             }
-            RtlCopyMemory(InstName, InstInfo->Name, InstInfo->NameLength);
-            InstName[InstInfo->NameLength / sizeof(WCHAR)] = UNICODE_NULL;
-            RtlFreeHeap(ProcessHeap, 0, InstInfo);
+            RtlCopyMemory(EnumeratorName, Info->Name, Info->NameLength);
+            EnumeratorName[Info->NameLength / sizeof(WCHAR)] = UNICODE_NULL;
+            RtlFreeHeap(ProcessHeap, 0, Info);
 
-            Match = FALSE;
-            for (i = 0; i < Stale->Count; ++i)
+            RtlInitUnicodeString(&Name, EnumeratorName);
+            if (!NT_SUCCESS(OpenKeptKey(EnumKey, &Name, KEY_ENUMERATE_SUB_KEYS, &EnumeratorKey)))
+                continue;
+
+            for (HwIndex = 0; ; ++HwIndex)
             {
-                if (PrefixMatchW(InstName, Stale->ParentIdPrefix[i]))
-                {
-                    Match = TRUE;
+                Info = QueryKeptEntry(EnumeratorKey, FALSE, HwIndex, &Status);
+                if (!Info)
                     break;
+                if (Info->NameLength >= sizeof(HwName))
+                {
+                    RtlFreeHeap(ProcessHeap, 0, Info);
+                    continue;
                 }
-            }
+                RtlCopyMemory(HwName, Info->Name, Info->NameLength);
+                HwName[Info->NameLength / sizeof(WCHAR)] = UNICODE_NULL;
+                RtlFreeHeap(ProcessHeap, 0, Info);
 
-            if (Match)
-            {
-                DPRINT1("Upgrade: removing stale child node %S\\%S\n", HwName, InstName);
-                DeleteKeptSubkey(HwKey, InstName);
-                /* do not advance: the next instance now sits at this index */
+                RtlInitUnicodeString(&Name, HwName);
+                if (!NT_SUCCESS(OpenKeptKey(EnumeratorKey, &Name,
+                                            KEY_ENUMERATE_SUB_KEYS | DELETE, &HwKey)))
+                {
+                    continue;
+                }
+
+                for (InstIndex = 0; ; )
+                {
+                    Info = QueryKeptEntry(HwKey, FALSE, InstIndex, &Status);
+                    if (!Info)
+                        break;
+                    if (Info->NameLength >= sizeof(InstName))
+                    {
+                        RtlFreeHeap(ProcessHeap, 0, Info);
+                        ++InstIndex;
+                        continue;
+                    }
+                    RtlCopyMemory(InstName, Info->Name, Info->NameLength);
+                    InstName[Info->NameLength / sizeof(WCHAR)] = UNICODE_NULL;
+                    RtlFreeHeap(ProcessHeap, 0, Info);
+
+                    if (!PrefixMatchBoundaryW(InstName, Prefix))
+                    {
+                        ++InstIndex;
+                        continue;
+                    }
+
+                    /* A descendant: fold its ParentIdPrefix in, then delete it. */
+                    RtlInitUnicodeString(&Name, InstName);
+                    if (NT_SUCCESS(OpenKeptKey(HwKey, &Name, KEY_QUERY_VALUE, &InstKey)))
+                    {
+                        if (ReadParentIdPrefix(InstKey, ChildPrefix, ARRAYSIZE(ChildPrefix)))
+                            RememberStalePrefix(Stale, ChildPrefix);
+                        NtClose(InstKey);
+                    }
+
+                    DPRINT1("Upgrade: removing stale descendant %S\\%S\\%S\n",
+                            EnumeratorName, HwName, InstName);
+                    if (!NT_SUCCESS(DeleteKeptSubkeyStatus(HwKey, InstName)))
+                        ++InstIndex; /* could not delete: move on, never spin on it */
+                }
+                NtClose(HwKey);
             }
-            else
-            {
-                ++InstIndex;
-            }
+            NtClose(EnumeratorKey);
         }
-        NtClose(HwKey);
     }
-    NtClose(BusKey);
+    NtClose(EnumKey);
 }
 
 /* Drop drive-letter and volume bindings in MountedDevices whose unique id
@@ -2014,7 +2125,8 @@ VOID
 RegRemoveStaleDeviceNodes(VOID)
 {
     HANDLE Hklm;
-    STALE_NODE_SET Stale;
+    PSTALE_NODE_SET Stale;
+    ULONG i;
 
     Hklm = GetRootKeyByName(L"HKLM", NULL);
     if (!Hklm)
@@ -2023,20 +2135,31 @@ RegRemoveStaleDeviceNodes(VOID)
         return;
     }
 
-    RtlZeroMemory(&Stale, sizeof(Stale));
-    PurgeStalePciNodes(Hklm, &Stale);
+    Stale = RtlAllocateHeap(ProcessHeap, 0, sizeof(*Stale));
+    if (!Stale)
+    {
+        DPRINT1("RegRemoveStaleDeviceNodes: out of memory\n");
+        return;
+    }
+    RtlZeroMemory(Stale, sizeof(*Stale));
 
-    if (Stale.Count == 0)
+    PurgeStalePciNodes(Hklm, Stale);
+
+    if (Stale->Count == 0)
     {
         DPRINT("Upgrade: no stale legacy device nodes to migrate\n");
+        RtlFreeHeap(ProcessHeap, 0, Stale);
         return;
     }
 
-    PurgeStaleBusChildren(Hklm, L"SYSTEM\\ControlSet001\\Enum\\IDE", &Stale);
-    PurgeStaleBusChildren(Hklm, L"SYSTEM\\ControlSet001\\Enum\\SCSI", &Stale);
-    PurgeStaleMountedDevices(Hklm, &Stale);
+    PurgeStaleDeviceClosure(Hklm, Stale);
+    PurgeStaleMountedDevices(Hklm, Stale);
 
-    DPRINT1("Upgrade migrated %lu stale device-node tree(s)\n", Stale.Count);
+    DPRINT1("Upgrade migrated %lu stale device-node prefix(es):\n", Stale->Count);
+    for (i = 0; i < Stale->Count; ++i)
+        DPRINT1("    stale prefix '%S'\n", Stale->ParentIdPrefix[i]);
+
+    RtlFreeHeap(ProcessHeap, 0, Stale);
 }
 
 static

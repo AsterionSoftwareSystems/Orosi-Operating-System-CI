@@ -686,13 +686,13 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     Code = RunProbe(U1, L"uacvirt64.exe", L"fr \"C:\\Program Files\\VirtT\\m1.txt\"", Out, sizeof(Out));
     ok(Code == 0 && Has(Out, ": orig") && !Has(Out, "edit"), "read merge: a 64-bit process of the same user must read the original: %s\n", Out);
 
-    /* a file held open without read sharing: the real error comes back and no partial copy stays */
+    /* a file held share-0 by another process: Win11 26100 denies the virtualized write and makes no store copy */
     WriteReal(PROBE_REAL_DIR L"\\m2.txt", "orig");
     StorePath(U1, L"Program Files\\VirtT\\m2.txt", Store, _countof(Store));
     DeleteFileW(Store);
     Hold = CreateFileW(PROBE_REAL_DIR L"\\m2.txt", GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     Code = RunProbe(U1, L"uacvirt32.exe", L"fa \"C:\\Program Files\\VirtT\\m2.txt\" edit", Out, sizeof(Out));
-    ok(Code == 0 && Exists(Store), "modify existing: an edit of a file held without sharing must still succeed in the store: %s\n", Out);
+    ok(Code != 0 && Has(Out, "win32=5") && !Exists(Store), "modify existing: an edit of a file held without sharing must be denied (Win11 26100) and leave no store copy: %s\n", Out);
     if (Hold != INVALID_HANDLE_VALUE)
         CloseHandle(Hold);
 

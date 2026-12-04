@@ -35,7 +35,7 @@ typedef struct _PENDING_QUERY
 } PENDING_QUERY, *PPENDING_QUERY;
 
 static PDRIVER_OBJECT FixtureDriver;
-static volatile LONG Running;
+static volatile LONG FixtureRunning;
 
 static
 VOID
@@ -371,11 +371,11 @@ RunFixtures(IN PDEVICE_OBJECT DeviceObject,
     if (ControlCode != 1 || InLength != 0)
         return STATUS_INVALID_PARAMETER;
     *OutLength = 0;
-    if (InterlockedCompareExchange(&Running, 1, 0) != 0)
+    if (InterlockedCompareExchange(&FixtureRunning, 1, 0) != 0)
         return STATUS_DEVICE_BUSY;
     for (Index = 0; Index < 26; ++Index)
         RunCase(Index);
-    InterlockedExchange(&Running, 0);
+    InterlockedExchange(&FixtureRunning, 0);
     return STATUS_SUCCESS;
 }
 
@@ -396,5 +396,5 @@ VOID
 TestUnload(IN PDRIVER_OBJECT DriverObject)
 {
     UNREFERENCED_PARAMETER(DriverObject);
-    ok_eq_long(Running, 0);
+    ok_eq_long(FixtureRunning, 0);
 }

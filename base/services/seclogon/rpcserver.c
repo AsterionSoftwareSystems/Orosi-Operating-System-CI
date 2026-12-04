@@ -140,13 +140,9 @@ SeclTakeCallerToken(
         return FALSE;
     }
 
-    /* A primary token is used as it is, so one that a process already uses is refused when its session is set */
-    if (Type == TokenPrimary)
-    {
-        *phToken = hCallerToken;
-        return TRUE;
-    }
-
+    /* The caller's token is duplicated into a fresh primary token rather than used as it is,
+       so the new session is set on the duplicate and a token already assigned to a running
+       process can still be handed over again. */
     bResult = DuplicateTokenEx(hCallerToken,
                                MAXIMUM_ALLOWED,
                                NULL,

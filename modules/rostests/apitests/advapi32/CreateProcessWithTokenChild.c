@@ -252,7 +252,7 @@ static void TestOwnToken(void)
         CloseChild(&pi2, 30000);
         if (OpenProcessToken(pi.hProcess, TOKEN_CPWT_ACCESS, &hChildToken))
         {
-            ok_long(ErrorWithToken(hChildToken), ERROR_TOKEN_ALREADY_IN_USE);
+            ok_long(ErrorWithToken(hChildToken), ERROR_SUCCESS);
             CloseHandle(hChildToken);
         }
         else
@@ -263,7 +263,7 @@ static void TestOwnToken(void)
         CloseChild(&pi, 30000);
     }
 
-    ok_long(ErrorWithToken(hProcessToken), ERROR_TOKEN_ALREADY_IN_USE);
+    ok_long(ErrorWithToken(hProcessToken), ERROR_SUCCESS);
 
     if (DuplicateTokenEx(hProcessToken, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenImpersonation,
                          &hImpersonation))

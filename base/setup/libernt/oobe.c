@@ -770,6 +770,7 @@ DisableSetupAccount(
                         KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
     {
         RegDeleteValueW(hKey, L"SetupAccountRid");
+        RegDeleteValueW(hKey, L"SetupAccountPrevDisabled");
         RegCloseKey(hKey);
         hKey = NULL;
     }
@@ -784,6 +785,92 @@ done:
     if (AccountDomain != NULL)
         LsaFreeMemory(AccountDomain);
     return Error;
+}
+
+/* An in-place upgrade keeps every migrated account, so it creates no new user
+ * and the setup account is never retired through the first-boot wizard. Once
+ * the upgrade has finished, undo what the setup session did to the built-in
+ * administrator (RID 500) and drop the preinstall markers. SetupAccountPrevDisabled
+ * records the state RID 500 had before the session enabled it; its absence means
+ * the session left RID 500 alone (skip-on-upgrade, or an account that already had
+ * a password), so there is nothing to undo. When it was disabled before, restore
+ * that FIRST (keeping its password), and only then drop the markers, so a failed
+ * restore leaves them to retry from. SetupAccountRid goes last, so the setup
+ * autologon cannot fire on a later boot either way. */
+static VOID
+RetireUpgradeSetupAccount(VOID)
+{
+    LSA_OBJECT_ATTRIBUTES ObjectAttributes;
+    LSA_HANDLE PolicyHandle = NULL;
+    PPOLICY_ACCOUNT_DOMAIN_INFO AccountDomain = NULL;
+    SAM_HANDLE ServerHandle = NULL, DomainHandle = NULL, UserHandle = NULL;
+    PUSER_CONTROL_INFORMATION ControlInfo = NULL;
+    DWORD PrevDisabled = 0, Size, dwType;
+    HKEY hKey;
+    BOOL RestoreDone = TRUE;
+    NTSTATUS Status;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return;
+    Size = sizeof(PrevDisabled);
+    if (RegQueryValueExW(hKey, L"SetupAccountPrevDisabled", NULL, &dwType,
+                         (PBYTE)&PrevDisabled, &Size) != ERROR_SUCCESS || dwType != REG_DWORD)
+        PrevDisabled = 0;
+    RegCloseKey(hKey);
+
+    /* RID 500 was disabled before the setup session enabled it: restore that,
+       keeping its password. With skip-on-upgrade this normally does not run,
+       because the session never enables RID 500 on an upgrade. */
+    if (PrevDisabled == 1)
+    {
+        RestoreDone = FALSE;
+        memset(&ObjectAttributes, 0, sizeof(ObjectAttributes));
+        if (NT_SUCCESS(LsaOpenPolicy(NULL, &ObjectAttributes,
+                                     POLICY_VIEW_LOCAL_INFORMATION, &PolicyHandle)) &&
+            NT_SUCCESS(LsaQueryInformationPolicy(PolicyHandle, PolicyAccountDomainInformation,
+                                                 (PVOID *)&AccountDomain)) && AccountDomain != NULL &&
+            NT_SUCCESS(SamConnect(NULL, &ServerHandle,
+                                  SAM_SERVER_CONNECT | SAM_SERVER_LOOKUP_DOMAIN, NULL)) &&
+            NT_SUCCESS(SamOpenDomain(ServerHandle, DOMAIN_LOOKUP,
+                                     AccountDomain->DomainSid, &DomainHandle)) &&
+            NT_SUCCESS(SamOpenUser(DomainHandle, USER_ALL_ACCESS,
+                                   DOMAIN_USER_RID_ADMIN, &UserHandle)) &&
+            NT_SUCCESS(SamQueryInformationUser(UserHandle, UserControlInformation,
+                                               (PVOID *)&ControlInfo)) && ControlInfo != NULL)
+        {
+            ControlInfo->UserAccountControl |= USER_ACCOUNT_DISABLED;
+            Status = SamSetInformationUser(UserHandle, UserControlInformation, ControlInfo);
+            RestoreDone = NT_SUCCESS(Status);
+            DPRINT1("RetireUpgradeSetupAccount: re-disable RID 500 returned 0x%08lx\n", Status);
+        }
+        else
+        {
+            DPRINT1("RetireUpgradeSetupAccount: could not open RID 500 to restore its disabled state\n");
+        }
+
+        if (ControlInfo != NULL)
+            SamFreeMemory(ControlInfo);
+        if (UserHandle != NULL)
+            SamCloseHandle(UserHandle);
+        if (DomainHandle != NULL)
+            SamCloseHandle(DomainHandle);
+        if (ServerHandle != NULL)
+            SamCloseHandle(ServerHandle);
+        if (AccountDomain != NULL)
+            LsaFreeMemory(AccountDomain);
+        if (PolicyHandle != NULL)
+            LsaClose(PolicyHandle);
+    }
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        if (RestoreDone)
+            RegDeleteValueW(hKey, L"SetupAccountPrevDisabled");
+        RegDeleteValueW(hKey, L"OrosiUpgradeSetupSession");
+        RegDeleteValueW(hKey, L"SetupAccountRid");
+        RegCloseKey(hKey);
+        DPRINT1("RetireUpgradeSetupAccount: SetupAccountRid dropped; PrevDisabled kept=%d\n", !RestoreDone);
+    }
 }
 
 static VOID
@@ -1356,6 +1443,8 @@ wWinMain(
 
     if (!ComponentsOnly && UpgradeInstalledCopy())
     {
+        if (FirstBootRun)
+            RetireUpgradeSetupAccount();
         if (SUCCEEDED(hrCom))
             CoUninitialize();
         return OOBE_SKIPPED;

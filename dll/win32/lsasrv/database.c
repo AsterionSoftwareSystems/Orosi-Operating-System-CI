@@ -168,6 +168,15 @@ LsapCheckDbAccess(IN LSA_DB_OBJECT_TYPE ObjectType,
     NTSTATUS AccessStatus;
     RPC_STATUS RpcStatus;
 
+    /* Internal plumbing opens ask for no access at all (the private-data
+     * paths use LsaDbIgnoreObject with DesiredAccess 0): a handle with no
+     * rights grants nothing, so let it through before the type mapping. */
+    if (DesiredAccess == 0)
+    {
+        *GrantedAccess = 0;
+        return STATUS_SUCCESS;
+    }
+
     Mapping = LsapGetTypeMapping(ObjectType);
     if (Mapping == NULL)
         return STATUS_INVALID_PARAMETER;

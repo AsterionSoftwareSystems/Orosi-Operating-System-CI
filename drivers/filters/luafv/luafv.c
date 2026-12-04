@@ -916,6 +916,7 @@ LuafvOpenCowSource(
 {
     OBJECT_ATTRIBUTES ObjAttr;
     IO_STATUS_BLOCK Iosb;
+    NTSTATUS Status;
 
     *Handle = NULL;
     *FileObject = NULL;
@@ -923,12 +924,16 @@ LuafvOpenCowSource(
     InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)Name,
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
                                NULL, NULL);
-    return FltCreateFileEx(gLuafvFilter, Instance, Handle, FileObject,
-                           DesiredAccess | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
-                           FILE_ATTRIBUTE_NORMAL,
-                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
-                           FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
-                               FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    Status = FltCreateFileEx(gLuafvFilter, Instance, Handle, FileObject,
+                             DesiredAccess | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                             FILE_ATTRIBUTE_NORMAL,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
+                             FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                                 FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
+    /* A source held without sharing denies the copy as access denied, as Windows reports it */
+    if (Status == STATUS_SHARING_VIOLATION)
+        Status = STATUS_ACCESS_DENIED;
+    return Status;
 }
 
 /* Carry the source EAs onto the copy. Returns STATUS_ACCESS_DENIED when the

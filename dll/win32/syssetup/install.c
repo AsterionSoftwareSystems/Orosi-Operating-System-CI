@@ -1481,6 +1481,19 @@ PrepareSetupAccount(VOID)
     if (!NT_SUCCESS(Status))
         goto done;
 
+    /* Remember whether RID 500 was disabled before the setup session enables it,
+       so an in-place upgrade can restore that state when it completes. */
+    {
+        HKEY hSetupKey;
+        DWORD PrevDisabled = (ControlInfo->UserAccountControl & USER_ACCOUNT_DISABLED) ? 1 : 0;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hSetupKey) == ERROR_SUCCESS)
+        {
+            RegSetValueExW(hSetupKey, L"SetupAccountPrevDisabled", 0, REG_DWORD,
+                           (const BYTE *)&PrevDisabled, sizeof(PrevDisabled));
+            RegCloseKey(hSetupKey);
+        }
+    }
+
     ControlInfo->UserAccountControl &= ~USER_ACCOUNT_DISABLED;
     Status = SamSetInformationUser(UserHandle,
                                    UserControlInformation,

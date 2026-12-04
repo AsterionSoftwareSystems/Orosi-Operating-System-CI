@@ -787,20 +787,99 @@ done:
 }
 
 /* An in-place upgrade keeps every migrated account, so it creates no new user
- * and the setup account is never retired through the first-boot wizard. Drop
- * the preinstall marker once the upgrade has finished so the setup autologon
- * cannot sign an account in on any later boot. The enabled state of the
- * accounts is left to the upgrade UAC rule. */
+ * and the setup account is never retired through the first-boot wizard. Once
+ * the upgrade has finished, drop the preinstall marker (so the setup autologon
+ * cannot sign an account in on a later boot) and undo what the setup session
+ * did to the built-in administrator, RID 500. SetupAccountPrevDisabled records
+ * the state RID 500 had before the session enabled it; its absence means the
+ * session left RID 500 alone (an upgrade that kept an existing password), so
+ * there is nothing to undo. When it was disabled before, restore that, unless
+ * RID 500 is the only usable administrator (the lockout-safe UAC rule kept it
+ * enabled, or that rule has not finished): then keep it enabled but require a
+ * password at the next logon, so it never stays enabled with a blank one. */
 static VOID
 RetireUpgradeSetupAccount(VOID)
 {
+    LSA_OBJECT_ATTRIBUTES ObjectAttributes;
+    LSA_HANDLE PolicyHandle = NULL;
+    PPOLICY_ACCOUNT_DOMAIN_INFO AccountDomain = NULL;
+    SAM_HANDLE ServerHandle = NULL, DomainHandle = NULL, UserHandle = NULL;
+    PUSER_CONTROL_INFORMATION ControlInfo = NULL;
+    USER_SET_PASSWORD_INFORMATION PasswordInfo;
+    DWORD PrevDisabled = 0, Deferred = 0, Pending = 0, Size, dwType;
     HKEY hKey;
+    BOOL LockoutSafe;
 
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0,
+                      KEY_QUERY_VALUE | KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
+        return;
+
+    Size = sizeof(PrevDisabled);
+    if (RegQueryValueExW(hKey, L"SetupAccountPrevDisabled", NULL, &dwType,
+                         (PBYTE)&PrevDisabled, &Size) != ERROR_SUCCESS || dwType != REG_DWORD)
+        PrevDisabled = 0;
+    Size = sizeof(Deferred);
+    if (RegQueryValueExW(hKey, L"OrosiUacUpgradeDeferred", NULL, NULL,
+                         (PBYTE)&Deferred, &Size) != ERROR_SUCCESS)
+        Deferred = 0;
+    Size = sizeof(Pending);
+    if (RegQueryValueExW(hKey, L"OrosiUacUpgradePending", NULL, NULL,
+                         (PBYTE)&Pending, &Size) != ERROR_SUCCESS)
+        Pending = 0;
+
+    RegDeleteValueW(hKey, L"SetupAccountRid");
+    RegDeleteValueW(hKey, L"SetupAccountPrevDisabled");
+    RegCloseKey(hKey);
+
+    /* The session kept RID 500 as it found it (it already had a password). */
+    if (PrevDisabled == 0)
+        return;
+
+    /* Only usable admin, or the UAC rule has not yet settled: keep it enabled. */
+    LockoutSafe = (Deferred != 0) || (Pending != 0);
+
+    memset(&ObjectAttributes, 0, sizeof(ObjectAttributes));
+    if (!NT_SUCCESS(LsaOpenPolicy(NULL, &ObjectAttributes,
+                                  POLICY_VIEW_LOCAL_INFORMATION, &PolicyHandle)))
+        return;
+    if (!NT_SUCCESS(LsaQueryInformationPolicy(PolicyHandle, PolicyAccountDomainInformation,
+                                              (PVOID *)&AccountDomain)) || AccountDomain == NULL)
     {
-        RegDeleteValueW(hKey, L"SetupAccountRid");
-        RegCloseKey(hKey);
+        LsaClose(PolicyHandle);
+        return;
     }
+    LsaClose(PolicyHandle);
+
+    if (NT_SUCCESS(SamConnect(NULL, &ServerHandle,
+                              SAM_SERVER_CONNECT | SAM_SERVER_LOOKUP_DOMAIN, NULL)) &&
+        NT_SUCCESS(SamOpenDomain(ServerHandle, DOMAIN_LOOKUP,
+                                 AccountDomain->DomainSid, &DomainHandle)) &&
+        NT_SUCCESS(SamOpenUser(DomainHandle, USER_ALL_ACCESS,
+                               DOMAIN_USER_RID_ADMIN, &UserHandle)))
+    {
+        if (LockoutSafe)
+        {
+            RtlInitUnicodeString(&PasswordInfo.Password, L"");
+            PasswordInfo.PasswordExpired = TRUE;
+            SamSetInformationUser(UserHandle, UserSetPasswordInformation, &PasswordInfo);
+        }
+        else if (NT_SUCCESS(SamQueryInformationUser(UserHandle, UserControlInformation,
+                                                    (PVOID *)&ControlInfo)) && ControlInfo != NULL)
+        {
+            ControlInfo->UserAccountControl |= USER_ACCOUNT_DISABLED;
+            SamSetInformationUser(UserHandle, UserControlInformation, ControlInfo);
+        }
+    }
+
+    if (ControlInfo != NULL)
+        SamFreeMemory(ControlInfo);
+    if (UserHandle != NULL)
+        SamCloseHandle(UserHandle);
+    if (DomainHandle != NULL)
+        SamCloseHandle(DomainHandle);
+    if (ServerHandle != NULL)
+        SamCloseHandle(ServerHandle);
+    LsaFreeMemory(AccountDomain);
 }
 
 static VOID

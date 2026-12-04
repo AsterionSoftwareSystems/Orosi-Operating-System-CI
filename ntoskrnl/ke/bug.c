@@ -1342,6 +1342,11 @@ KiDisplayBugCheckTransport(VOID)
 
 KI_CRASH_REPORT KiCrashReport;
 KI_CRASH_PROFILE KiCrashProfile;
+static KI_CRASH_SURFACE KiCrashSurface;
+static BOOLEAN KiCrashFrameDrawn;
+static volatile BOOLEAN KiCrashRenderActive;
+static KI_CRASH_DUMP_STATE KiCrashLastState = KiCrashDumpPreparing;
+static ULONG KiCrashLastPercent = MAXULONG;
 static CHAR KiCrashSymbolicName[64];
 
 static
@@ -1373,7 +1378,94 @@ KiCrashScreenProgress(
     KiCrashReport.Dump.State = State;
     KiCrashReport.Dump.Percent = min(Percent, 100);
     KiCrashReport.Dump.Status = Status;
-    /* TODO: repaint through KiCrashRenderProgress once the new crash screen is drawn */
+
+    if (!KiCrashFrameDrawn)
+        return;
+    if ((KiCrashReport.Dump.State == KiCrashLastState) &&
+        (KiCrashReport.Dump.Percent == KiCrashLastPercent))
+    {
+        return;
+    }
+    KiCrashLastState = KiCrashReport.Dump.State;
+    KiCrashLastPercent = KiCrashReport.Dump.Percent;
+
+    KiCrashRenderActive = TRUE;
+    KiCrashRenderProgress(&KiCrashReport, &KiCrashProfile, &KiCrashSurface);
+    KiCrashRenderActive = FALSE;
+}
+
+static
+KI_CRASH_TIER
+KiCrashDrawFrame(VOID)
+{
+    VID_CRASH_SURFACE VidSurface;
+    ULONG Tier = KiCrashTierG1;
+    BOOLEAN Drawn;
+
+    if (KiCrashProfile.Flags & KI_CRASH_PROFILE_FORCE_TIER)
+        Tier = max(Tier, KiCrashProfile.Flags & KI_CRASH_PROFILE_FORCE_TIER_MASK);
+    if (Tier >= KiCrashTierSerialOnly)
+        return KiCrashTierSerialOnly;
+    if (KiCrashProfile.Mode == KiCrashModeText)
+        return KiCrashTierG3;
+    if (!VidQueryCrashSurface(&VidSurface))
+        return KiCrashTierG3;
+
+    KiCrashSurface.Kind = KiCrashSurfaceLinear32;
+    KiCrashSurface.Base = VidSurface.Base;
+    KiCrashSurface.Stride = VidSurface.Stride;
+    KiCrashSurface.BitsPerPixel = 32;
+    KiCrashSurface.Width = VidSurface.Width;
+    KiCrashSurface.Height = VidSurface.Height;
+    KiCrashSurface.Dpi = VidSurface.Dpi;
+    KiCrashSurface.Flush = VidFlushCrashSurface;
+    KiCrashSurface.FlushContext = NULL;
+
+    for (; Tier < KiCrashTierG3; Tier++)
+    {
+        KiCrashSurface.Tier = (KI_CRASH_TIER)Tier;
+        KiCrashRenderActive = TRUE;
+        Drawn = KiCrashRenderFrame(&KiCrashReport, &KiCrashProfile, &KiCrashSurface);
+        KiCrashRenderActive = FALSE;
+        if (Drawn)
+        {
+            KiCrashFrameDrawn = TRUE;
+            return (KI_CRASH_TIER)Tier;
+        }
+    }
+
+    return KiCrashTierG3;
+}
+
+static
+VOID
+KiCrashFallbackScreen(
+    _In_z_ PCSTR NestedLine)
+{
+    VID_DISPLAY_INFO DisplayInfo;
+    CHAR Line[128];
+
+    if (!InbvIsBootDriverInstalled())
+        return;
+
+    InbvSuppressScreenText(FALSE);
+    InbvQueryDisplayInfo(&DisplayInfo);
+    InbvSolidColorFill(0, 0, DisplayInfo.Width - 1, DisplayInfo.Height - 1, BV_COLOR_BLUE);
+    InbvSetTextColor(BV_COLOR_WHITE);
+    InbvInstallDisplayStringFilter(NULL);
+    InbvEnableDisplayString(TRUE);
+    InbvSetScrollRegion(0, 0, DisplayInfo.Width - 1, DisplayInfo.Height - 1);
+
+    RtlStringCbPrintfA(Line,
+                       sizeof(Line),
+                       "\r\n*** STOP: 0x%08lX (0x%p,0x%p,0x%p,0x%p)\r\n",
+                       (ULONG)KiBugCheckData[0],
+                       (PVOID)KiBugCheckData[1],
+                       (PVOID)KiBugCheckData[2],
+                       (PVOID)KiBugCheckData[3],
+                       (PVOID)KiBugCheckData[4]);
+    InbvDisplayString(Line);
+    InbvDisplayString(NestedLine);
 }
 
 static
@@ -1501,16 +1593,25 @@ KiDisplayBlueScreen(IN ULONG MessageId,
             InbvAcquireDisplayOwnership();
             InbvResetDisplay();
 
-            /* Display blue screen */
-            InbvSolidColorFill(0, 0, DisplayInfo.Width - 1, DisplayInfo.Height - 1, BV_COLOR_BLUE);
-            InbvSetTextColor(BV_COLOR_WHITE);
-            InbvInstallDisplayStringFilter(NULL);
-            InbvEnableDisplayString(TRUE);
-            InbvSetScrollRegion(0, 0, DisplayInfo.Width - 1, DisplayInfo.Height - 1);
+            if (KiCrashDrawFrame() != KiCrashTierG3)
+            {
+                InbvInstallDisplayStringFilter(NULL);
+                InbvSuppressScreenText(TRUE);
+                InbvEnableDisplayString(TRUE);
+            }
+            else
+            {
+                /* Display blue screen */
+                InbvSolidColorFill(0, 0, DisplayInfo.Width - 1, DisplayInfo.Height - 1, BV_COLOR_BLUE);
+                InbvSetTextColor(BV_COLOR_WHITE);
+                InbvInstallDisplayStringFilter(NULL);
+                InbvEnableDisplayString(TRUE);
+                InbvSetScrollRegion(0, 0, DisplayInfo.Width - 1, DisplayInfo.Height - 1);
 #ifndef _WINKD_
-            if (KdDisplayTransportKey(FALSE))
-                InbvSetScrollRegion(0, DisplayInfo.CharacterHeight, DisplayInfo.Width - 1, DisplayInfo.Height - 1);
+                if (KdDisplayTransportKey(FALSE))
+                    InbvSetScrollRegion(0, DisplayInfo.CharacterHeight, DisplayInfo.Width - 1, DisplayInfo.Height - 1);
 #endif
+            }
         }
     }
 
@@ -1601,6 +1702,13 @@ KiHandleNestedBugCheck(
                        (PVOID)BugCheckParameter3,
                        (PVOID)BugCheckParameter4);
     KiLogBugCheckString(Line);
+
+    if (KiCrashRenderActive)
+    {
+        KiCrashRenderActive = FALSE;
+        KiCrashFrameDrawn = FALSE;
+        KiCrashFallbackScreen(Line);
+    }
 
     KeBugCheckOwnerRecursionCount++;
     if (KeBugCheckOwnerRecursionCount == 1)

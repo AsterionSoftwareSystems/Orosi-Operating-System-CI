@@ -13,6 +13,7 @@
 #include <reactos/buildno.h>
 #include <reactos/lbi.h>
 #include <reactos/smpdbg.h>
+#include <drivers/bootvid/crashres.h>
 #include "inbv/logo.h"
 
 #define NDEBUG
@@ -2093,6 +2094,7 @@ Phase1InitializationDiscard(IN PVOID Context)
     SmpDbgStartWatchdog();
 
     KeResolveCrashScreenConfig();
+    KiCacheCrashResources(VidQueryCrashResources());
 
     /* Make sure nobody touches the loader block again */
     if (LoaderBlock == KeLoaderBlock) KeLoaderBlock = NULL;

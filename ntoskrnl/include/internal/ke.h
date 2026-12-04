@@ -193,6 +193,8 @@ extern ULONG KiCrashDisplayParameters;
 extern ULONG KiCrashScreenStyleReg;
 extern ULONG KiCrashScreenLangReg;
 VOID NTAPI KeResolveCrashScreenConfig(VOID);
+struct _CR_RESOURCES;
+VOID NTAPI KiCacheCrashResources(_In_opt_ const struct _CR_RESOURCES *Resources);
 ULONG NTAPI KeGetCrashScreenMode(VOID);
 ULONG NTAPI KeGetCrashScreenStyle(VOID);
 ULONG NTAPI KeGetCrashScreenLang(VOID);

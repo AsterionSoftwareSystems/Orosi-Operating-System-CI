@@ -46,9 +46,11 @@ int __cdecl sprintf_s(char *, size_t, const char *, ...);
 int __cdecl _snprintf_s(char *, size_t, size_t, const char *, ...);
 int __cdecl swprintf_s(WCHAR *, size_t, const WCHAR *, ...);
 
+#ifndef _M_IX86
 /* HAL processor queries (hal/halarm64/kernstubs.c, forwarded by ntoskrnl). */
 NTSYSAPI ULONG NTAPI HalQueryMaximumProcessorCount(VOID);
 NTSYSAPI BOOLEAN NTAPI HalIsHyperThreadingEnabled(VOID);
+#endif
 NTSYSAPI NTSTATUS NTAPI
 RtlUnicodeToUTF8N(PCHAR, ULONG, PULONG, PCWCH, ULONG);
 NTSYSAPI NTSTATUS NTAPI
@@ -279,6 +281,7 @@ TestSecureCrt(VOID)
     ok(wbuf[0] == L'7' && wbuf[1] == 0, "swprintf_s wbuf[0]=0x%x\n", wbuf[0]);
 }
 
+#ifndef _M_IX86
 static
 VOID
 TestHalProc(VOID)
@@ -294,6 +297,7 @@ TestHalProc(VOID)
         ok(HalIsHyperThreadingEnabled() == FALSE,
            "HalIsHyperThreadingEnabled should be FALSE with one active processor\n");
 }
+#endif
 
 START_TEST(Win11NewKM)
 {
@@ -305,5 +309,7 @@ START_TEST(Win11NewKM)
     TestCrc32();
     TestUtf8();
     TestSecureCrt();
+#ifndef _M_IX86
     TestHalProc();
+#endif
 }

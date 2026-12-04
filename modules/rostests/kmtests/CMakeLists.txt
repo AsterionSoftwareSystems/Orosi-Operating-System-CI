@@ -194,7 +194,6 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_fsrtl/FsRtlDissect.c
     ntos_fsrtl/FsRtlExpression.c
     ntos_fsrtl/FsRtlFileLockState.c
-    ntos_fsrtl/FsRtlKernelEa.c
     ntos_fsrtl/FsRtlLegal.c
     ntos_fsrtl/FsRtlMcb.c
     ntos_fsrtl/FsRtlPerFileObjectContext.c
@@ -222,7 +221,6 @@ list(APPEND KMTEST_DRV_SOURCE
     ntos_io/IoDeviceTextProperties.c
     ntos_io/IoDeviceSecurity.c
     ntos_io/IoDriverKey.c
-    ntos_io/IoDriverState.c
     ntos_io/IoAllocateIrpEx.c
     ntos_io/IoDriverSection.c
     ntos_io/IoGetRequestorProcess.c
@@ -491,8 +489,10 @@ endif()
 # These call kernel exports that are only exported on 64-bit targets
 if(NOT ARCH STREQUAL "i386")
     list(APPEND KMTEST_DRV_SOURCE
+        ntos_fsrtl/FsRtlKernelEa.c
         ntos_fsrtl/FsRtlVolumeNotifyKM.c
         ntos_fsrtl/OplockKeyKM.c
+        ntos_io/IoDriverState.c
         ntos_io/IoIrpExtensionKM.c
         ntos_po/PoKernelPowerRequest.c
         ntos_ps/NtosStubExports2.c

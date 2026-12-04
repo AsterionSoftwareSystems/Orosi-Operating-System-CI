@@ -8,6 +8,7 @@
 @ stdcall VidDisplayString(str)
 @ stdcall VidDisplayStringXY(str long long long)
 @ stdcall VidInitialize(long)
+@ stdcall VidQueryCrashResources()
 @ stdcall VidQueryDisplayInfo(ptr)
 @ stdcall VidQueryFrameBufferInfo(ptr)
 @ stdcall VidRenderStatusText(str ptr long long)

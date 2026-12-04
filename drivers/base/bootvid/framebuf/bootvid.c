@@ -8,6 +8,7 @@
 
 #include "precomp.h"
 #include <bootfont/bootfont.h>
+#include "../crashfont.h"
 
 #define NDEBUG
 #include <debug.h>
@@ -18,6 +19,7 @@
 /* GLOBALS ********************************************************************/
 
 #define TAG_BOOTVID_BACKBUFFER 'bdiV'
+#define TAG_BOOTVID_CRASHRES 'rCiV'
 
 #define BOOTVID_FALLBACK_FONT_SCALE 2
 #define BOOTVID_FALLBACK_CELL_WIDTH (BOOTCHAR_WIDTH * BOOTVID_FALLBACK_FONT_SCALE)
@@ -617,6 +619,68 @@ CompactFontPixelHeight(
                (ULONG)BOOT_FONT_MAX_PIXEL_HEIGHT);
 }
 
+/*
+ * Build the bugcheck crash-screen font resources once, while the system is
+ * healthy, from the current framebuffer size. bootvid owns the block (FreeType
+ * lives here, not in ntoskrnl); the kernel caches the published pointer and the
+ * crash path only reads the glyph cache. The block and its glyph buffers are
+ * NonPagedPool and are never freed (a re-init keeps the first block valid).
+ */
+/* Per-role design-unit heights on the 1280x800 reference (crashres.h), indexed
+ * by CR_FACE_ID: title, body, brand, label, footer, dev-head, dev-hdr, dev-mono,
+ * mono. Must match the renderer's layout units. */
+static const USHORT CrFaceDesignUnits[CrFaceCount] =
+{
+    48, 21, 21, 15, 15, 28, 21, 18, 13
+};
+
+static VOID
+VidpBuildCrashResources(
+    _In_ ULONG ScreenWidth,
+    _In_ ULONG ScreenHeight)
+{
+    PCR_RESOURCES Block;
+    ULONG r, px;
+
+    if (VidQueryCrashResources() != NULL)
+        return;
+    if ((ScreenWidth == 0) || (ScreenHeight == 0))
+        return;
+
+    Block = ExAllocatePoolWithTag(NonPagedPool, sizeof(*Block), TAG_BOOTVID_CRASHRES);
+    if (Block == NULL)
+        return;
+    RtlZeroMemory(Block, sizeof(*Block));
+
+    Block->FontBuildWidth = ScreenWidth;
+    Block->FontBuildHeight = ScreenHeight;
+    VidBuildCp437Table(Block->Cp437Unicode);
+
+    /* Normal-mode faces at round(units * min(W/1280, H/800)) on the 1280x800
+     * design grid (crashres.h). The dev and mono faces stay !Valid in this first
+     * pass; the crash renderer steps down a tier without them. */
+    for (r = 0; r < CrFaceCount; r++)
+    {
+        if ((r != CrFaceTitle) && (r != CrFaceBody) && (r != CrFaceBrand) &&
+            (r != CrFaceLabel) && (r != CrFaceFooter))
+            continue;
+
+        if ((ULONGLONG)ScreenWidth * 800 <= (ULONGLONG)ScreenHeight * 1280)
+            px = (ULONG)(((ULONGLONG)CrFaceDesignUnits[r] * ScreenWidth + 640) / 1280);
+        else
+            px = (ULONG)(((ULONGLONG)CrFaceDesignUnits[r] * ScreenHeight + 400) / 800);
+        px = min(max(px, (ULONG)BOOT_FONT_MIN_PIXEL_HEIGHT), (ULONG)BOOT_FONT_MAX_PIXEL_HEIGHT);
+
+        if (BootFontInitializeUi(&Block->Faces[r], px))
+            Block->FaceValid[r] = 1;
+    }
+
+    KeMemoryBarrier();
+    Block->Ready = CR_RESOURCES_READY;
+    KeMemoryBarrier();
+    VidpPublishCrashResources(Block);
+}
+
 /* PUBLIC FUNCTIONS **********************************************************/
 
 BOOLEAN
@@ -797,6 +861,8 @@ VidInitialize(
         DPRINT1("Could not initialize the compact boot console font\n");
         CompactCellHeight = BOOTCHAR_HEIGHT + 1;
     }
+
+    VidpBuildCrashResources(ScreenWidth, ScreenHeight);
 
     /*
      * Text scrolling must end on a character boundary, but that is a

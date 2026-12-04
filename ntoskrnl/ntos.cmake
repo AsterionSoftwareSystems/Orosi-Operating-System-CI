@@ -22,6 +22,11 @@ if((ARCH STREQUAL "amd64" OR ARCH STREQUAL "arm64") AND CMAKE_C_COMPILER_ID STRE
     set_property(SOURCE ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/bug.c APPEND PROPERTY COMPILE_OPTIONS -Xclang -fasync-exceptions)
 endif()
 
+# The crash renderer runs on the double-fault IST: bound its per-frame stack use.
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang" OR CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    set_property(SOURCE ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/crashpres.c APPEND PROPERTY COMPILE_OPTIONS -Wframe-larger-than=1024)
+endif()
+
 if(ARCH STREQUAL "arm64")
     set_property(SOURCE ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/arm64/irql.c ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/arm64/spinlock.c PROPERTY SKIP_PRECOMPILE_HEADERS ON)
     set_property(SOURCE ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/arm64/irql.c ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/arm64/spinlock.c APPEND PROPERTY COMPILE_DEFINITIONS _NTHALDLL_)
@@ -183,6 +188,8 @@ list(APPEND SOURCE
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/crashcfg.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/clock.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/config.c
+    ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/crashpres.c
+    ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/crashres.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/devqueue.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/dpc.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/eventobj.c

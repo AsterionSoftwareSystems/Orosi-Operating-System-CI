@@ -261,8 +261,13 @@ public:
 
     VOID Term()
     {
-        if (IsWindow())
-            DestroyWindow();
+        /* OnFinalMessage deletes this object from inside the destroy when no
+           frame of the window is on the stack, so the ATL member, which still
+           clears m_hWnd afterwards, must not be used: destroy the raw handle
+           and touch nothing of the object after the call */
+        HWND hwnd = m_hWnd;
+        if (hwnd && ::IsWindow(hwnd))
+            ::DestroyWindow(hwnd);
     }
 
     /* A live style switch can tear the host down from inside a popup menu's

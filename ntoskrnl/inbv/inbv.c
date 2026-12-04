@@ -49,6 +49,7 @@ static BOOLEAN InbvSnapshotValid = FALSE;
 
 static BOOLEAN InbvDisplayDebugStrings = FALSE;
 static INBV_DISPLAY_STRING_FILTER InbvDisplayFilter = NULL;
+static BOOLEAN InbvScreenTextSuppressed = FALSE;
 
 
 static ULONG ResourceCount = 0;
@@ -464,7 +465,7 @@ InbvDisplayString(
         InbvAcquireLock();
 
         /* Make sure we're installed and display the string */
-        if (InbvBootDriverInstalled)
+        if (InbvBootDriverInstalled && !InbvScreenTextSuppressed)
             VidDisplayString(String);
 
         /* Print the string on the EMS port */
@@ -819,6 +820,14 @@ InbvScreenToBufferBlt(
         /* Do the blit */
         VidScreenToBufferBlt(Buffer, X, Y, Width, Height, Stride);
     }
+}
+
+VOID
+NTAPI
+InbvSuppressScreenText(
+    _In_ BOOLEAN Suppress)
+{
+    InbvScreenTextSuppressed = Suppress;
 }
 
 BOOLEAN

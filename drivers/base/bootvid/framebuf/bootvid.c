@@ -685,6 +685,58 @@ VidpBuildCrashResources(
 
 BOOLEAN
 NTAPI
+VidQueryCrashSurface(
+    _Out_ PVID_CRASH_SURFACE Surface)
+{
+    ULONG RedMask = VidpFrameBufferInfo.RedMask;
+    ULONG GreenMask = VidpFrameBufferInfo.GreenMask;
+    ULONG BlueMask = VidpFrameBufferInfo.BlueMask;
+
+    RtlZeroMemory(Surface, sizeof(*Surface));
+
+    if ((FrameBufferStart == 0) || (FrameBufferStart != PhysicalFrameBufferStart))
+        return FALSE;
+    if ((BytesPerPixel != 4) || (FrameBufferRotation != LoaderFramebufferRotationIdentity))
+        return FALSE;
+    if (RedMask && GreenMask && BlueMask &&
+        ((RedMask != 0x00FF0000) || (GreenMask != 0x0000FF00) || (BlueMask != 0x000000FF)))
+    {
+        return FALSE;
+    }
+    if ((ScreenWidth == 0) || (ScreenHeight == 0) ||
+        (ScreenWidth > FrameBufferWidth) || (ScreenHeight > FrameBufferHeight) ||
+        ((ULONGLONG)ScreenWidth * BytesPerPixel > BytesPerScanLine) ||
+        ((ULONGLONG)ScreenHeight * BytesPerScanLine > FrameBufferSize))
+    {
+        return FALSE;
+    }
+
+    Surface->Base = (PUCHAR)FrameBufferStart;
+    Surface->Stride = BytesPerScanLine;
+    Surface->Width = ScreenWidth;
+    Surface->Height = ScreenHeight;
+    Surface->Dpi = VidpDisplayDpi;
+    return TRUE;
+}
+
+VOID
+NTAPI
+VidFlushCrashSurface(
+    _In_opt_ PVOID Context,
+    _In_ ULONG Left,
+    _In_ ULONG Top,
+    _In_ ULONG Right,
+    _In_ ULONG Bottom)
+{
+    UNREFERENCED_PARAMETER(Context);
+
+    if ((Right > ScreenWidth) || (Bottom > ScreenHeight))
+        return;
+    FlushFrameRect(Left, Top, Right, Bottom);
+}
+
+BOOLEAN
+NTAPI
 VidInitialize(
     _In_ BOOLEAN SetMode)
 {

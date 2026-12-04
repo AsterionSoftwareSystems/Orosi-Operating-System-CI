@@ -6,31 +6,37 @@
  * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
  *
  * Design authority: hive BUGCHECK-PRESENTATION-SPEC.md (SS4-SS6), DESIGN.md SS3-SS6,
- * palette data generated from mockups/out/palettes16.json. Crash-path rules
- * (DESIGN.md SS7, charter SS3/SS5): no heap, no pageable data, NO float - fixed
- * point only, bounds-checked blits, never a nested bugcheck. This header holds
- * read-only constant data prepared while the system is healthy; nothing here
- * allocates or reads the registry/locale at crash time.
+ * palette data generated from mockups/out/palettes16.json. The report, profile,
+ * surface and renderer entry points are Ryan mvx2's FROZEN S1 contract in
+ * <internal/crashscr.h> (bd81ffea); this header adds only presentation-private
+ * constant data and helpers and redefines none of those types.
  *
- * Naming: all symbols are CR_/Cr-prefixed and local to the presentation engine
- * (crashpres.c). The report struct (KI_CRASH_REPORT) and the output surface are
- * Ryan mvx2's S1 contract and are included from <ke/crashscr.h> once frozen;
- * this header deliberately defines none of them.
+ * Crash-path rules (DESIGN.md SS7, charter SS3/SS5, Ryan red-pen): HIGH_LEVEL,
+ * other CPUs frozen, no heap, no pageable data, NO float (fixed point only),
+ * bounds-checked blits, no recursion, locals <= 1 KB per frame and call depth
+ * <= 4 in the renderer (build the renderer sources with -Wframe-larger-than=1024).
+ * A renderer fault is a nested stop owned by the kernel (A1), NEVER caught here:
+ * each KiCrashRenderFrame validates its preconditions and returns FALSE before
+ * the first pixel instead of recovering after a fault. This header holds only
+ * read-only data prepared while the system is healthy; nothing here allocates
+ * or reads the registry/locale at crash time.
  */
 
 #pragma once
+
+#include <internal/crashscr.h>   /* Ryan S1: KI_CRASH_REPORT/PROFILE/SURFACE/TIER... */
 
 /* ------------------------------------------------------------------------- *
  *  Fixed point (16.16). The reference grid is 1280x800 design units; the
  *  global scale s = min(W/1280, H/800) and every position/size derived from it
  *  is accumulated in 16.16. inbvgop.c uses float constants at boot; those must
- *  NOT be copied into the crash path (TECH-PLAN step 4).
+ *  NOT be copied into the crash path (TECH-PLAN step 4 / red-pen M4).
  * ------------------------------------------------------------------------- */
 
-typedef LONG CR_FIX;                         /* Q16.16 signed fixed point      */
+typedef LONG CR_FIX;                          /* Q16.16 signed fixed point      */
 
 #define CR_FRAC_BITS   16
-#define CR_ONE         (1L << CR_FRAC_BITS)   /* 1.0 in Q16.16                 */
+#define CR_ONE         (1L << CR_FRAC_BITS)    /* 1.0 in Q16.16                 */
 #define CR_HALF        (CR_ONE >> 1)
 
 #define CR_FROM_INT(i) ((CR_FIX)((LONG)(i) << CR_FRAC_BITS))
@@ -50,47 +56,40 @@ typedef LONG CR_FIX;                         /* Q16.16 signed fixed point      *
 #define CR_REF_H  800
 
 /* ------------------------------------------------------------------------- *
- *  Styles, modes, language, tier. Mode/style/lang mirror the boot-cached
- *  KiCrashScreenMode/Style/Lang (MODES.md SS3). Tier is the probe result
- *  (DESIGN.md SS6). If S1 defines equivalents, these reconcile to them.
+ *  Palette set selector. The frozen KI_CRASH_STYLE has three values
+ *  (OrosiBlue/Obsidian/Server); developer mode uses a fourth "dev slate" look
+ *  regardless of style. CrPaletteSelect() maps (Mode, Style) onto these rows.
  * ------------------------------------------------------------------------- */
 
-typedef enum _CR_STYLE
+typedef enum _CR_PALSET
 {
-    CrStyleOrosi = 0,       /* default (every edition except Server)          */
-    CrStyleObsidian = 1,
-    CrStyleServer = 2,      /* default on Server SKUs                         */
-    CrStyleDev = 3,         /* developer-mode slate (not user-selectable)     */
-    CrStyleCount = 4
-} CR_STYLE;
+    CrPalSetOrosi = 0,
+    CrPalSetObsidian = 1,
+    CrPalSetServer = 2,
+    CrPalSetDev = 3,
+    CrPalSetCount = 4
+} CR_PALSET;
 
-typedef enum _CR_MODE
+FORCEINLINE
+CR_PALSET
+CrPaletteSelect(
+    _In_ const KI_CRASH_PROFILE *Profile)
 {
-    CrModeNormal = 0,
-    CrModeDeveloper = 1
-} CR_MODE;
-
-typedef enum _CR_LANG
-{
-    CrLangEnUs = 0,
-    CrLangEsEs = 1,
-    CrLangCount = 2
-} CR_LANG;
-
-typedef enum _CR_TIER
-{
-    CrTierG0 = 0,   /* linear FB, 32bpp, direct writes, pre-rasterised atlas  */
-    CrTierG1 = 1,   /* same FB via 16-entry palette, AA by palette blend      */
-    CrTierG2 = 2,   /* VGA 640x480 planar, 16 colours, 8x13 bitmap font       */
-    CrTierG3 = 3,   /* text emergency 80x25 + serial transcript               */
-    CrTierSerialOnly = 4
-} CR_TIER;
+    if (Profile->Mode == KiCrashModeDeveloper)
+        return CrPalSetDev;
+    switch (Profile->Style)
+    {
+        case KiCrashStyleObsidian: return CrPalSetObsidian;
+        case KiCrashStyleServer:   return CrPalSetServer;
+        default:                   return CrPalSetOrosi;
+    }
+}
 
 /* ------------------------------------------------------------------------- *
- *  Colour. G0 true-colour tokens are 0x00RRGGBB (native row blit). The 16
- *  palette entries (G1/G2) are the DESIGN.md SS5 table, generated from
- *  mockups/out/palettes16.json; entries 6-12 are the blend ramp that stands
- *  in for anti-aliasing on the indexed path.
+ *  Colour. True-colour tokens (tier G1, KiCrashSurfaceLinear32) are 0x00RRGGBB
+ *  via the native row blit. The 16 palette entries (G1Reduced / G2) are the
+ *  DESIGN.md SS5 table generated from mockups/out/palettes16.json; entries 6-12
+ *  are the blend ramp that stands in for anti-aliasing on the indexed path.
  * ------------------------------------------------------------------------- */
 
 typedef enum _CR_PAL
@@ -114,29 +113,30 @@ typedef enum _CR_PAL
     CrPalCount = 16
 } CR_PAL;
 
-/* 0x00RRGGBB, indexed [CR_STYLE][CR_PAL]. Read-only; one row per style. */
-static const ULONG CrPalette16[CrStyleCount][CrPalCount] =
+/* 0x00RRGGBB, indexed [CR_PALSET][CR_PAL]. Read-only; one row per palette set. */
+static const ULONG CrPalette16[CrPalSetCount][CrPalCount] =
 {
-    /* CrStyleOrosi */
+    /* CrPalSetOrosi */
     { 0x00143A78, 0x000E2854, 0x0037507A, 0x00A8D9FF, 0x00FFFFFF, 0x00AAC4EA,
       0x00C4CEDD, 0x008A9CBC, 0x004F6B9A, 0x005F7FB1, 0x008694AA, 0x005C769F,
       0x005E8ABC, 0x00F2B84B, 0x00000000, 0x000A1D3C },
-    /* CrStyleObsidian */
+    /* CrPalSetObsidian */
     { 0x00171E29, 0x00222D3C, 0x003A4657, 0x008AAFF1, 0x00F2F5FA, 0x00A3AFC0,
       0x00BBBFC6, 0x00848A92, 0x004E545D, 0x005D6674, 0x008A919B, 0x00626E7E,
       0x0050668D, 0x00F2B84B, 0x00000000, 0x000C0F14 },
-    /* CrStyleServer */
+    /* CrPalSetServer */
     { 0x00123F4E, 0x000E303D, 0x00355B68, 0x0090D7D9, 0x00F0FAFA, 0x00A4CBD0,
       0x00B8CBCF, 0x00819CA4, 0x004A6E79, 0x005B858F, 0x007F959C, 0x00597E86,
       0x00518B94, 0x00F2B84B, 0x00000000, 0x00092027 },
-    /* CrStyleDev */
+    /* CrPalSetDev */
     { 0x00111B2A, 0x0018263A, 0x002F3845, 0x0092B9ED, 0x00F1F4F9, 0x009AA9BD,
       0x00B9BEC5, 0x00818892, 0x0049515E, 0x00566274, 0x00848D9A, 0x0059687C,
       0x00526A8C, 0x00F2B84B, 0x00000000, 0x00080E15 }
 };
 
-/* G0 gradient endpoints for the Orosi style (DESIGN.md SS5): top->bottom.
- * Gradient and rounded corners are G0-only; losing them never loses a field. */
+/* G1 true-colour gradient endpoints for the Orosi style (DESIGN.md SS5),
+ * top->bottom. Gradient and rounded corners are the true-colour tier only;
+ * losing them (G1Reduced and below) never loses a field. */
 #define CR_OROSI_GRAD_TOP     0x00174A94
 #define CR_OROSI_GRAD_BOTTOM  0x00102650
 
@@ -168,20 +168,10 @@ static const ULONG CrPalette16[CrStyleCount][CrPalCount] =
 #define CR_FACE_DEV_MONO     18     /* Mono (lucon): hex, paths               */
 
 /* Developer split layout (MODES.md SS6 / SPEC SS5.3): left report pane width as
- * a percentage of total; below this many px per pane the console is dropped. */
+ * a percentage of total; below this many px per pane the console is dropped and
+ * the debugger writes to serial only. The console is an InbvSetScrollRegion on
+ * the right pane (no AppendDebuggerText); KDBG text scrolls only there. */
 #define CR_DEV_SPLIT_LEFT_PCT   46
 #define CR_DEV_SPLIT_MIN_PANE   640
-
-/* Dump progress states (SPEC SS5.7). Reconciled with S1's KiCrashScreenProgress
- * State enum (TECH-PLAN SS4); kept here so crashpres.c can repaint %/bar only. */
-typedef enum _CR_PROGRESS_STATE
-{
-    CrProgPreparing = 0,    /* 0%, bar empty                                  */
-    CrProgWriting = 1,      /* 1-99%, bar                                     */
-    CrProgDone = 2,         /* 100% confirmed                                 */
-    CrProgNoTarget = 3,     /* no dump target, record confirmed; no %/bar     */
-    CrProgNoTargetNoRec = 4,/* no target and record not confirmed             */
-    CrProgFailed = 5        /* writer started then errored/timed out          */
-} CR_PROGRESS_STATE;
 
 /* EOF */

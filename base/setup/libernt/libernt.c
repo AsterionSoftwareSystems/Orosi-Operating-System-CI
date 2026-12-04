@@ -536,6 +536,51 @@ CollectUpgradeTarget(
     Collect->Count++;
 }
 
+/* Every directory under the system root, whether or not the new image ships anything
+ * in it. A directory an older image created keeps the descriptor that image gave it,
+ * and nothing in the new inventory ever names it, which is the gap the TODO below
+ * described. Files are deliberately left out: a carried-over file is not a launch
+ * target, and walking them would turn one pass over the tree into hundreds of
+ * thousands of descriptor writes. Depth is bounded by MAX_PATH. */
+static VOID
+CollectExistingDirectories(
+    _In_ PUPGRADE_SECURITY_ITEMS Collect,
+    _In_ PCWSTR Directory)
+{
+    WCHAR Pattern[MAX_PATH];
+    WIN32_FIND_DATAW Find;
+    HANDLE Search;
+
+    if (Collect->Failed)
+        return;
+    if (FAILED(StringCchPrintfW(Pattern, ARRAYSIZE(Pattern), L"%s\\*", Directory)))
+        return;
+
+    Search = FindFirstFileW(Pattern, &Find);
+    if (Search == INVALID_HANDLE_VALUE)
+        return;
+
+    do
+    {
+        WCHAR Child[MAX_PATH];
+
+        if (!(Find.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            continue;
+        /* Not followed, and not given a descriptor: it can point outside the system root. */
+        if (Find.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            continue;
+        if (wcscmp(Find.cFileName, L".") == 0 || wcscmp(Find.cFileName, L"..") == 0)
+            continue;
+        if (FAILED(StringCchPrintfW(Child, ARRAYSIZE(Child), L"%s\\%s", Directory, Find.cFileName)))
+            continue;
+
+        CollectUpgradeTarget(Collect, Child, TRUE);
+        CollectExistingDirectories(Collect, Child);
+    } while (!Collect->Failed && FindNextFileW(Search, &Find));
+
+    FindClose(Search);
+}
+
 /* The files the upgrade lays down get the image's security, as on a new installation */
 static NTSTATUS
 ApplyUpgradeFileSecurity(
@@ -545,6 +590,14 @@ ApplyUpgradeFileSecurity(
     {
         L"Program Files", L"Program Files\\Common Files",
         L"Program Files (x86)", L"Program Files (x86)\\Common Files",
+    };
+    /* Named as well as walked below, so that they are covered even when the walk
+     * cannot run. system32 is the one that must never be missed: winlogon refuses to
+     * launch the logon UI out of a writable directory, so an upgrade that leaves it
+     * writable produces a system that boots and cannot be logged in to. */
+    static const PCWSTR SystemFolders[] =
+    {
+        L"system32", L"system32\\drivers", L"system32\\config",
     };
     UPGRADE_SECURITY_ITEMS Collect = { 0 };
     NTSTATUS Status;
@@ -566,11 +619,25 @@ ApplyUpgradeFileSecurity(
             CollectUpgradeTarget(&Collect, Folder, TRUE);
         }
     }
+    for (Index = 0; Index < ARRAYSIZE(SystemFolders); Index++)
+    {
+        WCHAR Folder[MAX_PATH];
+
+        if (SUCCEEDED(StringCchPrintfW(Folder, ARRAYSIZE(Folder), L"%s\\%s",
+                                       pSetupData->DestinationPath.Buffer, SystemFolders[Index])))
+        {
+            CollectUpgradeTarget(&Collect, Folder, TRUE);
+        }
+    }
+    /* Directories an older image left behind, which the new inventory never names */
+    CollectExistingDirectories(&Collect, pSetupData->DestinationPath.Buffer);
+
     Status = EnumerateUpgradeTargets(pSetupData, CollectUpgradeTarget, &Collect);
     if (NT_SUCCESS(Status) && Collect.Failed)
         Status = STATUS_NO_MEMORY;
 
-    /* TODO: files the new image does not ship keep the security an older image gave them */
+    /* Files the new image does not ship still keep the security an older image gave
+     * them; their directories no longer do, which is what the launch checks read. */
     if (NT_SUCCESS(Status))
     {
         Status = InstallApplyFileSecurityToItems(Collect.VolumeRoot,

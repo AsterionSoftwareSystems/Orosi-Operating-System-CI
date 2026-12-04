@@ -440,7 +440,7 @@ static int CALLBACK ribbon_font_enum_proc(const LOGFONTW *lpe, const TEXTMETRICW
     return 1;
 }
 
-static int CALLBACK ribbon_sort_names(const void *a, const void *b)
+static int ribbon_sort_names(const void *a, const void *b)
 {
     return lstrcmpiW(*(const WCHAR *const *)a, *(const WCHAR *const *)b);
 }
@@ -523,7 +523,7 @@ static BOOL ribbon_id_in_preview_tab(UINT32 id)
            id == ID_PREVIEW_PREVPAGE || id == ID_PREVIEW_NEXTPAGE || id == ID_CLOSE_PREVIEW;
 }
 
-static HRESULT CALLBACK ribbon_query_state(UINT32 id, LeewayUICommandState *state, void *ctx)
+static HRESULT ribbon_query_state(UINT32 id, LeewayUICommandState *state, void *ctx)
 {
     static WCHAR comboLabel[64];
     HWND editor = ribbon_editor();
@@ -656,7 +656,7 @@ static HRESULT CALLBACK ribbon_query_state(UINT32 id, LeewayUICommandState *stat
     return S_OK;
 }
 
-static HRESULT CALLBACK ribbon_execute(UINT32 id, void *ctx)
+static HRESULT ribbon_execute(UINT32 id, void *ctx)
 {
     WCHAR text[128];
     UINT cch;
@@ -711,7 +711,7 @@ static HRESULT CALLBACK ribbon_execute(UINT32 id, void *ctx)
     return S_OK;
 }
 
-static void CALLBACK ribbon_recent_open(const WCHAR *path, void *context)
+static void ribbon_recent_open(const WCHAR *path, void *context)
 {
     (void)context;
     if (path && path[0])

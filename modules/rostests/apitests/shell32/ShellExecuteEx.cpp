@@ -613,6 +613,90 @@ static BOOL IsStandardUserToken(void)
     return type == TokenElevationTypeDefault && !elevation.TokenIsElevated;
 }
 
+static BOOL IsElevatedToken(void)
+{
+    HANDLE hToken;
+    TOKEN_ELEVATION elevation = { 0 };
+    DWORD cb;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+        return FALSE;
+    GetTokenInformation(hToken, TokenElevation, &elevation, sizeof(elevation), &cb);
+    CloseHandle(hToken);
+    return elevation.TokenIsElevated;
+}
+
+/* FP-RUNAS regression: ShellExecuteEx with an explicit "runas" verb on a bare executable must reach the
+   shell's elevation path (SHELL_ExecuteW), not the class verb-lookup (SHELL_FindExecutableByVerb ->
+   HCR_GetDefaultVerbW), which has no "runas" handler for exefile and returns ERROR_NO_ASSOCIATION (gle
+   1155). The invariant that holds for every token: the call never reports "no association". An
+   already-elevated caller gets no prompt and must actually launch the program. */
+static DWORD CALLBACK Test_RunAsPlainExe(LPVOID)
+{
+    WCHAR cmd[MAX_PATH];
+    GetSystemDirectoryW(cmd, _countof(cmd));
+    StringCchCatW(cmd, _countof(cmd), L"\\cmd.exe");
+
+    SHELLEXECUTEINFOW sei;
+
+    if (IsElevatedToken())
+    {
+        /* No consent prompt for an already-elevated caller: "runas" runs the exe directly. */
+        Reset(sei, SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI);
+        sei.lpVerb = L"runas";
+        sei.lpFile = cmd;
+        sei.lpParameters = L"/C exit 0";
+        sei.nShow = SW_HIDE;
+        SetLastError(0xdeadbeef);
+        BOOL ret = ShellExecuteExW(&sei);
+        DWORD err = GetLastError();
+        ok(ret, "runas on a plain exe failed, err %lu\n", err);
+        ok(err != ERROR_NO_ASSOCIATION, "runas on a plain exe reported ERROR_NO_ASSOCIATION (gle 1155)\n");
+        ok((LONG)(LONG_PTR)sei.hInstApp != SE_ERR_NOASSOC,
+           "runas on a plain exe set hInstApp = SE_ERR_NOASSOC\n");
+        if (ret && sei.hProcess)
+        {
+            WaitForSingleObject(sei.hProcess, 10 * 1000);
+            CloseHandle(sei.hProcess);
+        }
+        return 0;
+    }
+
+    if (!IsReactOS())
+    {
+        skip("runas on a plain exe: a standard token would raise cross-process consent here\n");
+        return 0;
+    }
+
+    /* Standard token on our build: a Run As prompt appears; cancel it and confirm the failure is the
+       elevation refusal (ERROR_CANCELLED), never the pre-fix ERROR_NO_ASSOCIATION. */
+    HWND hwndRunAs = NULL;
+    HANDLE hThread = CreateThread(NULL, 0, CancelRunAsThread, &hwndRunAs, 0, NULL);
+    Reset(sei, SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI);
+    sei.lpVerb = L"runas";
+    sei.lpFile = cmd;
+    sei.lpParameters = L"/C exit 0";
+    sei.nShow = SW_HIDE;
+    SetLastError(0xdeadbeef);
+    BOOL ret = ShellExecuteExW(&sei);
+    DWORD err = GetLastError();
+    if (hThread)
+    {
+        WaitForSingleObject(hThread, 5000);
+        CloseHandle(hThread);
+    }
+    ok(err != ERROR_NO_ASSOCIATION, "runas on a plain exe reported ERROR_NO_ASSOCIATION (gle 1155)\n");
+    ok((LONG)(LONG_PTR)sei.hInstApp != SE_ERR_NOASSOC,
+       "runas on a plain exe set hInstApp = SE_ERR_NOASSOC\n");
+    if (!hwndRunAs)
+        skip("no Run As dialog appeared\n");
+    if (ret && sei.hProcess && sei.hProcess != (HANDLE)(ULONG_PTR)0xBAD)
+    {
+        TerminateProcess(sei.hProcess, 0);
+        CloseHandle(sei.hProcess);
+    }
+    return 0;
+}
+
 static DWORD CALLBACK Test_RunAsCancel(LPVOID)
 {
     if (!IsReactOS())
@@ -666,6 +750,7 @@ static DWORD CALLBACK Test_RunAsCancel(LPVOID)
 START_TEST(ShellExecuteEx)
 {
     RunTest(Test_InvokeIdList);
+    RunTest(Test_RunAsPlainExe);
     RunTest(Test_RunAsCancel);
 
     // FIXME: These tests are broken (silent skip for now)

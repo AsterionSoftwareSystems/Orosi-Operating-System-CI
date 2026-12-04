@@ -22,7 +22,6 @@
 
 #define OOBE_SKIPPED            1
 #define OOBE_DEFAULT_HIVE       L"LiberNT.FirstBoot.Default"
-#define OOBE_APPLY_TIMEOUT      5000
 #define OOBE_DRIVERS_TIMEOUT    (15 * 60 * 1000)
 #define PM_APPLY_DONE           (WM_APP + 3)
 
@@ -1071,7 +1070,6 @@ FinishPageProc(
 
         case SPN_SETACTIVE:
             SetupFrameShowButtons(hwndDlg, FALSE, FALSE, TRUE);
-            SetTimer(hwndDlg, 1, OOBE_APPLY_TIMEOUT, NULL);
             Context.hwndDlg = hwndDlg;
             Context.Progress.hwndActivity = GetDlgItem(hwndDlg, IDC_ACTIVITY);
             Context.Progress.hwndItem = GetDlgItem(hwndDlg, IDC_ITEM);
@@ -1089,17 +1087,9 @@ FinishPageProc(
             return TRUE;
 
         case PM_APPLY_DONE:
-            KillTimer(hwndDlg, 1);
-            return TRUE;
-
-        case WM_TIMER:
-            KillTimer(hwndDlg, 1);
-            DPRINT1("First-boot settings not applied within %u ms\n", OOBE_APPLY_TIMEOUT);
-            EndDialog(GetParent(hwndDlg), IDCANCEL);
             return TRUE;
 
         case PM_INSTALL_DONE:
-            KillTimer(hwndDlg, 1);
             ReportFinish(hwndDlg, (DWORD)wParam);
             EndDialog(GetParent(hwndDlg), IDOK);
             return TRUE;

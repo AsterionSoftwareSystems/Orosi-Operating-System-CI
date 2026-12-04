@@ -57,7 +57,7 @@ Fail(_In_ ULONG MessageId, _In_ HRESULT hr)
         Print(IDS_TEXT_FILTER_NOT_FOUND);
     else if (FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                             NULL, Code, 0, Buffer, _countof(Buffer), NULL))
-        wprintf(L"%s\n", Buffer);
+        wprintf(L"%s", Buffer);
     return 1;
 }
 

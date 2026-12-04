@@ -1314,6 +1314,13 @@ DoUpdate:
          * an upgrade only replaces what the new inventory still lists.
          */
         RegRemoveObsoleteSettings(pSetupData->SetupInf, L"HiveInfs.Upgrade.Remove");
+
+        /*
+         * Remove device nodes the carried-over hive encoded under the previous
+         * PCI DevFn layout, so the re-enumeration on first boot does not leave
+         * a duplicate stack and an unreadable, still-lettered CD-ROM behind.
+         */
+        RegRemoveStaleDeviceNodes();
     }
 
     do

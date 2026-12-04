@@ -216,6 +216,28 @@ Fail:
     return FALSE;
 }
 
+/* Records why the object was rejected, with the SID that caused it when there is one. */
+static VOID
+WlImgpRecordReject(
+    _Out_opt_ PWLIMG_REJECT Reject,
+    _In_ WLIMG_WRITABLE_REASON Reason,
+    _In_opt_ PSID Trustee)
+{
+    PWSTR Text = NULL;
+
+    if (Reject == NULL)
+        return;
+
+    Reject->Reason = Reason;
+    Reject->Trustee[0] = L'\0';
+
+    if (Trustee != NULL && ConvertSidToStringSidW(Trustee, &Text))
+    {
+        StringCchCopyW(Reject->Trustee, ARRAYSIZE(Reject->Trustee), Text);
+        LocalFree(Text);
+    }
+}
+
 /*
  * TRUE when anyone outside SYSTEM/Administrators/TrustedInstaller can change the
  * object: an owner outside that set (owners hold WRITE_DAC implicitly), a NULL
@@ -225,7 +247,8 @@ static BOOL
 WlImgpSecurityAllowsOthers(
     _In_opt_ PSID Owner,
     _In_opt_ PACL Dacl,
-    _In_ ACCESS_MASK WriteMask)
+    _In_ ACCESS_MASK WriteMask,
+    _Out_opt_ PWLIMG_REJECT Reject)
 {
     GENERIC_MAPPING Mapping = { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
     PSID System, Admins, TrustedInstaller;
@@ -233,11 +256,20 @@ WlImgpSecurityAllowsOthers(
     DWORD i;
 
     if (!WlImgpBuildAllowedSids(&System, &Admins, &TrustedInstaller))
-        return TRUE;
-
-    if (Owner == NULL || Dacl == NULL ||
-        !(EqualSid(Owner, System) || EqualSid(Owner, Admins) || EqualSid(Owner, TrustedInstaller)))
     {
+        /* The comparison set could not be built, so no branch can be claimed:
+         * fail closed and leave the reason unset rather than name a wrong one. */
+        return TRUE;
+    }
+
+    if (Owner == NULL || Dacl == NULL)
+    {
+        WlImgpRecordReject(Reject, WlImgWritableNoSecurity, NULL);
+        goto Done;
+    }
+    if (!(EqualSid(Owner, System) || EqualSid(Owner, Admins) || EqualSid(Owner, TrustedInstaller)))
+    {
+        WlImgpRecordReject(Reject, WlImgWritableOwner, Owner);
         goto Done;
     }
 
@@ -251,6 +283,7 @@ WlImgpSecurityAllowsOthers(
 
         if (!GetAce(Dacl, i, (PVOID *)&Header))
         {
+            WlImgpRecordReject(Reject, WlImgWritableAceType, NULL);
             Result = TRUE;
             break;
         }
@@ -261,6 +294,7 @@ WlImgpSecurityAllowsOthers(
             continue;
         if (Header->AceType != ACCESS_ALLOWED_ACE_TYPE)
         {
+            WlImgpRecordReject(Reject, WlImgWritableAceType, NULL);
             Result = TRUE;
             break;
         }
@@ -279,6 +313,7 @@ WlImgpSecurityAllowsOthers(
         if (EqualSid(Sid, System) || EqualSid(Sid, Admins) || EqualSid(Sid, TrustedInstaller))
             continue;
 
+        WlImgpRecordReject(Reject, WlImgWritableAce, Sid);
         Result = TRUE;
         break;
     }
@@ -294,7 +329,8 @@ static WLIMG_STATUS
 WlImgpVerifyObjectDacl(
     _In_ HANDLE Object,
     _In_ ACCESS_MASK WriteMask,
-    _In_ WLIMG_STATUS WritableStatus)
+    _In_ WLIMG_STATUS WritableStatus,
+    _Out_opt_ PWLIMG_REJECT Reject)
 {
     PACL Dacl = NULL;
     PSID Owner = NULL;
@@ -307,7 +343,7 @@ WlImgpVerifyObjectDacl(
         return WlImgInternalError;
     }
 
-    Status = WlImgpSecurityAllowsOthers(Owner, Dacl, WriteMask) ? WritableStatus : WlImgOk;
+    Status = WlImgpSecurityAllowsOthers(Owner, Dacl, WriteMask, Reject) ? WritableStatus : WlImgOk;
 
     LocalFree(Sd);
     return Status;
@@ -315,7 +351,8 @@ WlImgpVerifyObjectDacl(
 
 static WLIMG_STATUS
 WlImgpVerifyDirectory(
-    _In_ PCWSTR ImagePath)
+    _In_ PCWSTR ImagePath,
+    _Out_opt_ PWLIMG_REJECT Reject)
 {
     WCHAR Dir[MAX_PATH];
     PWSTR LastSlash;
@@ -339,7 +376,7 @@ WlImgpVerifyDirectory(
     if (DirHandle == INVALID_HANDLE_VALUE)
         return WlImgOpenFailed;
 
-    Status = WlImgpVerifyObjectDacl(DirHandle, WLIMG_DIR_WRITE_MASK, WlImgDirectoryWritable);
+    Status = WlImgpVerifyObjectDacl(DirHandle, WLIMG_DIR_WRITE_MASK, WlImgDirectoryWritable, Reject);
     CloseHandle(DirHandle);
     return Status;
 }
@@ -351,11 +388,23 @@ WlImgOpenVerified(
     _In_ DWORD Flags,
     _Out_ PHANDLE ImageHandle)
 {
+    return WlImgOpenVerifiedEx(ImagePath, Flags, ImageHandle, NULL);
+}
+
+WLIMG_STATUS
+NTAPI
+WlImgOpenVerifiedEx(
+    _In_ PCWSTR ImagePath,
+    _In_ DWORD Flags,
+    _Out_ PHANDLE ImageHandle,
+    _Out_opt_ PWLIMG_REJECT Reject)
+{
     HANDLE File;
     BY_HANDLE_FILE_INFORMATION Info;
     WLIMG_STATUS Status;
 
     *ImageHandle = INVALID_HANDLE_VALUE;
+    WlImgpRecordReject(Reject, WlImgWritableNone, NULL);
 
     if (!WlImgpIsAbsoluteWithoutDotDot(ImagePath))
         return WlImgBadPath;
@@ -390,13 +439,13 @@ WlImgOpenVerified(
     if (Status != WlImgOk)
         goto Fail;
 
-    Status = WlImgpVerifyObjectDacl(File, WLIMG_FILE_WRITE_MASK, WlImgFileWritable);
+    Status = WlImgpVerifyObjectDacl(File, WLIMG_FILE_WRITE_MASK, WlImgFileWritable, Reject);
     if (Status != WlImgOk)
         goto Fail;
 
     if (Flags & WLIMG_CHECK_DIRECTORY)
     {
-        Status = WlImgpVerifyDirectory(ImagePath);
+        Status = WlImgpVerifyDirectory(ImagePath, Reject);
         if (Status != WlImgOk)
             goto Fail;
     }
@@ -407,6 +456,21 @@ WlImgOpenVerified(
 Fail:
     CloseHandle(File);
     return Status;
+}
+
+PCWSTR
+NTAPI
+WlImgWritableReasonName(
+    _In_ WLIMG_WRITABLE_REASON Reason)
+{
+    switch (Reason)
+    {
+        case WlImgWritableNoSecurity: return L"no-owner-or-dacl";
+        case WlImgWritableOwner:      return L"owner-not-trusted";
+        case WlImgWritableAce:        return L"write-granted-to";
+        case WlImgWritableAceType:    return L"unevaluable-entry";
+        default:                      return L"none";
+    }
 }
 
 PCWSTR

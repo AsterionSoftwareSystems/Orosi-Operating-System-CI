@@ -314,6 +314,21 @@ InbvAcquireLock(VOID)
         KeRaiseIrql(DISPATCH_LEVEL, &OldIrql);
     }
 
+    /* A frozen processor never releases the lock; take it over after a bounded spin, as kdprint does */
+    if (KeBugCheckActive)
+    {
+        ULONG64 SpinCount = 0;
+
+        while (!KeTestSpinLock(&BootDriverLock))
+        {
+            if (++SpinCount >= 100000000ULL)
+            {
+                KeInitializeSpinLock(&BootDriverLock);
+                break;
+            }
+        }
+    }
+
     /* Acquire the lock */
     KiAcquireSpinLock(&BootDriverLock);
     InbvOldIrql = OldIrql;

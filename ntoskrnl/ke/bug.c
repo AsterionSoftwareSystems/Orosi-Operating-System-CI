@@ -1362,6 +1362,19 @@ KiCrashFillException(
     }
 }
 
+VOID
+NTAPI
+KiCrashScreenProgress(
+    _In_ KI_CRASH_DUMP_STATE State,
+    _In_ ULONG Percent,
+    _In_ NTSTATUS Status)
+{
+    KiCrashReport.Dump.State = State;
+    KiCrashReport.Dump.Percent = min(Percent, 100);
+    KiCrashReport.Dump.Status = Status;
+    /* TODO: repaint through KiCrashRenderProgress once the new crash screen is drawn */
+}
+
 static
 VOID
 KiBuildCrashReport(

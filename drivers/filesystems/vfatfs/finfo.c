@@ -1111,6 +1111,35 @@ VfatGetNetworkOpenInformation(
 
 static
 NTSTATUS
+VfatGetAttributeTagInformation(
+    PVFATFCB Fcb,
+    PFILE_ATTRIBUTE_TAG_INFORMATION Info,
+    PULONG BufferLength)
+{
+    ASSERT(Info);
+    ASSERT(Fcb);
+
+    if (*BufferLength < sizeof(FILE_ATTRIBUTE_TAG_INFORMATION))
+        return STATUS_BUFFER_OVERFLOW;
+
+    /* Same attributes as FileBasicInformation; FAT has no reparse points */
+    Info->FileAttributes = *Fcb->Attributes & 0x3f;
+    if (0 == (Info->FileAttributes & (FILE_ATTRIBUTE_DIRECTORY |
+                                      FILE_ATTRIBUTE_ARCHIVE |
+                                      FILE_ATTRIBUTE_SYSTEM |
+                                      FILE_ATTRIBUTE_HIDDEN |
+                                      FILE_ATTRIBUTE_READONLY)))
+    {
+        Info->FileAttributes |= FILE_ATTRIBUTE_NORMAL;
+    }
+    Info->ReparseTag = 0;
+
+    *BufferLength -= sizeof(FILE_ATTRIBUTE_TAG_INFORMATION);
+    return STATUS_SUCCESS;
+}
+
+static
+NTSTATUS
 VfatGetEaInformation(
     PFILE_OBJECT FileObject,
     PVFATFCB Fcb,
@@ -1534,6 +1563,12 @@ VfatQueryInformation(
 
         case FileAlternateNameInformation:
             Status = STATUS_NOT_IMPLEMENTED;
+            break;
+
+        case FileAttributeTagInformation:
+            Status = VfatGetAttributeTagInformation(FCB,
+                                                    SystemBuffer,
+                                                    &BufferLength);
             break;
 
         default:

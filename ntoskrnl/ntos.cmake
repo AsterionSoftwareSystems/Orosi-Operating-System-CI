@@ -180,6 +180,7 @@ list(APPEND SOURCE
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/apc.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/balmgr.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/bug.c
+    ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/crashcfg.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/clock.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/config.c
     ${REACTOS_SOURCE_DIR}/ntoskrnl/ke/devqueue.c

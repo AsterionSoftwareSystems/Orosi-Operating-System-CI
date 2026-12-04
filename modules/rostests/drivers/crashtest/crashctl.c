@@ -1,8 +1,8 @@
 /*
- * PROJECT:     Orosi crash test harness
+ * PROJECT:     LiberNT kernel-mode tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Loads crashtest.sys and asks it to stop the machine in a chosen way
- * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software <281492504+LeewayOpenSoftware@users.noreply.github.com>
  */
 
 #include <stdio.h>
@@ -176,7 +176,6 @@ int wmain(int argc, WCHAR **argv)
         return 1;
     }
 
-    /* Only the storage scenario returns: the stop follows from the disk completion */
     wprintf(L"crashctl: request accepted, waiting for the stop\n");
     Sleep(30000);
     wprintf(L"crashctl: no stop after 30 seconds\n");

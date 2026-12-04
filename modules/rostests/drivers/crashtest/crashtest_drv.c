@@ -1,9 +1,9 @@
 /*
- * PROJECT:     Orosi crash test harness
+ * PROJECT:     LiberNT kernel-mode tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Driver that stops the machine in a chosen way, for crash screen,
  *              dump and crash path tests in lab virtual machines
- * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software <281492504+LeewayOpenSoftware@users.noreply.github.com>
  */
 
 #include <ntddk.h>
@@ -12,7 +12,7 @@
 
 #define CT_TAG 'tsrC'
 
-/* Kept in globals so that the compiler cannot prove the accesses invalid */
+/* Volatile globals keep the compiler from proving these accesses invalid */
 static volatile ULONG_PTR CtBadAddress = 0x10;
 static volatile ULONG CtStopDepth = MAXULONG;
 
@@ -195,7 +195,6 @@ CtRun(
             return STATUS_INVALID_PARAMETER;
     }
 
-    /* Reaching this point means the scenario did not stop the machine */
     DbgPrint("CRASHTEST: %s returned without a stop\n", CtScenarioNames[Request->Scenario]);
     return STATUS_UNSUCCESSFUL;
 }
@@ -247,7 +246,7 @@ CtDeviceControl(
         {
             Status = CtRun(&Request);
             if (Status == STATUS_PENDING)
-                Status = STATUS_SUCCESS; /* The disk read is on its way */
+                Status = STATUS_SUCCESS;
         }
     }
 
@@ -287,7 +286,6 @@ DriverEntry(
 
     UNREFERENCED_PARAMETER(RegistryPath);
 
-    /* System and administrators only */
     Status = IoCreateDeviceSecure(DriverObject, 0, &Device, FILE_DEVICE_UNKNOWN,
                                   FILE_DEVICE_SECURE_OPEN, TRUE,
                                   &SDDL_DEVOBJ_SYS_ALL_ADM_ALL, NULL, &CtDeviceObject);

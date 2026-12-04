@@ -847,6 +847,8 @@ FltpCompletionRoutine(
     }
 
     Irp->IoStatus = IrpCtrl->Data.IoStatus;
+    IrpCtrl->CompletedStatus = Irp->IoStatus.Status;
+    IrpCtrl->Flags |= FLTP_IRPCTRL_POST_DONE;
     if (Irp->PendingReturned)
     {
         IoMarkIrpPending(Irp);
@@ -951,6 +953,14 @@ FltpSendDown(
     else if (IrpCtrl->Flags & FLTP_IRPCTRL_IRP_PENDING)
     {
         Status = STATUS_PENDING;
+    }
+    else if (Status != STATUS_PENDING && (IrpCtrl->Flags & FLTP_IRPCTRL_POST_DONE))
+    {
+        /* The lower driver completed inline and the post-operation callbacks
+         * may have changed the result (a merged directory listing turns
+         * STATUS_NO_MORE_FILES into STATUS_SUCCESS). Return the status the IRP
+         * was completed with, as the I/O manager hands it to the caller. */
+        Status = IrpCtrl->CompletedStatus;
     }
 
     FltpDereferenceIrpCtrl(IrpCtrl);

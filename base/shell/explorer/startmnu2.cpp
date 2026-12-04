@@ -1013,8 +1013,11 @@ public:
 
     VOID Term()
     {
-        if (IsWindow())
-            DestroyWindow();
+        /* OnFinalMessage frees this object inside the destroy when no frame of
+           the window is on the stack: the ATL member would store to m_hWnd after */
+        HWND hwnd = m_hWnd;
+        if (hwnd && ::IsWindow(hwnd))
+            ::DestroyWindow(hwnd);
     }
 
     /* A live style switch can tear the host down from inside a popup menu's

@@ -74,6 +74,33 @@ FormatDiskSize(
     StringCchPrintfW(Text, cchText, L"%I64u.%I64u %s", Tenths / 10, Tenths % 10, Unit);
 }
 
+/* Like FormatDiskSize but truncates the displayed tenth instead of rounding to
+ * the nearest one. Used for the "too small" note so an available size that is
+ * just under the requirement (e.g. 15.96 GB) never rounds up to read equal to
+ * it ("only 16.0 GB; requires at least 16.0 GB"). */
+static VOID
+FormatDiskSizeFloor(
+    _In_ ULONGLONG Bytes,
+    _Out_writes_(cchText) PWSTR Text,
+    _In_ SIZE_T cchText)
+{
+    ULONGLONG Tenths;
+    PCWSTR Unit;
+
+    if (Bytes >= DISK_GIGABYTE)
+    {
+        Tenths = (Bytes * 10) / DISK_GIGABYTE;
+        Unit = L"GB";
+    }
+    else
+    {
+        Tenths = (Bytes * 10) / DISK_MEGABYTE;
+        Unit = L"MB";
+    }
+
+    StringCchPrintfW(Text, cchText, L"%I64u.%I64u %s", Tenths / 10, Tenths % 10, Unit);
+}
+
 PVOL_CREATE_INFO
 FindVolumeFormatPlan(
     _In_ PVOLENTRY Volume)
@@ -616,7 +643,7 @@ UpdateDiskButtons(
         WCHAR Available[32];
         WCHAR Required[32];
 
-        FormatDiskSize(GetPartEntrySizeInBytes(PartEntry), Available, ARRAYSIZE(Available));
+        FormatDiskSizeFloor(GetPartEntrySizeInBytes(PartEntry), Available, ARRAYSIZE(Available));
         FormatDiskSize((ULONGLONG)SetupData.USetupData.RequiredPartitionDiskSpace * DISK_MEGABYTE,
                        Required, ARRAYSIZE(Required));
         LoadPrintfW(Note, ARRAYSIZE(Note), Blocker, Available, Required);

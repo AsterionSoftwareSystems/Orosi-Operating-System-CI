@@ -682,4 +682,7 @@ WlBootSpinnerStop(VOID);
 VOID
 WlApplyUacUpgradeRule(VOID);
 
+VOID
+WlRetireStaleSetupAccount(VOID);
+
 #endif /* __WINLOGON_MAIN_H__ */

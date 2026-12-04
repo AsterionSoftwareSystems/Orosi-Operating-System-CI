@@ -1302,6 +1302,24 @@ IsPreinstallSetup(VOID)
     return Error == ERROR_SUCCESS && dwType == REG_DWORD && Rid == DOMAIN_USER_RID_ADMIN;
 }
 
+/* TRUE on an in-place upgrade. Marked by OrosiUacUpgradePending in SYSTEM\\Setup
+ * (the value the winlogon UAC upgrade rule consumes); a fresh install never sets
+ * it. On an upgrade the setup session must not touch RID 500 at all. */
+static
+BOOL
+IsUpgradeSession(VOID)
+{
+    HKEY hKey;
+    DWORD Pending = 0, cbData = sizeof(Pending), dwType;
+    LONG Error;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return FALSE;
+    Error = RegQueryValueExW(hKey, L"OrosiUacUpgradePending", NULL, &dwType, (PBYTE)&Pending, &cbData);
+    RegCloseKey(hKey);
+    return Error == ERROR_SUCCESS && dwType == REG_DWORD && Pending != 0;
+}
+
 /* TRUE only when the account-domain RID 500 positively carries a non-blank
  * password. An in-place upgrade keeps the accounts and passwords the user
  * already had, so a password set there must never be overwritten. */
@@ -1317,19 +1335,19 @@ SetupAccountHasPassword(VOID)
     SAM_HANDLE UserHandle = NULL;
     PUSER_LOGON_UI_INFORMATION Info = NULL;
     NTSTATUS Status;
-    BOOL HasPassword = FALSE;
+    BOOL HasPassword = TRUE;  /* fail closed: an unknown answer must not blank a credential */
 
     memset(&ObjectAttributes, 0, sizeof(ObjectAttributes));
     if (!NT_SUCCESS(LsaOpenPolicy(NULL, &ObjectAttributes,
                                   POLICY_VIEW_LOCAL_INFORMATION, &PolicyHandle)))
-        return FALSE;
+        return TRUE;
 
     Status = LsaQueryInformationPolicy(PolicyHandle,
                                        PolicyAccountDomainInformation,
                                        (PVOID *)&AccountDomain);
     LsaClose(PolicyHandle);
     if (!NT_SUCCESS(Status) || AccountDomain == NULL)
-        return FALSE;
+        return TRUE;
 
     if (NT_SUCCESS(SamConnect(NULL, &ServerHandle,
                               SAM_SERVER_CONNECT | SAM_SERVER_LOOKUP_DOMAIN, NULL)) &&
@@ -1823,10 +1841,16 @@ InstallLiveCD(VOID)
     if (bPreinstall)
     {
         /* F2: the setup session runs as RID 500 itself, enabled by RID;
-         * it is retired after the OOBE by F3. */
-        Status = PrepareSetupAccount();
-        if (!NT_SUCCESS(Status))
-            goto error;
+         * it is retired after the OOBE by F3. On an in-place upgrade RID 500 is
+         * a real account that must not be enabled, blanked or auto-signed-in, so
+         * the setup account is not prepared: the logon page is shown and the
+         * user signs in to finish the upgrade. */
+        if (!IsUpgradeSession())
+        {
+            Status = PrepareSetupAccount();
+            if (!NT_SUCCESS(Status))
+                goto error;
+        }
         ScheduleFirstBootSetup();
         if (EndSystemSetup() != ERROR_SUCCESS)
             goto error;

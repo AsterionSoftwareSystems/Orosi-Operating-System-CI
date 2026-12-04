@@ -3,41 +3,20 @@
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Bugcheck presentation engine: G1 true-colour renderer (Phase I, S4).
  * COPYRIGHT:   Copyright 2026 Leeway Open Software <281492504+LeewayOpenSoftware@users.noreply.github.com>
- *
- * Design authority: hive BUGCHECK-PRESENTATION-SPEC.md (SS5 composition, SS6 tiers)
- * and mockups/render.py render_normal() for the exact layout, measured against the
- * approved mockups. The report, profile and surface are Ryan mvx2's FROZEN S1
- * contract in <internal/crashscr.h>; constants, palettes and fixed point are in
- * crashpres.h; the boot-built faces and the string map are in crashres.h; the
- * baked EN/ES strings are in crashstr.h.
- *
- * Crash-path rules (SS7, Ryan red-pen): HIGH_LEVEL, other CPUs frozen, no heap, no
- * float (fixed point only), every pixel write bounds-checked, no recursion, call
- * depth <= 4, locals <= 1 KB per frame (-Wframe-larger-than=1024 on this file).
- * Each KiCrashRenderFrame validates its surface and returns FALSE before the first
- * pixel if the tier cannot be drawn (red-pen M1); a renderer fault is a nested stop
- * owned by the kernel, never caught here. Values come from the report only; no
- * Context/globals reads (red-pen M4). G1 writes straight into Surface->Base and
- * calls Surface->Flush per changed rectangle when it is non-NULL (red-pen 10).
  */
 
 #include <ntoskrnl.h>
 #include "crashpres.h"
 #include "crashstr.h"
 
-#define CR_MIX_UNIT   256   /* CrMix blend fraction denominator (t in 0..256) */
-
-/* ------------------------------------------------------------------------- *
- *  Colour. True-colour tokens are 0x00RRGGBB. CrMix blends two in integer
- *  arithmetic (t/256 of b over a), per channel, matching render.py mix().
- * ------------------------------------------------------------------------- */
+#define CR_MIX_UNIT   256
 
 static
 ULONG
 CrMix(
     _In_ ULONG A,
     _In_ ULONG B,
-    _In_ ULONG T)   /* 0..CR_MIX_UNIT */
+    _In_ ULONG T)
 {
     ULONG ia = CR_MIX_UNIT - T;
     ULONG r = (((A >> 16) & 0xFF) * ia + ((B >> 16) & 0xFF) * T) / CR_MIX_UNIT;
@@ -45,13 +24,6 @@ CrMix(
     ULONG b = (((A) & 0xFF) * ia + ((B) & 0xFF) * T) / CR_MIX_UNIT;
     return (r << 16) | (g << 8) | b;
 }
-
-/* ------------------------------------------------------------------------- *
- *  Glyph cache readers. bootvid built the faces with FreeType while healthy; the
- *  crash path only reads the prebuilt cache, so these mirror the bootfont cache
- *  accessors over the public BOOT_FONT_RENDERER layout without linking FreeType
- *  or allocating. Every offset is bounds-checked against BitmapSize.
- * ------------------------------------------------------------------------- */
 
 static
 const BOOT_FONT_GLYPH *
@@ -77,6 +49,8 @@ CrGlyphBits(
 
     if (!Face->Enabled || Face->BitmapBuffer == NULL || !G->Valid)
         return NULL;
+    if (G->Width > G->Pitch)
+        return NULL;
     if (G->BitmapOffset > Face->BitmapSize)
         return NULL;
     size = (ULONG)G->Pitch * G->Height;
@@ -84,12 +58,6 @@ CrGlyphBits(
         return NULL;
     return Face->BitmapBuffer + G->BitmapOffset;
 }
-
-/* ------------------------------------------------------------------------- *
- *  Surface primitives. Every write is clipped to [0,Width) x [0,Height) and to
- *  the stride; a caller that passes a short stride or an out-of-range rectangle
- *  draws nothing rather than scribbling past the framebuffer.
- * ------------------------------------------------------------------------- */
 
 FORCEINLINE
 PULONG
@@ -131,9 +99,6 @@ CrFillRect(
     }
 }
 
-/* Filled rectangle with rounded corners of radius R (true-colour tier only).
- * A corner pixel is dropped when it lies outside the quarter disc; the test is
- * the integer squared distance from the corner centre, no float. */
 static
 VOID
 CrFillRectRounded(
@@ -183,7 +148,6 @@ CrFillRectRounded(
     }
 }
 
-/* Vertical gradient from Top at row 0 to Bottom at the last row of the band. */
 static
 VOID
 CrGradientV(
@@ -197,8 +161,6 @@ CrGradientV(
         CrFillRect(S, 0, (LONG)y, (LONG)S->Width, 1, CrMix(Top, Bottom, y * CR_MIX_UNIT / span));
 }
 
-/* Blend one glyph's 8-bit coverage bitmap over the surface in Color, clipped.
- * PenX/BaselineY are the pen origin; the glyph is placed by its bearings. */
 static
 VOID
 CrBlitGlyph(
@@ -237,12 +199,6 @@ CrBlitGlyph(
     }
 }
 
-/* ------------------------------------------------------------------------- *
- *  Text. Strings are drawn code unit by code unit, each mapped to its CP437
- *  glyph (the strings are CP437-safe by construction, crashstr.h). Tracking is
- *  extra pen advance between glyphs (letter spacing for the brand line).
- * ------------------------------------------------------------------------- */
-
 static
 LONG
 CrTextWidthN(
@@ -272,7 +228,7 @@ CrDrawTextN(
     _In_ const CR_RESOURCES *Res,
     _In_ CR_FACE_ID FaceId,
     _In_ LONG X,
-    _In_ LONG Y,          /* top of the text cell */
+    _In_ LONG Y,
     _In_ ULONG Color,
     _In_ const WCHAR *Str,
     _In_ ULONG Count,
@@ -307,8 +263,6 @@ CrDrawText(
     CrDrawTextN(S, Res, FaceId, X, Y, Color, Str, 0xFFFFFFFF, 0);
 }
 
-/* The report carries the symbolic name, module and paths as ASCII (crashscr.h);
- * ASCII 0x20..0x7E maps onto the same CP437 glyph index. */
 static
 VOID
 CrDrawAnsi(
@@ -334,17 +288,13 @@ CrDrawAnsi(
     }
 }
 
-/* ------------------------------------------------------------------------- *
- *  Tiny integer formatters (no CRT, no heap). Each writes into a caller buffer.
- * ------------------------------------------------------------------------- */
-
 static
 VOID
 CrFmtHex(
     _Out_writes_(Cch) PWSTR Buf,
     _In_ ULONG Cch,
     _In_ ULONG Value,
-    _In_ ULONG Digits,       /* zero-padded width */
+    _In_ ULONG Digits,
     _In_ BOOLEAN Prefix)
 {
     static const WCHAR Hex[] = L"0123456789ABCDEF";
@@ -382,8 +332,6 @@ CrFmtUInt(
     return i;
 }
 
-/* Incident short id "OR-<build>-<4hex>" from the report (renderer formats it;
- * derivation is the kernel's, red-pen 7). */
 static
 VOID
 CrFmtIncident(
@@ -407,11 +355,6 @@ CrFmtIncident(
         CrFmtHex(&Buf[i], Cch - i, (ULONG)(Hash & 0xFFFF), 4, FALSE);
     }
 }
-
-/* ------------------------------------------------------------------------- *
- *  Style attributes derived from the palette set (mockups/render.py STYLES).
- *  "Big" selects the two-line title and the three-column panel (Orosi only).
- * ------------------------------------------------------------------------- */
 
 typedef struct _CR_STYLE
 {
@@ -438,12 +381,9 @@ CrGetStyle(
                 (Pal == CrPalSetDev) ? CrNameDev : CrNameOrosi;
 }
 
-/* Dump state -> (percent, up to two status string ids) and whether a bar shows.
- * Matches crashscr.h KI_CRASH_DUMP_STATE and SPEC SS5.7. Percent < 0 means no
- * bar (a plain amber-barred statement). */
 typedef struct _CR_DUMPVIEW
 {
-    LONG Percent;             /* -1 = no bar */
+    LONG Percent;
     CR_STR_ID Line[2];
     ULONG Lines;
 } CR_DUMPVIEW;
@@ -483,11 +423,6 @@ CrDumpView(
     }
 }
 
-/* ------------------------------------------------------------------------- *
- *  Logo: a filled square (rounded on the true-colour tier) with a hollow
- *  centre and the heartbeat polyline, in the accent colour (render.py logo()).
- * ------------------------------------------------------------------------- */
-
 static
 VOID
 CrDrawLogo(
@@ -505,14 +440,8 @@ CrDrawLogo(
     if (t < 2) t = 2;
     CrFillRectRounded(S, X, Y, Size, Size, Accent, r);
     CrFillRectRounded(S, X + t, Y + t, Size - 2 * t, Size - 2 * t, Bg, r > t ? r - t : 0);
-    /* TODO: the heartbeat polyline (render.py logo() line) once a bounded
-     * anti-aliased thick-line primitive lands; the framed mark reads correctly
-     * without it on the first G1 pass (pixel fidelity review: Pam). */
+    /* TODO: the heartbeat polyline (render.py logo()) once a bounded thick-line primitive lands */
 }
-
-/* ------------------------------------------------------------------------- *
- *  G1 true-colour normal composition (mockups/render.py render_normal()).
- * ------------------------------------------------------------------------- */
 
 static
 VOID
@@ -550,7 +479,6 @@ CrRenderNormalG1(
     CrGetStyle(palset, &style);
     CrDumpView(Report, &dv);
 
-    /* background */
     if (style.Gradient)
     {
         CrGradientV(S, CR_OROSI_GRAD_TOP, CR_OROSI_GRAD_BOTTOM);
@@ -571,13 +499,11 @@ CrRenderNormalG1(
     y = (H - block) * 85 / 200;
     if (y < CR_SCALE(36, s)) y = CR_SCALE(36, s);
 
-    /* brand row */
     CrDrawLogo(S, mx, y, logo, accent, bgc, style.Gradient);
     CrDrawTextN(S, Res, CrFaceBrand, mx + logo + CR_SCALE(22, s),
                 y + (logo - brandPx) / 2 - 2, text, style.Name, 0xFFFFFFFF, CR_SCALE(3, s));
     y += logo + CR_SCALE(58, s);
 
-    /* title + subtitle */
     CrDrawText(S, Res, CrFaceTitle, mx, y, text, style.Big ? T[CrStr_title_a] : T[CrStr_title_b]);
     y += titlePx * 132 / 100;
     if (style.Big)
@@ -598,7 +524,6 @@ CrRenderNormalG1(
     }
     y += CR_SCALE(26, s);
 
-    /* percent + bar + status, or the amber-barred statement */
     bh = CR_SCALE(6, s);
     if (bh < 4) bh = 4;
     if (dv.Percent < 0)
@@ -629,7 +554,6 @@ CrRenderNormalG1(
         y += statPx * 14 / 10 + CR_SCALE(22, s);
     }
 
-    /* technical panel */
     pad = CR_SCALE(22, s);
     ph = style.Panel3 ? (labPx * 11 / 10 + valPx * 29 / 10 + CR_SCALE(22, s))
                       : (labPx * 11 / 10 + valPx * 19 / 10 + CR_SCALE(20, s));
@@ -667,7 +591,6 @@ CrRenderNormalG1(
     }
     y += ph;
 
-    /* footer pinned to the bottom of the content block */
     {
         LONG fy = H - CR_SCALE(46, s);
         LONG fw;
@@ -682,10 +605,6 @@ CrRenderNormalG1(
         S->Flush(S->FlushContext, 0, 0, S->Width, S->Height);
 }
 
-/* ------------------------------------------------------------------------- *
- *  Validation and entry points.
- * ------------------------------------------------------------------------- */
-
 static
 BOOLEAN
 CrValidateLinear32(
@@ -696,6 +615,21 @@ CrValidateLinear32(
     if (S->Base == NULL || S->Width == 0 || S->Height == 0)
         return FALSE;
     if ((ULONGLONG)S->Stride < (ULONGLONG)S->Width * sizeof(ULONG))
+        return FALSE;
+    return TRUE;
+}
+
+static
+BOOLEAN
+CrG1Usable(
+    _In_ const CR_RESOURCES *Res,
+    _In_ PCKI_CRASH_SURFACE S)
+{
+    if (!CrValidateLinear32(S))
+        return FALSE;
+    if (Res->FontBuildWidth != S->Width || Res->FontBuildHeight != S->Height)
+        return FALSE;
+    if (!Res->FaceValid[CrFaceTitle] || !Res->FaceValid[CrFaceBody] || !Res->FaceValid[CrFaceBrand])
         return FALSE;
     return TRUE;
 }
@@ -717,13 +651,9 @@ KiCrashRenderFrame(
     switch (Surface->Tier)
     {
         case KiCrashTierG1:
-            if (!CrValidateLinear32(Surface))
+            if (!CrG1Usable(Res, Surface))
                 return FALSE;
-            if (!Res->FaceValid[CrFaceTitle] || !Res->FaceValid[CrFaceBody] ||
-                !Res->FaceValid[CrFaceBrand])
-                return FALSE;
-            /* TODO: developer-mode split layout (render_dev/render_dev_split);
-             * the normal layout with the dev palette is the first-pass fallback */
+            /* TODO: developer-mode split layout (render_dev/render_dev_split); the normal layout with the dev palette is the first-pass fallback */
             CrRenderNormalG1(Report, Profile, Surface, Res);
             return TRUE;
 
@@ -754,12 +684,9 @@ KiCrashRenderProgress(
         return;
     if (Res == NULL || Res->Ready != CR_RESOURCES_READY)
         return;
-    if (Surface->Tier != KiCrashTierG1 || !CrValidateLinear32(Surface))
+    if (Surface->Tier != KiCrashTierG1 || !CrG1Usable(Res, Surface))
         return;
-    /* TODO: repaint only the progress band once its rectangle is cached from the
-     * frame layout; the full repaint is correct but does more work than needed */
-    if (!Res->FaceValid[CrFaceTitle] || !Res->FaceValid[CrFaceBody] || !Res->FaceValid[CrFaceBrand])
-        return;
+    /* TODO: repaint only the progress band once its rectangle is cached from the frame layout; the full repaint is correct but does more work than needed */
     CrRenderNormalG1(Report, Profile, Surface, Res);
 }
 

@@ -25,18 +25,12 @@
 #pragma once
 
 #include <internal/crashscr.h>           /* Ryan S1: KI_CRASH_REPORT/PROFILE/SURFACE/TIER */
-#include <drivers/bootvid/crashres.h>    /* CR_RESOURCES built and owned by bootvid        */
+#include <drivers/bootvid/crashres.h>
 
-/* The crash renderer's read-only view of the bootvid-built resource block. The
- * pointer is cached by KiCacheCrashResources; CrResources() returns it or NULL,
- * and the caller trusts it only when Ready == CR_RESOURCES_READY. */
 const CR_RESOURCES *
 CrResources(VOID);
 
-/* Caches the bootvid-published block pointer (interlocked; a NULL is ignored).
- * ntoskrnl-internal: Phase1InitializationDiscard calls it once with
- * VidQueryCrashResources(). bootvid never calls it (it never frees a published
- * block, so the single cached pointer stays valid across a re-init). */
+/* ntoskrnl-internal: Phase1 caches VidQueryCrashResources() here once; bootvid never calls it. */
 VOID
 NTAPI
 KiCacheCrashResources(

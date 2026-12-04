@@ -7,9 +7,9 @@
 
 #pragma once
 
-#define CRASHTEST_DEVICE_NAME   L"\Device\CrashTest"
-#define CRASHTEST_LINK_NAME     L"\DosDevices\CrashTest"
-#define CRASHTEST_USER_PATH     L"\\.\CrashTest"
+#define CRASHTEST_DEVICE_NAME   L"\\Device\\CrashTest"
+#define CRASHTEST_LINK_NAME     L"\\DosDevices\\CrashTest"
+#define CRASHTEST_USER_PATH     L"\\\\.\\CrashTest"
 #define CRASHTEST_SERVICE_NAME  L"crashtest"
 
 #define IOCTL_CRASHTEST_RUN \

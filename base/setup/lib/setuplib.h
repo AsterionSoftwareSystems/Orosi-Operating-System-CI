@@ -273,6 +273,9 @@ RegRemoveObsoleteSettings(
     _In_ HINF SetupInf,
     _In_ PCWSTR Section);
 
+VOID
+RegRemoveStaleDeviceNodes(VOID);
+
 NTSTATUS
 NTAPI
 MountTargetRegistry(

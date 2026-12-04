@@ -726,6 +726,23 @@ jobs:
           ninja -C "$OUT" -k0
         fi
 
+    - name: Collect the i386 UAC test binaries
+      # The 32-bit uacvirt helpers are the ones virtualization applies to; the
+      # amd64 job builds no WoW64 tree, so ship them from the native i386 build.
+      run: |
+        OUT=${{steps.configure.outputs.outdir}}
+        mkdir -p apitests-out/i386
+        find "$OUT/modules/rostests/apitests" -type f -name 'uacvirt_apitest.exe' -exec cp -v {} apitests-out/i386/ \;
+        find "$OUT/modules/rostests/tests" -type f \( -name 'lowil.exe' -o -name 'elevadm.exe' -o -name 'uacvirt.exe' -o -name 'uacvirt_m.exe' -o -name 'uacvirt_a.exe' \) -exec cp -v {} apitests-out/i386/ \;
+        ls -l apitests-out/i386
+
+    - name: Upload the i386 UAC test binaries
+      uses: actions/upload-artifact@v7
+      with:
+        name: apitests-clang-i386-${{github.sha}}
+        path: apitests-out/
+        if-no-files-found: error
+
     - name: Save ccache
       id: ccache_save
       if: ${{ always() && steps.ccache_restore.outcome == 'success' }}

@@ -10,6 +10,220 @@
 
 #include <pseh/pseh2.h>
 
+#ifndef TRUSTED_QUERY_DOMAIN_NAME
+#define TRUSTED_QUERY_DOMAIN_NAME     0x0001
+#define TRUSTED_QUERY_CONTROLLERS     0x0002
+#define TRUSTED_SET_CONTROLLERS       0x0004
+#define TRUSTED_SET_POSIX_OFFSET      0x0008
+#define TRUSTED_SET_AUTH              0x0010
+#define TRUSTED_ENUMERATE_ACCOUNTS    0x0020
+#define TRUSTEDDOMAIN_ALL_ACCESS      (STANDARD_RIGHTS_REQUIRED | 0x3F)
+#endif
+
+static GENERIC_MAPPING LsapPolicyMapping =
+{
+    POLICY_READ,
+    POLICY_WRITE,
+    POLICY_EXECUTE,
+    POLICY_ALL_ACCESS
+};
+
+static GENERIC_MAPPING LsapAccountMapping =
+{
+    ACCOUNT_READ,
+    ACCOUNT_WRITE,
+    ACCOUNT_EXECUTE,
+    ACCOUNT_ALL_ACCESS
+};
+
+static GENERIC_MAPPING LsapSecretMapping =
+{
+    SECRET_READ,
+    SECRET_WRITE,
+    SECRET_EXECUTE,
+    SECRET_ALL_ACCESS
+};
+
+static GENERIC_MAPPING LsapDomainMapping =
+{
+    STANDARD_RIGHTS_READ | TRUSTED_QUERY_DOMAIN_NAME | TRUSTED_QUERY_CONTROLLERS,
+    STANDARD_RIGHTS_WRITE | TRUSTED_SET_CONTROLLERS | TRUSTED_SET_POSIX_OFFSET | TRUSTED_SET_AUTH,
+    STANDARD_RIGHTS_EXECUTE | TRUSTED_ENUMERATE_ACCOUNTS,
+    TRUSTEDDOMAIN_ALL_ACCESS
+};
+
+static PGENERIC_MAPPING
+LsapGetTypeMapping(IN LSA_DB_OBJECT_TYPE ObjectType)
+{
+    switch (ObjectType)
+    {
+        case LsaDbPolicyObject:
+            return &LsapPolicyMapping;
+
+        case LsaDbAccountObject:
+            return &LsapAccountMapping;
+
+        case LsaDbSecretObject:
+            return &LsapSecretMapping;
+
+        case LsaDbDomainObject:
+            return &LsapDomainMapping;
+
+        default:
+            return NULL;
+    }
+}
+
+/* Read the SecDesc attribute (a subkey whose default value holds a
+ * self-relative security descriptor) from an object key handle. */
+static NTSTATUS
+LsapReadKeySecDesc(IN HANDLE ObjectKeyHandle,
+                   OUT PUCHAR *SecDesc,
+                   OUT PULONG SecDescSize)
+{
+    OBJECT_ATTRIBUTES ObjectAttributes;
+    UNICODE_STRING KeyName;
+    HANDLE AttributeKey = NULL;
+    ULONG ValueSize;
+    PUCHAR Buffer = NULL;
+    NTSTATUS Status;
+
+    *SecDesc = NULL;
+    *SecDescSize = 0;
+
+    RtlInitUnicodeString(&KeyName,
+                         L"SecDesc");
+
+    InitializeObjectAttributes(&ObjectAttributes,
+                               &KeyName,
+                               OBJ_CASE_INSENSITIVE,
+                               ObjectKeyHandle,
+                               NULL);
+
+    Status = NtOpenKey(&AttributeKey,
+                       KEY_QUERY_VALUE,
+                       &ObjectAttributes);
+    if (!NT_SUCCESS(Status))
+    {
+        return Status;
+    }
+
+    ValueSize = 0;
+    Status = RtlpNtQueryValueKey(AttributeKey,
+                                 NULL,
+                                 NULL,
+                                 &ValueSize,
+                                 0);
+    if (!NT_SUCCESS(Status) && Status != STATUS_BUFFER_OVERFLOW)
+    {
+        goto Done;
+    }
+
+    Buffer = RtlAllocateHeap(RtlGetProcessHeap(), 0, ValueSize);
+    if (Buffer == NULL)
+    {
+        Status = STATUS_INSUFFICIENT_RESOURCES;
+        goto Done;
+    }
+
+    Status = RtlpNtQueryValueKey(AttributeKey,
+                                 NULL,
+                                 Buffer,
+                                 &ValueSize,
+                                 0);
+    if (!NT_SUCCESS(Status))
+    {
+        RtlFreeHeap(RtlGetProcessHeap(), 0, Buffer);
+        goto Done;
+    }
+
+    *SecDesc = Buffer;
+    *SecDescSize = ValueSize;
+
+Done:
+    NtClose(AttributeKey);
+
+    return Status;
+}
+
+/* Check the requested access against the security descriptor stored under
+ * SecDescKeyHandle for the calling client. Trusted and local callers keep
+ * the requested access; untrusted RPC clients are impersonated and checked
+ * with NtAccessCheck, and the granted mask is what the new object carries. */
+static NTSTATUS
+LsapCheckDbAccess(IN LSA_DB_OBJECT_TYPE ObjectType,
+                  IN HANDLE SecDescKeyHandle,
+                  IN ACCESS_MASK DesiredAccess,
+                  IN BOOLEAN Trusted,
+                  OUT PACCESS_MASK GrantedAccess)
+{
+    PGENERIC_MAPPING Mapping;
+    HANDLE TokenHandle = NULL;
+    PUCHAR Sd = NULL;
+    ULONG SdSize = 0;
+    UCHAR PrivilegeBuffer[sizeof(PRIVILEGE_SET) + 4 * sizeof(LUID_AND_ATTRIBUTES)];
+    ULONG PrivilegeLength = sizeof(PrivilegeBuffer);
+    ACCESS_MASK Granted = 0;
+    NTSTATUS Status;
+    NTSTATUS AccessStatus;
+    RPC_STATUS RpcStatus;
+
+    Mapping = LsapGetTypeMapping(ObjectType);
+    if (Mapping == NULL)
+        return STATUS_INVALID_PARAMETER;
+
+    RtlMapGenericMask(&DesiredAccess, Mapping);
+
+    if (!Trusted)
+    {
+        RpcStatus = RpcImpersonateClient(NULL);
+        if (RpcStatus == RPC_S_OK)
+        {
+            Status = NtOpenThreadToken(NtCurrentThread(), TOKEN_QUERY, TRUE, &TokenHandle);
+            RpcRevertToSelf();
+            if (!NT_SUCCESS(Status))
+                return Status;
+        }
+        else if (RpcStatus != RPC_S_NO_CALL_ACTIVE)
+        {
+            return STATUS_ACCESS_DENIED;
+        }
+    }
+
+    if (TokenHandle == NULL)
+    {
+        if (DesiredAccess & MAXIMUM_ALLOWED)
+            DesiredAccess = (DesiredAccess & ~MAXIMUM_ALLOWED) | Mapping->GenericAll;
+        *GrantedAccess = DesiredAccess;
+        return STATUS_SUCCESS;
+    }
+
+    Status = LsapReadKeySecDesc(SecDescKeyHandle, &Sd, &SdSize);
+    if (!NT_SUCCESS(Status))
+        goto Done;
+
+    Status = NtAccessCheck(Sd,
+                           TokenHandle,
+                           DesiredAccess,
+                           Mapping,
+                           (PPRIVILEGE_SET)PrivilegeBuffer,
+                           &PrivilegeLength,
+                           &Granted,
+                           &AccessStatus);
+    if (NT_SUCCESS(Status))
+        Status = AccessStatus;
+    if (NT_SUCCESS(Status))
+        *GrantedAccess = Granted;
+
+Done:
+    if (Sd != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, Sd);
+
+    NtClose(TokenHandle);
+
+    return Status;
+}
+
 /* GLOBALS *****************************************************************/
 
 static HANDLE SecurityKeyHandle = NULL;
@@ -695,6 +909,31 @@ LsapCreateDbObject(IN PLSA_DB_OBJECT ParentObject,
         }
     }
 
+    if (!Trusted)
+    {
+        ACCESS_MASK GrantedAccess = 0;
+
+        /* A new object carries no descriptor yet: the caller must hold the
+         * requested access on the parent it is created under. */
+        if (ParentObject == NULL)
+        {
+            NtClose(ObjectKeyHandle);
+            return STATUS_ACCESS_DENIED;
+        }
+
+        Status = LsapCheckDbAccess(ObjectType,
+                                   ParentObject->KeyHandle,
+                                   DesiredAccess,
+                                   Trusted,
+                                   &GrantedAccess);
+        if (!NT_SUCCESS(Status))
+        {
+            NtClose(ObjectKeyHandle);
+            return Status;
+        }
+        DesiredAccess = GrantedAccess;
+    }
+
     NewObject = RtlAllocateHeap(RtlGetProcessHeap(),
                                 0,
                                 sizeof(LSA_DB_OBJECT));
@@ -806,6 +1045,22 @@ LsapOpenDbObject(IN PLSA_DB_OBJECT ParentObject,
         {
             return Status;
         }
+    }
+
+    {
+        ACCESS_MASK GrantedAccess = 0;
+
+        Status = LsapCheckDbAccess(ObjectType,
+                                   ObjectKeyHandle,
+                                   DesiredAccess,
+                                   Trusted,
+                                   &GrantedAccess);
+        if (!NT_SUCCESS(Status))
+        {
+            NtClose(ObjectKeyHandle);
+            return Status;
+        }
+        DesiredAccess = GrantedAccess;
     }
 
     NewObject = RtlAllocateHeap(RtlGetProcessHeap(),

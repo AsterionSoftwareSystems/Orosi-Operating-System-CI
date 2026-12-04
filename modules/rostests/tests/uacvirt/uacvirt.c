@@ -134,6 +134,26 @@ static int FileWrite(const char *Path, const char *Text)
     return 0;
 }
 
+/* ft <path> <text>: truncate an existing file and write, as TRUNCATE_EXISTING does */
+static int FileTruncate(const char *Path, const char *Text)
+{
+    HANDLE File = CreateFileA(Path, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD Done;
+
+    if (File == INVALID_HANDLE_VALUE)
+        return Fail("ft", GetLastError());
+    if (!WriteFile(File, Text, (DWORD)strlen(Text), &Done, NULL))
+    {
+        DWORD Err = GetLastError();
+
+        CloseHandle(File);
+        return Fail("ft", Err);
+    }
+    CloseHandle(File);
+    printf("ft ok %lu bytes\n", Done);
+    return 0;
+}
+
 static int FileAppend(const char *Path, const char *Text)
 {
     HANDLE File = CreateFileA(Path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
@@ -814,7 +834,7 @@ static int RegSetHandle(const char *Handle, const char *Name, const char *Value)
 
 static int Usage(void)
 {
-    printf("uacvirt: tok | tokset <0|1> | toksetp <0|1> | fw <path> <text> | fr <path> | fd <path> | fmv <a> <b> | frn <path> <newname> |\n"
+    printf("uacvirt: tok | tokset <0|1> | toksetp <0|1> | fw <path> <text> | ft <path> <text> | fr <path> | fd <path> | fmv <a> <b> | frn <path> <newname> |\n"
            "        fls <dir> | fn <path> | rw <key> <name> <dword> | rc <key> | rr <key> <name|(default)> |\n"
            "        rd <key> [name] | rls <key> | rnotify <key> <ms>\n");
     return 1;
@@ -950,6 +970,8 @@ static int Dispatch(int argc, char **argv)
         return FileRead(argv[2]);
     if (!strcmp(C, "fa") && argc == 4)
         return FileAppend(argv[2], argv[3]);
+    if (!strcmp(C, "ft") && argc == 4)
+        return FileTruncate(argv[2], argv[3]);
     if (!strcmp(C, "fd") && argc == 3)
         return FileDelete(argv[2]);
     if (!strcmp(C, "fmv") && argc == 4)

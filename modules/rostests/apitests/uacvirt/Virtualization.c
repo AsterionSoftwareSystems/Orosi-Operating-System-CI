@@ -696,6 +696,29 @@ static void RunModifyRows(VUSER *U1, VUSER *U2)
     if (Hold != INVALID_HANDLE_VALUE)
         CloseHandle(Hold);
 
+    /* the same hold refuses the truncating dispositions too (Win11 26100): no empty store copy shadows the file */
+    WriteReal(PROBE_REAL_DIR L"\\m2w.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m2w.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Hold = CreateFileW(PROBE_REAL_DIR L"\\m2w.txt", GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"fw \"C:\\Program Files\\VirtT\\m2w.txt\" new", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5") && !Exists(Store), "overwrite existing: CREATE_ALWAYS on a file held without sharing must be denied (Win11 26100) and leave no store copy: %s\n", Out);
+    if (Hold != INVALID_HANDLE_VALUE)
+        CloseHandle(Hold);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\m2w.txt", "orig", "held overwrite");
+    DeleteFileW(Store);
+
+    WriteReal(PROBE_REAL_DIR L"\\m2t.txt", "orig");
+    StorePath(U1, L"Program Files\\VirtT\\m2t.txt", Store, _countof(Store));
+    DeleteFileW(Store);
+    Hold = CreateFileW(PROBE_REAL_DIR L"\\m2t.txt", GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    Code = RunProbe(U1, L"uacvirt32.exe", L"ft \"C:\\Program Files\\VirtT\\m2t.txt\" new", Out, sizeof(Out));
+    ok(Code != 0 && Has(Out, "win32=5") && !Exists(Store), "truncate existing: TRUNCATE_EXISTING on a file held without sharing must be denied (Win11 26100) and leave no store copy: %s\n", Out);
+    if (Hold != INVALID_HANDLE_VALUE)
+        CloseHandle(Hold);
+    CheckRealUnchanged(PROBE_REAL_DIR L"\\m2t.txt", "orig", "held truncate");
+    DeleteFileW(Store);
+
     /* a junction planted at the store parent towards System32 must not carry the copy */
     CreateDirectoryW(L"C:\\Program Files\\VirtCJ", NULL);
     WriteReal(L"C:\\Program Files\\VirtCJ\\m3.txt", "orig");

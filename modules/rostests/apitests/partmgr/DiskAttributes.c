@@ -50,7 +50,7 @@ START_TEST(DiskAttributes)
         {
             ok_ntstatus(Status, STATUS_BUFFER_TOO_SMALL);
             ok(IoStatus.Information == 0, "Length %lu: Information %Iu\n",
-               Sizes[Index], IoStatus.Information);
+               Sizes[Index], (size_t)IoStatus.Information);
             Start = 0;
         }
         else
@@ -59,7 +59,7 @@ START_TEST(DiskAttributes)
             if (!NT_SUCCESS(Status))
                 continue;
             ok(IoStatus.Information == sizeof(GET_DISK_ATTRIBUTES),
-               "Length %lu: Information %Iu\n", Sizes[Index], IoStatus.Information);
+               "Length %lu: Information %Iu\n", Sizes[Index], (size_t)IoStatus.Information);
             ok(Buffer.Attributes.Version == sizeof(GET_DISK_ATTRIBUTES),
                "Version %lu\n", Buffer.Attributes.Version);
             ok(Buffer.Attributes.Reserved1 == 0, "Reserved1 %lu\n", Buffer.Attributes.Reserved1);

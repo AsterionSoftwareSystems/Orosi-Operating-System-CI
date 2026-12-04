@@ -607,8 +607,24 @@ UpdateDiskButtons(
     EnableDlgItem(hwndDlg, IDC_DISKERASE, PartEntry && DiskHasPartitions(PartEntry->DiskEntry));
 
     Note[0] = UNICODE_NULL;
-    if (PartEntry && Blocker)
+    if (PartEntry && Blocker == IDS_DISK_TOO_SMALL)
+    {
+        /* State the required versus available space (Windows-style) so the
+         * user can pick a larger region, or extend this one, instead of being
+         * told only that it is "too small". IDS_DISK_TOO_SMALL is a printf
+         * format string (available, required) in the in-tree locales. */
+        WCHAR Available[32];
+        WCHAR Required[32];
+
+        FormatDiskSize(GetPartEntrySizeInBytes(PartEntry), Available, ARRAYSIZE(Available));
+        FormatDiskSize((ULONGLONG)SetupData.USetupData.RequiredPartitionDiskSpace * DISK_MEGABYTE,
+                       Required, ARRAYSIZE(Required));
+        LoadPrintfW(Note, ARRAYSIZE(Note), Blocker, Available, Required);
+    }
+    else if (PartEntry && Blocker)
+    {
         LoadStringW(pSetupData->hInstance, Blocker, Note, ARRAYSIZE(Note));
+    }
     SetDlgItemTextW(hwndDlg, IDC_DISKNOTE, Note);
 
     UpdateDiskInfo(hwndDlg, PartEntry);

@@ -218,7 +218,7 @@ BEGIN
     IDS_DISK_SELECT "Select where to install Orosi."
     IDS_DISK_NO_REGION "This space is too small to hold a new partition."
     IDS_DISK_NOT_BASIC "Orosi cannot be installed on this partition. Select a primary partition or unallocated space."
-    IDS_DISK_TOO_SMALL "This partition is too small to install Orosi."
+    IDS_DISK_TOO_SMALL "This partition is only %s; Orosi requires at least %s. Select a larger partition, or extend this one."
     IDS_DISK_MBR_ON_UEFI "Orosi cannot be installed to this disk. The selected disk has an MBR partition table. On EFI systems, Orosi can only be installed to GPT disks."
     IDS_DISK_GPT_ON_BIOS "Orosi cannot be installed to this disk. The selected disk is of the GPT partition style."
     IDS_DISK_NOT_FIRMWARE "The firmware of this computer does not see the selected drive, so Orosi may not start from it.\n\nClick OK to use it anyway."

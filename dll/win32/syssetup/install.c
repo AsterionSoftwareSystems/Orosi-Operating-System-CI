@@ -1728,6 +1728,8 @@ EndSystemSetup(VOID)
     Error = RegSetValueExW(hKey, L"SystemSetupInProgress", 0, REG_DWORD, (PBYTE)&dwValue, sizeof(dwValue));
     if (Error == ERROR_SUCCESS)
         Error = RegSetValueExW(hKey, L"SetupType", 0, REG_DWORD, (PBYTE)&dwValue, sizeof(dwValue));
+    /* The upgrade-session marker has served its only reader (IsUpgradeSession); drop it so it never outlives setup */
+    RegDeleteValueW(hKey, L"OrosiUpgradeSetupSession");
     if (Error == ERROR_SUCCESS)
         Error = RegFlushKey(hKey);
     RegCloseKey(hKey);

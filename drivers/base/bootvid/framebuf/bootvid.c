@@ -619,16 +619,7 @@ CompactFontPixelHeight(
                (ULONG)BOOT_FONT_MAX_PIXEL_HEIGHT);
 }
 
-/*
- * Build the bugcheck crash-screen font resources once, while the system is
- * healthy, from the current framebuffer size. bootvid owns the block (FreeType
- * lives here, not in ntoskrnl); the kernel caches the published pointer and the
- * crash path only reads the glyph cache. The block and its glyph buffers are
- * NonPagedPool and are never freed (a re-init keeps the first block valid).
- */
-/* Per-role design-unit heights on the 1280x800 reference (crashres.h), indexed
- * by CR_FACE_ID: title, body, brand, label, footer, dev-head, dev-hdr, dev-mono,
- * mono. Must match the renderer's layout units. */
+/* Design units per CR_FACE_ID; must match the crash renderer's layout units. */
 static const USHORT CrFaceDesignUnits[CrFaceCount] =
 {
     48, 21, 21, 15, 15, 28, 21, 18, 13
@@ -656,9 +647,6 @@ VidpBuildCrashResources(
     Block->FontBuildHeight = ScreenHeight;
     VidBuildCp437Table(Block->Cp437Unicode);
 
-    /* Normal-mode faces at round(units * min(W/1280, H/800)) on the 1280x800
-     * design grid (crashres.h). The dev and mono faces stay !Valid in this first
-     * pass; the crash renderer steps down a tier without them. */
     for (r = 0; r < CrFaceCount; r++)
     {
         if ((r != CrFaceTitle) && (r != CrFaceBody) && (r != CrFaceBrand) &&

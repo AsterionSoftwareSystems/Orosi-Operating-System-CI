@@ -9,6 +9,7 @@ include_directories(
 add_subdirectory(example)
 add_subdirectory(atadump)
 add_subdirectory(fltmgr)
+add_subdirectory(fsrtl_sector_info)
 add_subdirectory(hidparse)
 add_subdirectory(kernel32)
 add_subdirectory(nsi)
@@ -680,6 +681,7 @@ list(APPEND KMTEST_SOURCE
     kmtest/testlist.c
 
     example/Example_user.c
+    fsrtl_sector_info/FsRtlSectorInfo_user.c
 
     fltmgr/fltmgr_io/fltmgr_io_user.c
     fltmgr/fltmgr_scan/fltmgr_scan_user.c

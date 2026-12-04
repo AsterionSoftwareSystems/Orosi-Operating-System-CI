@@ -39,6 +39,7 @@ static volatile LONG FixtureRunning;
 
 static
 VOID
+NTAPI
 CompleteQuery(IN PDEVICE_OBJECT DeviceObject, IN PVOID Context)
 {
     PPENDING_QUERY Query = Context;

@@ -493,9 +493,12 @@ SeclCreateProcessWithLogonW(
     ZeroMemory(&StartupInfo, sizeof(StartupInfo));
     StartupInfo.cb = sizeof(StartupInfo);
     StartupInfo.lpDesktop = pRequest->Desktop ? pRequest->Desktop : L"WinSta0\\Default";
-    if (pRequest->dwDesktopInherited && !CallerIsServiceAccount(hBinding))
+    if (pRequest->hToken == 0 && pRequest->dwDesktopInherited && !CallerIsServiceAccount(hBinding))
     {
-        /* a process that cannot reach its window station dies in user32 before the caller sees it;
+        /* Only the logon path grants the window station and desktop to a freshly logged-on
+           user. When the caller hands over its own token, the child runs in the caller's
+           session on a desktop the caller already reaches, so no grant and no watch are added.
+           a process that cannot reach its window station dies in user32 before the caller sees it;
            the refused grant is the honest answer */
         Grant = GrantDesktopAccess(hBinding, hToken, StartupInfo.lpDesktop, SessionId, &dwError);
         if (Grant == NULL)

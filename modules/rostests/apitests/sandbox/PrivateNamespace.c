@@ -159,7 +159,7 @@ TestEmptyLabelBoundary(void)
 
     InitializeObjectAttributes(&Attributes, NULL, 0, NULL, NULL);
     Status = NtCreatePrivateNamespace(&Namespace, MAXIMUM_ALLOWED, &Attributes, &Boundary);
-    ok(Status == STATUS_SUCCESS, "integrity label without a sub-authority: 0x%lx\n", Status);
+    ok(Status == STATUS_INVALID_PARAMETER, "integrity label without a sub-authority: 0x%lx\n", Status);
     if (NT_SUCCESS(Status)) NtClose(Namespace);
 }
 

@@ -2673,6 +2673,22 @@ static HRESULT get_caller(struct caller *c)
     return S_OK;
 }
 
+/* Gate for the ATSVC (NetrJob*) interface: the caller must be a local
+ * administrator or LocalSystem, as on Windows, where the atsvc pipe only
+ * accepts administrators. */
+BOOL schedsvc_caller_is_admin(void)
+{
+    struct caller c;
+    BOOL admin = FALSE;
+
+    if (get_caller(&c) == S_OK)
+    {
+        admin = c.admin;
+        free_caller(&c);
+    }
+    return admin;
+}
+
 /* The caller must be an administrator or the account the task runs as. */
 static HRESULT check_owner(const struct caller *c, const WCHAR *path, const struct task_def *def)
 {

@@ -55,4 +55,7 @@ DWORD engine_task_state(const WCHAR *path, BOOL enabled);
 HRESULT engine_runtimes(const WCHAR *path, const SYSTEMTIME *start, const SYSTEMTIME *end, DWORD n_requested,
                         DWORD *n_runtimes, SYSTEMTIME **runtimes);
 
+/* TRUE when the RPC caller is a local administrator or LocalSystem. */
+BOOL schedsvc_caller_is_admin(void);
+
 #endif /* __WINE_SCHEDSVC_PRIVATE_H__ */

@@ -1640,7 +1640,7 @@ PrefixMatchBoundaryW(
  * boundary ('&' or end of data)? */
 static BOOLEAN
 ContainsWideString(
-    _In_ PCUCHAR Data,
+    _In_ const UCHAR *Data,
     _In_ ULONG ByteLength,
     _In_ PCWSTR Needle)
 {
@@ -2090,7 +2090,7 @@ PurgeStaleMountedDevices(
         Match = FALSE;
         if (Info->DataLength && Info->NameLength < sizeof(ValueName))
         {
-            PCUCHAR Data = (PCUCHAR)Info + Info->DataOffset;
+            const UCHAR *Data = (const UCHAR *)Info + Info->DataOffset;
             for (i = 0; i < Stale->Count; ++i)
             {
                 if (ContainsWideString(Data, Info->DataLength, Stale->ParentIdPrefix[i]))

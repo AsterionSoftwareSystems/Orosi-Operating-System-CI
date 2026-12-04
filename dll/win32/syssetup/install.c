@@ -1302,6 +1302,59 @@ IsPreinstallSetup(VOID)
     return Error == ERROR_SUCCESS && dwType == REG_DWORD && Rid == DOMAIN_USER_RID_ADMIN;
 }
 
+/* TRUE only when the account-domain RID 500 positively carries a non-blank
+ * password. An in-place upgrade keeps the accounts and passwords the user
+ * already had, so a password set there must never be overwritten. */
+static
+BOOL
+SetupAccountHasPassword(VOID)
+{
+    LSA_OBJECT_ATTRIBUTES ObjectAttributes;
+    LSA_HANDLE PolicyHandle = NULL;
+    PPOLICY_ACCOUNT_DOMAIN_INFO AccountDomain = NULL;
+    SAM_HANDLE ServerHandle = NULL;
+    SAM_HANDLE DomainHandle = NULL;
+    SAM_HANDLE UserHandle = NULL;
+    PUSER_LOGON_UI_INFORMATION Info = NULL;
+    NTSTATUS Status;
+    BOOL HasPassword = FALSE;
+
+    memset(&ObjectAttributes, 0, sizeof(ObjectAttributes));
+    if (!NT_SUCCESS(LsaOpenPolicy(NULL, &ObjectAttributes,
+                                  POLICY_VIEW_LOCAL_INFORMATION, &PolicyHandle)))
+        return FALSE;
+
+    Status = LsaQueryInformationPolicy(PolicyHandle,
+                                       PolicyAccountDomainInformation,
+                                       (PVOID *)&AccountDomain);
+    LsaClose(PolicyHandle);
+    if (!NT_SUCCESS(Status) || AccountDomain == NULL)
+        return FALSE;
+
+    if (NT_SUCCESS(SamConnect(NULL, &ServerHandle,
+                              SAM_SERVER_CONNECT | SAM_SERVER_LOOKUP_DOMAIN, NULL)) &&
+        NT_SUCCESS(SamOpenDomain(ServerHandle, DOMAIN_LOOKUP,
+                                 AccountDomain->DomainSid, &DomainHandle)) &&
+        NT_SUCCESS(SamOpenUser(DomainHandle, USER_READ_GENERAL | USER_READ_ACCOUNT,
+                               DOMAIN_USER_RID_ADMIN, &UserHandle)) &&
+        NT_SUCCESS(SamQueryInformationUser(UserHandle, UserLogonUIInformation,
+                                           (PVOID *)&Info)) && Info != NULL)
+    {
+        HasPassword = !Info->PasswordIsBlank;
+    }
+
+    if (Info != NULL)
+        SamFreeMemory(Info);
+    if (UserHandle != NULL)
+        SamCloseHandle(UserHandle);
+    if (DomainHandle != NULL)
+        SamCloseHandle(DomainHandle);
+    if (ServerHandle != NULL)
+        SamCloseHandle(ServerHandle);
+    LsaFreeMemory(AccountDomain);
+    return HasPassword;
+}
+
 /* Enable the account-domain RID 500 for the setup session and point the
  * autologon at it. The name is resolved from the SID, so a localized SAM
  * works; the account is addressed by RID, so no name lookup can touch the
@@ -1327,6 +1380,17 @@ PrepareSetupAccount(VOID)
     HKEY hKey = NULL;
     NTSTATUS Status = STATUS_UNSUCCESSFUL;
     LONG Error;
+
+    /* Do not disturb an account that already has a password: on an upgrade the
+       built-in administrator may carry one, and blanking it to drive a setup
+       autologon would both destroy the credential and leave the machine
+       signing in with no password. Leave it untouched and let the normal
+       logon path run. */
+    if (SetupAccountHasPassword())
+    {
+        DPRINT1("PrepareSetupAccount: RID 500 already has a password; left untouched\n");
+        return STATUS_SUCCESS;
+    }
 
     memset(&ObjectAttributes, 0, sizeof(ObjectAttributes));
     Status = LsaOpenPolicy(NULL, &ObjectAttributes,

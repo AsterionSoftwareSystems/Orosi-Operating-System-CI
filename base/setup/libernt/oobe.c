@@ -786,6 +786,23 @@ done:
     return Error;
 }
 
+/* An in-place upgrade keeps every migrated account, so it creates no new user
+ * and the setup account is never retired through the first-boot wizard. Drop
+ * the preinstall marker once the upgrade has finished so the setup autologon
+ * cannot sign an account in on any later boot. The enabled state of the
+ * accounts is left to the upgrade UAC rule. */
+static VOID
+RetireUpgradeSetupAccount(VOID)
+{
+    HKEY hKey;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\Setup", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        RegDeleteValueW(hKey, L"SetupAccountRid");
+        RegCloseKey(hKey);
+    }
+}
+
 static VOID
 InstallMissingDrivers(
     _In_ POOBE_PROGRESS Progress)
@@ -1356,6 +1373,8 @@ wWinMain(
 
     if (!ComponentsOnly && UpgradeInstalledCopy())
     {
+        if (FirstBootRun)
+            RetireUpgradeSetupAccount();
         if (SUCCEEDED(hrCom))
             CoUninitialize();
         return OOBE_SKIPPED;

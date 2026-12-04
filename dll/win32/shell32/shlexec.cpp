@@ -2870,9 +2870,6 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
     CHeapPtr<WCHAR, CLocalAllocator> wcmdAlloc;
 
     /* Only execute if it has an executable extension */
-    /* An explicit "runas"/"runasuser" verb on a bare executable must reach SHELL_ExecuteW, which is the
-     * only place that performs the elevation; the class verb-lookup path (SHELL_FindExecutableByVerb ->
-     * HCR_GetDefaultVerbW) returns SE_ERR_NOASSOC (gle 1155) for exefile, so admit it to the direct path. */
     BOOL bElevationVerb = sei_tmp.lpVerb &&
                           (!StrCmpIW(sei_tmp.lpVerb, L"runas") || !StrCmpIW(sei_tmp.lpVerb, L"runasuser"));
     if (PathIsExeW(lpFile) && (!sei_tmp.lpVerb || !*sei_tmp.lpVerb || bVerbResolved || bElevationVerb))
@@ -2939,9 +2936,6 @@ static BOOL SHELL_execute(LPSHELLEXECUTEINFOW sei, SHELL_ExecuteW32 execfunc)
             return TRUE;
         if (bElevationVerb && bExeFound)
         {
-            /* The elevation attempt was made and failed; SHELL_ExecuteW already set the specific error
-             * (ERROR_CANCELLED when the prompt was dismissed, else the logon/elevation error). Do not fall
-             * through to the class verb lookup, which would mask it with ERROR_NO_ASSOCIATION (gle 1155). */
             sei->hInstApp = (HINSTANCE)retval;
             return FALSE;
         }

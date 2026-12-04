@@ -10,6 +10,7 @@
 
 #include <ntoskrnl.h>
 #include <internal/dump.h>
+#include <internal/crashscr.h>
 
 #ifdef KDBG
 #include <kdbg/kdb.h>
@@ -1339,6 +1340,98 @@ KiDisplayBugCheckTransport(VOID)
 }
 #endif
 
+KI_CRASH_REPORT KiCrashReport;
+static CHAR KiCrashSymbolicName[64];
+
+static
+VOID
+KiCrashFillException(
+    _Inout_ PKI_CRASH_REPORT Report)
+{
+    switch (Report->BugCheckCode)
+    {
+        case KMODE_EXCEPTION_NOT_HANDLED:
+        case KERNEL_MODE_EXCEPTION_NOT_HANDLED:
+        case SYSTEM_THREAD_EXCEPTION_NOT_HANDLED:
+            Report->ExceptionCode = (NTSTATUS)Report->Parameters[0];
+            Report->ExceptionAddress = Report->Parameters[1];
+            break;
+
+        default:
+            break;
+    }
+}
+
+static
+VOID
+KiBuildCrashReport(
+    _In_ PKPRCB Prcb,
+    _In_opt_ PCSTR HardErrorCaption,
+    _In_opt_ PCSTR HardErrorMessage,
+    _In_opt_ PKTRAP_FRAME TrapFrame,
+    _In_ PCONTEXT Context,
+    _In_ BOOLEAN DoubleFault)
+{
+    PKI_CRASH_REPORT Report = &KiCrashReport;
+    ANSI_STRING Name;
+    PKTHREAD Thread;
+    PEPROCESS Process;
+    ULONG Index;
+
+    RtlZeroMemory(Report, sizeof(*Report));
+    Report->Version = KI_CRASH_REPORT_VERSION;
+    Report->BugCheckCode = (ULONG)KiBugCheckData[0];
+    for (Index = 0; Index < RTL_NUMBER_OF(Report->Parameters); Index++)
+        Report->Parameters[Index] = KiBugCheckData[Index + 1];
+
+    KiCrashSymbolicName[0] = ANSI_NULL;
+    if (KeGetBugMessageText(Report->BugCheckCode, &Name))
+    {
+        Index = min(Name.Length, sizeof(KiCrashSymbolicName) - 1);
+        RtlCopyMemory(KiCrashSymbolicName, Name.Buffer, Index);
+        KiCrashSymbolicName[Index] = ANSI_NULL;
+    }
+    Report->SymbolicName = KiCrashSymbolicName;
+    Report->HardErrorCaption = HardErrorCaption;
+    Report->HardErrorMessage = HardErrorMessage;
+
+    if (KiBugCheckDriver)
+    {
+        Report->ModuleConfidence = KiCrashModuleAttributed;
+        KeBugCheckUnicodeToAnsi(KiBugCheckDriver, Report->ModuleName, sizeof(Report->ModuleName));
+    }
+    /* TODO: module and offset from the trap PC when it lies in a non-kernel image (KiCrashModuleFromTrapPc) */
+
+    Thread = Prcb->CurrentThread;
+    if (Thread)
+    {
+        Process = (PEPROCESS)Thread->ApcState.Process;
+        if (Process)
+        {
+            RtlCopyMemory(Report->ProcessName, Process->ImageFileName,
+                          min(sizeof(Report->ProcessName) - 1, sizeof(Process->ImageFileName)));
+            Report->ProcessId = (ULONG_PTR)Process->UniqueProcessId;
+        }
+        Report->ThreadId = (ULONG_PTR)((PETHREAD)Thread)->Cid.UniqueThread;
+    }
+
+    Report->Processor = Prcb->Number;
+    Report->ProcessorCount = (ULONG)KeNumberProcessors;
+    Report->Irql = Prcb->DebuggerSavedIRQL;
+    Report->DebuggerAttached = KdDebuggerEnabled && !KdDebuggerNotPresent;
+    Report->DoubleFault = DoubleFault;
+    Report->InstructionPointer = TrapFrame ? KeGetTrapFramePc(TrapFrame) : KeGetContextPc(Context);
+    KiCrashFillException(Report);
+    Report->TrapFrame = TrapFrame;
+    Report->Context = Context;
+
+    Report->BuildNumber = NtBuildNumber & 0xFFFF;
+    /* TODO: LbiRevision from the build identity once the kernel carries it */
+    Report->Architecture = IMAGE_FILE_MACHINE_NATIVE;
+    /* TODO: IncidentHash from code, module and backtrace (S6) */
+    Report->Dump.State = KiCrashDumpPreparing;
+}
+
 VOID
 NTAPI
 KiDisplayBlueScreen(IN ULONG MessageId,
@@ -1931,6 +2024,8 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
 
         if (KiHasFreezeFailure())
             for (;;) HalHaltSystem();
+
+        KiBuildCrashReport(Prcb, HardErrCaption, HardErrMessage, TrapFrame, &Context, IsDoubleFault);
 
         /* Display the BSOD */
         KiDisplayBlueScreen(MessageId, IsHardError, HardErrCaption, HardErrMessage, TrapFrame, &Context);

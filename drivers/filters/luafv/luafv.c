@@ -12,6 +12,7 @@
  */
 
 #include "luafv.h"
+#include <pseh/pseh2.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -1847,15 +1848,16 @@ LuafvDirMergeSafe(
     {
         if (Ctx->PendingLen <= Length)
         {
-            __try
+            _SEH2_TRY
             {
                 RtlCopyMemory(UserBuffer, Ctx->Pending, Ctx->PendingLen);
                 Data->IoStatus.Status = STATUS_SUCCESS;
                 Data->IoStatus.Information = Ctx->PendingLen;
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
             {
             }
+            _SEH2_END;
             ExFreePoolWithTag(Ctx->Pending, LUAFV_POOL_TAG);
             Ctx->Pending = NULL;
             Ctx->PendingLen = 0;
@@ -1916,16 +1918,17 @@ LuafvDirMergeSafe(
         *(PULONG)Scratch = 0;  /* single entry: NextEntryOffset = 0 */
         if (Returned <= Length)
         {
-            __try
+            _SEH2_TRY
             {
                 RtlCopyMemory(UserBuffer, Scratch, Returned);
                 Data->IoStatus.Status = STATUS_SUCCESS;
                 Data->IoStatus.Information = Returned;
             }
-            __except (EXCEPTION_EXECUTE_HANDLER)
+            _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
             {
                 /* Leave the real result if the caller buffer cannot be written. */
             }
+            _SEH2_END;
         }
         else
         {

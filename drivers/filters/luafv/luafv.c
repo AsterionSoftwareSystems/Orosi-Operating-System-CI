@@ -902,11 +902,9 @@ LuafvExistingWriteDenied(
     return Checked && (AccessStatus == STATUS_ACCESS_DENIED);
 }
 
-/* Open a copy-on-write source past an exclusive share, but never through a hard
- * link: a link in scope would let a standard user read a protected target (a
- * registry hive, a paging file). The share bypass is used only for a confirmed
- * single-link file; otherwise the source is reopened share-checked, and the
- * copy is denied if that cannot open. */
+/* Open a copy-on-write source in the caller's context, honouring its share mode:
+ * a source another process holds without sharing cannot be copied, so the write
+ * that needed the copy is denied and nothing reaches the store. */
 static
 NTSTATUS
 LuafvOpenCowSource(
@@ -918,11 +916,6 @@ LuafvOpenCowSource(
 {
     OBJECT_ATTRIBUTES ObjAttr;
     IO_STATUS_BLOCK Iosb;
-    FILE_STANDARD_INFORMATION Std;
-    HANDLE H = NULL;
-    PFILE_OBJECT O = NULL;
-    NTSTATUS Status;
-    ULONG Returned;
 
     *Handle = NULL;
     *FileObject = NULL;
@@ -930,38 +923,12 @@ LuafvOpenCowSource(
     InitializeObjectAttributes(&ObjAttr, (PUNICODE_STRING)Name,
                                OBJ_KERNEL_HANDLE | OBJ_CASE_INSENSITIVE | OBJ_FORCE_ACCESS_CHECK,
                                NULL, NULL);
-    Status = FltCreateFileEx(gLuafvFilter, Instance, &H, &O,
-                             DesiredAccess | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
-                             FILE_ATTRIBUTE_NORMAL,
-                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
-                             FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
-                                 FILE_OPEN_REPARSE_POINT, NULL, 0, IO_IGNORE_SHARE_ACCESS_CHECK);
-    if (!NT_SUCCESS(Status))
-        return Status;
-
-    /* Keep the bypass only for a confirmed single-link file; reopen share-checked
-     * for more than one link or an unreadable link count (fail closed). */
-    Status = FltQueryInformationFile(Instance, O, &Std, sizeof(Std),
-                                     FileStandardInformation, &Returned);
-    if (!NT_SUCCESS(Status) || Std.NumberOfLinks > 1)
-    {
-        ObDereferenceObject(O);
-        FltClose(H);
-        H = NULL;
-        O = NULL;
-        Status = FltCreateFileEx(gLuafvFilter, Instance, &H, &O,
-                                 DesiredAccess | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
-                                 FILE_ATTRIBUTE_NORMAL,
-                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
-                                 FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
-                                     FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
-        if (!NT_SUCCESS(Status))
-            return Status;
-    }
-
-    *Handle = H;
-    *FileObject = O;
-    return STATUS_SUCCESS;
+    return FltCreateFileEx(gLuafvFilter, Instance, Handle, FileObject,
+                           DesiredAccess | SYNCHRONIZE, &ObjAttr, &Iosb, NULL,
+                           FILE_ATTRIBUTE_NORMAL,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
+                           FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT |
+                               FILE_OPEN_REPARSE_POINT, NULL, 0, 0);
 }
 
 /* Carry the source EAs onto the copy. Returns STATUS_ACCESS_DENIED when the

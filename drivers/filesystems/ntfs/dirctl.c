@@ -372,10 +372,10 @@ NtfsGetBothDirectoryInformation(PDEVICE_EXTENSION DeviceExt,
             }
         }
 
-        if (ShortFileName && OverrideName == NULL)
+        if (ShortFileName && OverrideName == NULL &&
+            ShortFileName->NameLength <= ARRAYSIZE(Info->ShortName))
         {
             /* Should we upcase the filename? */
-            ASSERT(ShortFileName->NameLength <= ARRAYSIZE(Info->ShortName));
             Info->ShortNameLength = ShortFileName->NameLength * sizeof(WCHAR);
             RtlCopyMemory(Info->ShortName, ShortFileName->Name, Info->ShortNameLength);
         }

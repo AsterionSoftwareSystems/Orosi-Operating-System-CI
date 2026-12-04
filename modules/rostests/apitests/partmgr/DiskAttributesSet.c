@@ -47,7 +47,7 @@ Query(HANDLE Handle)
     NTSTATUS Status = Control(Handle, IOCTL_DISK_GET_DISK_ATTRIBUTES, NULL, 0,
                               &Attributes, sizeof(Attributes), &Information);
     ok_ntstatus(Status, STATUS_SUCCESS);
-    ok(Information == sizeof(Attributes), "GET information %Iu\n", Information);
+    ok(Information == sizeof(Attributes), "GET information %Iu\n", (size_t)Information);
     return NT_SUCCESS(Status) ? Attributes.Attributes : ~(ULONGLONG)0;
 }
 
@@ -59,7 +59,7 @@ SetAndCheck(HANDLE Handle, TEST_DISK_ATTRIBUTES *Input, ULONG Length,
     NTSTATUS Status = Control(Handle, IOCTL_DISK_SET_DISK_ATTRIBUTES,
                               Input, Length, NULL, 0, &Information);
     ok_ntstatus(Status, ExpectedStatus);
-    ok(Information == 0, "SET information %Iu\n", Information);
+    ok(Information == 0, "SET information %Iu\n", (size_t)Information);
     ok(Query(Handle) == ExpectedAttributes,
        "Unexpected attributes after version %lu length %lu mask %I64x\n",
        Input->Version, Length, Input->Mask);

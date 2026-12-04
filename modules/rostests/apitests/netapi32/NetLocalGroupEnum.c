@@ -81,7 +81,7 @@ TestPagedWithResumeHandle(DWORD AliasCount)
     } while (Status == ERROR_MORE_DATA && Calls < 1000);
 
     ok(Status == NERR_Success, "paged enumeration ended with %lu\n", Status);
-    ok(Resume == 0, "resume handle is %Iu after the last page, expected 0\n", Resume);
+    ok(Resume == 0, "resume handle is %Iu after the last page, expected 0\n", (size_t)Resume);
     ok(Collected == AliasCount, "paged enumeration collected %lu aliases, one call gave %lu\n", Collected, AliasCount);
 }
 

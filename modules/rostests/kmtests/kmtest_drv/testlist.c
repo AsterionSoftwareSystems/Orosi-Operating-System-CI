@@ -172,7 +172,9 @@ KMT_TESTFUNC Test_OplockKeysEqualNoKeys;
 #endif
 KMT_TESTFUNC Test_FsRtlQueryFileLock;
 KMT_TESTFUNC Test_FsRtlRemoveDotsFromPath;
+#ifdef _WIN64
 KMT_TESTFUNC Test_FsRtlKernelEa;
+#endif
 KMT_TESTFUNC Test_FsRtlTunnel;
 KMT_TESTFUNC Test_FsRtlVolumeStartup;
 #if defined(_M_IX86) || defined(_M_AMD64)
@@ -187,7 +189,9 @@ KMT_TESTFUNC Test_HalRealTimeClock;
 KMT_TESTFUNC Test_HalSystemInfo;
 KMT_TESTFUNC Test_IoContainerId;
 KMT_TESTFUNC Test_IoDriverKeyOpen;
+#ifdef _WIN64
 KMT_TESTFUNC Test_IoDriverState;
+#endif
 KMT_TESTFUNC Test_IoAllocateIrpEx;
 KMT_TESTFUNC Test_IoDriverSection;
 KMT_TESTFUNC Test_IoGetRequestorProcess;
@@ -680,7 +684,9 @@ const KMT_TEST TestList[] =
 #endif
     { "FsRtlQueryFileLock",                 Test_FsRtlQueryFileLock },
     { "FsRtlRemoveDotsFromPath",            Test_FsRtlRemoveDotsFromPath },
+#ifdef _WIN64
     { "FsRtlKernelEa",                      Test_FsRtlKernelEa },
+#endif
     { "FsRtlTunnel",                        Test_FsRtlTunnel },
     { "FsRtlVolumeStartup",                 Test_FsRtlVolumeStartup },
 #if defined(_M_IX86) || defined(_M_AMD64)
@@ -695,7 +701,9 @@ const KMT_TEST TestList[] =
     { "HalSystemInfo",                      Test_HalSystemInfo },
     { "IoContainerId",                      Test_IoContainerId },
     { "-IoDriverKeyOpen",                   Test_IoDriverKeyOpen },
+#ifdef _WIN64
     { "IoDriverState",                      Test_IoDriverState },
+#endif
     { "IoAllocateIrpEx",                    Test_IoAllocateIrpEx },
     { "IoDriverSection",                    Test_IoDriverSection },
     { "IoGetRequestorProcess",              Test_IoGetRequestorProcess },

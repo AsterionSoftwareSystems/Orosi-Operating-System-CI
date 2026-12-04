@@ -1460,6 +1460,45 @@ KiDisplayBlueScreen(IN ULONG MessageId,
 #endif
 }
 
+static
+DECLSPEC_NORETURN
+VOID
+KiHandleNestedBugCheck(
+    _In_ ULONG BugCheckCode,
+    _In_ ULONG_PTR BugCheckParameter1,
+    _In_ ULONG_PTR BugCheckParameter2,
+    _In_ ULONG_PTR BugCheckParameter3,
+    _In_ ULONG_PTR BugCheckParameter4)
+{
+    CHAR Line[128];
+    KIRQL OldIrql;
+
+    _disable();
+    KeRaiseIrql(HIGH_LEVEL, &OldIrql);
+
+    RtlStringCbPrintfA(Line,
+                       sizeof(Line),
+                       "\r\n*** Nested STOP: 0x%08lX (0x%p,0x%p,0x%p,0x%p)\r\n",
+                       BugCheckCode,
+                       (PVOID)BugCheckParameter1,
+                       (PVOID)BugCheckParameter2,
+                       (PVOID)BugCheckParameter3,
+                       (PVOID)BugCheckParameter4);
+    KiLogBugCheckString(Line);
+
+    KeBugCheckOwnerRecursionCount++;
+    if (KeBugCheckOwnerRecursionCount == 1)
+        KiDoBugCheckCallbacks();
+    else if (KeBugCheckOwnerRecursionCount > 2)
+        for (;;) HalHaltSystem();
+
+#ifndef _WINKD_
+    KdEnableBugCheckDebugger();
+#endif
+    KiBugCheckDebugBreak(DBG_STATUS_BUGCHECK_SECOND);
+    for (;;) HalHaltSystem();
+}
+
 DECLSPEC_NORETURN
 VOID
 NTAPI
@@ -1486,7 +1525,15 @@ KeBugCheckWithTf(IN ULONG BugCheckCode,
     KIRQL OldIrql;
 
     if (!KiClaimBugCheckEntry(Prcb))
+    {
+        if (KiIsBugCheckEntryOwner(Prcb))
+            KiHandleNestedBugCheck(BugCheckCode,
+                                   BugCheckParameter1,
+                                   BugCheckParameter2,
+                                   BugCheckParameter3,
+                                   BugCheckParameter4);
         for (;;) HalHaltSystem();
+    }
 
     if (KiHasFreezeFailure())
     {

@@ -167,6 +167,16 @@ if(BUILD_TESTING)
     target_link_libraries(ntfslib_usa_stride_test PRIVATE ntfslib_linux)
     add_test(NAME ntfslib_linux_usa_stride COMMAND ntfslib_usa_stride_test)
 
+    add_executable(ntfslib_usa_stride_a4_test tests/usa_stride_a4.cpp)
+    target_include_directories(ntfslib_usa_stride_a4_test PRIVATE
+        "${NTFSLIB_ROOT}/include/internal")
+    target_link_libraries(ntfslib_usa_stride_a4_test PRIVATE ntfslib_linux)
+    add_test(
+        NAME ntfslib_linux_usa_stride_a4
+        COMMAND ntfslib_usa_stride_a4_test
+            "${CMAKE_CURRENT_LIST_DIR}/tests/fixtures/server2025-4kn"
+    )
+
     add_executable(ntfslib_pool_new_test tests/pool_new.cpp)
     target_include_directories(ntfslib_pool_new_test PRIVATE
         "${NTFSLIB_ROOT}/include/internal")

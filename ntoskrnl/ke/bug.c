@@ -1727,7 +1727,7 @@ KiDisplayBlueScreen(IN ULONG MessageId,
                        sizeof(AnsiName),
                        "Incident ID: OR-%lu-%04lX (%016I64X)\r\n\r\n",
                        KiCrashReport.BuildNumber,
-                       (ULONG)(KiCrashReport.IncidentHash & 0xFFFF),
+                       KiCrashIncidentTag(KiCrashReport.IncidentHash),
                        KiCrashReport.IncidentHash);
     KiDisplayAndLogBugCheckString(AnsiName);
 

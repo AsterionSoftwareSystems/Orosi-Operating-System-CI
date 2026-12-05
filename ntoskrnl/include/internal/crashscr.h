@@ -131,6 +131,14 @@ extern KI_CRASH_TIER KiCrashTierCeiling;
 extern BOOLEAN KiCrashTierForced;
 extern ULONG64 KiCrashBootNonce;
 
+FORCEINLINE
+ULONG
+KiCrashIncidentTag(
+    _In_ ULONG64 Hash)
+{
+    return (ULONG)((Hash ^ (Hash >> 16) ^ (Hash >> 32) ^ (Hash >> 48)) & 0xFFFF);
+}
+
 PCSTR
 NTAPI
 KiCrashTierName(

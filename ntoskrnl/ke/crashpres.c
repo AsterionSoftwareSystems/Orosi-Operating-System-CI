@@ -352,7 +352,7 @@ CrFmtIncident(
     if (i < Cch - 6)
     {
         Buf[i++] = L'-';
-        CrFmtHex(&Buf[i], Cch - i, (ULONG)(Hash & 0xFFFF), 4, FALSE);
+        CrFmtHex(&Buf[i], Cch - i, KiCrashIncidentTag(Hash), 4, FALSE);
     }
 }
 

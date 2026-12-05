@@ -866,6 +866,14 @@ NtfsFindMftRecord(
         {
             IndexBlockSize = IndexRoot->IndexBlockSize;
 
+            /* Refuse a directory whose on-disk index block size is not the boot-sector value the buffer was allocated with. */
+            if (IndexBlockSize != Volume->IndexRecordSize)
+            {
+                FwFree(IndexRecord);
+                FwFree(MftRecord);
+                return FALSE;
+            }
+
             IndexBitmapCtx = NtfsFindAttribute(Volume, MftRecord, MFTIndex, NTFS_ATTR_TYPE_BITMAP, L"$I30");
             if (IndexBitmapCtx == NULL)
             {

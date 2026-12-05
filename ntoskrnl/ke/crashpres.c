@@ -273,7 +273,8 @@ CrDrawAnsi(
     _In_ LONG X,
     _In_ LONG Y,
     _In_ ULONG Color,
-    _In_ PCSTR Str)
+    _In_ PCSTR Str,
+    _In_ LONG MaxX)
 {
     const BOOT_FONT_RENDERER *Face = &Res->Faces[FaceId];
     LONG penX = X, baseY = Y + (LONG)Face->Baseline;
@@ -284,6 +285,8 @@ CrDrawAnsi(
         const BOOT_FONT_GLYPH *g = CrGlyph(Face, (unsigned char)Str[i]);
         if (g == NULL)
             continue;
+        if (penX + (LONG)g->Advance > MaxX)
+            break;
         CrBlitGlyph(S, Face, g, penX, baseY, Color);
         penX += g->Advance;
     }
@@ -605,7 +608,7 @@ CrRenderNormalG1(
         CrDrawText(S, Res, CrFaceLabel, c1, y + pad * 7 / 10, dim, T[CrStr_l_inc]);
         CrDrawText(S, Res, CrFaceLabel, c2, y + pad * 7 / 10, dim, T[CrStr_l_build]);
         if (Report->SymbolicName && Report->SymbolicName[0])
-            CrDrawAnsi(S, Res, CrFaceBody, c0, vy, text, Report->SymbolicName);
+            CrDrawAnsi(S, Res, CrFaceBody, c0, vy, text, Report->SymbolicName, c1 - pad);
         CrFmtHex(buf, RTL_NUMBER_OF(buf), Report->BugCheckCode, 8, TRUE);
         CrDrawText(S, Res, CrFaceBody, c0, vy + valPx * 12 / 10, text, buf);
         CrFmtIncident(buf, RTL_NUMBER_OF(buf), KiCrashIncidentBuild(Report), Report->IncidentHash);

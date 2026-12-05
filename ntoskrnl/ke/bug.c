@@ -1529,8 +1529,20 @@ KiBuildCrashReport(
     KiCrashSymbolicName[0] = ANSI_NULL;
     if (KeGetBugMessageText(Report->BugCheckCode, &Name))
     {
-        Index = min(Name.Length, sizeof(KiCrashSymbolicName) - 1);
-        RtlCopyMemory(KiCrashSymbolicName, Name.Buffer, Index);
+        for (Index = 0;
+             Index < Name.Length && Index < sizeof(KiCrashSymbolicName) - 1 &&
+             ((Name.Buffer[Index] >= 'A' && Name.Buffer[Index] <= 'Z') ||
+              (Name.Buffer[Index] >= '0' && Name.Buffer[Index] <= '9') ||
+              Name.Buffer[Index] == '_');
+             Index++)
+        {
+            KiCrashSymbolicName[Index] = Name.Buffer[Index];
+        }
+        if (Index < Name.Length && Name.Buffer[Index] != '\r' &&
+            Name.Buffer[Index] != '\n' && Name.Buffer[Index] != ANSI_NULL)
+        {
+            Index = 0;
+        }
         KiCrashSymbolicName[Index] = ANSI_NULL;
     }
     Report->SymbolicName = KiCrashSymbolicName;

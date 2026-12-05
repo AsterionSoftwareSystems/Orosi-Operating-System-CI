@@ -1919,8 +1919,6 @@ FormatImage(const char* Path,
 
     Parameters.TotalSectors = SectorCount;
     Parameters.BytesPerSector = BytesPerSector;
-    if (BytesPerSector > NTFS_FORMAT_DEFAULT_MFT_RECORD_SIZE)
-        Parameters.MftRecordSize = BytesPerSector;
     Parameters.SectorsPerCluster = SectorsPerCluster;
     Parameters.SectorsPerTrack = 63;
     Parameters.NumberOfHeads = 255;

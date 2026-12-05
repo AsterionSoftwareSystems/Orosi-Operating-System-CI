@@ -425,6 +425,34 @@ CrDumpView(
 
 static
 VOID
+CrDrawThickLine(
+    _In_ PCKI_CRASH_SURFACE S,
+    _In_ LONG X0,
+    _In_ LONG Y0,
+    _In_ LONG X1,
+    _In_ LONG Y1,
+    _In_ LONG Width,
+    _In_ ULONG Color)
+{
+    LONG dx = X1 - X0, dy = Y1 - Y0;
+    LONG steps = max(dx < 0 ? -dx : dx, dy < 0 ? -dy : dy);
+    LONG i;
+
+    if (steps == 0)
+        steps = 1;
+    for (i = 0; i <= steps; i++)
+    {
+        CrFillRect(S,
+                   X0 + dx * i / steps - Width / 2,
+                   Y0 + dy * i / steps - Width / 2,
+                   Width,
+                   Width,
+                   Color);
+    }
+}
+
+static
+VOID
 CrDrawLogo(
     _In_ PCKI_CRASH_SURFACE S,
     _In_ LONG X,
@@ -434,13 +462,23 @@ CrDrawLogo(
     _In_ ULONG Bg,
     _In_ BOOLEAN Rounded)
 {
+    static const SHORT Pts[][2] = { { 200, 500 }, { 370, 500 }, { 460, 270 }, { 560, 730 }, { 640, 500 }, { 800, 500 } };
     LONG t = Size * 7 / 100;
     LONG r = Rounded ? (Size * 24 / 100) : 0;
+    LONG w = Size * 75 / 1000;
+    ULONG i;
 
     if (t < 2) t = 2;
+    if (w < 2) w = 2;
     CrFillRectRounded(S, X, Y, Size, Size, Accent, r);
     CrFillRectRounded(S, X + t, Y + t, Size - 2 * t, Size - 2 * t, Bg, r > t ? r - t : 0);
-    /* TODO: the heartbeat polyline (render.py logo()) once a bounded thick-line primitive lands */
+    for (i = 0; i + 1 < RTL_NUMBER_OF(Pts); i++)
+    {
+        CrDrawThickLine(S,
+                        X + Size * Pts[i][0] / 1000, Y + Size * Pts[i][1] / 1000,
+                        X + Size * Pts[i + 1][0] / 1000, Y + Size * Pts[i + 1][1] / 1000,
+                        w, Accent);
+    }
 }
 
 static

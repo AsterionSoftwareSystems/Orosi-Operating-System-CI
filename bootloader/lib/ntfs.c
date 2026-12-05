@@ -714,24 +714,35 @@ static PNTFS_ATTR_CONTEXT NtfsFindAttribute(PNTFS_VOLUME_INFO Volume, PNTFS_MFT_
     return NtfsFindAttributeHelper(Volume, MftIndex, AttrRecord, AttrRecordEnd, Type, Name, NameLength, NTFS_MAX_ATTRIBUTE_LIST_RECURSION, -1);
 }
 
-static BOOLEAN NtfsFixupRecord(PNTFS_VOLUME_INFO Volume, PNTFS_RECORD Record)
+/* Update-sequence stride is 512 on every geometry, 4Kn included: A4-SERVER2025-ONDISK-REFERENCE.md section 1 [STABLE], NTFS-RUST-SPEC.md R-FMT-1. */
+#define NTFS_USA_STRIDE 512
+
+static BOOLEAN NtfsFixupRecord(PNTFS_RECORD Record, ULONG RecordSize)
 {
     USHORT *USA;
     USHORT USANumber;
     USHORT USACount;
     USHORT *Block;
 
+    if (RecordSize < NTFS_USA_STRIDE ||
+        (RecordSize % NTFS_USA_STRIDE) != 0 ||
+        Record->USACount != RecordSize / NTFS_USA_STRIDE + 1 ||
+        Record->USAOffset > RecordSize - Record->USACount * sizeof(USHORT))
+    {
+        return FALSE;
+    }
+
     USA = (USHORT*)((PCHAR)Record + Record->USAOffset);
     USANumber = *(USA++);
     USACount = Record->USACount - 1; /* Exclude the USA Number. */
-    Block = (USHORT*)((PCHAR)Record + Volume->BootSector.BytesPerSector - 2);
+    Block = (USHORT*)((PCHAR)Record + NTFS_USA_STRIDE - 2);
 
     while (USACount)
     {
         if (*Block != USANumber)
             return FALSE;
         *Block = *(USA++);
-        Block = (USHORT*)((PCHAR)Block + Volume->BootSector.BytesPerSector);
+        Block = (USHORT*)((PCHAR)Block + NTFS_USA_STRIDE);
         USACount--;
     }
 
@@ -747,7 +758,7 @@ static BOOLEAN NtfsReadMftRecord(PNTFS_VOLUME_INFO Volume, ULONGLONG MFTIndex, P
         return FALSE;
 
     /* Apply update sequence array fixups. */
-    return NtfsFixupRecord(Volume, (PNTFS_RECORD)Buffer);
+    return NtfsFixupRecord((PNTFS_RECORD)Buffer, Volume->MftRecordSize);
 }
 
 static BOOLEAN
@@ -906,7 +917,7 @@ NtfsFindMftRecord(
 
                 NtfsReadAttribute(Volume, IndexAllocationCtx, RecordOffset, IndexRecord, IndexBlockSize);
 
-                if (!NtfsFixupRecord(Volume, (PNTFS_RECORD)IndexRecord))
+                if (!NtfsFixupRecord((PNTFS_RECORD)IndexRecord, IndexBlockSize))
                 {
                     break;
                 }
@@ -1175,7 +1186,7 @@ NtfsMount(
                       Volume->BootSector.MftLocation * Volume->ClusterSize,
                       Volume->MftRecordSize,
                       (PCHAR)Volume->MasterFileTable) ||
-        !NtfsFixupRecord(Volume, (PNTFS_RECORD)Volume->MasterFileTable))
+        !NtfsFixupRecord((PNTFS_RECORD)Volume->MasterFileTable, Volume->MftRecordSize))
     {
         FwFree(Volume->MasterFileTable);
         FwFree(Volume);

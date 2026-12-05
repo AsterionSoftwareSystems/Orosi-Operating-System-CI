@@ -109,6 +109,7 @@ PataDumpWrite(
     ULONG Remaining, ChunkSectors, ThisLength, Done;
     PHYSICAL_ADDRESS Pa;
     UCHAR DeviceValue;
+    PVOID VirtualAddress;
 
     if ((Length == 0) || (Length > PAGE_SIZE) ||
         (((DiskByteOffset | Length) % DumpContext->SectorSize) != 0))
@@ -127,8 +128,7 @@ PataDumpWrite(
         if (!NT_SUCCESS(PataDumpSelectDevice(DumpContext)))
             return STATUS_IO_TIMEOUT;
 
-        /* Program the task file; 48-bit addressing writes the previous
-           registers before the current ones. */
+        /* 48-bit addressing writes the previous-content registers before the current ones. */
         if (DumpContext->Lba48)
         {
             ATA_WRITE(ChanData->Regs.SectorCount, (UCHAR)(ChunkSectors >> 8), ChanData, MRES_TF);
@@ -156,13 +156,16 @@ PataDumpWrite(
         ThisLength = ChunkSectors * DumpContext->SectorSize;
         for (Done = 0; Done < ThisLength; Done += DumpContext->SectorSize)
         {
-            /* WRITE / WRITE_EXT assert DRQ once per sector; the physical
-               address stays sector-aligned, so one mapping covers it. */
+            /* WRITE/WRITE_EXT assert DRQ once per sector, so map and transfer one sector at a time. */
             if (!PataDumpWaitSet(ChanData, IDE_STATUS_DRQ))
                 return STATUS_IO_TIMEOUT;
 
+            VirtualAddress = MmGetVirtualForPhysical(Pa);
+            if (VirtualAddress == NULL)
+                return STATUS_IO_DEVICE_ERROR;
+
             AtaWriteBlock16((PUSHORT)ChanData->Regs.Data,
-                            (PUSHORT)MmGetVirtualForPhysical(Pa),
+                            (PUSHORT)VirtualAddress,
                             DumpContext->SectorSize / sizeof(USHORT),
                             ChanData->ChanInfo & CHANNEL_FLAG_MRES_TF);
 

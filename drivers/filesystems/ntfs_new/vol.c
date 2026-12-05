@@ -157,7 +157,6 @@ NtfsGetSizeInfo(PDEVICE_OBJECT DeviceObject,
     {
         NtfsReleaseMetadata(VolCB);
         KeLeaveCriticalRegion();
-        DPRINT1("NTFS: counting free clusters failed (Status %lx)\n", Status);
         return Status;
     }
     Buffer->TotalAllocationUnits.QuadPart = NtfsVolumeGetClustersInVolume(DiskVolume);

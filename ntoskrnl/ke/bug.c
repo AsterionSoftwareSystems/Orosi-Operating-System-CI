@@ -1600,6 +1600,7 @@ KiDisplayBlueScreen(IN ULONG MessageId,
     ULONG BugCheckCode = (ULONG)KiBugCheckData[0];
     BOOLEAN Enable = TRUE;
     CHAR AnsiName[107];
+    CHAR IncidentLine[224];
     VID_DISPLAY_INFO DisplayInfo;
     KI_CRASH_TIER Tier = KiCrashTierG3;
 
@@ -1669,6 +1670,19 @@ KiDisplayBlueScreen(IN ULONG MessageId,
                        KiCrashTierName(Tier),
                        KiCrashTierForced ? "forced" : "auto");
     KiLogBugCheckString(AnsiName);
+
+    RtlStringCbPrintfA(IncidentLine,
+                       sizeof(IncidentLine),
+                       "*** INCIDENT OR-%lu-%04lX BUGCHECK 0x%08lX (0x%p, 0x%p, 0x%p, 0x%p) MODULE %s\r\n",
+                       KiCrashReport.BuildNumber,
+                       KiCrashIncidentTag(KiCrashReport.IncidentHash),
+                       BugCheckCode,
+                       (PVOID)KiBugCheckData[1],
+                       (PVOID)KiBugCheckData[2],
+                       (PVOID)KiBugCheckData[3],
+                       (PVOID)KiBugCheckData[4],
+                       KiCrashReport.ModuleName);
+    KiLogBugCheckString(IncidentLine);
 
     /* Check if this is a hard error */
     if (IsHardError)

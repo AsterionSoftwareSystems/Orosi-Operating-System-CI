@@ -6,6 +6,7 @@
  */
 
 #include <ntoskrnl.h>
+#include <reactos/buildno.h>
 #include "crashpres.h"
 #include "crashstr.h"
 
@@ -607,12 +608,9 @@ CrRenderNormalG1(
             CrDrawAnsi(S, Res, CrFaceBody, c0, vy, text, Report->SymbolicName);
         CrFmtHex(buf, RTL_NUMBER_OF(buf), Report->BugCheckCode, 8, TRUE);
         CrDrawText(S, Res, CrFaceBody, c0, vy + valPx * 12 / 10, text, buf);
-        CrFmtIncident(buf, RTL_NUMBER_OF(buf), Report->BuildNumber, Report->IncidentHash);
+        CrFmtIncident(buf, RTL_NUMBER_OF(buf), KiCrashIncidentBuild(Report), Report->IncidentHash);
         CrDrawText(S, Res, CrFaceBody, c1, vy, text, buf);
-        buf[0] = L'5'; buf[1] = L'.'; buf[2] = L'0'; buf[3] = L'.';
-        CrFmtUInt(&buf[4], RTL_NUMBER_OF(buf) - 4,
-                  Report->LbiRevision ? Report->LbiRevision : Report->BuildNumber);
-        CrDrawText(S, Res, CrFaceBody, c2, vy, text, buf);
+        CrDrawText(S, Res, CrFaceBody, c2, vy, text, OROSI_VERSION_WSTR);
     }
     else
     {
@@ -621,14 +619,11 @@ CrRenderNormalG1(
         CrDrawText(S, Res, CrFaceLabel, mx + pad, y + pad * 6 / 10, dim, T[CrStr_l_stop]);
         CrFmtHex(buf, RTL_NUMBER_OF(buf), Report->BugCheckCode, 8, TRUE);
         CrDrawText(S, Res, CrFaceBody, mx + pad, vy, text, buf);
-        CrFmtIncident(buf, RTL_NUMBER_OF(buf), Report->BuildNumber, Report->IncidentHash);
+        CrFmtIncident(buf, RTL_NUMBER_OF(buf), KiCrashIncidentBuild(Report), Report->IncidentHash);
         bw = CrTextWidthN(Res, CrFaceBody, buf, 0xFFFFFFFF, 0);
         CrDrawText(S, Res, CrFaceBody, mx + (cw - bw) / 2, vy, text, buf);
-        buf[0] = L'5'; buf[1] = L'.'; buf[2] = L'0'; buf[3] = L'.';
-        CrFmtUInt(&buf[4], RTL_NUMBER_OF(buf) - 4,
-                  Report->LbiRevision ? Report->LbiRevision : Report->BuildNumber);
-        bw = CrTextWidthN(Res, CrFaceBody, buf, 0xFFFFFFFF, 0);
-        CrDrawText(S, Res, CrFaceBody, mx + cw - pad - bw, vy, text, buf);
+        bw = CrTextWidthN(Res, CrFaceBody, OROSI_VERSION_WSTR, 0xFFFFFFFF, 0);
+        CrDrawText(S, Res, CrFaceBody, mx + cw - pad - bw, vy, text, OROSI_VERSION_WSTR);
     }
     y += ph;
 

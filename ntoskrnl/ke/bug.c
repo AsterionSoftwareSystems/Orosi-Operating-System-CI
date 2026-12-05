@@ -1570,7 +1570,7 @@ KiBuildCrashReport(
     Report->Context = Context;
 
     Report->BuildNumber = NtBuildNumber & 0xFFFF;
-    /* TODO: LbiRevision from the build identity once the kernel carries it */
+    Report->LbiRevision = KiCrashLbiBuild;
     Report->Architecture = IMAGE_FILE_MACHINE_NATIVE;
     Report->IncidentHash = KiCrashIncidentHash(KiCrashBootNonce,
                                                KeQueryInterruptTime(),
@@ -1674,7 +1674,7 @@ KiDisplayBlueScreen(IN ULONG MessageId,
     RtlStringCbPrintfA(IncidentLine,
                        sizeof(IncidentLine),
                        "*** INCIDENT OR-%lu-%04lX BUGCHECK 0x%08lX (0x%p, 0x%p, 0x%p, 0x%p) MODULE %s\r\n",
-                       KiCrashReport.BuildNumber,
+                       KiCrashIncidentBuild(&KiCrashReport),
                        KiCrashIncidentTag(KiCrashReport.IncidentHash),
                        BugCheckCode,
                        (PVOID)KiBugCheckData[1],
@@ -1740,7 +1740,7 @@ KiDisplayBlueScreen(IN ULONG MessageId,
     RtlStringCbPrintfA(AnsiName,
                        sizeof(AnsiName),
                        "Incident ID: OR-%lu-%04lX (%016I64X)\r\n\r\n",
-                       KiCrashReport.BuildNumber,
+                       KiCrashIncidentBuild(&KiCrashReport),
                        KiCrashIncidentTag(KiCrashReport.IncidentHash),
                        KiCrashReport.IncidentHash);
     KiDisplayAndLogBugCheckString(AnsiName);

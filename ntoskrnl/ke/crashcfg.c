@@ -8,6 +8,7 @@
 /* INCLUDES ******************************************************************/
 
 #include <ntoskrnl.h>
+#include <reactos/buildno.h>
 #include <internal/crashscr.h>
 #define NDEBUG
 #include <debug.h>
@@ -25,6 +26,7 @@ ULONG KiCrashScreenLang = CRASH_SCREEN_LANG_EN;
 KI_CRASH_TIER KiCrashTierCeiling = KiCrashTierG1;
 BOOLEAN KiCrashTierForced = FALSE;
 ULONG64 KiCrashBootNonce;
+ULONG KiCrashLbiBuild;
 
 static BOOLEAN KiCrashScreenConfigResolved = FALSE;
 
@@ -135,6 +137,19 @@ KiResolveCrashTierCeiling(VOID)
     DbgPrint("CRASHTIER: ignored '%.*s'\n", (int)min(ValueLength, 32), Value);
 }
 
+static
+ULONG
+KiParseLbiBuild(
+    _In_z_ PCSTR Lbi)
+{
+    ULONG Value = 0;
+
+    while (*Lbi >= '0' && *Lbi <= '9' && Value < 100000)
+        Value = Value * 10 + (ULONG)(*Lbi++ - '0');
+
+    return (*Lbi == ANSI_NULL || *Lbi == '.') ? Value : 0;
+}
+
 PCSTR
 NTAPI
 KiCrashTierName(
@@ -202,6 +217,7 @@ KeResolveCrashScreenConfig(VOID)
     KiCrashScreenStyle = Style;
     KiCrashScreenLang = Lang;
 
+    KiCrashLbiBuild = KiParseLbiBuild(LIBERNT_LBI_BUILD_STR);
     KiCrashBootNonce = (ULONG64)KeQueryPerformanceCounter(NULL).QuadPart ^
                        ((ULONG64)KeQueryInterruptTime() << 17);
 

@@ -269,13 +269,15 @@ FormatComputeLayout(_In_ PFormatContext Ctx)
                                ? Params->IndexRecordSize
                                : NTFS_FORMAT_DEFAULT_INDEX_RECORD_SIZE;
 
-    if ((Ctx->MftRecordSize & (Ctx->MftRecordSize - 1)) != 0 ||
+    if (Ctx->MftRecordSize < NTFS_USA_STRIDE ||
+        (Ctx->MftRecordSize & (Ctx->MftRecordSize - 1)) != 0 ||
         Ctx->MftRecordSize > 65536)
     {
         return STATUS_INVALID_PARAMETER;
     }
 
-    if ((Ctx->IndexRecordSize & (Ctx->IndexRecordSize - 1)) != 0 ||
+    if (Ctx->IndexRecordSize < NTFS_USA_STRIDE ||
+        (Ctx->IndexRecordSize & (Ctx->IndexRecordSize - 1)) != 0 ||
         Ctx->IndexRecordSize > 65536)
     {
         return STATUS_INVALID_PARAMETER;

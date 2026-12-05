@@ -40,6 +40,9 @@ fi
 if "$driver" --format "$workdir/bad.ntfs" 16384 0 1 BAD 1536 2>/dev/null; then
     exit 1
 fi
+if "$driver" --format "$workdir/bad.ntfs" 16384 0 1 BAD 4096 256 2>/dev/null; then
+    exit 1
+fi
 
 "$driver" --format "$workdir/512.ntfs" 131072 0 8 DEFAULT
 test "$(od -An -tu2 -j11 -N2 "$workdir/512.ntfs" | tr -d ' ')" -eq 512

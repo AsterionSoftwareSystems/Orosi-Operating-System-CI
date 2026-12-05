@@ -1545,6 +1545,8 @@ KiBuildCrashReport(
                            KiCrashStyleOrosiBlue;
     KiCrashProfile.Language = (KI_CRASH_LANGUAGE)KiCrashScreenLang;
     KiCrashProfile.Flags = 0;
+    if (KiCrashTierForced)
+        KiCrashProfile.Flags = KI_CRASH_PROFILE_FORCE_TIER | (ULONG)KiCrashTierCeiling;
 }
 
 VOID
@@ -1560,6 +1562,7 @@ KiDisplayBlueScreen(IN ULONG MessageId,
     BOOLEAN Enable = TRUE;
     CHAR AnsiName[107];
     VID_DISPLAY_INFO DisplayInfo;
+    KI_CRASH_TIER Tier = KiCrashTierG3;
 
     /* Enable headless support for bugcheck */
     HeadlessDispatch(HeadlessCmdStartBugCheck,
@@ -1571,8 +1574,13 @@ KiDisplayBlueScreen(IN ULONG MessageId,
                      &BugCheckCode, sizeof(BugCheckCode),
                      NULL, NULL);
 
+    if (KiCrashTierForced && KiCrashTierCeiling == KiCrashTierSerialOnly)
+    {
+        Tier = KiCrashTierSerialOnly;
+        InbvSuppressScreenText(TRUE);
+    }
     /* Check if bootvid is installed */
-    if (InbvIsBootDriverInstalled())
+    else if (InbvIsBootDriverInstalled())
     {
         InbvQueryDisplayInfo(&DisplayInfo);
 
@@ -1593,7 +1601,8 @@ KiDisplayBlueScreen(IN ULONG MessageId,
             InbvAcquireDisplayOwnership();
             InbvResetDisplay();
 
-            if (KiCrashDrawFrame() != KiCrashTierG3)
+            Tier = KiCrashDrawFrame();
+            if (Tier != KiCrashTierG3)
             {
                 InbvInstallDisplayStringFilter(NULL);
                 InbvSuppressScreenText(TRUE);
@@ -1614,6 +1623,13 @@ KiDisplayBlueScreen(IN ULONG MessageId,
             }
         }
     }
+
+    RtlStringCbPrintfA(AnsiName,
+                       sizeof(AnsiName),
+                       "Crash screen tier: %s (%s)\r\n",
+                       KiCrashTierName(Tier),
+                       KiCrashTierForced ? "forced" : "auto");
+    KiLogBugCheckString(AnsiName);
 
     /* Check if this is a hard error */
     if (IsHardError)

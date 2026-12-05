@@ -138,6 +138,8 @@ NtfsGetSizeInfo(PDEVICE_OBJECT DeviceObject,
     PVolumeContextBlock VolCB = (PVolumeContextBlock)DeviceObject->DeviceExtension;
     PNtfsVolume DiskVolume;
     ULONGLONG Reserved;
+    LARGE_INTEGER FreeClusters;
+    NTSTATUS Status;
 
     if (*Length < sizeof(FILE_FS_SIZE_INFORMATION))
         return STATUS_BUFFER_OVERFLOW;
@@ -149,13 +151,21 @@ NtfsGetSizeInfo(PDEVICE_OBJECT DeviceObject,
 
     KeEnterCriticalRegion();
     NtfsAcquireMetadata(VolCB);
-    NtfsVolumeGetFreeClusters(DiskVolume, &Buffer->AvailableAllocationUnits);
+    FreeClusters.QuadPart = 0;
+    Status = NtfsVolumeGetFreeClusters(DiskVolume, &FreeClusters);
+    if (!NT_SUCCESS(Status))
+    {
+        NtfsReleaseMetadata(VolCB);
+        KeLeaveCriticalRegion();
+        DPRINT1("NTFS: counting free clusters failed (Status %lx)\n", Status);
+        return Status;
+    }
     Buffer->TotalAllocationUnits.QuadPart = NtfsVolumeGetClustersInVolume(DiskVolume);
     Reserved = NtfsVolumeGetReservedClusters(DiskVolume);
     NtfsReleaseMetadata(VolCB);
     Buffer->AvailableAllocationUnits.QuadPart =
-        (ULONGLONG)Buffer->AvailableAllocationUnits.QuadPart > Reserved
-        ? (LONGLONG)((ULONGLONG)Buffer->AvailableAllocationUnits.QuadPart - Reserved)
+        (ULONGLONG)FreeClusters.QuadPart > Reserved
+        ? (LONGLONG)((ULONGLONG)FreeClusters.QuadPart - Reserved)
         : 0;
     KeLeaveCriticalRegion();
     Buffer->SectorsPerAllocationUnit = NtfsVolumeGetSectorsPerCluster(DiskVolume);

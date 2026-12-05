@@ -177,6 +177,16 @@ if(BUILD_TESTING)
         tests/format_image.cpp
     )
     target_link_libraries(ntfslib_format_image PRIVATE ntfslib_format_host)
+    add_test(
+        NAME ntfslib_linux_format_image_512
+        COMMAND ntfslib_format_image
+            "${CMAKE_CURRENT_BINARY_DIR}/format_image_512.img" 64 4096 SECT512 512
+    )
+    add_test(
+        NAME ntfslib_linux_format_image_4kn
+        COMMAND ntfslib_format_image
+            "${CMAKE_CURRENT_BINARY_DIR}/format_image_4kn.img" 64 4096 SECT4KN 4096
+    )
 
     add_executable(ntfslib_posix_bench
         tests/posix_bench.cpp

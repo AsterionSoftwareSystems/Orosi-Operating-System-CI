@@ -1693,7 +1693,7 @@ KiDisplayBlueScreen(IN ULONG MessageId,
                        (PVOID)KiBugCheckData[2],
                        (PVOID)KiBugCheckData[3],
                        (PVOID)KiBugCheckData[4],
-                       KiCrashReport.ModuleName);
+                       KiCrashReport.ModuleName[0] ? KiCrashReport.ModuleName : "-");
     KiLogBugCheckString(IncidentLine);
 
     /* Check if this is a hard error */

@@ -1472,6 +1472,39 @@ KiCrashFallbackScreen(
 }
 
 static
+ULONG64
+KiCrashFnv1a64(
+    _In_ ULONG64 Hash,
+    _In_ ULONG64 Value)
+{
+    ULONG Index;
+
+    for (Index = 0; Index < sizeof(Value); Index++)
+    {
+        Hash ^= (UCHAR)(Value >> (Index * 8));
+        Hash *= 0x100000001B3ULL;
+    }
+
+    return Hash;
+}
+
+static
+ULONG64
+KiCrashIncidentHash(
+    _In_ ULONG64 BootNonce,
+    _In_ ULONG64 Tick,
+    _In_ ULONG BugCheckCode,
+    _In_ ULONG_PTR Parameter1)
+{
+    ULONG64 Hash = 0xCBF29CE484222325ULL;
+
+    Hash = KiCrashFnv1a64(Hash, BootNonce);
+    Hash = KiCrashFnv1a64(Hash, Tick);
+    Hash = KiCrashFnv1a64(Hash, BugCheckCode);
+    return KiCrashFnv1a64(Hash, (ULONG64)Parameter1);
+}
+
+static
 VOID
 KiBuildCrashReport(
     _In_ PKPRCB Prcb,
@@ -1539,7 +1572,10 @@ KiBuildCrashReport(
     Report->BuildNumber = NtBuildNumber & 0xFFFF;
     /* TODO: LbiRevision from the build identity once the kernel carries it */
     Report->Architecture = IMAGE_FILE_MACHINE_NATIVE;
-    /* TODO: IncidentHash from code, module and backtrace (S6) */
+    Report->IncidentHash = KiCrashIncidentHash(KiCrashBootNonce,
+                                               KeQueryInterruptTime(),
+                                               Report->BugCheckCode,
+                                               Report->Parameters[0]);
     Report->Dump.State = KiCrashDumpPreparing;
 
     KiCrashProfile.Mode = (KI_CRASH_MODE)KiCrashScreenMode;
@@ -1685,6 +1721,14 @@ KiDisplayBlueScreen(IN ULONG MessageId,
                        (PVOID)KiBugCheckData[2],
                        (PVOID)KiBugCheckData[3],
                        (PVOID)KiBugCheckData[4]);
+    KiDisplayAndLogBugCheckString(AnsiName);
+
+    RtlStringCbPrintfA(AnsiName,
+                       sizeof(AnsiName),
+                       "Incident ID: OR-%lu-%04lX (%016I64X)\r\n\r\n",
+                       KiCrashReport.BuildNumber,
+                       (ULONG)(KiCrashReport.IncidentHash & 0xFFFF),
+                       KiCrashReport.IncidentHash);
     KiDisplayAndLogBugCheckString(AnsiName);
 
     KiDisplayBugCheckRegisters(TrapFrame, Context);

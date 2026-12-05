@@ -24,6 +24,7 @@ ULONG KiCrashScreenLang = CRASH_SCREEN_LANG_EN;
 
 KI_CRASH_TIER KiCrashTierCeiling = KiCrashTierG1;
 BOOLEAN KiCrashTierForced = FALSE;
+ULONG64 KiCrashBootNonce;
 
 static BOOLEAN KiCrashScreenConfigResolved = FALSE;
 
@@ -200,6 +201,9 @@ KeResolveCrashScreenConfig(VOID)
     KiCrashScreenMode = Mode;
     KiCrashScreenStyle = Style;
     KiCrashScreenLang = Lang;
+
+    KiCrashBootNonce = (ULONG64)KeQueryPerformanceCounter(NULL).QuadPart ^
+                       ((ULONG64)KeQueryInterruptTime() << 17);
 
     KiCrashScreenConfigResolved = TRUE;
 }

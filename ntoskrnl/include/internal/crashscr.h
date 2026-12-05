@@ -129,6 +129,7 @@ extern KI_CRASH_REPORT KiCrashReport;
 extern KI_CRASH_PROFILE KiCrashProfile;
 extern KI_CRASH_TIER KiCrashTierCeiling;
 extern BOOLEAN KiCrashTierForced;
+extern ULONG64 KiCrashBootNonce;
 
 PCSTR
 NTAPI

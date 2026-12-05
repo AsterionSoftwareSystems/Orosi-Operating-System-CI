@@ -583,6 +583,9 @@ CrRenderNormalG1(
         CrDrawText(S, Res, CrFaceLabel, mx + pad, y + pad * 6 / 10, dim, T[CrStr_l_stop]);
         CrFmtHex(buf, RTL_NUMBER_OF(buf), Report->BugCheckCode, 8, TRUE);
         CrDrawText(S, Res, CrFaceBody, mx + pad, vy, text, buf);
+        CrFmtIncident(buf, RTL_NUMBER_OF(buf), Report->BuildNumber, Report->IncidentHash);
+        bw = CrTextWidthN(Res, CrFaceBody, buf, 0xFFFFFFFF, 0);
+        CrDrawText(S, Res, CrFaceBody, mx + (cw - bw) / 2, vy, text, buf);
         buf[0] = L'5'; buf[1] = L'.'; buf[2] = L'0'; buf[3] = L'.';
         CrFmtUInt(&buf[4], RTL_NUMBER_OF(buf) - 4,
                   Report->LbiRevision ? Report->LbiRevision : Report->BuildNumber);

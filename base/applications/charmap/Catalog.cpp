@@ -22,7 +22,7 @@ const char* Table::raw(UINT32 cp) const {
 }
 std::wstring Table::lookup(UINT32 cp) const {
     auto p=raw(cp);
-    if (!*p) return {};
+    if (!*p) return std::wstring();
     int n=static_cast<int>(strlen(p));
     int len=MultiByteToWideChar(CP_UTF8,0,p,n,nullptr,0);
     std::wstring result(len,L' ');
@@ -43,12 +43,13 @@ std::vector<std::wstring> Table::values() const {
             begin=end+1;
         } while (begin<s.size());
     }
-    return {groups.begin(),groups.end()};
+    return std::vector<std::wstring>(groups.begin(),groups.end());
 
 }
 namespace {
-const std::vector<std::wstring> sjisNames={L"Halfwidth",L"Symbols, digits and Latin",L"Hiragana and Katakana",
+const wchar_t* const sjisLabels[]={L"Halfwidth",L"Symbols, digits and Latin",L"Hiragana and Katakana",
     L"Greek",L"Cyrillic",L"Special characters",L"Level one kanji",L"Level two kanji",L"Extensions"};
+const std::vector<std::wstring> sjisNames(sjisLabels,sjisLabels+ARRAYSIZE(sjisLabels));
 int sjisGroup(UINT32 cp) {
     if (!inCodePage(cp,932)) return -1;
     auto s=glyph(cp); char buf[4];
@@ -72,7 +73,7 @@ std::vector<std::wstring> Catalog::groups(int group) const {
     if (group==8) return han[0].values();
     if (group==9) return sjisNames;
     if (group>=3 && group<=7) return han[group-3].values();
-    return {};
+    return std::vector<std::wstring>();
 }
 bool Catalog::inGroup(UINT32 cp,int group,const std::wstring& sub) const {
     if (!group) return true;
@@ -87,10 +88,10 @@ bool Catalog::inGroup(UINT32 cp,int group,const std::wstring& sub) const {
     return (L"|"+s+L"|").find(L"|"+sub+L"|")!=std::wstring::npos;
 }
 std::wstring glyph(UINT32 cp) {
-    if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return {};
-    if (cp <= 0xffff) return {static_cast<wchar_t>(cp)};
+    if (cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return std::wstring();
+    if (cp <= 0xffff) return std::wstring(1,static_cast<wchar_t>(cp));
     cp -= 0x10000;
-    return {static_cast<wchar_t>(0xd800+(cp>>10)),static_cast<wchar_t>(0xdc00+(cp&1023))};
+    { const wchar_t pair[2]={static_cast<wchar_t>(0xd800+(cp>>10)),static_cast<wchar_t>(0xdc00+(cp&1023))}; return std::wstring(pair,2); }
 }
 std::wstring code(UINT32 cp) {
     wchar_t buf[12];
@@ -118,7 +119,7 @@ std::wstring Catalog::category(UINT32 cp) const {
     return s;
 }
 std::wstring fold(std::wstring s) {
-    for (auto& c:s) c=static_cast<wchar_t>(towupper(c));
+    if (!s.empty()) CharUpperBuffW(&s[0],static_cast<DWORD>(s.size()));
     return s;
 }
 void Catalog::search(std::vector<UINT32>& points,const std::wstring& q) const {

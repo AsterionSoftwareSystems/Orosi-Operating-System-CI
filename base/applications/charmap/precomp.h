@@ -8,7 +8,6 @@
 #include <dwmapi.h>
 #include <uxtheme.h>
 #include <algorithm>
-#include <cwctype>
 #include <string>
 #include <vector>
 #include <stdexcept>

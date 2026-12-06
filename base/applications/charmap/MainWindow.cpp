@@ -58,16 +58,19 @@ void CCharMapWindow::init() {
     send(Search,EM_SETLIMITTEXT,128);
     send(Search,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Name, U+code, block or category"));
     add(Scope,L"All characters"); add(Scope,L"Favorites"); add(Scope,L"Recently used");
-    for (auto label:{L"All",L"Unicode block",L"General category",L"Ideographs by radical",
+    static const wchar_t* const groupLabels[]={L"All",L"Unicode block",L"General category",L"Ideographs by radical",
         L"Traditional Chinese by Bopomofo",L"Simplified Chinese by Pinyin",L"Korean Hanja by Hangul",
-        L"Japanese kanji by Hiragana",L"Japanese kanji by radical",L"Japanese Shift-JIS subrange"}) add(Group,label);
+        L"Japanese kanji by Hiragana",L"Japanese kanji by radical",L"Japanese Shift-JIS subrange"};
+    for (auto label:groupLabels) add(Group,label);
     send(Jump,EM_SETLIMITTEXT,8);
     add(Charset,resource(3011));
-    for (UINT page:{437,720,737,775,850,852,855,857,862,866,874,932,936,949,950,1250,1251,1252,1253,1254,1255,1256,1257,1258,1361}) {
+    static const UINT pages[]={437,720,737,775,850,852,855,857,862,866,874,932,936,949,950,1250,1251,1252,1253,1254,1255,1256,1257,1258,1361};
+    for (UINT page:pages) {
         CPINFOEXW info{};
         if (GetCPInfoExW(page,0,&info)) add(Charset,info.CodePageName,page);
     }
-    for (int id:{Scope,Group,Charset}) send(id,CB_SETCURSEL,0);
+    static const int combos[]={Scope,Group,Charset};
+    for (int id:combos) send(id,CB_SETCURSEL,0);
     send(IDC_TEXTBOX,EM_SETEVENTMASK,0,ENM_CHANGE);
     send(IDC_TEXTBOX,EM_EXLIMITTEXT,0,65535);
     std::wstring profile=L"Software\\Orosi\\Character Map";
@@ -164,7 +167,8 @@ void CCharMapWindow::layout() {
     place(FontLabel,12,10,80,20); place(IDC_FONTCOMBO,96,6,split-100,260);
     place(ScopeLabel,split+8,10,80,20); place(Scope,split+90,6,w-split-102,170);
     place(IDC_CHECK_ADVANCED,12,40,split-20,23); place(Star,w-150,38,138,26);
-    for (int id:{SearchLabel,Search,GroupLabel,Group,Subgroup,CharsetLabel,Charset,JumpLabel,Jump,JumpButton})
+    static const int advanced[]={SearchLabel,Search,GroupLabel,Group,Subgroup,CharsetLabel,Charset,JumpLabel,Jump,JumpButton};
+    for (int id:advanced)
         ::ShowWindow(item(id),adv?SW_SHOWNA:SW_HIDE);
     if (adv) {
         place(SearchLabel,12,77,80,20); place(Search,96,72,split-100,25);

@@ -12,6 +12,10 @@ elseif(ENABLE_MESA_LLVMPIPE)
     include(mesa-llvmpipe-payload.cmake)
 endif()
 
+if(ENABLE_OROSI_MESA)
+    include(orosi-mesa.cmake)
+endif()
+
 if(ENABLE_LXGPU)
     include(lxgpu.cmake)
 endif()

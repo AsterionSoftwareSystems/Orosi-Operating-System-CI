@@ -1604,21 +1604,69 @@ static enum wined3d_format_id swapchain_rgba_swap_format(enum wined3d_format_id 
 {
     switch (id)
     {
-        case WINED3DFMT_R8G8B8A8_UNORM: return WINED3DFMT_B8G8R8A8_UNORM;
-        case WINED3DFMT_R8G8B8X8_UNORM: return WINED3DFMT_B8G8R8X8_UNORM;
+        case WINED3DFMT_R8G8B8A8_UNORM:
+        case WINED3DFMT_R8G8B8A8_UNORM_SRGB:
+        case WINED3DFMT_B8G8R8A8_UNORM_SRGB:
+        case WINED3DFMT_R16G16B16A16_FLOAT:
+            return WINED3DFMT_B8G8R8A8_UNORM;
+        case WINED3DFMT_R8G8B8X8_UNORM:
+        case WINED3DFMT_B8G8R8X8_UNORM_SRGB:
+            return WINED3DFMT_B8G8R8X8_UNORM;
         default: return WINED3DFMT_UNKNOWN;
     }
+}
+
+static uint8_t swapchain_srgb_encode(float linear)
+{
+    if (!(linear > 0.0f))
+        return 0;
+    if (linear >= 1.0f)
+        return 255;
+    if (linear <= 0.0031308f)
+        linear *= 12.92f;
+    else
+        linear = 1.055f * powf(linear, 1.0f / 2.4f) - 0.055f;
+    return (uint8_t)(linear * 255.0f + 0.5f);
+}
+
+static float swapchain_half_to_float(uint16_t h)
+{
+    unsigned int exp = (h >> 10) & 0x1f, mant = h & 0x3ff;
+    float v;
+
+    if (!exp)
+        v = ldexpf((float)mant, -24);
+    else if (exp == 31)
+        v = mant ? 0.0f : 65504.0f;
+    else
+        v = ldexpf((float)(mant | 0x400), (int)exp - 25);
+    return (h & 0x8000) ? -v : v;
 }
 
 static void swapchain_gdi_convert_rgba(struct wined3d_swapchain *swapchain)
 {
     struct wined3d_texture *src = swapchain->back_buffers[0], *dst = swapchain->front_buffer;
+    enum wined3d_format_id id = src->resource.format->id;
     unsigned int src_pitch, dst_pitch, slice_pitch, width, height, x, y;
-    const uint8_t *src_row = src->resource.heap_memory;
-    uint8_t *dst_row = dst->resource.heap_memory;
+    struct wined3d_bo_address src_data, dst_data;
+    const uint8_t *src_row;
+    uint8_t *dst_row;
 
+    if (!(src->sub_resources[0].locations & WINED3D_LOCATION_SYSMEM))
+    {
+        struct wined3d_context *context = context_acquire(swapchain->device, NULL, 0);
+
+        wined3d_texture_load_location(src, 0, context, WINED3D_LOCATION_SYSMEM);
+        context_release(context);
+    }
+    wined3d_texture_get_bo_address(src, 0, &src_data, WINED3D_LOCATION_SYSMEM);
+    wined3d_texture_get_bo_address(dst, 0, &dst_data, WINED3D_LOCATION_SYSMEM);
+    src_row = src_data.addr;
+    dst_row = dst_data.addr;
     if (!src_row || !dst_row)
         return;
+    wined3d_texture_validate_location(dst, 0, WINED3D_LOCATION_SYSMEM);
+    wined3d_texture_invalidate_location(dst, 0, ~WINED3D_LOCATION_SYSMEM);
 
     wined3d_texture_get_pitch(src, 0, &src_pitch, &slice_pitch);
     wined3d_texture_get_pitch(dst, 0, &dst_pitch, &slice_pitch);
@@ -1626,11 +1674,32 @@ static void swapchain_gdi_convert_rgba(struct wined3d_swapchain *swapchain)
     height = min(wined3d_texture_get_level_height(src, 0), wined3d_texture_get_level_height(dst, 0));
     for (y = 0; y < height; ++y, src_row += src_pitch, dst_row += dst_pitch)
     {
-        const uint32_t *in = (const uint32_t *)src_row;
         uint32_t *out = (uint32_t *)dst_row;
 
-        for (x = 0; x < width; ++x)
-            out[x] = (in[x] & 0xff00ff00u) | ((in[x] & 0xffu) << 16) | ((in[x] >> 16) & 0xffu);
+        if (id == WINED3DFMT_R16G16B16A16_FLOAT)
+        {
+            const uint16_t *in = (const uint16_t *)src_row;
+
+            /* scRGB (linear) content is shown as sRGB on an SDR display. */
+            for (x = 0; x < width; ++x, in += 4)
+            {
+                float a = swapchain_half_to_float(in[3]);
+                uint8_t alpha = a <= 0.0f ? 0 : a >= 1.0f ? 255 : (uint8_t)(a * 255.0f + 0.5f);
+
+                out[x] = ((uint32_t)alpha << 24) | ((uint32_t)swapchain_srgb_encode(swapchain_half_to_float(in[0])) << 16)
+                        | ((uint32_t)swapchain_srgb_encode(swapchain_half_to_float(in[1])) << 8)
+                        | swapchain_srgb_encode(swapchain_half_to_float(in[2]));
+            }
+        }
+        else
+        {
+            const uint32_t *in = (const uint32_t *)src_row;
+            BOOL swap = id == WINED3DFMT_R8G8B8A8_UNORM || id == WINED3DFMT_R8G8B8A8_UNORM_SRGB
+                    || id == WINED3DFMT_R8G8B8X8_UNORM;
+
+            for (x = 0; x < width; ++x)
+                out[x] = swap ? (in[x] & 0xff00ff00u) | ((in[x] & 0xffu) << 16) | ((in[x] >> 16) & 0xffu) : in[x];
+        }
     }
 }
 #endif
@@ -1742,6 +1811,12 @@ static void swapchain_gdi_present(struct wined3d_swapchain *swapchain, const REC
 #ifdef __REACTOS__
     if (!(swapchain->back_buffers[0]->dc_info && swapchain->back_buffers[0]->dc_info[0].dc))
     {
+        if (!swapchain_rgba_swap_format(swapchain->back_buffers[0]->resource.format->id))
+        {
+            WARN("Cannot present back buffer format %s without a DC.\n",
+                    debug_d3dformat(swapchain->back_buffers[0]->resource.format->id));
+            return;
+        }
         swapchain_gdi_convert_rgba(swapchain);
         SetRect(&swapchain->front_buffer_update, 0, 0,
                 swapchain->front_buffer->resource.width, swapchain->front_buffer->resource.height);
@@ -1909,6 +1984,11 @@ static enum wined3d_format_id adapter_format_from_backbuffer_format(const struct
     const struct wined3d_format *backbuffer_format;
 
     backbuffer_format = wined3d_get_format(adapter, format_id, WINED3D_BIND_RENDER_TARGET);
+#ifdef __REACTOS__
+    /* The desktop is at most 32 bpp; wide formats (FP16, 16-bit UNORM) map to the 32-bit mode. */
+    if (backbuffer_format->byte_count > 4)
+        return pixelformat_for_depth(32);
+#endif
     return pixelformat_for_depth(backbuffer_format->byte_count * CHAR_BIT);
 }
 

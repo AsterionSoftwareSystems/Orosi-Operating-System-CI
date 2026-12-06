@@ -1,0 +1,9 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; SPDX-FileCopyrightText: 2026 Leeway Open Software
+; Orosi-Mesa software OpenGL ICD (orosi_mesa_wgl.dll). Hardware ICD discovery retains priority.
+
+[AddReg]
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers\MSOGL","DLL",0x00000000,"orosi_mesa_wgl.dll"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers\MSOGL","Version",0x00010001,2
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers\MSOGL","DriverVersion",0x00010001,1
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers\MSOGL","Flags",0x00010001,1

@@ -143,7 +143,7 @@ ShapeVerifier::Setup()
     RecordSize = Information.BytesPerFileRecordSegment;
     ClusterSize = Information.BytesPerCluster;
     RecordCount = RecordSize ? Information.MftValidDataLength / RecordSize : 0;
-    if (!RecordSize || !ClusterSize || RecordSize % V->BytesPerSector)
+    if (!RecordSize || !ClusterSize || RecordSize % 512)
         return STATUS_FILE_CORRUPT_ERROR;
     return STATUS_SUCCESS;
 }

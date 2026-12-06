@@ -49,8 +49,9 @@ static void read_all_from_handle(HANDLE handle, char *buffer, DWORD *size)
     }
 }
 
-#define run_dir(a, b) _run_dir(__FILE__, __LINE__, a, b)
-static void _run_dir(const char *file, int line, const char *commandline, int exitcode_expected)
+#define run_dir(a, b) _run_cmd(__FILE__, __LINE__, "dir", a, b)
+#define run_type(a, b) _run_cmd(__FILE__, __LINE__, "type", a, b)
+static void _run_cmd(const char *file, int line, const char *builtin, const char *commandline, int exitcode_expected)
 {
     HANDLE child_stdout_write, child_stderr_write, parent_stdout_read, parent_stderr_read;
     SECURITY_ATTRIBUTES security_attributes = {0};
@@ -72,7 +73,7 @@ static void _run_dir(const char *file, int line, const char *commandline, int ex
     startup_info.hStdError = child_stderr_write;
     startup_info.dwFlags |= STARTF_USESTDHANDLES;
 
-    sprintf(cmd, "cmd.exe /d /c dir %s", commandline);
+    sprintf(cmd, "cmd.exe /d /c %s %s", builtin, commandline);
     CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &startup_info, &process_info);
     CloseHandle(child_stdout_write);
     CloseHandle(child_stderr_write);
@@ -330,6 +331,58 @@ static void test_dotdot_attributes(void)
     ok(ret, "Can't remove directory, err %lu\n", GetLastError());
 }
 
+static void test_type_errors(void)
+{
+    static const char data[] = "type test\r\n";
+    const DWORD size = sizeof(data) - 1;
+    char buffer[16];
+    HANDLE file, reader;
+    DWORD done;
+    BOOL ret;
+
+    /* a pattern that matches nothing fails like a missing file */
+    run_type("nosuch*.zzz", 1);
+    ok(stderr_size > 0, "no error message\n");
+    run_type("nosuch.zzz", 1);
+
+    file = CreateFileA("type.txt", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                       NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "Can't create file, err %lu\n", GetLastError());
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    ret = WriteFile(file, data, size, &done, NULL);
+    ok(ret && done == size, "Can't write file, err %lu\n", GetLastError());
+
+    run_type("type.txt", 0);
+    ok(stdout_size == size && !memcmp(stdout_buffer, data, size), "got %s\n", wine_dbgstr_an(stdout_buffer, stdout_size));
+    ok(stderr_size == 0, "got error %s\n", wine_dbgstr_an(stderr_buffer, stderr_size));
+
+    /* An exclusive byte-range lock makes the read fail after the open succeeded.
+     * Windows 26100 prints the error and leaves errorlevel at 0. */
+    ret = LockFile(file, 0, 0, size, 0);
+    ok(ret, "Can't lock file, err %lu\n", GetLastError());
+    reader = CreateFileA("type.txt", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                         FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(reader != INVALID_HANDLE_VALUE, "Can't open file, err %lu\n", GetLastError());
+    ret = ReadFile(reader, buffer, sizeof(buffer), &done, NULL);
+    CloseHandle(reader);
+    if (ret)
+    {
+        skip("byte-range locks are not enforced on this volume\n");
+    }
+    else
+    {
+        run_type("type.txt", 0);
+        ok(stdout_size == 0, "got %s\n", wine_dbgstr_an(stdout_buffer, stdout_size));
+        ok(stderr_size > 0, "the read failure was not reported\n");
+    }
+    UnlockFile(file, 0, 0, size, 0);
+
+    CloseHandle(file);
+    ret = DeleteFileA("type.txt");
+    ok(ret, "Can't delete file, err %lu\n", GetLastError());
+}
+
 START_TEST(directory)
 {
     WCHAR curdir[MAX_PATH];
@@ -347,6 +400,7 @@ START_TEST(directory)
     test_timestamp();
     test_find_error();
     test_dotdot_attributes();
+    test_type_errors();
 
     ret = SetCurrentDirectoryW(curdir);
     ok(ret, "Failed to restore the current directory\n");

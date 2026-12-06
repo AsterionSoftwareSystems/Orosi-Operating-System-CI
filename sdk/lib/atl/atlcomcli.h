@@ -139,9 +139,6 @@ public:
         return *this;
     }
 
-    // We cannot enable this until gcc starts supporting __uuidof
-    // See CORE-12710
-#if 0
     template <typename Q>
     T* operator=(const CComPtr<Q>& lp)
     {
@@ -165,7 +162,6 @@ public:
     {
         return CoCreateInstance(ProgID, __uuidof(T), pOuter, ClsCtx);
     }
-#endif
 
     void Release()
     {
@@ -281,6 +277,104 @@ public:
 
         return *this;
     }
+};
+
+
+template <class T, const IID* piid>
+struct _AtlQIPtrIID
+{
+    static const IID& Get() { return *piid; }
+};
+
+template <class T>
+struct _AtlQIPtrIID<T, nullptr>
+{
+    static const IID& Get() { return __uuidof(T); }
+};
+
+// MS ATL CComQIPtr: the interface ID defaults to __uuidof(T).
+template <class T, const IID* piid = nullptr>
+class CComQIPtr :
+    public CComPtr<T>
+{
+public:
+    using CComPtr<T>::p;
+
+    CComQIPtr()
+    {
+    }
+    CComQIPtr(_Inout_opt_ T* lp) :
+        CComPtr<T>(lp)
+    {
+    }
+    CComQIPtr(_Inout_ const CComQIPtr<T, piid>& lp) :
+        CComPtr<T>(lp.p)
+    {
+    }
+    CComQIPtr(_Inout_opt_ IUnknown* lp)
+    {
+        if (lp != NULL)
+        {
+            if (FAILED(lp->QueryInterface(_AtlQIPtrIID<T, piid>::Get(), (void**)(IUnknown**)&p)))
+                p = NULL;
+        }
+    }
+    T *operator = (T *lp)
+    {
+        return CComPtr<T>::operator=(lp);
+    }
+    T *operator = (const CComQIPtr<T, piid> &lp)
+    {
+        return CComPtr<T>::operator=(lp.p);
+    }
+    T *operator = (IUnknown *lp)
+    {
+        T* pOld = p;
+
+        if (!lp || FAILED(lp->QueryInterface(_AtlQIPtrIID<T, piid>::Get(), (void**)(IUnknown**)&p)))
+            p = NULL;
+
+        if (pOld != NULL)
+            pOld->Release();
+
+        return *this;
+    }
+};
+
+template <>
+class CComQIPtr<IUnknown, nullptr> :
+    public CComPtr<IUnknown>
+{
+public:
+    CComQIPtr()
+    {
+    }
+    CComQIPtr(_Inout_opt_ IUnknown* lp) :
+        CComPtr<IUnknown>(lp)
+    {
+    }
+    CComQIPtr(_Inout_ const CComQIPtr<IUnknown, nullptr>& lp) :
+        CComPtr<IUnknown>(lp.p)
+    {
+    }
+    IUnknown *operator = (IUnknown *lp)
+    {
+        return CComPtr<IUnknown>::operator=(lp);
+    }
+    IUnknown *operator = (const CComQIPtr<IUnknown, nullptr> &lp)
+    {
+        return CComPtr<IUnknown>::operator=(lp.p);
+    }
+};
+
+
+template <>
+class CComQIPtr<IUnknown, &IID_IUnknown> :
+    public CComQIPtr<IUnknown, nullptr>
+{
+public:
+    using CComQIPtr<IUnknown, nullptr>::CComQIPtr;
+    using CComQIPtr<IUnknown, nullptr>::operator=;
 };
 
 

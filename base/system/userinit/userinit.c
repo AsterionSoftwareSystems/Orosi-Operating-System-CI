@@ -415,6 +415,87 @@ StrToColorref(
     return RGB(rgb[0], rgb[1], rgb[2]);
 }
 
+/* The dark classic scheme that 1062.x shipped (hivedef.inf and the old aero.msstyles SysMetrics).
+ * Windows keeps the classic colors light in dark mode; dark styling is opt-in. A profile whose
+ * colors are all still one of the old shipped values is moved to the Windows 10/11 defaults;
+ * any other value is a user choice and leaves the profile untouched. */
+static const struct
+{
+    LPCWSTR Name;
+    LPCWSTR OldHive;
+    LPCWSTR OldTheme;
+    LPCWSTR New;
+} g_ShippedDarkColors[] =
+{
+    { L"ActiveBorder", L"32 32 32", L"32 32 32", L"180 180 180" },
+    { L"ActiveTitle", L"32 32 32", L"32 32 32", L"153 180 209" },
+    { L"AppWorkSpace", L"24 24 24", L"24 24 24", L"171 171 171" },
+    { L"Background", L"16 16 16", L"16 16 16", L"0 0 0" },
+    { L"ButtonAlternateFace", L"43 43 43", L"43 43 43", L"0 0 0" },
+    { L"ButtonDkShadow", L"0 0 0", L"32 32 32", L"105 105 105" },
+    { L"ButtonFace", L"32 32 32", L"32 32 32", L"240 240 240" },
+    { L"ButtonHilight", L"64 64 64", L"32 32 32", L"255 255 255" },
+    { L"ButtonLight", L"48 48 48", L"32 32 32", L"227 227 227" },
+    { L"ButtonShadow", L"16 16 16", L"32 32 32", L"160 160 160" },
+    { L"ButtonText", L"240 240 240", L"240 240 240", L"0 0 0" },
+    { L"GradientActiveTitle", L"32 32 32", L"32 32 32", L"185 209 234" },
+    { L"GradientInactiveTitle", L"43 43 43", L"43 43 43", L"215 228 242" },
+    { L"GrayText", L"128 128 128", L"128 128 128", L"109 109 109" },
+    { L"Hilight", L"0 120 215", L"0 120 215", L"0 120 215" },
+    { L"HilightText", L"255 255 255", L"255 255 255", L"255 255 255" },
+    { L"HotTrackingColor", L"96 205 255", L"96 205 255", L"0 102 204" },
+    { L"InactiveBorder", L"43 43 43", L"43 43 43", L"244 247 252" },
+    { L"InactiveTitle", L"43 43 43", L"43 43 43", L"191 205 219" },
+    { L"InactiveTitleText", L"160 160 160", L"160 160 160", L"0 0 0" },
+    { L"InfoText", L"240 240 240", L"240 240 240", L"0 0 0" },
+    { L"InfoWindow", L"43 43 43", L"43 43 43", L"255 255 225" },
+    { L"Menu", L"32 32 32", L"32 32 32", L"240 240 240" },
+    { L"MenuBar", L"32 32 32", L"32 32 32", L"240 240 240" },
+    { L"MenuHilight", L"0 120 215", L"0 120 215", L"0 120 215" },
+    { L"MenuText", L"240 240 240", L"240 240 240", L"0 0 0" },
+    { L"Scrollbar", L"43 43 43", L"43 43 43", L"200 200 200" },
+    { L"TitleText", L"255 255 255", L"255 255 255", L"0 0 0" },
+    { L"Window", L"32 32 32", L"32 32 32", L"255 255 255" },
+    { L"WindowFrame", L"64 64 64", L"32 32 32", L"100 100 100" },
+    { L"WindowText", L"240 240 240", L"240 240 240", L"0 0 0" },
+};
+
+static VOID
+MigrateShippedDarkColors(VOID)
+{
+    WCHAR szColor[25];
+    DWORD Type, Size;
+    HKEY hKey;
+    UINT i;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, REGSTR_PATH_COLORS, 0,
+                      KEY_QUERY_VALUE | KEY_SET_VALUE, &hKey) != ERROR_SUCCESS)
+        return;
+
+    for (i = 0; i < ARRAYSIZE(g_ShippedDarkColors); i++)
+    {
+        Size = sizeof(szColor) - sizeof(WCHAR);
+        ZeroMemory(szColor, sizeof(szColor));
+        if (RegQueryValueExW(hKey, g_ShippedDarkColors[i].Name, NULL, &Type,
+                             (LPBYTE)szColor, &Size) != ERROR_SUCCESS ||
+            Type != REG_SZ ||
+            (wcscmp(szColor, g_ShippedDarkColors[i].OldHive) != 0 &&
+             wcscmp(szColor, g_ShippedDarkColors[i].OldTheme) != 0))
+        {
+            RegCloseKey(hKey);
+            return;
+        }
+    }
+
+    for (i = 0; i < ARRAYSIZE(g_ShippedDarkColors); i++)
+    {
+        RegSetValueExW(hKey, g_ShippedDarkColors[i].Name, 0, REG_SZ,
+                       (const BYTE *)g_ShippedDarkColors[i].New,
+                       (DWORD)((wcslen(g_ShippedDarkColors[i].New) + 1) * sizeof(WCHAR)));
+    }
+    RegCloseKey(hKey);
+}
+
 static VOID
 SetUserSysColors(VOID)
 {
@@ -549,6 +630,7 @@ static VOID
 SetUserSettings(VOID)
 {
     UpdatePerUserSystemParameters(1, TRUE);
+    MigrateShippedDarkColors();
     SetUserSysColors();
     ReapplyThemeColors();
     SetUserWallpaper();

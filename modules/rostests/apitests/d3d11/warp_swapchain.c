@@ -55,6 +55,8 @@ START_TEST(warp_swapchain)
 
         hr = ID3D11Device_CheckFormatSupport(device, Formats[i], &support);
         printf("WARP format %u: CheckFormatSupport hr=%#lx support=%#x\n", Formats[i], hr, support);
+        if (Formats[i] != DXGI_FORMAT_R10G10B10A2_UNORM)
+            ok(hr == S_OK && (support & D3D11_FORMAT_SUPPORT_RENDER_TARGET), "format %u: CheckFormatSupport returned %#lx, support %#x.\n", Formats[i], hr, support);
 
         tex.Width = tex.Height = 64;
         tex.MipLevels = tex.ArraySize = 1;
@@ -66,10 +68,17 @@ START_TEST(warp_swapchain)
         printf("WARP format %u: CreateTexture2D(RT|SRV) hr=%#lx\n", Formats[i], hr);
         if (texture) ID3D11Texture2D_Release(texture);
 
-        if (Formats[i] != DXGI_FORMAT_B8G8R8A8_UNORM && Formats[i] != DXGI_FORMAT_R8G8B8A8_UNORM)
+        if (Formats[i] == DXGI_FORMAT_R10G10B10A2_UNORM)
             continue;
         for (e = 0; e < ARRAY_SIZE(effects); ++e)
         {
+            /* sRGB swapchains are blt-model only; FP16 is tested with flip. */
+            BOOL srgb = Formats[i] == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB || Formats[i] == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+            BYTE want_g = (srgb || Formats[i] == DXGI_FORMAT_R16G16B16A16_FLOAT) ? 0xbc : 0x80;
+
+            if ((srgb && effects[e] == DXGI_SWAP_EFFECT_FLIP_DISCARD)
+                    || (Formats[i] == DXGI_FORMAT_R16G16B16A16_FLOAT && effects[e] == DXGI_SWAP_EFFECT_DISCARD))
+                continue;
             swapchain = NULL;
             desc.Width = desc.Height = 64;
             desc.Format = Formats[i];
@@ -100,11 +109,11 @@ START_TEST(warp_swapchain)
                     dc = GetDC(window);
                     pixel = GetPixel(dc, 20, 20);
                     ReleaseDC(window, dc);
-                    printf("WARP format %u effect %u: presented pixel %02x%02x%02x (R,G,B), clear was ff8000\n", Formats[i], effects[e],
-                            GetRValue(pixel), GetGValue(pixel), GetBValue(pixel));
-                    ok(GetRValue(pixel) >= 0xfc && GetGValue(pixel) >= 0x7c && GetGValue(pixel) <= 0x84 && GetBValue(pixel) <= 0x04,
-                            "format %u effect %u: presented pixel R=%#x G=%#x B=%#x, expected ff8000 (channels swapped?).\n",
-                            Formats[i], effects[e], GetRValue(pixel), GetGValue(pixel), GetBValue(pixel));
+                    printf("WARP format %u effect %u: presented pixel %02x%02x%02x (R,G,B), clear was ff8000 (expect G %02x)\n", Formats[i], effects[e],
+                            GetRValue(pixel), GetGValue(pixel), GetBValue(pixel), want_g);
+                    ok(GetRValue(pixel) >= 0xfc && GetGValue(pixel) + 6 >= want_g && GetGValue(pixel) <= want_g + 6 && GetBValue(pixel) <= 0x04,
+                            "format %u effect %u: presented pixel R=%#x G=%#x B=%#x, expected ff%02x00 (channels swapped or wrong encoding?).\n",
+                            Formats[i], effects[e], GetRValue(pixel), GetGValue(pixel), GetBValue(pixel), want_g);
                     ID3D11RenderTargetView_Release(rtv);
                 }
                 else

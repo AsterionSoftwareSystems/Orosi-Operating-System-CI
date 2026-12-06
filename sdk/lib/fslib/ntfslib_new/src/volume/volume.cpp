@@ -390,6 +390,16 @@ Volume::Initialize(_In_ PUCHAR BootSectorData,
 
     NtfsMajorVersion = VolumeInfo->MajorVersion;
     NtfsMinorVersion = VolumeInfo->MinorVersion;
+
+    /* Records with the old sector-size update sequence stride (early ntfslib
+     * 4Kn formats) are readable, but never rewritten in that layout. */
+    if (NtfsIsLegacyFixup(&VolumeFile->Header->Header,
+                          VolumeFile->Header->AllocatedSize,
+                          BytesPerSector))
+    {
+        DPRINT1("Legacy update sequence stride. Opening disk as readonly.\n");
+        IsReadOnly = TRUE;
+    }
     delete VolumeFile;
     VolumeFile = NULL;
 

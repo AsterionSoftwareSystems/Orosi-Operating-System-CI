@@ -240,10 +240,20 @@ option(UMFD_TEST_HOOKS "Build fontdrvhost with the UMFD channel fault hooks its 
 
 option(LIBERNT_ACCEPTANCE_HOOKS "Compile the acceptance-test provocation hooks into system setup (acceptance image builds only)." OFF)
 
+if(ARCH STREQUAL "amd64")
+    set(_orosi_mesa_default ON)
+else()
+    set(_orosi_mesa_default OFF)
+endif()
+option(ENABLE_OROSI_MESA "Ship the Orosi-Mesa WGL ICD (orosi_mesa_wgl.dll: upstream Mesa llvmpipe/softpipe, OpenGL 4.6) as the MSOGL software OpenGL driver." ${_orosi_mesa_default})
+unset(_orosi_mesa_default)
+
 option(ENABLE_MESA_LLVMPIPE "Package the LLVMpipe OpenGL and Lavapipe Vulkan software ICDs." OFF)
+# The from-source LLVMpipe builds the mesa_gallium feed ICD; while the Orosi-Mesa ICD provides MSOGL only the
+# release payload (Lavapipe Vulkan + vulkan-1) is used.
 cmake_dependent_option(MESA_LLVMPIPE_FROM_SOURCE
                        "Build LLVM and LLVMpipe into mesa_gallium.dll instead of using the LiberNT release payload." OFF
-                       "ENABLE_MESA_LLVMPIPE" OFF)
+                       "ENABLE_MESA_LLVMPIPE;NOT ENABLE_OROSI_MESA" OFF)
 
 # TODO: build the Linux GPU renderer for riscv64
 cmake_dependent_option(ENABLE_LXGPU
@@ -283,7 +293,7 @@ if(DEFINED RPI3VC4_MESA_FROM_SOURCE AND NOT DEFINED MESA_GALLIUM_FROM_SOURCE)
 endif()
 cmake_dependent_option(MESA_GALLIUM_FROM_SOURCE
                        "Build the Mesa Gallium OpenGL ICD from source" ON
-                       "ARCH STREQUAL i386 OR ARCH STREQUAL amd64 OR ARCH STREQUAL arm64 OR ARCH STREQUAL riscv64;CMAKE_C_COMPILER_ID STREQUAL Clang;NOT MSVC" OFF)
+                       "ARCH STREQUAL i386 OR ARCH STREQUAL amd64 OR ARCH STREQUAL arm64 OR ARCH STREQUAL riscv64;CMAKE_C_COMPILER_ID STREQUAL Clang;NOT MSVC;NOT ENABLE_OROSI_MESA" OFF)
 unset(ENABLE_MESA_SOFTPIPE CACHE)
 
 cmake_dependent_option(ENABLE_FFMPEG

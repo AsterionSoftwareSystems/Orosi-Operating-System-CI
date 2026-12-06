@@ -87,8 +87,7 @@ NtfsApplyFixup(_Inout_ PNTFSRecordHeader Header,
     {
         if (*SectorTail != Usa[0])
         {
-            DPRINT1("Update-sequence mismatch: %u read, %u expected.
-",
+            DPRINT1("Update-sequence mismatch: %u read, %u expected.\n",
                     *SectorTail,
                     Usa[0]);
             return STATUS_FILE_CORRUPT_ERROR;

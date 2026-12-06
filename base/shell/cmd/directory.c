@@ -699,9 +699,15 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
 
   /* Handle case where everything is filtered out */
   if ((file_total + dir_total == 0) && (level == 0)) {
-    return_code = find_error != NO_ERROR ? find_error : ERROR_FILE_NOT_FOUND;
-    SetLastError (return_code);
-    WCMD_print_error ();
+    if (find_error != NO_ERROR) {
+      return_code = find_error;
+      SetLastError (return_code);
+      WCMD_print_error ();
+    } else {
+      /* Windows prints its own short message here, not the system text */
+      return_code = ERROR_FILE_NOT_FOUND;
+      WCMD_output_stderr (WCMD_LoadMessage (WCMD_DIRFILENOTFOUND));
+    }
   }
 
   *outputparms = parms;

@@ -131,6 +131,12 @@ static void test_basic(void)
     run_dir("nonexistent", 1);
     ok(stdout_size > 0, "unexpected stdout buffer size %ld.\n", stdout_size);
     ok(stderr_size > 0, "unexpected stderr buffer size %ld.\n", stderr_size);
+    if (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ENGLISH)
+    {
+        /* Win11 prints its own short text, not the ERROR_FILE_NOT_FOUND system message. */
+        stderr_buffer[strcspn(stderr_buffer, "\r\n")] = '\0';
+        ok(!strcmp(stderr_buffer, "File Not Found"), "got %s\n", wine_dbgstr_a(stderr_buffer));
+    }
 
     /* unknown option produces an error message to stderr. */
     run_dir("/*", 1);

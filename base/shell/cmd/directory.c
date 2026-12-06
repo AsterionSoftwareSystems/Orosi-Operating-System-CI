@@ -394,6 +394,7 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
   int concurrentDirs = 0;
   BOOL done_header = FALSE;
   RETURN_CODE return_code = NO_ERROR;
+  DWORD find_error = NO_ERROR;
 
   dir_count = 0;
   file_count = 0;
@@ -446,6 +447,11 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
         fd = xrealloc(fd, (entry_count + 1) * sizeof(WIN32_FIND_DATAW));
       } while (FindNextFileW(hff, &fd[entry_count]) != 0);
       FindClose (hff);
+    } else if (find_error == NO_ERROR) {
+      /* A name the file system rejects is reported as such, not as "not found" */
+      DWORD error = GetLastError();
+      if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND && error != ERROR_NO_MORE_FILES)
+        find_error = error;
     }
 
     /* Work out the actual current directory name without a trailing \ */
@@ -693,9 +699,15 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
 
   /* Handle case where everything is filtered out */
   if ((file_total + dir_total == 0) && (level == 0)) {
-    return_code = ERROR_FILE_NOT_FOUND;
-    SetLastError (return_code);
-    WCMD_print_error ();
+    if (find_error != NO_ERROR) {
+      return_code = find_error;
+      SetLastError (return_code);
+      WCMD_print_error ();
+    } else {
+      /* Windows prints its own short message here, not the system text */
+      return_code = ERROR_FILE_NOT_FOUND;
+      WCMD_output_stderr (WCMD_LoadMessage (WCMD_DIRFILENOTFOUND));
+    }
   }
 
   *outputparms = parms;

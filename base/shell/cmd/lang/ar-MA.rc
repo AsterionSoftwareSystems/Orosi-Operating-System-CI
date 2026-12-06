@@ -300,4 +300,5 @@ EXIT\t\tإغلاق CMD\n\
     WCMD_ENDOFFILE, "نهاية الملف"
     WCMD_NUMCOPIED, "%tتم نسخ %1!u! ملف(ات)\n"
     WCMD_NOCOPYTOSELF, "لا يمكن نسخ الملف إلى نفسه.\n"
+    WCMD_DIRFILENOTFOUND, "الملف غير موجود\n"
 }

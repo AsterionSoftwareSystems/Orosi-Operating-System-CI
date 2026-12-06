@@ -234,7 +234,11 @@ cmdConfig(
     {
         Status = NetServerGetInfo(NULL, 102, (PBYTE*)&ServerInfo);
         if (Status != NERR_Success)
+        {
+            PrintErrorMessage(Status);
+            result = 1;
             goto done;
+        }
 
         for (i = 2; i < argc; i++)
         {
@@ -292,9 +296,12 @@ cmdConfig(
 
         if (bModify)
         {
-            Status = NetServerSetInfo(NULL, 102, (PBYTE)&ServerInfo, NULL);
+            Status = NetServerSetInfo(NULL, 102, (PBYTE)ServerInfo, NULL);
             if (Status != NERR_Success)
+            {
+                PrintErrorMessage(Status);
                 result = 1;
+            }
         }
         else
         {

@@ -166,7 +166,7 @@ jobs:
         [ "${{matrix.compiler}}" = "clang" ] && FLAGS="$FLAGS --clang"
         [ "${{matrix.compiler}}" = "gcc" ] && FLAGS="$FLAGS --gcc"
         [ -n "${{matrix.profile}}" ] && FLAGS="$FLAGS -DROSCONFIG_PROFILE=${{matrix.profile}}"
-        [ "${{matrix.compiler}}" = "clang" ] && case "${{matrix.arch}}" in amd64) FLAGS="$FLAGS -DENABLE_OROSI_MESA=ON" ;; esac
+        [ "${{matrix.compiler}}" = "clang" ] && case "${{matrix.arch}}" in amd64) FLAGS="$FLAGS -DENABLE_MESA_LLVMPIPE=ON -DENABLE_OROSI_MESA=ON" ;; esac
         # LRM-RS special pool is the amd64 CMake default; only override it for an explicit flag-OFF control.
         [ "$LRM_RS" = OFF ] && FLAGS="$FLAGS -DLIBERNT_ENABLE_LRM_RS=OFF"
         # The lnrspoc PoC (ENABLE_RUST umbrella) is opt-in: build it for lab images only.

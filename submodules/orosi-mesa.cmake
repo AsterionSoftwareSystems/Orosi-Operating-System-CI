@@ -3,6 +3,7 @@
 # Orosi-Mesa WGL ICD: orosi_mesa_wgl.dll, upstream Mesa (LeewayOpenSoftware/Orosi-Mesa, branch orosi/26.3,
 # llvmpipe + softpipe, static LLVM) built with the LevBE toolchain. Registered as the MSOGL software
 # OpenGL driver in place of the mesa_gallium.dll feed build; hardware ICD discovery keeps priority.
+# The Lavapipe Vulkan payload (ENABLE_MESA_LLVMPIPE) is independent of this ICD and stays as it is.
 
 if(NOT ARCH MATCHES "^(amd64|i386)$")
     message(FATAL_ERROR "The Orosi-Mesa payload exists for amd64 and i386 only.")

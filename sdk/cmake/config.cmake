@@ -248,11 +248,12 @@ endif()
 option(ENABLE_OROSI_MESA "Ship the Orosi-Mesa WGL ICD (orosi_mesa_wgl.dll: upstream Mesa llvmpipe/softpipe, OpenGL 4.6) as the MSOGL software OpenGL driver." ${_orosi_mesa_default})
 unset(_orosi_mesa_default)
 
-cmake_dependent_option(ENABLE_MESA_LLVMPIPE "Package the LLVMpipe OpenGL and Lavapipe Vulkan software ICDs." OFF
-                       "NOT ENABLE_OROSI_MESA" OFF)
+option(ENABLE_MESA_LLVMPIPE "Package the LLVMpipe OpenGL and Lavapipe Vulkan software ICDs." OFF)
+# The from-source LLVMpipe builds the mesa_gallium feed ICD; while the Orosi-Mesa ICD provides MSOGL only the
+# release payload (Lavapipe Vulkan + vulkan-1) is used.
 cmake_dependent_option(MESA_LLVMPIPE_FROM_SOURCE
                        "Build LLVM and LLVMpipe into mesa_gallium.dll instead of using the LiberNT release payload." OFF
-                       "ENABLE_MESA_LLVMPIPE" OFF)
+                       "ENABLE_MESA_LLVMPIPE;NOT ENABLE_OROSI_MESA" OFF)
 
 # TODO: build the Linux GPU renderer for riscv64
 cmake_dependent_option(ENABLE_LXGPU

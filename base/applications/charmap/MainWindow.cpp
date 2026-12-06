@@ -420,7 +420,7 @@ LRESULT CCharMapWindow::dispatch(UINT msg,WPARAM w,LPARAM l,BOOL& handled) {
         case WM_HELP: help(); return TRUE;
         case WM_SYSCOMMAND:
             if (w==About) {
-                MessageBoxW(L"Orosi Character Map\nUnicode 17.0\nBased on ReactOS Character Map by Ged Murphy.\nOrosi Forma © Leeway Open Software\nGPLv3 with additional icon terms under section 7(b) and (e).",L"Orosi Character Map",MB_OK); return 0;
+                MessageBoxW(L"Orosi Character Map\nUnicode 17.0\nContains code from the Character Map by Ged Murphy (GPL).\nOrosi Forma © Leeway Open Software\nGPLv3 with additional icon terms under section 7(b) and (e).",L"Orosi Character Map",MB_OK); return 0;
             }
             if (w==Help) {help();return 0;}
             if (w==SystemTheme || w==LightTheme || w==DarkTheme) {

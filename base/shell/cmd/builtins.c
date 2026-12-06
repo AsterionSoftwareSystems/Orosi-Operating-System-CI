@@ -3604,6 +3604,10 @@ RETURN_CODE WCMD_type(WCHAR *args)
             return errorlevel = ERROR_INVALID_FUNCTION;
           }
 
+#ifdef __REACTOS__
+          /* A pattern that matches nothing sets errorlevel 1, as a missing file does */
+          return_code = ERROR_INVALID_FUNCTION;
+#endif
           continue;
         }
 
@@ -3652,7 +3656,14 @@ RETURN_CODE WCMD_type(WCHAR *args)
             WCMD_output_stderr(L"\n%1\n\n\n", srcpath);
           }
 
+#ifdef __REACTOS__
+          /* A failed read is reported (a closed pipe is not), errorlevel unchanged as on Windows 26100 */
+          if (!WCMD_copy_loop(hIn, hOut, is_ascii_out || GetConsoleMode(hIn, &console_mode)) &&
+              GetLastError() != ERROR_NO_DATA && GetLastError() != ERROR_BROKEN_PIPE)
+            WCMD_print_error ();
+#else
           WCMD_copy_loop(hIn, hOut, is_ascii_out || GetConsoleMode(hIn, &console_mode));
+#endif
 
           CloseHandle (hIn);
 
@@ -3692,7 +3703,14 @@ RETURN_CODE WCMD_type(WCHAR *args)
             WCMD_output_stderr(L"\n%1\n\n\n", thisArg);
           }
 
+#ifdef __REACTOS__
+          /* A failed read is reported (a closed pipe is not), errorlevel unchanged as on Windows 26100 */
+          if (!WCMD_copy_loop(hIn, hOut, is_ascii_out || GetConsoleMode(hIn, &console_mode)) &&
+              GetLastError() != ERROR_NO_DATA && GetLastError() != ERROR_BROKEN_PIPE)
+            WCMD_print_error ();
+#else
           WCMD_copy_loop(hIn, hOut, is_ascii_out || GetConsoleMode(hIn, &console_mode));
+#endif
 
           CloseHandle (hIn);
       }

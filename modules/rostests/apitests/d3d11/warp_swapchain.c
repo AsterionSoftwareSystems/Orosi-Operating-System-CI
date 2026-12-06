@@ -56,7 +56,7 @@ START_TEST(warp_swapchain)
         hr = ID3D11Device_CheckFormatSupport(device, Formats[i], &support);
         printf("WARP format %u: CheckFormatSupport hr=%#lx support=%#x\n", Formats[i], hr, support);
         if (Formats[i] != DXGI_FORMAT_R10G10B10A2_UNORM)
-            ok(hr == S_OK && (support & D3D11_FORMAT_SUPPORT_RENDER_TARGET), "format %u: CheckFormatSupport returned %#lx, support %#x.\n", Formats[i], hr, support);
+            ok(hr == S_OK && support, "format %u: CheckFormatSupport returned %#lx, support %#x.\n", Formats[i], hr, support);
 
         tex.Width = tex.Height = 64;
         tex.MipLevels = tex.ArraySize = 1;

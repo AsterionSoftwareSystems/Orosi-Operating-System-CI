@@ -1964,6 +1964,11 @@ static enum wined3d_format_id adapter_format_from_backbuffer_format(const struct
     const struct wined3d_format *backbuffer_format;
 
     backbuffer_format = wined3d_get_format(adapter, format_id, WINED3D_BIND_RENDER_TARGET);
+#ifdef __REACTOS__
+    /* The desktop is at most 32 bpp; wide formats (FP16, 16-bit UNORM) map to the 32-bit mode. */
+    if (backbuffer_format->byte_count > 4)
+        return pixelformat_for_depth(32);
+#endif
     return pixelformat_for_depth(backbuffer_format->byte_count * CHAR_BIT);
 }
 

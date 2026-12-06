@@ -229,6 +229,12 @@ NtfsCommitFixup(_Inout_ PNTFSRecordHeader Header,
                 _In_ ULONG RecordSize,
                 _In_ ULONG BytesPerSector);
 
+/* TRUE for a record protected with the old sector-size stride (read-only). */
+BOOLEAN
+NtfsIsLegacyFixup(_In_ PNTFSRecordHeader Header,
+                  _In_ ULONG RecordSize,
+                  _In_ ULONG BytesPerSector);
+
 BOOLEAN
 NtfsIsDirectoryIndexEntryValid(_In_ PIndexEntry Entry,
                                _In_ ULONG Remaining);

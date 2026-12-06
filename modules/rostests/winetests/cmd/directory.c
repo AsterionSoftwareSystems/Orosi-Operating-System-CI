@@ -233,6 +233,49 @@ static void test_timestamp(void)
     ok(ret, "Can't delete file, err %lu\n", GetLastError());
 }
 
+static void test_find_error(void)
+{
+    static const char* filename = "test.err";
+    char message[512], notfound[512], *eol;
+    WIN32_FIND_DATAA fd;
+    HANDLE file;
+    DWORD error;
+    BOOL ret;
+
+    file = CreateFileA(filename, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "Can't create file, err %lu\n", GetLastError());
+    CloseHandle(file);
+
+    /* A file name used as a directory: the error comes from the file system. */
+    SetLastError(0xdeadbeef);
+    file = FindFirstFileA("test.err\\", &fd);
+    error = GetLastError();
+    ok(file == INVALID_HANDLE_VALUE, "FindFirstFileA succeeded\n");
+    if (file != INVALID_HANDLE_VALUE)
+        FindClose(file);
+
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ||
+        !FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM, NULL, error, 0, message, sizeof(message), NULL) ||
+        !FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM, NULL, ERROR_FILE_NOT_FOUND, 0, notfound, sizeof(notfound), NULL))
+    {
+        skip("file system reports error %lu for a file used as a directory\n", error);
+    }
+    else
+    {
+        if ((eol = strpbrk(message, "\r\n"))) *eol = '\0';
+        if ((eol = strpbrk(notfound, "\r\n"))) *eol = '\0';
+
+        run_dir("test.err\\", 1);
+        stderr_buffer[stderr_size] = '\0';
+        ok(!!strstr(stderr_buffer, message), "expected %s for error %lu, got %s\n",
+           wine_dbgstr_a(message), error, wine_dbgstr_a(stderr_buffer));
+        ok(!strstr(stderr_buffer, notfound), "got not-found message %s\n", wine_dbgstr_a(stderr_buffer));
+    }
+
+    ret = DeleteFileA(filename);
+    ok(ret, "Can't delete file, err %lu\n", GetLastError());
+}
+
 START_TEST(directory)
 {
     WCHAR curdir[MAX_PATH];
@@ -248,6 +291,7 @@ START_TEST(directory)
 
     test_basic();
     test_timestamp();
+    test_find_error();
 
     ret = SetCurrentDirectoryW(curdir);
     ok(ret, "Failed to restore the current directory\n");

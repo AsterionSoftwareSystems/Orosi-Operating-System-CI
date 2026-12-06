@@ -7898,6 +7898,42 @@ static void test_WM_PAINT(void)
     DestroyWindow(hwnd);
 }
 
+static void test_getitemrect_zero_advance(void)
+{
+    static const WCHAR mark[] = { 0x0301, 0 }, letter[] = { 'A', 0 };
+    RECT rect_mark, rect_letter;
+    LVITEMW item;
+    HWND hwnd;
+    DWORD r;
+
+    /* a lone combining mark has no advance width, but its label still has the padding */
+    hwnd = create_listview_controlW(LVS_ICON, hwndparent);
+    ok(hwnd != NULL, "failed to create a listview window\n");
+
+    memset(&item, 0, sizeof(item));
+    item.mask = LVIF_TEXT;
+    item.pszText = (WCHAR *)mark;
+    r = SendMessageW(hwnd, LVM_INSERTITEMW, 0, (LPARAM)&item);
+    expect(0, r);
+    item.iItem = 1;
+    item.pszText = (WCHAR *)letter;
+    r = SendMessageW(hwnd, LVM_INSERTITEMW, 0, (LPARAM)&item);
+    expect(1, r);
+
+    SetRect(&rect_mark, LVIR_LABEL, -1, -1, -1);
+    r = SendMessageW(hwnd, LVM_GETITEMRECT, 0, (LPARAM)&rect_mark);
+    expect(TRUE, r);
+    SetRect(&rect_letter, LVIR_LABEL, -1, -1, -1);
+    r = SendMessageW(hwnd, LVM_GETITEMRECT, 1, (LPARAM)&rect_letter);
+    expect(TRUE, r);
+
+    ok(rect_mark.right > rect_mark.left, "zero-width label %s\n", wine_dbgstr_rect(&rect_mark));
+    ok(rect_mark.right - rect_mark.left <= rect_letter.right - rect_letter.left,
+       "mark label %s wider than letter label %s\n", wine_dbgstr_rect(&rect_mark), wine_dbgstr_rect(&rect_letter));
+
+    DestroyWindow(hwnd);
+}
+
 START_TEST(listview)
 {
     ULONG_PTR ctx_cookie;
@@ -7929,6 +7965,7 @@ START_TEST(listview)
     test_LVM_GETORIGIN(FALSE);
     test_multiselect();
     test_getitemrect();
+    test_getitemrect_zero_advance();
     test_subitem_rect();
     test_sorting();
     test_ownerdata();

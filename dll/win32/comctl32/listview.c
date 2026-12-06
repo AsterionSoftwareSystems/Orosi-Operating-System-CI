@@ -2906,7 +2906,12 @@ static void LISTVIEW_GetItemMetrics(const LISTVIEW_INFO *infoPtr, const LVITEMW 
 	    
     	    DrawTextW (hdc, lpLVItem->pszText, -1, &rcText, uFormat | DT_CALCRECT);
 
+#ifdef __REACTOS__
+	    /* A zero-advance label (a lone combining mark) still gets the padding, or its ink is clipped away */
+	    if (rcText.right != rcText.left || lpLVItem->pszText[0])
+#else
 	    if (rcText.right != rcText.left)
+#endif
 	        labelSize.cx = min(rcText.right - rcText.left + TRAILING_LABEL_PADDING, infoPtr->nItemWidth);
 
 	    labelSize.cy = rcText.bottom - rcText.top;

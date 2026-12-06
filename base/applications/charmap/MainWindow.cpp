@@ -200,8 +200,7 @@ void CCharMapWindow::theme() {
     ListView_SetBkColor(item(IDC_FONTMAP),bg);
     ListView_SetTextBkColor(item(IDC_FONTMAP),bg);
     ListView_SetTextColor(item(IDC_FONTMAP),fg);
-    // The copy box sits on the dialog background; a lighter field keeps it visible in dark mode.
-    send(IDC_TEXTBOX,EM_SETBKGNDCOLOR,0,dark?RGB(45,45,45):bg);
+    send(IDC_TEXTBOX,EM_SETBKGNDCOLOR,0,bg);
     CHARFORMAT2W cf{}; cf.cbSize=sizeof(cf); cf.dwMask=CFM_COLOR; cf.crTextColor=fg;
     send(IDC_TEXTBOX,EM_SETCHARFORMAT,SCF_ALL,reinterpret_cast<LPARAM>(&cf));
     static const int themed[]={IDC_FONTMAP,IDC_SELECT,IDC_COPY,IDC_CHECK_ADVANCED,JumpButton,Star,Scope,Group,Subgroup,Charset,IDC_FONTCOMBO};

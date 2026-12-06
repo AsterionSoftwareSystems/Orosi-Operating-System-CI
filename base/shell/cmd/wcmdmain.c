@@ -769,11 +769,38 @@ static void WCMD_output_unbuffered(const WCHAR *message, DWORD len, HANDLE handl
         if (!(buffer = get_file_buffer()))
             return;
 
+#ifdef __REACTOS__
+        {
+            /* Redirected output uses the console output code page (chcp), as on Windows */
+            UINT code_page = GetConsoleOutputCP();
+            BOOL lossless;
+
+            if (!code_page) code_page = GetOEMCP();
+            lossless = (code_page == CP_UTF8 || code_page == CP_UTF7);
+
+            /* Chunks of 8192 characters fit the buffer even at 3 bytes per character */
+            while (len)
+            {
+                DWORD chunk = min(len, 8192);
+
+                if (chunk < len && IS_HIGH_SURROGATE(message[chunk - 1]))
+                    chunk--;
+                convertedChars = WideCharToMultiByte(code_page, 0, message, chunk, buffer,
+                                                     MAX_WRITECONSOLE_SIZE,
+                                                     lossless ? NULL : "?",
+                                                     lossless ? NULL : &usedDefaultChar);
+                WriteFile(handle, buffer, convertedChars, &nOut, FALSE);
+                message += chunk;
+                len -= chunk;
+            }
+        }
+#else
         /* Convert to OEM, then output */
         convertedChars = WideCharToMultiByte(GetOEMCP(), 0, message,
                                              len, buffer, MAX_WRITECONSOLE_SIZE,
                                              "?", &usedDefaultChar);
         WriteFile(handle, buffer, convertedChars, &nOut, FALSE);
+#endif
     }
     else
         WriteFile(handle, message, len * sizeof(WCHAR), &nOut, FALSE);

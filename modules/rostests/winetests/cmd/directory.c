@@ -383,6 +383,41 @@ static void test_type_errors(void)
     ok(ret, "Can't delete file, err %lu\n", GetLastError());
 }
 
+static void test_redirect_codepage(void)
+{
+    static const char utf8[] = "\xc3\xb1" "and" "\xc3\xba" ".cp\r\n";
+    static const char cp1252[] = "\xf1" "and" "\xfa" ".cp\r\n";
+    UINT old_cp = GetConsoleOutputCP();
+    HANDLE file;
+
+    if (!old_cp || !SetConsoleOutputCP(CP_UTF8))
+    {
+        skip("no console, or the console code page cannot be changed\n");
+        return;
+    }
+
+    file = CreateFileW(L"\x00f1" L"and" L"\x00fa.cp", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "Can't create file, err %lu\n", GetLastError());
+    CloseHandle(file);
+
+    /* redirected output is encoded in the console output code page, not the OEM one */
+    run_dir("/b *.cp", 0);
+    ok(stdout_size == sizeof(utf8) - 1 && !memcmp(stdout_buffer, utf8, stdout_size),
+       "65001: got %s\n", wine_dbgstr_an(stdout_buffer, stdout_size));
+
+    if (SetConsoleOutputCP(1252))
+    {
+        run_dir("/b *.cp", 0);
+        ok(stdout_size == sizeof(cp1252) - 1 && !memcmp(stdout_buffer, cp1252, stdout_size),
+           "1252: got %s\n", wine_dbgstr_an(stdout_buffer, stdout_size));
+    }
+    else
+        skip("code page 1252 is not available\n");
+
+    SetConsoleOutputCP(old_cp);
+    ok(DeleteFileW(L"\x00f1" L"and" L"\x00fa.cp"), "Can't delete file, err %lu\n", GetLastError());
+}
+
 START_TEST(directory)
 {
     WCHAR curdir[MAX_PATH];
@@ -401,6 +436,7 @@ START_TEST(directory)
     test_find_error();
     test_dotdot_attributes();
     test_type_errors();
+    test_redirect_codepage();
 
     ret = SetCurrentDirectoryW(curdir);
     ok(ret, "Failed to restore the current directory\n");

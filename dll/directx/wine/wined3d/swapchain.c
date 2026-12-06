@@ -1596,6 +1596,45 @@ static const struct wined3d_swapchain_ops swapchain_vk_ops =
     swapchain_frontbuffer_updated,
 };
 
+#ifdef __REACTOS__
+/* GDI cannot wrap R8G8B8A8/R8G8B8X8 memory in a DC (no D3DDDIFORMAT exists for them), so the CPU
+ * present path keeps those back buffers as plain memory and converts into a B8G8R8A8/X8 front
+ * buffer when presenting. Returns the front buffer format, or WINED3DFMT_UNKNOWN. */
+static enum wined3d_format_id swapchain_rgba_swap_format(enum wined3d_format_id id)
+{
+    switch (id)
+    {
+        case WINED3DFMT_R8G8B8A8_UNORM: return WINED3DFMT_B8G8R8A8_UNORM;
+        case WINED3DFMT_R8G8B8X8_UNORM: return WINED3DFMT_B8G8R8X8_UNORM;
+        default: return WINED3DFMT_UNKNOWN;
+    }
+}
+
+static void swapchain_gdi_convert_rgba(struct wined3d_swapchain *swapchain)
+{
+    struct wined3d_texture *src = swapchain->back_buffers[0], *dst = swapchain->front_buffer;
+    unsigned int src_pitch, dst_pitch, slice_pitch, width, height, x, y;
+    const uint8_t *src_row = src->resource.heap_memory;
+    uint8_t *dst_row = dst->resource.heap_memory;
+
+    if (!src_row || !dst_row)
+        return;
+
+    wined3d_texture_get_pitch(src, 0, &src_pitch, &slice_pitch);
+    wined3d_texture_get_pitch(dst, 0, &dst_pitch, &slice_pitch);
+    width = min(wined3d_texture_get_level_width(src, 0), wined3d_texture_get_level_width(dst, 0));
+    height = min(wined3d_texture_get_level_height(src, 0), wined3d_texture_get_level_height(dst, 0));
+    for (y = 0; y < height; ++y, src_row += src_pitch, dst_row += dst_pitch)
+    {
+        const uint32_t *in = (const uint32_t *)src_row;
+        uint32_t *out = (uint32_t *)dst_row;
+
+        for (x = 0; x < width; ++x)
+            out[x] = (in[x] & 0xff00ff00u) | ((in[x] & 0xffu) << 16) | ((in[x] >> 16) & 0xffu);
+    }
+}
+#endif
+
 static void swapchain_gdi_frontbuffer_updated(struct wined3d_swapchain *swapchain)
 {
     struct wined3d_dc_info *front;
@@ -1699,6 +1738,17 @@ static void swapchain_gdi_present(struct wined3d_swapchain *swapchain, const REC
     HDC dc;
 
     swapchain_present_bounds(src_rects, dst_rects, rect_count, scroll_rect, &src_bounds, &dst_bounds);
+
+#ifdef __REACTOS__
+    if (!(swapchain->back_buffers[0]->dc_info && swapchain->back_buffers[0]->dc_info[0].dc))
+    {
+        swapchain_gdi_convert_rgba(swapchain);
+        SetRect(&swapchain->front_buffer_update, 0, 0,
+                swapchain->front_buffer->resource.width, swapchain->front_buffer->resource.height);
+        swapchain_gdi_frontbuffer_updated(swapchain);
+        return;
+    }
+#endif
 
     front = &swapchain->front_buffer->dc_info[0];
     back = &swapchain->back_buffers[0]->dc_info[0];
@@ -1940,11 +1990,16 @@ static HRESULT swapchain_create_texture(struct wined3d_swapchain *swapchain,
 
     texture_desc.resource_type = WINED3D_RTYPE_TEXTURE_2D;
     texture_desc.format = depth ? swapchain_desc->auto_depth_stencil_format : swapchain_desc->backbuffer_format;
+#ifdef __REACTOS__
+    if (!depth && front && (device->wined3d->flags & WINED3D_NO3D) && swapchain_rgba_swap_format(texture_desc.format))
+        texture_desc.format = swapchain_rgba_swap_format(texture_desc.format);
+#endif
     texture_desc.multisample_type = swapchain_desc->multisample_type;
     texture_desc.multisample_quality = swapchain_desc->multisample_quality;
     texture_desc.usage = 0;
 #ifdef __REACTOS__
-    if (!depth && (device->wined3d->flags & WINED3D_NO3D) && !(device->wined3d->flags & WINED3D_NULL_DRIVER))
+    if (!depth && (device->wined3d->flags & WINED3D_NO3D) && !(device->wined3d->flags & WINED3D_NULL_DRIVER)
+            && (front || !swapchain_rgba_swap_format(texture_desc.format)))
 #else
     if (!depth && (device->wined3d->flags & WINED3D_NO3D))
 #endif

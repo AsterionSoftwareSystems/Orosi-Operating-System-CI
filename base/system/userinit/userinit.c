@@ -633,6 +633,14 @@ SetUserSettings(VOID)
     MigrateShippedDarkColors();
     SetUserSysColors();
     ReapplyThemeColors();
+    {
+        /* High contrast outlives the logon: re-apply its scheme over the visual style's colors */
+        HIGHCONTRASTW HighContrast = { sizeof(HighContrast) };
+
+        if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(HighContrast), &HighContrast, 0) &&
+            (HighContrast.dwFlags & HCF_HIGHCONTRASTON))
+            SystemParametersInfoW(SPI_SETHIGHCONTRAST, sizeof(HighContrast), &HighContrast, 0);
+    }
     SetUserWallpaper();
 }
 

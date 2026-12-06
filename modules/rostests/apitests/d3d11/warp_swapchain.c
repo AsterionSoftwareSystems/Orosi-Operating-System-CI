@@ -19,7 +19,7 @@ static const DXGI_FORMAT Formats[] =
 
 START_TEST(warp_swapchain)
 {
-    HWND window = CreateWindowA("static", "warp swapchain", WS_OVERLAPPEDWINDOW, 0, 0, 128, 128, NULL, NULL, NULL, NULL);
+    HWND window = CreateWindowA("static", "warp swapchain", WS_POPUP | WS_VISIBLE, 0, 0, 128, 128, NULL, NULL, NULL, NULL);
     ID3D11Device *device = NULL;
     ID3D11DeviceContext *context = NULL;
     D3D_FEATURE_LEVEL level;
@@ -29,6 +29,8 @@ START_TEST(warp_swapchain)
     HRESULT hr;
     unsigned i, e;
 
+    ShowWindow(window, SW_SHOWNORMAL);
+    UpdateWindow(window);
     hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_WARP, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &device, &level, &context);
     ok(hr == S_OK, "D3D11CreateDevice(WARP) returned %#lx.\n", hr);
     if (FAILED(hr))
@@ -80,8 +82,37 @@ START_TEST(warp_swapchain)
             ok(hr == S_OK, "format %u effect %u: CreateSwapChainForHwnd returned %#lx.\n", Formats[i], effects[e], hr);
             if (swapchain)
             {
-                hr = IDXGISwapChain1_Present(swapchain, 0, 0);
-                ok(hr == S_OK, "Present returned %#lx.\n", hr);
+                ID3D11Texture2D *backbuffer = NULL;
+                ID3D11RenderTargetView *rtv = NULL;
+                static const float color[4] = {1.0f, 0.5f, 0.0f, 1.0f};
+
+                hr = IDXGISwapChain1_GetBuffer(swapchain, 0, &IID_ID3D11Texture2D, (void **)&backbuffer);
+                ok(hr == S_OK, "GetBuffer returned %#lx.\n", hr);
+                if (SUCCEEDED(hr) && SUCCEEDED(hr = ID3D11Device_CreateRenderTargetView(device, (ID3D11Resource *)backbuffer, NULL, &rtv)))
+                {
+                    HDC dc;
+                    COLORREF pixel;
+
+                    ID3D11DeviceContext_ClearRenderTargetView(context, rtv, color);
+                    hr = IDXGISwapChain1_Present(swapchain, 0, 0);
+                    ok(hr == S_OK, "Present returned %#lx.\n", hr);
+                    Sleep(200);
+                    dc = GetDC(window);
+                    pixel = GetPixel(dc, 20, 20);
+                    ReleaseDC(window, dc);
+                    printf("WARP format %u effect %u: presented pixel %02x%02x%02x (R,G,B), clear was ff8000\n", Formats[i], effects[e],
+                            GetRValue(pixel), GetGValue(pixel), GetBValue(pixel));
+                    ok(GetRValue(pixel) >= 0xfc && GetGValue(pixel) >= 0x7c && GetGValue(pixel) <= 0x84 && GetBValue(pixel) <= 0x04,
+                            "format %u effect %u: presented pixel R=%#x G=%#x B=%#x, expected ff8000 (channels swapped?).\n",
+                            Formats[i], effects[e], GetRValue(pixel), GetGValue(pixel), GetBValue(pixel));
+                    ID3D11RenderTargetView_Release(rtv);
+                }
+                else
+                {
+                    hr = IDXGISwapChain1_Present(swapchain, 0, 0);
+                    ok(hr == S_OK, "Present returned %#lx.\n", hr);
+                }
+                if (backbuffer) ID3D11Texture2D_Release(backbuffer);
                 IDXGISwapChain1_Release(swapchain);
             }
         }

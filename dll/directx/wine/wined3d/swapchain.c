@@ -1813,8 +1813,7 @@ static void swapchain_gdi_present(struct wined3d_swapchain *swapchain, const REC
     {
         if (!swapchain_rgba_swap_format(swapchain->back_buffers[0]->resource.format->id))
         {
-            WARN("Cannot present back buffer format %s without a DC.
-",
+            WARN("Cannot present back buffer format %s without a DC.\n",
                     debug_d3dformat(swapchain->back_buffers[0]->resource.format->id));
             return;
         }

@@ -130,10 +130,22 @@ START_TEST(CComQIPtr)
 
         spUnk = ppMarshal;
         ok_long(testObject.m_dwRef, 3);
-#ifdef __REACTOS__
-        // CORE-12710
-        todo_if(1)
-#endif
         ok_long(g_QI, 5);
     }
+    ok_long(testObject.m_dwRef, 1);
+    {
+        CComQIPtr<IPersist> spPersist(unk);
+        ok_long(testObject.m_dwRef, 2);
+        ok_long(g_QI, 6);
+
+        CComQIPtr<IStdMarshalInfo, &IID_IStdMarshalInfo> spMarshal;
+        spMarshal = spPersist;
+        ok_long(testObject.m_dwRef, 3);
+        ok_long(g_QI, 7);
+
+        CComQIPtr<IUnknown> spAny(unk);
+        ok_long(testObject.m_dwRef, 4);
+        ok_long(g_QI, 7);
+    }
+    ok_long(testObject.m_dwRef, 1);
 }

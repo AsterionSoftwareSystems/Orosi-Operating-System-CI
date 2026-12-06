@@ -33,6 +33,10 @@ set_target_properties(charmap PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED O
 target_include_directories(charmap PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(charmap PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 set_target_cpp_properties(charmap WITH_EXCEPTIONS WITH_RTTI)
+if(NOT MSVC)
+    # The widl-generated dwrite headers redeclare overloads in derived interfaces
+    target_compile_options(charmap PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wno-overloaded-virtual>")
+endif()
 target_link_libraries(charmap uuid cppstl cpprt atl_classes)
 add_importlibs(charmap dwrite comctl32 advapi32 dwmapi uxtheme ole32 oleacc user32 gdi32 msvcrt kernel32 ntdll)
 add_dependencies(charmap psdk)

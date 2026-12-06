@@ -51,7 +51,7 @@ static std::wstring resource(UINT id) {
 
 void CCharMapWindow::init() {
     ListView_SetExtendedListViewStyle(item(IDC_FONTMAP),LVS_EX_DOUBLEBUFFER|LVS_EX_INFOTIP);
-    if (SUCCEEDED(accessibility.CoCreateInstance(CLSID_AccPropServices))) {
+    if (SUCCEEDED(accessibility.CoCreateInstance(CLSID_AccPropServices,IID_IAccPropServices))) {
         accessibility->SetHwndPropStr(item(Subgroup),static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,PROPID_ACC_NAME,L"Character subgroup");
         accessibility->SetHwndPropStr(item(IDC_DISPLAY),static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,PROPID_ACC_DESCRIPTION,L"Selected glyph preview");
     }
@@ -368,7 +368,7 @@ void CCharMapWindow::insert() {
         MessageBeep(MB_ICONWARNING); return;
     }
     CHARFORMAT2W format{}; format.cbSize=sizeof(format); format.dwMask=CFM_FACE;
-    wcsncpy_s(format.szFaceName,family.c_str(),_TRUNCATE);
+    wcsncpy_s(format.szFaceName,_countof(format.szFaceName),family.c_str(),_TRUNCATE);
     send(IDC_TEXTBOX,EM_SETCHARFORMAT,SCF_SELECTION,reinterpret_cast<LPARAM>(&format));
     send(IDC_TEXTBOX,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(ch.c_str()));
     if (!changeCollection(1,cp,true))

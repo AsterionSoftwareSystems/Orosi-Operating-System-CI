@@ -94,7 +94,7 @@ std::wstring glyph(UINT32 cp) {
 }
 std::wstring code(UINT32 cp) {
     wchar_t buf[12];
-    swprintf_s(buf,L"U+%04X",cp);
+    swprintf_s(buf,_countof(buf),L"U+%04X",cp);
     return buf;
 }
 std::wstring Catalog::name(UINT32 cp) const {
@@ -174,7 +174,8 @@ bool inCodePage(UINT32 cp, UINT page) {
 }
 std::vector<UINT32> coverage(IDWriteFontFace* face) {
     std::vector<DWRITE_UNICODE_RANGE> ranges;
-    ATL::CComQIPtr<IDWriteFontFace1> newer(face);
+    ATL::CComPtr<IDWriteFontFace1> newer;
+    if (face) face->QueryInterface(IID_IDWriteFontFace1,reinterpret_cast<void**>(&newer));
     UINT32 n=0;
     if (newer) {
         newer->GetUnicodeRanges(0,nullptr,&n);

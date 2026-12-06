@@ -1001,8 +1001,15 @@ private:
 
     COLORREF TreeTextColor() const
     {
-        COLORREF Color = TreeView_GetTextColor(m_Tree);
-        return Color == (COLORREF)-1 ? GetSysColor(COLOR_WINDOWTEXT) : Color;
+        COLORREF Color = TreeView_GetTextColor(m_Tree), Back;
+
+        if (Color != (COLORREF)-1)
+            return Color;
+        /* Unset: readable on the fill, which a host may have made dark while the classic colors stay light */
+        Back = TreeBackColor();
+        if (GetRValue(Back) * 299 + GetGValue(Back) * 587 + GetBValue(Back) * 114 < 128000)
+            return RGB(240, 240, 240);
+        return GetSysColor(COLOR_WINDOWTEXT);
     }
 
     /* Rows get our flat fill only with a theme that has no tree item states. With TVP_TREEITEM
@@ -1029,7 +1036,7 @@ private:
 
         if (State & CDIS_SELECTED)
             return ::GetFocus() == m_Tree ? BlendTreeColor(Back, Accent, 0x33) :
-                                            BlendTreeColor(Back, GetSysColor(COLOR_WINDOWTEXT), 0x26);
+                                            BlendTreeColor(Back, TreeTextColor(), 0x26);
         if (State & CDIS_HOT)
             return BlendTreeColor(Back, Accent, 0x1A);
         return CLR_INVALID;

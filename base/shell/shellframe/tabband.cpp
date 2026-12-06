@@ -6,6 +6,7 @@
  */
 
 #include "shellframe.h"
+#include <reactos/colorscheme.h>
 
 #include <shlobj.h>
 #include <shellapi.h>
@@ -37,6 +38,16 @@ GetBandPalette(BandPalette *palette)
     COLORREF window = GetSysColor(COLOR_WINDOW), text = GetSysColor(COLOR_WINDOWTEXT);
     COLORREF base = RGB(0xF3, 0xF3, 0xF3), black = RGB(0, 0, 0);
     HIGHCONTRASTW contrast = { sizeof(contrast) };
+    BOOL highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
+                        (contrast.dwFlags & HCF_HIGHCONTRASTON);
+    BOOL dark = !highContrast && ShellAppsUseDarkMode();
+
+    /* The frame follows AppsUseLightTheme like the folder content; the classic colors stay light. */
+    if (dark)
+    {
+        window = RGB(32, 32, 32);
+        text = RGB(240, 240, 240);
+    }
 
     palette->Window = window;
     palette->Band = BlendColor(window, text, 7);
@@ -53,9 +64,7 @@ GetBandPalette(BandPalette *palette)
     palette->GlyphDisabled = BlendColor(window, text, 84);
     palette->Body = window;
     palette->PanelLine = window;
-    if (IsDarkColor(window) ||
-        (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
-         (contrast.dwFlags & HCF_HIGHCONTRASTON)))
+    if (dark || highContrast)
         return;
     palette->Band = palette->BandShade = palette->Command = palette->CommandBottom = palette->Body = base;
     palette->BandLine = palette->BandBottom = BlendColor(base, black, 0x14);
@@ -448,7 +457,7 @@ TabBand::Paint(HDC dc)
     }
     if (!composed)
     {
-        COLORREF face = opaque ? m_Background : GetSysColor(COLOR_3DFACE);
+        COLORREF face = opaque ? m_Background : (ShellAppsUseDarkMode() ? RGB(32, 32, 32) : GetSysColor(COLOR_3DFACE));
         ULONG pixel = 0xFF000000 | (GetRValue(face) << 16) | (GetGValue(face) << 8) | GetBValue(face);
 
         for (int i = 0; i < width * height; i++)

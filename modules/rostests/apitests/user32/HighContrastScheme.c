@@ -6,6 +6,7 @@
  */
 
 #include "precomp.h"
+#include <winreg.h>
 
 static BOOL
 SchemeInstalled(void)

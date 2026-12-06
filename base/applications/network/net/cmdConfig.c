@@ -29,7 +29,7 @@ DisplayServerConfig(
     ConPrintf(StdOut, L"\\\\%s\n", ServerInfo->sv102_name);
 
     PrintPaddedMessageString(4482, nPaddedLength);
-    ConPrintf(StdOut, L"%s\n\n", ServerInfo->sv102_comment);
+    ConPrintf(StdOut, L"%s\n\n", ServerInfo->sv102_comment ? ServerInfo->sv102_comment : L"");
 
     PrintPaddedMessageString(4484, nPaddedLength);
     ConPrintf(StdOut, L"%lu.%lu\n",

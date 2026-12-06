@@ -143,6 +143,7 @@ extern void func_ShowWindow(void);
 extern void func_SwitchToThisWindow(void);
 extern void func_SpiCaptionAlignment(void);
 extern void func_SpiFontSmoothingContrast(void);
+extern void func_HighContrastScheme(void);
 extern void func_SystemParametersInfo(void);
 extern void func_TopmostBand(void);
 extern void func_SystemMenu(void);
@@ -306,6 +307,7 @@ const struct test winetest_testlist[] =
     { "SystemMenu", func_SystemMenu },
     { "SpiCaptionAlignment", func_SpiCaptionAlignment },
     { "SpiFontSmoothingContrast", func_SpiFontSmoothingContrast },
+    { "HighContrastScheme", func_HighContrastScheme },
     { "SystemParametersInfo", func_SystemParametersInfo },
     { "TopmostBand", func_TopmostBand },
     { "TrackMouseEvent", func_TrackMouseEvent },

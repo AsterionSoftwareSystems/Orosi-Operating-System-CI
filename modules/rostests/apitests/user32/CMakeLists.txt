@@ -146,6 +146,7 @@ list(APPEND SOURCE
     TopmostBand.c
     SpiCaptionAlignment.c
     SpiFontSmoothingContrast.c
+    HighContrastScheme.c
     SystemParametersInfo.c
     TrackMouseEvent.c
     TrackPopupMenuEx.c

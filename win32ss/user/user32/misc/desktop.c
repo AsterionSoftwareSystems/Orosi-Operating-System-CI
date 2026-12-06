@@ -657,7 +657,7 @@ RealSystemParametersInfoA(UINT uiAction,
           Wide.cbSize = sizeof(Wide);
           Wide.dwFlags = HighContrast->dwFlags;
           Wide.lpszDefaultScheme = Scheme.Buffer;
-          Ret = NtUserSystemParametersInfo(SPI_SETHIGHCONTRAST, sizeof(Wide), &Wide, fWinIni);
+          Ret = RealSystemParametersInfoW(SPI_SETHIGHCONTRAST, sizeof(Wide), &Wide, fWinIni);
           RtlFreeUnicodeString(&Scheme);
           return Ret;
       }
@@ -695,6 +695,154 @@ RealSystemParametersInfoA(UINT uiAction,
     return User32SystemParametersInfo(uiAction, uiParam, pvParam, fWinIni);
 }
 
+/* High contrast: the kernel only stores the flag and the scheme name. As on Windows, turning it on
+ * applies the named scheme's colors (the previous ones are kept), and turning it off restores them. */
+#define HC_COLOR_COUNT 31
+
+static const WCHAR * const g_HcColorNames[HC_COLOR_COUNT] =
+{
+    L"Scrollbar", L"Background", L"ActiveTitle", L"InactiveTitle", L"Menu", L"Window", L"WindowFrame",
+    L"MenuText", L"WindowText", L"TitleText", L"ActiveBorder", L"InactiveBorder", L"AppWorkSpace",
+    L"Hilight", L"HilightText", L"ButtonFace", L"ButtonShadow", L"GrayText", L"ButtonText",
+    L"InactiveTitleText", L"ButtonHilight", L"ButtonDkShadow", L"ButtonLight", L"InfoText",
+    L"InfoWindow", L"ButtonAlternateFace", L"HotTrackingColor", L"GradientActiveTitle",
+    L"GradientInactiveTitle", L"MenuHilight", L"MenuBar"
+};
+
+static BOOL
+User32ReadHighContrastScheme(LPCWSTR Name, COLORREF *Colors)
+{
+    WCHAR Wanted[MAX_PATH], Key[64], Legacy[MAX_PATH], Value[16];
+    HKEY Schemes, Scheme;
+    DWORD Index, Size, Type, Color;
+    LPWSTR Suffix;
+    BOOL Found = FALSE;
+    INT i;
+
+    if (!Name || !*Name)
+        Name = L"High Contrast Black";
+    lstrcpynW(Wanted, Name, ARRAYSIZE(Wanted));
+    /* "High Contrast Black (large)" names the size variant of its base scheme */
+    Suffix = wcsstr(Wanted, L" (");
+    if (Suffix)
+        *Suffix = UNICODE_NULL;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Control Panel\\Appearance\\New Schemes", 0, KEY_READ, &Schemes) != ERROR_SUCCESS)
+        return FALSE;
+    for (Index = 0; !Found; Index++)
+    {
+        Size = ARRAYSIZE(Key);
+        if (RegEnumKeyExW(Schemes, Index, Key, &Size, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            break;
+        if (Size + 8 >= ARRAYSIZE(Key))
+            continue;
+        wcscat(Key, L"\\Sizes\\0");
+        if (RegOpenKeyExW(Schemes, Key, 0, KEY_READ, &Scheme) != ERROR_SUCCESS)
+            continue;
+        Size = sizeof(Legacy) - sizeof(WCHAR);
+        ZeroMemory(Legacy, sizeof(Legacy));
+        if (RegQueryValueExW(Scheme, L"LegacyName", NULL, &Type, (LPBYTE)Legacy, &Size) == ERROR_SUCCESS &&
+            (Type == REG_SZ || Type == REG_EXPAND_SZ) && !lstrcmpiW(Legacy, Wanted))
+        {
+            Found = TRUE;
+            for (i = 0; i < HC_COLOR_COUNT && Found; i++)
+            {
+                _snwprintf(Value, ARRAYSIZE(Value) - 1, L"Color #%d", i);
+                Value[ARRAYSIZE(Value) - 1] = UNICODE_NULL;
+                Size = sizeof(Color);
+                if (RegQueryValueExW(Scheme, Value, NULL, &Type, (LPBYTE)&Color, &Size) != ERROR_SUCCESS ||
+                    Type != REG_DWORD)
+                    Found = FALSE;
+                else
+                    Colors[i] = Color & 0x00FFFFFF;
+            }
+        }
+        RegCloseKey(Scheme);
+    }
+    RegCloseKey(Schemes);
+    return Found;
+}
+
+static VOID
+User32SetColors(const COLORREF *Colors, UINT fWinIni)
+{
+    INT Elements[HC_COLOR_COUNT], i;
+    WCHAR Text[16];
+    HKEY Key;
+
+    for (i = 0; i < HC_COLOR_COUNT; i++)
+        Elements[i] = i;
+    SetSysColors(HC_COLOR_COUNT, Elements, Colors);
+    if (!(fWinIni & SPIF_UPDATEINIFILE) ||
+        RegCreateKeyExW(HKEY_CURRENT_USER, L"Control Panel\\Colors", 0, NULL, 0, KEY_SET_VALUE, NULL, &Key, NULL) != ERROR_SUCCESS)
+        return;
+    for (i = 0; i < HC_COLOR_COUNT; i++)
+    {
+        _snwprintf(Text, ARRAYSIZE(Text) - 1, L"%u %u %u",
+                   GetRValue(Colors[i]), GetGValue(Colors[i]), GetBValue(Colors[i]));
+        Text[ARRAYSIZE(Text) - 1] = UNICODE_NULL;
+        RegSetValueExW(Key, g_HcColorNames[i], 0, REG_SZ, (const BYTE *)Text,
+                       (DWORD)((wcslen(Text) + 1) * sizeof(WCHAR)));
+    }
+    RegCloseKey(Key);
+}
+
+static VOID
+User32ApplyHighContrast(BOOL WasOn, LPCWSTR Scheme, UINT fWinIni)
+{
+    HIGHCONTRASTW Now = { sizeof(Now) };
+    WCHAR Stored[MAX_PATH];
+    COLORREF Colors[HC_COLOR_COUNT];
+    DWORD Size = sizeof(Colors), Type;
+    LONG Error;
+    HKEY Key;
+    INT i;
+
+    Stored[0] = UNICODE_NULL;
+    Now.lpszDefaultScheme = Stored;
+    if (!NtUserSystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(Now), &Now, 0))
+        return;
+    Stored[MAX_PATH - 1] = UNICODE_NULL;
+    /* A request without a name keeps the scheme the kernel has stored */
+    if ((!Scheme || !*Scheme) && Stored[0])
+        Scheme = Stored;
+    if (!(Now.dwFlags & HCF_HIGHCONTRASTON) && !WasOn)
+        return;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\HighContrast", 0, NULL, 0, KEY_QUERY_VALUE | KEY_SET_VALUE,
+                        NULL, &Key, NULL) != ERROR_SUCCESS)
+        return;
+    Error = RegQueryValueExW(Key, L"Previous Colors", NULL, &Type, NULL, &Size);
+    if ((Error == ERROR_SUCCESS || Error == ERROR_MORE_DATA) && (Type != REG_BINARY || Size != sizeof(Colors)))
+    {
+        RegDeleteValueW(Key, L"Previous Colors");
+        Error = ERROR_FILE_NOT_FOUND;
+    }
+    if (Now.dwFlags & HCF_HIGHCONTRASTON)
+    {
+        /* Keep the colors in use before high contrast so turning it off restores them */
+        if (!WasOn)
+        {
+            for (i = 0; i < HC_COLOR_COUNT; i++)
+                Colors[i] = GetSysColor(i);
+            RegSetValueExW(Key, L"Previous Colors", 0, REG_BINARY, (const BYTE *)Colors, sizeof(Colors));
+        }
+        if (User32ReadHighContrastScheme(Scheme, Colors))
+            User32SetColors(Colors, fWinIni);
+        else
+            ERR("SPI_SETHIGHCONTRAST: scheme %S not found\n", Scheme ? Scheme : L"(default)");
+    }
+    else if (Error == ERROR_SUCCESS)
+    {
+        Size = sizeof(Colors);
+        if (RegQueryValueExW(Key, L"Previous Colors", NULL, &Type, (LPBYTE)Colors, &Size) == ERROR_SUCCESS &&
+            Type == REG_BINARY && Size == sizeof(Colors))
+            User32SetColors(Colors, fWinIni);
+        RegDeleteValueW(Key, L"Previous Colors");
+    }
+    RegCloseKey(Key);
+    PostMessageW(HWND_BROADCAST, WM_THEMECHANGED, 0, 0);
+}
+
 BOOL WINAPI
 RealSystemParametersInfoW(UINT uiAction,
 		      UINT uiParam,
@@ -705,6 +853,22 @@ RealSystemParametersInfoW(UINT uiAction,
   {
     case SPI_GETHIGHCONTRAST:
       return GetHighContrastW(uiParam, pvParam, fWinIni);
+
+    case SPI_SETHIGHCONTRAST:
+      {
+          HIGHCONTRASTW Before = { sizeof(Before) };
+          LPHIGHCONTRASTW Request = pvParam;
+          BOOL Known, Ret;
+
+          Known = NtUserSystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(Before), &Before, 0);
+          Ret = NtUserSystemParametersInfo(uiAction, uiParam, pvParam, fWinIni);
+          /* Unknown before-state: treat as no transition, so neither save nor restore */
+          if (Ret)
+              User32ApplyHighContrast(Known ? !!(Before.dwFlags & HCF_HIGHCONTRASTON)
+                                            : !!(Request->dwFlags & HCF_HIGHCONTRASTON),
+                                      Request->lpszDefaultScheme, fWinIni);
+          return Ret;
+      }
 
     case SPI_SETCURSORS:
       /* Windows reports success here whatever happened to the cursors; the log says. */

@@ -276,7 +276,7 @@ interface IAccPropServices : IUnknown
                     [in] MSAAPROPID idProp, [in] VARIANT var);
 
     HRESULT SetHwndPropStr([in] HWND hwnd, [in] DWORD idObject, [in] DWORD idChild,
-                    [in] MSAAPROPID idProp, [in, string] LPWSTR str);
+                    [in] MSAAPROPID idProp, [in, string] LPCWSTR str);
 
     HRESULT SetHwndPropServer([in] HWND hwnd,
                               [in] DWORD idObject,
@@ -306,7 +306,7 @@ interface IAccPropServices : IUnknown
 
     HRESULT SetHmenuProp([in] HMENU hmenu, [in] DWORD idChild, [in] MSAAPROPID idProp, [in] VARIANT var);
 
-    HRESULT SetHmenuPropStr([in] HMENU hmenu, [in] DWORD idChild, [in] MSAAPROPID idProp, [in, string] LPWSTR str);
+    HRESULT SetHmenuPropStr([in] HMENU hmenu, [in] DWORD idChild, [in] MSAAPROPID idProp, [in, string] LPCWSTR str);
 
     HRESULT SetHmenuPropServer([in] HMENU hmenu,
                                [in] DWORD idChild,

@@ -6,7 +6,46 @@
  */
 
 #include "cabinet.h"
+#include <reactos/colorscheme.h>
 #include "../resource.h"
+
+/* The details and preview panes follow AppsUseLightTheme like the folder content; the classic
+ * colors stay light. Re-read at most once a second (WM_CTLCOLOR* asks on every paint). */
+static BOOL PaneDark()
+{
+    static DWORD s_Tick;
+    static BOOL s_Dark, s_Valid;
+    DWORD Now = GetTickCount();
+
+    if (!s_Valid || Now - s_Tick > 1000)
+    {
+        s_Dark = ShellAppsUseDarkMode();
+        s_Tick = Now;
+        s_Valid = TRUE;
+    }
+    return s_Dark;
+}
+
+static COLORREF PaneWindow()
+{
+    return PaneDark() ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW);
+}
+
+static COLORREF PaneText()
+{
+    return PaneDark() ? RGB(240, 240, 240) : GetSysColor(COLOR_WINDOWTEXT);
+}
+
+static HBRUSH PaneWindowBrush()
+{
+    static HBRUSH s_Dark;
+
+    if (!PaneDark())
+        return GetSysColorBrush(COLOR_WINDOW);
+    if (!s_Dark)
+        s_Dark = CreateSolidBrush(RGB(32, 32, 32));
+    return s_Dark;
+}
 #include <commoncontrols.h>
 #include <propvarutil.h>
 #include <exdisp.h>
@@ -343,9 +382,9 @@ CCabinetWindow::RefreshGlyphs()
         SendMessageW(m_DetailsBar, TB_SETIMAGELIST, 0, (LPARAM)m_Images[2]);
         SendMessageW(m_DetailsBar, TB_SETDISABLEDIMAGELIST, 0, (LPARAM)m_Images[3]);
         SendMessageW(m_ViewBar, TB_SETIMAGELIST, 0, (LPARAM)m_Images[4]);
-        ListView_SetBkColor(m_DetailsList, GetSysColor(COLOR_WINDOW));
-        ListView_SetTextBkColor(m_DetailsList, GetSysColor(COLOR_WINDOW));
-        ListView_SetTextColor(m_DetailsList, GetSysColor(COLOR_WINDOWTEXT));
+        ListView_SetBkColor(m_DetailsList, PaneWindow());
+        ListView_SetTextBkColor(m_DetailsList, PaneWindow());
+        ListView_SetTextColor(m_DetailsList, PaneText());
         SetNavigationBackground(palette.Body);
         if (m_AddressBand)
             m_AddressBand->RefreshGlyphs();
@@ -480,9 +519,9 @@ CCabinetWindow::CreateBands()
     SendMessageW(m_DetailsList, WM_SETFONT, (WPARAM)m_Font, FALSE);
     SetWindowTheme(m_DetailsList, L"Explorer", NULL);
     ListView_SetExtendedListViewStyle(m_DetailsList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-    ListView_SetBkColor(m_DetailsList, GetSysColor(COLOR_WINDOW));
-    ListView_SetTextBkColor(m_DetailsList, GetSysColor(COLOR_WINDOW));
-    ListView_SetTextColor(m_DetailsList, GetSysColor(COLOR_WINDOWTEXT));
+    ListView_SetBkColor(m_DetailsList, PaneWindow());
+    ListView_SetTextBkColor(m_DetailsList, PaneWindow());
+    ListView_SetTextColor(m_DetailsList, PaneText());
     {
         LVCOLUMNW column = { LVCF_WIDTH };
         column.cx = Scale(110);
@@ -648,7 +687,8 @@ CCabinetWindow::PaintBackground(HDC dc)
         clip = client;
     {
         RECT glass = { 0, 0, client.right, TabStripHeight() };
-        FillRect(dc, &glass, ClientCaption() ? (HBRUSH)GetStockObject(BLACK_BRUSH) : GetSysColorBrush(COLOR_3DFACE));
+        SetDCBrushColor(dc, ShellAppsUseDarkMode() ? RGB(32, 32, 32) : GetSysColor(COLOR_3DFACE));
+        FillRect(dc, &glass, ClientCaption() ? (HBRUSH)GetStockObject(BLACK_BRUSH) : (HBRUSH)GetStockObject(DC_BRUSH));
     }
     bands[0] = { TabStripHeight(), AddressBottom() - 1, palette.Band };
     bands[1] = { AddressBottom() - 1, AddressBottom(), palette.BandBottom };
@@ -1607,7 +1647,7 @@ CCabinetWindow::RequestDetailsJob(IShellItem *item, PCWSTR path, UINT parts, int
         job->PreviewGeneration = m_PreviewGeneration;
         job->PreviewSize.cx = max(m_PaneRect.right - m_PaneRect.left - Scale(20), Scale(64));
         job->PreviewSize.cy = max(m_PaneRect.bottom - m_PaneRect.top - Scale(20), Scale(64));
-        job->PreviewBack = GetSysColor(COLOR_WINDOW);
+        job->PreviewBack = PaneWindow();
     }
 }
 
@@ -2164,7 +2204,12 @@ CCabinetWindow::SetNavigationBackground(COLORREF color)
     HWND tree = m_NavigationWindow ? FindWindowExW(m_NavigationWindow, NULL, WC_TREEVIEWW, NULL) : NULL;
 
     if (tree)
+    {
+        /* The text follows the fill: the classic window text is black even when the pane is dark */
         TreeView_SetBkColor(tree, color);
+        TreeView_SetTextColor(tree, GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114 < 128000 ?
+                                        RGB(240, 240, 240) : GetSysColor(COLOR_WINDOWTEXT));
+    }
 }
 
 int
@@ -3730,7 +3775,7 @@ CCabinetWindow::OnNotify(NMHDR *header)
             if (header->hwndFrom == m_DetailsList)
             {
                 NMLVCUSTOMDRAW *draw = (NMLVCUSTOMDRAW *)header;
-                COLORREF window = GetSysColor(COLOR_WINDOW), text = GetSysColor(COLOR_WINDOWTEXT);
+                COLORREF window = PaneWindow(), text = PaneText();
                 if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
                     return CDRF_NOTIFYITEMDRAW;
                 if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
@@ -3931,7 +3976,7 @@ CCabinetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 ICONINFO info;
                 BITMAP bitmap;
                 int size = Scale(96);
-                FillRect(draw->hDC, &draw->rcItem, GetSysColorBrush(COLOR_WINDOW));
+                FillRect(draw->hDC, &draw->rcItem, PaneWindowBrush());
                 if (m_DetailsBitmap && GetObjectW(m_DetailsBitmap, sizeof(bitmap), &bitmap))
                 {
                     BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
@@ -3961,19 +4006,19 @@ CCabinetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         case WM_CTLCOLORSTATIC:
             if ((HWND)lParam == m_DetailsType)
             {
-                COLORREF window = GetSysColor(COLOR_WINDOW), text = GetSysColor(COLOR_WINDOWTEXT);
+                COLORREF window = PaneWindow(), text = PaneText();
                 SetTextColor((HDC)wParam, RGB((GetRValue(window) + GetRValue(text) * 2) / 3,
                                               (GetGValue(window) + GetGValue(text) * 2) / 3,
                                               (GetBValue(window) + GetBValue(text) * 2) / 3));
                 SetBkMode((HDC)wParam, TRANSPARENT);
-                return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+                return (LRESULT)PaneWindowBrush();
             }
             if ((HWND)lParam == m_PreviewText || (HWND)lParam == m_PreviewHost || (HWND)lParam == m_PreviewImage ||
                 (HWND)lParam == m_PreviewLabel || (HWND)lParam == m_DetailsIcon || (HWND)lParam == m_DetailsName)
             {
-                SetTextColor((HDC)wParam, GetSysColor(COLOR_WINDOWTEXT));
+                SetTextColor((HDC)wParam, PaneText());
                 SetBkMode((HDC)wParam, TRANSPARENT);
-                return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+                return (LRESULT)PaneWindowBrush();
             }
             break;
         case WM_CABINET_STATUS:

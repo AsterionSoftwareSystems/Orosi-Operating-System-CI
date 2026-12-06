@@ -314,9 +314,35 @@ static UINT CalculateCharWidth(HWND hwnd)
     return ret;
 }
 
+/* Folder content follows AppsUseLightTheme, as on Windows; the classic system colors stay light.
+ * Refreshed with the view's appearance (settings and color changes). */
+static int g_DefViewDark = -1;
+
+static inline BOOL DefViewIsDark()
+{
+    if (g_DefViewDark < 0)
+        g_DefViewDark = ShellAppsUseDarkMode();
+    return g_DefViewDark;
+}
+
+static inline COLORREF DefViewSysColor(UINT Index)
+{
+    if (DefViewIsDark())
+    {
+        switch (Index)
+        {
+            case COLOR_WINDOW:       return RGB(32, 32, 32);
+            case COLOR_WINDOWTEXT:   return RGB(240, 240, 240);
+            case COLOR_APPWORKSPACE: return RGB(24, 24, 24);
+            case COLOR_3DSHADOW:     return RGB(16, 16, 16);
+        }
+    }
+    return GetSysColor(Index);
+}
+
 static inline COLORREF GetViewColor(COLORREF Clr, UINT SysFallback)
 {
-    return Clr != CLR_INVALID ? Clr : GetSysColor(SysFallback);
+    return Clr != CLR_INVALID ? Clr : DefViewSysColor(SysFallback);
 }
 
 #define VID_Default ( *(const SHELLVIEWID*)&IID_CDefView )
@@ -1163,6 +1189,8 @@ void CDefView::ClearExplorerContentBackdrop(bool RestoreNonClient)
 void CDefView::RefreshExplorerContentAppearance()
 {
     HWND Root = GetAncestor(m_hWnd, GA_ROOT);
+
+    g_DefViewDark = ShellAppsUseDarkMode();
     bool WasActive = m_ExplorerMaterialActive;
     bool Eligible;
 
@@ -1224,7 +1252,7 @@ COLORREF CDefView::ComputerViewBackgroundColor() const
     const INT brightness = GetRValue(color) + GetGValue(color) + GetBValue(color);
     if (brightness < 128 * 3)
     {
-        COLORREF workspace = GetSysColor(COLOR_APPWORKSPACE);
+        COLORREF workspace = DefViewSysColor(COLOR_APPWORKSPACE);
         const INT workspaceBrightness = GetRValue(workspace) + GetGValue(workspace) + GetBValue(workspace);
         if (workspaceBrightness < brightness)
             return workspace;
@@ -1453,7 +1481,8 @@ void CDefView::DrawComputerHeader(HDC hdc, const RECT &rect, UINT id, UINT count
     lineRect.left = min(textRect.right + MulDiv(10, ComputerViewDpi(), 96), rect.right);
     lineRect.top = rect.top + ((rect.bottom - rect.top) / 2);
     lineRect.bottom = lineRect.top + 1;
-    FillRect(hdc, &lineRect, GetSysColorBrush(COLOR_3DSHADOW));
+    SetDCBrushColor(hdc, DefViewSysColor(COLOR_3DSHADOW));
+    FillRect(hdc, &lineRect, (HBRUSH)GetStockObject(DC_BRUSH));
 
     if (oldFont)
         SelectObject(hdc, oldFont);

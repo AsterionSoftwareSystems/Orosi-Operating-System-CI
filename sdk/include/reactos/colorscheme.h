@@ -49,6 +49,22 @@ DwmSettingsReadColorScheme(void)
     return DWM_COLOR_SCHEME_DARK;
 }
 
+/* Whether application content (folder views, Control Panel pages) is dark. As on Windows it follows
+ * AppsUseLightTheme, not the classic system colors, which stay light; high contrast always wins. */
+static __inline BOOL
+ShellAppsUseDarkMode(void)
+{
+    HIGHCONTRASTW HighContrast = { sizeof(HighContrast) };
+    DWORD Value;
+
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(HighContrast), &HighContrast, 0) &&
+        (HighContrast.dwFlags & HCF_HIGHCONTRASTON))
+        return FALSE;
+    if (DwmSettingsQueryDword(REACTOS_PERSONALIZE_KEY, L"AppsUseLightTheme", &Value))
+        return Value == 0;
+    return DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_DARK;
+}
+
 static __inline LONG
 DwmSettingsSetDword(LPCWSTR KeyName, LPCWSTR ValueName, DWORD Value)
 {

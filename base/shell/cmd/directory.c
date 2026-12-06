@@ -321,13 +321,8 @@ static void output_file_streams(const WCHAR *dir, const WCHAR *filename)
   FindClose(hff);
 }
 
-/*****************************************************************************
- * WCMD_dir_fix_dotdot
- *
- * On NTFS ".." carries the parent's attributes and times, so the Hidden|System
- * root keeps it out of a plain DIR of a root child. ntfs_new reports the listed
- * directory's own record for ".."; take the parent's here.
- */
+/* Temporary shim until ntfs_new is retired: it reports ".." with the listed
+ * directory's own record, while NTFS gives ".." the parent's attributes and times. */
 static void WCMD_dir_fix_dotdot(const WCHAR *dirName, WIN32_FIND_DATAW *fd)
 {
   WCHAR parent[MAX_PATH], volume[MAX_PATH], fsname[16];

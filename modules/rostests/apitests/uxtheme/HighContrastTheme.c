@@ -45,8 +45,20 @@ SetHighContrast(BOOL On, LPWSTR Scheme)
 
 START_TEST(HighContrastTheme)
 {
-    static WCHAR Aquatic[] = L"Aquatic";
+    static WCHAR Aquatic[] = L"Aquatic", Desert[] = L"Desert", Dusk[] = L"Dusk", NightSky[] = L"Night sky";
+    static const struct
+    {
+        LPWSTR Name;
+        COLORREF Window, Text, HotLight, ButtonText;
+    } Schemes[] =
+    {
+        { Aquatic, RGB(32, 32, 32), RGB(255, 255, 255), RGB(117, 233, 252), RGB(255, 255, 255) },
+        { Desert, RGB(255, 250, 239), RGB(61, 61, 61), RGB(28, 94, 117), RGB(32, 32, 32) },
+        { Dusk, RGB(45, 50, 54), RGB(255, 255, 255), RGB(112, 235, 222), RGB(182, 246, 240) },
+        { NightSky, RGB(0, 0, 0), RGB(255, 255, 255), RGB(128, 128, 255), RGB(255, 238, 50) },
+    };
     HIGHCONTRASTW Initial = { sizeof(Initial) };
+    UINT i;
     WNDCLASSW cls = { 0 };
     HWND top, child;
     HTHEME theme;
@@ -88,8 +100,23 @@ START_TEST(HighContrastTheme)
     ok(theme == NULL, "OpenThemeData returned a theme under high contrast\n");
     if (theme)
         CloseThemeData(theme);
-    ok(GetSysColor(COLOR_WINDOW) == RGB(0x20, 0x20, 0x20), "Aquatic window color %06lx\n", GetSysColor(COLOR_WINDOW));
-    ok(GetSysColor(COLOR_HOTLIGHT) == RGB(0x75, 0xE9, 0xFC), "Aquatic hot-light color %06lx\n", GetSysColor(COLOR_HOTLIGHT));
+    for (i = 0; i < ARRAYSIZE(Schemes); i++)
+    {
+        if (i && !SetHighContrast(TRUE, Schemes[i].Name))
+        {
+            ok(0, "switching to %ls failed (%lu)\n", Schemes[i].Name, GetLastError());
+            continue;
+        }
+        ok(GetSysColor(COLOR_WINDOW) == Schemes[i].Window, "%ls window color %06lx\n", Schemes[i].Name,
+           GetSysColor(COLOR_WINDOW));
+        ok(GetSysColor(COLOR_WINDOWTEXT) == Schemes[i].Text, "%ls text color %06lx\n", Schemes[i].Name,
+           GetSysColor(COLOR_WINDOWTEXT));
+        ok(GetSysColor(COLOR_HOTLIGHT) == Schemes[i].HotLight, "%ls hot-light color %06lx\n", Schemes[i].Name,
+           GetSysColor(COLOR_HOTLIGHT));
+        ok(GetSysColor(COLOR_BTNTEXT) == Schemes[i].ButtonText, "%ls button text color %06lx\n", Schemes[i].Name,
+           GetSysColor(COLOR_BTNTEXT));
+        ok(!IsThemeActive(), "IsThemeActive is TRUE under %ls\n", Schemes[i].Name);
+    }
 
     ThemeChanged[0] = ThemeChanged[1] = 0;
     ok(SetHighContrast(FALSE, NULL), "turning high contrast off failed (%lu)\n", GetLastError());

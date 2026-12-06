@@ -9,14 +9,53 @@ LANGUAGE LANG_GERMAN, SUBLANG_NEUTRAL
 
 STRINGTABLE
 BEGIN
-    IDS_USAGE, "Usage: TASKLIST [/?] [/NH] [/FI filter]\n"
+    IDS_USAGE, "TASKLIST [/M [module] | /SVC | /V] [/FI filter] [/FO format] [/NH]\n"
     IDS_DESCRIPTION, "\n\
-Desciption:\
+Description:\n\
     This tool displays a list of currently running processes on\n\
-    the machine.\n"
+    the local machine.\n\
+\n\
+Parameter List:\n\
+   /M     [module]         Lists all tasks currently using the given\n\
+                           exe/dll name. If the module name is not\n\
+                           specified all loaded modules are displayed.\n\
+\n\
+   /SVC                    Displays services hosted in each process.\n\
+\n\
+   /V                      Displays verbose task information.\n\
+\n\
+   /FI    filter           Displays a set of tasks that match the\n\
+                           criteria specified by the filter.\n\
+\n\
+   /FO    format           Specifies the output format.\n\
+                           Valid values: ""TABLE"", ""LIST"", ""CSV"".\n\
+\n\
+   /NH                     Specifies that the ""Column Header"" should\n\
+                           not be displayed in the output.\n\
+                           Valid only for ""TABLE"" and ""CSV"" formats.\n\
+\n\
+   /?                      Displays this help message.\n\
+\n\
+Filters:\n\
+    Filter Name     Valid Operators           Valid Value(s)\n\
+    -----------     ---------------           --------------------------\n\
+    STATUS          eq, ne                    RUNNING | SUSPENDED\n\
+                                              NOT RESPONDING | UNKNOWN\n\
+    IMAGENAME       eq, ne                    Image name\n\
+    PID             eq, ne, gt, lt, ge, le    PID value\n\
+    SESSION         eq, ne, gt, lt, ge, le    Session number\n\
+    SESSIONNAME     eq, ne                    Session name\n\
+    CPUTIME         eq, ne, gt, lt, ge, le    CPU time in the format\n\
+                                              of hh:mm:ss.\n\
+    MEMUSAGE        eq, ne, gt, lt, ge, le    Memory usage in KB\n\
+    USERNAME        eq, ne                    User name in [domain\\]user\n\
+                                              format\n\
+    SERVICES        eq, ne                    Service name\n\
+    WINDOWTITLE     eq, ne                    Window title\n\
+    MODULES         eq, ne                    DLL name\n"
     IDS_OPTION_TOO_MUCH, "Error: Invalid syntax. '%1' option is not allowed more than '%2!d!' time(s).\n"
     IDS_INVALID_SYNTAX, "Error: Invalid syntax.\n"
-    IDS_INVALID_OPTION, "Error: Unknown or invalid command line option specified.\n"
+    IDS_INVALID_OPTION, "ERROR: Invalid argument/option - '%1'.\n"
     IDS_ENUM_FAILED, "Error: Unable to enumerate the process list.\n"
     IDS_OUT_OF_MEMORY, "Error: Out of memory.\n"
     IDS_HEADER_IMAGENAME, "Image Name"
@@ -28,4 +67,15 @@ Desciption:\
     IDS_VALUE_EXPECTED, "ERROR: Invalid syntax. Value expected for '%1'.\n"
     IDS_TYPE_HELP, "Type ""TASKLIST /?"" for usage.\n"
     IDS_NO_MATCHING_TASKS, "INFO: No tasks are running which match the specified criteria.\n"
+    IDS_HEADER_SESSIONNAME, "Session Name"
+    IDS_HEADER_STATUS, "Status"
+    IDS_HEADER_USERNAME, "User Name"
+    IDS_HEADER_CPUTIME, "CPU Time"
+    IDS_HEADER_WINDOWTITLE, "Window Title"
+    IDS_HEADER_SERVICES, "Services"
+    IDS_HEADER_MODULES, "Modules"
+    IDS_NOT_AVAILABLE, "N/A"
+    IDS_NOHEADER_LIST, "ERROR: Invalid syntax. /NH option is valid only for ""TABLE"" and ""CSV"" formats.\n"
+    IDS_EXCLUSIVE_OPTIONS, "ERROR: Invalid syntax. /V, /M and /SVC options cannot be used together.\n"
+    IDS_INVALID_VALUE, "ERROR: Invalid syntax. Value '%1' is not allowed for option '%2'.\n"
 END

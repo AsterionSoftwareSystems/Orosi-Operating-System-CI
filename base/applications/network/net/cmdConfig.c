@@ -66,6 +66,12 @@ done:
     if (TransportInfo != NULL)
         NetApiBufferFree(TransportInfo);
 
+    if (Status != NERR_Success)
+    {
+        PrintErrorMessage(Status);
+        return 1;
+    }
+
     return 0;
 }
 
@@ -156,6 +162,12 @@ done:
 
     if (WorkstationInfo != NULL)
         NetApiBufferFree(WorkstationInfo);
+
+    if (Status != NERR_Success)
+    {
+        PrintErrorMessage(Status);
+        return 1;
+    }
 
     return 0;
 }

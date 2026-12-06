@@ -113,6 +113,13 @@ VOID CplSetViewChoice(UINT startupPage, BOOL smallIcons)
     RegCloseKey(hKey);
 }
 
+/* High contrast wins over the light and dark palettes: paint with the scheme's system colors */
+static BOOL CplHighContrast(VOID)
+{
+    HIGHCONTRASTW hc = { sizeof(hc) };
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
+}
+
 static BOOL CplIsDark(VOID)
 {
     DWORD value = 1, cb = sizeof(value);
@@ -1318,7 +1325,16 @@ VOID CCplCategoryView::Paint(HDC hdc, const RECT *prcClient)
     COLORREF green = m_dark ? RGB(110, 205, 150) : RGB(30, 115, 75);
     COLORREF second = m_dark ? RGB(180, 180, 180) : RGB(90, 90, 90);
     COLORREF link = m_dark ? RGB(102, 178, 255) : RGB(0, 102, 204);
-    HBRUSH brush = CreateSolidBrush(back);
+    HBRUSH brush;
+
+    if (CplHighContrast())
+    {
+        back = GetSysColor(COLOR_WINDOW);
+        heading = green = GetSysColor(COLOR_WINDOWTEXT);
+        second = GetSysColor(COLOR_GRAYTEXT);
+        link = GetSysColor(COLOR_HOTLIGHT);
+    }
+    brush = CreateSolidBrush(back);
 
     FillRect(hdc, prcClient, brush);
     DeleteObject(brush);
@@ -1387,7 +1403,8 @@ VOID CCplCategoryView::Paint(HDC hdc, const RECT *prcClient)
             OffsetRect(&rc, 0, m_scroll);
         if (i == m_hot && hit->Style == LS_GRID)
         {
-            HBRUSH hb = CreateSolidBrush(m_dark ? RGB(55, 55, 55) : RGB(229, 243, 255));
+            HBRUSH hb = CreateSolidBrush(CplHighContrast() ? GetSysColor(COLOR_HIGHLIGHT) :
+                                         m_dark ? RGB(55, 55, 55) : RGB(229, 243, 255));
             RECT cell = rc;
             InflateRect(&cell, S(4), S(1));
             cell.left -= S(46);

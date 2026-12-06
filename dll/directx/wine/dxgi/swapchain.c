@@ -1677,7 +1677,7 @@ HRESULT d3d11_swapchain_init(struct d3d11_swapchain *swapchain, struct dxgi_devi
     {
         WARN("Failed to create wined3d swapchain, hr %#lx.\n", hr);
         if (hr == WINED3DERR_INVALIDCALL)
-            hr = E_INVALIDARG;
+            hr = 0x8a000030; /* DIAG-ONLY (was E_INVALIDARG) */
         goto cleanup;
     }
 
@@ -1687,6 +1687,7 @@ HRESULT d3d11_swapchain_init(struct d3d11_swapchain *swapchain, struct dxgi_devi
     if (FAILED(hr = d3d11_swapchain_create_d3d11_textures(swapchain, &device->IWineDXGIDevice_iface, desc)))
     {
         ERR("Failed to create d3d11 textures, hr %#lx.\n", hr);
+        if (hr == E_INVALIDARG) hr = 0x8a000020; /* DIAG-ONLY */
         goto cleanup;
     }
 

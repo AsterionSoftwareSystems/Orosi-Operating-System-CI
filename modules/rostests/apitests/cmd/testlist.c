@@ -9,6 +9,7 @@ extern void func_exit(void);
 extern void func_fc(void);
 extern void func_pushd(void);
 extern void func_script(void);
+extern void func_tasklist(void);
 
 const struct test winetest_testlist[] =
 {
@@ -20,5 +21,6 @@ const struct test winetest_testlist[] =
     { "fc", func_fc },
     { "pushd", func_pushd },
     { "script", func_script },
+    { "tasklist", func_tasklist },
     { 0, 0 }
 };

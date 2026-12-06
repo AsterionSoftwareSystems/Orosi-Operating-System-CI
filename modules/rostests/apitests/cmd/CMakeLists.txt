@@ -4,6 +4,7 @@ list(APPEND SOURCE
     confirm.c
     fc.c
     script.c
+    tasklist.c
     testlist.c)
 
 add_executable(cmd_apitest ${SOURCE})

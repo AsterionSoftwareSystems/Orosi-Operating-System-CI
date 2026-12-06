@@ -60,6 +60,34 @@ static ATOM atSubAppName;
 static ATOM atSubIdList;
 
 static BOOL bThemeActive = FALSE;
+#ifdef __REACTOS__
+/* Under high contrast the visual style stays configured but is not used: controls draw classic from the
+ * scheme's system colors, as under a Windows contrast theme. Read on every theme load. */
+static BOOL bHighContrast = FALSE;
+#define UXTHEME_STYLE_IN_USE() (bThemeActive && !bHighContrast)
+
+static BOOL UXTHEME_ReadHighContrast(void)
+{
+    HIGHCONTRASTW HighContrast = { sizeof(HighContrast) };
+    BOOL On;
+
+    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(HighContrast), &HighContrast, 0))
+        return FALSE;
+    On = !!(HighContrast.dwFlags & HCF_HIGHCONTRASTON);
+    LocalFree(HighContrast.lpszDefaultScheme);
+    return On;
+}
+
+/* Public queries re-read the state, so a process that missed WM_THEMECHANGED still answers right */
+static BOOL UXTHEME_StyleInUseNow(void)
+{
+    bHighContrast = UXTHEME_ReadHighContrast();
+    return UXTHEME_STYLE_IN_USE();
+}
+#else
+#define UXTHEME_STYLE_IN_USE() bThemeActive
+#define UXTHEME_StyleInUseNow() bThemeActive
+#endif
 static WCHAR szCurrentTheme[MAX_PATH];
 static WCHAR szCurrentColor[64];
 static WCHAR szCurrentSize[64];
@@ -171,6 +199,9 @@ static void UXTHEME_LoadTheme(void)
     WCHAR tmp[10];
     PTHEME_FILE pt;
 
+#ifdef __REACTOS__
+    bHighContrast = UXTHEME_ReadHighContrast();
+#endif
     szCurrentTheme[0] = '\0';
     szCurrentColor[0] = '\0';
     szCurrentSize[0] = '\0';
@@ -666,7 +697,7 @@ void UXTHEME_LoadThemeIfChanged(void)
  */
 BOOL UXTHEME_IsAppThemed(void)
 {
-    return bThemeActive && g_bThemeHooksActive;
+    return UXTHEME_STYLE_IN_USE() && g_bThemeHooksActive;
 }
 
 BOOL WINAPI IsAppThemed(void)
@@ -674,7 +705,7 @@ BOOL WINAPI IsAppThemed(void)
 #ifdef __REACTOS__
     TRACE("\n");
     SetLastError(ERROR_SUCCESS);
-    return bThemeActive && UXTHEME_LoadThemeHooks();
+    return UXTHEME_StyleInUseNow() && UXTHEME_LoadThemeHooks();
 #else
     return IsThemeActive();
 #endif
@@ -687,7 +718,7 @@ BOOL WINAPI IsThemeActive(void)
 {
     TRACE("\n");
     SetLastError(ERROR_SUCCESS);
-    return bThemeActive;
+    return UXTHEME_StyleInUseNow();
 }
 
 /************************************************************
@@ -797,6 +828,9 @@ BOOL UXTHEME_CompositionAvailable(void)
     static PFN_DWMISCOMPOSITIONENABLED pfn;
     BOOL enabled = FALSE;
 
+    /* No translucent materials under high contrast */
+    if (bHighContrast)
+        return FALSE;
     if (!pfn)
     {
         HMODULE module = LoadLibraryW(L"dwmapi.dll");
@@ -1034,7 +1068,7 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
     }
 
 #ifdef __REACTOS__
-    if (!g_bThemeHooksActive && (!bThemeActive || !UXTHEME_LoadThemeHooks()))
+    if (!g_bThemeHooksActive && (!UXTHEME_StyleInUseNow() || !UXTHEME_LoadThemeHooks()))
     {
         SetLastError(E_PROP_ID_UNSUPPORTED);
         return NULL;
@@ -1059,7 +1093,7 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
         FIXME("unhandled flags: %lx\n", flags);
 #endif
 
-    if(bThemeActive)
+    if(UXTHEME_STYLE_IN_USE())
     {
         pszAppName = UXTHEME_GetWindowProperty(hwnd, atSubAppName, szAppBuff, ARRAY_SIZE(szAppBuff));
         /* If SetWindowTheme was used on the window, that overrides the class list passed to this function */

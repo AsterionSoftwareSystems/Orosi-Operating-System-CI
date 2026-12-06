@@ -6,6 +6,7 @@ list(APPEND SOURCE
     ScrollGlyphKey.c
     DrawThemeParentBackground.c
     GetThemeParseErrorInfo.c
+    HighContrastTheme.c
     MenuTheme.c
     NonClientBorder.c
     PartSize.c

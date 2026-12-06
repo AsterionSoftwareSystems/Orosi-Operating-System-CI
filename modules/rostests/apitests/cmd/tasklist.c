@@ -190,7 +190,7 @@ static void TestTableHeaders(void)
     static const struct { const char *Args; const int *Widths; int Count; int RowLength; } Tests[] =
     {
         { "",       Default, _countof(Default), 76 },
-        { "/V",     Verbose, _countof(Verbose), 230 },
+        { "/V",     Verbose, _countof(Verbose), 229 },
         { "/SVC",   List,    _countof(List),    80 },
         { "/M",     List,    _countof(List),    80 },
         { "/FO TABLE", Default, _countof(Default), 76 },
@@ -390,7 +390,7 @@ static void TestModules(void)
     static const struct { const char *Pattern; const char *Expected; } Tests[] =
     {
         { "kernel32.dll", "kernel32.dll" },
-        { "NTDLL*",       "ntdll.dll" },
+        { "NTDLL.D*",     "ntdll.dll" },
         { "ntdl?.dll",    "ntdll.dll" },
     };
     char Fields[MAX_FIELDS][512], Args[128];

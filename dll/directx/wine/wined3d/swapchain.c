@@ -1648,11 +1648,25 @@ static void swapchain_gdi_convert_rgba(struct wined3d_swapchain *swapchain)
     struct wined3d_texture *src = swapchain->back_buffers[0], *dst = swapchain->front_buffer;
     enum wined3d_format_id id = src->resource.format->id;
     unsigned int src_pitch, dst_pitch, slice_pitch, width, height, x, y;
-    const uint8_t *src_row = src->resource.heap_memory;
-    uint8_t *dst_row = dst->resource.heap_memory;
+    struct wined3d_bo_address src_data, dst_data;
+    const uint8_t *src_row;
+    uint8_t *dst_row;
 
+    if (!(src->sub_resources[0].locations & WINED3D_LOCATION_SYSMEM))
+    {
+        struct wined3d_context *context = context_acquire(swapchain->device, NULL, 0);
+
+        wined3d_texture_load_location(src, 0, context, WINED3D_LOCATION_SYSMEM);
+        context_release(context);
+    }
+    wined3d_texture_get_bo_address(src, 0, &src_data, WINED3D_LOCATION_SYSMEM);
+    wined3d_texture_get_bo_address(dst, 0, &dst_data, WINED3D_LOCATION_SYSMEM);
+    src_row = src_data.addr;
+    dst_row = dst_data.addr;
     if (!src_row || !dst_row)
         return;
+    wined3d_texture_validate_location(dst, 0, WINED3D_LOCATION_SYSMEM);
+    wined3d_texture_invalidate_location(dst, 0, ~WINED3D_LOCATION_SYSMEM);
 
     wined3d_texture_get_pitch(src, 0, &src_pitch, &slice_pitch);
     wined3d_texture_get_pitch(dst, 0, &dst_pitch, &slice_pitch);
@@ -1797,6 +1811,13 @@ static void swapchain_gdi_present(struct wined3d_swapchain *swapchain, const REC
 #ifdef __REACTOS__
     if (!(swapchain->back_buffers[0]->dc_info && swapchain->back_buffers[0]->dc_info[0].dc))
     {
+        if (!swapchain_rgba_swap_format(swapchain->back_buffers[0]->resource.format->id))
+        {
+            WARN("Cannot present back buffer format %s without a DC.
+",
+                    debug_d3dformat(swapchain->back_buffers[0]->resource.format->id));
+            return;
+        }
         swapchain_gdi_convert_rgba(swapchain);
         SetRect(&swapchain->front_buffer_update, 0, 0,
                 swapchain->front_buffer->resource.width, swapchain->front_buffer->resource.height);

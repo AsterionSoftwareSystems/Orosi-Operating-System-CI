@@ -322,53 +322,35 @@ static void output_file_streams(const WCHAR *dir, const WCHAR *filename)
 }
 
 /*****************************************************************************
- * WCMD_dir_parent_is_root
+ * WCMD_dir_fix_dotdot
  *
- * Check whether the parent of the directory in dirName (which ends in a
- * backslash) is a drive root or the root of a UNC share. Windows' DIR
- * does not display ".." in that case (e.g. "dir C:\Windows" lists only ".").
+ * On NTFS ".." carries the parent's attributes and times, so the Hidden|System
+ * root keeps it out of a plain DIR of a root child. ntfs_new reports the listed
+ * directory's own record for ".."; take the parent's here.
  */
-static BOOL WCMD_dir_parent_is_root(const WCHAR *dirName)
+static void WCMD_dir_fix_dotdot(const WCHAR *dirName, WIN32_FIND_DATAW *fd)
 {
-  WCHAR full[MAX_PATH];
-  WCHAR *lastSlash;
+  WCHAR parent[MAX_PATH], volume[MAX_PATH], fsname[16];
+  WIN32_FILE_ATTRIBUTE_DATA data;
+  WCHAR *slash;
   DWORD len;
 
-  len = GetFullPathNameW(dirName, ARRAY_SIZE(full), full, NULL);
-  if (len == 0 || len >= ARRAY_SIZE(full)) return FALSE;
+  if (!GetVolumePathNameW(dirName, volume, ARRAY_SIZE(volume)) ||
+      !GetVolumeInformationW(volume, NULL, 0, NULL, NULL, NULL, fsname, ARRAY_SIZE(fsname)) ||
+      lstrcmpiW(fsname, L"NTFS"))
+    return;
 
-  /* Normalize a verbatim path: \\?\C:\... -> C:\... and
-     \\?\UNC\server\share\... -> \\server\share\... */
-  if (full[0] == L'\\' && full[1] == L'\\' && full[2] == L'?' && full[3] == L'\\') {
-    if (full[4] == L'U' && full[5] == L'N' && full[6] == L'C' && full[7] == L'\\')
-      memmove(full + 2, full + 8, (lstrlenW(full + 8) + 1) * sizeof(WCHAR));
-    else
-      memmove(full, full + 4, (lstrlenW(full + 4) + 1) * sizeof(WCHAR));
-  }
+  len = GetFullPathNameW(dirName, ARRAY_SIZE(parent), parent, NULL);
+  if (len < 2 || len >= ARRAY_SIZE(parent)) return;
+  if (parent[len - 1] == L'\\') parent[len - 1] = L'\0';
+  if (!(slash = wcsrchr(parent, L'\\'))) return;
+  slash[1] = L'\0';
 
-  /* Strip the trailing backslash */
-  lastSlash = full + lstrlenW(full) - 1;
-  if (lastSlash > full && *lastSlash == L'\\') *lastSlash = L'\0';
-
-  /* Find the start of the final (child) component */
-  lastSlash = wcsrchr(full, L'\\');
-  if (!lastSlash) return FALSE;           /* relative name without a parent */
-
-  /* Parent is a drive root: C:\ */
-  if (lastSlash - full == 2 && full[1] == L':') return TRUE;
-
-  /* UNC: parent is the share root when the child sits directly under
-     \\server\share */
-  if (full[0] == L'\\' && full[1] == L'\\') {
-    WCHAR *p = full + 2;
-    while (*p && *p != L'\\') p++;        /* skip server */
-    if (*p == L'\\') {
-      WCHAR *q = p + 1;
-      while (*q && *q != L'\\') q++;      /* skip share */
-      if (q == lastSlash) return TRUE;    /* parent == \\server\share */
-    }
-  }
-  return FALSE;
+  if (!GetFileAttributesExW(parent, GetFileExInfoStandard, &data)) return;
+  fd->dwFileAttributes = data.dwFileAttributes;
+  fd->ftCreationTime = data.ftCreationTime;
+  fd->ftLastAccessTime = data.ftLastAccessTime;
+  fd->ftLastWriteTime = data.ftLastWriteTime;
 }
 
 /*****************************************************************************
@@ -428,12 +410,11 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
     hff = FindFirstFileW(real_path, &fd[entry_count]);
     if (hff != INVALID_HANDLE_VALUE) {
       do {
+        if (!lstrcmpW(fd[entry_count].cFileName, L".."))
+          WCMD_dir_fix_dotdot(parms->dirName, &fd[entry_count]);
+
         /* Skip any which are filtered out by attribute */
         if ((fd[entry_count].dwFileAttributes & attrsbits) != showattrs) continue;
-
-        /* Windows does not display ".." when the parent of the listed
-           directory is a drive root (e.g. dir C:\Windows shows only ".") */
-        if (!lstrcmpW(fd[entry_count].cFileName, L"..") && WCMD_dir_parent_is_root(parms->dirName)) continue;
 
         entry_count++;
 

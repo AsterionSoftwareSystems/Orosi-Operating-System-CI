@@ -282,6 +282,54 @@ static void test_find_error(void)
     ok(ret, "Can't delete file, err %lu\n", GetLastError());
 }
 
+static BOOL match_dot_entry(const char* line, void *data)
+{
+    const char *name = data;
+    size_t len = strlen(line), name_len = strlen(name);
+
+    return len > name_len && line[len - name_len - 1] == ' ' && !strcmp(line + len - name_len, name);
+}
+
+static void test_dotdot_attributes(void)
+{
+    char volume[MAX_PATH], fsname[16];
+    BOOL ret;
+
+    if (!GetVolumePathNameA(work_dir, volume, sizeof(volume)) ||
+        !GetVolumeInformationA(volume, NULL, 0, NULL, NULL, NULL, fsname, sizeof(fsname)) ||
+        strcmp(fsname, "NTFS"))
+    {
+        skip("\"..\" attributes are only checked on NTFS\n");
+        return;
+    }
+
+    ret = CreateDirectoryA("dd_parent", NULL);
+    ok(ret, "Can't create directory, err %lu\n", GetLastError());
+    ret = CreateDirectoryA("dd_parent\\child", NULL);
+    ok(ret, "Can't create directory, err %lu\n", GetLastError());
+    ret = SetFileAttributesA("dd_parent", FILE_ATTRIBUTE_HIDDEN);
+    ok(ret, "Can't hide directory, err %lu\n", GetLastError());
+
+    /* ".." carries the hidden parent's attributes, like ".." of a root child on C: */
+    run_dir("dd_parent\\child", 0);
+    ok(find_line(stdout_buffer, match_dot_entry, (void *)"."), "\".\" missing: %s\n", stdout_buffer);
+    ok(!find_line(stdout_buffer, match_dot_entry, (void *)".."), "\"..\" listed: %s\n", stdout_buffer);
+
+    run_dir("/a dd_parent\\child", 0);
+    ok(find_line(stdout_buffer, match_dot_entry, (void *)"."), "\".\" missing: %s\n", stdout_buffer);
+    ok(find_line(stdout_buffer, match_dot_entry, (void *)".."), "\"..\" missing: %s\n", stdout_buffer);
+
+    run_dir("/a:h dd_parent\\child", 0);
+    ok(!find_line(stdout_buffer, match_dot_entry, (void *)"."), "\".\" listed: %s\n", stdout_buffer);
+    ok(find_line(stdout_buffer, match_dot_entry, (void *)".."), "\"..\" missing: %s\n", stdout_buffer);
+
+    SetFileAttributesA("dd_parent", FILE_ATTRIBUTE_NORMAL);
+    ret = RemoveDirectoryA("dd_parent\\child");
+    ok(ret, "Can't remove directory, err %lu\n", GetLastError());
+    ret = RemoveDirectoryA("dd_parent");
+    ok(ret, "Can't remove directory, err %lu\n", GetLastError());
+}
+
 START_TEST(directory)
 {
     WCHAR curdir[MAX_PATH];
@@ -298,6 +346,7 @@ START_TEST(directory)
     test_basic();
     test_timestamp();
     test_find_error();
+    test_dotdot_attributes();
 
     ret = SetCurrentDirectoryW(curdir);
     ok(ret, "Failed to restore the current directory\n");

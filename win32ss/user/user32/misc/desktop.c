@@ -791,20 +791,36 @@ static VOID
 User32ApplyHighContrast(BOOL WasOn, LPCWSTR Scheme, UINT fWinIni)
 {
     HIGHCONTRASTW Now = { sizeof(Now) };
+    WCHAR Stored[MAX_PATH];
     COLORREF Colors[HC_COLOR_COUNT];
     DWORD Size = sizeof(Colors), Type;
+    LONG Error;
     HKEY Key;
     INT i;
 
+    Stored[0] = UNICODE_NULL;
+    Now.lpszDefaultScheme = Stored;
     if (!NtUserSystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(Now), &Now, 0))
+        return;
+    Stored[MAX_PATH - 1] = UNICODE_NULL;
+    /* A request without a name keeps the scheme the kernel has stored */
+    if ((!Scheme || !*Scheme) && Stored[0])
+        Scheme = Stored;
+    if (!(Now.dwFlags & HCF_HIGHCONTRASTON) && !WasOn)
         return;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\HighContrast", 0, NULL, 0, KEY_QUERY_VALUE | KEY_SET_VALUE,
                         NULL, &Key, NULL) != ERROR_SUCCESS)
         return;
+    Error = RegQueryValueExW(Key, L"Previous Colors", NULL, &Type, NULL, &Size);
+    if ((Error == ERROR_SUCCESS || Error == ERROR_MORE_DATA) && (Type != REG_BINARY || Size != sizeof(Colors)))
+    {
+        RegDeleteValueW(Key, L"Previous Colors");
+        Error = ERROR_FILE_NOT_FOUND;
+    }
     if (Now.dwFlags & HCF_HIGHCONTRASTON)
     {
-        /* Keep the colors in use before high contrast, once, so turning it off restores them */
-        if (!WasOn && RegQueryValueExW(Key, L"Previous Colors", NULL, &Type, NULL, &Size) != ERROR_SUCCESS)
+        /* Keep the colors in use before high contrast so turning it off restores them */
+        if (!WasOn)
         {
             for (i = 0; i < HC_COLOR_COUNT; i++)
                 Colors[i] = GetSysColor(i);
@@ -815,10 +831,12 @@ User32ApplyHighContrast(BOOL WasOn, LPCWSTR Scheme, UINT fWinIni)
         else
             ERR("SPI_SETHIGHCONTRAST: scheme %S not found\n", Scheme ? Scheme : L"(default)");
     }
-    else if (RegQueryValueExW(Key, L"Previous Colors", NULL, &Type, (LPBYTE)Colors, &Size) == ERROR_SUCCESS &&
-             Type == REG_BINARY && Size == sizeof(Colors))
+    else if (Error == ERROR_SUCCESS)
     {
-        User32SetColors(Colors, fWinIni);
+        Size = sizeof(Colors);
+        if (RegQueryValueExW(Key, L"Previous Colors", NULL, &Type, (LPBYTE)Colors, &Size) == ERROR_SUCCESS &&
+            Type == REG_BINARY && Size == sizeof(Colors))
+            User32SetColors(Colors, fWinIni);
         RegDeleteValueW(Key, L"Previous Colors");
     }
     RegCloseKey(Key);
@@ -839,13 +857,16 @@ RealSystemParametersInfoW(UINT uiAction,
     case SPI_SETHIGHCONTRAST:
       {
           HIGHCONTRASTW Before = { sizeof(Before) };
-          BOOL Ret;
+          LPHIGHCONTRASTW Request = pvParam;
+          BOOL Known, Ret;
 
-          NtUserSystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(Before), &Before, 0);
+          Known = NtUserSystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(Before), &Before, 0);
           Ret = NtUserSystemParametersInfo(uiAction, uiParam, pvParam, fWinIni);
+          /* Unknown before-state: treat as no transition, so neither save nor restore */
           if (Ret)
-              User32ApplyHighContrast(!!(Before.dwFlags & HCF_HIGHCONTRASTON),
-                                      ((LPHIGHCONTRASTW)pvParam)->lpszDefaultScheme, fWinIni);
+              User32ApplyHighContrast(Known ? !!(Before.dwFlags & HCF_HIGHCONTRASTON)
+                                            : !!(Request->dwFlags & HCF_HIGHCONTRASTON),
+                                      Request->lpszDefaultScheme, fWinIni);
           return Ret;
       }
 

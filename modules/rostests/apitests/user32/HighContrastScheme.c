@@ -29,9 +29,29 @@ SetHighContrast(BOOL On, LPWSTR Scheme)
     return SystemParametersInfoW(SPI_SETHIGHCONTRAST, sizeof(Request), &Request, 0);
 }
 
+static BOOL
+SetHighContrastA(BOOL On, LPSTR Scheme)
+{
+    HIGHCONTRASTA Request = { sizeof(Request) };
+
+    Request.dwFlags = HCF_AVAILABLE | (On ? HCF_HIGHCONTRASTON : 0);
+    Request.lpszDefaultScheme = Scheme;
+    return SystemParametersInfoA(SPI_SETHIGHCONTRAST, sizeof(Request), &Request, 0);
+}
+
+#define ok_colors(window, text, what) \
+    do { \
+        ok(GetSysColor(COLOR_WINDOW) == (window), "%s: window color %06lx, expected %06lx\n", what, \
+           GetSysColor(COLOR_WINDOW), (COLORREF)(window)); \
+        ok(GetSysColor(COLOR_WINDOWTEXT) == (text), "%s: window text color %06lx, expected %06lx\n", what, \
+           GetSysColor(COLOR_WINDOWTEXT), (COLORREF)(text)); \
+    } while (0)
+
 START_TEST(HighContrastScheme)
 {
     static WCHAR Black[] = L"High Contrast Black";
+    static WCHAR White[] = L"High Contrast White";
+    static CHAR BlackA[] = "High Contrast Black";
     HIGHCONTRASTW Initial = { sizeof(Initial) };
     COLORREF Window, Text, Highlight;
 
@@ -55,16 +75,33 @@ START_TEST(HighContrastScheme)
     Text = GetSysColor(COLOR_WINDOWTEXT);
     Highlight = GetSysColor(COLOR_HIGHLIGHT);
 
+    /* Off while already off changes nothing */
+    ok(SetHighContrast(FALSE, NULL), "off->off failed (%lu)\n", GetLastError());
+    ok_colors(Window, Text, "off->off");
+
     ok(SetHighContrast(TRUE, Black), "turning high contrast on failed (%lu)\n", GetLastError());
-    ok(GetSysColor(COLOR_WINDOW) == RGB(0, 0, 0), "window color is %06lx in High Contrast Black\n", GetSysColor(COLOR_WINDOW));
-    ok(GetSysColor(COLOR_WINDOWTEXT) == RGB(255, 255, 255), "window text color is %06lx in High Contrast Black\n",
-       GetSysColor(COLOR_WINDOWTEXT));
+    ok_colors(RGB(0, 0, 0), RGB(255, 255, 255), "High Contrast Black");
+
+    /* Switching scheme while on keeps the colors saved before high contrast */
+    ok(SetHighContrast(TRUE, White), "switching to High Contrast White failed (%lu)\n", GetLastError());
+    ok_colors(RGB(255, 255, 255), RGB(0, 0, 0), "High Contrast White");
+
+    /* No name keeps the stored scheme (White), not the default (Black) */
+    ok(SetHighContrast(TRUE, NULL), "on without a scheme name failed (%lu)\n", GetLastError());
+    ok_colors(RGB(255, 255, 255), RGB(0, 0, 0), "on without a name");
 
     ok(SetHighContrast(FALSE, NULL), "turning high contrast off failed (%lu)\n", GetLastError());
-    ok(GetSysColor(COLOR_WINDOW) == Window, "window color %06lx, expected %06lx after high contrast\n",
-       GetSysColor(COLOR_WINDOW), Window);
-    ok(GetSysColor(COLOR_WINDOWTEXT) == Text, "window text color %06lx, expected %06lx after high contrast\n",
-       GetSysColor(COLOR_WINDOWTEXT), Text);
+    ok_colors(Window, Text, "after high contrast");
     ok(GetSysColor(COLOR_HIGHLIGHT) == Highlight, "highlight color %06lx, expected %06lx after high contrast\n",
        GetSysColor(COLOR_HIGHLIGHT), Highlight);
+
+    /* The ANSI entry point applies and restores the same way */
+    ok(SetHighContrastA(TRUE, BlackA), "ANSI on failed (%lu)\n", GetLastError());
+    ok_colors(RGB(0, 0, 0), RGB(255, 255, 255), "ANSI High Contrast Black");
+    ok(SetHighContrastA(FALSE, NULL), "ANSI off failed (%lu)\n", GetLastError());
+    ok_colors(Window, Text, "after ANSI high contrast");
+
+    /* Put back the scheme name the profile had */
+    SetHighContrast(FALSE, Initial.lpszDefaultScheme);
+    LocalFree(Initial.lpszDefaultScheme);
 }

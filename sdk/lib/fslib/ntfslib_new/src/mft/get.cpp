@@ -27,10 +27,15 @@ IsFileRecordHeaderValid(_In_ PFileRecord File,
         Header->ActualSize < sizeof(FileRecordHeader) ||
         Header->AttributeOffset < sizeof(FileRecordHeader) ||
         (Header->AttributeOffset & 7) != 0 ||
-        Header->AllocatedSize < BytesPerSector ||
-        (Header->AllocatedSize % BytesPerSector) != 0 ||
-        Header->Header.SizeOfUpdateSequence !=
-            Header->AllocatedSize / BytesPerSector + 1)
+        Header->AllocatedSize < 512 ||
+        (Header->AllocatedSize % 512) != 0 ||
+        /* 512-byte stride (Windows); old 4Kn formats used the sector size */
+        (Header->Header.SizeOfUpdateSequence !=
+             Header->AllocatedSize / 512 + 1 &&
+         (BytesPerSector <= 512 ||
+          (Header->AllocatedSize % BytesPerSector) != 0 ||
+          Header->Header.SizeOfUpdateSequence !=
+              Header->AllocatedSize / BytesPerSector + 1)))
     {
         return FALSE;
     }

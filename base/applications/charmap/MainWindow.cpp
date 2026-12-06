@@ -33,7 +33,7 @@ int CCharMapWindow::Create(HINSTANCE, int show) {
 std::wstring CCharMapWindow::value(int id) const {
     auto hwnd=item(id);
     std::wstring s(static_cast<size_t>(::GetWindowTextLengthW(hwnd))+1,L'\0');
-    auto n=::GetWindowTextW(hwnd,s.data(),static_cast<int>(s.size()));
+    auto n=::GetWindowTextW(hwnd,&s[0],static_cast<int>(s.size()));
     s.resize(n);
     return s;
 }
@@ -108,7 +108,7 @@ void CCharMapWindow::init() {
         check(names->GetStringLength(index,&length));
         if (length>1024) continue;
         std::wstring label(length+1,L'\0');
-        check(names->GetString(index,label.data(),length+1));
+        check(names->GetString(index,&label[0],length+1));
         label.resize(length);
         add(IDC_FONTCOMBO,label,i);
     }
@@ -143,8 +143,8 @@ void CCharMapWindow::init() {
         auto area=monitor.rcWork;
         auto width=std::min(bounds.right-bounds.left,area.right-area.left);
         auto height=std::min(bounds.bottom-bounds.top,area.bottom-area.top);
-        SetWindowPos(nullptr,std::clamp(bounds.left,area.left,area.right-width),
-            std::clamp(bounds.top,area.top,area.bottom-height),width,height,SWP_NOACTIVATE|SWP_NOZORDER);
+        SetWindowPos(nullptr,std::max(area.left,std::min(bounds.left,area.right-width)),
+            std::max(area.top,std::min(bounds.top,area.bottom-height)),width,height,SWP_NOACTIVATE|SWP_NOZORDER);
     }
     ready=true;
     groups(); theme(); layout(); fontChanged();
@@ -199,7 +199,8 @@ void CCharMapWindow::theme() {
     send(IDC_TEXTBOX,EM_SETBKGNDCOLOR,0,bg);
     CHARFORMAT2W cf{}; cf.cbSize=sizeof(cf); cf.dwMask=CFM_COLOR; cf.crTextColor=fg;
     send(IDC_TEXTBOX,EM_SETCHARFORMAT,SCF_ALL,reinterpret_cast<LPARAM>(&cf));
-    for (int id:std::initializer_list<int>{IDC_FONTMAP,IDC_SELECT,IDC_COPY,IDC_CHECK_ADVANCED,JumpButton,Star,Scope,Group,Subgroup,Charset,IDC_FONTCOMBO})
+    static const int themed[]={IDC_FONTMAP,IDC_SELECT,IDC_COPY,IDC_CHECK_ADVANCED,JumpButton,Star,Scope,Group,Subgroup,Charset,IDC_FONTCOMBO};
+    for (int id:themed)
         SetWindowTheme(item(id),dark?L"DarkMode_Explorer":L"Explorer",nullptr);
     RedrawWindow(nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
 }
@@ -279,7 +280,9 @@ void CCharMapWindow::filter() {
 }
 void CCharMapWindow::preview() {
     int i=selected();
-    std::wstring desc=std::to_wstring(shown.size())+L" / "+std::to_wstring(all.size())+L" glyphs";
+    wchar_t counts[48];
+    swprintf_s(counts,_countof(counts),L"%u / %u glyphs",static_cast<unsigned>(shown.size()),static_cast<unsigned>(all.size()));
+    std::wstring desc=counts;
     std::wstring ch;
     bool marked=false;
     if (i>=0) {
@@ -288,7 +291,7 @@ void CCharMapWindow::preview() {
         if (cp>=0xa0 && inCodePage(cp,GetACP())) {
             char bytes[8]{};
             if (WideCharToMultiByte(GetACP(),0,ch.data(),static_cast<int>(ch.size()),bytes,8,nullptr,nullptr)==1)
-                desc+=L"  ·  Alt+0"+std::to_wstring(static_cast<unsigned char>(bytes[0]));
+                { wchar_t alt[8]; swprintf_s(alt,_countof(alt),L"%u",static_cast<unsigned>(static_cast<unsigned char>(bytes[0]))); desc+=std::wstring(L"  ·  Alt+0")+alt; }
         }
         marked=std::find(favorites.begin(),favorites.end(),cp)!=favorites.end();
     }
@@ -302,10 +305,10 @@ void CCharMapWindow::preview() {
     ::EnableWindow(item(IDC_SELECT),i>=0); ::EnableWindow(item(Star),i>=0);
 }
 std::vector<UINT32> CCharMapWindow::readCollection(int kind) {
-    std::array<UINT32,MaxSaved> buf{};
+    UINT32 buf[MaxSaved]={};
     ULONG bytes=sizeof(buf);
     std::vector<UINT32> v;
-    if (settings && settings.QueryBinaryValue(savedNames[kind],buf.data(),&bytes)==ERROR_SUCCESS && bytes%4==0) {
+    if (settings && settings.QueryBinaryValue(savedNames[kind],buf,&bytes)==ERROR_SUCCESS && bytes%4==0) {
         for (size_t i=0;i<bytes/4 && v.size()<(kind?64:MaxSaved);++i)
             if (buf[i]>=32 && !glyph(buf[i]).empty() && std::find(v.begin(),v.end(),buf[i])==v.end())
                 v.push_back(buf[i]);

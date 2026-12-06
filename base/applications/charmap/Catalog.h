@@ -14,7 +14,7 @@ public:
 };
 struct Catalog {
     Table names{1}, categories{2}, blocks{3}, aliases{4};
-    std::array<Table,5> han{Table(5),Table(6),Table(7),Table(8),Table(9)};
+    Table han[5]{Table(5),Table(6),Table(7),Table(8),Table(9)};
     std::vector<std::wstring> groups(int group) const;
     bool inGroup(UINT32 cp,int group,const std::wstring& sub) const;
     std::wstring name(UINT32 cp) const;

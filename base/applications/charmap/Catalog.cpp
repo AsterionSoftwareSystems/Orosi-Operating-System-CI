@@ -1,8 +1,8 @@
 #include "Catalog.h"
+#include <map>
 #include <set>
-#include <unordered_map>
-#include <charconv>
-#include <unordered_set>
+#include <cstdio>
+#include <cstring>
 
 Table::Table(int id) {
     auto res = FindResourceW(nullptr, MAKEINTRESOURCEW(id), RT_RCDATA);
@@ -26,11 +26,11 @@ std::wstring Table::lookup(UINT32 cp) const {
     int n=static_cast<int>(strlen(p));
     int len=MultiByteToWideChar(CP_UTF8,0,p,n,nullptr,0);
     std::wstring result(len,L' ');
-    MultiByteToWideChar(CP_UTF8,0,p,n,result.data(),len);
+    MultiByteToWideChar(CP_UTF8,0,p,n,&result[0],len);
     return result;
 }
 std::vector<std::wstring> Table::values() const {
-    std::unordered_set<UINT32> visited;
+    std::set<UINT32> visited;
     std::set<std::wstring> groups;
     for (size_t i=0; i<size; ++i) {
         if (!visited.insert(rows[i].offset).second) continue;
@@ -124,41 +124,41 @@ std::wstring fold(std::wstring s) {
 void Catalog::search(std::vector<UINT32>& points,const std::wstring& q) const {
     if (q.empty()) return;
     bool explicitCode=q.rfind(L"U+",0)==0 || q.rfind(L"0X",0)==0;
-    auto hex=std::wstring_view(q).substr(explicitCode?2:0);
+    std::wstring hex=q.substr(explicitCode?2:0);
     UINT32 wanted=UINT_MAX;
     if (hex.size()>=(explicitCode?1u:4u) && hex.size()<=6 && hex.find_first_not_of(L"0123456789ABCDEF")==hex.npos)
-        wanted=wcstoul(hex.data(),nullptr,16);
+        wanted=wcstoul(hex.c_str(),nullptr,16);
     std::string ascii;
-    bool isAscii=std::all_of(q.begin(),q.end(),[](wchar_t c){return c<128;});
+    bool isAscii=std::find_if(q.begin(),q.end(),[](wchar_t c){return c>=128;})==q.end();
     if (isAscii) {
         ascii.reserve(q.size());
         for (wchar_t ch:q) ascii.push_back(static_cast<char>(ch));
     }
-    std::unordered_map<const char*,bool> blockCache,categoryCache;
+    std::map<const char*,bool> blockCache,categoryCache;
     auto matches=[&](UINT32 cp) {
         if (cp==wanted) return true;
         if (explicitCode) return false;
         if (q.size()<=2 && fold(glyph(cp))==q) return true;
         if (!isAscii) return false;
-        std::string_view label(names.raw(cp));
-        auto pattern=label.find('*');
-        if (pattern!=label.npos) {
+        const char* label=names.raw(cp);
+        const char* star=std::strchr(label,'*');
+        if (star) {
             // UCD algorithmic names end with an uppercase hexadecimal scalar.
+            size_t pattern=static_cast<size_t>(star-label);
             char buffer[128];
             if (pattern+6<sizeof(buffer)) {
-                std::copy_n(label.data(),pattern,buffer);
-                auto end=std::to_chars(buffer+pattern,buffer+sizeof(buffer),cp,16).ptr;
-                for (auto p=buffer+pattern;p<end;++p) if (*p>='a' && *p<='f') *p-=32;
-                if (std::string_view(buffer,end-buffer).find(ascii)!=label.npos) return true;
+                std::memcpy(buffer,label,pattern);
+                _snprintf(buffer+pattern,sizeof(buffer)-pattern-1,"%X",static_cast<unsigned>(cp)); buffer[sizeof(buffer)-1]=0;
+                if (std::strstr(buffer,ascii.c_str())) return true;
             }
-        } else if (label.find(ascii)!=label.npos) return true;
-        if (std::string_view(aliases.raw(cp)).find(ascii)!=label.npos) return true;
-        auto [block,newBlock]=blockCache.try_emplace(blocks.raw(cp),false);
-        if (newBlock) block->second=fold(blocks.lookup(cp)).find(q)!=q.npos;
-        if (block->second) return true;
-        auto [cat,newCategory]=categoryCache.try_emplace(categories.raw(cp),false);
-        if (newCategory) cat->second=fold(category(cp)).find(q)!=q.npos;
-        return cat->second;
+        } else if (std::strstr(label,ascii.c_str())) return true;
+        if (std::strstr(aliases.raw(cp),ascii.c_str())) return true;
+        std::pair<std::map<const char*,bool>::iterator,bool> block=blockCache.insert(std::make_pair(blocks.raw(cp),false));
+        if (block.second) block.first->second=fold(blocks.lookup(cp)).find(q)!=q.npos;
+        if (block.first->second) return true;
+        std::pair<std::map<const char*,bool>::iterator,bool> cat=categoryCache.insert(std::make_pair(categories.raw(cp),false));
+        if (cat.second) cat.first->second=fold(category(cp)).find(q)!=q.npos;
+        return cat.first->second;
     };
     points.erase(std::remove_if(points.begin(),points.end(),[&](UINT32 cp){return !matches(cp);}),points.end());
 }
@@ -186,14 +186,14 @@ std::vector<UINT32> coverage(IDWriteFontFace* face) {
     }
     if (ranges.empty()) ranges.push_back({0x20,0x10ffff});
     std::vector<UINT32> result;
-    std::array<UINT32,2048> points;
-    std::array<UINT16,2048> ids;
+    UINT32 points[2048];
+    UINT16 ids[2048];
     for (auto r:ranges) {
         auto end=std::min(r.last,0x10ffffu);
         for (auto start=std::max(0x20u,r.first); start<=end;) {
-            auto count=std::min(static_cast<UINT32>(points.size()),end-start+1);
+            auto count=std::min(static_cast<UINT32>(ARRAYSIZE(points)),end-start+1);
             for (UINT32 i=0;i<count;++i) points[i]=start+i;
-            if (FAILED(face->GetGlyphIndices(points.data(),count,ids.data()))) throw std::runtime_error("Glyph lookup failed");
+            if (FAILED(face->GetGlyphIndices(points,count,ids))) throw std::runtime_error("Glyph lookup failed");
             for (UINT32 i=0;i<count;++i) if (ids[i] && (points[i]<0xd800 || points[i]>0xdfff)) result.push_back(points[i]);
             start+=count;
         }

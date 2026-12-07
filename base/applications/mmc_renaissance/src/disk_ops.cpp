@@ -123,7 +123,10 @@ void assignDriveLetter(const Text& volume, wchar_t letter){
     p->SymbolicLinkNameOffset=sizeof(*p); p->SymbolicLinkNameLength=USHORT(link.size()*sizeof(wchar_t));
     p->DeviceNameOffset=USHORT(p->SymbolicLinkNameOffset+p->SymbolicLinkNameLength); p->DeviceNameLength=USHORT(device.size()*sizeof(wchar_t));
     std::memcpy(in.data()+p->SymbolicLinkNameOffset, link.data(), p->SymbolicLinkNameLength); std::memcpy(in.data()+p->DeviceNameOffset, device.data(), p->DeviceNameLength);
-    if(!control(m.h, IOCTL_MOUNTMGR_CREATE_POINT, in.data(), DWORD(in.size()), nullptr, 0))throw Failure{L"Assign drive letter (SetVolumeMountPoint error "+std::to_wstring(api)+L", mount manager)", GetLastError(), false};
+    if(control(m.h, IOCTL_MOUNTMGR_CREATE_POINT, in.data(), DWORD(in.size()), nullptr, 0))return;
+    DWORD mgr=GetLastError(); wchar_t dos[3]={letter, L':', 0};
+    if(DefineDosDeviceW(DDD_RAW_TARGET_PATH, dos, device.c_str()))return;
+    throw Failure{L"Assign drive letter (SetVolumeMountPoint error "+std::to_wstring(api)+L", mount manager error "+std::to_wstring(mgr)+L" for "+device+L")", GetLastError(), false};
 }
 void removeDriveLetter(wchar_t letter){
     wchar_t mount[4]={letter, L':', L'\\', 0};
@@ -131,7 +134,10 @@ void removeDriveLetter(wchar_t letter){
     DWORD api=GetLastError(); Text link=Text(L"\\DosDevices\\")+letter+L":"; Handle m=openMountManager();
     std::vector<BYTE> in(sizeof(MOUNTMGR_MOUNT_POINT)+link.size()*sizeof(wchar_t)), out(4096); auto p=reinterpret_cast<MOUNTMGR_MOUNT_POINT*>(in.data());
     p->SymbolicLinkNameOffset=sizeof(*p); p->SymbolicLinkNameLength=USHORT(link.size()*sizeof(wchar_t)); std::memcpy(in.data()+p->SymbolicLinkNameOffset, link.data(), p->SymbolicLinkNameLength);
-    if(!control(m.h, IOCTL_MOUNTMGR_DELETE_POINTS, in.data(), DWORD(in.size()), out.data(), DWORD(out.size())))throw Failure{L"Remove drive letter (DeleteVolumeMountPoint error "+std::to_wstring(api)+L", mount manager)", GetLastError(), false};
+    if(control(m.h, IOCTL_MOUNTMGR_DELETE_POINTS, in.data(), DWORD(in.size()), out.data(), DWORD(out.size())))return;
+    DWORD mgr=GetLastError(); wchar_t dos[3]={letter, L':', 0};
+    if(DefineDosDeviceW(DDD_REMOVE_DEFINITION|DDD_RAW_TARGET_PATH, dos, nullptr))return;
+    throw Failure{L"Remove drive letter (DeleteVolumeMountPoint error "+std::to_wstring(api)+L", mount manager error "+std::to_wstring(mgr)+L")", GetLastError(), false};
 }
 void formatVolume(wchar_t letter, const Text& fileSystem, const Text& label, bool quick){
     HMODULE lib=LoadLibraryW(L"fmifs.dll"); if(!lib)throw Failure{L"Load fmifs.dll", GetLastError(), false};

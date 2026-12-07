@@ -135,6 +135,8 @@ static void Test_Basics(void)
         ok(none < e, "operator< ordered null after an object\n");
         ok(!(e < e), "operator< is not strict\n");
     }
+    ok_long(obj->refs, 1);
+    obj->Release(); /* the reference new returned */
     ok_long(gone, 1);
 }
 

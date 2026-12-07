@@ -325,12 +325,23 @@ static BOOL write_memory(struct writer *w, const LARGE_INTEGER *time, const LARG
     SYSTEM_INFO si;
     ULONGLONG page, avail;
     ULONG len = 0;
-    BYTE *block;
+    NTSTATUS status;
+    BYTE *block, *buf;
 
     memset(&sys, 0, sizeof(sys));
-    if (NtQuerySystemInformation(PERF_SYSTEM_PERFORMANCE_INFORMATION, &sys, sizeof(sys), &len) &&
-        (len < sizeof(sys.info) || len > sizeof(sys) ||
-         NtQuerySystemInformation(PERF_SYSTEM_PERFORMANCE_INFORMATION, &sys, len, NULL)))
+    status = NtQuerySystemInformation(PERF_SYSTEM_PERFORMANCE_INFORMATION, &sys, sizeof(sys), &len);
+    /* kernels with another structure size ask for exactly theirs; only the leading fields are used */
+    if (status && len >= sizeof(sys.info) && len <= 65536)
+    {
+        status = STATUS_NO_MEMORY;
+        if ((buf = malloc(len)))
+        {
+            status = NtQuerySystemInformation(PERF_SYSTEM_PERFORMANCE_INFORMATION, buf, len, NULL);
+            if (!status) memcpy(&sys, buf, min(len, sizeof(sys)));
+            free(buf);
+        }
+    }
+    if (status)
         return FALSE;
 
     GetSystemInfo(&si);

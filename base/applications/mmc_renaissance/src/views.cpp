@@ -62,7 +62,7 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         wchar_t computer[MAX_COMPUTERNAME_LENGTH+1]{};DWORD size=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(computer,&size);
         int root=add(Module::Devices,t.machine.empty()?Text(computer):t.machine,-1);
         Text host=t.machine.empty()?Text{}:L"\\\\"+t.machine;auto machine=t.machine.empty()?nullptr:host.c_str();
-        HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT,nullptr,machine,nullptr);
+        HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|(t.hiddenDevices?0:DIGCF_PRESENT),nullptr,machine,nullptr);
         if(h!=INVALID_HANDLE_VALUE){std::map<Text,Text,bool(*)(const Text&,const Text&)> classes([](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
             for(DWORD i=0;i<4096;++i){SP_DEVINFO_DATA d{sizeof(d)};if(!SetupDiEnumDeviceInfo(h,i,&d))break;
                 wchar_t name[MAX_CLASS_NAME_LEN]{},desc[256]{};DWORD type=0;

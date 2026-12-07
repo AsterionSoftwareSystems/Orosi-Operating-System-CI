@@ -89,7 +89,7 @@ Rows services(const Target& t,const Cancel& stop){
     return out;
 }
 Rows devices(const Target& t,const Cancel& stop){
-    HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT,nullptr,remote(t),nullptr);
+    HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|(t.hiddenDevices?0:DIGCF_PRESENT),nullptr,remote(t),nullptr);
     wincheck(h!=INVALID_HANDLE_VALUE,L"Open device inventory");
     Owner<HDEVINFO,SetupDiDestroyDeviceInfoList> owner(h);Rows out;
     for(DWORD i=0;out.size()<limit;++i){
@@ -100,6 +100,7 @@ Rows devices(const Target& t,const Cancel& stop){
             if(!SetupDiGetDeviceRegistryPropertyW(h,&d,key,&type,reinterpret_cast<BYTE*>(buf),sizeof(buf)-sizeof(wchar_t),nullptr)||type!=REG_SZ)return Text{};
             return Text(buf);};
         auto label=property(SPDRP_FRIENDLYNAME);if(label.empty())label=property(SPDRP_DEVICEDESC);
+        if(t.hiddenDevices){DEVINST present=0;if(t.machine.empty()&&CM_Locate_DevNodeW(&present,id,CM_LOCATE_DEVNODE_NORMAL)!=CR_SUCCESS)label=(label.empty()?Text(id):label)+L" (not connected)";}
         out.push_back({label.empty()?id:label,property(SPDRP_CLASS),id});
     }
     std::stable_sort(out.begin(),out.end(),[](const Row& a,const Row& b){int c=_wcsicmp(a.type.c_str(),b.type.c_str());return c?c<0:_wcsicmp(a.name.c_str(),b.name.c_str())<0;});

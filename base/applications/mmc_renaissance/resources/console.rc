@@ -52,6 +52,7 @@ BEGIN
   MENUITEM "Enable selected device...",227
   MENUITEM "Disable selected device...",228
   MENUITEM "Uninstall selected device...",243
+  MENUITEM "Show &hidden devices",244
   MENUITEM "Run selected task...",229
   MENUITEM "Stop selected task...",230
   MENUITEM "Edit registry policy...",231

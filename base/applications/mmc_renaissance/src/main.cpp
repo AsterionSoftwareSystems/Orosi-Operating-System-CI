@@ -37,19 +37,9 @@ int execute(const std::vector<Text>& args){
         if(!loadWorkspace(pendingDocument,active,target,workspace)){active=openDocument(nullptr,pendingDocument);if(!active)return 0;}
     }
     if(!report.empty()||!nfo.empty()){if(active->id!=Module::Information)throw Failure{L"/report and /nfo require System Information",ERROR_INVALID_PARAMETER,false};
-        // Every page of the category tree, System Summary first: /report as text sections, /nfo as XML
-        auto stop=[]{return false;};auto xml=[](const Text& s){Text o;for(auto ch:s){if(ch==L'&')o+=L"&amp;";else if(ch==L'<')o+=L"&lt;";else if(ch==L'>')o+=L"&gt;";else if(ch==L'"')o+=L"&quot;";else o+=ch;}return o;};
-        Text text(1,wchar_t(0xfeff)),doc=Text(1,wchar_t(0xfeff))+L"<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<MsInfo>\r\n";
-        auto page=[&](const Text& title,const Rows& rows){text+=L"["+title+L"]\r\n\r\n";doc+=L"<Category name=\""+xml(title)+L"\">\r\n";
-            for(auto& r:rows){text+=r.name+L"\t"+r.type+L"\t"+r.value+L"\r\n";doc+=L"<Data><Item>"+xml(r.name)+L"</Item><Category>"+xml(r.type)+L"</Category><Value>"+xml(r.value)+L"</Value></Data>\r\n";}
-            text+=L"\r\n";doc+=L"</Category>\r\n";};
-        target.channel=L"summary";page(L"System Summary",inspect(active->id,target,stop));
-        for(auto& c:infoCategories()){target.channel=c.key;Rows rows;
-            try{rows=inspect(active->id,target,stop);}catch(const Failure& f){rows.push_back({L"Unavailable",c.title,describe(f)});}
-            page(c.title,rows);}
-        doc+=L"</MsInfo>\r\n";
-        if(!report.empty())saveBytes(report,text.data(),text.size()*sizeof(wchar_t));
-        if(!nfo.empty())saveBytes(nfo,doc.data(),doc.size()*sizeof(wchar_t));return 0;}
+        auto docs=infoDocuments(target,[]{return false;});
+        if(!report.empty())saveBytes(report,docs.text.data(),docs.text.size()*sizeof(wchar_t));
+        if(!nfo.empty())saveBytes(nfo,docs.xml.data(),docs.xml.size()*sizeof(wchar_t));return 0;}
     // Performance Monitor starts sampling at once, as on Windows; a saved workspace keeps its own setting.
     if(pendingDocument.empty()&&active->id==Module::Performance)workspace.live=true;
     return show(*active,std::move(target),workspace);

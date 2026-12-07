@@ -6,6 +6,8 @@ list(APPEND SOURCE
     CGroupPolicyObject.hpp
     pol.cpp
     pol.hpp
+    apply.cpp
+    apply.hpp
     precomp.h
     resource.h)
 

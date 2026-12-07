@@ -22,7 +22,7 @@
 #define PUBLISHER_NAME  L"Orosi-Test-WevtapiChannel"
 #define PUBLISHER_GUID  L"{6f1b3a52-0b7e-4c2b-9a51-3c1f0e5d7a01}"
 #define CHANNEL         PUBLISHER_NAME L"/Operational"
-#define CHANNEL_FILE    PUBLISHER_NAME L"%4Operational.evt"
+#define CHANNEL_FILE    PUBLISHER_NAME L"%4Operational.evtx"
 #define HOSTILE1        L"CON"
 #define HOSTILE2        L"Orosi-Test/../evil"
 

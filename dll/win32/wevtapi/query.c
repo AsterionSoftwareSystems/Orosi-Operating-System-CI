@@ -1053,6 +1053,7 @@ void evt_free_result_set(struct evt_result_set *set)
     DWORD i;
 
     if (set->classic) CloseEventLog(set->classic);
+    evtx_free_log(set->evtx);
     heap_free(set->channel);
     heap_free(set->buffer);
     evt_free_filter(set->filter);
@@ -1074,6 +1075,12 @@ DWORD evt_open_reader(struct evt_result_set *set, struct evt_query_part *part, c
     set->filter = part->filter;
     part->channel = NULL;
     part->filter = NULL;
+    if (is_file && set->channel && evtx_is_file(set->channel))
+    {
+        if (!(set->evtx = evtx_open(set->channel)))
+            return GetLastError();
+        return ERROR_SUCCESS;
+    }
     if (!(set->classic = evt_open_classic(server, set->channel, is_file)))
         return GetLastError();
     return ERROR_SUCCESS;
@@ -1261,11 +1268,47 @@ static BOOL fill_buffer(struct evt_result_set *set)
     return TRUE;
 }
 
+/* A .evtx file set walks its loaded records by index */
+static const EVENTLOGRECORD *evtx_reader_next(struct evt_result_set *set, ULONGLONG now)
+{
+    struct evtx_log *log = set->evtx;
+    const EVENTLOGRECORD *r;
+    DWORD index;
+
+    for (;;)
+    {
+        if (set->cancelled)
+        {
+            set->cancelled = FALSE;
+            SetLastError(ERROR_CANCELLED);
+            return NULL;
+        }
+        if (!set->started)
+        {
+            set->next = set->reverse ? log->count - 1 : 0;
+            set->started = TRUE;
+        }
+        if (!log->count || set->next >= log->count)
+        {
+            SetLastError(ERROR_NO_MORE_ITEMS);
+            return NULL;
+        }
+        index = set->next;
+        set->next = set->reverse ? index - 1 : index + 1;   /* wraps past 0 to "done" */
+        r = log->records[index];
+        set->record_channel = log->channels[index];
+        if (evt_filter_match(set->filter, r, now))
+            return r;
+    }
+}
+
 /* Next matching record of the set, or NULL with the error set */
 const EVENTLOGRECORD *evt_reader_next(struct evt_result_set *set, ULONGLONG now)
 {
     const EVENTLOGRECORD *r;
 
+    if (set->evtx)
+        return evtx_reader_next(set, now);
     for (;;)
     {
         if (set->cancelled)
@@ -1304,8 +1347,9 @@ const EVENTLOGRECORD *evt_set_next(struct evt_result_set *set, ULONGLONG now, co
 
     if (!set->merged)
     {
-        *channel = set->channel;
-        return evt_reader_next(set, now);
+        r = evt_reader_next(set, now);
+        *channel = set->evtx ? set->record_channel : set->channel;
+        return r;
     }
     if (set->cancelled)
     {
@@ -1339,7 +1383,8 @@ const EVENTLOGRECORD *evt_set_next(struct evt_result_set *set, ULONGLONG now, co
     }
     set->pending[best_part] = NULL;
     set->last_part = best_part;
-    *channel = set->parts[best_part]->channel;
+    /* an evtx part has not read past its pending record, so record_channel is still that record's */
+    *channel = set->parts[best_part]->evtx ? set->parts[best_part]->record_channel : set->parts[best_part]->channel;
     return best;
 }
 
@@ -1349,6 +1394,11 @@ void evt_set_unread(struct evt_result_set *set, const EVENTLOGRECORD *r)
     if (set->merged)
     {
         set->pending[set->last_part] = r;
+        return;
+    }
+    if (set->evtx)
+    {
+        set->next = set->reverse ? set->next + 1 : set->next - 1;   /* back to the record's index */
         return;
     }
     set->next = r->RecordNumber;
@@ -1448,6 +1498,43 @@ BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, D
     }
 
     EnterCriticalSection(&set->cs);
+    if (set->evtx)
+    {
+        /* positions are indexes into the loaded records */
+        DWORD i;
+        count = set->evtx->count;
+        current = set->started ? (set->reverse ? (LONGLONG)count - 1 - (LONGLONG)set->next : (LONGLONG)set->next) - 1 : -1;
+        switch (flags & EvtSeekOriginMask)
+        {
+        case EvtSeekRelativeToFirst:    index = position; break;
+        case EvtSeekRelativeToLast:     index = (LONGLONG)count - 1 + position; break;
+        case EvtSeekRelativeToCurrent:  index = current + position; break;
+        case EvtSeekRelativeToBookmark:
+            for (i = 0; i < count && set->evtx->records[i]->RecordNumber != bm->record_id; i++) ;
+            if (i == count)
+            {
+                LeaveCriticalSection(&set->cs);
+                SetLastError(ERROR_NOT_FOUND);
+                return FALSE;
+            }
+            index = (set->reverse ? (LONGLONG)count - 1 - i : (LONGLONG)i) + position;
+            break;
+        default:
+            LeaveCriticalSection(&set->cs);
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        if (!count || index < 0 || index >= (LONGLONG)count)
+        {
+            LeaveCriticalSection(&set->cs);
+            SetLastError(ERROR_NOT_FOUND);
+            return FALSE;
+        }
+        set->next = set->reverse ? (DWORD)(count - 1 - index) : (DWORD)index;
+        set->started = TRUE;
+        LeaveCriticalSection(&set->cs);
+        return TRUE;
+    }
     if (!evt_log_range(set->classic, &oldest, &count))
     {
         LeaveCriticalSection(&set->cs);

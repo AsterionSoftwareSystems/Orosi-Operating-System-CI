@@ -24,7 +24,8 @@ HRESULT TaskDefinition_create(ITaskDefinition **obj);
 HRESULT TaskFolder_create(const WCHAR *parent, const WCHAR *path, ITaskFolder **obj, BOOL create);
 HRESULT TaskFolderCollection_create(const WCHAR *path, ITaskFolderCollection **obj);
 HRESULT RegisteredTask_create(const WCHAR *path, const WCHAR *name, ITaskDefinition *definition, LONG flags,
-                              TASK_LOGON_TYPE logon, IRegisteredTask **obj, BOOL create);
+                              TASK_LOGON_TYPE logon, const WCHAR *user, const WCHAR *password,
+                              IRegisteredTask **obj, BOOL create);
 HRESULT RegisteredTaskCollection_create(const WCHAR *path, IRegisteredTaskCollection **obj);
 HRESULT RepetitionPattern_create(IRepetitionPattern **out);
 HRESULT GenericTrigger_create(TASK_TRIGGER_TYPE2 type, ITrigger **trigger);

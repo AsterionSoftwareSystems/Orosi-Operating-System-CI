@@ -84,6 +84,11 @@ DECLARE_INTERFACE_(IGroupPolicyObject, IUnknown)
 
 typedef IGroupPolicyObject *LPGROUPPOLICYOBJECT;
 
+/* gpedit.dll also exports the local-policy apply engine (gpsvc imports it):
+ * apply the Registry.pol image `pol` (`len` bytes) under `root` (HKEY_LOCAL_MACHINE
+ * for the Machine file, HKEY_CURRENT_USER for the User file). */
+HRESULT WINAPI ApplyLocalPolicy(const BYTE *pol, SIZE_T len, HKEY root);
+
 #ifdef __cplusplus
 }
 #endif

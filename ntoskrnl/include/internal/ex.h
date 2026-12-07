@@ -20,6 +20,7 @@ extern ERESOURCE ExpFirmwareTableResource;
 extern ERESOURCE ExpTimeRefreshLock;
 extern LIST_ENTRY ExpFirmwareTableProviderListHead;
 extern FIRMWARE_TYPE ExpFirmwareType;
+extern GUID ExpBootIdentifier;
 extern BOOLEAN ExpIsWinPEMode;
 extern ULONG ExpResourceTimeoutCount;
 extern LIST_ENTRY ExpSystemResourcesList;

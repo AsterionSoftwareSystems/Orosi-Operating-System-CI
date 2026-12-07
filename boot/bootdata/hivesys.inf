@@ -2537,6 +2537,16 @@ HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon","ObjectName",0x00000000,"Local
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon","Start",0x00010001,0x00000002
 HKLM,"SYSTEM\CurrentControlSet\Services\Seclogon","Type",0x00010001,0x00000020
 
+; Group Policy Client service (gpsvc) - applies the local GPO Registry.pol at refresh
+HKLM,"SYSTEM\CurrentControlSet\Services\gpsvc","DisplayName",0x00000000,"Group Policy Client"
+HKLM,"SYSTEM\CurrentControlSet\Services\gpsvc","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\gpsvc","ImagePath",0x00020000,"%SystemRoot%\system32\svchost.exe -k netsvcs"
+HKLM,"SYSTEM\CurrentControlSet\Services\gpsvc","ObjectName",0x00000000,"LocalSystem"
+HKLM,"SYSTEM\CurrentControlSet\Services\gpsvc","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\gpsvc","Type",0x00010001,0x00000020
+HKLM,"SYSTEM\CurrentControlSet\Services\gpsvc\Parameters","ServiceDll",0x00020000,"%SystemRoot%\system32\gpsvc.dll"
+HKLM,"SYSTEM\CurrentControlSet\Services\gpsvc\Parameters","ServiceMain",0x00000000,"SvcEntry_gpsvc"
+
 ; Windows Time service
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","Description",0x00000000,%W32TIME_SERVICE_DESCRIPTION%
 HKLM,"SYSTEM\CurrentControlSet\Services\W32Time","DisplayName",0x00000000,%W32TIME_SERVICE%

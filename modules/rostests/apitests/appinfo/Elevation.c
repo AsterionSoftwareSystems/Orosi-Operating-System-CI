@@ -2706,6 +2706,17 @@ TestAdminPolicyValues(HANDLE Lua)
 
 /* SeTcb + a local user: a real pair (LUA token of one logon linked to the full token of
  * another), policy 0 so no dialog is needed, and the elevated start itself. */
+/* LNT_ELEVATION_ONLY=inbox: only the in-box rows after the paired-caller setup (a short VM leg) */
+static
+BOOL
+InboxOnly(void)
+{
+    WCHAR Value[16];
+    DWORD Length = GetEnvironmentVariableW(L"LNT_ELEVATION_ONLY", Value, _countof(Value));
+
+    return Length > 0 && Length < _countof(Value) && !_wcsicmp(Value, L"inbox");
+}
+
 /* The in-box row LiberNTUpdateSvc writes from til-inbox.inf (uac/til-audit/msconfig-console.md) */
 #define ELEV_INBOX_JOURNAL L"Orosi\\Servicing\\journal\\til-operations.jsonl"
 
@@ -3023,13 +3034,19 @@ TestPairedCaller(void)
         skip("UAC was off at boot: the prompt rows need a split the broker accepts\n");
         goto Cleanup;
     }
-    TestOpenPrompt(Lua2);
-    TestAdminPolicyValues(Lua2);
-    TestAutoElevation(Lua2);
+    if (!InboxOnly())
+    {
+        TestOpenPrompt(Lua2);
+        TestAdminPolicyValues(Lua2);
+        TestAutoElevation(Lua2);
+    }
     TestInboxMsconfig(Lua2);
-    TestUiAccess(Lua2);
-    TestPlantedConsentPath(Lua2);
-    TestForcedSecureDesktop(Lua2);
+    if (!InboxOnly())
+    {
+        TestUiAccess(Lua2);
+        TestPlantedConsentPath(Lua2);
+        TestForcedSecureDesktop(Lua2);
+    }
 
 Cleanup:
     UndoConsoleDesktopGrants(0);

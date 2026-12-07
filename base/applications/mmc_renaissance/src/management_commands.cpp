@@ -88,15 +88,7 @@ void manageObject(HWND h,int id,const Target& target,const Row* chosen){
     if(id==EnableDevice||id==DisableDevice){
         if(!target.machine.empty())throw Failure{L"Device state change requires a local target",ERROR_NOT_SUPPORTED,false};
         if(!confirm(h,target,(id==EnableDevice?L"Enable ":L"Disable ")+row.name+L"?\r\n"+row.value))return;
-        auto hdev=SetupDiCreateDeviceInfoList(nullptr,h);wincheck(hdev!=INVALID_HANDLE_VALUE,L"Open device information set");
-        struct Owner{HDEVINFO h;~Owner(){SetupDiDestroyDeviceInfoList(h);}} owner{hdev};SP_DEVINFO_DATA dev{sizeof(dev)};
-        wincheck(SetupDiOpenDeviceInfoW(hdev,row.value.c_str(),h,0,&dev)!=FALSE,L"Select exact device instance");
-        SP_PROPCHANGE_PARAMS change{};change.ClassInstallHeader.cbSize=sizeof(SP_CLASSINSTALL_HEADER);change.ClassInstallHeader.InstallFunction=DIF_PROPERTYCHANGE;
-        change.StateChange=id==EnableDevice?DICS_ENABLE:DICS_DISABLE;change.Scope=DICS_FLAG_CONFIGSPECIFIC;
-        wincheck(SetupDiSetClassInstallParamsW(hdev,&dev,&change.ClassInstallHeader,sizeof(change))!=FALSE,L"Set device change parameters");
-        wincheck(SetupDiCallClassInstaller(DIF_PROPERTYCHANGE,hdev,&dev)!=FALSE,L"Apply device state change");
-        SP_DEVINSTALL_PARAMS_W params{sizeof(params)};wincheck(SetupDiGetDeviceInstallParamsW(hdev,&dev,&params)!=FALSE,L"Query device restart requirement");
-        if(params.Flags&(DI_NEEDRESTART|DI_NEEDREBOOT))MessageBoxW(h,L"Windows requires a restart to finish the device change.",L"Device Manager",MB_OK);return;
+        if(setDeviceEnabled(row.value,id==EnableDevice))MessageBoxW(h,L"Windows requires a restart to finish the device change.",L"Device Manager",MB_OK);return;
     }
     throw Failure{L"Unknown action",ERROR_NOT_SUPPORTED,false};
 }

@@ -18,7 +18,7 @@ void appendBootRows(Rows&);
 Text bootSetting(const Row&,const Text*);
 void appendRegistrations(Rows&);
 void appendVolumes(Rows&,const std::function<bool()>&);
-struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";};
+struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";bool logFile=false;}; // logFile: channel is a saved .evtx/.evt path
 struct Failure {Text where; DWORD code; bool hresult;};
 Text describe(const Failure&);
 void checked(HRESULT hr,const wchar_t* where);
@@ -53,7 +53,7 @@ Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
 // views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.
 std::vector<const wchar_t*> columnsFor(Module);
-struct NavNode {const Snapin* snapin;Text title,channel;int parent;};
+struct NavNode {const Snapin* snapin;Text title,channel;int parent;bool file=false;Text category{};}; // category: rows of that type only
 std::vector<NavNode> navigation(const Snapin& entry,const Target&);
 Text eventGeneral(const Target&,const Row&);
 Text localTime(const FILETIME& utc);
@@ -69,4 +69,35 @@ struct WorkspaceView {Text filter;int appearance=0;bool live=false;Text selected
 bool loadWorkspace(const Text&,const Snapin*&,Target&,WorkspaceView&);
 void saveWorkspace(const Text&,const Snapin&,const Target&,const WorkspaceView&);
 int show(const Snapin&,Target,WorkspaceView={});
+int showConfiguration(); // msconfig_dialog.cpp: msconfig.exe, the Windows tabbed dialog
+// operations.cpp (Orosi): Services and Device Manager operations without UI (window + tests/operations.cpp).
+enum class ServiceOp{Start,Stop,Pause,Resume};
+struct ServiceRecovery{SC_ACTION_TYPE actions[3]{SC_ACTION_NONE,SC_ACTION_NONE,SC_ACTION_NONE};DWORD delayMs[3]{};DWORD count=3,resetSeconds=0;Text command;};
+struct ServiceConfig{DWORD startType=0;bool delayed=false,triggered=false;Text account;ServiceRecovery recovery;};
+struct DeviceState{bool present=false,started=false;ULONG status=0,problem=0;};
+void controlService(const Target&,const Text& name,ServiceOp);
+DWORD waitServiceState(const Target&,const Text& name,DWORD wanted,DWORD timeoutMs);
+ServiceConfig readServiceConfig(const Target&,const Text& name);
+Text startupLabel(const ServiceConfig&);
+void setServiceStartup(const Target&,const Text& name,DWORD type,bool delayed);
+void setServiceAccount(const Target&,const Text& name,const Text& account,const Text& password);
+void setServiceRecovery(const Target&,const Text& name,const ServiceRecovery&);
+bool setDeviceEnabled(const Text& instance,bool enable); // true: restart needed
+bool uninstallDevice(const Text& instance);
+void rescanDevices();
+DeviceState deviceState(const Text& instance);
+// device_props.cpp (Orosi): Device Manager properties (General, Driver, Details, Resources).
+struct DeviceInfo{Text instance,name,classDescription,manufacturer,location,status,provider,driverDate,driverVersion,infPath,service,resourceSource;
+    bool present=false,started=false;ULONG problem=0;struct Detail{Text name;std::vector<Text> values;};std::vector<Detail> details;std::vector<std::pair<Text,Text>> resources;};
+DeviceInfo deviceInfo(const Text& instance);
+Text deviceStatusText(bool present,bool started,ULONG problem);
+bool showDeviceProperties(HWND owner,const Text& instance); // true when the device was changed
+// msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.
+struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};
+struct BootConfig{std::vector<BootEntryConfig> entries;GUID def{},current{};bool haveCurrent=false;ULONGLONG timeout=30;Text store;};
+BootConfig readBootConfig();
+bool writeBootConfig(const BootConfig&); // true when the store changed
+void msconfigDisableService(const Text& name);
+void msconfigRestoreService(const Text& name);
+void applyStartupSelection(DWORD mode,bool loadServices,bool loadStartup); // mode 0 normal, 1 diagnostic, 2 selective
 }

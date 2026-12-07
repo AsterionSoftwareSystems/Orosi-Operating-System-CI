@@ -81,6 +81,7 @@ Rows services(const Target& t,const Cancel& stop){
                     if(!_wcsicmp(account.c_str(),L"LocalSystem"))account=L"Local System";else if(!_wcsnicmp(account.c_str(),L"NT AUTHORITY\\",13))account=account.substr(13);}
                 n=0;QueryServiceConfig2W(svc.p,SERVICE_CONFIG_DESCRIPTION,nullptr,0,&n);std::vector<BYTE> d(n?n:1);
                 if(n&&QueryServiceConfig2W(svc.p,SERVICE_CONFIG_DESCRIPTION,d.data(),n,&n)){auto s=reinterpret_cast<SERVICE_DESCRIPTIONW*>(d.data())->lpDescription;if(s)description=s;}}
+            try{startup=startupLabel(readServiceConfig(t,e.lpServiceName));}catch(const Failure&){}
             row.cells={e.lpDisplayName,description,state==SERVICE_STOPPED?Text{}:serviceState(state),startup,account};out.push_back(std::move(row));}
         if(ok||out.size()==limit)break;
         if(!count)throw Failure{L"Service buffer limit",ERROR_MORE_DATA,false};
@@ -149,7 +150,7 @@ Rows events(const Target& t,const Cancel& stop){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
         session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
     Owner<EVT_HANDLE,EvtClose> connection(session);
-    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",EvtQueryChannelPath|EvtQueryReverseDirection));
+    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
     wincheck(q.p!=nullptr,L"Query System event log");
     Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
     wincheck(context.p!=nullptr,L"Create event render context");Rows out;

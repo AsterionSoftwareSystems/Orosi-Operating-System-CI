@@ -46,6 +46,7 @@ public:
 
 private:
     BOOL  m_Open;        /* OpenLocalMachineGPO/New succeeded */
+    BOOL  m_ReadOnly;    /* opened GPO_OPEN_READ_ONLY: Save is refused */
     DWORD m_Options;     /* GPO_OPTION_* */
     WCHAR m_GpoPath[MAX_PATH];     /* %SystemRoot%\System32\GroupPolicy */
     WCHAR m_ScratchBase[MAX_PATH]; /* HKLM subkey holding the two scratch trees */

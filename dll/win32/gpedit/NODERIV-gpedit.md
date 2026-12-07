@@ -39,4 +39,8 @@ instructions `[KeyPath\0;Value\0;Type(u32);Size(u32);Data]` with literal
 `[` `;` `]`, type codes `0x01`–`0x0B`, `Size ≤ 0xFFFF`, order significant. No
 other source was used.
 
+**Source revision / access.** The [MS-GPREG] and [MS-XCA] topic pages carry no
+in-body revision number; they were accessed **2026-12-07** on learn.microsoft.com.
+Recorded so the claim survives a later spec revision.
+
 Pending: Dwight's clean-room sign-off on this note (owner's condition 3).

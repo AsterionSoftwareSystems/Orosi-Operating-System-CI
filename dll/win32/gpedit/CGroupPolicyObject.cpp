@@ -13,7 +13,7 @@
 
 #define GPO_LOCAL_NAME L"Local Group Policy"
 
-CGroupPolicyObject::CGroupPolicyObject() : m_Open(FALSE), m_Options(0)
+CGroupPolicyObject::CGroupPolicyObject() : m_Open(FALSE), m_ReadOnly(FALSE), m_Options(0)
 {
     m_GpoPath[0] = L'\0';
     m_ScratchBase[0] = L'\0';
@@ -21,9 +21,9 @@ CGroupPolicyObject::CGroupPolicyObject() : m_Open(FALSE), m_Options(0)
 
 CGroupPolicyObject::~CGroupPolicyObject()
 {
-    /* Drop the volatile scratch trees; they are transient editor state. */
+    /* Drop the per-instance scratch trees; they are transient editor state. */
     if (m_ScratchBase[0])
-        RegDeleteTreeW(HKEY_LOCAL_MACHINE, m_ScratchBase);
+        RegDeleteTreeW(HKEY_CURRENT_USER, m_ScratchBase);
 }
 
 HRESULT CGroupPolicyObject::SectionDir(DWORD dwSection, LPWSTR buf, int cch)
@@ -45,12 +45,15 @@ HRESULT CGroupPolicyObject::OpenScratch(DWORD dwSection, BOOL create, HKEY *phKe
     WCHAR path[MAX_PATH];
     if (FAILED(StringCchPrintfW(path, MAX_PATH, L"%s\\%s", m_ScratchBase, dir)))
         return E_FAIL;
+    // Non-volatile under HKCU's Group Policy Objects area (as Windows does), so
+    // no missing parent is turned volatile; the per-instance tree is deleted in
+    // the destructor.
     LONG rc;
     if (create)
-        rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, path, 0, NULL, REG_OPTION_VOLATILE,
+        rc = RegCreateKeyExW(HKEY_CURRENT_USER, path, 0, NULL, REG_OPTION_NON_VOLATILE,
                              KEY_ALL_ACCESS, NULL, phKey, NULL);
     else
-        rc = RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_ALL_ACCESS, phKey);
+        rc = RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_ALL_ACCESS, phKey);
     return HRESULT_FROM_WIN32(rc);
 }
 
@@ -89,16 +92,32 @@ static HRESULT ReadWholeFile(LPCWSTR path, BYTE **out, SIZE_T *outLen)
     return S_OK;
 }
 
+/* Write atomically: a sibling temp file, then MoveFileEx over the target, so a
+ * crash mid-write never leaves a torn Registry.pol. */
 static HRESULT WriteWholeFile(LPCWSTR path, const BYTE *buf, SIZE_T len)
 {
-    HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+    WCHAR tmp[MAX_PATH];
+    if (FAILED(StringCchPrintfW(tmp, MAX_PATH, L"%s.tmp", path)))
+        return E_FAIL;
+    HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE)
         return HRESULT_FROM_WIN32(GetLastError());
     DWORD put = 0;
     BOOL ok = WriteFile(h, buf, (DWORD)len, &put, NULL);
     CloseHandle(h);
-    return (ok && put == len) ? S_OK : E_FAIL;
+    if (!ok || put != len)
+    {
+        DeleteFileW(tmp);
+        return E_FAIL;
+    }
+    if (!MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING))
+    {
+        HRESULT hr = HRESULT_FROM_WIN32(GetLastError());
+        DeleteFileW(tmp);
+        return hr;
+    }
+    return S_OK;
 }
 
 /* PolParse visitor: write one instruction into the scratch section tree. */
@@ -251,8 +270,15 @@ HRESULT CGroupPolicyObject::SaveSection(DWORD dwSection)
     if (SUCCEEDED(StringCchPrintfW(gpt, MAX_PATH, L"%s\\GPT.INI", m_GpoPath)))
     {
         UINT ver = GetPrivateProfileIntW(L"General", L"Version", 0, gpt);
+        // GPT.INI Version packs the user version in the high 16 bits and the
+        // machine version in the low 16; bump only this section's half.
+        UINT bumped;
+        if (dwSection == GPO_SECTION_MACHINE)
+            bumped = (ver & 0xFFFF0000u) | (((ver & 0xFFFFu) + 1) & 0xFFFFu);
+        else
+            bumped = (ver & 0x0000FFFFu) | (((((ver >> 16) + 1) & 0xFFFFu)) << 16);
         WCHAR vbuf[16];
-        StringCchPrintfW(vbuf, 16, L"%u", ver + 1);
+        StringCchPrintfW(vbuf, 16, L"%u", bumped);
         WritePrivateProfileStringW(L"General", L"Version", vbuf, gpt);
     }
     return S_OK;
@@ -271,11 +297,13 @@ STDMETHODIMP CGroupPolicyObject::OpenLocalMachineGPO(DWORD dwFlags)
         return E_FAIL;
     WCHAR gs[64];
     StringFromGUID2(g, gs, 64);
-    if (FAILED(StringCchPrintfW(m_ScratchBase, MAX_PATH,
-                                L"SOFTWARE\\Orosi\\GPEdit\\%s", gs)))
+    if (FAILED(StringCchPrintfW(
+            m_ScratchBase, MAX_PATH,
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\Group Policy Objects\\%s", gs)))
         return E_FAIL;
 
     m_Open = TRUE;
+    m_ReadOnly = (dwFlags & GPO_OPEN_READ_ONLY) ? TRUE : FALSE;
     if (dwFlags & GPO_OPEN_LOAD_REGISTRY)
     {
         HRESULT hr = LoadSection(GPO_SECTION_MACHINE);
@@ -313,6 +341,8 @@ STDMETHODIMP CGroupPolicyObject::Save(BOOL bMachine, BOOL, GUID *, GUID *)
 {
     if (!m_Open)
         return E_FAIL;
+    if (m_ReadOnly)
+        return HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);
     return SaveSection(bMachine ? GPO_SECTION_MACHINE : GPO_SECTION_USER);
 }
 

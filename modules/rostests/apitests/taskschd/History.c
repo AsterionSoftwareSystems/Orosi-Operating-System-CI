@@ -150,7 +150,14 @@ START_TEST(History)
         ok(run_schtasks(L"/end /tn \"LiberNT History\"") != 0xfffffffe, "schtasks /end did not start\n");
         Sleep(500);
 
-        count = read_history(list, ARRAYSIZE(list));
+        ok(run_schtasks(L"/query /tn \"LiberNT History\"") == 0, "schtasks /query of the task failed\n");
+        ok(run_schtasks(L"/query /fo LIST /v /tn \"LiberNT History\"") == 0, "schtasks /query /fo LIST /v failed\n");
+        ok(run_schtasks(L"/query /fo CSV /nh") == 0, "schtasks /query /fo CSV /nh failed\n");
+        ok(run_schtasks(L"/query /xml /tn \"LiberNT History\"") == 0, "schtasks /query /xml failed\n");
+        ok(run_schtasks(L"/query /tn \"LiberNT History missing\"") == 1, "schtasks /query of a missing task succeeded\n");
+        ok(run_schtasks(L"/query /fo BOGUS") == 1, "schtasks /query accepted a bad /fo\n");
+
+        count =read_history(list, ARRAYSIZE(list));
         ok(count == 3, "history has %lu entries\n", count);
         for (i = 0; i < count; i++)
         {

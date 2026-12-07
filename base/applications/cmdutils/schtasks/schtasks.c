@@ -690,6 +690,66 @@ static int delete_command(int argc, WCHAR *argv[])
     return 0;
 }
 
+/* /run and /end: start or stop one task by name through the Schedule service. */
+static int run_or_end_command(int argc, WCHAR *argv[], BOOL run)
+{
+    const WCHAR *task_name = NULL;
+    IRegisteredTask *task;
+    ITaskFolder *root;
+    IRunningTask *running = NULL;
+    VARIANT empty;
+    WCHAR msg[256];
+    BSTR str;
+    HRESULT hres;
+
+    while (argc) {
+        if (run && !wcsicmp(argv[0], L"/i")) {
+            argc--;
+            argv++;
+        } else if (!wcsicmp(argv[0], L"/tn") && argc >= 2 && !task_name) {
+            task_name = argv[1];
+            argc -= 2;
+            argv += 2;
+        } else {
+            FIXME("Unsupported argument %s\n", debugstr_w(argv[0]));
+            return 1;
+        }
+    }
+
+    if (!task_name) {
+        FIXME("Missing /tn argument\n");
+        return 1;
+    }
+
+    root = get_tasks_root_folder();
+    if (!root)
+        return 1;
+
+    str = SysAllocString(task_name);
+    hres = ITaskFolder_GetTask(root, str, &task);
+    SysFreeString(str);
+    ITaskFolder_Release(root);
+    if (SUCCEEDED(hres)) {
+        V_VT(&empty) = VT_EMPTY;
+        if (run) {
+            hres = IRegisteredTask_Run(task, empty, &running);
+            if (running) IRunningTask_Release(running);
+        } else
+            hres = IRegisteredTask_Stop(task, 0);
+        IRegisteredTask_Release(task);
+    }
+    if (FAILED(hres)) {
+        msg[0] = 0;
+        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
+                       HRESULT_CODE(hres), 0, msg, ARRAYSIZE(msg), NULL);
+        fwprintf(stderr, L"ERROR: %s\n", msg[0] ? msg : L"The task could not be completed.");
+        return 1;
+    }
+
+    print_success(run ? IDS_RUN_SUCCESS : IDS_END_SUCCESS, task_name);
+    return 0;
+}
+
 int __cdecl wmain(int argc, WCHAR *argv[])
 {
     int i, ret = 0;
@@ -708,6 +768,10 @@ int __cdecl wmain(int argc, WCHAR *argv[])
         ret = create_command(argc - 2, argv + 2);
     else if (!wcsicmp(argv[1], L"/delete"))
         ret = delete_command(argc - 2, argv + 2);
+    else if (!wcsicmp(argv[1], L"/run"))
+        ret = run_or_end_command(argc - 2, argv + 2, TRUE);
+    else if (!wcsicmp(argv[1], L"/end"))
+        ret = run_or_end_command(argc - 2, argv + 2, FALSE);
     else
         FIXME("Unsupported command %s\n", debugstr_w(argv[1]));
 

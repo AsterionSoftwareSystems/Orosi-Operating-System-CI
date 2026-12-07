@@ -6512,6 +6512,55 @@ static void test_saxreader_parse_errors(void)
         ISAXXMLReader_Release(reader);
     }
 }
+
+/* Nested internal entities that expand to ~3e9 characters must fail, not exhaust memory. */
+static void test_saxreader_entity_expansion(void)
+{
+#define LOL_DTD \
+    L"<!DOCTYPE r [<!ENTITY l0 \"lol\">" \
+    L"<!ENTITY l1 \"&l0;&l0;&l0;&l0;&l0;&l0;&l0;&l0;&l0;&l0;\">" \
+    L"<!ENTITY l2 \"&l1;&l1;&l1;&l1;&l1;&l1;&l1;&l1;&l1;&l1;\">" \
+    L"<!ENTITY l3 \"&l2;&l2;&l2;&l2;&l2;&l2;&l2;&l2;&l2;&l2;\">" \
+    L"<!ENTITY l4 \"&l3;&l3;&l3;&l3;&l3;&l3;&l3;&l3;&l3;&l3;\">" \
+    L"<!ENTITY l5 \"&l4;&l4;&l4;&l4;&l4;&l4;&l4;&l4;&l4;&l4;\">" \
+    L"<!ENTITY l6 \"&l5;&l5;&l5;&l5;&l5;&l5;&l5;&l5;&l5;&l5;\">" \
+    L"<!ENTITY l7 \"&l6;&l6;&l6;&l6;&l6;&l6;&l6;&l6;&l6;&l6;\">" \
+    L"<!ENTITY l8 \"&l7;&l7;&l7;&l7;&l7;&l7;&l7;&l7;&l7;&l7;\">" \
+    L"<!ENTITY l9 \"&l8;&l8;&l8;&l8;&l8;&l8;&l8;&l8;&l8;&l8;\">]>"
+    static const struct
+    {
+        const WCHAR *xml;
+        BOOL bounded;
+    }
+    tests[] =
+    {
+        { LOL_DTD L"<r>&l9;</r>", TRUE },
+        { LOL_DTD L"<r x=\"&l9;\"/>", TRUE },
+        { LOL_DTD L"<r x=\"&l3;\">&l3;</r>", FALSE },
+    };
+#undef LOL_DTD
+    ISAXXMLReader *reader;
+    unsigned int i;
+    HRESULT hr;
+    VARIANT v;
+
+    for (i = 0; i < ARRAY_SIZE(tests); ++i)
+    {
+        hr = CoCreateInstance(&CLSID_SAXXMLReader30, NULL, CLSCTX_INPROC_SERVER, &IID_ISAXXMLReader, (void **)&reader);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        V_VT(&v) = VT_BSTR;
+        V_BSTR(&v) = SysAllocString(tests[i].xml);
+        hr = ISAXXMLReader_parse(reader, v);
+        if (tests[i].bounded)
+            ok(FAILED(hr), "%u: expansion was not bounded, hr %#lx.\n", i, hr);
+        else
+            ok(hr == S_OK, "%u: unexpected hr %#lx.\n", i, hr);
+        VariantClear(&v);
+
+        ISAXXMLReader_Release(reader);
+    }
+}
 #endif
 
 START_TEST(saxreader)
@@ -6554,6 +6603,7 @@ START_TEST(saxreader)
     test_saxreader_max_element_depth();
 #ifdef __REACTOS__
     test_saxreader_parse_errors();
+    test_saxreader_entity_expansion();
 #endif
 
     /* MXXMLWriter tests */

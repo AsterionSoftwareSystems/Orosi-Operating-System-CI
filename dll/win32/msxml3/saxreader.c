@@ -940,6 +940,9 @@ struct saxlocator
     struct input_buffer buffer;
     struct text_position start_document_position;
     HRESULT status;
+#ifdef __REACTOS__
+    size_t entity_expansion;    /* characters produced by entity references so far */
+#endif
 };
 
 static inline struct saxreader *impl_from_IVBSAXXMLReader(IVBSAXXMLReader *iface)
@@ -4058,6 +4061,27 @@ static struct entity_decl *saxreader_get_entity(struct saxlocator *locator, BSTR
     return NULL;
 }
 
+#ifdef __REACTOS__
+/* Total output of internal entity expansion per parse; each reference also costs a fixed amount,
+ * so nested empty entities are bounded too ("billion laughs" when a caller allows DTDs). */
+#define SAXREADER_MAX_ENTITY_EXPANSION   (10 * 1000 * 1000)
+#define SAXREADER_ENTITY_REFERENCE_COST  20
+
+static bool saxreader_charge_expansion(struct saxlocator *locator, size_t chars)
+{
+    if (locator->status != S_OK)
+        return false;
+    if (chars > SAXREADER_MAX_ENTITY_EXPANSION ||
+        locator->entity_expansion > SAXREADER_MAX_ENTITY_EXPANSION - chars)
+    {
+        saxreader_set_error(locator, E_OUTOFMEMORY);
+        return false;
+    }
+    locator->entity_expansion += chars;
+    return true;
+}
+#endif
+
 static const WCHAR *saxreader_get_predefined_entity(BSTR name)
 {
     if (!wcscmp(name, L"amp")) return L"&";
@@ -4086,6 +4110,11 @@ static void saxreader_stringify_entity(struct saxlocator *locator, struct string
     {
         const struct entity_part *part = &entity->content.parts[i];
 
+#ifdef __REACTOS__
+        if (!saxreader_charge_expansion(locator, part->reference ? SAXREADER_ENTITY_REFERENCE_COST
+                                                                 : SysStringLen(part->value)))
+            return;
+#endif
         if (part->reference)
         {
             entity->visited = true;
@@ -4638,6 +4667,10 @@ static void saxreader_push_entity(struct saxlocator *locator, const struct text_
 
     if (entity->visited)
         return saxreader_set_error(locator, E_SAX_INFINITEREFLOOP);
+#ifdef __REACTOS__
+    if (!saxreader_charge_expansion(locator, (size_t)needed + SAXREADER_ENTITY_REFERENCE_COST))
+        return;
+#endif
 
     /* Squeeze entity value at current input position. Empty entities are valid. */
     if (needed)

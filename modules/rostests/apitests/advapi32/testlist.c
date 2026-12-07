@@ -78,6 +78,7 @@ extern void func_TokenBnoIsolation(void);
 extern void func_TokenLinkedToken(void);
 extern void func_TokenLua(void);
 extern void func_RegVirtualization(void);
+extern void func_TraceControlCodes(void);
 extern void func_TraceEvents(void);
 extern void func_TokenDefaultPrivileges(void);
 extern void func_TokenIntegrity(void);
@@ -165,6 +166,7 @@ const struct test winetest_testlist[] =
     { "TokenLinkedToken", func_TokenLinkedToken },
     { "TokenLua", func_TokenLua },
     { "RegVirtualization", func_RegVirtualization },
+    { "TraceControlCodes", func_TraceControlCodes },
     { "TraceEvents", func_TraceEvents },
     { "TokenDefaultPrivileges", func_TokenDefaultPrivileges },
     { "TokenIntegrity", func_TokenIntegrity },

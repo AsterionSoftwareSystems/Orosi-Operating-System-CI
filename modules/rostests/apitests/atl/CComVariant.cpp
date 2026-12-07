@@ -464,6 +464,39 @@ static void test_misc()
     }
 }
 
+/* Counts references so the interface constructors can be checked without COM. */
+struct RefCounted : public IDispatch
+{
+    LONG refs = 1;
+    STDMETHODIMP QueryInterface(REFIID, void** out) { *out = NULL; return E_NOINTERFACE; }
+    STDMETHODIMP_(ULONG) AddRef() { return InterlockedIncrement(&refs); }
+    STDMETHODIMP_(ULONG) Release() { return InterlockedDecrement(&refs); }
+    STDMETHODIMP GetTypeInfoCount(UINT*) { return E_NOTIMPL; }
+    STDMETHODIMP GetTypeInfo(UINT, LCID, ITypeInfo**) { return E_NOTIMPL; }
+    STDMETHODIMP GetIDsOfNames(REFIID, LPOLESTR*, UINT, LCID, DISPID*) { return E_NOTIMPL; }
+    STDMETHODIMP Invoke(DISPID, REFIID, LCID, WORD, DISPPARAMS*, VARIANT*, EXCEPINFO*, UINT*) { return E_NOTIMPL; }
+};
+
+static void test_interfaces()
+{
+    RefCounted object;
+    {
+        CComVariant unk(static_cast<IUnknown*>(&object));
+        ok(V_VT(&unk) == VT_UNKNOWN, "Expected .vt to be VT_UNKNOWN, was %u\n", V_VT(&unk));
+        ok(V_UNKNOWN(&unk) == static_cast<IUnknown*>(&object), "Expected the same pointer\n");
+        ok(object.refs == 2, "Expected 2 references, got %ld\n", object.refs);
+        CComVariant disp(static_cast<IDispatch*>(&object));
+        ok(V_VT(&disp) == VT_DISPATCH, "Expected .vt to be VT_DISPATCH, was %u\n", V_VT(&disp));
+        ok(V_DISPATCH(&disp) == &object, "Expected the same pointer\n");
+        ok(object.refs == 3, "Expected 3 references, got %ld\n", object.refs);
+    }
+    ok(object.refs == 1, "Expected 1 reference after destruction, got %ld\n", object.refs);
+    {
+        CComVariant unk(static_cast<IUnknown*>(NULL));
+        ok(V_VT(&unk) == VT_UNKNOWN && V_UNKNOWN(&unk) == NULL, "Expected an empty VT_UNKNOWN, got %u\n", V_VT(&unk));
+    }
+}
+
 
 START_TEST(CComVariant)
 {
@@ -471,4 +504,5 @@ START_TEST(CComVariant)
     test_copyconstructor();
     test_assign();
     test_misc();
+    test_interfaces();
 }

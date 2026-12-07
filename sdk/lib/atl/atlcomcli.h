@@ -669,6 +669,23 @@ public:
         V_I8(this) = value.int64;
     }
 
+    // Without these, an interface pointer converts to bool and becomes VT_BOOL.
+    CComVariant(IDispatch* value)
+    {
+        V_VT(this) = VT_DISPATCH;
+        V_DISPATCH(this) = value;
+        if (value)
+            value->AddRef();
+    }
+
+    CComVariant(IUnknown* value)
+    {
+        V_VT(this) = VT_UNKNOWN;
+        V_UNKNOWN(this) = value;
+        if (value)
+            value->AddRef();
+    }
+
 
     HRESULT Clear()
     {

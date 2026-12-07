@@ -250,6 +250,72 @@ struct InterfaceTraits<Implements<Is...>>
     static void FillIids(IID *&out) noexcept { InterfaceList<Is...>::FillIids(out); }
 };
 
+/* IInspectable comes from the first listed interface that derives from it, never from a classic one. */
+template <bool B> struct BoolTag {};
+
+template <typename I>
+struct InspectableOf
+{
+    static const bool has = __is_base_of(IInspectable, I);
+
+    template <typename C>
+    static IInspectable *CastIf(C *object, BoolTag<true>) noexcept { return static_cast<I *>(object); }
+    template <typename C>
+    static IInspectable *CastIf(C *, BoolTag<false>) noexcept { return nullptr; }
+    template <typename C>
+    static IInspectable *Cast(C *object) noexcept { return CastIf(object, BoolTag<has>()); }
+};
+
+template <typename... Is> struct InspectableList;
+
+template <>
+struct InspectableList<>
+{
+    static const bool has = false;
+
+    template <typename C>
+    static IInspectable *Cast(C *) noexcept { return nullptr; }
+};
+
+template <typename I0, typename... Is>
+struct InspectableList<I0, Is...>
+{
+    static const bool has = InspectableOf<I0>::has || InspectableList<Is...>::has;
+
+    template <typename C>
+    static IInspectable *Cast(C *object) noexcept
+    {
+        IInspectable *found = InspectableOf<I0>::Cast(object);
+        return found ? found : InspectableList<Is...>::Cast(object);
+    }
+};
+
+template <typename I0, typename... Is>
+struct InspectableOf<ChainInterfaces<I0, Is...>> : InspectableOf<I0>
+{
+};
+
+template <unsigned int flags>
+struct InspectableOf<RuntimeClassFlags<flags>>
+{
+    static const bool has = false;
+
+    template <typename C>
+    static IInspectable *Cast(C *) noexcept { return nullptr; }
+};
+
+template <typename... Is>
+struct InspectableOf<Implements<Is...>>
+{
+    static const bool has = InspectableList<Is...>::has;
+
+    template <typename C>
+    static IInspectable *Cast(C *object) noexcept
+    {
+        return InspectableList<Is...>::Cast(static_cast<Implements<Is...> *>(object));
+    }
+};
+
 /* Allocation used by Make: nullptr on failure, never throws. */
 class MakeAllocator
 {
@@ -286,8 +352,6 @@ public:
             return E_POINTER;
         *ppv = nullptr;
         if (IsEqualGUID(riid, __uuidof(IUnknown)))
-            *ppv = List::CastToUnknown(this);
-        else if (Inspectable && IsEqualGUID(riid, __uuidof(IInspectable)))
             *ppv = List::CastToUnknown(this);
         else if (!List::CanCastTo(this, riid, ppv))
             return E_NOINTERFACE;
@@ -332,8 +396,11 @@ public:
     {
         if (ppv != nullptr && IsEqualGUID(riid, __uuidof(IInspectable)))
         {
-            *ppv = InterfaceList<Is...>::CastToUnknown(this);
-            static_cast<IUnknown *>(*ppv)->AddRef();
+            IInspectable *inspectable = InspectableList<Is...>::Cast(this);
+            *ppv = inspectable;
+            if (inspectable == nullptr)
+                return E_NOINTERFACE;
+            inspectable->AddRef();
             return S_OK;
         }
         return RuntimeClassImpl<flags, false, Is...>::QueryInterface(riid, ppv);

@@ -94,6 +94,13 @@ public:
     ~Inspectable() { ++g_destroyed; }
 };
 
+/* A classic interface listed first: IInspectable must still come from the IInspectable vtable. */
+class Mixed : public RuntimeClass<RuntimeClassFlags<WinRtClassicComMix>, IPersist, IInspectable>
+{
+public:
+    STDMETHODIMP GetClassID(CLSID *clsid) override { *clsid = CLSID_NULL; return S_OK; }
+};
+
 static void Test_Make(void)
 {
     g_destroyed = 0;
@@ -207,6 +214,15 @@ static void Test_WinRt(void)
         ok(insp->GetRuntimeClassName(&name) == E_NOTIMPL && name == nullptr, "GetRuntimeClassName\n");
     }
     ok(g_destroyed == 1, "WinRt object not destroyed (%ld)\n", g_destroyed);
+
+    {
+        ComPtr<Mixed> mixed = Make<Mixed>();
+        ComPtr<IInspectable> insp;
+        ok(mixed.As(&insp) == S_OK, "mixed class does not answer IInspectable\n");
+        ok(insp.Get() == static_cast<IInspectable *>(mixed.Get()), "IInspectable is not the IInspectable vtable\n");
+        TrustLevel level = FullTrust;
+        ok(insp && insp->GetTrustLevel(&level) == S_OK && level == BaseTrust, "mixed trust level %d\n", level);
+    }
 }
 
 START_TEST(Implements)

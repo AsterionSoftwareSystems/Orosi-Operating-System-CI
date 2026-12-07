@@ -1,0 +1,205 @@
+// Orosi: VM readback tests of the Services, Device Manager and System Configuration modules (MR-ACCEPTANCE).
+// Each test runs the console's own code (providers, operations.cpp, msconfig_dialog.cpp) and reads the
+// system state back through an independent path (SCM, CfgMgr32, wevtapi, a second boot store handle).
+// Language: C++.
+#include "console.hpp"
+#include <winevt.h>
+#include <setupapi.h>
+#include <cfgmgr32.h>
+#include <bcdstore.h>
+#include <cstdio>
+using namespace orosi;
+namespace {
+int passed=0,failed=0;
+void check(bool ok,const Text& what){wprintf(L"%ls %d - %ls\n",ok?L"ok":L"not ok",passed+failed+1,what.c_str());(ok?passed:failed)++;fflush(stdout);}
+template<class F> void step(const Text& what,F f){try{f();}catch(const Failure& e){check(false,what+L": "+describe(e));}catch(...){check(false,what+L": exception");}}
+struct Sc{SC_HANDLE h;~Sc(){if(h)CloseServiceHandle(h);}};
+// Independent SCM reads (not operations.cpp).
+struct Raw{DWORD state=0,accepted=0,start=0;bool delayed=false;Text account,group,command;DWORD reset=0,actions=0;SC_ACTION first{};};
+Raw raw(const Text& name){
+    Raw r;Sc m{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};Sc s{m.h?OpenServiceW(m.h,name.c_str(),SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS):nullptr};
+    if(!s.h)throw Failure{L"Open "+name+L" for readback",GetLastError(),false};
+    SERVICE_STATUS_PROCESS st{};DWORD n=0;QueryServiceStatusEx(s.h,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&st),sizeof(st),&n);r.state=st.dwCurrentState;r.accepted=st.dwControlsAccepted;
+    QueryServiceConfigW(s.h,nullptr,0,&n);std::vector<BYTE> b(n?n:1);if(n&&QueryServiceConfigW(s.h,reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data()),n,&n)){
+        auto q=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data());r.start=q->dwStartType;r.account=q->lpServiceStartName?q->lpServiceStartName:L"";r.group=q->lpLoadOrderGroup?q->lpLoadOrderGroup:L"";}
+    SERVICE_DELAYED_AUTO_START_INFO d{};if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,reinterpret_cast<BYTE*>(&d),sizeof(d),&n))r.delayed=d.fDelayedAutostart!=FALSE;
+    n=0;QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,nullptr,0,&n);
+    if(n){std::vector<BYTE> f(n);if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,f.data(),n,&n)){auto a=reinterpret_cast<SERVICE_FAILURE_ACTIONSW*>(f.data());
+        r.reset=a->dwResetPeriod;r.actions=a->cActions;r.command=a->lpCommand?a->lpCommand:L"";if(a->cActions)r.first=a->lpsaActions[0];}}
+    return r;
+}
+Text stateText(DWORD s){switch(s){case SERVICE_RUNNING:return L"Running";case SERVICE_STOPPED:return L"";case SERVICE_PAUSED:return L"Paused";
+    case SERVICE_START_PENDING:return L"Starting";case SERVICE_STOP_PENDING:return L"Stopping";case SERVICE_PAUSE_PENDING:return L"Pausing";case SERVICE_CONTINUE_PENDING:return L"Resuming";default:return std::to_wstring(s);}}
+Text accountText(Text a){if(!_wcsicmp(a.c_str(),L"LocalSystem"))return L"Local System";if(!_wcsnicmp(a.c_str(),L"NT AUTHORITY\\",13))return a.substr(13);return a;}
+bool startMatches(const Text& cell,DWORD start,bool delayed){
+    Text base=start==SERVICE_AUTO_START?L"Automatic":start==SERVICE_DEMAND_START?L"Manual":start==SERVICE_DISABLED?L"Disabled":start==SERVICE_BOOT_START?L"Boot":L"System";
+    if(cell.compare(0,base.size(),base))return false;return start!=SERVICE_AUTO_START||(cell.find(L"Delayed")!=Text::npos)==delayed;}
+
+// cells: the Services, Event Viewer and Device Manager rows equal an independent read of the same state.
+void cells(){
+    Target t;Rows rows;step(L"Services provider reads",[&]{rows=inspect(Module::Services,t,[]{return false;});check(!rows.empty(),L"Services rows: "+std::to_wstring(rows.size()));});
+    size_t bad=0,n=0;Text first;
+    for(auto& r:rows){if(r.cells.size()<5){++bad;continue;}++n;try{auto x=raw(r.name);
+            bool ok=startMatches(r.cells[3],x.start,x.delayed)&&r.cells[4]==accountText(x.account)&&(r.cells[2]==stateText(x.state)||x.state==SERVICE_START_PENDING||x.state==SERVICE_STOP_PENDING);
+            if(!ok){++bad;if(first.empty())first=r.name+L" ["+r.cells[2]+L"|"+r.cells[3]+L"|"+r.cells[4]+L"] vs ["+stateText(x.state)+L"|"+std::to_wstring(x.start)+L"|"+accountText(x.account)+L"]";}}
+        catch(const Failure&){++bad;}}
+    check(n&&!bad,L"Services Status/Startup Type/Log On As cells == SCM for "+std::to_wstring(n)+L" services"+(first.empty()?L"":L"; first mismatch "+first));
+    t.channel=L"System";step(L"Event Viewer rows",[&]{auto ev=inspect(Module::Events,t,[]{return false;});size_t cmp=0,mism=0;
+        for(size_t i=0;i<ev.size()&&i<10;++i){auto& r=ev[i];if(r.cells.size()<5||r.identity.size()!=8){++mism;continue;}ULONGLONG id;memcpy(&id,r.identity.data(),8);
+            auto q=EvtQuery(nullptr,L"System",(L"*[System[EventRecordID="+std::to_wstring(id)+L"]]").c_str(),EvtQueryChannelPath);EVT_HANDLE e=nullptr;DWORD c=0;
+            if(!q||!EvtNext(q,1,&e,3000,0,&c)){if(q)EvtClose(q);++mism;continue;}
+            auto ctx=EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem);DWORD bytes=0,props=0;EvtRender(ctx,e,EvtRenderEventValues,0,nullptr,&bytes,&props);std::vector<BYTE> b(bytes?bytes:1);
+            if(EvtRender(ctx,e,EvtRenderEventValues,bytes,b.data(),&bytes,&props)){auto v=reinterpret_cast<EVT_VARIANT*>(b.data());++cmp;
+                if(r.cells[3]!=std::to_wstring(v[EvtSystemEventID].UInt16Val)||r.cells[2]!=(v[EvtSystemProviderName].StringVal?v[EvtSystemProviderName].StringVal:L""))++mism;}
+            EvtClose(ctx);EvtClose(e);EvtClose(q);}
+        check(cmp&&!mism,L"Event Viewer Event ID/Source cells == EvtRender of the same record ("+std::to_wstring(cmp)+L" compared, "+std::to_wstring(mism)+L" mismatched)");});
+    step(L"Device Manager rows",[&]{auto dv=inspect(Module::Devices,t,[]{return false;});HDEVINFO h=SetupDiGetClassDevsW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT);DWORD count=0;
+        SP_DEVINFO_DATA d{sizeof(d)};while(SetupDiEnumDeviceInfo(h,count,&d))++count;SetupDiDestroyDeviceInfoList(h);
+        check(dv.size()==count,L"Device Manager rows ("+std::to_wstring(dv.size())+L") == SetupDiGetClassDevs present ("+std::to_wstring(count)+L")");});
+}
+// services <name>: start, stop, pause/resume, startup type incl. delayed, logon account, recovery; restores everything.
+void services(const Text& name){
+    Target t;Raw orig;step(L"read "+name,[&]{orig=raw(name);});ServiceConfig cfg;step(L"console config read",[&]{cfg=readServiceConfig(t,name);});
+    step(L"stop",[&]{if(raw(name).state!=SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}check(raw(name).state==SERVICE_STOPPED,L"stop "+name+L" -> SCM STOPPED");});
+    step(L"start",[&]{controlService(t,name,ServiceOp::Start);waitServiceState(t,name,SERVICE_RUNNING,30000);check(raw(name).state==SERVICE_RUNNING,L"start "+name+L" -> SCM RUNNING");});
+    step(L"pause/resume",[&]{auto x=raw(name);
+        if(x.accepted&SERVICE_ACCEPT_PAUSE_CONTINUE){controlService(t,name,ServiceOp::Pause);waitServiceState(t,name,SERVICE_PAUSED,30000);check(raw(name).state==SERVICE_PAUSED,L"pause -> SCM PAUSED");
+            controlService(t,name,ServiceOp::Resume);waitServiceState(t,name,SERVICE_RUNNING,30000);check(raw(name).state==SERVICE_RUNNING,L"resume -> SCM RUNNING");}
+        else{DWORD code=0;try{controlService(t,name,ServiceOp::Pause);}catch(const Failure& f){code=f.code;}
+            check(code==ERROR_INVALID_SERVICE_CONTROL&&raw(name).state==SERVICE_RUNNING,L"pause refused (service does not accept pause): error "+std::to_wstring(code)+L", still RUNNING");}});
+    step(L"startup manual",[&]{setServiceStartup(t,name,SERVICE_DEMAND_START,false);auto x=raw(name);check(x.start==SERVICE_DEMAND_START,L"startup Manual -> SCM DEMAND_START");});
+    step(L"startup delayed",[&]{if(orig.group.empty()){setServiceStartup(t,name,SERVICE_AUTO_START,true);auto x=raw(name);check(x.start==SERVICE_AUTO_START&&x.delayed,L"startup Automatic (Delayed Start) -> SCM AUTO_START + delayed");}
+        else{DWORD code=0;try{setServiceStartup(t,name,SERVICE_AUTO_START,true);}catch(const Failure& f){code=f.code;}
+            check(code==ERROR_INVALID_PARAMETER&&!raw(name).delayed,L"delayed start refused for load-order group "+orig.group+L" (Windows contract): error "+std::to_wstring(code)+L", not delayed");}});
+    step(L"startup restore",[&]{setServiceStartup(t,name,orig.start,orig.delayed);auto x=raw(name);check(x.start==orig.start&&x.delayed==orig.delayed,L"startup restored");});
+    step(L"logon account",[&]{setServiceAccount(t,name,L"NT AUTHORITY\\LocalService",L"");check(!_wcsicmp(raw(name).account.c_str(),L"NT AUTHORITY\\LocalService"),L"Log On As LocalService -> SCM lpServiceStartName");
+        setServiceAccount(t,name,orig.account,L"");check(!_wcsicmp(raw(name).account.c_str(),orig.account.c_str()),L"Log On As restored ("+orig.account+L")");});
+    step(L"recovery",[&]{ServiceRecovery r;r.actions[0]=SC_ACTION_RESTART;r.actions[1]=SC_ACTION_RESTART;r.delayMs[0]=r.delayMs[1]=60000;r.resetSeconds=86400;setServiceRecovery(t,name,r);
+        auto x=raw(name);check(x.reset==86400&&x.actions==3&&x.first.Type==SC_ACTION_RESTART&&x.first.Delay==60000,L"recovery restart/restart/none, reset 1 day -> SCM failure actions");
+        setServiceRecovery(t,name,cfg.recovery);auto y=raw(name);check(y.reset==orig.reset&&y.actions==orig.actions&&y.command==orig.command&&(!orig.actions||(y.first.Type==orig.first.Type&&y.first.Delay==orig.first.Delay)),
+            L"recovery restored: "+std::to_wstring(y.actions)+L" actions, reset "+std::to_wstring(y.reset)+L" (was "+std::to_wstring(orig.actions)+L", "+std::to_wstring(orig.reset)+L")");});
+    step(L"state restore",[&]{if(orig.state==SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}else waitServiceState(t,name,orig.state,30000);
+        check(raw(name).state==orig.state,L"run state restored ("+std::to_wstring(orig.state)+L")");});
+}
+// delayed: Automatic (Delayed Start) on a service outside any load-order group, read back, restored.
+void delayed(){Text name;Sc m{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};std::vector<BYTE> buf(256*1024);DWORD need=0,count=0,resume=0;
+    if(m.h&&EnumServicesStatusExW(m.h,SC_ENUM_PROCESS_INFO,SERVICE_WIN32,SERVICE_STATE_ALL,buf.data(),DWORD(buf.size()),&need,&count,&resume,nullptr)){auto e=reinterpret_cast<ENUM_SERVICE_STATUS_PROCESSW*>(buf.data());
+        for(DWORD i=0;i<count&&name.empty();++i){try{auto x=raw(e[i].lpServiceName);if(x.group.empty()&&x.start==SERVICE_DEMAND_START)name=e[i].lpServiceName;}catch(const Failure&){}}}
+    check(!name.empty(),L"service without load-order group: "+name);if(name.empty())return;Target t;Raw orig=raw(name);
+    step(L"delayed set",[&]{setServiceStartup(t,name,SERVICE_AUTO_START,true);auto x=raw(name);check(x.start==SERVICE_AUTO_START&&x.delayed,L"startup Automatic (Delayed Start) -> SCM AUTO_START + delayed");
+        auto c=readServiceConfig(t,name);check(startupLabel(c).find(L"Delayed Start")!=Text::npos,L"Startup Type column shows "+startupLabel(c));});
+    step(L"delayed restore",[&]{setServiceStartup(t,name,orig.start,orig.delayed);auto x=raw(name);check(x.start==orig.start&&x.delayed==orig.delayed,L"startup restored");});
+}
+// device <instance|auto>: disable, enable, uninstall, scan for hardware changes; CfgMgr32 readback.
+Text pickDevice(){HDEVINFO h=SetupDiGetClassDevsW(nullptr,L"ACPI",nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT);Text found;SP_DEVINFO_DATA d{sizeof(d)};
+    for(DWORD i=0;found.empty()&&SetupDiEnumDeviceInfo(h,i,&d);++i){wchar_t cls[64]{},id[MAX_DEVICE_ID_LEN]{};DWORD type=0;
+        if(SetupDiGetDeviceRegistryPropertyW(h,&d,SPDRP_CLASS,&type,reinterpret_cast<BYTE*>(cls),sizeof(cls)-2,nullptr)&&!_wcsicmp(cls,L"Ports")&&SetupDiGetDeviceInstanceIdW(h,&d,id,MAX_DEVICE_ID_LEN,nullptr))found=id;}
+    SetupDiDestroyDeviceInfoList(h);return found;}
+void device(Text instance){
+    if(instance==L"auto")instance=pickDevice();check(!instance.empty(),L"test device: "+instance);if(instance.empty())return;
+    auto cm=[&](ULONG& status,ULONG& problem){DEVINST d=0;if(CM_Locate_DevNodeW(&d,const_cast<DEVINSTID_W>(instance.c_str()),CM_LOCATE_DEVNODE_NORMAL)!=CR_SUCCESS)return false;
+        return CM_Get_DevNode_Status(&status,&problem,d,0)==CR_SUCCESS;};
+    step(L"disable",[&]{bool restart=setDeviceEnabled(instance,false);ULONG s=0,p=0;bool ok=cm(s,p);
+        check(ok&&(s&DN_HAS_PROBLEM)&&p==CM_PROB_DISABLED,L"disable -> CM_Get_DevNode_Status problem CM_PROB_DISABLED (problem "+std::to_wstring(p)+(restart?L", restart required":L"")+L")");});
+    step(L"enable",[&]{setDeviceEnabled(instance,true);ULONG s=0,p=0;bool ok=cm(s,p);check(ok&&!((s&DN_HAS_PROBLEM)&&p==CM_PROB_DISABLED),L"enable -> no CM_PROB_DISABLED (status 0x"+std::to_wstring(s)+L")");});
+    step(L"uninstall",[&]{uninstallDevice(instance);DEVINST d=0;auto cr=CM_Locate_DevNodeW(&d,const_cast<DEVINSTID_W>(instance.c_str()),CM_LOCATE_DEVNODE_NORMAL);
+        check(cr!=CR_SUCCESS,L"uninstall -> CM_Locate_DevNode no longer finds a present devnode (cr "+std::to_wstring(cr)+L")");});
+    step(L"scan",[&]{rescanDevices();ULONG s=0,p=0;bool ok=false;for(int i=0;i<20&&!ok;++i){ok=cm(s,p);if(!ok)Sleep(500);}
+        check(ok,L"scan for hardware changes -> devnode present again (status 0x"+std::to_wstring(s)+L", problem "+std::to_wstring(p)+L")");});
+}
+// boot: msconfig Boot tab code writes timeout/safeboot/quietboot; a second store handle reads them; restore.
+struct Direct{PBCD_STORE s=nullptr;GUID bootmgr{};Direct(){if(BcdOpenSystemStore(&s)==ERROR_SUCCESS)BcdResolveId(s,BCD_ALIAS_BOOTMGR,&bootmgr);else s=nullptr;}~Direct(){if(s)BcdCloseStore(s);}
+    ULONGLONG integer(const GUID& id,ULONG e,ULONGLONG def){BCD_VALUE v{};ULONGLONG r=def;if(s&&BcdGetElement(s,&id,e,&v)==ERROR_SUCCESS&&v.Format==BCD_FORMAT_INTEGER)r=v.Integer;BcdFreeValue(&v);return r;}
+    bool boolean(const GUID& id,ULONG e){BCD_VALUE v{};bool r=s&&BcdGetElement(s,&id,e,&v)==ERROR_SUCCESS&&v.Format==BCD_FORMAT_BOOLEAN&&v.Boolean;BcdFreeValue(&v);return r;}};
+void boot(){
+    BootConfig orig;step(L"read boot store",[&]{orig=readBootConfig();check(!orig.entries.empty(),L"boot store "+orig.store+L": "+std::to_wstring(orig.entries.size())+L" entries, timeout "+std::to_wstring(orig.timeout));});
+    if(orig.entries.empty())return;size_t k=0;for(size_t i=0;i<orig.entries.size();++i)if(IsEqualGUID(orig.entries[i].id,orig.def))k=i;
+    step(L"boot write",[&]{auto c=orig;c.timeout=orig.timeout==7?9:7;c.entries[k].safe=BCD_SAFEBOOT_MINIMAL;c.entries[k].quiet=!orig.entries[k].quiet;c.entries[k].bootlog=true;
+        check(writeBootConfig(c),L"msconfig Boot apply wrote the store");Direct d;auto id=c.entries[k].id;
+        check(d.integer(d.bootmgr,BCDE_BOOTMGR_TIMEOUT,0)==c.timeout,L"timeout "+std::to_wstring(c.timeout)+L" read back from a second store handle");
+        check(d.integer(id,BCDE_OSLOADER_SAFEBOOT,~0ull)==BCD_SAFEBOOT_MINIMAL,L"safeboot minimal read back");
+        check(d.boolean(id,BCDE_OSLOADER_QUIETBOOT)==c.entries[k].quiet&&d.boolean(id,BCDE_OSLOADER_BOOTLOG),L"no GUI boot / boot log read back");});
+    step(L"boot restore",[&]{writeBootConfig(orig);Direct d;auto id=orig.entries[k].id;
+        check(d.integer(d.bootmgr,BCDE_BOOTMGR_TIMEOUT,0)==orig.timeout&&d.integer(id,BCDE_OSLOADER_SAFEBOOT,~0ull)==orig.entries[k].safe&&d.boolean(id,BCDE_OSLOADER_BOOTLOG)==orig.entries[k].bootlog,L"boot store restored");});
+}
+// msconfig-service <name>: Services tab disable records the startup type; enable restores it.
+// reboot-apply / reboot-verify: msconfig General Selective startup (services off) and the Boot timeout,
+// applied before a reboot and read back after it (two boots of one disk, CI_KEEP_COPY / CI_USE_COPY).
+const wchar_t StateFile[]=L"C:\\ProgramData\\mrops-reboot.txt";
+const wchar_t Record[]=L"SOFTWARE\\Microsoft\\Shared Tools\\MSConfig\\services";
+std::vector<std::pair<Text,DWORD>> recorded(){
+    std::vector<std::pair<Text,DWORD>> out;HKEY k=nullptr;if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,Record,0,KEY_READ,&k)!=ERROR_SUCCESS)return out;
+    for(DWORD i=0;i<4096;++i){wchar_t name[256]{};DWORD n=256,type=0,v=0,sz=sizeof(v);if(RegEnumValueW(k,i,name,&n,nullptr,&type,reinterpret_cast<BYTE*>(&v),&sz)!=ERROR_SUCCESS)break;if(type==REG_DWORD)out.push_back({name,v});}
+    RegCloseKey(k);return out;}
+DWORD msconfigState(const wchar_t* name){DWORD v=~0u,s=sizeof(v);RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Shared Tools\\MSConfig",name,RRF_RT_REG_DWORD,nullptr,&v,&s);return v;}
+int startupApproved(HKEY root,const Text& value){BYTE b[12]{};DWORD n=sizeof(b);
+    if(RegGetValueW(root,L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",value.c_str(),RRF_RT_REG_BINARY,nullptr,b,&n)!=ERROR_SUCCESS)return -1;return b[0];}
+std::vector<Text> runValues(HKEY root){std::vector<Text> out;HKEY k=nullptr;if(RegOpenKeyExW(root,L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",0,KEY_READ,&k)!=ERROR_SUCCESS)return out;
+    for(DWORD i=0;i<1024;++i){wchar_t n[256]{};DWORD c=256;if(RegEnumValueW(k,i,n,&c,nullptr,nullptr,nullptr,nullptr)!=ERROR_SUCCESS)break;out.push_back(n);}RegCloseKey(k);return out;}
+void rebootApply(){
+    step(L"selective startup",[&]{check(recorded().empty(),L"no msconfig service record before the test");
+        applyStartupSelection(2,false,true);auto r=recorded();size_t disabled=0;for(auto& [n,v]:r)if(raw(n).start==SERVICE_DISABLED)++disabled;
+        check(!r.empty()&&disabled==r.size()&&msconfigState(L"StartupMode")==2&&msconfigState(L"LoadServices")==0,
+              L"Selective startup, Load system services off: "+std::to_wstring(r.size())+L" automatic services DISABLED and recorded, StartupMode 2");});
+    step(L"startup items",[&]{size_t total=0,off=0,on=0;std::vector<std::pair<HKEY,Text>> items;for(HKEY root:{HKEY_LOCAL_MACHINE,HKEY_CURRENT_USER})for(auto& v:runValues(root))items.push_back({root,v});
+        applyStartupSelection(2,false,false);for(auto& [r,v]:items)off+=startupApproved(r,v)==3;applyStartupSelection(2,false,true);for(auto& [r,v]:items)on+=startupApproved(r,v)==2;total=items.size();
+        check(total&&off==total&&on==total,L"Load startup items off/on -> StartupApproved\\Run 03/02 for "+std::to_wstring(total)+L" HKLM+HKCU Run items (explorer startup.cpp honours it)");});
+    step(L"boot timeout",[&]{auto c=readBootConfig();ULONGLONG orig=c.timeout;c.timeout=orig==7?9:7;writeBootConfig(c);
+        FILE* f=_wfopen(StateFile,L"w");if(f){fwprintf(f,L"%llu %llu\n",orig,c.timeout);fclose(f);}check(f!=nullptr,L"boot timeout "+std::to_wstring(c.timeout)+L" written (was "+std::to_wstring(orig)+L"), state saved for the next boot");});
+}
+void rebootVerify(){
+    auto r=recorded();
+    step(L"services after reboot",[&]{size_t stopped=0,disabled=0;Text running;for(auto& [n,v]:r){auto x=raw(n);disabled+=x.start==SERVICE_DISABLED;if(x.state==SERVICE_STOPPED)++stopped;else if(running.empty())running=n;}
+        check(!r.empty()&&disabled==r.size()&&stopped==r.size()&&msconfigState(L"StartupMode")==2,
+              L"after reboot: "+std::to_wstring(r.size())+L" recorded services still DISABLED and none started at boot"+(running.empty()?L"":L" (running: "+running+L")"));});
+    ULONGLONG orig=0,set=0;FILE* f=_wfopen(StateFile,L"r");if(f){fwscanf(f,L"%llu %llu",&orig,&set);fclose(f);}
+    step(L"boot after reboot",[&]{Direct d;check(f&&d.integer(d.bootmgr,BCDE_BOOTMGR_TIMEOUT,0)==set,L"after reboot: boot timeout "+std::to_wstring(set)+L" read from the boot store");});
+    step(L"normal startup",[&]{applyStartupSelection(0,true,true);size_t ok=0;for(auto& [n,v]:r)ok+=raw(n).start==v;
+        check(ok==r.size()&&recorded().empty()&&msconfigState(L"StartupMode")==0,L"Normal startup restores "+std::to_wstring(ok)+L"/"+std::to_wstring(r.size())+L" original startup types, record cleared");});
+    step(L"boot restore",[&]{auto c=readBootConfig();c.timeout=orig;writeBootConfig(c);Direct d;check(f&&d.integer(d.bootmgr,BCDE_BOOTMGR_TIMEOUT,0)==orig,L"boot timeout restored to "+std::to_wstring(orig));});
+    DeleteFileW(StateFile);
+}
+// device-props <instance|auto>: the property pages data equals CfgMgr32 and the driver key read directly.
+void deviceProps(Text instance){
+    if(instance==L"auto")instance=pickDevice();check(!instance.empty(),L"test device: "+instance);if(instance.empty())return;
+    step(L"device properties",[&]{auto i=deviceInfo(instance);DEVINST d=0;check(CM_Locate_DevNodeW(&d,const_cast<DEVINSTID_W>(instance.c_str()),CM_LOCATE_DEVNODE_NORMAL)==CR_SUCCESS,L"devnode located");
+        ULONG st=0,pr=0;CM_Get_DevNode_Status(&st,&pr,d,0);if(!(st&DN_HAS_PROBLEM))pr=0;
+        check(i.problem==pr&&i.status==deviceStatusText(true,(st&DN_STARTED)!=0,pr)&&!i.name.empty()&&!i.classDescription.empty(),L"General: "+i.name+L" / "+i.classDescription+L" / \""+i.status+L"\" == CM_Get_DevNode_Status (problem "+std::to_wstring(pr)+L")");
+        auto cmProp=[&](ULONG key){std::vector<Text> v;ULONG type=0,len=0;CM_Get_DevNode_Registry_PropertyW(d,key,&type,nullptr,&len,0);if(!len)return v;std::vector<BYTE> b(len+4);
+            if(CM_Get_DevNode_Registry_PropertyW(d,key,&type,b.data(),&len,0)!=CR_SUCCESS)return v;auto s=reinterpret_cast<const wchar_t*>(b.data());
+            if(type==REG_MULTI_SZ)for(;*s;s+=wcslen(s)+1)v.push_back(s);else if(*s)v.push_back(s);return v;};
+        auto detail=[&](const wchar_t* n){for(auto& x:i.details)if(x.name==n)return x.values;return std::vector<Text>{};};
+        auto hw=cmProp(CM_DRP_HARDWAREID);check(!hw.empty()&&detail(L"Hardware Ids")==hw,L"Details Hardware Ids == CM_DRP_HARDWAREID ("+std::to_wstring(hw.size())+L": "+(hw.empty()?Text{}:hw[0])+L")");
+        auto svc=cmProp(CM_DRP_SERVICE);check(i.service==(svc.empty()?Text{}:svc[0]),L"Driver Service == CM_DRP_SERVICE ("+i.service+L")");
+        auto drv=cmProp(CM_DRP_DRIVER);Text key=L"SYSTEM\\CurrentControlSet\\Control\\Class\\"+(drv.empty()?Text{}:drv[0]);wchar_t prov[256]{},ver[64]{};DWORD a=sizeof(prov),b=sizeof(ver);
+        RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"ProviderName",RRF_RT_REG_SZ,nullptr,prov,&a);RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"DriverVersion",RRF_RT_REG_SZ,nullptr,ver,&b);
+        check(!drv.empty()&&i.provider==prov&&i.driverVersion==ver,L"Driver Provider/Version == Control\\Class\\"+(drv.empty()?Text{}:drv[0])+L" ("+i.provider+L", "+i.driverVersion+L")");
+        Text io;for(auto& [t,v]:i.resources)if(t==L"I/O Range"&&io.empty())io=v;bool irq=false;for(auto& [t,v]:i.resources)irq|=t==L"IRQ";
+        Text want=instance.find(L"PNP0400")!=Text::npos?L"0378":instance.find(L"PNP0501")!=Text::npos?L"03F8":L"";
+        check(!i.resources.empty()&&(want.empty()||(io.compare(0,4,want)==0&&irq)),L"Resources ("+i.resourceSource+L"): "+std::to_wstring(i.resources.size())+L" entries, I/O "+io+(want.empty()?Text{}:L", expected "+want+L"-range + IRQ on the QEMU board"));});
+    step(L"properties track disable",[&]{setDeviceEnabled(instance,false);auto i=deviceInfo(instance);check(i.problem==CM_PROB_DISABLED&&i.status==L"This device is disabled. (Code 22)",L"General after disable: \""+i.status+L"\"");
+        setDeviceEnabled(instance,true);auto j=deviceInfo(instance);check(j.problem!=CM_PROB_DISABLED,L"General after enable: \""+j.status+L"\"");});
+}
+// manifest: each entry point carries the Windows 11 execution level (read from its RT_MANIFEST).
+void manifests(){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
+    const std::pair<const wchar_t*,const wchar_t*> want[]={{L"mmc.exe",L"highestAvailable"},{L"eventvwr.exe",L"highestAvailable"},{L"perfmon.exe",L"highestAvailable"},{L"msinfo32.exe",L"asInvoker"},{L"msconfig.exe",L"requireAdministrator"}};
+    for(auto& [exe,level]:want){Text path=Text(sys)+L"\\"+exe;HMODULE m=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);std::string xml;
+        if(m){if(auto r=FindResourceW(m,MAKEINTRESOURCEW(1),RT_MANIFEST)){auto d=static_cast<const char*>(LockResource(LoadResource(m,r)));if(d)xml.assign(d,SizeofResource(m,r));}FreeLibrary(m);}
+        std::string l(level,level+wcslen(level));bool ok=xml.find("level=\""+l+"\"")!=std::string::npos&&(l=="asInvoker"||xml.find("autoElevate")!=std::string::npos);
+        check(ok,Text(exe)+L" manifest requestedExecutionLevel "+level+(l=="asInvoker"?L"":L" + autoElevate"));}
+}
+void msconfigService(const Text& name){
+    Raw orig;step(L"read",[&]{orig=raw(name);});Text key=L"SOFTWARE\\Microsoft\\Shared Tools\\MSConfig\\services";
+    step(L"msconfig disable",[&]{msconfigDisableService(name);DWORD v=0,sz=sizeof(v);bool rec=RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),name.c_str(),RRF_RT_REG_DWORD,nullptr,&v,&sz)==ERROR_SUCCESS;
+        check(raw(name).start==SERVICE_DISABLED&&rec&&v==orig.start,L"Services tab uncheck -> SCM DISABLED, original "+std::to_wstring(orig.start)+L" recorded under MSConfig\\services");});
+    step(L"msconfig restore",[&]{msconfigRestoreService(name);DWORD v=0,sz=sizeof(v);bool rec=RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),name.c_str(),RRF_RT_REG_DWORD,nullptr,&v,&sz)==ERROR_SUCCESS;
+        check(raw(name).start==orig.start&&!rec,L"Services tab check -> SCM start type restored, record removed");});
+}
+}
+int wmain(int argc,wchar_t** argv){
+    if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
+    Text verb=argv[1],arg=argc>2?argv[2]:L"";
+    if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
+}

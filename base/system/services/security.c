@@ -464,6 +464,35 @@ ScmAccessCheckCaller(
 }
 
 
+/* TRUE when the RPC caller holds the privilege enabled (PrivilegeCheck on its impersonation token). */
+BOOL
+ScmCallerHasPrivilege(
+    _In_ ULONG Privilege)
+{
+    PRIVILEGE_SET Set;
+    HANDLE hToken = NULL;
+    BOOL bHeld = FALSE;
+
+    if (RpcImpersonateClient(NULL) != RPC_S_OK)
+        return FALSE;
+
+    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hToken))
+    {
+        Set.PrivilegeCount = 1;
+        Set.Control = PRIVILEGE_SET_ALL_NECESSARY;
+        Set.Privilege[0].Luid.LowPart = Privilege;
+        Set.Privilege[0].Luid.HighPart = 0;
+        Set.Privilege[0].Attributes = 0;
+        if (!PrivilegeCheck(hToken, &Set, &bHeld))
+            bHeld = FALSE;
+        CloseHandle(hToken);
+    }
+
+    RpcRevertToSelf();
+    return bHeld;
+}
+
+
 /* TRUE when the RPC caller is LocalSystem. */
 BOOL
 ScmIsCallerLocalSystem(VOID)

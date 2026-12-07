@@ -6047,6 +6047,7 @@ RChangeServiceConfig2W(
     PSERVICE lpService = NULL;
     HKEY hServiceKey = NULL;
     ACCESS_MASK RequiredAccess = SERVICE_CHANGE_CONFIG;
+    BOOL bNeedShutdownPrivilege = FALSE;
 
     DPRINT("RChangeServiceConfig2W() called\n");
     DPRINT("dwInfoLevel = %lu\n", Info.dwInfoLevel);
@@ -6066,8 +6067,21 @@ RChangeServiceConfig2W(
         return ERROR_INVALID_HANDLE;
     }
 
-    if (Info.dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS)
-        RequiredAccess |= SERVICE_START;
+    /* As on Windows: a restart action needs SERVICE_START on the handle, a reboot action
+       needs SeShutdownPrivilege enabled in the caller; other failure actions need neither. */
+    if (Info.dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS && Info.psfa != NULL &&
+        Info.psfa->lpsaActions != NULL)
+    {
+        DWORD i;
+
+        for (i = 0; i < Info.psfa->cActions; i++)
+        {
+            if (Info.psfa->lpsaActions[i].Type == SC_ACTION_RESTART)
+                RequiredAccess |= SERVICE_START;
+            else if (Info.psfa->lpsaActions[i].Type == SC_ACTION_REBOOT)
+                bNeedShutdownPrivilege = TRUE;
+        }
+    }
 
     /* Check the access rights */
     if (!RtlAreAllAccessesGranted(hSvc->Handle.DesiredAccess,
@@ -6077,10 +6091,10 @@ RChangeServiceConfig2W(
         return ERROR_ACCESS_DENIED;
     }
 
-    if (Info.dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS)
+    if (bNeedShutdownPrivilege && !ScmCallerHasPrivilege(SE_SHUTDOWN_PRIVILEGE))
     {
-        /* FIXME: Check if the caller has the SE_SHUTDOWN_NAME privilege */
-
+        DPRINT("Reboot failure action without SeShutdownPrivilege\n");
+        return ERROR_ACCESS_DENIED;
     }
 
     lpService = hSvc->ServiceEntry;

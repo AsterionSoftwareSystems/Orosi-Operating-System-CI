@@ -1,0 +1,118 @@
+// Orosi: the Windows 11 layout of each module (columns, navigation tree, event preview).
+#include "console.hpp"
+#include <winevt.h>
+#include <sddl.h>
+#include <setupapi.h>
+#include <cfgmgr32.h>
+#include <map>
+#include <algorithm>
+namespace orosi {
+namespace {
+struct Handle{EVT_HANDLE p;~Handle(){if(p)EvtClose(p);}};
+const Snapin* moduleSnapin(Module m){for(auto& s:catalog())if(s.id==m)return &s;return nullptr;}
+Text local(const Target& t){return t.machine.empty()?L"Local":t.machine;}
+}
+Text localTime(const FILETIME& utc){
+    SYSTEMTIME u{},l{};if(!FileTimeToSystemTime(&utc,&u)||!SystemTimeToTzSpecificLocalTime(nullptr,&u,&l))return {};
+    wchar_t date[64]{},time[64]{};GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&l,nullptr,date,64,nullptr);GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&l,nullptr,time,64);
+    return Text(date)+L" "+time;
+}
+std::vector<const wchar_t*> columnsFor(Module m){
+    switch(m){
+    case Module::Events:return {L"Level",L"Date and Time",L"Source",L"Event ID",L"Task Category"};
+    case Module::Services:return {L"Name",L"Description",L"Status",L"Startup Type",L"Log On As"};
+    case Module::Devices:return {L"Device",L"Class",L"Device instance path"};
+    case Module::Users:return {L"Name",L"Type",L"Description"};
+    case Module::Tasks:return {L"Name",L"Folder / triggers",L"Status"};
+    case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
+    case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
+    case Module::Performance:return {L"Counter",L"Instance",L"Last"};
+    case Module::Information:return {L"Item",L"Category",L"Value"};
+    case Module::Configuration:return {L"Startup item / service",L"Location / type",L"Command / state"};
+    case Module::Security:case Module::Policy:return {L"Policy",L"Scope",L"Security Setting"};
+    case Module::Certificates:return {L"Issued To",L"Store / purpose",L"Expiration / issuer"};
+    default:return {L"Name",L"Type",L"Description"};
+    }
+}
+std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
+    std::vector<NavNode> nav;auto add=[&](Module m,Text title,int parent,Text channel={}){auto s=moduleSnapin(m);nav.push_back({s?s:&entry,std::move(title),std::move(channel),parent});return int(nav.size()-1);};
+    if(entry.id==Module::Computer){
+        int root=add(Module::Computer,L"Computer Management ("+local(t)+L")",-1);
+        int tools=add(Module::Computer,L"System Tools",root);
+        add(Module::Tasks,L"Task Scheduler",tools);add(Module::Events,L"Event Viewer",tools,L"System");add(Module::Shares,L"Shared Folders",tools);
+        add(Module::Users,L"Local Users and Groups",tools);add(Module::Performance,L"Performance",tools);add(Module::Devices,L"Device Manager",tools);
+        int storage=add(Module::Computer,L"Storage",root);add(Module::Disks,L"Disk Management",storage);
+        int apps=add(Module::Computer,L"Services and Applications",root);add(Module::Services,L"Services",apps);
+        return nav;
+    }
+    if(entry.id==Module::Events){
+        int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"System"));
+        int logs=add(Module::Events,L"Windows Logs",root,L"System");
+        for(auto c:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"})add(Module::Events,wcscmp(c,L"ForwardedEvents")?c:L"Forwarded Events",logs,c);
+        int apps=add(Module::Events,L"Applications and Services Logs",root,L"System");
+        if(t.logFile){int saved=add(Module::Events,L"Saved Logs",root,L"System");auto name=t.channel.substr(t.channel.find_last_of(L"\\/")+1);
+            add(Module::Events,name,saved,t.channel);nav.back().file=true;}
+        try{size_t n=0;for(auto& c:eventChannels(t)){
+                if(c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents")continue;
+                if(++n>256)break;add(Module::Events,c,apps,c);}}
+        catch(const Failure&){} // the classic logs stay reachable without channel enumeration
+        return nav;
+    }
+    if(entry.id==Module::Devices){ // Device Manager: the computer, then one node per device class present
+        wchar_t computer[MAX_COMPUTERNAME_LENGTH+1]{};DWORD size=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(computer,&size);
+        int root=add(Module::Devices,t.machine.empty()?Text(computer):t.machine,-1);
+        Text host=t.machine.empty()?Text{}:L"\\\\"+t.machine;auto machine=t.machine.empty()?nullptr:host.c_str();
+        HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT,nullptr,machine,nullptr);
+        if(h!=INVALID_HANDLE_VALUE){std::map<Text,Text,bool(*)(const Text&,const Text&)> classes([](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
+            for(DWORD i=0;i<4096;++i){SP_DEVINFO_DATA d{sizeof(d)};if(!SetupDiEnumDeviceInfo(h,i,&d))break;
+                wchar_t name[MAX_CLASS_NAME_LEN]{},desc[256]{};DWORD type=0;
+                if(!SetupDiGetDeviceRegistryPropertyW(h,&d,SPDRP_CLASS,&type,reinterpret_cast<BYTE*>(name),sizeof(name)-sizeof(wchar_t),nullptr)||type!=REG_SZ||!*name)continue;
+                if(classes.count(name))continue;
+                if(!SetupDiGetClassDescriptionExW(&d.ClassGuid,desc,256,nullptr,machine,nullptr)||!*desc)wcscpy_s(desc,name);classes[name]=desc;}
+            SetupDiDestroyDeviceInfoList(h);
+            std::vector<std::pair<Text,Text>> sorted(classes.begin(),classes.end());
+            std::sort(sorted.begin(),sorted.end(),[](auto& a,auto& b){return _wcsicmp(a.second.c_str(),b.second.c_str())<0;});
+            for(auto& [name,desc]:sorted){add(Module::Devices,desc,root);nav.back().category=name;}}
+        return nav;
+    }
+    Text title=entry.title;
+    if(entry.id==Module::Certificates)title=t.machineCertificates?L"Certificates - Local Computer":L"Certificates - Current User";
+    else if(entry.id!=Module::Information&&entry.id!=Module::Configuration)title+=L" ("+local(t)+L")";
+    nav.push_back({&entry,title,{},-1});return nav;
+}
+Text eventGeneral(const Target& t,const Row& row){
+    if(row.identity.size()!=sizeof(ULONGLONG))return {};
+    ULONGLONG id=0;memcpy(&id,row.identity.data(),sizeof(id));auto query=L"*[System[EventRecordID="+std::to_wstring(id)+L"]]";
+    Handle server{nullptr};
+    if(!t.machine.empty()){EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;server.p=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(server.p!=nullptr,L"Connect to event service");}
+    Handle q{EvtQuery(server.p,t.channel.c_str(),query.c_str(),t.logFile?EvtQueryFilePath:EvtQueryChannelPath)};wincheck(q.p!=nullptr,L"Query selected event");
+    Handle event{};DWORD count=0;wincheck(EvtNext(q.p,1,&event.p,3000,0,&count)!=FALSE,L"Retrieve selected event");
+    Text message;
+    if(Handle meta{EvtOpenPublisherMetadata(server.p,row.name.c_str(),nullptr,0,0)};meta.p){
+        DWORD n=0;EvtFormatMessage(meta.p,event.p,0,0,nullptr,EvtFormatMessageEvent,0,nullptr,&n);
+        if(GetLastError()==ERROR_INSUFFICIENT_BUFFER&&n&&n<(1u<<20)){message.assign(n,L'\0');
+            if(EvtFormatMessage(meta.p,event.p,0,0,nullptr,EvtFormatMessageEvent,n,message.data(),&n))message.resize(wcslen(message.c_str()));else message.clear();}
+    }
+    if(message.empty()){
+        auto& c=row.cells;message=L"The description for Event ID "+(c.size()>3?c[3]:Text{})+L" from source "+row.name+L" cannot be found.";
+        Handle user{EvtCreateRenderContext(0,nullptr,EvtRenderContextUser)};DWORD bytes=0,n=0;
+        if(user.p&&!EvtRender(user.p,event.p,EvtRenderEventValues,0,nullptr,&bytes,&n)&&GetLastError()==ERROR_INSUFFICIENT_BUFFER&&bytes<(1u<<20)){
+            std::vector<BYTE> buf(bytes);if(EvtRender(user.p,event.p,EvtRenderEventValues,bytes,buf.data(),&bytes,&n)){
+                auto v=reinterpret_cast<EVT_VARIANT*>(buf.data());Text data;
+                for(DWORD i=0;i<n;++i){if(v[i].Type==EvtVarTypeString&&v[i].StringVal)data+=Text(L"\r\n")+v[i].StringVal;
+                    else if(v[i].Type==EvtVarTypeUInt32)data+=L"\r\n"+std::to_wstring(v[i].UInt32Val);else if(v[i].Type==EvtVarTypeUInt16)data+=L"\r\n"+std::to_wstring(v[i].UInt16Val);}
+                if(!data.empty())message+=L"\r\n\r\nThe following information was included with the event:\r\n"+data;}}
+    }
+    Text computer,user;
+    Handle sys{EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem)};DWORD bytes=0,n=0;
+    if(sys.p&&!EvtRender(sys.p,event.p,EvtRenderEventValues,0,nullptr,&bytes,&n)&&GetLastError()==ERROR_INSUFFICIENT_BUFFER&&bytes<(4u<<20)){
+        std::vector<BYTE> buf(bytes);if(EvtRender(sys.p,event.p,EvtRenderEventValues,bytes,buf.data(),&bytes,&n)&&n>EvtSystemUserID){auto v=reinterpret_cast<EVT_VARIANT*>(buf.data());
+            if(v[EvtSystemComputer].Type==EvtVarTypeString&&v[EvtSystemComputer].StringVal)computer=v[EvtSystemComputer].StringVal;
+            if(v[EvtSystemUserID].Type==EvtVarTypeSid&&v[EvtSystemUserID].SidVal){wchar_t name[256]{},domain[256]{};DWORD a=256,b=256;SID_NAME_USE use{};
+                if(LookupAccountSidW(t.machine.empty()?nullptr:t.machine.c_str(),v[EvtSystemUserID].SidVal,name,&a,domain,&b,&use))user=(*domain?Text(domain)+L"\\":Text{})+name;
+                else{LPWSTR s=nullptr;if(ConvertSidToStringSidW(v[EvtSystemUserID].SidVal,&s)){user=s;LocalFree(s);}}}}}
+    auto& c=row.cells;auto cell=[&](size_t i){return i<c.size()?c[i]:Text{};};
+    return message+L"\r\n\r\nLog Name:\t"+t.channel+L"\r\nSource:\t\t"+row.name+L"\r\nLogged:\t\t"+cell(1)+L"\r\nEvent ID:\t"+cell(3)+L"\r\nTask Category:\t"+cell(4)+
+        L"\r\nLevel:\t\t"+cell(0)+L"\r\nUser:\t\t"+(user.empty()?L"N/A":user)+L"\r\nComputer:\t"+computer;
+}
+}

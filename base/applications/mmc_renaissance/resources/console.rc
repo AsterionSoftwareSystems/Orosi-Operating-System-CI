@@ -1,6 +1,9 @@
 #include <windows.h>
 1 ICON "../upstream/base/applications/mmc_new/resources/mmc.ico"
-1 RT_MANIFEST "console.manifest"
+#ifndef OROSI_CONSOLE_MANIFEST
+#define OROSI_CONSOLE_MANIFEST "console.manifest" /* asInvoker: msinfo32.exe and the test programs */
+#endif
+1 RT_MANIFEST OROSI_CONSOLE_MANIFEST
 101 RCDATA "../upstream/base/applications/mscutils/compmgmt.msc"
 102 RCDATA "../upstream/base/applications/mscutils/devmgmt.msc"
 103 RCDATA "../upstream/base/applications/mscutils/diskmgmt.msc"
@@ -32,6 +35,9 @@ BEGIN
   MENUITEM SEPARATOR
   MENUITEM "S&tart selected service...",206
   MENUITEM "St&op selected service...",207
+  MENUITEM "&Pause selected service",240
+  MENUITEM "Res&ume selected service",241
+  MENUITEM "Restart selected ser&vice",242
   MENUITEM "Local &machine certificates",213
   MENUITEM "&Enable selected task...",217
   MENUITEM "&Disable selected task...",218
@@ -45,6 +51,7 @@ BEGIN
   MENUITEM "Create shared folder...",226
   MENUITEM "Enable selected device...",227
   MENUITEM "Disable selected device...",228
+  MENUITEM "Uninstall selected device...",243
   MENUITEM "Run selected task...",229
   MENUITEM "Stop selected task...",230
   MENUITEM "Edit registry policy...",231
@@ -147,6 +154,9 @@ BEGIN
  EDITTEXT 51,6,6,318,155,ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY|WS_VSCROLL|WS_TABSTOP
  DEFPUSHBUTTON "Close",IDOK,270,169,54,15
 END
+#include <commctrl.h>
+#include "msconfig.rc"
+#include "devprops.rc"
 #pragma code_page(65001)
 #include "../upstream/base/applications/msinfo32/resource.h"
 #include "../upstream/base/applications/msinfo32/lang/en-US.rc"

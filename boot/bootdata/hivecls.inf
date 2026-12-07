@@ -79,9 +79,12 @@ HKCR,"clpfile\shell\open\command","",0x00020000,"%SystemRoot%\system32\orosi_pla
 ; Event Log File
 HKCR,".evt","",0x00000000,"evtfile"
 HKCR,"evtfile","",0x00000000,"Event Log File"
-HKCR,"evtfile","FriendlyTypeName",0x00020000,"@%SystemRoot%\system32\orosi_platform\eventvwr_classic.exe,-121"
-HKCR,"evtfile\DefaultIcon","",0x00020000,"%SystemRoot%\system32\orosi_platform\eventvwr_classic.exe,1"
-HKCR,"evtfile\shell\open\command","",0x00020000,"%SystemRoot%\system32\orosi_platform\eventvwr_classic.exe /l:""%1"""
+HKCR,"evtfile\DefaultIcon","",0x00020000,"%SystemRoot%\system32\eventvwr.exe,0"
+HKCR,"evtfile\shell\open\command","",0x00020000,"%SystemRoot%\system32\eventvwr.exe /l:""%1"""
+HKCR,".evtx","",0x00000000,"evtxfile"
+HKCR,"evtxfile","",0x00000000,"Event Log"
+HKCR,"evtxfile\DefaultIcon","",0x00020000,"%SystemRoot%\system32\eventvwr.exe,0"
+HKCR,"evtxfile\shell\open\command","",0x00020000,"%SystemRoot%\system32\eventvwr.exe /l:""%1"""
 
 ; Rich Text Files
 HKCR,".rtf","",0x00000000,"rtffile"

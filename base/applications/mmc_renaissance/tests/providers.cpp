@@ -5,6 +5,7 @@
 #include <taskschd.h>
 #include <comdef.h>
 #include <wrl/client.h>
+#include <lm.h>
 using namespace orosi;
 int wmain(int argc,wchar_t** argv){
     HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -52,6 +53,24 @@ int wmain(int argc,wchar_t** argv){
             if(listed(L"Task folder",folder)||rawFolder(folder))return 38;
             std::wcout<<L"Task create/update/disable/delete and folder create/delete read back.\n";
             CoUninitialize();return 0;
+        }
+        if(argc==3&&Text(argv[1])==L"nonadmin-task"){
+            Text token=argv[2];
+            if(token.size()!=32||token.find_first_not_of(L"0123456789abcdef")!=Text::npos)return 60;
+            Text user=L"OrosiTU"+token.substr(0,10),password=L"Aa1!"+token.substr(0,16),path=L"\\OrosiTU"+token.substr(0,10);
+            USER_INFO_1 info{};info.usri1_name=user.data();info.usri1_password=password.data();info.usri1_priv=USER_PRIV_USER;info.usri1_flags=UF_SCRIPT|UF_DONT_EXPIRE_PASSWD;DWORD bad=0;
+            DWORD added=NetUserAdd(nullptr,1,reinterpret_cast<LPBYTE>(&info),&bad);if(added!=NERR_Success){std::wcerr<<L"NetUserAdd "<<added<<L"\n";return 61;}
+            struct Drop{Text name;~Drop(){NetUserDel(nullptr,name.c_str());}} drop{user};
+            LOCALGROUP_MEMBERS_INFO_3 member{user.data()};NetLocalGroupAddMembers(nullptr,L"Users",3,reinterpret_cast<LPBYTE>(&member),1);
+            HANDLE logon=nullptr;if(!LogonUserW(user.c_str(),L".",password.c_str(),LOGON32_LOGON_INTERACTIVE,LOGON32_PROVIDER_DEFAULT,&logon)){std::wcerr<<L"LogonUser "<<GetLastError()<<L"\n";return 62;}
+            if(!ImpersonateLoggedOnUser(logon)){CloseHandle(logon);return 63;}
+            const Text xml=LR"(<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers/><Principals><Principal id="Author"><UserId>S-1-5-18</UserId><LogonType>ServiceAccount</LogonType></Principal></Principals><Settings><Enabled>true</Enabled></Settings><Actions Context="Author"><Exec><Command>cmd.exe</Command></Exec></Actions></Task>)";
+            bool refused=false;DWORD code=0;
+            try{registerTask({},path,xml,false);}catch(const Failure& f){refused=true;code=f.code;}
+            RevertToSelf();CloseHandle(logon);
+            if(!refused){try{deleteTask({},path);}catch(const Failure&){}return 64;}
+            if(code!=ERROR_ACCESS_DENIED&&code!=DWORD(E_ACCESSDENIED)){std::wcerr<<L"refused with "<<std::hex<<code<<L"\n";return 65;}
+            std::wcout<<L"Standard user was refused a SYSTEM principal task (access denied), nothing registered.\n";CoUninitialize();return 0;
         }
         if(argc!=1&&!(argc==2&&Text(argv[1])==L"loopback"))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){

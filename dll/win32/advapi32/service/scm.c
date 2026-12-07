@@ -3328,10 +3328,18 @@ QueryServiceObjectSecurity(SC_HANDLE hService,
                            DWORD cbBufSize,
                            LPDWORD pcbBytesNeeded)
 {
+    BYTE Dummy;
     DWORD dwError = 0;
 
     TRACE("QueryServiceObjectSecurity(%p %lu %p)\n",
            hService, dwSecurityInformation, lpSecurityDescriptor);
+
+    /* The buffer is a ref pointer in the interface: a NULL size query must still reach the server. */
+    if (lpSecurityDescriptor == NULL)
+    {
+        lpSecurityDescriptor = &Dummy;
+        cbBufSize = 0;
+    }
 
     RpcTryExcept
     {

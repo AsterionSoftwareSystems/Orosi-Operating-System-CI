@@ -241,6 +241,83 @@ static void test_config(void)
     EvtClose(config);
 }
 
+static BOOL set_bool_(EVT_HANDLE config, EVT_CHANNEL_CONFIG_PROPERTY_ID id, BOOL value)
+{
+    EVT_VARIANT v = {0};
+
+    v.Type = EvtVarTypeBoolean;
+    v.BooleanVal = value;
+    return EvtSetChannelConfigProperty(config, id, 0, &v);
+}
+
+static BOOL get_value_(EVT_HANDLE config, EVT_CHANNEL_CONFIG_PROPERTY_ID id, ULONGLONG *out)
+{
+    BYTE buffer[256];
+    EVT_VARIANT *v = (EVT_VARIANT *)buffer;
+    DWORD used;
+
+    if (!EvtGetChannelConfigProperty(config, id, 0, sizeof(buffer), v, &used))
+        return FALSE;
+    *out = v->Type == EvtVarTypeBoolean ? v->BooleanVal : v->Type == EvtVarTypeUInt64 ? v->UInt64Val : v->UInt32Val;
+    return TRUE;
+}
+
+/* Log properties as the Event Viewer writes them: size, retention, auto-backup and enabled, read back after a reopen and in the registry */
+static void test_config_write(void)
+{
+    EVT_VARIANT size = {0};
+    WCHAR path[512];
+    EVT_HANDLE config;
+    ULONGLONG value;
+    DWORD data, bytes;
+    BOOL ret;
+
+    config = EvtOpenChannelConfig(NULL, CHANNEL, 0);
+    ok(config != NULL, "EvtOpenChannelConfig failed: %lu\n", GetLastError());
+    if (!config) return;
+    size.Type = EvtVarTypeUInt64;
+    size.UInt64Val = 0x200000;
+    ok(EvtSetChannelConfigProperty(config, EvtChannelLoggingConfigMaxSize, 0, &size), "set MaxSize: %lu\n", GetLastError());
+    ok(set_bool_(config, EvtChannelLoggingConfigRetention, TRUE), "set Retention: %lu\n", GetLastError());
+    ok(set_bool_(config, EvtChannelLoggingConfigAutoBackup, TRUE), "set AutoBackup: %lu\n", GetLastError());
+    ok(set_bool_(config, EvtChannelConfigEnabled, FALSE), "set Enabled: %lu\n", GetLastError());
+    SetLastError(0xdeadbeef);
+    ret = set_bool_(config, EvtChannelLoggingConfigMaxSize, TRUE);
+    ok(!ret && GetLastError() == ERROR_INVALID_PARAMETER, "a Boolean MaxSize: %d, error %lu\n", ret, GetLastError());
+    ok(EvtSaveChannelConfig(config, 0), "EvtSaveChannelConfig failed: %lu\n", GetLastError());
+    EvtClose(config);
+
+    config = EvtOpenChannelConfig(NULL, CHANNEL, 0);
+    ok(config != NULL, "reopen failed: %lu\n", GetLastError());
+    if (!config) return;
+    ok(get_value_(config, EvtChannelLoggingConfigMaxSize, &value) && value == 0x200000, "MaxSize %I64u\n", value);
+    ok(get_value_(config, EvtChannelLoggingConfigRetention, &value) && value == 1, "Retention %I64u\n", value);
+    ok(get_value_(config, EvtChannelLoggingConfigAutoBackup, &value) && value == 1, "AutoBackup %I64u\n", value);
+    ok(get_value_(config, EvtChannelConfigEnabled, &value) && value == 0, "Enabled %I64u\n", value);
+
+    /* the registry holds what the service reads */
+    swprintf(path, ARRAYSIZE(path), WINEVT L"\\Channels\\%s", CHANNEL);
+    bytes = sizeof(data);
+    ok(!RegGetValueW(HKEY_LOCAL_MACHINE, path, L"Enabled", RRF_RT_REG_DWORD, NULL, &data, &bytes) && data == 0, "registry Enabled %lu\n", data);
+    bytes = sizeof(data);
+    ok(!RegGetValueW(HKEY_LOCAL_MACHINE, path, L"AutoBackupLogFiles", RRF_RT_REG_DWORD, NULL, &data, &bytes) && data == 1, "registry AutoBackupLogFiles %lu\n", data);
+    bytes = sizeof(data);
+    ok(!RegGetValueW(HKEY_LOCAL_MACHINE, path, L"MaxSize", RRF_RT_REG_DWORD, NULL, &data, &bytes) && data == 0x200000, "registry MaxSize %#lx\n", data);
+
+    /* a classic log: size and retention can change, it cannot be switched off */
+    EvtClose(config);
+    config = EvtOpenChannelConfig(NULL, L"Application", 0);
+    ok(config != NULL, "open Application failed: %lu\n", GetLastError());
+    if (config)
+    {
+        SetLastError(0xdeadbeef);
+        ret = set_bool_(config, EvtChannelConfigEnabled, FALSE);
+        ok(!ret && GetLastError() == ERROR_NOT_SUPPORTED, "disable a classic log: %d, error %lu\n", ret, GetLastError());
+        ok(set_bool_(config, EvtChannelConfigEnabled, TRUE), "enable a classic log: %lu\n", GetLastError());
+        EvtClose(config);
+    }
+}
+
 static void test_hostile(void)
 {
     EVT_HANDLE query;
@@ -343,6 +420,7 @@ START_TEST(Channel)
 
     test_enum();
     test_config();
+    test_config_write();
     test_hostile();
 
     for (i = 0; i < 3; i++)

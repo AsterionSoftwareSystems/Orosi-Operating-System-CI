@@ -1597,11 +1597,11 @@ static HRESULT WINAPI TriggerCollection_Create(ITriggerCollection *iface, TASK_T
     case TASK_TRIGGER_TIME:
     case TASK_TRIGGER_WEEKLY:
     case TASK_TRIGGER_MONTHLY:
+    case TASK_TRIGGER_MONTHLYDOW:
     case TASK_TRIGGER_IDLE:
     case TASK_TRIGGER_BOOT:
         hr = GenericTrigger_create(type, &created);
         break;
-    case TASK_TRIGGER_MONTHLYDOW:
     case TASK_TRIGGER_SESSION_STATE_CHANGE:
         FIXME("Unimplemented type %d\n", type);
         return E_NOTIMPL;
@@ -5111,6 +5111,7 @@ static HRESULT write_trigger(IStream *stream, ITrigger *trigger)
     ITimeTrigger *time = NULL;
     IWeeklyTrigger *weekly = NULL;
     IMonthlyTrigger *monthly = NULL;
+    IMonthlyDOWTrigger *mdow = NULL;
     IBootTrigger *boot = NULL;
     IEventTrigger *event = NULL;
     TASK_TRIGGER_TYPE2 type;
@@ -5148,6 +5149,10 @@ static HRESULT write_trigger(IStream *stream, ITrigger *trigger)
     case TASK_TRIGGER_MONTHLY:
         element = L"CalendarTrigger";
         if (FAILED(ITrigger_QueryInterface(trigger, &IID_IMonthlyTrigger, (void **)&monthly))) monthly = NULL;
+        break;
+    case TASK_TRIGGER_MONTHLYDOW:
+        element = L"CalendarTrigger";
+        if (FAILED(ITrigger_QueryInterface(trigger, &IID_IMonthlyDOWTrigger, (void **)&mdow))) mdow = NULL;
         break;
     case TASK_TRIGGER_BOOT:
         element = L"BootTrigger";
@@ -5309,6 +5314,57 @@ static HRESULT write_trigger(IStream *stream, ITrigger *trigger)
         pop_indent();
         if (SUCCEEDED(hr)) hr = write_element_end(stream, L"ScheduleByMonth");
         IMonthlyTrigger_Release(monthly);
+    }
+
+    if (mdow)
+    {
+        static const WCHAR *dnames[] = { L"Sunday", L"Monday", L"Tuesday", L"Wednesday",
+                                         L"Thursday", L"Friday", L"Saturday" };
+        static const WCHAR *mnames[] = { L"January", L"February", L"March", L"April", L"May", L"June",
+                                         L"July", L"August", L"September", L"October", L"November",
+                                         L"December" };
+        short dmask = 0, wmask = 0, mmask = 0;
+        VARIANT_BOOL lastweek = VARIANT_FALSE;
+        int i;
+
+        WRITE_OPTIONAL_TEXT(L"RandomDelay", IMonthlyDOWTrigger_get_RandomDelay(mdow, &str));
+        IMonthlyDOWTrigger_get_DaysOfWeek(mdow, &dmask);
+        IMonthlyDOWTrigger_get_WeeksOfMonth(mdow, &wmask);
+        IMonthlyDOWTrigger_get_MonthsOfYear(mdow, &mmask);
+        IMonthlyDOWTrigger_get_RunOnLastWeekOfMonth(mdow, &lastweek);
+        if (SUCCEEDED(hr)) hr = write_element(stream, L"ScheduleByMonthDayOfWeek");
+        push_indent();
+        if (SUCCEEDED(hr) && (wmask || lastweek))
+        {
+            hr = write_element(stream, L"Weeks");
+            push_indent();
+            for (i = 0; i < 4 && SUCCEEDED(hr); i++)
+                if (wmask & (1 << i)) hr = write_int_value(stream, L"Week", i + 1);
+            if (SUCCEEDED(hr) && lastweek) hr = write_text_value(stream, L"Week", L"Last");
+            pop_indent();
+            if (SUCCEEDED(hr)) hr = write_element_end(stream, L"Weeks");
+        }
+        if (SUCCEEDED(hr) && dmask)
+        {
+            hr = write_element(stream, L"DaysOfWeek");
+            push_indent();
+            for (i = 0; i < 7 && SUCCEEDED(hr); i++)
+                if (dmask & (1 << i)) hr = write_empty_element(stream, dnames[i]);
+            pop_indent();
+            if (SUCCEEDED(hr)) hr = write_element_end(stream, L"DaysOfWeek");
+        }
+        if (SUCCEEDED(hr) && mmask)
+        {
+            hr = write_element(stream, L"Months");
+            push_indent();
+            for (i = 0; i < 12 && SUCCEEDED(hr); i++)
+                if (mmask & (1 << i)) hr = write_empty_element(stream, mnames[i]);
+            pop_indent();
+            if (SUCCEEDED(hr)) hr = write_element_end(stream, L"Months");
+        }
+        pop_indent();
+        if (SUCCEEDED(hr)) hr = write_element_end(stream, L"ScheduleByMonthDayOfWeek");
+        IMonthlyDOWTrigger_Release(mdow);
     }
 
     pop_indent();
@@ -5705,6 +5761,7 @@ static HRESULT promote_calendar_trigger(ITriggerCollection *triggers, ITrigger *
     ITrigger *created;
     IWeeklyTrigger *weekly;
     IMonthlyTrigger *monthly;
+    IMonthlyDOWTrigger *mdow;
     VARIANT index;
     BSTR str;
     LONG count;
@@ -5747,6 +5804,12 @@ static HRESULT promote_calendar_trigger(ITriggerCollection *triggers, ITrigger *
             IMonthlyTrigger_put_RandomDelay(monthly, str);
             IMonthlyTrigger_Release(monthly);
         }
+        if (type == TASK_TRIGGER_MONTHLYDOW &&
+            SUCCEEDED(ITrigger_QueryInterface(created, &IID_IMonthlyDOWTrigger, (void **)&mdow)))
+        {
+            IMonthlyDOWTrigger_put_RandomDelay(mdow, str);
+            IMonthlyDOWTrigger_Release(mdow);
+        }
     }
     SysFreeString(str);
 
@@ -5788,6 +5851,7 @@ static HRESULT read_trigger(IXmlReader *reader, ITriggerCollection *triggers,
     ITimeTrigger *time = NULL;
     IWeeklyTrigger *weekly = NULL;
     IMonthlyTrigger *monthly = NULL;
+    IMonthlyDOWTrigger *mdow = NULL;
     IBootTrigger *boot = NULL;
     IEventTrigger *event = NULL;
     int day;
@@ -5928,6 +5992,55 @@ static HRESULT read_trigger(IXmlReader *reader, ITriggerCollection *triggers,
                     if (FAILED(ITrigger_QueryInterface(trigger, &IID_IMonthlyTrigger, (void **)&monthly))) monthly = NULL;
                 }
             }
+            else if (!lstrcmpW(name, L"ScheduleByMonthDayOfWeek") && daily)
+            {
+                hr = promote_calendar_trigger(triggers, &trigger, daily, TASK_TRIGGER_MONTHLYDOW);
+                if (hr == S_OK)
+                {
+                    IDailyTrigger_Release(daily);
+                    daily = NULL;
+                    if (FAILED(ITrigger_QueryInterface(trigger, &IID_IMonthlyDOWTrigger, (void **)&mdow))) mdow = NULL;
+                }
+            }
+            else if (mdow && (!lstrcmpW(name, L"Weeks") || !lstrcmpW(name, L"DaysOfWeek") || !lstrcmpW(name, L"Months")))
+                hr = S_OK;
+            else if (mdow && !lstrcmpW(name, L"Week"))
+            {
+                if ((hr = read_text_value(reader, &value)) == S_OK)
+                {
+                    if (!lstrcmpW(value, L"Last"))
+                        hr = IMonthlyDOWTrigger_put_RunOnLastWeekOfMonth(mdow, VARIANT_TRUE);
+                    else
+                    {
+                        short mask = 0;
+
+                        day = wcstol(value, NULL, 10);
+                        if (day < 1 || day > 4)
+                            hr = SCHED_E_INVALIDVALUE;
+                        else
+                        {
+                            IMonthlyDOWTrigger_get_WeeksOfMonth(mdow, &mask);
+                            hr = IMonthlyDOWTrigger_put_WeeksOfMonth(mdow, mask | (1 << (day - 1)));
+                        }
+                    }
+                }
+            }
+            else if (mdow && (day = name_index(name, week_day_names, 7)) >= 0)
+            {
+                short mask = 0;
+
+                IMonthlyDOWTrigger_get_DaysOfWeek(mdow, &mask);
+                hr = IMonthlyDOWTrigger_put_DaysOfWeek(mdow, mask | (1 << day));
+                if (hr == S_OK && !IXmlReader_IsEmptyElement(reader)) hr = skip_element(reader);
+            }
+            else if (mdow && (day = name_index(name, month_names, 12)) >= 0)
+            {
+                short mask = 0;
+
+                IMonthlyDOWTrigger_get_MonthsOfYear(mdow, &mask);
+                hr = IMonthlyDOWTrigger_put_MonthsOfYear(mdow, mask | (1 << day));
+                if (hr == S_OK && !IXmlReader_IsEmptyElement(reader)) hr = skip_element(reader);
+            }
             else if (weekly && !lstrcmpW(name, L"WeeksInterval"))
             {
                 if ((hr = read_int_value(reader, &int_val)) == S_OK)
@@ -5997,6 +6110,7 @@ static HRESULT read_trigger(IXmlReader *reader, ITriggerCollection *triggers,
     if (time) ITimeTrigger_Release(time);
     if (weekly) IWeeklyTrigger_Release(weekly);
     if (monthly) IMonthlyTrigger_Release(monthly);
+    if (mdow) IMonthlyDOWTrigger_Release(mdow);
     if (boot) IBootTrigger_Release(boot);
     if (event) IEventTrigger_Release(event);
     ITrigger_Release(trigger);

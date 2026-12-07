@@ -673,6 +673,7 @@ HRESULT __cdecl SchRpcSetSecurity(const WCHAR *path, const WCHAR *sddl, DWORD fl
     err = SetNamedSecurityInfoW(full_name, SE_FILE_OBJECT, info, owner, group, dacl, sacl);
     engine_unlock();
     hr = HRESULT_FROM_WIN32(err);
+    if (err) ERR("SetSecurity %s: SetNamedSecurityInfo(%#lx) failed %lu\n", debugstr_w(path), info, err);
 
     free(full_name);
     LocalFree(sd);
@@ -696,17 +697,28 @@ HRESULT __cdecl SchRpcGetSecurity(const WCHAR *path, DWORD flags, WCHAR **sddl)
     if (!engine_valid_path(path)) return E_INVALIDARG;
 
     hr = engine_check_task_access(path);
-    if (FAILED(hr)) return hr;
+    if (FAILED(hr))
+    {
+        ERR("GetSecurity %s: access check failed %#lx\n", debugstr_w(path), hr);
+        return hr;
+    }
 
     full_name = get_full_name(path, NULL);
     if (!full_name) return E_OUTOFMEMORY;
 
     err = GetNamedSecurityInfoW(full_name, SE_FILE_OBJECT, info, NULL, NULL, NULL, NULL, &sd);
     free(full_name);
-    if (err) return HRESULT_FROM_WIN32(err);
+    if (err)
+    {
+        ERR("GetSecurity %s: GetNamedSecurityInfo(%#lx) failed %lu\n", debugstr_w(path), info, err);
+        return HRESULT_FROM_WIN32(err);
+    }
 
     if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, info, &text, NULL))
+    {
         hr = HRESULT_FROM_WIN32(GetLastError());
+        ERR("GetSecurity %s: ConvertSecurityDescriptorToString failed %#lx\n", debugstr_w(path), hr);
+    }
     else
     {
         /* the RPC stub frees out strings with free(), like the task XML */

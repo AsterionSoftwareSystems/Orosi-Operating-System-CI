@@ -1510,7 +1510,9 @@ BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, D
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    switch (flags & EvtSeekOriginMask)
+    if (flags & ~(EvtSeekOriginMask | EvtSeekStrict))
+        err = ERROR_INVALID_PARAMETER;
+    else switch (flags & EvtSeekOriginMask)
     {
     case EvtSeekRelativeToFirst:    if (position < 0) err = ERROR_INVALID_PARAMETER; break;
     case EvtSeekRelativeToLast:     if (position > 0) err = ERROR_INVALID_PARAMETER; break;

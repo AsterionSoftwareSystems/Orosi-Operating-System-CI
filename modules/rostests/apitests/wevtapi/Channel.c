@@ -316,6 +316,26 @@ static void test_config_write(void)
         ok(set_bool_(config, EvtChannelConfigEnabled, TRUE), "enable a classic log: %lu\n", GetLastError());
         EvtClose(config);
     }
+
+    /* Put the test channel back as the other checks expect it: the service hosts a channel only while it is enabled */
+    config = EvtOpenChannelConfig(NULL, CHANNEL, 0);
+    ok(config != NULL, "reopen to restore failed: %lu\n", GetLastError());
+    if (config)
+    {
+        size.UInt64Val = 1052672;
+        ok(EvtSetChannelConfigProperty(config, EvtChannelLoggingConfigMaxSize, 0, &size), "restore MaxSize: %lu\n", GetLastError());
+        ok(set_bool_(config, EvtChannelLoggingConfigRetention, FALSE), "restore Retention: %lu\n", GetLastError());
+        ok(set_bool_(config, EvtChannelLoggingConfigAutoBackup, FALSE), "restore AutoBackup: %lu\n", GetLastError());
+        ok(set_bool_(config, EvtChannelConfigEnabled, TRUE), "restore Enabled: %lu\n", GetLastError());
+        ok(EvtSaveChannelConfig(config, 0), "save the restore: %lu\n", GetLastError());
+        EvtClose(config);
+        for (data = GetTickCount(); GetTickCount() - data < 20000; Sleep(250))
+        {
+            EVT_HANDLE q = EvtQuery(NULL, CHANNEL, L"*", EvtQueryChannelPath);
+            if (q) { EvtClose(q); break; }
+        }
+        ok(GetTickCount() - data < 20000, "the service hosts the channel again\n");
+    }
 }
 
 static void test_hostile(void)

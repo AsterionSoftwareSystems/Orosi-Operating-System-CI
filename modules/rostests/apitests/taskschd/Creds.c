@@ -118,6 +118,18 @@ START_TEST(Creds)
     bxml = SysAllocString(xml);
     ITaskFolder_DeleteTask(root, bname, 0);
     DeleteFileW(out_file);
+    {
+        /* the account cannot create files in C:\, so hand it a writable one */
+        SECURITY_DESCRIPTOR sd;
+        SECURITY_ATTRIBUTES sa = { sizeof(sa), &sd, FALSE };
+        HANDLE pre;
+
+        InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION);
+        SetSecurityDescriptorDacl(&sd, TRUE, NULL, FALSE);
+        pre = CreateFileW(out_file, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS, 0, NULL);
+        ok(pre != INVALID_HANDLE_VALUE, "cannot create the output file: %lu\n", GetLastError());
+        if (pre != INVALID_HANDLE_VALUE) CloseHandle(pre);
+    }
 
     VariantInit(&v_user);
     V_VT(&v_user) = VT_BSTR;

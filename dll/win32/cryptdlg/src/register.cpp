@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Registration table adapted from Orosi cryptdlg, Copyright 2008 Maarten
-// Lankhorst.
+// Registration table adapted from the Wine cryptdlg (dlls/cryptdlg), Copyright 2008
+// Maarten Lankhorst.
 #include "common.hpp"
 using namespace cd;
 namespace {

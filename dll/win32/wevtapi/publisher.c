@@ -889,7 +889,7 @@ static WCHAR *manifest_keywords(const struct evt_publisher *pub, ULONGLONG keywo
         *status = ERROR_EVT_MESSAGE_ID_NOT_FOUND;
         return NULL;
     }
-    mb_append_n(&mb, L"", 1);
+    /* copy_out adds the terminator that ends the multi-string */
     *len = mb.len;
     return mb_finish(&mb);
 }

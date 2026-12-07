@@ -46,7 +46,8 @@ extern "C" DWORD LnApplyTilInbox(void)
     WCHAR windir[MAX_PATH];UINT n=GetSystemWindowsDirectoryW(windir,MAX_PATH);if(!n||n>=MAX_PATH)return ERROR_PATH_NOT_FOUND;
     std::wstring inf=std::wstring(windir)+L"\\inf\\til-inbox.inf";
     if(GetFileAttributesW(inf.c_str())==INVALID_FILE_ATTRIBUTES)return ERROR_SUCCESS; // no in-box rows on this image
-    LN_TARGET target;DWORD error=LnTargetOpen(&target,LnTargetOnline,nullptr,FALSE);if(error)return error;
+    // a fresh install has no servicing tree yet: the SYSTEM writer creates it (secure)
+    LN_TARGET target;DWORD error=LnTargetOpen(&target,LnTargetOnline,nullptr,TRUE);if(error)return error;
     std::vector<WCHAR> section(32768);DWORD got=GetPrivateProfileSectionW(L"TrustedImages",section.data(),static_cast<DWORD>(section.size()),inf.c_str());
     if(got>=section.size()-2){journal(target,L"til-inbox.inf",L"","list-too-large",ERROR_MORE_DATA);return ERROR_MORE_DATA;}
     for(const WCHAR* p=section.data();*p;p+=wcslen(p)+1){

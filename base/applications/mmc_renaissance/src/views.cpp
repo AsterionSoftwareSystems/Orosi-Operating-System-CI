@@ -43,10 +43,12 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         return nav;
     }
     if(entry.id==Module::Events){
-        int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,L"System");
+        int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"System"));
         int logs=add(Module::Events,L"Windows Logs",root,L"System");
         for(auto c:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"})add(Module::Events,wcscmp(c,L"ForwardedEvents")?c:L"Forwarded Events",logs,c);
         int apps=add(Module::Events,L"Applications and Services Logs",root,L"System");
+        if(t.logFile){int saved=add(Module::Events,L"Saved Logs",root,L"System");auto name=t.channel.substr(t.channel.find_last_of(L"\\/")+1);
+            add(Module::Events,name,saved,t.channel);nav.back().file=true;}
         try{size_t n=0;for(auto& c:eventChannels(t)){
                 if(c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents")continue;
                 if(++n>256)break;add(Module::Events,c,apps,c);}}
@@ -63,7 +65,7 @@ Text eventGeneral(const Target& t,const Row& row){
     ULONGLONG id=0;memcpy(&id,row.identity.data(),sizeof(id));auto query=L"*[System[EventRecordID="+std::to_wstring(id)+L"]]";
     Handle server{nullptr};
     if(!t.machine.empty()){EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;server.p=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(server.p!=nullptr,L"Connect to event service");}
-    Handle q{EvtQuery(server.p,t.channel.c_str(),query.c_str(),EvtQueryChannelPath)};wincheck(q.p!=nullptr,L"Query selected event");
+    Handle q{EvtQuery(server.p,t.channel.c_str(),query.c_str(),t.logFile?EvtQueryFilePath:EvtQueryChannelPath)};wincheck(q.p!=nullptr,L"Query selected event");
     Handle event{};DWORD count=0;wincheck(EvtNext(q.p,1,&event.p,3000,0,&count)!=FALSE,L"Retrieve selected event");
     Text message;
     if(Handle meta{EvtOpenPublisherMetadata(server.p,row.name.c_str(),nullptr,0,0)};meta.p){

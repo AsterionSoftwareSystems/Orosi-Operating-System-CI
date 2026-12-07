@@ -18,7 +18,7 @@ void appendBootRows(Rows&);
 Text bootSetting(const Row&,const Text*);
 void appendRegistrations(Rows&);
 void appendVolumes(Rows&,const std::function<bool()>&);
-struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";};
+struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";bool logFile=false;}; // logFile: channel is a saved .evtx/.evt path
 struct Failure {Text where; DWORD code; bool hresult;};
 Text describe(const Failure&);
 void checked(HRESULT hr,const wchar_t* where);
@@ -49,7 +49,7 @@ Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
 // views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.
 std::vector<const wchar_t*> columnsFor(Module);
-struct NavNode {const Snapin* snapin;Text title,channel;int parent;};
+struct NavNode {const Snapin* snapin;Text title,channel;int parent;bool file=false;};
 std::vector<NavNode> navigation(const Snapin& entry,const Target&);
 Text eventGeneral(const Target&,const Row&);
 Text localTime(const FILETIME& utc);

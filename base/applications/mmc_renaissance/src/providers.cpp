@@ -149,7 +149,7 @@ Rows events(const Target& t,const Cancel& stop){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
         session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
     Owner<EVT_HANDLE,EvtClose> connection(session);
-    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",EvtQueryChannelPath|EvtQueryReverseDirection));
+    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
     wincheck(q.p!=nullptr,L"Query System event log");
     Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
     wincheck(context.p!=nullptr,L"Create event render context");Rows out;

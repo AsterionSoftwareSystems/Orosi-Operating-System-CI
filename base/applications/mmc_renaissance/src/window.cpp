@@ -109,7 +109,8 @@ private:
         TreeView_DeleteAllItems(tree);nav=navigation(entry,target);std::vector<HTREEITEM> items(nav.size());HTREEITEM selected=nullptr;
         for(size_t i=0;i<nav.size();++i){TVINSERTSTRUCTW node{};node.hParent=nav[i].parent<0?TVI_ROOT:items[nav[i].parent];node.hInsertAfter=TVI_LAST;
             node.item.mask=TVIF_TEXT|TVIF_PARAM;node.item.pszText=const_cast<wchar_t*>(nav[i].title.c_str());node.item.lParam=LPARAM(i+1);items[i]=TreeView_InsertItem(tree,&node);
-            if(!selected&&nav[i].snapin==active&&(nav[i].channel.empty()||(nav[i].parent>=0&&nav[i].channel==target.channel&&nav[nav[i].parent].parent>=0)))selected=items[i];}
+            if(nav[i].snapin==active&&nav[i].file==target.logFile&&(nav[i].channel.empty()||(nav[i].parent>=0&&nav[i].channel==target.channel&&nav[nav[i].parent].parent>=0)))
+                if(!selected||nav[i].file)selected=items[i];}
         for(size_t i=0;i<nav.size();++i)if(nav[i].parent<0||nav[nav[i].parent].parent<0)TreeView_Expand(tree,items[i],TVE_EXPAND);
         if(!selected)for(size_t i=0;i<nav.size()&&!selected;++i)if(nav[i].snapin==active)selected=items[i];
         TreeView_SelectItem(tree,selected?selected:items.empty()?nullptr:items[0]);
@@ -250,7 +251,7 @@ private:
             EnableMenuItem(menu,MachineCerts,MF_BYCOMMAND|(active->id==Module::Certificates?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,MachineCerts,MF_BYCOMMAND|(target.machineCertificates?MF_CHECKED:MF_UNCHECKED));return 0;}
         case WM_COMMAND:if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE)filter();else command(LOWORD(w));return 0;
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];
-                KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;if(!node.channel.empty())target.channel=node.channel;
+                KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
                 if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed)setColumns();cpu.reset();layout();refresh();}
             if(n->idFrom==List&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&(c->uNewState&LVIS_SELECTED)&&!(c->uOldState&LVIS_SELECTED))showPreview();}
             if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;

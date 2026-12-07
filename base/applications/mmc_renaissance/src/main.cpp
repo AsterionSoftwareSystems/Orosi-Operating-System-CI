@@ -27,6 +27,8 @@ int execute(const std::vector<Text>& args){
         }else if(!_wcsnicmp(arg.c_str(),L"/computer:",10)){target.machine=arg.substr(10);if(target.machine.empty()||!validMachine(target.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};}
         else if(!_wcsicmp(arg.c_str(),L"/computer")&&i+1<args.size()){target.machine=args[++i];if(target.machine.empty()||!validMachine(target.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};}
         else if(!_wcsicmp(arg.c_str(),L"/report")&&i+1<args.size())report=args[++i];
+        else if(!_wcsnicmp(arg.c_str(),L"/l:",3)&&arg.size()>3){ // Windows eventvwr: open a saved log
+            target.channel=std::filesystem::absolute(arg.substr(3)).wstring();target.logFile=true;active=lookup(L"eventvwr");}
         else if(!_wcsicmp(arg.c_str(),L"/a")||!_wcsicmp(arg.c_str(),L"/s"))continue; // /s: Windows shortcuts pass it; no splash here
         else if(!_wcsicmp(arg.c_str(),sizeof(void*)==8?L"/64":L"/32"))continue;
         else throw Failure{L"Unsupported console argument "+arg,ERROR_INVALID_PARAMETER,false};

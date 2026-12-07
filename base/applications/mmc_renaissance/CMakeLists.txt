@@ -51,7 +51,7 @@ function(add_mmc_renaissance_program _target _console)
     target_link_libraries(${_target} mmc_renaissance_core cppstl cpprt uuid)
     add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
                    advapi32 setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
-                   oleacc msvcrt kernel32 ntdll)
+                   oleacc version msvcrt kernel32 ntdll)
 endfunction()
 
 add_mmc_renaissance_program(mmc_renaissance win32gui src/main.cpp src/window.cpp resources/console.rc)

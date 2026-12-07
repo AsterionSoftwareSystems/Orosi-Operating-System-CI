@@ -65,4 +65,5 @@ struct WorkspaceView {Text filter;int appearance=0;bool live=false;Text selected
 bool loadWorkspace(const Text&,const Snapin*&,Target&,WorkspaceView&);
 void saveWorkspace(const Text&,const Snapin&,const Target&,const WorkspaceView&);
 int show(const Snapin&,Target,WorkspaceView={});
+int showConfiguration(); // msconfig_dialog.cpp: msconfig.exe, the Windows tabbed dialog
 }

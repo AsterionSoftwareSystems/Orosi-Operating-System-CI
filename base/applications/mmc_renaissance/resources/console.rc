@@ -147,6 +147,8 @@ BEGIN
  EDITTEXT 51,6,6,318,155,ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY|WS_VSCROLL|WS_TABSTOP
  DEFPUSHBUTTON "Close",IDOK,270,169,54,15
 END
+#include <commctrl.h>
+#include "msconfig.rc"
 #pragma code_page(65001)
 #include "../upstream/base/applications/msinfo32/resource.h"
 #include "../upstream/base/applications/msinfo32/lang/en-US.rc"

@@ -2,6 +2,7 @@
 list(APPEND SOURCE
     TaskEngine.c
     ExecXmlEmpty.c
+    Creds.c
     Dispatch.c
     Persist.c
     testlist.c)

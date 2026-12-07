@@ -196,7 +196,7 @@ HRESULT __cdecl SchRpcRegisterTask(const WCHAR *path, const WCHAR *xml, DWORD fl
 {
     WCHAR *full_name, *relative_path, *registrant;
     DWORD disposition;
-    BOOL existed;
+    BOOL existed, stored;
     HRESULT hr;
 
     TRACE("%s,%s,%#lx,%s,%lu,%lu,%p,%p,%p\n", debugstr_w(path), debugstr_w(xml), flags,
@@ -273,7 +273,19 @@ HRESULT __cdecl SchRpcRegisterTask(const WCHAR *path, const WCHAR *xml, DWORD fl
 
     engine_lock();
     existed = GetFileAttributesW(full_name) != INVALID_FILE_ATTRIBUTES;
-    hr = write_xml_utf8(full_name, disposition, xml);
+    stored = FALSE;
+    /* the account must log on before anything is written, a password task needs it at every run */
+    hr = S_OK;
+    if (n_creds && creds && creds[0].password)
+    {
+        hr = engine_store_credentials(relative_path, xml, creds[0].user, creds[0].password);
+        stored = SUCCEEDED(hr);
+    }
+    else
+        hr = engine_check_no_password(xml);
+    if (hr == S_OK)
+        hr = write_xml_utf8(full_name, disposition, xml);
+    if (hr != S_OK && stored && !existed) engine_delete_credentials(relative_path);
     if (hr == S_OK)
     {
         /*
@@ -286,6 +298,7 @@ HRESULT __cdecl SchRpcRegisterTask(const WCHAR *path, const WCHAR *xml, DWORD fl
         {
             DeleteFileW(full_name);
             if (existed) engine_task_deleted(relative_path);
+            else if (stored) engine_delete_credentials(relative_path);
         }
     }
     engine_unlock();
@@ -646,6 +659,15 @@ HRESULT __cdecl SchRpcSetSecurity(const WCHAR *path, const WCHAR *sddl, DWORD fl
 
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, NULL))
         return HRESULT_FROM_WIN32(GetLastError());
+
+    /* only an administrator may change the owner or the audit rules of a task */
+    if (!engine_caller_is_admin())
+        info &= ~(OWNER_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION);
+    if (!info)
+    {
+        LocalFree(sd);
+        return E_ACCESSDENIED;
+    }
 
     /* only the parts the SDDL actually carries are applied: a NULL owner or group must not reach the file */
     if ((info & OWNER_SECURITY_INFORMATION) && (!GetSecurityDescriptorOwner(sd, &owner, &defaulted) || !owner))
@@ -1113,7 +1135,7 @@ HRESULT __cdecl SchRpcRename(const WCHAR *path, const WCHAR *name, DWORD flags)
         engine_unlock();
         if (hr == S_OK)
         {
-            engine_task_deleted(path);
+            hr = engine_task_renamed(path, new_path);
             engine_notify_changed();
         }
     }

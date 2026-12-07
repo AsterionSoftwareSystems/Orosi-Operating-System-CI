@@ -43,6 +43,11 @@ void engine_unlock(void);
 HRESULT engine_task_registered(const WCHAR *path, const WCHAR *registrant);
 HRESULT engine_check_task_access(const WCHAR *path);
 void engine_task_deleted(const WCHAR *path);
+HRESULT engine_task_renamed(const WCHAR *old_path, const WCHAR *new_path);
+HRESULT engine_check_no_password(const WCHAR *xml);
+BOOL engine_caller_is_admin(void);
+HRESULT engine_store_credentials(const WCHAR *path, const WCHAR *xml, const WCHAR *user, const WCHAR *password);
+void engine_delete_credentials(const WCHAR *path);
 HRESULT engine_run(const WCHAR *path, DWORD n_args, const WCHAR **args, DWORD flags, DWORD session_id,
                    const WCHAR *user, GUID *guid);
 HRESULT engine_stop_task(const WCHAR *path);

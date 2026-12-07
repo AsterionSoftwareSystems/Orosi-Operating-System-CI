@@ -8153,12 +8153,24 @@ static void *take_cpu_sample( void )
 static void *take_memory_sample( void )
 {
     struct perf_memory_sample *sample;
+    NTSTATUS status;
     ULONG len = 0;
+    BYTE *buf;
 
     if (!(sample = calloc( 1, sizeof(*sample) ))) return NULL;
-    if (NtQuerySystemInformation( PERF_SYSTEM_PERFORMANCE_INFORMATION, &sample->sys, sizeof(sample->sys), &len ) &&
-        (len < sizeof(sample->sys.info) || len > sizeof(sample->sys) ||
-         NtQuerySystemInformation( PERF_SYSTEM_PERFORMANCE_INFORMATION, &sample->sys, len, NULL )))
+    status = NtQuerySystemInformation( PERF_SYSTEM_PERFORMANCE_INFORMATION, &sample->sys, sizeof(sample->sys), &len );
+    /* kernels with another structure size ask for exactly theirs; only the leading fields are used */
+    if (status && len >= sizeof(sample->sys.info) && len <= 65536)
+    {
+        status = STATUS_NO_MEMORY;
+        if ((buf = malloc( len )))
+        {
+            status = NtQuerySystemInformation( PERF_SYSTEM_PERFORMANCE_INFORMATION, buf, len, NULL );
+            if (!status) memcpy( &sample->sys, buf, min( len, sizeof(sample->sys) ) );
+            free( buf );
+        }
+    }
+    if (status)
     {
         free( sample );
         return NULL;
@@ -8216,17 +8228,29 @@ static LONGLONG perf_now( void )
 static BOOL get_perf_samples( struct perf_cache *cache, void *(*take)(void), SIZE_T size,
                               void **prev, void **cur, LONGLONG *elapsed )
 {
-    void *copy;
-    LONGLONG now;
+    void *copy, *base = NULL;
+    LONGLONG now, base_time = 0;
+    BOOL cold;
 
     EnterCriticalSection( &perf_cs );
     now = perf_now();
-    if (!cache->sample || now - cache->time < 1000000 || now - cache->time > 100000000)
+    cold = !cache->sample || now - cache->time < 1000000 || now - cache->time > 100000000;
+    LeaveCriticalSection( &perf_cs );
+
+    /* the baseline wait stays outside the lock so that other classes and pollers are not held up */
+    if (cold)
+    {
+        base = take();
+        base_time = perf_now();
+        Sleep( 250 );
+    }
+
+    EnterCriticalSection( &perf_cs );
+    if (cold)
     {
         free( cache->sample );
-        cache->sample = take();
-        cache->time = perf_now();
-        Sleep( 250 );
+        cache->sample = base;
+        cache->time = base_time;
     }
     *prev = cache->sample;
     *elapsed = 0;

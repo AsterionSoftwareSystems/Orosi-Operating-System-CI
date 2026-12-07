@@ -38,6 +38,23 @@ SkipProgramName(LPCWSTR p)
 /* An environment block equal to ours with RunAsInvoker added to __COMPAT_LAYER (other layers kept):
  * this asInvoker launcher starts the highestAvailable mmc.exe without a prompt, as Windows runs its
  * own asInvoker executable. Caller frees with HeapFree; NULL means "inherit". */
+static BOOL
+HasRunAsInvokerToken(LPCWSTR Layers)
+{
+    /* Space-separated, case-insensitive tokens, as kernel32 reads __COMPAT_LAYER. */
+    while (*Layers)
+    {
+        LPCWSTR End;
+        while (*Layers == L' ')
+            ++Layers;
+        for (End = Layers; *End && *End != L' '; ++End) { }
+        if (End - Layers == 12 && !_wcsnicmp(Layers, L"RunAsInvoker", 12))
+            return TRUE;
+        Layers = End;
+    }
+    return FALSE;
+}
+
 static LPWSTR
 RunAsInvokerEnvironment(void)
 {
@@ -68,7 +85,7 @@ RunAsInvokerEnvironment(void)
         if (!Found && n >= NameLength && !_wcsnicmp(p, Name, NameLength))
         {
             Found = TRUE;
-            if (!wcsstr(p + NameLength, L"RunAsInvoker"))
+            if (!HasRunAsInvokerToken(p + NameLength))
             {
                 if (n > NameLength)
                     *Out++ = L' ';

@@ -5954,7 +5954,15 @@ static WCHAR *get_processor_caption( UINT index )
 }
 static WCHAR *get_processor_name( UINT index, const char *buf, UINT len )
 {
-    WCHAR *ret = get_smbios_string( SMBIOS_TYPE_PROCESSOR, index, offsetof(struct smbios_processor, version), buf, len );
+    WCHAR *ret = NULL, key[96], name[128];
+    DWORD size = sizeof(name);
+
+    /* the CPU brand string, as Windows reports it; SMBIOS may hold the board's machine type */
+    swprintf( key, ARRAY_SIZE(key), L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\%u", index );
+    if (!RegGetValueW( HKEY_LOCAL_MACHINE, key, L"ProcessorNameString", RRF_RT_REG_SZ, NULL, name, &size ) && name[0])
+        ret = wcsdup( name );
+    if (!ret)
+        ret = get_smbios_string( SMBIOS_TYPE_PROCESSOR, index, offsetof(struct smbios_processor, version), buf, len );
     if (!ret) ret = wcsdup( L"Unknown CPU" );
     return ret;
 }
@@ -8616,6 +8624,296 @@ static enum fill_status fill_perf_logicaldisk( struct table *table, const struct
     return status;
 }
 
+/* Win32_Keyboard, Win32_PointingDevice and Win32_USBController: the present devices of the
+ * Keyboard, Mouse and USB setup classes, with the Win11 26100 property set used by msinfo32 */
+static const struct column col_keyboard[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"Layout",                   CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfFunctionKeys",     CIM_UINT16 },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PowerManagementSupported", CIM_BOOLEAN },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+static const struct column col_pointingdevice[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"DeviceInterface",          CIM_UINT16 },
+    { L"HardwareType",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"InfFileName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"InfSection",               CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Manufacturer",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"NumberOfButtons",          CIM_UINT8 },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PointingType",             CIM_UINT16 },
+    { L"PowerManagementSupported", CIM_BOOLEAN },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+static const struct column col_usbcontroller[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"Manufacturer",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ProtocolSupported",        CIM_UINT16 },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+
+#pragma pack(push,1)
+struct record_keyboard
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    const WCHAR *layout;
+    const WCHAR *name;
+    UINT16       function_keys;
+    const WCHAR *pnp_device_id;
+    int          power_management_supported;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+struct record_pointingdevice
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    UINT16       device_interface;
+    const WCHAR *hardware_type;
+    const WCHAR *inf_file_name;
+    const WCHAR *inf_section;
+    const WCHAR *manufacturer;
+    const WCHAR *name;
+    UINT8        buttons;
+    const WCHAR *pnp_device_id;
+    UINT16       pointing_type;
+    int          power_management_supported;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+struct record_usbcontroller
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    const WCHAR *manufacturer;
+    const WCHAR *name;
+    const WCHAR *pnp_device_id;
+    UINT16       protocol_supported;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+#pragma pack(pop)
+
+enum pnp_class_kind { PNP_KEYBOARD, PNP_POINTING, PNP_USB };
+
+/* The keyboard type that GetKeyboardType reports, named as Win32_Keyboard.Name does */
+static const WCHAR *keyboard_type_name( void )
+{
+    switch (GetKeyboardType( 0 ))
+    {
+    case 1: return L"PC/XT or compatible (83-key)";
+    case 2: return L"Olivetti (102-key)";
+    case 3: return L"PC/AT or compatible (84-key)";
+    case 4: return L"Enhanced (101- or 102-key)";
+    case 5: return L"Nokia 1050 and similar";
+    case 6: return L"Nokia 9140 and similar";
+    case 7: return L"Japanese";
+    }
+    return L"Unknown";
+}
+
+/* A value of the device's driver key (InfPath, InfSection) */
+static WCHAR *get_driver_key_string( HDEVINFO devices, SP_DEVINFO_DATA *device, const WCHAR *value )
+{
+    DWORD type, size = 0;
+    WCHAR *ret = NULL;
+    HKEY key;
+
+    if ((key = SetupDiOpenDevRegKey( devices, device, DICS_FLAG_GLOBAL, 0, DIREG_DRV, KEY_READ )) ==
+        INVALID_HANDLE_VALUE)
+        return NULL;
+    if (!RegQueryValueExW( key, value, NULL, &type, NULL, &size ) && type == REG_SZ &&
+        (ret = malloc( size + sizeof(WCHAR) )))
+    {
+        if (RegQueryValueExW( key, value, NULL, NULL, (BYTE *)ret, &size ))
+        {
+            free( ret );
+            ret = NULL;
+        }
+        else ret[size / sizeof(WCHAR)] = 0;
+    }
+    RegCloseKey( key );
+    return ret;
+}
+
+static UINT32 device_problem( SP_DEVINFO_DATA *device )
+{
+    ULONG dev_status, problem;
+    if (CM_Get_DevNode_Status( &dev_status, &problem, device->DevInst, 0 ) != CR_SUCCESS) return 0;
+    return problem;
+}
+
+static enum fill_status fill_pnp_class( struct table *table, const struct expr *cond, enum pnp_class_kind kind )
+{
+    static const GUID *classes[] = { &GUID_DEVCLASS_KEYBOARD, &GUID_DEVCLASS_MOUSE, &GUID_DEVCLASS_USB };
+    static const UINT sizes[] = { sizeof(struct record_keyboard), sizeof(struct record_pointingdevice),
+                                  sizeof(struct record_usbcontroller) };
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    SP_DEVINFO_DATA device;
+    UINT i, row = 0, offset = 0;
+    HDEVINFO devices;
+    WCHAR layout[KL_NAMELENGTH];
+
+    devices = SetupDiGetClassDevsW( classes[kind], NULL, NULL, DIGCF_PRESENT );
+    if (devices == INVALID_HANDLE_VALUE) return FILL_STATUS_FAILED;
+    if (!GetKeyboardLayoutNameW( layout )) layout[0] = 0;
+
+    device.cbSize = sizeof(device);
+    for (i = 0; SetupDiEnumDeviceInfo( devices, i, &device ); i++)
+    {
+        WCHAR *desc, *id;
+        UINT32 problem = device_problem( &device );
+        const WCHAR *state = problem ? L"Error" : L"OK";
+
+        /* USB devices of other kinds (hubs, storage) share the USB class; keep the controllers */
+        if (!(id = get_device_instance_id( devices, &device ))) continue;
+        wcsupr( id );
+        if (kind == PNP_USB && wcsncmp( id, L"PCI\\", 4 ))
+        {
+            free( id );
+            continue;
+        }
+        if (!resize_table( table, row + 1, sizes[kind] ))
+        {
+            free( id );
+            SetupDiDestroyDeviceInfoList( devices );
+            return FILL_STATUS_FAILED;
+        }
+        desc = get_device_registry_string( devices, &device, SPDRP_DEVICEDESC );
+
+        switch (kind)
+        {
+        case PNP_KEYBOARD:
+        {
+            struct record_keyboard *rec = (struct record_keyboard *)(table->data + offset);
+            rec->caption                    = wcsdup( keyboard_type_name() );
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_Keyboard";
+            rec->description                = desc;
+            rec->device_id                  = id;
+            rec->layout                     = wcsdup( layout );
+            rec->name                       = wcsdup( keyboard_type_name() );
+            rec->function_keys              = GetKeyboardType( 2 );
+            rec->pnp_device_id              = wcsdup( id );
+            rec->power_management_supported = 0;
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        case PNP_POINTING:
+        {
+            struct record_pointingdevice *rec = (struct record_pointingdevice *)(table->data + offset);
+            BOOL hid = !wcsncmp( id, L"HID\\", 4 );
+            rec->caption                    = desc ? wcsdup( desc ) : NULL;
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_PointingDevice";
+            rec->description                = desc ? wcsdup( desc ) : NULL;
+            rec->device_id                  = id;
+            /* DeviceInterface: 4 = PS/2, 162 = HID (the CIM values Windows reports) */
+            rec->device_interface           = hid ? 162 : 4;
+            rec->hardware_type              = desc;
+            rec->inf_file_name              = get_driver_key_string( devices, &device, L"InfPath" );
+            rec->inf_section                = get_driver_key_string( devices, &device, L"InfSection" );
+            rec->manufacturer               = get_device_registry_string( devices, &device, SPDRP_MFG );
+            rec->name                       = desc ? wcsdup( desc ) : NULL;
+            rec->buttons                    = hid ? 0 : GetSystemMetrics( SM_CMOUSEBUTTONS );
+            rec->pnp_device_id              = wcsdup( id );
+            rec->pointing_type              = 2;
+            rec->power_management_supported = 0;
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        case PNP_USB:
+        {
+            struct record_usbcontroller *rec = (struct record_usbcontroller *)(table->data + offset);
+            rec->caption                    = desc ? wcsdup( desc ) : NULL;
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_USBController";
+            rec->description                = desc ? wcsdup( desc ) : NULL;
+            rec->device_id                  = id;
+            rec->manufacturer               = get_device_registry_string( devices, &device, SPDRP_MFG );
+            rec->name                       = desc;
+            rec->pnp_device_id              = wcsdup( id );
+            rec->protocol_supported         = 16;   /* USB */
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        }
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizes[kind];
+        row++;
+    }
+    SetupDiDestroyDeviceInfoList( devices );
+
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+}
+
+static enum fill_status fill_keyboard( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_KEYBOARD );
+}
+
+static enum fill_status fill_pointingdevice( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_POINTING );
+}
+
+static enum fill_status fill_usbcontroller( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_USB );
+}
+
 #define C(c) sizeof(c)/sizeof(c[0]), c
 #define D(d) sizeof(d)/sizeof(d[0]), 0, (BYTE *)d
 static struct table cimv2_builtin_classes[] =
@@ -8647,6 +8945,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_DisplayControllerConfiguration", C(col_displaycontrollerconfig), 0, 0, NULL, fill_displaycontrollerconfig },
     { L"Win32_Fan", C(col_fan), 0, 0, NULL, fill_fan },
     { L"Win32_IP4RouteTable", C(col_ip4routetable), 0, 0, NULL, fill_ip4routetable },
+    { L"Win32_Keyboard", C(col_keyboard), 0, 0, NULL, fill_keyboard },
     { L"Win32_LocalTime", C(col_localtime), 0, 0, NULL, fill_localtime },
     { L"Win32_LogicalDisk", C(col_logicaldisk), 0, 0, NULL, fill_logicaldisk },
     { L"Win32_LogicalDiskToPartition", C(col_logicaldisktopartition), 0, 0, NULL, fill_logicaldisktopartition },
@@ -8662,6 +8961,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_PhysicalMemory", C(col_physicalmemory), 0, 0, NULL, fill_physicalmemory },
     { L"Win32_PhysicalMemoryArray", C(col_physicalmemoryarray), 0, 0, NULL, fill_physicalmemoryarray },
     { L"Win32_PnPEntity", C(col_pnpentity), 0, 0, NULL, fill_pnpentity },
+    { L"Win32_PointingDevice", C(col_pointingdevice), 0, 0, NULL, fill_pointingdevice },
     { L"Win32_Printer", C(col_printer), 0, 0, NULL, fill_printer },
     { L"Win32_Process", C(col_process), 0, 0, NULL, fill_process },
     { L"Win32_Processor", C(col_processor), 0, 0, NULL, fill_processor },
@@ -8675,6 +8975,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_SystemEnclosure", C(col_systemenclosure), 0, 0, NULL, fill_systemenclosure },
 #ifdef __REACTOS__
     { L"Win32_TimeZone", C(col_timezone), 0, 0, NULL, fill_timezone },
+    { L"Win32_USBController", C(col_usbcontroller), 0, 0, NULL, fill_usbcontroller },
     { L"Win32_UserAccount", C(col_useraccount), 0, 0, NULL, fill_useraccount },
 #endif
     { L"Win32_VideoController", C(col_videocontroller), 0, 0, NULL, fill_videocontroller },

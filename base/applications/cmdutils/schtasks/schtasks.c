@@ -750,6 +750,272 @@ static int run_or_end_command(int argc, WCHAR *argv[], BOOL run)
     return 0;
 }
 
+enum query_format { FMT_TABLE, FMT_LIST, FMT_CSV };
+
+struct query_opts
+{
+    enum query_format fmt;
+    BOOL verbose, no_header, xml, recurse_all;
+    const WCHAR *task_name;
+    WCHAR host[MAX_COMPUTERNAME_LENGTH + 1];
+    BOOL header_done;
+    int found;
+};
+
+static void format_when(DATE when, WCHAR *out, int count)
+{
+    SYSTEMTIME st;
+    WCHAR date[40], time[40];
+
+    if (when <= 0 || !VariantTimeToSystemTime(when, &st) ||
+        !GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, date, ARRAYSIZE(date)) ||
+        !GetTimeFormatW(LOCALE_USER_DEFAULT, 0, &st, NULL, time, ARRAYSIZE(time)))
+    {
+        lstrcpynW(out, L"N/A", count);
+        return;
+    }
+    _snwprintf(out, count, L"%s %s", date, time);
+}
+
+static const WCHAR *state_name(TASK_STATE state)
+{
+    switch (state)
+    {
+    case TASK_STATE_DISABLED: return L"Disabled";
+    case TASK_STATE_QUEUED:   return L"Queued";
+    case TASK_STATE_RUNNING:  return L"Running";
+    case TASK_STATE_READY:    return L"Ready";
+    default:                  return L"Unknown";
+    }
+}
+
+/* One scheduled task row in the requested format; /v adds the definition fields the service knows. */
+static void print_task(struct query_opts *o, IRegisteredTask *task, const WCHAR *folder)
+{
+    WCHAR next[64] = L"N/A", last[64] = L"N/A", result[24] = L"N/A", logon[24] = L"Interactive/Background";
+    WCHAR author[128] = L"N/A", cmdline[512] = L"N/A", comment[256] = L"N/A", runas[128] = L"N/A";
+    WCHAR full[400];
+    const WCHAR *enabled = L"Enabled";
+    BSTR name = NULL, path = NULL, text;
+    TASK_STATE state = TASK_STATE_UNKNOWN;
+    VARIANT_BOOL on = VARIANT_TRUE;
+    DATE when = 0;
+    LONG code = 0;
+    ITaskDefinition *def = NULL;
+    HRESULT hres;
+
+    IRegisteredTask_get_Name(task, &name);
+    IRegisteredTask_get_Path(task, &path);
+    IRegisteredTask_get_State(task, &state);
+    IRegisteredTask_get_Enabled(task, &on);
+    if (!on) enabled = L"Disabled";
+    if (IRegisteredTask_get_NextRunTime(task, &when) == S_OK) format_when(when, next, ARRAYSIZE(next));
+    if (o->verbose)
+    {
+        when = 0;
+        if (IRegisteredTask_get_LastRunTime(task, &when) == S_OK) format_when(when, last, ARRAYSIZE(last));
+        if (IRegisteredTask_get_LastTaskResult(task, &code) == S_OK) _snwprintf(result, ARRAYSIZE(result), L"%ld", code);
+        hres = IRegisteredTask_get_Definition(task, &def);
+        if (hres == S_OK && def)
+        {
+            IRegistrationInfo *info = NULL;
+            IPrincipal *principal = NULL;
+            IActionCollection *actions = NULL;
+
+            if (ITaskDefinition_get_RegistrationInfo(def, &info) == S_OK && info)
+            {
+                text = NULL;
+                if (IRegistrationInfo_get_Author(info, &text) == S_OK && text) lstrcpynW(author, text, ARRAYSIZE(author));
+                SysFreeString(text);
+                text = NULL;
+                if (IRegistrationInfo_get_Description(info, &text) == S_OK && text && *text) lstrcpynW(comment, text, ARRAYSIZE(comment));
+                SysFreeString(text);
+                IRegistrationInfo_Release(info);
+            }
+            if (ITaskDefinition_get_Principal(def, &principal) == S_OK && principal)
+            {
+                text = NULL;
+                if (IPrincipal_get_UserId(principal, &text) == S_OK && text) lstrcpynW(runas, text, ARRAYSIZE(runas));
+                SysFreeString(text);
+                IPrincipal_Release(principal);
+            }
+            if (ITaskDefinition_get_Actions(def, &actions) == S_OK && actions)
+            {
+                IAction *action = NULL;
+
+                if (IActionCollection_get_Item(actions, 1, &action) == S_OK && action)
+                {
+                    IExecAction *exec = NULL;
+
+                    if (IAction_QueryInterface(action, &IID_IExecAction, (void **)&exec) == S_OK && exec)
+                    {
+                        BSTR p = NULL, a = NULL;
+
+                        IExecAction_get_Path(exec, &p);
+                        IExecAction_get_Arguments(exec, &a);
+                        _snwprintf(cmdline, ARRAYSIZE(cmdline), L"%s%s%s", p ? p : L"", a && *a ? L" " : L"", a ? a : L"");
+                        SysFreeString(p);
+                        SysFreeString(a);
+                        IExecAction_Release(exec);
+                    }
+                    IAction_Release(action);
+                }
+                IActionCollection_Release(actions);
+            }
+            ITaskDefinition_Release(def);
+        }
+    }
+
+    _snwprintf(full, ARRAYSIZE(full), L"%s", path ? path : L"");
+    if (o->fmt == FMT_TABLE)
+    {
+        if (!o->header_done && !o->no_header)
+        {
+            wprintf(L"\nFolder: %s\n", folder);
+            if (o->verbose) wprintf(L"%-16s %-40s %-22s %-12s %-22s %-12s %-24s %s\n", L"HostName", L"TaskName", L"Next Run Time",
+                                    L"Status", L"Last Run Time", L"Last Result", L"Run As User", L"Task To Run");
+            else wprintf(L"%-40s %-22s %-15s\n%s %s %s\n", L"TaskName", L"Next Run Time", L"Status",
+                         L"========================================", L"======================", L"===============");
+        }
+        if (o->verbose) wprintf(L"%-16s %-40s %-22s %-12s %-22s %-12s %-24s %s\n", o->host, full, next, state_name(state), last, result, runas, cmdline);
+        else wprintf(L"%-40s %-22s %-15s\n", name ? name : L"", next, state_name(state));
+    }
+    else if (o->fmt == FMT_LIST)
+    {
+        wprintf(L"\nFolder: %s\nHostName:      %s\nTaskName:      %s\nNext Run Time: %s\nStatus:        %s\nLogon Mode:    %s\n",
+                folder, o->host, full, next, state_name(state), logon);
+        if (o->verbose)
+            wprintf(L"Last Run Time: %s\nLast Result:   %s\nAuthor:        %s\nTask To Run:   %s\nComment:       %s\n"
+                    L"Scheduled Task State: %s\nRun As User:   %s\n", last, result, author, cmdline, comment, enabled, runas);
+    }
+    else
+    {
+        if (!o->header_done && !o->no_header)
+            wprintf(o->verbose ? L"\"HostName\",\"TaskName\",\"Next Run Time\",\"Status\",\"Last Run Time\",\"Last Result\",\"Author\",\"Task To Run\",\"Comment\",\"Scheduled Task State\",\"Run As User\"\n"
+                               : L"\"TaskName\",\"Next Run Time\",\"Status\"\n");
+        if (o->verbose)
+            wprintf(L"\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\n", o->host, full, next, state_name(state),
+                    last, result, author, cmdline, comment, enabled, runas);
+        else
+            wprintf(L"\"%s\",\"%s\",\"%s\"\n", full, next, state_name(state));
+    }
+    o->header_done = TRUE;
+    o->found++;
+    SysFreeString(name);
+    SysFreeString(path);
+}
+
+static void query_folder(struct query_opts *o, ITaskFolder *folder, const WCHAR *folder_path)
+{
+    IRegisteredTaskCollection *tasks = NULL;
+    ITaskFolderCollection *subs = NULL;
+    LONG count, i;
+    VARIANT idx;
+
+    if (SUCCEEDED(ITaskFolder_GetTasks(folder, TASK_ENUM_HIDDEN, &tasks)) && tasks)
+    {
+        IRegisteredTaskCollection_get_Count(tasks, &count);
+        for (i = 1; i <= count; i++)
+        {
+            IRegisteredTask *task = NULL;
+
+            V_VT(&idx) = VT_I4;
+            V_I4(&idx) = i;
+            if (FAILED(IRegisteredTaskCollection_get_Item(tasks, idx, &task)) || !task) continue;
+            if (o->xml)
+            {
+                BSTR xml = NULL;
+
+                if (SUCCEEDED(IRegisteredTask_get_Xml(task, &xml)) && xml) { wprintf(L"%s\n", xml); SysFreeString(xml); o->found++; }
+            }
+            else print_task(o, task, folder_path);
+            IRegisteredTask_Release(task);
+        }
+        IRegisteredTaskCollection_Release(tasks);
+    }
+    if (!o->recurse_all) return;
+    if (SUCCEEDED(ITaskFolder_GetFolders(folder, 0, &subs)) && subs)
+    {
+        ITaskFolderCollection_get_Count(subs, &count);
+        for (i = 1; i <= count; i++)
+        {
+            ITaskFolder *sub = NULL;
+            BSTR sub_path = NULL;
+
+            V_VT(&idx) = VT_I4;
+            V_I4(&idx) = i;
+            if (FAILED(ITaskFolderCollection_get_Item(subs, idx, &sub)) || !sub) continue;
+            ITaskFolder_get_Path(sub, &sub_path);
+            o->header_done = FALSE;
+            query_folder(o, sub, sub_path ? sub_path : L"");
+            SysFreeString(sub_path);
+            ITaskFolder_Release(sub);
+        }
+        ITaskFolderCollection_Release(subs);
+    }
+}
+
+/* /query [/fo TABLE|LIST|CSV] [/nh] [/v] [/xml] [/tn name] */
+static int query_command(int argc, WCHAR *argv[])
+{
+    struct query_opts o = { FMT_TABLE };
+    DWORD host_len = ARRAYSIZE(o.host);
+    ITaskFolder *root;
+
+    GetComputerNameW(o.host, &host_len);
+    o.recurse_all = TRUE;
+    while (argc)
+    {
+        if (!wcsicmp(argv[0], L"/fo") && argc >= 2)
+        {
+            if (!wcsicmp(argv[1], L"TABLE")) o.fmt = FMT_TABLE;
+            else if (!wcsicmp(argv[1], L"LIST")) o.fmt = FMT_LIST;
+            else if (!wcsicmp(argv[1], L"CSV")) o.fmt = FMT_CSV;
+            else { fwprintf(stderr, L"ERROR: Invalid value for /FO switch.\n"); return 1; }
+            argc -= 2; argv += 2;
+        }
+        else if (!wcsicmp(argv[0], L"/tn") && argc >= 2) { o.task_name = argv[1]; argc -= 2; argv += 2; }
+        else if (!wcsicmp(argv[0], L"/nh")) { o.no_header = TRUE; argc--; argv++; }
+        else if (!wcsicmp(argv[0], L"/v")) { o.verbose = TRUE; argc--; argv++; }
+        else if (!wcsicmp(argv[0], L"/xml")) { o.xml = TRUE; argc--; argv++; if (argc && argv[0][0] != L'/') { argc--; argv++; } }
+        else { fwprintf(stderr, L"ERROR: Invalid argument/option - '%s'.\n", argv[0]); return 1; }
+    }
+
+    root = get_tasks_root_folder();
+    if (!root)
+        return 1;
+
+    if (o.task_name)
+    {
+        IRegisteredTask *task = NULL;
+        BSTR str = SysAllocString(o.task_name);
+        HRESULT hres = ITaskFolder_GetTask(root, str, &task);
+
+        SysFreeString(str);
+        ITaskFolder_Release(root);
+        if (FAILED(hres) || !task)
+        {
+            fwprintf(stderr, L"ERROR: The system cannot find the file specified.\n");
+            return 1;
+        }
+        if (o.xml)
+        {
+            BSTR xml = NULL;
+
+            if (SUCCEEDED(IRegisteredTask_get_Xml(task, &xml)) && xml) { wprintf(L"%s\n", xml); SysFreeString(xml); }
+        }
+        else print_task(&o, task, L"\\");
+        IRegisteredTask_Release(task);
+        return 0;
+    }
+
+    query_folder(&o, root, L"\\");
+    ITaskFolder_Release(root);
+    if (!o.found && !o.xml)
+        wprintf(L"INFO: There are no scheduled tasks presently available at your access level.\n");
+    return 0;
+}
+
 int __cdecl wmain(int argc, WCHAR *argv[])
 {
     int i, ret = 0;
@@ -770,6 +1036,8 @@ int __cdecl wmain(int argc, WCHAR *argv[])
         ret = delete_command(argc - 2, argv + 2);
     else if (!wcsicmp(argv[1], L"/run"))
         ret = run_or_end_command(argc - 2, argv + 2, TRUE);
+    else if (!wcsicmp(argv[1], L"/query"))
+        ret = query_command(argc - 2, argv + 2);
     else if (!wcsicmp(argv[1], L"/end"))
         ret = run_or_end_command(argc - 2, argv + 2, FALSE);
     else

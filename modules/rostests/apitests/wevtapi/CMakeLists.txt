@@ -1,5 +1,6 @@
 
 list(APPEND SOURCE
+    Channel.c
     EvtFormatMessage.c
     EvtQuery.c
     testlist.c)

@@ -1,0 +1,342 @@
+/*
+ * PROJECT:     LiberNT API tests
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Channel logs (Applications and Services Logs): a publisher and an
+ *              Operational channel registered the way a manifest install does, events
+ *              written through ETW (EventWrite), read back with EvtQuery/EvtSubscribe
+ * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
+ *
+ * Needs an administrator (it writes WINEVT\Channels and WINEVT\Publishers) and a
+ * running EventLog service; it skips otherwise. The registration is removed at the
+ * end; the service keeps hosting the channel log until it restarts, as on Windows.
+ */
+
+#include <apitest.h>
+#include <windows.h>
+#include <winevt.h>
+#include <evntprov.h>
+#include <stdio.h>
+
+#define WINEVT          L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT"
+#define PUBLISHER_NAME  L"Orosi-Test-WevtapiChannel"
+#define PUBLISHER_GUID  L"{6f1b3a52-0b7e-4c2b-9a51-3c1f0e5d7a01}"
+#define CHANNEL         PUBLISHER_NAME L"/Operational"
+#define CHANNEL_FILE    PUBLISHER_NAME L"%4Operational.evt"
+#define HOSTILE1        L"CON"
+#define HOSTILE2        L"Orosi-Test/../evil"
+
+static const GUID PublisherGuid = { 0x6f1b3a52, 0x0b7e, 0x4c2b, { 0x9a, 0x51, 0x3c, 0x1f, 0x0e, 0x5d, 0x7a, 0x01 } };
+
+enum { VALUE_SYSTEM = 8, VALUE_APPLICATION = 9, VALUE_OPERATIONAL = 16 };
+
+static BOOL set_dword(HKEY key, const WCHAR *name, DWORD value)
+{
+    return !RegSetValueExW(key, name, 0, REG_DWORD, (BYTE *)&value, sizeof(value));
+}
+
+static BOOL set_string(HKEY key, const WCHAR *name, const WCHAR *value)
+{
+    return !RegSetValueExW(key, name, 0, REG_SZ, (BYTE *)value, (lstrlenW(value) + 1) * sizeof(WCHAR));
+}
+
+static BOOL register_channel(const WCHAR *name, DWORD enabled)
+{
+    WCHAR path[512];
+    HKEY key;
+    BOOL ret;
+
+    swprintf(path, ARRAYSIZE(path), WINEVT L"\\Channels\\%s", name);
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, path, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL))
+        return FALSE;
+    ret = set_dword(key, L"Enabled", enabled) && set_dword(key, L"Type", 1 /* Operational */) &&
+         set_string(key, L"OwningPublisher", PUBLISHER_GUID) && set_dword(key, L"Isolation", 0);
+    RegCloseKey(key);
+    return ret;
+}
+
+static BOOL add_reference(HKEY refs, DWORD index, const WCHAR *channel, DWORD value)
+{
+    WCHAR sub[16];
+    HKEY key;
+    BOOL ret;
+
+    swprintf(sub, ARRAYSIZE(sub), L"%lu", index);
+    if (RegCreateKeyExW(refs, sub, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL))
+        return FALSE;
+    ret = set_string(key, NULL, channel) && set_dword(key, L"Id", value) && set_dword(key, L"Flags", 0);
+    RegCloseKey(key);
+    return ret;
+}
+
+static BOOL register_publisher(void)
+{
+    HKEY key, refs;
+    BOOL ret;
+
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Publishers\\" PUBLISHER_GUID, 0, NULL, 0,
+                        KEY_ALL_ACCESS, NULL, &key, NULL))
+        return FALSE;
+    ret = set_string(key, NULL, PUBLISHER_NAME) &&
+         !RegCreateKeyExW(key, L"ChannelReferences", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &refs, NULL);
+    if (ret)
+    {
+        ret = add_reference(refs, 0, CHANNEL, VALUE_OPERATIONAL) &&
+             add_reference(refs, 1, L"Application", VALUE_APPLICATION) &&
+             add_reference(refs, 2, L"System", VALUE_SYSTEM) &&
+             set_dword(refs, L"Count", 3);
+        RegCloseKey(refs);
+    }
+    RegCloseKey(key);
+    return ret;
+}
+
+static void unregister_all(void)
+{
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, WINEVT L"\\Publishers\\" PUBLISHER_GUID);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, WINEVT L"\\Publishers\\" PUBLISHER_GUID);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" CHANNEL);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" HOSTILE1);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" HOSTILE2);
+}
+
+static WCHAR *render_xml(EVT_HANDLE event)
+{
+    DWORD used = 0, count = 0;
+    WCHAR *xml;
+
+    EvtRender(NULL, event, EvtRenderEventXml, 0, NULL, &used, &count);
+    if (!used || !(xml = HeapAlloc(GetProcessHeap(), 0, used)))
+        return NULL;
+    if (!EvtRender(NULL, event, EvtRenderEventXml, used, xml, &used, &count))
+    {
+        HeapFree(GetProcessHeap(), 0, xml);
+        return NULL;
+    }
+    return xml;
+}
+
+/* The newest event of a channel whose XML holds every needle, looking at the last few */
+static BOOL find_event(const WCHAR *channel, const WCHAR *needle1, const WCHAR *needle2)
+{
+    EVT_HANDLE query, events[16];
+    DWORD returned = 0, i;
+    BOOL found = FALSE;
+    WCHAR *xml;
+
+    query = EvtQuery(NULL, channel, L"*", EvtQueryChannelPath | EvtQueryReverseDirection);
+    if (!query)
+        return FALSE;
+    if (EvtNext(query, ARRAYSIZE(events), events, 1000, 0, &returned))
+    {
+        for (i = 0; i < returned; i++)
+        {
+            if (!found && (xml = render_xml(events[i])))
+            {
+                found = wcsstr(xml, needle1) && (!needle2 || wcsstr(xml, needle2));
+                if (found)
+                    trace("%ls: %ls\n", channel, xml);
+                HeapFree(GetProcessHeap(), 0, xml);
+            }
+            EvtClose(events[i]);
+        }
+    }
+    EvtClose(query);
+    return found;
+}
+
+static BOOL write_event(REGHANDLE reg, USHORT id, UCHAR channel, UCHAR level, const WCHAR *text)
+{
+    EVENT_DESCRIPTOR desc;
+    EVENT_DATA_DESCRIPTOR data;
+
+    EventDescCreate(&desc, id, 0, channel, level, 0, 0, 0);
+    EventDataDescCreate(&data, text, (lstrlenW(text) + 1) * sizeof(WCHAR));
+    return EventWrite(reg, &desc, 1, &data) == ERROR_SUCCESS;
+}
+
+static EVT_HANDLE subscribe(const WCHAR *channel, HANDLE signal)
+{
+    EVT_HANDLE sub = EvtSubscribe(NULL, signal, channel, L"*", NULL, NULL, NULL, EvtSubscribeToFutureEvents);
+    ok(sub != NULL, "EvtSubscribe(%ls) failed: %lu\n", channel, GetLastError());
+    return sub;
+}
+
+/* Pulls a subscription until an event with the needle arrives, up to the timeout */
+static BOOL subscription_sees(EVT_HANDLE sub, HANDLE signal, const WCHAR *needle, DWORD timeout)
+{
+    DWORD start = GetTickCount(), returned, i;
+    EVT_HANDLE events[8];
+    BOOL found = FALSE;
+    WCHAR *xml;
+
+    while (!found && GetTickCount() - start < timeout)
+    {
+        WaitForSingleObject(signal, 500);
+        while (!found && EvtNext(sub, ARRAYSIZE(events), events, 0, 0, &returned))
+        {
+            for (i = 0; i < returned; i++)
+            {
+                if (!found && (xml = render_xml(events[i])))
+                {
+                    found = wcsstr(xml, needle) != NULL;
+                    HeapFree(GetProcessHeap(), 0, xml);
+                }
+                EvtClose(events[i]);
+            }
+        }
+    }
+    return found;
+}
+
+static void test_enum(void)
+{
+    WCHAR name[256], prev[256] = L"";
+    BOOL channel = FALSE, application = FALSE, system = FALSE, security = FALSE, hostile = FALSE, sorted = TRUE;
+    EVT_HANDLE chenum;
+    DWORD used;
+
+    chenum = EvtOpenChannelEnum(NULL, 0);
+    ok(chenum != NULL, "EvtOpenChannelEnum failed: %lu\n", GetLastError());
+    if (!chenum) return;
+    while (EvtNextChannelPath(chenum, ARRAYSIZE(name), name, &used))
+    {
+        if (prev[0] && lstrcmpiW(prev, name) >= 0) sorted = FALSE;
+        lstrcpyW(prev, name);
+        if (!lstrcmpiW(name, CHANNEL)) channel = TRUE;
+        if (!lstrcmpiW(name, L"Application")) application = TRUE;
+        if (!lstrcmpiW(name, L"System")) system = TRUE;
+        if (!lstrcmpiW(name, L"Security")) security = TRUE;
+        if (!lstrcmpiW(name, HOSTILE2)) hostile = TRUE;
+    }
+    ok(GetLastError() == ERROR_NO_MORE_ITEMS, "enum ended with %lu\n", GetLastError());
+    ok(channel && application && system && security, "listed: channel %d application %d system %d security %d\n",
+       channel, application, system, security);
+    ok(hostile, "a rejected channel name stays enumerated\n");
+    ok(sorted, "channel names are not sorted and unique\n");
+    EvtClose(chenum);
+}
+
+static void test_config(void)
+{
+    BYTE buffer[1024];
+    EVT_VARIANT *v = (EVT_VARIANT *)buffer;
+    EVT_HANDLE config;
+    DWORD used;
+
+    config = EvtOpenChannelConfig(NULL, CHANNEL, 0);
+    ok(config != NULL, "EvtOpenChannelConfig failed: %lu\n", GetLastError());
+    if (!config) return;
+    ok(EvtGetChannelConfigProperty(config, EvtChannelConfigClassicEventlog, 0, sizeof(buffer), v, &used) &&
+       !v->BooleanVal, "ClassicEventlog should be FALSE\n");
+    ok(EvtGetChannelConfigProperty(config, EvtChannelConfigType, 0, sizeof(buffer), v, &used) &&
+       v->UInt32Val == 1 /* EvtChannelTypeOperational */, "Type %u\n", v->UInt32Val);
+    ok(EvtGetChannelConfigProperty(config, EvtChannelConfigEnabled, 0, sizeof(buffer), v, &used) &&
+       v->BooleanVal, "Enabled should be TRUE\n");
+    ok(EvtGetChannelConfigProperty(config, EvtChannelConfigOwningPublisher, 0, sizeof(buffer), v, &used) &&
+       !lstrcmpiW(v->StringVal, PUBLISHER_GUID), "OwningPublisher %ls\n", v->StringVal);
+    ok(EvtGetChannelConfigProperty(config, EvtChannelLoggingConfigLogFilePath, 0, sizeof(buffer), v, &used) &&
+       wcsstr(v->StringVal, L"\\winevt\\Logs\\" CHANNEL_FILE), "LogFilePath %ls\n", v->StringVal);
+    ok(GetFileAttributesW(v->StringVal) != INVALID_FILE_ATTRIBUTES, "channel log file %ls missing\n", v->StringVal);
+    EvtClose(config);
+}
+
+static void test_hostile(void)
+{
+    EVT_HANDLE query;
+
+    query = EvtQuery(NULL, HOSTILE1, L"*", EvtQueryChannelPath);
+    ok(!query && GetLastError() == ERROR_EVT_CHANNEL_NOT_FOUND, "%ls: %p, error %lu\n", HOSTILE1, query, GetLastError());
+    if (query) EvtClose(query);
+    query = EvtQuery(NULL, HOSTILE2, L"*", EvtQueryChannelPath);
+    ok(!query && GetLastError() == ERROR_EVT_CHANNEL_NOT_FOUND, "%ls: %p, error %lu\n", HOSTILE2, query, GetLastError());
+    if (query) EvtClose(query);
+}
+
+START_TEST(Channel)
+{
+    HANDLE signals[3];
+    EVT_HANDLE subs[3], query = NULL;
+    REGHANDLE reg = 0;
+    WCHAR text[64];
+    DWORD start, i;
+    HKEY key;
+
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL))
+    {
+        skip("cannot write WINEVT\\Channels (not an administrator?)\n");
+        return;
+    }
+    RegCloseKey(key);
+
+    unregister_all();
+    ok(register_channel(CHANNEL, 1), "cannot register the channel\n");
+    ok(register_channel(HOSTILE1, 1) && register_channel(HOSTILE2, 1), "cannot register the hostile channels\n");
+    ok(register_publisher(), "cannot register the publisher\n");
+
+    /* the service picks the registration up live: no restart */
+    for (start = GetTickCount(); GetTickCount() - start < 20000; Sleep(250))
+    {
+        if ((query = EvtQuery(NULL, CHANNEL, L"*", EvtQueryChannelPath)))
+            break;
+    }
+    ok(query != NULL, "the channel was not hosted within 20 s: %lu\n", GetLastError());
+    if (!query)
+        goto done;
+    EvtClose(query);
+    trace("channel hosted after %lu ms\n", GetTickCount() - start);
+
+    ok(EventRegister(&PublisherGuid, NULL, NULL, &reg) == ERROR_SUCCESS, "EventRegister failed\n");
+    for (start = GetTickCount(); GetTickCount() - start < 20000 && !EventProviderEnabled(reg, 4, 0); Sleep(250))
+        ;
+    ok(EventProviderEnabled(reg, 4, 0), "the service did not enable the publisher\n");
+
+    test_enum();
+    test_config();
+    test_hostile();
+
+    for (i = 0; i < 3; i++)
+        signals[i] = CreateEventW(NULL, FALSE, FALSE, NULL);
+    subs[0] = subscribe(CHANNEL, signals[0]);
+    subs[1] = subscribe(L"Application", signals[1]);
+    subs[2] = subscribe(L"System", signals[2]);
+
+    swprintf(text, ARRAYSIZE(text), L"channel event %lu", GetTickCount());
+    ok(write_event(reg, 1001, VALUE_OPERATIONAL, 4, text), "EventWrite(Operational) failed\n");
+    ok(write_event(reg, 1002, VALUE_APPLICATION, 3, text), "EventWrite(Application) failed\n");
+    ok(write_event(reg, 1003, VALUE_SYSTEM, 2, text), "EventWrite(System) failed\n");
+
+    ok(subs[0] && subscription_sees(subs[0], signals[0], text, 10000), "EvtSubscribe(%ls) got no live event\n", CHANNEL);
+    ok(subs[1] && subscription_sees(subs[1], signals[1], text, 10000), "EvtSubscribe(Application) got no live event\n");
+    ok(subs[2] && subscription_sees(subs[2], signals[2], text, 10000), "EvtSubscribe(System) got no live event\n");
+
+    ok(find_event(CHANNEL, text, L">1001<"), "EvtQuery(%ls) did not return event 1001\n", CHANNEL);
+    ok(find_event(CHANNEL, L"<Channel>" CHANNEL L"</Channel>", L"Name='" PUBLISHER_NAME),
+       "rendered channel event lacks its channel or provider\n");
+    ok(find_event(L"Application", text, L">1002<"), "EvtQuery(Application) did not return event 1002\n");
+    ok(find_event(L"Application", text, L"<Level>3</Level>"), "Application event level is not warning\n");
+    ok(find_event(L"System", text, L">1003<"), "EvtQuery(System) did not return event 1003\n");
+
+    /* a disabled channel stays queryable but receives nothing */
+    if (!RegOpenKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" CHANNEL, 0, KEY_SET_VALUE, &key))
+    {
+        set_dword(key, L"Enabled", 0);
+        RegCloseKey(key);
+    }
+    Sleep(3000);
+    write_event(reg, 1004, VALUE_OPERATIONAL, 4, text);
+    Sleep(3000);
+    ok(!find_event(CHANNEL, L">1004<", NULL), "a disabled channel received an event\n");
+    query = EvtQuery(NULL, CHANNEL, L"*", EvtQueryChannelPath);
+    ok(query != NULL, "a disabled channel is not queryable: %lu\n", GetLastError());
+    if (query) EvtClose(query);
+
+    for (i = 0; i < 3; i++)
+    {
+        if (subs[i]) EvtClose(subs[i]);
+        CloseHandle(signals[i]);
+    }
+
+done:
+    if (reg) EventUnregister(reg);
+    unregister_all();
+}

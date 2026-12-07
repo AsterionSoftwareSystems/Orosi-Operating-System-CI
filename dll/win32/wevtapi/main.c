@@ -17,11 +17,15 @@
  * a handle while another thread still uses it.
  */
 
+#include <stdlib.h>
+
 #include "wevtapi_private.h"
+#include <evtchannel.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(wevtapi);
 
 static const WCHAR eventlog_keyW[] = L"SYSTEM\\CurrentControlSet\\Services\\EventLog";
+static const WCHAR channels_keyW[] = EVT_WINEVT_KEY L"\\Channels";
 
 /* --------------------------------------------------------------------------
  * Handle objects
@@ -108,29 +112,66 @@ static void close_eventlog_key(HKEY root, HKEY key)
     if (root) RegCloseKey(root);
 }
 
-/* A channel must be a registered classic log: OpenEventLog itself would fall
- * back to Application for an unknown name, which the modern API never does. */
-BOOL evt_channel_exists(const WCHAR *server, const WCHAR *channel)
+static BOOL classic_log_exists(const WCHAR *server, const WCHAR *channel)
 {
     HKEY root, key, sub;
     LONG err;
 
-    if (!channel || !*channel || wcschr(channel, '\\') || wcschr(channel, '/'))
-    {
-        SetLastError(ERROR_EVT_CHANNEL_NOT_FOUND);
-        return FALSE;
-    }
-    if (!open_eventlog_key(server, &root, &key))
+    if (wcschr(channel, '/') || !open_eventlog_key(server, &root, &key))
         return FALSE;
     err = RegOpenKeyExW(key, channel, 0, KEY_READ, &sub);
     close_eventlog_key(root, key);
     if (err)
-    {
-        SetLastError(ERROR_EVT_CHANNEL_NOT_FOUND);
         return FALSE;
-    }
     RegCloseKey(sub);
     return TRUE;
+}
+
+/* The WINEVT\Channels registration of a channel (manifest install), with its type and state */
+static BOOL winevt_channel(const WCHAR *server, const WCHAR *channel, DWORD *type, BOOL *enabled)
+{
+    HKEY root = NULL, key, sub;
+    DWORD value, size;
+    LONG err;
+
+    if (server && *server && RegConnectRegistryW(server, HKEY_LOCAL_MACHINE, &root))
+        return FALSE;
+    err = RegOpenKeyExW(root ? root : HKEY_LOCAL_MACHINE, channels_keyW, 0, KEY_READ, &key);
+    if (!err)
+    {
+        err = RegOpenKeyExW(key, channel, 0, KEY_READ, &sub);
+        RegCloseKey(key);
+    }
+    if (root) RegCloseKey(root);
+    if (err)
+        return FALSE;
+    size = sizeof(value);
+    if (type)
+        *type = RegQueryValueExW(sub, L"Type", NULL, NULL, (BYTE *)&value, &size) ? EVT_CHANNEL_TYPE_ADMIN : value;
+    size = sizeof(value);
+    if (enabled)
+        *enabled = !RegQueryValueExW(sub, L"Enabled", NULL, NULL, (BYTE *)&value, &size) && value;
+    RegCloseKey(sub);
+    return TRUE;
+}
+
+/* A channel is a classic log or an Admin/Operational WINEVT channel the service hosts. Nothing else:
+ * OpenEventLog would fall back to Application for an unknown name, which the modern API never does. */
+BOOL evt_channel_exists(const WCHAR *server, const WCHAR *channel)
+{
+    DWORD type;
+
+    if (channel && *channel && !wcschr(channel, '\\'))
+    {
+        if (classic_log_exists(server, channel))
+            return TRUE;
+        if (winevt_channel(server, channel, &type, NULL) &&
+            (type == EVT_CHANNEL_TYPE_ADMIN || type == EVT_CHANNEL_TYPE_OPERATIONAL) &&
+            EvtChannelNameIsHostable(channel))
+            return TRUE;
+    }
+    SetLastError(ERROR_EVT_CHANNEL_NOT_FOUND);
+    return FALSE;
 }
 
 /* Expanded path of the file backing a local channel (the classic "File" value). */
@@ -139,6 +180,9 @@ static BOOL channel_file_path(const WCHAR *channel, WCHAR *path, DWORD count)
     WCHAR raw[MAX_PATH], keyname[256];
     DWORD size = sizeof(raw), type;
     LONG err;
+
+    if (!classic_log_exists(NULL, channel))
+        return EvtChannelFilePath(channel, path, count);
 
     if (lstrlenW(channel) + ARRAY_SIZE(eventlog_keyW) + 1 > ARRAY_SIZE(keyname))
         return FALSE;
@@ -341,10 +385,52 @@ BOOL WINAPI EvtGetLogInfo(EVT_HANDLE handle, EVT_LOG_PROPERTY_ID id, DWORD size,
  * Channel enumeration
  * -------------------------------------------------------------------------- */
 
+static int __cdecl compare_names(const void *a, const void *b)
+{
+    return lstrcmpiW(*(WCHAR * const *)a, *(WCHAR * const *)b);
+}
+
+static BOOL add_subkeys(struct evt_channel_enum *chenum, HKEY key, DWORD *capacity)
+{
+    WCHAR name[256], **grown;
+    DWORD len, index;
+
+    for (index = 0;; index++)
+    {
+        len = ARRAY_SIZE(name);
+        if (RegEnumKeyExW(key, index, name, &len, NULL, NULL, NULL, NULL))
+            return TRUE;
+        if (chenum->count == *capacity)
+        {
+            *capacity = *capacity ? *capacity * 2 : 64;
+            grown = chenum->names ? heap_realloc(chenum->names, *capacity * sizeof(WCHAR *))
+                                  : heap_alloc(*capacity * sizeof(WCHAR *));
+            if (!grown)
+                return FALSE;
+            chenum->names = grown;
+        }
+        if (!(chenum->names[chenum->count] = evt_strdupW(name)))
+            return FALSE;
+        chenum->count++;
+    }
+}
+
+static void evt_free_channel_enum(struct evt_channel_enum *chenum)
+{
+    DWORD i;
+
+    for (i = 0; i < chenum->count; i++)
+        heap_free(chenum->names[i]);
+    heap_free(chenum->names);
+}
+
+/* Win11 lists every registered channel, classic logs included, sorted by name */
 EVT_HANDLE WINAPI EvtOpenChannelEnum(EVT_HANDLE session, DWORD flags)
 {
     struct evt_channel_enum *chenum;
     const WCHAR *server;
+    HKEY root, key;
+    DWORD capacity = 0, i, out;
     BOOL ok;
 
     TRACE("(%p %lu)\n", session, flags);
@@ -358,12 +444,40 @@ EVT_HANDLE WINAPI EvtOpenChannelEnum(EVT_HANDLE session, DWORD flags)
     }
     if (!(chenum = evt_alloc_object(EVT_TYPE_CHANNEL_ENUM, sizeof(*chenum))))
         return NULL;
-    if (!open_eventlog_key(server, &chenum->root, &chenum->key))
+    if (!open_eventlog_key(server, &root, &key))
     {
         DWORD err = GetLastError();
         heap_free(chenum);
         SetLastError(err);
         return NULL;
+    }
+    ok = add_subkeys(chenum, key, &capacity);
+    RegCloseKey(key);
+    if (ok && !RegOpenKeyExW(root ? root : HKEY_LOCAL_MACHINE, channels_keyW, 0, KEY_READ, &key))
+    {
+        ok = add_subkeys(chenum, key, &capacity);
+        RegCloseKey(key);
+    }
+    if (root) RegCloseKey(root);
+    if (!ok)
+    {
+        evt_free_channel_enum(chenum);
+        heap_free(chenum);
+        SetLastError(ERROR_OUTOFMEMORY);
+        return NULL;
+    }
+
+    if (chenum->count)
+    {
+        qsort(chenum->names, chenum->count, sizeof(WCHAR *), compare_names);
+        for (i = 1, out = 1; i < chenum->count; i++)
+        {
+            if (!lstrcmpiW(chenum->names[i], chenum->names[out - 1]))
+                heap_free(chenum->names[i]);
+            else
+                chenum->names[out++] = chenum->names[i];
+        }
+        chenum->count = out;
     }
     return chenum;
 }
@@ -371,9 +485,7 @@ EVT_HANDLE WINAPI EvtOpenChannelEnum(EVT_HANDLE session, DWORD flags)
 BOOL WINAPI EvtNextChannelPath(EVT_HANDLE handle, DWORD buffer_len, WCHAR *buffer, DWORD *used)
 {
     struct evt_channel_enum *chenum;
-    WCHAR name[256];
-    DWORD len = ARRAY_SIZE(name);
-    LONG err;
+    DWORD len;
 
     TRACE("(%p %lu %p %p)\n", handle, buffer_len, buffer, used);
 
@@ -384,13 +496,12 @@ BOOL WINAPI EvtNextChannelPath(EVT_HANDLE handle, DWORD buffer_len, WCHAR *buffe
     }
     if (!(chenum = evt_get_object(handle, EVT_TYPE_CHANNEL_ENUM)))
         return FALSE;
-
-    err = RegEnumKeyExW(chenum->key, chenum->index, name, &len, NULL, NULL, NULL, NULL);
-    if (err)
+    if (chenum->index >= chenum->count)
     {
-        SetLastError(err == ERROR_NO_MORE_ITEMS ? ERROR_NO_MORE_ITEMS : err);
+        SetLastError(ERROR_NO_MORE_ITEMS);
         return FALSE;
     }
+    len = lstrlenW(chenum->names[chenum->index]);
     *used = len + 1;
     if (buffer_len < len + 1)
     {
@@ -398,7 +509,7 @@ BOOL WINAPI EvtNextChannelPath(EVT_HANDLE handle, DWORD buffer_len, WCHAR *buffe
         SetLastError(ERROR_INSUFFICIENT_BUFFER);
         return FALSE;
     }
-    memcpy(buffer, name, (len + 1) * sizeof(WCHAR));
+    memcpy(buffer, chenum->names[chenum->index], (len + 1) * sizeof(WCHAR));
     chenum->index++;
     return TRUE;
 }
@@ -543,7 +654,7 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE session, LPCWSTR channel, DWOR
     }
     if (!evt_channel_exists(NULL, channel))
         return NULL;
-    if (lstrlenW(channel) + ARRAY_SIZE(eventlog_keyW) + 1 > ARRAY_SIZE(keyname))
+    if (lstrlenW(channel) + ARRAY_SIZE(channels_keyW) + 1 > ARRAY_SIZE(keyname))
     {
         SetLastError(ERROR_EVT_CHANNEL_NOT_FOUND);
         return NULL;
@@ -551,7 +662,10 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE session, LPCWSTR channel, DWOR
     if (!(config = evt_alloc_object(EVT_TYPE_CHANNEL_CONFIG, sizeof(*config))))
         return NULL;
     config->name = evt_strdupW(channel);
-    lstrcpyW(keyname, eventlog_keyW);
+    config->winevt = !classic_log_exists(NULL, channel);
+    if (config->winevt)
+        winevt_channel(NULL, channel, &config->type, &config->enabled);
+    lstrcpyW(keyname, config->winevt ? channels_keyW : eventlog_keyW);
     lstrcatW(keyname, L"\\");
     lstrcatW(keyname, channel);
     config->keyname = evt_strdupW(keyname);
@@ -565,7 +679,7 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE session, LPCWSTR channel, DWOR
     }
     size = sizeof(value);
     config->max_size = RegGetValueW(HKEY_LOCAL_MACHINE, keyname, L"MaxSize", RRF_RT_REG_DWORD, NULL, &value, &size)
-                       ? 0x80000 : value;
+                       ? (config->winevt ? 1052672 : 0x80000) : value;
     size = sizeof(value);
     config->retention = RegGetValueW(HKEY_LOCAL_MACHINE, keyname, L"Retention", RRF_RT_REG_DWORD, NULL, &value, &size)
                         ? 0 : value;
@@ -594,6 +708,7 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
 {
     struct evt_channel_config *config;
     WCHAR file[MAX_PATH];
+    DWORD bytes;
 
     TRACE("(%p %i %lu %lu %p %p)\n", handle, id, flags, size, buffer, used);
 
@@ -608,10 +723,18 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
     switch (id)
     {
     case EvtChannelConfigEnabled:
+        return put_uint64(buffer, size, used, config->winevt ? config->enabled : TRUE, EvtVarTypeBoolean);
     case EvtChannelConfigClassicEventlog:
-        return put_uint64(buffer, size, used, TRUE, EvtVarTypeBoolean);
+        return put_uint64(buffer, size, used, !config->winevt, EvtVarTypeBoolean);
     case EvtChannelConfigType:
-        return put_uint64(buffer, size, used, 0 /* EvtChannelTypeAdmin */, EvtVarTypeUInt32);
+        return put_uint64(buffer, size, used, config->winevt ? config->type : 0 /* EvtChannelTypeAdmin */,
+                          EvtVarTypeUInt32);
+    case EvtChannelConfigOwningPublisher:
+        bytes = sizeof(file);
+        if (!config->winevt ||
+            RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, L"OwningPublisher", RRF_RT_REG_SZ, NULL, file, &bytes))
+            file[0] = 0;
+        return put_string(buffer, size, used, file);
     case EvtChannelLoggingConfigRetention:
         /* Classic Retention: 0 = overwrite as needed; anything else keeps records */
         return put_uint64(buffer, size, used, config->retention != 0, EvtVarTypeBoolean);
@@ -662,7 +785,8 @@ BOOL WINAPI EvtSetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
             SetLastError(ERROR_INVALID_PARAMETER);
             return FALSE;
         }
-        config->retention = value->BooleanVal ? 0xFFFFFFFF : 0;
+        /* WINEVT Retention is a flag; the classic value is seconds (all ones = never overwrite) */
+        config->retention = value->BooleanVal ? (config->winevt ? 1 : 0xFFFFFFFF) : 0;
         config->dirty = TRUE;
         return TRUE;
     default:
@@ -730,7 +854,7 @@ BOOL WINAPI EvtClose(EVT_HANDLE handle)
         heap_free(((struct evt_log *)obj)->path);
         break;
     case EVT_TYPE_CHANNEL_ENUM:
-        close_eventlog_key(((struct evt_channel_enum *)obj)->root, ((struct evt_channel_enum *)obj)->key);
+        evt_free_channel_enum((struct evt_channel_enum *)obj);
         break;
     case EVT_TYPE_CHANNEL_CONFIG:
         heap_free(((struct evt_channel_config *)obj)->name);

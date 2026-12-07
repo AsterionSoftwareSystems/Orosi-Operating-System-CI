@@ -936,6 +936,18 @@ BOOL WINAPI EvtClose(EVT_HANDLE handle)
     case EVT_TYPE_PUBLISHER:
         evt_free_publisher((struct evt_publisher *)obj);
         break;
+    case EVT_TYPE_PUBLISHER_ENUM:
+        evt_free_publisher_enum((struct evt_publisher_enum *)obj);
+        break;
+    case EVT_TYPE_EVENT_METADATA_ENUM:
+        evt_release_manifest(((struct evt_event_metadata_enum *)obj)->manifest);
+        break;
+    case EVT_TYPE_EVENT_METADATA:
+        evt_release_manifest(((struct evt_event_metadata *)obj)->manifest);
+        break;
+    case EVT_TYPE_OBJECT_ARRAY:
+        evt_release_manifest(((struct evt_object_array *)obj)->manifest);
+        break;
     case EVT_TYPE_SUBSCRIPTION:
         /* Frees the object itself, possibly later from its own thread */
         return evt_close_subscription((struct evt_subscription *)obj);

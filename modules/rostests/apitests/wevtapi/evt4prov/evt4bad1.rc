@@ -1,0 +1,5 @@
+LANGUAGE 0, 0
+
+/* A malformed compiled manifest (mkprov.py): its counts wrap a 32-bit count * size product */
+1 WEVT_TEMPLATE "evt4bad1.wevt"
+1 11 "evt4prov.msg"

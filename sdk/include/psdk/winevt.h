@@ -185,6 +185,21 @@ typedef enum _EVT_PUBLISHER_METADATA_PROPERTY_ID {
     EvtPublisherMetadataPropertyIdEND
 } EVT_PUBLISHER_METADATA_PROPERTY_ID;
 
+typedef enum _EVT_EVENT_METADATA_PROPERTY_ID {
+    EventMetadataEventID = 0,
+    EventMetadataEventVersion,
+    EventMetadataEventChannel,
+    EventMetadataEventLevel,
+    EventMetadataEventOpcode,
+    EventMetadataEventTask,
+    EventMetadataEventKeyword,
+    EventMetadataEventMessageID,
+    EventMetadataEventTemplate,
+    EvtEventMetadataPropertyIdEND
+} EVT_EVENT_METADATA_PROPERTY_ID;
+
+typedef HANDLE EVT_OBJECT_ARRAY_PROPERTY_HANDLE;
+
 typedef enum _EVT_RPC_LOGIN_FLAGS {
     EvtRpcLoginAuthDefault = 0,
     EvtRpcLoginAuthNegotiate,
@@ -329,6 +344,15 @@ BOOL WINAPI EvtGetPublisherMetadataProperty(EVT_HANDLE publisher, EVT_PUBLISHER_
                                             DWORD flags, DWORD buffer_size, PEVT_VARIANT buffer, PDWORD buffer_used);
 BOOL WINAPI EvtFormatMessage(EVT_HANDLE publisher, EVT_HANDLE event, DWORD message_id, DWORD value_count,
                              PEVT_VARIANT values, DWORD flags, DWORD buffer_size, LPWSTR buffer, PDWORD buffer_used);
+EVT_HANDLE WINAPI EvtOpenPublisherEnum(EVT_HANDLE session, DWORD flags);
+BOOL WINAPI EvtNextPublisherId(EVT_HANDLE publisher_enum, DWORD buffer_size, LPWSTR buffer, PDWORD buffer_used);
+EVT_HANDLE WINAPI EvtOpenEventMetadataEnum(EVT_HANDLE publisher, DWORD flags);
+EVT_HANDLE WINAPI EvtNextEventMetadata(EVT_HANDLE metadata_enum, DWORD flags);
+BOOL WINAPI EvtGetEventMetadataProperty(EVT_HANDLE metadata, EVT_EVENT_METADATA_PROPERTY_ID id, DWORD flags,
+                                        DWORD buffer_size, PEVT_VARIANT buffer, PDWORD buffer_used);
+BOOL WINAPI EvtGetObjectArraySize(EVT_OBJECT_ARRAY_PROPERTY_HANDLE array, PDWORD size);
+BOOL WINAPI EvtGetObjectArrayProperty(EVT_OBJECT_ARRAY_PROPERTY_HANDLE array, DWORD property_id, DWORD index,
+                                      DWORD flags, DWORD buffer_size, PEVT_VARIANT buffer, PDWORD buffer_used);
 
 #ifdef __cplusplus
 } /* extern "C" */

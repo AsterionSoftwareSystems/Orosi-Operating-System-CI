@@ -768,8 +768,8 @@ static void format_when(DATE when, WCHAR *out, int count)
     WCHAR date[40], time[40];
 
     if (when <= 0 || !VariantTimeToSystemTime(when, &st) ||
-        !GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, date, ARRAY_SIZE(date)) ||
-        !GetTimeFormatW(LOCALE_USER_DEFAULT, 0, &st, NULL, time, ARRAY_SIZE(time)))
+        !GetDateFormatW(LOCALE_USER_DEFAULT, DATE_SHORTDATE, &st, NULL, date, ARRAYSIZE(date)) ||
+        !GetTimeFormatW(LOCALE_USER_DEFAULT, 0, &st, NULL, time, ARRAYSIZE(time)))
     {
         lstrcpynW(out, L"N/A", count);
         return;
@@ -809,12 +809,12 @@ static void print_task(struct query_opts *o, IRegisteredTask *task, const WCHAR 
     IRegisteredTask_get_State(task, &state);
     IRegisteredTask_get_Enabled(task, &on);
     if (!on) enabled = L"Disabled";
-    if (IRegisteredTask_get_NextRunTime(task, &when) == S_OK) format_when(when, next, ARRAY_SIZE(next));
+    if (IRegisteredTask_get_NextRunTime(task, &when) == S_OK) format_when(when, next, ARRAYSIZE(next));
     if (o->verbose)
     {
         when = 0;
-        if (IRegisteredTask_get_LastRunTime(task, &when) == S_OK) format_when(when, last, ARRAY_SIZE(last));
-        if (IRegisteredTask_get_LastTaskResult(task, &code) == S_OK) _snwprintf(result, ARRAY_SIZE(result), L"%ld", code);
+        if (IRegisteredTask_get_LastRunTime(task, &when) == S_OK) format_when(when, last, ARRAYSIZE(last));
+        if (IRegisteredTask_get_LastTaskResult(task, &code) == S_OK) _snwprintf(result, ARRAYSIZE(result), L"%ld", code);
         hres = IRegisteredTask_get_Definition(task, &def);
         if (hres == S_OK && def)
         {
@@ -825,17 +825,17 @@ static void print_task(struct query_opts *o, IRegisteredTask *task, const WCHAR 
             if (ITaskDefinition_get_RegistrationInfo(def, &info) == S_OK && info)
             {
                 text = NULL;
-                if (IRegistrationInfo_get_Author(info, &text) == S_OK && text) lstrcpynW(author, text, ARRAY_SIZE(author));
+                if (IRegistrationInfo_get_Author(info, &text) == S_OK && text) lstrcpynW(author, text, ARRAYSIZE(author));
                 SysFreeString(text);
                 text = NULL;
-                if (IRegistrationInfo_get_Description(info, &text) == S_OK && text && *text) lstrcpynW(comment, text, ARRAY_SIZE(comment));
+                if (IRegistrationInfo_get_Description(info, &text) == S_OK && text && *text) lstrcpynW(comment, text, ARRAYSIZE(comment));
                 SysFreeString(text);
                 IRegistrationInfo_Release(info);
             }
             if (ITaskDefinition_get_Principal(def, &principal) == S_OK && principal)
             {
                 text = NULL;
-                if (IPrincipal_get_UserId(principal, &text) == S_OK && text) lstrcpynW(runas, text, ARRAY_SIZE(runas));
+                if (IPrincipal_get_UserId(principal, &text) == S_OK && text) lstrcpynW(runas, text, ARRAYSIZE(runas));
                 SysFreeString(text);
                 IPrincipal_Release(principal);
             }
@@ -853,7 +853,7 @@ static void print_task(struct query_opts *o, IRegisteredTask *task, const WCHAR 
 
                         IExecAction_get_Path(exec, &p);
                         IExecAction_get_Arguments(exec, &a);
-                        _snwprintf(cmdline, ARRAY_SIZE(cmdline), L"%s%s%s", p ? p : L"", a && *a ? L" " : L"", a ? a : L"");
+                        _snwprintf(cmdline, ARRAYSIZE(cmdline), L"%s%s%s", p ? p : L"", a && *a ? L" " : L"", a ? a : L"");
                         SysFreeString(p);
                         SysFreeString(a);
                         IExecAction_Release(exec);
@@ -866,7 +866,7 @@ static void print_task(struct query_opts *o, IRegisteredTask *task, const WCHAR 
         }
     }
 
-    _snwprintf(full, ARRAY_SIZE(full), L"%s", path ? path : L"");
+    _snwprintf(full, ARRAYSIZE(full), L"%s", path ? path : L"");
     if (o->fmt == FMT_TABLE)
     {
         if (!o->header_done && !o->no_header)
@@ -959,7 +959,7 @@ static void query_folder(struct query_opts *o, ITaskFolder *folder, const WCHAR 
 static int query_command(int argc, WCHAR *argv[])
 {
     struct query_opts o = { FMT_TABLE };
-    DWORD host_len = ARRAY_SIZE(o.host);
+    DWORD host_len = ARRAYSIZE(o.host);
     ITaskFolder *root;
 
     GetComputerNameW(o.host, &host_len);

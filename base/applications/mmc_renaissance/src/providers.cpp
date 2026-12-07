@@ -187,9 +187,10 @@ Text taskResult(DWORD result){
 // Last/next run from the task object, then the bounded history the Schedule service keeps for it (local only, newest first).
 void appendTaskHistory(Rows& out,const Text& path,IRegisteredTask* item){
     struct Entry{ULONGLONG start,end;DWORD result,reserved;};
-    DATE when=0;SYSTEMTIME st{};FILETIME ft{};Text detail;LONG code=0;
-    if(item->get_LastTaskResult(&code)==S_OK&&item->get_LastRunTime(&when)==S_OK&&when>0&&VariantTimeToSystemTime(when,&st))
-        detail=L"Last run "+taskTime((SystemTimeToFileTime(&st,&ft),ft))+L" ("+taskResult(static_cast<DWORD>(code))+L")";
+    DATE when=0;SYSTEMTIME st{},utc{};FILETIME ft{};Text detail;LONG code=0;
+    // get_LastRunTime is local time; the labels here are UTC.
+    if(item->get_LastTaskResult(&code)==S_OK&&item->get_LastRunTime(&when)==S_OK&&when>0&&VariantTimeToSystemTime(when,&st)&&TzSpecificLocalTimeToSystemTime(nullptr,&st,&utc))
+        detail=L"Last run "+taskTime((SystemTimeToFileTime(&utc,&ft),ft))+L" ("+taskResult(static_cast<DWORD>(code))+L")";
     else detail=L"Never run";
     if(out.size()<limit)out.push_back({path,L"Last run",detail});
     Text key=L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskState"+path;

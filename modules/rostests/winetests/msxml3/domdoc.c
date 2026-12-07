@@ -18589,8 +18589,7 @@ static void test_load_system_msc(void)
         }
         IStream_Release(stream);
         IXMLDOMDocument2_Release(doc);
-        ok(hr_stream == S_OK && by_stream == VARIANT_TRUE, "MSC %s combo %d size %lu head %02x%02x%02x%02x: stream hr %#lx ok %d parseError %#lx
-",
+        ok(hr_stream == S_OK && by_stream == VARIANT_TRUE, "MSC %s combo %d size %lu head %02x%02x%02x%02x: stream hr %#lx ok %d parseError %#lx\n",
                 wine_dbgstr_w(files[i]), combo, size, head[0], head[1], head[2], head[3], hr_stream, by_stream, code);
         }
 

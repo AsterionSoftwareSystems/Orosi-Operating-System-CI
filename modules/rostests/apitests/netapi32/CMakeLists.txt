@@ -4,6 +4,7 @@ list(APPEND SOURCE
     NetUserDelete.c
     NetLocalGroupAddMembers.c
     NetLocalGroupEnum.c
+    NetShareEnum.c
     NetUserEnum.c
     NetUserGetLocalGroups.c
     NetUserModals.c

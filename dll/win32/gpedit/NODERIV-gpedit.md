@@ -44,3 +44,13 @@ in-body revision number; they were accessed **2026-12-07** on learn.microsoft.co
 Recorded so the claim survives a later spec revision.
 
 Pending: Dwight's clean-room sign-off on this note (owner's condition 3).
+
+## gpsvc apply scope (local GPO)
+
+`base/system/gpsvc` applies **Machine policy only** for now. gpsvc is hosted by
+`svchost -k netsvcs` as LocalSystem, so applying the User `Registry.pol` section
+there would write SYSTEM's own hive (S-1-5-18, `HKEY_CURRENT_USER` of the service),
+not the logged-on user's. User policy is deferred to a user-context applier
+(logon / `RegOpenCurrentUser` on impersonation). The user refresh events are still
+created so userenv's `RefreshPolicy(FALSE)` IPC succeeds, but their signals are not
+acted on until the user-context applier lands. (Dwight GPO-2 review MUST 2, option b.)

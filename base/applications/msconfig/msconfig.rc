@@ -16,6 +16,8 @@ IDI_APPICON ICON "res/msconfig.ico"
 /* requireAdministrator + autoElevate: started without a prompt only when the trusted image list has it */
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "res/msconfig.exe.manifest"
 
+#include "bootpage.rc"
+
 /* UTF-8 */
 #pragma code_page(65001)
 

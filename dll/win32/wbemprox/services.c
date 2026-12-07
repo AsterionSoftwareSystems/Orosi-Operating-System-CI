@@ -578,9 +578,43 @@ WCHAR *query_from_path( const struct path *path )
 
     if (path->filter)
     {
+#ifdef __REACTOS__
+        /* Multi-key relative paths (A="x",B="y") become A="x" AND B="y" */
+        WCHAR *filter, *q;
+        const WCHAR *p;
+        WCHAR quote = 0;
+
+        if (!(filter = malloc( (path->filter_len * 5 + 1) * sizeof(WCHAR) ))) return NULL;
+        for (p = path->filter, q = filter; *p; p++)
+        {
+            if (quote)
+            {
+                if (*p == '\\' && p[1]) { *q++ = *p++; *q++ = *p; continue; }
+                if (*p == quote) quote = 0;
+            }
+            else if (*p == '"' || *p == '\'') quote = *p;
+            else if (*p == ',')
+            {
+                memcpy( q, L" AND ", 5 * sizeof(WCHAR) );
+                q += 5;
+                continue;
+            }
+            *q++ = *p;
+        }
+        *q = 0;
+        len = path->class_len + lstrlenW( filter ) + ARRAY_SIZE(selectW);
+        if (!(query = malloc( len * sizeof(WCHAR) )))
+        {
+            free( filter );
+            return NULL;
+        }
+        swprintf( query, len, selectW, path->class, filter );
+        free( filter );
+#else
         len = path->class_len + path->filter_len + ARRAY_SIZE(selectW);
         if (!(query = malloc( len * sizeof(WCHAR) ))) return NULL;
         swprintf( query, len, selectW, path->class, path->filter );
+#endif
     }
     else
     {

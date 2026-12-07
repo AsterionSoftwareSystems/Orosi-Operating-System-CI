@@ -15,6 +15,7 @@
 #include "freeldrpage.h"
 #include "systempage.h"
 #include "generalpage.h"
+#include "bootpage.h"
 
 HINSTANCE hInst = 0;
 
@@ -25,6 +26,32 @@ HICON hDialogIconBig = NULL;
 HICON hDialogIconSmall = NULL;
 
 void MsConfig_OnTabWndSelChange(void);
+
+/* Tab pages in tab order; the FREELDR.INI raw view is listed only when
+ * FreeLoader's store is the active boot configuration provider. */
+static HWND hPages[8];
+static UINT PageCount;
+
+VOID MsConfig_SetApplyEnabled(BOOL Enabled)
+{
+    if (hMainWnd)
+        EnableWindow(GetDlgItem(hMainWnd, IDC_BTN_APPLY), Enabled);
+}
+
+static VOID AddPage(HWND hPage, UINT StringId)
+{
+    TCHAR szTemp[256];
+    TCITEM item;
+
+    if (!hPage || PageCount >= _countof(hPages))
+        return;
+    LoadString(hInst, StringId, szTemp, 256);
+    memset(&item, 0, sizeof(TCITEM));
+    item.mask = TCIF_TEXT;
+    item.pszText = szTemp;
+    (void)TabCtrl_InsertItem(hTabWnd, PageCount, &item);
+    hPages[PageCount++] = hPage;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 // Taken from WinSpy++ 1.7
@@ -97,12 +124,15 @@ VOID DisableAllExcept(HWND hTabDlg, UINT idExcept)
 BOOL OnCreate(HWND hWnd)
 {
     TCHAR   szTemp[256];
-    TCITEM  item;
 
     hTabWnd = GetDlgItem(hWnd, IDC_TAB);
     hGeneralPage = CreateDialog(hInst, MAKEINTRESOURCE(IDD_GENERAL_PAGE), hWnd,  GeneralPageWndProc); EnableDialogTheme(hGeneralPage);
     hSystemPage = CreateDialog(hInst, MAKEINTRESOURCE(IDD_SYSTEM_PAGE), hWnd,  SystemPageWndProc); EnableDialogTheme(hSystemPage);
-    hFreeLdrPage = CreateDialog(hInst, MAKEINTRESOURCE(IDD_FREELDR_PAGE), hWnd,  FreeLdrPageWndProc); EnableDialogTheme(hFreeLdrPage);
+    hBootPage = CreateDialog(hInst, MAKEINTRESOURCE(IDD_BOOT_PAGE), hWnd,  BootPageWndProc); EnableDialogTheme(hBootPage);
+    if (BootPageIsFreeLoaderStore())
+    {
+        hFreeLdrPage = CreateDialog(hInst, MAKEINTRESOURCE(IDD_FREELDR_PAGE), hWnd,  FreeLdrPageWndProc); EnableDialogTheme(hFreeLdrPage);
+    }
     hServicesPage = CreateDialog(hInst, MAKEINTRESOURCE(IDD_SERVICES_PAGE), hWnd,  ServicesPageWndProc); EnableDialogTheme(hServicesPage);
     hStartupPage = CreateDialog(hInst, MAKEINTRESOURCE(IDD_STARTUP_PAGE), hWnd,  StartupPageWndProc); EnableDialogTheme(hStartupPage);
     hToolsPage = CreateDialog(hInst, MAKEINTRESOURCE(IDD_TOOLS_PAGE), hWnd,  ToolsPageWndProc); EnableDialogTheme(hToolsPage);
@@ -111,46 +141,18 @@ BOOL OnCreate(HWND hWnd)
     SetWindowText(hWnd, szTemp);
 
     // Insert Tab Pages
-    LoadString(hInst, IDS_TAB_GENERAL, szTemp, 256);
-    memset(&item, 0, sizeof(TCITEM));
-    item.mask = TCIF_TEXT;
-    item.pszText = szTemp;
-    (void)TabCtrl_InsertItem(hTabWnd, 0, &item);
-
-    LoadString(hInst, IDS_TAB_SYSTEM, szTemp, 256);
-    memset(&item, 0, sizeof(TCITEM));
-    item.mask = TCIF_TEXT;
-    item.pszText = szTemp;
-    (void)TabCtrl_InsertItem(hTabWnd, 1, &item);
-
-    LoadString(hInst, IDS_TAB_FREELDR, szTemp, 256);
-    memset(&item, 0, sizeof(TCITEM));
-    item.mask = TCIF_TEXT;
-    item.pszText = szTemp;
-    (void)TabCtrl_InsertItem(hTabWnd, 2, &item);
-
-    LoadString(hInst, IDS_TAB_SERVICES, szTemp, 256);
-    memset(&item, 0, sizeof(TCITEM));
-    item.mask = TCIF_TEXT;
-    item.pszText = szTemp;
-    (void)TabCtrl_InsertItem(hTabWnd, 3, &item);
-
-    LoadString(hInst, IDS_TAB_STARTUP, szTemp, 256);
-    memset(&item, 0, sizeof(TCITEM));
-    item.mask = TCIF_TEXT;
-    item.pszText = szTemp;
-    (void)TabCtrl_InsertItem(hTabWnd, 4, &item);
-
-    LoadString(hInst, IDS_TAB_TOOLS, szTemp, 256);
-    memset(&item, 0, sizeof(TCITEM));
-    item.mask = TCIF_TEXT;
-    item.pszText = szTemp;
-    (void)TabCtrl_InsertItem(hTabWnd, 5, &item);
+    PageCount = 0;
+    AddPage(hGeneralPage, IDS_TAB_GENERAL);
+    AddPage(hSystemPage, IDS_TAB_SYSTEM);
+    AddPage(hBootPage, IDS_TAB_BOOT);
+    AddPage(hFreeLdrPage, IDS_TAB_FREELDR);
+    AddPage(hServicesPage, IDS_TAB_SERVICES);
+    AddPage(hStartupPage, IDS_TAB_STARTUP);
+    AddPage(hToolsPage, IDS_TAB_TOOLS);
 
     MsConfig_OnTabWndSelChange();
 
-    // FIXME: We don't support applying anything
-    EnableWindow(GetDlgItem(hWnd, IDOK), FALSE);
+    // Only the Boot page applies changes so far; Apply follows its pending state
     EnableWindow(GetDlgItem(hWnd, IDC_BTN_APPLY), FALSE);
     EnableWindow(GetDlgItem(hWnd, IDC_BTN_HELP), FALSE);
     return TRUE;
@@ -159,61 +161,18 @@ BOOL OnCreate(HWND hWnd)
 
 void MsConfig_OnTabWndSelChange(void)
 {
-    switch (TabCtrl_GetCurSel(hTabWnd)) {
-    case 0: //General
-        ShowWindow(hGeneralPage, SW_SHOW);
-        ShowWindow(hSystemPage, SW_HIDE);
-        ShowWindow(hFreeLdrPage, SW_HIDE);
-        ShowWindow(hServicesPage, SW_HIDE);
-        ShowWindow(hStartupPage, SW_HIDE);
-        ShowWindow(hToolsPage, SW_HIDE);
-        BringWindowToTop(hGeneralPage);
-        break;
-    case 1: //SYSTEM.INI
-        ShowWindow(hGeneralPage, SW_HIDE);
-        ShowWindow(hSystemPage, SW_SHOW);
-        ShowWindow(hToolsPage, SW_HIDE);
-        ShowWindow(hStartupPage, SW_HIDE);
-        ShowWindow(hFreeLdrPage, SW_HIDE);
-        ShowWindow(hServicesPage, SW_HIDE);
-        BringWindowToTop(hSystemPage);
-        break;
-    case 2: //Freeldr
-        ShowWindow(hGeneralPage, SW_HIDE);
-        ShowWindow(hSystemPage, SW_HIDE);
-        ShowWindow(hFreeLdrPage, SW_SHOW);
-        ShowWindow(hServicesPage, SW_HIDE);
-        ShowWindow(hStartupPage, SW_HIDE);
-        ShowWindow(hToolsPage, SW_HIDE);
-        BringWindowToTop(hFreeLdrPage);
-        break;
-    case 3: //Services
-        ShowWindow(hGeneralPage, SW_HIDE);
-        ShowWindow(hSystemPage, SW_HIDE);
-        ShowWindow(hFreeLdrPage, SW_HIDE);
-        ShowWindow(hServicesPage, SW_SHOW);
-        ShowWindow(hStartupPage, SW_HIDE);
-        ShowWindow(hToolsPage, SW_HIDE);
-        BringWindowToTop(hServicesPage);
-        break;
-    case 4: //startup
-        ShowWindow(hGeneralPage, SW_HIDE);
-        ShowWindow(hSystemPage, SW_HIDE);
-        ShowWindow(hFreeLdrPage, SW_HIDE);
-        ShowWindow(hServicesPage, SW_HIDE);
-        ShowWindow(hStartupPage, SW_SHOW);
-        ShowWindow(hToolsPage, SW_HIDE);
-        BringWindowToTop(hStartupPage);
-        break;
-    case 5: //Tools
-        ShowWindow(hGeneralPage, SW_HIDE);
-        ShowWindow(hSystemPage, SW_HIDE);
-        ShowWindow(hFreeLdrPage, SW_HIDE);
-        ShowWindow(hServicesPage, SW_HIDE);
-        ShowWindow(hStartupPage, SW_HIDE);
-        ShowWindow(hToolsPage, SW_SHOW);
-        BringWindowToTop(hToolsPage);
-        break;
+    INT nSel = TabCtrl_GetCurSel(hTabWnd);
+    UINT i;
+
+    for (i = 0; i < PageCount; i++)
+    {
+        if ((INT)i != nSel)
+            ShowWindow(hPages[i], SW_HIDE);
+    }
+    if (nSel >= 0 && (UINT)nSel < PageCount)
+    {
+        ShowWindow(hPages[nSel], SW_SHOW);
+        BringWindowToTop(hPages[nSel]);
     }
 }
 
@@ -277,10 +236,14 @@ MsConfigWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 
         case WM_COMMAND:
 
-            if (LOWORD(wParam) == IDOK)
+            if (LOWORD(wParam) == IDC_BTN_APPLY)
             {
-                //MsConfig_OnSaveChanges();
+                BootPageApply();
+                return TRUE;
             }
+
+            if (LOWORD(wParam) == IDOK && !BootPageApply())
+                return TRUE;
 
             if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL) {
                 EndDialog(hDlg, LOWORD(wParam));
@@ -316,6 +279,8 @@ MsConfigWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
                 DestroyWindow(hStartupPage);
             if (hFreeLdrPage)
                 DestroyWindow(hFreeLdrPage);
+            if (hBootPage)
+                DestroyWindow(hBootPage);
             if (hSystemPage)
                 DestroyWindow(hSystemPage);
             if (hDialogIconBig)

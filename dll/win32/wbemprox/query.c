@@ -1294,6 +1294,9 @@ VARTYPE to_vartype( CIMTYPE type )
     case CIM_UINT64:    return VT_UI8;
 
     case CIM_REAL32:    return VT_R4;
+#ifdef __REACTOS__
+    case CIM_OBJECT:    return VT_UNKNOWN;
+#endif
 
     default:
         ERR( "unhandled type %lu\n", type );
@@ -1324,6 +1327,16 @@ SAFEARRAY *to_safearray( const struct array *array, CIMTYPE basetype )
             }
             SysFreeString( str );
         }
+#ifdef __REACTOS__
+        else if (vartype == VT_UNKNOWN)
+        {
+            if (SafeArrayPutElement( ret, &i, *(IUnknown **)ptr ) != S_OK)
+            {
+                SafeArrayDestroy( ret );
+                return NULL;
+            }
+        }
+#endif
         else
         {
             UINT32 v;
@@ -1545,6 +1558,9 @@ static CIMTYPE to_cimtype( VARTYPE type )
     case VT_UI4:   return CIM_UINT32;
     case VT_I8:    return CIM_SINT64;
     case VT_UI8:   return CIM_UINT64;
+#ifdef __REACTOS__
+    case VT_UNKNOWN: return CIM_OBJECT;
+#endif
     default:
         ERR("unhandled type %u\n", type);
         break;
@@ -1643,6 +1659,23 @@ HRESULT to_longlong( VARIANT *var, LONGLONG *val, CIMTYPE *type )
     case VT_NULL:
         *val = 0;
         break;
+#ifdef __REACTOS__
+    case VT_I8:
+        *val = V_I8( var );
+        *type = CIM_SINT64;
+        break;
+    case VT_UI8:
+        *val = V_UI8( var );
+        *type = CIM_UINT64;
+        break;
+    case VT_UNKNOWN:
+    case VT_DISPATCH:
+        /* embedded object: the record keeps a reference */
+        if (V_UNKNOWN( var )) IUnknown_AddRef( V_UNKNOWN( var ) );
+        *val = (INT_PTR)V_UNKNOWN( var );
+        *type = CIM_OBJECT;
+        break;
+#endif
     default:
         ERR("unhandled type %u\n", V_VT( var ));
         return WBEM_E_FAILED;

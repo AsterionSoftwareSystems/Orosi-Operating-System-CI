@@ -2,8 +2,13 @@
  * gpsvc - Group Policy Client service (local GPO). svchost-hosted (netsvcs).
  * Creates the policy-refresh events that userenv's RefreshPolicy/RefreshPolicyEx
  * signal, and on each signal (and at start, and on a background interval) applies
- * %SystemRoot%\System32\GroupPolicy\{Machine,User}\Registry.pol to HKLM/HKCU via
+ * the Machine %SystemRoot%\System32\GroupPolicy\Machine\Registry.pol to HKLM via
  * gpedit.dll's ApplyLocalPolicy. Local GPO only.
+ *
+ * Machine policy only for now: gpsvc runs as LocalSystem, so applying the User
+ * section here would write SYSTEM's own hive (S-1-5-18), not the logged-on user's.
+ * User policy is deferred to a user-context applier (logon / RegOpenCurrentUser on
+ * impersonation); until then the User section is intentionally not applied.
  *
  * Clean-room: the event-name strings are the IPC contract with userenv (match
  * dll/win32/userenv/gpolicy.c); the service/registry APIs are the public Win32
@@ -151,14 +156,12 @@ VOID WINAPI SvcEntry_gpsvc(DWORD argc, LPWSTR *argv)
         if (r == WAIT_OBJECT_0 + 4)
             break; /* stop */
         if (r == WAIT_TIMEOUT)
-        {
-            ApplySection(TRUE); /* background refresh */
-            ApplySection(FALSE);
-        }
+            ApplySection(TRUE); /* background refresh (machine only) */
         else if (r == WAIT_OBJECT_0 + 0 || r == WAIT_OBJECT_0 + 1)
             ApplySection(TRUE);
-        else if (r == WAIT_OBJECT_0 + 2 || r == WAIT_OBJECT_0 + 3)
-            ApplySection(FALSE);
+        /* user-policy refresh signals (uR/uF) are consumed but not applied here:
+         * applying as LocalSystem would write SYSTEM's hive. User policy is deferred
+         * to a user-context applier. */
     }
 
     CloseHandle(mR);

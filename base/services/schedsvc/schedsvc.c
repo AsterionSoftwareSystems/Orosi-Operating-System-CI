@@ -662,6 +662,18 @@ HRESULT __cdecl SchRpcSetSecurity(const WCHAR *path, const WCHAR *sddl, DWORD fl
         return E_INVALIDARG;
     }
 
+    /* the SDDL's P/AI state decides whether the DACL keeps inheriting from the task folder */
+    if (info & DACL_SECURITY_INFORMATION)
+    {
+        SECURITY_DESCRIPTOR_CONTROL control;
+        DWORD revision;
+
+        if (GetSecurityDescriptorControl(sd, &control, &revision) && (control & SE_DACL_PROTECTED))
+            info |= PROTECTED_DACL_SECURITY_INFORMATION;
+        else
+            info |= UNPROTECTED_DACL_SECURITY_INFORMATION;
+    }
+
     full_name = get_full_name(path, NULL);
     if (!full_name)
     {

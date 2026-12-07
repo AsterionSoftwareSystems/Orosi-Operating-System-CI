@@ -141,7 +141,7 @@ struct Dialog {
         auto old =
             SelectObject(dc, font ? static_cast<HGDIOBJ>(font) : GetStockObject(DEFAULT_GUI_FONT));
         for (int j = 0; j < 6; ++j) {
-            int ht = height(dc, lines[j], 395);
+            int ht = lines[j].empty() ? 0 : height(dc, lines[j], 395);
             place(22 + j, 53, y, 395, ht);
             y += ht;
         }

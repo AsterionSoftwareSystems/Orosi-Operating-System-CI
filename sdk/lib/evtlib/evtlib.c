@@ -12,6 +12,7 @@
 /* INCLUDES ******************************************************************/
 
 #include "evtlib.h"
+#include "evtxstore.h"
 
 #define NDEBUG
 #include <debug.h>
@@ -914,6 +915,62 @@ Continue:
 
 /* FUNCTIONS *****************************************************************/
 
+/* ------------------------------------------------------------------------ */
+/* .evtx logs: the store lives in evtxlib and reaches the file through these */
+
+static NTSTATUS NTAPI
+ElfxRead(PVOID Context, ULONGLONG Offset, PVOID Buffer, ULONG Length, PULONG Done)
+{
+    PEVTLOGFILE LogFile = Context;
+    LARGE_INTEGER FileOffset;
+    SIZE_T ReadLength = 0;
+    NTSTATUS Status;
+
+    FileOffset.QuadPart = Offset;
+    Status = LogFile->FileRead(LogFile, &FileOffset, Buffer, Length, &ReadLength);
+    *Done = (ULONG)ReadLength;
+    return (Status == STATUS_END_OF_FILE) ? STATUS_SUCCESS : Status;
+}
+
+static NTSTATUS NTAPI
+ElfxWrite(PVOID Context, ULONGLONG Offset, const VOID *Buffer, ULONG Length)
+{
+    PEVTLOGFILE LogFile = Context;
+    LARGE_INTEGER FileOffset;
+    SIZE_T Written = 0;
+    NTSTATUS Status;
+
+    FileOffset.QuadPart = Offset;
+    Status = LogFile->FileWrite(LogFile, &FileOffset, (PVOID)Buffer, Length, &Written);
+    if (NT_SUCCESS(Status) && Written != Length)
+        Status = STATUS_DISK_FULL;
+    return Status;
+}
+
+static NTSTATUS NTAPI
+ElfxSetSize(PVOID Context, ULONGLONG Size)
+{
+    PEVTLOGFILE LogFile = Context;
+    return LogFile->FileSetSize(LogFile, (ULONG)Size, 0);
+}
+
+static NTSTATUS NTAPI
+ElfxFlush(PVOID Context)
+{
+    PEVTLOGFILE LogFile = Context;
+    return LogFile->FileFlush(LogFile, NULL, 0);
+}
+
+static VOID
+ElfxIo(PEVTLOGFILE LogFile, EVTX_STORE_IO *Io)
+{
+    Io->Context = LogFile;
+    Io->Read = ElfxRead;
+    Io->Write = ElfxWrite;
+    Io->SetSize = ElfxSetSize;
+    Io->Flush = ElfxFlush;
+}
+
 NTSTATUS
 NTAPI
 ElfCreateFile(
@@ -963,6 +1020,28 @@ ElfCreateFile(
         }
     }
 
+    /* A .evtx file (by its signature, or by its name when new or empty) goes to the EVTX store */
+    if (FileRead && FileWrite && LogFile->FileName.Buffer)
+    {
+        EVTX_STORE_IO Io;
+
+        ElfxIo(LogFile, &Io);
+        if (EvtxStoreProbe(&Io, LogFile->FileName.Buffer, LogFile->FileName.Length / sizeof(WCHAR), CreateNew))
+        {
+            LogFile->ReadOnly = ReadOnly;
+            Status = EvtxStoreOpen(&Io, LogFile->FileName.Buffer, LogFile->FileName.Length / sizeof(WCHAR),
+                                   CreateNew, ReadOnly, MaxSize, Retention, &LogFile->Evtx);
+            if (NT_SUCCESS(Status))
+            {
+                LogFile->Header.MaxSize = MaxSize;
+                LogFile->Header.Retention = Retention;
+                return Status;
+            }
+            LogFile->Evtx = NULL;
+            goto Quit;
+        }
+    }
+
     LogFile->OffsetInfo = LogFile->Allocate(OFFSET_INFO_INCREMENT * sizeof(EVENT_OFFSET_INFO),
                                             HEAP_ZERO_MEMORY,
                                             TAG_ELF);
@@ -1008,6 +1087,9 @@ ElfReCreateFile(
 {
     ASSERT(LogFile);
 
+    if (LogFile->Evtx)
+        return EvtxStoreClear(LogFile->Evtx);
+
     LogFile->OffsetInfoNext = 0;
 
     return ElfpInitNewFile(LogFile,
@@ -1035,6 +1117,19 @@ ElfBackupFile(
     PVOID Buffer = NULL;
 
     ASSERT(LogFile);
+
+    if (LogFile->Evtx)
+    {
+        EVTX_STORE_IO Io;
+
+        RtlZeroMemory(BackupLogFile, sizeof(*BackupLogFile));
+        BackupLogFile->FileSetSize = LogFile->FileSetSize;
+        BackupLogFile->FileWrite = LogFile->FileWrite;
+        BackupLogFile->FileRead = LogFile->FileRead;
+        BackupLogFile->FileFlush = LogFile->FileFlush;
+        ElfxIo(BackupLogFile, &Io);
+        return EvtxStoreBackup(LogFile->Evtx, &Io);
+    }
 
     RtlZeroMemory(BackupLogFile, sizeof(*BackupLogFile));
 
@@ -1183,6 +1278,9 @@ ElfFlushFile(
 
     ASSERT(LogFile);
 
+    if (LogFile->Evtx)
+        return EvtxStoreFlush(LogFile->Evtx);
+
     if (LogFile->ReadOnly)
         return STATUS_SUCCESS; // STATUS_ACCESS_DENIED;
 
@@ -1224,6 +1322,16 @@ ElfCloseFile(  // ElfFree
 {
     ASSERT(LogFile);
 
+    if (LogFile->Evtx)
+    {
+        EvtxStoreClose(LogFile->Evtx);
+        LogFile->Evtx = NULL;
+        if (LogFile->FileName.Buffer)
+            LogFile->Free(LogFile->FileName.Buffer, 0, TAG_ELF);
+        RtlInitEmptyUnicodeString(&LogFile->FileName, NULL, 0);
+        return;
+    }
+
     /* Flush the log file */
     ElfFlushFile(LogFile);
 
@@ -1245,6 +1353,9 @@ ElfReadRecord(
     OUT PSIZE_T BytesRead OPTIONAL,
     OUT PSIZE_T BytesNeeded OPTIONAL)
 {
+    if (LogFile && LogFile->Evtx)
+        return EvtxStoreRead(LogFile->Evtx, RecordNumber, Record, BufSize, BytesRead, BytesNeeded);
+
     NTSTATUS Status;
     LARGE_INTEGER FileOffset;
     ULONG RecOffset;
@@ -1314,6 +1425,9 @@ ElfWriteRecord(
     IN PEVENTLOGRECORD Record,
     IN SIZE_T BufSize)
 {
+    if (LogFile && LogFile->Evtx)
+        return EvtxStoreWrite(LogFile->Evtx, Record, BufSize);
+
     NTSTATUS Status;
     LARGE_INTEGER FileOffset, NextOffset;
     SIZE_T ReadLength, WrittenLength;
@@ -1647,6 +1761,8 @@ ElfGetOldestRecord(
     IN PEVTLOGFILE LogFile)
 {
     ASSERT(LogFile);
+    if (LogFile->Evtx)
+        return EvtxStoreOldest(LogFile->Evtx);
     return LogFile->Header.OldestRecordNumber;
 }
 
@@ -1656,6 +1772,8 @@ ElfGetCurrentRecord(
     IN PEVTLOGFILE LogFile)
 {
     ASSERT(LogFile);
+    if (LogFile->Evtx)
+        return EvtxStoreCurrent(LogFile->Evtx);
     return LogFile->Header.CurrentRecordNumber;
 }
 
@@ -1665,6 +1783,8 @@ ElfGetFlags(
     IN PEVTLOGFILE LogFile)
 {
     ASSERT(LogFile);
+    if (LogFile->Evtx)
+        return EvtxStoreFlags(LogFile->Evtx);
     return LogFile->Header.Flags;
 }
 

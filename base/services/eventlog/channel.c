@@ -9,6 +9,7 @@
  */
 
 #include "eventlog.h"
+#include "evtxstore.h"
 
 #include <wmistr.h>
 #include <evntrace.h>
@@ -54,8 +55,8 @@ typedef struct _PUBLISHER
 } PUBLISHER, *PPUBLISHER;
 
 /*
- * Channel store. The hosted channel log uses the classic evtlib store for now;
- * the switch to EVTX (card mr-evt-5-evtx-storage) replaces these two functions only.
+ * Channel store: winevt\Logs\<name>.evtx. evtlib hands a .evtx file to the evtxlib store,
+ * so the rest of the service (reads, notifications, rate limit) is the same for every log.
  */
 static NTSTATUS ChannelStoreOpen(PCWSTR Name, PCWSTR FilePath, ULONG MaxSize, ULONG Retention, PLOGFILE *LogFile);
 static NTSTATUS ChannelStoreWrite(PLOGFILE LogFile, PEVENTLOGRECORD Record, SIZE_T Size);
@@ -85,16 +86,113 @@ ChannelCreateLogDirectory(VOID)
 }
 
 static NTSTATUS
-ChannelStoreOpen(PCWSTR Name, PCWSTR FilePath, ULONG MaxSize, ULONG Retention, PLOGFILE *LogFile)
+ChannelLogOpen(PCWSTR Name, PCWSTR FilePath, ULONG MaxSize, ULONG Retention, BOOLEAN Permanent, BOOLEAN ReadOnly,
+               PLOGFILE *LogFile)
 {
     UNICODE_STRING FileName;
     NTSTATUS Status;
 
     if (!RtlDosPathNameToNtPathName_U(FilePath, &FileName, NULL, NULL))
         return STATUS_OBJECT_PATH_INVALID;
-    Status = LogfCreate(LogFile, Name, &FileName, MaxSize, Retention, TRUE, FALSE);
+    Status = LogfCreate(LogFile, Name, &FileName, MaxSize, Retention, Permanent, ReadOnly);
     RtlFreeHeap(RtlGetProcessHeap(), 0, FileName.Buffer);
     return Status;
+}
+
+/*
+ * EVT-2 stored hosted channels as <name>.evt. When only that file exists, its records are
+ * copied in order, with their numbers, into the new <name>.evtx, and the old file is kept
+ * as <name>.evt.migrated. If anything fails, the new file is removed and the channel stays
+ * on its .evt file (Legacy is then the path to use). Returns TRUE when the .evtx is the store.
+ */
+static BOOL
+ChannelMigrateLegacyFile(PCWSTR Name, PCWSTR EvtxPath, PWSTR Legacy, DWORD LegacyCount, ULONG MaxSize,
+                         ULONG Retention)
+{
+    WCHAR Kept[MAX_PATH + 16];
+    PLOGFILE Old = NULL, New = NULL;
+    PEVENTLOGRECORD Record = NULL;
+    SIZE_T Size = 0x10000, Read, Needed;
+    ULONG Number, Current, Copied = 0;
+    NTSTATUS Status;
+    SIZE_T Length = wcslen(EvtxPath);
+
+    if (Length < 2 || FAILED(StringCchCopyW(Legacy, LegacyCount, EvtxPath)))
+        return TRUE;
+    Legacy[Length - 1] = 0;                         /* "x.evtx" -> "x.evt" */
+    if (GetFileAttributesW(EvtxPath) != INVALID_FILE_ATTRIBUTES ||
+        GetFileAttributesW(Legacy) == INVALID_FILE_ATTRIBUTES)
+        return TRUE;
+
+    Status = ChannelLogOpen(L"$EvtxMigrationSource", Legacy, 0, 0, FALSE, TRUE, &Old);
+    if (!NT_SUCCESS(Status))
+    {
+        DPRINT1("Channel %S: cannot read %S for migration (0x%08lx)\n", Name, Legacy, Status);
+        return FALSE;
+    }
+    /* no wrap while copying: a channel file larger than MaxSize keeps its size on later opens */
+    Status = ChannelLogOpen(L"$EvtxMigrationTarget", EvtxPath, 0x40000000, 0, FALSE,
+                            FALSE, &New);
+    if (NT_SUCCESS(Status) && New->LogFile.Evtx)
+        Status = EvtxStoreSetNextRecord(New->LogFile.Evtx, ElfGetOldestRecord(&Old->LogFile));
+    else if (NT_SUCCESS(Status))
+        Status = STATUS_OBJECT_TYPE_MISMATCH;
+    Record = NT_SUCCESS(Status) ? HeapAlloc(GetProcessHeap(), 0, Size) : NULL;
+    if (NT_SUCCESS(Status) && !Record)
+        Status = STATUS_NO_MEMORY;
+
+    Current = ElfGetCurrentRecord(&Old->LogFile);
+    for (Number = ElfGetOldestRecord(&Old->LogFile); NT_SUCCESS(Status) && Number && Number < Current; Number++)
+    {
+        Status = ElfReadRecord(&Old->LogFile, Number, Record, Size, &Read, &Needed);
+        if (Status == STATUS_BUFFER_TOO_SMALL && Needed > Size && Needed <= ELF_MAX_RECORD_SIZE)
+        {
+            PEVENTLOGRECORD Grown = HeapReAlloc(GetProcessHeap(), 0, Record, Needed);
+            if (!Grown)
+            {
+                Status = STATUS_NO_MEMORY;
+                break;
+            }
+            Record = Grown;
+            Size = Needed;
+            Status = ElfReadRecord(&Old->LogFile, Number, Record, Size, &Read, &Needed);
+        }
+        if (Status == STATUS_NOT_FOUND)
+        {
+            Status = STATUS_SUCCESS;                /* a gap in the old log */
+            continue;
+        }
+        if (NT_SUCCESS(Status))
+            Status = ElfWriteRecord(&New->LogFile, Record, Read);
+        if (NT_SUCCESS(Status))
+            Copied++;
+    }
+    if (Record)
+        HeapFree(GetProcessHeap(), 0, Record);
+    if (New)
+        LogfClose(New, TRUE);
+    LogfClose(Old, TRUE);
+
+    if (!NT_SUCCESS(Status))
+    {
+        DPRINT1("Channel %S: migration to %S failed (0x%08lx); staying on %S\n", Name, EvtxPath, Status, Legacy);
+        DeleteFileW(EvtxPath);
+        return FALSE;
+    }
+    if (SUCCEEDED(StringCchPrintfW(Kept, ARRAYSIZE(Kept), L"%s.migrated", Legacy)))
+        MoveFileExW(Legacy, Kept, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    DPRINT1("Channel %S: %lu records migrated from %S to %S\n", Name, Copied, Legacy, EvtxPath);
+    return TRUE;
+}
+
+static NTSTATUS
+ChannelStoreOpen(PCWSTR Name, PCWSTR FilePath, ULONG MaxSize, ULONG Retention, PLOGFILE *LogFile)
+{
+    WCHAR Legacy[MAX_PATH];
+
+    if (!ChannelMigrateLegacyFile(Name, FilePath, Legacy, ARRAYSIZE(Legacy), MaxSize, Retention))
+        FilePath = Legacy;
+    return ChannelLogOpen(Name, FilePath, MaxSize, Retention, TRUE, FALSE, LogFile);
 }
 
 static NTSTATUS

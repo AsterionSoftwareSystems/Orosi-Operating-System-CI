@@ -59,12 +59,12 @@ EvtChannelNameIsHostable(PCWSTR Name)
     return TRUE;
 }
 
-/* %SystemRoot%\System32\winevt\Logs\<name with '/' as %4>.evt (interim store; EVTX is mr-evt-5) */
+/* %SystemRoot%\System32\winevt\Logs\<name with '/' as %4>.evtx (the EVT-2 interim store was .evt) */
 static __inline BOOL
 EvtChannelFilePath(PCWSTR Name, PWSTR Path, DWORD Count)
 {
     static const WCHAR Tail[] = L"\\System32\\winevt\\Logs\\";
-    static const WCHAR Ext[] = L".evt";
+    static const WCHAR Ext[] = L".evtx";
     DWORD Used, i;
     PCWSTR p;
 

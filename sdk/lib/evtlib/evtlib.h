@@ -215,6 +215,7 @@ typedef struct _EVTLOGFILE
     ULONG OffsetInfoSize;
     ULONG OffsetInfoNext;
     BOOLEAN ReadOnly;
+    PVOID Evtx;         /* a .evtx log: the evtxlib store, and none of the fields above beyond the callbacks */
 } EVTLOGFILE, *PEVTLOGFILE;
 
 

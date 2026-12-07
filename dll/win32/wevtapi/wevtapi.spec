@@ -8,11 +8,11 @@
 @ stdcall EvtFormatMessage(ptr ptr long long ptr long long ptr ptr)
 @ stdcall EvtGetChannelConfigProperty(ptr long long long ptr ptr)
 @ stub EvtGetEventInfo
-@ stub EvtGetEventMetadataProperty
+@ stdcall EvtGetEventMetadataProperty(ptr long long long ptr ptr)
 @ stdcall EvtGetExtendedStatus(long ptr ptr)
 @ stdcall EvtGetLogInfo(ptr long long ptr ptr)
-@ stub EvtGetObjectArrayProperty
-@ stub EvtGetObjectArraySize
+@ stdcall EvtGetObjectArrayProperty(ptr long long long long ptr ptr)
+@ stdcall EvtGetObjectArraySize(ptr ptr)
 @ stdcall EvtGetPublisherMetadataProperty(ptr long long long ptr ptr)
 @ stub EvtGetQueryInfo
 @ stub EvtIntAssertConfig
@@ -27,13 +27,13 @@
 @ stub EvtIntWriteXmlEventToLocalLogfile
 @ stdcall EvtNext(ptr long ptr long long ptr)
 @ stdcall EvtNextChannelPath(ptr long ptr ptr)
-@ stub EvtNextEventMetadata
-@ stub EvtNextPublisherId
+@ stdcall EvtNextEventMetadata(ptr long)
+@ stdcall EvtNextPublisherId(ptr long ptr ptr)
 @ stdcall EvtOpenChannelConfig(ptr wstr long)
 @ stdcall EvtOpenChannelEnum(ptr long)
-@ stub EvtOpenEventMetadataEnum
+@ stdcall EvtOpenEventMetadataEnum(ptr long)
 @ stdcall EvtOpenLog(ptr wstr long)
-@ stub EvtOpenPublisherEnum
+@ stdcall EvtOpenPublisherEnum(ptr long)
 @ stdcall EvtOpenPublisherMetadata(ptr wstr wstr long long)
 @ stdcall EvtOpenSession(long ptr long long)
 @ stdcall EvtQuery(ptr wstr wstr long)

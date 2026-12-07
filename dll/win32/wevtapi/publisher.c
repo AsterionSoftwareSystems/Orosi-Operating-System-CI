@@ -246,6 +246,7 @@ struct expand_context
     LANGID lang;
     struct message_files parameters;
     BOOL parameters_loaded;
+    const WCHAR *parameter_files;    /* a manifest publisher's ParameterFileName */
 };
 
 static void expand_context_init(struct expand_context *ctx, const WCHAR *channel, const WCHAR *source, LANGID lang)
@@ -280,7 +281,8 @@ static WCHAR *expand_parameters(const WCHAR *text, struct expand_context *ctx, D
         id = wcstoul(p + 2, &end, 10);
         if (!ctx->parameters_loaded)
         {
-            WCHAR *files = read_source_value(ctx->channel, ctx->source, L"ParameterMessageFile");
+            WCHAR *files = ctx->parameter_files ? evt_strdupW(ctx->parameter_files)
+                                                : read_source_value(ctx->channel, ctx->source, L"ParameterMessageFile");
             if (files) load_message_files(files, &ctx->parameters);
             heap_free(files);
             ctx->parameters_loaded = TRUE;
@@ -770,6 +772,304 @@ static BOOL copy_out(const WCHAR *text, SIZE_T len, DWORD size, WCHAR *buffer, D
     return TRUE;
 }
 
+/* ---- manifest publishers ---- */
+
+#define EVNT_VERSION(e)  ((e)[2])
+#define EVNT_CHANNEL(e)  ((e)[3])
+#define EVNT_LEVEL(e)    ((e)[4])
+#define EVNT_OPCODE(e)   ((e)[5])
+#define EVNT_TASK(e)     (*(const WORD UNALIGNED *)((e) + 6))
+#define EVNT_KEYWORDS(e) (*(const ULONGLONG UNALIGNED *)((e) + 8))
+#define EVNT_MESSAGE(e)  (*(const DWORD UNALIGNED *)((e) + 16))
+
+/* A manifest message expanded with the given inserts and trimmed */
+static WCHAR *manifest_text(const struct evt_publisher *pub, DWORD id, const struct evt_event *event,
+                            const EVT_VARIANT *values, DWORD count, DWORD *status)
+{
+    struct expand_context ctx;
+    WCHAR *tmpl, **args, *text;
+    DWORD n;
+
+    if (!(tmpl = evt_manifest_message(pub->manifest, id, publisher_langid(pub))))
+    {
+        *status = ERROR_EVT_MESSAGE_NOT_FOUND;
+        return NULL;
+    }
+    args = collect_args(event, values, count, &n);
+    expand_context_init(&ctx, NULL, NULL, publisher_langid(pub));
+    ctx.parameter_files = pub->manifest->parameter_file;
+    text = expand_template(tmpl, (const WCHAR **)args, n, &ctx, status);
+    expand_context_free(&ctx);
+    free_args(args, n);
+    LocalFree(tmpl);
+    if (!text)
+    {
+        *status = ERROR_OUTOFMEMORY;
+        return NULL;
+    }
+    trim_line_ends(text);
+    return text;
+}
+
+/* Names of the standard opcodes (winmeta), for a manifest that gives them no message */
+static const WCHAR *opcode_name(BYTE opcode)
+{
+    switch (opcode)
+    {
+    case 0: return L"Info";
+    case 1: return L"Start";
+    case 2: return L"Stop";
+    case 3: return L"DCStart";
+    case 4: return L"DCStop";
+    case 5: return L"Extension";
+    case 6: return L"Reply";
+    case 7: return L"Resume";
+    case 8: return L"Suspend";
+    case 9: return L"Send";
+    case 240: return L"Receive";
+    }
+    return NULL;
+}
+
+/* The message of a level, task, opcode or channel entry, or a fallback name */
+static WCHAR *manifest_table_text(const struct evt_publisher *pub, enum evt_manifest_table t, DWORD value,
+                                  const WCHAR *fallback, DWORD *status)
+{
+    DWORD id = evt_manifest_message_id(pub->manifest, t, value);
+    WCHAR *text = NULL;
+
+    if (id != ~0u)
+        text = manifest_text(pub, id, NULL, NULL, 0, status);
+    if (!text && fallback)
+    {
+        *status = ERROR_SUCCESS;
+        text = evt_strdupW(fallback);
+    }
+    if (!text && *status == ERROR_SUCCESS)
+        *status = ERROR_EVT_MESSAGE_ID_NOT_FOUND;
+    return text;
+}
+
+static WCHAR *manifest_channel_name(const struct evt_manifest *m, DWORD value)
+{
+    const BYTE *e;
+    DWORD i;
+
+    for (i = 0; (e = evt_manifest_entry(m, EVT_TABLE_CHAN, i)); i++)
+        if (*(const DWORD UNALIGNED *)(e + 8) == value)
+            return evt_manifest_name(m, *(const DWORD UNALIGNED *)(e + 4));
+    return NULL;
+}
+
+/* Keyword messages of the bits the event sets, as a multi-string */
+static WCHAR *manifest_keywords(const struct evt_publisher *pub, ULONGLONG keywords, SIZE_T *len, DWORD *status)
+{
+    struct msgbuf mb = { 0 };
+    const BYTE *e;
+    DWORD i, ignored;
+    BOOL any = FALSE;
+
+    for (i = 0; (e = evt_manifest_entry(pub->manifest, EVT_TABLE_KEYW, i)); i++)
+    {
+        ULONGLONG mask = *(const ULONGLONG UNALIGNED *)e;
+        WCHAR *text;
+
+        if (!mask || (keywords & mask) != mask)
+            continue;
+        if (!(text = manifest_text(pub, *(const DWORD UNALIGNED *)(e + 8), NULL, NULL, 0, &ignored)))
+            continue;
+        mb_append(&mb, text);
+        mb_append_n(&mb, L"", 1);
+        heap_free(text);
+        any = TRUE;
+    }
+    if (!any)
+    {
+        heap_free(mb.buf);
+        *status = ERROR_EVT_MESSAGE_ID_NOT_FOUND;
+        return NULL;
+    }
+    mb_append_n(&mb, L"", 1);
+    *len = mb.len;
+    return mb_finish(&mb);
+}
+
+static WCHAR *format_manifest(const struct evt_publisher *pub, const struct evt_event *event, DWORD flags, DWORD id,
+                              const EVT_VARIANT *values, DWORD count, SIZE_T *len, DWORD *status)
+{
+    const struct evt_manifest *m = pub->manifest;
+    const BYTE *def = event ? evt_manifest_event(m, event->record->EventID & 0xffff) : NULL;
+    WCHAR *text;
+
+    switch (flags)
+    {
+    case EvtFormatMessageEvent:
+        if (!def || EVNT_MESSAGE(def) == ~0u)
+        {
+            *status = ERROR_EVT_MESSAGE_NOT_FOUND;
+            return NULL;
+        }
+        return manifest_text(pub, EVNT_MESSAGE(def), event, values, count, status);
+    case EvtFormatMessageLevel:
+    {
+        BYTE level = def ? EVNT_LEVEL(def) : evt_record_level(event->record);
+        return manifest_table_text(pub, EVT_TABLE_LEVL, level, level_name(level), status);
+    }
+    case EvtFormatMessageTask:
+        return manifest_table_text(pub, EVT_TABLE_TASK, def ? EVNT_TASK(def) : event->record->EventCategory, NULL,
+                                   status);
+    case EvtFormatMessageOpcode:
+        if (!def)
+        {
+            *status = ERROR_EVT_MESSAGE_ID_NOT_FOUND;
+            return NULL;
+        }
+        /* an opcode entry is (opcode << 16 | task), or (opcode << 16) when it is not tied to a task */
+        if (evt_manifest_message_id(m, EVT_TABLE_OPCO, EVNT_OPCODE(def) << 16 | EVNT_TASK(def)) != ~0u)
+            return manifest_table_text(pub, EVT_TABLE_OPCO, EVNT_OPCODE(def) << 16 | EVNT_TASK(def), NULL, status);
+        return manifest_table_text(pub, EVT_TABLE_OPCO, EVNT_OPCODE(def) << 16, opcode_name(EVNT_OPCODE(def)), status);
+    case EvtFormatMessageKeyword:
+        if (!def)
+        {
+            *status = ERROR_EVT_MESSAGE_ID_NOT_FOUND;
+            return NULL;
+        }
+        return manifest_keywords(pub, EVNT_KEYWORDS(def), len, status);
+    case EvtFormatMessageChannel:
+        if (!def)
+            return format_channel(pub, event, status);
+        if ((text = manifest_table_text(pub, EVT_TABLE_CHAN, EVNT_CHANNEL(def), NULL, status)))
+            return text;
+        if ((text = manifest_channel_name(m, EVNT_CHANNEL(def))))
+            *status = ERROR_SUCCESS;
+        return text;
+    case EvtFormatMessageProvider:
+        if (m->message_id != ~0u && (text = manifest_text(pub, m->message_id, NULL, NULL, 0, status)))
+            return text;
+        *status = ERROR_SUCCESS;
+        return evt_strdupW(m->name);
+    case EvtFormatMessageId:
+        return manifest_text(pub, id, event, values, count, status);
+    case EvtFormatMessageXml:
+        return format_xml(pub, event, status);
+    }
+    *status = ERROR_INVALID_PARAMETER;
+    return NULL;
+}
+
+/* ---- EVT_VARIANT output ---- */
+
+static BOOL put_variant(EVT_VARIANT *v, DWORD size, DWORD *used, DWORD type, DWORD extra)
+{
+    *used = sizeof(EVT_VARIANT) + extra;
+    if (!v || size < *used)
+    {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    memset(v, 0, sizeof(*v));
+    v->Type = type;
+    v->Count = 1;
+    return TRUE;
+}
+
+static BOOL put_variant_uint32(EVT_VARIANT *v, DWORD size, DWORD *used, DWORD value)
+{
+    if (!put_variant(v, size, used, EvtVarTypeUInt32, 0)) return FALSE;
+    v->UInt32Val = value;
+    return TRUE;
+}
+
+static BOOL put_variant_hex64(EVT_VARIANT *v, DWORD size, DWORD *used, ULONGLONG value)
+{
+    if (!put_variant(v, size, used, EvtVarTypeHexInt64, 0)) return FALSE;
+    v->UInt64Val = value;
+    return TRUE;
+}
+
+static BOOL put_variant_guid(EVT_VARIANT *v, DWORD size, DWORD *used, const GUID *guid)
+{
+    if (!put_variant(v, size, used, EvtVarTypeGuid, sizeof(GUID))) return FALSE;
+    v->GuidVal = (GUID *)(v + 1);
+    *v->GuidVal = *guid;
+    return TRUE;
+}
+
+/* A string property; a NULL string is EvtVarTypeNull, as Windows reports a value that is not set */
+static BOOL put_variant_text(EVT_VARIANT *v, DWORD size, DWORD *used, const WCHAR *str)
+{
+    DWORD extra = str ? (lstrlenW(str) + 1) * sizeof(WCHAR) : 0;
+
+    if (!put_variant(v, size, used, str ? EvtVarTypeString : EvtVarTypeNull, extra)) return FALSE;
+    if (str)
+    {
+        v->StringVal = (WCHAR *)(v + 1);
+        memcpy(v + 1, str, extra);
+    }
+    else v->Count = 0;
+    return TRUE;
+}
+
+static BOOL put_variant_object_array(EVT_VARIANT *v, DWORD size, DWORD *used, const struct evt_publisher *pub,
+                                     enum evt_manifest_table t)
+{
+    struct evt_object_array *array;
+
+    *used = sizeof(EVT_VARIANT);
+    if (!v || size < *used)
+    {
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    if (!(array = evt_alloc_object(EVT_TYPE_OBJECT_ARRAY, sizeof(*array))))
+        return FALSE;
+    InterlockedIncrement(&pub->manifest->refs);
+    array->manifest = pub->manifest;
+    array->table = t;
+    array->lang = publisher_langid(pub);
+    memset(v, 0, sizeof(*v));
+    v->Type = EvtVarTypeEvtHandle;
+    v->Count = 1;
+    v->EvtHandleVal = array;
+    return TRUE;
+}
+
+static BOOL manifest_publisher_property(const struct evt_publisher *pub, EVT_PUBLISHER_METADATA_PROPERTY_ID id,
+                                        DWORD size, EVT_VARIANT *buffer, DWORD *used)
+{
+    const struct evt_manifest *m = pub->manifest;
+
+    switch (id)
+    {
+    case EvtPublisherMetadataPublisherGuid:
+        return put_variant_guid(buffer, size, used, &m->guid);
+    case EvtPublisherMetadataResourceFilePath:
+        return put_variant_text(buffer, size, used, m->resource_file);
+    case EvtPublisherMetadataParameterFilePath:
+        return put_variant_text(buffer, size, used, m->parameter_file);
+    case EvtPublisherMetadataMessageFilePath:
+        return put_variant_text(buffer, size, used, m->message_file);
+    case EvtPublisherMetadataHelpLink:
+        return put_variant_text(buffer, size, used, NULL);
+    case EvtPublisherMetadataPublisherMessageID:
+        return put_variant_uint32(buffer, size, used, m->message_id);
+    case EvtPublisherMetadataChannelReferences:
+        return put_variant_object_array(buffer, size, used, pub, EVT_TABLE_CHAN);
+    case EvtPublisherMetadataLevels:
+        return put_variant_object_array(buffer, size, used, pub, EVT_TABLE_LEVL);
+    case EvtPublisherMetadataTasks:
+        return put_variant_object_array(buffer, size, used, pub, EVT_TABLE_TASK);
+    case EvtPublisherMetadataOpcodes:
+        return put_variant_object_array(buffer, size, used, pub, EVT_TABLE_OPCO);
+    case EvtPublisherMetadataKeywords:
+        return put_variant_object_array(buffer, size, used, pub, EVT_TABLE_KEYW);
+    default:
+        /* the per-entry ids belong to EvtGetObjectArrayProperty */
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+}
+
 EVT_HANDLE WINAPI EvtOpenPublisherMetadata(EVT_HANDLE session, const WCHAR *identity, const WCHAR *logfile,
                                            LCID locale, DWORD flags)
 {
@@ -799,6 +1099,18 @@ EVT_HANDLE WINAPI EvtOpenPublisherMetadata(EVT_HANDLE session, const WCHAR *iden
     if (!(pub = evt_alloc_object(EVT_TYPE_PUBLISHER, sizeof(*pub))))
         return NULL;
     pub->locale = locale;
+    /* a manifest publisher (WINEVT\Publishers) first, then a classic event log source */
+    if (identity && *identity && (pub->manifest = evt_open_manifest(identity)))
+    {
+        if (!(pub->name = evt_strdupW(pub->manifest->name)))
+        {
+            evt_release_manifest(pub->manifest);
+            heap_free(pub);
+            SetLastError(ERROR_OUTOFMEMORY);
+            return NULL;
+        }
+        return pub;
+    }
     if (identity && *identity)
     {
         pub->name = evt_strdupW(identity);
@@ -817,6 +1129,7 @@ EVT_HANDLE WINAPI EvtOpenPublisherMetadata(EVT_HANDLE session, const WCHAR *iden
 
 void evt_free_publisher(struct evt_publisher *pub)
 {
+    evt_release_manifest(pub->manifest);
     heap_free(pub->name);
     heap_free(pub->channel);
 }
@@ -860,6 +1173,8 @@ BOOL WINAPI EvtGetPublisherMetadataProperty(EVT_HANDLE handle, EVT_PUBLISHER_MET
     }
     if (!(pub = evt_get_object(handle, EVT_TYPE_PUBLISHER)))
         return FALSE;
+    if (pub->manifest)
+        return manifest_publisher_property(pub, id, size, buffer, used);
 
     switch (id)
     {
@@ -912,7 +1227,9 @@ BOOL WINAPI EvtFormatMessage(EVT_HANDLE publisher, EVT_HANDLE event_handle, DWOR
         return FALSE;
     }
 
-    switch (flags)
+    if (pub->manifest)
+        text = format_manifest(pub, event, flags, id, values, count, &len, &status);
+    else switch (flags)
     {
     case EvtFormatMessageEvent:
         text = format_message_id(pub, event, event->record->EventID, values, count, &status);
@@ -959,4 +1276,224 @@ BOOL WINAPI EvtFormatMessage(EVT_HANDLE publisher, EVT_HANDLE event_handle, DWOR
         return FALSE;
     }
     return ret;
+}
+
+/* ---- event metadata and object arrays (manifest publishers) ---- */
+
+EVT_HANDLE WINAPI EvtOpenEventMetadataEnum(EVT_HANDLE publisher, DWORD flags)
+{
+    struct evt_event_metadata_enum *e;
+    struct evt_publisher *pub;
+
+    TRACE("(%p %#lx)\n", publisher, flags);
+
+    if (flags)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return NULL;
+    }
+    if (!(pub = evt_get_object(publisher, EVT_TYPE_PUBLISHER)))
+        return NULL;
+    if (!pub->manifest)
+    {
+        /* a classic source has no event definitions */
+        SetLastError(ERROR_EVT_PUBLISHER_METADATA_NOT_FOUND);
+        return NULL;
+    }
+    if (!(e = evt_alloc_object(EVT_TYPE_EVENT_METADATA_ENUM, sizeof(*e))))
+        return NULL;
+    InterlockedIncrement(&pub->manifest->refs);
+    e->manifest = pub->manifest;
+    return e;
+}
+
+EVT_HANDLE WINAPI EvtNextEventMetadata(EVT_HANDLE handle, DWORD flags)
+{
+    struct evt_event_metadata_enum *e;
+    struct evt_event_metadata *md;
+    const BYTE *entry;
+
+    TRACE("(%p %#lx)\n", handle, flags);
+
+    if (flags)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return NULL;
+    }
+    if (!(e = evt_get_object(handle, EVT_TYPE_EVENT_METADATA_ENUM)))
+        return NULL;
+    if (!(entry = evt_manifest_entry(e->manifest, EVT_TABLE_EVNT, e->index)))
+    {
+        SetLastError(ERROR_NO_MORE_ITEMS);
+        return NULL;
+    }
+    if (!(md = evt_alloc_object(EVT_TYPE_EVENT_METADATA, sizeof(*md))))
+        return NULL;
+    e->index++;
+    InterlockedIncrement(&e->manifest->refs);
+    md->manifest = e->manifest;
+    md->entry = entry;
+    return md;
+}
+
+BOOL WINAPI EvtGetEventMetadataProperty(EVT_HANDLE handle, EVT_EVENT_METADATA_PROPERTY_ID id, DWORD flags,
+                                        DWORD size, EVT_VARIANT *buffer, DWORD *used)
+{
+    struct evt_event_metadata *md;
+    const BYTE *e;
+
+    TRACE("(%p %u %#lx %lu %p %p)\n", handle, id, flags, size, buffer, used);
+
+    if (!used || flags)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (!(md = evt_get_object(handle, EVT_TYPE_EVENT_METADATA)))
+        return FALSE;
+    e = md->entry;
+    switch (id)
+    {
+    case EventMetadataEventID:
+        return put_variant_uint32(buffer, size, used, *(const WORD UNALIGNED *)e);
+    case EventMetadataEventVersion:
+        return put_variant_uint32(buffer, size, used, EVNT_VERSION(e));
+    case EventMetadataEventChannel:
+        return put_variant_uint32(buffer, size, used, EVNT_CHANNEL(e));
+    case EventMetadataEventLevel:
+        return put_variant_uint32(buffer, size, used, EVNT_LEVEL(e));
+    case EventMetadataEventOpcode:
+        return put_variant_uint32(buffer, size, used, EVNT_OPCODE(e));
+    case EventMetadataEventTask:
+        return put_variant_uint32(buffer, size, used, EVNT_TASK(e));
+    case EventMetadataEventKeyword:
+        return put_variant_hex64(buffer, size, used, EVNT_KEYWORDS(e));
+    case EventMetadataEventMessageID:
+        return put_variant_uint32(buffer, size, used, EVNT_MESSAGE(e));
+    case EventMetadataEventTemplate:
+        /* FIXME: the template XML is not built from the TTBL table yet */
+        return put_variant_text(buffer, size, used, L"");
+    default:
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+}
+
+BOOL WINAPI EvtGetObjectArraySize(EVT_OBJECT_ARRAY_PROPERTY_HANDLE handle, DWORD *size)
+{
+    struct evt_object_array *array;
+
+    TRACE("(%p %p)\n", handle, size);
+
+    if (!size)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (!(array = evt_get_object(handle, EVT_TYPE_OBJECT_ARRAY)))
+        return FALSE;
+    *size = array->manifest->count[array->table];
+    return TRUE;
+}
+
+/* The entry's name text: its message when it has one, else the name stored in the manifest */
+static BOOL put_entry_name(const struct evt_object_array *array, DWORD message, DWORD name_offset,
+                           EVT_VARIANT *buffer, DWORD size, DWORD *used)
+{
+    WCHAR *tmpl = evt_manifest_message(array->manifest, message, array->lang), *name;
+    BOOL ret;
+
+    if (tmpl)
+    {
+        trim_line_ends(tmpl);
+        ret = put_variant_text(buffer, size, used, tmpl);
+        LocalFree(tmpl);
+        return ret;
+    }
+    name = evt_manifest_name(array->manifest, name_offset);
+    ret = put_variant_text(buffer, size, used, name);
+    heap_free(name);
+    return ret;
+}
+
+BOOL WINAPI EvtGetObjectArrayProperty(EVT_OBJECT_ARRAY_PROPERTY_HANDLE handle, DWORD id, DWORD index, DWORD flags,
+                                      DWORD size, EVT_VARIANT *buffer, DWORD *used)
+{
+    struct evt_object_array *array;
+    const BYTE *e;
+
+    TRACE("(%p %lu %lu %#lx %lu %p %p)\n", handle, id, index, flags, size, buffer, used);
+
+    if (!used || flags)
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    if (!(array = evt_get_object(handle, EVT_TYPE_OBJECT_ARRAY)))
+        return FALSE;
+    if (!(e = evt_manifest_entry(array->manifest, array->table, index)))
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+#define U32(o) (*(const DWORD UNALIGNED *)(e + (o)))
+    switch (array->table)
+    {
+    case EVT_TABLE_CHAN:
+        switch (id)
+        {
+        case EvtPublisherMetadataChannelReferencePath:
+        {
+            WCHAR *name = evt_manifest_name(array->manifest, U32(4));
+            BOOL ret = put_variant_text(buffer, size, used, name);
+            heap_free(name);
+            return ret;
+        }
+        case EvtPublisherMetadataChannelReferenceIndex: return put_variant_uint32(buffer, size, used, index);
+        case EvtPublisherMetadataChannelReferenceID: return put_variant_uint32(buffer, size, used, U32(8));
+        case EvtPublisherMetadataChannelReferenceFlags: return put_variant_uint32(buffer, size, used, U32(0));
+        case EvtPublisherMetadataChannelReferenceMessageID: return put_variant_uint32(buffer, size, used, U32(12));
+        }
+        break;
+    case EVT_TABLE_LEVL:
+        switch (id)
+        {
+        case EvtPublisherMetadataLevelName: return put_entry_name(array, U32(4), U32(8), buffer, size, used);
+        case EvtPublisherMetadataLevelValue: return put_variant_uint32(buffer, size, used, U32(0));
+        case EvtPublisherMetadataLevelMessageID: return put_variant_uint32(buffer, size, used, U32(4));
+        }
+        break;
+    case EVT_TABLE_TASK:
+        switch (id)
+        {
+        case EvtPublisherMetadataTaskName: return put_entry_name(array, U32(4), U32(24), buffer, size, used);
+        case EvtPublisherMetadataTaskEventGuid: return put_variant_guid(buffer, size, used, (const GUID *)(e + 8));
+        case EvtPublisherMetadataTaskValue: return put_variant_uint32(buffer, size, used, U32(0));
+        case EvtPublisherMetadataTaskMessageID: return put_variant_uint32(buffer, size, used, U32(4));
+        }
+        break;
+    case EVT_TABLE_OPCO:
+        switch (id)
+        {
+        case EvtPublisherMetadataOpcodeName: return put_entry_name(array, U32(4), U32(8), buffer, size, used);
+        case EvtPublisherMetadataOpcodeValue: return put_variant_uint32(buffer, size, used, U32(0));
+        case EvtPublisherMetadataOpcodeMessageID: return put_variant_uint32(buffer, size, used, U32(4));
+        }
+        break;
+    case EVT_TABLE_KEYW:
+        switch (id)
+        {
+        case EvtPublisherMetadataKeywordName: return put_entry_name(array, U32(8), U32(12), buffer, size, used);
+        case EvtPublisherMetadataKeywordValue:
+            return put_variant_hex64(buffer, size, used, *(const ULONGLONG UNALIGNED *)e);
+        case EvtPublisherMetadataKeywordMessageID: return put_variant_uint32(buffer, size, used, U32(8));
+        }
+        break;
+    default:
+        break;
+    }
+#undef U32
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
 }

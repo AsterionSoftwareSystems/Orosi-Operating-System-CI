@@ -647,10 +647,20 @@ HRESULT __cdecl SchRpcSetSecurity(const WCHAR *path, const WCHAR *sddl, DWORD fl
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, NULL))
         return HRESULT_FROM_WIN32(GetLastError());
 
-    if (info & OWNER_SECURITY_INFORMATION) GetSecurityDescriptorOwner(sd, &owner, &defaulted);
-    if (info & GROUP_SECURITY_INFORMATION) GetSecurityDescriptorGroup(sd, &group, &defaulted);
-    if (info & DACL_SECURITY_INFORMATION) GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted);
-    if (info & SACL_SECURITY_INFORMATION) GetSecurityDescriptorSacl(sd, &present, &sacl, &defaulted);
+    /* only the parts the SDDL actually carries are applied: a NULL owner or group must not reach the file */
+    if ((info & OWNER_SECURITY_INFORMATION) && (!GetSecurityDescriptorOwner(sd, &owner, &defaulted) || !owner))
+        info &= ~OWNER_SECURITY_INFORMATION;
+    if ((info & GROUP_SECURITY_INFORMATION) && (!GetSecurityDescriptorGroup(sd, &group, &defaulted) || !group))
+        info &= ~GROUP_SECURITY_INFORMATION;
+    if ((info & DACL_SECURITY_INFORMATION) && (!GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) || !present))
+        info &= ~DACL_SECURITY_INFORMATION;
+    if ((info & SACL_SECURITY_INFORMATION) && (!GetSecurityDescriptorSacl(sd, &present, &sacl, &defaulted) || !present))
+        info &= ~SACL_SECURITY_INFORMATION;
+    if (!info)
+    {
+        LocalFree(sd);
+        return E_INVALIDARG;
+    }
 
     full_name = get_full_name(path, NULL);
     if (!full_name)

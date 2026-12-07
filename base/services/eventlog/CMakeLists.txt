@@ -9,6 +9,7 @@ add_rpc_files(server ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/eventlogrpc.i
 spec2def(wevtsvc.dll wevtsvc.spec)
 
 list(APPEND SOURCE
+    channel.c
     eventlog.c
     eventsource.c
     logport.c

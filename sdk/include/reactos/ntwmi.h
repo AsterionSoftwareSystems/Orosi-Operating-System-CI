@@ -68,9 +68,18 @@ typedef enum _ETWTRACECONTROLCODE
     /* LiberNT-internal (ntdll <-> kernel only): provider enable state */
     EtwEnableGuidCode = 17,
     EtwQueryEnableCode = 18,
+    /* LiberNT-internal (advapi32 <-> kernel only): real-time buffer delivery */
+    EtwRealtimeReceiveCode = 19,
     EtwEnumTraceGuidListCode = 21,
     EtwGetTraceGuidInfoCode = 22
 } ETWTRACECONTROLCODE;
+
+/* EtwRealtimeReceiveCode input; the output is one whole sealed buffer (the logger's BufferSize) */
+typedef struct _ETW_REALTIME_RECEIVE
+{
+    ULONG LoggerId;
+    ULONG Timeout;              /* milliseconds */
+} ETW_REALTIME_RECEIVE, *PETW_REALTIME_RECEIVE;
 
 /* EtwEnableGuidCode input: enable, disable or capture-state a provider for one session */
 typedef struct _ETW_ENABLE_PARAMETERS

@@ -71,6 +71,8 @@ ServiceControlHandler(DWORD dwControl,
                             0,
                             EVENT_EventlogStopped, 0, NULL, 0, NULL);
 
+            ChannelShutdown();
+
             /* Stop listening to incoming RPC messages */
             RpcMgmtStopServerListening(NULL);
             LogfCloseAll();
@@ -100,6 +102,7 @@ ServiceControlHandler(DWORD dwControl,
                             0,
                             EVENT_EventlogStopped, 0, NULL, 0, NULL);
 
+            ChannelShutdown();
             RpcMgmtStopServerListening(NULL);
             LogfCloseAll();
             UpdateServiceStatus(SERVICE_STOPPED);
@@ -541,6 +544,10 @@ LoadLogs(VOID)
         }
 
         LoadLogFiles(elogKey);
+        RegCloseKey(elogKey);
+
+        /* Applications and Services Logs, after the classic logs they must not shadow */
+        ChannelInitialize();
     }
 
     EventLogSource = GetEventSourceByName(L"EventLog");

@@ -1,0 +1,80 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+ 100 "About Orosi"
+ 101 "OK"
+ 102 "&Authors"
+ 103 "&Back"
+ 104 "Version %1 (OS Build %2)"
+ 105 "OS Build %1"
+ 106 "Version %1"
+ 107 "Edition: %1"
+ 108 "Reporting NT %1 (Build %2%3)"
+ 109 "Based on ReactOS"
+ 110 "This product is licensed under the <A>software license terms</A> to:"
+ 111 "Orosi is free software. Read the <A>Orosi license terms</A>."
+ 112 "This product is licensed to:"
+ 113 "Software license terms"
+ 114 "The license could not be opened."
+ 115 "Operating system information unavailable."
+END
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+STRINGTABLE
+BEGIN
+ 100 "Acerca de Orosi"
+ 101 "Aceptar"
+ 102 "&Autores"
+ 103 "&Volver"
+ 104 "Versión %1 (compilación del SO %2)"
+ 105 "Compilación del SO %1"
+ 106 "Versión %1"
+ 107 "Edición: %1"
+ 108 "Versión NT declarada: %1 (compilación %2%3)"
+ 109 "Basado en ReactOS"
+ 110 "La licencia de este producto se concede de acuerdo con los <A>términos de licencia del software</A> a:"
+ 111 "Orosi es software libre. Consulte los <A>términos de licencia de Orosi</A>."
+ 112 "La licencia de este producto se concede a:"
+ 113 "Términos de licencia del software"
+ 114 "No se pudo abrir la licencia."
+ 115 "Información del sistema operativo no disponible."
+END
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+ 100 "Orosi のバージョン情報"
+ 101 "OK"
+ 102 "開発者(&A)"
+ 103 "戻る(&B)"
+ 104 "バージョン %1 (OS ビルド %2)"
+ 105 "OS ビルド %1"
+ 106 "バージョン %1"
+ 107 "エディション: %1"
+ 108 "NT %1 として報告 (ビルド %2%3)"
+ 109 "ReactOS を基に開発"
+ 110 "この製品は、<A>ソフトウェア ライセンス条項</A>に基づいて次の方にライセンスされています:"
+ 111 "Orosi は自由ソフトウェアです。<A>Orosi のライセンス条項</A>をご覧ください。"
+ 112 "ライセンス登録者:"
+ 113 "ソフトウェア ライセンス条項"
+ 114 "ライセンスを開けませんでした。"
+ 115 "オペレーティング システム情報を取得できません。"
+END
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+ 100 "关于 Orosi"
+ 101 "确定"
+ 102 "作者(&A)"
+ 103 "返回(&B)"
+ 104 "版本 %1 (操作系统内部版本 %2)"
+ 105 "操作系统内部版本 %1"
+ 106 "版本 %1"
+ 107 "版本类型：%1"
+ 108 "报告为 NT %1 (内部版本 %2%3)"
+ 109 "基于 ReactOS"
+ 110 "根据<A>软件许可条款</A>，本产品已授权给："
+ 111 "Orosi 是自由软件。请参阅 <A>Orosi 许可条款</A>。"
+ 112 "本产品已授权给："
+ 113 "软件许可条款"
+ 114 "无法打开许可条款。"
+ 115 "无法获取操作系统信息。"
+END

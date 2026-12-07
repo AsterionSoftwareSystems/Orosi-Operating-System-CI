@@ -139,6 +139,19 @@ public:
         return *this;
     }
 
+#if defined(_MSC_VER) || defined(__clang__)
+    // The IID comes from __uuidof(T), which gcc lacks (CORE-12710).
+    HRESULT CoCreateInstance(REFCLSID rclsid, LPUNKNOWN pOuter = NULL, DWORD ClsCtx = CLSCTX_ALL)
+    {
+        return CoCreateInstance(rclsid, __uuidof(T), pOuter, ClsCtx);
+    }
+
+    HRESULT CoCreateInstance(LPCOLESTR ProgID, LPUNKNOWN pOuter = NULL, DWORD ClsCtx = CLSCTX_ALL)
+    {
+        return CoCreateInstance(ProgID, __uuidof(T), pOuter, ClsCtx);
+    }
+#endif
+
     // We cannot enable this until gcc starts supporting __uuidof
     // See CORE-12710
 #if 0
@@ -198,7 +211,7 @@ public:
         return &p;
     }
 
-    operator T * ()
+    operator T * () const
     {
         return p;
     }
@@ -282,6 +295,36 @@ public:
         return *this;
     }
 };
+
+#if defined(_MSC_VER) || defined(__clang__)
+template <class T, const IID* piid = &__uuidof(T)>
+class CComQIPtr :
+    public CComQIIDPtr<T, piid>
+{
+public:
+    using CComQIIDPtr<T, piid>::operator=;
+
+    CComQIPtr()
+    {
+    }
+    CComQIPtr(_Inout_opt_ T* lp) :
+        CComQIIDPtr<T, piid>(lp)
+    {
+    }
+    CComQIPtr(_Inout_ const CComQIPtr<T, piid>& lp) :
+        CComQIIDPtr<T, piid>(lp.p)
+    {
+    }
+    CComQIPtr(_Inout_opt_ IUnknown* lp) :
+        CComQIIDPtr<T, piid>(lp)
+    {
+    }
+    T *operator = (const CComQIPtr<T, piid> &lp)
+    {
+        return CComQIIDPtr<T, piid>::operator=(lp.p);
+    }
+};
+#endif
 
 
 class CComBSTR

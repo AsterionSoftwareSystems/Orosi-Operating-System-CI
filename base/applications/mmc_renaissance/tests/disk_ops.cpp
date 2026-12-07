@@ -10,23 +10,26 @@ bool writeText(const wchar_t* path,const char* data){HANDLE f=CreateFileW(path,G
 }
 int wmain(int argc,wchar_t** argv){
     try{
-        if(argc==4&&Text(argv[1])==L"letter-probe"){
-            DWORD disk=_wtoi(argv[2]);auto blank=readDisk(disk);
-            if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30))return 42;
-            const ULONGLONG mib=1ull<<20;initializeDisk(disk);DWORD part=createPartition(disk,mib,64*mib,7);
-            Text volume=partitionVolume(disk,mib,15000);std::wcout<<L"volume "<<volume<<std::endl;
-            auto say=[&](const wchar_t* what,bool ok){std::wcout<<what<<L": "<<(ok?L"ok":L"FAIL ")<<(ok?0:GetLastError())<<std::endl;};
-            wchar_t mount[]={L'R',L':',L'\\',0};
-            say(L"SetVolumeMountPoint raw volume",SetVolumeMountPointW(mount,volume.c_str())!=FALSE);
-            wchar_t name[MAX_PATH]{};say(L"GetVolumeNameForVolumeMountPoint(R:)",GetVolumeNameForVolumeMountPointW(mount,name,MAX_PATH)!=FALSE);
-            try{formatVolumeRoot(volume,L"NTFS",L"PROBE",true);say(L"FormatEx on volume GUID path",true);}catch(const Failure& f){std::wcout<<L"FormatEx on volume GUID path: "<<describe(f)<<std::endl;}
-            say(L"SetVolumeMountPoint formatted volume",SetVolumeMountPointW(mount,volume.c_str())!=FALSE);
-            wchar_t noSlash[]={L'R',L':',0};say(L"SetVolumeMountPoint R: (no slash)",SetVolumeMountPointW(noSlash,volume.c_str())!=FALSE);
-            try{assignDriveLetter(volume,L'R');std::wcout<<L"assignDriveLetter ok"<<std::endl;}catch(const Failure& f){std::wcout<<L"assignDriveLetter: "<<describe(f)<<std::endl;}
-            wchar_t dev[512]{};Text vn=volume.substr(4,volume.size()-5);QueryDosDeviceW(vn.c_str(),dev,512);std::wcout<<L"QueryDosDevice "<<vn<<L" = "<<dev<<std::endl;
-            DWORD got=GetLogicalDrives();std::wcout<<L"GetLogicalDrives "<<std::hex<<got<<std::dec<<std::endl;
-            try{removeDriveLetter(L'R');}catch(const Failure&){}
-            deletePartition(disk,part);std::wcout<<L"probe done"<<std::endl;return 0;
+        if(argc==4&&(Text(argv[1])==L"persist-1"||Text(argv[1])==L"persist-2")){
+            DWORD disk=_wtoi(argv[2]);Text token=argv[3];const ULONGLONG mib=1ull<<20;
+            wchar_t file[]={L'R',L':',L'\\',L'p',L'.',L't',L'x',L't',0};
+            if(Text(argv[1])==L"persist-1"){
+                auto blank=readDisk(disk);if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30))return 42;
+                initializeDisk(disk);createPartition(disk,mib,64*mib,7);Text volume=partitionVolume(disk,mib,15000);
+                assignDriveLetter(volume,L'R');formatVolume(L'R',L"NTFS",L"PERSIST",true);
+                if(driveLetters(volume)!=std::vector<wchar_t>{L'R'})return 52;
+                std::string data(token.begin(),token.end());if(!writeText(file,data.c_str()))return 53;
+                std::wcout<<L"persist-1 set drive letter R: on the new volume and wrote its proof file."<<std::endl;return 0;
+            }
+            auto layout=readDisk(disk);if(layout.partitions.size()!=1||layout.partitions[0].offset!=mib)return 54;
+            Text volume=partitionVolume(disk,mib,15000);
+            if(driveLetters(volume)!=std::vector<wchar_t>{L'R'})return 55;
+            if(readText(file)!=token)return 56;
+            wchar_t labelBuf[64]{};wchar_t root[]={L'R',L':',L'\\',0};
+            if(!GetVolumeInformationW(root,labelBuf,64,nullptr,nullptr,nullptr,nullptr,0)||Text(labelBuf)!=L"PERSIST")return 57;
+            removeDriveLetter(L'R');deletePartition(disk,layout.partitions[0].number);
+            if(!readDisk(disk).partitions.empty())return 58;
+            std::wcout<<L"persist-2 found drive letter R:, label and file after reboot, then removed them."<<std::endl;return 0;
         }
         if(argc!=4||Text(argv[1])!=L"disposable-disk")return 40;
         DWORD disk=_wtoi(argv[2]);Text token=argv[3];

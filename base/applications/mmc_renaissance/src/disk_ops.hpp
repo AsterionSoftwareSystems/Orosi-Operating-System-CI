@@ -10,6 +10,7 @@ void initializeDisk(DWORD disk);
 DWORD createPartition(DWORD disk, ULONGLONG offset, ULONGLONG length, BYTE type);
 void deletePartition(DWORD disk, DWORD number);
 Text partitionVolume(DWORD disk, ULONGLONG offset, DWORD timeoutMs);
+std::vector<wchar_t> driveLetters(const Text& volume);
 void assignDriveLetter(const Text& volume, wchar_t letter);
 void removeDriveLetter(wchar_t letter);
 void formatVolumeRoot(const Text& rootPath, const Text& fileSystem, const Text& label, bool quick);

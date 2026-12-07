@@ -64,14 +64,25 @@ Text serviceState(DWORD state){
     case SERVICE_CONTINUE_PENDING:return L"Resuming";default:return std::to_wstring(state);}
 }
 Rows services(const Target& t,const Cancel& stop){
-    Owner<SC_HANDLE,CloseServiceHandle> scm(OpenSCManagerW(remote(t),nullptr,SC_MANAGER_ENUMERATE_SERVICE));
+    Owner<SC_HANDLE,CloseServiceHandle> scm(OpenSCManagerW(remote(t),nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE));
     wincheck(scm.p!=nullptr,L"Open service manager");DWORD resume=0;Rows out;
     std::vector<BYTE> buf(256*1024);
     do{checkpoint(stop);DWORD needed=0,count=0;
         BOOL ok=EnumServicesStatusExW(scm.p,SC_ENUM_PROCESS_INFO,SERVICE_WIN32,SERVICE_STATE_ALL,buf.data(),DWORD(buf.size()),&needed,&count,&resume,nullptr);
         DWORD err=ok?0:GetLastError();if(err&&err!=ERROR_MORE_DATA)throw Failure{L"Enumerate services",err,false};
         auto entries=reinterpret_cast<ENUM_SERVICE_STATUS_PROCESSW*>(buf.data());
-        for(DWORD i=0;i<count&&out.size()<limit;++i)out.push_back({entries[i].lpServiceName,entries[i].lpDisplayName,serviceState(entries[i].ServiceStatusProcess.dwCurrentState)});
+        for(DWORD i=0;i<count&&out.size()<limit;++i){auto& e=entries[i];DWORD state=e.ServiceStatusProcess.dwCurrentState;
+            Row row{e.lpServiceName,e.lpDisplayName,serviceState(state)};Text description,startup,account;
+            if(Owner<SC_HANDLE,CloseServiceHandle> svc(OpenServiceW(scm.p,e.lpServiceName,SERVICE_QUERY_CONFIG));svc.p){
+                DWORD n=0;QueryServiceConfigW(svc.p,nullptr,0,&n);std::vector<BYTE> cfg(n?n:1);
+                if(n&&QueryServiceConfigW(svc.p,reinterpret_cast<QUERY_SERVICE_CONFIGW*>(cfg.data()),n,&n)){auto c=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(cfg.data());
+                    startup=c->dwStartType==SERVICE_AUTO_START?L"Automatic":c->dwStartType==SERVICE_DEMAND_START?L"Manual":c->dwStartType==SERVICE_DISABLED?L"Disabled":c->dwStartType==SERVICE_BOOT_START?L"Boot":L"System";
+                    account=c->lpServiceStartName?c->lpServiceStartName:L"";
+                    if(!_wcsicmp(account.c_str(),L"LocalSystem"))account=L"Local System";else if(!_wcsnicmp(account.c_str(),L"NT AUTHORITY\\",13))account=account.substr(13);}
+                n=0;QueryServiceConfig2W(svc.p,SERVICE_CONFIG_DESCRIPTION,nullptr,0,&n);std::vector<BYTE> d(n?n:1);
+                if(n&&QueryServiceConfig2W(svc.p,SERVICE_CONFIG_DESCRIPTION,d.data(),n,&n)){auto s=reinterpret_cast<SERVICE_DESCRIPTIONW*>(d.data())->lpDescription;if(s)description=s;}}
+            try{startup=startupLabel(readServiceConfig(t,e.lpServiceName));}catch(const Failure&){}
+            row.cells={e.lpDisplayName,description,state==SERVICE_STOPPED?Text{}:serviceState(state),startup,account};out.push_back(std::move(row));}
         if(ok||out.size()==limit)break;
         if(!count)throw Failure{L"Service buffer limit",ERROR_MORE_DATA,false};
     }while(resume);
@@ -90,7 +101,9 @@ Rows devices(const Target& t,const Cancel& stop){
             return Text(buf);};
         auto label=property(SPDRP_FRIENDLYNAME);if(label.empty())label=property(SPDRP_DEVICEDESC);
         out.push_back({label.empty()?id:label,property(SPDRP_CLASS),id});
-    }return out;
+    }
+    std::stable_sort(out.begin(),out.end(),[](const Row& a,const Row& b){int c=_wcsicmp(a.type.c_str(),b.type.c_str());return c?c<0:_wcsicmp(a.name.c_str(),b.name.c_str())<0;});
+    return out;
 }
 Rows net(const Target& t,Module module,const Cancel& stop){
     auto server=unc(t);LPCWSTR name=server.empty()?nullptr:server.c_str();Rows out;
@@ -137,7 +150,7 @@ Rows events(const Target& t,const Cancel& stop){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
         session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
     Owner<EVT_HANDLE,EvtClose> connection(session);
-    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",EvtQueryChannelPath|EvtQueryReverseDirection));
+    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
     wincheck(q.p!=nullptr,L"Query System event log");
     Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
     wincheck(context.p!=nullptr,L"Create event render context");Rows out;
@@ -153,7 +166,12 @@ Rows events(const Target& t,const Cancel& stop){
             FILETIME ft{timestamp.LowPart,timestamp.HighPart};SYSTEMTIME utc{};wchar_t date[40]{};
             if(FileTimeToSystemTime(&ft,&utc)){swprintf_s(date,L"  %04u-%02u-%02u %02u:%02u:%02u UTC",utc.wYear,utc.wMonth,utc.wDay,utc.wHour,utc.wMinute,utc.wSecond);description+=date;}
             auto record=p[EvtSystemEventRecordId].UInt64Val;std::vector<BYTE> identity(sizeof(record));memcpy(identity.data(),&record,sizeof(record));
-            out.push_back({p[EvtSystemProviderName].StringVal?p[EvtSystemProviderName].StringVal:L"",L"Event "+std::to_wstring(p[EvtSystemEventID].UInt16Val),description,std::move(identity)});
+            Text source=p[EvtSystemProviderName].Type==EvtVarTypeString&&p[EvtSystemProviderName].StringVal?p[EvtSystemProviderName].StringVal:L"";
+            BYTE level=p[EvtSystemLevel].Type==EvtVarTypeByte?p[EvtSystemLevel].ByteVal:0;USHORT task=p[EvtSystemTask].Type==EvtVarTypeUInt16?p[EvtSystemTask].UInt16Val:0;
+            const wchar_t* levels[]={L"Information",L"Critical",L"Error",L"Warning",L"Information",L"Verbose"};
+            Row row{source,L"Event "+std::to_wstring(p[EvtSystemEventID].UInt16Val),description,std::move(identity)};
+            row.cells={level<6?levels[level]:std::to_wstring(level),localTime(ft),source,std::to_wstring(p[EvtSystemEventID].UInt16Val),task?L"("+std::to_wstring(task)+L")":L"None"};
+            out.push_back(std::move(row));
         }
     }return out;
 }

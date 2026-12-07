@@ -60,8 +60,12 @@ set_module_type(mmc_renaissance_window_tests win32cui UNICODE)
 target_link_libraries(mmc_renaissance_window_tests cppstl cpprt)
 add_importlibs(mmc_renaissance_window_tests comctl32 user32 msvcrt kernel32 ntdll)
 
-# Interim: shipped under orosi_platform so every image build compiles them; the module lanes move them.
-foreach(_mr_target mmc_renaissance mmc_renaissance_provider_tests mmc_renaissance_compatibility_tests
+# The console is the system mmc.exe: the launchers, .msc files and "mmc /module" reach it there.
+# The classic mmc moves to orosi_platform\mmc_classic.exe (base/applications/mmc).
+add_cd_file(TARGET mmc_renaissance DESTINATION reactos/system32 NAME_ON_CD mmc.exe FOR all)
+
+# The regression programs stay under orosi_platform for the VM legs.
+foreach(_mr_target mmc_renaissance_provider_tests mmc_renaissance_compatibility_tests
                    mmc_renaissance_host_tests mmc_renaissance_window_tests)
     add_cd_file(TARGET ${_mr_target} DESTINATION reactos/system32/orosi_platform FOR all)
 endforeach()

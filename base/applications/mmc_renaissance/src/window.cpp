@@ -179,6 +179,7 @@ private:
         if((id==ImportCert||id==ExportCert)&&active->id==Module::Certificates){if(auto r=selected()){auto copy=*r;certificateFile(h,target,copy,id==ImportCert);refresh();}return;}
         if(id==231&&active->id==Module::Policy){if(auto r=selected())editRegistryPolicy(h,target,r->type==L"Computer configuration");refresh();return;}
         if((id==MountFolder||id==UnmountFolder)&&active->id==Module::Disks){manageObject(h,id,target,selected());refresh();return;}
+        if(id>=NewTask&&id<=DeleteTaskFolder){if(active->id==Module::Tasks){manageObject(h,id,target,selected());refresh();}return;}
         if(id>=CreateGroup&&id<=EndTask){
             Module applies=id<=RemoveMember?Module::Users:id==CreateShare?Module::Shares:id<=DisableDevice?Module::Devices:Module::Tasks;
             if(active->id==applies){manageObject(h,id,target,selected());refresh();}return;}
@@ -240,6 +241,9 @@ private:
                 bool yes=cmd==CreateGroup?active->id==Module::Users:cmd<=RemoveMember?(active->id==Module::Users&&selected()&&selected()->type==L"Group"):
                     cmd==CreateShare?active->id==Module::Shares:cmd<=DisableDevice?(active->id==Module::Devices&&selected()&&target.machine.empty()):
                     (active->id==Module::Tasks&&selected());
+                EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
+            for(int cmd:{NewTask,DeleteTask,NewTaskFolder,DeleteTaskFolder}){
+                bool yes=active->id==Module::Tasks&&(cmd==NewTask||cmd==NewTaskFolder||(selected()&&selected()->type==(cmd==DeleteTask?L"Scheduled task":L"Task folder")));
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
             for(int cmd:{SelectChannel,LiveEvents})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Events?MF_ENABLED:MF_GRAYED));
             CheckMenuItem(menu,LiveEvents,MF_BYCOMMAND|(active->id==Module::Events&&live?MF_CHECKED:MF_UNCHECKED));

@@ -50,6 +50,10 @@ BEGIN
   MENUITEM "Edit registry policy...",231
   MENUITEM "Mount selected volume in folder...",232
   MENUITEM "Remove folder mount point...",233
+  MENUITEM "Create task from XML file...",235
+  MENUITEM "Delete selected task...",236
+  MENUITEM "Create task folder...",237
+  MENUITEM "Delete selected task folder...",238
  END
  POPUP "&Appearance"
  BEGIN

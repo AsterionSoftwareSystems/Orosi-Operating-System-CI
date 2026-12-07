@@ -3,6 +3,7 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <commctrl.h>
+#include <commdlg.h>
 namespace orosi {
 namespace {
 struct Fields{Text title,firstLabel,secondLabel,first,second;};
@@ -39,7 +40,29 @@ void manageObject(HWND h,int id,const Target& target,const Row* chosen){
             SHARE_INFO_2 info{};info.shi2_netname=fields.first.data();info.shi2_type=STYPE_DISKTREE;info.shi2_path=fields.second.data();info.shi2_max_uses=DWORD(-1);
             checkNet(NetShareAdd(server,2,reinterpret_cast<BYTE*>(&info),&parameter),L"Create share");}return;
     }
+    if(id==NewTask||id==NewTaskFolder){
+        if(id==NewTaskFolder){Fields fields{L"Create task folder",L"Folder path (for example \\Orosi\\Maintenance)",{},L"\\",{}};
+            if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;
+            if(fields.first.size()<2||fields.first[0]!=L'\\')throw Failure{L"Folder path must start with a backslash",ERROR_INVALID_NAME,false};
+            if(confirm(h,target,L"Create task folder "+fields.first+L"?"))createTaskFolder(target,fields.first);return;}
+        wchar_t file[MAX_PATH]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFilter=L"Task definitions (*.xml)\0*.xml\0All files\0*.*\0";of.lpstrFile=file;of.nMaxFile=MAX_PATH;of.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
+        if(!GetOpenFileNameW(&of))return;
+        HANDLE hf=CreateFileW(file,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);wincheck(hf!=INVALID_HANDLE_VALUE,L"Open task definition file");
+        std::vector<BYTE> bytes(1<<20);DWORD got=0;BOOL read=ReadFile(hf,bytes.data(),DWORD(bytes.size()),&got,nullptr);CloseHandle(hf);wincheck(read!=FALSE&&got>0,L"Read task definition file");
+        Text xml;if(got>=2&&bytes[0]==0xFF&&bytes[1]==0xFE)xml.assign(reinterpret_cast<wchar_t*>(bytes.data()+2),(got-2)/2);
+        else{size_t skip=got>=3&&bytes[0]==0xEF&&bytes[1]==0xBB&&bytes[2]==0xBF?3:0;int n=MultiByteToWideChar(CP_UTF8,0,reinterpret_cast<char*>(bytes.data())+skip,int(got-skip),nullptr,0);
+            wincheck(n>0,L"Decode task definition file");xml.resize(size_t(n));MultiByteToWideChar(CP_UTF8,0,reinterpret_cast<char*>(bytes.data())+skip,int(got-skip),xml.data(),n);}
+        Text stem=file;stem=stem.substr(stem.rfind(L'\\')+1);if(auto dot=stem.rfind(L'.');dot!=Text::npos)stem.resize(dot);
+        Fields fields{L"Create task",L"Task path in the scheduler library",L"Replace an existing task with the same path (type YES to allow)",L"\\"+stem,{}};
+        if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;
+        if(fields.first.size()<2||fields.first[0]!=L'\\')throw Failure{L"Task path must start with a backslash",ERROR_INVALID_NAME,false};
+        if(confirm(h,target,L"Create scheduled task "+fields.first+L"?"))registerTask(target,fields.first,xml,_wcsicmp(fields.second.c_str(),L"YES")==0);return;
+    }
     if(!chosen)throw Failure{L"Select an object",ERROR_INVALID_PARAMETER,false};Row row=*chosen;
+    if(id==DeleteTask||id==DeleteTaskFolder){
+        bool folder=id==DeleteTaskFolder;if(row.type!=(folder?L"Task folder":L"Scheduled task"))throw Failure{folder?L"Select a task folder":L"Select a scheduled task",ERROR_INVALID_PARAMETER,false};
+        if(confirm(h,target,(folder?L"Delete task folder ":L"Delete scheduled task ")+row.name+L"?\r\nThis cannot be undone."))folder?deleteTaskFolder(target,row.name):deleteTask(target,row.name);return;
+    }
     if(id==MountFolder||id==UnmountFolder){
         if(!target.machine.empty()||row.type!=L"Volume")throw Failure{L"Select a local volume",ERROR_INVALID_PARAMETER,false};
         Fields fields{id==MountFolder?L"Mount volume in folder":L"Remove folder mount point",L"Existing absolute local folder path",{},{},{}};

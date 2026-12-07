@@ -34,6 +34,63 @@ SkipProgramName(LPCWSTR p)
     return p;
 }
 
+#ifdef LAUNCHER_RUN_AS_INVOKER
+/* An environment block equal to ours with RunAsInvoker added to __COMPAT_LAYER (other layers kept):
+ * this asInvoker launcher starts the highestAvailable mmc.exe without a prompt, as Windows runs its
+ * own asInvoker executable. Caller frees with HeapFree; NULL means "inherit". */
+static LPWSTR
+RunAsInvokerEnvironment(void)
+{
+    static const WCHAR Name[] = L"__COMPAT_LAYER=";
+    const size_t NameLength = ARRAYSIZE(Name) - 1;
+    LPWCH Current = GetEnvironmentStringsW();
+    LPCWSTR p;
+    LPWSTR Block, Out;
+    size_t Total = 0;
+    BOOL Found = FALSE;
+
+    if (!Current)
+        return NULL;
+    for (p = Current; *p; p += wcslen(p) + 1)
+        Total += wcslen(p) + 1;
+    Total += NameLength + 16;
+    Block = HeapAlloc(GetProcessHeap(), 0, (Total + 1) * sizeof(WCHAR));
+    if (!Block)
+    {
+        FreeEnvironmentStringsW(Current);
+        return NULL;
+    }
+    for (p = Current, Out = Block; *p; p += wcslen(p) + 1)
+    {
+        size_t n = wcslen(p);
+        wcscpy(Out, p);
+        Out += n;
+        if (!Found && n >= NameLength && !_wcsnicmp(p, Name, NameLength))
+        {
+            Found = TRUE;
+            if (!wcsstr(p + NameLength, L"RunAsInvoker"))
+            {
+                if (n > NameLength)
+                    *Out++ = L' ';
+                wcscpy(Out, L"RunAsInvoker");
+                Out += 12;
+            }
+        }
+        *Out++ = UNICODE_NULL;
+    }
+    if (!Found)
+    {
+        wcscpy(Out, Name);
+        Out += NameLength;
+        wcscpy(Out, L"RunAsInvoker");
+        Out += 13;
+    }
+    *Out = UNICODE_NULL;
+    FreeEnvironmentStringsW(Current);
+    return Block;
+}
+#endif
+
 /* A start failure gets a box only on a visible window station; a headless run just gets the code. */
 static void
 ReportFailure(DWORD Error, LPCWSTR Console)
@@ -60,6 +117,8 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
     LPWSTR CommandLine;
     size_t Length;
     DWORD ExitCode = ERROR_SUCCESS;
+    LPWSTR Environment = NULL;
+    BOOL Started;
     UINT n;
 
     UNREFERENCED_PARAMETER(hInstance);
@@ -84,7 +143,14 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
 
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = (WORD)nShowCmd;
-    if (!CreateProcessW(Console, CommandLine, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+#ifdef LAUNCHER_RUN_AS_INVOKER
+    Environment = RunAsInvokerEnvironment();
+#endif
+    Started = CreateProcessW(Console, CommandLine, NULL, NULL, FALSE,
+                             Environment ? CREATE_UNICODE_ENVIRONMENT : 0, Environment, NULL, &si, &pi);
+    if (Environment)
+        HeapFree(GetProcessHeap(), 0, Environment);
+    if (!Started)
     {
         ExitCode = GetLastError();
         HeapFree(GetProcessHeap(), 0, CommandLine);

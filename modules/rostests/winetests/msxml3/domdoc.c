@@ -18528,6 +18528,69 @@ static void test_load_filestream_props(void)
     DeleteFileW(path);
 }
 
+static void test_load_system_msc(void)
+{
+    static const WCHAR *files[] = { L"services.msc", L"eventvwr.msc", L"compmgmt.msc", L"devmgmt.msc", L"perfmon.msc" };
+    int i;
+
+    for (i = 0; i < ARRAY_SIZE(files); i++)
+    {
+        WCHAR path[MAX_PATH];
+        IXMLDOMParseError *error;
+        IXMLDOMDocument2 *doc;
+        VARIANT_BOOL by_stream, by_path;
+        HRESULT hr_stream, hr_path;
+        BYTE head[4] = { 0 };
+        DWORD size, got = 0;
+        IStream *stream;
+        HANDLE file;
+        VARIANT v;
+        LONG code = 0x1234;
+        HRESULT hr;
+
+        GetSystemDirectoryW(path, MAX_PATH);
+        lstrcatW(path, L"\\");
+        lstrcatW(path, files[i]);
+        file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        if (file == INVALID_HANDLE_VALUE) continue;
+        size = GetFileSize(file, NULL);
+        ReadFile(file, head, 4, &got, NULL);
+        CloseHandle(file);
+
+        hr = CoCreateInstance(&CLSID_DOMDocument60, NULL, CLSCTX_INPROC_SERVER, &IID_IXMLDOMDocument2, (void **)&doc);
+        if (hr != S_OK) return;
+        IXMLDOMDocument2_put_async(doc, VARIANT_FALSE);
+        hr = SHCreateStreamOnFileEx(path, STGM_READ | STGM_SHARE_DENY_WRITE, 0, FALSE, NULL, &stream);
+        ok(hr == S_OK, "SHCreateStreamOnFileEx %s hr %#lx\n", wine_dbgstr_w(path), hr);
+        V_VT(&v) = VT_UNKNOWN;
+        V_UNKNOWN(&v) = (IUnknown *)stream;
+        by_stream = VARIANT_TRUE;
+        hr_stream = IXMLDOMDocument2_load(doc, v, &by_stream);
+        if (SUCCEEDED(IXMLDOMDocument2_get_parseError(doc, &error)) && error)
+        {
+            IXMLDOMParseError_get_errorCode(error, &code);
+            IXMLDOMParseError_Release(error);
+        }
+        IStream_Release(stream);
+        IXMLDOMDocument2_Release(doc);
+
+        hr = CoCreateInstance(&CLSID_DOMDocument60, NULL, CLSCTX_INPROC_SERVER, &IID_IXMLDOMDocument2, (void **)&doc);
+        if (hr != S_OK) return;
+        IXMLDOMDocument2_put_async(doc, VARIANT_FALSE);
+        V_VT(&v) = VT_BSTR;
+        V_BSTR(&v) = SysAllocString(path);
+        by_path = VARIANT_TRUE;
+        hr_path = IXMLDOMDocument2_load(doc, v, &by_path);
+        VariantClear(&v);
+        IXMLDOMDocument2_Release(doc);
+
+        ok(hr_stream == S_OK && by_stream == VARIANT_TRUE && by_path == VARIANT_TRUE,
+                "MSC %s size %lu head %02x%02x%02x%02x: stream hr %#lx ok %d parseError %#lx; path hr %#lx ok %d\n",
+                wine_dbgstr_w(files[i]), size, head[0], head[1], head[2], head[3],
+                hr_stream, by_stream, code, hr_path, by_path);
+    }
+}
+
 START_TEST(domdoc)
 {
     HRESULT hr;
@@ -18553,6 +18616,7 @@ START_TEST(domdoc)
     test_domdoc();
     test_persiststream();
     test_load_filestream_props();
+    test_load_system_msc();
     test_domnode();
     test_refs();
     test_create();

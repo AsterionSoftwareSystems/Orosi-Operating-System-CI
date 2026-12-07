@@ -195,7 +195,7 @@ HRESULT __cdecl SchRpcRegisterTask(const WCHAR *path, const WCHAR *xml, DWORD fl
 {
     WCHAR *full_name, *relative_path, *registrant;
     DWORD disposition;
-    BOOL existed;
+    BOOL existed, stored;
     HRESULT hr;
 
     TRACE("%s,%s,%#lx,%s,%lu,%lu,%p,%p,%p\n", debugstr_w(path), debugstr_w(xml), flags,
@@ -272,7 +272,17 @@ HRESULT __cdecl SchRpcRegisterTask(const WCHAR *path, const WCHAR *xml, DWORD fl
 
     engine_lock();
     existed = GetFileAttributesW(full_name) != INVALID_FILE_ATTRIBUTES;
-    hr = write_xml_utf8(full_name, disposition, xml);
+    stored = FALSE;
+    /* the account must log on before anything is written, a password task needs it at every run */
+    hr = S_OK;
+    if (n_creds && creds && creds[0].password)
+    {
+        hr = engine_store_credentials(relative_path, xml, creds[0].user, creds[0].password);
+        stored = SUCCEEDED(hr);
+    }
+    if (hr == S_OK)
+        hr = write_xml_utf8(full_name, disposition, xml);
+    if (hr != S_OK && stored && !existed) engine_delete_credentials(relative_path);
     if (hr == S_OK)
     {
         /*
@@ -285,6 +295,7 @@ HRESULT __cdecl SchRpcRegisterTask(const WCHAR *path, const WCHAR *xml, DWORD fl
         {
             DeleteFileW(full_name);
             if (existed) engine_task_deleted(relative_path);
+            else if (stored) engine_delete_credentials(relative_path);
         }
     }
     engine_unlock();

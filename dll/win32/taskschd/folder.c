@@ -273,7 +273,7 @@ static HRESULT WINAPI TaskFolder_GetTask(ITaskFolder *iface, BSTR name, IRegiste
     hr = TaskDefinition_create(&taskdef);
     if (hr != S_OK) return hr;
 
-    hr = RegisteredTask_create(folder->path, name, taskdef, 0, 0, task, FALSE);
+    hr = RegisteredTask_create(folder->path, name, taskdef, 0, 0, NULL, NULL, task, FALSE);
     if (hr != S_OK)
         ITaskDefinition_Release(taskdef);
     return hr;
@@ -315,6 +315,17 @@ static HRESULT WINAPI TaskFolder_DeleteTask(ITaskFolder *iface, BSTR name, LONG 
     return hr;
 }
 
+static const WCHAR *variant_wstr(const VARIANT *v)
+{
+    if (V_VT(v) == VT_BSTR && V_BSTR(v) && *V_BSTR(v)) return V_BSTR(v);
+    return NULL;
+}
+
+#ifdef __REACTOS__
+static HRESULT apply_registration_user(ITaskDefinition *definition, const WCHAR *user, TASK_LOGON_TYPE logon,
+                                       ITaskDefinition **effective);
+#endif
+
 static HRESULT WINAPI TaskFolder_RegisterTask(ITaskFolder *iface, BSTR name, BSTR xml, LONG flags,
                                               VARIANT user, VARIANT password, TASK_LOGON_TYPE logon,
                                               VARIANT sddl, IRegisteredTask **task)
@@ -335,8 +346,19 @@ static HRESULT WINAPI TaskFolder_RegisterTask(ITaskFolder *iface, BSTR name, BST
     if (hr != S_OK) return hr;
 
     hr = ITaskDefinition_put_XmlText(taskdef, xml);
+    if (hr == S_OK && V_VT(&user) == VT_BSTR && V_BSTR(&user) && *V_BSTR(&user))
+    {
+        ITaskDefinition *effective;
+
+        if ((hr = apply_registration_user(taskdef, V_BSTR(&user), logon, &effective)) == S_OK)
+        {
+            ITaskDefinition_Release(taskdef);
+            taskdef = effective;
+        }
+    }
     if (hr == S_OK)
-        hr = RegisteredTask_create(folder->path, name, taskdef, flags, logon, task, TRUE);
+        hr = RegisteredTask_create(folder->path, name, taskdef, flags, logon, variant_wstr(&user), variant_wstr(&password),
+                                   task, TRUE);
 
     if (hr != S_OK)
         ITaskDefinition_Release(taskdef);
@@ -425,10 +447,7 @@ static HRESULT WINAPI TaskFolder_RegisterTaskDefinition(ITaskFolder *iface, BSTR
     if (!is_variant_null(&sddl))
         FIXME("security descriptor %s is ignored\n", debugstr_variant(&sddl));
 
-#ifdef __REACTOS__
-    if (!is_variant_null(&password))
-        FIXME("password is ignored\n");
-#else
+#ifndef __REACTOS__
     if (!is_variant_null(&user) || !is_variant_null(&password))
         FIXME("user/password are ignored\n");
 #endif
@@ -443,7 +462,8 @@ static HRESULT WINAPI TaskFolder_RegisterTaskDefinition(ITaskFolder *iface, BSTR
         hr = apply_registration_user(definition, V_BSTR(&user), logon, &effective);
         if (hr != S_OK) return hr;
 
-        hr = RegisteredTask_create(folder->path, name, effective, flags, logon, task, TRUE);
+        hr = RegisteredTask_create(folder->path, name, effective, flags, logon, variant_wstr(&user), variant_wstr(&password),
+                                   task, TRUE);
         if (hr != S_OK)
             ITaskDefinition_Release(effective);
 
@@ -455,7 +475,7 @@ static HRESULT WINAPI TaskFolder_RegisterTaskDefinition(ITaskFolder *iface, BSTR
 
 #endif
     ITaskDefinition_AddRef(definition);
-    hr = RegisteredTask_create(folder->path, name, definition, flags, logon, task, TRUE);
+    hr = RegisteredTask_create(folder->path, name, definition, flags, logon, NULL, variant_wstr(&password), task, TRUE);
     if (hr != S_OK)
         ITaskDefinition_Release(definition);
 

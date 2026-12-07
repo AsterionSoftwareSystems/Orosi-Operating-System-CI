@@ -504,7 +504,8 @@ static const IRegisteredTaskVtbl RegisteredTask_vtbl =
 };
 
 HRESULT RegisteredTask_create(const WCHAR *path, const WCHAR *name, ITaskDefinition *definition, LONG flags,
-                              TASK_LOGON_TYPE logon, IRegisteredTask **obj, BOOL create)
+                              TASK_LOGON_TYPE logon, const WCHAR *user, const WCHAR *password,
+                              IRegisteredTask **obj, BOOL create)
 {
     WCHAR *full_name;
     RegisteredTask *regtask;
@@ -539,8 +540,15 @@ HRESULT RegisteredTask_create(const WCHAR *path, const WCHAR *name, ITaskDefinit
         TASK_XML_ERROR_INFO *error_info = NULL;
         BSTR xml = NULL;
 
+        TASK_USER_CRED cred;
+
+        cred.user = user;
+        cred.password = password;
+        cred.flags = 0;
+
         hr = ITaskDefinition_get_XmlText(definition, &xml);
-        if (hr != S_OK || (hr = SchRpcRegisterTask(full_name, xml, flags, NULL, logon, 0, NULL, &actual_path, &error_info)) != S_OK)
+        if (hr != S_OK || (hr = SchRpcRegisterTask(full_name, xml, flags, NULL, logon, password ? 1 : 0, password ? &cred : NULL,
+                                                   &actual_path, &error_info)) != S_OK)
         {
             free(full_name);
             free(regtask);
@@ -736,7 +744,7 @@ static HRESULT WINAPI regtasks_get_Item(IRegisteredTaskCollection *iface, VARIAN
         return hr;
     }
 
-    hr = RegisteredTask_create(collection->path, task_names[0], definition, TASK_VALIDATE_ONLY, TASK_LOGON_INTERACTIVE_TOKEN, regtask, FALSE);
+    hr = RegisteredTask_create(collection->path, task_names[0], definition, TASK_VALIDATE_ONLY, TASK_LOGON_INTERACTIVE_TOKEN, NULL, NULL, regtask, FALSE);
 
     VariantClear(&converted_index);
     MIDL_user_free(task_names[0]);

@@ -171,11 +171,11 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_APPTITLE "ReactOS-Anwendungsmanager"
+    IDS_APPTITLE "Orosi-Anwendungsmanager"
     IDS_APP_AUTHORS "Copyright 2009 Dmitry Chapyshev"
-    IDS_WELCOME_TITLE "Willkommen im ReactOS-Anwendungsmanager!"
-    IDS_WELCOME_TEXT "Wählen Sie links eine Kategorie und dann eine Anwendung um sie zu installieren oder zu deinstallieren.\nReactOS-Webseite: "
-    IDS_WELCOME_URL "https://reactos.org"
+    IDS_WELCOME_TITLE "Willkommen im Orosi-Anwendungsmanager!"
+    IDS_WELCOME_TEXT "Wählen Sie links eine Kategorie und dann eine Anwendung um sie zu installieren oder zu deinstallieren.\nOrosi-Webseite: "
+    IDS_WELCOME_URL "https://github.com/LeewayOpenSoftware/Orosi"
 
     IDS_APPWIZ_TITLE "Add/Remove Programs"
     IDS_APPWIZ_TEXT1 "Choose ""Applications"" or ""Updates"" to view the list of applications or updates installed on your system."

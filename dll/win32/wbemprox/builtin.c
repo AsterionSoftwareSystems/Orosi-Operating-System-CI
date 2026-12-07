@@ -5954,7 +5954,15 @@ static WCHAR *get_processor_caption( UINT index )
 }
 static WCHAR *get_processor_name( UINT index, const char *buf, UINT len )
 {
-    WCHAR *ret = get_smbios_string( SMBIOS_TYPE_PROCESSOR, index, offsetof(struct smbios_processor, version), buf, len );
+    WCHAR *ret = NULL, key[96], name[128];
+    DWORD size = sizeof(name);
+
+    /* the CPU brand string, as Windows reports it; SMBIOS may hold the board's machine type */
+    swprintf( key, ARRAY_SIZE(key), L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\%u", index );
+    if (!RegGetValueW( HKEY_LOCAL_MACHINE, key, L"ProcessorNameString", RRF_RT_REG_SZ, NULL, name, &size ) && name[0])
+        ret = wcsdup( name );
+    if (!ret)
+        ret = get_smbios_string( SMBIOS_TYPE_PROCESSOR, index, offsetof(struct smbios_processor, version), buf, len );
     if (!ret) ret = wcsdup( L"Unknown CPU" );
     return ret;
 }

@@ -161,6 +161,31 @@ static void test_system_summary(void)
     ok( number( L"Win32_OperatingSystem", L"TotalVisibleMemorySize" ) == mem.ullTotalPhys / 1024,
         "TotalVisibleMemorySize %I64u KB\n", number( L"Win32_OperatingSystem", L"TotalVisibleMemorySize" ) );
     ok( number( L"Win32_Processor", L"MaxClockSpeed" ) > 0, "MaxClockSpeed is 0\n" );
+
+    /* Name is the CPU brand string, as in the registry */
+    {
+        WCHAR brand[128], buf[128];
+        DWORD size = sizeof(brand);
+        BSTR wql = SysAllocString( L"wql" ), query = SysAllocString( L"SELECT Name FROM Win32_Processor" );
+        IEnumWbemClassObject *result;
+        IWbemClassObject *obj;
+        DWORD got;
+
+        if (!RegGetValueW( HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+                           L"ProcessorNameString", RRF_RT_REG_SZ, NULL, brand, &size ) &&
+            IWbemServices_ExecQuery( services, wql, query, 0, NULL, &result ) == S_OK)
+        {
+            if (IEnumWbemClassObject_Next( result, 10000, 1, &obj, &got ) == S_OK && got)
+            {
+                ok( prop_text( obj, L"Name", buf, ARRAY_SIZE(buf) ) && !wcscmp( buf, brand ),
+                    "processor Name %s, expected %s\n", wine_dbgstr_w(buf), wine_dbgstr_w(brand) );
+                IWbemClassObject_Release( obj );
+            }
+            IEnumWbemClassObject_Release( result );
+        }
+        SysFreeString( query );
+        SysFreeString( wql );
+    }
 }
 
 static void test_components(void)

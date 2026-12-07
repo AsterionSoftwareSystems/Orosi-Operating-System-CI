@@ -1,6 +1,6 @@
 /*
  * PROJECT:     Orosi PSDK
- * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * LICENSE:     MIT (https://spdx.org/licenses/MIT)
  * PURPOSE:     WMI umbrella header (wbemidl.h of the Windows SDK)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */

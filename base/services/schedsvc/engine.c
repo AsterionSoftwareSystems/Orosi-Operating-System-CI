@@ -1498,7 +1498,7 @@ static BOOL cred_key(const WCHAR *path, LSA_UNICODE_STRING *key, WCHAR **buf)
     wcscat(*buf, norm);
     free(norm);
     for (p = *buf; *p; p++)
-        if (*p == '\' || *p == '/') *p = '_';
+        if (*p == '\\' ||*p == '/') *p = '_';
     key->Buffer = *buf;
     key->Length = len * sizeof(WCHAR);
     key->MaximumLength = key->Length + sizeof(WCHAR);
@@ -1614,7 +1614,7 @@ static HANDLE logon_batch(const WCHAR *account, const WCHAR *password, DWORD *er
         *error = ERROR_OUTOFMEMORY;
         return NULL;
     }
-    if ((sep = wcschr(copy, '\')))
+    if ((sep = wcschr(copy, '\\')))
     {
         *sep = 0;
         domain = copy;

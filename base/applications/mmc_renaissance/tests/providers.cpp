@@ -18,6 +18,32 @@ int wmain(int argc,wchar_t** argv){
             catch(const Failure& f){if(f.code!=ERROR_REVISION_MISMATCH)throw;}
             CoUninitialize();return 0;
         }
+        if(argc==3&&Text(argv[1])==L"disposable-task"){
+            Text token=argv[2];
+            if(token.size()!=32||token.find_first_not_of(L"0123456789abcdef")!=Text::npos)return 30;
+            Text folder=L"\\OrosiTest"+token.substr(0,10),path=folder+L"\\task";
+            auto xml=[&](const Text& args){return Text(L"<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers/>"
+                L"<Principals><Principal id=\"Author\"><UserId>S-1-5-18</UserId><LogonType>ServiceAccount</LogonType></Principal></Principals>"
+                L"<Settings><Enabled>true</Enabled></Settings><Actions Context=\"Author\"><Exec><Command>%SystemRoot%\\System32\\cmd.exe</Command><Arguments>")+args+
+                L"</Arguments></Exec></Actions></Task>";};
+            auto listed=[&](const wchar_t* type,const Text& name){for(auto& r:inspect(Module::Tasks,{},[]{return false;}))if(r.type==type&&_wcsicmp(r.name.c_str(),name.c_str())==0)return true;return false;};
+            createTaskFolder({},folder);
+            if(!listed(L"Task folder",folder))return 31;
+            registerTask({},path,xml(L"/c exit 1"),false);
+            if(!listed(L"Scheduled task",path)||taskDefinition({},path).find(L"exit 1")==Text::npos)return 32;
+            try{registerTask({},path,xml(L"/c exit 2"),false);return 33;}catch(const Failure&){}
+            registerTask({},path,xml(L"/c exit 2"),true);
+            if(taskDefinition({},path).find(L"exit 2")==Text::npos)return 34;
+            enableTask({},path,false);
+            for(auto& r:inspect(Module::Tasks,{},[]{return false;}))if(r.type==L"Scheduled task"&&_wcsicmp(r.name.c_str(),path.c_str())==0&&r.value!=L"Disabled")return 35;
+            try{deleteTaskFolder({},folder);return 36;}catch(const Failure&){}
+            deleteTask({},path);
+            if(listed(L"Scheduled task",path))return 37;
+            deleteTaskFolder({},folder);
+            if(listed(L"Task folder",folder))return 38;
+            std::wcout<<L"Task create/update/disable/delete and folder create/delete read back.\n";
+            CoUninitialize();return 0;
+        }
         if(argc!=1&&!(argc==2&&Text(argv[1])==L"loopback"))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));wincheck(GetComputerNameW(name,&length)!=0,L"Local computer name");Target target{name,false};

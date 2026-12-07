@@ -34,6 +34,35 @@ void controlTask(const Target& target,const Text& path,bool run){
 void enableTask(const Target& target,const Text& path,bool enable){
     auto task=scheduled(target,path);checked(task->put_Enabled(enable?VARIANT_TRUE:VARIANT_FALSE),L"Change scheduled task enabled state");
 }
+namespace {
+Microsoft::WRL::ComPtr<ITaskFolder> taskFolder(const Target& t,const Text& path){
+    using Microsoft::WRL::ComPtr;ComPtr<ITaskService> scheduler;
+    checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&scheduler)),L"Task Scheduler");
+    _variant_t server,empty;if(!t.machine.empty())server=t.machine.c_str();
+    checked(scheduler->Connect(server,empty,empty,empty),L"Connect to scheduler");
+    ComPtr<ITaskFolder> folder;checked(scheduler->GetFolder(_bstr_t(path.empty()?L"\\":path.c_str()),&folder),L"Read task folder");return folder;
+}
+Text parentOf(const Text& path,Text& leaf){
+    auto slash=path.rfind(L'\\');if(slash==Text::npos||slash+1>=path.size())throw Failure{L"Task path",ERROR_INVALID_NAME,false};
+    leaf=path.substr(slash+1);return slash?path.substr(0,slash):Text(L"\\");
+}
+}
+void registerTask(const Target& target,const Text& path,const Text& xml,bool replace){
+    Text leaf;auto folder=taskFolder(target,parentOf(path,leaf));_variant_t none;
+    auto logon=xml.find(L"ServiceAccount")!=Text::npos?TASK_LOGON_SERVICE_ACCOUNT:TASK_LOGON_NONE;
+    Microsoft::WRL::ComPtr<IRegisteredTask> task;
+    checked(folder->RegisterTask(_bstr_t(leaf.c_str()),_bstr_t(xml.c_str()),replace?TASK_CREATE_OR_UPDATE:TASK_CREATE,none,none,logon,none,&task),replace?L"Save scheduled task":L"Create scheduled task");
+}
+void deleteTask(const Target& target,const Text& path){
+    Text leaf;auto folder=taskFolder(target,parentOf(path,leaf));checked(folder->DeleteTask(_bstr_t(leaf.c_str()),0),L"Delete scheduled task");
+}
+void createTaskFolder(const Target& target,const Text& path){
+    Text leaf;auto parent=taskFolder(target,parentOf(path,leaf));Microsoft::WRL::ComPtr<ITaskFolder> created;_variant_t none;
+    checked(parent->CreateFolder(_bstr_t(leaf.c_str()),none,&created),L"Create task folder");
+}
+void deleteTaskFolder(const Target& target,const Text& path){
+    Text leaf;auto parent=taskFolder(target,parentOf(path,leaf));checked(parent->DeleteFolder(_bstr_t(leaf.c_str()),0),L"Delete task folder");
+}
 bool hasPermissions(Module mode){return mode==Module::Services||mode==Module::Shares||mode==Module::Tasks;}
 Text permissions(Module mode,const Target& t,const Text& name){
     if(mode==Module::Services){

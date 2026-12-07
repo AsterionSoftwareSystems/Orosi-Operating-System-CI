@@ -39,6 +39,10 @@ enum ObjectCommand { CreateGroup=223,AddMember,RemoveMember,CreateShare,EnableDe
 Text folderMountPath(const Text&);
 void manageObject(HWND,int,const Target&,const Row*);
 void controlTask(const Target&,const Text&,bool);
+void registerTask(const Target&,const Text& path,const Text& xml,bool replace);
+void deleteTask(const Target&,const Text& path);
+void createTaskFolder(const Target&,const Text& path);
+void deleteTaskFolder(const Target&,const Text& path);
 DWORD parsePolicyNumber(const Text&);
 void editRegistryPolicy(HWND,const Target&,bool);
 Text settingLabel(Module,const Row&);

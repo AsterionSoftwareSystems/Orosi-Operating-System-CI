@@ -20,6 +20,8 @@
 #include <evntprov.h>
 #include <stdio.h>
 
+#include "evtxcraft.h"
+
 #define WINEVT          L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT"
 #define PUBLISHER_NAME  L"Orosi-Test-WevtxStore"
 #define PUBLISHER_GUID  L"{8c2d4e61-1a7f-4b3c-8d62-4e2f1f6e8b12}"
@@ -300,8 +302,9 @@ static void test_wrap_and_clear(REGHANDLE reg)
 /* EVT-2 left hosted channels as .evt: a classic backup of Application stands in for one */
 static void test_migration(void)
 {
-    WCHAR evt[MAX_PATH], evtx[MAX_PATH], kept[MAX_PATH];
-    HANDLE app;
+    WCHAR evt[MAX_PATH], evtx[MAX_PATH], kept[MAX_PATH], staging[MAX_PATH], dir[MAX_PATH];
+    HANDLE app, file;
+    DWORD done;
     DWORD app_count = 0, n;
 
     log_path(MIG_FILE, L".evt", evt);
@@ -316,14 +319,62 @@ static void test_migration(void)
     CloseEventLog(app);
     ok(!is_evtx_file(evt, NULL) && GetFileAttributesW(evt) != INVALID_FILE_ATTRIBUTES, "no classic .evt to migrate\n");
 
+    /* a copy left by an interrupted migration: discarded and redone */
+    log_path(L"Migration", L"", dir);
+    CreateDirectoryW(dir, NULL);
+    log_path(L"Migration\\" MIG_FILE, L".evtx", staging);
+    file = CreateFileW(staging, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "cannot create the stale staging file: %lu\n", GetLastError());
+    if (file != INVALID_HANDLE_VALUE)
+    {
+        WriteFile(file, "stale half-copied log", 21, &done, NULL);
+        CloseHandle(file);
+    }
+
     ok(register_channel(MIG_CHANNEL, 0) && register_publisher(TRUE), "cannot register the migrated channel\n");
     ok(wait_hosted(MIG_CHANNEL), "the migrated channel was not hosted\n");
     ok(is_evtx_file(evtx, NULL), "no .evtx after migration\n");
     ok(GetFileAttributesW(kept) != INVALID_FILE_ATTRIBUTES, "the old file was not kept as .evt.migrated\n");
     ok(GetFileAttributesW(evt) == INVALID_FILE_ATTRIBUTES, "the old .evt is still in place\n");
+    ok(GetFileAttributesW(staging) == INVALID_FILE_ATTRIBUTES, "the staging copy is still there\n");
     n = classic_count(MIG_CHANNEL);
     ok(app_count && n >= app_count, "migrated %lu records, the classic file had at least %lu\n", n, app_count);
     trace("migrated %lu records\n", n);
+}
+
+/* A hostile .evtx parsed inside the service (OpenBackupEventLog): bad records skipped, service alive */
+static void test_malformed_backup(void)
+{
+    static BYTE buffer[0x10000];
+    WCHAR path[MAX_PATH];
+    EVENTLOGRECORD *r;
+    DWORD read, needed, count = 0, ids[4] = { 0 };
+    HANDLE log;
+
+    temp_path(L"bad", path);
+    ok(craft_malformed_evtx(path), "cannot write the malformed file\n");
+    log = OpenBackupEventLogW(NULL, path);
+    ok(log != NULL, "OpenBackupEventLog(malformed) failed: %lu\n", GetLastError());
+    if (log)
+    {
+        while (ReadEventLogW(log, EVENTLOG_SEQUENTIAL_READ | EVENTLOG_FORWARDS_READ, 0, buffer, sizeof(buffer),
+                             &read, &needed))
+        {
+            for (r = (EVENTLOGRECORD *)buffer; (BYTE *)r < buffer + read && r->Length;
+                 r = (EVENTLOGRECORD *)((BYTE *)r + r->Length))
+            {
+                if (count < ARRAYSIZE(ids)) ids[count] = r->RecordNumber;
+                count++;
+            }
+        }
+        ok(count == 2 && ids[0] == 1 && ids[1] == 5, "read %lu records (%lu, %lu), expected 1 and 5\n",
+           count, ids[0], ids[1]);
+        CloseEventLog(log);
+    }
+    log = OpenEventLogW(NULL, L"Application");
+    ok(log != NULL, "the event log service is gone after the malformed file: %lu\n", GetLastError());
+    if (log) CloseEventLog(log);
+    DeleteFileW(path);
 }
 
 START_TEST(Storage)
@@ -381,6 +432,7 @@ START_TEST(Storage)
     test_file_and_readers(text, 5);
     test_wrap_and_clear(reg);
     test_migration();
+    test_malformed_backup();
 
     EventUnregister(reg);
     unregister_all();

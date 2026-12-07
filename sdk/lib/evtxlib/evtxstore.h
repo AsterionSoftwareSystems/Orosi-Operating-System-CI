@@ -37,5 +37,7 @@ ULONG NTAPI EvtxStoreOldest(PVOID Store);
 ULONG NTAPI EvtxStoreCurrent(PVOID Store);
 ULONG NTAPI EvtxStoreFlags(PVOID Store);
 NTSTATUS NTAPI EvtxStoreSetNextRecord(PVOID Store, ULONG NextRecord);
+/* The nearest existing record number after (Forward) or before Number, 0 when none */
+ULONG NTAPI EvtxStoreNextRecord(PVOID Store, ULONG Number, BOOLEAN Forward);
 
 #endif /* __EVTXSTORE_H */

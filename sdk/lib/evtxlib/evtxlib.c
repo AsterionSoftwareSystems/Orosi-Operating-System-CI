@@ -186,14 +186,16 @@ static void patch32(EVTX_CHUNK_WRITER *w, DWORD at, DWORD v)
 /* A name: the offset of an existing definition in this chunk, or a new one right here */
 static void put_name(EVTX_CHUNK_WRITER *w, const WCHAR *name)
 {
-    DWORD len = lstrlenW(name), off, bucket;
+    DWORD len = lstrlenW(name), off, bucket, guard;
     WORD hash = name_hash(name, len);
 
     bucket = hash % 64;
-    for (off = get32(w->chunk + 128 + bucket * 4); off && off + 8 <= w->pos; off = get32(w->chunk + off))
+    for (off = get32(w->chunk + 128 + bucket * 4), guard = 0;
+         off >= EVTX_CHUNK_TABLES && w->pos >= 8 && off <= w->pos - 8 && guard < 1024;
+         off = get32(w->chunk + off), guard++)
     {
         if (get16(w->chunk + off + 4) == hash && get16(w->chunk + off + 6) == len &&
-            off + 8 + len * sizeof(WCHAR) <= w->pos && !memcmp(w->chunk + off + 8, name, len * sizeof(WCHAR)))
+            len <= (w->pos - off - 8) / sizeof(WCHAR) && !memcmp(w->chunk + off + 8, name, len * sizeof(WCHAR)))
         {
             put32(w, off);
             return;
@@ -512,7 +514,8 @@ BOOL EvtxChunkResume(EVTX_CHUNK_WRITER *w, BYTE *chunk, DWORD end)
     /* the templates this writer defined: ours carry 'xtvE' 'LC' and the shape in Data3 */
     for (bucket = 0; bucket < 32; bucket++)
     {
-        for (def = get32(chunk + 384 + bucket * 4), guard = 0; def && def + 24 <= off && guard < 64;
+        for (def = get32(chunk + 384 + bucket * 4), guard = 0;
+             def >= EVTX_CHUNK_TABLES && off >= 24 && def <= off - 24 && guard < 64;
              def = get32(chunk + def), guard++)
         {
             if (get32(chunk + def + 4) == 0x45767478 && get16(chunk + def + 8) == 0x434c &&
@@ -1367,6 +1370,7 @@ typedef struct
     DWORD offset;
     DWORD size;
     DWORD written;               /* classic TimeWritten */
+    ULONG rank;                  /* newest number in its slot: of two copies, the newer slot wins */
 } STORE_RECORD;
 
 typedef struct
@@ -1386,6 +1390,7 @@ typedef struct
     EVTX_CHUNK_WRITER writer;
     BYTE *rbuf;                  /* one other chunk, read for a lookup */
     DWORD rbuf_slot;
+    BOOL fresh;                  /* the chunk being filled was never written whole: write all 64 KiB */
 } STORE;
 
 #define NO_SLOT 0xFFFFFFFF
@@ -1436,8 +1441,9 @@ BOOLEAN NTAPI EvtxStoreProbe(const EVTX_STORE_IO *io, PCWSTR name, ULONG len, BO
 
 static int compare_records(const void *a, const void *b)
 {
-    ULONG x = ((const STORE_RECORD *)a)->number, y = ((const STORE_RECORD *)b)->number;
-    return x < y ? -1 : x > y;
+    const STORE_RECORD *x = a, *y = b;
+    if (x->number != y->number) return x->number < y->number ? -1 : 1;
+    return x->rank > y->rank ? -1 : x->rank < y->rank;   /* newer slot first */
 }
 
 static BOOL index_add(STORE *s, ULONG number, DWORD slot, DWORD off, DWORD size, DWORD written)
@@ -1455,6 +1461,7 @@ static BOOL index_add(STORE *s, ULONG number, DWORD slot, DWORD off, DWORD size,
     s->index[s->count].offset = off;
     s->index[s->count].size = size;
     s->index[s->count].written = written;
+    s->index[s->count].rank = number;
     s->count++;
     return TRUE;
 }
@@ -1474,13 +1481,16 @@ static NTSTATUS write_header(STORE *s)
 }
 
 /* Scans every chunk slot: the index, the next number and the chunk to append to */
+static NTSTATUS rebuild_current(STORE *s, DWORD slot);
+
 static NTSTATUS load(STORE *s)
 {
-    BYTE *buf = heap_alloc(EVTX_CHUNK);
-    DWORD slot, end, off, size, i, last_slot = NO_SLOT, last_end = 0;
+    BYTE *buf = heap_alloc(EVTX_CHUNK), *torn = NULL;
+    DWORD slot, end, off, size, i, first, last_slot = NO_SLOT, last_end = 0;
     ULONGLONG id, written;
-    ULONG done;
+    ULONG done, newest;
     BOOL intact;
+    NTSTATUS status = STATUS_SUCCESS;
 
     if (!buf) return STATUS_NO_MEMORY;
     for (slot = 0; ; slot++)
@@ -1488,29 +1498,56 @@ static NTSTATUS load(STORE *s)
         if (!NT_SUCCESS(io_read(s, slot_offset(slot), buf, EVTX_CHUNK, &done)) || done < EVTX_CHUNK)
             break;
         s->nslots = slot + 1;
+        {
+            BYTE *grown = heap_realloc(torn, s->nslots);
+            if (!grown) { status = STATUS_NO_MEMORY; break; }
+            torn = grown;
+            torn[slot] = FALSE;
+        }
         if (!EvtxIsChunk(buf))
             continue;
         end = EvtxChunkValidEnd(buf, &intact);
+        torn[slot] = !intact;
+        first = s->count;
+        newest = 0;
         for (off = EVTX_CHUNK_TABLES; EvtxChunkNextRecord(buf, end, &off, &size, &id, &written); off += size)
         {
             if (id == 0 || id > 0xFFFFFFFF) continue;
+            if (!intact)
+            {
+                /* after a torn write the tables may not match the records: keep what decodes */
+                PWSTR channel;
+                EVENTLOGRECORD *r = EvtxDecodeRecord(buf, end, off, &channel);
+                if (!r) break;
+                heap_free(r);
+                heap_free(channel);
+            }
             if (!index_add(s, (ULONG)id, slot, off, size, classic_time(written)))
             {
-                heap_free(buf);
-                return STATUS_NO_MEMORY;
+                status = STATUS_NO_MEMORY;
+                break;
             }
+            if (id > newest) newest = (ULONG)id;
         }
+        for (i = first; i < s->count; i++)
+            s->index[i].rank = newest;
+        if (!NT_SUCCESS(status)) break;
     }
     heap_free(buf);
+    if (!NT_SUCCESS(status))
+    {
+        heap_free(torn);
+        return status;
+    }
     if (s->nslots > s->max_slots && !s->readonly)
         s->max_slots = s->nslots;               /* MaxSize lowered below the file: keep what is there */
     qsort(s->index, s->count, sizeof(*s->index), compare_records);
-    /* a number seen twice (a torn rewrite of a reused slot) keeps the newer slot's copy */
+    /* a number seen twice (a header that lagged after a wrap, a torn reuse) keeps the newer slot's copy */
     for (i = 1; i < s->count; )
     {
         if (s->index[i].number == s->index[i - 1].number)
         {
-            memmove(&s->index[i - 1], &s->index[i], (s->count - i) * sizeof(*s->index));
+            memmove(&s->index[i], &s->index[i + 1], (s->count - i - 1) * sizeof(*s->index));
             s->count--;
         }
         else i++;
@@ -1524,12 +1561,69 @@ static NTSTATUS load(STORE *s)
     s->cur_slot = NO_SLOT;
     if (last_slot != NO_SLOT && !s->readonly)
     {
-        if (!NT_SUCCESS(io_read(s, slot_offset(last_slot), s->chunk, EVTX_CHUNK, &done)) || done < EVTX_CHUNK ||
-            !EvtxChunkResume(&s->writer, s->chunk, last_end))
-            return STATUS_EVENTLOG_FILE_CORRUPT;
-        s->cur_slot = last_slot;
+        if (torn[last_slot])
+            status = rebuild_current(s, last_slot);
+        else if (!NT_SUCCESS(io_read(s, slot_offset(last_slot), s->chunk, EVTX_CHUNK, &done)) ||
+                 done < EVTX_CHUNK || !EvtxChunkResume(&s->writer, s->chunk, last_end))
+            status = STATUS_EVENTLOG_FILE_CORRUPT;
+        else
+            s->cur_slot = last_slot;
     }
-    return STATUS_SUCCESS;
+    heap_free(torn);
+    return status;
+}
+
+/*
+ * The chunk being appended to was torn by a crash: re-encode its surviving records into a
+ * fresh chunk so the string and template tables match them again, then write it whole.
+ */
+static NTSTATUS rebuild_current(STORE *s, DWORD slot)
+{
+    BYTE *old = heap_alloc(EVTX_CHUNK);
+    DWORD i, first = s->count, kept = 0;
+    EVENTLOGRECORD *r;
+    PWSTR channel;
+    ULONG done;
+    NTSTATUS status;
+
+    if (!old) return STATUS_NO_MEMORY;
+    status = io_read(s, slot_offset(slot), old, EVTX_CHUNK, &done);
+    if (NT_SUCCESS(status) && done < EVTX_CHUNK) status = STATUS_EVENTLOG_FILE_CORRUPT;
+    for (i = 0; i < s->count; i++)
+        if (s->index[i].slot == slot) { first = i; break; }
+    EvtxChunkInit(&s->writer, s->chunk);
+    s->cur_slot = slot;
+    s->fresh = TRUE;
+    for (i = first; NT_SUCCESS(status) && i < s->count && s->index[i].slot == slot; i++)
+    {
+        if (!(r = EvtxDecodeRecord(old, EVTX_CHUNK, s->index[i].offset, &channel)))
+            break;
+        if (EvtxChunkAddRecord(&s->writer, r, channel ? channel : s->channel, s->index[i].number,
+                               EVT_FILETIME_1970 + (ULONGLONG)s->index[i].written * 10000000) == EVTX_ADD_OK)
+        {
+            s->index[i].offset = s->writer.last_record;
+            s->index[i].size = s->writer.used - s->writer.last_record;
+            kept++;
+        }
+        heap_free(r);
+        heap_free(channel);
+        if (s->index[i].offset != s->writer.last_record) break;
+    }
+    /* whatever did not survive goes from the index (it is the tail: the newest numbers) */
+    s->count = first + kept;
+    s->next = s->count ? s->index[s->count - 1].number + 1 : 1;
+    heap_free(old);
+    if (NT_SUCCESS(status) && kept)
+    {
+        EvtxChunkFinish(&s->writer);
+        status = s->io.Write(s->io.Context, slot_offset(slot), s->chunk, EVTX_CHUNK);
+        if (NT_SUCCESS(status)) status = write_header(s);
+        if (NT_SUCCESS(status)) status = s->io.Flush(s->io.Context);
+        if (NT_SUCCESS(status)) s->fresh = FALSE;
+    }
+    else if (NT_SUCCESS(status))
+        s->cur_slot = NO_SLOT;                  /* nothing left in it: the next write starts a chunk */
+    return status;
 }
 
 NTSTATUS NTAPI EvtxStoreOpen(const EVTX_STORE_IO *io, PCWSTR name, ULONG len, BOOLEAN create_new, BOOLEAN readonly,
@@ -1672,8 +1766,9 @@ NTSTATUS NTAPI EvtxStoreRead(PVOID store, ULONG number, PVOID out, SIZE_T bufsiz
         return STATUS_NOT_FOUND;
     if (!(c = chunk_of(s, rec->slot)))
         return STATUS_EVENTLOG_FILE_CORRUPT;
+    /* a record that does not decode (damaged or hostile) reads as absent: readers step over it */
     if (!(r = EvtxDecodeRecord(c, EVTX_CHUNK, rec->offset, &channel)))
-        return STATUS_EVENTLOG_FILE_CORRUPT;
+        return STATUS_NOT_FOUND;
     heap_free(channel);
     r->RecordNumber = number;
     r->TimeWritten = rec->written;
@@ -1715,17 +1810,33 @@ static NTSTATUS new_slot(STORE *s, DWORD now)
     }
     EvtxChunkInit(&s->writer, s->chunk);
     s->cur_slot = slot;
+    s->fresh = TRUE;
     return STATUS_SUCCESS;
 }
 
+/*
+ * Per-record durability, chosen on purpose: the record is on disk when the write returns.
+ * A chunk written whole once only needs its tables (512 bytes) and the new record after
+ * that; a fresh chunk (new or reused slot) is written whole so no old bytes remain.
+ */
 static NTSTATUS persist(STORE *s)
 {
+    ULONGLONG base = slot_offset(s->cur_slot);
     NTSTATUS status;
 
     EvtxChunkFinish(&s->writer);
-    status = s->io.Write(s->io.Context, slot_offset(s->cur_slot), s->chunk, EVTX_CHUNK);
+    if (s->fresh)
+        status = s->io.Write(s->io.Context, base, s->chunk, EVTX_CHUNK);
+    else
+    {
+        status = s->io.Write(s->io.Context, base + s->writer.last_record, s->chunk + s->writer.last_record,
+                             s->writer.used - s->writer.last_record);
+        if (NT_SUCCESS(status))
+            status = s->io.Write(s->io.Context, base, s->chunk, EVTX_CHUNK_TABLES);
+    }
     if (NT_SUCCESS(status)) status = write_header(s);
     if (NT_SUCCESS(status)) status = s->io.Flush(s->io.Context);
+    if (NT_SUCCESS(status)) s->fresh = FALSE;
     return status;
 }
 
@@ -1736,6 +1847,7 @@ NTSTATUS NTAPI EvtxStoreWrite(PVOID store, PVOID record, SIZE_T size)
     EVTX_CHUNK_WRITER saved_writer;
     BYTE *saved_chunk = NULL;
     DWORD saved_slot = s->cur_slot, saved_nslots = s->nslots, saved_count = s->count;
+    BOOL saved_fresh = s->fresh;
     STORE_RECORD *saved_index = NULL;
     EVTX_ADD_RESULT added;
     NTSTATUS status;
@@ -1790,6 +1902,7 @@ NTSTATUS NTAPI EvtxStoreWrite(PVOID store, PVOID record, SIZE_T size)
         s->nslots = saved_nslots;
         if (saved_count) memcpy(s->index, saved_index, saved_count * sizeof(*s->index));
         s->count = saved_count;
+        s->fresh = saved_fresh;
         s->full = full;
         s->rbuf_slot = NO_SLOT;
     }
@@ -1833,12 +1946,13 @@ NTSTATUS NTAPI EvtxStoreBackup(PVOID store, const EVTX_STORE_IO *target)
     EvtxChunkInit(&w, chunk);
     for (i = 0; i < s->count && NT_SUCCESS(status); i++)
     {
-        if (!(c = chunk_of(s, s->index[i].slot)) ||
-            !(r = EvtxDecodeRecord(c, EVTX_CHUNK, s->index[i].offset, &channel)))
+        if (!(c = chunk_of(s, s->index[i].slot)))
         {
             status = STATUS_EVENTLOG_FILE_CORRUPT;
             break;
         }
+        if (!(r = EvtxDecodeRecord(c, EVTX_CHUNK, s->index[i].offset, &channel)))
+            continue;                           /* undecodable: not carried into the backup */
         size = r->Length;
         (void)size;
         added = EvtxChunkAddRecord(&w, r, channel ? channel : s->channel, s->index[i].number,
@@ -1879,4 +1993,23 @@ NTSTATUS NTAPI EvtxStoreSetNextRecord(PVOID store, ULONG next)
     if (s->count) return STATUS_INVALID_DEVICE_STATE;
     s->next = next ? next : 1;
     return write_header(s);
+}
+
+/* A damaged file can have gaps in its numbers: readers step over them with this */
+ULONG NTAPI EvtxStoreNextRecord(PVOID store, ULONG number, BOOLEAN forward)
+{
+    STORE *s = store;
+    DWORD lo = 0, hi = s->count;
+
+    /* first index whose number is > number */
+    while (lo < hi)
+    {
+        DWORD mid = (lo + hi) / 2;
+        if (s->index[mid].number <= number) lo = mid + 1;
+        else hi = mid;
+    }
+    if (forward)
+        return lo < s->count ? s->index[lo].number : 0;
+    while (lo > 0 && s->index[lo - 1].number >= number) lo--;
+    return lo > 0 ? s->index[lo - 1].number : 0;
 }

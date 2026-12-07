@@ -1834,3 +1834,17 @@ VOID PRINT_HEADER(PEVENTLOGHEADER Header)
     DbgPrint("\n");
 }
 #endif
+
+ULONG
+NTAPI
+ElfGetNextRecordNumber(
+    IN PEVTLOGFILE LogFile,
+    IN ULONG RecordNumber,
+    IN BOOLEAN Forward)
+{
+    ASSERT(LogFile);
+    /* classic numbers are consecutive: nothing to skip */
+    if (!LogFile->Evtx)
+        return 0;
+    return EvtxStoreNextRecord(LogFile->Evtx, RecordNumber, Forward);
+}

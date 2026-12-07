@@ -53,6 +53,12 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
         return nav;
     }
+    if(entry.id==Module::Information){
+        int root=add(Module::Information,L"System Summary",-1,L"summary");std::vector<std::pair<const wchar_t*,int>> index;
+        for(auto& c:infoCategories()){int parent=root;for(auto& p:index)if(c.parent&&!wcscmp(p.first,c.parent))parent=p.second;
+            index.push_back({c.key,add(Module::Information,c.title,parent,c.key)});}
+        return nav;
+    }
     Text title=entry.title;
     if(entry.id==Module::Certificates)title=t.machineCertificates?L"Certificates - Local Computer":L"Certificates - Current User";
     else if(entry.id!=Module::Information&&entry.id!=Module::Configuration)title+=L" ("+local(t)+L")";

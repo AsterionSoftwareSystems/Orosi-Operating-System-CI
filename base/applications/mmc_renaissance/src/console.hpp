@@ -25,6 +25,9 @@ void checked(HRESULT hr,const wchar_t* where);
 void wincheck(bool success,const wchar_t* where);
 bool validMachine(const Text&);
 Rows inspect(Module,const Target&,const std::function<bool()>& cancelled);
+// System Information pages: key (Target.channel), title, parent key, CIMV2 query (none for a container) and its three fields
+struct InfoCategory {const wchar_t *key,*title,*parent,*query,*a,*b,*c;};
+const std::vector<InfoCategory>& infoCategories();
 bool hasPermissions(Module);
 Text permissions(Module,const Target&,const Text&);
 void enableTask(const Target&,const Text&,bool);

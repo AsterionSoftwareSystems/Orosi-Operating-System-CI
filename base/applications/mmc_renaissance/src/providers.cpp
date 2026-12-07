@@ -231,11 +231,43 @@ Rows security(const Target& t){
         out.push_back({i<std::size(types)?types[i]:std::to_wstring(i),L"Audit category",flags&1?(flags&2?L"Success and failure":L"Success"):(flags&2?L"Failure":L"None")});}return out;
 }
 }
+// System Information's Windows 11 category tree: each page is one CIMV2 query (INFO-1 classes); a
+// container page has no query. Fields a, b, c fill the Item, Category and Value columns.
+const std::vector<InfoCategory>& infoCategories(){
+    static const std::vector<InfoCategory> list={
+        {L"hw",L"Hardware Resources",nullptr,nullptr,nullptr,nullptr,nullptr},
+        {L"hw.dma",L"DMA",L"hw",L"SELECT Name,DMAChannel,Status FROM Win32_DMAChannel",L"Name",L"DMAChannel",L"Status"},
+        {L"hw.io",L"I/O",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_PortResource",L"Name",L"StartingAddress",L"Status"},
+        {L"hw.irq",L"IRQs",L"hw",L"SELECT Name,IRQNumber,Shareable FROM Win32_IRQResource",L"Name",L"IRQNumber",L"Shareable"},
+        {L"hw.mem",L"Memory",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_DeviceMemoryAddress",L"Name",L"StartingAddress",L"Status"},
+        {L"comp",L"Components",nullptr,nullptr,nullptr,nullptr,nullptr},
+        {L"comp.display",L"Display",L"comp",L"SELECT Name,VideoProcessor,CurrentHorizontalResolution FROM Win32_VideoController",L"Name",L"VideoProcessor",L"CurrentHorizontalResolution"},
+        {L"comp.sound",L"Sound Device",L"comp",L"SELECT Name,Manufacturer,Status FROM Win32_SoundDevice",L"Name",L"Manufacturer",L"Status"},
+        {L"comp.input",L"Input",L"comp",nullptr,nullptr,nullptr,nullptr},
+        {L"comp.input.kbd",L"Keyboard",L"comp.input",L"SELECT Name,Description,Layout FROM Win32_Keyboard",L"Name",L"Description",L"Layout"},
+        {L"comp.input.mouse",L"Pointing Device",L"comp.input",L"SELECT Name,HardwareType,PNPDeviceID FROM Win32_PointingDevice",L"Name",L"HardwareType",L"PNPDeviceID"},
+        {L"comp.network",L"Network Adapter",L"comp",L"SELECT Name,AdapterType,MACAddress FROM Win32_NetworkAdapter",L"Name",L"AdapterType",L"MACAddress"},
+        {L"comp.storage",L"Storage",L"comp",nullptr,nullptr,nullptr,nullptr},
+        {L"comp.storage.drives",L"Drives",L"comp.storage",L"SELECT DeviceID,FileSystem,Size FROM Win32_LogicalDisk",L"DeviceID",L"FileSystem",L"Size"},
+        {L"comp.storage.disks",L"Disks",L"comp.storage",L"SELECT Model,InterfaceType,Size FROM Win32_DiskDrive",L"Model",L"InterfaceType",L"Size"},
+        {L"comp.cdrom",L"CD-ROM",L"comp",L"SELECT Name,Drive,MediaLoaded FROM Win32_CDROMDrive",L"Name",L"Drive",L"MediaLoaded"},
+        {L"comp.usb",L"USB",L"comp",L"SELECT Name,Manufacturer,PNPDeviceID FROM Win32_USBController",L"Name",L"Manufacturer",L"PNPDeviceID"},
+        {L"sw",L"Software Environment",nullptr,nullptr,nullptr,nullptr,nullptr},
+        {L"sw.drivers",L"System Drivers",L"sw",L"SELECT Name,State,PathName FROM Win32_SystemDriver",L"Name",L"State",L"PathName"},
+        {L"sw.env",L"Environment Variables",L"sw",L"SELECT Name,UserName,VariableValue FROM Win32_Environment",L"Name",L"UserName",L"VariableValue"},
+        {L"sw.tasks",L"Running Tasks",L"sw",L"SELECT Name,ProcessId,ExecutablePath FROM Win32_Process",L"Name",L"ProcessId",L"ExecutablePath"},
+        {L"sw.services",L"Services",L"sw",L"SELECT Name,State,StartMode FROM Win32_Service",L"Name",L"State",L"StartMode"},
+        {L"sw.startup",L"Startup Programs",L"sw",L"SELECT Name,Location,Command FROM Win32_StartupCommand",L"Name",L"Location",L"Command"},
+    };
+    return list;
+}
 Rows inspect(Module m,const Target& t,const Cancel& stop){
     if(!validMachine(t.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};
     checkpoint(stop);
     switch(m){
-    case Module::Information:if(t.machine.empty())return localSummary();return wmi(t,L"ROOT\\CIMV2",L"SELECT Caption,Version,CSName FROM Win32_OperatingSystem",L"CSName",L"Caption",L"Version",stop);
+    case Module::Information:
+        for(auto& c:infoCategories())if(t.channel==c.key)return c.query?wmi(t,L"ROOT\\CIMV2",c.query,c.a,c.b,c.c,stop):Rows{};
+        if(t.machine.empty())return localSummary();return wmi(t,L"ROOT\\CIMV2",L"SELECT Caption,Version,CSName FROM Win32_OperatingSystem",L"CSName",L"Caption",L"Version",stop);
     case Module::Computer:{
         auto rows=wmi(t,L"ROOT\\CIMV2",L"SELECT Name,Manufacturer,Model FROM Win32_ComputerSystem",L"Name",L"Manufacturer",L"Model",stop);
         if(t.machine.empty())appendRegistrations(rows);return rows;}

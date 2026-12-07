@@ -18,6 +18,27 @@ int wmain(int argc,wchar_t** argv){
             catch(const Failure& f){if(f.code!=ERROR_REVISION_MISMATCH)throw;}
             CoUninitialize();return 0;
         }
+        // msinfo: read back every System Information page and check it against the running system
+        if(argc==2&&Text(argv[1])==L"msinfo"){
+            auto has=[](const Rows& rows,const Text& text){for(auto& r:rows)if(!_wcsicmp(r.name.c_str(),text.c_str())||!_wcsicmp(r.type.c_str(),text.c_str())||!_wcsicmp(r.value.c_str(),text.c_str()))return true;return false;};
+            const wchar_t* required[]={L"hw.irq",L"hw.io",L"hw.mem",L"comp.display",L"comp.input.kbd",L"comp.storage.drives",L"comp.storage.disks",L"sw.drivers",L"sw.env",L"sw.tasks",L"sw.services"};
+            Target target;int failures=0;
+            for(auto& c:infoCategories()){if(!c.query)continue;target.channel=c.key;
+                auto rows=inspect(Module::Information,target,[]{return false;});
+                std::wcout<<L"msinfo "<<c.key<<L" ("<<c.title<<L") : "<<rows.size()<<L" rows";
+                if(!rows.empty())std::wcout<<L" first: "<<rows.front().name<<L" | "<<rows.front().type<<L" | "<<rows.front().value;
+                std::wcout<<L"\n";
+                for(auto key:required)if(!wcscmp(key,c.key)&&rows.empty()){std::wcout<<L"FAIL "<<c.key<<L" has no rows\n";++failures;}
+                if(!wcscmp(c.key,L"comp.storage.drives")&&!has(rows,L"C:")){std::wcout<<L"FAIL no C: drive\n";++failures;}
+                if(!wcscmp(c.key,L"sw.tasks")&&!has(rows,L"mmc_renaissance_provider_tests.exe")){std::wcout<<L"FAIL own process not listed\n";++failures;}
+                if(!wcscmp(c.key,L"sw.env")&&!has(rows,L"Path")){std::wcout<<L"FAIL no Path variable\n";++failures;}
+            }
+            wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));GetComputerNameW(name,&length);
+            target.channel=L"summary";auto summary=inspect(Module::Information,target,[]{return false;});bool named=false;
+            for(auto& r:summary)if(r.value.find(name)!=Text::npos||r.name.find(name)!=Text::npos)named=true;
+            if(!named){std::wcout<<L"FAIL computer name not in System Summary\n";++failures;}
+            std::wcout<<(failures?L"MSINFO FAIL ":L"MSINFO PASS ")<<failures<<L"\n";CoUninitialize();return failures?30:0;
+        }
         if(argc!=1&&!(argc==2&&Text(argv[1])==L"loopback"))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));wincheck(GetComputerNameW(name,&length)!=0,L"Local computer name");Target target{name,false};

@@ -10,6 +10,24 @@ bool writeText(const wchar_t* path,const char* data){HANDLE f=CreateFileW(path,G
 }
 int wmain(int argc,wchar_t** argv){
     try{
+        if(argc==4&&Text(argv[1])==L"letter-probe"){
+            DWORD disk=_wtoi(argv[2]);auto blank=readDisk(disk);
+            if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30))return 42;
+            const ULONGLONG mib=1ull<<20;initializeDisk(disk);DWORD part=createPartition(disk,mib,64*mib,7);
+            Text volume=partitionVolume(disk,mib,15000);std::wcout<<L"volume "<<volume<<std::endl;
+            auto say=[&](const wchar_t* what,bool ok){std::wcout<<what<<L": "<<(ok?L"ok":L"FAIL ")<<(ok?0:GetLastError())<<std::endl;};
+            wchar_t mount[]={L'R',L':',L'\\',0};
+            say(L"SetVolumeMountPoint raw volume",SetVolumeMountPointW(mount,volume.c_str())!=FALSE);
+            wchar_t name[MAX_PATH]{};say(L"GetVolumeNameForVolumeMountPoint(R:)",GetVolumeNameForVolumeMountPointW(mount,name,MAX_PATH)!=FALSE);
+            try{formatVolumeRoot(volume,L"NTFS",L"PROBE",true);say(L"FormatEx on volume GUID path",true);}catch(const Failure& f){std::wcout<<L"FormatEx on volume GUID path: "<<describe(f)<<std::endl;}
+            say(L"SetVolumeMountPoint formatted volume",SetVolumeMountPointW(mount,volume.c_str())!=FALSE);
+            wchar_t noSlash[]={L'R',L':',0};say(L"SetVolumeMountPoint R: (no slash)",SetVolumeMountPointW(noSlash,volume.c_str())!=FALSE);
+            try{assignDriveLetter(volume,L'R');std::wcout<<L"assignDriveLetter ok"<<std::endl;}catch(const Failure& f){std::wcout<<L"assignDriveLetter: "<<describe(f)<<std::endl;}
+            wchar_t dev[512]{};Text vn=volume.substr(4,volume.size()-5);QueryDosDeviceW(vn.c_str(),dev,512);std::wcout<<L"QueryDosDevice "<<vn<<L" = "<<dev<<std::endl;
+            DWORD got=GetLogicalDrives();std::wcout<<L"GetLogicalDrives "<<std::hex<<got<<std::dec<<std::endl;
+            try{removeDriveLetter(L'R');}catch(const Failure&){}
+            deletePartition(disk,part);std::wcout<<L"probe done"<<std::endl;return 0;
+        }
         if(argc!=4||Text(argv[1])!=L"disposable-disk")return 40;
         DWORD disk=_wtoi(argv[2]);Text token=argv[3];
         if(token.size()!=32||token.find_first_not_of(L"0123456789abcdef")!=Text::npos)return 41;

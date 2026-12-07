@@ -12,5 +12,6 @@ void deletePartition(DWORD disk, DWORD number);
 Text partitionVolume(DWORD disk, ULONGLONG offset, DWORD timeoutMs);
 void assignDriveLetter(const Text& volume, wchar_t letter);
 void removeDriveLetter(wchar_t letter);
+void formatVolumeRoot(const Text& rootPath, const Text& fileSystem, const Text& label, bool quick);
 void formatVolume(wchar_t letter, const Text& fileSystem, const Text& label, bool quick);
 }

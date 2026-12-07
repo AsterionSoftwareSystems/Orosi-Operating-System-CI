@@ -139,13 +139,14 @@ void removeDriveLetter(wchar_t letter){
     if(DefineDosDeviceW(DDD_REMOVE_DEFINITION|DDD_RAW_TARGET_PATH, dos, nullptr))return;
     throw Failure{L"Remove drive letter (DeleteVolumeMountPoint error "+std::to_wstring(api)+L", mount manager error "+std::to_wstring(mgr)+L")", GetLastError(), false};
 }
-void formatVolume(wchar_t letter, const Text& fileSystem, const Text& label, bool quick){
+void formatVolumeRoot(const Text& rootPath, const Text& fileSystem, const Text& label, bool quick){
     HMODULE lib=LoadLibraryW(L"fmifs.dll"); if(!lib)throw Failure{L"Load fmifs.dll", GetLastError(), false};
     auto format=reinterpret_cast<FormatEx>(GetProcAddress(lib, "FormatEx"));
     if(!format){FreeLibrary(lib); throw Failure{L"fmifs FormatEx", ERROR_PROC_NOT_FOUND, false};}
-    wchar_t root[4]={letter, L':', L'\\', 0}; Text fs=fileSystem, name=label; FormatResult result; formatResult=&result;
-    format(root, 12 /* FMIFS_HARDDISK */, fs.data(), name.data(), quick?TRUE:FALSE, 0, formatCallback);
+    Text root=rootPath; Text fs=fileSystem, name=label; FormatResult result; formatResult=&result;
+    format(root.data(), 12 /* FMIFS_HARDDISK */, fs.data(), name.data(), quick?TRUE:FALSE, 0, formatCallback);
     formatResult=nullptr; FreeLibrary(lib);
     if(!result.done||!result.ok)throw Failure{L"Format volume", ERROR_WRITE_FAULT, false};
 }
+void formatVolume(wchar_t letter, const Text& fileSystem, const Text& label, bool quick){formatVolumeRoot(Text(1,letter)+L":\\", fileSystem, label, quick);}
 }

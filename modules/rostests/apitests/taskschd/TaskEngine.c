@@ -459,6 +459,46 @@ static void test_path_escape(ITaskFolder *root)
     SysFreeString(bxml);
 }
 
+static void test_security_descriptor(ITaskFolder *root)
+{
+    static const WCHAR name[] = L"LiberNT TaskEngine Security";
+    WCHAR xml[4096];
+    IRegisteredTask *task = NULL;
+    BSTR sddl = NULL, set;
+    HRESULT hr;
+
+    make_task_xml(xml, ARRAYSIZE(xml), L"", L"/c exit 0");
+    hr = register_system_task(root, name, xml, &task);
+    ok(hr == S_OK, "RegisterTask failed: 0x%08lx\n", hr);
+    if (hr != S_OK) return;
+
+    hr = IRegisteredTask_GetSecurityDescriptor(task, DACL_SECURITY_INFORMATION, &sddl);
+    ok(hr == S_OK && sddl && wcsstr(sddl, L"D:"), "GetSecurityDescriptor: 0x%08lx %S\n", hr, sddl ? sddl : L"(null)");
+    SysFreeString(sddl);
+
+    hr = IRegisteredTask_GetSecurityDescriptor(task, 0x40000000, &sddl);
+    ok(hr == E_INVALIDARG, "unknown information bits: 0x%08lx\n", hr);
+
+    /* administrators and SYSTEM only: read it back */
+    set = SysAllocString(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)");
+    hr = IRegisteredTask_SetSecurityDescriptor(task, set, 0);
+    ok(hr == S_OK, "SetSecurityDescriptor: 0x%08lx\n", hr);
+    SysFreeString(set);
+    sddl = NULL;
+    hr = IRegisteredTask_GetSecurityDescriptor(task, DACL_SECURITY_INFORMATION, &sddl);
+    ok(hr == S_OK && sddl && wcsstr(sddl, L"(A;;FA;;;SY)") && wcsstr(sddl, L"(A;;FA;;;BA)") && !wcsstr(sddl, L"(A;;FR;;;WD)"),
+       "read back: 0x%08lx %S\n", hr, sddl ? sddl : L"(null)");
+    SysFreeString(sddl);
+
+    set = SysAllocString(L"not an sddl");
+    hr = IRegisteredTask_SetSecurityDescriptor(task, set, 0);
+    ok(FAILED(hr), "invalid SDDL accepted: 0x%08lx\n", hr);
+    SysFreeString(set);
+
+    IRegisteredTask_Release(task);
+    delete_task(root, name);
+}
+
 START_TEST(TaskEngine)
 {
     ITaskService *service = NULL;
@@ -498,6 +538,7 @@ START_TEST(TaskEngine)
     if (root)
     {
         test_path_escape(root);
+        test_security_descriptor(root);
         if (test_time_trigger(root))
             test_run_stop(root);
         ITaskFolder_Release(root);

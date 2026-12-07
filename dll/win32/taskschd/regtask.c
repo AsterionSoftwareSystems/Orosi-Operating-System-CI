@@ -413,14 +413,39 @@ static HRESULT WINAPI regtask_get_Xml(IRegisteredTask *iface, BSTR *xml)
 
 static HRESULT WINAPI regtask_GetSecurityDescriptor(IRegisteredTask *iface, LONG info, BSTR *sddl)
 {
-    FIXME("%p,%lx,%p: stub\n", iface, info, sddl);
-    return E_NOTIMPL;
+    RegisteredTask *regtask = impl_from_IRegisteredTask(iface);
+    WCHAR *text = NULL;
+    HRESULT hr;
+
+    TRACE("%p,%lx,%p\n", iface, info, sddl);
+
+    if (!sddl) return E_POINTER;
+    *sddl = NULL;
+    /* only the OWNER, GROUP, DACL and SACL bits of SECURITY_INFORMATION exist; none asks for the usual three */
+    if (!info) info = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    if (info & ~(OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
+                 SACL_SECURITY_INFORMATION))
+        return E_INVALIDARG;
+
+    hr = SchRpcGetSecurity(regtask->path, info, &text);
+    if (FAILED(hr)) return hr;
+
+    *sddl = SysAllocString(text);
+    MIDL_user_free(text);
+    return *sddl ? S_OK : E_OUTOFMEMORY;
 }
 
 static HRESULT WINAPI regtask_SetSecurityDescriptor(IRegisteredTask *iface, BSTR sddl, LONG flags)
 {
-    FIXME("%p,%s,%lx: stub\n", iface, debugstr_w(sddl), flags);
-    return E_NOTIMPL;
+    RegisteredTask *regtask = impl_from_IRegisteredTask(iface);
+
+    TRACE("%p,%s,%lx\n", iface, debugstr_w(sddl), flags);
+
+    if (!sddl || !*sddl) return E_INVALIDARG;
+    /* TASK_DONT_ADD_PRINCIPAL_ACE (0x10) is the only flag; the descriptor replaces the task's DACL */
+    if (flags & ~0x10) return E_INVALIDARG;
+
+    return SchRpcSetSecurity(regtask->path, sddl, DACL_SECURITY_INFORMATION);
 }
 
 static HRESULT WINAPI regtask_Stop(IRegisteredTask *iface, LONG flags)

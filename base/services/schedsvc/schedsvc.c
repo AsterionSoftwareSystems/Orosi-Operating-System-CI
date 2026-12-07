@@ -29,6 +29,7 @@
 #include "schrpc.h"
 #include "taskschd.h"
 #include "sddl.h"
+#include "aclapi.h"
 #include "wine/debug.h"
 
 #include "schedsvc_private.h"
@@ -615,16 +616,97 @@ HRESULT __cdecl SchRpcCreateFolder(const WCHAR *path, const WCHAR *sddl, DWORD f
     return hr;
 }
 
+/* Task and folder security descriptors are the security descriptors of the files under the task store. */
+static SECURITY_INFORMATION security_info_from_flags(DWORD flags)
+{
+    return flags & (OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
+                    SACL_SECURITY_INFORMATION);
+}
+
 HRESULT __cdecl SchRpcSetSecurity(const WCHAR *path, const WCHAR *sddl, DWORD flags)
 {
-    FIXME("%s,%s,%#lx: stub\n", debugstr_w(path), debugstr_w(sddl), flags);
-    return E_NOTIMPL;
+    SECURITY_INFORMATION info = security_info_from_flags(flags);
+    PSECURITY_DESCRIPTOR sd = NULL;
+    PSID owner = NULL, group = NULL;
+    PACL dacl = NULL, sacl = NULL;
+    BOOL present, defaulted;
+    WCHAR *full_name;
+    HRESULT hr = S_OK;
+    DWORD err;
+
+    TRACE("%s,%s,%#lx\n", debugstr_w(path), debugstr_w(sddl), flags);
+
+    if (!path || !sddl || !info) return E_INVALIDARG;
+    while (*path == '\\' || *path == '/') path++;
+    if (!*path) return E_ACCESSDENIED;
+    if (!engine_valid_path(path)) return E_INVALIDARG;
+
+    hr = engine_check_task_access(path);
+    if (FAILED(hr)) return hr;
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, NULL))
+        return HRESULT_FROM_WIN32(GetLastError());
+
+    if (info & OWNER_SECURITY_INFORMATION) GetSecurityDescriptorOwner(sd, &owner, &defaulted);
+    if (info & GROUP_SECURITY_INFORMATION) GetSecurityDescriptorGroup(sd, &group, &defaulted);
+    if (info & DACL_SECURITY_INFORMATION) GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted);
+    if (info & SACL_SECURITY_INFORMATION) GetSecurityDescriptorSacl(sd, &present, &sacl, &defaulted);
+
+    full_name = get_full_name(path, NULL);
+    if (!full_name)
+    {
+        LocalFree(sd);
+        return E_OUTOFMEMORY;
+    }
+
+    engine_lock();
+    err = SetNamedSecurityInfoW(full_name, SE_FILE_OBJECT, info, owner, group, dacl, sacl);
+    engine_unlock();
+    hr = HRESULT_FROM_WIN32(err);
+
+    free(full_name);
+    LocalFree(sd);
+    return hr;
 }
 
 HRESULT __cdecl SchRpcGetSecurity(const WCHAR *path, DWORD flags, WCHAR **sddl)
 {
-    FIXME("%s,%#lx,%p: stub\n", debugstr_w(path), flags, sddl);
-    return E_NOTIMPL;
+    SECURITY_INFORMATION info = security_info_from_flags(flags);
+    PSECURITY_DESCRIPTOR sd = NULL;
+    WCHAR *full_name, *text = NULL, *copy;
+    HRESULT hr;
+    DWORD err;
+
+    TRACE("%s,%#lx,%p\n", debugstr_w(path), flags, sddl);
+
+    if (!path || !sddl || !info) return E_INVALIDARG;
+    *sddl = NULL;
+    while (*path == '\\' || *path == '/') path++;
+    if (!*path) return E_ACCESSDENIED;
+    if (!engine_valid_path(path)) return E_INVALIDARG;
+
+    hr = engine_check_task_access(path);
+    if (FAILED(hr)) return hr;
+
+    full_name = get_full_name(path, NULL);
+    if (!full_name) return E_OUTOFMEMORY;
+
+    err = GetNamedSecurityInfoW(full_name, SE_FILE_OBJECT, info, NULL, NULL, NULL, NULL, &sd);
+    free(full_name);
+    if (err) return HRESULT_FROM_WIN32(err);
+
+    if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, info, &text, NULL))
+        hr = HRESULT_FROM_WIN32(GetLastError());
+    else
+    {
+        /* the RPC stub frees out strings with free(), like the task XML */
+        copy = malloc((wcslen(text) + 1) * sizeof(WCHAR));
+        if (copy) { wcscpy(copy, text); *sddl = copy; hr = S_OK; }
+        else hr = E_OUTOFMEMORY;
+        LocalFree(text);
+    }
+    LocalFree(sd);
+    return hr;
 }
 
 static void free_list(TASK_NAMES list, LONG count)

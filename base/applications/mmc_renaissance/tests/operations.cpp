@@ -15,7 +15,7 @@ void check(bool ok,const Text& what){wprintf(L"%ls %d - %ls\n",ok?L"ok":L"not ok
 template<class F> void step(const Text& what,F f){try{f();}catch(const Failure& e){check(false,what+L": "+describe(e));}catch(...){check(false,what+L": exception");}}
 struct Sc{SC_HANDLE h;~Sc(){if(h)CloseServiceHandle(h);}};
 // Independent SCM reads (not operations.cpp).
-struct Raw{DWORD state=0,accepted=0,start=0;bool delayed=false;Text account,group;DWORD reset=0,actions=0;SC_ACTION first{};};
+struct Raw{DWORD state=0,accepted=0,start=0;bool delayed=false;Text account,group,command;DWORD reset=0,actions=0;SC_ACTION first{};};
 Raw raw(const Text& name){
     Raw r;Sc m{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};Sc s{m.h?OpenServiceW(m.h,name.c_str(),SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS):nullptr};
     if(!s.h)throw Failure{L"Open "+name+L" for readback",GetLastError(),false};
@@ -25,7 +25,7 @@ Raw raw(const Text& name){
     SERVICE_DELAYED_AUTO_START_INFO d{};if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,reinterpret_cast<BYTE*>(&d),sizeof(d),&n))r.delayed=d.fDelayedAutostart!=FALSE;
     n=0;QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,nullptr,0,&n);
     if(n){std::vector<BYTE> f(n);if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,f.data(),n,&n)){auto a=reinterpret_cast<SERVICE_FAILURE_ACTIONSW*>(f.data());
-        r.reset=a->dwResetPeriod;r.actions=a->cActions;if(a->cActions)r.first=a->lpsaActions[0];}}
+        r.reset=a->dwResetPeriod;r.actions=a->cActions;r.command=a->lpCommand?a->lpCommand:L"";if(a->cActions)r.first=a->lpsaActions[0];}}
     return r;
 }
 Text stateText(DWORD s){switch(s){case SERVICE_RUNNING:return L"Running";case SERVICE_STOPPED:return L"";case SERVICE_PAUSED:return L"Paused";
@@ -76,8 +76,10 @@ void services(const Text& name){
         setServiceAccount(t,name,orig.account,L"");check(!_wcsicmp(raw(name).account.c_str(),orig.account.c_str()),L"Log On As restored ("+orig.account+L")");});
     step(L"recovery",[&]{ServiceRecovery r;r.actions[0]=SC_ACTION_RESTART;r.actions[1]=SC_ACTION_RESTART;r.delayMs[0]=r.delayMs[1]=60000;r.resetSeconds=86400;setServiceRecovery(t,name,r);
         auto x=raw(name);check(x.reset==86400&&x.actions==3&&x.first.Type==SC_ACTION_RESTART&&x.first.Delay==60000,L"recovery restart/restart/none, reset 1 day -> SCM failure actions");
-        setServiceRecovery(t,name,cfg.recovery);auto y=raw(name);check(y.reset==cfg.recovery.resetSeconds,L"recovery restored");});
-    step(L"state restore",[&]{if(orig.state==SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}check(raw(name).state==orig.state||orig.state!=SERVICE_STOPPED,L"run state restored");});
+        setServiceRecovery(t,name,cfg.recovery);auto y=raw(name);check(y.reset==orig.reset&&y.actions==orig.actions&&y.command==orig.command&&(!orig.actions||(y.first.Type==orig.first.Type&&y.first.Delay==orig.first.Delay)),
+            L"recovery restored: "+std::to_wstring(y.actions)+L" actions, reset "+std::to_wstring(y.reset)+L" (was "+std::to_wstring(orig.actions)+L", "+std::to_wstring(orig.reset)+L")");});
+    step(L"state restore",[&]{if(orig.state==SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}else waitServiceState(t,name,orig.state,30000);
+        check(raw(name).state==orig.state,L"run state restored ("+std::to_wstring(orig.state)+L")");});
 }
 // delayed: Automatic (Delayed Start) on a service outside any load-order group, read back, restored.
 void delayed(){Text name;Sc m{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};std::vector<BYTE> buf(256*1024);DWORD need=0,count=0,resume=0;

@@ -68,7 +68,7 @@ int show(const Snapin&,Target,WorkspaceView={});
 int showConfiguration(); // msconfig_dialog.cpp: msconfig.exe, the Windows tabbed dialog
 // operations.cpp (Orosi): Services and Device Manager operations without UI (window + tests/operations.cpp).
 enum class ServiceOp{Start,Stop,Pause,Resume};
-struct ServiceRecovery{SC_ACTION_TYPE actions[3]{SC_ACTION_NONE,SC_ACTION_NONE,SC_ACTION_NONE};DWORD delayMs[3]{};DWORD resetSeconds=0;Text command;};
+struct ServiceRecovery{SC_ACTION_TYPE actions[3]{SC_ACTION_NONE,SC_ACTION_NONE,SC_ACTION_NONE};DWORD delayMs[3]{};DWORD count=3,resetSeconds=0;Text command;};
 struct ServiceConfig{DWORD startType=0;bool delayed=false,triggered=false;Text account;ServiceRecovery recovery;};
 struct DeviceState{bool present=false,started=false;ULONG status=0,problem=0;};
 void controlService(const Target&,const Text& name,ServiceOp);

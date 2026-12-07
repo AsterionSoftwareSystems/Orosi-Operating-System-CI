@@ -39,8 +39,9 @@ ServiceConfig readServiceConfig(const Target& t,const Text& name){
     n=0;QueryServiceConfig2W(service.h,SERVICE_CONFIG_TRIGGER_INFO,nullptr,0,&n);
     if(n){std::vector<BYTE> tb(n);if(QueryServiceConfig2W(service.h,SERVICE_CONFIG_TRIGGER_INFO,tb.data(),n,&n))c.triggered=reinterpret_cast<SERVICE_TRIGGER_INFO*>(tb.data())->cTriggers>0;}
     n=0;QueryServiceConfig2W(service.h,SERVICE_CONFIG_FAILURE_ACTIONS,nullptr,0,&n);
+    c.recovery.count=0;
     if(n){std::vector<BYTE> fb(n);if(QueryServiceConfig2W(service.h,SERVICE_CONFIG_FAILURE_ACTIONS,fb.data(),n,&n)){auto f=reinterpret_cast<SERVICE_FAILURE_ACTIONSW*>(fb.data());
-        c.recovery.resetSeconds=f->dwResetPeriod;c.recovery.command=f->lpCommand?f->lpCommand:L"";for(DWORD i=0;i<f->cActions&&i<3;++i){c.recovery.actions[i]=f->lpsaActions[i].Type;c.recovery.delayMs[i]=f->lpsaActions[i].Delay;}}}
+        c.recovery.resetSeconds=f->dwResetPeriod;c.recovery.count=f->cActions<3?f->cActions:3;c.recovery.command=f->lpCommand?f->lpCommand:L"";for(DWORD i=0;i<f->cActions&&i<3;++i){c.recovery.actions[i]=f->lpsaActions[i].Type;c.recovery.delayMs[i]=f->lpsaActions[i].Delay;}}}
     return c;
 }
 Text startupLabel(const ServiceConfig& c){
@@ -59,12 +60,14 @@ void setServiceAccount(const Target& t,const Text& name,const Text& account,cons
 }
 void setServiceRecovery(const Target& t,const Text& name,const ServiceRecovery& r){
     SC_HANDLE m=nullptr;bool restart=false,reboot=false;for(auto a:r.actions){restart|=a==SC_ACTION_RESTART;reboot|=a==SC_ACTION_REBOOT;}
-    if(reboot){HANDLE token=nullptr; // a reboot action needs SeShutdownPrivilege enabled, as on Windows
-        if(OpenProcessToken(GetCurrentProcess(),TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY,&token)){TOKEN_PRIVILEGES tp{1};LookupPrivilegeValueW(nullptr,SE_SHUTDOWN_NAME,&tp.Privileges[0].Luid);
-            tp.Privileges[0].Attributes=SE_PRIVILEGE_ENABLED;AdjustTokenPrivileges(token,FALSE,&tp,0,nullptr,nullptr);CloseHandle(token);}}
+    // A reboot action needs SeShutdownPrivilege enabled, as on Windows; the previous state comes back afterwards.
+    struct Privilege{HANDLE token=nullptr;TOKEN_PRIVILEGES previous{};DWORD size=0;bool changed=false;
+        ~Privilege(){if(changed)AdjustTokenPrivileges(token,FALSE,&previous,0,nullptr,nullptr);if(token)CloseHandle(token);}} privilege;
+    if(reboot&&OpenProcessToken(GetCurrentProcess(),TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY,&privilege.token)){TOKEN_PRIVILEGES tp{1};LookupPrivilegeValueW(nullptr,SE_SHUTDOWN_NAME,&tp.Privileges[0].Luid);
+        tp.Privileges[0].Attributes=SE_PRIVILEGE_ENABLED;privilege.changed=AdjustTokenPrivileges(privilege.token,FALSE,&tp,sizeof(privilege.previous),&privilege.previous,&privilege.size)&&GetLastError()==ERROR_SUCCESS;}
     Sc service{openService(t,m,name,SERVICE_CHANGE_CONFIG|(restart?SERVICE_START:0))},manager{m};
     SC_ACTION actions[3];for(int i=0;i<3;++i)actions[i]={r.actions[i],r.delayMs[i]};Text command=r.command;
-    SERVICE_FAILURE_ACTIONSW f{r.resetSeconds,nullptr,command.empty()?nullptr:command.data(),3,actions};
+    SERVICE_FAILURE_ACTIONSW f{r.resetSeconds,nullptr,command.empty()?nullptr:command.data(),r.count<3?r.count:3,actions};
     wincheck(ChangeServiceConfig2W(service.h,SERVICE_CONFIG_FAILURE_ACTIONS,&f)!=FALSE,L"Set service recovery actions");
 }
 bool setDeviceEnabled(const Text& instance,bool enable){

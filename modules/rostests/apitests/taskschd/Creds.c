@@ -145,6 +145,28 @@ START_TEST(Creds)
     VariantInit(&v_pass);
     V_VT(&v_pass) = VT_BSTR;
     V_BSTR(&v_pass) = SysAllocString(user_pass);
+
+    /* a password task needs its password, also under a name that squashes onto another task's secret */
+    hr = ITaskFolder_RegisterTask(root, bname, bxml, TASK_CREATE, v_user, v_null, TASK_LOGON_PASSWORD, v_null, &task);
+    ok(FAILED(hr), "a password task without a password was accepted: 0x%08lx\n", hr);
+    if (task) { IRegisteredTask_Release(task); task = NULL; }
+    ITaskFolder_DeleteTask(root, bname, 0);
+
+    hr = ITaskFolder_RegisterTask(root, bname, bxml, TASK_CREATE, v_user, v_pass, TASK_LOGON_PASSWORD, v_null, &task);
+    ok(hr == S_OK, "RegisterTask with a password failed: 0x%08lx\n", hr);
+    if (task) { IRegisteredTask_Release(task); task = NULL; }
+    {
+        static const WCHAR other[] = L"LiberNT Creds_other";
+        BSTR bother = SysAllocString(other);
+        IRegisteredTask *t2 = NULL;
+
+        hr = ITaskFolder_RegisterTask(root, bother, bxml, TASK_CREATE, v_user, v_null, TASK_LOGON_PASSWORD, v_null, &t2);
+        ok(FAILED(hr), "a second password task without a password was accepted: 0x%08lx\n", hr);
+        if (t2) IRegisteredTask_Release(t2);
+        ITaskFolder_DeleteTask(root, bother, 0);
+        SysFreeString(bother);
+    }
+    ITaskFolder_DeleteTask(root, bname, 0);
     hr = ITaskFolder_RegisterTask(root, bname, bxml, TASK_CREATE, v_user, v_pass, TASK_LOGON_PASSWORD, v_null, &task);
     ok(hr == S_OK, "RegisterTask with a password failed: 0x%08lx\n", hr);
     if (hr == S_OK)

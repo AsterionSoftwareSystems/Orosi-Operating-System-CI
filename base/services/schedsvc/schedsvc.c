@@ -281,6 +281,8 @@ HRESULT __cdecl SchRpcRegisterTask(const WCHAR *path, const WCHAR *xml, DWORD fl
         hr = engine_store_credentials(relative_path, xml, creds[0].user, creds[0].password);
         stored = SUCCEEDED(hr);
     }
+    else
+        hr = engine_check_no_password(xml);
     if (hr == S_OK)
         hr = write_xml_utf8(full_name, disposition, xml);
     if (hr != S_OK && stored && !existed) engine_delete_credentials(relative_path);
@@ -1133,7 +1135,7 @@ HRESULT __cdecl SchRpcRename(const WCHAR *path, const WCHAR *name, DWORD flags)
         engine_unlock();
         if (hr == S_OK)
         {
-            engine_task_renamed(path, new_path);
+            hr = engine_task_renamed(path, new_path);
             engine_notify_changed();
         }
     }

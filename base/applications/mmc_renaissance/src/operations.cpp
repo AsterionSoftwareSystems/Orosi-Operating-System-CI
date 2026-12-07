@@ -58,7 +58,10 @@ void setServiceAccount(const Target& t,const Text& name,const Text& account,cons
     wincheck(ChangeServiceConfigW(service.h,SERVICE_NO_CHANGE,SERVICE_NO_CHANGE,SERVICE_NO_CHANGE,nullptr,nullptr,nullptr,nullptr,account.c_str(),password.c_str(),nullptr)!=FALSE,L"Set service logon account");
 }
 void setServiceRecovery(const Target& t,const Text& name,const ServiceRecovery& r){
-    SC_HANDLE m=nullptr;bool restart=false;for(auto a:r.actions)restart|=a==SC_ACTION_RESTART;
+    SC_HANDLE m=nullptr;bool restart=false,reboot=false;for(auto a:r.actions){restart|=a==SC_ACTION_RESTART;reboot|=a==SC_ACTION_REBOOT;}
+    if(reboot){HANDLE token=nullptr; // a reboot action needs SeShutdownPrivilege enabled, as on Windows
+        if(OpenProcessToken(GetCurrentProcess(),TOKEN_ADJUST_PRIVILEGES|TOKEN_QUERY,&token)){TOKEN_PRIVILEGES tp{1};LookupPrivilegeValueW(nullptr,SE_SHUTDOWN_NAME,&tp.Privileges[0].Luid);
+            tp.Privileges[0].Attributes=SE_PRIVILEGE_ENABLED;AdjustTokenPrivileges(token,FALSE,&tp,0,nullptr,nullptr);CloseHandle(token);}}
     Sc service{openService(t,m,name,SERVICE_CHANGE_CONFIG|(restart?SERVICE_START:0))},manager{m};
     SC_ACTION actions[3];for(int i=0;i<3;++i)actions[i]={r.actions[i],r.delayMs[i]};Text command=r.command;
     SERVICE_FAILURE_ACTIONSW f{r.resetSeconds,nullptr,command.empty()?nullptr:command.data(),3,actions};

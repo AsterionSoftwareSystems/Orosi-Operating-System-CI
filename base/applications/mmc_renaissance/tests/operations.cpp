@@ -15,13 +15,13 @@ void check(bool ok,const Text& what){wprintf(L"%ls %d - %ls\n",ok?L"ok":L"not ok
 template<class F> void step(const Text& what,F f){try{f();}catch(const Failure& e){check(false,what+L": "+describe(e));}catch(...){check(false,what+L": exception");}}
 struct Sc{SC_HANDLE h;~Sc(){if(h)CloseServiceHandle(h);}};
 // Independent SCM reads (not operations.cpp).
-struct Raw{DWORD state=0,accepted=0,start=0;bool delayed=false;Text account;DWORD reset=0,actions=0;SC_ACTION first{};};
+struct Raw{DWORD state=0,accepted=0,start=0;bool delayed=false;Text account,group;DWORD reset=0,actions=0;SC_ACTION first{};};
 Raw raw(const Text& name){
     Raw r;Sc m{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};Sc s{m.h?OpenServiceW(m.h,name.c_str(),SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS):nullptr};
     if(!s.h)throw Failure{L"Open "+name+L" for readback",GetLastError(),false};
     SERVICE_STATUS_PROCESS st{};DWORD n=0;QueryServiceStatusEx(s.h,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&st),sizeof(st),&n);r.state=st.dwCurrentState;r.accepted=st.dwControlsAccepted;
     QueryServiceConfigW(s.h,nullptr,0,&n);std::vector<BYTE> b(n?n:1);if(n&&QueryServiceConfigW(s.h,reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data()),n,&n)){
-        auto q=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data());r.start=q->dwStartType;r.account=q->lpServiceStartName?q->lpServiceStartName:L"";}
+        auto q=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data());r.start=q->dwStartType;r.account=q->lpServiceStartName?q->lpServiceStartName:L"";r.group=q->lpLoadOrderGroup?q->lpLoadOrderGroup:L"";}
     SERVICE_DELAYED_AUTO_START_INFO d{};if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,reinterpret_cast<BYTE*>(&d),sizeof(d),&n))r.delayed=d.fDelayedAutostart!=FALSE;
     n=0;QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,nullptr,0,&n);
     if(n){std::vector<BYTE> f(n);if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,f.data(),n,&n)){auto a=reinterpret_cast<SERVICE_FAILURE_ACTIONSW*>(f.data());
@@ -68,7 +68,9 @@ void services(const Text& name){
         else{DWORD code=0;try{controlService(t,name,ServiceOp::Pause);}catch(const Failure& f){code=f.code;}
             check(code==ERROR_INVALID_SERVICE_CONTROL&&raw(name).state==SERVICE_RUNNING,L"pause refused (service does not accept pause): error "+std::to_wstring(code)+L", still RUNNING");}});
     step(L"startup manual",[&]{setServiceStartup(t,name,SERVICE_DEMAND_START,false);auto x=raw(name);check(x.start==SERVICE_DEMAND_START,L"startup Manual -> SCM DEMAND_START");});
-    step(L"startup delayed",[&]{setServiceStartup(t,name,SERVICE_AUTO_START,true);auto x=raw(name);check(x.start==SERVICE_AUTO_START&&x.delayed,L"startup Automatic (Delayed Start) -> SCM AUTO_START + delayed");});
+    step(L"startup delayed",[&]{if(orig.group.empty()){setServiceStartup(t,name,SERVICE_AUTO_START,true);auto x=raw(name);check(x.start==SERVICE_AUTO_START&&x.delayed,L"startup Automatic (Delayed Start) -> SCM AUTO_START + delayed");}
+        else{DWORD code=0;try{setServiceStartup(t,name,SERVICE_AUTO_START,true);}catch(const Failure& f){code=f.code;}
+            check(code==ERROR_INVALID_PARAMETER&&!raw(name).delayed,L"delayed start refused for load-order group "+orig.group+L" (Windows contract): error "+std::to_wstring(code)+L", not delayed");}});
     step(L"startup restore",[&]{setServiceStartup(t,name,orig.start,orig.delayed);auto x=raw(name);check(x.start==orig.start&&x.delayed==orig.delayed,L"startup restored");});
     step(L"logon account",[&]{setServiceAccount(t,name,L"NT AUTHORITY\\LocalService",L"");check(!_wcsicmp(raw(name).account.c_str(),L"NT AUTHORITY\\LocalService"),L"Log On As LocalService -> SCM lpServiceStartName");
         setServiceAccount(t,name,orig.account,L"");check(!_wcsicmp(raw(name).account.c_str(),orig.account.c_str()),L"Log On As restored ("+orig.account+L")");});
@@ -76,6 +78,15 @@ void services(const Text& name){
         auto x=raw(name);check(x.reset==86400&&x.actions==3&&x.first.Type==SC_ACTION_RESTART&&x.first.Delay==60000,L"recovery restart/restart/none, reset 1 day -> SCM failure actions");
         setServiceRecovery(t,name,cfg.recovery);auto y=raw(name);check(y.reset==cfg.recovery.resetSeconds,L"recovery restored");});
     step(L"state restore",[&]{if(orig.state==SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}check(raw(name).state==orig.state||orig.state!=SERVICE_STOPPED,L"run state restored");});
+}
+// delayed: Automatic (Delayed Start) on a service outside any load-order group, read back, restored.
+void delayed(){Text name;Sc m{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};std::vector<BYTE> buf(256*1024);DWORD need=0,count=0,resume=0;
+    if(m.h&&EnumServicesStatusExW(m.h,SC_ENUM_PROCESS_INFO,SERVICE_WIN32,SERVICE_STATE_ALL,buf.data(),DWORD(buf.size()),&need,&count,&resume,nullptr)){auto e=reinterpret_cast<ENUM_SERVICE_STATUS_PROCESSW*>(buf.data());
+        for(DWORD i=0;i<count&&name.empty();++i){try{auto x=raw(e[i].lpServiceName);if(x.group.empty()&&x.start==SERVICE_DEMAND_START)name=e[i].lpServiceName;}catch(const Failure&){}}}
+    check(!name.empty(),L"service without load-order group: "+name);if(name.empty())return;Target t;Raw orig=raw(name);
+    step(L"delayed set",[&]{setServiceStartup(t,name,SERVICE_AUTO_START,true);auto x=raw(name);check(x.start==SERVICE_AUTO_START&&x.delayed,L"startup Automatic (Delayed Start) -> SCM AUTO_START + delayed");
+        auto c=readServiceConfig(t,name);check(startupLabel(c).find(L"Delayed Start")!=Text::npos,L"Startup Type column shows "+startupLabel(c));});
+    step(L"delayed restore",[&]{setServiceStartup(t,name,orig.start,orig.delayed);auto x=raw(name);check(x.start==orig.start&&x.delayed==orig.delayed,L"startup restored");});
 }
 // device <instance|auto>: disable, enable, uninstall, scan for hardware changes; CfgMgr32 readback.
 Text pickDevice(){HDEVINFO h=SetupDiGetClassDevsW(nullptr,L"ACPI",nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT);Text found;SP_DEVINFO_DATA d{sizeof(d)};
@@ -122,6 +133,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

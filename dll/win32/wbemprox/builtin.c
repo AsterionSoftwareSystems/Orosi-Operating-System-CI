@@ -8914,6 +8914,513 @@ static enum fill_status fill_usbcontroller( struct table *table, const struct ex
     return fill_pnp_class( table, cond, PNP_USB );
 }
 
+/* Hardware Resources (Win32_IRQResource, Win32_DMAChannel, Win32_DeviceMemoryAddress,
+ * Win32_PortResource) from the allocated configuration of every present device, and Software
+ * Environment's Win32_SystemDriver from the driver services; Win11 26100 property sets */
+static const struct column col_irqresource[] =
+{
+    { L"Availability",        CIM_UINT16 },
+    { L"Caption",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",   CIM_STRING },
+    { L"CSCreationClassName", CIM_STRING },
+    { L"CSName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Hardware",            CIM_BOOLEAN },
+    { L"IRQNumber",           CIM_UINT32|COL_FLAG_KEY },
+    { L"Name",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Shareable",           CIM_BOOLEAN },
+    { L"Status",              CIM_STRING },
+    { L"TriggerLevel",        CIM_UINT16 },
+    { L"TriggerType",         CIM_UINT16 },
+    { L"Vector",              CIM_UINT32 },
+};
+static const struct column col_dmachannel[] =
+{
+    { L"Availability",        CIM_UINT16 },
+    { L"Caption",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",   CIM_STRING },
+    { L"CSCreationClassName", CIM_STRING },
+    { L"CSName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DMAChannel",          CIM_UINT32|COL_FLAG_KEY },
+    { L"Name",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Status",              CIM_STRING },
+};
+static const struct column col_devicememoryaddress[] =
+{
+    { L"Caption",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",   CIM_STRING },
+    { L"CSCreationClassName", CIM_STRING },
+    { L"CSName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"EndingAddress",       CIM_UINT64 },
+    { L"Name",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"StartingAddress",     CIM_UINT64|COL_FLAG_KEY },
+    { L"Status",              CIM_STRING },
+};
+static const struct column col_portresource[] =
+{
+    { L"Alias",               CIM_BOOLEAN },
+    { L"Caption",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",   CIM_STRING },
+    { L"CSCreationClassName", CIM_STRING },
+    { L"CSName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Description",         CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"EndingAddress",       CIM_UINT64 },
+    { L"Name",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"StartingAddress",     CIM_UINT64|COL_FLAG_KEY },
+    { L"Status",              CIM_STRING },
+};
+static const struct column col_systemdriver[] =
+{
+    { L"AcceptPause",             CIM_BOOLEAN },
+    { L"AcceptStop",              CIM_BOOLEAN },
+    { L"Caption",                 CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"CreationClassName",       CIM_STRING },
+    { L"Description",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DesktopInteract",         CIM_BOOLEAN },
+    { L"DisplayName",             CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ErrorControl",            CIM_STRING },
+    { L"ExitCode",                CIM_UINT32 },
+    { L"Name",                    CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"PathName",                CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ServiceSpecificExitCode", CIM_UINT32 },
+    { L"ServiceType",             CIM_STRING },
+    { L"Started",                 CIM_BOOLEAN },
+    { L"StartMode",               CIM_STRING },
+    { L"State",                   CIM_STRING },
+    { L"Status",                  CIM_STRING },
+    { L"SystemCreationClassName", CIM_STRING },
+    { L"SystemName",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"TagId",                   CIM_UINT32 },
+};
+
+#pragma pack(push,1)
+struct record_irqresource
+{
+    UINT16 availability;
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *cs_creation_class_name;
+    const WCHAR *cs_name;
+    const WCHAR *description;
+    int hardware;
+    UINT32 irq_number;
+    const WCHAR *name;
+    int shareable;
+    const WCHAR *status;
+    UINT16 trigger_level;
+    UINT16 trigger_type;
+    UINT32 vector;
+};
+struct record_dmachannel
+{
+    UINT16 availability;
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *cs_creation_class_name;
+    const WCHAR *cs_name;
+    const WCHAR *description;
+    UINT32 channel;
+    const WCHAR *name;
+    const WCHAR *status;
+};
+struct record_devicememoryaddress
+{
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *cs_creation_class_name;
+    const WCHAR *cs_name;
+    const WCHAR *description;
+    UINT64 ending;
+    const WCHAR *name;
+    UINT64 starting;
+    const WCHAR *status;
+};
+struct record_portresource
+{
+    int alias;
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *cs_creation_class_name;
+    const WCHAR *cs_name;
+    const WCHAR *description;
+    UINT64 ending;
+    const WCHAR *name;
+    UINT64 starting;
+    const WCHAR *status;
+};
+struct record_systemdriver
+{
+    int accept_pause;
+    int accept_stop;
+    const WCHAR *caption;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    int desktop_interact;
+    const WCHAR *display_name;
+    const WCHAR *error_control;
+    UINT32 exit_code;
+    const WCHAR *name;
+    const WCHAR *path_name;
+    UINT32 service_specific_exit_code;
+    const WCHAR *service_type;
+    int started;
+    const WCHAR *start_mode;
+    const WCHAR *state;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+    UINT32 tag_id;
+};
+#pragma pack(pop)
+
+/* One allocated resource of a present device */
+struct hw_resource
+{
+    RESOURCEID type;
+    ULONGLONG start, end;   /* IRQ number or DMA channel in start */
+    BOOL shared;
+};
+
+static BOOL add_hw_resource( struct hw_resource **list, UINT *count, UINT *capacity, const struct hw_resource *res )
+{
+    struct hw_resource *grown;
+    UINT i;
+
+    /* several devices can share an IRQ or report the same range: list it once */
+    for (i = 0; i < *count; i++)
+        if ((*list)[i].type == res->type && (*list)[i].start == res->start && (*list)[i].end == res->end) return TRUE;
+    if (*count == *capacity)
+    {
+        UINT cap = *capacity ? *capacity * 2 : 64;
+        if (!(grown = realloc( *list, cap * sizeof(**list) ))) return FALSE;
+        *list = grown;
+        *capacity = cap;
+    }
+    (*list)[(*count)++] = *res;
+    return TRUE;
+}
+
+/* The resources of the given type in the allocated configuration of every present device */
+static struct hw_resource *get_hw_resources( RESOURCEID type, UINT *count )
+{
+    struct hw_resource *list = NULL, res;
+    SP_DEVINFO_DATA device;
+    HDEVINFO devices;
+    UINT capacity = 0, i;
+
+    *count = 0;
+    devices = SetupDiGetClassDevsW( NULL, NULL, NULL, DIGCF_ALLCLASSES | DIGCF_PRESENT );
+    if (devices == INVALID_HANDLE_VALUE) return NULL;
+    device.cbSize = sizeof(device);
+    for (i = 0; SetupDiEnumDeviceInfo( devices, i, &device ); i++)
+    {
+        LOG_CONF conf;
+        RES_DES des, next;
+        BYTE data[256];
+        ULONG size;
+
+        if (CM_Get_First_Log_Conf( &conf, device.DevInst, ALLOC_LOG_CONF ) != CR_SUCCESS) continue;
+        if (CM_Get_Next_Res_Des( &des, conf, type, NULL, 0 ) == CR_SUCCESS)
+        {
+            for (;;)
+            {
+                memset( &res, 0, sizeof(res) );
+                res.type = type;
+                if (CM_Get_Res_Des_Data_Size( &size, des, 0 ) == CR_SUCCESS && size <= sizeof(data) &&
+                    CM_Get_Res_Des_Data( des, data, size, 0 ) == CR_SUCCESS)
+                {
+                    BOOL ok = TRUE;
+                    switch (type)
+                    {
+                    case ResType_IRQ:
+                        res.start = res.end = ((IRQ_DES *)data)->IRQD_Alloc_Num;
+                        res.shared = (((IRQ_DES *)data)->IRQD_Flags & mIRQD_Share) == fIRQD_Share;
+                        break;
+                    case ResType_DMA:
+                        res.start = res.end = ((DMA_DES *)data)->DD_Alloc_Chan;
+                        break;
+                    case ResType_Mem:
+                        res.start = ((MEM_DES *)data)->MD_Alloc_Base;
+                        res.end = ((MEM_DES *)data)->MD_Alloc_End;
+                        break;
+                    case ResType_IO:
+                        res.start = ((IO_DES *)data)->IOD_Alloc_Base;
+                        res.end = ((IO_DES *)data)->IOD_Alloc_End;
+                        break;
+                    default:
+                        ok = FALSE;
+                    }
+                    if (ok && !add_hw_resource( &list, count, &capacity, &res ))
+                    {
+                        CM_Free_Res_Des_Handle( des );
+                        CM_Free_Log_Conf_Handle( conf );
+                        SetupDiDestroyDeviceInfoList( devices );
+                        free( list );
+                        *count = 0;
+                        return NULL;
+                    }
+                }
+                if (CM_Get_Next_Res_Des( &next, des, type, NULL, 0 ) != CR_SUCCESS)
+                {
+                    CM_Free_Res_Des_Handle( des );
+                    break;
+                }
+                CM_Free_Res_Des_Handle( des );
+                des = next;
+            }
+        }
+        CM_Free_Log_Conf_Handle( conf );
+    }
+    SetupDiDestroyDeviceInfoList( devices );
+    return list;
+}
+
+static int compare_hw_resource( const void *a, const void *b )
+{
+    const struct hw_resource *x = a, *y = b;
+    return x->start < y->start ? -1 : x->start > y->start;
+}
+
+static enum fill_status fill_hw_resources( struct table *table, const struct expr *cond, RESOURCEID type )
+{
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    struct hw_resource *list;
+    UINT count, i, row = 0, offset = 0, rec_size;
+    WCHAR text[48];
+
+    switch (type)
+    {
+    case ResType_IRQ: rec_size = sizeof(struct record_irqresource); break;
+    case ResType_DMA: rec_size = sizeof(struct record_dmachannel); break;
+    case ResType_Mem: rec_size = sizeof(struct record_devicememoryaddress); break;
+    default:          rec_size = sizeof(struct record_portresource); break;
+    }
+    list = get_hw_resources( type, &count );
+    if (!count)
+    {
+        free( list );
+        table->num_rows = 0;
+        return status;
+    }
+    qsort( list, count, sizeof(*list), compare_hw_resource );
+    if (!resize_table( table, count, rec_size ))
+    {
+        free( list );
+        return FILL_STATUS_FAILED;
+    }
+
+    for (i = 0; i < count; i++)
+    {
+        const struct hw_resource *r = &list[i];
+
+        switch (type)
+        {
+        case ResType_IRQ:
+        {
+            struct record_irqresource *rec = (struct record_irqresource *)(table->data + offset);
+            rec->availability = 2;   /* Unknown */
+            swprintf( text, ARRAY_SIZE(text), L"IRQ %u", (UINT32)r->start );
+            rec->caption = wcsdup( text );
+            rec->description = wcsdup( text );
+            swprintf( text, ARRAY_SIZE(text), L"IRQ%u", (UINT32)r->start );
+            rec->name = wcsdup( text );
+            rec->creation_class_name = L"Win32_IRQResource";
+            rec->cs_creation_class_name = L"Win32_ComputerSystem";
+            rec->cs_name = get_computername();
+            rec->hardware = -1;
+            rec->irq_number = (UINT32)r->start;
+            rec->shareable = r->shared ? -1 : 0;
+            rec->status = L"OK";
+            rec->trigger_level = 2;  /* Unknown, as Windows reports */
+            rec->trigger_type = 2;
+            rec->vector = ~0u;
+            break;
+        }
+        case ResType_DMA:
+        {
+            struct record_dmachannel *rec = (struct record_dmachannel *)(table->data + offset);
+            rec->availability = 2;
+            swprintf( text, ARRAY_SIZE(text), L"Channel %u", (UINT32)r->start );
+            rec->caption = wcsdup( text );
+            rec->description = wcsdup( text );
+            rec->name = wcsdup( text );
+            rec->creation_class_name = L"Win32_DMAChannel";
+            rec->cs_creation_class_name = L"Win32_ComputerSystem";
+            rec->cs_name = get_computername();
+            rec->channel = (UINT32)r->start;
+            rec->status = L"OK";
+            break;
+        }
+        case ResType_Mem:
+        {
+            struct record_devicememoryaddress *rec = (struct record_devicememoryaddress *)(table->data + offset);
+            swprintf( text, ARRAY_SIZE(text), L"0x%016I64X-0x%016I64X", r->start, r->end );
+            rec->caption = wcsdup( text );
+            rec->description = wcsdup( text );
+            rec->name = wcsdup( text );
+            rec->creation_class_name = L"Win32_DeviceMemoryAddress";
+            rec->cs_creation_class_name = L"Win32_ComputerSystem";
+            rec->cs_name = get_computername();
+            rec->starting = r->start;
+            rec->ending = r->end;
+            rec->status = L"OK";
+            break;
+        }
+        default:
+        {
+            struct record_portresource *rec = (struct record_portresource *)(table->data + offset);
+            swprintf( text, ARRAY_SIZE(text), L"0x%08I64X-0x%08I64X", r->start, r->end );
+            rec->alias = 0;
+            rec->caption = wcsdup( text );
+            rec->description = wcsdup( text );
+            rec->name = wcsdup( text );
+            rec->creation_class_name = L"Win32_PortResource";
+            rec->cs_creation_class_name = L"Win32_ComputerSystem";
+            rec->cs_name = get_computername();
+            rec->starting = r->start;
+            rec->ending = r->end;
+            rec->status = L"OK";
+            break;
+        }
+        }
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += rec_size;
+        row++;
+    }
+    free( list );
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+}
+
+static enum fill_status fill_irqresource( struct table *table, const struct expr *cond )
+{
+    return fill_hw_resources( table, cond, ResType_IRQ );
+}
+
+static enum fill_status fill_dmachannel( struct table *table, const struct expr *cond )
+{
+    return fill_hw_resources( table, cond, ResType_DMA );
+}
+
+static enum fill_status fill_devicememoryaddress( struct table *table, const struct expr *cond )
+{
+    return fill_hw_resources( table, cond, ResType_Mem );
+}
+
+static enum fill_status fill_portresource( struct table *table, const struct expr *cond )
+{
+    return fill_hw_resources( table, cond, ResType_IO );
+}
+
+static const WCHAR *get_service_errorcontrol( DWORD control )
+{
+    switch (control)
+    {
+    case SERVICE_ERROR_IGNORE:   return L"Ignore";
+    case SERVICE_ERROR_NORMAL:   return L"Normal";
+    case SERVICE_ERROR_SEVERE:   return L"Severe";
+    case SERVICE_ERROR_CRITICAL: return L"Critical";
+    }
+    return L"Unknown";
+}
+
+/* A driver's ImagePath as the full path Windows reports ("\SystemRoot\...", "System32\...", "\??\C:\...") */
+static WCHAR *get_driver_path( const WCHAR *image )
+{
+    WCHAR windir[MAX_PATH], path[MAX_PATH * 2];
+
+    if (!image || !*image) return NULL;
+    GetWindowsDirectoryW( windir, ARRAY_SIZE(windir) );
+    if (!_wcsnicmp( image, L"\\SystemRoot\\", 12 ))
+        swprintf( path, ARRAY_SIZE(path), L"%s\\%s", windir, image + 12 );
+    else if (!_wcsnicmp( image, L"\\??\\", 4 ))
+        lstrcpynW( path, image + 4, ARRAY_SIZE(path) );
+    else if (image[0] != '\\' && image[1] != ':')
+        swprintf( path, ARRAY_SIZE(path), L"%s\\%s", windir, image );
+    else
+        lstrcpynW( path, image, ARRAY_SIZE(path) );
+    return wcsdup( path );
+}
+
+static enum fill_status fill_systemdriver( struct table *table, const struct expr *cond )
+{
+    ENUM_SERVICE_STATUS_PROCESSW *tmp, *services = NULL;
+    enum fill_status fill_status = FILL_STATUS_FAILED;
+    struct record_systemdriver *rec;
+    DWORD needed = 0, count = 0, size = 4096;
+    UINT i, row = 0, offset = 0;
+    SC_HANDLE manager;
+    BOOL ret;
+
+    if (!(manager = OpenSCManagerW( NULL, NULL, SC_MANAGER_ENUMERATE_SERVICE ))) return FILL_STATUS_FAILED;
+    if (!(services = malloc( size ))) goto done;
+    ret = EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER, SERVICE_STATE_ALL,
+                                 (BYTE *)services, size, &needed, &count, NULL, NULL );
+    if (!ret)
+    {
+        if (GetLastError() != ERROR_MORE_DATA) goto done;
+        size += needed;
+        if (!(tmp = realloc( services, size ))) goto done;
+        services = tmp;
+        if (!EnumServicesStatusExW( manager, SC_ENUM_PROCESS_INFO, SERVICE_DRIVER, SERVICE_STATE_ALL,
+                                    (BYTE *)services, size, &needed, &count, NULL, NULL ))
+            goto done;
+    }
+    if (!resize_table( table, count, sizeof(*rec) )) goto done;
+    fill_status = FILL_STATUS_UNFILTERED;
+
+    for (i = 0; i < count; i++)
+    {
+        SERVICE_STATUS_PROCESS *status = &services[i].ServiceStatusProcess;
+        QUERY_SERVICE_CONFIGW *config;
+
+        if (!(config = query_service_config( manager, services[i].lpServiceName ))) continue;
+        rec = (struct record_systemdriver *)(table->data + offset);
+        rec->accept_pause = (status->dwControlsAccepted & SERVICE_ACCEPT_PAUSE_CONTINUE) ? -1 : 0;
+        rec->accept_stop = (status->dwControlsAccepted & SERVICE_ACCEPT_STOP) ? -1 : 0;
+        rec->caption = wcsdup( services[i].lpDisplayName );
+        rec->creation_class_name = L"Win32_SystemDriver";
+        rec->description = wcsdup( services[i].lpDisplayName );
+        rec->desktop_interact = 0;
+        rec->display_name = wcsdup( services[i].lpDisplayName );
+        rec->error_control = get_service_errorcontrol( config->dwErrorControl );
+        rec->exit_code = status->dwWin32ExitCode;
+        rec->name = wcsdup( services[i].lpServiceName );
+        rec->path_name = get_driver_path( config->lpBinaryPathName );
+        rec->service_specific_exit_code = status->dwServiceSpecificExitCode;
+        rec->service_type = get_service_type( status->dwServiceType );
+        rec->started = status->dwCurrentState == SERVICE_RUNNING ? -1 : 0;
+        rec->start_mode = get_service_startmode( config->dwStartType );
+        rec->state = get_service_state( status->dwCurrentState );
+        rec->status = L"OK";
+        rec->system_creation_class_name = L"Win32_ComputerSystem";
+        rec->system_name = get_computername();
+        rec->tag_id = config->dwTagId;
+        free( config );
+        if (!match_row( table, row, cond, &fill_status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+
+done:
+    CloseServiceHandle( manager );
+    free( services );
+    return fill_status;
+}
+
 #define C(c) sizeof(c)/sizeof(c[0]), c
 #define D(d) sizeof(d)/sizeof(d[0]), 0, (BYTE *)d
 static struct table cimv2_builtin_classes[] =
@@ -8935,6 +9442,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_ComputerSystem", C(col_compsys), 0, 0, NULL, fill_compsys },
     { L"Win32_ComputerSystemProduct", C(col_compsysproduct), 0, 0, NULL, fill_compsysproduct },
     { L"Win32_DesktopMonitor", C(col_desktopmonitor), 0, 0, NULL, fill_desktopmonitor },
+    { L"Win32_DeviceMemoryAddress", C(col_devicememoryaddress), 0, 0, NULL, fill_devicememoryaddress },
     { L"Win32_Directory", C(col_directory), 0, 0, NULL, fill_directory },
     { L"Win32_DiskDrive", C(col_diskdrive), 0, 0, NULL, fill_diskdrive },
     { L"Win32_DiskDriveToDiskPartition", C(col_diskdrivetodiskpartition), 0, 0, NULL, fill_diskdrivetodiskpartition },
@@ -8943,8 +9451,10 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_Environment", C(col_environment), 0, 0, NULL, fill_environment },
 #endif
     { L"Win32_DisplayControllerConfiguration", C(col_displaycontrollerconfig), 0, 0, NULL, fill_displaycontrollerconfig },
+    { L"Win32_DMAChannel", C(col_dmachannel), 0, 0, NULL, fill_dmachannel },
     { L"Win32_Fan", C(col_fan), 0, 0, NULL, fill_fan },
     { L"Win32_IP4RouteTable", C(col_ip4routetable), 0, 0, NULL, fill_ip4routetable },
+    { L"Win32_IRQResource", C(col_irqresource), 0, 0, NULL, fill_irqresource },
     { L"Win32_Keyboard", C(col_keyboard), 0, 0, NULL, fill_keyboard },
     { L"Win32_LocalTime", C(col_localtime), 0, 0, NULL, fill_localtime },
     { L"Win32_LogicalDisk", C(col_logicaldisk), 0, 0, NULL, fill_logicaldisk },
@@ -8962,6 +9472,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_PhysicalMemoryArray", C(col_physicalmemoryarray), 0, 0, NULL, fill_physicalmemoryarray },
     { L"Win32_PnPEntity", C(col_pnpentity), 0, 0, NULL, fill_pnpentity },
     { L"Win32_PointingDevice", C(col_pointingdevice), 0, 0, NULL, fill_pointingdevice },
+    { L"Win32_PortResource", C(col_portresource), 0, 0, NULL, fill_portresource },
     { L"Win32_Printer", C(col_printer), 0, 0, NULL, fill_printer },
     { L"Win32_Process", C(col_process), 0, 0, NULL, fill_process },
     { L"Win32_Processor", C(col_processor), 0, 0, NULL, fill_processor },
@@ -8972,6 +9483,7 @@ static struct table cimv2_builtin_classes[] =
 #ifdef __REACTOS__
     { L"Win32_StartupCommand", C(col_startupcommand), 0, 0, NULL, fill_startupcommand },
 #endif
+    { L"Win32_SystemDriver", C(col_systemdriver), 0, 0, NULL, fill_systemdriver },
     { L"Win32_SystemEnclosure", C(col_systemenclosure), 0, 0, NULL, fill_systemenclosure },
 #ifdef __REACTOS__
     { L"Win32_TimeZone", C(col_timezone), 0, 0, NULL, fill_timezone },

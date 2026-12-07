@@ -85,7 +85,8 @@ static int dump_class( const WCHAR *class, const struct prop *props, UINT count 
                 ok( present && buf[0], "%s[%d].%s is missing\n", wine_dbgstr_w(class), rows,
                     wine_dbgstr_w(props[i].name) );
         }
-        trace( "%s\n", line );
+        /* plain output: the framework mutes a trace line after 42 occurrences, and there are more rows */
+        printf( "%s\n", line );
         IWbemClassObject_Release( obj );
         rows++;
     }
@@ -253,6 +254,43 @@ static void test_components(void)
     }
 }
 
+static void test_hardware_resources(void)
+{
+    static const struct prop irq[] = {
+        { L"Name", TRUE }, { L"IRQNumber", TRUE }, { L"Hardware", TRUE }, { L"Shareable", FALSE },
+        { L"TriggerType", TRUE }, { L"Status", TRUE } };
+    static const struct prop dma[] = { { L"Name", TRUE }, { L"DMAChannel", TRUE }, { L"Status", TRUE } };
+    static const struct prop mem[] = {
+        { L"Name", TRUE }, { L"StartingAddress", TRUE }, { L"EndingAddress", TRUE }, { L"Status", TRUE } };
+    static const struct prop port[] = {
+        { L"Name", TRUE }, { L"StartingAddress", TRUE }, { L"EndingAddress", TRUE }, { L"Alias", TRUE },
+        { L"Status", TRUE } };
+
+    /* every PC has interrupts, I/O ports and device memory in use */
+    ok( DUMP( L"Win32_IRQResource", irq ) >= 1, "a Win32_IRQResource\n" );
+    DUMP( L"Win32_DMAChannel", dma );
+    ok( DUMP( L"Win32_DeviceMemoryAddress", mem ) >= 1, "a Win32_DeviceMemoryAddress\n" );
+    ok( DUMP( L"Win32_PortResource", port ) >= 1, "a Win32_PortResource\n" );
+}
+
+static void test_software_environment(void)
+{
+    static const struct prop driver[] = {
+        { L"Name", TRUE }, { L"DisplayName", TRUE }, { L"PathName", FALSE }, { L"ServiceType", TRUE },
+        { L"StartMode", TRUE }, { L"State", TRUE }, { L"Started", TRUE }, { L"ErrorControl", TRUE },
+        { L"Status", TRUE } };
+    static const struct prop service[] = {
+        { L"Name", TRUE }, { L"DisplayName", TRUE }, { L"State", TRUE }, { L"StartMode", TRUE },
+        { L"ServiceType", TRUE } };
+    static const struct prop startup[] = { { L"Command", FALSE }, { L"Location", FALSE }, { L"User", FALSE } };
+    static const struct prop env[] = { { L"Name", TRUE }, { L"VariableValue", FALSE }, { L"UserName", TRUE } };
+
+    ok( DUMP( L"Win32_SystemDriver", driver ) >= 1, "a Win32_SystemDriver\n" );
+    ok( DUMP( L"Win32_Service", service ) >= 1, "a Win32_Service\n" );
+    DUMP( L"Win32_StartupCommand", startup );
+    ok( DUMP( L"Win32_Environment", env ) >= 1, "a Win32_Environment\n" );
+}
+
 START_TEST(msinfo)
 {
     BSTR path = SysAllocString( L"ROOT\\CIMV2" );
@@ -274,6 +312,8 @@ START_TEST(msinfo)
     {
         test_system_summary();
         test_components();
+        test_hardware_resources();
+        test_software_environment();
         IWbemServices_Release( services );
     }
     IWbemLocator_Release( locator );

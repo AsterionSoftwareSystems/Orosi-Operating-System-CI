@@ -48,7 +48,7 @@ DiskLayout readDisk(DWORD disk){
 }
 void initializeDisk(DWORD disk){
     Handle d=openDisk(disk, GENERIC_READ|GENERIC_WRITE); CREATE_DISK create{};
-    create.PartitionStyle=PARTITION_STYLE_MBR; create.Mbr.Signature=DWORD(time(nullptr))^(GetTickCount()<<8)|1;
+    create.PartitionStyle=PARTITION_STYLE_MBR; create.Mbr.Signature=(DWORD(time(nullptr))^(GetTickCount()<<8))|1;
     wincheck(control(d.h, IOCTL_DISK_CREATE_DISK, &create, sizeof(create), nullptr, 0), L"Initialize disk (MBR)");
     control(d.h, IOCTL_DISK_UPDATE_PROPERTIES, nullptr, 0, nullptr, 0);
 }

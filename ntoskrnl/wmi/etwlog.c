@@ -67,7 +67,18 @@ typedef struct _ETWP_LOGGER
     PWMI_BUFFER_HEADER FreeList;
     PWMI_BUFFER_HEADER FlushHead;
     PWMI_BUFFER_HEADER FlushTail;
+    /* Real-time delivery: sealed buffer copies waiting for the consumer (EtwRealtimeReceiveCode) */
+    PWMI_BUFFER_HEADER RealTimeHead;
+    PWMI_BUFFER_HEADER RealTimeTail;
+    ULONG RealTimeQueued;
+    KEVENT RealTimeReady;
+    HANDLE RealTimeConsumer;    /* process bound by its first receive: one consumer per session */
 } ETWP_LOGGER, *PETWP_LOGGER;
+
+/* Buffers a real-time logger keeps for a slow or absent consumer before it drops them */
+#define ETWP_MAX_REALTIME_BUFFERS   64
+/* Longest single receive wait, so a consumer thread never blocks for long in the kernel */
+#define ETWP_MAX_REALTIME_WAIT_MS   5000
 
 typedef struct DECLSPEC_CACHEALIGN _ETWP_LOGGER_SLOT_LOCK
 {
@@ -180,6 +191,7 @@ EtwpDereferenceLogger(
         ExFreePoolWithTag(Logger->CurrentBuffer, ETWP_TAG);
     EtwpFreeBufferList(Logger->FreeList);
     EtwpFreeBufferList(Logger->FlushHead);
+    EtwpFreeBufferList(Logger->RealTimeHead);
     if (Logger->LoggerName.Buffer)
         ExFreePoolWithTag(Logger->LoggerName.Buffer, ETWP_TAG);
     if (Logger->LogFileName.Buffer)
@@ -290,6 +302,42 @@ EtwpSealBuffer(
     RtlFillMemory((PUCHAR)Buffer + Used, Logger->BufferSize - Used, 0xFF);
 }
 
+/* Hands a sealed buffer to the real-time consumer queue (a copy: the original goes back to the free list) */
+static
+VOID
+EtwpQueueRealTimeBuffer(
+    _In_ PETWP_LOGGER Logger,
+    _In_ PWMI_BUFFER_HEADER Buffer)
+{
+    PWMI_BUFFER_HEADER Copy = NULL;
+
+    if (ReadULongNoFence(&Logger->RealTimeQueued) < ETWP_MAX_REALTIME_BUFFERS)
+        Copy = ExAllocatePoolWithTag(PagedPool, Logger->BufferSize, ETWP_TAG);
+
+    KeAcquireGuardedMutex(&Logger->BufferLock);
+    if (!Copy || Logger->RealTimeQueued >= ETWP_MAX_REALTIME_BUFFERS)
+    {
+        Logger->RealTimeBuffersLost++;
+    }
+    else
+    {
+        RtlCopyMemory(Copy, Buffer, Logger->BufferSize);
+        Copy->NextBuffer = NULL;
+        if (Logger->RealTimeTail)
+            Logger->RealTimeTail->NextBuffer = Copy;
+        else
+            Logger->RealTimeHead = Copy;
+        Logger->RealTimeTail = Copy;
+        Logger->RealTimeQueued++;
+        Copy = NULL;
+        KeSetEvent(&Logger->RealTimeReady, IO_NO_INCREMENT, FALSE);
+    }
+    KeReleaseGuardedMutex(&Logger->BufferLock);
+
+    if (Copy)
+        ExFreePoolWithTag(Copy, ETWP_TAG);
+}
+
 static
 VOID
 EtwpWriteBuffer(
@@ -309,7 +357,7 @@ EtwpWriteBuffer(
         if (Logger->LogFileName.Length)
             Logger->LogBuffersLost++;
         else if (Logger->LogFileMode & EVENT_TRACE_REAL_TIME_MODE)
-            Logger->RealTimeBuffersLost++;
+            EtwpQueueRealTimeBuffer(Logger, Buffer);
         return;
     }
 
@@ -711,6 +759,7 @@ EtwpStartLogger(
     KeInitializeEvent(&Logger->WakeEvent, SynchronizationEvent, FALSE);
     KeInitializeMutex(&Logger->FileLock, 0);
     KeInitializeGuardedMutex(&Logger->BufferLock);
+    KeInitializeEvent(&Logger->RealTimeReady, NotificationEvent, FALSE);
 
     Mode &= ETWP_LOGGER_MODE_MASK;
     if (!(Mode & EVENT_TRACE_STOP_ON_HYBRID_SHUTDOWN))
@@ -876,6 +925,9 @@ EtwpStopLogger(
 
     KeSetEvent(&Logger->WakeEvent, IO_NO_INCREMENT, FALSE);
     KeWaitForSingleObject(Logger->LoggerThread, Executive, KernelMode, FALSE, NULL);
+
+    /* The final flush is queued: wake real-time receivers so they drain it and then see the stop */
+    KeSetEvent(&Logger->RealTimeReady, IO_NO_INCREMENT, FALSE);
 
     EtwpDereferenceLogger(Logger);
     return STATUS_SUCCESS;
@@ -1538,6 +1590,140 @@ NtTraceEvent(
     return STATUS_NOT_IMPLEMENTED;
 }
 
+/*
+ * EtwRealtimeReceiveCode (LiberNT-internal, advapi32 ProcessTrace <-> kernel): takes the oldest sealed buffer of a
+ * real-time logger, waiting up to the given time. STATUS_TIMEOUT with nothing returned when none came; the logger
+ * not being found (stopped) ends the consumer.
+ */
+static
+NTSTATUS
+EtwpRealtimeReceive(
+    _In_reads_bytes_opt_(InBufferLen) PVOID InBuffer,
+    _In_ ULONG InBufferLen,
+    _Out_writes_bytes_opt_(OutBufferLen) PVOID OutBuffer,
+    _In_ ULONG OutBufferLen,
+    _Out_opt_ PULONG ReturnSize,
+    _In_ KPROCESSOR_MODE PreviousMode)
+{
+    ETW_REALTIME_RECEIVE Request;
+    PWMI_BUFFER_HEADER Buffer = NULL;
+    PETWP_LOGGER Logger;
+    LARGE_INTEGER Timeout;
+    ULONG Size = 0;
+    HANDLE Owner;
+    BOOLEAN Bound;
+    NTSTATUS Status;
+
+    Status = EtwpCheckControlAccess(PreviousMode);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    if (!InBuffer || InBufferLen < sizeof(Request) || !OutBuffer)
+        return STATUS_INVALID_PARAMETER;
+
+    _SEH2_TRY
+    {
+        if (PreviousMode != KernelMode)
+        {
+            ProbeForRead(InBuffer, sizeof(Request), sizeof(ULONG));
+            ProbeForWrite(OutBuffer, OutBufferLen, sizeof(ULONG));
+            if (ReturnSize)
+                ProbeForWriteUlong(ReturnSize);
+        }
+        RtlCopyMemory(&Request, InBuffer, sizeof(Request));
+        if (ReturnSize)
+            *ReturnSize = 0;
+    }
+    _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+    {
+        _SEH2_YIELD(return _SEH2_GetExceptionCode());
+    }
+    _SEH2_END;
+
+    if (Request.LoggerId < ETWP_FIRST_LOGGER_ID || Request.LoggerId >= MAXLOGGERS)
+        return STATUS_INVALID_PARAMETER;
+    Logger = EtwpReferenceLoggerById((USHORT)Request.LoggerId);
+    if (!Logger)
+        return STATUS_WMI_INSTANCE_NOT_FOUND;
+    if (!(Logger->LogFileMode & EVENT_TRACE_REAL_TIME_MODE))
+    {
+        EtwpDereferenceLogger(Logger);
+        return STATUS_INVALID_PARAMETER;
+    }
+    if (OutBufferLen < Logger->BufferSize)
+    {
+        EtwpDereferenceLogger(Logger);
+        return STATUS_BUFFER_TOO_SMALL;
+    }
+
+    /* The queue is consumed destructively, so a second process must not take buffers from the bound one */
+    Owner = ReadPointerNoFence((PVOID const volatile *)&Logger->RealTimeConsumer);
+    if (Owner && Owner != PsGetCurrentProcessId())
+    {
+        PEPROCESS Process;
+        BOOLEAN Alive = FALSE;
+
+        if (NT_SUCCESS(PsLookupProcessByProcessId(Owner, &Process)))
+        {
+            Alive = !PsGetProcessExitProcessCalled(Process);
+            ObDereferenceObject(Process);
+        }
+        if (Alive)
+        {
+            EtwpDereferenceLogger(Logger);
+            return STATUS_ACCESS_DENIED;
+        }
+    }
+    KeAcquireGuardedMutex(&Logger->BufferLock);
+    if (Logger->RealTimeConsumer == Owner)
+        Logger->RealTimeConsumer = PsGetCurrentProcessId();
+    Bound = (Logger->RealTimeConsumer == PsGetCurrentProcessId());
+    KeReleaseGuardedMutex(&Logger->BufferLock);
+    if (!Bound)
+    {
+        EtwpDereferenceLogger(Logger);
+        return STATUS_ACCESS_DENIED;
+    }
+
+    Timeout.QuadPart = -(LONGLONG)min(Request.Timeout, ETWP_MAX_REALTIME_WAIT_MS) * 10000;
+    Status = KeWaitForSingleObject(&Logger->RealTimeReady, Executive, KernelMode, FALSE, &Timeout);
+
+    KeAcquireGuardedMutex(&Logger->BufferLock);
+    Buffer = Logger->RealTimeHead;
+    if (Buffer)
+    {
+        Logger->RealTimeHead = Buffer->NextBuffer;
+        if (!Logger->RealTimeHead)
+            Logger->RealTimeTail = NULL;
+        Logger->RealTimeQueued--;
+    }
+    if (!Logger->RealTimeHead && !Logger->StopRequested)
+        KeClearEvent(&Logger->RealTimeReady);
+    if (!Buffer)
+        Status = Logger->StopRequested ? STATUS_WMI_INSTANCE_NOT_FOUND : STATUS_TIMEOUT;
+    KeReleaseGuardedMutex(&Logger->BufferLock);
+
+    if (Buffer)
+    {
+        Size = Logger->BufferSize;
+        Status = STATUS_SUCCESS;
+        _SEH2_TRY
+        {
+            RtlCopyMemory(OutBuffer, Buffer, Size);
+            if (ReturnSize)
+                *ReturnSize = Size;
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            Status = _SEH2_GetExceptionCode();
+        }
+        _SEH2_END;
+        ExFreePoolWithTag(Buffer, ETWP_TAG);
+    }
+
+    EtwpDereferenceLogger(Logger);
+    return Status;
+}
+
 static
 NTSTATUS
 EtwpTraceControl(
@@ -1562,6 +1748,8 @@ EtwpTraceControl(
         return EtwpEnumTraceGuidList(InBuffer, InBufferLen, OutBuffer, OutBufferLen, ReturnSize, PreviousMode);
     if (FunctionCode == EtwGetTraceGuidInfoCode)
         return EtwpGetTraceGuidInfo(InBuffer, InBufferLen, OutBuffer, OutBufferLen, ReturnSize, PreviousMode);
+    if (FunctionCode == EtwRealtimeReceiveCode)
+        return EtwpRealtimeReceive(InBuffer, InBufferLen, OutBuffer, OutBufferLen, ReturnSize, PreviousMode);
     if (FunctionCode == EtwQueryEnableCode)
         return EtwpQueryEnable(InBuffer, InBufferLen, OutBuffer, OutBufferLen, ReturnSize, PreviousMode);
     if (FunctionCode == EtwEnableGuidCode)

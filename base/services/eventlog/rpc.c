@@ -143,6 +143,13 @@ ElfCreateEventLogHandle(PLOGHANDLE* LogHandle,
                 pLogHandle->LogFile = pEventSource->LogFile;
         }
 
+        /* A channel path ("Provider/Operational") never falls back to Application: it is not hosted */
+        if (pLogHandle->LogFile == NULL && wcschr(pLogHandle->szName, L'/'))
+        {
+            Status = STATUS_OBJECT_NAME_NOT_FOUND;
+            goto Done;
+        }
+
         /* Use the application log if the desired log does not exist */
         if (pLogHandle->LogFile == NULL)
         {

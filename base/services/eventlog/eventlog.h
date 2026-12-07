@@ -177,6 +177,10 @@ LogfReportEvent(USHORT wType,
                 PVOID  pRawData);
 
 
+/* channel.c */
+VOID ChannelInitialize(VOID);
+VOID ChannelShutdown(VOID);
+
 /* logport.c */
 NTSTATUS WINAPI PortThreadRoutine(PVOID Param);
 

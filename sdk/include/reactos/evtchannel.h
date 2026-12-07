@@ -1,0 +1,106 @@
+/*
+ * PROJECT:     Orosi Event Log
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     Channel name rules shared by the EventLog service (wevtsvc) and wevtapi:
+ *              which WINEVT channels get a log file, and where that file is.
+ * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
+ */
+
+#ifndef _EVTCHANNEL_H_
+#define _EVTCHANNEL_H_
+
+#define EVT_WINEVT_KEY          L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT"
+#define EVT_CHANNEL_TYPE_ADMIN          0
+#define EVT_CHANNEL_TYPE_OPERATIONAL    1
+
+/*
+ * A channel name becomes a file name: allow letters, digits, '-', '_', '.', ' ' and
+ * '/' (written as %4), reject '..', a leading or trailing dot or space, reserved
+ * device names and paths that do not fit.
+ */
+static __inline BOOL
+EvtChannelNameIsHostable(PCWSTR Name)
+{
+    static const PCWSTR Devices[] = { L"CON", L"PRN", L"AUX", L"NUL" };
+    WCHAR Head[5];
+    SIZE_T Length, i;
+    PCWSTR p;
+
+    Length = wcslen(Name);
+    if (!Length || Length > 200)
+        return FALSE;
+    if (Name[0] == L'.' || Name[0] == L' ' || Name[0] == L'/' ||
+        Name[Length - 1] == L'.' || Name[Length - 1] == L' ' || Name[Length - 1] == L'/')
+        return FALSE;
+    if (wcsstr(Name, L".."))
+        return FALSE;
+    for (p = Name; *p; p++)
+    {
+        if (!((*p >= L'a' && *p <= L'z') || (*p >= L'A' && *p <= L'Z') || (*p >= L'0' && *p <= L'9') ||
+              *p == L'-' || *p == L'_' || *p == L'.' || *p == L' ' || *p == L'/'))
+            return FALSE;
+    }
+
+    /* the device check applies to the part before the first '.' */
+    for (i = 0; i < 4 && Name[i] && Name[i] != L'.'; i++)
+        Head[i] = (Name[i] >= L'a' && Name[i] <= L'z') ? Name[i] - (L'a' - L'A') : Name[i];
+    Head[i] = 0;
+    if (Name[i] == 0 || Name[i] == L'.')
+    {
+        for (i = 0; i < ARRAYSIZE(Devices); i++)
+        {
+            if (!wcscmp(Head, Devices[i]))
+                return FALSE;
+        }
+        if (wcslen(Head) == 4 && (!wcsncmp(Head, L"COM", 3) || !wcsncmp(Head, L"LPT", 3)) &&
+            Head[3] >= L'1' && Head[3] <= L'9')
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* %SystemRoot%\System32\winevt\Logs\<name with '/' as %4>.evt (interim store; EVTX is mr-evt-5) */
+static __inline BOOL
+EvtChannelFilePath(PCWSTR Name, PWSTR Path, DWORD Count)
+{
+    static const WCHAR Tail[] = L"\\System32\\winevt\\Logs\\";
+    static const WCHAR Ext[] = L".evt";
+    DWORD Used, i;
+    PCWSTR p;
+
+    /* only the %SystemRoot% prefix is expanded: "%4" in the name is literal */
+    Used = ExpandEnvironmentStringsW(L"%SystemRoot%", Path, Count);
+    if (!Used || Used > Count)
+        return FALSE;
+    Used--; /* drop the terminator */
+    for (i = 0; Tail[i]; i++)
+    {
+        if (Used + 1 >= Count)
+            return FALSE;
+        Path[Used++] = Tail[i];
+    }
+    for (p = Name; *p; p++)
+    {
+        if (Used + 3 >= Count)
+            return FALSE;
+        if (*p == L'/')
+        {
+            Path[Used++] = L'%';
+            Path[Used++] = L'4';
+        }
+        else
+        {
+            Path[Used++] = *p;
+        }
+    }
+    for (i = 0; Ext[i]; i++)
+    {
+        if (Used + 1 >= Count)
+            return FALSE;
+        Path[Used++] = Ext[i];
+    }
+    Path[Used] = 0;
+    return TRUE;
+}
+
+#endif /* _EVTCHANNEL_H_ */

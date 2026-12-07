@@ -1926,16 +1926,20 @@ static HRESULT WINAPI RegistrationInfo_put_Documentation(IRegistrationInfo *ifac
     return S_OK;
 }
 
+enum section_kind { SECTION_REGISTRATION, SECTION_SETTINGS, SECTION_ACTIONS };
+static HRESULT section_get_xml(enum section_kind kind, IUnknown *obj, BSTR *xml);
+static HRESULT section_put_xml(enum section_kind kind, IUnknown *obj, BSTR xml);
+
 static HRESULT WINAPI RegistrationInfo_get_XmlText(IRegistrationInfo *iface, BSTR *xml)
 {
-    FIXME("%p,%p: stub\n", iface, xml);
-    return E_NOTIMPL;
+    TRACE("%p,%p\n", iface, xml);
+    return section_get_xml(SECTION_REGISTRATION, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI RegistrationInfo_put_XmlText(IRegistrationInfo *iface, BSTR xml)
 {
-    FIXME("%p,%s: stub\n", iface, debugstr_w(xml));
-    return E_NOTIMPL;
+    TRACE("%p,%s\n", iface, debugstr_w(xml));
+    return section_put_xml(SECTION_REGISTRATION, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI RegistrationInfo_get_URI(IRegistrationInfo *iface, BSTR *uri)
@@ -2738,14 +2742,14 @@ static HRESULT WINAPI TaskSettings_put_StartWhenAvailable(ITaskSettings *iface, 
 
 static HRESULT WINAPI TaskSettings_get_XmlText(ITaskSettings *iface, BSTR *xml)
 {
-    FIXME("%p,%p: stub\n", iface, xml);
-    return E_NOTIMPL;
+    TRACE("%p,%p\n", iface, xml);
+    return section_get_xml(SECTION_SETTINGS, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI TaskSettings_put_XmlText(ITaskSettings *iface, BSTR xml)
 {
-    FIXME("%p,%s: stub\n", iface, debugstr_w(xml));
-    return E_NOTIMPL;
+    TRACE("%p,%s\n", iface, debugstr_w(xml));
+    return section_put_xml(SECTION_SETTINGS, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI TaskSettings_get_RunOnlyIfNetworkAvailable(ITaskSettings *iface, VARIANT_BOOL *run)
@@ -3876,14 +3880,14 @@ static HRESULT WINAPI Actions_get__NewEnum(IActionCollection *iface, IUnknown **
 
 static HRESULT WINAPI Actions_get_XmlText(IActionCollection *iface, BSTR *xml)
 {
-    FIXME("%p,%p: stub\n", iface, xml);
-    return E_NOTIMPL;
+    TRACE("%p,%p\n", iface, xml);
+    return section_get_xml(SECTION_ACTIONS, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI Actions_put_XmlText(IActionCollection *iface, BSTR xml)
 {
-    FIXME("%p,%s: stub\n", iface, debugstr_w(xml));
-    return E_NOTIMPL;
+    TRACE("%p,%s\n", iface, debugstr_w(xml));
+    return section_put_xml(SECTION_ACTIONS, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI Actions_Create(IActionCollection *iface, TASK_ACTION_TYPE type, IAction **action)
@@ -6400,33 +6404,20 @@ static HRESULT read_principals(IXmlReader *reader, ITaskDefinition *taskdef)
     return E_FAIL;
 }
 
-static HRESULT read_actions(IXmlReader *reader, ITaskDefinition *taskdef)
+static HRESULT read_actions_collection(IXmlReader *reader, IActionCollection *actions)
 {
-#ifdef __REACTOS__
     BOOL empty = IXmlReader_IsEmptyElement(reader);
-    IActionCollection *actions;
     const WCHAR *name;
     XmlNodeType type;
     WCHAR *context;
     HRESULT hr;
 
     context = read_attribute(reader, L"Context");
-    hr = ITaskDefinition_get_Actions(taskdef, &actions);
-    if (hr != S_OK)
-    {
-        free(context);
-        return hr;
-    }
-
     IActionCollection_Clear(actions);
     IActionCollection_put_Context(actions, context);
     free(context);
 
-    if (empty)
-    {
-        IActionCollection_Release(actions);
-        return SCHED_E_MISSINGNODE;
-    }
+    if (empty) return SCHED_E_MISSINGNODE;
 
     hr = SCHED_E_MALFORMEDXML;
     while (IXmlReader_Read(reader, &type) == S_OK)
@@ -6457,6 +6448,17 @@ static HRESULT read_actions(IXmlReader *reader, ITaskDefinition *taskdef)
         }
     }
 
+    return hr;
+}
+
+static HRESULT read_actions(IXmlReader *reader, ITaskDefinition *taskdef)
+{
+#ifdef __REACTOS__
+    IActionCollection *actions;
+    HRESULT hr = ITaskDefinition_get_Actions(taskdef, &actions);
+
+    if (hr != S_OK) return hr;
+    hr = read_actions_collection(reader, actions);
     IActionCollection_Release(actions);
     return hr;
 #else
@@ -7066,6 +7068,102 @@ static HRESULT read_xml(IXmlReader *reader, ITaskDefinition *taskdef)
 
     WARN("Task definition was not found\n");
     return SCHED_E_MALFORMEDXML;
+}
+
+/* XmlText of a task section (RegistrationInfo, Settings, Actions) as an element of the task schema. */
+static HRESULT section_get_xml(enum section_kind kind, IUnknown *obj, BSTR *xml)
+{
+    HRESULT hr;
+    IStream *stream;
+    HGLOBAL hmem;
+    void *p;
+
+    if (!xml) return E_POINTER;
+    *xml = NULL;
+
+    hmem = GlobalAlloc(GMEM_MOVEABLE | GMEM_NODISCARD, 16);
+    if (!hmem) return E_OUTOFMEMORY;
+    hr = CreateStreamOnHGlobal(hmem, TRUE, &stream);
+    if (hr != S_OK)
+    {
+        GlobalFree(hmem);
+        return hr;
+    }
+
+    switch (kind)
+    {
+    case SECTION_REGISTRATION: hr = write_registration_info(stream, (IRegistrationInfo *)obj); break;
+    case SECTION_SETTINGS:     hr = write_settings(stream, (ITaskSettings *)obj); break;
+    default:                   hr = write_actions(stream, (IActionCollection *)obj); break;
+    }
+    if (hr == S_OK) hr = IStream_Write(stream, "\0\0", 2, NULL);
+    if (hr == S_OK)
+    {
+        p = GlobalLock(hmem);
+        *xml = SysAllocString(p);
+        GlobalUnlock(hmem);
+        if (!*xml) hr = E_OUTOFMEMORY;
+    }
+    IStream_Release(stream);
+    return hr;
+}
+
+static HRESULT section_put_xml(enum section_kind kind, IUnknown *obj, BSTR xml)
+{
+    HRESULT hr;
+    IStream *stream;
+    IXmlReader *reader;
+    HGLOBAL hmem;
+    XmlNodeType type;
+    const WCHAR *name, *want;
+    void *buf;
+
+    if (!xml) return E_INVALIDARG;
+    switch (kind)
+    {
+    case SECTION_REGISTRATION: want = L"RegistrationInfo"; break;
+    case SECTION_SETTINGS:     want = L"Settings"; break;
+    default:                   want = L"Actions"; break;
+    }
+
+    hmem = GlobalAlloc(0, lstrlenW(xml) * sizeof(WCHAR));
+    if (!hmem) return E_OUTOFMEMORY;
+    buf = GlobalLock(hmem);
+    memcpy(buf, xml, lstrlenW(xml) * sizeof(WCHAR));
+    GlobalUnlock(hmem);
+    hr = CreateStreamOnHGlobal(hmem, TRUE, &stream);
+    if (hr != S_OK)
+    {
+        GlobalFree(hmem);
+        return hr;
+    }
+    hr = CreateXmlReader(&IID_IXmlReader, (void **)&reader, NULL);
+    if (hr != S_OK)
+    {
+        IStream_Release(stream);
+        return hr;
+    }
+
+    hr = IXmlReader_SetInput(reader, (IUnknown *)stream);
+    if (hr == S_OK)
+    {
+        hr = SCHED_E_MALFORMEDXML;
+        while (IXmlReader_Read(reader, &type) == S_OK)
+        {
+            if (type != XmlNodeType_Element) continue;
+            if (IXmlReader_GetLocalName(reader, &name, NULL) != S_OK || lstrcmpW(name, want)) break;
+            switch (kind)
+            {
+            case SECTION_REGISTRATION: hr = read_registration_info(reader, (IRegistrationInfo *)obj); break;
+            case SECTION_SETTINGS:     hr = read_settings(reader, (ITaskSettings *)obj); break;
+            default:                   hr = read_actions_collection(reader, (IActionCollection *)obj); break;
+            }
+            break;
+        }
+    }
+    IXmlReader_Release(reader);
+    IStream_Release(stream);
+    return hr;
 }
 
 static HRESULT WINAPI TaskDefinition_put_XmlText(ITaskDefinition *iface, BSTR xml)

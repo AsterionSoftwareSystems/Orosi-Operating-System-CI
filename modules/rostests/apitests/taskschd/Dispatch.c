@@ -54,6 +54,83 @@ static void check_dispatch(IUnknown *unk, const WCHAR *name, const WCHAR *label)
     IDispatch_Release(disp);
 }
 
+static void test_section_xml(ITaskDefinition *def)
+{
+    IRegistrationInfo *ri = NULL;
+    ITaskSettings *st = NULL;
+    IActionCollection *ac = NULL;
+    IAction *action = NULL;
+    IExecAction *exec = NULL;
+    VARIANT_BOOL hidden = VARIANT_FALSE;
+    BSTR xml = NULL, text, str = NULL;
+    HRESULT hr;
+
+    if (SUCCEEDED(ITaskDefinition_get_RegistrationInfo(def, &ri)) && ri)
+    {
+        text = SysAllocString(L"LiberNT apitest");
+        IRegistrationInfo_put_Author(ri, text);
+        SysFreeString(text);
+        hr = IRegistrationInfo_get_XmlText(ri, &xml);
+        ok(hr == S_OK && xml && wcsstr(xml, L"<RegistrationInfo") && wcsstr(xml, L"LiberNT apitest"),
+           "RegistrationInfo XmlText 0x%08lx %S\n", hr, xml ? xml : L"(null)");
+        SysFreeString(xml);
+        text = SysAllocString(L"<RegistrationInfo><Author>Somebody Else</Author></RegistrationInfo>");
+        hr = IRegistrationInfo_put_XmlText(ri, text);
+        ok(hr == S_OK, "RegistrationInfo put_XmlText 0x%08lx\n", hr);
+        SysFreeString(text);
+        hr = IRegistrationInfo_get_Author(ri, &str);
+        ok(hr == S_OK && str && !wcscmp(str, L"Somebody Else"), "Author after put_XmlText 0x%08lx %S\n", hr, str ? str : L"(null)");
+        SysFreeString(str);
+        text = SysAllocString(L"<Settings/>");
+        hr = IRegistrationInfo_put_XmlText(ri, text);
+        ok(hr == SCHED_E_MALFORMEDXML, "wrong root element 0x%08lx\n", hr);
+        SysFreeString(text);
+        IRegistrationInfo_Release(ri);
+    }
+
+    if (SUCCEEDED(ITaskDefinition_get_Settings(def, &st)) && st)
+    {
+        text = SysAllocString(L"<Settings><Hidden>true</Hidden></Settings>");
+        hr = ITaskSettings_put_XmlText(st, text);
+        ok(hr == S_OK, "Settings put_XmlText 0x%08lx\n", hr);
+        SysFreeString(text);
+        hr = ITaskSettings_get_Hidden(st, &hidden);
+        ok(hr == S_OK && hidden == VARIANT_TRUE, "Hidden after put_XmlText 0x%08lx %d\n", hr, hidden);
+        hr = ITaskSettings_get_XmlText(st, &xml);
+        ok(hr == S_OK && xml && wcsstr(xml, L"<Hidden>true</Hidden>"), "Settings XmlText 0x%08lx %S\n", hr, xml ? xml : L"(null)");
+        SysFreeString(xml);
+        ITaskSettings_Release(st);
+    }
+
+    if (SUCCEEDED(ITaskDefinition_get_Actions(def, &ac)) && ac)
+    {
+        LONG n = 0;
+
+        hr = IActionCollection_Create(ac, TASK_ACTION_EXEC, &action);
+        ok(hr == S_OK, "Create exec action 0x%08lx\n", hr);
+        if (action && SUCCEEDED(IAction_QueryInterface(action, &IID_IExecAction, (void **)&exec)))
+        {
+            text = SysAllocString(L"cmd.exe");
+            IExecAction_put_Path(exec, text);
+            SysFreeString(text);
+            IExecAction_Release(exec);
+        }
+        if (action) IAction_Release(action);
+        hr = IActionCollection_get_XmlText(ac, &xml);
+        ok(hr == S_OK && xml && wcsstr(xml, L"<Actions") && wcsstr(xml, L"<Command>cmd.exe</Command>"),
+           "Actions XmlText 0x%08lx %S\n", hr, xml ? xml : L"(null)");
+        SysFreeString(xml);
+        text = SysAllocString(L"<Actions Context=\"Author\"><Exec><Command>notepad.exe</Command></Exec>"
+                              L"<Exec><Command>calc.exe</Command></Exec></Actions>");
+        hr = IActionCollection_put_XmlText(ac, text);
+        ok(hr == S_OK, "Actions put_XmlText 0x%08lx\n", hr);
+        SysFreeString(text);
+        hr = IActionCollection_get_Count(ac, &n);
+        ok(hr == S_OK && n == 2, "action count after put_XmlText 0x%08lx %ld\n", hr, n);
+        IActionCollection_Release(ac);
+    }
+}
+
 START_TEST(Dispatch)
 {
     ITaskService *service = NULL;
@@ -130,6 +207,7 @@ START_TEST(Dispatch)
             check_dispatch((IUnknown *)ac, L"Count", L"IActionCollection");
             IActionCollection_Release(ac);
         }
+        test_section_xml(def);
         ITaskDefinition_Release(def);
     }
     ITaskService_Release(service);

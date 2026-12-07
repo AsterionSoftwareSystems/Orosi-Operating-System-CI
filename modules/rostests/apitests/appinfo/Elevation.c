@@ -2832,8 +2832,8 @@ TestInboxMsconfig(HANDLE Lua)
         "0000000000000000000000000000000000000000000000000000000000000000,1,0,uac/til-audit/msconfig-console.md\r\n";
     WCHAR Image[MAX_PATH], Inf[MAX_PATH];
     TIL_SNAPSHOT Snapshot;
-    DWORD Previous = 0, Ignored, ExitCode, Size = 0, Written;
-    BOOL HadValue = FALSE, IgnoredHad, Prompted;
+    DWORD Previous = 0, PreviousPsd = 0, PreviousUser = 0, Ignored, ExitCode, Size = 0, Written;
+    BOOL HadValue = FALSE, HadPsd = FALSE, HadUser = FALSE, IgnoredHad, Prompted;
     HANDLE hFile;
     BYTE *Original = NULL;
 
@@ -2849,9 +2849,16 @@ TestInboxMsconfig(HANDLE Lua)
     ok(InboxJournalHas("msconfig", "written") || InboxJournalHas("msconfig", "present"),
        "The service journal has no inbox row for msconfig\n");
 
+    /* The prompt rows look for the consent window on this desktop, as the other autoElevate rows do */
+    if (!SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd))
+    {
+        skip("Cannot set PromptOnSecureDesktop\n");
+        return;
+    }
     if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 5, &Previous, &HadValue))
     {
         skip("Cannot set ConsentPromptBehaviorAdmin\n");
+        RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
         return;
     }
     ExitCode = RunAutoChild(Lua, "inbox", Image, &Prompted);
@@ -2863,7 +2870,15 @@ TestInboxMsconfig(HANDLE Lua)
         skip("Cannot set ConsentPromptBehaviorAdmin 2\n");
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
 
-    TestInboxStandardUser(Image);
+    /* 3: the standard user gets the credential prompt, as on Windows */
+    if (SetPolicyDword(L"ConsentPromptBehaviorUser", 3, &PreviousUser, &HadUser))
+    {
+        TestInboxStandardUser(Image);
+        RestorePolicyDword(L"ConsentPromptBehaviorUser", PreviousUser, HadUser);
+    }
+    else
+        skip("Cannot set ConsentPromptBehaviorUser\n");
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
 
     /* Tamper row: a row whose hash does not match the installed file gets no entry and is journaled */
     hFile = CreateFileW(Inf, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);

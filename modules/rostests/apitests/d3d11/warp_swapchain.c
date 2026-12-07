@@ -128,35 +128,6 @@ START_TEST(warp_swapchain)
         }
     }
 
-    /* Diagnostics for the FP16 flip gap: vary effect, buffer count and usage. */
-    {
-        static const DXGI_SWAP_EFFECT fx[] = { DXGI_SWAP_EFFECT_DISCARD, DXGI_SWAP_EFFECT_SEQUENTIAL,
-                DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_SWAP_EFFECT_FLIP_DISCARD };
-        static const DXGI_FORMAT fmts[] = { DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R10G10B10A2_UNORM,
-                DXGI_FORMAT_R8G8B8A8_UNORM };
-        static const DXGI_USAGE usages[] = { DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                DXGI_USAGE_RENDER_TARGET_OUTPUT | DXGI_USAGE_SHADER_INPUT };
-        unsigned a, b, c;
-
-        for (a = 0; a < ARRAY_SIZE(fmts); ++a)
-        for (b = 0; b < ARRAY_SIZE(fx); ++b)
-        for (c = 0; c < ARRAY_SIZE(usages); ++c)
-        {
-            DXGI_SWAP_CHAIN_DESC1 d = {0};
-            IDXGISwapChain1 *sc = NULL;
-
-            d.Width = d.Height = 64;
-            d.Format = fmts[a];
-            d.SampleDesc.Count = 1;
-            d.BufferUsage = usages[c];
-            d.BufferCount = fx[b] >= DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL ? 2 : 1;
-            d.SwapEffect = fx[b];
-            hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)device, window, &d, NULL, NULL, &sc);
-            printf("DIAG fmt %u effect %u usage %#x buffers %u: hr=%#lx\n", fmts[a], fx[b], usages[c], d.BufferCount, (unsigned long)hr);
-            if (sc) IDXGISwapChain1_Release(sc);
-        }
-    }
-
     IDXGIFactory2_Release(factory);
     IDXGIAdapter_Release(adapter);
     IDXGIDevice_Release(dxgi_device);

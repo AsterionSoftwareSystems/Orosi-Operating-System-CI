@@ -39,7 +39,7 @@ target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor
     PRIVATE ${_mr_mirror}/upstream/base/applications/msinfo32)
 # The delivery is compiled as handed over; its one -Werror finding (settings.cpp:18) goes back to Codex.
 target_compile_options(mmc_renaissance_core PRIVATE -Wno-misleading-indentation)
-target_link_libraries(mmc_renaissance_core cppstl cpprt atl_classes comsupp uuid)
+target_link_libraries(mmc_renaissance_core cppstl cpprt atl_classes comsupp uuid bcdstore)
 add_dependencies(mmc_renaissance_core psdk)
 
 function(add_mmc_renaissance_program _target _console)
@@ -51,14 +51,19 @@ function(add_mmc_renaissance_program _target _console)
     target_link_libraries(${_target} mmc_renaissance_core cppstl cpprt uuid)
     add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
                    advapi32 setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
-                   oleacc pdh msvcrt kernel32 ntdll)
+                   oleacc pdh version msvcrt kernel32 ntdll)
 endfunction()
 
-add_mmc_renaissance_program(mmc_renaissance win32gui src/main.cpp src/window.cpp resources/console.rc)
+# One build per Windows execution level of the entry points it ships as (see the install below).
+add_mmc_renaissance_program(mmc_renaissance win32gui src/main.cpp src/window.cpp resources/console_highest.rc)
+add_mmc_renaissance_program(mmc_renaissance_invoker win32gui src/main.cpp src/window.cpp resources/console.rc)
+add_mmc_renaissance_program(mmc_renaissance_admin win32gui src/main.cpp src/window.cpp resources/console_admin.rc)
 
 # The delivery's regression programs, for the Orosi VM legs.
 add_mmc_renaissance_program(mmc_renaissance_provider_tests win32cui tests/providers.cpp resources/console.rc)
 add_mmc_renaissance_program(mmc_renaissance_compatibility_tests win32cui tests/compatibility.cpp resources/console.rc)
+# Orosi: operations of the Services, Device Manager and System Configuration modules with system readback (MR-ACCEPTANCE).
+add_mmc_renaissance_program(mmc_renaissance_ops_tests win32cui tests/operations.cpp resources/console.rc)
 # Independent COM host lifecycle (default mode); the "services" mode is Windows reference testing only.
 add_mmc_renaissance_program(mmc_renaissance_host_tests win32cui tests/host.cpp resources/console.rc)
 add_executable(mmc_renaissance_window_tests tests/window.cpp)
@@ -71,9 +76,11 @@ add_importlibs(mmc_renaissance_window_tests comctl32 user32 msvcrt kernel32 ntdl
 # The console is the system mmc.exe, and it also ships under each Windows executable name of a
 # module: the host selects the module from its own file name. The classic applications of these
 # names live on in orosi_platform as *_classic.exe.
-foreach(_mr_name mmc eventvwr perfmon msinfo32 msconfig)
+foreach(_mr_name mmc eventvwr perfmon)
     add_cd_file(TARGET mmc_renaissance DESTINATION reactos/system32 NAME_ON_CD ${_mr_name}.exe FOR all)
 endforeach()
+add_cd_file(TARGET mmc_renaissance_invoker DESTINATION reactos/system32 NAME_ON_CD msinfo32.exe FOR all)
+add_cd_file(TARGET mmc_renaissance_admin DESTINATION reactos/system32 NAME_ON_CD msconfig.exe FOR all)
 
 # Consoles that Windows ships as .msc and the Orosi tree has no descriptor for (mscutils has the rest).
 foreach(_mr_msc fsmgmt gpedit perfmon secpol taskschd)
@@ -81,7 +88,7 @@ foreach(_mr_msc fsmgmt gpedit perfmon secpol taskschd)
 endforeach()
 
 # The regression programs stay under orosi_platform for the VM legs.
-foreach(_mr_target mmc_renaissance_provider_tests mmc_renaissance_compatibility_tests
+foreach(_mr_target mmc_renaissance_provider_tests mmc_renaissance_compatibility_tests mmc_renaissance_ops_tests
                    mmc_renaissance_host_tests mmc_renaissance_window_tests)
     add_cd_file(TARGET ${_mr_target} DESTINATION reactos/system32/orosi_platform FOR all)
 endforeach()

@@ -14,7 +14,7 @@ int wmain(int argc,wchar_t** argv){
         DWORD disk=_wtoi(argv[2]);Text token=argv[3];
         if(token.size()!=32||token.find_first_not_of(L"0123456789abcdef")!=Text::npos||disk==0)return 41;
         auto blank=readDisk(disk);
-        if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30))return 42;
+        if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30)){std::wcerr<<L"disk "<<disk<<L" refused: initialized="<<blank.initialized<<L" partitions="<<blank.partitions.size()<<L" size="<<blank.size<<std::endl;return 42;}
         const ULONGLONG mib=1ull<<20;
         initializeDisk(disk);
         if(!readDisk(disk).initialized)return 43;

@@ -3,6 +3,7 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <commctrl.h>
+#include "disk_ops.hpp"
 namespace orosi {
 namespace {
 struct Fields{Text title,firstLabel,secondLabel,first,second;};
@@ -40,6 +41,36 @@ void manageObject(HWND h,int id,const Target& target,const Row* chosen){
             checkNet(NetShareAdd(server,2,reinterpret_cast<BYTE*>(&info),&parameter),L"Create share");}return;
     }
     if(!chosen)throw Failure{L"Select an object",ERROR_INVALID_PARAMETER,false};Row row=*chosen;
+    if(id>=DiskInitialize&&id<=DiskLetter){
+        if(!target.machine.empty())throw Failure{L"Disk operations run on the local computer",ERROR_NOT_SUPPORTED,false};
+        const Text prefix=L"\\\\.\\PHYSICALDRIVE";auto diskNumber=[&](const Text& name)->DWORD{if(_wcsnicmp(name.c_str(),prefix.c_str(),prefix.size())!=0)throw Failure{L"Select a disk",ERROR_INVALID_PARAMETER,false};return DWORD(_wtoi(name.c_str()+prefix.size()));};
+        const ULONGLONG mib=1ull<<20;
+        if(id==DiskInitialize||id==DiskCreatePartition){
+            DWORD disk=diskNumber(row.name);auto layout=readDisk(disk);
+            if(id==DiskInitialize){if(!layout.partitions.empty())throw Failure{L"The disk already holds partitions",ERROR_ALREADY_EXISTS,false};
+                if(confirm(h,target,L"Initialize disk "+std::to_wstring(disk)+L" with an MBR partition table?\r\nExisting data on an unrecognized disk is lost."))initializeDisk(disk);return;}
+            Fields fields{L"Create partition",L"Start offset in MiB",L"Size in MiB",L"1",{}};
+            if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;
+            ULONGLONG start=_wtoi64(fields.first.c_str()),size=_wtoi64(fields.second.c_str());
+            if(!start||!size)throw Failure{L"Start offset and size must be positive MiB values",ERROR_INVALID_PARAMETER,false};
+            if(confirm(h,target,L"Create a "+std::to_wstring(size)+L" MiB primary partition at "+std::to_wstring(start)+L" MiB on disk "+std::to_wstring(disk)+L"?"))createPartition(disk,start*mib,size*mib,7);return;
+        }
+        if(id==DiskDeletePartition){
+            unsigned d=0,p=0;if(swscanf_s(row.name.c_str(),L"Disk #%u, Partition #%u",&d,&p)!=2)throw Failure{L"Select a partition",ERROR_INVALID_PARAMETER,false};
+            if(confirm(h,target,L"Delete partition "+row.name+L"?\r\nAll data on it is lost."))deletePartition(d,p+1);return;
+        }
+        if(row.type!=L"Volume")throw Failure{L"Select a local volume",ERROR_INVALID_PARAMETER,false};
+        if(id==DiskFormat){
+            Fields fields{L"Format volume",L"File system (NTFS or FAT32)",L"Volume label",L"NTFS",{}};
+            if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;
+            if(confirm(h,target,L"Quick format "+row.name+L" as "+fields.first+L"?\r\nAll data on the volume is lost."))formatVolumeRoot(row.name,fields.first,fields.second,true);return;
+        }
+        Fields fields{L"Drive letter",L"New drive letter (a dash removes the letter)",{},{},{}};
+        if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;
+        if(fields.first==L"-"){if(confirm(h,target,L"Remove the drive letters of "+row.name+L"?"))for(auto l:driveLetters(row.name))removeDriveLetter(l);return;}
+        if(fields.first.size()!=1||!iswalpha(fields.first[0]))throw Failure{L"Enter one drive letter A to Z",ERROR_INVALID_PARAMETER,false};
+        if(confirm(h,target,L"Assign drive letter "+fields.first+L": to "+row.name+L"?"))assignDriveLetter(row.name,towupper(fields.first[0]));return;
+    }
     if(id==MountFolder||id==UnmountFolder){
         if(!target.machine.empty()||row.type!=L"Volume")throw Failure{L"Select a local volume",ERROR_INVALID_PARAMETER,false};
         Fields fields{id==MountFolder?L"Mount volume in folder":L"Remove folder mount point",L"Existing absolute local folder path",{},{},{}};

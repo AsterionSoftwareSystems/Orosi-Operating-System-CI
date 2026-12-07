@@ -57,6 +57,11 @@ BEGIN
   MENUITEM "Edit registry policy...",231
   MENUITEM "Mount selected volume in folder...",232
   MENUITEM "Remove folder mount point...",233
+  MENUITEM "Initialize selected disk (MBR)...",260
+  MENUITEM "Create partition on selected disk...",261
+  MENUITEM "Delete selected partition...",262
+  MENUITEM "Format selected volume...",263
+  MENUITEM "Change or remove drive letter...",264
  END
  POPUP "&Appearance"
  BEGIN

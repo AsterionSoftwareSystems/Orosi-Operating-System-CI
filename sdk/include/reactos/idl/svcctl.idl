@@ -810,7 +810,7 @@ interface svcctl
     DWORD
     __stdcall
     RCreateServiceWOW64A(
-        [in] handle_t BindingHandle,
+        [in] SC_RPC_HANDLE hSCManager,
         [in, string] LPSTR lpServiceName,
         [in, string, unique] LPSTR lpDisplayName,
         [in] DWORD dwDesiredAccess,
@@ -831,7 +831,7 @@ interface svcctl
     DWORD
     __stdcall
     RCreateServiceWOW64W(
-        [in] handle_t BindingHandle,
+        [in] SC_RPC_HANDLE hSCManager,
         [in, string] LPWSTR lpServiceName,
         [in, string, unique] LPWSTR lpDisplayName,
         [in] DWORD dwDesiredAccess,

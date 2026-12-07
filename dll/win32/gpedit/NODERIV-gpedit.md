@@ -32,18 +32,12 @@ structure are original.
 
 ## Registry.pol (PReg) engine
 
-`dll/win32/gpedit/pol.{hpp,cpp}` implement the parser and writer only from
-[MS-GPREG] §2.2.1 (Registry Policy File Format), read on Microsoft Learn:
-signature `0x67655250` ('PReg', little-endian), version `1`, UTF-16LE strings,
-instructions `[KeyPath\0;Value\0;Type(u32);Size(u32);Data]` with literal
-`[` `;` `]`, type codes `0x01`–`0x0B`, `Size ≤ 0xFFFF`, order significant. No
-other source was used.
-
-**Source revision / access.** The [MS-GPREG] and [MS-XCA] topic pages carry no
-in-body revision number; they were accessed **2026-12-07** on learn.microsoft.com.
-Recorded so the claim survives a later spec revision.
-
-Pending: Dwight's clean-room sign-off on this note (owner's condition 3).
+The PReg parser/writer and apply engine moved to the shared static library
+`sdk/lib/preglib` (2026-12-07, lane `ci/post1062-gpo2d`) so that `gpedit.dll`
+and `userenv.dll` link one engine; parsing/apply behaviour is unchanged. gpedit's
+exported `ApplyLocalPolicy` is now a thin wrapper (`apply_export.cpp`) over the
+library's `PregApplyPolicy`. The engine's [MS-GPREG] clean-room provenance now
+lives in `sdk/lib/preglib/NODERIV-preglib.md`.
 
 ## gpsvc apply scope (local GPO)
 

@@ -83,6 +83,17 @@ endforeach()
 add_cd_file(TARGET mmc_renaissance_invoker DESTINATION reactos/system32 NAME_ON_CD msinfo32.exe FOR all)
 add_cd_file(TARGET mmc_renaissance_admin DESTINATION reactos/system32 NAME_ON_CD msconfig.exe FOR all)
 
+# msconfig.exe is an audited autoElevate component (uac/til-audit/msconfig-console.md): its in-box trusted
+# image list row carries the hash of this linked binary; LiberNTUpdateSvc writes the entry at start.
+set(_til_inbox ${CMAKE_CURRENT_BINARY_DIR}/til-inbox.inf)
+add_custom_command(OUTPUT ${_til_inbox}
+    COMMAND ${CMAKE_COMMAND} -DOUT=${_til_inbox}
+        "-DROWS=msconfig|%SystemRoot%\\System32\\msconfig.exe|$<TARGET_FILE:mmc_renaissance_admin>|1|0|uac/til-audit/msconfig-console.md"
+        -P ${REACTOS_SOURCE_DIR}/sdk/cmake/til_inbox.cmake
+    DEPENDS mmc_renaissance_admin ${REACTOS_SOURCE_DIR}/sdk/cmake/til_inbox.cmake VERBATIM)
+add_custom_target(til_inbox ALL DEPENDS ${_til_inbox})
+add_cd_file(TARGET til_inbox FILE ${_til_inbox} DESTINATION reactos/inf FOR all)
+
 # Consoles that Windows ships as .msc and the Orosi tree has no descriptor for (mscutils has the rest).
 foreach(_mr_msc fsmgmt gpedit perfmon secpol taskschd)
     add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/msc/${_mr_msc}.msc DESTINATION reactos/system32 FOR all)

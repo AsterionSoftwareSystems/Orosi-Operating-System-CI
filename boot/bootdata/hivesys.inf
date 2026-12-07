@@ -2509,6 +2509,14 @@ HKLM,"SYSTEM\CurrentControlSet\Services\Schedule\Parameters","ServiceDll",0x0002
 HKLM,"SYSTEM\CurrentControlSet\Services\Schedule\Parameters","ServiceMain",0x00000000,"ServiceMain"
 
 ; Application Information service
+HKLM,"SYSTEM\CurrentControlSet\Services\LiberNTUpdateSvc","Description",0x00000000,"Applies servicing operations and the in-box trusted image list."
+HKLM,"SYSTEM\CurrentControlSet\Services\LiberNTUpdateSvc","DisplayName",0x00000000,"LiberNT Update Service"
+HKLM,"SYSTEM\CurrentControlSet\Services\LiberNTUpdateSvc","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\LiberNTUpdateSvc","ImagePath",0x00020000,"%SystemRoot%\system32\LiberNTUpdateSvc.exe"
+HKLM,"SYSTEM\CurrentControlSet\Services\LiberNTUpdateSvc","ObjectName",0x00000000,"LocalSystem"
+HKLM,"SYSTEM\CurrentControlSet\Services\LiberNTUpdateSvc","Start",0x00010001,0x00000002
+HKLM,"SYSTEM\CurrentControlSet\Services\LiberNTUpdateSvc","Type",0x00010001,0x00000010
+
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","DependOnService",0x00010000,"RPCSS"
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","Description",0x00000000,%APPINFO_SERVICE_DESCRIPTION%
 HKLM,"SYSTEM\CurrentControlSet\Services\Appinfo","DisplayName",0x00000000,%APPINFO_SERVICE%

@@ -740,8 +740,31 @@ static HRESULT WINAPI regtasks_get_Item(IRegisteredTaskCollection *iface, VARIAN
 
 static HRESULT WINAPI regtasks_get__NewEnum(IRegisteredTaskCollection *iface, IUnknown **penum)
 {
-    FIXME("%p,%p: stub\n", iface, penum);
-    return E_NOTIMPL;
+    IUnknown **items = NULL;
+    LONG count = 0, i, got = 0;
+    HRESULT hr;
+
+    TRACE("%p,%p\n", iface, penum);
+
+    if (!penum) return E_POINTER;
+    *penum = NULL;
+    hr = IRegisteredTaskCollection_get_Count(iface, &count);
+    if (FAILED(hr)) return hr;
+    if (!(items = calloc(count ? count : 1, sizeof(*items)))) return E_OUTOFMEMORY;
+    for (i = 1; i <= count && SUCCEEDED(hr); i++)
+    {
+        VARIANT index;
+        IRegisteredTask *task = NULL;
+
+        V_VT(&index) = VT_I4;
+        V_I4(&index) = i;
+        hr = IRegisteredTaskCollection_get_Item(iface, index, &task);
+        if (SUCCEEDED(hr)) items[got++] = (IUnknown *)task;
+    }
+    if (SUCCEEDED(hr)) hr = taskschd_enum_create(items, got, penum);
+    for (i = 0; i < got; i++) IUnknown_Release(items[i]);
+    free(items);
+    return hr;
 }
 
 static const IRegisteredTaskCollectionVtbl RegisteredTaskCollection_vtbl =

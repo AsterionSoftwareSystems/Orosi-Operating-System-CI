@@ -1568,8 +1568,10 @@ static HRESULT WINAPI TriggerCollection_get_Item(ITriggerCollection *iface, LONG
 static HRESULT WINAPI TriggerCollection_get__NewEnum(ITriggerCollection *iface, IUnknown **penum)
 {
     trigger_collection *This = impl_from_ITriggerCollection(iface);
-    FIXME("(%p)->(%p)\n", This, penum);
-    return E_NOTIMPL;
+
+    TRACE("(%p)->(%p)\n", This, penum);
+
+    return taskschd_enum_create((IUnknown **)This->items, This->count, penum);
 }
 
 static HRESULT WINAPI TriggerCollection_Create(ITriggerCollection *iface, TASK_TRIGGER_TYPE2 type, ITrigger **trigger)
@@ -3865,8 +3867,11 @@ static HRESULT WINAPI Actions_get_Item(IActionCollection *iface, LONG index, IAc
 
 static HRESULT WINAPI Actions_get__NewEnum(IActionCollection *iface, IUnknown **penum)
 {
-    FIXME("%p,%p: stub\n", iface, penum);
-    return E_NOTIMPL;
+    Actions *actions = impl_from_IActionCollection(iface);
+
+    TRACE("%p,%p\n", iface, penum);
+
+    return taskschd_enum_create((IUnknown **)actions->items, actions->count, penum);
 }
 
 static HRESULT WINAPI Actions_get_XmlText(IActionCollection *iface, BSTR *xml)

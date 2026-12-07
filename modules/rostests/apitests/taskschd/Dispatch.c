@@ -90,6 +90,38 @@ START_TEST(Dispatch)
                 { check_dispatch((IUnknown *)dt, L"DaysInterval", L"IDailyTrigger"); IDailyTrigger_Release(dt); }
                 ITrigger_Release(tr);
             }
+            {
+                IUnknown *eu = NULL;
+                IEnumVARIANT *ev = NULL;
+                VARIANT item[3];
+                ULONG got = 0;
+                LONG n = 0;
+
+                ITriggerCollection_Create(tc, TASK_TRIGGER_LOGON, &tr);
+                if (tr) ITrigger_Release(tr);
+                ITriggerCollection_get_Count(tc, &n);
+                ok(n == 2, "trigger count %ld\n", n);
+                hr = ITriggerCollection_get__NewEnum(tc, &eu);
+                ok(hr == S_OK && eu, "triggers _NewEnum 0x%08lx\n", hr);
+                if (eu && SUCCEEDED(IUnknown_QueryInterface(eu, &IID_IEnumVARIANT, (void **)&ev)))
+                {
+                    VariantInit(&item[0]); VariantInit(&item[1]); VariantInit(&item[2]);
+                    hr = IEnumVARIANT_Next(ev, 3, item, &got);
+                    ok(hr == S_FALSE && got == 2, "Next(3) over 2 triggers: 0x%08lx got %lu\n", hr, got);
+                    ok(V_VT(&item[0]) == VT_DISPATCH && V_VT(&item[1]) == VT_DISPATCH, "items are dispatch\n");
+                    VariantClear(&item[0]); VariantClear(&item[1]);
+                    IEnumVARIANT_Reset(ev);
+                    hr = IEnumVARIANT_Skip(ev, 1);
+                    ok(hr == S_OK, "Skip 0x%08lx\n", hr);
+                    hr = IEnumVARIANT_Next(ev, 1, item, &got);
+                    ok(hr == S_OK && got == 1, "Next after Skip 0x%08lx %lu\n", hr, got);
+                    VariantClear(&item[0]);
+                    hr = IEnumVARIANT_Next(ev, 1, item, &got);
+                    ok(hr == S_FALSE && got == 0, "Next at end 0x%08lx %lu\n", hr, got);
+                    IEnumVARIANT_Release(ev);
+                }
+                if (eu) IUnknown_Release(eu);
+            }
             ITriggerCollection_Release(tc);
         }
         IActionCollection *ac = NULL;

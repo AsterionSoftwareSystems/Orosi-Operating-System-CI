@@ -38,6 +38,8 @@ HRESULT taskschd_disp_names(REFIID iid, REFIID riid, LPOLESTR *names, UINT count
 HRESULT taskschd_disp_invoke(IDispatch *obj, REFIID iid, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                              DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr);
 
+HRESULT taskschd_enum_create(IUnknown **items, LONG count, IUnknown **out);
+
 WCHAR *get_full_path(const WCHAR *parent, const WCHAR *path);
 
 #endif /* __WINE_TASKSCHD_PRIVATE_H__ */

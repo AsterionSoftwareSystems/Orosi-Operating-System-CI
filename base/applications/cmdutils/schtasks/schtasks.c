@@ -741,7 +741,7 @@ static int run_or_end_command(int argc, WCHAR *argv[], BOOL run)
     if (FAILED(hres)) {
         msg[0] = 0;
         FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
-                       HRESULT_CODE(hres), 0, msg, ARRAY_SIZE(msg), NULL);
+                       HRESULT_CODE(hres), 0, msg, ARRAYSIZE(msg), NULL);
         fwprintf(stderr, L"ERROR: %s\n", msg[0] ? msg : L"The task could not be completed.");
         return 1;
     }

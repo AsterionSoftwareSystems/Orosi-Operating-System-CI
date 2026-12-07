@@ -5452,6 +5452,15 @@ CertFindCTLInStore(
   _In_opt_ const void *pvFindPara,
   _In_opt_ PCCTL_CONTEXT pPrevCtlContext);
 
+PCTL_ENTRY
+WINAPI
+CertFindSubjectInCTL(
+  _In_ DWORD dwEncodingType,
+  _In_ DWORD dwSubjectType,
+  _In_ void *pvSubject,
+  _In_ PCCTL_CONTEXT pCtlContext,
+  _In_ DWORD dwFlags);
+
 PCCERT_CONTEXT
 WINAPI
 CertGetIssuerCertificateFromStore(
@@ -6775,6 +6784,9 @@ WINCRYPT32API PCCRL_CONTEXT WINAPI CertFindCRLInStore(HCERTSTORE hCertStore,
 WINCRYPT32API PCCTL_CONTEXT WINAPI CertFindCTLInStore(HCERTSTORE hCertStore,
  DWORD dwCertEncodingType, DWORD dwFindFlags, DWORD dwFindType,
  const void *pvFindPara, PCCTL_CONTEXT pPrevCtlContext);
+
+WINCRYPT32API PCTL_ENTRY WINAPI CertFindSubjectInCTL(DWORD dwEncodingType,
+ DWORD dwSubjectType, void *pvSubject, PCCTL_CONTEXT pCtlContext, DWORD dwFlags);
 
 WINCRYPT32API PCCERT_CONTEXT WINAPI CertGetIssuerCertificateFromStore(HCERTSTORE hCertStore,
  PCCERT_CONTEXT pSubjectContext, PCCERT_CONTEXT pPrevIssuerContext,

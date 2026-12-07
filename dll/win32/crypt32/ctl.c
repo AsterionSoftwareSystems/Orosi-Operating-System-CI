@@ -342,6 +342,64 @@ PCCTL_CONTEXT WINAPI CertFindCTLInStore(HCERTSTORE hCertStore,
     return ret;
 }
 
+static PCTL_ENTRY find_ctl_entry(PCTL_INFO info, const CRYPT_DATA_BLOB *id)
+{
+    DWORD i;
+
+    for (i = 0; i < info->cCTLEntry; i++)
+        if (info->rgCTLEntry[i].SubjectIdentifier.cbData == id->cbData &&
+         !memcmp(info->rgCTLEntry[i].SubjectIdentifier.pbData, id->pbData, id->cbData))
+            return &info->rgCTLEntry[i];
+    return NULL;
+}
+
+PCTL_ENTRY WINAPI CertFindSubjectInCTL(DWORD dwEncodingType, DWORD dwSubjectType,
+ void *pvSubject, PCCTL_CONTEXT pCtlContext, DWORD dwFlags)
+{
+    PCTL_INFO info;
+    PCTL_ENTRY entry = NULL;
+
+    TRACE("(%08lx, %ld, %p, %p, %08lx)\n", dwEncodingType, dwSubjectType, pvSubject,
+     pCtlContext, dwFlags);
+
+    if (!pvSubject || !pCtlContext || !(info = pCtlContext->pCtlInfo))
+    {
+        SetLastError(E_INVALIDARG);
+        return NULL;
+    }
+    if (dwSubjectType == CTL_ANY_SUBJECT_TYPE)
+    {
+        const CTL_ANY_SUBJECT_INFO *any = pvSubject;
+        LPCSTR want = any->SubjectAlgorithm.pszObjId, have = info->SubjectAlgorithm.pszObjId;
+
+        /* the identifier only means something under the CTL's own subject algorithm */
+        if (want && have && !strcmp(want, have))
+            entry = find_ctl_entry(info, &any->SubjectIdentifier);
+    }
+    else if (dwSubjectType == CTL_CERT_SUBJECT_TYPE)
+    {
+        LPCSTR alg = info->SubjectAlgorithm.pszObjId;
+        DWORD prop = 0;
+        BYTE hash[20];
+        CRYPT_DATA_BLOB id = { sizeof(hash), hash };
+
+        if (!alg || !*alg || !strcmp(alg, szOID_OIWSEC_sha1))
+            prop = CERT_SHA1_HASH_PROP_ID;
+        else if (!strcmp(alg, szOID_RSA_MD5))
+            prop = CERT_MD5_HASH_PROP_ID;
+        if (prop && CertGetCertificateContextProperty(pvSubject, prop, hash, &id.cbData))
+            entry = find_ctl_entry(info, &id);
+    }
+    else
+    {
+        SetLastError(E_INVALIDARG);
+        return NULL;
+    }
+    if (!entry)
+        SetLastError(CRYPT_E_NOT_FOUND);
+    return entry;
+}
+
 BOOL WINAPI CertDeleteCTLFromStore(PCCTL_CONTEXT pCtlContext)
 {
     WINECRYPT_CERTSTORE *hcs;

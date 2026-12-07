@@ -25,10 +25,13 @@ extern "C" {
 #endif
 
 #define CRYPTDLG_FLAGS_MASK         0xff000000
+#define CRYTPDLG_FLAGS_MASK         CRYPTDLG_FLAGS_MASK
 #define CRYPTDLG_REVOCATION_DEFAULT 0x00000000
 #define CRYPTDLG_REVOCATION_ONLINE  0x80000000
 #define CRYPTDLG_REVOCATION_CACHE   0x40000000
 #define CRYPTDLG_REVOCATION_NONE    0x20000000
+#define CRYPTDLG_CACHE_ONLY_URL_RETRIEVAL 0x10000000
+#define CRYPTDLG_DISABLE_AIA        0x08000000
 
 #define CRYPTDLG_POLICY_MASK          0x0000ffff
 #define POLICY_IGNORE_NON_CRITICAL_BC 0x00000001
@@ -285,7 +288,7 @@ typedef struct _CERT_VERIFY_CERTIFICATE_TRUST
     HCERTSTORE      *rghstoreTrust;
     DWORD            lCustData;
     PFNTRUSTHELPER   pfnTrustHelper;
-    DWORD           *pcchain;
+    DWORD           *pcChain;
     PCCERT_CONTEXT **prgChain;
     DWORD          **prgdwErrors;
     DATA_BLOB      **prgpbTrustInfo;
@@ -304,7 +307,7 @@ typedef struct _CTL_MODIFY_REQUEST
 
 HRESULT WINAPI CertModifyCertificatesToTrust(int cCertStore,
  PCTL_MODIFY_REQUEST rgCerts, LPCSTR szPurpose, HWND hwnd,
- HCERTSTORE hcertstoreTrust);
+ HCERTSTORE hcertstoreTrust, PCCERT_CONTEXT pccertSigner);
 
 #ifdef __cplusplus
 }

@@ -255,6 +255,16 @@ void destroy_array( struct array *array, CIMTYPE type )
     {
         for (i = 0; i < array->count; i++) free( *(WCHAR **)((char *)array->ptr + i * array->elem_size) );
     }
+#ifdef __REACTOS__
+    else if (type == CIM_OBJECT)
+    {
+        for (i = 0; i < array->count; i++)
+        {
+            IUnknown *unk = *(IUnknown **)((char *)array->ptr + i * array->elem_size);
+            if (unk) IUnknown_Release( unk );
+        }
+    }
+#endif
     free( array->ptr );
     free( array );
 }
@@ -270,6 +280,13 @@ static void destroy_record( struct record *record )
         if (record->fields[i].type == CIM_STRING ||
             record->fields[i].type == CIM_DATETIME ||
             record->fields[i].type == CIM_REFERENCE) free( record->fields[i].u.sval );
+#ifdef __REACTOS__
+        else if (record->fields[i].type == CIM_OBJECT)
+        {
+            IUnknown *unk = (IUnknown *)(INT_PTR)record->fields[i].u.ival;
+            if (unk) IUnknown_Release( unk );
+        }
+#endif
         else if (record->fields[i].type & CIM_FLAG_ARRAY)
             destroy_array( record->fields[i].u.aval, record->fields[i].type & CIM_TYPE_MASK );
     }
@@ -383,15 +400,36 @@ static HRESULT record_get_value( const struct record *record, UINT index, VARIAN
         V_I4( var ) = record->fields[index].u.ival;
         break;
     case CIM_UINT32:
-        V_UI4( var ) = record->fields[index].u.ival;
+        V_I4( var ) = record->fields[index].u.ival;
         break;
+#ifdef __REACTOS__
+    case CIM_BOOLEAN:
+        V_BOOL( var ) = record->fields[index].u.ival ? VARIANT_TRUE : VARIANT_FALSE;
+        break;
+    case CIM_SINT64:
+    case CIM_UINT64:
+    {
+        /* 64-bit integers travel as decimal strings, as on Windows */
+        WCHAR buf[21];
+        swprintf( buf, ARRAY_SIZE(buf), record->fields[index].type == CIM_SINT64 ? L"%I64d" : L"%I64u",
+                  record->fields[index].u.ival );
+        if (!(V_BSTR( var ) = SysAllocString( buf ))) return E_OUTOFMEMORY;
+        vartype = VT_BSTR;
+        break;
+    }
+    case CIM_OBJECT:
+        V_UNKNOWN( var ) = (IUnknown *)(INT_PTR)record->fields[index].u.ival;
+        if (V_UNKNOWN( var )) IUnknown_AddRef( V_UNKNOWN( var ) );
+        break;
+#endif
     default:
         FIXME("unhandled type %u\n", record->fields[index].type);
         return WBEM_E_INVALID_PARAMETER;
     }
 #ifdef __REACTOS__
     if (!record->fields[index].assigned &&
-        (record->fields[index].type == CIM_SINT32 || record->fields[index].type == CIM_UINT32))
+        (record->fields[index].type == CIM_SINT32 || record->fields[index].type == CIM_UINT32 ||
+         record->fields[index].type == CIM_BOOLEAN || record->fields[index].type == CIM_OBJECT))
         vartype = VT_NULL;
 #endif
     V_VT( var ) = vartype;
@@ -422,6 +460,40 @@ static HRESULT WINAPI class_object_Get(
     return get_propval( ec->query->view, co->index, wszName, pVal, pType, plFlavor );
 }
 
+#ifdef __REACTOS__
+/* Method parameters arrive from scripts as VT_I4/VT_BSTR whatever the declared
+ * integer type; convert between integer types (and decimal strings for 64-bit). */
+static BOOL coerce_record_value( UINT target, LONGLONG *val, CIMTYPE *type )
+{
+    static const CIMTYPE ints[] = { CIM_BOOLEAN, CIM_SINT8, CIM_UINT8, CIM_SINT16, CIM_UINT16,
+                                    CIM_SINT32, CIM_UINT32, CIM_SINT64, CIM_UINT64 };
+    BOOL target_int = FALSE, source_int = FALSE;
+    UINT i;
+
+    for (i = 0; i < ARRAY_SIZE(ints); i++)
+    {
+        if (ints[i] == target) target_int = TRUE;
+        if (ints[i] == *type) source_int = TRUE;
+    }
+    if (!target_int) return FALSE;
+    if (*type == CIM_STRING && (target == CIM_SINT64 || target == CIM_UINT64))
+    {
+        WCHAR *str = (WCHAR *)(INT_PTR)*val, *end;
+        ULONGLONG v = _wcstoui64( str, &end, 0 );
+        BOOL ok = (end != str && !*end);
+        free( str );
+        if (!ok) return FALSE;
+        *val = (LONGLONG)v;
+        *type = target;
+        return TRUE;
+    }
+    if (!source_int) return FALSE;
+    if (target == CIM_BOOLEAN) *val = (*val != 0);
+    *type = target;
+    return TRUE;
+}
+#endif
+
 static HRESULT record_set_value( struct record *record, UINT index, VARIANT *var )
 {
     LONGLONG val;
@@ -429,7 +501,15 @@ static HRESULT record_set_value( struct record *record, UINT index, VARIANT *var
     HRESULT hr;
 
     if ((hr = to_longlong( var, &val, &type )) != S_OK) return hr;
+#ifdef __REACTOS__
+    if (type != record->fields[index].type && !coerce_record_value( record->fields[index].type, &val, &type ))
+    {
+        if (type == CIM_OBJECT && val) IUnknown_Release( (IUnknown *)(INT_PTR)val );
+        return WBEM_E_TYPE_MISMATCH;
+    }
+#else
     if (type != record->fields[index].type) return WBEM_E_TYPE_MISMATCH;
+#endif
 #ifdef __REACTOS__
     record->fields[index].assigned = TRUE;
 #endif
@@ -452,6 +532,22 @@ static HRESULT record_set_value( struct record *record, UINT index, VARIANT *var
     case CIM_UINT32:
         record->fields[index].u.ival = val;
         return S_OK;
+#ifdef __REACTOS__
+    case CIM_BOOLEAN:
+    case CIM_SINT8:
+    case CIM_UINT8:
+    case CIM_SINT64:
+    case CIM_UINT64:
+        record->fields[index].u.ival = val;
+        return S_OK;
+    case CIM_OBJECT:
+    {
+        IUnknown *old = (IUnknown *)(INT_PTR)record->fields[index].u.ival;
+        record->fields[index].u.ival = val;
+        if (old) IUnknown_Release( old );
+        return S_OK;
+    }
+#endif
     default:
         FIXME( "unhandled type %lu\n", type );
         break;

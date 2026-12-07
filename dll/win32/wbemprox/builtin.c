@@ -9012,6 +9012,18 @@ static enum fill_status fill_wmimonitorid( struct table *table, const struct exp
 
 static struct table wmi_builtin_classes[] =
 {
+#ifdef __REACTOS__
+    { L"__PARAMETERS", C(col_param), BCD_PARAM_COUNT, 0, (BYTE *)&data_bcdparam },
+    { L"BcdBooleanElement", C(col_bcdbooleanelement), 0, 0, NULL, fill_bcdbooleanelement },
+    { L"BcdDeviceElement", C(col_bcddeviceelement), 0, 0, NULL, fill_bcddeviceelement },
+    { L"BcdElement", C(col_bcdelement), 0, 0, NULL, fill_bcdelement },
+    { L"BcdIntegerElement", C(col_bcdintegerelement), 0, 0, NULL, fill_bcdintegerelement },
+    { L"BcdObject", C(col_bcdobject), 0, 0, NULL, fill_bcdobject },
+    { L"BcdObjectElement", C(col_bcdobjectelement), 0, 0, NULL, fill_bcdobjectelement },
+    { L"BcdObjectListElement", C(col_bcdobjectlistelement), 0, 0, NULL, fill_bcdobjectlistelement },
+    { L"BcdStore", C(col_bcdstore), 0, 0, NULL, fill_bcdstore },
+    { L"BcdStringElement", C(col_bcdstringelement), 0, 0, NULL, fill_bcdstringelement },
+#endif
     { L"MSSMBios_RawSMBiosTables", C(col_rawsmbiostables), 0, 0, NULL, fill_rawbiosdata },
 #ifdef __REACTOS__
     { L"WmiMonitorAnalogVideoInputParams", C(col_wmimonitoranalogvideoinputparams), 0, 0, NULL, fill_wmimonitoranalogvideoinputparams },

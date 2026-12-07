@@ -70,6 +70,83 @@ static const WCHAR *name_of( const WCHAR *names, DWORD index )
     return NULL;
 }
 
+static BOOL inside( DWORD offset, DWORD len, DWORD limit )
+{
+    return offset <= limit && len <= limit - offset;
+}
+
+/* Is one object, at offset start and at most limit bytes long, well formed? */
+static BOOL valid_object( const BYTE *base, DWORD start, DWORD limit )
+{
+    const PERF_OBJECT_TYPE *obj = (const PERF_OBJECT_TYPE *)(base + start);
+    DWORD total, pos, i;
+    LONG k;
+
+    if (!inside( 0, sizeof(*obj), limit )) return FALSE;
+    total = obj->TotalByteLength;
+    if (total < sizeof(*obj) || total > limit || obj->HeaderLength < sizeof(*obj) ||
+        obj->DefinitionLength < obj->HeaderLength || obj->DefinitionLength > total)
+        return FALSE;
+
+    for (i = 0, pos = obj->HeaderLength; i < obj->NumCounters; i++)
+    {
+        const PERF_COUNTER_DEFINITION *def = (const PERF_COUNTER_DEFINITION *)(base + start + pos);
+        if (!inside( pos, sizeof(*def), obj->DefinitionLength ) || def->ByteLength < sizeof(*def) ||
+            !inside( pos, def->ByteLength, obj->DefinitionLength ))
+            return FALSE;
+        pos += def->ByteLength;
+    }
+
+    pos = obj->DefinitionLength;
+    if (obj->NumInstances == PERF_NO_INSTANCES || obj->NumInstances <= 0)
+    {
+        const PERF_COUNTER_BLOCK *block = (const PERF_COUNTER_BLOCK *)(base + start + pos);
+        if (obj->NumInstances == PERF_NO_INSTANCES)
+            return inside( pos, sizeof(*block), total ) && inside( pos, block->ByteLength, total );
+        return TRUE;
+    }
+    for (k = 0; k < obj->NumInstances; k++)
+    {
+        const PERF_INSTANCE_DEFINITION *inst = (const PERF_INSTANCE_DEFINITION *)(base + start + pos);
+        const PERF_COUNTER_BLOCK *block;
+        const WCHAR *name;
+
+        if (!inside( pos, sizeof(*inst), total ) || inst->ByteLength < sizeof(*inst) ||
+            !inside( pos, inst->ByteLength, total ) || inst->NameLength < sizeof(WCHAR) ||
+            !inside( inst->NameOffset, inst->NameLength, inst->ByteLength ))
+            return FALSE;
+        /* the name must be terminated inside its own length */
+        name = (const WCHAR *)((const BYTE *)inst + inst->NameOffset);
+        if (name[inst->NameLength / sizeof(WCHAR) - 1]) return FALSE;
+        pos += inst->ByteLength;
+        block = (const PERF_COUNTER_BLOCK *)(base + start + pos);
+        if (!inside( pos, sizeof(*block), total ) || block->ByteLength < sizeof(*block) ||
+            !inside( pos, block->ByteLength, total ))
+            return FALSE;
+        pos += block->ByteLength;
+    }
+    return TRUE;
+}
+
+/* Keeps only the leading objects whose lengths and offsets stay inside the returned data */
+static void clamp_data( PERF_DATA_BLOCK *data, DWORD size )
+{
+    DWORD i, pos = data->HeaderLength;
+
+    if (pos < sizeof(*data) || pos > size)
+    {
+        data->NumObjectTypes = 0;
+        return;
+    }
+    for (i = 0; i < data->NumObjectTypes; i++)
+    {
+        if (!valid_object( (const BYTE *)data, pos, size - pos )) break;
+        pos += ((const PERF_OBJECT_TYPE *)((const BYTE *)data + pos))->TotalByteLength;
+    }
+    if (i < data->NumObjectTypes) WARN( "malformed perflib data, keeping %lu of %lu objects\n", i, data->NumObjectTypes );
+    data->NumObjectTypes = i;
+}
+
 /* PERF_DATA_BLOCK for one object index, or for "Global" when index is 0 */
 static PERF_DATA_BLOCK *query_data( DWORD index )
 {
@@ -89,6 +166,7 @@ static PERF_DATA_BLOCK *query_data( DWORD index )
         if (err == ERROR_MORE_DATA && size < PERFREG_MAX_DATA) { size *= 2; continue; }
         if (err || got < sizeof(PERF_DATA_BLOCK) || memcmp( ((PERF_DATA_BLOCK *)data)->Signature, L"PERF", 8 ))
             break;
+        clamp_data( (PERF_DATA_BLOCK *)data, got );
         return (PERF_DATA_BLOCK *)data;
     }
     free( data );
@@ -152,10 +230,11 @@ static const WCHAR *instance_name( PERF_INSTANCE_DEFINITION *inst )
 static LONGLONG read_counter( PERF_COUNTER_BLOCK *block, PERF_COUNTER_DEFINITION *def )
 {
     BYTE *p = (BYTE *)block + def->CounterOffset;
+    DWORD size = def->CounterSize == sizeof(LONGLONG) ? sizeof(LONGLONG) : sizeof(DWORD);
 
-    if (def->CounterOffset + def->CounterSize > block->ByteLength) return 0;
-    if (def->CounterSize == sizeof(LONGLONG)) return *(LONGLONG *)p;
-    return *(DWORD *)p;
+    if (!inside( def->CounterOffset, size, block->ByteLength )) return 0;
+    if (size == sizeof(LONGLONG)) return *(LONGLONG UNALIGNED *)p;
+    return *(DWORD UNALIGNED *)p;
 }
 
 /* "\\machine\Object(Instance)\Counter" or "\Object\Counter", local machine only */

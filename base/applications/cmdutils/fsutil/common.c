@@ -41,6 +41,9 @@ int FindHandler(int argc,
     if (i == HandlerListCount)
     {
         UsageHelper(Command);
+        /* Listing the commands on request is not an error */
+        if (Command == NULL)
+            ret = 0;
     }
 
     return ret;
@@ -109,33 +112,37 @@ void PrintDefaultUsage(const TCHAR * Command,
     /* If we were given a command, print it's not supported */
     if (SubCommand != NULL)
     {
-        _ftprintf(stderr, _T("Unhandled%scommand: %s\n"), Command, SubCommand);
+        _ftprintf(stderr, _T("%s is an invalid parameter.\n"), SubCommand);
     }
 
     /* And dump any available command */
-    _ftprintf(stderr, _T("---- Handled%scommands ----\n\n"), Command);
+    _ftprintf(stderr, _T("----%sCommands Supported ----\n\n"), Command);
     for (i = 0; i < HandlerListCount; ++i)
     {
-        _ftprintf(stderr, _T("%s\t%s\n"), HandlersList[i].Command, HandlersList[i].Desc);
+        _ftprintf(stderr, _T("%-24s %s\n"), HandlersList[i].Command, HandlersList[i].Desc);
     }
 }
 
 int PrintErrorMessage(DWORD Error)
 {
     TCHAR * String;
+    size_t Length;
 
     /* Try to get textual error */
     if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM,
                        NULL, Error, 0, (TCHAR *)&String, 0, NULL) != 0)
     {
-        /* And print it */
-        _ftprintf(stderr, _T("Error: %s\n"), String);
+        /* And print it on one line, as "Error 5: Access is denied." */
+        Length = _tcslen(String);
+        while (Length && (String[Length - 1] == _T('\r') || String[Length - 1] == _T('\n')))
+            String[--Length] = 0;
+        _ftprintf(stderr, _T("Error %lu: %s\n"), Error, String);
         LocalFree(String);
     }
     else
     {
         /* Otherwise, just print the error number */
-        _ftprintf(stderr, _T("Error: %d\n"), Error);
+        _ftprintf(stderr, _T("Error %lu\n"), Error);
     }
 
     return Error;

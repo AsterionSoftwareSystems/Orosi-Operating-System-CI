@@ -3,6 +3,7 @@ list(APPEND SOURCE
     cmd.c
     confirm.c
     fc.c
+    fsutil.c
     script.c
     tasklist.c
     testlist.c)

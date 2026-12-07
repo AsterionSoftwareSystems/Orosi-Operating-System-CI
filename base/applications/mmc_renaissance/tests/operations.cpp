@@ -121,6 +121,50 @@ void boot(){
         check(d.integer(d.bootmgr,BCDE_BOOTMGR_TIMEOUT,0)==orig.timeout&&d.integer(id,BCDE_OSLOADER_SAFEBOOT,~0ull)==orig.entries[k].safe&&d.boolean(id,BCDE_OSLOADER_BOOTLOG)==orig.entries[k].bootlog,L"boot store restored");});
 }
 // msconfig-service <name>: Services tab disable records the startup type; enable restores it.
+// reboot-apply / reboot-verify: msconfig General Selective startup (services off) and the Boot timeout,
+// applied before a reboot and read back after it (two boots of one disk, CI_KEEP_COPY / CI_USE_COPY).
+const wchar_t StateFile[]=L"C:\\ProgramData\\mrops-reboot.txt";
+const wchar_t Record[]=L"SOFTWARE\\Microsoft\\Shared Tools\\MSConfig\\services";
+std::vector<std::pair<Text,DWORD>> recorded(){
+    std::vector<std::pair<Text,DWORD>> out;HKEY k=nullptr;if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,Record,0,KEY_READ,&k)!=ERROR_SUCCESS)return out;
+    for(DWORD i=0;i<4096;++i){wchar_t name[256]{};DWORD n=256,type=0,v=0,sz=sizeof(v);if(RegEnumValueW(k,i,name,&n,nullptr,&type,reinterpret_cast<BYTE*>(&v),&sz)!=ERROR_SUCCESS)break;if(type==REG_DWORD)out.push_back({name,v});}
+    RegCloseKey(k);return out;}
+DWORD msconfigState(const wchar_t* name){DWORD v=~0u,s=sizeof(v);RegGetValueW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Shared Tools\\MSConfig",name,RRF_RT_REG_DWORD,nullptr,&v,&s);return v;}
+int startupApproved(HKEY root,const Text& value){BYTE b[12]{};DWORD n=sizeof(b);
+    if(RegGetValueW(root,L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",value.c_str(),RRF_RT_REG_BINARY,nullptr,b,&n)!=ERROR_SUCCESS)return -1;return b[0];}
+std::vector<Text> runValues(HKEY root){std::vector<Text> out;HKEY k=nullptr;if(RegOpenKeyExW(root,L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",0,KEY_READ,&k)!=ERROR_SUCCESS)return out;
+    for(DWORD i=0;i<1024;++i){wchar_t n[256]{};DWORD c=256;if(RegEnumValueW(k,i,n,&c,nullptr,nullptr,nullptr,nullptr)!=ERROR_SUCCESS)break;out.push_back(n);}RegCloseKey(k);return out;}
+void rebootApply(){
+    step(L"selective startup",[&]{check(recorded().empty(),L"no msconfig service record before the test");
+        applyStartupSelection(2,false,true);auto r=recorded();size_t disabled=0;for(auto& [n,v]:r)if(raw(n).start==SERVICE_DISABLED)++disabled;
+        check(!r.empty()&&disabled==r.size()&&msconfigState(L"StartupMode")==2&&msconfigState(L"LoadServices")==0,
+              L"Selective startup, Load system services off: "+std::to_wstring(r.size())+L" automatic services DISABLED and recorded, StartupMode 2");});
+    step(L"startup items",[&]{size_t total=0,off=0,on=0;std::vector<std::pair<HKEY,Text>> items;for(HKEY root:{HKEY_LOCAL_MACHINE,HKEY_CURRENT_USER})for(auto& v:runValues(root))items.push_back({root,v});
+        applyStartupSelection(2,false,false);for(auto& [r,v]:items)off+=startupApproved(r,v)==3;applyStartupSelection(2,false,true);for(auto& [r,v]:items)on+=startupApproved(r,v)==2;total=items.size();
+        check(total&&off==total&&on==total,L"Load startup items off/on -> StartupApproved\\Run 03/02 for "+std::to_wstring(total)+L" HKLM+HKCU Run items (explorer startup.cpp honours it)");});
+    step(L"boot timeout",[&]{auto c=readBootConfig();ULONGLONG orig=c.timeout;c.timeout=orig==7?9:7;writeBootConfig(c);
+        FILE* f=_wfopen(StateFile,L"w");if(f){fwprintf(f,L"%llu %llu\n",orig,c.timeout);fclose(f);}check(f!=nullptr,L"boot timeout "+std::to_wstring(c.timeout)+L" written (was "+std::to_wstring(orig)+L"), state saved for the next boot");});
+}
+void rebootVerify(){
+    auto r=recorded();
+    step(L"services after reboot",[&]{size_t stopped=0,disabled=0;Text running;for(auto& [n,v]:r){auto x=raw(n);disabled+=x.start==SERVICE_DISABLED;if(x.state==SERVICE_STOPPED)++stopped;else if(running.empty())running=n;}
+        check(!r.empty()&&disabled==r.size()&&stopped==r.size()&&msconfigState(L"StartupMode")==2,
+              L"after reboot: "+std::to_wstring(r.size())+L" recorded services still DISABLED and none started at boot"+(running.empty()?L"":L" (running: "+running+L")"));});
+    ULONGLONG orig=0,set=0;FILE* f=_wfopen(StateFile,L"r");if(f){fwscanf(f,L"%llu %llu",&orig,&set);fclose(f);}
+    step(L"boot after reboot",[&]{Direct d;check(f&&d.integer(d.bootmgr,BCDE_BOOTMGR_TIMEOUT,0)==set,L"after reboot: boot timeout "+std::to_wstring(set)+L" read from the boot store");});
+    step(L"normal startup",[&]{applyStartupSelection(0,true,true);size_t ok=0;for(auto& [n,v]:r)ok+=raw(n).start==v;
+        check(ok==r.size()&&recorded().empty()&&msconfigState(L"StartupMode")==0,L"Normal startup restores "+std::to_wstring(ok)+L"/"+std::to_wstring(r.size())+L" original startup types, record cleared");});
+    step(L"boot restore",[&]{auto c=readBootConfig();c.timeout=orig;writeBootConfig(c);Direct d;check(f&&d.integer(d.bootmgr,BCDE_BOOTMGR_TIMEOUT,0)==orig,L"boot timeout restored to "+std::to_wstring(orig));});
+    DeleteFileW(StateFile);
+}
+// manifest: each entry point carries the Windows 11 execution level (read from its RT_MANIFEST).
+void manifests(){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
+    const std::pair<const wchar_t*,const wchar_t*> want[]={{L"mmc.exe",L"highestAvailable"},{L"eventvwr.exe",L"highestAvailable"},{L"perfmon.exe",L"highestAvailable"},{L"msinfo32.exe",L"asInvoker"},{L"msconfig.exe",L"requireAdministrator"}};
+    for(auto& [exe,level]:want){Text path=Text(sys)+L"\\"+exe;HMODULE m=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_AS_DATAFILE|LOAD_LIBRARY_AS_IMAGE_RESOURCE);std::string xml;
+        if(m){if(auto r=FindResourceW(m,MAKEINTRESOURCEW(1),RT_MANIFEST)){auto d=static_cast<const char*>(LockResource(LoadResource(m,r)));if(d)xml.assign(d,SizeofResource(m,r));}FreeLibrary(m);}
+        std::string l(level,level+wcslen(level));bool ok=xml.find("level=\""+l+"\"")!=std::string::npos&&(l=="asInvoker"||xml.find("autoElevate")!=std::string::npos);
+        check(ok,Text(exe)+L" manifest requestedExecutionLevel "+level+(l=="asInvoker"?L"":L" + autoElevate"));}
+}
 void msconfigService(const Text& name){
     Raw orig;step(L"read",[&]{orig=raw(name);});Text key=L"SOFTWARE\\Microsoft\\Shared Tools\\MSConfig\\services";
     step(L"msconfig disable",[&]{msconfigDisableService(name);DWORD v=0,sz=sizeof(v);bool rec=RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),name.c_str(),RRF_RT_REG_DWORD,nullptr,&v,&sz)==ERROR_SUCCESS;
@@ -133,6 +177,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

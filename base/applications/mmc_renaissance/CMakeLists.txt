@@ -54,7 +54,10 @@ function(add_mmc_renaissance_program _target _console)
                    oleacc version msvcrt kernel32 ntdll)
 endfunction()
 
-add_mmc_renaissance_program(mmc_renaissance win32gui src/main.cpp src/window.cpp resources/console.rc)
+# One build per Windows execution level of the entry points it ships as (see the install below).
+add_mmc_renaissance_program(mmc_renaissance win32gui src/main.cpp src/window.cpp resources/console_highest.rc)
+add_mmc_renaissance_program(mmc_renaissance_invoker win32gui src/main.cpp src/window.cpp resources/console.rc)
+add_mmc_renaissance_program(mmc_renaissance_admin win32gui src/main.cpp src/window.cpp resources/console_admin.rc)
 
 # The delivery's regression programs, for the Orosi VM legs.
 add_mmc_renaissance_program(mmc_renaissance_provider_tests win32cui tests/providers.cpp resources/console.rc)
@@ -73,9 +76,11 @@ add_importlibs(mmc_renaissance_window_tests comctl32 user32 msvcrt kernel32 ntdl
 # The console is the system mmc.exe, and it also ships under each Windows executable name of a
 # module: the host selects the module from its own file name. The classic applications of these
 # names live on in orosi_platform as *_classic.exe.
-foreach(_mr_name mmc eventvwr perfmon msinfo32 msconfig)
+foreach(_mr_name mmc eventvwr perfmon)
     add_cd_file(TARGET mmc_renaissance DESTINATION reactos/system32 NAME_ON_CD ${_mr_name}.exe FOR all)
 endforeach()
+add_cd_file(TARGET mmc_renaissance_invoker DESTINATION reactos/system32 NAME_ON_CD msinfo32.exe FOR all)
+add_cd_file(TARGET mmc_renaissance_admin DESTINATION reactos/system32 NAME_ON_CD msconfig.exe FOR all)
 
 # Consoles that Windows ships as .msc and the Orosi tree has no descriptor for (mscutils has the rest).
 foreach(_mr_msc fsmgmt gpedit perfmon secpol taskschd)

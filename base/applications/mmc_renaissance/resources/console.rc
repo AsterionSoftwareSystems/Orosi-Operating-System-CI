@@ -1,6 +1,9 @@
 #include <windows.h>
 1 ICON "../upstream/base/applications/mmc_new/resources/mmc.ico"
-1 RT_MANIFEST "console.manifest"
+#ifndef OROSI_CONSOLE_MANIFEST
+#define OROSI_CONSOLE_MANIFEST "console.manifest" /* asInvoker: msinfo32.exe and the test programs */
+#endif
+1 RT_MANIFEST OROSI_CONSOLE_MANIFEST
 101 RCDATA "../upstream/base/applications/mscutils/compmgmt.msc"
 102 RCDATA "../upstream/base/applications/mscutils/devmgmt.msc"
 103 RCDATA "../upstream/base/applications/mscutils/diskmgmt.msc"

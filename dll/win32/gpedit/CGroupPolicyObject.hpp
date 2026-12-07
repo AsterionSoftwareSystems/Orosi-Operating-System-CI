@@ -7,7 +7,7 @@
 
 #include "precomp.h"
 
-class ATL_NO_VTABLE CGroupPolicyObject :
+class CGroupPolicyObject :
     public CComObjectRootEx<CComSingleThreadModel>,
     public CComCoClass<CGroupPolicyObject, &CLSID_GroupPolicyObject>,
     public IGroupPolicyObject
@@ -21,28 +21,28 @@ public:
     DECLARE_PROTECT_FINAL_CONSTRUCT()
 
     BEGIN_COM_MAP(CGroupPolicyObject)
-        COM_INTERFACE_ENTRY(IGroupPolicyObject)
+        COM_INTERFACE_ENTRY_IID(IID_IGroupPolicyObject, IGroupPolicyObject)
     END_COM_MAP()
 
     /* IGroupPolicyObject */
-    STDMETHODIMP New(LPOLESTR pszDomainName, LPOLESTR pszDisplayName, DWORD dwFlags);
-    STDMETHODIMP OpenDSGPO(LPOLESTR pszPath, DWORD dwFlags);
-    STDMETHODIMP OpenLocalMachineGPO(DWORD dwFlags);
-    STDMETHODIMP OpenRemoteMachineGPO(LPOLESTR pszComputerName, DWORD dwFlags);
-    STDMETHODIMP Save(BOOL bMachine, BOOL bAdd, GUID *pGuidExtension, GUID *pGuid);
-    STDMETHODIMP Delete();
-    STDMETHODIMP GetName(LPOLESTR pszName, int cchMaxLength);
-    STDMETHODIMP GetDisplayName(LPOLESTR pszName, int cchMaxLength);
-    STDMETHODIMP SetDisplayName(LPOLESTR pszName);
-    STDMETHODIMP GetPath(LPOLESTR pszPath, int cchMaxLength);
-    STDMETHODIMP GetDSPath(DWORD dwSection, LPOLESTR pszPath, int cchMaxPath);
-    STDMETHODIMP GetFileSysPath(DWORD dwSection, LPOLESTR pszPath, int cchMaxPath);
-    STDMETHODIMP GetRegistryKey(DWORD dwSection, HKEY *hKey);
-    STDMETHODIMP GetOptions(DWORD *dwOptions);
-    STDMETHODIMP SetOptions(DWORD dwOptions, DWORD dwMask);
-    STDMETHODIMP GetType(GROUP_POLICY_OBJECT_TYPE *gpoType);
-    STDMETHODIMP GetMachineName(LPOLESTR pszName, int cchMaxLength);
-    STDMETHODIMP GetPropertySheetPages(HPROPSHEETPAGE **hPages, UINT *uPageCount);
+    STDMETHODIMP New(LPOLESTR pszDomainName, LPOLESTR pszDisplayName, DWORD dwFlags) override;
+    STDMETHODIMP OpenDSGPO(LPOLESTR pszPath, DWORD dwFlags) override;
+    STDMETHODIMP OpenLocalMachineGPO(DWORD dwFlags) override;
+    STDMETHODIMP OpenRemoteMachineGPO(LPOLESTR pszComputerName, DWORD dwFlags) override;
+    STDMETHODIMP Save(BOOL bMachine, BOOL bAdd, GUID *pGuidExtension, GUID *pGuid) override;
+    STDMETHODIMP Delete() override;
+    STDMETHODIMP GetName(LPOLESTR pszName, int cchMaxLength) override;
+    STDMETHODIMP GetDisplayName(LPOLESTR pszName, int cchMaxLength) override;
+    STDMETHODIMP SetDisplayName(LPOLESTR pszName) override;
+    STDMETHODIMP GetPath(LPOLESTR pszPath, int cchMaxLength) override;
+    STDMETHODIMP GetDSPath(DWORD dwSection, LPOLESTR pszPath, int cchMaxPath) override;
+    STDMETHODIMP GetFileSysPath(DWORD dwSection, LPOLESTR pszPath, int cchMaxPath) override;
+    STDMETHODIMP GetRegistryKey(DWORD dwSection, HKEY *hKey) override;
+    STDMETHODIMP GetOptions(DWORD *dwOptions) override;
+    STDMETHODIMP SetOptions(DWORD dwOptions, DWORD dwMask) override;
+    STDMETHODIMP GetType(GROUP_POLICY_OBJECT_TYPE *gpoType) override;
+    STDMETHODIMP GetMachineName(LPOLESTR pszName, int cchMaxLength) override;
+    STDMETHODIMP GetPropertySheetPages(HPROPSHEETPAGE **hPages, UINT *uPageCount) override;
 
 private:
     BOOL  m_Open;        /* OpenLocalMachineGPO/New succeeded */

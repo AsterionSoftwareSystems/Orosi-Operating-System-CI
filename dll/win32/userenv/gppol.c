@@ -107,3 +107,170 @@ ApplyLocalUserPolicy(IN HKEY hUserRoot)
     HeapFree(GetProcessHeap(), 0, buf);
     return SUCCEEDED(hr);
 }
+
+/* ---- User policy refresh watcher (gpupdate /target:user) -----------------
+ *
+ * gpupdate /target:user calls userenv RefreshPolicy(FALSE), which OpenEventW +
+ * SetEvent the SESSION-LOCAL user refresh events below (no Global\ prefix: they
+ * belong in the interactive user session, not session 0 - cf. GPO-2 review
+ * SHOULD 3). winlogon starts this watcher at logon (as LocalSystem, in the user
+ * session, holding the user hive root) and stops it at logoff; the thread
+ * re-applies the User Registry.pol into that hive whenever it is signalled.
+ */
+
+/* These names must match userenv RefreshPolicy (gpolicy.c) exactly. */
+static const WCHAR szUserRefreshEvent[]      = L"userenv: user policy refresh event";
+static const WCHAR szUserForceRefreshEvent[] = L"userenv: user policy force refresh event";
+
+static HKEY   g_hUserRoot  = NULL;
+static HANDLE g_hStopEvent = NULL;
+static HANDLE g_hRefresh   = NULL;
+static HANDLE g_hForce     = NULL;
+static HANDLE g_hThread    = NULL;
+
+static DWORD WINAPI UserPolicyRefreshProc(LPVOID unused)
+{
+    HANDLE waits[3];
+
+    UNREFERENCED_PARAMETER(unused);
+    waits[0] = g_hStopEvent;
+    waits[1] = g_hRefresh;
+    waits[2] = g_hForce;
+
+    for (;;)
+    {
+        DWORD r = WaitForMultipleObjects(3, waits, FALSE, INFINITE);
+        if (r == WAIT_OBJECT_0 + 1 || r == WAIT_OBJECT_0 + 2)
+            ApplyLocalUserPolicy(g_hUserRoot); /* force and normal are identical for a local GPO */
+        else
+            break; /* stop event, or a wait failure: exit */
+    }
+    return 0;
+}
+
+/* Build a SD granting LocalSystem full control and the token user
+ * EVENT_MODIFY_STATE|SYNCHRONIZE, so a gpupdate /target:user running as that
+ * user can signal the event and nobody else can (least privilege; cf. card
+ * mr-gpo-2b-refresh-event-sd). Returns a LocalAlloc'd SD in *ppSD that holds its
+ * own DACL (free the SD with LocalFree); FALSE on failure. */
+static BOOL BuildUserRefreshSD(HANDLE hToken, PSECURITY_DESCRIPTOR *ppSD)
+{
+    SID_IDENTIFIER_AUTHORITY ntAuth = { SECURITY_NT_AUTHORITY };
+    PSID systemSid = NULL;
+    PTOKEN_USER tu = NULL;
+    DWORD len = 0;
+    PSECURITY_DESCRIPTOR pSD = NULL;
+    PACL dacl;
+    DWORD daclSize;
+    BOOL ok = FALSE;
+
+    *ppSD = NULL;
+
+    if (!AllocateAndInitializeSid(&ntAuth, 1, SECURITY_LOCAL_SYSTEM_RID,
+                                  0, 0, 0, 0, 0, 0, 0, &systemSid))
+        return FALSE;
+
+    GetTokenInformation(hToken, TokenUser, NULL, 0, &len);
+    if (len == 0)
+        goto done;
+    tu = (PTOKEN_USER)LocalAlloc(LMEM_FIXED, len);
+    if (tu == NULL || !GetTokenInformation(hToken, TokenUser, tu, len, &len))
+        goto done;
+
+    daclSize = sizeof(ACL) +
+               2 * FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) +
+               GetLengthSid(systemSid) + GetLengthSid(tu->User.Sid);
+
+    pSD = (PSECURITY_DESCRIPTOR)LocalAlloc(LMEM_FIXED,
+              (SIZE_T)daclSize + sizeof(SECURITY_DESCRIPTOR));
+    if (pSD == NULL)
+        goto done;
+    if (!InitializeSecurityDescriptor(pSD, SECURITY_DESCRIPTOR_REVISION))
+        goto done;
+
+    dacl = (PACL)((ULONG_PTR)pSD + sizeof(SECURITY_DESCRIPTOR));
+    if (!InitializeAcl(dacl, daclSize, ACL_REVISION) ||
+        !AddAccessAllowedAce(dacl, ACL_REVISION, EVENT_ALL_ACCESS, systemSid) ||
+        !AddAccessAllowedAce(dacl, ACL_REVISION,
+                             EVENT_MODIFY_STATE | SYNCHRONIZE, tu->User.Sid) ||
+        !SetSecurityDescriptorDacl(pSD, TRUE, dacl, FALSE))
+        goto done;
+
+    *ppSD = pSD;
+    pSD = NULL;
+    ok = TRUE;
+
+done:
+    if (pSD != NULL)
+        LocalFree((HLOCAL)pSD);
+    if (tu != NULL)
+        LocalFree((HLOCAL)tu);
+    if (systemSid != NULL)
+        FreeSid(systemSid);
+    return ok;
+}
+
+/* Stop and tear down the user policy refresh watcher. Idempotent: a no-op when
+ * nothing is running. Called by winlogon at logoff, before UnloadUserProfile. */
+VOID
+WINAPI
+StopLocalUserPolicyRefresh(VOID)
+{
+    if (g_hThread != NULL)
+    {
+        if (g_hStopEvent != NULL)
+            SetEvent(g_hStopEvent);
+        WaitForSingleObject(g_hThread, 10000);
+        CloseHandle(g_hThread);
+        g_hThread = NULL;
+    }
+    if (g_hStopEvent != NULL) { CloseHandle(g_hStopEvent); g_hStopEvent = NULL; }
+    if (g_hRefresh != NULL)   { CloseHandle(g_hRefresh);   g_hRefresh = NULL; }
+    if (g_hForce != NULL)     { CloseHandle(g_hForce);     g_hForce = NULL; }
+    g_hUserRoot = NULL;
+}
+
+/* Start the user policy refresh watcher for a just-logged-on session. winlogon
+ * calls this after ApplyLocalUserPolicy, as LocalSystem in the user session,
+ * with the user hive root and the user token (for the event SD). Idempotent. */
+VOID
+WINAPI
+StartLocalUserPolicyRefresh(IN HKEY hUserRoot, IN HANDLE hUserToken)
+{
+    SECURITY_ATTRIBUTES sa;
+    PSECURITY_DESCRIPTOR pSD = NULL;
+
+    if (hUserRoot == NULL || g_hThread != NULL)
+        return; /* nothing to watch, or already running */
+
+    g_hUserRoot = hUserRoot;
+
+    g_hStopEvent = CreateEventW(NULL, TRUE, FALSE, NULL); /* manual-reset */
+    if (g_hStopEvent == NULL)
+        goto fail;
+
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = FALSE;
+    sa.lpSecurityDescriptor = NULL;
+    if (hUserToken != NULL && BuildUserRefreshSD(hUserToken, &pSD))
+        sa.lpSecurityDescriptor = pSD;
+
+    /* Auto-reset: one SetEvent wakes one re-apply. Session-local names. */
+    g_hRefresh = CreateEventW(&sa, FALSE, FALSE, szUserRefreshEvent);
+    g_hForce   = CreateEventW(&sa, FALSE, FALSE, szUserForceRefreshEvent);
+
+    if (pSD != NULL)
+        LocalFree((HLOCAL)pSD);
+
+    if (g_hRefresh == NULL || g_hForce == NULL)
+        goto fail;
+
+    g_hThread = CreateThread(NULL, 0, UserPolicyRefreshProc, NULL, 0, NULL);
+    if (g_hThread == NULL)
+        goto fail;
+
+    return;
+
+fail:
+    StopLocalUserPolicyRefresh();
+}

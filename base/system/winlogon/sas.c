@@ -25,6 +25,8 @@
  * GPO User Registry.pol into a just-loaded user hive. Not in <userenv.h>.
  * GPO-2d. */
 BOOL WINAPI ApplyLocalUserPolicy(HKEY hUserRoot);
+VOID WINAPI StartLocalUserPolicyRefresh(HKEY hUserRoot, HANDLE hUserToken);
+VOID WINAPI StopLocalUserPolicyRefresh(VOID);
 
 /* GLOBALS ******************************************************************/
 
@@ -923,6 +925,7 @@ HandleLogon(
          * gpsvc applies Machine policy only. A missing User file is a no-op. */
         if (!ApplyLocalUserPolicy(Session->hProfileInfo))
             WARN("WL: ApplyLocalUserPolicy() failed\n");
+        StartLocalUserPolicyRefresh(Session->hProfileInfo, Session->UserToken);
     }
     LogonStage("profile-loaded");
 
@@ -1004,6 +1007,7 @@ cleanup:
         RtlFreeHeap(RtlGetProcessHeap(), 0, Session->Domain);
         Session->UserName = Session->Domain = NULL;
 
+        StopLocalUserPolicyRefresh();
         if (Session->hProfileInfo)
             UnloadUserProfile(Session->UserToken, Session->hProfileInfo);
         Session->hProfileInfo = NULL;
@@ -1403,6 +1407,7 @@ HandleLogoff(
     RtlFreeHeap(RtlGetProcessHeap(), 0, Session->Domain);
     Session->UserName = Session->Domain = NULL;
 
+    StopLocalUserPolicyRefresh();
     if (Session->hProfileInfo)
         UnloadUserProfile(Session->UserToken, Session->hProfileInfo);
     Session->hProfileInfo = NULL;

@@ -13,6 +13,8 @@
 @ stub -private DllRegisterServer                                            #stdcall DllRegisterServer()
 @ stub -private DllUnregisterServer                                          #stdcall DllUnregisterServer()
 @ stdcall -private ApplyLocalUserPolicy(ptr)
+@ stdcall -private StartLocalUserPolicyRefresh(ptr ptr)
+@ stdcall -private StopLocalUserPolicyRefresh()
 182 stdcall EnterCriticalPolicySection(long)
 183 stdcall ExpandEnvironmentStringsForUserA(ptr str str long)
 184 stdcall ExpandEnvironmentStringsForUserW(ptr wstr wstr long)

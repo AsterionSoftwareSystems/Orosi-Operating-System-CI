@@ -1498,7 +1498,7 @@ BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, D
     ULONGLONG now = evt_now_filetime(), total = 0, found = 0;
     LONGLONG target = 0;
     BOOL bm_found = FALSE;
-    DWORD err = ERROR_SUCCESS;
+    DWORD err = ERROR_SUCCESS, origin;
 
     TRACE("(%p %s %p %lu %#lx)\n", handle, wine_dbgstr_longlong(position), bookmark, timeout, flags);
 
@@ -1510,16 +1510,12 @@ BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, D
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    if (flags & ~(EvtSeekOriginMask | EvtSeekStrict))
+    origin = flags & EvtSeekOriginMask;
+    if ((flags & ~(EvtSeekOriginMask | EvtSeekStrict)) ||
+        origin < (DWORD)EvtSeekRelativeToFirst || origin > (DWORD)EvtSeekRelativeToBookmark ||
+        (origin == (DWORD)EvtSeekRelativeToFirst && position < 0) ||
+        (origin == (DWORD)EvtSeekRelativeToLast && position > 0))
         err = ERROR_INVALID_PARAMETER;
-    else switch (flags & EvtSeekOriginMask)
-    {
-    case EvtSeekRelativeToFirst:    if (position < 0) err = ERROR_INVALID_PARAMETER; break;
-    case EvtSeekRelativeToLast:     if (position > 0) err = ERROR_INVALID_PARAMETER; break;
-    case EvtSeekRelativeToCurrent:
-    case EvtSeekRelativeToBookmark: break;
-    default:                        err = ERROR_INVALID_PARAMETER; break;
-    }
     /* Anything this far cannot exist (and keeps the sums below exact) */
     if (err == ERROR_SUCCESS && (position > ((LONGLONG)1 << 40) || position < -((LONGLONG)1 << 40)))
         position = position > 0 ? ((LONGLONG)1 << 40) : -((LONGLONG)1 << 40);

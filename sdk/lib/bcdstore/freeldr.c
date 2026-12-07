@@ -529,9 +529,9 @@ EntryGet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, PBCD_VALUE Value)
     LONG Token;
     ULONG i;
 
-    /* an edit must never drop switches it cannot hold: refuse instead of truncating */
-    if (!GetEntryOptions(Store, Entry, Text, sizeof(Text)) || !SplitOptions(Text, &Options))
-        return ERROR_BUFFER_OVERFLOW;
+    /* reads tolerate an over-long Options line: what fits is reported */
+    GetEntryOptions(Store, Entry, Text, sizeof(Text));
+    SplitOptions(Text, &Options);
 
     switch (Element)
     {
@@ -649,8 +649,9 @@ EntrySet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, const BCD_VALUE *Valu
         return IniReplaceLine(Store, Entry->Line, New) ? ERROR_SUCCESS : ERROR_NOT_ENOUGH_MEMORY;
     }
 
-    GetEntryOptions(Store, Entry, Text, sizeof(Text));
-    SplitOptions(Text, &Options);
+    /* an edit must never drop switches it cannot hold: refuse instead of truncating */
+    if (!GetEntryOptions(Store, Entry, Text, sizeof(Text)) || !SplitOptions(Text, &Options))
+        return ERROR_BUFFER_OVERFLOW;
 
     switch (Element)
     {

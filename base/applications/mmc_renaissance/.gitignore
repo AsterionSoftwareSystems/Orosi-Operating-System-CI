@@ -1,0 +1,6 @@
+# Private build inputs of the Codex delivery: Microsoft WDK/MFC files never enter the tree.
+/build/
+mfc42/
+WDK/
+*.iso
+OrosiMfc42.dll

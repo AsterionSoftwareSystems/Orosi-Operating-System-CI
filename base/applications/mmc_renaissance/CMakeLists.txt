@@ -3,6 +3,14 @@
 # unmodified (see NOTICE.md). The MFC42 adapter of the delivery is not built in Orosi.
 # Built only here: the consoles are installed by the module lanes once they qualify.
 
+# The delivery's MFC42 adapter (OrosiMfc42.dll, for the Windows Services snap-in) needs Microsoft
+# WDK headers and an import library. Owner decision 2026-12-07: never in the Orosi tree, CI or images.
+option(OROSI_MFC42_ADAPTER "Build the Management Renaissance MFC42 adapter (Windows reference testing only)" OFF)
+if(OROSI_MFC42_ADAPTER)
+    message(FATAL_ERROR "OROSI_MFC42_ADAPTER: the MFC42 adapter is not part of the Orosi tree; "
+                        "build it from the Codex delivery on a Windows reference machine.")
+endif()
+
 # The sources reach Orosi files of the applications they succeed through "../upstream/...";
 # serve those paths from the tree itself (one copy) via a configure-time mirror.
 set(_mr_mirror ${CMAKE_CURRENT_BINARY_DIR}/mirror)

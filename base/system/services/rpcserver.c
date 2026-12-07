@@ -7029,7 +7029,7 @@ RSendTSMessage(
 DWORD
 WINAPI
 RCreateServiceWOW64A(
-    handle_t BindingHandle,
+    SC_RPC_HANDLE hSCManager,
     LPSTR lpServiceName,
     LPSTR lpDisplayName,
     DWORD dwDesiredAccess,
@@ -7046,8 +7046,23 @@ RCreateServiceWOW64A(
     DWORD dwPwSize,
     LPSC_RPC_HANDLE lpServiceHandle)
 {
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    /* MS-SCMR opnum 44: same contract as RCreateServiceA; the WOW64 flavour only differs in the caller's view. */
+    return RCreateServiceA(hSCManager,
+                            lpServiceName,
+                            lpDisplayName,
+                            dwDesiredAccess,
+                            dwServiceType,
+                            dwStartType,
+                            dwErrorControl,
+                            lpBinaryPathName,
+                            lpLoadOrderGroup,
+                            lpdwTagId,
+                            lpDependencies,
+                            dwDependSize,
+                            lpServiceStartName,
+                            lpPassword,
+                            dwPwSize,
+                            lpServiceHandle);
 }
 
 
@@ -7055,7 +7070,7 @@ RCreateServiceWOW64A(
 DWORD
 WINAPI
 RCreateServiceWOW64W(
-    handle_t BindingHandle,
+    SC_RPC_HANDLE hSCManager,
     LPWSTR lpServiceName,
     LPWSTR lpDisplayName,
     DWORD dwDesiredAccess,
@@ -7072,8 +7087,23 @@ RCreateServiceWOW64W(
     DWORD dwPwSize,
     LPSC_RPC_HANDLE lpServiceHandle)
 {
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    /* MS-SCMR opnum 45: same contract as RCreateServiceW; the WOW64 flavour only differs in the caller's view. */
+    return RCreateServiceW(hSCManager,
+                            lpServiceName,
+                            lpDisplayName,
+                            dwDesiredAccess,
+                            dwServiceType,
+                            dwStartType,
+                            dwErrorControl,
+                            lpBinaryPathName,
+                            lpLoadOrderGroup,
+                            lpdwTagId,
+                            lpDependencies,
+                            dwDependSize,
+                            lpServiceStartName,
+                            lpPassword,
+                            dwPwSize,
+                            lpServiceHandle);
 }
 
 

@@ -1,6 +1,7 @@
 
 include_directories(
     ${REACTOS_SOURCE_DIR}/sdk/lib/evtlib
+    ${REACTOS_SOURCE_DIR}/sdk/lib/evtxlib
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/subsys
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl
     ${CMAKE_CURRENT_BINARY_DIR})
@@ -26,6 +27,6 @@ if(NOT MSVC)
 endif()
 
 set_module_type(wevtsvc win32dll UNICODE)
-target_link_libraries(wevtsvc evtlib)
+target_link_libraries(wevtsvc evtlib evtxlib)
 add_importlibs(wevtsvc advapi32 rpcrt4 msvcrt kernel32 ntdll)
 add_cd_file(TARGET wevtsvc DESTINATION reactos/system32 FOR all)

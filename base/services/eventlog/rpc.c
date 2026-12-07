@@ -207,7 +207,15 @@ ElfCreateBackupLogHandle(PLOGHANDLE* LogHandle,
         return STATUS_NO_MEMORY;
     }
 
-    /* Create the log file */
+    /*
+     * Open the file as the caller: a client reads only the backup files it could
+     * open itself, and the service parses nothing the caller could not.
+     */
+    if (RpcImpersonateClient(NULL) != RPC_S_OK)
+    {
+        Status = STATUS_ACCESS_DENIED;
+        goto Done;
+    }
     Status = LogfCreate(&pLogHandle->LogFile,
                         NULL,
                         FileName,
@@ -215,6 +223,7 @@ ElfCreateBackupLogHandle(PLOGHANDLE* LogHandle,
                         0,
                         FALSE,
                         TRUE);
+    RpcRevertToSelf();
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("Failed to create the log file! (Status 0x%08lx)\n", Status);
@@ -333,6 +342,7 @@ ElfrBackupELFW(
     PRPC_UNICODE_STRING BackupFileName)
 {
     PLOGHANDLE pLogHandle;
+    NTSTATUS Status;
 
     DPRINT("ElfrBackupELFW()\n");
 
@@ -340,8 +350,13 @@ ElfrBackupELFW(
     if (!pLogHandle)
         return STATUS_INVALID_HANDLE;
 
-    return LogfBackupFile(pLogHandle->LogFile,
-                          (PUNICODE_STRING)BackupFileName);
+    /* The backup file is created as the caller, where the caller may create files */
+    if (RpcImpersonateClient(NULL) != RPC_S_OK)
+        return STATUS_ACCESS_DENIED;
+    Status = LogfBackupFile(pLogHandle->LogFile,
+                            (PUNICODE_STRING)BackupFileName);
+    RpcRevertToSelf();
+    return Status;
 }
 
 

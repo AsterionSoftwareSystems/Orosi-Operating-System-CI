@@ -818,6 +818,16 @@ LogfReadEvents(PLOGFILE LogFile,
                             &ReadLength,
                             &NeededSize,
                             Ansi);
+        if (Status == STATUS_NOT_FOUND && (Flags & EVENTLOG_SEQUENTIAL_READ))
+        {
+            /* a gap left by a damaged .evtx file: go on with the next record that exists */
+            ULONG Next = ElfGetNextRecordNumber(&LogFile->LogFile, RecNum, !!(Flags & EVENTLOG_FORWARDS_READ));
+            if (Next)
+            {
+                RecNum = Next;
+                continue;
+            }
+        }
         if (Status == STATUS_NOT_FOUND)
         {
             if (BufferUsage == 0)

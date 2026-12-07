@@ -1,0 +1,439 @@
+/*
+ * PROJECT:     LiberNT API tests
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     wevtsvc stores hosted channels as .evtx (EVT-5)
+ * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
+ *
+ * Installs a disposable publisher and two Operational channels the way a manifest
+ * install does (registry only). Checks that the channel log is a .evtx file the file
+ * reader, EvtOpenLog/EvtGetLogInfo and the classic API all read; that a backup is
+ * .evtx; that the log wraps inside MaxSize; that clearing empties it; and that a
+ * channel's EVT-2 .evt file is migrated with its records.
+ *
+ * EVT5_PHASE=write registers the store channel, writes marked events and leaves it
+ * installed; EVT5_PHASE=read (after a reboot) finds those events again and removes it.
+ */
+
+#include <apitest.h>
+#include <windows.h>
+#include <winevt.h>
+#include <evntprov.h>
+#include <stdio.h>
+
+#include "evtxcraft.h"
+
+#define WINEVT          L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT"
+#define PUBLISHER_NAME  L"Orosi-Test-WevtxStore"
+#define PUBLISHER_GUID  L"{8c2d4e61-1a7f-4b3c-8d62-4e2f1f6e8b12}"
+#define CHANNEL         PUBLISHER_NAME L"/Operational"
+#define CHANNEL_FILE    PUBLISHER_NAME L"%4Operational"
+#define MIG_CHANNEL     L"Orosi-Test-WevtxMigrated/Operational"
+#define MIG_FILE        L"Orosi-Test-WevtxMigrated%4Operational"
+#define VALUE_STORE     16
+#define VALUE_MIG       17
+#define STORE_MAXSIZE   (4096 + 2 * 65536)
+#define MARK            L"evt5-persist-marker"
+
+static const GUID PublisherGuid = { 0x8c2d4e61, 0x1a7f, 0x4b3c, { 0x8d, 0x62, 0x4e, 0x2f, 0x1f, 0x6e, 0x8b, 0x12 } };
+
+static BOOL set_dword(HKEY key, const WCHAR *name, DWORD value)
+{
+    return !RegSetValueExW(key, name, 0, REG_DWORD, (BYTE *)&value, sizeof(value));
+}
+
+static BOOL set_string(HKEY key, const WCHAR *name, const WCHAR *value)
+{
+    return !RegSetValueExW(key, name, 0, REG_SZ, (BYTE *)value, (lstrlenW(value) + 1) * sizeof(WCHAR));
+}
+
+static BOOL register_channel(const WCHAR *name, DWORD max_size)
+{
+    WCHAR path[512];
+    HKEY key;
+    BOOL ret;
+
+    _snwprintf(path, ARRAYSIZE(path), WINEVT L"\\Channels\\%s", name);
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, path, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL))
+        return FALSE;
+    ret = set_dword(key, L"Enabled", 1) && set_dword(key, L"Type", 1 /* Operational */) &&
+          set_string(key, L"OwningPublisher", PUBLISHER_GUID) && set_dword(key, L"Isolation", 0) &&
+          (!max_size || set_dword(key, L"MaxSize", max_size)) && set_dword(key, L"Retention", 0);
+    RegCloseKey(key);
+    return ret;
+}
+
+static BOOL add_reference(HKEY refs, DWORD index, const WCHAR *channel, DWORD value)
+{
+    WCHAR sub[16];
+    HKEY key;
+    BOOL ret;
+
+    _snwprintf(sub, ARRAYSIZE(sub), L"%lu", index);
+    if (RegCreateKeyExW(refs, sub, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL))
+        return FALSE;
+    ret = set_string(key, NULL, channel) && set_dword(key, L"Id", value) && set_dword(key, L"Flags", 0);
+    RegCloseKey(key);
+    return ret;
+}
+
+static BOOL register_publisher(BOOL with_mig)
+{
+    HKEY key, refs;
+    BOOL ret;
+
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Publishers\\" PUBLISHER_GUID, 0, NULL, 0,
+                        KEY_ALL_ACCESS, NULL, &key, NULL))
+        return FALSE;
+    ret = set_string(key, NULL, PUBLISHER_NAME) &&
+          !RegCreateKeyExW(key, L"ChannelReferences", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &refs, NULL);
+    if (ret)
+    {
+        ret = add_reference(refs, 0, CHANNEL, VALUE_STORE) &&
+              (!with_mig || add_reference(refs, 1, MIG_CHANNEL, VALUE_MIG)) &&
+              set_dword(refs, L"Count", with_mig ? 2 : 1);
+        RegCloseKey(refs);
+    }
+    RegCloseKey(key);
+    return ret;
+}
+
+static void unregister_all(void)
+{
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, WINEVT L"\\Publishers\\" PUBLISHER_GUID);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, WINEVT L"\\Publishers\\" PUBLISHER_GUID);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" CHANNEL);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" MIG_CHANNEL);
+}
+
+static void log_path(const WCHAR *file, const WCHAR *ext, WCHAR *out)
+{
+    WCHAR root[MAX_PATH];
+    GetEnvironmentVariableW(L"SystemRoot", root, MAX_PATH);
+    _snwprintf(out, MAX_PATH, L"%s\\System32\\winevt\\Logs\\%s%s", root, file, ext);
+}
+
+static void temp_path(const WCHAR *tag, WCHAR *out)
+{
+    WCHAR dir[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    _snwprintf(out, MAX_PATH, L"%sevt5-%s-%lu.evtx", dir, tag, GetCurrentProcessId());
+    DeleteFileW(out);
+}
+
+static BOOL wait_hosted(const WCHAR *channel)
+{
+    EVT_HANDLE query = NULL;
+    DWORD start;
+
+    for (start = GetTickCount(); GetTickCount() - start < 20000; Sleep(250))
+        if ((query = EvtQuery(NULL, channel, L"*", EvtQueryChannelPath)))
+            break;
+    if (query) EvtClose(query);
+    return query != NULL;
+}
+
+static BOOL write_event(REGHANDLE reg, USHORT id, UCHAR channel, const WCHAR *text)
+{
+    EVENT_DESCRIPTOR desc;
+    EVENT_DATA_DESCRIPTOR data;
+
+    EventDescCreate(&desc, id, 0, channel, 4, 0, 0, 0);
+    EventDataDescCreate(&data, text, (lstrlenW(text) + 1) * sizeof(WCHAR));
+    return EventWrite(reg, &desc, 1, &data) == ERROR_SUCCESS;
+}
+
+/* Events of a channel or file whose rendered XML holds the needle */
+static DWORD count_matching(const WCHAR *path, DWORD flags, const WCHAR *needle)
+{
+    EVT_HANDLE query, events[32];
+    DWORD returned, i, n = 0, used, count;
+    WCHAR *xml;
+
+    if (!(query = EvtQuery(NULL, path, L"*", flags)))
+        return 0;
+    while (EvtNext(query, ARRAYSIZE(events), events, 1000, 0, &returned))
+    {
+        for (i = 0; i < returned; i++)
+        {
+            used = 0;
+            EvtRender(NULL, events[i], EvtRenderEventXml, 0, NULL, &used, &count);
+            if (used && (xml = HeapAlloc(GetProcessHeap(), 0, used)))
+            {
+                if (EvtRender(NULL, events[i], EvtRenderEventXml, used, xml, &used, &count) && wcsstr(xml, needle))
+                    n++;
+                HeapFree(GetProcessHeap(), 0, xml);
+            }
+            EvtClose(events[i]);
+        }
+    }
+    EvtClose(query);
+    return n;
+}
+
+static DWORD classic_count(const WCHAR *channel)
+{
+    HANDLE log = OpenEventLogW(NULL, channel);
+    DWORD n = 0;
+
+    if (!log) return 0;
+    if (!GetNumberOfEventLogRecords(log, &n)) n = 0;
+    CloseEventLog(log);
+    return n;
+}
+
+static BOOL is_evtx_file(const WCHAR *path, LARGE_INTEGER *size)
+{
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    char magic[8];
+    DWORD read = 0;
+    BOOL ret;
+
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    ret = ReadFile(file, magic, 8, &read, NULL) && read == 8 && !memcmp(magic, "ElfFile", 8);
+    if (size && !GetFileSizeEx(file, size)) size->QuadPart = -1;
+    CloseHandle(file);
+    return ret;
+}
+
+/* The written events wait for the real-time consumer: poll until they are there */
+static DWORD wait_count(const WCHAR *needle, DWORD want)
+{
+    DWORD start, n = 0;
+    for (start = GetTickCount(); GetTickCount() - start < 15000; Sleep(300))
+        if ((n = count_matching(CHANNEL, EvtQueryChannelPath, needle)) >= want)
+            break;
+    return n;
+}
+
+static void test_file_and_readers(const WCHAR *needle, DWORD want)
+{
+    WCHAR live[MAX_PATH], copy[MAX_PATH], backup[MAX_PATH];
+    BYTE buffer[1024];
+    EVT_VARIANT *v = (EVT_VARIANT *)buffer;
+    EVT_HANDLE config, log;
+    LARGE_INTEGER size;
+    DWORD used, n, oldest = 0, total = 0;
+    HANDLE classic;
+
+    log_path(CHANNEL_FILE, L".evtx", live);
+    config = EvtOpenChannelConfig(NULL, CHANNEL, 0);
+    ok(config != NULL, "EvtOpenChannelConfig failed: %lu\n", GetLastError());
+    if (config)
+    {
+        ok(EvtGetChannelConfigProperty(config, EvtChannelLoggingConfigLogFilePath, 0, sizeof(buffer), v, &used) &&
+           !lstrcmpiW(v->StringVal, live), "LogFilePath %ls, expected %ls\n", v->StringVal, live);
+        EvtClose(config);
+    }
+    ok(is_evtx_file(live, &size), "%ls is not an .evtx file\n", live);
+    ok(size.QuadPart >= 4096 && !((size.QuadPart - 4096) % 65536), "file size %I64d\n", size.QuadPart);
+
+    /* a copy of the live file, through the file reader and EvtOpenLog/EvtGetLogInfo */
+    temp_path(L"copy", copy);
+    ok(CopyFileW(live, copy, FALSE), "CopyFile(%ls) failed: %lu\n", live, GetLastError());
+    n = count_matching(copy, EvtQueryFilePath, needle);
+    ok(n == want, "file query found %lu of %lu events\n", n, want);
+    log = EvtOpenLog(NULL, copy, EvtOpenFilePath);
+    ok(log != NULL, "EvtOpenLog(file) failed: %lu\n", GetLastError());
+    if (log)
+    {
+        ok(EvtGetLogInfo(log, EvtLogNumberOfLogRecords, sizeof(buffer), v, &used) && v->UInt64Val >= want,
+           "NumberOfLogRecords %I64u\n", v->UInt64Val);
+        ok(EvtGetLogInfo(log, EvtLogOldestRecordNumber, sizeof(buffer), v, &used) && v->UInt64Val >= 1,
+           "OldestRecordNumber %I64u\n", v->UInt64Val);
+        EvtClose(log);
+    }
+
+    /* the classic API on the live channel, and a classic backup, which is .evtx too */
+    classic = OpenEventLogW(NULL, CHANNEL);
+    ok(classic != NULL, "OpenEventLog(%ls) failed: %lu\n", CHANNEL, GetLastError());
+    if (classic)
+    {
+        ok(GetNumberOfEventLogRecords(classic, &total) && total >= want, "classic count %lu\n", total);
+        ok(GetOldestEventLogRecord(classic, &oldest) && oldest >= 1, "classic oldest %lu\n", oldest);
+        temp_path(L"backup", backup);
+        ok(BackupEventLogW(classic, backup), "BackupEventLog failed: %lu\n", GetLastError());
+        ok(is_evtx_file(backup, NULL), "the backup is not .evtx\n");
+        n = count_matching(backup, EvtQueryFilePath, needle);
+        ok(n == want, "backup holds %lu of %lu events\n", n, want);
+        CloseEventLog(classic);
+        classic = OpenBackupEventLogW(NULL, backup);
+        ok(classic != NULL, "OpenBackupEventLog(.evtx) failed: %lu\n", GetLastError());
+        if (classic)
+        {
+            ok(GetNumberOfEventLogRecords(classic, &n) && n == total, "backup count %lu, live %lu\n", n, total);
+            CloseEventLog(classic);
+        }
+        DeleteFileW(backup);
+    }
+    DeleteFileW(copy);
+}
+
+static void test_wrap_and_clear(REGHANDLE reg)
+{
+    WCHAR live[MAX_PATH], text[320], last[64];
+    LARGE_INTEGER size;
+    DWORD i, oldest = 0, total = 0;
+    HANDLE classic;
+
+    log_path(CHANNEL_FILE, L".evtx", live);
+    for (i = 0; i < ARRAYSIZE(text) - 1; i++) text[i] = L'a' + i % 26;
+    text[ARRAYSIZE(text) - 1] = 0;
+    /* about 190 KiB of events into a 132 KiB log, inside the service's burst allowance */
+    for (i = 0; i < 180; i++)
+        write_event(reg, 2000 + (USHORT)i, VALUE_STORE, text);
+    _snwprintf(last, ARRAYSIZE(last), L"evt5-last-%lu", GetTickCount());
+    write_event(reg, 2999, VALUE_STORE, last);
+    ok(wait_count(last, 1) == 1, "the newest event is not in the wrapped log\n");
+    ok(is_evtx_file(live, &size) && size.QuadPart <= STORE_MAXSIZE, "wrapped file size %I64d > %u\n",
+       size.QuadPart, STORE_MAXSIZE);
+    classic = OpenEventLogW(NULL, CHANNEL);
+    if (classic)
+    {
+        ok(GetOldestEventLogRecord(classic, &oldest) && oldest > 1, "oldest %lu: nothing was overwritten\n", oldest);
+        ok(GetNumberOfEventLogRecords(classic, &total) && total > 0 && total < 181, "records after wrap %lu\n", total);
+        trace("after wrap: %lu records from %lu, file %I64d bytes\n", total, oldest, size.QuadPart);
+        ok(ClearEventLogW(classic, NULL), "ClearEventLog failed: %lu\n", GetLastError());
+        ok(GetNumberOfEventLogRecords(classic, &total) && total == 0, "records after clear %lu\n", total);
+        CloseEventLog(classic);
+    }
+    ok(is_evtx_file(live, &size) && size.QuadPart == 4096, "cleared file size %I64d\n", size.QuadPart);
+}
+
+/* EVT-2 left hosted channels as .evt: a classic backup of Application stands in for one */
+static void test_migration(void)
+{
+    WCHAR evt[MAX_PATH], evtx[MAX_PATH], kept[MAX_PATH], staging[MAX_PATH], dir[MAX_PATH];
+    HANDLE app, file;
+    DWORD done;
+    DWORD app_count = 0, n;
+
+    log_path(MIG_FILE, L".evt", evt);
+    log_path(MIG_FILE, L".evtx", evtx);
+    log_path(MIG_FILE, L".evt.migrated", kept);
+    DeleteFileW(evt); DeleteFileW(evtx); DeleteFileW(kept);
+    app = OpenEventLogW(NULL, L"Application");
+    ok(app != NULL, "OpenEventLog(Application) failed: %lu\n", GetLastError());
+    if (!app) return;
+    GetNumberOfEventLogRecords(app, &app_count);     /* the backup holds at least these */
+    ok(BackupEventLogW(app, evt), "BackupEventLog(Application -> .evt) failed: %lu\n", GetLastError());
+    CloseEventLog(app);
+    ok(!is_evtx_file(evt, NULL) && GetFileAttributesW(evt) != INVALID_FILE_ATTRIBUTES, "no classic .evt to migrate\n");
+
+    /* a copy left by an interrupted migration: discarded and redone */
+    log_path(L"Migration", L"", dir);
+    CreateDirectoryW(dir, NULL);
+    log_path(L"Migration\\" MIG_FILE, L".evtx", staging);
+    file = CreateFileW(staging, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "cannot create the stale staging file: %lu\n", GetLastError());
+    if (file != INVALID_HANDLE_VALUE)
+    {
+        WriteFile(file, "stale half-copied log", 21, &done, NULL);
+        CloseHandle(file);
+    }
+
+    ok(register_channel(MIG_CHANNEL, 0) && register_publisher(TRUE), "cannot register the migrated channel\n");
+    ok(wait_hosted(MIG_CHANNEL), "the migrated channel was not hosted\n");
+    ok(is_evtx_file(evtx, NULL), "no .evtx after migration\n");
+    ok(GetFileAttributesW(kept) != INVALID_FILE_ATTRIBUTES, "the old file was not kept as .evt.migrated\n");
+    ok(GetFileAttributesW(evt) == INVALID_FILE_ATTRIBUTES, "the old .evt is still in place\n");
+    ok(GetFileAttributesW(staging) == INVALID_FILE_ATTRIBUTES, "the staging copy is still there\n");
+    n = classic_count(MIG_CHANNEL);
+    ok(app_count && n >= app_count, "migrated %lu records, the classic file had at least %lu\n", n, app_count);
+    trace("migrated %lu records\n", n);
+}
+
+/* A hostile .evtx parsed inside the service (OpenBackupEventLog): bad records skipped, service alive */
+static void test_malformed_backup(void)
+{
+    static BYTE buffer[0x10000];
+    WCHAR path[MAX_PATH];
+    EVENTLOGRECORD *r;
+    DWORD read, needed, count = 0, ids[4] = { 0 };
+    HANDLE log;
+
+    temp_path(L"bad", path);
+    ok(craft_malformed_evtx(path), "cannot write the malformed file\n");
+    log = OpenBackupEventLogW(NULL, path);
+    ok(log != NULL, "OpenBackupEventLog(malformed) failed: %lu\n", GetLastError());
+    if (log)
+    {
+        while (ReadEventLogW(log, EVENTLOG_SEQUENTIAL_READ | EVENTLOG_FORWARDS_READ, 0, buffer, sizeof(buffer),
+                             &read, &needed))
+        {
+            for (r = (EVENTLOGRECORD *)buffer; (BYTE *)r < buffer + read && r->Length;
+                 r = (EVENTLOGRECORD *)((BYTE *)r + r->Length))
+            {
+                if (count < ARRAYSIZE(ids)) ids[count] = r->RecordNumber;
+                count++;
+            }
+        }
+        ok(count == 2 && ids[0] == 1 && ids[1] == 5, "read %lu records (%lu, %lu), expected 1 and 5\n",
+           count, ids[0], ids[1]);
+        CloseEventLog(log);
+    }
+    log = OpenEventLogW(NULL, L"Application");
+    ok(log != NULL, "the event log service is gone after the malformed file: %lu\n", GetLastError());
+    if (log) CloseEventLog(log);
+    DeleteFileW(path);
+}
+
+START_TEST(Storage)
+{
+    WCHAR phase[16] = L"", text[64];
+    REGHANDLE reg = 0;
+    DWORD start, n;
+    HKEY key;
+
+    GetEnvironmentVariableW(L"EVT5_PHASE", phase, ARRAYSIZE(phase));
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &key, NULL))
+    {
+        skip("cannot write WINEVT\\Channels (not an administrator?)\n");
+        return;
+    }
+    RegCloseKey(key);
+
+    if (!lstrcmpiW(phase, L"read"))
+    {
+        /* after a reboot: the events written before it come back from the .evtx file */
+        ok(wait_hosted(CHANNEL), "the channel is not hosted after the reboot\n");
+        n = count_matching(CHANNEL, EvtQueryChannelPath, MARK);
+        ok(n == 5, "after the reboot the channel has %lu of 5 marked events\n", n);
+        trace("persisted marked events: %lu\n", n);
+        test_file_and_readers(MARK, 5);
+        unregister_all();
+        return;
+    }
+
+    unregister_all();
+    ok(register_channel(CHANNEL, STORE_MAXSIZE) && register_publisher(FALSE), "cannot register the channel\n");
+    ok(wait_hosted(CHANNEL), "the channel was not hosted within 20 s\n");
+    ok(EventRegister(&PublisherGuid, NULL, NULL, &reg) == ERROR_SUCCESS, "EventRegister failed\n");
+    for (start = GetTickCount(); GetTickCount() - start < 20000 && !EventProviderEnabled(reg, 4, 0); Sleep(250))
+        ;
+    ok(EventProviderEnabled(reg, 4, 0), "the service did not enable the publisher\n");
+
+    if (!lstrcmpiW(phase, L"write"))
+    {
+        for (n = 0; n < 5; n++)
+        {
+            _snwprintf(text, ARRAYSIZE(text), MARK L" %lu", n);
+            write_event(reg, 3000 + (USHORT)n, VALUE_STORE, text);
+        }
+        ok(wait_count(MARK, 5) == 5, "the 5 marked events were not stored\n");
+        test_file_and_readers(MARK, 5);
+        EventUnregister(reg);
+        return;                                  /* left installed for the read phase */
+    }
+
+    _snwprintf(text, ARRAYSIZE(text), L"evt5-basic-%lu", GetTickCount());
+    for (n = 0; n < 5; n++)
+        write_event(reg, 1000 + (USHORT)n, VALUE_STORE, text);
+    ok(wait_count(text, 5) == 5, "the 5 events were not stored\n");
+    test_file_and_readers(text, 5);
+    test_wrap_and_clear(reg);
+    test_migration();
+    test_malformed_backup();
+
+    EventUnregister(reg);
+    unregister_all();
+}

@@ -110,6 +110,15 @@ struct evt_event
     WCHAR *channel;
 };
 
+/* evtx.c: a whole .evtx file, loaded as classic records */
+struct evtx_log
+{
+    EVENTLOGRECORD **records;
+    WCHAR **channels;            /* the Channel each record names */
+    DWORD count;
+    DWORD capacity;
+};
+
 struct evt_result_set
 {
     struct evt_object hdr;
@@ -125,6 +134,8 @@ struct evt_result_set
     DWORD buffer_size;
     DWORD buffer_len;
     DWORD buffer_pos;
+    struct evtx_log *evtx;       /* a .evtx file query: next/started index records[] */
+    const WCHAR *record_channel; /* channel of the record evt_reader_next returned (evtx) */
     /* A QueryList over several channels: one reader per channel, merged by time */
     BOOL merged;
     DWORD part_count;
@@ -198,6 +209,12 @@ BOOL evt_record_valid(const EVENTLOGRECORD *record, DWORD avail);
 BYTE evt_record_level(const EVENTLOGRECORD *record);
 ULONGLONG evt_record_keywords(const EVENTLOGRECORD *record);
 ULONGLONG evt_record_filetime(const EVENTLOGRECORD *record);
+
+/* evtx.c */
+BOOL evtx_is_file(const WCHAR *path);
+struct evtx_log *evtx_open(const WCHAR *path);
+void evtx_free_log(struct evtx_log *log);
+BOOL evtx_write(HANDLE file, const EVENTLOGRECORD * const *records, const WCHAR * const *channels, DWORD count);
 
 /* render.c */
 void evt_free_render_context(struct evt_render_context *context);

@@ -9,6 +9,7 @@
  */
 
 #include "eventlog.h"
+#include "evtxstore.h"
 
 #include <wmistr.h>
 #include <evntrace.h>
@@ -54,8 +55,8 @@ typedef struct _PUBLISHER
 } PUBLISHER, *PPUBLISHER;
 
 /*
- * Channel store. The hosted channel log uses the classic evtlib store for now;
- * the switch to EVTX (card mr-evt-5-evtx-storage) replaces these two functions only.
+ * Channel store: winevt\Logs\<name>.evtx. evtlib hands a .evtx file to the evtxlib store,
+ * so the rest of the service (reads, notifications, rate limit) is the same for every log.
  */
 static NTSTATUS ChannelStoreOpen(PCWSTR Name, PCWSTR FilePath, ULONG MaxSize, ULONG Retention, PLOGFILE *LogFile);
 static NTSTATUS ChannelStoreWrite(PLOGFILE LogFile, PEVENTLOGRECORD Record, SIZE_T Size);
@@ -85,16 +86,165 @@ ChannelCreateLogDirectory(VOID)
 }
 
 static NTSTATUS
-ChannelStoreOpen(PCWSTR Name, PCWSTR FilePath, ULONG MaxSize, ULONG Retention, PLOGFILE *LogFile)
+ChannelLogOpen(PCWSTR Name, PCWSTR FilePath, ULONG MaxSize, ULONG Retention, BOOLEAN Permanent, BOOLEAN ReadOnly,
+               PLOGFILE *LogFile)
 {
     UNICODE_STRING FileName;
     NTSTATUS Status;
 
     if (!RtlDosPathNameToNtPathName_U(FilePath, &FileName, NULL, NULL))
         return STATUS_OBJECT_PATH_INVALID;
-    Status = LogfCreate(LogFile, Name, &FileName, MaxSize, Retention, TRUE, FALSE);
+    Status = LogfCreate(LogFile, Name, &FileName, MaxSize, Retention, Permanent, ReadOnly);
     RtlFreeHeap(RtlGetProcessHeap(), 0, FileName.Buffer);
     return Status;
+}
+
+/* The old file's owner, group and DACL on the new one */
+static VOID
+ChannelCopySecurity(PCWSTR From, PCWSTR To)
+{
+    SECURITY_INFORMATION Info = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    PSECURITY_DESCRIPTOR Sd;
+    DWORD Needed = 0;
+
+    GetFileSecurityW(From, Info, NULL, 0, &Needed);
+    if (!Needed || !(Sd = HeapAlloc(GetProcessHeap(), 0, Needed)))
+        return;
+    if (GetFileSecurityW(From, Info, Sd, Needed, &Needed) && !SetFileSecurityW(To, Info, Sd))
+        DPRINT1("Cannot copy the security of %S to %S (%lu)\n", From, To, GetLastError());
+    HeapFree(GetProcessHeap(), 0, Sd);
+}
+
+/* Copies every record of the classic log at Legacy, in order and with its number, into Target */
+static NTSTATUS
+ChannelCopyRecords(PCWSTR Name, PCWSTR Legacy, PCWSTR Target, PULONG Copied)
+{
+    PLOGFILE Old = NULL, New = NULL;
+    PEVENTLOGRECORD Record = NULL;
+    SIZE_T Size = 0x10000, Read, Needed;
+    ULONG Number, Current;
+    NTSTATUS Status;
+
+    *Copied = 0;
+    Status = ChannelLogOpen(L"$EvtxMigrationSource", Legacy, 0, 0, FALSE, TRUE, &Old);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    /* no wrap while copying: a channel file larger than MaxSize keeps its size on later opens */
+    Status = ChannelLogOpen(L"$EvtxMigrationTarget", Target, 0x40000000, 0, FALSE, FALSE, &New);
+    if (NT_SUCCESS(Status) && New->LogFile.Evtx)
+        Status = EvtxStoreSetNextRecord(New->LogFile.Evtx, ElfGetOldestRecord(&Old->LogFile));
+    else if (NT_SUCCESS(Status))
+        Status = STATUS_OBJECT_TYPE_MISMATCH;
+    Record = NT_SUCCESS(Status) ? HeapAlloc(GetProcessHeap(), 0, Size) : NULL;
+    if (NT_SUCCESS(Status) && !Record)
+        Status = STATUS_NO_MEMORY;
+
+    Current = ElfGetCurrentRecord(&Old->LogFile);
+    for (Number = ElfGetOldestRecord(&Old->LogFile); NT_SUCCESS(Status) && Number && Number < Current; Number++)
+    {
+        Status = ElfReadRecord(&Old->LogFile, Number, Record, Size, &Read, &Needed);
+        if (Status == STATUS_BUFFER_TOO_SMALL && Needed > Size && Needed <= ELF_MAX_RECORD_SIZE)
+        {
+            PEVENTLOGRECORD Grown = HeapReAlloc(GetProcessHeap(), 0, Record, Needed);
+            if (!Grown)
+            {
+                Status = STATUS_NO_MEMORY;
+                break;
+            }
+            Record = Grown;
+            Size = Needed;
+            Status = ElfReadRecord(&Old->LogFile, Number, Record, Size, &Read, &Needed);
+        }
+        if (Status == STATUS_NOT_FOUND)
+        {
+            Status = STATUS_SUCCESS;                /* a gap in the old log */
+            continue;
+        }
+        if (NT_SUCCESS(Status))
+            Status = ElfWriteRecord(&New->LogFile, Record, Read);
+        if (NT_SUCCESS(Status))
+            (*Copied)++;
+    }
+    if (Record)
+        HeapFree(GetProcessHeap(), 0, Record);
+    if (New)
+        LogfClose(New, TRUE);                       /* flushed on close */
+    LogfClose(Old, TRUE);
+    if (!NT_SUCCESS(Status))
+        DPRINT1("Channel %S: copying %S failed (0x%08lx)\n", Name, Legacy, Status);
+    return Status;
+}
+
+/*
+ * EVT-2 stored hosted channels as <name>.evt. Such a file is migrated in steps that each
+ * leave one valid log, so a crash at any point is redone or finished at the next start:
+ *   1. copy the records into Logs\Migration\<name>.evtx (the same file name keeps the
+ *      channel name the store derives from it), with the old file's security;
+ *   2. rename it to Logs\<name>.evtx;
+ *   3. rename the old file to <name>.evt.migrated (kept, never deleted).
+ * A copy left in Logs\Migration is incomplete and is redone. With both <name>.evtx and
+ * <name>.evt present, step 3 is finished. If the copy fails the channel stays on its .evt
+ * file: then FALSE, and Legacy is the path to use.
+ */
+static BOOL
+ChannelMigrateLegacyFile(PCWSTR Name, PCWSTR EvtxPath, PWSTR Legacy, DWORD LegacyCount)
+{
+    WCHAR Kept[MAX_PATH + 16], Staging[MAX_PATH + 16];
+    PCWSTR Base;
+    SIZE_T Length = wcslen(EvtxPath);
+    ULONG Copied;
+
+    if (Length < 6 || FAILED(StringCchCopyW(Legacy, LegacyCount, EvtxPath)))
+        return TRUE;
+    Legacy[Length - 1] = 0;                         /* "x.evtx" -> "x.evt" */
+    if (FAILED(StringCchPrintfW(Kept, ARRAYSIZE(Kept), L"%s.migrated", Legacy)))
+        return TRUE;
+    Base = wcsrchr(EvtxPath, L'\\');
+    if (!Base || FAILED(StringCchCopyNW(Staging, ARRAYSIZE(Staging), EvtxPath, Base - EvtxPath)) ||
+        FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), L"\\Migration")))
+        return TRUE;
+    CreateDirectoryW(Staging, NULL);
+    if (FAILED(StringCchCatW(Staging, ARRAYSIZE(Staging), Base)))
+        return TRUE;
+
+    if (GetFileAttributesW(Staging) != INVALID_FILE_ATTRIBUTES)
+        DeleteFileW(Staging);                       /* an interrupted copy: redo it */
+    if (GetFileAttributesW(EvtxPath) != INVALID_FILE_ATTRIBUTES)
+    {
+        /* migrated before; an interrupted run left the old file in place: finish step 3 */
+        if (GetFileAttributesW(Legacy) != INVALID_FILE_ATTRIBUTES)
+            MoveFileExW(Legacy, Kept, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        return TRUE;
+    }
+    if (GetFileAttributesW(Legacy) == INVALID_FILE_ATTRIBUTES)
+        return TRUE;
+
+    if (!NT_SUCCESS(ChannelCopyRecords(Name, Legacy, Staging, &Copied)))
+    {
+        DeleteFileW(Staging);
+        DPRINT1("Channel %S: staying on %S\n", Name, Legacy);
+        return FALSE;
+    }
+    ChannelCopySecurity(Legacy, Staging);
+    if (!MoveFileExW(Staging, EvtxPath, MOVEFILE_WRITE_THROUGH))
+    {
+        DPRINT1("Channel %S: cannot move %S into place (%lu); staying on %S\n", Name, Staging, GetLastError(), Legacy);
+        DeleteFileW(Staging);
+        return FALSE;
+    }
+    MoveFileExW(Legacy, Kept, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    DPRINT1("Channel %S: %lu records migrated from %S to %S\n", Name, Copied, Legacy, EvtxPath);
+    return TRUE;
+}
+
+static NTSTATUS
+ChannelStoreOpen(PCWSTR Name, PCWSTR FilePath, ULONG MaxSize, ULONG Retention, PLOGFILE *LogFile)
+{
+    WCHAR Legacy[MAX_PATH];
+
+    if (!ChannelMigrateLegacyFile(Name, FilePath, Legacy, ARRAYSIZE(Legacy)))
+        FilePath = Legacy;
+    return ChannelLogOpen(Name, FilePath, MaxSize, Retention, TRUE, FALSE, LogFile);
 }
 
 static NTSTATUS

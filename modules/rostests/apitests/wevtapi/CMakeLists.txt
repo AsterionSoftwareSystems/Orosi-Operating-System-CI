@@ -3,6 +3,8 @@ list(APPEND SOURCE
     Channel.c
     EvtFormatMessage.c
     EvtQuery.c
+    Export.c
+    Storage.c
     QueryList.c
     testlist.c)
 

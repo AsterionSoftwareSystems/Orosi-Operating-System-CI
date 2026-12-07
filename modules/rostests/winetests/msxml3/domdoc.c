@@ -18546,6 +18546,7 @@ static void test_load_system_msc(void)
         HANDLE file;
         VARIANT v;
         LONG code = 0x1234;
+        int combo;
         HRESULT hr;
 
         GetSystemDirectoryW(path, MAX_PATH);
@@ -18557,9 +18558,24 @@ static void test_load_system_msc(void)
         ReadFile(file, head, 4, &got, NULL);
         CloseHandle(file);
 
+        for (combo = 0; combo < 6; combo++)
+        {
+        BSTR pn;
         hr = CoCreateInstance(&CLSID_DOMDocument60, NULL, CLSCTX_INPROC_SERVER, &IID_IXMLDOMDocument2, (void **)&doc);
         if (hr != S_OK) return;
         IXMLDOMDocument2_put_async(doc, VARIANT_FALSE);
+        if (combo == 1 || combo == 5) IXMLDOMDocument2_put_preserveWhiteSpace(doc, VARIANT_TRUE);
+        if (combo == 5) { IXMLDOMDocument2_put_resolveExternals(doc, VARIANT_FALSE); IXMLDOMDocument2_put_validateOnParse(doc, VARIANT_FALSE); }
+        if (combo == 2 || combo == 5)
+        {
+            V_VT(&v) = VT_BOOL; V_BOOL(&v) = VARIANT_TRUE;
+            pn = SysAllocString(L"ProhibitDTD"); IXMLDOMDocument2_setProperty(doc, pn, v); SysFreeString(pn);
+        }
+        if (combo == 3 || combo == 5)
+        {
+            V_VT(&v) = VT_I4; V_I4(&v) = 128;
+            pn = SysAllocString(L"MaxElementDepth"); IXMLDOMDocument2_setProperty(doc, pn, v); SysFreeString(pn);
+        }
         hr = SHCreateStreamOnFileEx(path, STGM_READ | STGM_SHARE_DENY_WRITE, 0, FALSE, NULL, &stream);
         ok(hr == S_OK, "SHCreateStreamOnFileEx %s hr %#lx\n", wine_dbgstr_w(path), hr);
         V_VT(&v) = VT_UNKNOWN;
@@ -18573,6 +18589,10 @@ static void test_load_system_msc(void)
         }
         IStream_Release(stream);
         IXMLDOMDocument2_Release(doc);
+        ok(hr_stream == S_OK && by_stream == VARIANT_TRUE, "MSC %s combo %d size %lu head %02x%02x%02x%02x: stream hr %#lx ok %d parseError %#lx
+",
+                wine_dbgstr_w(files[i]), combo, size, head[0], head[1], head[2], head[3], hr_stream, by_stream, code);
+        }
 
         hr = CoCreateInstance(&CLSID_DOMDocument60, NULL, CLSCTX_INPROC_SERVER, &IID_IXMLDOMDocument2, (void **)&doc);
         if (hr != S_OK) return;

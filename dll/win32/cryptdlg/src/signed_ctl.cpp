@@ -98,7 +98,7 @@ struct List {
     require(GetLastError() == CRYPT_E_NOT_FOUND, GetLastError());
     if (prior) {
       decoded = decode<CTL_INFO>(X509_ASN_ENCODING, PKCS_CTL,
-                                 prior->pbCtlContent, prior->cbCtlContent);
+                                 prior->pbCtlContext, prior->cbCtlContext);
       info = *decoded;
       require(info.cCTLEntry <= 1000000 && info.SequenceNumber.cbData <= 64,
               ERROR_FILE_TOO_LARGE);

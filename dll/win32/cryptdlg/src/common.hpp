@@ -28,6 +28,9 @@ inline void require(bool ok, DWORD error = ERROR_INVALID_PARAMETER) {
 inline void require(bool ok, HRESULT error) {
   require(ok, static_cast<DWORD>(error));
 }
+inline void require(bool ok, int error) {
+  require(ok, static_cast<DWORD>(error));
+}
 inline void checked(BOOL ok) {
   if (!ok)
     throw Failure{GetLastError()};

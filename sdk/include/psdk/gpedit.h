@@ -34,7 +34,7 @@ DEFINE_GUID(REGISTRY_EXTENSION_GUID,
 #define GPO_SECTION_USER     1
 #define GPO_SECTION_MACHINE  2
 
-/* dwFlags for the Open*/New calls. */
+/* dwFlags for the Open and New calls. */
 #define GPO_OPEN_LOAD_REGISTRY  0x00000001
 #define GPO_OPEN_READ_ONLY      0x00000002
 

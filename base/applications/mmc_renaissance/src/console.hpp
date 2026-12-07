@@ -10,7 +10,7 @@ enum class Module { Computer, Devices, Disks, Events, Services, Certificates, Us
 struct Snapin { Module id; const wchar_t* key; const wchar_t* title; const wchar_t* tool; };
 const std::vector<Snapin>& catalog();
 const Snapin* lookup(const Text& key);
-struct Row {Text name,type,value;std::vector<BYTE> identity{};};
+struct Row {Text name,type,value;std::vector<BYTE> identity{};std::vector<Text> cells{};}; // cells: the module's own columns (views.cpp)
 using Rows=std::vector<Row>;
 Rows localSummary();
 Rows bootFileRows(const Text&);
@@ -47,6 +47,12 @@ void writeSetting(Module,const Target&,const Row&,const Text&,const Text&);
 Text taskDefinition(const Target&,const Text&);
 Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
+// views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.
+std::vector<const wchar_t*> columnsFor(Module);
+struct NavNode {const Snapin* snapin;Text title,channel;int parent;};
+std::vector<NavNode> navigation(const Snapin& entry,const Target&);
+Text eventGeneral(const Target&,const Row&);
+Text localTime(const FILETIME& utc);
 std::vector<Text> eventChannels(const Target&);
 bool chooseChannel(HWND,Target&);
 void certificateFile(HWND,const Target&,const Row&,bool);

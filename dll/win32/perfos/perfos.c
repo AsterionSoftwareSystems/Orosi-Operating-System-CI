@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright 2026 Leeway Open Software */
 /*
- * PerfOS provider: System (2), Memory (4), LogicalDisk (236) and Processor (238)
+ * PerfOS provider: System (2), Memory (4), PhysicalDisk (234), LogicalDisk (236), Processor (238) and
+ * Network Interface (510)
  * perflib objects with the Win11 26100 counter indices, read from kernel data.
  */
 
@@ -135,6 +136,35 @@ static const struct counter_spec disk_counters[] =
 };
 enum { DSK_FREE_PCT, DSK_FREE_PCT_BASE, DSK_FREE_MB, DSK_TIME, DSK_BYTES, DSK_READ_BYTES, DSK_WRITE_BYTES,
        DSK_TRANSFERS, DSK_QUEUE, DSK_AVG_QUEUE };
+
+static const struct counter_spec physdisk_counters[] =
+{
+    { 200,  PERF_100NSEC_TIMER },
+    { 202,  PERF_100NSEC_TIMER },
+    { 204,  PERF_100NSEC_TIMER },
+    { 218,  PERF_COUNTER_BULK_COUNT },
+    { 220,  PERF_COUNTER_BULK_COUNT },
+    { 222,  PERF_COUNTER_BULK_COUNT },
+    { 212,  PERF_COUNTER_COUNTER },
+    { 214,  PERF_COUNTER_COUNTER },
+    { 216,  PERF_COUNTER_COUNTER },
+    { 198,  PERF_COUNTER_RAWCOUNT },
+    { 1400, PERF_COUNTER_100NS_QUEUELEN_TYPE },
+};
+enum { PD_TIME, PD_READ_TIME, PD_WRITE_TIME, PD_BYTES, PD_READ_BYTES, PD_WRITE_BYTES, PD_TRANSFERS, PD_READS,
+       PD_WRITES, PD_QUEUE, PD_AVG_QUEUE };
+
+static const struct counter_spec netif_counters[] =
+{
+    { 388, PERF_COUNTER_BULK_COUNT },
+    { 264, PERF_COUNTER_BULK_COUNT },
+    { 506, PERF_COUNTER_BULK_COUNT },
+    { 400, PERF_COUNTER_BULK_COUNT },
+    { 266, PERF_COUNTER_BULK_COUNT },
+    { 452, PERF_COUNTER_BULK_COUNT },
+    { 520, PERF_COUNTER_LARGE_RAWCOUNT },
+};
+enum { NET_BYTES, NET_RECV_BYTES, NET_SENT_BYTES, NET_PACKETS, NET_RECV_PACKETS, NET_SENT_PACKETS, NET_BANDWIDTH };
 
 static DWORD counter_size(DWORD type)
 {
@@ -372,7 +402,7 @@ static void write_processor(struct writer *w, const LARGE_INTEGER *time, const L
 
     for (i = 0; i < cpus; i++)
     {
-        swprintf(names[i], ARRAY_SIZE(names[i]), L"%lu", i);
+        _snwprintf(names[i], ARRAY_SIZE(names[i]), L"%lu", i);
         for (j = i; j > 0 && wcscmp(names[order[j - 1]], names[i]) > 0; j--) order[j] = order[j - 1];
         order[j] = i;
     }
@@ -470,6 +500,167 @@ static void write_logicaldisk(struct writer *w, const LARGE_INTEGER *time, const
     end_object(&obj);
 }
 
+/* STORAGE_DEVICE_NUMBER (ntddstor.h), which the user-mode winioctl.h here does not declare */
+struct perf_device_number
+{
+    DEVICE_TYPE DeviceType;
+    ULONG DeviceNumber;
+    ULONG PartitionNumber;
+};
+
+struct physdisk_values
+{
+    ULONGLONG read_bytes, write_bytes, read_time, write_time;
+    ULONG reads, writes, queue;
+};
+
+static void put_physdisk(BYTE *block, const struct object *obj, const struct physdisk_values *v)
+{
+    put_value(block, obj->spec, obj->offsets, PD_TIME, v->read_time + v->write_time);
+    put_value(block, obj->spec, obj->offsets, PD_READ_TIME, v->read_time);
+    put_value(block, obj->spec, obj->offsets, PD_WRITE_TIME, v->write_time);
+    put_value(block, obj->spec, obj->offsets, PD_BYTES, v->read_bytes + v->write_bytes);
+    put_value(block, obj->spec, obj->offsets, PD_READ_BYTES, v->read_bytes);
+    put_value(block, obj->spec, obj->offsets, PD_WRITE_BYTES, v->write_bytes);
+    put_value(block, obj->spec, obj->offsets, PD_TRANSFERS, v->reads + v->writes);
+    put_value(block, obj->spec, obj->offsets, PD_READS, v->reads);
+    put_value(block, obj->spec, obj->offsets, PD_WRITES, v->writes);
+    put_value(block, obj->spec, obj->offsets, PD_QUEUE, v->queue);
+    put_value(block, obj->spec, obj->offsets, PD_AVG_QUEUE, v->read_time + v->write_time);
+}
+
+/* PhysicalDisk: one instance per \\.\PhysicalDriveN, named "N C: D:" after the fixed volumes on it */
+static void write_physicaldisk(struct writer *w, const LARGE_INTEGER *time, const LARGE_INTEGER *freq)
+{
+    WCHAR letters[32][80] = {{0}}, device[32], name[96], root[] = L"A:\\", volume[] = L"\\\\.\\A:";
+    DWORD drives = GetLogicalDrives(), returned;
+    struct physdisk_values total = {0};
+    struct object obj;
+    UINT i;
+
+    for (i = 0; i < 26; i++)
+    {
+        struct perf_device_number number;
+        HANDLE handle;
+
+        if (!(drives & (1 << i))) continue;
+        root[0] = volume[4] = 'A' + i;
+        if (GetDriveTypeW(root) != DRIVE_FIXED) continue;
+        handle = CreateFileW(volume, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        if (handle == INVALID_HANDLE_VALUE) continue;
+        if (DeviceIoControl(handle, IOCTL_STORAGE_GET_DEVICE_NUMBER, NULL, 0, &number, sizeof(number), &returned, NULL) &&
+            number.DeviceType == FILE_DEVICE_DISK && number.DeviceNumber < 32 && wcslen(letters[number.DeviceNumber]) < 75)
+        {
+            WCHAR letter[] = L" A:";
+            letter[1] = 'A' + i;
+            wcscat(letters[number.DeviceNumber], letter);
+        }
+        CloseHandle(handle);
+    }
+
+    begin_object(&obj, w, 234, physdisk_counters, ARRAY_SIZE(physdisk_counters), 0, time, freq);
+    for (i = 0; i < 32; i++)
+    {
+        struct physdisk_values v = {0};
+        DISK_PERFORMANCE perf;
+        HANDLE handle;
+        BYTE *block;
+
+        _snwprintf(device, ARRAY_SIZE(device), L"\\\\.\\PhysicalDrive%u", i);
+        handle = CreateFileW(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        if (handle == INVALID_HANDLE_VALUE) continue;
+        if (DeviceIoControl(handle, IOCTL_DISK_PERFORMANCE, NULL, 0, &perf, sizeof(perf), &returned, NULL))
+        {
+            v.read_bytes = perf.BytesRead.QuadPart;
+            v.write_bytes = perf.BytesWritten.QuadPart;
+            v.read_time = perf.ReadTime.QuadPart;
+            v.write_time = perf.WriteTime.QuadPart;
+            v.reads = perf.ReadCount;
+            v.writes = perf.WriteCount;
+            v.queue = perf.QueueDepth;
+        }
+        CloseHandle(handle);
+        _snwprintf(name, ARRAY_SIZE(name), L"%u%s", i, letters[i]);
+        if ((block = add_block(&obj, name))) put_physdisk(block, &obj, &v);
+        total.read_bytes += v.read_bytes;
+        total.write_bytes += v.write_bytes;
+        total.read_time += v.read_time;
+        total.write_time += v.write_time;
+        total.reads += v.reads;
+        total.writes += v.writes;
+        total.queue += v.queue;
+    }
+    {
+        BYTE *block = add_block(&obj, L"_Total");
+        if (block) put_physdisk(block, &obj, &total);
+    }
+    end_object(&obj);
+}
+
+/* MIB_IFROW as GetIfTable returns it (iphlpapi is loaded only when Network Interface is asked for) */
+struct perf_ifrow
+{
+    WCHAR wszName[256];
+    DWORD dwIndex, dwType, dwMtu, dwSpeed, dwPhysAddrLen;
+    BYTE bPhysAddr[8];
+    DWORD dwAdminStatus, dwOperStatus, dwLastChange, dwInOctets, dwInUcastPkts, dwInNUcastPkts, dwInDiscards,
+          dwInErrors, dwInUnknownProtos, dwOutOctets, dwOutUcastPkts, dwOutNUcastPkts, dwOutDiscards, dwOutErrors,
+          dwOutQLen, dwDescrLen;
+    BYTE bDescr[256];
+};
+struct perf_iftable { DWORD dwNumEntries; struct perf_ifrow table[1]; };
+#define PERF_IF_TYPE_SOFTWARE_LOOPBACK 24
+
+/* Network Interface: one instance per non-loopback interface, named after its description with the
+ * characters Windows replaces in instance names; there is no _Total instance, as on Windows */
+static void write_netif(struct writer *w, const LARGE_INTEGER *time, const LARGE_INTEGER *freq)
+{
+    DWORD (WINAPI *get_if_table)(struct perf_iftable *, ULONG *, BOOL) = NULL;
+    struct perf_iftable *table = NULL;
+    HMODULE iphlpapi = LoadLibraryW(L"iphlpapi.dll");
+    ULONG size = 0;
+    struct object obj;
+    DWORD i;
+
+    if (iphlpapi) get_if_table = (void *)GetProcAddress(iphlpapi, "GetIfTable");
+    if (get_if_table && get_if_table(NULL, &size, FALSE) == ERROR_INSUFFICIENT_BUFFER && size &&
+        (table = HeapAlloc(GetProcessHeap(), 0, size)) && get_if_table(table, &size, TRUE) != ERROR_SUCCESS)
+    {
+        HeapFree(GetProcessHeap(), 0, table);
+        table = NULL;
+    }
+
+    begin_object(&obj, w, 510, netif_counters, ARRAY_SIZE(netif_counters), 0, time, freq);
+    for (i = 0; table && i < table->dwNumEntries; i++)
+    {
+        const struct perf_ifrow *row = &table->table[i];
+        WCHAR name[257];
+        DWORD n, len = min(row->dwDescrLen, 256);
+        BYTE *block;
+
+        if (row->dwType == PERF_IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        for (n = 0; n < len && row->bDescr[n]; n++)
+        {
+            WCHAR c = row->bDescr[n];
+            name[n] = c == '(' ? '[' : c == ')' ? ']' : (c == '#' || c == '/' || c == '\\') ? '_' : c;
+        }
+        name[n] = 0;
+        if (!n) _snwprintf(name, ARRAY_SIZE(name), L"Interface %u", row->dwIndex);
+        if (!(block = add_block(&obj, name))) continue;
+        put_value(block, obj.spec, obj.offsets, NET_BYTES, (ULONGLONG)row->dwInOctets + row->dwOutOctets);
+        put_value(block, obj.spec, obj.offsets, NET_RECV_BYTES, row->dwInOctets);
+        put_value(block, obj.spec, obj.offsets, NET_SENT_BYTES, row->dwOutOctets);
+        put_value(block, obj.spec, obj.offsets, NET_PACKETS, (ULONGLONG)row->dwInUcastPkts + row->dwInNUcastPkts +
+                  row->dwOutUcastPkts + row->dwOutNUcastPkts);
+        put_value(block, obj.spec, obj.offsets, NET_RECV_PACKETS, (ULONGLONG)row->dwInUcastPkts + row->dwInNUcastPkts);
+        put_value(block, obj.spec, obj.offsets, NET_SENT_PACKETS, (ULONGLONG)row->dwOutUcastPkts + row->dwOutNUcastPkts);
+        put_value(block, obj.spec, obj.offsets, NET_BANDWIDTH, row->dwSpeed);
+    }
+    end_object(&obj);
+    if (table) HeapFree(GetProcessHeap(), 0, table);
+    if (iphlpapi) FreeLibrary(iphlpapi);
+}
+
 static DWORD g_dwOpenCount = 0;
 
 DWORD APIENTRY OpenPerfOS(LPWSTR lpDeviceNames)
@@ -488,7 +679,8 @@ DWORD APIENTRY ClosePerfOS(void)
 
 DWORD APIENTRY CollectPerfOSData(LPWSTR lpValueName, LPVOID *lppData, LPDWORD lpcbData, LPDWORD lpNumObjectTypes)
 {
-    static const DWORD system_id[] = { 2 }, memory_id[] = { 4 }, disk_id[] = { 236 }, processor_id[] = { 238 };
+    static const DWORD system_id[] = { 2 }, memory_id[] = { 4 }, disk_id[] = { 236 }, processor_id[] = { 238 },
+                       physdisk_id[] = { 234 }, netif_id[] = { 510 };
     SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION cpu[PERF_MAX_CPUS];
     struct perf_interrupt irq[PERF_MAX_CPUS];
     LARGE_INTEGER time, freq;
@@ -519,6 +711,8 @@ DWORD APIENTRY CollectPerfOSData(LPWSTR lpValueName, LPVOID *lppData, LPDWORD lp
     if (perf_query_wants(lpValueName, memory_id, 1) && write_memory(&w, &time, &freq)) objects++;
     if (perf_query_wants(lpValueName, disk_id, 1)) { write_logicaldisk(&w, &time, &freq); objects++; }
     if (perf_query_wants(lpValueName, processor_id, 1)) { write_processor(&w, &time, &freq, cpu, cpus); objects++; }
+    if (perf_query_wants(lpValueName, physdisk_id, 1)) { write_physicaldisk(&w, &time, &freq); objects++; }
+    if (perf_query_wants(lpValueName, netif_id, 1)) { write_netif(&w, &time, &freq); objects++; }
 
     if (!objects)
     {

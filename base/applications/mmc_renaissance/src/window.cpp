@@ -17,7 +17,7 @@
 #include <optional>
 namespace orosi {
 namespace {
-enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert};
+enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev};
 constexpr UINT Ready=WM_APP+1;
 struct Job{Module mode;Target target;unsigned serial;Text securityItem;};
 struct Response{Rows rows;Text error,securityItem,descriptor;};
@@ -202,6 +202,7 @@ private:
         if(id==SaveConsole&&active->id==Module::Computer&&row->type==L"Registered MMC snap-in"){
             Text registration=row->value;wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFilter=L"Management consoles (*.msc)\0*.msc\0";of.lpstrDefExt=L"msc";of.lpstrFile=path;of.nMaxFile=32768;of.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
             if(GetSaveFileNameW(&of))saveRegisteredConsole(registration,path);return;}
+        if(id==Properties&&active->id==Module::Devices&&target.machine.empty()){if(showDeviceProperties(h,row->value))refresh();return;}
         if(id==Properties){detail=itemDetails(active->id,target,*row);DialogBoxParamW(nullptr,MAKEINTRESOURCEW(3),h,detailDialog,reinterpret_cast<LPARAM>(detail.c_str()));return;}
         if(id==ReadPermissions&&hasPermissions(active->id)){
             std::lock_guard guard(worker->lock);auto n=++worker->serial;worker->result.reset();worker->job=Job{active->id,target,n,row->name};worker->cv.notify_one();SetWindowTextW(status,L"Reading permissions...");return;}
@@ -212,6 +213,12 @@ private:
             auto data=GlobalLock(mem);if(!data){GlobalFree(mem);wincheck(false,L"Lock clipboard data");}memcpy(data,detail.c_str(),(detail.size()+1)*sizeof(wchar_t));GlobalUnlock(mem);
             if(!OpenClipboard(h)){GlobalFree(mem);wincheck(false,L"Open clipboard");}
             BOOL ok=EmptyClipboard()&&SetClipboardData(CF_UNICODETEXT,mem)!=nullptr;DWORD e=GetLastError();CloseClipboard();if(!ok){GlobalFree(mem);throw Failure{L"Copy row",e,false};}return;}
+        if(id>=PauseService&&id<=RestartService&&active->id==Module::Services){Text name=row->name;
+            if(id==RestartService){controlService(target,name,ServiceOp::Stop);waitServiceState(target,name,SERVICE_STOPPED,30000);controlService(target,name,ServiceOp::Start);}
+            else controlService(target,name,id==PauseService?ServiceOp::Pause:ServiceOp::Resume);refresh();return;}
+        if(id==UninstallDev&&active->id==Module::Devices&&target.machine.empty()){
+            if(MessageBoxW(h,(L"Uninstall "+row->name+L"?\r\n"+row->value).c_str(),L"Uninstall Device",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return;
+            if(uninstallDevice(row->value))MessageBoxW(h,L"Windows requires a restart to finish the device change.",L"Device Manager",MB_OK);refresh();return;}
         if((id==Start||id==Stop)&&active->id==Module::Services){
             Text name=row->name;Text question=(id==Start?L"Start ":L"Stop ")+name+L" on "+(target.machine.empty()?L"this computer":target.machine)+L"?";
             if(MessageBoxW(h,question.c_str(),L"Services",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){changeService(target,name,id==Start);refresh();}
@@ -233,7 +240,8 @@ private:
                 bool allowed=active->id==Module::Performance||active->id==Module::Devices||active->id==Module::Events||active->id==Module::Computer||active->id==Module::Information;
                 if(auto r=selected())allowed|=active->id==Module::Certificates||active->id==Module::Tasks||!settingLabel(active->id,*r).empty();
                 ModifyMenuW(menu,Editor,MF_BYCOMMAND|MF_STRING|(allowed&&!loading&&failure.empty()?MF_ENABLED:MF_GRAYED),Editor,action);}
-            for(int id:{Start,Stop})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Services&&selected()?MF_ENABLED:MF_GRAYED));
+            for(int id:{int(Start),int(Stop),int(PauseService),int(ResumeService),int(RestartService)})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Services&&selected()?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,UninstallDev,MF_BYCOMMAND|(active->id==Module::Devices&&selected()&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
             for(int id:{Copy,Properties})EnableMenuItem(menu,id,MF_BYCOMMAND|(selected()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,231,MF_BYCOMMAND|(active->id==Module::Policy&&selected()?MF_ENABLED:MF_GRAYED));
             for(int cmd:{MountFolder,UnmountFolder})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Disks&&target.machine.empty()&&selected()&&selected()->type==L"Volume"?MF_ENABLED:MF_GRAYED));
@@ -283,7 +291,7 @@ int show(const Snapin& s,Target target,WorkspaceView view){
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
         if(msg.message==WM_KEYDOWN){if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='S'){SendMessageW(h,WM_COMMAND,234,0);continue;}if(msg.wParam==VK_F5){app.shortcut(Refresh);continue;}
             if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='F'){SetFocus(GetDlgItem(h,Search));continue;}
-            if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}}
+            if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}if(msg.wParam==VK_RETURN&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Properties);continue;}}
         if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
     }return int(msg.wParam);
 }

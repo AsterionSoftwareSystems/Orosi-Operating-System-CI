@@ -1,0 +1,3 @@
+// Orosi: mmc.exe, eventvwr.exe, perfmon.exe run highestAvailable with autoElevate, as on Windows.
+#define OROSI_CONSOLE_MANIFEST "console-highest.manifest"
+#include "console.rc"

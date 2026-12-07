@@ -344,6 +344,10 @@ ScmAccessCheckCaller(
     _Out_ PDWORD pdwGrantedAccess);
 
 BOOL
+ScmCallerHasPrivilege(
+    _In_ ULONG Privilege);
+
+BOOL
 ScmIsCallerLocalSystem(VOID);
 
 BOOL

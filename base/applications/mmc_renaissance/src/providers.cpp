@@ -82,6 +82,7 @@ Rows services(const Target& t,const Cancel& stop){
                     if(!_wcsicmp(account.c_str(),L"LocalSystem"))account=L"Local System";else if(!_wcsnicmp(account.c_str(),L"NT AUTHORITY\\",13))account=account.substr(13);}
                 n=0;QueryServiceConfig2W(svc.p,SERVICE_CONFIG_DESCRIPTION,nullptr,0,&n);std::vector<BYTE> d(n?n:1);
                 if(n&&QueryServiceConfig2W(svc.p,SERVICE_CONFIG_DESCRIPTION,d.data(),n,&n)){auto s=reinterpret_cast<SERVICE_DESCRIPTIONW*>(d.data())->lpDescription;if(s)description=s;}}
+            try{startup=startupLabel(readServiceConfig(t,e.lpServiceName));}catch(const Failure&){}
             row.cells={e.lpDisplayName,description,state==SERVICE_STOPPED?Text{}:serviceState(state),startup,account};out.push_back(std::move(row));}
         if(ok||out.size()==limit)break;
         if(!count)throw Failure{L"Service buffer limit",ERROR_MORE_DATA,false};
@@ -188,9 +189,10 @@ Text taskResult(DWORD result){
 // Last/next run from the task object, then the bounded history the Schedule service keeps for it (local only, newest first).
 void appendTaskHistory(Rows& out,const Text& path,IRegisteredTask* item){
     struct Entry{ULONGLONG start,end;DWORD result,reserved;};
-    DATE when=0;SYSTEMTIME st{};FILETIME ft{};Text detail;LONG code=0;
-    if(item->get_LastTaskResult(&code)==S_OK&&item->get_LastRunTime(&when)==S_OK&&when>0&&VariantTimeToSystemTime(when,&st))
-        detail=L"Last run "+taskTime((SystemTimeToFileTime(&st,&ft),ft))+L" ("+taskResult(static_cast<DWORD>(code))+L")";
+    DATE when=0;SYSTEMTIME st{},utc{};FILETIME ft{};Text detail;LONG code=0;
+    // get_LastRunTime is local time; the labels here are UTC.
+    if(item->get_LastTaskResult(&code)==S_OK&&item->get_LastRunTime(&when)==S_OK&&when>0&&VariantTimeToSystemTime(when,&st)&&TzSpecificLocalTimeToSystemTime(nullptr,&st,&utc))
+        detail=L"Last run "+taskTime((SystemTimeToFileTime(&utc,&ft),ft))+L" ("+taskResult(static_cast<DWORD>(code))+L")";
     else detail=L"Never run";
     if(out.size()<limit)out.push_back({path,L"Last run",detail});
     Text key=L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskState"+path;

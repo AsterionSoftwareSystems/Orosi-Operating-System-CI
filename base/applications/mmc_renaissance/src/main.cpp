@@ -6,6 +6,7 @@ namespace {
 using namespace orosi;
 int execute(const std::vector<Text>& args){
     auto stem=std::filesystem::path(modulePath()).stem().wstring();
+    if(args.empty()&&(!_wcsicmp(stem.c_str(),L"msconfig")||!_wcsicmp(stem.c_str(),L"msconfig_new")))return showConfiguration();
     auto entry=lookup(stem);const Snapin* active=entry?entry:&catalog().front();
     Target target;target.machineCertificates=!_wcsicmp(stem.c_str(),L"certlm");
     Text report, pendingDocument;WorkspaceView workspace;

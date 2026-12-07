@@ -11,6 +11,7 @@
 #include <windef.h>
 #include <winbase.h>
 #include <lm.h>
+#include <sddl.h>
 
 #define TEST_SHARE L"OrosiShareTest$"
 
@@ -132,6 +133,54 @@ static VOID TestGetInfo(VOID)
     ok(status == NERR_NetNameNotFound, "GetInfo(missing): %lu\n", status);
 }
 
+/* A share security descriptor is checked within the size the caller gives (SetInfo 1501, Add 502) */
+static VOID TestSecurityDescriptors(LPWSTR path)
+{
+    PSECURITY_DESCRIPTOR sd = NULL;
+    SHARE_INFO_1501 info1501;
+    SHARE_INFO_502 add502 = {0};
+    ULONG len = 0;
+    DWORD parm_err = 0;
+    NET_API_STATUS status;
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"O:BAG:BAD:(A;;FA;;;WD)", SDDL_REVISION_1, &sd, &len))
+    {
+        skip("no security descriptor: %lu\n", GetLastError());
+        return;
+    }
+
+    info1501.shi1501_reserved = len;
+    info1501.shi1501_security_descriptor = sd;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == NERR_Success, "SetInfo(1501): %lu\n", status);
+
+    /* the owner, group and DACL lie past a size cut in half */
+    info1501.shi1501_reserved = len / 2;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == ERROR_INVALID_SECURITY_DESCR, "SetInfo(1501) with a short size: %lu\n", status);
+    info1501.shi1501_reserved = 8;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == ERROR_INVALID_SECURITY_DESCR, "SetInfo(1501) shorter than the header: %lu\n", status);
+
+    add502.shi502_netname = TEST_SHARE L"2";
+    add502.shi502_type = STYPE_DISKTREE;
+    add502.shi502_remark = L"";
+    add502.shi502_max_uses = (DWORD)-1;
+    add502.shi502_path = path;
+    add502.shi502_reserved = len / 2;
+    add502.shi502_security_descriptor = sd;
+    status = NetShareAdd(NULL, 502, (LPBYTE)&add502, &parm_err);
+    ok(status == ERROR_INVALID_SECURITY_DESCR, "Add(502) with a short size: %lu\n", status);
+    if (status == NERR_Success) NetShareDel(NULL, TEST_SHARE L"2", 0);
+
+    add502.shi502_reserved = len;
+    status = NetShareAdd(NULL, 502, (LPBYTE)&add502, &parm_err);
+    ok(status == NERR_Success, "Add(502): %lu\n", status);
+    if (status == NERR_Success) NetShareDel(NULL, TEST_SHARE L"2", 0);
+
+    LocalFree(sd);
+}
+
 static VOID TestAddSetDel(VOID)
 {
     WCHAR path[MAX_PATH], bad[MAX_PATH];
@@ -185,6 +234,8 @@ static VOID TestAddSetDel(VOID)
         ok(!wcscmp(info2->shi2_remark, L"changed remark"), "remark after SetInfo %S\n", info2->shi2_remark);
         NetApiBufferFree(info2);
     }
+
+    TestSecurityDescriptors(path);
 
     status = NetShareDel(NULL, TEST_SHARE, 0);
     ok(status == NERR_Success, "NetShareDel: %lu\n", status);

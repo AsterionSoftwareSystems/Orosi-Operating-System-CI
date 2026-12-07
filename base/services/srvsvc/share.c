@@ -17,6 +17,8 @@
 #include <wchar.h>
 #include <lmerr.h>
 
+NTSYSAPI BOOLEAN NTAPI RtlValidRelativeSecurityDescriptor(PSECURITY_DESCRIPTOR, ULONG, SECURITY_INFORMATION);
+
 WINE_DEFAULT_DEBUG_CHANNEL(srvsvc);
 
 #define STYPE_DISKTREE  0
@@ -252,6 +254,14 @@ static DWORD delete_share( const WCHAR *name )
         RegCloseKey( key );
     }
     return ret ? NERR_NetNameNotFound : NERR_Success;
+}
+
+/* A self-relative security descriptor from a client, validated within the size the client gave:
+ * nothing it points to (owner, group, ACLs) may lie past that size */
+static BOOL valid_client_sd( const void *sd, DWORD size )
+{
+    return sd && size >= sizeof(SECURITY_DESCRIPTOR_RELATIVE) &&
+           RtlValidRelativeSecurityDescriptor( (PSECURITY_DESCRIPTOR)sd, size, 0 );
 }
 
 /* Levels 2 and 502 and every change need an administrator, as on Windows */
@@ -549,7 +559,7 @@ static DWORD share_from_info( DWORD level, LPSHARE_INFO info, struct share *shar
         share->max_uses = info->ShareInfo502->shi502_max_uses;
         if (info->ShareInfo502->shi502_security_descriptor && info->ShareInfo502->shi502_reserved)
         {
-            if (!IsValidSecurityDescriptor( info->ShareInfo502->shi502_security_descriptor ))
+            if (!valid_client_sd( info->ShareInfo502->shi502_security_descriptor, info->ShareInfo502->shi502_reserved ))
                 return ERROR_INVALID_SECURITY_DESCR;
             share->sd_size = info->ShareInfo502->shi502_reserved;
             if (!(share->sd = malloc( share->sd_size ))) return ERROR_NOT_ENOUGH_MEMORY;
@@ -673,8 +683,9 @@ NetrShareSetInfo(
         ret = save_share( share );
         break;
     case 1501:
-        if (!ShareInfo->ShareInfo1501 || !ShareInfo->ShareInfo1501->shi1501_security_descriptor ||
-            !IsValidSecurityDescriptor( ShareInfo->ShareInfo1501->shi1501_security_descriptor ))
+        if (!ShareInfo->ShareInfo1501 ||
+            !valid_client_sd( ShareInfo->ShareInfo1501->shi1501_security_descriptor,
+                              ShareInfo->ShareInfo1501->shi1501_reserved ))
         {
             ret = ERROR_INVALID_SECURITY_DESCR;
             break;

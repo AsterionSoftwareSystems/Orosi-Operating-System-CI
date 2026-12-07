@@ -79,6 +79,10 @@ UINT get_type_size( CIMTYPE type )
         return sizeof(WCHAR *);
     case CIM_REAL32:
         return sizeof(FLOAT);
+#ifdef __REACTOS__
+    case CIM_OBJECT:
+        return sizeof(IUnknown *);
+#endif
     default:
         ERR( "unhandled type %lu\n", type );
         break;

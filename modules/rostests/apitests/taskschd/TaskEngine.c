@@ -17,6 +17,7 @@
 #include <initguid.h>
 #include <taskschd.h>
 #include <strsafe.h>
+#include <aclapi.h>
 
 #ifndef SCHED_S_TASK_RUNNING
 #define SCHED_S_TASK_RUNNING        ((HRESULT)0x00041301)
@@ -489,6 +490,30 @@ static void test_security_descriptor(ITaskFolder *root)
     ok(hr == S_OK && sddl && wcsstr(sddl, L"(A;;FA;;;SY)") && wcsstr(sddl, L"(A;;FA;;;BA)") && !wcsstr(sddl, L"(A;;FR;;;WD)"),
        "read back: 0x%08lx %S\n", hr, sddl ? sddl : L"(null)");
     SysFreeString(sddl);
+    if (hr != S_OK)
+    {
+        static const DWORD infos[] = { DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION,
+                                       OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION };
+        WCHAR file[MAX_PATH];
+        PSECURITY_DESCRIPTOR fsd;
+        unsigned int k;
+        DWORD err;
+
+        GetSystemDirectoryW(file, ARRAYSIZE(file));
+        StringCchCatW(file, ARRAYSIZE(file), L"\\Tasks\\");
+        StringCchCatW(file, ARRAYSIZE(file), name);
+        for (k = 0; k < ARRAYSIZE(infos); k++)
+        {
+            fsd = NULL;
+            err = GetNamedSecurityInfoW(file, SE_FILE_OBJECT, infos[k], NULL, NULL, NULL, NULL, &fsd);
+            ok(!err, "diag: direct GetNamedSecurityInfo(%#lx) on %s: %lu\n", infos[k], wine_dbgstr_w(file), err);
+            if (fsd) LocalFree(fsd);
+            sddl = NULL;
+            hr = IRegisteredTask_GetSecurityDescriptor(task, infos[k], &sddl);
+            ok(hr == S_OK, "diag: service Get(%#lx): 0x%08lx\n", infos[k], hr);
+            SysFreeString(sddl);
+        }
+    }
 
     set = SysAllocString(L"not an sddl");
     hr = IRegisteredTask_SetSecurityDescriptor(task, set, 0);

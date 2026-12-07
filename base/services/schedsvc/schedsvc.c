@@ -954,8 +954,58 @@ HRESULT __cdecl SchRpcDelete(const WCHAR *path, DWORD flags)
 
 HRESULT __cdecl SchRpcRename(const WCHAR *path, const WCHAR *name, DWORD flags)
 {
-    FIXME("%s,%s,%#lx: stub\n", debugstr_w(path), debugstr_w(name), flags);
-    return E_NOTIMPL;
+    WCHAR *new_path, *old_full, *new_full, *slash;
+    SIZE_T len;
+    HRESULT hr;
+
+    TRACE("%s,%s,%#lx\n", debugstr_w(path), debugstr_w(name), flags);
+
+    if (flags) return E_INVALIDARG;
+    if (!path || !name || !*name) return E_INVALIDARG;
+    while (*path == '\\' || *path == '/') path++;
+    if (!*path) return E_ACCESSDENIED;
+    if (wcspbrk(name, L"\\/")) return E_INVALIDARG;
+    if (!engine_valid_path(path)) return E_INVALIDARG;
+
+    hr = engine_check_task_access(path);
+    if (FAILED(hr)) return hr;
+
+    /* the new path is the old parent folder plus the new leaf name */
+    len = wcslen(path) + wcslen(name) + 2;
+    new_path = malloc(len * sizeof(WCHAR));
+    if (!new_path) return E_OUTOFMEMORY;
+    wcscpy(new_path, path);
+    slash = wcsrchr(new_path, '\\');
+    if (!slash) slash = wcsrchr(new_path, '/');
+    if (slash) wcscpy(slash + 1, name);
+    else wcscpy(new_path, name);
+    if (!engine_valid_path(new_path))
+    {
+        free(new_path);
+        return E_INVALIDARG;
+    }
+
+    old_full = get_full_name(path, NULL);
+    new_full = get_full_name(new_path, NULL);
+    if (!old_full || !new_full)
+        hr = E_OUTOFMEMORY;
+    else
+    {
+        engine_lock();
+        if (MoveFileExW(old_full, new_full, 0)) hr = S_OK;
+        else hr = HRESULT_FROM_WIN32(GetLastError());
+        engine_unlock();
+        if (hr == S_OK)
+        {
+            engine_task_deleted(path);
+            engine_notify_changed();
+        }
+    }
+
+    free(old_full);
+    free(new_full);
+    free(new_path);
+    return hr;
 }
 
 HRESULT __cdecl SchRpcScheduledRuntimes(const WCHAR *path, SYSTEMTIME *start, SYSTEMTIME *end, DWORD flags,

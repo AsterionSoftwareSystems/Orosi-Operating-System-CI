@@ -7785,6 +7785,831 @@ static enum fill_status fill_sounddevice( struct table *table, const struct expr
 }
 #endif
 
+/* Win32_PerfFormattedData_*: Win11 26100 schema. Rates and percentages are the
+ * delta between two raw samples; Caption, Description, Frequency_* and Timestamp_*
+ * are NULL in formatted classes on Windows too. */
+#define PERF_NULL64 (~(UINT64)0)
+#define PERF_HEADER_COLUMNS(name_flags) \
+    { L"Caption",            CIM_STRING }, \
+    { L"Description",        CIM_STRING }, \
+    { L"Name",               CIM_STRING|name_flags }, \
+    { L"Frequency_Object",   CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Frequency_PerfTime", CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Frequency_Sys100NS", CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Timestamp_Object",   CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Timestamp_PerfTime", CIM_UINT64|COL_FLAG_NULLABLE }, \
+    { L"Timestamp_Sys100NS", CIM_UINT64|COL_FLAG_NULLABLE }
+
+static const struct column col_perf_processor[] =
+{
+    PERF_HEADER_COLUMNS(COL_FLAG_DYNAMIC|COL_FLAG_KEY),
+    { L"C1TransitionsPersec",   CIM_UINT64 },
+    { L"C2TransitionsPersec",   CIM_UINT64 },
+    { L"C3TransitionsPersec",   CIM_UINT64 },
+    { L"DPCRate",               CIM_UINT32 },
+    { L"DPCsQueuedPersec",      CIM_UINT32 },
+    { L"InterruptsPersec",      CIM_UINT32 },
+    { L"PercentC1Time",         CIM_UINT64 },
+    { L"PercentC2Time",         CIM_UINT64 },
+    { L"PercentC3Time",         CIM_UINT64 },
+    { L"PercentDPCTime",        CIM_UINT64 },
+    { L"PercentIdleTime",       CIM_UINT64 },
+    { L"PercentInterruptTime",  CIM_UINT64 },
+    { L"PercentPrivilegedTime", CIM_UINT64 },
+    { L"PercentProcessorTime",  CIM_UINT64 },
+    { L"PercentUserTime",       CIM_UINT64 },
+};
+static const struct column col_perf_memory[] =
+{
+    PERF_HEADER_COLUMNS(0),
+    { L"AvailableBytes",                       CIM_UINT64 },
+    { L"AvailableKBytes",                      CIM_UINT64 },
+    { L"AvailableMBytes",                      CIM_UINT64 },
+    { L"CacheBytes",                           CIM_UINT64 },
+    { L"CacheBytesPeak",                       CIM_UINT64 },
+    { L"CacheFaultsPersec",                    CIM_UINT32 },
+    { L"CommitLimit",                          CIM_UINT64 },
+    { L"CommittedBytes",                       CIM_UINT64 },
+    { L"DemandZeroFaultsPersec",               CIM_UINT32 },
+    { L"FreeAndZeroPageListBytes",             CIM_UINT64 },
+    { L"FreeSystemPageTableEntries",           CIM_UINT32 },
+    { L"LongTermAverageStandbyCacheLifetimes", CIM_UINT32 },
+    { L"ModifiedPageListBytes",                CIM_UINT64 },
+    { L"PageFaultsPersec",                     CIM_UINT32 },
+    { L"PageReadsPersec",                      CIM_UINT32 },
+    { L"PagesInputPersec",                     CIM_UINT32 },
+    { L"PagesOutputPersec",                    CIM_UINT32 },
+    { L"PagesPersec",                          CIM_UINT32 },
+    { L"PageWritesPersec",                     CIM_UINT32 },
+    { L"PercentCommittedBytesInUse",           CIM_UINT32 },
+    { L"PoolNonpagedAllocs",                   CIM_UINT32 },
+    { L"PoolNonpagedBytes",                    CIM_UINT64 },
+    { L"PoolPagedAllocs",                      CIM_UINT32 },
+    { L"PoolPagedBytes",                       CIM_UINT64 },
+    { L"PoolPagedResidentBytes",               CIM_UINT64 },
+    { L"StandbyCacheCoreBytes",                CIM_UINT64 },
+    { L"StandbyCacheNormalPriorityBytes",      CIM_UINT64 },
+    { L"StandbyCacheReserveBytes",             CIM_UINT64 },
+    { L"SystemCacheResidentBytes",             CIM_UINT64 },
+    { L"SystemCodeResidentBytes",              CIM_UINT64 },
+    { L"SystemCodeTotalBytes",                 CIM_UINT64 },
+    { L"SystemDriverResidentBytes",            CIM_UINT64 },
+    { L"SystemDriverTotalBytes",               CIM_UINT64 },
+    { L"TransitionFaultsPersec",               CIM_UINT32 },
+    { L"TransitionPagesRePurposedPersec",      CIM_UINT32 },
+    { L"WriteCopiesPersec",                    CIM_UINT32 },
+};
+static const struct column col_perf_logicaldisk[] =
+{
+    PERF_HEADER_COLUMNS(COL_FLAG_DYNAMIC|COL_FLAG_KEY),
+    { L"AvgDiskBytesPerRead",     CIM_UINT64 },
+    { L"AvgDiskBytesPerTransfer", CIM_UINT64 },
+    { L"AvgDiskBytesPerWrite",    CIM_UINT64 },
+    { L"AvgDiskQueueLength",      CIM_UINT64 },
+    { L"AvgDiskReadQueueLength",  CIM_UINT64 },
+    { L"AvgDisksecPerRead",       CIM_UINT32 },
+    { L"AvgDisksecPerTransfer",   CIM_UINT32 },
+    { L"AvgDisksecPerWrite",      CIM_UINT32 },
+    { L"AvgDiskWriteQueueLength", CIM_UINT64 },
+    { L"CurrentDiskQueueLength",  CIM_UINT32 },
+    { L"DiskBytesPersec",         CIM_UINT64 },
+    { L"DiskReadBytesPersec",     CIM_UINT64 },
+    { L"DiskReadsPersec",         CIM_UINT32 },
+    { L"DiskTransfersPersec",     CIM_UINT32 },
+    { L"DiskWriteBytesPersec",    CIM_UINT64 },
+    { L"DiskWritesPersec",        CIM_UINT32 },
+    { L"FreeMegabytes",           CIM_UINT32 },
+    { L"PercentDiskReadTime",     CIM_UINT64 },
+    { L"PercentDiskTime",         CIM_UINT64 },
+    { L"PercentDiskWriteTime",    CIM_UINT64 },
+    { L"PercentFreeSpace",        CIM_UINT32 },
+    { L"PercentIdleTime",         CIM_UINT64 },
+    { L"SplitIOPerSec",           CIM_UINT32 },
+};
+
+#pragma pack(push,1)
+struct record_perf_header
+{
+    const WCHAR *caption;
+    const WCHAR *description;
+    const WCHAR *name;
+    UINT64       frequency[3];
+    UINT64       timestamp[3];
+};
+struct record_perf_processor
+{
+    struct record_perf_header hdr;
+    UINT64 c1_transitions;
+    UINT64 c2_transitions;
+    UINT64 c3_transitions;
+    UINT32 dpc_rate;
+    UINT32 dpcs_queued;
+    UINT32 interrupts;
+    UINT64 percent_c1;
+    UINT64 percent_c2;
+    UINT64 percent_c3;
+    UINT64 percent_dpc;
+    UINT64 percent_idle;
+    UINT64 percent_interrupt;
+    UINT64 percent_privileged;
+    UINT64 percent_processor;
+    UINT64 percent_user;
+};
+struct record_perf_memory
+{
+    struct record_perf_header hdr;
+    UINT64 available_bytes;
+    UINT64 available_kbytes;
+    UINT64 available_mbytes;
+    UINT64 cache_bytes;
+    UINT64 cache_bytes_peak;
+    UINT32 cache_faults;
+    UINT64 commit_limit;
+    UINT64 committed_bytes;
+    UINT32 demand_zero_faults;
+    UINT64 free_and_zero_bytes;
+    UINT32 free_ptes;
+    UINT32 standby_lifetimes;
+    UINT64 modified_bytes;
+    UINT32 page_faults;
+    UINT32 page_reads;
+    UINT32 pages_input;
+    UINT32 pages_output;
+    UINT32 pages;
+    UINT32 page_writes;
+    UINT32 percent_committed;
+    UINT32 pool_nonpaged_allocs;
+    UINT64 pool_nonpaged_bytes;
+    UINT32 pool_paged_allocs;
+    UINT64 pool_paged_bytes;
+    UINT64 pool_paged_resident;
+    UINT64 standby_core;
+    UINT64 standby_normal;
+    UINT64 standby_reserve;
+    UINT64 system_cache_resident;
+    UINT64 system_code_resident;
+    UINT64 system_code_total;
+    UINT64 system_driver_resident;
+    UINT64 system_driver_total;
+    UINT32 transition_faults;
+    UINT32 transition_repurposed;
+    UINT32 write_copies;
+};
+struct record_perf_logicaldisk
+{
+    struct record_perf_header hdr;
+    UINT64 avg_bytes_per_read;
+    UINT64 avg_bytes_per_transfer;
+    UINT64 avg_bytes_per_write;
+    UINT64 avg_queue;
+    UINT64 avg_read_queue;
+    UINT32 avg_sec_per_read;
+    UINT32 avg_sec_per_transfer;
+    UINT32 avg_sec_per_write;
+    UINT64 avg_write_queue;
+    UINT32 current_queue;
+    UINT64 bytes;
+    UINT64 read_bytes;
+    UINT32 reads;
+    UINT32 transfers;
+    UINT64 write_bytes;
+    UINT32 writes;
+    UINT32 free_megabytes;
+    UINT64 percent_read_time;
+    UINT64 percent_disk_time;
+    UINT64 percent_write_time;
+    UINT32 percent_free_space;
+    UINT64 percent_idle;
+    UINT32 split_io;
+};
+#pragma pack(pop)
+
+/* NT information classes and layouts that the public winternl.h keeps opaque */
+#define PERF_SYSTEM_PERFORMANCE_INFORMATION  2
+#define PERF_SYSTEM_INTERRUPT_INFORMATION   23
+#define PERF_SYSTEM_FILECACHE_INFORMATION   21
+#define PERF_SYSTEM_MEMORY_LIST_INFORMATION 80
+
+struct perf_system_performance
+{
+    LARGE_INTEGER IdleProcessTime;
+    LARGE_INTEGER IoTransferCount[3];
+    ULONG IoOperationCount[3];
+    ULONG AvailablePages;
+    ULONG CommittedPages;
+    ULONG CommitLimit;
+    ULONG PeakCommitment;
+    ULONG PageFaultCount;
+    ULONG CopyOnWriteCount;
+    ULONG TransitionCount;
+    ULONG CacheTransitionCount;
+    ULONG DemandZeroCount;
+    ULONG PageReadCount;
+    ULONG PageReadIoCount;
+    ULONG CacheReadCount;
+    ULONG CacheIoCount;
+    ULONG DirtyPagesWriteCount;
+    ULONG DirtyWriteIoCount;
+    ULONG MappedPagesWriteCount;
+    ULONG MappedWriteIoCount;
+    ULONG PagedPoolPages;
+    ULONG NonPagedPoolPages;
+    ULONG PagedPoolAllocs;
+    ULONG PagedPoolFrees;
+    ULONG NonPagedPoolAllocs;
+    ULONG NonPagedPoolFrees;
+    ULONG FreeSystemPtes;
+    ULONG ResidentSystemCodePage;
+    ULONG TotalSystemDriverPages;
+    ULONG TotalSystemCodePages;
+    ULONG NonPagedPoolLookasideHits;
+    ULONG PagedPoolLookasideHits;
+    ULONG AvailablePagedPoolPages;
+    ULONG ResidentSystemCachePage;
+    ULONG ResidentPagedPoolPage;
+    ULONG ResidentSystemDriverPage;
+};
+struct perf_interrupt
+{
+    ULONG ContextSwitches;
+    ULONG DpcCount;
+    ULONG DpcRate;
+    ULONG TimeIncrement;
+    ULONG DpcBypassCount;
+    ULONG ApcBypassCount;
+};
+struct perf_filecache
+{
+    SIZE_T CurrentSize;
+    SIZE_T PeakSize;
+    ULONG  PageFaultCount;
+    SIZE_T MinimumWorkingSet;
+    SIZE_T MaximumWorkingSet;
+    SIZE_T CurrentSizeIncludingTransitionInPages;
+    SIZE_T PeakSizeIncludingTransitionInPages;
+    ULONG  TransitionRePurposeCount;
+    ULONG  Flags;
+};
+struct perf_memory_list
+{
+    SIZE_T ZeroPageCount;
+    SIZE_T FreePageCount;
+    SIZE_T ModifiedPageCount;
+    SIZE_T ModifiedNoWritePageCount;
+    SIZE_T BadPageCount;
+    SIZE_T PageCountByPriority[8];
+    SIZE_T RepurposedPagesByPriority[8];
+    SIZE_T ModifiedPageCountPageFile;
+};
+
+#define PERF_MAX_CPUS 64
+#ifndef IOCTL_DISK_PERFORMANCE
+#define IOCTL_DISK_PERFORMANCE CTL_CODE(IOCTL_DISK_BASE, 0x0008, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#endif
+struct perf_disk_performance
+{
+    LARGE_INTEGER BytesRead;
+    LARGE_INTEGER BytesWritten;
+    LARGE_INTEGER ReadTime;
+    LARGE_INTEGER WriteTime;
+    LARGE_INTEGER IdleTime;
+    ULONG ReadCount;
+    ULONG WriteCount;
+    ULONG QueueDepth;
+    ULONG SplitCount;
+    LARGE_INTEGER QueryTime;
+    ULONG StorageDeviceNumber;
+    WCHAR StorageManagerName[8];
+};
+
+struct perf_cpu_sample
+{
+    ULONG count;
+    /* DpcTime, InterruptTime and InterruptCount are Reserved1[0], Reserved1[1] and Reserved2 */
+    SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION cpu[PERF_MAX_CPUS];
+    struct perf_interrupt irq[PERF_MAX_CPUS];
+};
+struct perf_memory_sample
+{
+    union { struct perf_system_performance info; BYTE raw[344]; } sys;
+    struct perf_filecache cache;
+    struct perf_memory_list list;
+    BOOL have_cache;
+    BOOL have_list;
+};
+struct perf_disk
+{
+    WCHAR name[3];
+    ULARGE_INTEGER free;
+    ULARGE_INTEGER total;
+    BOOL have_perf;
+    struct perf_disk_performance perf;
+};
+struct perf_disk_sample
+{
+    ULONG count;
+    struct perf_disk disk[26];
+};
+
+/* The last sample of each class is kept so that a poller (Performance Monitor)
+ * gets the rate since its previous query without waiting. */
+struct perf_cache
+{
+    LONGLONG time;
+    void *sample;
+};
+static struct perf_cache perf_cache_cpu, perf_cache_memory, perf_cache_disk;
+
+static CRITICAL_SECTION perf_cs;
+static CRITICAL_SECTION_DEBUG perf_cs_debug =
+{
+    0, 0, &perf_cs,
+    { &perf_cs_debug.ProcessLocksList, &perf_cs_debug.ProcessLocksList },
+      0, 0, { (DWORD_PTR)(__FILE__ ": perf_cs") }
+};
+static CRITICAL_SECTION perf_cs = { &perf_cs_debug, -1, 0, 0, 0, 0 };
+
+static void *take_cpu_sample( void )
+{
+    struct perf_cpu_sample *sample;
+    ULONG count = min( NtCurrentTeb()->Peb->NumberOfProcessors, PERF_MAX_CPUS );
+
+    if (!count || !(sample = calloc( 1, sizeof(*sample) ))) return NULL;
+    sample->count = count;
+    if (NtQuerySystemInformation( SystemProcessorPerformanceInformation, sample->cpu,
+                                  count * sizeof(*sample->cpu), NULL ))
+    {
+        free( sample );
+        return NULL;
+    }
+    /* DPC counts are optional; they stay zero when the kernel does not report them */
+    if (NtQuerySystemInformation( PERF_SYSTEM_INTERRUPT_INFORMATION, sample->irq,
+                                  count * sizeof(*sample->irq), NULL ))
+        memset( sample->irq, 0, count * sizeof(*sample->irq) );
+    return sample;
+}
+
+
+static void *take_memory_sample( void )
+{
+    struct perf_memory_sample *sample;
+    ULONG len = 0;
+
+    if (!(sample = calloc( 1, sizeof(*sample) ))) return NULL;
+    if (NtQuerySystemInformation( PERF_SYSTEM_PERFORMANCE_INFORMATION, &sample->sys, sizeof(sample->sys), &len ) &&
+        (len < sizeof(sample->sys.info) || len > sizeof(sample->sys) ||
+         NtQuerySystemInformation( PERF_SYSTEM_PERFORMANCE_INFORMATION, &sample->sys, len, NULL )))
+    {
+        free( sample );
+        return NULL;
+    }
+    sample->have_cache = !NtQuerySystemInformation( PERF_SYSTEM_FILECACHE_INFORMATION, &sample->cache,
+                                                    sizeof(sample->cache), NULL );
+    sample->have_list = !NtQuerySystemInformation( PERF_SYSTEM_MEMORY_LIST_INFORMATION, &sample->list,
+                                                   sizeof(sample->list), NULL );
+    return sample;
+}
+
+static void *take_disk_sample( void )
+{
+    struct perf_disk_sample *sample;
+    DWORD drives = GetLogicalDrives(), returned;
+    WCHAR root[] = L"A:\\", device[] = L"\\\\.\\A:";
+    HANDLE handle;
+    UINT i;
+
+    if (!(sample = calloc( 1, sizeof(*sample) ))) return NULL;
+    for (i = 0; i < 26; i++)
+    {
+        struct perf_disk *disk = &sample->disk[sample->count];
+
+        if (!(drives & (1 << i))) continue;
+        root[0] = device[4] = 'A' + i;
+        if (GetDriveTypeW( root ) != DRIVE_FIXED) continue;
+        if (!GetDiskFreeSpaceExW( root, NULL, &disk->total, &disk->free )) continue;
+
+        disk->name[0] = 'A' + i;
+        disk->name[1] = ':';
+        handle = CreateFileW( device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL );
+        if (handle != INVALID_HANDLE_VALUE)
+        {
+            disk->have_perf = DeviceIoControl( handle, IOCTL_DISK_PERFORMANCE, NULL, 0, &disk->perf,
+                                               sizeof(disk->perf), &returned, NULL );
+            CloseHandle( handle );
+        }
+        sample->count++;
+    }
+    return sample;
+}
+
+static LONGLONG perf_now( void )
+{
+    LARGE_INTEGER counter, frequency;
+    QueryPerformanceFrequency( &frequency );
+    QueryPerformanceCounter( &counter );
+    return (LONGLONG)((double)counter.QuadPart * 10000000.0 / frequency.QuadPart);
+}
+
+/* Returns the previous and the current sample (both owned by the caller) and the
+ * time between them in 100 ns units. Without a usable previous sample a baseline
+ * is taken first, as Win32_Processor.LoadPercentage does. */
+static BOOL get_perf_samples( struct perf_cache *cache, void *(*take)(void), SIZE_T size,
+                              void **prev, void **cur, LONGLONG *elapsed )
+{
+    void *copy;
+    LONGLONG now;
+
+    EnterCriticalSection( &perf_cs );
+    now = perf_now();
+    if (!cache->sample || now - cache->time < 1000000 || now - cache->time > 100000000)
+    {
+        free( cache->sample );
+        cache->sample = take();
+        cache->time = perf_now();
+        Sleep( 250 );
+    }
+    *prev = cache->sample;
+    *elapsed = 0;
+    *cur = take();
+    now = perf_now();
+    cache->sample = NULL;
+    if (*prev && *cur)
+    {
+        *elapsed = now - cache->time;
+        /* keep a private copy of the current sample for the next query */
+        if ((copy = malloc( size )))
+        {
+            memcpy( copy, *cur, size );
+            cache->sample = copy;
+            cache->time = now;
+        }
+    }
+    LeaveCriticalSection( &perf_cs );
+
+    if (*prev && *cur && *elapsed > 0) return TRUE;
+    free( *prev );
+    free( *cur );
+    *prev = *cur = NULL;
+    return FALSE;
+}
+
+static UINT64 perf_rate( UINT64 delta, LONGLONG elapsed )
+{
+    return elapsed > 0 ? (UINT64)((double)delta * 10000000.0 / elapsed) : 0;
+}
+
+static UINT64 perf_percent( LONGLONG part, LONGLONG whole, BOOL clamp )
+{
+    UINT64 ret;
+    if (part <= 0 || whole <= 0) return 0;
+    ret = (UINT64)((double)part * 100.0 / whole);
+    return (clamp && ret > 100) ? 100 : ret;
+}
+
+static void init_perf_header( struct record_perf_header *hdr, const WCHAR *name )
+{
+    UINT i;
+    hdr->caption = NULL;
+    hdr->description = NULL;
+    hdr->name = name;
+    for (i = 0; i < 3; i++) hdr->frequency[i] = hdr->timestamp[i] = PERF_NULL64;
+}
+
+struct perf_cpu_delta
+{
+    LONGLONG idle, kernel, user, dpc, interrupt;
+    ULONG interrupts, dpcs, dpc_rate;
+};
+
+static void fill_perf_processor_record( struct record_perf_processor *rec, const struct perf_cpu_delta *d,
+                                        LONGLONG elapsed )
+{
+    LONGLONG total = d->kernel + d->user, idle = d->idle;
+
+    if (idle > total) idle = total;
+    rec->c1_transitions = rec->c2_transitions = rec->c3_transitions = 0;
+    rec->dpc_rate = d->dpc_rate;
+    rec->dpcs_queued = (UINT32)perf_rate( d->dpcs, elapsed );
+    rec->interrupts = (UINT32)perf_rate( d->interrupts, elapsed );
+    rec->percent_idle = perf_percent( idle, total, TRUE );
+    /* no C-state breakdown is reported by the kernel, so all idle time counts as C1 */
+    rec->percent_c1 = rec->percent_idle;
+    rec->percent_c2 = rec->percent_c3 = 0;
+    rec->percent_dpc = perf_percent( d->dpc, total, TRUE );
+    rec->percent_interrupt = perf_percent( d->interrupt, total, TRUE );
+    rec->percent_privileged = perf_percent( d->kernel - idle, total, TRUE );
+    rec->percent_processor = perf_percent( total - idle, total, TRUE );
+    rec->percent_user = perf_percent( d->user, total, TRUE );
+}
+
+static enum fill_status fill_perf_processor( struct table *table, const struct expr *cond )
+{
+    struct perf_cpu_sample *prev, *cur;
+    struct perf_cpu_delta d, sum = {0};
+    struct record_perf_processor *rec;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    UINT *order, i, j, row = 0, offset = 0;
+    LONGLONG elapsed;
+    WCHAR name[11], (*names)[11];
+
+    if (!get_perf_samples( &perf_cache_cpu, take_cpu_sample, sizeof(struct perf_cpu_sample),
+                           (void **)&prev, (void **)&cur, &elapsed ) || prev->count != cur->count)
+        goto failed;
+
+    order = malloc( cur->count * sizeof(*order) );
+    names = malloc( cur->count * sizeof(*names) );
+    if (!order || !names || !resize_table( table, cur->count + 1, sizeof(*rec) ))
+    {
+        free( order );
+        free( names );
+        goto failed;
+    }
+    /* Windows lists the instances in string order ("0", "1", "10", ... "_Total") */
+    for (i = 0; i < cur->count; i++)
+    {
+        swprintf( names[i], ARRAY_SIZE(names[i]), L"%u", i );
+        for (j = i; j > 0 && wcscmp( names[order[j - 1]], names[i] ) > 0; j--) order[j] = order[j - 1];
+        order[j] = i;
+    }
+
+    for (i = 0; i <= cur->count; i++)
+    {
+        if (i < cur->count)
+        {
+            UINT n = order[i];
+            const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION *a = &prev->cpu[n], *b = &cur->cpu[n];
+
+            d.idle = b->IdleTime.QuadPart - a->IdleTime.QuadPart;
+            d.kernel = b->KernelTime.QuadPart - a->KernelTime.QuadPart;
+            d.user = b->UserTime.QuadPart - a->UserTime.QuadPart;
+            d.dpc = b->Reserved1[0].QuadPart - a->Reserved1[0].QuadPart;
+            d.interrupt = b->Reserved1[1].QuadPart - a->Reserved1[1].QuadPart;
+            d.interrupts = b->Reserved2 - a->Reserved2;
+            d.dpcs = cur->irq[n].DpcCount - prev->irq[n].DpcCount;
+            d.dpc_rate = cur->irq[n].DpcRate;
+            sum.idle += d.idle;
+            sum.kernel += d.kernel;
+            sum.user += d.user;
+            sum.dpc += d.dpc;
+            sum.interrupt += d.interrupt;
+            sum.interrupts += d.interrupts;
+            sum.dpcs += d.dpcs;
+            sum.dpc_rate += d.dpc_rate;
+            lstrcpyW( name, names[n] );
+        }
+        else
+        {
+            d = sum;
+            lstrcpyW( name, L"_Total" );
+        }
+
+        rec = (struct record_perf_processor *)(table->data + offset);
+        init_perf_header( &rec->hdr, wcsdup( name ) );
+        fill_perf_processor_record( rec, &d, elapsed );
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+    free( order );
+    free( names );
+    free( prev );
+    free( cur );
+
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+
+failed:
+    free( prev );
+    free( cur );
+    return FILL_STATUS_FAILED;
+}
+
+static enum fill_status fill_perf_memory( struct table *table, const struct expr *cond )
+{
+    struct perf_memory_sample *prev, *cur;
+    const struct perf_system_performance *a, *b;
+    struct record_perf_memory *rec;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    SYSTEM_INFO info;
+    UINT64 page, input, output, repurposed = 0;
+    LONGLONG elapsed;
+    UINT i;
+
+    if (!get_perf_samples( &perf_cache_memory, take_memory_sample, sizeof(struct perf_memory_sample), (void **)&prev, (void **)&cur, &elapsed ))
+        return FILL_STATUS_FAILED;
+    if (!resize_table( table, 1, sizeof(*rec) ))
+    {
+        free( prev );
+        free( cur );
+        return FILL_STATUS_FAILED;
+    }
+    GetSystemInfo( &info );
+    page = info.dwPageSize;
+    a = &prev->sys.info;
+    b = &cur->sys.info;
+
+    rec = (struct record_perf_memory *)table->data;
+    init_perf_header( &rec->hdr, NULL );
+    rec->available_bytes = b->AvailablePages * page;
+    rec->available_kbytes = rec->available_bytes / 1024;
+    rec->available_mbytes = rec->available_bytes / (1024 * 1024);
+    rec->cache_bytes = cur->have_cache ? cur->cache.CurrentSize : 0;
+    rec->cache_bytes_peak = cur->have_cache ? cur->cache.PeakSize : 0;
+    rec->cache_faults = (prev->have_cache && cur->have_cache) ?
+        (UINT32)perf_rate( (ULONG)(cur->cache.PageFaultCount - prev->cache.PageFaultCount), elapsed ) : 0;
+    rec->commit_limit = b->CommitLimit * page;
+    rec->committed_bytes = b->CommittedPages * page;
+    rec->demand_zero_faults = (UINT32)perf_rate( (ULONG)(b->DemandZeroCount - a->DemandZeroCount), elapsed );
+    rec->free_ptes = b->FreeSystemPtes;
+    /* the kernel keeps no standby-lifetime history */
+    rec->standby_lifetimes = 0;
+    if (cur->have_list)
+    {
+        rec->free_and_zero_bytes = (cur->list.ZeroPageCount + cur->list.FreePageCount) * page;
+        rec->modified_bytes = cur->list.ModifiedPageCount * page;
+        rec->standby_reserve = rec->standby_normal = rec->standby_core = 0;
+        for (i = 0; i < 8; i++)
+        {
+            UINT64 bytes = cur->list.PageCountByPriority[i] * page;
+            if (i < 4) rec->standby_reserve += bytes;
+            else if (i < 6) rec->standby_normal += bytes;
+            else rec->standby_core += bytes;
+            if (prev->have_list)
+                repurposed += cur->list.RepurposedPagesByPriority[i] - prev->list.RepurposedPagesByPriority[i];
+        }
+    }
+    else
+    {
+        rec->free_and_zero_bytes = rec->modified_bytes = 0;
+        rec->standby_reserve = rec->standby_normal = rec->standby_core = 0;
+    }
+    rec->page_faults = (UINT32)perf_rate( (ULONG)(b->PageFaultCount - a->PageFaultCount), elapsed );
+    rec->page_reads = (UINT32)perf_rate( (ULONG)(b->PageReadIoCount - a->PageReadIoCount), elapsed );
+    input = (ULONG)(b->PageReadCount - a->PageReadCount);
+    output = (ULONG)(b->DirtyPagesWriteCount - a->DirtyPagesWriteCount) +
+             (ULONG)(b->MappedPagesWriteCount - a->MappedPagesWriteCount);
+    rec->pages_input = (UINT32)perf_rate( input, elapsed );
+    rec->pages_output = (UINT32)perf_rate( output, elapsed );
+    rec->pages = (UINT32)perf_rate( input + output, elapsed );
+    rec->page_writes = (UINT32)perf_rate( (UINT64)(ULONG)(b->DirtyWriteIoCount - a->DirtyWriteIoCount) +
+                                          (ULONG)(b->MappedWriteIoCount - a->MappedWriteIoCount), elapsed );
+    rec->percent_committed = (UINT32)perf_percent( b->CommittedPages, b->CommitLimit, TRUE );
+    rec->pool_nonpaged_allocs = b->NonPagedPoolAllocs - b->NonPagedPoolFrees;
+    rec->pool_nonpaged_bytes = b->NonPagedPoolPages * page;
+    rec->pool_paged_allocs = b->PagedPoolAllocs - b->PagedPoolFrees;
+    rec->pool_paged_bytes = b->PagedPoolPages * page;
+    rec->pool_paged_resident = b->ResidentPagedPoolPage * page;
+    rec->system_cache_resident = b->ResidentSystemCachePage * page;
+    rec->system_code_resident = b->ResidentSystemCodePage * page;
+    rec->system_code_total = b->TotalSystemCodePages * page;
+    rec->system_driver_resident = b->ResidentSystemDriverPage * page;
+    rec->system_driver_total = b->TotalSystemDriverPages * page;
+    rec->transition_faults = (UINT32)perf_rate( (ULONG)(b->TransitionCount - a->TransitionCount), elapsed );
+    rec->transition_repurposed = (UINT32)perf_rate( repurposed, elapsed );
+    rec->write_copies = (UINT32)perf_rate( (ULONG)(b->CopyOnWriteCount - a->CopyOnWriteCount), elapsed );
+    free( prev );
+    free( cur );
+
+    if (match_row( table, 0, cond, &status )) table->num_rows = 1;
+    else
+    {
+        free_row_values( table, 0 );
+        table->num_rows = 0;
+    }
+    return status;
+}
+
+struct perf_disk_delta
+{
+    ULONGLONG read_bytes, write_bytes, read_time, write_time, idle_time;
+    ULONGLONG reads, writes, splits;
+    ULONGLONG queue, free, total;
+    UINT count;
+};
+
+static void fill_perf_logicaldisk_record( struct record_perf_logicaldisk *rec, const struct perf_disk_delta *d,
+                                          LONGLONG elapsed )
+{
+    ULONGLONG transfers = d->reads + d->writes;
+
+    rec->avg_bytes_per_read = d->reads ? d->read_bytes / d->reads : 0;
+    rec->avg_bytes_per_write = d->writes ? d->write_bytes / d->writes : 0;
+    rec->avg_bytes_per_transfer = transfers ? (d->read_bytes + d->write_bytes) / transfers : 0;
+    rec->avg_read_queue = d->read_time / elapsed;
+    rec->avg_write_queue = d->write_time / elapsed;
+    rec->avg_queue = (d->read_time + d->write_time) / elapsed;
+    rec->avg_sec_per_read = d->reads ? (UINT32)(d->read_time / d->reads / 10000000) : 0;
+    rec->avg_sec_per_write = d->writes ? (UINT32)(d->write_time / d->writes / 10000000) : 0;
+    rec->avg_sec_per_transfer = transfers ? (UINT32)((d->read_time + d->write_time) / transfers / 10000000) : 0;
+    rec->current_queue = (UINT32)d->queue;
+    rec->read_bytes = perf_rate( d->read_bytes, elapsed );
+    rec->write_bytes = perf_rate( d->write_bytes, elapsed );
+    rec->bytes = perf_rate( d->read_bytes + d->write_bytes, elapsed );
+    rec->reads = (UINT32)perf_rate( d->reads, elapsed );
+    rec->writes = (UINT32)perf_rate( d->writes, elapsed );
+    rec->transfers = (UINT32)perf_rate( transfers, elapsed );
+    rec->free_megabytes = (UINT32)(d->free / (1024 * 1024));
+    rec->percent_read_time = perf_percent( d->read_time, elapsed, FALSE );
+    rec->percent_write_time = perf_percent( d->write_time, elapsed, FALSE );
+    rec->percent_disk_time = perf_percent( d->read_time + d->write_time, elapsed, FALSE );
+    rec->percent_free_space = (UINT32)perf_percent( d->free, d->total, TRUE );
+    rec->percent_idle = d->count ? perf_percent( d->idle_time / d->count, elapsed, TRUE ) : 0;
+    rec->split_io = (UINT32)perf_rate( d->splits, elapsed );
+}
+
+static const struct perf_disk *find_perf_disk( const struct perf_disk_sample *sample, const WCHAR *name )
+{
+    UINT i;
+    for (i = 0; i < sample->count; i++) if (!wcscmp( sample->disk[i].name, name )) return &sample->disk[i];
+    return NULL;
+}
+
+static enum fill_status fill_perf_logicaldisk( struct table *table, const struct expr *cond )
+{
+    struct perf_disk_sample *prev, *cur;
+    struct perf_disk_delta d, sum = {0};
+    struct record_perf_logicaldisk *rec;
+    enum fill_status status = FILL_STATUS_UNFILTERED;
+    LONGLONG elapsed;
+    UINT i, row = 0, offset = 0;
+
+    if (!get_perf_samples( &perf_cache_disk, take_disk_sample, sizeof(struct perf_disk_sample), (void **)&prev, (void **)&cur, &elapsed ))
+        return FILL_STATUS_FAILED;
+    if (!resize_table( table, cur->count + 1, sizeof(*rec) ))
+    {
+        free( prev );
+        free( cur );
+        return FILL_STATUS_FAILED;
+    }
+
+    for (i = 0; i <= cur->count; i++)
+    {
+        const WCHAR *name;
+
+        if (i < cur->count)
+        {
+            const struct perf_disk *b = &cur->disk[i], *a = find_perf_disk( prev, b->name );
+
+            memset( &d, 0, sizeof(d) );
+            d.free = b->free.QuadPart;
+            d.total = b->total.QuadPart;
+            if (a && a->have_perf && b->have_perf)
+            {
+                d.read_bytes = b->perf.BytesRead.QuadPart - a->perf.BytesRead.QuadPart;
+                d.write_bytes = b->perf.BytesWritten.QuadPart - a->perf.BytesWritten.QuadPart;
+                d.read_time = b->perf.ReadTime.QuadPart - a->perf.ReadTime.QuadPart;
+                d.write_time = b->perf.WriteTime.QuadPart - a->perf.WriteTime.QuadPart;
+                d.idle_time = b->perf.IdleTime.QuadPart - a->perf.IdleTime.QuadPart;
+                d.reads = (ULONG)(b->perf.ReadCount - a->perf.ReadCount);
+                d.writes = (ULONG)(b->perf.WriteCount - a->perf.WriteCount);
+                d.splits = (ULONG)(b->perf.SplitCount - a->perf.SplitCount);
+                d.queue = b->perf.QueueDepth;
+                d.count = 1;
+            }
+            sum.read_bytes += d.read_bytes;
+            sum.write_bytes += d.write_bytes;
+            sum.read_time += d.read_time;
+            sum.write_time += d.write_time;
+            sum.idle_time += d.idle_time;
+            sum.reads += d.reads;
+            sum.writes += d.writes;
+            sum.splits += d.splits;
+            sum.queue += d.queue;
+            sum.free += d.free;
+            sum.total += d.total;
+            sum.count += d.count;
+            name = b->name;
+        }
+        else
+        {
+            d = sum;
+            name = L"_Total";
+        }
+
+        rec = (struct record_perf_logicaldisk *)(table->data + offset);
+        init_perf_header( &rec->hdr, wcsdup( name ) );
+        fill_perf_logicaldisk_record( rec, &d, elapsed );
+        if (!match_row( table, row, cond, &status ))
+        {
+            free_row_values( table, row );
+            continue;
+        }
+        offset += sizeof(*rec);
+        row++;
+    }
+    free( prev );
+    free( cur );
+
+    TRACE("created %u rows\n", row);
+    table->num_rows = row;
+    return status;
+}
+
 #define C(c) sizeof(c)/sizeof(c[0]), c
 #define D(d) sizeof(d)/sizeof(d[0]), 0, (BYTE *)d
 static struct table cimv2_builtin_classes[] =
@@ -7823,6 +8648,9 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_NetworkAdapterConfiguration", C(col_networkadapterconfig), 0, 0, NULL, fill_networkadapterconfig },
     { L"Win32_OperatingSystem", C(col_operatingsystem), 0, 0, NULL, fill_operatingsystem },
     { L"Win32_PageFileUsage", C(col_pagefileusage), D(data_pagefileusage) },
+    { L"Win32_PerfFormattedData_PerfDisk_LogicalDisk", C(col_perf_logicaldisk), 0, 0, NULL, fill_perf_logicaldisk },
+    { L"Win32_PerfFormattedData_PerfOS_Memory", C(col_perf_memory), 0, 0, NULL, fill_perf_memory },
+    { L"Win32_PerfFormattedData_PerfOS_Processor", C(col_perf_processor), 0, 0, NULL, fill_perf_processor },
     { L"Win32_PerfRawData_Counters_ThermalZoneInformation", C(col_thermalzoneinformation), 0, 0, NULL, fill_thermalzoneinformation },
     { L"Win32_PhysicalMedia", C(col_physicalmedia), D(data_physicalmedia) },
     { L"Win32_PhysicalMemory", C(col_physicalmemory), 0, 0, NULL, fill_physicalmemory },

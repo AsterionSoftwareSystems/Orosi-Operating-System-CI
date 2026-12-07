@@ -341,7 +341,8 @@ ScmNotifyManagers(LPCWSTR lpServiceName,
         if (!(pNotify->dwNotifyMask & dwTriggered))
             continue;
 
-        cbNames = (wcslen(lpServiceName) + 2) * sizeof(WCHAR);
+        /* One extra character for the prefix: "/" marks a created service, "\\" a deleted one. */
+        cbNames = (wcslen(lpServiceName) + 3) * sizeof(WCHAR);
         pList = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(SC_RPC_NOTIFY_PARAMS_LIST));
         pParams = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(SERVICE_NOTIFY_STATUS_CHANGE_PARAMS_2));
         pszNames = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cbNames);
@@ -357,7 +358,8 @@ ScmNotifyManagers(LPCWSTR lpServiceName,
         else
         {
             /* The names are a multi-string: one name, double terminated. */
-            wcscpy(pszNames, lpServiceName);
+            pszNames[0] = (dwTriggered == SERVICE_NOTIFY_CREATED) ? L'/' : L'\\';
+            wcscpy(pszNames + 1, lpServiceName);
             pParams->dwNotifyMask = pNotify->dwNotifyMask;
             pParams->dwNotificationStatus = ERROR_SUCCESS;
             pParams->dwNotificationTriggered = dwTriggered;

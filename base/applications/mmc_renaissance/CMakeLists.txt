@@ -51,6 +51,8 @@ add_mmc_renaissance_program(mmc_renaissance win32gui src/main.cpp src/window.cpp
 # The delivery's regression programs, for the Orosi VM legs (not installed).
 add_mmc_renaissance_program(mmc_renaissance_provider_tests win32cui tests/providers.cpp resources/console.rc)
 add_mmc_renaissance_program(mmc_renaissance_compatibility_tests win32cui tests/compatibility.cpp resources/console.rc)
+# Independent COM host lifecycle (default mode); the "services" mode is Windows reference testing only.
+add_mmc_renaissance_program(mmc_renaissance_host_tests win32cui tests/host.cpp resources/console.rc)
 add_executable(mmc_renaissance_window_tests tests/window.cpp)
 set_property(TARGET mmc_renaissance_window_tests PROPERTY CXX_STANDARD 20)
 set_target_cpp_properties(mmc_renaissance_window_tests WITH_EXCEPTIONS WITH_RTTI)

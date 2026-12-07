@@ -60,7 +60,7 @@ struct Dialog {
                    : i.display.empty() ? format(105, i.build)
                                        : format(104, i.display, i.build);
         lines[2] = i.copyright;
-        lines[3] = i.orosi ? text(109) : i.edition.empty() ? Text{} : format(107, i.edition);
+        lines[3] = i.edition.empty() ? Text{} : format(107, i.edition);
         if (!i.nt.empty() && !i.ntBuild.empty())
             lines[4] =
                 format(108, i.nt, i.ntBuild, i.servicePack.empty() ? Text{} : L": " + i.servicePack);

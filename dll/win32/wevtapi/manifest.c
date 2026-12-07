@@ -84,7 +84,8 @@ static BOOL parse_crim(struct evt_manifest *m)
     if (m->size < 16 || memcmp(m->crim, "CRIM", 4) || read32(m, 4) > m->size)
         return FALSE;
     count = read32(m, 12);
-    if (!count || !in_range(m, 16, count * 20))
+    /* counts come from the file: compare by division so that count * size cannot wrap */
+    if (!count || count > (m->size - 16) / 20)
         return FALSE;
     for (i = 0; i < count && !wevt; i++)
         if (!memcmp(m->crim + 16 + i * 20, &m->guid, sizeof(GUID)))
@@ -95,7 +96,7 @@ static BOOL parse_crim(struct evt_manifest *m)
         return FALSE;
     m->message_id = read32(m, wevt + 8);
     elements = read32(m, wevt + 12);
-    if (!in_range(m, wevt + 20, elements * 8))
+    if (elements > (m->size - wevt - 20) / 8)
         return FALSE;
 
     for (i = 0; i < elements; i++)

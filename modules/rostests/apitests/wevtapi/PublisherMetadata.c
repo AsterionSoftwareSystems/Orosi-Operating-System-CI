@@ -267,12 +267,45 @@ static void test_publisher_enum(void)
     EvtClose(en);
 }
 
+/* A provider whose compiled manifest has counts that wrap a 32-bit count * size product */
+static void test_malformed(const WCHAR *guid, const WCHAR *name, const WCHAR *dll)
+{
+    WCHAR path[MAX_PATH], key[160], *slash;
+    EVT_HANDLE pub;
+    HKEY hkey;
+
+    GetModuleFileNameW(NULL, path, MAX_PATH);
+    if ((slash = wcsrchr(path, '\\'))) slash[1] = 0;
+    wcscat(path, dll);
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+    {
+        skip("%S is missing\n", path);
+        return;
+    }
+    _snwprintf(key, ARRAYSIZE(key), L"%s\\%s", PUBLISHERS, guid);
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, key, 0, NULL, 0, KEY_WRITE, NULL, &hkey, NULL))
+        return;
+    RegSetValueExW(hkey, NULL, 0, REG_SZ, (const BYTE *)name, (wcslen(name) + 1) * sizeof(WCHAR));
+    RegSetValueExW(hkey, L"ResourceFileName", 0, REG_SZ, (const BYTE *)path, (wcslen(path) + 1) * sizeof(WCHAR));
+    RegSetValueExW(hkey, L"MessageFileName", 0, REG_SZ, (const BYTE *)path, (wcslen(path) + 1) * sizeof(WCHAR));
+    RegCloseKey(hkey);
+
+    SetLastError(0xdeadbeef);
+    pub = EvtOpenPublisherMetadata(NULL, name, NULL, 0, 0);
+    ok(!pub && GetLastError() == ERROR_EVT_PUBLISHER_METADATA_NOT_FOUND, "%S: %p %lu\n", name, pub, GetLastError());
+    if (pub) EvtClose(pub);
+    RegDeleteKeyW(HKEY_LOCAL_MACHINE, key);
+}
+
 START_TEST(PublisherMetadata)
 {
     EVT_HANDLE pub;
 
     if (!register_provider())
         return;
+
+    test_malformed(L"{E0C9D55A-6A4F-4C3E-9E0B-0B1C8A7E4D42}", L"Orosi-Test-Evt4-Bad1", L"wevtapi_evt4bad1.dll");
+    test_malformed(L"{E0C9D55A-6A4F-4C3E-9E0B-0B1C8A7E4D43}", L"Orosi-Test-Evt4-Bad2", L"wevtapi_evt4bad2.dll");
 
     pub = EvtOpenPublisherMetadata(NULL, L"Orosi-No-Such-Provider", NULL, 0, 0);
     ok(!pub && GetLastError() == ERROR_FILE_NOT_FOUND, "unknown publisher: %p %lu\n", pub, GetLastError());

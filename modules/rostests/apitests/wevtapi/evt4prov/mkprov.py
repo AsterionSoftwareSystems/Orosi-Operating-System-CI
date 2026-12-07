@@ -120,7 +120,18 @@ def build_msg():
 
 
 here = os.path.dirname(os.path.abspath(__file__))
+good = build_wevt()
 with open(os.path.join(here, "evt4prov.wevt"), "wb") as f:
-    f.write(build_wevt())
+    f.write(good)
+# Malformed copies whose counts wrap a 32-bit count * size product: the provider count
+# (0x0CCCCCCD * 20) and the WEVT element count (0x20000001 * 8)
+bad = bytearray(good)
+struct.pack_into("<I", bad, 12, 0x0CCCCCCD)
+with open(os.path.join(here, "evt4bad1.wevt"), "wb") as f:
+    f.write(bad)
+bad = bytearray(good)
+struct.pack_into("<I", bad, struct.unpack_from("<I", good, 32)[0] + 12, 0x20000001)
+with open(os.path.join(here, "evt4bad2.wevt"), "wb") as f:
+    f.write(bad)
 with open(os.path.join(here, "evt4prov.msg"), "wb") as f:
     f.write(build_msg())

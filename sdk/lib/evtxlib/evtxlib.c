@@ -38,6 +38,8 @@ typedef LONG NTSTATUS;          /* as in the NDK: the store API is shared with e
 #define EVTX_CHUNK_TABLES   EVTX_CHUNK_DATA_START
 #define EVTX_RECORD_MAGIC   0x00002a2a
 #define EVTX_MAX_DEPTH      64
+#define EVTX_MAX_WORK       20000              /* tokens, nodes and substitutions per record */
+#define EVTX_MAX_TEXT       (4 * 1024 * 1024)  /* bytes of character content per record */
 #define EVT_FILETIME_1970   EVTX_FILETIME_1970
 
 #ifndef ARRAY_SIZE
@@ -632,7 +634,16 @@ struct bxml
     DWORD chunk_size;
     int depth;
     BOOL error;
+    DWORD work;                  /* against template fan-out: a record is malformed past the budget */
+    SIZE_T text;
 };
+
+static BOOL spend(struct bxml *b)
+{
+    if (++b->work > EVTX_MAX_WORK)
+        b->error = TRUE;
+    return !b->error;
+}
 
 static void free_tree(struct xnode *n)
 {
@@ -653,6 +664,12 @@ static void append_text(struct bxml *b, struct xnode *n, const WCHAR *s, SIZE_T 
     WCHAR *grown;
 
     if (!n || !len) return;
+    if (len > EVTX_MAX_TEXT / sizeof(WCHAR) || b->text > EVTX_MAX_TEXT - len * sizeof(WCHAR))
+    {
+        b->error = TRUE;
+        return;
+    }
+    b->text += len * sizeof(WCHAR);
     if (!(grown = heap_realloc(n->text, (n->text_len + len + 1) * sizeof(WCHAR))))
     {
         b->error = TRUE;
@@ -677,9 +694,9 @@ static WCHAR *read_name(struct bxml *b, DWORD off)
     DWORD len;
     WCHAR *name;
 
-    if (off < EVTX_CHUNK_TABLES || off + 8 > b->chunk_size) goto bad;
+    if (off < EVTX_CHUNK_TABLES || b->chunk_size < 8 || off > b->chunk_size - 8) goto bad;
     len = get16(b->chunk + off + 6);
-    if (off + 8 + (len + 1) * sizeof(WCHAR) > b->chunk_size) goto bad;
+    if (len + 1 > (b->chunk_size - off - 8) / sizeof(WCHAR)) goto bad;
     if (!(name = heap_alloc((len + 1) * sizeof(WCHAR)))) goto bad;
     memcpy(name, b->chunk + off + 8, len * sizeof(WCHAR));
     name[len] = 0;
@@ -825,6 +842,7 @@ static BOOL parse_value_token(struct bxml *b, BYTE token, DWORD *pos, DWORD end,
     WCHAR c, *name;
     DWORD len, index;
 
+    if (!spend(b)) return FALSE;
     switch (token & 0x1F)
     {
     case 0x05:                                          /* value text: always a string */
@@ -894,7 +912,7 @@ static struct xnode *parse_element(struct bxml *b, BYTE token, DWORD *pos, DWORD
     DWORD list_end;
     BYTE t;
 
-    if (++b->depth > EVTX_MAX_DEPTH || *pos + 6 > end)
+    if (++b->depth > EVTX_MAX_DEPTH || !spend(b) || *pos + 6 > end)
     {
         b->error = TRUE;
         return NULL;
@@ -1004,13 +1022,13 @@ static void parse_template(struct bxml *b, DWORD *pos, DWORD end, struct xnode *
     struct bxml_value *values = NULL;
     DWORD def, body, body_end, count, i, data;
 
-    if (*pos + 10 > end) { b->error = TRUE; return; }
+    if (!spend(b) || *pos + 10 > end) { b->error = TRUE; return; }
     def = get32(b->chunk + *pos + 6);
     *pos += 10;
-    if (def + 24 > b->chunk_size) { b->error = TRUE; return; }
+    if (def < EVTX_CHUNK_TABLES || b->chunk_size < 24 || def > b->chunk_size - 24) { b->error = TRUE; return; }
     body = def + 24;
+    if (get32(b->chunk + def + 20) > b->chunk_size - body) { b->error = TRUE; return; }
     body_end = body + get32(b->chunk + def + 20);
-    if (body_end > b->chunk_size || body_end < body) { b->error = TRUE; return; }
     if (def == *pos)
         *pos = body_end;                                /* inline definition */
 

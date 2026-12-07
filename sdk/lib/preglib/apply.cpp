@@ -3,7 +3,7 @@
  * [MS-GPREG] section 3.2.5.1 only; no Microsoft, ReactOS or Wine source.
  */
 
-#include "precomp.h" /* windows.h (winreg/winnls: Reg*, CompareStringW, NORM_IGNORECASE, CSTR_EQUAL) */
+#include <windows.h> /* winreg/winnls: Reg*, CompareStringW, NORM_IGNORECASE, CSTR_EQUAL */
 #include "apply.hpp"
 #include "pol.hpp"
 #include <wchar.h>
@@ -126,7 +126,7 @@ static HRESULT CALLBACK ApplyVisit(const POL_ENTRY *e, PVOID ctx)
     return S_OK;
 }
 
-HRESULT WINAPI ApplyLocalPolicy(const BYTE *pol, SIZE_T len, HKEY root)
+HRESULT WINAPI PregApplyPolicy(const BYTE *pol, SIZE_T len, HKEY root)
 {
     if (!root)
         return E_INVALIDARG;

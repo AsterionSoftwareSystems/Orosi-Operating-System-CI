@@ -25,12 +25,13 @@
  * the file was applied (individual write errors are ignored per the spec),
  * E_INVALIDARG on a bad signature/format (the whole file is skipped).
  *
- * C linkage so the gpedit.spec export name matches and gpsvc (C) can import it. */
+ * C linkage so C callers import it: gpedit re-exports it as ApplyLocalPolicy
+ * (gpsvc imports that); userenv applies the per-user file in the user context. */
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-HRESULT WINAPI ApplyLocalPolicy(const BYTE *pol, SIZE_T len, HKEY root);
+HRESULT WINAPI PregApplyPolicy(const BYTE *pol, SIZE_T len, HKEY root);
 
 #ifdef __cplusplus
 }

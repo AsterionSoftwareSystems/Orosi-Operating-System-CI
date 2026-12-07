@@ -212,6 +212,12 @@ private:
             auto data=GlobalLock(mem);if(!data){GlobalFree(mem);wincheck(false,L"Lock clipboard data");}memcpy(data,detail.c_str(),(detail.size()+1)*sizeof(wchar_t));GlobalUnlock(mem);
             if(!OpenClipboard(h)){GlobalFree(mem);wincheck(false,L"Open clipboard");}
             BOOL ok=EmptyClipboard()&&SetClipboardData(CF_UNICODETEXT,mem)!=nullptr;DWORD e=GetLastError();CloseClipboard();if(!ok){GlobalFree(mem);throw Failure{L"Copy row",e,false};}return;}
+        if(id>=240&&id<=242&&active->id==Module::Services){Text name=row->name;
+            if(id==242){controlService(target,name,ServiceOp::Stop);waitServiceState(target,name,SERVICE_STOPPED,30000);controlService(target,name,ServiceOp::Start);}
+            else controlService(target,name,id==240?ServiceOp::Pause:ServiceOp::Resume);refresh();return;}
+        if(id==243&&active->id==Module::Devices&&target.machine.empty()){
+            if(MessageBoxW(h,(L"Uninstall "+row->name+L"?\r\n"+row->value).c_str(),L"Uninstall Device",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return;
+            if(uninstallDevice(row->value))MessageBoxW(h,L"Windows requires a restart to finish the device change.",L"Device Manager",MB_OK);refresh();return;}
         if((id==Start||id==Stop)&&active->id==Module::Services){
             Text name=row->name;Text question=(id==Start?L"Start ":L"Stop ")+name+L" on "+(target.machine.empty()?L"this computer":target.machine)+L"?";
             if(MessageBoxW(h,question.c_str(),L"Services",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){changeService(target,name,id==Start);refresh();}
@@ -233,7 +239,8 @@ private:
                 bool allowed=active->id==Module::Performance||active->id==Module::Devices||active->id==Module::Events||active->id==Module::Computer||active->id==Module::Information;
                 if(auto r=selected())allowed|=active->id==Module::Certificates||active->id==Module::Tasks||!settingLabel(active->id,*r).empty();
                 ModifyMenuW(menu,Editor,MF_BYCOMMAND|MF_STRING|(allowed&&!loading&&failure.empty()?MF_ENABLED:MF_GRAYED),Editor,action);}
-            for(int id:{Start,Stop})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Services&&selected()?MF_ENABLED:MF_GRAYED));
+            for(int id:{int(Start),int(Stop),240,241,242})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Services&&selected()?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,243,MF_BYCOMMAND|(active->id==Module::Devices&&selected()&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
             for(int id:{Copy,Properties})EnableMenuItem(menu,id,MF_BYCOMMAND|(selected()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,231,MF_BYCOMMAND|(active->id==Module::Policy&&selected()?MF_ENABLED:MF_GRAYED));
             for(int cmd:{MountFolder,UnmountFolder})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Disks&&target.machine.empty()&&selected()&&selected()->type==L"Volume"?MF_ENABLED:MF_GRAYED));

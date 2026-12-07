@@ -76,42 +76,60 @@ INT_PTR CALLBACK generalPage(HWND h,UINT m,WPARAM w,LPARAM l){
         try{DWORD mode=IsDlgButtonChecked(h,2002)?1:IsDlgButtonChecked(h,2003)?2:0;
             bool services=mode==0||(mode==2&&IsDlgButtonChecked(h,2004)),startup=mode==0||(mode==2&&IsDlgButtonChecked(h,2005));
             if(mode!=stateValue(L"StartupMode",0)||DWORD(services)!=stateValue(L"LoadServices",1)||DWORD(startup)!=stateValue(L"LoadStartup",1)){
-                Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};wincheck(scm.h!=nullptr,L"Open service manager");
-                for(auto& [name,display]:win32Services(scm.h)){if(essential(name))continue;if(services)restoreService(scm.h,name);else if(startType(scm.h,name)==SERVICE_AUTO_START)disableService(scm.h,name);}
-                setStartupItems(startup);setStateValue(L"StartupMode",mode);setStateValue(L"LoadServices",services);setStateValue(L"LoadStartup",startup);sheetOf(h)->restart=true;}
+                applyStartupSelection(mode,services,startup);sheetOf(h)->restart=true;}
             SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
         catch(const Failure& f){report(h,f);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);}return TRUE;}
     return FALSE;
 }
 
 // Boot: the system boot store through the BCD contract (bcdstore: the BCD hive, or freeldr.ini when FreeLoader booted).
-struct BootEntry{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};
-struct BootPage{PBCD_STORE store=nullptr;GUID bootmgr{},def{},current{};bool haveCurrent=false;std::vector<BootEntry> entries;ULONGLONG timeout=30;Text error;
-    ~BootPage(){if(store)BcdCloseStore(store);}};
-bool bcdBool(BootPage& p,const GUID& id,ULONG e){BCD_VALUE v{};bool on=BcdGetElement(p.store,&id,e,&v)==ERROR_SUCCESS&&v.Format==BCD_FORMAT_BOOLEAN&&v.Boolean;BcdFreeValue(&v);return on;}
-bool bcdInteger(BootPage& p,const GUID& id,ULONG e,ULONGLONG& out){BCD_VALUE v{};bool ok=BcdGetElement(p.store,&id,e,&v)==ERROR_SUCCESS&&v.Format==BCD_FORMAT_INTEGER;if(ok)out=v.Integer;BcdFreeValue(&v);return ok;}
-bool bcdObject(BootPage& p,const GUID& id,ULONG e,GUID& out){BCD_VALUE v{};bool ok=BcdGetElement(p.store,&id,e,&v)==ERROR_SUCCESS&&v.String&&BcdStringToGuid(v.String,&out);BcdFreeValue(&v);return ok;}
-void loadBoot(BootPage& p){
-    DWORD e=BcdOpenSystemStore(&p.store);if(e!=ERROR_SUCCESS){p.store=nullptr;p.error=describe(Failure{L"Open the system boot store",e,false});return;}
-    BcdResolveId(p.store,BCD_ALIAS_BOOTMGR,&p.bootmgr);p.haveCurrent=BcdResolveId(p.store,BCD_ALIAS_CURRENT,&p.current)==ERROR_SUCCESS;bcdObject(p,p.bootmgr,BCDE_BOOTMGR_DEFAULT,p.def);
-    bcdInteger(p,p.bootmgr,BCDE_BOOTMGR_TIMEOUT,p.timeout);
-    std::vector<GUID> order;BCD_VALUE v{};
-    if(BcdGetElement(p.store,&p.bootmgr,BCDE_BOOTMGR_DISPLAYORDER,&v)==ERROR_SUCCESS&&v.String)for(PCWSTR s=v.String;*s;s+=wcslen(s)+1){GUID g;if(BcdStringToGuid(s,&g))order.push_back(g);}
-    BcdFreeValue(&v);GUID* ids=nullptr;ULONG count=0;if(BcdEnumerateObjects(p.store,BCD_TYPE_OSLOADER,&ids,&count)==ERROR_SUCCESS){for(ULONG i=0;i<count;++i)order.push_back(ids[i]);BcdFree(ids);}
-    for(auto& id:order){bool seen=false;for(auto& x:p.entries)seen|=IsEqualGUID(x.id,id)!=FALSE;ULONG type=0;if(seen||BcdGetObjectType(p.store,&id,&type)!=ERROR_SUCCESS||type!=BCD_TYPE_OSLOADER)continue;
-        BootEntry b{id};BCD_VALUE d{};wchar_t g[40]{};BcdGuidToString(&id,g,std::size(g));
-        b.description=BcdGetElement(p.store,&id,BCDE_LIBRARY_DESCRIPTION,&d)==ERROR_SUCCESS&&d.String?Text(d.String):Text(g);BcdFreeValue(&d);
-        bcdInteger(p,id,BCDE_OSLOADER_SAFEBOOT,b.safe);b.altShell=bcdBool(p,id,BCDE_OSLOADER_SAFEBOOTALTSHELL);b.quiet=bcdBool(p,id,BCDE_OSLOADER_QUIETBOOT);
-        b.bootlog=bcdBool(p,id,BCDE_OSLOADER_BOOTLOG);b.basevideo=bcdBool(p,id,BCDE_OSLOADER_BASEVIDEO);b.sos=bcdBool(p,id,BCDE_OSLOADER_SOS);p.entries.push_back(std::move(b));}
+struct Store{PBCD_STORE p=nullptr;~Store(){if(p)BcdCloseStore(p);}};
+bool bcdBool(PBCD_STORE s,const GUID& id,ULONG e){BCD_VALUE v{};bool on=BcdGetElement(s,&id,e,&v)==ERROR_SUCCESS&&v.Format==BCD_FORMAT_BOOLEAN&&v.Boolean;BcdFreeValue(&v);return on;}
+bool bcdInteger(PBCD_STORE s,const GUID& id,ULONG e,ULONGLONG& out){BCD_VALUE v{};bool ok=BcdGetElement(s,&id,e,&v)==ERROR_SUCCESS&&v.Format==BCD_FORMAT_INTEGER;if(ok)out=v.Integer;BcdFreeValue(&v);return ok;}
+bool bcdObject(PBCD_STORE s,const GUID& id,ULONG e,GUID& out){BCD_VALUE v{};bool ok=BcdGetElement(s,&id,e,&v)==ERROR_SUCCESS&&v.String&&BcdStringToGuid(v.String,&out);BcdFreeValue(&v);return ok;}
+void openSystemStore(Store& s,GUID& bootmgr){DWORD e=BcdOpenSystemStore(&s.p);if(e!=ERROR_SUCCESS){s.p=nullptr;throw Failure{L"Open the system boot store",e,false};}BcdResolveId(s.p,BCD_ALIAS_BOOTMGR,&bootmgr);}
+DWORD writeBool(PBCD_STORE s,const GUID& id,ULONG e,bool on){if(on==bcdBool(s,id,e))return ERROR_SUCCESS;
+    if(!on){DWORD r=BcdDeleteElement(s,&id,e);return r==ERROR_NOT_FOUND?ERROR_SUCCESS:r;}BCD_VALUE v{};v.Format=BCD_FORMAT_BOOLEAN;v.Boolean=TRUE;return BcdSetElement(s,&id,e,&v);}
 }
+BootConfig readBootConfig(){
+    Store s;GUID bootmgr{};openSystemStore(s,bootmgr);BootConfig c;
+    BCD_PROVIDER_KIND kind{};PCWSTR path=nullptr;BCD_SELECTION how{};BcdGetStoreInfo(s.p,&kind,&path,&how);c.store=Text(kind==BcdProviderFreeLoader?L"FreeLoader (":L"BCD (")+(path?path:L"")+L")";
+    c.haveCurrent=BcdResolveId(s.p,BCD_ALIAS_CURRENT,&c.current)==ERROR_SUCCESS;bcdObject(s.p,bootmgr,BCDE_BOOTMGR_DEFAULT,c.def);bcdInteger(s.p,bootmgr,BCDE_BOOTMGR_TIMEOUT,c.timeout);
+    std::vector<GUID> order;BCD_VALUE v{};
+    if(BcdGetElement(s.p,&bootmgr,BCDE_BOOTMGR_DISPLAYORDER,&v)==ERROR_SUCCESS&&v.String)for(PCWSTR p=v.String;*p;p+=wcslen(p)+1){GUID g;if(BcdStringToGuid(p,&g))order.push_back(g);}
+    BcdFreeValue(&v);GUID* ids=nullptr;ULONG count=0;if(BcdEnumerateObjects(s.p,BCD_TYPE_OSLOADER,&ids,&count)==ERROR_SUCCESS){for(ULONG i=0;i<count;++i)order.push_back(ids[i]);BcdFree(ids);}
+    for(auto& id:order){bool seen=false;for(auto& x:c.entries)seen|=IsEqualGUID(x.id,id)!=FALSE;ULONG type=0;if(seen||BcdGetObjectType(s.p,&id,&type)!=ERROR_SUCCESS||type!=BCD_TYPE_OSLOADER)continue;
+        BootEntryConfig b{id};BCD_VALUE d{};wchar_t g[40]{};BcdGuidToString(&id,g,std::size(g));
+        b.description=BcdGetElement(s.p,&id,BCDE_LIBRARY_DESCRIPTION,&d)==ERROR_SUCCESS&&d.String?Text(d.String):Text(g);BcdFreeValue(&d);
+        bcdInteger(s.p,id,BCDE_OSLOADER_SAFEBOOT,b.safe);b.altShell=bcdBool(s.p,id,BCDE_OSLOADER_SAFEBOOTALTSHELL);b.quiet=bcdBool(s.p,id,BCDE_OSLOADER_QUIETBOOT);
+        b.bootlog=bcdBool(s.p,id,BCDE_OSLOADER_BOOTLOG);b.basevideo=bcdBool(s.p,id,BCDE_OSLOADER_BASEVIDEO);b.sos=bcdBool(s.p,id,BCDE_OSLOADER_SOS);c.entries.push_back(std::move(b));}
+    return c;
+}
+bool writeBootConfig(const BootConfig& c){
+    if(c.timeout>999)throw Failure{L"The timeout must be between 0 and 999 seconds",ERROR_INVALID_PARAMETER,false};
+    Store s;GUID bootmgr{};openSystemStore(s,bootmgr);DWORD e=ERROR_SUCCESS;bool any=false;ULONGLONG oldTimeout=30;bcdInteger(s.p,bootmgr,BCDE_BOOTMGR_TIMEOUT,oldTimeout);
+    if(c.timeout!=oldTimeout){BCD_VALUE v{};v.Format=BCD_FORMAT_INTEGER;v.Integer=c.timeout;e=BcdSetElement(s.p,&bootmgr,BCDE_BOOTMGR_TIMEOUT,&v);any=true;}
+    GUID oldDefault{};bcdObject(s.p,bootmgr,BCDE_BOOTMGR_DEFAULT,oldDefault);
+    if(!e&&!IsEqualGUID(oldDefault,c.def)){wchar_t g[40]{};BcdGuidToString(&c.def,g,std::size(g));BCD_VALUE v{};v.Format=BCD_FORMAT_OBJECT;v.String=g;v.Length=ULONG(wcslen(g)+1);
+        e=BcdSetElement(s.p,&bootmgr,BCDE_BOOTMGR_DEFAULT,&v);any=true;}
+    for(auto& b:c.entries){if(e)break;ULONGLONG safe=~0ull;bcdInteger(s.p,b.id,BCDE_OSLOADER_SAFEBOOT,safe);
+        if(safe!=b.safe){any=true;if(b.safe==~0ull){e=BcdDeleteElement(s.p,&b.id,BCDE_OSLOADER_SAFEBOOT);if(e==ERROR_NOT_FOUND)e=ERROR_SUCCESS;}
+            else{BCD_VALUE v{};v.Format=BCD_FORMAT_INTEGER;v.Integer=b.safe;e=BcdSetElement(s.p,&b.id,BCDE_OSLOADER_SAFEBOOT,&v);}}
+        const std::pair<ULONG,bool> flags[]={{BCDE_OSLOADER_SAFEBOOTALTSHELL,b.altShell},{BCDE_OSLOADER_QUIETBOOT,b.quiet},{BCDE_OSLOADER_BOOTLOG,b.bootlog},{BCDE_OSLOADER_BASEVIDEO,b.basevideo},{BCDE_OSLOADER_SOS,b.sos}};
+        for(auto& [el,on]:flags){if(e)break;if(on!=bcdBool(s.p,b.id,el)){any=true;e=writeBool(s.p,b.id,el,on);}}}
+    if(!e&&any)e=BcdFlushStore(s.p);
+    if(e)throw Failure{L"Write the boot configuration",e,false};return any;
+}
+namespace {
+struct BootPage{BootConfig cfg;Text error;bool loaded=false;};
 void fillBoot(HWND h,BootPage& p,int select=-1){
-    SendDlgItemMessageW(h,2101,LB_RESETCONTENT,0,0);
-    for(size_t i=0;i<p.entries.size();++i){auto& b=p.entries[i];bool cur=p.haveCurrent&&IsEqualGUID(b.id,p.current),def=IsEqualGUID(b.id,p.def)!=FALSE;
+    SendDlgItemMessageW(h,2101,LB_RESETCONTENT,0,0);auto& c=p.cfg;
+    for(size_t i=0;i<c.entries.size();++i){auto& b=c.entries[i];bool cur=c.haveCurrent&&IsEqualGUID(b.id,c.current),def=IsEqualGUID(b.id,c.def)!=FALSE;
         Text label=b.description+(cur?L" (Current OS)":L"")+(def?(cur?L"; Default OS":L" : Default OS"):L"");SendDlgItemMessageW(h,2101,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
         if(select<0&&(cur||def))select=int(i);}
-    SendDlgItemMessageW(h,2101,LB_SETCURSEL,select<0?0:select,0);SetDlgItemInt(h,2103,UINT(p.timeout),FALSE);
+    SendDlgItemMessageW(h,2101,LB_SETCURSEL,select<0?0:select,0);SetDlgItemInt(h,2103,UINT(c.timeout),FALSE);
 }
-BootEntry* bootSelected(HWND h,BootPage& p){int i=int(SendDlgItemMessageW(h,2101,LB_GETCURSEL,0,0));return i>=0&&size_t(i)<p.entries.size()?&p.entries[i]:nullptr;}
+BootEntryConfig* bootSelected(HWND h,BootPage& p){int i=int(SendDlgItemMessageW(h,2101,LB_GETCURSEL,0,0));return i>=0&&size_t(i)<p.cfg.entries.size()?&p.cfg.entries[i]:nullptr;}
 void showBootEntry(HWND h,BootPage& p){
     auto b=bootSelected(h,p);bool safe=b&&b->safe!=~0ull;CheckDlgButton(h,2104,safe);
     CheckRadioButton(h,2105,2107,safe&&b->safe==BCD_SAFEBOOT_NETWORK?2107:safe&&b->altShell?2106:2105);for(int id:{2105,2106,2107})EnableWindow(GetDlgItem(h,id),safe);
@@ -120,39 +138,26 @@ void showBootEntry(HWND h,BootPage& p){
 void readBootControls(HWND h,BootPage& p){auto b=bootSelected(h,p);if(!b)return;
     b->safe=IsDlgButtonChecked(h,2104)?(IsDlgButtonChecked(h,2107)?BCD_SAFEBOOT_NETWORK:BCD_SAFEBOOT_MINIMAL):~0ull;b->altShell=IsDlgButtonChecked(h,2104)&&IsDlgButtonChecked(h,2106);
     b->quiet=IsDlgButtonChecked(h,2108);b->bootlog=IsDlgButtonChecked(h,2109);b->basevideo=IsDlgButtonChecked(h,2110);b->sos=IsDlgButtonChecked(h,2111);}
-DWORD writeBool(BootPage& p,const GUID& id,ULONG e,bool on){if(on==bcdBool(p,id,e))return ERROR_SUCCESS;
-    if(!on){DWORD r=BcdDeleteElement(p.store,&id,e);return r==ERROR_NOT_FOUND?ERROR_SUCCESS:r;}BCD_VALUE v{};v.Format=BCD_FORMAT_BOOLEAN;v.Boolean=TRUE;return BcdSetElement(p.store,&id,e,&v);}
 INT_PTR CALLBACK bootPage(HWND h,UINT m,WPARAM w,LPARAM l){
     auto page=reinterpret_cast<BootPage*>(GetPropW(h,L"OrosiBoot"));
-    if(m==WM_INITDIALOG){bindSheet(h,l);page=new BootPage;SetPropW(h,L"OrosiBoot",page);loadBoot(*page);
-        if(!page->store){SetDlgItemTextW(h,2112,page->error.c_str());for(int id=2101;id<=2111;++id)EnableWindow(GetDlgItem(h,id),FALSE);return TRUE;}
-        BCD_PROVIDER_KIND kind{};PCWSTR path=nullptr;BCD_SELECTION how{};BcdGetStoreInfo(page->store,&kind,&path,&how);
-        SetDlgItemTextW(h,2112,(Text(L"Boot store: ")+(kind==BcdProviderFreeLoader?L"FreeLoader (":L"BCD (")+(path?path:L"")+L"). Changes take effect at the next restart.").c_str());
-        fillBoot(h,*page);showBootEntry(h,*page);return TRUE;}
+    if(m==WM_INITDIALOG){bindSheet(h,l);page=new BootPage;SetPropW(h,L"OrosiBoot",page);
+        try{page->cfg=readBootConfig();page->loaded=true;}catch(const Failure& f){page->error=describe(f);}
+        if(!page->loaded){SetDlgItemTextW(h,2112,page->error.c_str());for(int id=2101;id<=2111;++id)EnableWindow(GetDlgItem(h,id),FALSE);return TRUE;}
+        SetDlgItemTextW(h,2112,(L"Boot store: "+page->cfg.store+L". Changes take effect at the next restart.").c_str());fillBoot(h,*page);showBootEntry(h,*page);return TRUE;}
     if(m==WM_DESTROY){delete page;RemovePropW(h,L"OrosiBoot");return FALSE;}
-    if(!page||!page->store)return FALSE;
+    if(!page||!page->loaded)return FALSE;
     if(m==WM_COMMAND){int id=LOWORD(w);
         if(id==2101&&HIWORD(w)==LBN_SELCHANGE){showBootEntry(h,*page);return TRUE;}
-        if(id==2102){if(auto b=bootSelected(h,*page)){int i=int(b-page->entries.data());page->def=b->id;fillBoot(h,*page,i);changed(h);}return TRUE;}
+        if(id==2102){if(auto b=bootSelected(h,*page)){int i=int(b-page->cfg.entries.data());page->cfg.def=b->id;fillBoot(h,*page,i);changed(h);}return TRUE;}
         if(id==2104){bool safe=IsDlgButtonChecked(h,2104);for(int r:{2105,2106,2107})EnableWindow(GetDlgItem(h,r),safe);}
         if(id>=2104&&id<=2111){readBootControls(h,*page);changed(h);}
         if(id==2103&&HIWORD(w)==EN_CHANGE)changed(h);return TRUE;}
     if(m==WM_NOTIFY&&applying(l)){
         BOOL ok=FALSE;UINT t=GetDlgItemInt(h,2103,&ok,FALSE);
         if(!ok||t>999){MessageBoxW(h,L"The timeout must be between 0 and 999 seconds.",L"System Configuration",MB_ICONWARNING);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}
-        DWORD e=ERROR_SUCCESS;ULONGLONG oldTimeout=30;bcdInteger(*page,page->bootmgr,BCDE_BOOTMGR_TIMEOUT,oldTimeout);bool any=false;
-        if(t!=oldTimeout){BCD_VALUE v{};v.Format=BCD_FORMAT_INTEGER;v.Integer=t;e=BcdSetElement(page->store,&page->bootmgr,BCDE_BOOTMGR_TIMEOUT,&v);any=true;}
-        GUID oldDefault{};bcdObject(*page,page->bootmgr,BCDE_BOOTMGR_DEFAULT,oldDefault);
-        if(!e&&!IsEqualGUID(oldDefault,page->def)){wchar_t g[40]{};BcdGuidToString(&page->def,g,std::size(g));BCD_VALUE v{};v.Format=BCD_FORMAT_OBJECT;v.String=g;v.Length=ULONG(wcslen(g)+1);
-            e=BcdSetElement(page->store,&page->bootmgr,BCDE_BOOTMGR_DEFAULT,&v);any=true;}
-        for(auto& b:page->entries){if(e)break;ULONGLONG safe=~0ull;bcdInteger(*page,b.id,BCDE_OSLOADER_SAFEBOOT,safe);
-            if(safe!=b.safe){any=true;if(b.safe==~0ull){e=BcdDeleteElement(page->store,&b.id,BCDE_OSLOADER_SAFEBOOT);if(e==ERROR_NOT_FOUND)e=ERROR_SUCCESS;}
-                else{BCD_VALUE v{};v.Format=BCD_FORMAT_INTEGER;v.Integer=b.safe;e=BcdSetElement(page->store,&b.id,BCDE_OSLOADER_SAFEBOOT,&v);}}
-            const std::pair<ULONG,bool> flags[]={{BCDE_OSLOADER_SAFEBOOTALTSHELL,b.altShell},{BCDE_OSLOADER_QUIETBOOT,b.quiet},{BCDE_OSLOADER_BOOTLOG,b.bootlog},{BCDE_OSLOADER_BASEVIDEO,b.basevideo},{BCDE_OSLOADER_SOS,b.sos}};
-            for(auto& [el,on]:flags){if(e)break;if(on!=bcdBool(*page,b.id,el)){any=true;e=writeBool(*page,b.id,el,on);}}}
-        if(!e&&any)e=BcdFlushStore(page->store);
-        if(e){report(h,Failure{L"Write the boot configuration",e,false});SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}
-        if(any)sheetOf(h)->restart=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);return TRUE;}
+        page->cfg.timeout=t;
+        try{if(writeBootConfig(page->cfg))sheetOf(h)->restart=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
+        catch(const Failure& f){report(h,f);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);}return TRUE;}
     return FALSE;
 }
 
@@ -256,6 +261,14 @@ void offerRestart(){
         tp.Privileges[0].Attributes=SE_PRIVILEGE_ENABLED;AdjustTokenPrivileges(token,FALSE,&tp,0,nullptr,nullptr);CloseHandle(token);}
     ExitWindowsEx(EWX_REBOOT,SHTDN_REASON_MAJOR_OPERATINGSYSTEM|SHTDN_REASON_MINOR_RECONFIG|SHTDN_REASON_FLAG_PLANNED);
 }
+}
+void msconfigDisableService(const Text& name){Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};wincheck(scm.h!=nullptr,L"Open service manager");disableService(scm.h,name);}
+void msconfigRestoreService(const Text& name){Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};wincheck(scm.h!=nullptr,L"Open service manager");restoreService(scm.h,name);}
+void applyStartupSelection(DWORD mode,bool services,bool startup){
+    if(mode==0)services=startup=true;else if(mode==1)services=startup=false;
+    Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT|SC_MANAGER_ENUMERATE_SERVICE)};wincheck(scm.h!=nullptr,L"Open service manager");
+    for(auto& [name,display]:win32Services(scm.h)){if(essential(name))continue;if(services)restoreService(scm.h,name);else if(startType(scm.h,name)==SERVICE_AUTO_START)disableService(scm.h,name);}
+    setStartupItems(startup);setStateValue(L"StartupMode",mode);setStateValue(L"LoadServices",services);setStateValue(L"LoadStartup",startup);
 }
 int showConfiguration(){
     INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_LISTVIEW_CLASSES|ICC_STANDARD_CLASSES};InitCommonControlsEx(&cc);

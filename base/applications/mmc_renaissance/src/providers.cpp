@@ -81,6 +81,7 @@ Rows services(const Target& t,const Cancel& stop){
                     if(!_wcsicmp(account.c_str(),L"LocalSystem"))account=L"Local System";else if(!_wcsnicmp(account.c_str(),L"NT AUTHORITY\\",13))account=account.substr(13);}
                 n=0;QueryServiceConfig2W(svc.p,SERVICE_CONFIG_DESCRIPTION,nullptr,0,&n);std::vector<BYTE> d(n?n:1);
                 if(n&&QueryServiceConfig2W(svc.p,SERVICE_CONFIG_DESCRIPTION,d.data(),n,&n)){auto s=reinterpret_cast<SERVICE_DESCRIPTIONW*>(d.data())->lpDescription;if(s)description=s;}}
+            try{startup=startupLabel(readServiceConfig(t,e.lpServiceName));}catch(const Failure&){}
             row.cells={e.lpDisplayName,description,state==SERVICE_STOPPED?Text{}:serviceState(state),startup,account};out.push_back(std::move(row));}
         if(ok||out.size()==limit)break;
         if(!count)throw Failure{L"Service buffer limit",ERROR_MORE_DATA,false};

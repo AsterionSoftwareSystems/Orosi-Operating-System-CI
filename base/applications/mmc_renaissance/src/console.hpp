@@ -66,4 +66,28 @@ bool loadWorkspace(const Text&,const Snapin*&,Target&,WorkspaceView&);
 void saveWorkspace(const Text&,const Snapin&,const Target&,const WorkspaceView&);
 int show(const Snapin&,Target,WorkspaceView={});
 int showConfiguration(); // msconfig_dialog.cpp: msconfig.exe, the Windows tabbed dialog
+// operations.cpp (Orosi): Services and Device Manager operations without UI (window + tests/operations.cpp).
+enum class ServiceOp{Start,Stop,Pause,Resume};
+struct ServiceRecovery{SC_ACTION_TYPE actions[3]{SC_ACTION_NONE,SC_ACTION_NONE,SC_ACTION_NONE};DWORD delayMs[3]{};DWORD resetSeconds=0;Text command;};
+struct ServiceConfig{DWORD startType=0;bool delayed=false,triggered=false;Text account;ServiceRecovery recovery;};
+struct DeviceState{bool present=false,started=false;ULONG status=0,problem=0;};
+void controlService(const Target&,const Text& name,ServiceOp);
+DWORD waitServiceState(const Target&,const Text& name,DWORD wanted,DWORD timeoutMs);
+ServiceConfig readServiceConfig(const Target&,const Text& name);
+Text startupLabel(const ServiceConfig&);
+void setServiceStartup(const Target&,const Text& name,DWORD type,bool delayed);
+void setServiceAccount(const Target&,const Text& name,const Text& account,const Text& password);
+void setServiceRecovery(const Target&,const Text& name,const ServiceRecovery&);
+bool setDeviceEnabled(const Text& instance,bool enable); // true: restart needed
+bool uninstallDevice(const Text& instance);
+void rescanDevices();
+DeviceState deviceState(const Text& instance);
+// msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.
+struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};
+struct BootConfig{std::vector<BootEntryConfig> entries;GUID def{},current{};bool haveCurrent=false;ULONGLONG timeout=30;Text store;};
+BootConfig readBootConfig();
+bool writeBootConfig(const BootConfig&); // true when the store changed
+void msconfigDisableService(const Text& name);
+void msconfigRestoreService(const Text& name);
+void applyStartupSelection(DWORD mode,bool loadServices,bool loadStartup); // mode 0 normal, 1 diagnostic, 2 selective
 }

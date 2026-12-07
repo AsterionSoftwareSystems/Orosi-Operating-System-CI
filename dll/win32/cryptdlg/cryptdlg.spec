@@ -1,21 +1,21 @@
-1 stub CertConfigureTrustA
-2 stub CertConfigureTrustW
+1 stdcall CertConfigureTrustA()
+2 stdcall CertConfigureTrustW()
 3 stdcall CertTrustCertPolicy(ptr long long long)
 4 stdcall CertTrustCleanup(ptr)
 5 stdcall CertTrustFinalPolicy(ptr)
 6 stdcall CertTrustInit(ptr)
-7 stub DecodeAttrSequence
-8 stub DecodeRecipientID
-9 stub EncodeAttrSequence
-10 stub EncodeRecipientID
-11 stub FormatPKIXEmailProtection
+7 stdcall DecodeAttrSequence(long str ptr long long ptr ptr)
+8 stdcall DecodeRecipientID(long str ptr long long ptr ptr)
+9 stdcall EncodeAttrSequence(long str ptr ptr ptr)
+10 stdcall EncodeRecipientID(long str ptr ptr ptr)
+11 stdcall FormatPKIXEmailProtection(long long long ptr str ptr long ptr ptr)
 12 stdcall FormatVerisignExtension(long long long ptr str ptr long ptr ptr)
-13 stub CertModifyCertificatesToTrust
-14 stub CertSelectCertificateA
-15 stub CertSelectCertificateW
+13 stdcall CertModifyCertificatesToTrust(long ptr str ptr ptr ptr)
+14 stdcall CertSelectCertificateA(ptr)
+15 stdcall CertSelectCertificateW(ptr)
 16 stdcall CertViewPropertiesA(ptr)
 17 stdcall CertViewPropertiesW(ptr)
-@ stdcall -private DllRegisterServer()
-@ stdcall -private DllUnregisterServer()
+18 stdcall -private DllRegisterServer()
+19 stdcall -private DllUnregisterServer()
 20 stdcall GetFriendlyNameOfCertA(ptr ptr long)
 21 stdcall GetFriendlyNameOfCertW(ptr ptr long)

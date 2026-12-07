@@ -3,7 +3,7 @@
 #include <windows.h>
 #include <strsafe.h>
 
-#include "../../../../base/applications/winver/brand.c"
+#include "../../../../base/applications/winver_classic/brand.c"
 
 static void check_brand(PCWSTR in, PCWSTR expected)
 {

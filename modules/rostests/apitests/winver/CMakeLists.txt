@@ -2,7 +2,7 @@
 list(APPEND SOURCE
     winver.c
     testlist.c
-    ${REACTOS_SOURCE_DIR}/base/applications/winver/brand.c)
+    ${REACTOS_SOURCE_DIR}/base/applications/winver_classic/brand.c)
 
 add_executable(winver_apitest ${SOURCE})
 target_link_libraries(winver_apitest wine uuid ${PSEH_LIB})

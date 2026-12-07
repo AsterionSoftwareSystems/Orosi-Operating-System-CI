@@ -8063,24 +8063,6 @@ struct perf_memory_list
 };
 
 #define PERF_MAX_CPUS 64
-#ifndef IOCTL_DISK_PERFORMANCE
-#define IOCTL_DISK_PERFORMANCE CTL_CODE(IOCTL_DISK_BASE, 0x0008, METHOD_BUFFERED, FILE_ANY_ACCESS)
-#endif
-struct perf_disk_performance
-{
-    LARGE_INTEGER BytesRead;
-    LARGE_INTEGER BytesWritten;
-    LARGE_INTEGER ReadTime;
-    LARGE_INTEGER WriteTime;
-    LARGE_INTEGER IdleTime;
-    ULONG ReadCount;
-    ULONG WriteCount;
-    ULONG QueueDepth;
-    ULONG SplitCount;
-    LARGE_INTEGER QueryTime;
-    ULONG StorageDeviceNumber;
-    WCHAR StorageManagerName[8];
-};
 
 struct perf_cpu_sample
 {
@@ -8103,7 +8085,7 @@ struct perf_disk
     ULARGE_INTEGER free;
     ULARGE_INTEGER total;
     BOOL have_perf;
-    struct perf_disk_performance perf;
+    DISK_PERFORMANCE perf;
 };
 struct perf_disk_sample
 {

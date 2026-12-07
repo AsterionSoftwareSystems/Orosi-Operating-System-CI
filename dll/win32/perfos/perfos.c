@@ -71,24 +71,6 @@ struct perf_interrupt
     ULONG ApcBypassCount;
 };
 
-#ifndef IOCTL_DISK_PERFORMANCE
-#define IOCTL_DISK_PERFORMANCE CTL_CODE(IOCTL_DISK_BASE, 0x0008, METHOD_BUFFERED, FILE_ANY_ACCESS)
-#endif
-struct perf_disk_performance
-{
-    LARGE_INTEGER BytesRead;
-    LARGE_INTEGER BytesWritten;
-    LARGE_INTEGER ReadTime;
-    LARGE_INTEGER WriteTime;
-    LARGE_INTEGER IdleTime;
-    ULONG ReadCount;
-    ULONG WriteCount;
-    ULONG QueueDepth;
-    ULONG SplitCount;
-    LARGE_INTEGER QueryTime;
-    ULONG StorageDeviceNumber;
-    WCHAR StorageManagerName[8];
-};
 
 #define PERF_MAX_CPUS 64
 #ifndef ARRAY_SIZE
@@ -447,7 +429,7 @@ static void write_logicaldisk(struct writer *w, const LARGE_INTEGER *time, const
     begin_object(&obj, w, 236, disk_counters, ARRAY_SIZE(disk_counters), 0, time, freq);
     for (i = 0; i < 26; i++)
     {
-        struct perf_disk_performance perf;
+        DISK_PERFORMANCE perf;
         ULARGE_INTEGER free, size;
         struct disk_values v = {0};
         HANDLE handle;

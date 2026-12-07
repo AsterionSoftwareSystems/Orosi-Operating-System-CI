@@ -17,6 +17,38 @@ static const DXGI_FORMAT Formats[] =
     DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
 };
 
+typedef struct { DWORD cb; DWORD PageFaultCount; SIZE_T PeakWorkingSetSize; SIZE_T WorkingSetSize; SIZE_T rest[6]; } WS_COUNTERS;
+
+static SIZE_T working_set(void)
+{
+    typedef BOOL (WINAPI *get_info_t)(HANDLE, WS_COUNTERS *, DWORD);
+    get_info_t get_info = (get_info_t)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo");
+    WS_COUNTERS c = {0};
+
+    c.cb = sizeof(c);
+    return get_info && get_info(GetCurrentProcess(), &c, sizeof(c)) ? c.WorkingSetSize : 0;
+}
+
+/* Memory cost of keeping a hardware and a WARP device alive in one process (warp-fl11 risk). */
+static void test_two_device_memory(void)
+{
+    ID3D11Device *hw = NULL, *warp = NULL;
+    D3D_FEATURE_LEVEL level;
+    SIZE_T base = working_set(), after_hw, after_warp;
+    HRESULT hr;
+
+    hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &hw, &level, NULL);
+    after_hw = working_set();
+    printf("MEM hardware device hr=%#lx level=%#x: working set %lu KiB (base %lu KiB)\n", (unsigned long)hr, level,
+            (unsigned long)(after_hw / 1024), (unsigned long)(base / 1024));
+    hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_WARP, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &warp, &level, NULL);
+    after_warp = working_set();
+    printf("MEM + WARP device hr=%#lx level=%#x: working set %lu KiB (delta %ld KiB)\n", (unsigned long)hr, level,
+            (unsigned long)(after_warp / 1024), (long)((long)after_warp - (long)after_hw) / 1024);
+    if (warp) ID3D11Device_Release(warp);
+    if (hw) ID3D11Device_Release(hw);
+}
+
 static void test_hardware_fp16_flip(void)
 {
     HWND window = CreateWindowA("static", "hw fp16", WS_POPUP | WS_VISIBLE, 0, 0, 128, 128, NULL, NULL, NULL, NULL);
@@ -196,4 +228,5 @@ START_TEST(warp_swapchain)
     ID3D11Device_Release(device);
     DestroyWindow(window);
     test_hardware_fp16_flip();
+    test_two_device_memory();
 }

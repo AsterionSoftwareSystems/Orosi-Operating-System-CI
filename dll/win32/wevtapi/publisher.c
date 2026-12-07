@@ -1111,6 +1111,12 @@ EVT_HANDLE WINAPI EvtOpenPublisherMetadata(EVT_HANDLE session, const WCHAR *iden
         }
         return pub;
     }
+    /* a registered manifest publisher whose resource is unreadable is not looked up as a classic source */
+    if (identity && *identity && GetLastError() == ERROR_EVT_PUBLISHER_METADATA_NOT_FOUND)
+    {
+        heap_free(pub);
+        return NULL;
+    }
     if (identity && *identity)
     {
         pub->name = evt_strdupW(identity);

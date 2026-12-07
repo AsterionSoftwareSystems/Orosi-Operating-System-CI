@@ -375,26 +375,30 @@ typedef struct _FL_OPTIONS
     ULONG Count;
 } FL_OPTIONS;
 
-static VOID
+/* FALSE when the text does not fit the buffer or has more than MAX_TOKENS switches */
+static BOOL
 SplitOptions(PCSTR Text, FL_OPTIONS *Options)
 {
     PSTR p;
+    BOOL Fits = SUCCEEDED(StringCbCopyA(Options->Buffer, sizeof(Options->Buffer), Text));
 
-    StringCbCopyA(Options->Buffer, sizeof(Options->Buffer), Text);
     Options->Count = 0;
-    for (p = Options->Buffer; *p && Options->Count < MAX_TOKENS;)
+    for (p = Options->Buffer; *p;)
     {
         while (*p == ' ' || *p == '\t')
             *p++ = '\0';
         if (!*p)
             break;
+        if (Options->Count == MAX_TOKENS)
+            return FALSE;
         Options->Tokens[Options->Count++] = p;
         while (*p && *p != ' ' && *p != '\t')
             p++;
     }
+    return Fits;
 }
 
-static VOID
+static BOOL
 JoinOptions(FL_OPTIONS *Options, PSTR Out, SIZE_T Size)
 {
     ULONG i;
@@ -404,10 +408,11 @@ JoinOptions(FL_OPTIONS *Options, PSTR Out, SIZE_T Size)
     {
         if (!Options->Tokens[i])
             continue;
-        if (Out[0])
-            StringCbCatA(Out, Size, " ");
-        StringCbCatA(Out, Size, Options->Tokens[i]);
+        if ((Out[0] && FAILED(StringCbCatA(Out, Size, " "))) ||
+            FAILED(StringCbCatA(Out, Size, Options->Tokens[i])))
+            return FALSE;
     }
+    return TRUE;
 }
 
 /* Switch name without '/', compared case-insensitively; Prefix matches "NAME=" / "NAME:" forms */
@@ -460,15 +465,19 @@ GetEntryOptions(PBCD_STORE Store, PFL_ENTRY Entry, PSTR Buffer, SIZE_T Size)
     PCSTR Key, Value, Close;
     SIZE_T Length;
 
+    LONG Line;
+
     Buffer[0] = '\0';
     if (Entry->Section >= 0)
     {
-        GetKey(Store, Entry->Section, "Options", Buffer, Size);
-        return TRUE;
+        Line = FindKey(Store, Entry->Section, "Options");
+        if (Line < 0 || !SplitKey(Store->Lines[Line].Text, &Key, &Length, &Value))
+            return TRUE;
+        return SUCCEEDED(StringCbCopyNA(Buffer, Size, Value, TrimmedLength(Value, strlen(Value))));
     }
     SplitKey(Store->Lines[Entry->Line].Text, &Key, &Length, &Value);
     if (*Value == '"' && (Close = strchr(Value + 1, '"')) != NULL)
-        StringCbCopyA(Buffer, Size, SkipSpaces(Close + 1));
+        return SUCCEEDED(StringCbCopyA(Buffer, Size, SkipSpaces(Close + 1)));
     return TRUE;
 }
 
@@ -520,6 +529,7 @@ EntryGet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, PBCD_VALUE Value)
     LONG Token;
     ULONG i;
 
+    /* reads tolerate an over-long Options line: what fits is reported */
     GetEntryOptions(Store, Entry, Text, sizeof(Text));
     SplitOptions(Text, &Options);
 
@@ -639,8 +649,9 @@ EntrySet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, const BCD_VALUE *Valu
         return IniReplaceLine(Store, Entry->Line, New) ? ERROR_SUCCESS : ERROR_NOT_ENOUGH_MEMORY;
     }
 
-    GetEntryOptions(Store, Entry, Text, sizeof(Text));
-    SplitOptions(Text, &Options);
+    /* an edit must never drop switches it cannot hold: refuse instead of truncating */
+    if (!GetEntryOptions(Store, Entry, Text, sizeof(Text)) || !SplitOptions(Text, &Options))
+        return ERROR_BUFFER_OVERFLOW;
 
     switch (Element)
     {
@@ -683,6 +694,8 @@ EntrySet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, const BCD_VALUE *Valu
                 Options.Tokens[Index] = Token;
             else if (Options.Count < MAX_TOKENS)
                 Options.Tokens[Options.Count++] = Token;
+            else
+                return ERROR_BUFFER_OVERFLOW;
             break;
 
         case BCDE_OSLOADER_NUMPROC:
@@ -698,6 +711,8 @@ EntrySet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, const BCD_VALUE *Valu
                 Options.Tokens[Index] = Token;
             else if (Options.Count < MAX_TOKENS)
                 Options.Tokens[Options.Count++] = Token;
+            else
+                return ERROR_BUFFER_OVERFLOW;
             break;
 
         case BCDE_LIBRARY_LOADOPTIONS:
@@ -709,13 +724,15 @@ EntrySet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, const BCD_VALUE *Valu
             {
                 if (!WideCharToMultiByte(CP_ACP, 0, Value->String, -1, Narrow, sizeof(Narrow), NULL, NULL))
                     return ERROR_INVALID_PARAMETER;
-                SplitOptions(Narrow, &Extra);
+                if (!SplitOptions(Narrow, &Extra))
+                    return ERROR_BUFFER_OVERFLOW;
                 for (i = 0; i < Extra.Count; i++)
                 {
                     if (IsKnownToken(Extra.Tokens[i]))
                         return ERROR_INVALID_PARAMETER;  /* set that element instead */
-                    if (Options.Count < MAX_TOKENS)
-                        Options.Tokens[Options.Count++] = Extra.Tokens[i];
+                    if (Options.Count == MAX_TOKENS)
+                        return ERROR_BUFFER_OVERFLOW;
+                    Options.Tokens[Options.Count++] = Extra.Tokens[i];
                 }
             }
             break;
@@ -726,8 +743,10 @@ EntrySet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, const BCD_VALUE *Valu
             Index = FindToken(&Options, BooleanSwitch(Element), FALSE);
             if (Value && Value->Boolean)
             {
-                if (Index < 0 && Options.Count < MAX_TOKENS)
+                if (Index < 0)
                 {
+                    if (Options.Count == MAX_TOKENS)
+                        return ERROR_BUFFER_OVERFLOW;
                     StringCbPrintfA(Token, sizeof(Token), "/%s", BooleanSwitch(Element));
                     Options.Tokens[Options.Count++] = Token;
                 }
@@ -740,7 +759,8 @@ EntrySet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, const BCD_VALUE *Valu
             break;
     }
 
-    JoinOptions(&Options, New, sizeof(New));
+    if (!JoinOptions(&Options, New, sizeof(New)))
+        return ERROR_BUFFER_OVERFLOW;
     /* no textual change -> no write (keeps a no-op byte-identical) */
     SplitOptions(Text, &Extra);
     JoinOptions(&Extra, Text, sizeof(Text));
@@ -1238,6 +1258,7 @@ FlWriteFile(PBCD_STORE Store)
     DWORD Written, Error = ERROR_SUCCESS;
     ULONG i;
     BOOL Ok = TRUE;
+    DWORD Attributes = GetFileAttributesW(Store->Path);
 
     StringCchPrintfW(Temp, RTL_NUMBER_OF(Temp), L"%s.tmp", Store->Path);
     StringCchPrintfW(Backup, RTL_NUMBER_OF(Backup), L"%s.bak", Store->Path);
@@ -1259,6 +1280,14 @@ FlWriteFile(PBCD_STORE Store)
     {
         DeleteFileW(Temp);
         return Error;
+    }
+
+    /* The replacement keeps the original's hidden/system/archive bits; a read-only
+     * original is not overridden, so the replace below fails with access denied. */
+    if (Attributes != INVALID_FILE_ATTRIBUTES)
+    {
+        Attributes &= FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE;
+        SetFileAttributesW(Temp, Attributes ? Attributes : FILE_ATTRIBUTE_NORMAL);
     }
 
     /* N1: the backup is created if absent, so the pre-contract file is kept */
@@ -1354,19 +1383,13 @@ FlCurrent(PBCD_STORE Store, GUID *Id)
     return Error;
 }
 
+/* Changes reach the file only through BcdFlushStore, which reports errors; closing
+ * discards anything not flushed (e.g. after a failed multi-step edit). */
 static VOID
 FlClose(PBCD_STORE Store)
 {
     ULONG i;
 
-    if (Store->Dirty)
-    {
-        if (BcdpLock() == ERROR_SUCCESS)
-        {
-            FlWriteFile(Store);
-            BcdpUnlock();
-        }
-    }
     for (i = 0; i < Store->LineCount; i++)
         BcdFree(Store->Lines[i].Text);
     BcdFree(Store->Lines);

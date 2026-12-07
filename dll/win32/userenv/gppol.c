@@ -12,7 +12,7 @@
 #include "apply.hpp" /* PregApplyPolicy (sdk/lib/preglib) */
 
 /* Read an entire file (cap 64 MB) into a process-heap buffer. S_OK with
- * *buf/*len on success; a missing or empty file is S_FALSE with *buf == NULL. */
+ * *buf and *len on success; a missing or empty file is S_FALSE with *buf == NULL. */
 static HRESULT ReadWholeFile(LPCWSTR path, BYTE **buf, SIZE_T *len)
 {
     HANDLE h;

@@ -8,6 +8,7 @@
 #include <cfgmgr32.h>
 #include <bcdstore.h>
 #include <cstdio>
+#include <algorithm>
 using namespace orosi;
 namespace {
 int passed=0,failed=0;
@@ -180,6 +181,23 @@ void deviceProps(Text instance){
     step(L"properties track disable",[&]{setDeviceEnabled(instance,false);auto i=deviceInfo(instance);check(i.problem==CM_PROB_DISABLED&&i.status==L"This device is disabled. (Code 22)",L"General after disable: \""+i.status+L"\"");
         setDeviceEnabled(instance,true);auto j=deviceInfo(instance);check(j.problem!=CM_PROB_DISABLED,L"General after enable: \""+j.status+L"\"");});
 }
+// service-props <name>: the property pages data equals the service registry key and SCM status read directly.
+std::vector<Text> regMulti(const Text& key,const wchar_t* value){std::vector<Text> out;wchar_t b[4096]{};DWORD n=sizeof(b)-4;
+    if(RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),value,RRF_RT_REG_MULTI_SZ,nullptr,b,&n)==ERROR_SUCCESS)for(auto p=b;*p;p+=wcslen(p)+1)out.push_back(p);return out;}
+void serviceProps(const Text& name){Target t;Text key=L"SYSTEM\\CurrentControlSet\\Services\\"+name;
+    step(L"service properties",[&]{auto d=serviceDetail(t,name);auto x=raw(name);
+        wchar_t img[1024]{};DWORD n=sizeof(img);RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"ImagePath",RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ|RRF_NOEXPAND,nullptr,img,&n);
+        check(d.path==img,L"General path == registry ImagePath ("+d.path+L")");
+        check(d.state==x.state&&d.config.startType==x.start&&!_wcsicmp(d.config.account.c_str(),x.account.c_str()),L"General status/startup, Log On account == SCM ("+std::to_wstring(d.state)+L", "+std::to_wstring(x.start)+L", "+d.config.account+L")");
+        std::vector<Text> deps;for(auto& v:regMulti(key,L"DependOnService"))deps.push_back(v);for(auto& v:regMulti(key,L"DependOnGroup"))deps.push_back(v+L" (group)");
+        auto sorted=[](std::vector<Text> v){for(auto& s:v)for(auto& c:s)c=towlower(c);std::sort(v.begin(),v.end());return v;};
+        check(sorted(d.dependsOn)==sorted(deps),L"Dependencies: depends on "+std::to_wstring(d.dependsOn.size())+L" == DependOnService/DependOnGroup");
+        std::vector<Text> dependents;HKEY svc=nullptr;if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services",0,KEY_READ,&svc)==ERROR_SUCCESS){
+            for(DWORD i=0;;++i){wchar_t sub[256]{};DWORD c=256;if(RegEnumKeyExW(svc,i,sub,&c,nullptr,nullptr,nullptr,nullptr)!=ERROR_SUCCESS)break;
+                for(auto& v:regMulti(Text(L"SYSTEM\\CurrentControlSet\\Services\\")+sub,L"DependOnService"))if(!_wcsicmp(v.c_str(),name.c_str())){dependents.push_back(sub);break;}}RegCloseKey(svc);}
+        auto known=[&](const Text& s){try{raw(s);return true;}catch(const Failure&){return false;}};std::vector<Text> live;for(auto& s:dependents)if(known(s))live.push_back(s);
+        check(sorted(d.dependents)==sorted(live),L"Dependencies: "+std::to_wstring(d.dependents.size())+L" dependents == services naming it in DependOnService ("+std::to_wstring(live.size())+L")");});
+}
 // manifest: each entry point carries the Windows 11 execution level (read from its RT_MANIFEST).
 void manifests(){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
     const std::pair<const wchar_t*,const wchar_t*> want[]={{L"mmc.exe",L"highestAvailable"},{L"eventvwr.exe",L"highestAvailable"},{L"perfmon.exe",L"highestAvailable"},{L"msinfo32.exe",L"asInvoker"},{L"msconfig.exe",L"requireAdministrator"}};
@@ -200,6 +218,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

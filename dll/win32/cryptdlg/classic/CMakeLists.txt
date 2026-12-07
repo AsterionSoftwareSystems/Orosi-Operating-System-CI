@@ -5,12 +5,12 @@
 
 spec2def(cryptdlg_classic.dll cryptdlg.spec)
 
-list(APPEND SOURCE
+list(APPEND CLASSIC_SOURCE
     main.c
     ${CMAKE_CURRENT_BINARY_DIR}/cryptdlg_classic_stubs.c
     ${CMAKE_CURRENT_BINARY_DIR}/cryptdlg_classic.def)
 
-add_library(cryptdlg_classic MODULE ${SOURCE} cryptdlg.rc)
+add_library(cryptdlg_classic MODULE ${CLASSIC_SOURCE} cryptdlg.rc)
 set_module_type(cryptdlg_classic win32dll)
 target_compile_definitions(cryptdlg_classic PRIVATE _CRYPTDLG_)
 target_link_libraries(cryptdlg_classic wine)

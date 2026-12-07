@@ -1,6 +1,7 @@
 #include "console.hpp"
 #include <ntsecapi.h>
 #include <lm.h>
+#include <sddl.h>
 #include <iostream>
 #include <algorithm>
 #include <set>
@@ -54,12 +55,15 @@ int wmain(int argc,wchar_t** argv){
             auto list=static_cast<LSA_ENUMERATION_INFORMATION*>(listRaw);
             const Text* cnCell=moduleValue(L"User Rights Assignment",L"SeChangeNotifyPrivilege");
             int verdict=0;
+            std::set<Text> osHolders,modHolders; // compare the module cell to a set built independently, same format
+            if(!es&&list)for(ULONG i=0;i<count;++i){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE su{};
+                if(LookupAccountSidW(nullptr,list[i].Sid,acct,&a,dom,&b,&su))osHolders.insert((*dom?Text(dom)+L"\\":Text())+acct);
+                else{LPWSTR sid=nullptr;if(ConvertSidToStringSidW(list[i].Sid,&sid)){osHolders.insert(sid);LocalFree(sid);}else osHolders.insert(L"(unresolved SID)");}}
+            if(cnCell)for(size_t p=0;p<=cnCell->size();){size_t c=cnCell->find(L", ",p);Text it=cnCell->substr(p,c==Text::npos?Text::npos:c-p);if(!it.empty())modHolders.insert(it);if(c==Text::npos)break;p=c+2;}
+            std::wcout<<L"DIAG SeChangeNotify es="<<es<<L" count="<<count<<L" module=["<<(cnCell?*cnCell:Text(L"<none>"))<<L"] os#="<<osHolders.size()<<L" mod#="<<modHolders.size()<<std::endl;
             if(!cnCell)verdict=37;
-            else if(!es&&count>0&&list){
-                wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE su{};Text who;
-                if(LookupAccountSidW(nullptr,list[0].Sid,acct,&a,dom,&b,&su))who=(*dom?Text(dom)+L"\\":Text())+acct;
-                if(cnCell->empty()||(!who.empty()&&cnCell->find(who)==Text::npos))verdict=38;
-            }else if(!cnCell->empty())verdict=39; // direct enumeration says none; the module must agree
+            else if(es&&count==0&&!cnCell->empty())verdict=39;
+            else if(osHolders!=modHolders)verdict=38;
             if(listRaw)LsaFreeMemory(listRaw);LsaClose(lsa);
             if(verdict)return verdict;
             std::wcout<<L"secpol-read independent readback ok: minlen="<<trueMinLen<<L" SeChangeNotify holders="<<count<<L"\n";

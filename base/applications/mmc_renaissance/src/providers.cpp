@@ -261,7 +261,7 @@ Rows auditPolicy(const Target& t){
 // Local Policies > User Rights Assignment (read): the holders of each privilege/logon right.
 Rows userRights(const Target& t){
     LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*sizeof(wchar_t));host.MaximumLength=host.Length;
-    LSA_HANDLE h=nullptr;NTSTATUS s=LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_LOCAL_INFORMATION,&h);
+    LSA_HANDLE h=nullptr;NTSTATUS s=LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_LOCAL_INFORMATION|POLICY_LOOKUP_NAMES,&h); // LsaEnumerateAccountsWithUserRight requires POLICY_LOOKUP_NAMES
     if(s)throw Failure{L"Open LSA policy for user rights",LsaNtStatusToWinError(s),false};
     Owner<LSA_HANDLE,LsaClose> policy(h);
     static const wchar_t* rights[]={L"SeInteractiveLogonRight",L"SeNetworkLogonRight",L"SeRemoteInteractiveLogonRight",L"SeBatchLogonRight",L"SeServiceLogonRight",

@@ -6,4 +6,4 @@
 #define REACTOS_STR_ORIGINAL_FILENAME "@_name@.exe"
 #include <reactos/version.rc>
 
-#include <reactos/manifest_exe.rc>
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "@_name@.manifest"

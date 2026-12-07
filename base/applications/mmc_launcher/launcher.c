@@ -7,6 +7,7 @@
 
 #include <windef.h>
 #include <winbase.h>
+#include <winuser.h>
 #include <strsafe.h>
 
 #ifndef LAUNCHER_MODULE
@@ -31,6 +32,22 @@ SkipProgramName(LPCWSTR p)
     while (*p == L' ' || *p == L'\t')
         ++p;
     return p;
+}
+
+/* A start failure gets a box only on a visible window station; a headless run just gets the code. */
+static void
+ReportFailure(DWORD Error, LPCWSTR Console)
+{
+    USEROBJECTFLAGS Flags;
+    WCHAR Text[MAX_PATH + 64];
+    HWINSTA Station = GetProcessWindowStation();
+
+    if (!Station || !GetUserObjectInformationW(Station, UOI_FLAGS, &Flags, sizeof(Flags), NULL) ||
+        !(Flags.dwFlags & WSF_VISIBLE))
+        return;
+    if (FAILED(StringCchPrintfW(Text, ARRAYSIZE(Text), L"%s could not be started (error %lu).", Console, Error)))
+        return;
+    MessageBoxW(NULL, Text, LAUNCHER_MODULE, MB_ICONERROR | MB_OK);
 }
 
 int WINAPI
@@ -71,6 +88,7 @@ wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nSh
     {
         ExitCode = GetLastError();
         HeapFree(GetProcessHeap(), 0, CommandLine);
+        ReportFailure(ExitCode, Console);
         return (int)ExitCode;
     }
     HeapFree(GetProcessHeap(), 0, CommandLine);

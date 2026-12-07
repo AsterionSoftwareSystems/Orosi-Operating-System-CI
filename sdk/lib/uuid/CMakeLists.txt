@@ -240,6 +240,7 @@ list(APPEND SOURCE
     otherguids.c
     undoc.c
     wincodec.c
+    msxmlguids.c
 )
 
 add_library(uuid ${SOURCE})

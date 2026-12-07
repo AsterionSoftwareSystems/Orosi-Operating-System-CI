@@ -178,6 +178,13 @@ typedef struct _SERVICE_SID_INFO {
 } SERVICE_SID_INFO, *LPSERVICE_SID_INFO;
 cpp_quote("#endif")
 
+cpp_quote("#ifndef _SERVICE_LAUNCH_PROTECTED_INFO_DEFINED_")
+cpp_quote("#define _SERVICE_LAUNCH_PROTECTED_INFO_DEFINED_")
+typedef struct _SERVICE_LAUNCH_PROTECTED_INFO {
+    DWORD dwLaunchProtected;
+} SERVICE_LAUNCH_PROTECTED_INFO, *PSERVICE_LAUNCH_PROTECTED_INFO;
+cpp_quote("#endif")
+
 typedef struct _SERVICE_RPC_REQUIRED_PRIVILEGES_INFO {
     [range(0, 1024 * 4)] DWORD cbRequiredPrivileges;
     [size_is(cbRequiredPrivileges)] PBYTE pRequiredPrivileges;
@@ -224,6 +231,7 @@ typedef struct _SC_RPC_CONFIG_INFOA {
         [case(6)] LPSERVICE_RPC_REQUIRED_PRIVILEGES_INFO psrp;
         [case(7)] LPSERVICE_PRESHUTDOWN_INFO psps;
         [case(8)] PSERVICE_TRIGGER_INFO psti;
+        [case(12)] PSERVICE_LAUNCH_PROTECTED_INFO pslp;
     } DUMMYUNIONNAME;
 } SC_RPC_CONFIG_INFOA, *LPSC_RPC_CONFIG_INFOA;
 
@@ -238,6 +246,7 @@ typedef struct _SC_RPC_CONFIG_INFOW {
         [case(6)] LPSERVICE_RPC_REQUIRED_PRIVILEGES_INFO psrp;
         [case(7)] LPSERVICE_PRESHUTDOWN_INFO psps;
         [case(8)] PSERVICE_TRIGGER_INFO psti;
+        [case(12)] PSERVICE_LAUNCH_PROTECTED_INFO pslp;
     } DUMMYUNIONNAME;
 } SC_RPC_CONFIG_INFOW, *LPSC_RPC_CONFIG_INFOW;
 

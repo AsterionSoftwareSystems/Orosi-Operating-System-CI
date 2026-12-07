@@ -75,6 +75,31 @@ START_TEST(ServiceSidInfo)
     error = GetLastError();
     ok(!ret && error == ERROR_INVALID_PARAMETER, "invalid type: ret %d error %lu\n", ret, error);
 
+    /* Level 12: launch-protected. Default none; the four documented values round trip; 4 is invalid. */
+    {
+        SERVICE_LAUNCH_PROTECTED_INFO lp;
+        static const DWORD levels[] = { SERVICE_LAUNCH_PROTECTED_WINDOWS, SERVICE_LAUNCH_PROTECTED_WINDOWS_LIGHT,
+                SERVICE_LAUNCH_PROTECTED_ANTIMALWARE_LIGHT, SERVICE_LAUNCH_PROTECTED_NONE };
+
+        lp.dwLaunchProtected = 0xdead;
+        ret = QueryServiceConfig2W(service, SERVICE_CONFIG_LAUNCH_PROTECTED, (LPBYTE)&lp, sizeof(lp), &needed);
+        ok(ret && lp.dwLaunchProtected == SERVICE_LAUNCH_PROTECTED_NONE, "default launch protection %#lx (ret %d)\n", lp.dwLaunchProtected, ret);
+        for (i = 0; i < ARRAY_SIZE(levels); ++i)
+        {
+            lp.dwLaunchProtected = levels[i];
+            ret = ChangeServiceConfig2W(service, SERVICE_CONFIG_LAUNCH_PROTECTED, &lp);
+            ok(ret, "ChangeServiceConfig2W(launch protected %#lx) failed with %lu\n", levels[i], GetLastError());
+            lp.dwLaunchProtected = 0xdead;
+            ret = QueryServiceConfig2W(service, SERVICE_CONFIG_LAUNCH_PROTECTED, (LPBYTE)&lp, sizeof(lp), &needed);
+            ok(ret && lp.dwLaunchProtected == levels[i], "launch protected %#lx read back as %#lx (ret %d)\n", levels[i], lp.dwLaunchProtected, ret);
+        }
+        lp.dwLaunchProtected = 4;
+        SetLastError(0xdeadbeef);
+        ret = ChangeServiceConfig2W(service, SERVICE_CONFIG_LAUNCH_PROTECTED, &lp);
+        error = GetLastError();
+        ok(!ret && error == ERROR_INVALID_PARAMETER, "invalid launch protection: ret %d error %lu\n", ret, error);
+    }
+
     DeleteService(service);
     CloseServiceHandle(service);
     CloseServiceHandle(scm);

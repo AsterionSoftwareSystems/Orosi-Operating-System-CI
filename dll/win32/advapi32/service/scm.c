@@ -489,6 +489,10 @@ ChangeServiceConfig2A(SC_HANDLE hService,
             Info.pssid = lpInfo;
             break;
 
+        case SERVICE_CONFIG_LAUNCH_PROTECTED:
+            Info.pslp = lpInfo;
+            break;
+
         case SERVICE_CONFIG_PRESHUTDOWN_INFO:
             Info.psps = lpInfo;
             break;
@@ -568,6 +572,10 @@ ChangeServiceConfig2W(SC_HANDLE hService,
 
         case SERVICE_CONFIG_SERVICE_SID_INFO:
             Info.pssid = lpInfo;
+            break;
+
+        case SERVICE_CONFIG_LAUNCH_PROTECTED:
+            Info.pslp = lpInfo;
             break;
 
         case SERVICE_CONFIG_PRESHUTDOWN_INFO:
@@ -2834,6 +2842,7 @@ QueryServiceConfig2A(SC_HANDLE hService,
     SERVICE_DELAYED_AUTO_START_INFO DelayedAutoStartInfo;
     SERVICE_PRESHUTDOWN_INFO PreshutdownInfo;
     SERVICE_SID_INFO SidInfo;
+    SERVICE_LAUNCH_PROTECTED_INFO LaunchProtectedInfo;
     SERVICE_TRIGGER_INFO TriggerInfo;
     LPBYTE lpTempBuffer;
     BOOL bUseTempBuffer = FALSE;
@@ -2892,6 +2901,15 @@ QueryServiceConfig2A(SC_HANDLE hService,
             {
                 lpTempBuffer = (LPBYTE)&SidInfo;
                 dwBufferSize = sizeof(SERVICE_SID_INFO);
+                bUseTempBuffer = TRUE;
+            }
+            break;
+
+        case SERVICE_CONFIG_LAUNCH_PROTECTED:
+            if ((lpBuffer == NULL) || (cbBufSize < sizeof(SERVICE_LAUNCH_PROTECTED_INFO)))
+            {
+                lpTempBuffer = (LPBYTE)&LaunchProtectedInfo;
+                dwBufferSize = sizeof(SERVICE_LAUNCH_PROTECTED_INFO);
                 bUseTempBuffer = TRUE;
             }
             break;
@@ -3008,6 +3026,7 @@ QueryServiceConfig2W(SC_HANDLE hService,
     SERVICE_DELAYED_AUTO_START_INFO DelayedAutoStartInfo;
     SERVICE_PRESHUTDOWN_INFO PreshutdownInfo;
     SERVICE_SID_INFO SidInfo;
+    SERVICE_LAUNCH_PROTECTED_INFO LaunchProtectedInfo;
     SERVICE_TRIGGER_INFO TriggerInfo;
     LPBYTE lpTempBuffer;
     BOOL bUseTempBuffer = FALSE;
@@ -3066,6 +3085,15 @@ QueryServiceConfig2W(SC_HANDLE hService,
             {
                 lpTempBuffer = (LPBYTE)&SidInfo;
                 dwBufferSize = sizeof(SERVICE_SID_INFO);
+                bUseTempBuffer = TRUE;
+            }
+            break;
+
+        case SERVICE_CONFIG_LAUNCH_PROTECTED:
+            if ((lpBuffer == NULL) || (cbBufSize < sizeof(SERVICE_LAUNCH_PROTECTED_INFO)))
+            {
+                lpTempBuffer = (LPBYTE)&LaunchProtectedInfo;
+                dwBufferSize = sizeof(SERVICE_LAUNCH_PROTECTED_INFO);
                 bUseTempBuffer = TRUE;
             }
             break;

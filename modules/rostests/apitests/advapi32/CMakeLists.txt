@@ -6,6 +6,7 @@ list(APPEND SOURCE
     BcdStoreAccess.c
     AddMandatoryAce.c
     ControlServiceEx.c
+    NotifyServiceManager.c
     CopySid.c
     RedistributableFileOwner.c
     CreateProcessWithLogon.c

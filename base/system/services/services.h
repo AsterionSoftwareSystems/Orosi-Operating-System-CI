@@ -320,6 +320,7 @@ DWORD ScmQueryServiceLockStatusA(OUT LPQUERY_SERVICE_LOCK_STATUSA lpLockStatus,
 VOID ScmStartRpcServer(VOID);
 VOID ScmInitServiceNotify(VOID);
 VOID ScmNotifyServiceStatus(PSERVICE lpService);
+VOID ScmNotifyManagers(LPCWSTR lpServiceName, DWORD dwTriggered);
 extern CRITICAL_SECTION ScmStatusChangeLock;
 extern CONDITION_VARIABLE ScmStatusChanged;
 DWORD ScmReadFailureActions(HKEY hServiceKey,

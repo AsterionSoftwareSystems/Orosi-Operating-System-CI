@@ -1433,7 +1433,8 @@ DWORD ScmDeleteService(PSERVICE lpService)
         return dwError;
     }
 
-    /* Delete the Service */
+    /* Tell the managers that watch for deletions, then delete the Service */
+    ScmNotifyManagers(lpService->lpServiceName, SERVICE_NOTIFY_DELETED);
     ScmDeleteServiceRecord(lpService);
 
     return ERROR_SUCCESS;

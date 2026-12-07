@@ -138,6 +138,7 @@ struct trigger
     DWORD days_of_week;         /* bit 0 = Sunday */
     DWORD months;               /* bit 0 = January */
     DWORD days_of_month;        /* bit 0 = day 1 */
+    DWORD weeks_of_month;       /* ScheduleByMonthDayOfWeek: bit 0..3 = week 1..4, bit 4 = last */
     BOOL last_day_of_month;
     WCHAR *user_id;             /* LogonTrigger only */
 
@@ -486,6 +487,20 @@ static BOOL calendar_day_matches(const struct trigger *t, ULONGLONG dayno)
         if (t->days_of_month & (1u << (st.wDay - 1))) return TRUE;
         return t->last_day_of_month && is_last_day_of_month(dayno);
 
+    case CAL_MONTHLY_DOW:
+    {
+        DWORD week;
+
+        day_to_date(dayno, &st);
+        if (!(t->months & (1 << (st.wMonth - 1)))) return FALSE;
+        if (!(t->days_of_week & (1 << st.wDayOfWeek))) return FALSE;
+        week = (st.wDay - 1) / 7;
+        if (week < 4 && (t->weeks_of_month & (1u << week))) return TRUE;
+        /* the last occurrence of the weekday is the one with no same weekday a week later in the month */
+        day_to_date(dayno + 7, &sst);
+        return (t->weeks_of_month & (1u << 4)) && sst.wMonth != st.wMonth;
+    }
+
     default:
         return FALSE;
     }
@@ -497,7 +512,8 @@ static DWORD calendar_search_days(const struct trigger *t)
     {
     case CAL_DAILY: return t->days_interval + 2;
     case CAL_WEEKLY: return 7 * t->weeks_interval + 8;
-    case CAL_MONTHLY: return 4 * 366 + 2;
+    case CAL_MONTHLY:
+    case CAL_MONTHLY_DOW: return 4 * 366 + 2;
     default: return 0;
     }
 }
@@ -728,13 +744,22 @@ static void parse_element_start(struct task_def *def, const WCHAR *rel, BOOL *in
         }
         else if (!wcscmp(name, L"ScheduleByMonthDayOfWeek"))
         {
-            FIXME("ScheduleByMonthDayOfWeek is not supported, trigger never fires\n");
             t->cal = CAL_MONTHLY_DOW;
         }
         else if (!wcsncmp(name, L"ScheduleByWeek/DaysOfWeek/", 26))
         {
             for (i = 0; i < 7; i++)
                 if (!wcscmp(name + 26, day_names[i])) t->days_of_week |= 1 << i;
+        }
+        else if (!wcsncmp(name, L"ScheduleByMonthDayOfWeek/DaysOfWeek/", 36))
+        {
+            for (i = 0; i < 7; i++)
+                if (!wcscmp(name + 36, day_names[i])) t->days_of_week |= 1 << i;
+        }
+        else if (!wcsncmp(name, L"ScheduleByMonthDayOfWeek/Months/", 32))
+        {
+            for (i = 0; i < 12; i++)
+                if (!wcscmp(name + 32, month_names[i])) t->months |= 1 << i;
         }
         else if (!wcsncmp(name, L"ScheduleByMonth/Months/", 23))
         {
@@ -789,6 +814,16 @@ static void parse_text(struct task_def *def, const WCHAR *rel, const WCHAR *valu
             t->days_interval = wcstoul(value, NULL, 10);
         else if (!wcscmp(name, L"ScheduleByWeek/WeeksInterval"))
             t->weeks_interval = wcstoul(value, NULL, 10);
+        else if (!wcscmp(name, L"ScheduleByMonthDayOfWeek/Weeks/Week"))
+        {
+            if (!wcscmp(value, L"Last"))
+                t->weeks_of_month |= 1u << 4;
+            else
+            {
+                DWORD w = wcstoul(value, NULL, 10);
+                if (w >= 1 && w <= 4) t->weeks_of_month |= 1u << (w - 1);
+            }
+        }
         else if (!wcscmp(name, L"ScheduleByMonth/DaysOfMonth/Day"))
         {
             if (!wcscmp(value, L"Last"))
@@ -873,8 +908,8 @@ static HRESULT finish_def(struct task_def *def)
                 WARN("interval out of range (days %lu, weeks %lu)\n", t->days_interval, t->weeks_interval);
                 return SCHED_E_INVALIDVALUE;
             }
-            if (t->cal == CAL_MONTHLY && !t->months) t->months = 0xfff;
-            if (t->cal == CAL_NONE || t->cal == CAL_MONTHLY_DOW) t->enabled = FALSE;
+            if ((t->cal == CAL_MONTHLY || t->cal == CAL_MONTHLY_DOW) && !t->months) t->months = 0xfff;
+            if (t->cal == CAL_NONE) t->enabled = FALSE;
         }
         if (t->rep_interval && t->rep_interval < TICKS_PER_MIN)
         {

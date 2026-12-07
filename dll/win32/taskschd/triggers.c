@@ -40,6 +40,8 @@ typedef struct
     BOOL enabled;
     short days_of_week;
     short weeks_interval;
+    short weeks_of_month;
+    BOOL last_week;
     short months_of_year;
     LONG days_of_month;
     BOOL last_day_of_month;
@@ -79,6 +81,7 @@ static const IID *trigger_iid(TASK_TRIGGER_TYPE2 type)
     case TASK_TRIGGER_TIME: return &IID_ITimeTrigger;
     case TASK_TRIGGER_WEEKLY: return &IID_IWeeklyTrigger;
     case TASK_TRIGGER_MONTHLY: return &IID_IMonthlyTrigger;
+    case TASK_TRIGGER_MONTHLYDOW: return &IID_IMonthlyDOWTrigger;
     case TASK_TRIGGER_BOOT: return &IID_IBootTrigger;
     case TASK_TRIGGER_IDLE: return &IID_IIdleTrigger;
     case TASK_TRIGGER_EVENT: return &IID_IEventTrigger;
@@ -136,33 +139,6 @@ static ULONG trig_Release(ITrigger *iface)
         free(This);
     }
     return ref;
-}
-
-static HRESULT trig_GetTypeInfoCount(ITrigger *iface, UINT *count)
-{
-    FIXME("(%p)->(%p)\n", iface, count);
-    return E_NOTIMPL;
-}
-
-static HRESULT trig_GetTypeInfo(ITrigger *iface, UINT index, LCID lcid, ITypeInfo **info)
-{
-    FIXME("(%p)->(%u %lu %p)\n", iface, index, lcid, info);
-    return E_NOTIMPL;
-}
-
-static HRESULT trig_GetIDsOfNames(ITrigger *iface, REFIID riid, LPOLESTR *names, UINT count, LCID lcid,
-                                  DISPID *dispid)
-{
-    FIXME("(%p)->(%s %p %u %lu %p)\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
-}
-
-static HRESULT trig_Invoke(ITrigger *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
-                           DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
-{
-    FIXME("(%p)->(%ld %s %lx %x %p %p %p %p)\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
 }
 
 static HRESULT trig_get_Type(ITrigger *iface, TASK_TRIGGER_TYPE2 *type)
@@ -278,15 +254,15 @@ static HRESULT WINAPI P##_QueryInterface(I *iface, REFIID riid, void **obj) \
 static ULONG WINAPI P##_AddRef(I *iface) { return trig_AddRef((ITrigger *)iface); } \
 static ULONG WINAPI P##_Release(I *iface) { return trig_Release((ITrigger *)iface); } \
 static HRESULT WINAPI P##_GetTypeInfoCount(I *iface, UINT *count) \
-{ return trig_GetTypeInfoCount((ITrigger *)iface, count); } \
+{ return taskschd_disp_count(count); } \
 static HRESULT WINAPI P##_GetTypeInfo(I *iface, UINT index, LCID lcid, ITypeInfo **info) \
-{ return trig_GetTypeInfo((ITrigger *)iface, index, lcid, info); } \
+{ return taskschd_disp_typeinfo(&IID_##I, index, lcid, info); } \
 static HRESULT WINAPI P##_GetIDsOfNames(I *iface, REFIID riid, LPOLESTR *names, UINT count, LCID lcid, \
                                        DISPID *dispid) \
-{ return trig_GetIDsOfNames((ITrigger *)iface, riid, names, count, lcid, dispid); } \
+{ return taskschd_disp_names(&IID_##I, riid, names, count, lcid, dispid); } \
 static HRESULT WINAPI P##_Invoke(I *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags, \
                                  DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr) \
-{ return trig_Invoke((ITrigger *)iface, dispid, riid, lcid, flags, params, result, excepinfo, argerr); } \
+{ return taskschd_disp_invoke((IDispatch *)iface, &IID_##I, dispid, riid, lcid, flags, params, result, excepinfo, argerr); } \
 static HRESULT WINAPI P##_get_Type(I *iface, TASK_TRIGGER_TYPE2 *type) \
 { return trig_get_Type((ITrigger *)iface, type); } \
 static HRESULT WINAPI P##_get_Id(I *iface, BSTR *id) { return trig_get_Id((ITrigger *)iface, id); } \
@@ -461,6 +437,90 @@ static const IMonthlyTriggerVtbl MonthlyTrigger_vtbl =
     MonthlyTrigger_put_RandomDelay
 };
 
+/* ----------------------------------------------------- IMonthlyDOWTrigger */
+
+TRIGGER_COMMON(IMonthlyDOWTrigger, MonthlyDOWTrigger)
+
+static HRESULT WINAPI MonthlyDOWTrigger_get_DaysOfWeek(IMonthlyDOWTrigger *iface, short *days)
+{
+    if (!days) return E_POINTER;
+    *days = trigger_from(iface)->days_of_week;
+    return S_OK;
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_put_DaysOfWeek(IMonthlyDOWTrigger *iface, short days)
+{
+    if (days & ~0x7f) return E_INVALIDARG;
+    trigger_from(iface)->days_of_week = days;
+    return S_OK;
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_get_WeeksOfMonth(IMonthlyDOWTrigger *iface, short *weeks)
+{
+    if (!weeks) return E_POINTER;
+    *weeks = trigger_from(iface)->weeks_of_month;
+    return S_OK;
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_put_WeeksOfMonth(IMonthlyDOWTrigger *iface, short weeks)
+{
+    if (weeks & ~0xf) return E_INVALIDARG;
+    trigger_from(iface)->weeks_of_month = weeks;
+    return S_OK;
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_get_MonthsOfYear(IMonthlyDOWTrigger *iface, short *months)
+{
+    if (!months) return E_POINTER;
+    *months = trigger_from(iface)->months_of_year;
+    return S_OK;
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_put_MonthsOfYear(IMonthlyDOWTrigger *iface, short months)
+{
+    if (months & ~0xfff) return E_INVALIDARG;
+    trigger_from(iface)->months_of_year = months;
+    return S_OK;
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_get_RunOnLastWeekOfMonth(IMonthlyDOWTrigger *iface, VARIANT_BOOL *last)
+{
+    if (!last) return E_POINTER;
+    *last = trigger_from(iface)->last_week ? VARIANT_TRUE : VARIANT_FALSE;
+    return S_OK;
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_put_RunOnLastWeekOfMonth(IMonthlyDOWTrigger *iface, VARIANT_BOOL last)
+{
+    trigger_from(iface)->last_week = !!last;
+    return S_OK;
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_get_RandomDelay(IMonthlyDOWTrigger *iface, BSTR *delay)
+{
+    return get_str(trigger_from(iface)->random_delay, delay);
+}
+
+static HRESULT WINAPI MonthlyDOWTrigger_put_RandomDelay(IMonthlyDOWTrigger *iface, BSTR delay)
+{
+    return put_str(&trigger_from(iface)->random_delay, delay);
+}
+
+static const IMonthlyDOWTriggerVtbl MonthlyDOWTrigger_vtbl =
+{
+    TRIGGER_COMMON_VTBL(MonthlyDOWTrigger),
+    MonthlyDOWTrigger_get_DaysOfWeek,
+    MonthlyDOWTrigger_put_DaysOfWeek,
+    MonthlyDOWTrigger_get_WeeksOfMonth,
+    MonthlyDOWTrigger_put_WeeksOfMonth,
+    MonthlyDOWTrigger_get_MonthsOfYear,
+    MonthlyDOWTrigger_put_MonthsOfYear,
+    MonthlyDOWTrigger_get_RunOnLastWeekOfMonth,
+    MonthlyDOWTrigger_put_RunOnLastWeekOfMonth,
+    MonthlyDOWTrigger_get_RandomDelay,
+    MonthlyDOWTrigger_put_RandomDelay
+};
+
 /* ----------------------------------------------------------- IBootTrigger */
 
 TRIGGER_COMMON(IBootTrigger, BootTrigger)
@@ -550,6 +610,7 @@ HRESULT GenericTrigger_create(TASK_TRIGGER_TYPE2 type, ITrigger **trigger)
     case TASK_TRIGGER_TIME: vtbl = &TimeTrigger_vtbl; break;
     case TASK_TRIGGER_WEEKLY: vtbl = &WeeklyTrigger_vtbl; break;
     case TASK_TRIGGER_MONTHLY: vtbl = &MonthlyTrigger_vtbl; break;
+    case TASK_TRIGGER_MONTHLYDOW: vtbl = &MonthlyDOWTrigger_vtbl; break;
     case TASK_TRIGGER_BOOT: vtbl = &BootTrigger_vtbl; break;
     case TASK_TRIGGER_IDLE: vtbl = &IdleTrigger_vtbl; break;
     case TASK_TRIGGER_EVENT: vtbl = &EventTrigger_vtbl; break;

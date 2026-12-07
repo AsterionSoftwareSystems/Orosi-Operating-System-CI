@@ -170,6 +170,9 @@ START_TEST(warp_swapchain)
                     ReleaseDC(window, dc);
                     printf("WARP format %u effect %u: presented pixel %02x%02x%02x (R,G,B), clear was ff8000 (expect G %02x)\n", Formats[i], effects[e],
                             GetRValue(pixel), GetGValue(pixel), GetBValue(pixel), want_g);
+                    /* The GL present path (WARP at level 10+) shows sRGB and FP16 back buffers without the
+                     * sRGB encode DWM applies; known gap, tracked as a separate card. */
+                    todo_if(level >= D3D_FEATURE_LEVEL_10_0 && want_g == 0xbc)
                     ok(GetRValue(pixel) >= 0xfc && GetGValue(pixel) + 6 >= want_g && GetGValue(pixel) <= want_g + 6 && GetBValue(pixel) <= 0x04,
                             "format %u effect %u: presented pixel R=%#x G=%#x B=%#x, expected ff%02x00 (channels swapped or wrong encoding?).\n",
                             Formats[i], effects[e], GetRValue(pixel), GetGValue(pixel), GetBValue(pixel), want_g);

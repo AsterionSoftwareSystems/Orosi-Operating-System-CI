@@ -852,6 +852,22 @@ static HRESULT dxgi_factory_init(struct dxgi_factory *factory, BOOL extended)
 }
 
 #ifdef __REACTOS__
+static BOOL dxgi_warp_gl_enabled(void)
+{
+    WCHAR value[16] = {0};
+    DWORD size = sizeof(value) - sizeof(WCHAR), type = REG_NONE;
+    HKEY key;
+    BOOL enabled = TRUE;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\DirectX", 0, KEY_READ, &key) != ERROR_SUCCESS)
+        return TRUE;
+    if (RegQueryValueExW(key, L"WarpBackend", NULL, &type, (BYTE *)value, &size) == ERROR_SUCCESS
+            && type == REG_SZ && !_wcsicmp(value, L"nogl"))
+        enabled = FALSE;
+    RegCloseKey(key);
+    return enabled;
+}
+
 static HRESULT dxgi_factory_init_software(struct dxgi_factory *factory, unsigned int flags)
 {
     factory->IWineDXGIFactory_iface.lpVtbl = &dxgi_factory_vtbl;
@@ -859,7 +875,10 @@ static HRESULT dxgi_factory_init_software(struct dxgi_factory *factory, unsigned
     wined3d_private_store_init(&factory->private_store);
 
     dxgi_factory_lock(factory);
-    factory->wined3d = wined3d_create(WINED3D_NO3D | flags);
+    /* WARP uses the GL adapter (llvmpipe on Orosi: feature level 10/11) when one is available; wined3d_create
+     * itself falls back to the software NO3D adapter if GL cannot start. The NULL driver and the registry
+     * switch HKLM\\SOFTWARE\\Microsoft\\DirectX\\WarpBackend = "nogl" keep the NO3D adapter. */
+    factory->wined3d = wined3d_create((((flags & WINED3D_NULL_DRIVER) || !dxgi_warp_gl_enabled()) ? WINED3D_NO3D : 0) | flags);
     dxgi_factory_unlock(factory);
     if (!factory->wined3d)
     {

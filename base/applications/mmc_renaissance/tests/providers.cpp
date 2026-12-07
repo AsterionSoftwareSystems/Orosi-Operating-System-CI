@@ -131,6 +131,13 @@ int wmain(int argc,wchar_t** argv){
             std::wcout<<L"perfmon after add/remove: "<<rows.size()<<L" counters\n";
             if(!cpu0||disk||rows.size()!=wanted.size()){std::wcout<<L"FAIL add/remove counters\n";++failures;}
             perfAssign(before);if(perfCounters().size()!=before.size()){std::wcout<<L"FAIL restore counters\n";++failures;}
+            // a set with a counter PDH cannot add must fail as a whole and leave the session unchanged
+            {   auto bad=before;bad.erase(bad.begin());bad.push_back({L"Processor",L"_Total",L"Orosi Test No Such Counter"});bool threw=false;
+                try{perfAssign(bad);}catch(const Failure&){threw=true;}
+                auto now=perfCounters();bool unchanged=now.size()==before.size();
+                for(size_t i=0;unchanged&&i<now.size();++i)unchanged=now[i].counter==before[i].counter&&now[i].instance==before[i].instance;
+                std::wcout<<L"perfmon failed assign: threw="<<threw<<L" unchanged="<<unchanged<<L"\n";
+                if(!threw||!unchanged){std::wcout<<L"FAIL partial counter change\n";++failures;}}
             std::wcout<<(failures?L"PERFMON FAIL ":L"PERFMON PASS ")<<failures<<L"\n";CoUninitialize();return failures?31:0;
         }
         if(argc!=1&&!(argc==2&&Text(argv[1])==L"loopback"))return 23;

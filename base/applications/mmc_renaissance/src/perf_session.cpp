@@ -34,17 +34,20 @@ class PerfSession {
 public:
     static PerfSession& get(){static PerfSession session;return session;}
     std::vector<PerfCounter> list(){std::lock_guard<std::mutex> hold(lock);open();std::vector<PerfCounter> out;for(auto& c:counters)out.push_back(c.path);return out;}
-    // Keeps the counters still wanted (and their history), removes the others, adds the new ones by localized path.
+    // Adds the new counters first (by localized path; a failure rolls them back and leaves the session as it was),
+    // then removes the counters no longer wanted. Kept counters keep their history.
     void assign(const std::vector<PerfCounter>& wanted){
         std::lock_guard<std::mutex> hold(lock);open();
+        std::vector<Counter> fresh;
+        for(auto& w:wanted){
+            if(std::any_of(counters.begin(),counters.end(),[&](const Counter& c){return same(c.path,w);})||
+               std::any_of(fresh.begin(),fresh.end(),[&](const Counter& c){return same(c.path,w);}))continue;
+            Counter k{w};auto s=PdhAddCounterW(query,counterPath(w).c_str(),0,&k.handle);
+            if(s!=ERROR_SUCCESS){for(auto& f:fresh)PdhRemoveCounter(f.handle);throw Failure{L"Add counter "+counterPath(w),DWORD(s),false};}
+            fresh.push_back(std::move(k));}
         for(auto it=counters.begin();it!=counters.end();){
             if(std::none_of(wanted.begin(),wanted.end(),[&](const PerfCounter& w){return same(w,it->path);})){PdhRemoveCounter(it->handle);it=counters.erase(it);}else ++it;}
-        bool added=false;
-        for(auto& w:wanted){
-            if(std::any_of(counters.begin(),counters.end(),[&](const Counter& c){return same(c.path,w);}))continue;
-            Counter k{w};auto s=PdhAddCounterW(query,counterPath(w).c_str(),0,&k.handle);
-            if(s!=ERROR_SUCCESS)throw Failure{L"Add counter "+counterPath(w),DWORD(s),false};
-            counters.push_back(std::move(k));added=true;}
+        bool added=!fresh.empty();for(auto& f:fresh)counters.push_back(std::move(f));
         if(added)PdhCollectQueryData(query);
     }
     Rows sample(){

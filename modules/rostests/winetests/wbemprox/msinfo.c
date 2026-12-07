@@ -71,15 +71,21 @@ static int dump_class( const WCHAR *class, const struct prop *props, UINT count 
 
     while (IEnumWbemClassObject_Next( result, 10000, 1, &obj, &got ) == S_OK && got)
     {
-        trace( "%s[%d]\n", wine_dbgstr_w(class), rows );
+        /* one trace line per row: the test framework mutes a line after 42 occurrences */
+        static char line[4096];
+        int len = snprintf( line, sizeof(line), "%s[%d]:", wine_dbgstr_w(class), rows );
+
         for (i = 0; i < count; i++)
         {
             BOOL present = prop_text( obj, props[i].name, buf, ARRAY_SIZE(buf) );
-            trace( "  %s = %s\n", wine_dbgstr_w(props[i].name), present ? wine_dbgstr_w(buf) : "NULL" );
+            if (len >= 0 && len < (int)sizeof(line))
+                len += snprintf( line + len, sizeof(line) - len, " %ls=%ls;", props[i].name,
+                                 present ? buf : L"NULL" );
             if (props[i].required)
                 ok( present && buf[0], "%s[%d].%s is missing\n", wine_dbgstr_w(class), rows,
                     wine_dbgstr_w(props[i].name) );
         }
+        trace( "%s\n", line );
         IWbemClassObject_Release( obj );
         rows++;
     }

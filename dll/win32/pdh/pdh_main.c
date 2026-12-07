@@ -34,6 +34,7 @@
 
 #include "wine/debug.h"
 #include "wine/list.h"
+#include "perfreg.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(pdh);
 
@@ -84,6 +85,7 @@ struct counter
     ULONGLONG       previous_total;                 /* prior processor time sample */
     ULONGLONG       previous_idle;                  /* prior processor idle sample */
     BOOL            have_previous;                  /* processor time sample valid */
+    struct perfreg_counter *reg;                    /* read through HKEY_PERFORMANCE_DATA */
 };
 
 #define PDH_MAGIC_COUNTER   0x50444831 /* 'PDH1' */
@@ -104,6 +106,7 @@ static void destroy_counter( struct counter *counter )
 {
     /* Ensure compiler doesn't optimize out the assignment with 0. */
     SecureZeroMemory( &counter->magic, sizeof( counter->magic ) );
+    perfreg_free( counter->reg );
     free( counter->path );
     free( counter );
 }
@@ -445,6 +448,7 @@ PDH_STATUS WINAPI PdhAddCounterW( PDH_HQUERY hquery, LPCWSTR path,
                                   DWORD_PTR userdata, PDH_HCOUNTER *hcounter )
 {
     struct query *query = hquery;
+    struct perfreg_counter *reg;
     struct counter *counter;
     unsigned int i;
 
@@ -460,6 +464,30 @@ PDH_STATUS WINAPI PdhAddCounterW( PDH_HQUERY hquery, LPCWSTR path,
     }
 
     *hcounter = NULL;
+
+    /* the providers' perflib data first; the built-in sources cover what no provider publishes */
+    if (!perfreg_open( path, &reg ))
+    {
+        if ((counter = create_counter()))
+        {
+            counter->path         = wcsdup( path );
+            counter->reg          = reg;
+            counter->type         = reg->type;
+            counter->defaultscale = reg->scale;
+            counter->queryuser    = query->user;
+            counter->user         = userdata;
+
+            list_add_tail( &query->counters, &counter->entry );
+            *hcounter = counter;
+
+            LeaveCriticalSection( &pdh_handle_cs );
+            return ERROR_SUCCESS;
+        }
+        perfreg_free( reg );
+        LeaveCriticalSection( &pdh_handle_cs );
+        return PDH_MEMORY_ALLOCATION_FAILURE;
+    }
+
     for (i = 0; i < ARRAY_SIZE(counter_sources); i++)
     {
         if (pdh_match_path( counter_sources[i].path, path ))
@@ -583,8 +611,32 @@ PDH_STATUS WINAPI PdhCalculateCounterFromRawValue( PDH_HCOUNTER handle, DWORD fo
         return PDH_INVALID_HANDLE;
     }
 
-    ret = format_value( counter, format, (union value *)&raw1->SecondValue,
-                                         (union value *)&raw2->SecondValue, value );
+    if (counter->reg)
+    {
+        struct perfreg_sample old = {{0}}, cur = {{0}};
+        double result;
+
+        /* raw1 is the newer sample, raw2 the older one; the time base frequency is the counter's */
+        cur.first = raw1->FirstValue;
+        cur.second = raw1->SecondValue;
+        cur.freq = counter->reg->cur_count ? counter->reg->cur[0].freq : 0;
+        if (raw2)
+        {
+            old.first = raw2->FirstValue;
+            old.second = raw2->SecondValue;
+        }
+        if (!(ret = perfreg_calc( counter->type, raw2 ? &old : NULL, &cur, &result )))
+        {
+            if (format & PDH_FMT_LONG) value->longValue = (LONG)result;
+            else if (format & PDH_FMT_LARGE) value->largeValue = (LONGLONG)result;
+            else if (format & PDH_FMT_DOUBLE) value->doubleValue = result;
+            else ret = PDH_INVALID_ARGUMENT;
+            value->CStatus = ret;
+        }
+    }
+    else
+        ret = format_value( counter, format, (union value *)&raw1->SecondValue,
+                                             (union value *)&raw2->SecondValue, value );
 
     LeaveCriticalSection( &pdh_handle_cs );
     return ret;
@@ -651,7 +703,16 @@ static void collect_query_data( struct query *query )
         SYSTEMTIME time;
         struct counter *counter = LIST_ENTRY( item, struct counter, entry );
 
-        counter->collect( counter );
+        if (counter->reg)
+        {
+            counter->status = perfreg_collect( counter->reg );
+            if (!counter->status)
+            {
+                counter->one.largevalue = counter->reg->cur[0].first;
+                counter->two.largevalue = counter->reg->cur[0].second;
+            }
+        }
+        else counter->collect( counter );
 
         GetLocalTime( &time );
         SystemTimeToFileTime( &time, &counter->stamp );
@@ -990,7 +1051,11 @@ PDH_STATUS WINAPI PdhGetFormattedCounterValue( PDH_HCOUNTER handle, DWORD format
         LeaveCriticalSection( &pdh_handle_cs );
         return PDH_INVALID_DATA;
     }
-    if (!(ret = format_value( counter, format, &counter->one, &counter->two, value )))
+    if (counter->reg)
+        ret = perfreg_value( counter->reg, 0, format, counter->scale ? counter->scale : counter->defaultscale, value );
+    else
+        ret = format_value( counter, format, &counter->one, &counter->two, value );
+    if (!ret)
     {
         value->CStatus = ERROR_SUCCESS;
         if (type) *type = counter->type;
@@ -998,6 +1063,48 @@ PDH_STATUS WINAPI PdhGetFormattedCounterValue( PDH_HCOUNTER handle, DWORD format
 
     LeaveCriticalSection( &pdh_handle_cs );
     return ret;
+}
+
+/* one item per collected instance, the names stored after the items */
+static PDH_STATUS get_registry_counter_array( struct counter *counter, DWORD format, LPDWORD bufsize,
+                                              LPDWORD count, void *buffer, BOOL wide )
+{
+    const struct perfreg_counter *reg = counter->reg;
+    PDH_FMT_COUNTERVALUE_ITEM_W *item = buffer;
+    DWORD needed, i, len;
+    char *name;
+
+    needed = reg->cur_count * sizeof(PDH_FMT_COUNTERVALUE_ITEM_W);
+    for (i = 0; i < reg->cur_count; i++)
+        needed += wide ? (lstrlenW( reg->cur[i].name ) + 1) * sizeof(WCHAR)
+                       : WideCharToMultiByte( CP_ACP, 0, reg->cur[i].name, -1, NULL, 0, NULL, NULL );
+    *count = reg->cur_count;
+    if (!buffer || *bufsize < needed)
+    {
+        *bufsize = needed;
+        return PDH_MORE_DATA;
+    }
+
+    name = (char *)buffer + reg->cur_count * sizeof(PDH_FMT_COUNTERVALUE_ITEM_W);
+    for (i = 0; i < reg->cur_count; i++)
+    {
+        if (perfreg_value( reg, i, format, counter->scale ? counter->scale : counter->defaultscale,
+                           &item[i].FmtValue ))
+        {
+            memset( &item[i].FmtValue, 0, sizeof(item[i].FmtValue) );
+            item[i].FmtValue.CStatus = PDH_CSTATUS_INVALID_DATA;
+        }
+        if (wide)
+        {
+            len = (lstrlenW( reg->cur[i].name ) + 1) * sizeof(WCHAR);
+            memcpy( name, reg->cur[i].name, len );
+        }
+        else len = WideCharToMultiByte( CP_ACP, 0, reg->cur[i].name, -1, name, needed, NULL, NULL );
+        item[i].szName = (LPWSTR)name;
+        name += len;
+    }
+    *bufsize = needed;
+    return ERROR_SUCCESS;
 }
 
 /* caller must hold counter lock; PDH_FMT_COUNTERVALUE_ITEM_A and _W share the same layout */
@@ -1009,6 +1116,8 @@ static PDH_STATUS get_formatted_counter_array( PDH_HCOUNTER handle, DWORD format
     PDH_FMT_COUNTERVALUE value;
     DWORD needed = sizeof(PDH_FMT_COUNTERVALUE_ITEM_W) + (wide ? sizeof(WCHAR) : sizeof(CHAR));
 
+    if (counter->reg && counter->reg->cur_count)
+        return get_registry_counter_array( counter, format, bufsize, count, buffer, wide );
     *count = 1;
 
     if (!buffer || *bufsize < needed)
@@ -1017,7 +1126,11 @@ static PDH_STATUS get_formatted_counter_array( PDH_HCOUNTER handle, DWORD format
         return PDH_MORE_DATA;
     }
 
-    if (!(ret = format_value( counter, format, &counter->one, &counter->two, &value )))
+    if (counter->reg)
+        ret = perfreg_value( counter->reg, 0, format, counter->scale ? counter->scale : counter->defaultscale, &value );
+    else
+        ret = format_value( counter, format, &counter->one, &counter->two, &value );
+    if (!ret)
     {
         PPDH_FMT_COUNTERVALUE_ITEM_W item = buffer;
         char *name = (char *)buffer + sizeof(PDH_FMT_COUNTERVALUE_ITEM_W);
@@ -1183,7 +1296,7 @@ PDH_STATUS WINAPI PdhLookupPerfIndexByNameW( LPCWSTR machine, LPCWSTR name, LPDW
             return ERROR_SUCCESS;
         }
     }
-    return PDH_STRING_NOT_FOUND;
+    return perfreg_lookup_index( name, index );
 }
 
 /***********************************************************************
@@ -1635,6 +1748,9 @@ PDH_STATUS WINAPI PdhEnumObjectItemsW(LPCWSTR szDataSource, LPCWSTR szMachineNam
     if (szDataSource || !szObjectName) return PDH_INVALID_ARGUMENT;
     if (szMachineName) return PDH_CSTATUS_NO_MACHINE;
     if (!pcchCounterListLength || !pcchInstanceListLength) return PDH_INVALID_ARGUMENT;
+    counter_status = perfreg_enum_items( szObjectName, mszCounterList, pcchCounterListLength,
+                                         mszInstanceList, pcchInstanceListLength );
+    if (counter_status != PDH_CSTATUS_NO_OBJECT) return counter_status;
     processor_object = !lstrcmpiW( szObjectName, L"Processor" );
     processor_information_object = !lstrcmpiW( szObjectName, L"Processor Information" );
     if (processor_object || processor_information_object)
@@ -1831,10 +1947,14 @@ PDH_STATUS WINAPI PdhEnumObjectsA(const char *source, const char *machine, char 
 PDH_STATUS WINAPI PdhEnumObjectsW(const WCHAR *source, const WCHAR *machine, WCHAR *list,
                                   DWORD *size, DWORD detail, BOOL refresh)
 {
+    PDH_STATUS ret;
+
     TRACE("%s %s %p %p %lu %d\n", debugstr_w(source), debugstr_w(machine), list, size, detail, refresh);
 
     if (source) return PDH_INVALID_ARGUMENT;
     if (machine) return PDH_CSTATUS_NO_MACHINE;
+    if (!size) return PDH_INVALID_ARGUMENT;
+    if ((ret = perfreg_enum_objects( list, size )) != PDH_CSTATUS_NO_OBJECT) return ret;
     return write_multiszW( pdh_objectsW, ARRAY_SIZE(pdh_objectsW), list, size );
 }
 

@@ -35,8 +35,8 @@ typedef struct
 
 /* Counter ids the providers report */
 #define C_UPTIME 674
-#define C_AVAIL_MB 6490
-#define C_COMMITTED 6492
+#define C_AVAIL_MB 1382
+#define C_COMMITTED 26
 #define C_PROC_IDLE 6
 #define C_PROCS 248
 #define C_THREADS 250

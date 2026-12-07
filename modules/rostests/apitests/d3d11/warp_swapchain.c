@@ -138,8 +138,14 @@ START_TEST(warp_swapchain)
             hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)device, window, &desc, NULL, NULL, &swapchain);
             printf("WARP format %u effect %u: CreateSwapChainForHwnd hr=%#lx\n", Formats[i], effects[e], (unsigned long)hr);
             if (Formats[i] == DXGI_FORMAT_R16G16B16A16_FLOAT)
-                /* WARP here is a feature level 9.1 device; wide-gamut swapchains need level 10 or higher. */
-                ok(hr == E_INVALIDARG, "format %u effect %u: CreateSwapChainForHwnd returned %#lx, expected E_INVALIDARG at feature level 9.1.\n", Formats[i], effects[e], hr);
+            {
+                /* Wide-gamut swapchains need feature level 10 or higher; Win11 WARP is level 12_1, so this
+                 * expectation follows the device's actual level and turns green when WARP gains level 10+. */
+                HRESULT expected = level < D3D_FEATURE_LEVEL_10_0 ? E_INVALIDARG : S_OK;
+
+                ok(hr == expected, "format %u effect %u: CreateSwapChainForHwnd returned %#lx, expected %#lx at feature level %#x.\n",
+                        Formats[i], effects[e], hr, expected, level);
+            }
             else
                 ok(hr == S_OK, "format %u effect %u: CreateSwapChainForHwnd returned %#lx.\n", Formats[i], effects[e], hr);
             if (swapchain)

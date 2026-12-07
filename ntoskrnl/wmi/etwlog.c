@@ -73,6 +73,7 @@ typedef struct _ETWP_LOGGER
     ULONG RealTimeQueued;
     KEVENT RealTimeReady;
     HANDLE RealTimeConsumer;    /* process bound by its first receive: one consumer per session */
+    LONGLONG RealTimeConsumerCreateTime;    /* with the id: a reused PID is a different process */
 } ETWP_LOGGER, *PETWP_LOGGER;
 
 /* Buffers a real-time logger keeps for a slow or absent consumer before it drops them */
@@ -1610,7 +1611,8 @@ EtwpRealtimeReceive(
     PETWP_LOGGER Logger;
     LARGE_INTEGER Timeout;
     ULONG Size = 0;
-    HANDLE Owner;
+    HANDLE Owner, CurrentId;
+    LONGLONG OwnerCreateTime, CurrentCreateTime;
     BOOLEAN Bound;
     NTSTATUS Status;
 
@@ -1655,16 +1657,27 @@ EtwpRealtimeReceive(
         return STATUS_BUFFER_TOO_SMALL;
     }
 
-    /* The queue is consumed destructively, so a second process must not take buffers from the bound one */
-    Owner = ReadPointerNoFence((PVOID const volatile *)&Logger->RealTimeConsumer);
-    if (Owner && Owner != PsGetCurrentProcessId())
+    /*
+     * The queue is consumed destructively, so a second process must not take buffers from the bound one.
+     * The binding is the process id plus its create time: once the consumer has exited, its id can be
+     * handed to an unrelated process, which must neither inherit the binding nor keep the session locked.
+     */
+    CurrentId = PsGetCurrentProcessId();
+    CurrentCreateTime = PsGetProcessCreateTimeQuadPart(PsGetCurrentProcess());
+    KeAcquireGuardedMutex(&Logger->BufferLock);
+    Owner = Logger->RealTimeConsumer;
+    OwnerCreateTime = Logger->RealTimeConsumerCreateTime;
+    KeReleaseGuardedMutex(&Logger->BufferLock);
+    Bound = (Owner == CurrentId && OwnerCreateTime == CurrentCreateTime);
+    if (Owner && !Bound)
     {
         PEPROCESS Process;
         BOOLEAN Alive = FALSE;
 
         if (NT_SUCCESS(PsLookupProcessByProcessId(Owner, &Process)))
         {
-            Alive = !PsGetProcessExitProcessCalled(Process);
+            Alive = PsGetProcessCreateTimeQuadPart(Process) == OwnerCreateTime &&
+                    !PsGetProcessExitProcessCalled(Process);
             ObDereferenceObject(Process);
         }
         if (Alive)
@@ -1673,11 +1686,18 @@ EtwpRealtimeReceive(
             return STATUS_ACCESS_DENIED;
         }
     }
-    KeAcquireGuardedMutex(&Logger->BufferLock);
-    if (Logger->RealTimeConsumer == Owner)
-        Logger->RealTimeConsumer = PsGetCurrentProcessId();
-    Bound = (Logger->RealTimeConsumer == PsGetCurrentProcessId());
-    KeReleaseGuardedMutex(&Logger->BufferLock);
+    if (!Bound)
+    {
+        /* Take over a free or dead binding, unless another receiver took it first */
+        KeAcquireGuardedMutex(&Logger->BufferLock);
+        if (Logger->RealTimeConsumer == Owner && Logger->RealTimeConsumerCreateTime == OwnerCreateTime)
+        {
+            Logger->RealTimeConsumer = CurrentId;
+            Logger->RealTimeConsumerCreateTime = CurrentCreateTime;
+        }
+        Bound = (Logger->RealTimeConsumer == CurrentId && Logger->RealTimeConsumerCreateTime == CurrentCreateTime);
+        KeReleaseGuardedMutex(&Logger->BufferLock);
+    }
     if (!Bound)
     {
         EtwpDereferenceLogger(Logger);

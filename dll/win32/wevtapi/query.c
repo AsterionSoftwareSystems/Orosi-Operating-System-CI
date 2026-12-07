@@ -18,15 +18,25 @@
  *   field := EventID | Level | Task | Keywords | EventRecordID
  *   op := '=' | '!=' | '<' | '<=' | '>' | '>='
  *
- * plus a QueryList with one Query holding one Select. Anything else is
- * ERROR_EVT_INVALID_QUERY.
+ * plus a QueryList, as Windows 11 reads it:
+ *
+ *   <QueryList> <Query [Id] [Path]> (<Select [Path]>xpath</Select> | <Suppress [Path]>xpath</Suppress>)+ </Query>+ </QueryList>
+ *
+ * A Select or Suppress without Path takes the Query's Path, else the path
+ * argument of EvtQuery/EvtSubscribe. Per channel, a Query returns what one of
+ * its Selects matches unless one of its Suppresses for that channel matches;
+ * the result is the union of the Queries, each record once, and records of
+ * several channels are merged by time. Element names are case-sensitive.
+ * Malformed XML is ERROR_EVT_MALFORMED_XML_TEXT, a QueryList without a Query
+ * is ERROR_INVALID_PARAMETER, anything else is ERROR_EVT_INVALID_QUERY. With
+ * the tolerate flag a Select or Suppress whose XPath is invalid is dropped.
  */
 
 #include "wevtapi_private.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(wevtapi);
 
-enum filter_kind { F_TRUE, F_AND, F_OR, F_CMP, F_PROVIDER, F_TIMEDIFF, F_BAND };
+enum filter_kind { F_TRUE, F_AND, F_OR, F_NOT, F_CMP, F_PROVIDER, F_TIMEDIFF, F_BAND };
 enum filter_op { OP_EQ, OP_NE, OP_LT, OP_LE, OP_GT, OP_GE };
 enum filter_field { FLD_EVENTID, FLD_LEVEL, FLD_TASK, FLD_KEYWORDS, FLD_RECORDID };
 
@@ -390,55 +400,499 @@ WCHAR *evt_xml_attr(const WCHAR *tag_start, const WCHAR *tag_end, const WCHAR *n
     return NULL;
 }
 
-static BOOL parse_query_list(const WCHAR *query, struct evt_filter **filter, WCHAR **channel)
-{
-    const WCHAR *sel, *sel_end, *text_end;
-    WCHAR *xpath;
-    BOOL ret;
+/* --------------------------------------------------------------------------
+ * QueryList
+ * -------------------------------------------------------------------------- */
 
-    if (!wcsstr(query, L"<QueryList") || !(sel = wcsstr(query, L"<Select")))
-        return FALSE;
-    if (wcsstr(sel + 7, L"<Select") || wcsstr(query, L"<Suppress"))
-    {
-        FIXME("query lists with more than one Select, or with Suppress, are not supported\n");
-        return FALSE;
-    }
-    if (!(sel_end = wcschr(sel, '>')) || !(text_end = wcsstr(sel_end, L"</Select>")))
-        return FALSE;
-    *channel = evt_xml_attr(sel, sel_end, L"Path");
-    if (!(xpath = xml_unescape(sel_end + 1, text_end - (sel_end + 1))))
-        return FALSE;
-    ret = parse_xpath(xpath, filter);
-    heap_free(xpath);
-    if (!ret)
-    {
-        heap_free(*channel);
-        *channel = NULL;
-    }
-    return ret;
+/* Select and Suppress elements of one QueryList, and element nesting */
+#define EVT_MAX_QUERY_ITEMS 256
+#define EVT_MAX_XML_DEPTH   16
+
+struct ql_item
+{
+    int query;
+    BOOL suppress;
+    WCHAR *channel;
+    struct evt_filter *filter;   /* NULL once moved into the plan */
+};
+
+struct ql_parser
+{
+    const WCHAR *p;
+    DWORD error;                 /* the first error; ERROR_SUCCESS while fine */
+    const WCHAR *path;           /* the path argument of the caller */
+    BOOL tolerate;
+    struct ql_item *items;
+    DWORD count;
+    int queries;
+};
+
+struct ql_tag
+{
+    const WCHAR *start;          /* the '<' */
+    const WCHAR *end;            /* the '>' */
+    const WCHAR *name;
+    int name_len;
+    BOOL closing;                /* </name> */
+    BOOL empty;                  /* <name/> */
+};
+
+static void ql_fail(struct ql_parser *qp, DWORD error)
+{
+    if (!qp->error) qp->error = error;
 }
 
-BOOL evt_parse_query(const WCHAR *query, struct evt_filter **filter, WCHAR **channel)
+static BOOL ql_is_space(WCHAR c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+/* Whitespace, comments and processing instructions between elements */
+static void ql_skip_misc(struct ql_parser *qp)
+{
+    const WCHAR *e;
+
+    for (;;)
+    {
+        while (ql_is_space(*qp->p)) qp->p++;
+        if (!wcsncmp(qp->p, L"<!--", 4))
+            e = wcsstr(qp->p + 4, L"-->");
+        else if (!wcsncmp(qp->p, L"<?", 2))
+            e = wcsstr(qp->p + 2, L"?>");
+        else
+            return;
+        if (!e)
+        {
+            ql_fail(qp, ERROR_EVT_MALFORMED_XML_TEXT);
+            qp->p += lstrlenW(qp->p);
+            return;
+        }
+        qp->p = e + (qp->p[1] == '!' ? 3 : 2);
+    }
+}
+
+/* The tag at qp->p; FALSE (malformed) when there is none */
+static BOOL ql_read_tag(struct ql_parser *qp, struct ql_tag *tag)
+{
+    const WCHAR *p = qp->p;
+    WCHAR quote = 0;
+
+    if (*p != '<')
+    {
+        ql_fail(qp, ERROR_EVT_MALFORMED_XML_TEXT);
+        return FALSE;
+    }
+    tag->start = p++;
+    tag->closing = (*p == '/');
+    if (tag->closing) p++;
+    tag->name = p;
+    while (is_name_char(*p) || *p == '-' || *p == '.' || *p == ':') p++;
+    tag->name_len = p - tag->name;
+    if (!tag->name_len || (*p != '>' && *p != '/' && !ql_is_space(*p)))
+    {
+        ql_fail(qp, ERROR_EVT_MALFORMED_XML_TEXT);
+        return FALSE;
+    }
+    for (; *p; p++)
+    {
+        if (quote) { if (*p == quote) quote = 0; }
+        else if (*p == '"' || *p == '\'') quote = *p;
+        else if (*p == '<' || *p == '>') break;
+    }
+    if (*p != '>')
+    {
+        ql_fail(qp, ERROR_EVT_MALFORMED_XML_TEXT);
+        return FALSE;
+    }
+    tag->end = p;
+    tag->empty = !tag->closing && p[-1] == '/';
+    qp->p = p + 1;
+    return TRUE;
+}
+
+static BOOL ql_same_name(const struct ql_tag *a, const struct ql_tag *b)
+{
+    return a->name_len == b->name_len && !wcsncmp(a->name, b->name, a->name_len);
+}
+
+static BOOL ql_is(const struct ql_tag *tag, const WCHAR *name)
+{
+    int len = lstrlenW(name);
+    return tag->name_len == len && !wcsncmp(tag->name, name, len);
+}
+
+/* Well-formedness first: Windows reports malformed XML before it looks at the schema */
+static BOOL ql_well_formed(const WCHAR *text)
+{
+    struct ql_parser qp;
+    struct ql_tag tag, stack[EVT_MAX_XML_DEPTH];
+    int depth = 0;
+    BOOL root_done = FALSE;
+
+    memset(&qp, 0, sizeof(qp));
+    qp.p = text;
+    for (;;)
+    {
+        ql_skip_misc(&qp);
+        if (qp.error)
+            return FALSE;
+        if (!*qp.p)
+            return !depth && root_done;
+        if (*qp.p != '<')
+        {
+            if (!depth || !(qp.p = wcschr(qp.p, '<')))
+                return FALSE;   /* text outside the root, or no end tag */
+            continue;
+        }
+        if (!wcsncmp(qp.p, L"<![CDATA[", 9))
+        {
+            if (!depth || !(qp.p = wcsstr(qp.p + 9, L"]]>")))
+                return FALSE;
+            qp.p += 3;          /* text, which the schema does not allow */
+            continue;
+        }
+        if (!ql_read_tag(&qp, &tag))
+            return FALSE;
+        if (tag.closing)
+        {
+            if (!depth || !ql_same_name(&stack[depth - 1], &tag))
+                return FALSE;
+            if (!--depth)
+                root_done = TRUE;
+        }
+        else if (!depth && root_done)
+            return FALSE;       /* a second root */
+        else if (tag.empty)
+        {
+            if (!depth)
+                root_done = TRUE;
+        }
+        else if (depth == EVT_MAX_XML_DEPTH)
+            return FALSE;
+        else
+            stack[depth++] = tag;
+    }
+}
+
+/* The next element inside QueryList or Query: text or CDATA there is outside the schema */
+static BOOL ql_next_child(struct ql_parser *qp, struct ql_tag *tag)
+{
+    ql_skip_misc(qp);
+    if (qp->error)
+        return FALSE;
+    if (*qp->p != '<' || !wcsncmp(qp->p, L"<![", 3))
+    {
+        ql_fail(qp, ERROR_EVT_INVALID_QUERY);
+        return FALSE;
+    }
+    return ql_read_tag(qp, tag);
+}
+
+/* <Select> or <Suppress>: its XPath and the channel it applies to */
+static void ql_parse_item(struct ql_parser *qp, const struct ql_tag *tag, BOOL suppress, const WCHAR *query_path)
+{
+    const WCHAR *text = qp->p, *text_end, *e;
+    struct ql_tag close;
+    struct ql_item *item;
+    WCHAR *raw, *xpath, *w;
+
+    if (tag->empty)
+    {
+        ql_fail(qp, ERROR_EVT_INVALID_QUERY);
+        return;
+    }
+    /* The text up to the end tag; comments in it are dropped, as an XML parser does */
+    if (!(raw = heap_alloc((lstrlenW(text) + 1) * sizeof(WCHAR))))
+    {
+        ql_fail(qp, ERROR_OUTOFMEMORY);
+        return;
+    }
+    w = raw;
+    for (;;)
+    {
+        if (!(text_end = wcschr(text, '<')))
+            break;
+        memcpy(w, text, (text_end - text) * sizeof(WCHAR));
+        w += text_end - text;
+        if (wcsncmp(text_end, L"<!--", 4) || !(e = wcsstr(text_end + 4, L"-->")))
+            break;
+        text = e + 3;
+    }
+    *w = 0;
+    qp->p = text_end ? text_end : text + lstrlenW(text);
+    if (!text_end || !wcsncmp(text_end, L"<![", 3) ||
+        !ql_read_tag(qp, &close) || !close.closing || !ql_same_name(tag, &close) ||
+        qp->count >= EVT_MAX_QUERY_ITEMS)
+    {
+        heap_free(raw);
+        ql_fail(qp, ERROR_EVT_INVALID_QUERY);   /* an element or CDATA inside the XPath, or too many */
+        return;
+    }
+    for (e = raw; ql_is_space(*e); e++) ;
+    if (!*e)
+    {
+        heap_free(raw);
+        ql_fail(qp, ERROR_INVALID_PARAMETER);   /* an empty Select or Suppress */
+        return;
+    }
+    item = &qp->items[qp->count];
+    item->query = qp->queries;
+    item->suppress = suppress;
+    item->filter = NULL;
+    if (!(item->channel = evt_xml_attr(tag->start, tag->end, L"Path")) && (query_path || qp->path))
+        item->channel = evt_strdupW(query_path ? query_path : qp->path);
+    if (!item->channel)
+    {
+        heap_free(raw);
+        ql_fail(qp, ERROR_EVT_INVALID_QUERY);   /* no Path anywhere */
+        return;
+    }
+    xpath = xml_unescape(raw, w - raw);
+    heap_free(raw);
+    if (!xpath)
+    {
+        heap_free(item->channel);
+        ql_fail(qp, ERROR_OUTOFMEMORY);
+        return;
+    }
+    if (!parse_xpath(xpath, &item->filter))
+    {
+        heap_free(item->channel);
+        heap_free(xpath);
+        if (!qp->tolerate)
+            ql_fail(qp, ERROR_EVT_INVALID_QUERY);
+        return;
+    }
+    heap_free(xpath);
+    qp->count++;
+}
+
+static void ql_parse_query(struct ql_parser *qp, const struct ql_tag *tag)
+{
+    WCHAR *query_path = evt_xml_attr(tag->start, tag->end, L"Path");
+    struct ql_tag child;
+    int selects = 0;
+
+    while (!tag->empty && !qp->error)
+    {
+        if (!ql_next_child(qp, &child))
+            break;
+        if (child.closing)
+            break;              /* </Query>: well-formedness checked the name */
+        if (ql_is(&child, L"Select"))
+        {
+            selects++;
+            ql_parse_item(qp, &child, FALSE, query_path);
+        }
+        else if (ql_is(&child, L"Suppress"))
+            ql_parse_item(qp, &child, TRUE, query_path);
+        else
+            ql_fail(qp, ERROR_EVT_INVALID_QUERY);
+    }
+    if (!selects)
+        ql_fail(qp, ERROR_EVT_INVALID_QUERY);   /* a Query needs a Select */
+    qp->queries++;
+    heap_free(query_path);
+}
+
+/* a and b joined by kind; either may be NULL. NULL with *oom set when out of memory. */
+static struct evt_filter *ql_join(enum filter_kind kind, struct evt_filter *a, struct evt_filter *b, BOOL *oom)
+{
+    struct evt_filter *f;
+
+    if (!a || !b)
+        return a ? a : b;
+    if (!(f = heap_alloc_zero(sizeof(*f))))
+    {
+        evt_free_filter(a);
+        evt_free_filter(b);
+        *oom = TRUE;
+        return NULL;
+    }
+    f->kind = kind;
+    f->left = a;
+    f->right = b;
+    return f;
+}
+
+/* One part per distinct channel of the Selects: the union over the Queries of
+ * (any Select of the Query) and not (any Suppress of the Query) */
+static BOOL ql_build_plan(struct ql_parser *qp, struct evt_query_plan *plan)
+{
+    BOOL oom = FALSE;
+    DWORD i, c;
+    int q;
+
+    if (qp->count && !(plan->parts = heap_alloc_zero(qp->count * sizeof(*plan->parts))))
+        return FALSE;
+    for (i = 0; i < qp->count; i++)
+    {
+        if (qp->items[i].suppress)
+            continue;
+        for (c = 0; c < plan->count; c++)
+            if (!lstrcmpiW(plan->parts[c].channel, qp->items[i].channel))
+                break;
+        if (c == plan->count)
+        {
+            if (!(plan->parts[c].channel = evt_strdupW(qp->items[i].channel)))
+                return FALSE;
+            plan->count++;
+        }
+    }
+    for (c = 0; c < plan->count && !oom; c++)
+    {
+        struct evt_filter *channel_filter = NULL;
+
+        for (q = 0; q < qp->queries && !oom; q++)
+        {
+            struct evt_filter *sel = NULL, *sup = NULL, *not;
+
+            for (i = 0; i < qp->count; i++)
+            {
+                struct ql_item *item = &qp->items[i];
+                if (item->query != q || !item->filter || lstrcmpiW(item->channel, plan->parts[c].channel))
+                    continue;
+                if (item->suppress)
+                    sup = ql_join(F_OR, sup, item->filter, &oom);
+                else
+                    sel = ql_join(F_OR, sel, item->filter, &oom);
+                item->filter = NULL;
+            }
+            if (!sel || oom)
+            {
+                evt_free_filter(sel);
+                evt_free_filter(sup);
+                continue;
+            }
+            if (sup)
+            {
+                if (!(not = heap_alloc_zero(sizeof(*not))))
+                {
+                    evt_free_filter(sel);
+                    evt_free_filter(sup);
+                    oom = TRUE;
+                    break;
+                }
+                not->kind = F_NOT;
+                not->left = sup;
+                sel = ql_join(F_AND, sel, not, &oom);
+            }
+            channel_filter = ql_join(F_OR, channel_filter, sel, &oom);
+        }
+        plan->parts[c].filter = channel_filter;
+    }
+    return !oom;
+}
+
+static BOOL parse_query_list(const WCHAR *query, const WCHAR *path, BOOL tolerate, struct evt_query_plan *plan)
+{
+    struct ql_parser qp;
+    struct ql_tag tag, child;
+    DWORD i;
+
+    if (!ql_well_formed(query))
+    {
+        SetLastError(ERROR_EVT_MALFORMED_XML_TEXT);
+        return FALSE;
+    }
+    memset(&qp, 0, sizeof(qp));
+    memset(&tag, 0, sizeof(tag));
+    qp.p = query;
+    qp.path = path;
+    qp.tolerate = tolerate;
+    if (!(qp.items = heap_alloc_zero(EVT_MAX_QUERY_ITEMS * sizeof(*qp.items))))
+    {
+        SetLastError(ERROR_OUTOFMEMORY);
+        return FALSE;
+    }
+
+    ql_skip_misc(&qp);
+    if (!ql_read_tag(&qp, &tag) || !ql_is(&tag, L"QueryList"))
+        ql_fail(&qp, ERROR_EVT_INVALID_QUERY);
+    while (!qp.error && !tag.empty)
+    {
+        if (!ql_next_child(&qp, &child) || child.closing)
+            break;
+        if (ql_is(&child, L"Query"))
+            ql_parse_query(&qp, &child);
+        else
+            ql_fail(&qp, ERROR_EVT_INVALID_QUERY);
+    }
+    if (!qp.error && !qp.queries)
+        qp.error = ERROR_INVALID_PARAMETER;     /* an empty QueryList */
+    if (!qp.error && !ql_build_plan(&qp, plan))
+        qp.error = ERROR_OUTOFMEMORY;
+
+    for (i = 0; i < qp.count; i++)
+    {
+        heap_free(qp.items[i].channel);
+        evt_free_filter(qp.items[i].filter);
+    }
+    heap_free(qp.items);
+    if (qp.error)
+    {
+        evt_free_query_plan(plan);
+        SetLastError(qp.error);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+void evt_free_query_plan(struct evt_query_plan *plan)
+{
+    DWORD i;
+
+    for (i = 0; i < plan->count; i++)
+    {
+        heap_free(plan->parts[i].channel);
+        evt_free_filter(plan->parts[i].filter);
+    }
+    heap_free(plan->parts);
+    plan->parts = NULL;
+    plan->count = 0;
+}
+
+BOOL evt_parse_query(const WCHAR *query, const WCHAR *path, BOOL tolerate, struct evt_query_plan *plan)
 {
     const WCHAR *p = query;
+    struct evt_filter *filter = NULL;
 
-    *filter = NULL;
-    *channel = NULL;
-    if (!query || !*query)
+    memset(plan, 0, sizeof(*plan));
+    if (query && *query)
     {
-        if (!(*filter = heap_alloc_zero(sizeof(**filter))))
+        while (ql_is_space(*p)) p++;
+        if (*p == '<')
         {
-            SetLastError(ERROR_OUTOFMEMORY);
+            plan->query_list = TRUE;
+            if (parse_query_list(p, path, tolerate, plan))
+                return TRUE;
+            WARN("unsupported or invalid query list %s (error %lu)\n", debugstr_w(query), GetLastError());
             return FALSE;
         }
-        return TRUE;
+        if (!parse_xpath(p, &filter))
+        {
+            WARN("unsupported or invalid query %s\n", debugstr_w(query));
+            SetLastError(ERROR_EVT_INVALID_QUERY);
+            return FALSE;
+        }
     }
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
-    if (*p == '<' ? parse_query_list(p, filter, channel) : parse_xpath(p, filter))
-        return TRUE;
-    WARN("unsupported or invalid query %s\n", debugstr_w(query));
-    SetLastError(ERROR_EVT_INVALID_QUERY);
-    return FALSE;
+    else if (!(filter = heap_alloc_zero(sizeof(*filter))))     /* F_TRUE */
+    {
+        SetLastError(ERROR_OUTOFMEMORY);
+        return FALSE;
+    }
+    if (!(plan->parts = heap_alloc_zero(sizeof(*plan->parts))) ||
+        (path && !(plan->parts[0].channel = evt_strdupW(path))))
+    {
+        heap_free(plan->parts);
+        plan->parts = NULL;
+        evt_free_filter(filter);
+        SetLastError(ERROR_OUTOFMEMORY);
+        return FALSE;
+    }
+    plan->parts[0].filter = filter;
+    plan->count = 1;
+    return TRUE;
 }
 
 /* --------------------------------------------------------------------------
@@ -502,6 +956,8 @@ BOOL evt_filter_match(const struct evt_filter *f, const EVENTLOGRECORD *r, ULONG
         return evt_filter_match(f->left, r, now) && evt_filter_match(f->right, r, now);
     case F_OR:
         return evt_filter_match(f->left, r, now) || evt_filter_match(f->right, r, now);
+    case F_NOT:
+        return !evt_filter_match(f->left, r, now);
     case F_PROVIDER:
     {
         BOOL eq = !lstrcmpiW((const WCHAR *)(r + 1), f->str);
@@ -594,22 +1050,83 @@ BOOL evt_record_valid(const EVENTLOGRECORD *r, DWORD avail)
 
 void evt_free_result_set(struct evt_result_set *set)
 {
+    DWORD i;
+
     if (set->classic) CloseEventLog(set->classic);
     heap_free(set->channel);
     heap_free(set->buffer);
     evt_free_filter(set->filter);
+    for (i = 0; i < set->part_count; i++)
+    {
+        evt_free_result_set(set->parts[i]);
+        heap_free(set->parts[i]);
+    }
+    heap_free(set->parts);
+    heap_free((void *)set->pending);
+    heap_free(set->drained);
     DeleteCriticalSection(&set->cs);
+}
+
+/* The reader of one channel; takes the part's channel and filter */
+DWORD evt_open_reader(struct evt_result_set *set, struct evt_query_part *part, const WCHAR *server, BOOL is_file)
+{
+    set->channel = part->channel;
+    set->filter = part->filter;
+    part->channel = NULL;
+    part->filter = NULL;
+    if (!(set->classic = evt_open_classic(server, set->channel, is_file)))
+        return GetLastError();
+    return ERROR_SUCCESS;
+}
+
+/*
+ * Several channels: one reader each, merged by time. With the tolerate flag a
+ * channel that cannot be opened is left out (all of them: an empty set).
+ */
+DWORD evt_open_merged(struct evt_result_set *set, struct evt_query_plan *plan, const WCHAR *server, BOOL is_file,
+                      BOOL tolerate)
+{
+    struct evt_result_set *part;
+    DWORD i, err;
+
+    set->merged = TRUE;
+    if (plan->count &&
+        (!(set->parts = heap_alloc_zero(plan->count * sizeof(*set->parts))) ||
+         !(set->pending = heap_alloc_zero(plan->count * sizeof(*set->pending))) ||
+         !(set->drained = heap_alloc_zero(plan->count * sizeof(*set->drained)))))
+        return ERROR_OUTOFMEMORY;
+    for (i = 0; i < plan->count; i++)
+    {
+        if (!(part = heap_alloc_zero(sizeof(*part))))
+            return ERROR_OUTOFMEMORY;
+        InitializeCriticalSection(&part->cs);
+        part->reverse = set->reverse;
+        if ((err = evt_open_reader(part, &plan->parts[i], server, is_file)))
+        {
+            evt_free_result_set(part);
+            heap_free(part);
+            if (tolerate)
+            {
+                TRACE("channel left out (error %lu)\n", err);
+                continue;
+            }
+            return err;
+        }
+        set->parts[set->part_count++] = part;
+    }
+    return ERROR_SUCCESS;
 }
 
 EVT_HANDLE WINAPI EvtQuery(EVT_HANDLE session, const WCHAR *path, const WCHAR *query, DWORD flags)
 {
     struct evt_result_set *set;
     struct evt_session *s = NULL;
-    struct evt_filter *filter;
-    WCHAR *ql_channel;
-    const WCHAR *source;
+    struct evt_query_plan plan;
     DWORD kind = flags & (EvtQueryChannelPath | EvtQueryFilePath);
     DWORD dir = flags & (EvtQueryForwardDirection | EvtQueryReverseDirection);
+    BOOL tolerate = !!(flags & EvtQueryTolerateQueryErrors);
+    const WCHAR *server;
+    DWORD err;
 
     TRACE("(%p %s %s %#lx)\n", session, debugstr_w(path), debugstr_w(query), flags);
 
@@ -622,36 +1139,51 @@ EVT_HANDLE WINAPI EvtQuery(EVT_HANDLE session, const WCHAR *path, const WCHAR *q
         SetLastError(ERROR_INVALID_PARAMETER);
         return NULL;
     }
-    if (!evt_parse_query(query, &filter, &ql_channel))
+    if (!evt_parse_query(query, path, tolerate, &plan))
         return NULL;
-    source = path ? path : ql_channel;
-    if (!source)
+    if (!plan.query_list && !plan.parts[0].channel)
     {
-        evt_free_filter(filter);
+        evt_free_query_plan(&plan);
         SetLastError(ERROR_EVT_INVALID_CHANNEL_PATH);
         return NULL;
     }
     if (!(set = evt_alloc_object(EVT_TYPE_RESULT_SET, sizeof(*set))))
     {
-        evt_free_filter(filter);
-        heap_free(ql_channel);
+        evt_free_query_plan(&plan);
         return NULL;
     }
     InitializeCriticalSection(&set->cs);
-    set->filter = filter;
     set->reverse = (dir == EvtQueryReverseDirection);
-    set->channel = evt_strdupW(source);
-    heap_free(ql_channel);
-    set->classic = set->channel ? evt_open_classic(s ? s->server : NULL, set->channel, kind == EvtQueryFilePath) : NULL;
-    if (!set->classic)
+    server = s ? s->server : NULL;
+
+    /* One channel (a plain XPath, or a QueryList naming one): a single reader, which can seek */
+    if (plan.count == 1)
     {
-        DWORD err = set->channel ? GetLastError() : ERROR_OUTOFMEMORY;
-        evt_free_result_set(set);
-        heap_free(set);
-        SetLastError(err);
-        return NULL;
+        if (!(err = evt_open_reader(set, &plan.parts[0], server, kind == EvtQueryFilePath)))
+            goto done;
+        if (!(plan.query_list && tolerate))
+            goto fail;
+        /* tolerated: the channel is left out, which leaves nothing */
+        heap_free(set->channel);
+        evt_free_filter(set->filter);
+        set->channel = NULL;
+        set->filter = NULL;
+        set->merged = TRUE;
+        goto done;
     }
+    if ((err = evt_open_merged(set, &plan, server, kind == EvtQueryFilePath, tolerate)))
+        goto fail;
+
+done:
+    evt_free_query_plan(&plan);
     return set;
+
+fail:
+    evt_free_query_plan(&plan);
+    evt_free_result_set(set);
+    heap_free(set);
+    SetLastError(err);
+    return NULL;
 }
 
 /* The record range [oldest, oldest + count) of the log right now */
@@ -759,8 +1291,80 @@ const EVENTLOGRECORD *evt_reader_next(struct evt_result_set *set, ULONGLONG now)
     }
 }
 
+/*
+ * Next matching record of a result set and the channel it came from. A merged
+ * set returns the oldest pending record of its channels (forward) or the
+ * newest (reverse); on a tie the channel named first in the query wins. The
+ * record stays valid until the next call on the set.
+ */
+const EVENTLOGRECORD *evt_set_next(struct evt_result_set *set, ULONGLONG now, const WCHAR **channel)
+{
+    const EVENTLOGRECORD *r, *best = NULL;
+    DWORD i, best_part = 0;
+
+    if (!set->merged)
+    {
+        *channel = set->channel;
+        return evt_reader_next(set, now);
+    }
+    if (set->cancelled)
+    {
+        set->cancelled = FALSE;
+        SetLastError(ERROR_CANCELLED);
+        return NULL;
+    }
+    for (i = 0; i < set->part_count; i++)
+    {
+        if (!set->pending[i] && !set->drained[i])
+        {
+            if ((r = evt_reader_next(set->parts[i], now)))
+                set->pending[i] = r;
+            else if (GetLastError() == ERROR_NO_MORE_ITEMS)
+                set->drained[i] = TRUE;
+            else
+                return NULL;
+        }
+        r = set->pending[i];
+        if (r && (!best || (set->reverse ? r->TimeGenerated > best->TimeGenerated
+                                         : r->TimeGenerated < best->TimeGenerated)))
+        {
+            best = r;
+            best_part = i;
+        }
+    }
+    if (!best)
+    {
+        SetLastError(ERROR_NO_MORE_ITEMS);
+        return NULL;
+    }
+    set->pending[best_part] = NULL;
+    set->last_part = best_part;
+    *channel = set->parts[best_part]->channel;
+    return best;
+}
+
+/* Puts back the record evt_set_next returned last: the next call returns it again */
+void evt_set_unread(struct evt_result_set *set, const EVENTLOGRECORD *r)
+{
+    if (set->merged)
+    {
+        set->pending[set->last_part] = r;
+        return;
+    }
+    set->next = r->RecordNumber;
+    set->buffer_len = set->buffer_pos = 0;
+}
+
+/* A live reader (a subscription) looks again at channels that had nothing more */
+void evt_set_refresh(struct evt_result_set *set)
+{
+    if (set->merged && set->part_count)
+        memset(set->drained, 0, set->part_count * sizeof(*set->drained));
+}
+
 BOOL WINAPI EvtNext(EVT_HANDLE handle, DWORD size, EVT_HANDLE *events, DWORD timeout, DWORD flags, DWORD *returned)
 {
+    const WCHAR *channel;
     struct evt_object *obj;
     struct evt_result_set *set;
     const EVENTLOGRECORD *r;
@@ -789,17 +1393,16 @@ BOOL WINAPI EvtNext(EVT_HANDLE handle, DWORD size, EVT_HANDLE *events, DWORD tim
     EnterCriticalSection(&set->cs);
     while (n < size)
     {
-        if (!(r = evt_reader_next(set, now)))
+        if (!(r = evt_set_next(set, now, &channel)))
         {
             err = GetLastError();
             break;
         }
-        if (!(events[n] = evt_create_event(r, set->channel)))
+        if (!(events[n] = evt_create_event(r, channel)))
         {
             /* Not consumed: the next call reads this record again */
             err = GetLastError();
-            set->next = r->RecordNumber;
-            set->buffer_len = set->buffer_pos = 0;
+            evt_set_unread(set, r);
             break;
         }
         n++;
@@ -824,6 +1427,13 @@ BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, D
 
     if (!(set = evt_get_object(handle, EVT_TYPE_RESULT_SET)))
         return FALSE;
+    if (set->merged)
+    {
+        /* positions across channels merged by time: not yet */
+        FIXME("seeking a result set over several channels is not supported\n");
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
     if ((flags & EvtSeekOriginMask) == EvtSeekRelativeToBookmark &&
         (!(bm = evt_get_object(bookmark, EVT_TYPE_BOOKMARK)) || !bm->valid))
     {

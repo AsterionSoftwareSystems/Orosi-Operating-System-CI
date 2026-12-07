@@ -27,6 +27,7 @@
 #include "objbase.h"
 #include "xmllite.h"
 #include "userenv.h"
+#include "ntsecapi.h"
 #include "wtsapi32.h"
 #include "rpc.h"
 #include "schrpc.h"
@@ -909,6 +910,7 @@ static HRESULT finish_def(struct task_def *def)
                 return SCHED_E_INVALIDVALUE;
             }
             if ((t->cal == CAL_MONTHLY || t->cal == CAL_MONTHLY_DOW) && !t->months) t->months = 0xfff;
+            if (t->cal == CAL_MONTHLY_DOW && !t->weeks_of_month) t->weeks_of_month = 0xf;
             if (t->cal == CAL_NONE) t->enabled = FALSE;
         }
         if (t->rep_interval && t->rep_interval < TICKS_PER_MIN)
@@ -1473,6 +1475,244 @@ static void state_delete(const WCHAR *path)
     free(norm);
 }
 
+/* ------------------------------------------------------ stored credentials */
+
+static PSID sid_from_account(const WCHAR *account);
+
+/*
+ * The account and password of a task that runs whether or not the user is
+ * logged on live in an LSA private-data secret keyed by the task path.
+ */
+static DWORD cred_key(const WCHAR *path, LSA_UNICODE_STRING *key, WCHAR **buf)
+{
+    static const WCHAR prefix[] = L"L$SchedSvcTask_";
+    WCHAR *norm, *out, *q;
+    const WCHAR *p;
+    size_t len;
+
+    if (!(norm = normalize_path(path))) return ERROR_OUTOFMEMORY;
+    /* case folded, '\' becomes "_b" and '_' "__": distinct paths never share a key */
+    if (!(out = malloc((wcslen(prefix) + 2 * wcslen(norm) + 1) * sizeof(WCHAR))))
+    {
+        free(norm);
+        return ERROR_OUTOFMEMORY;
+    }
+    wcscpy(out, prefix);
+    q = out + wcslen(out);
+    for (p = norm; *p; p++)
+    {
+        WCHAR c = *p;
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (c == '\\' || c == '/') { *q++ = '_'; *q++ = 'b'; }
+        else if (c == '_') { *q++ = '_'; *q++ = '_'; }
+        else *q++ = c;
+    }
+    *q = 0;
+    free(norm);
+    len = q - out;
+    if (len > 128)
+    {
+        free(out);
+        return ERROR_FILENAME_EXCED_RANGE;
+    }
+    *buf = out;
+    key->Buffer = out;
+    key->Length = len * sizeof(WCHAR);
+    key->MaximumLength = key->Length + sizeof(WCHAR);
+    return ERROR_SUCCESS;
+}
+
+static LSA_HANDLE cred_policy(ACCESS_MASK access)
+{
+    LSA_OBJECT_ATTRIBUTES attrs;
+    LSA_HANDLE policy = NULL;
+
+    memset(&attrs, 0, sizeof(attrs));
+    attrs.Length = sizeof(attrs);
+    if (LsaOpenPolicy(NULL, &attrs, access, &policy)) return NULL;
+    return policy;
+}
+
+/* account and password are stored as "account\0password\0" */
+static HRESULT cred_store(const WCHAR *path, const WCHAR *user, const WCHAR *password)
+{
+    LSA_UNICODE_STRING key, data;
+    LSA_HANDLE policy;
+    WCHAR *kbuf, *dbuf;
+    size_t ulen = wcslen(user) + 1, plen = wcslen(password) + 1;
+    NTSTATUS status;
+
+    if ((status = cred_key(path, &key, &kbuf))) return HRESULT_FROM_WIN32(status);
+    if (!(dbuf = malloc((ulen + plen) * sizeof(WCHAR))))
+    {
+        free(kbuf);
+        return E_OUTOFMEMORY;
+    }
+    memcpy(dbuf, user, ulen * sizeof(WCHAR));
+    memcpy(dbuf + ulen, password, plen * sizeof(WCHAR));
+    data.Buffer = dbuf;
+    data.Length = (ulen + plen) * sizeof(WCHAR);
+    data.MaximumLength = data.Length;
+
+    if (!(policy = cred_policy(POLICY_CREATE_SECRET)))
+        status = ERROR_ACCESS_DENIED;
+    else
+    {
+        status = LsaStorePrivateData(policy, &key, &data);
+        LsaClose(policy);
+        if (status) status = LsaNtStatusToWinError(status);
+    }
+    SecureZeroMemory(dbuf, data.Length);
+    free(dbuf);
+    free(kbuf);
+    if (status) ERR("storing the credentials of %s failed: %lu\n", debugstr_w(path), (DWORD)status);
+    return status ? HRESULT_FROM_WIN32(status) : S_OK;
+}
+
+static void cred_delete(const WCHAR *path)
+{
+    LSA_UNICODE_STRING key;
+    LSA_HANDLE policy;
+    WCHAR *kbuf;
+
+    if (cred_key(path, &key, &kbuf)) return;
+    if ((policy = cred_policy(POLICY_CREATE_SECRET)))
+    {
+        LsaStorePrivateData(policy, &key, NULL);
+        LsaClose(policy);
+    }
+    free(kbuf);
+}
+
+/* *user and *password point into one allocation, to be freed through *buf */
+static BOOL cred_load(const WCHAR *path, WCHAR **buf, const WCHAR **user, const WCHAR **password)
+{
+    LSA_UNICODE_STRING key, *data = NULL;
+    LSA_HANDLE policy;
+    WCHAR *kbuf, *copy;
+    size_t chars;
+    BOOL ok = FALSE;
+
+    *buf = NULL;
+    if (cred_key(path, &key, &kbuf)) return FALSE;
+    if ((policy = cred_policy(POLICY_GET_PRIVATE_INFORMATION)))
+    {
+        if (!LsaRetrievePrivateData(policy, &key, &data) && data)
+        {
+            chars = data->Length / sizeof(WCHAR);
+            if (chars >= 2 && (copy = malloc((chars + 1) * sizeof(WCHAR))))
+            {
+                memcpy(copy, data->Buffer, chars * sizeof(WCHAR));
+                copy[chars] = 0;
+                *user = copy;
+                *password = copy + wcslen(copy) + 1;
+                if (*password > copy + chars) *password = copy + chars;
+                *buf = copy;
+                ok = TRUE;
+            }
+            SecureZeroMemory(data->Buffer, data->Length);
+            LsaFreeMemory(data);
+        }
+        LsaClose(policy);
+    }
+    free(kbuf);
+    return ok;
+}
+
+/* "DOMAIN\user", "user@domain" or a bare local account */
+static HANDLE logon_batch(const WCHAR *account, const WCHAR *password, DWORD *error)
+{
+    WCHAR *copy = wcsdup(account), *sep;
+    const WCHAR *domain = L".", *name = copy;
+    HANDLE token = NULL;
+
+    if (!copy)
+    {
+        *error = ERROR_OUTOFMEMORY;
+        return NULL;
+    }
+    if ((sep = wcschr(copy, '\\')))
+    {
+        *sep = 0;
+        domain = copy;
+        name = sep + 1;
+    }
+    else if (wcschr(copy, '@'))
+        domain = NULL;
+
+    if (!LogonUserW(name, domain, password, LOGON32_LOGON_BATCH, LOGON32_PROVIDER_DEFAULT, &token))
+    {
+        *error = GetLastError();
+        token = NULL;
+    }
+    free(copy);
+    return token;
+}
+
+/* Checks the account/password pair a registration brought along, then keeps it for the task. */
+HRESULT engine_store_credentials(const WCHAR *path, const WCHAR *xml, const WCHAR *user, const WCHAR *password)
+{
+    struct task_def *def = NULL;
+    WCHAR *account = NULL;
+    PSID have, want;
+    HANDLE token;
+    DWORD error = 0;
+    HRESULT hr;
+
+    if (!password) return E_INVALIDARG;
+    if (xml && parse_task_wstr(xml, &def) == S_OK && def->user_id && *def->user_id)
+        account = wcsdup(def->user_id);
+    if (def) def_release(def);
+    if (!user || !*user)
+    {
+        if (!account) return SCHED_E_ACCOUNT_NAME_NOT_FOUND;
+        user = account;
+    }
+    else if (account)
+    {
+        /* the password has to belong to the principal the task will run as */
+        have = sid_from_account(user);
+        want = sid_from_account(account);
+        hr = have && want && EqualSid(have, want) ? S_OK : SCHED_E_ACCOUNT_NAME_NOT_FOUND;
+        free(have);
+        free(want);
+        if (hr != S_OK)
+        {
+            free(account);
+            return hr;
+        }
+    }
+    if (!(token = logon_batch(user, password, &error)))
+    {
+        WARN("credentials of %s rejected: %lu\n", debugstr_w(user), error);
+        free(account);
+        return HRESULT_FROM_WIN32(error);
+    }
+    CloseHandle(token);
+    hr = cred_store(path, user, password);
+    free(account);
+    return hr;
+}
+
+void engine_delete_credentials(const WCHAR *path)
+{
+    cred_delete(path);
+}
+
+/* A password-logon task cannot be registered without the password it will run with. */
+HRESULT engine_check_no_password(const WCHAR *xml)
+{
+    struct task_def *def = NULL;
+    HRESULT hr = S_OK;
+
+    if (xml && parse_task_wstr(xml, &def) == S_OK)
+    {
+        if (def->logon_type == TASK_LOGON_PASSWORD) hr = SCHED_E_ACCOUNT_INFORMATION_NOT_SET;
+        def_release(def);
+    }
+    return hr;
+}
+
 /* ---------------------------------------------------------- principals */
 
 static PSID sid_from_account(const WCHAR *account)
@@ -1657,6 +1897,42 @@ static HANDLE session_token_for(PSID user, PSID group, DWORD prefer)
     return NULL;
 }
 
+/* The stored account must be the task's own principal, never just whatever the secret holds. */
+static HANDLE stored_credentials_token(const WCHAR *path, PSID principal, HRESULT *hr)
+{
+    const WCHAR *user, *password;
+    WCHAR *buf;
+    HANDLE token;
+    PSID stored;
+    DWORD error = 0;
+
+    if (!cred_load(path, &buf, &user, &password))
+    {
+        *hr = SCHED_E_ACCOUNT_INFORMATION_NOT_SET;
+        return NULL;
+    }
+    stored = principal ? sid_from_account(user) : NULL;
+    if (!stored || !EqualSid(stored, principal))
+    {
+        WARN("the stored account of %s is not the task principal\n", debugstr_w(path));
+        free(stored);
+        SecureZeroMemory(buf, (wcslen(user) + 1 + wcslen(password) + 1) * sizeof(WCHAR));
+        free(buf);
+        *hr = SCHED_E_ACCOUNT_INFORMATION_NOT_SET;
+        return NULL;
+    }
+    free(stored);
+    token = logon_batch(user, password, &error);
+    SecureZeroMemory(buf, (wcslen(user) + 1 + wcslen(password) + 1) * sizeof(WCHAR));
+    free(buf);
+    if (!token)
+    {
+        WARN("logon of the stored account of %s failed: %lu\n", debugstr_w(path), error);
+        *hr = HRESULT_FROM_WIN32(error);
+    }
+    return token;
+}
+
 static HRESULT get_run_token(const struct instance *inst, DWORD prefer_session, BOOL force_session,
                              HANDLE *token, BOOL *interactive)
 {
@@ -1701,20 +1977,28 @@ static HRESULT get_run_token(const struct instance *inst, DWORD prefer_session, 
     }
     else
     {
-        t = session_token_for(user, group, prefer_session);
+        /* a password task runs in its own non-interactive logon, whoever is logged on */
+        if (def->logon_type == TASK_LOGON_PASSWORD)
+            t = stored_credentials_token(inst->path, user, &hr);
         if (t)
+            t = apply_run_level(t, def->highest);
+        else if (hr == S_OK && (t = session_token_for(user, group, prefer_session)))
         {
             *interactive = TRUE;
             t = apply_run_level(t, def->highest);
         }
-        else if (def->logon_type == TASK_LOGON_PASSWORD || def->logon_type == TASK_LOGON_S4U ||
-                 def->logon_type == TASK_LOGON_INTERACTIVE_TOKEN_OR_PASSWORD)
+        else if (hr == S_OK && def->logon_type == TASK_LOGON_INTERACTIVE_TOKEN_OR_PASSWORD)
         {
-            FIXME("stored credentials / S4U are not supported; the user must be logged on\n");
+            t = stored_credentials_token(inst->path, user, &hr);
+            if (t) t = apply_run_level(t, def->highest);
+            else if (hr == SCHED_E_ACCOUNT_INFORMATION_NOT_SET) hr = SCHED_E_USER_NOT_LOGGED_ON;
+        }
+        else if (hr == S_OK)
+        {
+            if (def->logon_type == TASK_LOGON_S4U)
+                FIXME("S4U logon is not supported; the user must be logged on\n");
             hr = SCHED_E_USER_NOT_LOGGED_ON;
         }
-        else
-            hr = SCHED_E_USER_NOT_LOGGED_ON;
     }
 
     free(user);
@@ -2897,7 +3181,38 @@ HRESULT engine_check_task_access(const WCHAR *path)
 void engine_task_deleted(const WCHAR *path)
 {
     state_delete(path);
+    cred_delete(path);
     engine_notify_changed();
+}
+
+/* The stored credentials follow a renamed task; its run state does not. */
+HRESULT engine_task_renamed(const WCHAR *old_path, const WCHAR *new_path)
+{
+    const WCHAR *user, *password;
+    HRESULT hr = S_OK;
+    WCHAR *buf;
+
+    if (cred_load(old_path, &buf, &user, &password))
+    {
+        hr = cred_store(new_path, user, password);
+        if (FAILED(hr))
+            ERR("the stored credentials of %s did not follow the rename\n", debugstr_w(old_path));
+        SecureZeroMemory(buf, (wcslen(user) + 1 + wcslen(password) + 1) * sizeof(WCHAR));
+        free(buf);
+    }
+    engine_task_deleted(old_path);
+    return hr;
+}
+
+BOOL engine_caller_is_admin(void)
+{
+    struct caller c;
+    BOOL admin;
+
+    if (FAILED(get_caller(&c))) return FALSE;
+    admin = c.admin;
+    free_caller(&c);
+    return admin;
 }
 
 /* ----------------------------------------------------------- RPC hooks */

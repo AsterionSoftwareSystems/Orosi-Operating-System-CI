@@ -34,9 +34,12 @@ typedef struct _SCMGR_HANDLE
 } SCMGR_HANDLE;
 
 
+struct _NOTIFY_HANDLE;
+
 typedef struct _MANAGER_HANDLE
 {
     SCMGR_HANDLE Handle;
+    struct _NOTIFY_HANDLE *pNotify;
     WCHAR DatabaseName[1];
 } MANAGER_HANDLE, *PMANAGER_HANDLE;
 
@@ -48,6 +51,8 @@ typedef struct _NOTIFY_HANDLE
     HANDLE hEvent;
     DWORD dwNotifyMask;
     PSC_RPC_NOTIFY_PARAMS_LIST pParamsList;
+    LIST_ENTRY ManagerEntry;
+    PMANAGER_HANDLE pManager;
 } NOTIFY_HANDLE, *PNOTIFY_HANDLE;
 
 
@@ -116,6 +121,7 @@ ScmServiceMapping = {SERVICE_READ,
 DWORD g_dwServiceBits = 0;
 
 static CRITICAL_SECTION ScmNotifyLock;
+static LIST_ENTRY ScmManagerNotifyList;
 CRITICAL_SECTION ScmStatusChangeLock;
 CONDITION_VARIABLE ScmStatusChanged;
 
@@ -231,6 +237,7 @@ VOID
 ScmInitServiceNotify(VOID)
 {
     InitializeCriticalSection(&ScmNotifyLock);
+    InitializeListHead(&ScmManagerNotifyList);
     InitializeCriticalSection(&ScmStatusChangeLock);
     InitializeConditionVariable(&ScmStatusChanged);
 }
@@ -265,6 +272,8 @@ ScmReleaseNotify(PNOTIFY_HANDLE pNotify)
     CloseHandle(pNotify->hEvent);
     if (pNotify->pParamsList != NULL)
     {
+        if (pNotify->pParamsList->NotifyParamsArray[0].pStatusChangeParam2->pszServiceNames != NULL)
+            HeapFree(GetProcessHeap(), 0, pNotify->pParamsList->NotifyParamsArray[0].pStatusChangeParam2->pszServiceNames);
         HeapFree(GetProcessHeap(), 0, pNotify->pParamsList->NotifyParamsArray[0].pStatusChangeParam2);
         HeapFree(GetProcessHeap(), 0, pNotify->pParamsList);
     }
@@ -306,6 +315,68 @@ ScmFillNotify(PNOTIFY_HANDLE pNotify,
 
     pNotify->pParamsList = pList;
     SetEvent(pNotify->hEvent);
+}
+
+
+/* Deliver a created/deleted notification for a service to every registered manager handle.
+ * Called by the database code; takes ScmNotifyLock itself. */
+VOID
+ScmNotifyManagers(LPCWSTR lpServiceName,
+                  DWORD dwTriggered)
+{
+    PLIST_ENTRY Entry, Next;
+    PNOTIFY_HANDLE pNotify;
+    PSC_RPC_NOTIFY_PARAMS_LIST pList;
+    PSERVICE_NOTIFY_STATUS_CHANGE_PARAMS_2 pParams;
+    LPWSTR pszNames;
+    SIZE_T cbNames;
+
+    EnterCriticalSection(&ScmNotifyLock);
+
+    for (Entry = ScmManagerNotifyList.Flink; Entry != &ScmManagerNotifyList; Entry = Next)
+    {
+        Next = Entry->Flink;
+        pNotify = CONTAINING_RECORD(Entry, NOTIFY_HANDLE, ManagerEntry);
+
+        if (!(pNotify->dwNotifyMask & dwTriggered))
+            continue;
+
+        cbNames = (wcslen(lpServiceName) + 2) * sizeof(WCHAR);
+        pList = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(SC_RPC_NOTIFY_PARAMS_LIST));
+        pParams = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(SERVICE_NOTIFY_STATUS_CHANGE_PARAMS_2));
+        pszNames = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cbNames);
+        if (pList == NULL || pParams == NULL || pszNames == NULL)
+        {
+            if (pList != NULL)
+                HeapFree(GetProcessHeap(), 0, pList);
+            if (pParams != NULL)
+                HeapFree(GetProcessHeap(), 0, pParams);
+            if (pszNames != NULL)
+                HeapFree(GetProcessHeap(), 0, pszNames);
+        }
+        else
+        {
+            /* The names are a multi-string: one name, double terminated. */
+            wcscpy(pszNames, lpServiceName);
+            pParams->dwNotifyMask = pNotify->dwNotifyMask;
+            pParams->dwNotificationStatus = ERROR_SUCCESS;
+            pParams->dwNotificationTriggered = dwTriggered;
+            pParams->pszServiceNames = pszNames;
+            pList->cElements = 1;
+            pList->NotifyParamsArray[0].dwInfoLevel = 2;
+            pList->NotifyParamsArray[0].pStatusChangeParam2 = pParams;
+            pNotify->pParamsList = pList;
+        }
+
+        /* A notification is one-shot: detach from the manager handle and wake the waiter. */
+        RemoveEntryList(&pNotify->ManagerEntry);
+        pNotify->pManager->pNotify = NULL;
+        pNotify->pManager = NULL;
+        SetEvent(pNotify->hEvent);
+        ScmReleaseNotify(pNotify);
+    }
+
+    LeaveCriticalSection(&ScmNotifyLock);
 }
 
 
@@ -1165,6 +1236,17 @@ RCloseServiceHandle(
     {
         DPRINT("Found manager handle\n");
 
+        EnterCriticalSection(&ScmNotifyLock);
+        if (hManager->pNotify != NULL)
+        {
+            RemoveEntryList(&hManager->pNotify->ManagerEntry);
+            hManager->pNotify->pManager = NULL;
+            SetEvent(hManager->pNotify->hEvent);
+            ScmReleaseNotify(hManager->pNotify);
+            hManager->pNotify = NULL;
+        }
+        LeaveCriticalSection(&ScmNotifyLock);
+
         /* Make sure we don't access stale memory if someone tries to use this handle again. */
         hManager->Handle.Tag = INVALID_TAG;
 
@@ -1516,6 +1598,8 @@ RDeleteService(
     lpService->bDeleted = TRUE;
 
     dwError = ScmMarkServiceForDelete(lpService);
+    if (dwError == ERROR_SUCCESS)
+        ScmNotifyManagers(lpService->lpServiceName, SERVICE_NOTIFY_DELETE_PENDING);
 
 Done:
     /* Unlock the service database */
@@ -2985,6 +3069,8 @@ RCreateServiceW(
 
     /* Get the service tag (if Win32) */
     ScmGenerateServiceTag(lpService);
+
+    ScmNotifyManagers(lpService->lpServiceName, SERVICE_NOTIFY_CREATED);
 
     DPRINT("CreateService - lpService->RefCount %u\n", lpService->RefCount);
 
@@ -7151,6 +7237,66 @@ RI_ScQueryServiceTagInfo(
 }
 
 
+static
+DWORD
+ScmRegisterManagerNotify(
+    PMANAGER_HANDLE hMgr,
+    SC_RPC_NOTIFY_PARAMS NotifyParams,
+    PBOOL pfCreateRemoteQueue,
+    LPSC_NOTIFY_RPC_HANDLE phNotify)
+{
+    PNOTIFY_HANDLE pNotify;
+    DWORD dwMask;
+
+    if (!RtlAreAllAccessesGranted(hMgr->Handle.DesiredAccess, SC_MANAGER_ENUMERATE_SERVICE))
+        return ERROR_ACCESS_DENIED;
+
+    if (NotifyParams.dwInfoLevel != 2 || NotifyParams.pStatusChangeParam2 == NULL)
+        return ERROR_INVALID_LEVEL;
+
+    /* A service manager handle can only watch for services being created or deleted. */
+    dwMask = NotifyParams.pStatusChangeParam2->dwNotifyMask;
+    if (dwMask == 0 ||
+        (dwMask & ~(SERVICE_NOTIFY_CREATED | SERVICE_NOTIFY_DELETED | SERVICE_NOTIFY_DELETE_PENDING)))
+        return ERROR_INVALID_PARAMETER;
+
+    pNotify = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(NOTIFY_HANDLE));
+    if (pNotify == NULL)
+        return ERROR_NOT_ENOUGH_MEMORY;
+
+    pNotify->hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (pNotify->hEvent == NULL)
+    {
+        HeapFree(GetProcessHeap(), 0, pNotify);
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+
+    pNotify->Handle.Tag = NOTIFY_TAG;
+    pNotify->RefCount = 1;
+    pNotify->dwNotifyMask = dwMask;
+
+    EnterCriticalSection(&ScmNotifyLock);
+    if (hMgr->pNotify != NULL)
+    {
+        LeaveCriticalSection(&ScmNotifyLock);
+        ScmReleaseNotify(pNotify);
+        return ERROR_ALREADY_REGISTERED;
+    }
+
+    /* One reference for the client's notify handle, one for the manager's list. */
+    InterlockedIncrement(&pNotify->RefCount);
+    pNotify->pManager = hMgr;
+    hMgr->pNotify = pNotify;
+    InsertTailList(&ScmManagerNotifyList, &pNotify->ManagerEntry);
+    LeaveCriticalSection(&ScmNotifyLock);
+
+    *pfCreateRemoteQueue = FALSE;
+    *phNotify = (SC_NOTIFY_RPC_HANDLE)pNotify;
+
+    return ERROR_SUCCESS;
+}
+
+
 /* Function 47 */
 DWORD
 WINAPI
@@ -7162,6 +7308,7 @@ RNotifyServiceStatusChange(
     PBOOL pfCreateRemoteQueue,
     LPSC_NOTIFY_RPC_HANDLE phNotify)
 {
+    PMANAGER_HANDLE hMgr;
     PSERVICE_HANDLE hSvc;
     PSERVICE lpService;
     PNOTIFY_HANDLE pNotify;
@@ -7172,11 +7319,9 @@ RNotifyServiceStatusChange(
     if (ScmShutdown)
         return ERROR_SHUTDOWN_IN_PROGRESS;
 
-    if (ScmGetServiceManagerFromHandle(hService) != NULL)
-    {
-        UNIMPLEMENTED;
-        return ERROR_CALL_NOT_IMPLEMENTED;
-    }
+    hMgr = ScmGetServiceManagerFromHandle(hService);
+    if (hMgr != NULL)
+        return ScmRegisterManagerNotify(hMgr, NotifyParams, pfCreateRemoteQueue, phNotify);
 
     hSvc = ScmGetServiceFromHandle(hService);
     if (hSvc == NULL)

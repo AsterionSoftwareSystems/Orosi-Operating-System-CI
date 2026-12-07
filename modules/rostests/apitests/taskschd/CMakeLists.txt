@@ -3,6 +3,7 @@ list(APPEND SOURCE
     TaskEngine.c
     ExecXmlEmpty.c
     Dispatch.c
+    Persist.c
     testlist.c)
 
 add_executable(taskschd_apitest ${SOURCE})

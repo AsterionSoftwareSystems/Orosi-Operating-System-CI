@@ -23,7 +23,7 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Tasks:return {L"Name",L"Folder / triggers",L"Status"};
     case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
     case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
-    case Module::Performance:return {L"Counter",L"Instance",L"Last"};
+    case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
     case Module::Information:return {L"Item",L"Category",L"Value"};
     case Module::Configuration:return {L"Startup item / service",L"Location / type",L"Command / state"};
     case Module::Security:case Module::Policy:return {L"Policy",L"Scope",L"Security Setting"};

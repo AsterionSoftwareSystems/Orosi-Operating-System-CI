@@ -26,6 +26,7 @@ void wincheck(bool success,const wchar_t* where);
 bool validMachine(const Text&);
 Rows inspect(Module,const Target&,const std::function<bool()>& cancelled);
 // System Information pages: key (Target.channel), title, parent key, CIMV2 query (none for a container) and its three fields
+Rows perfSample(); // perf_session.cpp: one live sample of Performance Monitor's counters
 struct InfoCategory {const wchar_t *key,*title,*parent,*query,*a,*b,*c;};
 const std::vector<InfoCategory>& infoCategories();
 bool hasPermissions(Module);

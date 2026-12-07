@@ -275,7 +275,10 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
     case Module::Disks:{auto disks=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,Model,Size FROM Win32_DiskDrive",L"DeviceID",L"Model",L"Size",stop);auto parts=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,Type,Size FROM Win32_DiskPartition",L"DeviceID",L"Type",L"Size",stop);
         auto count=std::min(parts.size(),limit-disks.size());disks.insert(disks.end(),parts.begin(),parts.begin()+count);
         if(disks.size()<limit&&t.machine.empty())appendVolumes(disks,stop);return disks;}
-    case Module::Performance:return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
+    case Module::Performance:
+        // PDH has no remote machine path on Orosi yet; a remote target keeps the WMI processor view
+        if(t.machine.empty())return perfSample();
+        return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
     case Module::Policy:{
         ComPtr<IGroupPolicyObject> gpo;
         checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");

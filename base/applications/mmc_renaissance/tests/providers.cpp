@@ -39,6 +39,21 @@ int wmain(int argc,wchar_t** argv){
             if(!named){std::wcout<<L"FAIL computer name not in System Summary\n";++failures;}
             std::wcout<<(failures?L"MSINFO FAIL ":L"MSINFO PASS ")<<failures<<L"\n";CoUninitialize();return failures?30:0;
         }
+        // perfmon: three live samples through the console's PDH session, checked against the kernel's own figures
+        if(argc==2&&Text(argv[1])==L"perfmon"){
+            Rows rows;for(int i=0;i<3;++i){rows=inspect(Module::Performance,{},[]{return false;});if(i<2)Sleep(1000);}
+            int failures=0;auto find=[&](const Text& counter)->const Row*{for(auto& r:rows)if(r.name==counter)return &r;return nullptr;};
+            for(auto& r:rows){std::wcout<<L"perfmon "<<r.name<<L" ("<<r.type<<L") last="<<r.value;
+                if(r.cells.size()>=6)std::wcout<<L" avg="<<r.cells[3]<<L" min="<<r.cells[4]<<L" max="<<r.cells[5];std::wcout<<L"\n";}
+            MEMORYSTATUSEX mem{sizeof(mem)};GlobalMemoryStatusEx(&mem);double availMB=double(mem.ullAvailPhys)/1048576.0;
+            auto cpu=find(L"% Processor Time"),avail=find(L"Available MBytes"),commit=find(L"% Committed Bytes In Use");
+            auto num=[](const Row* r){return r&&!r->value.empty()?wcstod(r->value.c_str(),nullptr):-1.0;};
+            if(num(cpu)<0||num(cpu)>100){std::wcout<<L"FAIL processor time out of range\n";++failures;}
+            if(num(avail)<=0||num(avail)<availMB*0.5||num(avail)>availMB*1.5){std::wcout<<L"FAIL Available MBytes "<<num(avail)<<L" vs kernel "<<availMB<<L"\n";++failures;}
+            if(num(commit)<=0||num(commit)>100){std::wcout<<L"FAIL committed bytes percentage\n";++failures;}
+            if(cpu&&(cpu->cells.size()<6||cpu->cells[3].empty())){std::wcout<<L"FAIL no running statistics\n";++failures;}
+            std::wcout<<(failures?L"PERFMON FAIL ":L"PERFMON PASS ")<<failures<<L"\n";CoUninitialize();return failures?31:0;
+        }
         if(argc!=1&&!(argc==2&&Text(argv[1])==L"loopback"))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));wincheck(GetComputerNameW(name,&length)!=0,L"Local computer name");Target target{name,false};

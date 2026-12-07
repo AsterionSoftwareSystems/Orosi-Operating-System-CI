@@ -910,6 +910,7 @@ static HRESULT finish_def(struct task_def *def)
                 return SCHED_E_INVALIDVALUE;
             }
             if ((t->cal == CAL_MONTHLY || t->cal == CAL_MONTHLY_DOW) && !t->months) t->months = 0xfff;
+            if (t->cal == CAL_MONTHLY_DOW && !t->weeks_of_month) t->weeks_of_month = 0xf;
             if (t->cal == CAL_NONE) t->enabled = FALSE;
         }
         if (t->rep_interval && t->rep_interval < TICKS_PER_MIN)
@@ -3123,6 +3124,34 @@ void engine_task_deleted(const WCHAR *path)
     state_delete(path);
     cred_delete(path);
     engine_notify_changed();
+}
+
+/* The stored credentials follow a renamed task; its run state does not. */
+void engine_task_renamed(const WCHAR *old_path, const WCHAR *new_path)
+{
+    const WCHAR *user, *password;
+    WCHAR *buf;
+
+    if (cred_load(old_path, &buf, &user, &password))
+    {
+        if (FAILED(cred_store(new_path, user, password)))
+            ERR("the stored credentials of %s did not follow the rename
+", debugstr_w(old_path));
+        SecureZeroMemory(buf, (wcslen(user) + 1 + wcslen(password) + 1) * sizeof(WCHAR));
+        free(buf);
+    }
+    engine_task_deleted(old_path);
+}
+
+BOOL engine_caller_is_admin(void)
+{
+    struct caller c;
+    BOOL admin;
+
+    if (FAILED(get_caller(&c))) return FALSE;
+    admin = c.admin;
+    free_caller(&c);
+    return admin;
 }
 
 /* ----------------------------------------------------------- RPC hooks */

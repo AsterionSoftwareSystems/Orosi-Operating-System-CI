@@ -658,6 +658,15 @@ HRESULT __cdecl SchRpcSetSecurity(const WCHAR *path, const WCHAR *sddl, DWORD fl
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &sd, NULL))
         return HRESULT_FROM_WIN32(GetLastError());
 
+    /* only an administrator may change the owner or the audit rules of a task */
+    if (!engine_caller_is_admin())
+        info &= ~(OWNER_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION);
+    if (!info)
+    {
+        LocalFree(sd);
+        return E_ACCESSDENIED;
+    }
+
     /* only the parts the SDDL actually carries are applied: a NULL owner or group must not reach the file */
     if ((info & OWNER_SECURITY_INFORMATION) && (!GetSecurityDescriptorOwner(sd, &owner, &defaulted) || !owner))
         info &= ~OWNER_SECURITY_INFORMATION;
@@ -1124,7 +1133,7 @@ HRESULT __cdecl SchRpcRename(const WCHAR *path, const WCHAR *name, DWORD flags)
         engine_unlock();
         if (hr == S_OK)
         {
-            engine_task_deleted(path);
+            engine_task_renamed(path, new_path);
             engine_notify_changed();
         }
     }

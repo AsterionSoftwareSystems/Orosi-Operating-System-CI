@@ -1,0 +1,251 @@
+/*
+ * PROJECT:     Orosi API tests
+ * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * PURPOSE:     The WMI classes behind System Information (msinfo32): System Summary and Components
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ *
+ * Every row is traced with its properties, so a VM run lists what each msinfo32 category shows.
+ */
+
+#define COBJMACROS
+#include <stdio.h>
+#include "windows.h"
+#include "ocidl.h"
+#include "initguid.h"
+#include "objidl.h"
+#include "wbemcli.h"
+#include "wine/test.h"
+
+static IWbemServices *services;
+
+struct prop
+{
+    const WCHAR *name;
+    BOOL required;           /* must be present (not NULL) on every row */
+};
+
+/* The property as text, or NULL when it is NULL or missing */
+static BOOL prop_text( IWbemClassObject *obj, const WCHAR *name, WCHAR *buf, UINT len )
+{
+    VARIANT val, str;
+    BOOL ret = FALSE;
+
+    VariantInit( &val );
+    VariantInit( &str );
+    buf[0] = 0;
+    if (IWbemClassObject_Get( obj, name, 0, &val, NULL, NULL ) == S_OK && V_VT( &val ) != VT_NULL &&
+        V_VT( &val ) != VT_EMPTY)
+    {
+        if (V_VT( &val ) == VT_BOOL)
+            lstrcpynW( buf, V_BOOL( &val ) ? L"TRUE" : L"FALSE", len );
+        else if (V_VT( &val ) & VT_ARRAY)
+            lstrcpynW( buf, L"(array)", len );
+        else if (VariantChangeType( &str, &val, 0, VT_BSTR ) == S_OK)
+            lstrcpynW( buf, V_BSTR( &str ), len );
+        ret = TRUE;
+    }
+    VariantClear( &str );
+    VariantClear( &val );
+    return ret;
+}
+
+/* Lists every row of the class; returns the row count, -1 if the query failed */
+static int dump_class( const WCHAR *class, const struct prop *props, UINT count )
+{
+    BSTR wql = SysAllocString( L"wql" ), query;
+    WCHAR text[160], buf[512];
+    IEnumWbemClassObject *result;
+    IWbemClassObject *obj;
+    DWORD got;
+    int rows = 0;
+    UINT i;
+    HRESULT hr;
+
+    swprintf( text, ARRAY_SIZE(text), L"SELECT * FROM %s", class );
+    query = SysAllocString( text );
+    hr = IWbemServices_ExecQuery( services, wql, query, 0, NULL, &result );
+    SysFreeString( query );
+    SysFreeString( wql );
+    ok( hr == S_OK, "%s: query failed %#lx\n", wine_dbgstr_w(class), hr );
+    if (hr != S_OK) return -1;
+
+    while (IEnumWbemClassObject_Next( result, 10000, 1, &obj, &got ) == S_OK && got)
+    {
+        trace( "%s[%d]\n", wine_dbgstr_w(class), rows );
+        for (i = 0; i < count; i++)
+        {
+            BOOL present = prop_text( obj, props[i].name, buf, ARRAY_SIZE(buf) );
+            trace( "  %s = %s\n", wine_dbgstr_w(props[i].name), present ? wine_dbgstr_w(buf) : "NULL" );
+            if (props[i].required)
+                ok( present && buf[0], "%s[%d].%s is missing\n", wine_dbgstr_w(class), rows,
+                    wine_dbgstr_w(props[i].name) );
+        }
+        IWbemClassObject_Release( obj );
+        rows++;
+    }
+    IEnumWbemClassObject_Release( result );
+    trace( "%s: %d rows\n", wine_dbgstr_w(class), rows );
+    return rows;
+}
+
+#define DUMP(class, props) dump_class( class, props, ARRAY_SIZE(props) )
+
+static ULONGLONG number( const WCHAR *class, const WCHAR *prop )
+{
+    BSTR wql = SysAllocString( L"wql" ), query;
+    IEnumWbemClassObject *result;
+    IWbemClassObject *obj;
+    WCHAR text[160], buf[64];
+    ULONGLONG ret = 0;
+    DWORD got;
+
+    swprintf( text, ARRAY_SIZE(text), L"SELECT %s FROM %s", prop, class );
+    query = SysAllocString( text );
+    if (IWbemServices_ExecQuery( services, wql, query, 0, NULL, &result ) == S_OK)
+    {
+        if (IEnumWbemClassObject_Next( result, 10000, 1, &obj, &got ) == S_OK && got)
+        {
+            if (prop_text( obj, prop, buf, ARRAY_SIZE(buf) )) ret = _wcstoui64( buf, NULL, 10 );
+            IWbemClassObject_Release( obj );
+        }
+        IEnumWbemClassObject_Release( result );
+    }
+    SysFreeString( query );
+    SysFreeString( wql );
+    return ret;
+}
+
+static void test_system_summary(void)
+{
+    static const struct prop compsys[] = {
+        { L"Name", TRUE }, { L"Manufacturer", TRUE }, { L"Model", TRUE }, { L"SystemType", TRUE },
+        { L"TotalPhysicalMemory", TRUE }, { L"NumberOfProcessors", TRUE }, { L"NumberOfLogicalProcessors", TRUE },
+        { L"Domain", FALSE }, { L"UserName", FALSE } };
+    static const struct prop os[] = {
+        { L"Caption", TRUE }, { L"Version", TRUE }, { L"BuildNumber", TRUE }, { L"OSArchitecture", TRUE },
+        { L"Manufacturer", TRUE }, { L"WindowsDirectory", TRUE }, { L"SystemDirectory", TRUE },
+        { L"SystemDrive", TRUE }, { L"Locale", TRUE }, { L"TotalVisibleMemorySize", TRUE },
+        { L"FreePhysicalMemory", TRUE }, { L"TotalVirtualMemorySize", TRUE }, { L"FreeVirtualMemory", TRUE },
+        { L"InstallDate", FALSE }, { L"LastBootUpTime", TRUE } };
+    static const struct prop cpu[] = {
+        { L"Name", TRUE }, { L"Manufacturer", TRUE }, { L"MaxClockSpeed", TRUE }, { L"NumberOfCores", TRUE },
+        { L"NumberOfLogicalProcessors", TRUE }, { L"Architecture", TRUE }, { L"ProcessorId", FALSE } };
+    static const struct prop bios[] = {
+        { L"Manufacturer", TRUE }, { L"SMBIOSBIOSVersion", TRUE }, { L"ReleaseDate", FALSE },
+        { L"Version", TRUE }, { L"SerialNumber", FALSE } };
+    static const struct prop board[] = {
+        { L"Manufacturer", TRUE }, { L"Product", FALSE }, { L"SerialNumber", FALSE }, { L"Version", FALSE } };
+    MEMORYSTATUSEX mem;
+    SYSTEM_INFO si;
+
+    ok( DUMP( L"Win32_ComputerSystem", compsys ) == 1, "one Win32_ComputerSystem\n" );
+    ok( DUMP( L"Win32_OperatingSystem", os ) == 1, "one Win32_OperatingSystem\n" );
+    ok( DUMP( L"Win32_Processor", cpu ) >= 1, "at least one Win32_Processor\n" );
+    ok( DUMP( L"Win32_BIOS", bios ) == 1, "one Win32_BIOS\n" );
+    ok( DUMP( L"Win32_BaseBoard", board ) >= 1, "a Win32_BaseBoard\n" );
+
+    /* the values are the machine's own */
+    mem.dwLength = sizeof(mem);
+    GlobalMemoryStatusEx( &mem );
+    GetSystemInfo( &si );
+    ok( number( L"Win32_ComputerSystem", L"TotalPhysicalMemory" ) == mem.ullTotalPhys, "TotalPhysicalMemory %I64u, expected %I64u\n",
+        number( L"Win32_ComputerSystem", L"TotalPhysicalMemory" ), mem.ullTotalPhys );
+    ok( number( L"Win32_ComputerSystem", L"NumberOfLogicalProcessors" ) == si.dwNumberOfProcessors,
+        "NumberOfLogicalProcessors\n" );
+    ok( number( L"Win32_OperatingSystem", L"TotalVisibleMemorySize" ) == mem.ullTotalPhys / 1024,
+        "TotalVisibleMemorySize %I64u KB\n", number( L"Win32_OperatingSystem", L"TotalVisibleMemorySize" ) );
+    ok( number( L"Win32_Processor", L"MaxClockSpeed" ) > 0, "MaxClockSpeed is 0\n" );
+}
+
+static void test_components(void)
+{
+    static const struct prop video[] = {
+        { L"Name", TRUE }, { L"PNPDeviceID", TRUE }, { L"AdapterRAM", FALSE }, { L"DriverVersion", FALSE },
+        { L"CurrentHorizontalResolution", TRUE }, { L"CurrentVerticalResolution", TRUE },
+        { L"CurrentBitsPerPixel", TRUE }, { L"VideoProcessor", FALSE } };
+    static const struct prop sound[] = {
+        { L"Name", TRUE }, { L"Manufacturer", FALSE }, { L"PNPDeviceID", TRUE }, { L"Status", TRUE } };
+    static const struct prop net[] = {
+        { L"Name", TRUE }, { L"AdapterType", FALSE }, { L"MACAddress", FALSE }, { L"PNPDeviceID", FALSE },
+        { L"Speed", FALSE } };
+    static const struct prop disk[] = {
+        { L"Model", TRUE }, { L"Size", TRUE }, { L"InterfaceType", FALSE }, { L"MediaType", FALSE },
+        { L"Partitions", FALSE }, { L"PNPDeviceID", FALSE }, { L"SerialNumber", FALSE } };
+    static const struct prop logical[] = {
+        { L"DeviceID", TRUE }, { L"FileSystem", FALSE }, { L"Size", FALSE }, { L"FreeSpace", FALSE },
+        { L"VolumeName", FALSE }, { L"DriveType", TRUE } };
+    static const struct prop cdrom[] = {
+        { L"Name", TRUE }, { L"Drive", FALSE }, { L"PNPDeviceID", FALSE }, { L"MediaLoaded", FALSE } };
+    static const struct prop keyboard[] = {
+        { L"Name", TRUE }, { L"Description", TRUE }, { L"Layout", TRUE }, { L"NumberOfFunctionKeys", TRUE },
+        { L"PNPDeviceID", TRUE }, { L"Status", TRUE }, { L"ConfigManagerErrorCode", TRUE } };
+    static const struct prop mouse[] = {
+        { L"Name", TRUE }, { L"HardwareType", TRUE }, { L"DeviceInterface", TRUE }, { L"PointingType", TRUE },
+        { L"NumberOfButtons", TRUE }, { L"Manufacturer", FALSE }, { L"InfFileName", FALSE },
+        { L"InfSection", FALSE }, { L"PNPDeviceID", TRUE }, { L"Status", TRUE } };
+    static const struct prop usb[] = {
+        { L"Name", TRUE }, { L"Manufacturer", FALSE }, { L"PNPDeviceID", TRUE }, { L"ProtocolSupported", TRUE },
+        { L"Status", TRUE } };
+    WCHAR layout[KL_NAMELENGTH];
+
+    ok( DUMP( L"Win32_VideoController", video ) >= 1, "a Win32_VideoController\n" );
+    DUMP( L"Win32_SoundDevice", sound );
+    DUMP( L"Win32_NetworkAdapter", net );
+    ok( DUMP( L"Win32_DiskDrive", disk ) >= 1, "a Win32_DiskDrive\n" );
+    ok( DUMP( L"Win32_LogicalDisk", logical ) >= 1, "a Win32_LogicalDisk\n" );
+    DUMP( L"Win32_CDROMDrive", cdrom );
+    ok( DUMP( L"Win32_Keyboard", keyboard ) >= 1, "a Win32_Keyboard\n" );
+    ok( DUMP( L"Win32_PointingDevice", mouse ) >= 1, "a Win32_PointingDevice\n" );
+    DUMP( L"Win32_USBController", usb );
+
+    ok( number( L"Win32_Keyboard", L"NumberOfFunctionKeys" ) == (ULONGLONG)GetKeyboardType( 2 ), "function keys\n" );
+    if (GetKeyboardLayoutNameW( layout ))
+    {
+        BSTR wql = SysAllocString( L"wql" ), query = SysAllocString( L"SELECT Layout FROM Win32_Keyboard" );
+        IEnumWbemClassObject *result;
+        IWbemClassObject *obj;
+        WCHAR buf[16];
+        DWORD got;
+
+        if (IWbemServices_ExecQuery( services, wql, query, 0, NULL, &result ) == S_OK)
+        {
+            if (IEnumWbemClassObject_Next( result, 10000, 1, &obj, &got ) == S_OK && got)
+            {
+                ok( prop_text( obj, L"Layout", buf, ARRAY_SIZE(buf) ) && !lstrcmpiW( buf, layout ),
+                    "Layout %s, expected %s\n", wine_dbgstr_w(buf), wine_dbgstr_w(layout) );
+                IWbemClassObject_Release( obj );
+            }
+            IEnumWbemClassObject_Release( result );
+        }
+        SysFreeString( query );
+        SysFreeString( wql );
+    }
+}
+
+START_TEST(msinfo)
+{
+    BSTR path = SysAllocString( L"ROOT\\CIMV2" );
+    IWbemLocator *locator;
+    HRESULT hr;
+
+    CoInitialize( NULL );
+    CoInitializeSecurity( NULL, -1, NULL, NULL, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE, NULL,
+                          EOAC_NONE, NULL );
+    hr = CoCreateInstance( &CLSID_WbemLocator, NULL, CLSCTX_INPROC_SERVER, &IID_IWbemLocator, (void **)&locator );
+    if (hr != S_OK)
+    {
+        win_skip( "can't create instance of WbemLocator\n" );
+        return;
+    }
+    hr = IWbemLocator_ConnectServer( locator, path, NULL, NULL, NULL, 0, NULL, NULL, &services );
+    ok( hr == S_OK, "failed to get IWbemServices interface %#lx\n", hr );
+    if (hr == S_OK)
+    {
+        test_system_summary();
+        test_components();
+        IWbemServices_Release( services );
+    }
+    IWbemLocator_Release( locator );
+    SysFreeString( path );
+    CoUninitialize();
+}

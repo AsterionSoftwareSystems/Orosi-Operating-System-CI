@@ -157,6 +157,34 @@ Rows events(const Target& t,const Cancel& stop){
         }
     }return out;
 }
+Text taskTime(const FILETIME& utc){
+    SYSTEMTIME st{};wchar_t text[40]{};
+    if(!FileTimeToSystemTime(&utc,&st))return L"unknown";
+    swprintf_s(text,L"%04u-%02u-%02u %02u:%02u:%02u UTC",st.wYear,st.wMonth,st.wDay,st.wHour,st.wMinute,st.wSecond);return text;
+}
+Text taskResult(DWORD result){
+    wchar_t text[24]{};
+    if(result==0x00041301)return L"running";if(result==0x00041303)return L"has not run";
+    swprintf_s(text,result?L"result 0x%08lX":L"success",result);return text;
+}
+// Last/next run from the task object, then the bounded history the Schedule service keeps for it (local only, newest first).
+void appendTaskHistory(Rows& out,const Text& path,IRegisteredTask* item){
+    struct Entry{ULONGLONG start,end;DWORD result,reserved;};
+    DATE when=0;SYSTEMTIME st{};FILETIME ft{};Text detail;LONG code=0;
+    if(item->get_LastTaskResult(&code)==S_OK&&item->get_LastRunTime(&when)==S_OK&&when>0&&VariantTimeToSystemTime(when,&st))
+        detail=L"Last run "+taskTime((SystemTimeToFileTime(&st,&ft),ft))+L" ("+taskResult(static_cast<DWORD>(code))+L")";
+    else detail=L"Never run";
+    if(out.size()<limit)out.push_back({path,L"Last run",detail});
+    Text key=L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskState"+path;
+    HKEY raw=nullptr;if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,key.c_str(),0,KEY_READ,&raw))return;Owner<HKEY,RegCloseKey> hk(raw);
+    Entry list[16]{};DWORD size=sizeof(list),type=0;
+    if(RegQueryValueExW(raw,L"History",nullptr,&type,reinterpret_cast<BYTE*>(list),&size)||type!=REG_BINARY)return;
+    for(size_t i=size/sizeof(Entry);i-->0&&out.size()<limit;){
+        FILETIME start{DWORD(list[i].start),DWORD(list[i].start>>32)};Text text=L"Started "+taskTime(start);
+        if(list[i].end==~0ULL)text+=L", still running";
+        else text+=L", ended "+taskTime(FILETIME{DWORD(list[i].end),DWORD(list[i].end>>32)})+L", "+taskResult(list[i].result);
+        out.push_back({path,L"Run history",text});}
+}
 Rows tasks(const Target& t,const Cancel& stop){
     ComPtr<ITaskService> svc;checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&svc)),L"Task Scheduler");
     _variant_t empty,server;if(!t.machine.empty())server=t.machine.c_str();
@@ -169,7 +197,8 @@ Rows tasks(const Target& t,const Cancel& stop){
         for(LONG i=1;i<=n&&out.size()<limit;++i){checkpoint(stop);ComPtr<IRegisteredTask> item;checked(list->get_Item(_variant_t(i),&item),L"Read task");
             _bstr_t path;checked(item->get_Path(path.GetAddress()),L"Task path");TASK_STATE state;checked(item->get_State(&state),L"Task state");
             const wchar_t* states[]={L"Unknown",L"Disabled",L"Queued",L"Ready",L"Running"};
-            out.push_back({static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"});}
+            out.push_back({static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"});
+            if(t.machine.empty())appendTaskHistory(out,static_cast<const wchar_t*>(path),item.Get());}
         ComPtr<ITaskFolderCollection> folders;checked(folder->GetFolders(0,&folders),L"Enumerate task folders");checked(folders->get_Count(&n),L"Folder count");
         for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");pending.push_back(child);}
     }return out;

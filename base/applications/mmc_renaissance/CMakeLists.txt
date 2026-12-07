@@ -58,6 +58,7 @@ endfunction()
 add_mmc_renaissance_program(mmc_renaissance win32gui src/main.cpp src/window.cpp resources/console_highest.rc)
 add_mmc_renaissance_program(mmc_renaissance_invoker win32gui src/main.cpp src/window.cpp resources/console.rc)
 add_mmc_renaissance_program(mmc_renaissance_admin win32gui src/main.cpp src/window.cpp resources/console_admin.rc)
+target_compile_definitions(mmc_renaissance_admin PRIVATE OROSI_SYSTEM_CONFIGURATION_ONLY)
 
 # The delivery's regression programs, for the Orosi VM legs.
 add_mmc_renaissance_program(mmc_renaissance_provider_tests win32cui tests/providers.cpp resources/console.rc)

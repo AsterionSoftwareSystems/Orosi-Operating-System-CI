@@ -65,6 +65,13 @@ void bindSheet(HWND h,LPARAM l){SetWindowLongPtrW(h,DWLP_USER,reinterpret_cast<P
 void changed(HWND h){PropSheet_Changed(GetParent(h),h);}
 bool applying(LPARAM l){return reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY;}
 void report(HWND h,const Failure& f){MessageBoxW(h,describe(f).c_str(),L"System Configuration",MB_ICONERROR);}
+// Elevated launches name the System32 file itself: no ShellExecute, so no App Paths or association lookup in HKCU.
+void launchSystemTool(HWND h,const wchar_t* program,const wchar_t* args){
+    wchar_t sys[MAX_PATH]{};UINT n=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>=MAX_PATH){report(h,Failure{L"System directory",ERROR_PATH_NOT_FOUND,false});return;}
+    Text path=Text(sys)+L"\\"+program,command=L"\""+path+L"\""+(*args?Text(L" ")+args:Text{});STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
+    if(!CreateProcessW(path.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,sys,&si,&pi)){report(h,Failure{L"Start "+Text(program),GetLastError(),false});return;}
+    CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+}
 
 INT_PTR CALLBACK generalPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_INITDIALOG){bindSheet(h,l);DWORD mode=stateValue(L"StartupMode",0);
@@ -219,7 +226,7 @@ INT_PTR CALLBACK servicesPage(HWND h,UINT m,WPARAM w,LPARAM l){
 }
 INT_PTR CALLBACK startupPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_INITDIALOG){bindSheet(h,l);return TRUE;}
-    if(m==WM_COMMAND&&LOWORD(w)==2301){ShellExecuteW(h,L"open",L"taskmgr.exe",L"/0 /startup",nullptr,SW_SHOWNORMAL);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==2301){launchSystemTool(h,L"taskmgr.exe",L"/0 /startup");return TRUE;}
     return FALSE;
 }
 struct Tool{const wchar_t* name;const wchar_t* description;const wchar_t* program;const wchar_t* args;};
@@ -252,7 +259,7 @@ INT_PTR CALLBACK toolsPage(HWND h,UINT m,WPARAM w,LPARAM l){
         if(n->idFrom==2401&&n->code==LVN_ITEMCHANGED){if(auto t=chosen()){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
                 SetDlgItemTextW(h,2402,(Text(sys)+L"\\"+t->program+(*t->args?Text(L" ")+t->args:Text{})).c_str());}return TRUE;}
         if(n->idFrom==2401&&n->code==NM_DBLCLK){SendMessageW(h,WM_COMMAND,2403,0);return TRUE;}}
-    if(m==WM_COMMAND&&LOWORD(w)==2403){if(auto t=chosen())ShellExecuteW(h,L"open",t->program,*t->args?t->args:nullptr,nullptr,SW_SHOWNORMAL);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==2403){if(auto t=chosen())launchSystemTool(h,t->program,t->args);return TRUE;}
     return FALSE;
 }
 void offerRestart(){

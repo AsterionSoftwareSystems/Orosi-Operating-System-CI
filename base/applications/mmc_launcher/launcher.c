@@ -1,0 +1,85 @@
+/*
+ * PROJECT:     Orosi Management Console launchers
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     eventvwr/perfmon/msinfo32/msconfig entry points that start mmc.exe on their module
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winbase.h>
+#include <strsafe.h>
+
+#ifndef LAUNCHER_MODULE
+#error LAUNCHER_MODULE must name the mmc.exe module
+#endif
+
+/* Skips argv[0] as CommandLineToArgvW does: a quoted run, or up to the first blank. */
+static LPCWSTR
+SkipProgramName(LPCWSTR p)
+{
+    if (*p == L'"')
+    {
+        for (++p; *p && *p != L'"'; ++p);
+        if (*p)
+            ++p;
+    }
+    else
+    {
+        while (*p && *p != L' ' && *p != L'\t')
+            ++p;
+    }
+    while (*p == L' ' || *p == L'\t')
+        ++p;
+    return p;
+}
+
+int WINAPI
+wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nShowCmd)
+{
+    WCHAR Console[MAX_PATH];
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi;
+    LPCWSTR Arguments = SkipProgramName(GetCommandLineW());
+    LPWSTR CommandLine;
+    size_t Length;
+    DWORD ExitCode = ERROR_SUCCESS;
+    UINT n;
+
+    UNREFERENCED_PARAMETER(hInstance);
+    UNREFERENCED_PARAMETER(hPrevInstance);
+    UNREFERENCED_PARAMETER(lpCmdLine);
+
+    n = GetSystemDirectoryW(Console, ARRAYSIZE(Console));
+    if (!n || n >= ARRAYSIZE(Console) || FAILED(StringCchCatW(Console, ARRAYSIZE(Console), L"\\mmc.exe")))
+        return ERROR_PATH_NOT_FOUND;
+
+    /* "<console>" /module <name> <original arguments> */
+    Length = wcslen(Console) + wcslen(LAUNCHER_MODULE) + wcslen(Arguments) + 16;
+    CommandLine = HeapAlloc(GetProcessHeap(), 0, Length * sizeof(WCHAR));
+    if (!CommandLine)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    if (FAILED(StringCchPrintfW(CommandLine, Length, L"\"%s\" /module %s%s%s",
+                                Console, LAUNCHER_MODULE, *Arguments ? L" " : L"", Arguments)))
+    {
+        HeapFree(GetProcessHeap(), 0, CommandLine);
+        return ERROR_INSUFFICIENT_BUFFER;
+    }
+
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = (WORD)nShowCmd;
+    if (!CreateProcessW(Console, CommandLine, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+    {
+        ExitCode = GetLastError();
+        HeapFree(GetProcessHeap(), 0, CommandLine);
+        return (int)ExitCode;
+    }
+    HeapFree(GetProcessHeap(), 0, CommandLine);
+
+    /* Waiting keeps the exit code for scripts (msinfo32 /report <file>). */
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    if (!GetExitCodeProcess(pi.hProcess, &ExitCode))
+        ExitCode = GetLastError();
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)ExitCode;
+}

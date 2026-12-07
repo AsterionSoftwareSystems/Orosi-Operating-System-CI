@@ -44,7 +44,7 @@ HKCU,"Control Panel\Accessibility",,0x00000012
 HKCU,"Control Panel\Accessibility\Keyboard Preference",,0x00000012
 HKCU,"Control Panel\Accessibility\Keyboard Preference","On",2,"0"
 HKCU,"Control Panel\Accessibility\HighContrast","Flags",2,"126"
-HKCU,"Control Panel\Accessibility\HighContrast","High Contrast Scheme",2,"High Contrast Black (large)"
+HKCU,"Control Panel\Accessibility\HighContrast","High Contrast Scheme",2,"Aquatic"
 HKCU,"Control Panel\Accessibility\Keyboard Response","AutoRepeatDelay",2,"1000"
 HKCU,"Control Panel\Accessibility\Keyboard Response","AutoRepeatRate",2,"500"
 HKCU,"Control Panel\Accessibility\Keyboard Response","BounceTime",2,"0"
@@ -1894,6 +1894,290 @@ HKCU,"Control Panel\Appearance\New Schemes\22\Sizes\0","Size #5",0x000b0001,0c,0
 HKCU,"Control Panel\Appearance\New Schemes\22\Sizes\0","Size #6",0x000b0001,0c,00,00,00,00,00,00,00
 HKCU,"Control Panel\Appearance\New Schemes\22\Sizes\0","Size #7",0x000b0001,12,00,00,00,00,00,00,00
 HKCU,"Control Panel\Appearance\New Schemes\22\Sizes\0","Size #8",0x000b0001,12,00,00,00,00,00,00,00
+; Aquatic (Windows 11 contrast theme)
+HKCU,"Control Panel\Appearance\New Schemes\23","DisplayName",0x00020000,"Aquatic"
+HKCU,"Control Panel\Appearance\New Schemes\23\","LegacyName",0x00020000,"Aquatic"
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","DisplayName",0x00020000,"Aquatic"
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","LegacyName",0x00020000,"Aquatic"
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Flat Menus",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Font #0",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,bc,02,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Font #1",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,bc,02,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Font #2",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Font #3",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Font #4",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Font #5",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #0",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #1",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #2",0x00010001,0x002ac5f5
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #3",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #4",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #5",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #6",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #7",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #8",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #9",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #10",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #11",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #12",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #13",0x00010001,0x00f0e38e
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #14",0x00010001,0x00503b26
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #15",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #16",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #17",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #18",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #19",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #20",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #21",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #22",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #23",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #24",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #25",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #26",0x00010001,0x00fce975
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #27",0x00010001,0x002ac5f5
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #28",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #29",0x00010001,0x00f0e38e
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Color #30",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Contrast",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #0",0x000b0001,01,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #1",0x000b0001,10,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #2",0x000b0001,10,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #3",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #4",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #5",0x000b0001,0c,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #6",0x000b0001,0c,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #7",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\23\Sizes\0","Size #8",0x000b0001,12,00,00,00,00,00,00,00
+; Desert (Windows 11 contrast theme)
+HKCU,"Control Panel\Appearance\New Schemes\24","DisplayName",0x00020000,"Desert"
+HKCU,"Control Panel\Appearance\New Schemes\24\","LegacyName",0x00020000,"Desert"
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","DisplayName",0x00020000,"Desert"
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","LegacyName",0x00020000,"Desert"
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Flat Menus",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Font #0",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,bc,02,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Font #1",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,bc,02,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Font #2",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Font #3",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Font #4",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Font #5",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #0",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #1",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #2",0x00010001,0x00795836
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #3",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #4",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #5",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #6",0x00010001,0x003d3d3d
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #7",0x00010001,0x003d3d3d
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #8",0x00010001,0x003d3d3d
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #9",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #10",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #11",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #12",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #13",0x00010001,0x00093990
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #14",0x00010001,0x00e3f5ff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #15",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #16",0x00010001,0x00676767
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #17",0x00010001,0x00676767
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #18",0x00010001,0x00202020
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #19",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #20",0x00010001,0x003d3d3d
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #21",0x00010001,0x003d3d3d
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #22",0x00010001,0x003d3d3d
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #23",0x00010001,0x003d3d3d
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #24",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #25",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #26",0x00010001,0x00755e1c
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #27",0x00010001,0x00795836
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #28",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #29",0x00010001,0x00093990
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Color #30",0x00010001,0x00effaff
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Contrast",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #0",0x000b0001,01,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #1",0x000b0001,10,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #2",0x000b0001,10,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #3",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #4",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #5",0x000b0001,0c,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #6",0x000b0001,0c,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #7",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\24\Sizes\0","Size #8",0x000b0001,12,00,00,00,00,00,00,00
+; Dusk (Windows 11 contrast theme)
+HKCU,"Control Panel\Appearance\New Schemes\25","DisplayName",0x00020000,"Dusk"
+HKCU,"Control Panel\Appearance\New Schemes\25\","LegacyName",0x00020000,"Dusk"
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","DisplayName",0x00020000,"Dusk"
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","LegacyName",0x00020000,"Dusk"
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Flat Menus",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Font #0",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,bc,02,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Font #1",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,bc,02,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Font #2",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Font #3",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Font #4",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Font #5",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #0",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #1",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #2",0x00010001,0x00fffdda
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #3",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #4",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #5",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #6",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #7",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #8",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #9",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #10",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #11",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #12",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #13",0x00010001,0x00debfa1
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #14",0x00010001,0x003b2d21
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #15",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #16",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #17",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #18",0x00010001,0x00f0f6b6
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #19",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #20",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #21",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #22",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #23",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #24",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #25",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #26",0x00010001,0x00deeb70
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #27",0x00010001,0x00fffdda
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #28",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #29",0x00010001,0x00debfa1
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Color #30",0x00010001,0x0036322d
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Contrast",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #0",0x000b0001,01,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #1",0x000b0001,10,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #2",0x000b0001,10,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #3",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #4",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #5",0x000b0001,0c,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #6",0x000b0001,0c,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #7",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\25\Sizes\0","Size #8",0x000b0001,12,00,00,00,00,00,00,00
+; Night sky (Windows 11 contrast theme)
+HKCU,"Control Panel\Appearance\New Schemes\26","DisplayName",0x00020000,"Night sky"
+HKCU,"Control Panel\Appearance\New Schemes\26\","LegacyName",0x00020000,"Night sky"
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","DisplayName",0x00020000,"Night sky"
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","LegacyName",0x00020000,"Night sky"
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Flat Menus",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Font #0",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,bc,02,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Font #1",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,bc,02,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Font #2",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Font #3",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Font #4",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Font #5",0x00000001,f5,ff,ff,ff,00,00,00,\
+00,00,00,00,00,00,00,00,00,90,01,00,00,00,00,00,00,00,00,00,00,54,00,61,00,68,00,6f,00,6d,00,61,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,\
+00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #0",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #1",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #2",0x00010001,0x00ff8c86
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #3",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #4",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #5",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #6",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #7",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #8",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #9",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #10",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #11",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #12",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #13",0x00010001,0x00fdb4d6
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #14",0x00010001,0x002b2b2b
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #15",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #16",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #17",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #18",0x00010001,0x0032eeff
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #19",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #20",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #21",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #22",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #23",0x00010001,0x00ffffff
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #24",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #25",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #26",0x00010001,0x00ff8080
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #27",0x00010001,0x00ff8c86
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #28",0x00010001,0x00a6a6a6
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #29",0x00010001,0x00fdb4d6
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Color #30",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Contrast",0x00010001,0x00000000
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #0",0x000b0001,01,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #1",0x000b0001,10,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #2",0x000b0001,10,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #3",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #4",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #5",0x000b0001,0c,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #6",0x000b0001,0c,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #7",0x000b0001,12,00,00,00,00,00,00,00
+HKCU,"Control Panel\Appearance\New Schemes\26\Sizes\0","Size #8",0x000b0001,12,00,00,00,00,00,00,00
 HKCU,"Control Panel\Sound","Beep",2,"yes"
 HKCU,"Control Panel\Sound","ExtendedSounds",2,"yes"
 

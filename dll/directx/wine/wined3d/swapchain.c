@@ -2109,7 +2109,7 @@ static HRESULT swapchain_create_texture(struct wined3d_swapchain *swapchain,
             texture_flags, NULL, NULL, &wined3d_null_parent_ops, texture)))
     {
         WARN("Failed to create texture, hr %#lx.\n", hr);
-        return (hr == WINED3DERR_INVALIDCALL) ? (front ? 0x8a000001 : depth ? 0x8a000003 : 0x8a000002) : hr; /* DIAG-ONLY */
+        return hr;
     }
 
     if (!depth)
@@ -2151,7 +2151,7 @@ static HRESULT wined3d_swapchain_init(struct wined3d_swapchain *swapchain, struc
         FIXME("Unimplemented swap effect %#x.\n", desc->swap_effect);
 
     if (FAILED(hr = wined3d_swapchain_desc_validate_flags(desc)))
-        return 0x8a000010; /* DIAG-ONLY */
+        return hr;
 
     window = desc->device_window ? desc->device_window : device->create_parms.focus_window;
     TRACE("Using target window %p.\n", window);

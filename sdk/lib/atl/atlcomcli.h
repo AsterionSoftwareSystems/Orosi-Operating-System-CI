@@ -535,6 +535,44 @@ public:
         Copy(&other);
     }
 
+    CComVariant(const VARIANT& other)
+    {
+        V_VT(this) = VT_EMPTY;
+        Copy(&other);
+    }
+
+    // The implicit assignment would copy the VARIANT bits and free them twice.
+    CComVariant& operator=(const CComVariant& other)
+    {
+        if (this != &other)
+        {
+            Clear();
+            Copy(&other);
+        }
+        return *this;
+    }
+
+    CComVariant& operator=(const VARIANT& other)
+    {
+        if (static_cast<const VARIANT*>(this) != &other)
+        {
+            Clear();
+            Copy(&other);
+        }
+        return *this;
+    }
+
+    // Any value a constructor takes: build it, then take its contents.
+    template <typename T>
+    CComVariant& operator=(const T& value)
+    {
+        CComVariant Temp(value);
+        VARIANT Old = *this;
+        *static_cast<VARIANT*>(this) = Temp;
+        *static_cast<VARIANT*>(&Temp) = Old;
+        return *this;
+    }
+
     ~CComVariant()
     {
         Clear();
@@ -667,6 +705,23 @@ public:
     {
         V_VT(this) = VT_CY;
         V_I8(this) = value.int64;
+    }
+
+    // Without these, an interface pointer converts to bool and becomes VT_BOOL.
+    CComVariant(IDispatch* value)
+    {
+        V_VT(this) = VT_DISPATCH;
+        V_DISPATCH(this) = value;
+        if (value)
+            value->AddRef();
+    }
+
+    CComVariant(IUnknown* value)
+    {
+        V_VT(this) = VT_UNKNOWN;
+        V_UNKNOWN(this) = value;
+        if (value)
+            value->AddRef();
     }
 
 

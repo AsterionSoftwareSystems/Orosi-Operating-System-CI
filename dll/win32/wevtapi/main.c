@@ -573,11 +573,10 @@ static BOOL collect_records(struct evt_result_set *set, struct export_list *list
 {
     ULONGLONG now = evt_now_filetime();
     const EVENTLOGRECORD *r;
+    const WCHAR *channel;
 
-    while ((r = evt_reader_next(set, now)))
+    while ((r = evt_set_next(set, now, &channel)))
     {
-        const WCHAR *channel = set->evtx ? set->record_channel : set->channel;
-
         if (list->count == list->capacity)
         {
             DWORD cap = list->capacity ? list->capacity * 2 : 256;

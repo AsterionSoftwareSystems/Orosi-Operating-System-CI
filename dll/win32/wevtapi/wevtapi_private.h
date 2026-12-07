@@ -81,7 +81,24 @@ struct evt_channel_config
 /* query.c: parsed structured query (XPath subset) */
 struct evt_filter;
 
-BOOL evt_parse_query(const WCHAR *query, struct evt_filter **filter, WCHAR **channel);
+/* A query resolved per channel: a plain XPath gives one part (channel = the path
+ * argument, possibly NULL); a QueryList gives one part per distinct channel, with
+ * every Query's Select and Suppress for that channel folded into one filter. */
+struct evt_query_part
+{
+    WCHAR *channel;
+    struct evt_filter *filter;
+};
+
+struct evt_query_plan
+{
+    BOOL query_list;
+    DWORD count;
+    struct evt_query_part *parts;
+};
+
+BOOL evt_parse_query(const WCHAR *query, const WCHAR *path, BOOL tolerate, struct evt_query_plan *plan);
+void evt_free_query_plan(struct evt_query_plan *plan);
 BOOL evt_filter_match(const struct evt_filter *filter, const EVENTLOGRECORD *record, ULONGLONG now);
 void evt_free_filter(struct evt_filter *filter);
 
@@ -119,6 +136,13 @@ struct evt_result_set
     DWORD buffer_pos;
     struct evtx_log *evtx;       /* a .evtx file query: next/started index records[] */
     const WCHAR *record_channel; /* channel of the record evt_reader_next returned (evtx) */
+    /* A QueryList over several channels: one reader per channel, merged by time */
+    BOOL merged;
+    DWORD part_count;
+    struct evt_result_set **parts;
+    const EVENTLOGRECORD **pending;  /* each part's next matching record, not yet returned */
+    BOOL *drained;                   /* the part had nothing more when last read */
+    DWORD last_part;                 /* the part of the record returned last */
 };
 
 struct evt_render_context
@@ -155,7 +179,8 @@ struct evt_subscription
     HANDLE thread;
     DWORD thread_id;
     HANDLE stop;
-    HANDLE change;                     /* NotifyChangeEventLog event, or NULL when polling */
+    HANDLE changes[MAXIMUM_WAIT_OBJECTS - 1];  /* NotifyChangeEventLog event per channel */
+    DWORD change_count;                /* 0: polling */
     volatile LONG closing;
 };
 
@@ -171,6 +196,12 @@ void evt_free_event(struct evt_event *event);
 void evt_free_result_set(struct evt_result_set *set);
 BOOL evt_log_range(HANDLE log, DWORD *oldest, DWORD *count);
 const EVENTLOGRECORD *evt_reader_next(struct evt_result_set *set, ULONGLONG now);
+const EVENTLOGRECORD *evt_set_next(struct evt_result_set *set, ULONGLONG now, const WCHAR **channel);
+void evt_set_unread(struct evt_result_set *set, const EVENTLOGRECORD *record);
+void evt_set_refresh(struct evt_result_set *set);
+DWORD evt_open_reader(struct evt_result_set *set, struct evt_query_part *part, const WCHAR *server, BOOL is_file);
+DWORD evt_open_merged(struct evt_result_set *set, struct evt_query_plan *plan, const WCHAR *server, BOOL is_file,
+                      BOOL tolerate);
 ULONGLONG evt_now_filetime(void);
 
 WCHAR *evt_xml_attr(const WCHAR *tag_start, const WCHAR *tag_end, const WCHAR *name);

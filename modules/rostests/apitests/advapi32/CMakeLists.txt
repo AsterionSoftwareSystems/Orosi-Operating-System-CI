@@ -6,6 +6,7 @@ list(APPEND SOURCE
     BcdStoreAccess.c
     AddMandatoryAce.c
     ControlServiceEx.c
+    ServiceSidInfo.c
     NotifyServiceManager.c
     CopySid.c
     RedistributableFileOwner.c
@@ -77,6 +78,7 @@ list(APPEND SOURCE
     TokenBnoIsolation.c
     TokenLinkedToken.c
     TokenLua.c
+    TraceControlCodes.c
     TraceEvents.c
     TokenDefaultPrivileges.c
     TokenIntegrity.c

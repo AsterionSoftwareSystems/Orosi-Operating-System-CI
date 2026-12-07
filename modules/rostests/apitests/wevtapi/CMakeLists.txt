@@ -5,6 +5,7 @@ list(APPEND SOURCE
     EvtQuery.c
     Export.c
     Storage.c
+    QueryList.c
     testlist.c)
 
 add_executable(wevtapi_apitest ${SOURCE})

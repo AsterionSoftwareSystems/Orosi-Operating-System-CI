@@ -5,6 +5,7 @@
 extern void func_BcdStoreAccess(void);
 extern void func_AddMandatoryAce(void);
 extern void func_ControlServiceEx(void);
+extern void func_ServiceSidInfo(void);
 extern void func_NotifyServiceManager(void);
 extern void func_CopySid(void);
 extern void func_RedistributableFileOwner(void);
@@ -78,6 +79,7 @@ extern void func_TokenBnoIsolation(void);
 extern void func_TokenLinkedToken(void);
 extern void func_TokenLua(void);
 extern void func_RegVirtualization(void);
+extern void func_TraceControlCodes(void);
 extern void func_TraceEvents(void);
 extern void func_TokenDefaultPrivileges(void);
 extern void func_TokenIntegrity(void);
@@ -92,6 +94,7 @@ const struct test winetest_testlist[] =
     { "BcdStoreAccess", func_BcdStoreAccess },
     { "AddMandatoryAce", func_AddMandatoryAce },
     { "ControlServiceEx", func_ControlServiceEx },
+    { "ServiceSidInfo", func_ServiceSidInfo },
     { "NotifyServiceManager", func_NotifyServiceManager },
     { "CopySid", func_CopySid },
     { "RedistributableFileOwner", func_RedistributableFileOwner },
@@ -165,6 +168,7 @@ const struct test winetest_testlist[] =
     { "TokenLinkedToken", func_TokenLinkedToken },
     { "TokenLua", func_TokenLua },
     { "RegVirtualization", func_RegVirtualization },
+    { "TraceControlCodes", func_TraceControlCodes },
     { "TraceEvents", func_TraceEvents },
     { "TokenDefaultPrivileges", func_TokenDefaultPrivileges },
     { "TokenIntegrity", func_TokenIntegrity },

@@ -751,10 +751,10 @@ static void parse_element_start(struct task_def *def, const WCHAR *rel, BOOL *in
             for (i = 0; i < 7; i++)
                 if (!wcscmp(name + 26, day_names[i])) t->days_of_week |= 1 << i;
         }
-        else if (!wcsncmp(name, L"ScheduleByMonthDayOfWeek/DaysOfWeek/", 37))
+        else if (!wcsncmp(name, L"ScheduleByMonthDayOfWeek/DaysOfWeek/", 36))
         {
             for (i = 0; i < 7; i++)
-                if (!wcscmp(name + 37, day_names[i])) t->days_of_week |= 1 << i;
+                if (!wcscmp(name + 36, day_names[i])) t->days_of_week |= 1 << i;
         }
         else if (!wcsncmp(name, L"ScheduleByMonthDayOfWeek/Months/", 32))
         {

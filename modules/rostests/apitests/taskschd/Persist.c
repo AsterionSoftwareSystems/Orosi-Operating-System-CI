@@ -14,6 +14,8 @@
 #include <initguid.h>
 #include <taskschd.h>
 #include <strsafe.h>
+#include <aclapi.h>
+#include <sddl.h>
 
 #ifndef SCHED_S_TASK_HAS_NOT_RUN
 #define SCHED_S_TASK_HAS_NOT_RUN    ((HRESULT)0x00041303)
@@ -273,4 +275,53 @@ START_TEST(PersistVerify)
     }
     if (service) ITaskService_Release(service);
     CoUninitialize();
+}
+
+/* Security descriptor round trip on a plain file: isolates what GetSecurity/SetSecurity rely on. */
+START_TEST(SdFile)
+{
+    static WCHAR path[] = L"C:\\sdfile.tmp";
+    PSECURITY_DESCRIPTOR sd = NULL, newsd = NULL;
+    PACL dacl = NULL;
+    BOOL present, defaulted;
+    WCHAR *text = NULL;
+    HANDLE file;
+    DWORD err;
+
+    file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "create: %lu\n", GetLastError());
+    if (file == INVALID_HANDLE_VALUE) return;
+    CloseHandle(file);
+
+    err = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sd);
+    ok(!err, "baseline GetNamedSecurityInfo DACL: %lu\n", err);
+    ok(ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &text, NULL),
+       "baseline to string: %lu\n", GetLastError());
+    LocalFree(text);
+    LocalFree(sd);
+
+    ok(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)", SDDL_REVISION_1, &newsd, NULL),
+       "parse sddl: %lu\n", GetLastError());
+    GetSecurityDescriptorDacl(newsd, &present, &dacl, &defaulted);
+    err = SetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, dacl, NULL);
+    ok(!err, "SetNamedSecurityInfo DACL: %lu\n", err);
+
+    sd = NULL;
+    err = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, NULL, NULL, &sd);
+    ok(!err, "GetNamedSecurityInfo after set (DACL): %lu\n", err);
+    LocalFree(sd);
+    sd = NULL;
+    err = GetNamedSecurityInfoW(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                                NULL, NULL, NULL, NULL, &sd);
+    ok(!err, "GetNamedSecurityInfo after set (OWNER|GROUP|DACL): %lu\n", err);
+    if (sd)
+    {
+        text = NULL;
+        ok(ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &text, NULL),
+           "string after set: %lu\n", GetLastError());
+        LocalFree(text);
+        LocalFree(sd);
+    }
+    LocalFree(newsd);
+    DeleteFileW(path);
 }

@@ -499,6 +499,39 @@ static void test_security_descriptor(ITaskFolder *root)
     delete_task(root, name);
 }
 
+/* First and last Mondays of January and February 2030 (2030-01-01 is a Tuesday). */
+static void test_monthly_dow(ITaskFolder *root)
+{
+    static const WCHAR name[] = L"LiberNT TaskEngine MonthDayOfWeek";
+    static const WORD months[] = {1, 1, 2, 2}, days[] = {7, 28, 4, 25};
+    WCHAR xml[4096];
+    IRegisteredTask *task = NULL;
+    SYSTEMTIME from = {2030, 1, 2, 1, 0, 0, 0, 0}, to = {2030, 3, 5, 1, 0, 0, 0, 0}, *times = NULL;
+    DWORD count = 0, i;
+    HRESULT hr;
+
+    make_task_xml(xml, ARRAYSIZE(xml),
+                  L"<CalendarTrigger><StartBoundary>2030-01-01T09:00:00</StartBoundary><Enabled>true</Enabled>"
+                  L"<ScheduleByMonthDayOfWeek><Weeks><Week>1</Week><Week>Last</Week></Weeks>"
+                  L"<DaysOfWeek><Monday /></DaysOfWeek>"
+                  L"<Months><January /><February /></Months></ScheduleByMonthDayOfWeek></CalendarTrigger>",
+                  L"/c exit 0");
+    hr = register_system_task(root, name, xml, &task);
+    ok(hr == S_OK, "RegisterTask failed: 0x%08lx\n", hr);
+    if (hr != S_OK) return;
+
+    hr = IRegisteredTask_GetRunTimes(task, &from, &to, &count, &times);
+    ok(hr == S_OK, "GetRunTimes: 0x%08lx\n", hr);
+    ok(count == 4, "month/day-of-week trigger: %lu run times, expected 4\n", count);
+    for (i = 0; times && i < count && i < 4; i++)
+        ok(times[i].wYear == 2030 && times[i].wMonth == months[i] && times[i].wDay == days[i] && times[i].wHour == 9,
+           "run time %lu: %04u-%02u-%02u %02u:00\n", i, times[i].wYear, times[i].wMonth, times[i].wDay, times[i].wHour);
+    CoTaskMemFree(times);
+
+    IRegisteredTask_Release(task);
+    delete_task(root, name);
+}
+
 START_TEST(TaskEngine)
 {
     ITaskService *service = NULL;
@@ -539,6 +572,7 @@ START_TEST(TaskEngine)
     {
         test_path_escape(root);
         test_security_descriptor(root);
+        test_monthly_dow(root);
         if (test_time_trigger(root))
             test_run_stop(root);
         ITaskFolder_Release(root);

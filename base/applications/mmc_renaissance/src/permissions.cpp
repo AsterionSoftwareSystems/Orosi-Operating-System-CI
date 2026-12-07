@@ -49,7 +49,12 @@ Text parentOf(const Text& path,Text& leaf){
 }
 void registerTask(const Target& target,const Text& path,const Text& xml,bool replace){
     Text leaf;auto folder=taskFolder(target,parentOf(path,leaf));_variant_t none;
-    auto logon=xml.find(L"ServiceAccount")!=Text::npos?TASK_LOGON_SERVICE_ACCOUNT:TASK_LOGON_NONE;
+    TASK_LOGON_TYPE logon=TASK_LOGON_NONE;
+    {Microsoft::WRL::ComPtr<ITaskService> scheduler;Microsoft::WRL::ComPtr<ITaskDefinition> def;Microsoft::WRL::ComPtr<IPrincipal> principal;
+     checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&scheduler)),L"Task Scheduler");
+     _variant_t server,empty;if(!target.machine.empty())server=target.machine.c_str();checked(scheduler->Connect(server,empty,empty,empty),L"Connect to scheduler");
+     checked(scheduler->NewTask(0,&def),L"New task definition");checked(def->put_XmlText(_bstr_t(xml.c_str())),L"Parse task definition");
+     checked(def->get_Principal(&principal),L"Read task principal");checked(principal->get_LogonType(&logon),L"Read task logon type");}
     Microsoft::WRL::ComPtr<IRegisteredTask> task;
     checked(folder->RegisterTask(_bstr_t(leaf.c_str()),_bstr_t(xml.c_str()),replace?TASK_CREATE_OR_UPDATE:TASK_CREATE,none,none,logon,none,&task),replace?L"Save scheduled task":L"Create scheduled task");
 }

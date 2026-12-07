@@ -2,6 +2,9 @@
 #include <iostream>
 #include <algorithm>
 #include <set>
+#include <taskschd.h>
+#include <comdef.h>
+#include <wrl/client.h>
 using namespace orosi;
 int wmain(int argc,wchar_t** argv){
     HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -27,10 +30,16 @@ int wmain(int argc,wchar_t** argv){
                 L"<Settings><Enabled>true</Enabled></Settings><Actions Context=\"Author\"><Exec><Command>%SystemRoot%\\System32\\cmd.exe</Command><Arguments>")+args+
                 L"</Arguments></Exec></Actions></Task>";};
             auto listed=[&](const wchar_t* type,const Text& name){for(auto& r:inspect(Module::Tasks,{},[]{return false;}))if(r.type==type&&_wcsicmp(r.name.c_str(),name.c_str())==0)return true;return false;};
+            auto raw=[&](const Text& taskPath){using Microsoft::WRL::ComPtr;ComPtr<ITaskService> s;ComPtr<ITaskFolder> f;ComPtr<IRegisteredTask> t;_variant_t none;
+                if(FAILED(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&s)))||FAILED(s->Connect(none,none,none,none)))return false;
+                auto slash=taskPath.rfind(L'\\');if(FAILED(s->GetFolder(_bstr_t(taskPath.substr(0,slash).c_str()),&f)))return false;return SUCCEEDED(f->GetTask(_bstr_t(taskPath.substr(slash+1).c_str()),&t));};
+            auto rawFolder=[&](const Text& folderPath){using Microsoft::WRL::ComPtr;ComPtr<ITaskService> s;ComPtr<ITaskFolder> f;_variant_t none;
+                return SUCCEEDED(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&s)))&&SUCCEEDED(s->Connect(none,none,none,none))&&SUCCEEDED(s->GetFolder(_bstr_t(folderPath.c_str()),&f));};
+            if(rawFolder(folder))return 39;
             createTaskFolder({},folder);
-            if(!listed(L"Task folder",folder))return 31;
+            if(!listed(L"Task folder",folder)||!rawFolder(folder))return 31;
             registerTask({},path,xml(L"/c exit 1"),false);
-            if(!listed(L"Scheduled task",path)||taskDefinition({},path).find(L"exit 1")==Text::npos)return 32;
+            if(!listed(L"Scheduled task",path)||taskDefinition({},path).find(L"exit 1")==Text::npos||!raw(path))return 32;
             try{registerTask({},path,xml(L"/c exit 2"),false);return 33;}catch(const Failure&){}
             registerTask({},path,xml(L"/c exit 2"),true);
             if(taskDefinition({},path).find(L"exit 2")==Text::npos)return 34;
@@ -38,9 +47,9 @@ int wmain(int argc,wchar_t** argv){
             for(auto& r:inspect(Module::Tasks,{},[]{return false;}))if(r.type==L"Scheduled task"&&_wcsicmp(r.name.c_str(),path.c_str())==0&&r.value!=L"Disabled")return 35;
             try{deleteTaskFolder({},folder);return 36;}catch(const Failure&){}
             deleteTask({},path);
-            if(listed(L"Scheduled task",path))return 37;
+            if(listed(L"Scheduled task",path)||raw(path))return 37;
             deleteTaskFolder({},folder);
-            if(listed(L"Task folder",folder))return 38;
+            if(listed(L"Task folder",folder)||rawFolder(folder))return 38;
             std::wcout<<L"Task create/update/disable/delete and folder create/delete read back.\n";
             CoUninitialize();return 0;
         }

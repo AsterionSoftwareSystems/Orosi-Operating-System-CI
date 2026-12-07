@@ -787,6 +787,23 @@ User32SetColors(const COLORREF *Colors, UINT fWinIni)
     RegCloseKey(Key);
 }
 
+static BOOL CALLBACK
+User32NotifyThemeChild(HWND hwnd, LPARAM lParam)
+{
+    SendNotifyMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+    return TRUE;
+}
+
+/* Every window, children included: each control drops its theme handle and reopens it (uxtheme reports no
+ * style under high contrast). The top-level window comes first, so its process reloads the theme state. */
+static BOOL CALLBACK
+User32NotifyThemeTopLevel(HWND hwnd, LPARAM lParam)
+{
+    SendNotifyMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+    EnumChildWindows(hwnd, User32NotifyThemeChild, 0);
+    return TRUE;
+}
+
 static VOID
 User32ApplyHighContrast(BOOL WasOn, LPCWSTR Scheme, UINT fWinIni)
 {
@@ -840,7 +857,7 @@ User32ApplyHighContrast(BOOL WasOn, LPCWSTR Scheme, UINT fWinIni)
         RegDeleteValueW(Key, L"Previous Colors");
     }
     RegCloseKey(Key);
-    PostMessageW(HWND_BROADCAST, WM_THEMECHANGED, 0, 0);
+    EnumWindows(User32NotifyThemeTopLevel, 0);
 }
 
 BOOL WINAPI

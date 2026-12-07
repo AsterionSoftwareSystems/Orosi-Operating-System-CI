@@ -62,7 +62,7 @@ public:
     void shortcut(int id){command(id);}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
-    HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;size_t columns=0;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
+    HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
     Rows rows;std::vector<size_t> shown;Text failure;bool loading=false,live=false;
     Microsoft::WRL::ComPtr<IAccPropServices> acc;
     HWND child(int id,const wchar_t* cls,const wchar_t* title,DWORD style){
@@ -157,7 +157,7 @@ private:
     void filter(){
         Text q=caption(search);shown.clear();
         auto match=[&](const Text& s){return q.empty()||(!s.empty()&&FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,s.c_str(),int(s.size()),q.c_str(),int(q.size()),nullptr,nullptr,nullptr,0)>=0);};
-        for(size_t i=0;i<rows.size();++i){auto& v=rows[i];bool hit=match(v.name)||match(v.type)||match(v.value);for(auto& c:v.cells)hit=hit||match(c);if(hit)shown.push_back(i);}
+        for(size_t i=0;i<rows.size();++i){auto& v=rows[i];if(!category.empty()&&_wcsicmp(v.type.c_str(),category.c_str()))continue;bool hit=match(v.name)||match(v.type)||match(v.value);for(auto& c:v.cells)hit=hit||match(c);if(hit)shown.push_back(i);}
         ListView_SetItemState(list,-1,0,LVIS_SELECTED|LVIS_FOCUSED);ListView_SetItemCountEx(list,int(shown.size()),0);InvalidateRect(list,nullptr,FALSE);
         Text msg=loading?L"Reading system data…":!failure.empty()?failure:std::to_wstring(shown.size())+L" of "+std::to_wstring(rows.size())+L" returned items";
         if(!loading&&failure.empty()&&active->id==Module::Events)msg+=L" · latest 128 records · "+target.channel;
@@ -251,7 +251,7 @@ private:
             EnableMenuItem(menu,MachineCerts,MF_BYCOMMAND|(active->id==Module::Certificates?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,MachineCerts,MF_BYCOMMAND|(target.machineCertificates?MF_CHECKED:MF_UNCHECKED));return 0;}
         case WM_COMMAND:if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE)filter();else command(LOWORD(w));return 0;
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];
-                KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
+                KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
                 if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed)setColumns();cpu.reset();layout();refresh();}
             if(n->idFrom==List&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&(c->uNewState&LVIS_SELECTED)&&!(c->uOldState&LVIS_SELECTED))showPreview();}
             if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;

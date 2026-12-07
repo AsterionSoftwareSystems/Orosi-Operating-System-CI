@@ -49,7 +49,7 @@ Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
 // views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.
 std::vector<const wchar_t*> columnsFor(Module);
-struct NavNode {const Snapin* snapin;Text title,channel;int parent;bool file=false;};
+struct NavNode {const Snapin* snapin;Text title,channel;int parent;bool file=false;Text category{};}; // category: rows of that type only
 std::vector<NavNode> navigation(const Snapin& entry,const Target&);
 Text eventGeneral(const Target&,const Row&);
 Text localTime(const FILETIME& utc);

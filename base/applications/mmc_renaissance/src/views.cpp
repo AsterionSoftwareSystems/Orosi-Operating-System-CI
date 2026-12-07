@@ -2,6 +2,9 @@
 #include "console.hpp"
 #include <winevt.h>
 #include <sddl.h>
+#include <setupapi.h>
+#include <cfgmgr32.h>
+#include <map>
 #include <algorithm>
 namespace orosi {
 namespace {
@@ -53,6 +56,23 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
                 if(c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents")continue;
                 if(++n>256)break;add(Module::Events,c,apps,c);}}
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
+        return nav;
+    }
+    if(entry.id==Module::Devices){ // Device Manager: the computer, then one node per device class present
+        wchar_t computer[MAX_COMPUTERNAME_LENGTH+1]{};DWORD size=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(computer,&size);
+        int root=add(Module::Devices,t.machine.empty()?Text(computer):t.machine,-1);
+        Text host=t.machine.empty()?Text{}:L"\\\\"+t.machine;auto machine=t.machine.empty()?nullptr:host.c_str();
+        HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT,nullptr,machine,nullptr);
+        if(h!=INVALID_HANDLE_VALUE){std::map<Text,Text,bool(*)(const Text&,const Text&)> classes([](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
+            for(DWORD i=0;i<4096;++i){SP_DEVINFO_DATA d{sizeof(d)};if(!SetupDiEnumDeviceInfo(h,i,&d))break;
+                wchar_t name[MAX_CLASS_NAME_LEN]{},desc[256]{};DWORD type=0;
+                if(!SetupDiGetDeviceRegistryPropertyW(h,&d,SPDRP_CLASS,&type,reinterpret_cast<BYTE*>(name),sizeof(name)-sizeof(wchar_t),nullptr)||type!=REG_SZ||!*name)continue;
+                if(classes.count(name))continue;
+                if(!SetupDiGetClassDescriptionExW(&d.ClassGuid,desc,256,nullptr,machine,nullptr)||!*desc)wcscpy_s(desc,name);classes[name]=desc;}
+            SetupDiDestroyDeviceInfoList(h);
+            std::vector<std::pair<Text,Text>> sorted(classes.begin(),classes.end());
+            std::sort(sorted.begin(),sorted.end(),[](auto& a,auto& b){return _wcsicmp(a.second.c_str(),b.second.c_str())<0;});
+            for(auto& [name,desc]:sorted){add(Module::Devices,desc,root);nav.back().category=name;}}
         return nav;
     }
     Text title=entry.title;

@@ -909,6 +909,20 @@ static void swapchain_gl_present(struct wined3d_swapchain *swapchain, const RECT
         if (scroll_rect)
             swapchain_gl_scroll(swapchain, context, scroll_rect, scroll_offset, dst_rects, rect_count);
 
+#ifdef __REACTOS__
+        /* Windows shows the stored bytes of an sRGB back buffer as they are, and scRGB (FP16) content encoded
+         * to sRGB. The window's framebuffer is plain 8-bit, so copying an sRGB texture with FRAMEBUFFER_SRGB
+         * state left over from the last draw decodes it (0.5 linear shown as 0x80 instead of 0xBC). */
+        if (gl_info->supported[ARB_FRAMEBUFFER_SRGB])
+        {
+            if (back_buffer->resource.format->attrs & WINED3D_FORMAT_ATTR_FLOAT)
+                gl_info->gl_ops.gl.p_glEnable(GL_FRAMEBUFFER_SRGB);
+            else
+                gl_info->gl_ops.gl.p_glDisable(GL_FRAMEBUFFER_SRGB);
+            context_invalidate_state(context, STATE_FRAMEBUFFER);
+        }
+#endif
+
         for (i = 0; i < rect_count; ++i)
         {
             if (IsRectEmpty(&src_rects[i]) || IsRectEmpty(&dst_rects[i]))

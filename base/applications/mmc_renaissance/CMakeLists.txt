@@ -68,9 +68,17 @@ set_module_type(mmc_renaissance_window_tests win32cui UNICODE)
 target_link_libraries(mmc_renaissance_window_tests cppstl cpprt)
 add_importlibs(mmc_renaissance_window_tests comctl32 user32 msvcrt kernel32 ntdll)
 
-# The console is the system mmc.exe: the launchers, .msc files and "mmc /module" reach it there.
-# The classic mmc moves to orosi_platform\mmc_classic.exe (base/applications/mmc).
-add_cd_file(TARGET mmc_renaissance DESTINATION reactos/system32 NAME_ON_CD mmc.exe FOR all)
+# The console is the system mmc.exe, and it also ships under each Windows executable name of a
+# module: the host selects the module from its own file name. The classic applications of these
+# names live on in orosi_platform as *_classic.exe.
+foreach(_mr_name mmc eventvwr perfmon msinfo32 msconfig)
+    add_cd_file(TARGET mmc_renaissance DESTINATION reactos/system32 NAME_ON_CD ${_mr_name}.exe FOR all)
+endforeach()
+
+# Consoles that Windows ships as .msc and the Orosi tree has no descriptor for (mscutils has the rest).
+foreach(_mr_msc fsmgmt gpedit perfmon secpol taskschd)
+    add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/msc/${_mr_msc}.msc DESTINATION reactos/system32 FOR all)
+endforeach()
 
 # The regression programs stay under orosi_platform for the VM legs.
 foreach(_mr_target mmc_renaissance_provider_tests mmc_renaissance_compatibility_tests

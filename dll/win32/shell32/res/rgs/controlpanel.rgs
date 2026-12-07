@@ -655,12 +655,12 @@ HKCR
 			val 'System.Software.TasksFileUrl' = s 'Internal'
 			val InfoTip = s 'View and update your hardware''s settings and driver software.'
 			val LocalizedString = s 'Device Manager'
-			DefaultIcon = e '%%SystemRoot%%\system32\devmgmt.exe,0'
+			DefaultIcon = e '%%SystemRoot%%\system32\devmgr.dll,-20'
 			Shell
 			{
 				Open
 				{
-					Command = e '%%SystemRoot%%\system32\devmgmt.exe'
+					Command = e '%%SystemRoot%%\system32\mmc.exe devmgmt.msc'
 				}
 			}
 			ShellFolder

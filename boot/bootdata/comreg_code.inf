@@ -2446,12 +2446,12 @@ HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}","System.Software.TasksFileUr
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}","InfoTip",0x00000000,"View and update your hardware"
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}","LocalizedString",0x00000000,"Device Manager"
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\DefaultIcon",,0x00000010
-HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\DefaultIcon","",0x00020000,"%%SystemRoot%%\system32\devmgmt.exe,0"
+HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\DefaultIcon","",0x00020000,"%%SystemRoot%%\system32\devmgr.dll,-20"
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\s settings and driver software.",,0x00000010
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell",,0x00000010
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell\Open",,0x00000010
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell\Open\Command",,0x00000010
-HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell\Open\Command","",0x00020000,"%%SystemRoot%%\system32\devmgmt.exe"
+HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\Shell\Open\Command","",0x00020000,"%%SystemRoot%%\system32\mmc.exe devmgmt.msc"
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\ShellFolder",,0x00000010
 HKCR,"CLSID\{74246bfc-4c96-11d0-abef-0020af6b0b7a}\ShellFolder","Attributes",0x00010001,0x00000000
 HKCR,"CLSID\{7487CD30-F71A-11D0-9EA7-00805F714772}",,0x00000010

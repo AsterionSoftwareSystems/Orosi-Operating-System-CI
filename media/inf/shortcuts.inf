@@ -20,11 +20,11 @@ QuickLaunchShortcuts=26, Microsoft\Internet Explorer\Quick Launch
 %16422%\Internet Explorer\iexplore.exe, %IEXPLORE_TITLE%, %IEXPLORE_DESC%, 0
 
 [AdminToolsShortcuts]
-%SystemRoot%\system32\servman.exe, %SERVMAN_TITLE%, %SERVMAN_DESC%, 0
-%SystemRoot%\system32\devmgmt.exe, %DEVMGMT_TITLE%, %DEVMGMT_DESC%, 0
+%SystemRoot%\system32\services.msc, %SERVMAN_TITLE%, %SERVMAN_DESC%, 0, , , %SystemRoot%\system32\mmc.exe
+%SystemRoot%\system32\devmgmt.msc, %DEVMGMT_TITLE%, %DEVMGMT_DESC%, 0, , , %SystemRoot%\system32\mmc.exe
 %SystemRoot%\system32\lntdrv.exe, %LNTDRV_TITLE%, %LNTDRV_DESC%, 0
-%SystemRoot%\system32\diskmgmt.exe, %DISKMGMT_TITLE%, %DISKMGMT_DESC%, 0
-%SystemRoot%\system32\eventvwr.exe, %EVENTVWR_TITLE%, %EVENTVWR_DESC%, 0
+%SystemRoot%\system32\diskmgmt.msc, %DISKMGMT_TITLE%, %DISKMGMT_DESC%, 0, , , %SystemRoot%\system32\mmc.exe
+%SystemRoot%\system32\eventvwr.msc, %EVENTVWR_TITLE%, %EVENTVWR_DESC%, 0, , , %SystemRoot%\system32\mmc.exe
 %SystemRoot%\system32\msconfig.exe, %MSCONFIG_TITLE%, %MSCONFIG_DESC%, 0
 %SystemRoot%\regedit.exe, %REGEDIT_TITLE%, %REGEDIT_DESC%, 0
 %SystemRoot%\explorer.exe, %NTOBJECT_TITLE%, %NTOBJECT_DESC%, 0, , "shell:::{845B0FB2-66E0-416B-8F91-314E23F7C12D}", %SystemRoot%\system32\ntobjshex.dll,0

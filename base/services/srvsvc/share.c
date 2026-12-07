@@ -31,7 +31,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(srvsvc);
 #define SHARE_TYPE_PARMNUM    3
 #define SHARE_REMARK_PARMNUM  4
 #define SHARE_MAX_USES_PARMNUM 6
-#define SHARE_PATH_PARMNUM    9
+#define SHARE_PATH_PARMNUM    8
 
 #define SHARES_KEY L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Shares"
 #define SECURITY_KEY SHARES_KEY L"\\Security"

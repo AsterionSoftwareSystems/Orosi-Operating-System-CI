@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Derived from Orosi cryptdlg, Copyright 2008 Maarten Lankhorst.
+// Derived from the Wine cryptdlg (dlls/cryptdlg), Copyright 2008 Maarten Lankhorst.
 #include "common.hpp"
 using namespace cd;
 namespace {

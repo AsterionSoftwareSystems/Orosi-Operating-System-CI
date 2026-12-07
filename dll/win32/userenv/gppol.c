@@ -73,13 +73,94 @@ static HRESULT ReadWholeFile(LPCWSTR path, BYTE **buf, SIZE_T *len)
     return hr;
 }
 
+/* Set a protected, inheritable DACL on Software\Policies under the user hive -
+ * LocalSystem and Administrators full control, the user KEY_READ - so the
+ * managed policy keys are read-only to the user, matching Windows. Without this
+ * the keys inherit HKCU\Software's user-writable ACL and the policy would be
+ * advisory only (GPO-2d review MUST, Dwight). Best-effort: a failure leaves the
+ * key as-is. PROTECTED stops the permissive parent ACL from being inherited. */
+static void SecureUserPoliciesKey(HKEY hUserRoot, HANDLE hUserToken)
+{
+    SID_IDENTIFIER_AUTHORITY ntAuth = { SECURITY_NT_AUTHORITY };
+    PSID systemSid = NULL, adminsSid = NULL;
+    PTOKEN_USER tu = NULL;
+    DWORD len = 0;
+    HKEY hPol = NULL;
+    PSECURITY_DESCRIPTOR pSD = NULL;
+    PACL dacl;
+    DWORD daclSize;
+
+    if (hUserToken == NULL)
+        return;
+
+    if (!AllocateAndInitializeSid(&ntAuth, 1, SECURITY_LOCAL_SYSTEM_RID,
+                                  0, 0, 0, 0, 0, 0, 0, &systemSid) ||
+        !AllocateAndInitializeSid(&ntAuth, 2, SECURITY_BUILTIN_DOMAIN_RID,
+                                  DOMAIN_ALIAS_RID_ADMINS, 0, 0, 0, 0, 0, 0,
+                                  &adminsSid))
+        goto done;
+
+    GetTokenInformation(hUserToken, TokenUser, NULL, 0, &len);
+    if (len == 0)
+        goto done;
+    tu = (PTOKEN_USER)LocalAlloc(LMEM_FIXED, len);
+    if (tu == NULL || !GetTokenInformation(hUserToken, TokenUser, tu, len, &len))
+        goto done;
+
+    if (RegCreateKeyExW(hUserRoot, L"Software\\Policies", 0, NULL,
+                        REG_OPTION_NON_VOLATILE,
+                        WRITE_DAC | READ_CONTROL | KEY_READ, NULL,
+                        &hPol, NULL) != ERROR_SUCCESS)
+        goto done;
+
+    daclSize = sizeof(ACL) +
+               3 * FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) +
+               GetLengthSid(systemSid) + GetLengthSid(adminsSid) +
+               GetLengthSid(tu->User.Sid);
+
+    pSD = (PSECURITY_DESCRIPTOR)LocalAlloc(LMEM_FIXED,
+              (SIZE_T)daclSize + sizeof(SECURITY_DESCRIPTOR));
+    if (pSD == NULL)
+        goto done;
+    if (!InitializeSecurityDescriptor(pSD, SECURITY_DESCRIPTOR_REVISION))
+        goto done;
+
+    dacl = (PACL)((ULONG_PTR)pSD + sizeof(SECURITY_DESCRIPTOR));
+    if (!InitializeAcl(dacl, daclSize, ACL_REVISION) ||
+        !AddAccessAllowedAceEx(dacl, ACL_REVISION, CONTAINER_INHERIT_ACE,
+                               KEY_ALL_ACCESS, systemSid) ||
+        !AddAccessAllowedAceEx(dacl, ACL_REVISION, CONTAINER_INHERIT_ACE,
+                               KEY_ALL_ACCESS, adminsSid) ||
+        !AddAccessAllowedAceEx(dacl, ACL_REVISION, CONTAINER_INHERIT_ACE,
+                               KEY_READ, tu->User.Sid) ||
+        !SetSecurityDescriptorDacl(pSD, TRUE, dacl, FALSE))
+        goto done;
+
+    RegSetKeySecurity(hPol,
+                      DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                      pSD);
+
+done:
+    if (hPol != NULL)
+        RegCloseKey(hPol);
+    if (pSD != NULL)
+        LocalFree((HLOCAL)pSD);
+    if (tu != NULL)
+        LocalFree((HLOCAL)tu);
+    if (systemSid != NULL)
+        FreeSid(systemSid);
+    if (adminsSid != NULL)
+        FreeSid(adminsSid);
+}
+
 /* Apply %SystemRoot%\System32\GroupPolicy\User\Registry.pol into hUserRoot (the
  * user's HKCU). Returns TRUE when applied or when there is no User policy file;
- * FALSE on a read/apply error. winlogon calls this at logon with the user's
- * loaded hive root (PROFILEINFO.hProfile); no impersonation is required. */
+ * FALSE on a read/apply error. winlogon calls this at logon (and the refresh
+ * watcher on gpupdate /target:user) with the user's loaded hive root
+ * (PROFILEINFO.hProfile) and the user token; no impersonation is required. */
 BOOL
 WINAPI
-ApplyLocalUserPolicy(IN HKEY hUserRoot)
+ApplyLocalUserPolicy(IN HKEY hUserRoot, IN HANDLE hUserToken)
 {
     WCHAR path[MAX_PATH];
     UINT n;
@@ -103,6 +184,10 @@ ApplyLocalUserPolicy(IN HKEY hUserRoot)
     if (FAILED(hr) || buf == NULL)
         return FALSE;
 
+    /* Harden Software\Policies so the managed keys are read-only to the user
+     * (GPO-2d review MUST), then apply. */
+    SecureUserPoliciesKey(hUserRoot, hUserToken);
+
     hr = PregApplyPolicy(buf, len, hUserRoot);
     HeapFree(GetProcessHeap(), 0, buf);
     return SUCCEEDED(hr);
@@ -123,6 +208,7 @@ static const WCHAR szUserRefreshEvent[]      = L"userenv: user policy refresh ev
 static const WCHAR szUserForceRefreshEvent[] = L"userenv: user policy force refresh event";
 
 static HKEY   g_hUserRoot  = NULL;
+static HANDLE g_hUserToken = NULL;
 static HANDLE g_hStopEvent = NULL;
 static HANDLE g_hRefresh   = NULL;
 static HANDLE g_hForce     = NULL;
@@ -141,7 +227,7 @@ static DWORD WINAPI UserPolicyRefreshProc(LPVOID unused)
     {
         DWORD r = WaitForMultipleObjects(3, waits, FALSE, INFINITE);
         if (r == WAIT_OBJECT_0 + 1 || r == WAIT_OBJECT_0 + 2)
-            ApplyLocalUserPolicy(g_hUserRoot); /* force and normal are identical for a local GPO */
+            ApplyLocalUserPolicy(g_hUserRoot, g_hUserToken); /* force and normal are identical for a local GPO */
         else
             break; /* stop event, or a wait failure: exit */
     }
@@ -228,6 +314,7 @@ StopLocalUserPolicyRefresh(VOID)
     if (g_hRefresh != NULL)   { CloseHandle(g_hRefresh);   g_hRefresh = NULL; }
     if (g_hForce != NULL)     { CloseHandle(g_hForce);     g_hForce = NULL; }
     g_hUserRoot = NULL;
+    g_hUserToken = NULL;
 }
 
 /* Start the user policy refresh watcher for a just-logged-on session. winlogon
@@ -239,11 +326,13 @@ StartLocalUserPolicyRefresh(IN HKEY hUserRoot, IN HANDLE hUserToken)
 {
     SECURITY_ATTRIBUTES sa;
     PSECURITY_DESCRIPTOR pSD = NULL;
+    BOOL existedR = FALSE, existedF = FALSE;
 
     if (hUserRoot == NULL || g_hThread != NULL)
         return; /* nothing to watch, or already running */
 
     g_hUserRoot = hUserRoot;
+    g_hUserToken = hUserToken;
 
     g_hStopEvent = CreateEventW(NULL, TRUE, FALSE, NULL); /* manual-reset */
     if (g_hStopEvent == NULL)
@@ -255,14 +344,18 @@ StartLocalUserPolicyRefresh(IN HKEY hUserRoot, IN HANDLE hUserToken)
     if (hUserToken != NULL && BuildUserRefreshSD(hUserToken, &pSD))
         sa.lpSecurityDescriptor = pSD;
 
-    /* Auto-reset: one SetEvent wakes one re-apply. Session-local names. */
+    /* Auto-reset: one SetEvent wakes one re-apply. Session-local names.
+     * Refuse a pre-existing event (ERROR_ALREADY_EXISTS): a squatter may have
+     * created it first with a weaker SD (Dwight SHOULD). */
     g_hRefresh = CreateEventW(&sa, FALSE, FALSE, szUserRefreshEvent);
-    g_hForce   = CreateEventW(&sa, FALSE, FALSE, szUserForceRefreshEvent);
+    existedR = (g_hRefresh != NULL && GetLastError() == ERROR_ALREADY_EXISTS);
+    g_hForce = CreateEventW(&sa, FALSE, FALSE, szUserForceRefreshEvent);
+    existedF = (g_hForce != NULL && GetLastError() == ERROR_ALREADY_EXISTS);
 
     if (pSD != NULL)
         LocalFree((HLOCAL)pSD);
 
-    if (g_hRefresh == NULL || g_hForce == NULL)
+    if (g_hRefresh == NULL || g_hForce == NULL || existedR || existedF)
         goto fail;
 
     g_hThread = CreateThread(NULL, 0, UserPolicyRefreshProc, NULL, 0, NULL);

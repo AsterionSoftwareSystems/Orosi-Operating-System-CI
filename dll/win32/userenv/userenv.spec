@@ -12,7 +12,7 @@
 @ stub -private DllInstall                                                   #stdcall DllInstall(long wstr)
 @ stub -private DllRegisterServer                                            #stdcall DllRegisterServer()
 @ stub -private DllUnregisterServer                                          #stdcall DllUnregisterServer()
-@ stdcall -private ApplyLocalUserPolicy(ptr)
+@ stdcall -private ApplyLocalUserPolicy(ptr ptr)
 @ stdcall -private StartLocalUserPolicyRefresh(ptr ptr)
 @ stdcall -private StopLocalUserPolicyRefresh()
 182 stdcall EnterCriticalPolicySection(long)

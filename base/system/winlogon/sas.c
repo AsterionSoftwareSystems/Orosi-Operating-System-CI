@@ -24,7 +24,7 @@
 /* userenv private export (dll/win32/userenv/userenv.spec): apply the local
  * GPO User Registry.pol into a just-loaded user hive. Not in <userenv.h>.
  * GPO-2d. */
-BOOL WINAPI ApplyLocalUserPolicy(HKEY hUserRoot);
+BOOL WINAPI ApplyLocalUserPolicy(HKEY hUserRoot, HANDLE hUserToken);
 VOID WINAPI StartLocalUserPolicyRefresh(HKEY hUserRoot, HANDLE hUserToken);
 VOID WINAPI StopLocalUserPolicyRefresh(VOID);
 
@@ -923,7 +923,7 @@ HandleLogon(
         /* GPO-2d: apply the local GPO User Registry.pol into this user hive.
          * hProfile is the loaded user hive root, so no impersonation is needed;
          * gpsvc applies Machine policy only. A missing User file is a no-op. */
-        if (!ApplyLocalUserPolicy(Session->hProfileInfo))
+        if (!ApplyLocalUserPolicy(Session->hProfileInfo, Session->UserToken))
             WARN("WL: ApplyLocalUserPolicy() failed\n");
         StartLocalUserPolicyRefresh(Session->hProfileInfo, Session->UserToken);
     }

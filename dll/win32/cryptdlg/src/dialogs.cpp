@@ -44,8 +44,9 @@ struct SelectUI {
   HCERTSTORE selected;
 };
 static_assert(sizeof(SelectUI) == (sizeof(void *) == 8 ? 128 : 64));
-extern "C" __declspec(dllimport) PCCERT_CONTEXT WINAPI
-CryptUIDlgSelectCertificateA(const SelectUI *);
+// SelectUI mirrors CRYPTUI_SELECTCERTIFICATE_STRUCTA field for field; the SDK
+// declaration of CryptUIDlgSelectCertificateA is used with a pointer cast.
+static_assert(sizeof(SelectUI) == sizeof(CRYPTUI_SELECTCERTIFICATE_STRUCTA));
 template <class S>
 BOOL WINAPI filter(PCCERT_CONTEXT c, BOOL *initial, void *cookie) {
   auto &s = *static_cast<S *>(cookie);
@@ -250,7 +251,8 @@ BOOL selectCert(PCERT_SELECT_STRUCT_A p) {
   u.data = p;
   u.count = p->cCertStore;
   u.stores = p->arrayCertStore;
-  auto selected = CryptUIDlgSelectCertificateA(&u);
+  auto selected = CryptUIDlgSelectCertificateA(
+      reinterpret_cast<PCCRYPTUI_SELECTCERTIFICATE_STRUCTA>(&u));
   if (!selected)
     return FALSE;
   if (p->cCertContext == 1)

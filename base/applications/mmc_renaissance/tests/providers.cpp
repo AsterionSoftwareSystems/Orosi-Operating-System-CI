@@ -50,7 +50,8 @@ int wmain(int argc,wchar_t** argv){
             LSA_OBJECT_ATTRIBUTES oa{};oa.Length=sizeof(oa);LSA_HANDLE lsa=nullptr;
             if(LsaOpenPolicy(nullptr,&oa,POLICY_VIEW_LOCAL_INFORMATION|POLICY_LOOKUP_NAMES,&lsa))return 36;
             const wchar_t* rn=L"SeChangeNotifyPrivilege";LSA_UNICODE_STRING right{};right.Buffer=const_cast<PWSTR>(rn);right.Length=USHORT(wcslen(rn)*sizeof(wchar_t));right.MaximumLength=right.Length;
-            LSA_ENUMERATION_INFORMATION* list=nullptr;ULONG count=0;NTSTATUS es=LsaEnumerateAccountsWithUserRight(lsa,&right,&list,&count);
+            PVOID listRaw=nullptr;ULONG count=0;NTSTATUS es=LsaEnumerateAccountsWithUserRight(lsa,&right,&listRaw,&count); // Orosi ntsecapi.h: 3rd arg is PVOID*
+            auto list=static_cast<LSA_ENUMERATION_INFORMATION*>(listRaw);
             const Text* cnCell=moduleValue(L"User Rights Assignment",L"SeChangeNotifyPrivilege");
             int verdict=0;
             if(!cnCell)verdict=37;
@@ -59,7 +60,7 @@ int wmain(int argc,wchar_t** argv){
                 if(LookupAccountSidW(nullptr,list[0].Sid,acct,&a,dom,&b,&su))who=(*dom?Text(dom)+L"\\":Text())+acct;
                 if(cnCell->empty()||(!who.empty()&&cnCell->find(who)==Text::npos))verdict=38;
             }else if(!cnCell->empty())verdict=39; // direct enumeration says none; the module must agree
-            if(list)LsaFreeMemory(list);LsaClose(lsa);
+            if(listRaw)LsaFreeMemory(listRaw);LsaClose(lsa);
             if(verdict)return verdict;
             std::wcout<<L"secpol-read independent readback ok: minlen="<<trueMinLen<<L" SeChangeNotify holders="<<count<<L"\n";
             CoUninitialize();return 0;

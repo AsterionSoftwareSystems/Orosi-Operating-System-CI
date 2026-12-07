@@ -56,7 +56,7 @@ void manageObject(HWND h,int id,const Target& target,const Row* chosen){
             if(confirm(h,target,L"Create a "+std::to_wstring(size)+L" MiB primary partition at "+std::to_wstring(start)+L" MiB on disk "+std::to_wstring(disk)+L"?"))createPartition(disk,start*mib,size*mib,7);return;
         }
         if(id==DiskDeletePartition){
-            unsigned d=0,p=0;if(swscanf_s(row.name.c_str(),L"Disk #%u, Partition #%u",&d,&p)!=2)throw Failure{L"Select a partition",ERROR_INVALID_PARAMETER,false};
+            unsigned d=0,p=0;if(swscanf(row.name.c_str(),L"Disk #%u, Partition #%u",&d,&p)!=2)throw Failure{L"Select a partition",ERROR_INVALID_PARAMETER,false};
             if(confirm(h,target,L"Delete partition "+row.name+L"?\r\nAll data on it is lost."))deletePartition(d,p+1);return;
         }
         if(row.type!=L"Volume")throw Failure{L"Select a local volume",ERROR_INVALID_PARAMETER,false};

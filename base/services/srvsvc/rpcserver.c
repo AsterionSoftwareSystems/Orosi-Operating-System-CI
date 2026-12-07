@@ -245,75 +245,7 @@ NetrSessionDel(
 }
 
 
-/* Function 14 */
-NET_API_STATUS
-__stdcall
-NetrShareAdd(
-    SRVSVC_HANDLE ServerName,
-    DWORD Level,
-    LPSHARE_INFO InfoStruct,
-    DWORD *ParmErr)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 15 */
-NET_API_STATUS
-__stdcall
-NetrShareEnum(
-    SRVSVC_HANDLE ServerName,
-    LPSHARE_ENUM_STRUCT InfoStruct,
-    DWORD PreferedMaximumLength,
-    DWORD *TotalEntries,
-    DWORD *ResumeHandle)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 16 */
-NET_API_STATUS
-__stdcall
-NetrShareGetInfo(
-    SRVSVC_HANDLE ServerName,
-    WCHAR *NetName,
-    DWORD Level,
-    LPSHARE_INFO InfoStruct)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 17 */
-NET_API_STATUS
-__stdcall
-NetrShareSetInfo(
-    SRVSVC_HANDLE ServerName,
-    WCHAR *NetName,
-    DWORD Level,
-    LPSHARE_INFO ShareInfo,
-    DWORD *ParmErr)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
-
-
-/* Function 18 */
-NET_API_STATUS
-__stdcall
-NetrShareDel(
-    SRVSVC_HANDLE ServerName,
-    WCHAR *NetName,
-    DWORD Reserved)
-{
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
-}
+/* Functions 14-18, NetrShareAdd to NetrShareDel, are in share.c */
 
 
 /* Function 19 */

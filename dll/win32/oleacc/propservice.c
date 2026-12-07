@@ -83,7 +83,7 @@ static HRESULT WINAPI AccPropServices_SetHwndProp(IAccPropServices *iface, HWND 
 }
 
 static HRESULT WINAPI AccPropServices_SetHwndPropStr(IAccPropServices *iface, HWND hwnd, DWORD idObject,
-        DWORD idChild, MSAAPROPID idProp, LPWSTR str)
+        DWORD idChild, MSAAPROPID idProp, LPCWSTR str)
 {
     FIXME("(%p %lu %lu %s %s)\n", hwnd, idObject, idChild, debugstr_guid(&idProp), debugstr_w(str));
     return E_NOTIMPL;
@@ -125,7 +125,7 @@ static HRESULT WINAPI AccPropServices_SetHmenuProp(IAccPropServices *iface, HMEN
 }
 
 static HRESULT WINAPI AccPropServices_SetHmenuPropStr(IAccPropServices *iface, HMENU hmenu, DWORD idChild,
-        MSAAPROPID idProp, LPWSTR str)
+        MSAAPROPID idProp, LPCWSTR str)
 {
     FIXME("(%p %lu %s %s)\n", hmenu, idChild, debugstr_guid(&idProp), debugstr_w(str));
     return E_NOTIMPL;

@@ -176,6 +176,7 @@ BEGIN
 END
 #include <commctrl.h>
 #include "msconfig.rc"
+#include "devprops.rc"
 #pragma code_page(65001)
 #include "../upstream/base/applications/msinfo32/resource.h"
 #include "../upstream/base/applications/msinfo32/lang/en-US.rc"

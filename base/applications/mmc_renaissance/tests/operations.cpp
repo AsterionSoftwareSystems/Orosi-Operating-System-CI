@@ -159,6 +159,27 @@ void rebootVerify(){
     step(L"boot restore",[&]{auto c=readBootConfig();c.timeout=orig;writeBootConfig(c);Direct d;check(f&&d.integer(d.bootmgr,BCDE_BOOTMGR_TIMEOUT,0)==orig,L"boot timeout restored to "+std::to_wstring(orig));});
     DeleteFileW(StateFile);
 }
+// device-props <instance|auto>: the property pages data equals CfgMgr32 and the driver key read directly.
+void deviceProps(Text instance){
+    if(instance==L"auto")instance=pickDevice();check(!instance.empty(),L"test device: "+instance);if(instance.empty())return;
+    step(L"device properties",[&]{auto i=deviceInfo(instance);DEVINST d=0;check(CM_Locate_DevNodeW(&d,const_cast<DEVINSTID_W>(instance.c_str()),CM_LOCATE_DEVNODE_NORMAL)==CR_SUCCESS,L"devnode located");
+        ULONG st=0,pr=0;CM_Get_DevNode_Status(&st,&pr,d,0);if(!(st&DN_HAS_PROBLEM))pr=0;
+        check(i.problem==pr&&i.status==deviceStatusText(true,(st&DN_STARTED)!=0,pr)&&!i.name.empty()&&!i.classDescription.empty(),L"General: "+i.name+L" / "+i.classDescription+L" / \""+i.status+L"\" == CM_Get_DevNode_Status (problem "+std::to_wstring(pr)+L")");
+        auto cmProp=[&](ULONG key){std::vector<Text> v;ULONG type=0,len=0;CM_Get_DevNode_Registry_PropertyW(d,key,&type,nullptr,&len,0);if(!len)return v;std::vector<BYTE> b(len+4);
+            if(CM_Get_DevNode_Registry_PropertyW(d,key,&type,b.data(),&len,0)!=CR_SUCCESS)return v;auto s=reinterpret_cast<const wchar_t*>(b.data());
+            if(type==REG_MULTI_SZ)for(;*s;s+=wcslen(s)+1)v.push_back(s);else if(*s)v.push_back(s);return v;};
+        auto detail=[&](const wchar_t* n){for(auto& x:i.details)if(x.name==n)return x.values;return std::vector<Text>{};};
+        auto hw=cmProp(CM_DRP_HARDWAREID);check(!hw.empty()&&detail(L"Hardware Ids")==hw,L"Details Hardware Ids == CM_DRP_HARDWAREID ("+std::to_wstring(hw.size())+L": "+(hw.empty()?Text{}:hw[0])+L")");
+        auto svc=cmProp(CM_DRP_SERVICE);check(i.service==(svc.empty()?Text{}:svc[0]),L"Driver Service == CM_DRP_SERVICE ("+i.service+L")");
+        auto drv=cmProp(CM_DRP_DRIVER);Text key=L"SYSTEM\\CurrentControlSet\\Control\\Class\\"+(drv.empty()?Text{}:drv[0]);wchar_t prov[256]{},ver[64]{};DWORD a=sizeof(prov),b=sizeof(ver);
+        RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"ProviderName",RRF_RT_REG_SZ,nullptr,prov,&a);RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"DriverVersion",RRF_RT_REG_SZ,nullptr,ver,&b);
+        check(!drv.empty()&&i.provider==prov&&i.driverVersion==ver,L"Driver Provider/Version == Control\\Class\\"+(drv.empty()?Text{}:drv[0])+L" ("+i.provider+L", "+i.driverVersion+L")");
+        Text io;for(auto& [t,v]:i.resources)if(t==L"I/O Range"&&io.empty())io=v;bool irq=false;for(auto& [t,v]:i.resources)irq|=t==L"IRQ";
+        Text want=instance.find(L"PNP0400")!=Text::npos?L"0378":instance.find(L"PNP0501")!=Text::npos?L"03F8":L"";
+        check(!i.resources.empty()&&(want.empty()||(io.compare(0,4,want)==0&&irq)),L"Resources ("+i.resourceSource+L"): "+std::to_wstring(i.resources.size())+L" entries, I/O "+io+(want.empty()?Text{}:L", expected "+want+L"-range + IRQ on the QEMU board"));});
+    step(L"properties track disable",[&]{setDeviceEnabled(instance,false);auto i=deviceInfo(instance);check(i.problem==CM_PROB_DISABLED&&i.status==L"This device is disabled. (Code 22)",L"General after disable: \""+i.status+L"\"");
+        setDeviceEnabled(instance,true);auto j=deviceInfo(instance);check(j.problem!=CM_PROB_DISABLED,L"General after enable: \""+j.status+L"\"");});
+}
 // manifest: each entry point carries the Windows 11 execution level (read from its RT_MANIFEST).
 void manifests(){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
     const std::pair<const wchar_t*,const wchar_t*> want[]={{L"mmc.exe",L"highestAvailable"},{L"eventvwr.exe",L"highestAvailable"},{L"perfmon.exe",L"highestAvailable"},{L"msinfo32.exe",L"asInvoker"},{L"msconfig.exe",L"requireAdministrator"}};
@@ -179,6 +200,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

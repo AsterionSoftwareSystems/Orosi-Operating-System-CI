@@ -1,0 +1,228 @@
+#include "console.hpp"
+#include <wbemidl.h>
+#include <wrl/client.h>
+#include <comdef.h>
+#include <setupapi.h>
+#include <cfgmgr32.h>
+#include <lm.h>
+#include <winsvc.h>
+#include <ntsecapi.h>
+#include <wincrypt.h>
+#include <atlstr.h>
+#include "../upstream/base/applications/mscutils/certmgr/CCert.hpp"
+#include <winevt.h>
+#include <taskschd.h>
+#include <userenv.h>
+#include <initguid.h>
+#include <gpedit.h>
+#include <memory>
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+namespace orosi {
+using Microsoft::WRL::ComPtr;
+using Cancel=std::function<bool()>;
+using namespace std::chrono;
+namespace {
+constexpr size_t limit=4096;
+void checkpoint(const Cancel& stop){if(stop())throw Failure{L"Query cancelled",ERROR_CANCELLED,false};}
+template<class T,auto release> struct Owner {
+    T p; ~Owner(){if(p)release(p);}
+    Owner(T value):p(value){} Owner(const Owner&)=delete;
+};
+struct Variant {VARIANT v;Variant(){VariantInit(&v);}~Variant(){VariantClear(&v);}};
+Text value(IWbemClassObject* item,const wchar_t* field){
+    Variant v;checked(item->Get(field,0,&v.v,nullptr,nullptr),field);
+    if(v.v.vt==VT_EMPTY||v.v.vt==VT_NULL)return {};
+    Variant s;checked(VariantChangeType(&s.v,&v.v,0,VT_BSTR),field);
+    return s.v.bstrVal?s.v.bstrVal:L"";
+}
+Rows wmi(const Target& t,const wchar_t* ns,const wchar_t* query,const wchar_t* a,const wchar_t* b,const wchar_t* c,const Cancel& stop){
+    ComPtr<IWbemLocator> locator;
+    checked(CoCreateInstance(CLSID_WbemLocator,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&locator)),L"WMI locator");
+    Text path=t.machine.empty()?Text(ns):L"\\\\"+t.machine+L"\\"+ns;
+    ComPtr<IWbemServices> service;
+    checked(locator->ConnectServer(_bstr_t(path.c_str()),nullptr,nullptr,nullptr,WBEM_FLAG_CONNECT_USE_MAX_WAIT,nullptr,nullptr,&service),path.c_str());
+    auto secure=[](IUnknown* obj){checked(CoSetProxyBlanket(obj,RPC_C_AUTHN_DEFAULT,RPC_C_AUTHZ_DEFAULT,COLE_DEFAULT_PRINCIPAL,RPC_C_AUTHN_LEVEL_PKT_PRIVACY,RPC_C_IMP_LEVEL_IMPERSONATE,nullptr,EOAC_NONE),L"WMI proxy security");};
+    secure(service.Get());ComPtr<IEnumWbemClassObject> enumerator;
+    checked(service->ExecQuery(_bstr_t(L"WQL"),_bstr_t(query),WBEM_FLAG_FORWARD_ONLY|WBEM_FLAG_RETURN_IMMEDIATELY,nullptr,&enumerator),L"WMI query");
+    secure(enumerator.Get());Rows out;auto end=steady_clock::now()+seconds(25);
+    while(out.size()<limit){
+        checkpoint(stop);if(steady_clock::now()>end)throw Failure{L"WMI enumeration",ERROR_TIMEOUT,false};
+        ComPtr<IWbemClassObject> item;ULONG count=0;
+        auto hr=enumerator->Next(500,1,&item,&count);checked(hr,L"WMI enumeration");
+        if(count)out.push_back({value(item.Get(),a),value(item.Get(),b),value(item.Get(),c)});
+        else if(hr!=WBEM_S_TIMEDOUT)break;
+    }
+    return out;
+}
+const wchar_t* remote(const Target& t){return t.machine.empty()?nullptr:t.machine.c_str();}
+Text unc(const Target& t){return t.machine.empty()?L"":L"\\\\"+t.machine;}
+Text serviceState(DWORD state){
+    switch(state){case SERVICE_RUNNING:return L"Running";case SERVICE_STOPPED:return L"Stopped";case SERVICE_PAUSED:return L"Paused";
+    case SERVICE_START_PENDING:return L"Starting";case SERVICE_STOP_PENDING:return L"Stopping";case SERVICE_PAUSE_PENDING:return L"Pausing";
+    case SERVICE_CONTINUE_PENDING:return L"Resuming";default:return std::to_wstring(state);}
+}
+Rows services(const Target& t,const Cancel& stop){
+    Owner<SC_HANDLE,CloseServiceHandle> scm(OpenSCManagerW(remote(t),nullptr,SC_MANAGER_ENUMERATE_SERVICE));
+    wincheck(scm.p!=nullptr,L"Open service manager");DWORD resume=0;Rows out;
+    std::vector<BYTE> buf(256*1024);
+    do{checkpoint(stop);DWORD needed=0,count=0;
+        BOOL ok=EnumServicesStatusExW(scm.p,SC_ENUM_PROCESS_INFO,SERVICE_WIN32,SERVICE_STATE_ALL,buf.data(),DWORD(buf.size()),&needed,&count,&resume,nullptr);
+        DWORD err=ok?0:GetLastError();if(err&&err!=ERROR_MORE_DATA)throw Failure{L"Enumerate services",err,false};
+        auto entries=reinterpret_cast<ENUM_SERVICE_STATUS_PROCESSW*>(buf.data());
+        for(DWORD i=0;i<count&&out.size()<limit;++i)out.push_back({entries[i].lpServiceName,entries[i].lpDisplayName,serviceState(entries[i].ServiceStatusProcess.dwCurrentState)});
+        if(ok||out.size()==limit)break;
+        if(!count)throw Failure{L"Service buffer limit",ERROR_MORE_DATA,false};
+    }while(resume);
+    return out;
+}
+Rows devices(const Target& t,const Cancel& stop){
+    HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT,nullptr,remote(t),nullptr);
+    wincheck(h!=INVALID_HANDLE_VALUE,L"Open device inventory");
+    Owner<HDEVINFO,SetupDiDestroyDeviceInfoList> owner(h);Rows out;
+    for(DWORD i=0;out.size()<limit;++i){
+        checkpoint(stop);SP_DEVINFO_DATA d{sizeof(d)};
+        if(!SetupDiEnumDeviceInfo(h,i,&d)){if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Enumerate devices");}
+        wchar_t id[MAX_DEVICE_ID_LEN]{};wincheck(SetupDiGetDeviceInstanceIdW(h,&d,id,MAX_DEVICE_ID_LEN,nullptr)!=0,L"Device instance ID");
+        auto property=[&](DWORD key){wchar_t buf[1024]{};DWORD type=0;
+            if(!SetupDiGetDeviceRegistryPropertyW(h,&d,key,&type,reinterpret_cast<BYTE*>(buf),sizeof(buf)-sizeof(wchar_t),nullptr)||type!=REG_SZ)return Text{};
+            return Text(buf);};
+        auto label=property(SPDRP_FRIENDLYNAME);if(label.empty())label=property(SPDRP_DEVICEDESC);
+        out.push_back({label.empty()?id:label,property(SPDRP_CLASS),id});
+    }return out;
+}
+Rows net(const Target& t,Module module,const Cancel& stop){
+    auto server=unc(t);LPCWSTR name=server.empty()?nullptr:server.c_str();Rows out;
+    int kinds=module==Module::Users?2:1;
+    for(int kind=0;kind<kinds;++kind){
+        DWORD resume=0;DWORD_PTR groupResume=0;
+        do{checkpoint(stop);BYTE* buffer=nullptr;DWORD count=0,total=0;
+            auto status=module==Module::Shares?NetShareEnum(const_cast<LPWSTR>(name),1,&buffer,65536,&count,&total,&resume):
+                kind==0?NetUserEnum(name,0,FILTER_NORMAL_ACCOUNT,&buffer,65536,&count,&total,&resume):
+                    NetLocalGroupEnum(name,1,&buffer,65536,&count,&total,&groupResume);
+            Owner<BYTE*,NetApiBufferFree> owner(buffer);
+            if(status!=NERR_Success&&status!=ERROR_MORE_DATA)throw Failure{L"Network management enumeration",status,false};
+            for(DWORD i=0;i<count&&out.size()<limit;++i){
+                if(module==Module::Shares){auto& s=reinterpret_cast<SHARE_INFO_1*>(buffer)[i];out.push_back({s.shi1_netname,L"Share",s.shi1_remark?s.shi1_remark:L""});}
+                else if(!kind){out.push_back({reinterpret_cast<USER_INFO_0*>(buffer)[i].usri0_name,L"User",L""});}
+                else{auto& g=reinterpret_cast<LOCALGROUP_INFO_1*>(buffer)[i];out.push_back({g.lgrpi1_name,L"Group",g.lgrpi1_comment?g.lgrpi1_comment:L""});}
+            }
+            if(status==NERR_Success||out.size()==limit)break;
+            if(!count)throw Failure{L"Network enumeration",ERROR_MORE_DATA,false};
+        }while(true);
+    }return out;
+}
+Rows certificates(const Target& t,const Cancel& stop){
+    Rows out;for(auto name:{L"MY",L"ROOT",L"CA",L"TrustedPublisher",L"Disallowed"}){
+        checkpoint(stop);Text path=t.machine.empty()?Text(name):unc(t)+L"\\"+name;
+        if(!t.machine.empty()&&!t.machineCertificates)throw Failure{L"Remote current-user certificate store",ERROR_NOT_SUPPORTED,false};
+        DWORD scope=t.machineCertificates?CERT_SYSTEM_STORE_LOCAL_MACHINE:CERT_SYSTEM_STORE_CURRENT_USER;
+        HCERTSTORE store=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,scope|CERT_STORE_READONLY_FLAG|CERT_STORE_OPEN_EXISTING_FLAG,path.c_str());
+        if(!store){DWORD e=GetLastError();if(e==ERROR_FILE_NOT_FOUND)continue;throw Failure{L"Open certificate store "+path,e,false};}
+        struct Close{HCERTSTORE h;~Close(){CertCloseStore(h,0);}} close{store};
+        struct Context{PCCERT_CONTEXT p=nullptr;~Context(){if(p)CertFreeCertificateContext(p);}} ctx;
+        while(out.size()<limit){checkpoint(stop);ctx.p=CertEnumCertificatesInStore(store,ctx.p);if(!ctx.p){
+            DWORD e=GetLastError();if(e!=DWORD(CRYPT_E_NOT_FOUND)&&e!=ERROR_NO_MORE_ITEMS)throw Failure{L"Enumerate certificates",e,false};break;}
+            CCert cert(ctx.p);
+            DWORD size=20;std::vector<BYTE> hash(size);
+            wincheck(CertGetCertificateContextProperty(ctx.p,CERT_SHA1_HASH_PROP_ID,hash.data(),&size)!=FALSE,L"Certificate identity");
+            hash.resize(size);
+            out.push_back({cert.GetSubjectName().GetString(),name,cert.GetIssuerName().GetString(),std::move(hash)});
+        }
+    }return out;
+}
+Rows events(const Target& t,const Cancel& stop){
+    EVT_HANDLE session=nullptr;if(!t.machine.empty()){
+        EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
+        session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
+    Owner<EVT_HANDLE,EvtClose> connection(session);
+    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",EvtQueryChannelPath|EvtQueryReverseDirection));
+    wincheck(q.p!=nullptr,L"Query System event log");
+    Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
+    wincheck(context.p!=nullptr,L"Create event render context");Rows out;
+    while(out.size()<128){checkpoint(stop);EVT_HANDLE e=nullptr;DWORD count=0;
+        if(!EvtNext(q.p,1,&e,2000,0,&count)){if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read System event");}
+        Owner<EVT_HANDLE,EvtClose> entry(e);DWORD bytes=0,n=0;EvtRender(context.p,e,EvtRenderEventValues,0,nullptr,&bytes,&n);
+        if(GetLastError()!=ERROR_INSUFFICIENT_BUFFER||bytes>4*1024*1024)wincheck(false,L"Read event properties");
+        std::vector<BYTE> buffer(bytes);wincheck(EvtRender(context.p,e,EvtRenderEventValues,bytes,buffer.data(),&bytes,&n)!=0,L"Render event properties");
+        auto p=reinterpret_cast<EVT_VARIANT*>(buffer.data());
+        if(n>EvtSystemEventRecordId){
+            Text description=t.channel+L" record "+std::to_wstring(p[EvtSystemEventRecordId].UInt64Val);
+            ULARGE_INTEGER timestamp{};timestamp.QuadPart=p[EvtSystemTimeCreated].FileTimeVal;
+            FILETIME ft{timestamp.LowPart,timestamp.HighPart};SYSTEMTIME utc{};wchar_t date[40]{};
+            if(FileTimeToSystemTime(&ft,&utc)){swprintf_s(date,L"  %04u-%02u-%02u %02u:%02u:%02u UTC",utc.wYear,utc.wMonth,utc.wDay,utc.wHour,utc.wMinute,utc.wSecond);description+=date;}
+            auto record=p[EvtSystemEventRecordId].UInt64Val;std::vector<BYTE> identity(sizeof(record));memcpy(identity.data(),&record,sizeof(record));
+            out.push_back({p[EvtSystemProviderName].StringVal?p[EvtSystemProviderName].StringVal:L"",L"Event "+std::to_wstring(p[EvtSystemEventID].UInt16Val),description,std::move(identity)});
+        }
+    }return out;
+}
+Rows tasks(const Target& t,const Cancel& stop){
+    ComPtr<ITaskService> svc;checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&svc)),L"Task Scheduler");
+    _variant_t empty,server;if(!t.machine.empty())server=t.machine.c_str();
+    checked(svc->Connect(server,empty,empty,empty),L"Connect Task Scheduler");ComPtr<ITaskFolder> root;
+    checked(svc->GetFolder(_bstr_t(L"\\"),&root),L"Task root");
+    std::vector<ComPtr<ITaskFolder>> pending{root};Rows out;size_t visited=0;
+    while(!pending.empty()&&out.size()<limit&&visited++<limit){checkpoint(stop);auto folder=pending.back();pending.pop_back();
+        ComPtr<IRegisteredTaskCollection> list;checked(folder->GetTasks(TASK_ENUM_HIDDEN,&list),L"Enumerate tasks");
+        LONG n=0;checked(list->get_Count(&n),L"Task count");
+        for(LONG i=1;i<=n&&out.size()<limit;++i){checkpoint(stop);ComPtr<IRegisteredTask> item;checked(list->get_Item(_variant_t(i),&item),L"Read task");
+            _bstr_t path;checked(item->get_Path(path.GetAddress()),L"Task path");TASK_STATE state;checked(item->get_State(&state),L"Task state");
+            const wchar_t* states[]={L"Unknown",L"Disabled",L"Queued",L"Ready",L"Running"};
+            out.push_back({static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"});}
+        ComPtr<ITaskFolderCollection> folders;checked(folder->GetFolders(0,&folders),L"Enumerate task folders");checked(folders->get_Count(&n),L"Folder count");
+        for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");pending.push_back(child);}
+    }return out;
+}
+Rows security(const Target& t){
+    LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*2);host.MaximumLength=host.Length;
+    LSA_HANDLE h=nullptr;auto check=[](NTSTATUS s){if(s)throw Failure{L"Read LSA audit policy",LsaNtStatusToWinError(s),false};};
+    check(LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_AUDIT_INFORMATION,&h));Owner<LSA_HANDLE,LsaClose> policy(h);
+    PVOID data=nullptr;check(LsaQueryInformationPolicy(h,PolicyAuditEventsInformation,&data));Owner<PVOID,LsaFreeMemory> owned(data);
+    auto info=static_cast<POLICY_AUDIT_EVENTS_INFO*>(data);Rows out{{L"Auditing mode",L"Audit policy",info->AuditingMode?L"Enabled":L"Disabled"}};
+    const wchar_t* types[]={L"System",L"Logon",L"Object access",L"Privilege use",L"Process tracking",L"Policy change",L"Account management",L"Directory service access",L"Account logon"};
+    for(ULONG i=0;i<info->MaximumAuditEventCount;++i){auto flags=info->EventAuditingOptions[i];
+        out.push_back({i<std::size(types)?types[i]:std::to_wstring(i),L"Audit category",flags&1?(flags&2?L"Success and failure":L"Success"):(flags&2?L"Failure":L"None")});}return out;
+}
+}
+Rows inspect(Module m,const Target& t,const Cancel& stop){
+    if(!validMachine(t.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};
+    checkpoint(stop);
+    switch(m){
+    case Module::Information:if(t.machine.empty())return localSummary();return wmi(t,L"ROOT\\CIMV2",L"SELECT Caption,Version,CSName FROM Win32_OperatingSystem",L"CSName",L"Caption",L"Version",stop);
+    case Module::Computer:{
+        auto rows=wmi(t,L"ROOT\\CIMV2",L"SELECT Name,Manufacturer,Model FROM Win32_ComputerSystem",L"Name",L"Manufacturer",L"Model",stop);
+        if(t.machine.empty())appendRegistrations(rows);return rows;}
+    case Module::Configuration:{auto startup=wmi(t,L"ROOT\\CIMV2",L"SELECT Name,Location,Command FROM Win32_StartupCommand",L"Name",L"Location",L"Command",stop);if(t.machine.empty())appendBootRows(startup);for(auto& svc:services(t,stop)){if(startup.size()>=limit)break;startup.push_back({svc.name,L"Service startup",svc.type});}return startup;}
+    case Module::Disks:{auto disks=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,Model,Size FROM Win32_DiskDrive",L"DeviceID",L"Model",L"Size",stop);auto parts=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,Type,Size FROM Win32_DiskPartition",L"DeviceID",L"Type",L"Size",stop);
+        auto count=std::min(parts.size(),limit-disks.size());disks.insert(disks.end(),parts.begin(),parts.begin()+count);
+        if(disks.size()<limit&&t.machine.empty())appendVolumes(disks,stop);return disks;}
+    case Module::Performance:return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
+    case Module::Policy:{
+        ComPtr<IGroupPolicyObject> gpo;
+        checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
+        checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
+        wchar_t name[512]{};checked(gpo->GetDisplayName(name,512),L"Read Group Policy display name");Rows out;
+        for(auto section:{GPO_SECTION_MACHINE,GPO_SECTION_USER}){wchar_t path[1024]{};checked(gpo->GetFileSysPath(section,path,1024),L"Read Group Policy path");out.push_back({name,section==GPO_SECTION_MACHINE?L"Computer configuration":L"User configuration",path});}
+        return out;}
+    case Module::Devices:return devices(t,stop);case Module::Events:return events(t,stop);case Module::Services:return services(t,stop);
+    case Module::Certificates:return certificates(t,stop);case Module::Shares:case Module::Users:return net(t,m,stop);
+    case Module::Tasks:return tasks(t,stop);
+    case Module::Security:{
+        Rows rows;BYTE* data=nullptr;auto host=unc(t);
+        DWORD err=NetUserModalsGet(host.empty()?nullptr:host.c_str(),0,&data);Owner<BYTE*,NetApiBufferFree> owner(data);
+        if(err==NERR_Success){auto info=reinterpret_cast<USER_MODALS_INFO_0*>(data);
+            rows.push_back({L"Minimum password length",L"Account policy",std::to_wstring(info->usrmod0_min_passwd_len)});
+            rows.push_back({L"Password history length",L"Account policy",std::to_wstring(info->usrmod0_password_hist_len)});}
+        else rows.push_back({L"Account policy",L"Unavailable",describe({L"NetUserModalsGet",err,false})});
+        try{auto audit=security(t);rows.insert(rows.end(),audit.begin(),audit.end());}
+        catch(const Failure& f){if(err!=NERR_Success)throw;rows.push_back({L"Audit policy",L"Unavailable",describe(f)});}
+        return rows;}
+    }throw Failure{L"Unknown module",ERROR_NOT_SUPPORTED,false};
+}
+void changeService(const Target& t,const Text& name,bool start){
+    Owner<SC_HANDLE,CloseServiceHandle> scm(OpenSCManagerW(remote(t),nullptr,SC_MANAGER_CONNECT));wincheck(scm.p!=nullptr,L"Connect to SCM");
+    Owner<SC_HANDLE,CloseServiceHandle> service(OpenServiceW(scm.p,name.c_str(),start?SERVICE_START:SERVICE_STOP));wincheck(service.p!=nullptr,L"Open service");
+    SERVICE_STATUS status{};wincheck((start?StartServiceW(service.p,0,nullptr):ControlService(service.p,SERVICE_CONTROL_STOP,&status))!=0,L"Service control request");
+}
+}

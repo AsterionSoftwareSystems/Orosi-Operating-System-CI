@@ -1,0 +1,268 @@
+#include "console.hpp"
+#include "cpu_chart.hpp"
+#include <commctrl.h>
+#include <commdlg.h>
+#include <shellapi.h>
+#include <dwmapi.h>
+#include <uxtheme.h>
+#include <initguid.h>
+#include <oleacc.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <optional>
+namespace orosi {
+namespace {
+enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert};
+constexpr UINT Ready=WM_APP+1;
+struct Job{Module mode;Target target;unsigned serial;Text securityItem;};
+struct Response{Rows rows;Text error,securityItem,descriptor;};
+struct Worker{
+    std::mutex lock;std::condition_variable cv;std::optional<Job> job;std::optional<Response> result;
+    HWND hwnd{};bool quit=false;std::atomic<unsigned> serial{0};
+    void run(){
+        HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+        for(;;){std::unique_lock guard(lock);cv.wait(guard,[&]{return quit||job.has_value();});if(quit)break;
+            auto work=std::move(*job);job.reset();guard.unlock();Response reply;
+            try{checked(init,L"Initialize provider apartment");reply.securityItem=work.securityItem;if(reply.securityItem.empty())reply.rows=inspect(work.mode,work.target,[&]{return serial!=work.serial;});else reply.descriptor=permissions(work.mode,work.target,work.securityItem);}
+            catch(const Failure& e){reply.error=describe(e);}catch(...){reply.error=L"Provider failed to complete.";}
+            guard.lock();if(!quit&&serial==work.serial){result=std::move(reply);PostMessageW(hwnd,Ready,work.serial,0);}
+        }
+        if(SUCCEEDED(init))CoUninitialize();
+    }
+};
+Text caption(HWND c){int n=GetWindowTextLengthW(c);Text s(n+1,L'\0');s.resize(GetWindowTextW(c,s.data(),n+1));return s;}
+INT_PTR CALLBACK targetDialog(HWND h,UINT m,WPARAM wp,LPARAM lp){
+    if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,lp);SetDlgItemTextW(h,50,reinterpret_cast<Text*>(lp)->c_str());SendDlgItemMessageW(h,50,EM_SETLIMITTEXT,253,0);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(wp)==IDOK){auto s=caption(GetDlgItem(h,50));if(!validMachine(s)){MessageBoxW(h,L"Enter a computer name or DNS name.",L"Computer",MB_ICONWARNING);return TRUE;}
+        *reinterpret_cast<Text*>(GetWindowLongPtrW(h,DWLP_USER))=s;EndDialog(h,IDOK);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(wp)==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}return FALSE;
+}
+INT_PTR CALLBACK detailDialog(HWND h,UINT m,WPARAM w,LPARAM l){
+    if(m==WM_INITDIALOG){SetDlgItemTextW(h,51,reinterpret_cast<LPCWSTR>(l));return TRUE;}
+    if(m==WM_COMMAND&&(LOWORD(w)==IDOK||LOWORD(w)==IDCANCEL)){EndDialog(h,IDOK);return TRUE;}
+    return FALSE;
+}
+class Window{
+public:
+    Window(const Snapin& s,Target t,WorkspaceView v):active(&s),target(std::move(t)),initial(std::move(v)){}
+    HWND h{};
+    static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
+        auto self=reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+        if(msg==WM_NCCREATE){self=static_cast<Window*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);self->h=hwnd;SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
+        if(!self)return DefWindowProcW(hwnd,msg,w,l);
+        try{return self->dispatch(msg,w,l);}catch(const Failure& f){MessageBoxW(hwnd,describe(f).c_str(),L"Orosi Management Console",MB_ICONERROR);}
+        catch(...){MessageBoxW(hwnd,L"The operation could not complete.",L"Orosi Management Console",MB_ICONERROR);}
+        return msg==WM_CREATE?-1:0;
+    }
+    void shortcut(int id){command(id);}
+private:
+    const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
+    HWND tree{},list{},search{},status{},label{},chart{};CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
+    Rows rows;std::vector<size_t> shown;Text failure;bool loading=false,live=false;
+    Microsoft::WRL::ComPtr<IAccPropServices> acc;
+    HWND child(int id,const wchar_t* cls,const wchar_t* title,DWORD style){
+        HWND c=CreateWindowExW(0,cls,title,WS_VISIBLE|WS_CHILD|style,0,0,1,1,h,reinterpret_cast<HMENU>(INT_PTR(id)),nullptr,nullptr);
+        wincheck(c!=nullptr,L"Create console control");return c;
+    }
+    void fonts(){
+        HFONT next=CreateFontW(-MulDiv(10,dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+        wincheck(next!=nullptr,L"Create console font");
+        for(HWND c:{tree,list,search,status,label})SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(next),TRUE);
+        if(font)DeleteObject(font);font=next;
+    }
+    void theme(){
+        DWORD light=1,size=4;RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&size);
+        HIGHCONTRASTW hc{sizeof(hc)};SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0);
+        dark=!(hc.dwFlags&HCF_HIGHCONTRASTON)&&(appearance==2||(!appearance&&!light));
+        BOOL d=dark;DwmSetWindowAttribute(h,20,&d,sizeof(d));
+        auto bg=dark?RGB(32,32,32):GetSysColor(COLOR_WINDOW),fg=dark?RGB(245,245,245):GetSysColor(COLOR_WINDOWTEXT);
+        if(brush)DeleteObject(brush);brush=CreateSolidBrush(bg);
+        ListView_SetBkColor(list,bg);ListView_SetTextBkColor(list,bg);ListView_SetTextColor(list,fg);TreeView_SetBkColor(tree,bg);TreeView_SetTextColor(tree,fg);
+        for(HWND c:{tree,list,search})SetWindowTheme(c,dark?L"DarkMode_Explorer":L"Explorer",nullptr);
+        CheckMenuRadioItem(GetMenu(h),ThemeSystem,ThemeDark,ThemeSystem+appearance,MF_BYCOMMAND);
+        RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
+    }
+    void init(){
+        dpi=GetDpiForWindow(h);
+        tree=child(Tree,WC_TREEVIEWW,L"Management modules",TVS_HASLINES|TVS_LINESATROOT|TVS_HASBUTTONS|TVS_SHOWSELALWAYS|WS_TABSTOP);
+        list=child(List,WC_LISTVIEWW,L"Results",LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|LVS_OWNERDATA|WS_TABSTOP);
+        search=child(Search,L"EDIT",L"",ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP);SendMessageW(search,EM_SETLIMITTEXT,256,0);
+        chart=child(105,L"STATIC",L"Total processor utilization",SS_OWNERDRAW);ShowWindow(chart,SW_HIDE);
+        label=child(FilterLabel,L"STATIC",L"Filter results",SS_CENTERIMAGE);status=child(Status,L"STATIC",L"",SS_CENTERIMAGE|SS_PATHELLIPSIS);
+        if(SUCCEEDED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&acc)))){
+            for(auto [c,name]:{std::pair{tree,L"Management modules"},std::pair{list,L"Results"},std::pair{search,L"Filter results"},std::pair{status,L"Query status"}})
+                acc->SetHwndPropStr(c,DWORD(OBJID_CLIENT),CHILDID_SELF,PROPID_ACC_NAME,name);
+        }
+        ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
+        for(int i=0;i<3;++i){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};const wchar_t* names[]={L"Name",L"Type / source",L"Value / status"};col.cx=180;col.pszText=const_cast<LPWSTR>(names[i]);ListView_InsertColumn(list,i,&col);}
+        fonts();theme();worker->hwnd=h;std::thread([w=worker]{w->run();}).detach();
+        HTREEITEM root=nullptr,selected=nullptr;
+        for(auto& s:catalog()){TVINSERTSTRUCTW node{};node.hParent=root?root:TVI_ROOT;node.hInsertAfter=TVI_LAST;node.item.mask=TVIF_TEXT|TVIF_PARAM;node.item.pszText=const_cast<wchar_t*>(s.title);node.item.lParam=reinterpret_cast<LPARAM>(&s);
+            auto item=TreeView_InsertItem(tree,&node);if(!root)root=item;if(&s==active)selected=item;}
+        TreeView_Expand(tree,root,TVE_EXPAND);TreeView_SelectItem(tree,selected);apply(initial);SetFocus(tree);
+    }
+    static Text identity(const Row& r){Text result;constexpr wchar_t hex[]=L"0123456789abcdef";for(BYTE b:r.identity){result+=hex[b>>4];result+=hex[b&15];}return result;}
+    WorkspaceView currentView(){WorkspaceView v{caption(search),appearance,live};
+        WINDOWPLACEMENT wp{sizeof(wp)};if(GetWindowPlacement(h,&wp)){auto r=wp.rcNormalPosition;v.width=MulDiv(r.right-r.left,96,dpi);v.height=MulDiv(r.bottom-r.top,96,dpi);v.maximized=IsZoomed(h)!=FALSE;}
+        for(int i=0;i<3;++i)v.columns[i]=MulDiv(ListView_GetColumnWidth(list,i),96,dpi);
+        if(auto r=selected()){v.selectedName=r->name;v.selectedType=r->type;v.selectedIdentity=identity(*r);}return v;}
+    WorkspaceView pendingView;
+    void apply(const WorkspaceView& view){pendingView=view;
+        if(view.width&&view.height){SetWindowPos(h,nullptr,0,0,std::clamp(MulDiv(view.width,dpi,96),200,GetSystemMetrics(SM_CXVIRTUALSCREEN)),std::clamp(MulDiv(view.height,dpi,96),160,GetSystemMetrics(SM_CYVIRTUALSCREEN)),SWP_NOZORDER|SWP_NOMOVE|SWP_NOACTIVATE);
+            if(IsWindowVisible(h))ShowWindow(h,view.maximized?SW_MAXIMIZE:SW_RESTORE);}
+        layout();appearance=view.appearance;theme();SetWindowTextW(search,view.filter.c_str());live=view.live&&(active->id==Module::Events||active->id==Module::Performance);if(live)SetTimer(h,1,2000,nullptr);else KillTimer(h,1);}
+    void layout(){
+        if(!list)return;RECT r{};GetClientRect(h,&r);int w=r.right,ht=r.bottom;auto px=[&](int n){return MulDiv(n,dpi,96);};
+        int margin=px(8),nav=std::min(px(235),w/3),top=px(42),bottom=px(32),body=std::max(1,ht-top-bottom);
+        MoveWindow(label,margin,0,px(96),top,TRUE);MoveWindow(search,px(107),margin,std::max(1,w-px(117)),px(26),TRUE);
+        MoveWindow(tree,margin,top,nav-margin,body,TRUE);int plot=active->id==Module::Performance?std::min(px(160),body/3):0;
+        ShowWindow(chart,plot?SW_SHOWNA:SW_HIDE);if(plot)MoveWindow(chart,nav+margin,top,std::max(1,w-nav-2*margin),plot,TRUE);
+        MoveWindow(list,nav+margin,top+plot,std::max(1,w-nav-2*margin),std::max(1,body-plot),TRUE);
+        MoveWindow(status,margin,ht-bottom,w-2*margin,bottom,TRUE);
+        if(pendingView.columns[0]>0){for(int i=0;i<3;++i)ListView_SetColumnWidth(list,i,px(pendingView.columns[i]));return;}
+        auto width=std::max(w-nav-px(42),px(330));ListView_SetColumnWidth(list,0,2*width/5);ListView_SetColumnWidth(list,1,width/4);ListView_SetColumnWidth(list,2,width-2*width/5-width/4);
+    }
+    void refresh(bool poll=false){
+        loading=true;if(!poll){failure.clear();rows.clear();filter();}
+        SetWindowTextW(h,(Text(active->title)+L" — "+(target.machine.empty()?L"Local computer":target.machine)+L" — Orosi Management Console").c_str());
+        std::lock_guard guard(worker->lock);auto serial=++worker->serial;worker->result.reset();worker->job=Job{active->id,target,serial};worker->cv.notify_one();
+    }
+    void filter(){
+        Text q=caption(search);shown.clear();
+        auto match=[&](const Text& s){return q.empty()||(!s.empty()&&FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,s.c_str(),int(s.size()),q.c_str(),int(q.size()),nullptr,nullptr,nullptr,0)>=0);};
+        for(size_t i=0;i<rows.size();++i){auto& v=rows[i];if(match(v.name)||match(v.type)||match(v.value))shown.push_back(i);}
+        ListView_SetItemState(list,-1,0,LVIS_SELECTED|LVIS_FOCUSED);ListView_SetItemCountEx(list,int(shown.size()),0);InvalidateRect(list,nullptr,FALSE);
+        Text msg=loading?L"Reading system data…":!failure.empty()?failure:std::to_wstring(shown.size())+L" of "+std::to_wstring(rows.size())+L" returned items";
+        if(!loading&&failure.empty()&&active->id==Module::Events)msg+=L" · latest 128 records · "+target.channel;
+        if(rows.size()>=4096)msg+=L" · result limit reached";
+        SetWindowTextW(status,msg.c_str());NotifyWinEvent(EVENT_OBJECT_NAMECHANGE,status,OBJID_CLIENT,CHILDID_SELF);
+    }
+    const Row* selected(){int i=ListView_GetNextItem(list,-1,LVNI_SELECTED);return i>=0&&size_t(i)<shown.size()?&rows[shown[i]]:nullptr;}
+    void command(int id){
+        if(id==234){wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrDefExt=L"msc";of.lpstrFilter=L"Console files\0*.msc\0";of.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+            if(GetSaveFileNameW(&of))saveWorkspace(path,*active,target,currentView());return;}
+        if(id==Exit){DestroyWindow(h);return;}
+        if(id==Refresh){refresh();return;}
+        if(id==Connect||id==Local){Text name=id==Local?Text{}:target.machine;
+            if(id==Connect&&DialogBoxParamW(nullptr,MAKEINTRESOURCEW(2),h,targetDialog,reinterpret_cast<LPARAM>(&name))!=IDOK)return;
+            target.machine=name;cpu.reset();refresh();return;}
+        if(id>=ThemeSystem&&id<=ThemeDark){appearance=id-ThemeSystem;theme();return;}
+        if(id==MachineCerts){target.machineCertificates=!target.machineCertificates;CheckMenuItem(GetMenu(h),id,MF_BYCOMMAND|(target.machineCertificates?MF_CHECKED:MF_UNCHECKED));refresh();return;}
+        if(id==SelectChannel&&active->id==Module::Events){if(chooseChannel(h,target))refresh();return;}
+        if(id==LiveEvents&&active->id==Module::Events){live=!live;if(live)SetTimer(h,1,2000,nullptr);else KillTimer(h,1);return;}
+        if((id==ImportCert||id==ExportCert)&&active->id==Module::Certificates){if(auto r=selected()){auto copy=*r;certificateFile(h,target,copy,id==ImportCert);refresh();}return;}
+        if(id==231&&active->id==Module::Policy){if(auto r=selected())editRegistryPolicy(h,target,r->type==L"Computer configuration");refresh();return;}
+        if((id==MountFolder||id==UnmountFolder)&&active->id==Module::Disks){manageObject(h,id,target,selected());refresh();return;}
+        if(id>=CreateGroup&&id<=EndTask){
+            Module applies=id<=RemoveMember?Module::Users:id==CreateShare?Module::Shares:id<=DisableDevice?Module::Devices:Module::Tasks;
+            if(active->id==applies){manageObject(h,id,target,selected());refresh();}return;}
+        if(id==Editor){
+            if(active->id==Module::Performance){live=!live;if(live)SetTimer(h,1,2000,nullptr);else KillTimer(h,1);refresh();return;}
+            if(active->id==Module::Tasks){if(auto r=selected())command(r->value==L"Disabled"?EnableTask:DisableTask);return;}
+            nativeAction(h,active->id,target,selected(),rows);refresh();return;}
+        if(id==Open||id==InspectDocument){wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFilter=L"Management consoles (*.msc)\0*.msc\0";of.lpstrFile=path;of.nMaxFile=32768;of.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
+            if(GetOpenFileNameW(&of)){
+                if(id==InspectDocument){auto data=documentInfo(path);Text report;
+                    for(size_t i=0;i<std::min<size_t>(data.size(),16);++i)report+=data[i].type+L"    "+data[i].name+L"    "+data[i].value+L"\n";
+                    if(data.size()>16)report+=L"Additional entries: "+std::to_wstring(data.size()-16);
+                    MessageBoxW(h,report.c_str(),L"Console document",MB_OK);return;}
+                bool machine=false;auto s=recoveredFile(path,machine);
+                Target loaded{L"",machine};WorkspaceView view;
+                if(!s&&!loadWorkspace(path,s,loaded,view))s=openDocument(h,path);
+                if(s){target=std::move(loaded);auto root=TreeView_GetRoot(tree);auto item=root;
+                    while(item){TVITEMW v{};v.mask=TVIF_PARAM;v.hItem=item;TreeView_GetItem(tree,&v);
+                        if(reinterpret_cast<const Snapin*>(v.lParam)==s){if(TreeView_GetSelection(tree)==item)refresh();else TreeView_SelectItem(tree,item);apply(view);break;}
+                        item=item==root?TreeView_GetChild(tree,root):TreeView_GetNextSibling(tree,item);}
+                }
+            }return;}
+        auto row=selected();if(!row)return;Text detail=row->name+L"\r\n"+row->type+L"\r\n"+row->value;
+        if(id==SaveConsole&&active->id==Module::Computer&&row->type==L"Registered MMC snap-in"){
+            Text registration=row->value;wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFilter=L"Management consoles (*.msc)\0*.msc\0";of.lpstrDefExt=L"msc";of.lpstrFile=path;of.nMaxFile=32768;of.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+            if(GetSaveFileNameW(&of))saveRegisteredConsole(registration,path);return;}
+        if(id==Properties){detail=itemDetails(active->id,target,*row);DialogBoxParamW(nullptr,MAKEINTRESOURCEW(3),h,detailDialog,reinterpret_cast<LPARAM>(detail.c_str()));return;}
+        if(id==ReadPermissions&&hasPermissions(active->id)){
+            std::lock_guard guard(worker->lock);auto n=++worker->serial;worker->result.reset();worker->job=Job{active->id,target,n,row->name};worker->cv.notify_one();SetWindowTextW(status,L"Reading permissions...");return;}
+        if((id==EnableTask||id==DisableTask)&&active->id==Module::Tasks){
+            Text name=row->name;Text question=(id==EnableTask?L"Enable ":L"Disable ")+name+L" on "+(target.machine.empty()?L"this computer":target.machine)+L"?";
+            if(MessageBoxW(h,question.c_str(),L"Task Scheduler",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){enableTask(target,name,id==EnableTask);refresh();}return;}
+        if(id==Copy){HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,(detail.size()+1)*sizeof(wchar_t));wincheck(mem!=nullptr,L"Allocate clipboard");
+            auto data=GlobalLock(mem);if(!data){GlobalFree(mem);wincheck(false,L"Lock clipboard data");}memcpy(data,detail.c_str(),(detail.size()+1)*sizeof(wchar_t));GlobalUnlock(mem);
+            if(!OpenClipboard(h)){GlobalFree(mem);wincheck(false,L"Open clipboard");}
+            BOOL ok=EmptyClipboard()&&SetClipboardData(CF_UNICODETEXT,mem)!=nullptr;DWORD e=GetLastError();CloseClipboard();if(!ok){GlobalFree(mem);throw Failure{L"Copy row",e,false};}return;}
+        if((id==Start||id==Stop)&&active->id==Module::Services){
+            Text name=row->name;Text question=(id==Start?L"Start ":L"Stop ")+name+L" on "+(target.machine.empty()?L"this computer":target.machine)+L"?";
+            if(MessageBoxW(h,question.c_str(),L"Services",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){changeService(target,name,id==Start);refresh();}
+        }
+    }
+    LRESULT dispatch(UINT m,WPARAM w,LPARAM l){
+        switch(m){
+        case WM_CREATE:init();return 0;
+        case WM_TIMER:if(w==1&&live&&!loading)refresh(true);return 0;
+        case WM_SIZE:layout();return 0;
+        case WM_SETTINGCHANGE:if(list)theme();return 0;
+        case WM_DPICHANGED:{dpi=HIWORD(w);auto r=reinterpret_cast<RECT*>(l);fonts();SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOACTIVATE|SWP_NOZORDER);layout();return 0;}
+        case WM_INITMENUPOPUP:{auto menu=reinterpret_cast<HMENU>(w);const wchar_t* action=L"Edit selected setting...";
+            switch(active->id){case Module::Computer:case Module::Information:action=L"Save report...";break;
+            case Module::Events:action=L"Export selected event channel...";break;case Module::Devices:action=L"Scan for hardware changes";break;
+            case Module::Certificates:action=L"View selected certificate...";break;case Module::Tasks:action=L"Change enabled state...";break;
+            case Module::Performance:action=live?L"Stop live monitoring":L"Start live monitoring";break;default:break;}
+            if(GetMenuState(menu,Editor,MF_BYCOMMAND)!=UINT(-1)){
+                bool allowed=active->id==Module::Performance||active->id==Module::Devices||active->id==Module::Events||active->id==Module::Computer||active->id==Module::Information;
+                if(auto r=selected())allowed|=active->id==Module::Certificates||active->id==Module::Tasks||!settingLabel(active->id,*r).empty();
+                ModifyMenuW(menu,Editor,MF_BYCOMMAND|MF_STRING|(allowed&&!loading&&failure.empty()?MF_ENABLED:MF_GRAYED),Editor,action);}
+            for(int id:{Start,Stop})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Services&&selected()?MF_ENABLED:MF_GRAYED));
+            for(int id:{Copy,Properties})EnableMenuItem(menu,id,MF_BYCOMMAND|(selected()?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,231,MF_BYCOMMAND|(active->id==Module::Policy&&selected()?MF_ENABLED:MF_GRAYED));
+            for(int cmd:{MountFolder,UnmountFolder})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Disks&&target.machine.empty()&&selected()&&selected()->type==L"Volume"?MF_ENABLED:MF_GRAYED));
+            for(int cmd=CreateGroup;cmd<=EndTask;++cmd){
+                bool yes=cmd==CreateGroup?active->id==Module::Users:cmd<=RemoveMember?(active->id==Module::Users&&selected()&&selected()->type==L"Group"):
+                    cmd==CreateShare?active->id==Module::Shares:cmd<=DisableDevice?(active->id==Module::Devices&&selected()&&target.machine.empty()):
+                    (active->id==Module::Tasks&&selected());
+                EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
+            for(int cmd:{SelectChannel,LiveEvents})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Events?MF_ENABLED:MF_GRAYED));
+            CheckMenuItem(menu,LiveEvents,MF_BYCOMMAND|(active->id==Module::Events&&live?MF_CHECKED:MF_UNCHECKED));
+            for(int cmd:{ImportCert,ExportCert})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Certificates&&selected()?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,ReadPermissions,MF_BYCOMMAND|(selected()&&hasPermissions(active->id)?MF_ENABLED:MF_GRAYED));
+            for(int id:{EnableTask,DisableTask})EnableMenuItem(menu,id,MF_BYCOMMAND|(selected()&&active->id==Module::Tasks?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,SaveConsole,MF_BYCOMMAND|(active->id==Module::Computer&&selected()&&selected()->type==L"Registered MMC snap-in"?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,MachineCerts,MF_BYCOMMAND|(active->id==Module::Certificates?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,MachineCerts,MF_BYCOMMAND|(target.machineCertificates?MF_CHECKED:MF_UNCHECKED));return 0;}
+        case WM_COMMAND:if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE)filter();else command(LOWORD(w));return 0;
+        case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);KillTimer(h,1);live=false;active=reinterpret_cast<const Snapin*>(t->itemNew.lParam);cpu.reset();layout();refresh();}
+            if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;
+                if((item.mask&LVIF_TEXT)&&item.iItem>=0&&size_t(item.iItem)<shown.size()){auto& r=rows[shown[item.iItem]];auto& s=item.iSubItem==0?r.name:item.iSubItem==1?r.type:r.value;lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);}}
+            if(n->idFrom==List&&(n->code==NM_DBLCLK||n->code==NM_RETURN))command(Properties);return 0;}
+        case Ready:{
+            Response reply;
+            {std::lock_guard guard(worker->lock);if(!worker->result||w!=worker->serial)return 0;reply=std::move(*worker->result);worker->result.reset();}
+            if(!reply.securityItem.empty()){
+                Text detail=reply.securityItem+L"\r\n\r\n"+(reply.error.empty()?reply.descriptor:reply.error);
+                filter();DialogBoxParamW(nullptr,MAKEINTRESOURCEW(3),h,detailDialog,reinterpret_cast<LPARAM>(detail.c_str()));
+            }else{rows=std::move(reply.rows);failure=std::move(reply.error);loading=false;if(active->id==Module::Performance){cpu.record(rows);InvalidateRect(chart,nullptr,FALSE);}filter();if(!pendingView.selectedName.empty()){for(size_t i=0;i<shown.size();++i){const auto& r=rows[shown[i]];if(r.name==pendingView.selectedName&&r.type==pendingView.selectedType&&identity(r)==pendingView.selectedIdentity){ListView_SetItemState(list,int(i),LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);ListView_EnsureVisible(list,int(i),FALSE);break;}}pendingView.selectedName.clear();}}return 0;}
+        case WM_DRAWITEM:{auto d=reinterpret_cast<DRAWITEMSTRUCT*>(l);if(chart&&d->hwndItem==chart&&brush){cpu.paint(*d,font,brush,dark,dpi);return TRUE;}break;}
+        case WM_ERASEBKGND:if(brush){RECT r{};GetClientRect(h,&r);FillRect(reinterpret_cast<HDC>(w),&r,brush);return 1;}break;
+        case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:if(brush){auto dc=reinterpret_cast<HDC>(w);SetTextColor(dc,dark?RGB(245,245,245):GetSysColor(COLOR_WINDOWTEXT));SetBkColor(dc,dark?RGB(32,32,32):GetSysColor(COLOR_WINDOW));return reinterpret_cast<LRESULT>(brush);}break;
+        case WM_DESTROY:{std::lock_guard guard(worker->lock);worker->quit=true;++worker->serial;worker->cv.notify_one();PostQuitMessage(0);return 0;}
+        }return DefWindowProcW(h,m,w,l);
+    }
+public:~Window(){if(font)DeleteObject(font);if(brush)DeleteObject(brush);}
+};
+}
+int show(const Snapin& s,Target target,WorkspaceView view){
+    INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_TREEVIEW_CLASSES|ICC_LISTVIEW_CLASSES};wincheck(InitCommonControlsEx(&cc)!=0,L"Initialize common controls");
+    bool maximized=view.maximized;Window app(s,std::move(target),std::move(view));WNDCLASSW wc{};wc.lpfnWndProc=Window::proc;wc.hInstance=GetModuleHandleW(nullptr);wc.hIcon=LoadIconW(wc.hInstance,MAKEINTRESOURCEW(1));wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"Orosi.ManagementConsole";wc.lpszMenuName=MAKEINTRESOURCEW(1);
+    wincheck(RegisterClassW(&wc)!=0,L"Register console window");
+    auto h=CreateWindowW(wc.lpszClassName,L"Orosi Management Console",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1000,680,nullptr,nullptr,wc.hInstance,&app);
+    wincheck(h!=nullptr,L"Create console");ShowWindow(h,maximized?SW_SHOWMAXIMIZED:SW_SHOWNORMAL);
+    MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
+        if(msg.message==WM_KEYDOWN){if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='S'){SendMessageW(h,WM_COMMAND,234,0);continue;}if(msg.wParam==VK_F5){app.shortcut(Refresh);continue;}
+            if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='F'){SetFocus(GetDlgItem(h,Search));continue;}
+            if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}}
+        if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+    }return int(msg.wParam);
+}
+}

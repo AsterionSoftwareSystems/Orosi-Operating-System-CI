@@ -1,0 +1,59 @@
+# Management Renaissance: the native management console (ORSI-INTEGRATION-PLAN.md, lane 1).
+# The application sources under src/, resources/ and tests/ are the Codex delivery, imported
+# unmodified (see NOTICE.md). The MFC42 adapter of the delivery is not built in Orosi.
+# Built only here: the consoles are installed by the module lanes once they qualify.
+
+# The sources reach Orosi files of the applications they succeed through "../upstream/...";
+# serve those paths from the tree itself (one copy) via a configure-time mirror.
+set(_mr_mirror ${CMAKE_CURRENT_BINARY_DIR}/mirror)
+foreach(_f
+        mmc_new/resources/mmc.ico
+        mscutils/compmgmt.msc mscutils/devmgmt.msc mscutils/diskmgmt.msc mscutils/eventvwr.msc
+        mscutils/services.msc mscutils/certmgr.msc mscutils/certlm.msc mscutils/lusrmgr.msc
+        mscutils/certmgr/CCert.hpp
+        msinfo32/resource.h msinfo32/lang/en-US.rc msinfo32/lang/ja-JP.rc msinfo32/lang/zh-CN.rc)
+    configure_file(${REACTOS_SOURCE_DIR}/base/applications/${_f}
+                   ${_mr_mirror}/upstream/base/applications/${_f} COPYONLY)
+endforeach()
+file(MAKE_DIRECTORY ${_mr_mirror}/anchor)
+
+file(GLOB _mr_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+list(REMOVE_ITEM _mr_sources
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/window.cpp)
+
+add_library(mmc_renaissance_core STATIC ${_mr_sources})
+set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD 20)
+set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD_REQUIRED ON)
+set_target_cpp_properties(mmc_renaissance_core WITH_EXCEPTIONS WITH_RTTI)
+target_compile_definitions(mmc_renaissance_core PUBLIC UNICODE _UNICODE NOMINMAX)
+target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor
+    PRIVATE ${_mr_mirror}/upstream/base/applications/msinfo32)
+# The delivery is compiled as handed over; its one -Werror finding (settings.cpp:18) goes back to Codex.
+target_compile_options(mmc_renaissance_core PRIVATE -Wno-misleading-indentation)
+target_link_libraries(mmc_renaissance_core cppstl cpprt atl_classes comsupp uuid)
+add_dependencies(mmc_renaissance_core psdk)
+
+function(add_mmc_renaissance_program _target _console)
+    add_executable(${_target} ${ARGN})
+    set_property(TARGET ${_target} PROPERTY CXX_STANDARD 20)
+    set_target_cpp_properties(${_target} WITH_EXCEPTIONS WITH_RTTI)
+    target_include_directories(${_target} PRIVATE resources src ${_mr_mirror}/anchor)
+    set_module_type(${_target} ${_console} UNICODE)
+    target_link_libraries(${_target} mmc_renaissance_core cppstl cpprt uuid)
+    add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
+                   advapi32 setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
+                   oleacc msvcrt kernel32 ntdll)
+endfunction()
+
+add_mmc_renaissance_program(mmc_renaissance win32gui src/main.cpp src/window.cpp resources/console.rc)
+
+# The delivery's regression programs, for the Orosi VM legs (not installed).
+add_mmc_renaissance_program(mmc_renaissance_provider_tests win32cui tests/providers.cpp resources/console.rc)
+add_mmc_renaissance_program(mmc_renaissance_compatibility_tests win32cui tests/compatibility.cpp resources/console.rc)
+add_executable(mmc_renaissance_window_tests tests/window.cpp)
+set_property(TARGET mmc_renaissance_window_tests PROPERTY CXX_STANDARD 20)
+set_target_cpp_properties(mmc_renaissance_window_tests WITH_EXCEPTIONS WITH_RTTI)
+set_module_type(mmc_renaissance_window_tests win32cui UNICODE)
+target_link_libraries(mmc_renaissance_window_tests cppstl cpprt)
+add_importlibs(mmc_renaissance_window_tests comctl32 user32 msvcrt kernel32 ntdll)

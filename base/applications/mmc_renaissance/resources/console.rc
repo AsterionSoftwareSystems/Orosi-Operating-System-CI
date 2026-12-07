@@ -1,0 +1,154 @@
+#include <windows.h>
+1 ICON "../upstream/base/applications/mmc_new/resources/mmc.ico"
+1 RT_MANIFEST "console.manifest"
+101 RCDATA "../upstream/base/applications/mscutils/compmgmt.msc"
+102 RCDATA "../upstream/base/applications/mscutils/devmgmt.msc"
+103 RCDATA "../upstream/base/applications/mscutils/diskmgmt.msc"
+104 RCDATA "../upstream/base/applications/mscutils/eventvwr.msc"
+105 RCDATA "../upstream/base/applications/mscutils/services.msc"
+106 RCDATA "../upstream/base/applications/mscutils/certmgr.msc"
+107 RCDATA "../upstream/base/applications/mscutils/certlm.msc"
+108 RCDATA "../upstream/base/applications/mscutils/lusrmgr.msc"
+1 MENU
+BEGIN
+ POPUP "&Console"
+ BEGIN
+  MENUITEM "&Open console file...",208
+  MENUITEM "Save workspace as...\tCtrl+S",234
+  MENUITEM "&Inspect console document...",215
+  MENUITEM "&Save selected snap-in console...",214
+  MENUITEM "&Connect to computer...",203
+  MENUITEM "Use &local computer",204
+  MENUITEM SEPARATOR
+  MENUITEM "E&xit",209
+ END
+ POPUP "&Action"
+ BEGIN
+  MENUITEM "&Refresh\tF5",200
+  MENUITEM "&Properties",201
+  MENUITEM "Read &permissions...",216
+  MENUITEM "&Copy row\tCtrl+C",205
+  MENUITEM "&Configure module...",202
+  MENUITEM SEPARATOR
+  MENUITEM "S&tart selected service...",206
+  MENUITEM "St&op selected service...",207
+  MENUITEM "Local &machine certificates",213
+  MENUITEM "&Enable selected task...",217
+  MENUITEM "&Disable selected task...",218
+  MENUITEM "Select event channel...",219
+  MENUITEM "Live event updates",220
+  MENUITEM "Import certificate into selected store...",221
+  MENUITEM "Export selected certificate...",222
+  MENUITEM "Create local group...",223
+  MENUITEM "Add group member...",224
+  MENUITEM "Remove group member...",225
+  MENUITEM "Create shared folder...",226
+  MENUITEM "Enable selected device...",227
+  MENUITEM "Disable selected device...",228
+  MENUITEM "Run selected task...",229
+  MENUITEM "Stop selected task...",230
+  MENUITEM "Edit registry policy...",231
+  MENUITEM "Mount selected volume in folder...",232
+  MENUITEM "Remove folder mount point...",233
+ END
+ POPUP "&Appearance"
+ BEGIN
+  MENUITEM "&System",210
+  MENUITEM "&Light",211
+  MENUITEM "&Dark",212
+ END
+END
+2 DIALOGEX 0,0,220,74
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Connect to computer"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "&Computer name (blank for local)",-1,8,7,204,12
+ EDITTEXT 50,8,21,204,14,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "Connect",IDOK,102,49,52,17
+ PUSHBUTTON "Cancel",IDCANCEL,160,49,52,17
+END
+5 DIALOGEX 0,0,315,147
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Console document"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "Scope nodes",-1,7,9,110,14
+  LTEXT "View",-1,184,9,26,14
+  COMBOBOX 74,211,6,96,80,CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP
+ LISTBOX 70,7,29,300,86,LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ PUSHBUTTON "Restore snap-in",71,7,121,66,17
+  PUSHBUTTON "Built-in module",72,77,121,66,17
+  PUSHBUTTON "Save as...",73,147,121,66,17
+ DEFPUSHBUTTON "Close",IDOK,229,121,77,17
+END
+9 DIALOGEX 0,0,325,156
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Registry policy"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "Policy subkey",-1,7,7,310,11
+ EDITTEXT 100,7,20,310,14,ES_AUTOHSCROLL
+ LTEXT "Value name",-1,7,40,310,11
+ EDITTEXT 101,7,53,310,14,ES_AUTOHSCROLL
+ COMBOBOX 102,7,75,145,80,CBS_DROPDOWNLIST|WS_TABSTOP
+ LTEXT "Value data",-1,7,94,310,10
+ EDITTEXT 103,7,107,310,14,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "Review...",IDOK,203,132,54,17
+ PUSHBUTTON "Cancel",IDCANCEL,263,132,54,17
+END
+8 DIALOGEX 0,0,306,115
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Configure object"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "",90,7,6,292,12
+ EDITTEXT 91,7,20,291,15,ES_AUTOHSCROLL
+ LTEXT "",92,7,41,292,13
+ EDITTEXT 93,7,57,291,15,ES_AUTOHSCROLL
+ DEFPUSHBUTTON "Continue",IDOK,186,88,54,17
+ PUSHBUTTON "Cancel",IDCANCEL,245,88,54,17
+END
+7 DIALOGEX 0,0,330,200
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Choose event channel"
+FONT 9,"Segoe UI"
+BEGIN
+ LISTBOX 72,6,6,318,160,LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP|WS_BORDER
+ DEFPUSHBUTTON "Open",IDOK,210,174,52,17
+ PUSHBUTTON "Cancel",IDCANCEL,270,174,52,17
+END
+6 DIALOGEX 0,0,430,226
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Orosi snap-in host"
+FONT 9,"Segoe UI"
+BEGIN
+ CONTROL "",80,"SysTreeView32",WS_BORDER|WS_TABSTOP|0x0027,5,5,152,188
+ CONTROL "",81,"SysListView32",WS_BORDER|WS_TABSTOP|0x0001,160,5,265,188
+ LTEXT "",82,5,198,336,20
+ DEFPUSHBUTTON "Keep and close",IDOK,345,199,80,17
+END
+4 DIALOGEX 0,0,285,98
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Configure selected item"
+FONT 9,"Segoe UI"
+BEGIN
+ LTEXT "",60,8,6,269,32
+ EDITTEXT 61,8,42,269,15,ES_AUTOHSCROLL
+ COMBOBOX 62,8,42,269,80,CBS_DROPDOWNLIST|WS_TABSTOP
+ DEFPUSHBUTTON "Apply",IDOK,166,72,52,17
+ PUSHBUTTON "Cancel",IDCANCEL,224,72,52,17
+END
+3 DIALOGEX 0,0,330,190
+STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
+CAPTION "Item details"
+FONT 9,"Segoe UI"
+BEGIN
+ EDITTEXT 51,6,6,318,155,ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY|WS_VSCROLL|WS_TABSTOP
+ DEFPUSHBUTTON "Close",IDOK,270,169,54,15
+END
+#pragma code_page(65001)
+#include "../upstream/base/applications/msinfo32/resource.h"
+#include "../upstream/base/applications/msinfo32/lang/en-US.rc"
+#include "../upstream/base/applications/msinfo32/lang/ja-JP.rc"
+#include "../upstream/base/applications/msinfo32/lang/zh-CN.rc"

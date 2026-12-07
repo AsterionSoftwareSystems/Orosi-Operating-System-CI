@@ -18,12 +18,36 @@ int wmain(int argc,wchar_t** argv){
             catch(const Failure& f){if(f.code!=ERROR_REVISION_MISMATCH)throw;}
             CoUninitialize();return 0;
         }
-        if(argc!=1&&!(argc==2&&Text(argv[1])==L"loopback"))return 23;
+        if(argc!=1&&!(argc==2&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read")))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));wincheck(GetComputerNameW(name,&length)!=0,L"Local computer name");Target target{name,false};
             auto svc=inspect(Module::Services,target,[]{return false;});
             if(svc.empty())return 11;
             std::wcout<<L"Named computer SCM returned "<<svc.size()<<L" services.\n";return 0;
+        }
+        if(argc==2&&Text(argv[1])==L"secpol-read"){
+            // Orosi VM readback for the Local Security Policy read tree (secpol). Reads real LSA/SAM
+            // state on the VM and checks invariants that only hold if the contracts returned live data.
+            Target target{};
+            auto rows=inspect(Module::Security,target,[]{return false;});
+            if(rows.empty())return 30;
+            auto hasType=[&](const Text& t){for(auto& r:rows)if(r.type==t)return true;return false;};
+            // Every scope-tree leaf (views.cpp navigation) must have rows so its node is not empty.
+            if(!hasType(L"Password Policy")||!hasType(L"Account Lockout Policy")||
+               !hasType(L"Audit Policy")||!hasType(L"User Rights Assignment"))return 31;
+            // Account Policies really came from NetUserModalsGet (not the "Unavailable" fallback).
+            bool pwdLen=false;
+            for(auto& r:rows)if(r.type==L"Password Policy"&&r.name==L"Minimum password length"&&!r.value.empty()&&r.value[0]>=L'0'&&r.value[0]<=L'9')pwdLen=true;
+            if(!pwdLen)return 32;
+            // User Rights Assignment: the full privilege/logon-right set is enumerated, and a right
+            // that is always held on a default install resolves to real accounts (proves
+            // LsaEnumerateAccountsWithUserRight + SID resolution worked end to end).
+            int rights=0;bool changeNotify=false;
+            for(auto& r:rows)if(r.type==L"User Rights Assignment"){++rights;if(r.name==L"SeChangeNotifyPrivilege"&&!r.value.empty())changeNotify=true;}
+            if(rights!=29)return 33;
+            if(!changeNotify)return 34;
+            std::wcout<<L"secpol read tree: "<<rows.size()<<L" rows across 4 scope nodes; "<<rights<<L" user-right rows.\n";
+            CoUninitialize();return 0;
         }
         if(catalog().size()!=14||!validMachine(L"lab-01.example.test")||validMachine(L"-bad")||validMachine(L"host/path")||quote(L"a b\\")!=L"\"a b\\\\\"")return 2;
         std::set<Module> ids;int actual=0;

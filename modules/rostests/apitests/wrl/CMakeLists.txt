@@ -1,6 +1,7 @@
 
 list(APPEND SOURCE
     ComPtr.cpp
+    Implements.cpp
     testlist.c)
 
 add_executable(wrl_apitest ${SOURCE})

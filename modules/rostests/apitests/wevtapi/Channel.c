@@ -16,6 +16,7 @@
 #include <winevt.h>
 #include <evntprov.h>
 #include <stdio.h>
+#include <sddl.h>
 
 #define WINEVT          L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WINEVT"
 #define PUBLISHER_NAME  L"Orosi-Test-WevtapiChannel"
@@ -252,6 +253,54 @@ static void test_hostile(void)
     if (query) EvtClose(query);
 }
 
+/* C1: the live registry watch turns write access to WINEVT into log-file creation, so as on
+ * Win11 only Administrators, SYSTEM, TrustedInstaller (and CREATOR OWNER) may write there */
+static void test_acl(PCWSTR sub)
+{
+    const DWORD writes = KEY_SET_VALUE | KEY_CREATE_SUB_KEY | KEY_CREATE_LINK | DELETE | WRITE_DAC |
+                         WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
+    WCHAR path[128];
+    BYTE buffer[4096];
+    DWORD size = sizeof(buffer), i;
+    PSECURITY_DESCRIPTOR sd = (PSECURITY_DESCRIPTOR)buffer;
+    BOOL present, defaulted;
+    PACL dacl = NULL;
+    HKEY key;
+    LONG err;
+
+    swprintf(path, ARRAYSIZE(path), WINEVT L"\\%s", sub);
+    err = RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, READ_CONTROL, &key);
+    ok(err == ERROR_SUCCESS, "%ls: open %ld\n", sub, err);
+    if (err)
+        return;
+    err = RegGetKeySecurity(key, DACL_SECURITY_INFORMATION, sd, &size);
+    RegCloseKey(key);
+    ok(err == ERROR_SUCCESS, "%ls: security %ld\n", sub, err);
+    if (err || !GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted))
+        return;
+    ok(present && dacl != NULL, "%ls: no DACL (everyone may write)\n", sub);
+    if (!present || !dacl)
+        return;
+    for (i = 0; i < dacl->AceCount; i++)
+    {
+        ACCESS_ALLOWED_ACE *ace;
+        PSID sid;
+        PWSTR text = NULL;
+        BOOL trusted;
+
+        if (!GetAce(dacl, i, (PVOID *)&ace) || ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE ||
+            (ace->Header.AceFlags & INHERIT_ONLY_ACE) || !(ace->Mask & writes))
+            continue;
+        sid = (PSID)&ace->SidStart;
+        ConvertSidToStringSidW(sid, &text);
+        trusted = IsWellKnownSid(sid, WinBuiltinAdministratorsSid) || IsWellKnownSid(sid, WinLocalSystemSid) ||
+                  IsWellKnownSid(sid, WinCreatorOwnerSid) ||
+                  (text && !wcscmp(text, L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"));
+        ok(trusted, "%ls: %ls may write (mask 0x%lx)\n", sub, text ? text : L"?", ace->Mask);
+        if (text) LocalFree(text);
+    }
+}
+
 START_TEST(Channel)
 {
     HANDLE signals[3];
@@ -267,6 +316,8 @@ START_TEST(Channel)
         return;
     }
     RegCloseKey(key);
+    test_acl(L"Channels");
+    test_acl(L"Publishers");
 
     unregister_all();
     ok(register_channel(CHANNEL, 1), "cannot register the channel\n");

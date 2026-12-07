@@ -215,6 +215,7 @@ typedef struct _EVTLOGFILE
     ULONG OffsetInfoSize;
     ULONG OffsetInfoNext;
     BOOLEAN ReadOnly;
+    PVOID Evtx;         /* a .evtx log: the evtxlib store, and none of the fields above beyond the callbacks */
 } EVTLOGFILE, *PEVTLOGFILE;
 
 
@@ -290,6 +291,14 @@ ULONG
 NTAPI
 ElfGetFlags(
     IN PEVTLOGFILE LogFile);
+
+/* The next existing record number after (Forward) or before RecordNumber, 0 when unknown */
+ULONG
+NTAPI
+ElfGetNextRecordNumber(
+    IN PEVTLOGFILE LogFile,
+    IN ULONG RecordNumber,
+    IN BOOLEAN Forward);
 
 #if DBG
 VOID PRINT_HEADER(PEVENTLOGHEADER Header);

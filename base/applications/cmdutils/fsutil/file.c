@@ -9,6 +9,12 @@
 #include <winternl.h>
 #include <winioctl.h>
 
+#ifndef STATUS_NO_MORE_EAS
+#define STATUS_NO_MORE_EAS ((NTSTATUS)0x80000012L)
+#endif
+#ifndef STATUS_BUFFER_OVERFLOW
+#define STATUS_BUFFER_OVERFLOW ((NTSTATUS)0x80000005L)
+#endif
 #ifndef STATUS_NO_EAS_ON_FILE
 #define STATUS_NO_EAS_ON_FILE ((NTSTATUS)0xC0000052L)
 #endif
@@ -437,6 +443,8 @@ QueryExtentsMain(int argc, const TCHAR *argv[])
         if (!Ok && Error != ERROR_MORE_DATA)
             break;
 
+        if (Extents->ExtentCount == 0)
+            break;
         Vcn = Extents->StartingVcn.QuadPart;
         for (DWORD i = 0; i < Extents->ExtentCount && (ULONGLONG)Vcn < EndVcn; i++)
         {
@@ -619,9 +627,15 @@ SetZeroDataMain(int argc, const TCHAR *argv[])
     if (argc < 4)
         return Usage(_T("setZeroData offset=<val> length=<val> <filename>"),
                      _T("setZeroData offset=100 length=150 C:\\testfile.txt"), 0);
-    if (!ParseNamedNumber(argv[1], _T("offset"), &Offset) || !ParseNamedNumber(argv[2], _T("length"), &Length))
+    if (!ParseNamedNumber(argv[1], _T("offset"), &Offset) || !ParseNamedNumber(argv[2], _T("length"), &Length) ||
+        Offset > (ULONGLONG)MAXLONGLONG || Length > (ULONGLONG)MAXLONGLONG)
         return Usage(_T("setZeroData offset=<val> length=<val> <filename>"),
                      _T("setZeroData offset=100 length=150 C:\\testfile.txt"), 1);
+    if (Offset + Length > (ULONGLONG)MAXLONGLONG)
+    {
+        PrintErrorMessage(ERROR_INVALID_PARAMETER);
+        return 1;
+    }
 
     Handle = OpenTarget(argv[3], GENERIC_WRITE, 0);
     if (Handle == INVALID_HANDLE_VALUE)
@@ -684,12 +698,14 @@ QueryEaMain(int argc, const TCHAR *argv[])
 
     Status = NtQueryEaFile(Handle, &Iosb, Buffer, sizeof(Buffer), FALSE, NULL, 0, NULL, TRUE);
     CloseHandle(Handle);
-    if (Status == STATUS_NO_EAS_ON_FILE)
+    if (Status == STATUS_NO_EAS_ON_FILE || Status == STATUS_NO_MORE_EAS ||
+        (Status == STATUS_BUFFER_OVERFLOW && Iosb.Information == 0))
     {
         _ftprintf(stdout, _T("\nThe file %s does not have Extended Attributes (EAs).\n"), argv[1]);
         return 0;
     }
-    if (!NT_SUCCESS(Status))
+    /* On overflow the buffer still holds the complete entries that fit */
+    if (!NT_SUCCESS(Status) && Status != STATUS_BUFFER_OVERFLOW)
         return StatusError(Status);
 
     _ftprintf(stdout, _T("\nExtended Attributes (EA) information for file %s:\n"), argv[1]);

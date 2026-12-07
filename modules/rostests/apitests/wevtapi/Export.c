@@ -158,6 +158,169 @@ static void temp_name(WCHAR *path, const WCHAR *tag)
     DeleteFileW(path);
 }
 
+/* --------------------------------------------------------------------------
+ * A hand-made file with hostile offsets: the reader must skip those records and live
+ * -------------------------------------------------------------------------- */
+
+struct builder
+{
+    BYTE *c;                     /* the chunk */
+    DWORD pos;
+};
+
+static void b8(struct builder *b, BYTE v) { if (b->pos < CHUNK_SIZE) b->c[b->pos++] = v; }
+static void b16(struct builder *b, WORD v) { b8(b, (BYTE)v); b8(b, (BYTE)(v >> 8)); }
+static void b32(struct builder *b, DWORD v) { b16(b, (WORD)v); b16(b, (WORD)(v >> 16)); }
+static void b64(struct builder *b, ULONGLONG v) { b32(b, (DWORD)v); b32(b, (DWORD)(v >> 32)); }
+
+/* a name reference with the name defined right here */
+static void bname(struct builder *b, const WCHAR *name)
+{
+    DWORD i, len = lstrlenW(name);
+    b32(b, b->pos + 4);
+    b32(b, 0);
+    b16(b, 0);
+    b16(b, (WORD)len);
+    for (i = 0; i < len; i++) b16(b, name[i]);
+    b16(b, 0);
+}
+
+static void bopen(struct builder *b, const WCHAR *name)
+{
+    b8(b, 0x01);
+    b16(b, 0xFFFF);
+    b32(b, 0);                   /* data size: not used by readers */
+    bname(b, name);
+    b8(b, 0x02);
+}
+
+static void btext_element(struct builder *b, const WCHAR *name, const WCHAR *text)
+{
+    DWORD i, len = lstrlenW(text);
+    bopen(b, name);
+    b8(b, 0x05); b8(b, 0x01); b16(b, (WORD)len);
+    for (i = 0; i < len; i++) b16(b, text[i]);
+    b8(b, 0x04);
+}
+
+static DWORD brecord_start(struct builder *b, ULONGLONG id)
+{
+    DWORD start = b->pos;
+    b32(b, 0x00002a2a);
+    b32(b, 0);
+    b64(b, id);
+    b64(b, 0x01DB000000000000ULL);
+    b8(b, 0x0F); b8(b, 1); b8(b, 1); b8(b, 0);
+    return start;
+}
+
+static void brecord_end(struct builder *b, DWORD start)
+{
+    DWORD size = b->pos + 4 - start;
+    b32(b, size);
+    memcpy(b->c + start + 4, &size, 4);
+}
+
+static void bvalid(struct builder *b, ULONGLONG id, const WCHAR *idtext)
+{
+    DWORD r = brecord_start(b, id);
+    bopen(b, L"Event");
+    bopen(b, L"System");
+    btext_element(b, L"EventID", L"7");
+    btext_element(b, L"EventRecordID", idtext);
+    btext_element(b, L"Channel", L"Malformed");
+    b8(b, 0x04);
+    b8(b, 0x04);
+    b8(b, 0x00);
+    b32(b, 0);                   /* no substitution values */
+    brecord_end(b, r);
+}
+
+static void test_malformed(void)
+{
+    BYTE *f = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 4096 + CHUNK_SIZE);
+    struct builder b;
+    WCHAR path[MAX_PATH], *xml[8] = { 0 };
+    DWORD r, def, state, n, i, last = 0, done;
+    HANDLE file;
+
+    if (!f) return;
+    b.c = f + 4096;
+    b.pos = 512;
+
+    last = b.pos;
+    bvalid(&b, 1, L"1");
+
+    /* element name offset that wraps a 32-bit sum (0xFFFFFFFA + 8 = 2) */
+    last = b.pos;
+    r = brecord_start(&b, 2);
+    b8(&b, 0x01); b16(&b, 0xFFFF); b32(&b, 0); b32(&b, 0xFFFFFFFA); b8(&b, 0x03);
+    b8(&b, 0x00); b32(&b, 0);
+    brecord_end(&b, r);
+
+    /* template definition offset that wraps (0xFFFFFFF0 + 24 = 8) */
+    last = b.pos;
+    r = brecord_start(&b, 3);
+    b8(&b, 0x0C); b8(&b, 0x01); b32(&b, 0); b32(&b, 0xFFFFFFF0);
+    b32(&b, 0);
+    brecord_end(&b, r);
+
+    /* a template whose body instantiates itself twice: exponential without a budget */
+    last = b.pos;
+    r = brecord_start(&b, 4);
+    b8(&b, 0x0C); b8(&b, 0x01); b32(&b, 0x11111111);
+    def = b.pos + 4;
+    b32(&b, def);                /* inline definition */
+    b32(&b, 0);                  /* next template */
+    b32(&b, 0x11111111); b32(&b, 0); b32(&b, 0); b32(&b, 0);     /* GUID */
+    b32(&b, 4 + 10 + 10 + 1);    /* body size */
+    b8(&b, 0x0F); b8(&b, 1); b8(&b, 1); b8(&b, 0);
+    b8(&b, 0x0C); b8(&b, 0x01); b32(&b, 0x11111111); b32(&b, def);
+    b8(&b, 0x0C); b8(&b, 0x01); b32(&b, 0x11111111); b32(&b, def);
+    b8(&b, 0x00);
+    b32(&b, 0);                  /* no values */
+    brecord_end(&b, r);
+
+    last = b.pos;
+    bvalid(&b, 5, L"5");
+
+    /* chunk header and checksums, file header */
+    memcpy(b.c, "ElfChnk", 8);
+    *(ULONGLONG *)(b.c + 8) = 1; *(ULONGLONG *)(b.c + 16) = 5;
+    *(ULONGLONG *)(b.c + 24) = 1; *(ULONGLONG *)(b.c + 32) = 5;
+    *(DWORD *)(b.c + 40) = 128;
+    *(DWORD *)(b.c + 44) = last;
+    *(DWORD *)(b.c + 48) = b.pos;
+    *(DWORD *)(b.c + 52) = ~crc_update(0xFFFFFFFF, b.c + 512, b.pos - 512);
+    state = crc_update(0xFFFFFFFF, b.c, 120);
+    state = crc_update(state, b.c + 128, 384);
+    *(DWORD *)(b.c + 124) = ~state;
+    memcpy(f, "ElfFile", 8);
+    *(ULONGLONG *)(f + 16) = 0; *(ULONGLONG *)(f + 24) = 6;
+    *(DWORD *)(f + 32) = 128; *(WORD *)(f + 36) = 1; *(WORD *)(f + 38) = 3;
+    *(WORD *)(f + 40) = 4096; *(WORD *)(f + 42) = 1;
+    *(DWORD *)(f + 124) = ~crc_update(0xFFFFFFFF, f, 120);
+
+    temp_name(path, L"bad");
+    file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    ok(file != INVALID_HANDLE_VALUE, "cannot create %s: %lu\n", wine_dbgstr_w(path), GetLastError());
+    if (file != INVALID_HANDLE_VALUE)
+    {
+        ok(WriteFile(file, f, 4096 + CHUNK_SIZE, &done, NULL), "WriteFile failed: %lu\n", GetLastError());
+        CloseHandle(file);
+        /* the three hostile records are skipped; the two around them are read */
+        n = collect(path, NULL, EvtQueryFilePath, xml, ARRAY_SIZE(xml));
+        ok(n == 2, "malformed file: %lu events, expected 2\n", n);
+        ok(n >= 1 && xml[0] && wcsstr(xml[0], L"<EventRecordID>1</EventRecordID>") != NULL, "first event: %s\n",
+           n >= 1 ? wine_dbgstr_w(xml[0]) : "none");
+        ok(n >= 2 && xml[1] && wcsstr(xml[1], L"<EventRecordID>5</EventRecordID>") != NULL, "second event: %s\n",
+           n >= 2 ? wine_dbgstr_w(xml[1]) : "none");
+        for (i = 0; i < n && i < ARRAY_SIZE(xml); i++) HeapFree(GetProcessHeap(), 0, xml[i]);
+        DeleteFileW(path);
+    }
+    HeapFree(GetProcessHeap(), 0, f);
+}
+
 START_TEST(Export)
 {
     static const BYTE blob[] = { 0x00, 0x01, 0x7f, 0x80, 0xfe, 0xff };
@@ -183,6 +346,8 @@ START_TEST(Export)
         Sleep(50);
     }
     DeregisterEventSource(source);
+
+    test_malformed();
 
     temp_name(file, L"a");
     temp_name(file2, L"b");

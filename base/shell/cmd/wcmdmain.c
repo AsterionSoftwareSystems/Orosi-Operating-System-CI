@@ -789,6 +789,10 @@ static void WCMD_output_unbuffered(const WCHAR *message, DWORD len, HANDLE handl
                                                      MAX_WRITECONSOLE_SIZE,
                                                      lossless ? NULL : "?",
                                                      lossless ? NULL : &usedDefaultChar);
+                /* Some code pages (ISO-2022, 50220-50229, 57002-57011, 42) take no default char */
+                if (!convertedChars && !lossless && GetLastError() == ERROR_INVALID_PARAMETER)
+                    convertedChars = WideCharToMultiByte(code_page, 0, message, chunk, buffer,
+                                                         MAX_WRITECONSOLE_SIZE, NULL, NULL);
                 WriteFile(handle, buffer, convertedChars, &nOut, FALSE);
                 message += chunk;
                 len -= chunk;

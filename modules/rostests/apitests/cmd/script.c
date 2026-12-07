@@ -390,6 +390,40 @@ static void test_for_f_code_page(void)
     DeleteFileW(path);
 }
 
+/* Redirected output still reaches the file under code pages that refuse a default character */
+static void test_redirect_no_default_char_code_page(void)
+{
+    static const UINT pages[] = { 50220, 50221, 50222, 50225, 50227, 50229, 52936, 54936, 57002, 57011, 42 };
+    UINT input_cp = GetConsoleCP(), output_cp = GetConsoleOutputCP();
+    char script[160], out[8];
+    BOOL used, tested = FALSE;
+    unsigned int i;
+
+    for (i = 0; i < ARRAYSIZE(pages); i++)
+    {
+        if (!IsValidCodePage(pages[i]))
+            continue;
+        SetLastError(0xdeadbeef);
+        if (WideCharToMultiByte(pages[i], 0, L"x", 1, out, sizeof(out), "?", &used) ||
+            GetLastError() != ERROR_INVALID_PARAMETER)
+            continue;
+
+        StringCbPrintfA(script, sizeof(script),
+                        "@echo off\r\nchcp %u >nul\r\necho NODEFAULT> nodef.txt\r\nchcp 437 >nul\r\n", pages[i]);
+        write_file("nodef.cmd", script);
+        check_cmd(__LINE__, "cmd /c nodef.cmd", NULL, 0, "", TRUE);
+        trace("code page %u\n", pages[i]);
+        check_file(__LINE__, "nodef.txt", "NODEFAULT\r\n");
+        tested = TRUE;
+    }
+    if (!tested)
+        skip("No installed code page refuses a default character\n");
+
+    SetConsoleCP(input_cp);
+    SetConsoleOutputCP(output_cp);
+    delete_file("nodef.cmd");
+}
+
 /* DIR takes a path that starts with two backslashes as it is, not as a path on the current drive */
 static void test_dir_double_backslash(void)
 {
@@ -475,6 +509,7 @@ START_TEST(script)
     test_exit_codes();
     test_if_redirections();
     test_for_f_code_page();
+    test_redirect_no_default_char_code_page();
     test_dir_double_backslash();
     test_start_passes_arguments_verbatim();
 

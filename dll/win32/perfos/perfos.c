@@ -1,32 +1,481 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright 2026 Leeway Open Software */
 /*
- * PerfOS Provider - System, Memory, Processor performance objects
- * Implements Windows-compatible perflib provider interface
- * Objects: System (2), Memory (4), Processor (238)
- * Uses shared measurement helpers from perfdata.c for real kernel data
+ * PerfOS provider: System (2), Memory (4), LogicalDisk (236) and Processor (238)
+ * perflib objects with the Win11 26100 counter indices, read from kernel data.
  */
 
 #include "ntstatus.h"
 #define WIN32_NO_STATUS
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include "windef.h"
 #include "winbase.h"
+#include "winioctl.h"
 #include <winperf.h>
 #include "winternl.h"
 
 #define NDEBUG
 
-BOOL perf_query_wants(const WCHAR *query, const DWORD *ids, unsigned count);
-void perf_trace(const char *what, DWORD a, DWORD b);
+#ifndef PERF_COUNTER_100NS_QUEUELEN_TYPE
+#define PERF_COUNTER_100NS_QUEUELEN_TYPE (PERF_SIZE_LARGE | PERF_TYPE_COUNTER | PERF_COUNTER_QUEUELEN | PERF_TIMER_100NS | PERF_DELTA_COUNTER | PERF_DISPLAY_NO_SUFFIX)
+#endif
+#ifndef PERF_LARGE_RAW_FRACTION
+#define PERF_LARGE_RAW_FRACTION (PERF_SIZE_LARGE | PERF_TYPE_COUNTER | PERF_COUNTER_FRACTION | PERF_DISPLAY_PERCENT)
+#endif
 #include <debug.h>
 
-/* Forward declarations - shared measurement helpers from perfdata.c */
-extern NTSTATUS perf_get_processor_time(ULONGLONG *kernel_time, ULONGLONG *user_time, ULONGLONG *idle_time);
-extern NTSTATUS perf_get_available_memory(ULONGLONG *available_pages);
-extern NTSTATUS perf_get_committed_memory(ULONGLONG *committed_pages);
-extern NTSTATUS perf_get_total_memory(ULONGLONG *total_pages);
+BOOL perf_query_wants(const WCHAR *query, const DWORD *ids, unsigned count);
+void perf_trace(const char *what, DWORD a, DWORD b);
+NTSTATUS perf_get_process_count(ULONG *count);
+NTSTATUS perf_get_thread_count(ULONG *count);
+
+/* NT layouts the public winternl.h keeps opaque */
+#define PERF_SYSTEM_PERFORMANCE_INFORMATION 2
+#define PERF_SYSTEM_INTERRUPT_INFORMATION   23
+
+struct perf_system_performance
+{
+    LARGE_INTEGER IdleProcessTime;
+    LARGE_INTEGER IoTransferCount[3];
+    ULONG IoOperationCount[3];
+    ULONG AvailablePages;
+    ULONG CommittedPages;
+    ULONG CommitLimit;
+    ULONG PeakCommitment;
+    ULONG PageFaultCount;
+    ULONG CopyOnWriteCount;
+    ULONG TransitionCount;
+    ULONG CacheTransitionCount;
+    ULONG DemandZeroCount;
+    ULONG PageReadCount;
+    ULONG PageReadIoCount;
+    ULONG CacheReadCount;
+    ULONG CacheIoCount;
+    ULONG DirtyPagesWriteCount;
+    ULONG DirtyWriteIoCount;
+    ULONG MappedPagesWriteCount;
+    ULONG MappedWriteIoCount;
+    ULONG PagedPoolPages;
+    ULONG NonPagedPoolPages;
+};
+
+struct perf_interrupt
+{
+    ULONG ContextSwitches;
+    ULONG DpcCount;
+    ULONG DpcRate;
+    ULONG TimeIncrement;
+    ULONG DpcBypassCount;
+    ULONG ApcBypassCount;
+};
+
+#ifndef IOCTL_DISK_PERFORMANCE
+#define IOCTL_DISK_PERFORMANCE CTL_CODE(IOCTL_DISK_BASE, 0x0008, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#endif
+struct perf_disk_performance
+{
+    LARGE_INTEGER BytesRead;
+    LARGE_INTEGER BytesWritten;
+    LARGE_INTEGER ReadTime;
+    LARGE_INTEGER WriteTime;
+    LARGE_INTEGER IdleTime;
+    ULONG ReadCount;
+    ULONG WriteCount;
+    ULONG QueueDepth;
+    ULONG SplitCount;
+    LARGE_INTEGER QueryTime;
+    ULONG StorageDeviceNumber;
+    WCHAR StorageManagerName[8];
+};
+
+#define PERF_MAX_CPUS 64
+#ifndef ARRAY_SIZE
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#endif
+
+struct counter_spec
+{
+    DWORD index;
+    DWORD type;
+};
+
+/* A base counter follows the fraction it divides, with the same name index */
+static const struct counter_spec system_counters[] =
+{
+    { 674, PERF_ELAPSED_TIME },
+    { 248, PERF_COUNTER_RAWCOUNT },
+    { 250, PERF_COUNTER_RAWCOUNT },
+    { 146, PERF_COUNTER_COUNTER },
+};
+enum { SYS_UPTIME, SYS_PROCESSES, SYS_THREADS, SYS_SWITCHES };
+
+static const struct counter_spec memory_counters[] =
+{
+    { 24,   PERF_COUNTER_LARGE_RAWCOUNT },
+    { 1380, PERF_COUNTER_LARGE_RAWCOUNT },
+    { 1382, PERF_COUNTER_LARGE_RAWCOUNT },
+    { 26,   PERF_COUNTER_LARGE_RAWCOUNT },
+    { 30,   PERF_COUNTER_LARGE_RAWCOUNT },
+    { 1406, PERF_RAW_FRACTION },
+    { 1406, PERF_RAW_BASE },
+    { 28,   PERF_COUNTER_COUNTER },
+    { 40,   PERF_COUNTER_COUNTER },
+};
+enum { MEM_AVAIL, MEM_AVAIL_KB, MEM_AVAIL_MB, MEM_COMMITTED, MEM_LIMIT, MEM_PCT, MEM_PCT_BASE,
+       MEM_FAULTS, MEM_PAGES };
+
+static const struct counter_spec processor_counters[] =
+{
+    { 6,    PERF_100NSEC_TIMER_INV },
+    { 142,  PERF_100NSEC_TIMER },
+    { 144,  PERF_100NSEC_TIMER },
+    { 1746, PERF_100NSEC_TIMER },
+    { 698,  PERF_100NSEC_TIMER },
+    { 696,  PERF_100NSEC_TIMER },
+    { 148,  PERF_COUNTER_COUNTER },
+};
+enum { CPU_PROCESSOR, CPU_USER, CPU_PRIVILEGED, CPU_IDLE, CPU_INTERRUPT, CPU_DPC, CPU_INTERRUPTS };
+
+static const struct counter_spec disk_counters[] =
+{
+    { 408,  PERF_RAW_FRACTION },
+    { 408,  PERF_RAW_BASE },
+    { 410,  PERF_COUNTER_RAWCOUNT },
+    { 200,  PERF_100NSEC_TIMER },
+    { 218,  PERF_COUNTER_BULK_COUNT },
+    { 220,  PERF_COUNTER_BULK_COUNT },
+    { 222,  PERF_COUNTER_BULK_COUNT },
+    { 212,  PERF_COUNTER_COUNTER },
+    { 198,  PERF_COUNTER_RAWCOUNT },
+    { 1400, PERF_COUNTER_100NS_QUEUELEN_TYPE },
+};
+enum { DSK_FREE_PCT, DSK_FREE_PCT_BASE, DSK_FREE_MB, DSK_TIME, DSK_BYTES, DSK_READ_BYTES, DSK_WRITE_BYTES,
+       DSK_TRANSFERS, DSK_QUEUE, DSK_AVG_QUEUE };
+
+static DWORD counter_size(DWORD type)
+{
+    return (type & PERF_SIZE_LARGE) ? sizeof(ULONGLONG) : sizeof(DWORD);
+}
+
+/* Counter data offsets inside a counter block, each counter naturally aligned */
+static DWORD layout_counters(const struct counter_spec *spec, unsigned count, DWORD *offsets)
+{
+    DWORD offset = sizeof(PERF_COUNTER_BLOCK);
+    unsigned i;
+
+    for (i = 0; i < count; i++)
+    {
+        DWORD size = counter_size(spec[i].type);
+        offset = (offset + size - 1) & ~(size - 1);
+        offsets[i] = offset;
+        offset += size;
+    }
+    return (offset + 7) & ~7u;
+}
+
+static void put_value(BYTE *block, const struct counter_spec *spec, const DWORD *offsets, unsigned i,
+                      ULONGLONG value)
+{
+    if (counter_size(spec[i].type) == sizeof(ULONGLONG))
+        *(ULONGLONG *)(block + offsets[i]) = value;
+    else
+        *(DWORD *)(block + offsets[i]) = (DWORD)value;
+}
+
+struct writer
+{
+    BYTE *base;
+    DWORD size;
+    DWORD used;
+    BOOL overflow;
+};
+
+static void *reserve(struct writer *w, DWORD len)
+{
+    void *ret;
+
+    len = (len + 7) & ~7u;
+    if (w->overflow || w->used + len > w->size)
+    {
+        w->overflow = TRUE;
+        w->used += len;
+        return NULL;
+    }
+    ret = w->base + w->used;
+    memset(ret, 0, len);
+    w->used += len;
+    return ret;
+}
+
+struct object
+{
+    struct writer *w;
+    DWORD start;
+    PERF_OBJECT_TYPE *header;
+    const struct counter_spec *spec;
+    unsigned count;
+    DWORD offsets[16];
+    DWORD block_size;
+    LONG instances;
+};
+
+static void begin_object(struct object *obj, struct writer *w, DWORD index, const struct counter_spec *spec,
+                         unsigned count, LONG instances, const LARGE_INTEGER *time, const LARGE_INTEGER *freq)
+{
+    PERF_COUNTER_DEFINITION *def;
+    unsigned i;
+
+    obj->w = w;
+    obj->start = w->used;
+    obj->spec = spec;
+    obj->count = count;
+    obj->instances = 0;
+    obj->block_size = layout_counters(spec, count, obj->offsets);
+    obj->header = reserve(w, sizeof(PERF_OBJECT_TYPE));
+    if (obj->header)
+    {
+        obj->header->HeaderLength = sizeof(PERF_OBJECT_TYPE);
+        obj->header->ObjectNameTitleIndex = index;
+        obj->header->ObjectHelpTitleIndex = index + 1;
+        obj->header->DetailLevel = PERF_DETAIL_NOVICE;
+        obj->header->NumCounters = count;
+        obj->header->DefaultCounter = 0;
+        obj->header->NumInstances = instances;
+        obj->header->PerfTime = *time;
+        obj->header->PerfFreq = *freq;
+    }
+    for (i = 0; i < count; i++)
+    {
+        if (!(def = reserve(w, sizeof(PERF_COUNTER_DEFINITION)))) continue;
+        def->ByteLength = sizeof(PERF_COUNTER_DEFINITION);
+        def->CounterNameTitleIndex = spec[i].index;
+        def->CounterHelpTitleIndex = spec[i].index + 1;
+        def->DetailLevel = PERF_DETAIL_NOVICE;
+        def->CounterType = spec[i].type;
+        def->CounterSize = counter_size(spec[i].type);
+        def->CounterOffset = obj->offsets[i];
+    }
+    if (obj->header) obj->header->DefinitionLength = w->used - obj->start;
+}
+
+/* Returns the counter block of a new instance (name != NULL) or of the object itself */
+static BYTE *add_block(struct object *obj, const WCHAR *name)
+{
+    PERF_COUNTER_BLOCK *block;
+
+    if (name)
+    {
+        DWORD name_len = (DWORD)(wcslen(name) + 1) * sizeof(WCHAR);
+        DWORD def_len = (sizeof(PERF_INSTANCE_DEFINITION) + name_len + 7) & ~7u;
+        PERF_INSTANCE_DEFINITION *inst = reserve(obj->w, def_len);
+
+        if (inst)
+        {
+            inst->ByteLength = def_len;
+            inst->UniqueID = PERF_NO_UNIQUE_ID;
+            inst->NameOffset = sizeof(PERF_INSTANCE_DEFINITION);
+            inst->NameLength = name_len;
+            memcpy(inst + 1, name, name_len);
+        }
+        obj->instances++;
+    }
+    block = reserve(obj->w, obj->block_size);
+    if (!block) return NULL;
+    block->ByteLength = obj->block_size;
+    return (BYTE *)block;
+}
+
+static void end_object(struct object *obj)
+{
+    if (!obj->header) return;
+    obj->header->TotalByteLength = obj->w->used - obj->start;
+    if (obj->header->NumInstances != PERF_NO_INSTANCES) obj->header->NumInstances = obj->instances;
+}
+
+static void write_system(struct writer *w, const LARGE_INTEGER *time, const LARGE_INTEGER *freq,
+                         const struct perf_interrupt *irq, ULONG cpus)
+{
+    struct object obj;
+    ULONG processes = 0, threads = 0, i;
+    ULONGLONG switches = 0;
+    BYTE *block;
+
+    begin_object(&obj, w, 2, system_counters, ARRAY_SIZE(system_counters), PERF_NO_INSTANCES, time, freq);
+    if ((block = add_block(&obj, NULL)))
+    {
+        perf_get_process_count(&processes);
+        perf_get_thread_count(&threads);
+        for (i = 0; i < cpus; i++) switches += irq[i].ContextSwitches;
+        /* PERF_ELAPSED_TIME holds the start time; a consumer computes (PerfTime - value) / PerfFreq */
+        put_value(block, obj.spec, obj.offsets, SYS_UPTIME,
+                  time->QuadPart - (ULONGLONG)((double)GetTickCount64() * (double)freq->QuadPart / 1000.0));
+        put_value(block, obj.spec, obj.offsets, SYS_PROCESSES, processes);
+        put_value(block, obj.spec, obj.offsets, SYS_THREADS, threads);
+        put_value(block, obj.spec, obj.offsets, SYS_SWITCHES, switches);
+    }
+    end_object(&obj);
+}
+
+static BOOL write_memory(struct writer *w, const LARGE_INTEGER *time, const LARGE_INTEGER *freq)
+{
+    union { struct perf_system_performance info; BYTE raw[344]; } sys;
+    struct object obj;
+    SYSTEM_INFO si;
+    ULONGLONG page, avail;
+    ULONG len = 0;
+    BYTE *block;
+
+    memset(&sys, 0, sizeof(sys));
+    if (NtQuerySystemInformation(PERF_SYSTEM_PERFORMANCE_INFORMATION, &sys, sizeof(sys), &len) &&
+        (len < sizeof(sys.info) || len > sizeof(sys) ||
+         NtQuerySystemInformation(PERF_SYSTEM_PERFORMANCE_INFORMATION, &sys, len, NULL)))
+        return FALSE;
+
+    GetSystemInfo(&si);
+    page = si.dwPageSize;
+    avail = sys.info.AvailablePages * page;
+
+    begin_object(&obj, w, 4, memory_counters, ARRAY_SIZE(memory_counters), PERF_NO_INSTANCES, time, freq);
+    if ((block = add_block(&obj, NULL)))
+    {
+        put_value(block, obj.spec, obj.offsets, MEM_AVAIL, avail);
+        put_value(block, obj.spec, obj.offsets, MEM_AVAIL_KB, avail / 1024);
+        put_value(block, obj.spec, obj.offsets, MEM_AVAIL_MB, avail / (1024 * 1024));
+        put_value(block, obj.spec, obj.offsets, MEM_COMMITTED, sys.info.CommittedPages * page);
+        put_value(block, obj.spec, obj.offsets, MEM_LIMIT, sys.info.CommitLimit * page);
+        put_value(block, obj.spec, obj.offsets, MEM_PCT, sys.info.CommittedPages);
+        put_value(block, obj.spec, obj.offsets, MEM_PCT_BASE, sys.info.CommitLimit);
+        put_value(block, obj.spec, obj.offsets, MEM_FAULTS, sys.info.PageFaultCount);
+        put_value(block, obj.spec, obj.offsets, MEM_PAGES,
+                  (ULONGLONG)sys.info.PageReadCount + sys.info.DirtyPagesWriteCount + sys.info.MappedPagesWriteCount);
+    }
+    end_object(&obj);
+    return TRUE;
+}
+
+static void put_processor(BYTE *block, const struct object *obj, ULONGLONG idle, ULONGLONG kernel, ULONGLONG user,
+                          ULONGLONG dpc, ULONGLONG interrupt, ULONGLONG interrupts)
+{
+    put_value(block, obj->spec, obj->offsets, CPU_PROCESSOR, idle);
+    put_value(block, obj->spec, obj->offsets, CPU_USER, user);
+    put_value(block, obj->spec, obj->offsets, CPU_PRIVILEGED, kernel > idle ? kernel - idle : 0);
+    put_value(block, obj->spec, obj->offsets, CPU_IDLE, idle);
+    put_value(block, obj->spec, obj->offsets, CPU_INTERRUPT, interrupt);
+    put_value(block, obj->spec, obj->offsets, CPU_DPC, dpc);
+    put_value(block, obj->spec, obj->offsets, CPU_INTERRUPTS, interrupts);
+}
+
+/* Instances "0".."N-1" in string order, then _Total, which holds the per-processor average for times */
+static void write_processor(struct writer *w, const LARGE_INTEGER *time, const LARGE_INTEGER *freq,
+                            const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION *cpu, ULONG cpus)
+{
+    ULONGLONG idle = 0, kernel = 0, user = 0, dpc = 0, interrupt = 0, interrupts = 0;
+    WCHAR names[PERF_MAX_CPUS][11];
+    ULONG order[PERF_MAX_CPUS], i, j;
+    struct object obj;
+    BYTE *block;
+
+    for (i = 0; i < cpus; i++)
+    {
+        swprintf(names[i], ARRAY_SIZE(names[i]), L"%lu", i);
+        for (j = i; j > 0 && wcscmp(names[order[j - 1]], names[i]) > 0; j--) order[j] = order[j - 1];
+        order[j] = i;
+    }
+
+    begin_object(&obj, w, 238, processor_counters, ARRAY_SIZE(processor_counters), 0, time, freq);
+    for (i = 0; i < cpus; i++)
+    {
+        const SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION *p = &cpu[order[i]];
+
+        /* DpcTime, InterruptTime and InterruptCount are Reserved1[0], Reserved1[1] and Reserved2 */
+        if ((block = add_block(&obj, names[order[i]])))
+            put_processor(block, &obj, p->IdleTime.QuadPart, p->KernelTime.QuadPart, p->UserTime.QuadPart,
+                          p->Reserved1[0].QuadPart, p->Reserved1[1].QuadPart, p->Reserved2);
+        idle += p->IdleTime.QuadPart;
+        kernel += p->KernelTime.QuadPart;
+        user += p->UserTime.QuadPart;
+        dpc += p->Reserved1[0].QuadPart;
+        interrupt += p->Reserved1[1].QuadPart;
+        interrupts += p->Reserved2;
+    }
+    if ((block = add_block(&obj, L"_Total")))
+        put_processor(block, &obj, idle / cpus, kernel / cpus, user / cpus, dpc / cpus, interrupt / cpus, interrupts);
+    end_object(&obj);
+}
+
+struct disk_values
+{
+    ULONGLONG free, total, read_bytes, write_bytes, busy_time;
+    ULONG transfers, queue;
+};
+
+static void put_disk(BYTE *block, const struct object *obj, const struct disk_values *v)
+{
+    put_value(block, obj->spec, obj->offsets, DSK_FREE_PCT, v->free / (1024 * 1024));
+    put_value(block, obj->spec, obj->offsets, DSK_FREE_PCT_BASE, v->total / (1024 * 1024));
+    put_value(block, obj->spec, obj->offsets, DSK_FREE_MB, v->free / (1024 * 1024));
+    put_value(block, obj->spec, obj->offsets, DSK_TIME, v->busy_time);
+    put_value(block, obj->spec, obj->offsets, DSK_BYTES, v->read_bytes + v->write_bytes);
+    put_value(block, obj->spec, obj->offsets, DSK_READ_BYTES, v->read_bytes);
+    put_value(block, obj->spec, obj->offsets, DSK_WRITE_BYTES, v->write_bytes);
+    put_value(block, obj->spec, obj->offsets, DSK_TRANSFERS, v->transfers);
+    put_value(block, obj->spec, obj->offsets, DSK_QUEUE, v->queue);
+    put_value(block, obj->spec, obj->offsets, DSK_AVG_QUEUE, v->busy_time);
+}
+
+static void write_logicaldisk(struct writer *w, const LARGE_INTEGER *time, const LARGE_INTEGER *freq)
+{
+    WCHAR root[] = L"A:\\", device[] = L"\\\\.\\A:", name[] = L"A:";
+    struct disk_values total = {0};
+    DWORD drives = GetLogicalDrives(), returned;
+    struct object obj;
+    UINT i;
+
+    begin_object(&obj, w, 236, disk_counters, ARRAY_SIZE(disk_counters), 0, time, freq);
+    for (i = 0; i < 26; i++)
+    {
+        struct perf_disk_performance perf;
+        ULARGE_INTEGER free, size;
+        struct disk_values v = {0};
+        HANDLE handle;
+        BYTE *block;
+
+        if (!(drives & (1 << i))) continue;
+        root[0] = device[4] = name[0] = 'A' + i;
+        if (GetDriveTypeW(root) != DRIVE_FIXED || !GetDiskFreeSpaceExW(root, NULL, &size, &free)) continue;
+
+        v.free = free.QuadPart;
+        v.total = size.QuadPart;
+        handle = CreateFileW(device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        if (handle != INVALID_HANDLE_VALUE)
+        {
+            if (DeviceIoControl(handle, IOCTL_DISK_PERFORMANCE, NULL, 0, &perf, sizeof(perf), &returned, NULL))
+            {
+                v.read_bytes = perf.BytesRead.QuadPart;
+                v.write_bytes = perf.BytesWritten.QuadPart;
+                v.busy_time = perf.ReadTime.QuadPart + perf.WriteTime.QuadPart;
+                v.transfers = perf.ReadCount + perf.WriteCount;
+                v.queue = perf.QueueDepth;
+            }
+            CloseHandle(handle);
+        }
+        if ((block = add_block(&obj, name))) put_disk(block, &obj, &v);
+        total.free += v.free;
+        total.total += v.total;
+        total.read_bytes += v.read_bytes;
+        total.write_bytes += v.write_bytes;
+        total.busy_time += v.busy_time;
+        total.transfers += v.transfers;
+        total.queue += v.queue;
+    }
+    {
+        BYTE *block = add_block(&obj, L"_Total");
+        if (block) put_disk(block, &obj, &total);
+    }
+    end_object(&obj);
+}
 
 static DWORD g_dwOpenCount = 0;
 
@@ -44,220 +493,61 @@ DWORD APIENTRY ClosePerfOS(void)
     return ERROR_SUCCESS;
 }
 
-/* Helper: Initialize a counter definition structure */
-static void init_counter_def(
-    PERF_COUNTER_DEFINITION *def,
-    DWORD counter_id,
-    DWORD counter_type,
-    DWORD counter_size,
-    DWORD counter_offset)
-{
-    def->ByteLength = sizeof(PERF_COUNTER_DEFINITION);
-    def->CounterNameTitleIndex = counter_id;
-    def->CounterNameTitle = 0;
-    def->CounterHelpTitleIndex = counter_id + 1;
-    def->CounterHelpTitle = 0;
-    def->DefaultScale = 0;
-    def->DetailLevel = PERF_DETAIL_NOVICE;
-    def->CounterType = counter_type;
-    def->CounterSize = counter_size;
-    def->CounterOffset = counter_offset;
-}
-
 DWORD APIENTRY CollectPerfOSData(LPWSTR lpValueName, LPVOID *lppData, LPDWORD lpcbData, LPDWORD lpNumObjectTypes)
 {
-    LARGE_INTEGER perf_time, perf_freq;
-    PERF_OBJECT_TYPE *pobj;
-    PERF_COUNTER_DEFINITION *pcnt;
-    PERF_COUNTER_BLOCK *pcblk;
-    ULONGLONG kernel_time, user_time, idle_time;
-    ULONGLONG avail_mem, committed_mem, total_mem;
-    DWORD offset, obj_offset;
-    BYTE *p;
-    ULONGLONG *pullData;
-    DWORD *pdwData;
+    static const DWORD system_id[] = { 2 }, memory_id[] = { 4 }, disk_id[] = { 236 }, processor_id[] = { 238 };
+    SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION cpu[PERF_MAX_CPUS];
+    struct perf_interrupt irq[PERF_MAX_CPUS];
+    LARGE_INTEGER time, freq;
+    struct writer w;
+    SYSTEM_INFO si;
+    ULONG cpus;
+    DWORD objects = 0;
 
     if (!lppData || !lpcbData || !lpNumObjectTypes)
         return ERROR_INVALID_PARAMETER;
-
     perf_trace("Collect called buffer", *lpcbData, lpValueName ? lpValueName[0] : 0);
-    {
-        static const DWORD ours[] = { 2, 4, 238 };
 
-        if (!perf_query_wants(lpValueName, ours, 3))
-        {
-            *lpcbData = 0;
-            *lpNumObjectTypes = 0;
-            return ERROR_SUCCESS;
-        }
-    }
-
-    /* Require minimum buffer size */
-    if (!*lppData || *lpcbData < 4096)
-        return ERROR_MORE_DATA;
-
-    /* Collect all kernel data first */
-    if (!NT_SUCCESS(perf_get_processor_time(&kernel_time, &user_time, &idle_time)) ||
-        !NT_SUCCESS(perf_get_available_memory(&avail_mem)) ||
-        !NT_SUCCESS(perf_get_committed_memory(&committed_mem)) ||
-        !NT_SUCCESS(perf_get_total_memory(&total_mem)))
+    GetSystemInfo(&si);
+    cpus = min(si.dwNumberOfProcessors, PERF_MAX_CPUS);
+    if (!cpus || NtQuerySystemInformation(SystemProcessorPerformanceInformation, cpu, cpus * sizeof(*cpu), NULL))
         return ERROR_NOT_READY;
+    if (NtQuerySystemInformation(PERF_SYSTEM_INTERRUPT_INFORMATION, irq, cpus * sizeof(*irq), NULL))
+        memset(irq, 0, sizeof(irq));
 
     /* perflib contract: write PERF_OBJECT_TYPE blocks at *lppData; the PERF_DATA_BLOCK header belongs to the caller */
-    p = (BYTE *)*lppData;
-    NtQueryPerformanceCounter(&perf_time, &perf_freq);
+    w.base = *lppData;
+    w.size = *lppData ? *lpcbData : 0;
+    w.used = 0;
+    w.overflow = FALSE;
+    NtQueryPerformanceCounter(&time, &freq);
 
-    offset = 0;
+    if (perf_query_wants(lpValueName, system_id, 1)) { write_system(&w, &time, &freq, irq, cpus); objects++; }
+    if (perf_query_wants(lpValueName, memory_id, 1) && write_memory(&w, &time, &freq)) objects++;
+    if (perf_query_wants(lpValueName, disk_id, 1)) { write_logicaldisk(&w, &time, &freq); objects++; }
+    if (perf_query_wants(lpValueName, processor_id, 1)) { write_processor(&w, &time, &freq, cpu, cpus); objects++; }
 
-    /* ===== SYSTEM OBJECT (2) ===== */
-    obj_offset = offset;
-    pobj = (PERF_OBJECT_TYPE *)(p + offset);
-
-    pobj->TotalByteLength = 0;
-    pobj->DefinitionLength = 0;
-    pobj->HeaderLength = sizeof(PERF_OBJECT_TYPE);
-    pobj->ObjectNameTitleIndex = 2;
-    pobj->ObjectNameTitle = 0;
-    pobj->ObjectHelpTitleIndex = 3;
-    pobj->ObjectHelpTitle = 0;
-    pobj->DetailLevel = PERF_DETAIL_NOVICE;
-    pobj->NumCounters = 1;
-    pobj->DefaultCounter = -1;
-    pobj->NumInstances = PERF_NO_INSTANCES;
-    pobj->CodePage = 0;
-    pobj->PerfTime.QuadPart = perf_time.QuadPart;
-    pobj->PerfFreq.QuadPart = perf_freq.QuadPart;
-
-    offset += sizeof(PERF_OBJECT_TYPE);
-
-    /* System counter: System Up Time (counter ID 674) */
-    pcnt = (PERF_COUNTER_DEFINITION *)(p + offset);
-    init_counter_def(pcnt, 674, PERF_ELAPSED_TIME, sizeof(ULONGLONG), sizeof(PERF_COUNTER_BLOCK));
-
-    offset += sizeof(PERF_COUNTER_DEFINITION);
-    pobj->DefinitionLength = sizeof(PERF_OBJECT_TYPE) + sizeof(PERF_COUNTER_DEFINITION);
-
-    /* System counter block with data */
-    pcblk = (PERF_COUNTER_BLOCK *)(p + offset);
-    pcblk->ByteLength = sizeof(PERF_COUNTER_BLOCK) + sizeof(ULONGLONG);
-
-    pullData = (ULONGLONG *)(pcblk + 1);
-    /* PERF_ELAPSED_TIME: the counter holds the start time; a consumer computes (PerfTime - data) / PerfFreq */
-    *pullData = perf_time.QuadPart - (ULONGLONG)((double)GetTickCount64() * (double)perf_freq.QuadPart / 1000.0);
-
-    offset += pcblk->ByteLength;
-    offset = (offset + 7) & ~7u;
-    pobj->TotalByteLength = offset - obj_offset;
-
-    /* ===== MEMORY OBJECT (4) ===== */
-    obj_offset = offset;
-    pobj = (PERF_OBJECT_TYPE *)(p + offset);
-
-    pobj->TotalByteLength = 0;
-    pobj->DefinitionLength = 0;
-    pobj->HeaderLength = sizeof(PERF_OBJECT_TYPE);
-    pobj->ObjectNameTitleIndex = 4;
-    pobj->ObjectNameTitle = 0;
-    pobj->ObjectHelpTitleIndex = 5;
-    pobj->ObjectHelpTitle = 0;
-    pobj->DetailLevel = PERF_DETAIL_NOVICE;
-    pobj->NumCounters = 2;
-    pobj->DefaultCounter = -1;
-    pobj->NumInstances = PERF_NO_INSTANCES;
-    pobj->CodePage = 0;
-    pobj->PerfTime.QuadPart = perf_time.QuadPart;
-    pobj->PerfFreq.QuadPart = perf_freq.QuadPart;
-
-    offset += sizeof(PERF_OBJECT_TYPE);
-
-    /* Counter 1: Available MBytes (counter ID 6490) */
-    pcnt = (PERF_COUNTER_DEFINITION *)(p + offset);
-    init_counter_def(pcnt, 6490, PERF_COUNTER_RAWCOUNT, sizeof(DWORD), sizeof(PERF_COUNTER_BLOCK));
-
-    offset += sizeof(PERF_COUNTER_DEFINITION);
-
-    /* Counter 2: Committed Bytes (counter ID 6492) */
-    pcnt = (PERF_COUNTER_DEFINITION *)(p + offset);
-    init_counter_def(pcnt, 6492, PERF_COUNTER_LARGE_RAWCOUNT, sizeof(ULONGLONG),
-                     sizeof(PERF_COUNTER_BLOCK) + sizeof(DWORD));
-
-    offset += sizeof(PERF_COUNTER_DEFINITION);
-    pobj->DefinitionLength = sizeof(PERF_OBJECT_TYPE) + 2 * sizeof(PERF_COUNTER_DEFINITION);
-
-    /* Memory counter block with data */
-    pcblk = (PERF_COUNTER_BLOCK *)(p + offset);
-    pcblk->ByteLength = sizeof(PERF_COUNTER_BLOCK) + sizeof(DWORD) + sizeof(ULONGLONG);
-
-    pdwData = (DWORD *)(pcblk + 1);
-    *pdwData = (DWORD)(avail_mem * 4096 / (1024 * 1024));  /* Convert pages to MBytes */
-
-    pullData = (ULONGLONG *)(pdwData + 1);
-    *pullData = committed_mem * 4096;  /* Convert pages to bytes */
-
-    offset += pcblk->ByteLength;
-    offset = (offset + 7) & ~7u;
-    pobj->TotalByteLength = offset - obj_offset;
-
-    /* ===== PROCESSOR OBJECT (238) ===== */
-    obj_offset = offset;
-    pobj = (PERF_OBJECT_TYPE *)(p + offset);
-
-    pobj->TotalByteLength = 0;
-    pobj->DefinitionLength = 0;
-    pobj->HeaderLength = sizeof(PERF_OBJECT_TYPE);
-    pobj->ObjectNameTitleIndex = 238;
-    pobj->ObjectNameTitle = 0;
-    pobj->ObjectHelpTitleIndex = 239;
-    pobj->ObjectHelpTitle = 0;
-    pobj->DetailLevel = PERF_DETAIL_NOVICE;
-    pobj->NumCounters = 1;
-    pobj->DefaultCounter = -1;
-    pobj->NumInstances = PERF_NO_INSTANCES;
-    pobj->CodePage = 0;
-    pobj->PerfTime.QuadPart = perf_time.QuadPart;
-    pobj->PerfFreq.QuadPart = perf_freq.QuadPart;
-
-    offset += sizeof(PERF_OBJECT_TYPE);
-
-    /* Counter: % Processor Time (counter ID 6) */
-    pcnt = (PERF_COUNTER_DEFINITION *)(p + offset);
-    init_counter_def(pcnt, 6, PERF_100NSEC_TIMER_INV, sizeof(ULONGLONG), sizeof(PERF_COUNTER_BLOCK));
-
-    offset += sizeof(PERF_COUNTER_DEFINITION);
-    pobj->DefinitionLength = sizeof(PERF_OBJECT_TYPE) + sizeof(PERF_COUNTER_DEFINITION);
-
-    /* Processor counter block with data */
-    pcblk = (PERF_COUNTER_BLOCK *)(p + offset);
-    pcblk->ByteLength = sizeof(PERF_COUNTER_BLOCK) + sizeof(ULONGLONG);
-
-    pullData = (ULONGLONG *)(pcblk + 1);
-    /* PERF_100NSEC_TIMER_INV: the counter holds idle time; % busy = 100 * (1 - delta idle / delta time) */
-    *pullData = idle_time;
-
-    offset += pcblk->ByteLength;
-    offset = (offset + 7) & ~7u;
-    pobj->TotalByteLength = offset - obj_offset;
+    if (!objects)
+    {
+        *lpcbData = 0;
+        *lpNumObjectTypes = 0;
+        return ERROR_SUCCESS;
+    }
+    if (w.overflow)
+        return ERROR_MORE_DATA;
 
     /* Report the data written and advance the caller's pointer past it */
-    *lppData = p + offset;
-    *lpNumObjectTypes = 3;
-    *lpcbData = offset;
-    perf_trace("Collect done objects", 3, offset);
-
+    *lppData = w.base + w.used;
+    *lpNumObjectTypes = objects;
+    *lpcbData = w.used;
+    perf_trace("Collect done objects", objects, w.used);
     return ERROR_SUCCESS;
 }
 
-/* DLL Entry Point */
 BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID lpReserved)
 {
     (void)hInstance;
-    switch (dwReason)
-    {
-        case DLL_PROCESS_ATTACH:
-        case DLL_PROCESS_DETACH:
-        case DLL_THREAD_ATTACH:
-        case DLL_THREAD_DETACH:
-            break;
-    }
+    (void)dwReason;
+    (void)lpReserved;
     return TRUE;
 }

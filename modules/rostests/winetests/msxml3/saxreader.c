@@ -6553,7 +6553,7 @@ static void test_saxreader_entity_expansion(void)
         V_BSTR(&v) = SysAllocString(tests[i].xml);
         hr = ISAXXMLReader_parse(reader, v);
         if (tests[i].bounded)
-            ok(FAILED(hr), "%u: expansion was not bounded, hr %#lx.\n", i, hr);
+            ok(hr == E_OUTOFMEMORY, "%u: expansion was not bounded, hr %#lx.\n", i, hr);
         else
             ok(hr == S_OK, "%u: unexpected hr %#lx.\n", i, hr);
         VariantClear(&v);

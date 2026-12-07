@@ -1322,6 +1322,22 @@ static DWORD WINAPI notify_thread(void *user)
                 sizeof(SERVICE_STATUS_PROCESS));
         data->notify_buffer->dwNotificationTriggered = cparams->dwNotificationTriggered;
         data->notify_buffer->pszServiceNames = NULL;
+#ifdef __REACTOS__
+        if (cparams->pszServiceNames != NULL)
+        {
+            /* The RPC string carries one name; the API contract is a double-NUL-terminated
+             * multi-string allocated with LocalAlloc that the caller frees with LocalFree. */
+            SIZE_T cch = wcslen(cparams->pszServiceNames);
+            WCHAR *names = LocalAlloc(LMEM_ZEROINIT, (cch + 2) * sizeof(WCHAR));
+
+            if (names != NULL)
+            {
+                memcpy(names, cparams->pszServiceNames, cch * sizeof(WCHAR));
+                data->notify_buffer->pszServiceNames = names;
+            }
+            MIDL_user_free(cparams->pszServiceNames);
+        }
+#endif
 
         QueueUserAPC((PAPCFUNC)data->notify_buffer->pfnNotifyCallback,
                 data->calling_thread, (ULONG_PTR)data->notify_buffer);

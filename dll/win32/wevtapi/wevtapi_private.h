@@ -33,8 +33,50 @@ enum
     EVT_TYPE_RENDER_CONTEXT,
     EVT_TYPE_BOOKMARK,
     EVT_TYPE_SUBSCRIPTION,
-    EVT_TYPE_PUBLISHER
+    EVT_TYPE_PUBLISHER,
+    EVT_TYPE_PUBLISHER_ENUM,
+    EVT_TYPE_EVENT_METADATA_ENUM,
+    EVT_TYPE_EVENT_METADATA,
+    EVT_TYPE_OBJECT_ARRAY
 };
+
+/* The tables of a compiled manifest (WEVT_TEMPLATE) that the metadata functions read */
+enum evt_manifest_table
+{
+    EVT_TABLE_CHAN,
+    EVT_TABLE_LEVL,
+    EVT_TABLE_OPCO,
+    EVT_TABLE_TASK,
+    EVT_TABLE_KEYW,
+    EVT_TABLE_EVNT,
+    EVT_MANIFEST_TABLES
+};
+
+struct evt_manifest
+{
+    LONG refs;
+    GUID guid;
+    WCHAR guid_str[39];
+    WCHAR *name;
+    WCHAR *resource_file;
+    WCHAR *message_file;
+    WCHAR *parameter_file;
+    HMODULE resource_module;     /* loaded as data; crim points into it */
+    HMODULE message_module;
+    const BYTE *crim;
+    DWORD size;
+    DWORD message_id;            /* the provider's display name, ~0u if none */
+    DWORD table[EVT_MANIFEST_TABLES];   /* offset of each table, 0 if absent */
+    DWORD count[EVT_MANIFEST_TABLES];
+};
+
+struct evt_manifest *evt_open_manifest(const WCHAR *identity);
+void evt_free_manifest(struct evt_manifest *m);
+const BYTE *evt_manifest_entry(const struct evt_manifest *m, enum evt_manifest_table t, DWORD index);
+WCHAR *evt_manifest_name(const struct evt_manifest *m, DWORD offset);
+const BYTE *evt_manifest_event(const struct evt_manifest *m, DWORD id);
+DWORD evt_manifest_message_id(const struct evt_manifest *m, enum evt_manifest_table t, DWORD value);
+WCHAR *evt_manifest_message(const struct evt_manifest *m, DWORD id, LANGID lang);
 
 struct evt_object
 {
@@ -167,7 +209,43 @@ struct evt_publisher
     WCHAR *name;                 /* NULL when opened without an identity */
     WCHAR *channel;              /* the classic log that registers the source */
     LCID locale;
+    struct evt_manifest *manifest;   /* a manifest publisher; NULL for a classic source */
 };
+
+struct evt_publisher_enum
+{
+    struct evt_object hdr;
+    WCHAR **names;
+    DWORD count;
+    DWORD index;
+};
+
+/* Event metadata enumerations, event metadata and the publisher's object arrays hold a
+ * reference on the manifest, so they outlive the publisher handle as on Windows */
+struct evt_event_metadata_enum
+{
+    struct evt_object hdr;
+    struct evt_manifest *manifest;
+    DWORD index;
+};
+
+struct evt_event_metadata
+{
+    struct evt_object hdr;
+    struct evt_manifest *manifest;
+    const BYTE *entry;           /* the 48-byte EVNT definition */
+};
+
+struct evt_object_array
+{
+    struct evt_object hdr;
+    struct evt_manifest *manifest;
+    enum evt_manifest_table table;
+    LANGID lang;
+};
+
+void evt_free_publisher_enum(struct evt_publisher_enum *e);
+void evt_release_manifest(struct evt_manifest *m);
 
 struct evt_subscription
 {

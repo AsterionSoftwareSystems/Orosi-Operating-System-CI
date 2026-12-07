@@ -6,6 +6,7 @@ spec2def(wevtapi.dll wevtapi.spec ADD_IMPORTLIB)
 list(APPEND SOURCE
     evtx.c
     main.c
+    manifest.c
     publisher.c
     query.c
     render.c

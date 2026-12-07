@@ -1,7 +1,10 @@
+add_subdirectory(evt4prov)
+
 
 list(APPEND SOURCE
     Channel.c
     EvtFormatMessage.c
+    PublisherMetadata.c
     EvtQuery.c
     Export.c
     Storage.c

@@ -585,6 +585,8 @@ jobs:
         find "$OUT/modules/rostests/apitests" -type f \( -name '*_helper.exe' -o -name 'sandbox_unsigned.dll' \) -exec cp -v {} apitests-out/amd64/ \;
         # The appinfo test probes (add_rostests_file targets) run beside appinfo_apitest.
         [ -d "$OUT/modules/rostests/apitests/appinfo" ] && find "$OUT/modules/rostests/apitests/appinfo" -type f -name 'appinfo_*.exe' ! -name '*_apitest.exe' -exec cp -v {} apitests-out/amd64/ \;
+        # wevtapi_apitest PublisherMetadata loads its test provider (a resource-only DLL) from beside it.
+        [ -d "$OUT/modules/rostests/apitests/wevtapi" ] && find "$OUT/modules/rostests/apitests/wevtapi" -type f -name 'wevtapi_*.dll' -exec cp -v {} apitests-out/amd64/ \;
         if [ -d "$OUT/_wow64_i386/modules/rostests/apitests" ]; then
           find "$OUT/_wow64_i386/modules/rostests/apitests" -type f -name '*_apitest.exe' -exec cp -v {} apitests-out/wow64/ \;
         fi

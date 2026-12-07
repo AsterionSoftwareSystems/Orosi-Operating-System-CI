@@ -83,7 +83,7 @@ START_TEST(NotifyServiceManager)
                 ok(last_notify == &notify, "callback parameter %p, expected %p\n", last_notify, &notify);
                 ok(notify.dwNotificationTriggered == SERVICE_NOTIFY_CREATED, "triggered %#lx\n", notify.dwNotificationTriggered);
                 ok(notify.dwNotificationStatus == ERROR_SUCCESS, "status %lu\n", notify.dwNotificationStatus);
-                ok(notify.pszServiceNames && !wcscmp(notify.pszServiceNames, TEST_SERVICE_NAME),
+                ok(notify.pszServiceNames && !wcscmp(notify.pszServiceNames, L"/" TEST_SERVICE_NAME),
                         "service names %S\n", notify.pszServiceNames ? notify.pszServiceNames : L"(null)");
                 if (notify.pszServiceNames)
                     LocalFree(notify.pszServiceNames);
@@ -114,6 +114,8 @@ START_TEST(NotifyServiceManager)
             if (callback_count >= 3)
             {
                 ok(notify.dwNotificationTriggered == SERVICE_NOTIFY_DELETED, "triggered %#lx\n", notify.dwNotificationTriggered);
+                ok(notify.pszServiceNames && !wcscmp(notify.pszServiceNames, L"\\" TEST_SERVICE_NAME),
+                        "deleted service names %S\n", notify.pszServiceNames ? notify.pszServiceNames : L"(null)");
                 if (notify.pszServiceNames)
                     LocalFree(notify.pszServiceNames);
             }

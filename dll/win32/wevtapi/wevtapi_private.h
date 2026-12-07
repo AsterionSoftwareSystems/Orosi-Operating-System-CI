@@ -60,8 +60,8 @@ struct evt_log
 struct evt_channel_enum
 {
     struct evt_object hdr;
-    HKEY root;                   /* remote registry, or NULL */
-    HKEY key;
+    WCHAR **names;               /* classic logs and WINEVT channels, sorted, unique */
+    DWORD count;
     DWORD index;
 };
 
@@ -73,6 +73,9 @@ struct evt_channel_config
     DWORD max_size;
     DWORD retention;
     BOOL dirty;
+    BOOL winevt;                 /* a WINEVT channel, not a classic log */
+    DWORD type;                  /* EVT_CHANNEL_TYPE */
+    BOOL enabled;
 };
 
 /* query.c: parsed structured query (XPath subset) */

@@ -1456,6 +1456,7 @@ BOOL WINAPI EvtNext(EVT_HANDLE handle, DWORD size, EVT_HANDLE *events, DWORD tim
             break;
         }
         n++;
+        set->consumed++;
     }
     LeaveCriticalSection(&set->cs);
 
@@ -1466,104 +1467,129 @@ BOOL WINAPI EvtNext(EVT_HANDLE handle, DWORD size, EVT_HANDLE *events, DWORD tim
     return FALSE;
 }
 
+/* Back to before the first result; the readers re-read the log from its start in the set's direction */
+static void evt_set_rewind(struct evt_result_set *set)
+{
+    DWORD i;
+
+    if (set->merged)
+    {
+        for (i = 0; i < set->part_count; i++)
+            evt_set_rewind(set->parts[i]);
+        memset(set->pending, 0, set->part_count * sizeof(*set->pending));
+        memset(set->drained, 0, set->part_count * sizeof(*set->drained));
+    }
+    set->started = FALSE;
+    set->buffer_len = set->buffer_pos = 0;
+    set->consumed = 0;
+}
+
+/*
+ * Positions count the results of the set (what its query matches, merged channels included) in the
+ * direction of the set, as Windows 11 26100 does. A position past either end stops at that end.
+ * The seek rewinds the readers and skips forward, so any kind of set takes the same path.
+ */
 BOOL WINAPI EvtSeek(EVT_HANDLE handle, LONGLONG position, EVT_HANDLE bookmark, DWORD timeout, DWORD flags)
 {
     struct evt_result_set *set;
     struct evt_bookmark *bm = NULL;
-    DWORD oldest, count;
-    LONGLONG index, current;
+    const EVENTLOGRECORD *r;
+    const WCHAR *channel;
+    ULONGLONG now = evt_now_filetime(), total = 0, found = 0;
+    LONGLONG target = 0;
+    BOOL bm_found = FALSE;
+    DWORD err = ERROR_SUCCESS;
 
     TRACE("(%p %s %p %lu %#lx)\n", handle, wine_dbgstr_longlong(position), bookmark, timeout, flags);
 
     if (!(set = evt_get_object(handle, EVT_TYPE_RESULT_SET)))
         return FALSE;
-    if (set->merged)
-    {
-        /* positions across channels merged by time: not yet */
-        FIXME("seeking a result set over several channels is not supported\n");
-        SetLastError(ERROR_NOT_SUPPORTED);
-        return FALSE;
-    }
     if ((flags & EvtSeekOriginMask) == EvtSeekRelativeToBookmark &&
         (!(bm = evt_get_object(bookmark, EVT_TYPE_BOOKMARK)) || !bm->valid))
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    /* Classic record numbers are 32-bit: anything farther cannot exist (and keeps the sums below exact) */
-    if (position > ((LONGLONG)1 << 40) || position < -((LONGLONG)1 << 40) || (bm && bm->record_id > 0xFFFFFFFF))
+    switch (flags & EvtSeekOriginMask)
     {
-        SetLastError(ERROR_NOT_FOUND);
+    case EvtSeekRelativeToFirst:    if (position < 0) err = ERROR_INVALID_PARAMETER; break;
+    case EvtSeekRelativeToLast:     if (position > 0) err = ERROR_INVALID_PARAMETER; break;
+    case EvtSeekRelativeToCurrent:
+    case EvtSeekRelativeToBookmark: break;
+    default:                        err = ERROR_INVALID_PARAMETER; break;
+    }
+    /* Anything this far cannot exist (and keeps the sums below exact) */
+    if (err == ERROR_SUCCESS && (position > ((LONGLONG)1 << 40) || position < -((LONGLONG)1 << 40)))
+        position = position > 0 ? ((LONGLONG)1 << 40) : -((LONGLONG)1 << 40);
+    if (err != ERROR_SUCCESS)
+    {
+        SetLastError(err);
         return FALSE;
     }
 
     EnterCriticalSection(&set->cs);
-    if (set->evtx)
+    switch (flags & EvtSeekOriginMask)
     {
-        /* positions are indexes into the loaded records */
-        DWORD i;
-        count = set->evtx->count;
-        current = set->started ? (set->reverse ? (LONGLONG)count - 1 - (LONGLONG)set->next : (LONGLONG)set->next) - 1 : -1;
-        switch (flags & EvtSeekOriginMask)
+    case EvtSeekRelativeToFirst:
+        target = position;
+        break;
+    case EvtSeekRelativeToCurrent:
+        target = (LONGLONG)set->consumed + position;
+        break;
+    case EvtSeekRelativeToLast:
+    case EvtSeekRelativeToBookmark:
+        /* One pass over the whole set: its size, and where the bookmark's event is */
+        evt_set_rewind(set);
+        while ((r = evt_set_next(set, now, &channel)))
         {
-        case EvtSeekRelativeToFirst:    index = position; break;
-        case EvtSeekRelativeToLast:     index = (LONGLONG)count - 1 + position; break;
-        case EvtSeekRelativeToCurrent:  index = current + position; break;
-        case EvtSeekRelativeToBookmark:
-            for (i = 0; i < count && set->evtx->records[i]->RecordNumber != bm->record_id; i++) ;
-            if (i == count)
+            if (bm && !bm_found && r->RecordNumber == bm->record_id &&
+                (!bm->channel || !channel || !lstrcmpiW(bm->channel, channel)))
             {
+                bm_found = TRUE;
+                found = total;
+            }
+            total++;
+        }
+        err = GetLastError();
+        if (err != ERROR_NO_MORE_ITEMS)
+        {
+            evt_set_rewind(set);
+            LeaveCriticalSection(&set->cs);
+            SetLastError(err);
+            return FALSE;
+        }
+        if ((flags & EvtSeekOriginMask) == EvtSeekRelativeToBookmark)
+        {
+            if (!bm_found)
+            {
+                evt_set_rewind(set);
                 LeaveCriticalSection(&set->cs);
                 SetLastError(ERROR_NOT_FOUND);
                 return FALSE;
             }
-            index = (set->reverse ? (LONGLONG)count - 1 - i : (LONGLONG)i) + position;
-            break;
-        default:
-            LeaveCriticalSection(&set->cs);
-            SetLastError(ERROR_INVALID_PARAMETER);
-            return FALSE;
+            target = (LONGLONG)found + position;
         }
-        if (!count || index < 0 || index >= (LONGLONG)count)
+        else
+            target = (LONGLONG)total - 1 + position;
+        break;
+    }
+    if (target < 0)
+        target = 0;
+
+    evt_set_rewind(set);
+    while ((LONGLONG)set->consumed < target)
+    {
+        if (!(r = evt_set_next(set, now, &channel)))
         {
+            err = GetLastError();
+            if (err == ERROR_NO_MORE_ITEMS)
+                break;
             LeaveCriticalSection(&set->cs);
-            SetLastError(ERROR_NOT_FOUND);
+            SetLastError(err);
             return FALSE;
         }
-        set->next = set->reverse ? (DWORD)(count - 1 - index) : (DWORD)index;
-        set->started = TRUE;
-        LeaveCriticalSection(&set->cs);
-        return TRUE;
+        set->consumed++;
     }
-    if (!evt_log_range(set->classic, &oldest, &count))
-    {
-        LeaveCriticalSection(&set->cs);
-        return FALSE;
-    }
-    /* Positions count records in the direction of the set */
-#define REC_TO_INDEX(rec) (set->reverse ? (LONGLONG)(oldest + count - 1) - (LONGLONG)(rec) : (LONGLONG)(rec) - (LONGLONG)oldest)
-    current = set->started ? REC_TO_INDEX(set->next) - 1 : -1;
-    switch (flags & EvtSeekOriginMask)
-    {
-    case EvtSeekRelativeToFirst:    index = position; break;
-    case EvtSeekRelativeToLast:     index = (LONGLONG)count - 1 + position; break;
-    case EvtSeekRelativeToCurrent:  index = current + position; break;
-    case EvtSeekRelativeToBookmark: index = REC_TO_INDEX(bm->record_id) + position; break;
-    default:
-        LeaveCriticalSection(&set->cs);
-        SetLastError(ERROR_INVALID_PARAMETER);
-        return FALSE;
-    }
-#undef REC_TO_INDEX
-    if (!count || index < 0 || index >= (LONGLONG)count)
-    {
-        LeaveCriticalSection(&set->cs);
-        SetLastError(ERROR_NOT_FOUND);
-        return FALSE;
-    }
-    set->next = set->reverse ? (DWORD)(oldest + count - 1 - index) : (DWORD)(oldest + index);
-    set->started = TRUE;
-    set->buffer_len = set->buffer_pos = 0;
     LeaveCriticalSection(&set->cs);
     return TRUE;
 }

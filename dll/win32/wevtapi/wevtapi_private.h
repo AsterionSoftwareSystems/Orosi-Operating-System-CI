@@ -185,6 +185,7 @@ struct evt_result_set
     const EVENTLOGRECORD **pending;  /* each part's next matching record, not yet returned */
     BOOL *drained;                   /* the part had nothing more when last read */
     DWORD last_part;                 /* the part of the record returned last */
+    ULONGLONG consumed;              /* results EvtNext/EvtSeek have moved past: the cursor EvtSeek counts from */
 };
 
 struct evt_render_context

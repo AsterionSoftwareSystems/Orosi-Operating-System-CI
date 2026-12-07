@@ -1444,6 +1444,51 @@ static DWORD state_missed(const WCHAR *path)
     return runs;
 }
 
+/*
+ * Bounded run history: the last HISTORY_MAX runs of a task as one binary value of
+ * the state key, oldest first, so a console can list them without an event log.
+ */
+#define HISTORY_MAX 16
+
+struct history_entry
+{
+    ULONGLONG start;
+    ULONGLONG end;      /* NO_TIME while the run is going */
+    DWORD result;
+    DWORD reserved;
+};
+
+static void state_history(const WCHAR *path, ULONGLONG start, ULONGLONG end, DWORD result)
+{
+    struct history_entry list[HISTORY_MAX + 1];
+    HKEY key = open_state_key(path, TRUE);
+    DWORD size = sizeof(list), type, count = 0, i;
+
+    if (!key) return;
+    if (!RegQueryValueExW(key, L"History", NULL, &type, (BYTE *)list, &size) && type == REG_BINARY)
+    {
+        count = size / sizeof(list[0]);
+        if (count > HISTORY_MAX) count = HISTORY_MAX;
+    }
+    for (i = 0; i < count; i++)
+        if (list[i].start == start) break;
+    if (i == count)
+    {
+        if (count == HISTORY_MAX)
+        {
+            memmove(list, list + 1, (HISTORY_MAX - 1) * sizeof(list[0]));
+            count--;
+        }
+        i = count++;
+    }
+    list[i].start = start;
+    list[i].end = end;
+    list[i].result = result;
+    list[i].reserved = 0;
+    RegSetValueExW(key, L"History", 0, REG_BINARY, (const BYTE *)list, count * sizeof(list[0]));
+    RegCloseKey(key);
+}
+
 /* SID string of whoever registered the task through the RPC interface. */
 static WCHAR *state_registrant(const WCHAR *path)
 {
@@ -2262,6 +2307,7 @@ static HRESULT start_instance(struct task *task, DWORD n_args, const WCHAR **arg
     {
         if (token) CloseHandle(token);
         state_write_run(task->path, now, SCHED_E_INVALID_TASK);
+        state_history(task->path, now, now, SCHED_E_INVALID_TASK);
         return SCHED_E_INVALID_TASK;
     }
 
@@ -2314,11 +2360,13 @@ static HRESULT start_instance(struct task *task, DWORD n_args, const WCHAR **arg
     {
         WARN("%s: run failed, hr %#lx\n", debugstr_w(task->path), hr);
         state_write_run(task->path, now, hr);
+        state_history(task->path, now, utc_now(), hr);
         free_instance(inst);
         return hr;
     }
 
     state_write_run(task->path, now, SCHED_S_TASK_RUNNING);
+    state_history(task->path, now, NO_TIME, SCHED_S_TASK_RUNNING);
     if (guid) *guid = inst->guid;
     return S_OK;
 }
@@ -2402,6 +2450,7 @@ static void process_instances(ULONGLONG now)
 
         TRACE("%s: finished, result %#lx\n", debugstr_w(inst->path), code);
         state_write_run(inst->path, NO_TIME, inst->stopping ? (DWORD)SCHED_S_TASK_TERMINATED : code);
+        state_history(inst->path, inst->start, now, inst->stopping ? (DWORD)SCHED_S_TASK_TERMINATED : code);
 
         task = find_task(inst->path);
         free_instance(inst);

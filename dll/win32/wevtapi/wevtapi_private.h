@@ -118,6 +118,8 @@ struct evt_channel_config
     BOOL winevt;                 /* a WINEVT channel, not a classic log */
     DWORD type;                  /* EVT_CHANNEL_TYPE */
     BOOL enabled;
+    BOOL auto_backup;            /* AutoBackupLogFiles: archive the log when full */
+    BOOL enabled_dirty;
 };
 
 /* query.c: parsed structured query (XPath subset) */

@@ -76,6 +76,25 @@ static void run_and_wait(IRegisteredTask *task)
     ok(result == 3, "LastTaskResult: 0x%08lx\n", result);
 }
 
+static DWORD run_schtasks(const WCHAR *args)
+{
+    WCHAR cmd[MAX_PATH + 64];
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi;
+    DWORD code = 0xdeadbeef;
+
+    StringCchPrintfW(cmd, ARRAYSIZE(cmd), L"schtasks.exe %s", args);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+        return 0xfffffffe;
+    WaitForSingleObject(pi.hProcess, 20000);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return code;
+}
+
 START_TEST(History)
 {
     static const WCHAR name[] = L"LiberNT History";
@@ -112,16 +131,33 @@ START_TEST(History)
     {
         run_and_wait(task);
         run_and_wait(task);
+
+        /* schtasks /run starts the task through the same service path */
+        ok(run_schtasks(L"/run /tn \"LiberNT History\"") == 0, "schtasks /run failed\n");
+        {
+            HRESULT result = SCHED_S_TASK_RUNNING;
+            DWORD start = GetTickCount();
+
+            while (GetTickCount() - start < 20000)
+            {
+                Sleep(300);
+                if (read_history(list, ARRAYSIZE(list)) == 3 && list[2].end != ~0ULL) break;
+            }
+            IRegisteredTask_get_LastTaskResult(task, &result);
+            ok(result == 3, "LastTaskResult after schtasks /run: 0x%08lx\n", result);
+        }
+        ok(run_schtasks(L"/run /tn \"LiberNT History missing\"") == 1, "schtasks /run of a missing task succeeded\n");
+        ok(run_schtasks(L"/end /tn \"LiberNT History\"") != 0xfffffffe, "schtasks /end did not start\n");
         Sleep(500);
 
         count = read_history(list, ARRAYSIZE(list));
-        ok(count == 2, "history has %lu entries\n", count);
+        ok(count == 3, "history has %lu entries\n", count);
         for (i = 0; i < count; i++)
         {
             ok(list[i].result == 3, "entry %lu result 0x%08lx\n", i, list[i].result);
             ok(list[i].start && list[i].end >= list[i].start, "entry %lu times %I64u %I64u\n", i, list[i].start, list[i].end);
         }
-        if (count == 2) ok(list[1].start >= list[0].start, "history is not oldest first\n");
+        if (count == 3) ok(list[2].start >= list[1].start && list[1].start >= list[0].start, "history is not oldest first\n");
         IRegisteredTask_Release(task);
     }
 

@@ -5445,6 +5445,7 @@ static BOOL
 ScmIsSupportedConfigLevel(DWORD dwInfoLevel)
 {
     return dwInfoLevel == SERVICE_CONFIG_DESCRIPTION ||
+           dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO ||
            dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS ||
            dwInfoLevel == SERVICE_CONFIG_DELAYED_AUTO_START_INFO ||
            dwInfoLevel == SERVICE_CONFIG_FAILURE_ACTIONS_FLAG ||
@@ -5502,6 +5503,36 @@ ScmQueryDelayedAutoStart(HKEY hServiceKey, LPBYTE lpBuffer, DWORD cbBufSize, LPB
     if (cbBufSize < sizeof(SERVICE_DELAYED_AUTO_START_INFO))
         return ERROR_INSUFFICIENT_BUFFER;
     lpInfo->fDelayedAutostart = ScmReadDelayedAutoStart(hServiceKey) ? TRUE : FALSE;
+    return ERROR_SUCCESS;
+}
+
+/* SERVICE_CONFIG_SERVICE_SID_INFO: the per-service SID type kept in the ServiceSidType value. */
+static DWORD
+ScmSetServiceSidType(HKEY hServiceKey, const SERVICE_SID_INFO *lpInfo)
+{
+    if (lpInfo == NULL)
+        return ERROR_INVALID_PARAMETER;
+    if (lpInfo->dwServiceSidType != SERVICE_SID_TYPE_NONE &&
+        lpInfo->dwServiceSidType != SERVICE_SID_TYPE_UNRESTRICTED &&
+        lpInfo->dwServiceSidType != SERVICE_SID_TYPE_RESTRICTED)
+        return ERROR_INVALID_PARAMETER;
+    return RegSetValueExW(hServiceKey, L"ServiceSidType", 0, REG_DWORD,
+                          (LPBYTE)&lpInfo->dwServiceSidType, sizeof(DWORD));
+}
+
+static DWORD
+ScmQueryServiceSidType(HKEY hServiceKey, LPBYTE lpBuffer, DWORD cbBufSize, LPBOUNDED_DWORD_8K pcbBytesNeeded)
+{
+    SERVICE_SID_INFO *lpInfo = (SERVICE_SID_INFO *)lpBuffer;
+    DWORD dwValue = SERVICE_SID_TYPE_NONE, dwSize = sizeof(dwValue), dwType = REG_NONE;
+
+    *pcbBytesNeeded = sizeof(SERVICE_SID_INFO);
+    if (cbBufSize < sizeof(SERVICE_SID_INFO))
+        return ERROR_INSUFFICIENT_BUFFER;
+    if (RegQueryValueExW(hServiceKey, L"ServiceSidType", NULL, &dwType,
+                         (LPBYTE)&dwValue, &dwSize) != ERROR_SUCCESS || dwType != REG_DWORD)
+        dwValue = SERVICE_SID_TYPE_NONE;
+    lpInfo->dwServiceSidType = dwValue;
     return ERROR_SUCCESS;
 }
 
@@ -5635,6 +5666,8 @@ RChangeServiceConfig2A(
         InfoW.psda = Info.psda;
     else if (Info.dwInfoLevel == SERVICE_CONFIG_PRESHUTDOWN_INFO)
         InfoW.psps = Info.psps;
+    else if (Info.dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO)
+        InfoW.pssid = Info.pssid;
 
     if (InfoW.dwInfoLevel == SERVICE_CONFIG_DESCRIPTION)
     {
@@ -6113,6 +6146,10 @@ RChangeServiceConfig2W(
     {
         dwError = ScmSetPreshutdownTimeout(hServiceKey, Info.psps);
     }
+    else if (Info.dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO)
+    {
+        dwError = ScmSetServiceSidType(hServiceKey, Info.pssid);
+    }
     else if (Info.dwInfoLevel == SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO)
     {
         dwError = ScmSetRequiredPrivileges(hServiceKey, Info.psrp);
@@ -6346,6 +6383,10 @@ RQueryServiceConfig2A(
     {
         dwError = ScmQueryPreshutdownTimeout(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
     }
+    else if (dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO)
+    {
+        dwError = ScmQueryServiceSidType(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
+    }
 
 done:
     /* Unlock the service database */
@@ -6560,6 +6601,10 @@ RQueryServiceConfig2W(
     else if (dwInfoLevel == SERVICE_CONFIG_PRESHUTDOWN_INFO)
     {
         dwError = ScmQueryPreshutdownTimeout(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
+    }
+    else if (dwInfoLevel == SERVICE_CONFIG_SERVICE_SID_INFO)
+    {
+        dwError = ScmQueryServiceSidType(hServiceKey, lpBuffer, cbBufSize, pcbBytesNeeded);
     }
     else if (dwInfoLevel == SERVICE_CONFIG_REQUIRED_PRIVILEGES_INFO)
     {

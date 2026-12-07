@@ -227,6 +227,104 @@ static void test_queries(void)
                 FWD, app_3, NULL);
 }
 
+/* The event id of the next event, or 0 with the error left in GetLastError() */
+static USHORT next_id(EVT_HANDLE set, EVT_HANDLE *keep)
+{
+    EVT_HANDLE event, context = EvtCreateRenderContext(0, NULL, EvtRenderContextSystem);
+    EVT_VARIANT values[EvtSystemPropertyIdEND + 8];
+    DWORD returned, used, count;
+    USHORT id = 0;
+
+    if (EvtNext(set, 1, &event, 2000, 0, &returned) && returned == 1)
+    {
+        if (EvtRender(context, event, EvtRenderEventValues, sizeof(values), values, &used, &count))
+            id = values[EvtSystemEventID].UInt16Val;
+        if (keep) *keep = event; else EvtClose(event);
+    }
+    EvtClose(context);
+    return id;
+}
+
+static void check_seek_(int line, EVT_HANDLE set, LONGLONG pos, EVT_HANDLE bookmark, DWORD origin, DWORD seek_error,
+                        USHORT want_id, DWORD next_error)
+{
+    USHORT id;
+    BOOL ret;
+
+    SetLastError(0xdeadbeef);
+    ret = EvtSeek(set, pos, bookmark, 0, origin);
+    ok_(__FILE__, line)(seek_error ? !ret && GetLastError() == seek_error : ret,
+                        "EvtSeek(%I64d, %#lx): %d, error %lu, expected error %lu\n", pos, origin, ret, GetLastError(), seek_error);
+    if (seek_error) return;
+    SetLastError(0xdeadbeef);
+    id = next_id(set, NULL);
+    ok_(__FILE__, line)(id == want_id, "after EvtSeek(%I64d, %#lx) the next event is %u, expected %u\n", pos, origin, id, want_id);
+    if (!want_id)
+        ok_(__FILE__, line)(GetLastError() == next_error, "EvtNext error %lu, expected %lu\n", GetLastError(), next_error);
+}
+#define check_seek(s, p, b, o, e, id) check_seek_(__LINE__, s, p, b, o, e, id, ERROR_NO_MORE_ITEMS)
+
+/* Positions count the matching events of a set merged across channels, in the direction of the set */
+static void test_seek(void)
+{
+    static const DWORD FWD = EvtQueryChannelPath | EvtQueryForwardDirection;
+    static const DWORD REV = EvtQueryChannelPath | EvtQueryReverseDirection;
+    WCHAR q[1024];
+    EVT_HANDLE set, event = NULL, bookmark;
+    DWORD returned;
+    BOOL ret;
+
+    ql(q, ARRAYSIZE(q), L"<QueryList><Query Id='0'><Select Path='Application'>*[System[%s]]</Select>"
+       L"<Select Path='System'>*[System[%s]]</Select></Query></QueryList>", app_filter, sys_filter);
+
+    /* Forward: 4201 4204 4202 4205 4203 */
+    set = EvtQuery(NULL, NULL, q, FWD);
+    ok(set != NULL, "EvtQuery failed: %lu\n", GetLastError());
+    if (!set) return;
+    check_seek(set, 0, NULL, EvtSeekRelativeToFirst, 0, 4201);
+    check_seek(set, 3, NULL, EvtSeekRelativeToFirst, 0, 4205);
+    check_seek(set, 0, NULL, EvtSeekRelativeToLast, 0, 4203);
+    check_seek(set, -2, NULL, EvtSeekRelativeToLast, 0, 4202);
+    check_seek(set, 100, NULL, EvtSeekRelativeToFirst, 0, 0);       /* past the end: the next read finds nothing */
+    check_seek(set, -100, NULL, EvtSeekRelativeToLast, 0, 4201);    /* before the start: the start */
+    check_seek(set, -1, NULL, EvtSeekRelativeToFirst, ERROR_INVALID_PARAMETER, 0);
+    check_seek(set, 1, NULL, EvtSeekRelativeToLast, ERROR_INVALID_PARAMETER, 0);
+    check_seek(set, 0, NULL, 99, ERROR_INVALID_PARAMETER, 0);
+    /* Current counts from the next event to be read */
+    check_seek(set, 1, NULL, EvtSeekRelativeToFirst, 0, 4204);      /* read 4204: the cursor is at index 2 */
+    check_seek(set, 2, NULL, EvtSeekRelativeToCurrent, 0, 4203);    /* index 4 */
+    check_seek(set, -3, NULL, EvtSeekRelativeToCurrent, 0, 4202);   /* the cursor was at 5 */
+
+    /* A bookmark on 4202 */
+    ok(EvtSeek(set, 2, NULL, 0, EvtSeekRelativeToFirst), "EvtSeek failed: %lu\n", GetLastError());
+    ret = EvtNext(set, 1, &event, 2000, 0, &returned);
+    ok(ret, "EvtNext failed: %lu\n", GetLastError());
+    bookmark = EvtCreateBookmark(NULL);
+    ok(bookmark != NULL, "EvtCreateBookmark failed: %lu\n", GetLastError());
+    if (ret && bookmark)
+    {
+        ok(EvtUpdateBookmark(bookmark, event), "EvtUpdateBookmark failed: %lu\n", GetLastError());
+        check_seek(set, 0, bookmark, EvtSeekRelativeToBookmark, 0, 4202);
+        check_seek(set, 2, bookmark, EvtSeekRelativeToBookmark, 0, 4203);
+        check_seek(set, -2, bookmark, EvtSeekRelativeToBookmark, 0, 4201);
+        check_seek(set, 0, NULL, EvtSeekRelativeToFirst, 0, 4201);
+        check_seek(set, 1, bookmark, EvtSeekRelativeToBookmark, 0, 4205);
+        check_seek(set, 0, NULL, EvtSeekRelativeToBookmark, ERROR_INVALID_PARAMETER, 0);
+    }
+    if (bookmark) EvtClose(bookmark);
+    if (event) EvtClose(event);
+    EvtClose(set);
+
+    /* Reverse: 4203 4205 4202 4204 4201 */
+    set = EvtQuery(NULL, NULL, q, REV);
+    ok(set != NULL, "EvtQuery failed: %lu\n", GetLastError());
+    if (!set) return;
+    check_seek(set, 1, NULL, EvtSeekRelativeToFirst, 0, 4205);
+    check_seek(set, 0, NULL, EvtSeekRelativeToLast, 0, 4201);
+    check_seek(set, -1, NULL, EvtSeekRelativeToLast, 0, 4204);
+    EvtClose(set);
+}
+
 static void test_subscribe(void)
 {
     USHORT ids[MAX_IDS];
@@ -312,5 +410,6 @@ START_TEST(QueryList)
     report(APP_SOURCE, 4203, EVENTLOG_INFORMATION_TYPE);
 
     test_queries();
+    test_seek();
     test_subscribe();
 }

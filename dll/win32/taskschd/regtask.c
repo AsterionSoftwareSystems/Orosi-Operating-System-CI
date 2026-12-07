@@ -89,29 +89,24 @@ static HRESULT WINAPI regtask_QueryInterface(IRegisteredTask *iface, REFIID riid
 
 static HRESULT WINAPI regtask_GetTypeInfoCount(IRegisteredTask *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI regtask_GetTypeInfo(IRegisteredTask *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IRegisteredTask, index, lcid, info);
 }
 
 static HRESULT WINAPI regtask_GetIDsOfNames(IRegisteredTask *iface, REFIID riid, LPOLESTR *names,
                                             UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IRegisteredTask, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI regtask_Invoke(IRegisteredTask *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                      DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IRegisteredTask, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI regtask_get_Name(IRegisteredTask *iface, BSTR *name)
@@ -418,14 +413,39 @@ static HRESULT WINAPI regtask_get_Xml(IRegisteredTask *iface, BSTR *xml)
 
 static HRESULT WINAPI regtask_GetSecurityDescriptor(IRegisteredTask *iface, LONG info, BSTR *sddl)
 {
-    FIXME("%p,%lx,%p: stub\n", iface, info, sddl);
-    return E_NOTIMPL;
+    RegisteredTask *regtask = impl_from_IRegisteredTask(iface);
+    WCHAR *text = NULL;
+    HRESULT hr;
+
+    TRACE("%p,%lx,%p\n", iface, info, sddl);
+
+    if (!sddl) return E_POINTER;
+    *sddl = NULL;
+    /* only the OWNER, GROUP, DACL and SACL bits of SECURITY_INFORMATION exist; none asks for the usual three */
+    if (!info) info = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    if (info & ~(OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
+                 SACL_SECURITY_INFORMATION))
+        return E_INVALIDARG;
+
+    hr = SchRpcGetSecurity(regtask->path, info, &text);
+    if (FAILED(hr)) return hr;
+
+    *sddl = SysAllocString(text);
+    MIDL_user_free(text);
+    return *sddl ? S_OK : E_OUTOFMEMORY;
 }
 
 static HRESULT WINAPI regtask_SetSecurityDescriptor(IRegisteredTask *iface, BSTR sddl, LONG flags)
 {
-    FIXME("%p,%s,%lx: stub\n", iface, debugstr_w(sddl), flags);
-    return E_NOTIMPL;
+    RegisteredTask *regtask = impl_from_IRegisteredTask(iface);
+
+    TRACE("%p,%s,%lx\n", iface, debugstr_w(sddl), flags);
+
+    if (!sddl || !*sddl) return E_INVALIDARG;
+    /* TASK_DONT_ADD_PRINCIPAL_ACE (0x10) is the only flag; the descriptor replaces the task's DACL */
+    if (flags & ~0x10) return E_INVALIDARG;
+
+    return SchRpcSetSecurity(regtask->path, sddl, DACL_SECURITY_INFORMATION);
 }
 
 static HRESULT WINAPI regtask_Stop(IRegisteredTask *iface, LONG flags)
@@ -643,29 +663,24 @@ static HRESULT WINAPI regtasks_QueryInterface(IRegisteredTaskCollection *iface, 
 
 static HRESULT WINAPI regtasks_GetTypeInfoCount(IRegisteredTaskCollection *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI regtasks_GetTypeInfo(IRegisteredTaskCollection *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IRegisteredTaskCollection, index, lcid, info);
 }
 
 static HRESULT WINAPI regtasks_GetIDsOfNames(IRegisteredTaskCollection *iface, REFIID riid, LPOLESTR *names,
                                                 UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IRegisteredTaskCollection, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI regtasks_Invoke(IRegisteredTaskCollection *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                          DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IRegisteredTaskCollection, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI regtasks_get_Count(IRegisteredTaskCollection *iface, LONG *count)
@@ -758,8 +773,31 @@ static HRESULT WINAPI regtasks_get_Item(IRegisteredTaskCollection *iface, VARIAN
 
 static HRESULT WINAPI regtasks_get__NewEnum(IRegisteredTaskCollection *iface, IUnknown **penum)
 {
-    FIXME("%p,%p: stub\n", iface, penum);
-    return E_NOTIMPL;
+    IUnknown **items = NULL;
+    LONG count = 0, i, got = 0;
+    HRESULT hr;
+
+    TRACE("%p,%p\n", iface, penum);
+
+    if (!penum) return E_POINTER;
+    *penum = NULL;
+    hr = IRegisteredTaskCollection_get_Count(iface, &count);
+    if (FAILED(hr)) return hr;
+    if (!(items = calloc(count ? count : 1, sizeof(*items)))) return E_OUTOFMEMORY;
+    for (i = 1; i <= count && SUCCEEDED(hr); i++)
+    {
+        VARIANT index;
+        IRegisteredTask *task = NULL;
+
+        V_VT(&index) = VT_I4;
+        V_I4(&index) = i;
+        hr = IRegisteredTaskCollection_get_Item(iface, index, &task);
+        if (SUCCEEDED(hr)) items[got++] = (IUnknown *)task;
+    }
+    if (SUCCEEDED(hr)) hr = taskschd_enum_create(items, got, penum);
+    for (i = 0; i < got; i++) IUnknown_Release(items[i]);
+    free(items);
+    return hr;
 }
 
 static const IRegisteredTaskCollectionVtbl RegisteredTaskCollection_vtbl =

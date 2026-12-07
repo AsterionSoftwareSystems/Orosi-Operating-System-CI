@@ -5,6 +5,7 @@ add_idl_headers(taskschd_rpc_header schrpc.idl)
 add_rpc_files(client schrpc.idl)
 
 list(APPEND SOURCE
+    dispatch.c
     folder.c
     folder_collection.c
     regtask.c
@@ -15,10 +16,13 @@ list(APPEND SOURCE
 
 add_library(taskschd MODULE
     ${SOURCE}
+    taskschd.rc
     ${CMAKE_CURRENT_BINARY_DIR}/schrpc_c.c
     ${CMAKE_CURRENT_BINARY_DIR}/taskschd_stubs.c
     ${CMAKE_CURRENT_BINARY_DIR}/taskschd.def)
 
+add_typelib(taskschd_tlb.idl)
+set_source_files_properties(taskschd.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/taskschd_tlb.tlb)
 add_idl_reg_scripts(taskschd regtypelib taskschd_tlb.idl)
 set_module_type(taskschd win32dll)
 target_link_libraries(taskschd uuid wine wine_dll_register wine_dll_canunload)

@@ -32,6 +32,15 @@ HRESULT GenericTrigger_create(TASK_TRIGGER_TYPE2 type, ITrigger **trigger);
 HRESULT RunningTask_create(const GUID *guid, const WCHAR *path, IRunningTask **obj);
 HRESULT RunningTaskCollection_create(const WCHAR *path, LONG flags, IRunningTaskCollection **obj);
 
+HRESULT taskschd_get_typeinfo(REFIID iid, ITypeInfo **info);
+HRESULT taskschd_disp_count(UINT *count);
+HRESULT taskschd_disp_typeinfo(REFIID iid, UINT index, LCID lcid, ITypeInfo **info);
+HRESULT taskschd_disp_names(REFIID iid, REFIID riid, LPOLESTR *names, UINT count, LCID lcid, DISPID *dispid);
+HRESULT taskschd_disp_invoke(IDispatch *obj, REFIID iid, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
+                             DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr);
+
+HRESULT taskschd_enum_create(IUnknown **items, LONG count, IUnknown **out);
+
 WCHAR *get_full_path(const WCHAR *parent, const WCHAR *path);
 
 #endif /* __WINE_TASKSCHD_PRIVATE_H__ */

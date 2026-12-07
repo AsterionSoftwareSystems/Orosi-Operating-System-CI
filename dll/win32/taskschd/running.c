@@ -121,29 +121,24 @@ static HRESULT WINAPI RunningTask_QueryInterface(IRunningTask *iface, REFIID rii
 
 static HRESULT WINAPI RunningTask_GetTypeInfoCount(IRunningTask *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI RunningTask_GetTypeInfo(IRunningTask *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IRunningTask, index, lcid, info);
 }
 
 static HRESULT WINAPI RunningTask_GetIDsOfNames(IRunningTask *iface, REFIID riid, LPOLESTR *names,
                                                 UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IRunningTask, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI RunningTask_Invoke(IRunningTask *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                          DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IRunningTask, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI RunningTask_get_Name(IRunningTask *iface, BSTR *name)
@@ -340,31 +335,26 @@ static HRESULT WINAPI RunningTaskCollection_QueryInterface(IRunningTaskCollectio
 
 static HRESULT WINAPI RunningTaskCollection_GetTypeInfoCount(IRunningTaskCollection *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI RunningTaskCollection_GetTypeInfo(IRunningTaskCollection *iface, UINT index, LCID lcid,
                                                         ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IRunningTaskCollection, index, lcid, info);
 }
 
 static HRESULT WINAPI RunningTaskCollection_GetIDsOfNames(IRunningTaskCollection *iface, REFIID riid,
                                                           LPOLESTR *names, UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IRunningTaskCollection, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI RunningTaskCollection_Invoke(IRunningTaskCollection *iface, DISPID dispid, REFIID riid,
                                                    LCID lcid, WORD flags, DISPPARAMS *params, VARIANT *result,
                                                    EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IRunningTaskCollection, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI RunningTaskCollection_get_Count(IRunningTaskCollection *iface, LONG *count)

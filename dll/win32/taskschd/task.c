@@ -133,33 +133,24 @@ static ULONG WINAPI RepetitionPattern_Release(IRepetitionPattern *iface)
 
 static HRESULT WINAPI RepetitionPattern_GetTypeInfoCount(IRepetitionPattern *iface, UINT *count)
 {
-    RepetitionPattern *This = impl_from_IRepetitionPattern(iface);
-    FIXME("(%p)->(%p)\n", This, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI RepetitionPattern_GetTypeInfo(IRepetitionPattern *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    RepetitionPattern *This = impl_from_IRepetitionPattern(iface);
-    FIXME("(%p)->(%u %lu %p)\n", This, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IRepetitionPattern, index, lcid, info);
 }
 
 static HRESULT WINAPI RepetitionPattern_GetIDsOfNames(IRepetitionPattern *iface, REFIID riid, LPOLESTR *names,
                                                        UINT count, LCID lcid, DISPID *dispid)
 {
-    RepetitionPattern *This = impl_from_IRepetitionPattern(iface);
-    FIXME("(%p)->(%s %p %u %lu %p)\n", This, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IRepetitionPattern, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI RepetitionPattern_Invoke(IRepetitionPattern *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                                 DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    RepetitionPattern *This = impl_from_IRepetitionPattern(iface);
-    FIXME("(%p)->(%ld %s %lx %x %p %p %p %p)\n", This, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IRepetitionPattern, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI RepetitionPattern_get_Interval(IRepetitionPattern *iface, BSTR *interval)
@@ -371,33 +362,24 @@ static ULONG WINAPI DailyTrigger_Release(IDailyTrigger *iface)
 
 static HRESULT WINAPI DailyTrigger_GetTypeInfoCount(IDailyTrigger *iface, UINT *count)
 {
-    DailyTrigger *This = impl_from_IDailyTrigger(iface);
-    FIXME("(%p)->(%p)\n", This, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI DailyTrigger_GetTypeInfo(IDailyTrigger *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    DailyTrigger *This = impl_from_IDailyTrigger(iface);
-    FIXME("(%p)->(%u %lu %p)\n", This, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IDailyTrigger, index, lcid, info);
 }
 
 static HRESULT WINAPI DailyTrigger_GetIDsOfNames(IDailyTrigger *iface, REFIID riid, LPOLESTR *names,
                                             UINT count, LCID lcid, DISPID *dispid)
 {
-    DailyTrigger *This = impl_from_IDailyTrigger(iface);
-    FIXME("(%p)->(%s %p %u %lu %p)\n", This, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IDailyTrigger, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI DailyTrigger_Invoke(IDailyTrigger *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                      DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    DailyTrigger *This = impl_from_IDailyTrigger(iface);
-    FIXME("(%p)->(%ld %s %lx %x %p %p %p %p)\n", This, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IDailyTrigger, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI DailyTrigger_get_Type(IDailyTrigger *iface, TASK_TRIGGER_TYPE2 *type)
@@ -776,33 +758,24 @@ static ULONG WINAPI RegistrationTrigger_Release(IRegistrationTrigger *iface)
 
 static HRESULT WINAPI RegistrationTrigger_GetTypeInfoCount(IRegistrationTrigger *iface, UINT *count)
 {
-    RegistrationTrigger *This = impl_from_IRegistrationTrigger(iface);
-    FIXME("(%p)->(%p)\n", This, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI RegistrationTrigger_GetTypeInfo(IRegistrationTrigger *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    RegistrationTrigger *This = impl_from_IRegistrationTrigger(iface);
-    FIXME("(%p)->(%u %lu %p)\n", This, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IRegistrationTrigger, index, lcid, info);
 }
 
 static HRESULT WINAPI RegistrationTrigger_GetIDsOfNames(IRegistrationTrigger *iface, REFIID riid, LPOLESTR *names,
                                             UINT count, LCID lcid, DISPID *dispid)
 {
-    RegistrationTrigger *This = impl_from_IRegistrationTrigger(iface);
-    FIXME("(%p)->(%s %p %u %lu %p)\n", This, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IRegistrationTrigger, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI RegistrationTrigger_Invoke(IRegistrationTrigger *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                      DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    RegistrationTrigger *This = impl_from_IRegistrationTrigger(iface);
-    FIXME("(%p)->(%ld %s %lx %x %p %p %p %p)\n", This, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IRegistrationTrigger, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI RegistrationTrigger_get_Type(IRegistrationTrigger *iface, TASK_TRIGGER_TYPE2 *type)
@@ -1160,33 +1133,24 @@ static ULONG WINAPI LogonTrigger_Release(ILogonTrigger *iface)
 
 static HRESULT WINAPI LogonTrigger_GetTypeInfoCount(ILogonTrigger *iface, UINT *count)
 {
-    LogonTrigger *This = impl_from_ILogonTrigger(iface);
-    FIXME("(%p)->(%p)\n", This, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI LogonTrigger_GetTypeInfo(ILogonTrigger *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    LogonTrigger *This = impl_from_ILogonTrigger(iface);
-    FIXME("(%p)->(%u %lu %p)\n", This, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_ILogonTrigger, index, lcid, info);
 }
 
 static HRESULT WINAPI LogonTrigger_GetIDsOfNames(ILogonTrigger *iface, REFIID riid, LPOLESTR *names,
                                         UINT count, LCID lcid, DISPID *dispid)
 {
-    LogonTrigger *This = impl_from_ILogonTrigger(iface);
-    FIXME("(%p)->(%s %p %u %lu %p)\n", This, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_ILogonTrigger, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI LogonTrigger_Invoke(ILogonTrigger *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                  DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    LogonTrigger *This = impl_from_ILogonTrigger(iface);
-    FIXME("(%p)->(%ld %s %lx %x %p %p %p %p)\n", This, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_ILogonTrigger, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI LogonTrigger_get_Type(ILogonTrigger *iface, TASK_TRIGGER_TYPE2 *type)
@@ -1543,33 +1507,24 @@ static ULONG WINAPI TriggerCollection_Release(ITriggerCollection *iface)
 
 static HRESULT WINAPI TriggerCollection_GetTypeInfoCount(ITriggerCollection *iface, UINT *count)
 {
-    trigger_collection *This = impl_from_ITriggerCollection(iface);
-    FIXME("(%p)->(%p)\n", This, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI TriggerCollection_GetTypeInfo(ITriggerCollection *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    trigger_collection *This = impl_from_ITriggerCollection(iface);
-    FIXME("(%p)->(%u %lu %p)\n", This, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_ITriggerCollection, index, lcid, info);
 }
 
 static HRESULT WINAPI TriggerCollection_GetIDsOfNames(ITriggerCollection *iface, REFIID riid, LPOLESTR *names,
                                                    UINT count, LCID lcid, DISPID *dispid)
 {
-    trigger_collection *This = impl_from_ITriggerCollection(iface);
-    FIXME("(%p)->(%s %p %u %lu %p)\n", This, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_ITriggerCollection, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI TriggerCollection_Invoke(ITriggerCollection *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                                DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    trigger_collection *This = impl_from_ITriggerCollection(iface);
-    FIXME("(%p)->(%ld %s %lx %x %p %p %p %p)\n", This, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_ITriggerCollection, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI TriggerCollection_get_Count(ITriggerCollection *iface, LONG *count)
@@ -1613,8 +1568,10 @@ static HRESULT WINAPI TriggerCollection_get_Item(ITriggerCollection *iface, LONG
 static HRESULT WINAPI TriggerCollection_get__NewEnum(ITriggerCollection *iface, IUnknown **penum)
 {
     trigger_collection *This = impl_from_ITriggerCollection(iface);
-    FIXME("(%p)->(%p)\n", This, penum);
-    return E_NOTIMPL;
+
+    TRACE("(%p)->(%p)\n", This, penum);
+
+    return taskschd_enum_create((IUnknown **)This->items, This->count, penum);
 }
 
 static HRESULT WINAPI TriggerCollection_Create(ITriggerCollection *iface, TASK_TRIGGER_TYPE2 type, ITrigger **trigger)
@@ -1640,11 +1597,11 @@ static HRESULT WINAPI TriggerCollection_Create(ITriggerCollection *iface, TASK_T
     case TASK_TRIGGER_TIME:
     case TASK_TRIGGER_WEEKLY:
     case TASK_TRIGGER_MONTHLY:
+    case TASK_TRIGGER_MONTHLYDOW:
     case TASK_TRIGGER_IDLE:
     case TASK_TRIGGER_BOOT:
         hr = GenericTrigger_create(type, &created);
         break;
-    case TASK_TRIGGER_MONTHLYDOW:
     case TASK_TRIGGER_SESSION_STATE_CHANGE:
         FIXME("Unimplemented type %d\n", type);
         return E_NOTIMPL;
@@ -1814,29 +1771,24 @@ static HRESULT WINAPI RegistrationInfo_QueryInterface(IRegistrationInfo *iface, 
 
 static HRESULT WINAPI RegistrationInfo_GetTypeInfoCount(IRegistrationInfo *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI RegistrationInfo_GetTypeInfo(IRegistrationInfo *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IRegistrationInfo, index, lcid, info);
 }
 
 static HRESULT WINAPI RegistrationInfo_GetIDsOfNames(IRegistrationInfo *iface, REFIID riid, LPOLESTR *names,
                                                    UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IRegistrationInfo, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI RegistrationInfo_Invoke(IRegistrationInfo *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                             DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IRegistrationInfo, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI RegistrationInfo_get_Description(IRegistrationInfo *iface, BSTR *description)
@@ -1974,16 +1926,20 @@ static HRESULT WINAPI RegistrationInfo_put_Documentation(IRegistrationInfo *ifac
     return S_OK;
 }
 
+enum section_kind { SECTION_REGISTRATION, SECTION_SETTINGS, SECTION_ACTIONS };
+static HRESULT section_get_xml(enum section_kind kind, IUnknown *obj, BSTR *xml);
+static HRESULT section_put_xml(enum section_kind kind, IUnknown *obj, BSTR xml);
+
 static HRESULT WINAPI RegistrationInfo_get_XmlText(IRegistrationInfo *iface, BSTR *xml)
 {
-    FIXME("%p,%p: stub\n", iface, xml);
-    return E_NOTIMPL;
+    TRACE("%p,%p\n", iface, xml);
+    return section_get_xml(SECTION_REGISTRATION, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI RegistrationInfo_put_XmlText(IRegistrationInfo *iface, BSTR xml)
 {
-    FIXME("%p,%s: stub\n", iface, debugstr_w(xml));
-    return E_NOTIMPL;
+    TRACE("%p,%s\n", iface, debugstr_w(xml));
+    return section_put_xml(SECTION_REGISTRATION, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI RegistrationInfo_get_URI(IRegistrationInfo *iface, BSTR *uri)
@@ -2191,29 +2147,24 @@ static HRESULT WINAPI IdleSettings_QueryInterface(IIdleSettings *iface, REFIID r
 
 static HRESULT WINAPI IdleSettings_GetTypeInfoCount(IIdleSettings *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI IdleSettings_GetTypeInfo(IIdleSettings *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IIdleSettings, index, lcid, info);
 }
 
 static HRESULT WINAPI IdleSettings_GetIDsOfNames(IIdleSettings *iface, REFIID riid, LPOLESTR *names,
                                                  UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IIdleSettings, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI IdleSettings_Invoke(IIdleSettings *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                           DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IIdleSettings, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI IdleSettings_get_IdleDuration(IIdleSettings *iface, BSTR *delay)
@@ -2397,29 +2348,24 @@ static HRESULT WINAPI NetworkSettings_QueryInterface(INetworkSettings *iface, RE
 
 static HRESULT WINAPI NetworkSettings_GetTypeInfoCount(INetworkSettings *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI NetworkSettings_GetTypeInfo(INetworkSettings *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_INetworkSettings, index, lcid, info);
 }
 
 static HRESULT WINAPI NetworkSettings_GetIDsOfNames(INetworkSettings *iface, REFIID riid, LPOLESTR *names,
                                                     UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_INetworkSettings, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI NetworkSettings_Invoke(INetworkSettings *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                              DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_INetworkSettings, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI NetworkSettings_get_Name(INetworkSettings *iface, BSTR *name)
@@ -2572,29 +2518,24 @@ static HRESULT WINAPI TaskSettings_QueryInterface(ITaskSettings *iface, REFIID r
 
 static HRESULT WINAPI TaskSettings_GetTypeInfoCount(ITaskSettings *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI TaskSettings_GetTypeInfo(ITaskSettings *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_ITaskSettings, index, lcid, info);
 }
 
 static HRESULT WINAPI TaskSettings_GetIDsOfNames(ITaskSettings *iface, REFIID riid, LPOLESTR *names,
                                                  UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_ITaskSettings, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI TaskSettings_Invoke(ITaskSettings *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                           DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_ITaskSettings, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI TaskSettings_get_AllowDemandStart(ITaskSettings *iface, VARIANT_BOOL *allow)
@@ -2801,14 +2742,14 @@ static HRESULT WINAPI TaskSettings_put_StartWhenAvailable(ITaskSettings *iface, 
 
 static HRESULT WINAPI TaskSettings_get_XmlText(ITaskSettings *iface, BSTR *xml)
 {
-    FIXME("%p,%p: stub\n", iface, xml);
-    return E_NOTIMPL;
+    TRACE("%p,%p\n", iface, xml);
+    return section_get_xml(SECTION_SETTINGS, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI TaskSettings_put_XmlText(ITaskSettings *iface, BSTR xml)
 {
-    FIXME("%p,%s: stub\n", iface, debugstr_w(xml));
-    return E_NOTIMPL;
+    TRACE("%p,%s\n", iface, debugstr_w(xml));
+    return section_put_xml(SECTION_SETTINGS, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI TaskSettings_get_RunOnlyIfNetworkAvailable(ITaskSettings *iface, VARIANT_BOOL *run)
@@ -3289,29 +3230,24 @@ static HRESULT WINAPI Principal_QueryInterface(IPrincipal *iface, REFIID riid, v
 
 static HRESULT WINAPI Principal_GetTypeInfoCount(IPrincipal *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI Principal_GetTypeInfo(IPrincipal *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IPrincipal, index, lcid, info);
 }
 
 static HRESULT WINAPI Principal_GetIDsOfNames(IPrincipal *iface, REFIID riid, LPOLESTR *names,
                                               UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IPrincipal, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI Principal_Invoke(IPrincipal *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                        DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IPrincipal, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 #ifdef __REACTOS__
@@ -3629,29 +3565,24 @@ static HRESULT WINAPI ExecAction_QueryInterface(IExecAction *iface, REFIID riid,
 
 static HRESULT WINAPI ExecAction_GetTypeInfoCount(IExecAction *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI ExecAction_GetTypeInfo(IExecAction *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IExecAction, index, lcid, info);
 }
 
 static HRESULT WINAPI ExecAction_GetIDsOfNames(IExecAction *iface, REFIID riid, LPOLESTR *names,
                                                UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IExecAction, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI ExecAction_Invoke(IExecAction *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                         DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IExecAction, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI ExecAction_get_Id(IExecAction *iface, BSTR *id)
@@ -3882,29 +3813,24 @@ static HRESULT WINAPI Actions_QueryInterface(IActionCollection *iface, REFIID ri
 
 static HRESULT WINAPI Actions_GetTypeInfoCount(IActionCollection *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI Actions_GetTypeInfo(IActionCollection *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_IActionCollection, index, lcid, info);
 }
 
 static HRESULT WINAPI Actions_GetIDsOfNames(IActionCollection *iface, REFIID riid, LPOLESTR *names,
                                             UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_IActionCollection, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI Actions_Invoke(IActionCollection *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                      DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_IActionCollection, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI Actions_get_Count(IActionCollection *iface, LONG *count)
@@ -3945,20 +3871,23 @@ static HRESULT WINAPI Actions_get_Item(IActionCollection *iface, LONG index, IAc
 
 static HRESULT WINAPI Actions_get__NewEnum(IActionCollection *iface, IUnknown **penum)
 {
-    FIXME("%p,%p: stub\n", iface, penum);
-    return E_NOTIMPL;
+    Actions *actions = impl_from_IActionCollection(iface);
+
+    TRACE("%p,%p\n", iface, penum);
+
+    return taskschd_enum_create((IUnknown **)actions->items, actions->count, penum);
 }
 
 static HRESULT WINAPI Actions_get_XmlText(IActionCollection *iface, BSTR *xml)
 {
-    FIXME("%p,%p: stub\n", iface, xml);
-    return E_NOTIMPL;
+    TRACE("%p,%p\n", iface, xml);
+    return section_get_xml(SECTION_ACTIONS, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI Actions_put_XmlText(IActionCollection *iface, BSTR xml)
 {
-    FIXME("%p,%s: stub\n", iface, debugstr_w(xml));
-    return E_NOTIMPL;
+    TRACE("%p,%s\n", iface, debugstr_w(xml));
+    return section_put_xml(SECTION_ACTIONS, (IUnknown *)iface, xml);
 }
 
 static HRESULT WINAPI Actions_Create(IActionCollection *iface, TASK_ACTION_TYPE type, IAction **action)
@@ -4201,29 +4130,24 @@ static HRESULT WINAPI TaskDefinition_QueryInterface(ITaskDefinition *iface, REFI
 
 static HRESULT WINAPI TaskDefinition_GetTypeInfoCount(ITaskDefinition *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI TaskDefinition_GetTypeInfo(ITaskDefinition *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_ITaskDefinition, index, lcid, info);
 }
 
 static HRESULT WINAPI TaskDefinition_GetIDsOfNames(ITaskDefinition *iface, REFIID riid, LPOLESTR *names,
                                                    UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_ITaskDefinition, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI TaskDefinition_Invoke(ITaskDefinition *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                             DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_ITaskDefinition, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI TaskDefinition_get_RegistrationInfo(ITaskDefinition *iface, IRegistrationInfo **info)
@@ -5187,6 +5111,7 @@ static HRESULT write_trigger(IStream *stream, ITrigger *trigger)
     ITimeTrigger *time = NULL;
     IWeeklyTrigger *weekly = NULL;
     IMonthlyTrigger *monthly = NULL;
+    IMonthlyDOWTrigger *mdow = NULL;
     IBootTrigger *boot = NULL;
     IEventTrigger *event = NULL;
     TASK_TRIGGER_TYPE2 type;
@@ -5224,6 +5149,10 @@ static HRESULT write_trigger(IStream *stream, ITrigger *trigger)
     case TASK_TRIGGER_MONTHLY:
         element = L"CalendarTrigger";
         if (FAILED(ITrigger_QueryInterface(trigger, &IID_IMonthlyTrigger, (void **)&monthly))) monthly = NULL;
+        break;
+    case TASK_TRIGGER_MONTHLYDOW:
+        element = L"CalendarTrigger";
+        if (FAILED(ITrigger_QueryInterface(trigger, &IID_IMonthlyDOWTrigger, (void **)&mdow))) mdow = NULL;
         break;
     case TASK_TRIGGER_BOOT:
         element = L"BootTrigger";
@@ -5385,6 +5314,57 @@ static HRESULT write_trigger(IStream *stream, ITrigger *trigger)
         pop_indent();
         if (SUCCEEDED(hr)) hr = write_element_end(stream, L"ScheduleByMonth");
         IMonthlyTrigger_Release(monthly);
+    }
+
+    if (mdow)
+    {
+        static const WCHAR *dnames[] = { L"Sunday", L"Monday", L"Tuesday", L"Wednesday",
+                                         L"Thursday", L"Friday", L"Saturday" };
+        static const WCHAR *mnames[] = { L"January", L"February", L"March", L"April", L"May", L"June",
+                                         L"July", L"August", L"September", L"October", L"November",
+                                         L"December" };
+        short dmask = 0, wmask = 0, mmask = 0;
+        VARIANT_BOOL lastweek = VARIANT_FALSE;
+        int i;
+
+        WRITE_OPTIONAL_TEXT(L"RandomDelay", IMonthlyDOWTrigger_get_RandomDelay(mdow, &str));
+        IMonthlyDOWTrigger_get_DaysOfWeek(mdow, &dmask);
+        IMonthlyDOWTrigger_get_WeeksOfMonth(mdow, &wmask);
+        IMonthlyDOWTrigger_get_MonthsOfYear(mdow, &mmask);
+        IMonthlyDOWTrigger_get_RunOnLastWeekOfMonth(mdow, &lastweek);
+        if (SUCCEEDED(hr)) hr = write_element(stream, L"ScheduleByMonthDayOfWeek");
+        push_indent();
+        if (SUCCEEDED(hr) && (wmask || lastweek))
+        {
+            hr = write_element(stream, L"Weeks");
+            push_indent();
+            for (i = 0; i < 4 && SUCCEEDED(hr); i++)
+                if (wmask & (1 << i)) hr = write_int_value(stream, L"Week", i + 1);
+            if (SUCCEEDED(hr) && lastweek) hr = write_text_value(stream, L"Week", L"Last");
+            pop_indent();
+            if (SUCCEEDED(hr)) hr = write_element_end(stream, L"Weeks");
+        }
+        if (SUCCEEDED(hr) && dmask)
+        {
+            hr = write_element(stream, L"DaysOfWeek");
+            push_indent();
+            for (i = 0; i < 7 && SUCCEEDED(hr); i++)
+                if (dmask & (1 << i)) hr = write_empty_element(stream, dnames[i]);
+            pop_indent();
+            if (SUCCEEDED(hr)) hr = write_element_end(stream, L"DaysOfWeek");
+        }
+        if (SUCCEEDED(hr) && mmask)
+        {
+            hr = write_element(stream, L"Months");
+            push_indent();
+            for (i = 0; i < 12 && SUCCEEDED(hr); i++)
+                if (mmask & (1 << i)) hr = write_empty_element(stream, mnames[i]);
+            pop_indent();
+            if (SUCCEEDED(hr)) hr = write_element_end(stream, L"Months");
+        }
+        pop_indent();
+        if (SUCCEEDED(hr)) hr = write_element_end(stream, L"ScheduleByMonthDayOfWeek");
+        IMonthlyDOWTrigger_Release(mdow);
     }
 
     pop_indent();
@@ -5781,6 +5761,7 @@ static HRESULT promote_calendar_trigger(ITriggerCollection *triggers, ITrigger *
     ITrigger *created;
     IWeeklyTrigger *weekly;
     IMonthlyTrigger *monthly;
+    IMonthlyDOWTrigger *mdow;
     VARIANT index;
     BSTR str;
     LONG count;
@@ -5823,6 +5804,12 @@ static HRESULT promote_calendar_trigger(ITriggerCollection *triggers, ITrigger *
             IMonthlyTrigger_put_RandomDelay(monthly, str);
             IMonthlyTrigger_Release(monthly);
         }
+        if (type == TASK_TRIGGER_MONTHLYDOW &&
+            SUCCEEDED(ITrigger_QueryInterface(created, &IID_IMonthlyDOWTrigger, (void **)&mdow)))
+        {
+            IMonthlyDOWTrigger_put_RandomDelay(mdow, str);
+            IMonthlyDOWTrigger_Release(mdow);
+        }
     }
     SysFreeString(str);
 
@@ -5864,6 +5851,7 @@ static HRESULT read_trigger(IXmlReader *reader, ITriggerCollection *triggers,
     ITimeTrigger *time = NULL;
     IWeeklyTrigger *weekly = NULL;
     IMonthlyTrigger *monthly = NULL;
+    IMonthlyDOWTrigger *mdow = NULL;
     IBootTrigger *boot = NULL;
     IEventTrigger *event = NULL;
     int day;
@@ -6004,6 +5992,55 @@ static HRESULT read_trigger(IXmlReader *reader, ITriggerCollection *triggers,
                     if (FAILED(ITrigger_QueryInterface(trigger, &IID_IMonthlyTrigger, (void **)&monthly))) monthly = NULL;
                 }
             }
+            else if (!lstrcmpW(name, L"ScheduleByMonthDayOfWeek") && daily)
+            {
+                hr = promote_calendar_trigger(triggers, &trigger, daily, TASK_TRIGGER_MONTHLYDOW);
+                if (hr == S_OK)
+                {
+                    IDailyTrigger_Release(daily);
+                    daily = NULL;
+                    if (FAILED(ITrigger_QueryInterface(trigger, &IID_IMonthlyDOWTrigger, (void **)&mdow))) mdow = NULL;
+                }
+            }
+            else if (mdow && (!lstrcmpW(name, L"Weeks") || !lstrcmpW(name, L"DaysOfWeek") || !lstrcmpW(name, L"Months")))
+                hr = S_OK;
+            else if (mdow && !lstrcmpW(name, L"Week"))
+            {
+                if ((hr = read_text_value(reader, &value)) == S_OK)
+                {
+                    if (!lstrcmpW(value, L"Last"))
+                        hr = IMonthlyDOWTrigger_put_RunOnLastWeekOfMonth(mdow, VARIANT_TRUE);
+                    else
+                    {
+                        short mask = 0;
+
+                        day = wcstol(value, NULL, 10);
+                        if (day < 1 || day > 4)
+                            hr = SCHED_E_INVALIDVALUE;
+                        else
+                        {
+                            IMonthlyDOWTrigger_get_WeeksOfMonth(mdow, &mask);
+                            hr = IMonthlyDOWTrigger_put_WeeksOfMonth(mdow, mask | (1 << (day - 1)));
+                        }
+                    }
+                }
+            }
+            else if (mdow && (day = name_index(name, week_day_names, 7)) >= 0)
+            {
+                short mask = 0;
+
+                IMonthlyDOWTrigger_get_DaysOfWeek(mdow, &mask);
+                hr = IMonthlyDOWTrigger_put_DaysOfWeek(mdow, mask | (1 << day));
+                if (hr == S_OK && !IXmlReader_IsEmptyElement(reader)) hr = skip_element(reader);
+            }
+            else if (mdow && (day = name_index(name, month_names, 12)) >= 0)
+            {
+                short mask = 0;
+
+                IMonthlyDOWTrigger_get_MonthsOfYear(mdow, &mask);
+                hr = IMonthlyDOWTrigger_put_MonthsOfYear(mdow, mask | (1 << day));
+                if (hr == S_OK && !IXmlReader_IsEmptyElement(reader)) hr = skip_element(reader);
+            }
             else if (weekly && !lstrcmpW(name, L"WeeksInterval"))
             {
                 if ((hr = read_int_value(reader, &int_val)) == S_OK)
@@ -6073,6 +6110,7 @@ static HRESULT read_trigger(IXmlReader *reader, ITriggerCollection *triggers,
     if (time) ITimeTrigger_Release(time);
     if (weekly) IWeeklyTrigger_Release(weekly);
     if (monthly) IMonthlyTrigger_Release(monthly);
+    if (mdow) IMonthlyDOWTrigger_Release(mdow);
     if (boot) IBootTrigger_Release(boot);
     if (event) IEventTrigger_Release(event);
     ITrigger_Release(trigger);
@@ -6480,33 +6518,20 @@ static HRESULT read_principals(IXmlReader *reader, ITaskDefinition *taskdef)
     return E_FAIL;
 }
 
-static HRESULT read_actions(IXmlReader *reader, ITaskDefinition *taskdef)
+static HRESULT read_actions_collection(IXmlReader *reader, IActionCollection *actions)
 {
-#ifdef __REACTOS__
     BOOL empty = IXmlReader_IsEmptyElement(reader);
-    IActionCollection *actions;
     const WCHAR *name;
     XmlNodeType type;
     WCHAR *context;
     HRESULT hr;
 
     context = read_attribute(reader, L"Context");
-    hr = ITaskDefinition_get_Actions(taskdef, &actions);
-    if (hr != S_OK)
-    {
-        free(context);
-        return hr;
-    }
-
     IActionCollection_Clear(actions);
     IActionCollection_put_Context(actions, context);
     free(context);
 
-    if (empty)
-    {
-        IActionCollection_Release(actions);
-        return SCHED_E_MISSINGNODE;
-    }
+    if (empty) return SCHED_E_MISSINGNODE;
 
     hr = SCHED_E_MALFORMEDXML;
     while (IXmlReader_Read(reader, &type) == S_OK)
@@ -6537,6 +6562,17 @@ static HRESULT read_actions(IXmlReader *reader, ITaskDefinition *taskdef)
         }
     }
 
+    return hr;
+}
+
+static HRESULT read_actions(IXmlReader *reader, ITaskDefinition *taskdef)
+{
+#ifdef __REACTOS__
+    IActionCollection *actions;
+    HRESULT hr = ITaskDefinition_get_Actions(taskdef, &actions);
+
+    if (hr != S_OK) return hr;
+    hr = read_actions_collection(reader, actions);
     IActionCollection_Release(actions);
     return hr;
 #else
@@ -7148,6 +7184,102 @@ static HRESULT read_xml(IXmlReader *reader, ITaskDefinition *taskdef)
     return SCHED_E_MALFORMEDXML;
 }
 
+/* XmlText of a task section (RegistrationInfo, Settings, Actions) as an element of the task schema. */
+static HRESULT section_get_xml(enum section_kind kind, IUnknown *obj, BSTR *xml)
+{
+    HRESULT hr;
+    IStream *stream;
+    HGLOBAL hmem;
+    void *p;
+
+    if (!xml) return E_POINTER;
+    *xml = NULL;
+
+    hmem = GlobalAlloc(GMEM_MOVEABLE | GMEM_NODISCARD, 16);
+    if (!hmem) return E_OUTOFMEMORY;
+    hr = CreateStreamOnHGlobal(hmem, TRUE, &stream);
+    if (hr != S_OK)
+    {
+        GlobalFree(hmem);
+        return hr;
+    }
+
+    switch (kind)
+    {
+    case SECTION_REGISTRATION: hr = write_registration_info(stream, (IRegistrationInfo *)obj); break;
+    case SECTION_SETTINGS:     hr = write_settings(stream, (ITaskSettings *)obj); break;
+    default:                   hr = write_actions(stream, (IActionCollection *)obj); break;
+    }
+    if (hr == S_OK) hr = IStream_Write(stream, "\0\0", 2, NULL);
+    if (hr == S_OK)
+    {
+        p = GlobalLock(hmem);
+        *xml = SysAllocString(p);
+        GlobalUnlock(hmem);
+        if (!*xml) hr = E_OUTOFMEMORY;
+    }
+    IStream_Release(stream);
+    return hr;
+}
+
+static HRESULT section_put_xml(enum section_kind kind, IUnknown *obj, BSTR xml)
+{
+    HRESULT hr;
+    IStream *stream;
+    IXmlReader *reader;
+    HGLOBAL hmem;
+    XmlNodeType type;
+    const WCHAR *name, *want;
+    void *buf;
+
+    if (!xml) return E_INVALIDARG;
+    switch (kind)
+    {
+    case SECTION_REGISTRATION: want = L"RegistrationInfo"; break;
+    case SECTION_SETTINGS:     want = L"Settings"; break;
+    default:                   want = L"Actions"; break;
+    }
+
+    hmem = GlobalAlloc(0, lstrlenW(xml) * sizeof(WCHAR));
+    if (!hmem) return E_OUTOFMEMORY;
+    buf = GlobalLock(hmem);
+    memcpy(buf, xml, lstrlenW(xml) * sizeof(WCHAR));
+    GlobalUnlock(hmem);
+    hr = CreateStreamOnHGlobal(hmem, TRUE, &stream);
+    if (hr != S_OK)
+    {
+        GlobalFree(hmem);
+        return hr;
+    }
+    hr = CreateXmlReader(&IID_IXmlReader, (void **)&reader, NULL);
+    if (hr != S_OK)
+    {
+        IStream_Release(stream);
+        return hr;
+    }
+
+    hr = IXmlReader_SetInput(reader, (IUnknown *)stream);
+    if (hr == S_OK)
+    {
+        hr = SCHED_E_MALFORMEDXML;
+        while (IXmlReader_Read(reader, &type) == S_OK)
+        {
+            if (type != XmlNodeType_Element) continue;
+            if (IXmlReader_GetLocalName(reader, &name, NULL) != S_OK || lstrcmpW(name, want)) break;
+            switch (kind)
+            {
+            case SECTION_REGISTRATION: hr = read_registration_info(reader, (IRegistrationInfo *)obj); break;
+            case SECTION_SETTINGS:     hr = read_settings(reader, (ITaskSettings *)obj); break;
+            default:                   hr = read_actions_collection(reader, (IActionCollection *)obj); break;
+            }
+            break;
+        }
+    }
+    IXmlReader_Release(reader);
+    IStream_Release(stream);
+    return hr;
+}
+
 static HRESULT WINAPI TaskDefinition_put_XmlText(ITaskDefinition *iface, BSTR xml)
 {
     TaskDefinition *taskdef = impl_from_ITaskDefinition(iface);
@@ -7324,29 +7456,24 @@ static HRESULT WINAPI TaskService_QueryInterface(ITaskService *iface, REFIID rii
 
 static HRESULT WINAPI TaskService_GetTypeInfoCount(ITaskService *iface, UINT *count)
 {
-    FIXME("%p,%p: stub\n", iface, count);
-    return E_NOTIMPL;
+    return taskschd_disp_count(count);
 }
 
 static HRESULT WINAPI TaskService_GetTypeInfo(ITaskService *iface, UINT index, LCID lcid, ITypeInfo **info)
 {
-    FIXME("%p,%u,%lu,%p: stub\n", iface, index, lcid, info);
-    return E_NOTIMPL;
+    return taskschd_disp_typeinfo(&IID_ITaskService, index, lcid, info);
 }
 
 static HRESULT WINAPI TaskService_GetIDsOfNames(ITaskService *iface, REFIID riid, LPOLESTR *names,
                                                 UINT count, LCID lcid, DISPID *dispid)
 {
-    FIXME("%p,%s,%p,%u,%lu,%p: stub\n", iface, debugstr_guid(riid), names, count, lcid, dispid);
-    return E_NOTIMPL;
+    return taskschd_disp_names(&IID_ITaskService, riid, names, count, lcid, dispid);
 }
 
 static HRESULT WINAPI TaskService_Invoke(ITaskService *iface, DISPID dispid, REFIID riid, LCID lcid, WORD flags,
                                          DISPPARAMS *params, VARIANT *result, EXCEPINFO *excepinfo, UINT *argerr)
 {
-    FIXME("%p,%ld,%s,%04lx,%04x,%p,%p,%p,%p: stub\n", iface, dispid, debugstr_guid(riid), lcid, flags,
-          params, result, excepinfo, argerr);
-    return E_NOTIMPL;
+    return taskschd_disp_invoke((IDispatch *)iface, &IID_ITaskService, dispid, riid, lcid, flags, params, result, excepinfo, argerr);
 }
 
 static HRESULT WINAPI TaskService_GetFolder(ITaskService *iface, BSTR path, ITaskFolder **folder)

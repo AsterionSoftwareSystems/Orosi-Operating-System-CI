@@ -19,5 +19,7 @@ endfunction()
 
 add_mmc_launcher(eventvwr eventvwr highestAvailable "Orosi Event Viewer")
 add_mmc_launcher(perfmon perfmon highestAvailable "Orosi Performance Monitor")
+# Orosi has no other perfmon.exe to retire, so this one ships under its Windows name now.
+add_cd_file(TARGET mmc_launcher_perfmon DESTINATION reactos/system32 NAME_ON_CD perfmon.exe FOR all)
 add_mmc_launcher(msinfo32 msinfo32 asInvoker "Orosi System Information")
 add_mmc_launcher(msconfig msconfig requireAdministrator "Orosi System Configuration")

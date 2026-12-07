@@ -180,6 +180,14 @@ void deviceProps(Text instance){
     step(L"properties track disable",[&]{setDeviceEnabled(instance,false);auto i=deviceInfo(instance);check(i.problem==CM_PROB_DISABLED&&i.status==L"This device is disabled. (Code 22)",L"General after disable: \""+i.status+L"\"");
         setDeviceEnabled(instance,true);auto j=deviceInfo(instance);check(j.problem!=CM_PROB_DISABLED,L"General after enable: \""+j.status+L"\"");});
 }
+// apppaths: an HKCU App Paths entry for taskmgr.exe does not redirect the msconfig launch (til-audit row).
+void appPaths(){const wchar_t* key=L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\taskmgr.exe";wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
+    Text planted=Text(sys)+L"\\cmd.exe";HKEY k=nullptr;bool set=RegCreateKeyExW(HKEY_CURRENT_USER,key,0,nullptr,0,KEY_SET_VALUE,nullptr,&k,nullptr)==ERROR_SUCCESS&&
+        RegSetValueExW(k,nullptr,0,REG_SZ,reinterpret_cast<const BYTE*>(planted.c_str()),DWORD((planted.size()+1)*sizeof(wchar_t)))==ERROR_SUCCESS;if(k)RegCloseKey(k);
+    check(set,L"HKCU App Paths\\taskmgr.exe -> "+planted+L" planted");Text image;HANDLE p=nullptr;DWORD e=startSystemTool(L"taskmgr.exe",L"",&image,&p);
+    if(p){TerminateProcess(p,0);CloseHandle(p);}RegDeleteTreeW(HKEY_CURRENT_USER,key);
+    check(!e&&!_wcsicmp(image.c_str(),(Text(sys)+L"\\taskmgr.exe").c_str()),L"Startup > Open Task Manager started "+image+L" (error "+std::to_wstring(e)+L"), not the App Paths target");
+}
 // manifest: each entry point carries the Windows 11 execution level (read from its RT_MANIFEST).
 void manifests(){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
     const std::pair<const wchar_t*,const wchar_t*> want[]={{L"mmc.exe",L"highestAvailable"},{L"eventvwr.exe",L"highestAvailable"},{L"perfmon.exe",L"highestAvailable"},{L"msinfo32.exe",L"asInvoker"},{L"msconfig.exe",L"requireAdministrator"}};
@@ -200,6 +208,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

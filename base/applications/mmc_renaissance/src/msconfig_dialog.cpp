@@ -66,12 +66,7 @@ void changed(HWND h){PropSheet_Changed(GetParent(h),h);}
 bool applying(LPARAM l){return reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY;}
 void report(HWND h,const Failure& f){MessageBoxW(h,describe(f).c_str(),L"System Configuration",MB_ICONERROR);}
 // Elevated launches name the System32 file itself: no ShellExecute, so no App Paths or association lookup in HKCU.
-void launchSystemTool(HWND h,const wchar_t* program,const wchar_t* args){
-    wchar_t sys[MAX_PATH]{};UINT n=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>=MAX_PATH){report(h,Failure{L"System directory",ERROR_PATH_NOT_FOUND,false});return;}
-    Text path=Text(sys)+L"\\"+program,command=L"\""+path+L"\""+(*args?Text(L" ")+args:Text{});STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
-    if(!CreateProcessW(path.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,sys,&si,&pi)){report(h,Failure{L"Start "+Text(program),GetLastError(),false});return;}
-    CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
-}
+void launchSystemTool(HWND h,const wchar_t* program,const wchar_t* args){DWORD e=startSystemTool(program,args);if(e)report(h,Failure{L"Start "+Text(program),e,false});}
 
 INT_PTR CALLBACK generalPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_INITDIALOG){bindSheet(h,l);DWORD mode=stateValue(L"StartupMode",0);
@@ -268,6 +263,13 @@ void offerRestart(){
         tp.Privileges[0].Attributes=SE_PRIVILEGE_ENABLED;AdjustTokenPrivileges(token,FALSE,&tp,0,nullptr,nullptr);CloseHandle(token);}
     ExitWindowsEx(EWX_REBOOT,SHTDN_REASON_MAJOR_OPERATINGSYSTEM|SHTDN_REASON_MINOR_RECONFIG|SHTDN_REASON_FLAG_PLANNED);
 }
+}
+DWORD startSystemTool(const wchar_t* program,const wchar_t* args,Text* image,HANDLE* process){
+    wchar_t sys[MAX_PATH]{};UINT n=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>=MAX_PATH)return ERROR_PATH_NOT_FOUND;
+    Text path=Text(sys)+L"\\"+program,command=L"\""+path+L"\""+(*args?Text(L" ")+args:Text{});STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
+    if(!CreateProcessW(path.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,sys,&si,&pi))return GetLastError();
+    if(image){wchar_t full[MAX_PATH*2]{};DWORD len=MAX_PATH*2;if(QueryFullProcessImageNameW(pi.hProcess,0,full,&len))*image=full;}
+    CloseHandle(pi.hThread);if(process)*process=pi.hProcess;else CloseHandle(pi.hProcess);return ERROR_SUCCESS;
 }
 void msconfigDisableService(const Text& name){Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};wincheck(scm.h!=nullptr,L"Open service manager");disableService(scm.h,name);}
 void msconfigRestoreService(const Text& name){Svc scm{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};wincheck(scm.h!=nullptr,L"Open service manager");restoreService(scm.h,name);}

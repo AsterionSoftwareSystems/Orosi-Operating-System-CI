@@ -194,7 +194,7 @@ public:
         return &p;
     }
 
-    operator T * ()
+    operator T * () const
     {
         return p;
     }

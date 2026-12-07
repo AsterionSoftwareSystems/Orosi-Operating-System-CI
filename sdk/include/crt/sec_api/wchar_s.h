@@ -706,6 +706,17 @@ __CRT_INLINE errno_t __cdecl _wctime_s(wchar_t *_Buffer,size_t _SizeInWords,cons
 }
 #endif
 
+/* The template overload is shared with sec_api/stdio_s.h: <wchar.h> alone must provide it, as the UCRT does. */
+#ifndef _CRT_SWPRINTF_S_CPP_OVERLOAD_DEFINED
+#define _CRT_SWPRINTF_S_CPP_OVERLOAD_DEFINED
+  __DEFINE_CPP_OVERLOAD_SECURE_FUNC_0_1_ARGLIST(
+    _Success_(return >= 0)
+    int, swprintf_s, vswprintf_s,
+    _Always_(_Post_z_)            wchar_t,        _Buffer,
+    _In_z_ _Printf_format_string_ wchar_t const*, _Format
+    )
+#endif
+
 #endif /* MINGW_HAS_SECURE_API */
 
 #endif /* _INC_WCHAR_S */

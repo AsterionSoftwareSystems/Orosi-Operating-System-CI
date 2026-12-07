@@ -657,12 +657,15 @@ extern "C" {
     _In_z_ _Printf_format_string_ char const*, _Format
     )
 
+#ifndef _CRT_SWPRINTF_S_CPP_OVERLOAD_DEFINED
+#define _CRT_SWPRINTF_S_CPP_OVERLOAD_DEFINED
   __DEFINE_CPP_OVERLOAD_SECURE_FUNC_0_1_ARGLIST(
     _Success_(return >= 0)
     int, swprintf_s, vswprintf_s,
     _Always_(_Post_z_)            wchar_t,        _Buffer,
     _In_z_ _Printf_format_string_ wchar_t const*, _Format
     )
+#endif
 
   _Check_return_opt_
   _CRTIMP

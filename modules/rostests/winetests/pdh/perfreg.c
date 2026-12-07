@@ -11,6 +11,7 @@
 #include "pdh.h"
 #include "pdhmsg.h"
 #include "winperf.h"
+#include "winioctl.h"
 #include "wine/test.h"
 
 static volatile LONG stop_busy;
@@ -223,9 +224,176 @@ static void test_values(void)
     PdhCloseQuery( query );
 }
 
+static BOOL raw_value( PDH_HQUERY query, const WCHAR *path, LONGLONG *value )
+{
+    PDH_HCOUNTER counter = NULL;
+    PDH_RAW_COUNTER raw;
+    DWORD type;
+
+    if (PdhAddEnglishCounterW( query, path, 0, &counter ) || PdhCollectQueryData( query ) ||
+        PdhGetRawCounterValue( counter, &type, &raw ) || raw.CStatus > PDH_CSTATUS_NEW_DATA) return FALSE;
+    *value = raw.FirstValue;
+    return TRUE;
+}
+
+static BOOL drive0_read_bytes( LONGLONG *bytes )
+{
+    DISK_PERFORMANCE perf;
+    DWORD returned;
+    HANDLE handle = CreateFileW( L"\\\\.\\PhysicalDrive0", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL );
+    BOOL ret;
+
+    if (handle == INVALID_HANDLE_VALUE) return FALSE;
+    ret = DeviceIoControl( handle, IOCTL_DISK_PERFORMANCE, NULL, 0, &perf, sizeof(perf), &returned, NULL );
+    CloseHandle( handle );
+    *bytes = perf.BytesRead.QuadPart;
+    return ret;
+}
+
+/* MIB_IFROW layout, read through GetIfTable without linking iphlpapi */
+struct ifrow
+{
+    WCHAR name[256];
+    DWORD index, type, mtu, speed, physlen;
+    BYTE phys[8];
+    DWORD admin, oper, change, in_octets, in_ucast, in_nucast, in_discards, in_errors, in_unknown, out_octets,
+          out_ucast, out_nucast, out_discards, out_errors, out_qlen, descr_len;
+    BYTE descr[256];
+};
+struct iftable { DWORD count; struct ifrow rows[1]; };
+
+static BOOL first_interface( struct ifrow *row )
+{
+    DWORD (WINAPI *get_if_table)(struct iftable *, ULONG *, BOOL);
+    HMODULE module = LoadLibraryW( L"iphlpapi.dll" );
+    struct iftable *table;
+    ULONG size = 0;
+    BOOL found = FALSE;
+    DWORD i;
+
+    if (!module || !(get_if_table = (void *)GetProcAddress( module, "GetIfTable" ))) return FALSE;
+    if (get_if_table( NULL, &size, FALSE ) == ERROR_INSUFFICIENT_BUFFER && (table = malloc( size )))
+    {
+        if (!get_if_table( table, &size, TRUE ))
+            for (i = 0; i < table->count && !found; i++)
+                if (table->rows[i].type != 24) { *row = table->rows[i]; found = TRUE; }
+        free( table );
+    }
+    FreeLibrary( module );
+    return found;
+}
+
+static void test_physdisk_netif(void)
+{
+    WCHAR counters[4096], instances[2048], path[512], disk0[64] = {0}, *p;
+    DWORD csize = ARRAY_SIZE(counters), isize = ARRAY_SIZE(instances), index = 0;
+    LONGLONG before, raw, after;
+    PDH_HQUERY query;
+    struct ifrow row1, row2;
+    PDH_STATUS ret;
+
+    if (PRIMARYLANGID( GetUserDefaultUILanguage() ) != LANG_ENGLISH)
+    {
+        skip( "counter names are localized on this system\n" );
+        return;
+    }
+    ret = PdhLookupPerfIndexByNameW( NULL, L"PhysicalDisk", &index );
+    ok( ret == ERROR_SUCCESS && index == 234, "PhysicalDisk: ret %#lx index %lu\n", ret, index );
+    ret = PdhLookupPerfIndexByNameW( NULL, L"Network Interface", &index );
+    ok( ret == ERROR_SUCCESS && index == 510, "Network Interface: ret %#lx index %lu\n", ret, index );
+
+    /* PhysicalDisk: Windows counters, "N C:" instances and _Total */
+    ret = PdhEnumObjectItemsW( NULL, NULL, L"PhysicalDisk", counters, &csize, instances, &isize, PERF_DETAIL_WIZARD, 0 );
+    ok( ret == ERROR_SUCCESS, "PhysicalDisk items: %#lx\n", ret );
+    if (!ret)
+    {
+        ok( multisz_has( counters, L"% Disk Read Time" ) && multisz_has( counters, L"Disk Writes/sec" ) &&
+            multisz_has( counters, L"Avg. Disk Queue Length" ), "PhysicalDisk counters incomplete\n" );
+        ok( multisz_has( instances, L"_Total" ), "PhysicalDisk has no _Total\n" );
+        for (p = instances; *p; p += lstrlenW( p ) + 1) if (p[0] == '0' && (!p[1] || p[1] == ' ')) lstrcpynW( disk0, p, ARRAY_SIZE(disk0) );
+        ok( disk0[0] && wcsstr( disk0, L"C:" ), "no PhysicalDisk instance for disk 0 with C: (%s)\n", wine_dbgstr_w(disk0) );
+    }
+    if (disk0[0] && !PdhOpenQueryW( NULL, 0, &query ))
+    {
+        /* the raw byte count lies between two reads of the same disk's own statistics */
+        _snwprintf( path, ARRAY_SIZE(path), L"\\PhysicalDisk(%s)\\Disk Read Bytes/sec", disk0 );
+        if (!drive0_read_bytes( &before )) skip( "IOCTL_DISK_PERFORMANCE not available on PhysicalDrive0\n" );
+        else
+        {
+            ok( raw_value( query, path, &raw ), "no raw value for %s\n", wine_dbgstr_w(path) );
+            drive0_read_bytes( &after );
+            ok( before <= raw && raw <= after, "disk 0 read bytes %s not within %s..%s\n",
+                wine_dbgstr_longlong(raw), wine_dbgstr_longlong(before), wine_dbgstr_longlong(after) );
+        }
+        PdhCloseQuery( query );
+    }
+    if (disk0[0] && !PdhOpenQueryW( NULL, 0, &query ))
+    {
+        /* written bytes show up as a positive rate */
+        WCHAR file[MAX_PATH], dir[MAX_PATH];
+        PDH_HCOUNTER written;
+        PDH_STATUS status;
+        static BYTE data[1 << 20];
+        HANDLE handle;
+        DWORD done, i;
+        double rate;
+
+        _snwprintf( path, ARRAY_SIZE(path), L"\\PhysicalDisk(%s)\\Disk Write Bytes/sec", disk0 );
+        written = add_counter( query, path );
+        PdhCollectQueryData( query );
+        GetTempPathW( MAX_PATH, dir );
+        GetTempFileNameW( dir, L"pd", 0, file );
+        handle = CreateFileW( file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_WRITE_THROUGH | FILE_FLAG_DELETE_ON_CLOSE, NULL );
+        if (handle != INVALID_HANDLE_VALUE)
+        {
+            for (i = 0; i < 4; i++) WriteFile( handle, data, sizeof(data), &done, NULL );
+            FlushFileBuffers( handle );
+            CloseHandle( handle );
+        }
+        Sleep( 1000 );
+        PdhCollectQueryData( query );
+        rate = written ? get_double( written, 0, &status ) : -1.0;
+        ok( written && !status && rate > 0.0, "Disk Write Bytes/sec %f (status %#lx) after a 4 MB write-through\n", rate, status );
+        PdhCloseQuery( query );
+    }
+
+    /* Network Interface: an instance per adapter, values from the interface table */
+    csize = ARRAY_SIZE(counters);
+    isize = ARRAY_SIZE(instances);
+    ret = PdhEnumObjectItemsW( NULL, NULL, L"Network Interface", counters, &csize, instances, &isize, PERF_DETAIL_WIZARD, 0 );
+    ok( ret == ERROR_SUCCESS, "Network Interface items: %#lx\n", ret );
+    if (ret) return;
+    ok( multisz_has( counters, L"Bytes Total/sec" ) && multisz_has( counters, L"Current Bandwidth" ),
+        "Network Interface counters incomplete\n" );
+    if (!first_interface( &row1 ) || !instances[0])
+    {
+        skip( "no network adapter\n" );
+        return;
+    }
+    ok( !multisz_has( instances, L"_Total" ), "Network Interface has a _Total instance\n" );
+    if (!PdhOpenQueryW( NULL, 0, &query ))
+    {
+        _snwprintf( path, ARRAY_SIZE(path), L"\\Network Interface(%s)\\Bytes Received/sec", instances );
+        ok( raw_value( query, path, &raw ), "no raw value for %s\n", wine_dbgstr_w(path) );
+        first_interface( &row2 );
+        ok( row1.in_octets <= raw && raw <= row2.in_octets, "%s: received bytes %s not within %lu..%lu\n",
+            wine_dbgstr_w(instances), wine_dbgstr_longlong(raw), row1.in_octets, row2.in_octets );
+        PdhCloseQuery( query );
+    }
+    if (!PdhOpenQueryW( NULL, 0, &query ))
+    {
+        _snwprintf( path, ARRAY_SIZE(path), L"\\Network Interface(%s)\\Current Bandwidth", instances );
+        ok( raw_value( query, path, &raw ) && raw == row1.speed, "Current Bandwidth %s, interface speed %lu\n",
+            wine_dbgstr_longlong(raw), row1.speed );
+        PdhCloseQuery( query );
+    }
+    trace( "PhysicalDisk disk 0 %s; Network Interface %s, speed %lu\n", wine_dbgstr_w(disk0), wine_dbgstr_w(instances), row1.speed );
+}
+
 START_TEST(perfreg)
 {
     test_names();
     test_enum();
     test_values();
+    test_physdisk_netif();
 }

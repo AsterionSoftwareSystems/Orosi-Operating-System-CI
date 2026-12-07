@@ -3,6 +3,7 @@ add_definitions(-D__WINESRC__)
 spec2def(wevtapi.dll wevtapi.spec ADD_IMPORTLIB)
 
 list(APPEND SOURCE
+    evtx.c
     main.c
     publisher.c
     query.c

@@ -547,27 +547,79 @@ BOOL WINAPI EvtClearLog(EVT_HANDLE session, const WCHAR *channel, const WCHAR *t
     return TRUE;
 }
 
-static BOOL query_is_everything(const WCHAR *query)
+/* Copies of the records a query returns, with the channel each one came from */
+struct export_list
 {
-    if (!query) return TRUE;
-    while (*query == ' ' || *query == '\t') query++;
-    if (!*query) return TRUE;
-    if (*query != '*') return FALSE;
-    query++;
-    while (*query == ' ' || *query == '\t') query++;
-    return !*query;
+    EVENTLOGRECORD **records;
+    WCHAR **channels;
+    DWORD count;
+    DWORD capacity;
+};
+
+static void free_export_list(struct export_list *list)
+{
+    DWORD i;
+
+    for (i = 0; i < list->count; i++)
+    {
+        heap_free(list->records[i]);
+        heap_free(list->channels[i]);
+    }
+    heap_free(list->records);
+    heap_free(list->channels);
 }
 
+static BOOL collect_records(struct evt_result_set *set, struct export_list *list)
+{
+    ULONGLONG now = evt_now_filetime();
+    const EVENTLOGRECORD *r;
+
+    while ((r = evt_reader_next(set, now)))
+    {
+        const WCHAR *channel = set->evtx ? set->record_channel : set->channel;
+
+        if (list->count == list->capacity)
+        {
+            DWORD cap = list->capacity ? list->capacity * 2 : 256;
+            EVENTLOGRECORD **records = heap_realloc(list->records, cap * sizeof(*records));
+            WCHAR **channels;
+
+            if (!records) goto oom;
+            list->records = records;
+            if (!(channels = heap_realloc(list->channels, cap * sizeof(*channels)))) goto oom;
+            list->channels = channels;
+            list->capacity = cap;
+        }
+        if (!(list->records[list->count] = heap_alloc(r->Length))) goto oom;
+        memcpy(list->records[list->count], r, r->Length);
+        if (!(list->channels[list->count] = evt_strdupW(channel)))
+        {
+            heap_free(list->records[list->count]);
+            goto oom;
+        }
+        list->count++;
+    }
+    return GetLastError() == ERROR_NO_MORE_ITEMS;
+
+oom:
+    SetLastError(ERROR_OUTOFMEMORY);
+    return FALSE;
+}
+
+/* Writes the events of a channel or log file that match the query to a new .evtx file */
 BOOL WINAPI EvtExportLog(EVT_HANDLE session, const WCHAR *path, const WCHAR *query, const WCHAR *file, DWORD flags)
 {
-    const WCHAR *server;
     DWORD source = flags & (EvtExportLogChannelPath | EvtExportLogFilePath);
-    HANDLE log;
+    struct export_list list = { 0 };
+    struct evt_result_set *set;
+    EVT_HANDLE handle;
+    HANDLE out;
+    DWORD err;
     BOOL ok;
 
     TRACE("(%p %s %s %s %#lx)\n", session, debugstr_w(path), debugstr_w(query), debugstr_w(file), flags);
 
-    server = session_server(session, &ok);
+    session_server(session, &ok);
     if (!ok) return FALSE;
     if (!path || !file || !*file || (source != EvtExportLogChannelPath && source != EvtExportLogFilePath) ||
         (flags & ~(EvtExportLogChannelPath | EvtExportLogFilePath | EvtExportLogTolerateQueryErrors |
@@ -576,38 +628,48 @@ BOOL WINAPI EvtExportLog(EVT_HANDLE session, const WCHAR *path, const WCHAR *que
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
-    if (!query_is_everything(query))
+    if (!(flags & EvtExportLogOverwrite) && GetFileAttributesW(file) != INVALID_FILE_ATTRIBUTES)
     {
-        /* The export file is the classic log format written by the service;
-         * a filtered export would need a writer of our own. */
-        FIXME("filtered export (%s) is not supported\n", debugstr_w(query));
-        SetLastError(ERROR_NOT_SUPPORTED);
+        SetLastError(ERROR_FILE_EXISTS);
         return FALSE;
     }
-    if (GetFileAttributesW(file) != INVALID_FILE_ATTRIBUTES)
-    {
-        if (!(flags & EvtExportLogOverwrite))
-        {
-            SetLastError(ERROR_FILE_EXISTS);
-            return FALSE;
-        }
-        if (!DeleteFileW(file))
-            return FALSE;
-    }
-    if (source == EvtExportLogFilePath)
-        return CopyFileW(path, file, TRUE);
 
-    if (!(log = evt_open_classic(server, path, FALSE)))
-        return FALSE;
-    ok = BackupEventLogW(log, file);
+    /* The same query EvtQuery runs, read forwards, then written in that order */
+    handle = EvtQuery(session, path, query, (source == EvtExportLogChannelPath ? EvtQueryChannelPath : EvtQueryFilePath) |
+                      EvtQueryForwardDirection | (flags & EvtExportLogTolerateQueryErrors ? EvtQueryTolerateQueryErrors : 0));
+    if (!handle) return FALSE;
+    set = evt_get_object(handle, EVT_TYPE_RESULT_SET);
+    EnterCriticalSection(&set->cs);
+    ok = collect_records(set, &list);
+    LeaveCriticalSection(&set->cs);
+    err = GetLastError();
+    EvtClose(handle);
     if (!ok)
     {
-        DWORD err = GetLastError();
-        CloseEventLog(log);
+        free_export_list(&list);
         SetLastError(err);
         return FALSE;
     }
-    CloseEventLog(log);
+
+    out = CreateFileW(file, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                      (flags & EvtExportLogOverwrite) ? CREATE_ALWAYS : CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (out == INVALID_HANDLE_VALUE)
+    {
+        err = GetLastError();
+        free_export_list(&list);
+        SetLastError(err == ERROR_ALREADY_EXISTS ? ERROR_FILE_EXISTS : err);
+        return FALSE;
+    }
+    ok = evtx_write(out, (const EVENTLOGRECORD * const *)list.records, (const WCHAR * const *)list.channels, list.count);
+    err = GetLastError();
+    CloseHandle(out);
+    free_export_list(&list);
+    if (!ok)
+    {
+        DeleteFileW(file);
+        SetLastError(err);
+        return FALSE;
+    }
     return TRUE;
 }
 

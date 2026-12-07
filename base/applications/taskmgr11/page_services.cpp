@@ -174,7 +174,7 @@ struct ServicesPage : Page, ITreeListOwner
             break;
         }
         case 4:
-            ShellExecuteW(NULL, L"open", L"servman.exe", NULL, NULL, SW_SHOWNORMAL);
+            ShellExecuteW(NULL, L"open", L"mmc.exe", L"services.msc", NULL, SW_SHOWNORMAL);
             break;
         case 5:
         {
@@ -199,7 +199,7 @@ struct ServicesPage : Page, ITreeListOwner
     void OnCommand(int id)
     {
         if (id == CMD_SVC_OPENMSC)
-            ShellExecuteW(NULL, L"open", L"servman.exe", NULL, NULL, SW_SHOWNORMAL);
+            ShellExecuteW(NULL, L"open", L"mmc.exe", L"services.msc", NULL, SW_SHOWNORMAL);
     }
 
     void OnShow(BOOL shown)

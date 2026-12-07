@@ -27,7 +27,7 @@ int execute(const std::vector<Text>& args){
         }else if(!_wcsnicmp(arg.c_str(),L"/computer:",10)){target.machine=arg.substr(10);if(target.machine.empty()||!validMachine(target.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};}
         else if(!_wcsicmp(arg.c_str(),L"/computer")&&i+1<args.size()){target.machine=args[++i];if(target.machine.empty()||!validMachine(target.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};}
         else if(!_wcsicmp(arg.c_str(),L"/report")&&i+1<args.size())report=args[++i];
-        else if(!_wcsicmp(arg.c_str(),L"/a"))continue;
+        else if(!_wcsicmp(arg.c_str(),L"/a")||!_wcsicmp(arg.c_str(),L"/s"))continue; // /s: Windows shortcuts pass it; no splash here
         else if(!_wcsicmp(arg.c_str(),sizeof(void*)==8?L"/64":L"/32"))continue;
         else throw Failure{L"Unsupported console argument "+arg,ERROR_INVALID_PARAMETER,false};
     }
@@ -37,6 +37,8 @@ int execute(const std::vector<Text>& args){
     }
     if(!report.empty()){if(active->id!=Module::Information)throw Failure{L"/report requires System Information",ERROR_INVALID_PARAMETER,false};
         auto data=inspect(active->id,target,[]{return false;});Text text(1,wchar_t(0xfeff));for(auto& r:data)text+=r.name+L"\t"+r.type+L"\t"+r.value+L"\r\n";saveBytes(report,text.data(),text.size()*sizeof(wchar_t));return 0;}
+    // Performance Monitor starts sampling at once, as on Windows; a saved workspace keeps its own setting.
+    if(pendingDocument.empty()&&active->id==Module::Performance)workspace.live=true;
     return show(*active,std::move(target),workspace);
 }
 }

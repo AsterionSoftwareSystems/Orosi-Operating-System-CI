@@ -15,9 +15,9 @@ typedef BOOL (WINAPI *PDEVMGREXEC)(HWND hWndParent, HINSTANCE hInst, PVOID Unkno
 static BOOL
 LaunchDeviceManager(HWND hWndParent)
 {
-/* Hack for ROS to start our devmgmt until we have MMC */
+/* Device Manager is the devmgmt module of the system console, as on Windows */
 #ifdef __REACTOS__
-    return ((INT_PTR)ShellExecuteW(NULL, L"open", L"devmgmt.exe", NULL, NULL, SW_SHOWNORMAL) > 32);
+    return ((INT_PTR)ShellExecuteW(NULL, L"open", L"mmc.exe", L"devmgmt.msc", NULL, SW_SHOWNORMAL) > 32);
 #else
     HMODULE hDll;
     PDEVMGREXEC DevMgrExec;

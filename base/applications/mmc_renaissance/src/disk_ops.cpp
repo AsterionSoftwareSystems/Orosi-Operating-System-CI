@@ -1,6 +1,7 @@
 // Orosi: Disk Management operations over the documented disk, volume and mount manager contracts. Language: C++20.
 #include "disk_ops.hpp"
 #include <winioctl.h>
+#include <mountmgr.h>
 #include <cstring>
 #include <algorithm>
 #include <ctime>
@@ -104,13 +105,33 @@ Text partitionVolume(DWORD disk, ULONGLONG offset, DWORD timeoutMs){
         Sleep(500);
     }
 }
+namespace {
+Text volumeDevice(const Text& volume){
+    Text name=volume; if(name.rfind(L"\\\\?\\",0)==0)name=name.substr(4); if(!name.empty()&&name.back()==L'\\')name.pop_back();
+    wchar_t target[512]{}; wincheck(QueryDosDeviceW(name.c_str(), target, 512)!=0, L"Resolve volume device"); return target;
+}
+Handle openMountManager(){
+    Handle m{CreateFileW(L"\\\\.\\MountPointManager", GENERIC_READ|GENERIC_WRITE, FILE_SHARE_READ|FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr)};
+    wincheck(m.h!=INVALID_HANDLE_VALUE, L"Open mount point manager"); return m;
+}
+}
 void assignDriveLetter(const Text& volume, wchar_t letter){
     wchar_t mount[4]={letter, L':', L'\\', 0};
-    wincheck(SetVolumeMountPointW(mount, volume.c_str())!=FALSE, L"Assign drive letter");
+    if(SetVolumeMountPointW(mount, volume.c_str()))return;
+    DWORD api=GetLastError(); Text link=Text(L"\\DosDevices\\")+letter+L":", device=volumeDevice(volume); Handle m=openMountManager();
+    std::vector<BYTE> in(sizeof(MOUNTMGR_CREATE_POINT_INPUT)+(link.size()+device.size())*sizeof(wchar_t)); auto p=reinterpret_cast<MOUNTMGR_CREATE_POINT_INPUT*>(in.data());
+    p->SymbolicLinkNameOffset=sizeof(*p); p->SymbolicLinkNameLength=USHORT(link.size()*sizeof(wchar_t));
+    p->DeviceNameOffset=USHORT(p->SymbolicLinkNameOffset+p->SymbolicLinkNameLength); p->DeviceNameLength=USHORT(device.size()*sizeof(wchar_t));
+    std::memcpy(in.data()+p->SymbolicLinkNameOffset, link.data(), p->SymbolicLinkNameLength); std::memcpy(in.data()+p->DeviceNameOffset, device.data(), p->DeviceNameLength);
+    if(!control(m.h, IOCTL_MOUNTMGR_CREATE_POINT, in.data(), DWORD(in.size()), nullptr, 0))throw Failure{L"Assign drive letter (SetVolumeMountPoint error "+std::to_wstring(api)+L", mount manager)", GetLastError(), false};
 }
 void removeDriveLetter(wchar_t letter){
     wchar_t mount[4]={letter, L':', L'\\', 0};
-    wincheck(DeleteVolumeMountPointW(mount)!=FALSE, L"Remove drive letter");
+    if(DeleteVolumeMountPointW(mount))return;
+    DWORD api=GetLastError(); Text link=Text(L"\\DosDevices\\")+letter+L":"; Handle m=openMountManager();
+    std::vector<BYTE> in(sizeof(MOUNTMGR_MOUNT_POINT)+link.size()*sizeof(wchar_t)), out(4096); auto p=reinterpret_cast<MOUNTMGR_MOUNT_POINT*>(in.data());
+    p->SymbolicLinkNameOffset=sizeof(*p); p->SymbolicLinkNameLength=USHORT(link.size()*sizeof(wchar_t)); std::memcpy(in.data()+p->SymbolicLinkNameOffset, link.data(), p->SymbolicLinkNameLength);
+    if(!control(m.h, IOCTL_MOUNTMGR_DELETE_POINTS, in.data(), DWORD(in.size()), out.data(), DWORD(out.size())))throw Failure{L"Remove drive letter (DeleteVolumeMountPoint error "+std::to_wstring(api)+L", mount manager)", GetLastError(), false};
 }
 void formatVolume(wchar_t letter, const Text& fileSystem, const Text& label, bool quick){
     HMODULE lib=LoadLibraryW(L"fmifs.dll"); if(!lib)throw Failure{L"Load fmifs.dll", GetLastError(), false};

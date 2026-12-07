@@ -202,6 +202,7 @@ private:
         if(id==SaveConsole&&active->id==Module::Computer&&row->type==L"Registered MMC snap-in"){
             Text registration=row->value;wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFilter=L"Management consoles (*.msc)\0*.msc\0";of.lpstrDefExt=L"msc";of.lpstrFile=path;of.nMaxFile=32768;of.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
             if(GetSaveFileNameW(&of))saveRegisteredConsole(registration,path);return;}
+        if(id==Properties&&active->id==Module::Devices&&target.machine.empty()){if(showDeviceProperties(h,row->value))refresh();return;}
         if(id==Properties){detail=itemDetails(active->id,target,*row);DialogBoxParamW(nullptr,MAKEINTRESOURCEW(3),h,detailDialog,reinterpret_cast<LPARAM>(detail.c_str()));return;}
         if(id==ReadPermissions&&hasPermissions(active->id)){
             std::lock_guard guard(worker->lock);auto n=++worker->serial;worker->result.reset();worker->job=Job{active->id,target,n,row->name};worker->cv.notify_one();SetWindowTextW(status,L"Reading permissions...");return;}
@@ -290,7 +291,7 @@ int show(const Snapin& s,Target target,WorkspaceView view){
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
         if(msg.message==WM_KEYDOWN){if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='S'){SendMessageW(h,WM_COMMAND,234,0);continue;}if(msg.wParam==VK_F5){app.shortcut(Refresh);continue;}
             if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='F'){SetFocus(GetDlgItem(h,Search));continue;}
-            if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}}
+            if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}if(msg.wParam==VK_RETURN&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Properties);continue;}}
         if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
     }return int(msg.wParam);
 }

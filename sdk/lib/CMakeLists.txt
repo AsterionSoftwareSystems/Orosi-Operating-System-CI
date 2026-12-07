@@ -58,6 +58,7 @@ add_subdirectory(nt)
 add_subdirectory(orostor)
 add_subdirectory(pathcch)
 add_subdirectory(poguid)
+add_subdirectory(preglib)
 add_subdirectory(pseh)
 
 add_subdirectory(rtl)

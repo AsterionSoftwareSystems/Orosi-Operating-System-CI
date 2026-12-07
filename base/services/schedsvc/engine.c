@@ -3135,8 +3135,7 @@ void engine_task_renamed(const WCHAR *old_path, const WCHAR *new_path)
     if (cred_load(old_path, &buf, &user, &password))
     {
         if (FAILED(cred_store(new_path, user, password)))
-            ERR("the stored credentials of %s did not follow the rename
-", debugstr_w(old_path));
+            ERR("the stored credentials of %s did not follow the rename\n", debugstr_w(old_path));
         SecureZeroMemory(buf, (wcslen(user) + 1 + wcslen(password) + 1) * sizeof(WCHAR));
         free(buf);
     }

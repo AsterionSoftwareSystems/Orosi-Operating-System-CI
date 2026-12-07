@@ -39,7 +39,7 @@ target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor
     PRIVATE ${_mr_mirror}/upstream/base/applications/msinfo32)
 # The delivery is compiled as handed over; its one -Werror finding (settings.cpp:18) goes back to Codex.
 target_compile_options(mmc_renaissance_core PRIVATE -Wno-misleading-indentation)
-target_link_libraries(mmc_renaissance_core cppstl cpprt atl_classes comsupp uuid)
+target_link_libraries(mmc_renaissance_core cppstl cpprt atl_classes comsupp uuid bcdstore)
 add_dependencies(mmc_renaissance_core psdk)
 
 function(add_mmc_renaissance_program _target _console)

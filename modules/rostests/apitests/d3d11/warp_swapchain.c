@@ -17,6 +17,55 @@ static const DXGI_FORMAT Formats[] =
     DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
 };
 
+static void test_hardware_fp16_flip(void)
+{
+    HWND window = CreateWindowA("static", "hw fp16", WS_POPUP | WS_VISIBLE, 0, 0, 128, 128, NULL, NULL, NULL, NULL);
+    ID3D11Device *device = NULL;
+    ID3D11DeviceContext *context = NULL;
+    D3D_FEATURE_LEVEL level;
+    IDXGIDevice *dxgi_device = NULL;
+    IDXGIAdapter *adapter = NULL;
+    IDXGIFactory2 *factory = NULL;
+    DXGI_SWAP_CHAIN_DESC1 desc = {0};
+    IDXGISwapChain1 *swapchain = NULL;
+    HRESULT hr;
+
+    hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &device, &level, &context);
+    if (FAILED(hr) || level < D3D_FEATURE_LEVEL_10_0)
+    {
+        printf("HW device hr=%#lx level=%#x: FP16 flip swapchain skipped\n", (unsigned long)hr, level);
+        if (device) { ID3D11DeviceContext_Release(context); ID3D11Device_Release(device); }
+        DestroyWindow(window);
+        return;
+    }
+    printf("HW level %#x\n", level);
+    ID3D11Device_QueryInterface(device, &IID_IDXGIDevice, (void **)&dxgi_device);
+    IDXGIDevice_GetAdapter(dxgi_device, &adapter);
+    IDXGIAdapter_GetParent(adapter, &IID_IDXGIFactory2, (void **)&factory);
+
+    desc.Width = desc.Height = 64;
+    desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)device, window, &desc, NULL, NULL, &swapchain);
+    printf("HW FP16 flip: CreateSwapChainForHwnd hr=%#lx\n", (unsigned long)hr);
+    ok(hr == S_OK, "FP16 flip swapchain on the hardware device returned %#lx.\n", hr);
+    if (swapchain)
+    {
+        hr = IDXGISwapChain1_Present(swapchain, 0, 0);
+        ok(hr == S_OK, "Present returned %#lx.\n", hr);
+        IDXGISwapChain1_Release(swapchain);
+    }
+    IDXGIFactory2_Release(factory);
+    IDXGIAdapter_Release(adapter);
+    IDXGIDevice_Release(dxgi_device);
+    ID3D11DeviceContext_Release(context);
+    ID3D11Device_Release(device);
+    DestroyWindow(window);
+}
+
 START_TEST(warp_swapchain)
 {
     HWND window = CreateWindowA("static", "warp swapchain", WS_POPUP | WS_VISIBLE, 0, 0, 128, 128, NULL, NULL, NULL, NULL);
@@ -88,8 +137,17 @@ START_TEST(warp_swapchain)
             desc.SwapEffect = effects[e];
             hr = IDXGIFactory2_CreateSwapChainForHwnd(factory, (IUnknown *)device, window, &desc, NULL, NULL, &swapchain);
             printf("WARP format %u effect %u: CreateSwapChainForHwnd hr=%#lx\n", Formats[i], effects[e], (unsigned long)hr);
-            todo_if(Formats[i] == DXGI_FORMAT_R16G16B16A16_FLOAT)  /* known gap: FP16 flip is rejected */
-            ok(hr == S_OK, "format %u effect %u: CreateSwapChainForHwnd returned %#lx.\n", Formats[i], effects[e], hr);
+            if (Formats[i] == DXGI_FORMAT_R16G16B16A16_FLOAT)
+            {
+                /* Wide-gamut swapchains need feature level 10 or higher; Win11 WARP is level 12_1, so this
+                 * expectation follows the device's actual level and turns green when WARP gains level 10+. */
+                HRESULT expected = level < D3D_FEATURE_LEVEL_10_0 ? E_INVALIDARG : S_OK;
+
+                ok(hr == expected, "format %u effect %u: CreateSwapChainForHwnd returned %#lx, expected %#lx at feature level %#x.\n",
+                        Formats[i], effects[e], hr, expected, level);
+            }
+            else
+                ok(hr == S_OK, "format %u effect %u: CreateSwapChainForHwnd returned %#lx.\n", Formats[i], effects[e], hr);
             if (swapchain)
             {
                 ID3D11Texture2D *backbuffer = NULL;
@@ -134,4 +192,5 @@ START_TEST(warp_swapchain)
     ID3D11DeviceContext_Release(context);
     ID3D11Device_Release(device);
     DestroyWindow(window);
+    test_hardware_fp16_flip();
 }

@@ -208,6 +208,13 @@ static void TestExtentsAndRanges(const char *Path)
         ok(!strcmp(s_Run.Out, "Allocated range[0]: Offset: 0x0         Length: 0x10000\r\n"), "ranges: '%s'\n", s_Run.Out);
     }
 
+    /* An out-of-range value prints usage; an overflowing range is error 87 (Win11 26100) */
+    sprintf(Args, "file setzerodata offset=0xFFFFFFFFFFFFFFF0 length=0x100 %s", Path);
+    run_ok(Args, 1);
+    sprintf(Args, "file setzerodata offset=0x7FFFFFFFFFFFFFF0 length=0x100 %s", Path);
+    if (run_ok(Args, 1))
+        ok(strstr(s_Run.Err, "Error 87:") != NULL, "overflow: '%s'\n", s_Run.Err);
+
     sprintf(Args, "file setzerodata offset=0 length=100 %s", Path);
     RunFsutil(Args);
     if (Unsupported())

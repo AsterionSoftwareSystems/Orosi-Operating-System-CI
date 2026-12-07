@@ -2365,6 +2365,26 @@ static bool saxreader_pop_entity(struct saxlocator *locator)
     struct input_buffer *input = &locator->buffer;
     struct entity_decl *entity;
 
+#ifdef __REACTOS__
+    /* The character after an exhausted entity belongs to the first enclosing entity with text
+     * left, or to the document; charge it there, or nested references are seen as loops. */
+    while (!list_empty(&input->entities))
+    {
+        entity = LIST_ENTRY(list_head(&input->entities), struct entity_decl, input_entry);
+
+        if (entity->remaining)
+        {
+            --entity->remaining;
+            return false;
+        }
+
+        entity->visited = false;
+        list_remove(&entity->input_entry);
+
+        saxlocator_end_entity(locator, &entity->position, entity->name);
+    }
+    return true;
+#else
     if (list_empty(&input->entities)) return true;
 
     entity = LIST_ENTRY(list_head(&input->entities), struct entity_decl, input_entry);
@@ -2381,6 +2401,7 @@ static bool saxreader_pop_entity(struct saxlocator *locator)
     saxlocator_end_entity(locator, &entity->position, entity->name);
 
     return list_empty(&input->entities);
+#endif
 }
 
 static void saxreader_string_append(struct saxlocator *locator, struct string_buffer *buffer,

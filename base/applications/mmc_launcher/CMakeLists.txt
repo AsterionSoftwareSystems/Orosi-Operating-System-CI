@@ -13,6 +13,8 @@ function(add_mmc_launcher _name _module _level _description)
     endif()
     set_module_type(${_target} win32gui UNICODE)
     add_importlibs(${_target} user32 msvcrt kernel32)
+    # Interim, so every image build compiles it; the module lane ships it under its Windows name.
+    add_cd_file(TARGET ${_target} DESTINATION reactos/system32/orosi_platform FOR all)
 endfunction()
 
 add_mmc_launcher(eventvwr eventvwr highestAvailable "Orosi Event Viewer")

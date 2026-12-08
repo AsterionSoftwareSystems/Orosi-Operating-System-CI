@@ -447,6 +447,9 @@ static DWORD Serve(VOID)
     return serviceError;
 }
 
+/* inbox.cpp: in-box trusted image list rows (TIL-SERVICING-PROPOSAL section 5) */
+DWORD LnApplyTilInbox(void);
+
 static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
 {
     DWORD systemError;
@@ -475,7 +478,12 @@ static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
     }
     SetStatus(SERVICE_RUNNING, 0);
     {
-        DWORD error = Serve();
+        DWORD inboxError = LnApplyTilInbox();
+        DWORD error;
+
+        if (inboxError)
+            LogServiceFailure(L"LnApplyTilInbox", inboxError);
+        error = Serve();
 
         if (WaitForSingleObject(g_stopEvent, 0) == WAIT_OBJECT_0)
             error = ERROR_SUCCESS;

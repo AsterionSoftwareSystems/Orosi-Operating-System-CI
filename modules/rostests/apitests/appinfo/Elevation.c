@@ -377,6 +377,24 @@ RunChild(PCSTR Mode, HANDLE Inherited, PCWSTR Extra)
         return dwError;
     }
 
+    /* inbox, inboxarg: msconfig.exe as listed in til-inbox.inf, with no argument or one; 0 once it runs */
+    if (!strcmp(Mode, "inbox") || !strcmp(Mode, "inboxarg"))
+    {
+        StringCchPrintfW(Cmd, _countof(Cmd), strcmp(Mode, "inbox") ? L"\"%ls\" /module services" : L"\"%ls\"", Extra);
+        dwError = CallBroker(Cmd, NULL, &Response);
+        if (dwError != ERROR_SUCCESS)
+            return dwError == ERROR_CANCELLED || dwError == ERROR_ELEVATION_REQUIRED ? dwError
+                                                                                    : ELEV_CHILD_UNEXPECTED | dwError;
+        hProcess = (HANDLE)Response.hProcess;
+        if (hProcess == NULL)
+            return ELEV_CHILD_UNEXPECTED;
+        /* still running after 3 s: the dialog came up */
+        ExitCode = WaitForSingleObject(hProcess, 3000) == WAIT_TIMEOUT ? 0 : (ELEV_CHILD_UNEXPECTED | 1);
+        TerminateProcess(hProcess, 0);
+        CloseHandle(hProcess);
+        return ExitCode;
+    }
+
     /* auto, autobad: the autoElevate probe named by Extra, with its listed argument or another
      * one, from the planted directory and with a variable of ours; the probe's exit code */
     if (!strcmp(Mode, "auto") || !strcmp(Mode, "autobad"))
@@ -2688,6 +2706,244 @@ TestAdminPolicyValues(HANDLE Lua)
 
 /* SeTcb + a local user: a real pair (LUA token of one logon linked to the full token of
  * another), policy 0 so no dialog is needed, and the elevated start itself. */
+/* LNT_ELEVATION_ONLY=inbox: only the in-box rows after the paired-caller setup (a short VM leg) */
+static
+BOOL
+InboxOnly(void)
+{
+    WCHAR Value[16];
+    DWORD Length = GetEnvironmentVariableW(L"LNT_ELEVATION_ONLY", Value, _countof(Value));
+
+    return Length > 0 && Length < _countof(Value) && !_wcsicmp(Value, L"inbox");
+}
+
+/* The in-box row LiberNTUpdateSvc writes from til-inbox.inf (uac/til-audit/msconfig-console.md) */
+#define ELEV_INBOX_JOURNAL L"Orosi\\Servicing\\journal\\til-operations.jsonl"
+
+static
+BOOL
+InboxJournalHas(PCSTR Id, PCSTR Phase)
+{
+    WCHAR Path[MAX_PATH];
+    CHAR IdText[96], PhaseText[64], *Data, *Line, *Next;
+    HANDLE hFile;
+    DWORD Size, Read;
+    BOOL Found = FALSE;
+
+    if (!GetSystemWindowsDirectoryW(Path, _countof(Path)) || wcslen(Path) < 3)
+        return FALSE;
+    Path[3] = UNICODE_NULL;
+    StringCchCatW(Path, _countof(Path), ELEV_INBOX_JOURNAL);
+    hFile = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (hFile == INVALID_HANDLE_VALUE)
+        return FALSE;
+    Size = GetFileSize(hFile, NULL);
+    Data = (Size != INVALID_FILE_SIZE && Size < 4 * 1024 * 1024) ? HeapAlloc(GetProcessHeap(), 0, Size + 1) : NULL;
+    if (Data != NULL && ReadFile(hFile, Data, Size, &Read, NULL))
+    {
+        Data[Read] = '\0';
+        StringCchPrintfA(IdText, _countof(IdText), "\"id\":\"%s\"", Id);
+        StringCchPrintfA(PhaseText, _countof(PhaseText), "\"phase\":\"%s\"", Phase);
+        for (Line = Data; Line != NULL && !Found; Line = Next)
+        {
+            Next = strchr(Line, '\n');
+            if (Next != NULL)
+                *Next++ = '\0';
+            Found = strstr(Line, "\"verb\":\"inbox\"") && strstr(Line, IdText) && strstr(Line, PhaseText);
+        }
+    }
+    if (Data != NULL)
+        HeapFree(GetProcessHeap(), 0, Data);
+    CloseHandle(hFile);
+    return Found;
+}
+
+/* Stop and start LiberNTUpdateSvc so it applies til-inbox.inf again */
+static
+BOOL
+RestartUpdateService(VOID)
+{
+    SC_HANDLE hManager, hService;
+    SERVICE_STATUS Status;
+    DWORD Tick;
+    BOOL Running = FALSE;
+
+    hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    if (hManager == NULL)
+        return FALSE;
+    hService = OpenServiceW(hManager, L"LiberNTUpdateSvc", SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS);
+    if (hService != NULL)
+    {
+        ControlService(hService, SERVICE_CONTROL_STOP, &Status);
+        for (Tick = 0; Tick < 100 && QueryServiceStatus(hService, &Status) && Status.dwCurrentState != SERVICE_STOPPED; Tick++)
+            Sleep(100);
+        if (StartServiceW(hService, 0, NULL))
+        {
+            for (Tick = 0; Tick < 100 && QueryServiceStatus(hService, &Status) && Status.dwCurrentState != SERVICE_RUNNING; Tick++)
+                Sleep(100);
+            Running = Status.dwCurrentState == SERVICE_RUNNING;
+            Sleep(1000); /* the rows are applied right after SERVICE_RUNNING */
+        }
+        CloseServiceHandle(hService);
+    }
+    CloseServiceHandle(hManager);
+    return Running;
+}
+
+static
+void
+TestInboxStandardUser(PCWSTR Image)
+{
+    USER_INFO_1 User = { 0 };
+    HANDLE Token = NULL;
+    DWORD ExitCode;
+    BOOL Prompted;
+
+    NetUserDel(NULL, ELEV_STANDARD_USER);
+    User.usri1_name = ELEV_STANDARD_USER;
+    User.usri1_password = ELEV_TEST_PASSWORD;
+    User.usri1_priv = USER_PRIV_USER;
+    User.usri1_flags = UF_SCRIPT | UF_DONT_EXPIRE_PASSWD;
+    if (NetUserAdd(NULL, 1, (LPBYTE)&User, NULL) != NERR_Success)
+    {
+        skip("The msconfig standard-user row needs a local user\n");
+        return;
+    }
+    if (LogonUserW(ELEV_STANDARD_USER, L".", ELEV_TEST_PASSWORD, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &Token))
+    {
+        ok(MoveTokenToOurSession(Token) && GrantConsoleDesktop(Token), "Granting the console desktop to the standard user failed: %lu\n", GetLastError());
+        ExitCode = RunAutoChild(Token, "inbox", Image, &Prompted);
+        ok(ExitCode == ERROR_ELEVATION_REQUIRED || (Prompted && ExitCode == ERROR_CANCELLED),
+           "msconfig, standard user: prompted %d, exit 0x%lx; expected 740 or the closed credential prompt, never silent\n", Prompted, ExitCode);
+        CloseHandle(Token);
+    }
+    else
+    {
+        skip("Cannot log the standard user on: %lu\n", GetLastError());
+    }
+    NetUserDel(NULL, ELEV_STANDARD_USER);
+}
+
+static
+void
+TestInboxMsconfig(HANDLE Lua)
+{
+    static const CHAR Tamper[] = "lnttamper = %SystemRoot%\\System32\\msconfig.exe,"
+        "0000000000000000000000000000000000000000000000000000000000000000,1,0,uac/til-audit/msconfig-console.md\r\n";
+    WCHAR Image[MAX_PATH], Inf[MAX_PATH], Copy[MAX_PATH];
+    CHAR Hex[TIL_HASH_SIZE * 2 + 1], PathRows[1024];
+    TIL_SNAPSHOT Snapshot;
+    UINT i;
+    DWORD Previous = 0, PreviousPsd = 0, PreviousUser = 0, Ignored, ExitCode, Size = 0, Written;
+    BOOL HadValue = FALSE, HadPsd = FALSE, HadUser = FALSE, IgnoredHad, Prompted;
+    HANDLE hFile;
+    BYTE *Original = NULL;
+
+    if (!GetSystemDirectoryW(Image, _countof(Image)) || !GetSystemWindowsDirectoryW(Inf, _countof(Inf)))
+        return;
+    StringCchCatW(Image, _countof(Image), L"\\msconfig.exe");
+    StringCchCatW(Inf, _countof(Inf), L"\\inf\\til-inbox.inf");
+
+    ZeroMemory(&Snapshot, sizeof(Snapshot));
+    ok(TilReadEntry(L"msconfig", &Snapshot) == ERROR_SUCCESS && Snapshot.Present && Snapshot.Roles == TIL_ROLE_AUTO_ELEVATE &&
+       Snapshot.ArgumentRule == TIL_ARGS_NONE, "In-box msconfig entry: present %d, roles %lu, rule %lu; expected autoElevate, rule none\n",
+       Snapshot.Present, Snapshot.Roles, Snapshot.ArgumentRule);
+    ok(InboxJournalHas("msconfig", "written") || InboxJournalHas("msconfig", "present"),
+       "The service journal has no inbox row for msconfig\n");
+    for (i = 0; i < TIL_HASH_SIZE; i++)
+        StringCchPrintfA(Hex + 2 * i, 3, "%02x", Snapshot.Sha256[i]);
+    /* Path rows: the real msconfig hash, but a copy outside System32 or a ".." path; both refused before the write */
+    if (GetSystemWindowsDirectoryW(Copy, _countof(Copy)) < 3)
+        Copy[0] = 0;
+    Copy[2] = 0; /* the system drive root, writable by users */
+    StringCchCatW(Copy, _countof(Copy), L"\\lntpath.exe");
+    CopyFileW(Image, Copy, FALSE);
+    StringCchPrintfA(PathRows, _countof(PathRows),
+        "lntpath = %ls,%s,1,0,uac/til-audit/msconfig-console.md\r\n"
+        "lntdots = %%SystemRoot%%\\System32\\..\\System32\\msconfig.exe,%s,1,0,uac/til-audit/msconfig-console.md\r\n",
+        Copy, Hex, Hex);
+
+    /* The prompt rows look for the consent window on this desktop, as the other autoElevate rows do */
+    if (!SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd))
+    {
+        skip("Cannot set PromptOnSecureDesktop\n");
+        return;
+    }
+    if (!SetPolicyDword(L"ConsentPromptBehaviorAdmin", 5, &Previous, &HadValue))
+    {
+        skip("Cannot set ConsentPromptBehaviorAdmin\n");
+        RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
+        return;
+    }
+    ExitCode = RunAutoChild(Lua, "inbox", Image, &Prompted);
+    ok(!Prompted && ExitCode == 0, "msconfig, split admin, policy 5: prompted %d, exit 0x%lx; expected a silent elevated start\n", Prompted, ExitCode);
+    ExpectPrompt(Lua, "inboxarg", Image, "msconfig with an argument (rule none), policy 5");
+    if (SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Ignored, &IgnoredHad))
+        ExpectSecurePrompt(Lua, "inbox", Image, "msconfig, policy 2 (always the secure desktop)");
+    else
+        skip("Cannot set ConsentPromptBehaviorAdmin 2\n");
+    RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);
+
+    /* 3: the standard user gets the credential prompt, as on Windows */
+    if (SetPolicyDword(L"ConsentPromptBehaviorUser", 3, &PreviousUser, &HadUser))
+    {
+        TestInboxStandardUser(Image);
+        RestorePolicyDword(L"ConsentPromptBehaviorUser", PreviousUser, HadUser);
+    }
+    else
+        skip("Cannot set ConsentPromptBehaviorUser\n");
+    RestorePolicyDword(L"PromptOnSecureDesktop", PreviousPsd, HadPsd);
+
+    /* Tamper row: a row whose hash does not match the installed file gets no entry and is journaled */
+    hFile = CreateFileW(Inf, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (hFile != INVALID_HANDLE_VALUE)
+    {
+        Size = GetFileSize(hFile, NULL);
+        Original = (Size != INVALID_FILE_SIZE && Size < 65536) ? HeapAlloc(GetProcessHeap(), 0, Size) : NULL;
+        if (Original != NULL && !ReadFile(hFile, Original, Size, &Written, NULL))
+        {
+            HeapFree(GetProcessHeap(), 0, Original);
+            Original = NULL;
+        }
+        CloseHandle(hFile);
+    }
+    if (Original == NULL)
+    {
+        skip("Cannot read %ls\n", Inf);
+        return;
+    }
+    hFile = CreateFileW(Inf, FILE_APPEND_DATA, 0, NULL, OPEN_EXISTING, 0, NULL);
+    if (hFile != INVALID_HANDLE_VALUE && WriteFile(hFile, Tamper, sizeof(Tamper) - 1, &Written, NULL) &&
+        WriteFile(hFile, PathRows, (DWORD)strlen(PathRows), &Written, NULL))
+    {
+        CloseHandle(hFile);
+        ok(RestartUpdateService(), "LiberNTUpdateSvc did not restart\n");
+        ZeroMemory(&Snapshot, sizeof(Snapshot));
+        TilReadEntry(L"lnttamper", &Snapshot);
+        ok(!Snapshot.Present, "A tampered in-box row (hash mismatch) produced an entry\n");
+        ok(InboxJournalHas("lnttamper", "hash-mismatch"), "The tampered row is not journaled as hash-mismatch\n");
+        ZeroMemory(&Snapshot, sizeof(Snapshot));
+        TilReadEntry(L"lntpath", &Snapshot);
+        ok(!Snapshot.Present, "A row outside System32 with a matching hash produced an entry\n");
+        ok(InboxJournalHas("lntpath", "path-refused"), "The row outside System32 is not journaled as path-refused\n");
+        ZeroMemory(&Snapshot, sizeof(Snapshot));
+        TilReadEntry(L"lntdots", &Snapshot);
+        ok(!Snapshot.Present && InboxJournalHas("lntdots", "path-refused"), "The \"..\" row: present %d; expected no entry, journaled path-refused\n", Snapshot.Present);
+    }
+    else
+    {
+        if (hFile != INVALID_HANDLE_VALUE)
+            CloseHandle(hFile);
+        skip("Cannot append to %ls: %lu\n", Inf, GetLastError());
+    }
+    hFile = CreateFileW(Inf, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    ok(hFile != INVALID_HANDLE_VALUE && WriteFile(hFile, Original, Size, &Written, NULL) && Written == Size, "Restoring %ls failed\n", Inf);
+    if (hFile != INVALID_HANDLE_VALUE)
+        CloseHandle(hFile);
+    HeapFree(GetProcessHeap(), 0, Original);
+    RestartUpdateService();
+}
+
 static
 void
 TestPairedCaller(void)
@@ -2815,12 +3071,19 @@ TestPairedCaller(void)
         skip("UAC was off at boot: the prompt rows need a split the broker accepts\n");
         goto Cleanup;
     }
-    TestOpenPrompt(Lua2);
-    TestAdminPolicyValues(Lua2);
-    TestAutoElevation(Lua2);
-    TestUiAccess(Lua2);
-    TestPlantedConsentPath(Lua2);
-    TestForcedSecureDesktop(Lua2);
+    if (!InboxOnly())
+    {
+        TestOpenPrompt(Lua2);
+        TestAdminPolicyValues(Lua2);
+        TestAutoElevation(Lua2);
+    }
+    TestInboxMsconfig(Lua2);
+    if (!InboxOnly())
+    {
+        TestUiAccess(Lua2);
+        TestPlantedConsentPath(Lua2);
+        TestForcedSecureDesktop(Lua2);
+    }
 
 Cleanup:
     UndoConsoleDesktopGrants(0);

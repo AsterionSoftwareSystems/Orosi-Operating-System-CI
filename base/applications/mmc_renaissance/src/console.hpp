@@ -131,6 +131,8 @@ struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShe
 struct BootConfig{std::vector<BootEntryConfig> entries;GUID def{},current{};bool haveCurrent=false;ULONGLONG timeout=30;Text store;};
 BootConfig readBootConfig();
 bool writeBootConfig(const BootConfig&); // true when the store changed
+// Starts <System32>\program by full path (no ShellExecute); the started image path is returned in image.
+DWORD startSystemTool(const wchar_t* program,const wchar_t* args,Text* image=nullptr,HANDLE* process=nullptr);
 void msconfigDisableService(const Text& name);
 void msconfigRestoreService(const Text& name);
 void applyStartupSelection(DWORD mode,bool loadServices,bool loadStartup); // mode 0 normal, 1 diagnostic, 2 selective

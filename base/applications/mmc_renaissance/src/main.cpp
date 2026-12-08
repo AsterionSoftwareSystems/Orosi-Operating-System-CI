@@ -5,6 +5,9 @@
 namespace {
 using namespace orosi;
 int execute(const std::vector<Text>& args){
+#ifdef OROSI_SYSTEM_CONFIGURATION_ONLY
+    (void)args;return showConfiguration(); // the autoElevate image never parses arguments or documents
+#endif
     auto stem=std::filesystem::path(modulePath()).stem().wstring();
     if(args.empty()&&(!_wcsicmp(stem.c_str(),L"msconfig")||!_wcsicmp(stem.c_str(),L"msconfig_new")))return showConfiguration();
     auto entry=lookup(stem);const Snapin* active=entry?entry:&catalog().front();

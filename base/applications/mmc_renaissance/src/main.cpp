@@ -9,7 +9,7 @@ int execute(const std::vector<Text>& args){
     if(args.empty()&&(!_wcsicmp(stem.c_str(),L"msconfig")||!_wcsicmp(stem.c_str(),L"msconfig_new")))return showConfiguration();
     auto entry=lookup(stem);const Snapin* active=entry?entry:&catalog().front();
     Target target;target.machineCertificates=!_wcsicmp(stem.c_str(),L"certlm");
-    Text report, pendingDocument;WorkspaceView workspace;
+    Text report, nfo, pendingDocument;WorkspaceView workspace;
     for(size_t i=0;i<args.size();++i){
         const auto& arg=args[i];
         if(!arg.starts_with(L"/")&&!_wcsicmp(std::filesystem::path(arg).extension().c_str(),L".msc")){
@@ -28,6 +28,7 @@ int execute(const std::vector<Text>& args){
         }else if(!_wcsnicmp(arg.c_str(),L"/computer:",10)){target.machine=arg.substr(10);if(target.machine.empty()||!validMachine(target.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};}
         else if(!_wcsicmp(arg.c_str(),L"/computer")&&i+1<args.size()){target.machine=args[++i];if(target.machine.empty()||!validMachine(target.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};}
         else if(!_wcsicmp(arg.c_str(),L"/report")&&i+1<args.size())report=args[++i];
+        else if(!_wcsicmp(arg.c_str(),L"/nfo")&&i+1<args.size())nfo=args[++i];
         else if(!_wcsnicmp(arg.c_str(),L"/l:",3)&&arg.size()>3){ // Windows eventvwr: open a saved log
             target.channel=std::filesystem::absolute(arg.substr(3)).wstring();target.logFile=true;active=lookup(L"eventvwr");}
         else if(!_wcsicmp(arg.c_str(),L"/a")||!_wcsicmp(arg.c_str(),L"/s"))continue; // /s: Windows shortcuts pass it; no splash here
@@ -35,11 +36,13 @@ int execute(const std::vector<Text>& args){
         else throw Failure{L"Unsupported console argument "+arg,ERROR_INVALID_PARAMETER,false};
     }
     if(!pendingDocument.empty()){
-        if(!target.machine.empty()||!report.empty())throw Failure{L"Unsupported document target or report option",ERROR_NOT_SUPPORTED,false};
+        if(!target.machine.empty()||!report.empty()||!nfo.empty())throw Failure{L"Unsupported document target or report option",ERROR_NOT_SUPPORTED,false};
         if(!loadWorkspace(pendingDocument,active,target,workspace)){active=openDocument(nullptr,pendingDocument);if(!active)return 0;}
     }
-    if(!report.empty()){if(active->id!=Module::Information)throw Failure{L"/report requires System Information",ERROR_INVALID_PARAMETER,false};
-        auto data=inspect(active->id,target,[]{return false;});Text text(1,wchar_t(0xfeff));for(auto& r:data)text+=r.name+L"\t"+r.type+L"\t"+r.value+L"\r\n";saveBytes(report,text.data(),text.size()*sizeof(wchar_t));return 0;}
+    if(!report.empty()||!nfo.empty()){if(active->id!=Module::Information)throw Failure{L"/report and /nfo require System Information",ERROR_INVALID_PARAMETER,false};
+        auto docs=infoDocuments(target,[]{return false;});
+        if(!report.empty())saveBytes(report,docs.text.data(),docs.text.size()*sizeof(wchar_t));
+        if(!nfo.empty())saveBytes(nfo,docs.xml.data(),docs.xml.size()*sizeof(wchar_t));return 0;}
     // Performance Monitor starts sampling at once, as on Windows; a saved workspace keeps its own setting.
     if(pendingDocument.empty()&&active->id==Module::Performance)workspace.live=true;
     return show(*active,std::move(target),workspace);

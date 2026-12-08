@@ -744,6 +744,9 @@ EVT_HANDLE WINAPI EvtOpenChannelConfig(EVT_HANDLE session, LPCWSTR channel, DWOR
     size = sizeof(value);
     config->retention = RegGetValueW(HKEY_LOCAL_MACHINE, keyname, L"Retention", RRF_RT_REG_DWORD, NULL, &value, &size)
                         ? 0 : value;
+    size = sizeof(value);
+    config->auto_backup = !RegGetValueW(HKEY_LOCAL_MACHINE, keyname, L"AutoBackupLogFiles", RRF_RT_REG_DWORD, NULL, &value, &size) &&
+                          value;
     return config;
 }
 
@@ -800,7 +803,7 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
         /* Classic Retention: 0 = overwrite as needed; anything else keeps records */
         return put_uint64(buffer, size, used, config->retention != 0, EvtVarTypeBoolean);
     case EvtChannelLoggingConfigAutoBackup:
-        return put_uint64(buffer, size, used, FALSE, EvtVarTypeBoolean);
+        return put_uint64(buffer, size, used, config->auto_backup, EvtVarTypeBoolean);
     case EvtChannelLoggingConfigMaxSize:
         return put_uint64(buffer, size, used, config->max_size, EvtVarTypeUInt64);
     case EvtChannelLoggingConfigLogFilePath:
@@ -850,6 +853,32 @@ BOOL WINAPI EvtSetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
         config->retention = value->BooleanVal ? (config->winevt ? 1 : 0xFFFFFFFF) : 0;
         config->dirty = TRUE;
         return TRUE;
+    case EvtChannelLoggingConfigAutoBackup:
+        if (value->Type != EvtVarTypeBoolean)
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        config->auto_backup = !!value->BooleanVal;
+        config->dirty = TRUE;
+        return TRUE;
+    case EvtChannelConfigEnabled:
+        if (value->Type != EvtVarTypeBoolean)
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        /* A classic log has no Enabled switch here: it is always on */
+        if (!config->winevt)
+        {
+            if (value->BooleanVal)
+                return TRUE;
+            SetLastError(ERROR_NOT_SUPPORTED);
+            return FALSE;
+        }
+        config->enabled = !!value->BooleanVal;
+        config->enabled_dirty = config->dirty = TRUE;
+        return TRUE;
     default:
         FIXME("property %u is not supported\n", id);
         SetLastError(ERROR_NOT_SUPPORTED);
@@ -878,9 +907,17 @@ BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE handle, DWORD flags)
     err = RegOpenKeyExW(HKEY_LOCAL_MACHINE, config->keyname, 0, KEY_SET_VALUE, &key);
     if (!err)
     {
+        DWORD flag;
+
         err = RegSetValueExW(key, L"MaxSize", 0, REG_DWORD, (BYTE *)&config->max_size, sizeof(DWORD));
         if (!err)
             err = RegSetValueExW(key, L"Retention", 0, REG_DWORD, (BYTE *)&config->retention, sizeof(DWORD));
+        flag = config->auto_backup;
+        if (!err)
+            err = RegSetValueExW(key, L"AutoBackupLogFiles", 0, REG_DWORD, (BYTE *)&flag, sizeof(DWORD));
+        flag = config->enabled;
+        if (!err && config->enabled_dirty)
+            err = RegSetValueExW(key, L"Enabled", 0, REG_DWORD, (BYTE *)&flag, sizeof(DWORD));
         RegCloseKey(key);
     }
     if (err)
@@ -888,7 +925,7 @@ BOOL WINAPI EvtSaveChannelConfig(EVT_HANDLE handle, DWORD flags)
         SetLastError(err);
         return FALSE;
     }
-    config->dirty = FALSE;
+    config->dirty = config->enabled_dirty = FALSE;
     return TRUE;
 }
 

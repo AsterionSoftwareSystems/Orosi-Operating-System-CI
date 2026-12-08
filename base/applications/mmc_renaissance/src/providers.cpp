@@ -7,6 +7,7 @@
 #include <lm.h>
 #include <winsvc.h>
 #include <ntsecapi.h>
+#include <sddl.h>
 #include <wincrypt.h>
 #include <atlstr.h>
 #include "../upstream/base/applications/mscutils/certmgr/CCert.hpp"
@@ -223,22 +224,107 @@ Rows tasks(const Target& t,const Cancel& stop){
             _bstr_t folderPath;if(child->get_Path(folderPath.GetAddress())==S_OK)out.push_back({static_cast<const wchar_t*>(folderPath),L"Task folder",{}});pending.push_back(child);}
     }return out;
 }
-Rows security(const Target& t){
-    LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*2);host.MaximumLength=host.Length;
+// Local Security Policy read tree. Each row's type is the navigation category (views.cpp)
+// and cells carries the Policy / Scope / Security Setting columns (columnsFor(Module::Security)).
+Row secRow(const wchar_t* category,Text name,Text setting){
+    Row r;r.name=std::move(name);r.type=category;r.value=std::move(setting);r.cells={r.name,r.type,r.value};return r;}
+// Account Policies: Password Policy (USER_MODALS_INFO_0) and Account Lockout Policy (level 3).
+Rows accountPolicies(const Target& t){
+    Rows out;auto hostStr=unc(t);const wchar_t* server=hostStr.empty()?nullptr:hostStr.c_str();
+    auto days=[](DWORD secs)->Text{return(secs==TIMEQ_FOREVER)?Text(L"Never"):std::to_wstring(secs/86400)+L" days";};
+    BYTE* d0=nullptr;DWORD e0=NetUserModalsGet(server,0,&d0);Owner<BYTE*,NetApiBufferFree> o0(d0);
+    if(e0==NERR_Success){auto m=reinterpret_cast<USER_MODALS_INFO_0*>(d0);
+        out.push_back(secRow(L"Password Policy",L"Enforce password history",std::to_wstring(m->usrmod0_password_hist_len)+L" passwords remembered"));
+        out.push_back(secRow(L"Password Policy",L"Maximum password age",days(m->usrmod0_max_passwd_age)));
+        out.push_back(secRow(L"Password Policy",L"Minimum password age",days(m->usrmod0_min_passwd_age)));
+        out.push_back(secRow(L"Password Policy",L"Minimum password length",std::to_wstring(m->usrmod0_min_passwd_len)+L" characters"));}
+    else out.push_back(secRow(L"Password Policy",L"Password policy",L"Unavailable: "+describe({L"NetUserModalsGet",e0,false})));
+    BYTE* d3=nullptr;DWORD e3=NetUserModalsGet(server,3,&d3);Owner<BYTE*,NetApiBufferFree> o3(d3);
+    auto mins=[](DWORD secs)->Text{return(secs==TIMEQ_FOREVER)?Text(L"Never"):std::to_wstring(secs/60)+L" minutes";};
+    if(e3==NERR_Success){auto m=reinterpret_cast<USER_MODALS_INFO_3*>(d3);
+        out.push_back(secRow(L"Account Lockout Policy",L"Account lockout threshold",m->usrmod3_lockout_threshold?std::to_wstring(m->usrmod3_lockout_threshold)+L" invalid logon attempts":L"0 (account will not lock out)"));
+        out.push_back(secRow(L"Account Lockout Policy",L"Account lockout duration",mins(m->usrmod3_lockout_duration)));
+        out.push_back(secRow(L"Account Lockout Policy",L"Reset account lockout counter after",mins(m->usrmod3_lockout_observation_window)));}
+    else out.push_back(secRow(L"Account Lockout Policy",L"Account lockout policy",L"Unavailable: "+describe({L"NetUserModalsGet",e3,false})));
+    return out;
+}
+// Local Policies > Audit Policy (read): LSA PolicyAuditEventsInformation.
+Rows auditPolicy(const Target& t){
+    LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*sizeof(wchar_t));host.MaximumLength=host.Length;
     LSA_HANDLE h=nullptr;auto check=[](NTSTATUS s){if(s)throw Failure{L"Read LSA audit policy",LsaNtStatusToWinError(s),false};};
     check(LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_AUDIT_INFORMATION,&h));Owner<LSA_HANDLE,LsaClose> policy(h);
     PVOID data=nullptr;check(LsaQueryInformationPolicy(h,PolicyAuditEventsInformation,&data));Owner<PVOID,LsaFreeMemory> owned(data);
-    auto info=static_cast<POLICY_AUDIT_EVENTS_INFO*>(data);Rows out{{L"Auditing mode",L"Audit policy",info->AuditingMode?L"Enabled":L"Disabled"}};
-    const wchar_t* types[]={L"System",L"Logon",L"Object access",L"Privilege use",L"Process tracking",L"Policy change",L"Account management",L"Directory service access",L"Account logon"};
+    auto info=static_cast<POLICY_AUDIT_EVENTS_INFO*>(data);
+    Rows out;out.push_back(secRow(L"Audit Policy",L"Auditing mode",info->AuditingMode?L"Enabled":L"Disabled"));
+    const wchar_t* types[]={L"Audit system events",L"Audit logon events",L"Audit object access",L"Audit privilege use",L"Audit process tracking",L"Audit policy change",L"Audit account management",L"Audit directory service access",L"Audit account logon events"};
     for(ULONG i=0;i<info->MaximumAuditEventCount;++i){auto flags=info->EventAuditingOptions[i];
-        out.push_back({i<std::size(types)?types[i]:std::to_wstring(i),L"Audit category",flags&1?(flags&2?L"Success and failure":L"Success"):(flags&2?L"Failure":L"None")});}return out;
+        out.push_back(secRow(L"Audit Policy",i<std::size(types)?types[i]:std::to_wstring(i),flags&1?(flags&2?L"Success, Failure":L"Success"):(flags&2?L"Failure":L"No auditing")));}
+    return out;
 }
+// Local Policies > User Rights Assignment (read): the holders of each privilege/logon right.
+Rows userRights(const Target& t){
+    LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*sizeof(wchar_t));host.MaximumLength=host.Length;
+    LSA_HANDLE h=nullptr;NTSTATUS s=LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_LOCAL_INFORMATION|POLICY_LOOKUP_NAMES,&h); // LsaEnumerateAccountsWithUserRight requires POLICY_LOOKUP_NAMES
+    if(s)throw Failure{L"Open LSA policy for user rights",LsaNtStatusToWinError(s),false};
+    Owner<LSA_HANDLE,LsaClose> policy(h);
+    static const wchar_t* rights[]={L"SeInteractiveLogonRight",L"SeNetworkLogonRight",L"SeRemoteInteractiveLogonRight",L"SeBatchLogonRight",L"SeServiceLogonRight",
+        L"SeDenyInteractiveLogonRight",L"SeDenyNetworkLogonRight",L"SeDenyRemoteInteractiveLogonRight",L"SeDenyBatchLogonRight",L"SeDenyServiceLogonRight",
+        L"SeBackupPrivilege",L"SeRestorePrivilege",L"SeShutdownPrivilege",L"SeRemoteShutdownPrivilege",L"SeTakeOwnershipPrivilege",L"SeDebugPrivilege",
+        L"SeSystemtimePrivilege",L"SeTimeZonePrivilege",L"SeSecurityPrivilege",L"SeLoadDriverPrivilege",L"SeManageVolumePrivilege",L"SeIncreaseQuotaPrivilege",
+        L"SeAssignPrimaryTokenPrivilege",L"SeCreatePagefilePrivilege",L"SeChangeNotifyPrivilege",L"SeProfileSingleProcessPrivilege",L"SeSystemProfilePrivilege",
+        L"SeCreateGlobalPrivilege",L"SeImpersonatePrivilege"};
+    Rows out;
+    for(auto name:rights){
+        LSA_UNICODE_STRING right{};right.Length=USHORT(wcslen(name)*sizeof(wchar_t));right.MaximumLength=right.Length;right.Buffer=const_cast<PWSTR>(name);
+        PVOID list=nullptr;ULONG count=0;NTSTATUS e=LsaEnumerateAccountsWithUserRight(h,&right,&list,&count);
+        Text holders;
+        if(!e&&list){Owner<PVOID,LsaFreeMemory> owned(list);auto items=static_cast<LSA_ENUMERATION_INFORMATION*>(list);
+            for(ULONG i=0;i<count;++i){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE use{};
+                if(!holders.empty())holders+=L", ";
+                if(LookupAccountSidW(t.machine.empty()?nullptr:t.machine.c_str(),items[i].Sid,acct,&a,dom,&b,&use))holders+=(*dom?Text(dom)+L"\\":Text{})+acct;
+                else{LPWSTR sid=nullptr;if(ConvertSidToStringSidW(items[i].Sid,&sid)){holders+=sid;LocalFree(sid);}else holders+=L"(unresolved SID)";}}}
+        out.push_back(secRow(L"User Rights Assignment",name,holders));
+    }
+    return out;
+}
+}
+// System Information's Windows 11 category tree: each page is one CIMV2 query (INFO-1 classes); a
+// container page has no query. Fields a, b, c fill the Item, Category and Value columns.
+const std::vector<InfoCategory>& infoCategories(){
+    static const std::vector<InfoCategory> list={
+        {L"hw",L"Hardware Resources",nullptr,nullptr,nullptr,nullptr,nullptr},
+        {L"hw.dma",L"DMA",L"hw",L"SELECT Name,DMAChannel,Status FROM Win32_DMAChannel",L"Name",L"DMAChannel",L"Status"},
+        {L"hw.io",L"I/O",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_PortResource",L"Name",L"StartingAddress",L"Status"},
+        {L"hw.irq",L"IRQs",L"hw",L"SELECT Name,IRQNumber,Shareable FROM Win32_IRQResource",L"Name",L"IRQNumber",L"Shareable"},
+        {L"hw.mem",L"Memory",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_DeviceMemoryAddress",L"Name",L"StartingAddress",L"Status"},
+        {L"comp",L"Components",nullptr,nullptr,nullptr,nullptr,nullptr},
+        {L"comp.display",L"Display",L"comp",L"SELECT Name,VideoProcessor,CurrentHorizontalResolution FROM Win32_VideoController",L"Name",L"VideoProcessor",L"CurrentHorizontalResolution"},
+        {L"comp.sound",L"Sound Device",L"comp",L"SELECT Name,Manufacturer,Status FROM Win32_SoundDevice",L"Name",L"Manufacturer",L"Status"},
+        {L"comp.input",L"Input",L"comp",nullptr,nullptr,nullptr,nullptr},
+        {L"comp.input.kbd",L"Keyboard",L"comp.input",L"SELECT Name,Description,Layout FROM Win32_Keyboard",L"Name",L"Description",L"Layout"},
+        {L"comp.input.mouse",L"Pointing Device",L"comp.input",L"SELECT Name,HardwareType,PNPDeviceID FROM Win32_PointingDevice",L"Name",L"HardwareType",L"PNPDeviceID"},
+        {L"comp.network",L"Network Adapter",L"comp",L"SELECT Name,AdapterType,MACAddress FROM Win32_NetworkAdapter",L"Name",L"AdapterType",L"MACAddress"},
+        {L"comp.storage",L"Storage",L"comp",nullptr,nullptr,nullptr,nullptr},
+        {L"comp.storage.drives",L"Drives",L"comp.storage",L"SELECT DeviceID,FileSystem,Size FROM Win32_LogicalDisk",L"DeviceID",L"FileSystem",L"Size"},
+        {L"comp.storage.disks",L"Disks",L"comp.storage",L"SELECT Model,InterfaceType,Size FROM Win32_DiskDrive",L"Model",L"InterfaceType",L"Size"},
+        {L"comp.cdrom",L"CD-ROM",L"comp",L"SELECT Name,Drive,MediaLoaded FROM Win32_CDROMDrive",L"Name",L"Drive",L"MediaLoaded"},
+        {L"comp.usb",L"USB",L"comp",L"SELECT Name,Manufacturer,PNPDeviceID FROM Win32_USBController",L"Name",L"Manufacturer",L"PNPDeviceID"},
+        {L"sw",L"Software Environment",nullptr,nullptr,nullptr,nullptr,nullptr},
+        {L"sw.drivers",L"System Drivers",L"sw",L"SELECT Name,State,PathName FROM Win32_SystemDriver",L"Name",L"State",L"PathName"},
+        {L"sw.env",L"Environment Variables",L"sw",L"SELECT Name,UserName,VariableValue FROM Win32_Environment",L"Name",L"UserName",L"VariableValue"},
+        {L"sw.tasks",L"Running Tasks",L"sw",L"SELECT Name,ProcessId,ExecutablePath FROM Win32_Process",L"Name",L"ProcessId",L"ExecutablePath"},
+        {L"sw.services",L"Services",L"sw",L"SELECT Name,State,StartMode FROM Win32_Service",L"Name",L"State",L"StartMode"},
+        {L"sw.startup",L"Startup Programs",L"sw",L"SELECT Name,Location,Command FROM Win32_StartupCommand",L"Name",L"Location",L"Command"},
+    };
+    return list;
 }
 Rows inspect(Module m,const Target& t,const Cancel& stop){
     if(!validMachine(t.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};
     checkpoint(stop);
     switch(m){
-    case Module::Information:if(t.machine.empty())return localSummary();return wmi(t,L"ROOT\\CIMV2",L"SELECT Caption,Version,CSName FROM Win32_OperatingSystem",L"CSName",L"Caption",L"Version",stop);
+    case Module::Information:
+        for(auto& c:infoCategories())if(t.channel==c.key)return c.query?wmi(t,L"ROOT\\CIMV2",c.query,c.a,c.b,c.c,stop):Rows{};
+        if(t.machine.empty())return localSummary();return wmi(t,L"ROOT\\CIMV2",L"SELECT Caption,Version,CSName FROM Win32_OperatingSystem",L"CSName",L"Caption",L"Version",stop);
     case Module::Computer:{
         auto rows=wmi(t,L"ROOT\\CIMV2",L"SELECT Name,Manufacturer,Model FROM Win32_ComputerSystem",L"Name",L"Manufacturer",L"Model",stop);
         if(t.machine.empty())appendRegistrations(rows);return rows;}
@@ -246,7 +332,10 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
     case Module::Disks:{auto disks=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,Model,Size FROM Win32_DiskDrive",L"DeviceID",L"Model",L"Size",stop);auto parts=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,Type,Size FROM Win32_DiskPartition",L"DeviceID",L"Type",L"Size",stop);
         auto count=std::min(parts.size(),limit-disks.size());disks.insert(disks.end(),parts.begin(),parts.begin()+count);
         if(disks.size()<limit&&t.machine.empty())appendVolumes(disks,stop);return disks;}
-    case Module::Performance:return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
+    case Module::Performance:
+        // PDH has no remote machine path on Orosi yet; a remote target keeps the WMI processor view
+        if(t.machine.empty())return perfSample();
+        return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
     case Module::Policy:{
         ComPtr<IGroupPolicyObject> gpo;
         checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
@@ -258,14 +347,12 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
     case Module::Certificates:return certificates(t,stop);case Module::Shares:case Module::Users:return net(t,m,stop);
     case Module::Tasks:return tasks(t,stop);
     case Module::Security:{
-        Rows rows;BYTE* data=nullptr;auto host=unc(t);
-        DWORD err=NetUserModalsGet(host.empty()?nullptr:host.c_str(),0,&data);Owner<BYTE*,NetApiBufferFree> owner(data);
-        if(err==NERR_Success){auto info=reinterpret_cast<USER_MODALS_INFO_0*>(data);
-            rows.push_back({L"Minimum password length",L"Account policy",std::to_wstring(info->usrmod0_min_passwd_len)});
-            rows.push_back({L"Password history length",L"Account policy",std::to_wstring(info->usrmod0_password_hist_len)});}
-        else rows.push_back({L"Account policy",L"Unavailable",describe({L"NetUserModalsGet",err,false})});
-        try{auto audit=security(t);rows.insert(rows.end(),audit.begin(),audit.end());}
-        catch(const Failure& f){if(err!=NERR_Success)throw;rows.push_back({L"Audit policy",L"Unavailable",describe(f)});}
+        Rows rows=accountPolicies(t);checkpoint(stop);
+        try{auto audit=auditPolicy(t);rows.insert(rows.end(),audit.begin(),audit.end());}
+        catch(const Failure& f){rows.push_back(secRow(L"Audit Policy",L"Audit policy",L"Unavailable: "+describe(f)));}
+        checkpoint(stop);
+        try{auto rights=userRights(t);rows.insert(rows.end(),rights.begin(),rights.end());}
+        catch(const Failure& f){rows.push_back(secRow(L"User Rights Assignment",L"User rights assignment",L"Unavailable: "+describe(f)));}
         return rows;}
     }throw Failure{L"Unknown module",ERROR_NOT_SUPPORTED,false};
 }

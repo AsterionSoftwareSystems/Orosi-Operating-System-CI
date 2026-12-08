@@ -1,4 +1,7 @@
 #include "console.hpp"
+#include <ntsecapi.h>
+#include <lm.h>
+#include <sddl.h>
 #include <iostream>
 #include <algorithm>
 #include <set>
@@ -6,6 +9,14 @@
 #include <comdef.h>
 #include <wrl/client.h>
 #include <lm.h>
+#include <shlwapi.h>
+#include <xmllite.h>
+#include <initguid.h>
+#include <msxml2.h>
+// pdh.h typedefs HLOG, which lm.h (lmerrlog.h) already defines as a struct: keep the pdh alias out of the way
+#define HLOG orosi_pdh_HLOG
+#include <pdh.h>
+#undef HLOG
 using namespace orosi;
 int wmain(int argc,wchar_t** argv){
     HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -72,12 +83,168 @@ int wmain(int argc,wchar_t** argv){
             if(code!=ERROR_ACCESS_DENIED&&code!=DWORD(E_ACCESSDENIED)){std::wcerr<<L"refused with "<<std::hex<<code<<L"\n";return 65;}
             std::wcout<<L"Standard user was refused a SYSTEM principal task (access denied), nothing registered.\n";CoUninitialize();return 0;
         }
-        if(argc!=1&&!(argc==2&&Text(argv[1])==L"loopback"))return 23;
+        // msinfo: read back every System Information page and check it against the running system
+        if(argc==2&&Text(argv[1])==L"msinfo"){
+            auto has=[](const Rows& rows,const Text& text){for(auto& r:rows)if(!_wcsicmp(r.name.c_str(),text.c_str())||!_wcsicmp(r.type.c_str(),text.c_str())||!_wcsicmp(r.value.c_str(),text.c_str()))return true;return false;};
+            const wchar_t* required[]={L"hw.irq",L"hw.io",L"hw.mem",L"comp.display",L"comp.input.kbd",L"comp.storage.drives",L"comp.storage.disks",L"sw.drivers",L"sw.env",L"sw.tasks",L"sw.services"};
+            Target target;int failures=0;
+            for(auto& c:infoCategories()){if(!c.query)continue;target.channel=c.key;
+                auto rows=inspect(Module::Information,target,[]{return false;});
+                std::wcout<<L"msinfo "<<c.key<<L" ("<<c.title<<L") : "<<rows.size()<<L" rows";
+                if(!rows.empty())std::wcout<<L" first: "<<rows.front().name<<L" | "<<rows.front().type<<L" | "<<rows.front().value;
+                std::wcout<<L"\n";
+                for(auto key:required)if(!wcscmp(key,c.key)&&rows.empty()){std::wcout<<L"FAIL "<<c.key<<L" has no rows\n";++failures;}
+                if(!wcscmp(c.key,L"comp.storage.drives")&&!has(rows,L"C:")){std::wcout<<L"FAIL no C: drive\n";++failures;}
+                if(!wcscmp(c.key,L"sw.tasks")&&!has(rows,L"mmc_renaissance_provider_tests.exe")){std::wcout<<L"FAIL own process not listed\n";++failures;}
+                if(!wcscmp(c.key,L"sw.env")&&!has(rows,L"Path")){std::wcout<<L"FAIL no Path variable\n";++failures;}
+            }
+            wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));GetComputerNameW(name,&length);
+            target.channel=L"summary";auto summary=inspect(Module::Information,target,[]{return false;});bool named=false;
+            for(auto& r:summary)if(r.value.find(name)!=Text::npos||r.name.find(name)!=Text::npos)named=true;
+            if(!named){std::wcout<<L"FAIL computer name not in System Summary\n";++failures;}
+            // /nfo: write the document as msinfo32 does, parse it back, compare with the live pages
+            {   wchar_t dir[MAX_PATH]{};GetTempPathW(MAX_PATH,dir);Text file=Text(dir)+L"orosi-msinfo-test.nfo";
+                auto docs=infoDocuments({},[]{return false;});saveBytes(file,docs.xml.data(),docs.xml.size()*sizeof(wchar_t));
+                // structure through MSXML's DOM: Category elements under MsInfo, their Data rows, Display's first Item
+                std::vector<std::pair<Text,size_t>> pages;Text displayItem;
+                {   Microsoft::WRL::ComPtr<IXMLDOMDocument> dom;VARIANT_BOOL ok=VARIANT_FALSE;
+                    checked(CoCreateInstance(CLSID_DOMDocument30,nullptr,CLSCTX_INPROC_SERVER,IID_IXMLDOMDocument,reinterpret_cast<void**>(dom.GetAddressOf())),L"MSXML DOMDocument");
+                    _variant_t path(file.c_str());
+                    if(FAILED(dom->load(path,&ok))||ok!=VARIANT_TRUE){std::wcout<<L"FAIL NFO is not well-formed XML (MSXML)\n";++failures;}
+                    else{Microsoft::WRL::ComPtr<IXMLDOMNodeList> cats;long n=0;
+                        if(SUCCEEDED(dom->selectNodes(_bstr_t(L"/MsInfo/Category"),&cats))&&SUCCEEDED(cats->get_length(&n)))
+                            for(long i=0;i<n&&i<1000;++i){Microsoft::WRL::ComPtr<IXMLDOMNode> cat;Microsoft::WRL::ComPtr<IXMLDOMElement> el;Microsoft::WRL::ComPtr<IXMLDOMNodeList> data;
+                                if(FAILED(cats->get_item(i,&cat))||FAILED(cat.As(&el)))continue;
+                                _variant_t name;el->getAttribute(_bstr_t(L"name"),&name);long rows=0;
+                                if(SUCCEEDED(cat->selectNodes(_bstr_t(L"Data"),&data)))data->get_length(&rows);
+                                Text title=name.vt==VT_BSTR&&name.bstrVal?name.bstrVal:L"";pages.push_back({title,size_t(rows)});
+                                if(title==L"Display"){Microsoft::WRL::ComPtr<IXMLDOMNode> item;BSTR text=nullptr;
+                                    if(cat->selectSingleNode(_bstr_t(L"Data/Item"),&item)==S_OK&&SUCCEEDED(item->get_text(&text))){displayItem=text?text:L"";SysFreeString(text);}}}}
+                }
+                // platform probe: XmlLite on the same file (Orosi xmllite rejected valid UTF-16 NFOs, filed separately)
+                {   Microsoft::WRL::ComPtr<IStream> stream;Microsoft::WRL::ComPtr<IXmlReader> reader;XmlNodeType node;HRESULT hr=E_FAIL;
+                    if(SUCCEEDED(SHCreateStreamOnFileW(file.c_str(),STGM_READ,&stream))&&SUCCEEDED(CreateXmlReader(__uuidof(IXmlReader),reinterpret_cast<void**>(reader.GetAddressOf()),nullptr))&&SUCCEEDED(reader->SetInput(stream.Get())))
+                        while((hr=reader->Read(&node))==S_OK){}
+                    if(FAILED(hr)){UINT line=0,column=0;if(reader){reader->GetLineNumber(&line);reader->GetLinePosition(&column);}
+                        std::wcout<<L"WARN platform xmllite rejects the NFO: 0x"<<std::hex<<hr<<std::dec<<L" at line "<<line<<L" column "<<column<<L" ("<<docs.xml.size()<<L" chars)\n";}
+                    else std::wcout<<L"msinfo nfo: xmllite reads it too\n";
+                }
+                DeleteFileW(file.c_str());
+                size_t expected=1+infoCategories().size();
+                std::wcout<<L"msinfo nfo: "<<pages.size()<<L" categories (expected "<<expected<<L")\n";
+                if(pages.size()!=expected||pages.empty()||pages.front().first!=L"System Summary"||pages.front().second==0){std::wcout<<L"FAIL NFO category list\n";++failures;}
+                for(size_t i=0;i<infoCategories().size()&&i+1<pages.size();++i){auto& c=infoCategories()[i];
+                    if(pages[i+1].first!=c.title){std::wcout<<L"FAIL NFO category "<<i+1<<L" is "<<pages[i+1].first<<L", expected "<<c.title<<L"\n";++failures;continue;}
+                    if(!c.query)continue;Target page;page.channel=c.key;
+                    if(!wcscmp(c.key,L"comp.display")||!wcscmp(c.key,L"hw.irq")||!wcscmp(c.key,L"comp.storage.disks")){   // stable pages: exact row counts
+                        auto rows=inspect(Module::Information,page,[]{return false;});
+                        if(rows.size()!=pages[i+1].second){std::wcout<<L"FAIL NFO "<<c.title<<L" has "<<pages[i+1].second<<L" rows, live "<<rows.size()<<L"\n";++failures;}
+                        if(!wcscmp(c.key,L"comp.display")&&!rows.empty()&&rows.front().name!=displayItem){std::wcout<<L"FAIL NFO Display item "<<displayItem<<L"\n";++failures;}}
+                }
+                // /report: every page header "[title]" followed by a blank line, in tree order
+                size_t at=0,sections=0;std::vector<Text> titles{L"System Summary"};for(auto& c:infoCategories())titles.push_back(c.title);
+                for(auto& t:titles){auto p=docs.text.find(L"["+t+L"]\r\n\r\n",at);if(p==Text::npos)break;at=p+1;++sections;}
+                std::wcout<<L"msinfo report: "<<sections<<L" sections in order\n";if(sections!=expected){std::wcout<<L"FAIL /report sections\n";++failures;}
+                // provider values the NFO writer had to replace: report them (a provider defect), the NFO stays valid
+                for(auto& c:infoCategories()){if(!c.query)continue;Target page;page.channel=c.key;
+                    for(auto& r:inspect(Module::Information,page,[]{return false;}))for(auto* f:{&r.name,&r.type,&r.value})
+                        for(size_t i=0;i<f->size();++i){wchar_t ch=(*f)[i];bool pair=ch>=0xD800&&ch<=0xDBFF&&i+1<f->size()&&(*f)[i+1]>=0xDC00&&(*f)[i+1]<=0xDFFF;
+                            if(pair){++i;continue;}
+                            if(!xmlChar(ch)){std::wcout<<L"WARN "<<c.title<<L" row "<<r.name.substr(0,40)<<L" has U+"<<std::hex<<unsigned(ch)<<std::dec<<L" at "<<i<<L" of "<<f->size()<<L"\n";break;}}}
+            }
+            std::wcout<<(failures?L"MSINFO FAIL ":L"MSINFO PASS ")<<failures<<L"\n";CoUninitialize();return failures?30:0;
+        }
+        // perfmon: three live samples through the console's PDH session, checked against the kernel's own figures
+        if(argc==2&&Text(argv[1])==L"perfmon"){
+            Rows rows;for(int i=0;i<3;++i){rows=inspect(Module::Performance,{},[]{return false;});if(i<2)Sleep(1000);}
+            int failures=0;auto find=[&](const Text& counter)->const Row*{for(auto& r:rows)if(r.name==counter)return &r;return nullptr;};
+            for(auto& r:rows){std::wcout<<L"perfmon "<<r.name<<L" ("<<r.type<<L") last="<<r.value;
+                if(r.cells.size()>=6)std::wcout<<L" avg="<<r.cells[3]<<L" min="<<r.cells[4]<<L" max="<<r.cells[5];std::wcout<<L"\n";}
+            MEMORYSTATUSEX mem{sizeof(mem)};GlobalMemoryStatusEx(&mem);double availMB=double(mem.ullAvailPhys)/1048576.0;
+            auto cpu=find(L"% Processor Time"),avail=find(L"Available MBytes"),commit=find(L"% Committed Bytes In Use");
+            auto num=[](const Row* r){return r&&!r->value.empty()?wcstod(r->value.c_str(),nullptr):-1.0;};
+            if(num(cpu)<0||num(cpu)>100){std::wcout<<L"FAIL processor time out of range\n";++failures;}
+            if(num(avail)<=0||num(avail)<availMB*0.5||num(avail)>availMB*1.5){std::wcout<<L"FAIL Available MBytes "<<num(avail)<<L" vs kernel "<<availMB<<L"\n";++failures;}
+            if(num(commit)<=0||num(commit)>100){std::wcout<<L"FAIL committed bytes percentage\n";++failures;}
+            if(cpu&&(cpu->cells.size()<6||cpu->cells[3].empty())){std::wcout<<L"FAIL no running statistics\n";++failures;}
+            // independent reading: a separate PDH query of the same counter must agree with the console's
+            {   PDH_HQUERY q{};PDH_HCOUNTER c{};PDH_FMT_COUNTERVALUE v{};
+                if(PdhOpenQueryW(nullptr,0,&q)||PdhAddEnglishCounterW(q,L"\\Memory\\Available MBytes",0,&c)||PdhCollectQueryData(q)||PdhGetFormattedCounterValue(c,PDH_FMT_DOUBLE,nullptr,&v)){std::wcout<<L"FAIL independent PDH query\n";++failures;}
+                else{rows=inspect(Module::Performance,{},[]{return false;});avail=find(L"Available MBytes");
+                    std::wcout<<L"perfmon independent Available MBytes "<<v.doubleValue<<L" console "<<num(avail)<<L"\n";
+                    if(num(avail)<v.doubleValue*0.9||num(avail)>v.doubleValue*1.1){std::wcout<<L"FAIL console and independent PDH disagree\n";++failures;}}
+                if(q)PdhCloseQuery(q);}
+            // the Add Counters contract: objects and their counters/instances, then add and remove through the session
+            auto objects=perfObjects();std::wcout<<L"perfmon objects: "<<objects.size()<<L"\n";
+            auto listed=[](const std::vector<Text>& v,const wchar_t* s){return std::any_of(v.begin(),v.end(),[&](const Text& x){return !_wcsicmp(x.c_str(),s);});};
+            if(!listed(objects,L"Processor")||!listed(objects,L"Memory")){std::wcout<<L"FAIL Processor/Memory objects not enumerated\n";++failures;}
+            std::vector<Text> counters,instances;perfObjectItems(L"Processor",counters,instances);
+            std::wcout<<L"perfmon Processor: "<<counters.size()<<L" counters, "<<instances.size()<<L" instances\n";
+            if(!listed(counters,L"% Processor Time")||!listed(instances,L"_Total")||!listed(instances,L"0")){std::wcout<<L"FAIL Processor items\n";++failures;}
+            auto before=perfCounters();auto wanted=before;
+            wanted.erase(std::remove_if(wanted.begin(),wanted.end(),[](const PerfCounter& c){return c.counter==L"Disk Bytes/sec";}),wanted.end());
+            wanted.push_back({L"Processor",L"0",L"% Processor Time"});perfAssign(wanted);Sleep(1000);
+            rows=inspect(Module::Performance,{},[]{return false;});bool cpu0=false,disk=false;
+            for(auto& r:rows){if(r.name==L"% Processor Time"&&r.type==L"0"&&!r.value.empty())cpu0=true;if(r.name==L"Disk Bytes/sec")disk=true;}
+            std::wcout<<L"perfmon after add/remove: "<<rows.size()<<L" counters\n";
+            if(!cpu0||disk||rows.size()!=wanted.size()){std::wcout<<L"FAIL add/remove counters\n";++failures;}
+            perfAssign(before);if(perfCounters().size()!=before.size()){std::wcout<<L"FAIL restore counters\n";++failures;}
+            // a set with a counter PDH cannot add must fail as a whole and leave the session unchanged
+            {   auto bad=before;bad.erase(bad.begin());bad.push_back({L"Processor",L"_Total",L"Orosi Test No Such Counter"});bool threw=false;
+                try{perfAssign(bad);}catch(const Failure&){threw=true;}
+                auto now=perfCounters();bool unchanged=now.size()==before.size();
+                for(size_t i=0;unchanged&&i<now.size();++i)unchanged=now[i].counter==before[i].counter&&now[i].instance==before[i].instance;
+                std::wcout<<L"perfmon failed assign: threw="<<threw<<L" unchanged="<<unchanged<<L"\n";
+                if(!threw||!unchanged){std::wcout<<L"FAIL partial counter change\n";++failures;}}
+            std::wcout<<(failures?L"PERFMON FAIL ":L"PERFMON PASS ")<<failures<<L"\n";CoUninitialize();return failures?31:0;
+        }
+        if(argc!=1&&!(argc==2&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read")))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));wincheck(GetComputerNameW(name,&length)!=0,L"Local computer name");Target target{name,false};
             auto svc=inspect(Module::Services,target,[]{return false;});
             if(svc.empty())return 11;
             std::wcout<<L"Named computer SCM returned "<<svc.size()<<L" services.\n";return 0;
+        }
+        if(argc==2&&Text(argv[1])==L"secpol-read"){
+            // Orosi VM readback for the Local Security Policy read tree. Beyond structure, it compares
+            // the module's values with INDEPENDENT OS reads (NetUserModalsGet / LsaEnumerate* called
+            // here, not through the console's inspect path) per Dwight's acceptance rule.
+            auto rows=inspect(Module::Security,{},[]{return false;});
+            if(rows.empty())return 30;
+            auto hasType=[&](const Text& t){for(auto& r:rows)if(r.type==t)return true;return false;};
+            if(!hasType(L"Password Policy")||!hasType(L"Account Lockout Policy")||
+               !hasType(L"Audit Policy")||!hasType(L"User Rights Assignment"))return 31;
+            auto moduleValue=[&](const wchar_t* type,const wchar_t* name)->const Text*{for(auto& r:rows)if(r.type==type&&r.name==name)return &r.value;return nullptr;};
+            int rightsRows=0;for(auto& r:rows)if(r.type==L"User Rights Assignment")++rightsRows;
+            if(rightsRows!=29)return 32;
+            // Independent readback #1: minimum password length, straight from NetUserModalsGet(0).
+            LPBYTE buf0=nullptr;if(NetUserModalsGet(nullptr,0,&buf0)!=NERR_Success||!buf0)return 33;
+            DWORD trueMinLen=reinterpret_cast<USER_MODALS_INFO_0*>(buf0)->usrmod0_min_passwd_len;NetApiBufferFree(buf0);
+            const Text* lenCell=moduleValue(L"Password Policy",L"Minimum password length");
+            if(!lenCell)return 34;
+            unsigned shown=0;for(wchar_t c:*lenCell){if(c<L'0'||c>L'9')break;shown=shown*10+unsigned(c-L'0');}
+            if(shown!=trueMinLen)return 35;
+            // Independent readback #2: SeChangeNotifyPrivilege holders, straight from LsaEnumerateAccountsWithUserRight.
+            LSA_OBJECT_ATTRIBUTES oa{};oa.Length=sizeof(oa);LSA_HANDLE lsa=nullptr;
+            if(LsaOpenPolicy(nullptr,&oa,POLICY_VIEW_LOCAL_INFORMATION|POLICY_LOOKUP_NAMES,&lsa))return 36;
+            const wchar_t* rn=L"SeChangeNotifyPrivilege";LSA_UNICODE_STRING right{};right.Buffer=const_cast<PWSTR>(rn);right.Length=USHORT(wcslen(rn)*sizeof(wchar_t));right.MaximumLength=right.Length;
+            PVOID listRaw=nullptr;ULONG count=0;NTSTATUS es=LsaEnumerateAccountsWithUserRight(lsa,&right,&listRaw,&count); // Orosi ntsecapi.h: 3rd arg is PVOID*
+            auto list=static_cast<LSA_ENUMERATION_INFORMATION*>(listRaw);
+            const Text* cnCell=moduleValue(L"User Rights Assignment",L"SeChangeNotifyPrivilege");
+            int verdict=0;
+            std::set<Text> osHolders,modHolders; // compare the module cell to a set built independently, same format
+            if(!es&&list)for(ULONG i=0;i<count;++i){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE su{};
+                if(LookupAccountSidW(nullptr,list[i].Sid,acct,&a,dom,&b,&su))osHolders.insert((*dom?Text(dom)+L"\\":Text())+acct);
+                else{LPWSTR sid=nullptr;if(ConvertSidToStringSidW(list[i].Sid,&sid)){osHolders.insert(sid);LocalFree(sid);}else osHolders.insert(L"(unresolved SID)");}}
+            if(cnCell)for(size_t p=0;p<=cnCell->size();){size_t c=cnCell->find(L", ",p);Text it=cnCell->substr(p,c==Text::npos?Text::npos:c-p);if(!it.empty())modHolders.insert(it);if(c==Text::npos)break;p=c+2;}
+            std::wcout<<L"DIAG SeChangeNotify es="<<es<<L" count="<<count<<L" module=["<<(cnCell?*cnCell:Text(L"<none>"))<<L"] os#="<<osHolders.size()<<L" mod#="<<modHolders.size()<<std::endl;
+            if(!cnCell)verdict=37;
+            else if(es&&count==0&&!cnCell->empty())verdict=39;
+            else if(osHolders!=modHolders)verdict=38;
+            if(listRaw)LsaFreeMemory(listRaw);LsaClose(lsa);
+            if(verdict)return verdict;
+            std::wcout<<L"secpol-read independent readback ok: minlen="<<trueMinLen<<L" SeChangeNotify holders="<<count<<L"\n";
+            CoUninitialize();return 0;
         }
         if(catalog().size()!=14||!validMachine(L"lab-01.example.test")||validMachine(L"-bad")||validMachine(L"host/path")||quote(L"a b\\")!=L"\"a b\\\\\"")return 2;
         std::set<Module> ids;int actual=0;

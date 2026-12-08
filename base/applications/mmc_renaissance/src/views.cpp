@@ -5,7 +5,9 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <map>
+#include <set>
 #include <algorithm>
+#include "admx.hpp"
 namespace orosi {
 namespace {
 struct Handle{EVT_HANDLE p;~Handle(){if(p)EvtClose(p);}};
@@ -83,6 +85,28 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         int localPolicies=add(Module::Security,L"Local Policies",root);
         add(Module::Security,L"Audit Policy",localPolicies);nav.back().category=L"Audit Policy";
         add(Module::Security,L"User Rights Assignment",localPolicies);nav.back().category=L"User Rights Assignment";
+        return nav;
+    }
+    if(entry.id==Module::Policy){ // gpedit: Computer/User Configuration > Administrative Templates > ADMX categories
+        int root=add(Module::Policy,L"Local Computer Policy ("+local(t)+L")",-1);
+        AdmxBundle bundle;try{bundle=loadPolicyDefinitions(systemPath(L"PolicyDefinitions"),L"en-US");}catch(const Failure&){}
+        auto display=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.displayName.empty()?n:c.displayName;return n;};
+        auto parentOf=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.parent;return Text{};};
+        for(auto cp:{std::pair<PolicyClass,const wchar_t*>{PolicyClass::Machine,L"Computer Configuration"},std::pair<PolicyClass,const wchar_t*>{PolicyClass::User,L"User Configuration"}}){
+            std::set<Text> need; // categories referenced by this class's policies, plus every ancestor
+            for(auto& p:bundle.policies){if(!(p.policyClass==cp.first||p.policyClass==PolicyClass::Both))continue;
+                Text c=p.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
+            if(need.empty())continue;
+            int cfg=add(Module::Policy,cp.second,root);
+            int tmpl=add(Module::Policy,L"Administrative Templates",cfg);
+            Text prefix=cp.first==PolicyClass::Machine?L"M:":L"U:";
+            std::map<Text,int> nodeOf;std::set<Text> done;bool progress=true;
+            while(progress){progress=false;
+                for(auto& cn:need){if(done.count(cn))continue;Text par=parentOf(cn);
+                    int parentIdx=par.empty()?tmpl:(nodeOf.count(par)?nodeOf[par]:-100);
+                    if(parentIdx==-100)continue; // parent category not placed yet
+                    int idx=add(Module::Policy,display(cn),parentIdx);nav.back().category=prefix+cn;nodeOf[cn]=idx;done.insert(cn);progress=true;}}
+        }
         return nav;
     }
     Text title=entry.title;

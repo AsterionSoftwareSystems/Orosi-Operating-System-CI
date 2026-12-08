@@ -16,6 +16,7 @@
 #include <userenv.h>
 #include <initguid.h>
 #include <gpedit.h>
+#include "admx.hpp"
 #include <memory>
 #include <algorithm>
 #include <chrono>
@@ -287,6 +288,32 @@ Rows userRights(const Target& t){
     return out;
 }
 }
+// gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
+// navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
+Rows adminTemplates(const Target& t){
+    AdmxBundle bundle;try{bundle=loadPolicyDefinitions(systemPath(L"PolicyDefinitions"),L"en-US");}catch(const Failure&){}
+    Rows out;if(bundle.policies.empty())return out;
+    auto toDword=[](const Text& s){DWORD v=0;for(wchar_t c:s){if(c<L'0'||c>L'9')break;v=v*10+DWORD(c-L'0');}return v;};
+    auto catDisplay=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.displayName.empty()?n:c.displayName;return n;};
+    Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
+    checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
+    checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
+    for(auto& p:bundle.policies){
+        Text state=L"Not configured";HKEY root=nullptr;
+        if(gpo->GetRegistryKey(p.policyClass==PolicyClass::Machine?GPO_SECTION_MACHINE:GPO_SECTION_USER,&root)==S_OK&&root){
+            DWORD type=0,bytes=0;LSTATUS e=RegGetValueW(root,p.key.c_str(),p.valueName.c_str(),RRF_RT_ANY,&type,nullptr,&bytes);
+            if(e==ERROR_SUCCESS||e==ERROR_MORE_DATA){
+                if(p.hasEnabled){DWORD data=0,sz=sizeof(data);
+                    if(RegGetValueW(root,p.key.c_str(),p.valueName.c_str(),RRF_RT_REG_DWORD,nullptr,&data,&sz)==ERROR_SUCCESS)state=(data==toDword(p.disabledValue))?L"Disabled":L"Enabled";
+                    else state=L"Enabled";}
+                else state=L"Enabled";}
+            RegCloseKey(root);}
+        Text name=p.displayName.empty()?p.name:p.displayName;
+        Row r{name,(p.policyClass==PolicyClass::Machine?Text(L"M:"):Text(L"U:"))+p.parentCategory,state};
+        r.cells={catDisplay(p.parentCategory)+L" \\ "+name,p.policyClass==PolicyClass::Machine?L"Computer":L"User",state};
+        out.push_back(r);}
+    return out;
+}
 Rows inspect(Module m,const Target& t,const Cancel& stop){
     if(!validMachine(t.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};
     checkpoint(stop);
@@ -300,13 +327,7 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
         auto count=std::min(parts.size(),limit-disks.size());disks.insert(disks.end(),parts.begin(),parts.begin()+count);
         if(disks.size()<limit&&t.machine.empty())appendVolumes(disks,stop);return disks;}
     case Module::Performance:return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
-    case Module::Policy:{
-        ComPtr<IGroupPolicyObject> gpo;
-        checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
-        checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
-        wchar_t name[512]{};checked(gpo->GetDisplayName(name,512),L"Read Group Policy display name");Rows out;
-        for(auto section:{GPO_SECTION_MACHINE,GPO_SECTION_USER}){wchar_t path[1024]{};checked(gpo->GetFileSysPath(section,path,1024),L"Read Group Policy path");out.push_back({name,section==GPO_SECTION_MACHINE?L"Computer configuration":L"User configuration",path});}
-        return out;}
+    case Module::Policy:return adminTemplates(t);
     case Module::Devices:return devices(t,stop);case Module::Events:return events(t,stop);case Module::Services:return services(t,stop);
     case Module::Certificates:return certificates(t,stop);case Module::Shares:case Module::Users:return net(t,m,stop);
     case Module::Tasks:return tasks(t,stop);

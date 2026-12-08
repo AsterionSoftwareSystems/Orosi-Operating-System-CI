@@ -225,7 +225,8 @@ Rows tasks(const Target& t,const Cancel& stop){
             out.push_back({static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"});
             if(t.machine.empty())appendTaskHistory(out,static_cast<const wchar_t*>(path),item.Get());}
         ComPtr<ITaskFolderCollection> folders;checked(folder->GetFolders(0,&folders),L"Enumerate task folders");checked(folders->get_Count(&n),L"Folder count");
-        for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");pending.push_back(child);}
+        for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");
+            _bstr_t folderPath;if(child->get_Path(folderPath.GetAddress())==S_OK)out.push_back({static_cast<const wchar_t*>(folderPath),L"Task folder",{}});pending.push_back(child);}
     }return out;
 }
 // Local Security Policy read tree. Each row's type is the navigation category (views.cpp)

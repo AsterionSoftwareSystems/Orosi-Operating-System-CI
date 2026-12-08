@@ -8,6 +8,7 @@
 #include <cfgmgr32.h>
 #include <bcdstore.h>
 #include <sddl.h>
+#include <lm.h>
 #include <cstdio>
 #include <algorithm>
 using namespace orosi;
@@ -240,6 +241,26 @@ void deviceConnection(){Target t;t.byConnection=true;step(L"devices by connectio
     auto lpt=std::find_if(rows.begin(),rows.end(),[](const Row& x){return !_wcsicmp(x.value.c_str(),L"ACPI\\PNP0400\\1");});
     if(lpt!=rows.end()){Text chain=lpt->value;Text p=lpt->type;int hops=0;while(!p.empty()&&hops<16){chain+=L" <- "+p;auto up=std::find_if(rows.begin(),rows.end(),[&](const Row& x){return !_wcsicmp(x.value.c_str(),p.c_str());});p=up==rows.end()?Text{}:up->type;++hops;}
         check(chain.size()>lpt->value.size()&&chain.find(nav[0].category)!=Text::npos,L"parallel port reaches the root: "+chain);}});}
+// share-perms: Share Permissions writes == the descriptor srvsvc stores in LanmanServer\Shares\Security; Stop sharing removes the share.
+void sharePerms(){step(L"share permissions",[&]{wchar_t dir[MAX_PATH]{};GetWindowsDirectoryW(dir,MAX_PATH);Text folder=Text(dir).substr(0,3)+L"OrosiShareTest";CreateDirectoryW(folder.c_str(),nullptr);
+    Text name=L"OrosiShareTest";SHARE_INFO_2 add{};add.shi2_netname=name.data();add.shi2_type=STYPE_DISKTREE;add.shi2_path=folder.data();add.shi2_max_uses=DWORD(-1);DWORD parm=0;
+    NetShareDel(nullptr,name.data(),0);DWORD rc=NetShareAdd(nullptr,2,reinterpret_cast<LPBYTE>(&add),&parm);if(rc!=NERR_Success)throw Failure{L"NetShareAdd test share",rc,false};
+    auto initial=sharePermissions(Target{},name);check(initial.defaulted&&initial.aces.size()==1&&shareRights(initial.aces[0].mask)==L"Read",L"new share without a descriptor shows Everyone Read");
+    std::vector<ShareAce> want{{L"Everyone",L"S-1-1-0",true,0x1200A9},{L"Administrators",L"S-1-5-32-544",true,0x1F01FF},{L"Guests",L"S-1-5-32-546",false,0x1301BF}};
+    setSharePermissions(Target{},name,want);
+    std::vector<BYTE> b(4096);DWORD n=DWORD(b.size());LSTATUS e=RegGetValueW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Shares\\Security",name.c_str(),RRF_RT_REG_BINARY,nullptr,b.data(),&n);
+    std::vector<Text> stored;if(e==ERROR_SUCCESS&&IsValidSecurityDescriptor(b.data())){BOOL present=FALSE,def=FALSE;PACL dacl=nullptr;GetSecurityDescriptorDacl(b.data(),&present,&dacl,&def);
+        for(DWORD i=0;present&&dacl&&i<dacl->AceCount;++i){ACE_HEADER* a=nullptr;if(!GetAce(dacl,i,reinterpret_cast<void**>(&a)))continue;auto x=reinterpret_cast<ACCESS_ALLOWED_ACE*>(a);
+            LPWSTR sid=nullptr;ConvertSidToStringSidW(&x->SidStart,&sid);wchar_t m[16];swprintf(m,16,L"%08lX",x->Mask);stored.push_back(Text(a->AceType==ACCESS_DENIED_ACE_TYPE?L"D;":L"A;")+(sid?sid:L"?")+L";"+m);if(sid)LocalFree(sid);}}
+    Text list;for(auto& v:stored)list+=(list.empty()?L"":L" ")+v;
+    check(stored==std::vector<Text>{L"D;S-1-5-32-546;001301BF",L"A;S-1-1-0;001200A9",L"A;S-1-5-32-544;001F01FF"},L"stored descriptor (registry) == written entries, deny first: "+list);
+    auto back=sharePermissions(Target{},name);Text shown;for(auto& a:back.aces)shown+=(shown.empty()?L"":L"; ")+a.account+L" "+(a.allow?L"Allow ":L"Deny ")+shareRights(a.mask);
+    check(!back.defaulted&&back.aces.size()==3&&!back.aces[0].allow&&shareRights(back.aces[2].mask)==L"Full Control",L"dialog reads it back: "+shown);
+    stopSharing(Target{},name);LPBYTE gone=nullptr;rc=NetShareGetInfo(nullptr,name.data(),1,&gone);if(gone)NetApiBufferFree(gone);
+    n=DWORD(b.size());e=RegGetValueW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Shares",name.c_str(),RRF_RT_ANY,nullptr,b.data(),&n);
+    check(rc==NERR_NetNameNotFound&&e==ERROR_FILE_NOT_FOUND,L"Stop sharing: NetShareGetInfo "+std::to_wstring(rc)+L", Shares registry value "+std::to_wstring(e));
+    DWORD code=0;try{stopSharing(Target{},L"IPC$");}catch(const Failure& f){code=f.code;}
+    check(code==ERROR_ACCESS_DENIED,L"Stop sharing IPC$ refused ("+std::to_wstring(code)+L")");RemoveDirectoryW(folder.c_str());});}
 // manifest: each entry point carries the Windows 11 execution level (read from its RT_MANIFEST).
 void manifests(){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
     const std::pair<const wchar_t*,const wchar_t*> want[]={{L"mmc.exe",L"highestAvailable"},{L"eventvwr.exe",L"highestAvailable"},{L"perfmon.exe",L"highestAvailable"},{L"msinfo32.exe",L"asInvoker"},{L"msconfig.exe",L"requireAdministrator"}};
@@ -260,6 +281,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

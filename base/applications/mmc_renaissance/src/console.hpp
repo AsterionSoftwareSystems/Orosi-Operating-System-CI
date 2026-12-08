@@ -94,6 +94,14 @@ struct ServiceDetail{Text name,displayName,description,path;ServiceConfig config
 Text serviceRights(DWORD mask); // Security page wording of a service access mask
 ServiceDetail serviceDetail(const Target&,const Text& name);
 bool showServiceProperties(HWND owner,const Target&,const Text& name); // true when the service was changed
+// share_ops.cpp: Shared Folders share permissions and Stop sharing.
+struct ShareAce{Text account,sid;bool allow=true;DWORD mask=0;};
+struct SharePermissions{std::vector<ShareAce> aces;bool defaulted=false;}; // defaulted: no stored descriptor (Everyone Read)
+SharePermissions sharePermissions(const Target&,const Text& share);
+void setSharePermissions(const Target&,const Text& share,const std::vector<ShareAce>&);
+void stopSharing(const Target&,const Text& share);
+Text shareRights(DWORD mask);
+bool showSharePermissions(HWND owner,const Target&,const Text& share); // true when written
 // msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.
 struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};
 struct BootConfig{std::vector<BootEntryConfig> entries;GUID def{},current{};bool haveCurrent=false;ULONGLONG timeout=30;Text store;};

@@ -17,7 +17,7 @@
 #include <optional>
 namespace orosi {
 namespace {
-enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev};
+enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection};
 constexpr UINT Ready=WM_APP+1;
 struct Job{Module mode;Target target;unsigned serial;Text securityItem;};
 struct Response{Rows rows;Text error,securityItem,descriptor;};
@@ -60,6 +60,7 @@ public:
         return msg==WM_CREATE?-1:0;
     }
     void shortcut(int id){command(id);}
+    bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
     HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
@@ -175,6 +176,8 @@ private:
             target.machine=name;cpu.reset();refresh();return;}
         if(id>=ThemeSystem&&id<=ThemeDark){appearance=id-ThemeSystem;theme();return;}
         if(id==MachineCerts){target.machineCertificates=!target.machineCertificates;CheckMenuItem(GetMenu(h),id,MF_BYCOMMAND|(target.machineCertificates?MF_CHECKED:MF_UNCHECKED));refresh();return;}
+        if(id==HiddenDevices&&active->id==Module::Devices){target.hiddenDevices=!target.hiddenDevices;buildTree(*active);refresh();return;}
+        if(id==ByConnection&&active->id==Module::Devices){target.byConnection=!target.byConnection;buildTree(*active);refresh();return;}
         if(id==SelectChannel&&active->id==Module::Events){if(chooseChannel(h,target))refresh();return;}
         if(id==LiveEvents&&active->id==Module::Events){live=!live;if(live)SetTimer(h,1,2000,nullptr);else KillTimer(h,1);return;}
         if((id==ImportCert||id==ExportCert)&&active->id==Module::Certificates){if(auto r=selected()){auto copy=*r;certificateFile(h,target,copy,id==ImportCert);refresh();}return;}
@@ -183,6 +186,17 @@ private:
         if(id>=CreateGroup&&id<=EndTask){
             Module applies=id<=RemoveMember?Module::Users:id==CreateShare?Module::Shares:id<=DisableDevice?Module::Devices:Module::Tasks;
             if(active->id==applies){manageObject(h,id,target,selected());refresh();}return;}
+        // Performance Monitor: Add Counters dialog, and removing the selected counter (its row identity is the counter path)
+        if((id==235||id==236)&&active->id==Module::Performance&&target.machine.empty()){
+            try{bool changed=false;
+                if(id==235)changed=chooseCounters(h);
+                else if(auto r=selected()){Text path(reinterpret_cast<const wchar_t*>(r->identity.data()),r->identity.size()/sizeof(wchar_t));auto list=perfCounters();
+                    list.erase(std::remove_if(list.begin(),list.end(),[&](const PerfCounter& c){
+                        return !_wcsicmp((L"\\"+c.object+(c.instance.empty()?Text():L"("+c.instance+L")")+L"\\"+c.counter).c_str(),path.c_str());}),list.end());
+                    perfAssign(list);changed=true;}
+                if(changed){cpu.reset();refresh();}
+            }catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Performance Monitor",MB_ICONERROR);}
+            return;}
         if(id==Editor){
             if(active->id==Module::Performance){live=!live;if(live)SetTimer(h,1,2000,nullptr);else KillTimer(h,1);refresh();return;}
             if(active->id==Module::Tasks){if(auto r=selected())command(r->value==L"Disabled"?EnableTask:DisableTask);return;}
@@ -203,6 +217,7 @@ private:
             Text registration=row->value;wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFilter=L"Management consoles (*.msc)\0*.msc\0";of.lpstrDefExt=L"msc";of.lpstrFile=path;of.nMaxFile=32768;of.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
             if(GetSaveFileNameW(&of))saveRegisteredConsole(registration,path);return;}
         if(id==Properties&&active->id==Module::Devices&&target.machine.empty()){if(showDeviceProperties(h,row->value))refresh();return;}
+        if(id==Properties&&active->id==Module::Services){if(showServiceProperties(h,target,row->name))refresh();return;}
         if(id==Properties){detail=itemDetails(active->id,target,*row);DialogBoxParamW(nullptr,MAKEINTRESOURCEW(3),h,detailDialog,reinterpret_cast<LPARAM>(detail.c_str()));return;}
         if(id==ReadPermissions&&hasPermissions(active->id)){
             std::lock_guard guard(worker->lock);auto n=++worker->serial;worker->result.reset();worker->job=Job{active->id,target,n,row->name};worker->cv.notify_one();SetWindowTextW(status,L"Reading permissions...");return;}
@@ -241,7 +256,11 @@ private:
                 if(auto r=selected())allowed|=active->id==Module::Certificates||active->id==Module::Tasks||!settingLabel(active->id,*r).empty();
                 ModifyMenuW(menu,Editor,MF_BYCOMMAND|MF_STRING|(allowed&&!loading&&failure.empty()?MF_ENABLED:MF_GRAYED),Editor,action);}
             for(int id:{int(Start),int(Stop),int(PauseService),int(ResumeService),int(RestartService)})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Services&&selected()?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,HiddenDevices,MF_BYCOMMAND|(active->id==Module::Devices?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,HiddenDevices,MF_BYCOMMAND|(target.hiddenDevices?MF_CHECKED:MF_UNCHECKED));
+            EnableMenuItem(menu,ByConnection,MF_BYCOMMAND|(active->id==Module::Devices&&target.machine.empty()?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,ByConnection,MF_BYCOMMAND|(target.byConnection?MF_CHECKED:MF_UNCHECKED));
             EnableMenuItem(menu,UninstallDev,MF_BYCOMMAND|(active->id==Module::Devices&&selected()&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,235,MF_BYCOMMAND|(active->id==Module::Performance&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,236,MF_BYCOMMAND|(active->id==Module::Performance&&target.machine.empty()&&selected()?MF_ENABLED:MF_GRAYED));
             for(int id:{Copy,Properties})EnableMenuItem(menu,id,MF_BYCOMMAND|(selected()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,231,MF_BYCOMMAND|(active->id==Module::Policy&&selected()?MF_ENABLED:MF_GRAYED));
             for(int cmd:{MountFolder,UnmountFolder})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Disks&&target.machine.empty()&&selected()&&selected()->type==L"Volume"?MF_ENABLED:MF_GRAYED));
@@ -291,7 +310,10 @@ int show(const Snapin& s,Target target,WorkspaceView view){
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
         if(msg.message==WM_KEYDOWN){if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='S'){SendMessageW(h,WM_COMMAND,234,0);continue;}if(msg.wParam==VK_F5){app.shortcut(Refresh);continue;}
             if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='F'){SetFocus(GetDlgItem(h,Search));continue;}
-            if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}if(msg.wParam==VK_RETURN&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Properties);continue;}}
+            if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}if(msg.wParam==VK_RETURN&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Properties);continue;}
+            // Performance Monitor only: Ctrl+N adds counters, Del removes the selected one; other modules get the keys unchanged
+            if(app.performance()&&GetKeyState(VK_CONTROL)<0&&msg.wParam=='N'){app.shortcut(235);continue;}
+            if(app.performance()&&msg.wParam==VK_DELETE&&GetFocus()==GetDlgItem(h,List)){app.shortcut(236);continue;}}
         if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
     }return int(msg.wParam);
 }

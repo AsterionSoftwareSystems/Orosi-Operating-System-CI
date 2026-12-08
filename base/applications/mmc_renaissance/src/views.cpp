@@ -26,7 +26,7 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Tasks:return {L"Name",L"Folder / triggers",L"Status"};
     case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
     case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
-    case Module::Performance:return {L"Counter",L"Instance",L"Last"};
+    case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
     case Module::Information:return {L"Item",L"Category",L"Value"};
     case Module::Configuration:return {L"Startup item / service",L"Location / type",L"Command / state"};
     case Module::Security:case Module::Policy:return {L"Policy",L"Scope",L"Security Setting"};
@@ -58,11 +58,30 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
         return nav;
     }
+    if(entry.id==Module::Information){
+        int root=add(Module::Information,L"System Summary",-1,L"summary");std::vector<std::pair<const wchar_t*,int>> index;
+        for(auto& c:infoCategories()){int parent=root;for(auto& p:index)if(c.parent&&!wcscmp(p.first,c.parent))parent=p.second;
+            index.push_back({c.key,add(Module::Information,c.title,parent,c.key)});}
+        return nav;
+    }
     if(entry.id==Module::Devices){ // Device Manager: the computer, then one node per device class present
         wchar_t computer[MAX_COMPUTERNAME_LENGTH+1]{};DWORD size=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(computer,&size);
         int root=add(Module::Devices,t.machine.empty()?Text(computer):t.machine,-1);
+        DEVINST top=0;wchar_t id[MAX_DEVICE_ID_LEN]{};
+        if(t.byConnection&&t.machine.empty()&&CM_Locate_DevNodeW(&top,nullptr,CM_LOCATE_DEVNODE_NORMAL)==CR_SUCCESS&&CM_Get_Device_IDW(top,id,MAX_DEVICE_ID_LEN,0)==CR_SUCCESS){
+            nav[root].category=id; // View > Devices by connection: the devnode tree, each node lists its children
+            auto label=[](DEVINST d,const wchar_t* fallback){wchar_t b[256]{};ULONG n=sizeof(b)-sizeof(wchar_t);
+                if(CM_Get_DevNode_Registry_PropertyW(d,CM_DRP_FRIENDLYNAME,nullptr,b,&n,0)==CR_SUCCESS&&*b)return Text(b);n=sizeof(b)-sizeof(wchar_t);
+                if(CM_Get_DevNode_Registry_PropertyW(d,CM_DRP_DEVICEDESC,nullptr,b,&n,0)==CR_SUCCESS&&*b)return Text(b);return Text(fallback);};
+            std::vector<std::pair<DEVINST,int>> work{{top,root}};
+            while(!work.empty()&&nav.size()<4096){auto [d,parent]=work.back();work.pop_back();DEVINST c=0;std::vector<std::pair<DEVINST,int>> kids;
+                for(bool ok=CM_Get_Child(&c,d,0)==CR_SUCCESS;ok;ok=CM_Get_Sibling(&c,c,0)==CR_SUCCESS){
+                    wchar_t cid[MAX_DEVICE_ID_LEN]{};if(CM_Get_Device_IDW(c,cid,MAX_DEVICE_ID_LEN,0)!=CR_SUCCESS)continue;
+                    int n=add(Module::Devices,label(c,cid),parent);nav[n].category=cid;kids.push_back({c,n});}
+                work.insert(work.end(),kids.rbegin(),kids.rend());}
+            return nav;}
         Text host=t.machine.empty()?Text{}:L"\\\\"+t.machine;auto machine=t.machine.empty()?nullptr:host.c_str();
-        HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT,nullptr,machine,nullptr);
+        HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|(t.hiddenDevices?0:DIGCF_PRESENT),nullptr,machine,nullptr);
         if(h!=INVALID_HANDLE_VALUE){std::map<Text,Text,bool(*)(const Text&,const Text&)> classes([](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
             for(DWORD i=0;i<4096;++i){SP_DEVINFO_DATA d{sizeof(d)};if(!SetupDiEnumDeviceInfo(h,i,&d))break;
                 wchar_t name[MAX_CLASS_NAME_LEN]{},desc[256]{};DWORD type=0;
@@ -73,6 +92,16 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
             std::vector<std::pair<Text,Text>> sorted(classes.begin(),classes.end());
             std::sort(sorted.begin(),sorted.end(),[](auto& a,auto& b){return _wcsicmp(a.second.c_str(),b.second.c_str())<0;});
             for(auto& [name,desc]:sorted){add(Module::Devices,desc,root);nav.back().category=name;}}
+        return nav;
+    }
+    if(entry.id==Module::Security){ // Local Security Policy: Account Policies and Local Policies
+        int root=add(Module::Security,L"Security Settings ("+local(t)+L")",-1);
+        int account=add(Module::Security,L"Account Policies",root);
+        add(Module::Security,L"Password Policy",account);nav.back().category=L"Password Policy";
+        add(Module::Security,L"Account Lockout Policy",account);nav.back().category=L"Account Lockout Policy";
+        int localPolicies=add(Module::Security,L"Local Policies",root);
+        add(Module::Security,L"Audit Policy",localPolicies);nav.back().category=L"Audit Policy";
+        add(Module::Security,L"User Rights Assignment",localPolicies);nav.back().category=L"User Rights Assignment";
         return nav;
     }
     Text title=entry.title;

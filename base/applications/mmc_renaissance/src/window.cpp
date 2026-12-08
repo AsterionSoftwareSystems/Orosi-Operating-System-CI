@@ -255,7 +255,7 @@ private:
             for(int cmd:{DiskInitialize,DiskCreatePartition,DiskDeletePartition,DiskFormat,DiskLetter}){
                 auto row=selected();bool disk=row&&_wcsnicmp(row->name.c_str(),L"\\\\.\\PHYSICALDRIVE",17)==0,part=row&&row->name.rfind(L"Disk #",0)==0,volume=row&&row->type==L"Volume";
                 bool yes=active->id==Module::Disks&&target.machine.empty()&&((cmd==DiskInitialize||cmd==DiskCreatePartition)?disk:cmd==DiskDeletePartition?part:volume);
-                if(yes&&cmd==DiskInitialize){try{yes=!readDisk(DWORD(_wtoi(row->name.c_str()+17))).initialized;}catch(const Failure&){yes=false;}}
+                if(yes&&cmd==DiskInitialize){try{{auto cur=readDisk(DWORD(_wtoi(row->name.c_str()+17)));yes=!cur.initialized||(cur.partitions.empty()&&!cur.complex);}}catch(const Failure&){yes=false;}}
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
             for(int cmd:{SelectChannel,LiveEvents})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Events?MF_ENABLED:MF_GRAYED));
             CheckMenuItem(menu,LiveEvents,MF_BYCOMMAND|(active->id==Module::Events&&live?MF_CHECKED:MF_UNCHECKED));

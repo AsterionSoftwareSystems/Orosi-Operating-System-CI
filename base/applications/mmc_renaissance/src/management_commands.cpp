@@ -48,7 +48,7 @@ void manageObject(HWND h,int id,const Target& target,const Row* chosen){
         const ULONGLONG mib=1ull<<20;
         if(id==DiskInitialize||id==DiskCreatePartition){
             DWORD disk=diskNumber(row.name);auto layout=readDisk(disk);
-            if(id==DiskInitialize){if(layout.initialized)throw Failure{L"The disk is already initialized",ERROR_ALREADY_EXISTS,false};
+            if(id==DiskInitialize){if(layout.initialized&&(!layout.partitions.empty()||layout.complex))throw Failure{L"The disk is already initialized",ERROR_ALREADY_EXISTS,false};
                 if(confirm(h,target,L"Initialize disk "+std::to_wstring(disk)+L" with an MBR partition table?\r\nExisting data on an unrecognized disk is lost."))initializeDisk(disk);return;}
             Fields fields{L"Create partition",L"Start offset in MiB",L"Size in MiB",L"1",{}};
             if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;

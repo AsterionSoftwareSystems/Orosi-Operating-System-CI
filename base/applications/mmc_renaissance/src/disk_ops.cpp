@@ -48,7 +48,7 @@ DiskLayout readDisk(DWORD disk){
     return out;
 }
 void initializeDisk(DWORD disk){
-    if(readDisk(disk).initialized)throw Failure{L"The disk is already initialized", ERROR_ALREADY_EXISTS, false};
+    {auto cur=readDisk(disk); if(cur.initialized&&(!cur.partitions.empty()||cur.complex))throw Failure{L"The disk is already initialized and holds partitions", ERROR_ALREADY_EXISTS, false};}
     Handle d=openDisk(disk, GENERIC_READ|GENERIC_WRITE); CREATE_DISK create{};
     create.PartitionStyle=PARTITION_STYLE_MBR; create.Mbr.Signature=(DWORD(time(nullptr))^(GetTickCount()<<8))|1;
     wincheck(control(d.h, IOCTL_DISK_CREATE_DISK, &create, sizeof(create), nullptr, 0), L"Initialize disk (MBR)");

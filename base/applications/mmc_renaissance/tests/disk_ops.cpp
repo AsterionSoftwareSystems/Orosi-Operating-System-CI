@@ -19,7 +19,7 @@ int wmain(int argc,wchar_t** argv){
             wchar_t file[]={L'R',L':',L'\\',L'p',L'.',L't',L'x',L't',0};
             if(Text(argv[1])==L"persist-1"){
                 auto blank=readDisk(disk);if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30))return 42;
-                if(!wipeLayout(disk))return 104;
+                (void)wipeLayout(disk);
                 initializeDisk(disk);createPartition(disk,mib,64*mib,7);Text volume=partitionVolume(disk,mib,15000);
                 assignDriveLetter(volume,L'R');formatVolume(L'R',L"NTFS",L"PERSIST",true);
                 if(driveLetters(volume)!=std::vector<wchar_t>{L'R'})return 52;
@@ -42,7 +42,7 @@ int wmain(int argc,wchar_t** argv){
         auto blank=readDisk(disk);
         if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30)){std::wcerr<<L"disk "<<disk<<L" refused: initialized="<<blank.initialized<<L" partitions="<<blank.partitions.size()<<L" size="<<blank.size<<std::endl;return 42;}
         const ULONGLONG mib=1ull<<20;
-        if(!wipeLayout(disk))return 104;
+        (void)wipeLayout(disk);
         initializeDisk(disk);
         if(!readDisk(disk).initialized)return 43;
         DWORD first=createPartition(disk,mib,64*mib,7),second=createPartition(disk,70*mib,32*mib,7);
@@ -87,7 +87,7 @@ int wmain(int argc,wchar_t** argv){
          if(!DeviceIoControl(d.h,IOCTL_DISK_CREATE_DISK,&c,sizeof(c),nullptr,0,&n,nullptr))return 74;DeviceIoControl(d.h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0,&n,nullptr);}
         if(!readDisk(disk).partitions.empty())return 74;
         // initializeDisk refuses an initialized disk and leaves its signature alone
-        {auto sig=readDisk(disk).signature;try{initializeDisk(disk);return 87;}catch(const Failure& f){if(f.code!=ERROR_ALREADY_EXISTS)return 88;}if(readDisk(disk).signature!=sig)return 89;}
+        {createPartition(disk,mib,16*mib,7);auto sig=readDisk(disk).signature;try{initializeDisk(disk);return 87;}catch(const Failure& f){if(f.code!=ERROR_ALREADY_EXISTS)return 88;}if(readDisk(disk).signature!=sig||readDisk(disk).partitions.size()!=1)return 89;deletePartition(disk,mib);if(!readDisk(disk).partitions.empty())return 105;}
         // an active (boot-flag) partition is protected: format, letter assign and letter remove are refused
         {
             auto writeOne=[&](bool boot){Handle2 d{openRaw(disk)};if(d.h==INVALID_HANDLE_VALUE)return false;

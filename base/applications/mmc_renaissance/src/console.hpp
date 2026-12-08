@@ -106,7 +106,7 @@ bool showSharePermissions(HWND owner,const Target&,const Text& share); // true w
 void deleteCertificate(const Target&,const Row&);
 bool certificateHasKey(const Target&,const Row&);
 void exportPfx(const Target&,const Row&,const Text& file,const Text& password,bool withKey);
-size_t importPfx(const Target&,const Text& store,const Text& file,const Text& password);
+size_t importPfx(const Target&,const Text& store,const Text& file,const Text& password,bool exportable=false); // keys stay non-exportable unless asked, as the Windows wizard
 bool certificateCommand(HWND owner,const Target&,const Row&,int command); // 0 delete, 1 export PFX, 2 import PFX; true when the store changed
 // msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.
 struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};

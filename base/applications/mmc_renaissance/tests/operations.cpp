@@ -293,6 +293,25 @@ void certPfx(){step(L"certificates pfx",[&]{
     check(code!=0&&!inRegistry(),L"Import PFX with a wrong password refused ("+std::to_wstring(code)+L"), nothing added");
     OutputDebugStringW(L"CERTPFX import\n");size_t n=importPfx(Target{},L"MY",pfx,pass);
     check(n==1&&inRegistry()&&certificateHasKey(Target{},row),L"Import PFX: "+std::to_wstring(n)+L" certificate back in the MY registry store, with its private key");
+    // exportability: a default import is non-exportable (as the Windows wizard); the user can opt in
+    Text pfx2=Text(tmp)+L"orosi-pfx-test2.pfx";DeleteFileW(pfx2.c_str());DWORD refused=0;
+    try{exportPfx(Target{},row,pfx2,pass,true);}catch(const Failure& f){refused=f.code;}
+    check(refused!=0&&GetFileAttributesW(pfx2.c_str())==INVALID_FILE_ATTRIBUTES,L"after a default import the key is not exportable: export with key refused (0x"+[&]{wchar_t b[16];swprintf(b,16,L"%08lX",refused);return Text(b);}()+L"), no PFX written");
+    deleteCertificate(Target{},row);n=importPfx(Target{},L"MY",pfx,pass,true);exportPfx(Target{},row,pfx2,pass,true);
+    check(n==1&&GetFileAttributesW(pfx2.c_str())!=INVALID_FILE_ATTRIBUTES,L"import with \"Mark this key as exportable\": export with key works again");DeleteFileW(pfx2.c_str());
+    {   // a key generated without CRYPT_EXPORTABLE stays inside the CSP through the PROV_INFO fallback
+        wchar_t c2[64];swprintf(c2,64,L"OrosiPfxNoExp%lu",GetTickCount());HCRYPTPROV p2=0;HCRYPTKEY k2=0;
+        if(!CryptAcquireContextW(&p2,c2,MS_ENHANCED_PROV_W,PROV_RSA_FULL,CRYPT_NEWKEYSET)||!CryptGenKey(p2,AT_KEYEXCHANGE,2048u<<16,&k2))throw Failure{L"Create non-exportable test key",GetLastError(),false};
+        CryptDestroyKey(k2);CryptReleaseContext(p2,0);
+        BYTE nm2[256];DWORD n2=sizeof(nm2);CertStrToNameW(X509_ASN_ENCODING,L"CN=Orosi PFX non-exportable",CERT_X500_NAME_STR,nullptr,nm2,&n2,nullptr);CERT_NAME_BLOB s2{n2,nm2};
+        CRYPT_KEY_PROV_INFO kp2{c2,const_cast<LPWSTR>(MS_ENHANCED_PROV_W),PROV_RSA_FULL,0,0,nullptr,AT_KEYEXCHANGE};
+        PCCERT_CONTEXT c=CertCreateSelfSignCertificate(0,&s2,0,&kp2,nullptr,nullptr,nullptr,nullptr);if(!c)throw Failure{L"Create non-exportable test certificate",GetLastError(),false};
+        BYTE h2[20];DWORD hl=20;CertGetCertificateContextProperty(c,CERT_SHA1_HASH_PROP_ID,h2,&hl);HCERTSTORE s=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,CERT_SYSTEM_STORE_CURRENT_USER,L"MY");
+        if(s){CertAddCertificateContextToStore(s,c,CERT_STORE_ADD_REPLACE_EXISTING,nullptr);CertCloseStore(s,0);}CertFreeCertificateContext(c);
+        Row r2{L"Orosi PFX non-exportable",L"MY",L"",std::vector<BYTE>(h2,h2+hl)};DWORD e2=0;
+        try{exportPfx(Target{},r2,pfx2,pass,true);}catch(const Failure& f){e2=f.code;}
+        check(certificateHasKey(Target{},r2)&&e2!=0&&GetFileAttributesW(pfx2.c_str())==INVALID_FILE_ATTRIBUTES,L"key created without CRYPT_EXPORTABLE: export with key refused (0x"+[&]{wchar_t b[16];swprintf(b,16,L"%08lX",e2);return Text(b);}()+L"), no PFX written");
+        deleteCertificate(Target{},r2);CryptAcquireContextW(&p2,c2,MS_ENHANCED_PROV_W,PROV_RSA_FULL,CRYPT_DELETEKEYSET);}
     deleteCertificate(Target{},row);DeleteFileW(pfx.c_str());CryptAcquireContextW(&prov,container,MS_ENHANCED_PROV_W,PROV_RSA_FULL,CRYPT_DELETEKEYSET);
     check(!inRegistry(),L"cleanup: test certificate removed");});}
 // wmi-setsd: __SystemSecurity.GetSD answers; SetSD fails with WBEM_E_NOT_SUPPORTED instead of reporting a write that never happens.

@@ -35,25 +35,25 @@ void exportPfx(const Target& t,const Row& row,const Text& file,const Text& passw
     wincheck(PFXExportCertStoreEx(mem.h,&blob,password.c_str(),nullptr,flags)!=FALSE,withKey?L"Export PFX with the private key":L"Export PFX");
     saveBytes(file,bytes.data(),blob.cbData);
 }
-size_t importPfx(const Target& t,const Text& storeName,const Text& file,const Text& password){
+size_t importPfx(const Target& t,const Text& storeName,const Text& file,const Text& password,bool exportable){
     HANDLE f=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(f==INVALID_HANDLE_VALUE)throw Failure{L"Open PFX file",GetLastError(),false};
     LARGE_INTEGER size{};GetFileSizeEx(f,&size);std::vector<BYTE> bytes;DWORD got=0;
     bool ok=size.QuadPart>0&&size.QuadPart<=4*1024*1024;if(ok){bytes.resize(size_t(size.QuadPart));ok=ReadFile(f,bytes.data(),DWORD(bytes.size()),&got,nullptr)&&got==bytes.size();}
     CloseHandle(f);if(!ok)throw Failure{L"Read PFX file (at most 4 MB)",ERROR_INVALID_DATA,false};
     CRYPT_DATA_BLOB blob{DWORD(bytes.size()),bytes.data()};if(!PFXIsPFXBlob(&blob))throw Failure{L"Not a PFX (PKCS #12) file",ERROR_INVALID_DATA,false};
-    Store in{PFXImportCertStore(&blob,password.c_str(),CRYPT_EXPORTABLE|(t.machineCertificates?CRYPT_MACHINE_KEYSET:CRYPT_USER_KEYSET))};
+    Store in{PFXImportCertStore(&blob,password.c_str(),(exportable?CRYPT_EXPORTABLE:0)|(t.machineCertificates?CRYPT_MACHINE_KEYSET:CRYPT_USER_KEYSET))};
     if(!in.h){DWORD e=GetLastError();throw Failure{L"Open PFX (wrong password or damaged file)",e?e:ERROR_INVALID_PASSWORD,false};}
     Store s{systemStore(t,storeName,true)};size_t added=0;PCCERT_CONTEXT c=nullptr;
     while((c=CertEnumCertificatesInStore(in.h,c))!=nullptr){wincheck(CertAddCertificateContextToStore(s.h,c,CERT_STORE_ADD_REPLACE_EXISTING,nullptr)!=FALSE,L"Add certificate from PFX");++added;}
     if(!added)throw Failure{L"The PFX file holds no certificate",CRYPT_E_NOT_FOUND,false};return added;
 }
 namespace {
-struct Prompt{Text title,password;bool key=true,showKey=false;};
+struct Prompt{Text title,password;bool key=true,showKey=false;const wchar_t* keyLabel=L"Export the private key";};
 INT_PTR CALLBACK promptProc(HWND h,UINT m,WPARAM w,LPARAM l){
     auto p=reinterpret_cast<Prompt*>(GetWindowLongPtrW(h,DWLP_USER));
     if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);p=reinterpret_cast<Prompt*>(l);SetWindowTextW(h,p->title.c_str());
-        CheckDlgButton(h,4603,p->key?BST_CHECKED:BST_UNCHECKED);ShowWindow(GetDlgItem(h,4603),p->showKey?SW_SHOW:SW_HIDE);return TRUE;}
+        SetDlgItemTextW(h,4603,p->keyLabel);CheckDlgButton(h,4603,p->key?BST_CHECKED:BST_UNCHECKED);ShowWindow(GetDlgItem(h,4603),p->showKey?SW_SHOW:SW_HIDE);return TRUE;}
     if(m==WM_COMMAND&&LOWORD(w)==IDOK){wchar_t a[256]{},b[256]{};GetDlgItemTextW(h,4601,a,256);GetDlgItemTextW(h,4602,b,256);
         if(wcscmp(a,b)){MessageBoxW(h,L"The passwords do not match.",p->title.c_str(),MB_ICONWARNING);return TRUE;}
         p->password=a;p->key=IsDlgButtonChecked(h,4603)==BST_CHECKED;SecureZeroMemory(a,sizeof(a));SecureZeroMemory(b,sizeof(b));EndDialog(h,IDOK);return TRUE;}
@@ -73,8 +73,8 @@ bool certificateCommand(HWND owner,const Target& t,const Row& row,int command){
     if(command==1){Prompt p{L"Export certificate (PFX)",{},certificateHasKey(t,row),true};if(!askPassword(owner,p))return false;
         Text file=pfxDestination(owner);if(file.empty())return false;exportPfx(t,row,file,p.password,p.key);return false;}
     wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=L"Personal Information Exchange\0*.pfx;*.p12\0";of.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
-    if(!GetOpenFileNameW(&of))return false;Prompt p{L"Import certificate (PFX)"};if(!askPassword(owner,p))return false;
+    if(!GetOpenFileNameW(&of))return false;Prompt p{L"Import certificate (PFX)",{},false,true,L"Mark this key as exportable"};if(!askPassword(owner,p))return false;
     Text msg=L"Import the certificates in "+Text(path)+L" into "+row.type+L"?";if(row.type==L"ROOT")msg+=L"\r\nThis changes the set of trusted root certificates.";
-    if(MessageBoxW(owner,msg.c_str(),L"Certificates",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return false;importPfx(t,row.type,path,p.password);return true;
+    if(MessageBoxW(owner,msg.c_str(),L"Certificates",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return false;importPfx(t,row.type,path,p.password,p.key);return true;
 }
 }

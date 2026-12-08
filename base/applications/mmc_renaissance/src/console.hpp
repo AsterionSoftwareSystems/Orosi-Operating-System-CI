@@ -35,7 +35,7 @@ long countDocumentSnapins(const Text&);
 Text modulePath();
 Text systemPath(const Text& name);
 Text quote(const Text&);
-enum ObjectCommand { CreateGroup=223,AddMember,RemoveMember,CreateShare,EnableDevice,DisableDevice,RunTask,EndTask,MountFolder=232,UnmountFolder,DiskInitialize=260,DiskCreatePartition,DiskDeletePartition,DiskFormat,DiskLetter };
+enum ObjectCommand { CreateGroup=223,AddMember,RemoveMember,CreateShare,EnableDevice,DisableDevice,RunTask,EndTask,MountFolder=232,UnmountFolder,DiskInitialize=270,DiskCreatePartition,DiskDeletePartition,DiskFormat,DiskLetter };
 Text folderMountPath(const Text&);
 void manageObject(HWND,int,const Target&,const Row*);
 void controlTask(const Target&,const Text&,bool);

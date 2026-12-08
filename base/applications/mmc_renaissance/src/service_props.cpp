@@ -99,9 +99,12 @@ INT_PTR CALLBACK recoveryPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_COMMAND&&(HIWORD(w)==CBN_SELCHANGE||HIWORD(w)==EN_CHANGE)){PropSheet_Changed(GetParent(h),h);return TRUE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){auto& s=*sheet(h);ServiceRecovery r;BOOL ok=FALSE;
         DWORD days=GetDlgItemInt(h,4204,&ok,FALSE),minutes=GetDlgItemInt(h,4205,&ok,FALSE);wchar_t cmd[1024]{};GetDlgItemTextW(h,4206,cmd,1024);
-        for(int k=0;k<3;++k){int i=int(SendDlgItemMessageW(h,4201+k,CB_GETCURSEL,0,0));r.actions[k]=actionOf[i<0?0:i];r.delayMs[k]=r.actions[k]==SC_ACTION_NONE?0:minutes*60000;}
+        auto& o=s.d.config.recovery;auto oldAction=[&](int k){return size_t(k)<o.count?o.actions[k]:SC_ACTION_NONE;};
+        for(int k=0;k<3;++k){int i=int(SendDlgItemMessageW(h,4201+k,CB_GETCURSEL,0,0));r.actions[k]=actionOf[i<0?0:i];
+            // the minutes box is the restart delay; run-program and reboot slots keep their own delay while unchanged
+            r.delayMs[k]=r.actions[k]==SC_ACTION_NONE?0:r.actions[k]!=SC_ACTION_RESTART&&oldAction(k)==r.actions[k]?o.delayMs[k]:minutes*60000;}
         r.count=3;r.resetSeconds=days*86400;r.command=cmd;
-        auto& o=s.d.config.recovery;bool same=o.resetSeconds==r.resetSeconds&&o.command==r.command;for(int k=0;k<3&&same;++k)same=(size_t(k)<o.count?o.actions[k]:SC_ACTION_NONE)==r.actions[k];
+        bool same=o.resetSeconds==r.resetSeconds&&o.command==r.command;for(int k=0;k<3&&same;++k)same=oldAction(k)==r.actions[k]&&(r.actions[k]==SC_ACTION_NONE||o.delayMs[k]==r.delayMs[k]);
         if(!same){try{setServiceRecovery(s.target,s.d.name,r);s.d.config=readServiceConfig(s.target,s.d.name);s.changed=true;}catch(const Failure& f){fail(h,f);result(h,false);return TRUE;}}
         result(h,true);return TRUE;}
     return FALSE;

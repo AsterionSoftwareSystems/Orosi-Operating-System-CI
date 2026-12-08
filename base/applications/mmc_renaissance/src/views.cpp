@@ -81,6 +81,16 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
             for(auto& [name,desc]:sorted){add(Module::Devices,desc,root);nav.back().category=name;}}
         return nav;
     }
+    if(entry.id==Module::Security){ // Local Security Policy: Account Policies and Local Policies
+        int root=add(Module::Security,L"Security Settings ("+local(t)+L")",-1);
+        int account=add(Module::Security,L"Account Policies",root);
+        add(Module::Security,L"Password Policy",account);nav.back().category=L"Password Policy";
+        add(Module::Security,L"Account Lockout Policy",account);nav.back().category=L"Account Lockout Policy";
+        int localPolicies=add(Module::Security,L"Local Policies",root);
+        add(Module::Security,L"Audit Policy",localPolicies);nav.back().category=L"Audit Policy";
+        add(Module::Security,L"User Rights Assignment",localPolicies);nav.back().category=L"User Rights Assignment";
+        return nav;
+    }
     Text title=entry.title;
     if(entry.id==Module::Certificates)title=t.machineCertificates?L"Certificates - Local Computer":L"Certificates - Current User";
     else if(entry.id!=Module::Information&&entry.id!=Module::Configuration)title+=L" ("+local(t)+L")";

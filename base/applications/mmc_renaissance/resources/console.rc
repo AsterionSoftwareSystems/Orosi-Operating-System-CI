@@ -45,10 +45,15 @@ BEGIN
   MENUITEM "Live event updates",220
   MENUITEM "Import certificate into selected store...",221
   MENUITEM "Export selected certificate...",222
+  MENUITEM "Delete selected certificate...",254
+  MENUITEM "Export selected certificate as PFX...",255
+  MENUITEM "Import PFX into selected store...",256
   MENUITEM "Create local group...",223
   MENUITEM "Add group member...",224
   MENUITEM "Remove group member...",225
   MENUITEM "Create shared folder...",226
+  MENUITEM "Share permissions...",246
+  MENUITEM "Stop sharing...",247
   MENUITEM "Enable selected device...",227
   MENUITEM "Disable selected device...",228
   MENUITEM "Uninstall selected device...",243
@@ -184,6 +189,7 @@ END
 #include "msconfig.rc"
 #include "devprops.rc"
 #include "svcprops.rc"
+#include "shareperm.rc"
 #pragma code_page(65001)
 #include "../upstream/base/applications/msinfo32/resource.h"
 #include "../upstream/base/applications/msinfo32/lang/en-US.rc"

@@ -17,7 +17,7 @@
 #include <optional>
 namespace orosi {
 namespace {
-enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection};
+enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection,SharePerms,StopShare,DeleteCert=254,ExportPfx,ImportPfx};
 constexpr UINT Ready=WM_APP+1;
 struct Job{Module mode;Target target;unsigned serial;Text securityItem;};
 struct Response{Rows rows;Text error,securityItem,descriptor;};
@@ -178,6 +178,12 @@ private:
         if(id==MachineCerts){target.machineCertificates=!target.machineCertificates;CheckMenuItem(GetMenu(h),id,MF_BYCOMMAND|(target.machineCertificates?MF_CHECKED:MF_UNCHECKED));refresh();return;}
         if(id==HiddenDevices&&active->id==Module::Devices){target.hiddenDevices=!target.hiddenDevices;buildTree(*active);refresh();return;}
         if(id==ByConnection&&active->id==Module::Devices){target.byConnection=!target.byConnection;buildTree(*active);refresh();return;}
+        if(id>=DeleteCert&&id<=ImportPfx&&active->id==Module::Certificates){auto row=selected();if(!row)return;auto copy=*row;
+            try{if(certificateCommand(h,target,copy,id-DeleteCert))refresh();}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);}return;}
+        if((id==SharePerms||id==StopShare)&&active->id==Module::Shares){auto row=selected();if(!row)return;
+            try{if(id==SharePerms){if(showSharePermissions(h,target,row->name))refresh();}
+                else if(MessageBoxW(h,(L"Stop sharing "+row->name+L"?\r\nUsers connected to it lose their connection.").c_str(),L"Shared Folders",MB_YESNO|MB_ICONWARNING)==IDYES){stopSharing(target,row->name);refresh();}}
+            catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Shared Folders",MB_ICONERROR);}return;}
         if(id==SelectChannel&&active->id==Module::Events){if(chooseChannel(h,target))refresh();return;}
         if(id==LiveEvents&&active->id==Module::Events){live=!live;if(live)SetTimer(h,1,2000,nullptr);else KillTimer(h,1);return;}
         if((id==ImportCert||id==ExportCert)&&active->id==Module::Certificates){if(auto r=selected()){auto copy=*r;certificateFile(h,target,copy,id==ImportCert);refresh();}return;}
@@ -259,6 +265,8 @@ private:
             for(int id:{int(Start),int(Stop),int(PauseService),int(ResumeService),int(RestartService)})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Services&&selected()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,HiddenDevices,MF_BYCOMMAND|(active->id==Module::Devices?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,HiddenDevices,MF_BYCOMMAND|(target.hiddenDevices?MF_CHECKED:MF_UNCHECKED));
             EnableMenuItem(menu,ByConnection,MF_BYCOMMAND|(active->id==Module::Devices&&target.machine.empty()?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,ByConnection,MF_BYCOMMAND|(target.byConnection?MF_CHECKED:MF_UNCHECKED));
+            for(int c:{int(DeleteCert),int(ExportPfx),int(ImportPfx)})EnableMenuItem(menu,c,MF_BYCOMMAND|(active->id==Module::Certificates&&selected()&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
+            for(int c:{int(SharePerms),int(StopShare)})EnableMenuItem(menu,c,MF_BYCOMMAND|(active->id==Module::Shares&&selected()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,UninstallDev,MF_BYCOMMAND|(active->id==Module::Devices&&selected()&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,235,MF_BYCOMMAND|(active->id==Module::Performance&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,236,MF_BYCOMMAND|(active->id==Module::Performance&&target.machine.empty()&&selected()?MF_ENABLED:MF_GRAYED));

@@ -2,6 +2,9 @@
 #include <ntsecapi.h>
 #include <lm.h>
 #include <sddl.h>
+#include <gpedit.h>
+#include <wrl/client.h>
+#include "admx.hpp"
 #include <iostream>
 #include <algorithm>
 #include <set>
@@ -19,6 +22,33 @@ int wmain(int argc,wchar_t** argv){
             if(readSetting(Module::Users,{},group)!=updated)return 21;
             try{writeSetting(Module::Users,{},group,token,token);return 22;}
             catch(const Failure& f){if(f.code!=ERROR_REVISION_MISMATCH)throw;}
+            CoUninitialize();return 0;
+        }
+        if(argc==2&&Text(argv[1])==L"gpedit-policy"){
+            // Set an ADMX On/Off policy through the console editor path, then read the declared registry
+            // value back INDEPENDENTLY from the GPO user hive (not via readSetting).
+            auto bundle=loadPolicyDefinitions(systemPath(L"PolicyDefinitions"),L"en-US");
+            const AdmxPolicy* flag=nullptr;for(auto& p:bundle.policies)if(p.name==L"GpTestUserFlag"){flag=&p;break;}
+            if(!flag)return 100;
+            Text name=flag->displayName.empty()?flag->name:flag->displayName;
+            Row r{name,(flag->policyClass==PolicyClass::Machine?Text(L"M:"):Text(L"U:"))+flag->parentCategory,{}};
+            auto readFlag=[&]()->int{ // -1 absent, -2 error, else the DWORD value
+                Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
+                if(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())))return -2;
+                if(gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY))return -2;
+                HKEY root=nullptr;if(gpo->GetRegistryKey(GPO_SECTION_USER,&root)!=S_OK||!root)return -2;
+                DWORD data=0,sz=sizeof(data);LSTATUS e=RegGetValueW(root,flag->key.c_str(),flag->valueName.c_str(),RRF_RT_REG_DWORD,nullptr,&data,&sz);RegCloseKey(root);
+                if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return -1;if(e)return -2;return int(data); };
+            writeSetting(Module::Policy,{},r,readSetting(Module::Policy,{},r),L"Enabled");
+            int en=readFlag();
+            writeSetting(Module::Policy,{},r,readSetting(Module::Policy,{},r),L"Disabled");
+            int dis=readFlag();
+            writeSetting(Module::Policy,{},r,readSetting(Module::Policy,{},r),L"");
+            int none=readFlag();
+            if(en!=1)return 101;       // Enabled -> UserFlag=1
+            if(dis!=0)return 102;      // Disabled -> UserFlag=0
+            if(none!=-1)return 103;    // Not configured -> value removed
+            std::wcout<<L"gpedit-policy independent readback ok: "<<name<<L" Enabled=1 Disabled=0 removed"<<std::endl;
             CoUninitialize();return 0;
         }
         if(argc!=1&&!(argc==2&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read")))return 23;

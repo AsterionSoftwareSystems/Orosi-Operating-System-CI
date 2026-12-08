@@ -1,4 +1,7 @@
 #include "console.hpp"
+#include <ntsecapi.h>
+#include <lm.h>
+#include <sddl.h>
 #include <iostream>
 #include <algorithm>
 #include <set>
@@ -18,12 +21,53 @@ int wmain(int argc,wchar_t** argv){
             catch(const Failure& f){if(f.code!=ERROR_REVISION_MISMATCH)throw;}
             CoUninitialize();return 0;
         }
-        if(argc!=1&&!(argc==2&&Text(argv[1])==L"loopback"))return 23;
+        if(argc!=1&&!(argc==2&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read")))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));wincheck(GetComputerNameW(name,&length)!=0,L"Local computer name");Target target{name,false};
             auto svc=inspect(Module::Services,target,[]{return false;});
             if(svc.empty())return 11;
             std::wcout<<L"Named computer SCM returned "<<svc.size()<<L" services.\n";return 0;
+        }
+        if(argc==2&&Text(argv[1])==L"secpol-read"){
+            // Orosi VM readback for the Local Security Policy read tree. Beyond structure, it compares
+            // the module's values with INDEPENDENT OS reads (NetUserModalsGet / LsaEnumerate* called
+            // here, not through the console's inspect path) per Dwight's acceptance rule.
+            auto rows=inspect(Module::Security,{},[]{return false;});
+            if(rows.empty())return 30;
+            auto hasType=[&](const Text& t){for(auto& r:rows)if(r.type==t)return true;return false;};
+            if(!hasType(L"Password Policy")||!hasType(L"Account Lockout Policy")||
+               !hasType(L"Audit Policy")||!hasType(L"User Rights Assignment"))return 31;
+            auto moduleValue=[&](const wchar_t* type,const wchar_t* name)->const Text*{for(auto& r:rows)if(r.type==type&&r.name==name)return &r.value;return nullptr;};
+            int rightsRows=0;for(auto& r:rows)if(r.type==L"User Rights Assignment")++rightsRows;
+            if(rightsRows!=29)return 32;
+            // Independent readback #1: minimum password length, straight from NetUserModalsGet(0).
+            LPBYTE buf0=nullptr;if(NetUserModalsGet(nullptr,0,&buf0)!=NERR_Success||!buf0)return 33;
+            DWORD trueMinLen=reinterpret_cast<USER_MODALS_INFO_0*>(buf0)->usrmod0_min_passwd_len;NetApiBufferFree(buf0);
+            const Text* lenCell=moduleValue(L"Password Policy",L"Minimum password length");
+            if(!lenCell)return 34;
+            unsigned shown=0;for(wchar_t c:*lenCell){if(c<L'0'||c>L'9')break;shown=shown*10+unsigned(c-L'0');}
+            if(shown!=trueMinLen)return 35;
+            // Independent readback #2: SeChangeNotifyPrivilege holders, straight from LsaEnumerateAccountsWithUserRight.
+            LSA_OBJECT_ATTRIBUTES oa{};oa.Length=sizeof(oa);LSA_HANDLE lsa=nullptr;
+            if(LsaOpenPolicy(nullptr,&oa,POLICY_VIEW_LOCAL_INFORMATION|POLICY_LOOKUP_NAMES,&lsa))return 36;
+            const wchar_t* rn=L"SeChangeNotifyPrivilege";LSA_UNICODE_STRING right{};right.Buffer=const_cast<PWSTR>(rn);right.Length=USHORT(wcslen(rn)*sizeof(wchar_t));right.MaximumLength=right.Length;
+            PVOID listRaw=nullptr;ULONG count=0;NTSTATUS es=LsaEnumerateAccountsWithUserRight(lsa,&right,&listRaw,&count); // Orosi ntsecapi.h: 3rd arg is PVOID*
+            auto list=static_cast<LSA_ENUMERATION_INFORMATION*>(listRaw);
+            const Text* cnCell=moduleValue(L"User Rights Assignment",L"SeChangeNotifyPrivilege");
+            int verdict=0;
+            std::set<Text> osHolders,modHolders; // compare the module cell to a set built independently, same format
+            if(!es&&list)for(ULONG i=0;i<count;++i){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE su{};
+                if(LookupAccountSidW(nullptr,list[i].Sid,acct,&a,dom,&b,&su))osHolders.insert((*dom?Text(dom)+L"\\":Text())+acct);
+                else{LPWSTR sid=nullptr;if(ConvertSidToStringSidW(list[i].Sid,&sid)){osHolders.insert(sid);LocalFree(sid);}else osHolders.insert(L"(unresolved SID)");}}
+            if(cnCell)for(size_t p=0;p<=cnCell->size();){size_t c=cnCell->find(L", ",p);Text it=cnCell->substr(p,c==Text::npos?Text::npos:c-p);if(!it.empty())modHolders.insert(it);if(c==Text::npos)break;p=c+2;}
+            std::wcout<<L"DIAG SeChangeNotify es="<<es<<L" count="<<count<<L" module=["<<(cnCell?*cnCell:Text(L"<none>"))<<L"] os#="<<osHolders.size()<<L" mod#="<<modHolders.size()<<std::endl;
+            if(!cnCell)verdict=37;
+            else if(es&&count==0&&!cnCell->empty())verdict=39;
+            else if(osHolders!=modHolders)verdict=38;
+            if(listRaw)LsaFreeMemory(listRaw);LsaClose(lsa);
+            if(verdict)return verdict;
+            std::wcout<<L"secpol-read independent readback ok: minlen="<<trueMinLen<<L" SeChangeNotify holders="<<count<<L"\n";
+            CoUninitialize();return 0;
         }
         if(catalog().size()!=14||!validMachine(L"lab-01.example.test")||validMachine(L"-bad")||validMachine(L"host/path")||quote(L"a b\\")!=L"\"a b\\\\\"")return 2;
         std::set<Module> ids;int actual=0;

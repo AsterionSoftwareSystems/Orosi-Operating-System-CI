@@ -3,8 +3,11 @@
 // Refuses any disk that already holds a partition or is larger than 4 GiB.
 #include "disk_ops.hpp"
 #include <iostream>
+#include <winioctl.h>
 using namespace orosi;
 namespace {
+struct Handle2{HANDLE h;~Handle2(){if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);}};
+HANDLE openRaw(DWORD disk){wchar_t path[64];wsprintfW(path,L"\\\\.\\PhysicalDrive%lu",disk);return CreateFileW(path,GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);}
 Text readText(const wchar_t* path){HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return {};char b[256]{};DWORD n=0;ReadFile(f,b,sizeof(b)-1,&n,nullptr);CloseHandle(f);return Text(b,b+n);}
 bool writeText(const wchar_t* path,const char* data){HANDLE f=CreateFileW(path,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);if(f==INVALID_HANDLE_VALUE)return false;DWORD n=0;bool ok=WriteFile(f,data,DWORD(strlen(data)),&n,nullptr)!=FALSE;CloseHandle(f);return ok;}
 }
@@ -27,7 +30,7 @@ int wmain(int argc,wchar_t** argv){
             if(readText(file)!=token)return 56;
             wchar_t labelBuf[64]{};wchar_t root[]={L'R',L':',L'\\',0};
             if(!GetVolumeInformationW(root,labelBuf,64,nullptr,nullptr,nullptr,nullptr,0)||Text(labelBuf)!=L"PERSIST")return 57;
-            removeDriveLetter(L'R');deletePartition(disk,layout.partitions[0].number);
+            removeDriveLetter(L'R');deletePartition(disk,layout.partitions[0].offset);
             if(!readDisk(disk).partitions.empty())return 58;
             std::wcout<<L"persist-2 found drive letter R:, label and file after reboot, then removed them."<<std::endl;return 0;
         }
@@ -54,11 +57,43 @@ int wmain(int argc,wchar_t** argv){
         if(!writeText(file,"readback")||readText(file)!=L"readback")return 48;
         removeDriveLetter(letter);
         { wchar_t probe[4]={letter,L':',L'\\',0}; if(GetDriveTypeW(probe)!=DRIVE_NO_ROOT_DIR)return 49; }
-        deletePartition(disk,second);
+        // delete the FIRST partition by its offset: the second must remain, so the offset (not a row index) picks the partition
+        deletePartition(disk,mib);
         layout=readDisk(disk);
-        if(layout.partitions.size()!=1||layout.partitions[0].offset!=mib)return 50;
-        deletePartition(disk,first);
+        if(layout.partitions.size()!=1||layout.partitions[0].offset!=70*mib)return 50;
+        try{deletePartition(disk,mib);return 59;}catch(const Failure&){}
+        deletePartition(disk,70*mib);
         if(!readDisk(disk).partitions.empty())return 51;
+        (void)first;(void)second;
+        // an extended layout (written with the raw contract, as another tool would) must be refused, not rewritten
+        {
+            Handle2 d{openRaw(disk)};if(d.h==INVALID_HANDLE_VALUE)return 66;
+            std::vector<BYTE> buffer(sizeof(DRIVE_LAYOUT_INFORMATION_EX)+3*sizeof(PARTITION_INFORMATION_EX),0);auto info=reinterpret_cast<DRIVE_LAYOUT_INFORMATION_EX*>(buffer.data());
+            info->PartitionStyle=PARTITION_STYLE_MBR;info->PartitionCount=4;info->Mbr.Signature=readDisk(disk).signature|1;
+            for(DWORD i=0;i<4;++i){auto& e=info->PartitionEntry[i];e.PartitionStyle=PARTITION_STYLE_MBR;e.RewritePartition=TRUE;}
+            auto& a=info->PartitionEntry[0];a.StartingOffset.QuadPart=LONGLONG(mib);a.PartitionLength.QuadPart=LONGLONG(16*mib);a.PartitionNumber=1;a.Mbr.PartitionType=7;a.Mbr.RecognizedPartition=TRUE;a.Mbr.HiddenSectors=2048;
+            auto& x=info->PartitionEntry[1];x.StartingOffset.QuadPart=LONGLONG(20*mib);x.PartitionLength.QuadPart=LONGLONG(20*mib);x.PartitionNumber=2;x.Mbr.PartitionType=5;x.Mbr.RecognizedPartition=TRUE;x.Mbr.HiddenSectors=DWORD(20*mib/512);
+            DWORD n=0;if(!DeviceIoControl(d.h,IOCTL_DISK_SET_DRIVE_LAYOUT_EX,buffer.data(),DWORD(buffer.size()),nullptr,0,&n,nullptr))return 67;
+            DeviceIoControl(d.h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0,&n,nullptr);
+        }
+        {auto ext=readDisk(disk);if(!ext.complex||ext.partitions.size()!=2)return 68;
+         try{createPartition(disk,50*mib,8*mib,7);return 69;}catch(const Failure& f){if(f.code!=ERROR_NOT_SUPPORTED)return 70;}
+         try{deletePartition(disk,mib);return 71;}catch(const Failure& f){if(f.code!=ERROR_NOT_SUPPORTED)return 72;}
+         auto after=readDisk(disk);if(after.partitions.size()!=2||after.partitions[0].offset!=mib||after.partitions[1].type!=5)return 73;}
+        initializeDisk(disk);if(!readDisk(disk).partitions.empty())return 74;
+        // the system volume is protected: delete partition, format and letter change are refused and nothing changes
+        {
+            wchar_t windows[MAX_PATH]{};GetWindowsDirectoryW(windows,MAX_PATH);wchar_t root[4]={windows[0],L':',L'\\',0},volume[MAX_PATH]{};
+            if(!GetVolumeNameForVolumeMountPointW(root,volume,MAX_PATH))return 75;
+            DWORD sd=0;ULONGLONG so=0;if(!volumeExtent(volume,sd,so))return 76;
+            auto before=readDisk(sd);
+            try{deletePartition(sd,so);return 77;}catch(const Failure& f){if(f.code!=ERROR_ACCESS_DENIED)return 78;}
+            try{formatVolumeRoot(root,L"NTFS",L"X",true);return 79;}catch(const Failure& f){if(f.code!=ERROR_ACCESS_DENIED)return 80;}
+            try{assignDriveLetter(volume,L'Q');return 81;}catch(const Failure& f){if(f.code!=ERROR_ACCESS_DENIED)return 82;}
+            try{removeDriveLetter(windows[0]);return 83;}catch(const Failure& f){if(f.code!=ERROR_ACCESS_DENIED)return 84;}
+            auto after=readDisk(sd);if(after.partitions.size()!=before.partitions.size()||after.signature!=before.signature)return 85;
+            if(!protectedVolume(volume))return 86;
+        }
         std::wcout<<L"Disk initialize, partition create/delete, drive letter and NTFS format read back.\n";return 0;
     }catch(const Failure& f){std::wcerr<<describe(f)<<L"\n";return 1;}
 }

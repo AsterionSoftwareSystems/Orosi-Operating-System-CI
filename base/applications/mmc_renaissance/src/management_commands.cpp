@@ -4,6 +4,7 @@
 #include <cfgmgr32.h>
 #include <commctrl.h>
 #include "disk_ops.hpp"
+#include <cstring>
 namespace orosi {
 namespace {
 struct Fields{Text title,firstLabel,secondLabel,first,second;};
@@ -47,7 +48,7 @@ void manageObject(HWND h,int id,const Target& target,const Row* chosen){
         const ULONGLONG mib=1ull<<20;
         if(id==DiskInitialize||id==DiskCreatePartition){
             DWORD disk=diskNumber(row.name);auto layout=readDisk(disk);
-            if(id==DiskInitialize){if(!layout.partitions.empty())throw Failure{L"The disk already holds partitions",ERROR_ALREADY_EXISTS,false};
+            if(id==DiskInitialize){if(layout.initialized)throw Failure{L"The disk is already initialized",ERROR_ALREADY_EXISTS,false};
                 if(confirm(h,target,L"Initialize disk "+std::to_wstring(disk)+L" with an MBR partition table?\r\nExisting data on an unrecognized disk is lost."))initializeDisk(disk);return;}
             Fields fields{L"Create partition",L"Start offset in MiB",L"Size in MiB",L"1",{}};
             if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(8),h,fieldsProc,reinterpret_cast<LPARAM>(&fields))!=IDOK)return;
@@ -56,8 +57,9 @@ void manageObject(HWND h,int id,const Target& target,const Row* chosen){
             if(confirm(h,target,L"Create a "+std::to_wstring(size)+L" MiB primary partition at "+std::to_wstring(start)+L" MiB on disk "+std::to_wstring(disk)+L"?"))createPartition(disk,start*mib,size*mib,7);return;
         }
         if(id==DiskDeletePartition){
-            unsigned d=0,p=0;if(swscanf(row.name.c_str(),L"Disk #%u, Partition #%u",&d,&p)!=2)throw Failure{L"Select a partition",ERROR_INVALID_PARAMETER,false};
-            if(confirm(h,target,L"Delete partition "+row.name+L"?\r\nAll data on it is lost."))deletePartition(d,p+1);return;
+            unsigned d=0,p=0;if(swscanf(row.name.c_str(),L"Disk #%u, Partition #%u",&d,&p)!=2||row.identity.size()!=sizeof(ULONGLONG))throw Failure{L"Select a partition (its starting offset is unknown)",ERROR_INVALID_PARAMETER,false};
+            ULONGLONG offset=0;std::memcpy(&offset,row.identity.data(),sizeof(offset));
+            if(confirm(h,target,L"Delete partition "+row.name+L" (starts at "+std::to_wstring(offset/mib)+L" MiB)?\r\nAll data on it is lost."))deletePartition(d,offset);return;
         }
         if(row.type!=L"Volume")throw Failure{L"Select a local volume",ERROR_INVALID_PARAMETER,false};
         if(id==DiskFormat){

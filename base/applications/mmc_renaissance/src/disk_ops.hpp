@@ -4,11 +4,14 @@
 #include <vector>
 namespace orosi {
 struct DiskPartition {DWORD number; ULONGLONG offset, length; BYTE type; bool boot;};
-struct DiskLayout {bool initialized; DWORD signature; ULONGLONG size; std::vector<DiskPartition> partitions;};
+struct DiskLayout {bool initialized; DWORD signature; ULONGLONG size; std::vector<DiskPartition> partitions; bool complex;};
 DiskLayout readDisk(DWORD disk);
 void initializeDisk(DWORD disk);
 DWORD createPartition(DWORD disk, ULONGLONG offset, ULONGLONG length, BYTE type);
-void deletePartition(DWORD disk, DWORD number);
+void deletePartition(DWORD disk, ULONGLONG offset);
+bool volumeExtent(const Text& volume, DWORD& disk, ULONGLONG& offset);
+bool protectedVolume(const Text& volume);
+void requireUnprotected(const Text& volume);
 Text partitionVolume(DWORD disk, ULONGLONG offset, DWORD timeoutMs);
 std::vector<wchar_t> driveLetters(const Text& volume);
 void assignDriveLetter(const Text& volume, wchar_t letter);

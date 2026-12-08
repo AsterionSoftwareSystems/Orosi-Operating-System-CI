@@ -25,7 +25,7 @@ BOOLEAN WINAPI formatCallback(ULONG command, ULONG, PVOID data){
 }
 }
 DiskLayout readDisk(DWORD disk){
-    Handle d=openDisk(disk, GENERIC_READ); DiskLayout out{false, 0, 0, {}};
+    Handle d=openDisk(disk, GENERIC_READ); DiskLayout out{false, 0, 0, {}, false};
     GET_LENGTH_INFORMATION len{}; if(control(d.h, IOCTL_DISK_GET_LENGTH_INFO, nullptr, 0, &len, sizeof(len)))out.size=ULONGLONG(len.Length.QuadPart);
     std::vector<BYTE> buffer(4096);
     for(;;){
@@ -38,10 +38,11 @@ DiskLayout readDisk(DWORD disk){
     }
     auto layout=reinterpret_cast<DRIVE_LAYOUT_INFORMATION_EX*>(buffer.data());
     if(layout->PartitionStyle!=PARTITION_STYLE_MBR)throw Failure{L"Read disk layout: only MBR disks are supported", ERROR_NOT_SUPPORTED, false};
-    out.initialized=true; out.signature=layout->Mbr.Signature;
+    out.initialized=true; out.signature=layout->Mbr.Signature; out.complex=layout->PartitionCount>4;
     for(DWORD i=0;i<layout->PartitionCount;++i){
         auto& p=layout->PartitionEntry[i];
         if(p.PartitionLength.QuadPart==0||p.Mbr.PartitionType==PARTITION_ENTRY_UNUSED)continue;
+        if(p.Mbr.PartitionType==0x05||p.Mbr.PartitionType==0x0F||p.Mbr.PartitionType==0x85)out.complex=true;
         out.partitions.push_back({p.PartitionNumber, ULONGLONG(p.StartingOffset.QuadPart), ULONGLONG(p.PartitionLength.QuadPart), p.Mbr.PartitionType, p.Mbr.BootIndicator!=FALSE});
     }
     return out;
@@ -54,7 +55,7 @@ void initializeDisk(DWORD disk){
 }
 namespace {
 void writeLayout(DWORD disk, const DiskLayout& layout, const std::vector<DiskPartition>& parts){
-    if(parts.size()>4)throw Failure{L"MBR disks hold four primary partitions", ERROR_NOT_SUPPORTED, false};
+    if(parts.size()>4||layout.complex)throw Failure{L"Only plain primary MBR layouts can be edited (extended and logical partitions are not supported)", ERROR_NOT_SUPPORTED, false};
     Handle d=openDisk(disk, GENERIC_READ|GENERIC_WRITE);
     std::vector<BYTE> buffer(sizeof(DRIVE_LAYOUT_INFORMATION_EX)+3*sizeof(PARTITION_INFORMATION_EX)); std::memset(buffer.data(), 0, buffer.size());
     auto info=reinterpret_cast<DRIVE_LAYOUT_INFORMATION_EX*>(buffer.data());
@@ -78,10 +79,39 @@ DWORD createPartition(DWORD disk, ULONGLONG offset, ULONGLONG length, BYTE type)
     for(auto& p:readDisk(disk).partitions)if(p.offset==offset)return p.number;
     throw Failure{L"Created partition not found in the layout", ERROR_NOT_FOUND, false};
 }
-void deletePartition(DWORD disk, DWORD number){
+bool volumeExtent(const Text& volume, DWORD& disk, ULONGLONG& offset){
+    Text device=volume; if(!device.empty()&&device.back()==L'\\')device.pop_back();
+    Handle v{CreateFileW(device.c_str(), 0, FILE_SHARE_READ|FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr)}; if(v.h==INVALID_HANDLE_VALUE)return false;
+    BYTE raw[256]; DWORD n=0; if(!control(v.h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, nullptr, 0, raw, sizeof(raw), &n))return false;
+    auto ext=reinterpret_cast<VOLUME_DISK_EXTENTS*>(raw); if(ext->NumberOfDiskExtents<1)return false;
+    disk=ext->Extents[0].DiskNumber; offset=ULONGLONG(ext->Extents[0].StartingOffset.QuadPart); return true;
+}
+namespace {
+Text volumeOfPath(const wchar_t* path){wchar_t name[MAX_PATH]{}; return GetVolumeNameForVolumeMountPointW(path, name, MAX_PATH)?Text(name):Text{};}
+bool pagesOn(const Text& volume){
+    // PagingFiles entries start with the drive letter of the volume that holds the page file.
+    wchar_t data[2048]{}; DWORD size=sizeof(data); if(RegGetValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management", L"PagingFiles", RRF_RT_REG_MULTI_SZ, nullptr, data, &size)!=ERROR_SUCCESS)return false;
+    for(const wchar_t* p=data;*p;p+=wcslen(p)+1)if(p[1]==L':'){wchar_t root[4]={p[0], L':', L'\\', 0}; if(_wcsicmp(volumeOfPath(root).c_str(), volume.c_str())==0)return true;}
+    return false;
+}
+}
+bool protectedVolume(const Text& volume){
+    if(volume.empty())return false;
+    wchar_t windows[MAX_PATH]{}; GetWindowsDirectoryW(windows, MAX_PATH); wchar_t root[4]={windows[0], L':', L'\\', 0};
+    Text system=volumeOfPath(root); wchar_t sd[MAX_PATH]{}; if(GetEnvironmentVariableW(L"SystemDrive", sd, MAX_PATH)){Text sroot=Text(sd)+L"\\"; Text other=volumeOfPath(sroot.c_str()); if(_wcsicmp(other.c_str(), volume.c_str())==0)return true;}
+    return _wcsicmp(system.c_str(), volume.c_str())==0||pagesOn(volume);
+}
+void requireUnprotected(const Text& volume){
+    if(protectedVolume(volume))throw Failure{L"The volume holds Windows, the boot files or a page file and cannot be changed here", ERROR_ACCESS_DENIED, false};
+}
+void deletePartition(DWORD disk, ULONGLONG offset){
     auto layout=readDisk(disk); std::vector<DiskPartition> parts; bool found=false;
-    for(auto& p:layout.partitions){if(p.number==number)found=true; else parts.push_back(p);}
-    if(!found)throw Failure{L"Partition not found", ERROR_NOT_FOUND, false};
+    for(auto& p:layout.partitions){
+        if(p.offset==offset){found=true; if(p.boot)throw Failure{L"The partition is the active (boot) partition", ERROR_ACCESS_DENIED, false};}
+        else parts.push_back(p);
+    }
+    if(!found)throw Failure{L"No partition starts at that offset", ERROR_NOT_FOUND, false};
+    try{requireUnprotected(partitionVolume(disk, offset, 0));}catch(const Failure& f){if(f.code!=ERROR_NOT_FOUND)throw;}
     writeLayout(disk, layout, parts);
 }
 Text partitionVolume(DWORD disk, ULONGLONG offset, DWORD timeoutMs){
@@ -112,6 +142,7 @@ std::vector<wchar_t> driveLetters(const Text& volume){
     return letters;
 }
 void assignDriveLetter(const Text& volume, wchar_t letter){
+    requireUnprotected(volume);
     // The mount manager refuses a second letter for a volume, so changing a letter removes the old ones first.
     for(wchar_t old:driveLetters(volume))if(old!=towupper(letter)){wchar_t mp[4]={old, L':', L'\\', 0}; wincheck(DeleteVolumeMountPointW(mp)!=FALSE, L"Remove the previous drive letter");}
     if(!driveLetters(volume).empty())return;
@@ -120,12 +151,14 @@ void assignDriveLetter(const Text& volume, wchar_t letter){
 }
 void removeDriveLetter(wchar_t letter){
     wchar_t mount[4]={letter, L':', L'\\', 0};
+    requireUnprotected(volumeOfPath(mount));
     wincheck(DeleteVolumeMountPointW(mount)!=FALSE, L"Remove drive letter");
 }
 void formatVolumeRoot(const Text& rootPath, const Text& fileSystem, const Text& label, bool quick){
     HMODULE lib=LoadLibraryW(L"fmifs.dll"); if(!lib)throw Failure{L"Load fmifs.dll", GetLastError(), false};
     auto format=reinterpret_cast<FormatEx>(GetProcAddress(lib, "FormatEx"));
     if(!format){FreeLibrary(lib); throw Failure{L"fmifs FormatEx", ERROR_PROC_NOT_FOUND, false};}
+    requireUnprotected(volumeOfPath(rootPath.c_str()).empty()?rootPath:volumeOfPath(rootPath.c_str()));
     Text root=rootPath; Text fs=fileSystem, name=label; FormatResult result; formatResult=&result;
     format(root.data(), 12 /* FMIFS_HARDDISK */, fs.data(), name.data(), quick?TRUE:FALSE, 0, formatCallback);
     formatResult=nullptr; FreeLibrary(lib);

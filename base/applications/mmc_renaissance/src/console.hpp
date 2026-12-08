@@ -18,7 +18,7 @@ void appendBootRows(Rows&);
 Text bootSetting(const Row&,const Text*);
 void appendRegistrations(Rows&);
 void appendVolumes(Rows&,const std::function<bool()>&);
-struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";bool logFile=false;bool hiddenDevices=false;}; // logFile: channel is a saved .evtx/.evt path; hiddenDevices: View > Show hidden devices
+struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";bool logFile=false;bool hiddenDevices=false;bool byConnection=false;}; // logFile: channel is a saved .evtx/.evt path; hiddenDevices: View > Show hidden devices; byConnection: View > Devices by connection
 struct Failure {Text where; DWORD code; bool hresult;};
 Text describe(const Failure&);
 void checked(HRESULT hr,const wchar_t* where);
@@ -89,7 +89,9 @@ DeviceInfo deviceInfo(const Text& instance);
 Text deviceStatusText(bool present,bool started,ULONG problem);
 bool showDeviceProperties(HWND owner,const Text& instance); // true when the device was changed
 // service_props.cpp (Orosi): Services properties (General, Log On, Recovery, Dependencies).
-struct ServiceDetail{Text name,displayName,description,path;ServiceConfig config;DWORD state=0,accepted=0;std::vector<Text> dependsOn,dependents;};
+struct ServiceAce{Text account,sid;bool allow=true;DWORD mask=0;};
+struct ServiceDetail{Text name,displayName,description,path;ServiceConfig config;DWORD state=0,accepted=0;std::vector<Text> dependsOn,dependents;Text owner,sddl;std::vector<ServiceAce> aces;};
+Text serviceRights(DWORD mask); // Security page wording of a service access mask
 ServiceDetail serviceDetail(const Target&,const Text& name);
 bool showServiceProperties(HWND owner,const Target&,const Text& name); // true when the service was changed
 // msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.

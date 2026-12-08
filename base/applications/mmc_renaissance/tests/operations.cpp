@@ -7,6 +7,7 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <bcdstore.h>
+#include <sddl.h>
 #include <cstdio>
 #include <algorithm>
 using namespace orosi;
@@ -207,6 +208,36 @@ void deviceHidden(){Target t;t.hiddenDevices=true;step(L"hidden devices",[&]{aut
     HDEVINFO h=SetupDiGetClassDevsW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES);DWORD all=0;SP_DEVINFO_DATA d{sizeof(d)};while(SetupDiEnumDeviceInfo(h,all,&d))++all;SetupDiDestroyDeviceInfoList(h);
     size_t ghost=0;for(auto& r:rows)ghost+=r.name.find(L"(not connected)")!=Text::npos;
     check(rows.size()==all&&rows.size()==present.size()+ghost,L"Show hidden devices: "+std::to_wstring(rows.size())+L" rows == SetupDiGetClassDevs all ("+std::to_wstring(all)+L"), "+std::to_wstring(present.size())+L" present + "+std::to_wstring(ghost)+L" not connected");});}
+// service-security: the Security page (QueryServiceObjectSecurity) == the descriptor services.exe stores in Services\<name>\Security.
+void serviceSecurity(const Text& name){step(L"service security",[&]{auto d=serviceDetail(Target{},name);
+    std::vector<BYTE> b(4096);DWORD n=DWORD(b.size());Text key=L"SYSTEM\\CurrentControlSet\\Services\\"+name+L"\\Security";
+    LSTATUS e=RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"Security",RRF_RT_REG_BINARY,nullptr,b.data(),&n);
+    if(e!=ERROR_SUCCESS)throw Failure{L"Read "+key,DWORD(e),false};auto sd=PSECURITY_DESCRIPTOR(b.data());
+    check(IsValidSecurityDescriptor(sd)!=FALSE&&!d.aces.empty(),L"Security page has "+std::to_wstring(d.aces.size())+L" entries; stored descriptor valid ("+std::to_wstring(n)+L" bytes)");
+    BOOL present=FALSE,def=FALSE;PACL dacl=nullptr;GetSecurityDescriptorDacl(sd,&present,&dacl,&def);std::vector<Text> stored,shown;
+    for(DWORD i=0;present&&dacl&&i<dacl->AceCount;++i){ACE_HEADER* a=nullptr;if(!GetAce(dacl,i,reinterpret_cast<void**>(&a))||(a->AceType!=ACCESS_ALLOWED_ACE_TYPE&&a->AceType!=ACCESS_DENIED_ACE_TYPE))continue;
+        auto x=reinterpret_cast<ACCESS_ALLOWED_ACE*>(a);LPWSTR sid=nullptr;ConvertSidToStringSidW(&x->SidStart,&sid);wchar_t m[16];swprintf(m,16,L"%08lX",x->Mask);
+        stored.push_back(Text(a->AceType==ACCESS_ALLOWED_ACE_TYPE?L"A;":L"D;")+(sid?sid:L"?")+L";"+m);if(sid)LocalFree(sid);}
+    for(auto& a:d.aces){wchar_t m[16];swprintf(m,16,L"%08lX",a.mask);shown.push_back(Text(a.allow?L"A;":L"D;")+a.sid+L";"+m);}
+    Text list;for(auto& v:shown)list+=(list.empty()?L"":L" ")+v;
+    check(shown==stored,L"Security entries (type;SID;mask) == stored DACL in order: "+list);
+    PSID owner=nullptr;GetSecurityDescriptorOwner(sd,&owner,&def);wchar_t on[256]{},od[256]{};DWORD a=256,b2=256;SID_NAME_USE use;Text want;
+    if(owner&&LookupAccountSidW(nullptr,owner,on,&a,od,&b2,&use))want=*od?Text(od)+L"\\"+on:Text(on);
+    check(!d.owner.empty()&&d.owner==want,L"Owner "+d.owner+L" == stored owner "+want);
+    bool system=false;for(auto& x:d.aces)system|=x.sid==L"S-1-5-18"&&x.allow&&serviceRights(x.mask)==L"Full control";
+    check(system,L"Local System shown with Full control");});}
+// device-connection: View > Devices by connection; the tree (CM_Get_Child/Sibling) and the rows (CM_Get_Parent) agree and cover SetupDi present.
+void deviceConnection(){Target t;t.byConnection=true;step(L"devices by connection",[&]{auto rows=inspect(Module::Devices,t,[]{return false;});auto nav=navigation(*lookup(L"devmgmt"),t);
+    HDEVINFO h=SetupDiGetClassDevsW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT);DWORD present=0;SP_DEVINFO_DATA d{sizeof(d)};while(SetupDiEnumDeviceInfo(h,present,&d))++present;SetupDiDestroyDeviceInfoList(h);
+    size_t parented=0;for(auto& r:rows)parented+=!r.type.empty();
+    check(rows.size()==present&&!nav.empty()&&!nav[0].category.empty(),L"rows "+std::to_wstring(rows.size())+L" == SetupDiGetClassDevs present ("+std::to_wstring(present)+L"), root "+(nav.empty()?Text{}:nav[0].category));
+    size_t agree=0,nodes=nav.size()-1;Text bad;
+    for(size_t i=1;i<nav.size();++i){auto r=std::find_if(rows.begin(),rows.end(),[&](const Row& x){return !_wcsicmp(x.value.c_str(),nav[i].category.c_str());});
+        if(r!=rows.end()&&!_wcsicmp(r->type.c_str(),nav[nav[i].parent].category.c_str()))++agree;else if(bad.empty())bad=nav[i].category;}
+    check(agree==nodes&&nodes==parented,L"tree nodes "+std::to_wstring(nodes)+L": parent in the tree == CM_Get_Parent of the row for "+std::to_wstring(agree)+L"; rows with a parent "+std::to_wstring(parented)+(bad.empty()?Text{}:L"; first mismatch "+bad));
+    auto lpt=std::find_if(rows.begin(),rows.end(),[](const Row& x){return !_wcsicmp(x.value.c_str(),L"ACPI\\PNP0400\\1");});
+    if(lpt!=rows.end()){Text chain=lpt->value;Text p=lpt->type;int hops=0;while(!p.empty()&&hops<16){chain+=L" <- "+p;auto up=std::find_if(rows.begin(),rows.end(),[&](const Row& x){return !_wcsicmp(x.value.c_str(),p.c_str());});p=up==rows.end()?Text{}:up->type;++hops;}
+        check(chain.size()>lpt->value.size()&&chain.find(nav[0].category)!=Text::npos,L"parallel port reaches the root: "+chain);}});}
 // manifest: each entry point carries the Windows 11 execution level (read from its RT_MANIFEST).
 void manifests(){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
     const std::pair<const wchar_t*,const wchar_t*> want[]={{L"mmc.exe",L"highestAvailable"},{L"eventvwr.exe",L"highestAvailable"},{L"perfmon.exe",L"highestAvailable"},{L"msinfo32.exe",L"asInvoker"},{L"msconfig.exe",L"requireAdministrator"}};
@@ -227,6 +258,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

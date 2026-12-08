@@ -1,12 +1,32 @@
-// Orosi: Services properties as on Windows 11 (General, Log On, Recovery, Dependencies).
+// Orosi: Services properties as on Windows 11 (General, Log On, Recovery, Dependencies) plus a read-only Security page.
 // serviceDetail() has no UI so the VM readback tests read the same data. Language: C++.
 #include "console.hpp"
 #include <commctrl.h>
+#include <sddl.h>
 namespace orosi {
 namespace {
 struct Sc{SC_HANDLE h;~Sc(){if(h)CloseServiceHandle(h);}};
 Text host(const Target& t){return t.machine.empty()?Text{}:L"\\\\"+t.machine;}
+Text account(PSID sid,const Text& machine){wchar_t name[256]{},domain[256]{};DWORD n=256,dn=256;SID_NAME_USE use;
+    if(LookupAccountSidW(machine.empty()?nullptr:machine.c_str(),sid,name,&n,domain,&dn,&use))return *domain?Text(domain)+L"\\"+name:Text(name);
+    LPWSTR text=nullptr;if(!ConvertSidToStringSidW(sid,&text))return {};Text r=text;LocalFree(text);return r;}
+void readSecurity(SC_HANDLE s,ServiceDetail& d,const Text& machine){
+    DWORD n=0;SECURITY_INFORMATION what=OWNER_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION;QueryServiceObjectSecurity(s,what,nullptr,0,&n);if(!n)return;
+    std::vector<BYTE> b(n);auto sd=PSECURITY_DESCRIPTOR(b.data());if(!QueryServiceObjectSecurity(s,what,sd,n,&n))return;
+    LPWSTR text=nullptr;if(ConvertSecurityDescriptorToStringSecurityDescriptorW(sd,SDDL_REVISION_1,what,&text,nullptr)){d.sddl=text;LocalFree(text);}
+    PSID owner=nullptr;BOOL def=FALSE;if(GetSecurityDescriptorOwner(sd,&owner,&def)&&owner)d.owner=account(owner,machine);
+    BOOL present=FALSE;PACL dacl=nullptr;if(!GetSecurityDescriptorDacl(sd,&present,&dacl,&def)||!present||!dacl)return;
+    for(DWORD i=0;i<dacl->AceCount;++i){ACE_HEADER* a=nullptr;if(!GetAce(dacl,i,reinterpret_cast<void**>(&a)))continue;
+        if(a->AceType!=ACCESS_ALLOWED_ACE_TYPE&&a->AceType!=ACCESS_DENIED_ACE_TYPE)continue;auto x=reinterpret_cast<ACCESS_ALLOWED_ACE*>(a);PSID sid=&x->SidStart;
+        ServiceAce e;e.allow=a->AceType==ACCESS_ALLOWED_ACE_TYPE;e.mask=x->Mask;e.account=account(sid,machine);if(ConvertSidToStringSidW(sid,&text)){e.sid=text;LocalFree(text);}d.aces.push_back(e);}}
 }
+Text serviceRights(DWORD m){
+    if((m&SERVICE_ALL_ACCESS)==SERVICE_ALL_ACCESS||(m&GENERIC_ALL))return L"Full control";
+    Text r;auto add=[&](bool on,const wchar_t* what){if(on)r+=(r.empty()?L"":L", ")+Text(what);};
+    add((m&(SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS|SERVICE_ENUMERATE_DEPENDENTS|SERVICE_INTERROGATE))||(m&GENERIC_READ),L"Read");
+    add((m&(SERVICE_START|SERVICE_STOP|SERVICE_PAUSE_CONTINUE))!=0,L"Start, stop and pause");
+    add((m&(SERVICE_CHANGE_CONFIG|WRITE_DAC|WRITE_OWNER))||(m&GENERIC_WRITE),L"Write");add((m&DELETE)!=0,L"Delete");
+    add((m&SERVICE_USER_DEFINED_CONTROL)!=0,L"User-defined control");return r.empty()?L"Special permissions":r;}
 ServiceDetail serviceDetail(const Target& t,const Text& name){
     ServiceDetail d;d.name=name;d.config=readServiceConfig(t,name);Text h=host(t);
     Sc m{OpenSCManagerW(t.machine.empty()?nullptr:h.c_str(),nullptr,SC_MANAGER_CONNECT)};wincheck(m.h!=nullptr,L"Connect to SCM");
@@ -21,6 +41,7 @@ ServiceDetail serviceDetail(const Target& t,const Text& name){
     DWORD need=0,count=0;EnumDependentServicesW(s.h,SERVICE_STATE_ALL,nullptr,0,&need,&count);
     if(need){std::vector<BYTE> x(need);if(EnumDependentServicesW(s.h,SERVICE_STATE_ALL,reinterpret_cast<ENUM_SERVICE_STATUSW*>(x.data()),need,&need,&count)){
         auto e=reinterpret_cast<ENUM_SERVICE_STATUSW*>(x.data());for(DWORD i=0;i<count;++i)d.dependents.push_back(e[i].lpServiceName);}}
+    Sc r{OpenServiceW(m.h,name.c_str(),READ_CONTROL)};if(r.h)readSecurity(r.h,d,h); // Security page: absent without READ_CONTROL
     return d;
 }
 namespace {
@@ -93,12 +114,22 @@ INT_PTR CALLBACK dependenciesPage(HWND h,UINT m,WPARAM,LPARAM l){
         if(d.dependents.empty())SendDlgItemMessageW(h,4302,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"<No Dependencies>"));return TRUE;}
     return FALSE;
 }
+INT_PTR CALLBACK securityPage(HWND h,UINT m,WPARAM,LPARAM l){
+    if(m==WM_INITDIALOG){bind(h,l);auto& d=sheet(h)->d;SetDlgItemTextW(h,4401,d.owner.empty()?L"Unavailable (no read permission)":d.owner.c_str());
+        HWND v=GetDlgItem(h,4402);ListView_SetExtendedListViewStyle(v,LVS_EX_FULLROWSELECT);
+        const wchar_t* heads[]={L"Group or user",L"Type",L"Permissions"};int widths[]={150,50,170};
+        for(int i=0;i<3;++i){LVCOLUMNW c{LVCF_TEXT|LVCF_WIDTH};c.pszText=const_cast<wchar_t*>(heads[i]);c.cx=widths[i];ListView_InsertColumn(v,i,&c);}
+        for(size_t i=0;i<d.aces.size();++i){auto& a=d.aces[i];Text rights=serviceRights(a.mask);LVITEMW it{LVIF_TEXT};it.iItem=int(i);it.pszText=const_cast<wchar_t*>(a.account.c_str());ListView_InsertItem(v,&it);
+            ListView_SetItemText(v,int(i),1,const_cast<wchar_t*>(a.allow?L"Allow":L"Deny"));ListView_SetItemText(v,int(i),2,const_cast<wchar_t*>(rights.c_str()));}
+        SetDlgItemTextW(h,4403,d.sddl.c_str());return TRUE;}
+    return FALSE;
+}
 }
 bool showServiceProperties(HWND owner,const Target& t,const Text& name){
-    Sheet s{t,serviceDetail(t,name)};DLGPROC procs[]={generalPage,logOnPage,recoveryPage,dependenciesPage};PROPSHEETPAGEW pages[4]{};
-    for(int i=0;i<4;++i){pages[i].dwSize=sizeof(PROPSHEETPAGEW);pages[i].hInstance=GetModuleHandleW(nullptr);pages[i].pszTemplate=MAKEINTRESOURCEW(40+i);pages[i].pfnDlgProc=procs[i];pages[i].lParam=reinterpret_cast<LPARAM>(&s);}
+    Sheet s{t,serviceDetail(t,name)};DLGPROC procs[]={generalPage,logOnPage,recoveryPage,dependenciesPage,securityPage};PROPSHEETPAGEW pages[5]{};
+    for(int i=0;i<5;++i){pages[i].dwSize=sizeof(PROPSHEETPAGEW);pages[i].hInstance=GetModuleHandleW(nullptr);pages[i].pszTemplate=MAKEINTRESOURCEW(40+i);pages[i].pfnDlgProc=procs[i];pages[i].lParam=reinterpret_cast<LPARAM>(&s);}
     Text caption=s.d.displayName+L" Properties ("+(t.machine.empty()?Text(L"Local Computer"):t.machine)+L")";
-    PROPSHEETHEADERW hd{sizeof(hd)};hd.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP;hd.hwndParent=owner;hd.hInstance=GetModuleHandleW(nullptr);hd.pszCaption=caption.c_str();hd.nPages=4;hd.ppsp=pages;
+    PROPSHEETHEADERW hd{sizeof(hd)};hd.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP;hd.hwndParent=owner;hd.hInstance=GetModuleHandleW(nullptr);hd.pszCaption=caption.c_str();hd.nPages=5;hd.ppsp=pages;
     PropertySheetW(&hd);return s.changed;
 }
 }

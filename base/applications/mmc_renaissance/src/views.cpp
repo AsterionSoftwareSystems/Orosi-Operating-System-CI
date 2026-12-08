@@ -61,6 +61,19 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
     if(entry.id==Module::Devices){ // Device Manager: the computer, then one node per device class present
         wchar_t computer[MAX_COMPUTERNAME_LENGTH+1]{};DWORD size=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(computer,&size);
         int root=add(Module::Devices,t.machine.empty()?Text(computer):t.machine,-1);
+        DEVINST top=0;wchar_t id[MAX_DEVICE_ID_LEN]{};
+        if(t.byConnection&&t.machine.empty()&&CM_Locate_DevNodeW(&top,nullptr,CM_LOCATE_DEVNODE_NORMAL)==CR_SUCCESS&&CM_Get_Device_IDW(top,id,MAX_DEVICE_ID_LEN,0)==CR_SUCCESS){
+            nav[root].category=id; // View > Devices by connection: the devnode tree, each node lists its children
+            auto label=[](DEVINST d,const wchar_t* fallback){wchar_t b[256]{};ULONG n=sizeof(b)-sizeof(wchar_t);
+                if(CM_Get_DevNode_Registry_PropertyW(d,CM_DRP_FRIENDLYNAME,nullptr,b,&n,0)==CR_SUCCESS&&*b)return Text(b);n=sizeof(b)-sizeof(wchar_t);
+                if(CM_Get_DevNode_Registry_PropertyW(d,CM_DRP_DEVICEDESC,nullptr,b,&n,0)==CR_SUCCESS&&*b)return Text(b);return Text(fallback);};
+            std::vector<std::pair<DEVINST,int>> work{{top,root}};
+            while(!work.empty()&&nav.size()<4096){auto [d,parent]=work.back();work.pop_back();DEVINST c=0;std::vector<std::pair<DEVINST,int>> kids;
+                for(bool ok=CM_Get_Child(&c,d,0)==CR_SUCCESS;ok;ok=CM_Get_Sibling(&c,c,0)==CR_SUCCESS){
+                    wchar_t cid[MAX_DEVICE_ID_LEN]{};if(CM_Get_Device_IDW(c,cid,MAX_DEVICE_ID_LEN,0)!=CR_SUCCESS)continue;
+                    int n=add(Module::Devices,label(c,cid),parent);nav[n].category=cid;kids.push_back({c,n});}
+                work.insert(work.end(),kids.rbegin(),kids.rend());}
+            return nav;}
         Text host=t.machine.empty()?Text{}:L"\\\\"+t.machine;auto machine=t.machine.empty()?nullptr:host.c_str();
         HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|(t.hiddenDevices?0:DIGCF_PRESENT),nullptr,machine,nullptr);
         if(h!=INVALID_HANDLE_VALUE){std::map<Text,Text,bool(*)(const Text&,const Text&)> classes([](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});

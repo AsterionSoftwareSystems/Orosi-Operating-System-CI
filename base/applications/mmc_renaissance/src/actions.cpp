@@ -54,9 +54,11 @@ void certificateFile(HWND owner,const Target& t,const Row& row,bool import){
         Store store{openStore(t,row,false)};Cert cert{findCert(store.h,row)};saveBytes(file,cert.p->pbCertEncoded,cert.p->cbCertEncoded);return;}
     wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=L"DER certificate\0*.cer;*.der\0";of.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
     if(!GetOpenFileNameW(&of))return;
-    std::ifstream src(std::filesystem::path(path),std::ios::binary|std::ios::ate);
-    auto size=src.tellg();if(size<=0||size>4*1024*1024)throw Failure{L"DER certificate size",ERROR_INVALID_DATA,false};
-    std::vector<BYTE> bytes(static_cast<size_t>(size));src.seekg(0);if(!src.read(reinterpret_cast<char*>(bytes.data()),size))throw Failure{L"Read certificate",ERROR_READ_FAULT,false};
+    // Win32 reads: std::ifstream with ios::ate hung on Orosi (cert-pfx leg, 2026-12-08)
+    HANDLE src=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);wincheck(src!=INVALID_HANDLE_VALUE,L"Open certificate file");
+    LARGE_INTEGER size{};GetFileSizeEx(src,&size);std::vector<BYTE> bytes;DWORD got=0;bool ok=size.QuadPart>0&&size.QuadPart<=4*1024*1024;
+    if(ok){bytes.resize(size_t(size.QuadPart));ok=ReadFile(src,bytes.data(),DWORD(bytes.size()),&got,nullptr)&&got==bytes.size();}
+    CloseHandle(src);if(!ok)throw Failure{L"Read DER certificate (at most 4 MB)",ERROR_INVALID_DATA,false};
     Cert cert{CertCreateCertificateContext(X509_ASN_ENCODING,bytes.data(),DWORD(bytes.size()))};wincheck(cert.p!=nullptr,L"Decode DER certificate");
     wchar_t subject[512]{};CertGetNameStringW(cert.p,CERT_NAME_SIMPLE_DISPLAY_TYPE,0,nullptr,subject,512);
     Text prompt=L"Add "+Text(subject)+L" from "+path+L" to "+(t.machine.empty()?L"this computer":t.machine)+L" / "+(t.machineCertificates?L"Local Machine":L"Current User")+L" / "+row.type+L"?";

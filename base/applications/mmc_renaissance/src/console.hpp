@@ -112,6 +112,20 @@ struct ServiceDetail{Text name,displayName,description,path;ServiceConfig config
 Text serviceRights(DWORD mask); // Security page wording of a service access mask
 ServiceDetail serviceDetail(const Target&,const Text& name);
 bool showServiceProperties(HWND owner,const Target&,const Text& name); // true when the service was changed
+// share_ops.cpp: Shared Folders share permissions and Stop sharing.
+struct ShareAce{Text account,sid;bool allow=true;DWORD mask=0;};
+struct SharePermissions{std::vector<ShareAce> aces;bool defaulted=false;}; // defaulted: no stored descriptor (Everyone Read)
+SharePermissions sharePermissions(const Target&,const Text& share);
+void setSharePermissions(const Target&,const Text& share,const std::vector<ShareAce>&);
+void stopSharing(const Target&,const Text& share);
+Text shareRights(DWORD mask);
+bool showSharePermissions(HWND owner,const Target&,const Text& share); // true when written
+// cert_ops.cpp: Certificates delete and PFX import/export (row.type = store, row.identity = SHA-1).
+void deleteCertificate(const Target&,const Row&);
+bool certificateHasKey(const Target&,const Row&);
+void exportPfx(const Target&,const Row&,const Text& file,const Text& password,bool withKey);
+size_t importPfx(const Target&,const Text& store,const Text& file,const Text& password,bool exportable=false); // keys stay non-exportable unless asked, as the Windows wizard
+bool certificateCommand(HWND owner,const Target&,const Row&,int command); // 0 delete, 1 export PFX, 2 import PFX; true when the store changed
 // msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.
 struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};
 struct BootConfig{std::vector<BootEntryConfig> entries;GUID def{},current{};bool haveCurrent=false;ULONGLONG timeout=30;Text store;};

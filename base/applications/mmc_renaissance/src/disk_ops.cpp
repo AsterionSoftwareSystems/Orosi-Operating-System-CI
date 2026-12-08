@@ -48,6 +48,7 @@ DiskLayout readDisk(DWORD disk){
     return out;
 }
 void initializeDisk(DWORD disk){
+    if(readDisk(disk).initialized)throw Failure{L"The disk is already initialized", ERROR_ALREADY_EXISTS, false};
     Handle d=openDisk(disk, GENERIC_READ|GENERIC_WRITE); CREATE_DISK create{};
     create.PartitionStyle=PARTITION_STYLE_MBR; create.Mbr.Signature=(DWORD(time(nullptr))^(GetTickCount()<<8))|1;
     wincheck(control(d.h, IOCTL_DISK_CREATE_DISK, &create, sizeof(create), nullptr, 0), L"Initialize disk (MBR)");
@@ -99,7 +100,13 @@ bool protectedVolume(const Text& volume){
     if(volume.empty())return false;
     wchar_t windows[MAX_PATH]{}; GetWindowsDirectoryW(windows, MAX_PATH); wchar_t root[4]={windows[0], L':', L'\\', 0};
     Text system=volumeOfPath(root); wchar_t sd[MAX_PATH]{}; if(GetEnvironmentVariableW(L"SystemDrive", sd, MAX_PATH)){Text sroot=Text(sd)+L"\\"; Text other=volumeOfPath(sroot.c_str()); if(_wcsicmp(other.c_str(), volume.c_str())==0)return true;}
-    return _wcsicmp(system.c_str(), volume.c_str())==0||pagesOn(volume);
+    if(_wcsicmp(system.c_str(), volume.c_str())==0||pagesOn(volume))return true;
+    // the active (boot) partition holds the boot files; an unreadable layout fails closed
+    DWORD disk=0; ULONGLONG offset=0;
+    if(volumeExtent(volume, disk, offset)){
+        try{for(auto& p:readDisk(disk).partitions)if(p.offset==offset&&p.boot)return true;}catch(const Failure&){return true;}
+    }
+    return false;
 }
 void requireUnprotected(const Text& volume){
     if(protectedVolume(volume))throw Failure{L"The volume holds Windows, the boot files or a page file and cannot be changed here", ERROR_ACCESS_DENIED, false};

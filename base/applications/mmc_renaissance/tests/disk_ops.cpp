@@ -80,7 +80,33 @@ int wmain(int argc,wchar_t** argv){
          try{createPartition(disk,50*mib,8*mib,7);return 69;}catch(const Failure& f){if(f.code!=ERROR_NOT_SUPPORTED)return 70;}
          try{deletePartition(disk,mib);return 71;}catch(const Failure& f){if(f.code!=ERROR_NOT_SUPPORTED)return 72;}
          auto after=readDisk(disk);if(after.partitions.size()!=2||after.partitions[0].offset!=mib||after.partitions[1].type!=5)return 73;}
-        initializeDisk(disk);if(!readDisk(disk).partitions.empty())return 74;
+        {Handle2 d{openRaw(disk)};if(d.h==INVALID_HANDLE_VALUE)return 74;CREATE_DISK c{};c.PartitionStyle=PARTITION_STYLE_MBR;c.Mbr.Signature=readDisk(disk).signature^0x5a5a5a5au|1;DWORD n=0;
+         if(!DeviceIoControl(d.h,IOCTL_DISK_CREATE_DISK,&c,sizeof(c),nullptr,0,&n,nullptr))return 74;DeviceIoControl(d.h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0,&n,nullptr);}
+        if(!readDisk(disk).partitions.empty())return 74;
+        // initializeDisk refuses an initialized disk and leaves its signature alone
+        {auto sig=readDisk(disk).signature;try{initializeDisk(disk);return 87;}catch(const Failure& f){if(f.code!=ERROR_ALREADY_EXISTS)return 88;}if(readDisk(disk).signature!=sig)return 89;}
+        // an active (boot-flag) partition is protected: format, letter assign and letter remove are refused
+        {
+            auto writeOne=[&](bool boot){Handle2 d{openRaw(disk)};if(d.h==INVALID_HANDLE_VALUE)return false;
+                std::vector<BYTE> buffer(sizeof(DRIVE_LAYOUT_INFORMATION_EX)+3*sizeof(PARTITION_INFORMATION_EX),0);auto info=reinterpret_cast<DRIVE_LAYOUT_INFORMATION_EX*>(buffer.data());
+                info->PartitionStyle=PARTITION_STYLE_MBR;info->PartitionCount=4;info->Mbr.Signature=readDisk(disk).signature;
+                for(DWORD i=0;i<4;++i){auto& e=info->PartitionEntry[i];e.PartitionStyle=PARTITION_STYLE_MBR;e.RewritePartition=TRUE;}
+                auto& a=info->PartitionEntry[0];a.StartingOffset.QuadPart=LONGLONG(mib);a.PartitionLength.QuadPart=LONGLONG(16*mib);a.PartitionNumber=1;a.Mbr.PartitionType=7;a.Mbr.BootIndicator=boot?TRUE:FALSE;a.Mbr.RecognizedPartition=TRUE;a.Mbr.HiddenSectors=2048;
+                DWORD n=0;bool ok=DeviceIoControl(d.h,IOCTL_DISK_SET_DRIVE_LAYOUT_EX,buffer.data(),DWORD(buffer.size()),nullptr,0,&n,nullptr)!=FALSE;DeviceIoControl(d.h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0,&n,nullptr);return ok;};
+            if(!writeOne(true))return 90;
+            auto active=readDisk(disk);if(active.partitions.size()!=1||!active.partitions[0].boot)return 91;
+            Text bootVolume=partitionVolume(disk,mib,15000);if(!protectedVolume(bootVolume))return 92;
+            wchar_t bl=0;for(wchar_t c=L'R';c<=L'Z'&&!bl;++c){wchar_t r[4]={c,L':',L'\\',0};if(GetDriveTypeW(r)==DRIVE_NO_ROOT_DIR)bl=c;}
+            if(!bl)return 93;
+            wchar_t mp[4]={bl,L':',L'\\',0};if(!SetVolumeMountPointW(mp,bootVolume.c_str()))return 94;
+            try{formatVolumeRoot(mp,L"NTFS",L"X",true);return 95;}catch(const Failure& f){if(f.code!=ERROR_ACCESS_DENIED)return 96;}
+            try{assignDriveLetter(bootVolume,L'Q');return 97;}catch(const Failure& f){if(f.code!=ERROR_ACCESS_DENIED)return 98;}
+            try{removeDriveLetter(bl);return 99;}catch(const Failure& f){if(f.code!=ERROR_ACCESS_DENIED)return 100;}
+            if(driveLetters(bootVolume)!=std::vector<wchar_t>{bl})return 101;
+            DeleteVolumeMountPointW(mp);
+            if(!writeOne(false))return 102;
+            deletePartition(disk,mib);if(!readDisk(disk).partitions.empty())return 103;
+        }
         // the system volume is protected: delete partition, format and letter change are refused and nothing changes
         {
             wchar_t windows[MAX_PATH]{};GetWindowsDirectoryW(windows,MAX_PATH);wchar_t root[4]={windows[0],L':',L'\\',0},volume[MAX_PATH]{};

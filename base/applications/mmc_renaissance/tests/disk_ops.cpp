@@ -9,6 +9,7 @@ namespace {
 struct Handle2{HANDLE h;~Handle2(){if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);}};
 HANDLE openRaw(DWORD disk){wchar_t path[64];wsprintfW(path,L"\\\\.\\PhysicalDrive%lu",disk);return CreateFileW(path,GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);}
 Text readText(const wchar_t* path){HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return {};char b[256]{};DWORD n=0;ReadFile(f,b,sizeof(b)-1,&n,nullptr);CloseHandle(f);return Text(b,b+n);}
+bool wipeLayout(DWORD disk){HANDLE h=openRaw(disk);if(h==INVALID_HANDLE_VALUE)return false;DWORD n=0;bool ok=DeviceIoControl(h,IOCTL_DISK_DELETE_DRIVE_LAYOUT,nullptr,0,nullptr,0,&n,nullptr)!=FALSE;DeviceIoControl(h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0,&n,nullptr);CloseHandle(h);return ok&&!readDisk(disk).initialized;}
 bool writeText(const wchar_t* path,const char* data){HANDLE f=CreateFileW(path,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);if(f==INVALID_HANDLE_VALUE)return false;DWORD n=0;bool ok=WriteFile(f,data,DWORD(strlen(data)),&n,nullptr)!=FALSE;CloseHandle(f);return ok;}
 }
 int wmain(int argc,wchar_t** argv){
@@ -18,6 +19,7 @@ int wmain(int argc,wchar_t** argv){
             wchar_t file[]={L'R',L':',L'\\',L'p',L'.',L't',L'x',L't',0};
             if(Text(argv[1])==L"persist-1"){
                 auto blank=readDisk(disk);if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30))return 42;
+                if(!wipeLayout(disk))return 104;
                 initializeDisk(disk);createPartition(disk,mib,64*mib,7);Text volume=partitionVolume(disk,mib,15000);
                 assignDriveLetter(volume,L'R');formatVolume(L'R',L"NTFS",L"PERSIST",true);
                 if(driveLetters(volume)!=std::vector<wchar_t>{L'R'})return 52;
@@ -40,6 +42,7 @@ int wmain(int argc,wchar_t** argv){
         auto blank=readDisk(disk);
         if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30)){std::wcerr<<L"disk "<<disk<<L" refused: initialized="<<blank.initialized<<L" partitions="<<blank.partitions.size()<<L" size="<<blank.size<<std::endl;return 42;}
         const ULONGLONG mib=1ull<<20;
+        if(!wipeLayout(disk))return 104;
         initializeDisk(disk);
         if(!readDisk(disk).initialized)return 43;
         DWORD first=createPartition(disk,mib,64*mib,7),second=createPartition(disk,70*mib,32*mib,7);

@@ -224,8 +224,10 @@ void serviceSecurity(const Text& name){step(L"service security",[&]{auto d=servi
     PSID owner=nullptr;GetSecurityDescriptorOwner(sd,&owner,&def);wchar_t on[256]{},od[256]{};DWORD a=256,b2=256;SID_NAME_USE use;Text want;
     if(owner&&LookupAccountSidW(nullptr,owner,on,&a,od,&b2,&use))want=*od?Text(od)+L"\\"+on:Text(on);
     check(!d.owner.empty()&&d.owner==want,L"Owner "+d.owner+L" == stored owner "+want);
-    bool system=false;for(auto& x:d.aces)system|=x.sid==L"S-1-5-18"&&x.allow&&serviceRights(x.mask)==L"Full control";
-    check(system,L"Local System shown with Full control");});}
+    Text rights;for(auto& x:d.aces)rights+=(rights.empty()?L"":L"; ")+x.account+L": "+serviceRights(x.mask);
+    auto shownAs=[&](const wchar_t* sid,DWORD mask){for(auto& x:d.aces)if(x.sid==sid&&x.allow)return (x.mask&mask)==mask;return false;};
+    check(shownAs(L"S-1-5-32-544",SERVICE_ALL_ACCESS)&&!shownAs(L"S-1-5-18",SERVICE_ALL_ACCESS)&&shownAs(L"S-1-5-18",SERVICE_START|SERVICE_STOP)&&rights.find(L"Full control")!=Text::npos,
+        L"Administrators full control, Local System start/stop without full control (Windows default): "+rights);});}
 // device-connection: View > Devices by connection; the tree (CM_Get_Child/Sibling) and the rows (CM_Get_Parent) agree and cover SetupDi present.
 void deviceConnection(){Target t;t.byConnection=true;step(L"devices by connection",[&]{auto rows=inspect(Module::Devices,t,[]{return false;});auto nav=navigation(*lookup(L"devmgmt"),t);
     HDEVINFO h=SetupDiGetClassDevsW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT);DWORD present=0;SP_DEVINFO_DATA d{sizeof(d)};while(SetupDiEnumDeviceInfo(h,present,&d))++present;SetupDiDestroyDeviceInfoList(h);

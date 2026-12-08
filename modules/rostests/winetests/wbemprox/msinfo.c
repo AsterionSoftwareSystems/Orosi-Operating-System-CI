@@ -14,6 +14,8 @@
 #include "initguid.h"
 #include "objidl.h"
 #include "wbemcli.h"
+#include "setupapi.h"
+#include "cfgmgr32.h"
 #include "wine/test.h"
 
 static IWbemServices *services;
@@ -291,6 +293,116 @@ static void test_software_environment(void)
     ok( DUMP( L"Win32_Environment", env ) >= 1, "a Win32_Environment\n" );
 }
 
+/* Every row of one query, as "prop1|prop2|..." strings; returns the count, -1 on failure */
+static int query_rows( const WCHAR *wql_text, const WCHAR *const *props, UINT count, WCHAR rows[][300], int max )
+{
+    BSTR wql = SysAllocString( L"wql" ), query = SysAllocString( wql_text );
+    IEnumWbemClassObject *result;
+    IWbemClassObject *obj;
+    WCHAR buf[256];
+    DWORD got;
+    int n = 0;
+    UINT i;
+    HRESULT hr = IWbemServices_ExecQuery( services, wql, query, 0, NULL, &result );
+
+    SysFreeString( query );
+    SysFreeString( wql );
+    ok( hr == S_OK, "%s failed %#lx\n", wine_dbgstr_w(wql_text), hr );
+    if (hr != S_OK) return -1;
+    while (n < max && IEnumWbemClassObject_Next( result, 10000, 1, &obj, &got ) == S_OK && got)
+    {
+        rows[n][0] = 0;
+        for (i = 0; i < count; i++)
+        {
+            if (i) wcscat( rows[n], L"|" );
+            prop_text( obj, props[i], buf, ARRAY_SIZE(buf) );
+            if (wcslen( rows[n] ) + wcslen( buf ) < 290) wcscat( rows[n], buf );
+        }
+        IWbemClassObject_Release( obj );
+        n++;
+    }
+    IEnumWbemClassObject_Release( result );
+    return n;
+}
+
+/* System Information's Ports and Problem Devices pages */
+static void test_ports_problems(void)
+{
+    static const struct prop serial[] = {
+        { L"DeviceID", TRUE }, { L"Name", TRUE }, { L"PNPDeviceID", TRUE }, { L"MaxBaudRate", TRUE },
+        { L"ProviderType", TRUE }, { L"ConfigManagerErrorCode", TRUE }, { L"Status", TRUE } };
+    static const struct prop parallel[] = {
+        { L"DeviceID", TRUE }, { L"Name", TRUE }, { L"PNPDeviceID", TRUE }, { L"ConfigManagerErrorCode", TRUE },
+        { L"Status", TRUE } };
+    static const WCHAR *const id_prop[] = { L"DeviceID" };
+    static const WCHAR *const pnp_props[] = { L"DeviceID", L"ConfigManagerErrorCode", L"Status" };
+    static WCHAR rows[2048][300];
+    WCHAR value[64], data[64], id[MAX_DEVICE_ID_LEN];
+    DWORD index, vlen, dlen, type, missing = 0, present = 0, problems = 0;
+    SP_DEVINFO_DATA device;
+    HDEVINFO devices;
+    HKEY key;
+    int n, i, mapped = 0;
+
+    /* Ports: Win32_SerialPort matches the SERIALCOMM device map, name by name */
+    DUMP( L"Win32_SerialPort", serial );
+    n = query_rows( L"SELECT DeviceID FROM Win32_SerialPort", id_prop, 1, rows, 64 );
+    if (!RegOpenKeyExW( HKEY_LOCAL_MACHINE, L"HARDWARE\\DEVICEMAP\\SERIALCOMM", 0, KEY_READ, &key ))
+    {
+        for (index = 0;; index++)
+        {
+            BOOL found = FALSE;
+            vlen = ARRAY_SIZE(value);
+            dlen = sizeof(data);
+            if (RegEnumValueW( key, index, value, &vlen, NULL, &type, (BYTE *)data, &dlen )) break;
+            if (type != REG_SZ) continue;
+            mapped++;
+            for (i = 0; i < n; i++) if (!lstrcmpiW( rows[i], data )) found = TRUE;
+            ok( found, "serial port %s from SERIALCOMM is not a Win32_SerialPort\n", wine_dbgstr_w(data) );
+        }
+        RegCloseKey( key );
+    }
+    ok( n == mapped, "Win32_SerialPort: %d rows, SERIALCOMM %d ports\n", n, mapped );
+    ok( DUMP( L"Win32_ParallelPort", parallel ) >= 0, "Win32_ParallelPort query\n" );
+
+    /* Problem Devices: every present device is listed with a CM code other than 45 (not connected),
+     * and Status agrees with the code */
+    n = query_rows( L"SELECT DeviceID,ConfigManagerErrorCode,Status FROM Win32_PnPEntity", pnp_props, 3, rows,
+                    ARRAY_SIZE(rows) );
+    for (i = 0; i < n; i++)
+    {
+        WCHAR *code = wcschr( rows[i], '|' ), *status = code ? wcschr( code + 1, '|' ) : NULL;
+        ULONG problem;
+        if (!code || !status) continue;
+        problem = wcstoul( code + 1, NULL, 10 );
+        if (problem && problem != 45)
+        {
+            problems++;
+            printf( "Problem device: %ls\n", rows[i] );
+        }
+        ok( !wcscmp( status + 1, !problem ? L"OK" : problem == 45 ? L"Unknown" : L"Error" ),
+            "Win32_PnPEntity %s: status does not match its code\n", wine_dbgstr_w(rows[i]) );
+    }
+    devices = SetupDiGetClassDevsW( NULL, NULL, NULL, DIGCF_ALLCLASSES | DIGCF_PRESENT );
+    ok( devices != INVALID_HANDLE_VALUE, "SetupDiGetClassDevsW failed %lu\n", GetLastError() );
+    device.cbSize = sizeof(device);
+    for (index = 0; devices != INVALID_HANDLE_VALUE && SetupDiEnumDeviceInfo( devices, index, &device ); index++)
+    {
+        BOOL found = FALSE;
+        size_t len;
+        if (!SetupDiGetDeviceInstanceIdW( devices, &device, id, ARRAY_SIZE(id), NULL )) continue;
+        present++;
+        len = wcslen( id );
+        for (i = 0; i < n && !found; i++)
+            if (!_wcsnicmp( rows[i], id, len ) && rows[i][len] == '|' && wcsncmp( rows[i] + len, L"|45|", 4 )) found = TRUE;
+        if (!found && missing++ < 5) ok( 0, "present device %s is not a connected Win32_PnPEntity\n", wine_dbgstr_w(id) );
+    }
+    if (devices != INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList( devices );
+    ok( !missing, "%lu of %lu present devices missing from Win32_PnPEntity\n", missing, present );
+    trace( "Win32_PnPEntity: %d rows, %lu present devices, %lu problem devices; SERIALCOMM %d\n", n, present,
+           problems, mapped );
+}
+
 START_TEST(msinfo)
 {
     BSTR path = SysAllocString( L"ROOT\\CIMV2" );
@@ -314,6 +426,7 @@ START_TEST(msinfo)
         test_components();
         test_hardware_resources();
         test_software_environment();
+        test_ports_problems();
         IWbemServices_Release( services );
     }
     IWbemLocator_Release( locator );

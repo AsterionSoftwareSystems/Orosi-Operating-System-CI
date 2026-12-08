@@ -45,10 +45,15 @@ BEGIN
   MENUITEM "Live event updates",220
   MENUITEM "Import certificate into selected store...",221
   MENUITEM "Export selected certificate...",222
+  MENUITEM "Delete selected certificate...",254
+  MENUITEM "Export selected certificate as PFX...",255
+  MENUITEM "Import PFX into selected store...",256
   MENUITEM "Create local group...",223
   MENUITEM "Add group member...",224
   MENUITEM "Remove group member...",225
   MENUITEM "Create shared folder...",226
+  MENUITEM "Share permissions...",246
+  MENUITEM "Stop sharing...",247
   MENUITEM "Enable selected device...",227
   MENUITEM "Disable selected device...",228
   MENUITEM "Uninstall selected device...",243
@@ -59,6 +64,15 @@ BEGIN
   MENUITEM "Edit registry policy...",231
   MENUITEM "Mount selected volume in folder...",232
   MENUITEM "Remove folder mount point...",233
+  MENUITEM "Initialize selected disk (MBR)...",270
+  MENUITEM "Create partition on selected disk...",271
+  MENUITEM "Delete selected partition...",272
+  MENUITEM "Format selected volume...",273
+  MENUITEM "Change or remove drive letter...",274
+  MENUITEM "Create task from XML file...",250
+  MENUITEM "Delete selected task...",251
+  MENUITEM "Create task folder...",252
+  MENUITEM "Delete selected task folder...",253
   MENUITEM "Add counters...\tCtrl+N",235
   MENUITEM "Remove selected counter\tDel",236
  END
@@ -180,6 +194,7 @@ END
 #include "msconfig.rc"
 #include "devprops.rc"
 #include "svcprops.rc"
+#include "shareperm.rc"
 #pragma code_page(65001)
 #include "../upstream/base/applications/msinfo32/resource.h"
 #include "../upstream/base/applications/msinfo32/lang/en-US.rc"

@@ -187,34 +187,9 @@ HRESULT security_get_sd( IWbemClassObject *obj, IWbemContext *context, IWbemClas
 
 HRESULT security_set_sd( IWbemClassObject *obj, IWbemContext *context, IWbemClassObject *in, IWbemClassObject **out )
 {
-    VARIANT retval;
-    IWbemClassObject *sig, *out_params = NULL;
-    HRESULT hr;
-
-    FIXME("stub\n");
-
-    hr = create_signature( WBEMPROX_NAMESPACE_CIMV2, L"__SystemSecurity", L"SetSD", PARAM_OUT, &sig );
-
-    if (SUCCEEDED(hr))
-    {
-        hr = IWbemClassObject_SpawnInstance( sig, 0, &out_params );
-
-        IWbemClassObject_Release( sig );
-    }
-
-    if (SUCCEEDED(hr))
-    {
-        set_variant( VT_UI4, S_OK, NULL, &retval );
-        hr = IWbemClassObject_Put( out_params, L"ReturnValue", 0, &retval, CIM_UINT32 );
-
-        if (SUCCEEDED(hr) && out)
-        {
-            *out = out_params;
-            IWbemClassObject_AddRef( out_params );
-        }
-
-        IWbemClassObject_Release( out_params );
-    }
-
-    return hr;
+    /* Orosi: namespace security descriptors are neither stored nor enforced yet. Reporting success here would
+     * let WMI Control and scripts believe a permission change took effect, so the call fails honestly. */
+    WARN( "namespace security descriptors are not stored\n" );
+    if (out) *out = NULL;
+    return WBEM_E_NOT_SUPPORTED;
 }

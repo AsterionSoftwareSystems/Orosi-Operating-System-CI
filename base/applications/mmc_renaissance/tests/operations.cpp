@@ -8,6 +8,9 @@
 #include <cfgmgr32.h>
 #include <bcdstore.h>
 #include <sddl.h>
+#include <lm.h>
+#include <wincrypt.h>
+#include <wbemidl.h>
 #include <cstdio>
 #include <algorithm>
 using namespace orosi;
@@ -248,6 +251,92 @@ void deviceConnection(){Target t;t.byConnection=true;step(L"devices by connectio
     auto lpt=std::find_if(rows.begin(),rows.end(),[](const Row& x){return !_wcsicmp(x.value.c_str(),L"ACPI\\PNP0400\\1");});
     if(lpt!=rows.end()){Text chain=lpt->value;Text p=lpt->type;int hops=0;while(!p.empty()&&hops<16){chain+=L" <- "+p;auto up=std::find_if(rows.begin(),rows.end(),[&](const Row& x){return !_wcsicmp(x.value.c_str(),p.c_str());});p=up==rows.end()?Text{}:up->type;++hops;}
         check(chain.size()>lpt->value.size()&&chain.find(nav[0].category)!=Text::npos,L"parallel port reaches the root: "+chain);}});}
+// share-perms: Share Permissions writes == the descriptor srvsvc stores in LanmanServer\Shares\Security; Stop sharing removes the share.
+void sharePerms(){step(L"share permissions",[&]{wchar_t dir[MAX_PATH]{};GetWindowsDirectoryW(dir,MAX_PATH);Text folder=Text(dir).substr(0,3)+L"OrosiShareTest";CreateDirectoryW(folder.c_str(),nullptr);
+    Text name=L"OrosiShareTest";SHARE_INFO_2 add{};add.shi2_netname=name.data();add.shi2_type=STYPE_DISKTREE;add.shi2_path=folder.data();add.shi2_max_uses=DWORD(-1);DWORD parm=0;
+    NetShareDel(nullptr,name.data(),0);DWORD rc=NetShareAdd(nullptr,2,reinterpret_cast<LPBYTE>(&add),&parm);if(rc!=NERR_Success)throw Failure{L"NetShareAdd test share",rc,false};
+    auto initial=sharePermissions(Target{},name);check(initial.defaulted&&initial.aces.size()==1&&shareRights(initial.aces[0].mask)==L"Full Control",L"new share without a descriptor shows Everyone Full Control (no share-level restriction, as on Windows)");
+    std::vector<ShareAce> want{{L"Everyone",L"S-1-1-0",true,0x1200A9},{L"Administrators",L"S-1-5-32-544",true,0x1F01FF},{L"Guests",L"S-1-5-32-546",false,0x1301BF}};
+    setSharePermissions(Target{},name,want);
+    std::vector<BYTE> b(4096);DWORD n=DWORD(b.size());LSTATUS e=RegGetValueW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Shares\\Security",name.c_str(),RRF_RT_REG_BINARY,nullptr,b.data(),&n);
+    std::vector<Text> stored;if(e==ERROR_SUCCESS&&IsValidSecurityDescriptor(b.data())){BOOL present=FALSE,def=FALSE;PACL dacl=nullptr;GetSecurityDescriptorDacl(b.data(),&present,&dacl,&def);
+        for(DWORD i=0;present&&dacl&&i<dacl->AceCount;++i){ACE_HEADER* a=nullptr;if(!GetAce(dacl,i,reinterpret_cast<void**>(&a)))continue;auto x=reinterpret_cast<ACCESS_ALLOWED_ACE*>(a);
+            LPWSTR sid=nullptr;ConvertSidToStringSidW(&x->SidStart,&sid);wchar_t m[16];swprintf(m,16,L"%08lX",x->Mask);stored.push_back(Text(a->AceType==ACCESS_DENIED_ACE_TYPE?L"D;":L"A;")+(sid?sid:L"?")+L";"+m);if(sid)LocalFree(sid);}}
+    Text list;for(auto& v:stored)list+=(list.empty()?L"":L" ")+v;
+    check(stored==std::vector<Text>{L"D;S-1-5-32-546;001301BF",L"A;S-1-1-0;001200A9",L"A;S-1-5-32-544;001F01FF"},L"stored descriptor (registry) == written entries, deny first: "+list);
+    auto back=sharePermissions(Target{},name);Text shown;for(auto& a:back.aces)shown+=(shown.empty()?L"":L"; ")+a.account+L" "+(a.allow?L"Allow ":L"Deny ")+shareRights(a.mask);
+    check(!back.defaulted&&back.aces.size()==3&&!back.aces[0].allow&&shareRights(back.aces[2].mask)==L"Full Control",L"dialog reads it back: "+shown);
+    stopSharing(Target{},name);LPBYTE gone=nullptr;rc=NetShareGetInfo(nullptr,name.data(),1,&gone);if(gone)NetApiBufferFree(gone);
+    n=DWORD(b.size());e=RegGetValueW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Shares",name.c_str(),RRF_RT_ANY,nullptr,b.data(),&n);
+    check(rc==NERR_NetNameNotFound&&e==ERROR_FILE_NOT_FOUND,L"Stop sharing: NetShareGetInfo "+std::to_wstring(rc)+L", Shares registry value "+std::to_wstring(e));
+    DWORD code=0;try{stopSharing(Target{},L"IPC$");}catch(const Failure& f){code=f.code;}
+    check(code==ERROR_ACCESS_DENIED,L"Stop sharing IPC$ refused ("+std::to_wstring(code)+L")");RemoveDirectoryW(folder.c_str());});}
+// cert-pfx: Delete / Export PFX / Import PFX on a disposable self-signed certificate in Current User\MY; the
+// readback is the registry store (HKCU\Software\Microsoft\SystemCertificates\MY\Certificates\<SHA-1>) and a fresh PFX parse.
+void certPfx(){step(L"certificates pfx",[&]{
+    wchar_t container[64];swprintf(container,64,L"OrosiPfxTest%lu",GetTickCount());HCRYPTPROV prov=0;HCRYPTKEY key=0;
+    if(!CryptAcquireContextW(&prov,container,MS_ENHANCED_PROV_W,PROV_RSA_FULL,CRYPT_NEWKEYSET))throw Failure{L"Create test key container",GetLastError(),false};
+    if(!CryptGenKey(prov,AT_KEYEXCHANGE,(2048u<<16)|CRYPT_EXPORTABLE,&key))throw Failure{L"Generate test key",GetLastError(),false};CryptDestroyKey(key);CryptReleaseContext(prov,0);
+    BYTE name[256];DWORD nn=sizeof(name);if(!CertStrToNameW(X509_ASN_ENCODING,L"CN=Orosi PFX test",CERT_X500_NAME_STR,nullptr,name,&nn,nullptr))throw Failure{L"Encode test subject",GetLastError(),false};
+    CERT_NAME_BLOB subject{nn,name};CRYPT_KEY_PROV_INFO kpi{container,const_cast<LPWSTR>(MS_ENHANCED_PROV_W),PROV_RSA_FULL,0,0,nullptr,AT_KEYEXCHANGE};
+    PCCERT_CONTEXT self=CertCreateSelfSignCertificate(0,&subject,0,&kpi,nullptr,nullptr,nullptr,nullptr);if(!self)throw Failure{L"Create self-signed test certificate",GetLastError(),false};
+    HCERTSTORE my=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,CERT_SYSTEM_STORE_CURRENT_USER,L"MY");
+    BYTE sha1[20];DWORD hn=20;CertGetCertificateContextProperty(self,CERT_SHA1_HASH_PROP_ID,sha1,&hn);
+    bool added=my&&CertAddCertificateContextToStore(my,self,CERT_STORE_ADD_REPLACE_EXISTING,nullptr);CertFreeCertificateContext(self);if(my)CertCloseStore(my,0);
+    if(!added)throw Failure{L"Add test certificate to MY",GetLastError(),false};
+    Text hex;for(DWORD i=0;i<hn;++i){wchar_t b[3];swprintf(b,3,L"%02X",sha1[i]);hex+=b;}Text regKey=L"Software\\Microsoft\\SystemCertificates\\MY\\Certificates\\"+hex;
+    auto inRegistry=[&]{HKEY k=nullptr;bool ok=RegOpenKeyExW(HKEY_CURRENT_USER,regKey.c_str(),0,KEY_READ,&k)==ERROR_SUCCESS;if(k)RegCloseKey(k);return ok;};
+    Row row{L"Orosi PFX test",L"MY",L"Orosi PFX test",std::vector<BYTE>(sha1,sha1+hn)};
+    check(inRegistry()&&certificateHasKey(Target{},row),L"test certificate "+hex+L" in the MY registry store with its private key");
+    wchar_t tmp[MAX_PATH];GetTempPathW(MAX_PATH,tmp);Text pfx=Text(tmp)+L"orosi-pfx-test.pfx";const Text pass=L"Orosi-pfx-1";
+    OutputDebugStringW(L"CERTPFX export\n");exportPfx(Target{},row,pfx,pass,true);OutputDebugStringW(L"CERTPFX exported\n");
+    std::vector<BYTE> bytes;{HANDLE f=CreateFileW(pfx.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(f!=INVALID_HANDLE_VALUE){bytes.resize(GetFileSize(f,nullptr));DWORD r=0;ReadFile(f,bytes.data(),DWORD(bytes.size()),&r,nullptr);CloseHandle(f);}}
+    CRYPT_DATA_BLOB blob{DWORD(bytes.size()),bytes.data()};HCERTSTORE parsed=bytes.empty()?nullptr:PFXImportCertStore(&blob,pass.c_str(),PKCS12_NO_PERSIST_KEY);bool same=false,withKey=false;
+    if(parsed){CRYPT_HASH_BLOB hb{hn,sha1};PCCERT_CONTEXT c=CertFindCertificateInStore(parsed,X509_ASN_ENCODING,0,CERT_FIND_HASH,&hb,nullptr);same=c!=nullptr;
+        DWORD n=0;withKey=c&&(CertGetCertificateContextProperty(c,CERT_KEY_PROV_INFO_PROP_ID,nullptr,&n)||CertGetCertificateContextProperty(c,CERT_KEY_CONTEXT_PROP_ID,nullptr,&n));if(c)CertFreeCertificateContext(c);CertCloseStore(parsed,0);}
+    check(PFXIsPFXBlob(&blob)&&same&&withKey,L"Export PFX: "+std::to_wstring(bytes.size())+L" bytes, a fresh parse holds the same certificate (SHA-1) with a private key");
+    OutputDebugStringW(L"CERTPFX delete\n");deleteCertificate(Target{},row);
+    check(!inRegistry(),L"Delete: the certificate's registry key is gone");
+    OutputDebugStringW(L"CERTPFX badpass\n");DWORD code=0;try{importPfx(Target{},L"MY",pfx,L"wrong-password");}catch(const Failure& f){code=f.code;}
+    check(code!=0&&!inRegistry(),L"Import PFX with a wrong password refused ("+std::to_wstring(code)+L"), nothing added");
+    OutputDebugStringW(L"CERTPFX import\n");size_t n=importPfx(Target{},L"MY",pfx,pass);
+    check(n==1&&inRegistry()&&certificateHasKey(Target{},row),L"Import PFX: "+std::to_wstring(n)+L" certificate back in the MY registry store, with its private key");
+    // exportability: a default import is non-exportable (as the Windows wizard); the user can opt in
+    Text pfx2=Text(tmp)+L"orosi-pfx-test2.pfx";DeleteFileW(pfx2.c_str());DWORD refused=0;
+    try{exportPfx(Target{},row,pfx2,pass,true);}catch(const Failure& f){refused=f.code;}
+    check(refused!=0&&GetFileAttributesW(pfx2.c_str())==INVALID_FILE_ATTRIBUTES,L"after a default import the key is not exportable: export with key refused (0x"+[&]{wchar_t b[16];swprintf(b,16,L"%08lX",refused);return Text(b);}()+L"), no PFX written");
+    deleteCertificate(Target{},row);n=importPfx(Target{},L"MY",pfx,pass,true);exportPfx(Target{},row,pfx2,pass,true);
+    check(n==1&&GetFileAttributesW(pfx2.c_str())!=INVALID_FILE_ATTRIBUTES,L"import with \"Mark this key as exportable\": export with key works again");DeleteFileW(pfx2.c_str());
+    {   // a key generated without CRYPT_EXPORTABLE stays inside the CSP through the PROV_INFO fallback
+        wchar_t c2[64];swprintf(c2,64,L"OrosiPfxNoExp%lu",GetTickCount());HCRYPTPROV p2=0;HCRYPTKEY k2=0;
+        if(!CryptAcquireContextW(&p2,c2,MS_ENHANCED_PROV_W,PROV_RSA_FULL,CRYPT_NEWKEYSET)||!CryptGenKey(p2,AT_KEYEXCHANGE,2048u<<16,&k2))throw Failure{L"Create non-exportable test key",GetLastError(),false};
+        CryptDestroyKey(k2);CryptReleaseContext(p2,0);
+        BYTE nm2[256];DWORD n2=sizeof(nm2);CertStrToNameW(X509_ASN_ENCODING,L"CN=Orosi PFX non-exportable",CERT_X500_NAME_STR,nullptr,nm2,&n2,nullptr);CERT_NAME_BLOB s2{n2,nm2};
+        CRYPT_KEY_PROV_INFO kp2{c2,const_cast<LPWSTR>(MS_ENHANCED_PROV_W),PROV_RSA_FULL,0,0,nullptr,AT_KEYEXCHANGE};
+        PCCERT_CONTEXT c=CertCreateSelfSignCertificate(0,&s2,0,&kp2,nullptr,nullptr,nullptr,nullptr);if(!c)throw Failure{L"Create non-exportable test certificate",GetLastError(),false};
+        BYTE h2[20];DWORD hl=20;CertGetCertificateContextProperty(c,CERT_SHA1_HASH_PROP_ID,h2,&hl);HCERTSTORE s=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,CERT_SYSTEM_STORE_CURRENT_USER,L"MY");
+        if(s){CertAddCertificateContextToStore(s,c,CERT_STORE_ADD_REPLACE_EXISTING,nullptr);CertCloseStore(s,0);}CertFreeCertificateContext(c);
+        Row r2{L"Orosi PFX non-exportable",L"MY",L"",std::vector<BYTE>(h2,h2+hl)};DWORD e2=0;
+        try{exportPfx(Target{},r2,pfx2,pass,true);}catch(const Failure& f){e2=f.code;}
+        check(certificateHasKey(Target{},r2)&&e2!=0&&GetFileAttributesW(pfx2.c_str())==INVALID_FILE_ATTRIBUTES,L"key created without CRYPT_EXPORTABLE: export with key refused (0x"+[&]{wchar_t b[16];swprintf(b,16,L"%08lX",e2);return Text(b);}()+L"), no PFX written");
+        deleteCertificate(Target{},r2);CryptAcquireContextW(&p2,c2,MS_ENHANCED_PROV_W,PROV_RSA_FULL,CRYPT_DELETEKEYSET);}
+    deleteCertificate(Target{},row);DeleteFileW(pfx.c_str());CryptAcquireContextW(&prov,container,MS_ENHANCED_PROV_W,PROV_RSA_FULL,CRYPT_DELETEKEYSET);
+    check(!inRegistry(),L"cleanup: test certificate removed");});}
+// wmi-setsd: __SystemSecurity.GetSD answers; SetSD fails with WBEM_E_NOT_SUPPORTED instead of reporting a write that never happens.
+void wmiSetSd(){step(L"wmi setsd",[&]{
+    CoInitializeEx(nullptr,COINIT_MULTITHREADED);IWbemLocator* loc=nullptr;IWbemServices* svc=nullptr;
+    HRESULT hr=CoCreateInstance(CLSID_WbemLocator,nullptr,CLSCTX_INPROC_SERVER,IID_IWbemLocator,reinterpret_cast<void**>(&loc));
+    BSTR ns=SysAllocString(L"ROOT\\CIMV2");if(SUCCEEDED(hr))hr=loc->ConnectServer(ns,nullptr,nullptr,nullptr,0,nullptr,nullptr,&svc);SysFreeString(ns);
+    if(FAILED(hr))throw Failure{L"Connect ROOT\\CIMV2",DWORD(hr),false};
+    BSTR cls=SysAllocString(L"__SystemSecurity"),get=SysAllocString(L"GetSD"),set=SysAllocString(L"SetSD");IWbemClassObject* out=nullptr;
+    hr=svc->ExecMethod(cls,get,0,nullptr,nullptr,&out,nullptr);VARIANT sd;VariantInit(&sd);bool haveSd=SUCCEEDED(hr)&&out&&SUCCEEDED(out->Get(L"SD",0,&sd,nullptr,nullptr))&&sd.vt==(VT_ARRAY|VT_UI1);
+    if(out)out->Release();check(haveSd,L"GetSD returns a descriptor (hr 0x"+std::to_wstring(hr)+L")");
+    IWbemClassObject *klass=nullptr,*inDef=nullptr,*in=nullptr;out=nullptr;HRESULT setHr=E_FAIL;
+    if(SUCCEEDED(svc->GetObject(cls,0,nullptr,&klass,nullptr))&&SUCCEEDED(klass->GetMethod(L"SetSD",0,&inDef,nullptr))&&inDef&&SUCCEEDED(inDef->SpawnInstance(0,&in))){
+        in->Put(L"SD",0,&sd,0);setHr=svc->ExecMethod(cls,set,0,nullptr,in,&out,nullptr);}
+    check(setHr==WBEM_E_NOT_SUPPORTED&&!out,L"SetSD refused with WBEM_E_NOT_SUPPORTED (hr 0x"+[&]{wchar_t b[16];swprintf(b,16,L"%08lX",ULONG(setHr));return Text(b);}()+L"), no success result");
+    if(out)out->Release();if(in)in->Release();if(inDef)inDef->Release();if(klass)klass->Release();VariantClear(&sd);
+    SysFreeString(cls);SysFreeString(get);SysFreeString(set);svc->Release();loc->Release();});}
 // manifest: each entry point carries the Windows 11 execution level (read from its RT_MANIFEST).
 void manifests(){wchar_t sys[MAX_PATH]{};GetSystemDirectoryW(sys,MAX_PATH);
     const std::pair<const wchar_t*,const wchar_t*> want[]={{L"mmc.exe",L"highestAvailable"},{L"eventvwr.exe",L"highestAvailable"},{L"perfmon.exe",L"highestAvailable"},{L"msinfo32.exe",L"asInvoker"},{L"msconfig.exe",L"requireAdministrator"}};
@@ -268,6 +357,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

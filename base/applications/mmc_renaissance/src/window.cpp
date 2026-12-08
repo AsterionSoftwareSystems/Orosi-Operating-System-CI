@@ -18,7 +18,7 @@
 #include <optional>
 namespace orosi {
 namespace {
-enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev};
+enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection};
 constexpr UINT Ready=WM_APP+1;
 struct Job{Module mode;Target target;unsigned serial;Text securityItem;};
 struct Response{Rows rows;Text error,securityItem,descriptor;};
@@ -177,12 +177,15 @@ private:
             target.machine=name;cpu.reset();refresh();return;}
         if(id>=ThemeSystem&&id<=ThemeDark){appearance=id-ThemeSystem;theme();return;}
         if(id==MachineCerts){target.machineCertificates=!target.machineCertificates;CheckMenuItem(GetMenu(h),id,MF_BYCOMMAND|(target.machineCertificates?MF_CHECKED:MF_UNCHECKED));refresh();return;}
+        if(id==HiddenDevices&&active->id==Module::Devices){target.hiddenDevices=!target.hiddenDevices;buildTree(*active);refresh();return;}
+        if(id==ByConnection&&active->id==Module::Devices){target.byConnection=!target.byConnection;buildTree(*active);refresh();return;}
         if(id==SelectChannel&&active->id==Module::Events){if(chooseChannel(h,target))refresh();return;}
         if(id==LiveEvents&&active->id==Module::Events){live=!live;if(live)SetTimer(h,1,2000,nullptr);else KillTimer(h,1);return;}
         if((id==ImportCert||id==ExportCert)&&active->id==Module::Certificates){if(auto r=selected()){auto copy=*r;certificateFile(h,target,copy,id==ImportCert);refresh();}return;}
         if(id==231&&active->id==Module::Policy){if(auto r=selected())editRegistryPolicy(h,target,r->type==L"Computer configuration");refresh();return;}
         if((id==MountFolder||id==UnmountFolder)&&active->id==Module::Disks){manageObject(h,id,target,selected());refresh();return;}
         if(id>=DiskInitialize&&id<=DiskLetter){if(active->id==Module::Disks){manageObject(h,id,target,selected());refresh();}return;}
+        if(id>=NewTask&&id<=DeleteTaskFolder){if(active->id==Module::Tasks){manageObject(h,id,target,selected());refresh();}return;}
         if(id>=CreateGroup&&id<=EndTask){
             Module applies=id<=RemoveMember?Module::Users:id==CreateShare?Module::Shares:id<=DisableDevice?Module::Devices:Module::Tasks;
             if(active->id==applies){manageObject(h,id,target,selected());refresh();}return;}
@@ -217,6 +220,7 @@ private:
             Text registration=row->value;wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFilter=L"Management consoles (*.msc)\0*.msc\0";of.lpstrDefExt=L"msc";of.lpstrFile=path;of.nMaxFile=32768;of.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
             if(GetSaveFileNameW(&of))saveRegisteredConsole(registration,path);return;}
         if(id==Properties&&active->id==Module::Devices&&target.machine.empty()){if(showDeviceProperties(h,row->value))refresh();return;}
+        if(id==Properties&&active->id==Module::Services){if(showServiceProperties(h,target,row->name))refresh();return;}
         if(id==Properties){detail=itemDetails(active->id,target,*row);DialogBoxParamW(nullptr,MAKEINTRESOURCEW(3),h,detailDialog,reinterpret_cast<LPARAM>(detail.c_str()));return;}
         if(id==ReadPermissions&&hasPermissions(active->id)){
             std::lock_guard guard(worker->lock);auto n=++worker->serial;worker->result.reset();worker->job=Job{active->id,target,n,row->name};worker->cv.notify_one();SetWindowTextW(status,L"Reading permissions...");return;}
@@ -255,6 +259,8 @@ private:
                 if(auto r=selected())allowed|=active->id==Module::Certificates||active->id==Module::Tasks||!settingLabel(active->id,*r).empty();
                 ModifyMenuW(menu,Editor,MF_BYCOMMAND|MF_STRING|(allowed&&!loading&&failure.empty()?MF_ENABLED:MF_GRAYED),Editor,action);}
             for(int id:{int(Start),int(Stop),int(PauseService),int(ResumeService),int(RestartService)})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Services&&selected()?MF_ENABLED:MF_GRAYED));
+            EnableMenuItem(menu,HiddenDevices,MF_BYCOMMAND|(active->id==Module::Devices?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,HiddenDevices,MF_BYCOMMAND|(target.hiddenDevices?MF_CHECKED:MF_UNCHECKED));
+            EnableMenuItem(menu,ByConnection,MF_BYCOMMAND|(active->id==Module::Devices&&target.machine.empty()?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,ByConnection,MF_BYCOMMAND|(target.byConnection?MF_CHECKED:MF_UNCHECKED));
             EnableMenuItem(menu,UninstallDev,MF_BYCOMMAND|(active->id==Module::Devices&&selected()&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,235,MF_BYCOMMAND|(active->id==Module::Performance&&target.machine.empty()?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,236,MF_BYCOMMAND|(active->id==Module::Performance&&target.machine.empty()&&selected()?MF_ENABLED:MF_GRAYED));
@@ -270,6 +276,9 @@ private:
                 auto row=selected();bool disk=row&&_wcsnicmp(row->name.c_str(),L"\\\\.\\PHYSICALDRIVE",17)==0,part=row&&row->name.rfind(L"Disk #",0)==0,volume=row&&row->type==L"Volume";
                 bool yes=active->id==Module::Disks&&target.machine.empty()&&((cmd==DiskInitialize||cmd==DiskCreatePartition)?disk:cmd==DiskDeletePartition?part:volume);
                 if(yes&&cmd==DiskInitialize){try{{auto cur=readDisk(DWORD(_wtoi(row->name.c_str()+17)));yes=!cur.initialized||(cur.partitions.empty()&&!cur.complex);}}catch(const Failure&){yes=false;}}
+                EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
+            for(int cmd:{NewTask,DeleteTask,NewTaskFolder,DeleteTaskFolder}){
+                bool yes=active->id==Module::Tasks&&(cmd==NewTask||cmd==NewTaskFolder||(selected()&&selected()->type==(cmd==DeleteTask?L"Scheduled task":L"Task folder")));
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
             for(int cmd:{SelectChannel,LiveEvents})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Events?MF_ENABLED:MF_GRAYED));
             CheckMenuItem(menu,LiveEvents,MF_BYCOMMAND|(active->id==Module::Events&&live?MF_CHECKED:MF_UNCHECKED));

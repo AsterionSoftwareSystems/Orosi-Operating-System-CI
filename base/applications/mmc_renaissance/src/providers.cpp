@@ -90,7 +90,7 @@ Rows services(const Target& t,const Cancel& stop){
     return out;
 }
 Rows devices(const Target& t,const Cancel& stop){
-    HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT,nullptr,remote(t),nullptr);
+    HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|(t.hiddenDevices?0:DIGCF_PRESENT),nullptr,remote(t),nullptr);
     wincheck(h!=INVALID_HANDLE_VALUE,L"Open device inventory");
     Owner<HDEVINFO,SetupDiDestroyDeviceInfoList> owner(h);Rows out;
     for(DWORD i=0;out.size()<limit;++i){
@@ -101,6 +101,11 @@ Rows devices(const Target& t,const Cancel& stop){
             if(!SetupDiGetDeviceRegistryPropertyW(h,&d,key,&type,reinterpret_cast<BYTE*>(buf),sizeof(buf)-sizeof(wchar_t),nullptr)||type!=REG_SZ)return Text{};
             return Text(buf);};
         auto label=property(SPDRP_FRIENDLYNAME);if(label.empty())label=property(SPDRP_DEVICEDESC);
+        if(t.hiddenDevices){DEVINST present=0;if(t.machine.empty()&&CM_Locate_DevNodeW(&present,id,CM_LOCATE_DEVNODE_NORMAL)!=CR_SUCCESS)label=(label.empty()?Text(id):label)+L" (not connected)";}
+        if(t.byConnection&&t.machine.empty()){ // keyed by the parent devnode so a tree node lists its children
+            Text parent;DEVINST node=0,up=0;wchar_t pid[MAX_DEVICE_ID_LEN]{};
+            if(CM_Locate_DevNodeW(&node,id,CM_LOCATE_DEVNODE_NORMAL)==CR_SUCCESS&&CM_Get_Parent(&up,node,0)==CR_SUCCESS&&CM_Get_Device_IDW(up,pid,MAX_DEVICE_ID_LEN,0)==CR_SUCCESS)parent=pid;
+            Text name=label.empty()?Text(id):label;out.push_back({name,parent,id,{},{name,property(SPDRP_CLASS),id}});continue;}
         out.push_back({label.empty()?id:label,property(SPDRP_CLASS),id});
     }
     std::stable_sort(out.begin(),out.end(),[](const Row& a,const Row& b){int c=_wcsicmp(a.type.c_str(),b.type.c_str());return c?c<0:_wcsicmp(a.name.c_str(),b.name.c_str())<0;});
@@ -220,7 +225,8 @@ Rows tasks(const Target& t,const Cancel& stop){
             out.push_back({static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"});
             if(t.machine.empty())appendTaskHistory(out,static_cast<const wchar_t*>(path),item.Get());}
         ComPtr<ITaskFolderCollection> folders;checked(folder->GetFolders(0,&folders),L"Enumerate task folders");checked(folders->get_Count(&n),L"Folder count");
-        for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");pending.push_back(child);}
+        for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");
+            _bstr_t folderPath;if(child->get_Path(folderPath.GetAddress())==S_OK)out.push_back({static_cast<const wchar_t*>(folderPath),L"Task folder",{}});pending.push_back(child);}
     }return out;
 }
 // Local Security Policy read tree. Each row's type is the navigation category (views.cpp)

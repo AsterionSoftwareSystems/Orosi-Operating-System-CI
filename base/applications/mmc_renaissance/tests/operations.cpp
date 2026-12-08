@@ -186,8 +186,12 @@ std::vector<Text> regMulti(const Text& key,const wchar_t* value){std::vector<Tex
     if(RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),value,RRF_RT_REG_MULTI_SZ,nullptr,b,&n)==ERROR_SUCCESS)for(auto p=b;*p;p+=wcslen(p)+1)out.push_back(p);return out;}
 void serviceProps(const Text& name){Target t;Text key=L"SYSTEM\\CurrentControlSet\\Services\\"+name;
     step(L"service properties",[&]{auto d=serviceDetail(t,name);auto x=raw(name);
-        wchar_t img[1024]{};DWORD n=sizeof(img);RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"ImagePath",RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ,nullptr,img,&n); // QueryServiceConfig returns the expanded path, as on Windows
-        check(d.path==img,L"General path == registry ImagePath ("+d.path+L")");
+        // QueryServiceConfig returns a Win32 path; the registry may hold %SystemRoot%, \SystemRoot\ or system32\ forms
+        wchar_t img[1024]{},full[1024]{},windir[MAX_PATH]{};DWORD n=sizeof(img);
+        RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"ImagePath",RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ|RRF_NOEXPAND,nullptr,img,&n);
+        ExpandEnvironmentStringsW(img,full,1024);GetWindowsDirectoryW(windir,MAX_PATH);Text reg=full;
+        if(!_wcsnicmp(reg.c_str(),L"\\SystemRoot\\",12))reg=Text(windir)+reg.substr(11);else if(!_wcsnicmp(reg.c_str(),L"system32\\",9))reg=Text(windir)+L"\\"+reg;
+        check(!_wcsicmp(d.path.c_str(),reg.c_str()),L"General path == registry ImagePath ("+d.path+L" | registry "+Text(img)+L")");
         check(d.state==x.state&&d.config.startType==x.start&&!_wcsicmp(d.config.account.c_str(),x.account.c_str()),L"General status/startup, Log On account == SCM ("+std::to_wstring(d.state)+L", "+std::to_wstring(x.start)+L", "+d.config.account+L")");
         std::vector<Text> deps;for(auto& v:regMulti(key,L"DependOnService"))deps.push_back(v);for(auto& v:regMulti(key,L"DependOnGroup"))deps.push_back(v+L" (group)");
         auto sorted=[](std::vector<Text> v){for(auto& s:v)for(auto& c:s)c=towlower(c);std::sort(v.begin(),v.end());return v;};

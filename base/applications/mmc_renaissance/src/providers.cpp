@@ -335,6 +335,8 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
         if(t.machine.empty())appendRegistrations(rows);return rows;}
     case Module::Configuration:{auto startup=wmi(t,L"ROOT\\CIMV2",L"SELECT Name,Location,Command FROM Win32_StartupCommand",L"Name",L"Location",L"Command",stop);if(t.machine.empty())appendBootRows(startup);for(auto& svc:services(t,stop)){if(startup.size()>=limit)break;startup.push_back({svc.name,L"Service startup",svc.type});}return startup;}
     case Module::Disks:{auto disks=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,Model,Size FROM Win32_DiskDrive",L"DeviceID",L"Model",L"Size",stop);auto parts=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,Type,Size FROM Win32_DiskPartition",L"DeviceID",L"Type",L"Size",stop);
+        if(t.machine.empty()){auto offsets=wmi(t,L"ROOT\\CIMV2",L"SELECT DeviceID,StartingOffset,Size FROM Win32_DiskPartition",L"DeviceID",L"StartingOffset",L"Size",stop);
+            for(auto& p:parts)for(auto& o:offsets)if(o.name==p.name){ULONGLONG v=_wcstoui64(o.type.c_str(),nullptr,10);p.identity.resize(sizeof(v));std::memcpy(p.identity.data(),&v,sizeof(v));break;}}
         auto count=std::min(parts.size(),limit-disks.size());disks.insert(disks.end(),parts.begin(),parts.begin()+count);
         if(disks.size()<limit&&t.machine.empty())appendVolumes(disks,stop);return disks;}
     case Module::Performance:

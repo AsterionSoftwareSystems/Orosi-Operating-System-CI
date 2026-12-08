@@ -26,7 +26,7 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Tasks:return {L"Name",L"Folder / triggers",L"Status"};
     case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
     case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
-    case Module::Performance:return {L"Counter",L"Instance",L"Last"};
+    case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
     case Module::Information:return {L"Item",L"Category",L"Value"};
     case Module::Configuration:return {L"Startup item / service",L"Location / type",L"Command / state"};
     case Module::Security:case Module::Policy:return {L"Policy",L"Scope",L"Security Setting"};
@@ -56,6 +56,12 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
                 if(c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents")continue;
                 if(++n>256)break;add(Module::Events,c,apps,c);}}
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
+        return nav;
+    }
+    if(entry.id==Module::Information){
+        int root=add(Module::Information,L"System Summary",-1,L"summary");std::vector<std::pair<const wchar_t*,int>> index;
+        for(auto& c:infoCategories()){int parent=root;for(auto& p:index)if(c.parent&&!wcscmp(p.first,c.parent))parent=p.second;
+            index.push_back({c.key,add(Module::Information,c.title,parent,c.key)});}
         return nav;
     }
     if(entry.id==Module::Devices){ // Device Manager: the computer, then one node per device class present

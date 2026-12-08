@@ -80,7 +80,7 @@ int wmain(int argc,wchar_t** argv){
          try{createPartition(disk,50*mib,8*mib,7);return 69;}catch(const Failure& f){if(f.code!=ERROR_NOT_SUPPORTED)return 70;}
          try{deletePartition(disk,mib);return 71;}catch(const Failure& f){if(f.code!=ERROR_NOT_SUPPORTED)return 72;}
          auto after=readDisk(disk);if(after.partitions.size()!=2||after.partitions[0].offset!=mib||after.partitions[1].type!=5)return 73;}
-        {Handle2 d{openRaw(disk)};if(d.h==INVALID_HANDLE_VALUE)return 74;CREATE_DISK c{};c.PartitionStyle=PARTITION_STYLE_MBR;c.Mbr.Signature=readDisk(disk).signature^0x5a5a5a5au|1;DWORD n=0;
+        {Handle2 d{openRaw(disk)};if(d.h==INVALID_HANDLE_VALUE)return 74;CREATE_DISK c{};c.PartitionStyle=PARTITION_STYLE_MBR;c.Mbr.Signature=(readDisk(disk).signature^0x5a5a5a5au)|1;DWORD n=0;
          if(!DeviceIoControl(d.h,IOCTL_DISK_CREATE_DISK,&c,sizeof(c),nullptr,0,&n,nullptr))return 74;DeviceIoControl(d.h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0,&n,nullptr);}
         if(!readDisk(disk).partitions.empty())return 74;
         // initializeDisk refuses an initialized disk and leaves its signature alone

@@ -52,6 +52,8 @@ BEGIN
   MENUITEM "Enable selected device...",227
   MENUITEM "Disable selected device...",228
   MENUITEM "Uninstall selected device...",243
+  MENUITEM "Show &hidden devices",244
+  MENUITEM "Devices by &connection",245
   MENUITEM "Run selected task...",229
   MENUITEM "Stop selected task...",230
   MENUITEM "Edit registry policy...",231
@@ -177,6 +179,7 @@ END
 #include <commctrl.h>
 #include "msconfig.rc"
 #include "devprops.rc"
+#include "svcprops.rc"
 #pragma code_page(65001)
 #include "../upstream/base/applications/msinfo32/resource.h"
 #include "../upstream/base/applications/msinfo32/lang/en-US.rc"

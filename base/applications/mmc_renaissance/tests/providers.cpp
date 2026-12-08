@@ -11,7 +11,10 @@
 #include <msxml2.h>
 #include <comdef.h>
 #include <wrl/client.h>
+// pdh.h typedefs HLOG, which lm.h (lmerrlog.h) already defines as a struct: keep the pdh alias out of the way
+#define HLOG orosi_pdh_HLOG
 #include <pdh.h>
+#undef HLOG
 using namespace orosi;
 int wmain(int argc,wchar_t** argv){
     HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);

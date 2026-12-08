@@ -26,13 +26,13 @@ int wmain(int argc,wchar_t** argv){
         if(ss->policyClass!=PolicyClass::User)return 8;
         if(ss->displayName!=L"Screen saver timeout")return 9;
         if(ss->parentCategory!=L"ControlPanelDisplay")return 10;
-        if(ss->key!=L"Software\Policies\Microsoft\Windows\Control Panel\Desktop")return 11;
+        if(ss->key!=L"Software\\Policies\\Microsoft\\Windows\\Control Panel\\Desktop")return 11;
         if(ss->elements.size()!=1||ss->elements[0].type!=L"text"||ss->elements[0].valueName!=L"ScreenSaveTimeOut")return 12;
         // GpTestUserFlag: an On/Off policy with explicit enabled/disabled decimals.
         const AdmxPolicy* flag=find(b,L"GpTestUserFlag");
         if(!flag)return 13;
         if(!flag->hasEnabled||!flag->hasDisabled||flag->enabledValue!=L"1"||flag->disabledValue!=L"0")return 14;
-        if(flag->policyClass!=PolicyClass::User||flag->key!=L"Software\Policies\Orosi\GPTest"||flag->valueName!=L"UserFlag")return 15;
+        if(flag->policyClass!=PolicyClass::User||flag->key!=L"Software\\Policies\\Orosi\\GPTest"||flag->valueName!=L"UserFlag")return 15;
         if(flag->parentCategory!=L"Conformance")return 16;
         // GpTestUserNote: a text policy paired with the flag.
         const AdmxPolicy* note=find(b,L"GpTestUserNote");

@@ -26,7 +26,7 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Tasks:return {L"Name",L"Folder / triggers",L"Status"};
     case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
     case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
-    case Module::Performance:return {L"Counter",L"Instance",L"Last"};
+    case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
     case Module::Information:return {L"Item",L"Category",L"Value"};
     case Module::Configuration:return {L"Startup item / service",L"Location / type",L"Command / state"};
     case Module::Security:case Module::Policy:return {L"Policy",L"Scope",L"Security Setting"};
@@ -58,6 +58,12 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
         return nav;
     }
+    if(entry.id==Module::Information){
+        int root=add(Module::Information,L"System Summary",-1,L"summary");std::vector<std::pair<const wchar_t*,int>> index;
+        for(auto& c:infoCategories()){int parent=root;for(auto& p:index)if(c.parent&&!wcscmp(p.first,c.parent))parent=p.second;
+            index.push_back({c.key,add(Module::Information,c.title,parent,c.key)});}
+        return nav;
+    }
     if(entry.id==Module::Devices){ // Device Manager: the computer, then one node per device class present
         wchar_t computer[MAX_COMPUTERNAME_LENGTH+1]{};DWORD size=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(computer,&size);
         int root=add(Module::Devices,t.machine.empty()?Text(computer):t.machine,-1);
@@ -73,6 +79,16 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
             std::vector<std::pair<Text,Text>> sorted(classes.begin(),classes.end());
             std::sort(sorted.begin(),sorted.end(),[](auto& a,auto& b){return _wcsicmp(a.second.c_str(),b.second.c_str())<0;});
             for(auto& [name,desc]:sorted){add(Module::Devices,desc,root);nav.back().category=name;}}
+        return nav;
+    }
+    if(entry.id==Module::Security){ // Local Security Policy: Account Policies and Local Policies
+        int root=add(Module::Security,L"Security Settings ("+local(t)+L")",-1);
+        int account=add(Module::Security,L"Account Policies",root);
+        add(Module::Security,L"Password Policy",account);nav.back().category=L"Password Policy";
+        add(Module::Security,L"Account Lockout Policy",account);nav.back().category=L"Account Lockout Policy";
+        int localPolicies=add(Module::Security,L"Local Policies",root);
+        add(Module::Security,L"Audit Policy",localPolicies);nav.back().category=L"Audit Policy";
+        add(Module::Security,L"User Rights Assignment",localPolicies);nav.back().category=L"User Rights Assignment";
         return nav;
     }
     Text title=entry.title;

@@ -25,6 +25,20 @@ void checked(HRESULT hr,const wchar_t* where);
 void wincheck(bool success,const wchar_t* where);
 bool validMachine(const Text&);
 Rows inspect(Module,const Target&,const std::function<bool()>& cancelled);
+// System Information pages: key (Target.channel), title, parent key, CIMV2 query (none for a container) and its three fields
+// perf_session.cpp: Performance Monitor's live PDH counters, their sample rows and the Add Counters dialog
+struct PerfCounter {Text object,instance,counter;};
+Rows perfSample();
+std::vector<PerfCounter> perfCounters();
+void perfAssign(const std::vector<PerfCounter>&);
+std::vector<Text> perfObjects();
+void perfObjectItems(const Text& object,std::vector<Text>& counters,std::vector<Text>& instances);
+bool chooseCounters(HWND owner);
+struct InfoCategory {const wchar_t *key,*title,*parent,*query,*a,*b,*c;};
+const std::vector<InfoCategory>& infoCategories();
+struct InfoDocuments {Text text,xml;}; // info_report.cpp: /report and /nfo contents (UTF-16 with BOM)
+InfoDocuments infoDocuments(Target,const std::function<bool()>& stop);
+bool xmlChar(wchar_t); // a single UTF-16 unit allowed in XML 1.0 (surrogates are checked in pairs by the writer)
 bool hasPermissions(Module);
 Text permissions(Module,const Target&,const Text&);
 void enableTask(const Target&,const Text&,bool);

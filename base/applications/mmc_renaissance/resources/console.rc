@@ -64,6 +64,11 @@ BEGIN
   MENUITEM "Edit registry policy...",231
   MENUITEM "Mount selected volume in folder...",232
   MENUITEM "Remove folder mount point...",233
+  MENUITEM "Initialize selected disk (MBR)...",270
+  MENUITEM "Create partition on selected disk...",271
+  MENUITEM "Delete selected partition...",272
+  MENUITEM "Format selected volume...",273
+  MENUITEM "Change or remove drive letter...",274
   MENUITEM "Create task from XML file...",250
   MENUITEM "Delete selected task...",251
   MENUITEM "Create task folder...",252

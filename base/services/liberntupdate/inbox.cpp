@@ -32,6 +32,14 @@ bool parseHash(const std::wstring& hex,BYTE out[TIL_HASH_SIZE]){
 std::vector<std::wstring> split(const std::wstring& s){std::vector<std::wstring> f;size_t a=0;
     for(;;){size_t b=s.find(L',',a);auto t=s.substr(a,b==std::wstring::npos?std::wstring::npos:b-a);
         while(!t.empty()&&iswspace(t.front()))t.erase(0,1);while(!t.empty()&&iswspace(t.back()))t.pop_back();f.push_back(t);if(b==std::wstring::npos)break;a=b+1;}return f;}
+// A listed image must be a file directly in %SystemRoot%\System32: never a directory a user can write.
+bool systemImage(const std::wstring& listed){
+    if(listed.empty()||listed.find(L"..")!=std::wstring::npos||listed.find_first_of(L"/*?\"<>|")!=std::wstring::npos)return false;
+    WCHAR expanded[MAX_PATH],sys[MAX_PATH];DWORD n=ExpandEnvironmentStringsW(listed.c_str(),expanded,MAX_PATH);
+    UINT s=GetSystemDirectoryW(sys,MAX_PATH);if(!n||n>MAX_PATH||!s||s>=MAX_PATH)return false;
+    std::wstring path=expanded,dir=std::wstring(sys)+L"\\";
+    if(path.size()<=dir.size()||_wcsnicmp(path.c_str(),dir.c_str(),dir.size()))return false;
+    std::wstring name=path.substr(dir.size());return name.find_first_of(L"\\:%")==std::wstring::npos;}
 void journal(const LN_TARGET& target,const std::wstring& component,const std::wstring& hash,const char* phase,DWORD error){
     WCHAR* dir=LnTargetPath(&target,L"journal");if(!dir)return;DWORD e=LnEnsureDir(dir);free(dir);if(e)return;
     WCHAR* path=LnTargetPath(&target,L"journal\\til-operations.jsonl");if(!path)return;
@@ -55,6 +63,7 @@ extern "C" DWORD LnApplyTilInbox(void)
         std::wstring component=row.substr(0,eq);while(!component.empty()&&iswspace(component.back()))component.pop_back();
         auto f=split(row.substr(eq+1));BYTE hash[TIL_HASH_SIZE];
         if(f.size()!=5||!parseHash(f[1],hash)){journal(target,component,f.size()>1?f[1]:L"","row-invalid",ERROR_INVALID_DATA);continue;}
+        if(!systemImage(f[0])){journal(target,component,f[1],"path-refused",ERROR_ACCESS_DENIED);continue;}
         TIL_SNAPSHOT current{};
         if(TilReadEntry(component.c_str(),&current)==ERROR_SUCCESS&&current.Present&&!memcmp(current.Sha256,hash,TIL_HASH_SIZE)&&!_wcsicmp(current.Path,f[0].c_str())){
             journal(target,component,f[1],"present",ERROR_SUCCESS);continue;}

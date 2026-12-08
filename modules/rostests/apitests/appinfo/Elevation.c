@@ -2830,8 +2830,10 @@ TestInboxMsconfig(HANDLE Lua)
 {
     static const CHAR Tamper[] = "lnttamper = %SystemRoot%\\System32\\msconfig.exe,"
         "0000000000000000000000000000000000000000000000000000000000000000,1,0,uac/til-audit/msconfig-console.md\r\n";
-    WCHAR Image[MAX_PATH], Inf[MAX_PATH];
+    WCHAR Image[MAX_PATH], Inf[MAX_PATH], Copy[MAX_PATH];
+    CHAR Hex[TIL_HASH_SIZE * 2 + 1], PathRows[1024];
     TIL_SNAPSHOT Snapshot;
+    UINT i;
     DWORD Previous = 0, PreviousPsd = 0, PreviousUser = 0, Ignored, ExitCode, Size = 0, Written;
     BOOL HadValue = FALSE, HadPsd = FALSE, HadUser = FALSE, IgnoredHad, Prompted;
     HANDLE hFile;
@@ -2848,6 +2850,18 @@ TestInboxMsconfig(HANDLE Lua)
        Snapshot.Present, Snapshot.Roles, Snapshot.ArgumentRule);
     ok(InboxJournalHas("msconfig", "written") || InboxJournalHas("msconfig", "present"),
        "The service journal has no inbox row for msconfig\n");
+    for (i = 0; i < TIL_HASH_SIZE; i++)
+        StringCchPrintfA(Hex + 2 * i, 3, "%02x", Snapshot.Sha256[i]);
+    /* Path rows: the real msconfig hash, but a copy outside System32 or a ".." path; both refused before the write */
+    if (GetSystemWindowsDirectoryW(Copy, _countof(Copy)) < 3)
+        Copy[0] = 0;
+    Copy[2] = 0; /* the system drive root, writable by users */
+    StringCchCatW(Copy, _countof(Copy), L"\\lntpath.exe");
+    CopyFileW(Image, Copy, FALSE);
+    StringCchPrintfA(PathRows, _countof(PathRows),
+        "lntpath = %ls,%s,1,0,uac/til-audit/msconfig-console.md\r\n"
+        "lntdots = %%SystemRoot%%\\System32\\..\\System32\\msconfig.exe,%s,1,0,uac/til-audit/msconfig-console.md\r\n",
+        Copy, Hex, Hex);
 
     /* The prompt rows look for the consent window on this desktop, as the other autoElevate rows do */
     if (!SetPolicyDword(L"PromptOnSecureDesktop", 0, &PreviousPsd, &HadPsd))
@@ -2899,7 +2913,8 @@ TestInboxMsconfig(HANDLE Lua)
         return;
     }
     hFile = CreateFileW(Inf, FILE_APPEND_DATA, 0, NULL, OPEN_EXISTING, 0, NULL);
-    if (hFile != INVALID_HANDLE_VALUE && WriteFile(hFile, Tamper, sizeof(Tamper) - 1, &Written, NULL))
+    if (hFile != INVALID_HANDLE_VALUE && WriteFile(hFile, Tamper, sizeof(Tamper) - 1, &Written, NULL) &&
+        WriteFile(hFile, PathRows, (DWORD)strlen(PathRows), &Written, NULL))
     {
         CloseHandle(hFile);
         ok(RestartUpdateService(), "LiberNTUpdateSvc did not restart\n");
@@ -2907,6 +2922,13 @@ TestInboxMsconfig(HANDLE Lua)
         TilReadEntry(L"lnttamper", &Snapshot);
         ok(!Snapshot.Present, "A tampered in-box row (hash mismatch) produced an entry\n");
         ok(InboxJournalHas("lnttamper", "hash-mismatch"), "The tampered row is not journaled as hash-mismatch\n");
+        ZeroMemory(&Snapshot, sizeof(Snapshot));
+        TilReadEntry(L"lntpath", &Snapshot);
+        ok(!Snapshot.Present, "A row outside System32 with a matching hash produced an entry\n");
+        ok(InboxJournalHas("lntpath", "path-refused"), "The row outside System32 is not journaled as path-refused\n");
+        ZeroMemory(&Snapshot, sizeof(Snapshot));
+        TilReadEntry(L"lntdots", &Snapshot);
+        ok(!Snapshot.Present && InboxJournalHas("lntdots", "path-refused"), "The \"..\" row: present %d; expected no entry, journaled path-refused\n", Snapshot.Present);
     }
     else
     {

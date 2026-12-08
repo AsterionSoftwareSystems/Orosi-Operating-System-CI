@@ -45,6 +45,9 @@ BEGIN
   MENUITEM "Live event updates",220
   MENUITEM "Import certificate into selected store...",221
   MENUITEM "Export selected certificate...",222
+  MENUITEM "Delete selected certificate...",254
+  MENUITEM "Export selected certificate as PFX...",255
+  MENUITEM "Import PFX into selected store...",256
   MENUITEM "Create local group...",223
   MENUITEM "Add group member...",224
   MENUITEM "Remove group member...",225

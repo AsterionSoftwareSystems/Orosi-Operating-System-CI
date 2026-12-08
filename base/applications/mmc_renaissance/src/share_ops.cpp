@@ -20,7 +20,7 @@ SharePermissions sharePermissions(const Target& t,const Text& share){
     DWORD rc=NetShareGetInfo(host.empty()?nullptr:host.data(),const_cast<LPWSTR>(share.c_str()),502,&b.p);
     if(rc!=NERR_Success)throw Failure{L"Read share "+share,rc,false};
     auto sd=reinterpret_cast<SHARE_INFO_502*>(b.p)->shi502_security_descriptor;
-    if(!sd){out.defaulted=true;out.aces.push_back({L"Everyone",L"S-1-1-0",true,ShareRead});return out;} // no stored descriptor: Everyone Read
+    if(!sd){out.defaulted=true;out.aces.push_back({L"Everyone",L"S-1-1-0",true,ShareFull});return out;} // no stored descriptor: no share-level restriction
     BOOL present=FALSE,def=FALSE;PACL dacl=nullptr;
     if(!GetSecurityDescriptorDacl(sd,&present,&dacl,&def))throw Failure{L"Read share permissions",GetLastError(),false};
     if(!present||!dacl){out.aces.push_back({L"Everyone",L"S-1-1-0",true,ShareFull});return out;} // NULL DACL grants everything
@@ -68,7 +68,8 @@ INT_PTR CALLBACK editorProc(HWND h,UINT m,WPARAM w,LPARAM l){
         ShareAce a{accountOf(sid,e->target),ss,pick<3,masks[(pick<0?2:pick)%3]};bool replaced=false;
         for(auto& x:e->aces)if(x.sid==a.sid&&x.allow==a.allow){x=a;replaced=true;}if(!replaced)e->aces.push_back(a);fill(h,*e);SetDlgItemTextW(h,4503,L"");return TRUE;}
     case 4506:{int i=ListView_GetNextItem(GetDlgItem(h,4502),-1,LVNI_SELECTED);if(i>=0&&size_t(i)<e->aces.size()){e->aces.erase(e->aces.begin()+i);fill(h,*e);}return TRUE;}
-    case IDOK:try{setSharePermissions(e->target,e->share,e->aces);e->changed=true;EndDialog(h,IDOK);}
+    case IDOK:if(e->aces.empty()&&MessageBoxW(h,L"No group or user will have access to this share.\r\nContinue?",L"Share Permissions",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return TRUE;
+        try{setSharePermissions(e->target,e->share,e->aces);e->changed=true;EndDialog(h,IDOK);}
         catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Share Permissions",MB_ICONERROR);}return TRUE;
     case IDCANCEL:EndDialog(h,IDCANCEL);return TRUE;}
     return FALSE;

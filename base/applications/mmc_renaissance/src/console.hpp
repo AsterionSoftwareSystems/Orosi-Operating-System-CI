@@ -102,6 +102,12 @@ void setSharePermissions(const Target&,const Text& share,const std::vector<Share
 void stopSharing(const Target&,const Text& share);
 Text shareRights(DWORD mask);
 bool showSharePermissions(HWND owner,const Target&,const Text& share); // true when written
+// cert_ops.cpp: Certificates delete and PFX import/export (row.type = store, row.identity = SHA-1).
+void deleteCertificate(const Target&,const Row&);
+bool certificateHasKey(const Target&,const Row&);
+void exportPfx(const Target&,const Row&,const Text& file,const Text& password,bool withKey);
+size_t importPfx(const Target&,const Text& store,const Text& file,const Text& password);
+bool certificateCommand(HWND owner,const Target&,const Row&,int command); // 0 delete, 1 export PFX, 2 import PFX; true when the store changed
 // msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.
 struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};
 struct BootConfig{std::vector<BootEntryConfig> entries;GUID def{},current{};bool haveCurrent=false;ULONGLONG timeout=30;Text store;};

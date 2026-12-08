@@ -58,6 +58,16 @@ int wmain(int argc,wchar_t** argv){
         if(!GetVolumeInformationW(root,labelBuf,64,nullptr,nullptr,nullptr,fsBuf,32)||Text(fsBuf)!=L"NTFS"||Text(labelBuf)!=L"OT"+token.substr(0,8))return 47;
         wchar_t file[]={letter,L':',L'\\',L'p',L'r',L'o',L'o',L'f',L'.',L't',L'x',L't',0};
         if(!writeText(file,"readback")||readText(file)!=L"readback")return 48;
+        // properties read back against the raw contracts: capacity, geometry, volume label/file system/letter/space
+        {auto dp=diskProperties(disk);
+         if(dp.layout.size!=blank.size||dp.bytesPerSector==0||dp.sectors*dp.bytesPerSector!=blank.size)return 106;
+         if(dp.volumes.size()!=2||dp.volumes[0].offset!=mib||dp.volumes[0].length!=64*mib||dp.volumes[1].offset!=70*mib)return 107;
+         auto& v=dp.volumes[0];if(v.letters!=std::vector<wchar_t>{letter}||v.label!=L"OT"+token.substr(0,8)||v.fileSystem!=L"NTFS"||!v.hasFileSystem)return 108;
+         ULARGE_INTEGER freeBytes{},total{};wchar_t rt[4]={letter,L':',L'\\',0};if(!GetDiskFreeSpaceExW(rt,&freeBytes,&total,nullptr))return 109;
+         if(v.total!=total.QuadPart||v.free!=freeBytes.QuadPart||v.total==0||v.total>64*mib||v.free>v.total)return 110;
+         bool sawCapacity=false,sawVolume=false;for(auto& r:diskPropertyRows(dp))if(r.first==L"Capacity"&&r.second.find(std::to_wstring(blank.size))!=Text::npos)sawCapacity=true;
+         for(auto& r:diskVolumeRows(dp))if(r.first==L"Partition 1"&&r.second.find(L"NTFS")!=Text::npos&&r.second.find(Text(1,letter)+L":")!=Text::npos)sawVolume=true;
+         if(!sawCapacity||!sawVolume)return 111;}
         removeDriveLetter(letter);
         { wchar_t probe[4]={letter,L':',L'\\',0}; if(GetDriveTypeW(probe)!=DRIVE_NO_ROOT_DIR)return 49; }
         // delete the FIRST partition by its offset: the second must remain, so the offset (not a row index) picks the partition

@@ -18,4 +18,11 @@ void assignDriveLetter(const Text& volume, wchar_t letter);
 void removeDriveLetter(wchar_t letter);
 void formatVolumeRoot(const Text& rootPath, const Text& fileSystem, const Text& label, bool quick);
 void formatVolume(wchar_t letter, const Text& fileSystem, const Text& label, bool quick);
+// disk_props.cpp: Disk properties read back from IOCTLs and the volume APIs.
+struct DiskVolumeInfo {DWORD partition=0; ULONGLONG offset=0, length=0; BYTE type=0; bool boot=false; Text volume, label, fileSystem; std::vector<wchar_t> letters; bool hasFileSystem=false; ULONGLONG total=0, free=0;};
+struct DiskProperties {DWORD number=0; DiskLayout layout{}; Text model, bus; bool removable=false; DWORD bytesPerSector=0; ULONGLONG sectors=0; std::vector<DiskVolumeInfo> volumes;};
+DiskProperties diskProperties(DWORD disk);
+std::vector<std::pair<Text,Text>> diskPropertyRows(const DiskProperties& p);
+std::vector<std::pair<Text,Text>> diskVolumeRows(const DiskProperties& p);
+void showDiskProperties(HWND owner, DWORD disk);
 }

@@ -59,6 +59,10 @@ BEGIN
   MENUITEM "Edit registry policy...",231
   MENUITEM "Mount selected volume in folder...",232
   MENUITEM "Remove folder mount point...",233
+  MENUITEM "Create task from XML file...",250
+  MENUITEM "Delete selected task...",251
+  MENUITEM "Create task folder...",252
+  MENUITEM "Delete selected task folder...",253
   MENUITEM "Add counters...\tCtrl+N",235
   MENUITEM "Remove selected counter\tDel",236
  END

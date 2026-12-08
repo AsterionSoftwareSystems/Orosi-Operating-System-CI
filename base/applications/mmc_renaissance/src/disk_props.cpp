@@ -2,6 +2,7 @@
 #include "disk_ops.hpp"
 #include <commctrl.h>
 #include <winioctl.h>
+#include <ntddstor.h>
 #include <cstdio>
 namespace orosi {
 namespace {

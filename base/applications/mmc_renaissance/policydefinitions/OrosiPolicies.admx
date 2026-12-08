@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OrosiPolicies.admx - Orosi-authored Administrative Template, GPL-3.0-or-later.
+  Own wording (no Microsoft PolicyDefinitions text is copied). Standard ADMX schema so an
+  administrator can drop additional standards-conformant templates into this PolicyDefinitions
+  folder and the native Group Policy Editor will read them.
+
+  Every policy below maps to a registry value that a real Orosi component reads (named per policy);
+  the native console's Registry.pol apply path (GPO-2d / preglib) carries the edit to the hive and
+  gpupdate applies it. Behavioural honouring on the Orosi VM is proven by the readback legs.
+-->
+<policyDefinitions revision="1.0" schemaVersion="1.0">
+  <policyNamespaces>
+    <target prefix="orosi" namespace="Orosi.Policies.Core" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <supportedOn>
+    <definitions>
+      <definition name="SUPPORTED_Orosi1" displayName="$(string.SUPPORTED_Orosi1)" />
+    </definitions>
+  </supportedOn>
+  <categories>
+    <category name="OrosiRoot" displayName="$(string.OrosiRoot)" />
+    <category name="ControlPanelDisplay" displayName="$(string.ControlPanelDisplay)">
+      <parentCategory ref="OrosiRoot" />
+    </category>
+    <category name="Conformance" displayName="$(string.Conformance)">
+      <parentCategory ref="OrosiRoot" />
+    </category>
+  </categories>
+  <policies>
+    <!-- Consumer: the user32/desktop screen-saver path and the console's own screen-saver-timeout
+         editor (base/applications/mmc_renaissance/src/settings.cpp, Module::Policy). Stored REG_SZ
+         seconds under the User hive. -->
+    <policy name="ScreenSaverTimeout" class="User" displayName="$(string.ScreenSaverTimeout)"
+            explainText="$(string.ScreenSaverTimeout_Help)" presentation="$(presentation.ScreenSaverTimeout)"
+            key="Software\Policies\Microsoft\Windows\Control Panel\Desktop" valueName="ScreenSaveTimeOut">
+      <parentCategory ref="ControlPanelDisplay" />
+      <supportedOn ref="orosi:SUPPORTED_Orosi1" />
+      <elements>
+        <text id="ScreenSaverTimeout_Seconds" valueName="ScreenSaveTimeOut" required="true" maxLength="5" />
+      </elements>
+    </policy>
+    <!-- Consumer: GPO-2 apply conformance (no behavioural consumer); proves template -> Registry.pol
+         -> gpupdate -> HKCU readback and **DeleteValues end to end. Key: Software\Policies\Orosi\GPTest. -->
+    <policy name="GpTestUserFlag" class="User" displayName="$(string.GpTestUserFlag)"
+            explainText="$(string.GpTestUserFlag_Help)"
+            key="Software\Policies\Orosi\GPTest" valueName="UserFlag">
+      <parentCategory ref="Conformance" />
+      <supportedOn ref="orosi:SUPPORTED_Orosi1" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="GpTestUserNote" class="User" displayName="$(string.GpTestUserNote)"
+            explainText="$(string.GpTestUserNote_Help)" presentation="$(presentation.GpTestUserNote)"
+            key="Software\Policies\Orosi\GPTest" valueName="UserNote">
+      <parentCategory ref="Conformance" />
+      <supportedOn ref="orosi:SUPPORTED_Orosi1" />
+      <elements>
+        <text id="GpTestUserNote_Text" valueName="UserNote" required="true" maxLength="255" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

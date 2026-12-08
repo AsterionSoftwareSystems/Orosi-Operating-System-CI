@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OrosiPolicies.adml (en-US) - Orosi-authored, GPL-3.0-or-later. Own wording. -->
+<policyDefinitionResources revision="1.0" schemaVersion="1.0">
+  <displayName>Orosi core administrative templates</displayName>
+  <description>Group Policy settings that Orosi components honour, authored by Leeway Open Software.</description>
+  <resources>
+    <stringTable>
+      <string id="SUPPORTED_Orosi1">Orosi 1062 and later</string>
+      <string id="OrosiRoot">Orosi</string>
+      <string id="ControlPanelDisplay">Control Panel / Display</string>
+      <string id="Conformance">Group Policy conformance (test)</string>
+      <string id="ScreenSaverTimeout">Screen saver timeout</string>
+      <string id="ScreenSaverTimeout_Help">Sets the idle time, in seconds, before the screen saver starts for the signed-in user. When Enabled, Orosi writes the number of seconds to the policy value the desktop reads; a blank or Not Configured state leaves the user's own setting in place. Enter a whole number of seconds (0 to 86400).</string>
+      <string id="GpTestUserFlag">Conformance: UserFlag (DWORD)</string>
+      <string id="GpTestUserFlag_Help">Test-only policy used to prove the apply pipeline end to end. Enabled writes UserFlag=1, Disabled writes 0, Not Configured removes it. It drives no behaviour; it exists so the native editor's write can be read back from the user hive after gpupdate.</string>
+      <string id="GpTestUserNote">Conformance: UserNote (string)</string>
+      <string id="GpTestUserNote_Help">Test-only string policy paired with the UserFlag conformance policy. The value entered is written verbatim to the user hive and read back after gpupdate; Not Configured removes it.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="ScreenSaverTimeout">
+        <textBox refId="ScreenSaverTimeout_Seconds">
+          <label>Seconds of idle time:</label>
+        </textBox>
+      </presentation>
+      <presentation id="GpTestUserNote">
+        <textBox refId="GpTestUserNote_Text">
+          <label>Note text:</label>
+        </textBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

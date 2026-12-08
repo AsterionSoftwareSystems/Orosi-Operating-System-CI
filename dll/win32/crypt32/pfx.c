@@ -136,8 +136,16 @@ static BOOL set_key_prov_info( const void *ctx, HCRYPTPROV prov )
     prov_info->dwFlags     = 0;
     prov_info->cProvParam  = 0;
     prov_info->rgProvParam = NULL;
-    size = sizeof(prov_info->dwKeySpec);
-    CryptGetProvParam( prov, PP_KEYSPEC, (BYTE *)&prov_info->dwKeySpec, &size, 0 );
+    /* PP_KEYSPEC is the provider's mask of supported specs; record the spec of the imported key, as Windows does */
+    {
+        HCRYPTKEY probe;
+        prov_info->dwKeySpec = AT_SIGNATURE;
+        if (CryptGetUserKey( prov, AT_KEYEXCHANGE, &probe ))
+        {
+            prov_info->dwKeySpec = AT_KEYEXCHANGE;
+            CryptDestroyKey( probe );
+        }
+    }
 
     ret = CertSetCertificateContextProperty( ctx, CERT_KEY_PROV_INFO_PROP_ID, 0, prov_info );
 

@@ -2865,7 +2865,7 @@ TestInboxMsconfig(HANDLE Lua)
     ok(!Prompted && ExitCode == 0, "msconfig, split admin, policy 5: prompted %d, exit 0x%lx; expected a silent elevated start\n", Prompted, ExitCode);
     ExpectPrompt(Lua, "inboxarg", Image, "msconfig with an argument (rule none), policy 5");
     if (SetPolicyDword(L"ConsentPromptBehaviorAdmin", 2, &Ignored, &IgnoredHad))
-        ExpectPrompt(Lua, "inbox", Image, "msconfig, policy 2");
+        ExpectSecurePrompt(Lua, "inbox", Image, "msconfig, policy 2 (always the secure desktop)");
     else
         skip("Cannot set ConsentPromptBehaviorAdmin 2\n");
     RestorePolicyDword(L"ConsentPromptBehaviorAdmin", Previous, HadValue);

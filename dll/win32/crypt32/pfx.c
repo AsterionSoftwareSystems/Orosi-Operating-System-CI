@@ -382,8 +382,22 @@ BOOL WINAPI PFXExportCertStoreEx( HCERTSTORE store, CRYPT_DATA_BLOB *pfx, const 
         key_ctx_size = sizeof(key_ctx);
         if (!CertGetCertificateContextProperty( cert, CERT_KEY_CONTEXT_PROP_ID, &key_ctx, &key_ctx_size ))
         {
-            WARN( "no key context on certificate, error %08lx\n", GetLastError() );
-            if (flags & REPORT_NOT_ABLE_TO_EXPORT_PRIVATE_KEY)
+            /* A certificate from a store names its key by CERT_KEY_PROV_INFO_PROP_ID; acquire it as Windows does */
+            HCRYPTPROV_OR_NCRYPT_KEY_HANDLE handle = 0;
+            DWORD spec = 0;
+            BOOL free_handle = FALSE;
+
+            if (CryptAcquireCertificatePrivateKey( cert, CRYPT_ACQUIRE_USE_PROV_INFO_FLAG | CRYPT_ACQUIRE_SILENT_FLAG,
+                                                   NULL, &handle, &spec, &free_handle ) &&
+                (spec == AT_KEYEXCHANGE || spec == AT_SIGNATURE))
+                key_blob = export_capi_key( handle, spec, &key_blob_size );
+            if (handle && free_handle)
+            {
+                if (spec == CERT_NCRYPT_KEY_SPEC) NCryptFreeObject( handle );
+                else CryptReleaseContext( handle, 0 );
+            }
+            if (!key_blob) WARN( "no exportable private key for the certificate, error %08lx\n", GetLastError() );
+            if (!key_blob && (flags & REPORT_NOT_ABLE_TO_EXPORT_PRIVATE_KEY))
             {
                 SetLastError( NTE_NOT_FOUND );
                 CertFreeCertificateContext( cert );

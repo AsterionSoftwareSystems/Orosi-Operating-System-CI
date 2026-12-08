@@ -66,6 +66,8 @@ add_mmc_renaissance_program(mmc_renaissance_compatibility_tests win32cui tests/c
 add_mmc_renaissance_program(mmc_renaissance_ops_tests win32cui tests/operations.cpp resources/console.rc)
 # Independent COM host lifecycle (default mode); the "services" mode is Windows reference testing only.
 add_mmc_renaissance_program(mmc_renaissance_host_tests win32cui tests/host.cpp resources/console.rc)
+# Clean-room ADMX/ADML parser (gpedit Administrative Templates); host-runnable, no OS contracts.
+add_mmc_renaissance_program(mmc_renaissance_admx_tests win32cui tests/admx.cpp resources/console.rc)
 add_executable(mmc_renaissance_window_tests tests/window.cpp)
 set_property(TARGET mmc_renaissance_window_tests PROPERTY CXX_STANDARD 20)
 set_target_cpp_properties(mmc_renaissance_window_tests WITH_EXCEPTIONS WITH_RTTI)
@@ -89,6 +91,10 @@ endforeach()
 
 # The regression programs stay under orosi_platform for the VM legs.
 foreach(_mr_target mmc_renaissance_provider_tests mmc_renaissance_compatibility_tests mmc_renaissance_ops_tests
-                   mmc_renaissance_host_tests mmc_renaissance_window_tests)
+                   mmc_renaissance_host_tests mmc_renaissance_window_tests mmc_renaissance_admx_tests)
     add_cd_file(TARGET ${_mr_target} DESTINATION reactos/system32/orosi_platform FOR all)
 endforeach()
+
+# gpedit Administrative Templates: the Orosi-authored ADMX/ADML definitions the console reads at runtime.
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/policydefinitions/OrosiPolicies.admx DESTINATION reactos/system32/PolicyDefinitions FOR all)
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/policydefinitions/en-US/OrosiPolicies.adml DESTINATION reactos/system32/PolicyDefinitions/en-US FOR all)

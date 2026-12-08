@@ -496,6 +496,9 @@ static const struct column col_pnpentity[] =
     { L"Caption",              CIM_STRING|COL_FLAG_DYNAMIC },
     { L"ClassGuid",            CIM_STRING|COL_FLAG_DYNAMIC },
 #ifdef __REACTOS__
+    { L"ConfigManagerErrorCode", CIM_UINT32 },
+#endif
+#ifdef __REACTOS__
     { L"DeviceID",             CIM_STRING|COL_FLAG_DYNAMIC },
 #else
     { L"DeviceId",             CIM_STRING|COL_FLAG_DYNAMIC },
@@ -512,6 +515,9 @@ static const struct column col_pnpentity[] =
     { L"PNPDeviceID",          CIM_STRING|COL_FLAG_DYNAMIC },
 #endif
     { L"Service",              CIM_STRING|COL_FLAG_DYNAMIC },
+#ifdef __REACTOS__
+    { L"Status",               CIM_STRING },
+#endif
 };
 static const struct column col_printer[] =
 {
@@ -1301,6 +1307,9 @@ struct record_pnpentity
 {
     const WCHAR *caption;
     const WCHAR *class_guid;
+#ifdef __REACTOS__
+    UINT32       config_manager_error_code;
+#endif
     const WCHAR *device_id;
 #ifdef __REACTOS__
     const WCHAR *description;
@@ -1312,6 +1321,9 @@ struct record_pnpentity
     const WCHAR *pnp_device_id;
 #endif
     const WCHAR *service;
+#ifdef __REACTOS__
+    const WCHAR *status;
+#endif
 };
 struct record_printer
 {
@@ -5596,6 +5608,24 @@ static WCHAR *build_pnp_device_id( const WCHAR *class, const WCHAR *product, con
     return ret;
 }
 
+#ifdef __REACTOS__
+/* Device Manager's view of one device instance: its CM problem code (45, not connected, when the
+ * device is not present) and the Win32 Status that goes with it */
+static UINT32 pnp_problem( const WCHAR *device_id, const WCHAR **status )
+{
+    ULONG dev_status = 0, problem = 0;
+    DEVINST devinst;
+
+    *status = L"Unknown";
+    if (!device_id || CM_Locate_DevNodeW( &devinst, (DEVINSTID_W)device_id, CM_LOCATE_DEVNODE_NORMAL ) != CR_SUCCESS)
+        return CM_PROB_PHANTOM;
+    if (CM_Get_DevNode_Status( &dev_status, &problem, devinst, 0 ) != CR_SUCCESS) return 0;
+    if (!(dev_status & DN_HAS_PROBLEM)) problem = 0;
+    *status = problem ? L"Error" : L"OK";
+    return problem;
+}
+#endif
+
 static struct record_pnpentity *get_pnp_entities( UINT *count )
 {
     WCHAR class[MAX_PATH], product[MAX_PATH], instance[MAX_PATH];
@@ -5638,6 +5668,7 @@ static struct record_pnpentity *get_pnp_entities( UINT *count )
                             ret[i].name = ret[i].caption ? wcsdup( ret[i].caption ) : NULL;
                             ret[i].pnp_class = get_reg_value( key_instance, L"Class" );
                             ret[i].pnp_device_id = ret[i].device_id ? wcsdup( ret[i].device_id ) : NULL;
+                            ret[i].config_manager_error_code = pnp_problem( ret[i].device_id, &ret[i].status );
 #else
                             ret[i].manufacturer = L"The Wine Project";
                             ret[i].name = get_reg_value( key_instance, L"DeviceDesc" );
@@ -5718,6 +5749,10 @@ static enum fill_status fill_pnpentity( struct table *table, const struct expr *
         rec->pnp_device_id = entities[i].pnp_device_id;
 #endif
         rec->service      = entities[i].service;
+#ifdef __REACTOS__
+        rec->config_manager_error_code = entities[i].config_manager_error_code;
+        rec->status       = entities[i].status;
+#endif
         if (!match_row( table, row, cond, &status ))
         {
             free_row_values( table, row );
@@ -8679,6 +8714,36 @@ static const struct column col_usbcontroller[] =
     { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
 };
 
+/* Win32_SerialPort and Win32_ParallelPort: the Ports class devices, split by their PortName (COMn, LPTn) */
+static const struct column col_serialport[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"MaxBaudRate",              CIM_UINT32 },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ProviderType",             CIM_STRING },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+static const struct column col_parallelport[] =
+{
+    { L"Caption",                  CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"ConfigManagerErrorCode",   CIM_UINT32 },
+    { L"CreationClassName",        CIM_STRING },
+    { L"Description",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"DeviceID",                 CIM_STRING|COL_FLAG_DYNAMIC|COL_FLAG_KEY },
+    { L"Name",                     CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"PNPDeviceID",              CIM_STRING|COL_FLAG_DYNAMIC },
+    { L"Status",                   CIM_STRING },
+    { L"SystemCreationClassName",  CIM_STRING },
+    { L"SystemName",               CIM_STRING|COL_FLAG_DYNAMIC },
+};
+
 #pragma pack(push,1)
 struct record_keyboard
 {
@@ -8732,9 +8797,49 @@ struct record_usbcontroller
     const WCHAR *system_creation_class_name;
     const WCHAR *system_name;
 };
+struct record_serialport
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    UINT32       max_baud_rate;
+    const WCHAR *name;
+    const WCHAR *pnp_device_id;
+    const WCHAR *provider_type;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
+struct record_parallelport
+{
+    const WCHAR *caption;
+    UINT32       config_manager_error_code;
+    const WCHAR *creation_class_name;
+    const WCHAR *description;
+    const WCHAR *device_id;
+    const WCHAR *name;
+    const WCHAR *pnp_device_id;
+    const WCHAR *status;
+    const WCHAR *system_creation_class_name;
+    const WCHAR *system_name;
+};
 #pragma pack(pop)
 
-enum pnp_class_kind { PNP_KEYBOARD, PNP_POINTING, PNP_USB };
+enum pnp_class_kind { PNP_KEYBOARD, PNP_POINTING, PNP_USB, PNP_SERIAL, PNP_PARALLEL };
+
+/* PortName of a Ports class device (COM1, LPT1) from its device key */
+static WCHAR *get_port_name( HDEVINFO devices, SP_DEVINFO_DATA *device )
+{
+    WCHAR *ret = NULL;
+    HKEY key = SetupDiOpenDevRegKey( devices, device, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ );
+
+    if (key == INVALID_HANDLE_VALUE) return NULL;
+    ret = get_reg_value( key, L"PortName" );
+    RegCloseKey( key );
+    return ret;
+}
 
 /* The keyboard type that GetKeyboardType reports, named as Win32_Keyboard.Name does */
 static const WCHAR *keyboard_type_name( void )
@@ -8785,9 +8890,11 @@ static UINT32 device_problem( SP_DEVINFO_DATA *device )
 
 static enum fill_status fill_pnp_class( struct table *table, const struct expr *cond, enum pnp_class_kind kind )
 {
-    static const GUID *classes[] = { &GUID_DEVCLASS_KEYBOARD, &GUID_DEVCLASS_MOUSE, &GUID_DEVCLASS_USB };
+    static const GUID *classes[] = { &GUID_DEVCLASS_KEYBOARD, &GUID_DEVCLASS_MOUSE, &GUID_DEVCLASS_USB,
+                                     &GUID_DEVCLASS_PORTS, &GUID_DEVCLASS_PORTS };
     static const UINT sizes[] = { sizeof(struct record_keyboard), sizeof(struct record_pointingdevice),
-                                  sizeof(struct record_usbcontroller) };
+                                  sizeof(struct record_usbcontroller), sizeof(struct record_serialport),
+                                  sizeof(struct record_parallelport) };
     enum fill_status status = FILL_STATUS_UNFILTERED;
     SP_DEVINFO_DATA device;
     UINT i, row = 0, offset = 0;
@@ -8801,7 +8908,7 @@ static enum fill_status fill_pnp_class( struct table *table, const struct expr *
     device.cbSize = sizeof(device);
     for (i = 0; SetupDiEnumDeviceInfo( devices, i, &device ); i++)
     {
-        WCHAR *desc, *id;
+        WCHAR *desc, *id, *port = NULL;
         UINT32 problem = device_problem( &device );
         const WCHAR *state = problem ? L"Error" : L"OK";
 
@@ -8812,6 +8919,16 @@ static enum fill_status fill_pnp_class( struct table *table, const struct expr *
         {
             free( id );
             continue;
+        }
+        if (kind == PNP_SERIAL || kind == PNP_PARALLEL)
+        {
+            port = get_port_name( devices, &device );
+            if (!port || _wcsnicmp( port, kind == PNP_SERIAL ? L"COM" : L"LPT", 3 ))
+            {
+                free( port );
+                free( id );
+                continue;
+            }
         }
         if (!resize_table( table, row + 1, sizes[kind] ))
         {
@@ -8883,6 +9000,38 @@ static enum fill_status fill_pnp_class( struct table *table, const struct expr *
             rec->system_name                = get_computername();
             break;
         }
+        case PNP_SERIAL:
+        {
+            struct record_serialport *rec = (struct record_serialport *)(table->data + offset);
+            rec->caption                    = desc ? wcsdup( desc ) : NULL;
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_SerialPort";
+            rec->description                = desc ? wcsdup( desc ) : NULL;
+            rec->device_id                  = port;
+            rec->max_baud_rate              = 115200;
+            rec->name                       = desc;
+            rec->pnp_device_id              = id;
+            rec->provider_type              = L"RS232 Serial Port";
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
+        case PNP_PARALLEL:
+        {
+            struct record_parallelport *rec = (struct record_parallelport *)(table->data + offset);
+            rec->caption                    = desc ? wcsdup( desc ) : NULL;
+            rec->config_manager_error_code  = problem;
+            rec->creation_class_name        = L"Win32_ParallelPort";
+            rec->description                = desc ? wcsdup( desc ) : NULL;
+            rec->device_id                  = port;
+            rec->name                       = desc;
+            rec->pnp_device_id              = id;
+            rec->status                     = state;
+            rec->system_creation_class_name = L"Win32_ComputerSystem";
+            rec->system_name                = get_computername();
+            break;
+        }
         }
         if (!match_row( table, row, cond, &status ))
         {
@@ -8912,6 +9061,16 @@ static enum fill_status fill_pointingdevice( struct table *table, const struct e
 static enum fill_status fill_usbcontroller( struct table *table, const struct expr *cond )
 {
     return fill_pnp_class( table, cond, PNP_USB );
+}
+
+static enum fill_status fill_serialport( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_SERIAL );
+}
+
+static enum fill_status fill_parallelport( struct table *table, const struct expr *cond )
+{
+    return fill_pnp_class( table, cond, PNP_PARALLEL );
 }
 
 /* Hardware Resources (Win32_IRQResource, Win32_DMAChannel, Win32_DeviceMemoryAddress,
@@ -9463,6 +9622,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_NetworkAdapterConfiguration", C(col_networkadapterconfig), 0, 0, NULL, fill_networkadapterconfig },
     { L"Win32_OperatingSystem", C(col_operatingsystem), 0, 0, NULL, fill_operatingsystem },
     { L"Win32_PageFileUsage", C(col_pagefileusage), D(data_pagefileusage) },
+    { L"Win32_ParallelPort", C(col_parallelport), 0, 0, NULL, fill_parallelport },
     { L"Win32_PerfFormattedData_PerfDisk_LogicalDisk", C(col_perf_logicaldisk), 0, 0, NULL, fill_perf_logicaldisk },
     { L"Win32_PerfFormattedData_PerfOS_Memory", C(col_perf_memory), 0, 0, NULL, fill_perf_memory },
     { L"Win32_PerfFormattedData_PerfOS_Processor", C(col_perf_processor), 0, 0, NULL, fill_perf_processor },
@@ -9477,6 +9637,7 @@ static struct table cimv2_builtin_classes[] =
     { L"Win32_Process", C(col_process), 0, 0, NULL, fill_process },
     { L"Win32_Processor", C(col_processor), 0, 0, NULL, fill_processor },
     { L"Win32_QuickFixEngineering", C(col_quickfixengineering), D(data_quickfixengineering) },
+    { L"Win32_SerialPort", C(col_serialport), 0, 0, NULL, fill_serialport },
     { L"Win32_SID", C(col_sid), 0, 0, NULL, fill_sid },
     { L"Win32_Service", C(col_service), 0, 0, NULL, fill_service },
     { L"Win32_SoundDevice", C(col_sounddevice), 0, 0, NULL, fill_sounddevice },

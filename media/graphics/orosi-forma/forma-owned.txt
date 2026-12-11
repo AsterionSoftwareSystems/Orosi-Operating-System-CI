@@ -320,7 +320,6 @@ dll/shellext/cabview/res/folder.ico
 dll/shellext/cryptext/res/cerfile.ico
 dll/shellext/deskadp/resources/adapter.ico
 dll/shellext/deskmon/resources/monitor.ico
-dll/shellext/mydocs/res/documents.ico
 dll/shellext/netplwiz/res/4400.ico
 dll/shellext/netshell/res/neterror.ico
 dll/shellext/netshell/res/netidle.ico
@@ -762,6 +761,11 @@ dll/win32/tapiui/res/203.ico
 dll/win32/tapiui/res/504.ico
 dll/win32/themeui/themeui.ico
 dll/win32/url/res/102.ico
+dll/win32/url/res/103.ico
+dll/win32/url/res/104.ico
+dll/win32/url/res/105.ico
+dll/win32/url/res/106.ico
+dll/win32/url/res/107.ico
 dll/win32/userenv/res/userenv.ico
 dll/win32/wpdshext/res/701.ico
 dll/win32/wpdshext/res/702.ico

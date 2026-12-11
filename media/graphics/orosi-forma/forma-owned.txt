@@ -1542,3 +1542,5 @@ dll/win32/ieframe/contract/ICON/41755.ico
 dll/win32/ieframe/contract/ICON/42024.ico
 dll/win32/ieframe/contract/ICON/42025.ico
 dll/win32/ieframe/contract/ICON/53290.ico
+# Tanda B3: dxdiag Direct3D test texture
+base/applications/dxdiag/res/d3dtest.png

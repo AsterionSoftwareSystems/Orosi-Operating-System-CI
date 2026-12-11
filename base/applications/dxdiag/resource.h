@@ -178,3 +178,6 @@
 
 /* icon resource constants */
 #define IDI_APPICON 20000
+/* Orosi Forma texture for the Direct3D test surface (512x512 PNG). The tests draw untextured
+ * geometry today; this is the image the textured pass will map. */
+#define IDR_D3DTEST_TEXTURE 20001

@@ -910,10 +910,17 @@ void UXTHEME_ClearNonClientLiquidProperties(HWND hwnd)
     UXTHEME_ClearLiquidProperties(hwnd, DWM_BACKDROP_REGION_NONCLIENT);
 }
 
+/* A process on the light scheme (the session's, or its own: third-party programs, or one
+   that asked for it like Setup) gets a light frame as well as light controls. */
+static BOOL UXTHEME_ProcessUsesLightFrame(void)
+{
+    return DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_LIGHT || UXTHEME_UsesDefaultSysColors();
+}
+
 static BOOL UXTHEME_UseLightClasses(LPCWSTR classList, DWORD flags)
 {
     if ((flags & OTD_NONCLIENT) && !lstrcmpiW(classList, L"WINDOW"))
-        return DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_LIGHT;
+        return UXTHEME_ProcessUsesLightFrame();
     return UXTHEME_UsesDefaultSysColors();
 }
 
@@ -992,7 +999,7 @@ static void UXTHEME_ApplyLiquidProperties(HWND hwnd, LPCWSTR classList,
     }
 
     liquid = NULL;
-    if (bThemeActive && !shell && DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_LIGHT)
+    if (bThemeActive && !shell && UXTHEME_ProcessUsesLightFrame())
         liquid = MSSTYLES_OpenThemeClass(L"NonClientLight", L"Liquid", dpi);
     if (!liquid && bThemeActive)
         liquid = MSSTYLES_OpenThemeClass(role, L"Liquid", dpi);

@@ -1042,6 +1042,41 @@ DrawThemePreview(IN HDC hdcMem, IN PCOLOR_SCHEME scheme, IN PTHEME_SELECTION pSe
     return SUCCEEDED(hres);
 }
 
+static BOOL
+ApplyThemeFileWallpaper(LPCWSTR pwszFile)
+{
+    static const WCHAR szSection[] = L"Control Panel\\Desktop";
+    static const WCHAR szAbsent[] = L"\x01";
+    static const LPCWSTR szNames[] = { L"WallpaperStyle", L"TileWallpaper" };
+    WCHAR szRaw[MAX_PATH], szPath[MAX_PATH], szValue[16];
+    struct GdiplusStartupInput gdipStartup = { 1, NULL, FALSE, FALSE };
+    ULONG_PTR gdipToken;
+    HKEY hKey;
+    BOOL ret;
+    DWORD i;
+
+    GetPrivateProfileStringW(szSection, L"Wallpaper", szAbsent, szRaw, ARRAYSIZE(szRaw), pwszFile);
+    if (!wcscmp(szRaw, szAbsent) || !ExpandEnvironmentStringsW(szRaw, szPath, ARRAYSIZE(szPath)))
+        return FALSE;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, szSection, 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        for (i = 0; i < ARRAYSIZE(szNames); i++)
+        {
+            GetPrivateProfileStringW(szSection, szNames[i], szAbsent, szValue, ARRAYSIZE(szValue), pwszFile);
+            if (wcscmp(szValue, szAbsent))
+                RegSetValueExW(hKey, szNames[i], 0, REG_SZ, (LPBYTE)szValue, (DWORD)((wcslen(szValue) + 1) * sizeof(WCHAR)));
+        }
+        RegCloseKey(hKey);
+    }
+
+    if (GdiplusStartup(&gdipToken, &gdipStartup, NULL) != Ok)
+        return FALSE;
+    ret = ApplyWallpaperFile(szPath);
+    GdiplusShutdown(gdipToken);
+    return ret;
+}
+
 BOOL ActivateThemeFile(LPCWSTR pwszFile)
 {
     PTHEME pThemes;
@@ -1076,6 +1111,11 @@ BOOL ActivateThemeFile(LPCWSTR pwszFile)
                 styleFile = styleBuf;
             if (themeColor[0]) pColor = themeColor;
             if (themeSize[0])  pSize = themeSize;
+
+            /* A .theme without [VisualStyles] Path keeps the current visual style. */
+            ret = ApplyThemeFileWallpaper(pwszFile);
+            if (!rawPath[0])
+                goto cleanup;
         }
 
         /* When the .theme named no colour (or this was a plain .msstyles path), keep the user's current colour. */

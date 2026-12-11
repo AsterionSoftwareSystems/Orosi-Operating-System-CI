@@ -790,3 +790,19 @@ win32ss/user/user32/resources/oic_ques.ico
 win32ss/user/user32/resources/oic_reactos.ico
 win32ss/user/user32/resources/oic_sample.ico
 win32ss/user/user32/resources/oic_shield.ico
+# Tanda B3 (integracion total 2026-12-11): Windows contract IDs (-deberia) and adicionales
+base/applications/cleanmgr/cleanmgr/resources/contract_104.ico
+base/applications/cleanmgr/cleanmgr/resources/contract_111.ico
+base/applications/cleanmgr/cleanmgr/resources/contract_113.ico
+base/applications/control/resources/control_101.ico
+base/applications/notepad/res/caption_300.ico
+base/applications/notepad/res/caption_301.ico
+base/applications/notepad/res/caption_302.ico
+base/applications/notepad/res/notepad_contract.ico
+base/applications/regedit/res/contract_201.ico
+base/applications/regedit/res/contract_203.ico
+base/applications/regedit/res/contract_205.ico
+base/applications/regedit/res/contract_206.ico
+base/shell/cmd/res/terminal_contract.ico
+dll/cpl/ncpa/res/ncpa_1001.ico
+dll/cpl/powercfg/resources/suspension.ico

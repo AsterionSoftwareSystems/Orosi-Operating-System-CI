@@ -29,6 +29,8 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 /* Icons */
 IDI_CALC ICON "res/calc.ico"
+/* Windows contract name (Orosi Forma calc.exe-deberia); same master, superset of the contract sizes. */
+IDI_CALC_ICON ICON "res/calc.ico"
 
 /* Manifest */
 #include <reactos/manifest_exe.rc>

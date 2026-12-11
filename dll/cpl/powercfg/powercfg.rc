@@ -26,6 +26,7 @@ IDI_ACDC ICON "resources/acdc.ico"
 IDI_DC ICON "resources/dc.ico"
 IDI_SCREEN ICON "resources/screen.ico"
 IDI_HIBERNATE ICON "resources/hibernate.ico"
+IDI_SUSPEND ICON "resources/suspension.ico"
 
 IDI_BAT_CHARGE_CRIT ICON "resources/batterychargingcritical.ico"
 IDI_BAT_CHARGE_LOW  ICON "resources/batterycharginglow.ico"

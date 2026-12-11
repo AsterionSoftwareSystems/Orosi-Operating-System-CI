@@ -88,6 +88,9 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 /* @makedep: ietoolbar.bmp */
 IDB_IETOOLBAR BITMAP "resources/ietoolbar.bmp"
+/* Orosi Forma dark variants (light ink for dark surfaces): light ID + 0x4000. Packaged for the
+ * app dark surface; until the app paints one, the light bitmap above stays in use. */
+17784 BITMAP "resources/ietoolbar_dark.bmp"
 
 #ifdef __REACTOS__
 IDC_PAGEICO ICON "resources/pages.ico"

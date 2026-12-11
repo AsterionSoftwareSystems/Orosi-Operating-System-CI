@@ -19,6 +19,9 @@ IDI_ICON ICON "res/wordpad.ico"
 
 /* main toolbar icons */
 IDB_TEXTTOOLBAR BITMAP "res/toolbar.bmp"
+/* Orosi Forma dark variants (light ink for dark surfaces): light ID + 0x4000. Packaged for the
+ * app dark surface; until the app paints one, the light bitmap above stays in use. */
+IDB_TEXTTOOLBAR_DARK BITMAP "res/toolbar_dark.bmp"
 
 #include <reactos/manifest_exe.rc>
 

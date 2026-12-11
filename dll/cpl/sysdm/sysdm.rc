@@ -23,6 +23,10 @@ IDI_DOWN ICON "resources/down.ico"
 IDI_ADDHW ICON "resources/addhw.ico"
 IDB_ROSBMP BITMAP "resources/rosbitmap.bmp"
 IDB_ROSMASK BITMAP "resources/rosbitmap_mask.bmp"
+/* Orosi Forma dark variants (light ink for dark surfaces): light ID + 0x4000. Packaged for the
+ * app dark surface; until the app paints one, the light bitmap above stays in use. */
+16439 BITMAP "resources/rosbitmap_dark.bmp"
+16440 BITMAP "resources/rosbitmap_mask_dark.bmp"
 
 RC_LICENSE RTDATA "resources/gpl.txt"
 

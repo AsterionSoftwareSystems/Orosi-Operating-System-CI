@@ -22,6 +22,16 @@ IDB_SEEKBACKICON BITMAP "resources/seekback.bmp"
 IDB_SEEKFORWICON BITMAP "resources/seekforw.bmp"
 IDB_FORWARDICON BITMAP "resources/forward.bmp"
 IDB_PAUSEICON BITMAP "resources/pause.bmp"
+/* Orosi Forma dark variants (light ink for dark surfaces): light ID + 0x4000. Packaged for the
+ * app dark surface; until the app paints one, the light bitmap above stays in use. */
+16434 BITMAP "resources/play_dark.bmp"
+16435 BITMAP "resources/stop_dark.bmp"
+16436 BITMAP "resources/eject_dark.bmp"
+16437 BITMAP "resources/backward_dark.bmp"
+16438 BITMAP "resources/seekback_dark.bmp"
+16439 BITMAP "resources/seekforw_dark.bmp"
+16440 BITMAP "resources/forward_dark.bmp"
+16441 BITMAP "resources/pause_dark.bmp"
 
 #include <reactos/manifest_exe.rc>
 

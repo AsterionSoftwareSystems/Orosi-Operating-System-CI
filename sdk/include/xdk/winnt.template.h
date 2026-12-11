@@ -40,6 +40,9 @@
 #include <basetsd.h>
 #include <guiddef.h>
 #include <intrin.h>
+/* The _VCRT_*_INTRINSICS selectors used below come from our vcruntime; the toolset
+   intrin.h (cppstl17 modules under MSVC) does not define them. */
+#include <intrin_target.h>
 
 #undef __need_wchar_t
 #include <winerror.h>

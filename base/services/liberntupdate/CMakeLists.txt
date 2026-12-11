@@ -6,7 +6,7 @@ include_directories(${REACTOS_SOURCE_DIR}/base/system/servicing/libservicing)
 add_executable(LiberNTUpdateSvc service.c inbox.cpp)
 set_module_type(LiberNTUpdateSvc win32cui UNICODE)
 set_target_cpp_properties(LiberNTUpdateSvc WITH_EXCEPTIONS)
-target_link_libraries(LiberNTUpdateSvc libservicing til cppstl cpprt)
+target_link_libraries(LiberNTUpdateSvc libservicing til cppstl17 cpprt)
 add_cd_file(TARGET LiberNTUpdateSvc DESTINATION reactos/system32 FOR all)
 add_importlibs(LiberNTUpdateSvc advapi32 bcrypt version crypt32 wintrust msvcrt kernel32 ntdll)
 

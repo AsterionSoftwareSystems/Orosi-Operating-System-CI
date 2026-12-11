@@ -325,7 +325,7 @@ void certPfx(){step(L"certificates pfx",[&]{
 // wmi-setsd: __SystemSecurity.GetSD answers; SetSD fails with WBEM_E_NOT_SUPPORTED instead of reporting a write that never happens.
 void wmiSetSd(){step(L"wmi setsd",[&]{
     CoInitializeEx(nullptr,COINIT_MULTITHREADED);IWbemLocator* loc=nullptr;IWbemServices* svc=nullptr;
-    HRESULT hr=CoCreateInstance(CLSID_WbemLocator,nullptr,CLSCTX_INPROC_SERVER,IID_IWbemLocator,reinterpret_cast<void**>(&loc));
+    HRESULT hr=CoCreateInstance(CLSID_WbemLocator,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&loc));
     BSTR ns=SysAllocString(L"ROOT\\CIMV2");if(SUCCEEDED(hr))hr=loc->ConnectServer(ns,nullptr,nullptr,nullptr,0,nullptr,nullptr,&svc);SysFreeString(ns);
     if(FAILED(hr))throw Failure{L"Connect ROOT\\CIMV2",DWORD(hr),false};
     BSTR cls=SysAllocString(L"__SystemSecurity"),get=SysAllocString(L"GetSD"),set=SysAllocString(L"SetSD");IWbemClassObject* out=nullptr;

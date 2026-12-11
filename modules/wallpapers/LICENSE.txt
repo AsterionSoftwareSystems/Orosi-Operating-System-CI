@@ -1,12 +1,19 @@
-Wallpaper asset license record
-==============================
+Wallpaper asset provenance record
+=================================
 
 Copyright (C) 2026 Ahmed ARIF
 SPDX-License-Identifier: GPL-3.0-or-later
 
 The text of this notice is licensed under GPL-3.0-or-later. That license does
-not apply to the image files. Each image remains subject to the rights and
-restrictions attached to its source or generation account.
+not apply to the image files.
+
+2026-12-11 (MANDATO v2, rule 0b): all third-party and unrecorded stock photos
+listed below (the Magnific/Freepik files, Sunlit Meadow.jpg, Misty Forest.jpg
+and Fog Ridge.jpg) were REMOVED from modules/wallpapers and from every CD
+file list. They are no longer part of the source tree, installer or built
+images. The records below are retained only as historical provenance for the
+removal; the only wallpapers distributed now are the approved Orosi PNGs
+listed in README.txt.
 
 Covered files
 -------------

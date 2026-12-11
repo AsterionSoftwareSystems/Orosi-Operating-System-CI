@@ -1,3 +1,4 @@
+#include <windef.h>
 #include <winuser.h>
 
 #define IDI_SETUP 3000
@@ -7,5 +8,7 @@
 #define REACTOS_STR_ORIGINAL_FILENAME "setup.exe"
 #include <reactos/manifest_exe.rc>
 #include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDI_SETUP ICON "../libernt/res/libernt.ico"

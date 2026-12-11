@@ -62,6 +62,14 @@ extern HINF hSysSetupInf;
 
 /* install */
 
+INT_PTR
+CALLBACK
+StatusWindowDlgProc(
+    _In_ HWND hwndDlg,
+    _In_ UINT uMsg,
+    _In_ WPARAM wParam,
+    _In_ LPARAM lParam);
+
 VOID
 CreateTempDir(
     IN LPCWSTR VarName);

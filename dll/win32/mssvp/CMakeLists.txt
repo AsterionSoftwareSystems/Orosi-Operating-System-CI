@@ -3,20 +3,20 @@
 # PURPOSE:     Orosi Forma resources for mssvp.dll
 
 add_rc_deps(mssvp.rc
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/500.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/501.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/502.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/503.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/504.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/505.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/506.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/507.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/508.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/509.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/510.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/511.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/512.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/513.ico \
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/500.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/501.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/502.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/503.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/504.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/505.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/506.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/507.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/508.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/509.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/510.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/511.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/512.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/513.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/514.ico)
 
 add_library(mssvp MODULE

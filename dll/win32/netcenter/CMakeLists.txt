@@ -3,16 +3,16 @@
 # PURPOSE:     Orosi Forma resources for netcenter.dll
 
 add_rc_deps(netcenter.rc
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/1.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/14.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/15.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/16.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/17.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/18.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/19.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/22.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/27.ico \
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/28.ico \
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/1.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/14.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/15.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/16.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/17.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/18.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/19.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/22.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/27.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/28.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/8.ico)
 
 add_library(netcenter MODULE

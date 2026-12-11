@@ -1,5 +1,6 @@
 
 add_subdirectory(cursors)
+add_subdirectory(forma-biblioteca)
 add_subdirectory(fonts)
 add_subdirectory(inf)
 add_subdirectory(nls)

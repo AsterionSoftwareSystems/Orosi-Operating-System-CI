@@ -29,6 +29,21 @@ clearance status, and required provenance record.
 | Persian Windows.png     | Unrecorded   | Unrecorded      | Owner supplied          |
 | BlueHorizon.png         | Unrecorded   | Unrecorded      | Unrecorded              |
 | Fog Ridge.jpg           | Pexels       | raulling        | pexels.com              |
+| Midnight Blue Glass.png | Owner rule** | Unrecorded      | SISTEMA Fondos (v5)     |
+| Cosmic Oil Bubbles.png  | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
+| Neon Oil Bubbles.png    | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
+| Golden Bubbles Emerald.png | Owner rule** | Unrecorded   | SISTEMA WALLPAPERS v5   |
+| Starlit Pines.png       | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
+| Neon Rain Drops.png     | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
+| Iridescent Droplets.png | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
+| Illuminated Mountain Sunset.png | Owner rule** | Unrecorded | SISTEMA WALLPAPERS v5 |
+| Alpine Peaks Lake.png   | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
+| Mountain Lake Sunset.png | Owner rule** | Unrecorded     | SISTEMA WALLPAPERS v5   |
+| Milky Way Panorama.png  | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
+| Arctic Bridge Sunset.png | Owner rule** | Unrecorded     | SISTEMA WALLPAPERS v5   |
+| Dawn Rock Reflections.png | Owner rule** | Unrecorded    | SISTEMA WALLPAPERS v5   |
+| Modern Villa Misty Lake.png | Owner rule** | Unrecorded  | SISTEMA WALLPAPERS v5   |
+| Milky Way Nebula.png    | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
 |-------------------------|--------------|-----------------|-------------------------|
 
 * The exact content type and account tier are not recorded. These images must
@@ -61,3 +76,12 @@ other wallpapers. Its size is 324,085 bytes, down from 4,742,546 bytes. Its
 provenance record is in LICENSE.txt.
 
 The wallpapers are included in every built image.
+
+** The 15 PNG wallpapers above ship byte-identical as delivered in Orosi System
+Assets v5 (WALLPAPERS Finales and Fondos root; ASCII filenames, no resampling).
+Per the owner directive of 2026-12-11, the Forma / SISTEMA v5 deliveries replace
+older assets without auditing the old assets' licenses and no license questions
+are sent to the owner. Two exact duplicate files in WALLPAPERS Finales
+("Gotas sobre textura iridiscente(1).png" and "Reflejos del amanecer entre
+rocas(1).png") are not shipped twice; three others were already integrated as
+"Layered Glass 16x9.png", "Layered Glass.png" and "Persian Windows.png".

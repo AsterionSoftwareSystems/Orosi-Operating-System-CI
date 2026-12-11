@@ -9,3 +9,8 @@ See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
 TRADEMARK-OROSI.md next to it.
 
 computer.ico
+
+root.bmp and toolbar.bmp (and the _dark pair) from Orosi Forma, Graficos por componente/devmgr; they replace the Fluent and Oxygen renders.
+toolbar.bmp
+root_dark.bmp
+toolbar_dark.bmp

@@ -11,3 +11,24 @@ TRADEMARK-OROSI.md next to it.
 driver.ico
 nodepends.ico
 system.ico
+
+Toolbar bitmaps from Orosi System Assets v5 (Aplicaciones/servman, claro); dark/ holds the oscuro set.
+properties.bmp
+refresh.bmp
+export.bmp
+create.bmp
+delete.bmp
+start.bmp
+stop.bmp
+pause.bmp
+restart.bmp
+service.ico
+dark/properties.bmp
+dark/refresh.bmp
+dark/export.bmp
+dark/create.bmp
+dark/delete.bmp
+dark/start.bmp
+dark/stop.bmp
+dark/pause.bmp
+dark/restart.bmp

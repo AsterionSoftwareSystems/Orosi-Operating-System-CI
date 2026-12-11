@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi auditnativesnapin.dll resources
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Orosi Forma resources for auditnativesnapin.dll (MSPC-MAESTROS-LOTE-01: RT_BITMAP 102, 1033)
+ * PURPOSE:     Orosi Forma resources for auditnativesnapin.dll (MSPC-MAESTROS-LOTE-01: RT_BITMAP, 1033)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -17,3 +17,10 @@
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
 102 BITMAP "res/102.bmp"
+103 BITMAP "res/103.bmp"
+104 BITMAP "res/104.bmp"
+111 BITMAP "res/111.bmp"
+112 BITMAP "res/112.bmp"
+113 BITMAP "res/113.bmp"
+120 BITMAP "res/120.bmp"
+121 BITMAP "res/121.bmp"

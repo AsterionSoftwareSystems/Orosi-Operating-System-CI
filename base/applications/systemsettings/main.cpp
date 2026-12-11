@@ -286,6 +286,7 @@ protected:
             SendMessageW(m_Search, WM_SETFONT, (WPARAM)m_SearchFont, TRUE);
         }
         ApplyControlTheme(m_ScrollBar);
+        ApplyControlTheme(m_Search);
         m_NavButtons.SetColors(Glass(GlassTone::Text), Glass(GlassTone::TextDisabled));
         if (m_Crumbs)
             SendMessageW(m_Crumbs, WM_SETFONT, (WPARAM)m_Theme.Font(TextStyle::Title), TRUE);
@@ -313,10 +314,16 @@ protected:
         return IsThemeActive() && !m_Theme.IsHighContrast() && !m_Theme.IsDark();
     }
 
+    bool DarkControls() const
+    {
+        return IsThemeActive() && !m_Theme.IsHighContrast() && m_Theme.IsDark();
+    }
+
     void ApplyControlTheme(HWND hwnd)
     {
+        /* Classic controls are light unless they ask for dark (Windows model) */
         if (hwnd)
-            SetWindowTheme(hwnd, LightControls() ? L"ContentLight" : NULL, NULL);
+            SetWindowTheme(hwnd, LightControls() ? L"ContentLight" : DarkControls() ? L"DarkMode_Explorer" : NULL, NULL);
     }
 
     void PlaceWindow()
@@ -552,7 +559,8 @@ protected:
                 break;
             case WM_CTLCOLOREDIT:
             case WM_CTLCOLORLISTBOX:
-                if (LightControls() && (HWND)lParam != m_Search)
+                /* The search box keeps the system field look in light; in dark it takes the card colors */
+                if ((LightControls() && (HWND)lParam != m_Search) || DarkControls())
                 {
                     SetTextColor((HDC)wParam, m_Theme.Colors().Text);
                     SetBkColor((HDC)wParam, m_Theme.Colors().Card);

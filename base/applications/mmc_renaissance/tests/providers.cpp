@@ -34,14 +34,16 @@ int wmain(int argc,wchar_t** argv){
             auto rowFor=[](const AdmxPolicy& p,const wchar_t* prefix){Row r{p.displayName.empty()?p.name:p.displayName,Text(prefix)+p.parentCategory,{}};r.identity=policyIdentity(p);return r;};
             // Independent reader: its own GPO object, the declared key and value name, RegGetValueW.
             // -1 absent, -2 error, else the DWORD value; readText returns the string or "<absent>".
-            auto open=[](DWORD section,HKEY& root)->bool{Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;root=nullptr;
+            // The GPO object owns the scratch hive the section key lives in (its destructor deletes it),
+            // so it must outlive the registry read: the caller keeps it.
+            auto open=[](DWORD section,Microsoft::WRL::ComPtr<IGroupPolicyObject>& gpo,HKEY& root)->bool{root=nullptr;
                 if(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())))return false;
                 if(gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY))return false;
                 return gpo->GetRegistryKey(section,&root)==S_OK&&root;};
-            auto readDword=[&](DWORD section,const AdmxPolicy& p)->int{HKEY root;if(!open(section,root))return -2;
+            auto readDword=[&](DWORD section,const AdmxPolicy& p)->int{Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;HKEY root;if(!open(section,gpo,root))return -2;
                 DWORD data=0,sz=sizeof(data);LSTATUS e=RegGetValueW(root,p.key.c_str(),p.valueName.c_str(),RRF_RT_REG_DWORD,nullptr,&data,&sz);RegCloseKey(root);
                 if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return -1;if(e)return -2;return int(data);};
-            auto readText=[&](DWORD section,const AdmxPolicy& p,const Text& valueName)->Text{HKEY root;if(!open(section,root))return L"<error>";
+            auto readText=[&](DWORD section,const AdmxPolicy& p,const Text& valueName)->Text{Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;HKEY root;if(!open(section,gpo,root))return L"<error>";
                 wchar_t buf[512]{};DWORD sz=sizeof(buf);LSTATUS e=RegGetValueW(root,p.key.c_str(),valueName.c_str(),RRF_RT_REG_SZ,nullptr,buf,&sz);RegCloseKey(root);
                 if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return L"<absent>";if(e)return L"<error>";return buf;};
             auto set=[&](const Row& r,const wchar_t* choice){writeSetting(Module::Policy,{},r,readSetting(Module::Policy,{},r),choice);};
@@ -50,6 +52,7 @@ int wmain(int argc,wchar_t** argv){
             set(uf,L"Enabled");int en=readDword(GPO_SECTION_USER,*flag);
             set(uf,L"Disabled");int dis=readDword(GPO_SECTION_USER,*flag);
             set(uf,L"");int none=readDword(GPO_SECTION_USER,*flag);
+            std::wcout<<L"UserFlag readback: enabled="<<en<<L" disabled="<<dis<<L" removed="<<none<<std::endl;
             if(en!=1)return 101;       // Enabled -> UserFlag=1
             if(dis!=0)return 102;      // Disabled -> UserFlag=0
             if(none!=-1)return 103;    // Not configured -> value removed

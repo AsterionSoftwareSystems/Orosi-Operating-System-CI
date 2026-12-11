@@ -18,8 +18,7 @@
 #include <reactos/version.rc>
 
 IDI_NPICON ICON "res/notepad.ico"
-/* Windows contract IDs (Orosi Forma notepad.exe-deberia). 2 = application icon (Forma sizes plus
- * 4/8-bit contract variants); 300-302 = close button normal / hot / pressed. */
+/* Windows contract IDs (Orosi Forma notepad.exe-deberia). 2 = application icon; 300-302 = close button normal / hot / pressed. */
 2 ICON "res/notepad_contract.ico"
 300 ICON "res/caption_300.ico"
 301 ICON "res/caption_301.ico"

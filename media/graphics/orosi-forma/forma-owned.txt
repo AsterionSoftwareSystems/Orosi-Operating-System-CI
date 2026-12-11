@@ -1560,3 +1560,6 @@ dll/win32/mstscax/res/13513.ico
 dll/win32/mstscax/res/13546.ico
 dll/win32/mstscax/res/13549.ico
 dll/win32/mstscax/res/15015.ico
+# Tanda B3: owner-listed files distributed byte for byte (rule 0c)
+base/applications/calc/res/IDI_CALC_ICON.ico
+dll/cpl/main/resources/printers.ico

@@ -826,6 +826,22 @@ set(_uses_cppstl17 "$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>")
 include_directories(BEFORE
     "$<$<AND:$<COMPILE_LANGUAGE:CXX>,${_uses_cppstl17}>:${MSVC_TOOLSET_DIR}/include>"
     "$<${_uses_cppstl17}:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")
+# Newer CMake fills CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES from the INCLUDE
+# environment of the VS developer shell and then emits any user include dir
+# that matches an implicit one LAST. The STL headers must come before
+# sdk/include/crt (which carries its own yvals.h, new, exception...), and
+# /X already tells cl to ignore INCLUDE, so the toolset dir is not implicit.
+string(TOLOWER "${MSVC_TOOLSET_DIR}/include" _msvc_stl_inc_lc)
+set(_cxx_implicit_inc)
+foreach(_dir IN LISTS CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES)
+    file(TO_CMAKE_PATH "${_dir}" _dir_norm)
+    string(REGEX REPLACE "/$" "" _dir_norm "${_dir_norm}")
+    string(TOLOWER "${_dir_norm}" _dir_lc)
+    if(NOT _dir_lc STREQUAL _msvc_stl_inc_lc)
+        list(APPEND _cxx_implicit_inc "${_dir}")
+    endif()
+endforeach()
+set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES ${_cxx_implicit_inc})
 
 # libcpmt is built /GS and /guard:cf; ReactOS has no GS handlers, guard pointers or the x86
 # EH/SEH prologs, so take exactly those objects from the toolset's libcmt. Everything else

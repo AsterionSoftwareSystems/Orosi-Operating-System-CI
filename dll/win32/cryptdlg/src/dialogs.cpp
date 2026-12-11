@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Based on the Wine cryptdlg (dlls/cryptdlg), Copyright 2008 Maarten Lankhorst.
 #include "common.hpp"
-#include <memory>
-#include <vector>
 using namespace cd;
 HINSTANCE cd::module{};
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {

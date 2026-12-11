@@ -2,8 +2,6 @@
 // Registration table adapted from the Wine cryptdlg (dlls/cryptdlg), Copyright 2008
 // Maarten Lankhorst.
 #include "common.hpp"
-#include <memory>
-#include <vector>
 using namespace cd;
 namespace {
 constexpr char attributes[] = "1.3.6.1.4.1.311.16.1.1",

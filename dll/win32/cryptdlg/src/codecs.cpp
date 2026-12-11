@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "common.hpp"
 #include "cryptres.h"
-#include <memory>
-#include <vector>
 using namespace cd;
 namespace {
 using Bytes = std::vector<BYTE>;

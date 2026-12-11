@@ -80,7 +80,9 @@ private:
     void theme(){
         DWORD light=1,size=4;RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&size);
         HIGHCONTRASTW hc{sizeof(hc)};SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0);
-        dark=!(hc.dwFlags&HCF_HIGHCONTRASTON)&&(appearance==2||(!appearance&&!light));
+        // Like the Windows MMC the console is a classic Win32 window: light under the System appearance
+        // (its menu bar cannot turn dark), dark only when Appearance > Dark is chosen.
+        (void)light;dark=!(hc.dwFlags&HCF_HIGHCONTRASTON)&&appearance==2;
         BOOL d=dark;DwmSetWindowAttribute(h,20,&d,sizeof(d));
         auto bg=dark?RGB(32,32,32):GetSysColor(COLOR_WINDOW),fg=dark?RGB(245,245,245):GetSysColor(COLOR_WINDOWTEXT);
         if(brush)DeleteObject(brush);brush=CreateSolidBrush(bg);

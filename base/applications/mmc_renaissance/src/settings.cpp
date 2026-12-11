@@ -53,31 +53,21 @@ Text setting(Module module,const Target& target,const Row& row,const Text* next)
         NetBuffer buf;netCheck(NetUserModalsGet(host,0,&buf.p),L"Read password policy");auto info=reinterpret_cast<USER_MODALS_INFO_0*>(buf.p);return std::to_wstring(length?info->usrmod0_min_passwd_len:info->usrmod0_password_hist_len);
     }
     if(module==Module::Policy){
-        // Administrative Templates: the row names an ADMX policy (class encoded in its type prefix).
-        AdmxBundle bundle=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");
-        PolicyClass want=row.type.rfind(L"M:",0)==0?PolicyClass::Machine:PolicyClass::User;
-        const AdmxPolicy* pol=nullptr;
-        for(auto& p:bundle.policies){Text nm=p.displayName.empty()?p.name:p.displayName;if(nm==row.name&&(p.policyClass==want||p.policyClass==PolicyClass::Both)){pol=&p;break;}}
+        // Administrative Templates: the row carries the ADMX policy identity (namespace:name) and the
+        // section it was shown under ("M:"/"U:" type prefix); a class="Both" policy edits the hive of
+        // the configuration root it was opened from.
+        const AdmxPolicy* pol=findPolicy(policyDefinitions(),row);
         if(!pol)throw Failure{L"Unknown Group Policy setting",ERROR_NOT_FOUND,false};
-        if(!pol->hasEnabled)throw Failure{L"This policy needs a value editor (not yet implemented)",ERROR_NOT_SUPPORTED,false};
-        auto toDword=[](const Text& s){DWORD v=0;for(wchar_t c:s){if(c<L'0'||c>L'9')break;v=v*10+DWORD(c-L'0');}return v;};
-        auto section=pol->policyClass==PolicyClass::Machine?GPO_SECTION_MACHINE:GPO_SECTION_USER;
+        if(!policyEditable(*pol))throw Failure{L"This policy needs a value editor (not yet implemented)",ERROR_NOT_SUPPORTED,false};
+        DWORD section=policySection(row);
         Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Open policy object");
         DWORD flags=GPO_OPEN_LOAD_REGISTRY|(next?0:GPO_OPEN_READ_ONLY);
         checked(host?gpo->OpenRemoteMachineGPO(host,flags):gpo->OpenLocalMachineGPO(flags),L"Open policy registry");
-        Key root,sub;checked(gpo->GetRegistryKey(section,&root.h),L"Open policy hive");
-        if(!next){DWORD data=0,bytes=sizeof(data);auto e=RegGetValueW(root.h,pol->key.c_str(),pol->valueName.c_str(),RRF_RT_REG_DWORD,nullptr,&data,&bytes);
-            if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return L"Not configured";netCheck(e,L"Read policy value");
-            return data==toDword(pol->disabledValue)?L"Disabled":L"Enabled";}
-        Text choice=*next;
-        if(choice==L"Enabled"||choice==L"Disabled"){DWORD data=toDword(choice==L"Enabled"?pol->enabledValue:pol->disabledValue);
-            netCheck(RegCreateKeyExW(root.h,pol->key.c_str(),0,nullptr,0,KEY_SET_VALUE,nullptr,&sub.h,nullptr),L"Open policy key");
-            netCheck(RegSetValueExW(sub.h,pol->valueName.c_str(),0,REG_DWORD,reinterpret_cast<const BYTE*>(&data),sizeof(data)),L"Write policy value");}
-        else{LSTATUS e=RegOpenKeyExW(root.h,pol->key.c_str(),0,KEY_SET_VALUE,&sub.h);
-            if(e==ERROR_SUCCESS){e=RegDeleteValueW(sub.h,pol->valueName.c_str());if(e!=ERROR_FILE_NOT_FOUND)netCheck(e,L"Remove policy value");}
-            else if(e!=ERROR_FILE_NOT_FOUND&&e!=ERROR_PATH_NOT_FOUND)netCheck(e,L"Open policy key");}
+        Key root;checked(gpo->GetRegistryKey(section,&root.h),L"Open policy hive");
+        if(!next)return policyState(root.h,*pol,true);
+        writePolicy(root.h,*pol,*next);
         GUID extension=REGISTRY_EXTENSION_GUID;GUID tool={0x85b5033d,0x3987,0x4bcd,{0x88,0xa3,0x7e,0x4b,0x35,0x23,0xc9,0xe0}};
-        checked(gpo->Save(section==GPO_SECTION_MACHINE,TRUE,&extension,&tool),L"Commit policy");return choice;
+        checked(gpo->Save(section==GPO_SECTION_MACHINE,TRUE,&extension,&tool),L"Commit policy");return *next;
     }throw Failure{L"Unsupported setting",ERROR_NOT_SUPPORTED,false};
 }
 }
@@ -87,9 +77,8 @@ Text settingLabel(Module m,const Row& r){
     if(m==Module::Users||m==Module::Shares)return L"Comment";
     if(m==Module::Disks&&r.type==L"Volume")return L"Volume label";
     if(m==Module::Security&&r.type==L"Account policy")return r.name;
-    if(m==Module::Policy&&(r.type.rfind(L"U:",0)==0||r.type.rfind(L"M:",0)==0)){ // On/Off ADMX policy row
-        try{auto b=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");PolicyClass want=r.type.rfind(L"M:",0)==0?PolicyClass::Machine:PolicyClass::User;
-            for(auto& p:b.policies){Text nm=p.displayName.empty()?p.name:p.displayName;if(nm==r.name&&(p.policyClass==want||p.policyClass==PolicyClass::Both)&&p.hasEnabled)return L"State: Enabled, Disabled, or blank for Not configured";}}
+    if(m==Module::Policy&&(r.type.rfind(L"U:",0)==0||r.type.rfind(L"M:",0)==0)){ // ADMX policy row
+        try{const AdmxPolicy* p=findPolicy(policyDefinitions(),r);if(p)return policyEditorLabel(*p);}
         catch(const Failure&){}
         return {};
     }

@@ -89,23 +89,25 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
     }
     if(entry.id==Module::Policy){ // gpedit: Computer/User Configuration > Administrative Templates > ADMX categories
         int root=add(Module::Policy,L"Local Computer Policy ("+local(t)+L")",-1);
-        AdmxBundle bundle;try{bundle=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");}catch(const Failure&){}
-        auto display=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.displayName.empty()?n:c.displayName;return n;};
-        auto parentOf=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.parent;return Text{};};
+        const AdmxBundle* bundle=nullptr;try{bundle=&policyDefinitions();}catch(const Failure&){}
+        auto display=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
+        auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;return c?c->parent:Text{};};
+        // Both configuration roots always exist (as in Windows), each with its Administrative Templates node.
         for(auto cp:{std::pair<PolicyClass,const wchar_t*>{PolicyClass::Machine,L"Computer Configuration"},std::pair<PolicyClass,const wchar_t*>{PolicyClass::User,L"User Configuration"}}){
-            std::set<Text> need; // categories referenced by this class's policies, plus every ancestor
-            for(auto& p:bundle.policies){if(!(p.policyClass==cp.first||p.policyClass==PolicyClass::Both))continue;
-                Text c=p.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
-            if(need.empty())continue;
             int cfg=add(Module::Policy,cp.second,root);
             int tmpl=add(Module::Policy,L"Administrative Templates",cfg);
+            std::set<Text> need; // categories referenced by this class's policies, plus every ancestor
+            if(bundle)for(auto& p:bundle->policies){if(!(p.policyClass==cp.first||p.policyClass==PolicyClass::Both))continue;
+                Text c=p.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
             Text prefix=cp.first==PolicyClass::Machine?L"M:":L"U:";
             std::map<Text,int> nodeOf;std::set<Text> done;bool progress=true;
-            while(progress){progress=false;
+            while(progress&&done.size()<need.size()){progress=false;
                 for(auto& cn:need){if(done.count(cn))continue;Text par=parentOf(cn);
                     int parentIdx=par.empty()?tmpl:(nodeOf.count(par)?nodeOf[par]:-100);
                     if(parentIdx==-100)continue; // parent category not placed yet
                     int idx=add(Module::Policy,display(cn),parentIdx);nav.back().category=prefix+cn;nodeOf[cn]=idx;done.insert(cn);progress=true;}}
+            // A category whose parent chain never resolves (cycle or unknown parent) still gets a node, at the top.
+            for(auto& cn:need){if(done.count(cn))continue;add(Module::Policy,display(cn),tmpl);nav.back().category=prefix+cn;}
         }
         return nav;
     }

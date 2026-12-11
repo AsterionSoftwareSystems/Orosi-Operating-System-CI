@@ -291,27 +291,27 @@ Rows userRights(const Target& t){
 // gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
 // navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
 Rows adminTemplates(const Target& t){
-    AdmxBundle bundle;try{bundle=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");}catch(const Failure&){}
-    Rows out;if(bundle.policies.empty())return out;
-    auto toDword=[](const Text& s){DWORD v=0;for(wchar_t c:s){if(c<L'0'||c>L'9')break;v=v*10+DWORD(c-L'0');}return v;};
-    auto catDisplay=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.displayName.empty()?n:c.displayName;return n;};
+    const AdmxBundle& bundle=policyDefinitions();
+    Rows out;
+    // A template that failed to load is reported as a row of its own (type "!" keeps it out of
+    // every category node); the templates that loaded are still shown.
+    for(auto& e:bundle.errors){Row r{L"Template error: "+e.file,L"!",describe(Failure{e.where,e.code,e.hresult})};r.cells={r.name,L"Error",r.value};out.push_back(r);}
+    if(bundle.policies.empty())return out;
+    auto catDisplay=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);return c&&!c->displayName.empty()?c->displayName:id;};
     Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
     checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
     checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
+    struct Section{DWORD id;const wchar_t* prefix;const wchar_t* scope;HKEY root=nullptr;~Section(){if(root)RegCloseKey(root);}};
+    Section sections[2]={{GPO_SECTION_MACHINE,L"M:",L"Computer"},{GPO_SECTION_USER,L"U:",L"User"}};
+    for(auto& s:sections)checked(gpo->GetRegistryKey(s.id,&s.root),L"Open Group Policy section");
     for(auto& p:bundle.policies){
-        Text state=L"Not configured";HKEY root=nullptr;
-        if(gpo->GetRegistryKey(p.policyClass==PolicyClass::Machine?GPO_SECTION_MACHINE:GPO_SECTION_USER,&root)==S_OK&&root){
-            DWORD type=0,bytes=0;LSTATUS e=RegGetValueW(root,p.key.c_str(),p.valueName.c_str(),RRF_RT_ANY,&type,nullptr,&bytes);
-            if(e==ERROR_SUCCESS||e==ERROR_MORE_DATA){
-                if(p.hasEnabled){DWORD data=0,sz=sizeof(data);
-                    if(RegGetValueW(root,p.key.c_str(),p.valueName.c_str(),RRF_RT_REG_DWORD,nullptr,&data,&sz)==ERROR_SUCCESS)state=(data==toDword(p.disabledValue))?L"Disabled":L"Enabled";
-                    else state=L"Enabled";}
-                else state=L"Enabled";}
-            RegCloseKey(root);}
         Text name=p.displayName.empty()?p.name:p.displayName;
-        Row r{name,(p.policyClass==PolicyClass::Machine?Text(L"M:"):Text(L"U:"))+p.parentCategory,state};
-        r.cells={catDisplay(p.parentCategory)+L" \\ "+name,p.policyClass==PolicyClass::Machine?L"Computer":L"User",state};
-        out.push_back(r);}
+        for(auto& s:sections){ // a class="Both" policy is one row per configuration root
+            if(!(p.policyClass==PolicyClass::Both||(p.policyClass==PolicyClass::Machine)==(s.id==GPO_SECTION_MACHINE)))continue;
+            Text state;try{state=policyState(s.root,p,false);}catch(const Failure& f){state=describe(f);}
+            Row r{name,Text(s.prefix)+p.parentCategory,state};r.identity=policyIdentity(p);
+            r.cells={catDisplay(p.parentCategory)+L" \\ "+name,s.scope,state};
+            out.push_back(r);}}
     return out;
 }
 Rows inspect(Module m,const Target& t,const Cancel& stop){

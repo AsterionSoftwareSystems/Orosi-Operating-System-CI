@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- OrosiPolicies.adml (en-US) - Orosi-authored, GPL-3.0-or-later. Own wording. -->
-<policyDefinitionResources revision="1.0" schemaVersion="1.0">
+<policyDefinitionResources revision="1.1" schemaVersion="1.0">
   <displayName>Orosi core administrative templates</displayName>
   <description>Group Policy settings that Orosi components honour, authored by Leeway Open Software.</description>
   <resources>
@@ -15,6 +15,10 @@
       <string id="GpTestUserFlag_Help">Test-only policy used to prove the apply pipeline end to end. Enabled writes UserFlag=1, Disabled writes 0, Not Configured removes it. It drives no behaviour; it exists so the native editor's write can be read back from the user hive after gpupdate.</string>
       <string id="GpTestUserNote">Conformance: UserNote (string)</string>
       <string id="GpTestUserNote_Help">Test-only string policy paired with the UserFlag conformance policy. The value entered is written verbatim to the user hive and read back after gpupdate; Not Configured removes it.</string>
+      <string id="GpTestBothSwitch">Conformance: BothSwitch (Computer and User)</string>
+      <string id="GpTestBothSwitch_Help">Test-only policy that exists under both Computer Configuration and User Configuration and declares no values. Enabled writes BothSwitch=1 and Disabled writes 0 in the hive of the configuration it is edited under; Not Configured removes it there. It drives no behaviour.</string>
+      <string id="GpTestStringSwitch">Conformance: StringSwitch (string, delete when disabled)</string>
+      <string id="GpTestStringSwitch_Help">Test-only policy whose Enabled state writes the text "on" and whose Disabled state removes the value. It drives no behaviour; it proves the editor honours string and delete values declared by a template.</string>
     </stringTable>
     <presentationTable>
       <presentation id="ScreenSaverTimeout">

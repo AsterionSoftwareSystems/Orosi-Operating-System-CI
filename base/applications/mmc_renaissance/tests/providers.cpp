@@ -27,28 +27,48 @@ int wmain(int argc,wchar_t** argv){
         if(argc==2&&Text(argv[1])==L"gpedit-policy"){
             // Set an ADMX On/Off policy through the console editor path, then read the declared registry
             // value back INDEPENDENTLY from the GPO user hive (not via readSetting).
-            auto bundle=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");
-            const AdmxPolicy* flag=nullptr;for(auto& p:bundle.policies)if(p.name==L"GpTestUserFlag"){flag=&p;break;}
-            if(!flag)return 100;
-            Text name=flag->displayName.empty()?flag->name:flag->displayName;
-            Row r{name,(flag->policyClass==PolicyClass::Machine?Text(L"M:"):Text(L"U:"))+flag->parentCategory,{}};
-            auto readFlag=[&]()->int{ // -1 absent, -2 error, else the DWORD value
-                Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
-                if(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())))return -2;
-                if(gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY))return -2;
-                HKEY root=nullptr;if(gpo->GetRegistryKey(GPO_SECTION_USER,&root)!=S_OK||!root)return -2;
-                DWORD data=0,sz=sizeof(data);LSTATUS e=RegGetValueW(root,flag->key.c_str(),flag->valueName.c_str(),RRF_RT_REG_DWORD,nullptr,&data,&sz);RegCloseKey(root);
-                if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return -1;if(e)return -2;return int(data); };
-            writeSetting(Module::Policy,{},r,readSetting(Module::Policy,{},r),L"Enabled");
-            int en=readFlag();
-            writeSetting(Module::Policy,{},r,readSetting(Module::Policy,{},r),L"Disabled");
-            int dis=readFlag();
-            writeSetting(Module::Policy,{},r,readSetting(Module::Policy,{},r),L"");
-            int none=readFlag();
+            const AdmxBundle& bundle=policyDefinitions();
+            auto pick=[&](const wchar_t* n)->const AdmxPolicy*{for(auto& p:bundle.policies)if(p.name==n)return &p;return nullptr;};
+            const AdmxPolicy* flag=pick(L"GpTestUserFlag"),*both=pick(L"GpTestBothSwitch"),*str=pick(L"GpTestStringSwitch"),*note=pick(L"GpTestUserNote");
+            if(!flag||!both||!str||!note)return 100;
+            auto rowFor=[](const AdmxPolicy& p,const wchar_t* prefix){Row r{p.displayName.empty()?p.name:p.displayName,Text(prefix)+p.parentCategory,{}};r.identity=policyIdentity(p);return r;};
+            // Independent reader: its own GPO object, the declared key and value name, RegGetValueW.
+            // -1 absent, -2 error, else the DWORD value; readText returns the string or "<absent>".
+            auto open=[](DWORD section,HKEY& root)->bool{Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;root=nullptr;
+                if(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())))return false;
+                if(gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY))return false;
+                return gpo->GetRegistryKey(section,&root)==S_OK&&root;};
+            auto readDword=[&](DWORD section,const AdmxPolicy& p)->int{HKEY root;if(!open(section,root))return -2;
+                DWORD data=0,sz=sizeof(data);LSTATUS e=RegGetValueW(root,p.key.c_str(),p.valueName.c_str(),RRF_RT_REG_DWORD,nullptr,&data,&sz);RegCloseKey(root);
+                if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return -1;if(e)return -2;return int(data);};
+            auto readText=[&](DWORD section,const AdmxPolicy& p,const Text& valueName)->Text{HKEY root;if(!open(section,root))return L"<error>";
+                wchar_t buf[512]{};DWORD sz=sizeof(buf);LSTATUS e=RegGetValueW(root,p.key.c_str(),valueName.c_str(),RRF_RT_REG_SZ,nullptr,buf,&sz);RegCloseKey(root);
+                if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return L"<absent>";if(e)return L"<error>";return buf;};
+            auto set=[&](const Row& r,const wchar_t* choice){writeSetting(Module::Policy,{},r,readSetting(Module::Policy,{},r),choice);};
+            // 1. Explicit decimal values, User hive.
+            Row uf=rowFor(*flag,L"U:");
+            set(uf,L"Enabled");int en=readDword(GPO_SECTION_USER,*flag);
+            set(uf,L"Disabled");int dis=readDword(GPO_SECTION_USER,*flag);
+            set(uf,L"");int none=readDword(GPO_SECTION_USER,*flag);
             if(en!=1)return 101;       // Enabled -> UserFlag=1
             if(dis!=0)return 102;      // Disabled -> UserFlag=0
             if(none!=-1)return 103;    // Not configured -> value removed
-            std::wcout<<L"gpedit-policy independent readback ok: "<<name<<L" Enabled=1 Disabled=0 removed"<<std::endl;
+            // 2. class="Both" without declared values, edited under Computer Configuration: machine hive gets 1/0, user hive untouched.
+            Row mb=rowFor(*both,L"M:");
+            set(mb,L"Enabled");if(readDword(GPO_SECTION_MACHINE,*both)!=1||readDword(GPO_SECTION_USER,*both)!=-1)return 104;
+            set(mb,L"Disabled");if(readDword(GPO_SECTION_MACHINE,*both)!=0)return 105;
+            set(mb,L"");if(readDword(GPO_SECTION_MACHINE,*both)!=-1)return 106;
+            // 3. String enabled value, delete when disabled.
+            Row us=rowFor(*str,L"U:");
+            set(us,L"Enabled");if(readText(GPO_SECTION_USER,*str,str->valueName)!=L"on")return 107;
+            if(readSetting(Module::Policy,{},us)!=L"Enabled")return 108;
+            set(us,L"Disabled");if(readText(GPO_SECTION_USER,*str,str->valueName)!=L"<absent>")return 109;
+            // 4. Single text element (value editor): the entered text is stored verbatim, blank removes it.
+            Row un=rowFor(*note,L"U:");
+            set(un,L"hello policy");if(readText(GPO_SECTION_USER,*note,note->elements[0].valueName)!=L"hello policy")return 110;
+            if(readSetting(Module::Policy,{},un)!=L"hello policy")return 111;
+            set(un,L"");if(readText(GPO_SECTION_USER,*note,note->elements[0].valueName)!=L"<absent>")return 112;
+            std::wcout<<L"gpedit-policy independent readback ok: decimal 1/0/removed, Both under Computer -> machine hive 1/0/removed, string on/deleted, text value stored/removed"<<std::endl;
             CoUninitialize();return 0;
         }
         if(argc!=1&&!(argc==2&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read")))return 23;

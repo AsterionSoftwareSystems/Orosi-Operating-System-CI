@@ -9,11 +9,11 @@
   the native console's Registry.pol apply path (GPO-2d / preglib) carries the edit to the hive and
   gpupdate applies it. Behavioural honouring on the Orosi VM is proven by the readback legs.
 -->
-<policyDefinitions revision="1.0" schemaVersion="1.0">
+<policyDefinitions revision="1.1" schemaVersion="1.0">
   <policyNamespaces>
     <target prefix="orosi" namespace="Orosi.Policies.Core" />
   </policyNamespaces>
-  <resources minRequiredRevision="1.0" />
+  <resources minRequiredRevision="1.1" />
   <supportedOn>
     <definitions>
       <definition name="SUPPORTED_Orosi1" displayName="$(string.SUPPORTED_Orosi1)" />
@@ -29,9 +29,9 @@
     </category>
   </categories>
   <policies>
-    <!-- Consumer: the user32/desktop screen-saver path and the console's own screen-saver-timeout
-         editor (base/applications/mmc_renaissance/src/settings.cpp, Module::Policy). Stored REG_SZ
-         seconds under the User hive. -->
+    <!-- Consumer: the user32/desktop screen-saver path. Stored REG_SZ seconds under the User hive.
+         Edited in the native console through its single-value editor (settings.cpp, Module::Policy:
+         a policy with one text/decimal element). -->
     <policy name="ScreenSaverTimeout" class="User" displayName="$(string.ScreenSaverTimeout)"
             explainText="$(string.ScreenSaverTimeout_Help)" presentation="$(presentation.ScreenSaverTimeout)"
             key="Software\Policies\Microsoft\Windows\Control Panel\Desktop" valueName="ScreenSaveTimeOut">
@@ -59,6 +59,23 @@
       <elements>
         <text id="GpTestUserNote_Text" valueName="UserNote" required="true" maxLength="255" />
       </elements>
+    </policy>
+    <!-- Conformance for the two other On/Off shapes the editor supports: a class="Both" policy with
+         no declared values (Enabled writes 1, Disabled writes 0, in the hive of the configuration root
+         it is edited under), and a policy whose Enabled is a string and whose Disabled deletes. -->
+    <policy name="GpTestBothSwitch" class="Both" displayName="$(string.GpTestBothSwitch)"
+            explainText="$(string.GpTestBothSwitch_Help)"
+            key="Software\Policies\Orosi\GPTest" valueName="BothSwitch">
+      <parentCategory ref="Conformance" />
+      <supportedOn ref="orosi:SUPPORTED_Orosi1" />
+    </policy>
+    <policy name="GpTestStringSwitch" class="User" displayName="$(string.GpTestStringSwitch)"
+            explainText="$(string.GpTestStringSwitch_Help)"
+            key="Software\Policies\Orosi\GPTest" valueName="StringSwitch">
+      <parentCategory ref="Conformance" />
+      <supportedOn ref="orosi:SUPPORTED_Orosi1" />
+      <enabledValue><string>on</string></enabledValue>
+      <disabledValue><delete /></disabledValue>
     </policy>
   </policies>
 </policyDefinitions>

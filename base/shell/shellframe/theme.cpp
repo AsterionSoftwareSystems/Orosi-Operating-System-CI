@@ -97,6 +97,11 @@ Theme::Update(HWND hwnd)
 
     if (hwnd)
     {
+        /* Classic Win32 frames are light; a dark Explorer asks for its dark frame, as on Windows */
+        BOOL darkFrame = m_Dark && !m_HighContrast;
+
+        if (GetAncestor(hwnd, GA_ROOT) == hwnd)
+            DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkFrame, sizeof(darkFrame));
         SetDpi(GetDpiForWindow(hwnd));
     }
     else

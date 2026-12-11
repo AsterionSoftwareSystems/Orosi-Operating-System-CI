@@ -1544,3 +1544,19 @@ dll/win32/ieframe/contract/ICON/42025.ico
 dll/win32/ieframe/contract/ICON/53290.ico
 # Tanda B3: dxdiag Direct3D test texture
 base/applications/dxdiag/res/d3dtest.png
+# Tanda B3: mstscax.dll resource-only module
+dll/win32/mstscax/res/13400.ico
+dll/win32/mstscax/res/13402.ico
+dll/win32/mstscax/res/13403.ico
+dll/win32/mstscax/res/13404.ico
+dll/win32/mstscax/res/13405.ico
+dll/win32/mstscax/res/13406.ico
+dll/win32/mstscax/res/13414.ico
+dll/win32/mstscax/res/13415.ico
+dll/win32/mstscax/res/13416.ico
+dll/win32/mstscax/res/13417.ico
+dll/win32/mstscax/res/13418.ico
+dll/win32/mstscax/res/13513.ico
+dll/win32/mstscax/res/13546.ico
+dll/win32/mstscax/res/13549.ico
+dll/win32/mstscax/res/15015.ico

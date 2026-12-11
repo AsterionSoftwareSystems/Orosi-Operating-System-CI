@@ -831,7 +831,13 @@ set(MSVC_STL_LIB_DIR "${MSVC_TOOLSET_DIR}/lib/${_msvc_stl_arch}")
 set(MSVC_STL_SHIM_DIR "${CMAKE_BINARY_DIR}/sdk/include/msvc_stl")
 file(GLOB _msvc_stl_headers LIST_DIRECTORIES false RELATIVE "${MSVC_TOOLSET_DIR}/include" "${MSVC_TOOLSET_DIR}/include/*")
 foreach(_hdr IN LISTS _msvc_stl_headers)
-    file(CONFIGURE OUTPUT "${MSVC_STL_SHIM_DIR}/${_hdr}" CONTENT "#include \"${MSVC_TOOLSET_DIR}/include/${_hdr}\"\n")
+    set(_shim_extra "")
+    if(_hdr STREQUAL "vcruntime.h")
+        # Our vcruntime.h pulls in _mingw.h, which psdk/ATL headers rely on (__CRT_INLINE,
+        # __MINGW_EXTENSION, __MINGW_ATTRIB_UNUSED); keep that when the toolset one wins.
+        set(_shim_extra "#include <_mingw.h>\n")
+    endif()
+    file(CONFIGURE OUTPUT "${MSVC_STL_SHIM_DIR}/${_hdr}" CONTENT "#include \"${MSVC_TOOLSET_DIR}/include/${_hdr}\"\n${_shim_extra}")
 endforeach()
 
 set(_uses_cppstl17 "$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>")
@@ -872,7 +878,8 @@ add_library(msvc_stl STATIC IMPORTED GLOBAL)
 set_target_properties(msvc_stl PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/libcpmt.lib")
 
 add_library(cppstl17 INTERFACE)
-target_link_libraries(cppstl17 INTERFACE msvc_stl libucrtbase cpprt msvc_stl_glue oldnames)
+target_link_libraries(cppstl17 INTERFACE msvc_stl libucrtbase cpprt msvc_stl_glue oldnames
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_gs>")
 set_target_properties(cppstl17 PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
 # Our modules are built with _DLL (ucrt DLL linkage) but link the static STL: keep the STL
 # declarations non-dllimport and drop the RuntimeLibrary mismatch check against libcpmt.

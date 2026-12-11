@@ -10,5 +10,3 @@
 #include <reactos/version.rc>
 
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
-
-IDB_BOOTUX_RECOVERY_QR BITMAP "res/1053.bmp"

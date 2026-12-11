@@ -1,5 +1,3 @@
-add_rc_deps(bootux.rc ${CMAKE_CURRENT_SOURCE_DIR}/res/1053.bmp)
-
 add_library(bootux MODULE
     bootux.rc)
 

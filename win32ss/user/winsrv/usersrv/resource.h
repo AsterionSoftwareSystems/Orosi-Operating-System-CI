@@ -44,7 +44,7 @@
 #define IDS_BLOCK_REASON             2
 #define IDS_BLOCK_FORCE              3
 #define IDS_BLOCK_HINT               230
+#define IDS_BLOCK_CANCEL             231
 
 /* Bitmaps */
 #define IDB_HARDERROR_WARNING 512
-#define IDS_BLOCK_CANCEL             231

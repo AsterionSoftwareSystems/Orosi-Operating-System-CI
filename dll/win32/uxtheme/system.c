@@ -910,11 +910,11 @@ void UXTHEME_ClearNonClientLiquidProperties(HWND hwnd)
     UXTHEME_ClearLiquidProperties(hwnd, DWM_BACKDROP_REGION_NONCLIENT);
 }
 
-/* A process on the light scheme (the session's, or its own: third-party programs, or one
+/* A process on the light scheme (the apps' scheme, or its own: third-party programs, or one
    that asked for it like Setup) gets a light frame as well as light controls. */
 static BOOL UXTHEME_ProcessUsesLightFrame(void)
 {
-    return DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_LIGHT || UXTHEME_UsesDefaultSysColors();
+    return DwmSettingsReadAppsColorScheme() == DWM_COLOR_SCHEME_LIGHT || UXTHEME_UsesDefaultSysColors();
 }
 
 static BOOL UXTHEME_UseLightClasses(LPCWSTR classList, DWORD flags)
@@ -1017,7 +1017,7 @@ static void UXTHEME_ApplyLiquidProperties(HWND hwnd, LPCWSTR classList,
 
     colorizationResult = GetThemeColor(liquid, 0, 0, TMT_COLORIZATIONCOLOR, &colorization);
     MSSTYLES_CloseThemeClass(liquid);
-    liquid = UXTHEME_OpenShellMaterial(shell ? scheme : DwmSettingsReadColorScheme(), dpi);
+    liquid = UXTHEME_OpenShellMaterial(shell ? scheme : DwmSettingsReadAppsColorScheme(), dpi);
     if (liquid)
     {
         if (SUCCEEDED(GetThemeInt(liquid, 0, 0, TMT_OPACITY, &shellOpacity)) &&

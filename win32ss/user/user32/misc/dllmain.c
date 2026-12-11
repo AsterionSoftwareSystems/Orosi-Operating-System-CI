@@ -134,7 +134,7 @@ static VOID
 InitDefaultSysColors(VOID)
 {
     gfOutsideSystemDirectory = IsOutsideSystemDirectory();
-    UserSetLightColorScheme(DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_LIGHT);
+    UserSetLightColorScheme(DwmSettingsReadAppsColorScheme() == DWM_COLOR_SCHEME_LIGHT);
 }
 
 BOOL

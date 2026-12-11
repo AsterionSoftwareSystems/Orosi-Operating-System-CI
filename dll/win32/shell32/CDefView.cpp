@@ -1164,7 +1164,7 @@ static bool IsHighContrastEnabled()
 
 bool CDefView::LoadExplorerContentMaterial()
 {
-    return DwmSettingsLoadSchemeMaterial(DwmSettingsReadColorScheme(),
+    return DwmSettingsLoadSchemeMaterial(DwmSettingsReadAppsColorScheme(),
                                          &m_ExplorerMaterialBack,
                                          &m_ExplorerMaterialOpacity);
 }

@@ -82,7 +82,7 @@ Theme::UpdateMaterial(HWND hwnd)
 void
 Theme::Update(HWND hwnd)
 {
-    DWORD light = DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_LIGHT;
+    DWORD light = DwmSettingsReadAppsColorScheme() == DWM_COLOR_SCHEME_LIGHT;
     HIGHCONTRASTW contrast = { sizeof(contrast) };
     COLORREF window;
 

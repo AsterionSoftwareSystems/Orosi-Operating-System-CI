@@ -1,0 +1,42 @@
+/*
+ * PROJECT:     Orosi sensorscpl.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for sensorscpl.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Sensorscpl Resources"
+#define REACTOS_STR_INTERNAL_NAME     "sensorscpl"
+#define REACTOS_STR_ORIGINAL_FILENAME "sensorscpl.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDR_RES_1 ICON "res/1.ico"
+IDR_RES_1000 ICON "res/1000.ico"
+IDR_RES_1001 ICON "res/1001.ico"
+IDR_RES_1002 ICON "res/1002.ico"
+IDR_RES_1003 ICON "res/1003.ico"
+IDR_RES_1004 ICON "res/1004.ico"
+IDR_RES_1005 ICON "res/1005.ico"
+IDR_RES_1006 ICON "res/1006.ico"
+IDR_RES_1007 ICON "res/1007.ico"
+IDR_RES_1008 ICON "res/1008.ico"
+IDR_RES_1009 ICON "res/1009.ico"
+IDR_RES_1010 ICON "res/1010.ico"
+IDR_RES_1011 ICON "res/1011.ico"
+IDR_RES_1012 ICON "res/1012.ico"
+IDR_RES_1013 ICON "res/1013.ico"
+IDR_RES_1014 ICON "res/1014.ico"
+IDR_RES_1015 ICON "res/1015.ico"
+IDR_RES_1016 ICON "res/1016.ico"
+IDR_RES_1017 ICON "res/1017.ico"
+IDR_RES_50 ICON "res/50.ico"
+IDR_RES_51 ICON "res/51.ico"
+IDR_RES_52 ICON "res/52.ico"

@@ -1,0 +1,58 @@
+/*
+ * PROJECT:     Orosi pifmgr.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for pifmgr.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Pifmgr Resources"
+#define REACTOS_STR_INTERNAL_NAME     "pifmgr"
+#define REACTOS_STR_ORIGINAL_FILENAME "pifmgr.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDR_RES_1 ICON "res/1.ico"
+IDR_RES_11 ICON "res/11.ico"
+IDR_RES_12 ICON "res/12.ico"
+IDR_RES_13 ICON "res/13.ico"
+IDR_RES_14 ICON "res/14.ico"
+IDR_RES_15 ICON "res/15.ico"
+IDR_RES_16 ICON "res/16.ico"
+IDR_RES_17 ICON "res/17.ico"
+IDR_RES_18 ICON "res/18.ico"
+IDR_RES_19 ICON "res/19.ico"
+IDR_RES_2 ICON "res/2.ico"
+IDR_RES_20 ICON "res/20.ico"
+IDR_RES_21 ICON "res/21.ico"
+IDR_RES_22 ICON "res/22.ico"
+IDR_RES_23 ICON "res/23.ico"
+IDR_RES_24 ICON "res/24.ico"
+IDR_RES_25 ICON "res/25.ico"
+IDR_RES_26 ICON "res/26.ico"
+IDR_RES_27 ICON "res/27.ico"
+IDR_RES_28 ICON "res/28.ico"
+IDR_RES_29 ICON "res/29.ico"
+IDR_RES_3 ICON "res/3.ico"
+IDR_RES_30 ICON "res/30.ico"
+IDR_RES_31 ICON "res/31.ico"
+IDR_RES_32 ICON "res/32.ico"
+IDR_RES_33 ICON "res/33.ico"
+IDR_RES_34 ICON "res/34.ico"
+IDR_RES_35 ICON "res/35.ico"
+IDR_RES_36 ICON "res/36.ico"
+IDR_RES_37 ICON "res/37.ico"
+IDR_RES_38 ICON "res/38.ico"
+IDR_RES_39 ICON "res/39.ico"
+IDR_RES_4 ICON "res/4.ico"
+IDR_RES_5 ICON "res/5.ico"
+IDR_RES_6 ICON "res/6.ico"
+IDR_RES_7 ICON "res/7.ico"
+IDR_RES_8 ICON "res/8.ico"
+IDR_RES_9 ICON "res/9.ico"

@@ -8,4 +8,6 @@
 #include <reactos/manifest_exe.rc>
 #include <reactos/version.rc>
 
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
 IDI_SETUP ICON "../libernt/res/libernt.ico"

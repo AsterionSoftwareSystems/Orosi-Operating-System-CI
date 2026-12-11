@@ -1,87 +1,52 @@
 Wallpapers
 ===========
 
-The JPEG wallpapers are resampled to 1920 px wide (Lanczos) and re-encoded as
-progressive JPEG at quality 82 with metadata stripped. "Sea Bridge" ships
-additionally as a PNG. See LICENSE.txt for the governing terms, current
-clearance status, and required provenance record.
+Only approved Orosi wallpapers from the Orosi System Assets v5 delivery are
+shipped. Third-party stock photos previously kept here (Magnific/Freepik,
+Unsplash, Pexels and the unrecorded Sunlit Meadow.jpg) were removed from the
+build, installer and CD lists under MANDATO v2 rule 0b (2026-12-11); see
+LICENSE.txt for the historical provenance record. Orosi-Dark.theme and
+Orosi-Green.theme now use Midnight Blue Glass.png and Golden Bubbles
+Emerald.png instead of the removed Night Sky.jpg and Forest Canopy.jpg.
 
-|-------------------------|--------------|-----------------|-------------------------|
-| Filename                | License      | Author          | Origin                  |
-|-------------------------|--------------|-----------------|-------------------------|
-| Calm Lake.jpg           | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Feather Droplets.jpg    | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Forest Canopy.jpg       | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Lake Mountains.jpg      | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Lugano Reflections.jpg  | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Modern Villa.jpg        | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Mountain Lake.jpg       | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Night Sky.jpg           | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Oil and Water.jpg       | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Plant Textures.jpg      | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Rain Lights.jpg         | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Sea Bridge.jpg          | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Sea Bridge.png          | Restricted*  | Unrecorded      | magnific.com (Freepik)  |
-| Sunlit Meadow.jpg        | Unrecorded   | Unrecorded      | User supplied          |
-| Misty Forest.jpg        | Unsplash     | Daniil Silantev | unsplash.com            |
-| Layered Glass 16x9.png  | Unrecorded   | Unrecorded      | Owner supplied          |
-| Layered Glass.png       | Unrecorded   | Unrecorded      | Owner supplied          |
-| Persian Windows.png     | Unrecorded   | Unrecorded      | Owner supplied          |
-| BlueHorizon.png         | Unrecorded   | Unrecorded      | Unrecorded              |
-| Fog Ridge.jpg           | Pexels       | raulling        | pexels.com              |
-| Midnight Blue Glass.png | Owner rule** | Unrecorded      | SISTEMA Fondos (v5)     |
-| Cosmic Oil Bubbles.png  | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
-| Neon Oil Bubbles.png    | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
-| Golden Bubbles Emerald.png | Owner rule** | Unrecorded   | SISTEMA WALLPAPERS v5   |
-| Starlit Pines.png       | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
-| Neon Rain Drops.png     | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
-| Iridescent Droplets.png | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
-| Illuminated Mountain Sunset.png | Owner rule** | Unrecorded | SISTEMA WALLPAPERS v5 |
-| Alpine Peaks Lake.png   | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
-| Mountain Lake Sunset.png | Owner rule** | Unrecorded     | SISTEMA WALLPAPERS v5   |
-| Milky Way Panorama.png  | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
-| Arctic Bridge Sunset.png | Owner rule** | Unrecorded     | SISTEMA WALLPAPERS v5   |
-| Dawn Rock Reflections.png | Owner rule** | Unrecorded    | SISTEMA WALLPAPERS v5   |
-| Modern Villa Misty Lake.png | Owner rule** | Unrecorded  | SISTEMA WALLPAPERS v5   |
-| Milky Way Nebula.png    | Owner rule** | Unrecorded      | SISTEMA WALLPAPERS v5   |
-|-------------------------|--------------|-----------------|-------------------------|
+All 19 PNGs ship byte-identical to the delivered files with ASCII filenames
+and no resampling. desk.cpl enumerates this directory dynamically.
 
-* The exact content type and account tier are not recorded. These images must
-not be pushed to upstream ReactOS or shipped in a public release until the
-per-file redistribution rights required by LICENSE.txt are documented.
-
-"Sunlit Meadow.jpg" was supplied as "8220trolley.jpg" and resampled to
-1920 x 1239 using the same JPEG settings as the other wallpapers.
-Its size is 321,869 bytes, down from 2,274,011 bytes. Its author and license
-have not been supplied; the provenance record is in LICENSE.txt.
-
-"Misty Forest.jpg" is the Unsplash photo "A bird flying over a forest at
-night" by Daniil Silantev, free to use under the Unsplash License. It was
-resampled from 4297 x 2792 to 1920 x 1248 using the same JPEG settings as the
-other wallpapers. Its provenance record is in LICENSE.txt.
+|-------------------------------|----------------------|-------------------------|
+| Filename                      | Source               | Origin                  |
+|-------------------------------|----------------------|-------------------------|
+| BlueHorizon.png               | SISTEMA Fondos (v5)  | Owner approved (Orosi)  |
+| Layered Glass 16x9.png        | SISTEMA v5           | Owner supplied (Orosi)  |
+| Layered Glass.png             | SISTEMA v5           | Owner supplied (Orosi)  |
+| Persian Windows.png           | SISTEMA v5           | Owner supplied (Orosi)  |
+| Midnight Blue Glass.png       | SISTEMA Fondos (v5)  | Owner approved (Orosi)  |
+| Cosmic Oil Bubbles.png        | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Neon Oil Bubbles.png          | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Golden Bubbles Emerald.png    | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Starlit Pines.png             | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Neon Rain Drops.png           | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Iridescent Droplets.png       | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Illuminated Mountain Sunset.png | SISTEMA WALLPAPERS v5 | Owner approved (Orosi) |
+| Alpine Peaks Lake.png         | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Mountain Lake Sunset.png      | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Milky Way Panorama.png        | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Arctic Bridge Sunset.png      | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Dawn Rock Reflections.png     | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Modern Villa Misty Lake.png   | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+| Milky Way Nebula.png          | SISTEMA WALLPAPERS v5| Owner approved (Orosi)  |
+|-------------------------------|----------------------|-------------------------|
 
 "Layered Glass 16x9.png" is the default wallpaper, drawn with WallpaperStyle
 10 (Fill): scaled with its aspect ratio kept and cropped centred to the
-screen, so it is not distorted at 16:10, 5:4 or 4:3. The three owner-supplied
-PNGs ship as supplied (1672 x 941, 16:9), byte-identical to the checksums in
-LICENSE.txt; no upscaled variants are shipped. Changing the default means
-updating HKCU Control Panel\Desktop\Wallpaper in boot/bootdata/hivedef.inf.
-That value is not overwritten when it already exists, so an upgrade keeps the
-wallpaper set in the default user hive. BlueHorizon.png, the previous
-default, stays installed and selectable.
-"Fog Ridge.jpg" is the Pexels photo of fog drifting across a conifer ridge by
-the contributor "raulling", free to use under the Pexels License. It was
-resampled from 7000 x 4667 to 1920 x 1280 using the same JPEG settings as the
-other wallpapers. Its size is 324,085 bytes, down from 4,742,546 bytes. Its
-provenance record is in LICENSE.txt.
+screen, so it is not distorted at 16:10, 5:4 or 4:3. Changing the default
+means updating HKCU Control Panel\Desktop\Wallpaper in
+boot/bootdata/hivedef.inf. That value is not overwritten when it already
+exists, so an upgrade keeps the wallpaper set in the default user hive.
+BlueHorizon.png, the previous default, stays installed and selectable.
+
+Two exact duplicate files in WALLPAPERS Finales ("Gotas sobre textura
+iridiscente(1).png" and "Reflejos del amanecer entre rocas(1).png") are not
+shipped twice; three others were already integrated as "Layered Glass
+16x9.png", "Layered Glass.png" and "Persian Windows.png".
 
 The wallpapers are included in every built image.
-
-** The 15 PNG wallpapers above ship byte-identical as delivered in Orosi System
-Assets v5 (WALLPAPERS Finales and Fondos root; ASCII filenames, no resampling).
-Per the owner directive of 2026-12-11, the Forma / SISTEMA v5 deliveries replace
-older assets without auditing the old assets' licenses and no license questions
-are sent to the owner. Two exact duplicate files in WALLPAPERS Finales
-("Gotas sobre textura iridiscente(1).png" and "Reflejos del amanecer entre
-rocas(1).png") are not shipped twice; three others were already integrated as
-"Layered Glass 16x9.png", "Layered Glass.png" and "Persian Windows.png".

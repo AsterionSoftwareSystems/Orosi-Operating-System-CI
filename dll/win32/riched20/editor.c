@@ -3000,6 +3000,7 @@ void editor_set_cursor( ME_TextEditor *editor, int x, int y )
         cursor_hand = LoadCursorW( NULL, MAKEINTRESOURCEW( IDC_HAND ) );
         cursor_ibeam = LoadCursorW( NULL, MAKEINTRESOURCEW( IDC_IBEAM ) );
         cursor_reverse = LoadCursorW( dll_instance, MAKEINTRESOURCEW( OCR_REVERSE ) );
+        if (!cursor_reverse) cursor_reverse = cursor_arrow; /* module carries no reverse arrow */
     }
 
     cursor = cursor_ibeam;

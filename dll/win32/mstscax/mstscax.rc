@@ -1,0 +1,33 @@
+/*
+ * PROJECT:     Orosi
+ * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * PURPOSE:     mstscax.dll resources (Orosi Forma mstscax.dll-deberia)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ *
+ * Resource-only module: the Remote Desktop ActiveX control has no Orosi implementation yet;
+ * these are the group icons Windows exposes from mstscax.dll, as admitted by the owner.
+ */
+
+#include <windef.h>
+
+#define REACTOS_STR_FILE_DESCRIPTION  "Remote Desktop control resources"
+#define REACTOS_STR_INTERNAL_NAME     "mstscax"
+#define REACTOS_STR_ORIGINAL_FILENAME "mstscax.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+13400 ICON "res/13400.ico"
+13402 ICON "res/13402.ico"
+13403 ICON "res/13403.ico"
+13404 ICON "res/13404.ico"
+13405 ICON "res/13405.ico"
+13406 ICON "res/13406.ico"
+13414 ICON "res/13414.ico"
+13415 ICON "res/13415.ico"
+13416 ICON "res/13416.ico"
+13417 ICON "res/13417.ico"
+13418 ICON "res/13418.ico"
+13513 ICON "res/13513.ico"
+13546 ICON "res/13546.ico"
+13549 ICON "res/13549.ico"
+15015 ICON "res/15015.ico"

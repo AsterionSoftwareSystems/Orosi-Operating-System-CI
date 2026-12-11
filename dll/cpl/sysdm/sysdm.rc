@@ -21,8 +21,6 @@ IDI_LICENSE ICON "resources/license.ico"
 IDI_UP ICON "resources/up.ico"
 IDI_DOWN ICON "resources/down.ico"
 IDI_ADDHW ICON "resources/addhw.ico"
-IDB_ROSBMP BITMAP "resources/rosbitmap.bmp"
-IDB_ROSMASK BITMAP "resources/rosbitmap_mask.bmp"
 
 RC_LICENSE RTDATA "resources/gpl.txt"
 

@@ -147,12 +147,12 @@ Text uiLanguageName(){
     if(LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(),SORT_DEFAULT),name,LOCALE_NAME_MAX_LENGTH,0)>1&&name[0])return name;
     return L"en-US";
 }
-const AdmxBundle& policyDefinitions(){
-    static std::mutex guard;static Text folder,language;static StoreStamp stamp;static AdmxBundle bundle;static bool loaded=false;
+std::shared_ptr<const AdmxBundle> policyDefinitions(){
+    static std::mutex guard;static Text folder,language;static StoreStamp stamp;static std::shared_ptr<const AdmxBundle> bundle;
     std::lock_guard<std::mutex> lock(guard);
     Text f=policyDefinitionsPath(),l=uiLanguageName();StoreStamp now=stampOf(f,l);
-    if(!loaded||f!=folder||l!=language||!(now==stamp)){bundle=loadPolicyDefinitions(f,l);folder=f;language=l;stamp=now;loaded=true;}
-    return bundle;
+    if(!bundle||f!=folder||l!=language||!(now==stamp)){bundle=std::make_shared<const AdmxBundle>(loadPolicyDefinitions(f,l));folder=f;language=l;stamp=now;}
+    return bundle; // the previous bundle stays alive for whoever still holds it
 }
 
 // --- Console-side policy state ---

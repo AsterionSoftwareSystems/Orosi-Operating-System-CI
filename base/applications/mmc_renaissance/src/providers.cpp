@@ -291,7 +291,7 @@ Rows userRights(const Target& t){
 // gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
 // navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
 Rows adminTemplates(const Target& t){
-    const AdmxBundle& bundle=policyDefinitions();
+    auto defs=policyDefinitions();const AdmxBundle& bundle=*defs;
     Rows out;
     // A template that failed to load is reported as a row of its own (type "!" keeps it out of
     // every category node); the templates that loaded are still shown.

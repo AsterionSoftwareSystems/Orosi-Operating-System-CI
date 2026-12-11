@@ -56,7 +56,7 @@ Text setting(Module module,const Target& target,const Row& row,const Text* next)
         // Administrative Templates: the row carries the ADMX policy identity (namespace:name) and the
         // section it was shown under ("M:"/"U:" type prefix); a class="Both" policy edits the hive of
         // the configuration root it was opened from.
-        const AdmxPolicy* pol=findPolicy(policyDefinitions(),row);
+        auto defs=policyDefinitions();const AdmxPolicy* pol=findPolicy(*defs,row);
         if(!pol)throw Failure{L"Unknown Group Policy setting",ERROR_NOT_FOUND,false};
         if(!policyEditable(*pol))throw Failure{L"This policy needs a value editor (not yet implemented)",ERROR_NOT_SUPPORTED,false};
         DWORD section=policySection(row);
@@ -78,7 +78,7 @@ Text settingLabel(Module m,const Row& r){
     if(m==Module::Disks&&r.type==L"Volume")return L"Volume label";
     if(m==Module::Security&&r.type==L"Account policy")return r.name;
     if(m==Module::Policy&&(r.type.rfind(L"U:",0)==0||r.type.rfind(L"M:",0)==0)){ // ADMX policy row
-        try{const AdmxPolicy* p=findPolicy(policyDefinitions(),r);if(p)return policyEditorLabel(*p);}
+        try{auto defs=policyDefinitions();const AdmxPolicy* p=findPolicy(*defs,r);if(p)return policyEditorLabel(*p);}
         catch(const Failure&){}
         return {};
     }

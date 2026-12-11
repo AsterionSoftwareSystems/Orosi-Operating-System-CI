@@ -89,7 +89,7 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
     }
     if(entry.id==Module::Policy){ // gpedit: Computer/User Configuration > Administrative Templates > ADMX categories
         int root=add(Module::Policy,L"Local Computer Policy ("+local(t)+L")",-1);
-        const AdmxBundle* bundle=nullptr;try{bundle=&policyDefinitions();}catch(const Failure&){}
+        std::shared_ptr<const AdmxBundle> defs;try{defs=policyDefinitions();}catch(const Failure&){}const AdmxBundle* bundle=defs.get();
         auto display=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
         auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;return c?c->parent:Text{};};
         // Both configuration roots always exist (as in Windows), each with its Administrative Templates node.

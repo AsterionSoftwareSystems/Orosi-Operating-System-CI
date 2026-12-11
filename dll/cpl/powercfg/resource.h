@@ -25,7 +25,6 @@
 #define IDI_ACDC      102
 #define IDI_SCREEN    103
 #define IDI_HIBERNATE 104
-#define IDI_SUSPEND   105 /* Orosi Forma adicional: sleep/standby; no page draws it yet */
 
 #define IDI_BAT_CHARGE_CRIT     110
 #define IDI_BAT_CHARGE_LOW      111

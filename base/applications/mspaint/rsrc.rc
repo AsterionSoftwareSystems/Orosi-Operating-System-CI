@@ -22,10 +22,6 @@
 IDI_APPICON ICON "img/paint.ico"
 
 IDB_TOOLBARICONS BITMAP "img/iconbar.bmp"
-/* Orosi Forma dark variants (light ink for dark surfaces): light ID + 0x4000. Packaged for the
- * app dark surface; until the app paints one, the light bitmap above stays in use. */
-16894 BITMAP "img/iconbar_dark.bmp"
-16895 BITMAP "img/fontstoolbar_dark.bmp"
 
 IDI_TRANSPARENT ICON "img/transparent.ico"
 IDI_NONTRANSPARENT ICON "img/nontransparent.ico"

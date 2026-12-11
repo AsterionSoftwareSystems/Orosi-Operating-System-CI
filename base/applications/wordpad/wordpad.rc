@@ -369,10 +369,6 @@ IDB_TOOLBAR BITMAP "toolbar.bmp"
 
 /* @makedep: formatbar.bmp */
 IDB_FORMATBAR BITMAP "formatbar.bmp"
-/* Orosi Forma dark variants (light ink for dark surfaces): light ID + 0x4000. Packaged for the
- * app dark surface; until the app paints one, the light bitmap above stays in use. */
-16484 BITMAP "toolbar_dark.bmp"
-16485 BITMAP "formatbar_dark.bmp"
 
 /* @makedep: wordpad.ico */
 IDI_WORDPAD ICON "wordpad.ico"

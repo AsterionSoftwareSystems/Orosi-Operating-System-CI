@@ -2402,6 +2402,8 @@ static HRESULT give_feedback( TrackerWindowInfo *info )
             res = CURSOR_NODROP;
 
         cur = LoadCursorW( hProxyDll, MAKEINTRESOURCEW( res ) );
+        if (!cur)
+            cur = LoadCursorW( NULL, (*info->pdwEffect == DROPEFFECT_NONE) ? IDC_NO : IDC_ARROW );
         SetCursor( cur );
     }
 

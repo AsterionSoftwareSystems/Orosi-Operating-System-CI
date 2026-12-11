@@ -10,8 +10,6 @@
 #define REACTOS_STR_ORIGINAL_FILENAME "aclui.dll"
 #include <reactos/version.rc>
 
-IDB_USRGRPIMAGES BITMAP "res/usrgrp.bmp"
-
 IDI_ACLUI_CHECK ICON "res/113.ico"
 IDI_ACLUI_CHECK_DIMMED ICON "res/114.ico"
 IDI_ACLUI_ERROR ICON "res/115.ico"

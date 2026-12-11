@@ -2589,7 +2589,8 @@ static void seltree_create_imagelist( HWND hwnd )
         if (!hbmp)
         {
             ERR("failed to load bitmap %d\n", i);
-            break;
+            ImageList_Destroy(himl);
+            return;
         }
 
         /*

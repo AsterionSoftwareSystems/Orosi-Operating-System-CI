@@ -822,26 +822,22 @@ else()
 endif()
 set(MSVC_STL_LIB_DIR "${MSVC_TOOLSET_DIR}/lib/${_msvc_stl_arch}")
 
+# The STL headers must be found before sdk/include/crt and sdk/include/vcruntime, which carry
+# their own yvals.h, vcruntime.h, intrin.h... CMake on the VS developer shell treats the
+# toolset include dir as implicit (it is in INCLUDE) and emits it after every other -I, so
+# the STL is reached through a forwarding dir in the build tree instead: one stub per
+# toolset header that includes the real one by absolute path. Stubs are only rewritten
+# when the toolset changes.
+set(MSVC_STL_SHIM_DIR "${CMAKE_BINARY_DIR}/sdk/include/msvc_stl")
+file(GLOB _msvc_stl_headers LIST_DIRECTORIES false RELATIVE "${MSVC_TOOLSET_DIR}/include" "${MSVC_TOOLSET_DIR}/include/*")
+foreach(_hdr IN LISTS _msvc_stl_headers)
+    file(CONFIGURE OUTPUT "${MSVC_STL_SHIM_DIR}/${_hdr}" CONTENT "#include \"${MSVC_TOOLSET_DIR}/include/${_hdr}\"\n")
+endforeach()
+
 set(_uses_cppstl17 "$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>")
 include_directories(BEFORE
-    "$<$<AND:$<COMPILE_LANGUAGE:CXX>,${_uses_cppstl17}>:${MSVC_TOOLSET_DIR}/include>"
+    "$<$<AND:$<COMPILE_LANGUAGE:CXX>,${_uses_cppstl17}>:${MSVC_STL_SHIM_DIR}>"
     "$<${_uses_cppstl17}:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")
-# Newer CMake fills CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES from the INCLUDE
-# environment of the VS developer shell and then emits any user include dir
-# that matches an implicit one LAST. The STL headers must come before
-# sdk/include/crt (which carries its own yvals.h, new, exception...), and
-# /X already tells cl to ignore INCLUDE, so the toolset dir is not implicit.
-string(TOLOWER "${MSVC_TOOLSET_DIR}/include" _msvc_stl_inc_lc)
-set(_cxx_implicit_inc)
-foreach(_dir IN LISTS CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES)
-    file(TO_CMAKE_PATH "${_dir}" _dir_norm)
-    string(REGEX REPLACE "/$" "" _dir_norm "${_dir_norm}")
-    string(TOLOWER "${_dir_norm}" _dir_lc)
-    if(NOT _dir_lc STREQUAL _msvc_stl_inc_lc)
-        list(APPEND _cxx_implicit_inc "${_dir}")
-    endif()
-endforeach()
-set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES ${_cxx_implicit_inc})
 
 # libcpmt is built /GS and /guard:cf; ReactOS has no GS handlers, guard pointers or the x86
 # EH/SEH prologs, so take exactly those objects from the toolset's libcmt. Everything else

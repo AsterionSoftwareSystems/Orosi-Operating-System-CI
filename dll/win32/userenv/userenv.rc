@@ -33,6 +33,7 @@
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDI_USERENV ICON "res/userenv.ico"
+IDR_USERENV_LOGO_JPEG JPEG "res/1.jpg"
 
 /*
  * Everything specific to any language goes in one of the specific

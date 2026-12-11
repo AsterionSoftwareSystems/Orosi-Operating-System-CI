@@ -18,6 +18,8 @@ list(APPEND SOURCE
 list(APPEND PCH_SKIP_SOURCE
     ${CMAKE_CURRENT_BINARY_DIR}/userenv_stubs.c)
 
+add_rc_deps(userenv.rc ${CMAKE_CURRENT_SOURCE_DIR}/res/1.jpg)
+
 add_library(userenv MODULE
     ${SOURCE}
     ${PCH_SKIP_SOURCE}

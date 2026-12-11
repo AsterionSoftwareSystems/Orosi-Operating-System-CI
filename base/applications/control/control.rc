@@ -6,3 +6,5 @@
 #include <reactos/version.rc>
 
 IDI_MAINICON ICON "resources/config.ico"
+/* Windows contract ID (Orosi Forma control.exe-deberia). */
+101 ICON "resources/control_101.ico"

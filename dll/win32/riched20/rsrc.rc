@@ -29,8 +29,6 @@
 
 #include "res.h"
 
-/* @makedep: ocr_reverse.cur */
-OCR_REVERSE CURSOR ocr_reverse.cur
 
 #ifdef __REACTOS__
 1 TYPELIB riched_tom.tlb

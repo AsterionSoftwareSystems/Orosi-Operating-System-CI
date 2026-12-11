@@ -18,6 +18,45 @@ extern "C" void         WINAPI FreeLibrary16( HINSTANCE );
 
 void PaintRect(HDC hdc, RECT *rect, COLORREF col);
 
+#ifdef __REACTOS__
+#include <winreg.h>
+
+//
+//    Orosi cards.dll carries four card sets (see dll/win32/cards/cards.rc):
+//    IDs 1-68 geometric French (default), +100 Bavarian suits, +200 classic renewed deck.
+//    HKCU\Software\Leeway\Cards: Deck = geometric|classic, Suits = french|bavarian.
+//
+static BOOL CardSetValueIs(HKEY hKey, LPCWSTR name, LPCWSTR wanted)
+{
+    WCHAR value[16] = {0};
+    DWORD type, size = sizeof(value) - sizeof(WCHAR);
+
+    if(RegQueryValueExW(hKey, name, NULL, &type, (LPBYTE)value, &size) != ERROR_SUCCESS || type != REG_SZ)
+        return FALSE;
+    return lstrcmpiW(value, wanted) == 0;
+}
+
+static int CardSetBase(HINSTANCE hCardDll)
+{
+    HKEY hKey;
+    int base = 0;
+
+    if(RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Leeway\\Cards", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return 0;
+    if(CardSetValueIs(hKey, L"Deck", L"classic"))    base += 200;
+    if(CardSetValueIs(hKey, L"Suits", L"bavarian"))  base += 100;
+    RegCloseKey(hKey);
+
+    //an older cards.dll without the extra sets keeps the default
+    for(int id = 1; id <= NUMCARDBITMAPS && base; id++)
+    {
+        if(!FindResource(hCardDll, MAKEINTRESOURCE(base + id), RT_BITMAP))
+            base = 0;
+    }
+    return base;
+}
+#endif
+
 void LoadCardBitmapsFromLibrary(HINSTANCE hCardDll, int *pwidth, int *pheight)
 {
     HBITMAP   hBitmap;
@@ -26,6 +65,11 @@ void LoadCardBitmapsFromLibrary(HINSTANCE hCardDll, int *pwidth, int *pheight)
     int        i, xpos;
     int        width, height;
     BITMAP bmp;
+#ifdef __REACTOS__
+    int        base = CardSetBase(hCardDll);
+#else
+    int        base = 0;
+#endif
 
     for(i = 0; i < NUMCARDBITMAPS; i++)
     {
@@ -35,7 +79,7 @@ void LoadCardBitmapsFromLibrary(HINSTANCE hCardDll, int *pwidth, int *pheight)
         if(i < 52) val = (i % 4) * 13 + (i/4);
         else       val = i;
 
-        hBitmap = LoadBitmap(hCardDll, MAKEINTRESOURCE(val + 1));
+        hBitmap = LoadBitmap(hCardDll, MAKEINTRESOURCE(base + val + 1));
         GetObject(hBitmap, sizeof(bmp), &bmp);
 
         width  = bmp.bmWidth;

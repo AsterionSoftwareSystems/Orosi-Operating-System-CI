@@ -3,4 +3,3 @@
 #define REACTOS_STR_ORIGINAL_FILENAME "hh.exe"
 #include <reactos/version.rc>
 
-2 ICON hh.ico

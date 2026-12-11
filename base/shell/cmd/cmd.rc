@@ -28,6 +28,8 @@
 #include <reactos/version.rc>
 
 IDI_ICON1 ICON "res/terminal.ico"
+/* Windows contract name (Orosi Forma cmd.exe-deberia, owner-listed file). */
+IDI_APPICON ICON "res/terminal_contract.ico"
 
 #pragma code_page(65001)
 

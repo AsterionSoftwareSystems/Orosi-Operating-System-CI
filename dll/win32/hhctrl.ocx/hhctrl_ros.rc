@@ -165,6 +165,10 @@ IDI_HHICON ICON "res/hh.ico"
 
 IDB_HHTOOLBAR BITMAP "hhtoolbar.bmp"
 IDB_HHTREEVIEW BITMAP "hhtreeview.bmp"
+/* Orosi Forma dark variants (light ink for dark surfaces): light ID + 0x4000. Packaged for the
+ * app dark surface; until the app paints one, the light bitmap above stays in use. */
+17384 BITMAP "hhtoolbar_dark.bmp"
+17385 BITMAP "hhtreeview_dark.bmp"
 
 1 TYPELIB "hhctrl_tlb.tlb"
 1 WINE_REGISTRY "hhctrl_tlb.rgs"

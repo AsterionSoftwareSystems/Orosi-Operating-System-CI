@@ -3,8 +3,6 @@
 
 #include "resource.h"
 
-IDB_WATERMARK BITMAP "resources/watermark.bmp"
-IDB_HEADER BITMAP "resources/header.bmp"
 
 #include <reactos/manifest_hosted.rc>
 

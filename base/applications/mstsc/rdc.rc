@@ -16,9 +16,29 @@ IDI_LOGON ICON "res/logon.ico"
 IDI_CONN ICON "res/connection.ico"
 IDI_REMOTE ICON "res/remote.ico"
 IDI_COLORS ICON "res/colors.ico"
+/* Windows contract IDs (Orosi Forma mstsc.exe). 2000-2004 above are the same groups Windows installs.
+ * Numeric 101 sorts first, so it is the file icon, as in Windows. */
+101 ICON "res/contract_101.ico"
+382 ICON "res/contract_382.ico"
+383 ICON "res/contract_383.ico"
+13000 ICON "res/contract_13000.ico"
+13001 ICON "res/contract_13001.ico"
+13002 ICON "res/contract_13002.ico"
+13003 ICON "res/contract_13003.ico"
+13004 ICON "res/contract_13004.ico"
+13005 ICON "res/contract_13005.ico"
+13006 ICON "res/contract_13006.ico"
+13007 ICON "res/contract_13007.ico"
+13008 ICON "res/contract_13008.ico"
+13009 ICON "res/contract_13009.ico"
+13011 ICON "res/contract_13011.ico"
+13012 ICON "res/contract_13012.ico"
+13013 ICON "res/contract_13013.ico"
+13014 ICON "res/contract_13014.ico"
+20008 ICON "res/contract_20008.ico"
+20012 ICON "res/contract_20012.ico"
+20022 ICON "res/contract_20022.ico"
 
-IDB_HEADER BITMAP "res/header.bmp"
-IDB_SPECT BITMAP "res/spectrum.bmp"
 
 /* UTF-8 */
 #pragma code_page(65001)

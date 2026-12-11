@@ -3,6 +3,7 @@ spec2def(ncpa.cpl ncpa.spec)
 
 add_library(ncpa MODULE
     ncpa.c
+    ncpa.rc
     ${CMAKE_CURRENT_BINARY_DIR}/ncpa.def)
 
 set_module_type(ncpa cpl UNICODE)

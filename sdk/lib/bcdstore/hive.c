@@ -12,6 +12,7 @@
  */
 
 #include "bcdp.h"
+#include <wchar.h>
 
 static LONG BcdpLoadCounter;
 

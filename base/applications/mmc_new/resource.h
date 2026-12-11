@@ -125,6 +125,14 @@
 #define IDS_ABOUT_VERSION             5501
 #define IDS_ABOUT_SNAPIN              5502
 
+#define IDS_TB_UNDO                   5600
+#define IDS_TB_REDO                   5601
+#define IDS_TB_UP                     5602
+#define IDS_TB_SCOPE_PANE             5603
+#define IDS_TB_EXPORT_LIST            5604
+#define IDS_TB_HELP                   5605
+#define IDS_TB_ACTIONS_PANE           5606
+
 
 #ifndef IDC_STATIC
 #define IDC_STATIC  -1

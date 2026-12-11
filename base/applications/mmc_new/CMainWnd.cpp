@@ -9,19 +9,24 @@
 
 #include "precomp.h"
 
+/* The buttons show text labels instead of images: the previous bitmap was
+ * not Orosi art and the Orosi delivery has no replacement yet (integration
+ * manifest, "requiere diseño Orosi"). iString is filled from the string
+ * table in OnCreate; dwData holds the string id. */
 static TBBUTTON TbButtons[] =
 {
-    { BTN_UNDO, IDM_TB_UNDO, 0, BTNS_BUTTON, {0}, 0, 0 },
-    { BTN_REDO, IDM_TB_REDO, 0, BTNS_BUTTON, {0}, 0, 0 },
+    { I_IMAGENONE, IDM_TB_UNDO, 0, BTNS_BUTTON, {0}, IDS_TB_UNDO, 0 },
+    { I_IMAGENONE, IDM_TB_REDO, 0, BTNS_BUTTON, {0}, IDS_TB_REDO, 0 },
     { 4, IDC_STATIC, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0 },
-    { BTN_UP, IDM_TB_UP, TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0 },
-    { BTN_SCOPE_PANE, IDM_TB_SCOPE_PANE, TBSTATE_ENABLED | TBSTATE_CHECKED, BTNS_CHECK, {0}, 0, 0 },
+    { I_IMAGENONE, IDM_TB_UP, TBSTATE_ENABLED, BTNS_BUTTON, {0}, IDS_TB_UP, 0 },
+    { I_IMAGENONE, IDM_TB_SCOPE_PANE, TBSTATE_ENABLED | TBSTATE_CHECKED, BTNS_CHECK, {0}, IDS_TB_SCOPE_PANE, 0 },
     { 4, IDC_STATIC, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0 },
-    { BTN_EXPORT_LIST, IDM_TB_EXPORT_LIST, TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0 },
+    { I_IMAGENONE, IDM_TB_EXPORT_LIST, TBSTATE_ENABLED, BTNS_BUTTON, {0}, IDS_TB_EXPORT_LIST, 0 },
     { 4, IDC_STATIC, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0 },
-    { BTN_HELP, IDM_TB_HELP, TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0 },
-    { BTN_ACTIONS_PANE, IDM_TB_ACTIONS_PANE, TBSTATE_ENABLED, BTNS_CHECK, {0}, 0, 0 }
+    { I_IMAGENONE, IDM_TB_HELP, TBSTATE_ENABLED, BTNS_BUTTON, {0}, IDS_TB_HELP, 0 },
+    { I_IMAGENONE, IDM_TB_ACTIONS_PANE, TBSTATE_ENABLED, BTNS_CHECK, {0}, IDS_TB_ACTIONS_PANE, 0 }
 };
+static WCHAR TbLabels[_countof(TbButtons)][64];
 
 CMainWnd::CMainWnd()
     : m_ConsoleNumber(0)
@@ -44,16 +49,6 @@ CMainWnd::CMainWnd()
                                           0,
                                           4);
 
-    m_hToolBarImageList = ImageList_Create(GetSystemMetrics(SM_CXSMICON),
-                                           GetSystemMetrics(SM_CYSMICON),
-                                           ILC_MASK | ILC_COLOR32,
-                                           0,
-                                           4);
-
-    /* No toolbar bitmap: the previous one was not Orosi art and the Orosi
-     * delivery has no replacement yet (integration manifest, "requiere
-     * diseño Orosi"); the image list stays empty. */
-
     LoadSnapinCache();
     LoadRecentFiles();
 }
@@ -63,7 +58,6 @@ CMainWnd::~CMainWnd()
     DestroyMenu(m_hMenuConsoleSmall);
     DestroyMenu(m_hMenuConsoleLarge);
     ImageList_Destroy(m_hSnapinImageList);
-    ImageList_Destroy(m_hToolBarImageList);
     ::CoUninitialize();
 }
 
@@ -79,13 +73,21 @@ CMainWnd::OnCreate(UINT nMessage, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     /* Create and initialize the Toolbar */
     m_bToolBarVisible = TRUE;
     m_ToolBar.Create(m_hWnd,
-                     WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS,
+                     WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | TBSTYLE_FLAT | TBSTYLE_LIST | TBSTYLE_TOOLTIPS,
                      0);
 
-    m_ToolBar.SendMessageW(TB_SETBITMAPSIZE, 0, MAKELONG(16, 16));
     m_ToolBar.SendMessageW(TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
 
-    m_ToolBar.SetImageList(m_hToolBarImageList);
+    for (UINT i = 0; i < _countof(TbButtons); i++)
+    {
+        if ((TbButtons[i].fsStyle & BTNS_SEP) ||
+            !LoadStringW(_AtlBaseModule.GetModuleInstance(), (UINT)TbButtons[i].dwData,
+                         TbLabels[i], _countof(TbLabels[i])))
+        {
+            continue;
+        }
+        TbButtons[i].iString = (INT_PTR)TbLabels[i];
+    }
     m_ToolBar.SendMessageW(TB_ADDBUTTONSW, _countof(TbButtons), (LPARAM)TbButtons);
 
     m_ToolBar.GetClientRect(&rect);

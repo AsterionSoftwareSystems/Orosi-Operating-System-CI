@@ -852,7 +852,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT EXISTS "${_msvc_stl_glue_lib}" 
     set(_glue_objs)
     foreach(_m ${_libcmt_members})
         get_filename_component(_b "${_m}" NAME)
-        if(_b MATCHES "^(gshandler[a-z0-9]*|guard_[a-z_]+|loadcfg|checkcfg|ehprolg[0-9]*|sehprolg[0-9]*|alloca16|x86_exception_filter|cpu_disp)\\.obj$")
+        if(_b MATCHES "^(gshandler[a-z0-9]*|guard_[a-z_]+|loadcfg|checkcfg|ehprolg[0-9]*|sehprolg[0-9]*|alloca16|x86_exception_filter)\\.obj$")
             execute_process(COMMAND "${CMAKE_AR}" /NOLOGO "/EXTRACT:${_m}" "/OUT:${_msvc_stl_glue_dir}/${_b}"
                             "${MSVC_STL_LIB_DIR}/libcmt.lib")
             list(APPEND _glue_objs "${_msvc_stl_glue_dir}/${_b}")

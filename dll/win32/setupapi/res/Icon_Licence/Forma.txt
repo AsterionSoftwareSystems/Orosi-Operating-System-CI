@@ -1,8 +1,8 @@
 The following icons are Orosi Forma art (Orosi original, Leeway Open
-Software). Third-party art in this directory keeps its own licence list.
+Software).
 
-license    = "Forma (Licencia de arte Forma, basada en CC BY-SA 4.0 + condición de marca Orosi)"
-trademark  = "Orosi — Leeway Open Software (debe permanecer visible en derivados)"
+license    = "Forma (Licencia de arte Forma, basada en CC BY-SA 4.0 + condicion de marca Orosi)"
+trademark  = "Orosi - Leeway Open Software (debe permanecer visible en derivados)"
 provenance = "Orosi original (Leeway Open Software)"
 
 See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
@@ -21,6 +21,7 @@ TRADEMARK-OROSI.md next to it.
 11.ico
 12.ico
 13.ico
+14.ico
 18.ico
 19.ico
 20.ico
@@ -31,20 +32,44 @@ TRADEMARK-OROSI.md next to it.
 26.ico
 27.ico
 28.ico
+29.ico
+30.ico
+31.ico
+32.ico
+33.ico
 34.ico
 35.ico
+36.ico
+37.ico
+38.ico
 39.ico
 40.ico
 42.ico
 43.ico
+44.ico
+45.ico
+47.ico
+48.ico
 50.ico
 51.ico
 52.ico
 53.ico
 54.ico
+70.ico
+71.ico
+72.ico
+73.ico
+74.ico
+75.ico
+76.ico
 105.ico
 159.ico
 161.ico
 500.ico
 501.ico
 502.ico
+
+41.ico (IDI_SETUPAPI_BLANK) is a locally generated all-zero transparent
+icon (32x32 and 16x16, 32 bpp); it contains no third-party artwork.
+Slot 25 (IDI_SETUPAPI_NEEDSNAME1) is unassigned pending Orosi art and is
+not compiled.

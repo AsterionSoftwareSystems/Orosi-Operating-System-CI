@@ -11,3 +11,5 @@ TRADEMARK-OROSI.md next to it.
 driver.ico
 nodepends.ico
 system.ico
+
+service.ico

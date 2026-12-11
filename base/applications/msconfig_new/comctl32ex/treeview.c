@@ -78,9 +78,10 @@ void TreeView_Set3StateCheck(HWND hTree)
         // of storing resource bitmaps.
         //
         // hCheckImageList = CreateCheckBoxImagelist(NULL, TRUE, TRUE, FALSE);
-        TreeView_SetImageList(hTree,
-                              ImageList_LoadBitmap(hInst, (Build >= 6000 ? MAKEINTRESOURCEW(IDB_V7CHECK) : MAKEINTRESOURCEW(IDB_2K3CHECK)), 16, 4, RGB(255, 255, 255)),
-                              TVSIL_STATE);
+        // No custom check-box bitmaps (the previous ones were not Orosi art;
+        // no Orosi replacement yet): the control keeps its own state images.
+        UNREFERENCED_PARAMETER(Build);
+        TreeView_SetImageList(hTree, NULL, TVSIL_STATE);
     }
 }
 

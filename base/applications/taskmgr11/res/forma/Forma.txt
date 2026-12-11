@@ -1,0 +1,59 @@
+The following files are Orosi Forma art (Orosi original, Leeway Open
+Software). Third-party art in this directory keeps its own licence list.
+
+license    = "Forma (Licencia de arte Forma, basada en CC BY-SA 4.0 + condición de marca Orosi)"
+trademark  = "Orosi — Leeway Open Software (debe permanecer visible en derivados)"
+provenance = "Orosi original (Leeway Open Software)"
+
+See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
+TRADEMARK-OROSI.md next to it.
+
+Every file in this directory is Orosi Forma art for the Windows resource contract of this module (source: FORMA\taskmgr.exe-deberia\replacements).
+30651.ico
+30652.ico
+30653.ico
+30654.ico
+30655.ico
+30656.ico
+30657.ico
+30658.ico
+30659.ico
+30660.ico
+30661.ico
+30662.ico
+30663.ico
+30664.ico
+30665.ico
+30750.ico
+30751.ico
+30752.ico
+30753.ico
+30754.ico
+30755.ico
+30756.ico
+30757.ico
+30758.ico
+30759.ico
+30760.ico
+30761.ico
+30762.ico
+30763.ico
+30764.ico
+30765.ico
+30766.ico
+30767.ico
+30768.ico
+30769.ico
+31211.ico
+38600.ico
+38601.ico
+38602.ico
+38603.ico
+38604.ico
+38605.ico
+38606.ico
+38607.ico
+38608.ico
+38609.ico
+38610.ico
+38611.ico

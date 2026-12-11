@@ -12,91 +12,12 @@ static HICON
 TrayIcon_GetProcessorUsageIcon(
     _In_ ULONG CpuUsage)
 {
-    HICON    hTrayIcon = NULL;
-    HDC      hScreenDC = NULL;
-    HDC      hDC = NULL;
-    HBITMAP  hBitmap = NULL;
-    HBITMAP  hOldBitmap = NULL;
-    HBITMAP  hBitmapMask = NULL;
-    ICONINFO iconInfo;
-    int      nLinesToDraw;
-    HBRUSH   hBitmapBrush = NULL;
-    RECT     rc;
-
-    /* Get a handle to the screen DC */
-    hScreenDC = GetDC(NULL);
-    if (!hScreenDC)
-        goto done;
-
-    /* Create our own DC from it */
-    hDC = CreateCompatibleDC(hScreenDC);
-    if (!hDC)
-        goto done;
-
-    /*
-     * Load the bitmaps
-     */
-    hBitmap = LoadBitmapW(hInst, MAKEINTRESOURCEW(IDB_TRAYICON));
-    hBitmapMask = LoadBitmapW(hInst, MAKEINTRESOURCEW(IDB_TRAYMASK));
-    if (!hBitmap || !hBitmapMask)
-        goto done;
-
-    hBitmapBrush = CreateSolidBrush(RGB(0, 255, 0));
-    if (!hBitmapBrush)
-        goto done;
-
-    /*
-     * Select the bitmap into our device context
-     * so we can draw on it.
-     */
-    hOldBitmap = SelectObject(hDC, hBitmap);
-
-    /*
-     * Calculate how many lines to draw
-     * since we have 11 rows of space
-     * to draw the cpu usage instead of
-     * just having 10.
-     */
-    nLinesToDraw = (CpuUsage + (CpuUsage / 10)) / 11;
-    rc.left = 3;
-    rc.top = 12 - nLinesToDraw;
-    rc.right = 13;
-    rc.bottom = 13;
-
-    /* Now draw the cpu usage */
-    if (nLinesToDraw)
-        FillRect(hDC, &rc, hBitmapBrush);
-
-    /*
-     * Now that we are done drawing put the
-     * old bitmap back.
-     */
-    hBitmap = SelectObject(hDC, hOldBitmap);
-    hOldBitmap = NULL;
-
-    iconInfo.fIcon = TRUE;
-    iconInfo.hbmMask = hBitmapMask;
-    iconInfo.hbmColor = hBitmap;
-
-    hTrayIcon = CreateIconIndirect(&iconInfo);
-
-done:
-    /*
-     * Cleanup
-     */
-    if (hScreenDC)
-        ReleaseDC(NULL, hScreenDC);
-    if (hDC)
-        DeleteDC(hDC);
-    if (hBitmapBrush)
-        DeleteObject(hBitmapBrush);
-    if (hBitmap)
-        DeleteObject(hBitmap);
-    if (hBitmapMask)
-        DeleteObject(hBitmapMask);
-
-    /* Return the newly created tray icon (if successful) */
-    return hTrayIcon;
+    /* The drawn CPU meter used a bitmap pair that was not Orosi art; the
+     * Orosi delivery has no replacement yet (integration manifest,
+     * "requiere diseño Orosi"), so the tray shows the application icon. */
+    UNREFERENCED_PARAMETER(CpuUsage);
+    return (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_TASKMANAGER),
+                             IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
 }
 
 static BOOL

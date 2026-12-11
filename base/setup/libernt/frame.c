@@ -25,7 +25,12 @@ typedef struct _SETUP_FRAME
     INT Restart;
     COLORREF TitleColor;
     COLORREF SubtitleColor;
+    INT ForegroundTicks;
 } SETUP_FRAME;
+
+#define FRAME_FOREGROUND_TIMER  0x5E7F
+#define FRAME_FOREGROUND_PERIOD 500
+#define FRAME_FOREGROUND_TICKS  40
 
 static SETUP_FRAME Frame;
 
@@ -407,6 +412,43 @@ FrameDrawBackButton(
     SelectObject(hdc, hOld);
 }
 
+/* Whether the foreground belongs to nobody or to the shell desktop rather than to Setup */
+static BOOL
+FrameForegroundTakenByDesktop(
+    _In_ HWND hwnd)
+{
+    HWND hForeground = GetForegroundWindow();
+    WCHAR Class[16];
+
+    if (hForeground == hwnd || (hForeground && GetAncestor(hForeground, GA_ROOTOWNER) == hwnd))
+        return FALSE;
+    if (!hForeground || hForeground == GetShellWindow() || hForeground == GetDesktopWindow())
+        return TRUE;
+    return GetClassNameW(hForeground, Class, ARRAYSIZE(Class)) &&
+           (!wcscmp(Class, L"Progman") || !wcscmp(Class, L"WorkerW"));
+}
+
+static VOID
+FrameTakeForeground(
+    _In_ HWND hwnd)
+{
+    HWND hForeground = GetForegroundWindow();
+    DWORD ForegroundThread, ThisThread = GetCurrentThreadId();
+
+    if (SetForegroundWindow(hwnd) || !hForeground)
+        return;
+
+    /* Behind the foreground lock: share the desktop's input state for the switch */
+    ForegroundThread = GetWindowThreadProcessId(hForeground, NULL);
+    if (ForegroundThread && ForegroundThread != ThisThread &&
+        AttachThreadInput(ThisThread, ForegroundThread, TRUE))
+    {
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        AttachThreadInput(ThisThread, ForegroundThread, FALSE);
+    }
+}
+
 static INT_PTR CALLBACK
 SetupFrameProc(
     _In_ HWND hwnd,
@@ -466,8 +508,26 @@ SetupFrameProc(
             Page = (Frame.Restart >= 0) ? Frame.Restart : Frame.First;
             Frame.Restart = -1;
             FrameShowPage(Page);
+
+            /* On the live CD, Setup starts right after the shell, and the desktop that comes up next
+               takes the foreground: keys then go to the desktop and Setup looks dead. Take the
+               foreground, and take it back while only the desktop competes for it. */
+            FrameTakeForeground(hwnd);
+            Frame.ForegroundTicks = FRAME_FOREGROUND_TICKS;
+            SetTimer(hwnd, FRAME_FOREGROUND_TIMER, FRAME_FOREGROUND_PERIOD, NULL);
             return FALSE;
         }
+
+        case WM_TIMER:
+            if (wParam != FRAME_FOREGROUND_TIMER)
+                break;
+            if (FrameForegroundTakenByDesktop(hwnd))
+                FrameTakeForeground(hwnd);
+            else if (GetForegroundWindow() != hwnd && GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) != hwnd)
+                Frame.ForegroundTicks = 0; /* the user went to another program: leave it there */
+            if (--Frame.ForegroundTicks <= 0)
+                KillTimer(hwnd, FRAME_FOREGROUND_TIMER);
+            return TRUE;
 
         case WM_ERASEBKGND:
         {
@@ -532,6 +592,7 @@ SetupFrameProc(
             break;
 
         case WM_DESTROY:
+            KillTimer(hwnd, FRAME_FOREGROUND_TIMER);
             if (Frame.SetupData->hTitleFont)
                 DeleteObject(Frame.SetupData->hTitleFont);
             if (Frame.SetupData->hBoldFont)

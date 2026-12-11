@@ -5,6 +5,7 @@
 // required or assumed. Language: C++ (console host, XmlLite).
 #include "console.hpp"
 #include <map>
+#include <memory>
 namespace orosi {
 enum class PolicyClass { User, Machine, Both };
 // The kind of a registry value an ADMX enabledValue/disabledValue declares.

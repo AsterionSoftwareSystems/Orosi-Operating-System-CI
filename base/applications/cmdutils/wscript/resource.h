@@ -21,3 +21,8 @@
 #define IDS_FILE_NOT_FOUND     3
 #define IDS_SCRIPT_LOAD_ERROR  4
 #define IDS_TIMEOUT_EXCEEDED   5
+
+#define IDI_WSCRIPT            1
+#define IDI_SCRIPT_DOC_100     100
+#define IDI_SCRIPT_DOC_101     101
+#define IDI_SCRIPT_DOC_102     102

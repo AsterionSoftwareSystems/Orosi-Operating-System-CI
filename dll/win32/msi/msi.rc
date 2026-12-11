@@ -37,15 +37,6 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 4 WINE_REGISTRY msiserver_t.rgs
 
-/* @makedep: instadvert.bmp */
-0x1001 BITMAP instadvert.bmp
-
-/* @makedep: instabsent.bmp */
-0x1002 BITMAP instabsent.bmp
-
-/* @makedep: instlocal.bmp */
-0x1003 BITMAP instlocal.bmp
-
 #ifdef __REACTOS__
 IDD_BASIC_UI DIALOGEX 0, 0, 305, 73
 STYLE DS_MODALFRAME | DS_SETFONT | DS_3DLOOK | DS_NOIDLEMSG | DS_CENTER | WS_POPUP | WS_CAPTION | WS_CLIPSIBLINGS

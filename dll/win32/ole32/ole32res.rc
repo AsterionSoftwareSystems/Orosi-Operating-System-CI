@@ -31,15 +31,3 @@
  * being duplicated for each language.
  */
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
-
-/* @makedep: nodrop.cur */
-CURSOR_NODROP CURSOR nodrop.cur
-
-/* @makedep: drag_move.cur */
-CURSOR_MOVE CURSOR drag_move.cur
-
-/* @makedep: drag_copy.cur */
-CURSOR_COPY CURSOR drag_copy.cur
-
-/* @makedep: drag_link.cur */
-CURSOR_LINK CURSOR drag_link.cur

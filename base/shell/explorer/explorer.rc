@@ -10,7 +10,7 @@
 #define REACTOS_STR_ORIGINAL_FILENAME "explorer.exe"
 #include <reactos/version.rc>
 
-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 /*******************************************************************************\
 |*                               Icon Resources                                *|

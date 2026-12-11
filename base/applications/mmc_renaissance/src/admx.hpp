@@ -48,7 +48,9 @@ AdmxBundle loadPolicyDefinitions(const Text& folder,const Text& language);
 Text uiLanguageName();
 // The installed store (policyDefinitionsPath(), UI language), parsed once and re-read only when a
 // template file is added, removed or rewritten.
-const AdmxBundle& policyDefinitions();
+// Callers keep the returned pointer for the duration of their call: a reload on another thread
+// swaps in a new bundle and never touches the one held.
+std::shared_ptr<const AdmxBundle> policyDefinitions();
 
 // --- Console-side policy state (shared by the rows provider and the setting editor) ---
 // A policy the console can edit: an On/Off policy (a value name and no elements) or a policy with

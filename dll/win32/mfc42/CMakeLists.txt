@@ -1,0 +1,11 @@
+# PROJECT:     LiberNT mfc42.dll resources
+# LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+# PURPOSE:     Orosi Forma resources for mfc42.dll
+
+add_library(mfc42 MODULE
+    mfc42.rc)
+
+set_target_properties(mfc42 PROPERTIES LINKER_LANGUAGE C)
+set_module_type(mfc42 win32dll ENTRYPOINT 0 UNICODE)
+add_dependencies(mfc42 xdk)
+add_cd_file(TARGET mfc42 DESTINATION reactos/system32 FOR all)

@@ -1,0 +1,20 @@
+/*
+ * PROJECT:     LiberNT scansetting.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for scansetting.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Scansetting Resources"
+#define REACTOS_STR_INTERNAL_NAME     "scansetting"
+#define REACTOS_STR_ORIGINAL_FILENAME "scansetting.dll"
+#include <reactos/version.rc>
+
+/* TODO: scansetting.dll Forma art requiere diseño Orosi (no ADMITIR payload in LIMPIEZA-MSPC) */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL

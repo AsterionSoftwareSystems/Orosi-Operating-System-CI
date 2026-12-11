@@ -852,7 +852,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT EXISTS "${_msvc_stl_glue_lib}" 
     set(_glue_objs)
     foreach(_m ${_libcmt_members})
         get_filename_component(_b "${_m}" NAME)
-        if(_b MATCHES "^(gshandler[a-z0-9]*|guard_[a-z_]+|loadcfg|checkcfg|ehprolg[0-9]*|sehprolg[0-9]*|alloca16|x86_exception_filter)\\.obj$")
+        if(_b MATCHES "^(gshandler[a-z0-9]*|guard_[a-z_]+|loadcfg|checkcfg|ehprolg[0-9]*|sehprolg[0-9]*|alloca16|x86_exception_filter|cpu_disp)\\.obj$")
             execute_process(COMMAND "${CMAKE_AR}" /NOLOGO "/EXTRACT:${_m}" "/OUT:${_msvc_stl_glue_dir}/${_b}"
                             "${MSVC_STL_LIB_DIR}/libcmt.lib")
             list(APPEND _glue_objs "${_msvc_stl_glue_dir}/${_b}")
@@ -874,3 +874,7 @@ set_target_properties(msvc_stl PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}
 add_library(cppstl17 INTERFACE)
 target_link_libraries(cppstl17 INTERFACE msvc_stl libucrtbase cpprt msvc_stl_glue oldnames)
 set_target_properties(cppstl17 PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
+# Our modules are built with _DLL (ucrt DLL linkage) but link the static STL: keep the STL
+# declarations non-dllimport and drop the RuntimeLibrary mismatch check against libcpmt.
+target_compile_definitions(cppstl17 INTERFACE
+    "$<$<COMPILE_LANGUAGE:CXX>:_STATIC_CPPLIB;_DISABLE_DEPRECATE_STATIC_CPPLIB;_ALLOW_RUNTIME_LIBRARY_MISMATCH>")

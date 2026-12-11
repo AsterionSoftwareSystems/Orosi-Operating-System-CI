@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #define CRYPT_OID_INFO_HAS_EXTRA_FIELDS
 #include "common.hpp"
+#include <memory>
+#include <vector>
 #include <mutex>
 
 namespace {

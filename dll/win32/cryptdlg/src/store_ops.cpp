@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "common.hpp"
+#include <memory>
+#include <vector>
 using namespace cd;
 namespace {
 cert find(HCERTSTORE s, PCCERT_CONTEXT c) {

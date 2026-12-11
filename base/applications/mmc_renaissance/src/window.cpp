@@ -65,7 +65,7 @@ public:
     bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
-    HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
+    HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;std::vector<std::pair<GUID,int>> guidIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
     Rows rows;std::vector<size_t> shown;Text failure;bool loading=false,live=false;
     Microsoft::WRL::ComPtr<IAccPropServices> acc;
     HWND child(int id,const wchar_t* cls,const wchar_t* title,DWORD style){
@@ -109,7 +109,10 @@ private:
     }
     // Device Manager shows the setupapi class icons, as the Windows console does; the other modules keep the plain tree and list.
     HIMAGELIST iconList(){if(!icons){int cx=MulDiv(16,dpi,96);icons=ImageList_Create(cx,cx,ILC_COLOR32|ILC_MASK,32,8);}return icons;}
-    int addClassIcon(const GUID& g){HICON icon=nullptr;if(!iconList()||!SetupDiLoadClassIcon(&g,&icon,nullptr)||!icon)return -1;int i=ImageList_AddIcon(icons,icon);DestroyIcon(icon);return i;}
+    int addClassIcon(const GUID& g){ // one image per class: the devnode tree repeats classes thousands of times
+        for(auto& [known,i]:guidIcons)if(IsEqualGUID(known,g))return i;
+        HICON icon=nullptr;int i=-1;if(iconList()&&SetupDiLoadClassIcon(&g,&icon,nullptr)&&icon){i=ImageList_AddIcon(icons,icon);DestroyIcon(icon);}
+        guidIcons.push_back({g,i});return i;}
     int rowIcon(const Row& r){ // by class name (SPDRP_CLASS), resolved once per class
         for(auto& [name,i]:rowIcons)if(!_wcsicmp(name.c_str(),r.type.c_str()))return i;
         Text host=target.machine.empty()?Text{}:L"\\\\"+target.machine;GUID g{};DWORD n=0;int i=-1;
@@ -118,7 +121,7 @@ private:
     void syncListIcons(){ListView_SetImageList(list,active->id==Module::Devices?iconList():nullptr,LVSIL_SMALL);}
     void loadIcons(){
         TreeView_SetImageList(tree,nullptr,TVSIL_NORMAL);ListView_SetImageList(list,nullptr,LVSIL_SMALL);if(icons){ImageList_Destroy(icons);icons=nullptr;}
-        rowIcons.clear();navIcon.assign(nav.size(),-1);static const GUID none{};
+        rowIcons.clear();guidIcons.clear();navIcon.assign(nav.size(),-1);static const GUID none{};
         for(size_t i=0;i<nav.size();++i)if(!IsEqualGUID(nav[i].classGuid,none)){navIcon[i]=addClassIcon(nav[i].classGuid);
             if(navIcon[i]>=0&&nav[i].parent>=0&&!nav[i].category.empty())rowIcons.push_back({nav[i].category,navIcon[i]});}
         if(icons)TreeView_SetImageList(tree,icons,TVSIL_NORMAL);syncListIcons();

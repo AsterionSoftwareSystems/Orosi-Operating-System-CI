@@ -10,3 +10,6 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 #include <reactos/version.rc>
 
 #include "usersrv/usersrv.rc"
+#include "usersrv/resource.h"
+
+IDB_HARDERROR_WARNING BITMAP "res/512.bmp"

@@ -2396,7 +2396,7 @@ static UINT seltree_popup_menu( HWND hwnd, INT x, INT y, INSTALLSTATE current )
 
     /* FIXME: load strings from resources */
     AppendMenuA( hMenu, MF_ENABLED | (current == INSTALLSTATE_LOCAL ? MF_CHECKED : 0), INSTALLSTATE_LOCAL, "Install feature locally");
-    AppendMenuA( hMenu, MF_ENABLED | (current == INSTALLSTATE_LOCAL ? MF_CHECKED : 0), USER_INSTALLSTATE_ALL, "Install entire feature");
+    AppendMenuA( hMenu, MF_ENABLED, USER_INSTALLSTATE_ALL, "Install entire feature");
     AppendMenuA( hMenu, MF_ENABLED | (current == INSTALLSTATE_ADVERTISED ? MF_CHECKED : 0), INSTALLSTATE_ADVERTISED, "Install on demand");
     AppendMenuA( hMenu, MF_ENABLED | (current == INSTALLSTATE_ABSENT ? MF_CHECKED : 0), INSTALLSTATE_ABSENT, "Don't install");
     r = TrackPopupMenu( hMenu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD,
@@ -2530,10 +2530,14 @@ static LRESULT WINAPI MSISelectionTree_WndProc(HWND hWnd, UINT msg, WPARAM wPara
             if (hItem)
             {
                 info->selected = hItem;
-                CallWindowProcW(info->oldproc, hWnd, TVM_SELECTITEM, TVGN_CARET | TVGN_DROPHILITE, (LPARAM)hItem);
+                CallWindowProcW(info->oldproc, hWnd, TVM_SELECTITEM, TVGN_CARET, (LPARAM)hItem);
                 return seltree_menu( hWnd, hItem );
             }
         }
+        break;
+    case WM_CHAR:
+        if (wParam == VK_SPACE)
+            return 0;
         break;
     }
     r = CallWindowProcW(info->oldproc, hWnd, msg, wParam, lParam);

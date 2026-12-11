@@ -54,7 +54,10 @@ FormaIconId(IconId icon, BOOL dark)
     }
 }
 
-/* Small cache of loaded icons keyed by resource id and pixel size. */
+/* Small lookup cache of loaded icons keyed by resource id and pixel size.
+   The icons are loaded LR_SHARED, so a lookup miss once the cache is full
+   costs a system cache hit, never a leaked handle; shared icons are not
+   destroyed. */
 struct IconSlot
 {
     UINT  id;
@@ -72,7 +75,7 @@ LoadFormaIcon(UINT id, int size)
             return s_icons[i].icon;
 
     HICON h = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(id),
-                                IMAGE_ICON, size, size, LR_DEFAULTCOLOR);
+                                IMAGE_ICON, size, size, LR_DEFAULTCOLOR | LR_SHARED);
     if (s_iconCount < (int)_countof(s_icons))
     {
         s_icons[s_iconCount].id = id;

@@ -83,11 +83,26 @@ static VOID InitLogo(HWND hwndDlg)
     ZeroMemory(pImgInfo, sizeof(*pImgInfo));
     ZeroMemory(&bmpi, sizeof(bmpi));
 
-    hLogo = (HBITMAP)LoadImageW(hApplet, MAKEINTRESOURCEW(IDB_ROSBMP), IMAGE_BITMAP, 0, 0, LR_DEFAULTCOLOR);
+    hLogo = (HBITMAP)LoadImageW(hApplet, MAKEINTRESOURCEW(IDB_ROSBMP), IMAGE_BITMAP, 0, 0, LR_DEFAULTCOLOR | LR_CREATEDIBSECTION);
     hMask = (HBITMAP)LoadImageW(hApplet, MAKEINTRESOURCEW(IDB_ROSMASK), IMAGE_BITMAP, 0, 0, LR_DEFAULTCOLOR);
 
-    if (hLogo == NULL || hMask == NULL)
+    if (hLogo == NULL)
         goto Cleanup;
+
+    /* The Orosi wordmark is a 32 bpp bitmap with premultiplied alpha: draw it as it is, no mask */
+    if (hMask == NULL)
+    {
+        GetObject(hLogo, sizeof(logoBitmap), &logoBitmap);
+        if (logoBitmap.bmBitsPixel != 32)
+            goto Cleanup;
+        pImgInfo->hBitmap = hLogo;
+        pImgInfo->cxSource = logoBitmap.bmWidth;
+        pImgInfo->cySource = logoBitmap.bmHeight;
+        pImgInfo->iBits = logoBitmap.bmBitsPixel;
+        pImgInfo->iPlanes = logoBitmap.bmPlanes;
+        hLogo = NULL;
+        goto Cleanup;
+    }
 
     GetObject(hLogo, sizeof(logoBitmap), &logoBitmap);
     GetObject(hMask, sizeof(maskBitmap), &maskBitmap);
@@ -296,7 +311,9 @@ Cleanup:
                 else
                 {
                     SelectObject(hdcMem, pImgInfo->hBitmap);
-                    AlphaBlend(hdc, left, PS.rcPaint.top, pImgInfo->cxSource, pImgInfo->cySource, hdcMem, 0, 0, pImgInfo->cxSource, pImgInfo->cySource, BlendFunc);
+                    /* The wordmark is shorter than the logo area: center it vertically too */
+                    AlphaBlend(hdc, left, max(PS.rcPaint.top, (PS.rcPaint.bottom - pImgInfo->cySource) / 2),
+                               pImgInfo->cxSource, pImgInfo->cySource, hdcMem, 0, 0, pImgInfo->cxSource, pImgInfo->cySource, BlendFunc);
                 }
 
                 DeleteDC(hdcMem);

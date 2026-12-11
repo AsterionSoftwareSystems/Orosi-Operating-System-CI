@@ -910,18 +910,24 @@ void UXTHEME_ClearNonClientLiquidProperties(HWND hwnd)
     UXTHEME_ClearLiquidProperties(hwnd, DWM_BACKDROP_REGION_NONCLIENT);
 }
 
-/* A process on the light scheme (the apps' scheme, or its own: third-party programs, or one
-   that asked for it like Setup) gets a light frame as well as light controls. */
-static BOOL UXTHEME_ProcessUsesLightFrame(void)
+/* Windows model: classic Win32 windows are light; a window is dark only when it asks for it.
+   A frame asks with DWMWA_USE_IMMERSIVE_DARK_MODE (the dwmapi window property). */
+BOOL UXTHEME_WindowWantsDarkFrame(HWND hwnd)
 {
-    return DwmSettingsReadAppsColorScheme() == DWM_COLOR_SCHEME_LIGHT || UXTHEME_UsesDefaultSysColors();
+    return hwnd && GetPropW(hwnd, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
 }
 
-static BOOL UXTHEME_UseLightClasses(LPCWSTR classList, DWORD flags)
+/* Controls ask with SetWindowTheme(hwnd, L"DarkMode_<app>", ...) or the ContentDark app name. */
+static BOOL UXTHEME_IsDarkAppName(LPCWSTR appName)
+{
+    return appName && (!_wcsnicmp(appName, L"DarkMode_", 9) || !lstrcmpiW(appName, L"ContentDark"));
+}
+
+static BOOL UXTHEME_UseLightClasses(HWND hwnd, LPCWSTR appName, LPCWSTR classList, DWORD flags)
 {
     if ((flags & OTD_NONCLIENT) && !lstrcmpiW(classList, L"WINDOW"))
-        return UXTHEME_ProcessUsesLightFrame();
-    return UXTHEME_UsesDefaultSysColors();
+        return !UXTHEME_WindowWantsDarkFrame(hwnd) && UXTHEME_UsesDefaultSysColors();
+    return !UXTHEME_IsDarkAppName(appName) && UXTHEME_UsesDefaultSysColors();
 }
 
 static PTHEME_CLASS UXTHEME_OpenShellMaterial(DWORD scheme, UINT dpi)
@@ -999,7 +1005,7 @@ static void UXTHEME_ApplyLiquidProperties(HWND hwnd, LPCWSTR classList,
     }
 
     liquid = NULL;
-    if (bThemeActive && !shell && UXTHEME_ProcessUsesLightFrame())
+    if (bThemeActive && !shell && !UXTHEME_WindowWantsDarkFrame(hwnd) && UXTHEME_UsesDefaultSysColors())
         liquid = MSSTYLES_OpenThemeClass(L"NonClientLight", L"Liquid", dpi);
     if (!liquid && bThemeActive)
         liquid = MSSTYLES_OpenThemeClass(role, L"Liquid", dpi);
@@ -1017,7 +1023,9 @@ static void UXTHEME_ApplyLiquidProperties(HWND hwnd, LPCWSTR classList,
 
     colorizationResult = GetThemeColor(liquid, 0, 0, TMT_COLORIZATIONCOLOR, &colorization);
     MSSTYLES_CloseThemeClass(liquid);
-    liquid = UXTHEME_OpenShellMaterial(shell ? scheme : DwmSettingsReadAppsColorScheme(), dpi);
+    liquid = UXTHEME_OpenShellMaterial(shell ? scheme :
+                                       (UXTHEME_WindowWantsDarkFrame(hwnd) ? DWM_COLOR_SCHEME_DARK : DWM_COLOR_SCHEME_LIGHT),
+                                       dpi);
     if (liquid)
     {
         if (SUCCEEDED(GetThemeInt(liquid, 0, 0, TMT_OPACITY, &shellOpacity)) &&
@@ -1110,10 +1118,11 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
 
 #ifdef __REACTOS__
         if (pszUseClassList)
-            hTheme = MSSTYLES_OpenThemeClassForApp(pszAppName,
-                                                   UXTHEME_UseLightClasses(pszUseClassList, flags) ?
-                                                   L"ContentLight" : NULL,
-                                                   pszUseClassList, dpi);
+            hTheme = MSSTYLES_OpenThemeClassForApp(
+                /* DarkMode_<app> opens <app>'s classes, then the style's own (dark) ones */
+                (pszAppName && !_wcsnicmp(pszAppName, L"DarkMode_", 9)) ? pszAppName + 9 : pszAppName,
+                UXTHEME_UseLightClasses(hwnd, pszAppName, pszUseClassList, flags) ? L"ContentLight" : NULL,
+                pszUseClassList, dpi);
 #else
         if (pszUseClassList)
             hTheme = MSSTYLES_OpenThemeClass(pszAppName, pszUseClassList, dpi);

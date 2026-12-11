@@ -134,7 +134,9 @@ static VOID
 InitDefaultSysColors(VOID)
 {
     gfOutsideSystemDirectory = IsOutsideSystemDirectory();
-    UserSetLightColorScheme(DwmSettingsReadAppsColorScheme() == DWM_COLOR_SCHEME_LIGHT);
+    /* As on Windows, classic Win32 windows are light whatever AppsUseLightTheme says: the classic
+       colors stay light and dark is opt-in per window (DWMWA_USE_IMMERSIVE_DARK_MODE, DarkMode_*). */
+    UserSetLightColorScheme(TRUE);
 }
 
 BOOL

@@ -34,7 +34,7 @@ Rows documentInfo(const Text&);
 long countDocumentSnapins(const Text&);
 Text modulePath();
 Text systemPath(const Text& name);
-// Local Administrative Templates store, %SystemRoot%PolicyDefinitions (the Windows location; admins drop their own ADMX/ADML set there).
+// Local Administrative Templates store, %SystemRoot%\PolicyDefinitions (the Windows location; admins drop their own ADMX/ADML set there).
 Text policyDefinitionsPath();
 Text quote(const Text&);
 enum ObjectCommand { CreateGroup=223,AddMember,RemoveMember,CreateShare,EnableDevice,DisableDevice,RunTask,EndTask,MountFolder=232,UnmountFolder };

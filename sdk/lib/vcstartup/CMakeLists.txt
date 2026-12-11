@@ -61,3 +61,10 @@ add_library(vcstartup ${VCSTARTUP_SOURCES})
 add_dependencies(vcstartup psdk)
 target_link_libraries(vcstartup ${PSEH_LIB} libkernel32)
 target_include_directories(vcstartup PRIVATE  $<TARGET_PROPERTY:vcruntime,INTERFACE_INCLUDE_DIRECTORIES>)
+
+# /GS stack cookie support only, for DLLs that link the toolset STL (cppstl17): libcpmt is
+# built with /GS, and DLLs do not get the executable startup objects above.
+add_library(vcstartup_gs ${vcstartup_asm} __security_init_cookie.c __report_gsfailure.c)
+add_dependencies(vcstartup_gs psdk)
+target_link_libraries(vcstartup_gs libkernel32)
+target_include_directories(vcstartup_gs PRIVATE $<TARGET_PROPERTY:vcruntime,INTERFACE_INCLUDE_DIRECTORIES>)

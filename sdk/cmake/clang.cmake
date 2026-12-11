@@ -662,7 +662,7 @@ endfunction()
 
 # Manage our C++ options
 # we disable standard includes if we don't use the STL
-add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<IN_LIST:cppstl,$<TARGET_PROPERTY:LINK_LIBRARIES>>>>:-nostdlibinc>")
+add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<OR:$<IN_LIST:cppstl,$<TARGET_PROPERTY:LINK_LIBRARIES>>,$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>>>>:-nostdlibinc>")
 # we disable RTTI, unless said so
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:$<IF:$<BOOL:$<TARGET_PROPERTY:WITH_CXX_RTTI>>,-frtti,-fno-rtti>>")
 # We disable exceptions, unless said so
@@ -742,6 +742,8 @@ set(CMAKE_CXX_COMPILE_OBJECT "<CMAKE_CXX_COMPILER> <DEFINES>${_reactos_cppstl_pr
 
 # Create our alias libraries
 add_library(cppstl ALIAS libstdc++)
+# C++17/20 modules link cppstl17; here it is the same standard library as cppstl.
+add_library(cppstl17 ALIAS libstdc++)
 
 else() # NOT _REACTOS_CLANG_BUILD_CONFIG
 

@@ -38,8 +38,10 @@ target_compile_definitions(mmc_renaissance_core PUBLIC UNICODE _UNICODE NOMINMAX
 target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor
     PRIVATE ${_mr_mirror}/upstream/base/applications/msinfo32)
 # The delivery is compiled as handed over; its one -Werror finding (settings.cpp:18) goes back to Codex.
-target_compile_options(mmc_renaissance_core PRIVATE -Wno-misleading-indentation)
-target_link_libraries(mmc_renaissance_core cppstl cpprt atl_classes comsupp uuid bcdstore)
+if(NOT MSVC)
+    target_compile_options(mmc_renaissance_core PRIVATE -Wno-misleading-indentation)
+endif()
+target_link_libraries(mmc_renaissance_core cppstl17 cpprt atl_classes comsupp uuid bcdstore)
 add_dependencies(mmc_renaissance_core psdk)
 
 function(add_mmc_renaissance_program _target _console)
@@ -48,7 +50,7 @@ function(add_mmc_renaissance_program _target _console)
     set_target_cpp_properties(${_target} WITH_EXCEPTIONS WITH_RTTI)
     target_include_directories(${_target} PRIVATE resources src ${_mr_mirror}/anchor)
     set_module_type(${_target} ${_console} UNICODE)
-    target_link_libraries(${_target} mmc_renaissance_core cppstl cpprt uuid)
+    target_link_libraries(${_target} mmc_renaissance_core cppstl17 cpprt uuid)
     add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
                    advapi32 setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
                    oleacc pdh version msvcrt kernel32 ntdll)
@@ -72,7 +74,7 @@ add_executable(mmc_renaissance_window_tests tests/window.cpp)
 set_property(TARGET mmc_renaissance_window_tests PROPERTY CXX_STANDARD 20)
 set_target_cpp_properties(mmc_renaissance_window_tests WITH_EXCEPTIONS WITH_RTTI)
 set_module_type(mmc_renaissance_window_tests win32cui UNICODE)
-target_link_libraries(mmc_renaissance_window_tests cppstl cpprt)
+target_link_libraries(mmc_renaissance_window_tests cppstl17 cpprt)
 add_importlibs(mmc_renaissance_window_tests comctl32 user32 msvcrt kernel32 ntdll)
 
 # The console is the system mmc.exe, and it also ships under each Windows executable name of a

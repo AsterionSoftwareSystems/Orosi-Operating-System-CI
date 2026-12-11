@@ -1,0 +1,20 @@
+/*
+ * PROJECT:     Orosi fsquirt.exe resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for fsquirt.exe
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_STR_FILE_DESCRIPTION  "Fsquirt Resources"
+#define REACTOS_STR_INTERNAL_NAME     "fsquirt"
+#define REACTOS_STR_ORIGINAL_FILENAME "fsquirt.exe"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDR_RES_107 ICON "res/107.ico"

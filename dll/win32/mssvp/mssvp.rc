@@ -1,0 +1,35 @@
+/*
+ * PROJECT:     Orosi mssvp.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for mssvp.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Mssvp Resources"
+#define REACTOS_STR_INTERNAL_NAME     "mssvp"
+#define REACTOS_STR_ORIGINAL_FILENAME "mssvp.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDR_RES_500 ICON "res/500.ico"
+IDR_RES_501 ICON "res/501.ico"
+IDR_RES_502 ICON "res/502.ico"
+IDR_RES_503 ICON "res/503.ico"
+IDR_RES_504 ICON "res/504.ico"
+IDR_RES_505 ICON "res/505.ico"
+IDR_RES_506 ICON "res/506.ico"
+IDR_RES_507 ICON "res/507.ico"
+IDR_RES_508 ICON "res/508.ico"
+IDR_RES_509 ICON "res/509.ico"
+IDR_RES_510 ICON "res/510.ico"
+IDR_RES_511 ICON "res/511.ico"
+IDR_RES_512 ICON "res/512.ico"
+IDR_RES_513 ICON "res/513.ico"
+IDR_RES_514 ICON "res/514.ico"

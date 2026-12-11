@@ -2386,7 +2386,7 @@ static void seltree_sync_item_state( HWND hwnd, MSIFEATURE *feature, HTREEITEM h
     SendMessageW( hwnd, TVM_SETITEMW, 0, (LPARAM) &tvi );
 }
 
-static UINT seltree_popup_menu( HWND hwnd, INT x, INT y )
+static UINT seltree_popup_menu( HWND hwnd, INT x, INT y, INSTALLSTATE current )
 {
     HMENU hMenu;
     INT r;
@@ -2395,10 +2395,10 @@ static UINT seltree_popup_menu( HWND hwnd, INT x, INT y )
     hMenu = CreatePopupMenu();
 
     /* FIXME: load strings from resources */
-    AppendMenuA( hMenu, MF_ENABLED, INSTALLSTATE_LOCAL, "Install feature locally");
-    AppendMenuA( hMenu, MF_ENABLED, USER_INSTALLSTATE_ALL, "Install entire feature");
-    AppendMenuA( hMenu, MF_ENABLED, INSTALLSTATE_ADVERTISED, "Install on demand");
-    AppendMenuA( hMenu, MF_ENABLED, INSTALLSTATE_ABSENT, "Don't install");
+    AppendMenuA( hMenu, MF_ENABLED | (current == INSTALLSTATE_LOCAL ? MF_CHECKED : 0), INSTALLSTATE_LOCAL, "Install feature locally");
+    AppendMenuA( hMenu, MF_ENABLED | (current == INSTALLSTATE_LOCAL ? MF_CHECKED : 0), USER_INSTALLSTATE_ALL, "Install entire feature");
+    AppendMenuA( hMenu, MF_ENABLED | (current == INSTALLSTATE_ADVERTISED ? MF_CHECKED : 0), INSTALLSTATE_ADVERTISED, "Install on demand");
+    AppendMenuA( hMenu, MF_ENABLED | (current == INSTALLSTATE_ABSENT ? MF_CHECKED : 0), INSTALLSTATE_ABSENT, "Don't install");
     r = TrackPopupMenu( hMenu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD,
                         x, y, 0, hwnd, NULL );
     DestroyMenu( hMenu );
@@ -2460,7 +2460,7 @@ static LRESULT seltree_menu( HWND hwnd, HTREEITEM hItem )
     SendMessageW( hwnd, TVM_GETITEMRECT, 0, (LPARAM) &u.rc );
     MapWindowPoints( hwnd, NULL, u.pt, 2 );
 
-    r = seltree_popup_menu( hwnd, u.rc.left, u.rc.top );
+    r = seltree_popup_menu( hwnd, u.rc.left, u.rc.top, feature->ActionRequest );
 
     switch (r)
     {
@@ -2502,8 +2502,38 @@ static LRESULT WINAPI MSISelectionTree_WndProc(HWND hWnd, UINT msg, WPARAM wPara
         tvhti.flags = 0;
         tvhti.hItem = 0;
         CallWindowProcW(info->oldproc, hWnd, TVM_HITTEST, 0, (LPARAM) &tvhti );
-        if (tvhti.flags & TVHT_ONITEMSTATEICON)
+        if (tvhti.flags & (TVHT_ONITEMSTATEICON | TVHT_ONITEMLABEL))
+        {
+            info->selected = tvhti.hItem;
+            CallWindowProcW(info->oldproc, hWnd, TVM_SELECTITEM, TVGN_CARET, (LPARAM)tvhti.hItem);
             return seltree_menu( hWnd, tvhti.hItem );
+        }
+        break;
+    case WM_RBUTTONUP:
+        tvhti.pt.x = (short)LOWORD( lParam );
+        tvhti.pt.y = (short)HIWORD( lParam );
+        tvhti.flags = 0;
+        tvhti.hItem = 0;
+        CallWindowProcW(info->oldproc, hWnd, TVM_HITTEST, 0, (LPARAM) &tvhti );
+        if (tvhti.flags & TVHT_ONITEM)
+        {
+            info->selected = tvhti.hItem;
+            CallWindowProcW(info->oldproc, hWnd, TVM_SELECTITEM, TVGN_CARET, (LPARAM)tvhti.hItem);
+            return seltree_menu( hWnd, tvhti.hItem );
+        }
+        break;
+    case WM_KEYDOWN:
+        if (wParam == VK_SPACE || wParam == VK_APPS ||
+            (wParam == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000)))
+        {
+            HTREEITEM hItem = (HTREEITEM)CallWindowProcW(info->oldproc, hWnd, TVM_GETNEXTITEM, TVGN_CARET, 0);
+            if (hItem)
+            {
+                info->selected = hItem;
+                CallWindowProcW(info->oldproc, hWnd, TVM_SELECTITEM, TVGN_CARET | TVGN_DROPHILITE, (LPARAM)hItem);
+                return seltree_menu( hWnd, hItem );
+            }
+        }
         break;
     }
     r = CallWindowProcW(info->oldproc, hWnd, msg, wParam, lParam);

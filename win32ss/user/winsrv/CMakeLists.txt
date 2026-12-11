@@ -13,8 +13,6 @@ list(APPEND SOURCE
     winsrv.rc
     ${CMAKE_CURRENT_BINARY_DIR}/winsrv.def)
 
-add_rc_deps(winsrv.rc ${CMAKE_CURRENT_SOURCE_DIR}/res/512.bmp)
-
 add_library(winsrv MODULE ${SOURCE})
 set_module_type(winsrv win32dll UNICODE ENTRYPOINT DllMain 12)
 #############################################

@@ -19,7 +19,6 @@
 #pragma once
 
 #define IDB_REACTOS   106
-#define IDB_LINE      107
 
 #define IDI_ICON1 10
 #define IDI_ICON2 11

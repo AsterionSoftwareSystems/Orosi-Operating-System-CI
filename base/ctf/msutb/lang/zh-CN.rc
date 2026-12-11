@@ -62,7 +62,6 @@ STYLE WS_POPUPWINDOW | WS_CAPTION | DS_MODALFRAME
 FONT 8, "MS Shell Dlg"
 {
     LTEXT "你已最小化语言栏。若要还原它，只需单击语言栏图标(在时钟附近)，然后从弹出菜单中选择“还原语言栏”。", -1, 5, 5, 190, 50
-    CONTROL IDB_BITMAP154, -1, "STATIC", SS_BITMAP, 72, 63, 60, 60, WS_EX_STATICEDGE
     AUTOCHECKBOX "不再显示此消息", IDC_MINIMIZELANGBAR_CHECK, 5, 95, 142, 10
     DEFPUSHBUTTON "确定", IDOK, 140, 105, 60, 15
 }
@@ -73,7 +72,6 @@ STYLE WS_POPUPWINDOW | WS_CAPTION | DS_MODALFRAME
 FONT 8, "MS Shell Dlg"
 {
     LTEXT "你已最小化语言栏。若要还原它，只需单击语言栏图标(在时钟附近)，然后从弹出菜单中选择“还原语言栏”。", -1, 5, 5, 190, 50
-    CONTROL IDB_BITMAP155, -1, "STATIC", SS_BITMAP, 53, 67, 60, 60, WS_EX_STATICEDGE
     AUTOCHECKBOX "不再显示此消息", IDC_MINIMIZELANGBAR_CHECK, 5, 95, 142, 10
     DEFPUSHBUTTON "确定", IDOK, 140, 105, 60, 15
 }

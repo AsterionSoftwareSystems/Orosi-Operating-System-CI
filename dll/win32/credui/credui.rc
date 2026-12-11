@@ -20,9 +20,6 @@
 
 #include "credui_resources.h"
 
-/* @makedep: banner.bmp */
-IDB_BANNER BITMAP "res/banner.bmp"
-
 #include <reactos/manifest_hosted.rc>
 
 /* UTF-8 */

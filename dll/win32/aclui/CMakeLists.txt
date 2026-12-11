@@ -11,6 +11,15 @@ list(APPEND SOURCE
 list(APPEND PCH_SKIP_SOURCE
     guid.c)
 
+add_rc_deps(aclui.rc
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/113.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/114.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/115.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/116.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/126.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/127.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/120.png)
+
 add_library(aclui MODULE
     ${SOURCE}
     ${PCH_SKIP_SOURCE}

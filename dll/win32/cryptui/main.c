@@ -745,8 +745,11 @@ static INT_PTR CALLBACK cert_mgr_advanced_dlg_proc(HWND hwnd, UINT msg,
             COLORREF backColor = RGB(255, 0, 255);
 
             bmp = LoadBitmapW(hInstance, MAKEINTRESOURCEW(IDB_CHECKS));
-            ImageList_AddMasked(imageList, bmp, backColor);
-            DeleteObject(bmp);
+            if (bmp)
+            {
+                ImageList_AddMasked(imageList, bmp, backColor);
+                DeleteObject(bmp);
+            }
             ImageList_SetBkColor(imageList, CLR_NONE);
             SendMessageW(lv, LVM_SETIMAGELIST, LVSIL_STATE, (LPARAM)imageList);
             SetWindowLongPtrW(hwnd, DWLP_USER, (LPARAM)imageList);
@@ -1137,8 +1140,11 @@ static INT_PTR CALLBACK cert_mgr_dlg_proc(HWND hwnd, UINT msg, WPARAM wp,
             COLORREF backColor = RGB(255, 0, 255);
 
             bmp = LoadBitmapW(hInstance, MAKEINTRESOURCEW(IDB_SMALL_ICONS));
-            ImageList_AddMasked(data->imageList, bmp, backColor);
-            DeleteObject(bmp);
+            if (bmp)
+            {
+                ImageList_AddMasked(data->imageList, bmp, backColor);
+                DeleteObject(bmp);
+            }
             ImageList_SetBkColor(data->imageList, CLR_NONE);
             SendMessageW(GetDlgItem(hwnd, IDC_MGR_CERTS), LVM_SETIMAGELIST,
                          LVSIL_SMALL, (LPARAM)data->imageList);
@@ -3625,8 +3631,11 @@ static INT_PTR CALLBACK cert_properties_general_dlg_proc(HWND hwnd, UINT msg,
                 COLORREF backColor = RGB(255, 0, 255);
 
                 bmp = LoadBitmapW(hInstance, MAKEINTRESOURCEW(IDB_CHECKS));
-                ImageList_AddMasked(editData->imageList, bmp, backColor);
-                DeleteObject(bmp);
+                if (bmp)
+                {
+                    ImageList_AddMasked(editData->imageList, bmp, backColor);
+                    DeleteObject(bmp);
+                }
                 ImageList_SetBkColor(editData->imageList, CLR_NONE);
             }
             editData->cert = detailData->pCertViewInfo->pCertContext;
@@ -4252,8 +4261,11 @@ static BOOL init_hierarchy_page(PCCRYPTUI_VIEWCERTIFICATE_STRUCTW pCertViewInfo,
             data->selectedCert = 0xffffffff;
 
             bmp = LoadBitmapW(hInstance, MAKEINTRESOURCEW(IDB_SMALL_ICONS));
-            ImageList_AddMasked(data->imageList, bmp, backColor);
-            DeleteObject(bmp);
+            if (bmp)
+            {
+                ImageList_AddMasked(data->imageList, bmp, backColor);
+                DeleteObject(bmp);
+            }
             ImageList_SetBkColor(data->imageList, CLR_NONE);
 
             memset(page, 0, sizeof(PROPSHEETPAGEW));
@@ -5490,8 +5502,7 @@ static BOOL show_import_ui(DWORD dwFlags, HWND hwndParent,
     memset(&hdr, 0, sizeof(hdr));
     hdr.dwSize = sizeof(hdr);
     hdr.hwndParent = hwndParent;
-    hdr.dwFlags = PSH_PROPSHEETPAGE | PSH_WIZARD97_NEW | PSH_HEADER |
-     PSH_WATERMARK;
+    hdr.dwFlags = PSH_PROPSHEETPAGE | PSH_WIZARD97_NEW;
     hdr.hInstance = hInstance;
     if (pwszWizardTitle)
         hdr.pszCaption = pwszWizardTitle;
@@ -5499,8 +5510,6 @@ static BOOL show_import_ui(DWORD dwFlags, HWND hwndParent,
         hdr.pszCaption = MAKEINTRESOURCEW(IDS_IMPORT_WIZARD);
     hdr.ppsp = pages;
     hdr.nPages = nPages;
-    hdr.pszbmWatermark = MAKEINTRESOURCEW(IDB_CERT_WATERMARK);
-    hdr.pszbmHeader = MAKEINTRESOURCEW(IDB_CERT_HEADER);
     PropertySheetW(&hdr);
     if (data.fileName != data.importSrc.pwszFileName)
         free(data.fileName);
@@ -6895,8 +6904,7 @@ static BOOL show_export_ui(DWORD dwFlags, HWND hwndParent,
     memset(&hdr, 0, sizeof(hdr));
     hdr.dwSize = sizeof(hdr);
     hdr.hwndParent = hwndParent;
-    hdr.dwFlags = PSH_PROPSHEETPAGE | PSH_WIZARD97_NEW | PSH_HEADER |
-     PSH_WATERMARK;
+    hdr.dwFlags = PSH_PROPSHEETPAGE | PSH_WIZARD97_NEW;
     hdr.hInstance = hInstance;
     if (pwszWizardTitle)
         hdr.pszCaption = pwszWizardTitle;
@@ -6904,8 +6912,6 @@ static BOOL show_export_ui(DWORD dwFlags, HWND hwndParent,
         hdr.pszCaption = MAKEINTRESOURCEW(IDS_EXPORT_WIZARD);
     hdr.ppsp = pages;
     hdr.nPages = nPages;
-    hdr.pszbmWatermark = MAKEINTRESOURCEW(IDB_CERT_WATERMARK);
-    hdr.pszbmHeader = MAKEINTRESOURCEW(IDB_CERT_HEADER);
     l = PropertySheetW(&hdr);
     DeleteObject(data.titleFont);
     if (data.freePassword)
@@ -7260,8 +7266,11 @@ static INT_PTR CALLBACK select_cert_dlg_proc(HWND hwnd, UINT msg, WPARAM wp, LPA
             COLORREF backColor = RGB(255, 0, 255);
 
             bmp = LoadBitmapW(hInstance, MAKEINTRESOURCEW(IDB_SMALL_ICONS));
-            ImageList_AddMasked(data->imageList, bmp, backColor);
-            DeleteObject(bmp);
+            if (bmp)
+            {
+                ImageList_AddMasked(data->imageList, bmp, backColor);
+                DeleteObject(bmp);
+            }
             ImageList_SetBkColor(data->imageList, CLR_NONE);
             SendMessageW(GetDlgItem(hwnd, IDC_SELECT_CERTS), LVM_SETIMAGELIST, LVSIL_SMALL,
              (LPARAM)data->imageList);

@@ -20,27 +20,6 @@
 
 #include "cryptuires.h"
 
-/* @makedep: smallicons.bmp */
-IDB_SMALL_ICONS BITMAP "res/smallicons.bmp"
-
-/* @makedep: cert.bmp */
-IDB_CERT BITMAP "res/cert.bmp"
-
-/* @makedep: certerror.bmp */
-IDB_CERT_ERROR BITMAP "res/certerror.bmp"
-
-/* @makedep: certwarning.bmp */
-IDB_CERT_WARNING BITMAP "res/certwarning.bmp"
-
-/* @makedep: checks.bmp */
-IDB_CHECKS BITMAP "res/checks.bmp"
-
-/* @makedep: certwatermark.bmp */
-IDB_CERT_WATERMARK BITMAP "res/certwatermark.bmp"
-
-/* @makedep: certheader.bmp */
-IDB_CERT_HEADER BITMAP "res/certheader.bmp"
-
 #include <reactos/manifest_dll.rc>
 
 /* UTF-8 */

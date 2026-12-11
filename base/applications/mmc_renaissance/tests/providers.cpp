@@ -27,7 +27,7 @@ int wmain(int argc,wchar_t** argv){
         if(argc==2&&Text(argv[1])==L"gpedit-policy"){
             // Set an ADMX On/Off policy through the console editor path, then read the declared registry
             // value back INDEPENDENTLY from the GPO user hive (not via readSetting).
-            auto bundle=loadPolicyDefinitions(systemPath(L"PolicyDefinitions"),L"en-US");
+            auto bundle=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");
             const AdmxPolicy* flag=nullptr;for(auto& p:bundle.policies)if(p.name==L"GpTestUserFlag"){flag=&p;break;}
             if(!flag)return 100;
             Text name=flag->displayName.empty()?flag->name:flag->displayName;

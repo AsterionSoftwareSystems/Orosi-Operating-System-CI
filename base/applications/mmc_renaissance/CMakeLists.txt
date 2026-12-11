@@ -96,5 +96,5 @@ foreach(_mr_target mmc_renaissance_provider_tests mmc_renaissance_compatibility_
 endforeach()
 
 # gpedit Administrative Templates: the Orosi-authored ADMX/ADML definitions the console reads at runtime.
-add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/policydefinitions/OrosiPolicies.admx DESTINATION reactos/system32/PolicyDefinitions FOR all)
-add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/policydefinitions/en-US/OrosiPolicies.adml DESTINATION reactos/system32/PolicyDefinitions/en-US FOR all)
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/policydefinitions/OrosiPolicies.admx DESTINATION reactos/PolicyDefinitions FOR all)
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/policydefinitions/en-US/OrosiPolicies.adml DESTINATION reactos/PolicyDefinitions/en-US FOR all)

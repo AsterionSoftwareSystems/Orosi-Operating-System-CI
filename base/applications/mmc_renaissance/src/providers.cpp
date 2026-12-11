@@ -291,7 +291,7 @@ Rows userRights(const Target& t){
 // gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
 // navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
 Rows adminTemplates(const Target& t){
-    AdmxBundle bundle;try{bundle=loadPolicyDefinitions(systemPath(L"PolicyDefinitions"),L"en-US");}catch(const Failure&){}
+    AdmxBundle bundle;try{bundle=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");}catch(const Failure&){}
     Rows out;if(bundle.policies.empty())return out;
     auto toDword=[](const Text& s){DWORD v=0;for(wchar_t c:s){if(c<L'0'||c>L'9')break;v=v*10+DWORD(c-L'0');}return v;};
     auto catDisplay=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.displayName.empty()?n:c.displayName;return n;};

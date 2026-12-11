@@ -54,7 +54,7 @@ Text setting(Module module,const Target& target,const Row& row,const Text* next)
     }
     if(module==Module::Policy){
         // Administrative Templates: the row names an ADMX policy (class encoded in its type prefix).
-        AdmxBundle bundle=loadPolicyDefinitions(systemPath(L"PolicyDefinitions"),L"en-US");
+        AdmxBundle bundle=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");
         PolicyClass want=row.type.rfind(L"M:",0)==0?PolicyClass::Machine:PolicyClass::User;
         const AdmxPolicy* pol=nullptr;
         for(auto& p:bundle.policies){Text nm=p.displayName.empty()?p.name:p.displayName;if(nm==row.name&&(p.policyClass==want||p.policyClass==PolicyClass::Both)){pol=&p;break;}}
@@ -88,7 +88,7 @@ Text settingLabel(Module m,const Row& r){
     if(m==Module::Disks&&r.type==L"Volume")return L"Volume label";
     if(m==Module::Security&&r.type==L"Account policy")return r.name;
     if(m==Module::Policy&&(r.type.rfind(L"U:",0)==0||r.type.rfind(L"M:",0)==0)){ // On/Off ADMX policy row
-        try{auto b=loadPolicyDefinitions(systemPath(L"PolicyDefinitions"),L"en-US");PolicyClass want=r.type.rfind(L"M:",0)==0?PolicyClass::Machine:PolicyClass::User;
+        try{auto b=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");PolicyClass want=r.type.rfind(L"M:",0)==0?PolicyClass::Machine:PolicyClass::User;
             for(auto& p:b.policies){Text nm=p.displayName.empty()?p.name:p.displayName;if(nm==r.name&&(p.policyClass==want||p.policyClass==PolicyClass::Both)&&p.hasEnabled)return L"State: Enabled, Disabled, or blank for Not configured";}}
         catch(const Failure&){}
         return {};

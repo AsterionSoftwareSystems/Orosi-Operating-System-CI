@@ -89,7 +89,7 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
     }
     if(entry.id==Module::Policy){ // gpedit: Computer/User Configuration > Administrative Templates > ADMX categories
         int root=add(Module::Policy,L"Local Computer Policy ("+local(t)+L")",-1);
-        AdmxBundle bundle;try{bundle=loadPolicyDefinitions(systemPath(L"PolicyDefinitions"),L"en-US");}catch(const Failure&){}
+        AdmxBundle bundle;try{bundle=loadPolicyDefinitions(policyDefinitionsPath(),L"en-US");}catch(const Failure&){}
         auto display=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.displayName.empty()?n:c.displayName;return n;};
         auto parentOf=[&](const Text& n)->Text{for(auto& c:bundle.categories)if(c.name==n)return c.parent;return Text{};};
         for(auto cp:{std::pair<PolicyClass,const wchar_t*>{PolicyClass::Machine,L"Computer Configuration"},std::pair<PolicyClass,const wchar_t*>{PolicyClass::User,L"User Configuration"}}){

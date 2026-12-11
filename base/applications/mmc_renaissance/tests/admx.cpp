@@ -10,7 +10,7 @@ static const AdmxCategory* category(const AdmxBundle& b,const wchar_t* name){
     for(auto& c:b.categories)if(c.name==name)return &c;return nullptr;}
 int wmain(int argc,wchar_t** argv){
     try{
-        Text folder=argc>=2?Text(argv[1]):systemPath(L"PolicyDefinitions");
+        Text folder=argc>=2?Text(argv[1]):policyDefinitionsPath();
         AdmxBundle b=loadPolicyDefinitions(folder,L"en-US");
         if(b.policies.empty())return 2;
         if(b.targetNamespace!=L"Orosi.Policies.Core")return 3;

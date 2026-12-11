@@ -21,17 +21,10 @@
 
 IDI_APPICON ICON "img/paint.ico"
 
-IDB_TOOLBARICONS BITMAP "img/iconbar.bmp"
 
 IDI_TRANSPARENT ICON "img/transparent.ico"
 IDI_NONTRANSPARENT ICON "img/nontransparent.ico"
 
-IDC_FILL CURSOR "img/fill.cur"
-IDC_COLOR CURSOR "img/color.cur"
-IDC_ZOOM CURSOR "img/zoom.cur"
-IDC_PEN CURSOR "img/pen.cur"
-IDC_AIRBRUSH CURSOR "img/airbrush.cur"
-IDC_HANDDRAG CURSOR "img/handdrag.cur"
 
 IDI_HORZSTRETCH ICON "img/horzstretch.ico"
 IDI_VERTSTRETCH ICON "img/vertstretch.ico"

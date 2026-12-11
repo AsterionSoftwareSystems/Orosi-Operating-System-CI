@@ -24,8 +24,6 @@ IDI_MAIN       ICON "res/disk.ico"
 IDI_DISK       ICON "res/disk.ico"
 IDI_DISKPLAIN  ICON "res/diskplain.ico"
 IDI_OPTICAL    ICON "res/optical.ico"
-IDI_USB        ICON "res/usbdrive.ico"
-IDI_VIRTUAL    ICON "res/vdisk.ico"
 
 IDA_MAIN ACCELERATORS
 BEGIN

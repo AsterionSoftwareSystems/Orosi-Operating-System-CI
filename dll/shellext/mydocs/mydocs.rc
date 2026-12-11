@@ -15,7 +15,7 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 100 ICON "../../win32/shell32/res/icons/235.ico" // IDI_SHELL_MY_DOCUMENTS
 101 ICON "../../win32/shell32/res/icons/236.ico" // IDI_SHELL_MY_PICTURES
-102 ICON "res/documents.ico"
+102 ICON "../../win32/shell32/res/icons/235.ico" // DefaultIcon of the drop target (mydocs.rgs)
 
 IDR_MYDOCS REGISTRY "res/mydocs.rgs"
 

@@ -666,7 +666,7 @@ endfunction()
 
 # Manage our C++ options
 # we disable standard includes if we don't use the STL
-add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<IN_LIST:cppstl,$<TARGET_PROPERTY:LINK_LIBRARIES>>>>:-nostdinc>")
+add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<OR:$<IN_LIST:cppstl,$<TARGET_PROPERTY:LINK_LIBRARIES>>,$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>>>>:-nostdinc>")
 # we disable RTTI, unless said so
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:$<IF:$<BOOL:$<TARGET_PROPERTY:WITH_CXX_RTTI>>,-frtti,-fno-rtti>>")
 # We disable exceptions, unless said so
@@ -737,3 +737,5 @@ target_compile_definitions(libstdc++ INTERFACE
 
 # Create our alias libraries
 add_library(cppstl ALIAS libstdc++)
+# C++17/20 modules link cppstl17; here it is the same standard library as cppstl.
+add_library(cppstl17 ALIAS libstdc++)

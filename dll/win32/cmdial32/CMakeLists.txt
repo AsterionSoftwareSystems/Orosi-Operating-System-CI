@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT cmdial32.dll resources
+# PROJECT:     Orosi cmdial32.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for cmdial32.dll
 

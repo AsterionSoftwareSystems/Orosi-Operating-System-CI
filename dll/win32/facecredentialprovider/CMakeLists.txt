@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT facecredentialprovider.dll resources
+# PROJECT:     Orosi facecredentialprovider.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for facecredentialprovider.dll
 

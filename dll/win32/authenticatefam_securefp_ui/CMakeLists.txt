@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT authenticatefam_securefp_ui.dll resources
+# PROJECT:     Orosi authenticatefam_securefp_ui.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for authenticatefam_securefp_ui.dll
 

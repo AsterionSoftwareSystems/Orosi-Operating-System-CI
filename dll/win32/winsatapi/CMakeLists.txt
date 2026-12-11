@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT winsatapi.dll resources
+# PROJECT:     Orosi winsatapi.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for winsatapi.dll
 

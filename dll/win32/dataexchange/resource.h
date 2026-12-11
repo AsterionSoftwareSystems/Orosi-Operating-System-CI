@@ -1,5 +1,5 @@
 /*
- * PROJECT:     LiberNT dataexchange.dll resources
+ * PROJECT:     Orosi dataexchange.dll resources
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Resource identifiers for dataexchange.dll
  * COPYRIGHT:   Copyright 2026 Leeway Open Software

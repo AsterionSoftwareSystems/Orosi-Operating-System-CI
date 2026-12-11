@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT actioncentercpl.dll resources
+# PROJECT:     Orosi actioncentercpl.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for actioncentercpl.dll
 

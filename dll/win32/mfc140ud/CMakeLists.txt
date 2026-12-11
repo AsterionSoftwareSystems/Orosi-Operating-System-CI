@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT mfc140ud.dll resources
+# PROJECT:     Orosi mfc140ud.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for mfc140ud.dll
 

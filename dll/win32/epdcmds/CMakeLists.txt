@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT epdcmds.dll resources
+# PROJECT:     Orosi epdcmds.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for epdcmds.dll
 

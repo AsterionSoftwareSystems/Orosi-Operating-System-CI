@@ -1,5 +1,5 @@
 /*
- * PROJECT:     LiberNT smartcardcredentialprovider.dll resources
+ * PROJECT:     Orosi smartcardcredentialprovider.dll resources
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Resource identifiers for smartcardcredentialprovider.dll
  * COPYRIGHT:   Copyright 2026 Leeway Open Software

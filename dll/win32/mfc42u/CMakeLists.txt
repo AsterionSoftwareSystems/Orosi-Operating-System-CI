@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT mfc42u.dll resources
+# PROJECT:     Orosi mfc42u.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for mfc42u.dll
 

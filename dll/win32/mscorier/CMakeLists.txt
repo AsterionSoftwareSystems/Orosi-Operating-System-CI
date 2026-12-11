@@ -1,4 +1,4 @@
-# PROJECT:     LiberNT mscorier.dll resources
+# PROJECT:     Orosi mscorier.dll resources
 # LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
 # PURPOSE:     Orosi Forma resources for mscorier.dll
 

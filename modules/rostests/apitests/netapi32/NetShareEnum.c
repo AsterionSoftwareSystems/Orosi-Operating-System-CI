@@ -85,7 +85,7 @@ static VOID TestEnumLevels(LPCWSTR server)
 
     /* an invalid level fails before any data is returned */
     {
-        LPBYTE buffer = (LPBYTE)0xdeadbeef;
+        LPBYTE buffer = (LPBYTE)(INT_PTR)0xdeadbeef;
         DWORD read = 1, total = 1;
         NET_API_STATUS status = NetShareEnum((LPWSTR)server, 3, &buffer, MAX_PREFERRED_LENGTH, &read, &total, NULL);
         ok(status == ERROR_INVALID_LEVEL, "level 3: %lu\n", status);

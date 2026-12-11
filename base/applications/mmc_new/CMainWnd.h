@@ -9,15 +9,6 @@
 
 #pragma once
 
-/* Toolbar Button Indices */
-#define BTN_UNDO            0
-#define BTN_REDO            1
-#define BTN_UP              2
-#define BTN_SCOPE_PANE      3
-#define BTN_EXPORT_LIST     4
-#define BTN_HELP            5
-#define BTN_ACTIONS_PANE    6
-
 #define MAX_RECENT_FILES    4
 
 class CMainWnd :
@@ -37,7 +28,6 @@ private:
     CToolbar<DWORD_PTR> m_ToolBar;
     int m_iToolBarHeight;
     BOOL m_bToolBarVisible;
-    HIMAGELIST m_hToolBarImageList;
     BOOL m_bStandardMenusVisible;
 
     CSimpleArray<CSnapinCacheEntry*> m_SnapinCache;

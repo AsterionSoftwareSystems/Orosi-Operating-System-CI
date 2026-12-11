@@ -207,6 +207,14 @@ BEGIN
 
     IDS_ABOUT_VERSION "Version: "
     IDS_ABOUT_SNAPIN "A&bout %s..."
+
+    IDS_TB_UNDO "Back"
+    IDS_TB_REDO "Forward"
+    IDS_TB_UP "Up one level"
+    IDS_TB_SCOPE_PANE "Console Tree"
+    IDS_TB_EXPORT_LIST "Export List"
+    IDS_TB_HELP "Help"
+    IDS_TB_ACTIONS_PANE "Action Pane"
 END
 
 STRINGTABLE

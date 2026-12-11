@@ -105,3 +105,8 @@ IDC_PAGEICO ICON "resources/pages.ico"
 5 WINE_REGISTRY "commband.rgs"
 6 WINE_REGISTRY "shellnamespace.rgs"
 #endif
+
+#ifdef __REACTOS__
+/* Windows contract graphics (Orosi Forma); sets its own LANGUAGE, so it stays last. */
+#include "ieframe_contract.rc"
+#endif

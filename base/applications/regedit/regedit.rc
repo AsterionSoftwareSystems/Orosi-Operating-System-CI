@@ -25,6 +25,11 @@ IDI_BIN ICON "res/bin.ico"
 IDI_REGEDIT ICON "res/regedit.ico"
 IDI_REGFILE ICON "res/regfile.ico"
 IDI_ARROW ICON "res/arrow.ico"
+/* Windows contract IDs (Orosi Forma regedit.exe-deberia): computer, key, string value, binary value. */
+201 ICON "res/contract_201.ico"
+203 ICON "res/contract_203.ico"
+205 ICON "res/contract_205.ico"
+206 ICON "res/contract_206.ico"
 
 /* UTF-8 */
 #pragma code_page(65001)

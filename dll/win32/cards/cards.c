@@ -20,13 +20,80 @@
 
 #include <stdarg.h>
 #include <windef.h>
+#include <winbase.h>
 #include <wingdi.h>
 #include <winuser.h>
+#include <winreg.h>
 
 #include "cards.h"
 
 HBITMAP g_CardBitmaps[MAX_CARD_BITMAPS];
 HINSTANCE g_hModule = 0;
+INT g_CardWidth = CARDSET_FRENCH_WIDTH;
+INT g_CardHeight = CARDSET_FRENCH_HEIGHT;
+
+/*
+ * Card set selection, read once per cdtInit from HKCU\Software\Leeway\Cards:
+ *   Deck  REG_SZ "geometric" (default) or "classic"
+ *   Suits REG_SZ "french" (default) or "bavarian"
+ * Absent or unknown values keep the default set (IDs 1-68, the Windows contract).
+ */
+static BOOL CardSetValueIs(HKEY hKey, LPCWSTR Name, LPCWSTR Wanted)
+{
+    WCHAR Value[16];
+    DWORD Type, Size = sizeof(Value) - sizeof(WCHAR);
+
+    ZeroMemory(Value, sizeof(Value));
+    if (RegQueryValueExW(hKey, Name, NULL, &Type, (LPBYTE)Value, &Size) != ERROR_SUCCESS || Type != REG_SZ)
+        return FALSE;
+    return lstrcmpiW(Value, Wanted) == 0;
+}
+
+static UINT ReadCardSetBase(VOID)
+{
+    HKEY hKey;
+    UINT Base = 0;
+
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Leeway\\Cards", 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return 0;
+    if (CardSetValueIs(hKey, L"Deck", L"classic"))
+        Base += CARDSET_CLASSIC_BASE;
+    if (CardSetValueIs(hKey, L"Suits", L"bavarian"))
+        Base += CARDSET_BAVARIAN_BASE;
+    RegCloseKey(hKey);
+    return Base;
+}
+
+static BOOL LoadCardSet(UINT Base)
+{
+    DWORD dwIndex;
+
+    for (dwIndex = 0; dwIndex < MAX_CARD_BITMAPS; ++dwIndex)
+    {
+        g_CardBitmaps[dwIndex] = (HBITMAP)LoadBitmapW(g_hModule, MAKEINTRESOURCEW(Base + dwIndex + 1));
+        if (!g_CardBitmaps[dwIndex])
+        {
+            while (dwIndex--)
+            {
+                DeleteObject(g_CardBitmaps[dwIndex]);
+                g_CardBitmaps[dwIndex] = NULL;
+            }
+            return FALSE;
+        }
+    }
+
+    if ((Base % CARDSET_CLASSIC_BASE) >= CARDSET_BAVARIAN_BASE)
+    {
+        g_CardWidth = CARDSET_BAVARIAN_WIDTH;
+        g_CardHeight = CARDSET_BAVARIAN_HEIGHT;
+    }
+    else
+    {
+        g_CardWidth = CARDSET_FRENCH_WIDTH;
+        g_CardHeight = CARDSET_FRENCH_HEIGHT;
+    }
+    return TRUE;
+}
 
 /*
  * Redundant function from 16-bit Windows time
@@ -42,16 +109,15 @@ BOOL WINAPI WEP(DWORD Unknown)
  */
 BOOL WINAPI cdtInit(INT *Width, INT *Height)
 {
-    DWORD dwIndex;
+    UINT Base = ReadCardSetBase();
+
+    /* Load the selected set; fall back to the default set if any image is missing */
+    if (!LoadCardSet(Base) && (Base == 0 || !LoadCardSet(0)))
+        return FALSE;
 
     /* Report card width and height to user */
     *Width = CARD_WIDTH;
     *Height = CARD_HEIGHT;
-
-    /* Load images */
-    for (dwIndex = 0; dwIndex < MAX_CARD_BITMAPS; ++dwIndex)
-        g_CardBitmaps[dwIndex] =
-            (HBITMAP)LoadBitmapA(g_hModule, MAKEINTRESOURCEA(dwIndex + 1));
 
     return TRUE;
 }

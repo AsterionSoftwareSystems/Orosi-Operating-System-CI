@@ -5,6 +5,12 @@ list(APPEND SOURCE
     main.c
     precomp.h)
 
+add_rc_deps(rsrc.rc
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/1.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/100.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/101.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/102.ico)
+
 add_executable(wscript ${SOURCE} rsrc.rc)
 add_idl_headers(wscript_idlheader ihost.idl)
 add_typelib(ihost.idl)

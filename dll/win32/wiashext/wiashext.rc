@@ -1,0 +1,42 @@
+/*
+ * PROJECT:     Orosi wiashext.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for wiashext.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Wiashext Resources"
+#define REACTOS_STR_INTERNAL_NAME     "wiashext"
+#define REACTOS_STR_ORIGINAL_FILENAME "wiashext.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDR_RES_100 ICON "res/100.ico"
+IDR_RES_101 ICON "res/101.ico"
+IDR_RES_102 ICON "res/102.ico"
+IDR_RES_104 ICON "res/104.ico"
+IDR_RES_105 ICON "res/105.ico"
+IDR_RES_106 ICON "res/106.ico"
+IDR_RES_107 ICON "res/107.ico"
+IDR_RES_108 ICON "res/108.ico"
+IDR_RES_109 ICON "res/109.ico"
+IDR_RES_110 ICON "res/110.ico"
+IDR_RES_111 ICON "res/111.ico"
+IDR_RES_112 ICON "res/112.ico"
+IDR_RES_113 ICON "res/113.ico"
+IDR_RES_114 ICON "res/114.ico"
+IDR_RES_115 ICON "res/115.ico"
+IDR_RES_116 ICON "res/116.ico"
+IDR_RES_117 ICON "res/117.ico"
+IDR_RES_118 ICON "res/118.ico"
+IDR_RES_119 ICON "res/119.ico"
+IDR_RES_120 ICON "res/120.ico"
+IDR_RES_130 ICON "res/130.ico"
+IDR_RES_131 ICON "res/131.ico"

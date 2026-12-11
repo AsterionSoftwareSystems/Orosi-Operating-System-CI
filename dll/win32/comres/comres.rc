@@ -1,0 +1,40 @@
+/*
+ * PROJECT:     Orosi comres.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for comres.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Comres Resources"
+#define REACTOS_STR_INTERNAL_NAME     "comres"
+#define REACTOS_STR_ORIGINAL_FILENAME "comres.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDR_RES_1 ICON "res/1.ico"
+IDR_RES_2360 ICON "res/2360.ico"
+IDR_RES_2855 ICON "res/2855.ico"
+IDR_RES_2856 ICON "res/2856.ico"
+IDR_RES_2857 ICON "res/2857.ico"
+IDR_RES_2858 ICON "res/2858.ico"
+IDR_RES_2859 ICON "res/2859.ico"
+IDR_RES_2860 ICON "res/2860.ico"
+IDR_RES_2861 ICON "res/2861.ico"
+IDR_RES_2862 ICON "res/2862.ico"
+IDR_RES_2863 ICON "res/2863.ico"
+IDR_RES_2864 ICON "res/2864.ico"
+IDR_RES_2865 ICON "res/2865.ico"
+IDR_RES_2866 ICON "res/2866.ico"
+IDR_RES_2867 ICON "res/2867.ico"
+IDR_RES_2868 ICON "res/2868.ico"
+IDR_RES_2869 ICON "res/2869.ico"
+IDR_RES_2870 ICON "res/2870.ico"
+IDR_RES_808 ICON "res/808.ico"
+IDR_RES_809 ICON "res/809.ico"

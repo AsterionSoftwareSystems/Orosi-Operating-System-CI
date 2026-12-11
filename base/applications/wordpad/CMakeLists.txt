@@ -7,11 +7,8 @@ list(APPEND SOURCE
     wordpad.c)
 
 add_rc_deps(wordpad.rc
-    ${CMAKE_CURRENT_SOURCE_DIR}/formatbar.bmp
-    ${CMAKE_CURRENT_SOURCE_DIR}/toolbar.bmp
     ${CMAKE_CURRENT_SOURCE_DIR}/wordpad.ico
-    ${CMAKE_CURRENT_SOURCE_DIR}/wordpad.manifest
-    ${CMAKE_CURRENT_SOURCE_DIR}/zoom.cur)
+    ${CMAKE_CURRENT_SOURCE_DIR}/wordpad.manifest)
 add_rc_deps(rsrc.rc ${CMAKE_CURRENT_SOURCE_DIR}/res/document.ico)
 add_executable(wordpad ${SOURCE} wordpad.rc rsrc.rc)
 set_module_type(wordpad win32gui)

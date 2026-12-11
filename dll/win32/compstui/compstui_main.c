@@ -465,7 +465,9 @@ static LONG create_property_sheetW(struct propsheet *ps, PROPSHEETUI_INFO_HEADER
     else if (header->icon_id >= IDI_CPSUI_ICONID_FIRST &&
             header->icon_id <= IDI_CPSUI_ICONID_LAST)
     {
-        FIXME("icon not implemented: %Id\n", header->icon_id);
+        psh.hInstance = compstui_hmod;
+        psh.dwFlags |= PSH_USEICONID;
+        psh.pszIcon = (WCHAR*)header->icon_id;
     }
     else
     {

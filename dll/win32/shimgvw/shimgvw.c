@@ -1540,6 +1540,13 @@ ZoomWnd_StopHideCursor(PPREVIEW_DATA pData)
     KillTimer(pData->m_hwndZoom, HIDECURSOR_TIMER_ID);
 }
 
+/* Hand-drag cursor from shimgvw's resources; the system hand when the module carries none */
+static HCURSOR LoadHandDragCursor(VOID)
+{
+    HCURSOR hCursor = LoadCursorW(g_hInstance, MAKEINTRESOURCEW(IDC_HANDDRAG));
+    return hCursor ? hCursor : LoadCursorW(NULL, IDC_HAND);
+}
+
 static VOID
 ZoomWnd_OnButtonDown(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
@@ -1557,7 +1564,7 @@ ZoomWnd_OnButtonDown(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     pData->m_ptOrigin.x = GET_X_LPARAM(lParam);
     pData->m_ptOrigin.y = GET_Y_LPARAM(lParam);
     SetCapture(hwnd);
-    SetCursor(LoadCursorW(g_hInstance, MAKEINTRESOURCEW(IDC_HANDDRAG)));
+    SetCursor(LoadHandDragCursor());
 }
 
 static VOID
@@ -1590,7 +1597,7 @@ ZoomWnd_OnSetCursor(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     PPREVIEW_DATA pData = Preview_GetData(hwnd);
     if (pData->m_nMouseDownMsg == WM_MBUTTONDOWN)
     {
-        SetCursor(LoadCursorW(g_hInstance, MAKEINTRESOURCEW(IDC_HANDDRAG)));
+        SetCursor(LoadHandDragCursor());
         return TRUE;
     }
 

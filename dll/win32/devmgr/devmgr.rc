@@ -19,6 +19,9 @@ IDB_ROOT_IMAGE  BITMAP  "resources/root.bmp"
 
 /* main toolbar icons */
 IDB_TOOLBAR     BITMAP  "resources/toolbar.bmp"
+/* Orosi Forma B2: imagenes en tema oscuro */
+IDB_ROOT_IMAGE_DARK BITMAP "resources/root_dark.bmp"
+IDB_TOOLBAR_DARK BITMAP "resources/toolbar_dark.bmp"
 
 
 /* UTF-8 */

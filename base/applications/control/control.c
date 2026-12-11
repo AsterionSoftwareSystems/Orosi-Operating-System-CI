@@ -263,6 +263,20 @@ wWinMain(HINSTANCE hInstance,
         RegCloseKey(hKey);
     }
 
+    /* A bare applet name such as "desk" means system32\desk.cpl. */
+    if (!wcspbrk(lpCmdLine, L"\\/.,: \"@"))
+    {
+        WCHAR szApplet[MAX_PATH];
+
+        if (GetSystemDirectoryW(szApplet, _countof(szApplet)) &&
+            PathAppendW(szApplet, lpCmdLine) &&
+            SUCCEEDED(StringCchCatW(szApplet, _countof(szApplet), L".cpl")) &&
+            PathFileExistsW(szApplet))
+        {
+            return RunControlPanel(szApplet);
+        }
+    }
+
     /*
      * It's none of the known parameters, so interpret the parameter
      * as the file name of a control panel applet.

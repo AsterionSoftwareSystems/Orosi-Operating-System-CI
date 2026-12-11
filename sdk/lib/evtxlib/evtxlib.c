@@ -18,6 +18,7 @@
 #define WIN32_NO_STATUS
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <wchar.h>
 #include <windef.h>
 #include <winbase.h>

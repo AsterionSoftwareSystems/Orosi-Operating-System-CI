@@ -371,8 +371,6 @@ public:
         psh.phpage = hpsp;
         psh.nPages = _countof(hpsp);
         psh.pszIcon = MAKEINTRESOURCE(IDI_ZIPFLDR);
-        psh.pszbmWatermark = MAKEINTRESOURCE(IDB_WATERMARK);
-        psh.pszbmHeader = MAKEINTRESOURCE(IDB_HEADER);
         psh.pfnCallback = s_PropSheetCallbackProc;
 
         PropertySheetW(&psh);

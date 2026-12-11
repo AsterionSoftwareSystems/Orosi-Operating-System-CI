@@ -54,3 +54,18 @@
 #define IDI_DEVICE_PIM              706
 #define IDI_DEVICE_AUDIO_RECORDER   707
 #define IDI_STORAGE                 710
+
+#define IDI_SPEAKER                 681
+#define IDI_RESTRICTED_OVERLAY      683
+#define IDI_BATTERY_LOW             711
+#define IDI_BATTERY_MEDIUM          712
+#define IDI_BATTERY_HIGH            713
+#define IDI_BATTERY_FULL            714
+#define IDI_BATTERY_UNKNOWN         715
+#define IDI_PAGES_STACKED           740
+#define IDI_UPLOAD                  750
+#define IDI_DOWNLOAD                751
+#define IDI_MOVE_FIRST              752
+#define IDI_MOVE_LAST               753
+#define IDI_DELETE                  754
+#define IDI_PLAYLIST_DOC            755

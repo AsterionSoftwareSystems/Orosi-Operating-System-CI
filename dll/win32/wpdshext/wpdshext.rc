@@ -26,6 +26,21 @@ IDI_DEVICE_PIM            ICON "res/706.ico"
 IDI_DEVICE_AUDIO_RECORDER ICON "res/707.ico"
 IDI_STORAGE               ICON "res/710.ico"
 
+IDI_SPEAKER                ICON "res/681.ico"
+IDI_RESTRICTED_OVERLAY     ICON "res/683.ico"
+IDI_BATTERY_LOW            ICON "res/711.ico"
+IDI_BATTERY_MEDIUM         ICON "res/712.ico"
+IDI_BATTERY_HIGH           ICON "res/713.ico"
+IDI_BATTERY_FULL           ICON "res/714.ico"
+IDI_BATTERY_UNKNOWN        ICON "res/715.ico"
+IDI_PAGES_STACKED          ICON "res/740.ico"
+IDI_UPLOAD                 ICON "res/750.ico"
+IDI_DOWNLOAD               ICON "res/751.ico"
+IDI_MOVE_FIRST             ICON "res/752.ico"
+IDI_MOVE_LAST              ICON "res/753.ico"
+IDI_DELETE                 ICON "res/754.ico"
+IDI_PLAYLIST_DOC           ICON "res/755.ico"
+
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
 STRINGTABLE

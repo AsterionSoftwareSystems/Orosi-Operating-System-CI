@@ -76,6 +76,16 @@
 #define IDB_STOP    10006
 #define IDB_PAUSE   10007
 #define IDB_RESTART 10008
+/* Orosi Forma B2: barra de herramientas en tema oscuro (SISTEMA Aplicaciones/servman/oscuro) */
+#define IDB_PROP_DARK 10050
+#define IDB_REFRESH_DARK 10051
+#define IDB_EXPORT_DARK 10052
+#define IDB_CREATE_DARK 10053
+#define IDB_DELETE_DARK 10054
+#define IDB_START_DARK 10055
+#define IDB_STOP_DARK 10056
+#define IDB_PAUSE_DARK 10057
+#define IDB_RESTART_DARK 10058
 
 /* toolbar buttons */
 #define TBICON_PROP    0

@@ -28,3 +28,18 @@ IDR_CERTMGRABOUT REGISTRY "res/certmgrabout.rgs"
 #ifdef LANGUAGE_ZH_CN
     #include "lang/zh-CN.rc"
 #endif
+/* Orosi Forma B2: recursos del contrato Windows de este modulo (tipo/ID/idioma), arte Orosi Forma.
+   Fuente: FORMA\certmgr.dll\replacements. Consumidor: certmgr.dll snap-in (contrato Windows). */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+105 AVI "res/forma/105.avi"
+254 BITMAP "res/forma/254.bmp"
+255 BITMAP "res/forma/255.bmp"
+373 BITMAP "res/forma/373.bmp"
+374 BITMAP "res/forma/374.bmp"
+375 BITMAP "res/forma/375.bmp"
+376 BITMAP "res/forma/376.bmp"
+380 BITMAP "res/forma/380.bmp"
+381 BITMAP "res/forma/381.bmp"
+4018 BITMAP "res/forma/4018.bmp"
+4019 BITMAP "res/forma/4019.bmp"
+454 BITMAP "res/forma/454.bmp"

@@ -63,3 +63,8 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 #ifdef LANGUAGE_ZH_TW
     #include "lang/zh-TW.rc"
 #endif
+/* Orosi Forma B2: recursos del contrato Windows de este modulo (tipo/ID/idioma), arte Orosi Forma.
+   Fuente: FORMA\mycomput.dll-deberia\replacements. Consumidor: mycomput.dll (contrato Windows). */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+218 BITMAP "res/forma/218.bmp"
+219 BITMAP "res/forma/219.bmp"

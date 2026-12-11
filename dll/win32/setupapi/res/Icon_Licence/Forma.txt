@@ -69,7 +69,5 @@ TRADEMARK-OROSI.md next to it.
 501.ico
 502.ico
 
-41.ico (IDI_SETUPAPI_BLANK) is a locally generated all-zero transparent
-icon (32x32 and 16x16, 32 bpp); it contains no third-party artwork.
-Slot 25 (IDI_SETUPAPI_NEEDSNAME1) is unassigned pending Orosi art and is
-not compiled.
+Slots 25 (IDI_SETUPAPI_NEEDSNAME1) and 41 (IDI_SETUPAPI_BLANK) have no
+approved Orosi artwork in MSPC-RECURSOS-PROPIOS.tsv and are not compiled.

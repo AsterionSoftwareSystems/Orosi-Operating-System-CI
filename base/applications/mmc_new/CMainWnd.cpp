@@ -50,11 +50,9 @@ CMainWnd::CMainWnd()
                                            0,
                                            4);
 
-    HBITMAP hToolBarBitmap = LoadBitmapW(_AtlBaseModule.GetModuleInstance(), MAKEINTRESOURCE(IDB_TOOLBAR));
-    ImageList_AddMasked(m_hToolBarImageList,
-                        hToolBarBitmap,
-                        RGB(0,0,0));
-    DeleteObject(hToolBarBitmap);
+    /* No toolbar bitmap: the previous one was not Orosi art and the Orosi
+     * delivery has no replacement yet (integration manifest, "requiere
+     * diseño Orosi"); the image list stays empty. */
 
     LoadSnapinCache();
     LoadRecentFiles();

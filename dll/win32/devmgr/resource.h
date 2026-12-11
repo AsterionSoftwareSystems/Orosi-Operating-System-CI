@@ -8,6 +8,9 @@
 #define IDI_MAIN_ICON       20
 #define IDB_ROOT_IMAGE      21
 #define IDB_TOOLBAR         22
+/* Orosi Forma B2: imagenes en tema oscuro (Graficos por componente/devmgr/oscuro) */
+#define IDB_ROOT_IMAGE_DARK 23
+#define IDB_TOOLBAR_DARK    24
 
 /* windows */
 #define IDC_TREEVIEW        30

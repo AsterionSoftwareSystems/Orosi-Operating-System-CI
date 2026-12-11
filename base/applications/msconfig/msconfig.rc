@@ -111,3 +111,7 @@ CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "res/msconfig.exe.manifest"
 #ifdef LANGUAGE_ZH_TW
     #include "lang/zh-TW.rc"
 #endif
+/* Orosi Forma B2: recursos del contrato Windows de este modulo (tipo/ID/idioma), arte Orosi Forma.
+   Fuente: FORMA\msconfig.exe-deberia\replacements. Consumidor: msconfig clasico (contrato Windows, icono 3000). */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+3000 ICON "res/forma/3000.ico"

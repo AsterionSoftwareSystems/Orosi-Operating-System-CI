@@ -15,19 +15,9 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDI_SM_ICON ICON "res/system.ico"
 
-/* main toolbar icons */
-IDB_PROP BITMAP "res/properties.bmp"
-IDB_REFRESH BITMAP "res/refresh.bmp"
-IDB_EXPORT BITMAP "res/export.bmp"
-IDB_CREATE BITMAP "res/create.bmp"
-IDB_DELETE BITMAP "res/delete.bmp"
-IDB_START BITMAP "res/start.bmp"
-IDB_STOP BITMAP "res/stop.bmp"
-IDB_PAUSE BITMAP "res/pause.bmp"
-IDB_RESTART BITMAP "res/restart.bmp"
 
 IDI_NODEPENDS ICON "res/nodepends.ico"
-IDI_SERVICE ICON "res/system.ico"
+IDI_SERVICE ICON "res/service.ico"
 IDI_DRIVER ICON "res/driver.ico"
 
 /* UTF-8 */

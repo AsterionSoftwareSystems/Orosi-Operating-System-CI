@@ -17,22 +17,22 @@ static const WCHAR szMainWndClass[] = L"ServManWndClass";
 /* Toolbar buttons */
 static const TBBUTTON Buttons [] =
 {   /* iBitmap, idCommand, fsState, fsStyle, bReserved[2], dwData, iString */
-    {TBICON_PROP,    ID_PROP,    TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0},    /* properties */
-    {TBICON_REFRESH, ID_REFRESH, TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},          /* refresh */
-    {TBICON_EXPORT,  ID_EXPORT,  TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},          /* export */
+    {I_IMAGENONE, ID_PROP,    TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0},    /* properties */
+    {I_IMAGENONE, ID_REFRESH, TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},          /* refresh */
+    {I_IMAGENONE, ID_EXPORT,  TBSTATE_ENABLED, BTNS_BUTTON, {0}, 0, 0},          /* export */
 
     /* Note: First item for a separator is its width in pixels */
     {15, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},                                  /* separator */
 
-    {TBICON_CREATE,  ID_CREATE,  TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* create */
-    {TBICON_DELETE,  ID_DELETE,  TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* delete */
+    {I_IMAGENONE, ID_CREATE,  TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* create */
+    {I_IMAGENONE, ID_DELETE,  TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* delete */
 
     {15, 0, TBSTATE_ENABLED, BTNS_SEP, {0}, 0, 0},                                  /* separator */
 
-    {TBICON_START,   ID_START,   TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* start */
-    {TBICON_STOP,    ID_STOP,    TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* stop */
-    {TBICON_PAUSE,   ID_PAUSE,   TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* pause */
-    {TBICON_RESTART, ID_RESTART, TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* restart */
+    {I_IMAGENONE, ID_START,   TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* start */
+    {I_IMAGENONE, ID_STOP,    TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* stop */
+    {I_IMAGENONE, ID_PAUSE,   TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* pause */
+    {I_IMAGENONE, ID_RESTART, TBSTATE_INDETERMINATE, BTNS_BUTTON, {0}, 0, 0 },   /* restart */
 };
 
 
@@ -268,8 +268,6 @@ pCreateToolbar(PMAIN_WND_INFO Info)
                                  NULL);
     if(Info->hTool != NULL)
     {
-        HIMAGELIST hImageList;
-
         SendMessage(Info->hTool,
                     TB_SETEXTENDEDSTYLE,
                     0,
@@ -280,18 +278,9 @@ pCreateToolbar(PMAIN_WND_INFO Info)
                     sizeof(Buttons[0]),
                     0);
 
-        hImageList = InitImageList(IDB_PROP,
-                                   IDB_RESTART,
-                                   GetSystemMetrics(SM_CXSMICON),
-                                   GetSystemMetrics(SM_CXSMICON),
-                                   IMAGE_BITMAP);
-        if (hImageList == NULL)
-            return FALSE;
-
-        ImageList_Destroy((HIMAGELIST)SendMessage(Info->hTool,
-                                                  TB_SETIMAGELIST,
-                                                  0,
-                                                  (LPARAM)hImageList));
+        /* The toolbar carries no button images: the previous set was not
+         * Orosi art and the Orosi delivery has no replacement yet (see the
+         * integration manifest, "requiere diseño Orosi"). Tooltips remain. */
 
         SendMessage(Info->hTool,
                     TB_ADDBUTTONS,

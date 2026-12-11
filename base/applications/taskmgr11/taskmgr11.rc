@@ -19,7 +19,7 @@ IDI_TASKMGR11 ICON "res/taskmgr11.ico"
 
 1 RT_MANIFEST "res/taskmgr11.exe.manifest"
 /* Orosi Forma B2: recursos del contrato Windows de este modulo (tipo/ID/idioma), arte Orosi Forma.
-   Fuente: FORMA\taskmgr.exe-deberia\replacements. Consumidor: taskmgr (taskmgr11, contrato Windows 30651..38611). */
+   Fuente: FORMA\taskmgr.exe-deberia\replacements. Consumidor: taskmgr (taskmgr11, contrato Windows 30651..38611, sin consumidor propio todavia). */
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 30651 ICON "res/forma/30651.ico"
 30652 ICON "res/forma/30652.ico"

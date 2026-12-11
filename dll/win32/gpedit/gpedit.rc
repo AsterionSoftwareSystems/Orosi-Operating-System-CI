@@ -2,14 +2,3 @@
 #include "resource.h"
 
 IDR_GPEDIT REGISTRY "res/gpedit.rgs"
-/* Orosi Forma B2: recursos del contrato Windows de este modulo (tipo/ID/idioma), arte Orosi Forma.
-   Fuente: FORMA\gpedit.dll-deberia\replacements. Consumidor: gpedit.dll (contrato Windows; la consola nativa mmc_renaissance dibuja su propio arbol). */
-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
-4 AVI "res/forma/4.avi"
-101 BITMAP "res/forma/101.bmp"
-102 BITMAP "res/forma/102.bmp"
-103 BITMAP "res/forma/103.bmp"
-104 BITMAP "res/forma/104.bmp"
-105 BITMAP "res/forma/105.bmp"
-106 BITMAP "res/forma/106.bmp"
-1229 BITMAP "res/forma/1229.bmp"

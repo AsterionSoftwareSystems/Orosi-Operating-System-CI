@@ -15,26 +15,6 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDI_SM_ICON ICON "res/system.ico"
 
-/* main toolbar icons */
-IDB_PROP BITMAP "res/properties.bmp"
-IDB_REFRESH BITMAP "res/refresh.bmp"
-IDB_EXPORT BITMAP "res/export.bmp"
-IDB_CREATE BITMAP "res/create.bmp"
-IDB_DELETE BITMAP "res/delete.bmp"
-IDB_START BITMAP "res/start.bmp"
-IDB_STOP BITMAP "res/stop.bmp"
-IDB_PAUSE BITMAP "res/pause.bmp"
-IDB_RESTART BITMAP "res/restart.bmp"
-/* Orosi Forma B2: barra de herramientas en tema oscuro */
-IDB_PROP_DARK BITMAP "res/dark/properties.bmp"
-IDB_REFRESH_DARK BITMAP "res/dark/refresh.bmp"
-IDB_EXPORT_DARK BITMAP "res/dark/export.bmp"
-IDB_CREATE_DARK BITMAP "res/dark/create.bmp"
-IDB_DELETE_DARK BITMAP "res/dark/delete.bmp"
-IDB_START_DARK BITMAP "res/dark/start.bmp"
-IDB_STOP_DARK BITMAP "res/dark/stop.bmp"
-IDB_PAUSE_DARK BITMAP "res/dark/pause.bmp"
-IDB_RESTART_DARK BITMAP "res/dark/restart.bmp"
 
 IDI_NODEPENDS ICON "res/nodepends.ico"
 IDI_SERVICE ICON "res/service.ico"

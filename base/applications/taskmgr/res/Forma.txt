@@ -11,7 +11,3 @@ TRADEMARK-OROSI.md next to it.
 taskmgr.ico
 window.ico
 windowsm.ico
-
-Tray bitmaps from Orosi System Assets v5 (Aplicaciones/taskmgr).
-trayicon.bmp
-traymask.bmp

@@ -9,7 +9,3 @@ See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
 TRADEMARK-OROSI.md next to it.
 
 msconfig.ico
-
-Check-mark bitmaps from Orosi System Assets v5 (Aplicaciones/msconfig_new).
-2k3check.bmp
-v7check.bmp

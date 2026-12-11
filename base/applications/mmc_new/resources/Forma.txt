@@ -10,6 +10,3 @@ TRADEMARK-OROSI.md next to it.
 
 folder2.ico
 mmc.ico
-
-toolbar.bmp from Orosi System Assets v5 (Aplicaciones/mmc_new).
-toolbar.bmp

@@ -14,3 +14,4 @@ root.bmp and toolbar.bmp (and the _dark pair) from Orosi Forma, Graficos por com
 toolbar.bmp
 root_dark.bmp
 toolbar_dark.bmp
+root.bmp

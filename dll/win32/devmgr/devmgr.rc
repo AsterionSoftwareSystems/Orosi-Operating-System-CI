@@ -105,14 +105,3 @@ IDB_TOOLBAR_DARK BITMAP "resources/toolbar_dark.bmp"
 #ifdef LANGUAGE_ZH_TW
     #include "lang/zh-TW.rc"
 #endif
-/* Orosi Forma B2: recursos del contrato Windows de este modulo (tipo/ID/idioma), arte Orosi Forma.
-   Fuente: FORMA\devmgr.dll\replacements. Consumidor: devmgr.dll (contrato Windows). */
-LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
-214 BITMAP "res/forma/214.bmp"
-215 BITMAP "res/forma/215.bmp"
-347 BITMAP "res/forma/347.bmp"
-348 BITMAP "res/forma/348.bmp"
-350 BITMAP "res/forma/350.bmp"
-351 BITMAP "res/forma/351.bmp"
-352 BITMAP "res/forma/352.bmp"
-353 BITMAP "res/forma/353.bmp"

@@ -1,0 +1,56 @@
+/*
+ * PROJECT:     LiberNT dsuiext.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for dsuiext.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Dsuiext Resources"
+#define REACTOS_STR_INTERNAL_NAME     "dsuiext"
+#define REACTOS_STR_ORIGINAL_FILENAME "dsuiext.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDR_RES_4096 ICON "res/4096.ico"
+IDR_RES_4097 ICON "res/4097.ico"
+IDR_RES_4098 ICON "res/4098.ico"
+IDR_RES_4099 ICON "res/4099.ico"
+IDR_RES_4100 ICON "res/4100.ico"
+IDR_RES_4102 ICON "res/4102.ico"
+IDR_RES_4106 ICON "res/4106.ico"
+IDR_RES_4108 ICON "res/4108.ico"
+IDR_RES_4110 ICON "res/4110.ico"
+IDR_RES_4111 ICON "res/4111.ico"
+IDR_RES_4112 ICON "res/4112.ico"
+IDR_RES_4113 ICON "res/4113.ico"
+IDR_RES_4114 ICON "res/4114.ico"
+IDR_RES_4115 ICON "res/4115.ico"
+IDR_RES_4116 ICON "res/4116.ico"
+IDR_RES_4117 ICON "res/4117.ico"
+IDR_RES_4118 ICON "res/4118.ico"
+IDR_RES_4119 ICON "res/4119.ico"
+IDR_RES_4120 ICON "res/4120.ico"
+IDR_RES_4121 ICON "res/4121.ico"
+IDR_RES_4122 ICON "res/4122.ico"
+IDR_RES_4123 ICON "res/4123.ico"
+IDR_RES_4124 ICON "res/4124.ico"
+IDR_RES_4125 ICON "res/4125.ico"
+IDR_RES_4126 ICON "res/4126.ico"
+IDR_RES_4127 ICON "res/4127.ico"
+IDR_RES_4128 ICON "res/4128.ico"
+IDR_RES_4129 ICON "res/4129.ico"
+IDR_RES_4130 ICON "res/4130.ico"
+IDR_RES_4131 ICON "res/4131.ico"
+IDR_RES_4132 ICON "res/4132.ico"
+IDR_RES_4133 ICON "res/4133.ico"
+IDR_RES_4134 ICON "res/4134.ico"
+IDR_RES_4135 ICON "res/4135.ico"
+IDR_RES_4136 ICON "res/4136.ico"
+IDR_RES_4137 ICON "res/4137.ico"

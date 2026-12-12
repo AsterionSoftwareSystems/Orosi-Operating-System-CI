@@ -2,6 +2,7 @@
 
 #define IDC_CPLICON 1
 
+/* Old pages: still defined by the locale files that the l10n framework will replace */
 #define IDD_DATETIMEPAGE  100
 #define IDC_MONTHCB       101
 #define IDC_YEAREDIT      102
@@ -27,6 +28,42 @@
 #define IDC_SERVERTEXT   128
 #define IDC_CLOCK        129
 
+/* Date and Time page (Windows 10 layout) */
+#define IDD_DATETIMEMAIN   130
+#define IDC_DATELABEL      131
+#define IDC_DATEVALUE      132
+#define IDC_TIMELABEL      133
+#define IDC_TIMEVALUE      134
+#define IDC_CHANGEDATETIME 135
+#define IDC_TIMEZONELABEL  136
+#define IDC_TIMEZONELINE   137
+#define IDC_TIMEZONENAME   138
+#define IDC_CHANGETIMEZONE 139
+#define IDC_DSTTEXT        140
+#define IDC_DSTNOTIFY      141
+
+/* Date and Time Settings dialog */
+#define IDD_DATETIMESETTINGS 150
+#define IDC_SETDATETIMETEXT  151
+
+/* Time Zone Settings dialog */
+#define IDD_TIMEZONESETTINGS 160
+#define IDC_CURRENTDATETIME  161
+
+/* Additional Clocks page */
+#define IDD_ADDCLOCKSPAGE 170
+#define IDC_ADDCLOCKSTEXT 171
+#define IDC_CLOCK1_ENABLE 172
+#define IDC_CLOCK1_TZTEXT 173
+#define IDC_CLOCK1_TZ     174
+#define IDC_CLOCK1_NMTEXT 175
+#define IDC_CLOCK1_NAME   176
+#define IDC_CLOCK2_ENABLE 177
+#define IDC_CLOCK2_TZTEXT 178
+#define IDC_CLOCK2_TZ     179
+#define IDC_CLOCK2_NMTEXT 180
+#define IDC_CLOCK2_NAME   181
+
 #define IDS_CPLNAME          1001
 #define IDS_CPLDESCRIPTION   1002
 #define IDS_TIMEZONETEXT     1003
@@ -38,3 +75,8 @@
 #define IDS_INETTIMEERROR    1009
 #define IDS_INETTIMESUCFILL  1010
 #define IDS_INETTIMEWELCOME  1011
+#define IDS_DST_ENDS         1012
+#define IDS_DST_BEGINS       1013
+#define IDS_DST_NONE         1014
+#define IDS_DST_OFF          1015
+#define IDS_CLOCK_DEFAULTNAME 1016

@@ -335,4 +335,5 @@ comandos superiores.\n"
     WCMD_NUMCOPIED, "%t%1!u! archivo(s) copiado(s)\n"
     WCMD_NOCOPYTOSELF, "No se puede copiar un archivo sobre sí mismo.\n"
     WCMD_DIRFILENOTFOUND, "Archivo no encontrado\n"
+    WCMD_DIRECTORYOF, "Directorio de %1\n\n"
 }

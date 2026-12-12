@@ -430,15 +430,17 @@ static RETURN_CODE WCMD_list_directory (DIRECTORY_STACK *inputparms, int level, 
         find_error = error;
     }
 
-    /* Work out the actual current directory name without a trailing \ */
+    /* Work out the actual current directory name without a trailing \,
+       except for a drive root, which Windows shows as C:\ */
     lstrcpyW(real_path, parms->dirName);
-    real_path[lstrlenW(parms->dirName)-1] = 0x00;
+    if (!(lstrlenW(real_path) == 3 && real_path[1] == ':'))
+        real_path[lstrlenW(parms->dirName)-1] = 0x00;
 
     /* Output the results */
     if (!bare) {
        if (level != 0 && (entry_count > 0)) return_code = WCMD_output_asis(L"\r\n");
        if (!recurse || ((entry_count > 0) && done_header==FALSE)) {
-           WCMD_output (L"Directory of %1\n\n", real_path);
+           WCMD_output (WCMD_LoadMessage(WCMD_DIRECTORYOF), real_path);
            done_header = TRUE;
        }
     }

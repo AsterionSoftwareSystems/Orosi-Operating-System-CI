@@ -244,7 +244,7 @@ ERROR_NO_PAGEFILE	578	traducido	No se especificó ningún archivo de paginación
 ERROR_ILLEGAL_FLOAT_CONTEXT	579	traducido	Una aplicación en modo real emitió una instrucción de punto flotante y no hay hardware de punto flotante presente.
 ERROR_NO_EVENT_PAIR	580	traducido	Se realizó una operación de sincronización de par de eventos mediante el objeto de par de eventos cliente/servidor específico del subproceso, pero no había ningún objeto de par de eventos asociado al subproceso.
 ERROR_DOMAIN_CTRLR_CONFIG_ERROR	581	traducido	Un servidor Windows tiene una configuración incorrecta.
-ERROR_ILLEGAL_CHARACTER	582	traducido	Se encontró un carácter no permitido. En un juego de caracteres multibyte esto incluye un byte inicial sin el byte final correspondiente. En el juego de caracteres Unicode esto incluye los caracteres 0xFFFF y 0xFFFE.
+ERROR_ILLEGAL_CHARACTER	582	traducido	Se encontró un carácter no permitido. En un juego de caracteres de varios bytes esto incluye un byte inicial sin un byte final posterior. En el juego de caracteres Unicode esto incluye los caracteres 0xFFFF y 0xFFFE.
 ERROR_UNDEFINED_CHARACTER	583	traducido	El carácter Unicode no está definido en el juego de caracteres Unicode instalado en el sistema.
 ERROR_FLOPPY_VOLUME	584	traducido	El archivo de paginación no se puede crear en un disquete.
 ERROR_BIOS_FAILED_TO_CONNECT_INTERRUPT	585	traducido	El BIOS del sistema no pudo conectar una interrupción del sistema con el dispositivo o el bus al que está conectado el dispositivo.

@@ -5607,7 +5607,7 @@ Language=English
 An illegal character was encountered. For a multi-byte character set this includes a lead byte without a succeeding trail byte. For the Unicode character set this includes the characters 0xFFFF and 0xFFFE.
 .
 Language=Spanish
-Se encontró un carácter no permitido. En un juego de caracteres multibyte esto incluye un byte inicial sin el byte final correspondiente. En el juego de caracteres Unicode esto incluye los caracteres 0xFFFF y 0xFFFE.
+Se encontró un carácter no permitido. En un juego de caracteres de varios bytes esto incluye un byte inicial sin un byte final posterior. En el juego de caracteres Unicode esto incluye los caracteres 0xFFFF y 0xFFFE.
 .
 Language=Russian
 An illegal character was encountered. For a multi-byte character set this includes a lead byte without a succeeding trail byte. For the Unicode character set this includes the characters 0xFFFF and 0xFFFE.

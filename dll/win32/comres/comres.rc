@@ -38,3 +38,23 @@ IDR_RES_2869 ICON "res/2869.ico"
 IDR_RES_2870 ICON "res/2870.ico"
 IDR_RES_808 ICON "res/808.ico"
 IDR_RES_809 ICON "res/809.ico"
+
+/* Orosi Forma lote 5 */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+802 BITMAP "res/802.bmp"
+803 BITMAP "res/803.bmp"
+806 BITMAP "res/806.bmp"
+807 BITMAP "res/807.bmp"
+1115 BITMAP "res/1115.bmp"
+2361 BITMAP "res/2361.bmp"
+2362 BITMAP "res/2362.bmp"
+2363 BITMAP "res/2363.bmp"
+2364 BITMAP "res/2364.bmp"
+2365 BITMAP "res/2365.bmp"
+2366 BITMAP "res/2366.bmp"
+2367 BITMAP "res/2367.bmp"
+2368 BITMAP "res/2368.bmp"
+2369 BITMAP "res/2369.bmp"
+2370 BITMAP "res/2370.bmp"
+2371 BITMAP "res/2371.bmp"

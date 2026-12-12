@@ -30,3 +30,17 @@ BEGIN
     IDS_PASSWORD_RESTRICTION    "The new password does not meet the length, complexity, or history requirements. Try another."
     IDS_PASSWORD_CHANGE_FAILED  "The password could not be changed. Try again."
 END
+
+/* Orosi Forma lote 5 */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+13500 BITMAP "res/13500.bmp"
+13516 HTML "res/en-US/13516.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+
+13516 HTML "res/es-ES/13516.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MEXICAN
+
+13516 HTML "res/es-MX/13516.svg"

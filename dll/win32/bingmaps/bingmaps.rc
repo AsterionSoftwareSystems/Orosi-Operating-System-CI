@@ -1,0 +1,25 @@
+/*
+ * PROJECT:     Orosi bingmaps.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for bingmaps.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Bingmaps Resources"
+#define REACTOS_STR_INTERNAL_NAME     "bingmaps"
+#define REACTOS_STR_ORIGINAL_FILENAME "bingmaps.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDRC_201 RCDATA "res/201.png"
+IDRC_202 RCDATA "res/202.png"
+IDRC_300 RCDATA "res/300.png"
+IDRC_301 RCDATA "res/301.png"
+IDRC_302 RCDATA "res/302.png"

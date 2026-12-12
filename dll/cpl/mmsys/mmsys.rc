@@ -35,6 +35,34 @@ IDI_STOP_ICON ICON "resources/stop.ico"
 
 IDI_SPEAKIMG ICON "resources/speaker.ico"
 
+/* Orosi Forma lote 5 */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+4355 ICON "resources/4355.ico"
+4356 ICON "resources/4356.ico"
+4357 ICON "resources/4357.ico"
+4358 ICON "resources/4358.ico"
+4359 ICON "resources/4359.ico"
+4360 ICON "resources/4360.ico"
+4362 ICON "resources/4362.ico"
+4365 ICON "resources/4365.ico"
+4370 ICON "resources/4370.ico"
+4371 ICON "resources/4371.ico"
+4372 ICON "resources/4372.ico"
+4373 ICON "resources/4373.ico"
+4374 ICON "resources/4374.ico"
+4375 ICON "resources/4375.ico"
+4376 ICON "resources/4376.ico"
+4377 ICON "resources/4377.ico"
+4381 ICON "resources/4381.ico"
+4382 ICON "resources/4382.ico"
+4383 ICON "resources/4383.ico"
+4384 ICON "resources/4384.ico"
+4385 ICON "resources/4385.ico"
+4386 ICON "resources/4386.ico"
+4387 ICON "resources/4387.ico"
+4388 ICON "resources/4388.ico"
+
 #include <reactos/manifest_hosted.rc>
 
 /* UTF-8 */

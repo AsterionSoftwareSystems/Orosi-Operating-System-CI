@@ -1,0 +1,44 @@
+/*
+ * PROJECT:     Orosi webauthn.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for webauthn.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Webauthn Resources"
+#define REACTOS_STR_INTERNAL_NAME     "webauthn"
+#define REACTOS_STR_ORIGINAL_FILENAME "webauthn.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDH_96 HTML "res/en-US/96.svg"
+IDH_97 HTML "res/en-US/97.svg"
+IDH_98 HTML "res/en-US/98.svg"
+IDH_99 HTML "res/en-US/99.svg"
+IDH_100 HTML "res/en-US/100.svg"
+IDH_128 HTML "res/en-US/128.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+
+IDH_96 HTML "res/es-ES/96.svg"
+IDH_97 HTML "res/es-ES/97.svg"
+IDH_98 HTML "res/es-ES/98.svg"
+IDH_99 HTML "res/es-ES/99.svg"
+IDH_100 HTML "res/es-ES/100.svg"
+IDH_128 HTML "res/es-ES/128.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MEXICAN
+
+IDH_96 HTML "res/es-MX/96.svg"
+IDH_97 HTML "res/es-MX/97.svg"
+IDH_98 HTML "res/es-MX/98.svg"
+IDH_99 HTML "res/es-MX/99.svg"
+IDH_100 HTML "res/es-MX/100.svg"
+IDH_128 HTML "res/es-MX/128.svg"

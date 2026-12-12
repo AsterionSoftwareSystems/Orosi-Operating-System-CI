@@ -716,11 +716,17 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
         }
         case WM_PAINT:
         {
-            WCHAR ClassName[256];
-            GetClassNameW(hWnd, ClassName, sizeof(ClassName)/sizeof(ClassName[0]));
+            /* Handle themed ScrollBar (SB_CTL) controls - use atom comparison for performance */
+            static ATOM ScrollBarAtom = 0;
+            if (ScrollBarAtom == 0)
+            {
+                WNDCLASSEXW wcx = {0};
+                wcx.cbSize = sizeof(wcx);
+                GetClassInfoExW(NULL, L"ScrollBar", &wcx);
+                ScrollBarAtom = wcx.atom;
+            }
 
-            /* Handle themed ScrollBar (SB_CTL) controls */
-            if (wcscmp(ClassName, L"ScrollBar") == 0 && UXTHEME_IsAppThemed())
+            if (GetClassLongPtrW(hWnd, GCW_ATOM) == ScrollBarAtom && UXTHEME_IsAppThemed())
             {
                 DWORD Style = GetWindowLongW(hWnd, GWL_STYLE);
                 /* Skip size box/grip controls - keep them classic */

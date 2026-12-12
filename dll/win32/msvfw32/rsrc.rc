@@ -92,3 +92,7 @@
 #ifdef LANGUAGE_ZH_CN
     #include "lang/msvfw32_Zh.rc"
 #endif
+
+/* Orosi Forma (mandate v3): owner-listed resources */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+959 BITMAP "res/forma/RT_BITMAP/959.bmp"

@@ -410,23 +410,49 @@ void WINAPI RunFileDlg(
 }
 
 
+/* System message text with its inserts left as written (%1, %2!lx!...). */
+static CStringW RunDlg_SystemText(DWORD dwError)
+{
+    CStringW strText;
+    LPWSTR pszMessage = NULL;
+
+    if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       NULL, dwError, 0, (LPWSTR)&pszMessage, 0, NULL))
+    {
+        strText = pszMessage;
+        LocalFree(pszMessage);
+    }
+    return strText;
+}
+
 static void RunDlg_ShowError(HWND hwnd, LPCWSTR pszName, DWORD dwError)
 {
-    CStringW strFormat, strText;
-    LPWSTR pszMessage = NULL;
-    /* System messages name the file as %1 (e.g. ERROR_BAD_EXE_FORMAT); every slot gets the name. */
-    DWORD_PTR args[3] = { (DWORD_PTR)pszName, (DWORD_PTR)pszName, (DWORD_PTR)pszName };
+    CStringW strFormat, strText, strCode;
 
     if ((dwError == ERROR_FILE_NOT_FOUND || dwError == ERROR_PATH_NOT_FOUND) &&
         strFormat.LoadStringW(shell32_hInstance, IDS_RUNDLG_NOTFOUND))
     {
         strText.Format(strFormat, pszName);
     }
-    else if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ARGUMENT_ARRAY,
-                            NULL, dwError, 0, (LPWSTR)&pszMessage, 0, (va_list *)args))
+    else
     {
-        strText = pszMessage;
-        LocalFree(pszMessage);
+        /* System messages name the file as %1 (e.g. ERROR_BAD_EXE_FORMAT). Only that plain %1
+           is filled; a typed insert such as %2!lx! is never fed a string pointer. */
+        strText = RunDlg_SystemText(dwError);
+        if (!strText.IsEmpty())
+        {
+            strText.Replace(L"%1", pszName);
+        }
+        else
+        {
+            /* No text for this code: say so as Windows does, with the code in hex. */
+            strCode.Format(L"%lX", dwError);
+            strText = RunDlg_SystemText(ERROR_MR_MID_NOT_FOUND);
+            if (strText.IsEmpty())
+                strText = L"0x%1";
+            strText.Replace(L"%1", strCode);
+            strText.Replace(L"%2", L"System");
+        }
     }
     MessageBoxW(hwnd, strText, pszName, MB_OK | MB_ICONERROR);
 }

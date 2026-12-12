@@ -206,6 +206,7 @@
 #define IDS_RUNDLG_BROWSE_ERROR   181
 #define IDS_RUNDLG_BROWSE_CAPTION 182
 #define IDS_RUNDLG_BROWSE_FILTER  183
+#define IDS_RUNDLG_NOTFOUND       187
 
 /* Format Dialog strings */
 #define IDS_FORMAT_TITLE          184

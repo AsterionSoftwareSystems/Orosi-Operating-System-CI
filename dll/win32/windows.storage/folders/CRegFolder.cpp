@@ -969,9 +969,55 @@ HRESULT WINAPI CRegFolder::MapColumnToSCID(UINT column, SHCOLUMNID *pscid)
     return E_INVALIDARG;
 }
 
+/* This PC and Network carry "Map network drive..." and "Disconnect network drive..." (Windows model) */
+enum { IDC_REGITEM_MAPNETDRIVE, IDC_REGITEM_DISCONNECTNETDRIVE };
+
+static BOOL RegItemHasNetDriveVerbs(IShellFolder *psf, IDataObject *pdtobj)
+{
+    PIDLIST_ABSOLUTE pidlFolder;
+    PUITEMID_CHILD *apidl;
+    UINT cidl;
+    const CLSID *pCLSID;
+    BOOL bResult = FALSE;
+
+    if (!pdtobj || SHRestricted(REST_NONETCONNECTDISCONNECT))
+        return FALSE;
+    if (FAILED(SH_GetApidlFromDataObject(pdtobj, &pidlFolder, &apidl, &cidl)))
+        return FALSE;
+    if (cidl == 1 && (pCLSID = static_cast<CRegFolder*>(psf)->IsRegItem(apidl[0])) != NULL)
+        bResult = IsEqualCLSID(*pCLSID, CLSID_MyComputer) || IsEqualCLSID(*pCLSID, CLSID_NetworkPlaces);
+    SHFree(pidlFolder);
+    _ILFreeaPidl(apidl, cidl);
+    return bResult;
+}
+
 static HRESULT CALLBACK RegFolderContextMenuCallback(IShellFolder *psf, HWND hwnd, IDataObject *pdtobj,
                                                      UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+    if (uMsg == DFM_MERGECONTEXTMENU && RegItemHasNetDriveVerbs(psf, pdtobj))
+    {
+        QCMINFO *pqcminfo = (QCMINFO *)lParam;
+        HMENU hpopup = CreatePopupMenu();
+
+        _InsertMenuItemW(hpopup, 0, TRUE, IDC_REGITEM_MAPNETDRIVE, MFT_STRING,
+                         MAKEINTRESOURCEW(IDS_MAPNETWORKDRIVE), MFS_ENABLED);
+        _InsertMenuItemW(hpopup, 1, TRUE, IDC_REGITEM_DISCONNECTNETDRIVE, MFT_STRING,
+                         MAKEINTRESOURCEW(IDS_DISCONNECTNETWORKDRIVE), MFS_ENABLED);
+        pqcminfo->idCmdFirst = Shell_MergeMenus(pqcminfo->hmenu, hpopup, pqcminfo->indexMenu,
+                                                pqcminfo->idCmdFirst, pqcminfo->idCmdLast, MM_ADDSEPARATOR);
+        DestroyMenu(hpopup);
+        return S_OK;
+    }
+    if (uMsg == DFM_INVOKECOMMAND && wParam == IDC_REGITEM_MAPNETDRIVE)
+    {
+        DWORD dwError = WNetConnectionDialog(hwnd, RESOURCETYPE_DISK);
+        return (dwError == NO_ERROR || dwError == (DWORD)-1) ? S_OK : HRESULT_FROM_WIN32(dwError);
+    }
+    if (uMsg == DFM_INVOKECOMMAND && wParam == IDC_REGITEM_DISCONNECTNETDRIVE)
+    {
+        DWORD dwError = WNetDisconnectDialog(hwnd, RESOURCETYPE_DISK);
+        return (dwError == NO_ERROR || dwError == (DWORD)-1) ? S_OK : HRESULT_FROM_WIN32(dwError);
+    }
     if (uMsg != DFM_INVOKECOMMAND || wParam != DFM_CMD_PROPERTIES)
         return SHELL32_DefaultContextMenuCallBack(psf, pdtobj, uMsg);
 

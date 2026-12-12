@@ -26,6 +26,7 @@
 
 #include "userinit.h"
 #include <userenv.h>
+#include <reactos/desktopready.h>
 
 #define CMP_MAGIC  0x01234567
 
@@ -903,6 +904,7 @@ wWinMain(IN HINSTANCE hInst,
 {
     BOOL bIsLiveCD, Success;
     PVOID pEnvironment = NULL;
+    HANDLE hShellReady = NULL;
 
     hInstance = hInst;
 
@@ -916,6 +918,9 @@ wWinMain(IN HINSTANCE hInst,
         WARN("CreateEnvironmentBlock() failed, fall back to default (error %lu)\n", GetLastError());
     if (!IsConsoleShell())
         StartDesktopCompositor(pEnvironment);
+    /* The live CD's Setup starts once the desktop is up, not behind it (explorer sets the event) */
+    if (bIsLiveCD)
+        hShellReady = CreateEventW(NULL, TRUE, FALSE, LIBERNT_SHELL_READY_EVENT);
     Success = StartShell(pEnvironment);
     LogonStage(Success ? "shell-started" : "shell-failed");
     if (pEnvironment)
@@ -925,7 +930,15 @@ wWinMain(IN HINSTANCE hInst,
         NotifyLogon();
 
     if (bIsLiveCD)
+    {
+        if (hShellReady)
+        {
+            if (Success && WaitForSingleObject(hShellReady, LIBERNT_SHELL_READY_TIMEOUT_MS) != WAIT_OBJECT_0)
+                WARN("The shell did not report ready; starting the installer anyway\n");
+            CloseHandle(hShellReady);
+        }
         StartInstaller(L"system32\\oobe\\oros.exe");
+    }
 
     return 0;
 }

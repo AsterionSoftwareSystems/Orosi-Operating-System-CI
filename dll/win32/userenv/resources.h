@@ -13,9 +13,6 @@
 /* Icons */
 #define IDI_USERENV     1
 
-/* JPEG images */
-#define IDR_USERENV_LOGO_JPEG 1
-
 /* Dialogs */
 #define IDD_ERRORDLG    3000
 #define IDC_ERRORDESC   3001

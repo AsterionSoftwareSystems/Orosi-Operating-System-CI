@@ -17,4 +17,3 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 #include "icon_res.rc"
 #include "bitmap_res.rc"
-#include "avi_res.rc"

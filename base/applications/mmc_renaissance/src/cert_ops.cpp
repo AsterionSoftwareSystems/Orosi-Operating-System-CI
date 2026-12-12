@@ -14,7 +14,7 @@ HCERTSTORE systemStore(const Target& t,const Text& name,bool write){
 PCCERT_CONTEXT byHash(HCERTSTORE s,const std::vector<BYTE>& sha1){
     CRYPT_HASH_BLOB hash{DWORD(sha1.size()),const_cast<BYTE*>(sha1.data())};
     auto p=CertFindCertificateInStore(s,X509_ASN_ENCODING|PKCS_7_ASN_ENCODING,0,CERT_FIND_HASH,&hash,nullptr);
-    if(!p)throw Failure{L"Locate selected certificate",CRYPT_E_NOT_FOUND,false};return p;
+    if(!p)throw Failure{L"Locate selected certificate",DWORD(CRYPT_E_NOT_FOUND),false};return p;
 }
 }
 void deleteCertificate(const Target& t,const Row& row){
@@ -46,7 +46,7 @@ size_t importPfx(const Target& t,const Text& storeName,const Text& file,const Te
     if(!in.h){DWORD e=GetLastError();throw Failure{L"Open PFX (wrong password or damaged file)",e?e:ERROR_INVALID_PASSWORD,false};}
     Store s{systemStore(t,storeName,true)};size_t added=0;PCCERT_CONTEXT c=nullptr;
     while((c=CertEnumCertificatesInStore(in.h,c))!=nullptr){wincheck(CertAddCertificateContextToStore(s.h,c,CERT_STORE_ADD_REPLACE_EXISTING,nullptr)!=FALSE,L"Add certificate from PFX");++added;}
-    if(!added)throw Failure{L"The PFX file holds no certificate",CRYPT_E_NOT_FOUND,false};return added;
+    if(!added)throw Failure{L"The PFX file holds no certificate",DWORD(CRYPT_E_NOT_FOUND),false};return added;
 }
 namespace {
 struct Prompt{Text title,password;bool key=true,showKey=false;const wchar_t* keyLabel=L"Export the private key";};

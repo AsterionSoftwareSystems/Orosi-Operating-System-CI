@@ -8,6 +8,21 @@
 #include <atomic>
 #include <filesystem>
 namespace orosi {void runComponent(HWND,IComponentData*);}
+namespace {
+// The observer callback is a plain CALLBACK function: a lambda converts only to a cdecl
+// pointer, which is not a WNDENUMPROC on i386.
+struct Observation{int tick;std::atomic<bool>* populated;};
+BOOL CALLBACK observeConsole(HWND h,LPARAM p){
+    auto tree=GetDlgItem(h,80);if(!tree||!GetDlgItem(h,81))return TRUE;
+    auto tick=reinterpret_cast<Observation*>(p)->tick;
+    if(tick==15){auto root=TreeView_GetRoot(tree);if(root)PostMessageW(tree,TVM_EXPAND,TVE_EXPAND,reinterpret_cast<LPARAM>(root));}
+    if(tick==40||tick==85){wchar_t status[512]{};GetDlgItemTextW(h,82,status,512);
+        wchar_t label[512]{};auto list=GetDlgItem(h,81);ListView_GetItemText(list,0,0,label,512);
+        *reinterpret_cast<Observation*>(p)->populated=TreeView_GetCount(tree)>0&&ListView_GetItemCount(list)>0&&*label&&!*status;
+        std::wcout<<L"Reference snap-in tree="<<TreeView_GetCount(tree)<<L" results="<<ListView_GetItemCount(GetDlgItem(h,81))<<L" first="<<label<<L" status="<<status<<L"\n";
+        if(tick==85)*reinterpret_cast<Observation*>(p)->populated=false;
+        PostMessageW(h,WM_COMMAND,*reinterpret_cast<Observation*>(p)->populated?IDOK:IDCANCEL,0);}return TRUE;}
+}
 using namespace Microsoft::WRL;
 namespace {
 class Fixture final:public RuntimeClass<RuntimeClassFlags<ClassicCom>,IComponentData,IComponent>{
@@ -46,17 +61,8 @@ int wmain(int argc,wchar_t** argv){
     if(argc==2&&std::wstring(argv[1])==L"services"){
         auto exercise=[&](auto launch){std::atomic<bool> ended{false}, populated{false};DWORD thread=GetCurrentThreadId();
         std::thread observer([&]{for(int tick=0;tick<120&&!ended;++tick){Sleep(100);
-            struct Observation{int tick;std::atomic<bool>* populated;};Observation state{tick,&populated};
-            EnumThreadWindows(thread,[](HWND h,LPARAM p)->BOOL{
-                auto tree=GetDlgItem(h,80);if(!tree||!GetDlgItem(h,81))return TRUE;
-                auto tick=reinterpret_cast<Observation*>(p)->tick;
-                if(tick==15){auto root=TreeView_GetRoot(tree);if(root)PostMessageW(tree,TVM_EXPAND,TVE_EXPAND,reinterpret_cast<LPARAM>(root));}
-                if(tick==40||tick==85){wchar_t status[512]{};GetDlgItemTextW(h,82,status,512);
-                    wchar_t label[512]{};auto list=GetDlgItem(h,81);ListView_GetItemText(list,0,0,label,512);
-                    *reinterpret_cast<Observation*>(p)->populated=TreeView_GetCount(tree)>0&&ListView_GetItemCount(list)>0&&*label&&!*status;
-                    std::wcout<<L"Reference snap-in tree="<<TreeView_GetCount(tree)<<L" results="<<ListView_GetItemCount(GetDlgItem(h,81))<<L" first="<<label<<L" status="<<status<<L"\n";
-                    if(tick==85)*reinterpret_cast<Observation*>(p)->populated=false;
-                    PostMessageW(h,WM_COMMAND,*reinterpret_cast<Observation*>(p)->populated?IDOK:IDCANCEL,0);}return TRUE;},reinterpret_cast<LPARAM>(&state));}});
+            Observation state{tick,&populated};
+            EnumThreadWindows(thread,observeConsole,reinterpret_cast<LPARAM>(&state));}});
         bool ran=true;try{launch();}catch(const orosi::Failure& f){std::wcerr<<orosi::describe(f);ran=false;}
         ended=true;observer.join();return ran&&populated.load();};
         int rc=0;try{

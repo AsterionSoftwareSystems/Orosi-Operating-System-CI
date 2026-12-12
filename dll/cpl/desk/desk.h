@@ -57,6 +57,8 @@ LoadPopupMenu(IN HINSTANCE hInstance,
 PDIBITMAP DibLoadImage(LPTSTR lpFilename);
 VOID DibFreeImage(PDIBITMAP lpBitmap);
 
+BOOL ApplyWallpaperFile(LPCTSTR pszFile);
+
 INT AllocAndLoadString(LPTSTR *lpTarget,
                        HINSTANCE hInst,
                        UINT uID);

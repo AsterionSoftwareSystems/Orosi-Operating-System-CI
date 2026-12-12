@@ -16,6 +16,7 @@
  */
 
 #include "bcdp.h"
+#include <stdlib.h>
 
 /* Name-based object ids: UUID v5 over this namespace and the section name */
 static const GUID FreeLoaderNamespace =

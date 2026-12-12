@@ -989,26 +989,62 @@ DrawBackgroundPreview(LPDRAWITEMSTRUCT draw, PBACKGROUND_DATA pData)
 }
 
 
-static VOID
-SetWallpaper(PBACKGROUND_DATA pData)
+/* Non-BMP images are converted to %LOCALAPPDATA%\Wallpaper1.bmp; the caller must have started GDI+. */
+BOOL
+ApplyWallpaperFile(LPCTSTR pszFile)
 {
     HKEY regKey;
     TCHAR szWallpaper[MAX_PATH];
-    GpImage *image;
-    CLSID  encoderClsid;
+    GpImage *image = NULL;
+    CLSID encoderClsid;
     GUID guidFormat;
     size_t length = 0;
     GpStatus status;
 
-    if (FAILED(SHGetFolderPath(NULL, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE, NULL, 0, szWallpaper)))
+    if (!pszFile[0])
+        return SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, (void*) TEXT(""), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+
+    GdipLoadImageFromFile(pszFile, &image);
+    if (!image)
+        return FALSE;
+
+    GdipGetImageRawFormat(image, &guidFormat);
+    if (IsEqualGUID(&guidFormat, &ImageFormatBMP))
     {
-        return;
+        GdipDisposeImage(image);
+        return SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, (PVOID)pszFile, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
     }
 
-    if (FAILED(StringCbCat(szWallpaper, sizeof(szWallpaper), TEXT("\\Wallpaper1.bmp"))))
+    if (FAILED(SHGetFolderPath(NULL, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE, NULL, 0, szWallpaper)) ||
+        FAILED(StringCbCat(szWallpaper, sizeof(szWallpaper), TEXT("\\Wallpaper1.bmp"))) ||
+        FAILED(GdipGetEncoderClsid(L"image/bmp", &encoderClsid)))
     {
-        return;
+        GdipDisposeImage(image);
+        return FALSE;
     }
+
+    status = GdipSaveImageToFile(image, szWallpaper, &encoderClsid, NULL);
+    GdipDisposeImage(image);
+    if (status != Ok)
+        return FALSE;
+
+    if (RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Control Panel\\Desktop"), 0, NULL,
+                       REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL, &regKey, NULL) == ERROR_SUCCESS)
+    {
+        if (SUCCEEDED(StringCchLength(pszFile, MAX_PATH, &length)))
+            RegSetValueEx(regKey, TEXT("ConvertedWallpaper"), 0, REG_SZ, (LPBYTE)pszFile, (DWORD)((length + 1) * sizeof(TCHAR)));
+        if (SUCCEEDED(StringCchLength(szWallpaper, MAX_PATH, &length)))
+            RegSetValueEx(regKey, TEXT("OriginalWallpaper"), 0, REG_SZ, (LPBYTE)szWallpaper, (DWORD)((length + 1) * sizeof(TCHAR)));
+        RegCloseKey(regKey);
+    }
+
+    return SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, szWallpaper, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+}
+
+static VOID
+SetWallpaper(PBACKGROUND_DATA pData)
+{
+    HKEY regKey;
 
     if (RegCreateKeyEx(HKEY_CURRENT_USER, TEXT("Control Panel\\Desktop"), 0, NULL,
                        REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL, &regKey, NULL) != ERROR_SUCCESS)
@@ -1046,69 +1082,12 @@ SetWallpaper(PBACKGROUND_DATA pData)
         RegSetValueEx(regKey, TEXT("WallpaperStyle"), 0, REG_SZ, (LPBYTE)TEXT("10"), sizeof(TCHAR) * 3);
     }
 
-    if (pData->backgroundItems[pData->backgroundSelection].bWallpaper != FALSE)
-    {
-        GdipLoadImageFromFile(pData->backgroundItems[pData->backgroundSelection].szFilename, &image);
-        if (!image)
-        {
-            RegCloseKey(regKey);
-            return;
-        }
-
-        GdipGetImageRawFormat(image, &guidFormat);
-        if (IsEqualGUID(&guidFormat, &ImageFormatBMP))
-        {
-            GdipDisposeImage(image);
-            RegCloseKey(regKey);
-            SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, pData->backgroundItems[pData->backgroundSelection].szFilename, SPIF_UPDATEINIFILE);
-            return;
-        }
-
-        if (FAILED(GdipGetEncoderClsid(L"image/bmp", &encoderClsid)))
-        {
-            GdipDisposeImage(image);
-            RegCloseKey(regKey);
-            return;
-        }
-
-        status = GdipSaveImageToFile(image, szWallpaper, &encoderClsid, NULL);
-
-        GdipDisposeImage(image);
-
-        if (status != Ok)
-        {
-            RegCloseKey(regKey);
-            return;
-        }
-
-        if (SUCCEEDED(StringCchLength(pData->backgroundItems[pData->backgroundSelection].szFilename, MAX_PATH, &length)))
-        {
-            RegSetValueEx(regKey,
-                          TEXT("ConvertedWallpaper"),
-                          0,
-                          REG_SZ,
-                          (LPBYTE)pData->backgroundItems[pData->backgroundSelection].szFilename,
-                          (DWORD)((length + 1) * sizeof(TCHAR)));
-        }
-
-        if (SUCCEEDED(StringCchLength(szWallpaper, MAX_PATH, &length)))
-        {
-            RegSetValueEx(regKey,
-                          TEXT("OriginalWallpaper"),
-                          0,
-                          REG_SZ,
-                          (LPBYTE)szWallpaper,
-                          (DWORD)((length + 1) * sizeof(TCHAR)));
-        }
-
-        SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, szWallpaper, SPIF_UPDATEINIFILE);
-    }
-    else
-    {
-        SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, (void*) TEXT(""), SPIF_UPDATEINIFILE);
-    }
-
     RegCloseKey(regKey);
+
+    if (pData->backgroundItems[pData->backgroundSelection].bWallpaper != FALSE)
+        ApplyWallpaperFile(pData->backgroundItems[pData->backgroundSelection].szFilename);
+    else
+        ApplyWallpaperFile(TEXT(""));
 }
 
 

@@ -10,6 +10,8 @@
 
 #include "resource.h"
 
+#include <undocuser.h>
+
 #define NDEBUG
 #include <debug.h>
 
@@ -407,6 +409,16 @@ FrameDrawBackButton(
     SelectObject(hdc, hOld);
 }
 
+static BOOL CALLBACK
+FrameNotifyThemeChanged(
+    _In_ HWND hwnd,
+    _In_ LPARAM lParam)
+{
+    UNREFERENCED_PARAMETER(lParam);
+    SendMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+    return TRUE;
+}
+
 static INT_PTR CALLBACK
 SetupFrameProc(
     _In_ HWND hwnd,
@@ -466,6 +478,10 @@ SetupFrameProc(
             Page = (Frame.Restart >= 0) ? Frame.Restart : Frame.First;
             Frame.Restart = -1;
             FrameShowPage(Page);
+
+            /* On the live CD userinit starts Setup once the desktop is up; take the foreground
+               the desktop had, so the keyboard comes to Setup */
+            SetForegroundWindow(hwnd);
             return FALSE;
         }
 
@@ -507,6 +523,17 @@ SetupFrameProc(
         case WM_ACTIVATE:
             if (Frame.Current >= 0)
                 SendMessageW(Frame.Pages[Frame.Current], WM_ACTIVATE, wParam, lParam);
+            break;
+
+        case WM_SETTINGCHANGE:
+            /* A scheme change re-applies the session scheme to the process; keep the light one */
+            if (lParam && !lstrcmpiW((LPCWSTR)lParam, L"ImmersiveColorSet") &&
+                UserSetLightColorScheme(TRUE))
+            {
+                FrameNotifyThemeChanged(hwnd, 0);
+                EnumChildWindows(hwnd, FrameNotifyThemeChanged, 0);
+                RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+            }
             break;
 
         case WM_SYSCOLORCHANGE:
@@ -570,6 +597,10 @@ RunSetupFrame(
     _In_ INT PageCount)
 {
     INT_PTR Result;
+
+    /* The install look is light whatever the session's scheme: white content, the
+       style's light controls (ContentLight) and its light frame material. */
+    UserSetLightColorScheme(TRUE);
 
     Frame.PageInfo = PageInfo;
     Frame.PageCount = min(PageCount, SETUP_MAX_PAGES);

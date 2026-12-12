@@ -17,13 +17,11 @@
 #define SYS_CPL_ROOT L"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\::{21EC2020-3AEA-1069-A2DD-08002B30309D}"
 
 /* sysdm.cpl page numbers: 0 General, 1 Computer Name, 2 Hardware, 3 Advanced. The applet has no
- * Remote or System Protection page, so those two links are shown dimmed until it has. */
+ * Remote or System Protection page, so those two links of Windows are left out until it has. */
 enum SYSACT
 {
     SYSACT_HOME,
     SYSACT_DEVMGR,
-    SYSACT_REMOTE,
-    SYSACT_PROTECTION,
     SYSACT_ADVANCED,
     SYSACT_CHANGE,
     SYSACT_LICENSE,
@@ -81,6 +79,7 @@ private:
     HICON m_hShield;
     int m_dpi;
     int m_hot;
+    int m_focus;    /* index of the link that has the keyboard focus, -1 none */
     SYSHIT m_hits[SYS_MAX_HITS];
     int m_hitCount;
 
@@ -239,6 +238,12 @@ private:
         COLORREF c = !enabled ? GetSysColor(COLOR_GRAYTEXT)
                               : (m_hitCount == m_hot ? GetSysColor(COLOR_HIGHLIGHT) : GetSysColor(COLOR_HOTLIGHT));
         Text(hdc, t, x + w, y, c);
+        if (m_hitCount == m_focus && GetFocus() == m_hWnd)
+        {
+            RECT rf = { x - 2, y - 2, x + w + tw + 2, y + ico + 2 };
+            SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
+            DrawFocusRect(hdc, &rf);
+        }
         if (m_hitCount < SYS_MAX_HITS)
         {
             SYSHIT &h = m_hits[m_hitCount++];
@@ -291,10 +296,7 @@ private:
         ly += S(36);
         Link(hdc, SysText(L"Device Manager", L"Administrador de dispositivos"), S(8), ly, SYSACT_DEVMGR, TRUE, TRUE);
         ly += S(24);
-        Link(hdc, SysText(L"Remote settings", L"Configuraci\x00F3n remota"), S(8), ly, SYSACT_REMOTE, FALSE, TRUE);
-        ly += S(24);
-        Link(hdc, SysText(L"System protection", L"Protecci\x00F3n del sistema"), S(8), ly, SYSACT_PROTECTION, FALSE, TRUE);
-        ly += S(24);
+        /* Remote settings and System protection are not shown until sysdm.cpl has those pages */
         Link(hdc, SysText(L"Advanced system settings", L"Configuraci\x00F3n avanzada del sistema"), S(8), ly,
              SYSACT_ADVANCED, TRUE, TRUE);
         int seeY = prc->bottom - S(64);
@@ -467,6 +469,55 @@ private:
             Activate(m_hits[hit].act);
         return 0;
     }
+    /* Tab and Shift+Tab walk the links, Enter and Space activate. Returns FALSE when the key leaves the page. */
+    BOOL HandleKey(UINT vk)
+    {
+        if (vk == VK_TAB)
+        {
+            BOOL back = GetKeyState(VK_SHIFT) < 0;
+            int next = m_focus < 0 ? (back ? m_hitCount - 1 : 0) : m_focus + (back ? -1 : 1);
+            if (next < 0 || next >= m_hitCount)
+            {
+                m_focus = -1;
+                InvalidateRect(NULL, FALSE);
+                return FALSE;
+            }
+            m_focus = next;
+            InvalidateRect(NULL, FALSE);
+            return TRUE;
+        }
+        if ((vk == VK_RETURN || vk == VK_SPACE) && m_focus >= 0 && m_focus < m_hitCount && m_hits[m_focus].enabled)
+        {
+            Activate(m_hits[m_focus].act);
+            return TRUE;
+        }
+        if ((vk == VK_DOWN || vk == VK_RIGHT) && m_hitCount)
+            return HandleKeyStep(1);
+        if ((vk == VK_UP || vk == VK_LEFT) && m_hitCount)
+            return HandleKeyStep(-1);
+        return FALSE;
+    }
+    BOOL HandleKeyStep(int d)
+    {
+        int next = m_focus < 0 ? (d > 0 ? 0 : m_hitCount - 1) : (m_focus + d + m_hitCount) % m_hitCount;
+        m_focus = next;
+        InvalidateRect(NULL, FALSE);
+        return TRUE;
+    }
+    LRESULT OnGetDlgCode(UINT, WPARAM, LPARAM, BOOL &) { return DLGC_WANTARROWS | DLGC_WANTTAB | DLGC_WANTCHARS; }
+    LRESULT OnKeyDown(UINT, WPARAM wParam, LPARAM, BOOL &bHandled)
+    {
+        bHandled = HandleKey((UINT)wParam);
+        return 0;
+    }
+    LRESULT OnFocusChange(UINT, WPARAM, LPARAM, BOOL &bHandled)
+    {
+        if (m_focus < 0 && m_hitCount)
+            m_focus = 0;
+        InvalidateRect(NULL, FALSE);
+        bHandled = FALSE;
+        return 0;
+    }
     LRESULT OnSetCursor(UINT, WPARAM, LPARAM, BOOL &bHandled)
     {
         POINT pt;
@@ -502,6 +553,10 @@ private:
     MESSAGE_HANDLER(WM_MOUSEMOVE, OnMouseMove)
     MESSAGE_HANDLER(WM_LBUTTONUP, OnLButtonUp)
     MESSAGE_HANDLER(WM_SETCURSOR, OnSetCursor)
+    MESSAGE_HANDLER(WM_GETDLGCODE, OnGetDlgCode)
+    MESSAGE_HANDLER(WM_KEYDOWN, OnKeyDown)
+    MESSAGE_HANDLER(WM_SETFOCUS, OnFocusChange)
+    MESSAGE_HANDLER(WM_KILLFOCUS, OnFocusChange)
     END_MSG_MAP()
 
 public:
@@ -509,7 +564,7 @@ public:
 
     CSystemView() :
         m_pidlRoot(NULL), m_fontText(NULL), m_fontLink(NULL), m_fontTitle(NULL), m_fontSection(NULL),
-        m_hWordmark(NULL), m_hShield(NULL), m_dpi(96), m_hot(-1), m_hitCount(0), m_isDomain(FALSE)
+        m_hWordmark(NULL), m_hShield(NULL), m_dpi(96), m_hot(-1), m_focus(-1), m_hitCount(0), m_isDomain(FALSE)
     {
         ZeroMemory(&m_fs, sizeof(m_fs));
         m_edition[0] = m_version[0] = m_cpu[0] = m_mem[0] = m_systype[0] = m_touch[0] = UNICODE_NULL;
@@ -540,7 +595,14 @@ public:
     STDMETHOD(ContextSensitiveHelp)(BOOL) override { return E_NOTIMPL; }
 
     // IShellView
-    STDMETHOD(TranslateAccelerator)(MSG *) override { return S_FALSE; }
+    STDMETHOD(TranslateAccelerator)(MSG *pmsg) override
+    {
+        /* Explorer hands the keys of the focused view here first */
+        if (pmsg && pmsg->message == WM_KEYDOWN && m_hWnd && (pmsg->hwnd == m_hWnd || ::IsChild(m_hWnd, pmsg->hwnd)) &&
+            GetFocus() == m_hWnd && (pmsg->wParam == VK_TAB || pmsg->wParam == VK_RETURN || pmsg->wParam == VK_SPACE))
+            return HandleKey((UINT)pmsg->wParam) ? S_OK : S_FALSE;
+        return S_FALSE;
+    }
     STDMETHOD(EnableModeless)(BOOL) override { return S_OK; }
     STDMETHOD(UIActivate)(UINT uState) override
     {

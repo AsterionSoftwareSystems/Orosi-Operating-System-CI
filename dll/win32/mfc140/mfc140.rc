@@ -9,7 +9,7 @@
  * Resource-only receiver (Forma v3 B4, lotes 103-106): the Orosi Forma art for the MFC 14 resource
  * contract, IDs/names, types and en-US language as delivered. Orosi ships no MFC runtime, so no
  * functional module is displaced; an application's own MFC redistributable still replaces this file
- * (its file version is higher).
+ * (version 0.0.0.1 here).
  */
 
 #include <windef.h>
@@ -19,6 +19,11 @@
 #define REACTOS_STR_FILE_DESCRIPTION  "Mfc140 Resources"
 #define REACTOS_STR_INTERNAL_NAME     "mfc140"
 #define REACTOS_STR_ORIGINAL_FILENAME "mfc140.dll"
+/* Version 0.0.0.1, below any Visual C++ redistributable, so a real MFC runtime always replaces this receiver */
+#define REACTOS_FILEVERSION 0,0,0,1
+#define REACTOS_PRODUCTVERSION 0,0,0,1
+#define REACTOS_STR_FILE_VERSION "0.0.0.1\0"
+#define REACTOS_STR_PRODUCT_VERSION "0.0.0.1\0"
 #include <reactos/version.rc>
 
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US

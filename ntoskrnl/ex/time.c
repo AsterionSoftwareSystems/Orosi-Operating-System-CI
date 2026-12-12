@@ -422,7 +422,7 @@ ExRefreshTimeZoneInformation(IN PLARGE_INTEGER CurrentBootTime)
 NTSTATUS
 ExpSetTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION TimeZoneInformation)
 {
-    LARGE_INTEGER LocalTime, SystemTime, OldTime, NewTimeZoneBias;
+    LARGE_INTEGER LocalTime, SystemTime, NewTimeZoneBias;
     TIME_FIELDS TimeFields;
     BOOLEAN Success;
     NTSTATUS Status;
@@ -492,9 +492,12 @@ ExpSetTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION TimeZoneInformation)
             ExpTimeZoneBias.QuadPart / TICKSPERMINUTE);
 
     /* Convert the unchanged system time to local time using new bias and write to RTC */
-    ExSystemTimeToLocalTime(&SystemTime, &LocalTime);
-    RtlTimeToTimeFields(&LocalTime, &TimeFields);
-    HalSetRealTimeClock(&TimeFields);
+    if (!ExpRealTimeIsUniversal)
+    {
+        ExSystemTimeToLocalTime(&SystemTime, &LocalTime);
+        RtlTimeToTimeFields(&LocalTime, &TimeFields);
+        HalSetRealTimeClock(&TimeFields);
+    }
 
     /* Notify the system of the time zone change, but keep UTC fixed */
     PoNotifySystemTimeSet();

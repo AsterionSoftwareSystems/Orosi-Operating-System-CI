@@ -172,6 +172,9 @@ ShutdownDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             if (SendMessageW(hCombo, CB_GETCURSEL, 0, 0) == CB_ERR)
                 SendMessageW(hCombo, CB_SETCURSEL, 0, 0);
             ShutdownShowDescription(hDlg);
+            /* The desktop posts its Alt+F4 to the tray thread, which then owns this dialog while the
+               desktop thread still has the foreground; take it so the keyboard (Esc, Enter) reaches us. */
+            SetForegroundWindow(hDlg);
             return TRUE;
 
         case WM_COMMAND:

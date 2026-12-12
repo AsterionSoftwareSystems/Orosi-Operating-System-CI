@@ -410,6 +410,27 @@ void WINAPI RunFileDlg(
 }
 
 
+static void RunDlg_ShowError(HWND hwnd, LPCWSTR pszName, DWORD dwError)
+{
+    CStringW strFormat, strText;
+    LPWSTR pszMessage = NULL;
+    /* System messages name the file as %1 (e.g. ERROR_BAD_EXE_FORMAT); every slot gets the name. */
+    DWORD_PTR args[3] = { (DWORD_PTR)pszName, (DWORD_PTR)pszName, (DWORD_PTR)pszName };
+
+    if ((dwError == ERROR_FILE_NOT_FOUND || dwError == ERROR_PATH_NOT_FOUND) &&
+        strFormat.LoadStringW(shell32_hInstance, IDS_RUNDLG_NOTFOUND))
+    {
+        strText.Format(strFormat, pszName);
+    }
+    else if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ARGUMENT_ARRAY,
+                            NULL, dwError, 0, (LPWSTR)&pszMessage, 0, (va_list *)args))
+    {
+        strText = pszMessage;
+        LocalFree(pszMessage);
+    }
+    MessageBoxW(hwnd, strText, pszName, MB_OK | MB_ICONERROR);
+}
+
 /* find the directory that contains the file being run */
 static LPWSTR RunDlg_GetParentDir(LPCWSTR cmdline)
 {
@@ -678,13 +699,27 @@ static INT_PTR CALLBACK RunDlgProc(HWND hwnd, UINT message, WPARAM wParam, LPARA
                                 break;
                             }
                             /* A declined consent must not bring up a second prompt. */
-                            else if (hrExec != HRESULT_FROM_WIN32(ERROR_CANCELLED) && ShellExecuteExW(&sei))
+                            else if (hrExec != HRESULT_FROM_WIN32(ERROR_CANCELLED))
                             {
-                                /* Call GetWindowText again in case the contents of the edit box have changed. */
-                                GetWindowTextW(htxt, psz, ic + 1);
-                                FillList(htxt, psz, ic + 2 + 1, FALSE);
-                                EndDialog(hwnd, IDOK);
-                                break;
+                                sei.fMask |= SEE_MASK_FLAG_NO_UI;
+                                BOOL bExec = ShellExecuteExW(&sei);
+                                if (!bExec && GetLastError() == ERROR_NO_ASSOCIATION)
+                                {
+                                    sei.fMask &= ~SEE_MASK_FLAG_NO_UI;
+                                    bExec = ShellExecuteExW(&sei);
+                                }
+                                else if (!bExec && GetLastError() != ERROR_CANCELLED)
+                                {
+                                    RunDlg_ShowError(hwnd, psz, GetLastError());
+                                }
+                                if (bExec)
+                                {
+                                    /* Call GetWindowText again in case the contents of the edit box have changed. */
+                                    GetWindowTextW(htxt, psz, ic + 1);
+                                    FillList(htxt, psz, ic + 2 + 1, FALSE);
+                                    EndDialog(hwnd, IDOK);
+                                    break;
+                                }
                             }
                         }
 

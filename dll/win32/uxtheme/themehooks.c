@@ -583,9 +583,10 @@ ThemeIsScrollBarControl(HWND hWnd)
     return UXTHEME_IsAppThemed() && IsThemeActive();
 }
 
-/* Returns TRUE when it painted, so the classic paint is skipped; FALSE leaves it to user32 */
+/* Returns TRUE when it painted, so the classic paint is skipped; FALSE leaves it to user32.
+   ThumbPos >= 0: user32 is dragging the thumb and asks for it at that offset (SBPRF_THUMBPOS) */
 static BOOL
-ThemePaintScrollBarControl(HWND hWnd, HDC hdcIn)
+ThemePaintScrollBarControl(HWND hWnd, HDC hdcIn, INT ThumbPos)
 {
     DRAW_CONTEXT context = { 0 };
     SCROLLBARINFO sbi = { sizeof(sbi) };
@@ -609,7 +610,14 @@ ThemePaintScrollBarControl(HWND hWnd, HDC hdcIn)
         context.wi.cbSize = sizeof(context.wi);
         GetWindowInfo(hWnd, &context.wi);
         if (GetScrollBarInfo(hWnd, OBJID_CLIENT, &sbi))
+        {
+            if (ThumbPos >= 0)
+            {
+                sbi.xyThumbBottom = ThumbPos + sbi.xyThumbBottom - sbi.xyThumbTop;
+                sbi.xyThumbTop = ThumbPos;
+            }
             ThemeDrawScrollBarEx(&context, SB_CTL, &sbi, NULL);
+        }
         if (!hdcIn)
             EndPaint(hWnd, &ps);
     }
@@ -645,10 +653,20 @@ ThemePreWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR 
     switch(Msg)
     {
         case WM_PAINT:
-        case WM_PRINTCLIENT:
-            if (ThemeIsScrollBarControl(hWnd) && ThemePaintScrollBarControl(hWnd, (HDC)wParam))
+            if (ThemeIsScrollBarControl(hWnd) && ThemePaintScrollBarControl(hWnd, (HDC)wParam, -1))
             {
                 *(LRESULT *)ret = 0;
+                return TRUE;
+            }
+            break;
+        case WM_PRINTCLIENT:
+            /* also how user32 asks the theme to paint a scroll bar control it would draw
+               itself (clicks, arrows, the thumb while dragging): 1 = painted themed */
+            if (ThemeIsScrollBarControl(hWnd) &&
+                ThemePaintScrollBarControl(hWnd, (HDC)wParam,
+                                           (lParam & SBPRF_THUMBPOS) ? (INT)SBPRF_GETTHUMBPOS(lParam) : -1))
+            {
+                *(LRESULT *)ret = 1;
                 return TRUE;
             }
             break;
@@ -784,13 +802,6 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
         }
         case WM_LBUTTONDOWN:     /* user32 tracks the click inside it: done by now */
         case WM_CAPTURECHANGED:
-        case WM_MOUSEMOVE:
-        {
-            /* During scrollbar drag, invalidate to show themed moving thumb */
-            if (GetCapture() != NULL && ThemeIsScrollBarControl(GetCapture()))
-                InvalidateRect(GetCapture(), NULL, FALSE);
-            break;
-        }
         case WM_LBUTTONUP:
         case WM_KEYUP:
         case WM_ENABLE:

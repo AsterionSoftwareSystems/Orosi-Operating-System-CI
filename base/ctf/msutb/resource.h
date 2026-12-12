@@ -1,5 +1,9 @@
 #pragma once
 
+#define IDB_BITMAP150       150
+#define IDB_BITMAP151       151
+#define IDB_BITMAP152       152
+#define IDB_BITMAP153       153
 #define IDB_BITMAP154       154
 #define IDB_BITMAP155       155
 

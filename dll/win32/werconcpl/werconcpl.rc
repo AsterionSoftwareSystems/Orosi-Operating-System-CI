@@ -1,0 +1,42 @@
+/*
+ * PROJECT:     Orosi werconcpl.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for werconcpl.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Werconcpl Resources"
+#define REACTOS_STR_INTERNAL_NAME     "werconcpl"
+#define REACTOS_STR_ORIGINAL_FILENAME "werconcpl.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDB_3 BITMAP "res/3.bmp"
+IDB_4 BITMAP "res/4.bmp"
+IDB_7 BITMAP "res/7.bmp"
+IDB_8 BITMAP "res/8.bmp"
+IDB_9 BITMAP "res/9.bmp"
+IDB_10 BITMAP "res/10.bmp"
+IDB_11 BITMAP "res/11.bmp"
+BACKGROUND_GRADIENT.JPG HTML "res/en-US/BACKGROUND_GRADIENT.JPG"
+BULLET.PNG HTML "res/en-US/BULLET.PNG"
+INFOICON.PNG HTML "res/en-US/INFOICON.PNG"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+
+BACKGROUND_GRADIENT.JPG HTML "res/es-ES/BACKGROUND_GRADIENT.JPG"
+BULLET.PNG HTML "res/es-ES/BULLET.PNG"
+INFOICON.PNG HTML "res/es-ES/INFOICON.PNG"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MEXICAN
+
+BACKGROUND_GRADIENT.JPG HTML "res/es-MX/BACKGROUND_GRADIENT.JPG"
+BULLET.PNG HTML "res/es-MX/BULLET.PNG"
+INFOICON.PNG HTML "res/es-MX/INFOICON.PNG"

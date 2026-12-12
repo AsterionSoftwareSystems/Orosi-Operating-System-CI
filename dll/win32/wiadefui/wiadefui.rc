@@ -1,0 +1,32 @@
+/*
+ * PROJECT:     Orosi wiadefui.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for wiadefui.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Wiadefui Resources"
+#define REACTOS_STR_INTERNAL_NAME     "wiadefui"
+#define REACTOS_STR_ORIGINAL_FILENAME "wiadefui.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDA_1000 AVI "res/1000.avi"
+IDA_1001 AVI "res/1001.avi"
+IDA_1002 AVI "res/1002.avi"
+IDA_1003 AVI "res/1003.avi"
+IDA_1004 AVI "res/1004.avi"
+IDA_1005 AVI "res/1005.avi"
+IDA_1006 AVI "res/1006.avi"
+IDB_103 BITMAP "res/103.bmp"
+IDB_105 BITMAP "res/105.bmp"
+IDB_106 BITMAP "res/106.bmp"
+IDB_4001 BITMAP "res/4001.bmp"
+IDB_4600 BITMAP "res/4600.bmp"

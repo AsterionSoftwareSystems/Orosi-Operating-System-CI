@@ -17,3 +17,18 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 #include "icon_res.rc"
 #include "bitmap_res.rc"
+
+/* Orosi Forma lote 5 */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+170 AVI "res/avis/170.avi"
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+150 AVI "res/avis/150.avi"
+151 AVI "res/avis/151.avi"
+152 AVI "res/avis/152.avi"
+160 AVI "res/avis/160.avi"
+162 AVI "res/avis/162.avi"
+163 AVI "res/avis/163.avi"
+164 AVI "res/avis/164.avi"

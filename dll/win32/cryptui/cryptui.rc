@@ -25,6 +25,25 @@
 /* UTF-8 */
 #pragma code_page(65001)
 
+/* Orosi Forma lote 5 */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+IDB_CERT BITMAP "res/cert.bmp"
+IDB_CERT_ERROR BITMAP "res/certerror.bmp"
+IDB_CERT_HEADER BITMAP "res/certheader.bmp"
+IDB_CERT_WARNING BITMAP "res/certwarning.bmp"
+IDB_CERT_WATERMARK BITMAP "res/certwatermark.bmp"
+IDB_CHECKS BITMAP "res/checks.bmp"
+IDB_SMALL_ICONS BITMAP "res/smallicons.bmp"
+305 BITMAP "res/305.bmp"
+306 BITMAP "res/306.bmp"
+307 BITMAP "res/307.bmp"
+308 BITMAP "res/308.bmp"
+309 BITMAP "res/309.bmp"
+311 BITMAP "res/311.bmp"
+315 BITMAP "res/315.bmp"
+316 BITMAP "res/316.bmp"
+
 #ifdef LANGUAGE_BG_BG
     #include "lang/cryptui_Bg.rc"
 #endif

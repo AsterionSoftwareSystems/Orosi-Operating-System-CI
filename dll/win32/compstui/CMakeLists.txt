@@ -105,7 +105,17 @@ add_rc_deps(compstui.rc
     ${CMAKE_CURRENT_SOURCE_DIR}/res/64097.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/64098.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/64110.ico
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/64111.ico)
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64111.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64000.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64099.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64100.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64101.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64102.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64103.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64104.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64105.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64106.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/64107.bmp)
 
 add_library(compstui MODULE ${SOURCE} compstui.rc)
 set_module_type(compstui win32dll)

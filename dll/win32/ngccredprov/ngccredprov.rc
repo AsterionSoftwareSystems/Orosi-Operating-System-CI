@@ -1,0 +1,42 @@
+/*
+ * PROJECT:     Orosi ngccredprov.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for ngccredprov.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Ngccredprov Resources"
+#define REACTOS_STR_INTERNAL_NAME     "ngccredprov"
+#define REACTOS_STR_ORIGINAL_FILENAME "ngccredprov.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDB_1000 BITMAP "res/1000.bmp"
+IDB_1001 BITMAP "res/1001.bmp"
+IDB_1002 BITMAP "res/1002.bmp"
+IDB_1003 BITMAP "res/1003.bmp"
+IDH_1016 HTML "res/en-US/1016.svg"
+IDH_1017 HTML "res/en-US/1017.svg"
+IDH_1018 HTML "res/en-US/1018.svg"
+IDH_1019 HTML "res/en-US/1019.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+
+IDH_1016 HTML "res/es-ES/1016.svg"
+IDH_1017 HTML "res/es-ES/1017.svg"
+IDH_1018 HTML "res/es-ES/1018.svg"
+IDH_1019 HTML "res/es-ES/1019.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MEXICAN
+
+IDH_1016 HTML "res/es-MX/1016.svg"
+IDH_1017 HTML "res/es-MX/1017.svg"
+IDH_1018 HTML "res/es-MX/1018.svg"
+IDH_1019 HTML "res/es-MX/1019.svg"

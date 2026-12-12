@@ -1,0 +1,24 @@
+/*
+ * PROJECT:     Orosi firewallcontrolpanel.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for firewallcontrolpanel.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Firewallcontrolpanel Resources"
+#define REACTOS_STR_INTERNAL_NAME     "firewallcontrolpanel"
+#define REACTOS_STR_ORIGINAL_FILENAME "firewallcontrolpanel.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDB_1801 BITMAP "res/1801.bmp"
+IDB_1802 BITMAP "res/1802.bmp"
+IDB_1803 BITMAP "res/1803.bmp"
+IDB_1804 BITMAP "res/1804.bmp"

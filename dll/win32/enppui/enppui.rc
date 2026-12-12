@@ -1,0 +1,24 @@
+/*
+ * PROJECT:     Orosi enppui.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for enppui.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Enppui Resources"
+#define REACTOS_STR_INTERNAL_NAME     "enppui"
+#define REACTOS_STR_ORIGINAL_FILENAME "enppui.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+
+IDB_3010 BITMAP "res/3010.bmp"
+IDB_30994 BITMAP "res/30994.bmp"
+IDB_30996 BITMAP "res/30996.bmp"
+IDPNG_3000 PNG "res/3000.png"

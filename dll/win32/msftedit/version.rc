@@ -24,3 +24,14 @@
 #define WINE_PRODUCTVERSION_STR "5,41,15,1509"
 
 #include "wine/wine_common_ver.rc"
+
+/* Orosi Forma lote 5 */
+LANGUAGE 0x09, 0x01 /* en-US */
+
+125 BITMAP "res/125.bmp"
+126 BITMAP "res/126.bmp"
+127 BITMAP "res/127.bmp"
+2100 BITMAP "res/2100.bmp"
+2101 BITMAP "res/2101.bmp"
+2102 BITMAP "res/2102.bmp"
+2103 BITMAP "res/2103.bmp"

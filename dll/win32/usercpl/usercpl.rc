@@ -1,0 +1,32 @@
+/*
+ * PROJECT:     Orosi usercpl.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for usercpl.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Usercpl Resources"
+#define REACTOS_STR_INTERNAL_NAME     "usercpl"
+#define REACTOS_STR_ORIGINAL_FILENAME "usercpl.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDB_2 BITMAP "res/2.bmp"
+IDB_3 BITMAP "res/3.bmp"
+IDB_4 BITMAP "res/4.bmp"
+IDB_5 BITMAP "res/5.bmp"
+IDB_7 BITMAP "res/7.bmp"
+IDB_8 BITMAP "res/8.bmp"
+IDIMG_9 IMAGE "res/9.png"
+IDIMG_10 IMAGE "res/10.png"
+IDIMG_11 IMAGE "res/11.png"
+IDIMG_12 IMAGE "res/12.png"
+IDIMG_13 IMAGE "res/13.png"
+IDIMG_14 IMAGE "res/14.png"

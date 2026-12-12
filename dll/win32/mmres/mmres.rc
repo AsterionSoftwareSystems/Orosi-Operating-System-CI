@@ -36,3 +36,13 @@ IDR_RES_3031 ICON "res/3031.ico"
 IDR_RES_3050 ICON "res/3050.ico"
 IDR_RES_3051 ICON "res/3051.ico"
 IDR_RES_3052 ICON "res/3052.ico"
+
+/* Orosi Forma lote 5 */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+240 PNG "res/240.png"
+241 PNG "res/241.png"
+242 PNG "res/242.png"
+243 PNG "res/243.png"
+246 PNG "res/246.png"
+247 PNG "res/247.png"

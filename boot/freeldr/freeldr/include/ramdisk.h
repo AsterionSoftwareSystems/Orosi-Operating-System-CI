@@ -49,6 +49,11 @@ RamDiskFormatFat32(IN PVOID BaseAddress,
                    IN ULONGLONG DiskSize,
                    OUT PRAMDISK_FAT32_LAYOUT Layout OPTIONAL);
 
+/* Zero every data cluster still free in the first FAT; returns the number of clusters zeroed */
+ULONG
+RamDiskZeroFreeClusters(IN PVOID VolumeBase,
+                        IN const RAMDISK_FAT32_LAYOUT *Layout);
+
 BOOLEAN
 RamDiskQueryFat32Capacity(IN ULONGLONG DiskSize,
                           OUT PULONG BytesPerCluster,

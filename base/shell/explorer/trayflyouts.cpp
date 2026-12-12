@@ -11931,7 +11931,7 @@ public:
                     ShellExecuteW(NULL, NULL, L"control.exe", L"desk.cpl", NULL, SW_SHOWNORMAL);
                 break;
             case 2:
-                ShellExecuteW(NULL, NULL, L"control.exe", L"sysdm.cpl", NULL, SW_SHOWNORMAL);
+                ShellExecuteW(NULL, NULL, L"control.exe", L"/name Microsoft.System", NULL, SW_SHOWNORMAL);
                 break;
             default:
                 if (ExpandEnvironmentStringsW(L"%SystemRoot%\\readme.txt", szPath, _countof(szPath)))

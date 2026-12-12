@@ -2347,13 +2347,13 @@ HKCU,"AppEvents\Schemes\Apps\.Default\CriticalBatteryAlarm\.Current","",0x000200
 HKCU,"AppEvents\Schemes\Apps\.Default\CriticalBatteryAlarm\.Default","",0x00020000,""
 HKCU,"AppEvents\Schemes\Apps\.Default\DeviceConnect",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\DeviceConnect\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\DeviceConnect\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Hardware_Insert.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\DeviceConnect\.Default","",0x00020000,"%SystemRoot%\media\Orosi connect.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\DeviceDisconnect",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\DeviceDisconnect\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\DeviceDisconnect\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Hardware_Remove.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\DeviceDisconnect\.Default","",0x00020000,"%SystemRoot%\media\Orosi disconnect.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\DeviceFail",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\DeviceFail\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\DeviceFail\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Hardware_Fail.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\DeviceFail\.Default","",0x00020000,"%SystemRoot%\media\Orosi error device.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\LowBatteryAlarm",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\LowBatteryAlarm\.Current","",0x00020000,""
 HKCU,"AppEvents\Schemes\Apps\.Default\LowBatteryAlarm\.Default","",0x00020000,""
@@ -2386,16 +2386,16 @@ HKCU,"AppEvents\Schemes\Apps\.Default\RestoreUp\.Current","",0x00020000,""
 HKCU,"AppEvents\Schemes\Apps\.Default\RestoreUp\.Default","",0x00020000,""
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemAsterisk",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemAsterisk\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\SystemAsterisk\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Information.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemAsterisk\.Default","",0x00020000,"%SystemRoot%\media\Orosi information.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemExclamation",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemExclamation\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\SystemExclamation\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Warning.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemExclamation\.Default","",0x00020000,"%SystemRoot%\media\Orosi warning.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemExit",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemExit\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\SystemExit\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Logoff.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemExit\.Default","",0x00020000,"%SystemRoot%\media\Orosi shutdown -logoff.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemHand",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemHand\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\SystemHand\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Critical_Stop.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemHand\.Default","",0x00020000,"%SystemRoot%\media\Orosi critical stop.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemNotification",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemNotification\.Current","",0x00020000,""
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemNotification\.Default","",0x00020000,""
@@ -2403,20 +2403,20 @@ HKCU,"AppEvents\Schemes\Apps\.Default\SystemQuestion",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemQuestion\.Current","",0x00020000,""
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemQuestion\.Default","",0x00020000,""
 HKCU,"AppEvents\Schemes\Apps\.Default\SystemStart",,0x00000012
-HKCU,"AppEvents\Schemes\Apps\.Default\SystemStart\.Current","",0x00020000,"%SystemRoot%\media\Orosi_Startup.wav"
-HKCU,"AppEvents\Schemes\Apps\.Default\SystemStart\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Startup.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemStart\.Current","",0x00020000,"%SystemRoot%\media\Orosi startup.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\SystemStart\.Default","",0x00020000,"%SystemRoot%\media\Orosi startup.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\WindowsLogoff",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\WindowsLogoff\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\WindowsLogoff\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Logoff.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\WindowsLogoff\.Default","",0x00020000,"%SystemRoot%\media\Orosi shutdown -logoff.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\WindowsLogon",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\WindowsLogon\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\WindowsLogon\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Logon.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\WindowsLogon\.Default","",0x00020000,"%SystemRoot%\media\Orosi login.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\WindowsUAC",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\WindowsUAC\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\WindowsUAC\.Default","",0x00020000,"%SystemRoot%\media\Orosi_User_Account_Control.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\WindowsUAC\.Default","",0x00020000,"%SystemRoot%\media\Orosi uac.wav"
 HKCU,"AppEvents\Schemes\Apps\.Default\WindowsUnlock",,0x00000012
 HKCU,"AppEvents\Schemes\Apps\.Default\WindowsUnlock\.Current","",0x00020000,""
-HKCU,"AppEvents\Schemes\Apps\.Default\WindowsUnlock\.Default","",0x00020000,"%SystemRoot%\media\Orosi_Unlock.wav"
+HKCU,"AppEvents\Schemes\Apps\.Default\WindowsUnlock\.Default","",0x00020000,"%SystemRoot%\media\Orosi change sesion.wav"
 HKCU,"AppEvents\Schemes\Apps\Explorer","",0x00000002,"ReactOS Explorer"
 HKCU,"AppEvents\Schemes\Apps\Explorer","DispFileName",0x00000000,"@mmsys.cpl,-5854"
 HKCU,"AppEvents\Schemes\Apps\Explorer\EmptyRecycleBin",,0x00000012

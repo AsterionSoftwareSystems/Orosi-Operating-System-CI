@@ -716,6 +716,61 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
         }
         case WM_PAINT:
         {
+            WCHAR ClassName[256];
+            GetClassNameW(hWnd, ClassName, sizeof(ClassName)/sizeof(ClassName[0]));
+
+            /* Handle themed ScrollBar (SB_CTL) controls */
+            if (wcscmp(ClassName, L"ScrollBar") == 0 && UXTHEME_IsAppThemed())
+            {
+                DWORD Style = GetWindowLongW(hWnd, GWL_STYLE);
+                /* Skip size box/grip controls - keep them classic */
+                if (!(Style & (SBS_SIZEBOX | SBS_SIZEGRIP)))
+                {
+                    PWND_DATA pwndData = ThemeGetWndData(hWnd);
+                    if (pwndData && pwndData->hthemeScrollbar)
+                    {
+                        HDC hDC = (HDC)wParam;
+                        PAINTSTRUCT ps;
+                        BOOL bReleaseDC = FALSE;
+
+                        if (!hDC)
+                        {
+                            hDC = BeginPaint(hWnd, &ps);
+                            bReleaseDC = TRUE;
+                        }
+
+                        if (hDC)
+                        {
+                            DRAW_CONTEXT DrawContext = {0};
+                            DrawContext.hWnd = hWnd;
+                            DrawContext.hDC = hDC;
+                            DrawContext.scrolltheme = pwndData->hthemeScrollbar;
+                            DrawContext.DarkMode = pwndData->DarkMode;
+
+                            WINDOWINFO wi;
+                            wi.cbSize = sizeof(wi);
+                            GetWindowInfo(hWnd, &wi);
+                            DrawContext.wi = wi;
+
+                            SCROLLBARINFO sbi = {0};
+                            sbi.cbSize = sizeof(sbi);
+                            GetScrollBarInfo(hWnd, OBJID_CLIENT, &sbi);
+
+                            if (!IsRectEmpty(&sbi.rcScrollBar))
+                            {
+                                ThemeDrawScrollBarEx(&DrawContext, SB_CTL, &sbi, NULL);
+                            }
+
+                            if (bReleaseDC)
+                                EndPaint(hWnd, &ps);
+                        }
+
+                        *(LRESULT *)ret = 0;
+                        return TRUE;
+                    }
+                }
+            }
+
             ThemeDwmRepaintCaptionButtons(hWnd);
             return 0;
         }
@@ -1106,6 +1161,7 @@ ThemeInitApiHook(UAPIHK State, PUSERAPIHOOK puah)
 
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_CREATE);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_SETTINGCHANGE);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_PAINT);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_DRAWITEM);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_MEASUREITEM);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_WINDOWPOSCHANGING);

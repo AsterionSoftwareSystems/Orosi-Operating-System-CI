@@ -26,14 +26,31 @@ static BOOL PaneDark()
     return s_Dark;
 }
 
+/* The command, navigation and details toolbars and the address and search boxes draw their text with
+ * the theme's toolbar and edit colours, so a dark cabinet gives them the dark classes too. */
+static BOOL CALLBACK
+ApplyCabinetDarkControl(HWND Child, LPARAM Dark)
+{
+    WCHAR ClassName[32];
+
+    if (GetClassNameW(Child, ClassName, _countof(ClassName)) &&
+        (!lstrcmpiW(ClassName, TOOLBARCLASSNAMEW) || !lstrcmpiW(ClassName, WC_EDITW)))
+    {
+        SetWindowTheme(Child, Dark ? L"DarkMode_Explorer" : NULL, NULL);
+    }
+    return TRUE;
+}
+
 /* Classic Win32 parts stay light (Windows model); a dark cabinet asks for its dark frame and
- * the dark status bar and details list explicitly, as Windows Explorer does. */
+ * the dark status bar, details list, toolbars and boxes explicitly, as Windows Explorer does. */
 static VOID ApplyCabinetDarkMode(HWND Frame, HWND Status, HWND Details)
 {
     BOOL Dark = ShellAppsUseDarkMode();
 
     if (Frame && GetAncestor(Frame, GA_ROOT) == Frame)
         DwmSetWindowAttribute(Frame, DWMWA_USE_IMMERSIVE_DARK_MODE, &Dark, sizeof(Dark));
+    if (Frame)
+        EnumChildWindows(Frame, ApplyCabinetDarkControl, Dark);
     if (Status)
         SetWindowTheme(Status, Dark ? L"DarkMode_Explorer" : NULL, NULL);
     if (Details)
@@ -2183,7 +2200,9 @@ CCabinetWindow::CreateNavigationPane()
         IShellItem *item;
         if (SUCCEEDED(SHGetKnownFolderItem(*Locations[i], KF_FLAG_DEFAULT, NULL, IID_PPV_ARG(IShellItem, &item))))
         {
-            if (SUCCEEDED(m_Navigation->AppendRoot(item, SHCONTF_FOLDERS, NSTCRS_VISIBLE, NULL)))
+            /* SHCONTF_NAVIGATION_ENUM: the folders enumerate what a navigation pane shows */
+            if (SUCCEEDED(m_Navigation->AppendRoot(item, SHCONTF_FOLDERS | SHCONTF_NAVIGATION_ENUM, NSTCRS_VISIBLE,
+                                                   NULL)))
                 m_NavigationRoots[m_NavigationRootCount++] = item;
             else
                 item->Release();
@@ -2220,6 +2239,11 @@ CCabinetWindow::SetNavigationBackground(COLORREF color)
 
     if (tree)
     {
+        BOOL dark = GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114 < 128000;
+
+        /* The item states follow the pane: light Explorer ones, or the dark ones it asks for. Set on every
+         * call, so an open window follows a change of AppsUseLightTheme (ImmersiveColorSet). */
+        SetWindowTheme(tree, dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
         /* The text follows the fill: the classic window text is black even when the pane is dark */
         TreeView_SetBkColor(tree, color);
         TreeView_SetTextColor(tree, GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114 < 128000 ?

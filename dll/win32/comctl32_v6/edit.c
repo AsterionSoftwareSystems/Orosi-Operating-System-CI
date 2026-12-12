@@ -2191,7 +2191,13 @@ static void EDIT_PaintLine(EDITSTATE *es, HDC dc, INT line, BOOL rev)
 
        if (es->cue_banner_text && es->text_length == 0 && (!(es->flags & EF_FOCUSED) || es->cue_banner_draw_focused))
        {
-	       SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
+	       /* A muted form of the box's own text, as Windows draws the cue: grey on a light box, light
+	          grey on a dark one. The fixed COLOR_GRAYTEXT was hard to read on a dark search box. */
+	       COLORREF text = GetTextColor(dc), back = GetBkColor(dc);
+
+	       SetTextColor(dc, RGB((GetRValue(text) * 3 + GetRValue(back) * 2) / 5,
+	                            (GetGValue(text) * 3 + GetGValue(back) * 2) / 5,
+	                            (GetBValue(text) * 3 + GetBValue(back) * 2) / 5));
 	       TextOutW(dc, x, y, es->cue_banner_text, lstrlenW(es->cue_banner_text));
        }
 }

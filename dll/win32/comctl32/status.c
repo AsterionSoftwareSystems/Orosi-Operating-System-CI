@@ -195,8 +195,17 @@ STATUSBAR_DrawPart (const STATUS_INFO *infoPtr, HDC hdc, const STATUSWINDOWPART 
 	dis.itemData = (ULONG_PTR)part->text;
         SendMessageW (infoPtr->Notify, WM_DRAWITEM, dis.CtlID, (LPARAM)&dis);
     } else {
+        COLORREF text_color = CLR_INVALID;
+#if __WINE_COMCTL32_VERSION == 6
+        HTHEME theme = GetWindowTheme(infoPtr->Self);
+
+        /* A themed status bar draws its text in the theme's colour, as on Windows: the dark style's
+         * light grey, not the classic black of the button text */
+        if (theme && FAILED(GetThemeColor(theme, SP_PANE, 0, TMT_TEXTCOLOR, &text_color)))
+            text_color = CLR_INVALID;
+#endif
         r.left += x;
-        COMCTL32_DrawStatusText(hdc, &r, part->text, 0, FALSE);
+        COMCTL32_DrawStatusTextColor(hdc, &r, part->text, 0, FALSE, text_color);
     }
 }
 

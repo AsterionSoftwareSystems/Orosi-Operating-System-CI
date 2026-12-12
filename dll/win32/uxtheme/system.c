@@ -1119,8 +1119,10 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
 #ifdef __REACTOS__
         if (pszUseClassList)
             hTheme = MSSTYLES_OpenThemeClassForApp(
-                /* DarkMode_<app> opens <app>'s classes, then the style's own (dark) ones */
-                (pszAppName && !_wcsnicmp(pszAppName, L"DarkMode_", 9)) ? pszAppName + 9 : pszAppName,
+                pszAppName,
+                /* DarkMode_<app> opens its own classes, then <app>'s, then the style's own (dark) ones;
+                   a light window falls back from <app>'s classes to the ContentLight ones */
+                (pszAppName && !_wcsnicmp(pszAppName, L"DarkMode_", 9)) ? pszAppName + 9 :
                 UXTHEME_UseLightClasses(hwnd, pszAppName, pszUseClassList, flags) ? L"ContentLight" : NULL,
                 pszUseClassList, dpi);
 #else

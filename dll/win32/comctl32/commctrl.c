@@ -472,6 +472,13 @@ GetEffectiveClientRect (HWND hwnd, LPRECT lpRect, const INT *lpInfo)
 
 void COMCTL32_DrawStatusText(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BOOL draw_background)
 {
+    COMCTL32_DrawStatusTextColor(hdc, lprc, text, style, draw_background, CLR_INVALID);
+}
+
+/* text_color CLR_INVALID: the classic button text colour */
+void COMCTL32_DrawStatusTextColor(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BOOL draw_background,
+                                  COLORREF text_color)
+{
     RECT r = *lprc;
     UINT border;
     COLORREF oldbkcolor;
@@ -497,7 +504,7 @@ void COMCTL32_DrawStatusText(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BO
         UINT align = DT_LEFT;
         int strCnt = 0;
 
-        oldtextcolor = SetTextColor (hdc, comctl32_color.clrBtnText);
+        oldtextcolor = SetTextColor (hdc, text_color != CLR_INVALID ? text_color : comctl32_color.clrBtnText);
         if (style & SBT_RTLREADING)
             FIXME("Unsupported RTL style!\n");
         r.left += 3;

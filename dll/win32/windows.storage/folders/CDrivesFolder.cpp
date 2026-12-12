@@ -786,8 +786,13 @@ class CDrivesFolderEnum :
                     &FOLDERID_Pictures,
                     &FOLDERID_Videos,
                 };
-                for (UINT i = 0; i < _countof(folderIds); ++i)
-                    AddKnownFolder(hwndOwner, folder, *folderIds[i]);
+                /* The navigation pane already lists these folders at its top (Quick access), so
+                 * This PC there shows only the drives, as on Windows 11 */
+                if (!(dwFlags & SHCONTF_NAVIGATION_ENUM))
+                {
+                    for (UINT i = 0; i < _countof(folderIds); ++i)
+                        AddKnownFolder(hwndOwner, folder, *folderIds[i]);
+                }
 
             for (UINT i = 0; i < folder->GetDelegateCount(); ++i)
             {

@@ -16,12 +16,14 @@
 #define SYS_MAX_HITS 12
 #define SYS_CPL_ROOT L"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\::{21EC2020-3AEA-1069-A2DD-08002B30309D}"
 
-/* sysdm.cpl page numbers: 0 General, 1 Computer Name, 2 Hardware, 3 Advanced. The applet has no
- * Remote or System Protection page, so those two links of Windows are left out until it has. */
+/* sysdm.cpl page numbers (Windows): 0 General, 1 Computer Name, 2 Hardware, 3 Advanced, 4 System Protection,
+ * 5 Remote. sysdm maps each number to the page that really loaded. */
 enum SYSACT
 {
     SYSACT_HOME,
     SYSACT_DEVMGR,
+    SYSACT_REMOTE,
+    SYSACT_PROTECTION,
     SYSACT_ADVANCED,
     SYSACT_CHANGE,
     SYSACT_LICENSE,
@@ -296,7 +298,10 @@ private:
         ly += S(36);
         Link(hdc, SysText(L"Device Manager", L"Administrador de dispositivos"), S(8), ly, SYSACT_DEVMGR, TRUE, TRUE);
         ly += S(24);
-        /* Remote settings and System protection are not shown until sysdm.cpl has those pages */
+        Link(hdc, SysText(L"Remote settings", L"Configuraci\x00F3n de Acceso remoto"), S(8), ly, SYSACT_REMOTE, TRUE, TRUE);
+        ly += S(24);
+        Link(hdc, SysText(L"System protection", L"Protecci\x00F3n del sistema"), S(8), ly, SYSACT_PROTECTION, TRUE, TRUE);
+        ly += S(24);
         Link(hdc, SysText(L"Advanced system settings", L"Configuraci\x00F3n avanzada del sistema"), S(8), ly,
              SYSACT_ADVANCED, TRUE, TRUE);
         int seeY = prc->bottom - S(64);
@@ -394,6 +399,12 @@ private:
             }
             case SYSACT_DEVMGR:
                 ShellExecuteW(m_hWnd, NULL, L"mmc.exe", L"devmgmt.msc", NULL, SW_SHOWNORMAL);
+                break;
+            case SYSACT_REMOTE:
+                ShellExecuteW(m_hWnd, NULL, L"rundll32.exe", L"shell32.dll,Control_RunDLL sysdm.cpl,,5", NULL, SW_SHOWNORMAL);
+                break;
+            case SYSACT_PROTECTION:
+                ShellExecuteW(m_hWnd, NULL, L"rundll32.exe", L"shell32.dll,Control_RunDLL sysdm.cpl,,4", NULL, SW_SHOWNORMAL);
                 break;
             case SYSACT_ADVANCED:
                 ShellExecuteW(m_hWnd, NULL, L"rundll32.exe", L"shell32.dll,Control_RunDLL sysdm.cpl,,3", NULL, SW_SHOWNORMAL);

@@ -150,7 +150,6 @@ FormatFat32Volume(IN PUCHAR VolumeBase,
     ULONG ClusterCount = 0;
     ULONG SectorsPerCluster = 0;
     ULONG FirstDataSector;
-    SIZE_T ByteSize;
     PUCHAR Buffer;
     PULONG FatTable;
 
@@ -168,10 +167,23 @@ FormatFat32Volume(IN PUCHAR VolumeBase,
                          &DataSectors, &ClusterCount))
         return FALSE;
 
-    ByteSize = (SIZE_T)VolumeSize;
-    /* Zero the entire volume to prevent information leaks from prior boot
-     * memory contents and to ensure all FAT/directory regions start clean. */
-    RtlZeroMemory(VolumeBase, ByteSize);
+    FirstDataSector = ReservedSectors + (NumberOfFats * FatSize);
+
+    /* Zero only what the format owns: the reserved region (boot sector, FSInfo and their
+     * backups), the root directory cluster and the sectors past the last cluster. The FATs
+     * are zeroed below. The data clusters are not zeroed here (1.3 GB took ~110 s in FreeLdr):
+     * the FAT writer zeroes the directory clusters and the file tails it allocates, and
+     * RamDiskZeroFreeClusters() zeroes the clusters still free once the volume is populated,
+     * so no prior memory contents reach the volume. */
+    RtlZeroMemory(VolumeBase, (SIZE_T)ReservedSectors * BytesPerSector);
+    RtlZeroMemory(VolumeBase + (SIZE_T)FirstDataSector * BytesPerSector,
+                  (SIZE_T)SectorsPerCluster * BytesPerSector);
+    {
+        ULONGLONG DataEnd = (ULONGLONG)FirstDataSector + (ULONGLONG)ClusterCount * SectorsPerCluster;
+        if (DataEnd < TotalSectors)
+            RtlZeroMemory(VolumeBase + (SIZE_T)DataEnd * BytesPerSector,
+                          (SIZE_T)(TotalSectors - DataEnd) * BytesPerSector);
+    }
 
     BootSector = (PFAT32_BOOTSECTOR)VolumeBase;
     BootSector->JumpBoot[0] = 0xEB;
@@ -238,8 +250,6 @@ FormatFat32Volume(IN PUCHAR VolumeBase,
         FatTable[1] = 0xFFFFFFFF;
         FatTable[2] = 0x0FFFFFFF; /* Root directory cluster */
     }
-
-    FirstDataSector = ReservedSectors + (NumberOfFats * FatSize);
 
     if (Layout)
     {
@@ -308,6 +318,43 @@ RamDiskFormatFat32(IN PVOID BaseAddress,
     MasterBootRecord->MasterBootRecordMagic = 0xAA55;
 
     return TRUE;
+}
+
+ULONG
+RamDiskZeroFreeClusters(IN PVOID VolumeBase,
+                        IN const RAMDISK_FAT32_LAYOUT *Layout)
+{
+    PUCHAR Base = (PUCHAR)VolumeBase;
+    const ULONG *Fat;
+    ULONG BytesPerCluster, ClusterCount, Cluster, RunStart, Zeroed = 0;
+
+    if (!Base || !Layout || !Layout->SectorsPerCluster || Layout->TotalSectors <= Layout->FirstDataSector)
+        return 0;
+
+    Fat = (const ULONG *)(Base + (SIZE_T)Layout->ReservedSectors * Layout->BytesPerSector);
+    BytesPerCluster = Layout->SectorsPerCluster * Layout->BytesPerSector;
+    ClusterCount = (Layout->TotalSectors - Layout->FirstDataSector) / Layout->SectorsPerCluster;
+    /* Never past the FAT's own entries (entries 0 and 1 are reserved) */
+    if ((ULONGLONG)ClusterCount + 2 > (ULONGLONG)Layout->FatSizeSectors * Layout->BytesPerSector / sizeof(ULONG))
+        ClusterCount = (ULONG)((ULONGLONG)Layout->FatSizeSectors * Layout->BytesPerSector / sizeof(ULONG)) - 2;
+
+    /* Clusters are numbered from 2; zero each run of free entries in one call */
+    for (Cluster = 2; Cluster < ClusterCount + 2; )
+    {
+        if ((Fat[Cluster] & 0x0FFFFFFF) != 0)
+        {
+            Cluster++;
+            continue;
+        }
+        RunStart = Cluster;
+        while (Cluster < ClusterCount + 2 && (Fat[Cluster] & 0x0FFFFFFF) == 0)
+            Cluster++;
+        RtlZeroMemory(Base + ((SIZE_T)Layout->FirstDataSector * Layout->BytesPerSector) +
+                             (SIZE_T)(RunStart - 2) * BytesPerCluster,
+                      (SIZE_T)(Cluster - RunStart) * BytesPerCluster);
+        Zeroed += Cluster - RunStart;
+    }
+    return Zeroed;
 }
 
 BOOLEAN

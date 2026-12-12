@@ -859,6 +859,43 @@ jobs:
       run: |
         ctest --test-dir build/cmlib-host --output-on-failure -R "cmlib_mark_dirty|cmlib_dirty_arith"
 
+  freeldr-host-tests:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
+    # Host test of the FreeLdr writable RAM disk: the FAT32 format zeroes only its
+    # metadata and RamDiskZeroFreeClusters() leaves no prior memory in the free
+    # clusters after population. Built under ASan and UBSan.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - name: Source checkout
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: |
+          boot/freeldr/freeldr
+          sdk/include
+          submodules/host-tests/freeldr-ramdisk
+
+    - name: Install host build tools
+      timeout-minutes: 15
+      run: |
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y gcc cmake ninja-build
+
+    - name: Configure
+      run: |
+        cmake -S submodules/host-tests/freeldr-ramdisk -B build/freeldr-host -G Ninja -DCMAKE_BUILD_TYPE=Debug
+
+    - name: Build
+      run: |
+        cmake --build build/freeldr-host
+
+    - name: Run the host tests
+      env:
+        ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+        UBSAN_OPTIONS: print_stacktrace=1
+      run: |
+        ctest --test-dir build/freeldr-host --output-on-failure
+
   ke-host-tests:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
     # Host tests of the kernel and executive: the amd64 xstate layout, and

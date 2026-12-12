@@ -1,0 +1,24 @@
+/*
+ * PROJECT:     Orosi gcdef.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for gcdef.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Gcdef Resources"
+#define REACTOS_STR_INTERNAL_NAME     "gcdef"
+#define REACTOS_STR_ORIGINAL_FILENAME "gcdef.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDR_RES_115 BITMAP "res/115.bmp"
+IDR_RES_127 BITMAP "res/127.bmp"
+IDR_RES_129 BITMAP "res/129.bmp"
+

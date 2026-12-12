@@ -105,6 +105,28 @@ Load(EntryList *list)
     return fOk;
 }
 
+static inline DWORD WINAPI
+BroadcastThread(LPVOID)
+{
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)QUICKACCESS_CHANGED,
+                        SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 2000, NULL);
+    return 0;
+}
+
+/* Tells every top-level window the store changed. The broadcast waits on each window, so it runs on its
+ * own thread and the caller (usually Explorer's UI thread, inside a menu command) returns at once; the
+ * lParam is a string literal, so it outlives the thread. Without a thread it is sent inline. */
+static inline void
+BroadcastChange()
+{
+    HANDLE hThread = CreateThread(NULL, 0, BroadcastThread, NULL, 0, NULL);
+
+    if (hThread)
+        CloseHandle(hThread);
+    else
+        BroadcastThread(NULL);
+}
+
 static inline HRESULT
 Save(const EntryList *list)
 {
@@ -136,8 +158,7 @@ Save(const EntryList *list)
     HeapFree(GetProcessHeap(), 0, buffer);
     if (status != ERROR_SUCCESS)
         return HRESULT_FROM_WIN32(status);
-    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)QUICKACCESS_CHANGED,
-                        SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 2000, NULL);
+    BroadcastChange();
     return S_OK;
 }
 
@@ -157,38 +178,69 @@ EntryToItem(PCWSTR pszEntry, IShellItem **ppItem)
     return SHCreateItemFromParsingName(pszEntry, NULL, IID_IShellItem, (void **)ppItem);
 }
 
-/* The store entry for an item: a default known folder by GUID, anything else by parsing name. */
-static inline HRESULT
-ItemToEntry(IShellItem *item, PWSTR pszEntry, SIZE_T cch)
+/* Parsing names of the default known folders, resolved once and reused for a whole selection. */
+struct KnownFolderNames
 {
+    PWSTR Names[_countof(DefaultFolders)];
+};
+
+static inline void
+LoadKnownFolderNames(KnownFolderNames *known)
+{
+    for (UINT i = 0; i < _countof(DefaultFolders); i++)
+    {
+        IShellItem *item = NULL;
+
+        known->Names[i] = NULL;
+        if (SUCCEEDED(SHGetKnownFolderItem(*DefaultFolders[i], KF_FLAG_DEFAULT, NULL, IID_IShellItem, (void **)&item)))
+        {
+            if (FAILED(item->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &known->Names[i])))
+                known->Names[i] = NULL;
+            item->Release();
+        }
+    }
+}
+
+static inline void
+FreeKnownFolderNames(KnownFolderNames *known)
+{
+    for (UINT i = 0; i < _countof(DefaultFolders); i++)
+    {
+        CoTaskMemFree(known->Names[i]);
+        known->Names[i] = NULL;
+    }
+}
+
+/* The store entry for an item: a default known folder by GUID, anything else by parsing name.
+ * known: names from LoadKnownFolderNames, or NULL to resolve them for this one call. */
+static inline HRESULT
+ItemToEntry(IShellItem *item, PWSTR pszEntry, SIZE_T cch, const KnownFolderNames *known = NULL)
+{
+    KnownFolderNames local;
     PWSTR pszName = NULL;
     HRESULT hr = item->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &pszName);
 
     if (FAILED(hr))
         return hr;
+    if (!known)
+    {
+        LoadKnownFolderNames(&local);
+        known = &local;
+    }
+    hr = S_FALSE;
     for (UINT i = 0; i < _countof(DefaultFolders); i++)
     {
-        IShellItem *known = NULL;
-        PWSTR pszKnown = NULL;
-        BOOL same = FALSE;
-
-        if (SUCCEEDED(SHGetKnownFolderItem(*DefaultFolders[i], KF_FLAG_DEFAULT, NULL, IID_IShellItem, (void **)&known)))
+        if (known->Names[i] && !lstrcmpiW(known->Names[i], pszName))
         {
-            if (SUCCEEDED(known->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &pszKnown)))
-            {
-                same = !lstrcmpiW(pszKnown, pszName);
-                CoTaskMemFree(pszKnown);
-            }
-            known->Release();
-        }
-        if (same)
-        {
-            CoTaskMemFree(pszName);
             KnownFolderEntry(*DefaultFolders[i], pszEntry, cch);
-            return S_OK;
+            hr = S_OK;
+            break;
         }
     }
-    hr = StringCchCopyW(pszEntry, cch, pszName);
+    if (hr == S_FALSE)
+        hr = StringCchCopyW(pszEntry, cch, pszName);
+    if (known == &local)
+        FreeKnownFolderNames(&local);
     CoTaskMemFree(pszName);
     return hr;
 }
@@ -202,6 +254,15 @@ Find(const EntryList *list, PCWSTR pszEntry)
             return (INT)i;
     }
     return -1;
+}
+
+/* IsPinned against an already loaded list and resolved known-folder names (one selection, many items). */
+static inline BOOL
+IsPinnedIn(const EntryList *list, IShellItem *item, const KnownFolderNames *known)
+{
+    WCHAR szEntry[QUICKACCESS_ENTRY_CCH];
+
+    return SUCCEEDED(ItemToEntry(item, szEntry, _countof(szEntry), known)) && Find(list, szEntry) >= 0;
 }
 
 static inline BOOL

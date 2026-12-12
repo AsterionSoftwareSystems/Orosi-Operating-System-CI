@@ -32,23 +32,36 @@ HRESULT WINAPI CQuickAccessPin::Initialize(LPCWSTR pszCommandName, IPropertyBag 
 HRESULT WINAPI CQuickAccessPin::GetState(IShellItemArray *psiItemArray, BOOL fOkToBeSlow, EXPCMDSTATE *pCmdState)
 {
     DWORD count = 0;
-    BOOL anyUnpinned = FALSE;
+    BOOL anyUnpinned = FALSE, allFolders = TRUE;
+    QuickAccess::KnownFolderNames known;
+    QuickAccess::EntryList *list;
 
     if (!pCmdState)
         return E_POINTER;
     *pCmdState = ECS_HIDDEN;
     if (!psiItemArray || FAILED(psiItemArray->GetCount(&count)) || !count)
         return S_OK;
+    list = (QuickAccess::EntryList *)HeapAlloc(GetProcessHeap(), 0, sizeof(*list));
+    if (!list)
+        return S_OK;
+    /* The store and the default known folders are read once for the whole selection */
+    QuickAccess::Load(list);
+    QuickAccess::LoadKnownFolderNames(&known);
     for (DWORD i = 0; i < count; i++)
     {
         CComPtr<IShellItem> item;
         if (FAILED(psiItemArray->GetItemAt(i, &item)) || !QuickAccessCanPin(item))
-            return S_OK;
-        if (!QuickAccess::IsPinned(item))
+        {
+            allFolders = FALSE;
+            break;
+        }
+        if (!anyUnpinned && !QuickAccess::IsPinnedIn(list, item, &known))
             anyUnpinned = TRUE;
     }
+    QuickAccess::FreeKnownFolderNames(&known);
+    HeapFree(GetProcessHeap(), 0, list);
     /* As in Windows: "Pin" while any selected folder is unpinned, "Unpin" once all of them are pinned */
-    if (m_bUnpin ? !anyUnpinned : anyUnpinned)
+    if (allFolders && (m_bUnpin ? !anyUnpinned : anyUnpinned))
         *pCmdState = ECS_ENABLED;
     return S_OK;
 }

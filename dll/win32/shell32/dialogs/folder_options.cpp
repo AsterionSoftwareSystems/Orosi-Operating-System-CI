@@ -30,7 +30,7 @@ WINE_DEFAULT_DEBUG_CHANNEL (fprop);
 // strings
 
 // path to shell32
-LPCWSTR g_pszShell32 = L"%SystemRoot%\\system32\\shell32.dll";
+LPCWSTR g_pszShell32 = L"%SystemRoot%\\System32\\SHELL32.dll";
 
 // the space characters
 LPCWSTR g_pszSpace = L" \t\n\r\f\v";

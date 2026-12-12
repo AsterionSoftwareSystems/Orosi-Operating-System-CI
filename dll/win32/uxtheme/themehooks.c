@@ -782,6 +782,8 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
             ThemeDwmRepaintCaptionButtons(hWnd);
             return 0;
         }
+        case WM_LBUTTONDOWN:     /* user32 tracks the click inside it: done by now */
+        case WM_CAPTURECHANGED:
         case WM_LBUTTONUP:
         case WM_KEYUP:
         case WM_ENABLE:
@@ -1186,6 +1188,8 @@ ThemeInitApiHook(UAPIHK State, PUSERAPIHOOK puah)
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_SETTINGCHANGE);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_PAINT);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_PRINTCLIENT);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_LBUTTONDOWN);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_CAPTURECHANGED);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_LBUTTONUP);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_KEYUP);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_ENABLE);

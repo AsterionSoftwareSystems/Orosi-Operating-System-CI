@@ -234,6 +234,13 @@ TOOLTIPS_GetTheme (const TOOLTIPS_INFO *infoPtr, DWORD dwStyle, int *pPart)
     HWND hwndOwner = GetWindow(infoPtr->hwndSelf, GW_OWNER);
     if (hwndOwner)
         bDarkMode = GetPropW(hwndOwner, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
+    if (!bDarkMode && infoPtr->nCurrentTool != -1)
+    {
+        /* The tool window may be a child of an app window that is marked dark (the taskbar) */
+        HWND hwndRoot = GetAncestor(infoPtr->tools[infoPtr->nCurrentTool].hwnd, GA_ROOT);
+        if (hwndRoot)
+            bDarkMode = GetPropW(hwndRoot, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
+    }
 
     if (!bDarkMode && (infoPtr->clrBk != comctl32_color.clrInfoBk ||
         infoPtr->clrText != comctl32_color.clrInfoText))

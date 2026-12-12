@@ -788,15 +788,29 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
         case WM_KEYUP:
         case WM_ENABLE:
         case SBM_SETPOS:
-        case SBM_SETRANGE:
         case SBM_SETRANGEREDRAW:
+        case SBM_SETRANGE:
         case SBM_SETSCROLLINFO:
         case SBM_ENABLE_ARROWS:
         {
-            /* user32 draws scroll bar controls itself on these; repaint them themed,
-               but not while a drag is in progress (its moving thumb is XOR-drawn) */
-            if (GetCapture() != hWnd && ThemeIsScrollBarControl(hWnd))
-                RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+            /* Redraw themed scrollbar, respecting redraw flag and drag state */
+            if (ThemeIsScrollBarControl(hWnd))
+            {
+                BOOL bRedraw = TRUE;
+                BOOL bDragging = (GetCapture() == hWnd);
+
+                /* Check redraw flag based on message */
+                if (Msg == SBM_SETPOS || Msg == SBM_SETSCROLLINFO)
+                    bRedraw = (Msg == SBM_SETPOS) ? (BOOL)lParam : (BOOL)wParam;
+                else if (Msg == SBM_SETRANGE)
+                    bRedraw = FALSE;  /* SBM_SETRANGE never redraws */
+                /* SBM_SETRANGEREDRAW and SBM_ENABLE_ARROWS always redraw */
+
+                if (bRedraw && !bDragging)
+                    RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+                else if (bRedraw && bDragging)
+                    InvalidateRect(hWnd, NULL, FALSE);  /* Queue redraw, will apply when drag ends */
+            }
             return 0;
         }
         case WM_NCDESTROY:

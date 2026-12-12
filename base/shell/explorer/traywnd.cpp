@@ -4497,6 +4497,15 @@ HandleTrayContextMenu:
         if (hwnd == info->hwndDesktop || hwnd == info->hTrayWnd || hwnd == info->hwndProgman)
             return TRUE; // Ignore special windows
 
+        /* Only windows with a taskbar button are minimized, as on Windows. An owned window
+           without WS_EX_APPWINDOW hides and shows with its owner; minimized on its own it
+           has no button to come back from and is parked above the taskbar. */
+        if (::GetWindow(hwnd, GW_OWNER) &&
+            !(::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_APPWINDOW))
+        {
+            return TRUE;
+        }
+
         if (!info->bShowDesktop)
         {
             if (!::IsWindowEnabled(hwnd) || IsDialog(hwnd))

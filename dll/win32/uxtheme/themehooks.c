@@ -562,6 +562,61 @@ ThemeNotifyProcessColorScheme(HWND hWnd, LPARAM lParam)
     return TRUE;
 }
 
+/* Scroll bar controls (SB_CTL): user32 paints them classic and has no draw hook, so the
+   theme paints them on WM_PAINT / WM_PRINTCLIENT instead. Size boxes and grips stay classic. */
+static BOOL
+ThemeIsScrollBarControl(HWND hWnd)
+{
+    static ATOM ScrollBarAtom = 0;
+
+    if (ScrollBarAtom == 0)
+    {
+        WNDCLASSEXW wcx = { sizeof(wcx) };
+
+        /* GetClassInfoEx returns the class atom */
+        ScrollBarAtom = (ATOM)GetClassInfoExW(NULL, L"ScrollBar", &wcx);
+    }
+    if (ScrollBarAtom == 0 || (ATOM)GetClassLongPtrW(hWnd, GCW_ATOM) != ScrollBarAtom)
+        return FALSE;
+    if (GetWindowLongW(hWnd, GWL_STYLE) & (SBS_SIZEBOX | SBS_SIZEGRIP))
+        return FALSE;
+    return UXTHEME_IsAppThemed() && IsThemeActive();
+}
+
+/* Returns TRUE when it painted, so the classic paint is skipped; FALSE leaves it to user32 */
+static BOOL
+ThemePaintScrollBarControl(HWND hWnd, HDC hdcIn)
+{
+    DRAW_CONTEXT context = { 0 };
+    SCROLLBARINFO sbi = { sizeof(sbi) };
+    PAINTSTRUCT ps;
+    HTHEME theme;
+    HDC hdc = hdcIn;
+
+    if (!ThemeGetWndData(hWnd))
+        return FALSE;
+    /* the control's own theme: SetWindowTheme (DarkMode_Explorer, ContentLight) applies */
+    theme = OpenThemeData(hWnd, L"SCROLLBAR");
+    if (!theme)
+        return FALSE;
+    if (!hdc)
+        hdc = BeginPaint(hWnd, &ps);
+    if (hdc)
+    {
+        context.hWnd = hWnd;
+        context.hDC = hdc;
+        context.scrolltheme = theme;
+        context.wi.cbSize = sizeof(context.wi);
+        GetWindowInfo(hWnd, &context.wi);
+        if (GetScrollBarInfo(hWnd, OBJID_CLIENT, &sbi))
+            ThemeDrawScrollBarEx(&context, SB_CTL, &sbi, NULL);
+        if (!hdcIn)
+            EndPaint(hWnd, &ps);
+    }
+    CloseThemeData(theme);
+    return hdc != NULL;
+}
+
 static LRESULT CALLBACK
 ThemePreWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR ret,PDWORD unknown)
 {
@@ -589,6 +644,14 @@ ThemePreWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR 
 
     switch(Msg)
     {
+        case WM_PAINT:
+        case WM_PRINTCLIENT:
+            if (ThemeIsScrollBarControl(hWnd) && ThemePaintScrollBarControl(hWnd, (HDC)wParam))
+            {
+                *(LRESULT *)ret = 0;
+                return TRUE;
+            }
+            break;
         case WM_SETTINGCHANGE:
             if (lParam && !lstrcmpiW((LPCWSTR)lParam, L"ImmersiveColorSet") &&
                 UserSetLightColorScheme(TRUE))
@@ -716,68 +779,22 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
         }
         case WM_PAINT:
         {
-            /* Handle themed ScrollBar (SB_CTL) controls - use atom comparison for performance */
-            static ATOM ScrollBarAtom = 0;
-            if (ScrollBarAtom == 0)
-            {
-                WNDCLASSEXW wcx = {0};
-                wcx.cbSize = sizeof(wcx);
-                GetClassInfoExW(NULL, L"ScrollBar", &wcx);
-                ScrollBarAtom = wcx.atom;
-            }
-
-            if (GetClassLongPtrW(hWnd, GCW_ATOM) == ScrollBarAtom && UXTHEME_IsAppThemed())
-            {
-                DWORD Style = GetWindowLongW(hWnd, GWL_STYLE);
-                /* Skip size box/grip controls - keep them classic */
-                if (!(Style & (SBS_SIZEBOX | SBS_SIZEGRIP)))
-                {
-                    PWND_DATA pwndData = ThemeGetWndData(hWnd);
-                    if (pwndData && pwndData->hthemeScrollbar)
-                    {
-                        HDC hDC = (HDC)wParam;
-                        PAINTSTRUCT ps;
-                        BOOL bReleaseDC = FALSE;
-
-                        if (!hDC)
-                        {
-                            hDC = BeginPaint(hWnd, &ps);
-                            bReleaseDC = TRUE;
-                        }
-
-                        if (hDC)
-                        {
-                            DRAW_CONTEXT DrawContext = {0};
-                            DrawContext.hWnd = hWnd;
-                            DrawContext.hDC = hDC;
-                            DrawContext.scrolltheme = pwndData->hthemeScrollbar;
-                            DrawContext.DarkMode = pwndData->DarkMode;
-
-                            WINDOWINFO wi;
-                            wi.cbSize = sizeof(wi);
-                            GetWindowInfo(hWnd, &wi);
-                            DrawContext.wi = wi;
-
-                            SCROLLBARINFO sbi = {0};
-                            sbi.cbSize = sizeof(sbi);
-                            GetScrollBarInfo(hWnd, OBJID_CLIENT, &sbi);
-
-                            if (!IsRectEmpty(&sbi.rcScrollBar))
-                            {
-                                ThemeDrawScrollBarEx(&DrawContext, SB_CTL, &sbi, NULL);
-                            }
-
-                            if (bReleaseDC)
-                                EndPaint(hWnd, &ps);
-                        }
-
-                        *(LRESULT *)ret = 0;
-                        return TRUE;
-                    }
-                }
-            }
-
             ThemeDwmRepaintCaptionButtons(hWnd);
+            return 0;
+        }
+        case WM_LBUTTONUP:
+        case WM_KEYUP:
+        case WM_ENABLE:
+        case SBM_SETPOS:
+        case SBM_SETRANGE:
+        case SBM_SETRANGEREDRAW:
+        case SBM_SETSCROLLINFO:
+        case SBM_ENABLE_ARROWS:
+        {
+            /* user32 draws scroll bar controls itself on these; repaint them themed,
+               but not while a drag is in progress (its moving thumb is XOR-drawn) */
+            if (GetCapture() != hWnd && ThemeIsScrollBarControl(hWnd))
+                RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
             return 0;
         }
         case WM_NCDESTROY:
@@ -1168,6 +1185,15 @@ ThemeInitApiHook(UAPIHK State, PUSERAPIHOOK puah)
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_CREATE);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_SETTINGCHANGE);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_PAINT);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_PRINTCLIENT);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_LBUTTONUP);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_KEYUP);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, WM_ENABLE);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_SETPOS);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_SETRANGE);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_SETRANGEREDRAW);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_SETSCROLLINFO);
+    UAH_HOOK_MESSAGE(puah->WndProcArray, SBM_ENABLE_ARROWS);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_DRAWITEM);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_MEASUREITEM);
     UAH_HOOK_MESSAGE(puah->WndProcArray, WM_WINDOWPOSCHANGING);

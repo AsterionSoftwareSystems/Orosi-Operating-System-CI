@@ -1,4 +1,5 @@
 // Orosi: the Windows 11 layout of each module (columns, navigation tree, event preview).
+#include <objbase.h>
 #include "console.hpp"
 #include <winevt.h>
 #include <sddl.h>
@@ -67,6 +68,9 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
     if(entry.id==Module::Devices){ // Device Manager: the computer, then one node per device class present
         wchar_t computer[MAX_COMPUTERNAME_LENGTH+1]{};DWORD size=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(computer,&size);
         int root=add(Module::Devices,t.machine.empty()?Text(computer):t.machine,-1);
+        static const GUID computerClass={0x4d36e966,0xe325,0x11ce,{0xbf,0xc1,0x08,0x00,0x2b,0xe1,0x03,0x18}};nav[root].classGuid=computerClass; // GUID_DEVCLASS_COMPUTER
+        auto classOf=[](DEVINST d){wchar_t b[64]{};ULONG n=sizeof(b)-sizeof(wchar_t);GUID g{};
+            if(CM_Get_DevNode_Registry_PropertyW(d,CM_DRP_CLASSGUID,nullptr,b,&n,0)==CR_SUCCESS)CLSIDFromString(b,&g);return g;};
         DEVINST top=0;wchar_t id[MAX_DEVICE_ID_LEN]{};
         if(t.byConnection&&t.machine.empty()&&CM_Locate_DevNodeW(&top,nullptr,CM_LOCATE_DEVNODE_NORMAL)==CR_SUCCESS&&CM_Get_Device_IDW(top,id,MAX_DEVICE_ID_LEN,0)==CR_SUCCESS){
             nav[root].category=id; // View > Devices by connection: the devnode tree, each node lists its children
@@ -77,21 +81,21 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
             while(!work.empty()&&nav.size()<4096){auto [d,parent]=work.back();work.pop_back();DEVINST c=0;std::vector<std::pair<DEVINST,int>> kids;
                 for(bool ok=CM_Get_Child(&c,d,0)==CR_SUCCESS;ok;ok=CM_Get_Sibling(&c,c,0)==CR_SUCCESS){
                     wchar_t cid[MAX_DEVICE_ID_LEN]{};if(CM_Get_Device_IDW(c,cid,MAX_DEVICE_ID_LEN,0)!=CR_SUCCESS)continue;
-                    int n=add(Module::Devices,label(c,cid),parent);nav[n].category=cid;kids.push_back({c,n});}
+                    int n=add(Module::Devices,label(c,cid),parent);nav[n].category=cid;nav[n].classGuid=classOf(c);kids.push_back({c,n});}
                 work.insert(work.end(),kids.rbegin(),kids.rend());}
             return nav;}
         Text host=t.machine.empty()?Text{}:L"\\\\"+t.machine;auto machine=t.machine.empty()?nullptr:host.c_str();
         HDEVINFO h=SetupDiGetClassDevsExW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|(t.hiddenDevices?0:DIGCF_PRESENT),nullptr,machine,nullptr);
-        if(h!=INVALID_HANDLE_VALUE){std::map<Text,Text,bool(*)(const Text&,const Text&)> classes([](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
+        if(h!=INVALID_HANDLE_VALUE){std::map<Text,std::pair<Text,GUID>,bool(*)(const Text&,const Text&)> classes([](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
             for(DWORD i=0;i<4096;++i){SP_DEVINFO_DATA d{sizeof(d)};if(!SetupDiEnumDeviceInfo(h,i,&d))break;
                 wchar_t name[MAX_CLASS_NAME_LEN]{},desc[256]{};DWORD type=0;
                 if(!SetupDiGetDeviceRegistryPropertyW(h,&d,SPDRP_CLASS,&type,reinterpret_cast<BYTE*>(name),sizeof(name)-sizeof(wchar_t),nullptr)||type!=REG_SZ||!*name)continue;
                 if(classes.count(name))continue;
-                if(!SetupDiGetClassDescriptionExW(&d.ClassGuid,desc,256,nullptr,machine,nullptr)||!*desc)wcscpy_s(desc,name);classes[name]=desc;}
+                if(!SetupDiGetClassDescriptionExW(&d.ClassGuid,desc,256,nullptr,machine,nullptr)||!*desc)wcscpy_s(desc,name);classes[name]={desc,d.ClassGuid};}
             SetupDiDestroyDeviceInfoList(h);
-            std::vector<std::pair<Text,Text>> sorted(classes.begin(),classes.end());
-            std::sort(sorted.begin(),sorted.end(),[](auto& a,auto& b){return _wcsicmp(a.second.c_str(),b.second.c_str())<0;});
-            for(auto& [name,desc]:sorted){add(Module::Devices,desc,root);nav.back().category=name;}}
+            std::vector<std::pair<Text,std::pair<Text,GUID>>> sorted(classes.begin(),classes.end());
+            std::sort(sorted.begin(),sorted.end(),[](auto& a,auto& b){return _wcsicmp(a.second.first.c_str(),b.second.first.c_str())<0;});
+            for(auto& [name,info]:sorted){add(Module::Devices,info.first,root);nav.back().category=name;nav.back().classGuid=info.second;}}
         return nav;
     }
     if(entry.id==Module::Security){ // Local Security Policy: Account Policies and Local Policies

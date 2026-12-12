@@ -165,7 +165,8 @@ typedef struct
 
 /* offsets from window edge to start of text (Win11: 5px vertical) */
 #define NORMAL_TEXT_MARGIN 5
-#define BALLOON_TEXT_MARGIN (NORMAL_TEXT_MARGIN+8)
+#define NORMAL_TEXT_MARGIN_X 8
+#define BALLOON_TEXT_MARGIN 10 /* unchanged: balloon tips keep their old size */
 /* value used for CreateRoundRectRgn that specifies how much
  * each corner is curved */
 #ifdef __REACTOS__
@@ -467,9 +468,9 @@ TOOLTIPS_Refresh (const TOOLTIPS_INFO *infoPtr, HDC hdc)
     else
     {
         /* calculate text rectangle */
-        rc.left   += (NORMAL_TEXT_MARGIN + infoPtr->rcMargin.left);
+        rc.left   += (NORMAL_TEXT_MARGIN_X + infoPtr->rcMargin.left);
         rc.top    += (NORMAL_TEXT_MARGIN + infoPtr->rcMargin.top);
-        rc.right  -= (NORMAL_TEXT_MARGIN + infoPtr->rcMargin.right);
+        rc.right  -= (NORMAL_TEXT_MARGIN_X + infoPtr->rcMargin.right);
         rc.bottom -= (NORMAL_TEXT_MARGIN + infoPtr->rcMargin.bottom);
     }
 
@@ -734,7 +735,7 @@ TOOLTIPS_CalcTipSize (const TOOLTIPS_INFO *infoPtr, LPSIZE lpSize)
     }
     else
     {
-        lpSize->cx = rc.right - rc.left + 2*NORMAL_TEXT_MARGIN +
+        lpSize->cx = rc.right - rc.left + 2*NORMAL_TEXT_MARGIN_X +
                        infoPtr->rcMargin.left + infoPtr->rcMargin.right;
         lpSize->cy = rc.bottom - rc.top + 2*NORMAL_TEXT_MARGIN +
                        infoPtr->rcMargin.bottom + infoPtr->rcMargin.top;

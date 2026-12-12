@@ -343,6 +343,7 @@ StartWithDesktop(IN HINSTANCE hInstance)
      * open; the startup items run behind the switch, not in front of a blank screen (§6.3.1). */
     PaintBeforeDesktopSwitch(Tray);
     SetShellReadyEvent(LIBERNT_SHELL_DESKTOP_SWITCH_EVENT);
+    SetShellReadyEvent(LIBERNT_SHELL_READY_EVENT);
 
     if (DoStartStartupItems(Tray))
     {

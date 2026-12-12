@@ -466,6 +466,10 @@ SetupFrameProc(
             Page = (Frame.Restart >= 0) ? Frame.Restart : Frame.First;
             Frame.Restart = -1;
             FrameShowPage(Page);
+
+            /* On the live CD userinit starts Setup once the desktop is up; take the foreground
+               the desktop had, so the keyboard comes to Setup */
+            SetForegroundWindow(hwnd);
             return FALSE;
         }
 

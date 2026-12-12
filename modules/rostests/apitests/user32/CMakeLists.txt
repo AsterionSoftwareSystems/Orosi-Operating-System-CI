@@ -92,6 +92,7 @@ list(APPEND SOURCE
     MenuUI.c
     MenuItemData.c
     MenuBarBackground.c
+    MessageBoxLayout.c
     MessageStateAnalyzer.c
     MinimizedPosition.c
     ModernUser32.c

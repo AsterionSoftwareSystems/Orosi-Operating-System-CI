@@ -2473,7 +2473,7 @@ static void do_error_dialog(UINT_PTR retval, HWND hwnd, PCWSTR filename)
                        ARRAY_SIZE(msg),
                        (va_list*)msgArguments);
 
-    MessageBoxW(hwnd, msg, NULL, MB_ICONERROR);
+    MessageBoxW(hwnd, msg, (filename && *filename) ? filename : NULL, MB_ICONERROR);
     SetLastError(error_code); // Restore
 }
 

@@ -854,6 +854,7 @@ BEGIN
     IDS_RUNDLG_BROWSE_ERROR "Unable to display Browse dialog box (internal error)"
     IDS_RUNDLG_BROWSE_CAPTION "Browse"
     IDS_RUNDLG_BROWSE_FILTER "Executable Files (*.exe)\0*.exe\0All Files (*.*)\0*.*\0"
+    IDS_RUNDLG_NOTFOUND "Orosi cannot find '%s'. Make sure you typed the name correctly, and then try again."
 
     /* Shortcut property sheet */
     IDS_SHORTCUT_RUN_NORMAL "Normal window"

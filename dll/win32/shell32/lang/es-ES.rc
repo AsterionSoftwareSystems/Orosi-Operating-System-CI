@@ -857,6 +857,7 @@ BEGIN
     IDS_RUNDLG_BROWSE_ERROR "No se pudo mostrar el diálogo Examinar (error interno)"
     IDS_RUNDLG_BROWSE_CAPTION "Examinar"
     IDS_RUNDLG_BROWSE_FILTER "Archivos ejecutables (*.exe)\0*.exe\0Todos los archivos (*.*)\0*.*\0"
+    IDS_RUNDLG_NOTFOUND "Orosi no puede encontrar el archivo ""%s"". Asegúrese de que el nombre esté escrito correctamente e inténtelo de nuevo."
 
     /* Shortcut property sheet */
     IDS_SHORTCUT_RUN_NORMAL "Normal window"

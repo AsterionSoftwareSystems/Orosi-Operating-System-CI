@@ -19,6 +19,7 @@ HKCR
 				val MUIVerb = s '@shell32.dll,-51601'
 				val CommandStateHandler = s '{B455F46E-E4AF-4035-B0A4-CF18D2F6F28E}'
 				val NeverDefault = s ''
+				val Position = s 'Top'
 				command
 				{
 					val DelegateExecute = s '{B455F46E-E4AF-4035-B0A4-CF18D2F6F28E}'
@@ -29,6 +30,7 @@ HKCR
 				val MUIVerb = s '@shell32.dll,-51602'
 				val CommandStateHandler = s '{B455F46E-E4AF-4035-B0A4-CF18D2F6F28E}'
 				val NeverDefault = s ''
+				val Position = s 'Top'
 				command
 				{
 					val DelegateExecute = s '{B455F46E-E4AF-4035-B0A4-CF18D2F6F28E}'

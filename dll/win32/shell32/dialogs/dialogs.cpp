@@ -414,14 +414,16 @@ static void RunDlg_ShowError(HWND hwnd, LPCWSTR pszName, DWORD dwError)
 {
     CStringW strFormat, strText;
     LPWSTR pszMessage = NULL;
+    /* System messages name the file as %1 (e.g. ERROR_BAD_EXE_FORMAT); every slot gets the name. */
+    DWORD_PTR args[3] = { (DWORD_PTR)pszName, (DWORD_PTR)pszName, (DWORD_PTR)pszName };
 
     if ((dwError == ERROR_FILE_NOT_FOUND || dwError == ERROR_PATH_NOT_FOUND) &&
         strFormat.LoadStringW(shell32_hInstance, IDS_RUNDLG_NOTFOUND))
     {
         strText.Format(strFormat, pszName);
     }
-    else if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                            NULL, dwError, 0, (LPWSTR)&pszMessage, 0, NULL))
+    else if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ARGUMENT_ARRAY,
+                            NULL, dwError, 0, (LPWSTR)&pszMessage, 0, (va_list *)args))
     {
         strText = pszMessage;
         LocalFree(pszMessage);

@@ -43,7 +43,7 @@ COLORREF Translucent(COLORREF back, COLORREF color, int spread)
 
 BOOL DarkTheme()
 {
-    return DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_DARK;
+    return DwmSettingsReadAppsColorScheme() == DWM_COLOR_SCHEME_DARK;
 }
 
 BOOL MaterialColor(BOOL dark, COLORREF *color)

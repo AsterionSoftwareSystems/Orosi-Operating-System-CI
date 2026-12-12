@@ -1164,7 +1164,7 @@ static bool IsHighContrastEnabled()
 
 bool CDefView::LoadExplorerContentMaterial()
 {
-    return DwmSettingsLoadSchemeMaterial(DwmSettingsReadColorScheme(),
+    return DwmSettingsLoadSchemeMaterial(DwmSettingsReadAppsColorScheme(),
                                          &m_ExplorerMaterialBack,
                                          &m_ExplorerMaterialOpacity);
 }
@@ -1998,6 +1998,10 @@ void CDefView::UpdateListColors()
     {
         m_ListView.SetTextBkColor(ComputerViewBackgroundColor());
         m_ListView.SetTextColor(ExplorerContentTextColor());
+
+        /* Classic controls stay light; a dark folder view asks for the dark items and column header */
+        SetWindowTheme(m_ListView, DefViewIsDark() ? L"DarkMode_Explorer" : L"Explorer", NULL);
+        SetWindowTheme(ListView_GetHeader(m_ListView.m_hWnd), DefViewIsDark() ? L"DarkMode_ItemsView" : NULL, NULL);
 
         // Background is painted by the parent via WM_PRINTCLIENT
         m_ListView.SetExtendedListViewStyle(LVS_EX_TRANSPARENTBKGND, LVS_EX_TRANSPARENTBKGND);

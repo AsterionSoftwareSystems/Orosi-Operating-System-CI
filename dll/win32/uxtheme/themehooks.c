@@ -239,9 +239,19 @@ HTHEME GetNCCaptionTheme(HWND hWnd, DWORD style)
         return NULL;
     }
 
+    /* The frame is light unless the window asks for a dark one; reopen when that request changes */
+    if (pwndData->hthemeWindow && pwndData->bNcThemeDark != UXTHEME_WindowWantsDarkFrame(hWnd))
+    {
+        CloseThemeData(pwndData->hthemeWindow);
+        pwndData->hthemeWindow = NULL;
+    }
+
     /* If the theme data was not cached, open it now */
     if (!pwndData->hthemeWindow)
+    {
+        pwndData->bNcThemeDark = UXTHEME_WindowWantsDarkFrame(hWnd);
         pwndData->hthemeWindow = UXTHEME_OpenNcThemeData(hWnd, L"WINDOW", OTD_NONCLIENT);
+    }
 
     return pwndData->hthemeWindow;
 }
@@ -581,7 +591,7 @@ ThemePreWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR 
     {
         case WM_SETTINGCHANGE:
             if (lParam && !lstrcmpiW((LPCWSTR)lParam, L"ImmersiveColorSet") &&
-                UserSetLightColorScheme(DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_LIGHT))
+                UserSetLightColorScheme(TRUE))
             {
                 EnumWindows(ThemeNotifyProcessColorScheme, 0);
             }

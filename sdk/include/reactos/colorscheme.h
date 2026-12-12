@@ -49,6 +49,18 @@ DwmSettingsReadColorScheme(void)
     return DWM_COLOR_SCHEME_DARK;
 }
 
+/* The scheme of application windows (content and frame). As on Windows it follows AppsUseLightTheme;
+ * SystemUsesLightTheme only governs the shell (taskbar, Start, notification area). */
+static __inline DWORD
+DwmSettingsReadAppsColorScheme(void)
+{
+    DWORD Value;
+
+    if (DwmSettingsQueryDword(REACTOS_PERSONALIZE_KEY, L"AppsUseLightTheme", &Value))
+        return Value ? DWM_COLOR_SCHEME_LIGHT : DWM_COLOR_SCHEME_DARK;
+    return DwmSettingsReadColorScheme();
+}
+
 /* Whether application content (folder views, Control Panel pages) is dark. As on Windows it follows
  * AppsUseLightTheme, not the classic system colors, which stay light; high contrast always wins. */
 static __inline BOOL

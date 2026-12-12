@@ -32,7 +32,7 @@ bool ThemeSystemDark()
     DWORD light;
     if (DwmSettingsQueryDword(REACTOS_PERSONALIZE_KEY, L"AppsUseLightTheme", &light))
         return light == 0;
-    return DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_DARK;
+    return DwmSettingsReadAppsColorScheme() == DWM_COLOR_SCHEME_DARK;
 }
 
 static const WCHAR *PickFace()

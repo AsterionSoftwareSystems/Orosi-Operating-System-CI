@@ -67,6 +67,7 @@ prepare_png_alpha(
 typedef struct _WND_DATA
 {
     HTHEME hthemeWindow;
+    BOOL bNcThemeDark;
     HTHEME hthemeScrollbar;
     HTHEME hthemeTab;
 
@@ -184,6 +185,7 @@ HBRUSH UXTHEME_GetDialogBackgroundBrush(HWND hwnd, BOOL create);
 void UXTHEME_DestroyDialogBrush(HWND hwnd);
 HTHEME UXTHEME_OpenNcThemeData(HWND hWnd, LPCWSTR pszClassList, DWORD flags);
 void UXTHEME_ClearNonClientLiquidProperties(HWND hwnd);
+BOOL UXTHEME_WindowWantsDarkFrame(HWND hwnd);
 BOOL UXTHEME_CompositionAvailable(void);
 BOOL UXTHEME_MicaCapable(void);
 BOOL UXTHEME_MicaDisabledByPolicy(void);

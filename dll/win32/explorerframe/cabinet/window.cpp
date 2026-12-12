@@ -26,6 +26,20 @@ static BOOL PaneDark()
     return s_Dark;
 }
 
+/* Classic Win32 parts stay light (Windows model); a dark cabinet asks for its dark frame and
+ * the dark status bar and details list explicitly, as Windows Explorer does. */
+static VOID ApplyCabinetDarkMode(HWND Frame, HWND Status, HWND Details)
+{
+    BOOL Dark = ShellAppsUseDarkMode();
+
+    if (Frame && GetAncestor(Frame, GA_ROOT) == Frame)
+        DwmSetWindowAttribute(Frame, DWMWA_USE_IMMERSIVE_DARK_MODE, &Dark, sizeof(Dark));
+    if (Status)
+        SetWindowTheme(Status, Dark ? L"DarkMode_Explorer" : NULL, NULL);
+    if (Details)
+        SetWindowTheme(Details, Dark ? L"DarkMode_Explorer" : L"Explorer", NULL);
+}
+
 static COLORREF PaneWindow()
 {
     return PaneDark() ? RGB(32, 32, 32) : GetSysColor(COLOR_WINDOW);
@@ -556,6 +570,7 @@ CCabinetWindow::OnCreate()
     CreateBands();
     CreateNavigationPane();
     ExtendFrame();
+    ApplyCabinetDarkMode(m_hwnd, m_Status, m_DetailsList);
     SendMessageW(m_hwnd, WM_CHANGEUISTATE, MAKEWPARAM(UIS_INITIALIZE, 0), 0);
 }
 
@@ -4122,7 +4137,10 @@ CCabinetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             MSG message = { m_hwnd, msg, wParam, lParam };
             EnumChildWindows(m_hwnd, ForwardToChild, (LPARAM)&message);
             if (msg == WM_SYSCOLORCHANGE || (lParam && !lstrcmpiW((LPCWSTR)lParam, L"ImmersiveColorSet")))
+            {
+                ApplyCabinetDarkMode(m_hwnd, m_Status, m_DetailsList);
                 RefreshGlyphs();
+            }
             break;
         }
         case WM_CLOSE:

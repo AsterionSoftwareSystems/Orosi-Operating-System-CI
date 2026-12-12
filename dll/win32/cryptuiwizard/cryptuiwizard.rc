@@ -1,0 +1,23 @@
+/*
+ * PROJECT:     Orosi cryptuiwizard.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for cryptuiwizard.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Cryptuiwizard Resources"
+#define REACTOS_STR_INTERNAL_NAME     "cryptuiwizard"
+#define REACTOS_STR_ORIGINAL_FILENAME "cryptuiwizard.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDR_RES_313 BITMAP "res/313.bmp"
+IDR_RES_314 BITMAP "res/314.bmp"
+

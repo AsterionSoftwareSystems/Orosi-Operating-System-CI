@@ -361,6 +361,67 @@ BEGIN
    PUSHBUTTON "&Change...", IDC_CHANGESWAP, 163, 97, 50, 14
 END
 
+IDD_PROPPAGEPROTECTION DIALOGEX 0, 0, 256, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "System Protection"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "System Restore", IDC_STATIC, 6, 5, 244, 34
+    LTEXT "Orosi does not create restore points yet.", IDC_STATIC, 16, 18, 228, 16
+    GROUPBOX "Orosi Updates", IDC_STATIC, 6, 44, 244, 58
+    LTEXT "You can undo the most recent Orosi update. Its files are restored from the copy kept when it was installed.", IDC_STATIC, 16, 56, 228, 18
+    PUSHBUTTON "&Roll back the last update...", IDC_PROT_REVERT, 124, 80, 120, 15
+    GROUPBOX "Protection Settings", IDC_STATIC, 6, 107, 244, 104
+    CONTROL "", IDC_PROT_DRIVES, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 16, 119, 228, 64
+    LTEXT "Protection is not available on any drive: Orosi has no volume snapshots yet.", IDC_STATIC, 16, 188, 228, 18
+END
+
+IDD_PROPPAGEREMOTE DIALOGEX 0, 0, 256, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Remote"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Remote Desktop", IDC_STATIC, 6, 5, 244, 104
+    LTEXT "Remote Desktop shows this same console session to one allowed computer. It does not create new sessions.", IDC_REMOTE_DESC, 16, 18, 228, 18
+    LTEXT "State:", IDC_REMOTE_STATE_LABEL, 16, 42, 74, 8
+    LTEXT "", IDC_REMOTE_STATE, 94, 42, 150, 8
+    LTEXT "Listens on:", IDC_REMOTE_BIND_LABEL, 16, 56, 74, 8
+    LTEXT "", IDC_REMOTE_BIND, 94, 56, 150, 8
+    LTEXT "Allowed computer:", IDC_REMOTE_ALLOW_LABEL, 16, 70, 74, 8
+    LTEXT "", IDC_REMOTE_ALLOW, 94, 70, 150, 8
+    LTEXT "These settings are part of the system image and cannot be changed here.", IDC_REMOTE_NOTE, 16, 86, 228, 18
+    LTEXT "Not available in this edition.", IDC_REMOTE_NA, 16, 18, 228, 8
+END
+
+IDD_REVERTUPDATE DIALOGEX 0, 0, 240, 104
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Roll Back an Orosi Update"
+FONT 8, "MS Shell Dlg", 0, 0, 0x1
+BEGIN
+    LTEXT "", IDC_REVERT_INFO, 7, 7, 226, 34
+    LTEXT "Rolling back restores the files the update replaced and removes the files it added. A restart may be needed to finish.", IDC_STATIC, 7, 46, 226, 26
+    DEFPUSHBUTTON "&Roll Back", IDC_REVERT_DO, 129, 82, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 183, 82, 50, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_PROT_COL_DRIVES "Available Drives"
+    IDS_PROT_COL_PROTECTION "Protection"
+    IDS_PROT_LOCAL_DISK "Local Disk"
+    IDS_PROT_SYSTEM_TAG " (System)"
+    IDS_PROT_NOT_AVAILABLE "Not available"
+    IDS_REVERT_LAST "The most recent update is %s, version %s."
+    IDS_REVERT_NONE "No Orosi update is installed, so there is nothing to roll back."
+    IDS_REVERT_READFAIL "The update state could not be read (error %lu)."
+    IDS_REVERT_DONE "%s, version %s, was rolled back."
+    IDS_REVERT_FAIL "The update could not be rolled back (error 0x%08lX)."
+    IDS_REVERT_NOSERVICE "The Orosi Update service is not running. Start it in Services and try again."
+    IDS_REVERT_CLOSE "Close"
+    IDS_REMOTE_ON "On"
+    IDS_REMOTE_OFF "Off"
+END
+
 STRINGTABLE
 BEGIN
     IDS_CPLSYSTEMNAME "System"

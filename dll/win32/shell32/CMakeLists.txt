@@ -59,6 +59,7 @@ list(APPEND SOURCE
     folders/CControlPanelFolder.cpp
     folders/CCplCategoryView.cpp
     folders/CPersonalizationFolder.cpp
+    folders/CSystemPage.cpp
     folders/CNetCenterFolder.cpp
     folders/CFirewallFolder.cpp
     folders/CRecycleBin.cpp

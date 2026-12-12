@@ -23,10 +23,18 @@ EXTERN_C const CLSID CLSID_PersonalizationFolder;
 #define LWPAGE_RESOLUTION   4
 #define LWPAGE_COUNT        5
 #define LWNAV_CPHOME        0xFFFF
+#define LWPAGE_CATEGORY_SYS 0x201   /* System and Security */
+#define LWPAGE_SYSTEM       0x210   /* System */
 
 /* The "Appearance and Personalization" category: the Control Panel folder holds one id for it, and
  * binding it gives a folder whose only child is Personalization */
 PCWSTR PersCategoryName(VOID);
+/* The "System and Security" category holds one page, System (Microsoft.System) */
+PCWSTR CplCategoryNameOfPidl(PCUIDLIST_RELATIVE pidl);
+PITEMID_CHILD CplSysCategoryCreatePidl(VOID);
+BOOL CplIsSysCategoryName(PCWSTR name);
+BOOL CplIsSystemParseName(PCWSTR name);
+HRESULT SystemPage_CreateView(PCIDLIST_ABSOLUTE pidlRoot, REFIID riid, LPVOID *ppvOut);
 PITEMID_CHILD CplCategoryCreatePidl(VOID);
 BOOL CplIsCategoryPidl(PCUIDLIST_RELATIVE pidl);
 int PersCompareChain(PCUIDLIST_RELATIVE pidl1, PCUIDLIST_RELATIVE pidl2);

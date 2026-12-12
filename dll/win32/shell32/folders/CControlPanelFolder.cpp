@@ -377,6 +377,42 @@ HRESULT WINAPI CControlPanelFolder::ParseDisplayName(
     PIDLIST_RELATIVE *ppidl,
     DWORD *pdwAttributes)
 {
+    /* System is reached through System and Security: Control Panel > System and Security > System */
+    if (lpszDisplayName && ppidl && (CplIsSystemParseName(lpszDisplayName) || CplIsSysCategoryName(lpszDisplayName)))
+    {
+        PITEMID_CHILD pidlCatS = CplSysCategoryCreatePidl();
+        if (!pidlCatS)
+            return E_OUTOFMEMORY;
+        PIDLIST_RELATIVE pidlResS = (PIDLIST_RELATIVE)pidlCatS;
+        if (CplIsSystemParseName(lpszDisplayName))
+        {
+            CComPtr<IShellFolder> psfCatS;
+            PIDLIST_ABSOLUTE pidlAbsCatS = ILCombine(pidlRoot, pidlCatS);
+            HRESULT hrS = pidlAbsCatS ? CplCategoryBind(pidlAbsCatS, IID_PPV_ARG(IShellFolder, &psfCatS)) : E_OUTOFMEMORY;
+            if (pidlAbsCatS)
+                ILFree(pidlAbsCatS);
+            PIDLIST_RELATIVE pidlSys = NULL;
+            if (SUCCEEDED(hrS))
+                hrS = psfCatS->ParseDisplayName(hwndOwner, pbc, lpszDisplayName, NULL, &pidlSys, NULL);
+            if (FAILED(hrS))
+            {
+                ILFree(pidlCatS);
+                return hrS;
+            }
+            pidlResS = ILCombine(pidlCatS, pidlSys);
+            ILFree(pidlSys);
+            ILFree(pidlCatS);
+            if (!pidlResS)
+                return E_OUTOFMEMORY;
+        }
+        if (pchEaten)
+            *pchEaten = (DWORD)wcslen(lpszDisplayName);
+        if (pdwAttributes)
+            *pdwAttributes &= SFGAO_FOLDER | SFGAO_BROWSABLE | SFGAO_CANLINK;
+        *ppidl = pidlResS;
+        return S_OK;
+    }
+
     /* Personalization is reached through its category, so that the address bar shows
      * Control Panel > Appearance and Personalization > Personalization */
     if (lpszDisplayName && ppidl && (CplIsPersonalizationParseName(lpszDisplayName) || CplIsCategoryName(lpszDisplayName)))
@@ -716,7 +752,7 @@ HRESULT WINAPI CControlPanelFolder::GetDisplayNameOf(PCUITEMID_CHILD pidl, DWORD
     {
         if (!strRet)
             return E_INVALIDARG;
-        return SHSetStrRet(strRet, PersCategoryName());
+        return SHSetStrRet(strRet, CplCategoryNameOfPidl(pidl));
     }
 
     PIDLCPanelStruct *pCPanel = _ILGetCPanelPointer(pidl);

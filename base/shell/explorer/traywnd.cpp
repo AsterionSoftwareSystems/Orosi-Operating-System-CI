@@ -1397,7 +1397,7 @@ public:
             SHFindComputer(NULL, NULL);
             break;
         case IDHK_SYS_PROPERTIES:
-            ShellExecuteW(m_hWnd, NULL, L"ms-settings:about", NULL, NULL, SW_NORMAL);
+            ShellExecuteW(m_hWnd, NULL, L"control.exe", L"/name Microsoft.System", NULL, SW_NORMAL);
             break;
         case IDHK_SETTINGS:
         {

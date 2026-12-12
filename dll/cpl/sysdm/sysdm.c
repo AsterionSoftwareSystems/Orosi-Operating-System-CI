@@ -170,6 +170,13 @@ SystemApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
         return TRUE;
     }
 
+    /* the license terms, from the System page of the Control Panel */
+    if (nPage == -2)
+    {
+        DialogBoxW(hApplet, MAKEINTRESOURCEW(IDD_LICENCE), hwnd, LicenceDlgProc);
+        return TRUE;
+    }
+
     ZeroMemory(&psh, sizeof(PROPSHEETHEADER));
     psh.dwSize = sizeof(PROPSHEETHEADER);
     psh.dwFlags =  PSH_PROPTITLE | PSH_USEICONID | PSH_USECALLBACK;

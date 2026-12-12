@@ -20,6 +20,7 @@ EXTERN_C const CLSID CLSID_PersonalizationFolder =
 #define PERS_CLSID_TEXT L"{ED834ED6-4B5A-4bfe-8F11-A626DCB6A921}"
 #define PERS_ROOT_PARSE L"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\::{21EC2020-3AEA-1069-A2DD-08002B30309D}"
 #define PERS_PIDL_SIG   0x5043
+#define SYS_CLSID_TEXT  L"{BB06C0E4-D293-4f75-8A90-CB05B6477EEE}"
 
 /* The "Appearance and Personalization" category between the Control Panel and Personalization */
 #define LWPAGE_CATEGORY 0x200
@@ -123,7 +124,30 @@ PITEMID_CHILD CplCategoryCreatePidl(VOID)
 
 BOOL CplIsCategoryPidl(PCUIDLIST_RELATIVE pidl)
 {
-    return PersRawPage(pidl) == LWPAGE_CATEGORY;
+    UINT raw = PersRawPage(pidl);
+    return raw == LWPAGE_CATEGORY || raw == LWPAGE_CATEGORY_SYS;
+}
+
+PCWSTR CplCategoryNameOfPidl(PCUIDLIST_RELATIVE pidl)
+{
+    if (PersRawPage(pidl) == LWPAGE_CATEGORY_SYS)
+        return PersIsSpanish() ? L"Sistema y seguridad" : L"System and Security";
+    return PersCategoryName();
+}
+
+PITEMID_CHILD CplSysCategoryCreatePidl(VOID)
+{
+    return PersCreatePidl(LWPAGE_CATEGORY_SYS);
+}
+
+BOOL CplIsSysCategoryName(PCWSTR name)
+{
+    return !lstrcmpiW(name, L"System and Security") || !lstrcmpiW(name, L"Sistema y seguridad");
+}
+
+BOOL CplIsSystemParseName(PCWSTR name)
+{
+    return !lstrcmpiW(name, L"::" SYS_CLSID_TEXT);
 }
 
 BOOL CplIsCategoryName(PCWSTR name)
@@ -667,6 +691,8 @@ HRESULT WINAPI CPersonalizationFolder::Initialize(PCIDLIST_ABSOLUTE pidl)
     UINT raw = PersRawPage(ILFindLastID(m_pidlRoot));
     UINT page = PersPidlPage(ILFindLastID(m_pidlRoot));
     m_page = raw == LWPAGE_CATEGORY ? LWPAGE_CATEGORY : (page < LWPAGE_COUNT ? page : LWPAGE_MAIN);
+    if (raw == LWPAGE_CATEGORY_SYS || raw == LWPAGE_SYSTEM)
+        m_page = raw;
     return S_OK;
 }
 
@@ -684,6 +710,21 @@ HRESULT WINAPI CPersonalizationFolder::ParseDisplayName(HWND hwndOwner, LPBC pbc
     if (!lpszDisplayName || !ppidl)
         return E_INVALIDARG;
     *ppidl = NULL;
+    if (m_page == LWPAGE_CATEGORY_SYS)
+    {
+        /* the System and Security category holds System, by its name or by its class id */
+        if (!CplIsSystemParseName(lpszDisplayName) && lstrcmpiW(lpszDisplayName, L"System") &&
+            lstrcmpiW(lpszDisplayName, L"Sistema"))
+            return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+        *ppidl = (PIDLIST_RELATIVE)PersCreatePidl(LWPAGE_SYSTEM);
+        if (!*ppidl)
+            return E_OUTOFMEMORY;
+        if (pchEaten)
+            *pchEaten = lstrlenW(lpszDisplayName);
+        if (pdwAttributes)
+            *pdwAttributes &= SFGAO_FOLDER | SFGAO_BROWSABLE;
+        return S_OK;
+    }
     if (m_page == LWPAGE_CATEGORY)
     {
         /* the category holds Personalization, by its name or by its class id */
@@ -732,6 +773,28 @@ HRESULT WINAPI CPersonalizationFolder::BindToObject(PCUIDLIST_RELATIVE pidl, LPB
         return E_INVALIDARG;
     *ppvOut = NULL;
     UINT page = PersPidlPage(pidl);
+    if (m_page == LWPAGE_CATEGORY_SYS)
+    {
+        if (PersRawPage(pidl) != LWPAGE_SYSTEM || !ILIsEmpty(ILGetNext(pidl)))
+            return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+        PITEMID_CHILD pidlSys = ILCloneFirst(pidl);
+        if (!pidlSys)
+            return E_OUTOFMEMORY;
+        PIDLIST_ABSOLUTE absSys = ILCombine(m_pidlRoot, pidlSys);
+        ILFree(pidlSys);
+        if (!absSys)
+            return E_OUTOFMEMORY;
+        CComPtr<CPersonalizationFolder> pSys;
+        HRESULT hrSys = ShellObjectCreator(pSys);
+        if (SUCCEEDED(hrSys))
+            hrSys = pSys->Initialize(absSys);
+        ILFree(absSys);
+        if (FAILED(hrSys))
+            return hrSys;
+        return pSys->QueryInterface(riid, ppvOut);
+    }
+    if (m_page == LWPAGE_SYSTEM)
+        return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
     if (m_page == LWPAGE_CATEGORY)
     {
         if (PersRawPage(pidl) != LWPAGE_MAIN)
@@ -801,7 +864,14 @@ HRESULT WINAPI CPersonalizationFolder::CreateViewObject(HWND hwndOwner, REFIID r
     PIDLIST_ABSOLUTE pidlRoot = ILClone(m_pidlRoot);
     if (!pidlRoot)
         return E_OUTOFMEMORY;
-    if (m_page == LWPAGE_CATEGORY)
+    if (m_page == LWPAGE_SYSTEM)
+    {
+        /* the System page: its own view, the address bar belongs to Explorer */
+        HRESULT hrSys = SystemPage_CreateView(pidlRoot, riid, ppvOut);
+        ILFree(pidlRoot);
+        return hrSys;
+    }
+    if (m_page == LWPAGE_CATEGORY || m_page == LWPAGE_CATEGORY_SYS)
     {
         /* the category page of the Control Panel, in the Control Panel's own view */
         CComPtr<IShellFolder> psfDesktop, psfCpl;
@@ -812,7 +882,7 @@ HRESULT WINAPI CPersonalizationFolder::CreateViewObject(HWND hwndOwner, REFIID r
         ILFree(pidlRoot);
         if (FAILED_UNEXPECTEDLY(hrCat))
             return hrCat;
-        CplSetNextViewCategory(1);
+        CplSetNextViewCategory(m_page == LWPAGE_CATEGORY_SYS ? 5 : 1);
         hrCat = psfCpl->CreateViewObject(hwndOwner, riid, ppvOut);
         CplSetNextViewCategory(0);
         return hrCat;
@@ -870,9 +940,13 @@ HRESULT WINAPI CPersonalizationFolder::GetUIObjectOf(HWND hwndOwner, UINT cidl, 
 HRESULT WINAPI CPersonalizationFolder::GetDisplayNameOf(PCUITEMID_CHILD pidl, DWORD dwFlags, LPSTRRET strRet)
 {
     UINT page = PersRawPage(pidl);
-    if (!strRet || (page >= LWPAGE_COUNT && page != LWPAGE_CATEGORY))
+    if (!strRet || (page >= LWPAGE_COUNT && page != LWPAGE_CATEGORY && page != LWPAGE_CATEGORY_SYS && page != LWPAGE_SYSTEM))
         return E_INVALIDARG;
-    return SHSetStrRet(strRet, page == LWPAGE_CATEGORY ? PersCategoryName() : PersPageName(page));
+    if (page == LWPAGE_SYSTEM)
+        return SHSetStrRet(strRet, PersIsSpanish() ? L"Sistema" : L"System");
+    if (page == LWPAGE_CATEGORY || page == LWPAGE_CATEGORY_SYS)
+        return SHSetStrRet(strRet, CplCategoryNameOfPidl(pidl));
+    return SHSetStrRet(strRet, PersPageName(page));
 }
 
 HRESULT WINAPI CPersonalizationFolder::SetNameOf(HWND hwndOwner, PCUITEMID_CHILD pidl, LPCOLESTR lpName,

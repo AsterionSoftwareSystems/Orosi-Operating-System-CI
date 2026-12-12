@@ -784,6 +784,13 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
         }
         case WM_LBUTTONDOWN:     /* user32 tracks the click inside it: done by now */
         case WM_CAPTURECHANGED:
+        case WM_MOUSEMOVE:
+        {
+            /* During scrollbar drag, invalidate to show themed moving thumb */
+            if (GetCapture() != NULL && ThemeIsScrollBarControl(GetCapture()))
+                InvalidateRect(GetCapture(), NULL, FALSE);
+            break;
+        }
         case WM_LBUTTONUP:
         case WM_KEYUP:
         case WM_ENABLE:

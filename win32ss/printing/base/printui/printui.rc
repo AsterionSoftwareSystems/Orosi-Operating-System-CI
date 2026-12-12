@@ -32,3 +32,13 @@
 #define WINE_PRODUCTVERSION_STR "5.1.2600.2180"
 
 #include "wine/wine_common_ver.rc"
+
+/* Orosi Forma lote 5 */
+LANGUAGE 0x09, 0x01 /* en-US */
+
+430 AVI "res/430.avi"
+435 AVI "res/435.avi"
+426 BITMAP "res/426.bmp"
+427 BITMAP "res/427.bmp"
+429 BITMAP "res/429.bmp"
+432 JPG "res/432.jpg"

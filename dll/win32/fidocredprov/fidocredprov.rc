@@ -1,0 +1,36 @@
+/*
+ * PROJECT:     Orosi fidocredprov.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for fidocredprov.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "Fidocredprov Resources"
+#define REACTOS_STR_INTERNAL_NAME     "fidocredprov"
+#define REACTOS_STR_ORIGINAL_FILENAME "fidocredprov.dll"
+#include <reactos/version.rc>
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDB_100 BITMAP "res/100.bmp"
+IDH_128 HTML "res/en-US/128.svg"
+IDRC_101 RCDATA "res/101.png"
+IDRC_120 RCDATA "res/120.png"
+IDRC_121 RCDATA "res/121.png"
+IDRC_122 RCDATA "res/122.png"
+IDRC_123 RCDATA "res/123.png"
+IDRC_124 RCDATA "res/124.png"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+
+IDH_128 HTML "res/es-ES/128.svg"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MEXICAN
+
+IDH_128 HTML "res/es-MX/128.svg"

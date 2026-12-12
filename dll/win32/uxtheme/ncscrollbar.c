@@ -29,6 +29,8 @@ static BOOL SCROLL_IsVertical(HWND hwnd, INT nBar)
         return FALSE;
     case SB_VERT:
         return TRUE;
+    case SB_CTL: /* scroll bar control: its own style says */
+        return (GetWindowLongW(hwnd, GWL_STYLE) & SBS_VERT) != 0;
     default:
         assert(FALSE);
         return FALSE;

@@ -533,3 +533,4 @@ extern WCHAR version_string[];
 #define WCMD_NUMCOPIED        1050
 #define WCMD_NOCOPYTOSELF     1051
 #define WCMD_DIRFILENOTFOUND  1052
+#define WCMD_DIRECTORYOF      1053

@@ -507,7 +507,8 @@ HRESULT CDesktopBrowser::Initialize(IShellDesktopTray *ShellDesk)
 #if 1
     /* A Windows8+ specific hack */
     ::ShowWindow(m_hWndShellView, SW_SHOW);
-    ::ShowWindow(hwndListView, SW_SHOW);
+    /* View > Show desktop icons off: the view stays (for its menu), the icons do not */
+    ::ShowWindow(hwndListView, fHideIcons ? SW_HIDE : SW_SHOW);
 #endif
     ShowWindow(SW_SHOW);
     UpdateWindow();

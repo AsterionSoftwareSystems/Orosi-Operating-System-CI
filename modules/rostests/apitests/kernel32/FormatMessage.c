@@ -45,6 +45,7 @@ TestSystemSpanish(LANGID Lang)
     {
         Id = Pending[i];
         Buffer = NULL;
+        SetLastError(0xdeadbeef); /* FormatMessage keeps the last error on success */
         Written = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS,
                                  NULL, Id, Lang, (LPWSTR)&Buffer, 0, NULL);
         ok(Written != 0, "Lang %04x id %lu: unexpected error: %lx\n", Lang, Id, GetLastError());

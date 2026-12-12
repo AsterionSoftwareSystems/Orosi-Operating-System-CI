@@ -2,6 +2,7 @@
 #include "cpu_chart.hpp"
 #include "disk_ops.hpp"
 #include <commctrl.h>
+#include <setupapi.h>
 #include <commdlg.h>
 #include <shellapi.h>
 #include <dwmapi.h>
@@ -64,7 +65,7 @@ public:
     bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
-    HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
+    HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;std::vector<std::pair<GUID,int>> guidIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
     Rows rows;std::vector<size_t> shown;Text failure;bool loading=false,live=false;
     Microsoft::WRL::ComPtr<IAccPropServices> acc;
     HWND child(int id,const wchar_t* cls,const wchar_t* title,DWORD style){
@@ -108,11 +109,30 @@ private:
         fonts();theme();worker->hwnd=h;std::thread([w=worker]{w->run();}).detach();
         buildTree(*active);apply(initial);SetFocus(tree);
     }
+    // Device Manager shows the setupapi class icons, as the Windows console does; the other modules keep the plain tree and list.
+    HIMAGELIST iconList(){if(!icons){int cx=MulDiv(16,dpi,96);icons=ImageList_Create(cx,cx,ILC_COLOR32|ILC_MASK,32,8);}return icons;}
+    int addClassIcon(const GUID& g){ // one image per class: the devnode tree repeats classes thousands of times
+        for(auto& [known,i]:guidIcons)if(IsEqualGUID(known,g))return i;
+        HICON icon=nullptr;int i=-1;if(iconList()&&SetupDiLoadClassIcon(&g,&icon,nullptr)&&icon){i=ImageList_AddIcon(icons,icon);DestroyIcon(icon);}
+        guidIcons.push_back({g,i});return i;}
+    int rowIcon(const Row& r){ // by class name (SPDRP_CLASS), resolved once per class
+        for(auto& [name,i]:rowIcons)if(!_wcsicmp(name.c_str(),r.type.c_str()))return i;
+        Text host=target.machine.empty()?Text{}:L"\\\\"+target.machine;GUID g{};DWORD n=0;int i=-1;
+        if(!r.type.empty()&&SetupDiClassGuidsFromNameExW(r.type.c_str(),&g,1,&n,host.empty()?nullptr:host.c_str(),nullptr)&&n)i=addClassIcon(g);
+        rowIcons.push_back({r.type,i});return i;}
+    void syncListIcons(){ListView_SetImageList(list,active->id==Module::Devices?iconList():nullptr,LVSIL_SMALL);}
+    void loadIcons(){
+        TreeView_SetImageList(tree,nullptr,TVSIL_NORMAL);ListView_SetImageList(list,nullptr,LVSIL_SMALL);if(icons){ImageList_Destroy(icons);icons=nullptr;}
+        rowIcons.clear();guidIcons.clear();navIcon.assign(nav.size(),-1);static const GUID none{};
+        for(size_t i=0;i<nav.size();++i)if(!IsEqualGUID(nav[i].classGuid,none)){navIcon[i]=addClassIcon(nav[i].classGuid);
+            if(navIcon[i]>=0&&nav[i].parent>=0&&!nav[i].category.empty())rowIcons.push_back({nav[i].category,navIcon[i]});}
+        if(icons)TreeView_SetImageList(tree,icons,TVSIL_NORMAL);syncListIcons();
+    }
     // The tree of the entry point, as on Windows: one module (Event Viewer with its logs), or Computer Management.
     void buildTree(const Snapin& entry){
-        TreeView_DeleteAllItems(tree);nav=navigation(entry,target);std::vector<HTREEITEM> items(nav.size());HTREEITEM selected=nullptr;
+        TreeView_DeleteAllItems(tree);nav=navigation(entry,target);loadIcons();std::vector<HTREEITEM> items(nav.size());HTREEITEM selected=nullptr;
         for(size_t i=0;i<nav.size();++i){TVINSERTSTRUCTW node{};node.hParent=nav[i].parent<0?TVI_ROOT:items[nav[i].parent];node.hInsertAfter=TVI_LAST;
-            node.item.mask=TVIF_TEXT|TVIF_PARAM;node.item.pszText=const_cast<wchar_t*>(nav[i].title.c_str());node.item.lParam=LPARAM(i+1);items[i]=TreeView_InsertItem(tree,&node);
+            node.item.mask=TVIF_TEXT|TVIF_PARAM;if(navIcon[i]>=0){node.item.mask|=TVIF_IMAGE|TVIF_SELECTEDIMAGE;node.item.iImage=node.item.iSelectedImage=navIcon[i];}node.item.pszText=const_cast<wchar_t*>(nav[i].title.c_str());node.item.lParam=LPARAM(i+1);items[i]=TreeView_InsertItem(tree,&node);
             if(nav[i].snapin==active&&nav[i].file==target.logFile&&(nav[i].channel.empty()||(nav[i].parent>=0&&nav[i].channel==target.channel&&nav[nav[i].parent].parent>=0)))
                 if(!selected||nav[i].file)selected=items[i];}
         for(size_t i=0;i<nav.size();++i)if(nav[i].parent<0||nav[nav[i].parent].parent<0)TreeView_Expand(tree,items[i],TVE_EXPAND);
@@ -257,7 +277,7 @@ private:
         case WM_TIMER:if(w==1&&live&&!loading)refresh(true);return 0;
         case WM_SIZE:layout();return 0;
         case WM_SETTINGCHANGE:if(list)theme();return 0;
-        case WM_DPICHANGED:{dpi=HIWORD(w);auto r=reinterpret_cast<RECT*>(l);fonts();SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOACTIVATE|SWP_NOZORDER);layout();return 0;}
+        case WM_DPICHANGED:{dpi=HIWORD(w);auto r=reinterpret_cast<RECT*>(l);fonts();loadIcons();SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOACTIVATE|SWP_NOZORDER);layout();return 0;}
         case WM_INITMENUPOPUP:{auto menu=reinterpret_cast<HMENU>(w);const wchar_t* action=L"Edit selected setting...";
             switch(active->id){case Module::Computer:case Module::Information:action=L"Save report...";break;
             case Module::Events:action=L"Export selected event channel...";break;case Module::Devices:action=L"Scan for hardware changes";break;
@@ -301,9 +321,10 @@ private:
         case WM_COMMAND:if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE)filter();else command(LOWORD(w));return 0;
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];
                 KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
-                if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed)setColumns();cpu.reset();layout();refresh();}
+                if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed){setColumns();syncListIcons();}cpu.reset();layout();refresh();}
             if(n->idFrom==List&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&(c->uNewState&LVIS_SELECTED)&&!(c->uOldState&LVIS_SELECTED))showPreview();}
             if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;
+                if((item.mask&LVIF_IMAGE)&&item.iItem>=0&&size_t(item.iItem)<shown.size())item.iImage=active->id==Module::Devices?rowIcon(rows[shown[item.iItem]]):I_IMAGENONE;
                 if((item.mask&LVIF_TEXT)&&item.iItem>=0&&size_t(item.iItem)<shown.size()){auto& r=rows[shown[item.iItem]];static const Text none;size_t k=size_t(item.iSubItem);
                     auto& s=!r.cells.empty()?(k<r.cells.size()?r.cells[k]:none):k==0?r.name:k==1?r.type:k==2?r.value:none;lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);}}
             if(n->idFrom==List&&(n->code==NM_DBLCLK||n->code==NM_RETURN))command(Properties);return 0;}
@@ -320,7 +341,7 @@ private:
         case WM_DESTROY:{std::lock_guard guard(worker->lock);worker->quit=true;++worker->serial;worker->cv.notify_one();PostQuitMessage(0);return 0;}
         }return DefWindowProcW(h,m,w,l);
     }
-public:~Window(){if(font)DeleteObject(font);if(brush)DeleteObject(brush);}
+public:~Window(){if(font)DeleteObject(font);if(brush)DeleteObject(brush);if(icons)ImageList_Destroy(icons);}
 };
 }
 int show(const Snapin& s,Target target,WorkspaceView view){

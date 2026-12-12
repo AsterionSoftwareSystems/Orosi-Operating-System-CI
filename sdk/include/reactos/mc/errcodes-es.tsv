@@ -179,245 +179,245 @@ ERROR_MORE_DATA	234	traducido	Hay más datos disponibles.
 ERROR_VC_DISCONNECTED	240	traducido	Se canceló la sesión.
 ERROR_INVALID_EA_NAME	254	traducido	El nombre de atributo extendido especificado no es válido.
 ERROR_EA_LIST_INCONSISTENT	255	traducido	Los atributos extendidos no son coherentes.
-WAIT_TIMEOUT	258	pendiente	
-ERROR_NO_MORE_ITEMS	259	pendiente	
-ERROR_CANNOT_COPY	266	pendiente	
-ERROR_DIRECTORY	267	pendiente	
-ERROR_EAS_DIDNT_FIT	275	pendiente	
-ERROR_EA_FILE_CORRUPT	276	pendiente	
-ERROR_EA_TABLE_FULL	277	pendiente	
-ERROR_INVALID_EA_HANDLE	278	pendiente	
-ERROR_EAS_NOT_SUPPORTED	282	pendiente	
-ERROR_NOT_OWNER	288	pendiente	
-ERROR_TOO_MANY_POSTS	298	pendiente	
-ERROR_PARTIAL_COPY	299	pendiente	
-ERROR_OPLOCK_NOT_GRANTED	300	pendiente	
-ERROR_INVALID_OPLOCK_PROTOCOL	301	pendiente	
-ERROR_DISK_TOO_FRAGMENTED	302	pendiente	
-ERROR_DELETE_PENDING	303	pendiente	
-ERROR_MR_MID_NOT_FOUND	317	pendiente	
-ERROR_SCOPE_NOT_FOUND	318	pendiente	
-ERROR_INVALID_ADDRESS	487	pendiente	
-ERROR_ARITHMETIC_OVERFLOW	534	pendiente	
-ERROR_PIPE_CONNECTED	535	pendiente	
-ERROR_PIPE_LISTENING	536	pendiente	
-ERROR_ACPI_ERROR	537	pendiente	
-ERROR_ABIOS_ERROR	538	pendiente	
-ERROR_WX86_WARNING	539	pendiente	
-ERROR_WX86_ERROR	540	pendiente	
-ERROR_TIMER_NOT_CANCELED	541	pendiente	
-ERROR_UNWIND	542	pendiente	
-ERROR_BAD_STACK	543	pendiente	
-ERROR_INVALID_UNWIND_TARGET	544	pendiente	
-ERROR_INVALID_PORT_ATTRIBUTES	545	pendiente	
-ERROR_PORT_MESSAGE_TOO_LONG	546	pendiente	
-ERROR_INVALID_QUOTA_LOWER	547	pendiente	
-ERROR_DEVICE_ALREADY_ATTACHED	548	pendiente	
-ERROR_INSTRUCTION_MISALIGNMENT	549	pendiente	
-ERROR_PROFILING_NOT_STARTED	550	pendiente	
-ERROR_PROFILING_NOT_STOPPED	551	pendiente	
-ERROR_COULD_NOT_INTERPRET	552	pendiente	
-ERROR_PROFILING_AT_LIMIT	553	pendiente	
-ERROR_CANT_WAIT	554	pendiente	
-ERROR_CANT_TERMINATE_SELF	555	pendiente	
-ERROR_UNEXPECTED_MM_CREATE_ERR	556	pendiente	
-ERROR_UNEXPECTED_MM_MAP_ERROR	557	pendiente	
-ERROR_UNEXPECTED_MM_EXTEND_ERR	558	pendiente	
-ERROR_BAD_FUNCTION_TABLE	559	pendiente	
-ERROR_NO_GUID_TRANSLATION	560	pendiente	
-ERROR_INVALID_LDT_SIZE	561	pendiente	
-ERROR_INVALID_LDT_OFFSET	563	pendiente	
-ERROR_INVALID_LDT_DESCRIPTOR	564	pendiente	
-ERROR_TOO_MANY_THREADS	565	pendiente	
-ERROR_THREAD_NOT_IN_PROCESS	566	pendiente	
-ERROR_PAGEFILE_QUOTA_EXCEEDED	567	pendiente	
-ERROR_LOGON_SERVER_CONFLICT	568	pendiente	
-ERROR_SYNCHRONIZATION_REQUIRED	569	pendiente	
-ERROR_NET_OPEN_FAILED	570	pendiente	
-ERROR_IO_PRIVILEGE_FAILED	571	pendiente	
-ERROR_CONTROL_C_EXIT	572	pendiente	
-ERROR_MISSING_SYSTEMFILE	573	pendiente	
-ERROR_UNHANDLED_EXCEPTION	574	pendiente	
-ERROR_APP_INIT_FAILURE	575	pendiente	
-ERROR_PAGEFILE_CREATE_FAILED	576	pendiente	
-ERROR_NO_PAGEFILE	578	pendiente	
-ERROR_ILLEGAL_FLOAT_CONTEXT	579	pendiente	
-ERROR_NO_EVENT_PAIR	580	pendiente	
-ERROR_DOMAIN_CTRLR_CONFIG_ERROR	581	pendiente	
-ERROR_ILLEGAL_CHARACTER	582	pendiente	
-ERROR_UNDEFINED_CHARACTER	583	pendiente	
-ERROR_FLOPPY_VOLUME	584	pendiente	
-ERROR_BIOS_FAILED_TO_CONNECT_INTERRUPT	585	pendiente	
-ERROR_BACKUP_CONTROLLER	586	pendiente	
-ERROR_MUTANT_LIMIT_EXCEEDED	587	pendiente	
-ERROR_FS_DRIVER_REQUIRED	588	pendiente	
-ERROR_CANNOT_LOAD_REGISTRY_FILE	589	pendiente	
-ERROR_DEBUG_ATTACH_FAILED	590	pendiente	
-ERROR_SYSTEM_PROCESS_TERMINATED	591	pendiente	
-ERROR_DATA_NOT_ACCEPTED	592	pendiente	
-ERROR_VDM_HARD_ERROR	593	pendiente	
-ERROR_DRIVER_CANCEL_TIMEOUT	594	pendiente	
-ERROR_REPLY_MESSAGE_MISMATCH	595	pendiente	
-ERROR_LOST_WRITEBEHIND_DATA	596	pendiente	
-ERROR_CLIENT_SERVER_PARAMETERS_INVALID	597	pendiente	
-ERROR_NOT_TINY_STREAM	598	pendiente	
-ERROR_STACK_OVERFLOW_READ	599	pendiente	
-ERROR_CONVERT_TO_LARGE	600	pendiente	
-ERROR_FOUND_OUT_OF_SCOPE	601	pendiente	
-ERROR_ALLOCATE_BUCKET	602	pendiente	
-ERROR_MARSHALL_OVERFLOW	603	pendiente	
-ERROR_INVALID_VARIANT	604	pendiente	
-ERROR_BAD_COMPRESSION_BUFFER	605	pendiente	
-ERROR_AUDIT_FAILED	606	pendiente	
-ERROR_TIMER_RESOLUTION_NOT_SET	607	pendiente	
-ERROR_INSUFFICIENT_LOGON_INFO	608	pendiente	
-ERROR_BAD_DLL_ENTRYPOINT	609	pendiente	
-ERROR_BAD_SERVICE_ENTRYPOINT	610	pendiente	
-ERROR_IP_ADDRESS_CONFLICT1	611	pendiente	
-ERROR_IP_ADDRESS_CONFLICT2	612	pendiente	
-ERROR_REGISTRY_QUOTA_LIMIT	613	pendiente	
-ERROR_NO_CALLBACK_ACTIVE	614	pendiente	
-ERROR_PWD_TOO_SHORT	615	pendiente	
-ERROR_PWD_TOO_RECENT	616	pendiente	
-ERROR_PWD_HISTORY_CONFLICT	617	pendiente	
-ERROR_UNSUPPORTED_COMPRESSION	618	pendiente	
-ERROR_INVALID_HW_PROFILE	619	pendiente	
-ERROR_INVALID_PLUGPLAY_DEVICE_PATH	620	pendiente	
-ERROR_QUOTA_LIST_INCONSISTENT	621	pendiente	
-ERROR_EVALUATION_EXPIRATION	622	pendiente	
-ERROR_ILLEGAL_DLL_RELOCATION	623	pendiente	
-ERROR_DLL_INIT_FAILED_LOGOFF	624	pendiente	
-ERROR_VALIDATE_CONTINUE	625	pendiente	
-ERROR_NO_MORE_MATCHES	626	pendiente	
-ERROR_RANGE_LIST_CONFLICT	627	pendiente	
-ERROR_SERVER_SID_MISMATCH	628	pendiente	
-ERROR_CANT_ENABLE_DENY_ONLY	629	pendiente	
-ERROR_FLOAT_MULTIPLE_FAULTS	630	pendiente	
-ERROR_FLOAT_MULTIPLE_TRAPS	631	pendiente	
-ERROR_NOINTERFACE	632	pendiente	
-ERROR_DRIVER_FAILED_SLEEP	633	pendiente	
-ERROR_CORRUPT_SYSTEM_FILE	634	pendiente	
-ERROR_COMMITMENT_MINIMUM	635	pendiente	
-ERROR_PNP_RESTART_ENUMERATION	636	pendiente	
-ERROR_SYSTEM_IMAGE_BAD_SIGNATURE	637	pendiente	
-ERROR_PNP_REBOOT_REQUIRED	638	pendiente	
-ERROR_INSUFFICIENT_POWER	639	pendiente	
-ERROR_SYSTEM_SHUTDOWN	641	pendiente	
-ERROR_PORT_NOT_SET	642	pendiente	
-ERROR_DS_VERSION_CHECK_FAILURE	643	pendiente	
-ERROR_RANGE_NOT_FOUND	644	pendiente	
-ERROR_NOT_SAFE_MODE_DRIVER	646	pendiente	
-ERROR_FAILED_DRIVER_ENTRY	647	pendiente	
-ERROR_DEVICE_ENUMERATION_ERROR	648	pendiente	
-ERROR_MOUNT_POINT_NOT_RESOLVED	649	pendiente	
-ERROR_INVALID_DEVICE_OBJECT_PARAMETER	650	pendiente	
-ERROR_MCA_OCCURED	651	pendiente	
-ERROR_DRIVER_DATABASE_ERROR	652	pendiente	
-ERROR_SYSTEM_HIVE_TOO_LARGE	653	pendiente	
-ERROR_DRIVER_FAILED_PRIOR_UNLOAD	654	pendiente	
-ERROR_VOLSNAP_PREPARE_HIBERNATE	655	pendiente	
-ERROR_HIBERNATION_FAILURE	656	pendiente	
-ERROR_HUNG_DISPLAY_DRIVER_THREAD	657	pendiente	
-ERROR_FILE_SYSTEM_LIMITATION	665	pendiente	
-ERROR_ASSERTION_FAILURE	668	pendiente	
-ERROR_VERIFIER_STOP	669	pendiente	
-ERROR_WOW_ASSERTION	670	pendiente	
-ERROR_PNP_BAD_MPS_TABLE	671	pendiente	
-ERROR_PNP_TRANSLATION_FAILED	672	pendiente	
-ERROR_PNP_IRQ_TRANSLATION_FAILED	673	pendiente	
-ERROR_PNP_INVALID_ID	674	pendiente	
-ERROR_WAKE_SYSTEM_DEBUGGER	675	pendiente	
-ERROR_HANDLES_CLOSED	676	pendiente	
-ERROR_EXTRANEOUS_INFORMATION	677	pendiente	
-ERROR_RXACT_COMMIT_NECESSARY	678	pendiente	
-ERROR_MEDIA_CHECK	679	pendiente	
-ERROR_GUID_SUBSTITUTION_MADE	680	pendiente	
-ERROR_STOPPED_ON_SYMLINK	681	pendiente	
-ERROR_LONGJUMP	682	pendiente	
-ERROR_PLUGPLAY_QUERY_VETOED	683	pendiente	
-ERROR_UNWIND_CONSOLIDATE	684	pendiente	
-ERROR_REGISTRY_HIVE_RECOVERED	685	pendiente	
-ERROR_DLL_MIGHT_BE_INSECURE	686	pendiente	
-ERROR_DLL_MIGHT_BE_INCOMPATIBLE	687	pendiente	
-ERROR_DBG_EXCEPTION_NOT_HANDLED	688	pendiente	
-ERROR_DBG_REPLY_LATER	689	pendiente	
-ERROR_DBG_UNABLE_TO_PROVIDE_HANDLE	690	pendiente	
-ERROR_DBG_TERMINATE_THREAD	691	pendiente	
-ERROR_DBG_TERMINATE_PROCESS	692	pendiente	
-ERROR_DBG_CONTROL_C	693	pendiente	
-ERROR_DBG_PRINTEXCEPTION_C	694	pendiente	
-ERROR_DBG_RIPEXCEPTION	695	pendiente	
-ERROR_DBG_CONTROL_BREAK	696	pendiente	
-ERROR_DBG_COMMAND_EXCEPTION	697	pendiente	
-ERROR_OBJECT_NAME_EXISTS	698	pendiente	
-ERROR_THREAD_WAS_SUSPENDED	699	pendiente	
-ERROR_IMAGE_NOT_AT_BASE	700	pendiente	
-ERROR_RXACT_STATE_CREATED	701	pendiente	
-ERROR_SEGMENT_NOTIFICATION	702	pendiente	
-ERROR_BAD_CURRENT_DIRECTORY	703	pendiente	
-ERROR_FT_READ_RECOVERY_FROM_BACKUP	704	pendiente	
-ERROR_FT_WRITE_RECOVERY	705	pendiente	
-ERROR_IMAGE_MACHINE_TYPE_MISMATCH	706	pendiente	
-ERROR_RECEIVE_PARTIAL	707	pendiente	
-ERROR_RECEIVE_EXPEDITED	708	pendiente	
-ERROR_RECEIVE_PARTIAL_EXPEDITED	709	pendiente	
-ERROR_EVENT_DONE	710	pendiente	
-ERROR_EVENT_PENDING	711	pendiente	
-ERROR_CHECKING_FILE_SYSTEM	712	pendiente	
-ERROR_PREDEFINED_HANDLE	714	pendiente	
-ERROR_WAS_UNLOCKED	715	pendiente	
-ERROR_WAS_LOCKED	717	pendiente	
-ERROR_IMAGE_MACHINE_TYPE_MISMATCH_EXE	720	pendiente	
-ERROR_NO_YIELD_PERFORMED	721	pendiente	
-ERROR_TIMER_RESUME_IGNORED	722	pendiente	
-ERROR_ARBITRATION_UNHANDLED	723	pendiente	
-ERROR_CARDBUS_NOT_SUPPORTED	724	pendiente	
-ERROR_MP_PROCESSOR_MISMATCH	725	pendiente	
-ERROR_HIBERNATED	726	pendiente	
-ERROR_RESUME_HIBERNATION	727	pendiente	
-ERROR_FIRMWARE_UPDATED	728	pendiente	
-ERROR_DRIVERS_LEAKING_LOCKED_PAGES	729	pendiente	
-ERROR_WAKE_SYSTEM	730	pendiente	
-ERROR_ELEVATION_REQUIRED	740	pendiente	
-ERROR_REPARSE	741	pendiente	
-ERROR_OPLOCK_BREAK_IN_PROGRESS	742	pendiente	
-ERROR_VOLUME_MOUNTED	743	pendiente	
-ERROR_RXACT_COMMITTED	744	pendiente	
-ERROR_NOTIFY_CLEANUP	745	pendiente	
-ERROR_PRIMARY_TRANSPORT_CONNECT_FAILED	746	pendiente	
-ERROR_PAGE_FAULT_TRANSITION	747	pendiente	
-ERROR_PAGE_FAULT_DEMAND_ZERO	748	pendiente	
-ERROR_PAGE_FAULT_COPY_ON_WRITE	749	pendiente	
-ERROR_PAGE_FAULT_GUARD_PAGE	750	pendiente	
-ERROR_PAGE_FAULT_PAGING_FILE	751	pendiente	
-ERROR_CACHE_PAGE_LOCKED	752	pendiente	
-ERROR_CRASH_DUMP	753	pendiente	
-ERROR_BUFFER_ALL_ZEROS	754	pendiente	
-ERROR_REPARSE_OBJECT	755	pendiente	
-ERROR_RESOURCE_REQUIREMENTS_CHANGED	756	pendiente	
-ERROR_TRANSLATION_COMPLETE	757	pendiente	
-ERROR_NOTHING_TO_TERMINATE	758	pendiente	
-ERROR_PROCESS_NOT_IN_JOB	759	pendiente	
-ERROR_PROCESS_IN_JOB	760	pendiente	
-ERROR_VOLSNAP_HIBERNATE_READY	761	pendiente	
-ERROR_FSFILTER_OP_COMPLETED_SUCCESSFULLY	762	pendiente	
-ERROR_INTERRUPT_VECTOR_ALREADY_CONNECTED	763	pendiente	
-ERROR_INTERRUPT_STILL_CONNECTED	764	pendiente	
-ERROR_WAIT_FOR_OPLOCK	765	pendiente	
-ERROR_DBG_EXCEPTION_HANDLED	766	pendiente	
-ERROR_DBG_CONTINUE	767	pendiente	
-ERROR_CALLBACK_POP_STACK	768	pendiente	
-ERROR_COMPRESSION_DISABLED	769	pendiente	
-ERROR_CANTFETCHBACKWARDS	770	pendiente	
-ERROR_CANTSCROLLBACKWARDS	771	pendiente	
-ERROR_ROWSNOTRELEASED	772	pendiente	
-ERROR_BAD_ACCESSOR_FLAGS	773	pendiente	
-ERROR_ERRORS_ENCOUNTERED	774	pendiente	
-ERROR_NOT_CAPABLE	775	pendiente	
-ERROR_REQUEST_OUT_OF_SEQUENCE	776	pendiente	
-ERROR_VERSION_PARSE_ERROR	777	pendiente	
-ERROR_BADSTARTPOSITION	778	pendiente	
-ERROR_EA_ACCESS_DENIED	994	pendiente	
+WAIT_TIMEOUT	258	traducido	Se agotó el tiempo de espera de la operación de espera.
+ERROR_NO_MORE_ITEMS	259	traducido	No hay más datos disponibles.
+ERROR_CANNOT_COPY	266	traducido	No se pueden usar las funciones de copia.
+ERROR_DIRECTORY	267	traducido	El nombre del directorio no es válido.
+ERROR_EAS_DIDNT_FIT	275	traducido	Los atributos extendidos no cabían en el búfer.
+ERROR_EA_FILE_CORRUPT	276	traducido	El archivo de atributos extendidos del sistema de archivos montado está dañado.
+ERROR_EA_TABLE_FULL	277	traducido	El archivo de tabla de atributos extendidos está lleno.
+ERROR_INVALID_EA_HANDLE	278	traducido	El identificador de atributo extendido especificado no es válido.
+ERROR_EAS_NOT_SUPPORTED	282	traducido	El sistema de archivos montado no admite atributos extendidos.
+ERROR_NOT_OWNER	288	traducido	Se intentó liberar una exclusión mutua que no pertenece al autor de la llamada.
+ERROR_TOO_MANY_POSTS	298	traducido	Se realizaron demasiadas publicaciones en un semáforo.
+ERROR_PARTIAL_COPY	299	traducido	Solo se completó parte de una solicitud de ReadProcessMemory o WriteProcessMemory.
+ERROR_OPLOCK_NOT_GRANTED	300	traducido	Se denegó la solicitud de bloqueo oportunista.
+ERROR_INVALID_OPLOCK_PROTOCOL	301	traducido	El sistema recibió una confirmación de bloqueo oportunista no válida.
+ERROR_DISK_TOO_FRAGMENTED	302	traducido	El volumen está demasiado fragmentado para completar esta operación.
+ERROR_DELETE_PENDING	303	traducido	No se puede abrir el archivo porque se está eliminando.
+ERROR_MR_MID_NOT_FOUND	317	traducido	El sistema no puede encontrar el texto del mensaje número 0x%1 en el archivo de mensajes de %2.
+ERROR_SCOPE_NOT_FOUND	318	traducido	No se encontró el ámbito especificado.
+ERROR_INVALID_ADDRESS	487	traducido	Se intentó obtener acceso a una dirección no válida.
+ERROR_ARITHMETIC_OVERFLOW	534	traducido	El resultado aritmético superó los 32 bits.
+ERROR_PIPE_CONNECTED	535	traducido	Hay un proceso en el otro extremo de la canalización.
+ERROR_PIPE_LISTENING	536	traducido	Esperando a que un proceso abra el otro extremo de la canalización.
+ERROR_ACPI_ERROR	537	traducido	Se produjo un error en el subsistema ACPI.
+ERROR_ABIOS_ERROR	538	traducido	Se produjo un error en el subsistema ABIOS
+ERROR_WX86_WARNING	539	traducido	Se produjo una advertencia en el subsistema WX86.
+ERROR_WX86_ERROR	540	traducido	Se produjo un error en el subsistema WX86.
+ERROR_TIMER_NOT_CANCELED	541	traducido	Se intentó cancelar o establecer un temporizador que tiene una APC asociada, y el subproceso en cuestión no es el que estableció originalmente el temporizador con una rutina APC asociada.
+ERROR_UNWIND	542	traducido	Código de excepción de desenredo.
+ERROR_BAD_STACK	543	traducido	Se encontró una pila no válida o no alineada durante una operación de desenredo.
+ERROR_INVALID_UNWIND_TARGET	544	traducido	Se encontró un destino de desenredo no válido durante una operación de desenredo.
+ERROR_INVALID_PORT_ATTRIBUTES	545	traducido	Se especificaron atributos de objeto no válidos a NtCreatePort o atributos de puerto no válidos a NtConnectPort
+ERROR_PORT_MESSAGE_TOO_LONG	546	traducido	La longitud del mensaje pasado a NtRequestPort o NtRequestWaitReplyPort era mayor que el máximo permitido por el puerto.
+ERROR_INVALID_QUOTA_LOWER	547	traducido	Se intentó reducir un límite de cuota por debajo del uso actual.
+ERROR_DEVICE_ALREADY_ATTACHED	548	traducido	Se intentó asociar un dispositivo que ya estaba asociado a otro dispositivo.
+ERROR_INSTRUCTION_MISALIGNMENT	549	traducido	Se intentó ejecutar una instrucción en una dirección no alineada y el sistema host no admite referencias a instrucciones no alineadas.
+ERROR_PROFILING_NOT_STARTED	550	traducido	La generación de perfiles no se inició.
+ERROR_PROFILING_NOT_STOPPED	551	traducido	La generación de perfiles no se detuvo.
+ERROR_COULD_NOT_INTERPRET	552	traducido	La ACL pasada no contenía la información mínima necesaria.
+ERROR_PROFILING_AT_LIMIT	553	traducido	El número de objetos de generación de perfiles activos está en el máximo y no se pueden iniciar más.
+ERROR_CANT_WAIT	554	traducido	Indica que una operación no puede continuar sin bloquearse a la espera de E/S.
+ERROR_CANT_TERMINATE_SELF	555	traducido	Indica que un subproceso intentó finalizarse a sí mismo de forma predeterminada (llamó a NtTerminateThread con NULL) y era el último subproceso del proceso actual.
+ERROR_UNEXPECTED_MM_CREATE_ERR	556	traducido	Si se devuelve un error de MM que no está definido en el filtro FsRtl estándar, se convierte en uno de los siguientes errores, que sí está garantizado en el filtro. En este caso se pierde información, pero el filtro controla la excepción correctamente.
+ERROR_UNEXPECTED_MM_MAP_ERROR	557	traducido	Si se devuelve un error de MM que no está definido en el filtro FsRtl estándar, se convierte en uno de los siguientes errores, que sí está garantizado en el filtro. En este caso se pierde información, pero el filtro controla la excepción correctamente.
+ERROR_UNEXPECTED_MM_EXTEND_ERR	558	traducido	Si se devuelve un error de MM que no está definido en el filtro FsRtl estándar, se convierte en uno de los siguientes errores, que sí está garantizado en el filtro. En este caso se pierde información, pero el filtro controla la excepción correctamente.
+ERROR_BAD_FUNCTION_TABLE	559	traducido	Se encontró una tabla de funciones con formato incorrecto durante una operación de desenredo.
+ERROR_NO_GUID_TRANSLATION	560	traducido	Indica que se intentó asignar protección a un archivo o directorio del sistema de archivos y uno de los SID del descriptor de seguridad no se pudo traducir a un GUID que el sistema de archivos pudiera almacenar. Esto hace que falle el intento de protección, lo que puede hacer que falle un intento de creación de archivo.
+ERROR_INVALID_LDT_SIZE	561	traducido	Indica que se intentó aumentar una LDT estableciendo su tamaño, o que el tamaño no era un número par de selectores.
+ERROR_INVALID_LDT_OFFSET	563	traducido	Indica que el valor inicial de la información de la LDT no era un múltiplo entero del tamaño del selector.
+ERROR_INVALID_LDT_DESCRIPTOR	564	traducido	Indica que el usuario proporcionó un descriptor no válido al intentar configurar descriptores de LDT.
+ERROR_TOO_MANY_THREADS	565	traducido	Indica que un proceso tiene demasiados subprocesos para realizar la acción solicitada. Por ejemplo, la asignación de un token principal solo puede realizarse cuando un proceso tiene cero o un subproceso.
+ERROR_THREAD_NOT_IN_PROCESS	566	traducido	Se intentó operar con un subproceso de un proceso concreto, pero el subproceso especificado no pertenece al proceso especificado.
+ERROR_PAGEFILE_QUOTA_EXCEEDED	567	traducido	Se superó la cuota del archivo de paginación.
+ERROR_LOGON_SERVER_CONFLICT	568	traducido	El servicio Netlogon no puede iniciarse porque otro servicio Netlogon en ejecución en el dominio entra en conflicto con el rol especificado.
+ERROR_SYNCHRONIZATION_REQUIRED	569	traducido	La base de datos SAM de un servidor Windows está considerablemente desincronizada respecto a la copia del controlador de dominio. Se requiere una sincronización completa.
+ERROR_NET_OPEN_FAILED	570	traducido	Error en la API NtCreateFile. Este error nunca debería devolverse a una aplicación; es un marcador de posición que usa el redirector de LAN Manager de Windows en sus rutinas internas de asignación de errores.
+ERROR_IO_PRIVILEGE_FAILED	571	traducido	No se pudieron cambiar los permisos de E/S del proceso.
+ERROR_CONTROL_C_EXIT	572	traducido	La aplicación finalizó como resultado de CTRL+C.
+ERROR_MISSING_SYSTEMFILE	573	traducido	El archivo del sistema necesario %hs está dañado o falta.
+ERROR_UNHANDLED_EXCEPTION	574	traducido	Se produjo la excepción %s (0x%08lx) en la aplicación en la ubicación 0x%08lx.
+ERROR_APP_INIT_FAILURE	575	traducido	La aplicación no se pudo inicializar correctamente (0x%lx). Haga clic en Aceptar para finalizar la aplicación.
+ERROR_PAGEFILE_CREATE_FAILED	576	traducido	Error al crear el archivo de paginación %hs (%lx). El tamaño solicitado era %ld.
+ERROR_NO_PAGEFILE	578	traducido	No se especificó ningún archivo de paginación en la configuración del sistema.
+ERROR_ILLEGAL_FLOAT_CONTEXT	579	traducido	Una aplicación en modo real emitió una instrucción de punto flotante y no hay hardware de punto flotante presente.
+ERROR_NO_EVENT_PAIR	580	traducido	Se realizó una operación de sincronización de par de eventos mediante el objeto de par de eventos cliente/servidor específico del subproceso, pero no había ningún objeto de par de eventos asociado al subproceso.
+ERROR_DOMAIN_CTRLR_CONFIG_ERROR	581	traducido	Un servidor Windows tiene una configuración incorrecta.
+ERROR_ILLEGAL_CHARACTER	582	traducido	Se encontró un carácter no permitido. En un juego de caracteres multibyte esto incluye un byte inicial sin el byte final correspondiente. En el juego de caracteres Unicode esto incluye los caracteres 0xFFFF y 0xFFFE.
+ERROR_UNDEFINED_CHARACTER	583	traducido	El carácter Unicode no está definido en el juego de caracteres Unicode instalado en el sistema.
+ERROR_FLOPPY_VOLUME	584	traducido	El archivo de paginación no se puede crear en un disquete.
+ERROR_BIOS_FAILED_TO_CONNECT_INTERRUPT	585	traducido	El BIOS del sistema no pudo conectar una interrupción del sistema con el dispositivo o el bus al que está conectado el dispositivo.
+ERROR_BACKUP_CONTROLLER	586	traducido	Esta operación solo se permite en el controlador de dominio principal del dominio.
+ERROR_MUTANT_LIMIT_EXCEEDED	587	traducido	Se intentó adquirir una exclusión mutua de forma que se habría superado su recuento máximo.
+ERROR_FS_DRIVER_REQUIRED	588	traducido	Se obtuvo acceso a un volumen que requiere un controlador de sistema de archivos que todavía no se ha cargado.
+ERROR_CANNOT_LOAD_REGISTRY_FILE	589	traducido	El Registro no puede cargar el subárbol (archivo) %hs ni su registro de transacciones o copia alternativa. Está dañado, falta o no se puede escribir.
+ERROR_DEBUG_ATTACH_FAILED	590	traducido	Se produjo un error inesperado al procesar una solicitud de la API DebugActiveProcess. Puede elegir Aceptar para finalizar el proceso o Cancelar para omitir el error.
+ERROR_SYSTEM_PROCESS_TERMINATED	591	traducido	El proceso del sistema %hs finalizó de forma inesperada con el estado 0x%08x (0x%08x 0x%08x). El sistema se apagó.
+ERROR_DATA_NOT_ACCEPTED	592	traducido	El cliente TDI no pudo controlar los datos recibidos durante una indicación.
+ERROR_VDM_HARD_ERROR	593	traducido	NTVDM encontró un error grave.
+ERROR_DRIVER_CANCEL_TIMEOUT	594	traducido	El controlador %hs no pudo completar una solicitud de E/S cancelada en el tiempo asignado.
+ERROR_REPLY_MESSAGE_MISMATCH	595	traducido	Se intentó responder a un mensaje LPC, pero el subproceso especificado por el identificador de cliente del mensaje no estaba esperando ese mensaje.
+ERROR_LOST_WRITEBEHIND_DATA	596	traducido	Orosi no pudo guardar todos los datos del archivo %hs. Los datos se perdieron. Este error puede deberse a un error del hardware del equipo o de la conexión de red. Intente guardar este archivo en otro lugar.
+ERROR_CLIENT_SERVER_PARAMETERS_INVALID	597	traducido	Los parámetros pasados al servidor en la ventana de memoria compartida cliente/servidor no eran válidos. Es posible que se hayan colocado demasiados datos en la ventana de memoria compartida.
+ERROR_NOT_TINY_STREAM	598	traducido	La secuencia no es una secuencia pequeña.
+ERROR_STACK_OVERFLOW_READ	599	traducido	La solicitud debe ser controlada por el código de desbordamiento de pila.
+ERROR_CONVERT_TO_LARGE	600	traducido	Códigos de estado internos de OFS que indican cómo se controla una operación de asignación. Se reintenta después de mover el onode contenedor o la secuencia de extensiones se convierte en una secuencia grande.
+ERROR_FOUND_OUT_OF_SCOPE	601	traducido	Al intentar encontrar el objeto se encontró un objeto con el mismo identificador en el volumen, pero está fuera del ámbito del identificador usado para la operación.
+ERROR_ALLOCATE_BUCKET	602	traducido	La matriz de depósitos debe ampliarse. Reintente la transacción después de hacerlo.
+ERROR_MARSHALL_OVERFLOW	603	traducido	El búfer de serialización usuario/kernel se desbordó.
+ERROR_INVALID_VARIANT	604	traducido	La estructura variant proporcionada contiene datos no válidos.
+ERROR_BAD_COMPRESSION_BUFFER	605	traducido	El búfer especificado contiene datos con formato incorrecto.
+ERROR_AUDIT_FAILED	606	traducido	Error al intentar generar una auditoría de seguridad.
+ERROR_TIMER_RESOLUTION_NOT_SET	607	traducido	El proceso actual no había establecido previamente la resolución del temporizador.
+ERROR_INSUFFICIENT_LOGON_INFO	608	traducido	No hay suficiente información de cuenta para iniciar la sesión.
+ERROR_BAD_DLL_ENTRYPOINT	609	traducido	La biblioteca de vínculos dinámicos %hs no está escrita correctamente. El puntero de pila quedó en un estado incoherente. El punto de entrada debe declararse como WINAPI o STDCALL. Seleccione SÍ para que falle la carga de la DLL. Seleccione NO para continuar la ejecución. Si selecciona NO, la aplicación puede funcionar incorrectamente.
+ERROR_BAD_SERVICE_ENTRYPOINT	610	traducido	El servicio %hs no está escrito correctamente. El puntero de pila quedó en un estado incoherente. El punto de entrada de la devolución de llamada debe declararse como WINAPI o STDCALL. Si selecciona Aceptar, el servicio continuará funcionando. Sin embargo, el proceso del servicio puede funcionar incorrectamente.
+ERROR_IP_ADDRESS_CONFLICT1	611	traducido	Hay un conflicto de dirección IP con otro sistema de la red
+ERROR_IP_ADDRESS_CONFLICT2	612	traducido	Hay un conflicto de dirección IP con otro sistema de la red
+ERROR_REGISTRY_QUOTA_LIMIT	613	traducido	El sistema alcanzó el tamaño máximo permitido para la parte del sistema del Registro. Se omitirán las solicitudes de almacenamiento adicionales.
+ERROR_NO_CALLBACK_ACTIVE	614	traducido	No se puede ejecutar un servicio del sistema de retorno de devolución de llamada cuando no hay ninguna devolución de llamada activa.
+ERROR_PWD_TOO_SHORT	615	traducido	La contraseña proporcionada es demasiado corta para cumplir la directiva de su cuenta de usuario. Elija una contraseña más larga.
+ERROR_PWD_TOO_RECENT	616	traducido	La directiva de su cuenta de usuario no permite cambiar la contraseña con demasiada frecuencia. Esto evita que los usuarios vuelvan a una contraseña conocida pero posiblemente descubierta. Si cree que su contraseña está en peligro, póngase en contacto con el administrador de inmediato para que le asigne una nueva.
+ERROR_PWD_HISTORY_CONFLICT	617	traducido	Intentó cambiar la contraseña por una que ya usó anteriormente. La directiva de su cuenta de usuario no lo permite. Elija una contraseña que no haya usado antes.
+ERROR_UNSUPPORTED_COMPRESSION	618	traducido	No se admite el formato de compresión especificado.
+ERROR_INVALID_HW_PROFILE	619	traducido	La configuración del perfil de hardware especificado no es válida.
+ERROR_INVALID_PLUGPLAY_DEVICE_PATH	620	traducido	La ruta de dispositivo Plug and Play del Registro especificada no es válida.
+ERROR_QUOTA_LIST_INCONSISTENT	621	traducido	La lista de cuotas especificada es internamente incoherente con su descriptor.
+ERROR_EVALUATION_EXPIRATION	622	traducido	El período de evaluación de esta instalación de Windows expiró. Este sistema se apagará en 1 hora. Para restaurar el acceso a esta instalación de Windows, actualícela con una distribución con licencia de este producto.
+ERROR_ILLEGAL_DLL_RELOCATION	623	traducido	La DLL del sistema %hs se reubicó en memoria. La aplicación no se ejecutará correctamente. La reubicación se produjo porque la DLL %hs ocupaba un intervalo de direcciones reservado para las DLL del sistema de Orosi. Póngase en contacto con el proveedor de la DLL para obtener una nueva.
+ERROR_DLL_INIT_FAILED_LOGOFF	624	traducido	La aplicación no se pudo inicializar porque la estación de ventanas se está cerrando.
+ERROR_VALIDATE_CONTINUE	625	traducido	El proceso de validación debe continuar con el paso siguiente.
+ERROR_NO_MORE_MATCHES	626	traducido	No hay más coincidencias para la enumeración de índice actual.
+ERROR_RANGE_LIST_CONFLICT	627	traducido	No se pudo agregar el intervalo a la lista de intervalos debido a un conflicto.
+ERROR_SERVER_SID_MISMATCH	628	traducido	El proceso del servidor se está ejecutando con un SID distinto del que requiere el cliente.
+ERROR_CANT_ENABLE_DENY_ONLY	629	traducido	No se puede habilitar un grupo marcado como solo para denegar.
+ERROR_FLOAT_MULTIPLE_FAULTS	630	traducido	Varios errores de punto flotante.
+ERROR_FLOAT_MULTIPLE_TRAPS	631	traducido	Varias trampas de punto flotante.
+ERROR_NOINTERFACE	632	traducido	No se admite la interfaz solicitada.
+ERROR_DRIVER_FAILED_SLEEP	633	traducido	El controlador %hs no admite el modo de espera. Actualizar este controlador puede permitir que el sistema entre en modo de espera.
+ERROR_CORRUPT_SYSTEM_FILE	634	traducido	El archivo del sistema %1 se dañó y se reemplazó.
+ERROR_COMMITMENT_MINIMUM	635	traducido	El sistema tiene poca memoria virtual. Orosi está aumentando el tamaño del archivo de paginación de memoria virtual. Durante este proceso, es posible que se denieguen solicitudes de memoria de algunas aplicaciones. Para obtener más información, consulte la Ayuda.
+ERROR_PNP_RESTART_ENUMERATION	636	traducido	Se quitó un dispositivo, por lo que debe reiniciarse la enumeración.
+ERROR_SYSTEM_IMAGE_BAD_SIGNATURE	637	traducido	La imagen del sistema %s no está firmada correctamente. El archivo se reemplazó por el archivo firmado. El sistema se apagó.
+ERROR_PNP_REBOOT_REQUIRED	638	traducido	El dispositivo no se iniciará sin reiniciar.
+ERROR_INSUFFICIENT_POWER	639	traducido	No hay suficiente energía para completar la operación solicitada.
+ERROR_SYSTEM_SHUTDOWN	641	traducido	El sistema se está apagando.
+ERROR_PORT_NOT_SET	642	traducido	Se intentó quitar el puerto de depuración de un proceso, pero no había ningún puerto asociado al proceso.
+ERROR_DS_VERSION_CHECK_FAILURE	643	traducido	Esta versión de Orosi no es compatible con la versión de comportamiento del bosque de directorio, del dominio o del controlador de dominio.
+ERROR_RANGE_NOT_FOUND	644	traducido	No se pudo encontrar el intervalo especificado en la lista de intervalos.
+ERROR_NOT_SAFE_MODE_DRIVER	646	traducido	El controlador no se cargó porque el sistema está iniciando en modo seguro.
+ERROR_FAILED_DRIVER_ENTRY	647	traducido	El controlador no se cargó porque falló su llamada de inicialización.
+ERROR_DEVICE_ENUMERATION_ERROR	648	traducido	\"%hs\" encontró un error al aplicar energía o al leer la configuración del dispositivo. Puede deberse a un error del hardware o a una conexión deficiente.
+ERROR_MOUNT_POINT_NOT_RESOLVED	649	traducido	Error en la operación de creación porque el nombre contenía al menos un punto de montaje que se resuelve en un volumen al que no está asociado el objeto de dispositivo especificado.
+ERROR_INVALID_DEVICE_OBJECT_PARAMETER	650	traducido	El parámetro de objeto de dispositivo no es un objeto de dispositivo válido o no está asociado al volumen especificado por el nombre de archivo.
+ERROR_MCA_OCCURED	651	traducido	Se produjo un error de comprobación de la máquina. Consulte el registro de eventos del sistema para obtener más información.
+ERROR_DRIVER_DATABASE_ERROR	652	traducido	Se produjo el error [%2] al procesar la base de datos de controladores.
+ERROR_SYSTEM_HIVE_TOO_LARGE	653	traducido	El tamaño del subárbol del sistema superó su límite.
+ERROR_DRIVER_FAILED_PRIOR_UNLOAD	654	traducido	No se pudo cargar el controlador porque una versión anterior del controlador sigue en memoria.
+ERROR_VOLSNAP_PREPARE_HIBERNATE	655	traducido	Espere mientras el servicio de instantáneas de volumen prepara el volumen %hs para la hibernación.
+ERROR_HIBERNATION_FAILURE	656	traducido	El sistema no pudo hibernar (el código de error es %hs). La hibernación se deshabilitará hasta que se reinicie el sistema.
+ERROR_HUNG_DISPLAY_DRIVER_THREAD	657	traducido	El controlador de pantalla %hs dejó de funcionar con normalidad. Guarde su trabajo y reinicie el sistema para restaurar la funcionalidad completa de la pantalla. La próxima vez que reinicie el equipo se mostrará un cuadro de diálogo que le permitirá informar de este error a Microsoft.
+ERROR_FILE_SYSTEM_LIMITATION	665	traducido	No se pudo completar la operación solicitada debido a una limitación del sistema de archivos.
+ERROR_ASSERTION_FAILURE	668	traducido	Se produjo un error de aserción.
+ERROR_VERIFIER_STOP	669	traducido	El comprobador de aplicaciones encontró un error en el proceso actual.
+ERROR_WOW_ASSERTION	670	traducido	Error de aserción de WOW.
+ERROR_PNP_BAD_MPS_TABLE	671	traducido	Falta un dispositivo en la tabla MPS del BIOS del sistema. Este dispositivo no se usará. Póngase en contacto con el proveedor del sistema para obtener una actualización del BIOS.
+ERROR_PNP_TRANSLATION_FAILED	672	traducido	Un traductor no pudo traducir recursos.
+ERROR_PNP_IRQ_TRANSLATION_FAILED	673	traducido	Un traductor de IRQ no pudo traducir recursos.
+ERROR_PNP_INVALID_ID	674	traducido	El controlador %2 devolvió un identificador no válido para un dispositivo secundario (%3).
+ERROR_WAKE_SYSTEM_DEBUGGER	675	traducido	Una interrupción activó el depurador del sistema.
+ERROR_HANDLES_CLOSED	676	traducido	Los identificadores de objetos se cerraron automáticamente como resultado de la operación solicitada.
+ERROR_EXTRANEOUS_INFORMATION	677	traducido	La lista de control de acceso (ACL) especificada contenía más información de la esperada.
+ERROR_RXACT_COMMIT_NECESSARY	678	traducido	Este estado de nivel de advertencia indica que ya existe el estado de transacción para el subárbol del Registro, pero que una confirmación de transacción anterior se anuló. La confirmación NO se completó, pero tampoco se revirtió (por lo que todavía puede confirmarse si se desea).
+ERROR_MEDIA_CHECK	679	traducido	Es posible que el medio haya cambiado.
+ERROR_GUID_SUBSTITUTION_MADE	680	traducido	Durante la traducción de un identificador global (GUID) a un identificador de seguridad (SID) de Windows no se encontró ningún prefijo de GUID definido administrativamente. Se usó un prefijo sustituto que no compromete la seguridad del sistema; sin embargo, puede proporcionar un acceso más restrictivo del previsto.
+ERROR_STOPPED_ON_SYMLINK	681	traducido	La operación de creación se detuvo al alcanzar un vínculo simbólico.
+ERROR_LONGJUMP	682	traducido	Se ejecutó un salto largo.
+ERROR_PLUGPLAY_QUERY_VETOED	683	traducido	La operación de consulta Plug and Play no se realizó correctamente.
+ERROR_UNWIND_CONSOLIDATE	684	traducido	Se ejecutó una consolidación de marcos.
+ERROR_REGISTRY_HIVE_RECOVERED	685	traducido	El subárbol (archivo) del Registro %hs estaba dañado y se recuperó. Es posible que se hayan perdido algunos datos.
+ERROR_DLL_MIGHT_BE_INSECURE	686	traducido	La aplicación está intentando ejecutar código ejecutable del módulo %hs. Puede no ser seguro. Hay una alternativa disponible, %hs. ¿Debe la aplicación usar el módulo seguro %hs?
+ERROR_DLL_MIGHT_BE_INCOMPATIBLE	687	traducido	La aplicación está cargando código ejecutable del módulo %hs. Es seguro, pero puede ser incompatible con versiones anteriores del sistema operativo. Hay una alternativa disponible, %hs. ¿Debe la aplicación usar el módulo seguro %hs?
+ERROR_DBG_EXCEPTION_NOT_HANDLED	688	traducido	El depurador no controló la excepción.
+ERROR_DBG_REPLY_LATER	689	traducido	El depurador responderá más tarde.
+ERROR_DBG_UNABLE_TO_PROVIDE_HANDLE	690	traducido	El depurador no puede proporcionar un identificador.
+ERROR_DBG_TERMINATE_THREAD	691	traducido	El depurador finalizó el subproceso.
+ERROR_DBG_TERMINATE_PROCESS	692	traducido	El depurador finalizó el proceso.
+ERROR_DBG_CONTROL_C	693	traducido	El depurador recibió Control+C.
+ERROR_DBG_PRINTEXCEPTION_C	694	traducido	El depurador imprimió la excepción en Control+C.
+ERROR_DBG_RIPEXCEPTION	695	traducido	El depurador recibió una excepción RIP.
+ERROR_DBG_CONTROL_BREAK	696	traducido	El depurador recibió Control+Inter.
+ERROR_DBG_COMMAND_EXCEPTION	697	traducido	Excepción de comunicación de comandos del depurador.
+ERROR_OBJECT_NAME_EXISTS	698	traducido	Se intentó crear un objeto y el nombre del objeto ya existía.
+ERROR_THREAD_WAS_SUSPENDED	699	traducido	Se produjo una finalización de subproceso mientras el subproceso estaba suspendido. El subproceso se reanudó y la finalización continuó.
+ERROR_IMAGE_NOT_AT_BASE	700	traducido	No se pudo asignar un archivo de imagen en la dirección especificada en el archivo de imagen. Deben realizarse correcciones locales en esta imagen.
+ERROR_RXACT_STATE_CREATED	701	traducido	Este estado de nivel informativo indica que el estado de transacción del subárbol del Registro especificado todavía no existía y tuvo que crearse.
+ERROR_SEGMENT_NOTIFICATION	702	traducido	Una máquina virtual DOS (VDM) está cargando, descargando o moviendo la imagen de un segmento de un programa de MS-DOS o Win16. Se genera una excepción para que un depurador pueda cargar, descargar o realizar el seguimiento de símbolos y puntos de interrupción en estos segmentos de 16 bits.
+ERROR_BAD_CURRENT_DIRECTORY	703	traducido	El proceso no puede cambiar al directorio actual de inicio %hs. Seleccione Aceptar para establecer el directorio actual en %hs, o Cancelar para salir.
+ERROR_FT_READ_RECOVERY_FROM_BACKUP	704	traducido	Para satisfacer una solicitud de lectura, el sistema de archivos tolerante a errores de NT leyó correctamente los datos solicitados de una copia redundante. Esto se hizo porque el sistema de archivos encontró un error en un miembro del volumen tolerante a errores, pero no pudo reasignar el área defectuosa del dispositivo.
+ERROR_FT_WRITE_RECOVERY	705	traducido	Para satisfacer una solicitud de escritura, el sistema de archivos tolerante a errores de NT escribió correctamente una copia redundante de la información. Esto se hizo porque el sistema de archivos encontró un error en un miembro del volumen tolerante a errores, pero no pudo reasignar el área defectuosa del dispositivo.
+ERROR_IMAGE_MACHINE_TYPE_MISMATCH	706	traducido	El archivo de imagen %hs es válido, pero es para un tipo de equipo distinto del equipo actual. Seleccione Aceptar para continuar o Cancelar para que falle la carga de la DLL.
+ERROR_RECEIVE_PARTIAL	707	traducido	El transporte de red devolvió datos parciales a su cliente. Los datos restantes se enviarán más tarde.
+ERROR_RECEIVE_EXPEDITED	708	traducido	El transporte de red devolvió a su cliente datos marcados como urgentes por el sistema remoto.
+ERROR_RECEIVE_PARTIAL_EXPEDITED	709	traducido	El transporte de red devolvió datos parciales a su cliente, marcados como urgentes por el sistema remoto. Los datos restantes se enviarán más tarde.
+ERROR_EVENT_DONE	710	traducido	La indicación TDI se completó correctamente.
+ERROR_EVENT_PENDING	711	traducido	La indicación TDI pasó al estado pendiente.
+ERROR_CHECKING_FILE_SYSTEM	712	traducido	Comprobando el sistema de archivos en %wZ.
+ERROR_PREDEFINED_HANDLE	714	traducido	Un identificador predefinido hace referencia a la clave del Registro especificada.
+ERROR_WAS_UNLOCKED	715	traducido	La protección de una página bloqueada se cambió a 'Sin acceso' y la página se desbloqueó de la memoria y del proceso.
+ERROR_WAS_LOCKED	717	traducido	Una de las páginas que se iban a bloquear ya estaba bloqueada.
+ERROR_IMAGE_MACHINE_TYPE_MISMATCH_EXE	720	traducido	El archivo de imagen %hs es válido, pero es para un tipo de equipo distinto del equipo actual.
+ERROR_NO_YIELD_PERFORMED	721	traducido	Se realizó una cesión de ejecución y no había ningún subproceso disponible para ejecutarse.
+ERROR_TIMER_RESUME_IGNORED	722	traducido	Se omitió la marca de reanudación pasada a una API de temporizador.
+ERROR_ARBITRATION_UNHANDLED	723	traducido	El árbitro delegó el arbitraje de estos recursos en su elemento principal.
+ERROR_CARDBUS_NOT_SUPPORTED	724	traducido	El dispositivo \"%hs\" detectó una tarjeta CardBus en su ranura, pero el firmware de este sistema no está configurado para permitir que el controlador CardBus funcione en modo CardBus. El sistema operativo solo aceptará actualmente tarjetas PC Card de 16 bits (R2) en este controlador.
+ERROR_MP_PROCESSOR_MISMATCH	725	traducido	Las CPU de este sistema multiprocesador no tienen todas el mismo nivel de revisión. Para usar todos los procesadores, el sistema operativo se limita a las características del procesador menos capaz del sistema. Si se producen problemas con este sistema, póngase en contacto con el fabricante de la CPU para saber si se admite esta combinación de procesadores.
+ERROR_HIBERNATED	726	traducido	El sistema entró en hibernación.
+ERROR_RESUME_HIBERNATION	727	traducido	El sistema se reanudó desde la hibernación.
+ERROR_FIRMWARE_UPDATED	728	traducido	Orosi detectó que el firmware del sistema (BIOS) se actualizó [fecha del firmware anterior = %2, fecha del firmware actual %3].
+ERROR_DRIVERS_LEAKING_LOCKED_PAGES	729	traducido	Un controlador de dispositivo está perdiendo páginas de E/S bloqueadas, lo que degrada el sistema. El sistema habilitó automáticamente el código de seguimiento para intentar detectar al responsable.
+ERROR_WAKE_SYSTEM	730	traducido	El sistema se activó
+ERROR_ELEVATION_REQUIRED	740	traducido	La operación solicitada requiere elevación.
+ERROR_REPARSE	741	traducido	El Administrador de objetos debe realizar un reanálisis porque el nombre del archivo dio como resultado un vínculo simbólico.
+ERROR_OPLOCK_BREAK_IN_PROGRESS	742	traducido	Una operación de apertura o creación se completó mientras se interrumpía un bloqueo oportunista.
+ERROR_VOLUME_MOUNTED	743	traducido	Un sistema de archivos montó un volumen nuevo.
+ERROR_RXACT_COMMITTED	744	traducido	Este estado de nivel correcto indica que ya existe el estado de transacción para el subárbol del Registro, pero que una confirmación de transacción anterior se anuló. La confirmación ya se completó.
+ERROR_NOTIFY_CLEANUP	745	traducido	Indica que una solicitud de notificación de cambios se completó porque se cerró el identificador que la realizó.
+ERROR_PRIMARY_TRANSPORT_CONNECT_FAILED	746	traducido	Se intentó conectar con el servidor remoto %hs en el transporte principal, pero la conexión falló. El equipo SÍ pudo conectarse en un transporte secundario.
+ERROR_PAGE_FAULT_TRANSITION	747	traducido	El error de página fue un error de transición.
+ERROR_PAGE_FAULT_DEMAND_ZERO	748	traducido	El error de página fue un error de página a cero bajo demanda.
+ERROR_PAGE_FAULT_COPY_ON_WRITE	749	traducido	El error de página fue un error de página a cero bajo demanda.
+ERROR_PAGE_FAULT_GUARD_PAGE	750	traducido	El error de página fue un error de página a cero bajo demanda.
+ERROR_PAGE_FAULT_PAGING_FILE	751	traducido	El error de página se resolvió leyendo de un dispositivo de almacenamiento secundario.
+ERROR_CACHE_PAGE_LOCKED	752	traducido	La página en caché se bloqueó durante la operación.
+ERROR_CRASH_DUMP	753	traducido	Existe un volcado de memoria en el archivo de paginación.
+ERROR_BUFFER_ALL_ZEROS	754	traducido	El búfer especificado contiene solo ceros.
+ERROR_REPARSE_OBJECT	755	traducido	El Administrador de objetos debe realizar un reanálisis porque el nombre del archivo dio como resultado un vínculo simbólico.
+ERROR_RESOURCE_REQUIREMENTS_CHANGED	756	traducido	El dispositivo superó una consulta de detención y sus requisitos de recursos cambiaron.
+ERROR_TRANSLATION_COMPLETE	757	traducido	El traductor tradujo estos recursos al espacio global y no deben realizarse más traducciones.
+ERROR_NOTHING_TO_TERMINATE	758	traducido	El proceso que se está finalizando no tiene subprocesos que finalizar.
+ERROR_PROCESS_NOT_IN_JOB	759	traducido	El proceso especificado no forma parte de un trabajo.
+ERROR_PROCESS_IN_JOB	760	traducido	El proceso especificado forma parte de un trabajo.
+ERROR_VOLSNAP_HIBERNATE_READY	761	traducido	El sistema ya está listo para la hibernación.
+ERROR_FSFILTER_OP_COMPLETED_SUCCESSFULLY	762	traducido	Un sistema de archivos o un controlador de filtro de sistema de archivos completó correctamente una operación FsFilter.
+ERROR_INTERRUPT_VECTOR_ALREADY_CONNECTED	763	traducido	El vector de interrupción especificado ya estaba conectado.
+ERROR_INTERRUPT_STILL_CONNECTED	764	traducido	El vector de interrupción especificado sigue conectado.
+ERROR_WAIT_FOR_OPLOCK	765	traducido	Una operación está bloqueada a la espera de un bloqueo oportunista.
+ERROR_DBG_EXCEPTION_HANDLED	766	traducido	El depurador controló la excepción.
+ERROR_DBG_CONTINUE	767	traducido	El depurador continuó
+ERROR_CALLBACK_POP_STACK	768	traducido	Se produjo una excepción en una devolución de llamada en modo usuario y debe quitarse el marco de devolución de llamada del kernel.
+ERROR_COMPRESSION_DISABLED	769	traducido	La compresión está deshabilitada para este volumen.
+ERROR_CANTFETCHBACKWARDS	770	traducido	El proveedor de datos no puede recuperar hacia atrás en un conjunto de resultados.
+ERROR_CANTSCROLLBACKWARDS	771	traducido	El proveedor de datos no puede desplazarse hacia atrás en un conjunto de resultados.
+ERROR_ROWSNOTRELEASED	772	traducido	El proveedor de datos requiere que se liberen los datos recuperados anteriormente antes de solicitar más datos.
+ERROR_BAD_ACCESSOR_FLAGS	773	traducido	El proveedor de datos no pudo interpretar las marcas establecidas para un enlace de columna en un descriptor de acceso.
+ERROR_ERRORS_ENCOUNTERED	774	traducido	Se produjeron uno o varios errores al procesar la solicitud.
+ERROR_NOT_CAPABLE	775	traducido	La implementación no puede realizar la solicitud.
+ERROR_REQUEST_OUT_OF_SEQUENCE	776	traducido	El cliente de un componente solicitó una operación que no es válida en el estado actual de la instancia del componente.
+ERROR_VERSION_PARSE_ERROR	777	traducido	No se pudo analizar un número de versión.
+ERROR_BADSTARTPOSITION	778	traducido	La posición inicial del iterador no es válida.
+ERROR_EA_ACCESS_DENIED	994	traducido	Se denegó el acceso al atributo extendido.
 ERROR_OPERATION_ABORTED	995	traducido	La operación de E/S se anuló debido a la salida de un subproceso o a una solicitud de la aplicación.
 ERROR_IO_INCOMPLETE	996	traducido	El evento de E/S superpuesta no está en estado señalado.
 ERROR_IO_PENDING	997	traducido	La operación de E/S superpuesta está en curso.
@@ -475,23 +475,23 @@ ERROR_SERVICE_NEVER_STARTED	1077	traducido	No se ha intentado iniciar el servici
 ERROR_DUPLICATE_SERVICE_NAME	1078	traducido	El nombre ya está en uso como nombre de servicio o como nombre para mostrar de un servicio.
 ERROR_DIFFERENT_SERVICE_ACCOUNT	1079	traducido	La cuenta especificada para este servicio es distinta de la cuenta especificada para otros servicios que se ejecutan en el mismo proceso.
 ERROR_CANNOT_DETECT_DRIVER_FAILURE	1080	traducido	Las acciones en caso de error solo se pueden establecer para servicios Win32, no para controladores.
-ERROR_CANNOT_DETECT_PROCESS_ABORT	1081	pendiente	
-ERROR_NO_RECOVERY_PROGRAM	1082	pendiente	
-ERROR_SERVICE_NOT_IN_EXE	1083	pendiente	
-ERROR_NOT_SAFEBOOT_SERVICE	1084	pendiente	
-ERROR_END_OF_MEDIA	1100	pendiente	
-ERROR_FILEMARK_DETECTED	1101	pendiente	
-ERROR_BEGINNING_OF_MEDIA	1102	pendiente	
-ERROR_SETMARK_DETECTED	1103	pendiente	
-ERROR_NO_DATA_DETECTED	1104	pendiente	
-ERROR_PARTITION_FAILURE	1105	pendiente	
-ERROR_INVALID_BLOCK_LENGTH	1106	pendiente	
-ERROR_DEVICE_NOT_PARTITIONED	1107	pendiente	
-ERROR_UNABLE_TO_LOCK_MEDIA	1108	pendiente	
-ERROR_UNABLE_TO_UNLOAD_MEDIA	1109	pendiente	
-ERROR_MEDIA_CHANGED	1110	pendiente	
-ERROR_BUS_RESET	1111	pendiente	
-ERROR_NO_MEDIA_IN_DRIVE	1112	pendiente	
+ERROR_CANNOT_DETECT_PROCESS_ABORT	1081	traducido	Este servicio se ejecuta en el mismo proceso que el Administrador de control de servicios. Por lo tanto, el Administrador de control de servicios no puede actuar si el proceso de este servicio finaliza de forma inesperada.
+ERROR_NO_RECOVERY_PROGRAM	1082	traducido	No se configuró ningún programa de recuperación para este servicio.
+ERROR_SERVICE_NOT_IN_EXE	1083	traducido	El programa ejecutable en el que está configurado para ejecutarse este servicio no implementa el servicio.
+ERROR_NOT_SAFEBOOT_SERVICE	1084	traducido	Este servicio no se puede iniciar en modo seguro.
+ERROR_END_OF_MEDIA	1100	traducido	Se alcanzó el final físico de la cinta.
+ERROR_FILEMARK_DETECTED	1101	traducido	Un acceso a la cinta alcanzó una marca de archivo.
+ERROR_BEGINNING_OF_MEDIA	1102	traducido	Se encontró el principio de la cinta o de una partición.
+ERROR_SETMARK_DETECTED	1103	traducido	Un acceso a la cinta alcanzó el final de un conjunto de archivos.
+ERROR_NO_DATA_DETECTED	1104	traducido	No hay más datos en la cinta.
+ERROR_PARTITION_FAILURE	1105	traducido	No se pudo crear particiones en la cinta.
+ERROR_INVALID_BLOCK_LENGTH	1106	traducido	Al obtener acceso a una cinta nueva de una partición multivolumen, el tamaño de bloque actual es incorrecto.
+ERROR_DEVICE_NOT_PARTITIONED	1107	traducido	No se pudo encontrar la información de partición de la cinta al cargarla.
+ERROR_UNABLE_TO_LOCK_MEDIA	1108	traducido	No se puede bloquear el mecanismo de expulsión del medio.
+ERROR_UNABLE_TO_UNLOAD_MEDIA	1109	traducido	No se puede descargar el medio.
+ERROR_MEDIA_CHANGED	1110	traducido	Es posible que el medio de la unidad haya cambiado.
+ERROR_BUS_RESET	1111	traducido	Se restableció el bus de E/S.
+ERROR_NO_MEDIA_IN_DRIVE	1112	traducido	No hay ningún medio en la unidad.
 ERROR_NO_UNICODE_TRANSLATION	1113	traducido	No existe ninguna asignación para el carácter Unicode en la página de códigos multibyte de destino.
 ERROR_DLL_INIT_FAILED	1114	traducido	Error en una rutina de inicialización de biblioteca de vínculos dinámicos (DLL).
 ERROR_SHUTDOWN_IN_PROGRESS	1115	traducido	Hay un apagado del sistema en curso.
@@ -500,21 +500,21 @@ ERROR_IO_DEVICE	1117	traducido	No se pudo realizar la solicitud debido a un erro
 ERROR_SERIAL_NO_DEVICE	1118	traducido	No se inicializó correctamente ningún dispositivo serie. Se descargará el controlador serie.
 ERROR_IRQ_BUSY	1119	traducido	No se puede abrir un dispositivo que compartía una solicitud de interrupción (IRQ) con otros dispositivos. Ya se abrió al menos otro dispositivo que usa esa IRQ.
 ERROR_MORE_WRITES	1120	traducido	Una operación de E/S serie se completó con otra escritura en el puerto serie. (El contador IOCTL_SERIAL_XOFF_COUNTER llegó a cero.)
-ERROR_COUNTER_TIMEOUT	1121	pendiente	
-ERROR_FLOPPY_ID_MARK_NOT_FOUND	1122	pendiente	
-ERROR_FLOPPY_WRONG_CYLINDER	1123	pendiente	
-ERROR_FLOPPY_UNKNOWN_ERROR	1124	pendiente	
-ERROR_FLOPPY_BAD_REGISTERS	1125	pendiente	
-ERROR_DISK_RECALIBRATE_FAILED	1126	pendiente	
-ERROR_DISK_OPERATION_FAILED	1127	pendiente	
-ERROR_DISK_RESET_FAILED	1128	pendiente	
-ERROR_EOM_OVERFLOW	1129	pendiente	
-ERROR_NOT_ENOUGH_SERVER_MEMORY	1130	pendiente	
-ERROR_POSSIBLE_DEADLOCK	1131	pendiente	
-ERROR_MAPPED_ALIGNMENT	1132	pendiente	
-ERROR_SET_POWER_STATE_VETOED	1140	pendiente	
-ERROR_SET_POWER_STATE_FAILED	1141	pendiente	
-ERROR_TOO_MANY_LINKS	1142	pendiente	
+ERROR_COUNTER_TIMEOUT	1121	traducido	Una operación de E/S serie se completó porque expiró el tiempo de espera. (El contador IOCTL_SERIAL_XOFF_COUNTER no llegó a cero.)
+ERROR_FLOPPY_ID_MARK_NOT_FOUND	1122	traducido	No se encontró ninguna marca de dirección de identificador en el disquete.
+ERROR_FLOPPY_WRONG_CYLINDER	1123	traducido	No coinciden el campo de identificador de sector del disquete y la dirección de pista del controlador de disquete.
+ERROR_FLOPPY_UNKNOWN_ERROR	1124	traducido	El controlador de disquete notificó un error que el controlador de software de disquete no reconoce.
+ERROR_FLOPPY_BAD_REGISTERS	1125	traducido	El controlador de disquete devolvió resultados incoherentes en sus registros.
+ERROR_DISK_RECALIBRATE_FAILED	1126	traducido	Al obtener acceso al disco duro, falló una operación de recalibración, incluso después de varios reintentos.
+ERROR_DISK_OPERATION_FAILED	1127	traducido	Al obtener acceso al disco duro, falló una operación de disco, incluso después de varios reintentos.
+ERROR_DISK_RESET_FAILED	1128	traducido	Al obtener acceso al disco duro, fue necesario restablecer el controlador de disco, pero incluso eso falló.
+ERROR_EOM_OVERFLOW	1129	traducido	Se encontró el final físico de la cinta.
+ERROR_NOT_ENOUGH_SERVER_MEMORY	1130	traducido	No hay suficiente espacio de almacenamiento en el servidor para procesar este comando.
+ERROR_POSSIBLE_DEADLOCK	1131	traducido	Se detectó una posible condición de interbloqueo.
+ERROR_MAPPED_ALIGNMENT	1132	traducido	La dirección base o el desplazamiento de archivo especificado no tiene la alineación adecuada.
+ERROR_SET_POWER_STATE_VETOED	1140	traducido	Otra aplicación o controlador vetó un intento de cambiar el estado de energía del sistema.
+ERROR_SET_POWER_STATE_FAILED	1141	traducido	El BIOS del sistema rechazó un intento de cambiar el estado de energía del sistema.
+ERROR_TOO_MANY_LINKS	1142	traducido	Se intentó crear más vínculos en un archivo de los que admite el sistema de archivos.
 ERROR_OLD_WIN_VERSION	1150	traducido	El programa especificado requiere una versión más reciente de Orosi.
 ERROR_APP_WRONG_OS	1151	traducido	El programa especificado no es un programa de Windows ni de MS-DOS.
 ERROR_SINGLE_INSTANCE_APP	1152	traducido	No se puede iniciar más de una instancia del programa especificado.
@@ -526,26 +526,26 @@ ERROR_DLL_NOT_FOUND	1157	traducido	No se puede encontrar uno de los archivos de 
 ERROR_NO_MORE_USER_HANDLES	1158	traducido	El proceso actual agotó todos los identificadores de objetos del Administrador de ventanas que le asigna el sistema.
 ERROR_MESSAGE_SYNC_ONLY	1159	traducido	El mensaje solo se puede usar con operaciones sincrónicas.
 ERROR_SOURCE_ELEMENT_EMPTY	1160	traducido	El elemento de origen indicado no contiene ningún medio.
-ERROR_DESTINATION_ELEMENT_FULL	1161	pendiente	
-ERROR_ILLEGAL_ELEMENT_ADDRESS	1162	pendiente	
-ERROR_MAGAZINE_NOT_PRESENT	1163	pendiente	
-ERROR_DEVICE_REINITIALIZATION_NEEDED	1164	pendiente	
-ERROR_DEVICE_REQUIRES_CLEANING	1165	pendiente	
-ERROR_DEVICE_DOOR_OPEN	1166	pendiente	
-ERROR_DEVICE_NOT_CONNECTED	1167	pendiente	
-ERROR_NOT_FOUND	1168	pendiente	
-ERROR_NO_MATCH	1169	pendiente	
-ERROR_SET_NOT_FOUND	1170	pendiente	
-ERROR_POINT_NOT_FOUND	1171	pendiente	
-ERROR_NO_TRACKING_SERVICE	1172	pendiente	
-ERROR_NO_VOLUME_ID	1173	pendiente	
-ERROR_UNABLE_TO_REMOVE_REPLACED	1175	pendiente	
-ERROR_UNABLE_TO_MOVE_REPLACEMENT	1176	pendiente	
-ERROR_UNABLE_TO_MOVE_REPLACEMENT_2	1177	pendiente	
-ERROR_JOURNAL_DELETE_IN_PROGRESS	1178	pendiente	
-ERROR_JOURNAL_NOT_ACTIVE	1179	pendiente	
-ERROR_POTENTIAL_FILE_FOUND	1180	pendiente	
-ERROR_JOURNAL_ENTRY_DELETED	1181	pendiente	
+ERROR_DESTINATION_ELEMENT_FULL	1161	traducido	El elemento de destino indicado ya contiene un medio.
+ERROR_ILLEGAL_ELEMENT_ADDRESS	1162	traducido	El elemento indicado no existe.
+ERROR_MAGAZINE_NOT_PRESENT	1163	traducido	El elemento indicado forma parte de un cargador que no está presente.
+ERROR_DEVICE_REINITIALIZATION_NEEDED	1164	traducido	El dispositivo indicado requiere reinicialización debido a errores de hardware.
+ERROR_DEVICE_REQUIRES_CLEANING	1165	traducido	El dispositivo indicó que requiere limpieza antes de intentar más operaciones.
+ERROR_DEVICE_DOOR_OPEN	1166	traducido	El dispositivo indicó que su puerta está abierta.
+ERROR_DEVICE_NOT_CONNECTED	1167	traducido	El dispositivo no está conectado.
+ERROR_NOT_FOUND	1168	traducido	No se encontró el elemento.
+ERROR_NO_MATCH	1169	traducido	No hubo ninguna coincidencia para la clave especificada en el índice.
+ERROR_SET_NOT_FOUND	1170	traducido	El conjunto de propiedades especificado no existe en el objeto.
+ERROR_POINT_NOT_FOUND	1171	traducido	El punto pasado a GetMouseMovePointsEx no está en el búfer.
+ERROR_NO_TRACKING_SERVICE	1172	traducido	El servicio de seguimiento (estación de trabajo) no se está ejecutando.
+ERROR_NO_VOLUME_ID	1173	traducido	No se pudo encontrar el identificador del volumen.
+ERROR_UNABLE_TO_REMOVE_REPLACED	1175	traducido	No se puede quitar el archivo que se va a reemplazar.
+ERROR_UNABLE_TO_MOVE_REPLACEMENT	1176	traducido	No se puede mover el archivo de reemplazo al archivo que se va a reemplazar. El archivo que se va a reemplazar conservó su nombre original.
+ERROR_UNABLE_TO_MOVE_REPLACEMENT_2	1177	traducido	No se puede mover el archivo de reemplazo al archivo que se va a reemplazar. El archivo que se va a reemplazar cambió de nombre al nombre de la copia de seguridad.
+ERROR_JOURNAL_DELETE_IN_PROGRESS	1178	traducido	Se está eliminando el diario de cambios del volumen.
+ERROR_JOURNAL_NOT_ACTIVE	1179	traducido	El diario de cambios del volumen no está activo.
+ERROR_POTENTIAL_FILE_FOUND	1180	traducido	Se encontró un archivo, pero puede no ser el archivo correcto.
+ERROR_JOURNAL_ENTRY_DELETED	1181	traducido	La entrada del diario se eliminó del diario.
 ERROR_BAD_DEVICE	1200	traducido	El nombre de dispositivo especificado no es válido.
 ERROR_CONNECTION_UNAVAIL	1201	traducido	El dispositivo no está conectado actualmente, pero es una conexión recordada.
 ERROR_DEVICE_ALREADY_REMEMBERED	1202	traducido	El nombre del dispositivo local tiene una conexión recordada con otro recurso de red.
@@ -592,58 +592,58 @@ ERROR_ALREADY_REGISTERED	1242	traducido	El servicio ya está registrado.
 ERROR_SERVICE_NOT_FOUND	1243	traducido	El servicio especificado no existe.
 ERROR_NOT_AUTHENTICATED	1244	traducido	No se realizó la operación solicitada porque el usuario no se ha autenticado.
 ERROR_NOT_LOGGED_ON	1245	traducido	No se realizó la operación solicitada porque el usuario no ha iniciado sesión en la red. El servicio especificado no existe.
-ERROR_CONTINUE	1246	pendiente	
-ERROR_ALREADY_INITIALIZED	1247	pendiente	
-ERROR_NO_MORE_DEVICES	1248	pendiente	
-ERROR_NO_SUCH_SITE	1249	pendiente	
-ERROR_DOMAIN_CONTROLLER_EXISTS	1250	pendiente	
-ERROR_ONLY_IF_CONNECTED	1251	pendiente	
-ERROR_OVERRIDE_NOCHANGES	1252	pendiente	
-ERROR_BAD_USER_PROFILE	1253	pendiente	
-ERROR_NOT_SUPPORTED_ON_SBS	1254	pendiente	
-ERROR_SERVER_SHUTDOWN_IN_PROGRESS	1255	pendiente	
-ERROR_HOST_DOWN	1256	pendiente	
-ERROR_NON_ACCOUNT_SID	1257	pendiente	
-ERROR_NON_DOMAIN_SID	1258	pendiente	
-ERROR_APPHELP_BLOCK	1259	pendiente	
-ERROR_ACCESS_DISABLED_BY_POLICY	1260	pendiente	
-ERROR_REG_NAT_CONSUMPTION	1261	pendiente	
-ERROR_CSCSHARE_OFFLINE	1262	pendiente	
-ERROR_PKINIT_FAILURE	1263	pendiente	
-ERROR_SMARTCARD_SUBSYSTEM_FAILURE	1264	pendiente	
-ERROR_DOWNGRADE_DETECTED	1265	pendiente	
-SEC_E_SMARTCARD_CERT_REVOKED	1266	pendiente	
-SEC_E_ISSUING_CA_UNTRUSTED	1267	pendiente	
-SEC_E_REVOCATION_OFFLINE_C	1268	pendiente	
-SEC_E_PKINIT_CLIENT_FAILUR	1269	pendiente	
-SEC_E_SMARTCARD_CERT_EXPIRED	1270	pendiente	
-ERROR_MACHINE_LOCKED	1271	pendiente	
-ERROR_CALLBACK_SUPPLIED_INVALID_DATA	1273	pendiente	
-ERROR_SYNC_FOREGROUND_REFRESH_REQUIRED	1274	pendiente	
-ERROR_DRIVER_BLOCKED	1275	pendiente	
-ERROR_INVALID_IMPORT_OF_NON_DLL	1276	pendiente	
-ERROR_ACCESS_DISABLED_WEBBLADE	1277	pendiente	
-ERROR_ACCESS_DISABLED_WEBBLADE_TAMPER	1278	pendiente	
-ERROR_RECOVERY_FAILURE	1279	pendiente	
-ERROR_ALREADY_FIBER	1280	pendiente	
-ERROR_ALREADY_THREAD	1281	pendiente	
-ERROR_STACK_BUFFER_OVERRUN	1282	pendiente	
-ERROR_PARAMETER_QUOTA_EXCEEDED	1283	pendiente	
-ERROR_DEBUGGER_INACTIVE	1284	pendiente	
-ERROR_DELAY_LOAD_FAILED	1285	pendiente	
-ERROR_VDM_DISALLOWED	1286	pendiente	
-ERROR_UNIDENTIFIED_ERROR	1287	pendiente	
-ERROR_INVALID_BANDWIDTH_PARAMETERS	1288	pendiente	
-ERROR_AFFINITY_NOT_COMPATIBLE	1289	pendiente	
-ERROR_THREAD_ALREADY_IN_RESERVE	1290	pendiente	
-ERROR_THREAD_NOT_IN_RESERVE	1291	pendiente	
-ERROR_THREAD_PROCESS_IN_RESERVE	1292	pendiente	
-ERROR_PROCESS_ALREADY_IN_RESERVE	1293	pendiente	
-ERROR_PROCESS_NOT_IN_RESERVE	1294	pendiente	
-ERROR_PROCESS_THREADS_IN_RESERVE	1295	pendiente	
-ERROR_AFFINITY_NOT_SET_IN_RESERVE	1296	pendiente	
-ERROR_IMPLEMENTATION_LIMIT	1297	pendiente	
-ERROR_DS_CACHE_ONLY	1298	pendiente	
+ERROR_CONTINUE	1246	traducido	Continúe con el trabajo en curso.
+ERROR_ALREADY_INITIALIZED	1247	traducido	Se intentó realizar una operación de inicialización cuando la inicialización ya se había completado.
+ERROR_NO_MORE_DEVICES	1248	traducido	No hay más dispositivos locales.
+ERROR_NO_SUCH_SITE	1249	traducido	El sitio especificado no existe.
+ERROR_DOMAIN_CONTROLLER_EXISTS	1250	traducido	Ya existe un controlador de dominio con el nombre especificado.
+ERROR_ONLY_IF_CONNECTED	1251	traducido	Esta operación solo se admite cuando está conectado al servidor.
+ERROR_OVERRIDE_NOCHANGES	1252	traducido	El marco de directiva de grupo debe llamar a la extensión aunque no haya cambios.
+ERROR_BAD_USER_PROFILE	1253	traducido	El usuario especificado no tiene un perfil válido.
+ERROR_NOT_SUPPORTED_ON_SBS	1254	traducido	Esta operación no se admite en un equipo que ejecuta Windows Server 2003 para Small Business Server.
+ERROR_SERVER_SHUTDOWN_IN_PROGRESS	1255	traducido	El equipo servidor se está apagando.
+ERROR_HOST_DOWN	1256	traducido	El sistema remoto no está disponible. Para obtener información sobre la solución de problemas de red, consulte la Ayuda de Orosi.
+ERROR_NON_ACCOUNT_SID	1257	traducido	El identificador de seguridad proporcionado no pertenece a un dominio de cuentas.
+ERROR_NON_DOMAIN_SID	1258	traducido	El identificador de seguridad proporcionado no tiene componente de dominio.
+ERROR_APPHELP_BLOCK	1259	traducido	Se canceló el cuadro de diálogo de AppHelp, lo que impidió que la aplicación se iniciara.
+ERROR_ACCESS_DISABLED_BY_POLICY	1260	traducido	Orosi no puede abrir este programa porque lo impide una directiva de restricción de software. Para obtener más información, abra el Visor de eventos o póngase en contacto con el administrador del sistema.
+ERROR_REG_NAT_CONSUMPTION	1261	traducido	Un programa intentó usar un valor de registro no válido. Normalmente se debe a un registro no inicializado. Este error es específico de Itanium.
+ERROR_CSCSHARE_OFFLINE	1262	traducido	El recurso compartido está sin conexión actualmente o no existe.
+ERROR_PKINIT_FAILURE	1263	traducido	El protocolo Kerberos encontró un error al validar el certificado del KDC durante el inicio de sesión con tarjeta inteligente.
+ERROR_SMARTCARD_SUBSYSTEM_FAILURE	1264	traducido	El protocolo Kerberos encontró un error al intentar usar el subsistema de tarjeta inteligente.
+ERROR_DOWNGRADE_DETECTED	1265	traducido	El sistema detectó un posible intento de poner en peligro la seguridad. Asegúrese de que puede ponerse en contacto con el servidor que lo autenticó.
+SEC_E_SMARTCARD_CERT_REVOKED	1266	traducido	El certificado de tarjeta inteligente usado para la autenticación se revocó. Póngase en contacto con el administrador del sistema. Puede haber información adicional en el registro de eventos.
+SEC_E_ISSUING_CA_UNTRUSTED	1267	traducido	Se detectó una entidad de certificación que no es de confianza al procesar el certificado de tarjeta inteligente usado para la autenticación. Póngase en contacto con el administrador del sistema.
+SEC_E_REVOCATION_OFFLINE_C	1268	traducido	No se pudo determinar el estado de revocación del certificado de tarjeta inteligente usado para la autenticación. Póngase en contacto con el administrador del sistema.
+SEC_E_PKINIT_CLIENT_FAILUR	1269	traducido	El certificado de tarjeta inteligente usado para la autenticación no era de confianza. Póngase en contacto con el administrador del sistema.
+SEC_E_SMARTCARD_CERT_EXPIRED	1270	traducido	El certificado de tarjeta inteligente usado para la autenticación expiró. Póngase en contacto con el administrador del sistema.
+ERROR_MACHINE_LOCKED	1271	traducido	El equipo está bloqueado y no se puede apagar sin la opción de forzado.
+ERROR_CALLBACK_SUPPLIED_INVALID_DATA	1273	traducido	Una devolución de llamada definida por la aplicación proporcionó datos no válidos al ser llamada.
+ERROR_SYNC_FOREGROUND_REFRESH_REQUIRED	1274	traducido	El marco de directiva de grupo debe llamar a la extensión en la actualización sincrónica de directiva en primer plano.
+ERROR_DRIVER_BLOCKED	1275	traducido	Se bloqueó la carga de este controlador.
+ERROR_INVALID_IMPORT_OF_NON_DLL	1276	traducido	Una biblioteca de vínculos dinámicos (DLL) hizo referencia a un módulo que no era una DLL ni la imagen ejecutable del proceso.
+ERROR_ACCESS_DISABLED_WEBBLADE	1277	traducido	Orosi no puede abrir este programa porque está deshabilitado.
+ERROR_ACCESS_DISABLED_WEBBLADE_TAMPER	1278	traducido	Orosi no puede abrir este programa porque el sistema de aplicación de licencias se manipuló o está dañado.
+ERROR_RECOVERY_FAILURE	1279	traducido	Error en la recuperación de una transacción.
+ERROR_ALREADY_FIBER	1280	traducido	El subproceso actual ya se convirtió en una fibra.
+ERROR_ALREADY_THREAD	1281	traducido	El subproceso actual ya se convirtió desde una fibra.
+ERROR_STACK_BUFFER_OVERRUN	1282	traducido	El sistema detectó una saturación de un búfer basado en la pila en esta aplicación. Esta saturación podría permitir que un usuario malintencionado tome el control de la aplicación.
+ERROR_PARAMETER_QUOTA_EXCEEDED	1283	traducido	Los datos presentes en uno de los parámetros superan lo que la función puede procesar.
+ERROR_DEBUGGER_INACTIVE	1284	traducido	Error al intentar una operación en un objeto de depuración porque el objeto se está eliminando.
+ERROR_DELAY_LOAD_FAILED	1285	traducido	Error al intentar cargar con retraso una DLL o al obtener la dirección de una función en una DLL de carga retrasada.
+ERROR_VDM_DISALLOWED	1286	traducido	%1 es una aplicación de 16 bits. No tiene permiso para ejecutar aplicaciones de 16 bits. Compruebe sus permisos con el administrador del sistema.
+ERROR_UNIDENTIFIED_ERROR	1287	traducido	No hay suficiente información para identificar la causa del error.
+ERROR_INVALID_BANDWIDTH_PARAMETERS	1288	traducido	Se especificó un parámetro de presupuesto o de período no válido.
+ERROR_AFFINITY_NOT_COMPATIBLE	1289	traducido	Se intentó unir un subproceso a una reserva cuya afinidad no se intersecaba con la afinidad de la reserva, o se intentó asociar un proceso a una reserva cuya afinidad no se intersecaba con la afinidad de la reserva.
+ERROR_THREAD_ALREADY_IN_RESERVE	1290	traducido	Se intentó unir a una reserva un subproceso que ya estaba unido a otra reserva.
+ERROR_THREAD_NOT_IN_RESERVE	1291	traducido	Se intentó separar un subproceso de una reserva, pero el subproceso no estaba unido a la reserva.
+ERROR_THREAD_PROCESS_IN_RESERVE	1292	traducido	Se intentó separar un subproceso de una reserva cuyo proceso está asociado a una reserva.
+ERROR_PROCESS_ALREADY_IN_RESERVE	1293	traducido	Se intentó asociar a una reserva un proceso que ya estaba asociado a una reserva.
+ERROR_PROCESS_NOT_IN_RESERVE	1294	traducido	Se intentó desasociar un proceso de una reserva, pero el proceso no tenía ninguna reserva asociada.
+ERROR_PROCESS_THREADS_IN_RESERVE	1295	traducido	Se intentó asociar un proceso a una reserva, pero el proceso contenía un subproceso unido a una reserva.
+ERROR_AFFINITY_NOT_SET_IN_RESERVE	1296	traducido	Se intentó establecer la afinidad de un subproceso o un proceso, pero el subproceso o el proceso estaba unido o asociado a una reserva.
+ERROR_IMPLEMENTATION_LIMIT	1297	traducido	Una operación intentó superar un límite definido por la implementación.
+ERROR_DS_CACHE_ONLY	1298	traducido	El objeto solicitado es solo para operaciones internas de DS.
 ERROR_NOT_ALL_ASSIGNED	1300	traducido	No todos los privilegios a los que se hace referencia están asignados al autor de la llamada.
 ERROR_SOME_NOT_MAPPED	1301	traducido	No se realizaron algunas asignaciones entre nombres de cuenta e identificadores de seguridad.
 ERROR_NO_QUOTAS_FOR_ACCOUNT	1302	traducido	No hay límites de cuota del sistema establecidos específicamente para esta cuenta.
@@ -684,65 +684,65 @@ ERROR_INVALID_ACL	1336	traducido	La estructura de la lista de control de acceso 
 ERROR_INVALID_SID	1337	traducido	La estructura del identificador de seguridad no es válida.
 ERROR_INVALID_SECURITY_DESCR	1338	traducido	La estructura del descriptor de seguridad no es válida.
 ERROR_BAD_INHERITANCE_ACL	1340	traducido	No se pudo generar la lista de control de acceso (ACL) o la entrada de control de acceso (ACE) heredada.
-ERROR_SERVER_DISABLED	1341	pendiente	
-ERROR_SERVER_NOT_DISABLED	1342	pendiente	
-ERROR_INVALID_ID_AUTHORITY	1343	pendiente	
-ERROR_ALLOTTED_SPACE_EXCEEDED	1344	pendiente	
-ERROR_INVALID_GROUP_ATTRIBUTES	1345	pendiente	
-ERROR_BAD_IMPERSONATION_LEVEL	1346	pendiente	
-ERROR_CANT_OPEN_ANONYMOUS	1347	pendiente	
-ERROR_BAD_VALIDATION_CLASS	1348	pendiente	
-ERROR_BAD_TOKEN_TYPE	1349	pendiente	
-ERROR_NO_SECURITY_ON_OBJECT	1350	pendiente	
-ERROR_CANT_ACCESS_DOMAIN_INFO	1351	pendiente	
-ERROR_INVALID_SERVER_STATE	1352	pendiente	
-ERROR_INVALID_DOMAIN_STATE	1353	pendiente	
-ERROR_INVALID_DOMAIN_ROLE	1354	pendiente	
-ERROR_NO_SUCH_DOMAIN	1355	pendiente	
-ERROR_DOMAIN_EXISTS	1356	pendiente	
-ERROR_DOMAIN_LIMIT_EXCEEDED	1357	pendiente	
-ERROR_INTERNAL_DB_CORRUPTION	1358	pendiente	
-ERROR_INTERNAL_ERROR	1359	pendiente	
-ERROR_GENERIC_NOT_MAPPED	1360	pendiente	
-ERROR_BAD_DESCRIPTOR_FORMAT	1361	pendiente	
-ERROR_NOT_LOGON_PROCESS	1362	pendiente	
-ERROR_LOGON_SESSION_EXISTS	1363	pendiente	
-ERROR_NO_SUCH_PACKAGE	1364	pendiente	
-ERROR_BAD_LOGON_SESSION_STATE	1365	pendiente	
-ERROR_LOGON_SESSION_COLLISION	1366	pendiente	
-ERROR_INVALID_LOGON_TYPE	1367	pendiente	
-ERROR_CANNOT_IMPERSONATE	1368	pendiente	
-ERROR_RXACT_INVALID_STATE	1369	pendiente	
-ERROR_RXACT_COMMIT_FAILURE	1370	pendiente	
-ERROR_SPECIAL_ACCOUNT	1371	pendiente	
-ERROR_SPECIAL_GROUP	1372	pendiente	
-ERROR_SPECIAL_USER	1373	pendiente	
-ERROR_MEMBERS_PRIMARY_GROUP	1374	pendiente	
-ERROR_TOKEN_ALREADY_IN_USE	1375	pendiente	
-ERROR_NO_SUCH_ALIAS	1376	pendiente	
-ERROR_MEMBER_NOT_IN_ALIAS	1377	pendiente	
-ERROR_MEMBER_IN_ALIAS	1378	pendiente	
-ERROR_ALIAS_EXISTS	1379	pendiente	
-ERROR_LOGON_NOT_GRANTED	1380	pendiente	
-ERROR_TOO_MANY_SECRETS	1381	pendiente	
-ERROR_SECRET_TOO_LONG	1382	pendiente	
-ERROR_INTERNAL_DB_ERROR	1383	pendiente	
-ERROR_TOO_MANY_CONTEXT_IDS	1384	pendiente	
-ERROR_LOGON_TYPE_NOT_GRANTED	1385	pendiente	
-ERROR_NT_CROSS_ENCRYPTION_REQUIRED	1386	pendiente	
-ERROR_NO_SUCH_MEMBER	1387	pendiente	
-ERROR_INVALID_MEMBER	1388	pendiente	
-ERROR_TOO_MANY_SIDS	1389	pendiente	
-ERROR_LM_CROSS_ENCRYPTION_REQUIRED	1390	pendiente	
-ERROR_NO_INHERITANCE	1391	pendiente	
-ERROR_FILE_CORRUPT	1392	pendiente	
-ERROR_DISK_CORRUPT	1393	pendiente	
-ERROR_NO_USER_SESSION_KEY	1394	pendiente	
-ERROR_LICENSE_QUOTA_EXCEEDED	1395	pendiente	
-ERROR_WRONG_TARGET_NAME	1396	pendiente	
-ERROR_MUTUAL_AUTH_FAILED	1397	pendiente	
-ERROR_TIME_SKEW	1398	pendiente	
-ERROR_CURRENT_DOMAIN_NOT_ALLOWED	1399	pendiente	
+ERROR_SERVER_DISABLED	1341	traducido	El servidor está deshabilitado actualmente.
+ERROR_SERVER_NOT_DISABLED	1342	traducido	El servidor está habilitado actualmente.
+ERROR_INVALID_ID_AUTHORITY	1343	traducido	El valor proporcionado no es válido para una autoridad de identificador.
+ERROR_ALLOTTED_SPACE_EXCEEDED	1344	traducido	No hay más memoria disponible para actualizaciones de información de seguridad.
+ERROR_INVALID_GROUP_ATTRIBUTES	1345	traducido	Los atributos especificados no son válidos o son incompatibles con los atributos del grupo en su conjunto.
+ERROR_BAD_IMPERSONATION_LEVEL	1346	traducido	No se proporcionó un nivel de suplantación requerido, o el nivel de suplantación proporcionado no es válido.
+ERROR_CANT_OPEN_ANONYMOUS	1347	traducido	No se puede abrir un token de seguridad de nivel anónimo.
+ERROR_BAD_VALIDATION_CLASS	1348	traducido	La clase de información de validación solicitada no es válida.
+ERROR_BAD_TOKEN_TYPE	1349	traducido	El tipo del token no es apropiado para el uso que se intenta.
+ERROR_NO_SECURITY_ON_OBJECT	1350	traducido	No se puede realizar una operación de seguridad en un objeto que no tiene seguridad asociada.
+ERROR_CANT_ACCESS_DOMAIN_INFO	1351	traducido	No se pudo leer la información de configuración del controlador de dominio, porque el equipo no está disponible o porque se denegó el acceso.
+ERROR_INVALID_SERVER_STATE	1352	traducido	El servidor del Administrador de cuentas de seguridad (SAM) o de la Autoridad de seguridad local (LSA) estaba en un estado incorrecto para realizar la operación de seguridad.
+ERROR_INVALID_DOMAIN_STATE	1353	traducido	El dominio estaba en un estado incorrecto para realizar la operación de seguridad.
+ERROR_INVALID_DOMAIN_ROLE	1354	traducido	Esta operación solo se permite en el controlador de dominio principal del dominio.
+ERROR_NO_SUCH_DOMAIN	1355	traducido	El dominio especificado no existe o no se pudo establecer contacto con él.
+ERROR_DOMAIN_EXISTS	1356	traducido	El dominio especificado ya existe.
+ERROR_DOMAIN_LIMIT_EXCEEDED	1357	traducido	Se intentó superar el límite del número de dominios por servidor.
+ERROR_INTERNAL_DB_CORRUPTION	1358	traducido	No se puede completar la operación solicitada debido a un error catastrófico del medio o a daños en una estructura de datos del disco.
+ERROR_INTERNAL_ERROR	1359	traducido	Se produjo un error interno.
+ERROR_GENERIC_NOT_MAPPED	1360	traducido	Una máscara de acceso contenía tipos de acceso genéricos que ya deberían estar asignados a tipos no genéricos.
+ERROR_BAD_DESCRIPTOR_FORMAT	1361	traducido	Un descriptor de seguridad no tiene el formato correcto (absoluto o relativo a sí mismo).
+ERROR_NOT_LOGON_PROCESS	1362	traducido	La acción solicitada está restringida a los procesos de inicio de sesión. El proceso que realiza la llamada no se registró como proceso de inicio de sesión.
+ERROR_LOGON_SESSION_EXISTS	1363	traducido	No se puede iniciar una sesión de inicio nueva con un identificador que ya está en uso.
+ERROR_NO_SUCH_PACKAGE	1364	traducido	El paquete de autenticación especificado es desconocido.
+ERROR_BAD_LOGON_SESSION_STATE	1365	traducido	La sesión de inicio no está en un estado coherente con la operación solicitada.
+ERROR_LOGON_SESSION_COLLISION	1366	traducido	El identificador de la sesión de inicio ya está en uso.
+ERROR_INVALID_LOGON_TYPE	1367	traducido	Una solicitud de inicio de sesión contenía un valor de tipo de inicio de sesión no válido.
+ERROR_CANNOT_IMPERSONATE	1368	traducido	No se puede suplantar mediante una canalización con nombre hasta que se hayan leído datos de esa canalización.
+ERROR_RXACT_INVALID_STATE	1369	traducido	El estado de transacción de un subárbol del Registro es incompatible con la operación solicitada.
+ERROR_RXACT_COMMIT_FAILURE	1370	traducido	Se encontraron daños internos en la base de datos de seguridad.
+ERROR_SPECIAL_ACCOUNT	1371	traducido	No se puede realizar esta operación en cuentas integradas.
+ERROR_SPECIAL_GROUP	1372	traducido	No se puede realizar esta operación en este grupo especial integrado.
+ERROR_SPECIAL_USER	1373	traducido	No se puede realizar esta operación en este usuario especial integrado.
+ERROR_MEMBERS_PRIMARY_GROUP	1374	traducido	No se puede quitar al usuario de un grupo porque el grupo es actualmente su grupo principal.
+ERROR_TOKEN_ALREADY_IN_USE	1375	traducido	El token ya está en uso como token principal.
+ERROR_NO_SUCH_ALIAS	1376	traducido	El grupo local especificado no existe.
+ERROR_MEMBER_NOT_IN_ALIAS	1377	traducido	El nombre de cuenta especificado no es miembro del grupo local.
+ERROR_MEMBER_IN_ALIAS	1378	traducido	El nombre de cuenta especificado ya es miembro del grupo local.
+ERROR_ALIAS_EXISTS	1379	traducido	El grupo local especificado ya existe.
+ERROR_LOGON_NOT_GRANTED	1380	traducido	Error de inicio de sesión: no se concedió al usuario el tipo de inicio de sesión solicitado en este equipo.
+ERROR_TOO_MANY_SECRETS	1381	traducido	Se superó el número máximo de secretos que pueden almacenarse en un único sistema.
+ERROR_SECRET_TOO_LONG	1382	traducido	La longitud de un secreto supera la longitud máxima permitida.
+ERROR_INTERNAL_DB_ERROR	1383	traducido	La base de datos de la Autoridad de seguridad local contiene una incoherencia interna.
+ERROR_TOO_MANY_CONTEXT_IDS	1384	traducido	Durante un intento de inicio de sesión, el contexto de seguridad del usuario acumuló demasiados identificadores de seguridad.
+ERROR_LOGON_TYPE_NOT_GRANTED	1385	traducido	Error de inicio de sesión: no se concedió al usuario el tipo de inicio de sesión solicitado en este equipo.
+ERROR_NT_CROSS_ENCRYPTION_REQUIRED	1386	traducido	Se necesita una contraseña con cifrado cruzado para cambiar una contraseña de usuario.
+ERROR_NO_SUCH_MEMBER	1387	traducido	No se pudo agregar ni quitar un miembro nuevo del grupo local porque el miembro no existe.
+ERROR_INVALID_MEMBER	1388	traducido	No se pudo agregar un miembro nuevo a un grupo local porque el miembro tiene un tipo de cuenta incorrecto.
+ERROR_TOO_MANY_SIDS	1389	traducido	Se especificaron demasiados identificadores de seguridad.
+ERROR_LM_CROSS_ENCRYPTION_REQUIRED	1390	traducido	Se necesita una contraseña con cifrado cruzado para cambiar esta contraseña de usuario.
+ERROR_NO_INHERITANCE	1391	traducido	Indica que una ACL no contiene componentes heredables.
+ERROR_FILE_CORRUPT	1392	traducido	El archivo o directorio está dañado y es ilegible.
+ERROR_DISK_CORRUPT	1393	traducido	La estructura del disco está dañada y es ilegible.
+ERROR_NO_USER_SESSION_KEY	1394	traducido	No hay ninguna clave de sesión de usuario para la sesión de inicio especificada.
+ERROR_LICENSE_QUOTA_EXCEEDED	1395	traducido	El servicio al que se obtiene acceso tiene licencia para un número determinado de conexiones. No se pueden establecer más conexiones con el servicio en este momento porque ya hay tantas conexiones como el servicio puede aceptar.
+ERROR_WRONG_TARGET_NAME	1396	traducido	Error de inicio de sesión: el nombre de la cuenta de destino es incorrecto.
+ERROR_MUTUAL_AUTH_FAILED	1397	traducido	Error de autenticación mutua. La contraseña del servidor no está actualizada en el controlador de dominio.
+ERROR_TIME_SKEW	1398	traducido	Hay una diferencia de hora o de fecha entre el cliente y el servidor.
+ERROR_CURRENT_DOMAIN_NOT_ALLOWED	1399	traducido	Esta operación no se puede realizar en el dominio actual.
 ERROR_INVALID_WINDOW_HANDLE	1400	traducido	Identificador de ventana no válido.
 ERROR_INVALID_MENU_HANDLE	1401	traducido	Identificador de menú no válido.
 ERROR_INVALID_CURSOR_HANDLE	1402	traducido	Identificador de cursor no válido.
@@ -766,261 +766,261 @@ ERROR_HOTKEY_NOT_REGISTERED	1419	traducido	La tecla de acceso rápido no está r
 ERROR_WINDOW_NOT_DIALOG	1420	traducido	La ventana no es una ventana de diálogo válida.
 ERROR_CONTROL_ID_NOT_FOUND	1421	traducido	No se encontró el identificador del control.
 ERROR_INVALID_COMBOBOX_MESSAGE	1422	traducido	Mensaje no válido para un cuadro combinado porque no tiene un control de edición.
-ERROR_WINDOW_NOT_COMBOBOX	1423	pendiente	
-ERROR_INVALID_EDIT_HEIGHT	1424	pendiente	
-ERROR_DC_NOT_FOUND	1425	pendiente	
-ERROR_INVALID_HOOK_FILTER	1426	pendiente	
-ERROR_INVALID_FILTER_PROC	1427	pendiente	
-ERROR_HOOK_NEEDS_HMOD	1428	pendiente	
-ERROR_GLOBAL_ONLY_HOOK	1429	pendiente	
-ERROR_JOURNAL_HOOK_SET	1430	pendiente	
-ERROR_HOOK_NOT_INSTALLED	1431	pendiente	
-ERROR_INVALID_LB_MESSAGE	1432	pendiente	
-ERROR_SETCOUNT_ON_BAD_LB	1433	pendiente	
-ERROR_LB_WITHOUT_TABSTOPS	1434	pendiente	
-ERROR_DESTROY_OBJECT_OF_OTHER_THREAD	1435	pendiente	
-ERROR_CHILD_WINDOW_MENU	1436	pendiente	
-ERROR_NO_SYSTEM_MENU	1437	pendiente	
-ERROR_INVALID_MSGBOX_STYLE	1438	pendiente	
-ERROR_INVALID_SPI_VALUE	1439	pendiente	
-ERROR_SCREEN_ALREADY_LOCKED	1440	pendiente	
-ERROR_HWNDS_HAVE_DIFF_PARENT	1441	pendiente	
-ERROR_NOT_CHILD_WINDOW	1442	pendiente	
-ERROR_INVALID_GW_COMMAND	1443	pendiente	
-ERROR_INVALID_THREAD_ID	1444	pendiente	
-ERROR_NON_MDICHILD_WINDOW	1445	pendiente	
-ERROR_POPUP_ALREADY_ACTIVE	1446	pendiente	
-ERROR_NO_SCROLLBARS	1447	pendiente	
-ERROR_INVALID_SCROLLBAR_RANGE	1448	pendiente	
-ERROR_INVALID_SHOWWIN_COMMAND	1449	pendiente	
-ERROR_NO_SYSTEM_RESOURCES	1450	pendiente	
-ERROR_NONPAGED_SYSTEM_RESOURCES	1451	pendiente	
-ERROR_PAGED_SYSTEM_RESOURCES	1452	pendiente	
-ERROR_WORKING_SET_QUOTA	1453	pendiente	
-ERROR_PAGEFILE_QUOTA	1454	pendiente	
-ERROR_COMMITMENT_LIMIT	1455	pendiente	
-ERROR_MENU_ITEM_NOT_FOUND	1456	pendiente	
-ERROR_INVALID_KEYBOARD_HANDLE	1457	pendiente	
-ERROR_HOOK_TYPE_NOT_ALLOWED	1458	pendiente	
-ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION	1459	pendiente	
-ERROR_TIMEOUT	1460	pendiente	
-ERROR_INVALID_MONITOR_HANDLE	1461	pendiente	
-ERROR_EVENTLOG_FILE_CORRUPT	1500	pendiente	
-ERROR_EVENTLOG_CANT_START	1501	pendiente	
-ERROR_LOG_FILE_FULL	1502	pendiente	
-ERROR_EVENTLOG_FILE_CHANGED	1503	pendiente	
-ERROR_INSTALL_SERVICE_FAILURE	1601	pendiente	
-ERROR_INSTALL_USEREXIT	1602	pendiente	
-ERROR_INSTALL_FAILURE	1603	pendiente	
-ERROR_INSTALL_SUSPEND	1604	pendiente	
-ERROR_UNKNOWN_PRODUCT	1605	pendiente	
-ERROR_UNKNOWN_FEATURE	1606	pendiente	
-ERROR_UNKNOWN_COMPONENT	1607	pendiente	
-ERROR_UNKNOWN_PROPERTY	1608	pendiente	
-ERROR_INVALID_HANDLE_STATE	1609	pendiente	
-ERROR_BAD_CONFIGURATION	1610	pendiente	
-ERROR_INDEX_ABSENT	1611	pendiente	
-ERROR_INSTALL_SOURCE_ABSENT	1612	pendiente	
-ERROR_INSTALL_PACKAGE_VERSION	1613	pendiente	
-ERROR_PRODUCT_UNINSTALLED	1614	pendiente	
-ERROR_BAD_QUERY_SYNTAX	1615	pendiente	
-ERROR_INVALID_FIELD	1616	pendiente	
-ERROR_DEVICE_REMOVED	1617	pendiente	
-ERROR_INSTALL_ALREADY_RUNNING	1618	pendiente	
-ERROR_INSTALL_PACKAGE_OPEN_FAILED	1619	pendiente	
-ERROR_INSTALL_PACKAGE_INVALID	1620	pendiente	
-ERROR_INSTALL_UI_FAILURE	1621	pendiente	
-ERROR_INSTALL_LOG_FAILURE	1622	pendiente	
-ERROR_INSTALL_LANGUAGE_UNSUPPORTED	1623	pendiente	
-ERROR_INSTALL_TRANSFORM_FAILURE	1624	pendiente	
-ERROR_INSTALL_PACKAGE_REJECTED	1625	pendiente	
-ERROR_FUNCTION_NOT_CALLED	1626	pendiente	
-ERROR_FUNCTION_FAILED	1627	pendiente	
-ERROR_INVALID_TABLE	1628	pendiente	
-ERROR_DATATYPE_MISMATCH	1629	pendiente	
-ERROR_UNSUPPORTED_TYPE	1630	pendiente	
-ERROR_CREATE_FAILED	1631	pendiente	
-ERROR_INSTALL_TEMP_UNWRITABLE	1632	pendiente	
-ERROR_INSTALL_PLATFORM_UNSUPPORTED	1633	pendiente	
-ERROR_INSTALL_NOTUSED	1634	pendiente	
-ERROR_PATCH_PACKAGE_OPEN_FAILED	1635	pendiente	
-ERROR_PATCH_PACKAGE_INVALID	1636	pendiente	
-ERROR_PATCH_PACKAGE_UNSUPPORTED	1637	pendiente	
-ERROR_PRODUCT_VERSION	1638	pendiente	
-ERROR_INVALID_COMMAND_LINE	1639	pendiente	
-ERROR_INSTALL_REMOTE_DISALLOWED	1640	pendiente	
-ERROR_SUCCESS_REBOOT_INITIATED	1641	pendiente	
-ERROR_PATCH_TARGET_NOT_FOUND	1642	pendiente	
-ERROR_PATCH_PACKAGE_REJECTED	1643	pendiente	
-ERROR_INSTALL_TRANSFORM_REJECTED	1644	pendiente	
-ERROR_INSTALL_REMOTE_PROHIBITED	1645	pendiente	
-ERROR_INSTALL_REJECTED	1654	pendiente	
-RPC_S_INVALID_STRING_BINDING	1700	pendiente	
-RPC_S_WRONG_KIND_OF_BINDING	1701	pendiente	
-RPC_S_INVALID_BINDING	1702	pendiente	
-RPC_S_PROTSEQ_NOT_SUPPORTED	1703	pendiente	
-RPC_S_INVALID_RPC_PROTSEQ	1704	pendiente	
-RPC_S_INVALID_STRING_UUID	1705	pendiente	
-RPC_S_INVALID_ENDPOINT_FORMAT	1706	pendiente	
-RPC_S_INVALID_NET_ADDR	1707	pendiente	
-RPC_S_NO_ENDPOINT_FOUND	1708	pendiente	
-RPC_S_INVALID_TIMEOUT	1709	pendiente	
-RPC_S_OBJECT_NOT_FOUND	1710	pendiente	
-RPC_S_ALREADY_REGISTERED	1711	pendiente	
-RPC_S_TYPE_ALREADY_REGISTERED	1712	pendiente	
-RPC_S_ALREADY_LISTENING	1713	pendiente	
-RPC_S_NO_PROTSEQS_REGISTERED	1714	pendiente	
-RPC_S_NOT_LISTENING	1715	pendiente	
-RPC_S_UNKNOWN_MGR_TYPE	1716	pendiente	
-RPC_S_UNKNOWN_IF	1717	pendiente	
-RPC_S_NO_BINDINGS	1718	pendiente	
-RPC_S_NO_PROTSEQS	1719	pendiente	
-RPC_S_CANT_CREATE_ENDPOINT	1720	pendiente	
-RPC_S_OUT_OF_RESOURCES	1721	pendiente	
-RPC_S_SERVER_UNAVAILABLE	1722	pendiente	
-RPC_S_SERVER_TOO_BUSY	1723	pendiente	
-RPC_S_INVALID_NETWORK_OPTIONS	1724	pendiente	
-RPC_S_NO_CALL_ACTIVE	1725	pendiente	
-RPC_S_CALL_FAILED	1726	pendiente	
-RPC_S_CALL_FAILED_DNE	1727	pendiente	
-RPC_S_PROTOCOL_ERROR	1728	pendiente	
-RPC_S_UNSUPPORTED_TRANS_SYN	1730	pendiente	
-RPC_S_UNSUPPORTED_TYPE	1732	pendiente	
-RPC_S_INVALID_TAG	1733	pendiente	
-RPC_S_INVALID_BOUND	1734	pendiente	
-RPC_S_NO_ENTRY_NAME	1735	pendiente	
-RPC_S_INVALID_NAME_SYNTAX	1736	pendiente	
-RPC_S_UNSUPPORTED_NAME_SYNTAX	1737	pendiente	
-RPC_S_UUID_NO_ADDRESS	1739	pendiente	
-RPC_S_DUPLICATE_ENDPOINT	1740	pendiente	
-RPC_S_UNKNOWN_AUTHN_TYPE	1741	pendiente	
-RPC_S_MAX_CALLS_TOO_SMALL	1742	pendiente	
-RPC_S_STRING_TOO_LONG	1743	pendiente	
-RPC_S_PROTSEQ_NOT_FOUND	1744	pendiente	
-RPC_S_PROCNUM_OUT_OF_RANGE	1745	pendiente	
-RPC_S_BINDING_HAS_NO_AUTH	1746	pendiente	
-RPC_S_UNKNOWN_AUTHN_SERVICE	1747	pendiente	
-RPC_S_UNKNOWN_AUTHN_LEVEL	1748	pendiente	
-RPC_S_INVALID_AUTH_IDENTITY	1749	pendiente	
-RPC_S_UNKNOWN_AUTHZ_SERVICE	1750	pendiente	
-EPT_S_INVALID_ENTRY	1751	pendiente	
-EPT_S_CANT_PERFORM_OP	1752	pendiente	
-EPT_S_NOT_REGISTERED	1753	pendiente	
-RPC_S_NOTHING_TO_EXPORT	1754	pendiente	
-RPC_S_INCOMPLETE_NAME	1755	pendiente	
-RPC_S_INVALID_VERS_OPTION	1756	pendiente	
-RPC_S_NO_MORE_MEMBERS	1757	pendiente	
-RPC_S_NOT_ALL_OBJS_UNEXPORTED	1758	pendiente	
-RPC_S_INTERFACE_NOT_FOUND	1759	pendiente	
-RPC_S_ENTRY_ALREADY_EXISTS	1760	pendiente	
-RPC_S_ENTRY_NOT_FOUND	1761	pendiente	
-RPC_S_NAME_SERVICE_UNAVAILABLE	1762	pendiente	
-RPC_S_INVALID_NAF_ID	1763	pendiente	
-RPC_S_CANNOT_SUPPORT	1764	pendiente	
-RPC_S_NO_CONTEXT_AVAILABLE	1765	pendiente	
-RPC_S_INTERNAL_ERROR	1766	pendiente	
-RPC_S_ZERO_DIVIDE	1767	pendiente	
-RPC_S_ADDRESS_ERROR	1768	pendiente	
-RPC_S_FP_DIV_ZERO	1769	pendiente	
-RPC_S_FP_UNDERFLOW	1770	pendiente	
-RPC_S_FP_OVERFLOW	1771	pendiente	
-RPC_X_NO_MORE_ENTRIES	1772	pendiente	
-RPC_X_SS_CHAR_TRANS_OPEN_FAIL	1773	pendiente	
-RPC_X_SS_CHAR_TRANS_SHORT_FILE	1774	pendiente	
-RPC_X_SS_IN_NULL_CONTEXT	1775	pendiente	
-RPC_X_SS_CONTEXT_DAMAGED	1777	pendiente	
-RPC_X_SS_HANDLES_MISMATCH	1778	pendiente	
-RPC_X_SS_CANNOT_GET_CALL_HANDLE	1779	pendiente	
-RPC_X_NULL_REF_POINTER	1780	pendiente	
-RPC_X_ENUM_VALUE_OUT_OF_RANGE	1781	pendiente	
-RPC_X_BYTE_COUNT_TOO_SMALL	1782	pendiente	
-RPC_X_BAD_STUB_DATA	1783	pendiente	
-ERROR_INVALID_USER_BUFFER	1784	pendiente	
-ERROR_UNRECOGNIZED_MEDIA	1785	pendiente	
-ERROR_NO_TRUST_LSA_SECRET	1786	pendiente	
-ERROR_NO_TRUST_SAM_ACCOUNT	1787	pendiente	
-ERROR_TRUSTED_DOMAIN_FAILURE	1788	pendiente	
-ERROR_TRUSTED_RELATIONSHIP_FAILURE	1789	pendiente	
-ERROR_TRUST_FAILURE	1790	pendiente	
-RPC_S_CALL_IN_PROGRESS	1791	pendiente	
-ERROR_NETLOGON_NOT_STARTED	1792	pendiente	
-ERROR_ACCOUNT_EXPIRED	1793	pendiente	
-ERROR_REDIRECTOR_HAS_OPEN_HANDLES	1794	pendiente	
-ERROR_PRINTER_DRIVER_ALREADY_INSTALLED	1795	pendiente	
-ERROR_UNKNOWN_PORT	1796	pendiente	
-ERROR_UNKNOWN_PRINTER_DRIVER	1797	pendiente	
-ERROR_UNKNOWN_PRINTPROCESSOR	1798	pendiente	
-ERROR_INVALID_SEPARATOR_FILE	1799	pendiente	
-ERROR_INVALID_PRIORITY	1800	pendiente	
-ERROR_INVALID_PRINTER_NAME	1801	pendiente	
-ERROR_PRINTER_ALREADY_EXISTS	1802	pendiente	
-ERROR_INVALID_PRINTER_COMMAND	1803	pendiente	
-ERROR_INVALID_DATATYPE	1804	pendiente	
-ERROR_INVALID_ENVIRONMENT	1805	pendiente	
-RPC_S_NO_MORE_BINDINGS	1806	pendiente	
-ERROR_NOLOGON_INTERDOMAIN_TRUST_ACCOUNT	1807	pendiente	
-ERROR_NOLOGON_WORKSTATION_TRUST_ACCOUNT	1808	pendiente	
-ERROR_NOLOGON_SERVER_TRUST_ACCOUNT	1809	pendiente	
-ERROR_DOMAIN_TRUST_INCONSISTENT	1810	pendiente	
-ERROR_SERVER_HAS_OPEN_HANDLES	1811	pendiente	
-ERROR_RESOURCE_DATA_NOT_FOUND	1812	pendiente	
-ERROR_RESOURCE_TYPE_NOT_FOUND	1813	pendiente	
-ERROR_RESOURCE_NAME_NOT_FOUND	1814	pendiente	
-ERROR_RESOURCE_LANG_NOT_FOUND	1815	pendiente	
-ERROR_NOT_ENOUGH_QUOTA	1816	pendiente	
-RPC_S_NO_INTERFACES	1817	pendiente	
-RPC_S_CALL_CANCELLED	1818	pendiente	
-RPC_S_BINDING_INCOMPLETE	1819	pendiente	
-RPC_S_COMM_FAILURE	1820	pendiente	
-RPC_S_UNSUPPORTED_AUTHN_LEVEL	1821	pendiente	
-RPC_S_NO_PRINC_NAME	1822	pendiente	
-RPC_S_NOT_RPC_ERROR	1823	pendiente	
-RPC_S_UUID_LOCAL_ONLY	1824	pendiente	
-RPC_S_SEC_PKG_ERROR	1825	pendiente	
-RPC_S_NOT_CANCELLED	1826	pendiente	
-RPC_X_INVALID_ES_ACTION	1827	pendiente	
-RPC_X_WRONG_ES_VERSION	1828	pendiente	
-RPC_X_WRONG_STUB_VERSION	1829	pendiente	
-RPC_X_INVALID_PIPE_OBJECT	1830	pendiente	
-RPC_X_WRONG_PIPE_ORDER	1831	pendiente	
-RPC_X_WRONG_PIPE_VERSION	1832	pendiente	
-RPC_S_GROUP_MEMBER_NOT_FOUND	1898	pendiente	
-EPT_S_CANT_CREATE	1899	pendiente	
-RPC_S_INVALID_OBJECT	1900	pendiente	
-ERROR_INVALID_TIME	1901	pendiente	
-ERROR_INVALID_FORM_NAME	1902	pendiente	
-ERROR_INVALID_FORM_SIZE	1903	pendiente	
-ERROR_ALREADY_WAITING	1904	pendiente	
-ERROR_PRINTER_DELETED	1905	pendiente	
-ERROR_INVALID_PRINTER_STATE	1906	pendiente	
-ERROR_PASSWORD_MUST_CHANGE	1907	pendiente	
-ERROR_DOMAIN_CONTROLLER_NOT_FOUND	1908	pendiente	
-ERROR_ACCOUNT_LOCKED_OUT	1909	pendiente	
-OR_INVALID_OXID	1910	pendiente	
-OR_INVALID_OID	1911	pendiente	
-OR_INVALID_SET	1912	pendiente	
-RPC_S_SEND_INCOMPLETE	1913	pendiente	
-RPC_S_INVALID_ASYNC_HANDLE	1914	pendiente	
-RPC_S_INVALID_ASYNC_CALL	1915	pendiente	
-RPC_X_PIPE_CLOSED	1916	pendiente	
-RPC_X_PIPE_DISCIPLINE_ERROR	1917	pendiente	
-RPC_X_PIPE_EMPTY	1918	pendiente	
-ERROR_NO_SITENAME	1919	pendiente	
-ERROR_CANT_ACCESS_FILE	1920	pendiente	
-ERROR_CANT_RESOLVE_FILENAME	1921	pendiente	
-RPC_S_ENTRY_TYPE_MISMATCH	1922	pendiente	
-RPC_S_NOT_ALL_OBJS_EXPORTED	1923	pendiente	
-RPC_S_INTERFACE_NOT_EXPORTED	1924	pendiente	
-RPC_S_PROFILE_NOT_ADDED	1925	pendiente	
-RPC_S_PRF_ELT_NOT_ADDED	1926	pendiente	
-RPC_S_PRF_ELT_NOT_REMOVED	1927	pendiente	
-RPC_S_GRP_ELT_NOT_ADDED	1928	pendiente	
-RPC_S_GRP_ELT_NOT_REMOVED	1929	pendiente	
-ERROR_KM_DRIVER_BLOCKED	1930	pendiente	
-ERROR_CONTEXT_EXPIRED	1931	pendiente	
-ERROR_PER_USER_TRUST_QUOTA_EXCEEDED	1932	pendiente	
-ERROR_ALL_USER_TRUST_QUOTA_EXCEEDED	1933	pendiente	
-ERROR_USER_DELETE_TRUST_QUOTA_EXCEEDED	1934	pendiente	
+ERROR_WINDOW_NOT_COMBOBOX	1423	traducido	La ventana no es un cuadro combinado.
+ERROR_INVALID_EDIT_HEIGHT	1424	traducido	El alto debe ser menor que 256.
+ERROR_DC_NOT_FOUND	1425	traducido	Identificador de contexto de dispositivo (DC) no válido.
+ERROR_INVALID_HOOK_FILTER	1426	traducido	Tipo de procedimiento de enlace no válido.
+ERROR_INVALID_FILTER_PROC	1427	traducido	Procedimiento de enlace no válido.
+ERROR_HOOK_NEEDS_HMOD	1428	traducido	No se puede establecer un enlace no local sin un identificador de módulo.
+ERROR_GLOBAL_ONLY_HOOK	1429	traducido	Este procedimiento de enlace solo se puede establecer globalmente.
+ERROR_JOURNAL_HOOK_SET	1430	traducido	El procedimiento de enlace de diario ya está instalado.
+ERROR_HOOK_NOT_INSTALLED	1431	traducido	El procedimiento de enlace no está instalado.
+ERROR_INVALID_LB_MESSAGE	1432	traducido	Mensaje no válido para un cuadro de lista de selección única.
+ERROR_SETCOUNT_ON_BAD_LB	1433	traducido	Se envió LB_SETCOUNT a un cuadro de lista que no es diferido.
+ERROR_LB_WITHOUT_TABSTOPS	1434	traducido	Este cuadro de lista no admite tabulaciones.
+ERROR_DESTROY_OBJECT_OF_OTHER_THREAD	1435	traducido	No se puede destruir un objeto creado por otro subproceso.
+ERROR_CHILD_WINDOW_MENU	1436	traducido	Las ventanas secundarias no pueden tener menús.
+ERROR_NO_SYSTEM_MENU	1437	traducido	La ventana no tiene menú de sistema.
+ERROR_INVALID_MSGBOX_STYLE	1438	traducido	Estilo de cuadro de mensaje no válido.
+ERROR_INVALID_SPI_VALUE	1439	traducido	Parámetro de todo el sistema (SPI_*) no válido.
+ERROR_SCREEN_ALREADY_LOCKED	1440	traducido	La pantalla ya está bloqueada.
+ERROR_HWNDS_HAVE_DIFF_PARENT	1441	traducido	Todos los identificadores de ventana de una estructura de posición de varias ventanas deben tener el mismo elemento primario.
+ERROR_NOT_CHILD_WINDOW	1442	traducido	La ventana no es una ventana secundaria.
+ERROR_INVALID_GW_COMMAND	1443	traducido	Comando GW_* no válido.
+ERROR_INVALID_THREAD_ID	1444	traducido	Identificador de subproceso no válido.
+ERROR_NON_MDICHILD_WINDOW	1445	traducido	No se puede procesar un mensaje de una ventana que no es una ventana de interfaz de documentos múltiples (MDI).
+ERROR_POPUP_ALREADY_ACTIVE	1446	traducido	El menú emergente ya está activo.
+ERROR_NO_SCROLLBARS	1447	traducido	La ventana no tiene barras de desplazamiento.
+ERROR_INVALID_SCROLLBAR_RANGE	1448	traducido	El intervalo de la barra de desplazamiento no puede ser mayor que MAXLONG.
+ERROR_INVALID_SHOWWIN_COMMAND	1449	traducido	No se puede mostrar ni quitar la ventana de la forma especificada.
+ERROR_NO_SYSTEM_RESOURCES	1450	traducido	No hay suficientes recursos del sistema para completar el servicio solicitado.
+ERROR_NONPAGED_SYSTEM_RESOURCES	1451	traducido	No hay suficientes recursos del sistema para completar el servicio solicitado.
+ERROR_PAGED_SYSTEM_RESOURCES	1452	traducido	No hay suficientes recursos del sistema para completar el servicio solicitado.
+ERROR_WORKING_SET_QUOTA	1453	traducido	No hay suficiente cuota para completar el servicio solicitado.
+ERROR_PAGEFILE_QUOTA	1454	traducido	No hay suficiente cuota para completar el servicio solicitado.
+ERROR_COMMITMENT_LIMIT	1455	traducido	El archivo de paginación es demasiado pequeño para completar esta operación.
+ERROR_MENU_ITEM_NOT_FOUND	1456	traducido	No se encontró un elemento de menú.
+ERROR_INVALID_KEYBOARD_HANDLE	1457	traducido	Identificador de distribución del teclado no válido.
+ERROR_HOOK_TYPE_NOT_ALLOWED	1458	traducido	Tipo de enlace no permitido.
+ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION	1459	traducido	Esta operación requiere una estación de ventanas interactiva.
+ERROR_TIMEOUT	1460	traducido	Esta operación finalizó porque expiró el tiempo de espera.
+ERROR_INVALID_MONITOR_HANDLE	1461	traducido	Identificador de monitor no válido.
+ERROR_EVENTLOG_FILE_CORRUPT	1500	traducido	El archivo del registro de eventos está dañado.
+ERROR_EVENTLOG_CANT_START	1501	traducido	No se pudo abrir ningún archivo de registro de eventos, por lo que el servicio de registro de eventos no se inició.
+ERROR_LOG_FILE_FULL	1502	traducido	El archivo del registro de eventos está lleno.
+ERROR_EVENTLOG_FILE_CHANGED	1503	traducido	El archivo del registro de eventos cambió entre operaciones de lectura.
+ERROR_INSTALL_SERVICE_FAILURE	1601	traducido	No se pudo obtener acceso al servicio Orosi Installer. Esto puede ocurrir si Orosi se está ejecutando en modo seguro o si Orosi Installer no está instalado correctamente. Póngase en contacto con el personal de soporte técnico para obtener ayuda.
+ERROR_INSTALL_USEREXIT	1602	traducido	El usuario canceló la instalación.
+ERROR_INSTALL_FAILURE	1603	traducido	Error irrecuperable durante la instalación.
+ERROR_INSTALL_SUSPEND	1604	traducido	Instalación suspendida, incompleta.
+ERROR_UNKNOWN_PRODUCT	1605	traducido	Esta acción solo es válida para productos instalados actualmente.
+ERROR_UNKNOWN_FEATURE	1606	traducido	Identificador de característica no registrado.
+ERROR_UNKNOWN_COMPONENT	1607	traducido	Identificador de componente no registrado.
+ERROR_UNKNOWN_PROPERTY	1608	traducido	Propiedad desconocida.
+ERROR_INVALID_HANDLE_STATE	1609	traducido	El identificador está en un estado no válido.
+ERROR_BAD_CONFIGURATION	1610	traducido	Los datos de configuración de este producto están dañados. Póngase en contacto con el personal de soporte técnico.
+ERROR_INDEX_ABSENT	1611	traducido	El calificador del componente no está presente.
+ERROR_INSTALL_SOURCE_ABSENT	1612	traducido	El origen de instalación de este producto no está disponible. Compruebe que el origen existe y que puede obtener acceso a él.
+ERROR_INSTALL_PACKAGE_VERSION	1613	traducido	El servicio Orosi Installer no puede instalar este paquete de instalación. Debe instalar un service pack de Orosi que contenga una versión más reciente del servicio Orosi Installer.
+ERROR_PRODUCT_UNINSTALLED	1614	traducido	El producto está desinstalado.
+ERROR_BAD_QUERY_SYNTAX	1615	traducido	La sintaxis de la consulta SQL no es válida o no se admite.
+ERROR_INVALID_FIELD	1616	traducido	El campo del registro no existe.
+ERROR_DEVICE_REMOVED	1617	traducido	Se quitó el dispositivo.
+ERROR_INSTALL_ALREADY_RUNNING	1618	traducido	Ya hay otra instalación en curso. Complete esa instalación antes de continuar con esta.
+ERROR_INSTALL_PACKAGE_OPEN_FAILED	1619	traducido	No se pudo abrir este paquete de instalación. Compruebe que el paquete existe y que puede obtener acceso a él, o póngase en contacto con el proveedor de la aplicación para comprobar que es un paquete de Windows Installer válido.
+ERROR_INSTALL_PACKAGE_INVALID	1620	traducido	No se pudo abrir este paquete de instalación. Póngase en contacto con el proveedor de la aplicación para comprobar que es un paquete de Windows Installer válido.
+ERROR_INSTALL_UI_FAILURE	1621	traducido	Se produjo un error al iniciar la interfaz de usuario del servicio Orosi Installer. Póngase en contacto con el personal de soporte técnico.
+ERROR_INSTALL_LOG_FAILURE	1622	traducido	Error al abrir el archivo de registro de la instalación. Compruebe que la ubicación del archivo de registro especificada existe y que puede escribir en ella.
+ERROR_INSTALL_LANGUAGE_UNSUPPORTED	1623	traducido	El sistema no admite el idioma de este paquete de instalación.
+ERROR_INSTALL_TRANSFORM_FAILURE	1624	traducido	Error al aplicar las transformaciones. Compruebe que las rutas de transformación especificadas son válidas.
+ERROR_INSTALL_PACKAGE_REJECTED	1625	traducido	La directiva del sistema prohíbe esta instalación. Póngase en contacto con el administrador del sistema.
+ERROR_FUNCTION_NOT_CALLED	1626	traducido	No se pudo ejecutar la función.
+ERROR_FUNCTION_FAILED	1627	traducido	Error de la función durante la ejecución.
+ERROR_INVALID_TABLE	1628	traducido	Se especificó una tabla no válida o desconocida.
+ERROR_DATATYPE_MISMATCH	1629	traducido	Los datos proporcionados son de un tipo incorrecto.
+ERROR_UNSUPPORTED_TYPE	1630	traducido	No se admiten datos de este tipo.
+ERROR_CREATE_FAILED	1631	traducido	No se pudo iniciar el servicio Orosi Installer. Póngase en contacto con el personal de soporte técnico.
+ERROR_INSTALL_TEMP_UNWRITABLE	1632	traducido	La carpeta Temp está en una unidad llena o inaccesible. Libere espacio en la unidad o compruebe que tiene permiso de escritura en la carpeta Temp.
+ERROR_INSTALL_PLATFORM_UNSUPPORTED	1633	traducido	Este paquete de instalación no es compatible con este tipo de procesador. Póngase en contacto con el proveedor del producto.
+ERROR_INSTALL_NOTUSED	1634	traducido	El componente no se usa en este equipo.
+ERROR_PATCH_PACKAGE_OPEN_FAILED	1635	traducido	No se pudo abrir este paquete de revisión. Compruebe que el paquete de revisión existe y que puede obtener acceso a él, o póngase en contacto con el proveedor de la aplicación para comprobar que es un paquete de revisión de Windows Installer válido.
+ERROR_PATCH_PACKAGE_INVALID	1636	traducido	No se pudo abrir este paquete de revisión. Póngase en contacto con el proveedor de la aplicación para comprobar que es un paquete de revisión de Windows Installer válido.
+ERROR_PATCH_PACKAGE_UNSUPPORTED	1637	traducido	El servicio Orosi Installer no puede procesar este paquete de revisión. Debe instalar un service pack de Orosi que contenga una versión más reciente del servicio Orosi Installer.
+ERROR_PRODUCT_VERSION	1638	traducido	Ya hay otra versión de este producto instalada. La instalación de esta versión no puede continuar. Para configurar o quitar la versión existente de este producto, use Agregar o quitar programas en el Panel de control.
+ERROR_INVALID_COMMAND_LINE	1639	traducido	Argumento de línea de comandos no válido. Consulte el SDK de Windows Installer para obtener ayuda detallada sobre la línea de comandos.
+ERROR_INSTALL_REMOTE_DISALLOWED	1640	traducido	Solo los administradores tienen permiso para agregar, quitar o configurar software de servidor durante una sesión remota de Servicios de Terminal Server. Si desea instalar o configurar software en el servidor, póngase en contacto con el administrador de la red.
+ERROR_SUCCESS_REBOOT_INITIATED	1641	traducido	La operación solicitada se completó correctamente. El sistema se reiniciará para que los cambios surtan efecto.
+ERROR_PATCH_TARGET_NOT_FOUND	1642	traducido	El servicio Orosi Installer no puede instalar la revisión de actualización porque es posible que falte el programa que se va a actualizar o que la revisión actualice una versión distinta del programa. Compruebe que el programa que se va a actualizar existe en el equipo y que tiene la revisión de actualización correcta.
+ERROR_PATCH_PACKAGE_REJECTED	1643	traducido	La directiva de restricción de software no permite el paquete de revisión.
+ERROR_INSTALL_TRANSFORM_REJECTED	1644	traducido	La directiva de restricción de software no permite una o varias personalizaciones.
+ERROR_INSTALL_REMOTE_PROHIBITED	1645	traducido	Orosi Installer no permite la instalación desde una conexión a Escritorio remoto.
+ERROR_INSTALL_REJECTED	1654	traducido	La aplicación que intenta ejecutar no es compatible con esta versión de Windows.
+RPC_S_INVALID_STRING_BINDING	1700	traducido	El enlace de cadena no es válido.
+RPC_S_WRONG_KIND_OF_BINDING	1701	traducido	El identificador de enlace no es del tipo correcto.
+RPC_S_INVALID_BINDING	1702	traducido	El identificador de enlace no es válido.
+RPC_S_PROTSEQ_NOT_SUPPORTED	1703	traducido	No se admite la secuencia de protocolo RPC.
+RPC_S_INVALID_RPC_PROTSEQ	1704	traducido	La secuencia de protocolo RPC no es válida.
+RPC_S_INVALID_STRING_UUID	1705	traducido	La cadena de identificador único universal (UUID) no es válida.
+RPC_S_INVALID_ENDPOINT_FORMAT	1706	traducido	El formato del punto de conexión no es válido.
+RPC_S_INVALID_NET_ADDR	1707	traducido	La dirección de red no es válida.
+RPC_S_NO_ENDPOINT_FOUND	1708	traducido	No se encontró ningún punto de conexión.
+RPC_S_INVALID_TIMEOUT	1709	traducido	El valor de tiempo de espera no es válido.
+RPC_S_OBJECT_NOT_FOUND	1710	traducido	No se encontró el identificador único universal (UUID) del objeto.
+RPC_S_ALREADY_REGISTERED	1711	traducido	El identificador único universal (UUID) del objeto ya está registrado.
+RPC_S_TYPE_ALREADY_REGISTERED	1712	traducido	El identificador único universal (UUID) del tipo ya está registrado.
+RPC_S_ALREADY_LISTENING	1713	traducido	El servidor RPC ya está escuchando.
+RPC_S_NO_PROTSEQS_REGISTERED	1714	traducido	No se registró ninguna secuencia de protocolo.
+RPC_S_NOT_LISTENING	1715	traducido	El servidor RPC no está escuchando.
+RPC_S_UNKNOWN_MGR_TYPE	1716	traducido	El tipo de administrador es desconocido.
+RPC_S_UNKNOWN_IF	1717	traducido	La interfaz es desconocida.
+RPC_S_NO_BINDINGS	1718	traducido	No hay enlaces.
+RPC_S_NO_PROTSEQS	1719	traducido	No hay secuencias de protocolo.
+RPC_S_CANT_CREATE_ENDPOINT	1720	traducido	No se puede crear el punto de conexión.
+RPC_S_OUT_OF_RESOURCES	1721	traducido	No hay suficientes recursos disponibles para completar esta operación.
+RPC_S_SERVER_UNAVAILABLE	1722	traducido	El servidor RPC no está disponible.
+RPC_S_SERVER_TOO_BUSY	1723	traducido	El servidor RPC está demasiado ocupado para completar esta operación.
+RPC_S_INVALID_NETWORK_OPTIONS	1724	traducido	Las opciones de red no son válidas.
+RPC_S_NO_CALL_ACTIVE	1725	traducido	No hay llamadas a procedimiento remoto activas en este subproceso.
+RPC_S_CALL_FAILED	1726	traducido	Error en la llamada a procedimiento remoto.
+RPC_S_CALL_FAILED_DNE	1727	traducido	Error en la llamada a procedimiento remoto; no se ejecutó.
+RPC_S_PROTOCOL_ERROR	1728	traducido	Se produjo un error de protocolo de llamada a procedimiento remoto (RPC).
+RPC_S_UNSUPPORTED_TRANS_SYN	1730	traducido	El servidor RPC no admite la sintaxis de transferencia.
+RPC_S_UNSUPPORTED_TYPE	1732	traducido	No se admite el tipo de identificador único universal (UUID).
+RPC_S_INVALID_TAG	1733	traducido	La etiqueta no es válida.
+RPC_S_INVALID_BOUND	1734	traducido	Los límites de la matriz no son válidos.
+RPC_S_NO_ENTRY_NAME	1735	traducido	El enlace no contiene ningún nombre de entrada.
+RPC_S_INVALID_NAME_SYNTAX	1736	traducido	La sintaxis del nombre no es válida.
+RPC_S_UNSUPPORTED_NAME_SYNTAX	1737	traducido	No se admite la sintaxis del nombre.
+RPC_S_UUID_NO_ADDRESS	1739	traducido	No hay ninguna dirección de red disponible para construir un identificador único universal (UUID).
+RPC_S_DUPLICATE_ENDPOINT	1740	traducido	El punto de conexión está duplicado.
+RPC_S_UNKNOWN_AUTHN_TYPE	1741	traducido	El tipo de autenticación es desconocido.
+RPC_S_MAX_CALLS_TOO_SMALL	1742	traducido	El número máximo de llamadas es demasiado pequeño.
+RPC_S_STRING_TOO_LONG	1743	traducido	La cadena es demasiado larga.
+RPC_S_PROTSEQ_NOT_FOUND	1744	traducido	No se encontró la secuencia de protocolo RPC.
+RPC_S_PROCNUM_OUT_OF_RANGE	1745	traducido	El número de procedimiento está fuera del intervalo.
+RPC_S_BINDING_HAS_NO_AUTH	1746	traducido	El enlace no contiene información de autenticación.
+RPC_S_UNKNOWN_AUTHN_SERVICE	1747	traducido	El servicio de autenticación es desconocido.
+RPC_S_UNKNOWN_AUTHN_LEVEL	1748	traducido	El nivel de autenticación es desconocido.
+RPC_S_INVALID_AUTH_IDENTITY	1749	traducido	El contexto de seguridad no es válido.
+RPC_S_UNKNOWN_AUTHZ_SERVICE	1750	traducido	El servicio de autorización es desconocido.
+EPT_S_INVALID_ENTRY	1751	traducido	La entrada no es válida.
+EPT_S_CANT_PERFORM_OP	1752	traducido	El punto de conexión del servidor no puede realizar la operación.
+EPT_S_NOT_REGISTERED	1753	traducido	No hay más puntos de conexión disponibles en el asignador de puntos de conexión.
+RPC_S_NOTHING_TO_EXPORT	1754	traducido	No se exportó ninguna interfaz.
+RPC_S_INCOMPLETE_NAME	1755	traducido	El nombre de la entrada está incompleto.
+RPC_S_INVALID_VERS_OPTION	1756	traducido	La opción de versión no es válida.
+RPC_S_NO_MORE_MEMBERS	1757	traducido	No hay más miembros.
+RPC_S_NOT_ALL_OBJS_UNEXPORTED	1758	traducido	No hay nada que anular de la exportación.
+RPC_S_INTERFACE_NOT_FOUND	1759	traducido	No se encontró la interfaz.
+RPC_S_ENTRY_ALREADY_EXISTS	1760	traducido	La entrada ya existe.
+RPC_S_ENTRY_NOT_FOUND	1761	traducido	No se encontró la entrada.
+RPC_S_NAME_SERVICE_UNAVAILABLE	1762	traducido	El servicio de nombres no está disponible.
+RPC_S_INVALID_NAF_ID	1763	traducido	La familia de direcciones de red no es válida.
+RPC_S_CANNOT_SUPPORT	1764	traducido	No se admite la operación solicitada.
+RPC_S_NO_CONTEXT_AVAILABLE	1765	traducido	No hay ningún contexto de seguridad disponible que permita la suplantación.
+RPC_S_INTERNAL_ERROR	1766	traducido	Se produjo un error interno en una llamada a procedimiento remoto (RPC).
+RPC_S_ZERO_DIVIDE	1767	traducido	El servidor RPC intentó una división de enteros por cero.
+RPC_S_ADDRESS_ERROR	1768	traducido	Se produjo un error de direccionamiento en el servidor RPC.
+RPC_S_FP_DIV_ZERO	1769	traducido	Una operación de punto flotante en el servidor RPC provocó una división por cero.
+RPC_S_FP_UNDERFLOW	1770	traducido	Se produjo un subdesbordamiento de punto flotante en el servidor RPC.
+RPC_S_FP_OVERFLOW	1771	traducido	Se produjo un desbordamiento de punto flotante en el servidor RPC.
+RPC_X_NO_MORE_ENTRIES	1772	traducido	Se agotó la lista de servidores RPC disponibles para el enlace de identificadores automáticos.
+RPC_X_SS_CHAR_TRANS_OPEN_FAIL	1773	traducido	No se puede abrir el archivo de tabla de traducción de caracteres.
+RPC_X_SS_CHAR_TRANS_SHORT_FILE	1774	traducido	El archivo que contiene la tabla de traducción de caracteres tiene menos de 512 bytes.
+RPC_X_SS_IN_NULL_CONTEXT	1775	traducido	Se pasó un identificador de contexto nulo del cliente al host durante una llamada a procedimiento remoto.
+RPC_X_SS_CONTEXT_DAMAGED	1777	traducido	El identificador de contexto cambió durante una llamada a procedimiento remoto.
+RPC_X_SS_HANDLES_MISMATCH	1778	traducido	Los identificadores de enlace pasados a una llamada a procedimiento remoto no coinciden.
+RPC_X_SS_CANNOT_GET_CALL_HANDLE	1779	traducido	El código auxiliar no puede obtener el identificador de la llamada a procedimiento remoto.
+RPC_X_NULL_REF_POINTER	1780	traducido	Se pasó un puntero de referencia nulo al código auxiliar.
+RPC_X_ENUM_VALUE_OUT_OF_RANGE	1781	traducido	El valor de enumeración está fuera del intervalo.
+RPC_X_BYTE_COUNT_TOO_SMALL	1782	traducido	El recuento de bytes es demasiado pequeño.
+RPC_X_BAD_STUB_DATA	1783	traducido	El código auxiliar recibió datos incorrectos.
+ERROR_INVALID_USER_BUFFER	1784	traducido	El búfer de usuario proporcionado no es válido para la operación solicitada.
+ERROR_UNRECOGNIZED_MEDIA	1785	traducido	No se reconoce el medio de disco. Es posible que no esté formateado.
+ERROR_NO_TRUST_LSA_SECRET	1786	traducido	La estación de trabajo no tiene un secreto de confianza.
+ERROR_NO_TRUST_SAM_ACCOUNT	1787	traducido	La base de datos de seguridad del servidor no tiene una cuenta de equipo para esta relación de confianza de estación de trabajo.
+ERROR_TRUSTED_DOMAIN_FAILURE	1788	traducido	Error en la relación de confianza entre el dominio principal y el dominio de confianza.
+ERROR_TRUSTED_RELATIONSHIP_FAILURE	1789	traducido	Error en la relación de confianza entre esta estación de trabajo y el dominio principal.
+ERROR_TRUST_FAILURE	1790	traducido	Error en el inicio de sesión en la red.
+RPC_S_CALL_IN_PROGRESS	1791	traducido	Ya hay una llamada a procedimiento remoto en curso para este subproceso.
+ERROR_NETLOGON_NOT_STARTED	1792	traducido	Se intentó iniciar sesión, pero el servicio de inicio de sesión en la red no estaba iniciado.
+ERROR_ACCOUNT_EXPIRED	1793	traducido	La cuenta del usuario expiró.
+ERROR_REDIRECTOR_HAS_OPEN_HANDLES	1794	traducido	El redirector está en uso y no se puede descargar.
+ERROR_PRINTER_DRIVER_ALREADY_INSTALLED	1795	traducido	El controlador de impresora especificado ya está instalado.
+ERROR_UNKNOWN_PORT	1796	traducido	El puerto especificado es desconocido.
+ERROR_UNKNOWN_PRINTER_DRIVER	1797	traducido	El controlador de impresora es desconocido.
+ERROR_UNKNOWN_PRINTPROCESSOR	1798	traducido	El procesador de impresión es desconocido.
+ERROR_INVALID_SEPARATOR_FILE	1799	traducido	El archivo separador especificado no es válido.
+ERROR_INVALID_PRIORITY	1800	traducido	La prioridad especificada no es válida.
+ERROR_INVALID_PRINTER_NAME	1801	traducido	El nombre de la impresora no es válido.
+ERROR_PRINTER_ALREADY_EXISTS	1802	traducido	La impresora ya existe.
+ERROR_INVALID_PRINTER_COMMAND	1803	traducido	El comando de impresora no es válido.
+ERROR_INVALID_DATATYPE	1804	traducido	El tipo de datos especificado no es válido.
+ERROR_INVALID_ENVIRONMENT	1805	traducido	El entorno especificado no es válido.
+RPC_S_NO_MORE_BINDINGS	1806	traducido	No hay más enlaces.
+ERROR_NOLOGON_INTERDOMAIN_TRUST_ACCOUNT	1807	traducido	La cuenta usada es una cuenta de confianza entre dominios. Use su cuenta de usuario global o su cuenta de usuario local para obtener acceso a este servidor.
+ERROR_NOLOGON_WORKSTATION_TRUST_ACCOUNT	1808	traducido	La cuenta usada es una cuenta de equipo. Use su cuenta de usuario global o su cuenta de usuario local para obtener acceso a este servidor.
+ERROR_NOLOGON_SERVER_TRUST_ACCOUNT	1809	traducido	La cuenta usada es una cuenta de confianza de servidor. Use su cuenta de usuario global o su cuenta de usuario local para obtener acceso a este servidor.
+ERROR_DOMAIN_TRUST_INCONSISTENT	1810	traducido	El nombre o el identificador de seguridad (SID) del dominio especificado no es coherente con la información de confianza de ese dominio.
+ERROR_SERVER_HAS_OPEN_HANDLES	1811	traducido	El servidor está en uso y no se puede descargar.
+ERROR_RESOURCE_DATA_NOT_FOUND	1812	traducido	El archivo de imagen especificado no contenía una sección de recursos.
+ERROR_RESOURCE_TYPE_NOT_FOUND	1813	traducido	No se puede encontrar el tipo de recurso especificado en el archivo de imagen.
+ERROR_RESOURCE_NAME_NOT_FOUND	1814	traducido	No se puede encontrar el nombre de recurso especificado en el archivo de imagen.
+ERROR_RESOURCE_LANG_NOT_FOUND	1815	traducido	No se puede encontrar el identificador de idioma de recurso especificado en el archivo de imagen.
+ERROR_NOT_ENOUGH_QUOTA	1816	traducido	No hay suficiente cuota disponible para procesar este comando.
+RPC_S_NO_INTERFACES	1817	traducido	No se registró ninguna interfaz.
+RPC_S_CALL_CANCELLED	1818	traducido	Se canceló la llamada a procedimiento remoto.
+RPC_S_BINDING_INCOMPLETE	1819	traducido	El identificador de enlace no contiene toda la información necesaria.
+RPC_S_COMM_FAILURE	1820	traducido	Se produjo un error de comunicación durante una llamada a procedimiento remoto.
+RPC_S_UNSUPPORTED_AUTHN_LEVEL	1821	traducido	No se admite el nivel de autenticación solicitado.
+RPC_S_NO_PRINC_NAME	1822	traducido	No se registró ningún nombre principal.
+RPC_S_NOT_RPC_ERROR	1823	traducido	El error especificado no es un código de error RPC de Windows válido.
+RPC_S_UUID_LOCAL_ONLY	1824	traducido	Se asignó un UUID que solo es válido en este equipo.
+RPC_S_SEC_PKG_ERROR	1825	traducido	Se produjo un error específico del paquete de seguridad.
+RPC_S_NOT_CANCELLED	1826	traducido	El subproceso no se canceló.
+RPC_X_INVALID_ES_ACTION	1827	traducido	Operación no válida en el identificador de codificación o descodificación.
+RPC_X_WRONG_ES_VERSION	1828	traducido	Versión incompatible del paquete de serialización.
+RPC_X_WRONG_STUB_VERSION	1829	traducido	Versión incompatible del código auxiliar RPC.
+RPC_X_INVALID_PIPE_OBJECT	1830	traducido	El objeto de canalización RPC no es válido o está dañado.
+RPC_X_WRONG_PIPE_ORDER	1831	traducido	Se intentó una operación no válida en un objeto de canalización RPC.
+RPC_X_WRONG_PIPE_VERSION	1832	traducido	Versión de canalización RPC no admitida.
+RPC_S_GROUP_MEMBER_NOT_FOUND	1898	traducido	No se encontró el miembro del grupo.
+EPT_S_CANT_CREATE	1899	traducido	No se pudo crear la entrada de la base de datos del asignador de puntos de conexión.
+RPC_S_INVALID_OBJECT	1900	traducido	El identificador único universal (UUID) del objeto es el UUID nulo.
+ERROR_INVALID_TIME	1901	traducido	La hora especificada no es válida.
+ERROR_INVALID_FORM_NAME	1902	traducido	El nombre de formulario especificado no es válido.
+ERROR_INVALID_FORM_SIZE	1903	traducido	El tamaño de formulario especificado no es válido.
+ERROR_ALREADY_WAITING	1904	traducido	Ya se está esperando al identificador de impresora especificado
+ERROR_PRINTER_DELETED	1905	traducido	Se eliminó la impresora especificada.
+ERROR_INVALID_PRINTER_STATE	1906	traducido	El estado de la impresora no es válido.
+ERROR_PASSWORD_MUST_CHANGE	1907	traducido	La contraseña del usuario debe cambiarse antes de iniciar sesión por primera vez.
+ERROR_DOMAIN_CONTROLLER_NOT_FOUND	1908	traducido	No se pudo encontrar el controlador de dominio de este dominio.
+ERROR_ACCOUNT_LOCKED_OUT	1909	traducido	La cuenta a la que se hace referencia está bloqueada actualmente y no se puede usar para iniciar sesión.
+OR_INVALID_OXID	1910	traducido	No se encontró el exportador de objetos especificado.
+OR_INVALID_OID	1911	traducido	No se encontró el objeto especificado.
+OR_INVALID_SET	1912	traducido	No se encontró el conjunto de resolución de objetos especificado.
+RPC_S_SEND_INCOMPLETE	1913	traducido	Quedan datos por enviar en el búfer de solicitud.
+RPC_S_INVALID_ASYNC_HANDLE	1914	traducido	Identificador de llamada a procedimiento remoto asincrónica no válido.
+RPC_S_INVALID_ASYNC_CALL	1915	traducido	Identificador de llamada RPC asincrónica no válido para esta operación.
+RPC_X_PIPE_CLOSED	1916	traducido	El objeto de canalización RPC ya se cerró.
+RPC_X_PIPE_DISCIPLINE_ERROR	1917	traducido	La llamada RPC se completó antes de procesar todas las canalizaciones.
+RPC_X_PIPE_EMPTY	1918	traducido	No hay más datos disponibles en la canalización RPC.
+ERROR_NO_SITENAME	1919	traducido	No hay ningún nombre de sitio disponible para este equipo.
+ERROR_CANT_ACCESS_FILE	1920	traducido	El sistema no puede obtener acceso al archivo.
+ERROR_CANT_RESOLVE_FILENAME	1921	traducido	El sistema no puede resolver el nombre del archivo.
+RPC_S_ENTRY_TYPE_MISMATCH	1922	traducido	La entrada no es del tipo esperado.
+RPC_S_NOT_ALL_OBJS_EXPORTED	1923	traducido	No se pudieron exportar todos los UUID de objeto a la entrada especificada.
+RPC_S_INTERFACE_NOT_EXPORTED	1924	traducido	No se pudo exportar la interfaz a la entrada especificada.
+RPC_S_PROFILE_NOT_ADDED	1925	traducido	No se pudo agregar la entrada de perfil especificada.
+RPC_S_PRF_ELT_NOT_ADDED	1926	traducido	No se pudo agregar el elemento de perfil especificado.
+RPC_S_PRF_ELT_NOT_REMOVED	1927	traducido	No se pudo quitar el elemento de perfil especificado.
+RPC_S_GRP_ELT_NOT_ADDED	1928	traducido	No se pudo agregar el elemento de grupo.
+RPC_S_GRP_ELT_NOT_REMOVED	1929	traducido	No se pudo quitar el elemento de grupo.
+ERROR_KM_DRIVER_BLOCKED	1930	traducido	El controlador de impresora no es compatible con una directiva habilitada en el equipo que bloquea los controladores de NT 4.0.
+ERROR_CONTEXT_EXPIRED	1931	traducido	El contexto expiró y ya no se puede usar.
+ERROR_PER_USER_TRUST_QUOTA_EXCEEDED	1932	traducido	Se superó la cuota de creación de confianzas delegadas del usuario actual.
+ERROR_ALL_USER_TRUST_QUOTA_EXCEEDED	1933	traducido	Se superó la cuota total de creación de confianzas delegadas.
+ERROR_USER_DELETE_TRUST_QUOTA_EXCEEDED	1934	traducido	Se superó la cuota de eliminación de confianzas delegadas del usuario actual.
 ERROR_INVALID_PIXEL_FORMAT	2000	pendiente	
 ERROR_BAD_DRIVER	2001	pendiente	
 ERROR_INVALID_WINDOW_STYLE	2002	pendiente	

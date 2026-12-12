@@ -218,6 +218,8 @@ extern COMCTL32_SysColor  comctl32_color;
 void COMCTL32_CloseThemeForWindow(HWND hwnd);
 HWND COMCTL32_CreateToolTip(HWND);
 void COMCTL32_DrawStatusText(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BOOL draw_background);
+void COMCTL32_DrawStatusTextColor(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT style, BOOL draw_background,
+                                  COLORREF text_color);
 void COMCTL32_OpenThemeForWindow(HWND hwnd, const WCHAR *theme_class);
 VOID COMCTL32_RefreshSysColors(void);
 void COMCTL32_DrawInsertMark(HDC hDC, const RECT *lpRect, COLORREF clrInsertMark, BOOL bHorizontal);

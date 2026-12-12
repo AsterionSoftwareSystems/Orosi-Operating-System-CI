@@ -163,8 +163,8 @@ typedef struct
 
 #define TOOLTIPS_GetInfoPtr(hWindow) ((TOOLTIPS_INFO *)GetWindowLongPtrW (hWindow, 0))
 
-/* offsets from window edge to start of text */
-#define NORMAL_TEXT_MARGIN 2
+/* offsets from window edge to start of text (Win11: 5px vertical) */
+#define NORMAL_TEXT_MARGIN 5
 #define BALLOON_TEXT_MARGIN (NORMAL_TEXT_MARGIN+8)
 /* value used for CreateRoundRectRgn that specifies how much
  * each corner is curved */
@@ -226,9 +226,18 @@ TOOLTIPS_GetTheme (const TOOLTIPS_INFO *infoPtr, DWORD dwStyle, int *pPart)
 
     if (!infoPtr->hTheme)
         return NULL;
-    if (infoPtr->clrBk != comctl32_color.clrInfoBk ||
-        infoPtr->clrText != comctl32_color.clrInfoText)
+
+    /* Win11: Check owner window for dark mode (matches menu pattern from win32ss/user/ntuser/menu.c:2477)
+       Tooltips are created as popups, dark mode property is set on owner window (via DWMWA_USE_IMMERSIVE_DARK_MODE) */
+    BOOL bDarkMode = FALSE;
+    HWND hwndOwner = GetWindow(infoPtr->hwndSelf, GW_OWNER);
+    if (hwndOwner)
+        bDarkMode = GetPropW(hwndOwner, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
+
+    if (!bDarkMode && (infoPtr->clrBk != comctl32_color.clrInfoBk ||
+        infoPtr->clrText != comctl32_color.clrInfoText))
         return NULL;
+
     part = (dwStyle & TTS_BALLOON) ? TTP_BALLOON : TTP_STANDARD;
     if (!IsThemePartDefined(infoPtr->hTheme, part, 0))
         return NULL;

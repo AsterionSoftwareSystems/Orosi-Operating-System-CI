@@ -7384,6 +7384,10 @@ HRESULT STDMETHODCALLTYPE CDefView::CreateViewWindow3(IShellBrowser *psb, IShell
     }
 
     LoadViewState();
+    /* Windows 11: the desktop defaults to Medium icons, 48 px. A size the user
+       chose (saved IconSize) is kept as it is */
+    if ((m_FolderSettings.fFlags & FWF_DESKTOP) && m_FolderSettings.ViewMode == FVM_ICON && m_IconSize == 0)
+        m_IconSize = 48;
     if (view_flags & SV3CVW3_FORCEVIEWMODE)
         m_FolderSettings.ViewMode = requestedViewMode;
     if (view_flags & SV3CVW3_FORCEFOLDERFLAGS)

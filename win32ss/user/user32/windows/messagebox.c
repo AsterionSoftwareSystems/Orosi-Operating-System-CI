@@ -54,9 +54,16 @@ WINE_DEFAULT_DEBUG_CHANNEL(user32);
 #define BTN_CX (75)
 #define BTN_CY (23)
 
-#define MSGBOXEX_SPACING        (16)
+/* Vista+ layout, measured on Windows 10 at 96 DPI: content area, then the button band. */
+#define MSGBOXEX_PAD_LEFT       (20)
+#define MSGBOXEX_PAD_TOP        (23)
+#define MSGBOXEX_PAD_RIGHT      (30)
+#define MSGBOXEX_PAD_BOTTOM     (23)
+#define MSGBOXEX_ICON_GAP       (10)
+#define MSGBOXEX_BAND_PAD_X     (14)
+#define MSGBOXEX_BAND_PAD_TOP   (10)
+#define MSGBOXEX_BAND_PAD_BOTTOM (9)
 #define MSGBOXEX_BUTTONSPACING  (6)
-#define MSGBOXEX_MARGIN         (12)
 #define MSGBOXEX_MAXBTNSTR      (32)
 #define MSGBOXEX_MAXBTNS        (4)
 
@@ -416,6 +423,38 @@ static INT_PTR CALLBACK MessageBoxProc(
         return FALSE;
     }
 
+    case WM_ERASEBKGND:
+    {
+        RECT rcClient, rcBand;
+        HWND hwndBtn = NULL;
+
+        GetClientRect(hwnd, &rcClient);
+        rcBand = rcClient;
+        rcBand.top = rcClient.bottom;
+        mbd = (PMSGBOXDATA)GetPropW(hwnd, L"ROS_MSGBOX");
+        if (mbd && mbd->dwButtons > 0)
+            hwndBtn = GetDlgItem(hwnd, mbd->pidButton[0]);
+        if (hwndBtn && GetWindowRect(hwndBtn, &rcBand))
+        {
+            MapWindowPoints(NULL, hwnd, (LPPOINT)&rcBand, 2);
+            rcBand.top = max(rcClient.top, rcBand.top - MSGBOXEX_BAND_PAD_TOP);
+            rcBand.left = rcClient.left;
+            rcBand.right = rcClient.right;
+            rcBand.bottom = rcClient.bottom;
+        }
+        rcClient.bottom = rcBand.top;
+        FillRect((HDC)wParam, &rcClient, GetSysColorBrush(COLOR_WINDOW));
+        if (rcBand.top < rcBand.bottom)
+            FillRect((HDC)wParam, &rcBand, GetSysColorBrush(COLOR_3DFACE));
+        SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, TRUE);
+        return TRUE;
+    }
+
+    case WM_CTLCOLORSTATIC:
+        SetTextColor((HDC)wParam, GetSysColor(COLOR_WINDOWTEXT));
+        SetBkColor((HDC)wParam, GetSysColor(COLOR_WINDOW));
+        return (INT_PTR)GetSysColorBrush(COLOR_WINDOW);
+
     case WM_COPY:
         MessageBoxTextToClipboard(hwnd);
         return TRUE;
@@ -649,7 +688,7 @@ SoftModalMessageBox(IN LPMSGBOXDATA lpMsgBoxData)
     HWND hDCWnd;
     HDC hDC;
     SIZE units;
-    int bufsize, caplen, textlen, i, btnleft, btntop;
+    int bufsize, caplen, textlen, i, btnleft, btntop, btnwidth, wndwidth, wndheight;
     size_t ButtonLen;
     RECT btnrect, txtrect, rc;
     SIZE btnsize;
@@ -826,7 +865,7 @@ SoftModalMessageBox(IN LPMSGBOXDATA lpMsgBoxData)
     /* Calculate the caption rectangle */
     txtrect.right = MulDiv(GetSystemMetrics(SM_CXSCREEN), 4, 5);
     if (hIcon)
-        txtrect.right -= GetSystemMetrics(SM_CXICON) + MSGBOXEX_SPACING;
+        txtrect.right -= GetSystemMetrics(SM_CXICON) + MSGBOXEX_ICON_GAP;
     txtrect.top = txtrect.left = txtrect.bottom = 0;
     if (textlen != 0)
     {
@@ -865,61 +904,32 @@ SoftModalMessageBox(IN LPMSGBOXDATA lpMsgBoxData)
     /* Calculate position and size of controls */
 
 
-    /* Calculate position and size of the icon */
-    rc.left = rc.bottom = rc.right = 0;
-    btntop = 0;
+    /* Content area: icon on the left, text on its right, centered on the icon when shorter */
+    rc.left = MSGBOXEX_PAD_LEFT;
+    rc.top = MSGBOXEX_PAD_TOP;
+    rc.right = rc.bottom = 0;
     if (hIcon)
     {
         rc.right = GetSystemMetrics(SM_CXICON);
         rc.bottom = GetSystemMetrics(SM_CYICON);
-#ifdef MSGBOX_ICONVCENTER
-        rc.top = MSGBOXEX_MARGIN + ((max(txtrect.bottom, rc.bottom) - rc.bottom) / 2);
-        rc.top = max(MSGBOXEX_SPACING, rc.top);
-#else
-        rc.top = MSGBOXEX_MARGIN;
-#endif
-        btnleft = (mbd.dwButtons * (btnsize.cx + MSGBOXEX_BUTTONSPACING)) - MSGBOXEX_BUTTONSPACING;
-        if (btnleft > txtrect.right + rc.right + MSGBOXEX_SPACING)
-        {
-#ifdef MSGBOX_TEXTHCENTER
-            rc.left = MSGBOXEX_MARGIN + ((btnleft - txtrect.right - rc.right - MSGBOXEX_SPACING) / 2);
-#else
-            rc.left = MSGBOXEX_MARGIN;
-#endif
-            btnleft = MSGBOXEX_MARGIN;
-        }
-        else
-        {
-            rc.left = MSGBOXEX_MARGIN;
-            btnleft = MSGBOXEX_MARGIN + ((txtrect.right + rc.right + MSGBOXEX_SPACING - btnleft) / 2);
-        }
 
-        iconPos.x = RESCALE_X(rc.left, units);
-        iconPos.y = RESCALE_Y(rc.top, units);
+        iconPos.x = RESCALE_X(MSGBOXEX_PAD_LEFT, units);
+        iconPos.y = RESCALE_Y(MSGBOXEX_PAD_TOP, units);
         iconSize.cx = RESCALE_X(rc.right, units);
         iconSize.cy = RESCALE_Y(rc.bottom, units);
 
-        btntop = rc.top + rc.bottom + MSGBOXEX_SPACING;
-        rc.left += rc.right + MSGBOXEX_SPACING;
+        rc.left += rc.right + MSGBOXEX_ICON_GAP;
+        if (txtrect.bottom < rc.bottom)
+            rc.top += (rc.bottom - txtrect.bottom) / 2;
     }
-    else
-    {
-        btnleft = (mbd.dwButtons * (btnsize.cx + MSGBOXEX_BUTTONSPACING)) - MSGBOXEX_BUTTONSPACING;
-        if (btnleft > txtrect.right)
-        {
-#ifdef MSGBOX_TEXTHCENTER
-            rc.left = MSGBOXEX_MARGIN + ((btnleft - txtrect.right) / 2);
-#else
-            rc.left = MSGBOXEX_MARGIN;
-#endif
-            btnleft = MSGBOXEX_MARGIN;
-        }
-        else
-        {
-            rc.left = MSGBOXEX_MARGIN;
-            btnleft = MSGBOXEX_MARGIN + ((txtrect.right - btnleft) / 2);
-        }
-    }
+    btntop = MSGBOXEX_PAD_TOP + max(rc.bottom, txtrect.bottom) + MSGBOXEX_PAD_BOTTOM;
+
+    /* Button band: the buttons are right-aligned */
+    btnwidth = 0;
+    if (mbd.dwButtons > 0)
+        btnwidth = (mbd.dwButtons * (btnsize.cx + MSGBOXEX_BUTTONSPACING)) - MSGBOXEX_BUTTONSPACING;
+    wndwidth = max(rc.left + txtrect.right + MSGBOXEX_PAD_RIGHT, btnwidth + 2 * MSGBOXEX_BAND_PAD_X);
+    btnleft = wndwidth - MSGBOXEX_BAND_PAD_X - btnwidth;
 
 
     /* Initialize the dialog template */
@@ -1011,17 +1021,17 @@ SoftModalMessageBox(IN LPMSGBOXDATA lpMsgBoxData)
     dest += sizeof(WORD);
 
 
-    /* Calculate position of the text */
-    rc.top = MSGBOXEX_MARGIN + ((rc.bottom - txtrect.bottom) / 2);
-    rc.top = max(rc.top, MSGBOXEX_MARGIN);
-
-
     /* Make the first button the default button if none other is */
     if (mbd.uDefButton >= mbd.dwButtons)
         mbd.uDefButton = 0;
 
     /* Create and calculate the position of the buttons */
-    btntop = max(rc.top + txtrect.bottom + MSGBOXEX_SPACING, btntop);
+    wndheight = btntop;
+    if (mbd.dwButtons > 0)
+    {
+        btntop += MSGBOXEX_BAND_PAD_TOP;
+        wndheight = btntop + btnsize.cy + MSGBOXEX_BAND_PAD_BOTTOM;
+    }
     for (i = 0; i < mbd.dwButtons; i++)
     {
         ButtonLen = wcslen(mbd.ppszButtonText[i]);
@@ -1056,21 +1066,15 @@ SoftModalMessageBox(IN LPMSGBOXDATA lpMsgBoxData)
         btnleft += btnsize.cx + MSGBOXEX_BUTTONSPACING;
     }
 
-    /* Calculate the size and position of the message-box window */
-    btnleft = max(btnleft - MSGBOXEX_BUTTONSPACING, rc.left + txtrect.right);
-    btnleft += MSGBOXEX_MARGIN;
-    if (mbd.dwButtons > 0)
-        btntop += btnsize.cy + MSGBOXEX_MARGIN;
-
     /* Set the size and position of the static message */
     itxt->x = RESCALE_X(rc.left, units);
     itxt->y = RESCALE_Y(rc.top, units);
-    itxt->cx = RESCALE_X(btnleft - rc.left - MSGBOXEX_MARGIN, units);
+    itxt->cx = RESCALE_X(wndwidth - rc.left - MSGBOXEX_PAD_RIGHT, units);
     itxt->cy = RESCALE_Y(txtrect.bottom, units);
 
     /* Set the size of the window */
-    tpl->cx = RESCALE_X(btnleft, units);
-    tpl->cy = RESCALE_Y(btntop, units);
+    tpl->cx = RESCALE_X(wndwidth, units);
+    tpl->cy = RESCALE_Y(wndheight, units);
 
     /* Finally show the message-box */
     if ((lpMsgBoxParams->dwStyle & MB_ICONMASK) == MB_ICONERROR ||

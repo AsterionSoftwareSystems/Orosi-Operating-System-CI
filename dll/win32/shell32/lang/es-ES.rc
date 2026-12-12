@@ -50,6 +50,33 @@ BEGIN
     END
 END
 
+/* menu del fondo del escritorio (orden de Windows 11) */
+MENU_004 MENUEX
+BEGIN
+    POPUP ""
+    BEGIN
+        POPUP "&Ver", FCIDM_SHVIEW_VIEW
+        BEGIN
+            MENUITEM "I&conos grandes", FCIDM_SHVIEW_DESKTOP_LARGEICONS, MFT_RADIOCHECK
+            MENUITEM "Ic&onos medianos", FCIDM_SHVIEW_DESKTOP_MEDIUMICONS, MFT_RADIOCHECK
+            MENUITEM "Iconos pe&queños", FCIDM_SHVIEW_DESKTOP_SMALLICONS, MFT_RADIOCHECK
+            MENUITEM "", -1, MFT_SEPARATOR
+            MENUITEM "Organi&zación automática", FCIDM_SHVIEW_AUTOARRANGE
+            MENUITEM "&Alinear a la cuadrícula", FCIDM_SHVIEW_ALIGNTOGRID
+            MENUITEM "", -1, MFT_SEPARATOR
+            MENUITEM "Mostrar iconos &del escritorio", FCIDM_SHVIEW_DESKTOP_SHOWICONS
+        END
+        POPUP "&Ordenar por", FCIDM_SHVIEW_ARRANGE
+        BEGIN
+            MENUITEM "", -1, MFT_SEPARATOR /* the sort columns go here */
+        END
+        MENUITEM "Actual&izar", FCIDM_SHVIEW_REFRESH
+        MENUITEM "", -1, MFT_SEPARATOR
+        MENUITEM "P&egar", FCIDM_SHVIEW_INSERT
+        MENUITEM "Pegar acceso direc&to", FCIDM_SHVIEW_INSERTLINK
+    END
+END
+
 /* menubar EDIT menu */
 MENU_003 MENU
 BEGIN

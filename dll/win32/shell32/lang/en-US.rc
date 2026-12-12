@@ -41,6 +41,33 @@ BEGIN
     END
 END
 
+/* desktop background menu (Windows 11 order) */
+MENU_004 MENUEX
+BEGIN
+    POPUP ""
+    BEGIN
+        POPUP "&View", FCIDM_SHVIEW_VIEW
+        BEGIN
+            MENUITEM "Lar&ge icons", FCIDM_SHVIEW_DESKTOP_LARGEICONS, MFT_RADIOCHECK
+            MENUITEM "&Medium icons", FCIDM_SHVIEW_DESKTOP_MEDIUMICONS, MFT_RADIOCHECK
+            MENUITEM "Small &icons", FCIDM_SHVIEW_DESKTOP_SMALLICONS, MFT_RADIOCHECK
+            MENUITEM "", -1, MFT_SEPARATOR
+            MENUITEM "&Auto arrange icons", FCIDM_SHVIEW_AUTOARRANGE
+            MENUITEM "Al&ign icons to grid", FCIDM_SHVIEW_ALIGNTOGRID
+            MENUITEM "", -1, MFT_SEPARATOR
+            MENUITEM "Show &desktop icons", FCIDM_SHVIEW_DESKTOP_SHOWICONS
+        END
+        POPUP "S&ort by", FCIDM_SHVIEW_ARRANGE
+        BEGIN
+            MENUITEM "", -1, MFT_SEPARATOR /* the sort columns go here */
+        END
+        MENUITEM "R&efresh", FCIDM_SHVIEW_REFRESH
+        MENUITEM "", -1, MFT_SEPARATOR
+        MENUITEM "&Paste", FCIDM_SHVIEW_INSERT
+        MENUITEM "Paste &shortcut", FCIDM_SHVIEW_INSERTLINK
+    END
+END
+
 /* menubar EDIT menu */
 MENU_003 MENU
 BEGIN

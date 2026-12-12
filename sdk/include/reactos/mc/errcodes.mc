@@ -25,7 +25,8 @@ LanguageNames=(English=0x409:MSG00409
                Russian=0x419:MSG00419
                Polish=0x415:MSG00415
                Romanian=0x418:MSG00418
-               Japanese=0x411:MSG00411)
+               Japanese=0x411:MSG00411
+               Spanish=0xA:MSG0000A)
 
 MessageId=0
 Severity=Success
@@ -33,6 +34,9 @@ Facility=System
 SymbolicName=ERROR_SUCCESS
 Language=English
 The operation completed successfully.
+.
+Language=Spanish
+La operación se completó correctamente.
 .
 Language=Russian
 Операция успешно завершена.
@@ -54,6 +58,9 @@ SymbolicName=ERROR_INVALID_FUNCTION
 Language=English
 Incorrect function.
 .
+Language=Spanish
+Función incorrecta.
+.
 Language=Russian
 Неверная функция.
 .
@@ -73,6 +80,9 @@ Facility=System
 SymbolicName=ERROR_FILE_NOT_FOUND
 Language=English
 The system cannot find the file specified.
+.
+Language=Spanish
+El sistema no puede encontrar el archivo especificado.
 .
 Language=Russian
 Не удается найти указанный файл.
@@ -94,6 +104,9 @@ SymbolicName=ERROR_PATH_NOT_FOUND
 Language=English
 The system cannot find the path specified.
 .
+Language=Spanish
+El sistema no puede encontrar la ruta especificada.
+.
 Language=Russian
 Системе не удается найти указанный путь.
 .
@@ -113,6 +126,9 @@ Facility=System
 SymbolicName=ERROR_TOO_MANY_OPEN_FILES
 Language=English
 The system cannot open the file.
+.
+Language=Spanish
+El sistema no puede abrir el archivo.
 .
 Language=Russian
 Системе не удается открыть файл.
@@ -134,6 +150,9 @@ SymbolicName=ERROR_ACCESS_DENIED
 Language=English
 Access is denied.
 .
+Language=Spanish
+Acceso denegado.
+.
 Language=Russian
 Отказано в доступе.
 .
@@ -153,6 +172,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_HANDLE
 Language=English
 The handle is invalid.
+.
+Language=Spanish
+El identificador no es válido.
 .
 Language=Russian
 Неверный дескриптор.
@@ -174,6 +196,9 @@ SymbolicName=ERROR_ARENA_TRASHED
 Language=English
 The storage control blocks were destroyed.
 .
+Language=Spanish
+Los bloques de control de almacenamiento se destruyeron.
+.
 Language=Russian
 Повреждены управляющие блоки памяти.
 .
@@ -193,6 +218,9 @@ Facility=System
 SymbolicName=ERROR_NOT_ENOUGH_MEMORY
 Language=English
 Not enough storage is available to process this command.
+.
+Language=Spanish
+No hay suficiente espacio de almacenamiento disponible para procesar este comando.
 .
 Language=Russian
 Недостаточно памяти для обработки команды.
@@ -214,6 +242,9 @@ SymbolicName=ERROR_INVALID_BLOCK
 Language=English
 The storage control block address is invalid.
 .
+Language=Spanish
+La dirección del bloque de control de almacenamiento no es válida.
+.
 Language=Russian
 Неверный адрес управляющего блока памяти.
 .
@@ -233,6 +264,9 @@ Facility=System
 SymbolicName=ERROR_BAD_ENVIRONMENT
 Language=English
 The environment is incorrect.
+.
+Language=Spanish
+El entorno es incorrecto.
 .
 Language=Russian
 Недопустимая среда.
@@ -254,6 +288,9 @@ SymbolicName=ERROR_BAD_FORMAT
 Language=English
 An attempt was made to load a program with an incorrect format.
 .
+Language=Spanish
+Se intentó cargar un programa con un formato incorrecto.
+.
 Language=Russian
 Попытка запустить программу с недопустимым форматом.
 .
@@ -273,6 +310,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_ACCESS
 Language=English
 The access code is invalid.
+.
+Language=Spanish
+El código de acceso no es válido.
 .
 Language=Russian
 Неверный код доступа.
@@ -294,6 +334,9 @@ SymbolicName=ERROR_INVALID_DATA
 Language=English
 The data is invalid.
 .
+Language=Spanish
+Los datos no son válidos.
+.
 Language=Russian
 Недопустимые данные.
 .
@@ -313,6 +356,9 @@ Facility=System
 SymbolicName=ERROR_OUTOFMEMORY
 Language=English
 Not enough storage is available to complete this operation.
+.
+Language=Spanish
+No hay suficiente espacio de almacenamiento disponible para completar esta operación.
 .
 Language=Russian
 Недостаточно памяти для завершения операции.
@@ -334,6 +380,9 @@ SymbolicName=ERROR_INVALID_DRIVE
 Language=English
 The system cannot find the drive specified.
 .
+Language=Spanish
+El sistema no puede encontrar la unidad especificada.
+.
 Language=Russian
 Система не может найти указанное устройство.
 .
@@ -353,6 +402,9 @@ Facility=System
 SymbolicName=ERROR_CURRENT_DIRECTORY
 Language=English
 The directory cannot be removed.
+.
+Language=Spanish
+No se puede quitar el directorio.
 .
 Language=Russian
 Этот каталог не может быть удален.
@@ -374,6 +426,9 @@ SymbolicName=ERROR_NOT_SAME_DEVICE
 Language=English
 The system cannot move the file to a different disk drive.
 .
+Language=Spanish
+El sistema no puede mover el archivo a otra unidad de disco.
+.
 Language=Russian
 Система не может переместить файл на другое дисковое устройство.
 .
@@ -393,6 +448,9 @@ Facility=System
 SymbolicName=ERROR_NO_MORE_FILES
 Language=English
 There are no more files.
+.
+Language=Spanish
+No hay más archivos.
 .
 Language=Russian
 Файлов больше нет.
@@ -414,6 +472,9 @@ SymbolicName=ERROR_WRITE_PROTECT
 Language=English
 The media is write protected.
 .
+Language=Spanish
+El medio está protegido contra escritura.
+.
 Language=Russian
 Носитель защищен от записи.
 .
@@ -433,6 +494,9 @@ Facility=System
 SymbolicName=ERROR_BAD_UNIT
 Language=English
 The system cannot find the device specified.
+.
+Language=Spanish
+El sistema no puede encontrar el dispositivo especificado.
 .
 Language=Russian
 Система не может найти указанное устройство.
@@ -454,6 +518,9 @@ SymbolicName=ERROR_NOT_READY
 Language=English
 The device is not ready.
 .
+Language=Spanish
+El dispositivo no está listo.
+.
 Language=Russian
 Устройство не готово.
 .
@@ -473,6 +540,9 @@ Facility=System
 SymbolicName=ERROR_BAD_COMMAND
 Language=English
 The device does not recognize the command.
+.
+Language=Spanish
+El dispositivo no reconoce el comando.
 .
 Language=Russian
 Устройство не распознает команду.
@@ -494,6 +564,9 @@ SymbolicName=ERROR_CRC
 Language=English
 Data error (cyclic redundancy check).
 .
+Language=Spanish
+Error de datos (comprobación de redundancia cíclica).
+.
 Language=Russian
 Ошибка в данных (циклический код с избыточностью).
 .
@@ -513,6 +586,9 @@ Facility=System
 SymbolicName=ERROR_BAD_LENGTH
 Language=English
 The program issued a command but the command length is incorrect.
+.
+Language=Spanish
+El programa emitió un comando, pero la longitud del comando es incorrecta.
 .
 Language=Russian
 Программа выдала команду с недопустимой длиной.
@@ -534,6 +610,9 @@ SymbolicName=ERROR_SEEK
 Language=English
 The drive cannot locate a specific area or track on the disk.
 .
+Language=Spanish
+La unidad no puede encontrar un área o una pista específica en el disco.
+.
 Language=Russian
 Дисковое устройство не может обнаружить указанную область или дорожку.
 .
@@ -553,6 +632,9 @@ Facility=System
 SymbolicName=ERROR_NOT_DOS_DISK
 Language=English
 The specified disk or diskette cannot be accessed.
+.
+Language=Spanish
+No se puede obtener acceso al disco o disquete especificado.
 .
 Language=Russian
 Нет доступа к диску или дискете.
@@ -574,6 +656,9 @@ SymbolicName=ERROR_SECTOR_NOT_FOUND
 Language=English
 The drive cannot find the sector requested.
 .
+Language=Spanish
+La unidad no puede encontrar el sector solicitado.
+.
 Language=Russian
 Дисковое устройство не может обнаружить указанную область или дорожку.
 .
@@ -593,6 +678,9 @@ Facility=System
 SymbolicName=ERROR_OUT_OF_PAPER
 Language=English
 The printer is out of paper.
+.
+Language=Spanish
+La impresora no tiene papel.
 .
 Language=Russian
 В принтере закончилась бумага.
@@ -614,6 +702,9 @@ SymbolicName=ERROR_WRITE_FAULT
 Language=English
 The system cannot write to the specified device.
 .
+Language=Spanish
+El sistema no puede escribir en el dispositivo especificado.
+.
 Language=Russian
 Система не может выполнить запись на указанное устройство.
 .
@@ -633,6 +724,9 @@ Facility=System
 SymbolicName=ERROR_READ_FAULT
 Language=English
 The system cannot read from the specified device.
+.
+Language=Spanish
+El sistema no puede leer del dispositivo especificado.
 .
 Language=Russian
 Системе не может выполнить чтение с указанного устройства.
@@ -654,6 +748,9 @@ SymbolicName=ERROR_GEN_FAILURE
 Language=English
 A device attached to the system is not functioning.
 .
+Language=Spanish
+Un dispositivo conectado al sistema no funciona.
+.
 Language=Russian
 Устройство, подключенное к системе, не работает.
 .
@@ -673,6 +770,9 @@ Facility=System
 SymbolicName=ERROR_SHARING_VIOLATION
 Language=English
 The process cannot access the file because it is being used by another process.
+.
+Language=Spanish
+El proceso no puede obtener acceso al archivo porque está siendo utilizado por otro proceso.
 .
 Language=Russian
 Процесс не имеет доступа к файлу, поскольку файл используется другим процессом.
@@ -694,6 +794,9 @@ SymbolicName=ERROR_LOCK_VIOLATION
 Language=English
 The process cannot access the file because another process has locked a portion of the file.
 .
+Language=Spanish
+El proceso no puede obtener acceso al archivo porque otro proceso tiene bloqueada una parte del archivo.
+.
 Language=Russian
 Процесс не имеет доступа к файлу, поскольку другой процесс заблокировал часть файла.
 .
@@ -713,6 +816,9 @@ Facility=System
 SymbolicName=ERROR_WRONG_DISK
 Language=English
 The wrong diskette is in the drive. Insert %2 (Volume Serial Number: %3) into drive %1.
+.
+Language=Spanish
+El disquete que hay en la unidad no es el correcto. Inserte %2 (número de serie del volumen: %3) en la unidad %1.
 .
 Language=Russian
 Вставте другую дискету. Вставьте %2 (серийный номер тома: %3) в дисковод %1.
@@ -734,6 +840,9 @@ SymbolicName=ERROR_SHARING_BUFFER_EXCEEDED
 Language=English
 Too many files opened for sharing.
 .
+Language=Spanish
+Se abrieron demasiados archivos para compartirlos.
+.
 Language=Russian
 Слишком много файлов открыто для совместного использования.
 .
@@ -753,6 +862,9 @@ Facility=System
 SymbolicName=ERROR_HANDLE_EOF
 Language=English
 Reached the end of the file.
+.
+Language=Spanish
+Se alcanzó el final del archivo.
 .
 Language=Russian
 Достигнут конец файла.
@@ -774,6 +886,9 @@ SymbolicName=ERROR_HANDLE_DISK_FULL
 Language=English
 The disk is full.
 .
+Language=Spanish
+El disco está lleno.
+.
 Language=Russian
 Отсутствует место на диске.
 .
@@ -793,6 +908,9 @@ Facility=System
 SymbolicName=ERROR_NOT_SUPPORTED
 Language=English
 The request is not supported.
+.
+Language=Spanish
+No se admite la solicitud.
 .
 Language=Russian
 Запрос не поддерживается.
@@ -814,6 +932,9 @@ SymbolicName=ERROR_REM_NOT_LIST
 Language=English
 Orosi cannot find the network path. Verify that the network path is correct and the destination computer is not busy or turned off. If Orosi still cannot find the network path, contact your network administrator.
 .
+Language=Spanish
+Orosi no puede encontrar la ruta de red. Compruebe que la ruta de red sea correcta y que el equipo de destino no esté ocupado ni apagado. Si Orosi sigue sin poder encontrar la ruta de red, póngase en contacto con el administrador de la red.
+.
 Language=Russian
 Невозможно найти сетевой путь. Убедитесь, что сетевой путь указан верно, а конечный компьютер включен и не занят. Если система вновь не сможет найти путь, обратитесь к сетевому администратору.
 .
@@ -833,6 +954,9 @@ Facility=System
 SymbolicName=ERROR_DUP_NAME
 Language=English
 You were not connected because a duplicate name exists on the network. Go to System in the Control Panel to change the computer name and try again.
+.
+Language=Spanish
+No se estableció la conexión porque existe un nombre duplicado en la red. Vaya a Sistema en el Panel de control para cambiar el nombre del equipo e inténtelo de nuevo.
 .
 Language=Russian
 Вы не подключены, поскольку такое же имя уже существует в этой сети. Для присоединения к домену откройте компонент панели управления "Система", измените имя компьютера и повторите попытку. Для присоединения к рабочей группе выберите другое имя рабочей группы.
@@ -854,6 +978,9 @@ SymbolicName=ERROR_BAD_NETPATH
 Language=English
 The network path was not found.
 .
+Language=Spanish
+No se encontró la ruta de red.
+.
 Language=Russian
 Не найден сетевой путь.
 .
@@ -873,6 +1000,9 @@ Facility=System
 SymbolicName=ERROR_NETWORK_BUSY
 Language=English
 The network is busy.
+.
+Language=Spanish
+La red está ocupada.
 .
 Language=Russian
 Сеть занята.
@@ -894,6 +1024,9 @@ SymbolicName=ERROR_DEV_NOT_EXIST
 Language=English
 The specified network resource or device is no longer available.
 .
+Language=Spanish
+El recurso o dispositivo de red especificado ya no está disponible.
+.
 Language=Russian
 Сетевой ресурс или устройство более недоступно.
 .
@@ -913,6 +1046,9 @@ Facility=System
 SymbolicName=ERROR_TOO_MANY_CMDS
 Language=English
 The network BIOS command limit has been reached.
+.
+Language=Spanish
+Se alcanzó el límite de comandos del BIOS de red.
 .
 Language=Russian
 Достигнут предел числа команд NetBIOS.
@@ -934,6 +1070,9 @@ SymbolicName=ERROR_ADAP_HDW_ERR
 Language=English
 A network adapter hardware error occurred.
 .
+Language=Spanish
+Se produjo un error de hardware en el adaptador de red.
+.
 Language=Russian
 Аппаратная ошибка сетевой платы.
 .
@@ -953,6 +1092,9 @@ Facility=System
 SymbolicName=ERROR_BAD_NET_RESP
 Language=English
 The specified server cannot perform the requested operation.
+.
+Language=Spanish
+El servidor especificado no puede realizar la operación solicitada.
 .
 Language=Russian
 Указанный сервер не может выполнить требуемую операцию.
@@ -974,6 +1116,9 @@ SymbolicName=ERROR_UNEXP_NET_ERR
 Language=English
 An unexpected network error occurred.
 .
+Language=Spanish
+Se produjo un error de red inesperado.
+.
 Language=Russian
 Непредвиденная сетевая ошибка.
 .
@@ -993,6 +1138,9 @@ Facility=System
 SymbolicName=ERROR_BAD_REM_ADAP
 Language=English
 The remote adapter is not compatible.
+.
+Language=Spanish
+El adaptador remoto no es compatible.
 .
 Language=Russian
 Несовместимый удаленный контроллер.
@@ -1014,6 +1162,9 @@ SymbolicName=ERROR_PRINTQ_FULL
 Language=English
 The printer queue is full.
 .
+Language=Spanish
+La cola de impresión está llena.
+.
 Language=Russian
 Очередь печати переполнена.
 .
@@ -1033,6 +1184,9 @@ Facility=System
 SymbolicName=ERROR_NO_SPOOL_SPACE
 Language=English
 Space to store the file waiting to be printed is not available on the server.
+.
+Language=Spanish
+No hay espacio disponible en el servidor para almacenar el archivo en espera de impresión.
 .
 Language=Russian
 На сервере нет места для хранения ожидающего печати файла.
@@ -1054,6 +1208,9 @@ SymbolicName=ERROR_PRINT_CANCELLED
 Language=English
 Your file waiting to be printed was deleted.
 .
+Language=Spanish
+Se eliminó el archivo que estaba en espera de impresión.
+.
 Language=Russian
 Ваш файл, находившийся в очереди вывода на печать, был удален.
 .
@@ -1073,6 +1230,9 @@ Facility=System
 SymbolicName=ERROR_NETNAME_DELETED
 Language=English
 The specified network name is no longer available.
+.
+Language=Spanish
+El nombre de red especificado ya no está disponible.
 .
 Language=Russian
 Указанное сетевое имя более недоступно.
@@ -1094,6 +1254,9 @@ SymbolicName=ERROR_NETWORK_ACCESS_DENIED
 Language=English
 Network access is denied.
 .
+Language=Spanish
+Acceso a la red denegado.
+.
 Language=Russian
 Нет доступа к сети.
 .
@@ -1113,6 +1276,9 @@ Facility=System
 SymbolicName=ERROR_BAD_DEV_TYPE
 Language=English
 The network resource type is not correct.
+.
+Language=Spanish
+El tipo de recurso de red no es correcto.
 .
 Language=Russian
 Неверно указан тип сетевого ресурса.
@@ -1134,6 +1300,9 @@ SymbolicName=ERROR_BAD_NET_NAME
 Language=English
 The network name cannot be found.
 .
+Language=Spanish
+No se puede encontrar el nombre de red.
+.
 Language=Russian
 Не найдено сетевое имя.
 .
@@ -1153,6 +1322,9 @@ Facility=System
 SymbolicName=ERROR_TOO_MANY_NAMES
 Language=English
 The name limit for the local computer network adapter card was exceeded.
+.
+Language=Spanish
+Se superó el límite de nombres de la tarjeta adaptadora de red del equipo local.
 .
 Language=Russian
 Превышен предел числа имен для сетевого адаптера локального компьютера.
@@ -1174,6 +1346,9 @@ SymbolicName=ERROR_TOO_MANY_SESS
 Language=English
 The network BIOS session limit was exceeded.
 .
+Language=Spanish
+Se superó el límite de sesiones del BIOS de red.
+.
 Language=Russian
 Превышен предел по числу сеансов NetBIOS.
 .
@@ -1193,6 +1368,9 @@ Facility=System
 SymbolicName=ERROR_SHARING_PAUSED
 Language=English
 The remote server has been paused or is in the process of being started.
+.
+Language=Spanish
+El servidor remoto está en pausa o en proceso de inicio.
 .
 Language=Russian
 Сервер сети был остановлен или находится в процессе запуска.
@@ -1214,6 +1392,9 @@ SymbolicName=ERROR_REQ_NOT_ACCEP
 Language=English
 No more connections can be made to this remote computer at this time because there are already as many connections as the computer can accept.
 .
+Language=Spanish
+No se pueden establecer más conexiones con este equipo remoto en este momento porque ya hay tantas conexiones como el equipo puede aceptar.
+.
 Language=Russian
 Дополнительные подключения к этому удаленному компьютеру сейчас невозможны, так как их число достигло предела.
 .
@@ -1233,6 +1414,9 @@ Facility=System
 SymbolicName=ERROR_REDIR_PAUSED
 Language=English
 The specified printer or disk device has been paused.
+.
+Language=Spanish
+La impresora o el dispositivo de disco especificado está en pausa.
 .
 Language=Russian
 Работа указанного принтера или дискового накопителя была остановлена.
@@ -1254,6 +1438,9 @@ SymbolicName=ERROR_FILE_EXISTS
 Language=English
 The file exists.
 .
+Language=Spanish
+El archivo ya existe.
+.
 Language=Russian
 Файл существует.
 .
@@ -1273,6 +1460,9 @@ Facility=System
 SymbolicName=ERROR_CANNOT_MAKE
 Language=English
 The directory or file cannot be created.
+.
+Language=Spanish
+No se puede crear el directorio o archivo.
 .
 Language=Russian
 Не удается создать файл или папку.
@@ -1294,6 +1484,9 @@ SymbolicName=ERROR_FAIL_I24
 Language=English
 Fail on INT 24.
 .
+Language=Spanish
+Error en INT 24.
+.
 Language=Russian
 Сбой прерывания INT 24.
 .
@@ -1313,6 +1506,9 @@ Facility=System
 SymbolicName=ERROR_OUT_OF_STRUCTURES
 Language=English
 Storage to process this request is not available.
+.
+Language=Spanish
+No hay almacenamiento disponible para procesar esta solicitud.
 .
 Language=Russian
 Недостаточно памяти для обработки запроса.
@@ -1334,6 +1530,9 @@ SymbolicName=ERROR_ALREADY_ASSIGNED
 Language=English
 The local device name is already in use.
 .
+Language=Spanish
+El nombre del dispositivo local ya está en uso.
+.
 Language=Russian
 Имя локального устройства уже используется.
 .
@@ -1353,6 +1552,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_PASSWORD
 Language=English
 The specified network password is not correct.
+.
+Language=Spanish
+La contraseña de red especificada no es correcta.
 .
 Language=Russian
 Сетевой пароль указан неверно.
@@ -1374,6 +1576,9 @@ SymbolicName=ERROR_INVALID_PARAMETER
 Language=English
 The parameter is incorrect.
 .
+Language=Spanish
+El parámetro no es correcto.
+.
 Language=Russian
 Параметр задан неверно.
 .
@@ -1393,6 +1598,9 @@ Facility=System
 SymbolicName=ERROR_NET_WRITE_FAULT
 Language=English
 A write fault occurred on the network.
+.
+Language=Spanish
+Se produjo un error de escritura en la red.
 .
 Language=Russian
 Ошибка записи в сети.
@@ -1414,6 +1622,9 @@ SymbolicName=ERROR_NO_PROC_SLOTS
 Language=English
 The system cannot start another process at this time.
 .
+Language=Spanish
+El sistema no puede iniciar otro proceso en este momento.
+.
 Language=Russian
 В настоящее время системе не удается запустить другой процесс.
 .
@@ -1433,6 +1644,9 @@ Facility=System
 SymbolicName=ERROR_TOO_MANY_SEMAPHORES
 Language=English
 Cannot create another system semaphore.
+.
+Language=Spanish
+No se puede crear otro semáforo del sistema.
 .
 Language=Russian
 Не удается создать ещё один системный семафор.
@@ -1454,6 +1668,9 @@ SymbolicName=ERROR_EXCL_SEM_ALREADY_OWNED
 Language=English
 The exclusive semaphore is owned by another process.
 .
+Language=Spanish
+El semáforo exclusivo pertenece a otro proceso.
+.
 Language=Russian
 Семафор эксклюзивного доступа занят другим процессом.
 .
@@ -1473,6 +1690,9 @@ Facility=System
 SymbolicName=ERROR_SEM_IS_SET
 Language=English
 The semaphore is set and cannot be closed.
+.
+Language=Spanish
+El semáforo está establecido y no se puede cerrar.
 .
 Language=Russian
 Семафор установлен и не может быть закрыт.
@@ -1494,6 +1714,9 @@ SymbolicName=ERROR_TOO_MANY_SEM_REQUESTS
 Language=English
 The semaphore cannot be set again.
 .
+Language=Spanish
+El semáforo no se puede volver a establecer.
+.
 Language=Russian
 Семафор не может быть установлен повторно.
 .
@@ -1513,6 +1736,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_AT_INTERRUPT_TIME
 Language=English
 Cannot request exclusive semaphores at interrupt time.
+.
+Language=Spanish
+No se pueden solicitar semáforos exclusivos durante una interrupción.
 .
 Language=Russian
 Запросы к семафорам эксклюзивного доступа на время выполнения прерываний не допускаются.
@@ -1534,6 +1760,9 @@ SymbolicName=ERROR_SEM_OWNER_DIED
 Language=English
 The previous ownership of this semaphore has ended.
 .
+Language=Spanish
+Finalizó la propiedad anterior de este semáforo.
+.
 Language=Russian
 Этот семафор более не принадлежит использовавшему его процессу.
 .
@@ -1553,6 +1782,9 @@ Facility=System
 SymbolicName=ERROR_SEM_USER_LIMIT
 Language=English
 Insert the diskette for drive %1.
+.
+Language=Spanish
+Inserte el disquete de la unidad %1.
 .
 Language=Russian
 Вставте дискету в дисковод %1.
@@ -1574,6 +1806,9 @@ SymbolicName=ERROR_DISK_CHANGE
 Language=English
 The program stopped because an alternate diskette was not inserted.
 .
+Language=Spanish
+El programa se detuvo porque no se insertó un disquete alternativo.
+.
 Language=Russian
 Программа была остановлена, так как нужный диск вставлен не был.
 .
@@ -1593,6 +1828,9 @@ Facility=System
 SymbolicName=ERROR_DRIVE_LOCKED
 Language=English
 The disk is in use or locked by another process.
+.
+Language=Spanish
+El disco está en uso o bloqueado por otro proceso.
 .
 Language=Russian
 Диск занят или заблокирован другим процессом.
@@ -1614,6 +1852,9 @@ SymbolicName=ERROR_BROKEN_PIPE
 Language=English
 The pipe has been ended.
 .
+Language=Spanish
+Se finalizó la canalización.
+.
 Language=Russian
 Канал был закрыт.
 .
@@ -1633,6 +1874,9 @@ Facility=System
 SymbolicName=ERROR_OPEN_FAILED
 Language=English
 The system cannot open the device or file specified.
+.
+Language=Spanish
+El sistema no puede abrir el dispositivo o archivo especificado.
 .
 Language=Russian
 Системе не удается открыть указанное устройство или файл.
@@ -1654,6 +1898,9 @@ SymbolicName=ERROR_BUFFER_OVERFLOW
 Language=English
 The file name is too long.
 .
+Language=Spanish
+El nombre de archivo es demasiado largo.
+.
 Language=Russian
 Указано слишком длинное имя файла.
 .
@@ -1673,6 +1920,9 @@ Facility=System
 SymbolicName=ERROR_DISK_FULL
 Language=English
 There is not enough space on the disk.
+.
+Language=Spanish
+No hay suficiente espacio en el disco.
 .
 Language=Russian
 Недостаточно места на диске.
@@ -1694,6 +1944,9 @@ SymbolicName=ERROR_NO_MORE_SEARCH_HANDLES
 Language=English
 No more internal file identifiers available.
 .
+Language=Spanish
+No hay más identificadores internos de archivo disponibles.
+.
 Language=Russian
 Исчерпаны внутренние идентификаторы файлов.
 .
@@ -1713,6 +1966,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_TARGET_HANDLE
 Language=English
 The target internal file identifier is incorrect.
+.
+Language=Spanish
+El identificador interno del archivo de destino es incorrecto.
 .
 Language=Russian
 Результирующий внутренний идентификатор файла неправилен.
@@ -1734,6 +1990,9 @@ SymbolicName=ERROR_INVALID_CATEGORY
 Language=English
 The IOCTL call made by the application program is not correct.
 .
+Language=Spanish
+La llamada IOCTL realizada por el programa de aplicación no es correcta.
+.
 Language=Russian
 Вызов IOCTL приложением произведен неверно.
 .
@@ -1753,6 +2012,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_VERIFY_SWITCH
 Language=English
 The verify-on-write switch parameter value is not correct.
+.
+Language=Spanish
+El valor del parámetro de comprobación de escritura no es correcto.
 .
 Language=Russian
 Параметр проверки записи данных имеет неверное значение.
@@ -1774,6 +2036,9 @@ SymbolicName=ERROR_BAD_DRIVER_LEVEL
 Language=English
 The system does not support the command requested.
 .
+Language=Spanish
+El sistema no admite el comando solicitado.
+.
 Language=Russian
 Система не может обработать полученную команду.
 .
@@ -1793,6 +2058,9 @@ Facility=System
 SymbolicName=ERROR_CALL_NOT_IMPLEMENTED
 Language=English
 This function is not supported on this system.
+.
+Language=Spanish
+Esta función no se admite en este sistema.
 .
 Language=Russian
 Эта функция не поддерживается для этой системы.
@@ -1814,6 +2082,9 @@ SymbolicName=ERROR_SEM_TIMEOUT
 Language=English
 The semaphore timeout period has expired.
 .
+Language=Spanish
+Expiró el tiempo de espera del semáforo.
+.
 Language=Russian
 Превышен таймаут семафора.
 .
@@ -1833,6 +2104,9 @@ Facility=System
 SymbolicName=ERROR_INSUFFICIENT_BUFFER
 Language=English
 The data area passed to a system call is too small.
+.
+Language=Spanish
+El área de datos pasada a una llamada del sistema es demasiado pequeña.
 .
 Language=Russian
 Область данных, переданная по системному вызову, слишком мала.
@@ -1854,6 +2128,9 @@ SymbolicName=ERROR_INVALID_NAME
 Language=English
 The filename, directory name, or volume label syntax is incorrect.
 .
+Language=Spanish
+La sintaxis del nombre de archivo, directorio o etiqueta de volumen no es correcta.
+.
 Language=Russian
 Синтаксическая ошибка в имени файла, имени папки или метке тома.
 .
@@ -1873,6 +2150,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_LEVEL
 Language=English
 The system call level is not correct.
+.
+Language=Spanish
+El nivel de la llamada del sistema no es correcto.
 .
 Language=Russian
 Неверный уровень системного вызова.
@@ -1894,6 +2174,9 @@ SymbolicName=ERROR_NO_VOLUME_LABEL
 Language=English
 The disk has no volume label.
 .
+Language=Spanish
+El disco no tiene etiqueta de volumen.
+.
 Language=Russian
 У диска отсутствует метка тома.
 .
@@ -1913,6 +2196,9 @@ Facility=System
 SymbolicName=ERROR_MOD_NOT_FOUND
 Language=English
 The specified module could not be found.
+.
+Language=Spanish
+No se pudo encontrar el módulo especificado.
 .
 Language=Russian
 Не найден указанный модуль.
@@ -1934,6 +2220,9 @@ SymbolicName=ERROR_PROC_NOT_FOUND
 Language=English
 The specified procedure could not be found.
 .
+Language=Spanish
+No se pudo encontrar el procedimiento especificado.
+.
 Language=Russian
 Не найдена указанная процедура.
 .
@@ -1953,6 +2242,9 @@ Facility=System
 SymbolicName=ERROR_WAIT_NO_CHILDREN
 Language=English
 There are no child processes to wait for.
+.
+Language=Spanish
+No hay procesos secundarios que esperar.
 .
 Language=Russian
 Дочерние процессы, окончания которых требуется ожидать, отсутствуют.
@@ -1974,6 +2266,9 @@ SymbolicName=ERROR_CHILD_NOT_COMPLETE
 Language=English
 The %1 application cannot be run in Win32 mode.
 .
+Language=Spanish
+La aplicación %1 no se puede ejecutar en modo Win32.
+.
 Language=Russian
 Приложение "%1" не может быть запущено в режиме Win32.
 .
@@ -1993,6 +2288,9 @@ Facility=System
 SymbolicName=ERROR_DIRECT_ACCESS_HANDLE
 Language=English
 Attempt to use a file handle to an open disk partition for an operation other than raw disk I/O.
+.
+Language=Spanish
+Se intentó usar un identificador de archivo de una partición de disco abierta para una operación distinta de E/S directa de disco.
 .
 Language=Russian
 Попытка использовать дескриптор файла для открытия раздела диска и выполнения операции, отличающейся от ввода/вывода нижнего уровня.
@@ -2014,6 +2312,9 @@ SymbolicName=ERROR_NEGATIVE_SEEK
 Language=English
 An attempt was made to move the file pointer before the beginning of the file.
 .
+Language=Spanish
+Se intentó mover el puntero del archivo antes del principio del archivo.
+.
 Language=Russian
 Попытка поместить указатель на файл перед началом файла.
 .
@@ -2033,6 +2334,9 @@ Facility=System
 SymbolicName=ERROR_SEEK_ON_DEVICE
 Language=English
 The file pointer cannot be set on the specified device or file.
+.
+Language=Spanish
+No se puede establecer el puntero del archivo en el dispositivo o archivo especificado.
 .
 Language=Russian
 Указатель на файл не может быть установлен на заданное устройство или файл.
@@ -2054,6 +2358,9 @@ SymbolicName=ERROR_IS_JOIN_TARGET
 Language=English
 A JOIN or SUBST command cannot be used for a drive that contains previously joined drives.
 .
+Language=Spanish
+No se puede usar un comando JOIN o SUBST en una unidad que contiene unidades previamente unidas.
+.
 Language=Russian
 Команды JOIN и SUBST не могут быть использованы для дисков, содержащих уже объединенные диски.
 .
@@ -2073,6 +2380,9 @@ Facility=System
 SymbolicName=ERROR_IS_JOINED
 Language=English
 An attempt was made to use a JOIN or SUBST command on a drive that has already been joined.
+.
+Language=Spanish
+Se intentó usar un comando JOIN o SUBST en una unidad que ya se había unido.
 .
 Language=Russian
 Попытка использовать команду JOIN или SUBST для диска, уже включенного в набор объединенных дисков.
@@ -2094,6 +2404,9 @@ SymbolicName=ERROR_IS_SUBSTED
 Language=English
 An attempt was made to use a JOIN or SUBST command on a drive that has already been substituted.
 .
+Language=Spanish
+Se intentó usar un comando JOIN o SUBST en una unidad que ya se había sustituido.
+.
 Language=Russian
 Попытка использовать команду JOIN или SUBST для диска, который уже был отображен.
 .
@@ -2113,6 +2426,9 @@ Facility=System
 SymbolicName=ERROR_NOT_JOINED
 Language=English
 The system tried to delete the JOIN of a drive that is not joined.
+.
+Language=Spanish
+El sistema intentó eliminar la unión JOIN de una unidad que no está unida.
 .
 Language=Russian
 Попытка снять признак объединения с диска, для которого команда JOIN не выполнялась.
@@ -2134,6 +2450,9 @@ SymbolicName=ERROR_NOT_SUBSTED
 Language=English
 The system tried to delete the substitution of a drive that is not substituted.
 .
+Language=Spanish
+El sistema intentó eliminar la sustitución de una unidad que no está sustituida.
+.
 Language=Russian
 Попытка снять признак отображения с диска, для которого команда SUBST не выполнялась.
 .
@@ -2153,6 +2472,9 @@ Facility=System
 SymbolicName=ERROR_JOIN_TO_JOIN
 Language=English
 The system tried to join a drive to a directory on a joined drive.
+.
+Language=Spanish
+El sistema intentó unir una unidad a un directorio de una unidad unida.
 .
 Language=Russian
 Попытка объединить диск с папкой на объединенном диске.
@@ -2174,6 +2496,9 @@ SymbolicName=ERROR_SUBST_TO_SUBST
 Language=English
 The system tried to substitute a drive to a directory on a substituted drive.
 .
+Language=Spanish
+El sistema intentó sustituir una unidad por un directorio de una unidad sustituida.
+.
 Language=Russian
 Попытка отобразить диск на папку, находящуюся на отображенном диске.
 .
@@ -2193,6 +2518,9 @@ Facility=System
 SymbolicName=ERROR_JOIN_TO_SUBST
 Language=English
 The system tried to join a drive to a directory on a substituted drive.
+.
+Language=Spanish
+El sistema intentó unir una unidad a un directorio de una unidad sustituida.
 .
 Language=Russian
 Попытка объединить диск с папкой на отображенном диске.
@@ -2214,6 +2542,9 @@ SymbolicName=ERROR_SUBST_TO_JOIN
 Language=English
 The system tried to SUBST a drive to a directory on a joined drive.
 .
+Language=Spanish
+El sistema intentó sustituir con SUBST una unidad por un directorio de una unidad unida.
+.
 Language=Russian
 Попытка отобразить диск на папку, находящуюся на объединенном диске.
 .
@@ -2233,6 +2564,9 @@ Facility=System
 SymbolicName=ERROR_BUSY_DRIVE
 Language=English
 The system cannot perform a JOIN or SUBST at this time.
+.
+Language=Spanish
+El sistema no puede realizar una operación JOIN o SUBST en este momento.
 .
 Language=Russian
 В настоящее время выполнить команду JOIN или SUBST невозможно.
@@ -2254,6 +2588,9 @@ SymbolicName=ERROR_SAME_DRIVE
 Language=English
 The system cannot join or substitute a drive to or for a directory on the same drive.
 .
+Language=Spanish
+El sistema no puede unir ni sustituir una unidad a un directorio de la misma unidad.
+.
 Language=Russian
 Невозможно объединить (или отобразить) диск с папкой (или на папку) этого же диска.
 .
@@ -2273,6 +2610,9 @@ Facility=System
 SymbolicName=ERROR_DIR_NOT_ROOT
 Language=English
 The directory is not a subdirectory of the root directory.
+.
+Language=Spanish
+El directorio no es un subdirectorio del directorio raíz.
 .
 Language=Russian
 Эта папка не является подпапкой корневой папки.
@@ -2294,6 +2634,9 @@ SymbolicName=ERROR_DIR_NOT_EMPTY
 Language=English
 The directory is not empty.
 .
+Language=Spanish
+El directorio no está vacío.
+.
 Language=Russian
 Папка не пуста.
 .
@@ -2313,6 +2656,9 @@ Facility=System
 SymbolicName=ERROR_IS_SUBST_PATH
 Language=English
 The path specified is being used in a substitute.
+.
+Language=Spanish
+La ruta especificada se está usando en una sustitución.
 .
 Language=Russian
 Указанный путь используется для отображенного диска.
@@ -2334,6 +2680,9 @@ SymbolicName=ERROR_IS_JOIN_PATH
 Language=English
 Not enough resources are available to process this command.
 .
+Language=Spanish
+No hay suficientes recursos disponibles para procesar este comando.
+.
 Language=Russian
 Недостаточно ресурсов для обработки команды.
 .
@@ -2353,6 +2702,9 @@ Facility=System
 SymbolicName=ERROR_PATH_BUSY
 Language=English
 The path specified cannot be used at this time.
+.
+Language=Spanish
+La ruta especificada no se puede usar en este momento.
 .
 Language=Russian
 Указанный путь невозможно использовать сейчас.
@@ -2374,6 +2726,9 @@ SymbolicName=ERROR_IS_SUBST_TARGET
 Language=English
 An attempt was made to join or substitute a drive for which a directory on the drive is the target of a previous substitute.
 .
+Language=Spanish
+Se intentó unir o sustituir una unidad en la que un directorio es el destino de una sustitución anterior.
+.
 Language=Russian
 Попытка объединить или отобразить диск, папка на котором уже используется для отображения.
 .
@@ -2393,6 +2748,9 @@ Facility=System
 SymbolicName=ERROR_SYSTEM_TRACE
 Language=English
 System trace information was not specified in your CONFIG.SYS file, or tracing is disallowed.
+.
+Language=Spanish
+No se especificó información de seguimiento del sistema en el archivo CONFIG.SYS, o el seguimiento no está permitido.
 .
 Language=Russian
 Сведения о трассировке в файле CONFIG.SYS не найдены, либо трассировка запрещена.
@@ -2414,6 +2772,9 @@ SymbolicName=ERROR_INVALID_EVENT_COUNT
 Language=English
 The number of specified semaphore events for DosMuxSemWait is not correct.
 .
+Language=Spanish
+El número de eventos de semáforo especificados para DosMuxSemWait no es correcto.
+.
 Language=Russian
 Число семафоров для DosMuxSemWait задано неверно.
 .
@@ -2433,6 +2794,9 @@ Facility=System
 SymbolicName=ERROR_TOO_MANY_MUXWAITERS
 Language=English
 DosMuxSemWait did not execute; too many semaphores are already set.
+.
+Language=Spanish
+DosMuxSemWait no se ejecutó; ya hay demasiados semáforos establecidos.
 .
 Language=Russian
 Не выполнен вызов DosMuxSemWait. Установлено слишком много семафоров.
@@ -2454,6 +2818,9 @@ SymbolicName=ERROR_INVALID_LIST_FORMAT
 Language=English
 The DosMuxSemWait list is not correct.
 .
+Language=Spanish
+La lista de DosMuxSemWait no es correcta.
+.
 Language=Russian
 Некорректный вызов DosMuxSemWait.
 .
@@ -2473,6 +2840,9 @@ Facility=System
 SymbolicName=ERROR_LABEL_TOO_LONG
 Language=English
 The volume label you entered exceeds the label character limit of the target file system.
+.
+Language=Spanish
+La etiqueta de volumen escrita supera el límite de caracteres del sistema de archivos de destino.
 .
 Language=Russian
 Длина метки тома превосходит предел, установленный для файловой системы.
@@ -2494,6 +2864,9 @@ SymbolicName=ERROR_TOO_MANY_TCBS
 Language=English
 Cannot create another thread.
 .
+Language=Spanish
+No se puede crear otro subproceso.
+.
 Language=Russian
 Не удается создать ещё один поток команд.
 .
@@ -2513,6 +2886,9 @@ Facility=System
 SymbolicName=ERROR_SIGNAL_REFUSED
 Language=English
 The recipient process has refused the signal.
+.
+Language=Spanish
+El proceso receptor rechazó la señal.
 .
 Language=Russian
 Принимающий процесс отклонил сигнал.
@@ -2534,6 +2910,9 @@ SymbolicName=ERROR_DISCARDED
 Language=English
 The segment is already discarded and cannot be locked.
 .
+Language=Spanish
+El segmento ya se descartó y no se puede bloquear.
+.
 Language=Russian
 Сегмент уже освобожден и не может быть заблокирован.
 .
@@ -2553,6 +2932,9 @@ Facility=System
 SymbolicName=ERROR_NOT_LOCKED
 Language=English
 The segment is already unlocked.
+.
+Language=Spanish
+El segmento ya está desbloqueado.
 .
 Language=Russian
 Блокировка с сегмента уже снята.
@@ -2574,6 +2956,9 @@ SymbolicName=ERROR_BAD_THREADID_ADDR
 Language=English
 The address for the thread ID is not correct.
 .
+Language=Spanish
+La dirección del identificador de subproceso no es correcta.
+.
 Language=Russian
 Адрес идентификатора потока команд задан неверно.
 .
@@ -2593,6 +2978,9 @@ Facility=System
 SymbolicName=ERROR_BAD_ARGUMENTS
 Language=English
 The argument string passed to DosExecPgm is not correct.
+.
+Language=Spanish
+La cadena de argumentos pasada a DosExecPgm no es correcta.
 .
 Language=Russian
 Неверны один или несколько аргументов.
@@ -2614,6 +3002,9 @@ SymbolicName=ERROR_BAD_PATHNAME
 Language=English
 The specified path is invalid.
 .
+Language=Spanish
+La ruta especificada no es válida.
+.
 Language=Russian
 Указан недопустимый путь.
 .
@@ -2633,6 +3024,9 @@ Facility=System
 SymbolicName=ERROR_SIGNAL_PENDING
 Language=English
 A signal is already pending.
+.
+Language=Spanish
+Ya hay una señal pendiente.
 .
 Language=Russian
 Сигнал уже находится в состоянии обработки.
@@ -2654,6 +3048,9 @@ SymbolicName=ERROR_MAX_THRDS_REACHED
 Language=English
 No more threads can be created in the system.
 .
+Language=Spanish
+No se pueden crear más subprocesos en el sistema.
+.
 Language=Russian
 Создание дополнительных потоков команд невозможно.
 .
@@ -2673,6 +3070,9 @@ Facility=System
 SymbolicName=ERROR_LOCK_FAILED
 Language=English
 Unable to lock a region of a file.
+.
+Language=Spanish
+No se puede bloquear una región de un archivo.
 .
 Language=Russian
 Не удается снять блокировку с области файла.
@@ -2694,6 +3094,9 @@ SymbolicName=ERROR_BUSY
 Language=English
 The requested resource is in use.
 .
+Language=Spanish
+El recurso solicitado está en uso.
+.
 Language=Russian
 Требуемый ресурс занят.
 .
@@ -2713,6 +3116,9 @@ Facility=System
 SymbolicName=ERROR_CANCEL_VIOLATION
 Language=English
 A lock request was not outstanding for the supplied cancel region.
+.
+Language=Spanish
+No había ninguna solicitud de bloqueo pendiente para la región de cancelación indicada.
 .
 Language=Russian
 Запрос на блокировку соответствует определенной области.
@@ -2734,6 +3140,9 @@ SymbolicName=ERROR_ATOMIC_LOCKS_NOT_SUPPORTED
 Language=English
 The file system does not support atomic changes to the lock type.
 .
+Language=Spanish
+El sistema de archivos no admite cambios atómicos del tipo de bloqueo.
+.
 Language=Russian
 Файловая система не поддерживает указанные изменения типа блокировки.
 .
@@ -2753,6 +3162,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_SEGMENT_NUMBER
 Language=English
 The system detected a segment number that was not correct.
+.
+Language=Spanish
+El sistema detectó un número de segmento que no es correcto.
 .
 Language=Russian
 Система обнаружила неверный номер сегмента.
@@ -2774,6 +3186,9 @@ SymbolicName=ERROR_INVALID_ORDINAL
 Language=English
 The operating system cannot run %1.
 .
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
+.
 Language=Russian
 Операционная система не может выполнить "%1".
 .
@@ -2793,6 +3208,9 @@ Facility=System
 SymbolicName=ERROR_ALREADY_EXISTS
 Language=English
 Cannot create a file when that file already exists.
+.
+Language=Spanish
+No se puede crear un archivo que ya existe.
 .
 Language=Russian
 Невозможно создать файл, так как он уже существует.
@@ -2814,6 +3232,9 @@ SymbolicName=ERROR_INVALID_FLAG_NUMBER
 Language=English
 The flag passed is not correct.
 .
+Language=Spanish
+La marca pasada no es correcta.
+.
 Language=Russian
 Передан неверный флаг.
 .
@@ -2833,6 +3254,9 @@ Facility=System
 SymbolicName=ERROR_SEM_NOT_FOUND
 Language=English
 The specified system semaphore name was not found.
+.
+Language=Spanish
+No se encontró el nombre del semáforo del sistema especificado.
 .
 Language=Russian
 Не найдено указанное имя системного семафора.
@@ -2854,6 +3278,9 @@ SymbolicName=ERROR_INVALID_STARTING_CODESEG
 Language=English
 The operating system cannot run %1.
 .
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
+.
 Language=Russian
 Операционная система не может выполнить "%1".
 .
@@ -2873,6 +3300,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_STACKSEG
 Language=English
 The operating system cannot run %1.
+.
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
 .
 Language=Russian
 Операционная система не может выполнить "%1".
@@ -2894,6 +3324,9 @@ SymbolicName=ERROR_INVALID_MODULETYPE
 Language=English
 The operating system cannot run %1.
 .
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
+.
 Language=Russian
 Операционная система не может выполнить "%1".
 .
@@ -2913,6 +3346,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_EXE_SIGNATURE
 Language=English
 Cannot run %1 in Win32 mode.
+.
+Language=Spanish
+No se puede ejecutar %1 en modo Win32.
 .
 Language=Russian
 Невозможно запустить "%1" в режиме Win32.
@@ -2934,6 +3370,9 @@ SymbolicName=ERROR_EXE_MARKED_INVALID
 Language=English
 The operating system cannot run %1.
 .
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
+.
 Language=Russian
 Операционная система не может выполнить "%1".
 .
@@ -2953,6 +3392,9 @@ Facility=System
 SymbolicName=ERROR_BAD_EXE_FORMAT
 Language=English
 %1 is not a valid Win32 application.
+.
+Language=Spanish
+%1 no es una aplicación Win32 válida.
 .
 Language=Russian
 "%1" не является приложением Win32.
@@ -2974,6 +3416,9 @@ SymbolicName=ERROR_ITERATED_DATA_EXCEEDS_64k
 Language=English
 The operating system cannot run %1.
 .
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
+.
 Language=Russian
 Операционная система не может выполнить "%1".
 .
@@ -2993,6 +3438,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_MINALLOCSIZE
 Language=English
 The operating system cannot run %1.
+.
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
 .
 Language=Russian
 Операционная система не может выполнить "%1".
@@ -3014,6 +3462,9 @@ SymbolicName=ERROR_DYNLINK_FROM_INVALID_RING
 Language=English
 The operating system cannot run this application program.
 .
+Language=Spanish
+El sistema operativo no puede ejecutar este programa de aplicación.
+.
 Language=Russian
 Операционная система не может запустить это приложение.
 .
@@ -3033,6 +3484,9 @@ Facility=System
 SymbolicName=ERROR_IOPL_NOT_ENABLED
 Language=English
 The operating system is not presently configured to run this application.
+.
+Language=Spanish
+El sistema operativo no está configurado actualmente para ejecutar esta aplicación.
 .
 Language=Russian
 Конфигурация операционной системы не рассчитана на запуск этого приложения.
@@ -3054,6 +3508,9 @@ SymbolicName=ERROR_INVALID_SEGDPL
 Language=English
 The operating system cannot run %1.
 .
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
+.
 Language=Russian
 Операционная система не может выполнить "%1".
 .
@@ -3073,6 +3530,9 @@ Facility=System
 SymbolicName=ERROR_AUTODATASEG_EXCEEDS_64k
 Language=English
 The operating system cannot run this application program.
+.
+Language=Spanish
+El sistema operativo no puede ejecutar este programa de aplicación.
 .
 Language=Russian
 Операционная система не может запустить это приложение.
@@ -3094,6 +3554,9 @@ SymbolicName=ERROR_RING2SEG_MUST_BE_MOVABLE
 Language=English
 The code segment cannot be greater than or equal to 64K.
 .
+Language=Spanish
+El segmento de código no puede ser mayor o igual que 64 KB.
+.
 Language=Russian
 Сегмент кода должен быть меньше 64 КБ.
 .
@@ -3113,6 +3576,9 @@ Facility=System
 SymbolicName=ERROR_RELOC_CHAIN_XEEDS_SEGLIM
 Language=English
 The operating system cannot run %1.
+.
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
 .
 Language=Russian
 Операционная система не может выполнить "%1".
@@ -3134,6 +3600,9 @@ SymbolicName=ERROR_INFLOOP_IN_RELOC_CHAIN
 Language=English
 The operating system cannot run %1.
 .
+Language=Spanish
+El sistema operativo no puede ejecutar %1.
+.
 Language=Russian
 Операционная система не может выполнить "%1".
 .
@@ -3153,6 +3622,9 @@ Facility=System
 SymbolicName=ERROR_ENVVAR_NOT_FOUND
 Language=English
 The system could not find the environment option that was entered.
+.
+Language=Spanish
+El sistema no pudo encontrar la opción de entorno especificada.
 .
 Language=Russian
 Системе не удается найти указанный параметр среды.
@@ -3174,6 +3646,9 @@ SymbolicName=ERROR_NO_SIGNAL_SENT
 Language=English
 No process in the command subtree has a signal handler.
 .
+Language=Spanish
+Ningún proceso del subárbol de comandos tiene un controlador de señales.
+.
 Language=Russian
 Ни один из процессов в дереве команды не имеет обработчика сигналов.
 .
@@ -3193,6 +3668,9 @@ Facility=System
 SymbolicName=ERROR_FILENAME_EXCED_RANGE
 Language=English
 The filename or extension is too long.
+.
+Language=Spanish
+El nombre de archivo o la extensión es demasiado largo.
 .
 Language=Russian
 Имя файла или его расширение имеет слишком большую длину.
@@ -3214,6 +3692,9 @@ SymbolicName=ERROR_RING2_STACK_IN_USE
 Language=English
 The ring 2 stack is in use.
 .
+Language=Spanish
+La pila del anillo 2 está en uso.
+.
 Language=Russian
 Кольцо 2 стека занято.
 .
@@ -3233,6 +3714,9 @@ Facility=System
 SymbolicName=ERROR_META_EXPANSION_TOO_LONG
 Language=English
 The global filename characters, * or ?, are entered incorrectly or too many global filename characters are specified.
+.
+Language=Spanish
+Los caracteres globales de nombre de archivo, * o ?, se escribieron incorrectamente o se especificaron demasiados.
 .
 Language=Russian
 Подстановочные знаки * и/или ? заданы неверно или образуют неверный шаблон имени.
@@ -3254,6 +3738,9 @@ SymbolicName=ERROR_INVALID_SIGNAL_NUMBER
 Language=English
 The signal being posted is not correct.
 .
+Language=Spanish
+La señal que se está enviando no es correcta.
+.
 Language=Russian
 Отправляемый сигнал неверен.
 .
@@ -3273,6 +3760,9 @@ Facility=System
 SymbolicName=ERROR_THREAD_1_INACTIVE
 Language=English
 The signal handler cannot be set.
+.
+Language=Spanish
+No se puede establecer el controlador de señales.
 .
 Language=Russian
 Не удается установить обработчик сигналов.
@@ -3294,6 +3784,9 @@ SymbolicName=ERROR_LOCKED
 Language=English
 The segment is locked and cannot be reallocated.
 .
+Language=Spanish
+El segmento está bloqueado y no se puede reasignar.
+.
 Language=Russian
 Сегмент заблокирован и не может быть перемещен.
 .
@@ -3313,6 +3806,9 @@ Facility=System
 SymbolicName=ERROR_TOO_MANY_MODULES
 Language=English
 Too many dynamic-link modules are attached to this program or dynamic-link module.
+.
+Language=Spanish
+Hay demasiados módulos de vínculos dinámicos asociados a este programa o módulo de vínculos dinámicos.
 .
 Language=Russian
 К этой программе или модулю присоединено слишком много динамически подключаемых модулей.
@@ -3334,6 +3830,9 @@ SymbolicName=ERROR_NESTING_NOT_ALLOWED
 Language=English
 Cannot nest calls to LoadModule.
 .
+Language=Spanish
+No se pueden anidar llamadas a LoadModule.
+.
 Language=Russian
 Вызовы LoadModule не могут быть вложены.
 .
@@ -3353,6 +3852,9 @@ Facility=System
 SymbolicName=ERROR_EXE_MACHINE_TYPE_MISMATCH
 Language=English
 The image file %1 is valid, but is for a machine type other than the current machine.
+.
+Language=Spanish
+El archivo de imagen %1 es válido, pero es para un tipo de equipo distinto del equipo actual.
 .
 Language=Russian
 The image file %1 is valid, but is for a machine type other than the current machine.
@@ -3374,6 +3876,9 @@ SymbolicName=ERROR_EXE_CANNOT_MODIFY_SIGNED_BINARY
 Language=English
 The image file %1 is signed, unable to modify.
 .
+Language=Spanish
+El archivo de imagen %1 está firmado y no se puede modificar.
+.
 Language=Russian
 The image file %1 is signed, unable to modify.
 .
@@ -3393,6 +3898,9 @@ Facility=System
 SymbolicName=ERRO_EXE_CANNOT_MODIFY_STRONG_SIGNED_BINARY
 Language=English
 The image file %1 is strong signed, unable to modify.
+.
+Language=Spanish
+El archivo de imagen %1 tiene una firma segura y no se puede modificar.
 .
 Language=Russian
 The image file %1 is strong signed, unable to modify.
@@ -3414,6 +3922,9 @@ SymbolicName=ERROR_BAD_PIPE
 Language=English
 The pipe state is invalid.
 .
+Language=Spanish
+El estado de la canalización no es válido.
+.
 Language=Russian
 The pipe state is invalid.
 .
@@ -3433,6 +3944,9 @@ Facility=System
 SymbolicName=ERROR_PIPE_BUSY
 Language=English
 All pipe instances are busy.
+.
+Language=Spanish
+Todas las instancias de la canalización están ocupadas.
 .
 Language=Russian
 All pipe instances are busy.
@@ -3454,6 +3968,9 @@ SymbolicName=ERROR_NO_DATA
 Language=English
 The pipe is being closed.
 .
+Language=Spanish
+Se está cerrando la canalización.
+.
 Language=Russian
 The pipe is being closed.
 .
@@ -3473,6 +3990,9 @@ Facility=System
 SymbolicName=ERROR_PIPE_NOT_CONNECTED
 Language=English
 No process is on the other end of the pipe.
+.
+Language=Spanish
+No hay ningún proceso en el otro extremo de la canalización.
 .
 Language=Russian
 No process is on the other end of the pipe.
@@ -3494,6 +4014,9 @@ SymbolicName=ERROR_MORE_DATA
 Language=English
 More data is available.
 .
+Language=Spanish
+Hay más datos disponibles.
+.
 Language=Russian
 More data is available.
 .
@@ -3513,6 +4036,9 @@ Facility=System
 SymbolicName=ERROR_VC_DISCONNECTED
 Language=English
 The session was canceled.
+.
+Language=Spanish
+Se canceló la sesión.
 .
 Language=Russian
 The session was canceled.
@@ -3534,6 +4060,9 @@ SymbolicName=ERROR_INVALID_EA_NAME
 Language=English
 The specified extended attribute name was invalid.
 .
+Language=Spanish
+El nombre de atributo extendido especificado no es válido.
+.
 Language=Russian
 The specified extended attribute name was invalid.
 .
@@ -3554,6 +4083,9 @@ SymbolicName=ERROR_EA_LIST_INCONSISTENT
 Language=English
 The extended attributes are inconsistent.
 .
+Language=Spanish
+Los atributos extendidos no son coherentes.
+.
 Language=Russian
 The extended attributes are inconsistent.
 .
@@ -3572,6 +4104,9 @@ Severity=Success
 Facility=System
 SymbolicName=WAIT_TIMEOUT
 Language=English
+The wait operation timed out.
+.
+Language=Spanish
 The wait operation timed out.
 .
 Language=Russian
@@ -3594,6 +4129,9 @@ SymbolicName=ERROR_NO_MORE_ITEMS
 Language=English
 No more data is available.
 .
+Language=Spanish
+No more data is available.
+.
 Language=Russian
 No more data is available.
 .
@@ -3612,6 +4150,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CANNOT_COPY
 Language=English
+The copy functions cannot be used.
+.
+Language=Spanish
 The copy functions cannot be used.
 .
 Language=Russian
@@ -3634,6 +4175,9 @@ SymbolicName=ERROR_DIRECTORY
 Language=English
 The directory name is invalid.
 .
+Language=Spanish
+The directory name is invalid.
+.
 Language=Russian
 The directory name is invalid.
 .
@@ -3652,6 +4196,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EAS_DIDNT_FIT
 Language=English
+The extended attributes did not fit in the buffer.
+.
+Language=Spanish
 The extended attributes did not fit in the buffer.
 .
 Language=Russian
@@ -3674,6 +4221,9 @@ SymbolicName=ERROR_EA_FILE_CORRUPT
 Language=English
 The extended attribute file on the mounted file system is corrupt.
 .
+Language=Spanish
+The extended attribute file on the mounted file system is corrupt.
+.
 Language=Russian
 The extended attribute file on the mounted file system is corrupt.
 .
@@ -3692,6 +4242,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EA_TABLE_FULL
 Language=English
+The extended attribute table file is full.
+.
+Language=Spanish
 The extended attribute table file is full.
 .
 Language=Russian
@@ -3714,6 +4267,9 @@ SymbolicName=ERROR_INVALID_EA_HANDLE
 Language=English
 The specified extended attribute handle is invalid.
 .
+Language=Spanish
+The specified extended attribute handle is invalid.
+.
 Language=Russian
 The specified extended attribute handle is invalid.
 .
@@ -3732,6 +4288,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EAS_NOT_SUPPORTED
 Language=English
+The mounted file system does not support extended attributes.
+.
+Language=Spanish
 The mounted file system does not support extended attributes.
 .
 Language=Russian
@@ -3754,6 +4313,9 @@ SymbolicName=ERROR_NOT_OWNER
 Language=English
 Attempt to release mutex not owned by caller.
 .
+Language=Spanish
+Attempt to release mutex not owned by caller.
+.
 Language=Russian
 Attempt to release mutex not owned by caller.
 .
@@ -3772,6 +4334,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TOO_MANY_POSTS
 Language=English
+Too many posts were made to a semaphore.
+.
+Language=Spanish
 Too many posts were made to a semaphore.
 .
 Language=Russian
@@ -3794,6 +4359,9 @@ SymbolicName=ERROR_PARTIAL_COPY
 Language=English
 Only part of a ReadProcessMemory or WriteProcessMemory request was completed.
 .
+Language=Spanish
+Only part of a ReadProcessMemory or WriteProcessMemory request was completed.
+.
 Language=Russian
 Only part of a ReadProcessMemory or WriteProcessMemory request was completed.
 .
@@ -3812,6 +4380,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_OPLOCK_NOT_GRANTED
 Language=English
+The oplock request is denied.
+.
+Language=Spanish
 The oplock request is denied.
 .
 Language=Russian
@@ -3834,6 +4405,9 @@ SymbolicName=ERROR_INVALID_OPLOCK_PROTOCOL
 Language=English
 An invalid oplock acknowledgment was received by the system.
 .
+Language=Spanish
+An invalid oplock acknowledgment was received by the system.
+.
 Language=Russian
 An invalid oplock acknowledgment was received by the system.
 .
@@ -3852,6 +4426,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DISK_TOO_FRAGMENTED
 Language=English
+The volume is too fragmented to complete this operation.
+.
+Language=Spanish
 The volume is too fragmented to complete this operation.
 .
 Language=Russian
@@ -3874,6 +4451,9 @@ SymbolicName=ERROR_DELETE_PENDING
 Language=English
 The file cannot be opened because it is in the process of being deleted.
 .
+Language=Spanish
+The file cannot be opened because it is in the process of being deleted.
+.
 Language=Russian
 The file cannot be opened because it is in the process of being deleted.
 .
@@ -3892,6 +4472,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MR_MID_NOT_FOUND
 Language=English
+The system cannot find message text for message number 0x%1 in the message file for %2.
+.
+Language=Spanish
 The system cannot find message text for message number 0x%1 in the message file for %2.
 .
 Language=Russian
@@ -3914,6 +4497,9 @@ SymbolicName=ERROR_SCOPE_NOT_FOUND
 Language=English
 The scope specified was not found.
 .
+Language=Spanish
+The scope specified was not found.
+.
 Language=Russian
 The scope specified was not found.
 .
@@ -3932,6 +4518,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_ADDRESS
 Language=English
+Attempt to access invalid address.
+.
+Language=Spanish
 Attempt to access invalid address.
 .
 Language=Russian
@@ -3954,6 +4543,9 @@ SymbolicName=ERROR_ARITHMETIC_OVERFLOW
 Language=English
 Arithmetic result exceeded 32 bits.
 .
+Language=Spanish
+Arithmetic result exceeded 32 bits.
+.
 Language=Russian
 Arithmetic result exceeded 32 bits.
 .
@@ -3972,6 +4564,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PIPE_CONNECTED
 Language=English
+There is a process on other end of the pipe.
+.
+Language=Spanish
 There is a process on other end of the pipe.
 .
 Language=Russian
@@ -3994,6 +4589,9 @@ SymbolicName=ERROR_PIPE_LISTENING
 Language=English
 Waiting for a process to open the other end of the pipe.
 .
+Language=Spanish
+Waiting for a process to open the other end of the pipe.
+.
 Language=Russian
 Waiting for a process to open the other end of the pipe.
 .
@@ -4012,6 +4610,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ACPI_ERROR
 Language=English
+An error occurred in the ACPI subsystem.
+.
+Language=Spanish
 An error occurred in the ACPI subsystem.
 .
 Language=Russian
@@ -4035,6 +4636,9 @@ SymbolicName=ERROR_ABIOS_ERROR
 Language=English
 An error occurred in the ABIOS subsystem
 .
+Language=Spanish
+An error occurred in the ABIOS subsystem
+.
 Language=Russian
 An error occurred in the ABIOS subsystem
 .
@@ -4053,6 +4657,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WX86_WARNING
 Language=English
+A warning occurred in the WX86 subsystem.
+.
+Language=Spanish
 A warning occurred in the WX86 subsystem.
 .
 Language=Russian
@@ -4075,6 +4682,9 @@ SymbolicName=ERROR_WX86_ERROR
 Language=English
 An error occurred in the WX86 subsystem.
 .
+Language=Spanish
+An error occurred in the WX86 subsystem.
+.
 Language=Russian
 An error occurred in the WX86 subsystem.
 .
@@ -4093,6 +4703,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TIMER_NOT_CANCELED
 Language=English
+An attempt was made to cancel or set a timer that has an associated APC and the subject thread is not the thread that originally set the timer with an associated APC routine.
+.
+Language=Spanish
 An attempt was made to cancel or set a timer that has an associated APC and the subject thread is not the thread that originally set the timer with an associated APC routine.
 .
 Language=Russian
@@ -4115,6 +4728,9 @@ SymbolicName=ERROR_UNWIND
 Language=English
 Unwind exception code.
 .
+Language=Spanish
+Unwind exception code.
+.
 Language=Russian
 Unwind exception code.
 .
@@ -4133,6 +4749,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_STACK
 Language=English
+An invalid or unaligned stack was encountered during an unwind operation.
+.
+Language=Spanish
 An invalid or unaligned stack was encountered during an unwind operation.
 .
 Language=Russian
@@ -4155,6 +4774,9 @@ SymbolicName=ERROR_INVALID_UNWIND_TARGET
 Language=English
 An invalid unwind target was encountered during an unwind operation.
 .
+Language=Spanish
+An invalid unwind target was encountered during an unwind operation.
+.
 Language=Russian
 An invalid unwind target was encountered during an unwind operation.
 .
@@ -4173,6 +4795,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_PORT_ATTRIBUTES
 Language=English
+Invalid Object Attributes specified to NtCreatePort or invalid Port Attributes specified to NtConnectPort
+.
+Language=Spanish
 Invalid Object Attributes specified to NtCreatePort or invalid Port Attributes specified to NtConnectPort
 .
 Language=Russian
@@ -4195,6 +4820,9 @@ SymbolicName=ERROR_PORT_MESSAGE_TOO_LONG
 Language=English
 Length of message passed to NtRequestPort or NtRequestWaitReplyPort was longer than the maximum message allowed by the port.
 .
+Language=Spanish
+Length of message passed to NtRequestPort or NtRequestWaitReplyPort was longer than the maximum message allowed by the port.
+.
 Language=Russian
 Length of message passed to NtRequestPort or NtRequestWaitReplyPort was longer than the maximum message allowed by the port.
 .
@@ -4213,6 +4841,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_QUOTA_LOWER
 Language=English
+An attempt was made to lower a quota limit below the current usage.
+.
+Language=Spanish
 An attempt was made to lower a quota limit below the current usage.
 .
 Language=Russian
@@ -4235,6 +4866,9 @@ SymbolicName=ERROR_DEVICE_ALREADY_ATTACHED
 Language=English
 An attempt was made to attach to a device that was already attached to another device.
 .
+Language=Spanish
+An attempt was made to attach to a device that was already attached to another device.
+.
 Language=Russian
 An attempt was made to attach to a device that was already attached to another device.
 .
@@ -4253,6 +4887,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTRUCTION_MISALIGNMENT
 Language=English
+An attempt was made to execute an instruction at an unaligned address and the host system does not support unaligned instruction references.
+.
+Language=Spanish
 An attempt was made to execute an instruction at an unaligned address and the host system does not support unaligned instruction references.
 .
 Language=Russian
@@ -4275,6 +4912,9 @@ SymbolicName=ERROR_PROFILING_NOT_STARTED
 Language=English
 Profiling not started.
 .
+Language=Spanish
+Profiling not started.
+.
 Language=Russian
 Profiling not started.
 .
@@ -4293,6 +4933,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PROFILING_NOT_STOPPED
 Language=English
+Profiling not stopped.
+.
+Language=Spanish
 Profiling not stopped.
 .
 Language=Russian
@@ -4315,6 +4958,9 @@ SymbolicName=ERROR_COULD_NOT_INTERPRET
 Language=English
 The passed ACL did not contain the minimum required information.
 .
+Language=Spanish
+The passed ACL did not contain the minimum required information.
+.
 Language=Russian
 The passed ACL did not contain the minimum required information.
 .
@@ -4333,6 +4979,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PROFILING_AT_LIMIT
 Language=English
+The number of active profiling objects is at the maximum and no more may be started.
+.
+Language=Spanish
 The number of active profiling objects is at the maximum and no more may be started.
 .
 Language=Russian
@@ -4355,6 +5004,9 @@ SymbolicName=ERROR_CANT_WAIT
 Language=English
 Used to indicate that an operation cannot continue without blocking for I/O.
 .
+Language=Spanish
+Used to indicate that an operation cannot continue without blocking for I/O.
+.
 Language=Russian
 Used to indicate that an operation cannot continue without blocking for I/O.
 .
@@ -4375,6 +5027,9 @@ SymbolicName=ERROR_CANT_TERMINATE_SELF
 Language=English
 Indicates that a thread attempted to terminate itself by default (called NtTerminateThread with NULL) and it was the last thread in the current process.
 .
+Language=Spanish
+Indicates that a thread attempted to terminate itself by default (called NtTerminateThread with NULL) and it was the last thread in the current process.
+.
 Language=Russian
 Indicates that a thread attempted to terminate itself by default (called NtTerminateThread with NULL) and it was the last thread in the current process.
 .
@@ -4393,6 +5048,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNEXPECTED_MM_CREATE_ERR
 Language=English
+If an MM error is returned which is not defined in the standard FsRtl filter, it is converted to one of the following errors which is guaranteed to be in the filter. In this case information is lost, however, the filter correctly handles the exception.
+.
+Language=Spanish
 If an MM error is returned which is not defined in the standard FsRtl filter, it is converted to one of the following errors which is guaranteed to be in the filter. In this case information is lost, however, the filter correctly handles the exception.
 .
 Language=Russian
@@ -4416,6 +5074,9 @@ SymbolicName=ERROR_UNEXPECTED_MM_MAP_ERROR
 Language=English
 If an MM error is returned which is not defined in the standard FsRtl filter, it is converted to one of the following errors which is guaranteed to be in the filter. In this case information is lost, however, the filter correctly handles the exception.
 .
+Language=Spanish
+If an MM error is returned which is not defined in the standard FsRtl filter, it is converted to one of the following errors which is guaranteed to be in the filter. In this case information is lost, however, the filter correctly handles the exception.
+.
 Language=Russian
 If an MM error is returned which is not defined in the standard FsRtl filter, it is converted to one of the following errors which is guaranteed to be in the filter. In this case information is lost, however, the filter correctly handles the exception.
 .
@@ -4435,6 +5096,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNEXPECTED_MM_EXTEND_ERR
 Language=English
+If an MM error is returned which is not defined in the standard FsRtl filter, it is converted to one of the following errors which is guaranteed to be in the filter. In this case information is lost, however, the filter correctly handles the exception.
+.
+Language=Spanish
 If an MM error is returned which is not defined in the standard FsRtl filter, it is converted to one of the following errors which is guaranteed to be in the filter. In this case information is lost, however, the filter correctly handles the exception.
 .
 Language=Russian
@@ -4458,6 +5122,9 @@ SymbolicName=ERROR_BAD_FUNCTION_TABLE
 Language=English
 A malformed function table was encountered during an unwind operation.
 .
+Language=Spanish
+A malformed function table was encountered during an unwind operation.
+.
 Language=Russian
 A malformed function table was encountered during an unwind operation.
 .
@@ -4476,6 +5143,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_GUID_TRANSLATION
 Language=English
+Indicates that an attempt was made to assign protection to a file system file or directory and one of the SIDs in the security descriptor could not be translated into a GUID that could be stored by the file system. This causes the protection attempt to fail, which may cause a file creation attempt to fail.
+.
+Language=Spanish
 Indicates that an attempt was made to assign protection to a file system file or directory and one of the SIDs in the security descriptor could not be translated into a GUID that could be stored by the file system. This causes the protection attempt to fail, which may cause a file creation attempt to fail.
 .
 Language=Russian
@@ -4499,6 +5169,9 @@ SymbolicName=ERROR_INVALID_LDT_SIZE
 Language=English
 Indicates that an attempt was made to grow an LDT by setting its size, or that the size was not an even number of selectors.
 .
+Language=Spanish
+Indicates that an attempt was made to grow an LDT by setting its size, or that the size was not an even number of selectors.
+.
 Language=Russian
 Indicates that an attempt was made to grow an LDT by setting its size, or that the size was not an even number of selectors.
 .
@@ -4517,6 +5190,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_LDT_OFFSET
 Language=English
+Indicates that the starting value for the LDT information was not an integral multiple of the selector size.
+.
+Language=Spanish
 Indicates that the starting value for the LDT information was not an integral multiple of the selector size.
 .
 Language=Russian
@@ -4539,6 +5215,9 @@ SymbolicName=ERROR_INVALID_LDT_DESCRIPTOR
 Language=English
 Indicates that the user supplied an invalid descriptor when trying to set up Ldt descriptors.
 .
+Language=Spanish
+Indicates that the user supplied an invalid descriptor when trying to set up Ldt descriptors.
+.
 Language=Russian
 Indicates that the user supplied an invalid descriptor when trying to set up Ldt descriptors.
 .
@@ -4557,6 +5236,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TOO_MANY_THREADS
 Language=English
+Indicates a process has too many threads to perform the requested action. For example, assignment of a primary token may only be performed when a process has zero or one threads.
+.
+Language=Spanish
 Indicates a process has too many threads to perform the requested action. For example, assignment of a primary token may only be performed when a process has zero or one threads.
 .
 Language=Russian
@@ -4579,6 +5261,9 @@ SymbolicName=ERROR_THREAD_NOT_IN_PROCESS
 Language=English
 An attempt was made to operate on a thread within a specific process, but the thread specified is not in the process specified.
 .
+Language=Spanish
+An attempt was made to operate on a thread within a specific process, but the thread specified is not in the process specified.
+.
 Language=Russian
 An attempt was made to operate on a thread within a specific process, but the thread specified is not in the process specified.
 .
@@ -4597,6 +5282,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PAGEFILE_QUOTA_EXCEEDED
 Language=English
+Page file quota was exceeded.
+.
+Language=Spanish
 Page file quota was exceeded.
 .
 Language=Russian
@@ -4619,6 +5307,9 @@ SymbolicName=ERROR_LOGON_SERVER_CONFLICT
 Language=English
 The Netlogon service cannot start because another Netlogon service running in the domain conflicts with the specified role.
 .
+Language=Spanish
+The Netlogon service cannot start because another Netlogon service running in the domain conflicts with the specified role.
+.
 Language=Russian
 The Netlogon service cannot start because another Netlogon service running in the domain conflicts with the specified role.
 .
@@ -4637,6 +5328,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SYNCHRONIZATION_REQUIRED
 Language=English
+The SAM database on a Windows Server is significantly out of synchronization with the copy on the Domain Controller. A complete synchronization is required.
+.
+Language=Spanish
 The SAM database on a Windows Server is significantly out of synchronization with the copy on the Domain Controller. A complete synchronization is required.
 .
 Language=Russian
@@ -4659,6 +5353,9 @@ SymbolicName=ERROR_NET_OPEN_FAILED
 Language=English
 The NtCreateFile API failed. This error should never be returned to an application, it is a place holder for the Windows Lan Manager Redirector to use in its internal error mapping routines.
 .
+Language=Spanish
+The NtCreateFile API failed. This error should never be returned to an application, it is a place holder for the Windows Lan Manager Redirector to use in its internal error mapping routines.
+.
 Language=Russian
 The NtCreateFile API failed. This error should never be returned to an application, it is a place holder for the Windows Lan Manager Redirector to use in its internal error mapping routines.
 .
@@ -4677,6 +5374,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IO_PRIVILEGE_FAILED
 Language=English
+The I/O permissions for the process could not be changed.
+.
+Language=Spanish
 The I/O permissions for the process could not be changed.
 .
 Language=Russian
@@ -4699,6 +5399,9 @@ SymbolicName=ERROR_CONTROL_C_EXIT
 Language=English
 The application terminated as a result of a CTRL+C.
 .
+Language=Spanish
+The application terminated as a result of a CTRL+C.
+.
 Language=Russian
 The application terminated as a result of a CTRL+C.
 .
@@ -4717,6 +5420,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MISSING_SYSTEMFILE
 Language=English
+The required system file %hs is bad or missing.
+.
+Language=Spanish
 The required system file %hs is bad or missing.
 .
 Language=Russian
@@ -4739,6 +5445,9 @@ SymbolicName=ERROR_UNHANDLED_EXCEPTION
 Language=English
 The exception %s (0x%08lx) occurred in the application at location 0x%08lx.
 .
+Language=Spanish
+The exception %s (0x%08lx) occurred in the application at location 0x%08lx.
+.
 Language=Russian
 The exception %s (0x%08lx) occurred in the application at location 0x%08lx.
 .
@@ -4757,6 +5466,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_APP_INIT_FAILURE
 Language=English
+The application failed to initialize properly (0x%lx). Click on OK to terminate the application.
+.
+Language=Spanish
 The application failed to initialize properly (0x%lx). Click on OK to terminate the application.
 .
 Language=Russian
@@ -4779,6 +5491,9 @@ SymbolicName=ERROR_PAGEFILE_CREATE_FAILED
 Language=English
 The creation of the paging file %hs failed (%lx). The requested size was %ld.
 .
+Language=Spanish
+The creation of the paging file %hs failed (%lx). The requested size was %ld.
+.
 Language=Russian
 The creation of the paging file %hs failed (%lx). The requested size was %ld.
 .
@@ -4797,6 +5512,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_PAGEFILE
 Language=English
+No paging file was specified in the system configuration.
+.
+Language=Spanish
 No paging file was specified in the system configuration.
 .
 Language=Russian
@@ -4819,6 +5537,9 @@ SymbolicName=ERROR_ILLEGAL_FLOAT_CONTEXT
 Language=English
 A real-mode application issued a floating-point instruction and floating-point hardware is not present.
 .
+Language=Spanish
+A real-mode application issued a floating-point instruction and floating-point hardware is not present.
+.
 Language=Russian
 A real-mode application issued a floating-point instruction and floating-point hardware is not present.
 .
@@ -4837,6 +5558,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_EVENT_PAIR
 Language=English
+An event pair synchronization operation was performed using the thread specific client/server event pair object, but no event pair object was associated with the thread.
+.
+Language=Spanish
 An event pair synchronization operation was performed using the thread specific client/server event pair object, but no event pair object was associated with the thread.
 .
 Language=Russian
@@ -4859,6 +5583,9 @@ SymbolicName=ERROR_DOMAIN_CTRLR_CONFIG_ERROR
 Language=English
 A Windows Server has an incorrect configuration.
 .
+Language=Spanish
+A Windows Server has an incorrect configuration.
+.
 Language=Russian
 A Windows Server has an incorrect configuration.
 .
@@ -4877,6 +5604,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ILLEGAL_CHARACTER
 Language=English
+An illegal character was encountered. For a multi-byte character set this includes a lead byte without a succeeding trail byte. For the Unicode character set this includes the characters 0xFFFF and 0xFFFE.
+.
+Language=Spanish
 An illegal character was encountered. For a multi-byte character set this includes a lead byte without a succeeding trail byte. For the Unicode character set this includes the characters 0xFFFF and 0xFFFE.
 .
 Language=Russian
@@ -4899,6 +5629,9 @@ SymbolicName=ERROR_UNDEFINED_CHARACTER
 Language=English
 The Unicode character is not defined in the Unicode character set installed on the system.
 .
+Language=Spanish
+The Unicode character is not defined in the Unicode character set installed on the system.
+.
 Language=Russian
 The Unicode character is not defined in the Unicode character set installed on the system.
 .
@@ -4917,6 +5650,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FLOPPY_VOLUME
 Language=English
+The paging file cannot be created on a floppy diskette.
+.
+Language=Spanish
 The paging file cannot be created on a floppy diskette.
 .
 Language=Russian
@@ -4939,6 +5675,9 @@ SymbolicName=ERROR_BIOS_FAILED_TO_CONNECT_INTERRUPT
 Language=English
 The system bios failed to connect a system interrupt to the device or bus for which the device is connected.
 .
+Language=Spanish
+The system bios failed to connect a system interrupt to the device or bus for which the device is connected.
+.
 Language=Russian
 The system bios failed to connect a system interrupt to the device or bus for which the device is connected.
 .
@@ -4957,6 +5696,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BACKUP_CONTROLLER
 Language=English
+This operation is only allowed for the Primary Domain Controller of the domain.
+.
+Language=Spanish
 This operation is only allowed for the Primary Domain Controller of the domain.
 .
 Language=Russian
@@ -4979,6 +5721,9 @@ SymbolicName=ERROR_MUTANT_LIMIT_EXCEEDED
 Language=English
 An attempt was made to acquire a mutant such that its maximum count would have been exceeded.
 .
+Language=Spanish
+An attempt was made to acquire a mutant such that its maximum count would have been exceeded.
+.
 Language=Russian
 An attempt was made to acquire a mutant such that its maximum count would have been exceeded.
 .
@@ -4997,6 +5742,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FS_DRIVER_REQUIRED
 Language=English
+A volume has been accessed for which a file system driver is required that has not yet been loaded.
+.
+Language=Spanish
 A volume has been accessed for which a file system driver is required that has not yet been loaded.
 .
 Language=Russian
@@ -5019,6 +5767,9 @@ SymbolicName=ERROR_CANNOT_LOAD_REGISTRY_FILE
 Language=English
 The registry cannot load the hive (file): %hs or its log or alternate. It is corrupt, absent, or not writable.
 .
+Language=Spanish
+The registry cannot load the hive (file): %hs or its log or alternate. It is corrupt, absent, or not writable.
+.
 Language=Russian
 The registry cannot load the hive (file): %hs or its log or alternate. It is corrupt, absent, or not writable.
 .
@@ -5037,6 +5788,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DEBUG_ATTACH_FAILED
 Language=English
+An unexpected failure occurred while processing a DebugActiveProcess API request. You may choose OK to terminate the process, or Cancel to ignore the error.
+.
+Language=Spanish
 An unexpected failure occurred while processing a DebugActiveProcess API request. You may choose OK to terminate the process, or Cancel to ignore the error.
 .
 Language=Russian
@@ -5059,6 +5813,9 @@ SymbolicName=ERROR_SYSTEM_PROCESS_TERMINATED
 Language=English
 The %hs system process terminated unexpectedly with a status of 0x%08x (0x%08x 0x%08x). The system has been shut down.
 .
+Language=Spanish
+The %hs system process terminated unexpectedly with a status of 0x%08x (0x%08x 0x%08x). The system has been shut down.
+.
 Language=Russian
 The %hs system process terminated unexpectedly with a status of 0x%08x (0x%08x 0x%08x). The system has been shut down.
 .
@@ -5077,6 +5834,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DATA_NOT_ACCEPTED
 Language=English
+The TDI client could not handle the data received during an indication.
+.
+Language=Spanish
 The TDI client could not handle the data received during an indication.
 .
 Language=Russian
@@ -5099,6 +5859,9 @@ SymbolicName=ERROR_VDM_HARD_ERROR
 Language=English
 NTVDM encountered a hard error.
 .
+Language=Spanish
+NTVDM encountered a hard error.
+.
 Language=Russian
 NTVDM encountered a hard error.
 .
@@ -5117,6 +5880,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DRIVER_CANCEL_TIMEOUT
 Language=English
+The driver %hs failed to complete a cancelled I/O request in the allotted time.
+.
+Language=Spanish
 The driver %hs failed to complete a cancelled I/O request in the allotted time.
 .
 Language=Russian
@@ -5139,6 +5905,9 @@ SymbolicName=ERROR_REPLY_MESSAGE_MISMATCH
 Language=English
 An attempt was made to reply to an LPC message, but the thread specified by the client ID in the message was not waiting on that message.
 .
+Language=Spanish
+An attempt was made to reply to an LPC message, but the thread specified by the client ID in the message was not waiting on that message.
+.
 Language=Russian
 An attempt was made to reply to an LPC message, but the thread specified by the client ID in the message was not waiting on that message.
 .
@@ -5157,6 +5926,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_LOST_WRITEBEHIND_DATA
 Language=English
+Orosi was unable to save all the data for the file %hs. The data has been lost. This error may be caused by a failure of your computer hardware or network connection. Please try to save this file elsewhere.
+.
+Language=Spanish
 Orosi was unable to save all the data for the file %hs. The data has been lost. This error may be caused by a failure of your computer hardware or network connection. Please try to save this file elsewhere.
 .
 Language=Russian
@@ -5180,6 +5952,9 @@ SymbolicName=ERROR_CLIENT_SERVER_PARAMETERS_INVALID
 Language=English
 The parameter(s) passed to the server in the client/server shared memory window were invalid. Too much data may have been put in the shared memory window.
 .
+Language=Spanish
+The parameter(s) passed to the server in the client/server shared memory window were invalid. Too much data may have been put in the shared memory window.
+.
 Language=Russian
 The parameter(s) passed to the server in the client/server shared memory window were invalid. Too much data may have been put in the shared memory window.
 .
@@ -5198,6 +5973,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOT_TINY_STREAM
 Language=English
+The stream is not a tiny stream.
+.
+Language=Spanish
 The stream is not a tiny stream.
 .
 Language=Russian
@@ -5220,6 +5998,9 @@ SymbolicName=ERROR_STACK_OVERFLOW_READ
 Language=English
 The request must be handled by the stack overflow code.
 .
+Language=Spanish
+The request must be handled by the stack overflow code.
+.
 Language=Russian
 The request must be handled by the stack overflow code.
 .
@@ -5238,6 +6019,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CONVERT_TO_LARGE
 Language=English
+Internal OFS status codes indicating how an allocation operation is handled. Either it is retried after the containing onode is moved or the extent stream is converted to a large stream.
+.
+Language=Spanish
 Internal OFS status codes indicating how an allocation operation is handled. Either it is retried after the containing onode is moved or the extent stream is converted to a large stream.
 .
 Language=Russian
@@ -5260,6 +6044,9 @@ SymbolicName=ERROR_FOUND_OUT_OF_SCOPE
 Language=English
 The attempt to find the object found an object matching by ID on the volume but it is out of the scope of the handle used for the operation.
 .
+Language=Spanish
+The attempt to find the object found an object matching by ID on the volume but it is out of the scope of the handle used for the operation.
+.
 Language=Russian
 The attempt to find the object found an object matching by ID on the volume but it is out of the scope of the handle used for the operation.
 .
@@ -5278,6 +6065,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ALLOCATE_BUCKET
 Language=English
+The bucket array must be grown. Retry transaction after doing so.
+.
+Language=Spanish
 The bucket array must be grown. Retry transaction after doing so.
 .
 Language=Russian
@@ -5300,6 +6090,9 @@ SymbolicName=ERROR_MARSHALL_OVERFLOW
 Language=English
 The user/kernel marshalling buffer has overflowed.
 .
+Language=Spanish
+The user/kernel marshalling buffer has overflowed.
+.
 Language=Russian
 The user/kernel marshalling buffer has overflowed.
 .
@@ -5318,6 +6111,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_VARIANT
 Language=English
+The supplied variant structure contains invalid data.
+.
+Language=Spanish
 The supplied variant structure contains invalid data.
 .
 Language=Russian
@@ -5340,6 +6136,9 @@ SymbolicName=ERROR_BAD_COMPRESSION_BUFFER
 Language=English
 The specified buffer contains ill-formed data.
 .
+Language=Spanish
+The specified buffer contains ill-formed data.
+.
 Language=Russian
 The specified buffer contains ill-formed data.
 .
@@ -5358,6 +6157,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_AUDIT_FAILED
 Language=English
+An attempt to generate a security audit failed.
+.
+Language=Spanish
 An attempt to generate a security audit failed.
 .
 Language=Russian
@@ -5380,6 +6182,9 @@ SymbolicName=ERROR_TIMER_RESOLUTION_NOT_SET
 Language=English
 The timer resolution was not previously set by the current process.
 .
+Language=Spanish
+The timer resolution was not previously set by the current process.
+.
 Language=Russian
 The timer resolution was not previously set by the current process.
 .
@@ -5398,6 +6203,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSUFFICIENT_LOGON_INFO
 Language=English
+There is insufficient account information to log you on.
+.
+Language=Spanish
 There is insufficient account information to log you on.
 .
 Language=Russian
@@ -5420,6 +6228,9 @@ SymbolicName=ERROR_BAD_DLL_ENTRYPOINT
 Language=English
 The dynamic link library %hs is not written correctly. The stack pointer has been left in an inconsistent state. The entrypoint should be declared as WINAPI or STDCALL. Select YES to fail the DLL load. Select NO to continue execution. Selecting NO may cause the application to operate incorrectly.
 .
+Language=Spanish
+The dynamic link library %hs is not written correctly. The stack pointer has been left in an inconsistent state. The entrypoint should be declared as WINAPI or STDCALL. Select YES to fail the DLL load. Select NO to continue execution. Selecting NO may cause the application to operate incorrectly.
+.
 Language=Russian
 The dynamic link library %hs is not written correctly. The stack pointer has been left in an inconsistent state. The entrypoint should be declared as WINAPI or STDCALL. Select YES to fail the DLL load. Select NO to continue execution. Selecting NO may cause the application to operate incorrectly.
 .
@@ -5438,6 +6249,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_SERVICE_ENTRYPOINT
 Language=English
+The %hs service is not written correctly. The stack pointer has been left in an inconsistent state. The callback entrypoint should be declared as WINAPI or STDCALL. Selecting OK will cause the service to continue operation. However, the service process may operate incorrectly.
+.
+Language=Spanish
 The %hs service is not written correctly. The stack pointer has been left in an inconsistent state. The callback entrypoint should be declared as WINAPI or STDCALL. Selecting OK will cause the service to continue operation. However, the service process may operate incorrectly.
 .
 Language=Russian
@@ -5461,6 +6275,9 @@ SymbolicName=ERROR_IP_ADDRESS_CONFLICT1
 Language=English
 There is an IP address conflict with another system on the network
 .
+Language=Spanish
+There is an IP address conflict with another system on the network
+.
 Language=Russian
 There is an IP address conflict with another system on the network
 .
@@ -5479,6 +6296,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IP_ADDRESS_CONFLICT2
 Language=English
+There is an IP address conflict with another system on the network
+.
+Language=Spanish
 There is an IP address conflict with another system on the network
 .
 Language=Russian
@@ -5501,6 +6321,9 @@ SymbolicName=ERROR_REGISTRY_QUOTA_LIMIT
 Language=English
 The system has reached the maximum size allowed for the system part of the registry. Additional storage requests will be ignored.
 .
+Language=Spanish
+The system has reached the maximum size allowed for the system part of the registry. Additional storage requests will be ignored.
+.
 Language=Russian
 The system has reached the maximum size allowed for the system part of the registry. Additional storage requests will be ignored.
 .
@@ -5519,6 +6342,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_CALLBACK_ACTIVE
 Language=English
+A callback return system service cannot be executed when no callback is active.
+.
+Language=Spanish
 A callback return system service cannot be executed when no callback is active.
 .
 Language=Russian
@@ -5541,6 +6367,9 @@ SymbolicName=ERROR_PWD_TOO_SHORT
 Language=English
 The password provided is too short to meet the policy of your user account. Please choose a longer password.
 .
+Language=Spanish
+The password provided is too short to meet the policy of your user account. Please choose a longer password.
+.
 Language=Russian
 The password provided is too short to meet the policy of your user account. Please choose a longer password.
 .
@@ -5560,6 +6389,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PWD_TOO_RECENT
 Language=English
+The policy of your user account does not allow you to change passwords too frequently. This is done to prevent users from changing back to a familiar, but potentially discovered, password. If you feel your password has been compromised then please contact your administrator immediately to have a new one assigned.
+.
+Language=Spanish
 The policy of your user account does not allow you to change passwords too frequently. This is done to prevent users from changing back to a familiar, but potentially discovered, password. If you feel your password has been compromised then please contact your administrator immediately to have a new one assigned.
 .
 Language=Russian
@@ -5584,6 +6416,9 @@ SymbolicName=ERROR_PWD_HISTORY_CONFLICT
 Language=English
 You have attempted to change your password to one that you have used in the past. The policy of your user account does not allow this. Please select a password that you have not previously used.
 .
+Language=Spanish
+You have attempted to change your password to one that you have used in the past. The policy of your user account does not allow this. Please select a password that you have not previously used.
+.
 Language=Russian
 You have attempted to change your password to one that you have used in the past. The policy of your user account does not allow this. Please select a password that you have not previously used.
 .
@@ -5606,6 +6441,9 @@ SymbolicName=ERROR_UNSUPPORTED_COMPRESSION
 Language=English
 The specified compression format is unsupported.
 .
+Language=Spanish
+The specified compression format is unsupported.
+.
 Language=Russian
 The specified compression format is unsupported.
 .
@@ -5624,6 +6462,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_HW_PROFILE
 Language=English
+The specified hardware profile configuration is invalid.
+.
+Language=Spanish
 The specified hardware profile configuration is invalid.
 .
 Language=Russian
@@ -5646,6 +6487,9 @@ SymbolicName=ERROR_INVALID_PLUGPLAY_DEVICE_PATH
 Language=English
 The specified Plug and Play registry device path is invalid.
 .
+Language=Spanish
+The specified Plug and Play registry device path is invalid.
+.
 Language=Russian
 The specified Plug and Play registry device path is invalid.
 .
@@ -5664,6 +6508,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_QUOTA_LIST_INCONSISTENT
 Language=English
+The specified quota list is internally inconsistent with its descriptor.
+.
+Language=Spanish
 The specified quota list is internally inconsistent with its descriptor.
 .
 Language=Russian
@@ -5686,6 +6533,9 @@ SymbolicName=ERROR_EVALUATION_EXPIRATION
 Language=English
 The evaluation period for this installation of Windows has expired. This system will shutdown in 1 hour. To restore access to this installation of Windows, please upgrade this installation using a licensed distribution of this product.
 .
+Language=Spanish
+The evaluation period for this installation of Windows has expired. This system will shutdown in 1 hour. To restore access to this installation of Windows, please upgrade this installation using a licensed distribution of this product.
+.
 Language=Russian
 The evaluation period for this installation of Windows has expired. This system will shutdown in 1 hour. To restore access to this installation of Windows, please upgrade this installation using a licensed distribution of this product.
 .
@@ -5704,6 +6554,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ILLEGAL_DLL_RELOCATION
 Language=English
+The system DLL %hs was relocated in memory. The application will not run properly. The relocation occurred because the DLL %hs occupied an address range reserved for Orosi system DLLs. The vendor supplying the DLL should be contacted for a new DLL.
+.
+Language=Spanish
 The system DLL %hs was relocated in memory. The application will not run properly. The relocation occurred because the DLL %hs occupied an address range reserved for Orosi system DLLs. The vendor supplying the DLL should be contacted for a new DLL.
 .
 Language=Russian
@@ -5726,6 +6579,9 @@ SymbolicName=ERROR_DLL_INIT_FAILED_LOGOFF
 Language=English
 The application failed to initialize because the window station is shutting down.
 .
+Language=Spanish
+The application failed to initialize because the window station is shutting down.
+.
 Language=Russian
 The application failed to initialize because the window station is shutting down.
 .
@@ -5744,6 +6600,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_VALIDATE_CONTINUE
 Language=English
+The validation process needs to continue on to the next step.
+.
+Language=Spanish
 The validation process needs to continue on to the next step.
 .
 Language=Russian
@@ -5766,6 +6625,9 @@ SymbolicName=ERROR_NO_MORE_MATCHES
 Language=English
 There are no more matches for the current index enumeration.
 .
+Language=Spanish
+There are no more matches for the current index enumeration.
+.
 Language=Russian
 There are no more matches for the current index enumeration.
 .
@@ -5784,6 +6646,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RANGE_LIST_CONFLICT
 Language=English
+The range could not be added to the range list because of a conflict.
+.
+Language=Spanish
 The range could not be added to the range list because of a conflict.
 .
 Language=Russian
@@ -5806,6 +6671,9 @@ SymbolicName=ERROR_SERVER_SID_MISMATCH
 Language=English
 The server process is running under a SID different than that required by client.
 .
+Language=Spanish
+The server process is running under a SID different than that required by client.
+.
 Language=Russian
 The server process is running under a SID different than that required by client.
 .
@@ -5824,6 +6692,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CANT_ENABLE_DENY_ONLY
 Language=English
+A group marked use for deny only cannot be enabled.
+.
+Language=Spanish
 A group marked use for deny only cannot be enabled.
 .
 Language=Russian
@@ -5846,6 +6717,9 @@ SymbolicName=ERROR_FLOAT_MULTIPLE_FAULTS
 Language=English
 Multiple floating point faults.
 .
+Language=Spanish
+Multiple floating point faults.
+.
 Language=Russian
 Multiple floating point faults.
 .
@@ -5864,6 +6738,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FLOAT_MULTIPLE_TRAPS
 Language=English
+Multiple floating point traps.
+.
+Language=Spanish
 Multiple floating point traps.
 .
 Language=Russian
@@ -5886,6 +6763,9 @@ SymbolicName=ERROR_NOINTERFACE
 Language=English
 The requested interface is not supported.
 .
+Language=Spanish
+The requested interface is not supported.
+.
 Language=Russian
 The requested interface is not supported.
 .
@@ -5904,6 +6784,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DRIVER_FAILED_SLEEP
 Language=English
+The driver %hs does not support standby mode. Updating this driver may allow the system to go to standby mode.
+.
+Language=Spanish
 The driver %hs does not support standby mode. Updating this driver may allow the system to go to standby mode.
 .
 Language=Russian
@@ -5926,6 +6809,9 @@ SymbolicName=ERROR_CORRUPT_SYSTEM_FILE
 Language=English
 The system file %1 has become corrupt and has been replaced.
 .
+Language=Spanish
+The system file %1 has become corrupt and has been replaced.
+.
 Language=Russian
 The system file %1 has become corrupt and has been replaced.
 .
@@ -5944,6 +6830,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_COMMITMENT_MINIMUM
 Language=English
+Your system is low on virtual memory. Orosi is increasing the size of your virtual memory paging file. During this process, memory requests for some applications may be denied. For more information, see Help.
+.
+Language=Spanish
 Your system is low on virtual memory. Orosi is increasing the size of your virtual memory paging file. During this process, memory requests for some applications may be denied. For more information, see Help.
 .
 Language=Russian
@@ -5966,6 +6855,9 @@ SymbolicName=ERROR_PNP_RESTART_ENUMERATION
 Language=English
 A device was removed so enumeration must be restarted.
 .
+Language=Spanish
+A device was removed so enumeration must be restarted.
+.
 Language=Russian
 A device was removed so enumeration must be restarted.
 .
@@ -5984,6 +6876,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SYSTEM_IMAGE_BAD_SIGNATURE
 Language=English
+The system image %s is not properly signed. The file has been replaced with the signed file. The system has been shut down.
+.
+Language=Spanish
 The system image %s is not properly signed. The file has been replaced with the signed file. The system has been shut down.
 .
 Language=Russian
@@ -6008,6 +6903,9 @@ SymbolicName=ERROR_PNP_REBOOT_REQUIRED
 Language=English
 Device will not start without a reboot.
 .
+Language=Spanish
+Device will not start without a reboot.
+.
 Language=Russian
 Device will not start without a reboot.
 .
@@ -6026,6 +6924,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSUFFICIENT_POWER
 Language=English
+There is not enough power to complete the requested operation.
+.
+Language=Spanish
 There is not enough power to complete the requested operation.
 .
 Language=Russian
@@ -6048,6 +6949,9 @@ SymbolicName=ERROR_SYSTEM_SHUTDOWN
 Language=English
 The system is in the process of shutting down.
 .
+Language=Spanish
+The system is in the process of shutting down.
+.
 Language=Russian
 The system is in the process of shutting down.
 .
@@ -6066,6 +6970,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PORT_NOT_SET
 Language=English
+An attempt to remove a processes DebugPort was made, but a port was not already associated with the process.
+.
+Language=Spanish
 An attempt to remove a processes DebugPort was made, but a port was not already associated with the process.
 .
 Language=Russian
@@ -6088,6 +6995,9 @@ SymbolicName=ERROR_DS_VERSION_CHECK_FAILURE
 Language=English
 This version of Orosi is not compatible with the behavior version of directory forest, domain or domain controller.
 .
+Language=Spanish
+This version of Orosi is not compatible with the behavior version of directory forest, domain or domain controller.
+.
 Language=Russian
 This version of Orosi is not compatible with the behavior version of directory forest, domain or domain controller.
 .
@@ -6106,6 +7016,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RANGE_NOT_FOUND
 Language=English
+The specified range could not be found in the range list.
+.
+Language=Spanish
 The specified range could not be found in the range list.
 .
 Language=Russian
@@ -6128,6 +7041,9 @@ SymbolicName=ERROR_NOT_SAFE_MODE_DRIVER
 Language=English
 The driver was not loaded because the system is booting into safe mode.
 .
+Language=Spanish
+The driver was not loaded because the system is booting into safe mode.
+.
 Language=Russian
 The driver was not loaded because the system is booting into safe mode.
 .
@@ -6146,6 +7062,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FAILED_DRIVER_ENTRY
 Language=English
+The driver was not loaded because it failed its initialization call.
+.
+Language=Spanish
 The driver was not loaded because it failed its initialization call.
 .
 Language=Russian
@@ -6168,6 +7087,9 @@ SymbolicName=ERROR_DEVICE_ENUMERATION_ERROR
 Language=English
 The \"%hs\" encountered an error while applying power or reading the device configuration. This may be caused by a failure of your hardware or by a poor connection.
 .
+Language=Spanish
+The \"%hs\" encountered an error while applying power or reading the device configuration. This may be caused by a failure of your hardware or by a poor connection.
+.
 Language=Russian
 The \"%hs\" encountered an error while applying power or reading the device configuration. This may be caused by a failure of your hardware or by a poor connection.
 .
@@ -6186,6 +7108,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MOUNT_POINT_NOT_RESOLVED
 Language=English
+The create operation failed because the name contained at least one mount point which resolves to a volume to which the specified device object is not attached.
+.
+Language=Spanish
 The create operation failed because the name contained at least one mount point which resolves to a volume to which the specified device object is not attached.
 .
 Language=Russian
@@ -6208,6 +7133,9 @@ SymbolicName=ERROR_INVALID_DEVICE_OBJECT_PARAMETER
 Language=English
 The device object parameter is either not a valid device object or is not attached to the volume specified by the file name.
 .
+Language=Spanish
+The device object parameter is either not a valid device object or is not attached to the volume specified by the file name.
+.
 Language=Russian
 The device object parameter is either not a valid device object or is not attached to the volume specified by the file name.
 .
@@ -6226,6 +7154,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MCA_OCCURED
 Language=English
+A Machine Check Error has occurred. Please check the system eventlog for additional information.
+.
+Language=Spanish
 A Machine Check Error has occurred. Please check the system eventlog for additional information.
 .
 Language=Russian
@@ -6248,6 +7179,9 @@ SymbolicName=ERROR_DRIVER_DATABASE_ERROR
 Language=English
 There was error [%2] processing the driver database.
 .
+Language=Spanish
+There was error [%2] processing the driver database.
+.
 Language=Russian
 There was error [%2] processing the driver database.
 .
@@ -6266,6 +7200,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SYSTEM_HIVE_TOO_LARGE
 Language=English
+System hive size has exceeded its limit.
+.
+Language=Spanish
 System hive size has exceeded its limit.
 .
 Language=Russian
@@ -6288,6 +7225,9 @@ SymbolicName=ERROR_DRIVER_FAILED_PRIOR_UNLOAD
 Language=English
 The driver could not be loaded because a previous version of the driver is still in memory.
 .
+Language=Spanish
+The driver could not be loaded because a previous version of the driver is still in memory.
+.
 Language=Russian
 The driver could not be loaded because a previous version of the driver is still in memory.
 .
@@ -6306,6 +7246,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_VOLSNAP_PREPARE_HIBERNATE
 Language=English
+Please wait while the Volume Shadow Copy Service prepares volume %hs for hibernation.
+.
+Language=Spanish
 Please wait while the Volume Shadow Copy Service prepares volume %hs for hibernation.
 .
 Language=Russian
@@ -6328,6 +7271,9 @@ SymbolicName=ERROR_HIBERNATION_FAILURE
 Language=English
 The system has failed to hibernate (The error code is %hs). Hibernation will be disabled until the system is restarted.
 .
+Language=Spanish
+The system has failed to hibernate (The error code is %hs). Hibernation will be disabled until the system is restarted.
+.
 Language=Russian
 The system has failed to hibernate (The error code is %hs). Hibernation will be disabled until the system is restarted.
 .
@@ -6346,6 +7292,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_HUNG_DISPLAY_DRIVER_THREAD
 Language=English
+The %hs display driver has stopped working normally. Save your work and reboot the system to restore full display functionality. The next time you reboot the machine a dialog will be displayed giving you a chance to report this failure to Microsoft.
+.
+Language=Spanish
 The %hs display driver has stopped working normally. Save your work and reboot the system to restore full display functionality. The next time you reboot the machine a dialog will be displayed giving you a chance to report this failure to Microsoft.
 .
 Language=Russian
@@ -6368,6 +7317,9 @@ SymbolicName=ERROR_FILE_SYSTEM_LIMITATION
 Language=English
 The requested operation could not be completed due to a file system limitation.
 .
+Language=Spanish
+The requested operation could not be completed due to a file system limitation.
+.
 Language=Russian
 The requested operation could not be completed due to a file system limitation.
 .
@@ -6386,6 +7338,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ASSERTION_FAILURE
 Language=English
+An assertion failure has occurred.
+.
+Language=Spanish
 An assertion failure has occurred.
 .
 Language=Russian
@@ -6408,6 +7363,9 @@ SymbolicName=ERROR_VERIFIER_STOP
 Language=English
 Application verifier has found an error in the current process.
 .
+Language=Spanish
+Application verifier has found an error in the current process.
+.
 Language=Russian
 Application verifier has found an error in the current process.
 .
@@ -6428,6 +7386,9 @@ SymbolicName=ERROR_WOW_ASSERTION
 Language=English
 WOW Assertion Error.
 .
+Language=Spanish
+WOW Assertion Error.
+.
 Language=Russian
 WOW Assertion Error.
 .
@@ -6446,6 +7407,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PNP_BAD_MPS_TABLE
 Language=English
+A device is missing in the system BIOS MPS table. This device will not be used. Please contact your system vendor for system BIOS update.
+.
+Language=Spanish
 A device is missing in the system BIOS MPS table. This device will not be used. Please contact your system vendor for system BIOS update.
 .
 Language=Russian
@@ -6469,6 +7433,9 @@ SymbolicName=ERROR_PNP_TRANSLATION_FAILED
 Language=English
 A translator failed to translate resources.
 .
+Language=Spanish
+A translator failed to translate resources.
+.
 Language=Russian
 A translator failed to translate resources.
 .
@@ -6487,6 +7454,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PNP_IRQ_TRANSLATION_FAILED
 Language=English
+A IRQ translator failed to translate resources.
+.
+Language=Spanish
 A IRQ translator failed to translate resources.
 .
 Language=Russian
@@ -6509,6 +7479,9 @@ SymbolicName=ERROR_PNP_INVALID_ID
 Language=English
 Driver %2 returned invalid ID for a child device (%3).
 .
+Language=Spanish
+Driver %2 returned invalid ID for a child device (%3).
+.
 Language=Russian
 Driver %2 returned invalid ID for a child device (%3).
 .
@@ -6527,6 +7500,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WAKE_SYSTEM_DEBUGGER
 Language=English
+The system debugger was awakened by an interrupt.
+.
+Language=Spanish
 The system debugger was awakened by an interrupt.
 .
 Language=Russian
@@ -6549,6 +7525,9 @@ SymbolicName=ERROR_HANDLES_CLOSED
 Language=English
 Handles to objects have been automatically closed as a result of the requested operation.
 .
+Language=Spanish
+Handles to objects have been automatically closed as a result of the requested operation.
+.
 Language=Russian
 Handles to objects have been automatically closed as a result of the requested operation.
 .
@@ -6569,6 +7548,9 @@ SymbolicName=ERROR_EXTRANEOUS_INFORMATION
 Language=English
 The specified access control list (ACL) contained more information than was expected.
 .
+Language=Spanish
+The specified access control list (ACL) contained more information than was expected.
+.
 Language=Russian
 The specified access control list (ACL) contained more information than was expected.
 .
@@ -6587,6 +7569,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RXACT_COMMIT_NECESSARY
 Language=English
+This warning level status indicates that the transaction state already exists for the registry sub-tree, but that a transaction commit was previously aborted. The commit has NOT been completed, but has not been rolled back either (so it may still be committed if desired).
+.
+Language=Spanish
 This warning level status indicates that the transaction state already exists for the registry sub-tree, but that a transaction commit was previously aborted. The commit has NOT been completed, but has not been rolled back either (so it may still be committed if desired).
 .
 Language=Russian
@@ -6610,6 +7595,9 @@ SymbolicName=ERROR_MEDIA_CHECK
 Language=English
 The media may have changed.
 .
+Language=Spanish
+The media may have changed.
+.
 Language=Russian
 The media may have changed.
 .
@@ -6628,6 +7616,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_GUID_SUBSTITUTION_MADE
 Language=English
+During the translation of a global identifier (GUID) to a Windows security ID (SID), no administratively-defined GUID prefix was found. A substitute prefix was used, which will not compromise system security. However, this may provide a more restrictive access than intended.
+.
+Language=Spanish
 During the translation of a global identifier (GUID) to a Windows security ID (SID), no administratively-defined GUID prefix was found. A substitute prefix was used, which will not compromise system security. However, this may provide a more restrictive access than intended.
 .
 Language=Russian
@@ -6650,6 +7641,9 @@ SymbolicName=ERROR_STOPPED_ON_SYMLINK
 Language=English
 The create operation stopped after reaching a symbolic link.
 .
+Language=Spanish
+The create operation stopped after reaching a symbolic link.
+.
 Language=Russian
 The create operation stopped after reaching a symbolic link.
 .
@@ -6668,6 +7662,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_LONGJUMP
 Language=English
+A long jump has been executed.
+.
+Language=Spanish
 A long jump has been executed.
 .
 Language=Russian
@@ -6690,6 +7687,9 @@ SymbolicName=ERROR_PLUGPLAY_QUERY_VETOED
 Language=English
 The Plug and Play query operation was not successful.
 .
+Language=Spanish
+The Plug and Play query operation was not successful.
+.
 Language=Russian
 The Plug and Play query operation was not successful.
 .
@@ -6708,6 +7708,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNWIND_CONSOLIDATE
 Language=English
+A frame consolidation has been executed.
+.
+Language=Spanish
 A frame consolidation has been executed.
 .
 Language=Russian
@@ -6730,6 +7733,9 @@ SymbolicName=ERROR_REGISTRY_HIVE_RECOVERED
 Language=English
 Registry hive (file): %hs was corrupted and it has been recovered. Some data might have been lost.
 .
+Language=Spanish
+Registry hive (file): %hs was corrupted and it has been recovered. Some data might have been lost.
+.
 Language=Russian
 Registry hive (file): %hs was corrupted and it has been recovered. Some data might have been lost.
 .
@@ -6748,6 +7754,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DLL_MIGHT_BE_INSECURE
 Language=English
+The application is attempting to run executable code from the module %hs. This may be insecure. An alternative, %hs, is available. Should the application use the secure module %hs?
+.
+Language=Spanish
 The application is attempting to run executable code from the module %hs. This may be insecure. An alternative, %hs, is available. Should the application use the secure module %hs?
 .
 Language=Russian
@@ -6770,6 +7779,9 @@ SymbolicName=ERROR_DLL_MIGHT_BE_INCOMPATIBLE
 Language=English
 The application is loading executable code from the module %hs. This is secure, but may be incompatible with previous releases of the operating system. An alternative, %hs, is available. Should the application use the secure module %hs?
 .
+Language=Spanish
+The application is loading executable code from the module %hs. This is secure, but may be incompatible with previous releases of the operating system. An alternative, %hs, is available. Should the application use the secure module %hs?
+.
 Language=Russian
 The application is loading executable code from the module %hs. This is secure, but may be incompatible with previous releases of the operating system. An alternative, %hs, is available. Should the application use the secure module %hs?
 .
@@ -6788,6 +7800,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DBG_EXCEPTION_NOT_HANDLED
 Language=English
+Debugger did not handle the exception.
+.
+Language=Spanish
 Debugger did not handle the exception.
 .
 Language=Russian
@@ -6810,6 +7825,9 @@ SymbolicName=ERROR_DBG_REPLY_LATER
 Language=English
 Debugger will reply later.
 .
+Language=Spanish
+Debugger will reply later.
+.
 Language=Russian
 Debugger will reply later.
 .
@@ -6828,6 +7846,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DBG_UNABLE_TO_PROVIDE_HANDLE
 Language=English
+Debugger can not provide handle.
+.
+Language=Spanish
 Debugger can not provide handle.
 .
 Language=Russian
@@ -6850,6 +7871,9 @@ SymbolicName=ERROR_DBG_TERMINATE_THREAD
 Language=English
 Debugger terminated thread.
 .
+Language=Spanish
+Debugger terminated thread.
+.
 Language=Russian
 Debugger terminated thread.
 .
@@ -6868,6 +7892,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DBG_TERMINATE_PROCESS
 Language=English
+Debugger terminated process.
+.
+Language=Spanish
 Debugger terminated process.
 .
 Language=Russian
@@ -6890,6 +7917,9 @@ SymbolicName=ERROR_DBG_CONTROL_C
 Language=English
 Debugger got control C.
 .
+Language=Spanish
+Debugger got control C.
+.
 Language=Russian
 Debugger got control C.
 .
@@ -6908,6 +7938,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DBG_PRINTEXCEPTION_C
 Language=English
+Debugger printed exception on control C.
+.
+Language=Spanish
 Debugger printed exception on control C.
 .
 Language=Russian
@@ -6930,6 +7963,9 @@ SymbolicName=ERROR_DBG_RIPEXCEPTION
 Language=English
 Debugger received RIP exception.
 .
+Language=Spanish
+Debugger received RIP exception.
+.
 Language=Russian
 Debugger received RIP exception.
 .
@@ -6948,6 +7984,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DBG_CONTROL_BREAK
 Language=English
+Debugger received control break.
+.
+Language=Spanish
 Debugger received control break.
 .
 Language=Russian
@@ -6970,6 +8009,9 @@ SymbolicName=ERROR_DBG_COMMAND_EXCEPTION
 Language=English
 Debugger command communication exception.
 .
+Language=Spanish
+Debugger command communication exception.
+.
 Language=Russian
 Debugger command communication exception.
 .
@@ -6988,6 +8030,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_OBJECT_NAME_EXISTS
 Language=English
+An attempt was made to create an object and the object name already existed.
+.
+Language=Spanish
 An attempt was made to create an object and the object name already existed.
 .
 Language=Russian
@@ -7010,6 +8055,9 @@ SymbolicName=ERROR_THREAD_WAS_SUSPENDED
 Language=English
 A thread termination occurred while the thread was suspended. The thread was resumed, and termination proceeded.
 .
+Language=Spanish
+A thread termination occurred while the thread was suspended. The thread was resumed, and termination proceeded.
+.
 Language=Russian
 A thread termination occurred while the thread was suspended. The thread was resumed, and termination proceeded.
 .
@@ -7028,6 +8076,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IMAGE_NOT_AT_BASE
 Language=English
+An image file could not be mapped at the address specified in the image file. Local fixups must be performed on this image.
+.
+Language=Spanish
 An image file could not be mapped at the address specified in the image file. Local fixups must be performed on this image.
 .
 Language=Russian
@@ -7050,6 +8101,9 @@ SymbolicName=ERROR_RXACT_STATE_CREATED
 Language=English
 This informational level status indicates that a specified registry sub-tree transaction state did not yet exist and had to be created.
 .
+Language=Spanish
+This informational level status indicates that a specified registry sub-tree transaction state did not yet exist and had to be created.
+.
 Language=Russian
 This informational level status indicates that a specified registry sub-tree transaction state did not yet exist and had to be created.
 .
@@ -7068,6 +8122,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SEGMENT_NOTIFICATION
 Language=English
+A virtual DOS machine (VDM) is loading, unloading, or moving an MS-DOS or Win16 program segment image. An exception is raised so a debugger can load, unload or track symbols and breakpoints within these 16-bit segments.
+.
+Language=Spanish
 A virtual DOS machine (VDM) is loading, unloading, or moving an MS-DOS or Win16 program segment image. An exception is raised so a debugger can load, unload or track symbols and breakpoints within these 16-bit segments.
 .
 Language=Russian
@@ -7090,6 +8147,9 @@ SymbolicName=ERROR_BAD_CURRENT_DIRECTORY
 Language=English
 The process cannot switch to the startup current directory %hs. Select OK to set current directory to %hs, or select CANCEL to exit.
 .
+Language=Spanish
+The process cannot switch to the startup current directory %hs. Select OK to set current directory to %hs, or select CANCEL to exit.
+.
 Language=Russian
 The process cannot switch to the startup current directory %hs. Select OK to set current directory to %hs, or select CANCEL to exit.
 .
@@ -7108,6 +8168,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FT_READ_RECOVERY_FROM_BACKUP
 Language=English
+To satisfy a read request, the NT fault-tolerant file system successfully read the requested data from a redundant copy. This was done because the file system encountered a failure on a member of the fault-tolerant volume, but was unable to reassign the failing area of the device.
+.
+Language=Spanish
 To satisfy a read request, the NT fault-tolerant file system successfully read the requested data from a redundant copy. This was done because the file system encountered a failure on a member of the fault-tolerant volume, but was unable to reassign the failing area of the device.
 .
 Language=Russian
@@ -7130,6 +8193,9 @@ SymbolicName=ERROR_FT_WRITE_RECOVERY
 Language=English
 To satisfy a write request, the NT fault-tolerant file system successfully wrote a redundant copy of the information. This was done because the file system encountered a failure on a member of the fault-tolerant volume, but was not able to reassign the failing area of the device.
 .
+Language=Spanish
+To satisfy a write request, the NT fault-tolerant file system successfully wrote a redundant copy of the information. This was done because the file system encountered a failure on a member of the fault-tolerant volume, but was not able to reassign the failing area of the device.
+.
 Language=Russian
 To satisfy a write request, the NT fault-tolerant file system successfully wrote a redundant copy of the information. This was done because the file system encountered a failure on a member of the fault-tolerant volume, but was not able to reassign the failing area of the device.
 .
@@ -7148,6 +8214,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IMAGE_MACHINE_TYPE_MISMATCH
 Language=English
+The image file %hs is valid, but is for a machine type other than the current machine. Select OK to continue, or CANCEL to fail the DLL load.
+.
+Language=Spanish
 The image file %hs is valid, but is for a machine type other than the current machine. Select OK to continue, or CANCEL to fail the DLL load.
 .
 Language=Russian
@@ -7170,6 +8239,9 @@ SymbolicName=ERROR_RECEIVE_PARTIAL
 Language=English
 The network transport returned partial data to its client. The remaining data will be sent later.
 .
+Language=Spanish
+The network transport returned partial data to its client. The remaining data will be sent later.
+.
 Language=Russian
 The network transport returned partial data to its client. The remaining data will be sent later.
 .
@@ -7188,6 +8260,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RECEIVE_EXPEDITED
 Language=English
+The network transport returned data to its client that was marked as expedited by the remote system.
+.
+Language=Spanish
 The network transport returned data to its client that was marked as expedited by the remote system.
 .
 Language=Russian
@@ -7210,6 +8285,9 @@ SymbolicName=ERROR_RECEIVE_PARTIAL_EXPEDITED
 Language=English
 The network transport returned partial data to its client and this data was marked as expedited by the remote system. The remaining data will be sent later.
 .
+Language=Spanish
+The network transport returned partial data to its client and this data was marked as expedited by the remote system. The remaining data will be sent later.
+.
 Language=Russian
 The network transport returned partial data to its client and this data was marked as expedited by the remote system. The remaining data will be sent later.
 .
@@ -7228,6 +8306,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EVENT_DONE
 Language=English
+The TDI indication has completed successfully.
+.
+Language=Spanish
 The TDI indication has completed successfully.
 .
 Language=Russian
@@ -7250,6 +8331,9 @@ SymbolicName=ERROR_EVENT_PENDING
 Language=English
 The TDI indication has entered the pending state.
 .
+Language=Spanish
+The TDI indication has entered the pending state.
+.
 Language=Russian
 The TDI indication has entered the pending state.
 .
@@ -7268,6 +8352,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CHECKING_FILE_SYSTEM
 Language=English
+Checking file system on %wZ.
+.
+Language=Spanish
 Checking file system on %wZ.
 .
 Language=Russian
@@ -7290,6 +8377,9 @@ SymbolicName=ERROR_PREDEFINED_HANDLE
 Language=English
 The specified registry key is referenced by a predefined handle.
 .
+Language=Spanish
+The specified registry key is referenced by a predefined handle.
+.
 Language=Russian
 The specified registry key is referenced by a predefined handle.
 .
@@ -7308,6 +8398,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WAS_UNLOCKED
 Language=English
+The page protection of a locked page was changed to 'No Access' and the page was unlocked from memory and from the process.
+.
+Language=Spanish
 The page protection of a locked page was changed to 'No Access' and the page was unlocked from memory and from the process.
 .
 Language=Russian
@@ -7330,6 +8423,9 @@ SymbolicName=ERROR_WAS_LOCKED
 Language=English
 One of the pages to lock was already locked.
 .
+Language=Spanish
+One of the pages to lock was already locked.
+.
 Language=Russian
 One of the pages to lock was already locked.
 .
@@ -7348,6 +8444,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IMAGE_MACHINE_TYPE_MISMATCH_EXE
 Language=English
+The image file %hs is valid, but is for a machine type other than the current machine.
+.
+Language=Spanish
 The image file %hs is valid, but is for a machine type other than the current machine.
 .
 Language=Russian
@@ -7370,6 +8469,9 @@ SymbolicName=ERROR_NO_YIELD_PERFORMED
 Language=English
 A yield execution was performed and no thread was available to run.
 .
+Language=Spanish
+A yield execution was performed and no thread was available to run.
+.
 Language=Russian
 A yield execution was performed and no thread was available to run.
 .
@@ -7388,6 +8490,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TIMER_RESUME_IGNORED
 Language=English
+The resumable flag to a timer API was ignored.
+.
+Language=Spanish
 The resumable flag to a timer API was ignored.
 .
 Language=Russian
@@ -7410,6 +8515,9 @@ SymbolicName=ERROR_ARBITRATION_UNHANDLED
 Language=English
 The arbiter has deferred arbitration of these resources to its parent.
 .
+Language=Spanish
+The arbiter has deferred arbitration of these resources to its parent.
+.
 Language=Russian
 The arbiter has deferred arbitration of these resources to its parent.
 .
@@ -7428,6 +8536,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CARDBUS_NOT_SUPPORTED
 Language=English
+The device \"%hs\" has detected a CardBus card in its slot, but the firmware on this system is not configured to allow the CardBus controller to be run in CardBus mode. The operating system will currently accept only 16-bit (R2) pc-cards on this controller.
+.
+Language=Spanish
 The device \"%hs\" has detected a CardBus card in its slot, but the firmware on this system is not configured to allow the CardBus controller to be run in CardBus mode. The operating system will currently accept only 16-bit (R2) pc-cards on this controller.
 .
 Language=Russian
@@ -7450,6 +8561,9 @@ SymbolicName=ERROR_MP_PROCESSOR_MISMATCH
 Language=English
 The CPUs in this multiprocessor system are not all the same revision level. To use all processors the operating system restricts itself to the features of the least capable processor in the system. Should problems occur with this system, contact the CPU manufacturer to see if this mix of processors is supported.
 .
+Language=Spanish
+The CPUs in this multiprocessor system are not all the same revision level. To use all processors the operating system restricts itself to the features of the least capable processor in the system. Should problems occur with this system, contact the CPU manufacturer to see if this mix of processors is supported.
+.
 Language=Russian
 The CPUs in this multiprocessor system are not all the same revision level. To use all processors the operating system restricts itself to the features of the least capable processor in the system. Should problems occur with this system, contact the CPU manufacturer to see if this mix of processors is supported.
 .
@@ -7468,6 +8582,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_HIBERNATED
 Language=English
+The system was put into hibernation.
+.
+Language=Spanish
 The system was put into hibernation.
 .
 Language=Russian
@@ -7490,6 +8607,9 @@ SymbolicName=ERROR_RESUME_HIBERNATION
 Language=English
 The system was resumed from hibernation.
 .
+Language=Spanish
+The system was resumed from hibernation.
+.
 Language=Russian
 The system was resumed from hibernation.
 .
@@ -7508,6 +8628,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FIRMWARE_UPDATED
 Language=English
+Orosi has detected that the system firmware (BIOS) was updated [previous firmware date = %2, current firmware date %3].
+.
+Language=Spanish
 Orosi has detected that the system firmware (BIOS) was updated [previous firmware date = %2, current firmware date %3].
 .
 Language=Russian
@@ -7530,6 +8653,9 @@ SymbolicName=ERROR_DRIVERS_LEAKING_LOCKED_PAGES
 Language=English
 A device driver is leaking locked I/O pages causing system degradation. The system has automatically enabled tracking code in order to try and catch the culprit.
 .
+Language=Spanish
+A device driver is leaking locked I/O pages causing system degradation. The system has automatically enabled tracking code in order to try and catch the culprit.
+.
 Language=Russian
 A device driver is leaking locked I/O pages causing system degradation. The system has automatically enabled tracking code in order to try and catch the culprit.
 .
@@ -7548,6 +8674,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WAKE_SYSTEM
 Language=English
+The system has awoken
+.
+Language=Spanish
 The system has awoken
 .
 Language=Russian
@@ -7570,6 +8699,9 @@ SymbolicName=ERROR_ELEVATION_REQUIRED
 Language=English
 The requested operation requires elevation.
 .
+Language=Spanish
+The requested operation requires elevation.
+.
 Language=Russian
 The requested operation requires elevation.
 .
@@ -7588,6 +8720,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_REPARSE
 Language=English
+A reparse should be performed by the Object Manager since the name of the file resulted in a symbolic link.
+.
+Language=Spanish
 A reparse should be performed by the Object Manager since the name of the file resulted in a symbolic link.
 .
 Language=Russian
@@ -7610,6 +8745,9 @@ SymbolicName=ERROR_OPLOCK_BREAK_IN_PROGRESS
 Language=English
 An open/create operation completed while an oplock break is underway.
 .
+Language=Spanish
+An open/create operation completed while an oplock break is underway.
+.
 Language=Russian
 An open/create operation completed while an oplock break is underway.
 .
@@ -7628,6 +8766,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_VOLUME_MOUNTED
 Language=English
+A new volume has been mounted by a file system.
+.
+Language=Spanish
 A new volume has been mounted by a file system.
 .
 Language=Russian
@@ -7650,6 +8791,9 @@ SymbolicName=ERROR_RXACT_COMMITTED
 Language=English
 This success level status indicates that the transaction state already exists for the registry sub-tree, but that a transaction commit was previously aborted. The commit has now been completed.
 .
+Language=Spanish
+This success level status indicates that the transaction state already exists for the registry sub-tree, but that a transaction commit was previously aborted. The commit has now been completed.
+.
 Language=Russian
 This success level status indicates that the transaction state already exists for the registry sub-tree, but that a transaction commit was previously aborted. The commit has now been completed.
 .
@@ -7668,6 +8812,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOTIFY_CLEANUP
 Language=English
+This indicates that a notify change request has been completed due to closing the handle which made the notify change request.
+.
+Language=Spanish
 This indicates that a notify change request has been completed due to closing the handle which made the notify change request.
 .
 Language=Russian
@@ -7690,6 +8837,9 @@ SymbolicName=ERROR_PRIMARY_TRANSPORT_CONNECT_FAILED
 Language=English
 An attempt was made to connect to the remote server %hs on the primary transport, but the connection failed. The computer WAS able to connect on a secondary transport.
 .
+Language=Spanish
+An attempt was made to connect to the remote server %hs on the primary transport, but the connection failed. The computer WAS able to connect on a secondary transport.
+.
 Language=Russian
 An attempt was made to connect to the remote server %hs on the primary transport, but the connection failed. The computer WAS able to connect on a secondary transport.
 .
@@ -7708,6 +8858,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PAGE_FAULT_TRANSITION
 Language=English
+Page fault was a transition fault.
+.
+Language=Spanish
 Page fault was a transition fault.
 .
 Language=Russian
@@ -7730,6 +8883,9 @@ SymbolicName=ERROR_PAGE_FAULT_DEMAND_ZERO
 Language=English
 Page fault was a demand zero fault.
 .
+Language=Spanish
+Page fault was a demand zero fault.
+.
 Language=Russian
 Page fault was a demand zero fault.
 .
@@ -7748,6 +8904,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PAGE_FAULT_COPY_ON_WRITE
 Language=English
+Page fault was a demand zero fault.
+.
+Language=Spanish
 Page fault was a demand zero fault.
 .
 Language=Russian
@@ -7770,6 +8929,9 @@ SymbolicName=ERROR_PAGE_FAULT_GUARD_PAGE
 Language=English
 Page fault was a demand zero fault.
 .
+Language=Spanish
+Page fault was a demand zero fault.
+.
 Language=Russian
 Page fault was a demand zero fault.
 .
@@ -7788,6 +8950,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PAGE_FAULT_PAGING_FILE
 Language=English
+Page fault was satisfied by reading from a secondary storage device.
+.
+Language=Spanish
 Page fault was satisfied by reading from a secondary storage device.
 .
 Language=Russian
@@ -7810,6 +8975,9 @@ SymbolicName=ERROR_CACHE_PAGE_LOCKED
 Language=English
 Cached page was locked during operation.
 .
+Language=Spanish
+Cached page was locked during operation.
+.
 Language=Russian
 Cached page was locked during operation.
 .
@@ -7828,6 +8996,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CRASH_DUMP
 Language=English
+Crash dump exists in paging file.
+.
+Language=Spanish
 Crash dump exists in paging file.
 .
 Language=Russian
@@ -7850,6 +9021,9 @@ SymbolicName=ERROR_BUFFER_ALL_ZEROS
 Language=English
 Specified buffer contains all zeros.
 .
+Language=Spanish
+Specified buffer contains all zeros.
+.
 Language=Russian
 Specified buffer contains all zeros.
 .
@@ -7868,6 +9042,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_REPARSE_OBJECT
 Language=English
+A reparse should be performed by the Object Manager since the name of the file resulted in a symbolic link.
+.
+Language=Spanish
 A reparse should be performed by the Object Manager since the name of the file resulted in a symbolic link.
 .
 Language=Russian
@@ -7890,6 +9067,9 @@ SymbolicName=ERROR_RESOURCE_REQUIREMENTS_CHANGED
 Language=English
 The device has succeeded a query-stop and its resource requirements have changed.
 .
+Language=Spanish
+The device has succeeded a query-stop and its resource requirements have changed.
+.
 Language=Russian
 The device has succeeded a query-stop and its resource requirements have changed.
 .
@@ -7908,6 +9088,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TRANSLATION_COMPLETE
 Language=English
+The translator has translated these resources into the global space and no further translations should be performed.
+.
+Language=Spanish
 The translator has translated these resources into the global space and no further translations should be performed.
 .
 Language=Russian
@@ -7930,6 +9113,9 @@ SymbolicName=ERROR_NOTHING_TO_TERMINATE
 Language=English
 A process being terminated has no threads to terminate.
 .
+Language=Spanish
+A process being terminated has no threads to terminate.
+.
 Language=Russian
 A process being terminated has no threads to terminate.
 .
@@ -7948,6 +9134,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PROCESS_NOT_IN_JOB
 Language=English
+The specified process is not part of a job.
+.
+Language=Spanish
 The specified process is not part of a job.
 .
 Language=Russian
@@ -7970,6 +9159,9 @@ SymbolicName=ERROR_PROCESS_IN_JOB
 Language=English
 The specified process is part of a job.
 .
+Language=Spanish
+The specified process is part of a job.
+.
 Language=Russian
 The specified process is part of a job.
 .
@@ -7988,6 +9180,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_VOLSNAP_HIBERNATE_READY
 Language=English
+The system is now ready for hibernation.
+.
+Language=Spanish
 The system is now ready for hibernation.
 .
 Language=Russian
@@ -8010,6 +9205,9 @@ SymbolicName=ERROR_FSFILTER_OP_COMPLETED_SUCCESSFULLY
 Language=English
 A file system or file system filter driver has successfully completed an FsFilter operation.
 .
+Language=Spanish
+A file system or file system filter driver has successfully completed an FsFilter operation.
+.
 Language=Russian
 A file system or file system filter driver has successfully completed an FsFilter operation.
 .
@@ -8028,6 +9226,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INTERRUPT_VECTOR_ALREADY_CONNECTED
 Language=English
+The specified interrupt vector was already connected.
+.
+Language=Spanish
 The specified interrupt vector was already connected.
 .
 Language=Russian
@@ -8050,6 +9251,9 @@ SymbolicName=ERROR_INTERRUPT_STILL_CONNECTED
 Language=English
 The specified interrupt vector is still connected.
 .
+Language=Spanish
+The specified interrupt vector is still connected.
+.
 Language=Russian
 The specified interrupt vector is still connected.
 .
@@ -8068,6 +9272,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WAIT_FOR_OPLOCK
 Language=English
+An operation is blocked waiting for an oplock.
+.
+Language=Spanish
 An operation is blocked waiting for an oplock.
 .
 Language=Russian
@@ -8090,6 +9297,9 @@ SymbolicName=ERROR_DBG_EXCEPTION_HANDLED
 Language=English
 Debugger handled exception.
 .
+Language=Spanish
+Debugger handled exception.
+.
 Language=Russian
 Debugger handled exception.
 .
@@ -8108,6 +9318,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DBG_CONTINUE
 Language=English
+Debugger continued
+.
+Language=Spanish
 Debugger continued
 .
 Language=Russian
@@ -8130,6 +9343,9 @@ SymbolicName=ERROR_CALLBACK_POP_STACK
 Language=English
 An exception occurred in a user mode callback and the kernel callback frame should be removed.
 .
+Language=Spanish
+An exception occurred in a user mode callback and the kernel callback frame should be removed.
+.
 Language=Russian
 An exception occurred in a user mode callback and the kernel callback frame should be removed.
 .
@@ -8148,6 +9364,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_COMPRESSION_DISABLED
 Language=English
+Compression is disabled for this volume.
+.
+Language=Spanish
 Compression is disabled for this volume.
 .
 Language=Russian
@@ -8170,6 +9389,9 @@ SymbolicName=ERROR_CANTFETCHBACKWARDS
 Language=English
 The data provider cannot fetch backwards through a result set.
 .
+Language=Spanish
+The data provider cannot fetch backwards through a result set.
+.
 Language=Russian
 The data provider cannot fetch backwards through a result set.
 .
@@ -8188,6 +9410,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CANTSCROLLBACKWARDS
 Language=English
+The data provider cannot scroll backwards through a result set.
+.
+Language=Spanish
 The data provider cannot scroll backwards through a result set.
 .
 Language=Russian
@@ -8210,6 +9435,9 @@ SymbolicName=ERROR_ROWSNOTRELEASED
 Language=English
 The data provider requires that previously fetched data is released before asking for more data.
 .
+Language=Spanish
+The data provider requires that previously fetched data is released before asking for more data.
+.
 Language=Russian
 The data provider requires that previously fetched data is released before asking for more data.
 .
@@ -8228,6 +9456,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_ACCESSOR_FLAGS
 Language=English
+The data provider was not able to interpret the flags set for a column binding in an accessor.
+.
+Language=Spanish
 The data provider was not able to interpret the flags set for a column binding in an accessor.
 .
 Language=Russian
@@ -8250,6 +9481,9 @@ SymbolicName=ERROR_ERRORS_ENCOUNTERED
 Language=English
 One or more errors occurred while processing the request.
 .
+Language=Spanish
+One or more errors occurred while processing the request.
+.
 Language=Russian
 One or more errors occurred while processing the request.
 .
@@ -8268,6 +9502,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOT_CAPABLE
 Language=English
+The implementation is not capable of performing the request.
+.
+Language=Spanish
 The implementation is not capable of performing the request.
 .
 Language=Russian
@@ -8290,6 +9527,9 @@ SymbolicName=ERROR_REQUEST_OUT_OF_SEQUENCE
 Language=English
 The client of a component requested an operation which is not valid given the state of the component instance.
 .
+Language=Spanish
+The client of a component requested an operation which is not valid given the state of the component instance.
+.
 Language=Russian
 The client of a component requested an operation which is not valid given the state of the component instance.
 .
@@ -8308,6 +9548,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_VERSION_PARSE_ERROR
 Language=English
+A version number could not be parsed.
+.
+Language=Spanish
 A version number could not be parsed.
 .
 Language=Russian
@@ -8330,6 +9573,9 @@ SymbolicName=ERROR_BADSTARTPOSITION
 Language=English
 The iterator's start position is invalid.
 .
+Language=Spanish
+The iterator's start position is invalid.
+.
 Language=Russian
 The iterator's start position is invalid.
 .
@@ -8348,6 +9594,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EA_ACCESS_DENIED
 Language=English
+Access to the extended attribute was denied.
+.
+Language=Spanish
 Access to the extended attribute was denied.
 .
 Language=Russian
@@ -8370,6 +9619,9 @@ SymbolicName=ERROR_OPERATION_ABORTED
 Language=English
 The I/O operation has been aborted because of either a thread exit or an application request.
 .
+Language=Spanish
+La operación de E/S se anuló debido a la salida de un subproceso o a una solicitud de la aplicación.
+.
 Language=Russian
 The I/O operation has been aborted because of either a thread exit or an application request.
 .
@@ -8389,6 +9641,9 @@ Facility=System
 SymbolicName=ERROR_IO_INCOMPLETE
 Language=English
 Overlapped I/O event is not in a signaled state.
+.
+Language=Spanish
+El evento de E/S superpuesta no está en estado señalado.
 .
 Language=Russian
 Overlapped I/O event is not in a signaled state.
@@ -8410,6 +9665,9 @@ SymbolicName=ERROR_IO_PENDING
 Language=English
 Overlapped I/O operation is in progress.
 .
+Language=Spanish
+La operación de E/S superpuesta está en curso.
+.
 Language=Russian
 Overlapped I/O operation is in progress.
 .
@@ -8429,6 +9687,9 @@ Facility=System
 SymbolicName=ERROR_NOACCESS
 Language=English
 Invalid access to memory location.
+.
+Language=Spanish
+Acceso no válido a la ubicación de memoria.
 .
 Language=Russian
 Invalid access to memory location.
@@ -8450,6 +9711,9 @@ SymbolicName=ERROR_SWAPERROR
 Language=English
 Error performing inpage operation.
 .
+Language=Spanish
+Error al realizar la operación de paginación de entrada.
+.
 Language=Russian
 Error performing inpage operation.
 .
@@ -8469,6 +9733,9 @@ Facility=System
 SymbolicName=ERROR_STACK_OVERFLOW
 Language=English
 Recursion too deep; the stack overflowed.
+.
+Language=Spanish
+Recursividad demasiado profunda; la pila se desbordó.
 .
 Language=Russian
 Recursion too deep; the stack overflowed.
@@ -8490,6 +9757,9 @@ SymbolicName=ERROR_INVALID_MESSAGE
 Language=English
 The window cannot act on the sent message.
 .
+Language=Spanish
+La ventana no puede actuar sobre el mensaje enviado.
+.
 Language=Russian
 The window cannot act on the sent message.
 .
@@ -8509,6 +9779,9 @@ Facility=System
 SymbolicName=ERROR_CAN_NOT_COMPLETE
 Language=English
 Cannot complete this function.
+.
+Language=Spanish
+No se puede completar esta función.
 .
 Language=Russian
 Cannot complete this function.
@@ -8530,6 +9803,9 @@ SymbolicName=ERROR_INVALID_FLAGS
 Language=English
 Invalid flags.
 .
+Language=Spanish
+Marcas no válidas.
+.
 Language=Russian
 Invalid flags.
 .
@@ -8549,6 +9825,9 @@ Facility=System
 SymbolicName=ERROR_UNRECOGNIZED_VOLUME
 Language=English
 The volume does not contain a recognized file system. Please make sure that all required file system drivers are loaded and that the volume is not corrupted.
+.
+Language=Spanish
+El volumen no contiene un sistema de archivos reconocido. Asegúrese de que todos los controladores de sistema de archivos necesarios estén cargados y de que el volumen no esté dañado.
 .
 Language=Russian
 The volume does not contain a recognized file system. Please make sure that all required file system drivers are loaded and that the volume is not corrupted.
@@ -8571,6 +9850,9 @@ SymbolicName=ERROR_FILE_INVALID
 Language=English
 The volume for a file has been externally altered so that the opened file is no longer valid.
 .
+Language=Spanish
+El volumen de un archivo se modificó externamente, por lo que el archivo abierto ya no es válido.
+.
 Language=Russian
 The volume for a file has been externally altered so that the opened file is no longer valid.
 .
@@ -8590,6 +9872,9 @@ Facility=System
 SymbolicName=ERROR_FULLSCREEN_MODE
 Language=English
 The requested operation cannot be performed in full-screen mode.
+.
+Language=Spanish
+La operación solicitada no se puede realizar en modo de pantalla completa.
 .
 Language=Russian
 The requested operation cannot be performed in full-screen mode.
@@ -8611,6 +9896,9 @@ SymbolicName=ERROR_NO_TOKEN
 Language=English
 An attempt was made to reference a token that does not exist.
 .
+Language=Spanish
+Se intentó hacer referencia a un token que no existe.
+.
 Language=Russian
 An attempt was made to reference a token that does not exist.
 .
@@ -8630,6 +9918,9 @@ Facility=System
 SymbolicName=ERROR_BADDB
 Language=English
 The configuration registry database is corrupt.
+.
+Language=Spanish
+La base de datos del Registro de configuración está dañada.
 .
 Language=Russian
 The configuration registry database is corrupt.
@@ -8651,6 +9942,9 @@ SymbolicName=ERROR_BADKEY
 Language=English
 The configuration registry key is invalid.
 .
+Language=Spanish
+La clave del Registro de configuración no es válida.
+.
 Language=Russian
 The configuration registry key is invalid.
 .
@@ -8670,6 +9964,9 @@ Facility=System
 SymbolicName=ERROR_CANTOPEN
 Language=English
 The configuration registry key could not be opened.
+.
+Language=Spanish
+No se pudo abrir la clave del Registro de configuración.
 .
 Language=Russian
 The configuration registry key could not be opened.
@@ -8691,6 +9988,9 @@ SymbolicName=ERROR_CANTREAD
 Language=English
 The configuration registry key could not be read.
 .
+Language=Spanish
+No se pudo leer la clave del Registro de configuración.
+.
 Language=Russian
 The configuration registry key could not be read.
 .
@@ -8710,6 +10010,9 @@ Facility=System
 SymbolicName=ERROR_CANTWRITE
 Language=English
 The configuration registry key could not be written.
+.
+Language=Spanish
+No se pudo escribir la clave del Registro de configuración.
 .
 Language=Russian
 The configuration registry key could not be written.
@@ -8731,6 +10034,9 @@ SymbolicName=ERROR_REGISTRY_RECOVERED
 Language=English
 One of the files in the registry database had to be recovered by use of a log or alternate copy. The recovery was successful.
 .
+Language=Spanish
+Uno de los archivos de la base de datos del Registro tuvo que recuperarse mediante un registro de transacciones o una copia alternativa. La recuperación se realizó correctamente.
+.
 Language=Russian
 One of the files in the registry database had to be recovered by use of a log or alternate copy. The recovery was successful.
 .
@@ -8750,6 +10056,9 @@ Facility=System
 SymbolicName=ERROR_REGISTRY_CORRUPT
 Language=English
 The registry is corrupted. The structure of one of the files containing registry data is corrupted, or the system's memory image of the file is corrupted, or the file could not be recovered because the alternate copy or log was absent or corrupted.
+.
+Language=Spanish
+El Registro está dañado. La estructura de uno de los archivos que contienen datos del Registro está dañada, la imagen en memoria del archivo está dañada o el archivo no se pudo recuperar porque la copia alternativa o el registro de transacciones faltaba o estaba dañado.
 .
 Language=Russian
 The registry is corrupted. The structure of one of the files containing registry data is corrupted, or the system's memory image of the file is corrupted, or the file could not be recovered because the alternate copy or log was absent or corrupted.
@@ -8771,6 +10080,9 @@ SymbolicName=ERROR_REGISTRY_IO_FAILED
 Language=English
 An I/O operation initiated by the registry failed unrecoverably. The registry could not read in, or write out, or flush, one of the files that contain the system's image of the registry.
 .
+Language=Spanish
+Una operación de E/S iniciada por el Registro produjo un error irrecuperable. El Registro no pudo leer, escribir o vaciar uno de los archivos que contienen la imagen del Registro del sistema.
+.
 Language=Russian
 An I/O operation initiated by the registry failed unrecoverably. The registry could not read in, or write out, or flush, one of the files that contain the system's image of the registry.
 .
@@ -8790,6 +10102,9 @@ Facility=System
 SymbolicName=ERROR_NOT_REGISTRY_FILE
 Language=English
 The system has attempted to load or restore a file into the registry, but the specified file is not in a registry file format.
+.
+Language=Spanish
+El sistema intentó cargar o restaurar un archivo en el Registro, pero el archivo especificado no tiene el formato de archivo del Registro.
 .
 Language=Russian
 The system has attempted to load or restore a file into the registry, but the specified file is not in a registry file format.
@@ -8811,6 +10126,9 @@ SymbolicName=ERROR_KEY_DELETED
 Language=English
 Illegal operation attempted on a registry key that has been marked for deletion.
 .
+Language=Spanish
+Se intentó una operación no permitida en una clave del Registro marcada para eliminación.
+.
 Language=Russian
 Illegal operation attempted on a registry key that has been marked for deletion.
 .
@@ -8830,6 +10148,9 @@ Facility=System
 SymbolicName=ERROR_NO_LOG_SPACE
 Language=English
 System could not allocate the required space in a registry log.
+.
+Language=Spanish
+El sistema no pudo asignar el espacio necesario en un registro de transacciones del Registro.
 .
 Language=Russian
 System could not allocate the required space in a registry log.
@@ -8851,6 +10172,9 @@ SymbolicName=ERROR_KEY_HAS_CHILDREN
 Language=English
 Cannot create a symbolic link in a registry key that already has subkeys or values.
 .
+Language=Spanish
+No se puede crear un vínculo simbólico en una clave del Registro que ya tiene subclaves o valores.
+.
 Language=Russian
 Cannot create a symbolic link in a registry key that already has subkeys or values.
 .
@@ -8870,6 +10194,9 @@ Facility=System
 SymbolicName=ERROR_CHILD_MUST_BE_VOLATILE
 Language=English
 Cannot create a stable subkey under a volatile parent key.
+.
+Language=Spanish
+No se puede crear una subclave estable bajo una clave principal volátil.
 .
 Language=Russian
 Cannot create a stable subkey under a volatile parent key.
@@ -8891,6 +10218,9 @@ SymbolicName=ERROR_NOTIFY_ENUM_DIR
 Language=English
 A notify change request is being completed and the information is not being returned in the caller's buffer. The caller now needs to enumerate the files to find the changes.
 .
+Language=Spanish
+Se está completando una solicitud de notificación de cambios y la información no se devuelve en el búfer del autor de la llamada. El autor de la llamada debe enumerar ahora los archivos para encontrar los cambios.
+.
 Language=Russian
 A notify change request is being completed and the information is not being returned in the caller's buffer. The caller now needs to enumerate the files to find the changes.
 .
@@ -8910,6 +10240,9 @@ Facility=System
 SymbolicName=ERROR_DEPENDENT_SERVICES_RUNNING
 Language=English
 A stop control has been sent to a service that other running services are dependent on.
+.
+Language=Spanish
+Se envió un control de detención a un servicio del que dependen otros servicios en ejecución.
 .
 Language=Russian
 A stop control has been sent to a service that other running services are dependent on.
@@ -8931,6 +10264,9 @@ SymbolicName=ERROR_INVALID_SERVICE_CONTROL
 Language=English
 The requested control is not valid for this service.
 .
+Language=Spanish
+El control solicitado no es válido para este servicio.
+.
 Language=Russian
 The requested control is not valid for this service.
 .
@@ -8950,6 +10286,9 @@ Facility=System
 SymbolicName=ERROR_SERVICE_REQUEST_TIMEOUT
 Language=English
 The service did not respond to the start or control request in a timely fashion.
+.
+Language=Spanish
+El servicio no respondió a tiempo a la solicitud de inicio o de control.
 .
 Language=Russian
 The service did not respond to the start or control request in a timely fashion.
@@ -8971,6 +10310,9 @@ SymbolicName=ERROR_SERVICE_NO_THREAD
 Language=English
 A thread could not be created for the service.
 .
+Language=Spanish
+No se pudo crear un subproceso para el servicio.
+.
 Language=Russian
 A thread could not be created for the service.
 .
@@ -8990,6 +10332,9 @@ Facility=System
 SymbolicName=ERROR_SERVICE_DATABASE_LOCKED
 Language=English
 The service database is locked.
+.
+Language=Spanish
+La base de datos de servicios está bloqueada.
 .
 Language=Russian
 The service database is locked.
@@ -9011,6 +10356,9 @@ SymbolicName=ERROR_SERVICE_ALREADY_RUNNING
 Language=English
 An instance of the service is already running.
 .
+Language=Spanish
+Ya se está ejecutando una instancia del servicio.
+.
 Language=Russian
 An instance of the service is already running.
 .
@@ -9030,6 +10378,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_SERVICE_ACCOUNT
 Language=English
 The account name is invalid or does not exist, or the password is invalid for the account name specified.
+.
+Language=Spanish
+El nombre de cuenta no es válido o no existe, o la contraseña no es válida para el nombre de cuenta especificado.
 .
 Language=Russian
 The account name is invalid or does not exist, or the password is invalid for the account name specified.
@@ -9051,6 +10402,9 @@ SymbolicName=ERROR_SERVICE_DISABLED
 Language=English
 The service cannot be started, either because it is disabled or because it has no enabled devices associated with it.
 .
+Language=Spanish
+El servicio no se puede iniciar porque está deshabilitado o porque no tiene ningún dispositivo habilitado asociado.
+.
 Language=Russian
 The service cannot be started, either because it is disabled or because it has no enabled devices associated with it.
 .
@@ -9070,6 +10424,9 @@ Facility=System
 SymbolicName=ERROR_CIRCULAR_DEPENDENCY
 Language=English
 Circular service dependency was specified.
+.
+Language=Spanish
+Se especificó una dependencia circular de servicios.
 .
 Language=Russian
 Circular service dependency was specified.
@@ -9091,6 +10448,9 @@ SymbolicName=ERROR_SERVICE_DOES_NOT_EXIST
 Language=English
 The specified service does not exist as an installed service.
 .
+Language=Spanish
+El servicio especificado no existe como servicio instalado.
+.
 Language=Russian
 The specified service does not exist as an installed service.
 .
@@ -9110,6 +10470,9 @@ Facility=System
 SymbolicName=ERROR_SERVICE_CANNOT_ACCEPT_CTRL
 Language=English
 The service cannot accept control messages at this time.
+.
+Language=Spanish
+El servicio no puede aceptar mensajes de control en este momento.
 .
 Language=Russian
 The service cannot accept control messages at this time.
@@ -9131,6 +10494,9 @@ SymbolicName=ERROR_SERVICE_NOT_ACTIVE
 Language=English
 The service has not been started.
 .
+Language=Spanish
+El servicio no se ha iniciado.
+.
 Language=Russian
 The service has not been started.
 .
@@ -9150,6 +10516,9 @@ Facility=System
 SymbolicName=ERROR_FAILED_SERVICE_CONTROLLER_CONNECT
 Language=English
 The service process could not connect to the service controller.
+.
+Language=Spanish
+El proceso del servicio no pudo conectarse con el controlador de servicios.
 .
 Language=Russian
 The service process could not connect to the service controller.
@@ -9171,6 +10540,9 @@ SymbolicName=ERROR_EXCEPTION_IN_SERVICE
 Language=English
 An exception occurred in the service when handling the control request.
 .
+Language=Spanish
+Se produjo una excepción en el servicio al procesar la solicitud de control.
+.
 Language=Russian
 An exception occurred in the service when handling the control request.
 .
@@ -9190,6 +10562,9 @@ Facility=System
 SymbolicName=ERROR_DATABASE_DOES_NOT_EXIST
 Language=English
 The database specified does not exist.
+.
+Language=Spanish
+La base de datos especificada no existe.
 .
 Language=Russian
 The database specified does not exist.
@@ -9211,6 +10586,9 @@ SymbolicName=ERROR_SERVICE_SPECIFIC_ERROR
 Language=English
 The service has returned a service-specific error code.
 .
+Language=Spanish
+El servicio devolvió un código de error específico del servicio.
+.
 Language=Russian
 The service has returned a service-specific error code.
 .
@@ -9230,6 +10608,9 @@ Facility=System
 SymbolicName=ERROR_PROCESS_ABORTED
 Language=English
 The process terminated unexpectedly.
+.
+Language=Spanish
+El proceso finalizó de forma inesperada.
 .
 Language=Russian
 The process terminated unexpectedly.
@@ -9251,6 +10632,9 @@ SymbolicName=ERROR_SERVICE_DEPENDENCY_FAIL
 Language=English
 The dependency service or group failed to start.
 .
+Language=Spanish
+No se pudo iniciar el servicio o grupo de dependencia.
+.
 Language=Russian
 The dependency service or group failed to start.
 .
@@ -9270,6 +10654,9 @@ Facility=System
 SymbolicName=ERROR_SERVICE_LOGON_FAILED
 Language=English
 The service did not start due to a logon failure.
+.
+Language=Spanish
+El servicio no se inició debido a un error de inicio de sesión.
 .
 Language=Russian
 The service did not start due to a logon failure.
@@ -9291,6 +10678,9 @@ SymbolicName=ERROR_SERVICE_START_HANG
 Language=English
 After starting, the service hung in a start-pending state.
 .
+Language=Spanish
+Después de iniciarse, el servicio se bloqueó en estado de inicio pendiente.
+.
 Language=Russian
 After starting, the service hung in a start-pending state.
 .
@@ -9310,6 +10700,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_SERVICE_LOCK
 Language=English
 The specified service database lock is invalid.
+.
+Language=Spanish
+El bloqueo de la base de datos de servicios especificado no es válido.
 .
 Language=Russian
 The specified service database lock is invalid.
@@ -9331,6 +10724,9 @@ SymbolicName=ERROR_SERVICE_MARKED_FOR_DELETE
 Language=English
 The specified service has been marked for deletion.
 .
+Language=Spanish
+El servicio especificado se marcó para eliminación.
+.
 Language=Russian
 The specified service has been marked for deletion.
 .
@@ -9350,6 +10746,9 @@ Facility=System
 SymbolicName=ERROR_SERVICE_EXISTS
 Language=English
 The specified service already exists.
+.
+Language=Spanish
+El servicio especificado ya existe.
 .
 Language=Russian
 The specified service already exists.
@@ -9371,6 +10770,9 @@ SymbolicName=ERROR_ALREADY_RUNNING_LKG
 Language=English
 The system is currently running with the last-known-good configuration.
 .
+Language=Spanish
+El sistema se está ejecutando actualmente con la última configuración válida conocida.
+.
 Language=Russian
 The system is currently running with the last-known-good configuration.
 .
@@ -9390,6 +10792,9 @@ Facility=System
 SymbolicName=ERROR_SERVICE_DEPENDENCY_DELETED
 Language=English
 The dependency service does not exist or has been marked for deletion.
+.
+Language=Spanish
+El servicio de dependencia no existe o se marcó para eliminación.
 .
 Language=Russian
 The dependency service does not exist or has been marked for deletion.
@@ -9411,6 +10816,9 @@ SymbolicName=ERROR_BOOT_ALREADY_ACCEPTED
 Language=English
 The current boot has already been accepted for use as the last-known-good control set.
 .
+Language=Spanish
+El inicio actual ya se aceptó como último conjunto de controles válido conocido.
+.
 Language=Russian
 The current boot has already been accepted for use as the last-known-good control set.
 .
@@ -9430,6 +10838,9 @@ Facility=System
 SymbolicName=ERROR_SERVICE_NEVER_STARTED
 Language=English
 No attempts to start the service have been made since the last boot.
+.
+Language=Spanish
+No se ha intentado iniciar el servicio desde el último inicio del sistema.
 .
 Language=Russian
 No attempts to start the service have been made since the last boot.
@@ -9451,6 +10862,9 @@ SymbolicName=ERROR_DUPLICATE_SERVICE_NAME
 Language=English
 The name is already in use as either a service name or a service display name.
 .
+Language=Spanish
+El nombre ya está en uso como nombre de servicio o como nombre para mostrar de un servicio.
+.
 Language=Russian
 The name is already in use as either a service name or a service display name.
 .
@@ -9470,6 +10884,9 @@ Facility=System
 SymbolicName=ERROR_DIFFERENT_SERVICE_ACCOUNT
 Language=English
 The account specified for this service is different from the account specified for other services running in the same process.
+.
+Language=Spanish
+La cuenta especificada para este servicio es distinta de la cuenta especificada para otros servicios que se ejecutan en el mismo proceso.
 .
 Language=Russian
 The account specified for this service is different from the account specified for other services running in the same process.
@@ -9491,6 +10908,9 @@ SymbolicName=ERROR_CANNOT_DETECT_DRIVER_FAILURE
 Language=English
 Failure actions can only be set for Win32 services, not for drivers.
 .
+Language=Spanish
+Las acciones en caso de error solo se pueden establecer para servicios Win32, no para controladores.
+.
 Language=Russian
 Failure actions can only be set for Win32 services, not for drivers.
 .
@@ -9509,6 +10929,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CANNOT_DETECT_PROCESS_ABORT
 Language=English
+This service runs in the same process as the service control manager. Therefore, the service control manager cannot take action if this service's process terminates unexpectedly.
+.
+Language=Spanish
 This service runs in the same process as the service control manager. Therefore, the service control manager cannot take action if this service's process terminates unexpectedly.
 .
 Language=Russian
@@ -9532,6 +10955,9 @@ SymbolicName=ERROR_NO_RECOVERY_PROGRAM
 Language=English
 No recovery program has been configured for this service.
 .
+Language=Spanish
+No recovery program has been configured for this service.
+.
 Language=Russian
 No recovery program has been configured for this service.
 .
@@ -9550,6 +10976,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SERVICE_NOT_IN_EXE
 Language=English
+The executable program that this service is configured to run in does not implement the service.
+.
+Language=Spanish
 The executable program that this service is configured to run in does not implement the service.
 .
 Language=Russian
@@ -9572,6 +11001,9 @@ SymbolicName=ERROR_NOT_SAFEBOOT_SERVICE
 Language=English
 This service cannot be started in Safe Mode.
 .
+Language=Spanish
+This service cannot be started in Safe Mode.
+.
 Language=Russian
 This service cannot be started in Safe Mode.
 .
@@ -9590,6 +11022,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_END_OF_MEDIA
 Language=English
+The physical end of the tape has been reached.
+.
+Language=Spanish
 The physical end of the tape has been reached.
 .
 Language=Russian
@@ -9612,6 +11047,9 @@ SymbolicName=ERROR_FILEMARK_DETECTED
 Language=English
 A tape access reached a filemark.
 .
+Language=Spanish
+A tape access reached a filemark.
+.
 Language=Russian
 A tape access reached a filemark.
 .
@@ -9630,6 +11068,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BEGINNING_OF_MEDIA
 Language=English
+The beginning of the tape or a partition was encountered.
+.
+Language=Spanish
 The beginning of the tape or a partition was encountered.
 .
 Language=Russian
@@ -9652,6 +11093,9 @@ SymbolicName=ERROR_SETMARK_DETECTED
 Language=English
 A tape access reached the end of a set of files.
 .
+Language=Spanish
+A tape access reached the end of a set of files.
+.
 Language=Russian
 A tape access reached the end of a set of files.
 .
@@ -9670,6 +11114,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_DATA_DETECTED
 Language=English
+No more data is on the tape.
+.
+Language=Spanish
 No more data is on the tape.
 .
 Language=Russian
@@ -9692,6 +11139,9 @@ SymbolicName=ERROR_PARTITION_FAILURE
 Language=English
 Tape could not be partitioned.
 .
+Language=Spanish
+Tape could not be partitioned.
+.
 Language=Russian
 Tape could not be partitioned.
 .
@@ -9710,6 +11160,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_BLOCK_LENGTH
 Language=English
+When accessing a new tape of a multivolume partition, the current block size is incorrect.
+.
+Language=Spanish
 When accessing a new tape of a multivolume partition, the current block size is incorrect.
 .
 Language=Russian
@@ -9732,6 +11185,9 @@ SymbolicName=ERROR_DEVICE_NOT_PARTITIONED
 Language=English
 Tape partition information could not be found when loading a tape.
 .
+Language=Spanish
+Tape partition information could not be found when loading a tape.
+.
 Language=Russian
 Tape partition information could not be found when loading a tape.
 .
@@ -9750,6 +11206,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNABLE_TO_LOCK_MEDIA
 Language=English
+Unable to lock the media eject mechanism.
+.
+Language=Spanish
 Unable to lock the media eject mechanism.
 .
 Language=Russian
@@ -9772,6 +11231,9 @@ SymbolicName=ERROR_UNABLE_TO_UNLOAD_MEDIA
 Language=English
 Unable to unload the media.
 .
+Language=Spanish
+Unable to unload the media.
+.
 Language=Russian
 Unable to unload the media.
 .
@@ -9790,6 +11252,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MEDIA_CHANGED
 Language=English
+The media in the drive may have changed.
+.
+Language=Spanish
 The media in the drive may have changed.
 .
 Language=Russian
@@ -9812,6 +11277,9 @@ SymbolicName=ERROR_BUS_RESET
 Language=English
 The I/O bus was reset.
 .
+Language=Spanish
+The I/O bus was reset.
+.
 Language=Russian
 The I/O bus was reset.
 .
@@ -9830,6 +11298,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_MEDIA_IN_DRIVE
 Language=English
+No media in drive.
+.
+Language=Spanish
 No media in drive.
 .
 Language=Russian
@@ -9852,6 +11323,9 @@ SymbolicName=ERROR_NO_UNICODE_TRANSLATION
 Language=English
 No mapping for the Unicode character exists in the target multi-byte code page.
 .
+Language=Spanish
+No existe ninguna asignación para el carácter Unicode en la página de códigos multibyte de destino.
+.
 Language=Russian
 No mapping for the Unicode character exists in the target multi-byte code page.
 .
@@ -9871,6 +11345,9 @@ Facility=System
 SymbolicName=ERROR_DLL_INIT_FAILED
 Language=English
 A dynamic link library (DLL) initialization routine failed.
+.
+Language=Spanish
+Error en una rutina de inicialización de biblioteca de vínculos dinámicos (DLL).
 .
 Language=Russian
 A dynamic link library (DLL) initialization routine failed.
@@ -9892,6 +11369,9 @@ SymbolicName=ERROR_SHUTDOWN_IN_PROGRESS
 Language=English
 A system shutdown is in progress.
 .
+Language=Spanish
+Hay un apagado del sistema en curso.
+.
 Language=Russian
 A system shutdown is in progress.
 .
@@ -9911,6 +11391,9 @@ Facility=System
 SymbolicName=ERROR_NO_SHUTDOWN_IN_PROGRESS
 Language=English
 Unable to abort the system shutdown because no shutdown was in progress.
+.
+Language=Spanish
+No se puede anular el apagado del sistema porque no había ningún apagado en curso.
 .
 Language=Russian
 Unable to abort the system shutdown because no shutdown was in progress.
@@ -9932,6 +11415,9 @@ SymbolicName=ERROR_IO_DEVICE
 Language=English
 The request could not be performed because of an I/O device error.
 .
+Language=Spanish
+No se pudo realizar la solicitud debido a un error de dispositivo de E/S.
+.
 Language=Russian
 The request could not be performed because of an I/O device error.
 .
@@ -9951,6 +11437,9 @@ Facility=System
 SymbolicName=ERROR_SERIAL_NO_DEVICE
 Language=English
 No serial device was successfully initialized. The serial driver will unload.
+.
+Language=Spanish
+No se inicializó correctamente ningún dispositivo serie. Se descargará el controlador serie.
 .
 Language=Russian
 No serial device was successfully initialized. The serial driver will unload.
@@ -9972,6 +11461,9 @@ SymbolicName=ERROR_IRQ_BUSY
 Language=English
 Unable to open a device that was sharing an interrupt request (IRQ) with other devices. At least one other device that uses that IRQ was already opened.
 .
+Language=Spanish
+No se puede abrir un dispositivo que compartía una solicitud de interrupción (IRQ) con otros dispositivos. Ya se abrió al menos otro dispositivo que usa esa IRQ.
+.
 Language=Russian
 Unable to open a device that was sharing an interrupt request (IRQ) with other devices. At least one other device that uses that IRQ was already opened.
 .
@@ -9991,6 +11483,9 @@ Facility=System
 SymbolicName=ERROR_MORE_WRITES
 Language=English
 A serial I/O operation was completed by another write to the serial port. (The IOCTL_SERIAL_XOFF_COUNTER reached zero.)
+.
+Language=Spanish
+Una operación de E/S serie se completó con otra escritura en el puerto serie. (El contador IOCTL_SERIAL_XOFF_COUNTER llegó a cero.)
 .
 Language=Russian
 A serial I/O operation was completed by another write to the serial port. (The IOCTL_SERIAL_XOFF_COUNTER reached zero.)
@@ -10013,6 +11508,9 @@ SymbolicName=ERROR_COUNTER_TIMEOUT
 Language=English
 A serial I/O operation completed because the timeout period expired. (The IOCTL_SERIAL_XOFF_COUNTER did not reach zero.)
 .
+Language=Spanish
+A serial I/O operation completed because the timeout period expired. (The IOCTL_SERIAL_XOFF_COUNTER did not reach zero.)
+.
 Language=Russian
 A serial I/O operation completed because the timeout period expired. (The IOCTL_SERIAL_XOFF_COUNTER did not reach zero.)
 .
@@ -10031,6 +11529,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FLOPPY_ID_MARK_NOT_FOUND
 Language=English
+No ID address mark was found on the floppy disk.
+.
+Language=Spanish
 No ID address mark was found on the floppy disk.
 .
 Language=Russian
@@ -10053,6 +11554,9 @@ SymbolicName=ERROR_FLOPPY_WRONG_CYLINDER
 Language=English
 Mismatch between the floppy disk sector ID field and the floppy disk controller track address.
 .
+Language=Spanish
+Mismatch between the floppy disk sector ID field and the floppy disk controller track address.
+.
 Language=Russian
 Mismatch between the floppy disk sector ID field and the floppy disk controller track address.
 .
@@ -10071,6 +11575,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FLOPPY_UNKNOWN_ERROR
 Language=English
+The floppy disk controller reported an error that is not recognized by the floppy disk driver.
+.
+Language=Spanish
 The floppy disk controller reported an error that is not recognized by the floppy disk driver.
 .
 Language=Russian
@@ -10093,6 +11600,9 @@ SymbolicName=ERROR_FLOPPY_BAD_REGISTERS
 Language=English
 The floppy disk controller returned inconsistent results in its registers.
 .
+Language=Spanish
+The floppy disk controller returned inconsistent results in its registers.
+.
 Language=Russian
 The floppy disk controller returned inconsistent results in its registers.
 .
@@ -10111,6 +11621,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DISK_RECALIBRATE_FAILED
 Language=English
+While accessing the hard disk, a recalibrate operation failed, even after retries.
+.
+Language=Spanish
 While accessing the hard disk, a recalibrate operation failed, even after retries.
 .
 Language=Russian
@@ -10133,6 +11646,9 @@ SymbolicName=ERROR_DISK_OPERATION_FAILED
 Language=English
 While accessing the hard disk, a disk operation failed even after retries.
 .
+Language=Spanish
+While accessing the hard disk, a disk operation failed even after retries.
+.
 Language=Russian
 While accessing the hard disk, a disk operation failed even after retries.
 .
@@ -10151,6 +11667,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DISK_RESET_FAILED
 Language=English
+While accessing the hard disk, a disk controller reset was needed, but even that failed.
+.
+Language=Spanish
 While accessing the hard disk, a disk controller reset was needed, but even that failed.
 .
 Language=Russian
@@ -10173,6 +11692,9 @@ SymbolicName=ERROR_EOM_OVERFLOW
 Language=English
 Physical end of tape encountered.
 .
+Language=Spanish
+Physical end of tape encountered.
+.
 Language=Russian
 Physical end of tape encountered.
 .
@@ -10191,6 +11713,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOT_ENOUGH_SERVER_MEMORY
 Language=English
+Not enough server storage is available to process this command.
+.
+Language=Spanish
 Not enough server storage is available to process this command.
 .
 Language=Russian
@@ -10213,6 +11738,9 @@ SymbolicName=ERROR_POSSIBLE_DEADLOCK
 Language=English
 A potential deadlock condition has been detected.
 .
+Language=Spanish
+A potential deadlock condition has been detected.
+.
 Language=Russian
 A potential deadlock condition has been detected.
 .
@@ -10231,6 +11759,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MAPPED_ALIGNMENT
 Language=English
+The base address or the file offset specified does not have the proper alignment.
+.
+Language=Spanish
 The base address or the file offset specified does not have the proper alignment.
 .
 Language=Russian
@@ -10253,6 +11784,9 @@ SymbolicName=ERROR_SET_POWER_STATE_VETOED
 Language=English
 An attempt to change the system power state was vetoed by another application or driver.
 .
+Language=Spanish
+An attempt to change the system power state was vetoed by another application or driver.
+.
 Language=Russian
 An attempt to change the system power state was vetoed by another application or driver.
 .
@@ -10271,6 +11805,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SET_POWER_STATE_FAILED
 Language=English
+The system BIOS failed an attempt to change the system power state.
+.
+Language=Spanish
 The system BIOS failed an attempt to change the system power state.
 .
 Language=Russian
@@ -10293,6 +11830,9 @@ SymbolicName=ERROR_TOO_MANY_LINKS
 Language=English
 An attempt was made to create more links on a file than the file system supports.
 .
+Language=Spanish
+An attempt was made to create more links on a file than the file system supports.
+.
 Language=Russian
 An attempt was made to create more links on a file than the file system supports.
 .
@@ -10312,6 +11852,9 @@ Facility=System
 SymbolicName=ERROR_OLD_WIN_VERSION
 Language=English
 The specified program requires a newer version of Orosi.
+.
+Language=Spanish
+El programa especificado requiere una versión más reciente de Orosi.
 .
 Language=Russian
 The specified program requires a newer version of Orosi.
@@ -10333,6 +11876,9 @@ SymbolicName=ERROR_APP_WRONG_OS
 Language=English
 The specified program is not a Windows or MS-DOS program.
 .
+Language=Spanish
+El programa especificado no es un programa de Windows ni de MS-DOS.
+.
 Language=Russian
 The specified program is not a Windows or MS-DOS program.
 .
@@ -10352,6 +11898,9 @@ Facility=System
 SymbolicName=ERROR_SINGLE_INSTANCE_APP
 Language=English
 Cannot start more than one instance of the specified program.
+.
+Language=Spanish
+No se puede iniciar más de una instancia del programa especificado.
 .
 Language=Russian
 Cannot start more than one instance of the specified program.
@@ -10373,6 +11922,9 @@ SymbolicName=ERROR_RMODE_APP
 Language=English
 The specified program was written for an earlier version of Orosi.
 .
+Language=Spanish
+El programa especificado se escribió para una versión anterior de Orosi.
+.
 Language=Russian
 The specified program was written for an earlier version of Orosi.
 .
@@ -10392,6 +11944,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_DLL
 Language=English
 One of the library files needed to run this application is damaged.
+.
+Language=Spanish
+Uno de los archivos de biblioteca necesarios para ejecutar esta aplicación está dañado.
 .
 Language=Russian
 One of the library files needed to run this application is damaged.
@@ -10413,6 +11968,9 @@ SymbolicName=ERROR_NO_ASSOCIATION
 Language=English
 No application is associated with the specified file for this operation.
 .
+Language=Spanish
+No hay ninguna aplicación asociada al archivo especificado para esta operación.
+.
 Language=Russian
 No application is associated with the specified file for this operation.
 .
@@ -10432,6 +11990,9 @@ Facility=System
 SymbolicName=ERROR_DDE_FAIL
 Language=English
 An error occurred in sending the command to the application.
+.
+Language=Spanish
+Se produjo un error al enviar el comando a la aplicación.
 .
 Language=Russian
 Ошибка при пересылке команды приложению.
@@ -10453,6 +12014,9 @@ SymbolicName=ERROR_DLL_NOT_FOUND
 Language=English
 One of the library files needed to run this application cannot be found.
 .
+Language=Spanish
+No se puede encontrar uno de los archivos de biblioteca necesarios para ejecutar esta aplicación.
+.
 Language=Russian
 Не найден один из файлов библиотек, необходимых для выполнения данного приложения.
 .
@@ -10472,6 +12036,9 @@ Facility=System
 SymbolicName=ERROR_NO_MORE_USER_HANDLES
 Language=English
 The current process has used all of its system allowance of handles for Window Manager objects.
+.
+Language=Spanish
+El proceso actual agotó todos los identificadores de objetos del Administrador de ventanas que le asigna el sistema.
 .
 Language=Russian
 Текущий процесс использовал все системные разрешения по управлению объектами диспетчера окон.
@@ -10493,6 +12060,9 @@ SymbolicName=ERROR_MESSAGE_SYNC_ONLY
 Language=English
 The message can be used only with synchronous operations.
 .
+Language=Spanish
+El mensaje solo se puede usar con operaciones sincrónicas.
+.
 Language=Russian
 Сообщение может быть использовано только с операциями синхронизации.
 .
@@ -10513,6 +12083,9 @@ SymbolicName=ERROR_SOURCE_ELEMENT_EMPTY
 Language=English
 The indicated source element has no media.
 .
+Language=Spanish
+El elemento de origen indicado no contiene ningún medio.
+.
 Language=Russian
 Указанный исходный элемент не имеет носителя.
 .
@@ -10531,6 +12104,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DESTINATION_ELEMENT_FULL
 Language=English
+The indicated destination element already contains media.
+.
+Language=Spanish
 The indicated destination element already contains media.
 .
 Language=Russian
@@ -10553,6 +12129,9 @@ SymbolicName=ERROR_ILLEGAL_ELEMENT_ADDRESS
 Language=English
 The indicated element does not exist.
 .
+Language=Spanish
+The indicated element does not exist.
+.
 Language=Russian
 Указанный элемент не существует.
 .
@@ -10571,6 +12150,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MAGAZINE_NOT_PRESENT
 Language=English
+The indicated element is part of a magazine that is not present.
+.
+Language=Spanish
 The indicated element is part of a magazine that is not present.
 .
 Language=Russian
@@ -10593,6 +12175,9 @@ SymbolicName=ERROR_DEVICE_REINITIALIZATION_NEEDED
 Language=English
 The indicated device requires reinitialization due to hardware errors.
 .
+Language=Spanish
+The indicated device requires reinitialization due to hardware errors.
+.
 Language=Russian
 Указанный элемент требует повторной инициализации из-за аппаратных ошибок.
 .
@@ -10611,6 +12196,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DEVICE_REQUIRES_CLEANING
 Language=English
+The device has indicated that cleaning is required before further operations are attempted.
+.
+Language=Spanish
 The device has indicated that cleaning is required before further operations are attempted.
 .
 Language=Russian
@@ -10633,6 +12221,9 @@ SymbolicName=ERROR_DEVICE_DOOR_OPEN
 Language=English
 The device has indicated that its door is open.
 .
+Language=Spanish
+The device has indicated that its door is open.
+.
 Language=Russian
 Устройство сообщает, что открыта дверца.
 .
@@ -10651,6 +12242,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DEVICE_NOT_CONNECTED
 Language=English
+The device is not connected.
+.
+Language=Spanish
 The device is not connected.
 .
 Language=Russian
@@ -10673,6 +12267,9 @@ SymbolicName=ERROR_NOT_FOUND
 Language=English
 Element not found.
 .
+Language=Spanish
+Element not found.
+.
 Language=Russian
 Элемент не найден.
 .
@@ -10691,6 +12288,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_MATCH
 Language=English
+There was no match for the specified key in the index.
+.
+Language=Spanish
 There was no match for the specified key in the index.
 .
 Language=Russian
@@ -10713,6 +12313,9 @@ SymbolicName=ERROR_SET_NOT_FOUND
 Language=English
 The property set specified does not exist on the object.
 .
+Language=Spanish
+The property set specified does not exist on the object.
+.
 Language=Russian
 Указанный набор свойств не существует для объекта.
 .
@@ -10731,6 +12334,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_POINT_NOT_FOUND
 Language=English
+The point passed to GetMouseMovePointsEx is not in the buffer.
+.
+Language=Spanish
 The point passed to GetMouseMovePointsEx is not in the buffer.
 .
 Language=Russian
@@ -10753,6 +12359,9 @@ SymbolicName=ERROR_NO_TRACKING_SERVICE
 Language=English
 The tracking (workstation) service is not running.
 .
+Language=Spanish
+The tracking (workstation) service is not running.
+.
 Language=Russian
 Служба слежения (на рабочей станции) не запущена.
 .
@@ -10771,6 +12380,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_VOLUME_ID
 Language=English
+The Volume ID could not be found.
+.
+Language=Spanish
 The Volume ID could not be found.
 .
 Language=Russian
@@ -10793,6 +12405,9 @@ SymbolicName=ERROR_UNABLE_TO_REMOVE_REPLACED
 Language=English
 Unable to remove the file to be replaced.
 .
+Language=Spanish
+Unable to remove the file to be replaced.
+.
 Language=Russian
 Не удается удалить заменяемый файл.
 .
@@ -10811,6 +12426,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNABLE_TO_MOVE_REPLACEMENT
 Language=English
+Unable to move the replacement file to the file to be replaced. The file to be replaced has retained its original name.
+.
+Language=Spanish
 Unable to move the replacement file to the file to be replaced. The file to be replaced has retained its original name.
 .
 Language=Russian
@@ -10833,6 +12451,9 @@ SymbolicName=ERROR_UNABLE_TO_MOVE_REPLACEMENT_2
 Language=English
 Unable to move the replacement file to the file to be replaced. The file to be replaced has been renamed using the backup name.
 .
+Language=Spanish
+Unable to move the replacement file to the file to be replaced. The file to be replaced has been renamed using the backup name.
+.
 Language=Russian
 Не удается заместить файл. Замещаемый файл был переименован с использованием резервного имени.
 .
@@ -10851,6 +12472,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_JOURNAL_DELETE_IN_PROGRESS
 Language=English
+The volume change journal is being deleted.
+.
+Language=Spanish
 The volume change journal is being deleted.
 .
 Language=Russian
@@ -10873,6 +12497,9 @@ SymbolicName=ERROR_JOURNAL_NOT_ACTIVE
 Language=English
 The volume change journal is not active.
 .
+Language=Spanish
+The volume change journal is not active.
+.
 Language=Russian
 Журнал изменений тома не активен.
 .
@@ -10891,6 +12518,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_POTENTIAL_FILE_FOUND
 Language=English
+A file was found, but it may not be the correct file.
+.
+Language=Spanish
 A file was found, but it may not be the correct file.
 .
 Language=Russian
@@ -10913,6 +12543,9 @@ SymbolicName=ERROR_JOURNAL_ENTRY_DELETED
 Language=English
 The journal entry has been deleted from the journal.
 .
+Language=Spanish
+The journal entry has been deleted from the journal.
+.
 Language=Russian
 Из журнала удалена запись.
 .
@@ -10932,6 +12565,9 @@ Facility=System
 SymbolicName=ERROR_BAD_DEVICE
 Language=English
 The specified device name is invalid.
+.
+Language=Spanish
+El nombre de dispositivo especificado no es válido.
 .
 Language=Russian
 Указано неверное имя устройства.
@@ -10953,6 +12589,9 @@ SymbolicName=ERROR_CONNECTION_UNAVAIL
 Language=English
 The device is not currently connected but it is a remembered connection.
 .
+Language=Spanish
+El dispositivo no está conectado actualmente, pero es una conexión recordada.
+.
 Language=Russian
 Устройство сейчас не подключено, но сведения о нем в конфигурации присутствуют.
 .
@@ -10972,6 +12611,9 @@ Facility=System
 SymbolicName=ERROR_DEVICE_ALREADY_REMEMBERED
 Language=English
 The local device name has a remembered connection to another network resource.
+.
+Language=Spanish
+El nombre del dispositivo local tiene una conexión recordada con otro recurso de red.
 .
 Language=Russian
 Локальное имя устройства уже используется для подключения к другому сетевому ресурсу.
@@ -10993,6 +12635,9 @@ SymbolicName=ERROR_NO_NET_OR_BAD_PATH
 Language=English
 The network path was either typed incorrectly, does not exist, or the network provider is not currently available. Please try retyping the path or contact your network administrator.
 .
+Language=Spanish
+La ruta de red se escribió incorrectamente, no existe o el proveedor de red no está disponible actualmente. Intente volver a escribir la ruta o póngase en contacto con el administrador de la red.
+.
 Language=Russian
 Сетевой путь введен неправильно, не существует, или сеть сейчас недоступна. Попробуйте ввести путь заново или обратитесь к администратору сети.
 .
@@ -11012,6 +12657,9 @@ Facility=System
 SymbolicName=ERROR_BAD_PROVIDER
 Language=English
 The specified network provider name is invalid.
+.
+Language=Spanish
+El nombre del proveedor de red especificado no es válido.
 .
 Language=Russian
 Имя службы доступа к сети задано неверно.
@@ -11033,6 +12681,9 @@ SymbolicName=ERROR_CANNOT_OPEN_PROFILE
 Language=English
 Unable to open the network connection profile.
 .
+Language=Spanish
+No se puede abrir el perfil de conexión de red.
+.
 Language=Russian
 Не удается открыть конфигурацию подключения к сети.
 .
@@ -11052,6 +12703,9 @@ Facility=System
 SymbolicName=ERROR_BAD_PROFILE
 Language=English
 The network connection profile is corrupted.
+.
+Language=Spanish
+El perfil de conexión de red está dañado.
 .
 Language=Russian
 Конфигурация подключения к сети повреждена.
@@ -11073,6 +12727,9 @@ SymbolicName=ERROR_NOT_CONTAINER
 Language=English
 Cannot enumerate a noncontainer.
 .
+Language=Spanish
+No se puede enumerar un elemento que no es un contenedor.
+.
 Language=Russian
 Перечисление объектов, не являющихся контейнерами, невозможно.
 .
@@ -11092,6 +12749,9 @@ Facility=System
 SymbolicName=ERROR_EXTENDED_ERROR
 Language=English
 An extended error has occurred.
+.
+Language=Spanish
+Se produjo un error extendido.
 .
 Language=Russian
 Ошибка расширенного типа.
@@ -11113,6 +12773,9 @@ SymbolicName=ERROR_INVALID_GROUPNAME
 Language=English
 The format of the specified group name is invalid.
 .
+Language=Spanish
+El formato del nombre de grupo especificado no es válido.
+.
 Language=Russian
 Неверный формат имени группы.
 .
@@ -11132,6 +12795,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_COMPUTERNAME
 Language=English
 The format of the specified computer name is invalid.
+.
+Language=Spanish
+El formato del nombre de equipo especificado no es válido.
 .
 Language=Russian
 Неверный формат имени компьютера.
@@ -11153,6 +12819,9 @@ SymbolicName=ERROR_INVALID_EVENTNAME
 Language=English
 The format of the specified event name is invalid.
 .
+Language=Spanish
+El formato del nombre de evento especificado no es válido.
+.
 Language=Russian
 Неверный формат имени события.
 .
@@ -11172,6 +12841,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_DOMAINNAME
 Language=English
 The format of the specified domain name is invalid.
+.
+Language=Spanish
+El formato del nombre de dominio especificado no es válido.
 .
 Language=Russian
 Неверный формат имени домена.
@@ -11193,6 +12865,9 @@ SymbolicName=ERROR_INVALID_SERVICENAME
 Language=English
 The format of the specified service name is invalid.
 .
+Language=Spanish
+El formato del nombre de servicio especificado no es válido.
+.
 Language=Russian
 Неверный формат имени службы.
 .
@@ -11212,6 +12887,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_NETNAME
 Language=English
 The format of the specified network name is invalid.
+.
+Language=Spanish
+El formato del nombre de red especificado no es válido.
 .
 Language=Russian
 Неверный формат сетевого имени.
@@ -11233,6 +12911,9 @@ SymbolicName=ERROR_INVALID_SHARENAME
 Language=English
 The format of the specified share name is invalid.
 .
+Language=Spanish
+El formato del nombre de recurso compartido especificado no es válido.
+.
 Language=Russian
 Недопустимый формат имени общего ресурса.
 .
@@ -11252,6 +12933,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_PASSWORDNAME
 Language=English
 The format of the specified password is invalid.
+.
+Language=Spanish
+El formato de la contraseña especificada no es válido.
 .
 Language=Russian
 Неверный формат пароля.
@@ -11273,6 +12957,9 @@ SymbolicName=ERROR_INVALID_MESSAGENAME
 Language=English
 The format of the specified message name is invalid.
 .
+Language=Spanish
+El formato del nombre de mensaje especificado no es válido.
+.
 Language=Russian
 Неверный формат имени сообщения.
 .
@@ -11292,6 +12979,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_MESSAGEDEST
 Language=English
 The format of the specified message destination is invalid.
+.
+Language=Spanish
+El formato del destino de mensaje especificado no es válido.
 .
 Language=Russian
 Неверный формат задания адреса, по которому отправляется сообщение.
@@ -11313,6 +13003,9 @@ SymbolicName=ERROR_SESSION_CREDENTIAL_CONFLICT
 Language=English
 Multiple connections to a server or shared resource by the same user, using more than one user name, are not allowed. Disconnect all previous connections to the server or shared resource and try again.
 .
+Language=Spanish
+No se permiten varias conexiones de un mismo usuario a un servidor o recurso compartido con más de un nombre de usuario. Desconecte todas las conexiones anteriores al servidor o recurso compartido e inténtelo de nuevo.
+.
 Language=Russian
 Множественное подключение к серверу или к общим ресурсам одним пользователем с использованием более одного имени пользователя не разрешено. Отключите все предыдущие подключения к серверу или общим ресурсам и повторите попытку.
 .
@@ -11332,6 +13025,9 @@ Facility=System
 SymbolicName=ERROR_REMOTE_SESSION_LIMIT_EXCEEDED
 Language=English
 An attempt was made to establish a session to a network server, but there are already too many sessions established to that server.
+.
+Language=Spanish
+Se intentó establecer una sesión con un servidor de red, pero ya hay demasiadas sesiones establecidas con ese servidor.
 .
 Language=Russian
 Попытка установки сеанса связи с сервером сети, для которого достигнут предел по числу таких сеансов.
@@ -11353,6 +13049,9 @@ SymbolicName=ERROR_DUP_DOMAINNAME
 Language=English
 The workgroup or domain name is already in use by another computer on the network.
 .
+Language=Spanish
+El nombre del grupo de trabajo o dominio ya está en uso por otro equipo de la red.
+.
 Language=Russian
 Имя рабочей группы или домена уже используется другим компьютером в сети.
 .
@@ -11372,6 +13071,9 @@ Facility=System
 SymbolicName=ERROR_NO_NETWORK
 Language=English
 The network is not present or not started.
+.
+Language=Spanish
+La red no está presente o no se inició.
 .
 Language=Russian
 Сеть отсутствует или не запущена.
@@ -11393,6 +13095,9 @@ SymbolicName=ERROR_CANCELLED
 Language=English
 The operation was canceled by the user.
 .
+Language=Spanish
+El usuario canceló la operación.
+.
 Language=Russian
 Операция была отменена пользователем.
 .
@@ -11412,6 +13117,9 @@ Facility=System
 SymbolicName=ERROR_USER_MAPPED_FILE
 Language=English
 The requested operation cannot be performed on a file with a user-mapped section open.
+.
+Language=Spanish
+La operación solicitada no se puede realizar en un archivo que tiene abierta una sección asignada por el usuario.
 .
 Language=Russian
 Запрошенную операцию нельзя выполнить для файла с открытой пользователем сопоставленной секцией.
@@ -11433,6 +13141,9 @@ SymbolicName=ERROR_CONNECTION_REFUSED
 Language=English
 The remote system refused the network connection.
 .
+Language=Spanish
+El sistema remoto rechazó la conexión de red.
+.
 Language=Russian
 Удаленный компьютер отклонил это сетевое подключение.
 .
@@ -11452,6 +13163,9 @@ Facility=System
 SymbolicName=ERROR_GRACEFUL_DISCONNECT
 Language=English
 The network connection was gracefully closed.
+.
+Language=Spanish
+La conexión de red se cerró correctamente.
 .
 Language=Russian
 Сетевое подключение было закрыто.
@@ -11473,6 +13187,9 @@ SymbolicName=ERROR_ADDRESS_ALREADY_ASSOCIATED
 Language=English
 The network transport endpoint already has an address associated with it.
 .
+Language=Spanish
+El punto de conexión de transporte de red ya tiene una dirección asociada.
+.
 Language=Russian
 Конечной точке сетевого транспорта уже сопоставлен адрес.
 .
@@ -11492,6 +13209,9 @@ Facility=System
 SymbolicName=ERROR_ADDRESS_NOT_ASSOCIATED
 Language=English
 An address has not yet been associated with the network endpoint.
+.
+Language=Spanish
+Todavía no se asoció ninguna dirección al punto de conexión de red.
 .
 Language=Russian
 Конечной точке сети ещё не сопоставлен адрес.
@@ -11513,6 +13233,9 @@ SymbolicName=ERROR_CONNECTION_INVALID
 Language=English
 An operation was attempted on a nonexistent network connection.
 .
+Language=Spanish
+Se intentó una operación en una conexión de red inexistente.
+.
 Language=Russian
 Попытка выполнить операцию для несуществующего сетевого подключения.
 .
@@ -11532,6 +13255,9 @@ Facility=System
 SymbolicName=ERROR_CONNECTION_ACTIVE
 Language=English
 An invalid operation was attempted on an active network connection.
+.
+Language=Spanish
+Se intentó una operación no válida en una conexión de red activa.
 .
 Language=Russian
 Попытка выполнить недопустимую операцию для активного сетевого подключения.
@@ -11553,6 +13279,9 @@ SymbolicName=ERROR_NETWORK_UNREACHABLE
 Language=English
 The network location cannot be reached. For information about network troubleshooting, see Orosi Help.
 .
+Language=Spanish
+No se puede obtener acceso a la ubicación de red. Para obtener información sobre la solución de problemas de red, consulte la Ayuda de Orosi.
+.
 Language=Russian
 Сетевая папка недоступна. За информацией о разрешении проблем в сети обратитесь к справочной системе Orosi.
 .
@@ -11572,6 +13301,9 @@ Facility=System
 SymbolicName=ERROR_HOST_UNREACHABLE
 Language=English
 The network location cannot be reached. For information about network troubleshooting, see Orosi Help.
+.
+Language=Spanish
+No se puede obtener acceso a la ubicación de red. Para obtener información sobre la solución de problemas de red, consulte la Ayuda de Orosi.
 .
 Language=Russian
 Сетевая папка недоступна. За информацией о разрешении проблем в сети обратитесь к справочной системе Orosi.
@@ -11593,6 +13325,9 @@ SymbolicName=ERROR_PROTOCOL_UNREACHABLE
 Language=English
 The network location cannot be reached. For information about network troubleshooting, see Orosi Help.
 .
+Language=Spanish
+No se puede obtener acceso a la ubicación de red. Para obtener información sobre la solución de problemas de red, consulte la Ayuda de Orosi.
+.
 Language=Russian
 Сетевая папка недоступна. За информацией о разрешении проблем в сети обратитесь к справочной системе Orosi.
 .
@@ -11612,6 +13347,9 @@ Facility=System
 SymbolicName=ERROR_PORT_UNREACHABLE
 Language=English
 No service is operating at the destination network endpoint on the remote system.
+.
+Language=Spanish
+No hay ningún servicio en funcionamiento en el punto de conexión de red de destino del sistema remoto.
 .
 Language=Russian
 На конечном звене нужной сети удаленной системы не запущена ни одна служба.
@@ -11633,6 +13371,9 @@ SymbolicName=ERROR_REQUEST_ABORTED
 Language=English
 The request was aborted.
 .
+Language=Spanish
+Se anuló la solicitud.
+.
 Language=Russian
 Запрос был прерван.
 .
@@ -11652,6 +13393,9 @@ Facility=System
 SymbolicName=ERROR_CONNECTION_ABORTED
 Language=English
 The network connection was aborted by the local system.
+.
+Language=Spanish
+El sistema local anuló la conexión de red.
 .
 Language=Russian
 Подключение к сети было разорвано локальной системой.
@@ -11673,6 +13417,9 @@ SymbolicName=ERROR_RETRY
 Language=English
 The operation could not be completed. A retry should be performed.
 .
+Language=Spanish
+No se pudo completar la operación. Debe reintentarse.
+.
 Language=Russian
 Не удалось завершить операцию.  Следует повторить ее.
 .
@@ -11692,6 +13439,9 @@ Facility=System
 SymbolicName=ERROR_CONNECTION_COUNT_LIMIT
 Language=English
 A connection to the server could not be made because the limit on the number of concurrent connections for this account has been reached.
+.
+Language=Spanish
+No se pudo establecer una conexión con el servidor porque se alcanzó el límite de conexiones simultáneas de esta cuenta.
 .
 Language=Russian
 Подключение к серверу невозможно, так как для данной учетной записи уже достигнут предел по числу одновременных подключений.
@@ -11713,6 +13463,9 @@ SymbolicName=ERROR_LOGIN_TIME_RESTRICTION
 Language=English
 Attempting to log in during an unauthorized time of day for this account.
 .
+Language=Spanish
+Se está intentando iniciar sesión en un horario no autorizado para esta cuenta.
+.
 Language=Russian
 Попытка входа в сеть в непредусмотренное для этой учетной записи время дня.
 .
@@ -11732,6 +13485,9 @@ Facility=System
 SymbolicName=ERROR_LOGIN_WKSTA_RESTRICTION
 Language=English
 The account is not authorized to log in from this station.
+.
+Language=Spanish
+La cuenta no está autorizada a iniciar sesión desde esta estación.
 .
 Language=Russian
 Данная учетная запись не может быть использована для входа в сеть с этой станции.
@@ -11753,6 +13509,9 @@ SymbolicName=ERROR_INCORRECT_ADDRESS
 Language=English
 The network address could not be used for the operation requested.
 .
+Language=Spanish
+No se pudo usar la dirección de red para la operación solicitada.
+.
 Language=Russian
 Не удалось использовать сетевой адрес для запрошенной операции.
 .
@@ -11772,6 +13531,9 @@ Facility=System
 SymbolicName=ERROR_ALREADY_REGISTERED
 Language=English
 The service is already registered.
+.
+Language=Spanish
+El servicio ya está registrado.
 .
 Language=Russian
 Служба уже зарегистрирована.
@@ -11793,6 +13555,9 @@ SymbolicName=ERROR_SERVICE_NOT_FOUND
 Language=English
 The specified service does not exist.
 .
+Language=Spanish
+El servicio especificado no existe.
+.
 Language=Russian
 Указанная служба не существует.
 .
@@ -11812,6 +13577,9 @@ Facility=System
 SymbolicName=ERROR_NOT_AUTHENTICATED
 Language=English
 The operation being requested was not performed because the user has not been authenticated.
+.
+Language=Spanish
+No se realizó la operación solicitada porque el usuario no se ha autenticado.
 .
 Language=Russian
 Запрошенная операция не была выполнена, так как пользователь не зарегистрирован.
@@ -11833,6 +13601,9 @@ SymbolicName=ERROR_NOT_LOGGED_ON
 Language=English
 The operation being requested was not performed because the user has not logged on to the network. The specified service does not exist.
 .
+Language=Spanish
+No se realizó la operación solicitada porque el usuario no ha iniciado sesión en la red. El servicio especificado no existe.
+.
 Language=Russian
 Запрошенная операция не была выполнена, так как пользователь не выполнил вход в сеть. Указанная служба не существует.
 .
@@ -11851,6 +13622,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CONTINUE
 Language=English
+Continue with work in progress.
+.
+Language=Spanish
 Continue with work in progress.
 .
 Language=Russian
@@ -11873,6 +13647,9 @@ SymbolicName=ERROR_ALREADY_INITIALIZED
 Language=English
 An attempt was made to perform an initialization operation when initialization has already been completed.
 .
+Language=Spanish
+An attempt was made to perform an initialization operation when initialization has already been completed.
+.
 Language=Russian
 Попытка выполнить операцию инициализации, которая уже проведена.
 .
@@ -11891,6 +13668,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_MORE_DEVICES
 Language=English
+No more local devices.
+.
+Language=Spanish
 No more local devices.
 .
 Language=Russian
@@ -11913,6 +13693,9 @@ SymbolicName=ERROR_NO_SUCH_SITE
 Language=English
 The specified site does not exist.
 .
+Language=Spanish
+The specified site does not exist.
+.
 Language=Russian
 Указанный сайт не существует.
 .
@@ -11931,6 +13714,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DOMAIN_CONTROLLER_EXISTS
 Language=English
+A domain controller with the specified name already exists.
+.
+Language=Spanish
 A domain controller with the specified name already exists.
 .
 Language=Russian
@@ -11953,6 +13739,9 @@ SymbolicName=ERROR_ONLY_IF_CONNECTED
 Language=English
 This operation is supported only when you are connected to the server.
 .
+Language=Spanish
+This operation is supported only when you are connected to the server.
+.
 Language=Russian
 Эта операция поддерживается только при наличии подключения к серверу.
 .
@@ -11971,6 +13760,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_OVERRIDE_NOCHANGES
 Language=English
+The group policy framework should call the extension even if there are no changes.
+.
+Language=Spanish
 The group policy framework should call the extension even if there are no changes.
 .
 Language=Russian
@@ -11993,6 +13785,9 @@ SymbolicName=ERROR_BAD_USER_PROFILE
 Language=English
 The specified user does not have a valid profile.
 .
+Language=Spanish
+The specified user does not have a valid profile.
+.
 Language=Russian
 Выбранный пользователь не имеет допустимого профиля.
 .
@@ -12011,6 +13806,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOT_SUPPORTED_ON_SBS
 Language=English
+This operation is not supported on a computer running Windows Server 2003 for Small Business Server.
+.
+Language=Spanish
 This operation is not supported on a computer running Windows Server 2003 for Small Business Server.
 .
 Language=Russian
@@ -12033,6 +13831,9 @@ SymbolicName=ERROR_SERVER_SHUTDOWN_IN_PROGRESS
 Language=English
 The server machine is shutting down.
 .
+Language=Spanish
+The server machine is shutting down.
+.
 Language=Russian
 Идет завершение работы компьютера-сервера.
 .
@@ -12051,6 +13852,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_HOST_DOWN
 Language=English
+The remote system is not available. For information about network troubleshooting, see Orosi Help.
+.
+Language=Spanish
 The remote system is not available. For information about network troubleshooting, see Orosi Help.
 .
 Language=Russian
@@ -12073,6 +13877,9 @@ SymbolicName=ERROR_NON_ACCOUNT_SID
 Language=English
 The security identifier provided is not from an account domain.
 .
+Language=Spanish
+The security identifier provided is not from an account domain.
+.
 Language=Russian
 Был указан идентификатор безопасности не из того домена.
 .
@@ -12091,6 +13898,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NON_DOMAIN_SID
 Language=English
+The security identifier provided does not have a domain component.
+.
+Language=Spanish
 The security identifier provided does not have a domain component.
 .
 Language=Russian
@@ -12113,6 +13923,9 @@ SymbolicName=ERROR_APPHELP_BLOCK
 Language=English
 AppHelp dialog canceled thus preventing the application from starting.
 .
+Language=Spanish
+AppHelp dialog canceled thus preventing the application from starting.
+.
 Language=Russian
 Окно AppHelp закрыто, из-за чего приложение не было запущено.
 .
@@ -12131,6 +13944,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ACCESS_DISABLED_BY_POLICY
 Language=English
+Orosi cannot open this program because it has been prevented by a software restriction policy. For more information, open Event Viewer or contact your system administrator.
+.
+Language=Spanish
 Orosi cannot open this program because it has been prevented by a software restriction policy. For more information, open Event Viewer or contact your system administrator.
 .
 Language=Russian
@@ -12153,6 +13969,9 @@ SymbolicName=ERROR_REG_NAT_CONSUMPTION
 Language=English
 A program attempt to use an invalid register value. Normally caused by an uninitialized register. This error is Itanium specific.
 .
+Language=Spanish
+A program attempt to use an invalid register value. Normally caused by an uninitialized register. This error is Itanium specific.
+.
 Language=Russian
 Попытка программы использовать неправильное значение регистра. Обычно это вызвано неинициализированным регистром.
 .
@@ -12171,6 +13990,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CSCSHARE_OFFLINE
 Language=English
+The share is currently offline or does not exist.
+.
+Language=Spanish
 The share is currently offline or does not exist.
 .
 Language=Russian
@@ -12193,6 +14015,9 @@ SymbolicName=ERROR_PKINIT_FAILURE
 Language=English
 The kerberos protocol encountered an error while validating the KDC certificate during smartcard logon.
 .
+Language=Spanish
+The kerberos protocol encountered an error while validating the KDC certificate during smartcard logon.
+.
 Language=Russian
 Ошибка протокола Kerberos при проверке сертификата KDC во время входа в систему со смарт-картой. Дополнительные сведения см. в журнале системных событий.
 .
@@ -12211,6 +14036,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SMARTCARD_SUBSYSTEM_FAILURE
 Language=English
+The kerberos protocol encountered an error while attempting to utilize the smartcard subsystem.
+.
+Language=Spanish
 The kerberos protocol encountered an error while attempting to utilize the smartcard subsystem.
 .
 Language=Russian
@@ -12233,6 +14061,9 @@ SymbolicName=ERROR_DOWNGRADE_DETECTED
 Language=English
 The system detected a possible attempt to compromise security. Please ensure that you can contact the server that authenticated you.
 .
+Language=Spanish
+The system detected a possible attempt to compromise security. Please ensure that you can contact the server that authenticated you.
+.
 Language=Russian
 Системе не удается установить связь с контроллером домена, чтобы обработать запрос на проверку подлинности. Попробуйте ещё раз позже.
 .
@@ -12251,6 +14082,9 @@ Severity=Success
 Facility=System
 SymbolicName=SEC_E_SMARTCARD_CERT_REVOKED
 Language=English
+The smartcard certificate used for authentication has been revoked. Please contact your system administrator. There may be additional information in the event log.
+.
+Language=Spanish
 The smartcard certificate used for authentication has been revoked. Please contact your system administrator. There may be additional information in the event log.
 .
 Language=Russian
@@ -12273,6 +14107,9 @@ SymbolicName=SEC_E_ISSUING_CA_UNTRUSTED
 Language=English
 An untrusted certificate authority was detected while processing the smartcard certificate used for authentication. Please contact your system administrator.
 .
+Language=Spanish
+An untrusted certificate authority was detected while processing the smartcard certificate used for authentication. Please contact your system administrator.
+.
 Language=Russian
 An untrusted certificate authority was detected while processing the smartcard certificate used for authentication. Please contact your system administrator.
 .
@@ -12291,6 +14128,9 @@ Severity=Success
 Facility=System
 SymbolicName=SEC_E_REVOCATION_OFFLINE_C
 Language=English
+The revocation status of the smartcard certificate used for authentication could not be determined. Please contact your system administrator.
+.
+Language=Spanish
 The revocation status of the smartcard certificate used for authentication could not be determined. Please contact your system administrator.
 .
 Language=Russian
@@ -12313,6 +14153,9 @@ SymbolicName=SEC_E_PKINIT_CLIENT_FAILUR
 Language=English
 The smartcard certificate used for authentication was not trusted. Please contact your system administrator.
 .
+Language=Spanish
+The smartcard certificate used for authentication was not trusted. Please contact your system administrator.
+.
 Language=Russian
 The smartcard certificate used for authentication was not trusted. Please contact your system administrator.
 .
@@ -12331,6 +14174,9 @@ Severity=Success
 Facility=System
 SymbolicName=SEC_E_SMARTCARD_CERT_EXPIRED
 Language=English
+The smartcard certificate used for authentication has expired. Please contact your system administrator.
+.
+Language=Spanish
 The smartcard certificate used for authentication has expired. Please contact your system administrator.
 .
 Language=Russian
@@ -12353,6 +14199,9 @@ SymbolicName=ERROR_MACHINE_LOCKED
 Language=English
 The machine is locked and cannot be shut down without the force option.
 .
+Language=Spanish
+The machine is locked and cannot be shut down without the force option.
+.
 Language=Russian
 Компьютер заблокирован и не может завершить работу без режима принудительного завершения.
 .
@@ -12371,6 +14220,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CALLBACK_SUPPLIED_INVALID_DATA
 Language=English
+An application-defined callback gave invalid data when called.
+.
+Language=Spanish
 An application-defined callback gave invalid data when called.
 .
 Language=Russian
@@ -12393,6 +14245,9 @@ SymbolicName=ERROR_SYNC_FOREGROUND_REFRESH_REQUIRED
 Language=English
 The group policy framework should call the extension in the synchronous foreground policy refresh.
 .
+Language=Spanish
+The group policy framework should call the extension in the synchronous foreground policy refresh.
+.
 Language=Russian
 Система групповой политики должна вызывать расширения в синхронном, не фоновом режиме обновления.
 .
@@ -12411,6 +14266,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DRIVER_BLOCKED
 Language=English
+This driver has been blocked from loading.
+.
+Language=Spanish
 This driver has been blocked from loading.
 .
 Language=Russian
@@ -12433,6 +14291,9 @@ SymbolicName=ERROR_INVALID_IMPORT_OF_NON_DLL
 Language=English
 A dynamic link library (DLL) referenced a module that was neither a DLL nor the process's executable image.
 .
+Language=Spanish
+A dynamic link library (DLL) referenced a module that was neither a DLL nor the process's executable image.
+.
 Language=Russian
 Библиотека, на которую ссылается модуль, не является библиотекой динамической компоновки (DLL) или исполняемым модулем.
 .
@@ -12451,6 +14312,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ACCESS_DISABLED_WEBBLADE
 Language=English
+Orosi cannot open this program since it has been disabled.
+.
+Language=Spanish
 Orosi cannot open this program since it has been disabled.
 .
 Language=Russian
@@ -12473,6 +14337,9 @@ SymbolicName=ERROR_ACCESS_DISABLED_WEBBLADE_TAMPER
 Language=English
 Orosi cannot open this program because the license enforcement system has been tampered with or become corrupted.
 .
+Language=Spanish
+Orosi cannot open this program because the license enforcement system has been tampered with or become corrupted.
+.
 Language=Russian
 Orosi не удается открыть эту программу, так как система учета лицензий изменена или повреждена.
 .
@@ -12491,6 +14358,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RECOVERY_FAILURE
 Language=English
+A transaction recovery failed.
+.
+Language=Spanish
 A transaction recovery failed.
 .
 Language=Russian
@@ -12513,6 +14383,9 @@ SymbolicName=ERROR_ALREADY_FIBER
 Language=English
 The current thread has already been converted to a fiber.
 .
+Language=Spanish
+The current thread has already been converted to a fiber.
+.
 Language=Russian
 Текущий поток уже преобразован в нить.
 .
@@ -12531,6 +14404,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ALREADY_THREAD
 Language=English
+The current thread has already been converted from a fiber.
+.
+Language=Spanish
 The current thread has already been converted from a fiber.
 .
 Language=Russian
@@ -12553,6 +14429,9 @@ SymbolicName=ERROR_STACK_BUFFER_OVERRUN
 Language=English
 The system detected an overrun of a stack-based buffer in this application. This overrun could potentially allow a malicious user to gain control of this application.
 .
+Language=Spanish
+The system detected an overrun of a stack-based buffer in this application. This overrun could potentially allow a malicious user to gain control of this application.
+.
 Language=Russian
 Обнаружено переполнение стекового буфера в данном приложении. Это переполнение может позволить злоумышленнику получить управление над данным приложением.
 .
@@ -12571,6 +14450,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PARAMETER_QUOTA_EXCEEDED
 Language=English
+Data present in one of the parameters is more than the function can operate on.
+.
+Language=Spanish
 Data present in one of the parameters is more than the function can operate on.
 .
 Language=Russian
@@ -12593,6 +14475,9 @@ SymbolicName=ERROR_DEBUGGER_INACTIVE
 Language=English
 An attempt to do an operation on a debug object failed because the object is in the process of being deleted.
 .
+Language=Spanish
+An attempt to do an operation on a debug object failed because the object is in the process of being deleted.
+.
 Language=Russian
 Не удалось выполнить операцию над объектом отладки, так как он удаляется.
 .
@@ -12611,6 +14496,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DELAY_LOAD_FAILED
 Language=English
+An attempt to delay-load a .dll or get a function address in a delay-loaded .dll failed.
+.
+Language=Spanish
 An attempt to delay-load a .dll or get a function address in a delay-loaded .dll failed.
 .
 Language=Russian
@@ -12633,6 +14521,9 @@ SymbolicName=ERROR_VDM_DISALLOWED
 Language=English
 %1 is a 16-bit application. You do not have permissions to execute 16-bit applications. Check your permissions with your system administrator.
 .
+Language=Spanish
+%1 is a 16-bit application. You do not have permissions to execute 16-bit applications. Check your permissions with your system administrator.
+.
 Language=Russian
 "%1" является 16-битным приложением. Вы не имеете прав доступа для выполнения 16-битных приложений. Проверьте ваши права доступа с вашим системным администратором.
 .
@@ -12651,6 +14542,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNIDENTIFIED_ERROR
 Language=English
+Insufficient information exists to identify the cause of failure.
+.
+Language=Spanish
 Insufficient information exists to identify the cause of failure.
 .
 Language=Russian
@@ -12673,6 +14567,9 @@ SymbolicName=ERROR_INVALID_BANDWIDTH_PARAMETERS
 Language=English
 An invalid budget or period parameter was specified.
 .
+Language=Spanish
+An invalid budget or period parameter was specified.
+.
 Language=Russian
 В динамическую функцию C передан неверный параметр.
 .
@@ -12691,6 +14588,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_AFFINITY_NOT_COMPATIBLE
 Language=English
+An attempt was made to join a thread to a reserve whose affinity did not intersect the reserve affinity or an attempt was made to associate a process with a reserve whose affinity did not intersect the reserve affinity.
+.
+Language=Spanish
 An attempt was made to join a thread to a reserve whose affinity did not intersect the reserve affinity or an attempt was made to associate a process with a reserve whose affinity did not intersect the reserve affinity.
 .
 Language=Russian
@@ -12713,6 +14613,9 @@ SymbolicName=ERROR_THREAD_ALREADY_IN_RESERVE
 Language=English
 An attempt was made to join a thread to a reserve which was already joined to another reserve.
 .
+Language=Spanish
+An attempt was made to join a thread to a reserve which was already joined to another reserve.
+.
 Language=Russian
 Не удалось запустить эту службу, так как одна или несколько служб одного процесса имеют несовместимый параметр типа SID службы. Служба с ограниченным типом SID может сосуществовать в одном и том же процессе только с другими службами с ограниченным типом SID. Если тип SID для этой службы только что настроен, необходимо перезапустить хост-процесс, чтобы запустить эту службу.
 .
@@ -12731,6 +14634,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_THREAD_NOT_IN_RESERVE
 Language=English
+An attempt was made to disjoin a thread from a reserve, but the thread was not joined to the reserve.
+.
+Language=Spanish
 An attempt was made to disjoin a thread from a reserve, but the thread was not joined to the reserve.
 .
 Language=Russian
@@ -12753,6 +14659,9 @@ SymbolicName=ERROR_THREAD_PROCESS_IN_RESERVE
 Language=English
 An attempt was made to disjoin a thread from a reserve whose process is associated with a reserve.
 .
+Language=Spanish
+An attempt was made to disjoin a thread from a reserve whose process is associated with a reserve.
+.
 Language=Russian
 Операция попыталась превысить установленный предел.
 .
@@ -12771,6 +14680,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PROCESS_ALREADY_IN_RESERVE
 Language=English
+An attempt was made to associate a process with a reserve that was already associated with a reserve.
+.
+Language=Spanish
 An attempt was made to associate a process with a reserve that was already associated with a reserve.
 .
 Language=Russian
@@ -12793,6 +14705,9 @@ SymbolicName=ERROR_PROCESS_NOT_IN_RESERVE
 Language=English
 An attempt was made to disassociate a process from a reserve, but the process did not have an associated reserve.
 .
+Language=Spanish
+An attempt was made to disassociate a process from a reserve, but the process did not have an associated reserve.
+.
 Language=Russian
 Клиент уведомлений службы значительно отстает от текущего состояния служб в системе.
 .
@@ -12811,6 +14726,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PROCESS_THREADS_IN_RESERVE
 Language=English
+An attempt was made to associate a process with a reserve, but the process contained thread joined to a reserve.
+.
+Language=Spanish
 An attempt was made to associate a process with a reserve, but the process contained thread joined to a reserve.
 .
 Language=Russian
@@ -12834,6 +14752,9 @@ SymbolicName=ERROR_AFFINITY_NOT_SET_IN_RESERVE
 Language=English
 An attempt was made to set the affinity of a thread or a process, but the thread or process was joined or associated with a reserve.
 .
+Language=Spanish
+An attempt was made to set the affinity of a thread or a process, but the thread or process was joined or associated with a reserve.
+.
 Language=Russian
 Требуемая операция с файлами завершилась сбоем, так как политика хранилища блокирует этот тип файлов. За дополнительными сведениями обратитесь к системному администратору.
 .
@@ -12852,6 +14773,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IMPLEMENTATION_LIMIT
 Language=English
+An operation attempted to exceed an implementation-defined limit.
+.
+Language=Spanish
 An operation attempted to exceed an implementation-defined limit.
 .
 Language=Russian
@@ -12874,6 +14798,9 @@ SymbolicName=ERROR_DS_CACHE_ONLY
 Language=English
 The requested object is for internal DS operations only.
 .
+Language=Spanish
+The requested object is for internal DS operations only.
+.
 Language=Russian
 Поток, задействованный в данной операции, не отвечает.
 .
@@ -12893,6 +14820,9 @@ Facility=System
 SymbolicName=ERROR_NOT_ALL_ASSIGNED
 Language=English
 Not all privileges referenced are assigned to the caller.
+.
+Language=Spanish
+No todos los privilegios a los que se hace referencia están asignados al autor de la llamada.
 .
 Language=Russian
 Вызывающая сторона не обладает всеми необходимыми правами доступа.
@@ -12914,6 +14844,9 @@ SymbolicName=ERROR_SOME_NOT_MAPPED
 Language=English
 Some mapping between account names and security IDs was not done.
 .
+Language=Spanish
+No se realizaron algunas asignaciones entre nombres de cuenta e identificadores de seguridad.
+.
 Language=Russian
 Некоторые соответствия между именами пользователей и идентификаторами безопасности не были установлены.
 .
@@ -12933,6 +14866,9 @@ Facility=System
 SymbolicName=ERROR_NO_QUOTAS_FOR_ACCOUNT
 Language=English
 No system quota limits are specifically set for this account.
+.
+Language=Spanish
+No hay límites de cuota del sistema establecidos específicamente para esta cuenta.
 .
 Language=Russian
 Системные квоты для данной учетной записи не установлены.
@@ -12954,6 +14890,9 @@ SymbolicName=ERROR_LOCAL_USER_SESSION_KEY
 Language=English
 No encryption key is available. A well-known encryption key was returned.
 .
+Language=Spanish
+No hay ninguna clave de cifrado disponible. Se devolvió una clave de cifrado conocida.
+.
 Language=Russian
 Ключ шифрования недоступен. Возвращен общедоступный ключ.
 .
@@ -12973,6 +14912,9 @@ Facility=System
 SymbolicName=ERROR_NULL_LM_PASSWORD
 Language=English
 The password is too complex to be converted to a LAN Manager password. The LAN Manager password returned is a NULL string.
+.
+Language=Spanish
+La contraseña es demasiado compleja para convertirla en una contraseña de LAN Manager. La contraseña de LAN Manager devuelta es una cadena NULL.
 .
 Language=Russian
 Пароль слишком сложен и не может быть преобразован в пароль LAN Manager. Вместо пароля LAN Manager была возвращена пустая строка.
@@ -12994,6 +14936,9 @@ SymbolicName=ERROR_UNKNOWN_REVISION
 Language=English
 The revision level is unknown.
 .
+Language=Spanish
+El nivel de revisión es desconocido.
+.
 Language=Russian
 Уровень редакции неизвестен.
 .
@@ -13013,6 +14958,9 @@ Facility=System
 SymbolicName=ERROR_REVISION_MISMATCH
 Language=English
 Indicates two revision levels are incompatible.
+.
+Language=Spanish
+Indica que dos niveles de revisión son incompatibles.
 .
 Language=Russian
 Два уровня редакции являются несовместимыми.
@@ -13034,6 +14982,9 @@ SymbolicName=ERROR_INVALID_OWNER
 Language=English
 This security ID may not be assigned as the owner of this object.
 .
+Language=Spanish
+Este identificador de seguridad no se puede asignar como propietario de este objeto.
+.
 Language=Russian
 Этот идентификатор безопасности не может быть назначен владельцем этого объекта.
 .
@@ -13053,6 +15004,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_PRIMARY_GROUP
 Language=English
 This security ID may not be assigned as the primary group of an object.
+.
+Language=Spanish
+Este identificador de seguridad no se puede asignar como grupo principal de un objeto.
 .
 Language=Russian
 Этот идентификатор безопасности не может быть назначен основной группой объекта.
@@ -13074,6 +15028,9 @@ SymbolicName=ERROR_NO_IMPERSONATION_TOKEN
 Language=English
 An attempt has been made to operate on an impersonation token by a thread that is not currently impersonating a client.
 .
+Language=Spanish
+Un subproceso que no está suplantando a un cliente intentó operar con un token de suplantación.
+.
 Language=Russian
 Предпринята попытка использования элемента олицетворения потоком команд, который в данное время не олицетворяет клиента.
 .
@@ -13093,6 +15050,9 @@ Facility=System
 SymbolicName=ERROR_CANT_DISABLE_MANDATORY
 Language=English
 The group may not be disabled.
+.
+Language=Spanish
+El grupo no se puede deshabilitar.
 .
 Language=Russian
 Эту группу невозможно отключить.
@@ -13114,6 +15074,9 @@ SymbolicName=ERROR_NO_LOGON_SERVERS
 Language=English
 There are currently no logon servers available to service the logon request.
 .
+Language=Spanish
+Actualmente no hay servidores de inicio de sesión disponibles para atender la solicitud de inicio de sesión.
+.
 Language=Russian
 Отсутствуют серверы, которые могли бы обработать запрос на вход в сеть.
 .
@@ -13133,6 +15096,9 @@ Facility=System
 SymbolicName=ERROR_NO_SUCH_LOGON_SESSION
 Language=English
 A specified logon session does not exist. It may already have been terminated.
+.
+Language=Spanish
+La sesión de inicio especificada no existe. Es posible que ya haya finalizado.
 .
 Language=Russian
 Указанный сеанс работы не существует. Возможно, он уже  завершен.
@@ -13154,6 +15120,9 @@ SymbolicName=ERROR_NO_SUCH_PRIVILEGE
 Language=English
 A specified privilege does not exist.
 .
+Language=Spanish
+El privilegio especificado no existe.
+.
 Language=Russian
 Указанная привилегия не существует.
 .
@@ -13173,6 +15142,9 @@ Facility=System
 SymbolicName=ERROR_PRIVILEGE_NOT_HELD
 Language=English
 A required privilege is not held by the client.
+.
+Language=Spanish
+El cliente no dispone de un privilegio requerido.
 .
 Language=Russian
 Клиент не обладает требуемыми правами.
@@ -13194,6 +15166,9 @@ SymbolicName=ERROR_INVALID_ACCOUNT_NAME
 Language=English
 The name provided is not a properly formed account name.
 .
+Language=Spanish
+El nombre proporcionado no tiene el formato correcto de un nombre de cuenta.
+.
 Language=Russian
 Указанное имя не является корректным именем пользователя.
 .
@@ -13213,6 +15188,9 @@ Facility=System
 SymbolicName=ERROR_USER_EXISTS
 Language=English
 The specified user already exists.
+.
+Language=Spanish
+El usuario especificado ya existe.
 .
 Language=Russian
 Указанная учетная запись уже существует.
@@ -13234,6 +15212,9 @@ SymbolicName=ERROR_NO_SUCH_USER
 Language=English
 The specified user does not exist.
 .
+Language=Spanish
+El usuario especificado no existe.
+.
 Language=Russian
 Указанная учетная запись не существует.
 .
@@ -13253,6 +15234,9 @@ Facility=System
 SymbolicName=ERROR_GROUP_EXISTS
 Language=English
 The specified group already exists.
+.
+Language=Spanish
+El grupo especificado ya existe.
 .
 Language=Russian
 Указанная группа уже существует.
@@ -13274,6 +15258,9 @@ SymbolicName=ERROR_NO_SUCH_GROUP
 Language=English
 The specified group does not exist.
 .
+Language=Spanish
+El grupo especificado no existe.
+.
 Language=Russian
 Указанная группа не существует.
 .
@@ -13293,6 +15280,9 @@ Facility=System
 SymbolicName=ERROR_MEMBER_IN_GROUP
 Language=English
 Either the specified user account is already a member of the specified group, or the specified group cannot be deleted because it contains a member.
+.
+Language=Spanish
+La cuenta de usuario especificada ya es miembro del grupo especificado, o el grupo especificado no se puede eliminar porque contiene un miembro.
 .
 Language=Russian
 Указанный пользователь уже является членом заданной группы, либо группа не может быть удалена, так как содержит как минимум одного пользователя.
@@ -13314,6 +15304,9 @@ SymbolicName=ERROR_MEMBER_NOT_IN_GROUP
 Language=English
 The specified user account is not a member of the specified group account.
 .
+Language=Spanish
+La cuenta de usuario especificada no es miembro de la cuenta de grupo especificada.
+.
 Language=Russian
 Указанный пользователь не является членом заданной группы.
 .
@@ -13333,6 +15326,9 @@ Facility=System
 SymbolicName=ERROR_LAST_ADMIN
 Language=English
 The last remaining administration account cannot be disabled or deleted.
+.
+Language=Spanish
+La última cuenta de administración que queda no se puede deshabilitar ni eliminar.
 .
 Language=Russian
 Эта операция запрещена, так как может привести к отключению, удалению или невозможности входа учетной записи администратора.
@@ -13354,6 +15350,9 @@ SymbolicName=ERROR_WRONG_PASSWORD
 Language=English
 Unable to update the password. The value provided as the current password is incorrect.
 .
+Language=Spanish
+No se puede actualizar la contraseña. El valor proporcionado como contraseña actual es incorrecto.
+.
 Language=Russian
 Не удается обновить пароль. Текущий пароль был задан неверно.
 .
@@ -13373,6 +15372,9 @@ Facility=System
 SymbolicName=ERROR_ILL_FORMED_PASSWORD
 Language=English
 Unable to update the password. The value provided for the new password contains values that are not allowed in passwords.
+.
+Language=Spanish
+No se puede actualizar la contraseña. El valor proporcionado para la nueva contraseña contiene valores no permitidos en las contraseñas.
 .
 Language=Russian
 Не удается обновить пароль. Новый пароль содержит недопустимые символы.
@@ -13394,6 +15396,9 @@ SymbolicName=ERROR_PASSWORD_RESTRICTION
 Language=English
 Unable to update the password. The value provided for the new password does not meet the length, complexity, or history requirement of the domain.
 .
+Language=Spanish
+No se puede actualizar la contraseña. El valor proporcionado para la nueva contraseña no cumple los requisitos de longitud, complejidad o historial del dominio.
+.
 Language=Russian
 Не удается обновить пароль. Введенный пароль не обеспечивает требований домена к длине пароля, его сложности или истории обновления.
 .
@@ -13413,6 +15418,9 @@ Facility=System
 SymbolicName=ERROR_LOGON_FAILURE
 Language=English
 Logon failure: unknown user name or bad password.
+.
+Language=Spanish
+Error de inicio de sesión: nombre de usuario desconocido o contraseña incorrecta.
 .
 Language=Russian
 Неверное имя пользователя или пароль.
@@ -13434,6 +15442,9 @@ SymbolicName=ERROR_ACCOUNT_RESTRICTION
 Language=English
 Logon failure: user account restriction. Possible reasons are blank passwords not allowed, logon hour restrictions, or a policy restriction has been enforced.
 .
+Language=Spanish
+Error de inicio de sesión: restricción de cuenta de usuario. Las causas posibles son que no se permiten contraseñas en blanco, restricciones de horario de inicio de sesión o que se aplicó una restricción de directiva.
+.
 Language=Russian
 Вход этого пользователя в систему не выполнен из-за ограничений учетной записи. Например: пустые пароли не разрешены, ограничено число входов или включено ограничение политики.
 .
@@ -13453,6 +15464,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_LOGON_HOURS
 Language=English
 Logon failure: account logon time restriction violation.
+.
+Language=Spanish
+Error de inicio de sesión: infracción de la restricción de horario de inicio de sesión de la cuenta.
 .
 Language=Russian
 Вы не можете войти в систему сейчас из-за ограничений вашей учетной записи.
@@ -13474,6 +15488,9 @@ SymbolicName=ERROR_INVALID_WORKSTATION
 Language=English
 Logon failure: user not allowed to log on to this computer.
 .
+Language=Spanish
+Error de inicio de sesión: el usuario no tiene permiso para iniciar sesión en este equipo.
+.
 Language=Russian
 Этому пользователю не разрешен вход в систему на этом компьютере.
 .
@@ -13493,6 +15510,9 @@ Facility=System
 SymbolicName=ERROR_PASSWORD_EXPIRED
 Language=English
 Logon failure: the specified account password has expired.
+.
+Language=Spanish
+Error de inicio de sesión: la contraseña de la cuenta especificada expiró.
 .
 Language=Russian
 Срок действия пароля для этой учетной записи истек.
@@ -13514,6 +15534,9 @@ SymbolicName=ERROR_ACCOUNT_DISABLED
 Language=English
 Logon failure: account currently disabled.
 .
+Language=Spanish
+Error de inicio de sesión: la cuenta está deshabilitada actualmente.
+.
 Language=Russian
 Вход этого пользователя в систему невозможен, так как эта учетная запись сейчас отключена.
 .
@@ -13533,6 +15556,9 @@ Facility=System
 SymbolicName=ERROR_NONE_MAPPED
 Language=English
 No mapping between account names and security IDs was done.
+.
+Language=Spanish
+No se realizó ninguna asignación entre nombres de cuenta e identificadores de seguridad.
 .
 Language=Russian
 Сопоставление между именами пользователей и идентификаторами безопасности не было произведено.
@@ -13554,6 +15580,9 @@ SymbolicName=ERROR_TOO_MANY_LUIDS_REQUESTED
 Language=English
 Too many local user identifiers (LUIDs) were requested at one time.
 .
+Language=Spanish
+Se solicitaron demasiados identificadores de usuario local (LUID) a la vez.
+.
 Language=Russian
 Одновременно запрошено слишком много локальных кодов пользователей.
 .
@@ -13573,6 +15602,9 @@ Facility=System
 SymbolicName=ERROR_LUIDS_EXHAUSTED
 Language=English
 No more local user identifiers (LUIDs) are available.
+.
+Language=Spanish
+No hay más identificadores de usuario local (LUID) disponibles.
 .
 Language=Russian
 Дополнительные локальные коды пользователей недоступны.
@@ -13594,6 +15626,9 @@ SymbolicName=ERROR_INVALID_SUB_AUTHORITY
 Language=English
 The subauthority part of a security ID is invalid for this particular use.
 .
+Language=Spanish
+La parte de subautoridad de un identificador de seguridad no es válida para este uso concreto.
+.
 Language=Russian
 Часть "subauthority" идентификатора безопасности недействительна для этого конкретного использования.
 .
@@ -13613,6 +15648,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_ACL
 Language=English
 The access control list (ACL) structure is invalid.
+.
+Language=Spanish
+La estructura de la lista de control de acceso (ACL) no es válida.
 .
 Language=Russian
 Список управления доступом (ACL) имеет неверную структуру.
@@ -13634,6 +15672,9 @@ SymbolicName=ERROR_INVALID_SID
 Language=English
 The security ID structure is invalid.
 .
+Language=Spanish
+La estructura del identificador de seguridad no es válida.
+.
 Language=Russian
 Идентификатор безопасности имеет неверную структуру.
 .
@@ -13653,6 +15694,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_SECURITY_DESCR
 Language=English
 The security descriptor structure is invalid.
+.
+Language=Spanish
+La estructura del descriptor de seguridad no es válida.
 .
 Language=Russian
 Дескриптор защиты данных имеет неверную структуру.
@@ -13674,6 +15718,9 @@ SymbolicName=ERROR_BAD_INHERITANCE_ACL
 Language=English
 The inherited access control list (ACL) or access control entry (ACE) could not be built.
 .
+Language=Spanish
+No se pudo generar la lista de control de acceso (ACL) o la entrada de control de acceso (ACE) heredada.
+.
 Language=Russian
 Не удается построить список управления доступом (ACL) или элемент этого списка (ACE).
 .
@@ -13692,6 +15739,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SERVER_DISABLED
 Language=English
+The server is currently disabled.
+.
+Language=Spanish
 The server is currently disabled.
 .
 Language=Russian
@@ -13714,6 +15764,9 @@ SymbolicName=ERROR_SERVER_NOT_DISABLED
 Language=English
 The server is currently enabled.
 .
+Language=Spanish
+The server is currently enabled.
+.
 Language=Russian
 Сервер в настоящее время включен.
 .
@@ -13732,6 +15785,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_ID_AUTHORITY
 Language=English
+The value provided was an invalid value for an identifier authority.
+.
+Language=Spanish
 The value provided was an invalid value for an identifier authority.
 .
 Language=Russian
@@ -13754,6 +15810,9 @@ SymbolicName=ERROR_ALLOTTED_SPACE_EXCEEDED
 Language=English
 No more memory is available for security information updates.
 .
+Language=Spanish
+No more memory is available for security information updates.
+.
 Language=Russian
 Недостаточно памяти для обновления сведений, относящихся к защите данных.
 .
@@ -13772,6 +15831,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_GROUP_ATTRIBUTES
 Language=English
+The specified attributes are invalid, or incompatible with the attributes for the group as a whole.
+.
+Language=Spanish
 The specified attributes are invalid, or incompatible with the attributes for the group as a whole.
 .
 Language=Russian
@@ -13794,6 +15856,9 @@ SymbolicName=ERROR_BAD_IMPERSONATION_LEVEL
 Language=English
 Either a required impersonation level was not provided, or the provided impersonation level is invalid.
 .
+Language=Spanish
+Either a required impersonation level was not provided, or the provided impersonation level is invalid.
+.
 Language=Russian
 Требуемый уровень олицетворения не обеспечен, или обеспеченный уровень неверен.
 .
@@ -13812,6 +15877,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CANT_OPEN_ANONYMOUS
 Language=English
+Cannot open an anonymous level security token.
+.
+Language=Spanish
 Cannot open an anonymous level security token.
 .
 Language=Russian
@@ -13834,6 +15902,9 @@ SymbolicName=ERROR_BAD_VALIDATION_CLASS
 Language=English
 The validation information class requested was invalid.
 .
+Language=Spanish
+The validation information class requested was invalid.
+.
 Language=Russian
 Запрошен неправильный класс сведений для проверки.
 .
@@ -13852,6 +15923,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_TOKEN_TYPE
 Language=English
+The type of the token is inappropriate for its attempted use.
+.
+Language=Spanish
 The type of the token is inappropriate for its attempted use.
 .
 Language=Russian
@@ -13874,6 +15948,9 @@ SymbolicName=ERROR_NO_SECURITY_ON_OBJECT
 Language=English
 Unable to perform a security operation on an object that has no associated security.
 .
+Language=Spanish
+Unable to perform a security operation on an object that has no associated security.
+.
 Language=Russian
 Операция, связанная с защитой данных, не может быть выполнена для незащищенного объекта.
 .
@@ -13892,6 +15969,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CANT_ACCESS_DOMAIN_INFO
 Language=English
+Configuration information could not be read from the domain controller, either because the machine is unavailable, or access has been denied.
+.
+Language=Spanish
 Configuration information could not be read from the domain controller, either because the machine is unavailable, or access has been denied.
 .
 Language=Russian
@@ -13914,6 +15994,9 @@ SymbolicName=ERROR_INVALID_SERVER_STATE
 Language=English
 The security account manager (SAM) or local security authority (LSA) server was in the wrong state to perform the security operation.
 .
+Language=Spanish
+The security account manager (SAM) or local security authority (LSA) server was in the wrong state to perform the security operation.
+.
 Language=Russian
 Диспетчер защиты (SAM) или локальный сервер (LSA) не смог выполнить требуемую операцию.
 .
@@ -13932,6 +16015,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_DOMAIN_STATE
 Language=English
+The domain was in the wrong state to perform the security operation.
+.
+Language=Spanish
 The domain was in the wrong state to perform the security operation.
 .
 Language=Russian
@@ -13954,6 +16040,9 @@ SymbolicName=ERROR_INVALID_DOMAIN_ROLE
 Language=English
 This operation is only allowed for the Primary Domain Controller of the domain.
 .
+Language=Spanish
+This operation is only allowed for the Primary Domain Controller of the domain.
+.
 Language=Russian
 Операция разрешена только для основного контроллера домена.
 .
@@ -13972,6 +16061,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_SUCH_DOMAIN
 Language=English
+The specified domain either does not exist or could not be contacted.
+.
+Language=Spanish
 The specified domain either does not exist or could not be contacted.
 .
 Language=Russian
@@ -13994,6 +16086,9 @@ SymbolicName=ERROR_DOMAIN_EXISTS
 Language=English
 The specified domain already exists.
 .
+Language=Spanish
+The specified domain already exists.
+.
 Language=Russian
 Указанный домен уже существует.
 .
@@ -14012,6 +16107,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DOMAIN_LIMIT_EXCEEDED
 Language=English
+An attempt was made to exceed the limit on the number of domains per server.
+.
+Language=Spanish
 An attempt was made to exceed the limit on the number of domains per server.
 .
 Language=Russian
@@ -14034,6 +16132,9 @@ SymbolicName=ERROR_INTERNAL_DB_CORRUPTION
 Language=English
 Unable to complete the requested operation because of either a catastrophic media failure or a data structure corruption on the disk.
 .
+Language=Spanish
+Unable to complete the requested operation because of either a catastrophic media failure or a data structure corruption on the disk.
+.
 Language=Russian
 Не удается завершить требуемую операцию из-за сбоев в данных на диске или неустранимой ошибки носителя.
 .
@@ -14052,6 +16153,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INTERNAL_ERROR
 Language=English
+An internal error occurred.
+.
+Language=Spanish
 An internal error occurred.
 .
 Language=Russian
@@ -14074,6 +16178,9 @@ SymbolicName=ERROR_GENERIC_NOT_MAPPED
 Language=English
 Generic access types were contained in an access mask which should already be mapped to nongeneric types.
 .
+Language=Spanish
+Generic access types were contained in an access mask which should already be mapped to nongeneric types.
+.
 Language=Russian
 Универсальные типы доступа содержатся в маске доступа, которая должна была уже быть связана с нестандартными типами.
 .
@@ -14092,6 +16199,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_DESCRIPTOR_FORMAT
 Language=English
+A security descriptor is not in the right format (absolute or self-relative).
+.
+Language=Spanish
 A security descriptor is not in the right format (absolute or self-relative).
 .
 Language=Russian
@@ -14114,6 +16224,9 @@ SymbolicName=ERROR_NOT_LOGON_PROCESS
 Language=English
 The requested action is restricted for use by logon processes only. The calling process has not registered as a logon process.
 .
+Language=Spanish
+The requested action is restricted for use by logon processes only. The calling process has not registered as a logon process.
+.
 Language=Russian
 Выполнение запрошенной операции разрешено только для процессов входа в систему. Вызывающий процесс не зарегистрирован как процесс входа в систему.
 .
@@ -14132,6 +16245,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_LOGON_SESSION_EXISTS
 Language=English
+Cannot start a new logon session with an ID that is already in use.
+.
+Language=Spanish
 Cannot start a new logon session with an ID that is already in use.
 .
 Language=Russian
@@ -14154,6 +16270,9 @@ SymbolicName=ERROR_NO_SUCH_PACKAGE
 Language=English
 A specified authentication package is unknown.
 .
+Language=Spanish
+A specified authentication package is unknown.
+.
 Language=Russian
 Пакет проверки подлинности не опознан.
 .
@@ -14172,6 +16291,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_LOGON_SESSION_STATE
 Language=English
+The logon session is not in a state that is consistent with the requested operation.
+.
+Language=Spanish
 The logon session is not in a state that is consistent with the requested operation.
 .
 Language=Russian
@@ -14194,6 +16316,9 @@ SymbolicName=ERROR_LOGON_SESSION_COLLISION
 Language=English
 The logon session ID is already in use.
 .
+Language=Spanish
+The logon session ID is already in use.
+.
 Language=Russian
 Код сеанса входа в систему уже используется.
 .
@@ -14212,6 +16337,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_LOGON_TYPE
 Language=English
+A logon request contained an invalid logon type value.
+.
+Language=Spanish
 A logon request contained an invalid logon type value.
 .
 Language=Russian
@@ -14234,6 +16362,9 @@ SymbolicName=ERROR_CANNOT_IMPERSONATE
 Language=English
 Unable to impersonate using a named pipe until data has been read from that pipe.
 .
+Language=Spanish
+Unable to impersonate using a named pipe until data has been read from that pipe.
+.
 Language=Russian
 Невозможно обеспечить олицетворение через именованный канал до тех пор, пока данные не считаны из этого канала.
 .
@@ -14252,6 +16383,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RXACT_INVALID_STATE
 Language=English
+The transaction state of a registry subtree is incompatible with the requested operation.
+.
+Language=Spanish
 The transaction state of a registry subtree is incompatible with the requested operation.
 .
 Language=Russian
@@ -14274,6 +16408,9 @@ SymbolicName=ERROR_RXACT_COMMIT_FAILURE
 Language=English
 An internal security database corruption has been encountered.
 .
+Language=Spanish
+An internal security database corruption has been encountered.
+.
 Language=Russian
 База данных защиты повреждена.
 .
@@ -14292,6 +16429,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SPECIAL_ACCOUNT
 Language=English
+Cannot perform this operation on built-in accounts.
+.
+Language=Spanish
 Cannot perform this operation on built-in accounts.
 .
 Language=Russian
@@ -14314,6 +16454,9 @@ SymbolicName=ERROR_SPECIAL_GROUP
 Language=English
 Cannot perform this operation on this built-in special group.
 .
+Language=Spanish
+Cannot perform this operation on this built-in special group.
+.
 Language=Russian
 Операция не предназначена для встроенной специальной группы.
 .
@@ -14332,6 +16475,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SPECIAL_USER
 Language=English
+Cannot perform this operation on this built-in special user.
+.
+Language=Spanish
 Cannot perform this operation on this built-in special user.
 .
 Language=Russian
@@ -14354,6 +16500,9 @@ SymbolicName=ERROR_MEMBERS_PRIMARY_GROUP
 Language=English
 The user cannot be removed from a group because the group is currently the user's primary group.
 .
+Language=Spanish
+The user cannot be removed from a group because the group is currently the user's primary group.
+.
 Language=Russian
 Невозможно удалить пользователя из группы, так как она является для него основной.
 .
@@ -14372,6 +16521,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TOKEN_ALREADY_IN_USE
 Language=English
+The token is already in use as a primary token.
+.
+Language=Spanish
 The token is already in use as a primary token.
 .
 Language=Russian
@@ -14394,6 +16546,9 @@ SymbolicName=ERROR_NO_SUCH_ALIAS
 Language=English
 The specified local group does not exist.
 .
+Language=Spanish
+The specified local group does not exist.
+.
 Language=Russian
 Указанная локальная группа не существует.
 .
@@ -14412,6 +16567,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MEMBER_NOT_IN_ALIAS
 Language=English
+The specified account name is not a member of the local group.
+.
+Language=Spanish
 The specified account name is not a member of the local group.
 .
 Language=Russian
@@ -14434,6 +16592,9 @@ SymbolicName=ERROR_MEMBER_IN_ALIAS
 Language=English
 The specified account name is already a member of the local group.
 .
+Language=Spanish
+The specified account name is already a member of the local group.
+.
 Language=Russian
 Указанная учетная запись уже входит в эту группу.
 .
@@ -14452,6 +16613,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ALIAS_EXISTS
 Language=English
+The specified local group already exists.
+.
+Language=Spanish
 The specified local group already exists.
 .
 Language=Russian
@@ -14474,6 +16638,9 @@ SymbolicName=ERROR_LOGON_NOT_GRANTED
 Language=English
 Logon failure: the user has not been granted the requested logon type at this computer.
 .
+Language=Spanish
+Logon failure: the user has not been granted the requested logon type at this computer.
+.
 Language=Russian
 Вход в систему не произведен: выбранный режим входа для данного пользователя на этом компьютере не предусмотрен.
 .
@@ -14492,6 +16659,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TOO_MANY_SECRETS
 Language=English
+The maximum number of secrets that may be stored in a single system has been exceeded.
+.
+Language=Spanish
 The maximum number of secrets that may be stored in a single system has been exceeded.
 .
 Language=Russian
@@ -14514,6 +16684,9 @@ SymbolicName=ERROR_SECRET_TOO_LONG
 Language=English
 The length of a secret exceeds the maximum length allowed.
 .
+Language=Spanish
+The length of a secret exceeds the maximum length allowed.
+.
 Language=Russian
 Длина защищенных данных превышает максимально возможную.
 .
@@ -14532,6 +16705,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INTERNAL_DB_ERROR
 Language=English
+The local security authority database contains an internal inconsistency.
+.
+Language=Spanish
 The local security authority database contains an internal inconsistency.
 .
 Language=Russian
@@ -14554,6 +16730,9 @@ SymbolicName=ERROR_TOO_MANY_CONTEXT_IDS
 Language=English
 During a logon attempt, the user's security context accumulated too many security IDs.
 .
+Language=Spanish
+During a logon attempt, the user's security context accumulated too many security IDs.
+.
 Language=Russian
 При попытке входа в систему контекст безопасности пользователя накопил слишком много идентификаторов безопасности.
 .
@@ -14572,6 +16751,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_LOGON_TYPE_NOT_GRANTED
 Language=English
+Logon failure: the user has not been granted the requested logon type at this computer.
+.
+Language=Spanish
 Logon failure: the user has not been granted the requested logon type at this computer.
 .
 Language=Russian
@@ -14594,6 +16776,9 @@ SymbolicName=ERROR_NT_CROSS_ENCRYPTION_REQUIRED
 Language=English
 A cross-encrypted password is necessary to change a user password.
 .
+Language=Spanish
+A cross-encrypted password is necessary to change a user password.
+.
 Language=Russian
 Для смены пароля необходим зашифрованный пароль.
 .
@@ -14612,6 +16797,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_SUCH_MEMBER
 Language=English
+A new member could not be added to or removed from the local group because the member does not exist.
+.
+Language=Spanish
 A new member could not be added to or removed from the local group because the member does not exist.
 .
 Language=Russian
@@ -14634,6 +16822,9 @@ SymbolicName=ERROR_INVALID_MEMBER
 Language=English
 A new member could not be added to a local group because the member has the wrong account type.
 .
+Language=Spanish
+A new member could not be added to a local group because the member has the wrong account type.
+.
 Language=Russian
 Добавление нового члена в локальную группу невозможно, так как он имеет неправильный тип учетной записи.
 .
@@ -14652,6 +16843,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TOO_MANY_SIDS
 Language=English
+Too many security IDs have been specified.
+.
+Language=Spanish
 Too many security IDs have been specified.
 .
 Language=Russian
@@ -14674,6 +16868,9 @@ SymbolicName=ERROR_LM_CROSS_ENCRYPTION_REQUIRED
 Language=English
 A cross-encrypted password is necessary to change this user password.
 .
+Language=Spanish
+A cross-encrypted password is necessary to change this user password.
+.
 Language=Russian
 Для смены пароля необходим зашифрованный пароль.
 .
@@ -14692,6 +16889,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_INHERITANCE
 Language=English
+Indicates an ACL contains no inheritable components.
+.
+Language=Spanish
 Indicates an ACL contains no inheritable components.
 .
 Language=Russian
@@ -14714,6 +16914,9 @@ SymbolicName=ERROR_FILE_CORRUPT
 Language=English
 The file or directory is corrupted and unreadable.
 .
+Language=Spanish
+The file or directory is corrupted and unreadable.
+.
 Language=Russian
 Файл или папка повреждены. Чтение невозможно.
 .
@@ -14732,6 +16935,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DISK_CORRUPT
 Language=English
+The disk structure is corrupted and unreadable.
+.
+Language=Spanish
 The disk structure is corrupted and unreadable.
 .
 Language=Russian
@@ -14754,6 +16960,9 @@ SymbolicName=ERROR_NO_USER_SESSION_KEY
 Language=English
 There is no user session key for the specified logon session.
 .
+Language=Spanish
+There is no user session key for the specified logon session.
+.
 Language=Russian
 Для заданного сеанса входа в систему отсутствует раздел сеанса пользователя.
 .
@@ -14772,6 +16981,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_LICENSE_QUOTA_EXCEEDED
 Language=English
+The service being accessed is licensed for a particular number of connections. No more connections can be made to the service at this time because there are already as many connections as the service can accept.
+.
+Language=Spanish
 The service being accessed is licensed for a particular number of connections. No more connections can be made to the service at this time because there are already as many connections as the service can accept.
 .
 Language=Russian
@@ -14794,6 +17006,9 @@ SymbolicName=ERROR_WRONG_TARGET_NAME
 Language=English
 Logon Failure: The target account name is incorrect.
 .
+Language=Spanish
+Logon Failure: The target account name is incorrect.
+.
 Language=Russian
 Конечная учетная запись указана неверно.
 .
@@ -14812,6 +17027,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MUTUAL_AUTH_FAILED
 Language=English
+Mutual Authentication failed. The server's password is out of date at the domain controller.
+.
+Language=Spanish
 Mutual Authentication failed. The server's password is out of date at the domain controller.
 .
 Language=Russian
@@ -14834,6 +17052,9 @@ SymbolicName=ERROR_TIME_SKEW
 Language=English
 There is a time and/or date difference between the client and server.
 .
+Language=Spanish
+There is a time and/or date difference between the client and server.
+.
 Language=Russian
 Существует разница настройки времени и/или даты между клиентом и сервером.
 .
@@ -14852,6 +17073,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CURRENT_DOMAIN_NOT_ALLOWED
 Language=English
+This operation cannot be performed on the current domain.
+.
+Language=Spanish
 This operation cannot be performed on the current domain.
 .
 Language=Russian
@@ -14874,6 +17098,9 @@ SymbolicName=ERROR_INVALID_WINDOW_HANDLE
 Language=English
 Invalid window handle.
 .
+Language=Spanish
+Identificador de ventana no válido.
+.
 Language=Russian
 Недопустимый дескриптор окна.
 .
@@ -14893,6 +17120,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_MENU_HANDLE
 Language=English
 Invalid menu handle.
+.
+Language=Spanish
+Identificador de menú no válido.
 .
 Language=Russian
 Неверный дескриптор меню.
@@ -14914,6 +17144,9 @@ SymbolicName=ERROR_INVALID_CURSOR_HANDLE
 Language=English
 Invalid cursor handle.
 .
+Language=Spanish
+Identificador de cursor no válido.
+.
 Language=Russian
 Неверный дескриптор указателя.
 .
@@ -14933,6 +17166,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_ACCEL_HANDLE
 Language=English
 Invalid accelerator table handle.
+.
+Language=Spanish
+Identificador de tabla de aceleradores no válido.
 .
 Language=Russian
 Неверный дескриптор таблицы сочетаний клавиш.
@@ -14954,6 +17190,9 @@ SymbolicName=ERROR_INVALID_HOOK_HANDLE
 Language=English
 Invalid hook handle.
 .
+Language=Spanish
+Identificador de enlace no válido.
+.
 Language=Russian
 Неверный дескриптор обработчика.
 .
@@ -14973,6 +17212,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_DWP_HANDLE
 Language=English
 Invalid handle to a multiple-window position structure.
+.
+Language=Spanish
+Identificador no válido de una estructura de posición de varias ventanas.
 .
 Language=Russian
 Неверный дескриптор многооконной структуры.
@@ -14994,6 +17236,9 @@ SymbolicName=ERROR_TLW_WITH_WSCHILD
 Language=English
 Cannot create a top-level child window.
 .
+Language=Spanish
+No se puede crear una ventana secundaria de nivel superior.
+.
 Language=Russian
 Не удается создать дочернее окно верхнего уровня.
 .
@@ -15013,6 +17258,9 @@ Facility=System
 SymbolicName=ERROR_CANNOT_FIND_WND_CLASS
 Language=English
 Cannot find window class.
+.
+Language=Spanish
+No se puede encontrar la clase de ventana.
 .
 Language=Russian
 Не удается найти класс окна.
@@ -15034,6 +17282,9 @@ SymbolicName=ERROR_WINDOW_OF_OTHER_THREAD
 Language=English
 Invalid window; it belongs to other thread.
 .
+Language=Spanish
+Ventana no válida; pertenece a otro subproceso.
+.
 Language=Russian
 Окно принадлежит другому потоку команд.
 .
@@ -15053,6 +17304,9 @@ Facility=System
 SymbolicName=ERROR_HOTKEY_ALREADY_REGISTERED
 Language=English
 Hot key is already registered.
+.
+Language=Spanish
+La tecla de acceso rápido ya está registrada.
 .
 Language=Russian
 Назначенная клавиша уже зарегистрирована.
@@ -15074,6 +17328,9 @@ SymbolicName=ERROR_CLASS_ALREADY_EXISTS
 Language=English
 Class already exists.
 .
+Language=Spanish
+La clase ya existe.
+.
 Language=Russian
 Класс уже существует.
 .
@@ -15093,6 +17350,9 @@ Facility=System
 SymbolicName=ERROR_CLASS_DOES_NOT_EXIST
 Language=English
 Class does not exist.
+.
+Language=Spanish
+La clase no existe.
 .
 Language=Russian
 Класс не существует.
@@ -15114,6 +17374,9 @@ SymbolicName=ERROR_CLASS_HAS_WINDOWS
 Language=English
 Class still has open windows.
 .
+Language=Spanish
+La clase todavía tiene ventanas abiertas.
+.
 Language=Russian
 Class still has open windows.
 .
@@ -15133,6 +17396,9 @@ Facility=System
 SymbolicName=ERROR_INVALID_INDEX
 Language=English
 Invalid index.
+.
+Language=Spanish
+Índice no válido.
 .
 Language=Russian
 Invalid index.
@@ -15154,6 +17420,9 @@ SymbolicName=ERROR_INVALID_ICON_HANDLE
 Language=English
 Invalid icon handle.
 .
+Language=Spanish
+Identificador de icono no válido.
+.
 Language=Russian
 Invalid icon handle.
 .
@@ -15173,6 +17442,9 @@ Facility=System
 SymbolicName=ERROR_PRIVATE_DIALOG_INDEX
 Language=English
 Using private DIALOG window words.
+.
+Language=Spanish
+Se están usando palabras de ventana privadas de DIALOG.
 .
 Language=Russian
 Using private DIALOG window words.
@@ -15194,6 +17466,9 @@ SymbolicName=ERROR_LISTBOX_ID_NOT_FOUND
 Language=English
 The list box identifier was not found.
 .
+Language=Spanish
+No se encontró el identificador del cuadro de lista.
+.
 Language=Russian
 The list box identifier was not found.
 .
@@ -15213,6 +17488,9 @@ Facility=System
 SymbolicName=ERROR_NO_WILDCARD_CHARACTERS
 Language=English
 No wildcards were found.
+.
+Language=Spanish
+No se encontraron caracteres comodín.
 .
 Language=Russian
 No wildcards were found.
@@ -15234,6 +17512,9 @@ SymbolicName=ERROR_CLIPBOARD_NOT_OPEN
 Language=English
 Thread does not have a clipboard open.
 .
+Language=Spanish
+El subproceso no tiene abierto el Portapapeles.
+.
 Language=Russian
 Thread does not have a clipboard open.
 .
@@ -15253,6 +17534,9 @@ Facility=System
 SymbolicName=ERROR_HOTKEY_NOT_REGISTERED
 Language=English
 Hot key is not registered.
+.
+Language=Spanish
+La tecla de acceso rápido no está registrada.
 .
 Language=Russian
 Hot key is not registered.
@@ -15274,6 +17558,9 @@ SymbolicName=ERROR_WINDOW_NOT_DIALOG
 Language=English
 The window is not a valid dialog window.
 .
+Language=Spanish
+La ventana no es una ventana de diálogo válida.
+.
 Language=Russian
 The window is not a valid dialog window.
 .
@@ -15293,6 +17580,9 @@ Facility=System
 SymbolicName=ERROR_CONTROL_ID_NOT_FOUND
 Language=English
 Control ID not found.
+.
+Language=Spanish
+No se encontró el identificador del control.
 .
 Language=Russian
 Control ID not found.
@@ -15314,6 +17604,9 @@ SymbolicName=ERROR_INVALID_COMBOBOX_MESSAGE
 Language=English
 Invalid message for a combo box because it does not have an edit control.
 .
+Language=Spanish
+Mensaje no válido para un cuadro combinado porque no tiene un control de edición.
+.
 Language=Russian
 Invalid message for a combo box because it does not have an edit control.
 .
@@ -15332,6 +17625,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WINDOW_NOT_COMBOBOX
 Language=English
+The window is not a combo box.
+.
+Language=Spanish
 The window is not a combo box.
 .
 Language=Russian
@@ -15354,6 +17650,9 @@ SymbolicName=ERROR_INVALID_EDIT_HEIGHT
 Language=English
 Height must be less than 256.
 .
+Language=Spanish
+Height must be less than 256.
+.
 Language=Russian
 Height must be less than 256.
 .
@@ -15372,6 +17671,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DC_NOT_FOUND
 Language=English
+Invalid device context (DC) handle.
+.
+Language=Spanish
 Invalid device context (DC) handle.
 .
 Language=Russian
@@ -15394,6 +17696,9 @@ SymbolicName=ERROR_INVALID_HOOK_FILTER
 Language=English
 Invalid hook procedure type.
 .
+Language=Spanish
+Invalid hook procedure type.
+.
 Language=Russian
 Invalid hook procedure type.
 .
@@ -15412,6 +17717,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_FILTER_PROC
 Language=English
+Invalid hook procedure.
+.
+Language=Spanish
 Invalid hook procedure.
 .
 Language=Russian
@@ -15434,6 +17742,9 @@ SymbolicName=ERROR_HOOK_NEEDS_HMOD
 Language=English
 Cannot set nonlocal hook without a module handle.
 .
+Language=Spanish
+Cannot set nonlocal hook without a module handle.
+.
 Language=Russian
 Cannot set nonlocal hook without a module handle.
 .
@@ -15452,6 +17763,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_GLOBAL_ONLY_HOOK
 Language=English
+This hook procedure can only be set globally.
+.
+Language=Spanish
 This hook procedure can only be set globally.
 .
 Language=Russian
@@ -15474,6 +17788,9 @@ SymbolicName=ERROR_JOURNAL_HOOK_SET
 Language=English
 The journal hook procedure is already installed.
 .
+Language=Spanish
+The journal hook procedure is already installed.
+.
 Language=Russian
 The journal hook procedure is already installed.
 .
@@ -15492,6 +17809,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_HOOK_NOT_INSTALLED
 Language=English
+The hook procedure is not installed.
+.
+Language=Spanish
 The hook procedure is not installed.
 .
 Language=Russian
@@ -15514,6 +17834,9 @@ SymbolicName=ERROR_INVALID_LB_MESSAGE
 Language=English
 Invalid message for single-selection list box.
 .
+Language=Spanish
+Invalid message for single-selection list box.
+.
 Language=Russian
 Invalid message for single-selection list box.
 .
@@ -15532,6 +17855,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SETCOUNT_ON_BAD_LB
 Language=English
+LB_SETCOUNT sent to non-lazy list box.
+.
+Language=Spanish
 LB_SETCOUNT sent to non-lazy list box.
 .
 Language=Russian
@@ -15554,6 +17880,9 @@ SymbolicName=ERROR_LB_WITHOUT_TABSTOPS
 Language=English
 This list box does not support tab stops.
 .
+Language=Spanish
+This list box does not support tab stops.
+.
 Language=Russian
 This list box does not support tab stops.
 .
@@ -15572,6 +17901,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DESTROY_OBJECT_OF_OTHER_THREAD
 Language=English
+Cannot destroy object created by another thread.
+.
+Language=Spanish
 Cannot destroy object created by another thread.
 .
 Language=Russian
@@ -15594,6 +17926,9 @@ SymbolicName=ERROR_CHILD_WINDOW_MENU
 Language=English
 Child windows cannot have menus.
 .
+Language=Spanish
+Child windows cannot have menus.
+.
 Language=Russian
 Child windows cannot have menus.
 .
@@ -15612,6 +17947,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_SYSTEM_MENU
 Language=English
+The window does not have a system menu.
+.
+Language=Spanish
 The window does not have a system menu.
 .
 Language=Russian
@@ -15634,6 +17972,9 @@ SymbolicName=ERROR_INVALID_MSGBOX_STYLE
 Language=English
 Invalid message box style.
 .
+Language=Spanish
+Invalid message box style.
+.
 Language=Russian
 Invalid message box style.
 .
@@ -15652,6 +17993,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_SPI_VALUE
 Language=English
+Invalid system-wide (SPI_*) parameter.
+.
+Language=Spanish
 Invalid system-wide (SPI_*) parameter.
 .
 Language=Russian
@@ -15674,6 +18018,9 @@ SymbolicName=ERROR_SCREEN_ALREADY_LOCKED
 Language=English
 Screen already locked.
 .
+Language=Spanish
+Screen already locked.
+.
 Language=Russian
 Screen already locked.
 .
@@ -15692,6 +18039,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_HWNDS_HAVE_DIFF_PARENT
 Language=English
+All handles to windows in a multiple-window position structure must have the same parent.
+.
+Language=Spanish
 All handles to windows in a multiple-window position structure must have the same parent.
 .
 Language=Russian
@@ -15714,6 +18064,9 @@ SymbolicName=ERROR_NOT_CHILD_WINDOW
 Language=English
 The window is not a child window.
 .
+Language=Spanish
+The window is not a child window.
+.
 Language=Russian
 The window is not a child window.
 .
@@ -15732,6 +18085,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_GW_COMMAND
 Language=English
+Invalid GW_* command.
+.
+Language=Spanish
 Invalid GW_* command.
 .
 Language=Russian
@@ -15754,6 +18110,9 @@ SymbolicName=ERROR_INVALID_THREAD_ID
 Language=English
 Invalid thread identifier.
 .
+Language=Spanish
+Invalid thread identifier.
+.
 Language=Russian
 Invalid thread identifier.
 .
@@ -15772,6 +18131,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NON_MDICHILD_WINDOW
 Language=English
+Cannot process a message from a window that is not a multiple document interface (MDI) window.
+.
+Language=Spanish
 Cannot process a message from a window that is not a multiple document interface (MDI) window.
 .
 Language=Russian
@@ -15794,6 +18156,9 @@ SymbolicName=ERROR_POPUP_ALREADY_ACTIVE
 Language=English
 Popup menu already active.
 .
+Language=Spanish
+Popup menu already active.
+.
 Language=Russian
 Popup menu already active.
 .
@@ -15812,6 +18177,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_SCROLLBARS
 Language=English
+The window does not have scroll bars.
+.
+Language=Spanish
 The window does not have scroll bars.
 .
 Language=Russian
@@ -15834,6 +18202,9 @@ SymbolicName=ERROR_INVALID_SCROLLBAR_RANGE
 Language=English
 Scroll bar range cannot be greater than MAXLONG.
 .
+Language=Spanish
+Scroll bar range cannot be greater than MAXLONG.
+.
 Language=Russian
 Scroll bar range cannot be greater than MAXLONG.
 .
@@ -15852,6 +18223,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_SHOWWIN_COMMAND
 Language=English
+Cannot show or remove the window in the way specified.
+.
+Language=Spanish
 Cannot show or remove the window in the way specified.
 .
 Language=Russian
@@ -15874,6 +18248,9 @@ SymbolicName=ERROR_NO_SYSTEM_RESOURCES
 Language=English
 Insufficient system resources exist to complete the requested service.
 .
+Language=Spanish
+Insufficient system resources exist to complete the requested service.
+.
 Language=Russian
 Insufficient system resources exist to complete the requested service.
 .
@@ -15892,6 +18269,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NONPAGED_SYSTEM_RESOURCES
 Language=English
+Insufficient system resources exist to complete the requested service.
+.
+Language=Spanish
 Insufficient system resources exist to complete the requested service.
 .
 Language=Russian
@@ -15914,6 +18294,9 @@ SymbolicName=ERROR_PAGED_SYSTEM_RESOURCES
 Language=English
 Insufficient system resources exist to complete the requested service.
 .
+Language=Spanish
+Insufficient system resources exist to complete the requested service.
+.
 Language=Russian
 Insufficient system resources exist to complete the requested service.
 .
@@ -15932,6 +18315,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WORKING_SET_QUOTA
 Language=English
+Insufficient quota to complete the requested service.
+.
+Language=Spanish
 Insufficient quota to complete the requested service.
 .
 Language=Russian
@@ -15954,6 +18340,9 @@ SymbolicName=ERROR_PAGEFILE_QUOTA
 Language=English
 Insufficient quota to complete the requested service.
 .
+Language=Spanish
+Insufficient quota to complete the requested service.
+.
 Language=Russian
 Insufficient quota to complete the requested service.
 .
@@ -15972,6 +18361,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_COMMITMENT_LIMIT
 Language=English
+The paging file is too small for this operation to complete.
+.
+Language=Spanish
 The paging file is too small for this operation to complete.
 .
 Language=Russian
@@ -15994,6 +18386,9 @@ SymbolicName=ERROR_MENU_ITEM_NOT_FOUND
 Language=English
 A menu item was not found.
 .
+Language=Spanish
+A menu item was not found.
+.
 Language=Russian
 A menu item was not found.
 .
@@ -16012,6 +18407,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_KEYBOARD_HANDLE
 Language=English
+Invalid keyboard layout handle.
+.
+Language=Spanish
 Invalid keyboard layout handle.
 .
 Language=Russian
@@ -16034,6 +18432,9 @@ SymbolicName=ERROR_HOOK_TYPE_NOT_ALLOWED
 Language=English
 Hook type not allowed.
 .
+Language=Spanish
+Hook type not allowed.
+.
 Language=Russian
 Hook type not allowed.
 .
@@ -16052,6 +18453,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION
 Language=English
+This operation requires an interactive window station.
+.
+Language=Spanish
 This operation requires an interactive window station.
 .
 Language=Russian
@@ -16074,6 +18478,9 @@ SymbolicName=ERROR_TIMEOUT
 Language=English
 This operation returned because the timeout period expired.
 .
+Language=Spanish
+This operation returned because the timeout period expired.
+.
 Language=Russian
 This operation returned because the timeout period expired.
 .
@@ -16092,6 +18499,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_MONITOR_HANDLE
 Language=English
+Invalid monitor handle.
+.
+Language=Spanish
 Invalid monitor handle.
 .
 Language=Russian
@@ -16114,6 +18524,9 @@ SymbolicName=ERROR_EVENTLOG_FILE_CORRUPT
 Language=English
 The event log file is corrupted.
 .
+Language=Spanish
+The event log file is corrupted.
+.
 Language=Russian
 The event log file is corrupted.
 .
@@ -16132,6 +18545,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EVENTLOG_CANT_START
 Language=English
+No event log file could be opened, so the event logging service did not start.
+.
+Language=Spanish
 No event log file could be opened, so the event logging service did not start.
 .
 Language=Russian
@@ -16154,6 +18570,9 @@ SymbolicName=ERROR_LOG_FILE_FULL
 Language=English
 The event log file is full.
 .
+Language=Spanish
+The event log file is full.
+.
 Language=Russian
 The event log file is full.
 .
@@ -16172,6 +18591,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EVENTLOG_FILE_CHANGED
 Language=English
+The event log file has changed between read operations.
+.
+Language=Spanish
 The event log file has changed between read operations.
 .
 Language=Russian
@@ -16194,6 +18616,9 @@ SymbolicName=ERROR_INSTALL_SERVICE_FAILURE
 Language=English
 The Orosi Installer service could not be accessed. This can occur if you are running Orosi in safe mode, or if the Orosi Installer is not correctly installed. Contact your support personnel for assistance.
 .
+Language=Spanish
+The Orosi Installer service could not be accessed. This can occur if you are running Orosi in safe mode, or if the Orosi Installer is not correctly installed. Contact your support personnel for assistance.
+.
 Language=Russian
 The Orosi Installer service could not be accessed. This can occur if you are running Orosi in safe mode, or if the Orosi Installer is not correctly installed. Contact your support personnel for assistance.
 .
@@ -16212,6 +18637,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_USEREXIT
 Language=English
+User cancelled installation.
+.
+Language=Spanish
 User cancelled installation.
 .
 Language=Russian
@@ -16234,6 +18662,9 @@ SymbolicName=ERROR_INSTALL_FAILURE
 Language=English
 Fatal error during installation.
 .
+Language=Spanish
+Fatal error during installation.
+.
 Language=Russian
 Fatal error during installation.
 .
@@ -16252,6 +18683,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_SUSPEND
 Language=English
+Installation suspended, incomplete.
+.
+Language=Spanish
 Installation suspended, incomplete.
 .
 Language=Russian
@@ -16274,6 +18708,9 @@ SymbolicName=ERROR_UNKNOWN_PRODUCT
 Language=English
 This action is only valid for products that are currently installed.
 .
+Language=Spanish
+This action is only valid for products that are currently installed.
+.
 Language=Russian
 This action is only valid for products that are currently installed.
 .
@@ -16292,6 +18729,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNKNOWN_FEATURE
 Language=English
+Feature ID not registered.
+.
+Language=Spanish
 Feature ID not registered.
 .
 Language=Russian
@@ -16314,6 +18754,9 @@ SymbolicName=ERROR_UNKNOWN_COMPONENT
 Language=English
 Component ID not registered.
 .
+Language=Spanish
+Component ID not registered.
+.
 Language=Russian
 Component ID not registered.
 .
@@ -16332,6 +18775,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNKNOWN_PROPERTY
 Language=English
+Unknown property.
+.
+Language=Spanish
 Unknown property.
 .
 Language=Russian
@@ -16354,6 +18800,9 @@ SymbolicName=ERROR_INVALID_HANDLE_STATE
 Language=English
 Handle is in an invalid state.
 .
+Language=Spanish
+Handle is in an invalid state.
+.
 Language=Russian
 Handle is in an invalid state.
 .
@@ -16372,6 +18821,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_CONFIGURATION
 Language=English
+The configuration data for this product is corrupt. Contact your support personnel.
+.
+Language=Spanish
 The configuration data for this product is corrupt. Contact your support personnel.
 .
 Language=Russian
@@ -16394,6 +18846,9 @@ SymbolicName=ERROR_INDEX_ABSENT
 Language=English
 Component qualifier not present.
 .
+Language=Spanish
+Component qualifier not present.
+.
 Language=Russian
 Component qualifier not present.
 .
@@ -16412,6 +18867,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_SOURCE_ABSENT
 Language=English
+The installation source for this product is not available. Verify that the source exists and that you can access it.
+.
+Language=Spanish
 The installation source for this product is not available. Verify that the source exists and that you can access it.
 .
 Language=Russian
@@ -16434,6 +18892,9 @@ SymbolicName=ERROR_INSTALL_PACKAGE_VERSION
 Language=English
 This installation package cannot be installed by the Orosi Installer service. You must install an Orosi service pack that contains a newer version of the Orosi Installer service.
 .
+Language=Spanish
+This installation package cannot be installed by the Orosi Installer service. You must install an Orosi service pack that contains a newer version of the Orosi Installer service.
+.
 Language=Russian
 This installation package cannot be installed by the Orosi Installer service. You must install an Orosi service pack that contains a newer version of the Orosi Installer service.
 .
@@ -16452,6 +18913,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PRODUCT_UNINSTALLED
 Language=English
+Product is uninstalled.
+.
+Language=Spanish
 Product is uninstalled.
 .
 Language=Russian
@@ -16474,6 +18938,9 @@ SymbolicName=ERROR_BAD_QUERY_SYNTAX
 Language=English
 SQL query syntax invalid or unsupported.
 .
+Language=Spanish
+SQL query syntax invalid or unsupported.
+.
 Language=Russian
 SQL query syntax invalid or unsupported.
 .
@@ -16492,6 +18959,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_FIELD
 Language=English
+Record field does not exist.
+.
+Language=Spanish
 Record field does not exist.
 .
 Language=Russian
@@ -16514,6 +18984,9 @@ SymbolicName=ERROR_DEVICE_REMOVED
 Language=English
 The device has been removed.
 .
+Language=Spanish
+The device has been removed.
+.
 Language=Russian
 The device has been removed.
 .
@@ -16532,6 +19005,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_ALREADY_RUNNING
 Language=English
+Another installation is already in progress. Complete that installation before proceeding with this install.
+.
+Language=Spanish
 Another installation is already in progress. Complete that installation before proceeding with this install.
 .
 Language=Russian
@@ -16554,6 +19030,9 @@ SymbolicName=ERROR_INSTALL_PACKAGE_OPEN_FAILED
 Language=English
 This installation package could not be opened. Verify that the package exists and that you can access it, or contact the application vendor to verify that this is a valid Windows Installer package.
 .
+Language=Spanish
+This installation package could not be opened. Verify that the package exists and that you can access it, or contact the application vendor to verify that this is a valid Windows Installer package.
+.
 Language=Russian
 This installation package could not be opened. Verify that the package exists and that you can access it, or contact the application vendor to verify that this is a valid Windows Installer package.
 .
@@ -16572,6 +19051,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_PACKAGE_INVALID
 Language=English
+This installation package could not be opened. Contact the application vendor to verify that this is a valid Windows Installer package.
+.
+Language=Spanish
 This installation package could not be opened. Contact the application vendor to verify that this is a valid Windows Installer package.
 .
 Language=Russian
@@ -16594,6 +19076,9 @@ SymbolicName=ERROR_INSTALL_UI_FAILURE
 Language=English
 There was an error starting the Orosi Installer service user interface. Contact your support personnel.
 .
+Language=Spanish
+There was an error starting the Orosi Installer service user interface. Contact your support personnel.
+.
 Language=Russian
 There was an error starting the Orosi Installer service user interface. Contact your support personnel.
 .
@@ -16612,6 +19097,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_LOG_FAILURE
 Language=English
+Error opening installation log file. Verify that the specified log file location exists and that you can write to it.
+.
+Language=Spanish
 Error opening installation log file. Verify that the specified log file location exists and that you can write to it.
 .
 Language=Russian
@@ -16634,6 +19122,9 @@ SymbolicName=ERROR_INSTALL_LANGUAGE_UNSUPPORTED
 Language=English
 The language of this installation package is not supported by your system.
 .
+Language=Spanish
+The language of this installation package is not supported by your system.
+.
 Language=Russian
 The language of this installation package is not supported by your system.
 .
@@ -16652,6 +19143,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_TRANSFORM_FAILURE
 Language=English
+Error applying transforms. Verify that the specified transform paths are valid.
+.
+Language=Spanish
 Error applying transforms. Verify that the specified transform paths are valid.
 .
 Language=Russian
@@ -16674,6 +19168,9 @@ SymbolicName=ERROR_INSTALL_PACKAGE_REJECTED
 Language=English
 This installation is forbidden by system policy. Contact your system administrator.
 .
+Language=Spanish
+This installation is forbidden by system policy. Contact your system administrator.
+.
 Language=Russian
 This installation is forbidden by system policy. Contact your system administrator.
 .
@@ -16692,6 +19189,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FUNCTION_NOT_CALLED
 Language=English
+Function could not be executed.
+.
+Language=Spanish
 Function could not be executed.
 .
 Language=Russian
@@ -16714,6 +19214,9 @@ SymbolicName=ERROR_FUNCTION_FAILED
 Language=English
 Function failed during execution.
 .
+Language=Spanish
+Function failed during execution.
+.
 Language=Russian
 Function failed during execution.
 .
@@ -16732,6 +19235,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_TABLE
 Language=English
+Invalid or unknown table specified.
+.
+Language=Spanish
 Invalid or unknown table specified.
 .
 Language=Russian
@@ -16754,6 +19260,9 @@ SymbolicName=ERROR_DATATYPE_MISMATCH
 Language=English
 Data supplied is of wrong type.
 .
+Language=Spanish
+Data supplied is of wrong type.
+.
 Language=Russian
 Data supplied is of wrong type.
 .
@@ -16772,6 +19281,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNSUPPORTED_TYPE
 Language=English
+Data of this type is not supported.
+.
+Language=Spanish
 Data of this type is not supported.
 .
 Language=Russian
@@ -16794,6 +19306,9 @@ SymbolicName=ERROR_CREATE_FAILED
 Language=English
 The Orosi Installer service failed to start. Contact your support personnel.
 .
+Language=Spanish
+The Orosi Installer service failed to start. Contact your support personnel.
+.
 Language=Russian
 The Orosi Installer service failed to start. Contact your support personnel.
 .
@@ -16812,6 +19327,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_TEMP_UNWRITABLE
 Language=English
+The Temp folder is on a drive that is full or inaccessible. Free up space on the drive or verify that you have write permission on the Temp folder.
+.
+Language=Spanish
 The Temp folder is on a drive that is full or inaccessible. Free up space on the drive or verify that you have write permission on the Temp folder.
 .
 Language=Russian
@@ -16834,6 +19352,9 @@ SymbolicName=ERROR_INSTALL_PLATFORM_UNSUPPORTED
 Language=English
 This installation package is not supported by this processor type. Contact your product vendor.
 .
+Language=Spanish
+This installation package is not supported by this processor type. Contact your product vendor.
+.
 Language=Russian
 This installation package is not supported by this processor type. Contact your product vendor.
 .
@@ -16852,6 +19373,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_NOTUSED
 Language=English
+Component not used on this computer.
+.
+Language=Spanish
 Component not used on this computer.
 .
 Language=Russian
@@ -16874,6 +19398,9 @@ SymbolicName=ERROR_PATCH_PACKAGE_OPEN_FAILED
 Language=English
 This patch package could not be opened. Verify that the patch package exists and that you can access it, or contact the application vendor to verify that this is a valid Windows Installer patch package.
 .
+Language=Spanish
+This patch package could not be opened. Verify that the patch package exists and that you can access it, or contact the application vendor to verify that this is a valid Windows Installer patch package.
+.
 Language=Russian
 This patch package could not be opened. Verify that the patch package exists and that you can access it, or contact the application vendor to verify that this is a valid Windows Installer patch package.
 .
@@ -16892,6 +19419,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PATCH_PACKAGE_INVALID
 Language=English
+This patch package could not be opened. Contact the application vendor to verify that this is a valid Windows Installer patch package.
+.
+Language=Spanish
 This patch package could not be opened. Contact the application vendor to verify that this is a valid Windows Installer patch package.
 .
 Language=Russian
@@ -16914,6 +19444,9 @@ SymbolicName=ERROR_PATCH_PACKAGE_UNSUPPORTED
 Language=English
 This patch package cannot be processed by the Orosi Installer service. You must install an Orosi service pack that contains a newer version of the Orosi Installer service.
 .
+Language=Spanish
+This patch package cannot be processed by the Orosi Installer service. You must install an Orosi service pack that contains a newer version of the Orosi Installer service.
+.
 Language=Russian
 This patch package cannot be processed by the Orosi Installer service. You must install an Orosi service pack that contains a newer version of the Orosi Installer service.
 .
@@ -16932,6 +19465,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PRODUCT_VERSION
 Language=English
+Another version of this product is already installed. Installation of this version cannot continue. To configure or remove the existing version of this product, use Add/Remove Programs on the Control Panel.
+.
+Language=Spanish
 Another version of this product is already installed. Installation of this version cannot continue. To configure or remove the existing version of this product, use Add/Remove Programs on the Control Panel.
 .
 Language=Russian
@@ -16954,6 +19490,9 @@ SymbolicName=ERROR_INVALID_COMMAND_LINE
 Language=English
 Invalid command line argument. Consult the Windows Installer SDK for detailed command line help.
 .
+Language=Spanish
+Invalid command line argument. Consult the Windows Installer SDK for detailed command line help.
+.
 Language=Russian
 Invalid command line argument. Consult the Windows Installer SDK for detailed command line help.
 .
@@ -16972,6 +19511,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_REMOTE_DISALLOWED
 Language=English
+Only administrators have permission to add, remove, or configure server software during a Terminal Services remote session. If you want to install or configure software on the server, contact your network administrator.
+.
+Language=Spanish
 Only administrators have permission to add, remove, or configure server software during a Terminal Services remote session. If you want to install or configure software on the server, contact your network administrator.
 .
 Language=Russian
@@ -16994,6 +19536,9 @@ SymbolicName=ERROR_SUCCESS_REBOOT_INITIATED
 Language=English
 The requested operation completed successfully. The system will be restarted so the changes can take effect.
 .
+Language=Spanish
+The requested operation completed successfully. The system will be restarted so the changes can take effect.
+.
 Language=Russian
 The requested operation completed successfully. The system will be restarted so the changes can take effect.
 .
@@ -17012,6 +19557,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PATCH_TARGET_NOT_FOUND
 Language=English
+The upgrade patch cannot be installed by the Orosi Installer service because the program to be upgraded may be missing, or the upgrade patch may update a different version of the program. Verify that the program to be upgraded exists on your computer and that you have the correct upgrade patch.
+.
+Language=Spanish
 The upgrade patch cannot be installed by the Orosi Installer service because the program to be upgraded may be missing, or the upgrade patch may update a different version of the program. Verify that the program to be upgraded exists on your computer and that you have the correct upgrade patch.
 .
 Language=Russian
@@ -17034,6 +19582,9 @@ SymbolicName=ERROR_PATCH_PACKAGE_REJECTED
 Language=English
 The patch package is not permitted by software restriction policy.
 .
+Language=Spanish
+The patch package is not permitted by software restriction policy.
+.
 Language=Russian
 The patch package is not permitted by software restriction policy.
 .
@@ -17052,6 +19603,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_TRANSFORM_REJECTED
 Language=English
+One or more customizations are not permitted by software restriction policy.
+.
+Language=Spanish
 One or more customizations are not permitted by software restriction policy.
 .
 Language=Russian
@@ -17074,6 +19628,9 @@ SymbolicName=ERROR_INSTALL_REMOTE_PROHIBITED
 Language=English
 The Orosi Installer does not permit installation from a Remote Desktop Connection.
 .
+Language=Spanish
+The Orosi Installer does not permit installation from a Remote Desktop Connection.
+.
 Language=Russian
 The Orosi Installer does not permit installation from a Remote Desktop Connection.
 .
@@ -17092,6 +19649,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INSTALL_REJECTED
 Language=English
+The app that you are trying to run is not supported on this version of Windows.
+.
+Language=Spanish
 The app that you are trying to run is not supported on this version of Windows.
 .
 Language=Russian
@@ -17114,6 +19674,9 @@ SymbolicName=RPC_S_INVALID_STRING_BINDING
 Language=English
 The string binding is invalid.
 .
+Language=Spanish
+The string binding is invalid.
+.
 Language=Russian
 The string binding is invalid.
 .
@@ -17132,6 +19695,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_WRONG_KIND_OF_BINDING
 Language=English
+The binding handle is not the correct type.
+.
+Language=Spanish
 The binding handle is not the correct type.
 .
 Language=Russian
@@ -17154,6 +19720,9 @@ SymbolicName=RPC_S_INVALID_BINDING
 Language=English
 The binding handle is invalid.
 .
+Language=Spanish
+The binding handle is invalid.
+.
 Language=Russian
 The binding handle is invalid.
 .
@@ -17172,6 +19741,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_PROTSEQ_NOT_SUPPORTED
 Language=English
+The RPC protocol sequence is not supported.
+.
+Language=Spanish
 The RPC protocol sequence is not supported.
 .
 Language=Russian
@@ -17194,6 +19766,9 @@ SymbolicName=RPC_S_INVALID_RPC_PROTSEQ
 Language=English
 The RPC protocol sequence is invalid.
 .
+Language=Spanish
+The RPC protocol sequence is invalid.
+.
 Language=Russian
 The RPC protocol sequence is invalid.
 .
@@ -17212,6 +19787,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INVALID_STRING_UUID
 Language=English
+The string universal unique identifier (UUID) is invalid.
+.
+Language=Spanish
 The string universal unique identifier (UUID) is invalid.
 .
 Language=Russian
@@ -17234,6 +19812,9 @@ SymbolicName=RPC_S_INVALID_ENDPOINT_FORMAT
 Language=English
 The endpoint format is invalid.
 .
+Language=Spanish
+The endpoint format is invalid.
+.
 Language=Russian
 The endpoint format is invalid.
 .
@@ -17252,6 +19833,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INVALID_NET_ADDR
 Language=English
+The network address is invalid.
+.
+Language=Spanish
 The network address is invalid.
 .
 Language=Russian
@@ -17274,6 +19858,9 @@ SymbolicName=RPC_S_NO_ENDPOINT_FOUND
 Language=English
 No endpoint was found.
 .
+Language=Spanish
+No endpoint was found.
+.
 Language=Russian
 No endpoint was found.
 .
@@ -17292,6 +19879,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INVALID_TIMEOUT
 Language=English
+The timeout value is invalid.
+.
+Language=Spanish
 The timeout value is invalid.
 .
 Language=Russian
@@ -17314,6 +19904,9 @@ SymbolicName=RPC_S_OBJECT_NOT_FOUND
 Language=English
 The object universal unique identifier (UUID) was not found.
 .
+Language=Spanish
+The object universal unique identifier (UUID) was not found.
+.
 Language=Russian
 The object universal unique identifier (UUID) was not found.
 .
@@ -17332,6 +19925,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_ALREADY_REGISTERED
 Language=English
+The object universal unique identifier (UUID) has already been registered.
+.
+Language=Spanish
 The object universal unique identifier (UUID) has already been registered.
 .
 Language=Russian
@@ -17354,6 +19950,9 @@ SymbolicName=RPC_S_TYPE_ALREADY_REGISTERED
 Language=English
 The type universal unique identifier (UUID) has already been registered.
 .
+Language=Spanish
+The type universal unique identifier (UUID) has already been registered.
+.
 Language=Russian
 The type universal unique identifier (UUID) has already been registered.
 .
@@ -17372,6 +19971,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_ALREADY_LISTENING
 Language=English
+The RPC server is already listening.
+.
+Language=Spanish
 The RPC server is already listening.
 .
 Language=Russian
@@ -17394,6 +19996,9 @@ SymbolicName=RPC_S_NO_PROTSEQS_REGISTERED
 Language=English
 No protocol sequences have been registered.
 .
+Language=Spanish
+No protocol sequences have been registered.
+.
 Language=Russian
 No protocol sequences have been registered.
 .
@@ -17412,6 +20017,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NOT_LISTENING
 Language=English
+The RPC server is not listening.
+.
+Language=Spanish
 The RPC server is not listening.
 .
 Language=Russian
@@ -17434,6 +20042,9 @@ SymbolicName=RPC_S_UNKNOWN_MGR_TYPE
 Language=English
 The manager type is unknown.
 .
+Language=Spanish
+The manager type is unknown.
+.
 Language=Russian
 The manager type is unknown.
 .
@@ -17452,6 +20063,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_UNKNOWN_IF
 Language=English
+The interface is unknown.
+.
+Language=Spanish
 The interface is unknown.
 .
 Language=Russian
@@ -17474,6 +20088,9 @@ SymbolicName=RPC_S_NO_BINDINGS
 Language=English
 There are no bindings.
 .
+Language=Spanish
+There are no bindings.
+.
 Language=Russian
 There are no bindings.
 .
@@ -17492,6 +20109,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NO_PROTSEQS
 Language=English
+There are no protocol sequences.
+.
+Language=Spanish
 There are no protocol sequences.
 .
 Language=Russian
@@ -17514,6 +20134,9 @@ SymbolicName=RPC_S_CANT_CREATE_ENDPOINT
 Language=English
 The endpoint cannot be created.
 .
+Language=Spanish
+The endpoint cannot be created.
+.
 Language=Russian
 The endpoint cannot be created.
 .
@@ -17532,6 +20155,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_OUT_OF_RESOURCES
 Language=English
+Not enough resources are available to complete this operation.
+.
+Language=Spanish
 Not enough resources are available to complete this operation.
 .
 Language=Russian
@@ -17554,6 +20180,9 @@ SymbolicName=RPC_S_SERVER_UNAVAILABLE
 Language=English
 The RPC server is unavailable.
 .
+Language=Spanish
+The RPC server is unavailable.
+.
 Language=Russian
 The RPC server is unavailable.
 .
@@ -17572,6 +20201,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_SERVER_TOO_BUSY
 Language=English
+The RPC server is too busy to complete this operation.
+.
+Language=Spanish
 The RPC server is too busy to complete this operation.
 .
 Language=Russian
@@ -17594,6 +20226,9 @@ SymbolicName=RPC_S_INVALID_NETWORK_OPTIONS
 Language=English
 The network options are invalid.
 .
+Language=Spanish
+The network options are invalid.
+.
 Language=Russian
 The network options are invalid.
 .
@@ -17612,6 +20247,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NO_CALL_ACTIVE
 Language=English
+There are no remote procedure calls active on this thread.
+.
+Language=Spanish
 There are no remote procedure calls active on this thread.
 .
 Language=Russian
@@ -17634,6 +20272,9 @@ SymbolicName=RPC_S_CALL_FAILED
 Language=English
 The remote procedure call failed.
 .
+Language=Spanish
+The remote procedure call failed.
+.
 Language=Russian
 The remote procedure call failed.
 .
@@ -17652,6 +20293,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_CALL_FAILED_DNE
 Language=English
+The remote procedure call failed and did not execute.
+.
+Language=Spanish
 The remote procedure call failed and did not execute.
 .
 Language=Russian
@@ -17674,6 +20318,9 @@ SymbolicName=RPC_S_PROTOCOL_ERROR
 Language=English
 A remote procedure call (RPC) protocol error occurred.
 .
+Language=Spanish
+A remote procedure call (RPC) protocol error occurred.
+.
 Language=Russian
 A remote procedure call (RPC) protocol error occurred.
 .
@@ -17692,6 +20339,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_UNSUPPORTED_TRANS_SYN
 Language=English
+The transfer syntax is not supported by the RPC server.
+.
+Language=Spanish
 The transfer syntax is not supported by the RPC server.
 .
 Language=Russian
@@ -17714,6 +20364,9 @@ SymbolicName=RPC_S_UNSUPPORTED_TYPE
 Language=English
 The universal unique identifier (UUID) type is not supported.
 .
+Language=Spanish
+The universal unique identifier (UUID) type is not supported.
+.
 Language=Russian
 The universal unique identifier (UUID) type is not supported.
 .
@@ -17732,6 +20385,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INVALID_TAG
 Language=English
+The tag is invalid.
+.
+Language=Spanish
 The tag is invalid.
 .
 Language=Russian
@@ -17754,6 +20410,9 @@ SymbolicName=RPC_S_INVALID_BOUND
 Language=English
 The array bounds are invalid.
 .
+Language=Spanish
+The array bounds are invalid.
+.
 Language=Russian
 The array bounds are invalid.
 .
@@ -17772,6 +20431,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NO_ENTRY_NAME
 Language=English
+The binding does not contain an entry name.
+.
+Language=Spanish
 The binding does not contain an entry name.
 .
 Language=Russian
@@ -17794,6 +20456,9 @@ SymbolicName=RPC_S_INVALID_NAME_SYNTAX
 Language=English
 The name syntax is invalid.
 .
+Language=Spanish
+The name syntax is invalid.
+.
 Language=Russian
 The name syntax is invalid.
 .
@@ -17812,6 +20477,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_UNSUPPORTED_NAME_SYNTAX
 Language=English
+The name syntax is not supported.
+.
+Language=Spanish
 The name syntax is not supported.
 .
 Language=Russian
@@ -17834,6 +20502,9 @@ SymbolicName=RPC_S_UUID_NO_ADDRESS
 Language=English
 No network address is available to use to construct a universal unique identifier (UUID).
 .
+Language=Spanish
+No network address is available to use to construct a universal unique identifier (UUID).
+.
 Language=Russian
 No network address is available to use to construct a universal unique identifier (UUID).
 .
@@ -17852,6 +20523,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_DUPLICATE_ENDPOINT
 Language=English
+The endpoint is a duplicate.
+.
+Language=Spanish
 The endpoint is a duplicate.
 .
 Language=Russian
@@ -17874,6 +20548,9 @@ SymbolicName=RPC_S_UNKNOWN_AUTHN_TYPE
 Language=English
 The authentication type is unknown.
 .
+Language=Spanish
+The authentication type is unknown.
+.
 Language=Russian
 The authentication type is unknown.
 .
@@ -17892,6 +20569,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_MAX_CALLS_TOO_SMALL
 Language=English
+The maximum number of calls is too small.
+.
+Language=Spanish
 The maximum number of calls is too small.
 .
 Language=Russian
@@ -17914,6 +20594,9 @@ SymbolicName=RPC_S_STRING_TOO_LONG
 Language=English
 The string is too long.
 .
+Language=Spanish
+The string is too long.
+.
 Language=Russian
 The string is too long.
 .
@@ -17932,6 +20615,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_PROTSEQ_NOT_FOUND
 Language=English
+The RPC protocol sequence was not found.
+.
+Language=Spanish
 The RPC protocol sequence was not found.
 .
 Language=Russian
@@ -17954,6 +20640,9 @@ SymbolicName=RPC_S_PROCNUM_OUT_OF_RANGE
 Language=English
 The procedure number is out of range.
 .
+Language=Spanish
+The procedure number is out of range.
+.
 Language=Russian
 The procedure number is out of range.
 .
@@ -17972,6 +20661,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_BINDING_HAS_NO_AUTH
 Language=English
+The binding does not contain any authentication information.
+.
+Language=Spanish
 The binding does not contain any authentication information.
 .
 Language=Russian
@@ -17994,6 +20686,9 @@ SymbolicName=RPC_S_UNKNOWN_AUTHN_SERVICE
 Language=English
 The authentication service is unknown.
 .
+Language=Spanish
+The authentication service is unknown.
+.
 Language=Russian
 The authentication service is unknown.
 .
@@ -18012,6 +20707,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_UNKNOWN_AUTHN_LEVEL
 Language=English
+The authentication level is unknown.
+.
+Language=Spanish
 The authentication level is unknown.
 .
 Language=Russian
@@ -18034,6 +20732,9 @@ SymbolicName=RPC_S_INVALID_AUTH_IDENTITY
 Language=English
 The security context is invalid.
 .
+Language=Spanish
+The security context is invalid.
+.
 Language=Russian
 The security context is invalid.
 .
@@ -18052,6 +20753,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_UNKNOWN_AUTHZ_SERVICE
 Language=English
+The authorization service is unknown.
+.
+Language=Spanish
 The authorization service is unknown.
 .
 Language=Russian
@@ -18074,6 +20778,9 @@ SymbolicName=EPT_S_INVALID_ENTRY
 Language=English
 The entry is invalid.
 .
+Language=Spanish
+The entry is invalid.
+.
 Language=Russian
 The entry is invalid.
 .
@@ -18092,6 +20799,9 @@ Severity=Success
 Facility=System
 SymbolicName=EPT_S_CANT_PERFORM_OP
 Language=English
+The server endpoint cannot perform the operation.
+.
+Language=Spanish
 The server endpoint cannot perform the operation.
 .
 Language=Russian
@@ -18114,6 +20824,9 @@ SymbolicName=EPT_S_NOT_REGISTERED
 Language=English
 There are no more endpoints available from the endpoint mapper.
 .
+Language=Spanish
+There are no more endpoints available from the endpoint mapper.
+.
 Language=Russian
 There are no more endpoints available from the endpoint mapper.
 .
@@ -18132,6 +20845,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NOTHING_TO_EXPORT
 Language=English
+No interfaces have been exported.
+.
+Language=Spanish
 No interfaces have been exported.
 .
 Language=Russian
@@ -18154,6 +20870,9 @@ SymbolicName=RPC_S_INCOMPLETE_NAME
 Language=English
 The entry name is incomplete.
 .
+Language=Spanish
+The entry name is incomplete.
+.
 Language=Russian
 The entry name is incomplete.
 .
@@ -18172,6 +20891,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INVALID_VERS_OPTION
 Language=English
+The version option is invalid.
+.
+Language=Spanish
 The version option is invalid.
 .
 Language=Russian
@@ -18194,6 +20916,9 @@ SymbolicName=RPC_S_NO_MORE_MEMBERS
 Language=English
 There are no more members.
 .
+Language=Spanish
+There are no more members.
+.
 Language=Russian
 There are no more members.
 .
@@ -18212,6 +20937,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NOT_ALL_OBJS_UNEXPORTED
 Language=English
+There is nothing to unexport.
+.
+Language=Spanish
 There is nothing to unexport.
 .
 Language=Russian
@@ -18234,6 +20962,9 @@ SymbolicName=RPC_S_INTERFACE_NOT_FOUND
 Language=English
 The interface was not found.
 .
+Language=Spanish
+The interface was not found.
+.
 Language=Russian
 The interface was not found.
 .
@@ -18252,6 +20983,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_ENTRY_ALREADY_EXISTS
 Language=English
+The entry already exists.
+.
+Language=Spanish
 The entry already exists.
 .
 Language=Russian
@@ -18274,6 +21008,9 @@ SymbolicName=RPC_S_ENTRY_NOT_FOUND
 Language=English
 The entry is not found.
 .
+Language=Spanish
+The entry is not found.
+.
 Language=Russian
 The entry is not found.
 .
@@ -18292,6 +21029,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NAME_SERVICE_UNAVAILABLE
 Language=English
+The name service is unavailable.
+.
+Language=Spanish
 The name service is unavailable.
 .
 Language=Russian
@@ -18314,6 +21054,9 @@ SymbolicName=RPC_S_INVALID_NAF_ID
 Language=English
 The network address family is invalid.
 .
+Language=Spanish
+The network address family is invalid.
+.
 Language=Russian
 The network address family is invalid.
 .
@@ -18332,6 +21075,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_CANNOT_SUPPORT
 Language=English
+The requested operation is not supported.
+.
+Language=Spanish
 The requested operation is not supported.
 .
 Language=Russian
@@ -18354,6 +21100,9 @@ SymbolicName=RPC_S_NO_CONTEXT_AVAILABLE
 Language=English
 No security context is available to allow impersonation.
 .
+Language=Spanish
+No security context is available to allow impersonation.
+.
 Language=Russian
 No security context is available to allow impersonation.
 .
@@ -18372,6 +21121,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INTERNAL_ERROR
 Language=English
+An internal error occurred in a remote procedure call (RPC).
+.
+Language=Spanish
 An internal error occurred in a remote procedure call (RPC).
 .
 Language=Russian
@@ -18394,6 +21146,9 @@ SymbolicName=RPC_S_ZERO_DIVIDE
 Language=English
 The RPC server attempted an integer division by zero.
 .
+Language=Spanish
+The RPC server attempted an integer division by zero.
+.
 Language=Russian
 The RPC server attempted an integer division by zero.
 .
@@ -18412,6 +21167,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_ADDRESS_ERROR
 Language=English
+An addressing error occurred in the RPC server.
+.
+Language=Spanish
 An addressing error occurred in the RPC server.
 .
 Language=Russian
@@ -18434,6 +21192,9 @@ SymbolicName=RPC_S_FP_DIV_ZERO
 Language=English
 A floating-point operation at the RPC server caused a division by zero.
 .
+Language=Spanish
+A floating-point operation at the RPC server caused a division by zero.
+.
 Language=Russian
 A floating-point operation at the RPC server caused a division by zero.
 .
@@ -18452,6 +21213,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_FP_UNDERFLOW
 Language=English
+A floating-point underflow occurred at the RPC server.
+.
+Language=Spanish
 A floating-point underflow occurred at the RPC server.
 .
 Language=Russian
@@ -18474,6 +21238,9 @@ SymbolicName=RPC_S_FP_OVERFLOW
 Language=English
 A floating-point overflow occurred at the RPC server.
 .
+Language=Spanish
+A floating-point overflow occurred at the RPC server.
+.
 Language=Russian
 A floating-point overflow occurred at the RPC server.
 .
@@ -18492,6 +21259,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_NO_MORE_ENTRIES
 Language=English
+The list of RPC servers available for the binding of auto handles has been exhausted.
+.
+Language=Spanish
 The list of RPC servers available for the binding of auto handles has been exhausted.
 .
 Language=Russian
@@ -18514,6 +21284,9 @@ SymbolicName=RPC_X_SS_CHAR_TRANS_OPEN_FAIL
 Language=English
 Unable to open the character translation table file.
 .
+Language=Spanish
+Unable to open the character translation table file.
+.
 Language=Russian
 Unable to open the character translation table file.
 .
@@ -18532,6 +21305,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_SS_CHAR_TRANS_SHORT_FILE
 Language=English
+The file containing the character translation table has fewer than 512 bytes.
+.
+Language=Spanish
 The file containing the character translation table has fewer than 512 bytes.
 .
 Language=Russian
@@ -18554,6 +21330,9 @@ SymbolicName=RPC_X_SS_IN_NULL_CONTEXT
 Language=English
 A null context handle was passed from the client to the host during a remote procedure call.
 .
+Language=Spanish
+A null context handle was passed from the client to the host during a remote procedure call.
+.
 Language=Russian
 A null context handle was passed from the client to the host during a remote procedure call.
 .
@@ -18572,6 +21351,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_SS_CONTEXT_DAMAGED
 Language=English
+The context handle changed during a remote procedure call.
+.
+Language=Spanish
 The context handle changed during a remote procedure call.
 .
 Language=Russian
@@ -18594,6 +21376,9 @@ SymbolicName=RPC_X_SS_HANDLES_MISMATCH
 Language=English
 The binding handles passed to a remote procedure call do not match.
 .
+Language=Spanish
+The binding handles passed to a remote procedure call do not match.
+.
 Language=Russian
 The binding handles passed to a remote procedure call do not match.
 .
@@ -18612,6 +21397,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_SS_CANNOT_GET_CALL_HANDLE
 Language=English
+The stub is unable to get the remote procedure call handle.
+.
+Language=Spanish
 The stub is unable to get the remote procedure call handle.
 .
 Language=Russian
@@ -18634,6 +21422,9 @@ SymbolicName=RPC_X_NULL_REF_POINTER
 Language=English
 A null reference pointer was passed to the stub.
 .
+Language=Spanish
+A null reference pointer was passed to the stub.
+.
 Language=Russian
 A null reference pointer was passed to the stub.
 .
@@ -18652,6 +21443,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_ENUM_VALUE_OUT_OF_RANGE
 Language=English
+The enumeration value is out of range.
+.
+Language=Spanish
 The enumeration value is out of range.
 .
 Language=Russian
@@ -18674,6 +21468,9 @@ SymbolicName=RPC_X_BYTE_COUNT_TOO_SMALL
 Language=English
 The byte count is too small.
 .
+Language=Spanish
+The byte count is too small.
+.
 Language=Russian
 The byte count is too small.
 .
@@ -18692,6 +21489,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_BAD_STUB_DATA
 Language=English
+The stub received bad data.
+.
+Language=Spanish
 The stub received bad data.
 .
 Language=Russian
@@ -18714,6 +21514,9 @@ SymbolicName=ERROR_INVALID_USER_BUFFER
 Language=English
 The supplied user buffer is not valid for the requested operation.
 .
+Language=Spanish
+The supplied user buffer is not valid for the requested operation.
+.
 Language=Russian
 The supplied user buffer is not valid for the requested operation.
 .
@@ -18732,6 +21535,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNRECOGNIZED_MEDIA
 Language=English
+The disk media is not recognized. It may not be formatted.
+.
+Language=Spanish
 The disk media is not recognized. It may not be formatted.
 .
 Language=Russian
@@ -18754,6 +21560,9 @@ SymbolicName=ERROR_NO_TRUST_LSA_SECRET
 Language=English
 The workstation does not have a trust secret.
 .
+Language=Spanish
+The workstation does not have a trust secret.
+.
 Language=Russian
 The workstation does not have a trust secret.
 .
@@ -18772,6 +21581,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_TRUST_SAM_ACCOUNT
 Language=English
+The security database on the server does not have a computer account for this workstation trust relationship.
+.
+Language=Spanish
 The security database on the server does not have a computer account for this workstation trust relationship.
 .
 Language=Russian
@@ -18794,6 +21606,9 @@ SymbolicName=ERROR_TRUSTED_DOMAIN_FAILURE
 Language=English
 The trust relationship between the primary domain and the trusted domain failed.
 .
+Language=Spanish
+The trust relationship between the primary domain and the trusted domain failed.
+.
 Language=Russian
 The trust relationship between the primary domain and the trusted domain failed.
 .
@@ -18812,6 +21627,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TRUSTED_RELATIONSHIP_FAILURE
 Language=English
+The trust relationship between this workstation and the primary domain failed.
+.
+Language=Spanish
 The trust relationship between this workstation and the primary domain failed.
 .
 Language=Russian
@@ -18834,6 +21652,9 @@ SymbolicName=ERROR_TRUST_FAILURE
 Language=English
 The network logon failed.
 .
+Language=Spanish
+The network logon failed.
+.
 Language=Russian
 The network logon failed.
 .
@@ -18852,6 +21673,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_CALL_IN_PROGRESS
 Language=English
+A remote procedure call is already in progress for this thread.
+.
+Language=Spanish
 A remote procedure call is already in progress for this thread.
 .
 Language=Russian
@@ -18874,6 +21698,9 @@ SymbolicName=ERROR_NETLOGON_NOT_STARTED
 Language=English
 An attempt was made to logon, but the network logon service was not started.
 .
+Language=Spanish
+An attempt was made to logon, but the network logon service was not started.
+.
 Language=Russian
 An attempt was made to logon, but the network logon service was not started.
 .
@@ -18892,6 +21719,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ACCOUNT_EXPIRED
 Language=English
+The user's account has expired.
+.
+Language=Spanish
 The user's account has expired.
 .
 Language=Russian
@@ -18914,6 +21744,9 @@ SymbolicName=ERROR_REDIRECTOR_HAS_OPEN_HANDLES
 Language=English
 The redirector is in use and cannot be unloaded.
 .
+Language=Spanish
+The redirector is in use and cannot be unloaded.
+.
 Language=Russian
 The redirector is in use and cannot be unloaded.
 .
@@ -18932,6 +21765,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PRINTER_DRIVER_ALREADY_INSTALLED
 Language=English
+The specified printer driver is already installed.
+.
+Language=Spanish
 The specified printer driver is already installed.
 .
 Language=Russian
@@ -18954,6 +21790,9 @@ SymbolicName=ERROR_UNKNOWN_PORT
 Language=English
 The specified port is unknown.
 .
+Language=Spanish
+The specified port is unknown.
+.
 Language=Russian
 The specified port is unknown.
 .
@@ -18972,6 +21811,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNKNOWN_PRINTER_DRIVER
 Language=English
+The printer driver is unknown.
+.
+Language=Spanish
 The printer driver is unknown.
 .
 Language=Russian
@@ -18994,6 +21836,9 @@ SymbolicName=ERROR_UNKNOWN_PRINTPROCESSOR
 Language=English
 The print processor is unknown.
 .
+Language=Spanish
+The print processor is unknown.
+.
 Language=Russian
 The print processor is unknown.
 .
@@ -19012,6 +21857,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_SEPARATOR_FILE
 Language=English
+The specified separator file is invalid.
+.
+Language=Spanish
 The specified separator file is invalid.
 .
 Language=Russian
@@ -19034,6 +21882,9 @@ SymbolicName=ERROR_INVALID_PRIORITY
 Language=English
 The specified priority is invalid.
 .
+Language=Spanish
+The specified priority is invalid.
+.
 Language=Russian
 The specified priority is invalid.
 .
@@ -19052,6 +21903,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_PRINTER_NAME
 Language=English
+The printer name is invalid.
+.
+Language=Spanish
 The printer name is invalid.
 .
 Language=Russian
@@ -19074,6 +21928,9 @@ SymbolicName=ERROR_PRINTER_ALREADY_EXISTS
 Language=English
 The printer already exists.
 .
+Language=Spanish
+The printer already exists.
+.
 Language=Russian
 The printer already exists.
 .
@@ -19092,6 +21949,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_PRINTER_COMMAND
 Language=English
+The printer command is invalid.
+.
+Language=Spanish
 The printer command is invalid.
 .
 Language=Russian
@@ -19114,6 +21974,9 @@ SymbolicName=ERROR_INVALID_DATATYPE
 Language=English
 The specified datatype is invalid.
 .
+Language=Spanish
+The specified datatype is invalid.
+.
 Language=Russian
 The specified datatype is invalid.
 .
@@ -19132,6 +21995,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_ENVIRONMENT
 Language=English
+The environment specified is invalid.
+.
+Language=Spanish
 The environment specified is invalid.
 .
 Language=Russian
@@ -19154,6 +22020,9 @@ SymbolicName=RPC_S_NO_MORE_BINDINGS
 Language=English
 There are no more bindings.
 .
+Language=Spanish
+There are no more bindings.
+.
 Language=Russian
 There are no more bindings.
 .
@@ -19172,6 +22041,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOLOGON_INTERDOMAIN_TRUST_ACCOUNT
 Language=English
+The account used is an interdomain trust account. Use your global user account or local user account to access this server.
+.
+Language=Spanish
 The account used is an interdomain trust account. Use your global user account or local user account to access this server.
 .
 Language=Russian
@@ -19194,6 +22066,9 @@ SymbolicName=ERROR_NOLOGON_WORKSTATION_TRUST_ACCOUNT
 Language=English
 The account used is a computer account. Use your global user account or local user account to access this server.
 .
+Language=Spanish
+The account used is a computer account. Use your global user account or local user account to access this server.
+.
 Language=Russian
 The account used is a computer account. Use your global user account or local user account to access this server.
 .
@@ -19212,6 +22087,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOLOGON_SERVER_TRUST_ACCOUNT
 Language=English
+The account used is a server trust account. Use your global user account or local user account to access this server.
+.
+Language=Spanish
 The account used is a server trust account. Use your global user account or local user account to access this server.
 .
 Language=Russian
@@ -19234,6 +22112,9 @@ SymbolicName=ERROR_DOMAIN_TRUST_INCONSISTENT
 Language=English
 The name or security ID (SID) of the domain specified is inconsistent with the trust information for that domain.
 .
+Language=Spanish
+The name or security ID (SID) of the domain specified is inconsistent with the trust information for that domain.
+.
 Language=Russian
 The name or security ID (SID) of the domain specified is inconsistent with the trust information for that domain.
 .
@@ -19252,6 +22133,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SERVER_HAS_OPEN_HANDLES
 Language=English
+The server is in use and cannot be unloaded.
+.
+Language=Spanish
 The server is in use and cannot be unloaded.
 .
 Language=Russian
@@ -19274,6 +22158,9 @@ SymbolicName=ERROR_RESOURCE_DATA_NOT_FOUND
 Language=English
 The specified image file did not contain a resource section.
 .
+Language=Spanish
+The specified image file did not contain a resource section.
+.
 Language=Russian
 The specified image file did not contain a resource section.
 .
@@ -19292,6 +22179,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESOURCE_TYPE_NOT_FOUND
 Language=English
+The specified resource type cannot be found in the image file.
+.
+Language=Spanish
 The specified resource type cannot be found in the image file.
 .
 Language=Russian
@@ -19314,6 +22204,9 @@ SymbolicName=ERROR_RESOURCE_NAME_NOT_FOUND
 Language=English
 The specified resource name cannot be found in the image file.
 .
+Language=Spanish
+The specified resource name cannot be found in the image file.
+.
 Language=Russian
 The specified resource name cannot be found in the image file.
 .
@@ -19332,6 +22225,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESOURCE_LANG_NOT_FOUND
 Language=English
+The specified resource language ID cannot be found in the image file.
+.
+Language=Spanish
 The specified resource language ID cannot be found in the image file.
 .
 Language=Russian
@@ -19354,6 +22250,9 @@ SymbolicName=ERROR_NOT_ENOUGH_QUOTA
 Language=English
 Not enough quota is available to process this command.
 .
+Language=Spanish
+Not enough quota is available to process this command.
+.
 Language=Russian
 Not enough quota is available to process this command.
 .
@@ -19372,6 +22271,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NO_INTERFACES
 Language=English
+No interfaces have been registered.
+.
+Language=Spanish
 No interfaces have been registered.
 .
 Language=Russian
@@ -19394,6 +22296,9 @@ SymbolicName=RPC_S_CALL_CANCELLED
 Language=English
 The remote procedure call was cancelled.
 .
+Language=Spanish
+The remote procedure call was cancelled.
+.
 Language=Russian
 The remote procedure call was cancelled.
 .
@@ -19412,6 +22317,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_BINDING_INCOMPLETE
 Language=English
+The binding handle does not contain all required information.
+.
+Language=Spanish
 The binding handle does not contain all required information.
 .
 Language=Russian
@@ -19434,6 +22342,9 @@ SymbolicName=RPC_S_COMM_FAILURE
 Language=English
 A communications failure occurred during a remote procedure call.
 .
+Language=Spanish
+A communications failure occurred during a remote procedure call.
+.
 Language=Russian
 A communications failure occurred during a remote procedure call.
 .
@@ -19452,6 +22363,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_UNSUPPORTED_AUTHN_LEVEL
 Language=English
+The requested authentication level is not supported.
+.
+Language=Spanish
 The requested authentication level is not supported.
 .
 Language=Russian
@@ -19474,6 +22388,9 @@ SymbolicName=RPC_S_NO_PRINC_NAME
 Language=English
 No principal name registered.
 .
+Language=Spanish
+No principal name registered.
+.
 Language=Russian
 No principal name registered.
 .
@@ -19492,6 +22409,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_NOT_RPC_ERROR
 Language=English
+The error specified is not a valid Windows RPC error code.
+.
+Language=Spanish
 The error specified is not a valid Windows RPC error code.
 .
 Language=Russian
@@ -19514,6 +22434,9 @@ SymbolicName=RPC_S_UUID_LOCAL_ONLY
 Language=English
 A UUID that is valid only on this computer has been allocated.
 .
+Language=Spanish
+A UUID that is valid only on this computer has been allocated.
+.
 Language=Russian
 A UUID that is valid only on this computer has been allocated.
 .
@@ -19532,6 +22455,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_SEC_PKG_ERROR
 Language=English
+A security package specific error occurred.
+.
+Language=Spanish
 A security package specific error occurred.
 .
 Language=Russian
@@ -19554,6 +22480,9 @@ SymbolicName=RPC_S_NOT_CANCELLED
 Language=English
 Thread is not canceled.
 .
+Language=Spanish
+Thread is not canceled.
+.
 Language=Russian
 Thread is not canceled.
 .
@@ -19572,6 +22501,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_INVALID_ES_ACTION
 Language=English
+Invalid operation on the encoding/decoding handle.
+.
+Language=Spanish
 Invalid operation on the encoding/decoding handle.
 .
 Language=Russian
@@ -19594,6 +22526,9 @@ SymbolicName=RPC_X_WRONG_ES_VERSION
 Language=English
 Incompatible version of the serializing package.
 .
+Language=Spanish
+Incompatible version of the serializing package.
+.
 Language=Russian
 Incompatible version of the serializing package.
 .
@@ -19612,6 +22547,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_WRONG_STUB_VERSION
 Language=English
+Incompatible version of the RPC stub.
+.
+Language=Spanish
 Incompatible version of the RPC stub.
 .
 Language=Russian
@@ -19634,6 +22572,9 @@ SymbolicName=RPC_X_INVALID_PIPE_OBJECT
 Language=English
 The RPC pipe object is invalid or corrupted.
 .
+Language=Spanish
+The RPC pipe object is invalid or corrupted.
+.
 Language=Russian
 The RPC pipe object is invalid or corrupted.
 .
@@ -19652,6 +22593,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_WRONG_PIPE_ORDER
 Language=English
+An invalid operation was attempted on an RPC pipe object.
+.
+Language=Spanish
 An invalid operation was attempted on an RPC pipe object.
 .
 Language=Russian
@@ -19674,6 +22618,9 @@ SymbolicName=RPC_X_WRONG_PIPE_VERSION
 Language=English
 Unsupported RPC pipe version.
 .
+Language=Spanish
+Unsupported RPC pipe version.
+.
 Language=Russian
 Unsupported RPC pipe version.
 .
@@ -19692,6 +22639,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_GROUP_MEMBER_NOT_FOUND
 Language=English
+The group member was not found.
+.
+Language=Spanish
 The group member was not found.
 .
 Language=Russian
@@ -19714,6 +22664,9 @@ SymbolicName=EPT_S_CANT_CREATE
 Language=English
 The endpoint mapper database entry could not be created.
 .
+Language=Spanish
+The endpoint mapper database entry could not be created.
+.
 Language=Russian
 The endpoint mapper database entry could not be created.
 .
@@ -19732,6 +22685,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INVALID_OBJECT
 Language=English
+The object universal unique identifier (UUID) is the nil UUID.
+.
+Language=Spanish
 The object universal unique identifier (UUID) is the nil UUID.
 .
 Language=Russian
@@ -19754,6 +22710,9 @@ SymbolicName=ERROR_INVALID_TIME
 Language=English
 The specified time is invalid.
 .
+Language=Spanish
+The specified time is invalid.
+.
 Language=Russian
 The specified time is invalid.
 .
@@ -19772,6 +22731,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_FORM_NAME
 Language=English
+The specified form name is invalid.
+.
+Language=Spanish
 The specified form name is invalid.
 .
 Language=Russian
@@ -19794,6 +22756,9 @@ SymbolicName=ERROR_INVALID_FORM_SIZE
 Language=English
 The specified form size is invalid.
 .
+Language=Spanish
+The specified form size is invalid.
+.
 Language=Russian
 The specified form size is invalid.
 .
@@ -19812,6 +22777,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ALREADY_WAITING
 Language=English
+The specified printer handle is already being waited on
+.
+Language=Spanish
 The specified printer handle is already being waited on
 .
 Language=Russian
@@ -19834,6 +22802,9 @@ SymbolicName=ERROR_PRINTER_DELETED
 Language=English
 The specified printer has been deleted.
 .
+Language=Spanish
+The specified printer has been deleted.
+.
 Language=Russian
 The specified printer has been deleted.
 .
@@ -19852,6 +22823,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_PRINTER_STATE
 Language=English
+The state of the printer is invalid.
+.
+Language=Spanish
 The state of the printer is invalid.
 .
 Language=Russian
@@ -19874,6 +22848,9 @@ SymbolicName=ERROR_PASSWORD_MUST_CHANGE
 Language=English
 The user's password must be changed before logging on the first time.
 .
+Language=Spanish
+The user's password must be changed before logging on the first time.
+.
 Language=Russian
 The user's password must be changed before logging on the first time.
 .
@@ -19892,6 +22869,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DOMAIN_CONTROLLER_NOT_FOUND
 Language=English
+Could not find the domain controller for this domain.
+.
+Language=Spanish
 Could not find the domain controller for this domain.
 .
 Language=Russian
@@ -19914,6 +22894,9 @@ SymbolicName=ERROR_ACCOUNT_LOCKED_OUT
 Language=English
 The referenced account is currently locked out and may not be used to log on.
 .
+Language=Spanish
+The referenced account is currently locked out and may not be used to log on.
+.
 Language=Russian
 The referenced account is currently locked out and may not be used to log on.
 .
@@ -19932,6 +22915,9 @@ Severity=Success
 Facility=System
 SymbolicName=OR_INVALID_OXID
 Language=English
+The object exporter specified was not found.
+.
+Language=Spanish
 The object exporter specified was not found.
 .
 Language=Russian
@@ -19954,6 +22940,9 @@ SymbolicName=OR_INVALID_OID
 Language=English
 The object specified was not found.
 .
+Language=Spanish
+The object specified was not found.
+.
 Language=Russian
 The object specified was not found.
 .
@@ -19972,6 +22961,9 @@ Severity=Success
 Facility=System
 SymbolicName=OR_INVALID_SET
 Language=English
+The object resolver set specified was not found.
+.
+Language=Spanish
 The object resolver set specified was not found.
 .
 Language=Russian
@@ -19994,6 +22986,9 @@ SymbolicName=RPC_S_SEND_INCOMPLETE
 Language=English
 Some data remains to be sent in the request buffer.
 .
+Language=Spanish
+Some data remains to be sent in the request buffer.
+.
 Language=Russian
 Some data remains to be sent in the request buffer.
 .
@@ -20012,6 +23007,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INVALID_ASYNC_HANDLE
 Language=English
+Invalid asynchronous remote procedure call handle.
+.
+Language=Spanish
 Invalid asynchronous remote procedure call handle.
 .
 Language=Russian
@@ -20034,6 +23032,9 @@ SymbolicName=RPC_S_INVALID_ASYNC_CALL
 Language=English
 Invalid asynchronous RPC call handle for this operation.
 .
+Language=Spanish
+Invalid asynchronous RPC call handle for this operation.
+.
 Language=Russian
 Invalid asynchronous RPC call handle for this operation.
 .
@@ -20052,6 +23053,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_PIPE_CLOSED
 Language=English
+The RPC pipe object has already been closed.
+.
+Language=Spanish
 The RPC pipe object has already been closed.
 .
 Language=Russian
@@ -20074,6 +23078,9 @@ SymbolicName=RPC_X_PIPE_DISCIPLINE_ERROR
 Language=English
 The RPC call completed before all pipes were processed.
 .
+Language=Spanish
+The RPC call completed before all pipes were processed.
+.
 Language=Russian
 The RPC call completed before all pipes were processed.
 .
@@ -20092,6 +23099,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_X_PIPE_EMPTY
 Language=English
+No more data is available from the RPC pipe.
+.
+Language=Spanish
 No more data is available from the RPC pipe.
 .
 Language=Russian
@@ -20114,6 +23124,9 @@ SymbolicName=ERROR_NO_SITENAME
 Language=English
 No site name is available for this machine.
 .
+Language=Spanish
+No site name is available for this machine.
+.
 Language=Russian
 No site name is available for this machine.
 .
@@ -20132,6 +23145,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CANT_ACCESS_FILE
 Language=English
+The file cannot be accessed by the system.
+.
+Language=Spanish
 The file cannot be accessed by the system.
 .
 Language=Russian
@@ -20154,6 +23170,9 @@ SymbolicName=ERROR_CANT_RESOLVE_FILENAME
 Language=English
 The name of the file cannot be resolved by the system.
 .
+Language=Spanish
+The name of the file cannot be resolved by the system.
+.
 Language=Russian
 The name of the file cannot be resolved by the system.
 .
@@ -20172,6 +23191,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_ENTRY_TYPE_MISMATCH
 Language=English
+The entry is not of the expected type.
+.
+Language=Spanish
 The entry is not of the expected type.
 .
 Language=Russian
@@ -20194,6 +23216,9 @@ SymbolicName=RPC_S_NOT_ALL_OBJS_EXPORTED
 Language=English
 Not all object UUIDs could be exported to the specified entry.
 .
+Language=Spanish
+Not all object UUIDs could be exported to the specified entry.
+.
 Language=Russian
 Not all object UUIDs could be exported to the specified entry.
 .
@@ -20212,6 +23237,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_INTERFACE_NOT_EXPORTED
 Language=English
+Interface could not be exported to the specified entry.
+.
+Language=Spanish
 Interface could not be exported to the specified entry.
 .
 Language=Russian
@@ -20234,6 +23262,9 @@ SymbolicName=RPC_S_PROFILE_NOT_ADDED
 Language=English
 The specified profile entry could not be added.
 .
+Language=Spanish
+The specified profile entry could not be added.
+.
 Language=Russian
 The specified profile entry could not be added.
 .
@@ -20252,6 +23283,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_PRF_ELT_NOT_ADDED
 Language=English
+The specified profile element could not be added.
+.
+Language=Spanish
 The specified profile element could not be added.
 .
 Language=Russian
@@ -20274,6 +23308,9 @@ SymbolicName=RPC_S_PRF_ELT_NOT_REMOVED
 Language=English
 The specified profile element could not be removed.
 .
+Language=Spanish
+The specified profile element could not be removed.
+.
 Language=Russian
 The specified profile element could not be removed.
 .
@@ -20292,6 +23329,9 @@ Severity=Success
 Facility=System
 SymbolicName=RPC_S_GRP_ELT_NOT_ADDED
 Language=English
+The group element could not be added.
+.
+Language=Spanish
 The group element could not be added.
 .
 Language=Russian
@@ -20314,6 +23354,9 @@ SymbolicName=RPC_S_GRP_ELT_NOT_REMOVED
 Language=English
 The group element could not be removed.
 .
+Language=Spanish
+The group element could not be removed.
+.
 Language=Russian
 The group element could not be removed.
 .
@@ -20332,6 +23375,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_KM_DRIVER_BLOCKED
 Language=English
+The printer driver is not compatible with a policy enabled on your computer that blocks NT 4.0 drivers.
+.
+Language=Spanish
 The printer driver is not compatible with a policy enabled on your computer that blocks NT 4.0 drivers.
 .
 Language=Russian
@@ -20354,6 +23400,9 @@ SymbolicName=ERROR_CONTEXT_EXPIRED
 Language=English
 The context has expired and can no longer be used.
 .
+Language=Spanish
+The context has expired and can no longer be used.
+.
 Language=Russian
 The context has expired and can no longer be used.
 .
@@ -20372,6 +23421,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PER_USER_TRUST_QUOTA_EXCEEDED
 Language=English
+The current user's delegated trust creation quota has been exceeded.
+.
+Language=Spanish
 The current user's delegated trust creation quota has been exceeded.
 .
 Language=Russian
@@ -20394,6 +23446,9 @@ SymbolicName=ERROR_ALL_USER_TRUST_QUOTA_EXCEEDED
 Language=English
 The total delegated trust creation quota has been exceeded.
 .
+Language=Spanish
+The total delegated trust creation quota has been exceeded.
+.
 Language=Russian
 The total delegated trust creation quota has been exceeded.
 .
@@ -20412,6 +23467,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_USER_DELETE_TRUST_QUOTA_EXCEEDED
 Language=English
+The current user's delegated trust deletion quota has been exceeded.
+.
+Language=Spanish
 The current user's delegated trust deletion quota has been exceeded.
 .
 Language=Russian
@@ -20434,6 +23492,9 @@ SymbolicName=ERROR_INVALID_PIXEL_FORMAT
 Language=English
 The pixel format is invalid.
 .
+Language=Spanish
+The pixel format is invalid.
+.
 Language=Russian
 The pixel format is invalid.
 .
@@ -20452,6 +23513,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_DRIVER
 Language=English
+The specified driver is invalid.
+.
+Language=Spanish
 The specified driver is invalid.
 .
 Language=Russian
@@ -20474,6 +23538,9 @@ SymbolicName=ERROR_INVALID_WINDOW_STYLE
 Language=English
 The window style or class attribute is invalid for this operation.
 .
+Language=Spanish
+The window style or class attribute is invalid for this operation.
+.
 Language=Russian
 The window style or class attribute is invalid for this operation.
 .
@@ -20492,6 +23559,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_METAFILE_NOT_SUPPORTED
 Language=English
+The requested metafile operation is not supported.
+.
+Language=Spanish
 The requested metafile operation is not supported.
 .
 Language=Russian
@@ -20514,6 +23584,9 @@ SymbolicName=ERROR_TRANSFORM_NOT_SUPPORTED
 Language=English
 The requested transformation operation is not supported.
 .
+Language=Spanish
+The requested transformation operation is not supported.
+.
 Language=Russian
 The requested transformation operation is not supported.
 .
@@ -20532,6 +23605,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLIPPING_NOT_SUPPORTED
 Language=English
+The requested clipping operation is not supported.
+.
+Language=Spanish
 The requested clipping operation is not supported.
 .
 Language=Russian
@@ -20554,6 +23630,9 @@ SymbolicName=ERROR_INVALID_CMM
 Language=English
 The specified color management module is invalid.
 .
+Language=Spanish
+The specified color management module is invalid.
+.
 Language=Russian
 The specified color management module is invalid.
 .
@@ -20572,6 +23651,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_PROFILE
 Language=English
+The specified color profile is invalid.
+.
+Language=Spanish
 The specified color profile is invalid.
 .
 Language=Russian
@@ -20594,6 +23676,9 @@ SymbolicName=ERROR_TAG_NOT_FOUND
 Language=English
 The specified tag was not found.
 .
+Language=Spanish
+The specified tag was not found.
+.
 Language=Russian
 The specified tag was not found.
 .
@@ -20612,6 +23697,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_TAG_NOT_PRESENT
 Language=English
+A required tag is not present.
+.
+Language=Spanish
 A required tag is not present.
 .
 Language=Russian
@@ -20634,6 +23722,9 @@ SymbolicName=ERROR_DUPLICATE_TAG
 Language=English
 The specified tag is already present.
 .
+Language=Spanish
+The specified tag is already present.
+.
 Language=Russian
 The specified tag is already present.
 .
@@ -20652,6 +23743,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PROFILE_NOT_ASSOCIATED_WITH_DEVICE
 Language=English
+The specified color profile is not associated with any device.
+.
+Language=Spanish
 The specified color profile is not associated with any device.
 .
 Language=Russian
@@ -20674,6 +23768,9 @@ SymbolicName=ERROR_PROFILE_NOT_FOUND
 Language=English
 The specified color profile was not found.
 .
+Language=Spanish
+The specified color profile was not found.
+.
 Language=Russian
 The specified color profile was not found.
 .
@@ -20692,6 +23789,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_COLORSPACE
 Language=English
+The specified color space is invalid.
+.
+Language=Spanish
 The specified color space is invalid.
 .
 Language=Russian
@@ -20714,6 +23814,9 @@ SymbolicName=ERROR_ICM_NOT_ENABLED
 Language=English
 Image Color Management is not enabled.
 .
+Language=Spanish
+Image Color Management is not enabled.
+.
 Language=Russian
 Image Color Management is not enabled.
 .
@@ -20732,6 +23835,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DELETING_ICM_XFORM
 Language=English
+There was an error while deleting the color transform.
+.
+Language=Spanish
 There was an error while deleting the color transform.
 .
 Language=Russian
@@ -20754,6 +23860,9 @@ SymbolicName=ERROR_INVALID_TRANSFORM
 Language=English
 The specified color transform is invalid.
 .
+Language=Spanish
+The specified color transform is invalid.
+.
 Language=Russian
 The specified color transform is invalid.
 .
@@ -20772,6 +23881,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_COLORSPACE_MISMATCH
 Language=English
+The specified transform does not match the bitmap's color space.
+.
+Language=Spanish
 The specified transform does not match the bitmap's color space.
 .
 Language=Russian
@@ -20794,6 +23906,9 @@ SymbolicName=ERROR_INVALID_COLORINDEX
 Language=English
 The specified named color index is not present in the profile.
 .
+Language=Spanish
+The specified named color index is not present in the profile.
+.
 Language=Russian
 The specified named color index is not present in the profile.
 .
@@ -20812,6 +23927,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CONNECTED_OTHER_PASSWORD
 Language=English
+The network connection was made successfully, but the user had to be prompted for a password other than the one originally specified.
+.
+Language=Spanish
 The network connection was made successfully, but the user had to be prompted for a password other than the one originally specified.
 .
 Language=Russian
@@ -20834,6 +23952,9 @@ SymbolicName=ERROR_CONNECTED_OTHER_PASSWORD_DEFAULT
 Language=English
 The network connection was made successfully using default credentials.
 .
+Language=Spanish
+The network connection was made successfully using default credentials.
+.
 Language=Russian
 The network connection was made successfully using default credentials.
 .
@@ -20852,6 +23973,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_BAD_USERNAME
 Language=English
+The specified username is invalid.
+.
+Language=Spanish
 The specified username is invalid.
 .
 Language=Russian
@@ -20874,6 +23998,9 @@ SymbolicName=ERROR_NOT_CONNECTED
 Language=English
 This network connection does not exist.
 .
+Language=Spanish
+This network connection does not exist.
+.
 Language=Russian
 This network connection does not exist.
 .
@@ -20892,6 +24019,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_OPEN_FILES
 Language=English
+This network connection has files open or requests pending.
+.
+Language=Spanish
 This network connection has files open or requests pending.
 .
 Language=Russian
@@ -20914,6 +24044,9 @@ SymbolicName=ERROR_ACTIVE_CONNECTIONS
 Language=English
 Active connections still exist.
 .
+Language=Spanish
+Active connections still exist.
+.
 Language=Russian
 Active connections still exist.
 .
@@ -20932,6 +24065,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DEVICE_IN_USE
 Language=English
+The device is in use by an active process and cannot be disconnected.
+.
+Language=Spanish
 The device is in use by an active process and cannot be disconnected.
 .
 Language=Russian
@@ -20954,6 +24090,9 @@ SymbolicName=ERROR_UNKNOWN_PRINT_MONITOR
 Language=English
 The specified print monitor is unknown.
 .
+Language=Spanish
+The specified print monitor is unknown.
+.
 Language=Russian
 The specified print monitor is unknown.
 .
@@ -20972,6 +24111,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PRINTER_DRIVER_IN_USE
 Language=English
+The specified printer driver is currently in use.
+.
+Language=Spanish
 The specified printer driver is currently in use.
 .
 Language=Russian
@@ -20994,6 +24136,9 @@ SymbolicName=ERROR_SPOOL_FILE_NOT_FOUND
 Language=English
 The spool file was not found.
 .
+Language=Spanish
+The spool file was not found.
+.
 Language=Russian
 The spool file was not found.
 .
@@ -21012,6 +24157,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SPL_NO_STARTDOC
 Language=English
+A StartDocPrinter call was not issued.
+.
+Language=Spanish
 A StartDocPrinter call was not issued.
 .
 Language=Russian
@@ -21034,6 +24182,9 @@ SymbolicName=ERROR_SPL_NO_ADDJOB
 Language=English
 An AddJob call was not issued.
 .
+Language=Spanish
+An AddJob call was not issued.
+.
 Language=Russian
 An AddJob call was not issued.
 .
@@ -21052,6 +24203,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PRINT_PROCESSOR_ALREADY_INSTALLED
 Language=English
+The specified print processor has already been installed.
+.
+Language=Spanish
 The specified print processor has already been installed.
 .
 Language=Russian
@@ -21074,6 +24228,9 @@ SymbolicName=ERROR_PRINT_MONITOR_ALREADY_INSTALLED
 Language=English
 The specified print monitor has already been installed.
 .
+Language=Spanish
+The specified print monitor has already been installed.
+.
 Language=Russian
 The specified print monitor has already been installed.
 .
@@ -21092,6 +24249,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_PRINT_MONITOR
 Language=English
+The specified print monitor does not have the required functions.
+.
+Language=Spanish
 The specified print monitor does not have the required functions.
 .
 Language=Russian
@@ -21114,6 +24274,9 @@ SymbolicName=ERROR_PRINT_MONITOR_IN_USE
 Language=English
 The specified print monitor is currently in use.
 .
+Language=Spanish
+The specified print monitor is currently in use.
+.
 Language=Russian
 The specified print monitor is currently in use.
 .
@@ -21132,6 +24295,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PRINTER_HAS_JOBS_QUEUED
 Language=English
+The requested operation is not allowed when there are jobs queued to the printer.
+.
+Language=Spanish
 The requested operation is not allowed when there are jobs queued to the printer.
 .
 Language=Russian
@@ -21154,6 +24320,9 @@ SymbolicName=ERROR_SUCCESS_REBOOT_REQUIRED
 Language=English
 The requested operation is successful. Changes will not be effective until the system is rebooted.
 .
+Language=Spanish
+The requested operation is successful. Changes will not be effective until the system is rebooted.
+.
 Language=Russian
 The requested operation is successful. Changes will not be effective until the system is rebooted.
 .
@@ -21172,6 +24341,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SUCCESS_RESTART_REQUIRED
 Language=English
+The requested operation is successful. Changes will not be effective until the service is restarted.
+.
+Language=Spanish
 The requested operation is successful. Changes will not be effective until the service is restarted.
 .
 Language=Russian
@@ -21194,6 +24366,9 @@ SymbolicName=ERROR_PRINTER_NOT_FOUND
 Language=English
 No printers were found.
 .
+Language=Spanish
+No printers were found.
+.
 Language=Russian
 No printers were found.
 .
@@ -21212,6 +24387,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PRINTER_DRIVER_WARNED
 Language=English
+The printer driver is known to be unreliable.
+.
+Language=Spanish
 The printer driver is known to be unreliable.
 .
 Language=Russian
@@ -21234,6 +24412,9 @@ SymbolicName=ERROR_PRINTER_DRIVER_BLOCKED
 Language=English
 The printer driver is known to harm the system.
 .
+Language=Spanish
+The printer driver is known to harm the system.
+.
 Language=Russian
 The printer driver is known to harm the system.
 .
@@ -21252,6 +24433,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_XML_UNDEFINED_ENTITY
 Language=English
+The XML contains an entity reference to an undefined entity.
+.
+Language=Spanish
 The XML contains an entity reference to an undefined entity.
 .
 Language=Russian
@@ -21274,6 +24458,9 @@ SymbolicName=ERROR_XML_MALFORMED_ENTITY
 Language=English
 The XML contains a malformed entity reference.
 .
+Language=Spanish
+The XML contains a malformed entity reference.
+.
 Language=Russian
 The XML contains a malformed entity reference.
 .
@@ -21292,6 +24479,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_XML_CHAR_NOT_IN_RANGE
 Language=English
+The XML contains a character which is not permitted in XML.
+.
+Language=Spanish
 The XML contains a character which is not permitted in XML.
 .
 Language=Russian
@@ -21315,6 +24505,9 @@ SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_EXTERNAL_PROXY
 Language=English
 The manifest contained a duplicate definition for external proxy stub %1 at (%1:%2,%3)
 .
+Language=Spanish
+The manifest contained a duplicate definition for external proxy stub %1 at (%1:%2,%3)
+.
 Language=Russian
 The manifest contained a duplicate definition for external proxy stub %1 at (%1:%2,%3)
 .
@@ -21333,6 +24526,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_ASSEMBLY_REFERENCE
 Language=English
+The manifest already contains a reference to %4 - a second reference was found at (%1:%2,%3)
+.
+Language=Spanish
 The manifest already contains a reference to %4 - a second reference was found at (%1:%2,%3)
 .
 Language=Russian
@@ -21355,6 +24551,9 @@ SymbolicName=ERROR_PCM_COMPILER_INVALID_ASSEMBLY_REFERENCE
 Language=English
 The assembly reference at (%1:%2,%3) is invalid.
 .
+Language=Spanish
+The assembly reference at (%1:%2,%3) is invalid.
+.
 Language=Russian
 The assembly reference at (%1:%2,%3) is invalid.
 .
@@ -21373,6 +24572,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_INVALID_ASSEMBLY_DEFINITION
 Language=English
+The assembly definition at (%1:%2,%3) is invalid.
+.
+Language=Spanish
 The assembly definition at (%1:%2,%3) is invalid.
 .
 Language=Russian
@@ -21395,6 +24597,9 @@ SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_WINDOW_CLASS
 Language=English
 The manifest already contained the window class %4, found a second declaration at (%1:%2,%3)
 .
+Language=Spanish
+The manifest already contained the window class %4, found a second declaration at (%1:%2,%3)
+.
 Language=Russian
 The manifest already contained the window class %4, found a second declaration at (%1:%2,%3)
 .
@@ -21413,6 +24618,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_PROGID
 Language=English
+The manifest already declared the progId %4, found a second declaration at (%1:%2,%3)
+.
+Language=Spanish
 The manifest already declared the progId %4, found a second declaration at (%1:%2,%3)
 .
 Language=Russian
@@ -21435,6 +24643,9 @@ SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_NOINHERIT
 Language=English
 Only one noInherit tag may be present in a manifest, found a second tag at (%1:%2,%3)
 .
+Language=Spanish
+Only one noInherit tag may be present in a manifest, found a second tag at (%1:%2,%3)
+.
 Language=Russian
 Only one noInherit tag may be present in a manifest, found a second tag at (%1:%2,%3)
 .
@@ -21453,6 +24664,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_NOINHERITABLE
 Language=English
+Only one noInheritable tag may be present in a manifest, found a second tag at (%1:%2,%3)
+.
+Language=Spanish
 Only one noInheritable tag may be present in a manifest, found a second tag at (%1:%2,%3)
 .
 Language=Russian
@@ -21475,6 +24689,9 @@ SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_COM_CLASS
 Language=English
 The manifest contained a duplicate declaration of COM class %4 at (%1:%2,%3)
 .
+Language=Spanish
+The manifest contained a duplicate declaration of COM class %4 at (%1:%2,%3)
+.
 Language=Russian
 The manifest contained a duplicate declaration of COM class %4 at (%1:%2,%3)
 .
@@ -21493,6 +24710,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_FILE_NAME
 Language=English
+The manifest already declared the file %4, a second definition was found at (%1:%2,%3)
+.
+Language=Spanish
 The manifest already declared the file %4, a second definition was found at (%1:%2,%3)
 .
 Language=Russian
@@ -21515,6 +24735,9 @@ SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_CLR_SURROGATE
 Language=English
 CLR surrogate %1 was already defined, second definition at (%1:%2,%3) is invalid.
 .
+Language=Spanish
+CLR surrogate %1 was already defined, second definition at (%1:%2,%3) is invalid.
+.
 Language=Russian
 CLR surrogate %1 was already defined, second definition at (%1:%2,%3) is invalid.
 .
@@ -21533,6 +24756,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_TYPE_LIBRARY
 Language=English
+Type library %1 was already defined, second definition at (%1:%2,%3) is invalid.
+.
+Language=Spanish
 Type library %1 was already defined, second definition at (%1:%2,%3) is invalid.
 .
 Language=Russian
@@ -21555,6 +24781,9 @@ SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_PROXY_STUB
 Language=English
 Proxy stub definition %1 was already defined, second definition at (%1:%2,%3) is invalid.
 .
+Language=Spanish
+Proxy stub definition %1 was already defined, second definition at (%1:%2,%3) is invalid.
+.
 Language=Russian
 Proxy stub definition %1 was already defined, second definition at (%1:%2,%3) is invalid.
 .
@@ -21573,6 +24802,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_CATEGORY_NAME
 Language=English
+Category friendly name %4 was already used, second definition was found at (%1:%2,%3) is invalid.
+.
+Language=Spanish
 Category friendly name %4 was already used, second definition was found at (%1:%2,%3) is invalid.
 .
 Language=Russian
@@ -21595,6 +24827,9 @@ SymbolicName=ERROR_PCM_COMPILER_DUPLICATE_TOP_LEVEL_IDENTITY_FOUND
 Language=English
 Only one top-level assemblyIdentity tag may be present in a manifest. A second tag with identity %4 was found at (%1:%2,%3)
 .
+Language=Spanish
+Only one top-level assemblyIdentity tag may be present in a manifest. A second tag with identity %4 was found at (%1:%2,%3)
+.
 Language=Russian
 Only one top-level assemblyIdentity tag may be present in a manifest. A second tag with identity %4 was found at (%1:%2,%3)
 .
@@ -21613,6 +24848,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_UNKNOWN_ROOT_ELEMENT
 Language=English
+The root element for a manifest found at (%1:%2,%3) was not expected or was of the wrong version.
+.
+Language=Spanish
 The root element for a manifest found at (%1:%2,%3) was not expected or was of the wrong version.
 .
 Language=Russian
@@ -21635,6 +24873,9 @@ SymbolicName=ERROR_PCM_COMPILER_INVALID_ELEMENT
 Language=English
 The element found at (%1:%2,%3) was not expected according to the manifest schema.
 .
+Language=Spanish
+The element found at (%1:%2,%3) was not expected according to the manifest schema.
+.
 Language=Russian
 The element found at (%1:%2,%3) was not expected according to the manifest schema.
 .
@@ -21653,6 +24894,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_MISSING_REQUIRED_ATTRIBUTE
 Language=English
+The element found at (%1:%2,%3) was missing the required attribute '%4'. See the manifest schema for more information
+.
+Language=Spanish
 The element found at (%1:%2,%3) was missing the required attribute '%4'. See the manifest schema for more information
 .
 Language=Russian
@@ -21675,6 +24919,9 @@ SymbolicName=ERROR_PCM_COMPILER_INVALID_ATTRIBUTE_VALUE
 Language=English
 The attribute value %4 at (%1:%2,%3) was invalid according to the schema.
 .
+Language=Spanish
+The attribute value %4 at (%1:%2,%3) was invalid according to the schema.
+.
 Language=Russian
 The attribute value %4 at (%1:%2,%3) was invalid according to the schema.
 .
@@ -21693,6 +24940,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_PCM_COMPILER_UNEXPECTED_PCDATA
 Language=English
+PCDATA or CDATA found at (%1:%2,%3) in the source document was not expected in the parent element %4.
+.
+Language=Spanish
 PCDATA or CDATA found at (%1:%2,%3) in the source document was not expected in the parent element %4.
 .
 Language=Russian
@@ -21715,6 +24965,9 @@ SymbolicName=ERROR_PCM_DUPLICATE_STRING_TABLE_ENT
 Language=English
 The string table entry with culture %4, name %5, and value '%6' at (%1:%2,%3) duplicated a previous entry.
 .
+Language=Spanish
+The string table entry with culture %4, name %5, and value '%6' at (%1:%2,%3) duplicated a previous entry.
+.
 Language=Russian
 The string table entry with culture %4, name %5, and value '%6' at (%1:%2,%3) duplicated a previous entry.
 .
@@ -21733,6 +24986,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WINS_INTERNAL
 Language=English
+WINS encountered an error while processing the command.
+.
+Language=Spanish
 WINS encountered an error while processing the command.
 .
 Language=Russian
@@ -21755,6 +25011,9 @@ SymbolicName=ERROR_CAN_NOT_DEL_LOCAL_WINS
 Language=English
 The local WINS cannot be deleted.
 .
+Language=Spanish
+The local WINS cannot be deleted.
+.
 Language=Russian
 The local WINS cannot be deleted.
 .
@@ -21773,6 +25032,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_STATIC_INIT
 Language=English
+The importation from the file failed.
+.
+Language=Spanish
 The importation from the file failed.
 .
 Language=Russian
@@ -21795,6 +25057,9 @@ SymbolicName=ERROR_INC_BACKUP
 Language=English
 The backup failed. Was a full backup done before?
 .
+Language=Spanish
+The backup failed. Was a full backup done before?
+.
 Language=Russian
 The backup failed. Was a full backup done before?
 .
@@ -21813,6 +25078,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FULL_BACKUP
 Language=English
+The backup failed. Check the directory to which you are backing the database.
+.
+Language=Spanish
 The backup failed. Check the directory to which you are backing the database.
 .
 Language=Russian
@@ -21835,6 +25103,9 @@ SymbolicName=ERROR_REC_NON_EXISTENT
 Language=English
 The name does not exist in the WINS database.
 .
+Language=Spanish
+The name does not exist in the WINS database.
+.
 Language=Russian
 The name does not exist in the WINS database.
 .
@@ -21853,6 +25124,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RPL_NOT_ALLOWED
 Language=English
+Replication with a nonconfigured partner is not allowed.
+.
+Language=Spanish
 Replication with a nonconfigured partner is not allowed.
 .
 Language=Russian
@@ -21875,6 +25149,9 @@ SymbolicName=ERROR_DHCP_ADDRESS_CONFLICT
 Language=English
 The DHCP client has obtained an IP address that is already in use on the network. The local interface will be disabled until the DHCP client can obtain a new address.
 .
+Language=Spanish
+The DHCP client has obtained an IP address that is already in use on the network. The local interface will be disabled until the DHCP client can obtain a new address.
+.
 Language=Russian
 The DHCP client has obtained an IP address that is already in use on the network. The local interface will be disabled until the DHCP client can obtain a new address.
 .
@@ -21893,6 +25170,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WMI_GUID_NOT_FOUND
 Language=English
+The GUID passed was not recognized as valid by a WMI data provider.
+.
+Language=Spanish
 The GUID passed was not recognized as valid by a WMI data provider.
 .
 Language=Russian
@@ -21915,6 +25195,9 @@ SymbolicName=ERROR_WMI_INSTANCE_NOT_FOUND
 Language=English
 The instance name passed was not recognized as valid by a WMI data provider.
 .
+Language=Spanish
+The instance name passed was not recognized as valid by a WMI data provider.
+.
 Language=Russian
 The instance name passed was not recognized as valid by a WMI data provider.
 .
@@ -21933,6 +25216,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WMI_ITEMID_NOT_FOUND
 Language=English
+The data item ID passed was not recognized as valid by a WMI data provider.
+.
+Language=Spanish
 The data item ID passed was not recognized as valid by a WMI data provider.
 .
 Language=Russian
@@ -21955,6 +25241,9 @@ SymbolicName=ERROR_WMI_TRY_AGAIN
 Language=English
 The WMI request could not be completed and should be retried.
 .
+Language=Spanish
+The WMI request could not be completed and should be retried.
+.
 Language=Russian
 The WMI request could not be completed and should be retried.
 .
@@ -21973,6 +25262,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WMI_DP_NOT_FOUND
 Language=English
+The WMI data provider could not be located.
+.
+Language=Spanish
 The WMI data provider could not be located.
 .
 Language=Russian
@@ -21995,6 +25287,9 @@ SymbolicName=ERROR_WMI_UNRESOLVED_INSTANCE_REF
 Language=English
 The WMI data provider references an instance set that has not been registered.
 .
+Language=Spanish
+The WMI data provider references an instance set that has not been registered.
+.
 Language=Russian
 The WMI data provider references an instance set that has not been registered.
 .
@@ -22013,6 +25308,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WMI_ALREADY_ENABLED
 Language=English
+The WMI data block or event notification has already been enabled.
+.
+Language=Spanish
 The WMI data block or event notification has already been enabled.
 .
 Language=Russian
@@ -22035,6 +25333,9 @@ SymbolicName=ERROR_WMI_GUID_DISCONNECTED
 Language=English
 The WMI data block is no longer available.
 .
+Language=Spanish
+The WMI data block is no longer available.
+.
 Language=Russian
 The WMI data block is no longer available.
 .
@@ -22053,6 +25354,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WMI_SERVER_UNAVAILABLE
 Language=English
+The WMI data service is not available.
+.
+Language=Spanish
 The WMI data service is not available.
 .
 Language=Russian
@@ -22075,6 +25379,9 @@ SymbolicName=ERROR_WMI_DP_FAILED
 Language=English
 The WMI data provider failed to carry out the request.
 .
+Language=Spanish
+The WMI data provider failed to carry out the request.
+.
 Language=Russian
 The WMI data provider failed to carry out the request.
 .
@@ -22093,6 +25400,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WMI_INVALID_MOF
 Language=English
+The WMI MOF information is not valid.
+.
+Language=Spanish
 The WMI MOF information is not valid.
 .
 Language=Russian
@@ -22115,6 +25425,9 @@ SymbolicName=ERROR_WMI_INVALID_REGINFO
 Language=English
 The WMI registration information is not valid.
 .
+Language=Spanish
+The WMI registration information is not valid.
+.
 Language=Russian
 The WMI registration information is not valid.
 .
@@ -22133,6 +25446,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WMI_ALREADY_DISABLED
 Language=English
+The WMI data block or event notification has already been disabled.
+.
+Language=Spanish
 The WMI data block or event notification has already been disabled.
 .
 Language=Russian
@@ -22155,6 +25471,9 @@ SymbolicName=ERROR_WMI_READ_ONLY
 Language=English
 The WMI data item or data block is read-only.
 .
+Language=Spanish
+The WMI data item or data block is read-only.
+.
 Language=Russian
 The WMI data item or data block is read-only.
 .
@@ -22173,6 +25492,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WMI_SET_FAILURE
 Language=English
+The WMI data item or data block could not be changed.
+.
+Language=Spanish
 The WMI data item or data block could not be changed.
 .
 Language=Russian
@@ -22195,6 +25517,9 @@ SymbolicName=ERROR_INVALID_MEDIA
 Language=English
 The media identifier does not represent a valid medium.
 .
+Language=Spanish
+The media identifier does not represent a valid medium.
+.
 Language=Russian
 The media identifier does not represent a valid medium.
 .
@@ -22213,6 +25538,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_LIBRARY
 Language=English
+The library identifier does not represent a valid library.
+.
+Language=Spanish
 The library identifier does not represent a valid library.
 .
 Language=Russian
@@ -22235,6 +25563,9 @@ SymbolicName=ERROR_INVALID_MEDIA_POOL
 Language=English
 The media pool identifier does not represent a valid media pool.
 .
+Language=Spanish
+The media pool identifier does not represent a valid media pool.
+.
 Language=Russian
 The media pool identifier does not represent a valid media pool.
 .
@@ -22253,6 +25584,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DRIVE_MEDIA_MISMATCH
 Language=English
+The drive and medium are not compatible or exist in different libraries.
+.
+Language=Spanish
 The drive and medium are not compatible or exist in different libraries.
 .
 Language=Russian
@@ -22275,6 +25609,9 @@ SymbolicName=ERROR_MEDIA_OFFLINE
 Language=English
 The medium currently exists in an offline library and must be online to perform this operation.
 .
+Language=Spanish
+The medium currently exists in an offline library and must be online to perform this operation.
+.
 Language=Russian
 The medium currently exists in an offline library and must be online to perform this operation.
 .
@@ -22293,6 +25630,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_LIBRARY_OFFLINE
 Language=English
+The operation cannot be performed on an offline library.
+.
+Language=Spanish
 The operation cannot be performed on an offline library.
 .
 Language=Russian
@@ -22315,6 +25655,9 @@ SymbolicName=ERROR_EMPTY
 Language=English
 The library, drive, or media pool is empty.
 .
+Language=Spanish
+The library, drive, or media pool is empty.
+.
 Language=Russian
 The library, drive, or media pool is empty.
 .
@@ -22333,6 +25676,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOT_EMPTY
 Language=English
+The library, drive, or media pool must be empty to perform this operation.
+.
+Language=Spanish
 The library, drive, or media pool must be empty to perform this operation.
 .
 Language=Russian
@@ -22355,6 +25701,9 @@ SymbolicName=ERROR_MEDIA_UNAVAILABLE
 Language=English
 No media is currently available in this media pool or library.
 .
+Language=Spanish
+No media is currently available in this media pool or library.
+.
 Language=Russian
 No media is currently available in this media pool or library.
 .
@@ -22373,6 +25722,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESOURCE_DISABLED
 Language=English
+A resource required for this operation is disabled.
+.
+Language=Spanish
 A resource required for this operation is disabled.
 .
 Language=Russian
@@ -22395,6 +25747,9 @@ SymbolicName=ERROR_INVALID_CLEANER
 Language=English
 The media identifier does not represent a valid cleaner.
 .
+Language=Spanish
+The media identifier does not represent a valid cleaner.
+.
 Language=Russian
 The media identifier does not represent a valid cleaner.
 .
@@ -22413,6 +25768,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNABLE_TO_CLEAN
 Language=English
+The drive cannot be cleaned or does not support cleaning.
+.
+Language=Spanish
 The drive cannot be cleaned or does not support cleaning.
 .
 Language=Russian
@@ -22435,6 +25793,9 @@ SymbolicName=ERROR_OBJECT_NOT_FOUND
 Language=English
 The object identifier does not represent a valid object.
 .
+Language=Spanish
+The object identifier does not represent a valid object.
+.
 Language=Russian
 The object identifier does not represent a valid object.
 .
@@ -22453,6 +25814,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DATABASE_FAILURE
 Language=English
+Unable to read from or write to the database.
+.
+Language=Spanish
 Unable to read from or write to the database.
 .
 Language=Russian
@@ -22475,6 +25839,9 @@ SymbolicName=ERROR_DATABASE_FULL
 Language=English
 The database is full.
 .
+Language=Spanish
+The database is full.
+.
 Language=Russian
 The database is full.
 .
@@ -22493,6 +25860,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MEDIA_INCOMPATIBLE
 Language=English
+The medium is not compatible with the device or media pool.
+.
+Language=Spanish
 The medium is not compatible with the device or media pool.
 .
 Language=Russian
@@ -22515,6 +25885,9 @@ SymbolicName=ERROR_RESOURCE_NOT_PRESENT
 Language=English
 The resource required for this operation does not exist.
 .
+Language=Spanish
+The resource required for this operation does not exist.
+.
 Language=Russian
 The resource required for this operation does not exist.
 .
@@ -22533,6 +25906,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_OPERATION
 Language=English
+The operation identifier is not valid.
+.
+Language=Spanish
 The operation identifier is not valid.
 .
 Language=Russian
@@ -22555,6 +25931,9 @@ SymbolicName=ERROR_MEDIA_NOT_AVAILABLE
 Language=English
 The media is not mounted or ready for use.
 .
+Language=Spanish
+The media is not mounted or ready for use.
+.
 Language=Russian
 The media is not mounted or ready for use.
 .
@@ -22573,6 +25952,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DEVICE_NOT_AVAILABLE
 Language=English
+The device is not ready for use.
+.
+Language=Spanish
 The device is not ready for use.
 .
 Language=Russian
@@ -22595,6 +25977,9 @@ SymbolicName=ERROR_REQUEST_REFUSED
 Language=English
 The operator or administrator has refused the request.
 .
+Language=Spanish
+The operator or administrator has refused the request.
+.
 Language=Russian
 The operator or administrator has refused the request.
 .
@@ -22613,6 +25998,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_INVALID_DRIVE_OBJECT
 Language=English
+The drive identifier does not represent a valid drive.
+.
+Language=Spanish
 The drive identifier does not represent a valid drive.
 .
 Language=Russian
@@ -22635,6 +26023,9 @@ SymbolicName=ERROR_LIBRARY_FULL
 Language=English
 Library is full. No slot is available for use.
 .
+Language=Spanish
+Library is full. No slot is available for use.
+.
 Language=Russian
 Library is full. No slot is available for use.
 .
@@ -22653,6 +26044,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_MEDIUM_NOT_ACCESSIBLE
 Language=English
+The transport cannot access the medium.
+.
+Language=Spanish
 The transport cannot access the medium.
 .
 Language=Russian
@@ -22675,6 +26069,9 @@ SymbolicName=ERROR_UNABLE_TO_LOAD_MEDIUM
 Language=English
 Unable to load the medium into the drive.
 .
+Language=Spanish
+Unable to load the medium into the drive.
+.
 Language=Russian
 Unable to load the medium into the drive.
 .
@@ -22693,6 +26090,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNABLE_TO_INVENTORY_DRIVE
 Language=English
+Unable to retrieve status about the drive.
+.
+Language=Spanish
 Unable to retrieve status about the drive.
 .
 Language=Russian
@@ -22715,6 +26115,9 @@ SymbolicName=ERROR_UNABLE_TO_INVENTORY_SLOT
 Language=English
 Unable to retrieve status about the slot.
 .
+Language=Spanish
+Unable to retrieve status about the slot.
+.
 Language=Russian
 Unable to retrieve status about the slot.
 .
@@ -22733,6 +26136,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_UNABLE_TO_INVENTORY_TRANSPORT
 Language=English
+Unable to retrieve status about the transport.
+.
+Language=Spanish
 Unable to retrieve status about the transport.
 .
 Language=Russian
@@ -22755,6 +26161,9 @@ SymbolicName=ERROR_TRANSPORT_FULL
 Language=English
 Cannot use the transport because it is already in use.
 .
+Language=Spanish
+Cannot use the transport because it is already in use.
+.
 Language=Russian
 Cannot use the transport because it is already in use.
 .
@@ -22773,6 +26182,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CONTROLLING_IEPORT
 Language=English
+Unable to open or close the inject/eject port.
+.
+Language=Spanish
 Unable to open or close the inject/eject port.
 .
 Language=Russian
@@ -22795,6 +26207,9 @@ SymbolicName=ERROR_UNABLE_TO_EJECT_MOUNTED_MEDIA
 Language=English
 Unable to eject the media because it is in a drive.
 .
+Language=Spanish
+Unable to eject the media because it is in a drive.
+.
 Language=Russian
 Unable to eject the media because it is in a drive.
 .
@@ -22813,6 +26228,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLEANER_SLOT_SET
 Language=English
+A cleaner slot is already reserved.
+.
+Language=Spanish
 A cleaner slot is already reserved.
 .
 Language=Russian
@@ -22835,6 +26253,9 @@ SymbolicName=ERROR_CLEANER_SLOT_NOT_SET
 Language=English
 A cleaner slot is not reserved.
 .
+Language=Spanish
+A cleaner slot is not reserved.
+.
 Language=Russian
 A cleaner slot is not reserved.
 .
@@ -22853,6 +26274,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLEANER_CARTRIDGE_SPENT
 Language=English
+The cleaner cartridge has performed the maximum number of drive cleanings.
+.
+Language=Spanish
 The cleaner cartridge has performed the maximum number of drive cleanings.
 .
 Language=Russian
@@ -22875,6 +26299,9 @@ SymbolicName=ERROR_UNEXPECTED_OMID
 Language=English
 Unexpected on-medium identifier.
 .
+Language=Spanish
+Unexpected on-medium identifier.
+.
 Language=Russian
 Unexpected on-medium identifier.
 .
@@ -22893,6 +26320,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CANT_DELETE_LAST_ITEM
 Language=English
+The last remaining item in this group or resource cannot be deleted.
+.
+Language=Spanish
 The last remaining item in this group or resource cannot be deleted.
 .
 Language=Russian
@@ -22915,6 +26345,9 @@ SymbolicName=ERROR_MESSAGE_EXCEEDS_MAX_SIZE
 Language=English
 The message provided exceeds the maximum size allowed for this parameter.
 .
+Language=Spanish
+The message provided exceeds the maximum size allowed for this parameter.
+.
 Language=Russian
 The message provided exceeds the maximum size allowed for this parameter.
 .
@@ -22933,6 +26366,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_VOLUME_CONTAINS_SYS_FILES
 Language=English
+The volume contains system or paging files.
+.
+Language=Spanish
 The volume contains system or paging files.
 .
 Language=Russian
@@ -22955,6 +26391,9 @@ SymbolicName=ERROR_INDIGENOUS_TYPE
 Language=English
 The media type cannot be removed from this library since at least one drive in the library reports it can support this media type.
 .
+Language=Spanish
+The media type cannot be removed from this library since at least one drive in the library reports it can support this media type.
+.
 Language=Russian
 The media type cannot be removed from this library since at least one drive in the library reports it can support this media type.
 .
@@ -22973,6 +26412,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_SUPPORTING_DRIVES
 Language=English
+This offline media cannot be mounted on this system since no enabled drives are present which can be used.
+.
+Language=Spanish
 This offline media cannot be mounted on this system since no enabled drives are present which can be used.
 .
 Language=Russian
@@ -22995,6 +26437,9 @@ SymbolicName=ERROR_CLEANER_CARTRIDGE_INSTALLED
 Language=English
 A cleaner cartridge is present in the tape library.
 .
+Language=Spanish
+A cleaner cartridge is present in the tape library.
+.
 Language=Russian
 A cleaner cartridge is present in the tape library.
 .
@@ -23013,6 +26458,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FILE_OFFLINE
 Language=English
+The remote storage service was not able to recall the file.
+.
+Language=Spanish
 The remote storage service was not able to recall the file.
 .
 Language=Russian
@@ -23035,6 +26483,9 @@ SymbolicName=ERROR_REMOTE_STORAGE_NOT_ACTIVE
 Language=English
 The remote storage service is not operational at this time.
 .
+Language=Spanish
+The remote storage service is not operational at this time.
+.
 Language=Russian
 The remote storage service is not operational at this time.
 .
@@ -23053,6 +26504,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_REMOTE_STORAGE_MEDIA_ERROR
 Language=English
+The remote storage service encountered a media error.
+.
+Language=Spanish
 The remote storage service encountered a media error.
 .
 Language=Russian
@@ -23075,6 +26529,9 @@ SymbolicName=ERROR_NOT_A_REPARSE_POINT
 Language=English
 The file or directory is not a reparse point.
 .
+Language=Spanish
+The file or directory is not a reparse point.
+.
 Language=Russian
 The file or directory is not a reparse point.
 .
@@ -23093,6 +26550,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_REPARSE_ATTRIBUTE_CONFLICT
 Language=English
+The reparse point attribute cannot be set because it conflicts with an existing attribute.
+.
+Language=Spanish
 The reparse point attribute cannot be set because it conflicts with an existing attribute.
 .
 Language=Russian
@@ -23115,6 +26575,9 @@ SymbolicName=ERROR_INVALID_REPARSE_DATA
 Language=English
 The data present in the reparse point buffer is invalid.
 .
+Language=Spanish
+The data present in the reparse point buffer is invalid.
+.
 Language=Russian
 The data present in the reparse point buffer is invalid.
 .
@@ -23133,6 +26596,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_REPARSE_TAG_INVALID
 Language=English
+The tag present in the reparse point buffer is invalid.
+.
+Language=Spanish
 The tag present in the reparse point buffer is invalid.
 .
 Language=Russian
@@ -23155,6 +26621,9 @@ SymbolicName=ERROR_REPARSE_TAG_MISMATCH
 Language=English
 There is a mismatch between the tag specified in the request and the tag present in the reparse point.
 .
+Language=Spanish
+There is a mismatch between the tag specified in the request and the tag present in the reparse point.
+.
 Language=Russian
 There is a mismatch between the tag specified in the request and the tag present in the reparse point.
 .
@@ -23173,6 +26642,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_VOLUME_NOT_SIS_ENABLED
 Language=English
+Single Instance Storage is not available on this volume.
+.
+Language=Spanish
 Single Instance Storage is not available on this volume.
 .
 Language=Russian
@@ -23195,6 +26667,9 @@ SymbolicName=ERROR_DEPENDENT_RESOURCE_EXISTS
 Language=English
 The cluster resource cannot be moved to another group because other resources are dependent on it.
 .
+Language=Spanish
+The cluster resource cannot be moved to another group because other resources are dependent on it.
+.
 Language=Russian
 The cluster resource cannot be moved to another group because other resources are dependent on it.
 .
@@ -23213,6 +26688,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DEPENDENCY_NOT_FOUND
 Language=English
+The cluster resource dependency cannot be found.
+.
+Language=Spanish
 The cluster resource dependency cannot be found.
 .
 Language=Russian
@@ -23235,6 +26713,9 @@ SymbolicName=ERROR_DEPENDENCY_ALREADY_EXISTS
 Language=English
 The cluster resource cannot be made dependent on the specified resource because it is already dependent.
 .
+Language=Spanish
+The cluster resource cannot be made dependent on the specified resource because it is already dependent.
+.
 Language=Russian
 The cluster resource cannot be made dependent on the specified resource because it is already dependent.
 .
@@ -23253,6 +26734,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESOURCE_NOT_ONLINE
 Language=English
+The cluster resource is not online.
+.
+Language=Spanish
 The cluster resource is not online.
 .
 Language=Russian
@@ -23275,6 +26759,9 @@ SymbolicName=ERROR_HOST_NODE_NOT_AVAILABLE
 Language=English
 A cluster node is not available for this operation.
 .
+Language=Spanish
+A cluster node is not available for this operation.
+.
 Language=Russian
 A cluster node is not available for this operation.
 .
@@ -23293,6 +26780,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESOURCE_NOT_AVAILABLE
 Language=English
+The cluster resource is not available.
+.
+Language=Spanish
 The cluster resource is not available.
 .
 Language=Russian
@@ -23315,6 +26805,9 @@ SymbolicName=ERROR_RESOURCE_NOT_FOUND
 Language=English
 The cluster resource could not be found.
 .
+Language=Spanish
+The cluster resource could not be found.
+.
 Language=Russian
 The cluster resource could not be found.
 .
@@ -23333,6 +26826,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SHUTDOWN_CLUSTER
 Language=English
+The cluster is being shut down.
+.
+Language=Spanish
 The cluster is being shut down.
 .
 Language=Russian
@@ -23355,6 +26851,9 @@ SymbolicName=ERROR_CANT_EVICT_ACTIVE_NODE
 Language=English
 A cluster node cannot be evicted from the cluster unless the node is down.
 .
+Language=Spanish
+A cluster node cannot be evicted from the cluster unless the node is down.
+.
 Language=Russian
 A cluster node cannot be evicted from the cluster unless the node is down.
 .
@@ -23373,6 +26872,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_OBJECT_ALREADY_EXISTS
 Language=English
+The object already exists.
+.
+Language=Spanish
 The object already exists.
 .
 Language=Russian
@@ -23395,6 +26897,9 @@ SymbolicName=ERROR_OBJECT_IN_LIST
 Language=English
 The object is already in the list.
 .
+Language=Spanish
+The object is already in the list.
+.
 Language=Russian
 The object is already in the list.
 .
@@ -23413,6 +26918,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_GROUP_NOT_AVAILABLE
 Language=English
+The cluster group is not available for any new requests.
+.
+Language=Spanish
 The cluster group is not available for any new requests.
 .
 Language=Russian
@@ -23435,6 +26943,9 @@ SymbolicName=ERROR_GROUP_NOT_FOUND
 Language=English
 The cluster group could not be found.
 .
+Language=Spanish
+The cluster group could not be found.
+.
 Language=Russian
 The cluster group could not be found.
 .
@@ -23453,6 +26964,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_GROUP_NOT_ONLINE
 Language=English
+The operation could not be completed because the cluster group is not online.
+.
+Language=Spanish
 The operation could not be completed because the cluster group is not online.
 .
 Language=Russian
@@ -23475,6 +26989,9 @@ SymbolicName=ERROR_HOST_NODE_NOT_RESOURCE_OWNER
 Language=English
 The cluster node is not the owner of the resource.
 .
+Language=Spanish
+The cluster node is not the owner of the resource.
+.
 Language=Russian
 The cluster node is not the owner of the resource.
 .
@@ -23493,6 +27010,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_HOST_NODE_NOT_GROUP_OWNER
 Language=English
+The cluster node is not the owner of the group.
+.
+Language=Spanish
 The cluster node is not the owner of the group.
 .
 Language=Russian
@@ -23515,6 +27035,9 @@ SymbolicName=ERROR_RESMON_CREATE_FAILED
 Language=English
 The cluster resource could not be created in the specified resource monitor.
 .
+Language=Spanish
+The cluster resource could not be created in the specified resource monitor.
+.
 Language=Russian
 The cluster resource could not be created in the specified resource monitor.
 .
@@ -23533,6 +27056,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESMON_ONLINE_FAILED
 Language=English
+The cluster resource could not be brought online by the resource monitor.
+.
+Language=Spanish
 The cluster resource could not be brought online by the resource monitor.
 .
 Language=Russian
@@ -23555,6 +27081,9 @@ SymbolicName=ERROR_RESOURCE_ONLINE
 Language=English
 The operation could not be completed because the cluster resource is online.
 .
+Language=Spanish
+The operation could not be completed because the cluster resource is online.
+.
 Language=Russian
 The operation could not be completed because the cluster resource is online.
 .
@@ -23573,6 +27102,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_QUORUM_RESOURCE
 Language=English
+The cluster resource could not be deleted or brought offline because it is the quorum resource.
+.
+Language=Spanish
 The cluster resource could not be deleted or brought offline because it is the quorum resource.
 .
 Language=Russian
@@ -23595,6 +27127,9 @@ SymbolicName=ERROR_NOT_QUORUM_CAPABLE
 Language=English
 The cluster could not make the specified resource a quorum resource because it is not capable of being a quorum resource.
 .
+Language=Spanish
+The cluster could not make the specified resource a quorum resource because it is not capable of being a quorum resource.
+.
 Language=Russian
 The cluster could not make the specified resource a quorum resource because it is not capable of being a quorum resource.
 .
@@ -23613,6 +27148,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_SHUTTING_DOWN
 Language=English
+The cluster software is shutting down.
+.
+Language=Spanish
 The cluster software is shutting down.
 .
 Language=Russian
@@ -23635,6 +27173,9 @@ SymbolicName=ERROR_INVALID_STATE
 Language=English
 The group or resource is not in the correct state to perform the requested operation.
 .
+Language=Spanish
+The group or resource is not in the correct state to perform the requested operation.
+.
 Language=Russian
 The group or resource is not in the correct state to perform the requested operation.
 .
@@ -23653,6 +27194,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESOURCE_PROPERTIES_STORED
 Language=English
+The properties were stored but not all changes will take effect until the next time the resource is brought online.
+.
+Language=Spanish
 The properties were stored but not all changes will take effect until the next time the resource is brought online.
 .
 Language=Russian
@@ -23675,6 +27219,9 @@ SymbolicName=ERROR_NOT_QUORUM_CLASS
 Language=English
 The cluster could not make the specified resource a quorum resource because it does not belong to a shared storage class.
 .
+Language=Spanish
+The cluster could not make the specified resource a quorum resource because it does not belong to a shared storage class.
+.
 Language=Russian
 The cluster could not make the specified resource a quorum resource because it does not belong to a shared storage class.
 .
@@ -23693,6 +27240,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CORE_RESOURCE
 Language=English
+The cluster resource could not be deleted since it is a core resource.
+.
+Language=Spanish
 The cluster resource could not be deleted since it is a core resource.
 .
 Language=Russian
@@ -23715,6 +27265,9 @@ SymbolicName=ERROR_QUORUM_RESOURCE_ONLINE_FAILED
 Language=English
 The quorum resource failed to come online.
 .
+Language=Spanish
+The quorum resource failed to come online.
+.
 Language=Russian
 The quorum resource failed to come online.
 .
@@ -23733,6 +27286,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_QUORUMLOG_OPEN_FAILED
 Language=English
+The quorum log could not be created or mounted successfully.
+.
+Language=Spanish
 The quorum log could not be created or mounted successfully.
 .
 Language=Russian
@@ -23755,6 +27311,9 @@ SymbolicName=ERROR_CLUSTERLOG_CORRUPT
 Language=English
 The cluster log is corrupt.
 .
+Language=Spanish
+The cluster log is corrupt.
+.
 Language=Russian
 The cluster log is corrupt.
 .
@@ -23773,6 +27332,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTERLOG_RECORD_EXCEEDS_MAXSIZE
 Language=English
+The record could not be written to the cluster log since it exceeds the maximum size.
+.
+Language=Spanish
 The record could not be written to the cluster log since it exceeds the maximum size.
 .
 Language=Russian
@@ -23795,6 +27357,9 @@ SymbolicName=ERROR_CLUSTERLOG_EXCEEDS_MAXSIZE
 Language=English
 The cluster log exceeds its maximum size.
 .
+Language=Spanish
+The cluster log exceeds its maximum size.
+.
 Language=Russian
 The cluster log exceeds its maximum size.
 .
@@ -23813,6 +27378,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTERLOG_CHKPOINT_NOT_FOUND
 Language=English
+No checkpoint record was found in the cluster log.
+.
+Language=Spanish
 No checkpoint record was found in the cluster log.
 .
 Language=Russian
@@ -23835,6 +27403,9 @@ SymbolicName=ERROR_CLUSTERLOG_NOT_ENOUGH_SPACE
 Language=English
 The minimum required disk space needed for logging is not available.
 .
+Language=Spanish
+The minimum required disk space needed for logging is not available.
+.
 Language=Russian
 The minimum required disk space needed for logging is not available.
 .
@@ -23853,6 +27424,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_QUORUM_OWNER_ALIVE
 Language=English
+The cluster node failed to take control of the quorum resource because the resource is owned by another active node.
+.
+Language=Spanish
 The cluster node failed to take control of the quorum resource because the resource is owned by another active node.
 .
 Language=Russian
@@ -23875,6 +27449,9 @@ SymbolicName=ERROR_NETWORK_NOT_AVAILABLE
 Language=English
 A cluster network is not available for this operation.
 .
+Language=Spanish
+A cluster network is not available for this operation.
+.
 Language=Russian
 A cluster network is not available for this operation.
 .
@@ -23893,6 +27470,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NODE_NOT_AVAILABLE
 Language=English
+A cluster node is not available for this operation.
+.
+Language=Spanish
 A cluster node is not available for this operation.
 .
 Language=Russian
@@ -23915,6 +27495,9 @@ SymbolicName=ERROR_ALL_NODES_NOT_AVAILABLE
 Language=English
 All cluster nodes must be running to perform this operation.
 .
+Language=Spanish
+All cluster nodes must be running to perform this operation.
+.
 Language=Russian
 All cluster nodes must be running to perform this operation.
 .
@@ -23933,6 +27516,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESOURCE_FAILED
 Language=English
+A cluster resource failed.
+.
+Language=Spanish
 A cluster resource failed.
 .
 Language=Russian
@@ -23955,6 +27541,9 @@ SymbolicName=ERROR_CLUSTER_INVALID_NODE
 Language=English
 The cluster node is not valid.
 .
+Language=Spanish
+The cluster node is not valid.
+.
 Language=Russian
 The cluster node is not valid.
 .
@@ -23973,6 +27562,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NODE_EXISTS
 Language=English
+The cluster node already exists.
+.
+Language=Spanish
 The cluster node already exists.
 .
 Language=Russian
@@ -23995,6 +27587,9 @@ SymbolicName=ERROR_CLUSTER_JOIN_IN_PROGRESS
 Language=English
 A node is in the process of joining the cluster.
 .
+Language=Spanish
+A node is in the process of joining the cluster.
+.
 Language=Russian
 A node is in the process of joining the cluster.
 .
@@ -24013,6 +27608,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NODE_NOT_FOUND
 Language=English
+The cluster node was not found.
+.
+Language=Spanish
 The cluster node was not found.
 .
 Language=Russian
@@ -24035,6 +27633,9 @@ SymbolicName=ERROR_CLUSTER_LOCAL_NODE_NOT_FOUND
 Language=English
 The cluster local node information was not found.
 .
+Language=Spanish
+The cluster local node information was not found.
+.
 Language=Russian
 The cluster local node information was not found.
 .
@@ -24053,6 +27654,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NETWORK_EXISTS
 Language=English
+The cluster network already exists.
+.
+Language=Spanish
 The cluster network already exists.
 .
 Language=Russian
@@ -24075,6 +27679,9 @@ SymbolicName=ERROR_CLUSTER_NETWORK_NOT_FOUND
 Language=English
 The cluster network was not found.
 .
+Language=Spanish
+The cluster network was not found.
+.
 Language=Russian
 The cluster network was not found.
 .
@@ -24093,6 +27700,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NETINTERFACE_EXISTS
 Language=English
+The cluster network interface already exists.
+.
+Language=Spanish
 The cluster network interface already exists.
 .
 Language=Russian
@@ -24115,6 +27725,9 @@ SymbolicName=ERROR_CLUSTER_NETINTERFACE_NOT_FOUND
 Language=English
 The cluster network interface was not found.
 .
+Language=Spanish
+The cluster network interface was not found.
+.
 Language=Russian
 The cluster network interface was not found.
 .
@@ -24133,6 +27746,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_INVALID_REQUEST
 Language=English
+The cluster request is not valid for this object.
+.
+Language=Spanish
 The cluster request is not valid for this object.
 .
 Language=Russian
@@ -24155,6 +27771,9 @@ SymbolicName=ERROR_CLUSTER_INVALID_NETWORK_PROVIDER
 Language=English
 The cluster network provider is not valid.
 .
+Language=Spanish
+The cluster network provider is not valid.
+.
 Language=Russian
 The cluster network provider is not valid.
 .
@@ -24173,6 +27792,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NODE_DOWN
 Language=English
+The cluster node is down.
+.
+Language=Spanish
 The cluster node is down.
 .
 Language=Russian
@@ -24195,6 +27817,9 @@ SymbolicName=ERROR_CLUSTER_NODE_UNREACHABLE
 Language=English
 The cluster node is not reachable.
 .
+Language=Spanish
+The cluster node is not reachable.
+.
 Language=Russian
 The cluster node is not reachable.
 .
@@ -24213,6 +27838,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NODE_NOT_MEMBER
 Language=English
+The cluster node is not a member of the cluster.
+.
+Language=Spanish
 The cluster node is not a member of the cluster.
 .
 Language=Russian
@@ -24235,6 +27863,9 @@ SymbolicName=ERROR_CLUSTER_JOIN_NOT_IN_PROGRESS
 Language=English
 A cluster join operation is not in progress.
 .
+Language=Spanish
+A cluster join operation is not in progress.
+.
 Language=Russian
 A cluster join operation is not in progress.
 .
@@ -24253,6 +27884,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_INVALID_NETWORK
 Language=English
+The cluster network is not valid.
+.
+Language=Spanish
 The cluster network is not valid.
 .
 Language=Russian
@@ -24275,6 +27909,9 @@ SymbolicName=ERROR_CLUSTER_NODE_UP
 Language=English
 The cluster node is up.
 .
+Language=Spanish
+The cluster node is up.
+.
 Language=Russian
 The cluster node is up.
 .
@@ -24293,6 +27930,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_IPADDR_IN_USE
 Language=English
+The cluster IP address is already in use.
+.
+Language=Spanish
 The cluster IP address is already in use.
 .
 Language=Russian
@@ -24315,6 +27955,9 @@ SymbolicName=ERROR_CLUSTER_NODE_NOT_PAUSED
 Language=English
 The cluster node is not paused.
 .
+Language=Spanish
+The cluster node is not paused.
+.
 Language=Russian
 The cluster node is not paused.
 .
@@ -24333,6 +27976,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NO_SECURITY_CONTEXT
 Language=English
+No cluster security context is available.
+.
+Language=Spanish
 No cluster security context is available.
 .
 Language=Russian
@@ -24355,6 +28001,9 @@ SymbolicName=ERROR_CLUSTER_NETWORK_NOT_INTERNAL
 Language=English
 The cluster network is not configured for internal cluster communication.
 .
+Language=Spanish
+The cluster network is not configured for internal cluster communication.
+.
 Language=Russian
 The cluster network is not configured for internal cluster communication.
 .
@@ -24373,6 +28022,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NODE_ALREADY_UP
 Language=English
+The cluster node is already up.
+.
+Language=Spanish
 The cluster node is already up.
 .
 Language=Russian
@@ -24395,6 +28047,9 @@ SymbolicName=ERROR_CLUSTER_NODE_ALREADY_DOWN
 Language=English
 The cluster node is already down.
 .
+Language=Spanish
+The cluster node is already down.
+.
 Language=Russian
 The cluster node is already down.
 .
@@ -24413,6 +28068,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NETWORK_ALREADY_ONLINE
 Language=English
+The cluster network is already online.
+.
+Language=Spanish
 The cluster network is already online.
 .
 Language=Russian
@@ -24435,6 +28093,9 @@ SymbolicName=ERROR_CLUSTER_NETWORK_ALREADY_OFFLINE
 Language=English
 The cluster network is already offline.
 .
+Language=Spanish
+The cluster network is already offline.
+.
 Language=Russian
 The cluster network is already offline.
 .
@@ -24453,6 +28114,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NODE_ALREADY_MEMBER
 Language=English
+The cluster node is already a member of the cluster.
+.
+Language=Spanish
 The cluster node is already a member of the cluster.
 .
 Language=Russian
@@ -24475,6 +28139,9 @@ SymbolicName=ERROR_CLUSTER_LAST_INTERNAL_NETWORK
 Language=English
 The cluster network is the only one configured for internal cluster communication between two or more active cluster nodes. The internal communication capability cannot be removed from the network.
 .
+Language=Spanish
+The cluster network is the only one configured for internal cluster communication between two or more active cluster nodes. The internal communication capability cannot be removed from the network.
+.
 Language=Russian
 The cluster network is the only one configured for internal cluster communication between two or more active cluster nodes. The internal communication capability cannot be removed from the network.
 .
@@ -24493,6 +28160,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NETWORK_HAS_DEPENDENTS
 Language=English
+One or more cluster resources depend on the network to provide service to clients. The client access capability cannot be removed from the network.
+.
+Language=Spanish
 One or more cluster resources depend on the network to provide service to clients. The client access capability cannot be removed from the network.
 .
 Language=Russian
@@ -24515,6 +28185,9 @@ SymbolicName=ERROR_INVALID_OPERATION_ON_QUORUM
 Language=English
 This operation cannot be performed on the cluster resource as it the quorum resource. You may not bring the quorum resource offline or modify its possible owners list.
 .
+Language=Spanish
+This operation cannot be performed on the cluster resource as it the quorum resource. You may not bring the quorum resource offline or modify its possible owners list.
+.
 Language=Russian
 This operation cannot be performed on the cluster resource as it the quorum resource. You may not bring the quorum resource offline or modify its possible owners list.
 .
@@ -24533,6 +28206,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DEPENDENCY_NOT_ALLOWED
 Language=English
+The cluster quorum resource is not allowed to have any dependencies.
+.
+Language=Spanish
 The cluster quorum resource is not allowed to have any dependencies.
 .
 Language=Russian
@@ -24555,6 +28231,9 @@ SymbolicName=ERROR_CLUSTER_NODE_PAUSED
 Language=English
 The cluster node is paused.
 .
+Language=Spanish
+The cluster node is paused.
+.
 Language=Russian
 The cluster node is paused.
 .
@@ -24573,6 +28252,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NODE_CANT_HOST_RESOURCE
 Language=English
+The cluster resource cannot be brought online. The owner node cannot run this resource.
+.
+Language=Spanish
 The cluster resource cannot be brought online. The owner node cannot run this resource.
 .
 Language=Russian
@@ -24596,6 +28278,9 @@ SymbolicName=ERROR_CLUSTER_NODE_NOT_READY
 Language=English
 The cluster node is not ready to perform the requested operation.
 .
+Language=Spanish
+The cluster node is not ready to perform the requested operation.
+.
 Language=Russian
 The cluster node is not ready to perform the requested operation.
 .
@@ -24614,6 +28299,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NODE_SHUTTING_DOWN
 Language=English
+The cluster node is shutting down.
+.
+Language=Spanish
 The cluster node is shutting down.
 .
 Language=Russian
@@ -24636,6 +28324,9 @@ SymbolicName=ERROR_CLUSTER_JOIN_ABORTED
 Language=English
 The cluster join operation was aborted.
 .
+Language=Spanish
+The cluster join operation was aborted.
+.
 Language=Russian
 The cluster join operation was aborted.
 .
@@ -24654,6 +28345,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_INCOMPATIBLE_VERSIONS
 Language=English
+The cluster join operation failed due to incompatible software versions between the joining node and its sponsor.
+.
+Language=Spanish
 The cluster join operation failed due to incompatible software versions between the joining node and its sponsor.
 .
 Language=Russian
@@ -24676,6 +28370,9 @@ SymbolicName=ERROR_CLUSTER_MAXNUM_OF_RESOURCES_EXCEEDED
 Language=English
 This resource cannot be created because the cluster has reached the limit on the number of resources it can monitor.
 .
+Language=Spanish
+This resource cannot be created because the cluster has reached the limit on the number of resources it can monitor.
+.
 Language=Russian
 This resource cannot be created because the cluster has reached the limit on the number of resources it can monitor.
 .
@@ -24694,6 +28391,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_SYSTEM_CONFIG_CHANGED
 Language=English
+The system configuration changed during the cluster join or form operation. The join or form operation was aborted.
+.
+Language=Spanish
 The system configuration changed during the cluster join or form operation. The join or form operation was aborted.
 .
 Language=Russian
@@ -24716,6 +28416,9 @@ SymbolicName=ERROR_CLUSTER_RESOURCE_TYPE_NOT_FOUND
 Language=English
 The specified resource type was not found.
 .
+Language=Spanish
+The specified resource type was not found.
+.
 Language=Russian
 The specified resource type was not found.
 .
@@ -24734,6 +28437,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_RESTYPE_NOT_SUPPORTED
 Language=English
+The specified node does not support a resource of this type. This may be due to version inconsistencies or due to the absence of the resource DLL on this node.
+.
+Language=Spanish
 The specified node does not support a resource of this type. This may be due to version inconsistencies or due to the absence of the resource DLL on this node.
 .
 Language=Russian
@@ -24756,6 +28462,9 @@ SymbolicName=ERROR_CLUSTER_RESNAME_NOT_FOUND
 Language=English
 The specified resource name is supported by this resource DLL. This may be due to a bad (or changed) name supplied to the resource DLL.
 .
+Language=Spanish
+The specified resource name is supported by this resource DLL. This may be due to a bad (or changed) name supplied to the resource DLL.
+.
 Language=Russian
 The specified resource name is supported by this resource DLL. This may be due to a bad (or changed) name supplied to the resource DLL.
 .
@@ -24774,6 +28483,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_NO_RPC_PACKAGES_REGISTERED
 Language=English
+No authentication package could be registered with the RPC server.
+.
+Language=Spanish
 No authentication package could be registered with the RPC server.
 .
 Language=Russian
@@ -24796,6 +28508,9 @@ SymbolicName=ERROR_CLUSTER_OWNER_NOT_IN_PREFLIST
 Language=English
 You cannot bring the group online because the owner of the group is not in the preferred list for the group. To change the owner node for the group, move the group.
 .
+Language=Spanish
+You cannot bring the group online because the owner of the group is not in the preferred list for the group. To change the owner node for the group, move the group.
+.
 Language=Russian
 You cannot bring the group online because the owner of the group is not in the preferred list for the group. To change the owner node for the group, move the group.
 .
@@ -24814,6 +28529,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_DATABASE_SEQMISMATCH
 Language=English
+The join operation failed because the cluster database sequence number has changed or is incompatible with the locker node. This may happen during a join operation if the cluster database was changing during the join.
+.
+Language=Spanish
 The join operation failed because the cluster database sequence number has changed or is incompatible with the locker node. This may happen during a join operation if the cluster database was changing during the join.
 .
 Language=Russian
@@ -24836,6 +28554,9 @@ SymbolicName=ERROR_RESMON_INVALID_STATE
 Language=English
 The resource monitor will not allow the fail operation to be performed while the resource is in its current state. This may happen if the resource is in a pending state.
 .
+Language=Spanish
+The resource monitor will not allow the fail operation to be performed while the resource is in its current state. This may happen if the resource is in a pending state.
+.
 Language=Russian
 The resource monitor will not allow the fail operation to be performed while the resource is in its current state. This may happen if the resource is in a pending state.
 .
@@ -24854,6 +28575,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_GUM_NOT_LOCKER
 Language=English
+A non locker code got a request to reserve the lock for making global updates.
+.
+Language=Spanish
 A non locker code got a request to reserve the lock for making global updates.
 .
 Language=Russian
@@ -24876,6 +28600,9 @@ SymbolicName=ERROR_QUORUM_DISK_NOT_FOUND
 Language=English
 The quorum disk could not be located by the cluster service.
 .
+Language=Spanish
+The quorum disk could not be located by the cluster service.
+.
 Language=Russian
 The quorum disk could not be located by the cluster service.
 .
@@ -24894,6 +28621,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DATABASE_BACKUP_CORRUPT
 Language=English
+The backup up cluster database is possibly corrupt.
+.
+Language=Spanish
 The backup up cluster database is possibly corrupt.
 .
 Language=Russian
@@ -24916,6 +28646,9 @@ SymbolicName=ERROR_CLUSTER_NODE_ALREADY_HAS_DFS_ROOT
 Language=English
 A DFS root already exists in this cluster node.
 .
+Language=Spanish
+A DFS root already exists in this cluster node.
+.
 Language=Russian
 A DFS root already exists in this cluster node.
 .
@@ -24934,6 +28667,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RESOURCE_PROPERTY_UNCHANGEABLE
 Language=English
+An attempt to modify a resource property failed because it conflicts with another existing property.
+.
+Language=Spanish
 An attempt to modify a resource property failed because it conflicts with another existing property.
 .
 Language=Russian
@@ -24956,6 +28692,9 @@ SymbolicName=ERROR_CLUSTER_MEMBERSHIP_INVALID_STATE
 Language=English
 An operation was attempted that is incompatible with the current membership state of the node.
 .
+Language=Spanish
+An operation was attempted that is incompatible with the current membership state of the node.
+.
 Language=Russian
 An operation was attempted that is incompatible with the current membership state of the node.
 .
@@ -24974,6 +28713,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_QUORUMLOG_NOT_FOUND
 Language=English
+The quorum resource does not contain the quorum log.
+.
+Language=Spanish
 The quorum resource does not contain the quorum log.
 .
 Language=Russian
@@ -24996,6 +28738,9 @@ SymbolicName=ERROR_CLUSTER_MEMBERSHIP_HALT
 Language=English
 The membership engine requested shutdown of the cluster service on this node.
 .
+Language=Spanish
+The membership engine requested shutdown of the cluster service on this node.
+.
 Language=Russian
 The membership engine requested shutdown of the cluster service on this node.
 .
@@ -25014,6 +28759,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_INSTANCE_ID_MISMATCH
 Language=English
+The join operation failed because the cluster instance ID of the joining node does not match the cluster instance ID of the sponsor node.
+.
+Language=Spanish
 The join operation failed because the cluster instance ID of the joining node does not match the cluster instance ID of the sponsor node.
 .
 Language=Russian
@@ -25036,6 +28784,9 @@ SymbolicName=ERROR_CLUSTER_NETWORK_NOT_FOUND_FOR_IP
 Language=English
 A matching network for the specified IP address could not be found. Please also specify a subnet mask and a cluster network.
 .
+Language=Spanish
+A matching network for the specified IP address could not be found. Please also specify a subnet mask and a cluster network.
+.
 Language=Russian
 A matching network for the specified IP address could not be found. Please also specify a subnet mask and a cluster network.
 .
@@ -25054,6 +28805,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_PROPERTY_DATA_TYPE_MISMATCH
 Language=English
+The actual data type of the property did not match the expected data type of the property.
+.
+Language=Spanish
 The actual data type of the property did not match the expected data type of the property.
 .
 Language=Russian
@@ -25076,6 +28830,9 @@ SymbolicName=ERROR_CLUSTER_EVICT_WITHOUT_CLEANUP
 Language=English
 The cluster node was evicted from the cluster successfully, but the node was not cleaned up. Extended status information explaining why the node was not cleaned up is available.
 .
+Language=Spanish
+The cluster node was evicted from the cluster successfully, but the node was not cleaned up. Extended status information explaining why the node was not cleaned up is available.
+.
 Language=Russian
 The cluster node was evicted from the cluster successfully, but the node was not cleaned up. Extended status information explaining why the node was not cleaned up is available.
 .
@@ -25094,6 +28851,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_PARAMETER_MISMATCH
 Language=English
+Two or more parameter values specified for a resource's properties are in conflict.
+.
+Language=Spanish
 Two or more parameter values specified for a resource's properties are in conflict.
 .
 Language=Russian
@@ -25116,6 +28876,9 @@ SymbolicName=ERROR_NODE_CANNOT_BE_CLUSTERED
 Language=English
 This computer cannot be made a member of a cluster.
 .
+Language=Spanish
+This computer cannot be made a member of a cluster.
+.
 Language=Russian
 This computer cannot be made a member of a cluster.
 .
@@ -25134,6 +28897,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_WRONG_OS_VERSION
 Language=English
+This computer cannot be made a member of a cluster because it does not have the correct version of Windows installed.
+.
+Language=Spanish
 This computer cannot be made a member of a cluster because it does not have the correct version of Windows installed.
 .
 Language=Russian
@@ -25156,6 +28922,9 @@ SymbolicName=ERROR_CLUSTER_CANT_CREATE_DUP_CLUSTER_NAME
 Language=English
 A cluster cannot be created with the specified cluster name because that cluster name is already in use. Specify a different name for the cluster.
 .
+Language=Spanish
+A cluster cannot be created with the specified cluster name because that cluster name is already in use. Specify a different name for the cluster.
+.
 Language=Russian
 A cluster cannot be created with the specified cluster name because that cluster name is already in use. Specify a different name for the cluster.
 .
@@ -25174,6 +28943,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSCFG_ALREADY_COMMITTED
 Language=English
+The cluster configuration action has already been committed.
+.
+Language=Spanish
 The cluster configuration action has already been committed.
 .
 Language=Russian
@@ -25196,6 +28968,9 @@ SymbolicName=ERROR_CLUSCFG_ROLLBACK_FAILED
 Language=English
 The cluster configuration action could not be rolled back.
 .
+Language=Spanish
+The cluster configuration action could not be rolled back.
+.
 Language=Russian
 The cluster configuration action could not be rolled back.
 .
@@ -25214,6 +28989,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSCFG_SYSTEM_DISK_DRIVE_LETTER_CONFLICT
 Language=English
+The drive letter assigned to a system disk on one node conflicted with the driver letter assigned to a disk on another node.
+.
+Language=Spanish
 The drive letter assigned to a system disk on one node conflicted with the driver letter assigned to a disk on another node.
 .
 Language=Russian
@@ -25236,6 +29014,9 @@ SymbolicName=ERROR_CLUSTER_OLD_VERSION
 Language=English
 One or more nodes in the cluster are running a version of Windows that does not support this operation.
 .
+Language=Spanish
+One or more nodes in the cluster are running a version of Windows that does not support this operation.
+.
 Language=Russian
 One or more nodes in the cluster are running a version of Windows that does not support this operation.
 .
@@ -25254,6 +29035,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_MISMATCHED_COMPUTER_ACCT_NAME
 Language=English
+The name of the corresponding computer account doesn't match the Network Name for this resource.
+.
+Language=Spanish
 The name of the corresponding computer account doesn't match the Network Name for this resource.
 .
 Language=Russian
@@ -25276,6 +29060,9 @@ SymbolicName=ERROR_CLUSTER_NO_NET_ADAPTERS
 Language=English
 No network adapters are available.
 .
+Language=Spanish
+No network adapters are available.
+.
 Language=Russian
 No network adapters are available.
 .
@@ -25294,6 +29081,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CLUSTER_POISONED
 Language=English
+The cluster node has been poisoned.
+.
+Language=Spanish
 The cluster node has been poisoned.
 .
 Language=Russian
@@ -25316,6 +29106,9 @@ SymbolicName=ERROR_ENCRYPTION_FAILED
 Language=English
 The specified file could not be encrypted.
 .
+Language=Spanish
+The specified file could not be encrypted.
+.
 Language=Russian
 The specified file could not be encrypted.
 .
@@ -25334,6 +29127,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DECRYPTION_FAILED
 Language=English
+The specified file could not be decrypted.
+.
+Language=Spanish
 The specified file could not be decrypted.
 .
 Language=Russian
@@ -25356,6 +29152,9 @@ SymbolicName=ERROR_FILE_ENCRYPTED
 Language=English
 The specified file is encrypted and the user does not have the ability to decrypt it.
 .
+Language=Spanish
+The specified file is encrypted and the user does not have the ability to decrypt it.
+.
 Language=Russian
 The specified file is encrypted and the user does not have the ability to decrypt it.
 .
@@ -25374,6 +29173,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_RECOVERY_POLICY
 Language=English
+There is no valid encryption recovery policy configured for this system.
+.
+Language=Spanish
 There is no valid encryption recovery policy configured for this system.
 .
 Language=Russian
@@ -25396,6 +29198,9 @@ SymbolicName=ERROR_NO_EFS
 Language=English
 The required encryption driver is not loaded for this system.
 .
+Language=Spanish
+The required encryption driver is not loaded for this system.
+.
 Language=Russian
 The required encryption driver is not loaded for this system.
 .
@@ -25414,6 +29219,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_WRONG_EFS
 Language=English
+The file was encrypted with a different encryption driver than is currently loaded.
+.
+Language=Spanish
 The file was encrypted with a different encryption driver than is currently loaded.
 .
 Language=Russian
@@ -25436,6 +29244,9 @@ SymbolicName=ERROR_NO_USER_KEYS
 Language=English
 There are no EFS keys defined for the user.
 .
+Language=Spanish
+There are no EFS keys defined for the user.
+.
 Language=Russian
 There are no EFS keys defined for the user.
 .
@@ -25454,6 +29265,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FILE_NOT_ENCRYPTED
 Language=English
+The specified file is not encrypted.
+.
+Language=Spanish
 The specified file is not encrypted.
 .
 Language=Russian
@@ -25476,6 +29290,9 @@ SymbolicName=ERROR_NOT_EXPORT_FORMAT
 Language=English
 The specified file is not in the defined EFS export format.
 .
+Language=Spanish
+The specified file is not in the defined EFS export format.
+.
 Language=Russian
 The specified file is not in the defined EFS export format.
 .
@@ -25494,6 +29311,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_FILE_READ_ONLY
 Language=English
+The specified file is read-only.
+.
+Language=Spanish
 The specified file is read-only.
 .
 Language=Russian
@@ -25516,6 +29336,9 @@ SymbolicName=ERROR_DIR_EFS_DISALLOWED
 Language=English
 The directory has been disabled for encryption.
 .
+Language=Spanish
+The directory has been disabled for encryption.
+.
 Language=Russian
 The directory has been disabled for encryption.
 .
@@ -25534,6 +29357,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EFS_SERVER_NOT_TRUSTED
 Language=English
+The server is not trusted for remote encryption operation.
+.
+Language=Spanish
 The server is not trusted for remote encryption operation.
 .
 Language=Russian
@@ -25556,6 +29382,9 @@ SymbolicName=ERROR_BAD_RECOVERY_POLICY
 Language=English
 Recovery policy configured for this system contains invalid recovery certificate.
 .
+Language=Spanish
+Recovery policy configured for this system contains invalid recovery certificate.
+.
 Language=Russian
 Recovery policy configured for this system contains invalid recovery certificate.
 .
@@ -25574,6 +29403,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EFS_ALG_BLOB_TOO_BIG
 Language=English
+The encryption algorithm used on the source file needs a bigger key buffer than the one on the destination file.
+.
+Language=Spanish
 The encryption algorithm used on the source file needs a bigger key buffer than the one on the destination file.
 .
 Language=Russian
@@ -25596,6 +29428,9 @@ SymbolicName=ERROR_VOLUME_NOT_SUPPORT_EFS
 Language=English
 The disk partition does not support file encryption.
 .
+Language=Spanish
+The disk partition does not support file encryption.
+.
 Language=Russian
 The disk partition does not support file encryption.
 .
@@ -25614,6 +29449,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EFS_DISABLED
 Language=English
+This machine is disabled for file encryption.
+.
+Language=Spanish
 This machine is disabled for file encryption.
 .
 Language=Russian
@@ -25636,6 +29474,9 @@ SymbolicName=ERROR_EFS_VERSION_NOT_SUPPORT
 Language=English
 A newer system is required to decrypt this encrypted file.
 .
+Language=Spanish
+A newer system is required to decrypt this encrypted file.
+.
 Language=Russian
 A newer system is required to decrypt this encrypted file.
 .
@@ -25654,6 +29495,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_BROWSER_SERVERS_FOUND
 Language=English
+The list of servers for this workgroup is not currently available.
+.
+Language=Spanish
 The list of servers for this workgroup is not currently available.
 .
 Language=Russian
@@ -25676,6 +29520,9 @@ SymbolicName=SCHED_E_SERVICE_NOT_LOCALSYSTEM
 Language=English
 The Task Scheduler service must be configured to run in the System account to function properly. Individual tasks may be configured to run in other accounts.
 .
+Language=Spanish
+The Task Scheduler service must be configured to run in the System account to function properly. Individual tasks may be configured to run in other accounts.
+.
 Language=Russian
 The Task Scheduler service must be configured to run in the System account to function properly. Individual tasks may be configured to run in other accounts.
 .
@@ -25694,6 +29541,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_WINSTATION_NAME_INVALID
 Language=English
+The specified session name is invalid.
+.
+Language=Spanish
 The specified session name is invalid.
 .
 Language=Russian
@@ -25716,6 +29566,9 @@ SymbolicName=ERROR_CTX_INVALID_PD
 Language=English
 The specified protocol driver is invalid.
 .
+Language=Spanish
+The specified protocol driver is invalid.
+.
 Language=Russian
 The specified protocol driver is invalid.
 .
@@ -25734,6 +29587,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_PD_NOT_FOUND
 Language=English
+The specified protocol driver was not found in the system path.
+.
+Language=Spanish
 The specified protocol driver was not found in the system path.
 .
 Language=Russian
@@ -25756,6 +29612,9 @@ SymbolicName=ERROR_CTX_WD_NOT_FOUND
 Language=English
 The specified terminal connection driver was not found in the system path.
 .
+Language=Spanish
+The specified terminal connection driver was not found in the system path.
+.
 Language=Russian
 The specified terminal connection driver was not found in the system path.
 .
@@ -25774,6 +29633,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_CANNOT_MAKE_EVENTLOG_ENTRY
 Language=English
+A registry key for event logging could not be created for this session.
+.
+Language=Spanish
 A registry key for event logging could not be created for this session.
 .
 Language=Russian
@@ -25796,6 +29658,9 @@ SymbolicName=ERROR_CTX_SERVICE_NAME_COLLISION
 Language=English
 A service with the same name already exists on the system.
 .
+Language=Spanish
+A service with the same name already exists on the system.
+.
 Language=Russian
 A service with the same name already exists on the system.
 .
@@ -25814,6 +29679,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_CLOSE_PENDING
 Language=English
+A close operation is pending on the session.
+.
+Language=Spanish
 A close operation is pending on the session.
 .
 Language=Russian
@@ -25836,6 +29704,9 @@ SymbolicName=ERROR_CTX_NO_OUTBUF
 Language=English
 There are no free output buffers available.
 .
+Language=Spanish
+There are no free output buffers available.
+.
 Language=Russian
 There are no free output buffers available.
 .
@@ -25854,6 +29725,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_MODEM_INF_NOT_FOUND
 Language=English
+The MODEM.INF file was not found.
+.
+Language=Spanish
 The MODEM.INF file was not found.
 .
 Language=Russian
@@ -25876,6 +29750,9 @@ SymbolicName=ERROR_CTX_INVALID_MODEMNAME
 Language=English
 The modem name was not found in MODEM.INF.
 .
+Language=Spanish
+The modem name was not found in MODEM.INF.
+.
 Language=Russian
 The modem name was not found in MODEM.INF.
 .
@@ -25894,6 +29771,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_MODEM_RESPONSE_ERROR
 Language=English
+The modem did not accept the command sent to it. Verify that the configured modem name matches the attached modem.
+.
+Language=Spanish
 The modem did not accept the command sent to it. Verify that the configured modem name matches the attached modem.
 .
 Language=Russian
@@ -25916,6 +29796,9 @@ SymbolicName=ERROR_CTX_MODEM_RESPONSE_TIMEOUT
 Language=English
 The modem did not respond to the command sent to it. Verify that the modem is properly cabled and powered on.
 .
+Language=Spanish
+The modem did not respond to the command sent to it. Verify that the modem is properly cabled and powered on.
+.
 Language=Russian
 The modem did not respond to the command sent to it. Verify that the modem is properly cabled and powered on.
 .
@@ -25934,6 +29817,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_MODEM_RESPONSE_NO_CARRIER
 Language=English
+Carrier detect has failed or carrier has been dropped due to disconnect.
+.
+Language=Spanish
 Carrier detect has failed or carrier has been dropped due to disconnect.
 .
 Language=Russian
@@ -25956,6 +29842,9 @@ SymbolicName=ERROR_CTX_MODEM_RESPONSE_NO_DIALTONE
 Language=English
 Dial tone not detected within the required time. Verify that the phone cable is properly attached and functional.
 .
+Language=Spanish
+Dial tone not detected within the required time. Verify that the phone cable is properly attached and functional.
+.
 Language=Russian
 Dial tone not detected within the required time. Verify that the phone cable is properly attached and functional.
 .
@@ -25974,6 +29863,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_MODEM_RESPONSE_BUSY
 Language=English
+Busy signal detected at remote site on callback.
+.
+Language=Spanish
 Busy signal detected at remote site on callback.
 .
 Language=Russian
@@ -25996,6 +29888,9 @@ SymbolicName=ERROR_CTX_MODEM_RESPONSE_VOICE
 Language=English
 Voice detected at remote site on callback.
 .
+Language=Spanish
+Voice detected at remote site on callback.
+.
 Language=Russian
 Voice detected at remote site on callback.
 .
@@ -26014,6 +29909,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_TD_ERROR
 Language=English
+Transport driver error
+.
+Language=Spanish
 Transport driver error
 .
 Language=Russian
@@ -26036,6 +29934,9 @@ SymbolicName=ERROR_CTX_WINSTATION_NOT_FOUND
 Language=English
 The specified session cannot be found.
 .
+Language=Spanish
+The specified session cannot be found.
+.
 Language=Russian
 The specified session cannot be found.
 .
@@ -26054,6 +29955,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_WINSTATION_ALREADY_EXISTS
 Language=English
+The specified session name is already in use.
+.
+Language=Spanish
 The specified session name is already in use.
 .
 Language=Russian
@@ -26076,6 +29980,9 @@ SymbolicName=ERROR_CTX_WINSTATION_BUSY
 Language=English
 The requested operation cannot be completed because the terminal connection is currently busy processing a connect, disconnect, reset, or delete operation.
 .
+Language=Spanish
+The requested operation cannot be completed because the terminal connection is currently busy processing a connect, disconnect, reset, or delete operation.
+.
 Language=Russian
 The requested operation cannot be completed because the terminal connection is currently busy processing a connect, disconnect, reset, or delete operation.
 .
@@ -26094,6 +30001,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_BAD_VIDEO_MODE
 Language=English
+An attempt has been made to connect to a session whose video mode is not supported by the current client.
+.
+Language=Spanish
 An attempt has been made to connect to a session whose video mode is not supported by the current client.
 .
 Language=Russian
@@ -26116,6 +30026,9 @@ SymbolicName=ERROR_CTX_GRAPHICS_INVALID
 Language=English
 The application attempted to enable DOS graphics mode. DOS graphics mode is not supported.
 .
+Language=Spanish
+The application attempted to enable DOS graphics mode. DOS graphics mode is not supported.
+.
 Language=Russian
 The application attempted to enable DOS graphics mode. DOS graphics mode is not supported.
 .
@@ -26134,6 +30047,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_LOGON_DISABLED
 Language=English
+Your interactive logon privilege has been disabled. Please contact your administrator.
+.
+Language=Spanish
 Your interactive logon privilege has been disabled. Please contact your administrator.
 .
 Language=Russian
@@ -26156,6 +30072,9 @@ SymbolicName=ERROR_CTX_NOT_CONSOLE
 Language=English
 The requested operation can be performed only on the system console. This is most often the result of a driver or system DLL requiring direct console access.
 .
+Language=Spanish
+The requested operation can be performed only on the system console. This is most often the result of a driver or system DLL requiring direct console access.
+.
 Language=Russian
 The requested operation can be performed only on the system console. This is most often the result of a driver or system DLL requiring direct console access.
 .
@@ -26174,6 +30093,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_CLIENT_QUERY_TIMEOUT
 Language=English
+The client failed to respond to the server connect message.
+.
+Language=Spanish
 The client failed to respond to the server connect message.
 .
 Language=Russian
@@ -26196,6 +30118,9 @@ SymbolicName=ERROR_CTX_CONSOLE_DISCONNECT
 Language=English
 Disconnecting the console session is not supported.
 .
+Language=Spanish
+Disconnecting the console session is not supported.
+.
 Language=Russian
 Disconnecting the console session is not supported.
 .
@@ -26214,6 +30139,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_CONSOLE_CONNECT
 Language=English
+Reconnecting a disconnected session to the console is not supported.
+.
+Language=Spanish
 Reconnecting a disconnected session to the console is not supported.
 .
 Language=Russian
@@ -26236,6 +30164,9 @@ SymbolicName=ERROR_CTX_SHADOW_DENIED
 Language=English
 The request to control another session remotely was denied.
 .
+Language=Spanish
+The request to control another session remotely was denied.
+.
 Language=Russian
 The request to control another session remotely was denied.
 .
@@ -26254,6 +30185,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_WINSTATION_ACCESS_DENIED
 Language=English
+The requested session access is denied.
+.
+Language=Spanish
 The requested session access is denied.
 .
 Language=Russian
@@ -26276,6 +30210,9 @@ SymbolicName=ERROR_CTX_INVALID_WD
 Language=English
 The specified terminal connection driver is invalid.
 .
+Language=Spanish
+The specified terminal connection driver is invalid.
+.
 Language=Russian
 The specified terminal connection driver is invalid.
 .
@@ -26294,6 +30231,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_SHADOW_INVALID
 Language=English
+The requested session cannot be controlled remotely. This may be because the session is disconnected or does not currently have a user logged on.
+.
+Language=Spanish
 The requested session cannot be controlled remotely. This may be because the session is disconnected or does not currently have a user logged on.
 .
 Language=Russian
@@ -26317,6 +30257,9 @@ SymbolicName=ERROR_CTX_SHADOW_DISABLED
 Language=English
 The requested session is not configured to allow remote control.
 .
+Language=Spanish
+The requested session is not configured to allow remote control.
+.
 Language=Russian
 The requested session is not configured to allow remote control.
 .
@@ -26337,6 +30280,9 @@ SymbolicName=ERROR_CTX_CLIENT_LICENSE_IN_USE
 Language=English
 Your request to connect to this Terminal Server has been rejected. Your Terminal Server client license number is currently being used by another user. Please call your system administrator to obtain a unique license number.
 .
+Language=Spanish
+Your request to connect to this Terminal Server has been rejected. Your Terminal Server client license number is currently being used by another user. Please call your system administrator to obtain a unique license number.
+.
 Language=Russian
 Your request to connect to this Terminal Server has been rejected. Your Terminal Server client license number is currently being used by another user. Please call your system administrator to obtain a unique license number.
 .
@@ -26355,6 +30301,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_CLIENT_LICENSE_NOT_SET
 Language=English
+Your request to connect to this Terminal Server has been rejected. Your Terminal Server client license number has not been entered for this copy of the Terminal Server client. Please contact your system administrator.
+.
+Language=Spanish
 Your request to connect to this Terminal Server has been rejected. Your Terminal Server client license number has not been entered for this copy of the Terminal Server client. Please contact your system administrator.
 .
 Language=Russian
@@ -26378,6 +30327,9 @@ SymbolicName=ERROR_CTX_LICENSE_NOT_AVAILABLE
 Language=English
 The system has reached its licensed logon limit. Please try again later.
 .
+Language=Spanish
+The system has reached its licensed logon limit. Please try again later.
+.
 Language=Russian
 The system has reached its licensed logon limit. Please try again later.
 .
@@ -26396,6 +30348,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_LICENSE_CLIENT_INVALID
 Language=English
+The client you are using is not licensed to use this system. Your logon request is denied.
+.
+Language=Spanish
 The client you are using is not licensed to use this system. Your logon request is denied.
 .
 Language=Russian
@@ -26418,6 +30373,9 @@ SymbolicName=ERROR_CTX_LICENSE_EXPIRED
 Language=English
 The system license has expired. Your logon request is denied.
 .
+Language=Spanish
+The system license has expired. Your logon request is denied.
+.
 Language=Russian
 The system license has expired. Your logon request is denied.
 .
@@ -26436,6 +30394,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_SHADOW_NOT_RUNNING
 Language=English
+Remote control could not be terminated because the specified session is not currently being remotely controlled.
+.
+Language=Spanish
 Remote control could not be terminated because the specified session is not currently being remotely controlled.
 .
 Language=Russian
@@ -26458,6 +30419,9 @@ SymbolicName=ERROR_CTX_SHADOW_ENDED_BY_MODE_CHANGE
 Language=English
 The remote control of the console was terminated because the display mode was changed. Changing the display mode in a remote control session is not supported.
 .
+Language=Spanish
+The remote control of the console was terminated because the display mode was changed. Changing the display mode in a remote control session is not supported.
+.
 Language=Russian
 The remote control of the console was terminated because the display mode was changed. Changing the display mode in a remote control session is not supported.
 .
@@ -26476,6 +30440,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_ACTIVATION_COUNT_EXCEEDED
 Language=English
+Activation has already been reset the maximum number of times for this installation. Your activation timer will not be cleared.
+.
+Language=Spanish
 Activation has already been reset the maximum number of times for this installation. Your activation timer will not be cleared.
 .
 Language=Russian
@@ -26498,6 +30465,9 @@ SymbolicName=ERROR_CTX_WINSTATIONS_DISABLED
 Language=English
 Remote logins are currently disabled.
 .
+Language=Spanish
+Remote logins are currently disabled.
+.
 Language=Russian
 Remote logins are currently disabled.
 .
@@ -26516,6 +30486,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_ENCRYPTION_LEVEL_REQUIRED
 Language=English
+You do not have the proper encryption level to access this Session.
+.
+Language=Spanish
 You do not have the proper encryption level to access this Session.
 .
 Language=Russian
@@ -26538,6 +30511,9 @@ SymbolicName=ERROR_CTX_SESSION_IN_USE
 Language=English
 The user %s\\%s is currently logged on to this computer. Only the current user or an administrator can log on to this computer.
 .
+Language=Spanish
+The user %s\\%s is currently logged on to this computer. Only the current user or an administrator can log on to this computer.
+.
 Language=Russian
 The user %s\\%s is currently logged on to this computer. Only the current user or an administrator can log on to this computer.
 .
@@ -26556,6 +30532,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_NO_FORCE_LOGOFF
 Language=English
+The user %s\\%s is already logged on to the console of this computer. You do not have permission to log in at this time. To resolve this issue, contact %s\\%s and have them log off.
+.
+Language=Spanish
 The user %s\\%s is already logged on to the console of this computer. You do not have permission to log in at this time. To resolve this issue, contact %s\\%s and have them log off.
 .
 Language=Russian
@@ -26578,6 +30557,9 @@ SymbolicName=ERROR_CTX_ACCOUNT_RESTRICTION
 Language=English
 Unable to log you on because of an account restriction.
 .
+Language=Spanish
+Unable to log you on because of an account restriction.
+.
 Language=Russian
 Unable to log you on because of an account restriction.
 .
@@ -26596,6 +30578,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_RDP_PROTOCOL_ERROR
 Language=English
+The RDP protocol component %2 detected an error in the protocol stream and has disconnected the client.
+.
+Language=Spanish
 The RDP protocol component %2 detected an error in the protocol stream and has disconnected the client.
 .
 Language=Russian
@@ -26618,6 +30603,9 @@ SymbolicName=ERROR_CTX_CDM_CONNECT
 Language=English
 The Client Drive Mapping Service Has Connected on Terminal Connection.
 .
+Language=Spanish
+The Client Drive Mapping Service Has Connected on Terminal Connection.
+.
 Language=Russian
 The Client Drive Mapping Service Has Connected on Terminal Connection.
 .
@@ -26636,6 +30624,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_CTX_CDM_DISCONNECT
 Language=English
+The Client Drive Mapping Service Has Disconnected on Terminal Connection.
+.
+Language=Spanish
 The Client Drive Mapping Service Has Disconnected on Terminal Connection.
 .
 Language=Russian
@@ -26658,6 +30649,9 @@ SymbolicName=FRS_ERR_INVALID_API_SEQUENCE
 Language=English
 The file replication service API was called incorrectly.
 .
+Language=Spanish
+The file replication service API was called incorrectly.
+.
 Language=Russian
 The file replication service API was called incorrectly.
 .
@@ -26676,6 +30670,9 @@ Severity=Success
 Facility=System
 SymbolicName=FRS_ERR_STARTING_SERVICE
 Language=English
+The file replication service cannot be started.
+.
+Language=Spanish
 The file replication service cannot be started.
 .
 Language=Russian
@@ -26698,6 +30695,9 @@ SymbolicName=FRS_ERR_STOPPING_SERVICE
 Language=English
 The file replication service cannot be stopped.
 .
+Language=Spanish
+The file replication service cannot be stopped.
+.
 Language=Russian
 The file replication service cannot be stopped.
 .
@@ -26716,6 +30716,9 @@ Severity=Success
 Facility=System
 SymbolicName=FRS_ERR_INTERNAL_API
 Language=English
+The file replication service API terminated the request. The event log may have more information.
+.
+Language=Spanish
 The file replication service API terminated the request. The event log may have more information.
 .
 Language=Russian
@@ -26738,6 +30741,9 @@ SymbolicName=FRS_ERR_INTERNAL
 Language=English
 The file replication service terminated the request. The event log may have more information.
 .
+Language=Spanish
+The file replication service terminated the request. The event log may have more information.
+.
 Language=Russian
 The file replication service terminated the request. The event log may have more information.
 .
@@ -26756,6 +30762,9 @@ Severity=Success
 Facility=System
 SymbolicName=FRS_ERR_SERVICE_COMM
 Language=English
+The file replication service cannot be contacted. The event log may have more information.
+.
+Language=Spanish
 The file replication service cannot be contacted. The event log may have more information.
 .
 Language=Russian
@@ -26778,6 +30787,9 @@ SymbolicName=FRS_ERR_INSUFFICIENT_PRIV
 Language=English
 The file replication service cannot satisfy the request because the user has insufficient privileges. The event log may have more information.
 .
+Language=Spanish
+The file replication service cannot satisfy the request because the user has insufficient privileges. The event log may have more information.
+.
 Language=Russian
 The file replication service cannot satisfy the request because the user has insufficient privileges. The event log may have more information.
 .
@@ -26796,6 +30808,9 @@ Severity=Success
 Facility=System
 SymbolicName=FRS_ERR_AUTHENTICATION
 Language=English
+The file replication service cannot satisfy the request because authenticated RPC is not available. The event log may have more information.
+.
+Language=Spanish
 The file replication service cannot satisfy the request because authenticated RPC is not available. The event log may have more information.
 .
 Language=Russian
@@ -26818,6 +30833,9 @@ SymbolicName=FRS_ERR_PARENT_INSUFFICIENT_PRIV
 Language=English
 The file replication service cannot satisfy the request because the user has insufficient privileges on the domain controller. The event log may have more information.
 .
+Language=Spanish
+The file replication service cannot satisfy the request because the user has insufficient privileges on the domain controller. The event log may have more information.
+.
 Language=Russian
 The file replication service cannot satisfy the request because the user has insufficient privileges on the domain controller. The event log may have more information.
 .
@@ -26836,6 +30854,9 @@ Severity=Success
 Facility=System
 SymbolicName=FRS_ERR_PARENT_AUTHENTICATION
 Language=English
+The file replication service cannot satisfy the request because authenticated RPC is not available on the domain controller. The event log may have more information.
+.
+Language=Spanish
 The file replication service cannot satisfy the request because authenticated RPC is not available on the domain controller. The event log may have more information.
 .
 Language=Russian
@@ -26858,6 +30879,9 @@ SymbolicName=FRS_ERR_CHILD_TO_PARENT_COMM
 Language=English
 The file replication service cannot communicate with the file replication service on the domain controller. The event log may have more information.
 .
+Language=Spanish
+The file replication service cannot communicate with the file replication service on the domain controller. The event log may have more information.
+.
 Language=Russian
 The file replication service cannot communicate with the file replication service on the domain controller. The event log may have more information.
 .
@@ -26876,6 +30900,9 @@ Severity=Success
 Facility=System
 SymbolicName=FRS_ERR_PARENT_TO_CHILD_COMM
 Language=English
+The file replication service on the domain controller cannot communicate with the file replication service on this computer. The event log may have more information.
+.
+Language=Spanish
 The file replication service on the domain controller cannot communicate with the file replication service on this computer. The event log may have more information.
 .
 Language=Russian
@@ -26898,6 +30925,9 @@ SymbolicName=FRS_ERR_SYSVOL_POPULATE
 Language=English
 The file replication service cannot populate the system volume because of an internal error. The event log may have more information.
 .
+Language=Spanish
+The file replication service cannot populate the system volume because of an internal error. The event log may have more information.
+.
 Language=Russian
 The file replication service cannot populate the system volume because of an internal error. The event log may have more information.
 .
@@ -26916,6 +30946,9 @@ Severity=Success
 Facility=System
 SymbolicName=FRS_ERR_SYSVOL_POPULATE_TIMEOUT
 Language=English
+The file replication service cannot populate the system volume because of an internal timeout. The event log may have more information.
+.
+Language=Spanish
 The file replication service cannot populate the system volume because of an internal timeout. The event log may have more information.
 .
 Language=Russian
@@ -26938,6 +30971,9 @@ SymbolicName=FRS_ERR_SYSVOL_IS_BUSY
 Language=English
 The file replication service cannot process the request. The system volume is busy with a previous request.
 .
+Language=Spanish
+The file replication service cannot process the request. The system volume is busy with a previous request.
+.
 Language=Russian
 The file replication service cannot process the request. The system volume is busy with a previous request.
 .
@@ -26956,6 +30992,9 @@ Severity=Success
 Facility=System
 SymbolicName=FRS_ERR_SYSVOL_DEMOTE
 Language=English
+The file replication service cannot stop replicating the system volume because of an internal error. The event log may have more information.
+.
+Language=Spanish
 The file replication service cannot stop replicating the system volume because of an internal error. The event log may have more information.
 .
 Language=Russian
@@ -26978,6 +31017,9 @@ SymbolicName=FRS_ERR_INVALID_SERVICE_PARAMETER
 Language=English
 The file replication service detected an invalid parameter.
 .
+Language=Spanish
+The file replication service detected an invalid parameter.
+.
 Language=Russian
 The file replication service detected an invalid parameter.
 .
@@ -26996,6 +31038,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NOT_INSTALLED
 Language=English
+An error occurred while installing the directory service. For more information, see the event log.
+.
+Language=Spanish
 An error occurred while installing the directory service. For more information, see the event log.
 .
 Language=Russian
@@ -27018,6 +31063,9 @@ SymbolicName=ERROR_DS_MEMBERSHIP_EVALUATED_LOCALLY
 Language=English
 The directory service evaluated group memberships locally.
 .
+Language=Spanish
+The directory service evaluated group memberships locally.
+.
 Language=Russian
 The directory service evaluated group memberships locally.
 .
@@ -27036,6 +31084,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_ATTRIBUTE_OR_VALUE
 Language=English
+The specified directory service attribute or value does not exist.
+.
+Language=Spanish
 The specified directory service attribute or value does not exist.
 .
 Language=Russian
@@ -27058,6 +31109,9 @@ SymbolicName=ERROR_DS_INVALID_ATTRIBUTE_SYNTAX
 Language=English
 The attribute syntax specified to the directory service is invalid.
 .
+Language=Spanish
+The attribute syntax specified to the directory service is invalid.
+.
 Language=Russian
 The attribute syntax specified to the directory service is invalid.
 .
@@ -27076,6 +31130,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ATTRIBUTE_TYPE_UNDEFINED
 Language=English
+The attribute type specified to the directory service is not defined.
+.
+Language=Spanish
 The attribute type specified to the directory service is not defined.
 .
 Language=Russian
@@ -27098,6 +31155,9 @@ SymbolicName=ERROR_DS_ATTRIBUTE_OR_VALUE_EXISTS
 Language=English
 The specified directory service attribute or value already exists.
 .
+Language=Spanish
+The specified directory service attribute or value already exists.
+.
 Language=Russian
 The specified directory service attribute or value already exists.
 .
@@ -27116,6 +31176,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_BUSY
 Language=English
+The directory service is busy.
+.
+Language=Spanish
 The directory service is busy.
 .
 Language=Russian
@@ -27138,6 +31201,9 @@ SymbolicName=ERROR_DS_UNAVAILABLE
 Language=English
 The directory service is unavailable.
 .
+Language=Spanish
+The directory service is unavailable.
+.
 Language=Russian
 The directory service is unavailable.
 .
@@ -27156,6 +31222,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_RIDS_ALLOCATED
 Language=English
+The directory service was unable to allocate a relative identifier.
+.
+Language=Spanish
 The directory service was unable to allocate a relative identifier.
 .
 Language=Russian
@@ -27178,6 +31247,9 @@ SymbolicName=ERROR_DS_NO_MORE_RIDS
 Language=English
 The directory service has exhausted the pool of relative identifiers.
 .
+Language=Spanish
+The directory service has exhausted the pool of relative identifiers.
+.
 Language=Russian
 The directory service has exhausted the pool of relative identifiers.
 .
@@ -27196,6 +31268,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INCORRECT_ROLE_OWNER
 Language=English
+The requested operation could not be performed because the directory service is not the master for that type of operation.
+.
+Language=Spanish
 The requested operation could not be performed because the directory service is not the master for that type of operation.
 .
 Language=Russian
@@ -27218,6 +31293,9 @@ SymbolicName=ERROR_DS_RIDMGR_INIT_ERROR
 Language=English
 The directory service was unable to initialize the subsystem that allocates relative identifiers.
 .
+Language=Spanish
+The directory service was unable to initialize the subsystem that allocates relative identifiers.
+.
 Language=Russian
 The directory service was unable to initialize the subsystem that allocates relative identifiers.
 .
@@ -27236,6 +31314,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_OBJ_CLASS_VIOLATION
 Language=English
+The requested operation did not satisfy one or more constraints associated with the class of the object.
+.
+Language=Spanish
 The requested operation did not satisfy one or more constraints associated with the class of the object.
 .
 Language=Russian
@@ -27258,6 +31339,9 @@ SymbolicName=ERROR_DS_CANT_ON_NON_LEAF
 Language=English
 The directory service can perform the requested operation only on a leaf object.
 .
+Language=Spanish
+The directory service can perform the requested operation only on a leaf object.
+.
 Language=Russian
 The directory service can perform the requested operation only on a leaf object.
 .
@@ -27276,6 +31360,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_ON_RDN
 Language=English
+The directory service cannot perform the requested operation on the RDN attribute of an object.
+.
+Language=Spanish
 The directory service cannot perform the requested operation on the RDN attribute of an object.
 .
 Language=Russian
@@ -27298,6 +31385,9 @@ SymbolicName=ERROR_DS_CANT_MOD_OBJ_CLASS
 Language=English
 The directory service detected an attempt to modify the object class of an object.
 .
+Language=Spanish
+The directory service detected an attempt to modify the object class of an object.
+.
 Language=Russian
 The directory service detected an attempt to modify the object class of an object.
 .
@@ -27316,6 +31406,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CROSS_DOM_MOVE_ERROR
 Language=English
+The requested cross-domain move operation could not be performed.
+.
+Language=Spanish
 The requested cross-domain move operation could not be performed.
 .
 Language=Russian
@@ -27338,6 +31431,9 @@ SymbolicName=ERROR_DS_GC_NOT_AVAILABLE
 Language=English
 Unable to contact the global catalog server.
 .
+Language=Spanish
+Unable to contact the global catalog server.
+.
 Language=Russian
 Unable to contact the global catalog server.
 .
@@ -27356,6 +31452,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SHARED_POLICY
 Language=English
+The policy object is shared and can only be modified at the root.
+.
+Language=Spanish
 The policy object is shared and can only be modified at the root.
 .
 Language=Russian
@@ -27378,6 +31477,9 @@ SymbolicName=ERROR_POLICY_OBJECT_NOT_FOUND
 Language=English
 The policy object does not exist.
 .
+Language=Spanish
+The policy object does not exist.
+.
 Language=Russian
 The policy object does not exist.
 .
@@ -27396,6 +31498,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_POLICY_ONLY_IN_DS
 Language=English
+The requested policy information is only in the directory service.
+.
+Language=Spanish
 The requested policy information is only in the directory service.
 .
 Language=Russian
@@ -27418,6 +31523,9 @@ SymbolicName=ERROR_PROMOTION_ACTIVE
 Language=English
 A domain controller promotion is currently active.
 .
+Language=Spanish
+A domain controller promotion is currently active.
+.
 Language=Russian
 A domain controller promotion is currently active.
 .
@@ -27436,6 +31544,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NO_PROMOTION_ACTIVE
 Language=English
+A domain controller promotion is not currently active
+.
+Language=Spanish
 A domain controller promotion is not currently active
 .
 Language=Russian
@@ -27458,6 +31569,9 @@ SymbolicName=ERROR_DS_OPERATIONS_ERROR
 Language=English
 An operations error occurred.
 .
+Language=Spanish
+An operations error occurred.
+.
 Language=Russian
 An operations error occurred.
 .
@@ -27476,6 +31590,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_PROTOCOL_ERROR
 Language=English
+A protocol error occurred.
+.
+Language=Spanish
 A protocol error occurred.
 .
 Language=Russian
@@ -27498,6 +31615,9 @@ SymbolicName=ERROR_DS_TIMELIMIT_EXCEEDED
 Language=English
 The time limit for this request was exceeded.
 .
+Language=Spanish
+The time limit for this request was exceeded.
+.
 Language=Russian
 The time limit for this request was exceeded.
 .
@@ -27516,6 +31636,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SIZELIMIT_EXCEEDED
 Language=English
+The size limit for this request was exceeded.
+.
+Language=Spanish
 The size limit for this request was exceeded.
 .
 Language=Russian
@@ -27538,6 +31661,9 @@ SymbolicName=ERROR_DS_ADMIN_LIMIT_EXCEEDED
 Language=English
 The administrative limit for this request was exceeded.
 .
+Language=Spanish
+The administrative limit for this request was exceeded.
+.
 Language=Russian
 The administrative limit for this request was exceeded.
 .
@@ -27556,6 +31682,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_COMPARE_FALSE
 Language=English
+The compare response was false.
+.
+Language=Spanish
 The compare response was false.
 .
 Language=Russian
@@ -27579,6 +31708,9 @@ SymbolicName=ERROR_DS_COMPARE_TRUE
 Language=English
 The compare response was true.
 .
+Language=Spanish
+The compare response was true.
+.
 Language=Russian
 The compare response was true.
 .
@@ -27597,6 +31729,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_AUTH_METHOD_NOT_SUPPORTED
 Language=English
+The requested authentication method is not supported by the server.
+.
+Language=Spanish
 The requested authentication method is not supported by the server.
 .
 Language=Russian
@@ -27619,6 +31754,9 @@ SymbolicName=ERROR_DS_STRONG_AUTH_REQUIRED
 Language=English
 A more secure authentication method is required for this server.
 .
+Language=Spanish
+A more secure authentication method is required for this server.
+.
 Language=Russian
 A more secure authentication method is required for this server.
 .
@@ -27637,6 +31775,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INAPPROPRIATE_AUTH
 Language=English
+Inappropriate authentication.
+.
+Language=Spanish
 Inappropriate authentication.
 .
 Language=Russian
@@ -27659,6 +31800,9 @@ SymbolicName=ERROR_DS_AUTH_UNKNOWN
 Language=English
 The authentication mechanism is unknown.
 .
+Language=Spanish
+The authentication mechanism is unknown.
+.
 Language=Russian
 The authentication mechanism is unknown.
 .
@@ -27677,6 +31821,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_REFERRAL
 Language=English
+A referral was returned from the server.
+.
+Language=Spanish
 A referral was returned from the server.
 .
 Language=Russian
@@ -27699,6 +31846,9 @@ SymbolicName=ERROR_DS_UNAVAILABLE_CRIT_EXTENSION
 Language=English
 The server does not support the requested critical extension.
 .
+Language=Spanish
+The server does not support the requested critical extension.
+.
 Language=Russian
 The server does not support the requested critical extension.
 .
@@ -27717,6 +31867,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CONFIDENTIALITY_REQUIRED
 Language=English
+This request requires a secure connection.
+.
+Language=Spanish
 This request requires a secure connection.
 .
 Language=Russian
@@ -27739,6 +31892,9 @@ SymbolicName=ERROR_DS_INAPPROPRIATE_MATCHING
 Language=English
 Inappropriate matching.
 .
+Language=Spanish
+Inappropriate matching.
+.
 Language=Russian
 Inappropriate matching.
 .
@@ -27757,6 +31913,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CONSTRAINT_VIOLATION
 Language=English
+A constraint violation occurred.
+.
+Language=Spanish
 A constraint violation occurred.
 .
 Language=Russian
@@ -27779,6 +31938,9 @@ SymbolicName=ERROR_DS_NO_SUCH_OBJECT
 Language=English
 There is no such object on the server.
 .
+Language=Spanish
+There is no such object on the server.
+.
 Language=Russian
 There is no such object on the server.
 .
@@ -27797,6 +31959,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ALIAS_PROBLEM
 Language=English
+There is an alias problem.
+.
+Language=Spanish
 There is an alias problem.
 .
 Language=Russian
@@ -27819,6 +31984,9 @@ SymbolicName=ERROR_DS_INVALID_DN_SYNTAX
 Language=English
 An invalid dn syntax has been specified.
 .
+Language=Spanish
+An invalid dn syntax has been specified.
+.
 Language=Russian
 An invalid dn syntax has been specified.
 .
@@ -27837,6 +32005,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_IS_LEAF
 Language=English
+The object is a leaf object.
+.
+Language=Spanish
 The object is a leaf object.
 .
 Language=Russian
@@ -27859,6 +32030,9 @@ SymbolicName=ERROR_DS_ALIAS_DEREF_PROBLEM
 Language=English
 There is an alias dereferencing problem.
 .
+Language=Spanish
+There is an alias dereferencing problem.
+.
 Language=Russian
 There is an alias dereferencing problem.
 .
@@ -27877,6 +32051,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_UNWILLING_TO_PERFORM
 Language=English
+The server is unwilling to process the request.
+.
+Language=Spanish
 The server is unwilling to process the request.
 .
 Language=Russian
@@ -27899,6 +32076,9 @@ SymbolicName=ERROR_DS_LOOP_DETECT
 Language=English
 A loop has been detected.
 .
+Language=Spanish
+A loop has been detected.
+.
 Language=Russian
 A loop has been detected.
 .
@@ -27917,6 +32097,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NAMING_VIOLATION
 Language=English
+There is a naming violation.
+.
+Language=Spanish
 There is a naming violation.
 .
 Language=Russian
@@ -27939,6 +32122,9 @@ SymbolicName=ERROR_DS_OBJECT_RESULTS_TOO_LARGE
 Language=English
 The result set is too large.
 .
+Language=Spanish
+The result set is too large.
+.
 Language=Russian
 The result set is too large.
 .
@@ -27957,6 +32143,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_AFFECTS_MULTIPLE_DSAS
 Language=English
+The operation affects multiple DSAs
+.
+Language=Spanish
 The operation affects multiple DSAs
 .
 Language=Russian
@@ -27979,6 +32168,9 @@ SymbolicName=ERROR_DS_SERVER_DOWN
 Language=English
 The server is not operational.
 .
+Language=Spanish
+The server is not operational.
+.
 Language=Russian
 The server is not operational.
 .
@@ -27997,6 +32189,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_LOCAL_ERROR
 Language=English
+A local error has occurred.
+.
+Language=Spanish
 A local error has occurred.
 .
 Language=Russian
@@ -28019,6 +32214,9 @@ SymbolicName=ERROR_DS_ENCODING_ERROR
 Language=English
 An encoding error has occurred.
 .
+Language=Spanish
+An encoding error has occurred.
+.
 Language=Russian
 An encoding error has occurred.
 .
@@ -28037,6 +32235,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DECODING_ERROR
 Language=English
+A decoding error has occurred.
+.
+Language=Spanish
 A decoding error has occurred.
 .
 Language=Russian
@@ -28059,6 +32260,9 @@ SymbolicName=ERROR_DS_FILTER_UNKNOWN
 Language=English
 The search filter cannot be recognized.
 .
+Language=Spanish
+The search filter cannot be recognized.
+.
 Language=Russian
 The search filter cannot be recognized.
 .
@@ -28077,6 +32281,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_PARAM_ERROR
 Language=English
+One or more parameters are illegal.
+.
+Language=Spanish
 One or more parameters are illegal.
 .
 Language=Russian
@@ -28099,6 +32306,9 @@ SymbolicName=ERROR_DS_NOT_SUPPORTED
 Language=English
 The specified method is not supported.
 .
+Language=Spanish
+The specified method is not supported.
+.
 Language=Russian
 The specified method is not supported.
 .
@@ -28117,6 +32327,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_RESULTS_RETURNED
 Language=English
+No results were returned.
+.
+Language=Spanish
 No results were returned.
 .
 Language=Russian
@@ -28139,6 +32352,9 @@ SymbolicName=ERROR_DS_CONTROL_NOT_FOUND
 Language=English
 The specified control is not supported by the server.
 .
+Language=Spanish
+The specified control is not supported by the server.
+.
 Language=Russian
 The specified control is not supported by the server.
 .
@@ -28157,6 +32373,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CLIENT_LOOP
 Language=English
+A referral loop was detected by the client.
+.
+Language=Spanish
 A referral loop was detected by the client.
 .
 Language=Russian
@@ -28179,6 +32398,9 @@ SymbolicName=ERROR_DS_REFERRAL_LIMIT_EXCEEDED
 Language=English
 The preset referral limit was exceeded.
 .
+Language=Spanish
+The preset referral limit was exceeded.
+.
 Language=Russian
 The preset referral limit was exceeded.
 .
@@ -28197,6 +32419,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SORT_CONTROL_MISSING
 Language=English
+The search requires a SORT control.
+.
+Language=Spanish
 The search requires a SORT control.
 .
 Language=Russian
@@ -28219,6 +32444,9 @@ SymbolicName=ERROR_DS_OFFSET_RANGE_ERROR
 Language=English
 The search results exceed the offset range specified.
 .
+Language=Spanish
+The search results exceed the offset range specified.
+.
 Language=Russian
 The search results exceed the offset range specified.
 .
@@ -28237,6 +32465,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ROOT_MUST_BE_NC
 Language=English
+The root object must be the head of a naming context. The root object cannot have an instantiated parent.
+.
+Language=Spanish
 The root object must be the head of a naming context. The root object cannot have an instantiated parent.
 .
 Language=Russian
@@ -28259,6 +32490,9 @@ SymbolicName=ERROR_DS_ADD_REPLICA_INHIBITED
 Language=English
 The add replica operation cannot be performed. The naming context must be writeable in order to create the replica.
 .
+Language=Spanish
+The add replica operation cannot be performed. The naming context must be writeable in order to create the replica.
+.
 Language=Russian
 The add replica operation cannot be performed. The naming context must be writeable in order to create the replica.
 .
@@ -28277,6 +32511,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ATT_NOT_DEF_IN_SCHEMA
 Language=English
+A reference to an attribute that is not defined in the schema occurred.
+.
+Language=Spanish
 A reference to an attribute that is not defined in the schema occurred.
 .
 Language=Russian
@@ -28299,6 +32536,9 @@ SymbolicName=ERROR_DS_MAX_OBJ_SIZE_EXCEEDED
 Language=English
 The maximum size of an object has been exceeded.
 .
+Language=Spanish
+The maximum size of an object has been exceeded.
+.
 Language=Russian
 The maximum size of an object has been exceeded.
 .
@@ -28317,6 +32557,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_OBJ_STRING_NAME_EXISTS
 Language=English
+An attempt was made to add an object to the directory with a name that is already in use.
+.
+Language=Spanish
 An attempt was made to add an object to the directory with a name that is already in use.
 .
 Language=Russian
@@ -28339,6 +32582,9 @@ SymbolicName=ERROR_DS_NO_RDN_DEFINED_IN_SCHEMA
 Language=English
 An attempt was made to add an object of a class that does not have an RDN defined in the schema.
 .
+Language=Spanish
+An attempt was made to add an object of a class that does not have an RDN defined in the schema.
+.
 Language=Russian
 An attempt was made to add an object of a class that does not have an RDN defined in the schema.
 .
@@ -28357,6 +32603,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_RDN_DOESNT_MATCH_SCHEMA
 Language=English
+An attempt was made to add an object using an RDN that is not the RDN defined in the schema.
+.
+Language=Spanish
 An attempt was made to add an object using an RDN that is not the RDN defined in the schema.
 .
 Language=Russian
@@ -28379,6 +32628,9 @@ SymbolicName=ERROR_DS_NO_REQUESTED_ATTS_FOUND
 Language=English
 None of the requested attributes were found on the objects.
 .
+Language=Spanish
+None of the requested attributes were found on the objects.
+.
 Language=Russian
 None of the requested attributes were found on the objects.
 .
@@ -28397,6 +32649,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_USER_BUFFER_TO_SMALL
 Language=English
+The user buffer is too small.
+.
+Language=Spanish
 The user buffer is too small.
 .
 Language=Russian
@@ -28419,6 +32674,9 @@ SymbolicName=ERROR_DS_ATT_IS_NOT_ON_OBJ
 Language=English
 The attribute specified in the operation is not present on the object.
 .
+Language=Spanish
+The attribute specified in the operation is not present on the object.
+.
 Language=Russian
 The attribute specified in the operation is not present on the object.
 .
@@ -28437,6 +32695,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ILLEGAL_MOD_OPERATION
 Language=English
+Illegal modify operation. Some aspect of the modification is not permitted.
+.
+Language=Spanish
 Illegal modify operation. Some aspect of the modification is not permitted.
 .
 Language=Russian
@@ -28459,6 +32720,9 @@ SymbolicName=ERROR_DS_OBJ_TOO_LARGE
 Language=English
 The specified object is too large.
 .
+Language=Spanish
+The specified object is too large.
+.
 Language=Russian
 The specified object is too large.
 .
@@ -28477,6 +32741,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_BAD_INSTANCE_TYPE
 Language=English
+The specified instance type is not valid.
+.
+Language=Spanish
 The specified instance type is not valid.
 .
 Language=Russian
@@ -28499,6 +32766,9 @@ SymbolicName=ERROR_DS_MASTERDSA_REQUIRED
 Language=English
 The operation must be performed at a master DSA.
 .
+Language=Spanish
+The operation must be performed at a master DSA.
+.
 Language=Russian
 The operation must be performed at a master DSA.
 .
@@ -28517,6 +32787,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_OBJECT_CLASS_REQUIRED
 Language=English
+The object class attribute must be specified.
+.
+Language=Spanish
 The object class attribute must be specified.
 .
 Language=Russian
@@ -28539,6 +32812,9 @@ SymbolicName=ERROR_DS_MISSING_REQUIRED_ATT
 Language=English
 A required attribute is missing.
 .
+Language=Spanish
+A required attribute is missing.
+.
 Language=Russian
 A required attribute is missing.
 .
@@ -28557,6 +32833,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ATT_NOT_DEF_FOR_CLASS
 Language=English
+An attempt was made to modify an object to include an attribute that is not legal for its class
+.
+Language=Spanish
 An attempt was made to modify an object to include an attribute that is not legal for its class
 .
 Language=Russian
@@ -28579,6 +32858,9 @@ SymbolicName=ERROR_DS_ATT_ALREADY_EXISTS
 Language=English
 The specified attribute is already present on the object.
 .
+Language=Spanish
+The specified attribute is already present on the object.
+.
 Language=Russian
 The specified attribute is already present on the object.
 .
@@ -28597,6 +32879,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_ADD_ATT_VALUES
 Language=English
+The specified attribute is not present, or has no values.
+.
+Language=Spanish
 The specified attribute is not present, or has no values.
 .
 Language=Russian
@@ -28619,6 +32904,9 @@ SymbolicName=ERROR_DS_SINGLE_VALUE_CONSTRAINT
 Language=English
 Multiple values were specified for an attribute that can have only one value.
 .
+Language=Spanish
+Multiple values were specified for an attribute that can have only one value.
+.
 Language=Russian
 Multiple values were specified for an attribute that can have only one value.
 .
@@ -28637,6 +32925,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_RANGE_CONSTRAINT
 Language=English
+A value for the attribute was not in the acceptable range of values.
+.
+Language=Spanish
 A value for the attribute was not in the acceptable range of values.
 .
 Language=Russian
@@ -28659,6 +32950,9 @@ SymbolicName=ERROR_DS_ATT_VAL_ALREADY_EXISTS
 Language=English
 The specified value already exists.
 .
+Language=Spanish
+The specified value already exists.
+.
 Language=Russian
 The specified value already exists.
 .
@@ -28677,6 +32971,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_REM_MISSING_ATT
 Language=English
+The attribute cannot be removed because it is not present on the object.
+.
+Language=Spanish
 The attribute cannot be removed because it is not present on the object.
 .
 Language=Russian
@@ -28699,6 +32996,9 @@ SymbolicName=ERROR_DS_CANT_REM_MISSING_ATT_VAL
 Language=English
 The attribute value cannot be removed because it is not present on the object.
 .
+Language=Spanish
+The attribute value cannot be removed because it is not present on the object.
+.
 Language=Russian
 The attribute value cannot be removed because it is not present on the object.
 .
@@ -28717,6 +33017,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ROOT_CANT_BE_SUBREF
 Language=English
+The specified root object cannot be a subref.
+.
+Language=Spanish
 The specified root object cannot be a subref.
 .
 Language=Russian
@@ -28739,6 +33042,9 @@ SymbolicName=ERROR_DS_NO_CHAINING
 Language=English
 Chaining is not permitted.
 .
+Language=Spanish
+Chaining is not permitted.
+.
 Language=Russian
 Chaining is not permitted.
 .
@@ -28757,6 +33063,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_CHAINED_EVAL
 Language=English
+Chained evaluation is not permitted.
+.
+Language=Spanish
 Chained evaluation is not permitted.
 .
 Language=Russian
@@ -28779,6 +33088,9 @@ SymbolicName=ERROR_DS_NO_PARENT_OBJECT
 Language=English
 The operation could not be performed because the object's parent is either uninstantiated or deleted.
 .
+Language=Spanish
+The operation could not be performed because the object's parent is either uninstantiated or deleted.
+.
 Language=Russian
 The operation could not be performed because the object's parent is either uninstantiated or deleted.
 .
@@ -28797,6 +33109,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_PARENT_IS_AN_ALIAS
 Language=English
+Having a parent that is an alias is not permitted. Aliases are leaf objects.
+.
+Language=Spanish
 Having a parent that is an alias is not permitted. Aliases are leaf objects.
 .
 Language=Russian
@@ -28819,6 +33134,9 @@ SymbolicName=ERROR_DS_CANT_MIX_MASTER_AND_REPS
 Language=English
 The object and parent must be of the same type, either both masters or both replicas.
 .
+Language=Spanish
+The object and parent must be of the same type, either both masters or both replicas.
+.
 Language=Russian
 The object and parent must be of the same type, either both masters or both replicas.
 .
@@ -28837,6 +33155,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CHILDREN_EXIST
 Language=English
+The operation cannot be performed because child objects exist. This operation can only be performed on a leaf object.
+.
+Language=Spanish
 The operation cannot be performed because child objects exist. This operation can only be performed on a leaf object.
 .
 Language=Russian
@@ -28859,6 +33180,9 @@ SymbolicName=ERROR_DS_OBJ_NOT_FOUND
 Language=English
 Directory object not found.
 .
+Language=Spanish
+Directory object not found.
+.
 Language=Russian
 Directory object not found.
 .
@@ -28877,6 +33201,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ALIASED_OBJ_MISSING
 Language=English
+The aliased object is missing.
+.
+Language=Spanish
 The aliased object is missing.
 .
 Language=Russian
@@ -28899,6 +33226,9 @@ SymbolicName=ERROR_DS_BAD_NAME_SYNTAX
 Language=English
 The object name has bad syntax.
 .
+Language=Spanish
+The object name has bad syntax.
+.
 Language=Russian
 The object name has bad syntax.
 .
@@ -28917,6 +33247,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ALIAS_POINTS_TO_ALIAS
 Language=English
+It is not permitted for an alias to refer to another alias.
+.
+Language=Spanish
 It is not permitted for an alias to refer to another alias.
 .
 Language=Russian
@@ -28939,6 +33272,9 @@ SymbolicName=ERROR_DS_CANT_DEREF_ALIAS
 Language=English
 The alias cannot be dereferenced.
 .
+Language=Spanish
+The alias cannot be dereferenced.
+.
 Language=Russian
 The alias cannot be dereferenced.
 .
@@ -28957,6 +33293,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_OUT_OF_SCOPE
 Language=English
+The operation is out of scope.
+.
+Language=Spanish
 The operation is out of scope.
 .
 Language=Russian
@@ -28979,6 +33318,9 @@ SymbolicName=ERROR_DS_OBJECT_BEING_REMOVED
 Language=English
 The operation cannot continue because the object is in the process of being removed.
 .
+Language=Spanish
+The operation cannot continue because the object is in the process of being removed.
+.
 Language=Russian
 The operation cannot continue because the object is in the process of being removed.
 .
@@ -28997,6 +33339,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_DELETE_DSA_OBJ
 Language=English
+The DSA object cannot be deleted.
+.
+Language=Spanish
 The DSA object cannot be deleted.
 .
 Language=Russian
@@ -29019,6 +33364,9 @@ SymbolicName=ERROR_DS_GENERIC_ERROR
 Language=English
 A directory service error has occurred.
 .
+Language=Spanish
+A directory service error has occurred.
+.
 Language=Russian
 A directory service error has occurred.
 .
@@ -29037,6 +33385,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DSA_MUST_BE_INT_MASTER
 Language=English
+The operation can only be performed on an internal master DSA object.
+.
+Language=Spanish
 The operation can only be performed on an internal master DSA object.
 .
 Language=Russian
@@ -29059,6 +33410,9 @@ SymbolicName=ERROR_DS_CLASS_NOT_DSA
 Language=English
 The object must be of class DSA.
 .
+Language=Spanish
+The object must be of class DSA.
+.
 Language=Russian
 The object must be of class DSA.
 .
@@ -29077,6 +33431,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INSUFF_ACCESS_RIGHTS
 Language=English
+Insufficient access rights to perform the operation.
+.
+Language=Spanish
 Insufficient access rights to perform the operation.
 .
 Language=Russian
@@ -29099,6 +33456,9 @@ SymbolicName=ERROR_DS_ILLEGAL_SUPERIOR
 Language=English
 The object cannot be added because the parent is not on the list of possible superiors.
 .
+Language=Spanish
+The object cannot be added because the parent is not on the list of possible superiors.
+.
 Language=Russian
 The object cannot be added because the parent is not on the list of possible superiors.
 .
@@ -29117,6 +33477,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ATTRIBUTE_OWNED_BY_SAM
 Language=English
+Access to the attribute is not permitted because the attribute is owned by the Security Accounts Manager (SAM).
+.
+Language=Spanish
 Access to the attribute is not permitted because the attribute is owned by the Security Accounts Manager (SAM).
 .
 Language=Russian
@@ -29139,6 +33502,9 @@ SymbolicName=ERROR_DS_NAME_TOO_MANY_PARTS
 Language=English
 The name has too many parts.
 .
+Language=Spanish
+The name has too many parts.
+.
 Language=Russian
 The name has too many parts.
 .
@@ -29157,6 +33523,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NAME_TOO_LONG
 Language=English
+The name is too long.
+.
+Language=Spanish
 The name is too long.
 .
 Language=Russian
@@ -29179,6 +33548,9 @@ SymbolicName=ERROR_DS_NAME_VALUE_TOO_LONG
 Language=English
 The name value is too long.
 .
+Language=Spanish
+The name value is too long.
+.
 Language=Russian
 The name value is too long.
 .
@@ -29197,6 +33569,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NAME_UNPARSEABLE
 Language=English
+The directory service encountered an error parsing a name.
+.
+Language=Spanish
 The directory service encountered an error parsing a name.
 .
 Language=Russian
@@ -29219,6 +33594,9 @@ SymbolicName=ERROR_DS_NAME_TYPE_UNKNOWN
 Language=English
 The directory service cannot get the attribute type for a name.
 .
+Language=Spanish
+The directory service cannot get the attribute type for a name.
+.
 Language=Russian
 The directory service cannot get the attribute type for a name.
 .
@@ -29237,6 +33615,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NOT_AN_OBJECT
 Language=English
+The name does not identify an object; the name identifies a phantom.
+.
+Language=Spanish
 The name does not identify an object; the name identifies a phantom.
 .
 Language=Russian
@@ -29259,6 +33640,9 @@ SymbolicName=ERROR_DS_SEC_DESC_TOO_SHORT
 Language=English
 The security descriptor is too short.
 .
+Language=Spanish
+The security descriptor is too short.
+.
 Language=Russian
 The security descriptor is too short.
 .
@@ -29277,6 +33661,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SEC_DESC_INVALID
 Language=English
+The security descriptor is invalid.
+.
+Language=Spanish
 The security descriptor is invalid.
 .
 Language=Russian
@@ -29299,6 +33686,9 @@ SymbolicName=ERROR_DS_NO_DELETED_NAME
 Language=English
 Failed to create name for deleted object.
 .
+Language=Spanish
+Failed to create name for deleted object.
+.
 Language=Russian
 Failed to create name for deleted object.
 .
@@ -29317,6 +33707,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SUBREF_MUST_HAVE_PARENT
 Language=English
+The parent of a new subref must exist.
+.
+Language=Spanish
 The parent of a new subref must exist.
 .
 Language=Russian
@@ -29339,6 +33732,9 @@ SymbolicName=ERROR_DS_NCNAME_MUST_BE_NC
 Language=English
 The object must be a naming context.
 .
+Language=Spanish
+The object must be a naming context.
+.
 Language=Russian
 The object must be a naming context.
 .
@@ -29357,6 +33753,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_ADD_SYSTEM_ONLY
 Language=English
+It is not permitted to add an attribute which is owned by the system.
+.
+Language=Spanish
 It is not permitted to add an attribute which is owned by the system.
 .
 Language=Russian
@@ -29379,6 +33778,9 @@ SymbolicName=ERROR_DS_CLASS_MUST_BE_CONCRETE
 Language=English
 The class of the object must be structural; you cannot instantiate an abstract class.
 .
+Language=Spanish
+The class of the object must be structural; you cannot instantiate an abstract class.
+.
 Language=Russian
 The class of the object must be structural; you cannot instantiate an abstract class.
 .
@@ -29397,6 +33799,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INVALID_DMD
 Language=English
+The schema object could not be found.
+.
+Language=Spanish
 The schema object could not be found.
 .
 Language=Russian
@@ -29419,6 +33824,9 @@ SymbolicName=ERROR_DS_OBJ_GUID_EXISTS
 Language=English
 A local object with this GUID (dead or alive) already exists.
 .
+Language=Spanish
+A local object with this GUID (dead or alive) already exists.
+.
 Language=Russian
 A local object with this GUID (dead or alive) already exists.
 .
@@ -29437,6 +33845,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NOT_ON_BACKLINK
 Language=English
+The operation cannot be performed on a back link.
+.
+Language=Spanish
 The operation cannot be performed on a back link.
 .
 Language=Russian
@@ -29459,6 +33870,9 @@ SymbolicName=ERROR_DS_NO_CROSSREF_FOR_NC
 Language=English
 The cross reference for the specified naming context could not be found.
 .
+Language=Spanish
+The cross reference for the specified naming context could not be found.
+.
 Language=Russian
 The cross reference for the specified naming context could not be found.
 .
@@ -29477,6 +33891,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SHUTTING_DOWN
 Language=English
+The operation could not be performed because the directory service is shutting down.
+.
+Language=Spanish
 The operation could not be performed because the directory service is shutting down.
 .
 Language=Russian
@@ -29499,6 +33916,9 @@ SymbolicName=ERROR_DS_UNKNOWN_OPERATION
 Language=English
 The directory service request is invalid.
 .
+Language=Spanish
+The directory service request is invalid.
+.
 Language=Russian
 The directory service request is invalid.
 .
@@ -29517,6 +33937,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INVALID_ROLE_OWNER
 Language=English
+The role owner attribute could not be read.
+.
+Language=Spanish
 The role owner attribute could not be read.
 .
 Language=Russian
@@ -29539,6 +33962,9 @@ SymbolicName=ERROR_DS_COULDNT_CONTACT_FSMO
 Language=English
 The requested FSMO operation failed. The current FSMO holder could not be reached.
 .
+Language=Spanish
+The requested FSMO operation failed. The current FSMO holder could not be reached.
+.
 Language=Russian
 The requested FSMO operation failed. The current FSMO holder could not be reached.
 .
@@ -29557,6 +33983,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CROSS_NC_DN_RENAME
 Language=English
+Modification of a DN across a naming context is not permitted.
+.
+Language=Spanish
 Modification of a DN across a naming context is not permitted.
 .
 Language=Russian
@@ -29579,6 +34008,9 @@ SymbolicName=ERROR_DS_CANT_MOD_SYSTEM_ONLY
 Language=English
 The attribute cannot be modified because it is owned by the system.
 .
+Language=Spanish
+The attribute cannot be modified because it is owned by the system.
+.
 Language=Russian
 The attribute cannot be modified because it is owned by the system.
 .
@@ -29597,6 +34029,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_REPLICATOR_ONLY
 Language=English
+Only the replicator can perform this function.
+.
+Language=Spanish
 Only the replicator can perform this function.
 .
 Language=Russian
@@ -29619,6 +34054,9 @@ SymbolicName=ERROR_DS_OBJ_CLASS_NOT_DEFINED
 Language=English
 The specified class is not defined.
 .
+Language=Spanish
+The specified class is not defined.
+.
 Language=Russian
 The specified class is not defined.
 .
@@ -29637,6 +34075,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_OBJ_CLASS_NOT_SUBCLASS
 Language=English
+The specified class is not a subclass.
+.
+Language=Spanish
 The specified class is not a subclass.
 .
 Language=Russian
@@ -29659,6 +34100,9 @@ SymbolicName=ERROR_DS_NAME_REFERENCE_INVALID
 Language=English
 The name reference is invalid.
 .
+Language=Spanish
+The name reference is invalid.
+.
 Language=Russian
 The name reference is invalid.
 .
@@ -29677,6 +34121,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CROSS_REF_EXISTS
 Language=English
+A cross reference already exists.
+.
+Language=Spanish
 A cross reference already exists.
 .
 Language=Russian
@@ -29699,6 +34146,9 @@ SymbolicName=ERROR_DS_CANT_DEL_MASTER_CROSSREF
 Language=English
 It is not permitted to delete a master cross reference.
 .
+Language=Spanish
+It is not permitted to delete a master cross reference.
+.
 Language=Russian
 It is not permitted to delete a master cross reference.
 .
@@ -29717,6 +34167,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SUBTREE_NOTIFY_NOT_NC_HEAD
 Language=English
+Subtree notifications are only supported on NC heads.
+.
+Language=Spanish
 Subtree notifications are only supported on NC heads.
 .
 Language=Russian
@@ -29739,6 +34192,9 @@ SymbolicName=ERROR_DS_NOTIFY_FILTER_TOO_COMPLEX
 Language=English
 Notification filter is too complex.
 .
+Language=Spanish
+Notification filter is too complex.
+.
 Language=Russian
 Notification filter is too complex.
 .
@@ -29757,6 +34213,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DUP_RDN
 Language=English
+Schema update failed: duplicate RDN.
+.
+Language=Spanish
 Schema update failed: duplicate RDN.
 .
 Language=Russian
@@ -29779,6 +34238,9 @@ SymbolicName=ERROR_DS_DUP_OID
 Language=English
 Schema update failed: duplicate OID
 .
+Language=Spanish
+Schema update failed: duplicate OID
+.
 Language=Russian
 Schema update failed: duplicate OID
 .
@@ -29797,6 +34259,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DUP_MAPI_ID
 Language=English
+Schema update failed: duplicate MAPI identifier.
+.
+Language=Spanish
 Schema update failed: duplicate MAPI identifier.
 .
 Language=Russian
@@ -29819,6 +34284,9 @@ SymbolicName=ERROR_DS_DUP_SCHEMA_ID_GUID
 Language=English
 Schema update failed: duplicate schema-id GUID.
 .
+Language=Spanish
+Schema update failed: duplicate schema-id GUID.
+.
 Language=Russian
 Schema update failed: duplicate schema-id GUID.
 .
@@ -29837,6 +34305,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DUP_LDAP_DISPLAY_NAME
 Language=English
+Schema update failed: duplicate LDAP display name.
+.
+Language=Spanish
 Schema update failed: duplicate LDAP display name.
 .
 Language=Russian
@@ -29859,6 +34330,9 @@ SymbolicName=ERROR_DS_SEMANTIC_ATT_TEST
 Language=English
 Schema update failed: range-lower less than range upper
 .
+Language=Spanish
+Schema update failed: range-lower less than range upper
+.
 Language=Russian
 Schema update failed: range-lower less than range upper
 .
@@ -29877,6 +34351,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SYNTAX_MISMATCH
 Language=English
+Schema update failed: syntax mismatch
+.
+Language=Spanish
 Schema update failed: syntax mismatch
 .
 Language=Russian
@@ -29899,6 +34376,9 @@ SymbolicName=ERROR_DS_EXISTS_IN_MUST_HAVE
 Language=English
 Schema deletion failed: attribute is used in must-contain
 .
+Language=Spanish
+Schema deletion failed: attribute is used in must-contain
+.
 Language=Russian
 Schema deletion failed: attribute is used in must-contain
 .
@@ -29917,6 +34397,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_EXISTS_IN_MAY_HAVE
 Language=English
+Schema deletion failed: attribute is used in may-contain
+.
+Language=Spanish
 Schema deletion failed: attribute is used in may-contain
 .
 Language=Russian
@@ -29939,6 +34422,9 @@ SymbolicName=ERROR_DS_NONEXISTENT_MAY_HAVE
 Language=English
 Schema update failed: attribute in may-contain does not exist
 .
+Language=Spanish
+Schema update failed: attribute in may-contain does not exist
+.
 Language=Russian
 Schema update failed: attribute in may-contain does not exist
 .
@@ -29957,6 +34443,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NONEXISTENT_MUST_HAVE
 Language=English
+Schema update failed: attribute in must-contain does not exist
+.
+Language=Spanish
 Schema update failed: attribute in must-contain does not exist
 .
 Language=Russian
@@ -29979,6 +34468,9 @@ SymbolicName=ERROR_DS_AUX_CLS_TEST_FAIL
 Language=English
 Schema update failed: class in aux-class list does not exist or is not an auxiliary class
 .
+Language=Spanish
+Schema update failed: class in aux-class list does not exist or is not an auxiliary class
+.
 Language=Russian
 Schema update failed: class in aux-class list does not exist or is not an auxiliary class
 .
@@ -29997,6 +34489,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NONEXISTENT_POSS_SUP
 Language=English
+Schema update failed: class in poss-superiors does not exist
+.
+Language=Spanish
 Schema update failed: class in poss-superiors does not exist
 .
 Language=Russian
@@ -30019,6 +34514,9 @@ SymbolicName=ERROR_DS_SUB_CLS_TEST_FAIL
 Language=English
 Schema update failed: class in subclassof list does not exist or does not satisfy hierarchy rules
 .
+Language=Spanish
+Schema update failed: class in subclassof list does not exist or does not satisfy hierarchy rules
+.
 Language=Russian
 Schema update failed: class in subclassof list does not exist or does not satisfy hierarchy rules
 .
@@ -30037,6 +34535,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_BAD_RDN_ATT_ID_SYNTAX
 Language=English
+Schema update failed: Rdn-Att-Id has wrong syntax
+.
+Language=Spanish
 Schema update failed: Rdn-Att-Id has wrong syntax
 .
 Language=Russian
@@ -30059,6 +34560,9 @@ SymbolicName=ERROR_DS_EXISTS_IN_AUX_CLS
 Language=English
 Schema deletion failed: class is used as auxiliary class
 .
+Language=Spanish
+Schema deletion failed: class is used as auxiliary class
+.
 Language=Russian
 Schema deletion failed: class is used as auxiliary class
 .
@@ -30077,6 +34581,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_EXISTS_IN_SUB_CLS
 Language=English
+Schema deletion failed: class is used as sub class
+.
+Language=Spanish
 Schema deletion failed: class is used as sub class
 .
 Language=Russian
@@ -30099,6 +34606,9 @@ SymbolicName=ERROR_DS_EXISTS_IN_POSS_SUP
 Language=English
 Schema deletion failed: class is used as poss superior
 .
+Language=Spanish
+Schema deletion failed: class is used as poss superior
+.
 Language=Russian
 Schema deletion failed: class is used as poss superior
 .
@@ -30117,6 +34627,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_RECALCSCHEMA_FAILED
 Language=English
+Schema update failed in recalculating validation cache.
+.
+Language=Spanish
 Schema update failed in recalculating validation cache.
 .
 Language=Russian
@@ -30139,6 +34652,9 @@ SymbolicName=ERROR_DS_TREE_DELETE_NOT_FINISHED
 Language=English
 The tree deletion is not finished.
 .
+Language=Spanish
+The tree deletion is not finished.
+.
 Language=Russian
 The tree deletion is not finished.
 .
@@ -30157,6 +34673,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_DELETE
 Language=English
+The requested delete operation could not be performed.
+.
+Language=Spanish
 The requested delete operation could not be performed.
 .
 Language=Russian
@@ -30179,6 +34698,9 @@ SymbolicName=ERROR_DS_ATT_SCHEMA_REQ_ID
 Language=English
 Cannot read the governs class identifier for the schema record.
 .
+Language=Spanish
+Cannot read the governs class identifier for the schema record.
+.
 Language=Russian
 Cannot read the governs class identifier for the schema record.
 .
@@ -30197,6 +34719,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_BAD_ATT_SCHEMA_SYNTAX
 Language=English
+The attribute schema has bad syntax.
+.
+Language=Spanish
 The attribute schema has bad syntax.
 .
 Language=Russian
@@ -30219,6 +34744,9 @@ SymbolicName=ERROR_DS_CANT_CACHE_ATT
 Language=English
 The attribute could not be cached.
 .
+Language=Spanish
+The attribute could not be cached.
+.
 Language=Russian
 The attribute could not be cached.
 .
@@ -30237,6 +34765,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_CACHE_CLASS
 Language=English
+The class could not be cached.
+.
+Language=Spanish
 The class could not be cached.
 .
 Language=Russian
@@ -30259,6 +34790,9 @@ SymbolicName=ERROR_DS_CANT_REMOVE_ATT_CACHE
 Language=English
 The attribute could not be removed from the cache.
 .
+Language=Spanish
+The attribute could not be removed from the cache.
+.
 Language=Russian
 The attribute could not be removed from the cache.
 .
@@ -30277,6 +34811,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_REMOVE_CLASS_CACHE
 Language=English
+The class could not be removed from the cache.
+.
+Language=Spanish
 The class could not be removed from the cache.
 .
 Language=Russian
@@ -30299,6 +34836,9 @@ SymbolicName=ERROR_DS_CANT_RETRIEVE_DN
 Language=English
 The distinguished name attribute could not be read.
 .
+Language=Spanish
+The distinguished name attribute could not be read.
+.
 Language=Russian
 The distinguished name attribute could not be read.
 .
@@ -30317,6 +34857,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_MISSING_SUPREF
 Language=English
+No superior reference has been configured for the directory service. The directory service is therefore unable to issue referrals to objects outside this forest.
+.
+Language=Spanish
 No superior reference has been configured for the directory service. The directory service is therefore unable to issue referrals to objects outside this forest.
 .
 Language=Russian
@@ -30339,6 +34882,9 @@ SymbolicName=ERROR_DS_CANT_RETRIEVE_INSTANCE
 Language=English
 The instance type attribute could not be retrieved.
 .
+Language=Spanish
+The instance type attribute could not be retrieved.
+.
 Language=Russian
 The instance type attribute could not be retrieved.
 .
@@ -30357,6 +34903,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CODE_INCONSISTENCY
 Language=English
+An internal error has occurred.
+.
+Language=Spanish
 An internal error has occurred.
 .
 Language=Russian
@@ -30379,6 +34928,9 @@ SymbolicName=ERROR_DS_DATABASE_ERROR
 Language=English
 A database error has occurred.
 .
+Language=Spanish
+A database error has occurred.
+.
 Language=Russian
 A database error has occurred.
 .
@@ -30397,6 +34949,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_GOVERNSID_MISSING
 Language=English
+The attribute GOVERNSID is missing.
+.
+Language=Spanish
 The attribute GOVERNSID is missing.
 .
 Language=Russian
@@ -30419,6 +34974,9 @@ SymbolicName=ERROR_DS_MISSING_EXPECTED_ATT
 Language=English
 An expected attribute is missing.
 .
+Language=Spanish
+An expected attribute is missing.
+.
 Language=Russian
 An expected attribute is missing.
 .
@@ -30437,6 +34995,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NCNAME_MISSING_CR_REF
 Language=English
+The specified naming context is missing a cross reference.
+.
+Language=Spanish
 The specified naming context is missing a cross reference.
 .
 Language=Russian
@@ -30459,6 +35020,9 @@ SymbolicName=ERROR_DS_SECURITY_CHECKING_ERROR
 Language=English
 A security checking error has occurred.
 .
+Language=Spanish
+A security checking error has occurred.
+.
 Language=Russian
 A security checking error has occurred.
 .
@@ -30477,6 +35041,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SCHEMA_NOT_LOADED
 Language=English
+The schema is not loaded.
+.
+Language=Spanish
 The schema is not loaded.
 .
 Language=Russian
@@ -30499,6 +35066,9 @@ SymbolicName=ERROR_DS_SCHEMA_ALLOC_FAILED
 Language=English
 Schema allocation failed. Please check if the machine is running low on memory.
 .
+Language=Spanish
+Schema allocation failed. Please check if the machine is running low on memory.
+.
 Language=Russian
 Schema allocation failed. Please check if the machine is running low on memory.
 .
@@ -30517,6 +35087,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ATT_SCHEMA_REQ_SYNTAX
 Language=English
+Failed to obtain the required syntax for the attribute schema.
+.
+Language=Spanish
 Failed to obtain the required syntax for the attribute schema.
 .
 Language=Russian
@@ -30539,6 +35112,9 @@ SymbolicName=ERROR_DS_GCVERIFY_ERROR
 Language=English
 The global catalog verification failed. The global catalog is not available or does not support the operation. Some part of the directory is currently not available.
 .
+Language=Spanish
+The global catalog verification failed. The global catalog is not available or does not support the operation. Some part of the directory is currently not available.
+.
 Language=Russian
 The global catalog verification failed. The global catalog is not available or does not support the operation. Some part of the directory is currently not available.
 .
@@ -30557,6 +35133,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_SCHEMA_MISMATCH
 Language=English
+The replication operation failed because of a schema mismatch between the servers involved.
+.
+Language=Spanish
 The replication operation failed because of a schema mismatch between the servers involved.
 .
 Language=Russian
@@ -30579,6 +35158,9 @@ SymbolicName=ERROR_DS_CANT_FIND_DSA_OBJ
 Language=English
 The DSA object could not be found.
 .
+Language=Spanish
+The DSA object could not be found.
+.
 Language=Russian
 The DSA object could not be found.
 .
@@ -30597,6 +35179,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_FIND_EXPECTED_NC
 Language=English
+The naming context could not be found.
+.
+Language=Spanish
 The naming context could not be found.
 .
 Language=Russian
@@ -30619,6 +35204,9 @@ SymbolicName=ERROR_DS_CANT_FIND_NC_IN_CACHE
 Language=English
 The naming context could not be found in the cache.
 .
+Language=Spanish
+The naming context could not be found in the cache.
+.
 Language=Russian
 The naming context could not be found in the cache.
 .
@@ -30637,6 +35225,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_RETRIEVE_CHILD
 Language=English
+The child object could not be retrieved.
+.
+Language=Spanish
 The child object could not be retrieved.
 .
 Language=Russian
@@ -30659,6 +35250,9 @@ SymbolicName=ERROR_DS_SECURITY_ILLEGAL_MODIFY
 Language=English
 The modification was not permitted for security reasons.
 .
+Language=Spanish
+The modification was not permitted for security reasons.
+.
 Language=Russian
 The modification was not permitted for security reasons.
 .
@@ -30677,6 +35271,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_REPLACE_HIDDEN_REC
 Language=English
+The operation cannot replace the hidden record.
+.
+Language=Spanish
 The operation cannot replace the hidden record.
 .
 Language=Russian
@@ -30699,6 +35296,9 @@ SymbolicName=ERROR_DS_BAD_HIERARCHY_FILE
 Language=English
 The hierarchy file is invalid.
 .
+Language=Spanish
+The hierarchy file is invalid.
+.
 Language=Russian
 The hierarchy file is invalid.
 .
@@ -30717,6 +35317,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_BUILD_HIERARCHY_TABLE_FAILED
 Language=English
+The attempt to build the hierarchy table failed.
+.
+Language=Spanish
 The attempt to build the hierarchy table failed.
 .
 Language=Russian
@@ -30739,6 +35342,9 @@ SymbolicName=ERROR_DS_CONFIG_PARAM_MISSING
 Language=English
 The directory configuration parameter is missing from the registry.
 .
+Language=Spanish
+The directory configuration parameter is missing from the registry.
+.
 Language=Russian
 The directory configuration parameter is missing from the registry.
 .
@@ -30757,6 +35363,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_COUNTING_AB_INDICES_FAILED
 Language=English
+The attempt to count the address book indices failed.
+.
+Language=Spanish
 The attempt to count the address book indices failed.
 .
 Language=Russian
@@ -30779,6 +35388,9 @@ SymbolicName=ERROR_DS_HIERARCHY_TABLE_MALLOC_FAILED
 Language=English
 The allocation of the hierarchy table failed.
 .
+Language=Spanish
+The allocation of the hierarchy table failed.
+.
 Language=Russian
 The allocation of the hierarchy table failed.
 .
@@ -30797,6 +35409,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INTERNAL_FAILURE
 Language=English
+The directory service encountered an internal failure.
+.
+Language=Spanish
 The directory service encountered an internal failure.
 .
 Language=Russian
@@ -30819,6 +35434,9 @@ SymbolicName=ERROR_DS_UNKNOWN_ERROR
 Language=English
 The directory service encountered an unknown failure.
 .
+Language=Spanish
+The directory service encountered an unknown failure.
+.
 Language=Russian
 The directory service encountered an unknown failure.
 .
@@ -30837,6 +35455,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ROOT_REQUIRES_CLASS_TOP
 Language=English
+A root object requires a class of 'top'.
+.
+Language=Spanish
 A root object requires a class of 'top'.
 .
 Language=Russian
@@ -30859,6 +35480,9 @@ SymbolicName=ERROR_DS_REFUSING_FSMO_ROLES
 Language=English
 This directory server is shutting down, and cannot take ownership of new floating single-master operation roles.
 .
+Language=Spanish
+This directory server is shutting down, and cannot take ownership of new floating single-master operation roles.
+.
 Language=Russian
 This directory server is shutting down, and cannot take ownership of new floating single-master operation roles.
 .
@@ -30877,6 +35501,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_MISSING_FSMO_SETTINGS
 Language=English
+The directory service is missing mandatory configuration information, and is unable to determine the ownership of floating single-master operation roles.
+.
+Language=Spanish
 The directory service is missing mandatory configuration information, and is unable to determine the ownership of floating single-master operation roles.
 .
 Language=Russian
@@ -30899,6 +35526,9 @@ SymbolicName=ERROR_DS_UNABLE_TO_SURRENDER_ROLES
 Language=English
 The directory service was unable to transfer ownership of one or more floating single-master operation roles to other servers.
 .
+Language=Spanish
+The directory service was unable to transfer ownership of one or more floating single-master operation roles to other servers.
+.
 Language=Russian
 The directory service was unable to transfer ownership of one or more floating single-master operation roles to other servers.
 .
@@ -30917,6 +35547,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_GENERIC
 Language=English
+The replication operation failed.
+.
+Language=Spanish
 The replication operation failed.
 .
 Language=Russian
@@ -30939,6 +35572,9 @@ SymbolicName=ERROR_DS_DRA_INVALID_PARAMETER
 Language=English
 An invalid parameter was specified for this replication operation.
 .
+Language=Spanish
+An invalid parameter was specified for this replication operation.
+.
 Language=Russian
 An invalid parameter was specified for this replication operation.
 .
@@ -30957,6 +35593,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_BUSY
 Language=English
+The directory service is too busy to complete the replication operation at this time.
+.
+Language=Spanish
 The directory service is too busy to complete the replication operation at this time.
 .
 Language=Russian
@@ -30979,6 +35618,9 @@ SymbolicName=ERROR_DS_DRA_BAD_DN
 Language=English
 The distinguished name specified for this replication operation is invalid.
 .
+Language=Spanish
+The distinguished name specified for this replication operation is invalid.
+.
 Language=Russian
 The distinguished name specified for this replication operation is invalid.
 .
@@ -30997,6 +35639,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_BAD_NC
 Language=English
+The naming context specified for this replication operation is invalid.
+.
+Language=Spanish
 The naming context specified for this replication operation is invalid.
 .
 Language=Russian
@@ -31019,6 +35664,9 @@ SymbolicName=ERROR_DS_DRA_DN_EXISTS
 Language=English
 The distinguished name specified for this replication operation already exists.
 .
+Language=Spanish
+The distinguished name specified for this replication operation already exists.
+.
 Language=Russian
 The distinguished name specified for this replication operation already exists.
 .
@@ -31037,6 +35685,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_INTERNAL_ERROR
 Language=English
+The replication system encountered an internal error.
+.
+Language=Spanish
 The replication system encountered an internal error.
 .
 Language=Russian
@@ -31059,6 +35710,9 @@ SymbolicName=ERROR_DS_DRA_INCONSISTENT_DIT
 Language=English
 The replication operation encountered a database inconsistency.
 .
+Language=Spanish
+The replication operation encountered a database inconsistency.
+.
 Language=Russian
 The replication operation encountered a database inconsistency.
 .
@@ -31077,6 +35731,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_CONNECTION_FAILED
 Language=English
+The server specified for this replication operation could not be contacted.
+.
+Language=Spanish
 The server specified for this replication operation could not be contacted.
 .
 Language=Russian
@@ -31099,6 +35756,9 @@ SymbolicName=ERROR_DS_DRA_BAD_INSTANCE_TYPE
 Language=English
 The replication operation encountered an object with an invalid instance type.
 .
+Language=Spanish
+The replication operation encountered an object with an invalid instance type.
+.
 Language=Russian
 The replication operation encountered an object with an invalid instance type.
 .
@@ -31117,6 +35777,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_OUT_OF_MEM
 Language=English
+The replication operation failed to allocate memory.
+.
+Language=Spanish
 The replication operation failed to allocate memory.
 .
 Language=Russian
@@ -31139,6 +35802,9 @@ SymbolicName=ERROR_DS_DRA_MAIL_PROBLEM
 Language=English
 The replication operation encountered an error with the mail system.
 .
+Language=Spanish
+The replication operation encountered an error with the mail system.
+.
 Language=Russian
 The replication operation encountered an error with the mail system.
 .
@@ -31157,6 +35823,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_REF_ALREADY_EXISTS
 Language=English
+The replication reference information for the target server already exists.
+.
+Language=Spanish
 The replication reference information for the target server already exists.
 .
 Language=Russian
@@ -31179,6 +35848,9 @@ SymbolicName=ERROR_DS_DRA_REF_NOT_FOUND
 Language=English
 The replication reference information for the target server does not exist.
 .
+Language=Spanish
+The replication reference information for the target server does not exist.
+.
 Language=Russian
 The replication reference information for the target server does not exist.
 .
@@ -31197,6 +35869,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_OBJ_IS_REP_SOURCE
 Language=English
+The naming context cannot be removed because it is replicated to another server.
+.
+Language=Spanish
 The naming context cannot be removed because it is replicated to another server.
 .
 Language=Russian
@@ -31219,6 +35894,9 @@ SymbolicName=ERROR_DS_DRA_DB_ERROR
 Language=English
 The replication operation encountered a database error.
 .
+Language=Spanish
+The replication operation encountered a database error.
+.
 Language=Russian
 The replication operation encountered a database error.
 .
@@ -31237,6 +35915,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_NO_REPLICA
 Language=English
+The naming context is in the process of being removed or is not replicated from the specified server.
+.
+Language=Spanish
 The naming context is in the process of being removed or is not replicated from the specified server.
 .
 Language=Russian
@@ -31259,6 +35940,9 @@ SymbolicName=ERROR_DS_DRA_ACCESS_DENIED
 Language=English
 Replication access was denied.
 .
+Language=Spanish
+Replication access was denied.
+.
 Language=Russian
 Replication access was denied.
 .
@@ -31277,6 +35961,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_NOT_SUPPORTED
 Language=English
+The requested operation is not supported by this version of the directory service.
+.
+Language=Spanish
 The requested operation is not supported by this version of the directory service.
 .
 Language=Russian
@@ -31299,6 +35986,9 @@ SymbolicName=ERROR_DS_DRA_RPC_CANCELLED
 Language=English
 The replication remote procedure call was cancelled.
 .
+Language=Spanish
+The replication remote procedure call was cancelled.
+.
 Language=Russian
 The replication remote procedure call was cancelled.
 .
@@ -31317,6 +36007,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_SOURCE_DISABLED
 Language=English
+The source server is currently rejecting replication requests.
+.
+Language=Spanish
 The source server is currently rejecting replication requests.
 .
 Language=Russian
@@ -31339,6 +36032,9 @@ SymbolicName=ERROR_DS_DRA_SINK_DISABLED
 Language=English
 The destination server is currently rejecting replication requests.
 .
+Language=Spanish
+The destination server is currently rejecting replication requests.
+.
 Language=Russian
 The destination server is currently rejecting replication requests.
 .
@@ -31357,6 +36053,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_NAME_COLLISION
 Language=English
+The replication operation failed due to a collision of object names.
+.
+Language=Spanish
 The replication operation failed due to a collision of object names.
 .
 Language=Russian
@@ -31379,6 +36078,9 @@ SymbolicName=ERROR_DS_DRA_SOURCE_REINSTALLED
 Language=English
 The replication source has been reinstalled.
 .
+Language=Spanish
+The replication source has been reinstalled.
+.
 Language=Russian
 The replication source has been reinstalled.
 .
@@ -31397,6 +36099,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_MISSING_PARENT
 Language=English
+The replication operation failed because a required parent object is missing.
+.
+Language=Spanish
 The replication operation failed because a required parent object is missing.
 .
 Language=Russian
@@ -31419,6 +36124,9 @@ SymbolicName=ERROR_DS_DRA_PREEMPTED
 Language=English
 The replication operation was preempted.
 .
+Language=Spanish
+The replication operation was preempted.
+.
 Language=Russian
 The replication operation was preempted.
 .
@@ -31437,6 +36145,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_ABANDON_SYNC
 Language=English
+The replication synchronization attempt was abandoned because of a lack of updates.
+.
+Language=Spanish
 The replication synchronization attempt was abandoned because of a lack of updates.
 .
 Language=Russian
@@ -31459,6 +36170,9 @@ SymbolicName=ERROR_DS_DRA_SHUTDOWN
 Language=English
 The replication operation was terminated because the system is shutting down.
 .
+Language=Spanish
+The replication operation was terminated because the system is shutting down.
+.
 Language=Russian
 The replication operation was terminated because the system is shutting down.
 .
@@ -31477,6 +36191,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_INCOMPATIBLE_PARTIAL_SET
 Language=English
+Synchronization attempt failed because the destination DC is currently waiting to synchronize new partial attributes from source. This condition is normal if a recent schema change modified the partial attribute set. The destination partial attribute set is not a subset of the source partial attribute set.
+.
+Language=Spanish
 Synchronization attempt failed because the destination DC is currently waiting to synchronize new partial attributes from source. This condition is normal if a recent schema change modified the partial attribute set. The destination partial attribute set is not a subset of the source partial attribute set.
 .
 Language=Russian
@@ -31499,6 +36216,9 @@ SymbolicName=ERROR_DS_DRA_SOURCE_IS_PARTIAL_REPLICA
 Language=English
 The replication synchronization attempt failed because a master replica attempted to sync from a partial replica.
 .
+Language=Spanish
+The replication synchronization attempt failed because a master replica attempted to sync from a partial replica.
+.
 Language=Russian
 The replication synchronization attempt failed because a master replica attempted to sync from a partial replica.
 .
@@ -31517,6 +36237,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_EXTN_CONNECTION_FAILED
 Language=English
+The server specified for this replication operation was contacted, but that server was unable to contact an additional server needed to complete the operation.
+.
+Language=Spanish
 The server specified for this replication operation was contacted, but that server was unable to contact an additional server needed to complete the operation.
 .
 Language=Russian
@@ -31539,6 +36262,9 @@ SymbolicName=ERROR_DS_INSTALL_SCHEMA_MISMATCH
 Language=English
 The version of the Active Directory schema of the source forest is not compatible with the version of Active Directory on this computer.
 .
+Language=Spanish
+The version of the Active Directory schema of the source forest is not compatible with the version of Active Directory on this computer.
+.
 Language=Russian
 The version of the Active Directory schema of the source forest is not compatible with the version of Active Directory on this computer.
 .
@@ -31557,6 +36283,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DUP_LINK_ID
 Language=English
+Schema update failed: An attribute with the same link identifier already exists.
+.
+Language=Spanish
 Schema update failed: An attribute with the same link identifier already exists.
 .
 Language=Russian
@@ -31579,6 +36308,9 @@ SymbolicName=ERROR_DS_NAME_ERROR_RESOLVING
 Language=English
 Name translation: Generic processing error.
 .
+Language=Spanish
+Name translation: Generic processing error.
+.
 Language=Russian
 Name translation: Generic processing error.
 .
@@ -31597,6 +36329,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NAME_ERROR_NOT_FOUND
 Language=English
+Name translation: Could not find the name or insufficient right to see name.
+.
+Language=Spanish
 Name translation: Could not find the name or insufficient right to see name.
 .
 Language=Russian
@@ -31619,6 +36354,9 @@ SymbolicName=ERROR_DS_NAME_ERROR_NOT_UNIQUE
 Language=English
 Name translation: Input name mapped to more than one output name.
 .
+Language=Spanish
+Name translation: Input name mapped to more than one output name.
+.
 Language=Russian
 Name translation: Input name mapped to more than one output name.
 .
@@ -31637,6 +36375,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NAME_ERROR_NO_MAPPING
 Language=English
+Name translation: Input name found, but not the associated output format.
+.
+Language=Spanish
 Name translation: Input name found, but not the associated output format.
 .
 Language=Russian
@@ -31659,6 +36400,9 @@ SymbolicName=ERROR_DS_NAME_ERROR_DOMAIN_ONLY
 Language=English
 Name translation: Unable to resolve completely, only the domain was found.
 .
+Language=Spanish
+Name translation: Unable to resolve completely, only the domain was found.
+.
 Language=Russian
 Name translation: Unable to resolve completely, only the domain was found.
 .
@@ -31677,6 +36421,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NAME_ERROR_NO_SYNTACTICAL_MAPPING
 Language=English
+Name translation: Unable to perform purely syntactical mapping at the client without going out to the wire.
+.
+Language=Spanish
 Name translation: Unable to perform purely syntactical mapping at the client without going out to the wire.
 .
 Language=Russian
@@ -31699,6 +36446,9 @@ SymbolicName=ERROR_DS_CONSTRUCTED_ATT_MOD
 Language=English
 Modification of a constructed attribute is not allowed.
 .
+Language=Spanish
+Modification of a constructed attribute is not allowed.
+.
 Language=Russian
 Modification of a constructed attribute is not allowed.
 .
@@ -31717,6 +36467,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_WRONG_OM_OBJ_CLASS
 Language=English
+The OM-Object-Class specified is incorrect for an attribute with the specified syntax.
+.
+Language=Spanish
 The OM-Object-Class specified is incorrect for an attribute with the specified syntax.
 .
 Language=Russian
@@ -31739,6 +36492,9 @@ SymbolicName=ERROR_DS_DRA_REPL_PENDING
 Language=English
 The replication request has been posted; waiting for reply.
 .
+Language=Spanish
+The replication request has been posted; waiting for reply.
+.
 Language=Russian
 The replication request has been posted; waiting for reply.
 .
@@ -31757,6 +36513,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DS_REQUIRED
 Language=English
+The requested operation requires a directory service, and none was available.
+.
+Language=Spanish
 The requested operation requires a directory service, and none was available.
 .
 Language=Russian
@@ -31779,6 +36538,9 @@ SymbolicName=ERROR_DS_INVALID_LDAP_DISPLAY_NAME
 Language=English
 The LDAP display name of the class or attribute contains non-ASCII characters.
 .
+Language=Spanish
+The LDAP display name of the class or attribute contains non-ASCII characters.
+.
 Language=Russian
 The LDAP display name of the class or attribute contains non-ASCII characters.
 .
@@ -31797,6 +36559,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NON_BASE_SEARCH
 Language=English
+The requested search operation is only supported for base searches.
+.
+Language=Spanish
 The requested search operation is only supported for base searches.
 .
 Language=Russian
@@ -31819,6 +36584,9 @@ SymbolicName=ERROR_DS_CANT_RETRIEVE_ATTS
 Language=English
 The search failed to retrieve attributes from the database.
 .
+Language=Spanish
+The search failed to retrieve attributes from the database.
+.
 Language=Russian
 The search failed to retrieve attributes from the database.
 .
@@ -31837,6 +36605,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_BACKLINK_WITHOUT_LINK
 Language=English
+The schema update operation tried to add a backward link attribute that has no corresponding forward link.
+.
+Language=Spanish
 The schema update operation tried to add a backward link attribute that has no corresponding forward link.
 .
 Language=Russian
@@ -31859,6 +36630,9 @@ SymbolicName=ERROR_DS_EPOCH_MISMATCH
 Language=English
 Source and destination of a cross domain move do not agree on the object's epoch number. Either source or destination does not have the latest version of the object.
 .
+Language=Spanish
+Source and destination of a cross domain move do not agree on the object's epoch number. Either source or destination does not have the latest version of the object.
+.
 Language=Russian
 Source and destination of a cross domain move do not agree on the object's epoch number. Either source or destination does not have the latest version of the object.
 .
@@ -31877,6 +36651,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SRC_NAME_MISMATCH
 Language=English
+Source and destination of a cross domain move do not agree on the object's current name. Either source or destination does not have the latest version of the object.
+.
+Language=Spanish
 Source and destination of a cross domain move do not agree on the object's current name. Either source or destination does not have the latest version of the object.
 .
 Language=Russian
@@ -31899,6 +36676,9 @@ SymbolicName=ERROR_DS_SRC_AND_DST_NC_IDENTICAL
 Language=English
 Source and destination of a cross domain move operation are identical. Caller should use local move operation instead of cross domain move operation.
 .
+Language=Spanish
+Source and destination of a cross domain move operation are identical. Caller should use local move operation instead of cross domain move operation.
+.
 Language=Russian
 Source and destination of a cross domain move operation are identical. Caller should use local move operation instead of cross domain move operation.
 .
@@ -31917,6 +36697,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DST_NC_MISMATCH
 Language=English
+Source and destination for a cross domain move are not in agreement on the naming contexts in the forest. Either source or destination does not have the latest version of the Partitions container.
+.
+Language=Spanish
 Source and destination for a cross domain move are not in agreement on the naming contexts in the forest. Either source or destination does not have the latest version of the Partitions container.
 .
 Language=Russian
@@ -31939,6 +36722,9 @@ SymbolicName=ERROR_DS_NOT_AUTHORITIVE_FOR_DST_NC
 Language=English
 Destination of a cross domain move is not authoritative for the destination naming context.
 .
+Language=Spanish
+Destination of a cross domain move is not authoritative for the destination naming context.
+.
 Language=Russian
 Destination of a cross domain move is not authoritative for the destination naming context.
 .
@@ -31957,6 +36743,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SRC_GUID_MISMATCH
 Language=English
+Source and destination of a cross domain move do not agree on the identity of the source object. Either source or destination does not have the latest version of the source object.
+.
+Language=Spanish
 Source and destination of a cross domain move do not agree on the identity of the source object. Either source or destination does not have the latest version of the source object.
 .
 Language=Russian
@@ -31979,6 +36768,9 @@ SymbolicName=ERROR_DS_CANT_MOVE_DELETED_OBJECT
 Language=English
 Object being moved across domains is already known to be deleted by the destination server. The source server does not have the latest version of the source object.
 .
+Language=Spanish
+Object being moved across domains is already known to be deleted by the destination server. The source server does not have the latest version of the source object.
+.
 Language=Russian
 Object being moved across domains is already known to be deleted by the destination server. The source server does not have the latest version of the source object.
 .
@@ -31997,6 +36789,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_PDC_OPERATION_IN_PROGRESS
 Language=English
+Another operation, which requires exclusive access to the PDC PSMO, is already in progress.
+.
+Language=Spanish
 Another operation, which requires exclusive access to the PDC PSMO, is already in progress.
 .
 Language=Russian
@@ -32019,6 +36814,9 @@ SymbolicName=ERROR_DS_CROSS_DOMAIN_CLEANUP_REQD
 Language=English
 A cross domain move operation failed such that the two versions of the moved object exist - one each in the source and destination domains. The destination object needs to be removed to restore the system to a consistent state.
 .
+Language=Spanish
+A cross domain move operation failed such that the two versions of the moved object exist - one each in the source and destination domains. The destination object needs to be removed to restore the system to a consistent state.
+.
 Language=Russian
 A cross domain move operation failed such that the two versions of the moved object exist - one each in the source and destination domains. The destination object needs to be removed to restore the system to a consistent state.
 .
@@ -32037,6 +36835,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ILLEGAL_XDOM_MOVE_OPERATION
 Language=English
+This object may not be moved across domain boundaries either because cross domain moves for this class are disallowed, or the object has some special characteristics, e.g.: trust account or restricted RID, which prevent its move.
+.
+Language=Spanish
 This object may not be moved across domain boundaries either because cross domain moves for this class are disallowed, or the object has some special characteristics, e.g.: trust account or restricted RID, which prevent its move.
 .
 Language=Russian
@@ -32059,6 +36860,9 @@ SymbolicName=ERROR_DS_CANT_WITH_ACCT_GROUP_MEMBERSHPS
 Language=English
 Can't move objects with memberships across domain boundaries as once moved, this would violate the membership conditions of the account group. Remove the object from any account group memberships and retry.
 .
+Language=Spanish
+Can't move objects with memberships across domain boundaries as once moved, this would violate the membership conditions of the account group. Remove the object from any account group memberships and retry.
+.
 Language=Russian
 Can't move objects with memberships across domain boundaries as once moved, this would violate the membership conditions of the account group. Remove the object from any account group memberships and retry.
 .
@@ -32077,6 +36881,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NC_MUST_HAVE_NC_PARENT
 Language=English
+A naming context head must be the immediate child of another naming context head, not of an interior node.
+.
+Language=Spanish
 A naming context head must be the immediate child of another naming context head, not of an interior node.
 .
 Language=Russian
@@ -32099,6 +36906,9 @@ SymbolicName=ERROR_DS_CR_IMPOSSIBLE_TO_VALIDATE
 Language=English
 The directory cannot validate the proposed naming context name because it does not hold a replica of the naming context above the proposed naming context. Please ensure that the domain naming master role is held by a server that is configured as a global catalog server, and that the server is up to date with its replication partners. (Applies only to Windows 2000 Domain Naming masters)
 .
+Language=Spanish
+The directory cannot validate the proposed naming context name because it does not hold a replica of the naming context above the proposed naming context. Please ensure that the domain naming master role is held by a server that is configured as a global catalog server, and that the server is up to date with its replication partners. (Applies only to Windows 2000 Domain Naming masters)
+.
 Language=Russian
 The directory cannot validate the proposed naming context name because it does not hold a replica of the naming context above the proposed naming context. Please ensure that the domain naming master role is held by a server that is configured as a global catalog server, and that the server is up to date with its replication partners. (Applies only to Windows 2000 Domain Naming masters)
 .
@@ -32117,6 +36927,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DST_DOMAIN_NOT_NATIVE
 Language=English
+Destination domain must be in native mode.
+.
+Language=Spanish
 Destination domain must be in native mode.
 .
 Language=Russian
@@ -32139,6 +36952,9 @@ SymbolicName=ERROR_DS_MISSING_INFRASTRUCTURE_CONTAINER
 Language=English
 The operation cannot be performed because the server does not have an infrastructure container in the domain of interest.
 .
+Language=Spanish
+The operation cannot be performed because the server does not have an infrastructure container in the domain of interest.
+.
 Language=Russian
 The operation cannot be performed because the server does not have an infrastructure container in the domain of interest.
 .
@@ -32157,6 +36973,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_MOVE_ACCOUNT_GROUP
 Language=English
+Cross-domain move of non-empty account groups is not allowed.
+.
+Language=Spanish
 Cross-domain move of non-empty account groups is not allowed.
 .
 Language=Russian
@@ -32179,6 +36998,9 @@ SymbolicName=ERROR_DS_CANT_MOVE_RESOURCE_GROUP
 Language=English
 Cross-domain move of non-empty resource groups is not allowed.
 .
+Language=Spanish
+Cross-domain move of non-empty resource groups is not allowed.
+.
 Language=Russian
 Cross-domain move of non-empty resource groups is not allowed.
 .
@@ -32197,6 +37019,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INVALID_SEARCH_FLAG
 Language=English
+The search flags for the attribute are invalid. The ANR bit is valid only on attributes of Unicode or Teletex strings.
+.
+Language=Spanish
 The search flags for the attribute are invalid. The ANR bit is valid only on attributes of Unicode or Teletex strings.
 .
 Language=Russian
@@ -32219,6 +37044,9 @@ SymbolicName=ERROR_DS_NO_TREE_DELETE_ABOVE_NC
 Language=English
 Tree deletions starting at an object which has an NC head as a descendant are not allowed.
 .
+Language=Spanish
+Tree deletions starting at an object which has an NC head as a descendant are not allowed.
+.
 Language=Russian
 Tree deletions starting at an object which has an NC head as a descendant are not allowed.
 .
@@ -32237,6 +37065,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_COULDNT_LOCK_TREE_FOR_DELETE
 Language=English
+The directory service failed to lock a tree in preparation for a tree deletion because the tree was in use.
+.
+Language=Spanish
 The directory service failed to lock a tree in preparation for a tree deletion because the tree was in use.
 .
 Language=Russian
@@ -32259,6 +37090,9 @@ SymbolicName=ERROR_DS_COULDNT_IDENTIFY_OBJECTS_FOR_TREE_DELETE
 Language=English
 The directory service failed to identify the list of objects to delete while attempting a tree deletion.
 .
+Language=Spanish
+The directory service failed to identify the list of objects to delete while attempting a tree deletion.
+.
 Language=Russian
 The directory service failed to identify the list of objects to delete while attempting a tree deletion.
 .
@@ -32277,6 +37111,10 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SAM_INIT_FAILURE
 Language=English
+Security Accounts Manager initialization failed because of the following error: %1.
+Error Status: 0x%2. Click OK to shut down the system and reboot into Directory Services Restore Mode. Check the event log for detailed information.
+.
+Language=Spanish
 Security Accounts Manager initialization failed because of the following error: %1.
 Error Status: 0x%2. Click OK to shut down the system and reboot into Directory Services Restore Mode. Check the event log for detailed information.
 .
@@ -32305,6 +37143,9 @@ SymbolicName=ERROR_DS_SENSITIVE_GROUP_VIOLATION
 Language=English
 Only an administrator can modify the membership list of an administrative group.
 .
+Language=Spanish
+Only an administrator can modify the membership list of an administrative group.
+.
 Language=Russian
 Only an administrator can modify the membership list of an administrative group.
 .
@@ -32323,6 +37164,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_MOD_PRIMARYGROUPID
 Language=English
+Cannot change the primary group ID of a domain controller account.
+.
+Language=Spanish
 Cannot change the primary group ID of a domain controller account.
 .
 Language=Russian
@@ -32345,6 +37189,9 @@ SymbolicName=ERROR_DS_ILLEGAL_BASE_SCHEMA_MOD
 Language=English
 An attempt is made to modify the base schema.
 .
+Language=Spanish
+An attempt is made to modify the base schema.
+.
 Language=Russian
 An attempt is made to modify the base schema.
 .
@@ -32363,6 +37210,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NONSAFE_SCHEMA_CHANGE
 Language=English
+Adding a new mandatory attribute to an existing class, deleting a mandatory attribute from an existing class, or adding an optional attribute to the special class Top that is not a backlink attribute (directly or through inheritance, for example, by adding or deleting an auxiliary class) is not allowed.
+.
+Language=Spanish
 Adding a new mandatory attribute to an existing class, deleting a mandatory attribute from an existing class, or adding an optional attribute to the special class Top that is not a backlink attribute (directly or through inheritance, for example, by adding or deleting an auxiliary class) is not allowed.
 .
 Language=Russian
@@ -32385,6 +37235,9 @@ SymbolicName=ERROR_DS_SCHEMA_UPDATE_DISALLOWED
 Language=English
 Schema update is not allowed on this DC because the DC is not the schema FSMO Role Owner.
 .
+Language=Spanish
+Schema update is not allowed on this DC because the DC is not the schema FSMO Role Owner.
+.
 Language=Russian
 Schema update is not allowed on this DC because the DC is not the schema FSMO Role Owner.
 .
@@ -32403,6 +37256,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_CREATE_UNDER_SCHEMA
 Language=English
+An object of this class cannot be created under the schema container. You can only create attribute-schema and class-schema objects under the schema container.
+.
+Language=Spanish
 An object of this class cannot be created under the schema container. You can only create attribute-schema and class-schema objects under the schema container.
 .
 Language=Russian
@@ -32425,6 +37281,9 @@ SymbolicName=ERROR_DS_INSTALL_NO_SRC_SCH_VERSION
 Language=English
 The replica/child install failed to get the objectVersion attribute on the schema container on the source DC. Either the attribute is missing on the schema container or the credentials supplied do not have permission to read it.
 .
+Language=Spanish
+The replica/child install failed to get the objectVersion attribute on the schema container on the source DC. Either the attribute is missing on the schema container or the credentials supplied do not have permission to read it.
+.
 Language=Russian
 The replica/child install failed to get the objectVersion attribute on the schema container on the source DC. Either the attribute is missing on the schema container or the credentials supplied do not have permission to read it.
 .
@@ -32443,6 +37302,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INSTALL_NO_SCH_VERSION_IN_INIFILE
 Language=English
+The replica/child install failed to read the objectVersion attribute in the SCHEMA section of the file schema.ini in the system32 directory.
+.
+Language=Spanish
 The replica/child install failed to read the objectVersion attribute in the SCHEMA section of the file schema.ini in the system32 directory.
 .
 Language=Russian
@@ -32465,6 +37327,9 @@ SymbolicName=ERROR_DS_INVALID_GROUP_TYPE
 Language=English
 The specified group type is invalid.
 .
+Language=Spanish
+The specified group type is invalid.
+.
 Language=Russian
 The specified group type is invalid.
 .
@@ -32483,6 +37348,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_NEST_GLOBALGROUP_IN_MIXEDDOMAIN
 Language=English
+Cannot nest global groups in a mixed domain if the group is security-enabled.
+.
+Language=Spanish
 Cannot nest global groups in a mixed domain if the group is security-enabled.
 .
 Language=Russian
@@ -32505,6 +37373,9 @@ SymbolicName=ERROR_DS_NO_NEST_LOCALGROUP_IN_MIXEDDOMAIN
 Language=English
 Cannot nest local groups in a mixed domain if the group is security-enabled.
 .
+Language=Spanish
+Cannot nest local groups in a mixed domain if the group is security-enabled.
+.
 Language=Russian
 Cannot nest local groups in a mixed domain if the group is security-enabled.
 .
@@ -32523,6 +37394,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_GLOBAL_CANT_HAVE_LOCAL_MEMBER
 Language=English
+A global group cannot have a local group as a member.
+.
+Language=Spanish
 A global group cannot have a local group as a member.
 .
 Language=Russian
@@ -32545,6 +37419,9 @@ SymbolicName=ERROR_DS_GLOBAL_CANT_HAVE_UNIVERSAL_MEMBER
 Language=English
 A global group cannot have a universal group as a member.
 .
+Language=Spanish
+A global group cannot have a universal group as a member.
+.
 Language=Russian
 A global group cannot have a universal group as a member.
 .
@@ -32563,6 +37440,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_UNIVERSAL_CANT_HAVE_LOCAL_MEMBER
 Language=English
+A universal group cannot have a local group as a member.
+.
+Language=Spanish
 A universal group cannot have a local group as a member.
 .
 Language=Russian
@@ -32585,6 +37465,9 @@ SymbolicName=ERROR_DS_GLOBAL_CANT_HAVE_CROSSDOMAIN_MEMBER
 Language=English
 A global group cannot have a cross-domain member.
 .
+Language=Spanish
+A global group cannot have a cross-domain member.
+.
 Language=Russian
 A global group cannot have a cross-domain member.
 .
@@ -32603,6 +37486,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_LOCAL_CANT_HAVE_CROSSDOMAIN_LOCAL_MEMBER
 Language=English
+A local group cannot have another cross-domain local group as a member.
+.
+Language=Spanish
 A local group cannot have another cross-domain local group as a member.
 .
 Language=Russian
@@ -32625,6 +37511,9 @@ SymbolicName=ERROR_DS_HAVE_PRIMARY_MEMBERS
 Language=English
 A group with primary members cannot change to a security-disabled group.
 .
+Language=Spanish
+A group with primary members cannot change to a security-disabled group.
+.
 Language=Russian
 A group with primary members cannot change to a security-disabled group.
 .
@@ -32643,6 +37532,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_STRING_SD_CONVERSION_FAILED
 Language=English
+The schema cache load failed to convert the string default SD on a class-schema object.
+.
+Language=Spanish
 The schema cache load failed to convert the string default SD on a class-schema object.
 .
 Language=Russian
@@ -32665,6 +37557,9 @@ SymbolicName=ERROR_DS_NAMING_MASTER_GC
 Language=English
 Only DSAs configured to be Global Catalog servers should be allowed to hold the Domain Naming Master FSMO role. (Applies only to Windows 2000 servers)
 .
+Language=Spanish
+Only DSAs configured to be Global Catalog servers should be allowed to hold the Domain Naming Master FSMO role. (Applies only to Windows 2000 servers)
+.
 Language=Russian
 Only DSAs configured to be Global Catalog servers should be allowed to hold the Domain Naming Master FSMO role. (Applies only to Windows 2000 servers)
 .
@@ -32683,6 +37578,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_LOOKUP_FAILURE
 Language=English
+The DSA operation is unable to proceed because of a DNS lookup failure.
+.
+Language=Spanish
 The DSA operation is unable to proceed because of a DNS lookup failure.
 .
 Language=Russian
@@ -32705,6 +37603,9 @@ SymbolicName=ERROR_DS_COULDNT_UPDATE_SPNS
 Language=English
 While processing a change to the DNS Host Name for an object, the Service Principal Name values could not be kept in sync.
 .
+Language=Spanish
+While processing a change to the DNS Host Name for an object, the Service Principal Name values could not be kept in sync.
+.
 Language=Russian
 While processing a change to the DNS Host Name for an object, the Service Principal Name values could not be kept in sync.
 .
@@ -32723,6 +37624,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_RETRIEVE_SD
 Language=English
+The Security Descriptor attribute could not be read.
+.
+Language=Spanish
 The Security Descriptor attribute could not be read.
 .
 Language=Russian
@@ -32745,6 +37649,9 @@ SymbolicName=ERROR_DS_KEY_NOT_UNIQUE
 Language=English
 The object requested was not found, but an object with that key was found.
 .
+Language=Spanish
+The object requested was not found, but an object with that key was found.
+.
 Language=Russian
 The object requested was not found, but an object with that key was found.
 .
@@ -32763,6 +37670,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_WRONG_LINKED_ATT_SYNTAX
 Language=English
+The syntax of the linked attributed being added is incorrect. Forward links can only have syntax 2.5.5.1, 2.5.5.7, and 2.5.5.14, and backlinks can only have syntax 2.5.5.1.
+.
+Language=Spanish
 The syntax of the linked attributed being added is incorrect. Forward links can only have syntax 2.5.5.1, 2.5.5.7, and 2.5.5.14, and backlinks can only have syntax 2.5.5.1.
 .
 Language=Russian
@@ -32785,6 +37695,9 @@ SymbolicName=ERROR_DS_SAM_NEED_BOOTKEY_PASSWORD
 Language=English
 Security Account Manager needs to get the boot password.
 .
+Language=Spanish
+Security Account Manager needs to get the boot password.
+.
 Language=Russian
 Security Account Manager needs to get the boot password.
 .
@@ -32803,6 +37716,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SAM_NEED_BOOTKEY_FLOPPY
 Language=English
+Security Account Manager needs to get the boot key from floppy disk.
+.
+Language=Spanish
 Security Account Manager needs to get the boot key from floppy disk.
 .
 Language=Russian
@@ -32825,6 +37741,9 @@ SymbolicName=ERROR_DS_CANT_START
 Language=English
 Directory Service cannot start.
 .
+Language=Spanish
+Directory Service cannot start.
+.
 Language=Russian
 Directory Service cannot start.
 .
@@ -32843,6 +37762,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INIT_FAILURE
 Language=English
+Directory Services could not start.
+.
+Language=Spanish
 Directory Services could not start.
 .
 Language=Russian
@@ -32865,6 +37787,9 @@ SymbolicName=ERROR_DS_NO_PKT_PRIVACY_ON_CONNECTION
 Language=English
 The connection between client and server requires packet privacy or better.
 .
+Language=Spanish
+The connection between client and server requires packet privacy or better.
+.
 Language=Russian
 The connection between client and server requires packet privacy or better.
 .
@@ -32883,6 +37808,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SOURCE_DOMAIN_IN_FOREST
 Language=English
+The source domain may not be in the same forest as destination.
+.
+Language=Spanish
 The source domain may not be in the same forest as destination.
 .
 Language=Russian
@@ -32905,6 +37833,9 @@ SymbolicName=ERROR_DS_DESTINATION_DOMAIN_NOT_IN_FOREST
 Language=English
 The destination domain must be in the forest.
 .
+Language=Spanish
+The destination domain must be in the forest.
+.
 Language=Russian
 The destination domain must be in the forest.
 .
@@ -32923,6 +37854,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DESTINATION_AUDITING_NOT_ENABLED
 Language=English
+The operation requires that destination domain auditing be enabled.
+.
+Language=Spanish
 The operation requires that destination domain auditing be enabled.
 .
 Language=Russian
@@ -32945,6 +37879,9 @@ SymbolicName=ERROR_DS_CANT_FIND_DC_FOR_SRC_DOMAIN
 Language=English
 The operation couldn't locate a DC for the source domain.
 .
+Language=Spanish
+The operation couldn't locate a DC for the source domain.
+.
 Language=Russian
 The operation couldn't locate a DC for the source domain.
 .
@@ -32963,6 +37900,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SRC_OBJ_NOT_GROUP_OR_USER
 Language=English
+The source object must be a group or user.
+.
+Language=Spanish
 The source object must be a group or user.
 .
 Language=Russian
@@ -32985,6 +37925,9 @@ SymbolicName=ERROR_DS_SRC_SID_EXISTS_IN_FOREST
 Language=English
 The source object's SID already exists in destination forest.
 .
+Language=Spanish
+The source object's SID already exists in destination forest.
+.
 Language=Russian
 The source object's SID already exists in destination forest.
 .
@@ -33005,6 +37948,9 @@ SymbolicName=ERROR_DS_SRC_AND_DST_OBJECT_CLASS_MISMATCH
 Language=English
 The source and destination object must be of the same type.
 .
+Language=Spanish
+The source and destination object must be of the same type.
+.
 Language=Russian
 The source and destination object must be of the same type.
 .
@@ -33023,6 +37969,10 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SAM_INIT_FAILURE
 Language=English
+Security Accounts Manager initialization failed because of the following error: %1.
+Error Status: 0x%2. Click OK to shut down the system and reboot into Safe Mode. Check the event log for detailed information.
+.
+Language=Spanish
 Security Accounts Manager initialization failed because of the following error: %1.
 Error Status: 0x%2. Click OK to shut down the system and reboot into Safe Mode. Check the event log for detailed information.
 .
@@ -33051,6 +38001,9 @@ SymbolicName=ERROR_DS_DRA_SCHEMA_INFO_SHIP
 Language=English
 Schema information could not be included in the replication request.
 .
+Language=Spanish
+Schema information could not be included in the replication request.
+.
 Language=Russian
 Schema information could not be included in the replication request.
 .
@@ -33069,6 +38022,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_SCHEMA_CONFLICT
 Language=English
+The replication operation could not be completed due to a schema incompatibility.
+.
+Language=Spanish
 The replication operation could not be completed due to a schema incompatibility.
 .
 Language=Russian
@@ -33091,6 +38047,9 @@ SymbolicName=ERROR_DS_DRA_EARLIER_SCHEMA_CONLICT
 Language=English
 The replication operation could not be completed due to a previous schema incompatibility.
 .
+Language=Spanish
+The replication operation could not be completed due to a previous schema incompatibility.
+.
 Language=Russian
 The replication operation could not be completed due to a previous schema incompatibility.
 .
@@ -33109,6 +38068,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRA_OBJ_NC_MISMATCH
 Language=English
+The replication update could not be applied because either the source or the destination has not yet received information regarding a recent cross-domain move operation.
+.
+Language=Spanish
 The replication update could not be applied because either the source or the destination has not yet received information regarding a recent cross-domain move operation.
 .
 Language=Russian
@@ -33131,6 +38093,9 @@ SymbolicName=ERROR_DS_NC_STILL_HAS_DSAS
 Language=English
 The requested domain could not be deleted because there exist domain controllers that still host this domain.
 .
+Language=Spanish
+The requested domain could not be deleted because there exist domain controllers that still host this domain.
+.
 Language=Russian
 The requested domain could not be deleted because there exist domain controllers that still host this domain.
 .
@@ -33149,6 +38114,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_GC_REQUIRED
 Language=English
+The requested operation can be performed only on a global catalog server.
+.
+Language=Spanish
 The requested operation can be performed only on a global catalog server.
 .
 Language=Russian
@@ -33171,6 +38139,9 @@ SymbolicName=ERROR_DS_LOCAL_MEMBER_OF_LOCAL_ONLY
 Language=English
 A local group can only be a member of other local groups in the same domain.
 .
+Language=Spanish
+A local group can only be a member of other local groups in the same domain.
+.
 Language=Russian
 A local group can only be a member of other local groups in the same domain.
 .
@@ -33189,6 +38160,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_FPO_IN_UNIVERSAL_GROUPS
 Language=English
+Foreign security principals cannot be members of universal groups.
+.
+Language=Spanish
 Foreign security principals cannot be members of universal groups.
 .
 Language=Russian
@@ -33211,6 +38185,9 @@ SymbolicName=ERROR_DS_CANT_ADD_TO_GC
 Language=English
 The attribute is not allowed to be replicated to the GC because of security reasons.
 .
+Language=Spanish
+The attribute is not allowed to be replicated to the GC because of security reasons.
+.
 Language=Russian
 The attribute is not allowed to be replicated to the GC because of security reasons.
 .
@@ -33229,6 +38206,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_CHECKPOINT_WITH_PDC
 Language=English
+The checkpoint with the PDC could not be taken because there are too many modifications being processed currently.
+.
+Language=Spanish
 The checkpoint with the PDC could not be taken because there are too many modifications being processed currently.
 .
 Language=Russian
@@ -33251,6 +38231,9 @@ SymbolicName=ERROR_DS_SOURCE_AUDITING_NOT_ENABLED
 Language=English
 The operation requires that source domain auditing be enabled.
 .
+Language=Spanish
+The operation requires that source domain auditing be enabled.
+.
 Language=Russian
 The operation requires that source domain auditing be enabled.
 .
@@ -33269,6 +38252,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_CREATE_IN_NONDOMAIN_NC
 Language=English
+Security principal objects can only be created inside domain naming contexts.
+.
+Language=Spanish
 Security principal objects can only be created inside domain naming contexts.
 .
 Language=Russian
@@ -33291,6 +38277,9 @@ SymbolicName=ERROR_DS_INVALID_NAME_FOR_SPN
 Language=English
 A Service Principal Name (SPN) could not be constructed because the provided hostname is not in the necessary format.
 .
+Language=Spanish
+A Service Principal Name (SPN) could not be constructed because the provided hostname is not in the necessary format.
+.
 Language=Russian
 A Service Principal Name (SPN) could not be constructed because the provided hostname is not in the necessary format.
 .
@@ -33309,6 +38298,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_FILTER_USES_CONTRUCTED_ATTRS
 Language=English
+A Filter was passed that uses constructed attributes.
+.
+Language=Spanish
 A Filter was passed that uses constructed attributes.
 .
 Language=Russian
@@ -33331,6 +38323,9 @@ SymbolicName=ERROR_DS_UNICODEPWD_NOT_IN_QUOTES
 Language=English
 The unicodePwd attribute value must be enclosed in double quotes.
 .
+Language=Spanish
+The unicodePwd attribute value must be enclosed in double quotes.
+.
 Language=Russian
 The unicodePwd attribute value must be enclosed in double quotes.
 .
@@ -33349,6 +38344,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_MACHINE_ACCOUNT_QUOTA_EXCEEDED
 Language=English
+Your computer could not be joined to the domain. You have exceeded the maximum number of computer accounts you are allowed to create in this domain. Contact your system administrator to have this limit reset or increased.
+.
+Language=Spanish
 Your computer could not be joined to the domain. You have exceeded the maximum number of computer accounts you are allowed to create in this domain. Contact your system administrator to have this limit reset or increased.
 .
 Language=Russian
@@ -33371,6 +38369,9 @@ SymbolicName=ERROR_DS_MUST_BE_RUN_ON_DST_DC
 Language=English
 For security reasons, the operation must be run on the destination DC.
 .
+Language=Spanish
+For security reasons, the operation must be run on the destination DC.
+.
 Language=Russian
 For security reasons, the operation must be run on the destination DC.
 .
@@ -33389,6 +38390,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SRC_DC_MUST_BE_SP4_OR_GREATER
 Language=English
+For security reasons, the source DC must be NT4SP4 or greater.
+.
+Language=Spanish
 For security reasons, the source DC must be NT4SP4 or greater.
 .
 Language=Russian
@@ -33411,6 +38415,9 @@ SymbolicName=ERROR_DS_CANT_TREE_DELETE_CRITICAL_OBJ
 Language=English
 Critical Directory Service System objects cannot be deleted during tree delete operations. The tree delete may have been partially performed.
 .
+Language=Spanish
+Critical Directory Service System objects cannot be deleted during tree delete operations. The tree delete may have been partially performed.
+.
 Language=Russian
 Critical Directory Service System objects cannot be deleted during tree delete operations. The tree delete may have been partially performed.
 .
@@ -33429,6 +38436,10 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INIT_FAILURE_CONSOLE
 Language=English
+Directory Services could not start because of the following error: %1.
+Error Status: 0x%2. Please click OK to shutdown the system. You can use the recovery console to diagnose the system further.
+.
+Language=Spanish
 Directory Services could not start because of the following error: %1.
 Error Status: 0x%2. Please click OK to shutdown the system. You can use the recovery console to diagnose the system further.
 .
@@ -33458,6 +38469,10 @@ Language=English
 Security Accounts Manager initialization failed because of the following error: %1.
 Error Status: 0x%2. Please click OK to shutdown the system. You can use the recovery console to diagnose the system further.
 .
+Language=Spanish
+Security Accounts Manager initialization failed because of the following error: %1.
+Error Status: 0x%2. Please click OK to shutdown the system. You can use the recovery console to diagnose the system further.
+.
 Language=Russian
 Security Accounts Manager initialization failed because of the following error: %1.
 Error Status: 0x%2. Please click OK to shutdown the system. You can use the recovery console to diagnose the system further.
@@ -33483,6 +38498,9 @@ SymbolicName=ERROR_DS_FOREST_VERSION_TOO_HIGH
 Language=English
 The version of the operating system installed is incompatible with the current forest functional level. You must upgrade to a new version of the operating system before this server can become a domain controller in this forest.
 .
+Language=Spanish
+The version of the operating system installed is incompatible with the current forest functional level. You must upgrade to a new version of the operating system before this server can become a domain controller in this forest.
+.
 Language=Russian
 The version of the operating system installed is incompatible with the current forest functional level. You must upgrade to a new version of the operating system before this server can become a domain controller in this forest.
 .
@@ -33501,6 +38519,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DOMAIN_VERSION_TOO_HIGH
 Language=English
+The version of the operating system installed is incompatible with the current domain functional level. You must upgrade to a new version of the operating system before this server can become a domain controller in this domain.
+.
+Language=Spanish
 The version of the operating system installed is incompatible with the current domain functional level. You must upgrade to a new version of the operating system before this server can become a domain controller in this domain.
 .
 Language=Russian
@@ -33523,6 +38544,9 @@ SymbolicName=ERROR_DS_FOREST_VERSION_TOO_LOW
 Language=English
 This version of the operating system installed on this server no longer supports the current forest functional level. You must raise the forest functional level before this server can become a domain controller in this forest.
 .
+Language=Spanish
+This version of the operating system installed on this server no longer supports the current forest functional level. You must raise the forest functional level before this server can become a domain controller in this forest.
+.
 Language=Russian
 This version of the operating system installed on this server no longer supports the current forest functional level. You must raise the forest functional level before this server can become a domain controller in this forest.
 .
@@ -33541,6 +38565,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DOMAIN_VERSION_TOO_LOW
 Language=English
+This version of the operating system installed on this server no longer supports the current domain functional level. You must raise the domain functional level before this server can become a domain controller in this domain.
+.
+Language=Spanish
 This version of the operating system installed on this server no longer supports the current domain functional level. You must raise the domain functional level before this server can become a domain controller in this domain.
 .
 Language=Russian
@@ -33563,6 +38590,9 @@ SymbolicName=ERROR_DS_INCOMPATIBLE_VERSION
 Language=English
 The version of the operating system installed on this server is incompatible with the functional level of the domain or forest.
 .
+Language=Spanish
+The version of the operating system installed on this server is incompatible with the functional level of the domain or forest.
+.
 Language=Russian
 The version of the operating system installed on this server is incompatible with the functional level of the domain or forest.
 .
@@ -33581,6 +38611,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_LOW_DSA_VERSION
 Language=English
+The functional level of the domain (or forest) cannot be raised to the requested value, because there exist one or more domain controllers in the domain (or forest) that are at a lower incompatible functional level.
+.
+Language=Spanish
 The functional level of the domain (or forest) cannot be raised to the requested value, because there exist one or more domain controllers in the domain (or forest) that are at a lower incompatible functional level.
 .
 Language=Russian
@@ -33603,6 +38636,9 @@ SymbolicName=ERROR_DS_NO_BEHAVIOR_VERSION_IN_MIXEDDOMAIN
 Language=English
 The forest functional level cannot be raised to the requested level since one or more domains are still in mixed domain mode. All domains in the forest must be in native mode before you can raise the forest functional level.
 .
+Language=Spanish
+The forest functional level cannot be raised to the requested level since one or more domains are still in mixed domain mode. All domains in the forest must be in native mode before you can raise the forest functional level.
+.
 Language=Russian
 The forest functional level cannot be raised to the requested level since one or more domains are still in mixed domain mode. All domains in the forest must be in native mode before you can raise the forest functional level.
 .
@@ -33621,6 +38657,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NOT_SUPPORTED_SORT_ORDER
 Language=English
+The sort order requested is not supported.
+.
+Language=Spanish
 The sort order requested is not supported.
 .
 Language=Russian
@@ -33643,6 +38682,9 @@ SymbolicName=ERROR_DS_NAME_NOT_UNIQUE
 Language=English
 The requested name already exists as a unique identifier.
 .
+Language=Spanish
+The requested name already exists as a unique identifier.
+.
 Language=Russian
 The requested name already exists as a unique identifier.
 .
@@ -33661,6 +38703,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_MACHINE_ACCOUNT_CREATED_PRENT4
 Language=English
+The machine account was created pre-NT4. The account needs to be recreated.
+.
+Language=Spanish
 The machine account was created pre-NT4. The account needs to be recreated.
 .
 Language=Russian
@@ -33683,6 +38728,9 @@ SymbolicName=ERROR_DS_OUT_OF_VERSION_STORE
 Language=English
 The database is out of version store.
 .
+Language=Spanish
+The database is out of version store.
+.
 Language=Russian
 The database is out of version store.
 .
@@ -33701,6 +38749,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INCOMPATIBLE_CONTROLS_USED
 Language=English
+Unable to continue operation because multiple conflicting controls were used.
+.
+Language=Spanish
 Unable to continue operation because multiple conflicting controls were used.
 .
 Language=Russian
@@ -33723,6 +38774,9 @@ SymbolicName=ERROR_DS_NO_REF_DOMAIN
 Language=English
 Unable to find a valid security descriptor reference domain for this partition.
 .
+Language=Spanish
+Unable to find a valid security descriptor reference domain for this partition.
+.
 Language=Russian
 Unable to find a valid security descriptor reference domain for this partition.
 .
@@ -33741,6 +38795,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_RESERVED_LINK_ID
 Language=English
+Schema update failed: The link identifier is reserved.
+.
+Language=Spanish
 Schema update failed: The link identifier is reserved.
 .
 Language=Russian
@@ -33763,6 +38820,9 @@ SymbolicName=ERROR_DS_LINK_ID_NOT_AVAILABLE
 Language=English
 Schema update failed: There are no link identifiers available.
 .
+Language=Spanish
+Schema update failed: There are no link identifiers available.
+.
 Language=Russian
 Schema update failed: There are no link identifiers available.
 .
@@ -33781,6 +38841,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_AG_CANT_HAVE_UNIVERSAL_MEMBER
 Language=English
+An account group cannot have a universal group as a member.
+.
+Language=Spanish
 An account group cannot have a universal group as a member.
 .
 Language=Russian
@@ -33803,6 +38866,9 @@ SymbolicName=ERROR_DS_MODIFYDN_DISALLOWED_BY_INSTANCE_TYPE
 Language=English
 Rename or move operations on naming context heads or read-only objects are not allowed.
 .
+Language=Spanish
+Rename or move operations on naming context heads or read-only objects are not allowed.
+.
 Language=Russian
 Rename or move operations on naming context heads or read-only objects are not allowed.
 .
@@ -33821,6 +38887,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_OBJECT_MOVE_IN_SCHEMA_NC
 Language=English
+Move operations on objects in the schema naming context are not allowed.
+.
+Language=Spanish
 Move operations on objects in the schema naming context are not allowed.
 .
 Language=Russian
@@ -33843,6 +38912,9 @@ SymbolicName=ERROR_DS_MODIFYDN_DISALLOWED_BY_FLAG
 Language=English
 A system flag has been set on the object and does not allow the object to be moved or renamed.
 .
+Language=Spanish
+A system flag has been set on the object and does not allow the object to be moved or renamed.
+.
 Language=Russian
 A system flag has been set on the object and does not allow the object to be moved or renamed.
 .
@@ -33861,6 +38933,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_MODIFYDN_WRONG_GRANDPARENT
 Language=English
+This object is not allowed to change its grandparent container. Moves are not forbidden on this object, but are restricted to sibling containers.
+.
+Language=Spanish
 This object is not allowed to change its grandparent container. Moves are not forbidden on this object, but are restricted to sibling containers.
 .
 Language=Russian
@@ -33883,6 +38958,9 @@ SymbolicName=ERROR_DS_NAME_ERROR_TRUST_REFERRAL
 Language=English
 Unable to resolve completely, a referral to another forest is generated.
 .
+Language=Spanish
+Unable to resolve completely, a referral to another forest is generated.
+.
 Language=Russian
 Unable to resolve completely, a referral to another forest is generated.
 .
@@ -33901,6 +38979,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_NOT_SUPPORTED_ON_STANDARD_SERVER
 Language=English
+The requested action is not supported on standard server.
+.
+Language=Spanish
 The requested action is not supported on standard server.
 .
 Language=Russian
@@ -33923,6 +39004,9 @@ SymbolicName=ERROR_DS_CANT_ACCESS_REMOTE_PART_OF_AD
 Language=English
 Could not access a partition of the Active Directory located on a remote server. Make sure at least one server is running for the partition in question.
 .
+Language=Spanish
+Could not access a partition of the Active Directory located on a remote server. Make sure at least one server is running for the partition in question.
+.
 Language=Russian
 Could not access a partition of the Active Directory located on a remote server. Make sure at least one server is running for the partition in question.
 .
@@ -33941,6 +39025,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CR_IMPOSSIBLE_TO_VALIDATE_V2
 Language=English
+The directory cannot validate the proposed naming context (or partition) name because it does not hold a replica nor can it contact a replica of the naming context above the proposed naming context. Please ensure that the parent naming context is properly registered in DNS, and at least one replica of this naming context is reachable by the Domain Naming master.
+.
+Language=Spanish
 The directory cannot validate the proposed naming context (or partition) name because it does not hold a replica nor can it contact a replica of the naming context above the proposed naming context. Please ensure that the parent naming context is properly registered in DNS, and at least one replica of this naming context is reachable by the Domain Naming master.
 .
 Language=Russian
@@ -33963,6 +39050,9 @@ SymbolicName=ERROR_DS_THREAD_LIMIT_EXCEEDED
 Language=English
 The thread limit for this request was exceeded.
 .
+Language=Spanish
+The thread limit for this request was exceeded.
+.
 Language=Russian
 The thread limit for this request was exceeded.
 .
@@ -33981,6 +39071,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NOT_CLOSEST
 Language=English
+The Global catalog server is not in the closet site.
+.
+Language=Spanish
 The Global catalog server is not in the closet site.
 .
 Language=Russian
@@ -34003,6 +39096,9 @@ SymbolicName=ERROR_DS_CANT_DERIVE_SPN_WITHOUT_SERVER_REF
 Language=English
 The DS cannot derive a service principal name (SPN) with which to mutually authenticate the target server because the corresponding server object in the local DS database has no serverReference attribute.
 .
+Language=Spanish
+The DS cannot derive a service principal name (SPN) with which to mutually authenticate the target server because the corresponding server object in the local DS database has no serverReference attribute.
+.
 Language=Russian
 The DS cannot derive a service principal name (SPN) with which to mutually authenticate the target server because the corresponding server object in the local DS database has no serverReference attribute.
 .
@@ -34021,6 +39117,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_SINGLE_USER_MODE_FAILED
 Language=English
+The Directory Service failed to enter single user mode.
+.
+Language=Spanish
 The Directory Service failed to enter single user mode.
 .
 Language=Russian
@@ -34043,6 +39142,9 @@ SymbolicName=ERROR_DS_NTDSCRIPT_SYNTAX_ERROR
 Language=English
 The Directory Service cannot parse the script because of a syntax error.
 .
+Language=Spanish
+The Directory Service cannot parse the script because of a syntax error.
+.
 Language=Russian
 The Directory Service cannot parse the script because of a syntax error.
 .
@@ -34061,6 +39163,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NTDSCRIPT_PROCESS_ERROR
 Language=English
+The Directory Service cannot process the script because of an error.
+.
+Language=Spanish
 The Directory Service cannot process the script because of an error.
 .
 Language=Russian
@@ -34083,6 +39188,9 @@ SymbolicName=ERROR_DS_DIFFERENT_REPL_EPOCHS
 Language=English
 The directory service cannot perform the requested operation because the servers involved are of different replication epochs (which is usually related to a domain rename that is in progress).
 .
+Language=Spanish
+The directory service cannot perform the requested operation because the servers involved are of different replication epochs (which is usually related to a domain rename that is in progress).
+.
 Language=Russian
 The directory service cannot perform the requested operation because the servers involved are of different replication epochs (which is usually related to a domain rename that is in progress).
 .
@@ -34101,6 +39209,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DRS_EXTENSIONS_CHANGED
 Language=English
+The directory service binding must be renegotiated due to a change in the server extensions information.
+.
+Language=Spanish
 The directory service binding must be renegotiated due to a change in the server extensions information.
 .
 Language=Russian
@@ -34123,6 +39234,9 @@ SymbolicName=ERROR_DS_REPLICA_SET_CHANGE_NOT_ALLOWED_ON_DISABLED_CR
 Language=English
 Operation not allowed on a disabled cross ref.
 .
+Language=Spanish
+Operation not allowed on a disabled cross ref.
+.
 Language=Russian
 Operation not allowed on a disabled cross ref.
 .
@@ -34141,6 +39255,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_NO_MSDS_INTID
 Language=English
+Schema update failed: No values for msDS-IntId are available.
+.
+Language=Spanish
 Schema update failed: No values for msDS-IntId are available.
 .
 Language=Russian
@@ -34163,6 +39280,9 @@ SymbolicName=ERROR_DS_DUP_MSDS_INTID
 Language=English
 Schema update failed: Duplicate msDS-IntId. Retry the operation.
 .
+Language=Spanish
+Schema update failed: Duplicate msDS-IntId. Retry the operation.
+.
 Language=Russian
 Schema update failed: Duplicate msDS-IntId. Retry the operation.
 .
@@ -34181,6 +39301,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_EXISTS_IN_RDNATTID
 Language=English
+Schema deletion failed: attribute is used in rDNAttID.
+.
+Language=Spanish
 Schema deletion failed: attribute is used in rDNAttID.
 .
 Language=Russian
@@ -34203,6 +39326,9 @@ SymbolicName=ERROR_DS_AUTHORIZATION_FAILED
 Language=English
 The directory service failed to authorize the request.
 .
+Language=Spanish
+The directory service failed to authorize the request.
+.
 Language=Russian
 The directory service failed to authorize the request.
 .
@@ -34221,6 +39347,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INVALID_SCRIPT
 Language=English
+The Directory Service cannot process the script because it is invalid.
+.
+Language=Spanish
 The Directory Service cannot process the script because it is invalid.
 .
 Language=Russian
@@ -34243,6 +39372,9 @@ SymbolicName=ERROR_DS_REMOTE_CROSSREF_OP_FAILED
 Language=English
 The remote create cross reference operation failed on the Domain Naming Master FSMO. The operation's error is in the extended data.
 .
+Language=Spanish
+The remote create cross reference operation failed on the Domain Naming Master FSMO. The operation's error is in the extended data.
+.
 Language=Russian
 The remote create cross reference operation failed on the Domain Naming Master FSMO. The operation's error is in the extended data.
 .
@@ -34261,6 +39393,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CROSS_REF_BUSY
 Language=English
+A cross reference is in use locally with the same name.
+.
+Language=Spanish
 A cross reference is in use locally with the same name.
 .
 Language=Russian
@@ -34283,6 +39418,9 @@ SymbolicName=ERROR_DS_CANT_DERIVE_SPN_FOR_DELETED_DOMAIN
 Language=English
 The DS cannot derive a service principal name (SPN) with which to mutually authenticate the target server because the server's domain has been deleted from the forest.
 .
+Language=Spanish
+The DS cannot derive a service principal name (SPN) with which to mutually authenticate the target server because the server's domain has been deleted from the forest.
+.
 Language=Russian
 The DS cannot derive a service principal name (SPN) with which to mutually authenticate the target server because the server's domain has been deleted from the forest.
 .
@@ -34301,6 +39439,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_DEMOTE_WITH_WRITEABLE_NC
 Language=English
+Writeable NCs prevent this DC from demoting.
+.
+Language=Spanish
 Writeable NCs prevent this DC from demoting.
 .
 Language=Russian
@@ -34323,6 +39464,9 @@ SymbolicName=ERROR_DS_DUPLICATE_ID_FOUND
 Language=English
 The requested object has a non-unique identifier and cannot be retrieved.
 .
+Language=Spanish
+The requested object has a non-unique identifier and cannot be retrieved.
+.
 Language=Russian
 The requested object has a non-unique identifier and cannot be retrieved.
 .
@@ -34341,6 +39485,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_INSUFFICIENT_ATTR_TO_CREATE_OBJECT
 Language=English
+Insufficient attributes were given to create an object. This object may not exist because it may have been deleted and already garbage collected.
+.
+Language=Spanish
 Insufficient attributes were given to create an object. This object may not exist because it may have been deleted and already garbage collected.
 .
 Language=Russian
@@ -34363,6 +39510,9 @@ SymbolicName=ERROR_DS_GROUP_CONVERSION_ERROR
 Language=English
 The group cannot be converted due to attribute restrictions on the requested group type.
 .
+Language=Spanish
+The group cannot be converted due to attribute restrictions on the requested group type.
+.
 Language=Russian
 The group cannot be converted due to attribute restrictions on the requested group type.
 .
@@ -34381,6 +39531,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_CANT_MOVE_APP_BASIC_GROUP
 Language=English
+Cross-domain move of non-empty basic application groups is not allowed.
+.
+Language=Spanish
 Cross-domain move of non-empty basic application groups is not allowed.
 .
 Language=Russian
@@ -34403,6 +39556,9 @@ SymbolicName=ERROR_DS_CANT_MOVE_APP_QUERY_GROUP
 Language=English
 Cross-domain move on non-empty query based application groups is not allowed.
 .
+Language=Spanish
+Cross-domain move on non-empty query based application groups is not allowed.
+.
 Language=Russian
 Cross-domain move on non-empty query based application groups is not allowed.
 .
@@ -34421,6 +39577,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_ROLE_NOT_VERIFIED
 Language=English
+The role owner could not be verified because replication of its partition has not occurred recently.
+.
+Language=Spanish
 The role owner could not be verified because replication of its partition has not occurred recently.
 .
 Language=Russian
@@ -34443,6 +39602,9 @@ SymbolicName=ERROR_DS_WKO_CONTAINER_CANNOT_BE_SPECIAL
 Language=English
 The target container for a redirection of a well-known object container cannot already be a special container.
 .
+Language=Spanish
+The target container for a redirection of a well-known object container cannot already be a special container.
+.
 Language=Russian
 The target container for a redirection of a well-known object container cannot already be a special container.
 .
@@ -34461,6 +39623,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_DOMAIN_RENAME_IN_PROGRESS
 Language=English
+The Directory Service cannot perform the requested operation because a domain rename operation is in progress.
+.
+Language=Spanish
 The Directory Service cannot perform the requested operation because a domain rename operation is in progress.
 .
 Language=Russian
@@ -34483,6 +39648,9 @@ SymbolicName=ERROR_DS_EXISTING_AD_CHILD_NC
 Language=English
 The Active Directory detected an Active Directory child partition below the requested new partition name. The Active Directory's partition hierarchy must be created in a top-down method.
 .
+Language=Spanish
+The Active Directory detected an Active Directory child partition below the requested new partition name. The Active Directory's partition hierarchy must be created in a top-down method.
+.
 Language=Russian
 The Active Directory detected an Active Directory child partition below the requested new partition name. The Active Directory's partition hierarchy must be created in a top-down method.
 .
@@ -34501,6 +39669,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_REPL_LIFETIME_EXCEEDED
 Language=English
+The Active Directory cannot replicate with this server because the time since the last replication with this server has exceeded the tombstone lifetime.
+.
+Language=Spanish
 The Active Directory cannot replicate with this server because the time since the last replication with this server has exceeded the tombstone lifetime.
 .
 Language=Russian
@@ -34523,6 +39694,9 @@ SymbolicName=ERROR_DS_DISALLOWED_IN_SYSTEM_CONTAINER
 Language=English
 The requested operation is not allowed on an object under the system container.
 .
+Language=Spanish
+The requested operation is not allowed on an object under the system container.
+.
 Language=Russian
 The requested operation is not allowed on an object under the system container.
 .
@@ -34541,6 +39715,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_DS_LDAP_SEND_QUEUE_FULL
 Language=English
+The LDAP servers network send queue has filled up because the client is not processing the results of its requests fast enough. No more requests will be processed until the client catches up. If the client does not catch up then it will be disconnected.
+.
+Language=Spanish
 The LDAP servers network send queue has filled up because the client is not processing the results of its requests fast enough. No more requests will be processed until the client catches up. If the client does not catch up then it will be disconnected.
 .
 Language=Russian
@@ -34563,6 +39740,9 @@ SymbolicName=ERROR_DS_DRA_OUT_SCHEDULE_WINDOW
 Language=English
 The scheduled replication did not take place because the system was too busy to execute the request within the schedule window. The replication queue is overloaded. Consider reducing the number of partners or decreasing the scheduled replication frequency.
 .
+Language=Spanish
+The scheduled replication did not take place because the system was too busy to execute the request within the schedule window. The replication queue is overloaded. Consider reducing the number of partners or decreasing the scheduled replication frequency.
+.
 Language=Russian
 The scheduled replication did not take place because the system was too busy to execute the request within the schedule window. The replication queue is overloaded. Consider reducing the number of partners or decreasing the scheduled replication frequency.
 .
@@ -34581,6 +39761,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RCODE_FORMAT_ERROR
 Language=English
+DNS server unable to interpret format.
+.
+Language=Spanish
 DNS server unable to interpret format.
 .
 Language=Russian
@@ -34603,6 +39786,9 @@ SymbolicName=DNS_ERROR_RCODE_SERVER_FAILURE
 Language=English
 DNS server failure.
 .
+Language=Spanish
+DNS server failure.
+.
 Language=Russian
 DNS server failure.
 .
@@ -34621,6 +39807,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RCODE_NAME_ERROR
 Language=English
+DNS name does not exist.
+.
+Language=Spanish
 DNS name does not exist.
 .
 Language=Russian
@@ -34643,6 +39832,9 @@ SymbolicName=DNS_ERROR_RCODE_NOT_IMPLEMENTED
 Language=English
 DNS request not supported by name server.
 .
+Language=Spanish
+DNS request not supported by name server.
+.
 Language=Russian
 DNS request not supported by name server.
 .
@@ -34661,6 +39853,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RCODE_REFUSED
 Language=English
+DNS operation refused.
+.
+Language=Spanish
 DNS operation refused.
 .
 Language=Russian
@@ -34683,6 +39878,9 @@ SymbolicName=DNS_ERROR_RCODE_YXDOMAIN
 Language=English
 DNS name that ought not exist, does exist.
 .
+Language=Spanish
+DNS name that ought not exist, does exist.
+.
 Language=Russian
 DNS name that ought not exist, does exist.
 .
@@ -34701,6 +39899,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RCODE_YXRRSET
 Language=English
+DNS RR set that ought not exist, does exist.
+.
+Language=Spanish
 DNS RR set that ought not exist, does exist.
 .
 Language=Russian
@@ -34723,6 +39924,9 @@ SymbolicName=DNS_ERROR_RCODE_NXRRSET
 Language=English
 DNS RR set that ought to exist, does not exist.
 .
+Language=Spanish
+DNS RR set that ought to exist, does not exist.
+.
 Language=Russian
 DNS RR set that ought to exist, does not exist.
 .
@@ -34741,6 +39945,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RCODE_NOTAUTH
 Language=English
+DNS server not authoritative for zone.
+.
+Language=Spanish
 DNS server not authoritative for zone.
 .
 Language=Russian
@@ -34763,6 +39970,9 @@ SymbolicName=DNS_ERROR_RCODE_NOTZONE
 Language=English
 DNS name in update or prereq is not in zone.
 .
+Language=Spanish
+DNS name in update or prereq is not in zone.
+.
 Language=Russian
 DNS name in update or prereq is not in zone.
 .
@@ -34781,6 +39991,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RCODE_BADSIG
 Language=English
+DNS signature failed to verify.
+.
+Language=Spanish
 DNS signature failed to verify.
 .
 Language=Russian
@@ -34803,6 +40016,9 @@ SymbolicName=DNS_ERROR_RCODE_BADKEY
 Language=English
 DNS bad key.
 .
+Language=Spanish
+DNS bad key.
+.
 Language=Russian
 DNS bad key.
 .
@@ -34821,6 +40037,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RCODE_BADTIME
 Language=English
+DNS signature validity expired.
+.
+Language=Spanish
 DNS signature validity expired.
 .
 Language=Russian
@@ -34843,6 +40062,9 @@ SymbolicName=DNS_INFO_NO_RECORDS
 Language=English
 No records found for given DNS query.
 .
+Language=Spanish
+No records found for given DNS query.
+.
 Language=Russian
 No records found for given DNS query.
 .
@@ -34861,6 +40083,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_BAD_PACKET
 Language=English
+Bad DNS packet.
+.
+Language=Spanish
 Bad DNS packet.
 .
 Language=Russian
@@ -34883,6 +40108,9 @@ SymbolicName=DNS_ERROR_NO_PACKET
 Language=English
 No DNS packet.
 .
+Language=Spanish
+No DNS packet.
+.
 Language=Russian
 No DNS packet.
 .
@@ -34901,6 +40129,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RCODE
 Language=English
+DNS error, check rcode.
+.
+Language=Spanish
 DNS error, check rcode.
 .
 Language=Russian
@@ -34923,6 +40154,9 @@ SymbolicName=DNS_ERROR_UNSECURE_PACKET
 Language=English
 Unsecured DNS packet.
 .
+Language=Spanish
+Unsecured DNS packet.
+.
 Language=Russian
 Unsecured DNS packet.
 .
@@ -34941,6 +40175,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_INVALID_TYPE
 Language=English
+Invalid DNS type.
+.
+Language=Spanish
 Invalid DNS type.
 .
 Language=Russian
@@ -34963,6 +40200,9 @@ SymbolicName=DNS_ERROR_INVALID_IP_ADDRESS
 Language=English
 Invalid IP address.
 .
+Language=Spanish
+Invalid IP address.
+.
 Language=Russian
 Invalid IP address.
 .
@@ -34981,6 +40221,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_INVALID_PROPERTY
 Language=English
+Invalid property.
+.
+Language=Spanish
 Invalid property.
 .
 Language=Russian
@@ -35003,6 +40246,9 @@ SymbolicName=DNS_ERROR_TRY_AGAIN_LATER
 Language=English
 Try DNS operation again later.
 .
+Language=Spanish
+Try DNS operation again later.
+.
 Language=Russian
 Try DNS operation again later.
 .
@@ -35021,6 +40267,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NOT_UNIQUE
 Language=English
+Record for given name and type is not unique.
+.
+Language=Spanish
 Record for given name and type is not unique.
 .
 Language=Russian
@@ -35043,6 +40292,9 @@ SymbolicName=DNS_ERROR_NON_RFC_NAME
 Language=English
 DNS name does not comply with RFC specifications.
 .
+Language=Spanish
+DNS name does not comply with RFC specifications.
+.
 Language=Russian
 DNS name does not comply with RFC specifications.
 .
@@ -35061,6 +40313,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_STATUS_FQDN
 Language=English
+DNS name is a fully-qualified DNS name.
+.
+Language=Spanish
 DNS name is a fully-qualified DNS name.
 .
 Language=Russian
@@ -35083,6 +40338,9 @@ SymbolicName=DNS_STATUS_DOTTED_NAME
 Language=English
 DNS name is dotted (multi-label).
 .
+Language=Spanish
+DNS name is dotted (multi-label).
+.
 Language=Russian
 DNS name is dotted (multi-label).
 .
@@ -35101,6 +40359,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_STATUS_SINGLE_PART_NAME
 Language=English
+DNS name is a single-part name.
+.
+Language=Spanish
 DNS name is a single-part name.
 .
 Language=Russian
@@ -35124,6 +40385,9 @@ SymbolicName=DNS_ERROR_INVALID_NAME_CHAR
 Language=English
 DSN name contains an invalid character.
 .
+Language=Spanish
+DSN name contains an invalid character.
+.
 Language=Russian
 DSN name contains an invalid character.
 .
@@ -35142,6 +40406,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NUMERIC_NAME
 Language=English
+DNS name is entirely numeric.
+.
+Language=Spanish
 DNS name is entirely numeric.
 .
 Language=Russian
@@ -35164,6 +40431,9 @@ SymbolicName=DNS_ERROR_NOT_ALLOWED_ON_ROOT_SERVER
 Language=English
 The operation requested is not permitted on a DNS root server.
 .
+Language=Spanish
+The operation requested is not permitted on a DNS root server.
+.
 Language=Russian
 The operation requested is not permitted on a DNS root server.
 .
@@ -35182,6 +40452,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NOT_ALLOWED_UNDER_DELEGATION
 Language=English
+The record could not be created because this part of the DNS namespace has been delegated to another server.
+.
+Language=Spanish
 The record could not be created because this part of the DNS namespace has been delegated to another server.
 .
 Language=Russian
@@ -35204,6 +40477,9 @@ SymbolicName=DNS_ERROR_CANNOT_FIND_ROOT_HINTS
 Language=English
 The DNS server could not find a set of root hints.
 .
+Language=Spanish
+The DNS server could not find a set of root hints.
+.
 Language=Russian
 The DNS server could not find a set of root hints.
 .
@@ -35222,6 +40498,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_INCONSISTENT_ROOT_HINTS
 Language=English
+The DNS server found root hints but they were not consistent across all adapters.
+.
+Language=Spanish
 The DNS server found root hints but they were not consistent across all adapters.
 .
 Language=Russian
@@ -35244,6 +40523,9 @@ SymbolicName=DNS_ERROR_ZONE_DOES_NOT_EXIST
 Language=English
 DNS zone does not exist.
 .
+Language=Spanish
+DNS zone does not exist.
+.
 Language=Russian
 DNS zone does not exist.
 .
@@ -35262,6 +40544,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NO_ZONE_INFO
 Language=English
+DNS zone information not available.
+.
+Language=Spanish
 DNS zone information not available.
 .
 Language=Russian
@@ -35284,6 +40569,9 @@ SymbolicName=DNS_ERROR_INVALID_ZONE_OPERATION
 Language=English
 Invalid operation for DNS zone.
 .
+Language=Spanish
+Invalid operation for DNS zone.
+.
 Language=Russian
 Invalid operation for DNS zone.
 .
@@ -35302,6 +40590,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_ZONE_CONFIGURATION_ERROR
 Language=English
+Invalid DNS zone configuration.
+.
+Language=Spanish
 Invalid DNS zone configuration.
 .
 Language=Russian
@@ -35324,6 +40615,9 @@ SymbolicName=DNS_ERROR_ZONE_HAS_NO_SOA_RECORD
 Language=English
 DNS zone has no start of authority (SOA) record.
 .
+Language=Spanish
+DNS zone has no start of authority (SOA) record.
+.
 Language=Russian
 DNS zone has no start of authority (SOA) record.
 .
@@ -35342,6 +40636,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_ZONE_HAS_NO_NS_RECORDS
 Language=English
+DNS zone has no name server (NS) record.
+.
+Language=Spanish
 DNS zone has no name server (NS) record.
 .
 Language=Russian
@@ -35364,6 +40661,9 @@ SymbolicName=DNS_ERROR_ZONE_LOCKED
 Language=English
 DNS zone is locked.
 .
+Language=Spanish
+DNS zone is locked.
+.
 Language=Russian
 DNS zone is locked.
 .
@@ -35382,6 +40682,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_ZONE_CREATION_FAILED
 Language=English
+DNS zone creation failed.
+.
+Language=Spanish
 DNS zone creation failed.
 .
 Language=Russian
@@ -35404,6 +40707,9 @@ SymbolicName=DNS_ERROR_ZONE_ALREADY_EXISTS
 Language=English
 DNS zone already exists.
 .
+Language=Spanish
+DNS zone already exists.
+.
 Language=Russian
 DNS zone already exists.
 .
@@ -35422,6 +40728,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_AUTOZONE_ALREADY_EXISTS
 Language=English
+DNS automatic zone already exists.
+.
+Language=Spanish
 DNS automatic zone already exists.
 .
 Language=Russian
@@ -35444,6 +40753,9 @@ SymbolicName=DNS_ERROR_INVALID_ZONE_TYPE
 Language=English
 Invalid DNS zone type.
 .
+Language=Spanish
+Invalid DNS zone type.
+.
 Language=Russian
 Invalid DNS zone type.
 .
@@ -35462,6 +40774,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_SECONDARY_REQUIRES_MASTER_IP
 Language=English
+Secondary DNS zone requires master IP address.
+.
+Language=Spanish
 Secondary DNS zone requires master IP address.
 .
 Language=Russian
@@ -35484,6 +40799,9 @@ SymbolicName=DNS_ERROR_ZONE_NOT_SECONDARY
 Language=English
 DNS zone not secondary.
 .
+Language=Spanish
+DNS zone not secondary.
+.
 Language=Russian
 DNS zone not secondary.
 .
@@ -35502,6 +40820,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NEED_SECONDARY_ADDRESSES
 Language=English
+Need secondary IP address.
+.
+Language=Spanish
 Need secondary IP address.
 .
 Language=Russian
@@ -35524,6 +40845,9 @@ SymbolicName=DNS_ERROR_WINS_INIT_FAILED
 Language=English
 WINS initialization failed.
 .
+Language=Spanish
+WINS initialization failed.
+.
 Language=Russian
 WINS initialization failed.
 .
@@ -35542,6 +40866,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NEED_WINS_SERVERS
 Language=English
+Need WINS servers.
+.
+Language=Spanish
 Need WINS servers.
 .
 Language=Russian
@@ -35564,6 +40891,9 @@ SymbolicName=DNS_ERROR_NBSTAT_INIT_FAILED
 Language=English
 NBTSTAT initialization call failed.
 .
+Language=Spanish
+NBTSTAT initialization call failed.
+.
 Language=Russian
 NBTSTAT initialization call failed.
 .
@@ -35582,6 +40912,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_SOA_DELETE_INVALID
 Language=English
+Invalid delete of start of authority (SOA)
+.
+Language=Spanish
 Invalid delete of start of authority (SOA)
 .
 Language=Russian
@@ -35604,6 +40937,9 @@ SymbolicName=DNS_ERROR_FORWARDER_ALREADY_EXISTS
 Language=English
 A conditional forwarding zone already exists for that name.
 .
+Language=Spanish
+A conditional forwarding zone already exists for that name.
+.
 Language=Russian
 A conditional forwarding zone already exists for that name.
 .
@@ -35622,6 +40958,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_ZONE_REQUIRES_MASTER_IP
 Language=English
+This zone must be configured with one or more master DNS server IP addresses.
+.
+Language=Spanish
 This zone must be configured with one or more master DNS server IP addresses.
 .
 Language=Russian
@@ -35644,6 +40983,9 @@ SymbolicName=DNS_ERROR_ZONE_IS_SHUTDOWN
 Language=English
 The operation cannot be performed because this zone is shutdown.
 .
+Language=Spanish
+The operation cannot be performed because this zone is shutdown.
+.
 Language=Russian
 The operation cannot be performed because this zone is shutdown.
 .
@@ -35662,6 +41004,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_PRIMARY_REQUIRES_DATAFILE
 Language=English
+Primary DNS zone requires datafile.
+.
+Language=Spanish
 Primary DNS zone requires datafile.
 .
 Language=Russian
@@ -35684,6 +41029,9 @@ SymbolicName=DNS_ERROR_INVALID_DATAFILE_NAME
 Language=English
 Invalid datafile name for DNS zone.
 .
+Language=Spanish
+Invalid datafile name for DNS zone.
+.
 Language=Russian
 Invalid datafile name for DNS zone.
 .
@@ -35702,6 +41050,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_DATAFILE_OPEN_FAILURE
 Language=English
+Failed to open datafile for DNS zone.
+.
+Language=Spanish
 Failed to open datafile for DNS zone.
 .
 Language=Russian
@@ -35724,6 +41075,9 @@ SymbolicName=DNS_ERROR_FILE_WRITEBACK_FAILED
 Language=English
 Failed to write datafile for DNS zone.
 .
+Language=Spanish
+Failed to write datafile for DNS zone.
+.
 Language=Russian
 Failed to write datafile for DNS zone.
 .
@@ -35742,6 +41096,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_DATAFILE_PARSING
 Language=English
+Failure while reading datafile for DNS zone.
+.
+Language=Spanish
 Failure while reading datafile for DNS zone.
 .
 Language=Russian
@@ -35764,6 +41121,9 @@ SymbolicName=DNS_ERROR_RECORD_DOES_NOT_EXIST
 Language=English
 DNS record does not exist.
 .
+Language=Spanish
+DNS record does not exist.
+.
 Language=Russian
 DNS record does not exist.
 .
@@ -35782,6 +41142,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RECORD_FORMAT
 Language=English
+DNS record format error.
+.
+Language=Spanish
 DNS record format error.
 .
 Language=Russian
@@ -35804,6 +41167,9 @@ SymbolicName=DNS_ERROR_NODE_CREATION_FAILED
 Language=English
 Node creation failure in DNS.
 .
+Language=Spanish
+Node creation failure in DNS.
+.
 Language=Russian
 Node creation failure in DNS.
 .
@@ -35822,6 +41188,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_UNKNOWN_RECORD_TYPE
 Language=English
+Unknown DNS record type.
+.
+Language=Spanish
 Unknown DNS record type.
 .
 Language=Russian
@@ -35844,6 +41213,9 @@ SymbolicName=DNS_ERROR_RECORD_TIMED_OUT
 Language=English
 DNS record timed out.
 .
+Language=Spanish
+DNS record timed out.
+.
 Language=Russian
 DNS record timed out.
 .
@@ -35862,6 +41234,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NAME_NOT_IN_ZONE
 Language=English
+Name not in DNS zone.
+.
+Language=Spanish
 Name not in DNS zone.
 .
 Language=Russian
@@ -35884,6 +41259,9 @@ SymbolicName=DNS_ERROR_CNAME_LOOP
 Language=English
 CNAME loop detected.
 .
+Language=Spanish
+CNAME loop detected.
+.
 Language=Russian
 CNAME loop detected.
 .
@@ -35902,6 +41280,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NODE_IS_CNAME
 Language=English
+Node is a CNAME DNS record.
+.
+Language=Spanish
 Node is a CNAME DNS record.
 .
 Language=Russian
@@ -35924,6 +41305,9 @@ SymbolicName=DNS_ERROR_CNAME_COLLISION
 Language=English
 A CNAME record already exists for given name.
 .
+Language=Spanish
+A CNAME record already exists for given name.
+.
 Language=Russian
 A CNAME record already exists for given name.
 .
@@ -35942,6 +41326,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_RECORD_ONLY_AT_ZONE_ROOT
 Language=English
+Record only at DNS zone root.
+.
+Language=Spanish
 Record only at DNS zone root.
 .
 Language=Russian
@@ -35964,6 +41351,9 @@ SymbolicName=DNS_ERROR_RECORD_ALREADY_EXISTS
 Language=English
 DNS record already exists.
 .
+Language=Spanish
+DNS record already exists.
+.
 Language=Russian
 DNS record already exists.
 .
@@ -35982,6 +41372,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_SECONDARY_DATA
 Language=English
+Secondary DNS zone data error.
+.
+Language=Spanish
 Secondary DNS zone data error.
 .
 Language=Russian
@@ -36004,6 +41397,9 @@ SymbolicName=DNS_ERROR_NO_CREATE_CACHE_DATA
 Language=English
 Could not create DNS cache data.
 .
+Language=Spanish
+Could not create DNS cache data.
+.
 Language=Russian
 Could not create DNS cache data.
 .
@@ -36022,6 +41418,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NAME_DOES_NOT_EXIST
 Language=English
+DNS name does not exist.
+.
+Language=Spanish
 DNS name does not exist.
 .
 Language=Russian
@@ -36044,6 +41443,9 @@ SymbolicName=DNS_WARNING_PTR_CREATE_FAILED
 Language=English
 Could not create pointer (PTR) record.
 .
+Language=Spanish
+Could not create pointer (PTR) record.
+.
 Language=Russian
 Could not create pointer (PTR) record.
 .
@@ -36062,6 +41464,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_WARNING_DOMAIN_UNDELETED
 Language=English
+DNS domain was undeleted.
+.
+Language=Spanish
 DNS domain was undeleted.
 .
 Language=Russian
@@ -36084,6 +41489,9 @@ SymbolicName=DNS_ERROR_DS_UNAVAILABLE
 Language=English
 The directory service is unavailable.
 .
+Language=Spanish
+The directory service is unavailable.
+.
 Language=Russian
 The directory service is unavailable.
 .
@@ -36102,6 +41510,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_DS_ZONE_ALREADY_EXISTS
 Language=English
+DNS zone already exists in the directory service.
+.
+Language=Spanish
 DNS zone already exists in the directory service.
 .
 Language=Russian
@@ -36124,6 +41535,9 @@ SymbolicName=DNS_ERROR_NO_BOOTFILE_IF_DS_ZONE
 Language=English
 DNS server not creating or reading the boot file for the directory service integrated DNS zone.
 .
+Language=Spanish
+DNS server not creating or reading the boot file for the directory service integrated DNS zone.
+.
 Language=Russian
 DNS server not creating or reading the boot file for the directory service integrated DNS zone.
 .
@@ -36142,6 +41556,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_INFO_AXFR_COMPLETE
 Language=English
+DNS AXFR (zone transfer) complete.
+.
+Language=Spanish
 DNS AXFR (zone transfer) complete.
 .
 Language=Russian
@@ -36164,6 +41581,9 @@ SymbolicName=DNS_ERROR_AXFR
 Language=English
 DNS zone transfer failed.
 .
+Language=Spanish
+DNS zone transfer failed.
+.
 Language=Russian
 DNS zone transfer failed.
 .
@@ -36182,6 +41602,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_INFO_ADDED_LOCAL_WINS
 Language=English
+Added local WINS server.
+.
+Language=Spanish
 Added local WINS server.
 .
 Language=Russian
@@ -36204,6 +41627,9 @@ SymbolicName=DNS_STATUS_CONTINUE_NEEDED
 Language=English
 Secure update call needs to continue update request.
 .
+Language=Spanish
+Secure update call needs to continue update request.
+.
 Language=Russian
 Secure update call needs to continue update request.
 .
@@ -36222,6 +41648,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_NO_TCPIP
 Language=English
+TCP/IP network protocol not installed.
+.
+Language=Spanish
 TCP/IP network protocol not installed.
 .
 Language=Russian
@@ -36244,6 +41673,9 @@ SymbolicName=DNS_ERROR_NO_DNS_SERVERS
 Language=English
 No DNS servers configured for local system.
 .
+Language=Spanish
+No DNS servers configured for local system.
+.
 Language=Russian
 No DNS servers configured for local system.
 .
@@ -36262,6 +41694,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_DP_DOES_NOT_EXIST
 Language=English
+The specified directory partition does not exist.
+.
+Language=Spanish
 The specified directory partition does not exist.
 .
 Language=Russian
@@ -36284,6 +41719,9 @@ SymbolicName=DNS_ERROR_DP_ALREADY_EXISTS
 Language=English
 The specified directory partition already exists.
 .
+Language=Spanish
+The specified directory partition already exists.
+.
 Language=Russian
 The specified directory partition already exists.
 .
@@ -36302,6 +41740,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_DP_NOT_ENLISTED
 Language=English
+The DNS server is not enlisted in the specified directory partition.
+.
+Language=Spanish
 The DNS server is not enlisted in the specified directory partition.
 .
 Language=Russian
@@ -36324,6 +41765,9 @@ SymbolicName=DNS_ERROR_DP_ALREADY_ENLISTED
 Language=English
 The DNS server is already enlisted in the specified directory partition.
 .
+Language=Spanish
+The DNS server is already enlisted in the specified directory partition.
+.
 Language=Russian
 The DNS server is already enlisted in the specified directory partition.
 .
@@ -36342,6 +41786,9 @@ Severity=Success
 Facility=System
 SymbolicName=DNS_ERROR_DP_NOT_AVAILABLE
 Language=English
+The directory partition is not available at this time. Please wait a few minutes and try again.
+.
+Language=Spanish
 The directory partition is not available at this time. Please wait a few minutes and try again.
 .
 Language=Russian
@@ -36364,6 +41811,9 @@ SymbolicName=DNS_ERROR_DP_FSMO_ERROR
 Language=English
 The application directory partition operation failed. The domain controller holding the domain naming master role is down or unable to service the request or is not running Windows Server 2003.
 .
+Language=Spanish
+The application directory partition operation failed. The domain controller holding the domain naming master role is down or unable to service the request or is not running Windows Server 2003.
+.
 Language=Russian
 The application directory partition operation failed. The domain controller holding the domain naming master role is down or unable to service the request or is not running Windows Server 2003.
 .
@@ -36383,6 +41833,9 @@ Facility=System
 SymbolicName=WSAEINTR
 Language=English
 A blocking operation was interrupted by a call to WSACancelBlockingCall.
+.
+Language=Spanish
+Una llamada a WSACancelBlockingCall interrumpió una operación de bloqueo.
 .
 Language=Russian
 A blocking operation was interrupted by a call to WSACancelBlockingCall.
@@ -36404,6 +41857,9 @@ SymbolicName=WSAEBADF
 Language=English
 The file handle supplied is not valid.
 .
+Language=Spanish
+El identificador de archivo proporcionado no es válido.
+.
 Language=Russian
 The file handle supplied is not valid.
 .
@@ -36423,6 +41879,9 @@ Facility=System
 SymbolicName=WSAEACCES
 Language=English
 An attempt was made to access a socket in a way forbidden by its access permissions.
+.
+Language=Spanish
+Se intentó obtener acceso a un socket de una forma prohibida por sus permisos de acceso.
 .
 Language=Russian
 An attempt was made to access a socket in a way forbidden by its access permissions.
@@ -36444,6 +41903,9 @@ SymbolicName=WSAEFAULT
 Language=English
 The system detected an invalid pointer address in attempting to use a pointer argument in a call.
 .
+Language=Spanish
+El sistema detectó una dirección de puntero no válida al intentar usar un argumento de puntero en una llamada.
+.
 Language=Russian
 The system detected an invalid pointer address in attempting to use a pointer argument in a call.
 .
@@ -36463,6 +41925,9 @@ Facility=System
 SymbolicName=WSAEINVAL
 Language=English
 An invalid argument was supplied.
+.
+Language=Spanish
+Se proporcionó un argumento no válido.
 .
 Language=Russian
 An invalid argument was supplied.
@@ -36484,6 +41949,9 @@ SymbolicName=WSAEMFILE
 Language=English
 Too many open sockets.
 .
+Language=Spanish
+Demasiados sockets abiertos.
+.
 Language=Russian
 Too many open sockets.
 .
@@ -36503,6 +41971,9 @@ Facility=System
 SymbolicName=WSAEWOULDBLOCK
 Language=English
 A non-blocking socket operation could not be completed immediately.
+.
+Language=Spanish
+Una operación de socket sin bloqueo no se pudo completar de inmediato.
 .
 Language=Russian
 A non-blocking socket operation could not be completed immediately.
@@ -36524,6 +41995,9 @@ SymbolicName=WSAEINPROGRESS
 Language=English
 A blocking operation is currently executing.
 .
+Language=Spanish
+Se está ejecutando una operación de bloqueo en este momento.
+.
 Language=Russian
 A blocking operation is currently executing.
 .
@@ -36543,6 +42017,9 @@ Facility=System
 SymbolicName=WSAEALREADY
 Language=English
 An operation was attempted on a non-blocking socket that already had an operation in progress.
+.
+Language=Spanish
+Se intentó una operación en un socket sin bloqueo que ya tenía una operación en curso.
 .
 Language=Russian
 An operation was attempted on a non-blocking socket that already had an operation in progress.
@@ -36564,6 +42041,9 @@ SymbolicName=WSAENOTSOCK
 Language=English
 An operation was attempted on something that is not a socket.
 .
+Language=Spanish
+Se intentó una operación en algo que no es un socket.
+.
 Language=Russian
 An operation was attempted on something that is not a socket.
 .
@@ -36583,6 +42063,9 @@ Facility=System
 SymbolicName=WSAEDESTADDRREQ
 Language=English
 A required address was omitted from an operation on a socket.
+.
+Language=Spanish
+Se omitió una dirección necesaria en una operación en un socket.
 .
 Language=Russian
 A required address was omitted from an operation on a socket.
@@ -36604,6 +42087,9 @@ SymbolicName=WSAEMSGSIZE
 Language=English
 A message sent on a datagram socket was larger than the internal message buffer or some other network limit, or the buffer used to receive a datagram into was smaller than the datagram itself.
 .
+Language=Spanish
+Un mensaje enviado en un socket de datagramas era mayor que el búfer de mensajes interno u otro límite de la red, o el búfer usado para recibir un datagrama era menor que el propio datagrama.
+.
 Language=Russian
 A message sent on a datagram socket was larger than the internal message buffer or some other network limit, or the buffer used to receive a datagram into was smaller than the datagram itself.
 .
@@ -36623,6 +42109,9 @@ Facility=System
 SymbolicName=WSAEPROTOTYPE
 Language=English
 A protocol was specified in the socket function call that does not support the semantics of the socket type requested.
+.
+Language=Spanish
+En la llamada a la función de socket se especificó un protocolo que no admite la semántica del tipo de socket solicitado.
 .
 Language=Russian
 A protocol was specified in the socket function call that does not support the semantics of the socket type requested.
@@ -36644,6 +42133,9 @@ SymbolicName=WSAENOPROTOOPT
 Language=English
 An unknown, invalid, or unsupported option or level was specified in a getsockopt or setsockopt call.
 .
+Language=Spanish
+Se especificó una opción o un nivel desconocido, no válido o no admitido en una llamada a getsockopt o setsockopt.
+.
 Language=Russian
 An unknown, invalid, or unsupported option or level was specified in a getsockopt or setsockopt call.
 .
@@ -36663,6 +42155,9 @@ Facility=System
 SymbolicName=WSAEPROTONOSUPPORT
 Language=English
 The requested protocol has not been configured into the system, or no implementation for it exists.
+.
+Language=Spanish
+El protocolo solicitado no se configuró en el sistema o no existe ninguna implementación de él.
 .
 Language=Russian
 The requested protocol has not been configured into the system, or no implementation for it exists.
@@ -36684,6 +42179,9 @@ SymbolicName=WSAESOCKTNOSUPPORT
 Language=English
 The support for the specified socket type does not exist in this address family.
 .
+Language=Spanish
+No existe compatibilidad con el tipo de socket especificado en esta familia de direcciones.
+.
 Language=Russian
 The support for the specified socket type does not exist in this address family.
 .
@@ -36703,6 +42201,9 @@ Facility=System
 SymbolicName=WSAEOPNOTSUPP
 Language=English
 The attempted operation is not supported for the type of object referenced.
+.
+Language=Spanish
+La operación intentada no se admite para el tipo de objeto al que se hace referencia.
 .
 Language=Russian
 The attempted operation is not supported for the type of object referenced.
@@ -36724,6 +42225,9 @@ SymbolicName=WSAEPFNOSUPPORT
 Language=English
 The protocol family has not been configured into the system or no implementation for it exists.
 .
+Language=Spanish
+La familia de protocolos no se configuró en el sistema o no existe ninguna implementación de ella.
+.
 Language=Russian
 The protocol family has not been configured into the system or no implementation for it exists.
 .
@@ -36743,6 +42247,9 @@ Facility=System
 SymbolicName=WSAEAFNOSUPPORT
 Language=English
 An address incompatible with the requested protocol was used.
+.
+Language=Spanish
+Se usó una dirección incompatible con el protocolo solicitado.
 .
 Language=Russian
 An address incompatible with the requested protocol was used.
@@ -36764,6 +42271,9 @@ SymbolicName=WSAEADDRINUSE
 Language=English
 Only one usage of each socket address (protocol/network address/port) is normally permitted.
 .
+Language=Spanish
+Normalmente solo se permite un uso de cada dirección de socket (protocolo/dirección de red/puerto).
+.
 Language=Russian
 Only one usage of each socket address (protocol/network address/port) is normally permitted.
 .
@@ -36783,6 +42293,9 @@ Facility=System
 SymbolicName=WSAEADDRNOTAVAIL
 Language=English
 The requested address is not valid in its context.
+.
+Language=Spanish
+La dirección solicitada no es válida en su contexto.
 .
 Language=Russian
 The requested address is not valid in its context.
@@ -36804,6 +42317,9 @@ SymbolicName=WSAENETDOWN
 Language=English
 A socket operation encountered a dead network.
 .
+Language=Spanish
+Una operación de socket encontró una red inactiva.
+.
 Language=Russian
 A socket operation encountered a dead network.
 .
@@ -36823,6 +42339,9 @@ Facility=System
 SymbolicName=WSAENETUNREACH
 Language=English
 A socket operation was attempted to an unreachable network.
+.
+Language=Spanish
+Se intentó una operación de socket con una red inaccesible.
 .
 Language=Russian
 A socket operation was attempted to an unreachable network.
@@ -36844,6 +42363,9 @@ SymbolicName=WSAENETRESET
 Language=English
 The connection has been broken due to keep-alive activity detecting a failure while the operation was in progress.
 .
+Language=Spanish
+La conexión se interrumpió porque la actividad de mantenimiento de conexión detectó un error mientras la operación estaba en curso.
+.
 Language=Russian
 The connection has been broken due to keep-alive activity detecting a failure while the operation was in progress.
 .
@@ -36863,6 +42385,9 @@ Facility=System
 SymbolicName=WSAECONNABORTED
 Language=English
 An established connection was aborted by the software in your host machine.
+.
+Language=Spanish
+El software del equipo host anuló una conexión establecida.
 .
 Language=Russian
 An established connection was aborted by the software in your host machine.
@@ -36884,6 +42409,9 @@ SymbolicName=WSAECONNRESET
 Language=English
 An existing connection was forcibly closed by the remote host.
 .
+Language=Spanish
+El host remoto cerró forzosamente una conexión existente.
+.
 Language=Russian
 An existing connection was forcibly closed by the remote host.
 .
@@ -36903,6 +42431,9 @@ Facility=System
 SymbolicName=WSAENOBUFS
 Language=English
 An operation on a socket could not be performed because the system lacked sufficient buffer space or because a queue was full.
+.
+Language=Spanish
+No se pudo realizar una operación en un socket porque el sistema no tenía suficiente espacio de búfer o porque una cola estaba llena.
 .
 Language=Russian
 An operation on a socket could not be performed because the system lacked sufficient buffer space or because a queue was full.
@@ -36924,6 +42455,9 @@ SymbolicName=WSAEISCONN
 Language=English
 A connect request was made on an already connected socket.
 .
+Language=Spanish
+Se realizó una solicitud de conexión en un socket que ya estaba conectado.
+.
 Language=Russian
 A connect request was made on an already connected socket.
 .
@@ -36943,6 +42477,9 @@ Facility=System
 SymbolicName=WSAENOTCONN
 Language=English
 A request to send or receive data was disallowed because the socket is not connected and (when sending on a datagram socket using a sendto call) no address was supplied.
+.
+Language=Spanish
+No se permitió una solicitud de envío o recepción de datos porque el socket no está conectado y (al enviar en un socket de datagramas mediante una llamada a sendto) no se proporcionó ninguna dirección.
 .
 Language=Russian
 A request to send or receive data was disallowed because the socket is not connected and (when sending on a datagram socket using a sendto call) no address was supplied.
@@ -36964,6 +42501,9 @@ SymbolicName=WSAESHUTDOWN
 Language=English
 A request to send or receive data was disallowed because the socket had already been shut down in that direction with a previous shutdown call.
 .
+Language=Spanish
+No se permitió una solicitud de envío o recepción de datos porque el socket ya se había cerrado en esa dirección con una llamada a shutdown anterior.
+.
 Language=Russian
 A request to send or receive data was disallowed because the socket had already been shut down in that direction with a previous shutdown call.
 .
@@ -36983,6 +42523,9 @@ Facility=System
 SymbolicName=WSAETOOMANYREFS
 Language=English
 Too many references to some kernel object.
+.
+Language=Spanish
+Demasiadas referencias a algún objeto del kernel.
 .
 Language=Russian
 Too many references to some kernel object.
@@ -37004,6 +42547,9 @@ SymbolicName=WSAETIMEDOUT
 Language=English
 A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond.
 .
+Language=Spanish
+Error en un intento de conexión porque la parte conectada no respondió correctamente tras un periodo de tiempo, o error en la conexión establecida porque el host conectado no respondió.
+.
 Language=Russian
 A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond.
 .
@@ -37023,6 +42569,9 @@ Facility=System
 SymbolicName=WSAECONNREFUSED
 Language=English
 No connection could be made because the target machine actively refused it.
+.
+Language=Spanish
+No se pudo establecer ninguna conexión porque el equipo de destino la rechazó activamente.
 .
 Language=Russian
 No connection could be made because the target machine actively refused it.
@@ -37044,6 +42593,9 @@ SymbolicName=WSAELOOP
 Language=English
 Cannot translate name.
 .
+Language=Spanish
+No se puede traducir el nombre.
+.
 Language=Russian
 Cannot translate name.
 .
@@ -37063,6 +42615,9 @@ Facility=System
 SymbolicName=WSAENAMETOOLONG
 Language=English
 Name component or name was too long.
+.
+Language=Spanish
+El nombre o un componente del nombre era demasiado largo.
 .
 Language=Russian
 Name component or name was too long.
@@ -37084,6 +42639,9 @@ SymbolicName=WSAEHOSTDOWN
 Language=English
 A socket operation failed because the destination host was down.
 .
+Language=Spanish
+Error en una operación de socket porque el host de destino estaba inactivo.
+.
 Language=Russian
 A socket operation failed because the destination host was down.
 .
@@ -37104,6 +42662,9 @@ SymbolicName=WSAEHOSTUNREACH
 Language=English
 A socket operation was attempted to an unreachable host.
 .
+Language=Spanish
+Se intentó una operación de socket con un host inaccesible.
+.
 Language=Russian
 A socket operation was attempted to an unreachable host.
 .
@@ -37122,6 +42683,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSAENOTEMPTY
 Language=English
+Cannot remove a directory that is not empty.
+.
+Language=Spanish
 Cannot remove a directory that is not empty.
 .
 Language=Russian
@@ -37144,6 +42708,9 @@ SymbolicName=WSAEPROCLIM
 Language=English
 A Windows Sockets implementation may have a limit on the number of applications that may use it simultaneously.
 .
+Language=Spanish
+A Windows Sockets implementation may have a limit on the number of applications that may use it simultaneously.
+.
 Language=Russian
 A Windows Sockets implementation may have a limit on the number of applications that may use it simultaneously.
 .
@@ -37162,6 +42729,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSAEUSERS
 Language=English
+Ran out of quota.
+.
+Language=Spanish
 Ran out of quota.
 .
 Language=Russian
@@ -37184,6 +42754,9 @@ SymbolicName=WSAEDQUOT
 Language=English
 Ran out of disk quota.
 .
+Language=Spanish
+Ran out of disk quota.
+.
 Language=Russian
 Ran out of disk quota.
 .
@@ -37202,6 +42775,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSAESTALE
 Language=English
+File handle reference is no longer available.
+.
+Language=Spanish
 File handle reference is no longer available.
 .
 Language=Russian
@@ -37224,6 +42800,9 @@ SymbolicName=WSAEREMOTE
 Language=English
 Item is not available locally.
 .
+Language=Spanish
+Item is not available locally.
+.
 Language=Russian
 Item is not available locally.
 .
@@ -37242,6 +42821,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSASYSNOTREADY
 Language=English
+WSAStartup cannot function at this time because the underlying system it uses to provide network services is currently unavailable.
+.
+Language=Spanish
 WSAStartup cannot function at this time because the underlying system it uses to provide network services is currently unavailable.
 .
 Language=Russian
@@ -37264,6 +42846,9 @@ SymbolicName=WSAVERNOTSUPPORTED
 Language=English
 The Windows Sockets version requested is not supported.
 .
+Language=Spanish
+The Windows Sockets version requested is not supported.
+.
 Language=Russian
 The Windows Sockets version requested is not supported.
 .
@@ -37282,6 +42867,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSANOTINITIALISED
 Language=English
+Either the application has not called WSAStartup, or WSAStartup failed.
+.
+Language=Spanish
 Either the application has not called WSAStartup, or WSAStartup failed.
 .
 Language=Russian
@@ -37304,6 +42892,9 @@ SymbolicName=WSAEDISCON
 Language=English
 Returned by WSARecv or WSARecvFrom to indicate the remote party has initiated a graceful shutdown sequence.
 .
+Language=Spanish
+Returned by WSARecv or WSARecvFrom to indicate the remote party has initiated a graceful shutdown sequence.
+.
 Language=Russian
 Returned by WSARecv or WSARecvFrom to indicate the remote party has initiated a graceful shutdown sequence.
 .
@@ -37322,6 +42913,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSAENOMORE
 Language=English
+No more results can be returned by WSALookupServiceNext.
+.
+Language=Spanish
 No more results can be returned by WSALookupServiceNext.
 .
 Language=Russian
@@ -37344,6 +42938,9 @@ SymbolicName=WSAECANCELLED
 Language=English
 A call to WSALookupServiceEnd was made while this call was still processing. The call has been canceled.
 .
+Language=Spanish
+A call to WSALookupServiceEnd was made while this call was still processing. The call has been canceled.
+.
 Language=Russian
 A call to WSALookupServiceEnd was made while this call was still processing. The call has been canceled.
 .
@@ -37362,6 +42959,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSAEINVALIDPROCTABLE
 Language=English
+The procedure call table is invalid.
+.
+Language=Spanish
 The procedure call table is invalid.
 .
 Language=Russian
@@ -37384,6 +42984,9 @@ SymbolicName=WSAEINVALIDPROVIDER
 Language=English
 The requested service provider is invalid.
 .
+Language=Spanish
+The requested service provider is invalid.
+.
 Language=Russian
 The requested service provider is invalid.
 .
@@ -37402,6 +43005,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSAEPROVIDERFAILEDINIT
 Language=English
+The requested service provider could not be loaded or initialized.
+.
+Language=Spanish
 The requested service provider could not be loaded or initialized.
 .
 Language=Russian
@@ -37424,6 +43030,9 @@ SymbolicName=WSASYSCALLFAILURE
 Language=English
 A system call that should never fail has failed.
 .
+Language=Spanish
+A system call that should never fail has failed.
+.
 Language=Russian
 A system call that should never fail has failed.
 .
@@ -37442,6 +43051,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSASERVICE_NOT_FOUND
 Language=English
+No such service is known. The service cannot be found in the specified name space.
+.
+Language=Spanish
 No such service is known. The service cannot be found in the specified name space.
 .
 Language=Russian
@@ -37464,6 +43076,9 @@ SymbolicName=WSATYPE_NOT_FOUND
 Language=English
 The specified class was not found.
 .
+Language=Spanish
+The specified class was not found.
+.
 Language=Russian
 The specified class was not found.
 .
@@ -37482,6 +43097,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_E_NO_MORE
 Language=English
+No more results can be returned by WSALookupServiceNext.
+.
+Language=Spanish
 No more results can be returned by WSALookupServiceNext.
 .
 Language=Russian
@@ -37504,6 +43122,9 @@ SymbolicName=WSA_E_CANCELLED
 Language=English
 A call to WSALookupServiceEnd was made while this call was still processing. The call has been canceled.
 .
+Language=Spanish
+A call to WSALookupServiceEnd was made while this call was still processing. The call has been canceled.
+.
 Language=Russian
 A call to WSALookupServiceEnd was made while this call was still processing. The call has been canceled.
 .
@@ -37522,6 +43143,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSAEREFUSED
 Language=English
+A database query failed because it was actively refused.
+.
+Language=Spanish
 A database query failed because it was actively refused.
 .
 Language=Russian
@@ -37544,6 +43168,9 @@ SymbolicName=WSAHOST_NOT_FOUND
 Language=English
 No such host is known.
 .
+Language=Spanish
+No such host is known.
+.
 Language=Russian
 No such host is known.
 .
@@ -37562,6 +43189,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSATRY_AGAIN
 Language=English
+This is usually a temporary error during hostname resolution and means that the local server did not receive a response from an authoritative server.
+.
+Language=Spanish
 This is usually a temporary error during hostname resolution and means that the local server did not receive a response from an authoritative server.
 .
 Language=Russian
@@ -37584,6 +43214,9 @@ SymbolicName=WSANO_RECOVERY
 Language=English
 A non-recoverable error occurred during a database lookup.
 .
+Language=Spanish
+A non-recoverable error occurred during a database lookup.
+.
 Language=Russian
 A non-recoverable error occurred during a database lookup.
 .
@@ -37602,6 +43235,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSANO_DATA
 Language=English
+The requested name is valid, but no data of the requested type was found.
+.
+Language=Spanish
 The requested name is valid, but no data of the requested type was found.
 .
 Language=Russian
@@ -37624,6 +43260,9 @@ SymbolicName=WSA_QOS_RECEIVERS
 Language=English
 At least one reserve has arrived.
 .
+Language=Spanish
+At least one reserve has arrived.
+.
 Language=Russian
 At least one reserve has arrived.
 .
@@ -37642,6 +43281,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_SENDERS
 Language=English
+At least one path has arrived.
+.
+Language=Spanish
 At least one path has arrived.
 .
 Language=Russian
@@ -37664,6 +43306,9 @@ SymbolicName=WSA_QOS_NO_SENDERS
 Language=English
 There are no senders.
 .
+Language=Spanish
+There are no senders.
+.
 Language=Russian
 There are no senders.
 .
@@ -37682,6 +43327,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_NO_RECEIVERS
 Language=English
+There are no receivers.
+.
+Language=Spanish
 There are no receivers.
 .
 Language=Russian
@@ -37704,6 +43352,9 @@ SymbolicName=WSA_QOS_REQUEST_CONFIRMED
 Language=English
 Reserve has been confirmed.
 .
+Language=Spanish
+Reserve has been confirmed.
+.
 Language=Russian
 Reserve has been confirmed.
 .
@@ -37722,6 +43373,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_ADMISSION_FAILURE
 Language=English
+Error due to lack of resources.
+.
+Language=Spanish
 Error due to lack of resources.
 .
 Language=Russian
@@ -37744,6 +43398,9 @@ SymbolicName=WSA_QOS_POLICY_FAILURE
 Language=English
 Rejected for administrative reasons - bad credentials.
 .
+Language=Spanish
+Rejected for administrative reasons - bad credentials.
+.
 Language=Russian
 Rejected for administrative reasons - bad credentials.
 .
@@ -37762,6 +43419,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_BAD_STYLE
 Language=English
+Unknown or conflicting style.
+.
+Language=Spanish
 Unknown or conflicting style.
 .
 Language=Russian
@@ -37784,6 +43444,9 @@ SymbolicName=WSA_QOS_BAD_OBJECT
 Language=English
 Problem with some part of the filterspec or providerspecific buffer in general.
 .
+Language=Spanish
+Problem with some part of the filterspec or providerspecific buffer in general.
+.
 Language=Russian
 Problem with some part of the filterspec or providerspecific buffer in general.
 .
@@ -37802,6 +43465,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_TRAFFIC_CTRL_ERROR
 Language=English
+Problem with some part of the flowspec.
+.
+Language=Spanish
 Problem with some part of the flowspec.
 .
 Language=Russian
@@ -37824,6 +43490,9 @@ SymbolicName=WSA_QOS_GENERIC_ERROR
 Language=English
 General QOS error.
 .
+Language=Spanish
+General QOS error.
+.
 Language=Russian
 General QOS error.
 .
@@ -37842,6 +43511,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_ESERVICETYPE
 Language=English
+An invalid or unrecognized service type was found in the flowspec.
+.
+Language=Spanish
 An invalid or unrecognized service type was found in the flowspec.
 .
 Language=Russian
@@ -37864,6 +43536,9 @@ SymbolicName=WSA_QOS_EFLOWSPEC
 Language=English
 An invalid or inconsistent flowspec was found in the QOS structure.
 .
+Language=Spanish
+An invalid or inconsistent flowspec was found in the QOS structure.
+.
 Language=Russian
 An invalid or inconsistent flowspec was found in the QOS structure.
 .
@@ -37882,6 +43557,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_EPROVSPECBUF
 Language=English
+Invalid QOS provider-specific buffer.
+.
+Language=Spanish
 Invalid QOS provider-specific buffer.
 .
 Language=Russian
@@ -37904,6 +43582,9 @@ SymbolicName=WSA_QOS_EFILTERSTYLE
 Language=English
 An invalid QOS filter style was used.
 .
+Language=Spanish
+An invalid QOS filter style was used.
+.
 Language=Russian
 An invalid QOS filter style was used.
 .
@@ -37922,6 +43603,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_EFILTERTYPE
 Language=English
+An invalid QOS filter type was used.
+.
+Language=Spanish
 An invalid QOS filter type was used.
 .
 Language=Russian
@@ -37944,6 +43628,9 @@ SymbolicName=WSA_QOS_EFILTERCOUNT
 Language=English
 An incorrect number of QOS FILTERSPECs were specified in the FLOWDESCRIPTOR.
 .
+Language=Spanish
+An incorrect number of QOS FILTERSPECs were specified in the FLOWDESCRIPTOR.
+.
 Language=Russian
 An incorrect number of QOS FILTERSPECs were specified in the FLOWDESCRIPTOR.
 .
@@ -37962,6 +43649,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_EOBJLENGTH
 Language=English
+An object with an invalid ObjectLength field was specified in the QOS provider-specific buffer.
+.
+Language=Spanish
 An object with an invalid ObjectLength field was specified in the QOS provider-specific buffer.
 .
 Language=Russian
@@ -37984,6 +43674,9 @@ SymbolicName=WSA_QOS_EFLOWCOUNT
 Language=English
 An incorrect number of flow descriptors was specified in the QOS structure.
 .
+Language=Spanish
+An incorrect number of flow descriptors was specified in the QOS structure.
+.
 Language=Russian
 An incorrect number of flow descriptors was specified in the QOS structure.
 .
@@ -38002,6 +43695,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_EUNKNOWNPSOBJ
 Language=English
+An unrecognized object was found in the QOS provider-specific buffer.
+.
+Language=Spanish
 An unrecognized object was found in the QOS provider-specific buffer.
 .
 Language=Russian
@@ -38024,6 +43720,9 @@ SymbolicName=WSA_QOS_EPOLICYOBJ
 Language=English
 An invalid policy object was found in the QOS provider-specific buffer.
 .
+Language=Spanish
+An invalid policy object was found in the QOS provider-specific buffer.
+.
 Language=Russian
 An invalid policy object was found in the QOS provider-specific buffer.
 .
@@ -38042,6 +43741,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_EFLOWDESC
 Language=English
+An invalid QOS flow descriptor was found in the flow descriptor list.
+.
+Language=Spanish
 An invalid QOS flow descriptor was found in the flow descriptor list.
 .
 Language=Russian
@@ -38064,6 +43766,9 @@ SymbolicName=WSA_QOS_EPSFLOWSPEC
 Language=English
 An invalid or inconsistent flowspec was found in the QOS provider-specific buffer.
 .
+Language=Spanish
+An invalid or inconsistent flowspec was found in the QOS provider-specific buffer.
+.
 Language=Russian
 An invalid or inconsistent flowspec was found in the QOS provider-specific buffer.
 .
@@ -38082,6 +43787,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_EPSFILTERSPEC
 Language=English
+An invalid FILTERSPEC was found in the QOS provider-specific buffer.
+.
+Language=Spanish
 An invalid FILTERSPEC was found in the QOS provider-specific buffer.
 .
 Language=Russian
@@ -38104,6 +43812,9 @@ SymbolicName=WSA_QOS_ESDMODEOBJ
 Language=English
 An invalid shape discard mode object was found in the QOS provider-specific buffer.
 .
+Language=Spanish
+An invalid shape discard mode object was found in the QOS provider-specific buffer.
+.
 Language=Russian
 An invalid shape discard mode object was found in the QOS provider-specific buffer.
 .
@@ -38122,6 +43833,9 @@ Severity=Success
 Facility=System
 SymbolicName=WSA_QOS_ESHAPERATEOBJ
 Language=English
+An invalid shaping rate object was found in the QOS provider-specific buffer.
+.
+Language=Spanish
 An invalid shaping rate object was found in the QOS provider-specific buffer.
 .
 Language=Russian
@@ -38144,6 +43858,9 @@ SymbolicName=WSA_QOS_RESERVED_PETYPE
 Language=English
 A reserved policy element was found in the QOS provider-specific buffer.
 .
+Language=Spanish
+A reserved policy element was found in the QOS provider-specific buffer.
+.
 Language=Russian
 A reserved policy element was found in the QOS provider-specific buffer.
 .
@@ -38162,6 +43879,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_QM_POLICY_EXISTS
 Language=English
+The specified quick mode policy already exists.
+.
+Language=Spanish
 The specified quick mode policy already exists.
 .
 Language=Russian
@@ -38184,6 +43904,9 @@ SymbolicName=ERROR_IPSEC_QM_POLICY_NOT_FOUND
 Language=English
 The specified quick mode policy was not found.
 .
+Language=Spanish
+The specified quick mode policy was not found.
+.
 Language=Russian
 The specified quick mode policy was not found.
 .
@@ -38202,6 +43925,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_QM_POLICY_IN_USE
 Language=English
+The specified quick mode policy is being used.
+.
+Language=Spanish
 The specified quick mode policy is being used.
 .
 Language=Russian
@@ -38224,6 +43950,9 @@ SymbolicName=ERROR_IPSEC_MM_POLICY_EXISTS
 Language=English
 The specified main mode policy already exists.
 .
+Language=Spanish
+The specified main mode policy already exists.
+.
 Language=Russian
 The specified main mode policy already exists.
 .
@@ -38242,6 +43971,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_MM_POLICY_NOT_FOUND
 Language=English
+The specified main mode policy was not found.
+.
+Language=Spanish
 The specified main mode policy was not found.
 .
 Language=Russian
@@ -38264,6 +43996,9 @@ SymbolicName=ERROR_IPSEC_MM_POLICY_IN_USE
 Language=English
 The specified main mode policy is being used.
 .
+Language=Spanish
+The specified main mode policy is being used.
+.
 Language=Russian
 The specified main mode policy is being used.
 .
@@ -38282,6 +44017,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_MM_FILTER_EXISTS
 Language=English
+The specified main mode filter already exists.
+.
+Language=Spanish
 The specified main mode filter already exists.
 .
 Language=Russian
@@ -38304,6 +44042,9 @@ SymbolicName=ERROR_IPSEC_MM_FILTER_NOT_FOUND
 Language=English
 The specified main mode filter was not found.
 .
+Language=Spanish
+The specified main mode filter was not found.
+.
 Language=Russian
 The specified main mode filter was not found.
 .
@@ -38322,6 +44063,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_TRANSPORT_FILTER_EXISTS
 Language=English
+The specified transport mode filter already exists.
+.
+Language=Spanish
 The specified transport mode filter already exists.
 .
 Language=Russian
@@ -38344,6 +44088,9 @@ SymbolicName=ERROR_IPSEC_TRANSPORT_FILTER_NOT_FOUND
 Language=English
 The specified transport mode filter does not exist.
 .
+Language=Spanish
+The specified transport mode filter does not exist.
+.
 Language=Russian
 The specified transport mode filter does not exist.
 .
@@ -38362,6 +44109,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_MM_AUTH_EXISTS
 Language=English
+The specified main mode authentication list exists.
+.
+Language=Spanish
 The specified main mode authentication list exists.
 .
 Language=Russian
@@ -38384,6 +44134,9 @@ SymbolicName=ERROR_IPSEC_MM_AUTH_NOT_FOUND
 Language=English
 The specified main mode authentication list was not found.
 .
+Language=Spanish
+The specified main mode authentication list was not found.
+.
 Language=Russian
 The specified main mode authentication list was not found.
 .
@@ -38402,6 +44155,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_MM_AUTH_IN_USE
 Language=English
+The specified quick mode policy is being used.
+.
+Language=Spanish
 The specified quick mode policy is being used.
 .
 Language=Russian
@@ -38424,6 +44180,9 @@ SymbolicName=ERROR_IPSEC_DEFAULT_MM_POLICY_NOT_FOUND
 Language=English
 The specified main mode policy was not found.
 .
+Language=Spanish
+The specified main mode policy was not found.
+.
 Language=Russian
 The specified main mode policy was not found.
 .
@@ -38442,6 +44201,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_DEFAULT_MM_AUTH_NOT_FOUND
 Language=English
+The specified quick mode policy was not found.
+.
+Language=Spanish
 The specified quick mode policy was not found.
 .
 Language=Russian
@@ -38464,6 +44226,9 @@ SymbolicName=ERROR_IPSEC_DEFAULT_QM_POLICY_NOT_FOUND
 Language=English
 The manifest file contains one or more syntax errors.
 .
+Language=Spanish
+The manifest file contains one or more syntax errors.
+.
 Language=Russian
 The manifest file contains one or more syntax errors.
 .
@@ -38482,6 +44247,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_TUNNEL_FILTER_EXISTS
 Language=English
+The application attempted to activate a disabled activation context.
+.
+Language=Spanish
 The application attempted to activate a disabled activation context.
 .
 Language=Russian
@@ -38504,6 +44272,9 @@ SymbolicName=ERROR_IPSEC_TUNNEL_FILTER_NOT_FOUND
 Language=English
 The requested lookup key was not found in any active activation context.
 .
+Language=Spanish
+The requested lookup key was not found in any active activation context.
+.
 Language=Russian
 The requested lookup key was not found in any active activation context.
 .
@@ -38522,6 +44293,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_MM_FILTER_PENDING_DELETION
 Language=English
+The Main Mode filter is pending deletion.
+.
+Language=Spanish
 The Main Mode filter is pending deletion.
 .
 Language=Russian
@@ -38544,6 +44318,9 @@ SymbolicName=ERROR_IPSEC_TRANSPORT_FILTER_PENDING_DELETION
 Language=English
 The transport filter is pending deletion.
 .
+Language=Spanish
+The transport filter is pending deletion.
+.
 Language=Russian
 The transport filter is pending deletion.
 .
@@ -38562,6 +44339,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_TUNNEL_FILTER_PENDING_DELETION
 Language=English
+The tunnel filter is pending deletion.
+.
+Language=Spanish
 The tunnel filter is pending deletion.
 .
 Language=Russian
@@ -38584,6 +44364,9 @@ SymbolicName=ERROR_IPSEC_MM_POLICY_PENDING_DELETION
 Language=English
 The Main Mode policy is pending deletion.
 .
+Language=Spanish
+The Main Mode policy is pending deletion.
+.
 Language=Russian
 The Main Mode policy is pending deletion.
 .
@@ -38602,6 +44385,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_MM_AUTH_PENDING_DELETION
 Language=English
+The Main Mode authentication bundle is pending deletion.
+.
+Language=Spanish
 The Main Mode authentication bundle is pending deletion.
 .
 Language=Russian
@@ -38624,6 +44410,9 @@ SymbolicName=ERROR_IPSEC_QM_POLICY_PENDING_DELETION
 Language=English
 The Quick Mode policy is pending deletion.
 .
+Language=Spanish
+The Quick Mode policy is pending deletion.
+.
 Language=Russian
 The Quick Mode policy is pending deletion.
 .
@@ -38642,6 +44431,9 @@ Severity=Success
 Facility=System
 SymbolicName=WARNING_IPSEC_MM_POLICY_PRUNED
 Language=English
+The Main Mode policy was successfully added, but some of the requested offers are not supported.
+.
+Language=Spanish
 The Main Mode policy was successfully added, but some of the requested offers are not supported.
 .
 Language=Russian
@@ -38664,6 +44456,9 @@ SymbolicName=WARNING_IPSEC_QM_POLICY_PRUNED
 Language=English
 The Quick Mode policy was successfully added, but some of the requested offers are not supported.
 .
+Language=Spanish
+The Quick Mode policy was successfully added, but some of the requested offers are not supported.
+.
 Language=Russian
 The Quick Mode policy was successfully added, but some of the requested offers are not supported.
 .
@@ -38682,6 +44477,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_AUTH_FAIL
 Language=English
+IKE authentication credentials are unacceptable.
+.
+Language=Spanish
 IKE authentication credentials are unacceptable.
 .
 Language=Russian
@@ -38704,6 +44502,9 @@ SymbolicName=ERROR_IPSEC_IKE_ATTRIB_FAIL
 Language=English
 IKE security attributes are unacceptable.
 .
+Language=Spanish
+IKE security attributes are unacceptable.
+.
 Language=Russian
 IKE security attributes are unacceptable.
 .
@@ -38722,6 +44523,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_NEGOTIATION_PENDING
 Language=English
+IKE Negotiation in progress.
+.
+Language=Spanish
 IKE Negotiation in progress.
 .
 Language=Russian
@@ -38744,6 +44548,9 @@ SymbolicName=ERROR_IPSEC_IKE_GENERAL_PROCESSING_ERROR
 Language=English
 General processing error.
 .
+Language=Spanish
+General processing error.
+.
 Language=Russian
 General processing error.
 .
@@ -38762,6 +44569,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_TIMED_OUT
 Language=English
+Negotiation timed out.
+.
+Language=Spanish
 Negotiation timed out.
 .
 Language=Russian
@@ -38784,6 +44594,9 @@ SymbolicName=ERROR_IPSEC_IKE_NO_CERT
 Language=English
 IKE failed to find valid machine certificate.
 .
+Language=Spanish
+IKE failed to find valid machine certificate.
+.
 Language=Russian
 IKE failed to find valid machine certificate.
 .
@@ -38802,6 +44615,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_SA_DELETED
 Language=English
+IKE SA deleted by peer before establishment completed.
+.
+Language=Spanish
 IKE SA deleted by peer before establishment completed.
 .
 Language=Russian
@@ -38824,6 +44640,9 @@ SymbolicName=ERROR_IPSEC_IKE_SA_REAPED
 Language=English
 IKE SA deleted before establishment completed.
 .
+Language=Spanish
+IKE SA deleted before establishment completed.
+.
 Language=Russian
 IKE SA deleted before establishment completed.
 .
@@ -38842,6 +44661,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_MM_ACQUIRE_DROP
 Language=English
+Negotiation request sat in Queue too long.
+.
+Language=Spanish
 Negotiation request sat in Queue too long.
 .
 Language=Russian
@@ -38864,6 +44686,9 @@ SymbolicName=ERROR_IPSEC_IKE_QM_ACQUIRE_DROP
 Language=English
 Negotiation request sat in Queue too long.
 .
+Language=Spanish
+Negotiation request sat in Queue too long.
+.
 Language=Russian
 Negotiation request sat in Queue too long.
 .
@@ -38882,6 +44707,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_QUEUE_DROP_MM
 Language=English
+Negotiation request sat in Queue too long.
+.
+Language=Spanish
 Negotiation request sat in Queue too long.
 .
 Language=Russian
@@ -38904,6 +44732,9 @@ SymbolicName=ERROR_IPSEC_IKE_QUEUE_DROP_NO_MM
 Language=English
 Negotiation request sat in Queue too long.
 .
+Language=Spanish
+Negotiation request sat in Queue too long.
+.
 Language=Russian
 Negotiation request sat in Queue too long.
 .
@@ -38922,6 +44753,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_DROP_NO_RESPONSE
 Language=English
+No response from peer.
+.
+Language=Spanish
 No response from peer.
 .
 Language=Russian
@@ -38944,6 +44778,9 @@ SymbolicName=ERROR_IPSEC_IKE_MM_DELAY_DROP
 Language=English
 Negotiation took too long.
 .
+Language=Spanish
+Negotiation took too long.
+.
 Language=Russian
 Negotiation took too long.
 .
@@ -38962,6 +44799,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_QM_DELAY_DROP
 Language=English
+Negotiation took too long.
+.
+Language=Spanish
 Negotiation took too long.
 .
 Language=Russian
@@ -38984,6 +44824,9 @@ SymbolicName=ERROR_IPSEC_IKE_ERROR
 Language=English
 Unknown error occurred.
 .
+Language=Spanish
+Unknown error occurred.
+.
 Language=Russian
 Unknown error occurred.
 .
@@ -39002,6 +44845,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_CRL_FAILED
 Language=English
+Certificate Revocation Check failed.
+.
+Language=Spanish
 Certificate Revocation Check failed.
 .
 Language=Russian
@@ -39024,6 +44870,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_KEY_USAGE
 Language=English
 Invalid certificate key usage.
 .
+Language=Spanish
+Invalid certificate key usage.
+.
 Language=Russian
 Invalid certificate key usage.
 .
@@ -39042,6 +44891,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_CERT_TYPE
 Language=English
+Invalid certificate type.
+.
+Language=Spanish
 Invalid certificate type.
 .
 Language=Russian
@@ -39064,6 +44916,9 @@ SymbolicName=ERROR_IPSEC_IKE_NO_PRIVATE_KEY
 Language=English
 No private key associated with machine certificate.
 .
+Language=Spanish
+No private key associated with machine certificate.
+.
 Language=Russian
 No private key associated with machine certificate.
 .
@@ -39082,6 +44937,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_DH_FAIL
 Language=English
+Failure in Diffie-Hellman computation.
+.
+Language=Spanish
 Failure in Diffie-Hellman computation.
 .
 Language=Russian
@@ -39104,6 +44962,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_HEADER
 Language=English
 Invalid header.
 .
+Language=Spanish
+Invalid header.
+.
 Language=Russian
 Invalid header.
 .
@@ -39122,6 +44983,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_NO_POLICY
 Language=English
+No policy configured.
+.
+Language=Spanish
 No policy configured.
 .
 Language=Russian
@@ -39144,6 +45008,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_SIGNATURE
 Language=English
 Failed to verify signature.
 .
+Language=Spanish
+Failed to verify signature.
+.
 Language=Russian
 Failed to verify signature.
 .
@@ -39162,6 +45029,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_KERBEROS_ERROR
 Language=English
+Failed to authenticate using Kerberos.
+.
+Language=Spanish
 Failed to authenticate using Kerberos.
 .
 Language=Russian
@@ -39184,6 +45054,9 @@ SymbolicName=ERROR_IPSEC_IKE_NO_PUBLIC_KEY
 Language=English
 Peer's certificate did not have a public key.
 .
+Language=Spanish
+Peer's certificate did not have a public key.
+.
 Language=Russian
 Peer's certificate did not have a public key.
 .
@@ -39202,6 +45075,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR
 Language=English
+Error processing error payload.
+.
+Language=Spanish
 Error processing error payload.
 .
 Language=Russian
@@ -39224,6 +45100,9 @@ SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_SA
 Language=English
 Error processing SA payload.
 .
+Language=Spanish
+Error processing SA payload.
+.
 Language=Russian
 Error processing SA payload.
 .
@@ -39242,6 +45121,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_PROP
 Language=English
+Error processing Proposal payload.
+.
+Language=Spanish
 Error processing Proposal payload.
 .
 Language=Russian
@@ -39264,6 +45146,9 @@ SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_TRANS
 Language=English
 Error processing Transform payload.
 .
+Language=Spanish
+Error processing Transform payload.
+.
 Language=Russian
 Error processing Transform payload.
 .
@@ -39282,6 +45167,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_KE
 Language=English
+Error processing KE payload.
+.
+Language=Spanish
 Error processing KE payload.
 .
 Language=Russian
@@ -39304,6 +45192,9 @@ SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_ID
 Language=English
 Error processing ID payload.
 .
+Language=Spanish
+Error processing ID payload.
+.
 Language=Russian
 Error processing ID payload.
 .
@@ -39322,6 +45213,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_CERT
 Language=English
+Error processing Cert payload.
+.
+Language=Spanish
 Error processing Cert payload.
 .
 Language=Russian
@@ -39344,6 +45238,9 @@ SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_CERT_REQ
 Language=English
 Error processing Certificate Request payload.
 .
+Language=Spanish
+Error processing Certificate Request payload.
+.
 Language=Russian
 Error processing Certificate Request payload.
 .
@@ -39362,6 +45259,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_HASH
 Language=English
+Error processing Hash payload.
+.
+Language=Spanish
 Error processing Hash payload.
 .
 Language=Russian
@@ -39384,6 +45284,9 @@ SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_SIG
 Language=English
 Error processing Signature payload.
 .
+Language=Spanish
+Error processing Signature payload.
+.
 Language=Russian
 Error processing Signature payload.
 .
@@ -39402,6 +45305,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_NONCE
 Language=English
+Error processing Nonce payload.
+.
+Language=Spanish
 Error processing Nonce payload.
 .
 Language=Russian
@@ -39424,6 +45330,9 @@ SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_NOTIFY
 Language=English
 Error processing Notify payload.
 .
+Language=Spanish
+Error processing Notify payload.
+.
 Language=Russian
 Error processing Notify payload.
 .
@@ -39442,6 +45351,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_DELETE
 Language=English
+Error processing Delete Payload.
+.
+Language=Spanish
 Error processing Delete Payload.
 .
 Language=Russian
@@ -39464,6 +45376,9 @@ SymbolicName=ERROR_IPSEC_IKE_PROCESS_ERR_VENDOR
 Language=English
 Error processing VendorId payload.
 .
+Language=Spanish
+Error processing VendorId payload.
+.
 Language=Russian
 Error processing VendorId payload.
 .
@@ -39482,6 +45397,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_PAYLOAD
 Language=English
+Invalid payload received.
+.
+Language=Spanish
 Invalid payload received.
 .
 Language=Russian
@@ -39504,6 +45422,9 @@ SymbolicName=ERROR_IPSEC_IKE_LOAD_SOFT_SA
 Language=English
 Soft SA loaded.
 .
+Language=Spanish
+Soft SA loaded.
+.
 Language=Russian
 Soft SA loaded.
 .
@@ -39522,6 +45443,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_SOFT_SA_TORN_DOWN
 Language=English
+Soft SA torn down.
+.
+Language=Spanish
 Soft SA torn down.
 .
 Language=Russian
@@ -39544,6 +45468,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_COOKIE
 Language=English
 Invalid cookie received.
 .
+Language=Spanish
+Invalid cookie received.
+.
 Language=Russian
 Invalid cookie received.
 .
@@ -39562,6 +45489,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_NO_PEER_CERT
 Language=English
+Peer failed to send valid machine certificate.
+.
+Language=Spanish
 Peer failed to send valid machine certificate.
 .
 Language=Russian
@@ -39584,6 +45514,9 @@ SymbolicName=ERROR_IPSEC_IKE_PEER_CRL_FAILED
 Language=English
 Certification Revocation check of peer's certificate failed.
 .
+Language=Spanish
+Certification Revocation check of peer's certificate failed.
+.
 Language=Russian
 Certification Revocation check of peer's certificate failed.
 .
@@ -39602,6 +45535,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_POLICY_CHANGE
 Language=English
+New policy invalidated SAs formed with old policy.
+.
+Language=Spanish
 New policy invalidated SAs formed with old policy.
 .
 Language=Russian
@@ -39624,6 +45560,9 @@ SymbolicName=ERROR_IPSEC_IKE_NO_MM_POLICY
 Language=English
 There is no available Main Mode IKE policy.
 .
+Language=Spanish
+There is no available Main Mode IKE policy.
+.
 Language=Russian
 There is no available Main Mode IKE policy.
 .
@@ -39642,6 +45581,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_NOTCBPRIV
 Language=English
+Failed to enabled TCB privilege.
+.
+Language=Spanish
 Failed to enabled TCB privilege.
 .
 Language=Russian
@@ -39664,6 +45606,9 @@ SymbolicName=ERROR_IPSEC_IKE_SECLOADFAIL
 Language=English
 Failed to load SECURITY.DLL.
 .
+Language=Spanish
+Failed to load SECURITY.DLL.
+.
 Language=Russian
 Failed to load SECURITY.DLL.
 .
@@ -39682,6 +45627,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_FAILSSPINIT
 Language=English
+Failed to obtain security function table dispatch address from SSPI.
+.
+Language=Spanish
 Failed to obtain security function table dispatch address from SSPI.
 .
 Language=Russian
@@ -39704,6 +45652,9 @@ SymbolicName=ERROR_IPSEC_IKE_FAILQUERYSSP
 Language=English
 Failed to query Kerberos package to obtain max token size.
 .
+Language=Spanish
+Failed to query Kerberos package to obtain max token size.
+.
 Language=Russian
 Failed to query Kerberos package to obtain max token size.
 .
@@ -39722,6 +45673,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_SRVACQFAIL
 Language=English
+Failed to obtain Kerberos server credentials for ISAKMP/ERROR_IPSEC_IKE service. Kerberos authentication will not function. The most likely reason for this is lack of domain membership. This is normal if your computer is a member of a workgroup.
+.
+Language=Spanish
 Failed to obtain Kerberos server credentials for ISAKMP/ERROR_IPSEC_IKE service. Kerberos authentication will not function. The most likely reason for this is lack of domain membership. This is normal if your computer is a member of a workgroup.
 .
 Language=Russian
@@ -39744,6 +45698,9 @@ SymbolicName=ERROR_IPSEC_IKE_SRVQUERYCRED
 Language=English
 Failed to determine SSPI principal name for ISAKMP/ERROR_IPSEC_IKE service (QueryCredentialsAttributes).
 .
+Language=Spanish
+Failed to determine SSPI principal name for ISAKMP/ERROR_IPSEC_IKE service (QueryCredentialsAttributes).
+.
 Language=Russian
 Failed to determine SSPI principal name for ISAKMP/ERROR_IPSEC_IKE service (QueryCredentialsAttributes).
 .
@@ -39762,6 +45719,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_GETSPIFAIL
 Language=English
+Failed to obtain new SPI for the inbound SA from IPSec driver. The most common cause for this is that the driver does not have the correct filter. Check your policy to verify the filters.
+.
+Language=Spanish
 Failed to obtain new SPI for the inbound SA from IPSec driver. The most common cause for this is that the driver does not have the correct filter. Check your policy to verify the filters.
 .
 Language=Russian
@@ -39784,6 +45744,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_FILTER
 Language=English
 Given filter is invalid.
 .
+Language=Spanish
+Given filter is invalid.
+.
 Language=Russian
 Given filter is invalid.
 .
@@ -39802,6 +45765,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_OUT_OF_MEMORY
 Language=English
+Memory allocation failed.
+.
+Language=Spanish
 Memory allocation failed.
 .
 Language=Russian
@@ -39824,6 +45790,9 @@ SymbolicName=ERROR_IPSEC_IKE_ADD_UPDATE_KEY_FAILED
 Language=English
 Failed to add Security Association to IPSec Driver. The most common cause for this is if the IKE negotiation took too long to complete. If the problem persists, reduce the load on the faulting machine.
 .
+Language=Spanish
+Failed to add Security Association to IPSec Driver. The most common cause for this is if the IKE negotiation took too long to complete. If the problem persists, reduce the load on the faulting machine.
+.
 Language=Russian
 Failed to add Security Association to IPSec Driver. The most common cause for this is if the IKE negotiation took too long to complete. If the problem persists, reduce the load on the faulting machine.
 .
@@ -39842,6 +45811,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_POLICY
 Language=English
+Invalid policy.
+.
+Language=Spanish
 Invalid policy.
 .
 Language=Russian
@@ -39864,6 +45836,9 @@ SymbolicName=ERROR_IPSEC_IKE_UNKNOWN_DOI
 Language=English
 Invalid DOI.
 .
+Language=Spanish
+Invalid DOI.
+.
 Language=Russian
 Invalid DOI.
 .
@@ -39882,6 +45857,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_SITUATION
 Language=English
+Invalid situation.
+.
+Language=Spanish
 Invalid situation.
 .
 Language=Russian
@@ -39904,6 +45882,9 @@ SymbolicName=ERROR_IPSEC_IKE_DH_FAILURE
 Language=English
 Diffie-Hellman failure.
 .
+Language=Spanish
+Diffie-Hellman failure.
+.
 Language=Russian
 Diffie-Hellman failure.
 .
@@ -39922,6 +45903,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_GROUP
 Language=English
+Invalid Diffie-Hellman group.
+.
+Language=Spanish
 Invalid Diffie-Hellman group.
 .
 Language=Russian
@@ -39944,6 +45928,9 @@ SymbolicName=ERROR_IPSEC_IKE_ENCRYPT
 Language=English
 Error encrypting payload.
 .
+Language=Spanish
+Error encrypting payload.
+.
 Language=Russian
 Error encrypting payload.
 .
@@ -39962,6 +45949,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_DECRYPT
 Language=English
+Error decrypting payload.
+.
+Language=Spanish
 Error decrypting payload.
 .
 Language=Russian
@@ -39984,6 +45974,9 @@ SymbolicName=ERROR_IPSEC_IKE_POLICY_MATCH
 Language=English
 Policy match error.
 .
+Language=Spanish
+Policy match error.
+.
 Language=Russian
 Policy match error.
 .
@@ -40002,6 +45995,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_UNSUPPORTED_ID
 Language=English
+Unsupported ID.
+.
+Language=Spanish
 Unsupported ID.
 .
 Language=Russian
@@ -40024,6 +46020,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_HASH
 Language=English
 Hash verification failed.
 .
+Language=Spanish
+Hash verification failed.
+.
 Language=Russian
 Hash verification failed.
 .
@@ -40042,6 +46041,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_HASH_ALG
 Language=English
+Invalid hash algorithm.
+.
+Language=Spanish
 Invalid hash algorithm.
 .
 Language=Russian
@@ -40064,6 +46066,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_HASH_SIZE
 Language=English
 Invalid hash size.
 .
+Language=Spanish
+Invalid hash size.
+.
 Language=Russian
 Invalid hash size.
 .
@@ -40082,6 +46087,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_ENCRYPT_ALG
 Language=English
+Invalid encryption algorithm.
+.
+Language=Spanish
 Invalid encryption algorithm.
 .
 Language=Russian
@@ -40104,6 +46112,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_AUTH_ALG
 Language=English
 Invalid authentication algorithm.
 .
+Language=Spanish
+Invalid authentication algorithm.
+.
 Language=Russian
 Invalid authentication algorithm.
 .
@@ -40122,6 +46133,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_SIG
 Language=English
+Invalid certificate signature.
+.
+Language=Spanish
 Invalid certificate signature.
 .
 Language=Russian
@@ -40144,6 +46158,9 @@ SymbolicName=ERROR_IPSEC_IKE_LOAD_FAILED
 Language=English
 Load failed.
 .
+Language=Spanish
+Load failed.
+.
 Language=Russian
 Load failed.
 .
@@ -40162,6 +46179,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_RPC_DELETE
 Language=English
+Deleted via RPC call.
+.
+Language=Spanish
 Deleted via RPC call.
 .
 Language=Russian
@@ -40184,6 +46204,9 @@ SymbolicName=ERROR_IPSEC_IKE_BENIGN_REINIT
 Language=English
 Temporary state created to perform reinit. This is not a real failure.
 .
+Language=Spanish
+Temporary state created to perform reinit. This is not a real failure.
+.
 Language=Russian
 Temporary state created to perform reinit. This is not a real failure.
 .
@@ -40202,6 +46225,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_INVALID_RESPONDER_LIFETIME_NOTIFY
 Language=English
+The lifetime value received in the Responder Lifetime Notify is below the Windows 2000 configured minimum value. Please fix the policy on the peer machine.
+.
+Language=Spanish
 The lifetime value received in the Responder Lifetime Notify is below the Windows 2000 configured minimum value. Please fix the policy on the peer machine.
 .
 Language=Russian
@@ -40224,6 +46250,9 @@ SymbolicName=ERROR_IPSEC_IKE_INVALID_CERT_KEYLEN
 Language=English
 Key length in certificate is too small for configured security requirements.
 .
+Language=Spanish
+Key length in certificate is too small for configured security requirements.
+.
 Language=Russian
 Key length in certificate is too small for configured security requirements.
 .
@@ -40242,6 +46271,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_MM_LIMIT
 Language=English
+Max number of established MM SAs to peer exceeded.
+.
+Language=Spanish
 Max number of established MM SAs to peer exceeded.
 .
 Language=Russian
@@ -40264,6 +46296,9 @@ SymbolicName=ERROR_IPSEC_IKE_NEGOTIATION_DISABLED
 Language=English
 IKE received a policy that disables negotiation.
 .
+Language=Spanish
+IKE received a policy that disables negotiation.
+.
 Language=Russian
 IKE received a policy that disables negotiation.
 .
@@ -40282,6 +46317,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_IPSEC_IKE_NEG_STATUS_END
 Language=English
+ERROR_IPSEC_IKE_NEG_STATUS_END
+.
+Language=Spanish
 ERROR_IPSEC_IKE_NEG_STATUS_END
 .
 Language=Russian
@@ -40304,6 +46342,9 @@ SymbolicName=ERROR_SXS_SECTION_NOT_FOUND
 Language=English
 The requested section was not present in the activation context.
 .
+Language=Spanish
+The requested section was not present in the activation context.
+.
 Language=Russian
 The requested section was not present in the activation context.
 .
@@ -40322,6 +46363,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_CANT_GEN_ACTCTX
 Language=English
+This application has failed to start because the application configuration is incorrect. Reinstalling the application may fix this problem.
+.
+Language=Spanish
 This application has failed to start because the application configuration is incorrect. Reinstalling the application may fix this problem.
 .
 Language=Russian
@@ -40344,6 +46388,9 @@ SymbolicName=ERROR_SXS_INVALID_ACTCTXDATA_FORMAT
 Language=English
 The application binding data format is invalid.
 .
+Language=Spanish
+The application binding data format is invalid.
+.
 Language=Russian
 The application binding data format is invalid.
 .
@@ -40362,6 +46409,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_ASSEMBLY_NOT_FOUND
 Language=English
+The referenced assembly is not installed on your system.
+.
+Language=Spanish
 The referenced assembly is not installed on your system.
 .
 Language=Russian
@@ -40384,6 +46434,9 @@ SymbolicName=ERROR_SXS_MANIFEST_FORMAT_ERROR
 Language=English
 The manifest file does not begin with the required tag and format information.
 .
+Language=Spanish
+The manifest file does not begin with the required tag and format information.
+.
 Language=Russian
 The manifest file does not begin with the required tag and format information.
 .
@@ -40402,6 +46455,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_MANIFEST_PARSE_ERROR
 Language=English
+The manifest file contains one or more syntax errors.
+.
+Language=Spanish
 The manifest file contains one or more syntax errors.
 .
 Language=Russian
@@ -40424,6 +46480,9 @@ SymbolicName=ERROR_SXS_ACTIVATION_CONTEXT_DISABLED
 Language=English
 The application attempted to activate a disabled activation context.
 .
+Language=Spanish
+The application attempted to activate a disabled activation context.
+.
 Language=Russian
 The application attempted to activate a disabled activation context.
 .
@@ -40442,6 +46501,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_KEY_NOT_FOUND
 Language=English
+The requested lookup key was not found in any active activation context.
+.
+Language=Spanish
 The requested lookup key was not found in any active activation context.
 .
 Language=Russian
@@ -40464,6 +46526,9 @@ SymbolicName=ERROR_SXS_VERSION_CONFLICT
 Language=English
 A component version required by the application conflicts with another component version already active.
 .
+Language=Spanish
+A component version required by the application conflicts with another component version already active.
+.
 Language=Russian
 A component version required by the application conflicts with another component version already active.
 .
@@ -40482,6 +46547,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_WRONG_SECTION_TYPE
 Language=English
+The type requested activation context section does not match the query API used.
+.
+Language=Spanish
 The type requested activation context section does not match the query API used.
 .
 Language=Russian
@@ -40504,6 +46572,9 @@ SymbolicName=ERROR_SXS_THREAD_QUERIES_DISABLED
 Language=English
 Lack of system resources has required isolated activation to be disabled for the current thread of execution.
 .
+Language=Spanish
+Lack of system resources has required isolated activation to be disabled for the current thread of execution.
+.
 Language=Russian
 Lack of system resources has required isolated activation to be disabled for the current thread of execution.
 .
@@ -40522,6 +46593,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET
 Language=English
+An attempt to set the process default activation context failed because the process default activation context was already set.
+.
+Language=Spanish
 An attempt to set the process default activation context failed because the process default activation context was already set.
 .
 Language=Russian
@@ -40544,6 +46618,9 @@ SymbolicName=ERROR_SXS_UNKNOWN_ENCODING_GROUP
 Language=English
 The encoding group identifier specified is not recognized.
 .
+Language=Spanish
+The encoding group identifier specified is not recognized.
+.
 Language=Russian
 The encoding group identifier specified is not recognized.
 .
@@ -40562,6 +46639,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_UNKNOWN_ENCODING
 Language=English
+The encoding requested is not recognized.
+.
+Language=Spanish
 The encoding requested is not recognized.
 .
 Language=Russian
@@ -40584,6 +46664,9 @@ SymbolicName=ERROR_SXS_INVALID_XML_NAMESPACE_URI
 Language=English
 The manifest contains a reference to an invalid URI.
 .
+Language=Spanish
+The manifest contains a reference to an invalid URI.
+.
 Language=Russian
 The manifest contains a reference to an invalid URI.
 .
@@ -40602,6 +46685,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_ROOT_MANIFEST_DEPENDENCY_NOT_INSTALLED
 Language=English
+The application manifest contains a reference to a dependent assembly which is not installed.
+.
+Language=Spanish
 The application manifest contains a reference to a dependent assembly which is not installed.
 .
 Language=Russian
@@ -40624,6 +46710,9 @@ SymbolicName=ERROR_SXS_LEAF_MANIFEST_DEPENDENCY_NOT_INSTALLED
 Language=English
 The manifest for an assembly used by the application has a reference to a dependent assembly which is not installed.
 .
+Language=Spanish
+The manifest for an assembly used by the application has a reference to a dependent assembly which is not installed.
+.
 Language=Russian
 The manifest for an assembly used by the application has a reference to a dependent assembly which is not installed.
 .
@@ -40642,6 +46731,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_INVALID_ASSEMBLY_IDENTITY_ATTRIBUTE
 Language=English
+The manifest contains an attribute for the assembly identity which is not valid.
+.
+Language=Spanish
 The manifest contains an attribute for the assembly identity which is not valid.
 .
 Language=Russian
@@ -40664,6 +46756,9 @@ SymbolicName=ERROR_SXS_MANIFEST_MISSING_REQUIRED_DEFAULT_NAMESPACE
 Language=English
 The manifest is missing the required default namespace specification on the assembly element.
 .
+Language=Spanish
+The manifest is missing the required default namespace specification on the assembly element.
+.
 Language=Russian
 The manifest is missing the required default namespace specification on the assembly element.
 .
@@ -40682,6 +46777,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_MANIFEST_INVALID_REQUIRED_DEFAULT_NAMESPACE
 Language=English
+The manifest has a default namespace specified on the assembly element but its value is not \"urn:schemas-microsoft-com:asm.v1\".
+.
+Language=Spanish
 The manifest has a default namespace specified on the assembly element but its value is not \"urn:schemas-microsoft-com:asm.v1\".
 .
 Language=Russian
@@ -40704,6 +46802,9 @@ SymbolicName=ERROR_SXS_PRIVATE_MANIFEST_CROSS_PATH_WITH_REPARSE_POINT
 Language=English
 The private manifest probe has crossed the reparse-point-associated path.
 .
+Language=Spanish
+The private manifest probe has crossed the reparse-point-associated path.
+.
 Language=Russian
 The private manifest probe has crossed the reparse-point-associated path.
 .
@@ -40722,6 +46823,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_DUPLICATE_DLL_NAME
 Language=English
+Two or more components referenced directly or indirectly by the application manifest have files by the same name.
+.
+Language=Spanish
 Two or more components referenced directly or indirectly by the application manifest have files by the same name.
 .
 Language=Russian
@@ -40744,6 +46848,9 @@ SymbolicName=ERROR_SXS_DUPLICATE_WINDOWCLASS_NAME
 Language=English
 Two or more components referenced directly or indirectly by the application manifest have window classes with the same name.
 .
+Language=Spanish
+Two or more components referenced directly or indirectly by the application manifest have window classes with the same name.
+.
 Language=Russian
 Two or more components referenced directly or indirectly by the application manifest have window classes with the same name.
 .
@@ -40762,6 +46869,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_DUPLICATE_CLSID
 Language=English
+Two or more components referenced directly or indirectly by the application manifest have the same COM server CLSIDs.
+.
+Language=Spanish
 Two or more components referenced directly or indirectly by the application manifest have the same COM server CLSIDs.
 .
 Language=Russian
@@ -40784,6 +46894,9 @@ SymbolicName=ERROR_SXS_DUPLICATE_IID
 Language=English
 Two or more components referenced directly or indirectly by the application manifest have proxies for the same COM interface IIDs.
 .
+Language=Spanish
+Two or more components referenced directly or indirectly by the application manifest have proxies for the same COM interface IIDs.
+.
 Language=Russian
 Two or more components referenced directly or indirectly by the application manifest have proxies for the same COM interface IIDs.
 .
@@ -40802,6 +46915,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_DUPLICATE_TLBID
 Language=English
+Two or more components referenced directly or indirectly by the application manifest have the same COM type library TLBIDs.
+.
+Language=Spanish
 Two or more components referenced directly or indirectly by the application manifest have the same COM type library TLBIDs.
 .
 Language=Russian
@@ -40824,6 +46940,9 @@ SymbolicName=ERROR_SXS_DUPLICATE_PROGID
 Language=English
 Two or more components referenced directly or indirectly by the application manifest have the same COM ProgIDs.
 .
+Language=Spanish
+Two or more components referenced directly or indirectly by the application manifest have the same COM ProgIDs.
+.
 Language=Russian
 Two or more components referenced directly or indirectly by the application manifest have the same COM ProgIDs.
 .
@@ -40842,6 +46961,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_DUPLICATE_ASSEMBLY_NAME
 Language=English
+Two or more components referenced directly or indirectly by the application manifest are different versions of the same component which is not permitted.
+.
+Language=Spanish
 Two or more components referenced directly or indirectly by the application manifest are different versions of the same component which is not permitted.
 .
 Language=Russian
@@ -40864,6 +46986,9 @@ SymbolicName=ERROR_SXS_FILE_HASH_MISMATCH
 Language=English
 A component's file does not match the verification information present in the component manifest.
 .
+Language=Spanish
+A component's file does not match the verification information present in the component manifest.
+.
 Language=Russian
 A component's file does not match the verification information present in the component manifest.
 .
@@ -40882,6 +47007,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_POLICY_PARSE_ERROR
 Language=English
+The policy manifest contains one or more syntax errors.
+.
+Language=Spanish
 The policy manifest contains one or more syntax errors.
 .
 Language=Russian
@@ -40904,6 +47032,9 @@ SymbolicName=ERROR_SXS_XML_E_MISSINGQUOTE
 Language=English
 Manifest Parse Error : A string literal was expected, but no opening quote character was found.
 .
+Language=Spanish
+Manifest Parse Error : A string literal was expected, but no opening quote character was found.
+.
 Language=Russian
 Manifest Parse Error : A string literal was expected, but no opening quote character was found.
 .
@@ -40922,6 +47053,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_COMMENTSYNTAX
 Language=English
+Manifest Parse Error : Incorrect syntax was used in a comment.
+.
+Language=Spanish
 Manifest Parse Error : Incorrect syntax was used in a comment.
 .
 Language=Russian
@@ -40944,6 +47078,9 @@ SymbolicName=ERROR_SXS_XML_E_BADSTARTNAMECHAR
 Language=English
 Manifest Parse Error : A name was started with an invalid character.
 .
+Language=Spanish
+Manifest Parse Error : A name was started with an invalid character.
+.
 Language=Russian
 Manifest Parse Error : A name was started with an invalid character.
 .
@@ -40962,6 +47099,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_BADNAMECHAR
 Language=English
+Manifest Parse Error : A name contained an invalid character.
+.
+Language=Spanish
 Manifest Parse Error : A name contained an invalid character.
 .
 Language=Russian
@@ -40984,6 +47124,9 @@ SymbolicName=ERROR_SXS_XML_E_BADCHARINSTRING
 Language=English
 Manifest Parse Error : A string literal contained an invalid character.
 .
+Language=Spanish
+Manifest Parse Error : A string literal contained an invalid character.
+.
 Language=Russian
 Manifest Parse Error : A string literal contained an invalid character.
 .
@@ -41002,6 +47145,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_XMLDECLSYNTAX
 Language=English
+Manifest Parse Error : Invalid syntax for an XML declaration.
+.
+Language=Spanish
 Manifest Parse Error : Invalid syntax for an XML declaration.
 .
 Language=Russian
@@ -41024,6 +47170,9 @@ SymbolicName=ERROR_SXS_XML_E_BADCHARDATA
 Language=English
 Manifest Parse Error : An invalid character was found in text content.
 .
+Language=Spanish
+Manifest Parse Error : An invalid character was found in text content.
+.
 Language=Russian
 Manifest Parse Error : An invalid character was found in text content.
 .
@@ -41042,6 +47191,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_MISSINGWHITESPACE
 Language=English
+Manifest Parse Error : Required white space was missing.
+.
+Language=Spanish
 Manifest Parse Error : Required white space was missing.
 .
 Language=Russian
@@ -41064,6 +47216,9 @@ SymbolicName=ERROR_SXS_XML_E_EXPECTINGTAGEND
 Language=English
 Manifest Parse Error : The character '>' was expected.
 .
+Language=Spanish
+Manifest Parse Error : The character '>' was expected.
+.
 Language=Russian
 Manifest Parse Error : The character '>' was expected.
 .
@@ -41082,6 +47237,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_MISSINGSEMICOLON
 Language=English
+Manifest Parse Error : A semi colon character was expected.
+.
+Language=Spanish
 Manifest Parse Error : A semi colon character was expected.
 .
 Language=Russian
@@ -41104,6 +47262,9 @@ SymbolicName=ERROR_SXS_XML_E_UNBALANCEDPAREN
 Language=English
 Manifest Parse Error : Unbalanced parentheses.
 .
+Language=Spanish
+Manifest Parse Error : Unbalanced parentheses.
+.
 Language=Russian
 Manifest Parse Error : Unbalanced parentheses.
 .
@@ -41122,6 +47283,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_INTERNALERROR
 Language=English
+Manifest Parse Error : Internal error.
+.
+Language=Spanish
 Manifest Parse Error : Internal error.
 .
 Language=Russian
@@ -41144,6 +47308,9 @@ SymbolicName=ERROR_SXS_XML_E_UNEXPECTED_WHITESPACE
 Language=English
 Manifest Parse Error : White space is not allowed at this location.
 .
+Language=Spanish
+Manifest Parse Error : White space is not allowed at this location.
+.
 Language=Russian
 Manifest Parse Error : White space is not allowed at this location.
 .
@@ -41162,6 +47329,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_INCOMPLETE_ENCODING
 Language=English
+Manifest Parse Error : End of file reached in invalid state for current encoding.
+.
+Language=Spanish
 Manifest Parse Error : End of file reached in invalid state for current encoding.
 .
 Language=Russian
@@ -41184,6 +47354,9 @@ SymbolicName=ERROR_SXS_XML_E_MISSING_PAREN
 Language=English
 Manifest Parse Error : Missing parenthesis.
 .
+Language=Spanish
+Manifest Parse Error : Missing parenthesis.
+.
 Language=Russian
 Manifest Parse Error : Missing parenthesis.
 .
@@ -41202,6 +47375,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_EXPECTINGCLOSEQUOTE
 Language=English
+Manifest Parse Error : A single or double closing quote character (\' or \") is missing.
+.
+Language=Spanish
 Manifest Parse Error : A single or double closing quote character (\' or \") is missing.
 .
 Language=Russian
@@ -41224,6 +47400,9 @@ SymbolicName=ERROR_SXS_XML_E_MULTIPLE_COLONS
 Language=English
 Manifest Parse Error : Multiple colons are not allowed in a name.
 .
+Language=Spanish
+Manifest Parse Error : Multiple colons are not allowed in a name.
+.
 Language=Russian
 Manifest Parse Error : Multiple colons are not allowed in a name.
 .
@@ -41242,6 +47421,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_INVALID_DECIMAL
 Language=English
+Manifest Parse Error : Invalid character for decimal digit.
+.
+Language=Spanish
 Manifest Parse Error : Invalid character for decimal digit.
 .
 Language=Russian
@@ -41264,6 +47446,9 @@ SymbolicName=ERROR_SXS_XML_E_INVALID_HEXIDECIMAL
 Language=English
 Manifest Parse Error : Invalid character for hexadecimal digit.
 .
+Language=Spanish
+Manifest Parse Error : Invalid character for hexadecimal digit.
+.
 Language=Russian
 Manifest Parse Error : Invalid character for hexadecimal digit.
 .
@@ -41282,6 +47467,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_INVALID_UNICODE
 Language=English
+Manifest Parse Error : Invalid Unicode character value for this platform.
+.
+Language=Spanish
 Manifest Parse Error : Invalid Unicode character value for this platform.
 .
 Language=Russian
@@ -41304,6 +47492,9 @@ SymbolicName=ERROR_SXS_XML_E_WHITESPACEORQUESTIONMARK
 Language=English
 Manifest Parse Error : Expecting white space or '?'.
 .
+Language=Spanish
+Manifest Parse Error : Expecting white space or '?'.
+.
 Language=Russian
 Manifest Parse Error : Expecting white space or '?'.
 .
@@ -41322,6 +47513,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_UNEXPECTEDENDTAG
 Language=English
+Manifest Parse Error : End tag was not expected at this location.
+.
+Language=Spanish
 Manifest Parse Error : End tag was not expected at this location.
 .
 Language=Russian
@@ -41344,6 +47538,9 @@ SymbolicName=ERROR_SXS_XML_E_UNCLOSEDTAG
 Language=English
 Manifest Parse Error : The following tags were not closed: %1.
 .
+Language=Spanish
+Manifest Parse Error : The following tags were not closed: %1.
+.
 Language=Russian
 Manifest Parse Error : The following tags were not closed: %1.
 .
@@ -41362,6 +47559,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_DUPLICATEATTRIBUTE
 Language=English
+Manifest Parse Error : Duplicate attribute.
+.
+Language=Spanish
 Manifest Parse Error : Duplicate attribute.
 .
 Language=Russian
@@ -41384,6 +47584,9 @@ SymbolicName=ERROR_SXS_XML_E_MULTIPLEROOTS
 Language=English
 Manifest Parse Error : Only one top level element is allowed in an XML document.
 .
+Language=Spanish
+Manifest Parse Error : Only one top level element is allowed in an XML document.
+.
 Language=Russian
 Manifest Parse Error : Only one top level element is allowed in an XML document.
 .
@@ -41402,6 +47605,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_INVALIDATROOTLEVEL
 Language=English
+Manifest Parse Error : Invalid at the top level of the document.
+.
+Language=Spanish
 Manifest Parse Error : Invalid at the top level of the document.
 .
 Language=Russian
@@ -41424,6 +47630,9 @@ SymbolicName=ERROR_SXS_XML_E_BADXMLDECL
 Language=English
 Manifest Parse Error : Invalid XML declaration.
 .
+Language=Spanish
+Manifest Parse Error : Invalid XML declaration.
+.
 Language=Russian
 Manifest Parse Error : Invalid XML declaration.
 .
@@ -41442,6 +47651,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_MISSINGROOT
 Language=English
+Manifest Parse Error : XML document must have a top level element.
+.
+Language=Spanish
 Manifest Parse Error : XML document must have a top level element.
 .
 Language=Russian
@@ -41464,6 +47676,9 @@ SymbolicName=ERROR_SXS_XML_E_UNEXPECTEDEOF
 Language=English
 Manifest Parse Error : Unexpected end of file.
 .
+Language=Spanish
+Manifest Parse Error : Unexpected end of file.
+.
 Language=Russian
 Manifest Parse Error : Unexpected end of file.
 .
@@ -41482,6 +47697,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_BADPEREFINSUBSET
 Language=English
+Manifest Parse Error : Parameter entities cannot be used inside markup declarations in an internal subset.
+.
+Language=Spanish
 Manifest Parse Error : Parameter entities cannot be used inside markup declarations in an internal subset.
 .
 Language=Russian
@@ -41504,6 +47722,9 @@ SymbolicName=ERROR_SXS_XML_E_UNCLOSEDSTARTTAG
 Language=English
 Manifest Parse Error : Element was not closed.
 .
+Language=Spanish
+Manifest Parse Error : Element was not closed.
+.
 Language=Russian
 Manifest Parse Error : Element was not closed.
 .
@@ -41522,6 +47743,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_UNCLOSEDENDTAG
 Language=English
+Manifest Parse Error : End element was missing the character '>'.
+.
+Language=Spanish
 Manifest Parse Error : End element was missing the character '>'.
 .
 Language=Russian
@@ -41544,6 +47768,9 @@ SymbolicName=ERROR_SXS_XML_E_UNCLOSEDSTRING
 Language=English
 Manifest Parse Error : A string literal was not closed.
 .
+Language=Spanish
+Manifest Parse Error : A string literal was not closed.
+.
 Language=Russian
 Manifest Parse Error : A string literal was not closed.
 .
@@ -41562,6 +47789,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_UNCLOSEDCOMMENT
 Language=English
+Manifest Parse Error : A comment was not closed.
+.
+Language=Spanish
 Manifest Parse Error : A comment was not closed.
 .
 Language=Russian
@@ -41584,6 +47814,9 @@ SymbolicName=ERROR_SXS_XML_E_UNCLOSEDDECL
 Language=English
 Manifest Parse Error : A declaration was not closed.
 .
+Language=Spanish
+Manifest Parse Error : A declaration was not closed.
+.
 Language=Russian
 Manifest Parse Error : A declaration was not closed.
 .
@@ -41602,6 +47835,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_UNCLOSEDCDATA
 Language=English
+Manifest Parse Error : A CDATA section was not closed.
+.
+Language=Spanish
 Manifest Parse Error : A CDATA section was not closed.
 .
 Language=Russian
@@ -41624,6 +47860,9 @@ SymbolicName=ERROR_SXS_XML_E_RESERVEDNAMESPACE
 Language=English
 Manifest Parse Error : The namespace prefix is not allowed to start with the reserved string \"xml\".
 .
+Language=Spanish
+Manifest Parse Error : The namespace prefix is not allowed to start with the reserved string \"xml\".
+.
 Language=Russian
 Manifest Parse Error : The namespace prefix is not allowed to start with the reserved string \"xml\".
 .
@@ -41642,6 +47881,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_INVALIDENCODING
 Language=English
+Manifest Parse Error : System does not support the specified encoding.
+.
+Language=Spanish
 Manifest Parse Error : System does not support the specified encoding.
 .
 Language=Russian
@@ -41664,6 +47906,9 @@ SymbolicName=ERROR_SXS_XML_E_INVALIDSWITCH
 Language=English
 Manifest Parse Error : Switch from current encoding to specified encoding not supported.
 .
+Language=Spanish
+Manifest Parse Error : Switch from current encoding to specified encoding not supported.
+.
 Language=Russian
 Manifest Parse Error : Switch from current encoding to specified encoding not supported.
 .
@@ -41682,6 +47927,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_BADXMLCASE
 Language=English
+Manifest Parse Error : The name 'xml' is reserved and must be lower case.
+.
+Language=Spanish
 Manifest Parse Error : The name 'xml' is reserved and must be lower case.
 .
 Language=Russian
@@ -41704,6 +47952,9 @@ SymbolicName=ERROR_SXS_XML_E_INVALID_STANDALONE
 Language=English
 Manifest Parse Error : The standalone attribute must have the value 'yes' or 'no'.
 .
+Language=Spanish
+Manifest Parse Error : The standalone attribute must have the value 'yes' or 'no'.
+.
 Language=Russian
 Manifest Parse Error : The standalone attribute must have the value 'yes' or 'no'.
 .
@@ -41722,6 +47973,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_UNEXPECTED_STANDALONE
 Language=English
+Manifest Parse Error : The standalone attribute cannot be used in external entities.
+.
+Language=Spanish
 Manifest Parse Error : The standalone attribute cannot be used in external entities.
 .
 Language=Russian
@@ -41744,6 +47998,9 @@ SymbolicName=ERROR_SXS_XML_E_INVALID_VERSION
 Language=English
 Manifest Parse Error : Invalid version number.
 .
+Language=Spanish
+Manifest Parse Error : Invalid version number.
+.
 Language=Russian
 Manifest Parse Error : Invalid version number.
 .
@@ -41762,6 +48019,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_XML_E_MISSINGEQUALS
 Language=English
+Manifest Parse Error : Missing equals sign between attribute and attribute value.
+.
+Language=Spanish
 Manifest Parse Error : Missing equals sign between attribute and attribute value.
 .
 Language=Russian
@@ -41784,6 +48044,9 @@ SymbolicName=ERROR_SXS_PROTECTION_RECOVERY_FAILED
 Language=English
 Assembly Protection Error: Unable to recover the specified assembly.
 .
+Language=Spanish
+Assembly Protection Error: Unable to recover the specified assembly.
+.
 Language=Russian
 Assembly Protection Error: Unable to recover the specified assembly.
 .
@@ -41802,6 +48065,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_PROTECTION_PUBLIC_KEY_TOO_SHORT
 Language=English
+Assembly Protection Error: The public key for an assembly was too short to be allowed.
+.
+Language=Spanish
 Assembly Protection Error: The public key for an assembly was too short to be allowed.
 .
 Language=Russian
@@ -41824,6 +48090,9 @@ SymbolicName=ERROR_SXS_PROTECTION_CATALOG_NOT_VALID
 Language=English
 Assembly Protection Error: The catalog for an assembly is not valid, or does not match the assembly's manifest.
 .
+Language=Spanish
+Assembly Protection Error: The catalog for an assembly is not valid, or does not match the assembly's manifest.
+.
 Language=Russian
 Assembly Protection Error: The catalog for an assembly is not valid, or does not match the assembly's manifest.
 .
@@ -41842,6 +48111,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_UNTRANSLATABLE_HRESULT
 Language=English
+An HRESULT could not be translated to a corresponding Win32 error code.
+.
+Language=Spanish
 An HRESULT could not be translated to a corresponding Win32 error code.
 .
 Language=Russian
@@ -41864,6 +48136,9 @@ SymbolicName=ERROR_SXS_PROTECTION_CATALOG_FILE_MISSING
 Language=English
 Assembly Protection Error: The catalog for an assembly is missing.
 .
+Language=Spanish
+Assembly Protection Error: The catalog for an assembly is missing.
+.
 Language=Russian
 Assembly Protection Error: The catalog for an assembly is missing.
 .
@@ -41882,6 +48157,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_MISSING_ASSEMBLY_IDENTITY_ATTRIBUTE
 Language=English
+The supplied assembly identity is missing one or more attributes which must be present in this context.
+.
+Language=Spanish
 The supplied assembly identity is missing one or more attributes which must be present in this context.
 .
 Language=Russian
@@ -41904,6 +48182,9 @@ SymbolicName=ERROR_SXS_INVALID_ASSEMBLY_IDENTITY_ATTRIBUTE_NAME
 Language=English
 The supplied assembly identity has one or more attribute names that contain characters not permitted in XML names.
 .
+Language=Spanish
+The supplied assembly identity has one or more attribute names that contain characters not permitted in XML names.
+.
 Language=Russian
 The supplied assembly identity has one or more attribute names that contain characters not permitted in XML names.
 .
@@ -41922,6 +48203,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_ASSEMBLY_MISSING
 Language=English
+The referenced assembly could not be found.
+.
+Language=Spanish
 The referenced assembly could not be found.
 .
 Language=Russian
@@ -41944,6 +48228,9 @@ SymbolicName=ERROR_SXS_CORRUPT_ACTIVATION_STACK
 Language=English
 The activation context activation stack for the running thread of execution is corrupt.
 .
+Language=Spanish
+The activation context activation stack for the running thread of execution is corrupt.
+.
 Language=Russian
 The activation context activation stack for the running thread of execution is corrupt.
 .
@@ -41962,6 +48249,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_CORRUPTION
 Language=English
+The application isolation metadata for this process or thread has become corrupt.
+.
+Language=Spanish
 The application isolation metadata for this process or thread has become corrupt.
 .
 Language=Russian
@@ -41984,6 +48274,9 @@ SymbolicName=ERROR_SXS_EARLY_DEACTIVATION
 Language=English
 The activation context being deactivated is not the most recently activated one.
 .
+Language=Spanish
+The activation context being deactivated is not the most recently activated one.
+.
 Language=Russian
 The activation context being deactivated is not the most recently activated one.
 .
@@ -42002,6 +48295,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_INVALID_DEACTIVATION
 Language=English
+The activation context being deactivated is not active for the current thread of execution.
+.
+Language=Spanish
 The activation context being deactivated is not active for the current thread of execution.
 .
 Language=Russian
@@ -42024,6 +48320,9 @@ SymbolicName=ERROR_SXS_MULTIPLE_DEACTIVATION
 Language=English
 The activation context being deactivated has already been deactivated.
 .
+Language=Spanish
+The activation context being deactivated has already been deactivated.
+.
 Language=Russian
 The activation context being deactivated has already been deactivated.
 .
@@ -42042,6 +48341,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_PROCESS_TERMINATION_REQUESTED
 Language=English
+A component used by the isolation facility has requested to terminate the process.
+.
+Language=Spanish
 A component used by the isolation facility has requested to terminate the process.
 .
 Language=Russian
@@ -42064,6 +48366,9 @@ SymbolicName=ERROR_SXS_RELEASE_ACTIVATION_CONTEXT
 Language=English
 A kernel mode component is releasing a reference on an activation context.
 .
+Language=Spanish
+A kernel mode component is releasing a reference on an activation context.
+.
 Language=Russian
 A kernel mode component is releasing a reference on an activation context.
 .
@@ -42082,6 +48387,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_SYSTEM_DEFAULT_ACTIVATION_CONTEXT_EMPTY
 Language=English
+The activation context of system default assembly could not be generated.
+.
+Language=Spanish
 The activation context of system default assembly could not be generated.
 .
 Language=Russian
@@ -42104,6 +48412,9 @@ SymbolicName=ERROR_SXS_INVALID_IDENTITY_ATTRIBUTE_VALUE
 Language=English
 The value of an attribute in an identity is not within the legal range.
 .
+Language=Spanish
+The value of an attribute in an identity is not within the legal range.
+.
 Language=Russian
 The value of an attribute in an identity is not within the legal range.
 .
@@ -42122,6 +48433,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_INVALID_IDENTITY_ATTRIBUTE_NAME
 Language=English
+The name of an attribute in an identity is not within the legal range.
+.
+Language=Spanish
 The name of an attribute in an identity is not within the legal range.
 .
 Language=Russian
@@ -42144,6 +48458,9 @@ SymbolicName=ERROR_SXS_IDENTITY_DUPLICATE_ATTRIBUTE
 Language=English
 An identity contains two definitions for the same attribute.
 .
+Language=Spanish
+An identity contains two definitions for the same attribute.
+.
 Language=Russian
 An identity contains two definitions for the same attribute.
 .
@@ -42162,6 +48479,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_SXS_IDENTITY_PARSE_ERROR
 Language=English
+The identity string is malformed. This may be due to a trailing comma, more than two unnamed attributes, missing attribute name or missing attribute value.
+.
+Language=Spanish
 The identity string is malformed. This may be due to a trailing comma, more than two unnamed attributes, missing attribute name or missing attribute value.
 .
 Language=Russian
@@ -42184,6 +48504,9 @@ SymbolicName=ERROR_EVT_INVALID_CHANNEL_PATH
 Language=English
 The specified channel path is invalid. See extended error info for more details.
 .
+Language=Spanish
+The specified channel path is invalid. See extended error info for more details.
+.
 Language=Russian
 The specified channel path is invalid. See extended error info for more details.
 .
@@ -42202,6 +48525,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EVT_INVALID_QUERY
 Language=English
+The specified query is invalid. See extended error info for more details.
+.
+Language=Spanish
 The specified query is invalid. See extended error info for more details.
 .
 Language=Russian
@@ -42224,6 +48550,9 @@ SymbolicName=ERROR_EVT_PUBLISHER_MANIFEST_NOT_FOUND
 Language=English
 The publisher did indicate they have a manifest/resource but a manifest/resource could not be found.
 .
+Language=Spanish
+The publisher did indicate they have a manifest/resource but a manifest/resource could not be found.
+.
 Language=Russian
 The publisher did indicate they have a manifest/resource but a manifest/resource could not be found.
 .
@@ -42242,6 +48571,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EVT_PUBLISHER_MANIFEST_NOT_SPECIFIED
 Language=English
+The publisher does not have a manifest and is performing an operation which requires they have a manifest.
+.
+Language=Spanish
 The publisher does not have a manifest and is performing an operation which requires they have a manifest.
 .
 Language=Russian
@@ -42264,6 +48596,9 @@ SymbolicName=ERROR_EVT_NO_REGISTERED_TEMPLATE
 Language=English
 There is no registered template for specified event id.
 .
+Language=Spanish
+There is no registered template for specified event id.
+.
 Language=Russian
 There is no registered template for specified event id.
 .
@@ -42282,6 +48617,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EVT_EVENT_CHANNEL_MISMATCH
 Language=English
+The specified event was declared in the manifest to go a different channel than the one this publisher handle is bound to.
+.
+Language=Spanish
 The specified event was declared in the manifest to go a different channel than the one this publisher handle is bound to.
 .
 Language=Russian
@@ -42304,6 +48642,9 @@ SymbolicName=ERROR_EVT_UNEXPECTED_VALUE_TYPE
 Language=English
 The type of a specified substitution value does not match the type expected from the template definition.
 .
+Language=Spanish
+The type of a specified substitution value does not match the type expected from the template definition.
+.
 Language=Russian
 The type of a specified substitution value does not match the type expected from the template definition.
 .
@@ -42322,6 +48663,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EVT_UNEXPECTED_NUM_VALUES
 Language=English
+The number of specified substitution values does not match the number expected from the template definition.
+.
+Language=Spanish
 The number of specified substitution values does not match the number expected from the template definition.
 .
 Language=Russian
@@ -42344,6 +48688,9 @@ SymbolicName=ERROR_EVT_CHANNEL_NOT_FOUND
 Language=English
 The specified channel could not be found. Check channel configuration.
 .
+Language=Spanish
+The specified channel could not be found. Check channel configuration.
+.
 Language=Russian
 The specified channel could not be found. Check channel configuration.
 .
@@ -42362,6 +48709,9 @@ Severity=Success
 Facility=System
 SymbolicName=ERROR_EVT_MALFORMED_XML_TEXT
 Language=English
+The specified xml text was not well-formed. See Extended Error for more details.
+.
+Language=Spanish
 The specified xml text was not well-formed. See Extended Error for more details.
 .
 Language=Russian
@@ -42384,6 +48734,9 @@ SymbolicName=ERROR_EVT_CHANNEL_PATH_TOO_GENERAL
 Language=English
 The specified channel path selects more than one instance of a channel. The operation requires that only one channel be selected. It may be necessary to scope channel path to version / publicKeyToken to select only one instance.
 .
+Language=Spanish
+The specified channel path selects more than one instance of a channel. The operation requires that only one channel be selected. It may be necessary to scope channel path to version / publicKeyToken to select only one instance.
+.
 Language=Russian
 The specified channel path selects more than one instance of a channel. The operation requires that only one channel be selected. It may be necessary to scope channel path to version / publicKeyToken to select only one instance.
 .
@@ -42402,6 +48755,9 @@ Severity=Warning
 Facility=System
 SymbolicName=E_NOTIMPL
 Language=English
+Not implemented
+.
+Language=Spanish
 Not implemented
 .
 Language=Russian
@@ -42424,6 +48780,9 @@ SymbolicName=E_ABORT
 Language=English
 Operation aborted
 .
+Language=Spanish
+Operation aborted
+.
 Language=Russian
 Operation aborted
 .
@@ -42442,6 +48801,9 @@ Severity=Warning
 Facility=System
 SymbolicName=E_FAIL
 Language=English
+Unspecified error
+.
+Language=Spanish
 Unspecified error
 .
 Language=Russian
@@ -42464,6 +48826,9 @@ SymbolicName=E_UNEXPECTED
 Language=English
 Catastrophic failure
 .
+Language=Spanish
+Catastrophic failure
+.
 Language=Russian
 Catastrophic failure
 .
@@ -42482,6 +48847,9 @@ Severity=Warning
 Facility=WIN32
 SymbolicName=E_OUTOFMEMORY
 Language=English
+Out of memory
+.
+Language=Spanish
 Out of memory
 .
 Language=Russian
@@ -42504,6 +48872,9 @@ SymbolicName=E_INVALIDARG
 Language=English
 One or more arguments are invalid
 .
+Language=Spanish
+One or more arguments are invalid
+.
 Language=Russian
 One or more arguments are invalid
 .
@@ -42524,6 +48895,9 @@ SymbolicName=E_HANDLE
 Language=English
 Invalid handle
 .
+Language=Spanish
+Invalid handle
+.
 Language=Russian
 Invalid handle
 .
@@ -42542,6 +48916,9 @@ Severity=Warning
 Facility=WIN32
 SymbolicName=E_ACCESSDENIED
 Language=English
+General access denied error
+.
+Language=Spanish
 General access denied error
 .
 Language=Russian
@@ -42565,6 +48942,9 @@ SymbolicName=OLE_E_OLEVERB
 Language=English
 Invalid OLEVERB structure
 .
+Language=Spanish
+Invalid OLEVERB structure
+.
 Language=Russian
 Invalid OLEVERB structure
 .
@@ -42583,6 +48963,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_ADVF
 Language=English
+Invalid advise flags
+.
+Language=Spanish
 Invalid advise flags
 .
 Language=Russian
@@ -42606,6 +48989,9 @@ SymbolicName=OLE_E_ENUM_NOMORE
 Language=English
 Can't enumerate any more, because the associated data is missing
 .
+Language=Spanish
+Can't enumerate any more, because the associated data is missing
+.
 Language=Russian
 Can't enumerate any more, because the associated data is missing
 .
@@ -42626,6 +49012,9 @@ SymbolicName=OLE_E_ADVISENOTSUPPORTED
 Language=English
 This implementation doesn't take advises
 .
+Language=Spanish
+This implementation doesn't take advises
+.
 Language=Russian
 This implementation doesn't take advises
 .
@@ -42644,6 +49033,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_NOCONNECTION
 Language=English
+There is no connection for this connection ID
+.
+Language=Spanish
 There is no connection for this connection ID
 .
 Language=Russian
@@ -42667,6 +49059,9 @@ SymbolicName=OLE_E_NOTRUNNING
 Language=English
 Need to run the object to perform this operation
 .
+Language=Spanish
+Need to run the object to perform this operation
+.
 Language=Russian
 Need to run the object to perform this operation
 .
@@ -42685,6 +49080,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_NOCACHE
 Language=English
+There is no cache to operate on
+.
+Language=Spanish
 There is no cache to operate on
 .
 Language=Russian
@@ -42707,6 +49105,9 @@ SymbolicName=OLE_E_BLANK
 Language=English
 Uninitialized object
 .
+Language=Spanish
+Uninitialized object
+.
 Language=Russian
 Uninitialized object
 .
@@ -42725,6 +49126,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_CLASSDIFF
 Language=English
+Linked object's source class has changed
+.
+Language=Spanish
 Linked object's source class has changed
 .
 Language=Russian
@@ -42748,6 +49152,9 @@ SymbolicName=OLE_E_CANT_GETMONIKER
 Language=English
 Not able to get the moniker of the object
 .
+Language=Spanish
+Not able to get the moniker of the object
+.
 Language=Russian
 Not able to get the moniker of the object
 .
@@ -42766,6 +49173,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_CANT_BINDTOSOURCE
 Language=English
+Not able to bind to the source
+.
+Language=Spanish
 Not able to bind to the source
 .
 Language=Russian
@@ -42788,6 +49198,9 @@ SymbolicName=OLE_E_STATIC
 Language=English
 Object is static; operation not allowed
 .
+Language=Spanish
+Object is static; operation not allowed
+.
 Language=Russian
 Object is static; operation not allowed
 .
@@ -42806,6 +49219,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_PROMPTSAVECANCELLED
 Language=English
+User canceled out of save dialog
+.
+Language=Spanish
 User canceled out of save dialog
 .
 Language=Russian
@@ -42828,6 +49244,9 @@ SymbolicName=OLE_E_INVALIDRECT
 Language=English
 Invalid rectangle
 .
+Language=Spanish
+Invalid rectangle
+.
 Language=Russian
 Invalid rectangle
 .
@@ -42846,6 +49265,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_WRONGCOMPOBJ
 Language=English
+compobj.dll is too old for the ole2.dll initialized
+.
+Language=Spanish
 compobj.dll is too old for the ole2.dll initialized
 .
 Language=Russian
@@ -42868,6 +49290,9 @@ SymbolicName=OLE_E_INVALIDHWND
 Language=English
 Invalid window handle
 .
+Language=Spanish
+Invalid window handle
+.
 Language=Russian
 Invalid window handle
 .
@@ -42886,6 +49311,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_NOT_INPLACEACTIVE
 Language=English
+Object is not in any of the inplace active states
+.
+Language=Spanish
 Object is not in any of the inplace active states
 .
 Language=Russian
@@ -42908,6 +49336,9 @@ SymbolicName=OLE_E_CANTCONVERT
 Language=English
 Not able to convert object
 .
+Language=Spanish
+Not able to convert object
+.
 Language=Russian
 Not able to convert object
 .
@@ -42926,6 +49357,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=OLE_E_NOSTORAGE
 Language=English
+Not able to perform the operation because object is not given storage yet
+.
+Language=Spanish
 Not able to perform the operation because object is not given storage yet
 .
 Language=Russian
@@ -42948,6 +49382,9 @@ SymbolicName=DV_E_FORMATETC
 Language=English
 Invalid FORMATETC structure
 .
+Language=Spanish
+Invalid FORMATETC structure
+.
 Language=Russian
 Invalid FORMATETC structure
 .
@@ -42966,6 +49403,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=DV_E_DVTARGETDEVICE
 Language=English
+Invalid DVTARGETDEVICE structure
+.
+Language=Spanish
 Invalid DVTARGETDEVICE structure
 .
 Language=Russian
@@ -42988,6 +49428,9 @@ SymbolicName=DV_E_STGMEDIUM
 Language=English
 Invalid STDGMEDIUM structure
 .
+Language=Spanish
+Invalid STDGMEDIUM structure
+.
 Language=Russian
 Invalid STDGMEDIUM structure
 .
@@ -43006,6 +49449,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=DV_E_STATDATA
 Language=English
+Invalid STATDATA structure
+.
+Language=Spanish
 Invalid STATDATA structure
 .
 Language=Russian
@@ -43028,6 +49474,9 @@ SymbolicName=DV_E_LINDEX
 Language=English
 Invalid lindex
 .
+Language=Spanish
+Invalid lindex
+.
 Language=Russian
 Invalid lindex
 .
@@ -43046,6 +49495,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=DV_E_TYMED
 Language=English
+Invalid tymed
+.
+Language=Spanish
 Invalid tymed
 .
 Language=Russian
@@ -43068,6 +49520,9 @@ SymbolicName=DV_E_CLIPFORMAT
 Language=English
 Invalid clipboard format
 .
+Language=Spanish
+Invalid clipboard format
+.
 Language=Russian
 Invalid clipboard format
 .
@@ -43086,6 +49541,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=DV_E_DVASPECT
 Language=English
+Invalid aspect(s)
+.
+Language=Spanish
 Invalid aspect(s)
 .
 Language=Russian
@@ -43108,6 +49566,9 @@ SymbolicName=DV_E_DVTARGETDEVICE_SIZE
 Language=English
 tdSize parameter of the DVTARGETDEVICE structure is invalid
 .
+Language=Spanish
+tdSize parameter of the DVTARGETDEVICE structure is invalid
+.
 Language=Russian
 tdSize parameter of the DVTARGETDEVICE structure is invalid
 .
@@ -43126,6 +49587,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=DV_E_NOIVIEWOBJECT
 Language=English
+Object doesn't support IViewObject interface
+.
+Language=Spanish
 Object doesn't support IViewObject interface
 .
 Language=Russian
@@ -43148,6 +49612,9 @@ SymbolicName=DRAGDROP_E_NOTREGISTERED
 Language=English
 Trying to revoke a drop target that has not been registered
 .
+Language=Spanish
+Trying to revoke a drop target that has not been registered
+.
 Language=Russian
 Trying to revoke a drop target that has not been registered
 .
@@ -43166,6 +49633,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=DRAGDROP_E_ALREADYREGISTERED
 Language=English
+This window has already been registered as a drop target
+.
+Language=Spanish
 This window has already been registered as a drop target
 .
 Language=Russian
@@ -43188,6 +49658,9 @@ SymbolicName=DRAGDROP_E_INVALIDHWND
 Language=English
 Invalid window handle
 .
+Language=Spanish
+Invalid window handle
+.
 Language=Russian
 Invalid window handle
 .
@@ -43206,6 +49679,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=CLASS_E_NOAGGREGATION
 Language=English
+Class does not support aggregation (or class object is remote)
+.
+Language=Spanish
 Class does not support aggregation (or class object is remote)
 .
 Language=Russian
@@ -43228,6 +49704,9 @@ SymbolicName=CLASS_E_CLASSNOTAVAILABLE
 Language=English
 ClassFactory cannot supply requested class
 .
+Language=Spanish
+ClassFactory cannot supply requested class
+.
 Language=Russian
 ClassFactory cannot supply requested class
 .
@@ -43246,6 +49725,9 @@ Severity=Warning
 Facility=ITF
 SymbolicName=CLASS_E_NOTLICENSED
 Language=English
+Class is not licensed for use
+.
+Language=Spanish
 Class is not licensed for use
 .
 Language=Russian
@@ -43268,6 +49750,9 @@ SymbolicName=TRUST_E_PROVIDER_UNKNOWN
 Language=English
 Unknown trust provider.
 .
+Language=Spanish
+Unknown trust provider.
+.
 Language=Russian
 Unknown trust provider.
 .
@@ -43286,6 +49771,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=TRUST_E_ACTION_UNKNOWN
 Language=English
+The trust verification action specified is not supported by the specified trust provider.
+.
+Language=Spanish
 The trust verification action specified is not supported by the specified trust provider.
 .
 Language=Russian
@@ -43308,6 +49796,9 @@ SymbolicName=TRUST_E_SUBJECT_FORM_UNKNOWN
 Language=English
 The form specified for the subject is not one supported or known by the specified trust provider.
 .
+Language=Spanish
+The form specified for the subject is not one supported or known by the specified trust provider.
+.
 Language=Russian
 The form specified for the subject is not one supported or known by the specified trust provider.
 .
@@ -43326,6 +49817,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=TRUST_E_SUBJECT_NOT_TRUSTED
 Language=English
+The subject is not trusted for the specified action.
+.
+Language=Spanish
 The subject is not trusted for the specified action.
 .
 Language=Russian
@@ -43348,6 +49842,9 @@ SymbolicName=DIGSIG_E_ENCODE
 Language=English
 Error due to problem in ASN.1 encoding process.
 .
+Language=Spanish
+Error due to problem in ASN.1 encoding process.
+.
 Language=Russian
 Error due to problem in ASN.1 encoding process.
 .
@@ -43366,6 +49863,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=DIGSIG_E_DECODE
 Language=English
+Error due to problem in ASN.1 decoding process.
+.
+Language=Spanish
 Error due to problem in ASN.1 decoding process.
 .
 Language=Russian
@@ -43388,6 +49888,9 @@ SymbolicName=DIGSIG_E_EXTENSIBILITY
 Language=English
 Reading / writing Extensions where Attributes are appropriate, and vice versa.
 .
+Language=Spanish
+Reading / writing Extensions where Attributes are appropriate, and vice versa.
+.
 Language=Russian
 Reading / writing Extensions where Attributes are appropriate, and vice versa.
 .
@@ -43406,6 +49909,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=DIGSIG_E_CRYPTO
 Language=English
+Unspecified cryptographic failure.
+.
+Language=Spanish
 Unspecified cryptographic failure.
 .
 Language=Russian
@@ -43428,6 +49934,9 @@ SymbolicName=PERSIST_E_SIZEDEFINITE
 Language=English
 The size of the data could not be determined.
 .
+Language=Spanish
+The size of the data could not be determined.
+.
 Language=Russian
 The size of the data could not be determined.
 .
@@ -43446,6 +49955,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=PERSIST_E_SIZEINDEFINITE
 Language=English
+The size of the indefinite-sized data could not be determined.
+.
+Language=Spanish
 The size of the indefinite-sized data could not be determined.
 .
 Language=Russian
@@ -43468,6 +49980,9 @@ SymbolicName=PERSIST_E_NOTSELFSIZING
 Language=English
 This object does not read and write self-sizing data.
 .
+Language=Spanish
+This object does not read and write self-sizing data.
+.
 Language=Russian
 This object does not read and write self-sizing data.
 .
@@ -43486,6 +50001,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=TRUST_E_NOSIGNATURE
 Language=English
+No signature was present in the subject.
+.
+Language=Spanish
 No signature was present in the subject.
 .
 Language=Russian
@@ -43508,6 +50026,9 @@ SymbolicName=CERT_E_EXPIRED
 Language=English
 A required certificate is not within its validity period when verifying against the current system clock or the timestamp in the signed file.
 .
+Language=Spanish
+A required certificate is not within its validity period when verifying against the current system clock or the timestamp in the signed file.
+.
 Language=Russian
 A required certificate is not within its validity period when verifying against the current system clock or the timestamp in the signed file.
 .
@@ -43526,6 +50047,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_VALIDITYPERIODNESTING
 Language=English
+The validity periods of the certification chain do not nest correctly.
+.
+Language=Spanish
 The validity periods of the certification chain do not nest correctly.
 .
 Language=Russian
@@ -43548,6 +50072,9 @@ SymbolicName=CERT_E_ROLE
 Language=English
 A certificate that can only be used as an end-entity is being used as a CA or vice versa.
 .
+Language=Spanish
+A certificate that can only be used as an end-entity is being used as a CA or vice versa.
+.
 Language=Russian
 A certificate that can only be used as an end-entity is being used as a CA or vice versa.
 .
@@ -43566,6 +50093,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_PATHLENCONST
 Language=English
+A path length constraint in the certification chain has been violated.
+.
+Language=Spanish
 A path length constraint in the certification chain has been violated.
 .
 Language=Russian
@@ -43588,6 +50118,9 @@ SymbolicName=CERT_E_CRITICAL
 Language=English
 A certificate contains an unknown extension that is marked 'critical'.
 .
+Language=Spanish
+A certificate contains an unknown extension that is marked 'critical'.
+.
 Language=Russian
 A certificate contains an unknown extension that is marked 'critical'.
 .
@@ -43606,6 +50139,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_PURPOSE
 Language=English
+A certificate being used for a purpose other than the ones specified by its CA.
+.
+Language=Spanish
 A certificate being used for a purpose other than the ones specified by its CA.
 .
 Language=Russian
@@ -43628,6 +50164,9 @@ SymbolicName=CERT_E_ISSUERCHAINING
 Language=English
 A parent of a given certificate in fact did not issue that child certificate.
 .
+Language=Spanish
+A parent of a given certificate in fact did not issue that child certificate.
+.
 Language=Russian
 A parent of a given certificate in fact did not issue that child certificate.
 .
@@ -43646,6 +50185,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_MALFORMED
 Language=English
+A certificate is missing or has an empty value for an important field, such as a subject or issuer name.
+.
+Language=Spanish
 A certificate is missing or has an empty value for an important field, such as a subject or issuer name.
 .
 Language=Russian
@@ -43668,6 +50210,9 @@ SymbolicName=CERT_E_UNTRUSTEDROOT
 Language=English
 A certificate chain processed, but terminated in a root certificate which is not trusted by the trust provider.
 .
+Language=Spanish
+A certificate chain processed, but terminated in a root certificate which is not trusted by the trust provider.
+.
 Language=Russian
 A certificate chain processed, but terminated in a root certificate which is not trusted by the trust provider.
 .
@@ -43686,6 +50231,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_CHAINING
 Language=English
+A certificate chain could not be built to a trusted root authority.
+.
+Language=Spanish
 A certificate chain could not be built to a trusted root authority.
 .
 Language=Russian
@@ -43708,6 +50256,9 @@ SymbolicName=TRUST_E_FAIL
 Language=English
 Generic trust failure.
 .
+Language=Spanish
+Generic trust failure.
+.
 Language=Russian
 Generic trust failure.
 .
@@ -43726,6 +50277,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_REVOKED
 Language=English
+A certificate was explicitly revoked by its issuer.
+.
+Language=Spanish
 A certificate was explicitly revoked by its issuer.
 .
 Language=Russian
@@ -43748,6 +50302,9 @@ SymbolicName=CERT_E_UNTRUSTEDTESTROOT
 Language=English
 The certification path terminates with the test root which is not trusted with the current policy settings.
 .
+Language=Spanish
+The certification path terminates with the test root which is not trusted with the current policy settings.
+.
 Language=Russian
 The certification path terminates with the test root which is not trusted with the current policy settings.
 .
@@ -43766,6 +50323,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_REVOCATION_FAILURE
 Language=English
+The revocation process could not continue - the certificate(s) could not be checked.
+.
+Language=Spanish
 The revocation process could not continue - the certificate(s) could not be checked.
 .
 Language=Russian
@@ -43788,6 +50348,9 @@ SymbolicName=CERT_E_CN_NO_MATCH
 Language=English
 The certificate's CN name does not match the passed value.
 .
+Language=Spanish
+The certificate's CN name does not match the passed value.
+.
 Language=Russian
 The certificate's CN name does not match the passed value.
 .
@@ -43806,6 +50369,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_WRONG_USAGE
 Language=English
+The certificate is not valid for the requested usage.
+.
+Language=Spanish
 The certificate is not valid for the requested usage.
 .
 Language=Russian
@@ -43828,6 +50394,9 @@ SymbolicName=TRUST_E_EXPLICIT_DISTRUST
 Language=English
 The certificate was explicitly marked as untrusted by the user.
 .
+Language=Spanish
+The certificate was explicitly marked as untrusted by the user.
+.
 Language=Russian
 The certificate was explicitly marked as untrusted by the user.
 .
@@ -43846,6 +50415,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_UNTRUSTEDCA
 Language=English
+A certification chain processed correctly, but one of the CA certificates is not trusted by the policy provider.
+.
+Language=Spanish
 A certification chain processed correctly, but one of the CA certificates is not trusted by the policy provider.
 .
 Language=Russian
@@ -43868,6 +50440,9 @@ SymbolicName=CERT_E_INVALID_POLICY
 Language=English
 The certificate has invalid policy.
 .
+Language=Spanish
+The certificate has invalid policy.
+.
 Language=Russian
 The certificate has invalid policy.
 .
@@ -43886,6 +50461,9 @@ Severity=Warning
 Facility=CERT
 SymbolicName=CERT_E_INVALID_NAME
 Language=English
+The certificate has an invalid name. The name is not included in the permitted list or is explicitly excluded.
+.
+Language=Spanish
 The certificate has an invalid name. The name is not included in the permitted list or is explicitly excluded.
 .
 Language=Russian

@@ -24,7 +24,8 @@ add_rc_deps(accessibilitycpl.rc
     ${CMAKE_CURRENT_SOURCE_DIR}/res/406.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/407.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/408.ico
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/409.ico)
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/409.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/309.bmp)
 
 add_library(accessibilitycpl MODULE
     accessibilitycpl.rc)

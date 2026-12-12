@@ -29,3 +29,4 @@
 #define IDR_RES_407 407
 #define IDR_RES_408 408
 #define IDR_RES_409 409
+#define IDR_RES_309 309

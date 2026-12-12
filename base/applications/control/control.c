@@ -178,7 +178,11 @@ wWinMain(HINSTANCE hInstance,
             {
                 pszPage = argv[argi + 3];
             }
-            hr = OpenControlPanelItem(argv[argi + 1], pszPage);
+            /* System is a page of the Control Panel namespace: Control Panel > System and Security > System */
+            if (!_wcsicmp(argv[argi + 1], L"Microsoft.System"))
+                hr = OpenShellFolder(L"\\::{BB06C0E4-D293-4f75-8A90-CB05B6477EEE}") ? S_OK : E_FAIL;
+            else
+                hr = OpenControlPanelItem(argv[argi + 1], pszPage);
         }
         LocalFree(argv);
         if (hr != -1)

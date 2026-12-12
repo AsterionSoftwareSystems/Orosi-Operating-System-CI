@@ -467,9 +467,8 @@ ExpSetTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION TimeZoneInformation)
     DPRINT("New time zone standard bias: %d minutes\n",
             TimeZoneInformation->StandardBias);
 
-    /* Get the local time */
-    HalQueryRealTimeClock(&TimeFields);
-    RtlTimeFieldsToTime(&TimeFields, &LocalTime);
+    /* Get the current system time (UTC) - keep it fixed */
+    KeQuerySystemTime(&SystemTime);
 
     /* Calculate the bias */
     ExpTimeZoneBias.QuadPart = ((LONGLONG)(TimeZoneInformation->Bias +
@@ -492,11 +491,12 @@ ExpSetTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION TimeZoneInformation)
     DPRINT("New time zone bias: %I64d minutes\n",
             ExpTimeZoneBias.QuadPart / TICKSPERMINUTE);
 
-    /* Calculate the new system time */
-    ExLocalTimeToSystemTime(&LocalTime, &SystemTime);
+    /* Convert the unchanged system time to local time using new bias and write to RTC */
+    ExSystemTimeToLocalTime(&SystemTime, &LocalTime);
+    RtlTimeToTimeFields(&LocalTime, &TimeFields);
+    HalSetRealTimeClock(&TimeFields);
 
-    /* Set the new system time and notify the system */
-    KeSetSystemTime(&SystemTime, &OldTime, FALSE, NULL);
+    /* Notify the system of the time zone change, but keep UTC fixed */
     PoNotifySystemTimeSet();
 
     /* Return success */

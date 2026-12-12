@@ -766,16 +766,25 @@ CDefaultContextMenu::EnumerateDynamicContextHandlerForKey(HKEY hRootKey)
         if (RegEnumKeyExW(hKey, dwIndex++, wszName, &cchName, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
             break;
 
-        /* Key name or key value is CLSID */
+        /* Key name or key value is CLSID. Only a {GUID} name is taken as the CLSID:
+           CLSIDFromString also resolves ProgIDs, and a handler key such as "New"
+           (the New menu, {D969A300-...} in its value) matched another class that
+           has no IContextMenu, so the handler never loaded */
         CLSID clsid;
-        hr = CLSIDFromString(wszName, &clsid);
+        hr = CO_E_CLASSSTRING;
+        if (wszName[0] == L'{')
+            hr = CLSIDFromString(wszName, &clsid);
         if (hr == S_OK)
             pwszClsid = wszName;
         else
         {
-            DWORD cchBuf = _countof(wszBuf);
-            if (RegGetValueW(hKey, wszName, NULL, RRF_RT_REG_SZ, NULL, wszBuf, &cchBuf) == ERROR_SUCCESS)
+            DWORD cbBuf = sizeof(wszBuf); /* RegGetValueW takes a size in bytes */
+            wszBuf[0] = UNICODE_NULL;
+            if (RegGetValueW(hKey, wszName, NULL, RRF_RT_REG_SZ, NULL, wszBuf, &cbBuf) == ERROR_SUCCESS &&
+                wszBuf[0] == L'{')
+            {
                 hr = CLSIDFromString(wszBuf, &clsid);
+            }
             pwszClsid = wszBuf;
         }
 

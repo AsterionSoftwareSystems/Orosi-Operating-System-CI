@@ -44,6 +44,9 @@ typedef struct
 } LangInfo;
 
 static const LangInfo known_langs[] = {
+    /* Sub-language-neutral entries: one message table that the loader finds for every sub-language of
+       the primary language (LdrpFindModuleResourceEntry tries MAKELANGID(primary, SUBLANG_NEUTRAL)). */
+    { 0x000A, 0x0A, 0x0, 1252, "Spain",           "Spanish - Neutral" },
     { 0x0401, 0x01, 0x1, 1256, "Saudi Arabia",    "Arabic" },
     { 0x0402, 0x02, 0x1, 1251, "Bulgaria",        "Bulgarian" },
     { 0x0403, 0x03, 0x1, 1252, "Spain",           "Catalan" },

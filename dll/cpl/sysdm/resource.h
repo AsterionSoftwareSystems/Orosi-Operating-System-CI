@@ -248,4 +248,41 @@
 
 #define IDS_DEVS 2000
 
+/* System Protection page */
+#define IDD_PROPPAGEPROTECTION  1700
+#define IDC_PROT_REVERT         1701
+#define IDC_PROT_DRIVES         1702
+
+/* Roll back the last Orosi update (elevated, sysdm.cpl,,-3) */
+#define IDD_REVERTUPDATE        1720
+#define IDC_REVERT_INFO         1721
+#define IDC_REVERT_DO           1722
+
+/* Remote page */
+#define IDD_PROPPAGEREMOTE      1740
+#define IDC_REMOTE_DESC         1741
+#define IDC_REMOTE_STATE_LABEL  1742
+#define IDC_REMOTE_STATE        1743
+#define IDC_REMOTE_BIND_LABEL   1744
+#define IDC_REMOTE_BIND         1745
+#define IDC_REMOTE_ALLOW_LABEL  1746
+#define IDC_REMOTE_ALLOW        1747
+#define IDC_REMOTE_NOTE         1748
+#define IDC_REMOTE_NA           1749
+
+#define IDS_PROT_COL_DRIVES     1760
+#define IDS_PROT_COL_PROTECTION 1761
+#define IDS_PROT_LOCAL_DISK     1762
+#define IDS_PROT_SYSTEM_TAG     1763
+#define IDS_PROT_NOT_AVAILABLE  1764
+#define IDS_REVERT_LAST         1765
+#define IDS_REVERT_NONE         1766
+#define IDS_REVERT_READFAIL     1767
+#define IDS_REVERT_DONE         1768
+#define IDS_REVERT_FAIL         1769
+#define IDS_REVERT_NOSERVICE    1770
+#define IDS_REVERT_CLOSE        1771
+#define IDS_REMOTE_ON           1772
+#define IDS_REMOTE_OFF          1773
+
 #define IDC_DIALOG_GRIP     3000

@@ -615,6 +615,8 @@ public:
     HRESULT FillEditMenu();
     HRESULT FillViewMenu();
     HRESULT FillArrangeAsMenu(HMENU hmenuArrange);
+    void CheckArrangeItems(HMENU hmenu);
+    void CheckDesktopViewMenu(HMENU hmenuView);
     HRESULT CheckViewMode(HMENU hmenuView);
     LRESULT DoColumnContextMenu(LRESULT lParam);
     HRESULT SelectAndPositionItem(int Idx, UINT fSVSI, POINT *ppt);
@@ -3484,38 +3486,63 @@ HRESULT CDefView::FillArrangeAsMenu(HMENU hmenuArrange)
         AppendMenuItem(m_hMenuArrangeModes, MF_STRING, currentSortId, lvc.pszText, m_sortInfo.ListColumn);
     }
 
-    // Prepend the sort-by items unless they are aleady there
-    if (GetMenuItemID(hmenuArrange, 0) == FCIDM_SHVIEW_AUTOARRANGE || forceMerge)
+    // Prepend the sort-by items unless they are aleady there (the desktop's
+    // Sort by menu starts with a placeholder separator)
+    UINT idFirst = GetMenuItemID(hmenuArrange, 0);
+    if (idFirst == FCIDM_SHVIEW_AUTOARRANGE || idFirst == (UINT)-1 || forceMerge)
     {
         Shell_MergeMenus(hmenuArrange, m_hMenuArrangeModes, 0, 0, 0xFFFF, MM_ADDSEPARATOR);
+        int last = GetMenuItemCount(hmenuArrange) - 1;
+        MENUITEMINFOW mii = { sizeof(mii), MIIM_FTYPE };
+        if (last > 0 && GetMenuItemInfoW(hmenuArrange, last, TRUE, &mii) && (mii.fType & MFT_SEPARATOR))
+            DeleteMenu(hmenuArrange, last, MF_BYPOSITION);
     }
 
     CheckMenuRadioItem(hmenuArrange,
                        DVIDM_ARRANGESORT_FIRST, DVIDM_ARRANGESORT_LAST,
                        currentSortId, MF_BYCOMMAND);
 
+    CheckArrangeItems(hmenuArrange);
+    return S_OK;
+}
+
+/* Auto arrange and Align to grid: in Arrange Icons By, or in the desktop View menu */
+void CDefView::CheckArrangeItems(HMENU hmenu)
+{
     if (m_FolderSettings.ViewMode == FVM_DETAILS || m_FolderSettings.ViewMode == FVM_LIST)
     {
-        EnableMenuItem(hmenuArrange, FCIDM_SHVIEW_AUTOARRANGE, MF_BYCOMMAND | MF_GRAYED);
-        EnableMenuItem(hmenuArrange, FCIDM_SHVIEW_ALIGNTOGRID, MF_BYCOMMAND | MF_GRAYED);
+        EnableMenuItem(hmenu, FCIDM_SHVIEW_AUTOARRANGE, MF_BYCOMMAND | MF_GRAYED);
+        EnableMenuItem(hmenu, FCIDM_SHVIEW_ALIGNTOGRID, MF_BYCOMMAND | MF_GRAYED);
     }
     else
     {
-        EnableMenuItem(hmenuArrange, FCIDM_SHVIEW_AUTOARRANGE, MF_BYCOMMAND);
-        EnableMenuItem(hmenuArrange, FCIDM_SHVIEW_ALIGNTOGRID, MF_BYCOMMAND);
+        EnableMenuItem(hmenu, FCIDM_SHVIEW_AUTOARRANGE, MF_BYCOMMAND);
+        EnableMenuItem(hmenu, FCIDM_SHVIEW_ALIGNTOGRID, MF_BYCOMMAND);
 
         if (GetAutoArrange() == S_OK)
-            CheckMenuItem(hmenuArrange, FCIDM_SHVIEW_AUTOARRANGE, MF_CHECKED);
+            CheckMenuItem(hmenu, FCIDM_SHVIEW_AUTOARRANGE, MF_CHECKED);
         else
-            CheckMenuItem(hmenuArrange, FCIDM_SHVIEW_AUTOARRANGE, MF_UNCHECKED);
+            CheckMenuItem(hmenu, FCIDM_SHVIEW_AUTOARRANGE, MF_UNCHECKED);
 
         if (_GetSnapToGrid() == S_OK)
-            CheckMenuItem(hmenuArrange, FCIDM_SHVIEW_ALIGNTOGRID, MF_CHECKED);
+            CheckMenuItem(hmenu, FCIDM_SHVIEW_ALIGNTOGRID, MF_CHECKED);
         else
-            CheckMenuItem(hmenuArrange, FCIDM_SHVIEW_ALIGNTOGRID, MF_UNCHECKED);
+            CheckMenuItem(hmenu, FCIDM_SHVIEW_ALIGNTOGRID, MF_UNCHECKED);
     }
+}
 
-    return S_OK;
+/* Desktop View menu (Windows 11): Large 96, Medium 48, Small 32 px, arrange items, Show desktop icons */
+void CDefView::CheckDesktopViewMenu(HMENU hmenuView)
+{
+    INT size = m_IconSize > 0 ? m_IconSize : GetSystemMetrics(SM_CXICON);
+    UINT id = size >= 72 ? FCIDM_SHVIEW_DESKTOP_LARGEICONS :
+              size >= 40 ? FCIDM_SHVIEW_DESKTOP_MEDIUMICONS : FCIDM_SHVIEW_DESKTOP_SMALLICONS;
+    SHELLSTATE ss = {};
+
+    CheckMenuRadioItem(hmenuView, FCIDM_SHVIEW_DESKTOP_LARGEICONS, FCIDM_SHVIEW_DESKTOP_SMALLICONS, id, MF_BYCOMMAND);
+    CheckArrangeItems(hmenuView);
+    SHGetSetSettings(&ss, SSF_HIDEICONS, FALSE);
+    CheckMenuItem(hmenuView, FCIDM_SHVIEW_DESKTOP_SHOWICONS, ss.fHideIcons ? MF_UNCHECKED : MF_CHECKED);
 }
 
 HRESULT CDefView::CheckViewMode(HMENU hmenuView)
@@ -4166,6 +4193,21 @@ LRESULT CDefView::OnCommand(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHand
         case FCIDM_SHVIEW_SNAPTOGRID:
             m_ListView.Arrange(LVA_SNAPTOGRID);
             break;
+        case FCIDM_SHVIEW_DESKTOP_LARGEICONS:
+        case FCIDM_SHVIEW_DESKTOP_MEDIUMICONS:
+        case FCIDM_SHVIEW_DESKTOP_SMALLICONS:
+            SetViewModeAndIconSize(FVM_ICON, dwCmdID == FCIDM_SHVIEW_DESKTOP_LARGEICONS ? 96 :
+                                             dwCmdID == FCIDM_SHVIEW_DESKTOP_MEDIUMICONS ? 48 : 32);
+            break;
+        case FCIDM_SHVIEW_DESKTOP_SHOWICONS:
+        {
+            SHELLSTATE ss = {};
+            SHGetSetSettings(&ss, SSF_HIDEICONS, FALSE);
+            ss.fHideIcons = !ss.fHideIcons;
+            SHGetSetSettings(&ss, SSF_HIDEICONS, TRUE);
+            m_ListView.ShowWindow(ss.fHideIcons ? SW_HIDE : SW_SHOW);
+            break;
+        }
         case FCIDM_SHVIEW_ALIGNTOGRID:
             if (_GetSnapToGrid() == S_OK)
                 m_ListView.SetExtendedListViewStyle(0, LVS_EX_SNAPTOGRID);
@@ -4847,6 +4889,8 @@ LRESULT CDefView::OnInitMenuPopup(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL 
     case FCIDM_MENU_VIEW:
     case FCIDM_SHVIEW_VIEW:
         CheckViewMode(hmenu);
+        if (m_FolderSettings.fFlags & FWF_DESKTOP)
+            CheckDesktopViewMenu(hmenu);
         break;
     case FCIDM_SHVIEW_ARRANGE:
         FillArrangeAsMenu(hmenu);
@@ -7340,6 +7384,10 @@ HRESULT STDMETHODCALLTYPE CDefView::CreateViewWindow3(IShellBrowser *psb, IShell
     }
 
     LoadViewState();
+    /* Windows 11: the desktop defaults to Medium icons, 48 px. A size the user
+       chose (saved IconSize) is kept as it is */
+    if ((m_FolderSettings.fFlags & FWF_DESKTOP) && m_FolderSettings.ViewMode == FVM_ICON && m_IconSize == 0)
+        m_IconSize = 48;
     if (view_flags & SV3CVW3_FORCEVIEWMODE)
         m_FolderSettings.ViewMode = requestedViewMode;
     if (view_flags & SV3CVW3_FORCEFOLDERFLAGS)

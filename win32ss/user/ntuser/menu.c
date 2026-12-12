@@ -2580,12 +2580,7 @@ static VOID FASTCALL MENU_DrawThemedPopupItem(PMENU Menu, PWND WndOwner, HDC hdc
                    prcItem->left + MENU_ThemeCheckWidth(Menu), prcItem->top + (cyItem - checkH) / 2 + checkH);
     drawBmp = lpitem->hbmp && !(checked && !noCheck && ((Menu->fFlags & MNS_STYLE_MASK) & MNS_CHECKORBMP));
 
-    if (!noCheck && checked && !bm)
-    {
-        MENU_DrawBox(hdc, &rcCheck,
-                     grayed ? MENU_MixColor(back, text, 24) : RGB(0x26, 0xA0, 0xDA),
-                     MENU_BlendColor(back, grayed ? RGB(0x34, 0x34, 0x34) : RGB(0x09, 0x26, 0x34), 0x3D));
-    }
+    /* Windows 11: the check mark or bullet alone, in the text color, no frame */
     RECTL_vInflateRect(&rcCheck, -margin, -margin);
 
     if (!noCheck && bm)
@@ -2608,7 +2603,7 @@ static VOID FASTCALL MENU_DrawThemedPopupItem(PMENU Menu, PWND WndOwner, HDC hdc
                        rcCheck.top + (rcCheck.bottom - rcCheck.top - size) / 2, 0, 0);
         rc.right = rc.left + size;
         rc.bottom = rc.top + size;
-        IntGdiSetTextColor(hdc, MENU_MixColor(text, back, grayed ? 119 : 36));
+        IntGdiSetTextColor(hdc, grayed ? MENU_MixColor(text, back, 119) : text);
         UITOOLS95_DrawFrameMenu(hdc, &rc, (lpitem->fType & MFT_RADIOCHECK) ? DFCS_MENUBULLET : DFCS_MENUCHECK);
     }
 

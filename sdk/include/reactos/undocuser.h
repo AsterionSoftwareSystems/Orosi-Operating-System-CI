@@ -359,6 +359,12 @@ typedef struct _UAHOWP
 #define UAH_IS_MESSAGE_HOOKED(uahowp, msg) (uahowp.MsgBitArray[msg/8] & (1 << (msg % 8)))
 #define UAHOWP_MAX_SIZE WM_USER/8
 
+/* WM_PRINTCLIENT to a scroll bar control from user32: the theme paints it and returns 1.
+   With SBPRF_THUMBPOS the thumb is drawn at the offset in the high word (thumb drag). */
+#define SBPRF_THUMBPOS          0x00008000
+#define SBPRF_MAKETHUMBPOS(pos) (SBPRF_THUMBPOS | ((LPARAM)(WORD)(pos) << 16))
+#define SBPRF_GETTHUMBPOS(lp)   ((INT)(SHORT)HIWORD(lp))
+
 typedef struct tagUSERAPIHOOK
 {
     DWORD       size;

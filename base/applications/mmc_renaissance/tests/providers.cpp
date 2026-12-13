@@ -269,7 +269,7 @@ int wmain(int argc,wchar_t** argv){
             auto count=[&](const wchar_t* cat){int n=0;for(auto& r:rows)if(r.type==cat&&r.value!=L"folder")++n;return n;};
             if(count(L"Password Policy")!=8||count(L"Account Lockout Policy")!=4||count(L"Audit Policy")!=9||count(L"User Rights Assignment")!=45||count(L"Security Options")<80)return 31;
             int folders=0;for(auto& r:rows)if(r.value==L"folder")++folders;if(folders!=7)return 40;
-            for(auto& r:rows){if(r.value==L"folder")continue;if(r.cells.size()!=2||r.cells[1].empty()||!findSecurityPolicy(r))return 41;if(r.cells[1].rfind(L"Unavailable",0)==0){std::wcout<<L"unavailable: "<<r.name<<L" : "<<r.cells[1]<<L"\n";}}
+            for(auto& r:rows){if(r.value==L"folder")continue;auto sp=findSecurityPolicy(r);if(r.cells.size()!=2||!sp)return 41;if(r.cells[1].empty()&&sp->kind!=SecKind::Right)return 41; /* a right nobody holds is blank, as on Windows */if(r.cells[1].rfind(L"Unavailable",0)==0){std::wcout<<L"unavailable: "<<r.name<<L" : "<<r.cells[1]<<L"\n";}}
             auto rowOf=[&](const wchar_t* cat,const wchar_t* name)->const Row*{for(auto& r:rows)if(r.type==cat&&r.name==name)return &r;return nullptr;};
             // Independent readback #1: minimum password length, straight from NetUserModalsGet(0).
             LPBYTE buf0=nullptr;if(NetUserModalsGet(nullptr,0,&buf0)!=NERR_Success||!buf0)return 33;
@@ -298,9 +298,9 @@ int wmain(int argc,wchar_t** argv){
             if(Text(argv[1])==L"secpol-read"){CoUninitialize();return 0;}
             // Roundtrips: write, independent read, restore. Each storage once.
             auto policy=[&](const wchar_t* cat,const wchar_t* name)->const SecPolicy*{auto r=rowOf(cat,name);return r?findSecurityPolicy(*r):nullptr;};
-            auto roundtrip=[&](const wchar_t* cat,const wchar_t* name,const Text& next,int code)->int{auto p=policy(cat,name);if(!p)return code;Text before=readSecurityPolicy({},*p);
+            auto roundtrip=[&](const wchar_t* cat,const wchar_t* name,const Text& next,int code,const Text& expect=Text())->int{auto p=policy(cat,name);if(!p)return code;Text before=readSecurityPolicy({},*p);
                 writeSecurityPolicy({},*p,next);Text after=readSecurityPolicy({},*p);writeSecurityPolicy({},*p,before);Text restored=readSecurityPolicy({},*p);
-                std::wcout<<name<<L": ["<<before<<L"] -> ["<<after<<L"] -> ["<<restored<<L"]\n";return after==next&&restored==before?0:code;};
+                std::wcout<<name<<L": ["<<before<<L"] -> ["<<after<<L"] -> ["<<restored<<L"]\n";return after==(expect.empty()?next:expect)&&restored==before?0:code;};
             if(int c=roundtrip(L"Password Policy",L"Minimum password age",L"1",50))return c;                                       // NetUserModalsSet 1003
             {auto p=policy(L"Password Policy",L"Minimum password age");LPBYTE b=nullptr;writeSecurityPolicy({},*p,L"2");                 // independent: NetUserModalsGet sees 2 days
                 if(NetUserModalsGet(nullptr,0,&b)!=NERR_Success||reinterpret_cast<USER_MODALS_INFO_0*>(b)->usrmod0_min_passwd_age!=2*86400){std::wcout<<L"min age independent read failed\n";return 51;}NetApiBufferFree(b);writeSecurityPolicy({},*p,L"0");}
@@ -311,10 +311,7 @@ int wmain(int argc,wchar_t** argv){
                 if(LsaOpenPolicy(nullptr,&oa2,POLICY_VIEW_AUDIT_INFORMATION,&h2))return 55;PVOID d=nullptr;if(LsaQueryInformationPolicy(h2,PolicyAuditEventsInformation,&d))return 55;
                 auto info=static_cast<POLICY_AUDIT_EVENTS_INFO*>(d);bool ok=info->MaximumAuditEventCount>5&&info->EventAuditingOptions[5]==POLICY_AUDIT_EVENT_FAILURE;LsaFreeMemory(d);LsaClose(h2);
                 writeSecurityPolicy({},*p,L"No auditing");if(!ok){std::wcout<<L"audit independent read failed\n";return 55;}}
-            if(int c=roundtrip(L"User Rights Assignment",L"Deny log on as a batch job",L"S-1-5-32-546",56))return c;                 // LsaAddAccountRights / LsaRemoveAccountRights (BUILTIN\Guests)
-            {auto r=rowOf(L"User Rights Assignment",L"Deny log on as a batch job");auto p=findSecurityPolicy(*r);
-                writeSecurityPolicy({},*p,L"S-1-5-32-546");Text held=readSecurityPolicy({},*p);writeSecurityPolicy({},*p,r->value);
-                if(held.find(L"Guests")==Text::npos){std::wcout<<L"rights name resolution failed: ["<<held<<L"]\n";return 57;}}
+            if(int c=roundtrip(L"User Rights Assignment",L"Deny log on as a batch job",L"S-1-5-32-546",56,L"BUILTIN\\Guests"))return c; // read back resolved;                 // LsaAddAccountRights / LsaRemoveAccountRights (BUILTIN\Guests)
             if(int c=roundtrip(L"Security Options",L"Interactive logon: Do not require CTRL+ALT+DEL",L"Enabled",58))return c;        // registry REG_DWORD toggle
             if(int c=roundtrip(L"Security Options",L"Network access: Sharing and security model for local accounts",L"1",59))return c; // registry choice
             if(int c=roundtrip(L"Security Options",L"Interactive logon: Message title for users attempting to log on",L"Orosi test title",60))return c; // REG_SZ

@@ -17,13 +17,15 @@
 
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
-/* Own art (drawn for Orosi): the list icons and the search glyph. */
-IDI_PICK_USER     ICON "res/user.ico"
-IDI_PICK_GROUP    ICON "res/group.ico"
-IDI_PICK_BUILTIN  ICON "res/builtin.ico"
-IDI_PICK_COMPUTER ICON "res/computer.ico"
-IDI_PICK_OTHER    ICON "res/other.ico"
-IDI_PICK_SEARCH   ICON "res/search.ico"
+/* The list icons and the search glyph are the whitelisted Forma glyphs that already exist in
+ * the tree (same bytes, no new art): the usrmgr user and group, shell32 users (220), computer
+ * (16), document (1) and search (23). */
+IDI_PICK_USER     ICON "../../cpl/usrmgr/resources/user.ico"
+IDI_PICK_GROUP    ICON "../../cpl/usrmgr/resources/group.ico"
+IDI_PICK_BUILTIN  ICON "../shell32/res/icons/220.ico"
+IDI_PICK_COMPUTER ICON "../shell32/res/icons/16.ico"
+IDI_PICK_OTHER    ICON "../shell32/res/icons/1.ico"
+IDI_PICK_SEARCH   ICON "../shell32/res/icons/23.ico"
 
 /* Orosi Forma (mandate v3): owner-listed resources */
 208 AVI "res/forma/208.avi"

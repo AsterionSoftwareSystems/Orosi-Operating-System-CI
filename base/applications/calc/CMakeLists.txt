@@ -12,39 +12,32 @@ foreach(locale IN LISTS locales)
 endforeach()
 configure_file(src/app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/app.rc" @ONLY)
 
-# Numerical engine library
-add_library(calc_engine STATIC
+# One target: the engine and plot sources build inside calc.exe so they get the
+# module CRT, C++ runtime and exception settings of the executable.
+add_executable(calc
+    src/window.cpp
     src/number.cpp
     src/expression.cpp
     src/dates.cpp
     src/conversion.cpp
     src/legacy_ieee.cpp
-)
-target_include_directories(calc_engine PUBLIC upstream src)
-set_property(TARGET calc_engine PROPERTY CXX_STANDARD 20)
-set_property(TARGET calc_engine PROPERTY CXX_STANDARD_REQUIRED ON)
-if(MSVC)
-  target_compile_options(calc_engine PRIVATE /utf-8)
-endif()
-
-# Graph and rates library
-add_library(calc_plot STATIC
     src/graph.cpp
     src/rates.cpp
-)
-set_property(TARGET calc_plot PROPERTY CXX_STANDARD 20)
-set_property(TARGET calc_plot PROPERTY CXX_STANDARD_REQUIRED ON)
-target_link_libraries(calc_plot calc_engine)
-
-# Main executable
-add_executable(calc
-    src/window.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/app.rc"
 )
+target_include_directories(calc PRIVATE upstream src)
 set_module_type(calc win32gui UNICODE)
+set_target_cpp_properties(calc WITH_EXCEPTIONS)
+# windows.h min/max macros would break std::min/std::max in the owner sources
+target_compile_definitions(calc PRIVATE NOMINMAX)
+if(MSVC)
+  target_compile_options(calc PRIVATE /utf-8)
+else()
+  target_compile_options(calc PRIVATE -Wno-logical-op-parentheses)
+endif()
 set_property(TARGET calc PROPERTY CXX_STANDARD 20)
 set_property(TARGET calc PROPERTY CXX_STANDARD_REQUIRED ON)
-target_link_libraries(calc calc_plot calc_engine cppstl17 cpprt uuid)
+target_link_libraries(calc cppstl17 cpprt uuid)
 add_importlibs(calc
     advapi32 comctl32 gdi32 dwmapi uxtheme winhttp ole32 oleacc
     user32 kernel32 msvcrt ntdll

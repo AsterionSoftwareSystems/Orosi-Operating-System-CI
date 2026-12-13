@@ -2661,7 +2661,7 @@ void CDefView::ApplyGrouping()
         UINT g = m_GroupDir < 0 ? unique - 1 - pos : pos;
         const GROUPKEY &key = keys[firstOfGroup[g]];
         WCHAR header[128];
-        StringCchPrintfW(header, _countof(header), L"%s (%u)", key.Text, sizeOfGroup[g]);
+        StringCchCopyW(header, _countof(header), key.Text);
         if (m_GroupTexts)
             StringCchCopyW(m_GroupTexts[g].Text, _countof(m_GroupTexts[g].Text), key.Text);
         UINT state = LVGS_COLLAPSIBLE;
@@ -2756,9 +2756,11 @@ void CDefView::FillGroupByMenu(HMENU hmenu)
         if ((int)listCol == curListCol)
             current = DVIDM_GROUPBY_FIRST + listCol;
     }
-    AppendMenu(hmenu, MF_SEPARATOR, 0, NULL);
-    LoadGroupText(IDS_GROUP_NONE, L"(None)", text, _countof(text));
-    AppendMenuItem(hmenu, MF_STRING, DVIDM_GROUPBY_NONE, text);
+    if (curListCol >= 0)
+    {
+        LoadGroupText(IDS_GROUP_NONE, L"(None)", text, _countof(text));
+        AppendMenuItem(hmenu, MF_STRING, DVIDM_GROUPBY_NONE, text);
+    }
     AppendMenu(hmenu, MF_SEPARATOR, 0, NULL);
     LoadGroupText(IDS_SORT_ASCENDING, L"&Ascending", text, _countof(text));
     AppendMenuItem(hmenu, MF_STRING, DVIDM_GROUPBY_ASCENDING, text);
@@ -4001,6 +4003,21 @@ HRESULT CDefView::FillArrangeAsMenu(HMENU hmenuArrange)
             mii.dwTypeData = text;
             InsertMenuItemW(hmenuArrange, posLast + 3, TRUE, &mii);
         }
+    }
+    // no leading, trailing or doubled separators
+    for (int p = GetMenuItemCount(hmenuArrange) - 1; p >= 0; --p)
+    {
+        MENUITEMINFOW sepInfo = { sizeof(sepInfo), MIIM_FTYPE };
+        if (!GetMenuItemInfoW(hmenuArrange, p, TRUE, &sepInfo) || !(sepInfo.fType & MFT_SEPARATOR))
+            continue;
+        bool prevSep = false;
+        if (p > 0)
+        {
+            MENUITEMINFOW prevInfo = { sizeof(prevInfo), MIIM_FTYPE };
+            prevSep = GetMenuItemInfoW(hmenuArrange, p - 1, TRUE, &prevInfo) && (prevInfo.fType & MFT_SEPARATOR);
+        }
+        if (p == 0 || p == GetMenuItemCount(hmenuArrange) - 1 || prevSep)
+            DeleteMenu(hmenuArrange, p, MF_BYPOSITION);
     }
     CheckMenuRadioItem(hmenuArrange, DVIDM_SORTDIR_DESCENDING, DVIDM_SORTDIR_ASCENDING,
                        m_sortInfo.Direction < 0 ? DVIDM_SORTDIR_DESCENDING : DVIDM_SORTDIR_ASCENDING, MF_BYCOMMAND);

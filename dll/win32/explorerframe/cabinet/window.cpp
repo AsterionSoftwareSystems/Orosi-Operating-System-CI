@@ -2429,8 +2429,9 @@ CCabinetWindow::Navigate(PCIDLIST_ABSOLUTE pidl)
 {
     CabinetTab *tab = ActiveTab();
 
-    if (tab && tab->Browser && pidl)
-        BrowseTab(tab, pidl);
+    /* a navigation that does not start never completes: drop a pane click's focus request */
+    if (!tab || !tab->Browser || !pidl || FAILED(BrowseTab(tab, pidl)))
+        m_KeepPaneFocus = FALSE;
 }
 
 HRESULT

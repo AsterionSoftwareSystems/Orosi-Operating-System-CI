@@ -31,3 +31,15 @@ BEGIN
     IDS_USERDOMAINFORMAT "%1 (%2\\%3)"
     IDS_USERFORMAT "%1"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_CANT_REMOVE_INHERITED "%1 tiene permisos heredados del objeto primario, que no se pueden quitar aquí. Cámbielos en el objeto primario o deje de heredar permisos en Opciones avanzadas."
+    IDS_APPLY_FAILED "No se pudieron guardar los permisos.\n\n%1"
+    IDS_ADVANCED_TITLE "Configuración de seguridad avanzada"
+    IDS_ADVANCED_OWNER "Propietario: %1"
+    IDS_ADVANCED_ALLOW "Permitir"
+    IDS_ADVANCED_DENY "Denegar"
+    IDS_ADVANCED_INHERITED "(heredado)"
+    IDS_ADVANCED_NOOWNER "Propietario: (ninguno)"
+END

@@ -2217,7 +2217,7 @@ CCabinetWindow::CreateNavigationPane()
                                 IID_PPV_ARG(INameSpaceTreeControl, &m_Navigation))))
         return;
     if (FAILED(m_Navigation->Initialize(m_hwnd, &rc, NSTCS_HASEXPANDOS | NSTCS_ROOTHASEXPANDO |
-                                        NSTCS_SINGLECLICKEXPAND | NSTCS_FULLROWSELECT |
+                                        NSTCS_FULLROWSELECT |
                                         NSTCS_SHOWSELECTIONALWAYS | NSTCS_AUTOHSCROLL)))
     {
         m_Navigation->Release();
@@ -2246,8 +2246,8 @@ CCabinetWindow::CreateNavigationPane()
         if (tree)
         {
             TreeView_SetItemHeight(tree, max(Scale(26), TreeView_GetItemHeight(tree)));
-            /* One level steps in by about 12 px as in Windows 11, so a deep path does not push the labels out of the pane */
-            TreeView_SetIndent(tree, Scale(14));
+            /* One level steps in by 12 px as in Windows 11 (measured from the reference shot), so a deep path does not push the labels out of the pane */
+            TreeView_SetIndent(tree, Scale(12));
         }
         CabinetGetPalette(&palette);
         SetNavigationBackground(palette.Body);
@@ -3631,12 +3631,16 @@ CCabinetWindow::SyncNavigationPane()
 {
     CabinetTab *tab = ActiveTab();
     IShellItem *item = NULL;
+    RECT rect;
 
     if (!m_Navigation || !tab || !tab->Pidl)
         return;
     if (SUCCEEDED(SHCreateItemFromIDList(tab->Pidl, IID_PPV_ARG(IShellItem, &item))))
     {
-        m_Navigation->SetItemState(item, NSTCIS_SELECTED, NSTCIS_SELECTED);
+        /* Selecting an item the tree does not show would expand its parents; Windows 11 leaves the tree as the
+         * user left it, so only a folder that is already on screen follows the view */
+        if (SUCCEEDED(m_Navigation->GetItemRect(item, &rect)) && !IsRectEmpty(&rect))
+            m_Navigation->SetItemState(item, NSTCIS_SELECTED, NSTCIS_SELECTED);
         item->Release();
     }
 }

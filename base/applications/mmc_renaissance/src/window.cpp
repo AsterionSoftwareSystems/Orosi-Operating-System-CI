@@ -152,7 +152,10 @@ private:
     }
     void showPreview(){
         if(active->id!=Module::Events&&active->id!=Module::Policy)return;Text text;
-        if(auto r=selected()){try{if(active->id==Module::Events)text=eventGeneral(target,*r);else if(r->value==L"folder"||r->value==L"script"||r->identity.empty())text=r->name;else text=policyDescription(*r);}catch(const Failure& f){text=describe(f);}}
+        if(auto r=selected()){try{if(active->id==Module::Events)text=eventGeneral(target,*r);else if(r->value==L"script"){Text kind=r->name;for(auto& c:kind)c=wchar_t(towlower(c));text=r->name+L"
+
+Description:
+Contains "+Text(r->type.rfind(L"M:",0)==0?L"computer ":L"user ")+kind+L" scripts.";}else if(r->value==L"folder"||r->identity.empty())text=r->name;else text=policyDescription(*r);}catch(const Failure& f){text=describe(f);}}
         else if(active->id==Module::Policy)text=L"Select an item to view its description.";
         SetWindowTextW(preview,text.c_str());
     }
@@ -172,8 +175,9 @@ private:
         MoveWindow(label,margin,0,px(96),top,TRUE);MoveWindow(search,px(107),margin,std::max(1,w-px(117)),px(26),TRUE);
         MoveWindow(tree,margin,top,nav-margin,body,TRUE);int plot=active->id==Module::Performance?std::min(px(160),body/3):0;
         ShowWindow(chart,plot?SW_SHOWNA:SW_HIDE);if(plot)MoveWindow(chart,nav+margin,top,std::max(1,w-nav-2*margin),plot,TRUE);
-        bool policy=active->id==Module::Policy;int tabH=policy?px(24):0;if(tabs){ShowWindow(tabs,policy?SW_SHOWNA:SW_HIDE);if(policy)MoveWindow(tabs,nav+margin,top+body-tabH,std::max(1,w-nav-2*margin),tabH,TRUE);}
+        bool policy=active->id==Module::Policy;int tabH=policy?px(28):0;if(tabs){ShowWindow(tabs,policy?SW_SHOWNA:SW_HIDE);if(policy)MoveWindow(tabs,nav+margin,top+body-tabH,std::max(1,w-nav-2*margin),tabH,TRUE);}
         int side=policy&&!standardView?std::min(px(200),(w-nav)/3):0; // Extended view: the description pane left of the list, as on Windows
+        if(policy&&columns>=4)ListView_SetColumnWidth(list,3,standardView?px(240):0); // Path only in the Standard view (restored workspace widths do not override it)
         int pane=active->id==Module::Events?std::max(px(120),(body-plot)*2/5):0;ShowWindow(preview,pane||side?SW_SHOWNA:SW_HIDE);
         MoveWindow(list,nav+margin+side,top+plot,std::max(1,w-nav-2*margin-side),std::max(1,body-plot-pane-tabH),TRUE);
         if(pane)MoveWindow(preview,nav+margin,top+body-pane+px(4),std::max(1,w-nav-2*margin),std::max(1,pane-px(4)),TRUE);
@@ -185,7 +189,7 @@ private:
         else if(columns){int first=width*3/10,rest=(width-first)/int(columns-1);ListView_SetColumnWidth(list,0,first);for(size_t i=1;i<columns;++i)ListView_SetColumnWidth(list,int(i),rest);}
     }
     void refresh(bool poll=false){
-        loading=true;if(!poll){failure.clear();rows.clear();filter();SetWindowTextW(preview,L"");}
+        loading=true;if(!poll){failure.clear();rows.clear();filter();SetWindowTextW(preview,active->id==Module::Policy?L"Select an item to view its description.":L"");}
         SetWindowTextW(h,(Text(active->title)+L" — "+(target.machine.empty()?L"Local computer":target.machine)+L" — Orosi Management Console").c_str());
         std::lock_guard guard(worker->lock);auto serial=++worker->serial;worker->result.reset();worker->job=Job{active->id,target,serial};worker->cv.notify_one();
     }
@@ -196,7 +200,7 @@ private:
         ListView_SetItemState(list,-1,0,LVIS_SELECTED|LVIS_FOCUSED);ListView_SetItemCountEx(list,int(shown.size()),0);InvalidateRect(list,nullptr,FALSE);
         Text msg=loading?L"Reading system data…":!failure.empty()?failure:std::to_wstring(shown.size())+L" of "+std::to_wstring(rows.size())+L" returned items";
         if(!loading&&failure.empty()&&active->id==Module::Events)msg+=L" · latest 128 records · "+target.channel;
-        if(!loading&&failure.empty()&&active->id==Module::Policy){size_t n=0;for(size_t i:shown)if(rows[i].cells.size()>=2&&!rows[i].cells[1].empty())++n;msg=std::to_wstring(n)+L" setting(s)"+(policyFilter.on?L" · Filter On":L"");}
+        if(!loading&&failure.empty()&&active->id==Module::Policy)msg=std::to_wstring(shown.size())+L" setting(s)"+(policyFilter.on?L" · Filter On":L"");
         if(rows.size()>=4096)msg+=L" · result limit reached";
         SetWindowTextW(status,msg.c_str());NotifyWinEvent(EVENT_OBJECT_NAMECHANGE,status,OBJID_CLIENT,CHILDID_SELF);
     }

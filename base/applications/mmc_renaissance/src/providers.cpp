@@ -344,6 +344,7 @@ Rows adminTemplates(const Target& t){
     Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
     checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
     checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY),L"Open Group Policy object");
+    folder(L"root",L"Computer Configuration",L"M:cfg");folder(L"root",L"User Configuration",L"U:cfg"); // the root lists the two configuration folders, as Windows does
     struct Section{DWORD id;const wchar_t* prefix;bool machine;HKEY root=nullptr;std::map<Text,Text> comments;~Section(){if(root)RegCloseKey(root);}};
     Section sections[2]={{GPO_SECTION_MACHINE,L"M:",true},{GPO_SECTION_USER,L"U:",false}};
     for(auto& s:sections){

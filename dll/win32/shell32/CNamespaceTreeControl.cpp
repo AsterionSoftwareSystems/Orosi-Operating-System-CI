@@ -469,7 +469,8 @@ private:
         if (!Popup)
             return HRESULT_FROM_WIN32(GetLastError());
 
-        hr = Menu->QueryContextMenu(Popup, 0, 1, 0x7FFF, CMF_NORMAL);
+        // CMF_CANRENAME: the pane renames in place (below), so the menu offers Rename
+        hr = Menu->QueryContextMenu(Popup, 0, 1, 0x7FFF, IsRoot ? CMF_NORMAL : CMF_NORMAL | CMF_CANRENAME);
         if (SUCCEEDED(hr))
         {
             UINT Command;
@@ -1257,6 +1258,20 @@ private:
             {
                 NMTVKEYDOWN *Notify = reinterpret_cast<NMTVKEYDOWN *>(lParam);
                 NotifyKeyboardInput(WM_KEYDOWN, Notify->wVKey, 0);
+
+                if (Notify->wVKey == VK_F2)
+                {
+                    // F2 renames the selected item as the Rename command does;
+                    // TVN_BEGINLABELEDITW vetoes roots and items that cannot be renamed
+                    HTREEITEM Selected = (HTREEITEM)TreeView_GetSelection(m_Tree);
+                    if (Selected)
+                    {
+                        m_RenamePending = TRUE;
+                        if (!TreeView_EditLabel(m_Tree, Selected))
+                            m_RenamePending = FALSE;
+                    }
+                    return TRUE;
+                }
 
                 if (Notify->wVKey == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000))
                 {

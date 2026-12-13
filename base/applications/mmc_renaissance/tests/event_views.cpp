@@ -13,7 +13,7 @@ size_t count(const wchar_t* channel,const Text& query,DWORD flags,int level=-1){
     while(n<2000&&EvtNext(q.p,16,e,2000,0,&got)){
         for(DWORD i=0;i<got;++i){if(level>=0&&ctx){DWORD bytes=0,props=0;EvtRender(ctx,e[i],EvtRenderEventValues,0,nullptr,&bytes,&props);std::vector<BYTE> b(bytes);
                 if(EvtRender(ctx,e[i],EvtRenderEventValues,bytes,b.data(),&bytes,&props)){auto v=reinterpret_cast<EVT_VARIANT*>(b.data());
-                    if(v[EvtSystemLevel].Type==EvtVarTypeByte&&v[EvtSystemLevel].ByteVal!=level)return size_t(-2);}}
+                    if(v[EvtSystemLevel].Type==EvtVarTypeByte&&v[EvtSystemLevel].ByteVal!=level){for(DWORD j=i;j<got;++j)EvtClose(e[j]);EvtClose(ctx);return size_t(-2);}}}
             EvtClose(e[i]);++n;}}
     if(ctx)EvtClose(ctx);return n;}
 bool throws(const EventFilter& f){try{eventFilterXPath(f);}catch(const Failure&){return true;}return false;}

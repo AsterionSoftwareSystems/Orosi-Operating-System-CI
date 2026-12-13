@@ -43,6 +43,7 @@ TODO:
 
 #include <atlwin.h>
 #include <ui/rosctrls.h>
+#include <orosi_commctrl.h>
 #include <perhist.h>
 #include <uxtheme.h>
 #include <vssym32.h>
@@ -2006,6 +2007,17 @@ void CDefView::UpdateListColors()
         /* Classic controls stay light; a dark folder view asks for the dark items and column header */
         SetWindowTheme(m_ListView, DefViewIsDark() ? L"DarkMode_Explorer" : L"Explorer", NULL);
         SetWindowTheme(ListView_GetHeader(m_ListView.m_hWnd), DefViewIsDark() ? L"DarkMode_ItemsView" : NULL, NULL);
+
+        /* Details view proportions of Windows 11 File Explorer (Compact view off), measured on the
+         * owner's W11 at 144 dpi (informes/EXPLORER-PROPORTIONS.md): 43 px rows, which is 29 px at
+         * 96 dpi. The classic list view row was the font height plus 1 (17 px at 96 dpi). */
+        {
+            HDC hdcList = ::GetDC(m_ListView);
+            const int dpi = hdcList ? GetDeviceCaps(hdcList, LOGPIXELSY) : 96;
+            if (hdcList)
+                ::ReleaseDC(m_ListView, hdcList);
+            m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(43, dpi, 144), 0);
+        }
 
         // Background is painted by the parent via WM_PRINTCLIENT
         m_ListView.SetExtendedListViewStyle(LVS_EX_TRANSPARENTBKGND, LVS_EX_TRANSPARENTBKGND);

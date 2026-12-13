@@ -2244,7 +2244,14 @@ CCabinetWindow::CreateNavigationPane()
         CabinetPalette palette;
 
         if (tree)
-            TreeView_SetItemHeight(tree, max(Scale(32), TreeView_GetItemHeight(tree)));
+        {
+            // Windows 11 rows are 32 px at 100%, 24 px with the Compact view option
+            DWORD Compact = 0, Size = sizeof(Compact);
+
+            RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                         L"UseCompactMode", RRF_RT_REG_DWORD, NULL, &Compact, &Size);
+            TreeView_SetItemHeight(tree, max(Scale(Compact ? 24 : 32), TreeView_GetItemHeight(tree)));
+        }
         CabinetGetPalette(&palette);
         SetNavigationBackground(palette.Body);
     }

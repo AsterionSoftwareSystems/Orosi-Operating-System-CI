@@ -434,13 +434,33 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
     if (SecurityInformation == 0)
         return S_OK;
 
-    ErrorCode = SetNamedSecurityInfoW(obj->szRegKey,
-                                      SE_REGISTRY_KEY,
-                                      SecurityInformation,
-                                      Owner,
-                                      NULL,
-                                      Dacl,
-                                      NULL);
+    /* Replace all child object permission entries: the subkeys drop their own
+       entries and inherit from this key, as on Windows */
+    if ((RequestedInformation & SI_RESET_DACL_TREE) &&
+        (SecurityInformation & DACL_SECURITY_INFORMATION))
+    {
+        ErrorCode = TreeResetNamedSecurityInfoW(obj->szRegKey,
+                                                SE_REGISTRY_KEY,
+                                                SecurityInformation,
+                                                Owner,
+                                                NULL,
+                                                Dacl,
+                                                NULL,
+                                                FALSE,
+                                                NULL,
+                                                ProgressInvokeNever,
+                                                NULL);
+    }
+    else
+    {
+        ErrorCode = SetNamedSecurityInfoW(obj->szRegKey,
+                                          SE_REGISTRY_KEY,
+                                          SecurityInformation,
+                                          Owner,
+                                          NULL,
+                                          Dacl,
+                                          NULL);
+    }
     if (ErrorCode == ERROR_SUCCESS)
         *obj->Btn = TRUE;
 

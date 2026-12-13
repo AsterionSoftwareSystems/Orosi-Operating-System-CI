@@ -251,6 +251,7 @@ AudioDlgProc(HWND hwndDlg,
     {
         case WM_INITDIALOG:
         {
+            MmsysApplyDark(hwndDlg);
             UINT NumWavOut = waveOutGetNumDevs();
 
             pGlobalData = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(GLOBAL_DATA));

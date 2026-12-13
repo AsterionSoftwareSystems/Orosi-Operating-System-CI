@@ -24,6 +24,9 @@
 
 //typedef LONG (CALLBACK *APPLET_PROC)(VOID);
 
+/* dark.c */
+VOID MmsysApplyDark(HWND hwndPage);
+
 typedef struct _APPLET
 {
     UINT idIcon;

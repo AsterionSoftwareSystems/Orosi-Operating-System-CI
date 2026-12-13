@@ -670,6 +670,8 @@ HardwareDlgProc(HWND hwndDlg,
                                        Guids,
                                        _countof(Guids),
                                        HWPD_LARGELIST);
+            /* After the hardware page created its child dialog */
+            MmsysApplyDark(hwndDlg);
             break;
         }
     }

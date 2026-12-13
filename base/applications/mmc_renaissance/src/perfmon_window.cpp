@@ -400,6 +400,9 @@ public:
         catch(const Failure& f){MessageBoxW(hwnd,describe(f).c_str(),L"Performance Monitor",MB_ICONERROR);}
         catch(...){MessageBoxW(hwnd,L"The operation could not complete.",L"Performance Monitor",MB_ICONERROR);}
         return msg==WM_CREATE?-1:0;}
+    // Tab moves the focus between the console tree and the result pane, as in MMC.
+    bool cycleFocus(){HWND target=pane==Pane::Monitor?monitor.legend:pane==Pane::Empty?empty:nullptr;if(!target||!showTree)return false;
+        HWND f=GetFocus();SetFocus(f==tree||IsChild(tree,f)?target:tree);return true;}
 private:
     Target target;HWND tree{},tool{},status{},overview{},empty{};HIMAGELIST glyphs{},treeImages{};bool showTree=true;HFONT font{},bold{};HWND lastFocus{};
     HTREEITEM root{},tools{},monitorNode{},sets{},reports{};int tree_w=190;
@@ -530,6 +533,7 @@ int showPerformanceMonitor(Target target){
     while(GetMessageW(&msg,nullptr,0,0)>0){
         // the control's keys work while the frame or the control has the focus, not inside dialogs
         if(accel&&GetAncestor(msg.hwnd,GA_ROOT)==h&&TranslateAcceleratorW(h,accel,&msg))continue;
+        if(msg.message==WM_KEYDOWN&&msg.wParam==VK_TAB&&GetAncestor(msg.hwnd,GA_ROOT)==h&&app.cycleFocus())continue;
         TranslateMessage(&msg);DispatchMessageW(&msg);}
     if(accel)DestroyAcceleratorTable(accel);return int(msg.wParam);
 }

@@ -124,8 +124,8 @@ INT_PTR CALLBACK pickerProc(HWND h,UINT m,WPARAM w,LPARAM l){
         for(int i=0;i<4;++i){LVCOLUMNW c{LVCF_TEXT|LVCF_WIDTH};c.pszText=const_cast<wchar_t*>(cols[i]);c.cx=widths[i];ListView_InsertColumn(lv,i,&c);}
         p->objects=objectsOf();fillRows(h,*p,0);
         // start on the first processor object, as Windows does
-        for(size_t i=0;i<p->objects.size();++i)if(p->objects[i]==L"Processor"){SendDlgItemMessageW(h,AcObjects,LB_SETSEL,TRUE,LPARAM(i));SendDlgItemMessageW(h,AcObjects,LB_SETTOPINDEX,i,0);showInstances(h,*p,i);break;}
-        return TRUE;}
+        for(size_t i=0;i<p->objects.size();++i)if(p->objects[i]==L"Processor"){SendDlgItemMessageW(h,AcObjects,LB_SETSEL,TRUE,LPARAM(i));SendDlgItemMessageW(h,AcObjects,LB_SETTOPINDEX,i,0);SendDlgItemMessageW(h,AcObjects,LB_SETCARETINDEX,i,FALSE);showInstances(h,*p,i);break;}
+        SetFocus(GetDlgItem(h,AcObjects));return FALSE;}   // the counter list has the focus, as on Windows 11
     case WM_MEASUREITEM:{auto mi=reinterpret_cast<MEASUREITEMSTRUCT*>(l);if(mi->CtlID==AcObjects){mi->itemHeight=18;return TRUE;}return FALSE;}
     case WM_DRAWITEM:{auto di=reinterpret_cast<DRAWITEMSTRUCT*>(l);if(!p||di->CtlID!=AcObjects||di->itemID==UINT(-1)||di->itemID>=p->rows.size())return FALSE;
         auto& row=p->rows[di->itemID];bool sel=(di->itemState&ODS_SELECTED)!=0;HDC dc=di->hDC;RECT r=di->rcItem;

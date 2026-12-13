@@ -167,18 +167,18 @@ static void test_transfer(REGHANDLE reg)
     BOOL found = FALSE;
 
     swprintf(tag, ARRAYSIZE(tag), L"transfer event %lu", GetTickCount());
-    EventDescCreate(&desc, 1004, 2, VALUE_OPERATIONAL, 4, 7, 1, 0x8000000000000010ULL);
+    EventDescCreate(&desc, 1005, 2, VALUE_OPERATIONAL, 4, 7, 1, 0x8000000000000010ULL);
     EventDataDescCreate(&data, tag, (lstrlenW(tag) + 1) * sizeof(WCHAR));
     ok(EventWriteTransfer(reg, &desc, &activity, &related, 1, &data) == ERROR_SUCCESS, "EventWriteTransfer failed\n");
     for (start = GetTickCount(); !found && GetTickCount() - start < 10000; Sleep(250))
-        found = find_event(CHANNEL, tag, L">1004<");
-    ok(found, "EvtQuery(%ls) did not return event 1004\n", CHANNEL);
-    ok(find_event(CHANNEL, tag, L"<Version>2</Version>"), "event 1004 lost its version\n");
-    ok(find_event(CHANNEL, tag, L"<Opcode>1</Opcode>"), "event 1004 lost its opcode\n");
-    ok(find_event(CHANNEL, tag, L"<Keywords>0x8000000000000010</Keywords>"), "event 1004 lost its keywords\n");
-    ok(find_event(CHANNEL, tag, L"ActivityID='{1C0FFEE0-1234-4ABC-8DEF-0123456789AB}'"), "event 1004 lost its activity id\n");
-    ok(find_event(CHANNEL, tag, L"<Execution ProcessID='"), "event 1004 has no execution element\n");
-    ok(!find_event(CHANNEL, tag, L"<Binary>"), "event 1004 shows the store's own fields as data\n");
+        found = find_event(CHANNEL, tag, L">1005<");
+    ok(found, "EvtQuery(%ls) did not return event 1005\n", CHANNEL);
+    ok(find_event(CHANNEL, tag, L"<Version>2</Version>"), "event 1005 lost its version\n");
+    ok(find_event(CHANNEL, tag, L"<Opcode>1</Opcode>"), "event 1005 lost its opcode\n");
+    ok(find_event(CHANNEL, tag, L"<Keywords>0x8000000000000010</Keywords>"), "event 1005 lost its keywords\n");
+    ok(find_event(CHANNEL, tag, L"ActivityID='{1C0FFEE0-1234-4ABC-8DEF-0123456789AB}'"), "event 1005 lost its activity id\n");
+    ok(find_event(CHANNEL, tag, L"<Execution ProcessID='"), "event 1005 has no execution element\n");
+    ok(!find_event(CHANNEL, tag, L"<Binary>"), "event 1005 shows the store's own fields as data\n");
 }
 
 static EVT_HANDLE subscribe(const WCHAR *channel, HANDLE signal)

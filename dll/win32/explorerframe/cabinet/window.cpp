@@ -3740,6 +3740,14 @@ CCabinetWindow::TranslateAcceleratorMessage(MSG *msg)
     if (msg->message == WM_KEYDOWN && (msg->hwnd == m_AddressEdit || msg->hwnd == m_SearchEdit) &&
         !(control && (msg->wParam == 'T' || msg->wParam == 'W' || msg->wParam == 'N' || msg->wParam == VK_TAB)))
         return FALSE;
+    if (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN)
+    {
+        // A rename edit (folder view or navigation pane label) owns its keys:
+        // Backspace deletes a character there instead of going back
+        WCHAR Class[16];
+        if (GetClassNameW(msg->hwnd, Class, _countof(Class)) && !_wcsicmp(Class, WC_EDITW))
+            return FALSE;
+    }
     if (msg->message == WM_SYSKEYDOWN && alt)
     {
         switch (msg->wParam)
@@ -3808,6 +3816,10 @@ CCabinetWindow::TranslateAcceleratorMessage(MSG *msg)
             return TRUE;
         }
     }
+    // Keys typed in the navigation pane are its own (F2 renames, Delete deletes the
+    // pane item): the view's accelerators would act on the view's selection instead
+    if (m_NavigationWindow && (msg->hwnd == m_NavigationWindow || IsChild(m_NavigationWindow, msg->hwnd)))
+        return FALSE;
     view = CurrentView();
     if (view)
     {

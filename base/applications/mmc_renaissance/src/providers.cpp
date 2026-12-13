@@ -1,4 +1,5 @@
 #include "console.hpp"
+#include "event_views.hpp"
 #include <wbemidl.h>
 #include <wrl/client.h>
 #include <comdef.h>
@@ -156,6 +157,7 @@ Rows certificates(const Target& t,const Cancel& stop){
     }return out;
 }
 Rows events(const Target& t,const Cancel& stop){
+    if(t.channel==L"@overview"&&t.view.empty()&&!t.logFile){Row r;r.name=L"Overview";r.type=L"Overview";r.value=eventOverview(t);return {std::move(r)};}
     EVT_HANDLE session=nullptr;if(!t.machine.empty()){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
         session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}

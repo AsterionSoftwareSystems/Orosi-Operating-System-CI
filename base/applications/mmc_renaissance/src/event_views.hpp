@@ -9,6 +9,7 @@ struct EventFilter{
     int period=0;            // 0 any time, 1 last hour, 2 last 12 hours, 3 last 24 hours, 4 last 7 days, 5 last 30 days
     Text ids,sources,user,computer,machine; // machine: where user names are resolved ("" local) // ids: "1,3,5-99,-76" (a leading minus excludes); sources: names separated by commas; user: account or SID
 };
+Text eventOverview(const Target&);                                                  // the Overview and Summary page text: event counts by level and period, log summary
 Text eventFilterXPath(const EventFilter&);                                          // "*" or "*[System[...]]"; throws Failure on a bad field
 Text eventQueryList(const std::vector<Text>& channels,const Text& xpath);            // <QueryList> over one or more channels
 bool eventQueryValid(const Text& queryList,Text* reason=nullptr);                    // EvtQuery accepts it

@@ -84,7 +84,6 @@ list(APPEND SOURCE
     VerifyScripts.c
     VerifyVersionInfo.c
     GetDurationFormat.c
-    GetTimeZoneInformation.c
     TimeZoneEx.c
     FindNLSString.c
     FindPackagesByPackageFamily.c

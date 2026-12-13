@@ -139,6 +139,11 @@ INT_PTR CALLBACK pickerProc(HWND h,UINT m,WPARAM w,LPARAM l){
             SelectObject(dc,o);DeleteObject(cp);}
         else{SetTextColor(dc,GetSysColor(COLOR_WINDOWTEXT));RECT t=r;t.left+=14;DrawTextW(dc,row.counter.c_str(),-1,&t,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);}
         if(di->itemState&ODS_FOCUS)DrawFocusRect(dc,&r);return TRUE;}
+    case WM_VKEYTOITEM:   // Right expands the object under the caret, Left collapses it
+        if(p&&HWND(l)==GetDlgItem(h,AcObjects)&&(LOWORD(w)==VK_RIGHT||LOWORD(w)==VK_LEFT)){int caret=HIWORD(w);
+            if(caret>=0&&size_t(caret)<p->rows.size()){size_t obj=p->rows[size_t(caret)].index;bool open=p->expanded==std::ptrdiff_t(obj);
+                if((LOWORD(w)==VK_RIGHT)!=open)toggle(h,*p,obj);SetWindowLongPtrW(h,DWLP_MSGRESULT,-2);return -2;}}
+        return -1;
     case WM_COMMAND:
         if(!p)return FALSE;
         switch(LOWORD(w)){

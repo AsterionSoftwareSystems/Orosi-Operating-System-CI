@@ -1,3 +1,4 @@
+#include <windowsx.h>
 #include "console.hpp"
 #include "cpu_chart.hpp"
 #include "disk_ops.hpp"
@@ -22,7 +23,7 @@
 #include <optional>
 namespace orosi {
 namespace {
-enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection,SharePerms,StopShare,DeleteCert=254,ExportPfx,ImportPfx,FilterLog=280,ClearFilter,CreateView,ImportView,ExportView,DeleteView,EditView,OpenSavedLog,SaveAllAs,ClearLog,LogProps};
+enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection,SharePerms,StopShare,DeleteCert=254,ExportPfx,ImportPfx,FilterLog=280,ClearFilter,CreateView,ImportView,ExportView,DeleteView,EditView,OpenSavedLog,SaveAllAs,ClearLog,LogProps,ServiceHelp=296};
 constexpr UINT Ready=WM_APP+1;
 struct Job{Module mode;Target target;unsigned serial;Text securityItem;};
 struct Response{Rows rows;Text error,securityItem,descriptor;};
@@ -65,6 +66,22 @@ public:
         return msg==WM_CREATE?-1:0;
     }
     void shortcut(int id){command(id);}
+    // Windows 11 Services context menu: Start, Stop, Pause, Resume, Restart, All Tasks, Refresh, Properties, Help; verbs follow the service state
+    HMENU contextMenus[2]{}; // the open row menu: its items carry their own state, not the Action menu's
+    void serviceMenu(HWND h,LPARAM at){auto row=selected();if(!row)return;DWORD state=0,accepted=0;
+        try{auto d=serviceDetail(target,row->name);state=d.state;accepted=d.accepted;}catch(const Failure&){}
+        bool stopped=state==SERVICE_STOPPED,pausable=(accepted&SERVICE_ACCEPT_PAUSE_CONTINUE)!=0,stoppable=!stopped&&(accepted&SERVICE_ACCEPT_STOP);
+        auto verbs=[&](HMENU m){auto add=[&](int id,const wchar_t* text,bool on){AppendMenuW(m,MF_STRING|(on?MF_ENABLED:MF_GRAYED),UINT_PTR(id),text);};
+            add(Start,L"&Start",stopped);add(Stop,L"S&top",stoppable);add(PauseService,L"Pa&use",state==SERVICE_RUNNING&&pausable);
+            add(ResumeService,L"Resu&me",state==SERVICE_PAUSED&&pausable);add(RestartService,L"R&estart",stoppable);};
+        HMENU menu=CreatePopupMenu(),tasks=CreatePopupMenu();verbs(menu);verbs(tasks);AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(menu,MF_POPUP,UINT_PTR(tasks),L"All Tas&ks");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,Refresh,L"Re&fresh");
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,Properties,L"P&roperties");SetMenuDefaultItem(menu,Properties,FALSE);
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,ServiceHelp,L"&Help");
+        POINT pt{GET_X_LPARAM(at),GET_Y_LPARAM(at)};HWND lv=GetDlgItem(h,List);
+        if(at==-1){int i=ListView_GetNextItem(lv,-1,LVNI_SELECTED);RECT r{};ListView_GetItemRect(lv,i<0?0:i,&r,LVIR_LABEL);pt={r.left,r.bottom};ClientToScreen(lv,&pt);}
+        contextMenus[0]=menu;contextMenus[1]=tasks;int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,h,nullptr);contextMenus[0]=contextMenus[1]=nullptr;
+        DestroyMenu(menu);if(id)command(id);}
     bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
@@ -329,6 +346,8 @@ private:
             auto data=GlobalLock(mem);if(!data){GlobalFree(mem);wincheck(false,L"Lock clipboard data");}memcpy(data,detail.c_str(),(detail.size()+1)*sizeof(wchar_t));GlobalUnlock(mem);
             if(!OpenClipboard(h)){GlobalFree(mem);wincheck(false,L"Open clipboard");}
             BOOL ok=EmptyClipboard()&&SetClipboardData(CF_UNICODETEXT,mem)!=nullptr;DWORD e=GetLastError();CloseClipboard();if(!ok){GlobalFree(mem);throw Failure{L"Copy row",e,false};}return;}
+        if(id==ServiceHelp){MessageBoxW(h,L"Services lists the services on this computer. Select a service to start, stop, pause, resume or restart it, "
+            L"or open its properties to change how it starts, which account it logs on with, what happens when it fails and which components it depends on.",L"Services",MB_ICONINFORMATION);return;}
         if(id>=PauseService&&id<=RestartService&&active->id==Module::Services){Text name=row->name;
             if(id==RestartService){controlService(target,name,ServiceOp::Stop);waitServiceState(target,name,SERVICE_STOPPED,30000);controlService(target,name,ServiceOp::Start);}
             else controlService(target,name,id==PauseService?ServiceOp::Pause:ServiceOp::Resume);refresh();return;}
@@ -347,7 +366,7 @@ private:
         case WM_SIZE:layout();return 0;
         case WM_SETTINGCHANGE:if(list)theme();return 0;
         case WM_DPICHANGED:{dpi=HIWORD(w);auto r=reinterpret_cast<RECT*>(l);fonts();loadIcons();SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOACTIVATE|SWP_NOZORDER);layout();return 0;}
-        case WM_INITMENUPOPUP:{auto menu=reinterpret_cast<HMENU>(w);const wchar_t* action=L"Edit selected setting...";
+        case WM_INITMENUPOPUP:{auto menu=reinterpret_cast<HMENU>(w);if(menu==contextMenus[0]||menu==contextMenus[1])return 0;const wchar_t* action=L"Edit selected setting...";
             switch(active->id){case Module::Computer:case Module::Information:action=L"Save report...";break;
             case Module::Events:action=L"Export selected event channel...";break;case Module::Devices:action=L"Scan for hardware changes";break;
             case Module::Certificates:action=L"View selected certificate...";break;case Module::Tasks:action=L"Change enabled state...";break;
@@ -392,6 +411,7 @@ private:
             for(int id:{EnableTask,DisableTask})EnableMenuItem(menu,id,MF_BYCOMMAND|(selected()&&active->id==Module::Tasks?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,SaveConsole,MF_BYCOMMAND|(active->id==Module::Computer&&selected()&&selected()->type==L"Registered MMC snap-in"?MF_ENABLED:MF_GRAYED));
             EnableMenuItem(menu,MachineCerts,MF_BYCOMMAND|(active->id==Module::Certificates?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,MachineCerts,MF_BYCOMMAND|(target.machineCertificates?MF_CHECKED:MF_UNCHECKED));return 0;}
+        case WM_CONTEXTMENU:if(reinterpret_cast<HWND>(w)==GetDlgItem(h,List)&&active->id==Module::Services&&selected()){serviceMenu(h,l);return 0;}break;
         case WM_COMMAND:if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE)filter();else command(LOWORD(w));return 0;
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];
                 KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
@@ -403,6 +423,11 @@ private:
                 if((item.mask&LVIF_IMAGE)&&item.iItem>=0&&size_t(item.iItem)<shown.size())item.iImage=active->id==Module::Devices?rowIcon(rows[shown[item.iItem]]):active->id==Module::Events?levelImage(rows[shown[item.iItem]]):I_IMAGENONE;
                 if((item.mask&LVIF_TEXT)&&item.iItem>=0&&size_t(item.iItem)<shown.size()){auto& r=rows[shown[item.iItem]];static const Text none;size_t k=size_t(item.iSubItem);
                     auto& s=!r.cells.empty()?(k<r.cells.size()?r.cells[k]:none):k==0?r.name:k==1?r.type:k==2?r.value:none;lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);}}
+            // owner-data list: type-ahead finds the next row whose first column starts with the typed text
+            if(n->idFrom==List&&n->code==LVN_ODFINDITEMW){auto f=reinterpret_cast<NMLVFINDITEMW*>(l);if(!(f->lvfi.flags&(LVFI_STRING|LVFI_PARTIAL))||!f->lvfi.psz)return -1;
+                size_t len=wcslen(f->lvfi.psz),count=shown.size();if(!len||!count)return -1;size_t start=f->iStart<0?0:size_t(f->iStart)%count;
+                for(size_t k=0;k<count;++k){size_t i=(start+k)%count;auto& r=rows[shown[i]];const Text& t=r.cells.empty()?r.name:r.cells[0];
+                    if(t.size()>=len&&!_wcsnicmp(t.c_str(),f->lvfi.psz,len))return LRESULT(i);}return -1;}
             if(n->idFrom==List&&(n->code==NM_DBLCLK||n->code==NM_RETURN))command(Properties);return 0;}
         case Ready:{
             Response reply;
@@ -427,7 +452,9 @@ int show(const Snapin& s,Target target,WorkspaceView view){
     auto h=CreateWindowW(wc.lpszClassName,L"Orosi Management Console",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1000,680,nullptr,nullptr,wc.hInstance,&app);
     wincheck(h!=nullptr,L"Create console");ShowWindow(h,maximized?SW_SHOWMAXIMIZED:SW_SHOWNORMAL);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
-        if(msg.message==WM_KEYDOWN){if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='S'){SendMessageW(h,WM_COMMAND,234,0);continue;}if(msg.wParam==VK_F5){app.shortcut(Refresh);continue;}
+        if(msg.message==WM_KEYDOWN){if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='S'){SendMessageW(h,WM_COMMAND,234,0);continue;}if(msg.wParam==VK_F5){app.shortcut(Refresh);continue;}}
+        if(msg.message==WM_SYSKEYDOWN&&msg.wParam==VK_RETURN&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Properties);continue;}
+        if(msg.message==WM_KEYDOWN){
             if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='F'){SetFocus(GetDlgItem(h,Search));continue;}
             if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}if(msg.wParam==VK_RETURN&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Properties);continue;}
             // Performance Monitor only: Ctrl+N adds counters, Del removes the selected one; other modules get the keys unchanged

@@ -396,6 +396,17 @@ public:
     }
 };
 
+// The result list of MMC says so when a view has no items.
+WNDPROC listBaseProc;
+LRESULT CALLBACK emptyListProc(HWND w,UINT m,WPARAM wp,LPARAM lp){
+    LRESULT r=CallWindowProcW(listBaseProc,w,m,wp,lp);
+    if(m==WM_PAINT&&ListView_GetItemCount(w)==0){
+        RECT rc{};GetClientRect(w,&rc);HWND header=ListView_GetHeader(w);RECT hr{};if(header&&IsWindowVisible(header))GetWindowRect(header,&hr);rc.top+=(hr.bottom-hr.top)+12;
+        HDC dc=GetDC(w);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,GetSysColor(COLOR_WINDOWTEXT));auto old=SelectObject(dc,HFONT(SendMessageW(w,WM_GETFONT,0,0)));
+        DrawTextW(dc,L"There are no items to show in this view.",-1,&rc,DT_CENTER|DT_TOP|DT_SINGLELINE);SelectObject(dc,old);ReleaseDC(w,dc);}
+    return r;
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // The frame: menu bar, console toolbar, console tree, right pane and status bar.
 class Frame{
@@ -494,7 +505,7 @@ private:
         Text s=actionSet();
         switch(id){
         case CmdRefresh:refreshSets();fillList();return;
-        case CmdNewSet:{CollectorSet set;int action=2;if(!newCollectorSetWizard(h,set,action))return;saveCollectorSet(set);refreshSets(set.name);
+        case CmdNewSet:{CollectorSet set;int action=2;if(!newCollectorSetWizard(h,set,action))return;saveCollectorSet(set);refreshSets();   // the selection stays, as on Windows 11
             if(action==0&&collectorSetProperties(h,set))saveCollectorSet(set);
             else if(action==1)runCollectorSet(set.name,true);
             fillList();return;}
@@ -550,6 +561,7 @@ private:
         {LVCOLUMNW c{LVCF_WIDTH};c.cx=400;ListView_InsertColumn(empty,0,&c);}
         list=CreateWindowExW(WS_EX_CLIENTEDGE,WC_LISTVIEWW,nullptr,WS_CHILD|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS,0,0,10,10,h,HMENU(INT_PTR(ListId)),nullptr,nullptr);
         ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);SetWindowTheme(list,L"Explorer",nullptr);
+        listBaseProc=WNDPROC(SetWindowLongPtrW(list,GWLP_WNDPROC,LONG_PTR(emptyListProc)));
         summary.create(overview,true);
         monitor.create(h,false);
         logView.create(h,false,true);

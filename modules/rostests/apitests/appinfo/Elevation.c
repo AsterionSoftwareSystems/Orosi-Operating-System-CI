@@ -2717,7 +2717,7 @@ InboxOnly(void)
     return Length > 0 && Length < _countof(Value) && !_wcsicmp(Value, L"inbox");
 }
 
-/* The in-box row LiberNTUpdateSvc writes from til-inbox.inf (uac/til-audit/msconfig-console.md) */
+/* The in-box row OrosiUpdateSvc writes from til-inbox.inf (uac/til-audit/msconfig-console.md) */
 #define ELEV_INBOX_JOURNAL L"Orosi\\Servicing\\journal\\til-operations.jsonl"
 
 static
@@ -2758,7 +2758,7 @@ InboxJournalHas(PCSTR Id, PCSTR Phase)
     return Found;
 }
 
-/* Stop and start LiberNTUpdateSvc so it applies til-inbox.inf again */
+/* Stop and start OrosiUpdateSvc so it applies til-inbox.inf again */
 static
 BOOL
 RestartUpdateService(VOID)
@@ -2771,7 +2771,7 @@ RestartUpdateService(VOID)
     hManager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
     if (hManager == NULL)
         return FALSE;
-    hService = OpenServiceW(hManager, L"LiberNTUpdateSvc", SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS);
+    hService = OpenServiceW(hManager, L"OrosiUpdateSvc", SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS);
     if (hService != NULL)
     {
         ControlService(hService, SERVICE_CONTROL_STOP, &Status);
@@ -2917,7 +2917,7 @@ TestInboxMsconfig(HANDLE Lua)
         WriteFile(hFile, PathRows, (DWORD)strlen(PathRows), &Written, NULL))
     {
         CloseHandle(hFile);
-        ok(RestartUpdateService(), "LiberNTUpdateSvc did not restart\n");
+        ok(RestartUpdateService(), "OrosiUpdateSvc did not restart\n");
         ZeroMemory(&Snapshot, sizeof(Snapshot));
         TilReadEntry(L"lnttamper", &Snapshot);
         ok(!Snapshot.Present, "A tampered in-box row (hash mismatch) produced an entry\n");

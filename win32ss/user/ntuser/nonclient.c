@@ -264,7 +264,7 @@ DefWndDoSizeMove(PWND pwnd, WORD wParam)
    POINT capturePoint, pt;
    ULONG Style, ExStyle;
    UINT orgSnap = IntGetWindowSnapEdge(pwnd), snap = orgSnap;
-   BOOL thickframe, bMouseDrag;
+   BOOL thickframe, bMouseDrag, snapAllowed;
    BOOL iconic;
    BOOL moved = FALSE;
    BOOL DragFullWindows = FALSE;
@@ -285,6 +285,7 @@ DefWndDoSizeMove(PWND pwnd, WORD wParam)
        orgSnap = snap = HTTOP;
 
    thickframe = UserHasThickFrameStyle(Style, ExStyle) && !iconic;
+   snapAllowed = thickframe && IntIsSnapAllowedForWindow(pwnd) && (ExStyle & WS_EX_MDICHILD) == 0;
 
    //
    // Show window contents while dragging the window, get flag from registry data.
@@ -433,8 +434,7 @@ DefWndDoSizeMove(PWND pwnd, WORD wParam)
       else if (g_bWindowSnapEnabled && (msg.message == WM_LBUTTONUP ||
               (msg.message == WM_MOUSEMOVE && bMouseDrag && (MsqGetDownKeyState(pti->MessageQueue) & MK_LBUTTON) == 0)))
       { // If WindowSnapEnabled: Decide whether to snap before exiting
-         if (hittest == HTCAPTION && thickframe && moved && /* Check for snapping if was moved by caption */
-             IntIsSnapAllowedForWindow(pwnd) && (ExStyle & WS_EX_MDICHILD) == 0)
+         if (hittest == HTCAPTION && snapAllowed && moved) /* Check for snapping if was moved by caption */
          {
             BOOLEAN wasSnap = IntIsWindowSnapped(pwnd); /* Need the live snap state, not orgSnap nor maximized state */
             UINT snapTo;
@@ -556,7 +556,7 @@ DefWndDoSizeMove(PWND pwnd, WORD wParam)
                       co_WinPosSetWindowPos(pwnd, HWND_TOP, pr->left, pr->top, width, height, SWP_NOACTIVATE);
                   }
               }
-              else if (!snap && syscommand == SC_MOVE && !iconic)
+              else if (!snap && syscommand == SC_MOVE && !iconic && snapAllowed)
               {
                   if ((snapTo = GetSnapActivationPoint(pwnd, pt)) != 0)
                   {

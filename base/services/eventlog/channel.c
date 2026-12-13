@@ -558,6 +558,8 @@ ChannelEventCallback(PEVENT_RECORD Event)
     ULONG Seconds, DataSize, i;
     PUCHAR Data;
     struct { ULONG ProcessId; ULONG ThreadId; } Trailer;
+    EVT_CHANNEL_EXTRA Extra;
+    static const GUID NoActivity;
     WCHAR Source[128];
 
     if (!Event->UserData && Event->UserDataLength)
@@ -587,9 +589,10 @@ ChannelEventCallback(PEVENT_RECORD Event)
     if (!Target)
         return;
 
-    /* Strings when the payload is text; otherwise the payload is record data. PID/TID always trail the data. */
+    /* Strings when the payload is text; otherwise the payload is record data. PID/TID always trail
+     * the data, then the modern fields (evtchannel.h). */
     Strings = ChannelPayloadStrings(Event->UserData, Event->UserDataLength);
-    DataSize = (Strings ? 0 : Event->UserDataLength) + sizeof(Trailer);
+    DataSize = (Strings ? 0 : Event->UserDataLength) + sizeof(Trailer) + sizeof(Extra);
     Data = HeapAlloc(GetProcessHeap(), 0, DataSize);
     if (!Data)
         return;
@@ -597,7 +600,31 @@ ChannelEventCallback(PEVENT_RECORD Event)
         RtlCopyMemory(Data, Event->UserData, Event->UserDataLength);
     Trailer.ProcessId = Event->EventHeader.ProcessId;
     Trailer.ThreadId = Event->EventHeader.ThreadId;
-    RtlCopyMemory(Data + DataSize - sizeof(Trailer), &Trailer, sizeof(Trailer));
+    RtlCopyMemory(Data + DataSize - sizeof(Extra) - sizeof(Trailer), &Trailer, sizeof(Trailer));
+    RtlZeroMemory(&Extra, sizeof(Extra));
+    Extra.Version = Descriptor->Version;
+    Extra.Opcode = Descriptor->Opcode;
+    Extra.Keywords = Descriptor->Keyword;
+    Extra.ProcessId = Event->EventHeader.ProcessId;
+    Extra.ThreadId = Event->EventHeader.ThreadId;
+    if (!IsEqualGUID(&Event->EventHeader.ActivityId, &NoActivity))
+    {
+        Extra.ActivityId = Event->EventHeader.ActivityId;
+        Extra.Flags |= EVT_CHANNEL_EXTRA_ACTIVITY;
+    }
+    for (i = 0; i < Event->ExtendedDataCount && Event->ExtendedData; i++)
+    {
+        PEVENT_HEADER_EXTENDED_DATA_ITEM Item = &Event->ExtendedData[i];
+
+        if (Item->ExtType == EVENT_HEADER_EXT_TYPE_RELATED_ACTIVITYID && Item->DataSize >= sizeof(GUID) && Item->DataPtr)
+        {
+            RtlCopyMemory(&Extra.RelatedActivityId, (PVOID)(ULONG_PTR)Item->DataPtr, sizeof(GUID));
+            Extra.Flags |= EVT_CHANNEL_EXTRA_RELATED;
+        }
+    }
+    Extra.Length = sizeof(Extra);
+    Extra.Magic = EVT_CHANNEL_EXTRA_MAGIC;
+    RtlCopyMemory(Data + DataSize - sizeof(Extra), &Extra, sizeof(Extra));
 
     Time.QuadPart = Event->EventHeader.TimeStamp.QuadPart;
     if (!RtlTimeToSecondsSince1970(&Time, &Seconds))

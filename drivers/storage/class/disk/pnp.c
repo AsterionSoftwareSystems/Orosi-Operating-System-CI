@@ -225,7 +225,8 @@ Return Value:
         // Increment system disk device count.
         //
 
-        configurationInformation->DiskCount++;
+        /* AddDevice can run concurrently under the parallel PnP walk */
+        InterlockedIncrement((volatile LONG *)&configurationInformation->DiskCount);
 #ifdef __REACTOS__
         DiskSetFriendlyName(PhysicalDeviceObject);
 #endif
@@ -934,7 +935,7 @@ Return Value:
 
         FREE_POOL(fdoExtension->SenseData);
 
-        IoGetConfigurationInformation()->DiskCount--;
+        InterlockedDecrement((volatile LONG *)&IoGetConfigurationInformation()->DiskCount);
 
     }
 

@@ -192,7 +192,7 @@ INT_PTR CALLBACK nameProc(HWND h,UINT m,WPARAM wp,LPARAM l){auto w=wizardOf(h,m,
     if(m==WM_INITDIALOG){SendDlgItemMessageW(h,9201,EM_LIMITTEXT,NNLEN,0);SendDlgItemMessageW(h,9203,EM_LIMITTEXT,MAXCOMMENTSZ,0);return TRUE;}
     if(m==WM_COMMAND&&LOWORD(wp)==9201&&HIWORD(wp)==EN_CHANGE){pathText();return TRUE;}
     if(m==WM_COMMAND&&LOWORD(wp)==9205){OfflineState s{w->offline};
-        if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(95),h,offlineProc,LPARAM(&s))==IDOK){w->offline=s.value;SetDlgItemTextW(h,9204,offlineText(w->offline));}return TRUE;}
+        if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(115),h,offlineProc,LPARAM(&s))==IDOK){w->offline=s.value;SetDlgItemTextW(h,9204,offlineText(w->offline));}return TRUE;}
     if(m!=WM_NOTIFY)return FALSE;
     switch(reinterpret_cast<NMHDR*>(l)->code){
     case PSN_SETACTIVE:SetDlgItemTextW(h,9201,w->name.c_str());SetDlgItemTextW(h,9203,w->remark.c_str());SetDlgItemTextW(h,9204,offlineText(w->offline));pathText();
@@ -247,7 +247,7 @@ INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM wp,LPARAM l){
     if(m==WM_COMMAND){switch(LOWORD(wp)){
         case 9603:case 9606:if(HIWORD(wp)==EN_CHANGE)dirty();return TRUE;
         case 9604:case 9605:sync();dirty();return TRUE;
-        case 9608:{OfflineState s{g->offline};if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(95),h,offlineProc,LPARAM(&s))==IDOK&&s.value!=g->offline){g->offline=s.value;dirty();}return TRUE;}}
+        case 9608:{OfflineState s{g->offline};if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(115),h,offlineProc,LPARAM(&s))==IDOK&&s.value!=g->offline){g->offline=s.value;dirty();}return TRUE;}}
         return FALSE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){
         try{BOOL ok=FALSE;DWORD n=DWORD(SendDlgItemMessageW(h,9607,UDM_GETPOS32,0,LPARAM(&ok)));
@@ -272,16 +272,16 @@ HICON shareIcon(int px){
     if(folder)DestroyIcon(folder);if(hand)DestroyIcon(hand);
     return out;}
 bool showOfflineSettings(HWND owner,Offline& value){OfflineState s{value};
-    if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(95),owner,offlineProc,LPARAM(&s))!=IDOK)return false;value=s.value;return true;}
+    if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(115),owner,offlineProc,LPARAM(&s))!=IDOK)return false;value=s.value;return true;}
 bool showNewShareWizard(HWND owner,const Target& t){
     bool any=false;
     for(bool again=true;again;){
         Wizard w;w.target=t;
         if(t.machine.empty()){wchar_t c[MAX_COMPUTERNAME_LENGTH+1]{};DWORD n=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(c,&n);w.computer=c;}else w.computer=t.machine;
         struct PageDef{int id;DLGPROC proc;const wchar_t* title;const wchar_t* subtitle;};
-        PageDef defs[]={{90,welcomeProc,nullptr,nullptr},{91,folderProc,L"Folder Path",L"Specify the path to the folder you want to share."},
-            {92,nameProc,L"Name, Description, and Settings",L"Specify how people see and use this share over the network."},
-            {93,permissionsProc,L"Shared Folder Permissions",L"Permissions let you control who can see the folder and the level of access they have."},{94,finishProc,nullptr,nullptr}};
+        PageDef defs[]={{110,welcomeProc,nullptr,nullptr},{111,folderProc,L"Folder Path",L"Specify the path to the folder you want to share."},
+            {112,nameProc,L"Name, Description, and Settings",L"Specify how people see and use this share over the network."},
+            {113,permissionsProc,L"Shared Folder Permissions",L"Permissions let you control who can see the folder and the level of access they have."},{114,finishProc,nullptr,nullptr}};
         HPROPSHEETPAGE pages[5]{};
         for(int i=0;i<5;++i){PROPSHEETPAGEW p{sizeof(p)};p.hInstance=GetModuleHandleW(nullptr);p.pszTemplate=MAKEINTRESOURCEW(defs[i].id);p.pfnDlgProc=defs[i].proc;p.lParam=LPARAM(&w);
             if(defs[i].title){p.dwFlags=PSP_USEHEADERTITLE|PSP_USEHEADERSUBTITLE;p.pszHeaderTitle=defs[i].title;p.pszHeaderSubTitle=defs[i].subtitle;}else p.dwFlags=PSP_HIDEHEADER;
@@ -296,7 +296,7 @@ bool showShareProperties(HWND owner,const Target& t,const Text& name){
     General g;g.target=t;g.share=share(t,name);
     if(!g.share.special){try{g.offline=g.original=offline(t,name);}catch(const Failure&){}}
     HPROPSHEETPAGE pages[3]{};int n=0;
-    PROPSHEETPAGEW p{sizeof(p)};p.hInstance=GetModuleHandleW(nullptr);p.pszTemplate=MAKEINTRESOURCEW(96);p.pfnDlgProc=generalProc;p.lParam=LPARAM(&g);
+    PROPSHEETPAGEW p{sizeof(p)};p.hInstance=GetModuleHandleW(nullptr);p.pszTemplate=MAKEINTRESOURCEW(116);p.pfnDlgProc=generalProc;p.lParam=LPARAM(&g);
     pages[n++]=CreatePropertySheetPageW(&p);
     if(!g.share.special){ // the administrative and IPC shares have no editable permissions, as on Windows
         auto sec=new ShareSecurity(t,name,nullptr);if((pages[n]=securityPage(sec)))++n;sec->Release();

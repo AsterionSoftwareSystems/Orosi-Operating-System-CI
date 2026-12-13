@@ -280,3 +280,4 @@ END
 #include "gpedit.rc"
 #include "secpol.rc"
 #include "lusrmgr.rc"
+#include "perfmon.rc"

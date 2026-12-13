@@ -138,6 +138,7 @@
 #include "winnls.h"
 #include "commctrl.h"
 #include "comctl32.h"
+#include <orosi_commctrl.h>
 #include "shlwapi.h"
 
 #include "wine/debug.h"
@@ -350,6 +351,7 @@ typedef struct tagLISTVIEW_INFO
   /* painting */
   BOOL bIsDrawing;         /* Drawing in progress */
   INT nMeasureItemHeight;  /* WM_MEASUREITEM result */
+  INT nMinItemHeight;      /* LVM_OROSI_SETMINITEMHEIGHT: minimum report row height, 0 = none */
   BOOL redraw;             /* WM_SETREDRAW switch */
 
   /* misc */
@@ -2834,7 +2836,7 @@ static void LISTVIEW_GetItemMetrics(const LISTVIEW_INFO *infoPtr, const LVITEMW 
 		Icon.left += infoPtr->iconSize.cx * lpLVItem->iIndent + REPORT_MARGINX;
 	    }
 
-	    Icon.top    = Box.top;
+	    Icon.top    = Box.top + max(0, (infoPtr->nItemHeight - infoPtr->iconSize.cy) / 2);
 	    Icon.right  = Icon.left;
 	    if (infoPtr->himlSmall &&
                 (!lpColumnInfo || lpLVItem->iSubItem == 0 ||
@@ -3565,6 +3567,8 @@ static INT LISTVIEW_CalculateItemHeight(const LISTVIEW_INFO *infoPtr)
 	if (infoPtr->himlSmall)
 	    nItemHeight = max(nItemHeight, infoPtr->iconSize.cy);
 	nItemHeight += HEIGHT_PADDING;
+	if (infoPtr->uView == LV_VIEW_DETAILS)
+	    nItemHeight = max(nItemHeight, infoPtr->nMinItemHeight);
     if (infoPtr->nMeasureItemHeight > 0)
         nItemHeight = infoPtr->nMeasureItemHeight;
     }
@@ -12382,6 +12386,24 @@ static LRESULT LISTVIEW_SetFont(LISTVIEW_INFO *infoPtr, HFONT hFont, WORD fRedra
  * RETURN:
  *     Zero.
  */
+static LRESULT LISTVIEW_SetMinItemHeight(LISTVIEW_INFO *infoPtr, INT height)
+{
+    INT oldHeight = infoPtr->nItemHeight;
+
+    infoPtr->nMinItemHeight = max(height, 0);
+    infoPtr->nItemHeight = LISTVIEW_CalculateItemHeight(infoPtr);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+    {
+        /* the header may have a new height as well: lay both out again */
+        LISTVIEW_UpdateSize(infoPtr);
+        LISTVIEW_UpdateScroll(infoPtr);
+        LISTVIEW_InvalidateList(infoPtr);
+    }
+    else if (infoPtr->nItemHeight != oldHeight)
+        LISTVIEW_UpdateScroll(infoPtr);
+    return 0;
+}
+
 static LRESULT LISTVIEW_SetRedraw(LISTVIEW_INFO *infoPtr, BOOL redraw)
 {
     TRACE("old=%d, new=%d\n", infoPtr->redraw, redraw);
@@ -13916,6 +13938,9 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   case WM_SETFONT:
     return LISTVIEW_SetFont(infoPtr, (HFONT)wParam, (WORD)lParam);
+
+  case LVM_OROSI_SETMINITEMHEIGHT:
+    return LISTVIEW_SetMinItemHeight(infoPtr, (INT)wParam);
 
   case WM_SETREDRAW:
     return LISTVIEW_SetRedraw(infoPtr, (BOOL)wParam);

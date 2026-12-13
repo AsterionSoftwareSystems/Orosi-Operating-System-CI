@@ -210,7 +210,7 @@ public:
     std::vector<int> selectedRows(){std::vector<int> r;if(!legend)return r;for(int i=-1;(i=ListView_GetNextItem(legend,i,LVNI_SELECTED))>=0;)r.push_back(i);return r;}
     void create(HWND parent,bool summary){
         report=summary;
-        h=CreateWindowExW(0,L"Orosi.PerfView",L"",WS_CHILD|WS_CLIPCHILDREN,0,0,10,10,parent,HMENU(INT_PTR(ViewId)),GetModuleHandleW(nullptr),this);
+        h=CreateWindowExW(0,L"Orosi.PerfView",L"",WS_CHILD|WS_CLIPCHILDREN|(summary?WS_VISIBLE:0),0,0,10,10,parent,HMENU(INT_PTR(ViewId)),GetModuleHandleW(nullptr),this);
     }
     void build(){
         NONCLIENTMETRICSW m{sizeof(m)};SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(m),&m,0);font=CreateFontIndirectW(&m.lfMessageFont);
@@ -401,7 +401,7 @@ public:
         catch(...){MessageBoxW(hwnd,L"The operation could not complete.",L"Performance Monitor",MB_ICONERROR);}
         return msg==WM_CREATE?-1:0;}
 private:
-    Target target;HWND tree{},tool{},status{},overview{},empty{};HIMAGELIST glyphs{},treeImages{};bool showTree=true;HFONT font{},bold{};
+    Target target;HWND tree{},tool{},status{},overview{},empty{};HIMAGELIST glyphs{},treeImages{};bool showTree=true;HFONT font{},bold{};HWND lastFocus{};
     HTREEITEM root{},tools{},monitorNode{},sets{},reports{};int tree_w=190;
     enum class Pane{Overview,Monitor,Empty} pane=Pane::Overview;
     HMENU menus(){
@@ -462,6 +462,10 @@ private:
         switch(msg){
         case WM_CREATE:build();return 0;
         case WM_SIZE:layout();return 0;
+        // the console tree has the focus first, as in MMC; switching windows keeps the control that had it
+        case WM_ACTIVATE:if(LOWORD(w)==WA_INACTIVE){HWND f=GetFocus();if(f&&IsChild(h,f))lastFocus=f;}
+            else SetFocus(lastFocus&&IsWindow(lastFocus)&&IsWindowVisible(lastFocus)?lastFocus:tree);return 0;
+        case WM_SETFOCUS:if(tree)SetFocus(tree);return 0;
         case WM_INITMENUPOPUP:if(HMENU(w)==GetSubMenu(GetMenu(h),1))fillAction(HMENU(w));return 0;
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);
             if(n->idFrom==TreeId&&n->code==TVN_SELCHANGEDW){select(reinterpret_cast<NMTREEVIEWW*>(n)->itemNew.hItem);return 0;}

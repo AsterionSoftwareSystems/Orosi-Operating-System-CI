@@ -200,6 +200,22 @@ Text taskResult(DWORD result){
     if(result==0x00041301)return L"running";if(result==0x00041303)return L"has not run";
     swprintf_s(text,result?L"result 0x%08lX":L"success",result);return text;
 }
+// Windows 11 Task Scheduler list columns: Name, Status, Triggers, Next Run Time, Last Run Time, Last Run Result, Author, Created
+Text listTime(DATE d){SYSTEMTIME st{};if(d<=0||!VariantTimeToSystemTime(d,&st))return {};wchar_t date[64]{},time[64]{};
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&st,nullptr,date,64,nullptr);GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&st,nullptr,time,64);return Text(date)+L" "+time;}
+Text lastResult(DWORD code){wchar_t hex[24]{};swprintf_s(hex,L"(0x%lX)",code);
+    if(code==0)return Text(L"The operation completed successfully. ")+hex;if(code==0x00041303)return Text(L"The task has not yet run. ")+hex;
+    if(code==0x00041301)return Text(L"The task is currently running. ")+hex;wchar_t* msg=nullptr;
+    if(FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER|FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,nullptr,code,0,reinterpret_cast<wchar_t*>(&msg),0,nullptr)&&msg){
+        Text t=msg;LocalFree(msg);while(!t.empty()&&(t.back()==L'\n'||t.back()==L'\r'||t.back()==L' '))t.pop_back();return t+L" "+hex;}return hex;}
+std::vector<Text> taskCells(const Row& row,IRegisteredTask* item){
+    Text leaf=row.name.substr(row.name.rfind(L'\\')+1),triggers,author,created;DATE next=0,last=0;LONG code=0x00041303;
+    _bstr_t xml;if(item->get_Xml(xml.GetAddress())==S_OK&&xml.length())try{auto m=taskFromXml(static_cast<const wchar_t*>(xml));triggers=triggerSummary(m);author=m.author;
+        SYSTEMTIME st{};if(swscanf(m.date.c_str(),L"%hu-%hu-%huT%hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)>=5){DATE d=0;SystemTimeToVariantTime(&st,&d);created=listTime(d);}}
+        catch(const Failure&){}
+    item->get_NextRunTime(&next);item->get_LastRunTime(&last);item->get_LastTaskResult(&code);
+    // a task that never ran shows the scheduler's epoch, 11/30/1999, as Windows 11 does
+    return {leaf,row.value,triggers,listTime(next),last>0?listTime(last):listTime(36494.0),lastResult(DWORD(code)),author,created};}
 // Last/next run from the task object, then the bounded history the Schedule service keeps for it (local only, newest first).
 void appendTaskHistory(Rows& out,const Text& path,IRegisteredTask* item){
     struct Entry{ULONGLONG start,end;DWORD result,reserved;};
@@ -231,7 +247,8 @@ Rows tasks(const Target& t,const Cancel& stop){
         for(LONG i=1;i<=n&&out.size()<limit;++i){checkpoint(stop);ComPtr<IRegisteredTask> item;checked(list->get_Item(_variant_t(i),&item),L"Read task");
             _bstr_t path;checked(item->get_Path(path.GetAddress()),L"Task path");TASK_STATE state;checked(item->get_State(&state),L"Task state");
             const wchar_t* states[]={L"Unknown",L"Disabled",L"Queued",L"Ready",L"Running"};
-            out.push_back({static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"});
+            Row row{static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"};row.cells=taskCells(row,item.Get());
+            out.push_back(std::move(row));
             if(t.machine.empty())appendTaskHistory(out,static_cast<const wchar_t*>(path),item.Get());}
         ComPtr<ITaskFolderCollection> folders;checked(folder->GetFolders(0,&folders),L"Enumerate task folders");checked(folders->get_Count(&n),L"Folder count");
         for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");
@@ -302,6 +319,15 @@ Rows userRights(const Target& t){
     return out;
 }
 }
+std::vector<Text> taskFolders(const Target& t){
+    ComPtr<ITaskService> svc;checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&svc)),L"Task Scheduler");
+    _variant_t empty,server;if(!t.machine.empty())server=t.machine.c_str();checked(svc->Connect(server,empty,empty,empty),L"Connect Task Scheduler");
+    ComPtr<ITaskFolder> root;checked(svc->GetFolder(_bstr_t(L"\\"),&root),L"Task root");std::vector<Text> out;std::vector<ComPtr<ITaskFolder>> pending{root};
+    while(!pending.empty()&&out.size()<limit){auto f=pending.back();pending.pop_back();ComPtr<ITaskFolderCollection> list;if(f->GetFolders(0,&list)!=S_OK)continue;
+        LONG n=0;list->get_Count(&n);std::vector<ComPtr<ITaskFolder>> children;
+        for(LONG i=1;i<=n;++i){ComPtr<ITaskFolder> c;if(list->get_Item(_variant_t(i),&c)!=S_OK)continue;_bstr_t p;if(c->get_Path(p.GetAddress())==S_OK)out.push_back(static_cast<const wchar_t*>(p));children.push_back(c);}
+        for(auto it=children.rbegin();it!=children.rend();++it)pending.push_back(*it);}
+    return out;}
 // System Information's Windows 11 category tree: each page is one CIMV2 query (INFO-1 classes); a
 // container page has no query. Fields a, b, c fill the Item, Category and Value columns.
 const std::vector<InfoCategory>& infoCategories(){

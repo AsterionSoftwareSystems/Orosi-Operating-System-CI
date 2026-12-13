@@ -19,3 +19,7 @@
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
 IDR_RES_1101 BITMAP "res/1101.bmp"
+
+/* Orosi Forma (mandate v3): owner-listed resources */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+1102 BITMAP "res/forma/1102.bmp"

@@ -82,6 +82,20 @@ static const RIGHT_DATA WellKnownRights[] =
 
 /* FUNCTIONS ***************************************************************/
 
+/* An RPC_UNICODE_STRING from the wire carries Length characters and no terminator:
+ * compare the name by length, never as a C string. */
+static BOOLEAN
+LsapNameEquals(
+    IN PRPC_UNICODE_STRING Name,
+    IN PCWSTR Known)
+{
+    USHORT Length = (USHORT)(wcslen(Known) * sizeof(WCHAR));
+
+    return (Name->Length == Length &&
+            _wcsnicmp(Name->Buffer, Known, Length / sizeof(WCHAR)) == 0);
+}
+
+
 NTSTATUS
 LsarpLookupPrivilegeName(PLUID Value,
                          PRPC_UNICODE_STRING *Name)
@@ -149,7 +163,7 @@ LsarpLookupPrivilegeDisplayName(PRPC_UNICODE_STRING Name,
 
     for (Index = 0; Index < ARRAYSIZE(WellKnownPrivileges); Index++)
     {
-        if (_wcsicmp(Name->Buffer, WellKnownPrivileges[Index].Name) == 0)
+        if (LsapNameEquals(Name, WellKnownPrivileges[Index].Name))
         {
             TRACE("Index: %u\n", Index);
             nLength = LsapGetResourceStringLengthEx(hInstance,
@@ -239,7 +253,7 @@ LsarpLookupPrivilegeValue(
 
     for (Priv = 0; Priv < ARRAYSIZE(WellKnownPrivileges); Priv++)
     {
-        if (_wcsicmp(Name->Buffer, WellKnownPrivileges[Priv].Name) == 0)
+        if (LsapNameEquals(Name, WellKnownPrivileges[Priv].Name))
             return (PLUID)&(WellKnownPrivileges[Priv].Luid);
     }
 
@@ -392,7 +406,7 @@ LsapLookupAccountRightValue(
 
     for (i = 0; i < ARRAYSIZE(WellKnownRights); i++)
     {
-        if (_wcsicmp(Name->Buffer, WellKnownRights[i].Name) == 0)
+        if (LsapNameEquals(Name, WellKnownRights[i].Name))
             return WellKnownRights[i].Flag;
     }
 

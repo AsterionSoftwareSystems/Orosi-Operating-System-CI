@@ -49,7 +49,7 @@ static void UpdateButtons(HWND hwnd, CHOOSEDETAILS_STATE *State)
     int item = ListView_GetNextItem(State->List, -1, LVNI_SELECTED);
     const CHOOSEDETAILS_ENTRY *entry = EntryAt(State, item);
     int count = ListView_GetItemCount(State->List);
-    BOOL column = entry && entry->FolderColumn >= 0;
+    BOOL column = entry && CHOOSEDETAILS_CAN_SHOW(entry);
     BOOL shown = entry && ListView_GetCheckState(State->List, item);
     const CHOOSEDETAILS_ENTRY *above = item > 0 ? EntryAt(State, item - 1) : NULL;
     WCHAR text[16];
@@ -95,7 +95,7 @@ static void SetSelectedShown(HWND hwnd, CHOOSEDETAILS_STATE *State, BOOL Shown)
 {
     int item = ListView_GetNextItem(State->List, -1, LVNI_SELECTED);
     const CHOOSEDETAILS_ENTRY *entry = EntryAt(State, item);
-    if (!entry || entry->FolderColumn < 0 || (!Shown && entry->FolderColumn == 0))
+    if (!entry || !CHOOSEDETAILS_CAN_SHOW(entry) || (!Shown && entry->FolderColumn == 0))
         return;
     ListView_SetCheckState(State->List, item, Shown);
     UpdateButtons(hwnd, State);
@@ -114,7 +114,7 @@ static void ReadBack(CHOOSEDETAILS_STATE *State)
         if (!entry)
             continue;
         ordered[n] = *entry;
-        ordered[n].Shown = entry->FolderColumn >= 0 && ListView_GetCheckState(State->List, i);
+        ordered[n].Shown = CHOOSEDETAILS_CAN_SHOW(entry) && ListView_GetCheckState(State->List, i);
         if (ordered[n].FolderColumn == 0)
             ordered[n].Shown = TRUE;
         n++;
@@ -190,8 +190,8 @@ static INT_PTR CALLBACK ChooseDetailsDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam
                 {
                     const CHOOSEDETAILS_ENTRY *entry = EntryAt(State, nm->iItem);
                     BOOL check = (nm->uNewState & LVIS_STATEIMAGEMASK) == INDEXTOSTATEIMAGEMASK(2);
-                    // Properties the folder cannot show stay unchecked, Name stays checked
-                    if (entry && (entry->FolderColumn < 0 || (!check && entry->FolderColumn == 0)))
+                    // Details the view cannot show stay unchecked, Name stays checked
+                    if (entry && (!CHOOSEDETAILS_CAN_SHOW(entry) || (!check && entry->FolderColumn == 0)))
                     {
                         SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, TRUE);
                         return TRUE;
@@ -211,7 +211,7 @@ static INT_PTR CALLBACK ChooseDetailsDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam
                 else if (cd->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
                 {
                     const CHOOSEDETAILS_ENTRY *entry = EntryAt(State, (int)cd->nmcd.dwItemSpec);
-                    if (entry && entry->FolderColumn < 0)
+                    if (entry && !CHOOSEDETAILS_CAN_SHOW(entry))
                         cd->clrText = GetSysColor(COLOR_GRAYTEXT);
                 }
                 SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, result);

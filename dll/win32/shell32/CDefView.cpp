@@ -49,6 +49,7 @@ TODO:
 #include <shdispid.h>
 #include <reactos/dwmsettings.h>
 #include <propsys.h>
+#include <propvarutil.h>
 #include "CChooseDetailsDialog.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(shell);
@@ -407,6 +408,9 @@ private:
     PIDLIST_ABSOLUTE          m_pidlParent;
     HDPA                      m_LoadColumnsList;
     HDPA                      m_ListToFolderColMap;
+    HDPA                      m_PropColumns;        // PROPERTYKEY* of the property-backed columns (folder column PROPCOL_FLAG | index)
+    PIDLIST_ABSOLUTE          m_PropCachePidl;      // the item whose property store is cached
+    CComPtr<IPropertyStore>   m_PropCacheStore;
     LISTVIEW_SORT_INFO        m_sortInfo;
     INT                       m_GroupFolderCol;     // Folder column the items are grouped by, -1 for none
     INT8                      m_GroupDir;           // 1 ascending, -1 descending
@@ -533,6 +537,18 @@ private:
     void SetGroupColumn(int listCol, INT8 dir);
     void FillGroupByMenu(HMENU hmenu);
     HRESULT ShowChooseDetails();
+    /* Property-backed columns: a folder column id PROPCOL_FLAG | index into m_PropColumns, whose
+       header comes from the property description and whose cells come from the item property store */
+    enum { PROPCOL_FLAG = 0x8000 };
+    static BOOL IsPropColumn(UINT FoldCol) { return (FoldCol & PROPCOL_FLAG) && FoldCol < 0x10000; }
+    const PROPERTYKEY *PropColumnKey(UINT FoldCol);
+    int FindPropColumn(const PROPERTYKEY &Key);
+    int FindOrAddPropColumn(const PROPERTYKEY &Key);
+    void ClearPropColumns();
+    void DropPropCache();
+    HRESULT GetItemPropertyStore(PCUITEMID_CHILD pidl, IPropertyStore **ppStore);
+    HRESULT GetPropColumnDetails(PCUITEMID_CHILD pidl, UINT FoldCol, SHELLDETAILS &sd);
+    int ComparePropColumn(PCUITEMID_CHILD pidl1, PCUITEMID_CHILD pidl2);
     void GetColumnMenuOrder(UINT *order, UINT *pcount);
     HRESULT _DoFolderViewCB(UINT uMsg, WPARAM wParam, LPARAM lParam);
     HRESULT _GetSnapToGrid();
@@ -1047,6 +1063,8 @@ CDefView::CDefView() :
     m_GroupTexts = NULL;
     m_GroupTextCount = 0;
     m_ListToFolderColMap = DPA_Create(0);
+    m_PropColumns = DPA_Create(0);
+    m_PropCachePidl = NULL;
     m_hMyComputerIcon = LoadIconW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_COMPUTER_DESKTOP));
 }
 
@@ -1082,6 +1100,9 @@ CDefView::~CDefView()
     SHFree(m_apidl);
     DPA_Destroy(m_LoadColumnsList);
     DPA_Destroy(m_ListToFolderColMap);
+    ClearPropColumns();
+    DPA_Destroy(m_PropColumns);
+    DropPropCache();
 }
 
 HRESULT WINAPI CDefView::Initialize(IShellFolder *shellFolder)
@@ -2131,6 +2152,8 @@ HRESULT CDefView::MapListColumnToFolderColumn(UINT ListCol)
 
 HRESULT CDefView::GetDetailsByFolderColumn(PCUITEMID_CHILD pidl, UINT FoldCol, SHELLDETAILS &sd)
 {
+    if (IsPropColumn(FoldCol))
+        return GetPropColumnDetails(pidl, FoldCol, sd);
     // According to learn.microsoft.com/en-us/windows/win32/shell/sfvm-getdetailsof
     // the query order is IShellFolder2, IShellDetails, SFVM_GETDETAILSOF.
     HRESULT hr = E_FAIL;
@@ -2350,6 +2373,9 @@ INT CALLBACK CDefView::ListViewCompareItems(LPARAM lParam1, LPARAM lParam2, LPAR
     PCUIDLIST_RELATIVE pidl1 = reinterpret_cast<PCUIDLIST_RELATIVE>(lParam1);
     PCUIDLIST_RELATIVE pidl2 = reinterpret_cast<PCUIDLIST_RELATIVE>(lParam2);
     CDefView *pThis = reinterpret_cast<CDefView*>(lpData);
+
+    if (IsPropColumn((UINT)pThis->m_sortInfo.FolderColumn))
+        return pThis->ComparePropColumn(pidl1, pidl2) * pThis->m_sortInfo.Direction;
 
     HRESULT hres = pThis->m_pSFParent->CompareIDs(pThis->m_sortInfo.FolderColumn, pidl1, pidl2);
     if (FAILED_UNEXPECTEDLY(hres))
@@ -3539,6 +3565,7 @@ HRESULT CDefView::ContinueFillList(ULONG Generation)
 
 HRESULT CDefView::FillList(BOOL IsRefreshCommand)
 {
+    DropPropCache();
     CComPtr<IEnumIDList> Enumerator;
     DWORD dFlags = SHCONTF_NONFOLDERS |
         ((m_FolderSettings.fFlags & FWF_NOSUBFOLDERS) ? 0 : SHCONTF_FOLDERS);
@@ -4117,8 +4144,8 @@ static CHOOSEDETAILS_ENTRY *AddDetailEntry(CHOOSEDETAILS_ENTRY **entries, UINT *
 }
 
 /* Choose Details: the shown columns in the view's order, the other columns the folder offers, then every
- * named viewable property the property system knows (listed as Windows does; the folder cannot show
- * those as columns yet, so the dialog keeps them unchecked). OK rebuilds the columns and saves the view. */
+ * named viewable property the property system knows, shown through the item property store when
+ * checked. OK rebuilds the columns and saves the view. */
 HRESULT CDefView::ShowChooseDetails()
 {
     CHOOSEDETAILS_ENTRY *entries = NULL;
@@ -4198,6 +4225,9 @@ HRESULT CDefView::ShowChooseDetails()
                 continue;
             if (m_pSF2Parent && SUCCEEDED(SHELL_MapSCIDToColumn(m_pSF2Parent, reinterpret_cast<const SHCOLUMNID *>(&key))))
                 continue; // a folder column, listed above
+            int propCol = FindPropColumn(key);
+            if (propCol >= 0 && SUCCEEDED(MapFolderColumnToListColumn((UINT)propCol)))
+                continue; // a shown property column, listed in the first pass
             if (FAILED(pDesc->GetDisplayName(&name)) || !name)
                 continue;
             if (*name)
@@ -4211,6 +4241,8 @@ HRESULT CDefView::ShowChooseDetails()
                 }
                 lstrcpynW(e->Name, name, _countof(e->Name));
                 e->FolderColumn = -1;
+                e->HasKey = TRUE;
+                e->Key = key;
                 e->Shown = FALSE;
                 e->Width = 0;
             }
@@ -4229,8 +4261,11 @@ HRESULT CDefView::ShowChooseDetails()
         {
             for (UINT i = 0; i < count; ++i)
             {
-                if (entries[i].Shown && entries[i].FolderColumn >= 0)
-                    cols[n++] = MAKELONG(entries[i].FolderColumn, min(entries[i].Width, 0xffffu));
+                int foldCol = entries[i].FolderColumn;
+                if (foldCol < 0 && entries[i].HasKey)
+                    foldCol = FindOrAddPropColumn(entries[i].Key);
+                if (entries[i].Shown && foldCol >= 0)
+                    cols[n++] = MAKELONG(foldCol, min(entries[i].Width, 0xffffu));
             }
             if (n)
                 LoadColumns(cols, n);
@@ -4244,6 +4279,159 @@ HRESULT CDefView::ShowChooseDetails()
     }
     LocalFree(entries);
     return hr;
+}
+
+const PROPERTYKEY *CDefView::PropColumnKey(UINT FoldCol)
+{
+    UINT index = FoldCol & ~PROPCOL_FLAG;
+    if (!IsPropColumn(FoldCol) || !m_PropColumns || index >= (UINT)DPA_GetPtrCount(m_PropColumns))
+        return NULL;
+    return (const PROPERTYKEY *)DPA_GetPtr(m_PropColumns, index);
+}
+
+int CDefView::FindPropColumn(const PROPERTYKEY &Key)
+{
+    for (int i = 0, n = m_PropColumns ? DPA_GetPtrCount(m_PropColumns) : 0; i < n; ++i)
+    {
+        if (IsEqualPropertyKey(*(const PROPERTYKEY *)DPA_GetPtr(m_PropColumns, i), Key))
+            return PROPCOL_FLAG | i;
+    }
+    return -1;
+}
+
+int CDefView::FindOrAddPropColumn(const PROPERTYKEY &Key)
+{
+    int found = FindPropColumn(Key);
+    if (found >= 0)
+        return found;
+    if (!m_PropColumns || DPA_GetPtrCount(m_PropColumns) >= (int)PERSISTCOLUMNS::MAXCOUNT)
+        return -1;
+    PROPERTYKEY *copy = (PROPERTYKEY *)LocalAlloc(LPTR, sizeof(*copy));
+    if (!copy)
+        return -1;
+    *copy = Key;
+    int index = DPA_AppendPtr(m_PropColumns, copy);
+    if (index < 0)
+    {
+        LocalFree(copy);
+        return -1;
+    }
+    return PROPCOL_FLAG | index;
+}
+
+void CDefView::ClearPropColumns()
+{
+    for (int i = 0, n = m_PropColumns ? DPA_GetPtrCount(m_PropColumns) : 0; i < n; ++i)
+        LocalFree(DPA_GetPtr(m_PropColumns, i));
+    if (m_PropColumns)
+        DPA_DeleteAllPtrs(m_PropColumns);
+}
+
+void CDefView::DropPropCache()
+{
+    m_PropCacheStore.Release();
+    ILFree(m_PropCachePidl);
+    m_PropCachePidl = NULL;
+}
+
+/* The item's property store, kept for the item asked for last: the view asks for every property
+ * column of a row in a run, and creating the store reads the file and its property handler. */
+HRESULT CDefView::GetItemPropertyStore(PCUITEMID_CHILD pidl, IPropertyStore **ppStore)
+{
+    *ppStore = NULL;
+    if (!pidl || !m_pidlParent)
+        return E_INVALIDARG;
+    PIDLIST_ABSOLUTE pidlFull = ILCombine(m_pidlParent, pidl);
+    if (!pidlFull)
+        return E_OUTOFMEMORY;
+    if (m_PropCachePidl && m_PropCacheStore && ILIsEqual(m_PropCachePidl, pidlFull))
+    {
+        ILFree(pidlFull);
+        return m_PropCacheStore.CopyTo(ppStore);
+    }
+    CComPtr<IShellItem2> pItem;
+    CComPtr<IPropertyStore> pStore;
+    HRESULT hr = SHCreateItemFromIDList(pidlFull, IID_PPV_ARG(IShellItem2, &pItem));
+    if (SUCCEEDED(hr))
+        hr = pItem->GetPropertyStore(GPS_BESTEFFORT, IID_PPV_ARG(IPropertyStore, &pStore));
+    if (FAILED(hr))
+    {
+        ILFree(pidlFull);
+        return hr;
+    }
+    DropPropCache();
+    m_PropCachePidl = pidlFull;
+    m_PropCacheStore = pStore;
+    return m_PropCacheStore.CopyTo(ppStore);
+}
+
+HRESULT CDefView::GetPropColumnDetails(PCUITEMID_CHILD pidl, UINT FoldCol, SHELLDETAILS &sd)
+{
+    const PROPERTYKEY *key = PropColumnKey(FoldCol);
+    if (!key)
+        return E_INVALIDARG;
+    sd.fmt = LVCFMT_LEFT;
+    sd.cxChar = 20;
+    sd.str.uType = STRRET_WSTR;
+    sd.str.pOleStr = NULL;
+    if (!pidl)
+    {
+        // The column header: the property's display name and default width
+        CComPtr<IPropertyDescription> pDesc;
+        CComHeapPtr<WCHAR> name;
+        HRESULT hr = PSGetPropertyDescription(*key, IID_PPV_ARG(IPropertyDescription, &pDesc));
+        if (FAILED(hr))
+            return hr;
+        if (FAILED(hr = pDesc->GetDisplayName(&name)))
+            return hr;
+        UINT width = 0;
+        VARTYPE vt = VT_EMPTY;
+        if (SUCCEEDED(pDesc->GetDefaultColumnWidth(&width)) && width)
+            sd.cxChar = (int)width;
+        if (SUCCEEDED(pDesc->GetPropertyType(&vt)) &&
+            (vt == VT_I2 || vt == VT_I4 || vt == VT_I8 || vt == VT_UI2 || vt == VT_UI4 || vt == VT_UI8 || vt == VT_R4 || vt == VT_R8))
+            sd.fmt = LVCFMT_RIGHT;
+        return SHStrDupW(name, &sd.str.pOleStr);
+    }
+    CComPtr<IPropertyStore> pStore;
+    PROPVARIANT pv;
+    PropVariantInit(&pv);
+    HRESULT hr = GetItemPropertyStore(pidl, &pStore);
+    if (SUCCEEDED(hr))
+        hr = pStore->GetValue(*key, &pv);
+    if (SUCCEEDED(hr) && pv.vt != VT_EMPTY && pv.vt != VT_NULL)
+    {
+        CComHeapPtr<WCHAR> text;
+        if (SUCCEEDED(PSFormatForDisplayAlloc(*key, pv, PDFF_DEFAULT, &text)))
+        {
+            PropVariantClear(&pv);
+            return SHStrDupW(text, &sd.str.pOleStr);
+        }
+    }
+    PropVariantClear(&pv);
+    // No value: an empty cell, like Windows shows for an item without the property
+    return SHStrDupW(L"", &sd.str.pOleStr);
+}
+
+/* Sort by a property column: the values themselves, empty ones last */
+int CDefView::ComparePropColumn(PCUITEMID_CHILD pidl1, PCUITEMID_CHILD pidl2)
+{
+    const PROPERTYKEY *key = PropColumnKey((UINT)m_sortInfo.FolderColumn);
+    if (!key)
+        return 0;
+    PROPVARIANT pv1, pv2;
+    PropVariantInit(&pv1);
+    PropVariantInit(&pv2);
+    CComPtr<IPropertyStore> pStore;
+    if (SUCCEEDED(GetItemPropertyStore(pidl1, &pStore)))
+        pStore->GetValue(*key, &pv1);
+    pStore.Release();
+    if (SUCCEEDED(GetItemPropertyStore(pidl2, &pStore)))
+        pStore->GetValue(*key, &pv2);
+    int result = PropVariantCompareEx(pv1, pv2, PVCU_DEFAULT, PVCF_TREATEMPTYASGREATERTHAN);
+    PropVariantClear(&pv1);
+    PropVariantClear(&pv2);
+    return result;
 }
 
 LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
@@ -5405,6 +5593,7 @@ static BOOL ILIsParentOrSpecialParent(PCIDLIST_ABSOLUTE pidl1, PCIDLIST_ABSOLUTE
 
 LRESULT CDefView::OnChangeNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
+    DropPropCache();
     // The change notify can come before WM_CREATE
     if (!m_ListView)
         return FALSE;
@@ -5919,6 +6108,22 @@ HRESULT CDefView::LoadViewState()
         m_GroupDir = (INT8)ReadDWORD(pPB, L"GroupDir", 1) < 0 ? -1 : 1;
         if (SUCCEEDED(hrColumns = SHPropertyBag_ReadStream(pPB, L"ColInfo", &pS)))
             hrColumns = LoadColumnsStream(cols, pS);
+        CComPtr<IStream> pPropCols;
+        ClearPropColumns();
+        if (SUCCEEDED(SHPropertyBag_ReadStream(pPB, L"PropCols", &pPropCols)))
+        {
+            UINT propCount = 0;
+            if (SUCCEEDED(Read(pPropCols, &propCount, sizeof(propCount))) && propCount <= PERSISTCOLUMNS::MAXCOUNT)
+            {
+                for (UINT i = 0; i < propCount; ++i)
+                {
+                    PROPERTYKEY key;
+                    if (FAILED(Read(pPropCols, &key, sizeof(key))))
+                        break;
+                    FindOrAddPropColumn(key);
+                }
+            }
+        }
     }
     else
     {
@@ -5961,10 +6166,15 @@ HRESULT CDefView::LoadViewState()
         BOOL failed = FALSE;
         if ((m_LoadColumnsList = DPA_Create(cols.Count)) != NULL)
         {
+            UINT kept = 0;
             for (UINT i = 0; i < cols.Count; ++i)
             {
-                failed |= !DPA_SetPtr(m_LoadColumnsList, i, UlongToPtr(cols.Columns[i]));
+                UINT foldCol = LOWORD(cols.Columns[i]);
+                if (IsPropColumn(foldCol) && !PropColumnKey(foldCol))
+                    continue; // a property column this view no longer knows
+                failed |= !DPA_SetPtr(m_LoadColumnsList, kept++, UlongToPtr(cols.Columns[i]));
             }
+            cols.Count = kept;
         }
         if (failed || !cols.Count)
         {
@@ -6037,6 +6247,22 @@ HRESULT CDefView::SaveViewState(IStream *pStream)
         pStream = cols.Count ? SHCreateMemStream((LPBYTE)&cols, cbColumns) : NULL;
         if (!pStream || FAILED(SHPropertyBag_WriteStream(pPB, L"ColInfo", pStream)))
             SHPropertyBag_Delete(pPB, L"ColInfo");
+        // The keys of the property-backed columns, in the order the column ids refer to
+        UINT propCount = DPA_GetPtrCount(m_PropColumns);
+        CComPtr<IStream> pPropCols;
+        if (propCount && (pPropCols = SHCreateMemStream(NULL, 0)) != NULL)
+        {
+            ULONG written;
+            pPropCols->Write(&propCount, sizeof(propCount), &written);
+            for (UINT i = 0; i < propCount; ++i)
+                pPropCols->Write(DPA_GetPtr(m_PropColumns, i), sizeof(PROPERTYKEY), &written);
+            LARGE_INTEGER zero = { { 0 } };
+            pPropCols->Seek(zero, STREAM_SEEK_SET, NULL);
+            if (FAILED(SHPropertyBag_WriteStream(pPB, L"PropCols", pPropCols)))
+                SHPropertyBag_Delete(pPB, L"PropCols");
+        }
+        else
+            SHPropertyBag_Delete(pPB, L"PropCols");
         WCHAR name[MAX_PATH];
         if (GetItemPositionsName(name, _countof(name)))
         {

@@ -27,14 +27,14 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Events:return {L"Level",L"Date and Time",L"Source",L"Event ID",L"Task Category"};
     case Module::Services:return {L"Name",L"Description",L"Status",L"Startup Type",L"Log On As"};
     case Module::Devices:return {L"Device",L"Class",L"Device instance path"};
-    case Module::Users:return {L"Name",L"Type",L"Description"};
+    case Module::Users:return {L"Name",L"Full Name",L"Description"};
     case Module::Tasks:return {L"Name",L"Status",L"Triggers",L"Next Run Time",L"Last Run Time",L"Last Run Result",L"Author",L"Created"};
     case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
     case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
     case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
     case Module::Information:return {L"Item",L"Category",L"Value"};
     case Module::Configuration:return {L"Startup item / service",L"Location / type",L"Command / state"};
-    case Module::Security:return {L"Policy",L"Scope",L"Security Setting"};
+    case Module::Security:return {L"Policy",L"Security Setting"};
     case Module::Policy:return {L"Setting",L"State",L"Comment",L"Path"};
     case Module::Certificates:return {L"Issued To",L"Store / purpose",L"Expiration / issuer"};
     default:return {L"Name",L"Type",L"Description"};
@@ -115,14 +115,21 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
             for(auto& [name,info]:sorted){add(Module::Devices,info.first,root);nav.back().category=name;nav.back().classGuid=info.second;}}
         return nav;
     }
-    if(entry.id==Module::Security){ // Local Security Policy: Account Policies and Local Policies
-        int root=add(Module::Security,L"Security Settings ("+local(t)+L")",-1);
-        int account=add(Module::Security,L"Account Policies",root);
+    if(entry.id==Module::Users){ // Local Users and Groups, the Windows 11 tree: Users and Groups under the root
+        int root=add(Module::Users,L"Local Users and Groups ("+local(t)+L")",-1);nav.back().category=L"root";
+        add(Module::Users,L"Users",root);nav.back().category=L"User";
+        add(Module::Users,L"Groups",root);nav.back().category=L"Group";
+        return nav;
+    }
+    if(entry.id==Module::Security){ // Local Security Policy, the Windows 11 tree: Account Policies and Local Policies (folder nodes list their children)
+        int root=add(Module::Security,t.machine.empty()?Text(L"Security Settings"):L"Security Settings ("+t.machine+L")",-1);nav.back().category=L"root";
+        int account=add(Module::Security,L"Account Policies",root);nav.back().category=L"Account Policies";
         add(Module::Security,L"Password Policy",account);nav.back().category=L"Password Policy";
         add(Module::Security,L"Account Lockout Policy",account);nav.back().category=L"Account Lockout Policy";
-        int localPolicies=add(Module::Security,L"Local Policies",root);
+        int localPolicies=add(Module::Security,L"Local Policies",root);nav.back().category=L"Local Policies";
         add(Module::Security,L"Audit Policy",localPolicies);nav.back().category=L"Audit Policy";
         add(Module::Security,L"User Rights Assignment",localPolicies);nav.back().category=L"User Rights Assignment";
+        add(Module::Security,L"Security Options",localPolicies);nav.back().category=L"Security Options";
         return nav;
     }
     if(entry.id==Module::Policy){ // gpedit: Local Computer Policy > Computer/User Configuration > Software Settings | Windows Settings | Administrative Templates

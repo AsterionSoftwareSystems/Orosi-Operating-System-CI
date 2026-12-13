@@ -3,6 +3,7 @@
 #include "disk_ops.hpp"
 #include "devmgr.hpp"
 #include "perfmon.hpp"
+#include "fsmgmt.hpp"
 #include <shellapi.h>
 #include <filesystem>
 #include <memory>
@@ -60,6 +61,8 @@ int execute(const std::vector<Text>& args){
     // Performance Monitor is its own window, as perfmon.msc is on Windows 11 (Computer Management keeps it in its tree);
     // the shipped perfmon.msc is a Performance workspace, so a loaded document of that module opens it too
     if(active->id==Module::Performance)return perfmon::showPerformanceMonitor(std::move(target));
+    // Shared Folders is its own window, as fsmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
+    if(active->id==Module::Shares&&pendingDocument.empty())return fsmgmt::showSharedFolders(std::move(target));
     return show(*active,std::move(target),workspace);
 }
 }

@@ -184,8 +184,27 @@ NetrFileEnum(
     DWORD *TotalEntries,
     DWORD *ResumeHandle)
 {
-    UNIMPLEMENTED;
-    return 0;
+    /* No file server runs on this system yet, so no file is ever open through it:
+     * the list is empty (not an error), as Windows reports it with no open files */
+    if (!InfoStruct) return ERROR_INVALID_PARAMETER;
+    switch (InfoStruct->Level)
+    {
+    case 2:
+        if (!InfoStruct->FileInfo.Level2) return ERROR_INVALID_PARAMETER;
+        InfoStruct->FileInfo.Level2->EntriesRead = 0;
+        InfoStruct->FileInfo.Level2->Buffer = NULL;
+        break;
+    case 3:
+        if (!InfoStruct->FileInfo.Level3) return ERROR_INVALID_PARAMETER;
+        InfoStruct->FileInfo.Level3->EntriesRead = 0;
+        InfoStruct->FileInfo.Level3->Buffer = NULL;
+        break;
+    default:
+        return ERROR_INVALID_LEVEL;
+    }
+    if (TotalEntries) *TotalEntries = 0;
+    if (ResumeHandle) *ResumeHandle = 0;
+    return NERR_Success;
 }
 
 
@@ -198,8 +217,8 @@ NetrFileGetInfo(
     DWORD Level,
     LPFILE_INFO InfoStruct)
 {
-    UNIMPLEMENTED;
-    return 0;
+    if (Level != 2 && Level != 3) return ERROR_INVALID_LEVEL;
+    return NERR_FileIdNotFound; /* no file is open (see NetrFileEnum) */
 }
 
 
@@ -210,8 +229,7 @@ NetrFileClose(
     SRVSVC_HANDLE ServerName,
     DWORD FileId)
 {
-    UNIMPLEMENTED;
-    return 0;
+    return NERR_FileIdNotFound; /* no file is open (see NetrFileEnum) */
 }
 
 
@@ -227,8 +245,41 @@ NetrSessionEnum(
     DWORD *TotalEntries,
     DWORD *ResumeHandle)
 {
-    UNIMPLEMENTED;
-    return 0;
+    /* No file server runs on this system yet, so no client holds a session: an empty list */
+    if (!InfoStruct) return ERROR_INVALID_PARAMETER;
+    switch (InfoStruct->Level)
+    {
+    case 0:
+        if (!InfoStruct->SessionInfo.Level0) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level0->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level0->Buffer = NULL;
+        break;
+    case 1:
+        if (!InfoStruct->SessionInfo.Level1) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level1->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level1->Buffer = NULL;
+        break;
+    case 2:
+        if (!InfoStruct->SessionInfo.Level2) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level2->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level2->Buffer = NULL;
+        break;
+    case 10:
+        if (!InfoStruct->SessionInfo.Level10) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level10->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level10->Buffer = NULL;
+        break;
+    case 502:
+        if (!InfoStruct->SessionInfo.Level502) return ERROR_INVALID_PARAMETER;
+        InfoStruct->SessionInfo.Level502->EntriesRead = 0;
+        InfoStruct->SessionInfo.Level502->Buffer = NULL;
+        break;
+    default:
+        return ERROR_INVALID_LEVEL;
+    }
+    if (TotalEntries) *TotalEntries = 0;
+    if (ResumeHandle) *ResumeHandle = 0;
+    return NERR_Success;
 }
 
 
@@ -240,8 +291,7 @@ NetrSessionDel(
     WCHAR *ClientName,
     WCHAR *UserName)
 {
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    return NERR_ClientNameNotFound; /* no client holds a session (see NetrSessionEnum) */
 }
 
 

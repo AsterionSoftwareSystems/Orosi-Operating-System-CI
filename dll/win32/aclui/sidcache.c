@@ -384,6 +384,8 @@ FindSidInCache(IN PSIDCACHEMGR scm,
                 ReqRes->DomainName = Buffer;
                 wcscpy(ReqRes->DomainName,
                        CacheEntry->DomainName);
+
+                ReqRes->SidNameUse = CacheEntry->SidNameUse;
             }
 
             /* return the result, even if we weren't unable to

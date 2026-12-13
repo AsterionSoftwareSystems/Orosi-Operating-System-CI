@@ -575,6 +575,10 @@ co_IntLoadDefaultCursors(VOID)
    ResultPointer = NULL;
    ResultLength = sizeof(HCURSOR);
 
+   /* The system cursors are win32k's own: their first load comes from this
+      callback whatever process happened to start the display */
+   gptiLoadingSystemCursors = PsGetCurrentThreadWin32Thread();
+
    UserLeaveCo();
 
    Status = KeUserModeCallback(USER32_CALLBACK_LOADDEFAULTCURSORS,
@@ -584,6 +588,8 @@ co_IntLoadDefaultCursors(VOID)
                                &ResultLength);
 
    UserEnterCo();
+
+   gptiLoadingSystemCursors = NULL;
 
    if (!NT_SUCCESS(Status))
    {

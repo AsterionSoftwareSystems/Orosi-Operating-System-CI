@@ -4,6 +4,7 @@
 // Language: C++.
 #include "console.hpp"
 #include "devmgr.hpp"
+#include "fsmgmt.hpp"
 #include <map>
 #include <set>
 #include <winevt.h>
@@ -406,6 +407,34 @@ void devmgrDriver(Text instance){
         wprintf(L"# roll back: start\n");fflush(stdout);devmgr::rollBack(instance);wprintf(L"# roll back: done\n");fflush(stdout);auto after=deviceInfo(instance);
         check(!devmgr::canRollBack(instance)&&after.infPath==before.infPath&&after.driverVersion==before.driverVersion&&!after.problem,L"Roll Back Driver: "+after.infPath+L" "+after.driverVersion+L", device working");});
 }
+// fsmgmt: Shared Folders on this computer. A share of a scratch folder is created with the wizard's
+// "Administrators full, others read" preset, read back (path, description, descriptor, user limit, offline
+// settings, which survive the other changes), its permissions replaced, then removed. Sessions and open
+// files list (empty on a computer without a file server) and closing an unknown one fails as on Windows.
+void fsmgmtShares(){
+    const Text name=L"OrosiFsTest",folder=L"C:\\OrosiFsTest";CreateDirectoryW(folder.c_str(),nullptr);
+    Target local;try{stopSharing(local,name);}catch(const Failure&){} // a leftover from an aborted run
+    auto aceSummary=[](const std::vector<BYTE>& sd){Text out;BOOL present=FALSE,def=FALSE;PACL dacl=nullptr;if(sd.empty()||!GetSecurityDescriptorDacl(const_cast<BYTE*>(sd.data()),&present,&dacl,&def)||!dacl)return out;
+        for(DWORD i=0;i<dacl->AceCount;++i){ACCESS_ALLOWED_ACE* a=nullptr;if(!GetAce(dacl,i,reinterpret_cast<void**>(&a)))continue;LPWSTR s=nullptr;ConvertSidToStringSidW(&a->SidStart,&s);
+            wchar_t e[96];swprintf(e,96,L"%ls%ls:%lX",i?L" ":L"",s?s:L"?",a->Mask);out+=e;if(s)LocalFree(s);}return out;};
+    step(L"create",[&]{fsmgmt::addShare(local,name,folder,L"Orosi test share",fsmgmt::presetDescriptor(fsmgmt::Preset::AdminFullOthersRead));
+        auto s=fsmgmt::share(local,name);check(!_wcsicmp(s.path.c_str(),folder.c_str())&&s.remark==L"Orosi test share"&&s.maxUses==DWORD(-1),L"New share: path, description, no user limit ("+s.path+L")");
+        auto acl=aceSummary(fsmgmt::shareDescriptor(local,name));check(acl==L"S-1-5-32-544:1F01FF S-1-1-0:1200A9",L"Preset Administrators full, others read: "+acl);
+        bool listed=false;for(auto& x:fsmgmt::shares(local))listed|=x.name==name&&!x.special;check(listed,L"The share is listed with its folder path");});
+    step(L"general",[&]{fsmgmt::setShareGeneral(local,name,L"Changed",5);auto s=fsmgmt::share(local,name);check(s.remark==L"Changed"&&s.maxUses==5,L"General: description and user limit 5 written");
+        fsmgmt::setShareGeneral(local,name,L"Changed",DWORD(-1));check(fsmgmt::share(local,name).maxUses==DWORD(-1),L"General: Maximum allowed restored");});
+    step(L"offline",[&]{check(fsmgmt::offline(local,name)==fsmgmt::Offline::Manual,L"Offline settings default: only the files users specify");
+        fsmgmt::setOffline(local,name,fsmgmt::Offline::None);check(fsmgmt::offline(local,name)==fsmgmt::Offline::None,L"Offline settings: no files available offline");
+        fsmgmt::setOffline(local,name,fsmgmt::Offline::AutomaticOptimized);fsmgmt::setShareGeneral(local,name,L"Again",DWORD(-1));
+        check(fsmgmt::offline(local,name)==fsmgmt::Offline::AutomaticOptimized,L"Offline settings: automatic, optimized, kept across a description change");});
+    step(L"permissions",[&]{fsmgmt::setShareDescriptor(local,name,fsmgmt::presetDescriptor(fsmgmt::Preset::AllRead));auto acl=aceSummary(fsmgmt::shareDescriptor(local,name));
+        check(acl==L"S-1-1-0:1200A9",L"Share Permissions replaced: Everyone Read ("+acl+L")");});
+    step(L"sessions",[&]{auto s=fsmgmt::sessions(local);check(true,L"Sessions listed: "+std::to_wstring(s.size()));
+        try{fsmgmt::closeSession(local,L"\\\\NO-SUCH-CLIENT",L"");check(false,L"Closing an unknown session fails");}catch(const Failure& f){check(f.code==NERR_ClientNameNotFound,L"Closing an unknown session: NERR_ClientNameNotFound ("+std::to_wstring(f.code)+L")");}});
+    step(L"open files",[&]{auto f=fsmgmt::openFiles(local);check(true,L"Open files listed: "+std::to_wstring(f.size()));
+        try{fsmgmt::closeFile(local,0x7FFF1234);check(false,L"Closing an unknown open file fails");}catch(const Failure& e){check(e.code==NERR_FileIdNotFound,L"Closing an unknown open file: NERR_FileIdNotFound ("+std::to_wstring(e.code)+L")");}});
+    step(L"stop sharing",[&]{stopSharing(local,name);bool listed=false;for(auto& x:fsmgmt::shares(local))listed|=x.name==name;check(!listed,L"Stop Sharing removes the share");});
+    RemoveDirectoryW(folder.c_str());}
 // A crash inside a system component ends the run without a "not ok" line: name it first.
 LONG CALLBACK crashTrace(EXCEPTION_POINTERS* e){
     DWORD c=e->ExceptionRecord->ExceptionCode;
@@ -424,6 +453,6 @@ int wmain(int argc,wchar_t** argv){
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else if(verb==L"devmgr-views")devmgrViews();else if(verb==L"devmgr-driver")devmgrDriver(arg.empty()?L"auto":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else if(verb==L"devmgr-views")devmgrViews();else if(verb==L"devmgr-driver")devmgrDriver(arg.empty()?L"auto":arg);else if(verb==L"fsmgmt")fsmgmtShares();else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

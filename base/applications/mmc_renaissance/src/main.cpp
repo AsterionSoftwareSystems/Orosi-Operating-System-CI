@@ -1,6 +1,7 @@
 #include "console.hpp"
 #include "disk_ops.hpp"
 #include "devmgr.hpp"
+#include "fsmgmt.hpp"
 #include <shellapi.h>
 #include <filesystem>
 #include <memory>
@@ -52,6 +53,8 @@ int execute(const std::vector<Text>& args){
     if(active->id==Module::Disks&&pendingDocument.empty())return showDiskManagement(std::move(target));
     // Device Manager is its own window, as devmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
     if(active->id==Module::Devices&&pendingDocument.empty())return devmgr::showDeviceManager(std::move(target));
+    // Shared Folders is its own window, as fsmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
+    if(active->id==Module::Shares&&pendingDocument.empty())return fsmgmt::showSharedFolders(std::move(target));
     // Performance Monitor starts sampling at once, as on Windows; a saved workspace keeps its own setting.
     if(pendingDocument.empty()&&active->id==Module::Performance)workspace.live=true;
     return show(*active,std::move(target),workspace);

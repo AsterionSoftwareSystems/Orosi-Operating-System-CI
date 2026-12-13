@@ -47,6 +47,13 @@ Text parentOf(const Text& path,Text& leaf){
     leaf=path.substr(slash+1);return slash?path.substr(0,slash):Text(L"\\");
 }
 }
+void registerTaskAs(const Target& target,const Text& path,const Text& xml,bool replace,const Text& user,const Text& password,int logonType){
+    Text leaf;auto folder=taskFolder(target,parentOf(path,leaf));_variant_t none,account,secret;
+    if(!user.empty())account=user.c_str();if(!password.empty())secret=password.c_str();
+    Microsoft::WRL::ComPtr<IRegisteredTask> task;
+    checked(folder->RegisterTask(_bstr_t(leaf.c_str()),_bstr_t(xml.c_str()),replace?TASK_CREATE_OR_UPDATE:TASK_CREATE,account,secret,TASK_LOGON_TYPE(logonType),none,&task),
+        replace?L"Save scheduled task":L"Create scheduled task");
+}
 void registerTask(const Target& target,const Text& path,const Text& xml,bool replace){
     Text leaf;auto folder=taskFolder(target,parentOf(path,leaf));_variant_t none;
     TASK_LOGON_TYPE logon=TASK_LOGON_NONE;

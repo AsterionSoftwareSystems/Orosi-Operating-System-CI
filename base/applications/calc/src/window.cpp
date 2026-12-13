@@ -8,6 +8,7 @@
 #include <oleacc.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
+#include <vssym32.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -19,8 +20,12 @@
 
 namespace {
 using namespace orosi;
+// Window properties read by the Orosi compositor for a content backdrop; they are inert on other systems.
+constexpr const wchar_t* kBackdropProps[]={L"ReactOS.Dwm.SystemBackdropType",L"ReactOS.Dwm.BackdropOpacity",L"ReactOS.Dwm.BackdropColor",
+    L"ReactOS.Dwm.BackdropColorization",L"ReactOS.Dwm.BackdropRegion",L"ReactOS.Dwm.ContentBackdrop"};
+constexpr const wchar_t* kSettingsKey=L"Software\\Orosi\\Calculator";
 enum Mode { Standard,Scientific,Programmer,Graphing,Date,Convert };
-enum Id { ModeBox=2001,Expr,Result,Option,From,To,Panel,List,Recall,Remove,ClearList,Copy,Paste,Run,
+enum Id { Transparency=110,ModeBox=2001,Expr,Result,Option,From,To,Panel,List,Recall,Remove,ClearList,Copy,Paste,Run,
     GraphView,FirstDate,SecondDate,Years,Months,Days,Theme,Refresh,MS,MR,MPlus,MMinus,MC,
     Prev,Next,ZoomIn,ZoomOut,Reset,BitIndex,Toggle,DateYearLabel,DateMonthLabel,DateDayLabel,
     ModeLabel,ExprLabel,OptionLabel,FromLabel,ToLabel,ResultLabel,FirstDateLabel,SecondDateLabel,PanelLabel,
@@ -57,7 +62,7 @@ struct Saved {
 };
 class Window {
     HWND h{};HFONT ui{},display{},digits{};HBRUSH bg{};IAccPropServices* accessibility{};bool highContrast=false;
-    UINT dpi=96;bool dark=false,spanish=false,done=false,changing=false,created=false,pinned=false,drawer=false;
+    UINT dpi=96;bool dark=false,transparency=true,glass=false,effectsAllowed=true;COLORREF material=0;bool spanish=false,done=false,changing=false,created=false,pinned=false,drawer=false;
     int appearance=0,base=10,width=64;
     Mode mode=Standard;
     std::array<std::wstring,6> drafts{L"0",L"0",L"0",L"sin(x)",L"",L"1"};
@@ -107,6 +112,39 @@ class Window {
             SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(GetDlgCtrlID(c)==Result?b:a),TRUE);
         if(ui)DeleteObject(ui);if(display)DeleteObject(display);if(digits)DeleteObject(digits);ui=a;display=b;digits=c;
     }
+    // Mica on the frame where the system supports it; on Orosi the content area also shows the backdrop, painted in the material key.
+    void backdrop(){
+        DWORD on=1,n=sizeof(on);
+        RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"EnableTransparency",RRF_RT_REG_DWORD,nullptr,&on,&n);
+        BOOL composed=TRUE;if(FAILED(DwmIsCompositionEnabled(&composed)))composed=FALSE;
+        effectsAllowed=on!=0&&composed&&!highContrast;
+        const bool want=transparency&&effectsAllowed;
+        glass=false;
+        if(want){
+            COLORREF fill=0;int opacity=0;BOOL composited=FALSE;
+            if(HTHEME t=OpenThemeData(nullptr,dark?L"ContentDark::Liquid":L"ContentLight::Liquid")){
+                if(SUCCEEDED(GetThemeBool(t,0,0,TMT_COMPOSITED,&composited))&&composited&&SUCCEEDED(GetThemeInt(t,0,0,TMT_OPACITY,&opacity))&&
+                   opacity>=0&&opacity<=255&&SUCCEEDED(GetThemeColor(t,0,0,TMT_FILLCOLOR,&fill))){
+                    const ULONG_PTR values[]={3,ULONG_PTR(opacity)+1,ULONG_PTR(fill)+1,ULONG_PTR(fill)+1,2,1};
+                    glass=true;material=fill;
+                    for(int i=0;i<6;++i)if(!SetPropW(h,kBackdropProps[i],reinterpret_cast<HANDLE>(values[i])))glass=false;
+                }
+                CloseThemeData(t);
+            }
+        }
+        if(!glass)for(auto name:kBackdropProps)RemovePropW(h,name);
+        int type=want?2:1;DwmSetWindowAttribute(h,38,&type,sizeof(type));
+    }
+    void loadSettings(){
+        DWORD v=1,n=sizeof(v);
+        if(RegGetValueW(HKEY_CURRENT_USER,kSettingsKey,L"Transparency",RRF_RT_REG_DWORD,nullptr,&v,&n)==ERROR_SUCCESS)transparency=v!=0;
+    }
+    void saveSettings()const{
+        HKEY k{};
+        if(RegCreateKeyExW(HKEY_CURRENT_USER,kSettingsKey,0,nullptr,0,KEY_SET_VALUE,nullptr,&k,nullptr)==ERROR_SUCCESS){
+            DWORD v=transparency?1:0;RegSetValueExW(k,L"Transparency",0,REG_DWORD,reinterpret_cast<const BYTE*>(&v),sizeof(v));RegCloseKey(k);
+        }
+    }
     void theme(){
         DWORD light=1,n=sizeof(light);
         RegGetValueW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&light,&n);
@@ -114,7 +152,8 @@ class Window {
         highContrast=(hc.dwFlags&HCF_HIGHCONTRASTON)!=0;
         dark=!highContrast&&(appearance==2||(!appearance&&!light));
         BOOL use=dark;DwmSetWindowAttribute(h,20,&use,sizeof(use));
-        if(bg)DeleteObject(bg);bg=CreateSolidBrush(dark?RGB(32,32,32):highContrast?GetSysColor(COLOR_3DFACE):RGB(243,243,243));
+        backdrop();
+        if(bg)DeleteObject(bg);bg=CreateSolidBrush(glass?material:dark?RGB(32,32,32):highContrast?GetSysColor(COLOR_3DFACE):RGB(243,243,243));
         for(HWND c=GetWindow(h,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT))
             SetWindowTheme(c,dark?L"DarkMode_Explorer":L"Explorer",nullptr);
         RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
@@ -189,7 +228,7 @@ class Window {
             SetWindowPos(h,nullptr,r.left+(r.right-r.left-targetW)/2,r.top+(r.bottom-r.top-targetH)/2,
                 targetW,targetH,SWP_NOZORDER|SWP_NOACTIVATE);
         }
-        fonts();theme();created=true;configure();SetFocus(get(Expr));msg(Expr,EM_SETSEL,0,-1);
+        loadSettings();fonts();theme();created=true;configure();SetFocus(get(Expr));msg(Expr,EM_SETSEL,0,-1);
     }
     static LRESULT CALLBACK editProc(HWND w,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
         auto self=reinterpret_cast<Window*>(data);
@@ -559,6 +598,7 @@ class Window {
             AppendMenuW(menu,MF_STRING,Copy,val(Copy).c_str());
             AppendMenuW(menu,MF_STRING,Paste,val(Paste).c_str());
             AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+            AppendMenuW(menu,MF_STRING|(transparency?MF_CHECKED:0)|(effectsAllowed?0:MF_GRAYED),Transparency,tr(L"Transparency effects",L"Efectos de transparencia").c_str());
             for(int i=0;i<3;++i){
                 wchar_t label[64]{};msg(Theme,CB_GETLBTEXT,i,reinterpret_cast<LPARAM>(label));
                 AppendMenuW(menu,MF_STRING|(i==appearance?MF_CHECKED:0),100+i,label);
@@ -567,6 +607,7 @@ class Window {
             int pick=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTALIGN,r.right,r.bottom,0,h,nullptr);
             DestroyMenu(menu);
             if(pick==Copy||pick==Paste)command(pick,BN_CLICKED);
+            if(pick==Transparency){transparency=!transparency;saveSettings();theme();}
             if(pick>=100&&pick<103){msg(Theme,CB_SETCURSEL,pick-100);command(Theme,CBN_SELCHANGE);}
             return;
         }
@@ -659,13 +700,13 @@ class Window {
         case WM_GETMINMAXINFO:{auto p=reinterpret_cast<MINMAXINFO*>(lp);p->ptMinTrackSize={MulDiv(392,dpi,96),MulDiv(495,dpi,96)};return TRUE;}
         case WM_DPICHANGED:{dpi=HIWORD(wp);auto r=reinterpret_cast<RECT*>(lp);
             SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);fonts();layout();return TRUE;}
-        case WM_SETTINGCHANGE:if(created)theme();return FALSE;
+        case WM_SETTINGCHANGE:case WM_DWMCOMPOSITIONCHANGED:if(created)theme();return FALSE;
         case WM_DRAWITEM:{
             auto d=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
             if(d->CtlID==GraphView){graph.paint(d->hDC,d->rcItem,dark);return TRUE;}
             if(d->CtlType==ODT_BUTTON){drawButton(*d);return TRUE;}break;}
         case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:case WM_CTLCOLORDLG:
-            if(bg&&!highContrast&&(dark||m==WM_CTLCOLORDLG||m==WM_CTLCOLORSTATIC||reinterpret_cast<HWND>(lp)==get(Expr))){auto dc=reinterpret_cast<HDC>(wp);SetTextColor(dc,dark?RGB(246,246,246):RGB(26,26,26));SetBkColor(dc,dark?RGB(32,32,32):RGB(243,243,243));return reinterpret_cast<INT_PTR>(bg);}break;
+            if(bg&&!highContrast&&(dark||m==WM_CTLCOLORDLG||m==WM_CTLCOLORSTATIC||reinterpret_cast<HWND>(lp)==get(Expr))){auto dc=reinterpret_cast<HDC>(wp);SetTextColor(dc,dark?RGB(246,246,246):RGB(26,26,26));SetBkColor(dc,glass?material:dark?RGB(32,32,32):RGB(243,243,243));return reinterpret_cast<INT_PTR>(bg);}break;
         case WM_TIMER:if(wp==9&&pending.valid()&&pending.wait_for(std::chrono::seconds(0))==std::future_status::ready){
             KillTimer(h,9);EnableWindow(get(Refresh),TRUE);auto latest=pending.get();
             if(latest.date<fx.date)throw Error("Received older exchange rates");

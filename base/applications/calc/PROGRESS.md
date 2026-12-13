@@ -36,3 +36,7 @@ All nine CTest runs passed across the three shipped builds.
 ## Mode-switch redraw
 
 Batched control movement and visibility changes, deferred painting while configuring a mode, and reused unchanged keypad labels and programmer bit choices. All nine CTest runs passed across the three installed configurations. Measured the x64 MPFR executable through synchronous native mode-selection messages followed by a pending-paint flush. After six warm-up switches, 60 switches across all six modes on this host took 127 ms at the median and 451 ms at the 95th percentile. The previous release measured 536 ms and 1278 ms respectively. These timings include mode configuration and do not measure monitor presentation latency.
+
+## Transparency effects
+
+The window asks for a system backdrop (Mica) on the frame and, where the theme provides the ContentLight/ContentDark Liquid material, shows that backdrop through the content area: the client background, labels and keypad are painted in the material colour and the compositor turns it into glass. Effects turn off by themselves when the system Transparency effects setting (EnableTransparency) is off, composition is unavailable, high contrast is on, or the theme has no composited material; the result is then the previous opaque window. The Options menu has a Transparency effects item; the choice is stored as the Transparency DWORD under HKCU\Software\Orosi\Calculator (default on). Observed results: see shots/2026-12-13/transparency once recorded.

@@ -1,4 +1,5 @@
 #include "console.hpp"
+#include "certmgr.hpp"
 #include "secpol.hpp"
 #include "lusrmgr.hpp"
 #include "event_views.hpp"
@@ -140,23 +141,19 @@ Rows net(const Target& t,Module module,const Cancel& stop){
         }while(true);
     }return out;
 }
-Rows certificates(const Target& t,const Cancel& stop){
-    Rows out;for(auto name:{L"MY",L"ROOT",L"CA",L"TrustedPublisher",L"Disallowed"}){
-        checkpoint(stop);Text path=t.machine.empty()?Text(name):unc(t)+L"\\"+name;
-        if(!t.machine.empty()&&!t.machineCertificates)throw Failure{L"Remote current-user certificate store",ERROR_NOT_SUPPORTED,false};
-        DWORD scope=t.machineCertificates?CERT_SYSTEM_STORE_LOCAL_MACHINE:CERT_SYSTEM_STORE_CURRENT_USER;
-        HCERTSTORE store=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,scope|CERT_STORE_READONLY_FLAG|CERT_STORE_OPEN_EXISTING_FLAG,path.c_str());
-        if(!store){DWORD e=GetLastError();if(e==ERROR_FILE_NOT_FOUND)continue;throw Failure{L"Open certificate store "+path,e,false};}
+Rows certificates(const Target& t,const Cancel& stop){ // the Windows 11 logical stores; row.type is the system store name (the tree node category)
+    Rows out;if(!t.machine.empty()&&!t.machineCertificates)throw Failure{L"Remote current-user certificate store",ERROR_NOT_SUPPORTED,false};
+    DWORD scope=(t.machineCertificates?CERT_SYSTEM_STORE_LOCAL_MACHINE:CERT_SYSTEM_STORE_CURRENT_USER)|CERT_STORE_READONLY_FLAG|CERT_STORE_OPEN_EXISTING_FLAG|(t.certArchived?CERT_STORE_ENUM_ARCHIVED_FLAG:0);
+    for(auto& s:certmgr::stores(t.machineCertificates)){checkpoint(stop);Text path=t.machine.empty()?Text(s.system):unc(t)+L"\\"+s.system;
+        HCERTSTORE store=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,scope,path.c_str());
+        if(!store){DWORD e=GetLastError();if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)continue;throw Failure{L"Open certificate store "+path,e,false};}
         struct Close{HCERTSTORE h;~Close(){CertCloseStore(h,0);}} close{store};
         struct Context{PCCERT_CONTEXT p=nullptr;~Context(){if(p)CertFreeCertificateContext(p);}} ctx;
         while(out.size()<limit){checkpoint(stop);ctx.p=CertEnumCertificatesInStore(store,ctx.p);if(!ctx.p){
             DWORD e=GetLastError();if(e!=DWORD(CRYPT_E_NOT_FOUND)&&e!=ERROR_NO_MORE_ITEMS)throw Failure{L"Enumerate certificates",e,false};break;}
-            CCert cert(ctx.p);
-            DWORD size=20;std::vector<BYTE> hash(size);
-            wincheck(CertGetCertificateContextProperty(ctx.p,CERT_SHA1_HASH_PROP_ID,hash.data(),&size)!=FALSE,L"Certificate identity");
-            hash.resize(size);
-            out.push_back({cert.GetSubjectName().GetString(),name,cert.GetIssuerName().GetString(),std::move(hash)});
-        }
+            out.push_back(certmgr::certificateRow(ctx.p,s.system));}
+        struct Crl{PCCRL_CONTEXT p=nullptr;~Crl(){if(p)CertFreeCRLContext(p);}} crl;
+        while(out.size()<limit){checkpoint(stop);crl.p=CertEnumCRLsInStore(store,crl.p);if(!crl.p)break;out.push_back(certmgr::crlRow(crl.p,s.system));}
     }return out;
 }
 Rows events(const Target& t,const Cancel& stop){

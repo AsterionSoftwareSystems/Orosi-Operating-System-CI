@@ -28,7 +28,7 @@ INT_PTR CALLBACK addProc(HWND h,UINT msg,WPARAM w,LPARAM l){
 void fill(HWND h,Model& m){HWND lv=GetDlgItem(h,1033);ListView_DeleteAllItems(lv);int i=0;
     for(auto& s:m.lists[m.tab]){LVITEMW it{LVIF_TEXT};it.iItem=i++;it.pszText=const_cast<LPWSTR>(s.command.c_str());ListView_InsertItem(lv,&it);ListView_SetItemText(lv,it.iItem,1,const_cast<LPWSTR>(s.parameters.c_str()));}
     Text header=m.section+(m.tab?L" PowerShell Scripts for ":L" Scripts for ")+(m.target.machine.empty()?L"Local Computer":m.target.machine);SetDlgItemTextW(h,1032,header.c_str());
-    EnableWindow(GetDlgItem(h,1041),m.dirty[0]||m.dirty[1]);
+    bool pending=m.dirty[0]||m.dirty[1];if(!pending&&GetFocus()==GetDlgItem(h,1041))SetFocus(GetDlgItem(h,IDOK));EnableWindow(GetDlgItem(h,1041),pending);
 }
 int selectedIndex(HWND h){return ListView_GetNextItem(GetDlgItem(h,1033),-1,LVNI_SELECTED);}
 void save(HWND,Model& m){

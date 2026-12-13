@@ -7,7 +7,7 @@ namespace orosi {
 struct EventFilter{
     unsigned levels=0;       // bit n set: level n (1 Critical, 2 Error, 3 Warning, 4 Information, 5 Verbose); 0 or all five: any level
     int period=0;            // 0 any time, 1 last hour, 2 last 12 hours, 3 last 24 hours, 4 last 7 days, 5 last 30 days
-    Text ids,sources,user,computer; // ids: "1,3,5-99,-76" (a leading minus excludes); sources: names separated by commas; user: account or SID
+    Text ids,sources,user,computer,machine; // machine: where user names are resolved ("" local) // ids: "1,3,5-99,-76" (a leading minus excludes); sources: names separated by commas; user: account or SID
 };
 Text eventFilterXPath(const EventFilter&);                                          // "*" or "*[System[...]]"; throws Failure on a bad field
 Text eventQueryList(const std::vector<Text>& channels,const Text& xpath);            // <QueryList> over one or more channels

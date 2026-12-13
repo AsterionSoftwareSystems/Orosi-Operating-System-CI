@@ -3,6 +3,9 @@
 // system state back through an independent path (SCM, CfgMgr32, wevtapi, a second boot store handle).
 // Language: C++.
 #include "console.hpp"
+#include "devmgr.hpp"
+#include <map>
+#include <set>
 #include <winevt.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
@@ -20,17 +23,19 @@ void check(bool ok,const Text& what){wprintf(L"%ls %d - %ls\n",ok?L"ok":L"not ok
 template<class F> void step(const Text& what,F f){try{f();}catch(const Failure& e){check(false,what+L": "+describe(e));}catch(...){check(false,what+L": exception");}}
 struct Sc{SC_HANDLE h;~Sc(){if(h)CloseServiceHandle(h);}};
 // Independent SCM reads (not operations.cpp).
-struct Raw{DWORD state=0,accepted=0,start=0;bool delayed=false;Text account,group,command;DWORD reset=0,actions=0;SC_ACTION first{};};
+struct Raw{DWORD state=0,accepted=0,start=0,type=0;bool delayed=false,nonCrash=false;Text account,group,command,rebootMessage;DWORD reset=0,actions=0;SC_ACTION first{},second{};};
 Raw raw(const Text& name){
     Raw r;Sc m{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};Sc s{m.h?OpenServiceW(m.h,name.c_str(),SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS):nullptr};
     if(!s.h)throw Failure{L"Open "+name+L" for readback",GetLastError(),false};
     SERVICE_STATUS_PROCESS st{};DWORD n=0;QueryServiceStatusEx(s.h,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&st),sizeof(st),&n);r.state=st.dwCurrentState;r.accepted=st.dwControlsAccepted;
     QueryServiceConfigW(s.h,nullptr,0,&n);std::vector<BYTE> b(n?n:1);if(n&&QueryServiceConfigW(s.h,reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data()),n,&n)){
-        auto q=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data());r.start=q->dwStartType;r.account=q->lpServiceStartName?q->lpServiceStartName:L"";r.group=q->lpLoadOrderGroup?q->lpLoadOrderGroup:L"";}
+        auto q=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data());r.start=q->dwStartType;r.type=q->dwServiceType;r.account=q->lpServiceStartName?q->lpServiceStartName:L"";r.group=q->lpLoadOrderGroup?q->lpLoadOrderGroup:L"";}
     SERVICE_DELAYED_AUTO_START_INFO d{};if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,reinterpret_cast<BYTE*>(&d),sizeof(d),&n))r.delayed=d.fDelayedAutostart!=FALSE;
     n=0;QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,nullptr,0,&n);
     if(n){std::vector<BYTE> f(n);if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,f.data(),n,&n)){auto a=reinterpret_cast<SERVICE_FAILURE_ACTIONSW*>(f.data());
-        r.reset=a->dwResetPeriod;r.actions=a->cActions;r.command=a->lpCommand?a->lpCommand:L"";if(a->cActions)r.first=a->lpsaActions[0];}}
+        r.reset=a->dwResetPeriod;r.actions=a->cActions;r.command=a->lpCommand?a->lpCommand:L"";r.rebootMessage=a->lpRebootMsg?a->lpRebootMsg:L"";
+        if(a->cActions)r.first=a->lpsaActions[0];if(a->cActions>1)r.second=a->lpsaActions[1];}}
+    SERVICE_FAILURE_ACTIONS_FLAG fl{};if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,reinterpret_cast<BYTE*>(&fl),sizeof(fl),&n))r.nonCrash=fl.fFailureActionsOnNonCrashFailures!=FALSE;
     return r;
 }
 Text stateText(DWORD s){switch(s){case SERVICE_RUNNING:return L"Running";case SERVICE_STOPPED:return L"";case SERVICE_PAUSED:return L"Paused";
@@ -67,6 +72,8 @@ void services(const Text& name){
     Target t;Raw orig;step(L"read "+name,[&]{orig=raw(name);});ServiceConfig cfg;step(L"console config read",[&]{cfg=readServiceConfig(t,name);});
     step(L"stop",[&]{if(raw(name).state!=SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}check(raw(name).state==SERVICE_STOPPED,L"stop "+name+L" -> SCM STOPPED");});
     step(L"start",[&]{controlService(t,name,ServiceOp::Start);waitServiceState(t,name,SERVICE_RUNNING,30000);check(raw(name).state==SERVICE_RUNNING,L"start "+name+L" -> SCM RUNNING");});
+    step(L"start parameters",[&]{controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);
+        startServiceWithParameters(t,name,L"-orosi \"two words\"");waitServiceState(t,name,SERVICE_RUNNING,30000);check(raw(name).state==SERVICE_RUNNING,L"start with parameters -> SCM RUNNING");});
     step(L"pause/resume",[&]{auto x=raw(name);
         if(x.accepted&SERVICE_ACCEPT_PAUSE_CONTINUE){controlService(t,name,ServiceOp::Pause);waitServiceState(t,name,SERVICE_PAUSED,30000);check(raw(name).state==SERVICE_PAUSED,L"pause -> SCM PAUSED");
             controlService(t,name,ServiceOp::Resume);waitServiceState(t,name,SERVICE_RUNNING,30000);check(raw(name).state==SERVICE_RUNNING,L"resume -> SCM RUNNING");}
@@ -83,6 +90,19 @@ void services(const Text& name){
         auto x=raw(name);check(x.reset==86400&&x.actions==3&&x.first.Type==SC_ACTION_RESTART&&x.first.Delay==60000,L"recovery restart/restart/none, reset 1 day -> SCM failure actions");
         setServiceRecovery(t,name,cfg.recovery);auto y=raw(name);check(y.reset==orig.reset&&y.actions==orig.actions&&y.command==orig.command&&(!orig.actions||(y.first.Type==orig.first.Type&&y.first.Delay==orig.first.Delay)),
             L"recovery restored: "+std::to_wstring(y.actions)+L" actions, reset "+std::to_wstring(y.reset)+L" (was "+std::to_wstring(orig.actions)+L", "+std::to_wstring(orig.reset)+L")");});
+    step(L"recovery program, reboot and stops with errors",[&]{Text program,parameters;bool fail=false;
+        Text cmd=joinRecoveryCommand(L"C:\\Program Files\\Orosi\\notify.exe",L"-service x",true);splitRecoveryCommand(cmd,program,parameters,fail);
+        check(cmd==L"\"C:\\Program Files\\Orosi\\notify.exe\" -service x /fail=%1%"&&program==L"C:\\Program Files\\Orosi\\notify.exe"&&parameters==L"-service x"&&fail,L"Run program command: "+cmd);
+        ServiceRecovery r;r.actions[0]=SC_ACTION_RUN_COMMAND;r.actions[1]=SC_ACTION_REBOOT;r.delayMs[0]=60000;r.delayMs[1]=120000;r.resetSeconds=172800;r.command=cmd;
+        r.rebootMessage=L"Orosi recovery test";r.onNonCrashFailures=true;setServiceRecovery(t,name,r);auto x=raw(name);
+        check(x.first.Type==SC_ACTION_RUN_COMMAND&&x.second.Type==SC_ACTION_REBOOT&&x.second.Delay==120000&&x.command==cmd&&x.rebootMessage==r.rebootMessage&&x.nonCrash,
+            L"recovery run program + restart computer (2 min, message) + stops with errors -> SCM failure actions and flag");
+        auto c=readServiceConfig(t,name);check(c.recovery.rebootMessage==r.rebootMessage&&c.recovery.onNonCrashFailures&&c.recovery.command==cmd,L"console reads the same recovery");
+        setServiceRecovery(t,name,cfg.recovery);auto y=raw(name);check(y.command==orig.command&&y.rebootMessage==orig.rebootMessage&&y.nonCrash==orig.nonCrash&&y.actions==orig.actions,L"recovery restored (command, message, flag)");});
+    step(L"interact with desktop",[&]{if(!_wcsicmp(orig.account.c_str(),L"LocalSystem")&&(orig.type&(SERVICE_WIN32_OWN_PROCESS|SERVICE_WIN32_SHARE_PROCESS))){
+            setServiceAccount(t,name,L"LocalSystem",L"",1);check((raw(name).type&SERVICE_INTERACTIVE_PROCESS)!=0&&readServiceConfig(t,name).interactive,L"Allow service to interact with desktop -> SERVICE_INTERACTIVE_PROCESS");
+            setServiceAccount(t,name,L"LocalSystem",L"",(orig.type&SERVICE_INTERACTIVE_PROCESS)?1:0);check(raw(name).type==orig.type,L"service type restored");}
+        else check(true,L"interact with desktop: "+name+L" does not run as LocalSystem, skipped");});
     step(L"state restore",[&]{if(orig.state==SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}else waitServiceState(t,name,orig.state,30000);
         check(raw(name).state==orig.state,L"run state restored ("+std::to_wstring(orig.state)+L")");});
 }
@@ -388,11 +408,58 @@ void taskModel(){
         check(back.description==L"updated"&&back.triggers.size()==m.triggers.size(),L"Properties OK replaces the definition (description, 6 triggers)");});
     step(L"delete",[&]{deleteTask(t,path);bool gone=false;try{taskDefinition(t,path);}catch(const Failure&){gone=true;}check(gone,L"task deleted");});
 }
+// devmgr: the eight Device Manager views against CfgMgr32, and the driver round trip of the Driver tab
+// (Update Driver with the installed package, Roll Back Driver) on a disposable guest.
+void devmgrViews(){
+    std::set<Text> present;{HDEVINFO h=SetupDiGetClassDevsW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT);SP_DEVINFO_DATA d{sizeof(d)};
+        for(DWORD i=0;SetupDiEnumDeviceInfo(h,i,&d);++i){ULONG st=0,pr=0;wchar_t id[MAX_DEVICE_ID_LEN]{};CM_Get_DevNode_Status(&st,&pr,d.DevInst,0);
+            if(!(st&DN_NO_SHOW_IN_DM)&&CM_Get_Device_IDW(d.DevInst,id,MAX_DEVICE_ID_LEN,0)==CR_SUCCESS)present.insert(id);}SetupDiDestroyDeviceInfoList(h);}
+    const wchar_t* names[]={L"Devices by type",L"Devices by connection",L"Devices by container",L"Devices by driver",L"Drivers by type",L"Drivers by device",L"Resources by type",L"Resources by connection"};
+    for(int v=0;v<8;++v)step(names[v],[&]{auto items=devmgr::build(devmgr::View(v),false);std::map<Text,int> seen;size_t groups=0,resources=0;bool parents=true;
+        for(size_t i=0;i<items.size();++i){auto& it=items[i];if(i&&(it.parent<0||size_t(it.parent)>=i))parents=false;if((it.kind==2||(it.kind==0&&v==1))&&!it.instance.empty())++seen[it.instance];if(it.kind==1||it.kind==3)++groups;if(it.kind==4)++resources;}
+        check(!items.empty()&&items[0].kind==0&&parents,Text(names[v])+L": computer root, "+std::to_wstring(items.size())+L" items, parents precede children");
+        if(v==0||v==2||v==3||v==4||v==5){size_t missing=0,twice=0;for(auto& id:present){auto it=seen.find(id);if(it==seen.end())++missing;else if(it->second>1)++twice;}
+            check(!missing&&!twice,Text(names[v])+L": each of "+std::to_wstring(present.size())+L" present devices once (missing "+std::to_wstring(missing)+L", repeated "+std::to_wstring(twice)+L")");}
+        if(v==1){size_t missing=0;Text which;for(auto& id:present)if(!seen.count(id)){++missing;which+=L" "+id;}check(!missing,L"Devices by connection: every present device in the devnode tree (missing "+std::to_wstring(missing)+L")"+which);}
+        if(v>=6)check(groups>=4&&resources>0,Text(names[v])+L": 4 resource types, "+std::to_wstring(resources)+L" ranges");});
+    step(L"show hidden devices",[&]{auto all=devmgr::build(devmgr::View::ByType,true),shown=devmgr::build(devmgr::View::ByType,false);size_t ghosts=0;for(auto& i:all)ghosts+=i.hidden;
+        check(all.size()>=shown.size(),L"hidden view "+std::to_wstring(all.size())+L" items >= "+std::to_wstring(shown.size())+L", "+std::to_wstring(ghosts)+L" not present");});
+}
+void devmgrDriver(Text instance){
+    if(instance==L"auto")instance=pickDevice();check(!instance.empty(),L"driver test device: "+instance);if(instance.empty())return;
+    auto before=deviceInfo(instance);
+    step(L"driver files",[&]{auto files=devmgr::driverFiles(instance);check(before.service.empty()||!files.empty(),L"Driver Details lists "+std::to_wstring(files.size())+L" files ("+(files.empty()?Text{}:files[0].path)+L")");});
+    step(L"available drivers",[&]{auto list=devmgr::availableDrivers(instance,L"",false,true);bool current=false;
+        for(auto& c:list)current|=c.inf.find(before.infPath)!=Text::npos&&!before.infPath.empty();
+        check(!list.empty()&&current,L"compatible drivers in the INF folder: "+std::to_wstring(list.size())+L", the installed "+before.infPath+L" among them");});
+    step(L"search automatically",[&]{auto r=devmgr::updateDriver(instance,L"",false,nullptr);check(r==devmgr::Update::AlreadyBest||r==devmgr::Update::Installed,
+        Text(L"Search automatically: ")+(r==devmgr::Update::AlreadyBest?L"best driver already installed":r==devmgr::Update::Installed?L"installed":L"none found"));});
+    step(L"update and roll back",[&]{auto list=devmgr::availableDrivers(instance,L"",false,true);const devmgr::DriverChoice* same=nullptr;
+        for(auto& c:list)if(c.inf.find(before.infPath)!=Text::npos)same=&c;check(same!=nullptr,L"installed package offered in the pick list");if(!same)return;
+        auto pick=*same;auto r=devmgr::updateDriver(instance,pick.inf.substr(0,pick.inf.find_last_of(L"\\/")),false,&pick);
+        check(r==devmgr::Update::Installed&&devmgr::canRollBack(instance),L"Update Driver (pick from list) installs and records the previous driver for Roll Back");
+        wprintf(L"# roll back: start\n");fflush(stdout);devmgr::rollBack(instance);wprintf(L"# roll back: done\n");fflush(stdout);auto after=deviceInfo(instance);
+        check(!devmgr::canRollBack(instance)&&after.infPath==before.infPath&&after.driverVersion==before.driverVersion&&!after.problem,L"Roll Back Driver: "+after.infPath+L" "+after.driverVersion+L", device working");});
+}
+// A crash inside a system component ends the run without a "not ok" line: name it first.
+LONG CALLBACK crashTrace(EXCEPTION_POINTERS* e){
+    DWORD c=e->ExceptionRecord->ExceptionCode;
+    if(c<0xC0000000u)return EXCEPTION_CONTINUE_SEARCH; // C++ throws, debug prints, thread names
+    HMODULE m{};wchar_t name[MAX_PATH]{};
+    if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,static_cast<LPCWSTR>(e->ExceptionRecord->ExceptionAddress),&m))GetModuleFileNameW(m,name,MAX_PATH);
+    wprintf(L"# exception 0x%08lX at %ls+0x%llX\n",c,name,static_cast<unsigned long long>(static_cast<const char*>(e->ExceptionRecord->ExceptionAddress)-reinterpret_cast<const char*>(m)));
+    void* frames[24]{};USHORT n=RtlCaptureStackBackTrace(0,24,frames,nullptr);
+    for(USHORT i=0;i<n;++i){HMODULE f{};wchar_t fn[MAX_PATH]{};
+        if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,static_cast<LPCWSTR>(frames[i]),&f))GetModuleFileNameW(f,fn,MAX_PATH);
+        const wchar_t* base=wcsrchr(fn,L'\\');wprintf(L"#   %ls+0x%llX\n",base?base+1:fn,static_cast<unsigned long long>(static_cast<const char*>(frames[i])-reinterpret_cast<const char*>(f)));}
+    fflush(stdout);
+    return EXCEPTION_CONTINUE_SEARCH;}
 int wmain(int argc,wchar_t** argv){
+    AddVectoredExceptionHandler(1,crashTrace);
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"task-model")taskModel();else if(verb==L"task-run"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-run "+arg,[&]{controlTask(Target{},arg,true);Sleep(3000);
         bool found=false;for(auto& r:runningTasks(Target{}))found|=!_wcsicmp(r.path.c_str(),arg.c_str());check(found,L"running tasks list "+arg);});}else if(verb==L"task-sample"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-sample "+arg,[&]{auto s=arg.rfind(L'\\');if(s&&s!=Text::npos)for(size_t k=arg.find(L'\\',1);k!=Text::npos&&k<=s;k=arg.find(L'\\',k+1)){try{createTaskFolder(Target{},arg.substr(0,k));}catch(const Failure&){}}registerTask(Target{},arg,taskToXml(sampleTask()),true);check(true,L"registered "+arg);});}else if(verb==L"task-xml"||verb==L"task-delete"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(verb+L" "+arg,[&]{if(verb==L"task-xml"){auto x=taskDefinition(Target{},arg);for(size_t i=0;i<x.size();){size_t e=x.find(L'\n',i);wprintf(L"xml %ls\n",x.substr(i,e==Text::npos?Text::npos:e-i).c_str());if(e==Text::npos)break;i=e+1;}check(true,L"read "+arg);}else{deleteTask(Target{},arg);check(true,L"deleted "+arg);}});}else if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else if(verb==L"devmgr-views")devmgrViews();else if(verb==L"devmgr-driver")devmgrDriver(arg.empty()?L"auto":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

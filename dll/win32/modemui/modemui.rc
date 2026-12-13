@@ -68,3 +68,7 @@ IDI_703 ICON "res/703.ico"
 #ifdef LANGUAGE_ZH_TW
     #include "lang/zh-TW.rc"
 #endif
+
+/* Orosi Forma (mandate v3): owner-listed resources */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+103 BITMAP "res/forma/RT_BITMAP/103.bmp"

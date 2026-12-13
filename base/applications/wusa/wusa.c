@@ -292,7 +292,7 @@ static int DoInstall(const WUSA_IDENT *id, const WCHAR *cli, const WCHAR *image)
     ProgressHide();
     if (code)
     {
-        Say(L"The update could not be installed; see the LiberNT Update log.", MB_ICONERROR);
+        Say(L"The update could not be installed; see the Orosi Update log.", MB_ICONERROR);
         return (int)code;
     }
     if (PlanPending())
@@ -337,7 +337,7 @@ static int DoUninstall(const WCHAR *cli, const WCHAR *image, const char *id, con
     ProgressHide();
     if (code)
     {
-        Say(L"The update could not be removed; see the LiberNT Update log.", MB_ICONERROR);
+        Say(L"The update could not be removed; see the Orosi Update log.", MB_ICONERROR);
         return (int)code;
     }
     if (PlanPending())
@@ -390,7 +390,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdLine, int show)
     }
     if (!UpdaterPath(cli, image))
     {
-        Say(L"LiberNT Update is not installed on this system, so updates cannot be installed or removed.", MB_ICONERROR);
+        Say(L"Orosi Update is not installed on this system, so updates cannot be installed or removed.", MB_ICONERROR);
         return WUSA_E_NOUPDATER;
     }
 

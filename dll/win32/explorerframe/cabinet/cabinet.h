@@ -250,6 +250,7 @@ private:
     BOOL m_JobRunning;
     BOOL m_InHistoryNavigation;
     BOOL m_FocusViewOnNavigate;
+    BOOL m_KeepPaneFocus; // the navigation came from a click in the navigation pane
     ULONG m_NavigationDepth;
     BOOL m_ClosePending;
     ULONG m_ChangeNotify;

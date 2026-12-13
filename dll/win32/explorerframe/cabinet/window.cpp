@@ -272,6 +272,7 @@ CCabinetWindow::CCabinetWindow() :
     m_JobRunning(FALSE),
     m_InHistoryNavigation(FALSE),
     m_FocusViewOnNavigate(FALSE),
+    m_KeepPaneFocus(FALSE),
     m_NavigationDepth(0),
     m_ClosePending(FALSE),
     m_ChangeNotify(0),
@@ -2568,12 +2569,15 @@ CCabinetWindow::OnNavigationComplete(IExplorerBrowser *browser, PCIDLIST_ABSOLUT
         if (GetActiveWindow() == m_hwnd)
         {
             HWND focus = GetFocus();
+            /* A click in the pane navigates from NM_CLICK, before the tree takes the
+               focus: the keyboard is not in the pane yet, but it is about to be */
             if (m_FocusViewOnNavigate ||
-                (focus != m_SearchEdit && focus != m_AddressEdit &&
+                (!m_KeepPaneFocus && focus != m_SearchEdit && focus != m_AddressEdit &&
                  !(m_NavigationWindow && (focus == m_NavigationWindow || IsChild(m_NavigationWindow, focus)))))
                 PostMessageW(m_hwnd, WM_CABINET_FOCUSVIEW, 0, 0);
         }
         m_FocusViewOnNavigate = FALSE;
+        m_KeepPaneFocus = FALSE;
     }
 }
 
@@ -2582,6 +2586,7 @@ CCabinetWindow::OnNavigationFailed(IExplorerBrowser *browser, PCIDLIST_ABSOLUTE 
 {
     UNREFERENCED_PARAMETER(browser);
     UNREFERENCED_PARAMETER(pidl);
+    m_KeepPaneFocus = FALSE;
     MessageBeep(MB_ICONWARNING);
 }
 
@@ -2698,7 +2703,10 @@ CCabinetWindow::OnNavigationItem(IShellItem *item, BOOL newTab)
     if (newTab)
         AddTab(pidl, FALSE);
     else
+    {
+        m_KeepPaneFocus = TRUE;
         Navigate(pidl);
+    }
     ILFree(pidl);
 }
 

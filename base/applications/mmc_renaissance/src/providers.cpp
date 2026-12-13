@@ -16,6 +16,10 @@
 #include <userenv.h>
 #include <initguid.h>
 #include <gpedit.h>
+#include "admx.hpp"
+#include "gpo_files.hpp"
+#include <set>
+#include <map>
 #include <memory>
 #include <algorithm>
 #include <chrono>
@@ -327,6 +331,47 @@ const std::vector<InfoCategory>& infoCategories(){
     };
     return list;
 }
+
+// gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
+// navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
+Rows adminTemplates(const Target& t){
+    auto defs=policyDefinitions();const AdmxBundle& bundle=*defs;
+    Rows out;
+    // A template that failed to load is reported as a row of its own (type "!" keeps it out of
+    // every node); the templates that loaded are still shown.
+    for(auto& e:bundle.errors){Row r{L"Template error: "+e.file,L"!",describe(Failure{e.where,e.code,e.hresult})};r.cells={r.name,L"Error",r.value,L""};out.push_back(r);}
+    auto catDisplay=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
+    auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);return c?c->parent:Text{};};
+    // A folder row opens the tree node whose category is its identity (double-click, Enter, Properties).
+    auto folder=[&](const Text& where,const Text& name,const Text& target){Row r{name,where,L"folder"};r.cells={name,L"",L"",L""};
+        r.identity.assign(reinterpret_cast<const BYTE*>(target.data()),reinterpret_cast<const BYTE*>(target.data()+target.size()));out.push_back(r);};
+    Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
+    checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
+    checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY),L"Open Group Policy object");
+    folder(L"root",L"Computer Configuration",L"M:cfg");folder(L"root",L"User Configuration",L"U:cfg"); // the root lists the two configuration folders, as Windows does
+    struct Section{DWORD id;const wchar_t* prefix;bool machine;HKEY root=nullptr;std::map<Text,Text> comments;~Section(){if(root)RegCloseKey(root);}};
+    Section sections[2]={{GPO_SECTION_MACHINE,L"M:",true},{GPO_SECTION_USER,L"U:",false}};
+    for(auto& s:sections){
+        checked(gpo->GetRegistryKey(s.id,&s.root),L"Open Group Policy section");
+        wchar_t path[1024]{};if(gpo->GetFileSysPath(s.id,path,1024)==S_OK){try{s.comments=readPolicyComments(path);}catch(const Failure&){}}
+        Text p=s.prefix;PolicyClass cls=s.machine?PolicyClass::Machine:PolicyClass::User;
+        folder(p+L"cfg",L"Software Settings",p+L"software");folder(p+L"cfg",L"Windows Settings",p+L"windows");folder(p+L"cfg",L"Administrative Templates",p+L"templates");
+        folder(p+L"windows",s.machine?L"Scripts (Startup/Shutdown)":L"Scripts (Logon/Logoff)",p+L"scripts");if(s.machine)folder(p+L"windows",L"Security Settings",L"security");
+        for(auto name:{s.machine?L"Startup":L"Logon",s.machine?L"Shutdown":L"Logoff"}){Row r{name,p+L"scripts",L"script"};r.cells={name,L"",L"",L""};out.push_back(r);}
+        std::set<Text> need;for(auto& pol:bundle.policies){if(!(pol.policyClass==cls||pol.policyClass==PolicyClass::Both))continue;Text c=pol.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
+        for(auto& cn:need){Text par=parentOf(cn);folder(p+(par.empty()||!need.count(par)?Text(L"templates"):par),catDisplay(cn),p+cn);}
+        folder(p+L"templates",L"All Settings",p+L"*");
+        for(auto& pol:bundle.policies){
+            if(!(pol.policyClass==cls||pol.policyClass==PolicyClass::Both))continue;
+            Text name=policyDisplayName(pol);Text state;try{state=policyState(s.root,pol,false);}catch(const Failure& f){state=describe(f);}
+            auto c=s.comments.find(pol.identity());Text comment=c==s.comments.end()?L"No":L"Yes";
+            Row r{name,p+pol.parentCategory,policySupportedOn(bundle,pol)+L"\n"+pol.explainText};r.identity=policyIdentity(pol);
+            r.cells={name,state,comment,policyPath(bundle,pol)};
+            out.push_back(r);Row all=r;all.type=p+L"*";out.push_back(all); // the same setting under All Settings
+        }
+    }
+    return out;
+}
 Rows inspect(Module m,const Target& t,const Cancel& stop){
     if(!validMachine(t.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};
     checkpoint(stop);
@@ -347,13 +392,7 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
         // PDH has no remote machine path on Orosi yet; a remote target keeps the WMI processor view
         if(t.machine.empty())return perfSample();
         return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
-    case Module::Policy:{
-        ComPtr<IGroupPolicyObject> gpo;
-        checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
-        checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
-        wchar_t name[512]{};checked(gpo->GetDisplayName(name,512),L"Read Group Policy display name");Rows out;
-        for(auto section:{GPO_SECTION_MACHINE,GPO_SECTION_USER}){wchar_t path[1024]{};checked(gpo->GetFileSysPath(section,path,1024),L"Read Group Policy path");out.push_back({name,section==GPO_SECTION_MACHINE?L"Computer configuration":L"User configuration",path});}
-        return out;}
+    case Module::Policy:return adminTemplates(t);
     case Module::Devices:return devices(t,stop);case Module::Events:return events(t,stop);case Module::Services:return services(t,stop);
     case Module::Certificates:return certificates(t,stop);case Module::Shares:case Module::Users:return net(t,m,stop);
     case Module::Tasks:return tasks(t,stop);

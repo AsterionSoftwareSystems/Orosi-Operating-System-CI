@@ -61,6 +61,86 @@ static int synthetic(){
             else{Row u{L"Same name",L"U:Third.Party:Vendor",{}};if(findPolicy(b,u)!=sw)rc=45;}}}
     cleanup();return rc;
 }
+#include "gpo_files.hpp"
+// gpedit parity increment: enum items, boolean values, list attributes, enabledList, supportedOn
+// definitions and ADML presentations in the parser; the full-value registry round trip the property
+// dialog relies on (scratch HKCU key); comment.cmtx and scripts.ini round trips (%TEMP%).
+static int extended(){
+    wchar_t tmp[MAX_PATH]{};if(!GetTempPathW(MAX_PATH,tmp))return 50;
+    Text folder=Text(tmp)+L"orosi-admx-ext-"+std::to_wstring(GetCurrentProcessId());
+    CreateDirectoryW(folder.c_str(),nullptr);CreateDirectoryW((folder+L"\\en-US").c_str(),nullptr);
+    put(folder+L"\\ext.admx",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<policyDefinitions revision=\"1.0\" schemaVersion=\"1.0\">\n"
+        "<policyNamespaces><target prefix=\"ext\" namespace=\"Ext.Policies\"/></policyNamespaces>\n"
+        "<supportedOn><definitions><definition name=\"SUPPORTED_Orosi\" displayName=\"$(string.SupportedOrosi)\"/></definitions></supportedOn>\n"
+        "<categories><category name=\"Root\" displayName=\"$(string.Root)\"/></categories>\n"
+        "<policies><policy name=\"Full\" class=\"Machine\" displayName=\"$(string.Full)\" explainText=\"$(string.FullHelp)\" presentation=\"$(presentation.Full)\" key=\"Software\\Policies\\OrosiTest\\Ext\" valueName=\"Full\">\n"
+        "<parentCategory ref=\"Root\"/><supportedOn ref=\"SUPPORTED_Orosi\"/>\n"
+        "<enabledValue><decimal value=\"1\"/></enabledValue><disabledValue><decimal value=\"0\"/></disabledValue>\n"
+        "<enabledList><item key=\"Software\\Policies\\OrosiTest\\Ext\" valueName=\"Extra\"><value><string>yes</string></value></item></enabledList>\n"
+        "<elements><boolean id=\"Flag\" valueName=\"Flag\"><trueValue><decimal value=\"7\"/></trueValue><falseValue><decimal value=\"3\"/></falseValue></boolean>\n"
+        "<enum id=\"Level\" valueName=\"Level\" required=\"true\"><item displayName=\"$(string.Low)\"><value><decimal value=\"1\"/></value></item><item displayName=\"$(string.High)\"><value><string>high</string></value></item></enum>\n"
+        "<list id=\"Items\" key=\"Software\\Policies\\OrosiTest\\Ext\\Items\" explicitValue=\"true\"/>\n"
+        "<multiText id=\"Lines\" valueName=\"Lines\"/><text id=\"Name\" valueName=\"Name\" maxLength=\"8\"/><decimal id=\"Count\" valueName=\"Count\" minValue=\"1\" maxValue=\"10\"/></elements></policy></policies></policyDefinitions>\n");
+    put(folder+L"\\en-US\\ext.adml",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<policyDefinitionResources revision=\"1.0\" schemaVersion=\"1.0\"><resources><stringTable>\n"
+        "<string id=\"Root\">Root</string><string id=\"Full\">Full policy</string><string id=\"FullHelp\">Help text</string><string id=\"SupportedOrosi\">At least Orosi 5</string><string id=\"Low\">Low</string><string id=\"High\">High</string></stringTable>\n"
+        "<presentationTable><presentation id=\"Full\"><checkBox refId=\"Flag\" defaultChecked=\"true\">Enable flag</checkBox><dropdownList refId=\"Level\" defaultItem=\"1\">Level:</dropdownList><listBox refId=\"Items\">Items:</listBox>\n"
+        "<multiTextBox refId=\"Lines\">Lines:</multiTextBox><textBox refId=\"Name\"><label>Name:</label></textBox><decimalTextBox refId=\"Count\" defaultValue=\"5\">Count:</decimalTextBox></presentation></presentationTable></resources></policyDefinitionResources>\n");
+    AdmxBundle b=loadPolicyDefinitions(folder,L"en-US");
+    auto cleanup=[&]{for(auto f:{L"\\ext.admx",L"\\en-US\\ext.adml",L"\\comment.cmtx",L"\\Scripts\\scripts.ini",L"\\Scripts\\psscripts.ini"})DeleteFileW((folder+f).c_str());
+        for(auto d:{L"\\Scripts\\Startup",L"\\Scripts\\Shutdown",L"\\Scripts",L"\\en-US"})RemoveDirectoryW((folder+d).c_str());RemoveDirectoryW(folder.c_str());};
+    const AdmxPolicy* full=find(b,L"Full");
+    if(!b.errors.empty()||!full)return 51;
+    if(policySupportedOn(b,*full)!=L"At least Orosi 5"||full->explainText!=L"Help text"||policyPath(b,*full)!=L"\\Root")return 52;
+    if(full->elements.size()!=6||full->elements[0].type!=L"boolean"||full->elements[0].trueValue.text!=L"7"||full->elements[0].falseValue.text!=L"3")return 53;
+    const AdmxElement& level=full->elements[1];
+    if(level.items.size()!=2||level.items[0].displayName!=L"Low"||level.items[1].value.kind!=AdmxValueKind::String||level.items[1].value.text!=L"high"||!level.required)return 54;
+    if(!full->elements[2].explicitValue||full->elements[2].key!=L"Software\\Policies\\OrosiTest\\Ext\\Items")return 55;
+    if(full->enabledList.size()!=1||full->enabledList[0].valueName!=L"Extra"||full->enabledList[0].value.text!=L"yes"||!full->disabledList.empty())return 56;
+    auto pres=b.presentations.find(L"Ext.Policies:Full");
+    if(pres==b.presentations.end()||pres->second.size()!=6||pres->second[0].kind!=L"checkBox"||pres->second[0].defaultText!=L"1"||pres->second[1].defaultText!=L"1"||pres->second[4].label!=L"Name:"||pres->second[5].label!=L"Count:"||pres->second[5].defaultText!=L"5")return 57;
+    // Full-value round trip under a scratch key (the policy keys are relative: Software\Policies\...).
+    Text scratch=L"Software\\Orosi\\AdmxTest"+std::to_wstring(GetCurrentProcessId());HKEY root=nullptr;
+    if(RegCreateKeyExW(HKEY_CURRENT_USER,scratch.c_str(),0,nullptr,0,KEY_ALL_ACCESS,nullptr,&root,nullptr)!=ERROR_SUCCESS)return 58;
+    int rc=0;
+    try{
+        PolicyValues v;v.state=L"Enabled";v.elements={{L"Flag",L"1"},{L"Level",L"1"},{L"Items",L"a\tx\nb\ty"},{L"Lines",L"one\ntwo"},{L"Name",L"orosi"},{L"Count",L"5"}};
+        writePolicyValues(root,*full,v);PolicyValues back=readPolicyValues(root,*full);
+        DWORD flag=0,n=sizeof(flag);wchar_t lvl[32]{};DWORD ln=sizeof(lvl);wchar_t extra[32]{};DWORD en=sizeof(extra);
+        if(back.state!=L"Enabled"||back.elements[L"Flag"]!=L"1"||back.elements[L"Level"]!=L"1"||back.elements[L"Name"]!=L"orosi"||back.elements[L"Count"]!=L"5")rc=59;
+        else if(back.elements[L"Lines"]!=L"one\r\ntwo"||back.elements[L"Items"].find(L"a\tx")==Text::npos||back.elements[L"Items"].find(L"b\ty")==Text::npos)rc=60;
+        else if(RegGetValueW(root,L"Software\\Policies\\OrosiTest\\Ext",L"Flag",RRF_RT_REG_DWORD,nullptr,&flag,&n)||flag!=7)rc=61;      // boolean true -> declared trueValue
+        else if(RegGetValueW(root,L"Software\\Policies\\OrosiTest\\Ext",L"Level",RRF_RT_REG_SZ,nullptr,lvl,&ln)||Text(lvl)!=L"high")rc=62; // enum item 1 -> its string value
+        else if(RegGetValueW(root,L"Software\\Policies\\OrosiTest\\Ext",L"Extra",RRF_RT_REG_SZ,nullptr,extra,&en)||Text(extra)!=L"yes")rc=63; // enabledList item
+        else{
+            v.state=L"Disabled";writePolicyValues(root,*full,v);back=readPolicyValues(root,*full);en=sizeof(extra);
+            if(back.state!=L"Disabled"||back.elements.count(L"Flag")||back.elements.count(L"Items")||RegGetValueW(root,L"Software\\Policies\\OrosiTest\\Ext",L"Extra",RRF_RT_REG_SZ,nullptr,extra,&en)!=ERROR_FILE_NOT_FOUND)rc=64; // Disabled removes elements and the enabledList
+            else{v.state.clear();writePolicyValues(root,*full,v);back=readPolicyValues(root,*full);
+                if(!back.state.empty()||!back.elements.empty())rc=65;                                                    // Not configured removes everything
+                else{v.state=L"Enabled";v.elements[L"Name"]=L"ninechars";bool threw=false;try{writePolicyValues(root,*full,v);}catch(const Failure&){threw=true;}if(!threw)rc=66; // maxLength
+                    v.elements[L"Name"]=L"ok";v.elements[L"Count"]=L"11";threw=false;try{writePolicyValues(root,*full,v);}catch(const Failure&){threw=true;}if(!threw&&!rc)rc=67; // maxValue
+                    v.elements[L"Count"]=L"5";v.elements[L"Level"]=L"";threw=false;try{writePolicyValues(root,*full,v);}catch(const Failure&){threw=true;}if(!threw&&!rc)rc=68;}}}    // required enum
+    }catch(const Failure& f){std::wcerr<<describe(f);rc=69;}
+    RegCloseKey(root);RegDeleteTreeW(HKEY_CURRENT_USER,scratch.c_str());
+    if(rc){cleanup();return rc;}
+    // comment.cmtx round trip (escaping, two namespaces, delete on empty).
+    try{
+        std::map<Text,Text> c={{L"Ext.Policies:Full",L"hello <&> \"comment\""},{L"Other.Ns:P",L"x"}};writePolicyComments(folder,c);
+        auto back=readPolicyComments(folder);if(back!=c)rc=70;
+        else{writePolicyComments(folder,{});if(GetFileAttributesW((folder+L"\\comment.cmtx").c_str())!=INVALID_FILE_ATTRIBUTES)rc=71;}
+    }catch(const Failure& f){std::wcerr<<describe(f);rc=72;}
+    // scripts.ini round trip (order kept, sections independent, UTF-16 BOM + hidden file, psscripts.ini separate).
+    if(!rc)try{
+        writeScripts(folder,L"scripts.ini",L"Startup",{{L"a.cmd",L"/x"},{L"b.bat",L""}});writeScripts(folder,L"scripts.ini",L"Shutdown",{{L"c.cmd",L""}});writeScripts(folder,L"psscripts.ini",L"Startup",{{L"p.ps1",L"-q"}});
+        auto st=readScripts(folder,L"scripts.ini",L"Startup"),sd=readScripts(folder,L"scripts.ini",L"Shutdown"),ps=readScripts(folder,L"psscripts.ini",L"Startup");
+        if(st.size()!=2||st[0].command!=L"a.cmd"||st[0].parameters!=L"/x"||st[1].command!=L"b.bat"||sd.size()!=1||sd[0].command!=L"c.cmd"||ps.size()!=1||ps[0].parameters!=L"-q")rc=73;
+        else{HANDLE h=CreateFileW((folder+L"\\Scripts\\scripts.ini").c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);BYTE bom[2]{};DWORD n=0;if(h!=INVALID_HANDLE_VALUE){ReadFile(h,bom,2,&n,nullptr);CloseHandle(h);}
+            if(n!=2||bom[0]!=0xFF||bom[1]!=0xFE||!(GetFileAttributesW((folder+L"\\Scripts\\scripts.ini").c_str())&FILE_ATTRIBUTE_HIDDEN))rc=74;
+            else{writeScripts(folder,L"scripts.ini",L"Startup",{});if(!readScripts(folder,L"scripts.ini",L"Startup").empty()||readScripts(folder,L"scripts.ini",L"Shutdown").size()!=1)rc=75;}}
+    }catch(const Failure& f){std::wcerr<<describe(f);rc=76;}
+    cleanup();return rc;
+}
 int wmain(int argc,wchar_t** argv){
     try{
         Text folder=argc>=2?Text(argv[1]):policyDefinitionsPath();
@@ -97,7 +177,8 @@ int wmain(int argc,wchar_t** argv){
         if(!both||both->policyClass!=PolicyClass::Both||both->hasEnabled||!policyEditable(*both))return 20;
         if(!str||str->enabledValue.kind!=AdmxValueKind::String||str->enabledValue.text!=L"on"||str->disabledValue.kind!=AdmxValueKind::Delete)return 21;
         if(int rc=synthetic())return rc;
-        std::wcout<<L"ADMX parse: "<<b.categories.size()<<L" categories, "<<b.policies.size()<<L" policies from "<<folder<<L"; synthetic store ok\n";
+        if(int rc=extended())return rc;
+        std::wcout<<L"ADMX parse: "<<b.categories.size()<<L" categories, "<<b.policies.size()<<L" policies from "<<folder<<L"; synthetic store ok; extended parser, registry, comments and scripts ok\n";
         return 0;
     }catch(const Failure& f){std::wcerr<<describe(f);return 1;}
 }

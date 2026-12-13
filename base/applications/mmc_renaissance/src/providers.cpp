@@ -17,6 +17,9 @@
 #include <initguid.h>
 #include <gpedit.h>
 #include "admx.hpp"
+#include "gpo_files.hpp"
+#include <set>
+#include <map>
 #include <memory>
 #include <algorithm>
 #include <chrono>
@@ -331,24 +334,37 @@ Rows adminTemplates(const Target& t){
     auto defs=policyDefinitions();const AdmxBundle& bundle=*defs;
     Rows out;
     // A template that failed to load is reported as a row of its own (type "!" keeps it out of
-    // every category node); the templates that loaded are still shown.
-    for(auto& e:bundle.errors){Row r{L"Template error: "+e.file,L"!",describe(Failure{e.where,e.code,e.hresult})};r.cells={r.name,L"Error",r.value};out.push_back(r);}
-    if(bundle.policies.empty())return out;
-    auto catDisplay=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);return c&&!c->displayName.empty()?c->displayName:id;};
+    // every node); the templates that loaded are still shown.
+    for(auto& e:bundle.errors){Row r{L"Template error: "+e.file,L"!",describe(Failure{e.where,e.code,e.hresult})};r.cells={r.name,L"Error",r.value,L""};out.push_back(r);}
+    auto catDisplay=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
+    auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);return c?c->parent:Text{};};
+    // A folder row opens the tree node whose category is its identity (double-click, Enter, Properties).
+    auto folder=[&](const Text& where,const Text& name,const Text& target){Row r{name,where,L"folder"};r.cells={name,L"",L"",L""};
+        r.identity.assign(reinterpret_cast<const BYTE*>(target.data()),reinterpret_cast<const BYTE*>(target.data()+target.size()));out.push_back(r);};
     Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
     checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
-    checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
-    struct Section{DWORD id;const wchar_t* prefix;const wchar_t* scope;HKEY root=nullptr;~Section(){if(root)RegCloseKey(root);}};
-    Section sections[2]={{GPO_SECTION_MACHINE,L"M:",L"Computer"},{GPO_SECTION_USER,L"U:",L"User"}};
-    for(auto& s:sections)checked(gpo->GetRegistryKey(s.id,&s.root),L"Open Group Policy section");
-    for(auto& p:bundle.policies){
-        Text name=p.displayName.empty()?p.name:p.displayName;
-        for(auto& s:sections){ // a class="Both" policy is one row per configuration root
-            if(!(p.policyClass==PolicyClass::Both||(p.policyClass==PolicyClass::Machine)==(s.id==GPO_SECTION_MACHINE)))continue;
-            Text state;try{state=policyState(s.root,p,false);}catch(const Failure& f){state=describe(f);}
-            Row r{name,Text(s.prefix)+p.parentCategory,state};r.identity=policyIdentity(p);
-            r.cells={catDisplay(p.parentCategory)+L" \\ "+name,s.scope,state};
-            out.push_back(r);}}
+    checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY),L"Open Group Policy object");
+    struct Section{DWORD id;const wchar_t* prefix;bool machine;HKEY root=nullptr;std::map<Text,Text> comments;~Section(){if(root)RegCloseKey(root);}};
+    Section sections[2]={{GPO_SECTION_MACHINE,L"M:",true},{GPO_SECTION_USER,L"U:",false}};
+    for(auto& s:sections){
+        checked(gpo->GetRegistryKey(s.id,&s.root),L"Open Group Policy section");
+        wchar_t path[1024]{};if(gpo->GetFileSysPath(s.id,path,1024)==S_OK){try{s.comments=readPolicyComments(path);}catch(const Failure&){}}
+        Text p=s.prefix;PolicyClass cls=s.machine?PolicyClass::Machine:PolicyClass::User;
+        folder(p+L"cfg",L"Software Settings",p+L"software");folder(p+L"cfg",L"Windows Settings",p+L"windows");folder(p+L"cfg",L"Administrative Templates",p+L"templates");
+        folder(p+L"windows",s.machine?L"Scripts (Startup/Shutdown)":L"Scripts (Logon/Logoff)",p+L"scripts");if(s.machine)folder(p+L"windows",L"Security Settings",L"security");
+        for(auto name:{s.machine?L"Startup":L"Logon",s.machine?L"Shutdown":L"Logoff"}){Row r{name,p+L"scripts",L"script"};r.cells={name,L"",L"",L""};out.push_back(r);}
+        std::set<Text> need;for(auto& pol:bundle.policies){if(!(pol.policyClass==cls||pol.policyClass==PolicyClass::Both))continue;Text c=pol.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
+        for(auto& cn:need){Text par=parentOf(cn);folder(p+(par.empty()||!need.count(par)?Text(L"templates"):par),catDisplay(cn),p+cn);}
+        folder(p+L"templates",L"All Settings",p+L"*");
+        for(auto& pol:bundle.policies){
+            if(!(pol.policyClass==cls||pol.policyClass==PolicyClass::Both))continue;
+            Text name=policyDisplayName(pol);Text state;try{state=policyState(s.root,pol,false);}catch(const Failure& f){state=describe(f);}
+            auto c=s.comments.find(pol.identity());Text comment=c==s.comments.end()?L"No":L"Yes";
+            Row r{name,p+pol.parentCategory,policySupportedOn(bundle,pol)+L"\n"+pol.explainText};r.identity=policyIdentity(pol);
+            r.cells={name,state,comment,policyPath(bundle,pol)};
+            out.push_back(r);Row all=r;all.type=p+L"*";out.push_back(all); // the same setting under All Settings
+        }
+    }
     return out;
 }
 Rows inspect(Module m,const Target& t,const Cancel& stop){

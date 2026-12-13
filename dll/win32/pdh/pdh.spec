@@ -12,7 +12,7 @@
 @ stub PdhBrowseCountersHW
 @ stub PdhBrowseCountersW
 @ stdcall PdhCalculateCounterFromRawValue(ptr long ptr ptr ptr)
-@ stub PdhCloseLog
+@ stdcall PdhCloseLog(ptr long)
 @ stdcall PdhCloseQuery(ptr)
 @ stdcall PdhCollectQueryData(ptr)
 @ stdcall PdhCollectQueryDataWithTime(ptr ptr)
@@ -30,11 +30,11 @@
 @ stdcall PdhEnumMachinesW(wstr ptr ptr)
 @ stdcall PdhEnumObjectItemsA(str str str ptr ptr ptr ptr long long)
 @ stub PdhEnumObjectItemsHA
-@ stub PdhEnumObjectItemsHW
+@ stdcall PdhEnumObjectItemsHW(ptr wstr wstr ptr ptr ptr ptr long long)
 @ stdcall PdhEnumObjectItemsW(wstr wstr wstr ptr ptr ptr ptr long long)
 @ stdcall PdhEnumObjectsA(str str ptr ptr long long)
 @ stub PdhEnumObjectsHA
-@ stub PdhEnumObjectsHW
+@ stdcall PdhEnumObjectsHW(ptr wstr ptr ptr long long)
 @ stdcall PdhEnumObjectsW(wstr wstr ptr ptr long long)
 @ stdcall PdhExpandCounterPathA(str ptr ptr)
 @ stdcall PdhExpandCounterPathW(wstr ptr ptr)
@@ -46,9 +46,9 @@
 @ stdcall PdhGetCounterInfoA(ptr long ptr ptr)
 @ stdcall PdhGetCounterInfoW(ptr long ptr ptr)
 @ stdcall PdhGetCounterTimeBase(ptr ptr)
-@ stub PdhGetDataSourceTimeRangeA
-@ stub PdhGetDataSourceTimeRangeH
-@ stub PdhGetDataSourceTimeRangeW
+@ stdcall PdhGetDataSourceTimeRangeA(str ptr ptr ptr)
+@ stdcall PdhGetDataSourceTimeRangeH(ptr ptr ptr ptr)
+@ stdcall PdhGetDataSourceTimeRangeW(wstr ptr ptr ptr)
 @ stub PdhGetDefaultPerfCounterA
 @ stub PdhGetDefaultPerfCounterHA
 @ stub PdhGetDefaultPerfCounterHW
@@ -81,11 +81,11 @@
 @ stdcall PdhLookupPerfNameByIndexW(wstr long ptr ptr)
 @ stdcall PdhMakeCounterPathA(ptr ptr ptr long)
 @ stdcall PdhMakeCounterPathW(ptr ptr ptr long)
-@ stub PdhOpenLogA
-@ stub PdhOpenLogW
+@ stdcall PdhOpenLogA(str long ptr ptr long str ptr)
+@ stdcall PdhOpenLogW(wstr long ptr ptr long wstr ptr)
 @ stdcall PdhOpenQuery(wstr long ptr) PdhOpenQueryW
 @ stdcall PdhOpenQueryA(str long ptr)
-@ stub PdhOpenQueryH
+@ stdcall PdhOpenQueryH(ptr long ptr)
 @ stdcall PdhOpenQueryW(wstr long ptr)
 @ stub PdhParseCounterPathA
 @ stub PdhParseCounterPathW
@@ -129,14 +129,14 @@
 @ stdcall PdhSetCounterScaleFactor(ptr long)
 @ stdcall PdhSetDefaultRealTimeDataSource(long)
 @ stub PdhSetLogSetRunID
-@ stub PdhSetQueryTimeRange
+@ stdcall PdhSetQueryTimeRange(ptr ptr)
 @ stub PdhTranslate009CounterA
 @ stub PdhTranslate009CounterW
 @ stub PdhTranslateLocaleCounterA
 @ stub PdhTranslateLocaleCounterW
-@ stub PdhUpdateLogA
+@ stdcall PdhUpdateLogA(ptr str)
 @ stub PdhUpdateLogFileCatalog
-@ stub PdhUpdateLogW
+@ stdcall PdhUpdateLogW(ptr wstr)
 @ stdcall PdhValidatePathA(str)
 @ stdcall PdhValidatePathExA(ptr str)
 @ stdcall PdhValidatePathExW(ptr wstr)

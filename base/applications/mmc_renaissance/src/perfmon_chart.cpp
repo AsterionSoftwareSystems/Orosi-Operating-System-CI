@@ -64,6 +64,7 @@ void Chart::remove(size_t i){if(i>=series.size())return;PdhRemoveCounter(series[
 void Chart::clear(){for(auto& s:series){s.values.clear();s.haveLast=false;}stamps.clear();position=0;}
 
 void Chart::sample(){
+    if(!logPath.empty())return;                     // a log shows the samples it holds
     SYSTEMTIME now{};GetLocalTime(&now);
     PdhCollectQueryData(query);
     size_t cap=capacity();
@@ -75,6 +76,56 @@ void Chart::sample(){
     }
     stamps.push_back(now);while(stamps.size()>cap)stamps.pop_front();
     ++position;
+}
+
+void Chart::live(){
+    PDH_HQUERY fresh{};
+    if(auto s=PdhOpenQueryW(nullptr,0,&fresh))throw Failure{L"Open performance counter query",DWORD(s),false};
+    if(query)PdhCloseQuery(query);query=fresh;series.clear();stamps.clear();position=0;logPath.clear();
+}
+
+namespace {
+std::vector<Text> multiString(const wchar_t* p){std::vector<Text> out;for(;p&&*p;p+=wcslen(p)+1)out.emplace_back(p);return out;}
+}
+
+bool Chart::loadLog(const Text& path,Text* error){
+    auto fail=[&](const wchar_t* what,PDH_STATUS s){if(error){wchar_t m[32];swprintf(m,32,L" (0x%08lX)",ULONG(s));*error=Text(what)+m;}return false;};
+    PDH_HQUERY q{};
+    if(auto s=PdhOpenQueryW(path.c_str(),0,&q))return fail(L"The log file could not be read.",s);
+    // every counter of the log: its objects, their counters and instances
+    std::vector<Series> found;
+    DWORD size=0;PdhEnumObjectsW(path.c_str(),nullptr,nullptr,&size,PERF_DETAIL_WIZARD,FALSE);
+    std::vector<wchar_t> objects(size+2,L'\0');
+    if(auto s=PdhEnumObjectsW(path.c_str(),nullptr,objects.data(),&size,PERF_DETAIL_WIZARD,FALSE)){PdhCloseQuery(q);return fail(L"The log file has no counters.",s);}
+    for(auto& object:multiString(objects.data())){
+        DWORD cs=0,is=0;PdhEnumObjectItemsW(path.c_str(),nullptr,object.c_str(),nullptr,&cs,nullptr,&is,PERF_DETAIL_WIZARD,0);
+        std::vector<wchar_t> counters(cs+2,L'\0'),instances(is+2,L'\0');
+        if(PdhEnumObjectItemsW(path.c_str(),nullptr,object.c_str(),counters.data(),&cs,instances.data(),&is,PERF_DETAIL_WIZARD,0))continue;
+        auto names=multiString(counters.data());auto items=multiString(instances.data());if(items.empty())items.emplace_back();
+        for(auto& counter:names)for(auto& item:items){
+            Series s;s.machine=localMachine();s.object=object;s.counter=counter;
+            if(auto slash=item.find(L'/');slash!=Text::npos){s.parent=item.substr(0,slash);s.instance=item.substr(slash+1);}else s.instance=item;
+            Text local=L"\\"+s.object+(s.instance.empty()?Text():L"("+(s.parent.empty()?Text():s.parent+L"/")+s.instance+L")")+L"\\"+s.counter;
+            if(PdhAddCounterW(q,local.c_str(),0,&s.handle)!=ERROR_SUCCESS)continue;   // a combination the log does not hold
+            s.color=defaultColor(found.size());found.push_back(std::move(s));}
+    }
+    if(found.empty()){PdhCloseQuery(q);return fail(L"The log file has no counters.",PDH_CSTATUS_NO_COUNTER);}
+    std::deque<SYSTEMTIME> times;LONGLONG t=0;
+    while(PdhCollectQueryDataWithTime(q,&t)==ERROR_SUCCESS){
+        FILETIME ft{DWORD(t),DWORD(t>>32)};SYSTEMTIME st{};FileTimeToSystemTime(&ft,&st);times.push_back(st);
+        for(auto& s:found){PDH_FMT_COUNTERVALUE v{};DWORD type=0;double value=NaN;
+            if(PdhGetFormattedCounterValue(s.handle,PDH_FMT_DOUBLE|PDH_FMT_NOCAP100,&type,&v)==ERROR_SUCCESS)value=v.doubleValue;
+            s.values.push_back(value);if(!std::isnan(value)){s.last=value;s.haveLast=true;}}
+    }
+    if(query)PdhCloseQuery(query);
+    query=q;series=std::move(found);stamps=std::move(times);position=stamps.size();logPath=path;frozen=false;
+    // the graph spans the log: its sample interval and its length
+    int interval=1;
+    if(stamps.size()>1){FILETIME a{},b{};SystemTimeToFileTime(&stamps.front(),&a);SystemTimeToFileTime(&stamps.back(),&b);
+        ULONGLONG span=((ULONGLONG(b.dwHighDateTime)<<32|b.dwLowDateTime)-(ULONGLONG(a.dwHighDateTime)<<32|a.dwLowDateTime))/10000000ULL;
+        interval=std::max(1,int(span/(stamps.size()-1)));}
+    settings.interval=interval;settings.duration=interval*int(std::max<size_t>(2,stamps.size()));settings.wrap=false;
+    return true;
 }
 
 bool Chart::stats(const Series& s,double& last,double& average,double& minimum,double& maximum) const {

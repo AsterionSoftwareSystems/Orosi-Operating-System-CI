@@ -903,6 +903,9 @@ CCabinetWindow::OnSize()
         EndDeferWindowPos(hdwp);
     else if (batched)
         LayoutChildren(&hdwp);
+    /* The batched move leaves the view bar under the status bar, which then covers its buttons */
+    if (m_ViewBar)
+        SetWindowPos(m_ViewBar, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     PlacePanes();
     GetClientRect(m_hwnd, &client);
     {

@@ -263,19 +263,21 @@ public:
         if(report){MoveWindow(graph,0,0,r.right,r.bottom,TRUE);return;}
         bool tb=chart.settings.toolbar;ShowWindow(tool,tb?SW_SHOW:SW_HIDE);
         if(tb){SIZE s{};SendMessageW(tool,TB_GETMAXSIZE,0,LPARAM(&s));MoveWindow(tool,2,2,r.right-4,s.cy+2,TRUE);y=s.cy+6;}
-        int legendH=chart.settings.legend?std::min<int>(110,r.bottom/3):0,valueH=chart.settings.valueBar?24:0;
+        // the report view has neither value bar nor legend, as on Windows 11
+        bool listed=chart.settings.type!=GraphType::Report,showLegend=listed&&chart.settings.legend,showValues=listed&&chart.settings.valueBar;
+        int legendH=showLegend?std::min<int>(110,r.bottom/3):0,valueH=showValues?24:0;
         int graphBottom=r.bottom-legendH-valueH-(legendH?6:0);
         MoveWindow(graph,0,y,r.right,std::max(0,graphBottom-y),TRUE);
         int vy=graphBottom+2,x=12,step=std::max<int>(150,(r.right-24)/5);
-        for(int i=0;i<5;++i){ShowWindow(labels[i],chart.settings.valueBar?SW_SHOW:SW_HIDE);ShowWindow(values[i],chart.settings.valueBar?SW_SHOW:SW_HIDE);
+        for(int i=0;i<5;++i){ShowWindow(labels[i],showValues?SW_SHOW:SW_HIDE);ShowWindow(values[i],showValues?SW_SHOW:SW_HIDE);
             MoveWindow(labels[i],x+i*step,vy+3,54,18,TRUE);MoveWindow(values[i],x+i*step+56,vy+2,step-64,19,TRUE);}
-        ShowWindow(legend,chart.settings.legend?SW_SHOW:SW_HIDE);
+        ShowWindow(legend,showLegend?SW_SHOW:SW_HIDE);
         MoveWindow(legend,10,r.bottom-legendH-4,r.right-20,legendH,TRUE);
     }
     void refresh(){InvalidateRect(graph,nullptr,FALSE);updateValues();}
     void tick(){if(chart.frozen||!chart.settings.sampleAutomatically)return;chart.sample();refresh();}
     void restartTimer(){KillTimer(h,1);if(chart.settings.sampleAutomatically)SetTimer(h,1,UINT(std::max(1,chart.settings.interval)*1000),nullptr);}
-    void setType(GraphType t){chart.settings.type=t;InvalidateRect(legend,nullptr,FALSE);refresh();}
+    void setType(GraphType t){chart.settings.type=t;InvalidateRect(legend,nullptr,FALSE);layout();refresh();}
     void command(int id){
         switch(id){
         case CmdGraphType:setType(GraphType((int(chart.settings.type)+1)%3));break;

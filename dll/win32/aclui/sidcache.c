@@ -568,6 +568,13 @@ LookupThreadProc(IN LPVOID lpParameter)
 
             LeaveCriticalSection(&scm->Lock);
 
+            /* the callers took their own references */
+            if (ReqResult != NULL)
+            {
+                DereferenceSidReqResult(ScmToHandle(scm),
+                                        ReqResult);
+            }
+
             /* free the queue item */
             FreeQueueEntry(scm,
                            QueueEntry);
@@ -956,11 +963,11 @@ LookupSidCache(IN HANDLE SidCacheMgr,
                            ReqResult,
                            Context);
 
+            /* the completion proc may have kept a reference to it */
             if (ReqResult != NULL)
             {
-                HeapFree(scm->Heap,
-                         0,
-                         ReqResult);
+                DereferenceSidReqResult(SidCacheMgr,
+                                        ReqResult);
             }
         }
 

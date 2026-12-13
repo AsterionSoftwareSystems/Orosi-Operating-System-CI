@@ -58,14 +58,20 @@ DiskLayout readDisk(DWORD disk){
         std::vector<BYTE> first(4096); DWORD got=0; LARGE_INTEGER zero{};
         if(SetFilePointerEx(d.h, zero, nullptr, FILE_BEGIN)&&ReadFile(d.h, first.data(), DWORD(sector), &got, nullptr)&&got>=512&&!(first[510]==0x55&&first[511]==0xAA))return out;}
     out.initialized=true; out.signature=layout->Mbr.Signature; out.complex=layout->PartitionCount>4; out.firstUsable=sector; out.lastUsable=out.size;
+    // Group k of four entries (k >= 1) is the k-th extended boot record: the first sits at the start of the
+    // extended partition, each next one where the previous group's link entry points. Keep those positions,
+    // so a rewrite puts every record back where it was (layouts from other tools leave 63 sectors, not 1 MiB).
+    ULONGLONG ebr=0, nextEbr=0;
+    for(DWORD i=0;i<4&&i<layout->PartitionCount;++i)if(IsContainerPartition(layout->PartitionEntry[i].Mbr.PartitionType))nextEbr=ULONGLONG(layout->PartitionEntry[i].StartingOffset.QuadPart);
     for(DWORD i=0;i<layout->PartitionCount;++i){
+        if(i>=4&&i%4==0){ebr=nextEbr; nextEbr=0;}
         auto& p=layout->PartitionEntry[i];
         if(p.PartitionLength.QuadPart==0||p.Mbr.PartitionType==PARTITION_ENTRY_UNUSED)continue;
         bool container=IsContainerPartition(p.Mbr.PartitionType);
         if(container)out.complex=true;
-        if(container&&i>=4)continue; // a link to the next logical drive's boot record
+        if(container&&i>=4){nextEbr=ULONGLONG(p.StartingOffset.QuadPart); continue;} // a link to the next logical drive's boot record
         DiskPartition d{p.PartitionNumber, ULONGLONG(p.StartingOffset.QuadPart), ULONGLONG(p.PartitionLength.QuadPart), p.Mbr.PartitionType, p.Mbr.BootIndicator!=FALSE};
-        d.container=container; d.logical=i>=4; out.partitions.push_back(std::move(d));
+        d.container=container; d.logical=i>=4; if(d.logical)d.ebr=ebr; out.partitions.push_back(std::move(d));
     }
     std::sort(out.partitions.begin(), out.partitions.end(), [](auto& a, auto& b){return a.offset!=b.offset?a.offset<b.offset:a.container>b.container;});
     return out;
@@ -228,11 +234,20 @@ void writeMbr(DWORD disk, const DiskLayout& layout, std::vector<DiskPartition> p
     auto fill=[&](PARTITION_INFORMATION_EX& e, ULONGLONG off, ULONGLONG len, BYTE type, bool boot, ULONGLONG hidden){e.StartingOffset.QuadPart=LONGLONG(off); e.PartitionLength.QuadPart=LONGLONG(len);
         e.Mbr.PartitionType=type; e.Mbr.BootIndicator=boot?TRUE:FALSE; e.Mbr.RecognizedPartition=!IsContainerPartition(type); e.Mbr.HiddenSectors=DWORD(hidden/sector);};
     for(size_t i=0;i<primaries.size();++i){auto& p=primaries[i]; fill(info->PartitionEntry[i], p.offset, p.length, p.type, p.boot, p.offset); info->PartitionEntry[i].PartitionNumber=DWORD(i+1);}
-    // each logical drive starts 1 MiB after its extended boot record
-    for(size_t k=0;k<logicals.size();++k){auto& l=logicals[k]; size_t g=4+4*k; ULONGLONG ebr=l.offset-mib;
-        fill(info->PartitionEntry[g], l.offset, l.length, l.type, false, mib);
-        if(k+1<logicals.size()){ULONGLONG next=logicals[k+1].offset-mib; fill(info->PartitionEntry[g+1], next, logicals[k+1].offset+logicals[k+1].length-next, PARTITION_EXTENDED, false, next);}
-        (void)ebr;}
+    // Each logical drive keeps the boot record it has (readDisk recorded where); a new one gets its record
+    // 1 MiB before it, as this console creates them. The first record is always at the start of the extended
+    // partition. A chain whose records would land outside the gap before their drive is not rewritten.
+    ULONGLONG extStart=0; for(auto& p:primaries)if(p.container)extStart=p.offset;
+    std::vector<ULONGLONG> ebrs(logicals.size());
+    for(size_t k=0;k<logicals.size();++k){auto& l=logicals[k];
+        ULONGLONG e=k==0?extStart:(l.ebr&&l.ebr!=extStart?l.ebr:l.offset-mib);
+        ULONGLONG floor=k==0?extStart:logicals[k-1].offset+logicals[k-1].length;
+        if(!extStart||e<floor||e>=l.offset||(e-floor)%sector||(l.offset-e)%sector)
+            throw Failure{L"This disk layout cannot be changed here", ERROR_NOT_SUPPORTED, false};
+        ebrs[k]=e;}
+    for(size_t k=0;k<logicals.size();++k){auto& l=logicals[k]; size_t g=4+4*k;
+        fill(info->PartitionEntry[g], l.offset, l.length, l.type, false, l.offset-ebrs[k]);
+        if(k+1<logicals.size()){ULONGLONG next=ebrs[k+1]; fill(info->PartitionEntry[g+1], next, logicals[k+1].offset+logicals[k+1].length-next, PARTITION_EXTENDED, false, next);}}
     Handle d=openDisk(disk, GENERIC_READ|GENERIC_WRITE);
     wincheck(control(d.h, IOCTL_DISK_SET_DRIVE_LAYOUT_EX, buffer.data(), DWORD(buffer.size()), nullptr, 0), L"Write disk layout (MBR)");
     control(d.h, IOCTL_DISK_UPDATE_PROPERTIES, nullptr, 0, nullptr, 0);}
@@ -285,6 +300,8 @@ void deleteVolumePartition(DWORD disk, ULONGLONG offset){
     if(!target){for(auto& p:l.partitions)if(p.offset==offset&&p.container)target=&p;}
     if(!target)throw Failure{L"No partition starts at that offset",ERROR_NOT_FOUND,false};
     if(target->boot)throw Failure{L"The partition is the active (boot) partition",ERROR_ACCESS_DENIED,false};
+    if(l.gpt&&(same(target->gptType,efiSystem)||same(target->gptType,msReserved)||same(target->gptType,msRecovery))) // Windows offers only Help on these
+        throw Failure{L"The EFI System, Microsoft Reserved and Recovery partitions cannot be deleted here",ERROR_ACCESS_DENIED,false};
     if(!target->container){try{requireUnprotected(partitionVolume(disk,offset,0));}catch(const Failure& f){if(f.code!=ERROR_NOT_FOUND)throw;}}
     if(l.gpt){std::vector<DiskPartition> parts;for(auto& p:l.partitions)if(p.offset!=offset)parts.push_back(p);writeGpt(disk,l,parts);return;}
     std::vector<DiskPartition> primaries,logicals;split(l,primaries,logicals);
@@ -297,12 +314,19 @@ void markActive(DWORD disk, ULONGLONG offset){
     for(auto& p:primaries){bool me=p.offset==offset&&!p.container;found|=me;p.boot=me;}
     if(!found)throw Failure{L"Only primary partitions can be marked active",ERROR_NOT_SUPPORTED,false};writeMbr(disk,l,primaries,logicals);}
 void convertDisk(DWORD disk, bool gpt){
-    auto l=readDisk(disk);if(!l.partitions.empty())throw Failure{L"The disk is not empty. Delete its volumes before converting it",ERROR_DIR_NOT_EMPTY,false};
+    auto l=readDisk(disk);bool empty=true;for(auto& p:l.partitions)if(!(l.gpt&&same(p.gptType,msReserved)))empty=false; // the reserved partition goes with the conversion
+    if(!empty)throw Failure{L"The disk is not empty. Delete its volumes before converting it",ERROR_DIR_NOT_EMPTY,false};
     Handle d=openDisk(disk,GENERIC_READ|GENERIC_WRITE);CREATE_DISK c{};
     if(gpt){c.PartitionStyle=PARTITION_STYLE_GPT;checked(CoCreateGuid(&c.Gpt.DiskId),L"Disk identifier");c.Gpt.MaxPartitionCount=128;}
     else{c.PartitionStyle=PARTITION_STYLE_MBR;c.Mbr.Signature=(DWORD(time(nullptr))^(GetTickCount()<<8))|1;}
     wincheck(control(d.h,IOCTL_DISK_CREATE_DISK,&c,sizeof(c),nullptr,0),gpt?L"Convert to GPT disk":L"Convert to MBR disk");control(d.h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0);}
+bool systemDisk(DWORD disk){
+    DiskLayout l; try{l=readDisk(disk);}catch(const Failure&){return true;} // unreadable: fail closed
+    for(auto& p:l.partitions){if(p.container)continue;if(p.boot||(l.gpt&&same(p.gptType,efiSystem)))return true;
+        try{if(protectedVolume(partitionVolume(disk,p.offset,0)))return true;}catch(const Failure&){}}
+    return false;}
 void setDiskOnline(DWORD disk, bool online){
+    if(!online&&systemDisk(disk))throw Failure{L"The disk holds the system, boot or page file volume and cannot be taken offline",ERROR_ACCESS_DENIED,false};
     Handle d=openDisk(disk,GENERIC_READ|GENERIC_WRITE);SET_DISK_ATTRIBUTES a{};a.Version=sizeof(a);a.Persist=TRUE;a.Attributes=online?0:DISK_ATTRIBUTE_OFFLINE;a.AttributesMask=DISK_ATTRIBUTE_OFFLINE;
     wincheck(control(d.h,IOCTL_DISK_SET_DISK_ATTRIBUTES,&a,sizeof(a),nullptr,0),online?L"Bring disk online":L"Take disk offline");}
 ULONGLONG maxExtend(DWORD disk, ULONGLONG offset){

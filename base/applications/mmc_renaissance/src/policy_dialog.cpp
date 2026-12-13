@@ -98,14 +98,14 @@ void load(HWND h,Model& m){
     CheckRadioButton(h,1010,1012,m.values.state==L"Enabled"?1011:m.values.state==L"Disabled"?1012:1010);
     SetDlgItemTextW(h,1013,crlf(m.comment).c_str());SetDlgItemTextW(h,1014,policySupportedOn(*m.defs,*m.policy).c_str());SetDlgItemTextW(h,1016,crlf(m.policy->explainText).c_str());
     EnableWindow(GetDlgItem(h,1002),m.index>0);EnableWindow(GetDlgItem(h,1003),m.index+1<m.rows->size());
-    buildOptions(h,m);m.dirty=false;EnableWindow(GetDlgItem(h,1017),FALSE);
+    buildOptions(h,m);m.dirty=false;if(GetFocus()==GetDlgItem(h,1017))SetFocus(GetDlgItem(h,IDOK));EnableWindow(GetDlgItem(h,1017),FALSE);
 }
 void save(HWND h,Model& m){
     collect(h,m);m.values.state=IsDlgButtonChecked(h,1011)==BST_CHECKED?L"Enabled":IsDlgButtonChecked(h,1012)==BST_CHECKED?L"Disabled":Text{};
     Gpo gpo(m.target,policySection(*m.row),true);writePolicyValues(gpo.root.h,*m.policy,m.values);
     Text comment=lf(text(GetDlgItem(h,1013)));auto comments=readPolicyComments(gpo.dir);if(comment.empty())comments.erase(m.policy->identity());else comments[m.policy->identity()]=comment;
     if(comment!=m.comment){writePolicyComments(gpo.dir,comments);m.comment=comment;}
-    gpo.save();m.dirty=false;m.saved=true;EnableWindow(GetDlgItem(h,1017),FALSE);
+    gpo.save();m.dirty=false;m.saved=true;if(GetFocus()==GetDlgItem(h,1017))SetFocus(GetDlgItem(h,IDOK));EnableWindow(GetDlgItem(h,1017),FALSE);
     // Keep the row's visible state current for the Previous/Next walk and the list behind the dialog.
     if(m.row->cells.size()>=3){m.row->cells[1]=m.values.state.empty()?L"Not configured":m.values.state;m.row->cells[2]=comment.empty()?L"No":L"Yes";}
 }

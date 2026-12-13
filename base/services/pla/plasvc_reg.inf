@@ -1,0 +1,9 @@
+; Performance Logs & Alerts: runs the user-defined data collector sets
+[AddReg]
+HKLM,"SYSTEM\CurrentControlSet\Services\pla","DisplayName",0x00000000,"Performance Logs & Alerts"
+HKLM,"SYSTEM\CurrentControlSet\Services\pla","Description",0x00000000,"Collects the performance counter data of the data collector sets defined in Performance Monitor and writes it to log files. While this service is stopped the sets collect nothing."
+HKLM,"SYSTEM\CurrentControlSet\Services\pla","ErrorControl",0x00010001,0x00000001
+HKLM,"SYSTEM\CurrentControlSet\Services\pla","ImagePath",0x00020000,"%SystemRoot%\system32\plasvc.exe"
+HKLM,"SYSTEM\CurrentControlSet\Services\pla","ObjectName",0x00000000,"LocalSystem"
+HKLM,"SYSTEM\CurrentControlSet\Services\pla","Start",0x00010001,0x00000003
+HKLM,"SYSTEM\CurrentControlSet\Services\pla","Type",0x00010001,0x00000010

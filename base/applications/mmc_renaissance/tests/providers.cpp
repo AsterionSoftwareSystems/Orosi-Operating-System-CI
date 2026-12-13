@@ -143,7 +143,7 @@ int wmain(int argc,wchar_t** argv){
                     L"<Category name=\"System Summary\">\r\n<Data>\r\n<Item><![CDATA[System Name]]></Item>\r\n<Value><![CDATA[W11REF]]></Value>\r\n</Data>\r\n"
                     L"<Category name=\"Hardware Resources\">\r\n<Category name=\"DMA\">\r\n<Data>\r\n<Resource></Resource>\r\n<Device></Device>\r\n<Status></Status>\r\n</Data>\r\n</Category>\r\n"
                     L"<Category name=\"IRQs\">\r\n<Data>\r\n<Resource><CDATA[IRQ 446]]></Resource>\r\n<Device><![CDATA[Microsoft ACPI-Compliant System]]></Device>\r\n<Status><![CDATA[OK]]></Status>\r\n</Data>\r\n"
-                    L"<Data>\r\n<Resource><![CDATA[IRQ 1]]></Resource>\r\n<Device><![CDATA[Standard PS/2 Keyboard &amp; more]]></Device>\r\n<Status><![CDATA[OK]]></Status>\r\n</Data>\r\n</Category>\r\n</Category>\r\n</Category>\r\n</MsInfo>\r\n";
+                    L"<Data>\r\n<Resource><![CDATA[IRQ 1]]></Resource>\r\n<Device><![CDATA[Standard PS/2 Keyboard & more]]></Device>\r\n<Status><![CDATA[OK]]></Status>\r\n</Data>\r\n</Category>\r\n</Category>\r\n</Category>\r\n</MsInfo>\r\n";
                 auto s=msinfo::readNfo(w);
                 if(s.nodes.size()!=4||s.machine!=L"W11REF"||s.created!=L"12/13/26 09:33:28")fail(L"Windows NFO fragment: tree or metadata");
                 else{if(!s.nodes[2].table.rows.empty()||s.nodes[2].table.columns.size()!=3)fail(L"Windows NFO fragment: empty DMA page");

@@ -69,8 +69,8 @@ Text numberText(double value,bool groupSeparator);
 Text localMachine();                                // "\\NAME"
 
 // perfmon_dialogs.cpp
-// Add Counters (resource 90): adds the chosen counters to the chart; true when something changed.
+// Add Counters (resource 100): adds the chosen counters to the chart; true when something changed.
 bool addCountersDialog(HWND owner,Chart& chart);
-// Performance Monitor Properties (resources 91-95); startPage 0 General .. 4 Appearance; true when applied.
+// Performance Monitor Properties (resources 101-105); startPage 0 General .. 4 Appearance; true when applied.
 bool propertiesDialog(HWND owner,Chart& chart,int startPage,size_t selected);
 }

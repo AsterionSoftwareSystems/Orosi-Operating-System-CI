@@ -325,14 +325,14 @@ INT_PTR CALLBACK pageProc(HWND h,UINT m,WPARAM w,LPARAM l){
 
 bool addCountersDialog(HWND owner,Chart& chart){
     Picker p{chart,{},{},-1,{},{},size_t(-1),{},nullptr,false,0};
-    auto rc=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(90),owner,pickerProc,LPARAM(&p));
+    auto rc=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(100),owner,pickerProc,LPARAM(&p));
     if(rc==-1)wincheck(false,L"Open Add Counters");return rc==IDOK;
 }
 
 bool propertiesDialog(HWND owner,Chart& chart,int startPage,size_t selected){
     Props p{chart,chart.settings,selected};
     PROPSHEETPAGEW pages[5]{};
-    for(int i=0;i<5;++i){pages[i].dwSize=sizeof(PROPSHEETPAGEW);pages[i].hInstance=GetModuleHandleW(nullptr);pages[i].pszTemplate=MAKEINTRESOURCEW(91+i);pages[i].pfnDlgProc=pageProc;pages[i].lParam=LPARAM(&p);}
+    for(int i=0;i<5;++i){pages[i].dwSize=sizeof(PROPSHEETPAGEW);pages[i].hInstance=GetModuleHandleW(nullptr);pages[i].pszTemplate=MAKEINTRESOURCEW(101+i);pages[i].pfnDlgProc=pageProc;pages[i].lParam=LPARAM(&p);}
     PROPSHEETHEADERW sheet{};sheet.dwSize=sizeof(sheet);sheet.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP;sheet.hwndParent=owner;sheet.hInstance=GetModuleHandleW(nullptr);
     sheet.pszCaption=L"Performance Monitor Properties";sheet.nPages=5;sheet.nStartPage=UINT(std::clamp(startPage,0,4));sheet.ppsp=pages;
     PropertySheetW(&sheet);return p.applied;

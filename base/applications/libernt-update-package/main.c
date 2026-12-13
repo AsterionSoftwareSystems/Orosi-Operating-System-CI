@@ -69,7 +69,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show)
     {
         if (!quiet)
             MessageBoxW(NULL, L"This update needs Windows Update Standalone Installer (wusa.exe), which is not installed on this system.",
-                        L"LiberNT Update", MB_ICONERROR);
+                        L"Orosi Update", MB_ICONERROR);
         return STUB_E_NOWUSA;
     }
 
@@ -84,7 +84,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show)
     if (!ShellExecuteExW(&sei) || !sei.hProcess)
     {
         if (!quiet)
-            MessageBoxW(NULL, L"Windows Update Standalone Installer could not be started.", L"LiberNT Update", MB_ICONERROR);
+            MessageBoxW(NULL, L"Windows Update Standalone Installer could not be started.", L"Orosi Update", MB_ICONERROR);
         return GetLastError() ? (int)GetLastError() : STUB_E_NOWUSA;
     }
     WaitForSingleObject(sei.hProcess, INFINITE);

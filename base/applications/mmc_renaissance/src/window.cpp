@@ -23,7 +23,7 @@
 #include <optional>
 namespace orosi {
 namespace {
-enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection,SharePerms,StopShare,DeleteCert=254,ExportPfx,ImportPfx,CreateTaskDialog=257,ExportTaskFile,RunningTasks,CreateBasicTask=263,FilterLog=280,ClearFilter,CreateView,ImportView,ExportView,DeleteView,EditView,OpenSavedLog,SaveAllAs,ClearLog,LogProps,ServiceHelp=296};
+enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection,SharePerms,StopShare,DeleteCert=254,ExportPfx,ImportPfx,CreateTaskDialog=257,ExportTaskFile,RunningTasks,CreateBasicTask=263,ToggleTaskHistory,FilterLog=280,ClearFilter,CreateView,ImportView,ExportView,DeleteView,EditView,OpenSavedLog,SaveAllAs,ClearLog,LogProps,ServiceHelp=296};
 constexpr UINT Ready=WM_APP+1;
 struct Job{Module mode;Target target;unsigned serial;Text securityItem;};
 struct Response{Rows rows;Text error,securityItem,descriptor;};
@@ -302,6 +302,7 @@ private:
         if(id>=DiskInitialize&&id<=DiskLetter){if(active->id==Module::Disks){manageObject(h,id,target,selected());refresh();}return;}
         if(id==ExportTaskFile&&active->id==Module::Tasks){auto row=selected();if(row&&row->type==L"Scheduled task")try{exportTask(h,target,row->name);}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Task Scheduler",MB_ICONERROR);}return;}
         if(id==RunningTasks&&active->id==Module::Tasks){showRunningTasks(h,target);refresh();return;}
+        if(id==ToggleTaskHistory&&active->id==Module::Tasks){try{setTaskHistoryEnabled(target,!taskHistoryEnabled(target));}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Task Scheduler",MB_ICONERROR);}showPreview();return;}
         if(id==CreateBasicTask&&active->id==Module::Tasks){Text folder=category.rfind(L"folder:",0)==0?category.substr(7):Text(L"\\");
             try{if(showBasicTaskWizard(h,target,folder))refresh();}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Task Scheduler",MB_ICONERROR);}return;}
         if(id==CreateTaskDialog&&active->id==Module::Tasks){auto row=selected();Text folder=L"\\";
@@ -414,6 +415,8 @@ private:
                 if(yes&&cmd==DiskInitialize){try{{auto cur=readDisk(DWORD(_wtoi(row->name.c_str()+17)));yes=!cur.initialized||(cur.partitions.empty()&&!cur.complex);}}catch(const Failure&){yes=false;}}
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
             EnableMenuItem(menu,CreateTaskDialog,MF_BYCOMMAND|(active->id==Module::Tasks?MF_ENABLED:MF_GRAYED));EnableMenuItem(menu,RunningTasks,MF_BYCOMMAND|(active->id==Module::Tasks?MF_ENABLED:MF_GRAYED));EnableMenuItem(menu,CreateBasicTask,MF_BYCOMMAND|(active->id==Module::Tasks?MF_ENABLED:MF_GRAYED));
+            if(GetMenuState(menu,ToggleTaskHistory,MF_BYCOMMAND)!=UINT(-1)){bool on=active->id==Module::Tasks&&taskHistoryEnabled(target);
+                ModifyMenuW(menu,ToggleTaskHistory,MF_BYCOMMAND|MF_STRING|(active->id==Module::Tasks?MF_ENABLED:MF_GRAYED),ToggleTaskHistory,on?L"Disable All Tasks &History":L"Enable All Tasks &History");}
             EnableMenuItem(menu,ExportTaskFile,MF_BYCOMMAND|(active->id==Module::Tasks&&selected()&&selected()->type==L"Scheduled task"?MF_ENABLED:MF_GRAYED));
             for(int cmd:{NewTask,DeleteTask,NewTaskFolder,DeleteTaskFolder}){
                 bool yes=active->id==Module::Tasks&&(cmd==NewTask||cmd==NewTaskFolder||(selected()&&selected()->type==(cmd==DeleteTask?L"Scheduled task":L"Task folder")));

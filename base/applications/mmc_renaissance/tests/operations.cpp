@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 #include <winevt.h>
+#include <evntprov.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <bcdstore.h>
@@ -458,7 +459,19 @@ int wmain(int argc,wchar_t** argv){
     AddVectoredExceptionHandler(1,crashTrace);
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
-    if(verb==L"task-model")taskModel();else if(verb==L"task-run"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-run "+arg,[&]{controlTask(Target{},arg,true);Sleep(3000);
+    if(verb==L"task-model")taskModel();else if(verb==L"task-history-on"){step(L"enable all tasks history",[&]{setTaskHistoryEnabled(Target{},true);check(taskHistoryEnabled(Target{}),L"Microsoft-Windows-TaskScheduler/Operational enabled");});}
+    else if(verb==L"task-history-probe"){step(L"history probe",[&]{static const GUID g={0xde7b24ea,0x73c8,0x4a09,{0x98,0x5d,0x5b,0xda,0xdc,0xfa,0x90,0x17}};REGHANDLE reg=0;
+        check(EventRegister(&g,nullptr,nullptr,&reg)==ERROR_SUCCESS,L"EventRegister Microsoft-Windows-TaskScheduler");EVENT_DESCRIPTOR d;EventDescCreate(&d,106,0,16,4,106,0,0x8000000000000000ULL);
+        for(int i=0;i<50&&!EventProviderEnabled(reg,4,0x8000000000000000ULL);++i)Sleep(100);
+        const wchar_t* name=L"\\history probe";const wchar_t* user=L"probe";EVENT_DATA_DESCRIPTOR data[2];EventDataDescCreate(&data[0],name,DWORD((wcslen(name)+1)*2));EventDataDescCreate(&data[1],user,DWORD((wcslen(user)+1)*2));
+        check(EventWrite(reg,&d,2,data)==ERROR_SUCCESS,L"EventWrite 106");EventUnregister(reg);Sleep(3000);auto rows=taskHistory(Target{},L"\\history probe");
+        check(!rows.empty()&&rows[0].id==L"106",L"probe event read back by the History reader ("+std::to_wstring(rows.size())+L")");});}
+    else if(verb==L"task-history"){step(L"history "+arg,[&]{auto rows=taskHistory(Target{},arg);for(auto& r:rows)wprintf(L"row %ls | %ls | %ls | %ls | %ls | %ls | %ls\n",r.level.c_str(),r.time.c_str(),r.id.c_str(),r.category.c_str(),r.opcode.c_str(),r.correlation.c_str(),r.general.c_str());
+        bool started=false,triggered=false,registered=false;for(auto& r:rows){started|=r.id==L"100";triggered|=r.id==L"110";registered|=r.id==L"106"||r.id==L"140";}
+        check(registered&&triggered&&started,L"History of "+arg+L": registered, triggered by user, started ("+std::to_wstring(rows.size())+L" events)");
+        bool quoted=false,opcodes=false,correlated=false;for(auto& r:rows){quoted|=r.id==L"100"&&r.general.find(L"\""+arg+L"\"")!=Text::npos;opcodes|=r.id==L"100"&&r.opcode==L"Start";correlated|=r.id==L"100"&&r.correlation.size()==38;}
+        check(quoted,L"event 100 text names the task in quotes");check(opcodes,L"event 100 opcode Start");check(correlated,L"event 100 correlation is the instance id");});}
+    else if(verb==L"task-run"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-run "+arg,[&]{controlTask(Target{},arg,true);Sleep(3000);
         bool found=false;for(auto& r:runningTasks(Target{}))found|=!_wcsicmp(r.path.c_str(),arg.c_str());check(found,L"running tasks list "+arg);});}else if(verb==L"task-sample"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-sample "+arg,[&]{auto s=arg.rfind(L'\\');if(s&&s!=Text::npos)for(size_t k=arg.find(L'\\',1);k!=Text::npos&&k<=s;k=arg.find(L'\\',k+1)){try{createTaskFolder(Target{},arg.substr(0,k));}catch(const Failure&){}}registerTask(Target{},arg,taskToXml(sampleTask()),true);check(true,L"registered "+arg);});}else if(verb==L"task-xml"||verb==L"task-delete"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(verb+L" "+arg,[&]{if(verb==L"task-xml"){auto x=taskDefinition(Target{},arg);for(size_t i=0;i<x.size();){size_t e=x.find(L'\n',i);wprintf(L"xml %ls\n",x.substr(i,e==Text::npos?Text::npos:e-i).c_str());if(e==Text::npos)break;i=e+1;}check(true,L"read "+arg);}else{deleteTask(Target{},arg);check(true,L"deleted "+arg);}});}else if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
     else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else if(verb==L"devmgr-views")devmgrViews();else if(verb==L"devmgr-driver")devmgrDriver(arg.empty()?L"auto":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;

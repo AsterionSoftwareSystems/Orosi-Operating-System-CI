@@ -417,12 +417,14 @@ void WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
 
     if (thread && RPC_init() == RPC_S_OK)
     {
+        events_start();
         engine_start();
         schedsvc_update_status(SERVICE_RUNNING);
         WaitForSingleObject(thread, INFINITE);
         CloseHandle(thread);
         RPC_finish();
         engine_stop();
+        events_stop();
     }
 
     schedsvc_update_status(SERVICE_STOPPED);

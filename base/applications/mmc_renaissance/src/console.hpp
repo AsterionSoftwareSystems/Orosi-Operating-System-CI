@@ -61,6 +61,10 @@ bool showTaskDialog(HWND owner,const Target&,const Text& path,bool create); // t
 void exportTask(HWND owner,const Target&,const Text& path); // Export: the definition as a UTF-16 XML file
 void showRunningTasks(HWND owner,const Target&); // Display All Running Tasks
 bool showBasicTaskWizard(HWND owner,const Target&,const Text& folder); // Create Basic Task Wizard: true when a task was created
+struct TaskHistoryRow{Text level,time,id,category,opcode,correlation,general;};
+bool taskHistoryEnabled(const Target&); // Microsoft-Windows-TaskScheduler/Operational is enabled
+void setTaskHistoryEnabled(const Target&,bool); // Enable / Disable All Tasks History
+std::vector<TaskHistoryRow> taskHistory(const Target&,const Text& path); // the History tab: newest first
 HWND createTaskPreview(HWND parent,int id); // the read-only task pages under the Task Scheduler list
 void setTaskPreview(HWND preview,const Target&,const Text& path); // empty path: no task selected
 struct RunningTask{Text name,path,duration,action;};

@@ -88,6 +88,7 @@ BEGIN
   MENUITEM "Import Task...",250
   MENUITEM "E&xport...",258
   MENUITEM "Display All Runnin&g Tasks",259
+  MENUITEM "Enable All Tasks &History",264
   MENUITEM "Delete selected task...",251
   MENUITEM "Create task folder...",252
   MENUITEM "Delete selected task folder...",253

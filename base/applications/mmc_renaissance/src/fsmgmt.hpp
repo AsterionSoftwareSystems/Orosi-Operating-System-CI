@@ -32,6 +32,7 @@ Text duration(DWORD seconds);     // hh:mm:ss as the Sessions columns show it
 Text computerLabel(const Target&);  // "Shared Folders (Local)" or "Shared Folders (\\name)"
 int showSharedFolders(Target);      // fsmgmt_window.cpp
 // fsmgmt_dialogs.cpp
+HICON shareIcon(int px);                                // a folder with the share overlay, as Windows draws a shared folder
 bool showNewShareWizard(HWND owner,const Target&);           // true when a share was created
 bool showShareProperties(HWND owner,const Target&,const Text& share);
 bool showOfflineSettings(HWND owner,Offline& value);

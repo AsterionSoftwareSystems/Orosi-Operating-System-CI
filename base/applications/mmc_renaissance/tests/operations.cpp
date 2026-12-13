@@ -12,6 +12,7 @@
 #include <cfgmgr32.h>
 #include <bcdstore.h>
 #include <sddl.h>
+#include <aclapi.h>
 #include <lm.h>
 #include <wincrypt.h>
 #include <wbemidl.h>
@@ -421,6 +422,12 @@ void fsmgmtShares(){
         auto s=fsmgmt::share(local,name);check(!_wcsicmp(s.path.c_str(),folder.c_str())&&s.remark==L"Orosi test share"&&s.maxUses==DWORD(-1),L"New share: path, description, no user limit ("+s.path+L")");
         auto acl=aceSummary(fsmgmt::shareDescriptor(local,name));check(acl==L"S-1-5-32-544:1F01FF S-1-1-0:1200A9",L"Preset Administrators full, others read: "+acl);
         bool listed=false;for(auto& x:fsmgmt::shares(local))listed|=x.name==name&&!x.special;check(listed,L"The share is listed with its folder path");});
+    step(L"folder security",[&]{ // what the Security tab reads: the folder's owner and access control list
+        PSID owner=nullptr;PACL dacl=nullptr;PSECURITY_DESCRIPTOR sd=nullptr;Text path=folder;
+        DWORD rc=GetNamedSecurityInfoW(path.data(),SE_FILE_OBJECT,OWNER_SECURITY_INFORMATION|DACL_SECURITY_INFORMATION,&owner,nullptr,&dacl,nullptr,&sd);
+        LPWSTR o=nullptr;if(owner)ConvertSidToStringSidW(owner,&o);
+        check(rc==ERROR_SUCCESS&&owner&&dacl&&dacl->AceCount>0,L"Folder security: rc "+std::to_wstring(rc)+L", owner "+(o?Text(o):Text(L"none"))+L", "+std::to_wstring(dacl?dacl->AceCount:0)+L" entries");
+        if(o)LocalFree(o);if(sd)LocalFree(sd);});
     step(L"general",[&]{fsmgmt::setShareGeneral(local,name,L"Changed",5);auto s=fsmgmt::share(local,name);check(s.remark==L"Changed"&&s.maxUses==5,L"General: description and user limit 5 written");
         fsmgmt::setShareGeneral(local,name,L"Changed",DWORD(-1));check(fsmgmt::share(local,name).maxUses==DWORD(-1),L"General: Maximum allowed restored");});
     step(L"offline",[&]{check(fsmgmt::offline(local,name)==fsmgmt::Offline::Manual,L"Offline settings default: only the files users specify");

@@ -77,7 +77,7 @@ private:
         if(node==Root){add(CmdConnect,L"&Connect to another computer...");tasks({{CmdConnect,L"&Connect to another computer..."}});sep();add(CmdRefresh,L"Re&fresh");add(CmdExport,L"Export &List...");sep();add(CmdHelp,L"&Help");return;}
         if(node==Shares&&r){bool ipc=!_wcsicmp(r->key.c_str(),L"IPC$"); // IPC$ has no folder and is the server's own share
             add(CmdOpen,L"&Open",!r->cells[1].empty());add(CmdStop,L"&Stop Sharing",!ipc);tasks({{CmdStop,L"&Stop Sharing"}});sep();add(CmdRefresh,L"Re&fresh");sep();
-            AppendMenuW(m,MF_STRING|MF_DEFAULT,CmdProperties,L"P&roperties");sep();add(CmdHelp,L"&Help");return;}
+            AppendMenuW(m,MF_STRING,CmdProperties,L"P&roperties");SetMenuDefaultItem(m,CmdProperties,FALSE);sep();add(CmdHelp,L"&Help");return;}
         if(node==Shares){add(CmdNewShare,L"New &Share...");HMENU sub=CreatePopupMenu();AppendMenuW(sub,MF_STRING,CmdNewShare,L"New &Share...");AppendMenuW(m,MF_POPUP,UINT_PTR(sub),L"Ne&w");
             sep();add(CmdRefresh,L"Re&fresh");add(CmdExport,L"Export &List...");sep();add(CmdHelp,L"&Help");return;}
         if(node==Sessions&&r){add(CmdCloseSession,L"&Close Session");tasks({{CmdCloseSession,L"&Close Session"}});sep();add(CmdRefresh,L"Re&fresh");sep();add(CmdHelp,L"&Help");return;}
@@ -224,8 +224,10 @@ private:
             // the system's stock icons: shared folder for the nodes and shares, drive share for X$, users, documents
             smallImages=ImageList_Create(GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),ILC_COLOR32|ILC_MASK,5,0);
             largeImages=ImageList_Create(GetSystemMetrics(SM_CXICON),GetSystemMetrics(SM_CYICON),ILC_COLOR32|ILC_MASK,5,0);
-            for(auto id:{SIID_SERVERSHARE,SIID_SERVERSHARE,SIID_DRIVENET,SIID_USERS,SIID_DOCNOASSOC})for(int big=0;big<2;++big){SHSTOCKICONINFO si{sizeof(si)};
-                if(SUCCEEDED(SHGetStockIconInfo(id,SHGSI_ICON|(big?SHGSI_LARGEICON:SHGSI_SMALLICON),&si))){ImageList_AddIcon(big?largeImages:smallImages,si.hIcon);DestroyIcon(si.hIcon);}}
+            for(int big=0;big<2;++big){HIMAGELIST il=big?largeImages:smallImages;
+                for(int k=0;k<2;++k)if(HICON i=shareIcon(GetSystemMetrics(big?SM_CXICON:SM_CXSMICON))){ImageList_AddIcon(il,i);DestroyIcon(i);}
+                for(auto id:{SIID_DRIVENET,SIID_USERS,SIID_DOCNOASSOC}){SHSTOCKICONINFO si{sizeof(si)};
+                    if(SUCCEEDED(SHGetStockIconInfo(id,SHGSI_ICON|(big?SHGSI_LARGEICON:SHGSI_SMALLICON),&si))){ImageList_AddIcon(il,si.hIcon);DestroyIcon(si.hIcon);}}}
             TreeView_SetImageList(tree,smallImages,TVSIL_NORMAL);ListView_SetImageList(list,smallImages,LVSIL_SMALL);ListView_SetImageList(list,largeImages,LVSIL_NORMAL);
             ListView_SetView(list,viewMode);menus();buildTree();history={Root};at=0;go(Root,false);layout();return 0;}
         case WM_SIZE:layout();return 0;

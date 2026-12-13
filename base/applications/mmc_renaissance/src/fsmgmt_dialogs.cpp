@@ -19,7 +19,30 @@ const wchar_t* offlineText(Offline v){
     case Offline::Automatic:case Offline::AutomaticOptimized:return L"All files and programs available offline";
     default:return L"Selected files and programs available offline";}}
 Text itemText(HWND h,int id){int n=GetWindowTextLengthW(GetDlgItem(h,id));Text t(size_t(n),L'\0');GetDlgItemTextW(h,id,t.data(),n+1);return t;}
-HICON shareIcon(bool large){SHSTOCKICONINFO si{sizeof(si)};return SUCCEEDED(SHGetStockIconInfo(SIID_SERVERSHARE,SHGSI_ICON|(large?SHGSI_LARGEICON:SHGSI_SMALLICON),&si))?si.hIcon:nullptr;}
+HICON stockIcon(SHSTOCKICONID id,int px){ // the stock icon at px pixels, from its location; the system large icon if that fails
+    SHSTOCKICONINFO si{sizeof(si)};HICON i=nullptr;
+    if(SUCCEEDED(SHGetStockIconInfo(id,SHGSI_ICONLOCATION,&si))&&SHDefExtractIconW(si.szPath,si.iIcon,0,&i,nullptr,MAKELONG(px,px))==S_OK&&i)return i;
+    si={sizeof(si)};return SUCCEEDED(SHGetStockIconInfo(id,SHGSI_ICON|(px<=GetSystemMetrics(SM_CXSMICON)?SHGSI_SMALLICON:SHGSI_LARGEICON),&si))?si.hIcon:nullptr;}
+// The wizard header picture: the shared folder icon on white, the 49 x 49 header bitmap Wizard97 draws at the right
+HBITMAP headerBitmap(){
+    HDC screen=GetDC(nullptr);HDC dc=CreateCompatibleDC(screen);HBITMAP bmp=CreateCompatibleBitmap(screen,49,49);ReleaseDC(nullptr,screen);
+    if(!dc||!bmp){if(dc)DeleteDC(dc);if(bmp)DeleteObject(bmp);return nullptr;}
+    HGDIOBJ old=SelectObject(dc,bmp);RECT r{0,0,49,49};FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    if(HICON i=shareIcon(48)){DrawIconEx(dc,0,0,i,48,48,0,nullptr,DI_NORMAL);DestroyIcon(i);}
+    SelectObject(dc,old);DeleteDC(dc);return bmp;}
+// Exterior wizard pages (welcome, completion): white page, light panel behind the picture, as on Windows 11
+INT_PTR exteriorColors(UINT m,WPARAM wp,LPARAM l){
+    static HBRUSH panel=CreateSolidBrush(RGB(233,233,233));
+    if(m==WM_CTLCOLORDLG)return INT_PTR(GetStockObject(WHITE_BRUSH));
+    if(m!=WM_CTLCOLORSTATIC)return 0;
+    bool picture=GetDlgCtrlID(reinterpret_cast<HWND>(l))==9000;SetBkMode(reinterpret_cast<HDC>(wp),TRANSPARENT);
+    return INT_PTR(picture?panel:GetStockObject(WHITE_BRUSH));}
+// The wizard opens centred on the window that started it
+int CALLBACK centreOnOwner(HWND h,UINT m,LPARAM){
+    if(m!=PSCB_INITIALIZED)return 0;HWND o=GetWindow(h,GW_OWNER);RECT r{},ro{};
+    if(o&&GetWindowRect(h,&r)&&GetWindowRect(o,&ro))
+        SetWindowPos(h,nullptr,ro.left+((ro.right-ro.left)-(r.right-r.left))/2,ro.top+((ro.bottom-ro.top)-(r.bottom-r.top))/2,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    return 0;}
 // A self-relative copy of sd holding only its DACL (a share descriptor carries nothing else)
 std::vector<BYTE> daclOnly(PSECURITY_DESCRIPTOR sd){
     BOOL present=FALSE,def=FALSE;PACL dacl=nullptr;GetSecurityDescriptorDacl(sd,&present,&dacl,&def);
@@ -129,7 +152,7 @@ Wizard* wizardOf(HWND h,UINT m,LPARAM l){
 void decorate(HWND h,Wizard* w){ // the welcome and completion pages: large bold title and the shared folder icon
     if(!w->title){NONCLIENTMETRICSW nm{sizeof(nm)};SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(nm),&nm,0);LOGFONTW f=nm.lfMessageFont;
         f.lfWeight=FW_BOLD;HDC dc=GetDC(h);f.lfHeight=-MulDiv(12,GetDeviceCaps(dc,LOGPIXELSY),72);ReleaseDC(h,dc);w->title=CreateFontIndirectW(&f);}
-    if(!w->icon)w->icon=shareIcon(true);
+    if(!w->icon)w->icon=shareIcon(64);
     SendDlgItemMessageW(h,9001,WM_SETFONT,WPARAM(w->title),TRUE);SendDlgItemMessageW(h,9000,STM_SETICON,WPARAM(w->icon),0);}
 bool showCustomPermissions(HWND owner,Wizard* w){ // Custom...: the Share Permissions page over the pending descriptor
     if(w->customSd.empty())w->customSd=presetDescriptor(w->preset);
@@ -139,7 +162,8 @@ bool showCustomPermissions(HWND owner,Wizard* w){ // Custom...: the Share Permis
     sec->Release();folder->Release();if(!n){MessageBoxW(owner,L"The permissions editor is not available.",L"Create A Shared Folder Wizard",MB_ICONERROR);return false;}
     PROPSHEETHEADERW ph{sizeof(ph)};ph.dwFlags=PSH_NOAPPLYNOW;ph.hwndParent=owner;ph.pszCaption=L"Customize Permissions";ph.nPages=UINT(n);ph.phpage=pages;
     return PropertySheetW(&ph)>0;}
-INT_PTR CALLBACK welcomeProc(HWND h,UINT m,WPARAM,LPARAM l){auto w=wizardOf(h,m,l);
+INT_PTR CALLBACK welcomeProc(HWND h,UINT m,WPARAM wp,LPARAM l){auto w=wizardOf(h,m,l);
+    if(m==WM_CTLCOLORDLG||m==WM_CTLCOLORSTATIC)return exteriorColors(m,wp,l);
     if(m==WM_INITDIALOG){decorate(h,w);return TRUE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_SETACTIVE){PropSheet_SetWizButtons(GetParent(h),PSWIZB_NEXT);return TRUE;}
     return FALSE;}
@@ -197,7 +221,8 @@ INT_PTR CALLBACK permissionsProc(HWND h,UINT m,WPARAM wp,LPARAM l){auto w=wizard
         catch(const Failure& f){SetCursor(old);MessageBoxW(h,describe(f).c_str(),L"Create A Shared Folder Wizard",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,-1);return TRUE;}
         SetCursor(old);return TRUE;}}
     return FALSE;}
-INT_PTR CALLBACK finishProc(HWND h,UINT m,WPARAM,LPARAM l){auto w=wizardOf(h,m,l);
+INT_PTR CALLBACK finishProc(HWND h,UINT m,WPARAM wp,LPARAM l){auto w=wizardOf(h,m,l);
+    if(m==WM_CTLCOLORDLG||m==WM_CTLCOLORSTATIC)return exteriorColors(m,wp,l);
     if(m==WM_INITDIALOG){decorate(h,w);return TRUE;}
     if(m!=WM_NOTIFY)return FALSE;
     switch(reinterpret_cast<NMHDR*>(l)->code){
@@ -234,6 +259,18 @@ INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM wp,LPARAM l){
         return TRUE;}
     return FALSE;}
 }
+HICON shareIcon(int px){
+    HICON folder=stockIcon(SIID_FOLDER,px),hand=stockIcon(SIID_SHARE,px),out=nullptr;
+    if(folder&&hand){ // the folder, then the share overlay over it, into one 32-bit icon
+        BITMAPINFO bi{};bi.bmiHeader={sizeof(BITMAPINFOHEADER),px,-px,1,32,BI_RGB};void* bits=nullptr;
+        HDC dc=CreateCompatibleDC(nullptr);HBITMAP color=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);std::vector<BYTE> clear(size_t((px+15)/16*2)*px,0);HBITMAP mask=CreateBitmap(px,px,1,1,clear.data()); // alpha decides
+        if(dc&&color&&mask&&bits){memset(bits,0,size_t(px)*px*4);HGDIOBJ old=SelectObject(dc,color);
+            DrawIconEx(dc,0,0,folder,px,px,0,nullptr,DI_NORMAL);DrawIconEx(dc,0,0,hand,px,px,0,nullptr,DI_NORMAL);GdiFlush();SelectObject(dc,old);
+            ICONINFO ii{TRUE,0,0,mask,color};out=CreateIconIndirect(&ii);}
+        if(mask)DeleteObject(mask);if(color)DeleteObject(color);if(dc)DeleteDC(dc);}
+    if(!out){out=folder;folder=nullptr;}
+    if(folder)DestroyIcon(folder);if(hand)DestroyIcon(hand);
+    return out;}
 bool showOfflineSettings(HWND owner,Offline& value){OfflineState s{value};
     if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(95),owner,offlineProc,LPARAM(&s))!=IDOK)return false;value=s.value;return true;}
 bool showNewShareWizard(HWND owner,const Target& t){
@@ -249,9 +286,10 @@ bool showNewShareWizard(HWND owner,const Target& t){
         for(int i=0;i<5;++i){PROPSHEETPAGEW p{sizeof(p)};p.hInstance=GetModuleHandleW(nullptr);p.pszTemplate=MAKEINTRESOURCEW(defs[i].id);p.pfnDlgProc=defs[i].proc;p.lParam=LPARAM(&w);
             if(defs[i].title){p.dwFlags=PSP_USEHEADERTITLE|PSP_USEHEADERSUBTITLE;p.pszHeaderTitle=defs[i].title;p.pszHeaderSubTitle=defs[i].subtitle;}else p.dwFlags=PSP_HIDEHEADER;
             pages[i]=CreatePropertySheetPageW(&p);wincheck(pages[i]!=nullptr,L"Create the wizard");}
-        PROPSHEETHEADERW ph{sizeof(ph)};ph.dwFlags=PSH_WIZARD97|PSH_HEADER;ph.hwndParent=owner;ph.hInstance=GetModuleHandleW(nullptr);ph.pszCaption=L"Create A Shared Folder Wizard";
+        PROPSHEETHEADERW ph{sizeof(ph)};ph.dwFlags=PSH_WIZARD97|PSH_HEADER|PSH_USECALLBACK;ph.pfnCallback=centreOnOwner;ph.hwndParent=owner;
+        HBITMAP header=headerBitmap();if(header){ph.dwFlags|=PSH_USEHBMHEADER;ph.hbmHeader=header;}ph.hInstance=GetModuleHandleW(nullptr);ph.pszCaption=L"Create A Shared Folder Wizard";
         ph.nPages=5;ph.phpage=pages;PropertySheetW(&ph);
-        if(w.title)DeleteObject(w.title);if(w.icon)DestroyIcon(w.icon);
+        if(w.title)DeleteObject(w.title);if(w.icon)DestroyIcon(w.icon);if(header)DeleteObject(header);
         any|=w.created;again=w.created&&w.again;}
     return any;}
 bool showShareProperties(HWND owner,const Target& t,const Text& name){
@@ -263,7 +301,7 @@ bool showShareProperties(HWND owner,const Target& t,const Text& name){
     if(!g.share.special){ // the administrative and IPC shares have no editable permissions, as on Windows
         auto sec=new ShareSecurity(t,name,nullptr);if((pages[n]=securityPage(sec)))++n;sec->Release();
         if(!g.share.path.empty()){auto folder=new FolderSecurity(reachable(t,g.share.path),t.machine);if((pages[n]=securityPage(folder)))++n;folder->Release();}}
-    Text caption=name+L" Properties";PROPSHEETHEADERW ph{sizeof(ph)};ph.dwFlags=PSH_NOCONTEXTHELP;ph.hwndParent=owner;ph.pszCaption=caption.c_str();
+    Text caption=name+L" Properties";PROPSHEETHEADERW ph{sizeof(ph)};ph.dwFlags=PSH_NOCONTEXTHELP|PSH_USECALLBACK;ph.pfnCallback=centreOnOwner;ph.hwndParent=owner;ph.pszCaption=caption.c_str();
     ph.nPages=UINT(n);ph.phpage=pages;PropertySheetW(&ph);
     return g.changed;}
 }

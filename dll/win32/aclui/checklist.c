@@ -2288,13 +2288,11 @@ CheckListWndProc(IN HWND hwnd,
             {
                 case VK_RETURN:
                 {
+                    /* Enter belongs to the dialog's default button (OK), as on
+                       Windows; Space toggles the focused box */
                     if (infoPtr->QuickSearchEnabled && infoPtr->QuickSearchHitItem != NULL)
                     {
                         Ret |= DLGC_WANTCHARS | DLGC_WANTMESSAGE;
-                    }
-                    else
-                    {
-                        Ret |= DLGC_WANTMESSAGE;
                     }
                     break;
                 }

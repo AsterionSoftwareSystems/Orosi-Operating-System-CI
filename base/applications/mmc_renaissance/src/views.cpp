@@ -1,6 +1,7 @@
 // Orosi: the Windows 11 layout of each module (columns, navigation tree, event preview).
 #include <objbase.h>
 #include "console.hpp"
+#include "msinfo.hpp"
 #include "event_views.hpp"
 #include <winevt.h>
 #include <sddl.h>
@@ -27,7 +28,7 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Services:return {L"Name",L"Description",L"Status",L"Startup Type",L"Log On As"};
     case Module::Devices:return {L"Device",L"Class",L"Device instance path"};
     case Module::Users:return {L"Name",L"Type",L"Description"};
-    case Module::Tasks:return {L"Name",L"Folder / triggers",L"Status"};
+    case Module::Tasks:return {L"Name",L"Status",L"Triggers",L"Next Run Time",L"Last Run Time",L"Last Run Result",L"Author",L"Created"};
     case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
     case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
     case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
@@ -51,7 +52,7 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         return nav;
     }
     if(entry.id==Module::Events){
-        int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"System"));
+        int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"@overview"));if(!t.logFile)nav.back().category=L"Overview";
         int custom=add(Module::Events,L"Custom Views",root);
         auto addView=[&](const CustomView& v){add(Module::Events,v.name,custom);nav.back().view=v.queryList;nav.back().viewFile=v.file;};
         try{auto admin=administrativeEvents(t);addView(admin);nav[custom].view=admin.queryList;}catch(const Failure&){}
@@ -67,9 +68,17 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
         return nav;
     }
+    if(entry.id==Module::Tasks){ // Task Scheduler (Local) > Task Scheduler Library > folders, as on Windows 11
+        int root=add(Module::Tasks,L"Task Scheduler ("+local(t)+L")",-1);nav[root].category=L"folder:\\";
+        int lib=add(Module::Tasks,L"Task Scheduler Library",root);nav[lib].category=L"folder:\\";
+        std::vector<std::pair<Text,int>> index{{L"\\",lib}};
+        try{for(auto& f:taskFolders(t)){auto s=f.rfind(L'\\');Text parent=s?f.substr(0,s):Text(L"\\");int p=lib;for(auto& x:index)if(!_wcsicmp(x.first.c_str(),parent.c_str()))p=x.second;
+            int n=add(Module::Tasks,f.substr(s+1),p);nav[n].category=L"folder:"+f;index.push_back({f,n});}}catch(const Failure&){}
+        return nav;
+    }
     if(entry.id==Module::Information){
-        int root=add(Module::Information,L"System Summary",-1,L"summary");std::vector<std::pair<const wchar_t*,int>> index;
-        for(auto& c:infoCategories()){int parent=root;for(auto& p:index)if(c.parent&&!wcscmp(p.first,c.parent))parent=p.second;
+        std::vector<std::pair<const wchar_t*,int>> index; // the msinfo32 tree (msinfo::pages, preorder)
+        for(auto& c:msinfo::pages()){int parent=-1;for(auto& p:index)if(c.parent&&!wcscmp(p.first,c.parent))parent=p.second;
             index.push_back({c.key,add(Module::Information,c.title,parent,c.key)});}
         return nav;
     }

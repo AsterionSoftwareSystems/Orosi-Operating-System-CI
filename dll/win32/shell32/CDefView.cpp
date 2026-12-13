@@ -831,6 +831,7 @@ public:
     LRESULT OnTaskPaneFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnMenuMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnSettingChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
+    LRESULT OnCtlColorEdit(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnInitMenuPopup(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnChangeCBChain(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
     LRESULT OnDrawClipboard(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled);
@@ -895,6 +896,7 @@ public:
     MESSAGE_HANDLER(WM_SYSCOLORCHANGE, OnSysColorChange)
     MESSAGE_HANDLER(CWM_GETISHELLBROWSER, OnGetShellBrowser)
     MESSAGE_HANDLER(WM_SETTINGCHANGE, OnSettingChange)
+    MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColorEdit)
     MESSAGE_HANDLER(WM_INITMENUPOPUP, OnInitMenuPopup)
     MESSAGE_HANDLER(WM_CHANGECBCHAIN, OnChangeCBChain)
     MESSAGE_HANDLER(WM_DRAWCLIPBOARD, OnDrawClipboard)
@@ -4587,6 +4589,8 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
                 MessageBeep(0xffffffff);
                 return TRUE;
             }
+            // its scroll parts and border follow the view, as the list view itself does
+            SetWindowTheme(hEdit, DefViewIsDark() ? L"DarkMode_Explorer" : L"Explorer", NULL);
 
             WCHAR szName[MAX_PATH], *pszText = lpdi->item.pszText;
             if (SUCCEEDED(DisplayNameOfW(m_pSFParent, pidl, SHGDN_FOREDITING | SHGDN_INFOLDER,
@@ -4807,6 +4811,22 @@ LRESULT CDefView::OnMenuMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &b
     LRESULT result = 0;
     HRESULT hres = SHForwardContextMenuMsg(m_pCM, uMsg, wParam, lParam, &result, TRUE);
     return SUCCEEDED(hres);
+}
+
+/* The in-place rename edit (the list view forwards its WM_CTLCOLOREDIT) follows the view:
+ * dark fill and light text in dark mode, the classic colors otherwise. */
+LRESULT CDefView::OnCtlColorEdit(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+{
+    HDC hdc = (HDC)wParam;
+    if (!DefViewIsDark() || !m_ListView || (HWND)lParam != ListView_GetEditControl(m_ListView))
+    {
+        bHandled = FALSE;
+        return 0;
+    }
+    SetTextColor(hdc, DefViewSysColor(COLOR_WINDOWTEXT));
+    SetBkColor(hdc, DefViewSysColor(COLOR_WINDOW));
+    SetDCBrushColor(hdc, DefViewSysColor(COLOR_WINDOW));
+    return (LRESULT)GetStockObject(DC_BRUSH);
 }
 
 LRESULT CDefView::OnSettingChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)

@@ -109,6 +109,18 @@ AddEffectToggles(PageBuilder &page)
 static std::wstring
 CurrentWallpaper(LWALL_STYLE *style);
 
+/* desk.cpl shows a converted copy (OriginalWallpaper) and keeps the picture it came from in ConvertedWallpaper */
+static std::wstring
+SourceWallpaper(const std::wstring &current)
+{
+    std::wstring copy = ReadString(HKEY_CURRENT_USER, DESKTOP_KEY, L"OriginalWallpaper");
+    std::wstring source = ReadString(HKEY_CURRENT_USER, DESKTOP_KEY, L"ConvertedWallpaper");
+
+    if (!current.empty() && !source.empty() && !lstrcmpiW(copy.c_str(), current.c_str()))
+        return source;
+    return current;
+}
+
 /* The wallpaper cropped to the preview's 16:10 screen, as Windows 11 fills it */
 static HICON
 PreviewImage(const std::wstring &path)
@@ -227,7 +239,7 @@ AddThemeList(PageBuilder &page)
     themes = ThemeFiles();
     if (themes.empty())
         return;
-    wallpaper = CurrentWallpaper(&style);
+    wallpaper = SourceWallpaper(CurrentWallpaper(&style));
     page.Group(Str(IDS_SELECT_THEME));
     for (size_t i = 0; i < themes.size(); i++)
     {
@@ -682,7 +694,7 @@ BuildThemes(PageBuilder &page)
     if (!page.Indexing)
     {
         LWALL_STYLE style;
-        std::wstring wallpaper = CurrentWallpaper(&style);
+        std::wstring wallpaper = SourceWallpaper(CurrentWallpaper(&style));
         int accent = CurrentAccent();
         COLORREF ignored;
 

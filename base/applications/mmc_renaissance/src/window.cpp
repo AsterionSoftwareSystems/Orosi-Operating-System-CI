@@ -120,7 +120,7 @@ private:
         chart=child(105,L"STATIC",L"Total processor utilization",SS_OWNERDRAW);ShowWindow(chart,SW_HIDE);
         preview=child(106,L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_BORDER|WS_TABSTOP);ShowWindow(preview,SW_HIDE);
         tabs=child(107,WC_TABCONTROLW,L"",WS_TABSTOP);ShowWindow(tabs,SW_HIDE);
-        taskPreview=createTaskPreview(h,108);
+        taskPreview=createTaskPreview(h,108);if(initial.taskPage)stepTaskPreview(taskPreview,initial.taskPage);
         label=child(FilterLabel,L"STATIC",L"Filter results",SS_CENTERIMAGE);status=child(Status,L"STATIC",L"",SS_CENTERIMAGE|SS_PATHELLIPSIS);
         if(SUCCEEDED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&acc)))){
             for(auto [c,name]:{std::pair{tree,L"Management modules"},std::pair{list,L"Results"},std::pair{search,L"Filter results"},std::pair{status,L"Query status"}})

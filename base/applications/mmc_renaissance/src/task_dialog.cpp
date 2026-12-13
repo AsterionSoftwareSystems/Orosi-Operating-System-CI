@@ -449,6 +449,9 @@ HWND createTaskPreview(HWND parent,int id){
         wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&wc);registered=true;}
     return CreateWindowExW(WS_EX_CONTROLPARENT,previewClass,L"",WS_CHILD|WS_CLIPCHILDREN,0,0,1,1,parent,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
 }
+void stepTaskPreview(HWND host,int step){
+    auto p=reinterpret_cast<Preview*>(GetWindowLongPtrW(host,GWLP_USERDATA));if(!p)return;int n=TabCtrl_GetItemCount(p->tab);if(n<=0)return;
+    p->current=((p->current+step)%n+n)%n;TabCtrl_SetCurSel(p->tab,p->current);previewLayout(host,*p);}
 void setTaskPreview(HWND host,const Target& t,const Text& path){
     auto p=reinterpret_cast<Preview*>(GetWindowLongPtrW(host,GWLP_USERDATA));if(!p)return;
     for(auto& pg:p->pages)if(pg){DestroyWindow(pg);pg=nullptr;}if(path.empty())return;

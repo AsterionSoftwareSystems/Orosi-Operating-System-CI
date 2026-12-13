@@ -154,12 +154,6 @@ struct source
     LONGLONG        base;                           /* samples per second */
 };
 
-static void CALLBACK collect_processor_time( struct counter *counter )
-{
-    counter->two.largevalue = 500000; /* FIXME */
-    counter->status = PDH_CSTATUS_VALID_DATA;
-}
-
 static void CALLBACK collect_uptime( struct counter *counter )
 {
     counter->two.largevalue = GetTickCount64();
@@ -321,8 +315,8 @@ static void CALLBACK collect_processor_utility( struct counter *counter )
 /* counter source registry */
 static const struct source counter_sources[] =
 {
-    { 6,   L"\\Processor(_Total)\\% Processor Time", collect_processor_time, TYPE_PROCESSOR_TIME, -5, 10000000 },
-    { 6,   L"\\Processor Information(_Total)\\% Processor Time", collect_processor_time, TYPE_PROCESSOR_TIME, -5, 10000000 },
+    { 6,   L"\\Processor(_Total)\\% Processor Time", collect_processor_utility, TYPE_PROCESSOR_TIME, 0, 0 },
+    { 6,   L"\\Processor Information(_Total)\\% Processor Time", collect_processor_utility, TYPE_PROCESSOR_TIME, 0, 0 },
     { 3114, L"\\Processor Information(*)\\Processor Frequency", collect_processor_frequency, PERF_COUNTER_RAWCOUNT, 0, 0 },
     { 3116, L"\\Processor Information(*)\\% of Maximum Frequency", collect_maximum_frequency_percent, PERF_COUNTER_RAWCOUNT, 0, 0 },
     { 3132, L"\\Processor Information(*)\\% Processor Utility", collect_processor_utility, TYPE_PROCESSOR_UTILITY, 0, 0 },
@@ -557,7 +551,7 @@ static PDH_STATUS format_value( struct counter *counter, DWORD format, union val
         else return PDH_INVALID_ARGUMENT;
         return ERROR_SUCCESS;
     }
-    if (counter->type == TYPE_PROCESSOR_UTILITY)
+    if (counter->type == TYPE_PROCESSOR_UTILITY || counter->collect == collect_processor_utility)
     {
         double utility = raw2->largevalue ?
                          (double)raw1->largevalue * 100.0 / raw2->largevalue : 0.0;

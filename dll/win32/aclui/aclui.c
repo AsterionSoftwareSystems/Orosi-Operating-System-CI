@@ -656,6 +656,11 @@ ClearOwner:
                     }
                 }
             }
+
+            /* names that came from the cache were added in ACE order */
+            (void)ListView_SortItems(sp->hWndPrincipalsList,
+                                     PrincipalCompare,
+                                     (LPARAM)sp);
         }
         LocalFree((HLOCAL)SecurityDescriptor);
     }
@@ -870,6 +875,17 @@ UpdatePrincipalInfo(IN PSECURITY_PAGE sp,
             }
             else
             {
+                /* A cached SID completes inside LookupSidCache, before its
+                   principal is in the list view (every reload after Apply):
+                   keep the result so the entry shows the name, not the SID */
+                if (CurItem->SidReqResult == NULL &&
+                    LookupInfo->SidRequestResult != NULL)
+                {
+                    ReferenceSidReqResult(sp->SidCacheMgr,
+                                          LookupInfo->SidRequestResult);
+                    CurItem->SidReqResult = LookupInfo->SidRequestResult;
+                }
+
                 AddPrincipalListEntry(sp,
                                       CurItem,
                                       -1,

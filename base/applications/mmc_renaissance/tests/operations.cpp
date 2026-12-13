@@ -456,16 +456,16 @@ void devmgrDriver(Text instance){
 namespace aclt{
 const GUID iidSecurityInformation={0x965FC360,0x16FF,0x11d0,{0x91,0xCB,0x00,0xAA,0x00,0xBB,0xB7,0x23}};
 struct CheckChange{NMHDR h;DWORD oldState,newState,checkBox;BOOL checked;ACCESS_MASK mask;}; // aclui's check list notification
-constexpr UINT checkChanging=101;constexpr DWORD allowState=2,allowBox=1;constexpr int principalsId=1001,removeId=1003,checkListId=1004;
+constexpr UINT checkChanging=101;constexpr DWORD allowState=2,allowBox=1;constexpr int principalsId=1001,addId=1002,removeId=1003,checkListId=1004,editId=1011;
 constexpr ACCESS_MASK writeMask=0x100116;
 GENERIC_MAPPING fileMap{FILE_GENERIC_READ,FILE_GENERIC_WRITE,FILE_GENERIC_EXECUTE,FILE_ALL_ACCESS};
-struct Folder:ISecurityInformation{
-    LONG refs=1;Text path;explicit Folder(Text p):path(std::move(p)){}
+struct Folder final:ISecurityInformation{
+    LONG refs=1;Text path;bool advanced;Folder(Text p,bool adv):path(std::move(p)),advanced(adv){}
     STDMETHODIMP QueryInterface(REFIID iid,void** out)override{
         if(IsEqualIID(iid,IID_IUnknown)||IsEqualIID(iid,iidSecurityInformation)){*out=static_cast<ISecurityInformation*>(this);AddRef();return S_OK;}*out=nullptr;return E_NOINTERFACE;}
     STDMETHODIMP_(ULONG) AddRef()override{return ULONG(InterlockedIncrement(&refs));}
     STDMETHODIMP_(ULONG) Release()override{LONG n=InterlockedDecrement(&refs);if(!n)delete this;return ULONG(n);}
-    STDMETHODIMP GetObjectInformation(PSI_OBJECT_INFO info)override{*info={};info->dwFlags=SI_EDIT_PERMS|SI_CONTAINER|SI_ADVANCED;info->hInstance=GetModuleHandleW(nullptr);info->pszObjectName=path.data();return S_OK;}
+    STDMETHODIMP GetObjectInformation(PSI_OBJECT_INFO info)override{*info={};info->dwFlags=SI_EDIT_PERMS|SI_CONTAINER|(advanced?SI_ADVANCED:0);info->hInstance=GetModuleHandleW(nullptr);info->pszObjectName=path.data();return S_OK;}
     STDMETHODIMP GetSecurity(SECURITY_INFORMATION what,PSECURITY_DESCRIPTOR* out,BOOL)override{return HRESULT_FROM_WIN32(GetNamedSecurityInfoW(path.data(),SE_FILE_OBJECT,what,nullptr,nullptr,nullptr,nullptr,out));}
     STDMETHODIMP SetSecurity(SECURITY_INFORMATION what,PSECURITY_DESCRIPTOR sd)override{
         PACL dacl=nullptr;BOOL present=FALSE,def=FALSE;SECURITY_DESCRIPTOR_CONTROL control=0;DWORD rev=0;GetSecurityDescriptorControl(sd,&control,&rev);GetSecurityDescriptorDacl(sd,&present,&dacl,&def);
@@ -506,7 +506,7 @@ void acluiApply(){
         auto before=aclt::read(folder);check(before.guests&&(before.users&aclt::writeMask)!=aclt::writeMask,L"Scratch folder: Guests entry, Users without Write, "+std::to_wstring(before.inherited)+L" inherited");
         using Create=HPROPSHEETPAGE(WINAPI*)(LPSECURITYINFO);HMODULE m=LoadLibraryW(L"aclui.dll");
         auto create=m?reinterpret_cast<Create>(reinterpret_cast<void*>(GetProcAddress(m,"CreateSecurityPage"))):nullptr;if(!create)throw Failure{L"Load aclui",GetLastError(),false};
-        auto info=new aclt::Folder(folder);HPROPSHEETPAGE page=create(info);info->Release(); // the page keeps its own reference
+        auto info=new aclt::Folder(folder,false);HPROPSHEETPAGE page=create(info);info->Release(); // the page keeps its own reference
         if(!page)throw Failure{L"CreateSecurityPage",GetLastError(),false};
         PROPSHEETHEADERW ph{sizeof(ph)};ph.dwFlags=PSH_MODELESS;ph.pszCaption=L"OrosiAclTest";ph.nPages=1;ph.phpage=&page;
         HWND sheet=reinterpret_cast<HWND>(PropertySheetW(&ph));if(!sheet)throw Failure{L"Open the security page",GetLastError(),false};
@@ -522,7 +522,14 @@ void acluiApply(){
         auto after=aclt::read(folder);
         check(applied&&(after.users&aclt::writeMask)==aclt::writeMask,L"Apply: Users holds Write on the folder");
         check(!after.guests,L"Apply: the Guests entry is gone");
-        check(after.inherited==before.inherited,L"Apply: inherited entries unchanged ("+std::to_wstring(after.inherited)+L")");});
+        check(after.inherited==before.inherited,L"Apply: inherited entries unchanged ("+std::to_wstring(after.inherited)+L")");
+        { // a page with Advanced (files, folders) shows the permissions and changes them through Edit...
+            auto view=new aclt::Folder(folder,true);HPROPSHEETPAGE vp=create(view);view->Release();
+            PROPSHEETHEADERW vh{sizeof(vh)};vh.dwFlags=PSH_MODELESS;vh.pszCaption=L"OrosiAclTest";vh.nPages=1;vh.phpage=&vp;
+            HWND vs=vp?reinterpret_cast<HWND>(PropertySheetW(&vh)):nullptr;aclt::pump(1500);HWND vpg=vs?PropSheet_GetCurrentPageHwnd(vs):nullptr;
+            HWND edit=vpg?GetDlgItem(vpg,aclt::editId):nullptr,add=vpg?GetDlgItem(vpg,aclt::addId):nullptr;
+            check(edit&&IsWindowVisible(edit)&&add&&!IsWindowVisible(add)&&!IsWindowEnabled(GetDlgItem(vpg,aclt::checkListId)),L"Page with Advanced: read-only permissions, Edit... instead of Add/Remove");
+            if(vs)DestroyWindow(vs);aclt::pump(200);}});
     RemoveDirectoryW(folder.c_str());}
 void fsmgmtShares(){
     const Text name=L"OrosiFsTest",folder=L"C:\\OrosiFsTest";CreateDirectoryW(folder.c_str(),nullptr);

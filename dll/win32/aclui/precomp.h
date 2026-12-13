@@ -72,6 +72,9 @@ typedef struct _SECURITY_PAGE
     UINT Initializing : 1;
     UINT DaclProtected : 1; /* the object does not inherit permissions */
     UINT Dirty : 1;         /* the principals' ACEs were edited since the last apply */
+    UINT EditMode : 1;      /* the page of the Edit... sheet */
+    UINT ReadOnly : 1;      /* a page with Advanced: changes go through Edit... */
+    LPWSTR OwnerText;       /* the owner's display name (Advanced shows it) */
 
     LPCWSTR ServerName;
 } SECURITY_PAGE, *PSECURITY_PAGE;

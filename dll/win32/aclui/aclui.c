@@ -96,6 +96,9 @@ DestroySecurityPage(IN PSECURITY_PAGE sp)
     if (sp->OwnerSid != NULL)
         LocalFree((HLOCAL)sp->OwnerSid);
 
+    if (sp->OwnerText != NULL)
+        LocalFree((HLOCAL)sp->OwnerText);
+
     /* the page's own reference, taken in CreateSecurityPage */
     sp->psi->lpVtbl->Release(sp->psi);
 
@@ -506,6 +509,26 @@ UpdatePrincipalListItem(IN PSECURITY_PAGE sp,
                              (LPARAM)sp);
 }
 
+/* The owner's name: kept for Advanced, shown on the page only where it has an Owner row */
+static VOID
+SetOwnerText(IN PSECURITY_PAGE sp,
+             IN LPCWSTR Text  OPTIONAL)
+{
+    if (sp->OwnerText != NULL)
+    {
+        LocalFree((HLOCAL)sp->OwnerText);
+        sp->OwnerText = NULL;
+    }
+    if (Text != NULL)
+    {
+        SIZE_T Size = (wcslen(Text) + 1) * sizeof(WCHAR);
+
+        sp->OwnerText = (LPWSTR)LocalAlloc(LMEM_FIXED, Size);
+        if (sp->OwnerText != NULL)
+            CopyMemory(sp->OwnerText, Text, Size);
+    }
+}
+
 static VOID
 ReloadPrincipalsList(IN PSECURITY_PAGE sp)
 {
@@ -574,9 +597,8 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
                         if (ConvertSidToStringSid(sp->OwnerSid,
                                                   &OwnerSidString))
                         {
-                            SetDlgItemText(sp->hWnd,
-                                           IDC_OWNER,
-                                           OwnerSidString);
+                            SetOwnerText(sp,
+                                         OwnerSidString);
                             LocalFree((HLOCAL)OwnerSidString);
                         }
                         else
@@ -592,9 +614,8 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
         else
         {
 ClearOwner:
-            SetDlgItemText(sp->hWnd,
-                           IDC_OWNER,
-                           NULL);
+            SetOwnerText(sp,
+                         NULL);
         }
 
         if (GetSecurityDescriptorDacl(SecurityDescriptor,
@@ -741,10 +762,11 @@ UpdateControlStates(IN PSECURITY_PAGE sp)
 {
     PPRINCIPAL_LISTITEM Selected = (PPRINCIPAL_LISTITEM)ListViewGetSelectedItemData(sp->hWndPrincipalsList);
 
+    /* on a page with Advanced this is the Edit... button, always there */
     EnableWindow(sp->hBtnRemove,
-                 Selected != NULL);
+                 sp->ReadOnly || Selected != NULL);
     EnableWindow(sp->hAceCheckList,
-                 Selected != NULL);
+                 Selected != NULL && !sp->ReadOnly);
 
     if (Selected != NULL)
     {
@@ -809,9 +831,8 @@ UpdatePrincipalInfo(IN PSECURITY_PAGE sp,
 
         if (DisplayName != NULL)
         {
-            SetDlgItemTextW(sp->hWnd,
-                            IDC_OWNER,
-                            DisplayName);
+            SetOwnerText(sp,
+                         DisplayName);
 
             LocalFree((HLOCAL)DisplayName);
         }
@@ -1642,7 +1663,7 @@ ShowAdvancedSummary(IN PSECURITY_PAGE sp)
     if (Text == NULL)
         return;
 
-    GetDlgItemTextW(sp->hWnd, IDC_OWNER, Owner, ARRAYSIZE(Owner));
+    StringCchCopyW(Owner, ARRAYSIZE(Owner), sp->OwnerText ? sp->OwnerText : L"");
     if (Owner[0] != L'\0' &&
         LoadAndFormatString(hDllInstance, IDS_ADVANCED_OWNER, &Formatted, Owner))
     {
@@ -1729,6 +1750,110 @@ HideOwnerRow(IN PSECURITY_PAGE sp)
                      (Child == sp->hAceCheckList) ? (rc.bottom - rc.top + dy) : (rc.bottom - rc.top),
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
+}
+
+/* Pages with Advanced (files, folders) and the Edit... sheet name the object on
+   their first row, as Windows does; the others start with the names */
+static VOID
+ArrangeTopRow(IN PSECURITY_PAGE sp)
+{
+    HWND OwnerEdit = GetDlgItem(sp->hWnd, IDC_OWNER);
+    HWND OwnerLabel = GetWindow(OwnerEdit, GW_HWNDPREV);
+    WCHAR Label[64];
+
+    if (!(sp->ReadOnly || sp->EditMode))
+    {
+        HideOwnerRow(sp);
+        return;
+    }
+
+    if (OwnerLabel != NULL &&
+        LoadStringW(hDllInstance, IDS_OBJECT_NAME, Label, ARRAYSIZE(Label)))
+    {
+        SetWindowTextW(OwnerLabel, Label);
+    }
+    SetWindowTextW(OwnerEdit,
+                   sp->ObjectInfo.pszObjectName ? sp->ObjectInfo.pszObjectName : L"");
+}
+
+/* A page with Advanced shows the permissions; Edit... opens the sheet that changes them */
+static VOID
+MakePageReadOnly(IN PSECURITY_PAGE sp)
+{
+    HFONT Font = (HFONT)SendMessage(sp->hWnd, WM_GETFONT, 0, 0);
+    RECT rcList, rcRemove;
+    HWND Label, Edit;
+    WCHAR Text[128], Button[32];
+
+    GetWindowRect(sp->hWndPrincipalsList, &rcList);
+    GetWindowRect(sp->hBtnRemove, &rcRemove);
+    MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rcList, 2);
+    MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rcRemove, 2);
+
+    ShowWindow(sp->hBtnAdd, SW_HIDE);
+    ShowWindow(sp->hBtnRemove, SW_HIDE);
+
+    if (!LoadStringW(hDllInstance, IDS_CHANGE_PERMISSIONS, Text, ARRAYSIZE(Text)))
+        Text[0] = L'\0';
+    if (!LoadStringW(hDllInstance, IDS_EDIT_BUTTON, Button, ARRAYSIZE(Button)))
+        StringCchCopyW(Button, ARRAYSIZE(Button), L"&Edit...");
+
+    Label = CreateWindowExW(0, WC_STATICW, Text, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+                            rcList.left, rcRemove.top + 2,
+                            rcRemove.left - rcList.left - 8, rcRemove.bottom - rcRemove.top,
+                            sp->hWnd, (HMENU)(INT_PTR)IDC_LABEL_EDIT, hDllInstance, NULL);
+    Edit = CreateWindowExW(0, WC_BUTTONW, Button, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                           rcRemove.left, rcRemove.top,
+                           rcRemove.right - rcRemove.left, rcRemove.bottom - rcRemove.top,
+                           sp->hWnd, (HMENU)(INT_PTR)IDC_EDIT_PERMISSIONS, hDllInstance, NULL);
+    if (Font != NULL)
+    {
+        SendMessage(Label, WM_SETFONT, (WPARAM)Font, FALSE);
+        SendMessage(Edit, WM_SETFONT, (WPARAM)Font, FALSE);
+    }
+
+    /* the layout code places the Remove button: the Edit button takes its place */
+    if (Edit != NULL)
+        sp->hBtnRemove = Edit;
+}
+
+static HPROPSHEETPAGE
+CreateSecurityPageEx(IN LPSECURITYINFO psi,
+                     IN BOOL EditMode);
+
+/* Edit...: the sheet with the changeable page; the page shows the result afterwards */
+static VOID
+EditPermissions(IN PSECURITY_PAGE sp)
+{
+    PROPSHEETHEADERW psh;
+    HPROPSHEETPAGE hPage;
+    LPCWSTR Name = sp->ObjectInfo.pszObjectName ? sp->ObjectInfo.pszObjectName : L"";
+    LPCWSTR Leaf = wcsrchr(Name, L'\\');
+    LPWSTR Caption = NULL;
+
+    hPage = CreateSecurityPageEx(sp->psi, TRUE);
+    if (hPage == NULL)
+        return;
+
+    Leaf = (Leaf != NULL && Leaf[1] != L'\0') ? Leaf + 1 : Name;
+    LoadAndFormatString(hDllInstance, IDS_EDIT_TITLE, &Caption, Leaf);
+
+    ZeroMemory(&psh, sizeof(psh));
+    psh.dwSize = sizeof(psh);
+    psh.dwFlags = PSH_NOCONTEXTHELP;
+    psh.hwndParent = GetParent(sp->hWnd);
+    psh.pszCaption = Caption ? Caption : Leaf;
+    psh.nPages = 1;
+    psh.phpage = &hPage;
+    PropertySheetW(&psh);
+
+    if (Caption != NULL)
+        LocalFree((HLOCAL)Caption);
+
+    (void)ListView_DeleteAllItems(sp->hWndPrincipalsList);
+    ReloadPrincipalsList(sp);
+    ListViewSelectItem(sp->hWndPrincipalsList, 0);
+    UpdateControlStates(sp);
 }
 
 static PACE_HEADER
@@ -1856,6 +1981,14 @@ SecurityPageProc(IN HWND hwndDlg,
 
                             /* make sure only one of both checkboxes is only checked
                                at the same time */
+                            /* a page with Advanced changes nothing itself: Edit... does */
+                            if (sp->ReadOnly)
+                            {
+                                SetWindowLongPtr(hwndDlg, DWLP_MSGRESULT, -1);
+                                Ret = TRUE;
+                                break;
+                            }
+
                             if (pcicb->Checked)
                             {
                                 pcicb->NewState &= ~((pcicb->CheckBox != CLB_DENY) ? CIS_DENY : CIS_ALLOW);
@@ -1948,6 +2081,12 @@ SecurityPageProc(IN HWND hwndDlg,
                     case IDC_ADVANCED:
                     {
                         ShowAdvancedSummary(sp);
+                        break;
+                    }
+
+                    case IDC_EDIT_PERMISSIONS:
+                    {
+                        EditPermissions(sp);
                         break;
                     }
                 }
@@ -2069,7 +2208,9 @@ SecurityPageProc(IN HWND hwndDlg,
                                    SW_HIDE);
                     }
 
-                    HideOwnerRow(sp);
+                    if (sp->ReadOnly)
+                        MakePageReadOnly(sp);
+                    ArrangeTopRow(sp);
 
                     /* enable quicksearch for the permissions checklist control */
                     SendMessage(sp->hAceCheckList,
@@ -2097,6 +2238,15 @@ SecurityPageProc(IN HWND hwndDlg,
 HPROPSHEETPAGE
 WINAPI
 CreateSecurityPage(IN LPSECURITYINFO psi)
+{
+    return CreateSecurityPageEx(psi,
+                                FALSE);
+}
+
+/* EditMode: the page of the Edit... sheet, changeable and without Advanced */
+static HPROPSHEETPAGE
+CreateSecurityPageEx(IN LPSECURITYINFO psi,
+                     IN BOOL EditMode)
 {
     PROPSHEETPAGE psp = {0};
     PSECURITY_PAGE sPage;
@@ -2172,6 +2322,17 @@ CreateSecurityPage(IN LPSECURITYINFO psi)
     sPage->psi = psi;
     psi->lpVtbl->AddRef(psi);
     sPage->ObjectInfo = ObjectInfo;
+    sPage->EditMode = EditMode;
+    if (EditMode)
+    {
+        /* the Edit... sheet has no Advanced button of its own */
+        sPage->ObjectInfo.dwFlags &= ~SI_ADVANCED;
+        sPage->ObjectInfo.dwFlags |= SI_EDIT_PERMS;
+    }
+    else
+    {
+        sPage->ReadOnly = (ObjectInfo.dwFlags & SI_ADVANCED) != 0;
+    }
     sPage->ServerName = SystemName;
     sPage->SidCacheMgr = SidCacheMgr;
 

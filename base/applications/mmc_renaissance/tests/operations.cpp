@@ -3,6 +3,9 @@
 // system state back through an independent path (SCM, CfgMgr32, wevtapi, a second boot store handle).
 // Language: C++.
 #include "console.hpp"
+#include "devmgr.hpp"
+#include <map>
+#include <set>
 #include <winevt.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
@@ -353,10 +356,57 @@ void msconfigService(const Text& name){
         check(raw(name).start==orig.start&&!rec,L"Services tab check -> SCM start type restored, record removed");});
 }
 }
+// devmgr: the eight Device Manager views against CfgMgr32, and the driver round trip of the Driver tab
+// (Update Driver with the installed package, Roll Back Driver) on a disposable guest.
+void devmgrViews(){
+    std::set<Text> present;{HDEVINFO h=SetupDiGetClassDevsW(nullptr,nullptr,nullptr,DIGCF_ALLCLASSES|DIGCF_PRESENT);SP_DEVINFO_DATA d{sizeof(d)};
+        for(DWORD i=0;SetupDiEnumDeviceInfo(h,i,&d);++i){ULONG st=0,pr=0;wchar_t id[MAX_DEVICE_ID_LEN]{};CM_Get_DevNode_Status(&st,&pr,d.DevInst,0);
+            if(!(st&DN_NO_SHOW_IN_DM)&&CM_Get_Device_IDW(d.DevInst,id,MAX_DEVICE_ID_LEN,0)==CR_SUCCESS)present.insert(id);}SetupDiDestroyDeviceInfoList(h);}
+    const wchar_t* names[]={L"Devices by type",L"Devices by connection",L"Devices by container",L"Devices by driver",L"Drivers by type",L"Drivers by device",L"Resources by type",L"Resources by connection"};
+    for(int v=0;v<8;++v)step(names[v],[&]{auto items=devmgr::build(devmgr::View(v),false);std::map<Text,int> seen;size_t groups=0,resources=0;bool parents=true;
+        for(size_t i=0;i<items.size();++i){auto& it=items[i];if(i&&(it.parent<0||size_t(it.parent)>=i))parents=false;if((it.kind==2||(it.kind==0&&v==1))&&!it.instance.empty())++seen[it.instance];if(it.kind==1||it.kind==3)++groups;if(it.kind==4)++resources;}
+        check(!items.empty()&&items[0].kind==0&&parents,Text(names[v])+L": computer root, "+std::to_wstring(items.size())+L" items, parents precede children");
+        if(v==0||v==2||v==3||v==4||v==5){size_t missing=0,twice=0;for(auto& id:present){auto it=seen.find(id);if(it==seen.end())++missing;else if(it->second>1)++twice;}
+            check(!missing&&!twice,Text(names[v])+L": each of "+std::to_wstring(present.size())+L" present devices once (missing "+std::to_wstring(missing)+L", repeated "+std::to_wstring(twice)+L")");}
+        if(v==1){size_t missing=0;Text which;for(auto& id:present)if(!seen.count(id)){++missing;which+=L" "+id;}check(!missing,L"Devices by connection: every present device in the devnode tree (missing "+std::to_wstring(missing)+L")"+which);}
+        if(v>=6)check(groups>=4&&resources>0,Text(names[v])+L": 4 resource types, "+std::to_wstring(resources)+L" ranges");});
+    step(L"show hidden devices",[&]{auto all=devmgr::build(devmgr::View::ByType,true),shown=devmgr::build(devmgr::View::ByType,false);size_t ghosts=0;for(auto& i:all)ghosts+=i.hidden;
+        check(all.size()>=shown.size(),L"hidden view "+std::to_wstring(all.size())+L" items >= "+std::to_wstring(shown.size())+L", "+std::to_wstring(ghosts)+L" not present");});
+}
+void devmgrDriver(Text instance){
+    if(instance==L"auto")instance=pickDevice();check(!instance.empty(),L"driver test device: "+instance);if(instance.empty())return;
+    auto before=deviceInfo(instance);
+    step(L"driver files",[&]{auto files=devmgr::driverFiles(instance);check(before.service.empty()||!files.empty(),L"Driver Details lists "+std::to_wstring(files.size())+L" files ("+(files.empty()?Text{}:files[0].path)+L")");});
+    step(L"available drivers",[&]{auto list=devmgr::availableDrivers(instance,L"",false,true);bool current=false;
+        for(auto& c:list)current|=c.inf.find(before.infPath)!=Text::npos&&!before.infPath.empty();
+        check(!list.empty()&&current,L"compatible drivers in the INF folder: "+std::to_wstring(list.size())+L", the installed "+before.infPath+L" among them");});
+    step(L"search automatically",[&]{auto r=devmgr::updateDriver(instance,L"",false,nullptr);check(r==devmgr::Update::AlreadyBest||r==devmgr::Update::Installed,
+        Text(L"Search automatically: ")+(r==devmgr::Update::AlreadyBest?L"best driver already installed":r==devmgr::Update::Installed?L"installed":L"none found"));});
+    step(L"update and roll back",[&]{auto list=devmgr::availableDrivers(instance,L"",false,true);const devmgr::DriverChoice* same=nullptr;
+        for(auto& c:list)if(c.inf.find(before.infPath)!=Text::npos)same=&c;check(same!=nullptr,L"installed package offered in the pick list");if(!same)return;
+        auto pick=*same;auto r=devmgr::updateDriver(instance,pick.inf.substr(0,pick.inf.find_last_of(L"\\/")),false,&pick);
+        check(r==devmgr::Update::Installed&&devmgr::canRollBack(instance),L"Update Driver (pick from list) installs and records the previous driver for Roll Back");
+        wprintf(L"# roll back: start\n");fflush(stdout);devmgr::rollBack(instance);wprintf(L"# roll back: done\n");fflush(stdout);auto after=deviceInfo(instance);
+        check(!devmgr::canRollBack(instance)&&after.infPath==before.infPath&&after.driverVersion==before.driverVersion&&!after.problem,L"Roll Back Driver: "+after.infPath+L" "+after.driverVersion+L", device working");});
+}
+// A crash inside a system component ends the run without a "not ok" line: name it first.
+LONG CALLBACK crashTrace(EXCEPTION_POINTERS* e){
+    DWORD c=e->ExceptionRecord->ExceptionCode;
+    if(c<0xC0000000u)return EXCEPTION_CONTINUE_SEARCH; // C++ throws, debug prints, thread names
+    HMODULE m{};wchar_t name[MAX_PATH]{};
+    if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,static_cast<LPCWSTR>(e->ExceptionRecord->ExceptionAddress),&m))GetModuleFileNameW(m,name,MAX_PATH);
+    wprintf(L"# exception 0x%08lX at %ls+0x%llX\n",c,name,static_cast<unsigned long long>(static_cast<const char*>(e->ExceptionRecord->ExceptionAddress)-reinterpret_cast<const char*>(m)));
+    void* frames[24]{};USHORT n=RtlCaptureStackBackTrace(0,24,frames,nullptr);
+    for(USHORT i=0;i<n;++i){HMODULE f{};wchar_t fn[MAX_PATH]{};
+        if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,static_cast<LPCWSTR>(frames[i]),&f))GetModuleFileNameW(f,fn,MAX_PATH);
+        const wchar_t* base=wcsrchr(fn,L'\\');wprintf(L"#   %ls+0x%llX\n",base?base+1:fn,static_cast<unsigned long long>(static_cast<const char*>(frames[i])-reinterpret_cast<const char*>(f)));}
+    fflush(stdout);
+    return EXCEPTION_CONTINUE_SEARCH;}
 int wmain(int argc,wchar_t** argv){
+    AddVectoredExceptionHandler(1,crashTrace);
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
     if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else if(verb==L"devmgr-views")devmgrViews();else if(verb==L"devmgr-driver")devmgrDriver(arg.empty()?L"auto":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

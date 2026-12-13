@@ -50,6 +50,7 @@ public:
     std::deque<SYSTEMTIME> stamps;                  // one per sample, newest last
     size_t position=0;                              // samples taken since the last clear (wrap position)
     bool frozen=false;
+    Text logPath;                                   // set while the chart shows a log file instead of live data
     // Adds a counter by path parts; false when PDH refuses the path.
     bool add(Series s,Text* error=nullptr);
     void remove(size_t index);
@@ -59,9 +60,36 @@ public:
     // Statistics over the kept samples of one series (NaN-free); false when there is none.
     bool stats(const Series& s,double& last,double& average,double& minimum,double& maximum) const;
     double reportValue(const Series& s) const;      // the value the report and histogram show
+    // Replaces the counters with every counter of a comma or tab separated log and reads all its samples.
+    bool loadLog(const Text& path,Text* error=nullptr);
+    void live();                                    // back to current activity, without counters
 private:
     PDH_HQUERY query{};
 };
+
+// Data Collector Sets (perfmon_sets.cpp): the user-defined sets the Performance Logs & Alerts service runs.
+struct CollectorSet {
+    Text name,description,root,templateName;       // root: may hold environment strings
+    int duration=0;                                 // seconds; 0 = until stopped
+    Text collector=L"DataCollector01";int interval=15;bool tsv=false;
+    std::vector<Text> counters;
+};
+struct SetState {bool running=false;Text output;DWORD error=0;};
+std::vector<Text> collectorSets();
+bool loadCollectorSet(const Text& name,CollectorSet& set);
+void saveCollectorSet(const CollectorSet& set);    // throws Failure
+void deleteCollectorSet(const Text& name);         // throws Failure
+SetState collectorSetState(const Text& name);
+void runCollectorSet(const Text& name,bool run);   // asks the service to start or stop the set; throws Failure
+Text defaultSetRoot(const Text& name);
+Text expandedRoot(const CollectorSet& set);
+std::vector<Text> collectorSetRuns(const CollectorSet& set);   // run folders, oldest first
+Text runLogFile(const Text& folder);                // the log of one run, empty when none
+bool validSetName(const Text& name);
+// The "Create new Data Collector Set" wizard; action 0 open properties, 1 start now, 2 save and close.
+bool newCollectorSetWizard(HWND owner,CollectorSet& set,int& action);
+bool collectorSetProperties(HWND owner,CollectorSet& set);
+bool collectorProperties(HWND owner,CollectorSet& set);
 
 COLORREF defaultColor(size_t index);
 Text scaleText(int power);
@@ -73,4 +101,6 @@ Text localMachine();                                // "\\NAME"
 bool addCountersDialog(HWND owner,Chart& chart);
 // Performance Monitor Properties (resources 101-105); startPage 0 General .. 4 Appearance; true when applied.
 bool propertiesDialog(HWND owner,Chart& chart,int startPage,size_t selected);
+// PROPSHEETHEADER callback (PSH_USECALLBACK): the sheet opens centered over its owner, as MMC's do.
+int CALLBACK centeredSheet(HWND sheet,UINT message,LPARAM);
 }

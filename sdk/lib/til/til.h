@@ -92,7 +92,7 @@ TilEntryFromSnapshot(
     _In_ const TIL_SNAPSHOT *Snapshot,
     _Out_ PTIL_ENTRY Entry);
 
-/* Writers check ownership, then write: callers serialize list writes (LiberNTUpdateSvc serves
+/* Writers check ownership, then write: callers serialize list writes (OrosiUpdateSvc serves
  * one request at a time; setup runs alone). */
 DWORD
 TilRemoveEntry(

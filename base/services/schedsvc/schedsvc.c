@@ -294,6 +294,7 @@ HRESULT __cdecl SchRpcRegisterTask(const WCHAR *path, const WCHAR *xml, DWORD fl
          * failed registration, update included, therefore leaves no task.
          */
         hr = engine_task_registered(relative_path, registrant);
+        if (SUCCEEDED(hr)) event_task_registered(relative_path, registrant, existed);
         if (FAILED(hr))
         {
             DeleteFileW(full_name);
@@ -1084,7 +1085,11 @@ HRESULT __cdecl SchRpcDelete(const WCHAR *path, DWORD flags)
         if (hr == HRESULT_FROM_WIN32(ERROR_DIRECTORY))
             hr = DeleteFileW(full_name) ? S_OK : HRESULT_FROM_WIN32(GetLastError());
     }
-    if (hr == S_OK) engine_task_deleted(path);
+    if (hr == S_OK)
+    {
+        engine_task_deleted(path);
+        event_task_deleted(path, NULL);
+    }
 
     free(full_name);
     return hr;

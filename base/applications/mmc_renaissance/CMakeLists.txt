@@ -88,7 +88,7 @@ add_cd_file(TARGET mmc_renaissance_invoker DESTINATION reactos/system32 NAME_ON_
 add_cd_file(TARGET mmc_renaissance_admin DESTINATION reactos/system32 NAME_ON_CD msconfig.exe FOR all)
 
 # msconfig.exe is an audited autoElevate component (uac/til-audit/msconfig-console.md): its in-box trusted
-# image list row carries the hash of this linked binary; LiberNTUpdateSvc writes the entry at start.
+# image list row carries the hash of this linked binary; OrosiUpdateSvc writes the entry at start.
 set(_til_inbox ${CMAKE_CURRENT_BINARY_DIR}/til-inbox.inf)
 add_custom_command(OUTPUT ${_til_inbox}
     COMMAND ${CMAKE_COMMAND} -DOUT=${_til_inbox}

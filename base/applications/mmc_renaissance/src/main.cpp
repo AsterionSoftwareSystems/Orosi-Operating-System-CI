@@ -41,6 +41,10 @@ int execute(const std::vector<Text>& args){
         else if(!_wcsicmp(arg.c_str(),L"/nfo")&&i+1<args.size())nfo=args[++i];
         else if(!_wcsnicmp(arg.c_str(),L"/l:",3)&&arg.size()>3){ // Windows eventvwr: open a saved log
             target.channel=std::filesystem::absolute(arg.substr(3)).wstring();target.logFile=true;active=lookup(L"eventvwr");}
+        else if(!_wcsnicmp(arg.c_str(),L"/taskpage:",10)){ // Task Scheduler: the page the task preview opens on
+            const wchar_t* pages[]={L"general",L"triggers",L"actions",L"conditions",L"settings",L"history"};int found=-1;
+            for(int p=0;p<6;++p)if(!_wcsicmp(arg.c_str()+10,pages[p]))found=p;
+            if(found<0)throw Failure{L"Unknown task page "+arg.substr(10),ERROR_INVALID_PARAMETER,false};workspace.taskPage=found;}
         else if(!_wcsicmp(arg.c_str(),L"/a")||!_wcsicmp(arg.c_str(),L"/s"))continue; // /s: Windows shortcuts pass it; no splash here
         else if(!_wcsicmp(arg.c_str(),sizeof(void*)==8?L"/64":L"/32"))continue;
         else throw Failure{L"Unsupported console argument "+arg,ERROR_INVALID_PARAMETER,false};

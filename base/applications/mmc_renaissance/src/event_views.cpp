@@ -203,6 +203,9 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
         if(!model->query.empty()&&model->query!=L"*"){SetDlgItemTextW(h,Xml,model->query.c_str());CheckDlgButton(h,Manual,BST_CHECKED);model->manual=true;manualMode(h,true);}
         return TRUE;}
     if(m==WM_COMMAND){
+        if(LOWORD(w)==317){ // Clear: back to the unfiltered state (name, description and the log list of Create Custom View stay)
+            SendDlgItemMessageW(h,Logged,CB_SETCURSEL,0,0);for(int id:{Critical,Error,Warning,Information,Verbose})CheckDlgButton(h,id,BST_CHECKED);
+            for(int id:{Ids,Sources,User,Computer,Xml})SetDlgItemTextW(h,id,L"");CheckDlgButton(h,Manual,BST_UNCHECKED);model->manual=false;manualMode(h,false);return TRUE;}
         if(LOWORD(w)==Manual){model->manual=IsDlgButtonChecked(h,Manual)==BST_CHECKED;
             if(model->manual&&readEdit(h,Xml).empty()){try{EventFilter f;f.levels=0;
                     unsigned lv=0;for(int i=0;i<5;++i)if(IsDlgButtonChecked(h,Critical+i)==BST_CHECKED)lv|=1u<<(i+1);f.levels=lv;f.period=int(SendDlgItemMessageW(h,Logged,CB_GETCURSEL,0,0));f.ids=readEdit(h,Ids);f.sources=readEdit(h,Sources);f.user=readEdit(h,User);f.computer=readEdit(h,Computer);f.machine=model->target->machine;
@@ -255,6 +258,33 @@ INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
         if(LOWORD(w)==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}}
     return FALSE;}
 }
+// Overview and Summary: what the Event Viewer root shows. Counts come from the logs themselves (EvtQuery with a timediff filter), nothing is cached.
+static unsigned countEvents(const Target& t,const Text& channel,const Text& xpath){
+    Handle server(openSession(t));Handle q(EvtQuery(server.p,channel.c_str(),xpath.c_str(),EvtQueryChannelPath));if(!q.p)return 0;
+    unsigned n=0;EVT_HANDLE batch[64];DWORD got=0;
+    while(n<100000&&EvtNext(q.p,64,batch,2000,0,&got)){for(DWORD i=0;i<got;++i)EvtClose(batch[i]);n+=got;}
+    return n;}
+Text eventOverview(const Target& t){
+    Text out=L"Overview\r\n\r\nSelect a log or a custom view in the console tree to see its events. The Administrative Events custom view lists the Critical, Error and Warning events of the administrative logs. The tables below count the events of the Application and System logs and the audit events of the Security log.\r\n\r\n";
+    const unsigned long long periods[3]={3600000ull,86400000ull,604800000ull};
+    out+=L"Summary of Administrative Events\r\n\r\nEvent Type\tLast hour\tLast 24 hours\tLast 7 days\r\n";
+    struct Kind{const wchar_t* name;Text filter;std::vector<Text> channels;};
+    std::vector<Kind> kinds{{L"Critical",L"Level=1",{L"Application",L"System"}},{L"Error",L"Level=2",{L"Application",L"System"}},{L"Warning",L"Level=3",{L"Application",L"System"}},
+        {L"Information",L"Level=4",{L"Application",L"System"}},{L"Audit Success",L"band(Keywords,9007199254740992)",{L"Security"}},{L"Audit Failure",L"band(Keywords,4503599627370496)",{L"Security"}}};
+    for(auto& k:kinds){out+=Text(k.name)+L"\t";
+        for(int p=0;p<3;++p){
+            Text xpath=L"*[System[("+k.filter+L") and TimeCreated[timediff(@SystemTime) <= "+std::to_wstring(periods[p])+L"]]]";
+            try{unsigned n=0;for(auto& c:k.channels)n+=countEvents(t,c,xpath);out+=std::to_wstring(n);}catch(const Failure&){out+=L"n/a";}
+            out+=p<2?L"\t":L"\r\n";}}
+    out+=L"\r\nLog Summary\r\n\r\nLog Name\tSize (Current/Maximum)\tModified\tEnabled\tRetention Policy\r\n";
+    for(auto name:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"}){
+        Text shown=wcscmp(name,L"ForwardedEvents")?Text(name):Text(L"Forwarded Events");out+=shown+L"\t";
+        try{auto s=readLogSettings(t,name);auto kb=[](ULONGLONG b){return std::to_wstring((b+1023)/1024)+L" KB";};
+            out+=kb(s.fileBytes)+L" / "+kb(s.maxBytes)+L"\t"+((s.modified.dwLowDateTime||s.modified.dwHighDateTime)?localTime(s.modified):Text(L"-"))+L"\t"+(s.enabled?L"Enabled":L"Disabled")+L"\t"
+                +(s.retention==0?L"Overwrite events as needed":s.retention==1?L"Archive the log when full":L"Do not overwrite events");}
+        catch(const Failure&){out+=L"n/a\t-\t-\t-";}
+        out+=L"\r\n";}
+    return out;}
 bool eventFilterDialog(HWND owner,const Target& t,bool createView,Text& query,CustomView* view){
     FilterModel model{&t,createView,query,view};
     if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(11),owner,filterProc,reinterpret_cast<LPARAM>(&model))!=IDOK)return false;query=model.query;return true;}

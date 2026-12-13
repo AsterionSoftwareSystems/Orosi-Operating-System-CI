@@ -182,9 +182,11 @@ private:
         of.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
         if(!(save?GetSaveFileNameW(&of):GetOpenFileNameW(&of)))return {};return path;}
     // Event Viewer commands: custom views, Filter Current Log, saved logs, log properties and Clear Log.
+    bool overview()const{return active&&active->id==Module::Events&&target.view.empty()&&!target.logFile&&target.channel==L"@overview";} // the Overview and Summary page of the Event Viewer root
     void eventCommand(int id){
         try{
             bool view=!target.view.empty(),custom=view&&!activeViewFile.empty();
+            if(overview()&&(id==FilterLog||id==SaveAllAs||id==ClearLog||id==LogProps||id==ExportView||id==ClearFilter)){MessageBoxW(h,L"Select a log or a custom view in the console tree first.",L"Event Viewer",MB_ICONINFORMATION);return;}
             if(id==FilterLog){
                 if(custom){auto v=readCustomViewFile(activeViewFile);Text q=v.queryList;if(eventFilterDialog(h,target,true,q,&v)){v.queryList=q;saveCustomView(v);buildTree(*active);}return;}
                 if(view)return;Text q=target.query;if(eventFilterDialog(h,target,false,q,nullptr)){target.query=q==L"*"?Text{}:q;refresh();}return;}
@@ -224,6 +226,7 @@ private:
         MoveWindow(list,nav+margin+side,top+plot,std::max(1,w-nav-2*margin-side),std::max(1,body-plot-pane-tabH),TRUE);
         if(pane){MoveWindow(tabs,nav+margin,top+body-pane+px(4),std::max(1,w-nav-2*margin),tab,TRUE);MoveWindow(preview,nav+margin,top+body-pane+px(4)+tab,std::max(1,w-nav-2*margin),std::max(1,pane-px(4)-tab),TRUE);}
         else if(side)MoveWindow(preview,nav+margin,top,std::max(1,side-px(4)),std::max(1,body-tabH),TRUE);
+        if(overview()){ShowWindow(list,SW_HIDE);ShowWindow(tabs,SW_HIDE);ShowWindow(preview,SW_SHOWNA);MoveWindow(preview,nav+margin,top,std::max(1,w-nav-2*margin),std::max(1,body),TRUE);}else if(!IsWindowVisible(list))ShowWindow(list,SW_SHOWNA);
         MoveWindow(status,margin,ht-bottom,w-2*margin,bottom,TRUE);
         if(pendingView.columns[0]>0&&columns==3){for(int i=0;i<3;++i)ListView_SetColumnWidth(list,i,px(pendingView.columns[i]));return;}
         auto width=std::max(w-nav-px(42),px(330));
@@ -240,6 +243,7 @@ private:
         auto match=[&](const Text& s){return q.empty()||(!s.empty()&&FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,s.c_str(),int(s.size()),q.c_str(),int(q.size()),nullptr,nullptr,nullptr,0)>=0);};
         for(size_t i=0;i<rows.size();++i){auto& v=rows[i];if(!category.empty()&&_wcsicmp(v.type.c_str(),category.c_str()))continue;if(active->id==Module::Policy&&!policyFilterMatch(policyFilter,v))continue;bool hit=match(v.name)||match(v.type)||match(v.value);for(auto& c:v.cells)hit=hit||match(c);if(hit)shown.push_back(i);}
         ListView_SetItemState(list,-1,0,LVIS_SELECTED|LVIS_FOCUSED);ListView_SetItemCountEx(list,int(shown.size()),0);InvalidateRect(list,nullptr,FALSE);
+        if(overview()){DWORD stops[]={112,200,296,360};SendMessageW(preview,EM_SETTABSTOPS,4,reinterpret_cast<LPARAM>(stops));SetWindowTextW(preview,shown.empty()?L"":rows[shown[0]].value.c_str());}
         Text msg=loading?L"Reading system data…":!failure.empty()?failure:std::to_wstring(shown.size())+L" of "+std::to_wstring(rows.size())+L" returned items";
         if(!loading&&failure.empty()&&active->id==Module::Events)msg=(target.view.empty()?(target.channel==L"ForwardedEvents"?Text(L"Forwarded Events"):target.channel):Text(L"Custom view"))+L"   Number of events: "+std::to_wstring(rows.size())+(shown.size()!=rows.size()?L" ("+std::to_wstring(shown.size())+L" shown)":L"")+(rows.size()>=1000?L" · latest 1000 events":L"");
         if(!loading&&failure.empty()&&active->id==Module::Policy)msg=std::to_wstring(shown.size())+L" setting(s)"+(policyFilter.on?L" · Filter On":L"");

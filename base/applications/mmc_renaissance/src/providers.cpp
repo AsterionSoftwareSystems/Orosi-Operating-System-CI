@@ -16,6 +16,7 @@
 #include <userenv.h>
 #include <initguid.h>
 #include <gpedit.h>
+#include "admx.hpp"
 #include <memory>
 #include <algorithm>
 #include <chrono>
@@ -323,6 +324,33 @@ const std::vector<InfoCategory>& infoCategories(){
     };
     return list;
 }
+
+// gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
+// navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
+Rows adminTemplates(const Target& t){
+    auto defs=policyDefinitions();const AdmxBundle& bundle=*defs;
+    Rows out;
+    // A template that failed to load is reported as a row of its own (type "!" keeps it out of
+    // every category node); the templates that loaded are still shown.
+    for(auto& e:bundle.errors){Row r{L"Template error: "+e.file,L"!",describe(Failure{e.where,e.code,e.hresult})};r.cells={r.name,L"Error",r.value};out.push_back(r);}
+    if(bundle.policies.empty())return out;
+    auto catDisplay=[&](const Text& id)->Text{const AdmxCategory* c=bundle.category(id);return c&&!c->displayName.empty()?c->displayName:id;};
+    Microsoft::WRL::ComPtr<IGroupPolicyObject> gpo;
+    checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
+    checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_LOAD_REGISTRY|GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
+    struct Section{DWORD id;const wchar_t* prefix;const wchar_t* scope;HKEY root=nullptr;~Section(){if(root)RegCloseKey(root);}};
+    Section sections[2]={{GPO_SECTION_MACHINE,L"M:",L"Computer"},{GPO_SECTION_USER,L"U:",L"User"}};
+    for(auto& s:sections)checked(gpo->GetRegistryKey(s.id,&s.root),L"Open Group Policy section");
+    for(auto& p:bundle.policies){
+        Text name=p.displayName.empty()?p.name:p.displayName;
+        for(auto& s:sections){ // a class="Both" policy is one row per configuration root
+            if(!(p.policyClass==PolicyClass::Both||(p.policyClass==PolicyClass::Machine)==(s.id==GPO_SECTION_MACHINE)))continue;
+            Text state;try{state=policyState(s.root,p,false);}catch(const Failure& f){state=describe(f);}
+            Row r{name,Text(s.prefix)+p.parentCategory,state};r.identity=policyIdentity(p);
+            r.cells={catDisplay(p.parentCategory)+L" \\ "+name,s.scope,state};
+            out.push_back(r);}}
+    return out;
+}
 Rows inspect(Module m,const Target& t,const Cancel& stop){
     if(!validMachine(t.machine))throw Failure{L"Invalid computer name",ERROR_INVALID_NAME,false};
     checkpoint(stop);
@@ -343,13 +371,7 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
         // PDH has no remote machine path on Orosi yet; a remote target keeps the WMI processor view
         if(t.machine.empty())return perfSample();
         return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
-    case Module::Policy:{
-        ComPtr<IGroupPolicyObject> gpo;
-        checked(CoCreateInstance(CLSID_GroupPolicyObject,nullptr,CLSCTX_INPROC_SERVER,IID_IGroupPolicyObject,reinterpret_cast<void**>(gpo.GetAddressOf())),L"Create Group Policy object");
-        checked(t.machine.empty()?gpo->OpenLocalMachineGPO(GPO_OPEN_READ_ONLY):gpo->OpenRemoteMachineGPO(const_cast<LPWSTR>(t.machine.c_str()),GPO_OPEN_READ_ONLY),L"Open Group Policy read-only");
-        wchar_t name[512]{};checked(gpo->GetDisplayName(name,512),L"Read Group Policy display name");Rows out;
-        for(auto section:{GPO_SECTION_MACHINE,GPO_SECTION_USER}){wchar_t path[1024]{};checked(gpo->GetFileSysPath(section,path,1024),L"Read Group Policy path");out.push_back({name,section==GPO_SECTION_MACHINE?L"Computer configuration":L"User configuration",path});}
-        return out;}
+    case Module::Policy:return adminTemplates(t);
     case Module::Devices:return devices(t,stop);case Module::Events:return events(t,stop);case Module::Services:return services(t,stop);
     case Module::Certificates:return certificates(t,stop);case Module::Shares:case Module::Users:return net(t,m,stop);
     case Module::Tasks:return tasks(t,stop);

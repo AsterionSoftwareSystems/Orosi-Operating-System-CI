@@ -6,7 +6,9 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <map>
+#include <set>
 #include <algorithm>
+#include "admx.hpp"
 namespace orosi {
 namespace {
 struct Handle{EVT_HANDLE p;~Handle(){if(p)EvtClose(p);}};
@@ -106,6 +108,30 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         int localPolicies=add(Module::Security,L"Local Policies",root);
         add(Module::Security,L"Audit Policy",localPolicies);nav.back().category=L"Audit Policy";
         add(Module::Security,L"User Rights Assignment",localPolicies);nav.back().category=L"User Rights Assignment";
+        return nav;
+    }
+    if(entry.id==Module::Policy){ // gpedit: Computer/User Configuration > Administrative Templates > ADMX categories
+        int root=add(Module::Policy,L"Local Computer Policy ("+local(t)+L")",-1);
+        std::shared_ptr<const AdmxBundle> defs;try{defs=policyDefinitions();}catch(const Failure&){}const AdmxBundle* bundle=defs.get();
+        auto display=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
+        auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;return c?c->parent:Text{};};
+        // Both configuration roots always exist (as in Windows), each with its Administrative Templates node.
+        for(auto cp:{std::pair<PolicyClass,const wchar_t*>{PolicyClass::Machine,L"Computer Configuration"},std::pair<PolicyClass,const wchar_t*>{PolicyClass::User,L"User Configuration"}}){
+            int cfg=add(Module::Policy,cp.second,root);
+            int tmpl=add(Module::Policy,L"Administrative Templates",cfg);
+            std::set<Text> need; // categories referenced by this class's policies, plus every ancestor
+            if(bundle)for(auto& p:bundle->policies){if(!(p.policyClass==cp.first||p.policyClass==PolicyClass::Both))continue;
+                Text c=p.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
+            Text prefix=cp.first==PolicyClass::Machine?L"M:":L"U:";
+            std::map<Text,int> nodeOf;std::set<Text> done;bool progress=true;
+            while(progress&&done.size()<need.size()){progress=false;
+                for(auto& cn:need){if(done.count(cn))continue;Text par=parentOf(cn);
+                    int parentIdx=par.empty()?tmpl:(nodeOf.count(par)?nodeOf[par]:-100);
+                    if(parentIdx==-100)continue; // parent category not placed yet
+                    int idx=add(Module::Policy,display(cn),parentIdx);nav.back().category=prefix+cn;nodeOf[cn]=idx;done.insert(cn);progress=true;}}
+            // A category whose parent chain never resolves (cycle or unknown parent) still gets a node, at the top.
+            for(auto& cn:need){if(done.count(cn))continue;add(Module::Policy,display(cn),tmpl);nav.back().category=prefix+cn;}
+        }
         return nav;
     }
     Text title=entry.title;

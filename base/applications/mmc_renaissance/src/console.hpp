@@ -54,6 +54,8 @@ Text folderMountPath(const Text&);
 void manageObject(HWND,int,const Target&,const Row*);
 void controlTask(const Target&,const Text&,bool);
 void registerTask(const Target&,const Text& path,const Text& xml,bool replace);
+void registerTaskAs(const Target&,const Text& path,const Text& xml,bool replace,const Text& user,const Text& password,int logonType); // Create Task / Properties OK
+bool showTaskDialog(HWND owner,const Target&,const Text& path,bool create); // task_dialog.cpp: true when the task was saved
 void deleteTask(const Target&,const Text& path);
 void createTaskFolder(const Target&,const Text& path);
 void deleteTaskFolder(const Target&,const Text& path);

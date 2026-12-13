@@ -64,6 +64,7 @@ public:
     }
     void shortcut(int id){command(id);}
     // Windows 11 Services context menu: Start, Stop, Pause, Resume, Restart, All Tasks, Refresh, Properties, Help; verbs follow the service state
+    HMENU contextMenus[2]{}; // the open row menu: its items carry their own state, not the Action menu's
     void serviceMenu(HWND h,LPARAM at){auto row=selected();if(!row)return;DWORD state=0,accepted=0;
         try{auto d=serviceDetail(target,row->name);state=d.state;accepted=d.accepted;}catch(const Failure&){}
         bool stopped=state==SERVICE_STOPPED,pausable=(accepted&SERVICE_ACCEPT_PAUSE_CONTINUE)!=0,stoppable=!stopped&&(accepted&SERVICE_ACCEPT_STOP);
@@ -76,7 +77,8 @@ public:
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,ServiceHelp,L"&Help");
         POINT pt{GET_X_LPARAM(at),GET_Y_LPARAM(at)};HWND lv=GetDlgItem(h,List);
         if(at==-1){int i=ListView_GetNextItem(lv,-1,LVNI_SELECTED);RECT r{};ListView_GetItemRect(lv,i<0?0:i,&r,LVIR_LABEL);pt={r.left,r.bottom};ClientToScreen(lv,&pt);}
-        int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,h,nullptr);DestroyMenu(menu);if(id)command(id);}
+        contextMenus[0]=menu;contextMenus[1]=tasks;int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,h,nullptr);contextMenus[0]=contextMenus[1]=nullptr;
+        DestroyMenu(menu);if(id)command(id);}
     bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
@@ -295,7 +297,7 @@ private:
         case WM_SIZE:layout();return 0;
         case WM_SETTINGCHANGE:if(list)theme();return 0;
         case WM_DPICHANGED:{dpi=HIWORD(w);auto r=reinterpret_cast<RECT*>(l);fonts();loadIcons();SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOACTIVATE|SWP_NOZORDER);layout();return 0;}
-        case WM_INITMENUPOPUP:{auto menu=reinterpret_cast<HMENU>(w);const wchar_t* action=L"Edit selected setting...";
+        case WM_INITMENUPOPUP:{auto menu=reinterpret_cast<HMENU>(w);if(menu==contextMenus[0]||menu==contextMenus[1])return 0;const wchar_t* action=L"Edit selected setting...";
             switch(active->id){case Module::Computer:case Module::Information:action=L"Save report...";break;
             case Module::Events:action=L"Export selected event channel...";break;case Module::Devices:action=L"Scan for hardware changes";break;
             case Module::Certificates:action=L"View selected certificate...";break;case Module::Tasks:action=L"Change enabled state...";break;

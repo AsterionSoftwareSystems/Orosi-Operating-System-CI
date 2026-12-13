@@ -162,11 +162,12 @@ Rows events(const Target& t,const Cancel& stop){
     Owner<EVT_HANDLE,EvtClose> connection(session);
     Owner<EVT_HANDLE,EvtClose> q(!t.view.empty()?EvtQuery(session,nullptr,t.view.c_str(),EvtQueryChannelPath|EvtQueryReverseDirection)
         :EvtQuery(session,t.channel.c_str(),t.query.empty()?L"*":t.query.c_str(),(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
-    wincheck(q.p!=nullptr,L"Query System event log");
+    if(!q.p&&GetLastError()==ERROR_EVT_CHANNEL_NOT_FOUND&&t.view.empty()&&!t.logFile&&t.channel==L"ForwardedEvents")return {}; // Windows lists Forwarded Events as an empty log until a subscription feeds it
+    wincheck(q.p!=nullptr,(L"Query event log "+t.channel).c_str());
     Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
     wincheck(context.p!=nullptr,L"Create event render context");Rows out;
-    while(out.size()<128){checkpoint(stop);EVT_HANDLE e=nullptr;DWORD count=0;
-        if(!EvtNext(q.p,1,&e,2000,0,&count)){if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read System event");}
+    while(out.size()<1000){checkpoint(stop);EVT_HANDLE e=nullptr;DWORD count=0;
+        if(!EvtNext(q.p,1,&e,2000,0,&count)){if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read event log");}
         Owner<EVT_HANDLE,EvtClose> entry(e);DWORD bytes=0,n=0;EvtRender(context.p,e,EvtRenderEventValues,0,nullptr,&bytes,&n);
         if(GetLastError()!=ERROR_INSUFFICIENT_BUFFER||bytes>4*1024*1024)wincheck(false,L"Read event properties");
         std::vector<BYTE> buffer(bytes);wincheck(EvtRender(context.p,e,EvtRenderEventValues,bytes,buffer.data(),&bytes,&n)!=0,L"Render event properties");

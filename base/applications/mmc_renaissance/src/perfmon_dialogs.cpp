@@ -165,7 +165,7 @@ INT_PTR CALLBACK pickerProc(HWND h,UINT m,WPARAM w,LPARAM l){
                 if(a!=L"<all instances>"&&a.find(b)!=Text::npos)SendMessageW(list,LB_SETSEL,TRUE,i);}
             return TRUE;}
         case AcAdd:addSelected(h,*p);return TRUE;
-        case AcRemove:{HWND lv=GetDlgItem(h,AcAdded);std::vector<size_t> drop;Text dropObject;
+        case AcRemove:{HWND lv=GetDlgItem(h,AcAdded);std::vector<size_t> drop;
             for(int i=-1;(i=ListView_GetNextItem(lv,i,LVNI_SELECTED))>=0;){LVITEMW it{LVIF_PARAM};it.iItem=i;ListView_GetItem(lv,&it);
                 if(it.lParam<0){size_t first=size_t(-1-it.lParam);Text obj=p->pending[first].object;for(size_t k=0;k<p->pending.size();++k)if(p->pending[k].object==obj)drop.push_back(k);}
                 else drop.push_back(size_t(it.lParam));}

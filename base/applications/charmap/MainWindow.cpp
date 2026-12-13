@@ -423,6 +423,9 @@ LRESULT CCharMapWindow::customDraw(LPNMLVCUSTOMDRAW cd) {
     auto s=glyph(shown[i]);
     DrawTextW(dc,s.c_str(),static_cast<int>(s.size()),&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
     SelectObject(dc,old); SetTextColor(dc,oldText); SetBkMode(dc,oldMode);
+    if ((ListView_GetItemState(grid,i,LVIS_FOCUSED)&LVIS_FOCUSED) && GetFocus()==grid) {
+        RECT fr=rc; InflateRect(&fr,-2,-2); DrawFocusRect(dc,&fr);
+    }
     return CDRF_SKIPDEFAULT;
 }
 void CCharMapWindow::track(int itemIdx) {
@@ -445,6 +448,16 @@ LRESULT CALLBACK CCharMapWindow::gridProc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT
         TRACKMOUSEEVENT tme{sizeof(tme),TME_LEAVE,h,0};
         TrackMouseEvent(&tme);
         break;
+    }
+    case WM_MOUSEWHEEL:
+    case WM_VSCROLL:
+    case WM_HSCROLL: {
+        LRESULT r=DefSubclassProc(h,msg,w,l);
+        POINT pt; GetCursorPos(&pt); ScreenToClient(h,&pt);
+        RECT cr; GetClientRect(h,&cr);
+        LVHITTESTINFO ht{}; ht.pt=pt;
+        self->track(PtInRect(&cr,pt)?ListView_HitTest(h,&ht):-1);
+        return r;
     }
     case WM_MOUSELEAVE: self->track(-1); break;
     case WM_NCDESTROY: RemoveWindowSubclass(h,gridProc,0); break;

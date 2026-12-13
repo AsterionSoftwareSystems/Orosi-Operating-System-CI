@@ -17,6 +17,7 @@
 
 static int g_cx, g_cy;
 static BOOL g_Shots;
+static char g_HeldShot[48];
 
 static void
 Mark(const char *Name)
@@ -73,7 +74,10 @@ Drag(POINT From, POINT To, HWND hTray, RECT *prcHeld)
     if (SnapPreviewVisible())
         Preview = TRUE;
     if (hTray)
+    {
         GetWindowRect(hTray, prcHeld);
+        Mark(g_HeldShot);
+    }
     MouseTo(To.x, To.y, MOUSEEVENTF_LEFTUP);
     Sleep(1500);
     return Preview;
@@ -293,6 +297,7 @@ START_TEST(TaskbarMove)
         case ABE_RIGHT:  To.x = g_cx - 3;   To.y = g_cy / 2;   break;
         default:         To.x = g_cx / 2;   To.y = g_cy - 3;   break;
         }
+        sprintf(g_HeldShot, "tb-%02u-%s-held", i + 1, Steps[i].Name);
         Preview = Drag(GrabPoint(hTray), To, hTray, &rcHeld);
         ok(!Preview, "%s: the snap preview showed while the taskbar was dragged\n", Steps[i].Name);
         Held = (Steps[i].Edge == ABE_LEFT || Steps[i].Edge == ABE_RIGHT) ? rcHeld.right - rcHeld.left

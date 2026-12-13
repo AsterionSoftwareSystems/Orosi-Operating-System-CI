@@ -1694,6 +1694,21 @@ set(FORMA_LIBRARY_FILES
     "netshell.dll/replacements/compatibilidad/126.ico"
     "netshell.dll/replacements/compatibilidad/127.ico"
     "netshell.dll/replacements/compatibilidad/128.ico"
+    "Medios propios/comun/preferences-desktop-font-a9e154a33a91af14.png"
+    "Medios propios/comun/preferences-desktop-font-23db3b1525841bff.png"
+    "Medios propios/comun/preferences-desktop-font-c115a34a7539e6df.png"
+    "Medios propios/comun/preferences-desktop-font-3da23f7c6491d249.png"
+    "Medios propios/comun/printer-7a63d567eeb5e758.svg"
+    "Medios propios/comun/folder-blue-documents-78805ad52f7b6927.svg"
+    "Medios propios/comun/folder-cyan-pictures-392675dba79149f7.svg"
+    "Medios propios/comun/folder-blue-documents-69eaa6ca04d08581.svg"
+    "Medios propios/comun/folder-cyan-pictures-47e32f0b6985d7be.svg"
+    "Medios propios/comun/folder-blue-documents-f3570d9a0917b224.svg"
+    "Medios propios/comun/folder-cyan-pictures-3053b2dc02aac83f.svg"
+    "Medios propios/comun/folder-blue-documents-1c52c145e1b49aec.svg"
+    "Medios propios/comun/folder-cyan-pictures-aca4b1bf556a4f77.svg"
+    "Medios propios/comun/folder-blue-documents-374845b66581d27d.svg"
+    "Medios propios/comun/folder-cyan-pictures-0e622b5afafcf0ca.svg"
 )
 
 foreach(_rel IN LISTS FORMA_LIBRARY_FILES)

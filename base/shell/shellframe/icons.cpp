@@ -374,6 +374,86 @@ ApplyTransform(const char *tag, const char *end, SVG_STATE *state)
     }
 }
 
+/*
+ * Strokes are built here instead of with GraphicsPath::Widen: every flattened segment becomes a quad and
+ * every vertex a round disc (round caps and joins), all with the same winding, so that one winding fill
+ * of the result is the union. The GDI+ of the system does not depend on its widening code.
+ */
+static void
+AddDisc(Gdiplus::GraphicsPath *out, float cx, float cy, float radius)
+{
+    Gdiplus::PointF points[16];
+
+    for (int i = 0; i < 16; i++)
+    {
+        float angle = (float)i * 0.39269908f;   /* 2 pi / 16, same winding as the quads */
+
+        points[i] = Gdiplus::PointF(cx + radius * cosf(angle), cy - radius * sinf(angle));
+    }
+    out->AddPolygon(points, 16);
+}
+
+static void
+AddSegment(Gdiplus::GraphicsPath *out, const Gdiplus::PointF &a, const Gdiplus::PointF &b, float half)
+{
+    float dx = b.X - a.X, dy = b.Y - a.Y, length = sqrtf(dx * dx + dy * dy);
+    Gdiplus::PointF quad[4];
+
+    if (length > 0.0001f)
+    {
+        float nx = -dy / length * half, ny = dx / length * half;
+
+        quad[0] = Gdiplus::PointF(a.X + nx, a.Y + ny);
+        quad[1] = Gdiplus::PointF(b.X + nx, b.Y + ny);
+        quad[2] = Gdiplus::PointF(b.X - nx, b.Y - ny);
+        quad[3] = Gdiplus::PointF(a.X - nx, a.Y - ny);
+        out->AddPolygon(quad, 4);
+    }
+    AddDisc(out, a.X, a.Y, half);
+    AddDisc(out, b.X, b.Y, half);
+}
+
+static void
+AddStroke(Gdiplus::GraphicsPath *out, Gdiplus::GraphicsPath &shape, float width)
+{
+    Gdiplus::GraphicsPath flat(Gdiplus::FillModeWinding);
+    INT count;
+
+    flat.AddPath(&shape, FALSE);
+    flat.Flatten(NULL, 0.05f);
+    count = flat.GetPointCount();
+    if (count < 1 || width <= 0.0f)
+        return;
+
+    Gdiplus::PointF *points = new Gdiplus::PointF[count];
+    BYTE *types = new BYTE[count];
+
+    if (flat.GetPathPoints(points, count) == Gdiplus::Ok && flat.GetPathTypes(types, count) == Gdiplus::Ok)
+    {
+        float half = width / 2.0f;
+        INT start = 0;
+
+        for (INT i = 0; i < count; i++)
+        {
+            BOOL last;
+
+            if ((types[i] & Gdiplus::PathPointTypePathTypeMask) == Gdiplus::PathPointTypeStart)
+            {
+                start = i;
+                if (i == count - 1 || (types[i + 1] & Gdiplus::PathPointTypePathTypeMask) == Gdiplus::PathPointTypeStart)
+                    AddDisc(out, points[i].X, points[i].Y, half);   /* a lone point is a dot */
+                continue;
+            }
+            AddSegment(out, points[i - 1], points[i], half);
+            last = (types[i] & Gdiplus::PathPointTypeCloseSubpath) != 0;
+            if (last)
+                AddSegment(out, points[i], points[start], half);
+        }
+    }
+    delete[] points;
+    delete[] types;
+}
+
 static void
 AddShape(Gdiplus::GraphicsPath *out, Gdiplus::GraphicsPath &shape, const SVG_STATE &state)
 {
@@ -384,16 +464,7 @@ AddShape(Gdiplus::GraphicsPath *out, Gdiplus::GraphicsPath &shape, const SVG_STA
     if (state.fill)
         out->AddPath(&shape, FALSE);
     if (state.stroke && state.width > 0.0f)
-    {
-        Gdiplus::Pen pen(Gdiplus::Color(255, 0, 0, 0), state.width * scale);
-        Gdiplus::GraphicsPath outline(Gdiplus::FillModeWinding);
-
-        pen.SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound, Gdiplus::DashCapRound);
-        pen.SetLineJoin(Gdiplus::LineJoinRound);
-        outline.AddPath(&shape, FALSE);
-        if (outline.Widen(&pen, NULL, 0.01f) == Gdiplus::Ok)
-            out->AddPath(&outline, FALSE);
-    }
+        AddStroke(out, shape, state.width * scale);
 }
 
 /*

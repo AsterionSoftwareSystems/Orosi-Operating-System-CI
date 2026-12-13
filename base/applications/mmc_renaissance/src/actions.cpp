@@ -1,4 +1,5 @@
 #include "console.hpp"
+#include "event_views.hpp"
 #include <commdlg.h>
 #include <commctrl.h>
 #include <cfgmgr32.h>
@@ -73,11 +74,8 @@ void nativeAction(HWND owner,Module m,const Target& t,const Row* selected,const 
         saveBytes(file,report.data(),report.size()*sizeof(wchar_t));return;
     }
     if(m==Module::Events){
-        if(!t.machine.empty())throw Failure{L"Local event export only",ERROR_NOT_SUPPORTED,false};
         Text path=destination(owner,L"Event log\0*.evtx\0",L"evtx");if(path.empty())return;
-        GUID id{};checked(CoCreateGuid(&id),L"Event export temporary name");wchar_t guid[40]{};StringFromGUID2(id,guid,40);
-        auto tmp=path+guid+L".evtx";bool ok=EvtExportLog(nullptr,t.channel.c_str(),L"*",tmp.c_str(),EvtExportLogChannelPath)!=FALSE;
-        if(!ok||!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){auto e=GetLastError();DeleteFileW(tmp.c_str());throw Failure{L"Export System log",e,false};}return;
+        saveEventsAs(t,t.channel,t.view,path);return;
     }
     if(m==Module::Devices){if(!t.machine.empty())throw Failure{L"Local hardware scan only",ERROR_NOT_SUPPORTED,false};
         DEVINST root=0;auto cr=CM_Locate_DevNodeW(&root,nullptr,CM_LOCATE_DEVNODE_NORMAL);

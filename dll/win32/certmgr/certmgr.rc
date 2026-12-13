@@ -16,6 +16,23 @@ IDI_CERTMGR ICON "../../../base/applications/mscutils/certmgr/resources/certmgr.
 IDR_CERTMGR REGISTRY "res/certmgr.rgs"
 IDR_CERTMGRABOUT REGISTRY "res/certmgrabout.rgs"
 
+/* Orosi Forma v3 B2 */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+105 AVI "res/forma/105.avi"
+254 BITMAP "res/forma/254.bmp"
+255 BITMAP "res/forma/255.bmp"
+373 BITMAP "res/forma/373.bmp"
+374 BITMAP "res/forma/374.bmp"
+375 BITMAP "res/forma/375.bmp"
+376 BITMAP "res/forma/376.bmp"
+380 BITMAP "res/forma/380.bmp"
+381 BITMAP "res/forma/381.bmp"
+454 BITMAP "res/forma/454.bmp"
+4018 BITMAP "res/forma/4018.bmp"
+4019 BITMAP "res/forma/4019.bmp"
+
+
 /* UTF-8 */
 #pragma code_page(65001)
 

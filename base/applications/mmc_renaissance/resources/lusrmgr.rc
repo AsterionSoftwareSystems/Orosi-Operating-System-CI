@@ -1,7 +1,7 @@
 // Local Users and Groups dialogs, measured on Windows 11 26100 (lusrmgr.msc) at 96 dpi.
 // Sheet pages (80-83) use the sheet's dialog font (DS_SHELLFONT, MS Shell Dlg 8); the standalone dialogs (84-87) Segoe UI 9.
-20 ICON "res/user.ico"
-21 ICON "res/group.ico"
+20 ICON "../../../../dll/cpl/usrmgr/resources/user.ico"
+21 ICON "../../../../dll/cpl/usrmgr/resources/group.ico"
 
 80 DIALOGEX 0,0,256,210
 STYLE DS_SHELLFONT|DS_CONTROL|WS_CHILD

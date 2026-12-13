@@ -26,3 +26,7 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 #define WINE_FILENAME_STR "objsel.dll"
 
 #include "wine/wine_common_ver.rc"
+
+/* Orosi Forma (mandate v3): owner-listed resources */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+208 AVI "res/forma/208.avi"

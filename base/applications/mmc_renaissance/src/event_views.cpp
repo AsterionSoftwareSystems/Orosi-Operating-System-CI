@@ -259,22 +259,34 @@ INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
     return FALSE;}
 }
 // Overview and Summary: what the Event Viewer root shows. Counts come from the logs themselves (EvtQuery with a timediff filter), nothing is cached.
-static unsigned countEvents(const Target& t,const Text& channel,const Text& xpath){
-    Handle server(openSession(t));Handle q(EvtQuery(server.p,channel.c_str(),xpath.c_str(),EvtQueryChannelPath));if(!q.p)return 0;
-    unsigned n=0;EVT_HANDLE batch[64];DWORD got=0;
-    while(n<100000&&EvtNext(q.p,64,batch,2000,0,&got)){for(DWORD i=0;i<got;++i)EvtClose(batch[i]);n+=got;}
-    return n;}
+struct Tally{unsigned n[6][3]{};bool ok=true;};
+static void tallyChannel(const Target& t,const Text& channel,bool audit,Tally& tally){
+    try{Handle server(openSession(t));Text xpath=L"*[System[TimeCreated[timediff(@SystemTime) <= 604800000]]]";
+        Handle q(EvtQuery(server.p,channel.c_str(),xpath.c_str(),EvtQueryChannelPath));if(!q.p){if(GetLastError()!=ERROR_EVT_CHANNEL_NOT_FOUND)tally.ok=false;return;}
+        const wchar_t* paths[]={L"Event/System/Level",L"Event/System/Keywords",L"Event/System/TimeCreated/@SystemTime"};
+        Handle context(EvtCreateRenderContext(3,paths,EvtRenderContextValues));if(!context.p){tally.ok=false;return;}
+        FILETIME now{};GetSystemTimeAsFileTime(&now);ULARGE_INTEGER n0{};n0.LowPart=now.dwLowDateTime;n0.HighPart=now.dwHighDateTime;
+        unsigned total=0;EVT_HANDLE batch[64];DWORD got=0;
+        while(total<100000&&EvtNext(q.p,64,batch,2000,0,&got)){
+            for(DWORD i=0;i<got;++i){Handle e(batch[i]);++total;
+                BYTE buffer[3*sizeof(EVT_VARIANT)];DWORD bytes=0,count=0;if(!EvtRender(context.p,e.p,EvtRenderEventValues,sizeof(buffer),buffer,&bytes,&count)||count<3)continue;
+                auto v=reinterpret_cast<EVT_VARIANT*>(buffer);
+                unsigned long long age=0;if(v[2].Type==EvtVarTypeFileTime){ULARGE_INTEGER c{};c.QuadPart=v[2].FileTimeVal;if(n0.QuadPart>c.QuadPart)age=(n0.QuadPart-c.QuadPart)/10000;}
+                int kind=-1;
+                if(audit){unsigned long long kw=v[1].Type==EvtVarTypeUInt64?v[1].UInt64Val:0;if(kw&0x20000000000000ull)kind=4;else if(kw&0x10000000000000ull)kind=5;}
+                else if(v[0].Type==EvtVarTypeByte&&v[0].ByteVal>=1&&v[0].ByteVal<=4)kind=v[0].ByteVal-1;
+                if(kind<0)continue;
+                if(age<=3600000ull)++tally.n[kind][0];if(age<=86400000ull)++tally.n[kind][1];if(age<=604800000ull)++tally.n[kind][2];}}}
+    catch(const Failure&){tally.ok=false;}}
 Text eventOverview(const Target& t){
     Text out=L"Overview\r\n\r\nSelect a log or a custom view in the console tree to see its events. The Administrative Events custom view lists the Critical, Error and Warning events of the administrative logs. The tables below count the events of the Application and System logs and the audit events of the Security log.\r\n\r\n";
-    const unsigned long long periods[3]={3600000ull,86400000ull,604800000ull};
     out+=L"Summary of Administrative Events\r\n\r\nEvent Type\tLast hour\tLast 24 hours\tLast 7 days\r\n";
-    struct Kind{const wchar_t* name;Text filter;std::vector<Text> channels;};
-    std::vector<Kind> kinds{{L"Critical",L"Level=1",{L"Application",L"System"}},{L"Error",L"Level=2",{L"Application",L"System"}},{L"Warning",L"Level=3",{L"Application",L"System"}},
-        {L"Information",L"Level=4",{L"Application",L"System"}},{L"Audit Success",L"band(Keywords,9007199254740992)",{L"Security"}},{L"Audit Failure",L"band(Keywords,4503599627370496)",{L"Security"}}};
-    for(auto& k:kinds){out+=Text(k.name)+L"\t";
+    Tally apps,system,security;tallyChannel(t,L"Application",false,apps);tallyChannel(t,L"System",false,system);tallyChannel(t,L"Security",true,security);
+    const wchar_t* names[6]={L"Critical",L"Error",L"Warning",L"Information",L"Audit Success",L"Audit Failure"};
+    for(int k=0;k<6;++k){out+=Text(names[k])+L"\t";
         for(int p=0;p<3;++p){
-            Text xpath=L"*[System[("+k.filter+L") and TimeCreated[timediff(@SystemTime) <= "+std::to_wstring(periods[p])+L"]]]";
-            try{unsigned n=0;for(auto& c:k.channels)n+=countEvents(t,c,xpath);out+=std::to_wstring(n);}catch(const Failure&){out+=L"n/a";}
+            if(k<4){if(apps.ok&&system.ok)out+=std::to_wstring(apps.n[k][p]+system.n[k][p]);else out+=L"n/a";}
+            else{if(security.ok)out+=std::to_wstring(security.n[k][p]);else out+=L"n/a";}
             out+=p<2?L"\t":L"\r\n";}}
     out+=L"\r\nLog Summary\r\n\r\nLog Name\tSize (Cur/Max)\tModified\tEnabled\tRetention Policy\r\n";
     for(auto name:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"}){

@@ -376,4 +376,43 @@ bool showBasicTaskWizard(HWND owner,const Target& t,const Text& folder){
     INT_PTR r=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(65),owner,wizardProc,reinterpret_cast<LPARAM>(&w));
     if(r==2&&w.saved)showTaskDialog(owner,t,w.path,false);return w.saved;
 }
+namespace {
+// ---- Preview under the task list: the Create Task pages, read-only, in a tab strip, as on Windows 11 ----
+struct Preview{Dialog d;HWND tab=nullptr;HWND pages[6]{};PROPSHEETPAGEW psp[5]{};int current=0;};
+const wchar_t previewClass[]=L"OrosiTaskPreview";
+void previewLayout(HWND host,Preview& p){RECT r;GetClientRect(host,&r);MoveWindow(p.tab,0,0,r.right,r.bottom,TRUE);RECT d=r;TabCtrl_AdjustRect(p.tab,FALSE,&d);
+    for(int i=0;i<6;++i)if(p.pages[i]){SetWindowPos(p.pages[i],HWND_TOP,d.left,d.top,d.right-d.left,d.bottom-d.top,SWP_NOACTIVATE|SWP_FRAMECHANGED);ShowWindow(p.pages[i],i==p.current?SW_SHOWNA:SW_HIDE);}}
+BOOL CALLBACK readOnly(HWND c,LPARAM){wchar_t cls[32]{};GetClassNameW(c,cls,32);
+    // lists stay scrollable; every other control shows its value without taking input
+    if(!_wcsicmp(cls,L"Edit"))SendMessageW(c,EM_SETREADONLY,TRUE,0);else if(_wcsicmp(cls,WC_LISTVIEWW)&&_wcsicmp(cls,L"Static"))EnableWindow(c,FALSE);return TRUE;}
+LRESULT CALLBACK previewProc(HWND h,UINT m,WPARAM w,LPARAM l){
+    auto p=reinterpret_cast<Preview*>(GetWindowLongPtrW(h,GWLP_USERDATA));
+    if(m==WM_NCCREATE){auto np=new Preview;SetWindowLongPtrW(h,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(np));return TRUE;}
+    if(m==WM_CREATE){p->tab=CreateWindowExW(0,WC_TABCONTROLW,L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_TABSTOP|TCS_TABS,0,0,1,1,h,nullptr,nullptr,nullptr);
+        SendMessageW(p->tab,WM_SETFONT,SendMessageW(GetParent(h),WM_GETFONT,0,0),FALSE);
+        const wchar_t* names[]={L"General",L"Triggers",L"Actions",L"Conditions",L"Settings",L"History (disabled)"};
+        for(int i=0;i<6;++i){TCITEMW it{TCIF_TEXT};it.pszText=const_cast<wchar_t*>(names[i]);TabCtrl_InsertItem(p->tab,i,&it);}return 0;}
+    if(m==WM_SIZE&&p){previewLayout(h,*p);return 0;}
+    if(m==WM_NOTIFY&&p&&reinterpret_cast<NMHDR*>(l)->hwndFrom==p->tab&&reinterpret_cast<NMHDR*>(l)->code==TCN_SELCHANGE){p->current=TabCtrl_GetCurSel(p->tab);previewLayout(h,*p);return 0;}
+    if(m==WM_NCDESTROY&&p){for(auto pg:p->pages)if(pg)DestroyWindow(pg);delete p;SetWindowLongPtrW(h,GWLP_USERDATA,0);}
+    return DefWindowProcW(h,m,w,l);
+}
+}
+HWND createTaskPreview(HWND parent,int id){
+    static bool registered=false;if(!registered){WNDCLASSW wc{};wc.lpfnWndProc=previewProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=previewClass;
+        wc.hbrBackground=GetSysColorBrush(COLOR_BTNFACE);wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&wc);registered=true;}
+    return CreateWindowExW(WS_EX_CONTROLPARENT,previewClass,L"",WS_CHILD|WS_CLIPCHILDREN,0,0,1,1,parent,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
+}
+void setTaskPreview(HWND host,const Target& t,const Text& path){
+    auto p=reinterpret_cast<Preview*>(GetWindowLongPtrW(host,GWLP_USERDATA));if(!p)return;
+    for(auto& pg:p->pages)if(pg){DestroyWindow(pg);pg=nullptr;}if(path.empty())return;
+    p->d=Dialog{};p->d.target=t;p->d.path=path;p->d.creating=false;try{p->d.m=taskFromXml(taskDefinition(t,path));}catch(const Failure&){return;}
+    DLGPROC procs[]={generalPage,triggersPage,actionsPage,conditionsPage,settingsPage};
+    for(int i=0;i<5;++i){auto& s=p->psp[i];s={};s.dwSize=sizeof(s);s.lParam=reinterpret_cast<LPARAM>(&p->d);
+        p->pages[i]=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(50+i),p->tab,procs[i],reinterpret_cast<LPARAM>(&s));
+        if(p->pages[i]){SetWindowLongPtrW(p->pages[i],GWL_STYLE,(GetWindowLongPtrW(p->pages[i],GWL_STYLE)&~WS_CAPTION)|WS_CHILD);EnumChildWindows(p->pages[i],readOnly,0);}}
+    p->pages[5]=CreateWindowExW(0,L"Static",L"Task history is not recorded on this computer: the Task Scheduler event log channel is not available.",
+        WS_CHILD|SS_LEFT,0,0,1,1,p->tab,nullptr,nullptr,nullptr);SendMessageW(p->pages[5],WM_SETFONT,SendMessageW(p->tab,WM_GETFONT,0,0),FALSE);
+    previewLayout(host,*p);
+}
 }

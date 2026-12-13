@@ -143,12 +143,20 @@ static COLORREF SCROLL_OverlayBackColor(HWND hwnd)
     if (GetClassNameW(hwnd, szClass, ARRAYSIZE(szClass)))
     {
         if (!_wcsicmp(szClass, L"SysListView32"))
-            color = (COLORREF)SendMessageW(hwnd, 0x1000 /* LVM_GETBKCOLOR */, 0, 0);
+        {
+            /* a list whose parent paints its background (the folder view) keeps the
+               real color as its text background */
+            color = (COLORREF)SendMessageW(hwnd, 0x1025 /* LVM_GETTEXTBKCOLOR */, 0, 0);
+            if (color & 0xFF000000)
+                color = (COLORREF)SendMessageW(hwnd, 0x1000 /* LVM_GETBKCOLOR */, 0, 0);
+        }
         else if (!_wcsicmp(szClass, L"SysTreeView32"))
+        {
             color = (COLORREF)SendMessageW(hwnd, 0x111F /* TVM_GETBKCOLOR */, 0, 0);
+        }
     }
-    /* CLR_NONE and the tree's -1 both mean the system window color */
-    if (color == CLR_INVALID || color == CLR_NONE)
+    /* CLR_NONE, CLR_DEFAULT and the tree's -1 mean the system window color */
+    if (color & 0xFF000000)
         color = GetSysColor(COLOR_WINDOW);
     return color;
 }

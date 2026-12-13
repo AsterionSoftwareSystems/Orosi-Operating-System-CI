@@ -90,7 +90,7 @@ START_TEST(InvokeDialog)
     ok(data != NULL, "no data object\n");
     if (data)
     {
-        FORMATETC fe = { (CLIPFORMAT)RegisterClipboardFormatW(CFSTR_DSOP_DS_SELECTION_LIST), NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
+        FORMATETC fe = { (CLIPFORMAT)RegisterClipboardFormatW(L"CFSTR_DSOP_DS_SELECTION_LIST"), NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
         STGMEDIUM stm;
         hr = IDataObject_QueryGetData(data, &fe);
         ok(hr == S_OK, "QueryGetData: 0x%lx\n", hr);

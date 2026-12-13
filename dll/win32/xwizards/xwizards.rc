@@ -19,3 +19,8 @@
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
 IDR_RES_10000 ICON "res/10000.ico"
+
+/* Orosi Forma (mandate v3): owner-listed resources */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+7000 BITMAP "res/forma/7000.bmp"
+7001 BITMAP "res/forma/7001.bmp"

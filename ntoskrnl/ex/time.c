@@ -110,16 +110,21 @@ ExpGetTimeZoneId(
         }
         else
         {
-            if ((LocalTimeNow.QuadPart >= StandardTime.QuadPart) &&
-                (LocalTimeNow.QuadPart < DaylightTime.QuadPart))
+            if (LocalTimeNow.QuadPart >= DaylightTime.QuadPart)
             {
-                DPRINT("Standard time\n");
+                DPRINT("Daylight time (southern hemisphere, after September)\n");
+                *TimeZoneId = TIME_ZONE_ID_DAYLIGHT;
+                NewTimeZoneBias->QuadPart += (LONGLONG)ExpTimeZoneInfo.DaylightBias * TICKSPERMINUTE;
+            }
+            else if (LocalTimeNow.QuadPart >= StandardTime.QuadPart)
+            {
+                DPRINT("Standard time (southern hemisphere, between April and September)\n");
                 *TimeZoneId = TIME_ZONE_ID_STANDARD;
                 NewTimeZoneBias->QuadPart += (LONGLONG)ExpTimeZoneInfo.StandardBias * TICKSPERMINUTE;
             }
             else
             {
-                DPRINT("Daylight time\n");
+                DPRINT("Daylight time (southern hemisphere, before April)\n");
                 *TimeZoneId = TIME_ZONE_ID_DAYLIGHT;
                 NewTimeZoneBias->QuadPart += (LONGLONG)ExpTimeZoneInfo.DaylightBias * TICKSPERMINUTE;
             }

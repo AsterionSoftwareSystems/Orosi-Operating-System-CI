@@ -13887,6 +13887,12 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
   case WM_NOTIFY:
     return LISTVIEW_Notify(infoPtr, (LPNMHDR)lParam);
 
+  /* the label edit asks its parent for colors: the host answers, as for its other edits (dark mode) */
+  case WM_CTLCOLOREDIT:
+    if (infoPtr->hwndEdit && (HWND)lParam == infoPtr->hwndEdit)
+      return SendMessageW(infoPtr->hwndNotify, uMsg, wParam, lParam);
+    return DefWindowProcW(hwnd, uMsg, wParam, lParam);
+
   case WM_NOTIFYFORMAT:
     return LISTVIEW_NotifyFormat(infoPtr, (HWND)wParam, (INT)lParam);
 

@@ -469,7 +469,8 @@ private:
         if (!Popup)
             return HRESULT_FROM_WIN32(GetLastError());
 
-        hr = Menu->QueryContextMenu(Popup, 0, 1, 0x7FFF, CMF_NORMAL);
+        // CMF_CANRENAME: the pane renames in place (below), so the menu offers Rename
+        hr = Menu->QueryContextMenu(Popup, 0, 1, 0x7FFF, IsRoot ? CMF_NORMAL : CMF_NORMAL | CMF_CANRENAME);
         if (SUCCEEDED(hr))
         {
             UINT Command;
@@ -949,6 +950,24 @@ private:
             DeleteObject(OldFont);
     }
 
+    /* The rename edit (the tree forwards its WM_CTLCOLOREDIT) takes the tree's own fill and text,
+     * so it is dark when a host made the tree dark; a light tree keeps the classic colors. */
+    LRESULT OnCtlColorEdit(UINT Msg, WPARAM wParam, LPARAM lParam, BOOL &Handled)
+    {
+        HDC hdc = (HDC)wParam;
+        COLORREF Back;
+        if (!m_Tree || (HWND)lParam != TreeView_GetEditControl(m_Tree) || !TreeIsDark())
+        {
+            Handled = FALSE;
+            return 0;
+        }
+        Back = TreeBackColor();
+        SetTextColor(hdc, TreeTextColor());
+        SetBkColor(hdc, Back);
+        SetDCBrushColor(hdc, Back);
+        return (LRESULT)GetStockObject(DC_BRUSH);
+    }
+
     LRESULT OnFontSettingsChanged(UINT Msg, WPARAM wParam, LPARAM lParam, BOOL &Handled)
     {
         if (Msg != WM_SETTINGCHANGE || wParam == SPI_SETICONTITLELOGFONT ||
@@ -999,15 +1018,20 @@ private:
         return Color == (COLORREF)-1 ? GetSysColor(COLOR_WINDOW) : Color;
     }
 
+    BOOL TreeIsDark() const
+    {
+        COLORREF Back = TreeBackColor();
+        return GetRValue(Back) * 299 + GetGValue(Back) * 587 + GetBValue(Back) * 114 < 128000;
+    }
+
     COLORREF TreeTextColor() const
     {
-        COLORREF Color = TreeView_GetTextColor(m_Tree), Back;
+        COLORREF Color = TreeView_GetTextColor(m_Tree);
 
         if (Color != (COLORREF)-1)
             return Color;
         /* Unset: readable on the fill, which a host may have made dark while the classic colors stay light */
-        Back = TreeBackColor();
-        if (GetRValue(Back) * 299 + GetGValue(Back) * 587 + GetBValue(Back) * 114 < 128000)
+        if (TreeIsDark())
             return RGB(240, 240, 240);
         return GetSysColor(COLOR_WINDOWTEXT);
     }
@@ -1202,6 +1226,8 @@ private:
                              SUCCEEDED(Data->Item->GetAttributes(SFGAO_CANRENAME, &Attributes)) &&
                              (Attributes & SFGAO_CANRENAME);
                 m_RenamePending = FALSE;
+                if (Allow && TreeIsDark())
+                    SetWindowTheme(TreeView_GetEditControl(m_Tree), L"DarkMode_Explorer", NULL);
                 return !Allow;
             }
 
@@ -1232,6 +1258,20 @@ private:
             {
                 NMTVKEYDOWN *Notify = reinterpret_cast<NMTVKEYDOWN *>(lParam);
                 NotifyKeyboardInput(WM_KEYDOWN, Notify->wVKey, 0);
+
+                if (Notify->wVKey == VK_F2)
+                {
+                    // F2 renames the selected item as the Rename command does;
+                    // TVN_BEGINLABELEDITW vetoes roots and items that cannot be renamed
+                    HTREEITEM Selected = (HTREEITEM)TreeView_GetSelection(m_Tree);
+                    if (Selected)
+                    {
+                        m_RenamePending = TRUE;
+                        if (!TreeView_EditLabel(m_Tree, Selected))
+                            m_RenamePending = FALSE;
+                    }
+                    return TRUE;
+                }
 
                 if (Notify->wVKey == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000))
                 {
@@ -1351,6 +1391,7 @@ public:
         MESSAGE_HANDLER(WM_NOTIFY, OnNotify)
         MESSAGE_HANDLER(WM_SETTINGCHANGE, OnFontSettingsChanged)
         MESSAGE_HANDLER(WM_THEMECHANGED, OnFontSettingsChanged)
+        MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColorEdit)
         MESSAGE_HANDLER(WM_DPICHANGED_AFTERPARENT, OnFontSettingsChanged)
         MESSAGE_HANDLER(WM_CONTEXTMENU, OnContextMenu)
         MESSAGE_HANDLER(WM_INITMENUPOPUP, OnMenuMessage)

@@ -140,7 +140,7 @@ PVOID ExpNlsSectionPointer;
 
 /* CMOS Timer Sanity */
 BOOLEAN ExCmosClockIsSane = TRUE;
-BOOLEAN ExpRealTimeIsUniversal;
+ULONG ExpRealTimeIsUniversal;
 
 /* FUNCTIONS ****************************************************************/
 

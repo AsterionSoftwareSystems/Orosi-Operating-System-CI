@@ -32,6 +32,7 @@ const Snapin* lookup(const Text& key){
 }
 Text describe(const Failure& f){
     wchar_t message[1024]{},code[24]{};FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,nullptr,f.code,0,message,1024,nullptr);
+    if(!*message)if(auto evt=GetModuleHandleW(L"wevtapi.dll"))FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE|FORMAT_MESSAGE_IGNORE_INSERTS,evt,f.code,0,message,1024,nullptr);
     swprintf_s(code,L"0x%08lX",f.code);Text result=f.where+L" ("+code+L")";if(*message)result+=L"  "+Text(message);
     while(!result.empty()&&iswspace(result.back()))result.pop_back();return result;
 }
@@ -46,6 +47,7 @@ bool validMachine(const Text& name){
 }
 Text modulePath(){wchar_t buf[32768]{};auto n=GetModuleFileNameW(nullptr,buf,DWORD(std::size(buf)));wincheck(n&&n<std::size(buf),L"Executable path");return buf;}
 Text systemPath(const Text& name){wchar_t sys[MAX_PATH]{};auto n=GetSystemDirectoryW(sys,MAX_PATH);wincheck(n&&n<MAX_PATH,L"System directory");return Text(sys)+L"\\"+name;}
+Text policyDefinitionsPath(){wchar_t win[MAX_PATH]{};auto n=GetWindowsDirectoryW(win,MAX_PATH);wincheck(n&&n<MAX_PATH,L"Windows directory");return Text(win)+L"\\PolicyDefinitions";}
 Text quote(const Text& value){
     Text out=L"\"";size_t slash=0;
     for(auto c:value){if(c==L'\\'){++slash;continue;}out.append(c==L'"'?2*slash+1:slash,L'\\');slash=0;out+=c;}

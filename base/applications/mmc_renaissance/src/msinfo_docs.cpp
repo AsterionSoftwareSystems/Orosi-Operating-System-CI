@@ -49,14 +49,17 @@ Text nfoXml(const Snapshot& s){
     return x+L"</MsInfo>"+crlf;}
 // Reads what Windows writes, including its "<CDATA[" slips; unknown elements outside Data are skipped.
 Snapshot readNfo(const Text& x){
-    Snapshot s;std::vector<int> stack;size_t at=0;bool any=false;
+    // Windows trees are under 10 deep: from 64 levels on a nested Category is not a node (its data goes to the deepest
+    // kept one), so a crafted file cannot make writeNode/reportNode recurse past the stack
+    constexpr size_t maxDepth=64;Snapshot s;std::vector<int> stack;size_t at=0,skipped=0;bool any=false;
     auto meta=x.find(L"<CreationUTC>");if(meta!=Text::npos){auto e=x.find(L"</CreationUTC>",meta);if(e!=Text::npos)s.created=x.substr(meta+13,e-meta-13);}
     while(true){
         auto lt=x.find(L'<',at);if(lt==Text::npos)break;
+        if(!x.compare(lt,9,L"<Category")&&stack.size()>=maxDepth){auto gt=x.find(L'>',lt);if(gt==Text::npos)break;++skipped;at=gt+1;continue;}
         if(!x.compare(lt,9,L"<Category")){auto q=x.find(L"name=\"",lt);auto gt=x.find(L'>',lt);if(gt==Text::npos)break;Node n;
             if(q!=Text::npos&&q<gt){auto e=x.find(L'"',q+6);n.title=entities(x.substr(q+6,e-q-6));}
             n.parent=stack.empty()?-1:stack.back();n.container=true;n.loaded=true;s.nodes.push_back(std::move(n));stack.push_back(int(s.nodes.size()-1));any=true;at=gt+1;continue;}
-        if(!x.compare(lt,11,L"</Category>")){if(!stack.empty())stack.pop_back();at=lt+11;continue;}
+        if(!x.compare(lt,11,L"</Category>")){if(skipped)--skipped;else if(!stack.empty())stack.pop_back();at=lt+11;continue;}
         if(!x.compare(lt,6,L"<Data>")&&!stack.empty()){
             auto end=x.find(L"</Data>",lt);if(end==Text::npos)break;auto& node=s.nodes[stack.back()];node.container=false;
             std::vector<Text> names,cells;size_t p=lt+6;

@@ -239,7 +239,7 @@ public:
         if(msg==WM_NCCREATE){self=static_cast<Window*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(m,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
         return self?self->map(m,msg,w,l):DefWindowProcW(m,msg,w,l);}
 private:
-    Target target;HWND list{},mapWnd{},tool{},status{};HFONT font{},bold{};std::vector<Disk> disks;int top=1,bottom=2;/*0 disk list,1 volume list,2 graphical,3 hidden*/
+    Target target;HWND list{},mapWnd{},tool{},status{};HFONT font{},bold{};HICON diskIcon{},cdIcon{};std::vector<Disk> disks;int top=1,bottom=2;/*0 disk list,1 volume list,2 graphical,3 hidden*/
     int selDisk=-1,selRegion=-1,scroll=0,splitY=0;bool dragging=false,showToolbar=true,showStatus=true;
     struct Rows{int disk,region;};std::vector<Rows> rows;
     int px(int n){return MulDiv(n,int(GetDpiForWindow(h)),96);}
@@ -287,6 +287,11 @@ private:
         status=CreateWindowExW(0,STATUSCLASSNAMEW,nullptr,WS_CHILD|WS_VISIBLE|SBARS_SIZEGRIP,0,0,0,0,h,HMENU(INT_PTR(StatusId)),nullptr,nullptr);
         list=CreateWindowExW(0,WC_LISTVIEWW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS,0,0,1,1,h,HMENU(INT_PTR(ListId)),nullptr,nullptr);
         ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);SetWindowTheme(list,L"Explorer",nullptr);
+        // the system's stock drive icons in the list and the disk headers, as on Windows 11
+        {HIMAGELIST il=ImageList_Create(GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),ILC_COLOR32|ILC_MASK,2,0);
+            for(auto [id,keep]:{std::pair{SIID_DRIVEFIXED,&diskIcon},std::pair{SIID_DRIVECD,&cdIcon}}){SHSTOCKICONINFO si{sizeof(si)};
+                if(SUCCEEDED(SHGetStockIconInfo(id,SHGSI_ICON|SHGSI_SMALLICON,&si))){ImageList_AddIcon(il,si.hIcon);*keep=si.hIcon;}}
+            ListView_SetImageList(list,il,LVSIL_SMALL);}
         WNDCLASSW wc{};wc.lpfnWndProc=mapProc;wc.hInstance=GetModuleHandleW(nullptr);wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"Orosi.DiskMap";wc.style=CS_DBLCLKS|CS_HREDRAW|CS_VREDRAW;RegisterClassW(&wc);
         mapWnd=CreateWindowExW(0,L"Orosi.DiskMap",L"",WS_CHILD|WS_VISIBLE|WS_VSCROLL|WS_TABSTOP,0,0,1,1,h,HMENU(INT_PTR(MapId)),nullptr,this);
         NONCLIENTMETRICSW m{sizeof(m)};SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(m),&m,0);font=CreateFontIndirectW(&m.lfMessageFont);m.lfMessageFont.lfWeight=FW_BOLD;bold=CreateFontIndirectW(&m.lfMessageFont);
@@ -296,7 +301,7 @@ private:
         const wchar_t* dsk[]={L"Disk",L"Type",L"Capacity",L"Unallocated Space",L"Status",L"Device Type",L"Partition Style"};int dw[]={80,60,85,110,80,90,90};
         bool v=top==1;int n=v?8:7;for(int i=0;i<n;++i){LVCOLUMNW c{LVCF_TEXT|LVCF_WIDTH|LVCF_FMT};c.fmt=(v&&i>=5)||(!v&&(i==2||i==3))?LVCFMT_RIGHT:LVCFMT_LEFT;c.pszText=const_cast<LPWSTR>(v?vol[i]:dsk[i]);c.cx=px(v?vw[i]:dw[i]);ListView_InsertColumn(list,i,&c);}}
     void fillList(){ListView_DeleteAllItems(list);rows.clear();columns();int row=0;
-        auto put=[&](std::vector<Text> cells,int d,int r){LVITEMW it{LVIF_TEXT};it.iItem=row;it.pszText=cells[0].data();ListView_InsertItem(list,&it);for(size_t c=1;c<cells.size();++c)ListView_SetItemText(list,row,int(c),cells[c].data());rows.push_back({d,r});++row;};
+        auto put=[&](std::vector<Text> cells,int d,int r){LVITEMW it{LVIF_TEXT|LVIF_IMAGE};it.iItem=row;it.iImage=d>=0&&size_t(d)<disks.size()&&disks[size_t(d)].cdrom?1:0;it.pszText=cells[0].data();ListView_InsertItem(list,&it);for(size_t c=1;c<cells.size();++c)ListView_SetItemText(list,row,int(c),cells[c].data());rows.push_back({d,r});++row;};
         if(top==1){std::vector<std::pair<Text,Rows>> sorted;
             for(size_t d=0;d<disks.size();++d)for(size_t r=0;r<disks[d].regions.size();++r){auto& x=disks[d].regions[r];if(x.kind==0&&(x.hasVolume||partitionKind(disks[d].layout,x.part)!=Text(L"Microsoft Reserved Partition")))sorted.push_back({name(x),{int(d),int(r)}});}
             for(size_t d=0;d<disks.size();++d)if(disks[d].cdrom&&disks[d].media)sorted.push_back({L"("+disks[d].letter+L":)",{int(d),-1}});
@@ -324,7 +329,7 @@ private:
         updateScroll();}
     // ---- graphical view ----
     int rowHeight(){return px(98);}
-    int headerWidth(){return px(102);}
+    int headerWidth(){return px(116);} // room for the icon and "Not Initialized"
     struct Box{RECT rc;int region;};
     std::vector<Box> boxes(size_t d,RECT row){std::vector<Box> out;auto& k=disks[d];if(k.cdrom){out.push_back({row,-1});return out;}
         ULONGLONG maxSize=1;for(auto& x:disks)if(!x.cdrom)maxSize=std::max(maxSize,x.size);
@@ -353,6 +358,7 @@ private:
         for(size_t d=0;d<disks.size();++d,y+=rowHeight()){if(y+rowHeight()<0||y>rc.bottom-legend)continue;auto& k=disks[d];RECT head{px(2),y+px(2),headerWidth(),y+rowHeight()-px(2)};
             FillRect(dc,&head,GetSysColorBrush(COLOR_BTNFACE));DrawEdge(dc,&head,EDGE_RAISED,BF_RECT);if(selDisk==int(d)&&selRegion<0){RECT f=head;InflateRect(&f,-3,-3);DrawFocusRect(dc,&f);}
             SetBkMode(dc,TRANSPARENT);RECT t{head.left+px(8),head.top+px(6),head.right-px(2),head.bottom};HGDIOBJ old=SelectObject(dc,bold);
+            if(HICON ic=k.cdrom?cdIcon:diskIcon){DrawIconEx(dc,t.left,t.top,ic,px(16),px(16),0,nullptr,DI_NORMAL);t.left+=px(20);}
             Text title=k.cdrom?L"CD-ROM "+std::to_wstring(k.number):L"Disk "+std::to_wstring(k.number);DrawTextW(dc,title.c_str(),-1,&t,DT_SINGLELINE);SelectObject(dc,font);
             Text info=k.cdrom?Text(L"DVD ")+(k.letter.empty()?L"":L"("+k.letter+L":)")+L"\n\n"+(k.media?L"Online":L"No Media"):
                 Text(k.initialized?L"Basic":L"Unknown")+L"\n"+sizeText(k.size)+L"\n"+(k.offline?L"Offline":k.initialized?L"Online":L"Not Initialized");
@@ -362,8 +368,8 @@ private:
                 RECT body{b.left+px(2),s.bottom+px(2),b.right-px(2),b.bottom-px(2)};FillRect(dc,&body,GetSysColorBrush(COLOR_WINDOW));FrameRect(dc,&body,GetSysColorBrush(COLOR_BTNSHADOW));
                 RECT tt{body.left+px(6),body.top+px(20),body.right,body.bottom};DrawTextW(dc,k.media?L"":L"No Media",-1,&tt,DT_SINGLELINE);continue;}
             for(auto& b:boxes(d,row))if(b.region>=0)paintRegion(dc,b.rc,k,k.regions[size_t(b.region)],selDisk==int(d)&&selRegion==b.region);}
-        // legend: the kinds of region on screen
-        RECT lg{0,rc.bottom-legend,rc.right,rc.bottom};FillRect(dc,&lg,GetSysColorBrush(COLOR_BTNFACE));DrawEdge(dc,&lg,EDGE_ETCHED,BF_TOP);bool seen[5]{};
+        // legend: Unallocated and Primary partition always (as Windows 11), the other kinds when on screen
+        RECT lg{0,rc.bottom-legend,rc.right,rc.bottom};FillRect(dc,&lg,GetSysColorBrush(COLOR_BTNFACE));DrawEdge(dc,&lg,EDGE_ETCHED,BF_TOP);bool seen[5]{true,true};
         for(auto& k:disks)for(auto& r:k.regions)seen[r.kind==1?0:r.kind==2?3:r.kind==3?2:r.logical?4:1]=true;int x=px(6);
         for(int i=0;i<5;++i)if(seen[i]){RECT sq{x,lg.top+px(6),x+px(10),lg.top+px(16)};HBRUSH b=CreateSolidBrush(colors[i]);FillRect(dc,&sq,b);DeleteObject(b);RECT tx{x+px(14),lg.top+px(3),x+px(200),lg.bottom};
             DrawTextW(dc,regionNames[i],-1,&tx,DT_SINGLELINE|DT_CALCRECT);DrawTextW(dc,regionNames[i],-1,&tx,DT_SINGLELINE);x=tx.right+px(14);}}
@@ -451,7 +457,7 @@ private:
         case WM_SETCURSOR:if(LOWORD(l)==HTCLIENT&&HWND(w)==h){SetCursor(LoadCursorW(nullptr,IDC_SIZENS));return TRUE;}break;
         case WM_DEVICECHANGE:SetTimer(h,1,1500,nullptr);return TRUE;
         case WM_TIMER:KillTimer(h,1);refresh();return 0;
-        case WM_DESTROY:if(font)DeleteObject(font);if(bold)DeleteObject(bold);PostQuitMessage(0);return 0;}
+        case WM_DESTROY:if(font)DeleteObject(font);if(bold)DeleteObject(bold);if(diskIcon)DestroyIcon(diskIcon);if(cdIcon)DestroyIcon(cdIcon);PostQuitMessage(0);return 0;}
         return DefWindowProcW(h,m,w,l);}
 };
 }

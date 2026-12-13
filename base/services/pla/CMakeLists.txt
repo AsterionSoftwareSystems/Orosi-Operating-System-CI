@@ -1,0 +1,5 @@
+add_executable(plasvc plasvc.c plasvc.rc)
+set_module_type(plasvc win32cui UNICODE)
+add_importlibs(plasvc pdh advapi32 msvcrt kernel32 ntdll)
+add_cd_file(TARGET plasvc DESTINATION reactos/system32 FOR all)
+add_registry_inf(plasvc_reg.inf)

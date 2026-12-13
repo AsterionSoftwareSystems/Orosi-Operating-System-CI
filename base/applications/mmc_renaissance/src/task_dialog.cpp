@@ -5,6 +5,8 @@
 #include <commdlg.h>
 #include <lm.h>
 #include <taskschd.h>
+#include <wrl/client.h>
+#include <comdef.h>
 namespace orosi {
 namespace {
 Text itemText(HWND h,int id){int n=GetWindowTextLengthW(GetDlgItem(h,id));Text s(size_t(n)+1,L'\0');GetDlgItemTextW(h,id,s.data(),n+1);s.resize(size_t(n));return s;}
@@ -237,6 +239,57 @@ INT_PTR CALLBACK settingsPage(HWND h,UINT msg,WPARAM w,LPARAM l){
     return FALSE;
 }
 }
+void exportTask(HWND owner,const Target& t,const Text& path){
+    Text xml=taskDefinition(t,path),leaf=path.substr(path.rfind(L'\\')+1);wchar_t file[MAX_PATH]{};wcsncpy(file,(leaf+L".xml").c_str(),MAX_PATH-1);
+    OPENFILENAMEW o{sizeof(o)};o.hwndOwner=owner;o.lpstrFile=file;o.nMaxFile=MAX_PATH;o.lpstrFilter=L"XML (*.xml)\0*.xml\0All Files (*.*)\0*.*\0";o.lpstrDefExt=L"xml";
+    o.Flags=OFN_OVERWRITEPROMPT|OFN_HIDEREADONLY|OFN_NOCHANGEDIR;if(!GetSaveFileNameW(&o))return;
+    HANDLE f=CreateFileW(file,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);wincheck(f!=INVALID_HANDLE_VALUE,L"Create the export file");
+    const WCHAR bom=0xFEFF;DWORD n=0;BOOL ok=WriteFile(f,&bom,sizeof(bom),&n,nullptr)&&WriteFile(f,xml.data(),DWORD(xml.size()*sizeof(wchar_t)),&n,nullptr);DWORD e=GetLastError();CloseHandle(f);
+    if(!ok){SetLastError(e);wincheck(false,L"Write the export file");}
+}
+namespace {
+Microsoft::WRL::ComPtr<ITaskService> scheduler(const Target& t){Microsoft::WRL::ComPtr<ITaskService> s;
+    orosi::checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&s)),L"Task Scheduler");
+    _variant_t server,empty;if(!t.machine.empty())server=t.machine.c_str();orosi::checked(s->Connect(server,empty,empty,empty),L"Connect to scheduler");return s;}
+}
+std::vector<RunningTask> runningTasks(const Target& t){
+    std::vector<RunningTask> out;Microsoft::WRL::ComPtr<IRunningTaskCollection> list;orosi::checked(scheduler(t)->GetRunningTasks(TASK_ENUM_HIDDEN,&list),L"Read running tasks");
+    LONG n=0;list->get_Count(&n);
+    for(LONG i=1;i<=n;++i){Microsoft::WRL::ComPtr<IRunningTask> r;if(list->get_Item(_variant_t(i),&r)!=S_OK)continue;RunningTask x;_bstr_t s;
+        if(r->get_Name(s.GetAddress())==S_OK&&s.length())x.name=static_cast<const wchar_t*>(s);if(r->get_Path(s.GetAddress())==S_OK&&s.length())x.path=static_cast<const wchar_t*>(s);
+        if(r->get_CurrentAction(s.GetAddress())==S_OK&&s.length())x.action=static_cast<const wchar_t*>(s);
+        // Run Duration: from the instance's start in the task's last run time, when the scheduler reports it
+        Microsoft::WRL::ComPtr<IRegisteredTask> reg;DATE last=0;SYSTEMTIME now{};GetLocalTime(&now);DATE dnow=0;SystemTimeToVariantTime(&now,&dnow);
+        Text leaf=x.path.substr(x.path.rfind(L'\\')+1),folder=x.path.rfind(L'\\')?x.path.substr(0,x.path.rfind(L'\\')):Text(L"\\");
+        Microsoft::WRL::ComPtr<ITaskFolder> f;
+        if(scheduler(t)->GetFolder(_bstr_t(folder.c_str()),&f)==S_OK&&f->GetTask(_bstr_t(leaf.c_str()),&reg)==S_OK&&reg->get_LastRunTime(&last)==S_OK&&last>0&&dnow>last){
+            long secs=long((dnow-last)*86400+0.5);wchar_t b[32];swprintf(b,32,L"%ld:%02ld:%02ld",secs/3600,secs/60%60,secs%60);x.duration=b;}
+        out.push_back(x);}
+    return out;
+}
+void endRunningTask(const Target& t,const Text& path){
+    Microsoft::WRL::ComPtr<IRunningTaskCollection> list;orosi::checked(scheduler(t)->GetRunningTasks(TASK_ENUM_HIDDEN,&list),L"Read running tasks");LONG n=0;list->get_Count(&n);
+    for(LONG i=1;i<=n;++i){Microsoft::WRL::ComPtr<IRunningTask> r;_bstr_t s;if(list->get_Item(_variant_t(i),&r)==S_OK&&r->get_Path(s.GetAddress())==S_OK&&s.length()&&!_wcsicmp(s,path.c_str()))
+        orosi::checked(r->Stop(),L"End running task");}
+}
+namespace {
+struct Running{Target t;std::vector<RunningTask> list;};
+void fillRunning(HWND h,Running& r){HWND v=GetDlgItem(h,5901);ListView_DeleteAllItems(v);try{r.list=runningTasks(r.t);}catch(const Failure& f){r.list.clear();MessageBoxW(h,describe(f).c_str(),L"Task Scheduler",MB_ICONERROR);}
+    for(size_t i=0;i<r.list.size();++i)row(v,int(i),{r.list[i].name,r.list[i].duration,r.list[i].action});
+    Text count=L"Number of running tasks: "+std::to_wstring(r.list.size());SetDlgItemTextW(h,5904,count.c_str());EnableWindow(GetDlgItem(h,5903),FALSE);}
+INT_PTR CALLBACK runningProc(HWND h,UINT m,WPARAM w,LPARAM l){
+    if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);columns(GetDlgItem(h,5901),{{L"Name",160},{L"Run Duration",90},{L"Current Action",200}});fillRunning(h,*reinterpret_cast<Running*>(l));return TRUE;}
+    auto r=reinterpret_cast<Running*>(GetWindowLongPtrW(h,DWLP_USER));
+    if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->idFrom==5901&&reinterpret_cast<NMHDR*>(l)->code==LVN_ITEMCHANGED){EnableWindow(GetDlgItem(h,5903),ListView_GetNextItem(GetDlgItem(h,5901),-1,LVNI_SELECTED)>=0);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==5902){fillRunning(h,*r);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==5903){int i=ListView_GetNextItem(GetDlgItem(h,5901),-1,LVNI_SELECTED);if(i<0||size_t(i)>=r->list.size())return TRUE;
+        Text q=L"Do you want to end all instances of this task?";if(MessageBoxW(h,q.c_str(),L"Task Scheduler",MB_YESNO|MB_ICONQUESTION)!=IDYES)return TRUE;
+        try{endRunningTask(r->t,r->list[size_t(i)].path);}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Task Scheduler",MB_ICONERROR);}fillRunning(h,*r);return TRUE;}
+    if(m==WM_COMMAND&&(LOWORD(w)==IDOK||LOWORD(w)==IDCANCEL)){EndDialog(h,0);return TRUE;}
+    return FALSE;
+}
+}
+void showRunningTasks(HWND owner,const Target& t){Running r{t,{}};DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(59),owner,runningProc,reinterpret_cast<LPARAM>(&r));}
 Text triggerSummary(const TaskModel& m){if(m.triggers.size()>1)return L"Multiple triggers defined";if(m.triggers.empty())return {};
     auto& t=m.triggers[0];return t.supported?triggerDetails(t):triggerName(t);}
 bool showTaskDialog(HWND owner,const Target& t,const Text& path,bool create){

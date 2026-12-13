@@ -56,6 +56,11 @@ void controlTask(const Target&,const Text&,bool);
 void registerTask(const Target&,const Text& path,const Text& xml,bool replace);
 void registerTaskAs(const Target&,const Text& path,const Text& xml,bool replace,const Text& user,const Text& password,int logonType); // Create Task / Properties OK
 bool showTaskDialog(HWND owner,const Target&,const Text& path,bool create); // task_dialog.cpp: true when the task was saved
+void exportTask(HWND owner,const Target&,const Text& path); // Export: the definition as a UTF-16 XML file
+void showRunningTasks(HWND owner,const Target&); // Display All Running Tasks
+struct RunningTask{Text name,path,duration,action;};
+std::vector<RunningTask> runningTasks(const Target&);
+void endRunningTask(const Target&,const Text& path);
 void deleteTask(const Target&,const Text& path);
 void createTaskFolder(const Target&,const Text& path);
 void deleteTaskFolder(const Target&,const Text& path);

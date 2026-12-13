@@ -1,5 +1,5 @@
 /*
- * PROJECT:     LiberNT Update
+ * PROJECT:     Orosi Update
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Launcher stub of a standalone update package (KBxxxx.exe, S1-PACKAGE-EXE-DESIGN.md)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
@@ -8,7 +8,7 @@
  * Windows 7 KB executables, the stub does nothing itself: it runs
  *     %SystemRoot%\System32\wusa.exe "<its own path>" <the switches it was given>
  * and returns wusa's exit code (0 done, 3010 restart required, otherwise an error). wusa.exe reads the
- * package, asks, and hands it to LiberNT Update, which verifies the signature and stages it. The stub
+ * package, asks, and hands it to Orosi Update, which verifies the signature and stages it. The stub
  * writes no file, reads no container and verifies nothing. If wusa.exe is missing it says so and exits 1.
  */
 #include <windows.h>

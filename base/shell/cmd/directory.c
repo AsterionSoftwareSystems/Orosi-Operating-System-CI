@@ -994,6 +994,9 @@ RETURN_CODE WCMD_directory(WCHAR *args)
                 case 'S': mask = FILE_ATTRIBUTE_SYSTEM;    break;
                 case 'R': mask = FILE_ATTRIBUTE_READONLY;  break;
                 case 'A': mask = FILE_ATTRIBUTE_ARCHIVE;   break;
+                case 'I': mask = FILE_ATTRIBUTE_NOT_CONTENT_INDEXED; break;
+                case 'L': mask = FILE_ATTRIBUTE_REPARSE_POINT; break;
+                case 'O': mask = FILE_ATTRIBUTE_OFFLINE;   break;
                 default:
                     SetLastError(return_code = ERROR_INVALID_PARAMETER);
                     WCMD_print_error();

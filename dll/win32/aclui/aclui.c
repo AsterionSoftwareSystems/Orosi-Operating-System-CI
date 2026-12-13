@@ -827,6 +827,8 @@ FitPermissionsForLabel(IN PSECURITY_PAGE sp)
                  cxWidth,
                  cyText,
                  SWP_NOZORDER | SWP_NOACTIVATE);
+    /* a narrower label keeps the old lines' pixels otherwise */
+    InvalidateRect(sp->hPermissionsForLabel, NULL, TRUE);
 }
 
 static VOID

@@ -20,6 +20,7 @@ extern "C"
 #define EXPLORER_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer"
 #define ADVANCED_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"
 #define DESKTOP_KEY L"Control Panel\\Desktop"
+#define ACCESSIBILITY_KEY L"Control Panel\\Accessibility"
 /* The logon curtain's clock position; the same key and value logonuihost reads (gfx.h LUH_LOCK_KEY). */
 #define LOCK_SCREEN_KEY L"SOFTWARE\\Orosi\\LockScreen"
 
@@ -112,6 +113,14 @@ BuildPersonalization(PageBuilder &page)
     }
     page.Toggle(Str(IDS_TRANSPARENCY), Str(IDS_TRANSPARENCY_DESC), L"window_apps_20_regular",
                 (effects & DWM_EFFECT_ACRYLIC) != 0, [](int on) { SetEffect(DWM_EFFECT_ACRYLIC, on != 0); });
+    /* the value Windows 11 keeps for its own slim scroll bars; off unless the user turns it on */
+    page.Toggle(Str(IDS_THIN_SCROLLBARS), Str(IDS_THIN_SCROLLBARS_DESC), L"arrow_sort_20_regular",
+                ReadDword(HKEY_CURRENT_USER, ACCESSIBILITY_KEY, L"DynamicScrollbars", 0) != 0,
+                [](int on)
+                {
+                    WriteDword(HKEY_CURRENT_USER, ACCESSIBILITY_KEY, L"DynamicScrollbars", on != 0);
+                    BroadcastSetting(L"DynamicScrollbars");
+                });
 
     page.Group(Str(IDS_VISUAL_EFFECTS));
     page.Toggle(Str(IDS_ANIMATIONS), Str(IDS_ANIMATIONS_DESC), L"slide_text_20_regular",

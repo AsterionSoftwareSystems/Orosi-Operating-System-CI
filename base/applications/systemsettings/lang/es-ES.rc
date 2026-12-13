@@ -321,6 +321,8 @@ BEGIN
     IDS_MODE_APPS_DESC "Ventanas de aplicaciones, Explorador de archivos y Panel de control"
     IDS_TRANSPARENCY "Transparency effects"
     IDS_TRANSPARENCY_DESC "Glass and acrylic surfaces show what is behind them"
+    IDS_THIN_SCROLLBARS "Barras de desplazamiento finas"
+    IDS_THIN_SCROLLBARS_DESC "Las barras del Explorador de archivos se ven finas y se ensanchan al pasar el puntero"
     IDS_VISUAL_EFFECTS "Visual effects"
     IDS_ANIMATIONS "Animation effects"
     IDS_ANIMATIONS_DESC "Windows open, close and minimize with motion"

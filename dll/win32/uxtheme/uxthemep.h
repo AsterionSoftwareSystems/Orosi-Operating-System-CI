@@ -194,6 +194,7 @@ HTHEME GetNCCaptionTheme(HWND hWnd, DWORD style);
 HTHEME GetNCScrollbarTheme(HWND hWnd, DWORD style);
 BOOL UXTHEME_IsExplorerSubApp(HWND hwnd);
 BOOL SCROLL_IsOverlay(PDRAW_CONTEXT pcontext);
+void SCROLL_ResetOverlaySetting(void);
 void SCROLL_FillOverlayBackground(PDRAW_CONTEXT pcontext, const RECT* prc);
 
 extern HINSTANCE hDllInst;

@@ -2439,10 +2439,17 @@ int CDefView::LV_AddItem(PCUITEMID_CHILD pidl)
             lvItem.pszText = text;
         }
     }
-    /* Image lookup can enter the shell namespace. Keep that work out of the
-       first visible paint and inside the bounded enumeration batches. */
-    lvItem.iImage = SHMapPIDLToSystemImageListIndex(m_pSFParent, pidl, 0);
-    EnsureViewIcon(lvItem.iImage);
+    /* Class icons are resolved here, inside the bounded enumeration batches; a per-instance
+       icon (exe, dll) is only extracted when its item is painted, like the thumbnails. */
+    {
+        BOOL pending = FALSE;
+        lvItem.iImage = m_pEnumIDList ? SHELL_MapPIDLToImageIndexAsync(m_pSFParent, pidl, &pending)
+                                      : SHMapPIDLToSystemImageListIndex(m_pSFParent, pidl, 0);
+        if (pending)
+            lvItem.iImage = I_IMAGECALLBACK; // extracted on first paint by LVN_GETDISPINFO
+        else
+            EnsureViewIcon(lvItem.iImage);
+    }
     lvItem.stateMask = LVIS_CUT;
     if (m_HasCutItems)
     {

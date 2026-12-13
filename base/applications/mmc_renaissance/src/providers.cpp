@@ -1,6 +1,8 @@
 #include "console.hpp"
 #include "secpol.hpp"
 #include "lusrmgr.hpp"
+#include "event_views.hpp"
+#include "msinfo.hpp"
 #include <wbemidl.h>
 #include <wrl/client.h>
 #include <comdef.h>
@@ -158,17 +160,19 @@ Rows certificates(const Target& t,const Cancel& stop){
     }return out;
 }
 Rows events(const Target& t,const Cancel& stop){
+    if(t.channel==L"@overview"&&t.view.empty()&&!t.logFile){Row r;r.name=L"Overview";r.type=L"Overview";r.value=eventOverview(t);return {std::move(r)};}
     EVT_HANDLE session=nullptr;if(!t.machine.empty()){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
         session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
     Owner<EVT_HANDLE,EvtClose> connection(session);
     Owner<EVT_HANDLE,EvtClose> q(!t.view.empty()?EvtQuery(session,nullptr,t.view.c_str(),EvtQueryChannelPath|EvtQueryReverseDirection)
         :EvtQuery(session,t.channel.c_str(),t.query.empty()?L"*":t.query.c_str(),(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
-    wincheck(q.p!=nullptr,L"Query System event log");
+    if(!q.p&&GetLastError()==ERROR_EVT_CHANNEL_NOT_FOUND&&t.view.empty()&&!t.logFile&&t.channel==L"ForwardedEvents")return {}; // Windows lists Forwarded Events as an empty log until a subscription feeds it
+    wincheck(q.p!=nullptr,(L"Query event log "+t.channel).c_str());
     Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
     wincheck(context.p!=nullptr,L"Create event render context");Rows out;
-    while(out.size()<128){checkpoint(stop);EVT_HANDLE e=nullptr;DWORD count=0;
-        if(!EvtNext(q.p,1,&e,2000,0,&count)){if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read System event");}
+    while(out.size()<1000){checkpoint(stop);EVT_HANDLE e=nullptr;DWORD count=0;
+        if(!EvtNext(q.p,1,&e,2000,0,&count)){if(GetLastError()==ERROR_NO_MORE_ITEMS)break;wincheck(false,L"Read event log");}
         Owner<EVT_HANDLE,EvtClose> entry(e);DWORD bytes=0,n=0;EvtRender(context.p,e,EvtRenderEventValues,0,nullptr,&bytes,&n);
         if(GetLastError()!=ERROR_INSUFFICIENT_BUFFER||bytes>4*1024*1024)wincheck(false,L"Read event properties");
         std::vector<BYTE> buffer(bytes);wincheck(EvtRender(context.p,e,EvtRenderEventValues,bytes,buffer.data(),&bytes,&n)!=0,L"Render event properties");
@@ -201,6 +205,22 @@ Text taskResult(DWORD result){
     if(result==0x00041301)return L"running";if(result==0x00041303)return L"has not run";
     swprintf_s(text,result?L"result 0x%08lX":L"success",result);return text;
 }
+// Windows 11 Task Scheduler list columns: Name, Status, Triggers, Next Run Time, Last Run Time, Last Run Result, Author, Created
+Text listTime(DATE d){SYSTEMTIME st{};if(d<=0||!VariantTimeToSystemTime(d,&st))return {};wchar_t date[64]{},time[64]{};
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&st,nullptr,date,64,nullptr);GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&st,nullptr,time,64);return Text(date)+L" "+time;}
+Text lastResult(DWORD code){wchar_t hex[24]{};swprintf_s(hex,L"(0x%lX)",code);
+    if(code==0)return Text(L"The operation completed successfully. ")+hex;if(code==0x00041303)return Text(L"The task has not yet run. ")+hex;
+    if(code==0x00041301)return Text(L"The task is currently running. ")+hex;wchar_t* msg=nullptr;
+    if(FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER|FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,nullptr,code,0,reinterpret_cast<wchar_t*>(&msg),0,nullptr)&&msg){
+        Text t=msg;LocalFree(msg);while(!t.empty()&&(t.back()==L'\n'||t.back()==L'\r'||t.back()==L' '))t.pop_back();return t+L" "+hex;}return hex;}
+std::vector<Text> taskCells(const Row& row,IRegisteredTask* item){
+    Text leaf=row.name.substr(row.name.rfind(L'\\')+1),triggers,author,created;DATE next=0,last=0;LONG code=0x00041303;
+    _bstr_t xml;if(item->get_Xml(xml.GetAddress())==S_OK&&xml.length())try{auto m=taskFromXml(static_cast<const wchar_t*>(xml));triggers=triggerSummary(m);author=m.author;
+        SYSTEMTIME st{};if(swscanf(m.date.c_str(),L"%hu-%hu-%huT%hu:%hu:%hu",&st.wYear,&st.wMonth,&st.wDay,&st.wHour,&st.wMinute,&st.wSecond)>=5){DATE d=0;SystemTimeToVariantTime(&st,&d);created=listTime(d);}}
+        catch(const Failure&){}
+    item->get_NextRunTime(&next);item->get_LastRunTime(&last);item->get_LastTaskResult(&code);
+    // a task that never ran shows the scheduler's epoch, 11/30/1999, as Windows 11 does
+    return {leaf,row.value,triggers,listTime(next),last>0?listTime(last):listTime(36494.0),lastResult(DWORD(code)),author,created};}
 // Last/next run from the task object, then the bounded history the Schedule service keeps for it (local only, newest first).
 void appendTaskHistory(Rows& out,const Text& path,IRegisteredTask* item){
     struct Entry{ULONGLONG start,end;DWORD result,reserved;};
@@ -232,7 +252,8 @@ Rows tasks(const Target& t,const Cancel& stop){
         for(LONG i=1;i<=n&&out.size()<limit;++i){checkpoint(stop);ComPtr<IRegisteredTask> item;checked(list->get_Item(_variant_t(i),&item),L"Read task");
             _bstr_t path;checked(item->get_Path(path.GetAddress()),L"Task path");TASK_STATE state;checked(item->get_State(&state),L"Task state");
             const wchar_t* states[]={L"Unknown",L"Disabled",L"Queued",L"Ready",L"Running"};
-            out.push_back({static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"});
+            Row row{static_cast<const wchar_t*>(path),L"Scheduled task",state>=0&&state<=4?states[state]:L"Unknown"};row.cells=taskCells(row,item.Get());
+            out.push_back(std::move(row));
             if(t.machine.empty())appendTaskHistory(out,static_cast<const wchar_t*>(path),item.Get());}
         ComPtr<ITaskFolderCollection> folders;checked(folder->GetFolders(0,&folders),L"Enumerate task folders");checked(folders->get_Count(&n),L"Folder count");
         for(LONG i=1;i<=n&&pending.size()<limit;++i){ComPtr<ITaskFolder> child;checked(folders->get_Item(_variant_t(i),&child),L"Read folder");
@@ -240,37 +261,15 @@ Rows tasks(const Target& t,const Cancel& stop){
     }return out;
 }
 }
-// System Information's Windows 11 category tree: each page is one CIMV2 query (INFO-1 classes); a
-// container page has no query. Fields a, b, c fill the Item, Category and Value columns.
-const std::vector<InfoCategory>& infoCategories(){
-    static const std::vector<InfoCategory> list={
-        {L"hw",L"Hardware Resources",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"hw.dma",L"DMA",L"hw",L"SELECT Name,DMAChannel,Status FROM Win32_DMAChannel",L"Name",L"DMAChannel",L"Status"},
-        {L"hw.io",L"I/O",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_PortResource",L"Name",L"StartingAddress",L"Status"},
-        {L"hw.irq",L"IRQs",L"hw",L"SELECT Name,IRQNumber,Shareable FROM Win32_IRQResource",L"Name",L"IRQNumber",L"Shareable"},
-        {L"hw.mem",L"Memory",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_DeviceMemoryAddress",L"Name",L"StartingAddress",L"Status"},
-        {L"comp",L"Components",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"comp.display",L"Display",L"comp",L"SELECT Name,VideoProcessor,CurrentHorizontalResolution FROM Win32_VideoController",L"Name",L"VideoProcessor",L"CurrentHorizontalResolution"},
-        {L"comp.sound",L"Sound Device",L"comp",L"SELECT Name,Manufacturer,Status FROM Win32_SoundDevice",L"Name",L"Manufacturer",L"Status"},
-        {L"comp.input",L"Input",L"comp",nullptr,nullptr,nullptr,nullptr},
-        {L"comp.input.kbd",L"Keyboard",L"comp.input",L"SELECT Name,Description,Layout FROM Win32_Keyboard",L"Name",L"Description",L"Layout"},
-        {L"comp.input.mouse",L"Pointing Device",L"comp.input",L"SELECT Name,HardwareType,PNPDeviceID FROM Win32_PointingDevice",L"Name",L"HardwareType",L"PNPDeviceID"},
-        {L"comp.network",L"Network Adapter",L"comp",L"SELECT Name,AdapterType,MACAddress FROM Win32_NetworkAdapter",L"Name",L"AdapterType",L"MACAddress"},
-        {L"comp.storage",L"Storage",L"comp",nullptr,nullptr,nullptr,nullptr},
-        {L"comp.storage.drives",L"Drives",L"comp.storage",L"SELECT DeviceID,FileSystem,Size FROM Win32_LogicalDisk",L"DeviceID",L"FileSystem",L"Size"},
-        {L"comp.storage.disks",L"Disks",L"comp.storage",L"SELECT Model,InterfaceType,Size FROM Win32_DiskDrive",L"Model",L"InterfaceType",L"Size"},
-        {L"comp.cdrom",L"CD-ROM",L"comp",L"SELECT Name,Drive,MediaLoaded FROM Win32_CDROMDrive",L"Name",L"Drive",L"MediaLoaded"},
-        {L"comp.usb",L"USB",L"comp",L"SELECT Name,Manufacturer,PNPDeviceID FROM Win32_USBController",L"Name",L"Manufacturer",L"PNPDeviceID"},
-        {L"sw",L"Software Environment",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"sw.drivers",L"System Drivers",L"sw",L"SELECT Name,State,PathName FROM Win32_SystemDriver",L"Name",L"State",L"PathName"},
-        {L"sw.env",L"Environment Variables",L"sw",L"SELECT Name,UserName,VariableValue FROM Win32_Environment",L"Name",L"UserName",L"VariableValue"},
-        {L"sw.tasks",L"Running Tasks",L"sw",L"SELECT Name,ProcessId,ExecutablePath FROM Win32_Process",L"Name",L"ProcessId",L"ExecutablePath"},
-        {L"sw.services",L"Services",L"sw",L"SELECT Name,State,StartMode FROM Win32_Service",L"Name",L"State",L"StartMode"},
-        {L"sw.startup",L"Startup Programs",L"sw",L"SELECT Name,Location,Command FROM Win32_StartupCommand",L"Name",L"Location",L"Command"},
-    };
-    return list;
-}
-
+std::vector<Text> taskFolders(const Target& t){
+    ComPtr<ITaskService> svc;checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&svc)),L"Task Scheduler");
+    _variant_t empty,server;if(!t.machine.empty())server=t.machine.c_str();checked(svc->Connect(server,empty,empty,empty),L"Connect Task Scheduler");
+    ComPtr<ITaskFolder> root;checked(svc->GetFolder(_bstr_t(L"\\"),&root),L"Task root");std::vector<Text> out;std::vector<ComPtr<ITaskFolder>> pending{root};
+    while(!pending.empty()&&out.size()<limit){auto f=pending.back();pending.pop_back();ComPtr<ITaskFolderCollection> list;if(f->GetFolders(0,&list)!=S_OK)continue;
+        LONG n=0;list->get_Count(&n);std::vector<ComPtr<ITaskFolder>> children;
+        for(LONG i=1;i<=n;++i){ComPtr<ITaskFolder> c;if(list->get_Item(_variant_t(i),&c)!=S_OK)continue;_bstr_t p;if(c->get_Path(p.GetAddress())==S_OK)out.push_back(static_cast<const wchar_t*>(p));children.push_back(c);}
+        for(auto it=children.rbegin();it!=children.rend();++it)pending.push_back(*it);}
+    return out;}
 // gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
 // navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
 Rows adminTemplates(const Target& t){
@@ -316,8 +315,12 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
     checkpoint(stop);
     switch(m){
     case Module::Information:
-        for(auto& c:infoCategories())if(t.channel==c.key)return c.query?wmi(t,L"ROOT\\CIMV2",c.query,c.a,c.b,c.c,stop):Rows{};
-        if(t.machine.empty())return localSummary();return wmi(t,L"ROOT\\CIMV2",L"SELECT Caption,Version,CSName FROM Win32_OperatingSystem",L"CSName",L"Caption",L"Version",stop);
+        // msinfo32 has its own window and tables (msinfo_collect.cpp); here a page is folded into Item/Category/Value rows
+        for(size_t i=0;i<msinfo::pages().size();++i)if(t.channel==msinfo::pages()[i].key){
+            auto table=msinfo::collect(i,t,stop);Rows rows;
+            for(auto& r:table.rows){Row row;row.name=r.empty()?Text{}:r[0];row.type=msinfo::pages()[i].title;row.value=r.size()>1?r[1]:Text{};row.cells=r;rows.push_back(std::move(row));}
+            return rows;}
+        return {};
     case Module::Computer:{
         auto rows=wmi(t,L"ROOT\\CIMV2",L"SELECT Name,Manufacturer,Model FROM Win32_ComputerSystem",L"Name",L"Manufacturer",L"Model",stop);
         if(t.machine.empty())appendRegistrations(rows);return rows;}

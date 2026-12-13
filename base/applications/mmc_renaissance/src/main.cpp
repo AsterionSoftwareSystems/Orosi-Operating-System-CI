@@ -1,5 +1,6 @@
 #include "console.hpp"
 #include "msinfo.hpp"
+#include "disk_ops.hpp"
 #include "devmgr.hpp"
 #include <shellapi.h>
 #include <filesystem>
@@ -51,6 +52,8 @@ int execute(const std::vector<Text>& args){
         if(!report.empty()){auto t=msinfo::reportText(tree,0);saveBytes(report,t.data(),t.size()*sizeof(wchar_t));}
         if(!nfo.empty()){auto x=msinfo::nfoXml(tree);saveBytes(nfo,x.data(),x.size()*sizeof(wchar_t));}return 0;}
     if(active->id==Module::Information)return msinfo::showInformation(std::move(target),infoFile);
+    // Disk Management is its own window, as diskmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
+    if(active->id==Module::Disks&&pendingDocument.empty())return showDiskManagement(std::move(target));
     // Device Manager is its own window, as devmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
     if(active->id==Module::Devices&&pendingDocument.empty())return devmgr::showDeviceManager(std::move(target));
     // Performance Monitor starts sampling at once, as on Windows; a saved workspace keeps its own setting.

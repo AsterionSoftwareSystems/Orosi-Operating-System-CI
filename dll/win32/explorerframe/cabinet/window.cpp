@@ -272,6 +272,7 @@ CCabinetWindow::CCabinetWindow() :
     m_JobRunning(FALSE),
     m_InHistoryNavigation(FALSE),
     m_FocusViewOnNavigate(FALSE),
+    m_KeepPaneFocus(FALSE),
     m_NavigationDepth(0),
     m_ClosePending(FALSE),
     m_ChangeNotify(0),
@@ -2568,12 +2569,15 @@ CCabinetWindow::OnNavigationComplete(IExplorerBrowser *browser, PCIDLIST_ABSOLUT
         if (GetActiveWindow() == m_hwnd)
         {
             HWND focus = GetFocus();
+            /* A click in the pane navigates from NM_CLICK, before the tree takes the
+               focus: the keyboard is not in the pane yet, but it is about to be */
             if (m_FocusViewOnNavigate ||
-                (focus != m_SearchEdit && focus != m_AddressEdit &&
+                (!m_KeepPaneFocus && focus != m_SearchEdit && focus != m_AddressEdit &&
                  !(m_NavigationWindow && (focus == m_NavigationWindow || IsChild(m_NavigationWindow, focus)))))
                 PostMessageW(m_hwnd, WM_CABINET_FOCUSVIEW, 0, 0);
         }
         m_FocusViewOnNavigate = FALSE;
+        m_KeepPaneFocus = FALSE;
     }
 }
 
@@ -2582,6 +2586,7 @@ CCabinetWindow::OnNavigationFailed(IExplorerBrowser *browser, PCIDLIST_ABSOLUTE 
 {
     UNREFERENCED_PARAMETER(browser);
     UNREFERENCED_PARAMETER(pidl);
+    m_KeepPaneFocus = FALSE;
     MessageBeep(MB_ICONWARNING);
 }
 
@@ -2698,7 +2703,10 @@ CCabinetWindow::OnNavigationItem(IShellItem *item, BOOL newTab)
     if (newTab)
         AddTab(pidl, FALSE);
     else
+    {
+        m_KeepPaneFocus = TRUE;
         Navigate(pidl);
+    }
     ILFree(pidl);
 }
 
@@ -3740,6 +3748,15 @@ CCabinetWindow::TranslateAcceleratorMessage(MSG *msg)
     if (msg->message == WM_KEYDOWN && (msg->hwnd == m_AddressEdit || msg->hwnd == m_SearchEdit) &&
         !(control && (msg->wParam == 'T' || msg->wParam == 'W' || msg->wParam == 'N' || msg->wParam == VK_TAB)))
         return FALSE;
+    if ((msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) &&
+        msg->hwnd != m_AddressEdit && msg->hwnd != m_SearchEdit) /* those two keep their own rule above */
+    {
+        // A rename edit (folder view or navigation pane label) owns its keys:
+        // Backspace deletes a character there instead of going back
+        WCHAR Class[16];
+        if (GetClassNameW(msg->hwnd, Class, _countof(Class)) && !_wcsicmp(Class, WC_EDITW))
+            return FALSE;
+    }
     if (msg->message == WM_SYSKEYDOWN && alt)
     {
         switch (msg->wParam)
@@ -3808,6 +3825,10 @@ CCabinetWindow::TranslateAcceleratorMessage(MSG *msg)
             return TRUE;
         }
     }
+    // Keys typed in the navigation pane are its own (F2 renames, Delete deletes the
+    // pane item): the view's accelerators would act on the view's selection instead
+    if (m_NavigationWindow && (msg->hwnd == m_NavigationWindow || IsChild(m_NavigationWindow, msg->hwnd)))
+        return FALSE;
     view = CurrentView();
     if (view)
     {

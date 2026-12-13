@@ -211,11 +211,14 @@ const wchar_t* colorItems[]={L"Graph Background",L"Control",L"Text",L"Grid",L"Ti
 COLORREF& colorField(Settings& s,int item){switch(item){case 1:return s.controlBackground;case 2:return s.text;case 3:return s.grid;case 4:return s.timeBar;default:return s.graphBackground;}}
 Props* propsOf(HWND h){return reinterpret_cast<Props*>(GetWindowLongPtrW(h,DWLP_USER));}
 bool readNumber(HWND h,int id,double& out){wchar_t t[64]{};GetDlgItemTextW(h,id,t,64);wchar_t* e=nullptr;double v=wcstod(t,&e);if(e==t)return false;out=v;return true;}
-void changed(HWND page){PropSheet_Changed(GetParent(page),page);}
+// a page reports a change only once shown: filling its edits in WM_INITDIALOG raises EN_CHANGE too
+void changed(HWND page){if(IsWindowVisible(page))PropSheet_Changed(GetParent(page),page);}
 
 void fillDataPage(HWND h,Props& p){
     HWND list=GetDlgItem(h,DCounters);SendMessageW(list,LB_RESETCONTENT,0,0);
-    for(auto& s:p.chart.series){Text path=s.path();SendMessageW(list,LB_ADDSTRING,0,LPARAM(path.c_str()));}
+    // local counters are listed without the computer, as on Windows 11
+    Text local=localMachine();
+    for(auto& s:p.chart.series){Text path=s.path();if(!_wcsicmp(s.machine.c_str(),local.c_str()))path=path.substr(s.machine.size());SendMessageW(list,LB_ADDSTRING,0,LPARAM(path.c_str()));}
     if(p.selected<p.chart.series.size())SendMessageW(list,LB_SETSEL,TRUE,LPARAM(p.selected));
     SendMessageW(list,LB_SETHORIZONTALEXTENT,1200,0);
 }

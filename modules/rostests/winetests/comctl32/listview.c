@@ -7934,6 +7934,208 @@ static void test_getitemrect_zero_advance(void)
     DestroyWindow(hwnd);
 }
 
+/* Owner-data icon view: every cell the control erases for a focus or hot change is asked for its
+ * text again and is not left blank (the Character Map grid went blank around the hovered cell). */
+
+#define REPAINT_ITEMS 20
+#define REPAINT_COLS 5
+#define REPAINT_CELL_CX 72
+#define REPAINT_CELL_CY 64
+
+static BOOL repaint_requested[REPAINT_ITEMS];
+
+static LRESULT WINAPI repaint_parent_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_NOTIFY && lParam)
+    {
+        NMLVDISPINFOW *di = (NMLVDISPINFOW *)lParam;
+
+        if (di->hdr.code == LVN_GETDISPINFOW)
+        {
+            if (di->item.mask & LVIF_TEXT)
+            {
+                if (di->item.iItem >= 0 && di->item.iItem < REPAINT_ITEMS)
+                    repaint_requested[di->item.iItem] = TRUE;
+                if (di->item.cchTextMax >= 8)
+                    wsprintfW(di->item.pszText, L"Cell%d", di->item.iItem);
+            }
+            if (di->item.mask & LVIF_IMAGE) di->item.iImage = 0;
+            if (di->item.mask & LVIF_STATE) di->item.state = 0;
+            return 0;
+        }
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+/* The item's cell as laid out by autoarrange: its position plus the icon spacing. */
+static void repaint_cell(HWND list, int item, RECT *cell)
+{
+    POINT pos = { 0, 0 };
+    DWORD spacing = (DWORD)SendMessageW(list, LVM_GETITEMSPACING, FALSE, 0);
+
+    SendMessageW(list, LVM_GETITEMPOSITION, item, (LPARAM)&pos);
+    SetRect(cell, pos.x, pos.y, pos.x + LOWORD(spacing), pos.y + HIWORD(spacing));
+}
+
+/* TRUE when any pixel of the item's label rectangle differs from the list background. */
+static BOOL repaint_label_has_ink(HWND list, int item, COLORREF back)
+{
+    RECT label, client;
+    HDC hdc;
+    int x, y;
+    BOOL ink = FALSE;
+
+    SetRect(&label, LVIR_LABEL, 0, 0, 0);
+    if (!SendMessageW(list, LVM_GETITEMRECT, item, (LPARAM)&label)) return TRUE;
+    GetClientRect(list, &client);
+    if (!IntersectRect(&label, &label, &client)) return TRUE;
+    hdc = GetDC(list);
+    for (y = label.top; y < label.bottom && !ink; y++)
+        for (x = label.left; x < label.right; x++)
+            if (GetPixel(hdc, x, y) != back) { ink = TRUE; break; }
+    ReleaseDC(list, hdc);
+    return ink;
+}
+
+/* Paint what is pending and check that every cell the update region touched was asked for
+ * its text again and still shows something afterwards. */
+static void repaint_check(HWND list, const char *step, BOOL pixels, COLORREF back)
+{
+    HRGN update = CreateRectRgn(0, 0, 0, 0);
+    BOOL expected[REPAINT_ITEMS];
+    RECT cell;
+    int i, type, touched = 0;
+
+    type = GetUpdateRgn(list, update, FALSE);
+    for (i = 0; i < REPAINT_ITEMS; i++)
+    {
+        repaint_cell(list, i, &cell);
+        expected[i] = type != NULLREGION && type != ERROR && RectInRegion(update, &cell);
+        if (expected[i]) touched++;
+    }
+    DeleteObject(update);
+    trace("%s: update region type %d touches %d cells\n", step, type, touched);
+
+    memset(repaint_requested, 0, sizeof(repaint_requested));
+    UpdateWindow(list);
+
+    for (i = 0; i < REPAINT_ITEMS; i++)
+    {
+        if (expected[i])
+            ok(repaint_requested[i], "%s: cell %d was erased but its text was not requested\n", step, i);
+        if (pixels)
+            ok(repaint_label_has_ink(list, i, back), "%s: cell %d label is blank\n", step, i);
+    }
+}
+
+static void repaint_hover(HWND list, int item)
+{
+    RECT cell;
+
+    repaint_cell(list, item, &cell);
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM((cell.left + cell.right) / 2, (cell.top + cell.bottom) / 2));
+}
+
+static void repaint_focus(HWND list, int item)
+{
+    LVITEMW lvi = { 0 };
+
+    lvi.stateMask = LVIS_FOCUSED | LVIS_SELECTED;
+    lvi.state = LVIS_FOCUSED | LVIS_SELECTED;
+    SendMessageW(list, LVM_SETITEMSTATE, item, (LPARAM)&lvi);
+}
+
+static void test_ownerdata_icon_repaint(void)
+{
+    WNDCLASSW cls = { 0 };
+    HWND parent, list;
+    HIMAGELIST himl;
+    RECT rc;
+    POINT pt;
+    COLORREF back;
+    BOOL pixels;
+    int i;
+
+    cls.lpfnWndProc = repaint_parent_proc;
+    cls.hInstance = GetModuleHandleW(NULL);
+    cls.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    cls.lpszClassName = L"ListViewOwnerDataRepaintParent";
+    ok(RegisterClassW(&cls) != 0, "RegisterClassW failed, error %lu\n", GetLastError());
+
+    SetRect(&rc, 0, 0, REPAINT_COLS * REPAINT_CELL_CX, (REPAINT_ITEMS / REPAINT_COLS) * REPAINT_CELL_CY);
+    AdjustWindowRect(&rc, WS_POPUP | WS_CAPTION, FALSE);
+    parent = CreateWindowExW(0, cls.lpszClassName, L"repaint", WS_POPUP | WS_CAPTION | WS_VISIBLE,
+                             40, 40, rc.right - rc.left, rc.bottom - rc.top, NULL, NULL, cls.hInstance, NULL);
+    ok(parent != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!parent) return;
+    GetClientRect(parent, &rc);
+    list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_OWNERDATA |
+                           LVS_AUTOARRANGE | LVS_SINGLESEL | LVS_SHOWSELALWAYS,
+                           0, 0, rc.right, rc.bottom, parent, NULL, cls.hInstance, NULL);
+    ok(list != NULL, "creating the list view failed, error %lu\n", GetLastError());
+    if (!list)
+    {
+        DestroyWindow(parent);
+        return;
+    }
+
+    himl = ImageList_Create(32, 32, ILC_COLOR32 | ILC_MASK, 1, 1);
+    ImageList_AddIcon(himl, LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION));
+    SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)himl);
+    SendMessageW(list, LVM_SETICONSPACING, 0, MAKELONG(REPAINT_CELL_CX, REPAINT_CELL_CY));
+    SendMessageW(list, LVM_SETITEMCOUNT, REPAINT_ITEMS, 0);
+    back = (COLORREF)SendMessageW(list, LVM_GETBKCOLOR, 0, 0);
+    if (back == CLR_NONE) back = GetSysColor(COLOR_WINDOW);
+
+    SetForegroundWindow(parent);
+    SetFocus(list);
+    UpdateWindow(parent);
+
+    /* pixel checks need the list on screen and uncovered */
+    pt.x = rc.right / 2;
+    pt.y = rc.bottom / 2;
+    ClientToScreen(list, &pt);
+    pixels = WindowFromPoint(pt) == list;
+    for (i = 0; pixels && i < REPAINT_ITEMS; i++)
+        if (!repaint_label_has_ink(list, i, back)) pixels = FALSE;
+    if (!pixels) skip("list view not readable on screen, checking text requests only\n");
+
+    memset(repaint_requested, 0, sizeof(repaint_requested));
+
+    /* focus and selection moving between cells: the focused icon label is measured unclipped */
+    repaint_focus(list, 7);
+    repaint_check(list, "focus 7", pixels, back);
+    repaint_focus(list, 8);
+    repaint_check(list, "focus 8", pixels, back);
+    repaint_focus(list, 13);
+    repaint_check(list, "focus 13", pixels, back);
+    repaint_focus(list, 7);
+    repaint_check(list, "focus 7 again", pixels, back);
+
+    /* the pointer passing over cells: the themed hot item is invalidated on each change */
+    repaint_hover(list, 8);
+    repaint_check(list, "hover 8", pixels, back);
+    repaint_hover(list, 13);
+    repaint_check(list, "hover 13", pixels, back);
+    repaint_hover(list, 2);
+    repaint_check(list, "hover 2", pixels, back);
+    repaint_hover(list, 12);
+    repaint_check(list, "hover 12", pixels, back);
+    SendMessageW(list, WM_MOUSELEAVE, 0, 0);
+    repaint_check(list, "leave", pixels, back);
+
+    /* the focused cell hovered, then its neighbours */
+    repaint_hover(list, 7);
+    repaint_check(list, "hover focused 7", pixels, back);
+    repaint_hover(list, 6);
+    repaint_check(list, "hover 6", pixels, back);
+    repaint_hover(list, 12);
+    repaint_check(list, "hover 12 below focused", pixels, back);
+
+    DestroyWindow(parent);
+    UnregisterClassW(cls.lpszClassName, cls.hInstance);
+}
+
 START_TEST(listview)
 {
     ULONG_PTR ctx_cookie;
@@ -7970,6 +8172,7 @@ START_TEST(listview)
     test_sorting();
     test_ownerdata();
     test_ownerdata_multiselect();
+    test_ownerdata_icon_repaint();
     test_norecompute();
     test_nosortheader();
     test_setredraw();
@@ -8038,6 +8241,7 @@ START_TEST(listview)
     test_sorting();
     test_ownerdata();
     test_ownerdata_multiselect();
+    test_ownerdata_icon_repaint();
     test_norecompute();
     test_nosortheader();
     test_indentation();

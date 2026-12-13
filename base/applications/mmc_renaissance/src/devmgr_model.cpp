@@ -65,11 +65,12 @@ std::vector<Item> build(View view,bool showHidden){
         break;}
     case View::ByConnection:{
         DEVINST top=0;if(CM_Locate_DevNodeW(&top,nullptr,CM_LOCATE_DEVNODE_NORMAL)!=CR_SUCCESS)break;
+        {wchar_t id[MAX_DEVICE_ID_LEN]{};if(CM_Get_Device_IDW(top,id,MAX_DEVICE_ID_LEN,0)==CR_SUCCESS)v[size_t(root)].instance=id;} // the computer item is the root devnode
         std::map<DEVINST,const Dev*> byNode;for(auto& d:devs)byNode[d.node]=&d;
         std::vector<std::pair<DEVINST,int>> work{{top,root}};
         while(!work.empty()&&v.size()<8192){auto [n,parent]=work.back();work.pop_back();DEVINST c=0;std::vector<std::pair<DEVINST,int>> kids;
             for(bool ok=CM_Get_Child(&c,n,0)==CR_SUCCESS;ok;ok=CM_Get_Sibling(&c,c,0)==CR_SUCCESS){auto it=byNode.find(c);
-                ULONG st=0,pr=0;if(it==byNode.end()&&!showHidden&&CM_Get_DevNode_Status(&st,&pr,c,0)==CR_SUCCESS&&(st&DN_NO_SHOW_IN_DM))continue;
+                ULONG st=0,pr=0;if(it==byNode.end()&&!showHidden&&CM_Get_DevNode_Status(&st,&pr,c,0)==CR_SUCCESS&&(st&DN_NO_SHOW_IN_DM)){kids.push_back({c,parent});continue;} // hidden: its children hang from the nearest shown node
                 int k=it!=byNode.end()?add(v,it->second->label,parent,2,it->second):add(v,nodeLabel(c),parent,2,nullptr,nodeClass(c));
                 if(it==byNode.end()){wchar_t id[MAX_DEVICE_ID_LEN]{};CM_Get_Device_IDW(c,id,MAX_DEVICE_ID_LEN,0);v[size_t(k)].instance=id;}
                 kids.push_back({c,k});}
@@ -157,10 +158,12 @@ void rollBack(const Text& instance,bool* restart){
     RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"InfSection",RRF_RT_REG_SZ,nullptr,section,&m);
     Selected s;open(s,instance);SP_DEVINSTALL_PARAMS_W p{sizeof(p)};SetupDiGetDeviceInstallParamsW(s.set.h,&s.d,&p);
     Text path=wcschr(inf,L'\\')?Text(inf):infDir()+L"\\"+inf;lstrcpynW(p.DriverPath,path.c_str(),MAX_PATH);p.Flags|=DI_ENUMSINGLEINF;p.FlagsEx|=DI_FLAGSEX_ALLOWEXCLUDEDDRVS;
-    SetupDiSetDeviceInstallParamsW(s.set.h,&s.d,&p);SetupDiBuildDriverInfoList(s.set.h,&s.d,SPDIT_CLASSDRIVER);
-    for(DWORD i=0;i<4096;++i){SP_DRVINFO_DATA_W di{sizeof(di)};if(!SetupDiEnumDriverInfoW(s.set.h,&s.d,SPDIT_CLASSDRIVER,i,&di))break;auto c=choiceOf(s,di);
-        if(!*section||!_wcsicmp(c.section.c_str(),section)){wincheck(SetupDiSetSelectedDriverW(s.set.h,&s.d,&di)!=FALSE,L"Select previous driver");install(s,restart);
-            RegDeleteKeyW(HKEY_LOCAL_MACHINE,key.c_str());return;}}
+    SetupDiSetDeviceInstallParamsW(s.set.h,&s.d,&p);
+    // the compatible list first: its entries carry the matching device ID the install records
+    for(DWORD type:{DWORD(SPDIT_COMPATDRIVER),DWORD(SPDIT_CLASSDRIVER)}){SetupDiBuildDriverInfoList(s.set.h,&s.d,type);
+        for(DWORD i=0;i<4096;++i){SP_DRVINFO_DATA_W di{sizeof(di)};if(!SetupDiEnumDriverInfoW(s.set.h,&s.d,type,i,&di))break;auto c=choiceOf(s,di);
+            if(!*section||!_wcsicmp(c.section.c_str(),section)){wincheck(SetupDiSetSelectedDriverW(s.set.h,&s.d,&di)!=FALSE,L"Select previous driver");install(s,restart);
+                RegDeleteKeyW(HKEY_LOCAL_MACHINE,key.c_str());return;}}}
     throw Failure{L"The previous driver package is no longer available",ERROR_FILE_NOT_FOUND,false};}
 std::vector<Text> addDrivers(const Text& folder,bool recurse){
     std::vector<Text> staged;

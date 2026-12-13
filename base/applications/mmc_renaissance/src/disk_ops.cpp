@@ -205,7 +205,7 @@ void writeGpt(DWORD disk, const DiskLayout& layout, const std::vector<DiskPartit
     info->Gpt.DiskId=layout.diskId; info->Gpt.StartingUsableOffset.QuadPart=LONGLONG(layout.firstUsable); info->Gpt.UsableLength.QuadPart=LONGLONG(layout.lastUsable-layout.firstUsable); info->Gpt.MaxPartitionCount=128;
     for(size_t i=0;i<parts.size();++i){auto& e=info->PartitionEntry[i]; auto& p=parts[i]; e.PartitionStyle=PARTITION_STYLE_GPT; e.RewritePartition=TRUE;
         e.StartingOffset.QuadPart=LONGLONG(p.offset); e.PartitionLength.QuadPart=LONGLONG(p.length); e.PartitionNumber=DWORD(i+1);
-        e.Gpt.PartitionType=p.gptType; e.Gpt.PartitionId=p.gptId; e.Gpt.Attributes=p.attributes; wcsncpy_s(e.Gpt.Name, p.name.c_str(), _TRUNCATE);}
+        e.Gpt.PartitionType=p.gptType; e.Gpt.PartitionId=p.gptId; e.Gpt.Attributes=p.attributes; lstrcpynW(e.Gpt.Name, p.name.c_str(), int(sizeof(e.Gpt.Name) / sizeof(e.Gpt.Name[0])));}
     wincheck(control(d.h, IOCTL_DISK_SET_DRIVE_LAYOUT_EX, buffer.data(), DWORD(buffer.size()), nullptr, 0), L"Write disk layout (GPT)");
     control(d.h, IOCTL_DISK_UPDATE_PROPERTIES, nullptr, 0, nullptr, 0);}
 // MBR with an extended partition: four primary slots, then one group of four per logical drive

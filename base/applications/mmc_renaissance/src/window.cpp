@@ -121,7 +121,13 @@ private:
         Text host=target.machine.empty()?Text{}:L"\\\\"+target.machine;GUID g{};DWORD n=0;int i=-1;
         if(!r.type.empty()&&SetupDiClassGuidsFromNameExW(r.type.c_str(),&g,1,&n,host.empty()?nullptr:host.c_str(),nullptr)&&n)i=addClassIcon(g);
         rowIcons.push_back({r.type,i});return i;}
-    void syncListIcons(){ListView_SetImageList(list,active->id==Module::Devices?iconList():nullptr,LVSIL_SMALL);}
+    HIMAGELIST levelIcons{}; // Event Viewer: one icon per event level (error, warning, information)
+    HIMAGELIST eventLevelIcons(){
+        if(!levelIcons){int s=GetSystemMetrics(SM_CXSMICON);levelIcons=ImageList_Create(s,s,ILC_COLOR32|ILC_MASK,3,0);
+            for(auto id:{IDI_ERROR,IDI_WARNING,IDI_INFORMATION}){auto i=HICON(LoadImageW(nullptr,id,IMAGE_ICON,s,s,LR_SHARED));if(i)ImageList_AddIcon(levelIcons,i);else ImageList_AddIcon(levelIcons,LoadIconW(nullptr,id));}}
+        return levelIcons;}
+    static int levelImage(const Row& r){if(r.cells.empty())return I_IMAGENONE;auto& l=r.cells[0];return l==L"Critical"||l==L"Error"?0:l==L"Warning"?1:2;}
+    void syncListIcons(){ListView_SetImageList(list,active->id==Module::Devices?iconList():active->id==Module::Events?eventLevelIcons():nullptr,LVSIL_SMALL);}
     void loadIcons(){
         TreeView_SetImageList(tree,nullptr,TVSIL_NORMAL);ListView_SetImageList(list,nullptr,LVSIL_SMALL);if(icons){ImageList_Destroy(icons);icons=nullptr;}
         rowIcons.clear();guidIcons.clear();navIcon.assign(nav.size(),-1);static const GUID none{};
@@ -216,7 +222,7 @@ private:
         for(size_t i=0;i<rows.size();++i){auto& v=rows[i];if(!category.empty()&&_wcsicmp(v.type.c_str(),category.c_str()))continue;bool hit=match(v.name)||match(v.type)||match(v.value);for(auto& c:v.cells)hit=hit||match(c);if(hit)shown.push_back(i);}
         ListView_SetItemState(list,-1,0,LVIS_SELECTED|LVIS_FOCUSED);ListView_SetItemCountEx(list,int(shown.size()),0);InvalidateRect(list,nullptr,FALSE);
         Text msg=loading?L"Reading system data…":!failure.empty()?failure:std::to_wstring(shown.size())+L" of "+std::to_wstring(rows.size())+L" returned items";
-        if(!loading&&failure.empty()&&active->id==Module::Events)msg+=L" · latest 128 records · "+target.channel;
+        if(!loading&&failure.empty()&&active->id==Module::Events)msg=(target.view.empty()?target.channel:Text(L"Custom view"))+L"   Number of events: "+std::to_wstring(rows.size())+(shown.size()!=rows.size()?L" ("+std::to_wstring(shown.size())+L" shown)":L"")+(rows.size()>=1000?L" · latest 1000 events":L"");
         if(rows.size()>=4096)msg+=L" · result limit reached";
         SetWindowTextW(status,msg.c_str());NotifyWinEvent(EVENT_OBJECT_NAMECHANGE,status,OBJID_CLIENT,CHILDID_SELF);
     }
@@ -362,7 +368,7 @@ private:
                 if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed){setColumns();syncListIcons();}cpu.reset();layout();refresh();}
             if(n->idFrom==List&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&(c->uNewState&LVIS_SELECTED)&&!(c->uOldState&LVIS_SELECTED))showPreview();}
             if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;
-                if((item.mask&LVIF_IMAGE)&&item.iItem>=0&&size_t(item.iItem)<shown.size())item.iImage=active->id==Module::Devices?rowIcon(rows[shown[item.iItem]]):I_IMAGENONE;
+                if((item.mask&LVIF_IMAGE)&&item.iItem>=0&&size_t(item.iItem)<shown.size())item.iImage=active->id==Module::Devices?rowIcon(rows[shown[item.iItem]]):active->id==Module::Events?levelImage(rows[shown[item.iItem]]):I_IMAGENONE;
                 if((item.mask&LVIF_TEXT)&&item.iItem>=0&&size_t(item.iItem)<shown.size()){auto& r=rows[shown[item.iItem]];static const Text none;size_t k=size_t(item.iSubItem);
                     auto& s=!r.cells.empty()?(k<r.cells.size()?r.cells[k]:none):k==0?r.name:k==1?r.type:k==2?r.value:none;lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);}}
             if(n->idFrom==List&&(n->code==NM_DBLCLK||n->code==NM_RETURN))command(Properties);return 0;}
@@ -379,7 +385,7 @@ private:
         case WM_DESTROY:{std::lock_guard guard(worker->lock);worker->quit=true;++worker->serial;worker->cv.notify_one();PostQuitMessage(0);return 0;}
         }return DefWindowProcW(h,m,w,l);
     }
-public:~Window(){if(font)DeleteObject(font);if(brush)DeleteObject(brush);if(icons)ImageList_Destroy(icons);}
+public:~Window(){if(font)DeleteObject(font);if(brush)DeleteObject(brush);if(icons)ImageList_Destroy(icons);if(levelIcons)ImageList_Destroy(levelIcons);}
 };
 }
 int show(const Snapin& s,Target target,WorkspaceView view){

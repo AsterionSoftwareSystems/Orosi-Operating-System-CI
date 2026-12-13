@@ -1,4 +1,6 @@
 #include "console.hpp"
+#include "secpol.hpp"
+#include "lusrmgr.hpp"
 #include "msinfo.hpp"
 #include <ntsecapi.h>
 #include <lm.h>
@@ -259,52 +261,112 @@ int wmain(int argc,wchar_t** argv){
             std::wcout<<L"gpedit-policy independent readback ok: decimal 1/0/removed, Both under Computer -> machine hive 1/0/removed, string on/deleted, text value stored/removed"<<std::endl;
             CoUninitialize();return 0;
         }
-        if(argc!=1&&!(argc==2&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read")))return 23;
+        if(argc!=1&&!((argc==2||argc==3)&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read"||Text(argv[1])==L"secpol-write"||Text(argv[1])==L"lusrmgr-write"||Text(argv[1])==L"lusrmgr-probe"||(argc==3&&Text(argv[1])==L"lusrmgr-sheet"))))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));wincheck(GetComputerNameW(name,&length)!=0,L"Local computer name");Target target{name,false};
             auto svc=inspect(Module::Services,target,[]{return false;});
             if(svc.empty())return 11;
             std::wcout<<L"Named computer SCM returned "<<svc.size()<<L" services.\n";return 0;
         }
-        if(argc==2&&Text(argv[1])==L"secpol-read"){
-            // Orosi VM readback for the Local Security Policy read tree. Beyond structure, it compares
-            // the module's values with INDEPENDENT OS reads (NetUserModalsGet / LsaEnumerate* called
-            // here, not through the console's inspect path) per Dwight's acceptance rule.
+        if(argc>=2&&(Text(argv[1])==L"lusrmgr-probe"||Text(argv[1])==L"lusrmgr-sheet")){
+            Text name=argc==3?argv[2]:L"Administrator";std::wcout<<L"probe: readUser "<<name<<std::endl;auto u=readUser({},name);
+            std::wcout<<L"probe: full=["<<u.fullName<<L"] comment=["<<u.comment<<L"] flags="<<u.flags<<L" expired="<<u.mustChangePassword<<L" profile=["<<u.profile<<L"] script=["<<u.script<<L"] home=["<<u.homeDir<<L"] drive=["<<u.homeDrive<<L"]"<<std::endl;
+            std::wcout<<L"probe: userGroups"<<std::endl;auto ug=userGroups({},name);for(auto& g:ug)std::wcout<<L"  member of "<<g<<std::endl;
+            std::wcout<<L"probe: groupMembers Administrators"<<std::endl;for(auto& m:groupMembers({},L"Administrators"))std::wcout<<L"  "<<m.name<<L" sid bytes "<<m.sid.size()<<std::endl;
+            std::wcout<<L"probe: groupComment Administrators ["<<groupComment({},L"Administrators")<<L"]"<<std::endl;
+            if(Text(argv[1])==L"lusrmgr-sheet"){std::wcout<<L"probe: showUserProperties"<<std::endl;bool changed=showUserProperties(nullptr,{},name);std::wcout<<L"probe: sheet closed, changed="<<changed<<std::endl;
+                std::wcout<<L"probe: showGroupProperties"<<std::endl;changed=showGroupProperties(nullptr,{},L"Administrators");std::wcout<<L"probe: group sheet closed, changed="<<changed<<std::endl;}
+            std::wcout<<L"lusrmgr-probe ok"<<std::endl;CoUninitialize();return 0;
+        }
+        if(argc==2&&Text(argv[1])==L"lusrmgr-write"){
+            // Orosi VM roundtrip for Local Users and Groups: the Windows 11 tree rows, then a disposable user and group
+            // through the module's own calls, each step read back with an INDEPENDENT NetAPI call, and everything deleted.
+            auto rows=inspect(Module::Users,{},[]{return false;});int users=0,groups=0,folders=0;
+            for(auto& r:rows){if(r.value==L"folder")++folders;else if(r.type==L"User"){if(r.cells.size()!=3)return 70;++users;}else if(r.type==L"Group"){if(r.cells.size()!=2)return 70;++groups;}}
+            if(folders!=2||!users||!groups)return 71;
+            Text u=L"OrosiTstU"+std::to_wstring(GetTickCount()%100000),g=L"OrosiTstG"+std::to_wstring(GetTickCount()%100000);
+            LocalUser nu;nu.name=u;nu.fullName=L"Orosi Test User";nu.comment=L"created by lusrmgr-write";nu.mustChangePassword=true;createUser({},nu,L"Tst#Pass1234x");std::wcout<<L"step: created "<<u<<std::endl;
+            int rc=0;try{
+                LPBYTE b=nullptr;if(NetUserGetInfo(nullptr,u.c_str(),3,&b))throw 72;auto i3=reinterpret_cast<USER_INFO_3*>(b);
+                if(Text(i3->usri3_full_name)!=L"Orosi Test User"||Text(i3->usri3_comment)!=L"created by lusrmgr-write"||!i3->usri3_password_expired){std::wcout<<L"level 3: full=["<<(i3->usri3_full_name?i3->usri3_full_name:L"")<<L"] comment=["<<(i3->usri3_comment?i3->usri3_comment:L"")<<L"] expired="<<i3->usri3_password_expired<<std::endl;NetApiBufferFree(b);throw 73;}NetApiBufferFree(b);std::wcout<<L"step: level 3 ok"<<std::endl;
+                auto before=readUser({},u);auto after=before;after.fullName=L"Renamed Full";after.flags|=UF_ACCOUNTDISABLE|UF_DONT_EXPIRE_PASSWD;after.mustChangePassword=false;after.profile=L"C:\\Profiles\\tst";after.script=L"logon.cmd";after.homeDrive=L"H:";after.homeDir=L"\\\\srv\\home";
+                std::wcout<<L"step: readUser ok"<<std::endl;writeUser({},before,after);std::wcout<<L"step: writeUser ok"<<std::endl;auto back=readUser({},u);
+                if(back.fullName!=L"Renamed Full"||!(back.flags&UF_ACCOUNTDISABLE)||!(back.flags&UF_DONT_EXPIRE_PASSWD)||back.mustChangePassword||back.profile!=L"C:\\Profiles\\tst"||back.script!=L"logon.cmd"||back.homeDrive!=L"H:"||back.homeDir!=L"\\\\srv\\home"){std::wcout<<L"user write/read mismatch: "<<back.fullName<<L" "<<back.flags<<L" "<<back.profile<<L" "<<back.script<<L" "<<back.homeDrive<<L" "<<back.homeDir<<L"\n";throw 74;}
+                std::wcout<<L"step: user roundtrip ok"<<std::endl;createGroup({},g,L"test group",{});std::wcout<<L"step: group created"<<std::endl;if(groupComment({},g)!=L"test group")throw 75;setGroupComment({},g,L"test group 2");if(groupComment({},g)!=L"test group 2")throw 76;
+                auto sid=accountSid({},u);addGroupMembers({},g,{sid});auto members=groupMembers({},g);if(members.size()!=1||members[0].name.find(u)==Text::npos)throw 77;
+                std::wcout<<L"step: members ok"<<std::endl;auto ug=userGroups({},u);std::wcout<<L"step: userGroups ok"<<std::endl;if(std::find(ug.begin(),ug.end(),g)==ug.end())throw 78;
+                LPBYTE mb=nullptr;DWORD n=0,total=0;DWORD_PTR res=0;if(NetLocalGroupGetMembers(nullptr,g.c_str(),3,&mb,65536,&n,&total,&res)!=NERR_Success||n!=1)throw 79;NetApiBufferFree(mb); // independent
+                removeGroupMembers({},g,{sid});if(!groupMembers({},g).empty())throw 80;
+                setPassword({},u,L"Other#Pass5678y");
+                Text u2=u+L"r";renameAccount({},u,u2,false);if(NetUserGetInfo(nullptr,u2.c_str(),0,&b)){throw 81;}NetApiBufferFree(b);u=u2;
+                Text g2=g+L"r";renameAccount({},g,g2,true);if(NetLocalGroupGetInfo(nullptr,g2.c_str(),0,&b)){throw 82;}NetApiBufferFree(b);g=g2;
+            }catch(int code){rc=code;}catch(const Failure& f){std::wcout<<describe(f)<<L"\n";rc=83;}
+            try{deleteAccount({},g,true);}catch(const Failure&){if(!rc)rc=84;}try{deleteAccount({},u,false);}catch(const Failure&){if(!rc)rc=85;}
+            {LPBYTE b=nullptr;if(!NetUserGetInfo(nullptr,u.c_str(),0,&b)){NetApiBufferFree(b);if(!rc)rc=86;}if(!NetLocalGroupGetInfo(nullptr,g.c_str(),0,&b)){NetApiBufferFree(b);if(!rc)rc=87;}}
+            if(rc){std::wcout<<L"lusrmgr-write failed rc="<<rc<<L"\n";return rc;}
+            std::wcout<<L"lusrmgr-write ok: "<<users<<L" users, "<<groups<<L" groups; user create/properties/profile/password/rename/delete, group create/comment/members/rename/delete\n";
+            CoUninitialize();return 0;
+        }
+        if(argc==2&&(Text(argv[1])==L"secpol-read"||Text(argv[1])==L"secpol-write")){
+            // Orosi VM readback for the Local Security Policy table: the Windows 11 tree (8 password, 4 lockout,
+            // 9 audit, 45 user rights, the Security Options), every leaf with a Security Setting, and the module's
+            // values compared with INDEPENDENT OS reads (NetUserModalsGet / LsaEnumerate* called here, not
+            // through the console's path). secpol-write adds write/read/restore roundtrips per storage.
             auto rows=inspect(Module::Security,{},[]{return false;});
             if(rows.empty())return 30;
-            auto hasType=[&](const Text& t){for(auto& r:rows)if(r.type==t)return true;return false;};
-            if(!hasType(L"Password Policy")||!hasType(L"Account Lockout Policy")||
-               !hasType(L"Audit Policy")||!hasType(L"User Rights Assignment"))return 31;
-            auto moduleValue=[&](const wchar_t* type,const wchar_t* name)->const Text*{for(auto& r:rows)if(r.type==type&&r.name==name)return &r.value;return nullptr;};
-            int rightsRows=0;for(auto& r:rows)if(r.type==L"User Rights Assignment")++rightsRows;
-            if(rightsRows!=29)return 32;
+            auto count=[&](const wchar_t* cat){int n=0;for(auto& r:rows)if(r.type==cat&&r.value!=L"folder")++n;return n;};
+            if(count(L"Password Policy")!=8||count(L"Account Lockout Policy")!=4||count(L"Audit Policy")!=9||count(L"User Rights Assignment")!=45||count(L"Security Options")<80)return 31;
+            int folders=0;for(auto& r:rows)if(r.value==L"folder")++folders;if(folders!=7)return 40;
+            for(auto& r:rows){if(r.value==L"folder")continue;auto sp=findSecurityPolicy(r);if(r.cells.size()!=2||!sp)return 41;if(r.cells[1].empty()&&sp->kind!=SecKind::Right)return 41; /* a right nobody holds is blank, as on Windows */if(r.cells[1].rfind(L"Unavailable",0)==0){std::wcout<<L"unavailable: "<<r.name<<L" : "<<r.cells[1]<<L"\n";}}
+            auto rowOf=[&](const wchar_t* cat,const wchar_t* name)->const Row*{for(auto& r:rows)if(r.type==cat&&r.name==name)return &r;return nullptr;};
             // Independent readback #1: minimum password length, straight from NetUserModalsGet(0).
             LPBYTE buf0=nullptr;if(NetUserModalsGet(nullptr,0,&buf0)!=NERR_Success||!buf0)return 33;
             DWORD trueMinLen=reinterpret_cast<USER_MODALS_INFO_0*>(buf0)->usrmod0_min_passwd_len;NetApiBufferFree(buf0);
-            const Text* lenCell=moduleValue(L"Password Policy",L"Minimum password length");
-            if(!lenCell)return 34;
-            unsigned shown=0;for(wchar_t c:*lenCell){if(c<L'0'||c>L'9')break;shown=shown*10+unsigned(c-L'0');}
-            if(shown!=trueMinLen)return 35;
+            auto lenRow=rowOf(L"Password Policy",L"Minimum password length");if(!lenRow)return 34;
+            if(lenRow->value!=std::to_wstring(trueMinLen)||lenRow->cells[1]!=std::to_wstring(trueMinLen)+L" characters")return 35;
             // Independent readback #2: SeChangeNotifyPrivilege holders, straight from LsaEnumerateAccountsWithUserRight.
             LSA_OBJECT_ATTRIBUTES oa{};oa.Length=sizeof(oa);LSA_HANDLE lsa=nullptr;
             if(LsaOpenPolicy(nullptr,&oa,POLICY_VIEW_LOCAL_INFORMATION|POLICY_LOOKUP_NAMES,&lsa))return 36;
             const wchar_t* rn=L"SeChangeNotifyPrivilege";LSA_UNICODE_STRING right{};right.Buffer=const_cast<PWSTR>(rn);right.Length=USHORT(wcslen(rn)*sizeof(wchar_t));right.MaximumLength=right.Length;
-            PVOID listRaw=nullptr;ULONG count=0;NTSTATUS es=LsaEnumerateAccountsWithUserRight(lsa,&right,&listRaw,&count); // Orosi ntsecapi.h: 3rd arg is PVOID*
-            auto list=static_cast<LSA_ENUMERATION_INFORMATION*>(listRaw);
-            const Text* cnCell=moduleValue(L"User Rights Assignment",L"SeChangeNotifyPrivilege");
-            int verdict=0;
-            std::set<Text> osHolders,modHolders; // compare the module cell to a set built independently, same format
-            if(!es&&list)for(ULONG i=0;i<count;++i){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE su{};
+            PVOID listRaw=nullptr;ULONG count2=0;NTSTATUS es=LsaEnumerateAccountsWithUserRight(lsa,&right,&listRaw,&count2);auto list=static_cast<LSA_ENUMERATION_INFORMATION*>(listRaw);
+            auto cnRow=rowOf(L"User Rights Assignment",L"Bypass traverse checking");int verdict=0;std::set<Text> osHolders,modHolders;
+            if(!es&&list)for(ULONG i=0;i<count2;++i){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE su{};
                 if(LookupAccountSidW(nullptr,list[i].Sid,acct,&a,dom,&b,&su))osHolders.insert((*dom?Text(dom)+L"\\":Text())+acct);
                 else{LPWSTR sid=nullptr;if(ConvertSidToStringSidW(list[i].Sid,&sid)){osHolders.insert(sid);LocalFree(sid);}else osHolders.insert(L"(unresolved SID)");}}
-            if(cnCell)for(size_t p=0;p<=cnCell->size();){size_t c=cnCell->find(L", ",p);Text it=cnCell->substr(p,c==Text::npos?Text::npos:c-p);if(!it.empty())modHolders.insert(it);if(c==Text::npos)break;p=c+2;}
-            std::wcout<<L"DIAG SeChangeNotify es="<<es<<L" count="<<count<<L" module=["<<(cnCell?*cnCell:Text(L"<none>"))<<L"] os#="<<osHolders.size()<<L" mod#="<<modHolders.size()<<std::endl;
-            if(!cnCell)verdict=37;
-            else if(es&&count==0&&!cnCell->empty())verdict=39;
-            else if(osHolders!=modHolders)verdict=38;
-            if(listRaw)LsaFreeMemory(listRaw);LsaClose(lsa);
-            if(verdict)return verdict;
-            std::wcout<<L"secpol-read independent readback ok: minlen="<<trueMinLen<<L" SeChangeNotify holders="<<count<<L"\n";
+            if(cnRow)for(size_t p=0;p<=cnRow->value.size();){size_t c=cnRow->value.find(L", ",p);Text it=cnRow->value.substr(p,c==Text::npos?Text::npos:c-p);if(!it.empty())modHolders.insert(it);if(c==Text::npos)break;p=c+2;}
+            std::wcout<<L"DIAG SeChangeNotify es="<<es<<L" count="<<count2<<L" module=["<<(cnRow?cnRow->value:Text(L"<none>"))<<L"] os#="<<osHolders.size()<<L" mod#="<<modHolders.size()<<std::endl;
+            if(!cnRow)verdict=37;else if(es&&count2==0&&!cnRow->value.empty())verdict=39;else if(osHolders!=modHolders)verdict=38;
+            if(listRaw)LsaFreeMemory(listRaw);LsaClose(lsa);if(verdict)return verdict;
+            // Independent readback #3: a registry option (DisableCAD) straight from the registry.
+            auto cadRow=rowOf(L"Security Options",L"Interactive logon: Do not require CTRL+ALT+DEL");if(!cadRow)return 42;
+            {HKEY k=nullptr;DWORD v=0,n=4,type=0;Text expect=L"Not Defined";
+                if(!RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",0,KEY_QUERY_VALUE,&k)){if(!RegQueryValueExW(k,L"DisableCAD",nullptr,&type,reinterpret_cast<LPBYTE>(&v),&n)&&type==REG_DWORD)expect=v?L"Enabled":L"Disabled";RegCloseKey(k);}
+                if(cadRow->cells[1]!=expect){std::wcout<<L"DisableCAD module=["<<cadRow->cells[1]<<L"] registry=["<<expect<<L"]\n";return 43;}}
+            std::wcout<<L"secpol-read ok: "<<rows.size()<<L" rows, minlen="<<trueMinLen<<L" SeChangeNotify holders="<<count2<<L"\n";
+            if(Text(argv[1])==L"secpol-read"){CoUninitialize();return 0;}
+            // Roundtrips: write, independent read, restore. Each storage once.
+            auto policy=[&](const wchar_t* cat,const wchar_t* name)->const SecPolicy*{auto r=rowOf(cat,name);return r?findSecurityPolicy(*r):nullptr;};
+            auto roundtrip=[&](const wchar_t* cat,const wchar_t* name,const Text& next,int code,const Text& expect=Text())->int{auto p=policy(cat,name);if(!p)return code;Text before=readSecurityPolicy({},*p);
+                writeSecurityPolicy({},*p,next);Text after=readSecurityPolicy({},*p);writeSecurityPolicy({},*p,before);Text restored=readSecurityPolicy({},*p);
+                std::wcout<<name<<L": ["<<before<<L"] -> ["<<after<<L"] -> ["<<restored<<L"]\n";return after==(expect.empty()?next:expect)&&restored==before?0:code;};
+            if(int c=roundtrip(L"Password Policy",L"Minimum password age",L"1",50))return c;                                       // NetUserModalsSet 1003
+            {auto p=policy(L"Password Policy",L"Minimum password age");LPBYTE b=nullptr;writeSecurityPolicy({},*p,L"2");                 // independent: NetUserModalsGet sees 2 days
+                if(NetUserModalsGet(nullptr,0,&b)!=NERR_Success||reinterpret_cast<USER_MODALS_INFO_0*>(b)->usrmod0_min_passwd_age!=2*86400){std::wcout<<L"min age independent read failed\n";return 51;}NetApiBufferFree(b);writeSecurityPolicy({},*p,L"0");}
+            if(int c=roundtrip(L"Account Lockout Policy",L"Reset account lockout counter after",L"7",52))return c;                  // NetUserModalsSet 3
+            if(int c=roundtrip(L"Password Policy",L"Password must meet complexity requirements",L"Enabled",53))return c;             // SAM PasswordProperties
+            if(int c=roundtrip(L"Audit Policy",L"Audit policy change",L"Success, Failure",54))return c;                              // LsaSetInformationPolicy
+            {auto p=policy(L"Audit Policy",L"Audit policy change");writeSecurityPolicy({},*p,L"Failure");LSA_HANDLE h2=nullptr;LSA_OBJECT_ATTRIBUTES oa2{};oa2.Length=sizeof(oa2);
+                if(LsaOpenPolicy(nullptr,&oa2,POLICY_VIEW_AUDIT_INFORMATION,&h2))return 55;PVOID d=nullptr;if(LsaQueryInformationPolicy(h2,PolicyAuditEventsInformation,&d))return 55;
+                auto info=static_cast<POLICY_AUDIT_EVENTS_INFO*>(d);bool ok=info->MaximumAuditEventCount>5&&info->EventAuditingOptions[5]==POLICY_AUDIT_EVENT_FAILURE;LsaFreeMemory(d);LsaClose(h2);
+                writeSecurityPolicy({},*p,L"No auditing");if(!ok){std::wcout<<L"audit independent read failed\n";return 55;}}
+            if(int c=roundtrip(L"User Rights Assignment",L"Deny log on as a batch job",L"S-1-5-32-546",56,L"BUILTIN\\Guests"))return c; // read back resolved;                 // LsaAddAccountRights / LsaRemoveAccountRights (BUILTIN\Guests)
+            if(int c=roundtrip(L"Security Options",L"Interactive logon: Do not require CTRL+ALT+DEL",L"Enabled",58))return c;        // registry REG_DWORD toggle
+            if(int c=roundtrip(L"Security Options",L"Network access: Sharing and security model for local accounts",L"1",59))return c; // registry choice
+            if(int c=roundtrip(L"Security Options",L"Interactive logon: Message title for users attempting to log on",L"Orosi test title",60))return c; // REG_SZ
+            if(int c=roundtrip(L"Security Options",L"Network access: Shares that can be accessed anonymously",L"ALPHA\nBETA",61))return c; // REG_MULTI_SZ
+            if(int c=roundtrip(L"Security Options",L"Interactive logon: Machine inactivity limit",L"900",62))return c;               // registry number
+            if(int c=roundtrip(L"Security Options",L"Accounts: Guest account status",L"Enabled",63))return c;                       // NetUserSetInfo 1008
+            std::wcout<<L"secpol-write ok: modals, lockout, SAM flag, audit, rights, registry (toggle, choice, text, multi, number), account state\n";
             CoUninitialize();return 0;
         }
         if(catalog().size()!=14||!validMachine(L"lab-01.example.test")||validMachine(L"-bad")||validMachine(L"host/path")||quote(L"a b\\")!=L"\"a b\\\\\"")return 2;
@@ -316,7 +378,7 @@ int wmain(int argc,wchar_t** argv){
                 if(s.id==Module::Events&&!data.empty()&&eventDetails({},data.front()).find(L"EventRecordID")==Text::npos)return 14;
                 if(s.id==Module::Services&&readSetting(s.id,{},data.front()).empty())return 15;
                 if(s.id==Module::Certificates&&!data.empty()&&data.front().identity.size()!=20)return 16;
-                if(s.id==Module::Security){for(auto& row:data)if(!settingLabel(s.id,row).empty()&&readSetting(s.id,{},row).empty())return 17;}
+                if(s.id==Module::Security){for(auto& row:data)if(row.value!=L"folder"&&(row.cells.size()!=2||row.cells[1].empty()||!findSecurityPolicy(row)))return 17;}
                 ++actual;
             }catch(const Failure& f){
                 std::wcout<<s.title<<L" : "<<describe(f)<<L"\n";

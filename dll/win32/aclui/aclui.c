@@ -92,6 +92,9 @@ DestroySecurityPage(IN PSECURITY_PAGE sp)
     if (sp->OwnerSid != NULL)
         LocalFree((HLOCAL)sp->OwnerSid);
 
+    /* the page's own reference, taken in CreateSecurityPage */
+    sp->psi->lpVtbl->Release(sp->psi);
+
     HeapFree(GetProcessHeap(),
              0,
              sp);
@@ -532,6 +535,10 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
                 sp->OwnerSid = NULL;
             }
 
+            /* A descriptor may carry no owner (a share's permissions never do) */
+            if (OwnerSid == NULL)
+                goto ClearOwner;
+
             SidLen = GetLengthSid(OwnerSid);
             if (SidLen == 0)
                 goto ClearOwner;
@@ -620,6 +627,102 @@ ClearOwner:
     }
 }
 
+/* Allow and Deny of each permission for the selected principal, from its ACEs
+   that apply to the object itself: a permission is checked when every right
+   it stands for is granted (or denied); rights that come only through
+   inherited ACEs show greyed, as on Windows. */
+static VOID
+UpdateAceCheckBoxes(IN PSECURITY_PAGE sp,
+                    IN PPRINCIPAL_LISTITEM Principal)
+{
+    ACCESS_MASK Allow = 0, Deny = 0, AllowOwn = 0, DenyOwn = 0, Covered = 0;
+    PACE_ENTRY AceEntry;
+    INT Count, Index;
+
+    for (AceEntry = Principal->ACEs;
+         AceEntry != NULL;
+         AceEntry = AceEntry->Next)
+    {
+        PACE_HEADER AceHeader = (PACE_HEADER)(AceEntry + 1);
+        ACCESS_MASK Mask;
+        UCHAR AceFlags = AceHeader->AceFlags;
+
+        if (AceFlags & INHERIT_ONLY_ACE)
+            continue;
+
+        /* allowed and denied ACEs, object ones included, keep the mask right after the header */
+        Mask = ((PACCESS_ALLOWED_ACE)AceHeader)->Mask;
+        sp->psi->lpVtbl->MapGeneric(sp->psi,
+                                    NULL,
+                                    &AceFlags,
+                                    &Mask);
+
+        switch (AceHeader->AceType)
+        {
+            case ACCESS_ALLOWED_ACE_TYPE:
+            case ACCESS_ALLOWED_OBJECT_ACE_TYPE:
+                Allow |= Mask;
+                if (!(AceHeader->AceFlags & INHERITED_ACE))
+                    AllowOwn |= Mask;
+                break;
+
+            case ACCESS_DENIED_ACE_TYPE:
+            case ACCESS_DENIED_OBJECT_ACE_TYPE:
+                Deny |= Mask;
+                if (!(AceHeader->AceFlags & INHERITED_ACE))
+                    DenyOwn |= Mask;
+                break;
+        }
+    }
+
+    Count = (INT)SendMessage(sp->hAceCheckList,
+                             CLM_GETITEMCOUNT,
+                             0,
+                             0);
+    for (Index = 0; Index < Count; Index++)
+    {
+        ACCESS_MASK ItemMask;
+        DWORD State = CIS_NONE;
+
+        if (Index == sp->SpecialPermCheckIndex)
+            continue;
+
+        ItemMask = (ACCESS_MASK)SendMessage(sp->hAceCheckList,
+                                            CLM_GETITEMACCESSMASK,
+                                            (WPARAM)Index,
+                                            0);
+        if (ItemMask == 0)
+            continue;
+        Covered |= ItemMask;
+
+        if ((Deny & ItemMask) == ItemMask)
+            State |= CIS_DENY | (((DenyOwn & ItemMask) == ItemMask) ? 0 : CIS_DENYDISABLED);
+        else if ((Allow & ItemMask) == ItemMask)
+            State |= CIS_ALLOW | (((AllowOwn & ItemMask) == ItemMask) ? 0 : CIS_ALLOWDISABLED);
+
+        SendMessage(sp->hAceCheckList,
+                    CLM_SETITEMSTATE,
+                    (WPARAM)Index,
+                    State);
+    }
+
+    /* Special Permissions: rights none of the listed permissions stand for */
+    if (sp->SpecialPermCheckIndex != -1)
+    {
+        DWORD State = CIS_DISABLED;
+
+        if (Deny & ~Covered)
+            State |= CIS_DENY;
+        else if (Allow & ~Covered)
+            State |= CIS_ALLOW;
+
+        SendMessage(sp->hAceCheckList,
+                    CLM_SETITEMSTATE,
+                    (WPARAM)sp->SpecialPermCheckIndex,
+                    State);
+    }
+}
+
 static VOID
 UpdateControlStates(IN PSECURITY_PAGE sp)
 {
@@ -649,7 +752,8 @@ UpdateControlStates(IN PSECURITY_PAGE sp)
 
         LocalFree((HLOCAL)szDisplayString);
 
-        /* FIXME - update the checkboxes */
+        UpdateAceCheckBoxes(sp,
+                            Selected);
     }
     else
     {
@@ -1391,8 +1495,14 @@ SecurityPageProc(IN HWND hwndDlg,
                     {
                         HBITMAP hbmImages;
 
+                        /* the Forma resources name the user and group strip "usrgrp" */
                         hbmImages = LoadBitmap(hDllInstance,
-                                               MAKEINTRESOURCE(IDB_USRGRPIMAGES));
+                                               TEXT("usrgrp"));
+                        if (hbmImages == NULL)
+                        {
+                            hbmImages = LoadBitmap(hDllInstance,
+                                                   MAKEINTRESOURCE(IDB_USRGRPIMAGES));
+                        }
                         if (hbmImages != NULL)
                         {
                             ImageList_AddMasked(sp->hiPrincipals,
@@ -1554,7 +1664,10 @@ CreateSecurityPage(IN LPSECURITYINFO psi)
     ZeroMemory(sPage,
                sizeof(*sPage));
 
+    /* The page keeps the object alive until it is destroyed, as on Windows:
+       callers release their own reference once the page exists */
     sPage->psi = psi;
+    psi->lpVtbl->AddRef(psi);
     sPage->ObjectInfo = ObjectInfo;
     sPage->ServerName = SystemName;
     sPage->SidCacheMgr = SidCacheMgr;

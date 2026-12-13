@@ -866,6 +866,11 @@ DllMain(HINSTANCE hinstDLL,
             hApplet = hinstDLL;
             DisableThreadLibraryCalls(hinstDLL);
             break;
+
+        case DLL_PROCESS_DETACH:
+            /* The cpl can be loaded and unloaded many times by one process */
+            MmsysFreeDark();
+            break;
     }
 
     return TRUE;

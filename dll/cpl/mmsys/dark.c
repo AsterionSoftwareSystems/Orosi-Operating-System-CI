@@ -194,6 +194,22 @@ MmsysDarkEnumChild(HWND hwnd, LPARAM lParam)
     return TRUE;
 }
 
+/* DLL_PROCESS_DETACH: the brushes live as long as the module */
+VOID
+MmsysFreeDark(VOID)
+{
+    if (g_hDarkBack)
+    {
+        DeleteObject(g_hDarkBack);
+        g_hDarkBack = NULL;
+    }
+    if (g_hDarkField)
+    {
+        DeleteObject(g_hDarkField);
+        g_hDarkField = NULL;
+    }
+}
+
 /* Called from each page's WM_INITDIALOG (after the page created its children). */
 VOID
 MmsysApplyDark(HWND hwndPage)

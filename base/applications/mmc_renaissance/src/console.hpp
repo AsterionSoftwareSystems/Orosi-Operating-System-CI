@@ -56,8 +56,13 @@ bool showTaskDialog(HWND owner,const Target&,const Text& path,bool create); // t
 void exportTask(HWND owner,const Target&,const Text& path); // Export: the definition as a UTF-16 XML file
 void showRunningTasks(HWND owner,const Target&); // Display All Running Tasks
 bool showBasicTaskWizard(HWND owner,const Target&,const Text& folder); // Create Basic Task Wizard: true when a task was created
+struct TaskHistoryRow{Text level,time,id,category,opcode,correlation,general;};
+bool taskHistoryEnabled(const Target&); // Microsoft-Windows-TaskScheduler/Operational is enabled
+void setTaskHistoryEnabled(const Target&,bool); // Enable / Disable All Tasks History
+std::vector<TaskHistoryRow> taskHistory(const Target&,const Text& path); // the History tab: newest first
 HWND createTaskPreview(HWND parent,int id); // the read-only task pages under the Task Scheduler list
 void setTaskPreview(HWND preview,const Target&,const Text& path); // empty path: no task selected
+void stepTaskPreview(HWND preview,int step); // next (+1) or previous (-1) page, wrapping
 struct RunningTask{Text name,path,duration,action;};
 std::vector<RunningTask> runningTasks(const Target&);
 void endRunningTask(const Target&,const Text& path);
@@ -99,7 +104,7 @@ void saveBytes(const Text&,const void*,size_t);
 const Snapin* openDocument(HWND,const Text&);
 void hostSnapin(HWND,const Text&);
 const Snapin* recoveredFile(const Text& file,bool& machineCertificates);
-struct WorkspaceView {Text filter;int appearance=0;bool live=false;Text selectedName,selectedType,selectedIdentity;int width=0,height=0,columns[3]{};bool maximized=false;};
+struct WorkspaceView {Text filter;int appearance=0;bool live=false;Text selectedName,selectedType,selectedIdentity;int width=0,height=0,columns[3]{};bool maximized=false;int taskPage=0;};
 bool loadWorkspace(const Text&,const Snapin*&,Target&,WorkspaceView&);
 void saveWorkspace(const Text&,const Snapin&,const Target&,const WorkspaceView&);
 int show(const Snapin&,Target,WorkspaceView={});
@@ -150,7 +155,8 @@ void exportPfx(const Target&,const Row&,const Text& file,const Text& password,bo
 size_t importPfx(const Target&,const Text& store,const Text& file,const Text& password,bool exportable=false); // keys stay non-exportable unless asked, as the Windows wizard
 bool certificateCommand(HWND owner,const Target&,const Row&,int command); // 0 delete, 1 export PFX, 2 import PFX; true when the store changed
 // msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.
-struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};
+struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;
+    ULONGLONG numproc=0,maxmem=0,port=0,baud=0,channel=0;bool pcilock=false,debug=false;int debugType=-1;Text usbTarget;}; // Advanced options: 0 / -1 / empty = element absent
 struct BootConfig{std::vector<BootEntryConfig> entries;GUID def{},current{};bool haveCurrent=false;ULONGLONG timeout=30;Text store;};
 BootConfig readBootConfig();
 bool writeBootConfig(const BootConfig&); // true when the store changed

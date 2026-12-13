@@ -155,6 +155,32 @@ static BOOL write_event(REGHANDLE reg, USHORT id, UCHAR channel, UCHAR level, co
     return EventWrite(reg, &desc, 1, &data) == ERROR_SUCCESS;
 }
 
+/* Opcode, version, keywords and the activity ids survive the channel store */
+static void test_transfer(REGHANDLE reg)
+{
+    static const GUID activity = { 0x1c0ffee0, 0x1234, 0x4abc, { 0x8d, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab } };
+    static const GUID related = { 0x2c0ffee0, 0x5678, 0x4abc, { 0x8d, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab } };
+    EVENT_DESCRIPTOR desc;
+    EVENT_DATA_DESCRIPTOR data;
+    WCHAR tag[64];
+    DWORD start;
+    BOOL found = FALSE;
+
+    swprintf(tag, ARRAYSIZE(tag), L"transfer event %lu", GetTickCount());
+    EventDescCreate(&desc, 1005, 2, VALUE_OPERATIONAL, 4, 7, 1, 0x8000000000000010ULL);
+    EventDataDescCreate(&data, tag, (lstrlenW(tag) + 1) * sizeof(WCHAR));
+    ok(EventWriteTransfer(reg, &desc, &activity, &related, 1, &data) == ERROR_SUCCESS, "EventWriteTransfer failed\n");
+    for (start = GetTickCount(); !found && GetTickCount() - start < 10000; Sleep(250))
+        found = find_event(CHANNEL, tag, L">1005<");
+    ok(found, "EvtQuery(%ls) did not return event 1005\n", CHANNEL);
+    ok(find_event(CHANNEL, tag, L"<Version>2</Version>"), "event 1005 lost its version\n");
+    ok(find_event(CHANNEL, tag, L"<Opcode>1</Opcode>"), "event 1005 lost its opcode\n");
+    ok(find_event(CHANNEL, tag, L"<Keywords>0x8000000000000010</Keywords>"), "event 1005 lost its keywords\n");
+    ok(find_event(CHANNEL, tag, L"ActivityID='{1C0FFEE0-1234-4ABC-8DEF-0123456789AB}'"), "event 1005 lost its activity id\n");
+    ok(find_event(CHANNEL, tag, L"<Execution ProcessID='"), "event 1005 has no execution element\n");
+    ok(!find_event(CHANNEL, tag, L"<Binary>"), "event 1005 shows the store's own fields as data\n");
+}
+
 static EVT_HANDLE subscribe(const WCHAR *channel, HANDLE signal)
 {
     EVT_HANDLE sub = EvtSubscribe(NULL, signal, channel, L"*", NULL, NULL, NULL, EvtSubscribeToFutureEvents);
@@ -464,6 +490,7 @@ START_TEST(Channel)
     ok(find_event(L"Application", text, L">1002<"), "EvtQuery(Application) did not return event 1002\n");
     ok(find_event(L"Application", text, L"<Level>3</Level>"), "Application event level is not warning\n");
     ok(find_event(L"System", text, L">1003<"), "EvtQuery(System) did not return event 1003\n");
+    test_transfer(reg);
 
     /* a disabled channel stays queryable but receives nothing */
     if (!RegOpenKeyExW(HKEY_LOCAL_MACHINE, WINEVT L"\\Channels\\" CHANNEL, 0, KEY_SET_VALUE, &key))

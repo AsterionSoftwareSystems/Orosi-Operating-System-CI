@@ -40,4 +40,8 @@ BEGIN
     IDS_ADVANCED_DENY "Deny"
     IDS_ADVANCED_INHERITED "(inherited)"
     IDS_ADVANCED_NOOWNER "Owner: (none)"
+    IDS_OBJECT_NAME "Object name:"
+    IDS_CHANGE_PERMISSIONS "To change permissions, click Edit."
+    IDS_EDIT_BUTTON "&Edit..."
+    IDS_EDIT_TITLE "Permissions for %1"
 END

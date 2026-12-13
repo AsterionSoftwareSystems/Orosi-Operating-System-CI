@@ -30,6 +30,14 @@
 #define IDS_ADVANCED_DENY       1045
 #define IDS_ADVANCED_INHERITED  1046
 #define IDS_ADVANCED_NOOWNER    1047
+#define IDS_OBJECT_NAME         1048
+#define IDS_CHANGE_PERMISSIONS  1049
+#define IDS_EDIT_BUTTON         1050
+#define IDS_EDIT_TITLE          1051
+
+/* controls the page adds at run time */
+#define IDC_EDIT_PERMISSIONS    1011
+#define IDC_LABEL_EDIT          1012
 
 #define IDB_USRGRPIMAGES 1001
 

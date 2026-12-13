@@ -259,11 +259,13 @@ static void output_reparse_target(const WCHAR *dir, const WCHAR *filename)
     if (DeviceIoControl(file, FSCTL_GET_REPARSE_POINT, NULL, 0, buffer, sizeof(buffer), &size, NULL))
     {
         const WCHAR *names = NULL;
-        size_t offset = 0, length = 0, sub_offset = 0, sub_length = 0;
+        size_t offset = 0, length = 0, sub_offset = 0, sub_length = 0, fixed = 0, avail = 0;
+        size_t data_len = size >= 8 ? min(data->ReparseDataLength, size - 8) : 0;
         WCHAR target[MAX_PATH];
 
         if (data->ReparseTag == IO_REPARSE_TAG_MOUNT_POINT)
         {
+            fixed = 8;
             names = data->MountPointReparseBuffer.PathBuffer;
             offset = data->MountPointReparseBuffer.PrintNameOffset;
             length = data->MountPointReparseBuffer.PrintNameLength;
@@ -272,24 +274,35 @@ static void output_reparse_target(const WCHAR *dir, const WCHAR *filename)
         }
         else if (data->ReparseTag == IO_REPARSE_TAG_SYMLINK)
         {
+            fixed = 12;
             names = data->SymbolicLinkReparseBuffer.PathBuffer;
             offset = data->SymbolicLinkReparseBuffer.PrintNameOffset;
             length = data->SymbolicLinkReparseBuffer.PrintNameLength;
             sub_offset = data->SymbolicLinkReparseBuffer.SubstituteNameOffset;
             sub_length = data->SymbolicLinkReparseBuffer.SubstituteNameLength;
         }
-        /* The names are counted, not NUL terminated: a symlink buffer runs print name into
-         * substitute name. Windows shows the print name, or the substitute name without \??\ */
-        if (names && length == 0)
+        /* The names are counted, not NUL terminated, and nothing in the buffer is trusted:
+         * a name is used only when it lies inside the bytes the file system returned.
+         * Windows shows the print name, or the substitute name without \??\ */
+        if (names && data_len >= fixed)
         {
-            offset = sub_offset;
-            length = sub_length;
-            if (length >= 8 && !wcsncmp(names + offset / sizeof(WCHAR), L"\\??\\", 4))
+            avail = data_len - fixed;
+            if (length == 0 || (offset | length) % sizeof(WCHAR) || offset + length > avail)
             {
-                offset += 8;
-                length -= 8;
+                offset = sub_offset;
+                length = sub_length;
+                if (length >= 8 && !((offset | length) % sizeof(WCHAR)) && offset + length <= avail &&
+                    !wcsncmp(names + offset / sizeof(WCHAR), L"\\??\\", 4))
+                {
+                    offset += 8;
+                    length -= 8;
+                }
             }
+            if ((offset | length) % sizeof(WCHAR) || offset + length > avail)
+                names = NULL;   /* malformed buffer: no target */
         }
+        else
+            names = NULL;
         if (names)
         {
             length /= sizeof(WCHAR);

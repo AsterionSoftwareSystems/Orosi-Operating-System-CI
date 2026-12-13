@@ -59,9 +59,12 @@ BEGIN
   MENUITEM "Delete selected certificate...",254
   MENUITEM "Export selected certificate as PFX...",255
   MENUITEM "Import PFX into selected store...",256
-  MENUITEM "Create local group...",223
-  MENUITEM "Add group member...",224
-  MENUITEM "Remove group member...",225
+  MENUITEM "&New User...",224
+  MENUITEM "New &Group...",223
+  MENUITEM "Add to Group...",225
+  MENUITEM "Set Pass&word...",297
+  MENUITEM "Delete\tDel",298
+  MENUITEM "Rename\tF2",299
   MENUITEM "Create shared folder...",226
   MENUITEM "Share permissions...",246
   MENUITEM "Stop sharing...",247
@@ -276,3 +279,4 @@ END
 #include "diskmgmt.rc"
 #include "gpedit.rc"
 #include "secpol.rc"
+#include "lusrmgr.rc"

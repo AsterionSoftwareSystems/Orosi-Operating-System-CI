@@ -1,5 +1,6 @@
 #include "console.hpp"
 #include "secpol.hpp"
+#include "lusrmgr.hpp"
 #include "event_views.hpp"
 #include "msinfo.hpp"
 #include <wbemidl.h>
@@ -335,7 +336,7 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
         return wmi(t,L"ROOT\\CIMV2",L"SELECT Name,PercentProcessorTime,PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor",L"Name",L"PercentProcessorTime",L"PercentIdleTime",stop);
     case Module::Policy:return adminTemplates(t);
     case Module::Devices:return devices(t,stop);case Module::Events:return events(t,stop);case Module::Services:return services(t,stop);
-    case Module::Certificates:return certificates(t,stop);case Module::Shares:case Module::Users:return net(t,m,stop);
+    case Module::Certificates:return certificates(t,stop);case Module::Shares:return net(t,m,stop);case Module::Users:return localAccounts(t,stop); // lusrmgr.cpp
     case Module::Tasks:return tasks(t,stop);
     case Module::Security:return securityRows(t,stop); // secpol.cpp: the Windows 11 policy table
     }throw Failure{L"Unknown module",ERROR_NOT_SUPPORTED,false};

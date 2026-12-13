@@ -163,9 +163,10 @@ typedef struct
 
 #define TOOLTIPS_GetInfoPtr(hWindow) ((TOOLTIPS_INFO *)GetWindowLongPtrW (hWindow, 0))
 
-/* offsets from window edge to start of text */
-#define NORMAL_TEXT_MARGIN 2
-#define BALLOON_TEXT_MARGIN (NORMAL_TEXT_MARGIN+8)
+/* offsets from window edge to start of text (Win11: 5px vertical) */
+#define NORMAL_TEXT_MARGIN 5
+#define NORMAL_TEXT_MARGIN_X 8
+#define BALLOON_TEXT_MARGIN 10 /* unchanged: balloon tips keep their old size */
 /* value used for CreateRoundRectRgn that specifies how much
  * each corner is curved */
 #ifdef __REACTOS__
@@ -219,16 +220,42 @@ TOOLTIPS_InitSystemSettings (TOOLTIPS_INFO *infoPtr)
 }
 
 #ifdef __REACTOS__
+/* Win11: a tooltip follows a dark owner, or a dark root window of its tool (the taskbar), and is drawn
+   with the dark tooltip colors unless the application chose its own colors. The control themes are
+   light unless a control asks for a dark class, so the dark tooltip is drawn directly. */
+#define TOOLTIPS_DARK_BK   RGB(43, 43, 43)
+#define TOOLTIPS_DARK_TEXT RGB(255, 255, 255)
+
+static BOOL
+TOOLTIPS_IsDark (const TOOLTIPS_INFO *infoPtr)
+{
+    BOOL bDarkMode = FALSE;
+    HWND hwndOwner = GetWindow(infoPtr->hwndSelf, GW_OWNER);
+
+    if (hwndOwner)
+        bDarkMode = GetPropW(hwndOwner, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
+    if (!bDarkMode && infoPtr->nCurrentTool != -1)
+    {
+        HWND hwndRoot = GetAncestor(infoPtr->tools[infoPtr->nCurrentTool].hwnd, GA_ROOT);
+        if (hwndRoot)
+            bDarkMode = GetPropW(hwndRoot, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
+    }
+    return bDarkMode && infoPtr->clrBk == comctl32_color.clrInfoBk &&
+           infoPtr->clrText == comctl32_color.clrInfoText;
+}
+
 static HTHEME
 TOOLTIPS_GetTheme (const TOOLTIPS_INFO *infoPtr, DWORD dwStyle, int *pPart)
 {
     int part;
 
-    if (!infoPtr->hTheme)
+    if (!infoPtr->hTheme || TOOLTIPS_IsDark(infoPtr))
         return NULL;
+
     if (infoPtr->clrBk != comctl32_color.clrInfoBk ||
         infoPtr->clrText != comctl32_color.clrInfoText)
         return NULL;
+
     part = (dwStyle & TTS_BALLOON) ? TTP_BALLOON : TTP_STANDARD;
     if (!IsThemePartDefined(infoPtr->hTheme, part, 0))
         return NULL;
@@ -288,6 +315,7 @@ TOOLTIPS_Refresh (const TOOLTIPS_INFO *infoPtr, HDC hdc)
     int themePart = 0;
     HTHEME hTheme = TOOLTIPS_GetTheme(infoPtr, dwStyle, &themePart);
 #endif
+    COLORREF clrText = infoPtr->clrText;
 
     if (infoPtr->nMaxTipWidth > -1)
 	uFlags |= DT_WORDBREAK;
@@ -295,10 +323,18 @@ TOOLTIPS_Refresh (const TOOLTIPS_INFO *infoPtr, HDC hdc)
 	uFlags |= DT_NOPREFIX;
     GetClientRect (infoPtr->hwndSelf, &rc);
 
+#ifdef __REACTOS__
+    if (TOOLTIPS_IsDark(infoPtr))
+    {
+        hBrush = CreateSolidBrush(TOOLTIPS_DARK_BK);
+        clrText = TOOLTIPS_DARK_TEXT;
+    }
+    else
+#endif
     hBrush = CreateSolidBrush(infoPtr->clrBk);
 
     oldBkMode = SetBkMode (hdc, TRANSPARENT);
-    SetTextColor (hdc, infoPtr->clrText);
+    SetTextColor (hdc, clrText);
     hOldFont = SelectObject (hdc, infoPtr->hFont);
 
     /* Custom draw - Call PrePaint once initial properties set up     */
@@ -458,9 +494,9 @@ TOOLTIPS_Refresh (const TOOLTIPS_INFO *infoPtr, HDC hdc)
     else
     {
         /* calculate text rectangle */
-        rc.left   += (NORMAL_TEXT_MARGIN + infoPtr->rcMargin.left);
+        rc.left   += (NORMAL_TEXT_MARGIN_X + infoPtr->rcMargin.left);
         rc.top    += (NORMAL_TEXT_MARGIN + infoPtr->rcMargin.top);
-        rc.right  -= (NORMAL_TEXT_MARGIN + infoPtr->rcMargin.right);
+        rc.right  -= (NORMAL_TEXT_MARGIN_X + infoPtr->rcMargin.right);
         rc.bottom -= (NORMAL_TEXT_MARGIN + infoPtr->rcMargin.bottom);
     }
 
@@ -725,7 +761,7 @@ TOOLTIPS_CalcTipSize (const TOOLTIPS_INFO *infoPtr, LPSIZE lpSize)
     }
     else
     {
-        lpSize->cx = rc.right - rc.left + 2*NORMAL_TEXT_MARGIN +
+        lpSize->cx = rc.right - rc.left + 2*NORMAL_TEXT_MARGIN_X +
                        infoPtr->rcMargin.left + infoPtr->rcMargin.right;
         lpSize->cy = rc.bottom - rc.top + 2*NORMAL_TEXT_MARGIN +
                        infoPtr->rcMargin.bottom + infoPtr->rcMargin.top;

@@ -17,6 +17,8 @@
  * The fields of a modern event that a classic record has no slot for. The EventLog
  * service appends this block at the very end of a channel record's data, after the
  * PID/TID pair; a reader that does not know it sees a few more bytes of data.
+ * A classic record whose own data happens to end in the same 64 bytes (length 64 and
+ * magic "EVX1") would be read as having the block; the store accepts that.
  */
 #define EVT_CHANNEL_EXTRA_MAGIC         0x31585645  /* "EVX1" */
 #define EVT_CHANNEL_EXTRA_ACTIVITY      0x0001

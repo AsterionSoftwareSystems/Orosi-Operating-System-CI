@@ -24,6 +24,8 @@
 #define MMSYS_DARK_BACK   RGB(32, 32, 32)
 #define MMSYS_DARK_FIELD  RGB(43, 43, 43)
 #define MMSYS_DARK_TEXT   RGB(255, 255, 255)
+#define MMSYS_DARK_DIMTEXT RGB(200, 200, 200)
+#define MMSYS_DARK_EDGE   RGB(70, 70, 70)
 
 static HBRUSH g_hDarkBack;
 static HBRUSH g_hDarkField;
@@ -50,8 +52,93 @@ MmsysDarkSubclassProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
             SetBkColor((HDC)wParam, MMSYS_DARK_FIELD);
             return (LRESULT)g_hDarkField;
 
+        case WM_ERASEBKGND:
+        {
+            /* The sheet gives its pages the light tab-body texture; a dark page paints its own surface */
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+            FillRect((HDC)wParam, &rc, g_hDarkBack);
+            return TRUE;
+        }
+
         case WM_NCDESTROY:
             RemoveWindowSubclass(hwnd, MmsysDarkSubclassProc, MMSYS_DARK_SUBCLASS_ID);
+            break;
+    }
+    return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+}
+
+/* The sheet's tab strip: the style has no dark tab class, so the strip is drawn here in the dark colors */
+static VOID
+MmsysDarkPaintTabs(HWND hwnd, HDC hdc)
+{
+    RECT rc, rcItem;
+    INT i, nCount = TabCtrl_GetItemCount(hwnd), nSel = TabCtrl_GetCurSel(hwnd);
+    HFONT hOldFont = SelectObject(hdc, (HFONT)SendMessageW(hwnd, WM_GETFONT, 0, 0));
+    HPEN hPen = CreatePen(PS_SOLID, 1, MMSYS_DARK_EDGE), hOldPen = SelectObject(hdc, hPen);
+    HBRUSH hOldBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+    WCHAR szText[128];
+    TCITEMW item;
+
+    GetClientRect(hwnd, &rc);
+    FillRect(hdc, &rc, g_hDarkBack);
+
+    /* the pane under the tabs: an edge around the page area */
+    TabCtrl_AdjustRect(hwnd, FALSE, &rc);
+    InflateRect(&rc, 1, 1);
+    Rectangle(hdc, rc.left, rc.top, rc.right, rc.bottom);
+
+    SetBkMode(hdc, TRANSPARENT);
+    for (i = 0; i < nCount; i++)
+    {
+        if (!TabCtrl_GetItemRect(hwnd, i, &rcItem))
+            continue;
+        if (i == nSel)
+        {
+            rcItem.top -= 2;
+            FillRect(hdc, &rcItem, g_hDarkField);
+            Rectangle(hdc, rcItem.left, rcItem.top, rcItem.right, rcItem.bottom + 1);
+        }
+        item.mask = TCIF_TEXT;
+        item.pszText = szText;
+        item.cchTextMax = _countof(szText);
+        szText[0] = UNICODE_NULL;
+        TabCtrl_GetItem(hwnd, i, &item);
+        SetTextColor(hdc, i == nSel ? MMSYS_DARK_TEXT : MMSYS_DARK_DIMTEXT);
+        DrawTextW(hdc, szText, -1, &rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+
+    SelectObject(hdc, hOldBrush);
+    SelectObject(hdc, hOldPen);
+    DeleteObject(hPen);
+    SelectObject(hdc, hOldFont);
+}
+
+static LRESULT CALLBACK
+MmsysDarkTabProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
+                 UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
+{
+    UNREFERENCED_PARAMETER(uIdSubclass);
+    UNREFERENCED_PARAMETER(dwRefData);
+
+    switch (uMsg)
+    {
+        case WM_ERASEBKGND:
+            return TRUE;
+
+        case WM_PAINT:
+        case WM_PRINTCLIENT:
+        {
+            PAINTSTRUCT ps;
+            HDC hdc = (uMsg == WM_PAINT) ? BeginPaint(hwnd, &ps) : (HDC)wParam;
+            MmsysDarkPaintTabs(hwnd, hdc);
+            if (uMsg == WM_PAINT)
+                EndPaint(hwnd, &ps);
+            return 0;
+        }
+
+        case WM_NCDESTROY:
+            RemoveWindowSubclass(hwnd, MmsysDarkTabProc, MMSYS_DARK_SUBCLASS_ID);
             break;
     }
     return DefSubclassProc(hwnd, uMsg, wParam, lParam);
@@ -88,9 +175,14 @@ MmsysDarkControl(HWND hwnd)
         TreeView_SetTextColor(hwnd, MMSYS_DARK_TEXT);
     }
     else if (!lstrcmpiW(szClass, WC_BUTTONW) || !lstrcmpiW(szClass, WC_SCROLLBARW) ||
-             !lstrcmpiW(szClass, TRACKBAR_CLASSW) || !lstrcmpiW(szClass, WC_TABCONTROLW))
+             !lstrcmpiW(szClass, TRACKBAR_CLASSW))
     {
         SetWindowTheme(hwnd, L"DarkMode_Explorer", NULL);
+    }
+    else if (!lstrcmpiW(szClass, WC_TABCONTROLW))
+    {
+        SetWindowSubclass(hwnd, MmsysDarkTabProc, MMSYS_DARK_SUBCLASS_ID, 0);
+        InvalidateRect(hwnd, NULL, TRUE);
     }
 }
 

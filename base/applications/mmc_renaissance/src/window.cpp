@@ -152,10 +152,7 @@ private:
     }
     void showPreview(){
         if(active->id!=Module::Events&&active->id!=Module::Policy)return;Text text;
-        if(auto r=selected()){try{if(active->id==Module::Events)text=eventGeneral(target,*r);else if(r->value==L"script"){Text kind=r->name;for(auto& c:kind)c=wchar_t(towlower(c));text=r->name+L"
-
-Description:
-Contains "+Text(r->type.rfind(L"M:",0)==0?L"computer ":L"user ")+kind+L" scripts.";}else if(r->value==L"folder"||r->identity.empty())text=r->name;else text=policyDescription(*r);}catch(const Failure& f){text=describe(f);}}
+        if(auto r=selected()){try{if(active->id==Module::Events)text=eventGeneral(target,*r);else if(r->value==L"script"){Text kind=r->name;for(auto& c:kind)c=wchar_t(towlower(c));text=r->name+L"\r\n\r\nDescription:\r\nContains "+Text(r->type.rfind(L"M:",0)==0?L"computer ":L"user ")+kind+L" scripts.";}else if(r->value==L"folder"||r->identity.empty())text=r->name;else text=policyDescription(*r);}catch(const Failure& f){text=describe(f);}}
         else if(active->id==Module::Policy)text=L"Select an item to view its description.";
         SetWindowTextW(preview,text.c_str());
     }

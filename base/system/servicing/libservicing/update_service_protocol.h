@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT Update
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Fixed wire contract for LiberNTUpdateSvc's local pipe
+ * PURPOSE:     Fixed wire contract for OrosiUpdateSvc's local pipe
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -10,7 +10,7 @@
 
 #include <windows.h>
 
-#define LN_UPDATE_SERVICE_PIPE L"\\\\.\\pipe\\LiberNTUpdateSvc"
+#define LN_UPDATE_SERVICE_PIPE L"\\\\.\\pipe\\OrosiUpdateSvc"
 #define LN_UPDATE_SERVICE_PROTOCOL 1
 #define LN_UPDATE_SERVICE_VERB_MAX 32
 #define LN_UPDATE_SERVICE_ID_MAX 65

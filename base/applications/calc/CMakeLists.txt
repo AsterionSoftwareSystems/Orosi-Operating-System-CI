@@ -34,7 +34,7 @@ add_library(calc_plot STATIC
 )
 set_property(TARGET calc_plot PROPERTY CXX_STANDARD 20)
 set_property(TARGET calc_plot PROPERTY CXX_STANDARD_REQUIRED ON)
-target_link_libraries(calc_plot PUBLIC calc_engine)
+target_link_libraries(calc_plot calc_engine)
 
 # Main executable
 add_executable(calc
@@ -44,8 +44,7 @@ add_executable(calc
 set_module_type(calc win32gui UNICODE)
 set_property(TARGET calc PROPERTY CXX_STANDARD 20)
 set_property(TARGET calc PROPERTY CXX_STANDARD_REQUIRED ON)
-target_link_libraries(calc PRIVATE calc_plot calc_engine)
-target_link_libraries(calc PRIVATE cppstl17 cpprt uuid)
+target_link_libraries(calc calc_plot calc_engine cppstl17 cpprt uuid)
 add_importlibs(calc
     advapi32 comctl32 gdi32 dwmapi uxtheme winhttp ole32 oleacc
     user32 kernel32 msvcrt ntdll

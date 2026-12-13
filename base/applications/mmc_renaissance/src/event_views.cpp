@@ -276,7 +276,7 @@ Text eventOverview(const Target& t){
             Text xpath=L"*[System[("+k.filter+L") and TimeCreated[timediff(@SystemTime) <= "+std::to_wstring(periods[p])+L"]]]";
             try{unsigned n=0;for(auto& c:k.channels)n+=countEvents(t,c,xpath);out+=std::to_wstring(n);}catch(const Failure&){out+=L"n/a";}
             out+=p<2?L"\t":L"\r\n";}}
-    out+=L"\r\nLog Summary\r\n\r\nLog Name\tSize (Current/Maximum)\tModified\tEnabled\tRetention Policy\r\n";
+    out+=L"\r\nLog Summary\r\n\r\nLog Name\tSize (Cur/Max)\tModified\tEnabled\tRetention Policy\r\n";
     for(auto name:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"}){
         Text shown=wcscmp(name,L"ForwardedEvents")?Text(name):Text(L"Forwarded Events");out+=shown+L"\t";
         try{auto s=readLogSettings(t,name);auto kb=[](ULONGLONG b){return std::to_wstring((b+1023)/1024)+L" KB";};

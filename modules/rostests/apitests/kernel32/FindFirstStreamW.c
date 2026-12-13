@@ -45,7 +45,7 @@ static const WIN32_FIND_STREAM_DATA *FindStream(const WIN32_FIND_STREAM_DATA *St
 
 START_TEST(FindFirstStreamW)
 {
-    WCHAR TempPath[MAX_PATH], File[MAX_PATH], Stream[MAX_PATH + 16], Dir[MAX_PATH], FsName[16];
+    WCHAR TempPath[MAX_PATH], File[MAX_PATH], Stream[MAX_PATH + 16], Dir[MAX_PATH], FsName[16], Root[4];
     WIN32_FIND_STREAM_DATA Streams[8], Data;
     const WIN32_FIND_STREAM_DATA *S;
     static BYTE Big[4096];
@@ -53,7 +53,9 @@ START_TEST(FindFirstStreamW)
     int Count;
 
     GetTempPathW(MAX_PATH, TempPath);
-    GetVolumeInformationW(TempPath, NULL, 0, NULL, NULL, NULL, FsName, ARRAYSIZE(FsName));
+    Root[0] = TempPath[0]; Root[1] = L':'; Root[2] = L'\\'; Root[3] = 0;
+    FsName[0] = 0;
+    GetVolumeInformationW(Root, NULL, 0, NULL, NULL, NULL, FsName, ARRAYSIZE(FsName));
     GetTempFileNameW(TempPath, L"fss", 0, File);
     ok(WriteStream(File, "hello", 5), "cannot create %s\n", wine_dbgstr_w(File));
 

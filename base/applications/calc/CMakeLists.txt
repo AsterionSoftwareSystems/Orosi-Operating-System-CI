@@ -45,10 +45,10 @@ add_importlibs(calc
 add_cd_file(TARGET calc DESTINATION reactos/system32 FOR all)
 
 # Ship licenses
-add_cd_file(FILE licenses/COPYING DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-COPYING)
-add_cd_file(FILE licenses/COPYING.LIB DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-COPYING.LIB)
-add_cd_file(FILE licenses/LICENSE-FORMA.md DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-LICENSE-FORMA.md)
-add_cd_file(FILE upstream/copying.txt DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-Bramini-COPYING.txt)
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/licenses/COPYING DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-COPYING)
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/licenses/COPYING.LIB DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-COPYING.LIB)
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/licenses/LICENSE-FORMA.md DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-LICENSE-FORMA.md)
+add_cd_file(FILE ${CMAKE_CURRENT_SOURCE_DIR}/upstream/copying.txt DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-Bramini-COPYING.txt)
 
 # Tests (optional, can be built as rostests separately)
 # add_executable(calc_numerical_tests tests/numerical.cpp)

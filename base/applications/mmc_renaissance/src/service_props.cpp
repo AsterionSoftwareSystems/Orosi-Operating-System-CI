@@ -91,10 +91,12 @@ void grantServiceLogon(HWND h,const Text& account,const Text& machine){
     LookupAccountNameW(machine.empty()?nullptr:machine.c_str(),name.c_str(),sid,&n,nullptr,&dn,&use);Text domain(dn,L'\0');n=sizeof(sid);
     if(!LookupAccountNameW(machine.empty()?nullptr:machine.c_str(),name.c_str(),sid,&n,domain.data(),&dn,&use))return;
     LSA_OBJECT_ATTRIBUTES oa{};LSA_HANDLE policy=nullptr;Text host=machine.empty()?Text{}:L"\\\\"+machine;LSA_UNICODE_STRING sys{USHORT(host.size()*2),USHORT(host.size()*2),host.data()};
-    if(LsaOpenPolicy(machine.empty()?nullptr:&sys,&oa,POLICY_LOOKUP_NAMES|POLICY_CREATE_ACCOUNT,&policy))return;
+    auto refused=[&](NTSTATUS st){fail(h,Failure{L"The account "+account+L" could not be granted the Log On As A Service right",LsaNtStatusToWinError(st),false});};
+    if(NTSTATUS st=LsaOpenPolicy(machine.empty()?nullptr:&sys,&oa,POLICY_LOOKUP_NAMES|POLICY_CREATE_ACCOUNT,&policy)){refused(st);return;}
     Text right=SE_SERVICE_LOGON_NAME;LSA_UNICODE_STRING r{USHORT(right.size()*2),USHORT(right.size()*2),right.data()};PLSA_UNICODE_STRING have=nullptr;ULONG count=0;bool had=false;
     if(!LsaEnumerateAccountRights(policy,sid,&have,&count)){for(ULONG i=0;i<count;++i)had|=!_wcsnicmp(have[i].Buffer,right.c_str(),have[i].Length/2)&&have[i].Length/2==right.size();LsaFreeMemory(have);}
-    if(!had&&!LsaAddAccountRights(policy,sid,&r,1)){Text text=L"The account "+account+L" has been granted the Log On As A Service right.";MessageBoxW(h,text.c_str(),L"Services",MB_ICONINFORMATION);}
+    if(!had){if(NTSTATUS st=LsaAddAccountRights(policy,sid,&r,1))refused(st);
+        else{Text text=L"The account "+account+L" has been granted the Log On As A Service right.";MessageBoxW(h,text.c_str(),L"Services",MB_ICONINFORMATION);}}
     LsaClose(policy);
 }
 // Object picker (objsel.dll) has no dialog on Orosi yet: pick from the local users and the built-in service accounts.
@@ -118,7 +120,7 @@ INT_PTR CALLBACK logOnPage(HWND h,UINT m,WPARAM w,LPARAM l){
         logOnEnable(h);sheet(h)->init=false;return TRUE;}
     if(m==WM_COMMAND){int id=LOWORD(w);
         if(id==4101||id==4102||id==4106){logOnEnable(h);changed(h);}
-        else if(id==4107){Text picked;if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(48),h,selectUserProc,reinterpret_cast<LPARAM>(&picked))>0){SetDlgItemTextW(h,4103,picked.c_str());
+        else if(id==4107){Text picked;if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(49),h,selectUserProc,reinterpret_cast<LPARAM>(&picked))>0){SetDlgItemTextW(h,4103,picked.c_str());
             if(builtinAccount(picked)){SetDlgItemTextW(h,4104,L"");SetDlgItemTextW(h,4105,L"");}changed(h);}}
         else if(id>=4103&&id<=4105&&HIWORD(w)==EN_CHANGE)changed(h);return TRUE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){auto& s=*sheet(h);Text acc=itemText(h,4103),p1=itemText(h,4104),p2=itemText(h,4105);
@@ -162,7 +164,7 @@ INT_PTR CALLBACK recoveryPage(HWND h,UINT m,WPARAM w,LPARAM l){
         MessageBoxW(h,L"Choose what the computer does when this service stops unexpectedly: restart the service after the number of minutes you enter, run a program, "
             L"or restart the computer. The fail count goes back to zero after the number of days you enter. Select \"Enable actions for stops with errors\" "
             L"to also run these actions when the service stops itself with an error.",L"Recovery",MB_ICONINFORMATION);return TRUE;}
-    if(m==WM_COMMAND&&LOWORD(w)==4211){if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(47),h,rebootOptionsProc,reinterpret_cast<LPARAM>(sheet(h)))>0)changed(h);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==4211){if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(44),h,rebootOptionsProc,reinterpret_cast<LPARAM>(sheet(h)))>0)changed(h);return TRUE;}
     if(m==WM_COMMAND&&LOWORD(w)==4214){wchar_t file[MAX_PATH]{};Text cur=itemText(h,4206);wcsncpy(file,cur.c_str(),MAX_PATH-1);OPENFILENAMEW o{sizeof(o)};o.hwndOwner=h;o.lpstrFile=file;o.nMaxFile=MAX_PATH;
         o.lpstrFilter=L"Programs (*.exe;*.com;*.cmd;*.bat)\0*.exe;*.com;*.cmd;*.bat\0All Files (*.*)\0*.*\0";o.Flags=OFN_FILEMUSTEXIST|OFN_HIDEREADONLY;
         if(GetOpenFileNameW(&o)){SetDlgItemTextW(h,4206,file);changed(h);}return TRUE;}

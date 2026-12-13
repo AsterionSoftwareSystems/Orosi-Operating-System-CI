@@ -13,7 +13,7 @@ size_t count(const wchar_t* channel,const Text& query,DWORD flags,int level=-1){
     while(n<2000&&EvtNext(q.p,16,e,2000,0,&got)){
         for(DWORD i=0;i<got;++i){if(level>=0&&ctx){DWORD bytes=0,props=0;EvtRender(ctx,e[i],EvtRenderEventValues,0,nullptr,&bytes,&props);std::vector<BYTE> b(bytes);
                 if(EvtRender(ctx,e[i],EvtRenderEventValues,bytes,b.data(),&bytes,&props)){auto v=reinterpret_cast<EVT_VARIANT*>(b.data());
-                    if(v[EvtSystemLevel].Type==EvtVarTypeByte&&v[EvtSystemLevel].ByteVal!=level)return size_t(-2);}}
+                    if(v[EvtSystemLevel].Type==EvtVarTypeByte&&v[EvtSystemLevel].ByteVal!=level){for(DWORD j=i;j<got;++j)EvtClose(e[j]);EvtClose(ctx);return size_t(-2);}}}
             EvtClose(e[i]);++n;}}
     if(ctx)EvtClose(ctx);return n;}
 bool throws(const EventFilter& f){try{eventFilterXPath(f);}catch(const Failure&){return true;}return false;}
@@ -68,6 +68,7 @@ int wmain(){
         auto inFile=count(saved.c_str(),L"*",EvtQueryFilePath);check(inFile!=size_t(-1)&&inFile>0,"exported .evtx can be opened as a saved log");
         Target filtered;filtered.query=eventFilterXPath(f);saveEventsAs(filtered,L"System",{},(dir/L"errors.evtx").wstring());
         auto inErrors=count((dir/L"errors.evtx").c_str(),L"*",EvtQueryFilePath,2);check(inErrors!=size_t(-1)&&inErrors!=size_t(-2),"Save Filtered Log keeps only the filtered events");
+        auto overview=eventOverview(local);check(overview.find(L"Summary of Administrative Events")!=Text::npos&&overview.find(L"Log Summary")!=Text::npos&&overview.find(L"Forwarded Events")!=Text::npos&&overview.find(L"	Last 7 days")!=Text::npos,"Overview page: event counts and log summary");
     }catch(const Failure& e){std::wcout<<L"FAIL exception: "<<describe(e)<<std::endl;++failures;}
     std::cout<<(failures?"Event Viewer tests failed: ":"Event Viewer tests passed, failures ")<<failures<<std::endl;
     CoUninitialize();return failures?1:0;}

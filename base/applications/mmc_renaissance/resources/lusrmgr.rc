@@ -1,9 +1,9 @@
 // Local Users and Groups dialogs, measured on Windows 11 26100 (lusrmgr.msc) at 96 dpi.
-// Sheet pages (80-83) use the sheet's dialog font (DS_SHELLFONT, MS Shell Dlg 8); the standalone dialogs (84-87) Segoe UI 9.
+// Sheet pages (92-95) use the sheet's dialog font (DS_SHELLFONT, MS Shell Dlg 8); the standalone dialogs (96-99) Segoe UI 9.
 20 ICON "../../../../dll/cpl/usrmgr/resources/user.ico"
 21 ICON "../../../../dll/cpl/usrmgr/resources/group.ico"
 
-80 DIALOGEX 0,0,256,210
+92 DIALOGEX 0,0,256,210
 STYLE DS_SHELLFONT|DS_CONTROL|WS_CHILD
 CAPTION "General"
 FONT 8,"MS Shell Dlg"
@@ -22,7 +22,7 @@ BEGIN
  AUTOCHECKBOX "Account is &locked out",1224,12,132,220,10
 END
 
-81 DIALOGEX 0,0,256,210
+93 DIALOGEX 0,0,256,210
 STYLE DS_SHELLFONT|DS_CONTROL|WS_CHILD
 CAPTION "Member Of"
 FONT 8,"MS Shell Dlg"
@@ -34,7 +34,7 @@ BEGIN
  LTEXT "Changes to a user's group membership are not effective until the next time the user logs on.",-1,122,181,127,24
 END
 
-82 DIALOGEX 0,0,256,210
+94 DIALOGEX 0,0,256,210
 STYLE DS_SHELLFONT|DS_CONTROL|WS_CHILD
 CAPTION "Profile"
 FONT 8,"MS Shell Dlg"
@@ -53,7 +53,7 @@ BEGIN
  EDITTEXT 1246,133,98,107,12,ES_AUTOHSCROLL
 END
 
-83 DIALOGEX 0,0,256,210
+95 DIALOGEX 0,0,256,210
 STYLE DS_SHELLFONT|DS_CONTROL|WS_CHILD
 CAPTION "General"
 FONT 8,"MS Shell Dlg"
@@ -70,7 +70,7 @@ BEGIN
  LTEXT "Changes to a user's group membership are not effective until the next time the user logs on.",-1,122,178,127,24
 END
 
-84 DIALOGEX 0,0,252,204
+96 DIALOGEX 0,0,252,204
 STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "New User"
 FONT 9,"Segoe UI"
@@ -95,7 +95,7 @@ BEGIN
  PUSHBUTTON "Cl&ose",IDCANCEL,197,170,47,11
 END
 
-85 DIALOGEX 0,0,252,204
+97 DIALOGEX 0,0,252,204
 STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "New Group"
 FONT 9,"Segoe UI"
@@ -114,7 +114,7 @@ BEGIN
  PUSHBUTTON "Cl&ose",IDCANCEL,197,170,47,11
 END
 
-86 DIALOGEX 0,0,230,86
+98 DIALOGEX 0,0,230,86
 STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "Set Password"
 FONT 9,"Segoe UI"
@@ -128,7 +128,7 @@ BEGIN
  PUSHBUTTON "Cancel",IDCANCEL,175,66,48,13
 END
 
-87 DIALOGEX 0,0,220,56
+99 DIALOGEX 0,0,220,56
 STYLE DS_SETFONT|DS_MODALFRAME|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "Rename"
 FONT 9,"Segoe UI"

@@ -80,7 +80,8 @@
 #define STRING_UNICODE    0x181
 #define STRING_UNICODE_BE 0x182
 #define STRING_UTF8       0x183
-#define STRING_UTF8_BOM   0x184
+#define STRING_UTF8_BOM   0
+#define STRING_ENCODING_LABEL 0x1B6
 
 #define STRING_CRLF 0x185
 #define STRING_LF   0x186

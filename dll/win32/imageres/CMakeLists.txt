@@ -178,6 +178,7 @@ add_rc_deps(imageres.rc
     ${CMAKE_CURRENT_SOURCE_DIR}/res/186.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/189.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/190.ico
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/191.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/192.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/193.ico
     ${CMAKE_CURRENT_SOURCE_DIR}/res/194.ico

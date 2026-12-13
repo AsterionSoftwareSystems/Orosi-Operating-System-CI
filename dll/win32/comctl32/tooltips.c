@@ -220,30 +220,40 @@ TOOLTIPS_InitSystemSettings (TOOLTIPS_INFO *infoPtr)
 }
 
 #ifdef __REACTOS__
+/* Win11: a tooltip follows a dark owner, or a dark root window of its tool (the taskbar), and is drawn
+   with the dark tooltip colors unless the application chose its own colors. The control themes are
+   light unless a control asks for a dark class, so the dark tooltip is drawn directly. */
+#define TOOLTIPS_DARK_BK   RGB(43, 43, 43)
+#define TOOLTIPS_DARK_TEXT RGB(255, 255, 255)
+
+static BOOL
+TOOLTIPS_IsDark (const TOOLTIPS_INFO *infoPtr)
+{
+    BOOL bDarkMode = FALSE;
+    HWND hwndOwner = GetWindow(infoPtr->hwndSelf, GW_OWNER);
+
+    if (hwndOwner)
+        bDarkMode = GetPropW(hwndOwner, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
+    if (!bDarkMode && infoPtr->nCurrentTool != -1)
+    {
+        HWND hwndRoot = GetAncestor(infoPtr->tools[infoPtr->nCurrentTool].hwnd, GA_ROOT);
+        if (hwndRoot)
+            bDarkMode = GetPropW(hwndRoot, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
+    }
+    return bDarkMode && infoPtr->clrBk == comctl32_color.clrInfoBk &&
+           infoPtr->clrText == comctl32_color.clrInfoText;
+}
+
 static HTHEME
 TOOLTIPS_GetTheme (const TOOLTIPS_INFO *infoPtr, DWORD dwStyle, int *pPart)
 {
     int part;
 
-    if (!infoPtr->hTheme)
+    if (!infoPtr->hTheme || TOOLTIPS_IsDark(infoPtr))
         return NULL;
 
-    /* Win11: Check owner window for dark mode (matches menu pattern from win32ss/user/ntuser/menu.c:2477)
-       Tooltips are created as popups, dark mode property is set on owner window (via DWMWA_USE_IMMERSIVE_DARK_MODE) */
-    BOOL bDarkMode = FALSE;
-    HWND hwndOwner = GetWindow(infoPtr->hwndSelf, GW_OWNER);
-    if (hwndOwner)
-        bDarkMode = GetPropW(hwndOwner, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
-    if (!bDarkMode && infoPtr->nCurrentTool != -1)
-    {
-        /* The tool window may be a child of an app window that is marked dark (the taskbar) */
-        HWND hwndRoot = GetAncestor(infoPtr->tools[infoPtr->nCurrentTool].hwnd, GA_ROOT);
-        if (hwndRoot)
-            bDarkMode = GetPropW(hwndRoot, L"ReactOS.Dwm.ImmersiveDarkMode") != NULL;
-    }
-
-    if (!bDarkMode && (infoPtr->clrBk != comctl32_color.clrInfoBk ||
-        infoPtr->clrText != comctl32_color.clrInfoText))
+    if (infoPtr->clrBk != comctl32_color.clrInfoBk ||
+        infoPtr->clrText != comctl32_color.clrInfoText)
         return NULL;
 
     part = (dwStyle & TTS_BALLOON) ? TTP_BALLOON : TTP_STANDARD;
@@ -305,6 +315,7 @@ TOOLTIPS_Refresh (const TOOLTIPS_INFO *infoPtr, HDC hdc)
     int themePart = 0;
     HTHEME hTheme = TOOLTIPS_GetTheme(infoPtr, dwStyle, &themePart);
 #endif
+    COLORREF clrText = infoPtr->clrText;
 
     if (infoPtr->nMaxTipWidth > -1)
 	uFlags |= DT_WORDBREAK;
@@ -312,10 +323,18 @@ TOOLTIPS_Refresh (const TOOLTIPS_INFO *infoPtr, HDC hdc)
 	uFlags |= DT_NOPREFIX;
     GetClientRect (infoPtr->hwndSelf, &rc);
 
+#ifdef __REACTOS__
+    if (TOOLTIPS_IsDark(infoPtr))
+    {
+        hBrush = CreateSolidBrush(TOOLTIPS_DARK_BK);
+        clrText = TOOLTIPS_DARK_TEXT;
+    }
+    else
+#endif
     hBrush = CreateSolidBrush(infoPtr->clrBk);
 
     oldBkMode = SetBkMode (hdc, TRANSPARENT);
-    SetTextColor (hdc, infoPtr->clrText);
+    SetTextColor (hdc, clrText);
     hOldFont = SelectObject (hdc, infoPtr->hFont);
 
     /* Custom draw - Call PrePaint once initial properties set up     */

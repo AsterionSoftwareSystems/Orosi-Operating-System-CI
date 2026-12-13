@@ -1007,9 +1007,24 @@ jobs:
       # conly legs never see the Rust umbrella flags.
       LAB_POC: ${{ (github.event_name == 'workflow_dispatch' && (inputs.msvc_lab || inputs.msvc_force_panic)) && 'ON' || 'OFF' }}
       FORCE_PANIC: ${{ (github.event_name == 'workflow_dispatch' && inputs.msvc_force_panic) && 'ON' || 'OFF' }}
+    # cl.exe is not long-path aware: under D:\a\Orosi-Operating-System-CI\Orosi-Operating-System-CI the deepest
+    # object paths pass 260 characters (C1083). Every run step works from D:\s, a junction to the workspace (not a
+    # drive root: configure.cmd compares %CD% with the source dir, and a root has a trailing backslash); artifact
+    # upload paths stay workspace-relative and see the same files.
+    defaults:
+      run:
+        working-directory: 'D:\s'
     steps:
     - name: Source checkout
       uses: actions/checkout@v6
+
+    - name: Map the workspace to a short path (D:\s)
+      shell: cmd
+      working-directory: ${{ github.workspace }}
+      run: |
+        if exist D:\s (echo D:\s already exists on this runner & dir D:\ & exit /b 1)
+        mklink /J D:\s "%GITHUB_WORKSPACE%" || exit /b 1
+        if not exist D:\s\.github\workflows\build.yml (echo D:\s does not show the workspace & exit /b 1)
 
     - name: Reproducible hive timestamp
       shell: pwsh

@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Certificates (Orosi): certmgr.msc / certlm.msc with the Windows 11 look on the console frame: the logical store tree,
+// the certificate list columns, the per-node Action menu, Find Certificates, certificate Properties, View Options.
+#pragma once
+#include "console.hpp"
+#include <wincrypt.h>
+namespace orosi::certmgr {
+// Console command ids 550-569 (management-renaissance/ID-RANGES.md, Certificates block)
+enum Command { Open=550,FindCertificates,Import,Export,Cut,Copy,Delete,Properties,ViewOptions,HelpTopics,About };
+struct StoreInfo{const wchar_t* system;const wchar_t* title;};
+const std::vector<StoreInfo>& stores(bool machine);                 // the logical stores Windows 11 lists, in its order
+unsigned contents(const Target&,const wchar_t* system);              // 1: certificates, 2: revocation lists (the tree children of a store)
+Text storeTitle(const Text& system,bool machine);
+HMENU menu();                                                        // resource 160: File / Action / View / Help
+std::vector<const wchar_t*> columns(const Text& category);           // root, store:X, X (certificates), crl:X
+Text status(const Text& category,size_t count,bool machine);         // "<store> store contains N certificates."
+Text windowTitle(const std::vector<NavNode>&,size_t navIndex,bool machine); // certmgr - [Certificates - Current User\...]
+const wchar_t* hint(int id);                                         // status bar text while a menu item is highlighted
+HICON icon(int index,int cx);                                        // cryptui small icons: 0 certificate, 1 revocation list, 2 trust list
+Row certificateRow(PCCERT_CONTEXT,const wchar_t* system);           // Issued To, Issued By, Expiration Date, Intended Purposes, Friendly Name, Status, Certificate Template
+Row crlRow(PCCRL_CONTEXT,const wchar_t* system);                    // Issued By, Effective Date, Next Update
+void openCertificate(HWND owner,const Target&,const Row&);           // Open: the Certificate dialog (cryptui)
+bool importWizard(HWND owner,const Target&,const Text& category);    // All Tasks > Import... into the node's store: true when it may have changed
+void exportWizard(HWND owner,const Target&,const Row&);              // All Tasks > Export...
+bool deleteCertificate(HWND owner,const Target&,const Row&);         // Delete with the warning: true when deleted
+void copyRow(const Row&);                                            // Copy: the row as tab separated text on the Clipboard
+bool propertiesDialog(HWND owner,const Target&,const Row&);          // Properties sheet, General page (162): true when changed
+void findDialog(HWND owner,const Target&);                           // Find Certificates (161)
+bool viewOptionsDialog(HWND owner,Target&);                          // View Options (163): true when the tree must rebuild
+}

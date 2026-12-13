@@ -66,7 +66,7 @@ public:
     bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
-    HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;std::vector<std::pair<GUID,int>> guidIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
+    HWND tree{},list{},search{},status{},label{},chart{},preview{},taskPreview{};std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;std::vector<std::pair<GUID,int>> guidIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
     Rows rows;std::vector<size_t> shown;Text failure;bool loading=false,live=false;
     Microsoft::WRL::ComPtr<IAccPropServices> acc;
     HWND child(int id,const wchar_t* cls,const wchar_t* title,DWORD style){
@@ -100,6 +100,7 @@ private:
         search=child(Search,L"EDIT",L"",ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP);SendMessageW(search,EM_SETLIMITTEXT,256,0);
         chart=child(105,L"STATIC",L"Total processor utilization",SS_OWNERDRAW);ShowWindow(chart,SW_HIDE);
         preview=child(106,L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_BORDER|WS_TABSTOP);ShowWindow(preview,SW_HIDE);
+        taskPreview=createTaskPreview(h,107);
         label=child(FilterLabel,L"STATIC",L"Filter results",SS_CENTERIMAGE);status=child(Status,L"STATIC",L"",SS_CENTERIMAGE|SS_PATHELLIPSIS);
         if(SUCCEEDED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&acc)))){
             for(auto [c,name]:{std::pair{tree,L"Management modules"},std::pair{list,L"Results"},std::pair{search,L"Filter results"},std::pair{status,L"Query status"}})
@@ -146,6 +147,7 @@ private:
         for(auto n:names){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=160;col.pszText=const_cast<LPWSTR>(n);ListView_InsertColumn(list,int(columns),&col);++columns;}
     }
     void showPreview(){
+        if(active->id==Module::Tasks){auto r=selected();setTaskPreview(taskPreview,target,r&&r->type==L"Scheduled task"?r->name:Text{});return;}
         if(active->id!=Module::Events)return;Text text;
         if(auto r=selected()){try{text=eventGeneral(target,*r);}catch(const Failure& f){text=describe(f);}}
         SetWindowTextW(preview,text.c_str());
@@ -196,9 +198,10 @@ private:
         MoveWindow(label,margin,0,px(96),top,TRUE);MoveWindow(search,px(107),margin,std::max(1,w-px(117)),px(26),TRUE);
         MoveWindow(tree,margin,top,nav-margin,body,TRUE);int plot=active->id==Module::Performance?std::min(px(160),body/3):0;
         ShowWindow(chart,plot?SW_SHOWNA:SW_HIDE);if(plot)MoveWindow(chart,nav+margin,top,std::max(1,w-nav-2*margin),plot,TRUE);
-        int pane=active->id==Module::Events?std::max(px(120),(body-plot)*2/5):0;ShowWindow(preview,pane?SW_SHOWNA:SW_HIDE);
+        bool tasks=active->id==Module::Tasks;int pane=active->id==Module::Events||tasks?std::max(px(120),(body-plot)*2/5):0;
+        ShowWindow(preview,pane&&!tasks?SW_SHOWNA:SW_HIDE);ShowWindow(taskPreview,pane&&tasks?SW_SHOWNA:SW_HIDE);
         MoveWindow(list,nav+margin,top+plot,std::max(1,w-nav-2*margin),std::max(1,body-plot-pane),TRUE);
-        if(pane)MoveWindow(preview,nav+margin,top+body-pane+px(4),std::max(1,w-nav-2*margin),std::max(1,pane-px(4)),TRUE);
+        if(pane)MoveWindow(tasks?taskPreview:preview,nav+margin,top+body-pane+px(4),std::max(1,w-nav-2*margin),std::max(1,pane-px(4)),TRUE);
         MoveWindow(status,margin,ht-bottom,w-2*margin,bottom,TRUE);
         if(pendingView.columns[0]>0&&columns==3){for(int i=0;i<3;++i)ListView_SetColumnWidth(list,i,px(pendingView.columns[i]));return;}
         auto width=std::max(w-nav-px(42),px(330));

@@ -1870,6 +1870,14 @@ CheckListWndProc(IN HWND hwnd,
             break;
         }
 
+        case CLM_GETITEMACCESSMASK:
+        {
+            PCHECKITEM Item = FindCheckItemByIndex(infoPtr,
+                                                   wParam);
+            Ret = (Item != NULL) ? (LRESULT)Item->AccessMask : 0;
+            break;
+        }
+
         case WM_SETFONT:
         {
             Ret = (LRESULT)RetChangeControlFont(infoPtr,

@@ -267,6 +267,7 @@ END
 #include "svcprops.rc"
 #include "shareperm.rc"
 #include "gpedit.rc"
+#include "secpol.rc"
 #pragma code_page(65001)
 #include "../upstream/base/applications/msinfo32/resource.h"
 #include "../upstream/base/applications/msinfo32/lang/en-US.rc"

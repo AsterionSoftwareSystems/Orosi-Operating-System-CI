@@ -21,6 +21,16 @@
 #define IDS_USERDOMAINFORMAT    1006
 #define IDS_USERFORMAT          1007
 
+/* own string block (1040-1055): languages without it fall back to English */
+#define IDS_CANT_REMOVE_INHERITED 1040
+#define IDS_APPLY_FAILED        1041
+#define IDS_ADVANCED_TITLE      1042
+#define IDS_ADVANCED_OWNER      1043
+#define IDS_ADVANCED_ALLOW      1044
+#define IDS_ADVANCED_DENY       1045
+#define IDS_ADVANCED_INHERITED  1046
+#define IDS_ADVANCED_NOOWNER    1047
+
 #define IDB_USRGRPIMAGES 1001
 
 #define IDI_ACLUI_CHECK 113

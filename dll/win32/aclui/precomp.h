@@ -70,6 +70,8 @@ typedef struct _SECURITY_PAGE
     HANDLE SidCacheMgr;
     LONG SidLookupsPending;
     UINT Initializing : 1;
+    UINT DaclProtected : 1; /* the object does not inherit permissions */
+    UINT Dirty : 1;         /* the principals' ACEs were edited since the last apply */
 
     LPCWSTR ServerName;
 } SECURITY_PAGE, *PSECURITY_PAGE;
@@ -147,6 +149,7 @@ typedef struct _NMCHANGEITEMCHECKBOX
     DWORD NewState;
     DWORD CheckBox;
     BOOL Checked;
+    ACCESS_MASK AccessMask; /* the rights of the item whose box changes */
 } NMCHANGEITEMCHECKBOX, *PNMCHANGEITEMCHECKBOX;
 
 BOOL

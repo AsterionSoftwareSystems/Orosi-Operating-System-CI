@@ -547,6 +547,63 @@ PlaySoundRoutine(
     return Ret;
 }
 
+/*
+ * Windows model: the startup sound is WAVE 5080 in imageres.dll, played on the first logon of a
+ * boot unless HKLM\...\Authentication\LogonUI\BootAnimation DisableStartupSound is nonzero.
+ * Returns FALSE when the resource cannot be played, so the caller falls back to the SystemStart
+ * scheme entry.
+ */
+static
+BOOL
+PlayStartupSoundResource(VOID)
+{
+    typedef BOOL (WINAPI *PLAYSOUNDW)(LPCWSTR,HMODULE,DWORD);
+    DWORD Disable = 0, Size = sizeof(Disable), Type;
+    HKEY hKey;
+    HMODULE hWinmm, hImageres;
+    PLAYSOUNDW Play;
+    BOOL Ret = FALSE;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                      L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\BootAnimation",
+                      0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+    {
+        if (RegQueryValueExW(hKey, L"DisableStartupSound", NULL, &Type, (LPBYTE)&Disable, &Size) != ERROR_SUCCESS ||
+            Type != REG_DWORD)
+        {
+            Disable = 0;
+        }
+        RegCloseKey(hKey);
+    }
+    if (Disable)
+    {
+        TRACE("WL: startup sound disabled by policy\n");
+        return TRUE;
+    }
+
+    hWinmm = LoadLibraryW(L"winmm.dll");
+    if (!hWinmm)
+        return FALSE;
+    Play = (PLAYSOUNDW)GetProcAddress(hWinmm, "PlaySoundW");
+    hImageres = LoadLibraryW(L"imageres.dll");
+    if (Play && hImageres && FindResourceW(hImageres, MAKEINTRESOURCEW(5080), L"WAVE"))
+    {
+        _SEH2_TRY
+        {
+            Ret = Play(MAKEINTRESOURCEW(5080), hImageres, SND_RESOURCE | SND_NODEFAULT);
+        }
+        _SEH2_EXCEPT(EXCEPTION_EXECUTE_HANDLER)
+        {
+            ERR("WL: Exception while playing the startup sound, Status 0x%08lx\n", _SEH2_GetExceptionCode());
+        }
+        _SEH2_END;
+    }
+    if (hImageres)
+        FreeLibrary(hImageres);
+    FreeLibrary(hWinmm);
+    return Ret;
+}
+
 static
 DWORD
 WINAPI
@@ -611,9 +668,13 @@ PlayLogonSoundThread(
     }
     else
     {
-        PlaySoundRoutine(SoundData->IsStartup ? L"SystemStart" : L"WindowsLogon",
-                         TRUE,
-                         SND_ALIAS | SND_NODEFAULT);
+        /* Startup: imageres.dll WAVE 5080 first, the SystemStart scheme entry if that cannot play */
+        if (!SoundData->IsStartup || !PlayStartupSoundResource())
+        {
+            PlaySoundRoutine(SoundData->IsStartup ? L"SystemStart" : L"WindowsLogon",
+                             TRUE,
+                             SND_ALIAS | SND_NODEFAULT);
+        }
         if (SoundData->UserToken)
             RevertToSelf();
     }

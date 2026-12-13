@@ -400,7 +400,8 @@ add_rc_deps(imageres.rc
     ${CMAKE_CURRENT_SOURCE_DIR}/res/5291.png
     ${CMAKE_CURRENT_SOURCE_DIR}/res/5292.png
     ${CMAKE_CURRENT_SOURCE_DIR}/res/5293.png
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/5410.png)
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/5410.png
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/5080.wav)
 
 add_library(imageres MODULE
     imageres.rc)

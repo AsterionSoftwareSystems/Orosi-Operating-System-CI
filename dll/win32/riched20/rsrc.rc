@@ -29,6 +29,9 @@
 
 #include "res.h"
 
+/* Orosi Forma: reverse arrow over the selection bar */
+OCR_REVERSE CURSOR ocr_reverse.cur
+
 
 #ifdef __REACTOS__
 1 TYPELIB riched_tom.tlb

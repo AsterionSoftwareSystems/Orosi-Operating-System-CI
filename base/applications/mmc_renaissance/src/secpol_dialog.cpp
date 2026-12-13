@@ -4,7 +4,7 @@
 #include "secpol.hpp"
 #include <commctrl.h>
 #include <windowsx.h>
-#include <objsel.h>
+#include "picker.hpp"
 #include <sddl.h>
 #include <algorithm>
 namespace orosi {
@@ -14,9 +14,6 @@ struct Model{Target target;const SecPolicy* policy;Text value;std::vector<Holder
 Text text(HWND c){int n=GetWindowTextLengthW(c);Text t(size_t(n)+1,L'\0');t.resize(size_t(GetWindowTextW(c,t.data(),n+1)));return t;}
 Text crlf(const Text& s){Text o;for(size_t i=0;i<s.size();++i){if(s[i]==L'\n'&&(i==0||s[i-1]!=L'\r'))o+=L'\r';o+=s[i];}return o;}
 Text lf(const Text& s){Text o;for(wchar_t c:s)if(c!=L'\r')o+=c;return o;}
-Text sidText(const Target& t,PSID sid){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE use{};
-    if(LookupAccountSidW(t.machine.empty()?nullptr:t.machine.c_str(),sid,acct,&a,dom,&b,&use))return(*dom?Text(dom)+L"\\":Text{})+acct;
-    LPWSTR s=nullptr;Text out=L"(unresolved SID)";if(ConvertSidToStringSidW(sid,&s)){out=s;LocalFree(s);}return out;}
 // The holders of a right as the sheet edits them: names from the canonical "a, b" value, SIDs resolved for the write.
 std::vector<Holder> parseHolders(const Target& t,const Text& canonical){
     std::vector<Holder> out;for(size_t i=0;i<=canonical.size();){size_t e=canonical.find(L", ",i);Text item=canonical.substr(i,e==Text::npos?Text::npos:e-i);
@@ -27,29 +24,6 @@ std::vector<Holder> parseHolders(const Target& t,const Text& canonical){
         if(e==Text::npos)break;i=e+2;}
     return out;}
 Text joinHolders(const std::vector<Holder>& v){Text out;for(auto& h:v){if(!out.empty())out+=L", ";Text name=h.name;if(h.sid.size()&&h.name.rfind(L"(unresolved",0)==0){LPWSTR s=nullptr;if(ConvertSidToStringSidW(const_cast<BYTE*>(h.sid.data()),&s)){name=s;LocalFree(s);}}out+=name;}return out;}
-// Object picker: users, groups and built-in principals of the target computer, multi-select, SIDs fetched.
-std::vector<Holder> pickAccounts(HWND owner,const Target& t){
-    std::vector<Holder> out;IDsObjectPicker* picker=nullptr;
-    checked(CoCreateInstance(CLSID_DsObjectPicker,nullptr,CLSCTX_INPROC_SERVER,IID_IDsObjectPicker,reinterpret_cast<void**>(&picker)),L"Create object picker");
-    struct Release{IDsObjectPicker* p;~Release(){if(p)p->Release();}} release{picker};
-    DSOP_SCOPE_INIT_INFO scope{};scope.cbSize=sizeof(scope);scope.flType=DSOP_SCOPE_TYPE_TARGET_COMPUTER;
-    scope.flScope=DSOP_SCOPE_FLAG_STARTING_SCOPE|DSOP_SCOPE_FLAG_WANT_SID_PATH|DSOP_SCOPE_FLAG_DEFAULT_FILTER_USERS|DSOP_SCOPE_FLAG_DEFAULT_FILTER_GROUPS;
-    scope.FilterFlags.flDownlevel=DSOP_DOWNLEVEL_FILTER_USERS|DSOP_DOWNLEVEL_FILTER_LOCAL_GROUPS|DSOP_DOWNLEVEL_FILTER_GLOBAL_GROUPS|DSOP_DOWNLEVEL_FILTER_ALL_WELLKNOWN_SIDS;
-    LPCWSTR attribute=L"ObjectSid";DSOP_INIT_INFO init{};init.cbSize=sizeof(init);init.pwzTargetComputer=t.machine.empty()?nullptr:t.machine.c_str();init.cDsScopeInfos=1;init.aDsScopeInfos=&scope;
-    init.flOptions=DSOP_FLAG_MULTISELECT;init.cAttributesToFetch=1;init.apwzAttributeNames=&attribute;
-    checked(picker->Initialize(&init),L"Initialize object picker");
-    IDataObject* data=nullptr;HRESULT hr=picker->InvokeDialog(owner,&data);checked(hr,L"Select users or groups");if(hr!=S_OK||!data)return out;
-    struct ReleaseData{IDataObject* p;~ReleaseData(){if(p)p->Release();}} releaseData{data};
-    FORMATETC fmt{CLIPFORMAT(RegisterClipboardFormatW(CFSTR_DSOP_DS_SELECTION_LIST)),nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};STGMEDIUM medium{};
-    checked(data->GetData(&fmt,&medium),L"Read the selection");
-    auto list=static_cast<DS_SELECTION_LIST*>(GlobalLock(medium.hGlobal));
-    if(list){for(ULONG i=0;i<list->cItems;++i){auto& sel=list->aDsSelection[i];Holder h;h.name=sel.pwzName?sel.pwzName:L"";
-            if(list->cFetchedAttributes&&sel.pvarFetchedAttributes&&sel.pvarFetchedAttributes[0].vt==(VT_ARRAY|VT_UI1)){SAFEARRAY* sa=sel.pvarFetchedAttributes[0].parray;void* raw=nullptr;
-                if(sa&&SUCCEEDED(SafeArrayAccessData(sa,&raw))){LONG lo=0,hi=-1;SafeArrayGetLBound(sa,1,&lo);SafeArrayGetUBound(sa,1,&hi);if(hi>=lo){h.sid.assign(static_cast<BYTE*>(raw),static_cast<BYTE*>(raw)+(hi-lo+1));h.name=sidText(t,h.sid.data());}SafeArrayUnaccessData(sa);}}
-            if(h.sid.empty()&&sel.pwzADsPath&&wcsstr(sel.pwzADsPath,L"S-1-")){PSID s=nullptr;if(ConvertStringSidToSidW(wcsstr(sel.pwzADsPath,L"S-1-"),&s)){h.sid.assign(static_cast<BYTE*>(s),static_cast<BYTE*>(s)+GetLengthSid(s));LocalFree(s);h.name=sidText(t,h.sid.data());}}
-            if(!h.sid.empty())out.push_back(std::move(h));}
-        GlobalUnlock(medium.hGlobal);}
-    ReleaseStgMedium(&medium);return out;}
 void show(HWND h,std::initializer_list<int> ids,bool on){for(int id:ids)ShowWindow(GetDlgItem(h,id),on?SW_SHOW:SW_HIDE);}
 void fillRights(HWND h,Model& m){HWND box=GetDlgItem(h,1140);ListBox_ResetContent(box);for(auto& holder:m.holders)ListBox_AddString(box,holder.name.c_str());
     EnableWindow(GetDlgItem(h,1142),ListBox_GetCurSel(box)>=0);}
@@ -87,7 +61,7 @@ INT_PTR CALLBACK settingProc(HWND h,UINT msg,WPARAM w,LPARAM l){
         case SecKind::Right:show(h,{1140,1141,1142},true);m.holders=parseHolders(m.target,m.value);fillRights(h,m);break;}
         return TRUE;}
     if(msg==WM_COMMAND){auto& m=model(h);int id=LOWORD(w),code=HIWORD(w);
-        if(id==1141&&code==BN_CLICKED){try{for(auto& h2:pickAccounts(h,m.target)){bool have=false;for(auto& x:m.holders)if(x.sid==h2.sid)have=true;if(!have)m.holders.push_back(h2);}fillRights(h,m);changed(h);}
+        if(id==1141&&code==BN_CLICKED){try{for(auto& p:pickAccounts(h,m.target,PickKind::UsersAndGroups)){Holder h2{p.name,p.sid};bool have=false;for(auto& x:m.holders)if(x.sid==h2.sid)have=true;if(!have)m.holders.push_back(h2);}fillRights(h,m);changed(h);}
             catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Select Users or Groups",MB_ICONERROR);}return TRUE;}
         if(id==1142&&code==BN_CLICKED){HWND box=GetDlgItem(h,1140);int i=ListBox_GetCurSel(box);if(i>=0){wchar_t name[512]{};ListBox_GetText(box,i,name);m.holders.erase(std::remove_if(m.holders.begin(),m.holders.end(),[&](const Holder& x){return x.name==name;}),m.holders.end());fillRights(h,m);changed(h);}return TRUE;}
         if(id==1140&&code==LBN_SELCHANGE){EnableWindow(GetDlgItem(h,1142),ListBox_GetCurSel(GetDlgItem(h,1140))>=0);return TRUE;}

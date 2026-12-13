@@ -1,5 +1,5 @@
 /*
- * PROJECT:     LiberNT Update - Windows Update Standalone Installer
+ * PROJECT:     Orosi Update - Windows Update Standalone Installer
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Shared declarations of wusa.exe (S1-PACKAGE-EXE-DESIGN.md section 6)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
@@ -12,8 +12,8 @@
 #include <stddef.h>
 
 #define WUSA_E_USAGE      ERROR_INVALID_PARAMETER     /* 87, what the Windows tool reports for bad arguments */
-#define WUSA_E_NOTPACKAGE ERROR_BAD_FORMAT            /* 11: the file carries no LiberNT Update package */
-#define WUSA_E_NOUPDATER  ERROR_FILE_NOT_FOUND        /* 2: LiberNT Update is not installed */
+#define WUSA_E_NOTPACKAGE ERROR_BAD_FORMAT            /* 11: the file carries no Orosi Update package */
+#define WUSA_E_NOUPDATER  ERROR_FILE_NOT_FOUND        /* 2: Orosi Update is not installed */
 #define WUSA_REBOOT       ERROR_SUCCESS_REBOOT_REQUIRED /* 3010 */
 
 typedef enum _WUSA_MODE
@@ -39,7 +39,7 @@ typedef struct _WUSA_ARGS
 DWORD WusaParseArgs(int argc, WCHAR **argv, WUSA_ARGS *out);                 /* 0 or WUSA_E_USAGE */
 BOOL WusaNormalizeKb(const WCHAR *in, WCHAR *out, size_t cap);               /* "123" / "kb123" -> "KB123" */
 BOOL WusaValidToken(const char *s);                                          /* [A-Za-z0-9._-]{1,64}: ids and versions that go on a command line */
-BOOL WusaFindInstalled(const char *queryText, const char *id, char *version, size_t cap); /* "libernt-update query" output */
+BOOL WusaFindInstalled(const char *queryText, const char *id, char *version, size_t cap); /* "orosi-update query" output */
 
 /* lnpkview.c: read-only view of the container appended to a package .exe (lnpk.h) */
 typedef struct _WUSA_IDENT

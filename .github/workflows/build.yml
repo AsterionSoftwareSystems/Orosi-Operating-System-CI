@@ -551,7 +551,7 @@ jobs:
           ninja -C "$OUT" credprovs_test
         fi
         # The update service, its apitest and the servicing CLI are not rostests; build them for the artifact.
-        for t in LiberNTUpdateSvc liberntupdate_service_apitest orosi-update; do
+        for t in OrosiUpdateSvc liberntupdate_service_apitest orosi-update; do
           if ninja -C "$OUT" -t targets all | grep -q "^$t:"; then
             ninja -C "$OUT" "$t"
           fi

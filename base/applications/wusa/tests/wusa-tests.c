@@ -75,7 +75,7 @@ int wmain(int argc, WCHAR **argv)
     CHECK(WusaValidToken("KB9999001") && WusaValidToken("ln.fixture") && WusaValidToken("1.0-rc_2"));
     CHECK(!WusaValidToken("") && !WusaValidToken("a b") && !WusaValidToken("a\"b") && !WusaValidToken("a&b") && !WusaValidToken("a|b"));
 
-    /* `libernt-update query` output */
+    /* `orosi-update query` output */
     q = "target: image\nidentity: x\ntrust anchor: sha256 ab\npackages: 3\n  ln.fixture 1.0 : staged (not applied)\n  KB9999001 1.0 : confirmed\n  KB9999001 2.0 : applied\n";
     CHECK(WusaFindInstalled(q, "KB9999001", ver, sizeof(ver)) && !strcmp(ver, "2.0"));
     CHECK(WusaFindInstalled(q, "kb9999001", ver, sizeof(ver)) && !strcmp(ver, "2.0"));

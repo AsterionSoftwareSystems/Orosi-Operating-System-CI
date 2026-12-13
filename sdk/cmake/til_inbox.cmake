@@ -1,6 +1,6 @@
 # Writes til-inbox.inf: one [TrustedImages] row per audited component, hashed from the linked binary.
-# Inputs: OUT, ROWS = "component|listed path|binary|roles|argument rule|audit;..." (LiberNTUpdateSvc applies it).
-set(_text "; Generated at build time from the linked binaries. Applied by LiberNTUpdateSvc at start.\n[Version]\nSignature = \"$Windows NT$\"\n\n[TrustedImages]\n")
+# Inputs: OUT, ROWS = "component|listed path|binary|roles|argument rule|audit;..." (OrosiUpdateSvc applies it).
+set(_text "; Generated at build time from the linked binaries. Applied by OrosiUpdateSvc at start.\n[Version]\nSignature = \"$Windows NT$\"\n\n[TrustedImages]\n")
 foreach(_row ${ROWS})
     string(REPLACE "|" ";" _f "${_row}")
     list(GET _f 0 _component)

@@ -29,7 +29,7 @@ static VOID LogServiceFailure(const WCHAR *stage, DWORD error)
     WCHAR text[256];
 
     _snwprintf(text, sizeof(text) / sizeof(text[0]) - 1,
-               L"LiberNTUpdateSvc: %ls failed (%lu)\r\n", stage,
+               L"OrosiUpdateSvc: %ls failed (%lu)\r\n", stage,
                (unsigned long)error);
     text[sizeof(text) / sizeof(text[0]) - 1] = 0;
     OutputDebugStringW(text);
@@ -456,7 +456,7 @@ static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
 
     (void)argc;
     (void)argv;
-    g_statusHandle = RegisterServiceCtrlHandlerW(L"LiberNTUpdateSvc", Control);
+    g_statusHandle = RegisterServiceCtrlHandlerW(L"OrosiUpdateSvc", Control);
     if (!g_statusHandle)
     {
         LogServiceFailure(L"RegisterServiceCtrlHandler", GetLastError());
@@ -499,7 +499,7 @@ static VOID WINAPI ServiceMain(DWORD argc, LPWSTR *argv)
 int wmain(void)
 {
     SERVICE_TABLE_ENTRYW table[] = {
-        { L"LiberNTUpdateSvc", ServiceMain },
+        { L"OrosiUpdateSvc", ServiceMain },
         { NULL, NULL }
     };
     return StartServiceCtrlDispatcherW(table) ? 0 : (int)GetLastError();

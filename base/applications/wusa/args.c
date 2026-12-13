@@ -100,7 +100,7 @@ DWORD WusaParseArgs(int argc, WCHAR **argv, WUSA_ARGS *out)
             haveExtract = TRUE;
         }
         else if (!_wcsnicmp(a, L"log:", 4) && a[4])
-            ;                                              /* accepted, the log is LiberNT Update's own */
+            ;                                              /* accepted, the log is Orosi Update's own */
         else
             return WUSA_E_USAGE;
     }
@@ -121,7 +121,7 @@ DWORD WusaParseArgs(int argc, WCHAR **argv, WUSA_ARGS *out)
     return 0;
 }
 
-/* "  <id> <version> : <state>" lines of `libernt-update query`; the last matching line wins */
+/* "  <id> <version> : <state>" lines of `orosi-update query`; the last matching line wins */
 BOOL WusaFindInstalled(const char *text, const char *id, char *version, size_t cap)
 {
     const char *p = text;

@@ -349,7 +349,7 @@ ErrorSentence(DWORD error)
         case LN_E_MANIFEST_INVALID:
             return L"The package description is not valid.";
         case LN_E_PACKAGE_INVALID:
-            return L"This file is not a LiberNT update package, or it is damaged.";
+            return L"This file is not an Orosi update package, or it is damaged.";
         case LN_E_NOT_APPLICABLE:
             return L"This update needs another update that is not installed.";
         case LN_E_SUPERSEDED:

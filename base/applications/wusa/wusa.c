@@ -1,17 +1,17 @@
 /*
- * PROJECT:     LiberNT Update - Windows Update Standalone Installer
+ * PROJECT:     Orosi Update - Windows Update Standalone Installer
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     wusa.exe: installs and removes update packages (KBxxxx.exe) like the Windows 7 tool
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
  * wusa is the system side of a standalone package (S1-PACKAGE-EXE-DESIGN.md, sections 2 and 6). The KB
  * stub only runs `wusa.exe "<its own path>" <switches>`; wusa reads the container for the dialog text,
- * asks, and hands the package to LiberNT Update, the same calls as `libernt-update.exe add-package --exe`
+ * asks, and hands the package to Orosi Update, the same calls as `orosi-update.exe add-package --exe`
  * followed by `apply`. wusa writes no system file and verifies nothing cryptographic itself: libservicing
  * checks the manifest signature against the pinned certificate and every payload hash.
  *
  * Exit codes (as Windows): 0 done, 3010 done and a restart is required, 87 bad arguments, 11 not a package,
- * 2 LiberNT Update is not installed, 1223 the user said No, otherwise the exit code of libernt-update.exe.
+ * 2 Orosi Update is not installed, 1223 the user said No, otherwise the exit code of orosi-update.exe.
  * A restart happens only with /forcerestart or after the user answers Yes; /quiet alone never restarts.
  */
 #include "wusa.h"
@@ -32,7 +32,7 @@ static int Say(const WCHAR *text, UINT flags)
     return MessageBoxW(NULL, text, WUSA_TITLE, flags);
 }
 
-/* ---- the progress window: a label and a marquee bar, shown only while LiberNT Update works ---------- */
+/* ---- the progress window: a label and a marquee bar, shown only while Orosi Update works ---------- */
 
 static LRESULT CALLBACK ProgressProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -92,7 +92,7 @@ static void Pump(void)
     }
 }
 
-/* ---- LiberNT Update ---------------------------------------------------------------------------- */
+/* ---- Orosi Update ---------------------------------------------------------------------------- */
 
 /* the system drive root with a trailing backslash; the host tests point it at an Image target instead */
 static void SystemRoot(WCHAR *root)
@@ -128,11 +128,11 @@ static BOOL UpdaterPath(WCHAR *cli, WCHAR *image)
         return GetFileAttributesW(cli) != INVALID_FILE_ATTRIBUTES;
     }
 #endif
-    wsprintfW(cli, L"%sLiberNT\\Servicing\\bin\\libernt-update.exe", root);
+    wsprintfW(cli, L"%sOrosi\\Servicing\\bin\\orosi-update.exe", root);
     return GetFileAttributesW(cli) != INVALID_FILE_ATTRIBUTES;
 }
 
-/* run libernt-update.exe with args; the exit code comes back, its stdout in *out when out != NULL */
+/* run orosi-update.exe with args; the exit code comes back, its stdout in *out when out != NULL */
 static DWORD RunUpdater(const WCHAR *cli, const WCHAR *image, const WCHAR *args, char **out)
 {
     WCHAR cmd[MAX_PATH * 3 + 64];
@@ -266,7 +266,7 @@ static BOOL PlanPending(void)
     WCHAR root[MAX_PATH], plan[MAX_PATH * 2];
 
     SystemRoot(root);
-    wsprintfW(plan, L"%sLiberNT\\Servicing\\pending\\plan.json", root);
+    wsprintfW(plan, L"%sOrosi\\Servicing\\pending\\plan.json", root);
     return GetFileAttributesW(plan) != INVALID_FILE_ATTRIBUTES;
 }
 
@@ -275,7 +275,7 @@ static int DoInstall(const WUSA_IDENT *id, const WCHAR *cli, const WCHAR *image)
     WCHAR text[1100], args[MAX_PATH * 2 + 64];
     DWORD code;
 
-    Describe(id, text, ARRAYSIZE(text), L"Do you want to install the following update for LiberNT?");
+    Describe(id, text, ARRAYSIZE(text), L"Do you want to install the following update for Orosi?");
     if (Say(text, MB_ICONQUESTION | MB_YESNO) != IDYES)
         return ERROR_CANCELLED;
     ProgressShow(L"Installing the update...");
@@ -292,7 +292,7 @@ static int DoInstall(const WUSA_IDENT *id, const WCHAR *cli, const WCHAR *image)
     ProgressHide();
     if (code)
     {
-        Say(L"The update could not be installed; see the LiberNT Update log.", MB_ICONERROR);
+        Say(L"The update could not be installed; see the Orosi Update log.", MB_ICONERROR);
         return (int)code;
     }
     if (PlanPending())
@@ -301,7 +301,7 @@ static int DoInstall(const WUSA_IDENT *id, const WCHAR *cli, const WCHAR *image)
     return 0;
 }
 
-/* id/version are known from the package file, or looked up by KB number in `libernt-update query` */
+/* id/version are known from the package file, or looked up by KB number in `orosi-update query` */
 static int DoUninstall(const WCHAR *cli, const WCHAR *image, const char *id, const char *version, const WCHAR *label)
 {
     WCHAR text[600], args[256];
@@ -337,7 +337,7 @@ static int DoUninstall(const WCHAR *cli, const WCHAR *image, const char *id, con
     ProgressHide();
     if (code)
     {
-        Say(L"The update could not be removed; see the LiberNT Update log.", MB_ICONERROR);
+        Say(L"The update could not be removed; see the Orosi Update log.", MB_ICONERROR);
         return (int)code;
     }
     if (PlanPending())
@@ -378,7 +378,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdLine, int show)
             wcscpy(g_args.file, full);
         if (!WusaOpenContainer(g_args.file) || !WusaReadIdentity(&ident))
         {
-            Say(L"This file does not carry a LiberNT update package.", MB_ICONERROR);
+            Say(L"This file does not carry an Orosi update package.", MB_ICONERROR);
             return WUSA_E_NOTPACKAGE;
         }
     }
@@ -390,7 +390,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdLine, int show)
     }
     if (!UpdaterPath(cli, image))
     {
-        Say(L"LiberNT Update is not installed on this system, so updates cannot be installed or removed.", MB_ICONERROR);
+        Say(L"Orosi Update is not installed on this system, so updates cannot be installed or removed.", MB_ICONERROR);
         return WUSA_E_NOUPDATER;
     }
 

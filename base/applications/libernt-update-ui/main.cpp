@@ -403,7 +403,7 @@ private:
 
                 ofn.lStructSize = sizeof(ofn);
                 ofn.hwndOwner = m_hwnd;
-                ofn.lpstrFilter = L"LiberNT update packages (*.exe)\0*.exe\0All files\0*.*\0";
+                ofn.lpstrFilter = L"Orosi update packages (*.exe)\0*.exe\0All files\0*.*\0";
                 ofn.lpstrFile = path;
                 ofn.nMaxFile = _countof(path);
                 ofn.lpstrTitle = L"Install an update package";

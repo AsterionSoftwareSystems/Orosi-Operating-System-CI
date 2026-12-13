@@ -34,7 +34,7 @@ add_importlibs(lnfailstub_smss ntdll)
 
 add_executable(lnfailstub_win32 lnfailstub_win32.c)
 set_module_type(lnfailstub_win32 win32cui)
-# msvcrt supplies the win32cui entry (mainCRTStartup) and __main, as the CLI (libernt-update) does.
+# msvcrt supplies the win32cui entry (mainCRTStartup) and __main, as the CLI (orosi-update) does.
 add_importlibs(lnfailstub_win32 msvcrt kernel32)
 
 endif()

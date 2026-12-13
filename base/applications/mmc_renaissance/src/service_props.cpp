@@ -49,9 +49,11 @@ ServiceDetail serviceDetail(const Target& t,const Text& name){
 }
 namespace {
 struct DepNode{Text name;bool group=false,dependents=false,loaded=false;};
-struct Sheet{Target target;ServiceDetail d;bool changed=false;std::vector<DepNode> nodes;DWORD rebootMinutes=1;Text rebootMessage;bool sendMessage=false;};
+struct Sheet{Target target;ServiceDetail d;bool changed=false;std::vector<DepNode> nodes;DWORD rebootMinutes=1;Text rebootMessage;bool sendMessage=false,init=false;};
 Sheet* sheet(HWND h){return reinterpret_cast<Sheet*>(GetWindowLongPtrW(h,DWLP_USER));}
-void bind(HWND h,LPARAM l){SetWindowLongPtrW(h,DWLP_USER,reinterpret_cast<PROPSHEETPAGEW*>(l)->lParam);}
+void bind(HWND h,LPARAM l){SetWindowLongPtrW(h,DWLP_USER,reinterpret_cast<PROPSHEETPAGEW*>(l)->lParam);sheet(h)->init=true;}
+// filling a page sends EN_CHANGE; only the user's edits enable Apply, as on Windows 11
+void changed(HWND h){if(!sheet(h)->init)PropSheet_Changed(GetParent(h),h);}
 void result(HWND h,bool ok){SetWindowLongPtrW(h,DWLP_MSGRESULT,ok?PSNRET_NOERROR:PSNRET_INVALID_NOCHANGEPAGE);}
 void fail(HWND h,const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Services",MB_ICONERROR);}
 Text itemText(HWND h,int id){int n=GetWindowTextLengthW(GetDlgItem(h,id));Text s(size_t(n)+1,L'\0');GetDlgItemTextW(h,id,s.data(),n+1);s.resize(size_t(n));return s;}
@@ -67,8 +69,8 @@ INT_PTR CALLBACK generalPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_INITDIALOG){bind(h,l);auto& d=sheet(h)->d;SetDlgItemTextW(h,4001,d.name.c_str());SetDlgItemTextW(h,4002,d.displayName.c_str());
         SetDlgItemTextW(h,4003,d.description.c_str());SetDlgItemTextW(h,4004,d.path.c_str());
         for(auto s:{L"Automatic (Delayed Start)",L"Automatic",L"Manual",L"Disabled"})SendDlgItemMessageW(h,4005,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(s));
-        SendDlgItemMessageW(h,4005,CB_SETCURSEL,startIndex(d.config),0);showState(h);return TRUE;}
-    if(m==WM_COMMAND&&LOWORD(w)==4005&&HIWORD(w)==CBN_SELCHANGE){PropSheet_Changed(GetParent(h),h);return TRUE;}
+        SendDlgItemMessageW(h,4005,CB_SETCURSEL,startIndex(d.config),0);showState(h);sheet(h)->init=false;return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==4005&&HIWORD(w)==CBN_SELCHANGE){changed(h);return TRUE;}
     if(m==WM_COMMAND&&LOWORD(w)>=4010&&LOWORD(w)<=4013){auto& s=*sheet(h);ServiceOp op=LOWORD(w)==4010?ServiceOp::Start:LOWORD(w)==4011?ServiceOp::Stop:LOWORD(w)==4012?ServiceOp::Pause:ServiceOp::Resume;
         DWORD want=op==ServiceOp::Stop?SERVICE_STOPPED:op==ServiceOp::Pause?SERVICE_PAUSED:SERVICE_RUNNING;
         try{HCURSOR c=SetCursor(LoadCursorW(nullptr,IDC_WAIT));if(op==ServiceOp::Start)startServiceWithParameters(s.target,s.d.name,itemText(h,4015));else controlService(s.target,s.d.name,op);
@@ -113,12 +115,12 @@ void logOnEnable(HWND h){bool other=IsDlgButtonChecked(h,4102)==BST_CHECKED;for(
 INT_PTR CALLBACK logOnPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_INITDIALOG){bind(h,l);auto& c=sheet(h)->d.config;bool system=isSystem(c.account);CheckRadioButton(h,4101,4102,system?4101:4102);
         if(system)CheckDlgButton(h,4106,c.interactive?BST_CHECKED:BST_UNCHECKED);else{SetDlgItemTextW(h,4103,c.account.c_str());SetDlgItemTextW(h,4104,passwordMask);SetDlgItemTextW(h,4105,passwordMask);}
-        logOnEnable(h);return TRUE;}
+        logOnEnable(h);sheet(h)->init=false;return TRUE;}
     if(m==WM_COMMAND){int id=LOWORD(w);
-        if(id==4101||id==4102||id==4106){logOnEnable(h);PropSheet_Changed(GetParent(h),h);}
+        if(id==4101||id==4102||id==4106){logOnEnable(h);changed(h);}
         else if(id==4107){Text picked;if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(48),h,selectUserProc,reinterpret_cast<LPARAM>(&picked))>0){SetDlgItemTextW(h,4103,picked.c_str());
-            if(builtinAccount(picked)){SetDlgItemTextW(h,4104,L"");SetDlgItemTextW(h,4105,L"");}PropSheet_Changed(GetParent(h),h);}}
-        else if(id>=4103&&id<=4105&&HIWORD(w)==EN_CHANGE)PropSheet_Changed(GetParent(h),h);return TRUE;}
+            if(builtinAccount(picked)){SetDlgItemTextW(h,4104,L"");SetDlgItemTextW(h,4105,L"");}changed(h);}}
+        else if(id>=4103&&id<=4105&&HIWORD(w)==EN_CHANGE)changed(h);return TRUE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){auto& s=*sheet(h);Text acc=itemText(h,4103),p1=itemText(h,4104),p2=itemText(h,4105);
         bool other=IsDlgButtonChecked(h,4102)==BST_CHECKED,interactive=!other&&IsDlgButtonChecked(h,4106)==BST_CHECKED;Text account=other?acc:Text(L"LocalSystem");
         auto wipe=[&]{SecureZeroMemory(p1.data(),p1.size()*2);SecureZeroMemory(p2.data(),p2.size()*2);};
@@ -155,17 +157,17 @@ INT_PTR CALLBACK recoveryPage(HWND h,UINT m,WPARAM w,LPARAM l){
         SetDlgItemInt(h,4204,r.resetSeconds/86400,FALSE);SetDlgItemInt(h,4205,restartMs/60000,FALSE);
         s.rebootMinutes=rebootMs?rebootMs/60000:1;s.rebootMessage=r.rebootMessage;s.sendMessage=!r.rebootMessage.empty();
         Text program,parameters;bool failCount=false;splitRecoveryCommand(r.command,program,parameters,failCount);SetDlgItemTextW(h,4206,program.c_str());SetDlgItemTextW(h,4216,parameters.c_str());
-        CheckDlgButton(h,4217,failCount?BST_CHECKED:BST_UNCHECKED);CheckDlgButton(h,4210,r.onNonCrashFailures?BST_CHECKED:BST_UNCHECKED);recoveryEnable(h);return TRUE;}
+        CheckDlgButton(h,4217,failCount?BST_CHECKED:BST_UNCHECKED);CheckDlgButton(h,4210,r.onNonCrashFailures?BST_CHECKED:BST_UNCHECKED);recoveryEnable(h);sheet(h)->init=false;return TRUE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->idFrom==4207&&(reinterpret_cast<NMHDR*>(l)->code==NM_CLICK||reinterpret_cast<NMHDR*>(l)->code==NM_RETURN)){
         MessageBoxW(h,L"Choose what the computer does when this service stops unexpectedly: restart the service after the number of minutes you enter, run a program, "
             L"or restart the computer. The fail count goes back to zero after the number of days you enter. Select \"Enable actions for stops with errors\" "
             L"to also run these actions when the service stops itself with an error.",L"Recovery",MB_ICONINFORMATION);return TRUE;}
-    if(m==WM_COMMAND&&LOWORD(w)==4211){if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(47),h,rebootOptionsProc,reinterpret_cast<LPARAM>(sheet(h)))>0)PropSheet_Changed(GetParent(h),h);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==4211){if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(47),h,rebootOptionsProc,reinterpret_cast<LPARAM>(sheet(h)))>0)changed(h);return TRUE;}
     if(m==WM_COMMAND&&LOWORD(w)==4214){wchar_t file[MAX_PATH]{};Text cur=itemText(h,4206);wcsncpy(file,cur.c_str(),MAX_PATH-1);OPENFILENAMEW o{sizeof(o)};o.hwndOwner=h;o.lpstrFile=file;o.nMaxFile=MAX_PATH;
         o.lpstrFilter=L"Programs (*.exe;*.com;*.cmd;*.bat)\0*.exe;*.com;*.cmd;*.bat\0All Files (*.*)\0*.*\0";o.Flags=OFN_FILEMUSTEXIST|OFN_HIDEREADONLY;
-        if(GetOpenFileNameW(&o)){SetDlgItemTextW(h,4206,file);PropSheet_Changed(GetParent(h),h);}return TRUE;}
-    if(m==WM_COMMAND&&LOWORD(w)>=4201&&LOWORD(w)<=4203&&HIWORD(w)==CBN_SELCHANGE){recoveryEnable(h);PropSheet_Changed(GetParent(h),h);return TRUE;}
-    if(m==WM_COMMAND&&(HIWORD(w)==EN_CHANGE||LOWORD(w)==4210||LOWORD(w)==4217)){PropSheet_Changed(GetParent(h),h);return TRUE;}
+        if(GetOpenFileNameW(&o)){SetDlgItemTextW(h,4206,file);changed(h);}return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)>=4201&&LOWORD(w)<=4203&&HIWORD(w)==CBN_SELCHANGE){recoveryEnable(h);changed(h);return TRUE;}
+    if(m==WM_COMMAND&&(HIWORD(w)==EN_CHANGE||LOWORD(w)==4210||LOWORD(w)==4217)){changed(h);return TRUE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){auto& s=*sheet(h);ServiceRecovery r;BOOL ok=FALSE;
         DWORD days=GetDlgItemInt(h,4204,&ok,FALSE),minutes=GetDlgItemInt(h,4205,&ok,FALSE);
         auto& o=s.d.config.recovery;auto oldAction=[&](int k){return size_t(k)<o.count?o.actions[k]:SC_ACTION_NONE;};
@@ -211,7 +213,7 @@ INT_PTR CALLBACK dependenciesPage(HWND h,UINT m,WPARAM,LPARAM l){
         for(int k=0;k<2;++k){HWND tree=GetDlgItem(h,4301+k);fillDeps(tree,TVI_ROOT,s,s.d.name,k==1);
             if(!TreeView_GetCount(tree)){TVINSERTSTRUCTW ins{TVI_ROOT,TVI_LAST};ins.item.mask=TVIF_TEXT|TVIF_PARAM;ins.item.pszText=const_cast<wchar_t*>(L"<No Dependencies>");ins.item.lParam=-1;
                 SendMessageW(tree,TVM_INSERTITEMW,0,reinterpret_cast<LPARAM>(&ins));EnableWindow(tree,FALSE);EnableWindow(GetWindow(tree,GW_HWNDPREV),FALSE);}}
-        return TRUE;}
+        sheet(h)->init=false;return TRUE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==TVN_ITEMEXPANDINGW){auto x=reinterpret_cast<NMTREEVIEWW*>(l);auto& s=*sheet(h);LPARAM i=x->itemNew.lParam;
         if(i>=0&&size_t(i)<s.nodes.size()&&!s.nodes[i].loaded&&!s.nodes[i].group){s.nodes[i].loaded=true;Text name=s.nodes[i].name;bool down=s.nodes[i].dependents;
             fillDeps(x->hdr.hwndFrom,x->itemNew.hItem,s,name,down);

@@ -1,4 +1,5 @@
 #include "console.hpp"
+#include "msinfo.hpp"
 #include <ntsecapi.h>
 #include <lm.h>
 #include <sddl.h>
@@ -86,75 +87,82 @@ int wmain(int argc,wchar_t** argv){
             if(code!=ERROR_ACCESS_DENIED&&code!=DWORD(E_ACCESSDENIED)){std::wcerr<<L"refused with "<<std::hex<<code<<L"\n";return 65;}
             std::wcout<<L"Standard user was refused a SYSTEM principal task (access denied), nothing registered.\n";CoUninitialize();return 0;
         }
-        // msinfo: read back every System Information page and check it against the running system
+        // msinfo: the Windows 11 tree, every page read back against the running system, .nfo and /report round trips
         if(argc==2&&Text(argv[1])==L"msinfo"){
-            auto has=[](const Rows& rows,const Text& text){for(auto& r:rows)if(!_wcsicmp(r.name.c_str(),text.c_str())||!_wcsicmp(r.type.c_str(),text.c_str())||!_wcsicmp(r.value.c_str(),text.c_str()))return true;return false;};
-            const wchar_t* required[]={L"hw.irq",L"hw.io",L"hw.mem",L"comp.display",L"comp.input.kbd",L"comp.storage.drives",L"comp.storage.disks",L"sw.drivers",L"sw.env",L"sw.tasks",L"sw.services"};
-            Target target;int failures=0;
-            for(auto& c:infoCategories()){if(!c.query)continue;target.channel=c.key;
-                auto rows=inspect(Module::Information,target,[]{return false;});
-                std::wcout<<L"msinfo "<<c.key<<L" ("<<c.title<<L") : "<<rows.size()<<L" rows";
-                if(!rows.empty())std::wcout<<L" first: "<<rows.front().name<<L" | "<<rows.front().type<<L" | "<<rows.front().value;
-                std::wcout<<L"\n";
-                for(auto key:required)if(!wcscmp(key,c.key)&&rows.empty()){std::wcout<<L"FAIL "<<c.key<<L" has no rows\n";++failures;}
-                if(!wcscmp(c.key,L"comp.storage.drives")&&!has(rows,L"C:")){std::wcout<<L"FAIL no C: drive\n";++failures;}
-                if(!wcscmp(c.key,L"sw.tasks")&&!has(rows,L"mmc_renaissance_provider_tests.exe")){std::wcout<<L"FAIL own process not listed\n";++failures;}
-                if(!wcscmp(c.key,L"sw.env")&&!has(rows,L"Path")){std::wcout<<L"FAIL no Path variable\n";++failures;}
-            }
+            int failures=0;auto fail=[&](const Text& what){std::wcout<<L"FAIL "<<what<<L"\n";++failures;};
+            // the 47 pages of Windows 11 26100 msinfo32, in its order (evidence/w11-26100-msinfo/report-structure.txt)
+            const wchar_t* w11[]={L"System Summary",L"Hardware Resources",L"Conflicts/Sharing",L"DMA",L"Forced Hardware",L"I/O",L"IRQs",L"Memory",L"Components",L"Multimedia",
+                L"Audio Codecs",L"Video Codecs",L"CD-ROM",L"Sound Device",L"Display",L"Infrared",L"Input",L"Keyboard",L"Pointing Device",L"Modem",L"Network",L"Adapter",L"Protocol",
+                L"WinSock",L"Ports",L"Serial",L"Parallel",L"Storage",L"Drives",L"Disks",L"SCSI",L"IDE",L"Printing",L"Problem Devices",L"USB",L"Software Environment",L"System Drivers",
+                L"Environment Variables",L"Print Jobs",L"Network Connections",L"Running Tasks",L"Loaded Modules",L"Services",L"Program Groups",L"Startup Programs",L"OLE Registration",
+                L"Windows Error Reporting"};
+            auto tree=msinfo::liveTree();
+            if(tree.nodes.size()!=std::size(w11))fail(L"tree has "+std::to_wstring(tree.nodes.size())+L" pages, Windows 11 has 47");
+            for(size_t i=0;i<tree.nodes.size()&&i<std::size(w11);++i)if(tree.nodes[i].title!=w11[i])fail(L"page "+std::to_wstring(i)+L" is "+tree.nodes[i].title+L", Windows 11: "+w11[i]);
+            auto column=[&](const wchar_t* key){for(size_t i=0;i<msinfo::pages().size();++i)if(!wcscmp(msinfo::pages()[i].key,key))return msinfo::split(msinfo::pages()[i].columns);return std::vector<Text>{};};
+            if(column(L"sw.drivers").size()!=11||column(L"sw.services").size()!=9||column(L"sw.tasks").size()!=10||column(L"sw.printjobs").size()!=18)fail(L"software page columns differ from Windows 11");
+            msinfo::fillAll(tree,{},[]{return false;});
+            auto page=[&](const wchar_t* key)->const msinfo::Node&{for(size_t i=0;i<msinfo::pages().size();++i)if(!wcscmp(msinfo::pages()[i].key,key))return tree.nodes[i];return tree.nodes[0];};
+            auto has=[&](const msinfo::Node& n,const Text& text){for(auto& r:n.table.rows)for(auto& c:r)if(!_wcsicmp(c.c_str(),text.c_str()))return true;return false;};
+            for(size_t i=0;i<tree.nodes.size();++i){auto& n=tree.nodes[i];std::wcout<<L"msinfo "<<n.title<<L": "<<(n.container?Text(L"container"):std::to_wstring(n.table.rows.size())+L" rows");
+                if(!n.container&&!n.table.rows.empty())std::wcout<<L", first "<<n.table.rows[0][0];std::wcout<<L"\n";
+                for(auto& r:n.table.rows)if(!r.empty()&&r[0].starts_with(L"Cannot collect information"))fail(n.title+L": "+r[0]);}
+            for(auto key:{L"summary",L"hw.irq",L"hw.io",L"hw.mem",L"comp.display",L"comp.input.kbd",L"comp.storage.drives",L"comp.storage.disks",L"comp.net.protocol",L"comp.net.winsock",L"sw.drivers",L"sw.env",L"sw.tasks",L"sw.modules",L"sw.services"})
+                if(page(key).table.rows.empty())fail(Text(key)+L" has no rows");
+            if(!has(page(L"comp.storage.drives"),L"C:"))fail(L"no C: drive");
+            if(!has(page(L"sw.tasks"),L"mmc_renaissance_provider_tests.exe"))fail(L"own process not in Running Tasks");
+            if(!has(page(L"sw.env"),L"Path"))fail(L"no Path variable");
+            if(!has(page(L"sw.modules"),L"ntdll"))fail(L"ntdll not in Loaded Modules");
+            if(!has(page(L"comp.net.winsock"),L"File"))fail(L"WinSock has no File item");
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));GetComputerNameW(name,&length);
-            target.channel=L"summary";auto summary=inspect(Module::Information,target,[]{return false;});bool named=false;
-            for(auto& r:summary)if(r.value.find(name)!=Text::npos||r.name.find(name)!=Text::npos)named=true;
-            if(!named){std::wcout<<L"FAIL computer name not in System Summary\n";++failures;}
-            // /nfo: write the document as msinfo32 does, parse it back, compare with the live pages
-            {   wchar_t dir[MAX_PATH]{};GetTempPathW(MAX_PATH,dir);Text file=Text(dir)+L"orosi-msinfo-test.nfo";
-                auto docs=infoDocuments({},[]{return false;});saveBytes(file,docs.xml.data(),docs.xml.size()*sizeof(wchar_t));
-                // structure through MSXML's DOM: Category elements under MsInfo, their Data rows, Display's first Item
-                std::vector<std::pair<Text,size_t>> pages;Text displayItem;
-                {   Microsoft::WRL::ComPtr<IXMLDOMDocument> dom;VARIANT_BOOL ok=VARIANT_FALSE;
-                    checked(CoCreateInstance(CLSID_DOMDocument30,nullptr,CLSCTX_INPROC_SERVER,IID_IXMLDOMDocument,reinterpret_cast<void**>(dom.GetAddressOf())),L"MSXML DOMDocument");
-                    _variant_t path(file.c_str());
-                    if(FAILED(dom->load(path,&ok))||ok!=VARIANT_TRUE){std::wcout<<L"FAIL NFO is not well-formed XML (MSXML)\n";++failures;}
-                    else{Microsoft::WRL::ComPtr<IXMLDOMNodeList> cats;long n=0;
-                        if(SUCCEEDED(dom->selectNodes(_bstr_t(L"/MsInfo/Category"),&cats))&&SUCCEEDED(cats->get_length(&n)))
-                            for(long i=0;i<n&&i<1000;++i){Microsoft::WRL::ComPtr<IXMLDOMNode> cat;Microsoft::WRL::ComPtr<IXMLDOMElement> el;Microsoft::WRL::ComPtr<IXMLDOMNodeList> data;
-                                if(FAILED(cats->get_item(i,&cat))||FAILED(cat.As(&el)))continue;
-                                _variant_t name;el->getAttribute(_bstr_t(L"name"),&name);long rows=0;
-                                if(SUCCEEDED(cat->selectNodes(_bstr_t(L"Data"),&data)))data->get_length(&rows);
-                                Text title=name.vt==VT_BSTR&&name.bstrVal?name.bstrVal:L"";pages.push_back({title,size_t(rows)});
-                                if(title==L"Display"){Microsoft::WRL::ComPtr<IXMLDOMNode> item;BSTR text=nullptr;
-                                    if(cat->selectSingleNode(_bstr_t(L"Data/Item"),&item)==S_OK&&SUCCEEDED(item->get_text(&text))){displayItem=text?text:L"";SysFreeString(text);}}}}
-                }
-                // platform probe: XmlLite on the same file (Orosi xmllite rejected valid UTF-16 NFOs, filed separately)
-                {   Microsoft::WRL::ComPtr<IStream> stream;Microsoft::WRL::ComPtr<IXmlReader> reader;XmlNodeType node;HRESULT hr=E_FAIL;
-                    if(SUCCEEDED(SHCreateStreamOnFileW(file.c_str(),STGM_READ,&stream))&&SUCCEEDED(CreateXmlReader(__uuidof(IXmlReader),reinterpret_cast<void**>(reader.GetAddressOf()),nullptr))&&SUCCEEDED(reader->SetInput(stream.Get())))
-                        while((hr=reader->Read(&node))==S_OK){}
-                    if(FAILED(hr)){UINT line=0,column=0;if(reader){reader->GetLineNumber(&line);reader->GetLinePosition(&column);}
-                        std::wcout<<L"WARN platform xmllite rejects the NFO: 0x"<<std::hex<<hr<<std::dec<<L" at line "<<line<<L" column "<<column<<L" ("<<docs.xml.size()<<L" chars)\n";}
-                    else std::wcout<<L"msinfo nfo: xmllite reads it too\n";
-                }
-                DeleteFileW(file.c_str());
-                size_t expected=1+infoCategories().size();
-                std::wcout<<L"msinfo nfo: "<<pages.size()<<L" categories (expected "<<expected<<L")\n";
-                if(pages.size()!=expected||pages.empty()||pages.front().first!=L"System Summary"||pages.front().second==0){std::wcout<<L"FAIL NFO category list\n";++failures;}
-                for(size_t i=0;i<infoCategories().size()&&i+1<pages.size();++i){auto& c=infoCategories()[i];
-                    if(pages[i+1].first!=c.title){std::wcout<<L"FAIL NFO category "<<i+1<<L" is "<<pages[i+1].first<<L", expected "<<c.title<<L"\n";++failures;continue;}
-                    if(!c.query)continue;Target page;page.channel=c.key;
-                    if(!wcscmp(c.key,L"comp.display")||!wcscmp(c.key,L"hw.irq")||!wcscmp(c.key,L"comp.storage.disks")){   // stable pages: exact row counts
-                        auto rows=inspect(Module::Information,page,[]{return false;});
-                        if(rows.size()!=pages[i+1].second){std::wcout<<L"FAIL NFO "<<c.title<<L" has "<<pages[i+1].second<<L" rows, live "<<rows.size()<<L"\n";++failures;}
-                        if(!wcscmp(c.key,L"comp.display")&&!rows.empty()&&rows.front().name!=displayItem){std::wcout<<L"FAIL NFO Display item "<<displayItem<<L"\n";++failures;}}
-                }
-                // /report: every page header "[title]" followed by a blank line, in tree order
-                size_t at=0,sections=0;std::vector<Text> titles{L"System Summary"};for(auto& c:infoCategories())titles.push_back(c.title);
-                for(auto& t:titles){auto p=docs.text.find(L"["+t+L"]\r\n\r\n",at);if(p==Text::npos)break;at=p+1;++sections;}
-                std::wcout<<L"msinfo report: "<<sections<<L" sections in order\n";if(sections!=expected){std::wcout<<L"FAIL /report sections\n";++failures;}
-                // provider values the NFO writer had to replace: report them (a provider defect), the NFO stays valid
-                for(auto& c:infoCategories()){if(!c.query)continue;Target page;page.channel=c.key;
-                    for(auto& r:inspect(Module::Information,page,[]{return false;}))for(auto* f:{&r.name,&r.type,&r.value})
-                        for(size_t i=0;i<f->size();++i){wchar_t ch=(*f)[i];bool pair=ch>=0xD800&&ch<=0xDBFF&&i+1<f->size()&&(*f)[i+1]>=0xDC00&&(*f)[i+1]<=0xDFFF;
-                            if(pair){++i;continue;}
-                            if(!xmlChar(ch)){std::wcout<<L"WARN "<<c.title<<L" row "<<r.name.substr(0,40)<<L" has U+"<<std::hex<<unsigned(ch)<<std::dec<<L" at "<<i<<L" of "<<f->size()<<L"\n";break;}}}
-            }
+            if(!has(page(L"summary"),name))fail(L"computer name not in System Summary");
+            for(auto item:{L"OS Name",L"Version",L"System Type",L"Processor",L"Windows Directory",L"Total Physical Memory",L"Page File Space"})if(!has(page(L"summary"),item))fail(Text(L"System Summary has no ")+item);
+            // System Drivers and Services against the service control manager
+            {   size_t drivers=0,services=0;SC_HANDLE m=OpenSCManagerW(nullptr,nullptr,SC_MANAGER_ENUMERATE_SERVICE);DWORD need=0,count=0,resume=0;
+                if(m){EnumServicesStatusExW(m,SC_ENUM_PROCESS_INFO,SERVICE_DRIVER,SERVICE_STATE_ALL,nullptr,0,&need,&count,&resume,nullptr);std::vector<BYTE> b(need+1024);resume=0;
+                    if(EnumServicesStatusExW(m,SC_ENUM_PROCESS_INFO,SERVICE_DRIVER,SERVICE_STATE_ALL,b.data(),DWORD(b.size()),&need,&count,&resume,nullptr))drivers=count;
+                    need=0;resume=0;EnumServicesStatusExW(m,SC_ENUM_PROCESS_INFO,SERVICE_WIN32,SERVICE_STATE_ALL,nullptr,0,&need,&count,&resume,nullptr);b.assign(need+1024,0);resume=0;
+                    if(EnumServicesStatusExW(m,SC_ENUM_PROCESS_INFO,SERVICE_WIN32,SERVICE_STATE_ALL,b.data(),DWORD(b.size()),&need,&count,&resume,nullptr))services=count;CloseServiceHandle(m);}
+                if(page(L"sw.drivers").table.rows.size()!=drivers)fail(L"System Drivers "+std::to_wstring(page(L"sw.drivers").table.rows.size())+L", SCM "+std::to_wstring(drivers));
+                if(page(L"sw.services").table.rows.size()!=services)fail(L"Services "+std::to_wstring(page(L"sw.services").table.rows.size())+L", SCM "+std::to_wstring(services));}
+            // .nfo: written as msinfo32 writes it, loaded by MSXML (nested Category elements), read back equal
+            {   auto xml=msinfo::nfoXml(tree);wchar_t dir[MAX_PATH]{};GetTempPathW(MAX_PATH,dir);Text file=Text(dir)+L"orosi-msinfo-test.nfo";
+                saveBytes(file,xml.data(),xml.size()*sizeof(wchar_t));
+                Microsoft::WRL::ComPtr<IXMLDOMDocument> dom;VARIANT_BOOL ok=VARIANT_FALSE;
+                checked(CoCreateInstance(CLSID_DOMDocument30,nullptr,CLSCTX_INPROC_SERVER,IID_IXMLDOMDocument,reinterpret_cast<void**>(dom.GetAddressOf())),L"MSXML DOMDocument");
+                if(FAILED(dom->load(_variant_t(file.c_str()),&ok))||ok!=VARIANT_TRUE)fail(L"NFO is not well-formed XML (MSXML)");
+                else{Microsoft::WRL::ComPtr<IXMLDOMNodeList> all,roots;long n=0,r=0;
+                    if(SUCCEEDED(dom->selectNodes(_bstr_t(L"//Category"),&all)))all->get_length(&n);if(SUCCEEDED(dom->selectNodes(_bstr_t(L"/MsInfo/Category"),&roots)))roots->get_length(&r);
+                    std::wcout<<L"msinfo nfo: "<<n<<L" categories, "<<r<<L" at the root\n";if(n!=47||r!=1)fail(L"NFO category nesting");
+                    Microsoft::WRL::ComPtr<IXMLDOMNode> version;BSTR v=nullptr;
+                    if(dom->selectSingleNode(_bstr_t(L"/MsInfo/Metadata/Version"),&version)!=S_OK||FAILED(version->get_text(&v))||!v||wcscmp(v,L"8.0"))fail(L"NFO metadata version");SysFreeString(v);}
+                auto back=msinfo::readNfo(msinfo::fileText(file));DeleteFileW(file.c_str());
+                bool same=back.nodes.size()==tree.nodes.size();
+                for(size_t i=0;same&&i<tree.nodes.size();++i)same=back.nodes[i].title==tree.nodes[i].title&&back.nodes[i].parent==tree.nodes[i].parent&&back.nodes[i].table.rows==tree.nodes[i].table.rows
+                    &&(tree.nodes[i].container||back.nodes[i].table.columns==tree.nodes[i].table.columns);
+                if(!same)fail(L"NFO read back differs from the live pages");}
+            // a Windows 11 .nfo fragment, including the malformed element msinfo32 26100 writes on IRQs
+            {   Text w=L"<?xml version=\"1.0\"?>\r\n<MsInfo>\r\n<Metadata>\r\n<Version>8.0</Version>\r\n<CreationUTC>12/13/26 09:33:28</CreationUTC>\r\n</Metadata>\r\n"
+                    L"<Category name=\"System Summary\">\r\n<Data>\r\n<Item><![CDATA[System Name]]></Item>\r\n<Value><![CDATA[W11REF]]></Value>\r\n</Data>\r\n"
+                    L"<Category name=\"Hardware Resources\">\r\n<Category name=\"DMA\">\r\n<Data>\r\n<Resource></Resource>\r\n<Device></Device>\r\n<Status></Status>\r\n</Data>\r\n</Category>\r\n"
+                    L"<Category name=\"IRQs\">\r\n<Data>\r\n<Resource><CDATA[IRQ 446]]></Resource>\r\n<Device><![CDATA[Microsoft ACPI-Compliant System]]></Device>\r\n<Status><![CDATA[OK]]></Status>\r\n</Data>\r\n"
+                    L"<Data>\r\n<Resource><![CDATA[IRQ 1]]></Resource>\r\n<Device><![CDATA[Standard PS/2 Keyboard & more]]></Device>\r\n<Status><![CDATA[OK]]></Status>\r\n</Data>\r\n</Category>\r\n</Category>\r\n</Category>\r\n</MsInfo>\r\n";
+                auto s=msinfo::readNfo(w);
+                if(s.nodes.size()!=4||s.machine!=L"W11REF"||s.created!=L"12/13/26 09:33:28")fail(L"Windows NFO fragment: tree or metadata");
+                else{if(!s.nodes[2].table.rows.empty()||s.nodes[2].table.columns.size()!=3)fail(L"Windows NFO fragment: empty DMA page");
+                    auto& irq=s.nodes[3].table;if(irq.rows.size()!=2||irq.rows[0][0]!=L"IRQ 446"||irq.rows[1][1]!=L"Standard PS/2 Keyboard & more")fail(L"Windows NFO fragment: IRQ rows");}}
+            // a crafted file nested far deeper than any Windows tree: the reader keeps 64 levels, the writers still run
+            {   Text deep=L"<?xml version=\"1.0\"?><MsInfo>";for(int i=0;i<200;++i)deep+=L"<Category name=\"L"+std::to_wstring(i)+L"\">";
+                deep+=L"<Data><Item><![CDATA[x]]></Item><Value><![CDATA[y]]></Value></Data>";for(int i=0;i<200;++i)deep+=L"</Category>";deep+=L"</MsInfo>";
+                auto s=msinfo::readNfo(deep);auto text=msinfo::reportText(s,0);auto xml=msinfo::nfoXml(s);
+                if(s.nodes.size()!=64||text.empty()||xml.empty())fail(L"Deep NFO: depth capped at 64 ("+std::to_wstring(s.nodes.size())+L" nodes)");
+                else std::wcout<<L"msinfo deep nfo: 200 levels read as 64, report and nfo written\n";}
+            // /report and File > Export: "[title]" sections in tree order; Export of one page carries its subtree only
+            {   auto text=msinfo::reportText(tree,0);size_t at=0,sections=0;
+                for(auto t:w11){auto p=text.find(L"["+Text(t)+L"]\r\n\r\n",at);if(p==Text::npos)break;at=p+1;++sections;}
+                std::wcout<<L"msinfo report: "<<sections<<L" sections in order\n";if(sections!=47)fail(L"/report sections");
+                if(text.find(L"System Information report written at: ")!=1)fail(L"/report header");
+                auto hw=msinfo::reportText(tree,1);if(hw.find(L"[Memory]")==Text::npos||hw.find(L"[Components]")!=Text::npos||hw.find(L"[System Summary]")!=Text::npos)fail(L"Export of Hardware Resources subtree");}
             std::wcout<<(failures?L"MSINFO FAIL ":L"MSINFO PASS ")<<failures<<L"\n";CoUninitialize();return failures?30:0;
         }
         // perfmon: three live samples through the console's PDH session, checked against the kernel's own figures

@@ -1,5 +1,6 @@
 #include "console.hpp"
 #include "event_views.hpp"
+#include "msinfo.hpp"
 #include <wbemidl.h>
 #include <wrl/client.h>
 #include <comdef.h>
@@ -330,37 +331,6 @@ std::vector<Text> taskFolders(const Target& t){
         for(LONG i=1;i<=n;++i){ComPtr<ITaskFolder> c;if(list->get_Item(_variant_t(i),&c)!=S_OK)continue;_bstr_t p;if(c->get_Path(p.GetAddress())==S_OK)out.push_back(static_cast<const wchar_t*>(p));children.push_back(c);}
         for(auto it=children.rbegin();it!=children.rend();++it)pending.push_back(*it);}
     return out;}
-// System Information's Windows 11 category tree: each page is one CIMV2 query (INFO-1 classes); a
-// container page has no query. Fields a, b, c fill the Item, Category and Value columns.
-const std::vector<InfoCategory>& infoCategories(){
-    static const std::vector<InfoCategory> list={
-        {L"hw",L"Hardware Resources",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"hw.dma",L"DMA",L"hw",L"SELECT Name,DMAChannel,Status FROM Win32_DMAChannel",L"Name",L"DMAChannel",L"Status"},
-        {L"hw.io",L"I/O",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_PortResource",L"Name",L"StartingAddress",L"Status"},
-        {L"hw.irq",L"IRQs",L"hw",L"SELECT Name,IRQNumber,Shareable FROM Win32_IRQResource",L"Name",L"IRQNumber",L"Shareable"},
-        {L"hw.mem",L"Memory",L"hw",L"SELECT Name,StartingAddress,Status FROM Win32_DeviceMemoryAddress",L"Name",L"StartingAddress",L"Status"},
-        {L"comp",L"Components",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"comp.display",L"Display",L"comp",L"SELECT Name,VideoProcessor,CurrentHorizontalResolution FROM Win32_VideoController",L"Name",L"VideoProcessor",L"CurrentHorizontalResolution"},
-        {L"comp.sound",L"Sound Device",L"comp",L"SELECT Name,Manufacturer,Status FROM Win32_SoundDevice",L"Name",L"Manufacturer",L"Status"},
-        {L"comp.input",L"Input",L"comp",nullptr,nullptr,nullptr,nullptr},
-        {L"comp.input.kbd",L"Keyboard",L"comp.input",L"SELECT Name,Description,Layout FROM Win32_Keyboard",L"Name",L"Description",L"Layout"},
-        {L"comp.input.mouse",L"Pointing Device",L"comp.input",L"SELECT Name,HardwareType,PNPDeviceID FROM Win32_PointingDevice",L"Name",L"HardwareType",L"PNPDeviceID"},
-        {L"comp.network",L"Network Adapter",L"comp",L"SELECT Name,AdapterType,MACAddress FROM Win32_NetworkAdapter",L"Name",L"AdapterType",L"MACAddress"},
-        {L"comp.storage",L"Storage",L"comp",nullptr,nullptr,nullptr,nullptr},
-        {L"comp.storage.drives",L"Drives",L"comp.storage",L"SELECT DeviceID,FileSystem,Size FROM Win32_LogicalDisk",L"DeviceID",L"FileSystem",L"Size"},
-        {L"comp.storage.disks",L"Disks",L"comp.storage",L"SELECT Model,InterfaceType,Size FROM Win32_DiskDrive",L"Model",L"InterfaceType",L"Size"},
-        {L"comp.cdrom",L"CD-ROM",L"comp",L"SELECT Name,Drive,MediaLoaded FROM Win32_CDROMDrive",L"Name",L"Drive",L"MediaLoaded"},
-        {L"comp.usb",L"USB",L"comp",L"SELECT Name,Manufacturer,PNPDeviceID FROM Win32_USBController",L"Name",L"Manufacturer",L"PNPDeviceID"},
-        {L"sw",L"Software Environment",nullptr,nullptr,nullptr,nullptr,nullptr},
-        {L"sw.drivers",L"System Drivers",L"sw",L"SELECT Name,State,PathName FROM Win32_SystemDriver",L"Name",L"State",L"PathName"},
-        {L"sw.env",L"Environment Variables",L"sw",L"SELECT Name,UserName,VariableValue FROM Win32_Environment",L"Name",L"UserName",L"VariableValue"},
-        {L"sw.tasks",L"Running Tasks",L"sw",L"SELECT Name,ProcessId,ExecutablePath FROM Win32_Process",L"Name",L"ProcessId",L"ExecutablePath"},
-        {L"sw.services",L"Services",L"sw",L"SELECT Name,State,StartMode FROM Win32_Service",L"Name",L"State",L"StartMode"},
-        {L"sw.startup",L"Startup Programs",L"sw",L"SELECT Name,Location,Command FROM Win32_StartupCommand",L"Name",L"Location",L"Command"},
-    };
-    return list;
-}
-
 // gpedit Administrative Templates: one row per ADMX policy, typed by its class+parent category so the
 // navigation tree filters it under the right node; the value is the policy's current state read from the GPO.
 Rows adminTemplates(const Target& t){
@@ -406,8 +376,12 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
     checkpoint(stop);
     switch(m){
     case Module::Information:
-        for(auto& c:infoCategories())if(t.channel==c.key)return c.query?wmi(t,L"ROOT\\CIMV2",c.query,c.a,c.b,c.c,stop):Rows{};
-        if(t.machine.empty())return localSummary();return wmi(t,L"ROOT\\CIMV2",L"SELECT Caption,Version,CSName FROM Win32_OperatingSystem",L"CSName",L"Caption",L"Version",stop);
+        // msinfo32 has its own window and tables (msinfo_collect.cpp); here a page is folded into Item/Category/Value rows
+        for(size_t i=0;i<msinfo::pages().size();++i)if(t.channel==msinfo::pages()[i].key){
+            auto table=msinfo::collect(i,t,stop);Rows rows;
+            for(auto& r:table.rows){Row row;row.name=r.empty()?Text{}:r[0];row.type=msinfo::pages()[i].title;row.value=r.size()>1?r[1]:Text{};row.cells=r;rows.push_back(std::move(row));}
+            return rows;}
+        return {};
     case Module::Computer:{
         auto rows=wmi(t,L"ROOT\\CIMV2",L"SELECT Name,Manufacturer,Model FROM Win32_ComputerSystem",L"Name",L"Manufacturer",L"Model",stop);
         if(t.machine.empty())appendRegistrations(rows);return rows;}

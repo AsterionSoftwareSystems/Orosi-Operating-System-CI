@@ -275,8 +275,3 @@ END
 #include "shareperm.rc"
 #include "diskmgmt.rc"
 #include "gpedit.rc"
-#pragma code_page(65001)
-#include "../upstream/base/applications/msinfo32/resource.h"
-#include "../upstream/base/applications/msinfo32/lang/en-US.rc"
-#include "../upstream/base/applications/msinfo32/lang/ja-JP.rc"
-#include "../upstream/base/applications/msinfo32/lang/zh-CN.rc"

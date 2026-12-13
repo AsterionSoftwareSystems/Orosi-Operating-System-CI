@@ -32,6 +32,7 @@ const Snapin* lookup(const Text& key){
 }
 Text describe(const Failure& f){
     wchar_t message[1024]{},code[24]{};FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS,nullptr,f.code,0,message,1024,nullptr);
+    if(!*message)if(auto evt=GetModuleHandleW(L"wevtapi.dll"))FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE|FORMAT_MESSAGE_IGNORE_INSERTS,evt,f.code,0,message,1024,nullptr);
     swprintf_s(code,L"0x%08lX",f.code);Text result=f.where+L" ("+code+L")";if(*message)result+=L"  "+Text(message);
     while(!result.empty()&&iswspace(result.back()))result.pop_back();return result;
 }

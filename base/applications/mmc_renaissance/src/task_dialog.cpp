@@ -5,6 +5,7 @@
 #include <commdlg.h>
 #include <lm.h>
 #include <taskschd.h>
+#include <winevt.h>
 #include <wrl/client.h>
 #include <comdef.h>
 namespace orosi {
@@ -377,6 +378,51 @@ bool showBasicTaskWizard(HWND owner,const Target& t,const Text& folder){
     if(r==2&&w.saved)showTaskDialog(owner,t,w.path,false);return w.saved;
 }
 namespace {
+const wchar_t historyChannel[]=L"Microsoft-Windows-TaskScheduler/Operational";
+struct EvtH{EVT_HANDLE h=nullptr;~EvtH(){if(h)EvtClose(h);}};
+Text categoryName(USHORT task){switch(task){case 100:return L"Task Started";case 102:return L"Task completed";case 106:return L"Task registered";
+    case 107:return L"Task triggered on scheduler";case 110:return L"Task triggered by user";case 129:return L"Created Task Process";
+    case 140:return L"Task registration updated";case 141:return L"Task registration deleted";case 200:return L"Action started";
+    case 201:return L"Action completed";default:return std::to_wstring(task);}}
+Text opcodeName(UCHAR op){switch(op){case 0:return L"Info";case 1:return L"Start";case 2:return L"Stop";default:return L"("+std::to_wstring(op)+L")";}}
+unsigned number(const EVT_VARIANT& v,unsigned fallback){switch(v.Type){case EvtVarTypeByte:return v.ByteVal;case EvtVarTypeSByte:return unsigned(v.SByteVal);
+    case EvtVarTypeUInt16:return v.UInt16Val;case EvtVarTypeInt16:return unsigned(v.Int16Val);case EvtVarTypeUInt32:return v.UInt32Val;case EvtVarTypeInt32:return unsigned(v.Int32Val);default:return fallback;}}
+Text levelName(UCHAR level){switch(level){case 1:return L"Critical";case 2:return L"Error";case 3:return L"Warning";default:return L"Information";}}
+}
+bool taskHistoryEnabled(const Target& t){
+    (void)t;EvtH cfg{EvtOpenChannelConfig(nullptr,historyChannel,0)};if(!cfg.h)return false;EVT_VARIANT v{};DWORD used=0;
+    return EvtGetChannelConfigProperty(cfg.h,EvtChannelConfigEnabled,0,sizeof(v),&v,&used)&&v.Type==EvtVarTypeBoolean&&v.BooleanVal;
+}
+void setTaskHistoryEnabled(const Target& t,bool on){
+    (void)t;EvtH cfg{EvtOpenChannelConfig(nullptr,historyChannel,0)};wincheck(cfg.h!=nullptr,L"Open the Task Scheduler history log");
+    EVT_VARIANT v{};v.Type=EvtVarTypeBoolean;v.BooleanVal=on;
+    wincheck(EvtSetChannelConfigProperty(cfg.h,EvtChannelConfigEnabled,0,&v)!=FALSE,L"Enable all tasks history");wincheck(EvtSaveChannelConfig(cfg.h,0)!=FALSE,L"Save the history setting");
+}
+std::vector<TaskHistoryRow> taskHistory(const Target& t,const Text& path){
+    (void)t;std::vector<TaskHistoryRow> out;EvtH q{EvtQuery(nullptr,historyChannel,L"*",EvtQueryChannelPath|EvtQueryReverseDirection)};if(!q.h)return out;
+    const wchar_t* props[]={L"Event/System/Level",L"Event/System/TimeCreated/@SystemTime",L"Event/System/EventID",L"Event/System/Task",L"Event/System/Opcode",L"Event/System/Correlation/@ActivityID"};
+    EvtH ctx{EvtCreateRenderContext(6,props,EvtRenderContextValues)};if(!ctx.h)return out;EvtH meta{EvtOpenPublisherMetadata(nullptr,L"Microsoft-Windows-TaskScheduler",nullptr,0,0)};
+    EVT_HANDLE ev[32];DWORD got=0;
+    while(out.size()<500&&EvtNext(q.h,32,ev,1000,0,&got)){
+        for(DWORD i=0;i<got;++i){EvtH e{ev[i]};DWORD used=0,count=0;EvtRender(nullptr,e.h,EvtRenderEventXml,0,nullptr,&used,&count);Text xml(used/sizeof(wchar_t)+1,L'\0');
+            // the events name the task in their data; without a template the data has no names, so the path itself selects the task's events
+            if(!used||!EvtRender(nullptr,e.h,EvtRenderEventXml,used,xml.data(),&used,&count)||xml.find(L">"+path+L"<")==Text::npos)continue;
+            std::vector<BYTE> buf(512);if(!EvtRender(ctx.h,e.h,EvtRenderEventValues,DWORD(buf.size()),buf.data(),&used,&count)){buf.resize(used);if(!EvtRender(ctx.h,e.h,EvtRenderEventValues,DWORD(buf.size()),buf.data(),&used,&count))continue;}
+            auto v=reinterpret_cast<EVT_VARIANT*>(buf.data());TaskHistoryRow r;r.level=levelName(UCHAR(number(v[0],4)));
+            if(v[1].Type==EvtVarTypeFileTime){FILETIME ft{DWORD(v[1].FileTimeVal),DWORD(v[1].FileTimeVal>>32)};r.time=localTime(ft);}
+            USHORT id=USHORT(number(v[2],0));r.id=std::to_wstring(id);r.category=categoryName(USHORT(number(v[3],id)));
+            r.opcode=opcodeName(UCHAR(number(v[4],0)));
+            // the manifest names the task and the opcode of each event id
+            auto named=[&](EVT_FORMAT_MESSAGE_FLAGS f,Text& out){if(!meta.h)return;DWORD n=0;EvtFormatMessage(meta.h,e.h,0,0,nullptr,f,0,nullptr,&n);if(!n)return;Text g(n,L'\0');
+                if(EvtFormatMessage(meta.h,e.h,0,0,nullptr,f,n,g.data(),&n)&&g[0]){g.resize(wcslen(g.c_str()));out=g;}};
+            named(EvtFormatMessageTask,r.category);named(EvtFormatMessageOpcode,r.opcode);
+            if(v[5].Type==EvtVarTypeGuid&&v[5].GuidVal){wchar_t g[64]{};StringFromGUID2(*v[5].GuidVal,g,64);r.correlation=g;}
+            if(meta.h){DWORD n=0;EvtFormatMessage(meta.h,e.h,0,0,nullptr,EvtFormatMessageEvent,0,nullptr,&n);if(n){Text g(n,L'\0');
+                if(EvtFormatMessage(meta.h,e.h,0,0,nullptr,EvtFormatMessageEvent,n,g.data(),&n)){g.resize(wcslen(g.c_str()));r.general=g;}}}
+            out.push_back(r);}}
+    return out;
+}
+namespace {
 // ---- Preview under the task list: the Create Task pages, read-only, in a tab strip, as on Windows 11 ----
 struct Preview{Dialog d;HWND tab=nullptr;HWND pages[6]{};PROPSHEETPAGEW psp[5]{};int current=0;};
 const wchar_t previewClass[]=L"OrosiTaskPreview";
@@ -411,8 +457,11 @@ void setTaskPreview(HWND host,const Target& t,const Text& path){
     for(int i=0;i<5;++i){auto& s=p->psp[i];s={};s.dwSize=sizeof(s);s.lParam=reinterpret_cast<LPARAM>(&p->d);
         p->pages[i]=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(50+i),p->tab,procs[i],reinterpret_cast<LPARAM>(&s));
         if(p->pages[i]){SetWindowLongPtrW(p->pages[i],GWL_STYLE,(GetWindowLongPtrW(p->pages[i],GWL_STYLE)&~WS_CAPTION)|WS_CHILD);EnumChildWindows(p->pages[i],readOnly,0);}}
-    p->pages[5]=CreateWindowExW(0,L"Static",L"Task history is not recorded on this computer: the Task Scheduler event log channel is not available.",
-        WS_CHILD|SS_LEFT,0,0,1,1,p->tab,nullptr,nullptr,nullptr);SendMessageW(p->pages[5],WM_SETFONT,SendMessageW(p->tab,WM_GETFONT,0,0),FALSE);
+    bool enabled=taskHistoryEnabled(t);TCITEMW ti{TCIF_TEXT};ti.pszText=const_cast<wchar_t*>(enabled?L"History":L"History (disabled)");TabCtrl_SetItem(p->tab,5,&ti);
+    p->pages[5]=CreateWindowExW(WS_EX_CLIENTEDGE,WC_LISTVIEWW,L"",WS_CHILD|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS,0,0,1,1,p->tab,nullptr,nullptr,nullptr);
+    SendMessageW(p->pages[5],WM_SETFONT,SendMessageW(p->tab,WM_GETFONT,0,0),FALSE);
+    columns(p->pages[5],{{L"Level",90},{L"Date and Time",150},{L"Event ID",70},{L"Task Category",170},{L"Operational Code",110},{L"Correlation Id",250}});
+    if(enabled){auto rows=taskHistory(t,path);for(size_t i=0;i<rows.size();++i){auto& r=rows[i];row(p->pages[5],int(i),{r.level,r.time,r.id,r.category,r.opcode,r.correlation});}}
     previewLayout(host,*p);
 }
 }

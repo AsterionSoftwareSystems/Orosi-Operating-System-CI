@@ -118,10 +118,28 @@ void resourceRows(Rows2& rows,const Device& d){
     static const wchar_t* items[]={L"Memory Address",L"I/O Port",L"IRQ Channel",L"DMA Channel"};
     for(auto& r:resources(d.node))rows.push_back({items[r.kind],r.text});}
 void block(Rows2& rows){if(!rows.empty())rows.push_back({Text{},Text{}});}
+// SMBIOS strings (DMTF DSP0134 types 0 and 1), read when the registry BIOS key lacks them.
+struct Smbios{Text vendor,version,date,manufacturer,product,sku;};
+Smbios smbios(){
+    Smbios r;using Gsft=UINT(WINAPI*)(DWORD,DWORD,PVOID,DWORD);
+    auto get=reinterpret_cast<Gsft>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetSystemFirmwareTable")));
+    const DWORD rsmb='R'<<24|'S'<<16|'M'<<8|'B';UINT size=get?get(rsmb,0,nullptr,0):0;if(size<8)return r;
+    std::vector<BYTE> b(size);if(get(rsmb,0,b.data(),size)!=size)return r;
+    DWORD len=*reinterpret_cast<const DWORD*>(&b[4]);const BYTE* p=&b[8];const BYTE* end=p+std::min<size_t>(len,size-8);
+    while(p+4<=end){BYTE type=p[0],hl=p[1];if(hl<4||p+hl>end)break;
+        std::vector<Text> strs;const BYTE* q=p+hl;
+        while(q<end&&*q){Text t;while(q<end&&*q)t+=wchar_t(*q++);while(!t.empty()&&t.back()==L' ')t.pop_back();strs.push_back(t);++q;}
+        auto str=[&](BYTE off)->Text{return off<hl&&p[off]&&p[off]<=strs.size()?strs[p[off]-1]:Text{};};
+        if(type==0){r.vendor=str(4);r.version=str(5);r.date=str(8);}
+        else if(type==1){r.manufacturer=str(4);r.product=str(5);if(hl>0x19)r.sku=str(0x19);}
+        else if(type==127)break;
+        p=strs.empty()?q+2:q+1;}
+    return r;}
 // ---- pages ----
 Rows2 summary(){
     Rows2 r;auto add=[&](const wchar_t* item,Text v){r.push_back({item,v.empty()?na:v});};
     const Text cv=L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",bios=L"HARDWARE\\DESCRIPTION\\System\\BIOS";
+    const Smbios sm=smbios();auto fw=[&](const wchar_t* name,const Text& fallback){Text v=regString(HKEY_LOCAL_MACHINE,bios,name);return v.empty()?fallback:v;};
     OSVERSIONINFOEXW os{sizeof(os)};
     if(auto rtl=reinterpret_cast<LONG(WINAPI*)(OSVERSIONINFOEXW*)>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"RtlGetVersion")))rtl(&os);
     auto kernel=fileFacts(systemDir()+L"\\ntoskrnl.exe");
@@ -130,11 +148,11 @@ Rows2 summary(){
     add(L"Other OS Description ",na);
     add(L"OS Manufacturer",kernel.company);
     wchar_t computer[MAX_COMPUTERNAME_LENGTH+1]{};DWORD n=MAX_COMPUTERNAME_LENGTH+1;GetComputerNameW(computer,&n);add(L"System Name",computer);
-    add(L"System Manufacturer",regString(HKEY_LOCAL_MACHINE,bios,L"SystemManufacturer"));
-    add(L"System Model",regString(HKEY_LOCAL_MACHINE,bios,L"SystemProductName"));
+    add(L"System Manufacturer",fw(L"SystemManufacturer",sm.manufacturer));
+    add(L"System Model",fw(L"SystemProductName",sm.product));
     SYSTEM_INFO si{};GetNativeSystemInfo(&si);
     add(L"System Type",si.wProcessorArchitecture==PROCESSOR_ARCHITECTURE_AMD64?L"x64-based PC":si.wProcessorArchitecture==PROCESSOR_ARCHITECTURE_INTEL?L"X86-based PC":na);
-    Text sku=regString(HKEY_LOCAL_MACHINE,bios,L"SystemSKU");add(L"System SKU",sku.empty()?L"Unsupported":sku);
+    Text sku=fw(L"SystemSKU",sm.sku);add(L"System SKU",sku.empty()?L"Unsupported":sku);
     {   Text cpu=regString(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",L"ProcessorNameString");DWORD mhz=0,size=4;
         RegGetValueW(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",L"~MHz",RRF_RT_REG_DWORD,nullptr,&mhz,&size);
         // exported by kernel32 but not declared by every SDK this builds with
@@ -146,9 +164,9 @@ Rows2 summary(){
         if(!cores){cores=logical=si.dwNumberOfProcessors;}
         while(!cpu.empty()&&cpu.back()==L' ')cpu.pop_back();
         add(L"Processor",cpu+L", "+num(mhz)+L" Mhz, "+num(cores)+L" Core(s), "+num(logical)+L" Logical Processor(s)");}
-    {   Text date=regString(HKEY_LOCAL_MACHINE,bios,L"BIOSReleaseDate");SYSTEMTIME st{}; // SMBIOS writes mm/dd/yyyy
+    {   Text date=fw(L"BIOSReleaseDate",sm.date);SYSTEMTIME st{}; // SMBIOS writes mm/dd/yyyy
         if(swscanf(date.c_str(),L"%hu/%hu/%hu",&st.wMonth,&st.wDay,&st.wYear)==3&&st.wMonth&&st.wDay){wchar_t d[64]{};if(GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&st,nullptr,d,64,nullptr))date=d;}
-        add(L"BIOS Version/Date",regString(HKEY_LOCAL_MACHINE,bios,L"BIOSVendor")+L" "+regString(HKEY_LOCAL_MACHINE,bios,L"BIOSVersion")+L", "+date);}
+        {Text vendor=fw(L"BIOSVendor",sm.vendor),version=fw(L"BIOSVersion",sm.version);add(L"BIOS Version/Date",vendor.empty()&&version.empty()&&date.empty()?Text{}:vendor+L" "+version+L", "+date);}}
     bool uefi=!GetFirmwareEnvironmentVariableW(L"",L"{00000000-0000-0000-0000-000000000000}",nullptr,0)&&GetLastError()!=ERROR_INVALID_FUNCTION;
     add(L"BIOS Mode",uefi?L"UEFI":L"Legacy");
     {   Text role=L"Desktop";

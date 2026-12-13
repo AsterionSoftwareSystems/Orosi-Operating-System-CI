@@ -23,8 +23,9 @@ VoiceDlgProc(HWND hwndDlg,
     {
         case WM_INITDIALOG:
         {
-            MmsysApplyDark(hwndDlg);
             UINT NumWavOut;
+
+            MmsysApplyDark(hwndDlg);
 
             NumWavOut = waveOutGetNumDevs();
             if (!NumWavOut)

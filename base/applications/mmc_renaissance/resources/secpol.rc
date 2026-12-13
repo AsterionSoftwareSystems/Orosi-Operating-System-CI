@@ -1,7 +1,7 @@
 // Local Security Policy property sheet pages, measured on Windows 11 26100 (secpol.msc) at 96 dpi.
 // Property pages inside a sheet use the sheet's dialog font (DS_SHELLFONT, MS Shell Dlg 8): dialog units of that font.
-// 70: Local Security Setting (controls shown by policy kind); 71: Explain.
-70 DIALOGEX 0,0,267,233
+// 90: Local Security Setting (controls shown by policy kind); 91: Explain.
+90 DIALOGEX 0,0,267,233
 STYLE DS_SHELLFONT|DS_CONTROL|WS_CHILD
 CAPTION "Local Security Setting"
 FONT 8,"MS Shell Dlg"
@@ -26,7 +26,7 @@ BEGIN
  PUSHBUTTON "&Remove",1142,116,171,49,14
 END
 
-71 DIALOGEX 0,0,267,233
+91 DIALOGEX 0,0,267,233
 STYLE DS_SHELLFONT|DS_CONTROL|WS_CHILD
 CAPTION "Explain"
 FONT 8,"MS Shell Dlg"

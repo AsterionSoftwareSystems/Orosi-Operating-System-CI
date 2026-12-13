@@ -12,7 +12,6 @@ const std::vector<Snapin>& catalog();
 const Snapin* lookup(const Text& key);
 struct Row {Text name,type,value;std::vector<BYTE> identity{};std::vector<Text> cells{};}; // cells: the module's own columns (views.cpp)
 using Rows=std::vector<Row>;
-Rows localSummary();
 Rows bootFileRows(const Text&);
 void appendBootRows(Rows&);
 Text bootSetting(const Row&,const Text*);
@@ -25,7 +24,6 @@ void checked(HRESULT hr,const wchar_t* where);
 void wincheck(bool success,const wchar_t* where);
 bool validMachine(const Text&);
 Rows inspect(Module,const Target&,const std::function<bool()>& cancelled);
-// System Information pages: key (Target.channel), title, parent key, CIMV2 query (none for a container) and its three fields
 // perf_session.cpp: Performance Monitor's live PDH counters, their sample rows and the Add Counters dialog
 struct PerfCounter {Text object,instance,counter;};
 Rows perfSample();
@@ -34,11 +32,6 @@ void perfAssign(const std::vector<PerfCounter>&);
 std::vector<Text> perfObjects();
 void perfObjectItems(const Text& object,std::vector<Text>& counters,std::vector<Text>& instances);
 bool chooseCounters(HWND owner);
-struct InfoCategory {const wchar_t *key,*title,*parent,*query,*a,*b,*c;};
-const std::vector<InfoCategory>& infoCategories();
-struct InfoDocuments {Text text,xml;}; // info_report.cpp: /report and /nfo contents (UTF-16 with BOM)
-InfoDocuments infoDocuments(Target,const std::function<bool()>& stop);
-bool xmlChar(wchar_t); // a single UTF-16 unit allowed in XML 1.0 (surrogates are checked in pairs by the writer)
 bool hasPermissions(Module);
 Text permissions(Module,const Target&,const Text&);
 void enableTask(const Target&,const Text&,bool);
@@ -58,6 +51,16 @@ Text folderMountPath(const Text&);
 void manageObject(HWND,int,const Target&,const Row*);
 void controlTask(const Target&,const Text&,bool);
 void registerTask(const Target&,const Text& path,const Text& xml,bool replace);
+void registerTaskAs(const Target&,const Text& path,const Text& xml,bool replace,const Text& user,const Text& password,int logonType); // Create Task / Properties OK
+bool showTaskDialog(HWND owner,const Target&,const Text& path,bool create); // task_dialog.cpp: true when the task was saved
+void exportTask(HWND owner,const Target&,const Text& path); // Export: the definition as a UTF-16 XML file
+void showRunningTasks(HWND owner,const Target&); // Display All Running Tasks
+bool showBasicTaskWizard(HWND owner,const Target&,const Text& folder); // Create Basic Task Wizard: true when a task was created
+HWND createTaskPreview(HWND parent,int id); // the read-only task pages under the Task Scheduler list
+void setTaskPreview(HWND preview,const Target&,const Text& path); // empty path: no task selected
+struct RunningTask{Text name,path,duration,action;};
+std::vector<RunningTask> runningTasks(const Target&);
+void endRunningTask(const Target&,const Text& path);
 void deleteTask(const Target&,const Text& path);
 void createTaskFolder(const Target&,const Text& path);
 void deleteTaskFolder(const Target&,const Text& path);
@@ -67,6 +70,19 @@ Text settingLabel(Module,const Row&);
 Text readSetting(Module,const Target&,const Row&);
 void writeSetting(Module,const Target&,const Row&,const Text&,const Text&);
 Text taskDefinition(const Target&,const Text&);
+// task_model.cpp (Orosi): the definition Create Task and the task Properties dialog edit, as Task Scheduler XML 1.2.
+struct TaskTrigger{enum Kind{Once,Daily,Weekly,Monthly,Logon,Boot,Idle} kind=Once;bool enabled=true,supported=true,lastDay=false,stopAtDurationEnd=false;
+    int interval=1;unsigned days=0,months=0; // days: Sunday=bit 0 (weekly) or day 1=bit 0 (monthly); months: January=bit 0
+    Text start,end,delay,repeatInterval,repeatDuration,executionLimit,userId,source;}; // ISO 8601 times and durations, as in the XML
+struct TaskAction{Text path,args,workdir;};
+struct TaskModel{Text uri,author,description,date,userId;int logonType=3 /* TASK_LOGON_INTERACTIVE_TOKEN */;bool highest=false,hidden=false;
+    std::vector<TaskTrigger> triggers;std::vector<TaskAction> actions;bool otherActions=false;
+    bool onlyIfIdle=false,stopOnIdleEnd=true,restartOnIdle=false,disallowOnBatteries=true,stopOnBatteries=true,wakeToRun=false,onlyIfNetwork=false;Text idleDuration=L"PT10M",idleWait=L"PT1H";
+    bool allowDemandStart=true,startWhenAvailable=false,allowHardTerminate=true,enabled=true;int restartCount=0;Text restartInterval=L"PT1M",executionLimit=L"PT72H",deleteExpiredAfter,multipleInstances=L"IgnoreNew";};
+Text taskToXml(const TaskModel&);
+TaskModel taskFromXml(const Text& xml);
+Text triggerSummary(const TaskModel&); // the Triggers column: the one trigger in words, or "Multiple triggers defined"
+std::vector<Text> taskFolders(const Target&); // every task folder path below the root, depth first, for the navigation tree
 Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
 // views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.
@@ -90,16 +106,19 @@ int show(const Snapin&,Target,WorkspaceView={});
 int showConfiguration(); // msconfig_dialog.cpp: msconfig.exe, the Windows tabbed dialog
 // operations.cpp (Orosi): Services and Device Manager operations without UI (window + tests/operations.cpp).
 enum class ServiceOp{Start,Stop,Pause,Resume};
-struct ServiceRecovery{SC_ACTION_TYPE actions[3]{SC_ACTION_NONE,SC_ACTION_NONE,SC_ACTION_NONE};DWORD delayMs[3]{};DWORD count=3,resetSeconds=0;Text command;};
-struct ServiceConfig{DWORD startType=0;bool delayed=false,triggered=false;Text account;ServiceRecovery recovery;};
+struct ServiceRecovery{SC_ACTION_TYPE actions[3]{SC_ACTION_NONE,SC_ACTION_NONE,SC_ACTION_NONE};DWORD delayMs[3]{};DWORD count=3,resetSeconds=0;Text command,rebootMessage;bool onNonCrashFailures=false;};
+struct ServiceConfig{DWORD startType=0,serviceType=0;bool delayed=false,triggered=false,interactive=false;Text account;ServiceRecovery recovery;};
 struct DeviceState{bool present=false,started=false;ULONG status=0,problem=0;};
 void controlService(const Target&,const Text& name,ServiceOp);
+void startServiceWithParameters(const Target&,const Text& name,const Text& parameters); // General page: Start parameters
 DWORD waitServiceState(const Target&,const Text& name,DWORD wanted,DWORD timeoutMs);
 ServiceConfig readServiceConfig(const Target&,const Text& name);
 Text startupLabel(const ServiceConfig&);
 void setServiceStartup(const Target&,const Text& name,DWORD type,bool delayed);
-void setServiceAccount(const Target&,const Text& name,const Text& account,const Text& password);
+void setServiceAccount(const Target&,const Text& name,const Text& account,const Text& password,int interactive=-1); // interactive: -1 unchanged
 void setServiceRecovery(const Target&,const Text& name,const ServiceRecovery&);
+void splitRecoveryCommand(const Text& command,Text& program,Text& parameters,bool& failCount);
+Text joinRecoveryCommand(const Text& program,const Text& parameters,bool failCount);
 bool setDeviceEnabled(const Text& instance,bool enable); // true: restart needed
 bool uninstallDevice(const Text& instance);
 void rescanDevices();

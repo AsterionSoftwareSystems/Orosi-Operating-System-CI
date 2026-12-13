@@ -13,6 +13,9 @@
 #include <assert.h>
 #include <commctrl.h>
 #include <strsafe.h>
+#define COBJMACROS
+#include <objbase.h>
+#include <shobjidl.h>
 
 LRESULT CALLBACK EDIT_WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -531,10 +534,107 @@ DIALOG_FileSaveAs_Hook(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
+/* Orosi: Save As on the Common Item Dialog with the Encoding box, as Windows Notepad (IFileDialogCustomize).
+ * Returns 1 with the chosen path in szPath, 0 when cancelled, -1 when the dialog is not available. */
+#define NOTEPAD_SAVE_ENCODING_GROUP 1000
+#define NOTEPAD_SAVE_ENCODING       1001
+static int DIALOG_FileSaveAs_ItemDialog(LPWSTR szPath, UINT cchPath)
+{
+    static const UINT encodings[] = { STRING_ANSI, STRING_UNICODE, STRING_UNICODE_BE, STRING_UTF8, STRING_UTF8_BOM };
+    IFileSaveDialog *dialog = NULL;
+    IFileDialogCustomize *custom = NULL;
+    IShellItem *item = NULL;
+    COMDLG_FILTERSPEC specs[8];
+    FILEOPENDIALOGOPTIONS options = 0;
+    const WCHAR *p = Globals.szFilter;
+    WCHAR text[128], dir[MAX_PATH];
+    LPWSTR path, sep;
+    DWORD selected = 0;
+    HRESULT hr, init;
+    UINT n = 0, i;
+    int ret = 0;
+
+    init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    hr = CoCreateInstance(&CLSID_FileSaveDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileSaveDialog, (void **)&dialog);
+    if (FAILED(hr))
+    {
+        if (SUCCEEDED(init)) CoUninitialize();
+        return -1;
+    }
+    while (*p && n < _countof(specs))
+    {
+        specs[n].pszName = p;
+        p += wcslen(p) + 1;
+        if (!*p) break;
+        specs[n].pszSpec = p;
+        p += wcslen(p) + 1;
+        n++;
+    }
+    if (n)
+        IFileSaveDialog_SetFileTypes(dialog, n, specs);
+    IFileSaveDialog_SetDefaultExtension(dialog, szDefaultExt);
+    IFileSaveDialog_SetTitle(dialog, L"Save As");
+    IFileSaveDialog_GetOptions(dialog, &options);
+    IFileSaveDialog_SetOptions(dialog, options | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM);
+    sep = wcsrchr(szPath, L'\\');
+    if (sep)
+    {
+        StringCchCopyNW(dir, _countof(dir), szPath, sep - szPath);
+        if (dir[0] && SUCCEEDED(SHCreateItemFromParsingName(dir, NULL, &IID_IShellItem, (void **)&item)))
+        {
+            IFileSaveDialog_SetFolder(dialog, item);
+            IShellItem_Release(item);
+            item = NULL;
+        }
+        IFileSaveDialog_SetFileName(dialog, sep + 1);
+    }
+    else
+        IFileSaveDialog_SetFileName(dialog, szPath);
+
+    if (SUCCEEDED(IFileSaveDialog_QueryInterface(dialog, &IID_IFileDialogCustomize, (void **)&custom)))
+    {
+        if (!LoadStringW(Globals.hInstance, STRING_ENCODING_LABEL, text, _countof(text)))
+            StringCchCopyW(text, _countof(text), L"Encoding:"); /* locales outside en-US / es-ES come through the l10n framework */
+        IFileDialogCustomize_StartVisualGroup(custom, NOTEPAD_SAVE_ENCODING_GROUP, text);
+        IFileDialogCustomize_AddComboBox(custom, NOTEPAD_SAVE_ENCODING);
+        for (i = 0; i < _countof(encodings); i++)
+        {
+            LoadStringW(Globals.hInstance, encodings[i], text, _countof(text));
+            IFileDialogCustomize_AddControlItem(custom, NOTEPAD_SAVE_ENCODING, i, text);
+        }
+        IFileDialogCustomize_SetSelectedControlItem(custom, NOTEPAD_SAVE_ENCODING,
+                                                    Globals.encFile >= 0 && Globals.encFile < (int)_countof(encodings) ? Globals.encFile : ENCODING_DEFAULT);
+        IFileDialogCustomize_EndVisualGroup(custom);
+    }
+
+    hr = IFileSaveDialog_Show(dialog, Globals.hMainWnd);
+    if (SUCCEEDED(hr))
+    {
+        if (custom && SUCCEEDED(IFileDialogCustomize_GetSelectedControlItem(custom, NOTEPAD_SAVE_ENCODING, &selected)) &&
+            selected < _countof(encodings))
+            Globals.encFile = (ENCODING)selected;
+        if (SUCCEEDED(IFileSaveDialog_GetResult(dialog, &item)))
+        {
+            if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path)))
+            {
+                StringCchCopyW(szPath, cchPath, path);
+                CoTaskMemFree(path);
+                ret = 1;
+            }
+            IShellItem_Release(item);
+        }
+    }
+    if (custom) IFileDialogCustomize_Release(custom);
+    IFileSaveDialog_Release(dialog);
+    if (SUCCEEDED(init)) CoUninitialize();
+    return ret;
+}
+
 BOOL DIALOG_FileSaveAs(VOID)
 {
     OPENFILENAME saveas;
     TCHAR szPath[MAX_PATH];
+    int chosen;
 
     ZeroMemory(&saveas, sizeof(saveas));
 
@@ -543,40 +643,39 @@ BOOL DIALOG_FileSaveAs(VOID)
     else
         _tcscpy(szPath, Globals.szFileName);
 
-    saveas.lStructSize = sizeof(OPENFILENAME);
-    saveas.hwndOwner = Globals.hMainWnd;
-    saveas.hInstance = Globals.hInstance;
-    saveas.lpstrFilter = Globals.szFilter;
-    saveas.lpstrFile = szPath;
-    saveas.nMaxFile = _countof(szPath);
-    saveas.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY |
-                   OFN_EXPLORER | OFN_ENABLETEMPLATE | OFN_ENABLEHOOK;
-    saveas.lpstrDefExt = szDefaultExt;
-    saveas.lpTemplateName = MAKEINTRESOURCE(DIALOG_ENCODING);
-    saveas.lpfnHook = DIALOG_FileSaveAs_Hook;
-
-    if (GetSaveFileName(&saveas))
-    {
-        /* HACK: Because in ROS, Save-As boxes don't check the validity
-         * of file names and thus, here, szPath can be invalid !! We only
-         * see its validity when we call DoSaveFile()... */
-        SetFileName(szPath);
-        if (DoSaveFile())
-        {
-            UpdateWindowCaption(TRUE);
-            DIALOG_StatusBarUpdateAll();
-            return TRUE;
-        }
-        else
-        {
-            SetFileName(_T(""));
-            return FALSE;
-        }
-    }
-    else
-    {
+    chosen = DIALOG_FileSaveAs_ItemDialog(szPath, _countof(szPath));
+    if (chosen == 0)
         return FALSE;
+    if (chosen < 0)
+    {
+        /* no item dialog: the classic box with the encoding template */
+        saveas.lStructSize = sizeof(OPENFILENAME);
+        saveas.hwndOwner = Globals.hMainWnd;
+        saveas.hInstance = Globals.hInstance;
+        saveas.lpstrFilter = Globals.szFilter;
+        saveas.lpstrFile = szPath;
+        saveas.nMaxFile = _countof(szPath);
+        saveas.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY |
+                       OFN_EXPLORER | OFN_ENABLETEMPLATE | OFN_ENABLEHOOK;
+        saveas.lpstrDefExt = szDefaultExt;
+        saveas.lpTemplateName = MAKEINTRESOURCE(DIALOG_ENCODING);
+        saveas.lpfnHook = DIALOG_FileSaveAs_Hook;
+        if (!GetSaveFileName(&saveas))
+            return FALSE;
     }
+
+    /* HACK: Because in ROS, Save-As boxes don't check the validity
+     * of file names and thus, here, szPath can be invalid !! We only
+     * see its validity when we call DoSaveFile()... */
+    SetFileName(szPath);
+    if (DoSaveFile())
+    {
+        UpdateWindowCaption(TRUE);
+        DIALOG_StatusBarUpdateAll();
+        return TRUE;
+    }
+    SetFileName(_T(""));
+    return FALSE;
 }
 
 VOID DIALOG_FileExit(VOID)

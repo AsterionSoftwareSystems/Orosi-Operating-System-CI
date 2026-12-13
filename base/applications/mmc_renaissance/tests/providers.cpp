@@ -1,5 +1,6 @@
 #include "console.hpp"
 #include "secpol.hpp"
+#include "lusrmgr.hpp"
 #include "msinfo.hpp"
 #include <ntsecapi.h>
 #include <lm.h>
@@ -260,12 +261,51 @@ int wmain(int argc,wchar_t** argv){
             std::wcout<<L"gpedit-policy independent readback ok: decimal 1/0/removed, Both under Computer -> machine hive 1/0/removed, string on/deleted, text value stored/removed"<<std::endl;
             CoUninitialize();return 0;
         }
-        if(argc!=1&&!(argc==2&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read"||Text(argv[1])==L"secpol-write")))return 23;
+        if(argc!=1&&!((argc==2||argc==3)&&(Text(argv[1])==L"loopback"||Text(argv[1])==L"secpol-read"||Text(argv[1])==L"secpol-write"||Text(argv[1])==L"lusrmgr-write"||Text(argv[1])==L"lusrmgr-probe"||(argc==3&&Text(argv[1])==L"lusrmgr-sheet"))))return 23;
         if(argc==2&&Text(argv[1])==L"loopback"){
             wchar_t name[MAX_COMPUTERNAME_LENGTH+1]{};DWORD length=DWORD(std::size(name));wincheck(GetComputerNameW(name,&length)!=0,L"Local computer name");Target target{name,false};
             auto svc=inspect(Module::Services,target,[]{return false;});
             if(svc.empty())return 11;
             std::wcout<<L"Named computer SCM returned "<<svc.size()<<L" services.\n";return 0;
+        }
+        if(argc>=2&&(Text(argv[1])==L"lusrmgr-probe"||Text(argv[1])==L"lusrmgr-sheet")){
+            Text name=argc==3?argv[2]:L"Administrator";std::wcout<<L"probe: readUser "<<name<<std::endl;auto u=readUser({},name);
+            std::wcout<<L"probe: full=["<<u.fullName<<L"] comment=["<<u.comment<<L"] flags="<<u.flags<<L" expired="<<u.mustChangePassword<<L" profile=["<<u.profile<<L"] script=["<<u.script<<L"] home=["<<u.homeDir<<L"] drive=["<<u.homeDrive<<L"]"<<std::endl;
+            std::wcout<<L"probe: userGroups"<<std::endl;auto ug=userGroups({},name);for(auto& g:ug)std::wcout<<L"  member of "<<g<<std::endl;
+            std::wcout<<L"probe: groupMembers Administrators"<<std::endl;for(auto& m:groupMembers({},L"Administrators"))std::wcout<<L"  "<<m.name<<L" sid bytes "<<m.sid.size()<<std::endl;
+            std::wcout<<L"probe: groupComment Administrators ["<<groupComment({},L"Administrators")<<L"]"<<std::endl;
+            if(Text(argv[1])==L"lusrmgr-sheet"){std::wcout<<L"probe: showUserProperties"<<std::endl;bool changed=showUserProperties(nullptr,{},name);std::wcout<<L"probe: sheet closed, changed="<<changed<<std::endl;
+                std::wcout<<L"probe: showGroupProperties"<<std::endl;changed=showGroupProperties(nullptr,{},L"Administrators");std::wcout<<L"probe: group sheet closed, changed="<<changed<<std::endl;}
+            std::wcout<<L"lusrmgr-probe ok"<<std::endl;CoUninitialize();return 0;
+        }
+        if(argc==2&&Text(argv[1])==L"lusrmgr-write"){
+            // Orosi VM roundtrip for Local Users and Groups: the Windows 11 tree rows, then a disposable user and group
+            // through the module's own calls, each step read back with an INDEPENDENT NetAPI call, and everything deleted.
+            auto rows=inspect(Module::Users,{},[]{return false;});int users=0,groups=0,folders=0;
+            for(auto& r:rows){if(r.value==L"folder")++folders;else if(r.type==L"User"){if(r.cells.size()!=3)return 70;++users;}else if(r.type==L"Group"){if(r.cells.size()!=2)return 70;++groups;}}
+            if(folders!=2||!users||!groups)return 71;
+            Text u=L"OrosiTstU"+std::to_wstring(GetTickCount()%100000),g=L"OrosiTstG"+std::to_wstring(GetTickCount()%100000);
+            LocalUser nu;nu.name=u;nu.fullName=L"Orosi Test User";nu.comment=L"created by lusrmgr-write";nu.mustChangePassword=true;createUser({},nu,L"Tst#Pass1234x");std::wcout<<L"step: created "<<u<<std::endl;
+            int rc=0;try{
+                LPBYTE b=nullptr;if(NetUserGetInfo(nullptr,u.c_str(),3,&b))throw 72;auto i3=reinterpret_cast<USER_INFO_3*>(b);
+                if(Text(i3->usri3_full_name)!=L"Orosi Test User"||Text(i3->usri3_comment)!=L"created by lusrmgr-write"||!i3->usri3_password_expired){std::wcout<<L"level 3: full=["<<(i3->usri3_full_name?i3->usri3_full_name:L"")<<L"] comment=["<<(i3->usri3_comment?i3->usri3_comment:L"")<<L"] expired="<<i3->usri3_password_expired<<std::endl;NetApiBufferFree(b);throw 73;}NetApiBufferFree(b);std::wcout<<L"step: level 3 ok"<<std::endl;
+                auto before=readUser({},u);auto after=before;after.fullName=L"Renamed Full";after.flags|=UF_ACCOUNTDISABLE|UF_DONT_EXPIRE_PASSWD;after.mustChangePassword=false;after.profile=L"C:\\Profiles\\tst";after.script=L"logon.cmd";after.homeDrive=L"H:";after.homeDir=L"\\\\srv\\home";
+                std::wcout<<L"step: readUser ok"<<std::endl;writeUser({},before,after);std::wcout<<L"step: writeUser ok"<<std::endl;auto back=readUser({},u);
+                if(back.fullName!=L"Renamed Full"||!(back.flags&UF_ACCOUNTDISABLE)||!(back.flags&UF_DONT_EXPIRE_PASSWD)||back.mustChangePassword||back.profile!=L"C:\\Profiles\\tst"||back.script!=L"logon.cmd"||back.homeDrive!=L"H:"||back.homeDir!=L"\\\\srv\\home"){std::wcout<<L"user write/read mismatch: "<<back.fullName<<L" "<<back.flags<<L" "<<back.profile<<L" "<<back.script<<L" "<<back.homeDrive<<L" "<<back.homeDir<<L"\n";throw 74;}
+                std::wcout<<L"step: user roundtrip ok"<<std::endl;createGroup({},g,L"test group",{});std::wcout<<L"step: group created"<<std::endl;if(groupComment({},g)!=L"test group")throw 75;setGroupComment({},g,L"test group 2");if(groupComment({},g)!=L"test group 2")throw 76;
+                auto sid=accountSid({},u);addGroupMembers({},g,{sid});auto members=groupMembers({},g);if(members.size()!=1||members[0].name.find(u)==Text::npos)throw 77;
+                std::wcout<<L"step: members ok"<<std::endl;auto ug=userGroups({},u);std::wcout<<L"step: userGroups ok"<<std::endl;if(std::find(ug.begin(),ug.end(),g)==ug.end())throw 78;
+                LPBYTE mb=nullptr;DWORD n=0,total=0;DWORD_PTR res=0;if(NetLocalGroupGetMembers(nullptr,g.c_str(),3,&mb,65536,&n,&total,&res)!=NERR_Success||n!=1)throw 79;NetApiBufferFree(mb); // independent
+                removeGroupMembers({},g,{sid});if(!groupMembers({},g).empty())throw 80;
+                setPassword({},u,L"Other#Pass5678y");
+                Text u2=u+L"r";renameAccount({},u,u2,false);if(NetUserGetInfo(nullptr,u2.c_str(),0,&b)){throw 81;}NetApiBufferFree(b);u=u2;
+                Text g2=g+L"r";renameAccount({},g,g2,true);if(NetLocalGroupGetInfo(nullptr,g2.c_str(),0,&b)){throw 82;}NetApiBufferFree(b);g=g2;
+            }catch(int code){rc=code;}catch(const Failure& f){std::wcout<<describe(f)<<L"\n";rc=83;}
+            try{deleteAccount({},g,true);}catch(const Failure&){if(!rc)rc=84;}try{deleteAccount({},u,false);}catch(const Failure&){if(!rc)rc=85;}
+            {LPBYTE b=nullptr;if(!NetUserGetInfo(nullptr,u.c_str(),0,&b)){NetApiBufferFree(b);if(!rc)rc=86;}if(!NetLocalGroupGetInfo(nullptr,g.c_str(),0,&b)){NetApiBufferFree(b);if(!rc)rc=87;}}
+            if(rc){std::wcout<<L"lusrmgr-write failed rc="<<rc<<L"\n";return rc;}
+            std::wcout<<L"lusrmgr-write ok: "<<users<<L" users, "<<groups<<L" groups; user create/properties/profile/password/rename/delete, group create/comment/members/rename/delete\n";
+            CoUninitialize();return 0;
         }
         if(argc==2&&(Text(argv[1])==L"secpol-read"||Text(argv[1])==L"secpol-write")){
             // Orosi VM readback for the Local Security Policy table: the Windows 11 tree (8 password, 4 lockout,

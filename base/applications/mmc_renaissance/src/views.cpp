@@ -27,7 +27,7 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Events:return {L"Level",L"Date and Time",L"Source",L"Event ID",L"Task Category"};
     case Module::Services:return {L"Name",L"Description",L"Status",L"Startup Type",L"Log On As"};
     case Module::Devices:return {L"Device",L"Class",L"Device instance path"};
-    case Module::Users:return {L"Name",L"Type",L"Description"};
+    case Module::Users:return {L"Name",L"Full Name",L"Description"};
     case Module::Tasks:return {L"Name",L"Status",L"Triggers",L"Next Run Time",L"Last Run Time",L"Last Run Result",L"Author",L"Created"};
     case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
     case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
@@ -113,6 +113,12 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
             std::vector<std::pair<Text,std::pair<Text,GUID>>> sorted(classes.begin(),classes.end());
             std::sort(sorted.begin(),sorted.end(),[](auto& a,auto& b){return _wcsicmp(a.second.first.c_str(),b.second.first.c_str())<0;});
             for(auto& [name,info]:sorted){add(Module::Devices,info.first,root);nav.back().category=name;nav.back().classGuid=info.second;}}
+        return nav;
+    }
+    if(entry.id==Module::Users){ // Local Users and Groups, the Windows 11 tree: Users and Groups under the root
+        int root=add(Module::Users,L"Local Users and Groups ("+local(t)+L")",-1);nav.back().category=L"root";
+        add(Module::Users,L"Users",root);nav.back().category=L"User";
+        add(Module::Users,L"Groups",root);nav.back().category=L"Group";
         return nav;
     }
     if(entry.id==Module::Security){ // Local Security Policy, the Windows 11 tree: Account Policies and Local Policies (folder nodes list their children)

@@ -19,6 +19,8 @@
 #include <wbemidl.h>
 #include <cstdio>
 #include <algorithm>
+#include <commctrl.h>
+#include <aclui.h>
 using namespace orosi;
 namespace {
 int passed=0,failed=0;
@@ -448,6 +450,88 @@ void devmgrDriver(Text instance){
 // "Administrators full, others read" preset, read back (path, description, descriptor, user limit, offline
 // settings, which survive the other changes), its permissions replaced, then removed. Sessions and open
 // files list (empty on a computer without a file server) and closing an unknown one fails as on Windows.
+// aclui-apply: the system access control editor (aclui.dll CreateSecurityPage) writes what its page shows.
+// A scratch folder gets an explicit Guests entry; on its Security page Users gets Write through the page's
+// own check box notification, Guests is removed with the Remove button, the sheet applies, and the folder's
+// ACL is read back: Users holds Write, Guests is gone, the inherited entries are unchanged.
+namespace aclt{
+const GUID iidSecurityInformation={0x965FC360,0x16FF,0x11d0,{0x91,0xCB,0x00,0xAA,0x00,0xBB,0xB7,0x23}};
+struct CheckChange{NMHDR h;DWORD oldState,newState,checkBox;BOOL checked;ACCESS_MASK mask;}; // aclui's check list notification
+constexpr UINT checkChanging=101;constexpr DWORD allowState=2,allowBox=1;constexpr int principalsId=1001,addId=1002,removeId=1003,checkListId=1004,editId=1011;
+constexpr ACCESS_MASK writeMask=0x100116;
+GENERIC_MAPPING fileMap{FILE_GENERIC_READ,FILE_GENERIC_WRITE,FILE_GENERIC_EXECUTE,FILE_ALL_ACCESS};
+struct Folder final:ISecurityInformation{
+    LONG refs=1;Text path;bool advanced;Folder(Text p,bool adv):path(std::move(p)),advanced(adv){}
+    STDMETHODIMP QueryInterface(REFIID iid,void** out)override{
+        if(IsEqualIID(iid,IID_IUnknown)||IsEqualIID(iid,iidSecurityInformation)){*out=static_cast<ISecurityInformation*>(this);AddRef();return S_OK;}*out=nullptr;return E_NOINTERFACE;}
+    STDMETHODIMP_(ULONG) AddRef()override{return ULONG(InterlockedIncrement(&refs));}
+    STDMETHODIMP_(ULONG) Release()override{LONG n=InterlockedDecrement(&refs);if(!n)delete this;return ULONG(n);}
+    STDMETHODIMP GetObjectInformation(PSI_OBJECT_INFO info)override{*info={};info->dwFlags=SI_EDIT_PERMS|SI_CONTAINER|(advanced?SI_ADVANCED:0);info->hInstance=GetModuleHandleW(nullptr);info->pszObjectName=path.data();return S_OK;}
+    STDMETHODIMP GetSecurity(SECURITY_INFORMATION what,PSECURITY_DESCRIPTOR* out,BOOL)override{return HRESULT_FROM_WIN32(GetNamedSecurityInfoW(path.data(),SE_FILE_OBJECT,what,nullptr,nullptr,nullptr,nullptr,out));}
+    STDMETHODIMP SetSecurity(SECURITY_INFORMATION what,PSECURITY_DESCRIPTOR sd)override{
+        PACL dacl=nullptr;BOOL present=FALSE,def=FALSE;SECURITY_DESCRIPTOR_CONTROL control=0;DWORD rev=0;GetSecurityDescriptorControl(sd,&control,&rev);GetSecurityDescriptorDacl(sd,&present,&dacl,&def);
+        what|=(control&SE_DACL_PROTECTED)?PROTECTED_DACL_SECURITY_INFORMATION:UNPROTECTED_DACL_SECURITY_INFORMATION;
+        return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(path.data(),SE_FILE_OBJECT,what,nullptr,nullptr,dacl,nullptr));}
+    STDMETHODIMP GetAccessRights(GUID*,DWORD,PSI_ACCESS* access,ULONG* count,ULONG* def)override{
+        static SI_ACCESS rights[]={{&GUID_NULL,FILE_ALL_ACCESS,L"Full control",SI_ACCESS_GENERAL},{&GUID_NULL,0x1301BF,L"Modify",SI_ACCESS_GENERAL},
+            {&GUID_NULL,0x1200A9,L"Read & execute",SI_ACCESS_GENERAL},{&GUID_NULL,0x120089,L"Read",SI_ACCESS_GENERAL},{&GUID_NULL,writeMask,L"Write",SI_ACCESS_GENERAL}};
+        *access=rights;*count=ULONG(std::size(rights));*def=2;return S_OK;}
+    STDMETHODIMP MapGeneric(GUID*,UCHAR*,ACCESS_MASK* mask)override{MapGenericMask(mask,&fileMap);return S_OK;}
+    STDMETHODIMP GetInheritTypes(PSI_INHERIT_TYPE* types,ULONG* count)override{*types=nullptr;*count=0;return S_OK;}
+    STDMETHODIMP PropertySheetPageCallback(HWND,UINT,SI_PAGE_TYPE)override{return S_OK;}};
+void pump(DWORD ms){DWORD end=GetTickCount()+ms;MSG m;while(GetTickCount()<end){while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}Sleep(20);}}
+Text accountName(const wchar_t* sddlSid){PSID sid=nullptr;ConvertStringSidToSidW(sddlSid,&sid);wchar_t n[256]{},d[256]{};DWORD nn=256,dn=256;SID_NAME_USE use;
+    if(sid)LookupAccountSidW(nullptr,sid,n,&nn,d,&dn,&use);if(sid)LocalFree(sid);return n;}
+int findPrincipal(HWND list,const Text& name){int n=ListView_GetItemCount(list);for(int i=0;i<n;++i){wchar_t t[256]{};ListView_GetItemText(list,i,0,t,256);if(!_wcsnicmp(t,name.c_str(),name.size()))return i;}return -1;}
+void select(HWND list,int i){ListView_SetItemState(list,-1,0,LVIS_SELECTED|LVIS_FOCUSED);ListView_SetItemState(list,i,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);pump(200);}
+struct Entries{ACCESS_MASK users=0;bool guests=false;int inherited=0;};
+Entries read(const Text& path){Entries e;PACL dacl=nullptr;PSECURITY_DESCRIPTOR sd=nullptr;Text p=path;
+    if(GetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION,nullptr,nullptr,&dacl,nullptr,&sd)!=ERROR_SUCCESS)return e;
+    PSID users=nullptr,guests=nullptr;ConvertStringSidToSidW(L"BU",&users);ConvertStringSidToSidW(L"BG",&guests);
+    for(DWORD i=0;dacl&&i<dacl->AceCount;++i){ACCESS_ALLOWED_ACE* a=nullptr;if(!GetAce(dacl,i,reinterpret_cast<void**>(&a)))continue;
+        if(a->Header.AceFlags&INHERITED_ACE){++e.inherited;continue;}
+        if(a->Header.AceType!=ACCESS_ALLOWED_ACE_TYPE)continue;PSID s=&a->SidStart;
+        if(EqualSid(s,users)){ACCESS_MASK m=a->Mask;MapGenericMask(&m,&fileMap);e.users|=m;}if(EqualSid(s,guests))e.guests=true;}
+    LocalFree(users);LocalFree(guests);LocalFree(sd);return e;}
+}
+void acluiApply(){
+    const Text folder=L"C:\\OrosiAclTest";CreateDirectoryW(folder.c_str(),nullptr);
+    step(L"aclui apply",[&]{
+        { // an explicit Guests entry to remove
+            PACL old=nullptr,dacl=nullptr;PSECURITY_DESCRIPTOR sd=nullptr;Text p=folder;
+            if(DWORD rc=GetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION,nullptr,nullptr,&old,nullptr,&sd))throw Failure{L"Read the folder ACL",rc,false};
+            EXPLICIT_ACCESS_W ea{};ea.grfAccessPermissions=FILE_GENERIC_READ;ea.grfAccessMode=GRANT_ACCESS;ea.grfInheritance=SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+            ea.Trustee.TrusteeForm=TRUSTEE_IS_SID;PSID guests=nullptr;ConvertStringSidToSidW(L"BG",&guests);ea.Trustee.ptstrName=static_cast<LPWSTR>(guests);
+            DWORD rc=SetEntriesInAclW(1,&ea,old,&dacl);if(!rc)rc=SetNamedSecurityInfoW(p.data(),SE_FILE_OBJECT,DACL_SECURITY_INFORMATION|UNPROTECTED_DACL_SECURITY_INFORMATION,nullptr,nullptr,dacl,nullptr);
+            LocalFree(guests);LocalFree(dacl);LocalFree(sd);if(rc)throw Failure{L"Give Guests an entry",rc,false};}
+        auto before=aclt::read(folder);check(before.guests&&(before.users&aclt::writeMask)!=aclt::writeMask,L"Scratch folder: Guests entry, Users without Write, "+std::to_wstring(before.inherited)+L" inherited");
+        using Create=HPROPSHEETPAGE(WINAPI*)(LPSECURITYINFO);HMODULE m=LoadLibraryW(L"aclui.dll");
+        auto create=m?reinterpret_cast<Create>(reinterpret_cast<void*>(GetProcAddress(m,"CreateSecurityPage"))):nullptr;if(!create)throw Failure{L"Load aclui",GetLastError(),false};
+        auto info=new aclt::Folder(folder,false);HPROPSHEETPAGE page=create(info);info->Release(); // the page keeps its own reference
+        if(!page)throw Failure{L"CreateSecurityPage",GetLastError(),false};
+        PROPSHEETHEADERW ph{sizeof(ph)};ph.dwFlags=PSH_MODELESS;ph.pszCaption=L"OrosiAclTest";ph.nPages=1;ph.phpage=&page;
+        HWND sheet=reinterpret_cast<HWND>(PropertySheetW(&ph));if(!sheet)throw Failure{L"Open the security page",GetLastError(),false};
+        aclt::pump(2500);HWND pg=PropSheet_GetCurrentPageHwnd(sheet),list=GetDlgItem(pg,aclt::principalsId),boxes=GetDlgItem(pg,aclt::checkListId);
+        int shown=ListView_GetItemCount(list);check(shown>=2,L"Security page lists "+std::to_wstring(shown)+L" principals");
+        Text users=aclt::accountName(L"BU"),guests=aclt::accountName(L"BG");int u=aclt::findPrincipal(list,users);check(u>=0,L"Users listed ("+users+L")");
+        if(u>=0){aclt::select(list,u);aclt::CheckChange c{};c.h.hwndFrom=boxes;c.h.idFrom=aclt::checkListId;c.h.code=aclt::checkChanging;c.newState=aclt::allowState;c.checkBox=aclt::allowBox;c.checked=TRUE;c.mask=aclt::writeMask;
+            SendMessageW(pg,WM_NOTIFY,aclt::checkListId,reinterpret_cast<LPARAM>(&c));aclt::pump(300);}
+        int g=aclt::findPrincipal(list,guests);check(g>=0,L"Guests listed ("+guests+L")");
+        if(g>=0){aclt::select(list,g);SendMessageW(pg,WM_COMMAND,MAKEWPARAM(aclt::removeId,BN_CLICKED),reinterpret_cast<LPARAM>(GetDlgItem(pg,aclt::removeId)));aclt::pump(300);
+            check(aclt::findPrincipal(list,guests)<0,L"Remove takes Guests off the page");}
+        BOOL applied=BOOL(SendMessageW(sheet,PSM_APPLY,0,0));aclt::pump(500);DestroyWindow(sheet);aclt::pump(200);
+        auto after=aclt::read(folder);
+        check(applied&&(after.users&aclt::writeMask)==aclt::writeMask,L"Apply: Users holds Write on the folder");
+        check(!after.guests,L"Apply: the Guests entry is gone");
+        check(after.inherited==before.inherited,L"Apply: inherited entries unchanged ("+std::to_wstring(after.inherited)+L")");
+        { // a page with Advanced (files, folders) shows the permissions and changes them through Edit...
+            auto view=new aclt::Folder(folder,true);HPROPSHEETPAGE vp=create(view);view->Release();
+            PROPSHEETHEADERW vh{sizeof(vh)};vh.dwFlags=PSH_MODELESS;vh.pszCaption=L"OrosiAclTest";vh.nPages=1;vh.phpage=&vp;
+            HWND vs=vp?reinterpret_cast<HWND>(PropertySheetW(&vh)):nullptr;aclt::pump(1500);HWND vpg=vs?PropSheet_GetCurrentPageHwnd(vs):nullptr;
+            HWND edit=vpg?GetDlgItem(vpg,aclt::editId):nullptr,add=vpg?GetDlgItem(vpg,aclt::addId):nullptr;
+            check(edit&&IsWindowVisible(edit)&&add&&!IsWindowVisible(add)&&!IsWindowEnabled(GetDlgItem(vpg,aclt::checkListId)),L"Page with Advanced: read-only permissions, Edit... instead of Add/Remove");
+            if(vs)DestroyWindow(vs);aclt::pump(200);}});
+    RemoveDirectoryW(folder.c_str());}
 void fsmgmtShares(){
     const Text name=L"OrosiFsTest",folder=L"C:\\OrosiFsTest";CreateDirectoryW(folder.c_str(),nullptr);
     Target local;try{stopSharing(local,name);}catch(const Failure&){} // a leftover from an aborted run
@@ -509,6 +593,6 @@ int wmain(int argc,wchar_t** argv){
         check(quoted,L"event 100 text names the task in quotes");check(opcodes,L"event 100 opcode Start");check(correlated,L"event 100 correlation is the instance id");});}
     else if(verb==L"task-run"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-run "+arg,[&]{controlTask(Target{},arg,true);Sleep(3000);
         bool found=false;for(auto& r:runningTasks(Target{}))found|=!_wcsicmp(r.path.c_str(),arg.c_str());check(found,L"running tasks list "+arg);});}else if(verb==L"task-sample"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-sample "+arg,[&]{auto s=arg.rfind(L'\\');if(s&&s!=Text::npos)for(size_t k=arg.find(L'\\',1);k!=Text::npos&&k<=s;k=arg.find(L'\\',k+1)){try{createTaskFolder(Target{},arg.substr(0,k));}catch(const Failure&){}}registerTask(Target{},arg,taskToXml(sampleTask()),true);check(true,L"registered "+arg);});}else if(verb==L"task-xml"||verb==L"task-delete"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(verb+L" "+arg,[&]{if(verb==L"task-xml"){auto x=taskDefinition(Target{},arg);for(size_t i=0;i<x.size();){size_t e=x.find(L'\n',i);wprintf(L"xml %ls\n",x.substr(i,e==Text::npos?Text::npos:e-i).c_str());if(e==Text::npos)break;i=e+1;}check(true,L"read "+arg);}else{deleteTask(Target{},arg);check(true,L"deleted "+arg);}});}else if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
-    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else if(verb==L"devmgr-views")devmgrViews();else if(verb==L"devmgr-driver")devmgrDriver(arg.empty()?L"auto":arg);else if(verb==L"fsmgmt")fsmgmtShares();else{fwprintf(stderr,L"unknown verb\n");return 2;}
+    else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else if(verb==L"devmgr-views")devmgrViews();else if(verb==L"devmgr-driver")devmgrDriver(arg.empty()?L"auto":arg);else if(verb==L"fsmgmt")fsmgmtShares();else if(verb==L"aclui-apply")acluiApply();else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

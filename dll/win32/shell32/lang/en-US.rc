@@ -7,7 +7,7 @@ BEGIN
     MENUITEM "&List", FCIDM_SHVIEW_LISTVIEW
     MENUITEM "&Details", FCIDM_SHVIEW_REPORTVIEW
     MENUITEM "", -1, MFT_SEPARATOR
-    POPUP "Arrange &Icons By", FCIDM_SHVIEW_ARRANGE
+    POPUP "S&ort by", FCIDM_SHVIEW_ARRANGE
     BEGIN
         MENUITEM "", -1, MFT_SEPARATOR
         MENUITEM "&Auto Arrange", FCIDM_SHVIEW_AUTOARRANGE
@@ -28,7 +28,7 @@ BEGIN
             MENUITEM "&Details", FCIDM_SHVIEW_REPORTVIEW
         END
         MENUITEM "", -1, MFT_SEPARATOR
-        POPUP "Arrange &Icons By", FCIDM_SHVIEW_ARRANGE
+        POPUP "S&ort by", FCIDM_SHVIEW_ARRANGE
         BEGIN
             MENUITEM "", -1, MFT_SEPARATOR
             MENUITEM "&Auto Arrange", FCIDM_SHVIEW_AUTOARRANGE
@@ -186,7 +186,7 @@ BEGIN
     LTEXT "", IDC_ABOUT_APPNAME, 34, 56, 252, 10, SS_NOPREFIX
     LTEXT "", IDC_ABOUT_VERSION, 34, 67, 252, 20, SS_NOPREFIX
     LTEXT "© 2026 Leeway Open Software", IDC_STATIC, 34, 89, 252, 10, SS_NOPREFIX
-    LTEXT "Based on ReactOS © 1996–2026", IDC_STATIC, 34, 100, 252, 10, SS_NOPREFIX
+    LTEXT "Based on ReactOS © 1996-2026", IDC_STATIC, 34, 100, 252, 10, SS_NOPREFIX
     LTEXT "", IDC_ABOUT_OTHERSTUFF, 34, 112, 252, 18, SS_NOPREFIX
     CONTROL "Orosi is free software: you may use, copy, share and change it under the <A>Orosi licence terms</A>. It comes without any warranty.", IDC_ABOUT_LICENSE, "SysLink", WS_TABSTOP, 34, 133, 252, 26
     LTEXT "This product is licensed to:", IDC_ABOUT_REG_TO, 34, 163, 252, 10
@@ -796,6 +796,29 @@ BEGIN
     IDS_ABOUT_VERSION_STRING "Version %S\r\nOS build %S"
 
     /* context menus */
+    IDS_GROUPBY "Group &by"
+    IDS_SORTBY "S&ort by"
+    IDS_GROUP_NONE "(None)"
+    IDS_SORT_ASCENDING "&Ascending"
+    IDS_SORT_DESCENDING "&Descending"
+    IDS_GROUP_TODAY "Today"
+    IDS_GROUP_YESTERDAY "Yesterday"
+    IDS_GROUP_THISWEEK "Earlier this week"
+    IDS_GROUP_LASTWEEK "Last week"
+    IDS_GROUP_THISMONTH "Earlier this month"
+    IDS_GROUP_LASTMONTH "Last month"
+    IDS_GROUP_THISYEAR "Earlier this year"
+    IDS_GROUP_LONGAGO "A long time ago"
+    IDS_GROUP_UNSPECIFIED "Unspecified"
+    IDS_GROUP_EMPTY "Empty"
+    IDS_GROUP_TINY "Tiny (0 - 10 KB)"
+    IDS_GROUP_SMALL "Small (10 - 100 KB)"
+    IDS_GROUP_MEDIUM "Medium (100 KB - 1 MB)"
+    IDS_GROUP_LARGE "Large (1 - 16 MB)"
+    IDS_GROUP_HUGE "Huge (16 - 128 MB)"
+    IDS_GROUP_GIGANTIC "Gigantic (> 128 MB)"
+    IDS_GROUP_NUMBERS "0-9"
+    IDS_GROUP_SYMBOLS "&&"
     IDS_VIEW_LARGE "Lar&ge Icons"
     IDS_VIEW_SMALL "S&mall Icons"
     IDS_VIEW_LIST "&List"

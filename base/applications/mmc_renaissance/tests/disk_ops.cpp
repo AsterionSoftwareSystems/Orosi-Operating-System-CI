@@ -1,5 +1,5 @@
 // Orosi: Disk Management operations with disk readback on a disposable blank disk (MR-ACCEPTANCE). Language: C++20.
-// Usage: mmc_renaissance_disk_tests.exe disposable-disk <disk number> <32 hex token>
+// Usage: mmc_renaissance_disk_tests.exe disposable-disk <disk number> <32 hex token> | diskmgmt <disk number>
 // Refuses any disk that already holds a partition or is larger than 4 GiB.
 #include "disk_ops.hpp"
 #include <iostream>
@@ -14,6 +14,42 @@ bool writeText(const wchar_t* path,const char* data){HANDLE f=CreateFileW(path,G
 }
 int wmain(int argc,wchar_t** argv){
     try{
+        // diskmgmt: the Disk Management operations of the Windows 11 window, read back on a disposable blank disk (<= 4 GiB)
+        if(argc==3&&Text(argv[1])==L"diskmgmt"){
+            DWORD disk=_wtoi(argv[2]);const ULONGLONG mib=1ull<<20;int step=200;
+            auto blank=readDisk(disk);if(!blank.partitions.empty()||blank.size==0||blank.size>(4ull<<30))return 42;
+            auto ok=[&](bool c,const wchar_t* what){++step;std::wcout<<(c?L"ok ":L"FAIL ")<<step<<L" "<<what<<L"\n";if(!c)throw Failure{what,ERROR_GEN_FAILURE,false};};
+            // GPT: initialize, the first volume brings the 16 MB reserved partition, format, extend, shrink, delete
+            (void)wipeLayout(disk);initializeDisk(disk,true);auto g=readDisk(disk);ok(g.initialized&&g.gpt&&g.partitions.empty(),L"Initialize Disk (GPT)");
+            auto free0=freeRegions(g);ok(free0.size()==1&&free0[0].length>=g.size-4*mib,L"GPT disk: one unallocated region");
+            createVolumePartition(disk,free0[0].offset,96*mib,7);g=readDisk(disk);
+            ok(g.partitions.size()==2&&g.partitions[0].length==16*mib&&Text(partitionKind(g,g.partitions[0]))==L"Microsoft Reserved Partition"&&Text(partitionKind(g,g.partitions[1]))==L"Basic Data Partition"&&g.partitions[1].length==80*mib,
+                L"New Simple Volume on GPT: reserved 16 MB + 80 MB basic data");
+            Text vol=partitionVolume(disk,g.partitions[1].offset,15000);formatVolumeRoot(vol,L"NTFS",L"DMGPT",true);
+            wchar_t label[64]{},fs[16]{};ok(GetVolumeInformationW(vol.c_str(),label,64,nullptr,nullptr,nullptr,fs,16)&&Text(label)==L"DMGPT"&&Text(fs)==L"NTFS",L"Format NTFS label DMGPT");
+            ok(maxExtend(disk,g.partitions[1].offset)>=64*mib,L"Extend: unallocated space follows the volume");
+            extendVolume(vol,32*mib);g=readDisk(disk);ULARGE_INTEGER total{};GetDiskFreeSpaceExW(vol.c_str(),nullptr,&total,nullptr);
+            ok(g.partitions[1].length==112*mib&&total.QuadPart>96*mib,L"Extend Volume by 32 MB: partition 112 MB, file system grown");
+            ULONGLONG room=shrinkableBytes(vol);ok(room>=16*mib,L"Shrink: available shrink space reported");
+            shrinkVolume(vol,16*mib);g=readDisk(disk);GetDiskFreeSpaceExW(vol.c_str(),nullptr,&total,nullptr);
+            ok(g.partitions[1].length==96*mib&&total.QuadPart<=96*mib,L"Shrink Volume by 16 MB: partition 96 MB, file system shrunk");
+            deleteVolumePartition(disk,g.partitions[1].offset);g=readDisk(disk);ok(g.partitions.size()==1,L"Delete Volume (GPT)");
+            deleteVolumePartition(disk,g.partitions[0].offset);convertDisk(disk,false);g=readDisk(disk);ok(g.initialized&&!g.gpt,L"Convert to MBR Disk (empty disk)");
+            // MBR: three primaries, the fourth volume becomes a logical drive in an extended partition; active; delete back
+            ULONGLONG at=mib;for(int i=0;i<3;++i){createVolumePartition(disk,at,32*mib,7);at+=32*mib;}
+            auto m=readDisk(disk);ok(m.partitions.size()==3&&!m.complex,L"Three primary partitions");
+            createVolumePartition(disk,at,32*mib,7);m=readDisk(disk);size_t logical=0,containers=0;for(auto& p:m.partitions){logical+=p.logical;containers+=p.container;}
+            ok(containers==1&&logical==1,L"Fourth volume: extended partition with one logical drive");
+            auto fr=freeRegions(m);bool inside=false;for(auto& r:fr)inside|=r.inExtended;ok(inside,L"Free space inside the extended partition");
+            for(auto& r:fr)if(r.inExtended){createVolumePartition(disk,r.offset,32*mib,7);break;}
+            m=readDisk(disk);logical=0;for(auto& p:m.partitions)logical+=p.logical;ok(logical==2,L"Second logical drive");
+            markActive(disk,mib);m=readDisk(disk);ok(m.partitions[0].boot,L"Mark Partition as Active");
+            for(int pass=0;pass<2;++pass)for(auto& p:readDisk(disk).partitions)if(p.logical){deleteVolumePartition(disk,p.offset);break;}
+            for(auto& p:readDisk(disk).partitions)if(p.container)deleteVolumePartition(disk,p.offset);
+            m=readDisk(disk);ok(m.partitions.size()==3&&!m.complex,L"Logical drives and the extended partition deleted");
+            (void)wipeLayout(disk);ok(!readDisk(disk).initialized,L"Disk wiped back to blank");
+            std::wcout<<L"DISKMGMT PASS\n";return 0;
+        }
         if(argc==4&&(Text(argv[1])==L"persist-1"||Text(argv[1])==L"persist-2")){
             DWORD disk=_wtoi(argv[2]);Text token=argv[3];const ULONGLONG mib=1ull<<20;
             wchar_t file[]={L'R',L':',L'\\',L'p',L'.',L't',L'x',L't',0};

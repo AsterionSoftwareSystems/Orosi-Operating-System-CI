@@ -593,7 +593,8 @@ static int DIALOG_FileSaveAs_ItemDialog(LPWSTR szPath, UINT cchPath)
 
     if (SUCCEEDED(IFileSaveDialog_QueryInterface(dialog, &IID_IFileDialogCustomize, (void **)&custom)))
     {
-        LoadStringW(Globals.hInstance, STRING_ENCODING_LABEL, text, _countof(text));
+        if (!LoadStringW(Globals.hInstance, STRING_ENCODING_LABEL, text, _countof(text)))
+            StringCchCopyW(text, _countof(text), L"Encoding:"); /* locales outside en-US / es-ES come through the l10n framework */
         IFileDialogCustomize_StartVisualGroup(custom, NOTEPAD_SAVE_ENCODING_GROUP, text);
         IFileDialogCustomize_AddComboBox(custom, NOTEPAD_SAVE_ENCODING);
         for (i = 0; i < _countof(encodings); i++)

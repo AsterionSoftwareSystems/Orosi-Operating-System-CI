@@ -169,7 +169,6 @@ operacijo.\nČe ga želite sprostiti, končajte enega ali več programov in posk
     STRING_UNICODE_BE "Unicode (big endian)"
     STRING_UTF8 "UTF-8"
     STRING_UTF8_BOM "UTF-8 z BOM"
-    STRING_ENCODING_LABEL "Encoding:"
     STRING_CRLF "Windows (CR + LF)"
     STRING_LF "Unix (LF)"
     STRING_CR "Mac (CR)"

@@ -174,7 +174,6 @@ BEGIN
     STRING_UNICODE_BE "Unicode (Büyük Sonlu)"
     STRING_UTF8 "UTF-8"
     STRING_UTF8_BOM "UTF-8 (BOM ile)"
-    STRING_ENCODING_LABEL "Encoding:"
     STRING_CRLF "Windows (CR + LF)"
     STRING_LF "Unix (LF)"
     STRING_CR "Mac (CR)"

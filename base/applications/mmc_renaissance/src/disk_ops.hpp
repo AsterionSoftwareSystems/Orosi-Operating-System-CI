@@ -3,7 +3,7 @@
 #include "console.hpp"
 #include <vector>
 namespace orosi {
-struct DiskPartition {DWORD number; ULONGLONG offset, length; BYTE type; bool boot; GUID gptType{}; GUID gptId{}; Text name{}; ULONGLONG attributes=0; bool logical=false, container=false;};
+struct DiskPartition {DWORD number; ULONGLONG offset, length; BYTE type; bool boot; GUID gptType{}; GUID gptId{}; Text name{}; ULONGLONG attributes=0; bool logical=false, container=false; ULONGLONG ebr=0; /* logical drive: where its extended boot record is */};
 // gpt: GUID partition table; complex: an MBR layout with an extended partition (its logical drives are listed with logical=true)
 struct DiskLayout {bool initialized; DWORD signature; ULONGLONG size; std::vector<DiskPartition> partitions; bool complex; bool gpt=false; GUID diskId{}; ULONGLONG firstUsable=0, lastUsable=0;};
 DiskLayout readDisk(DWORD disk);
@@ -28,6 +28,8 @@ void deleteVolumePartition(DWORD disk, ULONGLONG offset);
 void markActive(DWORD disk, ULONGLONG offset);
 void convertDisk(DWORD disk, bool gpt);            // empty disks only, as Windows
 void setDiskOnline(DWORD disk, bool online);
+// the disk holds the Windows, boot or page file volume, the active partition or an EFI System Partition
+bool systemDisk(DWORD disk);
 ULONGLONG maxExtend(DWORD disk, ULONGLONG offset);  // contiguous unallocated bytes after the partition
 void extendVolume(const Text& volume, ULONGLONG bytes);
 ULONGLONG shrinkableBytes(const Text& volume);      // beyond the last allocated cluster

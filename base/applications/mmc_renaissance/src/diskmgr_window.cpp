@@ -28,7 +28,7 @@ Text listSize(ULONGLONG b){wchar_t s[64];if(b>=1024ull*1024*1024)swprintf(s,64,L
 // One volume or region as the two views show it.
 struct Region{DWORD disk=0;ULONGLONG offset=0,length=0;int kind=0;/*0 partition,1 unallocated,2 free space (extended),3 extended container,4 cd-rom*/
     DiskPartition part{};Text volume,label,fs,status;std::vector<wchar_t> letters;ULONGLONG total=0,free=0;bool hasVolume=false,system=false,boot=false,page=false,logical=false;};
-struct Disk{DWORD number=0;bool cdrom=false,initialized=false,offline=false,removable=false;DiskLayout layout{};ULONGLONG size=0;Text letter;bool media=false;std::vector<Region> regions;};
+struct Disk{DWORD number=0;bool cdrom=false,initialized=false,offline=false,removable=false,system=false;DiskLayout layout{};ULONGLONG size=0;Text letter;bool media=false;std::vector<Region> regions;};
 Text name(const Region& r){if(r.kind==1)return L"Unallocated";if(r.kind==2)return L"Free space";Text n=r.label;
     if(!r.letters.empty()){n+=Text(L" (")+r.letters[0]+L":)";}if(n.empty())n=L"(Disk "+std::to_wstring(r.disk)+L" partition "+std::to_wstring(r.part.number)+L")";return n;}
 Text volumeOf(const wchar_t* path){wchar_t v[MAX_PATH]{};return GetVolumeNameForVolumeMountPointW(path,v,MAX_PATH)?Text(v):Text{};}
@@ -47,6 +47,7 @@ std::vector<Disk> scan(){
         GET_DISK_ATTRIBUTES a{};if(DeviceIoControl(h,IOCTL_DISK_GET_DISK_ATTRIBUTES,nullptr,0,&a,sizeof(a),&got,nullptr))d.offline=(a.Attributes&DISK_ATTRIBUTE_OFFLINE)!=0;
         DISK_GEOMETRY g{};if(DeviceIoControl(h,IOCTL_DISK_GET_DRIVE_GEOMETRY,nullptr,0,&g,sizeof(g),&got,nullptr))d.removable=g.MediaType==RemovableMedia;CloseHandle(h);
         try{d.layout=readDisk(n);d.initialized=d.layout.initialized;}catch(const Failure&){d.initialized=false;}
+        d.system=systemDisk(n); // Offline is greyed on it, as on Windows 11
         if(!d.initialized){Region r;r.disk=n;r.kind=1;r.length=d.size;d.regions.push_back(r);disks.push_back(std::move(d));continue;}
         std::vector<Region> parts;
         for(auto& p:d.layout.partitions){Region r;r.disk=n;r.offset=p.offset;r.length=p.length;r.part=p;r.kind=p.container?3:0;r.logical=p.logical;
@@ -260,12 +261,13 @@ private:
         if(d->cdrom){add(CmdOpen,L"&Open",d->media);add(CmdExplore,L"&Explore",d->media);sep();add(CmdLetter,L"Change Drive Letter and &Paths...",!d->letter.empty());sep();add(CmdDiskProps,L"P&roperties",true);sep();add(CmdHelp,L"&Help",true);return;}
         if(!r){add(CmdNewSpanned,L"New Spa&nned Volume...",false);add(CmdNewStriped,L"New S&triped Volume...",false);add(CmdNewMirrored,L"New &Mirrored Volume...",false);add(CmdNewRaid5,L"New RAID-&5 Volume...",false);sep();
             if(!d->initialized)add(CmdInit,L"&Initialize Disk",true);
-            else{add(CmdDynamic,L"Convert to &Dynamic Disk...",false);bool empty=true;for(auto& x:d->regions)if(x.kind==0||x.kind==3)empty=false;
+            else{add(CmdDynamic,L"Convert to &Dynamic Disk...",false);bool empty=true;for(auto& x:d->regions)if((x.kind==0&&!(d->layout.gpt&&partitionKind(d->layout,x.part)==Text(L"Microsoft Reserved Partition")))||x.kind==3)empty=false;
                 if(d->layout.gpt)add(CmdConvertMbr,L"Convert to &MBR Disk",empty);else add(CmdConvertGpt,L"Convert to &GPT Disk",empty);}
-            sep();if(d->offline)add(CmdOnline,L"&Online",true);else add(CmdOffline,L"O&ffline",true);sep();add(CmdDiskProps,L"P&roperties",true);sep();add(CmdHelp,L"&Help",true);return;}
+            sep();if(d->offline)add(CmdOnline,L"&Online",true);else add(CmdOffline,L"O&ffline",!d->system);sep();add(CmdDiskProps,L"P&roperties",true);sep();add(CmdHelp,L"&Help",true);return;}
         if(r->kind==1||r->kind==2){add(CmdNewSimple,L"New &Simple Volume...",d->initialized&&!d->offline);add(CmdNewSpanned,L"New Spa&nned Volume...",false);add(CmdNewStriped,L"New S&triped Volume...",false);
             add(CmdNewMirrored,L"New &Mirrored Volume...",false);add(CmdNewRaid5,L"New RAID-&5 Volume...",false);sep();add(CmdDiskProps,L"P&roperties",true);sep();add(CmdHelp,L"&Help",true);return;}
         if(r->kind==3){add(CmdDelete,L"&Delete Partition...",true);sep();add(CmdHelp,L"&Help",true);return;}
+        if(d->layout.gpt&&partitionKind(d->layout,r->part)!=Text(L"Basic Data Partition")){add(CmdHelp,L"&Help",true);return;} // EFI System, Reserved, Recovery: Help only
         bool letter=!r->letters.empty();add(CmdOpen,L"&Open",letter);add(CmdExplore,L"&Explore",letter);sep();
         add(CmdActive,L"&Mark Partition as Active",!d->layout.gpt&&!r->logical&&!r->part.boot);add(CmdLetter,L"Change Drive Letter and &Paths...",r->hasVolume&&!r->boot);
         add(CmdFormat,L"&Format...",r->hasVolume&&!r->boot&&!r->system);sep();

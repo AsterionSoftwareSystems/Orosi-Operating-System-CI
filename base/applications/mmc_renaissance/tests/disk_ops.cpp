@@ -3,6 +3,8 @@
 // Refuses any disk that already holds a partition or is larger than 4 GiB.
 #include "disk_ops.hpp"
 #include <iostream>
+#include <vector>
+#include <cstring>
 #include <winioctl.h>
 using namespace orosi;
 namespace {
@@ -10,6 +12,23 @@ struct Handle2{HANDLE h;~Handle2(){if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);}};
 HANDLE openRaw(DWORD disk){wchar_t path[64];wsprintfW(path,L"\\\\.\\PhysicalDrive%lu",disk);return CreateFileW(path,GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);}
 Text readText(const wchar_t* path){HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return {};char b[256]{};DWORD n=0;ReadFile(f,b,sizeof(b)-1,&n,nullptr);CloseHandle(f);return Text(b,b+n);}
 bool wipeLayout(DWORD disk){HANDLE h=openRaw(disk);if(h==INVALID_HANDLE_VALUE)return false;DWORD n=0;bool ok=DeviceIoControl(h,IOCTL_DISK_DELETE_DRIVE_LAYOUT,nullptr,0,nullptr,0,&n,nullptr)!=FALSE;DeviceIoControl(h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0,&n,nullptr);CloseHandle(h);return ok&&!readDisk(disk).initialized;}
+// An MBR layout as XP/2003 setup or fdisk leave it: a primary, then an extended partition whose logical
+// drives each start 63 sectors after their extended boot record (not 1 MiB as this console makes them).
+bool layout63(DWORD disk,ULONGLONG& l1,ULONGLONG& l2,ULONGLONG& ebr2){
+    const ULONGLONG s=512,mib=1ull<<20,ext=65*mib,len=80*mib-63*s;l1=ext+63*s;ebr2=l1+len;l2=ebr2+63*s;
+    const DWORD count=12;std::vector<BYTE> b(sizeof(DRIVE_LAYOUT_INFORMATION_EX)+(count-1)*sizeof(PARTITION_INFORMATION_EX));
+    auto info=reinterpret_cast<DRIVE_LAYOUT_INFORMATION_EX*>(b.data());info->PartitionStyle=PARTITION_STYLE_MBR;info->PartitionCount=count;info->Mbr.Signature=0x63636363;
+    for(DWORD i=0;i<count;++i){info->PartitionEntry[i].PartitionStyle=PARTITION_STYLE_MBR;info->PartitionEntry[i].RewritePartition=TRUE;}
+    auto set=[&](DWORD i,ULONGLONG off,ULONGLONG n,BYTE type,ULONGLONG hidden){auto& e=info->PartitionEntry[i];e.StartingOffset.QuadPart=LONGLONG(off);e.PartitionLength.QuadPart=LONGLONG(n);
+        e.Mbr.PartitionType=type;e.Mbr.RecognizedPartition=!IsContainerPartition(type);e.Mbr.HiddenSectors=DWORD(hidden/s);};
+    set(0,mib,64*mib,0x07,mib);set(1,ext,200*mib,PARTITION_EXTENDED,ext);
+    set(4,l1,len,0x07,63*s);set(5,ebr2,l2+len-ebr2,PARTITION_EXTENDED,ebr2);set(8,l2,len,0x07,63*s);
+    HANDLE h=openRaw(disk);if(h==INVALID_HANDLE_VALUE)return false;DWORD n=0;
+    bool ok=DeviceIoControl(h,IOCTL_DISK_SET_DRIVE_LAYOUT_EX,b.data(),DWORD(b.size()),nullptr,0,&n,nullptr)!=FALSE;DeviceIoControl(h,IOCTL_DISK_UPDATE_PROPERTIES,nullptr,0,nullptr,0,&n,nullptr);CloseHandle(h);return ok;}
+// The first entry of the extended boot record at that offset: its start in sectors relative to the record (0 if no record).
+DWORD ebrStart(DWORD disk,ULONGLONG at){HANDLE h=openRaw(disk);if(h==INVALID_HANDLE_VALUE)return 0;BYTE sec[512]{};DWORD n=0;LARGE_INTEGER pos;pos.QuadPart=LONGLONG(at);
+    bool ok=SetFilePointerEx(h,pos,nullptr,FILE_BEGIN)&&ReadFile(h,sec,512,&n,nullptr)&&n==512;CloseHandle(h);
+    if(!ok||sec[510]!=0x55||sec[511]!=0xAA)return 0;DWORD v=0;memcpy(&v,sec+0x1BE+8,4);return v;}
 bool writeText(const wchar_t* path,const char* data){HANDLE f=CreateFileW(path,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);if(f==INVALID_HANDLE_VALUE)return false;DWORD n=0;bool ok=WriteFile(f,data,DWORD(strlen(data)),&n,nullptr)!=FALSE;CloseHandle(f);return ok;}
 }
 int wmain(int argc,wchar_t** argv){
@@ -34,7 +53,9 @@ int wmain(int argc,wchar_t** argv){
             shrinkVolume(vol,16*mib);g=readDisk(disk);GetDiskFreeSpaceExW(vol.c_str(),nullptr,&total,nullptr);
             ok(g.partitions[1].length==96*mib&&total.QuadPart<=96*mib,L"Shrink Volume by 16 MB: partition 96 MB, file system shrunk");
             deleteVolumePartition(disk,g.partitions[1].offset);g=readDisk(disk);ok(g.partitions.size()==1,L"Delete Volume (GPT)");
-            deleteVolumePartition(disk,g.partitions[0].offset);convertDisk(disk,false);g=readDisk(disk);ok(g.initialized&&!g.gpt,L"Convert to MBR Disk (empty disk)");
+            {bool refused=false;try{deleteVolumePartition(disk,g.partitions[0].offset);}catch(const Failure& f){refused=f.code==ERROR_ACCESS_DENIED;}
+                ok(refused&&readDisk(disk).partitions.size()==1,L"Delete refused on the Microsoft Reserved Partition");}
+            convertDisk(disk,false);g=readDisk(disk);ok(g.initialized&&!g.gpt,L"Convert to MBR Disk (empty disk)");
             // MBR: three primaries, the fourth volume becomes a logical drive in an extended partition; active; delete back
             ULONGLONG at=mib;for(int i=0;i<3;++i){createVolumePartition(disk,at,32*mib,7);at+=32*mib;}
             auto m=readDisk(disk);ok(m.partitions.size()==3&&!m.complex,L"Three primary partitions");
@@ -48,6 +69,18 @@ int wmain(int argc,wchar_t** argv){
             for(auto& p:readDisk(disk).partitions)if(p.container)deleteVolumePartition(disk,p.offset);
             m=readDisk(disk);ok(m.partitions.size()==3&&!m.complex,L"Logical drives and the extended partition deleted");
             (void)wipeLayout(disk);ok(!readDisk(disk).initialized,L"Disk wiped back to blank");
+            // a layout from XP/2003 setup or fdisk: each logical drive 63 sectors after its boot record
+            ULONGLONG l1=0,l2=0,ebr2=0;const ULONGLONG ext=65*mib;initializeDisk(disk,false);ok(layout63(disk,l1,l2,ebr2),L"63-sector logical drive layout written");
+            auto same63=[&](size_t want){auto x=readDisk(disk);std::vector<DiskPartition> lg;for(auto& p:x.partitions)if(p.logical)lg.push_back(p);
+                return lg.size()==want&&lg[0].offset==l1&&lg[0].ebr==ext&&lg[1].offset==l2&&lg[1].ebr==ebr2&&ebrStart(disk,ebr2)==63;};
+            ok(same63(2),L"63-sector layout read back with its boot record positions");
+            markActive(disk,mib);ok(readDisk(disk).partitions[0].boot&&same63(2),L"Mark Active keeps every boot record where it was");
+            for(auto& r:freeRegions(readDisk(disk)))if(r.inExtended){createVolumePartition(disk,r.offset,16*mib,7);break;}
+            ok(same63(3),L"New logical drive after them: the existing chain is untouched");
+            (void)wipeLayout(disk);ok(!readDisk(disk).initialized,L"Disk wiped back to blank");
+            // the disk holding Windows cannot be taken offline; the disposable disk is not such a disk
+            {bool refused=false,found=false;for(DWORD n=0;n<16&&!found;++n)if(n!=disk&&systemDisk(n)){found=true;try{setDiskOnline(n,false);}catch(const Failure& f){refused=f.code==ERROR_ACCESS_DENIED;}}
+                ok(found&&refused&&!systemDisk(disk),L"Offline refused on the system disk");}
             std::wcout<<L"DISKMGMT PASS\n";return 0;
         }
         if(argc==4&&(Text(argv[1])==L"persist-1"||Text(argv[1])==L"persist-2")){

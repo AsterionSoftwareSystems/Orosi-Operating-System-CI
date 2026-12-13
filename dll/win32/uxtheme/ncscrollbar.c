@@ -129,10 +129,43 @@ static enum SCROLL_HITTEST SCROLL_HitTest( HWND hwnd, SCROLLBARINFO* psbi, BOOL 
 /* Explorer-themed windows get the Windows 11 overlay look on their own scroll bars:
    a thin rail while idle, a wider thumb and arrow glyphs under the mouse. Layout and
    hit testing stay those of the normal bar, as on Windows 11 */
+static LONG g_OverlayEnabled = -1;
+
+/* Opt-in, per user: HKCU\Control Panel\Accessibility DynamicScrollbars = 1 (Settings > Personalization) */
+static BOOL SCROLL_OverlayEnabled(void)
+{
+    LONG enabled = g_OverlayEnabled;
+
+    if (enabled < 0)
+    {
+        DWORD value = 0, size = sizeof(value), type = 0;
+        HKEY hKey;
+
+        enabled = 0;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Control Panel\\Accessibility", 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS)
+        {
+            if (RegQueryValueExW(hKey, L"DynamicScrollbars", NULL, &type, (LPBYTE)&value, &size) == ERROR_SUCCESS &&
+                type == REG_DWORD && value != 0)
+            {
+                enabled = 1;
+            }
+            RegCloseKey(hKey);
+        }
+        InterlockedExchange(&g_OverlayEnabled, enabled);
+    }
+    return enabled != 0;
+}
+
+void SCROLL_ResetOverlaySetting(void)
+{
+    InterlockedExchange(&g_OverlayEnabled, -1);
+}
+
 BOOL SCROLL_IsOverlay(PDRAW_CONTEXT pcontext)
 {
     return (pcontext->wi.dwStyle & (WS_HSCROLL | WS_VSCROLL)) &&
-           UXTHEME_IsExplorerSubApp(pcontext->hWnd);
+           UXTHEME_IsExplorerSubApp(pcontext->hWnd) &&
+           SCROLL_OverlayEnabled();
 }
 
 static COLORREF SCROLL_OverlayBackColor(HWND hwnd)

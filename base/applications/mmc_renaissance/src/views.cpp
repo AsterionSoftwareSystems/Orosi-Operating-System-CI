@@ -42,13 +42,16 @@ std::vector<const wchar_t*> columnsFor(Module m){
 }
 std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
     std::vector<NavNode> nav;auto add=[&](Module m,Text title,int parent,Text channel={}){auto s=moduleSnapin(m);nav.push_back({s?s:&entry,std::move(title),std::move(channel),parent});return int(nav.size()-1);};
-    if(entry.id==Module::Computer){
+    if(entry.id==Module::Computer){ // the Windows 11 tree; a hosted module brings its own subtree (Event Viewer logs, task folders, Users and Groups, device classes)
         int root=add(Module::Computer,L"Computer Management ("+local(t)+L")",-1);
         int tools=add(Module::Computer,L"System Tools",root);
-        add(Module::Tasks,L"Task Scheduler",tools);add(Module::Events,L"Event Viewer",tools,L"System");add(Module::Shares,L"Shared Folders",tools);
-        add(Module::Users,L"Local Users and Groups",tools);add(Module::Performance,L"Performance",tools);add(Module::Devices,L"Device Manager",tools);
-        int storage=add(Module::Computer,L"Storage",root);add(Module::Disks,L"Disk Management",storage);
-        int apps=add(Module::Computer,L"Services and Applications",root);add(Module::Services,L"Services",apps);
+        auto host=[&](Module m,const wchar_t* title,int under){int node=add(m,title,under);auto s=moduleSnapin(m);if(!s)return node;std::vector<NavNode> sub;try{sub=navigation(*s,t);}catch(const Failure&){return node;}
+            if(sub.empty())return node;{auto& top=nav[size_t(node)];top.channel=sub[0].channel;top.file=sub[0].file;top.category=sub[0].category;top.classGuid=sub[0].classGuid;top.view=sub[0].view;top.viewFile=sub[0].viewFile;}
+            std::vector<int> map(sub.size(),node);for(size_t i=1;i<sub.size();++i){auto n=sub[i];n.parent=sub[i].parent<0?node:map[size_t(sub[i].parent)];nav.push_back(std::move(n));map[i]=int(nav.size()-1);}return node;};
+        host(Module::Tasks,L"Task Scheduler",tools);host(Module::Events,L"Event Viewer",tools);host(Module::Shares,L"Shared Folders",tools);
+        host(Module::Users,L"Local Users and Groups",tools);host(Module::Performance,L"Performance",tools);host(Module::Devices,L"Device Manager",tools);
+        int storage=add(Module::Computer,L"Storage",root);host(Module::Disks,L"Disk Management",storage);
+        int apps=add(Module::Computer,L"Services and Applications",root);host(Module::Services,L"Services",apps);add(Module::Computer,L"WMI Control",apps);nav.back().category=L"wmi";
         return nav;
     }
     if(entry.id==Module::Events){

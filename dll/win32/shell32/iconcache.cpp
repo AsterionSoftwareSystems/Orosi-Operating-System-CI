@@ -949,7 +949,14 @@ static BOOL PidlToSicIndexEx (
 
     if (SUCCEEDED (sh->GetUIObjectOf(0, 1, &pidl, IID_NULL_PPV_ARG(IExtractIconW, &ei))))
     {
-      if (SUCCEEDED(ei->GetIconLocation(uFlags &~ GIL_FORSHORTCUT, szIconFile, MAX_PATH, &iSourceIndex, &dwFlags)))
+      HRESULT hr = ei->GetIconLocation(uFlags &~ GIL_FORSHORTCUT, szIconFile, MAX_PATH, &iSourceIndex, &dwFlags);
+      if (hr == E_PENDING && pPending)
+      {
+          /* The handler answers GIL_ASYNC with E_PENDING: the icon is extracted when the item is painted */
+          *pPending = TRUE;
+          return TRUE;
+      }
+      if (SUCCEEDED(hr))
       {
         if ((uFlags & GIL_ASYNC) && pPending && (dwFlags & GIL_PERINSTANCE) &&
             (*pIndex = SIC_FindIconIndex(szIconFile, iSourceIndex, uFlags)) == INVALID_INDEX)

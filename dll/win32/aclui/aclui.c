@@ -762,6 +762,72 @@ UpdateAceCheckBoxes(IN PSECURITY_PAGE sp,
     }
 }
 
+/* "Permissions for <name>" keeps its bottom on the Allow/Deny row and takes a
+   second line above it when the name is long, as Windows shows it, instead of
+   cutting the name off at the first line */
+static VOID
+FitPermissionsForLabel(IN PSECURITY_PAGE sp)
+{
+    RECT rcLabel, rcText, rcButton;
+    TEXTMETRICW tm;
+    WCHAR szText[300];
+    HFONT hFont, hOldFont;
+    HDC hDC;
+    INT cyLine, cyText, cxWidth;
+
+    if (!GetWindowRect(sp->hPermissionsForLabel, &rcLabel))
+        return;
+    MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcLabel, 2);
+    if (sp->PermissionsForBottom == 0)
+    {
+        sp->PermissionsForBottom = rcLabel.bottom;
+        sp->PermissionsForRight = rcLabel.right;
+    }
+    else
+    {
+        /* the page layout may have widened it since */
+        sp->PermissionsForRight = max(sp->PermissionsForRight, rcLabel.right);
+    }
+
+    GetWindowTextW(sp->hPermissionsForLabel, szText, ARRAYSIZE(szText));
+
+    hDC = GetDC(sp->hPermissionsForLabel);
+    if (hDC == NULL)
+        return;
+    hFont = (HFONT)SendMessageW(sp->hPermissionsForLabel, WM_GETFONT, 0, 0);
+    hOldFont = (hFont != NULL) ? SelectObject(hDC, hFont) : NULL;
+    GetTextMetricsW(hDC, &tm);
+    cyLine = tm.tmHeight;
+
+    cxWidth = sp->PermissionsForRight - rcLabel.left;
+    SetRect(&rcText, 0, 0, cxWidth, 0);
+    DrawTextW(hDC, szText, -1, &rcText, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    cyText = cyLine;
+    if (rcText.bottom > cyLine)
+    {
+        /* two lines rise next to Add.../Remove: keep clear of the leftmost one */
+        if (IsWindowVisible(sp->hBtnAdd) && GetWindowRect(sp->hBtnAdd, &rcButton))
+        {
+            MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcButton, 2);
+            if (rcButton.left - 4 > rcLabel.left)
+                cxWidth = min(cxWidth, rcButton.left - 4 - rcLabel.left);
+        }
+        cyText = 2 * cyLine;
+    }
+
+    if (hOldFont != NULL)
+        SelectObject(hDC, hOldFont);
+    ReleaseDC(sp->hPermissionsForLabel, hDC);
+
+    SetWindowPos(sp->hPermissionsForLabel,
+                 NULL,
+                 rcLabel.left,
+                 sp->PermissionsForBottom - cyText,
+                 cxWidth,
+                 cyText,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 static VOID
 UpdateControlStates(IN PSECURITY_PAGE sp)
 {
@@ -786,6 +852,7 @@ UpdateControlStates(IN PSECURITY_PAGE sp)
         {
             SetWindowText(sp->hPermissionsForLabel,
                           szLabel);
+            FitPermissionsForLabel(sp);
 
             LocalFree((HLOCAL)szLabel);
         }
@@ -806,6 +873,7 @@ UpdateControlStates(IN PSECURITY_PAGE sp)
         {
             SetWindowText(sp->hPermissionsForLabel,
                           szPermissions);
+            FitPermissionsForLabel(sp);
         }
 
         SendMessage(sp->hAceCheckList,

@@ -29,6 +29,7 @@
 #include "precomp.h"
 
 #include <sddl.h>
+#include <strsafe.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -38,6 +39,9 @@
 HINSTANCE hDllInstance;
 
 #define SIDN_LOOKUPSUCCEEDED    (0x101)
+
+/* posted after an edit so every box shows the principal's new rights */
+#define WM_ACLUI_REFRESHCHECKS  (WM_APP + 1)
 typedef struct _SIDLOOKUPNOTIFYINFO
 {
     NMHDR nmh;
@@ -91,6 +95,9 @@ DestroySecurityPage(IN PSECURITY_PAGE sp)
 
     if (sp->OwnerSid != NULL)
         LocalFree((HLOCAL)sp->OwnerSid);
+
+    if (sp->OwnerText != NULL)
+        LocalFree((HLOCAL)sp->OwnerText);
 
     /* the page's own reference, taken in CreateSecurityPage */
     sp->psi->lpVtbl->Release(sp->psi);
@@ -502,6 +509,26 @@ UpdatePrincipalListItem(IN PSECURITY_PAGE sp,
                              (LPARAM)sp);
 }
 
+/* The owner's name: kept for Advanced, shown on the page only where it has an Owner row */
+static VOID
+SetOwnerText(IN PSECURITY_PAGE sp,
+             IN LPCWSTR Text  OPTIONAL)
+{
+    if (sp->OwnerText != NULL)
+    {
+        LocalFree((HLOCAL)sp->OwnerText);
+        sp->OwnerText = NULL;
+    }
+    if (Text != NULL)
+    {
+        SIZE_T Size = (wcslen(Text) + 1) * sizeof(WCHAR);
+
+        sp->OwnerText = (LPWSTR)LocalAlloc(LMEM_FIXED, Size);
+        if (sp->OwnerText != NULL)
+            CopyMemory(sp->OwnerText, Text, Size);
+    }
+}
+
 static VOID
 ReloadPrincipalsList(IN PSECURITY_PAGE sp)
 {
@@ -524,6 +551,15 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
                                         FALSE);
     if (SUCCEEDED(hRet) && SecurityDescriptor != NULL)
     {
+        SECURITY_DESCRIPTOR_CONTROL Control = 0;
+        DWORD Revision;
+
+        /* remembered so Apply keeps the object's inheritance as it is */
+        sp->DaclProtected = (GetSecurityDescriptorControl(SecurityDescriptor,
+                                                          &Control,
+                                                          &Revision) &&
+                             (Control & SE_DACL_PROTECTED));
+
         if (GetSecurityDescriptorOwner(SecurityDescriptor,
                                        &OwnerSid,
                                        &OwnerDefaulted))
@@ -561,9 +597,8 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
                         if (ConvertSidToStringSid(sp->OwnerSid,
                                                   &OwnerSidString))
                         {
-                            SetDlgItemText(sp->hWnd,
-                                           IDC_OWNER,
-                                           OwnerSidString);
+                            SetOwnerText(sp,
+                                         OwnerSidString);
                             LocalFree((HLOCAL)OwnerSidString);
                         }
                         else
@@ -579,9 +614,8 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
         else
         {
 ClearOwner:
-            SetDlgItemText(sp->hWnd,
-                           IDC_OWNER,
-                           NULL);
+            SetOwnerText(sp,
+                         NULL);
         }
 
         if (GetSecurityDescriptorDacl(SecurityDescriptor,
@@ -622,6 +656,11 @@ ClearOwner:
                     }
                 }
             }
+
+            /* names that came from the cache were added in ACE order */
+            (void)ListView_SortItems(sp->hWndPrincipalsList,
+                                     PrincipalCompare,
+                                     (LPARAM)sp);
         }
         LocalFree((HLOCAL)SecurityDescriptor);
     }
@@ -723,15 +762,85 @@ UpdateAceCheckBoxes(IN PSECURITY_PAGE sp,
     }
 }
 
+/* "Permissions for <name>" keeps its bottom on the Allow/Deny row and takes a
+   second line above it when the name is long, as Windows shows it, instead of
+   cutting the name off at the first line */
+static VOID
+FitPermissionsForLabel(IN PSECURITY_PAGE sp)
+{
+    RECT rcLabel, rcAllow, rcText, rcButton;
+    TEXTMETRICW tm;
+    WCHAR szText[300];
+    HFONT hFont, hOldFont;
+    HWND hWndAllow;
+    HDC hDC;
+    INT cyLine, cyText, cxWidth;
+
+    /* the page layout puts Allow/Deny where they belong: follow them */
+    hWndAllow = GetDlgItem(sp->hWnd, IDC_LABEL_ALLOW);
+    if (hWndAllow == NULL ||
+        !GetWindowRect(sp->hPermissionsForLabel, &rcLabel) ||
+        !GetWindowRect(hWndAllow, &rcAllow))
+    {
+        return;
+    }
+    MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcLabel, 2);
+    MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcAllow, 2);
+
+    GetWindowTextW(sp->hPermissionsForLabel, szText, ARRAYSIZE(szText));
+
+    hDC = GetDC(sp->hPermissionsForLabel);
+    if (hDC == NULL)
+        return;
+    hFont = (HFONT)SendMessageW(sp->hPermissionsForLabel, WM_GETFONT, 0, 0);
+    hOldFont = (hFont != NULL) ? SelectObject(hDC, hFont) : NULL;
+    GetTextMetricsW(hDC, &tm);
+    cyLine = tm.tmHeight;
+
+    cxWidth = rcAllow.left - 2 - rcLabel.left;
+    SetRect(&rcText, 0, 0, cxWidth, 0);
+    DrawTextW(hDC, szText, -1, &rcText, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    cyText = cyLine;
+    if (rcText.bottom > cyLine)
+    {
+        /* two lines rise next to Add.../Remove: keep clear of the leftmost one */
+        if (IsWindowVisible(sp->hBtnAdd) && GetWindowRect(sp->hBtnAdd, &rcButton))
+        {
+            MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcButton, 2);
+            if (rcButton.bottom > rcAllow.bottom - 2 * cyLine &&
+                rcButton.left - 4 > rcLabel.left)
+            {
+                cxWidth = min(cxWidth, rcButton.left - 4 - rcLabel.left);
+            }
+        }
+        cyText = 2 * cyLine;
+    }
+
+    if (hOldFont != NULL)
+        SelectObject(hDC, hOldFont);
+    ReleaseDC(sp->hPermissionsForLabel, hDC);
+
+    SetWindowPos(sp->hPermissionsForLabel,
+                 NULL,
+                 rcLabel.left,
+                 rcAllow.bottom - cyText,
+                 cxWidth,
+                 cyText,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    /* a narrower label keeps the old lines' pixels otherwise */
+    InvalidateRect(sp->hPermissionsForLabel, NULL, TRUE);
+}
+
 static VOID
 UpdateControlStates(IN PSECURITY_PAGE sp)
 {
     PPRINCIPAL_LISTITEM Selected = (PPRINCIPAL_LISTITEM)ListViewGetSelectedItemData(sp->hWndPrincipalsList);
 
+    /* on a page with Advanced this is the Edit... button, always there */
     EnableWindow(sp->hBtnRemove,
-                 Selected != NULL);
+                 sp->ReadOnly || Selected != NULL);
     EnableWindow(sp->hAceCheckList,
-                 Selected != NULL);
+                 Selected != NULL && !sp->ReadOnly);
 
     if (Selected != NULL)
     {
@@ -746,6 +855,7 @@ UpdateControlStates(IN PSECURITY_PAGE sp)
         {
             SetWindowText(sp->hPermissionsForLabel,
                           szLabel);
+            FitPermissionsForLabel(sp);
 
             LocalFree((HLOCAL)szLabel);
         }
@@ -766,6 +876,7 @@ UpdateControlStates(IN PSECURITY_PAGE sp)
         {
             SetWindowText(sp->hPermissionsForLabel,
                           szPermissions);
+            FitPermissionsForLabel(sp);
         }
 
         SendMessage(sp->hAceCheckList,
@@ -796,9 +907,8 @@ UpdatePrincipalInfo(IN PSECURITY_PAGE sp,
 
         if (DisplayName != NULL)
         {
-            SetDlgItemTextW(sp->hWnd,
-                            IDC_OWNER,
-                            DisplayName);
+            SetOwnerText(sp,
+                         DisplayName);
 
             LocalFree((HLOCAL)DisplayName);
         }
@@ -836,6 +946,17 @@ UpdatePrincipalInfo(IN PSECURITY_PAGE sp,
             }
             else
             {
+                /* A cached SID completes inside LookupSidCache, before its
+                   principal is in the list view (every reload after Apply):
+                   keep the result so the entry shows the name, not the SID */
+                if (CurItem->SidReqResult == NULL &&
+                    LookupInfo->SidRequestResult != NULL)
+                {
+                    ReferenceSidReqResult(sp->SidCacheMgr,
+                                          LookupInfo->SidRequestResult);
+                    CurItem->SidReqResult = LookupInfo->SidRequestResult;
+                }
+
                 AddPrincipalListEntry(sp,
                                       CurItem,
                                       -1,
@@ -1257,6 +1378,576 @@ EndDeferWnds:
     SetAceCheckListColumns(sp->hAceCheckList,
                            CLB_DENY,
                            hWndDeny);
+
+    /* the label follows Allow/Deny and the buttons it rises next to */
+    FitPermissionsForLabel(sp);
+}
+
+/* What a permission set on the basic page applies to: a container passes it
+   on to its subfolders and files, as Windows does */
+static UCHAR
+DefaultAceFlags(IN PSECURITY_PAGE sp)
+{
+    return (sp->ObjectInfo.dwFlags & SI_CONTAINER) ?
+           (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) : 0;
+}
+
+static VOID
+MarkPageChanged(IN PSECURITY_PAGE sp)
+{
+    sp->Dirty = TRUE;
+    PropSheet_Changed(GetParent(sp->hWnd),
+                      sp->hWnd);
+}
+
+static BOOL
+IsAllowAce(IN PACE_HEADER AceHeader)
+{
+    return AceHeader->AceType == ACCESS_ALLOWED_ACE_TYPE;
+}
+
+static BOOL
+IsDenyAce(IN PACE_HEADER AceHeader)
+{
+    return AceHeader->AceType == ACCESS_DENIED_ACE_TYPE;
+}
+
+/* Takes the rights in Mask away from the principal's own (not inherited)
+   allow or deny entries that apply to the object; emptied entries go */
+static VOID
+RemoveExplicitRights(IN PSECURITY_PAGE sp,
+                     IN PPRINCIPAL_LISTITEM Principal,
+                     IN BOOL Deny,
+                     IN ACCESS_MASK Mask)
+{
+    PACE_ENTRY *Link = &Principal->ACEs;
+
+    while (*Link != NULL)
+    {
+        PACE_ENTRY AceEntry = *Link;
+        PACE_HEADER AceHeader = (PACE_HEADER)(AceEntry + 1);
+
+        if (!(AceHeader->AceFlags & (INHERITED_ACE | INHERIT_ONLY_ACE)) &&
+            (Deny ? IsDenyAce(AceHeader) : IsAllowAce(AceHeader)))
+        {
+            PACCESS_ALLOWED_ACE Ace = (PACCESS_ALLOWED_ACE)AceHeader;
+            UCHAR AceFlags = AceHeader->AceFlags;
+            ACCESS_MASK AceMask = Ace->Mask;
+
+            sp->psi->lpVtbl->MapGeneric(sp->psi,
+                                        NULL,
+                                        &AceFlags,
+                                        &AceMask);
+            Ace->Mask = AceMask & ~Mask;
+            if (Ace->Mask == 0)
+            {
+                *Link = AceEntry->Next;
+                HeapFree(GetProcessHeap(),
+                         0,
+                         AceEntry);
+                continue;
+            }
+        }
+        Link = &AceEntry->Next;
+    }
+}
+
+/* Gives the principal the rights in Mask as its own allow or deny entry */
+static BOOL
+AddExplicitRights(IN PSECURITY_PAGE sp,
+                  IN PPRINCIPAL_LISTITEM Principal,
+                  IN BOOL Deny,
+                  IN ACCESS_MASK Mask)
+{
+    PACE_ENTRY AceEntry;
+    PACCESS_ALLOWED_ACE Ace;
+    PSID Sid = (PSID)(Principal + 1);
+    DWORD SidLen = GetLengthSid(Sid);
+    WORD AceSize;
+    UCHAR Flags = DefaultAceFlags(sp);
+
+    /* widen an entry of the same kind if there is one */
+    for (AceEntry = Principal->ACEs;
+         AceEntry != NULL;
+         AceEntry = AceEntry->Next)
+    {
+        PACE_HEADER AceHeader = (PACE_HEADER)(AceEntry + 1);
+
+        if (AceHeader->AceFlags == Flags &&
+            (Deny ? IsDenyAce(AceHeader) : IsAllowAce(AceHeader)))
+        {
+            ((PACCESS_ALLOWED_ACE)AceHeader)->Mask |= Mask;
+            return TRUE;
+        }
+    }
+
+    AceSize = (WORD)(FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) + SidLen);
+    Ace = HeapAlloc(GetProcessHeap(),
+                    0,
+                    AceSize);
+    if (Ace == NULL)
+        return FALSE;
+
+    Ace->Header.AceType = Deny ? ACCESS_DENIED_ACE_TYPE : ACCESS_ALLOWED_ACE_TYPE;
+    Ace->Header.AceFlags = Flags;
+    Ace->Header.AceSize = AceSize;
+    Ace->Mask = Mask;
+    CopySid(SidLen,
+            (PSID)&Ace->SidStart,
+            Sid);
+
+    AceEntry = AddAceToPrincipal(Principal,
+                                 &Ace->Header);
+    HeapFree(GetProcessHeap(),
+             0,
+             Ace);
+    return AceEntry != NULL;
+}
+
+/* A box of the permissions list changed for the selected principal */
+static VOID
+ApplyCheckBoxChange(IN PSECURITY_PAGE sp,
+                    IN PNMCHANGEITEMCHECKBOX Change)
+{
+    PPRINCIPAL_LISTITEM Selected = (PPRINCIPAL_LISTITEM)ListViewGetSelectedItemData(sp->hWndPrincipalsList);
+    ACCESS_MASK Mask = Change->AccessMask;
+
+    if (Selected == NULL || Mask == 0)
+        return;
+
+    if (Change->NewState & CIS_ALLOW)
+    {
+        RemoveExplicitRights(sp, Selected, TRUE, Mask);
+        AddExplicitRights(sp, Selected, FALSE, Mask);
+    }
+    else if (Change->NewState & CIS_DENY)
+    {
+        RemoveExplicitRights(sp, Selected, FALSE, Mask);
+        AddExplicitRights(sp, Selected, TRUE, Mask);
+    }
+    else
+    {
+        RemoveExplicitRights(sp, Selected, Change->CheckBox == CLB_DENY, Mask);
+    }
+
+    MarkPageChanged(sp);
+
+    /* the other permissions follow (Full control takes the rest along) */
+    PostMessage(sp->hWnd,
+                WM_ACLUI_REFRESHCHECKS,
+                0,
+                0);
+}
+
+/* Remove: the principal's own entries go; inherited ones stay with the parent */
+static VOID
+RemoveSelectedPrincipal(IN PSECURITY_PAGE sp)
+{
+    PPRINCIPAL_LISTITEM Selected = (PPRINCIPAL_LISTITEM)ListViewGetSelectedItemData(sp->hWndPrincipalsList);
+    PPRINCIPAL_LISTITEM *Link;
+    PACE_ENTRY AceEntry, Next;
+    LVFINDINFO lvfi;
+    INT Index;
+
+    if (Selected == NULL)
+        return;
+
+    for (AceEntry = Selected->ACEs; AceEntry != NULL; AceEntry = AceEntry->Next)
+    {
+        if (((PACE_HEADER)(AceEntry + 1))->AceFlags & INHERITED_ACE)
+        {
+            LPWSTR Name = GetPrincipalAccountNameString(Selected), Text;
+
+            if (LoadAndFormatString(hDllInstance,
+                                    IDS_CANT_REMOVE_INHERITED,
+                                    &Text,
+                                    Name ? Name : L""))
+            {
+                MessageBoxW(sp->hWnd,
+                            Text,
+                            NULL,
+                            MB_ICONWARNING);
+                LocalFree((HLOCAL)Text);
+            }
+            if (Name != NULL)
+                LocalFree((HLOCAL)Name);
+            return;
+        }
+    }
+
+    lvfi.flags = LVFI_PARAM;
+    lvfi.lParam = (LPARAM)Selected;
+    Index = ListView_FindItem(sp->hWndPrincipalsList,
+                              -1,
+                              &lvfi);
+    if (Index != -1)
+    {
+        (void)ListView_DeleteItem(sp->hWndPrincipalsList,
+                                  Index);
+    }
+
+    for (Link = &sp->PrincipalsListHead; *Link != NULL; Link = &(*Link)->Next)
+    {
+        if (*Link == Selected)
+        {
+            *Link = Selected->Next;
+            break;
+        }
+    }
+
+    for (AceEntry = Selected->ACEs; AceEntry != NULL; AceEntry = Next)
+    {
+        Next = AceEntry->Next;
+        HeapFree(GetProcessHeap(), 0, AceEntry);
+    }
+    if (Selected->SidReqResult != NULL)
+        DereferenceSidReqResult(sp->SidCacheMgr, Selected->SidReqResult);
+    if (Selected->DisplayString != NULL)
+        LocalFree((HLOCAL)Selected->DisplayString);
+    HeapFree(GetProcessHeap(), 0, Selected);
+
+    ListViewSelectItem(sp->hWndPrincipalsList,
+                       (Index > 0) ? Index - 1 : 0);
+    UpdateControlStates(sp);
+    MarkPageChanged(sp);
+}
+
+/* Collects the ACEs of one kind from every principal into Acl (or only counts their size) */
+static DWORD
+CollectAces(IN PSECURITY_PAGE sp,
+            IN PACL Acl OPTIONAL,
+            IN INT Pass)
+{
+    PPRINCIPAL_LISTITEM Principal;
+    PACE_ENTRY AceEntry;
+    DWORD Size = 0;
+
+    for (Principal = sp->PrincipalsListHead; Principal != NULL; Principal = Principal->Next)
+    {
+        for (AceEntry = Principal->ACEs; AceEntry != NULL; AceEntry = AceEntry->Next)
+        {
+            PACE_HEADER AceHeader = (PACE_HEADER)(AceEntry + 1);
+            BOOL Inherited = (AceHeader->AceFlags & INHERITED_ACE) != 0;
+            BOOL Deny = (AceHeader->AceType == ACCESS_DENIED_ACE_TYPE ||
+                         AceHeader->AceType == ACCESS_DENIED_OBJECT_ACE_TYPE);
+
+            /* canonical order: own deny, own allow (and the rest), inherited */
+            if ((Pass == 0 && !Inherited && Deny) ||
+                (Pass == 1 && !Inherited && !Deny) ||
+                (Pass == 2 && Inherited))
+            {
+                Size += AceHeader->AceSize;
+                if (Acl != NULL)
+                {
+                    AddAce(Acl,
+                           Acl->AclRevision,
+                           MAXDWORD,
+                           AceHeader,
+                           AceHeader->AceSize);
+                }
+            }
+        }
+    }
+    return Size;
+}
+
+/* PSN_APPLY: the principals' entries become the object's DACL */
+static BOOL
+ApplySecurity(IN PSECURITY_PAGE sp)
+{
+    SECURITY_DESCRIPTOR Sd;
+    PACL Acl;
+    DWORD AclSize;
+    HRESULT hRet = E_OUTOFMEMORY;
+    INT Pass;
+
+    if (!sp->Dirty)
+        return TRUE;
+
+    AclSize = sizeof(ACL);
+    for (Pass = 0; Pass < 3; Pass++)
+        AclSize += CollectAces(sp, NULL, Pass);
+
+    Acl = HeapAlloc(GetProcessHeap(),
+                    HEAP_ZERO_MEMORY,
+                    AclSize);
+    if (Acl != NULL)
+    {
+        /* object ACEs need the DS revision */
+        InitializeAcl(Acl,
+                      AclSize,
+                      ACL_REVISION_DS);
+        for (Pass = 0; Pass < 3; Pass++)
+            CollectAces(sp, Acl, Pass);
+
+        InitializeSecurityDescriptor(&Sd,
+                                     SECURITY_DESCRIPTOR_REVISION);
+        SetSecurityDescriptorDacl(&Sd,
+                                  TRUE,
+                                  Acl,
+                                  FALSE);
+        SetSecurityDescriptorControl(&Sd,
+                                     SE_DACL_PROTECTED | SE_DACL_AUTO_INHERIT_REQ,
+                                     sp->DaclProtected ? SE_DACL_PROTECTED : SE_DACL_AUTO_INHERIT_REQ);
+
+        hRet = sp->psi->lpVtbl->SetSecurity(sp->psi,
+                                            DACL_SECURITY_INFORMATION,
+                                            &Sd);
+        HeapFree(GetProcessHeap(),
+                 0,
+                 Acl);
+    }
+
+    if (FAILED(hRet))
+    {
+        LPWSTR Reason = NULL, Text;
+
+        FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       NULL,
+                       (HRESULT_FACILITY(hRet) == FACILITY_WIN32) ? HRESULT_CODE(hRet) : (DWORD)hRet,
+                       0,
+                       (LPWSTR)&Reason,
+                       0,
+                       NULL);
+        if (LoadAndFormatString(hDllInstance,
+                                IDS_APPLY_FAILED,
+                                &Text,
+                                Reason ? Reason : L""))
+        {
+            MessageBoxW(sp->hWnd,
+                        Text,
+                        NULL,
+                        MB_ICONERROR);
+            LocalFree((HLOCAL)Text);
+        }
+        if (Reason != NULL)
+            LocalFree((HLOCAL)Reason);
+        return FALSE;
+    }
+
+    /* show what the object holds now */
+    sp->Dirty = FALSE;
+    (void)ListView_DeleteAllItems(sp->hWndPrincipalsList);
+    ReloadPrincipalsList(sp);
+    ListViewSelectItem(sp->hWndPrincipalsList, 0);
+    UpdateControlStates(sp);
+    return TRUE;
+}
+
+/* Advanced: the owner and every entry, read-only (the full editor is not there yet) */
+static VOID
+ShowAdvancedSummary(IN PSECURITY_PAGE sp)
+{
+    WCHAR Title[128], Allow[32], Deny[32], Inherited[32], Owner[512], Line[512];
+    PPRINCIPAL_LISTITEM Principal;
+    PACE_ENTRY AceEntry;
+    LPWSTR Text, Formatted = NULL;
+    SIZE_T Length = 4096, Used;
+
+    LoadStringW(hDllInstance, IDS_ADVANCED_TITLE, Title, ARRAYSIZE(Title));
+    LoadStringW(hDllInstance, IDS_ADVANCED_ALLOW, Allow, ARRAYSIZE(Allow));
+    LoadStringW(hDllInstance, IDS_ADVANCED_DENY, Deny, ARRAYSIZE(Deny));
+    LoadStringW(hDllInstance, IDS_ADVANCED_INHERITED, Inherited, ARRAYSIZE(Inherited));
+
+    Text = HeapAlloc(GetProcessHeap(), 0, Length * sizeof(WCHAR));
+    if (Text == NULL)
+        return;
+
+    StringCchCopyW(Owner, ARRAYSIZE(Owner), sp->OwnerText ? sp->OwnerText : L"");
+    if (Owner[0] != L'\0' &&
+        LoadAndFormatString(hDllInstance, IDS_ADVANCED_OWNER, &Formatted, Owner))
+    {
+        StringCchCopyW(Text, Length, Formatted);
+        LocalFree((HLOCAL)Formatted);
+    }
+    else
+    {
+        LoadStringW(hDllInstance, IDS_ADVANCED_NOOWNER, Text, (INT)Length);
+    }
+    StringCchCatW(Text, Length, L"\r\n");
+
+    for (Principal = sp->PrincipalsListHead; Principal != NULL; Principal = Principal->Next)
+    {
+        LPWSTR Name = GetPrincipalAccountNameString(Principal);
+
+        for (AceEntry = Principal->ACEs; AceEntry != NULL; AceEntry = AceEntry->Next)
+        {
+            PACE_HEADER AceHeader = (PACE_HEADER)(AceEntry + 1);
+            UCHAR AceFlags = AceHeader->AceFlags;
+            ACCESS_MASK Mask = ((PACCESS_ALLOWED_ACE)AceHeader)->Mask;
+
+            sp->psi->lpVtbl->MapGeneric(sp->psi, NULL, &AceFlags, &Mask);
+            StringCchPrintfW(Line, ARRAYSIZE(Line), L"\r\n%s\t%s\t0x%08lX %s",
+                             (IsDenyAce(AceHeader) || AceHeader->AceType == ACCESS_DENIED_OBJECT_ACE_TYPE) ? Deny : Allow,
+                             Name ? Name : L"?",
+                             Mask,
+                             (AceHeader->AceFlags & INHERITED_ACE) ? Inherited : L"");
+            Used = wcslen(Text);
+            if (Used + wcslen(Line) + 1 >= Length)
+                break;
+            StringCchCatW(Text, Length, Line);
+        }
+        if (Name != NULL)
+            LocalFree((HLOCAL)Name);
+    }
+
+    MessageBoxW(sp->hWnd, Text, Title, MB_ICONINFORMATION);
+    HeapFree(GetProcessHeap(), 0, Text);
+}
+
+/* Windows keeps the owner on the Advanced page: the basic page starts with the names */
+static VOID
+HideOwnerRow(IN PSECURITY_PAGE sp)
+{
+    HWND OwnerEdit = GetDlgItem(sp->hWnd, IDC_OWNER);
+    HWND OwnerLabel = GetWindow(OwnerEdit, GW_HWNDPREV);
+    HWND NamesLabel = GetWindow(sp->hWndPrincipalsList, GW_HWNDPREV);
+    HWND Child;
+    RECT rcOwner, rcNames, rc;
+    INT dy;
+
+    if (OwnerEdit == NULL || OwnerLabel == NULL || NamesLabel == NULL)
+        return;
+
+    GetWindowRect(OwnerEdit, &rcOwner);
+    GetWindowRect(NamesLabel, &rcNames);
+    dy = rcNames.top - rcOwner.top;
+    if (dy <= 0)
+        return;
+
+    ShowWindow(OwnerEdit, SW_HIDE);
+    ShowWindow(OwnerLabel, SW_HIDE);
+
+    for (Child = GetWindow(sp->hWnd, GW_CHILD); Child != NULL; Child = GetWindow(Child, GW_HWNDNEXT))
+    {
+        INT Id = GetDlgCtrlID(Child);
+
+        if (Child == OwnerEdit || Child == OwnerLabel ||
+            Id == IDC_ADVANCED || Id == IDC_LABEL_ADVANCED)
+        {
+            continue;
+        }
+
+        GetWindowRect(Child, &rc);
+        MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rc, 2);
+
+        /* the permissions list keeps its bottom edge and grows */
+        SetWindowPos(Child,
+                     NULL,
+                     rc.left,
+                     rc.top - dy,
+                     rc.right - rc.left,
+                     (Child == sp->hAceCheckList) ? (rc.bottom - rc.top + dy) : (rc.bottom - rc.top),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+/* Pages with Advanced (files, folders) and the Edit... sheet name the object on
+   their first row, as Windows does; the others start with the names */
+static VOID
+ArrangeTopRow(IN PSECURITY_PAGE sp)
+{
+    HWND OwnerEdit = GetDlgItem(sp->hWnd, IDC_OWNER);
+    HWND OwnerLabel = GetWindow(OwnerEdit, GW_HWNDPREV);
+    WCHAR Label[64];
+
+    if (!(sp->ReadOnly || sp->EditMode))
+    {
+        HideOwnerRow(sp);
+        return;
+    }
+
+    if (OwnerLabel != NULL &&
+        LoadStringW(hDllInstance, IDS_OBJECT_NAME, Label, ARRAYSIZE(Label)))
+    {
+        SetWindowTextW(OwnerLabel, Label);
+    }
+    SetWindowTextW(OwnerEdit,
+                   sp->ObjectInfo.pszObjectName ? sp->ObjectInfo.pszObjectName : L"");
+}
+
+/* A page with Advanced shows the permissions; Edit... opens the sheet that changes them */
+static VOID
+MakePageReadOnly(IN PSECURITY_PAGE sp)
+{
+    HFONT Font = (HFONT)SendMessage(sp->hWnd, WM_GETFONT, 0, 0);
+    RECT rcList, rcRemove;
+    HWND Label, Edit;
+    WCHAR Text[128], Button[32];
+
+    GetWindowRect(sp->hWndPrincipalsList, &rcList);
+    GetWindowRect(sp->hBtnRemove, &rcRemove);
+    MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rcList, 2);
+    MapWindowPoints(HWND_DESKTOP, sp->hWnd, (LPPOINT)&rcRemove, 2);
+
+    ShowWindow(sp->hBtnAdd, SW_HIDE);
+    ShowWindow(sp->hBtnRemove, SW_HIDE);
+
+    if (!LoadStringW(hDllInstance, IDS_CHANGE_PERMISSIONS, Text, ARRAYSIZE(Text)))
+        Text[0] = L'\0';
+    if (!LoadStringW(hDllInstance, IDS_EDIT_BUTTON, Button, ARRAYSIZE(Button)))
+        StringCchCopyW(Button, ARRAYSIZE(Button), L"&Edit...");
+
+    Label = CreateWindowExW(0, WC_STATICW, Text, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+                            rcList.left, rcRemove.top + 2,
+                            rcRemove.left - rcList.left - 8, rcRemove.bottom - rcRemove.top,
+                            sp->hWnd, (HMENU)(INT_PTR)IDC_LABEL_EDIT, hDllInstance, NULL);
+    Edit = CreateWindowExW(0, WC_BUTTONW, Button, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                           rcRemove.left, rcRemove.top,
+                           rcRemove.right - rcRemove.left, rcRemove.bottom - rcRemove.top,
+                           sp->hWnd, (HMENU)(INT_PTR)IDC_EDIT_PERMISSIONS, hDllInstance, NULL);
+    if (Font != NULL)
+    {
+        SendMessage(Label, WM_SETFONT, (WPARAM)Font, FALSE);
+        SendMessage(Edit, WM_SETFONT, (WPARAM)Font, FALSE);
+    }
+
+    /* the layout code places the Remove button: the Edit button takes its place */
+    if (Edit != NULL)
+        sp->hBtnRemove = Edit;
+}
+
+/* how a page is used: in a caller's sheet (CreateSecurityPage), in the Edit...
+   sheet, or in the EditSecurity dialog */
+typedef enum _PAGE_MODE { PageInSheet, PageInEditSheet, PageInDialog } PAGE_MODE;
+
+static HPROPSHEETPAGE
+CreateSecurityPageEx(IN LPSECURITYINFO psi,
+                     IN PAGE_MODE Mode);
+
+/* Edit...: the sheet with the changeable page; the page shows the result afterwards */
+static VOID
+EditPermissions(IN PSECURITY_PAGE sp)
+{
+    PROPSHEETHEADERW psh;
+    HPROPSHEETPAGE hPage;
+    LPCWSTR Name = sp->ObjectInfo.pszObjectName ? sp->ObjectInfo.pszObjectName : L"";
+    LPCWSTR Leaf = wcsrchr(Name, L'\\');
+    LPWSTR Caption = NULL;
+
+    hPage = CreateSecurityPageEx(sp->psi, PageInEditSheet);
+    if (hPage == NULL)
+        return;
+
+    Leaf = (Leaf != NULL && Leaf[1] != L'\0') ? Leaf + 1 : Name;
+    LoadAndFormatString(hDllInstance, IDS_EDIT_TITLE, &Caption, Leaf);
+
+    ZeroMemory(&psh, sizeof(psh));
+    psh.dwSize = sizeof(psh);
+    psh.dwFlags = PSH_NOCONTEXTHELP;
+    psh.hwndParent = GetParent(sp->hWnd);
+    psh.pszCaption = Caption ? Caption : Leaf;
+    psh.nPages = 1;
+    psh.phpage = &hPage;
+    PropertySheetW(&psh);
+
+    if (Caption != NULL)
+        LocalFree((HLOCAL)Caption);
+
+    (void)ListView_DeleteAllItems(sp->hWndPrincipalsList);
+    ReloadPrincipalsList(sp);
+    ListViewSelectItem(sp->hWndPrincipalsList, 0);
+    UpdateControlStates(sp);
 }
 
 static PACE_HEADER
@@ -1276,7 +1967,7 @@ BuildDefaultPrincipalAce(IN PSECURITY_PAGE sp,
     if (Ace != NULL)
     {
         Ace->Header.AceType = ACCESS_ALLOWED_ACE_TYPE;
-        Ace->Header.AceFlags = 0; /* FIXME */
+        Ace->Header.AceFlags = DefaultAceFlags(sp);
         Ace->Header.AceSize = AceSize;
         Ace->Mask = sp->DefaultAccess.mask;
 
@@ -1327,6 +2018,12 @@ AddSelectedPrincipal(IN IDsObjectPicker *pDsObjectPicker,
         HeapFree(GetProcessHeap(),
                  0,
                  AceHeader);
+
+        MarkPageChanged(sp);
+        PostMessage(sp->hWnd,
+                    WM_ACLUI_REFRESHCHECKS,
+                    0,
+                    0);
     }
 
     return TRUE;
@@ -1378,10 +2075,22 @@ SecurityPageProc(IN HWND hwndDlg,
 
                             /* make sure only one of both checkboxes is only checked
                                at the same time */
+                            /* a page with Advanced changes nothing itself: Edit... does */
+                            if (sp->ReadOnly)
+                            {
+                                SetWindowLongPtr(hwndDlg, DWLP_MSGRESULT, -1);
+                                Ret = TRUE;
+                                break;
+                            }
+
                             if (pcicb->Checked)
                             {
                                 pcicb->NewState &= ~((pcicb->CheckBox != CLB_DENY) ? CIS_DENY : CIS_ALLOW);
                             }
+
+                            /* the principal's entries follow the box */
+                            ApplyCheckBoxChange(sp,
+                                                pcicb);
                             break;
                         }
                     }
@@ -1403,6 +2112,19 @@ SecurityPageProc(IN HWND hwndDlg,
                         }
                     }
                 }
+                else if (pnmh->code == PSN_APPLY)
+                {
+                    SetWindowLongPtr(hwndDlg,
+                                     DWLP_MSGRESULT,
+                                     ApplySecurity(sp) ? PSNRET_NOERROR : PSNRET_INVALID_NOCHANGEPAGE);
+                    Ret = TRUE;
+                }
+                break;
+            }
+
+            case WM_ACLUI_REFRESHCHECKS:
+            {
+                UpdateControlStates(sp);
                 break;
             }
 
@@ -1445,8 +2167,20 @@ SecurityPageProc(IN HWND hwndDlg,
                         SelectedPrincipal = (PPRINCIPAL_LISTITEM)ListViewGetSelectedItemData(sp->hWndPrincipalsList);
                         if (SelectedPrincipal != NULL)
                         {
-                            /* FIXME */
+                            RemoveSelectedPrincipal(sp);
                         }
+                        break;
+                    }
+
+                    case IDC_ADVANCED:
+                    {
+                        ShowAdvancedSummary(sp);
+                        break;
+                    }
+
+                    case IDC_EDIT_PERMISSIONS:
+                    {
+                        EditPermissions(sp);
                         break;
                     }
                 }
@@ -1568,6 +2302,10 @@ SecurityPageProc(IN HWND hwndDlg,
                                    SW_HIDE);
                     }
 
+                    if (sp->ReadOnly)
+                        MakePageReadOnly(sp);
+                    ArrangeTopRow(sp);
+
                     /* enable quicksearch for the permissions checklist control */
                     SendMessage(sp->hAceCheckList,
                                 CLM_ENABLEQUICKSEARCH,
@@ -1594,6 +2332,17 @@ SecurityPageProc(IN HWND hwndDlg,
 HPROPSHEETPAGE
 WINAPI
 CreateSecurityPage(IN LPSECURITYINFO psi)
+{
+    return CreateSecurityPageEx(psi,
+                                PageInSheet);
+}
+
+/* PageInSheet with Advanced (files, folders): read-only, Edit... changes it;
+   PageInEditSheet: changeable, names the object, no Advanced;
+   PageInDialog (EditSecurity) and pages without Advanced: changeable in place */
+static HPROPSHEETPAGE
+CreateSecurityPageEx(IN LPSECURITYINFO psi,
+                     IN PAGE_MODE Mode)
 {
     PROPSHEETPAGE psp = {0};
     PSECURITY_PAGE sPage;
@@ -1669,6 +2418,17 @@ CreateSecurityPage(IN LPSECURITYINFO psi)
     sPage->psi = psi;
     psi->lpVtbl->AddRef(psi);
     sPage->ObjectInfo = ObjectInfo;
+    sPage->EditMode = (Mode == PageInEditSheet);
+    if (Mode == PageInEditSheet)
+    {
+        /* the Edit... sheet has no Advanced button of its own */
+        sPage->ObjectInfo.dwFlags &= ~SI_ADVANCED;
+        sPage->ObjectInfo.dwFlags |= SI_EDIT_PERMS;
+    }
+    else if (Mode == PageInSheet)
+    {
+        sPage->ReadOnly = (ObjectInfo.dwFlags & SI_ADVANCED) != 0;
+    }
     sPage->ServerName = SystemName;
     sPage->SidCacheMgr = SidCacheMgr;
 
@@ -1741,7 +2501,7 @@ EditSecurity(IN HWND hwndOwner,
     }
 
     /* create the page */
-    hPages[0] = CreateSecurityPage(psi);
+    hPages[0] = CreateSecurityPageEx(psi, PageInDialog);
     if (hPages[0] == NULL)
     {
         DPRINT("CreateSecurityPage(), couldn't create property sheet!\n");

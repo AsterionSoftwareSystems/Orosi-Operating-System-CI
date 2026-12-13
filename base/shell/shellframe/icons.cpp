@@ -386,7 +386,7 @@ AddShape(Gdiplus::GraphicsPath *out, Gdiplus::GraphicsPath &shape, const SVG_STA
     if (state.stroke && state.width > 0.0f)
     {
         Gdiplus::Pen pen(Gdiplus::Color(255, 0, 0, 0), state.width * scale);
-        Gdiplus::GraphicsPath outline;
+        Gdiplus::GraphicsPath outline(Gdiplus::FillModeWinding);
 
         pen.SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound, Gdiplus::DashCapRound);
         pen.SetLineJoin(Gdiplus::LineJoinRound);

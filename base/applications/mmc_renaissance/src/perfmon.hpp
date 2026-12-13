@@ -101,4 +101,6 @@ Text localMachine();                                // "\\NAME"
 bool addCountersDialog(HWND owner,Chart& chart);
 // Performance Monitor Properties (resources 101-105); startPage 0 General .. 4 Appearance; true when applied.
 bool propertiesDialog(HWND owner,Chart& chart,int startPage,size_t selected);
+// PROPSHEETHEADER callback (PSH_USECALLBACK): the sheet opens centered over its owner, as MMC's do.
+int CALLBACK centeredSheet(HWND sheet,UINT message,LPARAM);
 }

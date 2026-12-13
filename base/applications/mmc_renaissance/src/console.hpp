@@ -88,16 +88,19 @@ int show(const Snapin&,Target,WorkspaceView={});
 int showConfiguration(); // msconfig_dialog.cpp: msconfig.exe, the Windows tabbed dialog
 // operations.cpp (Orosi): Services and Device Manager operations without UI (window + tests/operations.cpp).
 enum class ServiceOp{Start,Stop,Pause,Resume};
-struct ServiceRecovery{SC_ACTION_TYPE actions[3]{SC_ACTION_NONE,SC_ACTION_NONE,SC_ACTION_NONE};DWORD delayMs[3]{};DWORD count=3,resetSeconds=0;Text command;};
-struct ServiceConfig{DWORD startType=0;bool delayed=false,triggered=false;Text account;ServiceRecovery recovery;};
+struct ServiceRecovery{SC_ACTION_TYPE actions[3]{SC_ACTION_NONE,SC_ACTION_NONE,SC_ACTION_NONE};DWORD delayMs[3]{};DWORD count=3,resetSeconds=0;Text command,rebootMessage;bool onNonCrashFailures=false;};
+struct ServiceConfig{DWORD startType=0,serviceType=0;bool delayed=false,triggered=false,interactive=false;Text account;ServiceRecovery recovery;};
 struct DeviceState{bool present=false,started=false;ULONG status=0,problem=0;};
 void controlService(const Target&,const Text& name,ServiceOp);
+void startServiceWithParameters(const Target&,const Text& name,const Text& parameters); // General page: Start parameters
 DWORD waitServiceState(const Target&,const Text& name,DWORD wanted,DWORD timeoutMs);
 ServiceConfig readServiceConfig(const Target&,const Text& name);
 Text startupLabel(const ServiceConfig&);
 void setServiceStartup(const Target&,const Text& name,DWORD type,bool delayed);
-void setServiceAccount(const Target&,const Text& name,const Text& account,const Text& password);
+void setServiceAccount(const Target&,const Text& name,const Text& account,const Text& password,int interactive=-1); // interactive: -1 unchanged
 void setServiceRecovery(const Target&,const Text& name,const ServiceRecovery&);
+void splitRecoveryCommand(const Text& command,Text& program,Text& parameters,bool& failCount);
+Text joinRecoveryCommand(const Text& program,const Text& parameters,bool failCount);
 bool setDeviceEnabled(const Text& instance,bool enable); // true: restart needed
 bool uninstallDevice(const Text& instance);
 void rescanDevices();

@@ -23,17 +23,19 @@ void check(bool ok,const Text& what){wprintf(L"%ls %d - %ls\n",ok?L"ok":L"not ok
 template<class F> void step(const Text& what,F f){try{f();}catch(const Failure& e){check(false,what+L": "+describe(e));}catch(...){check(false,what+L": exception");}}
 struct Sc{SC_HANDLE h;~Sc(){if(h)CloseServiceHandle(h);}};
 // Independent SCM reads (not operations.cpp).
-struct Raw{DWORD state=0,accepted=0,start=0;bool delayed=false;Text account,group,command;DWORD reset=0,actions=0;SC_ACTION first{};};
+struct Raw{DWORD state=0,accepted=0,start=0,type=0;bool delayed=false,nonCrash=false;Text account,group,command,rebootMessage;DWORD reset=0,actions=0;SC_ACTION first{},second{};};
 Raw raw(const Text& name){
     Raw r;Sc m{OpenSCManagerW(nullptr,nullptr,SC_MANAGER_CONNECT)};Sc s{m.h?OpenServiceW(m.h,name.c_str(),SERVICE_QUERY_CONFIG|SERVICE_QUERY_STATUS):nullptr};
     if(!s.h)throw Failure{L"Open "+name+L" for readback",GetLastError(),false};
     SERVICE_STATUS_PROCESS st{};DWORD n=0;QueryServiceStatusEx(s.h,SC_STATUS_PROCESS_INFO,reinterpret_cast<BYTE*>(&st),sizeof(st),&n);r.state=st.dwCurrentState;r.accepted=st.dwControlsAccepted;
     QueryServiceConfigW(s.h,nullptr,0,&n);std::vector<BYTE> b(n?n:1);if(n&&QueryServiceConfigW(s.h,reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data()),n,&n)){
-        auto q=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data());r.start=q->dwStartType;r.account=q->lpServiceStartName?q->lpServiceStartName:L"";r.group=q->lpLoadOrderGroup?q->lpLoadOrderGroup:L"";}
+        auto q=reinterpret_cast<QUERY_SERVICE_CONFIGW*>(b.data());r.start=q->dwStartType;r.type=q->dwServiceType;r.account=q->lpServiceStartName?q->lpServiceStartName:L"";r.group=q->lpLoadOrderGroup?q->lpLoadOrderGroup:L"";}
     SERVICE_DELAYED_AUTO_START_INFO d{};if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_DELAYED_AUTO_START_INFO,reinterpret_cast<BYTE*>(&d),sizeof(d),&n))r.delayed=d.fDelayedAutostart!=FALSE;
     n=0;QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,nullptr,0,&n);
     if(n){std::vector<BYTE> f(n);if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS,f.data(),n,&n)){auto a=reinterpret_cast<SERVICE_FAILURE_ACTIONSW*>(f.data());
-        r.reset=a->dwResetPeriod;r.actions=a->cActions;r.command=a->lpCommand?a->lpCommand:L"";if(a->cActions)r.first=a->lpsaActions[0];}}
+        r.reset=a->dwResetPeriod;r.actions=a->cActions;r.command=a->lpCommand?a->lpCommand:L"";r.rebootMessage=a->lpRebootMsg?a->lpRebootMsg:L"";
+        if(a->cActions)r.first=a->lpsaActions[0];if(a->cActions>1)r.second=a->lpsaActions[1];}}
+    SERVICE_FAILURE_ACTIONS_FLAG fl{};if(QueryServiceConfig2W(s.h,SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,reinterpret_cast<BYTE*>(&fl),sizeof(fl),&n))r.nonCrash=fl.fFailureActionsOnNonCrashFailures!=FALSE;
     return r;
 }
 Text stateText(DWORD s){switch(s){case SERVICE_RUNNING:return L"Running";case SERVICE_STOPPED:return L"";case SERVICE_PAUSED:return L"Paused";
@@ -70,6 +72,8 @@ void services(const Text& name){
     Target t;Raw orig;step(L"read "+name,[&]{orig=raw(name);});ServiceConfig cfg;step(L"console config read",[&]{cfg=readServiceConfig(t,name);});
     step(L"stop",[&]{if(raw(name).state!=SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}check(raw(name).state==SERVICE_STOPPED,L"stop "+name+L" -> SCM STOPPED");});
     step(L"start",[&]{controlService(t,name,ServiceOp::Start);waitServiceState(t,name,SERVICE_RUNNING,30000);check(raw(name).state==SERVICE_RUNNING,L"start "+name+L" -> SCM RUNNING");});
+    step(L"start parameters",[&]{controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);
+        startServiceWithParameters(t,name,L"-orosi \"two words\"");waitServiceState(t,name,SERVICE_RUNNING,30000);check(raw(name).state==SERVICE_RUNNING,L"start with parameters -> SCM RUNNING");});
     step(L"pause/resume",[&]{auto x=raw(name);
         if(x.accepted&SERVICE_ACCEPT_PAUSE_CONTINUE){controlService(t,name,ServiceOp::Pause);waitServiceState(t,name,SERVICE_PAUSED,30000);check(raw(name).state==SERVICE_PAUSED,L"pause -> SCM PAUSED");
             controlService(t,name,ServiceOp::Resume);waitServiceState(t,name,SERVICE_RUNNING,30000);check(raw(name).state==SERVICE_RUNNING,L"resume -> SCM RUNNING");}
@@ -86,6 +90,19 @@ void services(const Text& name){
         auto x=raw(name);check(x.reset==86400&&x.actions==3&&x.first.Type==SC_ACTION_RESTART&&x.first.Delay==60000,L"recovery restart/restart/none, reset 1 day -> SCM failure actions");
         setServiceRecovery(t,name,cfg.recovery);auto y=raw(name);check(y.reset==orig.reset&&y.actions==orig.actions&&y.command==orig.command&&(!orig.actions||(y.first.Type==orig.first.Type&&y.first.Delay==orig.first.Delay)),
             L"recovery restored: "+std::to_wstring(y.actions)+L" actions, reset "+std::to_wstring(y.reset)+L" (was "+std::to_wstring(orig.actions)+L", "+std::to_wstring(orig.reset)+L")");});
+    step(L"recovery program, reboot and stops with errors",[&]{Text program,parameters;bool fail=false;
+        Text cmd=joinRecoveryCommand(L"C:\\Program Files\\Orosi\\notify.exe",L"-service x",true);splitRecoveryCommand(cmd,program,parameters,fail);
+        check(cmd==L"\"C:\\Program Files\\Orosi\\notify.exe\" -service x /fail=%1%"&&program==L"C:\\Program Files\\Orosi\\notify.exe"&&parameters==L"-service x"&&fail,L"Run program command: "+cmd);
+        ServiceRecovery r;r.actions[0]=SC_ACTION_RUN_COMMAND;r.actions[1]=SC_ACTION_REBOOT;r.delayMs[0]=60000;r.delayMs[1]=120000;r.resetSeconds=172800;r.command=cmd;
+        r.rebootMessage=L"Orosi recovery test";r.onNonCrashFailures=true;setServiceRecovery(t,name,r);auto x=raw(name);
+        check(x.first.Type==SC_ACTION_RUN_COMMAND&&x.second.Type==SC_ACTION_REBOOT&&x.second.Delay==120000&&x.command==cmd&&x.rebootMessage==r.rebootMessage&&x.nonCrash,
+            L"recovery run program + restart computer (2 min, message) + stops with errors -> SCM failure actions and flag");
+        auto c=readServiceConfig(t,name);check(c.recovery.rebootMessage==r.rebootMessage&&c.recovery.onNonCrashFailures&&c.recovery.command==cmd,L"console reads the same recovery");
+        setServiceRecovery(t,name,cfg.recovery);auto y=raw(name);check(y.command==orig.command&&y.rebootMessage==orig.rebootMessage&&y.nonCrash==orig.nonCrash&&y.actions==orig.actions,L"recovery restored (command, message, flag)");});
+    step(L"interact with desktop",[&]{if(!_wcsicmp(orig.account.c_str(),L"LocalSystem")&&(orig.type&(SERVICE_WIN32_OWN_PROCESS|SERVICE_WIN32_SHARE_PROCESS))){
+            setServiceAccount(t,name,L"LocalSystem",L"",1);check((raw(name).type&SERVICE_INTERACTIVE_PROCESS)!=0&&readServiceConfig(t,name).interactive,L"Allow service to interact with desktop -> SERVICE_INTERACTIVE_PROCESS");
+            setServiceAccount(t,name,L"LocalSystem",L"",(orig.type&SERVICE_INTERACTIVE_PROCESS)?1:0);check(raw(name).type==orig.type,L"service type restored");}
+        else check(true,L"interact with desktop: "+name+L" does not run as LocalSystem, skipped");});
     step(L"state restore",[&]{if(orig.state==SERVICE_STOPPED){controlService(t,name,ServiceOp::Stop);waitServiceState(t,name,SERVICE_STOPPED,30000);}else waitServiceState(t,name,orig.state,30000);
         check(raw(name).state==orig.state,L"run state restored ("+std::to_wstring(orig.state)+L")");});
 }

@@ -1073,7 +1073,7 @@ CDefView::~CDefView()
     _ClearGroupCollapsed();
     if (m_GroupCollapsed)
         DPA_Destroy(m_GroupCollapsed);
-    delete[] m_GroupTexts;
+    LocalFree(m_GroupTexts);
 
     SHFree(m_apidl);
     DPA_Destroy(m_LoadColumnsList);
@@ -2594,19 +2594,19 @@ void CDefView::ApplyGrouping()
             }
         }
     }
-    delete[] m_GroupTexts;
+    LocalFree(m_GroupTexts);
     m_GroupTexts = NULL;
     m_GroupTextCount = 0;
 
     int kind = _GetGroupKind(listCol);
-    GROUPKEY *keys = count ? new (std::nothrow) GROUPKEY[count] : NULL;
-    UINT *order = count ? new (std::nothrow) UINT[count] : NULL;
-    UINT *groupOf = count ? new (std::nothrow) UINT[count] : NULL;
+    GROUPKEY *keys = count ? (GROUPKEY *)LocalAlloc(LPTR, sizeof(GROUPKEY) * (count)) : NULL;
+    UINT *order = count ? (UINT *)LocalAlloc(LPTR, sizeof(UINT) * (count)) : NULL;
+    UINT *groupOf = count ? (UINT *)LocalAlloc(LPTR, sizeof(UINT) * (count)) : NULL;
     if (count && (!keys || !order || !groupOf))
     {
-        delete[] keys;
-        delete[] order;
-        delete[] groupOf;
+        LocalFree(keys);
+        LocalFree(order);
+        LocalFree(groupOf);
         return;
     }
 
@@ -2628,15 +2628,15 @@ void CDefView::ApplyGrouping()
         else
             groupOf[order[n]] = unique++;
     }
-    UINT *firstOfGroup = unique ? new (std::nothrow) UINT[unique] : NULL;
-    UINT *sizeOfGroup = unique ? new (std::nothrow) UINT[unique] : NULL;
+    UINT *firstOfGroup = unique ? (UINT *)LocalAlloc(LPTR, sizeof(UINT) * (unique)) : NULL;
+    UINT *sizeOfGroup = unique ? (UINT *)LocalAlloc(LPTR, sizeof(UINT) * (unique)) : NULL;
     if (unique && (!firstOfGroup || !sizeOfGroup))
     {
-        delete[] firstOfGroup;
-        delete[] sizeOfGroup;
-        delete[] keys;
-        delete[] order;
-        delete[] groupOf;
+        LocalFree(firstOfGroup);
+        LocalFree(sizeOfGroup);
+        LocalFree(keys);
+        LocalFree(order);
+        LocalFree(groupOf);
         return;
     }
     for (UINT g = 0; g < unique; ++g)
@@ -2649,7 +2649,7 @@ void CDefView::ApplyGrouping()
         ++sizeOfGroup[g];
     }
 
-    m_GroupTexts = unique ? new (std::nothrow) GROUPTEXT[unique] : NULL;
+    m_GroupTexts = unique ? (GROUPTEXT *)LocalAlloc(LPTR, sizeof(GROUPTEXT) * (unique)) : NULL;
     m_GroupTextCount = m_GroupTexts ? unique : 0;
 
     SendMessage(m_ListView.m_hWnd, WM_SETREDRAW, FALSE, 0);
@@ -2693,11 +2693,11 @@ void CDefView::ApplyGrouping()
     SendMessage(m_ListView.m_hWnd, WM_SETREDRAW, TRUE, 0);
     m_ListView.InvalidateRect(NULL, TRUE);
 
-    delete[] firstOfGroup;
-    delete[] sizeOfGroup;
-    delete[] keys;
-    delete[] order;
-    delete[] groupOf;
+    LocalFree(firstOfGroup);
+    LocalFree(sizeOfGroup);
+    LocalFree(keys);
+    LocalFree(order);
+    LocalFree(groupOf);
 }
 
 void CDefView::ScheduleGrouping()

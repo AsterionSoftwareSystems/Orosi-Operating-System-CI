@@ -2698,6 +2698,15 @@ ChangePos:
         m_Monitor = GetMonitorFromRect(&m_TrayRects[ABE_LEFT]);
     }
 
+    VOID UpdateDockingRects()
+    {
+        RECT rcScreen = m_TrayRects[ABE_LEFT];
+
+        GetScreenRectFromRect(&rcScreen, MONITOR_DEFAULTTONEAREST);
+        for (DWORD Pos = ABE_LEFT; Pos <= ABE_BOTTOM; Pos++)
+            GetTrayRectFromScreenRect(Pos, &rcScreen, &m_TraySize, &m_TrayRects[Pos]);
+    }
+
     VOID AlignControls(IN PRECT prcClient OPTIONAL)
     {
         RECT rcClient;
@@ -3489,6 +3498,10 @@ ChangePos:
         {
             /* Create the Start button */
             m_StartButton.Create(m_hWnd);
+
+            /* The docking rectangles were sized before the Start button existed, when the
+               default row height was still negative: size them again from the button */
+            UpdateDockingRects();
 
             /* Create the Start menu host the settings select */
             CreateStartMenuHost();

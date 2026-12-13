@@ -27,6 +27,27 @@ void __stdcall MSVCRTEX_eh_vector_constructor_iterator(void *pMem, size_t sizeOf
     }
 }
 
+void __stdcall MSVCRTEX_eh_vector_copy_constructor_iterator(void *pDst, void *pSrc, size_t sizeOfItem, int nItems, void (__thiscall *copyCtor)(void *, void *), void (__thiscall *dtor)(void *))
+{
+    char *pEnd = static_cast<char *>(pDst) + nItems * sizeOfItem;
+    char *pFrom = static_cast<char *>(pSrc);
+    for (char *pItem = static_cast<char *>(pDst);
+         pItem < pEnd;
+         pItem += sizeOfItem, pFrom += sizeOfItem)
+    {
+        try
+        {
+            copyCtor(pItem, pFrom);
+        }
+        catch (...)
+        {
+            for (pItem -= sizeOfItem; pItem >= pDst; pItem -= sizeOfItem)
+                dtor(pItem);
+            throw;
+        }
+    }
+}
+
 void __stdcall MSVCRTEX_eh_vector_destructor_iterator(void *pMem, size_t sizeOfItem, int nItems, void (__thiscall *dtor)(void *))
 {
     char *pEnd = static_cast<char *>(pMem) + nItems * sizeOfItem;

@@ -19,6 +19,12 @@ DEFINE_ALIAS ??_M@YGXPAXIHP6EX0@Z@Z, ?MSVCRTEX_eh_vector_destructor_iterator@@YG
 ; void __stdcall `eh vector destructor iterator'(void *,unsigned int,unsigned int,void (__thiscall*)(void *))
 DEFINE_ALIAS ??_M@YGXPAXIIP6EX0@Z@Z, ?MSVCRTEX_eh_vector_destructor_iterator@@YGXPAXIHP6EX0@Z@Z
 
+; void __stdcall `eh vector copy constructor iterator'(void *,void *,unsigned int,int,void (__thiscall*)(void *,void *),void (__thiscall*)(void *))
+DEFINE_ALIAS ??__C@YGXPAX0IHP6EX00@ZP6EX0@Z@Z, ?MSVCRTEX_eh_vector_copy_constructor_iterator@@YGXPAX0IHP6EX00@ZP6EX0@Z@Z
+
+; void __stdcall `eh vector copy constructor iterator'(void *,void *,unsigned int,unsigned int,void (__thiscall*)(void *,void *),void (__thiscall*)(void *))
+DEFINE_ALIAS ??__C@YGXPAX0IIP6EX00@ZP6EX0@Z@Z, ?MSVCRTEX_eh_vector_copy_constructor_iterator@@YGXPAX0IHP6EX00@ZP6EX0@Z@Z
+
 ; void __cdecl operator delete(void *,unsigned int)
 DEFINE_ALIAS ??3@YAXPAXI@Z, ??3@YAXPAX@Z
 

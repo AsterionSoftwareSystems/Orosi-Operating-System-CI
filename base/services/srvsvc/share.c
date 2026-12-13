@@ -43,6 +43,9 @@ WINE_DEFAULT_DEBUG_CHANNEL(srvsvc);
 #endif
 #define NNLEN 80
 #define MAXCOMMENTSZ 256
+#ifndef CSC_MASK
+#define CSC_MASK 0x30 /* the offline-settings bits of SHARE_INFO_1005 (lmshare.h on Windows) */
+#endif
 
 struct share
 {
@@ -52,6 +55,7 @@ struct share
     DWORD type;
     DWORD permissions;
     DWORD max_uses;
+    DWORD csc_flags; /* offline settings (SHARE_INFO_1005), stored as CSCFlags= like Windows */
     BYTE *sd;
     DWORD sd_size;
 };
@@ -131,6 +135,7 @@ static BOOL load_share( HKEY key, HKEY security, const WCHAR *name, struct share
     share->type = field_dword( multi, L"Type", STYPE_DISKTREE );
     share->permissions = field_dword( multi, L"Permissions", 0 );
     share->max_uses = field_dword( multi, L"MaxUses", (DWORD)-1 );
+    share->csc_flags = field_dword( multi, L"CSCFlags", 0 );
     free( multi );
 
     if (security && !RegQueryValueExW( security, name, NULL, &type, NULL, &share->sd_size ) && type == REG_BINARY &&
@@ -215,7 +220,7 @@ static DWORD save_share( const struct share *share )
     len = wcslen( share->name ) + wcslen( share->path ) + wcslen( share->remark ) + 160;
     if (!(multi = calloc( len, sizeof(WCHAR) ))) return ERROR_NOT_ENOUGH_MEMORY;
     p = multi;
-    p += _snwprintf( p, len - (p - multi), L"CSCFlags=0" ) + 1;
+    p += _snwprintf( p, len - (p - multi), L"CSCFlags=%lu", share->csc_flags ) + 1;
     p += _snwprintf( p, len - (p - multi), L"MaxUses=%lu", share->max_uses ) + 1;
     p += _snwprintf( p, len - (p - multi), L"Path=%s", share->path ) + 1;
     p += _snwprintf( p, len - (p - multi), L"Permissions=%lu", share->permissions ) + 1;
@@ -329,7 +334,7 @@ static BOOL fill_2( SHARE_INFO_2 *info, const struct share *share )
 static BOOL fill_501( SHARE_INFO_501 *info, const struct share *share )
 {
     info->shi501_type = share->type;
-    info->shi501_flags = 0;
+    info->shi501_flags = share->csc_flags;
     return (info->shi501_netname = rpc_strdup( share->name )) && (info->shi501_remark = rpc_strdup( share->remark ));
 }
 
@@ -525,7 +530,7 @@ NetrShareGetInfo(
     case 1005:
         if ((InfoStruct->ShareInfo1005 = midl_user_allocate( sizeof(SHARE_INFO_1005) )))
         {
-            InfoStruct->ShareInfo1005->shi1005_flags = 0;
+            InfoStruct->ShareInfo1005->shi1005_flags = share->csc_flags;
             ok = TRUE;
         }
         break;
@@ -650,7 +655,7 @@ NetrShareSetInfo(
           ParmErr);
 
     if (!NetName || !ShareInfo) return ERROR_INVALID_PARAMETER;
-    if (Level != 2 && Level != 502 && Level != 1004 && Level != 1006 && Level != 1501) return ERROR_INVALID_LEVEL;
+    if (Level != 2 && Level != 502 && Level != 1004 && Level != 1005 && Level != 1006 && Level != 1501) return ERROR_INVALID_LEVEL;
     if (!caller_is_admin()) return ERROR_ACCESS_DENIED;
 
     EnterCriticalSection( &share_cs );
@@ -676,6 +681,16 @@ NetrShareSetInfo(
         free( share->remark );
         share->remark = heap_strdup( ShareInfo->ShareInfo1004->shi1004_remark );
         ret = share->remark ? save_share( share ) : ERROR_NOT_ENOUGH_MEMORY;
+        break;
+    case 1005:
+        /* offline settings (the CSC_CACHE_* value in CSC_MASK) and the other SHI1005 flags */
+        if (!ShareInfo->ShareInfo1005 || (ShareInfo->ShareInfo1005->shi1005_flags & ~(CSC_MASK | 0x00000F00)))
+        {
+            ret = ERROR_INVALID_PARAMETER;
+            break;
+        }
+        share->csc_flags = ShareInfo->ShareInfo1005->shi1005_flags;
+        ret = save_share( share );
         break;
     case 1006:
         if (!ShareInfo->ShareInfo1006) { ret = ERROR_INVALID_PARAMETER; break; }
@@ -710,6 +725,7 @@ NetrShareSetInfo(
             }
             else
             {
+                update.csc_flags = share->csc_flags; /* levels 2 and 502 do not carry the offline settings */
                 if (!update.sd && share->sd)
                 {
                     update.sd = share->sd;

@@ -845,6 +845,48 @@ NetSessionGetInfo(
 }
 
 
+/* The RPC sends a share's security descriptor with its length in the reserved
+ * field. Callers leave that field zero, as the documentation asks, so it is
+ * filled in here from the descriptor itself, as on Windows. */
+typedef union _SHARE_INFO_SD_COPY
+{
+    SHARE_INFO_502_I i502;
+    SHARE_INFO_503_I i503;
+    SHARE_INFO_1501_I i1501;
+} SHARE_INFO_SD_COPY;
+
+static
+LPBYTE
+ShareInfoWithSdLength(
+    _In_ DWORD level,
+    _In_ LPBYTE buf,
+    _Out_ SHARE_INFO_SD_COPY *copy)
+{
+    switch (level)
+    {
+        case 502:
+            copy->i502 = *(SHARE_INFO_502_I *)buf;
+            copy->i502.shi502_reserved = copy->i502.shi502_security_descriptor ?
+                GetSecurityDescriptorLength(copy->i502.shi502_security_descriptor) : 0;
+            return (LPBYTE)&copy->i502;
+
+        case 503:
+            copy->i503 = *(SHARE_INFO_503_I *)buf;
+            copy->i503.shi503_reserved = copy->i503.shi503_security_descriptor ?
+                GetSecurityDescriptorLength(copy->i503.shi503_security_descriptor) : 0;
+            return (LPBYTE)&copy->i503;
+
+        case 1501:
+            copy->i1501 = *(SHARE_INFO_1501_I *)buf;
+            copy->i1501.shi1501_reserved = copy->i1501.shi1501_security_descriptor ?
+                GetSecurityDescriptorLength(copy->i1501.shi1501_security_descriptor) : 0;
+            return (LPBYTE)&copy->i1501;
+    }
+
+    return buf;
+}
+
+
 NET_API_STATUS
 WINAPI
 NetShareAdd(
@@ -854,12 +896,16 @@ NetShareAdd(
     _Out_ LPDWORD parm_err)
 {
     NET_API_STATUS status = 0;
+    SHARE_INFO_SD_COPY copy;
 
     TRACE("NetShareAdd(%s %lu %p %p)\n",
           debugstr_w(servername), level, buf, parm_err);
 
     if (level != 2 && level != 502 && level != 503)
         return ERROR_INVALID_LEVEL;
+
+    if (buf)
+        buf = ShareInfoWithSdLength(level, buf, &copy);
 
     RpcTryExcept
     {
@@ -1220,6 +1266,7 @@ NetShareSetInfo(
     _Out_ LPDWORD parm_err)
 {
     NET_API_STATUS status = 0;
+    SHARE_INFO_SD_COPY copy;
 
     TRACE("NetShareSetInfo(%s %s %lu %p %p)\n",
           debugstr_w(servername), debugstr_w(netname), level, buf, parm_err);
@@ -1227,6 +1274,9 @@ NetShareSetInfo(
     if (level != 2 && level != 502 && level != 503 && level != 1004 &&
         level != 1005 && level != 1006 && level != 1501)
         return ERROR_INVALID_LEVEL;
+
+    if (buf)
+        buf = ShareInfoWithSdLength(level, buf, &copy);
 
     RpcTryExcept
     {

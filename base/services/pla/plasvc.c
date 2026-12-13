@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <sddl.h>
 #include <aclapi.h>
+#include <winioctl.h>
 #include <pdh.h>
 #include <pdhmsg.h>
 #include <wchar.h>
@@ -232,6 +233,16 @@ static BOOL trusted_dir(const WCHAR *path, DWORD forbidden)
     if (dir == INVALID_HANDLE_VALUE) return FALSE;
     ok = GetFileInformationByHandle(dir, &info) && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
          !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && (!forbidden || trusted_handle(dir, SE_FILE_OBJECT, forbidden));
+    if (ok)
+    {
+        /* ask the file system too: a reparse point it keeps without the attribute is still not followed blindly */
+        BYTE data[MAXIMUM_REPARSE_DATA_BUFFER_SIZE];
+        DWORD returned;
+        if (DeviceIoControl(dir, FSCTL_GET_REPARSE_POINT, NULL, 0, data, sizeof(data), &returned, NULL)) ok = FALSE;
+        else if (GetLastError() != ERROR_NOT_A_REPARSE_POINT && GetLastError() != ERROR_INVALID_FUNCTION &&
+                 GetLastError() != ERROR_NOT_SUPPORTED && GetLastError() != ERROR_INVALID_PARAMETER)
+            ok = FALSE;
+    }
     CloseHandle(dir);
     return ok;
 }
@@ -340,7 +351,9 @@ static DWORD WINAPI collect_thread(LPVOID param)
     HKEY set;
 
     if (RegOpenKeyExW(SetsKey, args->name, 0, KEY_QUERY_VALUE, &set)) { error = ERROR_FILE_NOT_FOUND; goto done; }
-    get_string(set, L"RootPath", L"%SystemDrive%\\PerfLogs\\Admin", raw, MAX_PATH);
+    get_string(set, L"RootPath", L"", raw, MAX_PATH);
+    if (!raw[0]) _snwprintf(raw, MAX_PATH, L"%%SystemDrive%%\\PerfLogs\\Admin\\%s", args->name);   /* the Windows default */
+    raw[MAX_PATH - 1] = 0;
     duration = get_dword(set, L"Duration", 0);
     interval = get_dword(set, L"Interval", 15);
     if (!interval) interval = 1;

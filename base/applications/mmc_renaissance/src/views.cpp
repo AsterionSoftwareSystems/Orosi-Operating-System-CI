@@ -1,12 +1,15 @@
 // Orosi: the Windows 11 layout of each module (columns, navigation tree, event preview).
 #include <objbase.h>
 #include "console.hpp"
+#include "event_views.hpp"
 #include <winevt.h>
 #include <sddl.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <map>
+#include <set>
 #include <algorithm>
+#include "admx.hpp"
 namespace orosi {
 namespace {
 struct Handle{EVT_HANDLE p;~Handle(){if(p)EvtClose(p);}};
@@ -30,7 +33,8 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
     case Module::Information:return {L"Item",L"Category",L"Value"};
     case Module::Configuration:return {L"Startup item / service",L"Location / type",L"Command / state"};
-    case Module::Security:case Module::Policy:return {L"Policy",L"Scope",L"Security Setting"};
+    case Module::Security:return {L"Policy",L"Scope",L"Security Setting"};
+    case Module::Policy:return {L"Setting",L"State",L"Comment",L"Path"};
     case Module::Certificates:return {L"Issued To",L"Store / purpose",L"Expiration / issuer"};
     default:return {L"Name",L"Type",L"Description"};
     }
@@ -48,6 +52,10 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
     }
     if(entry.id==Module::Events){
         int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"System"));
+        int custom=add(Module::Events,L"Custom Views",root);
+        auto addView=[&](const CustomView& v){add(Module::Events,v.name,custom);nav.back().view=v.queryList;nav.back().viewFile=v.file;};
+        try{auto admin=administrativeEvents(t);addView(admin);nav[custom].view=admin.queryList;}catch(const Failure&){}
+        if(t.machine.empty())try{for(auto& v:customViews())addView(v);}catch(const Failure&){}
         int logs=add(Module::Events,L"Windows Logs",root,L"System");
         for(auto c:{L"Application",L"Security",L"Setup",L"System",L"ForwardedEvents"})add(Module::Events,wcscmp(c,L"ForwardedEvents")?c:L"Forwarded Events",logs,c);
         int apps=add(Module::Events,L"Applications and Services Logs",root,L"System");
@@ -108,17 +116,52 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         add(Module::Security,L"User Rights Assignment",localPolicies);nav.back().category=L"User Rights Assignment";
         return nav;
     }
+    if(entry.id==Module::Policy){ // gpedit: Local Computer Policy > Computer/User Configuration > Software Settings | Windows Settings | Administrative Templates
+        int root=add(Module::Policy,L"Local Computer Policy",-1);nav.back().category=L"root";
+        std::shared_ptr<const AdmxBundle> defs;try{defs=policyDefinitions();}catch(const Failure&){}const AdmxBundle* bundle=defs.get();
+        auto display=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
+        auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;return c?c->parent:Text{};};
+        const Snapin* security=moduleSnapin(Module::Security);
+        // Both configuration roots always exist (as in Windows), each with Software Settings, Windows Settings and Administrative Templates.
+        for(auto cp:{std::pair<PolicyClass,const wchar_t*>{PolicyClass::Machine,L"Computer Configuration"},std::pair<PolicyClass,const wchar_t*>{PolicyClass::User,L"User Configuration"}}){
+            Text prefix=cp.first==PolicyClass::Machine?L"M:":L"U:";
+            int cfg=add(Module::Policy,cp.second,root);nav.back().category=prefix+L"cfg";
+            add(Module::Policy,L"Software Settings",cfg);nav.back().category=prefix+L"software";
+            int ws=add(Module::Policy,L"Windows Settings",cfg);nav.back().category=prefix+L"windows";
+            add(Module::Policy,cp.first==PolicyClass::Machine?L"Scripts (Startup/Shutdown)":L"Scripts (Logon/Logoff)",ws);nav.back().category=prefix+L"scripts";
+            if(security&&cp.first==PolicyClass::Machine){ // Security Settings: the Local Security Policy tree inside the editor, as on Windows
+                auto sec=navigation(*security,t);
+                if(!sec.empty()){int base=int(nav.size());nav.push_back({security,L"Security Settings",{},ws});nav.back().category=sec[0].category;
+                    for(size_t k=1;k<sec.size();++k){NavNode n=sec[k];n.parent=n.parent==0?base:base+n.parent;nav.push_back(n);}}}
+            int tmpl=add(Module::Policy,L"Administrative Templates",cfg);nav.back().category=prefix+L"templates";
+            std::set<Text> need; // categories referenced by this class's policies, plus every ancestor
+            if(bundle)for(auto& p:bundle->policies){if(!(p.policyClass==cp.first||p.policyClass==PolicyClass::Both))continue;
+                Text c=p.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
+            std::map<Text,int> nodeOf;std::set<Text> done;bool progress=true;
+            while(progress&&done.size()<need.size()){progress=false;
+                for(auto& cn:need){if(done.count(cn))continue;Text par=parentOf(cn);
+                    int parentIdx=par.empty()?tmpl:(nodeOf.count(par)?nodeOf[par]:-100);
+                    if(parentIdx==-100)continue; // parent category not placed yet
+                    int idx=add(Module::Policy,display(cn),parentIdx);nav.back().category=prefix+cn;nodeOf[cn]=idx;done.insert(cn);progress=true;}}
+            // A category whose parent chain never resolves (cycle or unknown parent) still gets a node, at the top.
+            for(auto& cn:need){if(done.count(cn))continue;add(Module::Policy,display(cn),tmpl);nav.back().category=prefix+cn;}
+            add(Module::Policy,L"All Settings",tmpl);nav.back().category=prefix+L"*";
+        }
+        return nav;
+    }
     Text title=entry.title;
     if(entry.id==Module::Certificates)title=t.machineCertificates?L"Certificates - Local Computer":L"Certificates - Current User";
     else if(entry.id!=Module::Information&&entry.id!=Module::Configuration)title+=L" ("+local(t)+L")";
     nav.push_back({&entry,title,{},-1});return nav;
 }
 Text eventGeneral(const Target& t,const Row& row){
-    if(row.identity.size()!=sizeof(ULONGLONG))return {};
+    if(row.identity.size()<sizeof(ULONGLONG)||(row.identity.size()-sizeof(ULONGLONG))%sizeof(wchar_t))return {};
     ULONGLONG id=0;memcpy(&id,row.identity.data(),sizeof(id));auto query=L"*[System[EventRecordID="+std::to_wstring(id)+L"]]";
+    Text channel=t.channel;bool viewRow=row.identity.size()>sizeof(ULONGLONG);
+    if(viewRow)channel.assign(reinterpret_cast<const wchar_t*>(row.identity.data()+sizeof(ULONGLONG)),(row.identity.size()-sizeof(ULONGLONG))/sizeof(wchar_t));
     Handle server{nullptr};
     if(!t.machine.empty()){EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;server.p=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(server.p!=nullptr,L"Connect to event service");}
-    Handle q{EvtQuery(server.p,t.channel.c_str(),query.c_str(),t.logFile?EvtQueryFilePath:EvtQueryChannelPath)};wincheck(q.p!=nullptr,L"Query selected event");
+    Handle q{EvtQuery(server.p,channel.c_str(),query.c_str(),t.logFile&&!viewRow?EvtQueryFilePath:EvtQueryChannelPath)};wincheck(q.p!=nullptr,L"Query selected event");
     Handle event{};DWORD count=0;wincheck(EvtNext(q.p,1,&event.p,3000,0,&count)!=FALSE,L"Retrieve selected event");
     Text message;
     if(Handle meta{EvtOpenPublisherMetadata(server.p,row.name.c_str(),nullptr,0,0)};meta.p){
@@ -145,7 +188,7 @@ Text eventGeneral(const Target& t,const Row& row){
                 if(LookupAccountSidW(t.machine.empty()?nullptr:t.machine.c_str(),v[EvtSystemUserID].SidVal,name,&a,domain,&b,&use))user=(*domain?Text(domain)+L"\\":Text{})+name;
                 else{LPWSTR s=nullptr;if(ConvertSidToStringSidW(v[EvtSystemUserID].SidVal,&s)){user=s;LocalFree(s);}}}}}
     auto& c=row.cells;auto cell=[&](size_t i){return i<c.size()?c[i]:Text{};};
-    return message+L"\r\n\r\nLog Name:\t"+t.channel+L"\r\nSource:\t\t"+row.name+L"\r\nLogged:\t\t"+cell(1)+L"\r\nEvent ID:\t"+cell(3)+L"\r\nTask Category:\t"+cell(4)+
+    return message+L"\r\n\r\nLog Name:\t"+channel+L"\r\nSource:\t\t"+row.name+L"\r\nLogged:\t\t"+cell(1)+L"\r\nEvent ID:\t"+cell(3)+L"\r\nTask Category:\t"+cell(4)+
         L"\r\nLevel:\t\t"+cell(0)+L"\r\nUser:\t\t"+(user.empty()?L"N/A":user)+L"\r\nComputer:\t"+computer;
 }
 }

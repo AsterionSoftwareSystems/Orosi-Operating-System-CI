@@ -7,7 +7,9 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <map>
+#include <set>
 #include <algorithm>
+#include "admx.hpp"
 namespace orosi {
 namespace {
 struct Handle{EVT_HANDLE p;~Handle(){if(p)EvtClose(p);}};
@@ -31,7 +33,8 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
     case Module::Information:return {L"Item",L"Category",L"Value"};
     case Module::Configuration:return {L"Startup item / service",L"Location / type",L"Command / state"};
-    case Module::Security:case Module::Policy:return {L"Policy",L"Scope",L"Security Setting"};
+    case Module::Security:return {L"Policy",L"Scope",L"Security Setting"};
+    case Module::Policy:return {L"Setting",L"State",L"Comment",L"Path"};
     case Module::Certificates:return {L"Issued To",L"Store / purpose",L"Expiration / issuer"};
     default:return {L"Name",L"Type",L"Description"};
     }
@@ -111,6 +114,39 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         int localPolicies=add(Module::Security,L"Local Policies",root);
         add(Module::Security,L"Audit Policy",localPolicies);nav.back().category=L"Audit Policy";
         add(Module::Security,L"User Rights Assignment",localPolicies);nav.back().category=L"User Rights Assignment";
+        return nav;
+    }
+    if(entry.id==Module::Policy){ // gpedit: Local Computer Policy > Computer/User Configuration > Software Settings | Windows Settings | Administrative Templates
+        int root=add(Module::Policy,L"Local Computer Policy",-1);nav.back().category=L"root";
+        std::shared_ptr<const AdmxBundle> defs;try{defs=policyDefinitions();}catch(const Failure&){}const AdmxBundle* bundle=defs.get();
+        auto display=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
+        auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;return c?c->parent:Text{};};
+        const Snapin* security=moduleSnapin(Module::Security);
+        // Both configuration roots always exist (as in Windows), each with Software Settings, Windows Settings and Administrative Templates.
+        for(auto cp:{std::pair<PolicyClass,const wchar_t*>{PolicyClass::Machine,L"Computer Configuration"},std::pair<PolicyClass,const wchar_t*>{PolicyClass::User,L"User Configuration"}}){
+            Text prefix=cp.first==PolicyClass::Machine?L"M:":L"U:";
+            int cfg=add(Module::Policy,cp.second,root);nav.back().category=prefix+L"cfg";
+            add(Module::Policy,L"Software Settings",cfg);nav.back().category=prefix+L"software";
+            int ws=add(Module::Policy,L"Windows Settings",cfg);nav.back().category=prefix+L"windows";
+            add(Module::Policy,cp.first==PolicyClass::Machine?L"Scripts (Startup/Shutdown)":L"Scripts (Logon/Logoff)",ws);nav.back().category=prefix+L"scripts";
+            if(security&&cp.first==PolicyClass::Machine){ // Security Settings: the Local Security Policy tree inside the editor, as on Windows
+                auto sec=navigation(*security,t);
+                if(!sec.empty()){int base=int(nav.size());nav.push_back({security,L"Security Settings",{},ws});nav.back().category=sec[0].category;
+                    for(size_t k=1;k<sec.size();++k){NavNode n=sec[k];n.parent=n.parent==0?base:base+n.parent;nav.push_back(n);}}}
+            int tmpl=add(Module::Policy,L"Administrative Templates",cfg);nav.back().category=prefix+L"templates";
+            std::set<Text> need; // categories referenced by this class's policies, plus every ancestor
+            if(bundle)for(auto& p:bundle->policies){if(!(p.policyClass==cp.first||p.policyClass==PolicyClass::Both))continue;
+                Text c=p.parentCategory;while(!c.empty()&&need.insert(c).second)c=parentOf(c);}
+            std::map<Text,int> nodeOf;std::set<Text> done;bool progress=true;
+            while(progress&&done.size()<need.size()){progress=false;
+                for(auto& cn:need){if(done.count(cn))continue;Text par=parentOf(cn);
+                    int parentIdx=par.empty()?tmpl:(nodeOf.count(par)?nodeOf[par]:-100);
+                    if(parentIdx==-100)continue; // parent category not placed yet
+                    int idx=add(Module::Policy,display(cn),parentIdx);nav.back().category=prefix+cn;nodeOf[cn]=idx;done.insert(cn);progress=true;}}
+            // A category whose parent chain never resolves (cycle or unknown parent) still gets a node, at the top.
+            for(auto& cn:need){if(done.count(cn))continue;add(Module::Policy,display(cn),tmpl);nav.back().category=prefix+cn;}
+            add(Module::Policy,L"All Settings",tmpl);nav.back().category=prefix+L"*";
+        }
         return nav;
     }
     Text title=entry.title;

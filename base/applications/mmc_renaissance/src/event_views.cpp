@@ -64,11 +64,11 @@ Text idCondition(const Text& list){
     Text out;for(auto& c:include)out+=(out.empty()?L"":L" or ")+c;if(!out.empty()&&!exclude.empty())out=L"("+out+L")";
     for(auto& c:exclude)out+=(out.empty()?L"":L" and ")+c;return out;}
 std::vector<Text> split(const Text& s,wchar_t sep){std::vector<Text> r;size_t a=0;while(a<=s.size()){size_t b=s.find(sep,a);if(b==Text::npos)b=s.size();auto t=trim(s.substr(a,b-a));if(!t.empty())r.push_back(t);a=b+1;}return r;}
-Text userSid(const Text& user){
+Text userSid(const Text& user,const Text& machine){
     if(user.rfind(L"S-1-",0)==0)return user;
-    DWORD sidSize=0,domain=0;SID_NAME_USE use;LookupAccountNameW(nullptr,user.c_str(),nullptr,&sidSize,nullptr,&domain,&use);
+    DWORD sidSize=0,domain=0;SID_NAME_USE use;LookupAccountNameW(machine.empty()?nullptr:machine.c_str(),user.c_str(),nullptr,&sidSize,nullptr,&domain,&use);
     if(!sidSize)throw Failure{L"User not found",ERROR_NONE_MAPPED,false};
-    std::vector<BYTE> sid(sidSize);Text d(domain,L'\0');if(!LookupAccountNameW(nullptr,user.c_str(),sid.data(),&sidSize,d.data(),&domain,&use))throw Failure{L"User not found",GetLastError(),false};
+    std::vector<BYTE> sid(sidSize);Text d(domain,L'\0');if(!LookupAccountNameW(machine.empty()?nullptr:machine.c_str(),user.c_str(),sid.data(),&sidSize,d.data(),&domain,&use))throw Failure{L"User not found",GetLastError(),false};
     LPWSTR text=nullptr;if(!ConvertSidToStringSidW(sid.data(),&text))throw Failure{L"User SID",GetLastError(),false};Text r=text;LocalFree(text);return r;}
 }
 void customViewDirectoryOverride(const Text& dir){storeOverride=dir;}
@@ -83,7 +83,7 @@ Text eventFilterXPath(const EventFilter& f){
     if(!sources.empty()){Text c;for(auto& s:sources){if(s.find(L'\'')!=Text::npos||s.find(L'"')!=Text::npos)throw Failure{L"Event source names cannot contain quotes",ERROR_INVALID_PARAMETER,false};
         c+=(c.empty()?L"":L" or ")+Text(L"@Name='")+s+L"'";}conditions.push_back(L"Provider["+c+L"]");}
     if(!trim(f.computer).empty()){Text c;for(auto& s:split(f.computer,L',')){if(s.find(L'\'')!=Text::npos)throw Failure{L"Computer names cannot contain quotes",ERROR_INVALID_PARAMETER,false};c+=(c.empty()?L"":L" or ")+Text(L"Computer='")+s+L"'";}conditions.push_back(L"("+c+L")");}
-    if(!trim(f.user).empty()){Text c;for(auto& s:split(f.user,L',')){auto sid=userSid(s);if(sid.find(L'\'')!=Text::npos)throw Failure{L"User SID",ERROR_INVALID_PARAMETER,false};c+=(c.empty()?L"":L" or ")+Text(L"@UserID='")+sid+L"'";}conditions.push_back(L"Security["+c+L"]");}
+    if(!trim(f.user).empty()){Text c;for(auto& s:split(f.user,L',')){auto sid=userSid(s,f.machine);if(sid.find(L'\'')!=Text::npos)throw Failure{L"User SID",ERROR_INVALID_PARAMETER,false};c+=(c.empty()?L"":L" or ")+Text(L"@UserID='")+sid+L"'";}conditions.push_back(L"Security["+c+L"]");}
     if(conditions.empty())return L"*";Text out=L"*[System[";for(size_t i=0;i<conditions.size();++i)out+=(i?L" and ":L"")+conditions[i];return out+L"]]";}
 Text eventQueryList(const std::vector<Text>& channels,const Text& xpath){
     if(channels.empty())throw Failure{L"Select at least one event log",ERROR_INVALID_PARAMETER,false};
@@ -188,6 +188,15 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
         for(auto p:periods)SendDlgItemMessageW(h,Logged,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(p));SendDlgItemMessageW(h,Logged,CB_SETCURSEL,0,0);
         for(int id:{Critical,Error,Warning,Information,Verbose})CheckDlgButton(h,id,BST_CHECKED);
         for(int id:{int(Name),int(Description),int(Logs),int(AllUsers),320,321,322})ShowWindow(GetDlgItem(h,id),model->create?SW_SHOW:SW_HIDE);
+        if(!model->create){ // Filter Current Log has no name, description, log list or All Users: close the gaps they leave
+            RECT u1{0,0,0,36},u2{0,0,0,58};MapDialogRect(h,&u1);MapDialogRect(h,&u2);int top=u1.bottom,list=u2.bottom;
+            RECT cap{0,0,0,236};MapDialogRect(h,&cap);RECT logged{0,0,0,43};MapDialogRect(h,&logged);
+            struct S{HWND dlg;int top,list,limit,logged;}s{h,top,list,cap.bottom,logged.bottom};
+            EnumChildWindows(h,[](HWND c,LPARAM p)->BOOL{auto* s=reinterpret_cast<S*>(p);HWND dlg=s->dlg;if(GetParent(c)!=dlg)return TRUE;
+                RECT r;GetWindowRect(c,&r);MapWindowPoints(nullptr,dlg,reinterpret_cast<POINT*>(&r),2);int dy=0;
+                if(r.top>=s->limit)dy=s->top+s->list;else if(r.top>=s->logged-2&&(GetWindowLongPtrW(c,GWL_STYLE)&WS_VISIBLE))dy=s->top;
+                if(dy)SetWindowPos(c,nullptr,r.left,r.top-dy,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);return TRUE;},reinterpret_cast<LPARAM>(&s));
+            RECT w;GetWindowRect(h,&w);SetWindowPos(h,nullptr,0,0,w.right-w.left,w.bottom-w.top-top-list,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);}
         if(model->create){CheckDlgButton(h,AllUsers,BST_CHECKED);
             try{auto channels=eventChannels(*model->target);for(auto& c:channels){auto i=SendDlgItemMessageW(h,Logs,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(c.c_str()));if(c==model->target->channel)SendDlgItemMessageW(h,Logs,LB_SETSEL,TRUE,i);}}catch(const Failure&){}}
         if(model->view&&!model->view->name.empty()){SetDlgItemTextW(h,Name,model->view->name.c_str());SetDlgItemTextW(h,Description,model->view->description.c_str());CheckDlgButton(h,AllUsers,model->view->allUsers?BST_CHECKED:BST_UNCHECKED);}
@@ -196,7 +205,7 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_COMMAND){
         if(LOWORD(w)==Manual){model->manual=IsDlgButtonChecked(h,Manual)==BST_CHECKED;
             if(model->manual&&readEdit(h,Xml).empty()){try{EventFilter f;f.levels=0;
-                    unsigned lv=0;for(int i=0;i<5;++i)if(IsDlgButtonChecked(h,Critical+i)==BST_CHECKED)lv|=1u<<(i+1);f.levels=lv;f.period=int(SendDlgItemMessageW(h,Logged,CB_GETCURSEL,0,0));f.ids=readEdit(h,Ids);f.sources=readEdit(h,Sources);f.user=readEdit(h,User);f.computer=readEdit(h,Computer);
+                    unsigned lv=0;for(int i=0;i<5;++i)if(IsDlgButtonChecked(h,Critical+i)==BST_CHECKED)lv|=1u<<(i+1);f.levels=lv;f.period=int(SendDlgItemMessageW(h,Logged,CB_GETCURSEL,0,0));f.ids=readEdit(h,Ids);f.sources=readEdit(h,Sources);f.user=readEdit(h,User);f.computer=readEdit(h,Computer);f.machine=model->target->machine;
                     auto x=eventFilterXPath(f);std::vector<Text> ch{model->target->channel};
                     SetDlgItemTextW(h,Xml,(model->create?eventQueryList(ch,x):x).c_str());}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Event Viewer",MB_ICONWARNING);}}
             manualMode(h,model->manual);return TRUE;}
@@ -208,7 +217,7 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
                 else channels.push_back(model->target->channel);
                 if(IsDlgButtonChecked(h,Manual)==BST_CHECKED)query=trim(readEdit(h,Xml));
                 else{EventFilter f;unsigned lv=0;for(int i=0;i<5;++i)if(IsDlgButtonChecked(h,Critical+i)==BST_CHECKED)lv|=1u<<(i+1);f.levels=lv;f.period=int(SendDlgItemMessageW(h,Logged,CB_GETCURSEL,0,0));
-                    f.ids=readEdit(h,Ids);f.sources=readEdit(h,Sources);f.user=readEdit(h,User);f.computer=readEdit(h,Computer);
+                    f.ids=readEdit(h,Ids);f.sources=readEdit(h,Sources);f.user=readEdit(h,User);f.computer=readEdit(h,Computer);f.machine=model->target->machine;
                     auto x=eventFilterXPath(f);query=model->create?eventQueryList(channels,x):x;}
                 if(model->create){if(model->view&&model->view->name.empty()){MessageBoxW(h,L"Enter a name for the custom view.",L"Create Custom View",MB_ICONWARNING);return TRUE;}
                     Text reason;if(!eventQueryValid(query,&reason)){MessageBoxW(h,(L"The query is not valid.\r\n"+reason).c_str(),L"Create Custom View",MB_ICONWARNING);return TRUE;}}
@@ -220,7 +229,7 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
             return TRUE;}
         if(LOWORD(w)==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}}
     return FALSE;}
-struct PropsModel{const Target* target;LogSettings s;};
+struct PropsModel{const Target* target;LogSettings s,saved;bool applied=false;};
 Text bytesText(ULONGLONG b){wchar_t t[64]{};if(b>=1024*1024)_snwprintf(t,64,L"%.2f MB (%I64u bytes)",double(b)/1048576.0,b);else _snwprintf(t,64,L"%.1f KB (%I64u bytes)",double(b)/1024.0,b);return t;}
 INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
     auto model=reinterpret_cast<PropsModel*>(GetWindowLongPtrW(h,DWLP_USER));
@@ -230,13 +239,18 @@ INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
         auto date=[&](const FILETIME& f){return (f.dwLowDateTime||f.dwHighDateTime)?localTime(f):Text{};};
         SetDlgItemTextW(h,404,(L"Created: "+date(s.created)+L"\r\nModified: "+date(s.modified)+L"\r\nAccessed: "+date(s.accessed)).c_str());
         SetDlgItemInt(h,405,UINT(s.maxBytes/1024),FALSE);CheckDlgButton(h,406,s.enabled?BST_CHECKED:BST_UNCHECKED);
-        CheckRadioButton(h,407,409,407+s.retention);if(s.classic)EnableWindow(GetDlgItem(h,406),FALSE);return TRUE;}
+        CheckRadioButton(h,407,409,407+s.retention);if(s.classic)EnableWindow(GetDlgItem(h,406),FALSE);EnableWindow(GetDlgItem(h,411),FALSE);return TRUE;}
+    if(m==WM_COMMAND&&(LOWORD(w)==405||LOWORD(w)==406||(LOWORD(w)>=407&&LOWORD(w)<=409))&&(HIWORD(w)==EN_CHANGE||HIWORD(w)==BN_CLICKED))EnableWindow(GetDlgItem(h,411),TRUE);
     if(m==WM_COMMAND){
-        if(LOWORD(w)==IDOK){BOOL ok=FALSE;UINT kb=GetDlgItemInt(h,405,&ok,FALSE);if(!ok||kb<1024||kb>1073741824u){MessageBoxW(h,L"Maximum log size must be between 1024 KB and 1073741824 KB.",L"Log Properties",MB_ICONWARNING);return TRUE;}
+        if(LOWORD(w)==IDOK||LOWORD(w)==411){BOOL ok=FALSE;UINT kb=GetDlgItemInt(h,405,&ok,FALSE);if(!ok||kb<1024||kb>1073741824u){MessageBoxW(h,L"Maximum log size must be between 1024 KB and 1073741824 KB.",L"Log Properties",MB_ICONWARNING);return TRUE;}
             model->s.maxBytes=ULONGLONG(kb)*1024;model->s.enabled=IsDlgButtonChecked(h,406)==BST_CHECKED;
-            for(int i=0;i<3;++i)if(IsDlgButtonChecked(h,407+i)==BST_CHECKED)model->s.retention=i;EndDialog(h,IDOK);return TRUE;}
-        if(LOWORD(w)==410){model->s.retention=0;if(MessageBoxW(h,L"Clear all events from this log?",L"Log Properties",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){
-                try{clearEventLog(*model->target,model->s.name,{});SetDlgItemTextW(h,403,L"0 events");}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Log Properties",MB_ICONERROR);}}
+            for(int i=0;i<3;++i)if(IsDlgButtonChecked(h,407+i)==BST_CHECKED)model->s.retention=i;
+            if(LOWORD(w)==411){try{writeLogSettings(*model->target,model->s);model->saved=model->s;model->applied=true;EnableWindow(GetDlgItem(h,411),FALSE);}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Log Properties",MB_ICONERROR);}return TRUE;}
+            EndDialog(h,IDOK);return TRUE;}
+        if(LOWORD(w)==410){model->s.retention=0;auto answer=MessageBoxW(h,L"Save the events in this log before clearing it?",(L"Clear Log - "+model->s.name).c_str(),MB_YESNOCANCEL|MB_ICONQUESTION);if(answer!=IDCANCEL){
+                try{Text backup;if(answer==IDYES){wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=L"Event log (*.evtx)\0*.evtx\0";of.lpstrDefExt=L"evtx";of.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_OVERWRITEPROMPT;
+                    if(!GetSaveFileNameW(&of))return TRUE;backup=path;}
+                    clearEventLog(*model->target,model->s.name,backup);SetDlgItemTextW(h,403,L"0 events");}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Log Properties",MB_ICONERROR);}}
             for(int i=0;i<3;++i)if(IsDlgButtonChecked(h,407+i)==BST_CHECKED)model->s.retention=i;return TRUE;}
         if(LOWORD(w)==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}}
     return FALSE;}
@@ -245,8 +259,8 @@ bool eventFilterDialog(HWND owner,const Target& t,bool createView,Text& query,Cu
     FilterModel model{&t,createView,query,view};
     if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(11),owner,filterProc,reinterpret_cast<LPARAM>(&model))!=IDOK)return false;query=model.query;return true;}
 bool showLogProperties(HWND owner,const Target& t,const Text& channel){
-    PropsModel model{&t,readLogSettings(t,channel)};auto before=model.s;
-    if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(12),owner,propsProc,reinterpret_cast<LPARAM>(&model))!=IDOK)return false;
-    if(model.s.maxBytes==before.maxBytes&&model.s.enabled==before.enabled&&model.s.retention==before.retention)return false;
+    PropsModel model{&t,readLogSettings(t,channel)};model.saved=model.s;
+    if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(12),owner,propsProc,reinterpret_cast<LPARAM>(&model))!=IDOK)return model.applied;
+    if(model.s.maxBytes==model.saved.maxBytes&&model.s.enabled==model.saved.enabled&&model.s.retention==model.saved.retention)return model.applied;
     writeLogSettings(t,model.s);return true;}
 }

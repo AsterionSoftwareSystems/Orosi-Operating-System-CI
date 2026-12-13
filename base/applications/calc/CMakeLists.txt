@@ -1,5 +1,5 @@
 # Orosi Calculator
-# C++20 Win32 application using Direct2D/DirectWrite
+# C++20 Win32 application
 # Baseline: b778f36d01e1 (Carlo Bramini's original + modern rewrite)
 # IEEE edition (MPFR_BACKEND=OFF)
 
@@ -21,14 +21,20 @@ add_library(calc_engine STATIC
     src/legacy_ieee.cpp
 )
 target_include_directories(calc_engine PUBLIC upstream src)
-target_compile_options(calc_engine PRIVATE /utf-8)
+set_property(TARGET calc_engine PROPERTY CXX_STANDARD 20)
+set_property(TARGET calc_engine PROPERTY CXX_STANDARD_REQUIRED ON)
+if(MSVC)
+  target_compile_options(calc_engine PRIVATE /utf-8)
+endif()
 
 # Graph and rates library
 add_library(calc_plot STATIC
     src/graph.cpp
     src/rates.cpp
 )
-target_link_libraries(calc_plot PUBLIC calc_engine gdi32 winhttp)
+set_property(TARGET calc_plot PROPERTY CXX_STANDARD 20)
+set_property(TARGET calc_plot PROPERTY CXX_STANDARD_REQUIRED ON)
+target_link_libraries(calc_plot PUBLIC calc_engine)
 
 # Main executable
 add_executable(calc
@@ -36,10 +42,12 @@ add_executable(calc
     "${CMAKE_CURRENT_BINARY_DIR}/app.rc"
 )
 set_module_type(calc win32gui UNICODE)
+set_property(TARGET calc PROPERTY CXX_STANDARD 20)
+set_property(TARGET calc PROPERTY CXX_STANDARD_REQUIRED ON)
 target_link_libraries(calc PRIVATE calc_plot calc_engine)
-target_link_libraries(calc PRIVATE cpprt cppstl)
+target_link_libraries(calc PRIVATE cppstl17 cpprt uuid)
 add_importlibs(calc
-    comctl32 gdi32 dwmapi uxtheme winhttp ole32 oleacc
+    advapi32 comctl32 gdi32 dwmapi uxtheme winhttp ole32 oleacc
     user32 kernel32 msvcrt ntdll
 )
 add_cd_file(TARGET calc DESTINATION reactos/system32 FOR all)

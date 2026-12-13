@@ -7967,14 +7967,12 @@ static LRESULT WINAPI repaint_parent_proc(HWND hwnd, UINT message, WPARAM wParam
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-/* The item's cell as laid out by autoarrange: its position plus the icon spacing. */
+/* The item's cell: its bounds (LVM_GETITEMPOSITION would give the centred icon, not the cell). */
 static void repaint_cell(HWND list, int item, RECT *cell)
 {
-    POINT pos = { 0, 0 };
-    DWORD spacing = (DWORD)SendMessageW(list, LVM_GETITEMSPACING, FALSE, 0);
-
-    SendMessageW(list, LVM_GETITEMPOSITION, item, (LPARAM)&pos);
-    SetRect(cell, pos.x, pos.y, pos.x + LOWORD(spacing), pos.y + HIWORD(spacing));
+    SetRect(cell, LVIR_BOUNDS, 0, 0, 0);
+    if (!SendMessageW(list, LVM_GETITEMRECT, item, (LPARAM)cell))
+        SetRectEmpty(cell);
 }
 
 /* TRUE when any pixel of the item's label rectangle differs from the list background. */
@@ -8045,16 +8043,21 @@ static void repaint_focus(HWND list, int item)
     SendMessageW(list, LVM_SETITEMSTATE, item, (LPARAM)&lvi);
 }
 
-static void test_ownerdata_icon_repaint(void)
+/* images: an image list and the default font, as a file list; otherwise no image list, a large font
+ * and double buffering, as the Character Map glyph grid */
+static void test_ownerdata_icon_repaint_cfg(BOOL images)
 {
     WNDCLASSW cls = { 0 };
     HWND parent, list;
     HIMAGELIST himl;
+    HFONT font = NULL;
     RECT rc;
     POINT pt;
     COLORREF back;
     BOOL pixels;
     int i;
+
+    trace("owner-data icon repaint, %s\n", images ? "image list" : "no images, large font, double buffered");
 
     cls.lpfnWndProc = repaint_parent_proc;
     cls.hInstance = GetModuleHandleW(NULL);
@@ -8079,9 +8082,19 @@ static void test_ownerdata_icon_repaint(void)
         return;
     }
 
-    himl = ImageList_Create(32, 32, ILC_COLOR32 | ILC_MASK, 1, 1);
-    ImageList_AddIcon(himl, LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION));
-    SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)himl);
+    if (images)
+    {
+        himl = ImageList_Create(32, 32, ILC_COLOR32 | ILC_MASK, 1, 1);
+        ImageList_AddIcon(himl, LoadIconW(NULL, (LPCWSTR)IDI_APPLICATION));
+        SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL, (LPARAM)himl);
+    }
+    else
+    {
+        font = CreateFontW(-28, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"MS Shell Dlg");
+        SendMessageW(list, WM_SETFONT, (WPARAM)font, FALSE);
+        SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_DOUBLEBUFFER, LVS_EX_DOUBLEBUFFER);
+    }
     SendMessageW(list, LVM_SETICONSPACING, 0, MAKELONG(REPAINT_CELL_CX, REPAINT_CELL_CY));
     SendMessageW(list, LVM_SETITEMCOUNT, REPAINT_ITEMS, 0);
     back = (COLORREF)SendMessageW(list, LVM_GETBKCOLOR, 0, 0);
@@ -8133,7 +8146,15 @@ static void test_ownerdata_icon_repaint(void)
     repaint_check(list, "hover 12 below focused", pixels, back);
 
     DestroyWindow(parent);
+    if (font)
+        DeleteObject(font);
     UnregisterClassW(cls.lpszClassName, cls.hInstance);
+}
+
+static void test_ownerdata_icon_repaint(void)
+{
+    test_ownerdata_icon_repaint_cfg(TRUE);
+    test_ownerdata_icon_repaint_cfg(FALSE);
 }
 
 START_TEST(listview)

@@ -66,7 +66,7 @@ public:
     bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
-    HWND tree{},list{},search{},status{},label{},chart{},preview{};std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;std::vector<std::pair<GUID,int>> guidIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
+    HWND tree{},list{},search{},status{},label{},chart{},preview{},tabs{};std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;std::vector<std::pair<GUID,int>> guidIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
     Rows rows;std::vector<size_t> shown;Text failure;bool loading=false,live=false;
     Microsoft::WRL::ComPtr<IAccPropServices> acc;
     HWND child(int id,const wchar_t* cls,const wchar_t* title,DWORD style){
@@ -76,7 +76,7 @@ private:
     void fonts(){
         HFONT next=CreateFontW(-MulDiv(10,dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
         wincheck(next!=nullptr,L"Create console font");
-        for(HWND c:{tree,list,search,status,label,preview})SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(next),TRUE);
+        for(HWND c:{tree,list,search,status,label,preview,tabs})SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(next),TRUE);
         if(font)DeleteObject(font);font=next;
     }
     void theme(){
@@ -100,6 +100,7 @@ private:
         search=child(Search,L"EDIT",L"",ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP);SendMessageW(search,EM_SETLIMITTEXT,256,0);
         chart=child(105,L"STATIC",L"Total processor utilization",SS_OWNERDRAW);ShowWindow(chart,SW_HIDE);
         preview=child(106,L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_BORDER|WS_TABSTOP);ShowWindow(preview,SW_HIDE);
+        tabs=child(107,WC_TABCONTROLW,L"Event detail",WS_TABSTOP);{TCITEMW it{TCIF_TEXT};it.pszText=const_cast<LPWSTR>(L"General");TabCtrl_InsertItem(tabs,0,&it);it.pszText=const_cast<LPWSTR>(L"Details");TabCtrl_InsertItem(tabs,1,&it);}ShowWindow(tabs,SW_HIDE);
         label=child(FilterLabel,L"STATIC",L"Filter results",SS_CENTERIMAGE);status=child(Status,L"STATIC",L"",SS_CENTERIMAGE|SS_PATHELLIPSIS);
         if(SUCCEEDED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&acc)))){
             for(auto [c,name]:{std::pair{tree,L"Management modules"},std::pair{list,L"Results"},std::pair{search,L"Filter results"},std::pair{status,L"Query status"}})
@@ -153,7 +154,7 @@ private:
     }
     void showPreview(){
         if(active->id!=Module::Events)return;Text text;
-        if(auto r=selected()){try{text=eventGeneral(target,*r);}catch(const Failure& f){text=describe(f);}}
+        if(auto r=selected()){try{text=TabCtrl_GetCurSel(tabs)==1?eventDetails(target,*r):eventGeneral(target,*r);}catch(const Failure& f){text=describe(f);}}
         SetWindowTextW(preview,text.c_str());
     }
     static Text identity(const Row& r){Text result;constexpr wchar_t hex[]=L"0123456789abcdef";for(BYTE b:r.identity){result+=hex[b>>4];result+=hex[b&15];}return result;}
@@ -202,9 +203,9 @@ private:
         MoveWindow(label,margin,0,px(96),top,TRUE);MoveWindow(search,px(107),margin,std::max(1,w-px(117)),px(26),TRUE);
         MoveWindow(tree,margin,top,nav-margin,body,TRUE);int plot=active->id==Module::Performance?std::min(px(160),body/3):0;
         ShowWindow(chart,plot?SW_SHOWNA:SW_HIDE);if(plot)MoveWindow(chart,nav+margin,top,std::max(1,w-nav-2*margin),plot,TRUE);
-        int pane=active->id==Module::Events?std::max(px(120),(body-plot)*2/5):0;ShowWindow(preview,pane?SW_SHOWNA:SW_HIDE);
+        int pane=active->id==Module::Events?std::max(px(120),(body-plot)*2/5):0;ShowWindow(preview,pane?SW_SHOWNA:SW_HIDE);ShowWindow(tabs,pane?SW_SHOWNA:SW_HIDE);int tab=px(26);
         MoveWindow(list,nav+margin,top+plot,std::max(1,w-nav-2*margin),std::max(1,body-plot-pane),TRUE);
-        if(pane)MoveWindow(preview,nav+margin,top+body-pane+px(4),std::max(1,w-nav-2*margin),std::max(1,pane-px(4)),TRUE);
+        if(pane){MoveWindow(tabs,nav+margin,top+body-pane+px(4),std::max(1,w-nav-2*margin),tab,TRUE);MoveWindow(preview,nav+margin,top+body-pane+px(4)+tab,std::max(1,w-nav-2*margin),std::max(1,pane-px(4)-tab),TRUE);}
         MoveWindow(status,margin,ht-bottom,w-2*margin,bottom,TRUE);
         if(pendingView.columns[0]>0&&columns==3){for(int i=0;i<3;++i)ListView_SetColumnWidth(list,i,px(pendingView.columns[i]));return;}
         auto width=std::max(w-nav-px(42),px(330));
@@ -366,6 +367,7 @@ private:
                 KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
                 target.view=node.view;activeViewFile=node.viewFile;target.query.clear();
                 if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed){setColumns();syncListIcons();}cpu.reset();layout();refresh();}
+            if(n->idFrom==107&&n->code==TCN_SELCHANGE)showPreview();
             if(n->idFrom==List&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&(c->uNewState&LVIS_SELECTED)&&!(c->uOldState&LVIS_SELECTED))showPreview();}
             if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;
                 if((item.mask&LVIF_IMAGE)&&item.iItem>=0&&size_t(item.iItem)<shown.size())item.iImage=active->id==Module::Devices?rowIcon(rows[shown[item.iItem]]):active->id==Module::Events?levelImage(rows[shown[item.iItem]]):I_IMAGENONE;
@@ -389,7 +391,7 @@ public:~Window(){if(font)DeleteObject(font);if(brush)DeleteObject(brush);if(icon
 };
 }
 int show(const Snapin& s,Target target,WorkspaceView view){
-    INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_TREEVIEW_CLASSES|ICC_LISTVIEW_CLASSES};wincheck(InitCommonControlsEx(&cc)!=0,L"Initialize common controls");
+    INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_TREEVIEW_CLASSES|ICC_LISTVIEW_CLASSES|ICC_TAB_CLASSES};wincheck(InitCommonControlsEx(&cc)!=0,L"Initialize common controls");
     bool maximized=view.maximized;Window app(s,std::move(target),std::move(view));WNDCLASSW wc{};wc.lpfnWndProc=Window::proc;wc.hInstance=GetModuleHandleW(nullptr);wc.hIcon=LoadIconW(wc.hInstance,MAKEINTRESOURCEW(1));wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"Orosi.ManagementConsole";wc.lpszMenuName=MAKEINTRESOURCEW(1);
     wincheck(RegisterClassW(&wc)!=0,L"Register console window");
     auto h=CreateWindowW(wc.lpszClassName,L"Orosi Management Console",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1000,680,nullptr,nullptr,wc.hInstance,&app);

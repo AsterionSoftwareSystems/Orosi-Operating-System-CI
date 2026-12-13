@@ -229,7 +229,7 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
             return TRUE;}
         if(LOWORD(w)==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}}
     return FALSE;}
-struct PropsModel{const Target* target;LogSettings s;};
+struct PropsModel{const Target* target;LogSettings s,saved;bool applied=false;};
 Text bytesText(ULONGLONG b){wchar_t t[64]{};if(b>=1024*1024)_snwprintf(t,64,L"%.2f MB (%I64u bytes)",double(b)/1048576.0,b);else _snwprintf(t,64,L"%.1f KB (%I64u bytes)",double(b)/1024.0,b);return t;}
 INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
     auto model=reinterpret_cast<PropsModel*>(GetWindowLongPtrW(h,DWLP_USER));
@@ -239,11 +239,14 @@ INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
         auto date=[&](const FILETIME& f){return (f.dwLowDateTime||f.dwHighDateTime)?localTime(f):Text{};};
         SetDlgItemTextW(h,404,(L"Created: "+date(s.created)+L"\r\nModified: "+date(s.modified)+L"\r\nAccessed: "+date(s.accessed)).c_str());
         SetDlgItemInt(h,405,UINT(s.maxBytes/1024),FALSE);CheckDlgButton(h,406,s.enabled?BST_CHECKED:BST_UNCHECKED);
-        CheckRadioButton(h,407,409,407+s.retention);if(s.classic)EnableWindow(GetDlgItem(h,406),FALSE);return TRUE;}
+        CheckRadioButton(h,407,409,407+s.retention);if(s.classic)EnableWindow(GetDlgItem(h,406),FALSE);EnableWindow(GetDlgItem(h,411),FALSE);return TRUE;}
+    if(m==WM_COMMAND&&(LOWORD(w)==405||LOWORD(w)==406||(LOWORD(w)>=407&&LOWORD(w)<=409))&&(HIWORD(w)==EN_CHANGE||HIWORD(w)==BN_CLICKED))EnableWindow(GetDlgItem(h,411),TRUE);
     if(m==WM_COMMAND){
-        if(LOWORD(w)==IDOK){BOOL ok=FALSE;UINT kb=GetDlgItemInt(h,405,&ok,FALSE);if(!ok||kb<1024||kb>1073741824u){MessageBoxW(h,L"Maximum log size must be between 1024 KB and 1073741824 KB.",L"Log Properties",MB_ICONWARNING);return TRUE;}
+        if(LOWORD(w)==IDOK||LOWORD(w)==411){BOOL ok=FALSE;UINT kb=GetDlgItemInt(h,405,&ok,FALSE);if(!ok||kb<1024||kb>1073741824u){MessageBoxW(h,L"Maximum log size must be between 1024 KB and 1073741824 KB.",L"Log Properties",MB_ICONWARNING);return TRUE;}
             model->s.maxBytes=ULONGLONG(kb)*1024;model->s.enabled=IsDlgButtonChecked(h,406)==BST_CHECKED;
-            for(int i=0;i<3;++i)if(IsDlgButtonChecked(h,407+i)==BST_CHECKED)model->s.retention=i;EndDialog(h,IDOK);return TRUE;}
+            for(int i=0;i<3;++i)if(IsDlgButtonChecked(h,407+i)==BST_CHECKED)model->s.retention=i;
+            if(LOWORD(w)==411){try{writeLogSettings(*model->target,model->s);model->saved=model->s;model->applied=true;EnableWindow(GetDlgItem(h,411),FALSE);}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Log Properties",MB_ICONERROR);}return TRUE;}
+            EndDialog(h,IDOK);return TRUE;}
         if(LOWORD(w)==410){model->s.retention=0;auto answer=MessageBoxW(h,L"Save the events in this log before clearing it?",(L"Clear Log - "+model->s.name).c_str(),MB_YESNOCANCEL|MB_ICONQUESTION);if(answer!=IDCANCEL){
                 try{Text backup;if(answer==IDYES){wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=L"Event log (*.evtx)\0*.evtx\0";of.lpstrDefExt=L"evtx";of.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_OVERWRITEPROMPT;
                     if(!GetSaveFileNameW(&of))return TRUE;backup=path;}
@@ -256,8 +259,8 @@ bool eventFilterDialog(HWND owner,const Target& t,bool createView,Text& query,Cu
     FilterModel model{&t,createView,query,view};
     if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(11),owner,filterProc,reinterpret_cast<LPARAM>(&model))!=IDOK)return false;query=model.query;return true;}
 bool showLogProperties(HWND owner,const Target& t,const Text& channel){
-    PropsModel model{&t,readLogSettings(t,channel)};auto before=model.s;
-    if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(12),owner,propsProc,reinterpret_cast<LPARAM>(&model))!=IDOK)return false;
-    if(model.s.maxBytes==before.maxBytes&&model.s.enabled==before.enabled&&model.s.retention==before.retention)return false;
+    PropsModel model{&t,readLogSettings(t,channel)};model.saved=model.s;
+    if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(12),owner,propsProc,reinterpret_cast<LPARAM>(&model))!=IDOK)return model.applied;
+    if(model.s.maxBytes==model.saved.maxBytes&&model.s.enabled==model.saved.enabled&&model.s.retention==model.saved.retention)return model.applied;
     writeLogSettings(t,model.s);return true;}
 }

@@ -5,6 +5,7 @@
 #include "gp_dialogs.hpp"
 #include "event_views.hpp"
 #include "secpol.hpp"
+#include "lusrmgr.hpp"
 #include <commctrl.h>
 #include <setupapi.h>
 #include <commdlg.h>
@@ -125,7 +126,9 @@ private:
         Text host=target.machine.empty()?Text{}:L"\\\\"+target.machine;GUID g{};DWORD n=0;int i=-1;
         if(!r.type.empty()&&SetupDiClassGuidsFromNameExW(r.type.c_str(),&g,1,&n,host.empty()?nullptr:host.c_str(),nullptr)&&n)i=addClassIcon(g);
         rowIcons.push_back({r.type,i});return i;}
-    void syncListIcons(){ListView_SetImageList(list,active->id==Module::Devices?iconList():nullptr,LVSIL_SMALL);}
+    HIMAGELIST accounts=nullptr; // Local Users and Groups: the user and group icons (20, 21)
+    HIMAGELIST accountIcons(){if(!accounts){int cx=MulDiv(16,dpi,96);accounts=ImageList_Create(cx,cx,ILC_COLOR32|ILC_MASK,2,0);for(int id:{20,21}){HICON i=static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(id),IMAGE_ICON,cx,cx,LR_DEFAULTCOLOR));ImageList_AddIcon(accounts,i);if(i)DestroyIcon(i);}}return accounts;}
+    void syncListIcons(){ListView_SetImageList(list,active->id==Module::Devices?iconList():active->id==Module::Users?accountIcons():nullptr,LVSIL_SMALL);}
     void loadIcons(){
         TreeView_SetImageList(tree,nullptr,TVSIL_NORMAL);ListView_SetImageList(list,nullptr,LVSIL_SMALL);if(icons){ImageList_Destroy(icons);icons=nullptr;}
         rowIcons.clear();guidIcons.clear();navIcon.assign(nav.size(),-1);static const GUID none{};
@@ -151,6 +154,7 @@ private:
     void setColumns(){
         auto names=columnsFor(active->id);while(columns)ListView_DeleteColumn(list,--columns);
         if(active->id==Module::Security&&(category==L"root"||category==L"Account Policies"||category==L"Local Policies"))names={L"Name",L"Description"}; // folder nodes, as on Windows
+        if(active->id==Module::Users)names=category==L"root"?std::vector<const wchar_t*>{L"Name"}:category==L"Group"?std::vector<const wchar_t*>{L"Name",L"Description"}:names;
         for(auto n:names){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=160;col.pszText=const_cast<LPWSTR>(n);ListView_InsertColumn(list,int(columns),&col);++columns;}
         if(active->id==Module::Policy){int widths[4]={300,110,80,standardView?240:0};for(int i=0;i<4;++i)ListView_SetColumnWidth(list,i,MulDiv(widths[i],dpi,96));} // Extended hides Path, as Windows does
     }
@@ -265,8 +269,17 @@ private:
         if((id==MountFolder||id==UnmountFolder)&&active->id==Module::Disks){manageObject(h,id,target,selected());refresh();return;}
         if(id>=DiskInitialize&&id<=DiskLetter){if(active->id==Module::Disks){manageObject(h,id,target,selected());refresh();}return;}
         if(id>=NewTask&&id<=DeleteTaskFolder){if(active->id==Module::Tasks){manageObject(h,id,target,selected());refresh();}return;}
+        if(active->id==Module::Users&&(id==CreateGroup||id==NewUser||id==AddToGroup||id==SetPasswordCmd||id==DeleteAccount||id==RenameAccount)){
+            try{bool done=false;auto r=selected();
+                if(id==NewUser)done=newUserDialog(h,target);else if(id==CreateGroup)done=newGroupDialog(h,target);
+                else if(r&&id==AddToGroup&&r->type==L"Group")done=addToGroupDialog(h,target,r->name);
+                else if(r&&id==SetPasswordCmd&&r->type==L"User")done=setPasswordDialog(h,target,r->name);
+                else if(r&&id==DeleteAccount&&r->value!=L"folder")done=deleteAccountDialog(h,target,r->name,r->type==L"Group");
+                else if(r&&id==RenameAccount&&r->value!=L"folder")done=renameAccountDialog(h,target,r->name,r->type==L"Group");
+                if(done)refresh();}
+            catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Local Users and Groups",MB_ICONERROR);}return;}
         if(id>=CreateGroup&&id<=EndTask){
-            Module applies=id<=RemoveMember?Module::Users:id==CreateShare?Module::Shares:id<=DisableDevice?Module::Devices:Module::Tasks;
+            Module applies=id<=AddToGroup?Module::Users:id==CreateShare?Module::Shares:id<=DisableDevice?Module::Devices:Module::Tasks;
             if(active->id==applies){manageObject(h,id,target,selected());refresh();}return;}
         // Performance Monitor: Add Counters dialog, and removing the selected counter (its row identity is the counter path)
         if((id==235||id==236)&&active->id==Module::Performance&&target.machine.empty()){
@@ -305,6 +318,9 @@ private:
                 for(size_t i:shown){if(rows[i].identity.empty()||rows[i].cells.size()<3||rows[i].value==L"folder")continue;if(&rows[i]==me)k=walk.size();walk.push_back(rows[i]);}
                 if(!walk.empty()){try{if(showPolicyProperties(h,target,walk,k))refresh();}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Group Policy Editor",MB_ICONERROR);}}return;}
         }
+        if(id==Properties&&active->id==Module::Users){
+            if(row->value==L"folder"){Text cat(reinterpret_cast<const wchar_t*>(row->identity.data()),row->identity.size()/sizeof(wchar_t));selectCategory(cat==L"Users"?L"User":L"Group");return;}
+            try{if(row->type==L"Group"?showGroupProperties(h,target,row->name):showUserProperties(h,target,row->name))refresh();}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Local Users and Groups",MB_ICONERROR);}return;}
         if(id==Properties&&active->id==Module::Security){
             if(row->value==L"folder"){Text cat(reinterpret_cast<const wchar_t*>(row->identity.data()),row->identity.size()/sizeof(wchar_t));selectCategory(cat);return;}
             try{if(showSecurityProperties(h,target,*row))refresh();}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Local Security Policy",MB_ICONERROR);}return;}
@@ -360,8 +376,9 @@ private:
             EnableMenuItem(menu,231,MF_BYCOMMAND|(active->id==Module::Policy&&selected()?MF_ENABLED:MF_GRAYED));
             for(int id:{260,261,262})EnableMenuItem(menu,id,MF_BYCOMMAND|(active->id==Module::Policy?MF_ENABLED:MF_GRAYED));CheckMenuItem(menu,260,MF_BYCOMMAND|(policyFilter.on?MF_CHECKED:MF_UNCHECKED));
             for(int cmd:{MountFolder,UnmountFolder})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Disks&&target.machine.empty()&&selected()&&selected()->type==L"Volume"?MF_ENABLED:MF_GRAYED));
+            {auto r=selected();bool users=active->id==Module::Users&&r&&r->value!=L"folder";EnableMenuItem(menu,SetPasswordCmd,MF_BYCOMMAND|(users&&r->type==L"User"?MF_ENABLED:MF_GRAYED));for(int c:{int(DeleteAccount),int(RenameAccount)})EnableMenuItem(menu,c,MF_BYCOMMAND|(users?MF_ENABLED:MF_GRAYED));}
             for(int cmd=CreateGroup;cmd<=EndTask;++cmd){
-                bool yes=cmd==CreateGroup?active->id==Module::Users:cmd<=RemoveMember?(active->id==Module::Users&&selected()&&selected()->type==L"Group"):
+                bool yes=cmd==CreateGroup||cmd==NewUser?active->id==Module::Users:cmd==AddToGroup?(active->id==Module::Users&&selected()&&selected()->type==L"Group"):
                     cmd==CreateShare?active->id==Module::Shares:cmd<=DisableDevice?(active->id==Module::Devices&&selected()&&target.machine.empty()):
                     (active->id==Module::Tasks&&selected());
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
@@ -388,11 +405,11 @@ private:
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];
                 KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
                 target.view=node.view;activeViewFile=node.viewFile;target.query.clear();
-                if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed||active->id==Module::Security){setColumns();syncListIcons();}cpu.reset();layout();refresh();}
+                if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed||active->id==Module::Security||active->id==Module::Users){setColumns();syncListIcons();}cpu.reset();layout();refresh();}
             if(n->idFrom==107&&n->code==TCN_SELCHANGE){standardView=TabCtrl_GetCurSel(tabs)==1;setColumns();layout();showPreview();InvalidateRect(list,nullptr,FALSE);}
             if(n->idFrom==List&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&(c->uNewState&LVIS_SELECTED)&&!(c->uOldState&LVIS_SELECTED))showPreview();}
             if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;
-                if((item.mask&LVIF_IMAGE)&&item.iItem>=0&&size_t(item.iItem)<shown.size())item.iImage=active->id==Module::Devices?rowIcon(rows[shown[item.iItem]]):I_IMAGENONE;
+                if((item.mask&LVIF_IMAGE)&&item.iItem>=0&&size_t(item.iItem)<shown.size())item.iImage=active->id==Module::Devices?rowIcon(rows[shown[item.iItem]]):active->id==Module::Users&&rows[shown[item.iItem]].value!=L"folder"?(rows[shown[item.iItem]].type==L"Group"?1:0):I_IMAGENONE;
                 if((item.mask&LVIF_TEXT)&&item.iItem>=0&&size_t(item.iItem)<shown.size()){auto& r=rows[shown[item.iItem]];static const Text none;size_t k=size_t(item.iSubItem);
                     auto& s=!r.cells.empty()?(k<r.cells.size()?r.cells[k]:none):k==0?r.name:k==1?r.type:k==2?r.value:none;lstrcpynW(item.pszText,s.c_str(),item.cchTextMax);}}
             if(n->idFrom==List&&(n->code==NM_DBLCLK||n->code==NM_RETURN))command(Properties);return 0;}
@@ -409,7 +426,7 @@ private:
         case WM_DESTROY:{std::lock_guard guard(worker->lock);worker->quit=true;++worker->serial;worker->cv.notify_one();PostQuitMessage(0);return 0;}
         }return DefWindowProcW(h,m,w,l);
     }
-public:~Window(){if(font)DeleteObject(font);if(brush)DeleteObject(brush);if(icons)ImageList_Destroy(icons);}
+public:~Window(){if(font)DeleteObject(font);if(brush)DeleteObject(brush);if(icons)ImageList_Destroy(icons);if(accounts)ImageList_Destroy(accounts);}
 };
 }
 int show(const Snapin& s,Target target,WorkspaceView view){

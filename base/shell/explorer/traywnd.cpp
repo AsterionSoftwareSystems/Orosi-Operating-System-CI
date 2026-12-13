@@ -879,7 +879,7 @@ UpdateDarkModeProp(HWND hwnd)
 {
     DWORD dwLight = 1, cb = sizeof(dwLight);
 
-    SHGetValueW(HKEY_CURRENT_USER, L"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+    SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                 L"SystemUsesLightTheme", NULL, &dwLight, &cb);
     if (dwLight == 0)
         SetPropW(hwnd, L"ReactOS.Dwm.ImmersiveDarkMode", (HANDLE)(INT_PTR)1);

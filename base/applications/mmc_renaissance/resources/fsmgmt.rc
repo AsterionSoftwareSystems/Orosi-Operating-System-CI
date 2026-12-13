@@ -1,6 +1,8 @@
 // Orosi: Shared Folders (fsmgmt.msc) dialogs as on Windows 11: the Create A Shared Folder Wizard
-// (90-94), Offline Settings (95) and the General page of a share's properties (96). Ids 90-96.
-90 DIALOGEX 0,0,317,193
+// (110-114), Offline Settings (115), the General page of a share's properties (116), Select Computer
+// (117), Add/Remove Columns (118), Customize View (119) and Options (130). Blocks 110-119 and 130-139
+// are this module's in management-renaissance/ID-RANGES.md.
+110 DIALOGEX 0,0,317,193
 STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
 CAPTION "Create A Shared Folder Wizard"
 FONT 8,"MS Shell Dlg"
@@ -10,7 +12,7 @@ BEGIN
  LTEXT "This wizard helps you share a computer folder so that it can be accessed by people on other computers in your network or workgroup.",-1,115,40,195,26
  LTEXT "Click Next to continue.",-1,115,176,195,9
 END
-91 DIALOGEX 0,0,317,143
+111 DIALOGEX 0,0,317,143
 STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
 CAPTION "Create A Shared Folder Wizard"
 FONT 8,"MS Shell Dlg"
@@ -24,7 +26,7 @@ BEGIN
  LTEXT "Example:",-1,14,80,70,9
  LTEXT "C:\\Docs\\Public",-1,90,80,150,9
 END
-92 DIALOGEX 0,0,317,143
+112 DIALOGEX 0,0,317,143
 STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
 CAPTION "Create A Shared Folder Wizard"
 FONT 8,"MS Shell Dlg"
@@ -40,7 +42,7 @@ BEGIN
  EDITTEXT 9204,90,85,160,12,ES_AUTOHSCROLL|ES_READONLY
  PUSHBUTTON "&Change...",9205,256,84,50,14
 END
-93 DIALOGEX 0,0,317,143
+113 DIALOGEX 0,0,317,143
 STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
 CAPTION "Create A Shared Folder Wizard"
 FONT 8,"MS Shell Dlg"
@@ -53,7 +55,7 @@ BEGIN
  PUSHBUTTON "C&ustom...",9305,36,70,60,14,WS_GROUP
  LTEXT "By default, only share permissions are set on this folder. To control local access permissions to this folder or objects within the folder, click Custom... and then modify the permissions on the Security tab to apply specific permissions on the folder.",-1,14,92,292,34
 END
-94 DIALOGEX 0,0,317,193
+114 DIALOGEX 0,0,317,193
 STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
 CAPTION "Create A Shared Folder Wizard"
 FONT 8,"MS Shell Dlg"
@@ -67,7 +69,7 @@ BEGIN
  AUTOCHECKBOX "When I click Finish, run the wizard again to share another folder",9403,115,136,195,18,BS_MULTILINE
  LTEXT "To close this wizard, click Finish.",-1,115,176,195,9
 END
-95 DIALOGEX 0,0,272,170
+115 DIALOGEX 0,0,272,170
 STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "Offline Settings"
 FONT 8,"MS Shell Dlg"
@@ -81,7 +83,7 @@ BEGIN
  DEFPUSHBUTTON "OK",IDOK,154,150,54,14
  PUSHBUTTON "Cancel",IDCANCEL,212,150,54,14
 END
-96 DIALOGEX 0,0,252,218
+116 DIALOGEX 0,0,252,218
 STYLE DS_SHELLFONT|WS_CHILD|WS_CAPTION
 CAPTION "General"
 FONT 8,"MS Shell Dlg"
@@ -100,7 +102,7 @@ BEGIN
  LTEXT "To modify how people use the content while offline, click Offline Settings.",-1,7,132,160,18
  PUSHBUTTON "O&ffline Settings...",9608,172,131,73,14
 END
-97 DIALOGEX 0,0,300,112
+117 DIALOGEX 0,0,300,112
 STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "Select Computer"
 FONT 8,"MS Shell Dlg"
@@ -113,7 +115,7 @@ BEGIN
  DEFPUSHBUTTON "OK",IDOK,182,90,54,14
  PUSHBUTTON "Cancel",IDCANCEL,240,90,54,14
 END
-98 DIALOGEX 0,0,240,180
+118 DIALOGEX 0,0,240,180
 STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "Add/Remove Columns"
 FONT 8,"MS Shell Dlg"
@@ -126,7 +128,7 @@ BEGIN
  DEFPUSHBUTTON "OK",IDOK,125,158,50,14
  PUSHBUTTON "Cancel",IDCANCEL,183,158,50,14
 END
-99 DIALOGEX 0,0,240,150
+119 DIALOGEX 0,0,240,150
 STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "Customize View"
 FONT 8,"MS Shell Dlg"
@@ -141,7 +143,7 @@ BEGIN
  AUTOCHECKBOX "Descri&ption bar",9905,14,106,200,10
  DEFPUSHBUTTON "OK",IDOK,179,130,54,14
 END
-89 DIALOGEX 0,0,240,110
+130 DIALOGEX 0,0,240,110
 STYLE DS_SHELLFONT|DS_MODALFRAME|DS_CENTER|WS_POPUP|WS_CAPTION|WS_SYSMENU
 CAPTION "Options"
 FONT 8,"MS Shell Dlg"

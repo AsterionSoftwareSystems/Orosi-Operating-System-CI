@@ -13,7 +13,7 @@
 namespace orosi::fsmgmt {
 namespace {
 enum Id{TreeId=100,ListId,ToolId,StatusId,
-    CmdExit=500,CmdOptions,CmdNewShare,CmdRefresh,CmdExport,CmdHelp,CmdHelpTopics,CmdAbout,CmdOpen,CmdStop,CmdProperties,
+    CmdExit=450,CmdOptions,CmdNewShare,CmdRefresh,CmdExport,CmdHelp,CmdHelpTopics,CmdAbout,CmdOpen,CmdStop,CmdProperties,
     CmdCloseSession,CmdCloseAllSessions,CmdCloseFile,CmdCloseAllFiles,CmdConnect,CmdColumns,CmdLarge,CmdSmall,CmdList,CmdDetail,CmdCustomize,
     CmdBack,CmdForward,CmdUp,CmdTree};
 enum Node{Root,Shares,Sessions,Files};
@@ -174,7 +174,7 @@ private:
     void command(UINT id){Row* r=selected();
         switch(id){
         case CmdExit:DestroyWindow(h);return;
-        case CmdOptions:DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(89),h,optionsProc,LPARAM(this));return;
+        case CmdOptions:DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(130),h,optionsProc,LPARAM(this));return;
         case CmdNewShare:if(showNewShareWizard(h,target)){if(node!=Shares)go(Shares);else fill();}return;
         case CmdRefresh:fill();return;
         case CmdExport:exportList();return;
@@ -196,11 +196,11 @@ private:
             closeFile(target,r->id);fill();return;
         case CmdCloseAllFiles:if(MessageBoxW(h,L"Are you sure you wish to close all open files?",L"Shared Folders",MB_YESNO|MB_ICONQUESTION)!=IDYES)return;
             for(auto& f:rows)closeFile(target,f.id);fill();return;
-        case CmdConnect:if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(97),h,computerProc,LPARAM(this))==IDOK){buildTree();go(node,false);}return;
-        case CmdColumns:if(node!=Root&&DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(98),h,columnsProc,LPARAM(this))==IDOK){save();fill();}return;
+        case CmdConnect:if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(117),h,computerProc,LPARAM(this))==IDOK){buildTree();go(node,false);}return;
+        case CmdColumns:if(node!=Root&&DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(118),h,columnsProc,LPARAM(this))==IDOK){save();fill();}return;
         case CmdLarge:case CmdSmall:case CmdList:case CmdDetail:{const DWORD modes[]={LV_VIEW_ICON,LV_VIEW_SMALLICON,LV_VIEW_LIST,LV_VIEW_DETAILS};
             viewMode=modes[id-CmdLarge];ListView_SetView(list,viewMode);save();return;}
-        case CmdCustomize:DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(99),h,customizeProc,LPARAM(this));save();menus();layout();return;
+        case CmdCustomize:DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(119),h,customizeProc,LPARAM(this));save();menus();layout();return;
         case CmdBack:if(at>0){--at;go(history[at],false);}return;
         case CmdForward:if(at+1<history.size()){++at;go(history[at],false);}return;
         case CmdUp:if(node!=Root)go(Root);return;

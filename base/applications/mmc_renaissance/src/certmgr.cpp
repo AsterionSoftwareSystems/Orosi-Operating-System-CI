@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Certificates (Orosi): certmgr.msc / certlm.msc with the Windows 11 look on the console frame: the logical store tree
+// (Personal, Trusted Root Certification Authorities, ...), the certificate list columns, the per-node Action menu
+// (Open, All Tasks, Copy, Delete, Properties; Find Certificates, Import, Export), certificate Properties (General),
+// View Options. The Certificate dialog and the import / export wizards are cryptui's. Language: C++.
+#include "certmgr.hpp"
+#include <commctrl.h>
+#include <prsht.h>
+#include <cryptuiapi.h>
+#include <windowsx.h>
+#include <algorithm>
+#include <cstring>
+#include <cwctype>
+#ifndef CRYPTUI_WIZ_IMPORT_TO_LOCALMACHINE
+#define CRYPTUI_WIZ_IMPORT_TO_LOCALMACHINE 0x00010000
+#define CRYPTUI_WIZ_IMPORT_TO_CURRENTUSER 0x00020000
+#endif
+namespace orosi::certmgr {
+namespace {
+struct Store{HCERTSTORE h;~Store(){if(h)CertCloseStore(h,0);}};
+struct Cert{PCCERT_CONTEXT p;~Cert(){if(p)CertFreeCertificateContext(p);}};
+HCERTSTORE open(const Target& t,const Text& system,bool write){
+    if(!t.machine.empty()&&!t.machineCertificates)throw Failure{L"Remote current-user certificate store",ERROR_NOT_SUPPORTED,false};
+    if(!t.machine.empty()&&write)throw Failure{L"Certificate changes run on the local computer",ERROR_NOT_SUPPORTED,false};
+    Text path=t.machine.empty()?system:L"\\\\"+t.machine+L"\\"+system;
+    DWORD flags=(t.machineCertificates?CERT_SYSTEM_STORE_LOCAL_MACHINE:CERT_SYSTEM_STORE_CURRENT_USER)|CERT_STORE_OPEN_EXISTING_FLAG|(write?0:CERT_STORE_READONLY_FLAG)|(t.certArchived?CERT_STORE_ENUM_ARCHIVED_FLAG:0);
+    HCERTSTORE h=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,flags,path.c_str());if(!h)throw Failure{L"Open certificate store "+system,GetLastError(),false};return h;}
+PCCERT_CONTEXT byHash(HCERTSTORE s,const std::vector<BYTE>& sha1){CRYPT_HASH_BLOB hash{DWORD(sha1.size()),const_cast<BYTE*>(sha1.data())};
+    auto p=CertFindCertificateInStore(s,X509_ASN_ENCODING|PKCS_7_ASN_ENCODING,0,CERT_FIND_HASH,&hash,nullptr);
+    if(!p)throw Failure{L"Locate selected certificate",DWORD(CRYPT_E_NOT_FOUND),false};return p;}
+Text systemOf(const Text& category){auto c=category.find(L':');return c==Text::npos?category:category.substr(c+1);} // X, store:X, crl:X
+Text oidName(const char* oid,DWORD group){auto info=CryptFindOIDInfo(CRYPT_OID_INFO_OID_KEY,const_cast<char*>(oid),group);
+    if(info&&info->pwszName&&*info->pwszName)return info->pwszName;
+    int n=MultiByteToWideChar(CP_ACP,0,oid,-1,nullptr,0);Text w(size_t(n>0?n-1:0),L'\0');if(n>1)MultiByteToWideChar(CP_ACP,0,oid,-1,w.data(),n);return w;}
+std::vector<std::string> usages(PCCERT_CONTEXT cert,DWORD flags,bool& found){found=false;DWORD size=0;
+    if(!CertGetEnhancedKeyUsage(cert,flags,nullptr,&size)||!size)return {};std::vector<BYTE> buf(size);auto usage=reinterpret_cast<PCERT_ENHKEY_USAGE>(buf.data());
+    if(!CertGetEnhancedKeyUsage(cert,flags,usage,&size))return {};
+    if(usage->cUsageIdentifier==0&&GetLastError()==DWORD(CRYPT_E_NOT_FOUND))return {}; // neither extension nor property: every purpose
+    found=true;std::vector<std::string> out;for(DWORD i=0;i<usage->cUsageIdentifier;++i)out.emplace_back(usage->rgpszUsageIdentifier[i]);return out;}
+Text property(PCCERT_CONTEXT cert,DWORD id){DWORD size=0;if(!CertGetCertificateContextProperty(cert,id,nullptr,&size)||size<sizeof(wchar_t))return {};
+    Text s(size/sizeof(wchar_t),L'\0');if(!CertGetCertificateContextProperty(cert,id,s.data(),&size))return {};while(!s.empty()&&s.back()==L'\0')s.pop_back();return s;}
+void setProperty(PCCERT_CONTEXT cert,DWORD id,const Text& value){
+    if(value.empty()){CertSetCertificateContextProperty(cert,id,0,nullptr);return;}
+    CRYPT_DATA_BLOB blob{DWORD((value.size()+1)*sizeof(wchar_t)),reinterpret_cast<BYTE*>(const_cast<wchar_t*>(value.c_str()))};
+    wincheck(CertSetCertificateContextProperty(cert,id,0,&blob)!=FALSE,L"Set certificate property");}
+Text date(const FILETIME& ft){SYSTEMTIME st{},lt{};if(!FileTimeToSystemTime(&ft,&st))return {};if(!SystemTimeToTzSpecificLocalTime(nullptr,&st,&lt))lt=st;
+    wchar_t buf[64]{};GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&lt,nullptr,buf,64,nullptr);return buf;}
+Text displayName(PCCERT_CONTEXT cert,bool issuer){DWORD n=CertGetNameStringW(cert,CERT_NAME_SIMPLE_DISPLAY_TYPE,issuer?CERT_NAME_ISSUER_FLAG:0,nullptr,nullptr,0);
+    Text s(n,L'\0');CertGetNameStringW(cert,CERT_NAME_SIMPLE_DISPLAY_TYPE,issuer?CERT_NAME_ISSUER_FLAG:0,nullptr,s.data(),n);while(!s.empty()&&s.back()==L'\0')s.pop_back();return s;}
+Text nameOf(const CERT_NAME_BLOB& blob){DWORD n=CertNameToStrW(X509_ASN_ENCODING,const_cast<CERT_NAME_BLOB*>(&blob),CERT_SIMPLE_NAME_STR,nullptr,0);Text s(n,L'\0');
+    CertNameToStrW(X509_ASN_ENCODING,const_cast<CERT_NAME_BLOB*>(&blob),CERT_SIMPLE_NAME_STR,s.data(),n);while(!s.empty()&&s.back()==L'\0')s.pop_back();return s;}
+Text hex(const BYTE* p,DWORD n,bool reverse){Text s;for(DWORD i=0;i<n;++i){wchar_t b[4];swprintf_s(b,L"%02x",p[reverse?n-1-i:i]);s+=b;}return s;}
+Text purposes(PCCERT_CONTEXT cert){bool found=false;auto ids=usages(cert,0,found);if(!found)return L"<All>";if(ids.empty())return L"<None>";
+    Text s;for(auto& id:ids){if(!s.empty())s+=L", ";s+=oidName(id.c_str(),CRYPT_ENHKEY_USAGE_OID_GROUP_ID);}return s;}
+Text friendlyName(PCCERT_CONTEXT cert){Text s=property(cert,CERT_FRIENDLY_NAME_PROP_ID);return s.empty()?L"<None>":s;}
+Text templateName(PCCERT_CONTEXT cert){ // the version 1 template name (a Unicode string); version 2 templates carry an OID the headers here do not decode
+    if(auto ext=CertFindExtension(szOID_ENROLL_CERTTYPE_EXTENSION,cert->pCertInfo->cExtension,cert->pCertInfo->rgExtension)){PCERT_NAME_VALUE v=nullptr;DWORD size=0;
+        if(CryptDecodeObjectEx(X509_ASN_ENCODING,X509_UNICODE_ANY_STRING,ext->Value.pbData,ext->Value.cbData,CRYPT_DECODE_ALLOC_FLAG,nullptr,&v,&size)&&v){
+            Text s(reinterpret_cast<const wchar_t*>(v->Value.pbData),v->Value.cbData/sizeof(wchar_t));LocalFree(v);return s;}}
+    return {};}
+}
+const std::vector<StoreInfo>& stores(bool machine){
+    static const std::vector<StoreInfo> user={{L"MY",L"Personal"},{L"ROOT",L"Trusted Root Certification Authorities"},{L"Trust",L"Enterprise Trust"},{L"CA",L"Intermediate Certification Authorities"},
+        {L"UserDS",L"Active Directory User Object"},{L"TrustedPublisher",L"Trusted Publishers"},{L"Disallowed",L"Untrusted Certificates"},{L"AuthRoot",L"Third-Party Root Certification Authorities"},
+        {L"TrustedPeople",L"Trusted People"},{L"ClientAuthIssuer",L"Client Authentication Issuers"},{L"SmartCardRoot",L"Smart Card Trusted Roots"}};
+    static const std::vector<StoreInfo> local={{L"MY",L"Personal"},{L"ROOT",L"Trusted Root Certification Authorities"},{L"Trust",L"Enterprise Trust"},{L"CA",L"Intermediate Certification Authorities"},
+        {L"TrustedPublisher",L"Trusted Publishers"},{L"Disallowed",L"Untrusted Certificates"},{L"AuthRoot",L"Third-Party Root Certification Authorities"},{L"TrustedPeople",L"Trusted People"},
+        {L"ClientAuthIssuer",L"Client Authentication Issuers"},{L"REQUEST",L"Certificate Enrollment Requests"},{L"SmartCardRoot",L"Smart Card Trusted Roots"},{L"TrustedDevices",L"Trusted Devices"}};
+    return machine?local:user;}
+Text storeTitle(const Text& system,bool machine){for(auto& s:stores(machine))if(!_wcsicmp(s.system,system.c_str()))return s.title;return system;}
+unsigned contents(const Target& t,const wchar_t* system){unsigned k=0;HCERTSTORE h=nullptr;try{h=open(t,system,false);}catch(const Failure&){return 0;}Store s{h};
+    if(PCCERT_CONTEXT c=CertEnumCertificatesInStore(s.h,nullptr)){k|=1;CertFreeCertificateContext(c);}
+    if(PCCRL_CONTEXT c=CertEnumCRLsInStore(s.h,nullptr)){k|=2;CertFreeCRLContext(c);}return k;}
+HMENU menu(){return LoadMenuW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(160));}
+std::vector<const wchar_t*> columns(const Text& category){
+    if(category==L"root")return {L"Logical Store Name"};if(category.rfind(L"store:",0)==0)return {L"Object Type"};
+    if(category.rfind(L"crl:",0)==0)return {L"Issued By",L"Effective Date",L"Next Update"};
+    return {L"Issued To",L"Issued By",L"Expiration Date",L"Intended Purposes",L"Friendly Name",L"Status",L"Certificate Template"};}
+Text status(const Text& category,size_t count,bool machine){
+    if(category.empty()||category==L"root"||category.find(L':')!=Text::npos)return {};
+    return storeTitle(category,machine)+L" store contains "+std::to_wstring(count)+(count==1?L" certificate.":L" certificates.");}
+Text windowTitle(const std::vector<NavNode>& nav,size_t navIndex,bool machine){Text path;
+    for(int i=navIndex<nav.size()?int(navIndex):-1;i>=0;i=nav[size_t(i)].parent)path=nav[size_t(i)].title+(path.empty()?Text{}:L"\\"+path);
+    return Text(machine?L"certlm":L"certmgr")+L" - ["+path+L"]";}
+const wchar_t* hint(int id){switch(id){
+    case Open:return L"Opens the selected certificate.";case FindCertificates:return L"Searches for certificates in the stores.";case Import:return L"Imports certificates from a file into the store.";
+    case Export:return L"Exports the selected certificate to a file.";case Copy:return L"Copies the selection to the Clipboard.";case Delete:return L"Deletes the selected certificate.";
+    case Properties:return L"Opens the properties dialog box for the current selection.";case ViewOptions:return L"Changes the view options.";
+    case HelpTopics:return L"Displays Help for the current selection";case About:return L"Displays program information, version number, and copyright.";default:return L"";}}
+HICON icon(int index,int){static HMODULE ui=LoadLibraryExW(L"cryptui.dll",nullptr,LOAD_LIBRARY_AS_DATAFILE);if(!ui)return nullptr; // its 16 px strip: certificate, revocation list, trust list
+    HIMAGELIST il=ImageList_LoadImageW(ui,MAKEINTRESOURCEW(200),16,0,RGB(255,0,255),IMAGE_BITMAP,LR_CREATEDIBSECTION);if(!il)return nullptr;
+    HICON ic=ImageList_GetIcon(il,index,ILD_TRANSPARENT);ImageList_Destroy(il);return ic;}
+Row certificateRow(PCCERT_CONTEXT cert,const wchar_t* system){DWORD size=20;std::vector<BYTE> hash(size);
+    wincheck(CertGetCertificateContextProperty(cert,CERT_SHA1_HASH_PROP_ID,hash.data(),&size)!=FALSE,L"Certificate identity");hash.resize(size);
+    Text to=displayName(cert,false),by=displayName(cert,true);Row r{to,system,by,std::move(hash)};
+    r.cells={to,by,date(cert->pCertInfo->NotAfter),purposes(cert),friendlyName(cert),Text{},templateName(cert)};return r;}
+Row crlRow(PCCRL_CONTEXT crl,const wchar_t* system){Text by=nameOf(crl->pCrlInfo->Issuer);DWORD size=20;std::vector<BYTE> hash(size);
+    if(CertGetCRLContextProperty(crl,CERT_SHA1_HASH_PROP_ID,hash.data(),&size))hash.resize(size);else hash.clear();Row r{by,Text(L"crl:")+system,Text{},std::move(hash)};
+    r.cells={by,date(crl->pCrlInfo->ThisUpdate),date(crl->pCrlInfo->NextUpdate)};return r;}
+void openCertificate(HWND owner,const Target& t,const Row& row){
+    if(row.type.rfind(L"crl:",0)==0){ // a revocation list row: its own viewer when cryptui has one, nothing otherwise
+        Store s{open(t,systemOf(row.type),false)};PCCRL_CONTEXT c=nullptr;
+        while((c=CertEnumCRLsInStore(s.h,c))!=nullptr){BYTE h[20]{};DWORD n=20;
+            if(CertGetCRLContextProperty(c,CERT_SHA1_HASH_PROP_ID,h,&n)&&n==row.identity.size()&&!memcmp(h,row.identity.data(),n)){CryptUIDlgViewContext(CERT_STORE_CRL_CONTEXT,const_cast<void*>(static_cast<const void*>(c)),owner,L"Certificate Revocation List",0,nullptr);CertFreeCRLContext(c);return;}}
+        return;}
+    Store s{open(t,row.type,false)};Cert c{byHash(s.h,row.identity)};
+    CRYPTUI_VIEWCERTIFICATE_STRUCTW view{sizeof(view)};view.hwndParent=owner;view.pCertContext=c.p;view.szTitle=L"Certificate";BOOL changed=FALSE;
+    wincheck(CryptUIDlgViewCertificateW(&view,&changed)!=FALSE,L"View selected certificate");}
+bool importWizard(HWND owner,const Target& t,const Text& category){HCERTSTORE dest=nullptr;Text system=systemOf(category);
+    if(category!=L"root"&&!system.empty()&&category.rfind(L"crl:",0)!=0)dest=open(t,system,true);Store keep{dest};
+    DWORD flags=t.machineCertificates?CRYPTUI_WIZ_IMPORT_TO_LOCALMACHINE:CRYPTUI_WIZ_IMPORT_TO_CURRENTUSER;
+    if(!CryptUIWizImport(flags,owner,L"Certificate Import Wizard",nullptr,dest)){DWORD e=GetLastError();if(e&&e!=ERROR_CANCELLED)throw Failure{L"Certificate Import Wizard",e,false};return false;}
+    return true;}
+void exportWizard(HWND owner,const Target& t,const Row& row){Store s{open(t,row.type,false)};Cert c{byHash(s.h,row.identity)};
+    CRYPTUI_WIZ_EXPORT_INFO info{sizeof(info)};info.dwSubjectChoice=CRYPTUI_WIZ_EXPORT_CERT_CONTEXT;info.pCertContext=c.p;
+    if(!CryptUIWizExport(0,owner,L"Certificate Export Wizard",&info,nullptr)){DWORD e=GetLastError();if(e&&e!=ERROR_CANCELLED)throw Failure{L"Certificate Export Wizard",e,false};}}
+bool deleteCertificate(HWND owner,const Target& t,const Row& row){bool root=!_wcsicmp(row.type.c_str(),L"ROOT")||!_wcsicmp(row.type.c_str(),L"AuthRoot");
+    const wchar_t* msg=root?L"Deleting a trusted root certificate might stop Windows components and programs that rely on it from working.\n\nDo you want to delete this certificate?":L"Do you want to delete this certificate?";
+    if(MessageBoxW(owner,msg,L"Certificates",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return false;
+    Store s{open(t,row.type,true)};PCCERT_CONTEXT c=byHash(s.h,row.identity);wincheck(CertDeleteCertificateFromStore(c)!=FALSE,L"Delete certificate");return true;} // the call frees c
+void copyRow(const Row& row){Text text;for(auto& c:row.cells){if(!text.empty())text+=L'\t';text+=c;}if(text.empty())text=row.name;
+    if(!OpenClipboard(nullptr))return;EmptyClipboard();size_t bytes=(text.size()+1)*sizeof(wchar_t);
+    if(HGLOBAL g=GlobalAlloc(GMEM_MOVEABLE,bytes)){if(void* p=GlobalLock(g)){memcpy(p,text.c_str(),bytes);GlobalUnlock(g);SetClipboardData(CF_UNICODETEXT,g);}else GlobalFree(g);}CloseClipboard();}
+// Properties, General page (162): friendly name, description, the certificate purposes (the enhanced key usage property)
+namespace {
+struct Props{const Target* t;const Row* row;bool changed=false;std::vector<std::string> oids;};
+void fillPurposes(HWND list,Props& p,PCCERT_CONTEXT cert,const std::vector<std::string>& enabled,bool only){
+    ListView_DeleteAllItems(list);p.oids.clear();bool found=false;auto ext=usages(cert,CERT_FIND_EXT_ONLY_ENHKEY_USAGE_FLAG,found);
+    static const char* common[]={"1.3.6.1.5.5.7.3.1","1.3.6.1.5.5.7.3.2","1.3.6.1.5.5.7.3.3","1.3.6.1.5.5.7.3.4","1.3.6.1.5.5.7.3.8","1.3.6.1.4.1.311.10.3.1","1.3.6.1.4.1.311.10.3.2",
+        "1.3.6.1.4.1.311.10.3.4","1.3.6.1.4.1.311.10.3.4.1","1.3.6.1.5.5.7.3.5","1.3.6.1.5.5.7.3.6","1.3.6.1.5.5.7.3.7","1.3.6.1.4.1.311.20.2.2","1.3.6.1.4.1.311.10.3.12","1.3.6.1.4.1.311.10.3.11",
+        "1.3.6.1.4.1.311.10.3.13","1.3.6.1.4.1.311.10.3.10","1.3.6.1.4.1.311.10.3.9","1.3.6.1.4.1.311.10.3.5","1.3.6.1.4.1.311.10.3.7","1.3.6.1.4.1.311.10.3.6","1.3.6.1.5.5.7.3.9"};
+    if(found&&!ext.empty())p.oids=ext;else for(auto o:common)p.oids.emplace_back(o); // no usage extension: every purpose, as Windows lists them
+    for(size_t i=0;i<p.oids.size();++i){Text name=oidName(p.oids[i].c_str(),CRYPT_ENHKEY_USAGE_OID_GROUP_ID);LVITEMW it{LVIF_TEXT};it.iItem=int(i);it.pszText=name.data();ListView_InsertItem(list,&it);
+        bool on=!only||std::find(enabled.begin(),enabled.end(),p.oids[i])!=enabled.end();ListView_SetCheckState(list,int(i),on);}}
+INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM w,LPARAM l){auto p=reinterpret_cast<Props*>(GetWindowLongPtrW(h,DWLP_USER));
+    if(m==WM_INITDIALOG){p=reinterpret_cast<Props*>(reinterpret_cast<PROPSHEETPAGEW*>(l)->lParam);SetWindowLongPtrW(h,DWLP_USER,reinterpret_cast<LONG_PTR>(p));
+        HWND list=GetDlgItem(h,75);ListView_SetExtendedListViewStyle(list,LVS_EX_CHECKBOXES|LVS_EX_FULLROWSELECT);LVCOLUMNW col{LVCF_WIDTH};col.cx=400;ListView_InsertColumn(list,0,&col);
+        try{Store s{open(*p->t,p->row->type,false)};Cert c{byHash(s.h,p->row->identity)};
+            SetDlgItemTextW(h,70,property(c.p,CERT_FRIENDLY_NAME_PROP_ID).c_str());SetDlgItemTextW(h,71,property(c.p,CERT_DESCRIPTION_PROP_ID).c_str());
+            bool found=false;auto prop=usages(c.p,CERT_FIND_PROP_ONLY_ENHKEY_USAGE_FLAG,found);int radio=!found?72:prop.empty()?73:74;CheckRadioButton(h,72,74,radio);
+            fillPurposes(list,*p,c.p,prop,radio==74);EnableWindow(list,radio==74);}
+        catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);}return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)>=72&&LOWORD(w)<=74){EnableWindow(GetDlgItem(h,75),LOWORD(w)==74);PropSheet_Changed(GetParent(h),h);return TRUE;}
+    if(m==WM_COMMAND&&(LOWORD(w)==70||LOWORD(w)==71)&&HIWORD(w)==EN_CHANGE){PropSheet_Changed(GetParent(h),h);return TRUE;}
+    if(m==WM_NOTIFY){auto n=reinterpret_cast<NMHDR*>(l);
+        if(n->idFrom==75&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&((c->uNewState^c->uOldState)&LVIS_STATEIMAGEMASK))PropSheet_Changed(GetParent(h),h);return TRUE;}
+        if(n->code==PSN_APPLY){try{Store s{open(*p->t,p->row->type,true)};Cert c{byHash(s.h,p->row->identity)};wchar_t a[256]{},b[1024]{};GetDlgItemTextW(h,70,a,256);GetDlgItemTextW(h,71,b,1024);
+                setProperty(c.p,CERT_FRIENDLY_NAME_PROP_ID,a);setProperty(c.p,CERT_DESCRIPTION_PROP_ID,b);
+                if(IsDlgButtonChecked(h,72)==BST_CHECKED)CertSetCertificateContextProperty(c.p,CERT_ENHKEY_USAGE_PROP_ID,0,nullptr); // every purpose: no property
+                else{std::vector<LPSTR> ids;HWND list=GetDlgItem(h,75);
+                    if(IsDlgButtonChecked(h,74)==BST_CHECKED)for(size_t i=0;i<p->oids.size();++i)if(ListView_GetCheckState(list,int(i)))ids.push_back(const_cast<LPSTR>(p->oids[i].c_str()));
+                    CERT_ENHKEY_USAGE usage{DWORD(ids.size()),ids.empty()?nullptr:ids.data()};wincheck(CertSetEnhancedKeyUsage(c.p,&usage)!=FALSE,L"Set certificate purposes");}
+                p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
+            catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID);}return TRUE;}}
+    return FALSE;}
+}
+bool propertiesDialog(HWND owner,const Target& t,const Row& row){if(row.type.rfind(L"crl:",0)==0)return false;Props p{&t,&row};
+    PROPSHEETPAGEW page{sizeof(page)};page.dwFlags=PSP_DEFAULT;page.hInstance=GetModuleHandleW(nullptr);page.pszTemplate=MAKEINTRESOURCEW(162);page.pfnDlgProc=generalProc;page.lParam=reinterpret_cast<LPARAM>(&p);
+    PROPSHEETHEADERW sheet{sizeof(sheet)};sheet.dwFlags=PSH_PROPSHEETPAGE;sheet.hwndParent=owner;sheet.hInstance=page.hInstance;
+    Text title=(row.cells.empty()?row.name:row.cells[0])+L" Properties";sheet.pszCaption=title.c_str();sheet.nPages=1;sheet.ppsp=&page;PropertySheetW(&sheet);return p.changed;}
+// Find Certificates (161): Find in (a store or all), Contains, Look in Field (Issued To, Issued By, MD5 hash, SHA1 hash, Serial Number)
+namespace {
+struct Find{const Target* t;std::vector<Row> results;};
+void findNow(HWND h,Find& f){HWND list=GetDlgItem(h,86);ListView_DeleteAllItems(list);f.results.clear();wchar_t text[256]{};GetDlgItemTextW(h,81,text,256);Text q=text;
+    int field=ComboBox_GetCurSel(GetDlgItem(h,82)),sel=ComboBox_GetCurSel(GetDlgItem(h,80));
+    auto& all=stores(f.t->machineCertificates);std::vector<const StoreInfo*> which;if(sel<=0)for(auto& s:all)which.push_back(&s);else if(size_t(sel-1)<all.size())which.push_back(&all[size_t(sel-1)]);
+    auto contains=[&](const Text& s){return q.empty()||(!s.empty()&&FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,s.c_str(),int(s.size()),q.c_str(),int(q.size()),nullptr,nullptr,nullptr,0)>=0);};
+    Text qhex;bool hexQuery=!q.empty();for(wchar_t ch:q){if(ch==L' '||ch==L':')continue;if(!iswxdigit(ch)){hexQuery=false;break;}qhex+=wchar_t(towlower(ch));} // hash and serial queries: hex digits, spaces and colons only
+    for(auto s:which){HCERTSTORE hs=nullptr;try{hs=open(*f.t,s->system,false);}catch(const Failure&){continue;}Store store{hs};PCCERT_CONTEXT c=nullptr;
+        while((c=CertEnumCertificatesInStore(store.h,c))!=nullptr){Row r;try{r=certificateRow(c,s->system);}catch(const Failure&){continue;}bool hit=false; // a certificate without a hash is skipped; the enumeration frees c
+            if(field==0)hit=contains(r.cells[0]);else if(field==1)hit=contains(r.cells[1]);
+            else if(field==2||field==3){BYTE buf[20]{};DWORD n=20;if(CertGetCertificateContextProperty(c,field==2?CERT_MD5_HASH_PROP_ID:CERT_SHA1_HASH_PROP_ID,buf,&n))hit=hexQuery&&!qhex.empty()&&hex(buf,n,false).find(qhex)!=Text::npos;}
+            else{auto& sn=c->pCertInfo->SerialNumber;hit=hexQuery&&!qhex.empty()&&hex(sn.pbData,sn.cbData,true).find(qhex)!=Text::npos;}
+            if(!hit)continue;f.results.push_back(r);LVITEMW it{LVIF_TEXT};it.iItem=int(f.results.size()-1);it.pszText=r.cells[0].data();ListView_InsertItem(list,&it);
+            for(size_t k=1;k<r.cells.size();++k)ListView_SetItemText(list,it.iItem,int(k),r.cells[k].data());
+            Text store_=storeTitle(s->system,f.t->machineCertificates);ListView_SetItemText(list,it.iItem,int(r.cells.size()),store_.data());}}
+    SetDlgItemTextW(h,87,(std::to_wstring(f.results.size())+L" Certificates Found").c_str());}
+INT_PTR CALLBACK findProc(HWND h,UINT m,WPARAM w,LPARAM l){auto f=reinterpret_cast<Find*>(GetWindowLongPtrW(h,DWLP_USER));
+    if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);f=reinterpret_cast<Find*>(l);HWND in=GetDlgItem(h,80);ComboBox_AddString(in,L"All certificate stores");
+        for(auto& s:stores(f->t->machineCertificates))ComboBox_AddString(in,s.title);ComboBox_SetCurSel(in,0);
+        HWND field=GetDlgItem(h,82);for(auto t:{L"Issued To",L"Issued By",L"MD5 hash",L"SHA1 hash",L"Serial Number"})ComboBox_AddString(field,t);ComboBox_SetCurSel(field,0);
+        HWND list=GetDlgItem(h,86);ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT);int k=0;
+        for(auto c:{L"Issued To",L"Issued By",L"Expiration Date",L"Intended Purposes",L"Friendly Name",L"Status",L"Certificate Template",L"Store"}){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=k==2?80:k==5?50:140;col.pszText=const_cast<LPWSTR>(c);ListView_InsertColumn(list,k++,&col);}
+        SetFocus(GetDlgItem(h,81));return FALSE;} // Contains has the focus, as on Windows
+    if(m==WM_COMMAND){int id=LOWORD(w);
+        if(id==83||id==IDOK){try{findNow(h,*f);}catch(const Failure& e){MessageBoxW(h,describe(e).c_str(),L"Find Certificates",MB_ICONERROR);}return TRUE;}
+        if(id==85){SetDlgItemTextW(h,81,L"");ComboBox_SetCurSel(GetDlgItem(h,80),0);ComboBox_SetCurSel(GetDlgItem(h,82),0);ListView_DeleteAllItems(GetDlgItem(h,86));f->results.clear();SetDlgItemTextW(h,87,L"");return TRUE;}
+        if(id==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}}
+    if(m==WM_NOTIFY){auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==86&&(n->code==NM_DBLCLK||n->code==NM_RETURN)){int i=ListView_GetNextItem(GetDlgItem(h,86),-1,LVNI_SELECTED);
+        if(i>=0&&size_t(i)<f->results.size())try{openCertificate(h,*f->t,f->results[size_t(i)]);}catch(const Failure& e){MessageBoxW(h,describe(e).c_str(),L"Find Certificates",MB_ICONERROR);}return TRUE;}}
+    if(m==WM_CLOSE){EndDialog(h,IDCANCEL);return TRUE;}return FALSE;}
+// View Options (163): Logical certificate stores (the Windows tree); Archived certificates
+INT_PTR CALLBACK viewProc(HWND h,UINT m,WPARAM w,LPARAM l){
+    if(m==WM_INITDIALOG){CheckRadioButton(h,90,91,91);CheckDlgButton(h,93,l?BST_CHECKED:BST_UNCHECKED);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==IDOK){EndDialog(h,IsDlgButtonChecked(h,93)==BST_CHECKED?2:1);return TRUE;}
+    if(m==WM_COMMAND&&LOWORD(w)==IDCANCEL){EndDialog(h,0);return TRUE;}return FALSE;}
+}
+void findDialog(HWND owner,const Target& t){Find f{&t};DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(161),owner,findProc,reinterpret_cast<LPARAM>(&f));}
+bool viewOptionsDialog(HWND owner,Target& t){auto r=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(163),owner,viewProc,t.certArchived?1:0);
+    if(r<=0)return false;bool archived=r==2;if(archived==t.certArchived)return false;t.certArchived=archived;return true;}
+}

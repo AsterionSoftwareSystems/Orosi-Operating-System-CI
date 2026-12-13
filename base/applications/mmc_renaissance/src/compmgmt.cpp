@@ -2,6 +2,7 @@
 // Computer Management (Orosi): the Windows 11 frame pieces of compmgmt.msc. The console window (window.cpp) owns the
 // tree and the results; this file draws the Actions pane, builds the toolbar, the tree icons and the frame dialogs.
 #include "compmgmt.hpp"
+#include "certmgr.hpp"
 #include <shellapi.h>
 #include <windowsx.h>
 #include <commdlg.h>
@@ -107,9 +108,9 @@ INT_PTR CALLBACK columnsProc(HWND h,UINT m,WPARAM w,LPARAM l){auto c=reinterpret
         if(id==IDOK){EndDialog(h,IDOK);return TRUE;}if(id==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}}
     return FALSE;}
 }
-bool frame(const Snapin& entry){return entry.id==Module::Computer;}
+bool frame(const Snapin& entry){return entry.id==Module::Computer||entry.id==Module::Certificates;}
 HMENU frameMenu(){return LoadMenuW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(141));}
-HWND createToolbar(HWND parent,int id){
+HWND createToolbar(HWND parent,int id,bool actionsButton){
     HWND tb=CreateWindowExW(0,TOOLBARCLASSNAMEW,nullptr,WS_CHILD|WS_VISIBLE|TBSTYLE_FLAT|TBSTYLE_TOOLTIPS|CCS_NODIVIDER|CCS_NORESIZE|CCS_NOPARENTALIGN,0,0,1,1,parent,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
     if(!tb)return nullptr;SendMessageW(tb,TB_BUTTONSTRUCTSIZE,sizeof(TBBUTTON),0);SendMessageW(tb,TB_SETBITMAPSIZE,0,MAKELPARAM(16,16));
     int hist=int(SendMessageW(tb,TB_LOADIMAGES,IDB_HIST_SMALL_COLOR,reinterpret_cast<LPARAM>(HINST_COMMCTRL)));
@@ -118,12 +119,13 @@ HWND createToolbar(HWND parent,int id){
     auto b=[](int image,int cmd,BYTE style){TBBUTTON t{};t.iBitmap=image;t.idCommand=cmd;t.fsState=TBSTATE_ENABLED;t.fsStyle=style;return t;};
     TBBUTTON buttons[]={b(hist+HIST_BACK,Back,BTNS_BUTTON),b(hist+HIST_FORWARD,Forward,BTNS_BUTTON),b(0,0,BTNS_SEP),b(view+VIEW_PARENTFOLDER,Up,BTNS_BUTTON),b(view+VIEW_LIST,ShowTree,BTNS_BUTTON),
         b(std_+STD_COPY,ExportList,BTNS_BUTTON),b(0,0,BTNS_SEP),b(std_+STD_HELP,HelpTopics,BTNS_BUTTON),b(std_+STD_PROPERTIES,ShowActions,BTNS_BUTTON)};
-    SendMessageW(tb,TB_ADDBUTTONSW,RTL_NUMBER_OF(buttons),reinterpret_cast<LPARAM>(buttons));SendMessageW(tb,TB_AUTOSIZE,0,0);return tb;}
+    SendMessageW(tb,TB_ADDBUTTONSW,RTL_NUMBER_OF(buttons)-(actionsButton?0:1),reinterpret_cast<LPARAM>(buttons)); /* the Actions pane button is the last one */ SendMessageW(tb,TB_AUTOSIZE,0,0);return tb;}
 HWND createActionsPane(HWND parent,int id){
     static bool registered=false;if(!registered){WNDCLASSW wc{};wc.lpfnWndProc=paneProc;wc.hInstance=GetModuleHandleW(nullptr);wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"Orosi.ActionsPane";wc.style=CS_HREDRAW|CS_VREDRAW;registered=RegisterClassW(&wc)!=0;}
     return CreateWindowExW(0,L"Orosi.ActionsPane",L"Actions",WS_CHILD|WS_VISIBLE|WS_BORDER,0,0,1,1,parent,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);}
 void setActions(HWND pane,const std::vector<ActionItem>& items){if(pane)SendMessageW(pane,SetItems,0,reinterpret_cast<LPARAM>(&items));}
 NodeKind kindOf(const std::vector<NavNode>& nav,size_t i){auto& n=nav[i];if(!n.snapin)return NodeKind::None;
+    if(n.snapin->id==Module::Certificates)return n.parent<0?NodeKind::Certificates:NodeKind::Folder; // certmgr: the root, then store folders
     if(n.snapin->id==Module::Computer){if(n.parent<0)return NodeKind::Computer;if(n.title==L"System Tools")return NodeKind::Tools;if(n.title==L"Storage")return NodeKind::Storage;
         if(n.title==L"Services and Applications")return NodeKind::Applications;if(n.title==L"WMI Control")return NodeKind::Wmi;return NodeKind::Folder;}
     bool top=n.parent>=0&&nav[size_t(n.parent)].snapin&&nav[size_t(n.parent)].snapin->id==Module::Computer;
@@ -134,6 +136,7 @@ HICON nodeIcon(NodeKind k,int cx){switch(k){ // IDI_SHELL_MY_COMPUTER 16, SETTIN
     case NodeKind::Computer:return stock(16,cx);case NodeKind::Tools:return stock(148,cx);case NodeKind::Tasks:return stock(21,cx);case NodeKind::Events:return stock(235,cx);
     case NodeKind::Shares:return stock(267,cx);case NodeKind::Users:return stock(269,cx);case NodeKind::Performance:return stock(176,cx);case NodeKind::Devices:return stock(272,cx);
     case NodeKind::Storage:case NodeKind::Disks:return stock(9,cx);case NodeKind::Applications:return stock(20,cx);case NodeKind::Services:return stock(22,cx);case NodeKind::Wmi:return stock(177,cx);
+    case NodeKind::Certificates:case NodeKind::Certificate:return certmgr::icon(0,cx);case NodeKind::Crl:return certmgr::icon(1,cx);
     case NodeKind::Folder:return stock(4,cx);default:return stock(-1,cx);}}
 Text nodeType(const NavNode& n){if(!n.snapin||n.snapin->id==Module::Computer)return L"";return n.snapin->id==Module::Users||n.snapin->id==Module::Shares||n.snapin->id==Module::Devices?L"Extension Snap-in":n.title;}
 Text nodeDescription(const Text& t){
@@ -164,7 +167,7 @@ void helpTopics(HWND owner,const wchar_t* module){
         L"Storage (Disk Management) and Services and Applications (Services, WMI Control).\r\n\r\nSelect a node in the console tree; its actions are in the Action menu and in the Actions pane.";
     if(module&&wcscmp(module,L"Computer Management"))text=Text(module)+L": select an item in the results and open its actions from the Action menu or the Actions pane.\r\n\r\n"+text;
     MessageBoxW(owner,text.c_str(),L"Computer Management",MB_ICONINFORMATION);}
-void about(HWND owner,bool module){ShellAboutW(owner,module?L"Computer Management":L"Orosi Management Console",module?L"Computer Management hosts the Orosi management modules in the Windows layout.":L"The native management console of Orosi.",LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1)));}
+void about(HWND owner,const wchar_t* module){Text text=module?Text(module)+L" runs on the Orosi management console in the Windows layout.":Text(L"The native management console of Orosi.");ShellAboutW(owner,module?module:L"Orosi Management Console",text.c_str(),LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1)));}
 void exportList(HWND owner,HWND list){
     wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrDefExt=L"txt";
     of.lpstrFilter=L"Text (Tab Delimited) (*.txt)\0*.txt\0Text (Comma Delimited) (*.csv)\0*.csv\0Unicode Text (Tab Delimited) (*.txt)\0*.txt\0Unicode Text (Comma Delimited) (*.csv)\0*.csv\0";

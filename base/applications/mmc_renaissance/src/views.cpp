@@ -1,6 +1,7 @@
 // Orosi: the Windows 11 layout of each module (columns, navigation tree, event preview).
 #include <objbase.h>
 #include "console.hpp"
+#include "certmgr.hpp"
 #include "msinfo.hpp"
 #include "event_views.hpp"
 #include <winevt.h>
@@ -168,6 +169,12 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         }
         return nav;
     }
+    if(entry.id==Module::Certificates){ // Windows 11: Certificates - Current User > logical stores > Certificates / Certificate Revocation List when the store has them
+        int root=add(Module::Certificates,t.machineCertificates?L"Certificates - Local Computer":L"Certificates - Current User",-1);nav[size_t(root)].category=L"root";
+        for(auto& s:certmgr::stores(t.machineCertificates)){int node=add(Module::Certificates,s.title,root);nav[size_t(node)].category=Text(L"store:")+s.system;unsigned k=certmgr::contents(t,s.system);
+            if(k&1){add(Module::Certificates,L"Certificates",node);nav.back().category=s.system;}
+            if(k&2){add(Module::Certificates,L"Certificate Revocation List",node);nav.back().category=Text(L"crl:")+s.system;}}
+        return nav;}
     Text title=entry.title;
     if(entry.id==Module::Certificates)title=t.machineCertificates?L"Certificates - Local Computer":L"Certificates - Current User";
     else if(entry.id!=Module::Information&&entry.id!=Module::Configuration)title+=L" ("+local(t)+L")";

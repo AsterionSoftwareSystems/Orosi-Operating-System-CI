@@ -17,7 +17,7 @@ void appendBootRows(Rows&);
 Text bootSetting(const Row&,const Text*);
 void appendRegistrations(Rows&);
 void appendVolumes(Rows&,const std::function<bool()>&);
-struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";bool logFile=false;bool hiddenDevices=false;bool byConnection=false;Text query{},view{};}; // query: XPath filter on channel (Filter Current Log); view: QueryList XML (custom view, overrides channel);  logFile: channel is a saved .evtx/.evt path; hiddenDevices: View > Show hidden devices; byConnection: View > Devices by connection
+struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";bool logFile=false;bool hiddenDevices=false;bool byConnection=false;bool certArchived=false;Text query{},view{};}; // query: XPath filter on channel (Filter Current Log); view: QueryList XML (custom view, overrides channel);  logFile: channel is a saved .evtx/.evt path; hiddenDevices: View > Show hidden devices; byConnection: View > Devices by connection
 struct Failure {Text where; DWORD code; bool hresult;};
 Text describe(const Failure&);
 void checked(HRESULT hr,const wchar_t* where);

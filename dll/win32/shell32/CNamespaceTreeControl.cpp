@@ -928,11 +928,27 @@ private:
         return 0;
     }
 
-    /* comctl32 never goes below a 19 px indent, so the rows are drawn on a 12 px step of our own (Windows 11
-     * steps in by about 12 px at 100%) and the clicks on the chevron are mapped to it by the subclass */
+    /* comctl32 never goes below a 19 px indent, so the rows are drawn on a step of our own and the clicks on the
+     * chevron are mapped to it by the subclass. Windows 11 at 100% (measured on a 26100 guest): 8 px per level,
+     * chevron glyph at x=12, icon at x=34, label 5 px after a 16 px icon, rows 32 px high */
+    static INT TreeScale(INT Value)
+    {
+        return MulDiv(Value, TreeDpi(), 96);
+    }
+
     static INT TreeStep()
     {
-        return MulDiv(12, TreeDpi(), 96);
+        return TreeScale(8);
+    }
+
+    static INT TreeChevronLeft(INT Level)
+    {
+        return TreeScale(12) + TreeStep() * Level;
+    }
+
+    static INT TreeIconLeft(INT Level)
+    {
+        return TreeScale(34) + TreeStep() * Level;
     }
 
     INT TreeItemLevel(HTREEITEM Item) const
@@ -971,13 +987,13 @@ private:
                 if (Item)
                 {
                     TVITEMW Info = {0};
-                    INT X0 = TreeStep() * Control->TreeItemLevel(Item);
+                    INT X0 = TreeChevronLeft(Control->TreeItemLevel(Item)) - TreeScale(2);
                     RECT Label;
 
                     Info.mask = TVIF_CHILDREN;
                     Info.hItem = Item;
                     TreeView_GetItem(hWnd, &Info);
-                    if (Info.cChildren && Hit.pt.x >= X0 && Hit.pt.x < X0 + TreeStep())
+                    if (Info.cChildren && Hit.pt.x >= X0 && Hit.pt.x < X0 + TreeScale(14))
                     {
                         // The chevron: expand or collapse without moving the selection
                         if (Message == WM_LBUTTONDOWN)
@@ -1173,7 +1189,7 @@ private:
         const RECT &Row = Draw->nmcd.rc;
         COLORREF Back = TreeBackColor(), Text = TreeTextColor(), Fill = TreeStateFill(Draw->nmcd.uItemState);
         TVITEMW Info = {0};
-        INT Dpi = TreeDpi(), Step = TreeStep(), IconW = 16, IconH = 16, X, Mid;
+        INT Dpi = TreeDpi(), IconW = 16, IconH = 16, X, Mid;
         BOOL Focused = ::GetFocus() == m_Tree;
         RECT Label;
         HFONT Font, OldFont = NULL;
@@ -1182,8 +1198,8 @@ private:
         FillRect(Dc, &Row, (HBRUSH)GetStockObject(DC_BRUSH));
         if (Fill != CLR_INVALID)
         {
-            HRGN Region = CreateRoundRectRgn(Row.left + MulDiv(4, Dpi, 96), Row.top + MulDiv(1, Dpi, 96),
-                                             Row.right - MulDiv(4, Dpi, 96) + 1, Row.bottom - MulDiv(1, Dpi, 96) + 1,
+            HRGN Region = CreateRoundRectRgn(Row.left + MulDiv(2, Dpi, 96), Row.top + MulDiv(1, Dpi, 96),
+                                             Row.right - MulDiv(2, Dpi, 96) + 1, Row.bottom - MulDiv(1, Dpi, 96) + 1,
                                              MulDiv(8, Dpi, 96), MulDiv(8, Dpi, 96));
             HBRUSH Brush = CreateSolidBrush(Fill);
 
@@ -1199,11 +1215,11 @@ private:
         Info.hItem = (HTREEITEM)Draw->nmcd.dwItemSpec;
         Info.stateMask = TVIS_EXPANDED;
         TreeView_GetItem(m_Tree, &Info);
-        X = Row.left + Step * Draw->iLevel;
+        X = Row.left + TreeIconLeft(Draw->iLevel);
         Mid = (Row.top + Row.bottom) / 2;
         if (Info.cChildren && (m_PointerInside || Focused))
         {
-            INT Half = MulDiv(4, Dpi, 96), Cx = X + Step / 2;
+            INT Half = MulDiv(4, Dpi, 96), Cx = Row.left + TreeChevronLeft(Draw->iLevel) + Half;
             HPEN Pen = CreatePen(PS_SOLID, MulDiv(1, Dpi, 96) > 1 ? MulDiv(1, Dpi, 96) : 1,
                                  BlendTreeColor(Back, Text, 0xB0));
             HGDIOBJ OldPen = SelectObject(Dc, Pen);
@@ -1225,13 +1241,12 @@ private:
             SelectObject(Dc, OldPen);
             DeleteObject(Pen);
         }
-        X += Step + MulDiv(4, Dpi, 96);
         if (Item->himl)
         {
             ImageList_GetIconSize(Item->himl, &IconW, &IconH);
             ImageList_Draw(Item->himl, Item->iImage, Dc, X, Mid - IconH / 2, ILD_TRANSPARENT);
         }
-        Label.left = X + IconW + MulDiv(6, Dpi, 96);
+        Label.left = X + IconW + MulDiv(5, Dpi, 96);
         Label.right = Row.right - MulDiv(8, Dpi, 96);
         Label.top = Row.top;
         Label.bottom = Row.bottom;
@@ -1392,7 +1407,12 @@ private:
                 /* The full name as a tip, only for a label the pane cuts */
                 NMTVGETINFOTIPW *Tip = reinterpret_cast<NMTVGETINFOTIPW *>(lParam);
                 TVITEMW TipItem = {0};
-                RECT LabelRect, Client;
+                RECT Client;
+                SIZE Extent = {0};
+                HDC TipDc;
+                HFONT TipFont, TipOld = NULL;
+                HIMAGELIST TipImages = TreeView_GetImageList(m_Tree, TVSIL_NORMAL);
+                INT TipIconW = 16, TipIconH = 16, TipLeft;
 
                 if (!Tip->pszText || Tip->cchTextMax <= 0)
                     return 0;
@@ -1401,11 +1421,24 @@ private:
                 TipItem.hItem = Tip->hItem;
                 TipItem.pszText = Tip->pszText;
                 TipItem.cchTextMax = Tip->cchTextMax;
-                if (!TreeView_GetItem(m_Tree, &TipItem) ||
-                    !TreeView_GetItemRect(m_Tree, Tip->hItem, &LabelRect, TRUE) ||
-                    !::GetClientRect(m_Tree, &Client) ||
-                    LabelRect.right - ((INT)TreeView_GetIndent(m_Tree) - TreeStep()) * (TreeItemLevel(Tip->hItem) + 1) +
-                            24 <= Client.right)
+                if (!TreeView_GetItem(m_Tree, &TipItem) || !::GetClientRect(m_Tree, &Client) ||
+                    !(TipDc = ::GetDC(m_Tree)))
+                {
+                    Tip->pszText[0] = UNICODE_NULL;
+                    return 0;
+                }
+                if (TipImages)
+                    ImageList_GetIconSize(TipImages, &TipIconW, &TipIconH);
+                TipFont = (HFONT)::SendMessageW(m_Tree, WM_GETFONT, 0, 0);
+                if (TipFont)
+                    TipOld = (HFONT)SelectObject(TipDc, TipFont);
+                GetTextExtentPoint32W(TipDc, Tip->pszText, (int)wcslen(Tip->pszText), &Extent);
+                if (TipOld)
+                    SelectObject(TipDc, TipOld);
+                ::ReleaseDC(m_Tree, TipDc);
+                TipLeft = TreeIconLeft(TreeItemLevel(Tip->hItem)) + TipIconW + TreeScale(5);
+                // Same right edge as DrawTreeRow gives the label
+                if (TipLeft + Extent.cx <= Client.right - TreeScale(8))
                     Tip->pszText[0] = UNICODE_NULL;
                 return 0;
             }

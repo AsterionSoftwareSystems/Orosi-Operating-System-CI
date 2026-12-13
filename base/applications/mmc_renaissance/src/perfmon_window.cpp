@@ -583,6 +583,7 @@ private:
         ShowWindow(logView.h,pane==Pane::Log?SW_SHOW:SW_HIDE);ShowWindow(list,pane==Pane::Sets||pane==Pane::Set||pane==Pane::Runs?SW_SHOW:SW_HIDE);
         SendMessageW(tool,TB_ENABLEBUTTON,CmdUp,item!=root);layout();
         SendMessageW(status,SB_SETTEXTW,0,LPARAM(pane==Pane::Empty?L"":L"Done"));
+        SendMessageW(tree,WM_HSCROLL,SB_LEFT,0);           // a long node name is cut, the tree does not scroll sideways
     }
     void layout(){
         RECT r{};GetClientRect(h,&r);RECT tr{},sr{};GetWindowRect(tool,&tr);GetWindowRect(status,&sr);SendMessageW(tool,TB_AUTOSIZE,0,0);SendMessageW(status,WM_SIZE,0,0);

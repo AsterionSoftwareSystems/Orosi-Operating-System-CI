@@ -333,8 +333,18 @@ bool propertiesDialog(HWND owner,Chart& chart,int startPage,size_t selected){
     Props p{chart,chart.settings,selected};
     PROPSHEETPAGEW pages[5]{};
     for(int i=0;i<5;++i){pages[i].dwSize=sizeof(PROPSHEETPAGEW);pages[i].hInstance=GetModuleHandleW(nullptr);pages[i].pszTemplate=MAKEINTRESOURCEW(101+i);pages[i].pfnDlgProc=pageProc;pages[i].lParam=LPARAM(&p);}
-    PROPSHEETHEADERW sheet{};sheet.dwSize=sizeof(sheet);sheet.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP;sheet.hwndParent=owner;sheet.hInstance=GetModuleHandleW(nullptr);
+    PROPSHEETHEADERW sheet{};sheet.dwSize=sizeof(sheet);sheet.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP|PSH_USECALLBACK;sheet.pfnCallback=centeredSheet;sheet.hwndParent=owner;sheet.hInstance=GetModuleHandleW(nullptr);
     sheet.pszCaption=L"Performance Monitor Properties";sheet.nPages=5;sheet.nStartPage=UINT(std::clamp(startPage,0,4));sheet.ppsp=pages;
     PropertySheetW(&sheet);return p.applied;
+}
+
+int CALLBACK centeredSheet(HWND sheet,UINT message,LPARAM){
+    if(message!=PSCB_INITIALIZED)return 0;
+    HWND owner=GetWindow(sheet,GW_OWNER);RECT o{},s{};if(!owner||!GetWindowRect(owner,&o)||!GetWindowRect(sheet,&s))return 0;
+    MONITORINFO mi{sizeof(mi)};GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&mi);
+    int w=s.right-s.left,h=s.bottom-s.top;
+    int x=std::clamp<int>(o.left+(o.right-o.left-w)/2,mi.rcWork.left,std::max<int>(mi.rcWork.left,mi.rcWork.right-w));
+    int y=std::clamp<int>(o.top+(o.bottom-o.top-h)/2,mi.rcWork.top,std::max<int>(mi.rcWork.top,mi.rcWork.bottom-h));
+    SetWindowPos(sheet,nullptr,x,y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);return 0;
 }
 }

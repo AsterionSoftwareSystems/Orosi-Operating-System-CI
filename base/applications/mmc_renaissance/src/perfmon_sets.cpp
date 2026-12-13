@@ -212,7 +212,7 @@ INT_PTR CALLBACK setPageProc(HWND h,UINT m,WPARAM w,LPARAM l){
 bool sheet(HWND owner,CollectorSet& set,std::initializer_list<int> ids,const Text& caption){
     SetSheet p{set};std::vector<PROPSHEETPAGEW> pages;
     for(int id:ids){PROPSHEETPAGEW pg{};pg.dwSize=sizeof(pg);pg.hInstance=GetModuleHandleW(nullptr);pg.pszTemplate=MAKEINTRESOURCEW(id);pg.pfnDlgProc=setPageProc;pg.lParam=LPARAM(&p);pages.push_back(pg);}
-    PROPSHEETHEADERW sh{};sh.dwSize=sizeof(sh);sh.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP;sh.hwndParent=owner;sh.hInstance=GetModuleHandleW(nullptr);
+    PROPSHEETHEADERW sh{};sh.dwSize=sizeof(sh);sh.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP|PSH_USECALLBACK;sh.pfnCallback=centeredSheet;sh.hwndParent=owner;sh.hInstance=GetModuleHandleW(nullptr);
     sh.pszCaption=caption.c_str();sh.nPages=UINT(pages.size());sh.ppsp=pages.data();PropertySheetW(&sh);
     if(p.applied)set=p.edit;return p.applied;
 }
@@ -289,7 +289,7 @@ bool newCollectorSetWizard(HWND owner,CollectorSet& set,int& action){
     Wizard z{set,action};
     std::vector<PROPSHEETPAGEW> pages;
     for(int id:{106,107,108,109,150,151}){PROPSHEETPAGEW pg{};pg.dwSize=sizeof(pg);pg.hInstance=GetModuleHandleW(nullptr);pg.pszTemplate=MAKEINTRESOURCEW(id);pg.pfnDlgProc=wizardProc;pg.lParam=LPARAM(&z);pages.push_back(pg);}
-    PROPSHEETHEADERW sh{};sh.dwSize=sizeof(sh);sh.dwFlags=PSH_PROPSHEETPAGE|PSH_WIZARD|PSH_WIZARDHASFINISH|PSH_NOCONTEXTHELP;sh.hwndParent=owner;sh.hInstance=GetModuleHandleW(nullptr);
+    PROPSHEETHEADERW sh{};sh.dwSize=sizeof(sh);sh.dwFlags=PSH_PROPSHEETPAGE|PSH_WIZARD|PSH_WIZARDHASFINISH|PSH_NOCONTEXTHELP|PSH_USECALLBACK;sh.pfnCallback=centeredSheet;sh.hwndParent=owner;sh.hInstance=GetModuleHandleW(nullptr);
     sh.pszCaption=L"Create new Data Collector Set";sh.nPages=UINT(pages.size());sh.ppsp=pages.data();
     PropertySheetW(&sh);if(z.bold)DeleteObject(z.bold);return z.finished;
 }

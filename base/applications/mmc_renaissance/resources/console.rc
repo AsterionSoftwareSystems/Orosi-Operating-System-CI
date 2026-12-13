@@ -283,3 +283,4 @@ END
 #include "lusrmgr.rc"
 #include "perfmon.rc"
 #include "fsmgmt.rc"
+#include "compmgmt.rc"

@@ -1,5 +1,5 @@
 /*
- * LiberNTUpdateSvc apitest rows.  Run elevated (High IL) on a target with
+ * OrosiUpdateSvc apitest rows.  Run elevated (High IL) on a target with
  * the service installed; without the service the rows are reported SKIP so
  * the standalone build remains useful before setup has staged the binary.
  *
@@ -132,7 +132,7 @@ static int WrongCertificateRow(void)
     error = (DWORD)Call(L"rollback", &response);
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PIPE_BUSY)
     {
-        printf("SVC-8 SKIP: LiberNTUpdateSvc is not installed or running\n");
+        printf("SVC-8 SKIP: OrosiUpdateSvc is not installed or running\n");
         free(before);
         return 0;
     }
@@ -203,7 +203,7 @@ int wmain(int argc, WCHAR **argv)
     error = Call(L"confirm", &response);
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PIPE_BUSY)
     {
-        printf("SVC-2/SVC-3 SKIP: LiberNTUpdateSvc is not installed or running\n");
+        printf("SVC-2/SVC-3 SKIP: OrosiUpdateSvc is not installed or running\n");
         return 0;
     }
     if (error != LN_E_NOT_FOUND)

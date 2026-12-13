@@ -2499,7 +2499,7 @@ void CDefView::_MakeGroupKey(GROUPKEY &key, int kind, int item, int listCol)
         FileTimeToLocalFileTime(&wfd.ftLastWriteTime, &ftLocal);
         FileTimeToSystemTime(&ftLocal, &stThen);
         UINT64 today = DayNumber(ftNow), then = DayNumber(ftLocal);
-        // Monday based week: the day number of a Monday is a multiple of 7 plus 4 (1 Jan 1601 was a Monday)
+        // Monday based week: 1 Jan 1601 was a Monday, so day / 7 counts whole weeks that start on a Monday
         UINT64 weekNow = today / 7, weekThen = then / 7;
         UINT rank, id;
         LPCWSTR fb;
@@ -2548,7 +2548,7 @@ void CDefView::_ClearGroupCollapsed()
     if (!m_GroupCollapsed)
         return;
     for (int i = DPA_GetPtrCount(m_GroupCollapsed) - 1; i >= 0; --i)
-        SHFree(DPA_GetPtr(m_GroupCollapsed, i));
+        LocalFree(DPA_GetPtr(m_GroupCollapsed, i));
     DPA_DeleteAllPtrs(m_GroupCollapsed);
 }
 
@@ -2590,7 +2590,7 @@ void CDefView::ApplyGrouping()
             {
                 LPWSTR dup = StrDupW(m_GroupTexts[k].Text);
                 if (dup && DPA_AppendPtr(m_GroupCollapsed, dup) < 0)
-                    SHFree(dup);
+                    LocalFree(dup);
             }
         }
     }

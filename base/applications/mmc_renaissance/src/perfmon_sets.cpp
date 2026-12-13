@@ -2,9 +2,10 @@
 // service (base/services/pla) runs, their store, the "Create new Data Collector Set" wizard and the
 // properties of a set and of its performance counter collector. Language: C++20.
 //
-// Store (written here, read by the service; see plasvc.c): %ProgramData%\Orosi\PLA\Sets\<name>.ini with
-// [Set] Name, Description, Template, RootPath, Duration, Run and [Counters] Name, Interval, Format, Count, 1..n;
-// the service reports the state in %ProgramData%\Orosi\PLA\Status\<name>.ini [Status] State, Output, Error.
+// Store (written here by administrators, read by the service; see plasvc.c), which the service creates
+// administrators-only: HKLM\SOFTWARE\Orosi\PLA\Sets\<name> with Description, Template, RootPath (REG_EXPAND_SZ),
+// Duration, Run, Collector, Interval, Format and Counters (REG_MULTI_SZ); the service reports the state in
+// HKLM\SOFTWARE\Orosi\PLA\Status\<name>: State, Output, Error, Reason.
 #include "perfmon.hpp"
 #include <windowsx.h>
 #include <commctrl.h>
@@ -13,13 +14,20 @@
 namespace orosi::perfmon {
 namespace {
 constexpr DWORD RescanControl=128;
+const wchar_t SetsPath[]=L"SOFTWARE\\Orosi\\PLA\\Sets";
+const wchar_t StatusPath[]=L"SOFTWARE\\Orosi\\PLA\\Status";
 
-Text plaDir(const wchar_t* leaf){
-    wchar_t base[MAX_PATH]{};ExpandEnvironmentStringsW(L"%ProgramData%\\Orosi\\PLA\\",base,MAX_PATH);return Text(base)+leaf;}
-Text setFile(const Text& name){return plaDir(L"Sets\\")+name+L".ini";}
-Text statusFile(const Text& name){return plaDir(L"Status\\")+name+L".ini";}
-Text profileString(const Text& file,const wchar_t* section,const wchar_t* key,const wchar_t* fallback=L""){
-    Text value(2048,L'\0');value.resize(GetPrivateProfileStringW(section,key,fallback,value.data(),DWORD(value.size()),file.c_str()));return value;}
+struct Key{HKEY h{};~Key(){if(h)RegCloseKey(h);}};
+bool openKey(const Text& path,REGSAM access,Key& k){return RegOpenKeyExW(HKEY_LOCAL_MACHINE,path.c_str(),0,access,&k.h)==ERROR_SUCCESS;}
+Text regString(HKEY k,const wchar_t* value,const Text& fallback=Text()){
+    DWORD type=0,size=0;if(RegQueryValueExW(k,value,nullptr,&type,nullptr,&size)||(type!=REG_SZ&&type!=REG_EXPAND_SZ))return fallback;
+    Text v(size/sizeof(wchar_t)+1,L'\0');if(RegQueryValueExW(k,value,nullptr,&type,reinterpret_cast<BYTE*>(v.data()),&size))return fallback;
+    v.resize(wcsnlen(v.c_str(),v.size()));return v;}
+DWORD regDword(HKEY k,const wchar_t* value,DWORD fallback){DWORD d=0,size=sizeof(d),type=0;return RegQueryValueExW(k,value,nullptr,&type,reinterpret_cast<BYTE*>(&d),&size)||type!=REG_DWORD?fallback:d;}
+void setString(HKEY k,const wchar_t* value,const Text& v,DWORD type=REG_SZ){
+    if(LONG r=RegSetValueExW(k,value,0,type,reinterpret_cast<const BYTE*>(v.c_str()),DWORD((v.size()+1)*sizeof(wchar_t))))throw Failure{L"Save the data collector set",DWORD(r),false};}
+void setDword(HKEY k,const wchar_t* value,DWORD v){
+    if(LONG r=RegSetValueExW(k,value,0,REG_DWORD,reinterpret_cast<const BYTE*>(&v),sizeof(v)))throw Failure{L"Save the data collector set",DWORD(r),false};}
 
 struct Service{SC_HANDLE scm{},svc{};~Service(){if(svc)CloseServiceHandle(svc);if(scm)CloseServiceHandle(scm);}};
 bool serviceRunning(){
@@ -37,7 +45,6 @@ void contactService(const Text& startSet){
     for(int i=0;i<100;++i){if(!QueryServiceStatus(s.svc,&st)||st.dwCurrentState==SERVICE_RUNNING||st.dwCurrentState==SERVICE_STOPPED)break;Sleep(100);}
     if(st.dwCurrentState!=SERVICE_RUNNING)throw Failure{L"Start the Performance Logs & Alerts service",st.dwWin32ExitCode?st.dwWin32ExitCode:ERROR_SERVICE_REQUEST_TIMEOUT,false};
 }
-bool exists(const Text& path){return GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES;}
 
 // The templates Windows 11 offers; the Orosi sets collect their performance counters.
 struct Template{const wchar_t* name;const wchar_t* description;int interval;int duration;std::vector<const wchar_t*> counters;};
@@ -231,50 +238,51 @@ Text defaultSetRoot(const Text& name){return L"%systemdrive%\\PerfLogs\\Admin\\"
 Text expandedRoot(const CollectorSet& set){wchar_t e[MAX_PATH]{};if(!ExpandEnvironmentStringsW(set.root.c_str(),e,MAX_PATH))return set.root;return e;}
 
 std::vector<Text> collectorSets(){
-    std::vector<Text> names;WIN32_FIND_DATAW f{};HANDLE s=FindFirstFileW((plaDir(L"Sets\\")+L"*.ini").c_str(),&f);if(s==INVALID_HANDLE_VALUE)return names;
-    do{if(f.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)continue;Text n=f.cFileName;if(n.size()>4)names.push_back(n.substr(0,n.size()-4));}while(FindNextFileW(s,&f));
-    FindClose(s);std::sort(names.begin(),names.end(),[](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});return names;}
+    std::vector<Text> names;Key k;if(!openKey(SetsPath,KEY_ENUMERATE_SUB_KEYS,k))return names;
+    wchar_t name[256];for(DWORD i=0,len=256;!RegEnumKeyExW(k.h,i,name,&len,nullptr,nullptr,nullptr,nullptr);++i,len=256)names.emplace_back(name);
+    std::sort(names.begin(),names.end(),[](const Text& a,const Text& b){return _wcsicmp(a.c_str(),b.c_str())<0;});return names;}
 
 bool loadCollectorSet(const Text& name,CollectorSet& set){
-    Text file=setFile(name);if(!exists(file))return false;
-    set=CollectorSet{};set.name=name;set.description=profileString(file,L"Set",L"Description");set.templateName=profileString(file,L"Set",L"Template");
-    set.root=profileString(file,L"Set",L"RootPath",defaultSetRoot(name).c_str());set.duration=int(GetPrivateProfileIntW(L"Set",L"Duration",0,file.c_str()));
-    set.collector=profileString(file,L"Counters",L"Name",L"DataCollector01");set.interval=std::max(1,int(GetPrivateProfileIntW(L"Counters",L"Interval",15,file.c_str())));
-    set.tsv=!_wcsicmp(profileString(file,L"Counters",L"Format",L"CSV").c_str(),L"TSV");
-    int count=int(GetPrivateProfileIntW(L"Counters",L"Count",0,file.c_str()));
-    for(int i=1;i<=count;++i){Text c=profileString(file,L"Counters",std::to_wstring(i).c_str());if(!c.empty())set.counters.push_back(c);}
+    Key k;if(!validSetName(name)||!openKey(Text(SetsPath)+L"\\"+name,KEY_QUERY_VALUE,k))return false;
+    set=CollectorSet{};set.name=name;set.description=regString(k.h,L"Description");set.templateName=regString(k.h,L"Template");
+    set.root=regString(k.h,L"RootPath",defaultSetRoot(name));set.duration=int(regDword(k.h,L"Duration",0));
+    set.collector=regString(k.h,L"Collector",L"DataCollector01");set.interval=std::max(1,int(regDword(k.h,L"Interval",15)));
+    set.tsv=!_wcsicmp(regString(k.h,L"Format",L"CSV").c_str(),L"TSV");
+    DWORD type=0,size=0;if(!RegQueryValueExW(k.h,L"Counters",nullptr,&type,nullptr,&size)&&type==REG_MULTI_SZ&&size){
+        std::vector<wchar_t> list(size/sizeof(wchar_t)+2,L'\0');
+        if(!RegQueryValueExW(k.h,L"Counters",nullptr,&type,reinterpret_cast<BYTE*>(list.data()),&size))
+            for(const wchar_t* p=list.data();*p;p+=wcslen(p)+1)set.counters.emplace_back(p);}
     return true;}
 
 void saveCollectorSet(const CollectorSet& set){
     if(!validSetName(set.name))throw Failure{L"Save the data collector set",ERROR_INVALID_NAME,false};
-    if(!exists(plaDir(L"Sets")))contactService(Text());          // the service creates the store with its access rights
-    Text file=setFile(set.name);bool run=exists(file)&&GetPrivateProfileIntW(L"Set",L"Run",0,file.c_str())!=0;
-    // one Unicode file, written whole; the profile functions read it back. A profile value is one line.
-    Text description=set.description;for(auto& ch:description)if(ch==L'\r'||ch==L'\n')ch=L' ';
-    Text text=L"\xFEFF[Set]\r\nName="+set.name+L"\r\nDescription="+description+L"\r\nTemplate="+set.templateName+L"\r\nRootPath="+set.root+
-        L"\r\nDuration="+std::to_wstring(set.duration)+L"\r\nRun="+(run?L"1":L"0")+L"\r\n\r\n[Counters]\r\nName="+set.collector+L"\r\nInterval="+std::to_wstring(set.interval)+
-        L"\r\nFormat="+(set.tsv?L"TSV":L"CSV")+L"\r\nCount="+std::to_wstring(set.counters.size())+L"\r\n";
-    for(size_t i=0;i<set.counters.size();++i)text+=std::to_wstring(i+1)+L"="+set.counters[i]+L"\r\n";
-    HANDLE f=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);wincheck(f!=INVALID_HANDLE_VALUE,L"Save the data collector set");
-    DWORD written=0;BOOL ok=WriteFile(f,text.data(),DWORD(text.size()*sizeof(wchar_t)),&written,nullptr);DWORD err=GetLastError();CloseHandle(f);
-    if(!ok)throw Failure{L"Save the data collector set",err,false};
+    { Key sets;if(!openKey(SetsPath,KEY_CREATE_SUB_KEY,sets))contactService(Text()); }   // the service creates the store with its access rights
+    Key sets;if(!openKey(SetsPath,KEY_CREATE_SUB_KEY,sets))throw Failure{L"Open the data collector set store",ERROR_ACCESS_DENIED,false};
+    Key k;if(LONG r=RegCreateKeyExW(sets.h,set.name.c_str(),0,nullptr,0,KEY_SET_VALUE|KEY_QUERY_VALUE,nullptr,&k.h,nullptr))throw Failure{L"Save the data collector set",DWORD(r),false};
+    setString(k.h,L"Description",set.description);setString(k.h,L"Template",set.templateName);setString(k.h,L"RootPath",set.root,REG_EXPAND_SZ);
+    setDword(k.h,L"Duration",DWORD(set.duration));setString(k.h,L"Collector",set.collector);setDword(k.h,L"Interval",DWORD(set.interval));
+    setString(k.h,L"Format",set.tsv?L"TSV":L"CSV");
+    Text multi;for(auto& c:set.counters){multi+=c;multi.push_back(L'\0');}multi.push_back(L'\0');
+    if(LONG r=RegSetValueExW(k.h,L"Counters",0,REG_MULTI_SZ,reinterpret_cast<const BYTE*>(multi.data()),DWORD(multi.size()*sizeof(wchar_t))))throw Failure{L"Save the data collector set",DWORD(r),false};
+    if(regDword(k.h,L"Run",MAXDWORD)==MAXDWORD)setDword(k.h,L"Run",0);
 }
 
 void deleteCollectorSet(const Text& name){
     if(collectorSetState(name).running)runCollectorSet(name,false);
-    wincheck(DeleteFileW(setFile(name).c_str())||GetLastError()==ERROR_FILE_NOT_FOUND,L"Delete the data collector set");
-    DeleteFileW(statusFile(name).c_str());
+    Key sets;if(!openKey(SetsPath,DELETE|KEY_ENUMERATE_SUB_KEYS,sets))throw Failure{L"Delete the data collector set",ERROR_ACCESS_DENIED,false};
+    LONG r=RegDeleteKeyW(sets.h,name.c_str());if(r&&r!=ERROR_FILE_NOT_FOUND)throw Failure{L"Delete the data collector set",DWORD(r),false};
+    Key status;if(openKey(StatusPath,DELETE|KEY_ENUMERATE_SUB_KEYS,status))RegDeleteKeyW(status.h,name.c_str());
 }
 
 SetState collectorSetState(const Text& name){
-    SetState st;Text file=statusFile(name);
-    st.output=profileString(file,L"Status",L"Output");st.error=GetPrivateProfileIntW(L"Status",L"Error",0,file.c_str());
-    st.running=!_wcsicmp(profileString(file,L"Status",L"State").c_str(),L"Running")&&serviceRunning();
+    SetState st;Key k;if(!openKey(Text(StatusPath)+L"\\"+name,KEY_QUERY_VALUE,k))return st;
+    st.output=regString(k.h,L"Output");st.error=regDword(k.h,L"Error",0);
+    st.running=!_wcsicmp(regString(k.h,L"State").c_str(),L"Running")&&serviceRunning();
     return st;}
 
 void runCollectorSet(const Text& name,bool run){
-    Text file=setFile(name);if(!exists(file))throw Failure{L"Find the data collector set",ERROR_FILE_NOT_FOUND,false};
-    wincheck(WritePrivateProfileStringW(L"Set",L"Run",run?L"1":L"0",file.c_str()),run?L"Start the data collector set":L"Stop the data collector set");
+    { Key k;if(!openKey(Text(SetsPath)+L"\\"+name,KEY_SET_VALUE,k))throw Failure{run?L"Start the data collector set":L"Stop the data collector set",ERROR_ACCESS_DENIED,false};
+      setDword(k.h,L"Run",run?1:0); }
     if(run||serviceRunning())contactService(run?name:Text());
     // the service answers at once; wait briefly for the state it reports
     for(int i=0;i<30;++i){if(collectorSetState(name).running==run)break;Sleep(100);}

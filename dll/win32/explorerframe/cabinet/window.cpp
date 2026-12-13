@@ -258,6 +258,9 @@ CCabinetWindow::CCabinetWindow() :
     m_NavigationRootCount(0),
     m_PinnedCount(0),
     m_PinIcon(NULL),
+    m_ChevronRight(NULL),
+    m_ChevronDown(NULL),
+    m_NavigationHover(FALSE),
     m_FocusSave(NULL),
     m_DetailsPane(FALSE),
     m_PreviewPane(FALSE),
@@ -305,6 +308,10 @@ CCabinetWindow::~CCabinetWindow()
         DeleteObject(m_TitleFont);
     if (m_PinIcon)
         DestroyIcon(m_PinIcon);
+    if (m_ChevronRight)
+        DestroyIcon(m_ChevronRight);
+    if (m_ChevronDown)
+        DestroyIcon(m_ChevronDown);
     for (UINT i = 0; i < m_NavigationRootCount; i++)
         m_NavigationRoots[i]->Release();
     for (UINT i = 0; i < _countof(m_Images); i++)
@@ -406,6 +413,12 @@ CCabinetWindow::RefreshGlyphs()
     if (m_PinIcon)
         DestroyIcon(m_PinIcon);
     m_PinIcon = ShellFrame::CreateGlyphIcon(L"pin_16_regular", glyph, palette.GlyphDisabled);
+    if (m_ChevronRight)
+        DestroyIcon(m_ChevronRight);
+    if (m_ChevronDown)
+        DestroyIcon(m_ChevronDown);
+    m_ChevronRight = ShellFrame::CreateGlyphIcon(L"chevron_right_12_regular", Scale(12), palette.Glyph);
+    m_ChevronDown = ShellFrame::CreateGlyphIcon(L"chevron_down_12_regular", Scale(12), palette.Glyph);
     if (m_NavBar)
     {
         SendMessageW(m_NavBar, TB_SETIMAGELIST, 0, (LPARAM)m_Images[0]);
@@ -2248,6 +2261,7 @@ CCabinetWindow::CreateNavigationPane()
             TreeView_SetItemHeight(tree, max(Scale(26), TreeView_GetItemHeight(tree)));
             /* One level steps in by 12 px as in Windows 11 (measured from the reference shot), so a deep path does not push the labels out of the pane */
             TreeView_SetIndent(tree, Scale(12));
+            SetWindowSubclass(tree, NavigationTreeProc, 2, (DWORD_PTR)this);
         }
         CabinetGetPalette(&palette);
         SetNavigationBackground(palette.Body);
@@ -2699,6 +2713,116 @@ CCabinetWindow::PaintNavigationItem(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW
         SetDCBrushColor(dc, palette.BandLine);
         FillRect(dc, &line, (HBRUSH)GetStockObject(DC_BRUSH));
     }
+}
+
+static COLORREF
+BlendColor(COLORREF back, COLORREF front, int alpha)
+{
+    return RGB((GetRValue(back) * (255 - alpha) + GetRValue(front) * alpha) / 255,
+               (GetGValue(back) * (255 - alpha) + GetGValue(front) * alpha) / 255,
+               (GetBValue(back) * (255 - alpha) + GetBValue(front) * alpha) / 255);
+}
+
+/* Draws one navigation row the way Windows 11 does: a rounded hot or selected fill, a chevron that shows while the
+ * pane is hovered or focused, and a label cut with an ellipsis at the fixed pane edge. */
+BOOL
+CCabinetWindow::DrawNavigationRow(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW *item)
+{
+    CabinetPalette palette;
+    HWND tree = m_NavigationWindow ? FindWindowExW(m_NavigationWindow, NULL, WC_TREEVIEWW, NULL) : NULL;
+    SFGAOF attributes = 0;
+    COLORREF back, text;
+    RECT box, label;
+    BOOL dark, selected, hot, focus, children, expanded;
+    HFONT font, oldFont;
+    int step, x, cx = 16, cy = 16;
+
+    if (!tree || !item || !item->psi || !item->pszText)
+        return FALSE;
+    CabinetGetPalette(&palette);
+    back = palette.Body;
+    dark = GetRValue(back) * 299 + GetGValue(back) * 587 + GetBValue(back) * 114 < 128000;
+    text = dark ? RGB(240, 240, 240) : GetSysColor(COLOR_WINDOWTEXT);
+    selected = (item->uItemState & CDIS_SELECTED) != 0;
+    hot = (item->uItemState & CDIS_HOT) != 0;
+    focus = GetFocus() == tree;
+    expanded = (item->nstcis & NSTCIS_EXPANDED) != 0;
+    children = SUCCEEDED(item->psi->GetAttributes(SFGAO_HASSUBFOLDER, &attributes)) && (attributes & SFGAO_HASSUBFOLDER);
+
+    SetDCBrushColor(dc, back);
+    FillRect(dc, &rc, (HBRUSH)GetStockObject(DC_BRUSH));
+    if (selected || hot)
+    {
+        RECT fill = rc;
+        COLORREF color = selected ? (focus ? BlendColor(back, GetSysColor(COLOR_HIGHLIGHT), 0x33) :
+                                             BlendColor(back, text, 0x26)) :
+                                    BlendColor(back, GetSysColor(COLOR_HIGHLIGHT), 0x1A);
+
+        InflateRect(&fill, -Scale(4), -Scale(1));
+        CabinetFillRound(dc, fill, Scale(4), color);
+    }
+
+    step = item->iIndent > 0 ? item->iIndent : Scale(12);
+    x = rc.left + step * item->iLevel;
+    SetRect(&box, x, rc.top, x + step, rc.bottom);
+    if (children && (focus || m_NavigationHover))
+    {
+        HICON chevron = expanded ? m_ChevronDown : m_ChevronRight;
+
+        if (chevron)
+            DrawIconEx(dc, box.left + (step - Scale(12)) / 2, rc.top + (rc.bottom - rc.top - Scale(12)) / 2, chevron,
+                       Scale(12), Scale(12), 0, NULL, DI_NORMAL);
+    }
+    x = box.right + Scale(4);
+    if (item->himl)
+    {
+        ImageList_GetIconSize(item->himl, &cx, &cy);
+        ImageList_Draw(item->himl, item->iImage, dc, x, rc.top + (rc.bottom - rc.top - cy) / 2, ILD_TRANSPARENT);
+    }
+    SetRect(&label, x + cx + Scale(6), rc.top, rc.right - Scale(8), rc.bottom);
+    font = (HFONT)SendMessageW(tree, WM_GETFONT, 0, 0);
+    oldFont = font ? (HFONT)SelectObject(dc, font) : NULL;
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, text);
+    DrawTextW(dc, item->pszText, -1, &label, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    if (oldFont)
+        SelectObject(dc, oldFont);
+    PaintNavigationItem(dc, rc, item);
+    return TRUE;
+}
+
+/* Tracks the pointer over the tree so the chevrons show on hover, as Windows 11 does */
+LRESULT CALLBACK
+CCabinetWindow::NavigationTreeProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id,
+                                   DWORD_PTR data)
+{
+    CCabinetWindow *window = (CCabinetWindow *)data;
+
+    switch (message)
+    {
+        case WM_MOUSEMOVE:
+            if (!window->m_NavigationHover)
+            {
+                TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, hwnd, 0 };
+
+                window->m_NavigationHover = TRUE;
+                TrackMouseEvent(&track);
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+            break;
+        case WM_MOUSELEAVE:
+            window->m_NavigationHover = FALSE;
+            InvalidateRect(hwnd, NULL, FALSE);
+            break;
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            InvalidateRect(hwnd, NULL, FALSE);
+            break;
+        case WM_NCDESTROY:
+            RemoveWindowSubclass(hwnd, NavigationTreeProc, id);
+            break;
+    }
+    return DefSubclassProc(hwnd, message, wParam, lParam);
 }
 
 void

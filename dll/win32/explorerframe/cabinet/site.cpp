@@ -402,12 +402,11 @@ public:
     STDMETHODIMP ItemPrePaint(HDC hdc, RECT *prc, NSTCCUSTOMDRAW *item, COLORREF *text, COLORREF *textBack,
                               LRESULT *plres) override
     {
-        UNREFERENCED_PARAMETER(hdc);
-        UNREFERENCED_PARAMETER(prc);
-        UNREFERENCED_PARAMETER(item);
         UNREFERENCED_PARAMETER(text);
         UNREFERENCED_PARAMETER(textBack);
         *plres = CDRF_DODEFAULT;
+        if (m_Window && prc && m_Window->DrawNavigationRow(hdc, *prc, item))
+            *plres = CDRF_SKIPDEFAULT;
         return S_OK;
     }
 

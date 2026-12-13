@@ -1199,6 +1199,27 @@ private:
             case NM_CUSTOMDRAW:
                 return OnTreeCustomDraw(reinterpret_cast<NMTVCUSTOMDRAW *>(lParam));
 
+            case TVN_GETINFOTIPW:
+            {
+                /* The full name as a tip, only for a label the pane cuts */
+                NMTVGETINFOTIPW *Tip = reinterpret_cast<NMTVGETINFOTIPW *>(lParam);
+                TVITEMW TipItem = {0};
+                RECT LabelRect, Client;
+
+                if (!Tip->pszText || Tip->cchTextMax <= 0)
+                    return 0;
+                Tip->pszText[0] = UNICODE_NULL;
+                TipItem.mask = TVIF_TEXT;
+                TipItem.hItem = Tip->hItem;
+                TipItem.pszText = Tip->pszText;
+                TipItem.cchTextMax = Tip->cchTextMax;
+                if (!TreeView_GetItem(m_Tree, &TipItem) ||
+                    !TreeView_GetItemRect(m_Tree, Tip->hItem, &LabelRect, TRUE) ||
+                    !::GetClientRect(m_Tree, &Client) || LabelRect.right + 24 <= Client.right)
+                    Tip->pszText[0] = UNICODE_NULL;
+                return 0;
+            }
+
             case TVN_ITEMEXPANDINGW:
             {
                 NMTREEVIEWW *Notify = reinterpret_cast<NMTREEVIEWW *>(lParam);

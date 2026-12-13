@@ -66,6 +66,7 @@ enum class PageId
     Colors,
     LockScreen,
     Fonts,
+    Themes,
     Apps,
     InstalledApps,
     DefaultApps,
@@ -80,6 +81,7 @@ enum class PageId
     Gaming,
     Controller,
     Accessibility,
+    VisualEffects,
     Privacy,
     Uac,
     Search,
@@ -97,7 +99,8 @@ enum class RowKind
     Slider,
     Button,
     Link,
-    Text
+    Text,
+    Preview
 };
 
 namespace Settings
@@ -304,6 +307,7 @@ public:
     SettingRow &Add(RowKind kind, const std::wstring &title, const std::wstring &detail = std::wstring(),
                     LPCWSTR icon = NULL);
     SettingRow &Hero(const std::wstring &title, const std::wstring &detail, LPCWSTR icon);
+    SettingRow &Preview();
     SettingRow &Info(const std::wstring &title, const std::wstring &value, LPCWSTR icon = NULL);
     SettingRow &Navigate(const std::wstring &title, const std::wstring &detail, LPCWSTR icon, PageId target,
                          const std::wstring &param = std::wstring());
@@ -409,6 +413,8 @@ void BuildTaskbar(PageBuilder &page);
 void BuildColors(PageBuilder &page);
 void BuildLockScreen(PageBuilder &page);
 void BuildFonts(PageBuilder &page);
+void BuildThemes(PageBuilder &page);
+void AddEffectToggles(PageBuilder &page);
 void BuildApps(PageBuilder &page);
 void BuildInstalledApps(PageBuilder &page);
 void BuildDefaultApps(PageBuilder &page);
@@ -423,6 +429,7 @@ void BuildLanguage(PageBuilder &page);
 void BuildGaming(PageBuilder &page);
 void BuildController(PageBuilder &page);
 void BuildAccessibility(PageBuilder &page);
+void BuildVisualEffects(PageBuilder &page);
 void BuildPrivacy(PageBuilder &page);
 void BuildUac(PageBuilder &page);
 

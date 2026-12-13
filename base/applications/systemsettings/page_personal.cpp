@@ -114,7 +114,7 @@ static HICON
 PreviewImage(const std::wstring &path)
 {
     const INT width = 400, height = 250;
-    Gdiplus::Bitmap source(path.c_str());
+    Gdiplus::Bitmap source(path.c_str(), FALSE);
     HICON icon = NULL;
     UINT w = source.GetWidth(), h = source.GetHeight();
 

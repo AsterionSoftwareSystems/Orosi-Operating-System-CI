@@ -932,7 +932,7 @@ private:
 
     static INT TreeDpi()
     {
-        HDC Screen = GetDC(NULL);
+        HDC Screen = ::GetDC(NULL);
         INT Dpi = Screen ? GetDeviceCaps(Screen, LOGPIXELSX) : 96;
 
         if (Screen)
@@ -955,16 +955,16 @@ private:
 
                     Control->m_PointerInside = TRUE;
                     TrackMouseEvent(&Track);
-                    InvalidateRect(hWnd, NULL, FALSE);
+                    ::InvalidateRect(hWnd, NULL, FALSE);
                 }
                 break;
             case WM_MOUSELEAVE:
                 Control->m_PointerInside = FALSE;
-                InvalidateRect(hWnd, NULL, FALSE);
+                ::InvalidateRect(hWnd, NULL, FALSE);
                 break;
             case WM_SETFOCUS:
             case WM_KILLFOCUS:
-                InvalidateRect(hWnd, NULL, FALSE);
+                ::InvalidateRect(hWnd, NULL, FALSE);
                 break;
             case WM_NCDESTROY:
                 RemoveWindowSubclass(hWnd, TreeSubclassProc, Id);

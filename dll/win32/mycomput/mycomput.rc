@@ -12,6 +12,13 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 #define REACTOS_STR_ORIGINAL_FILENAME   "mycomput.dll"
 #include <reactos/version.rc>
 
+/* Orosi Forma v3 B2 */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+218 BITMAP "res/218.bmp"
+219 BITMAP "res/219.bmp"
+
+
 /* UTF-8 */
 #pragma code_page(65001)
 

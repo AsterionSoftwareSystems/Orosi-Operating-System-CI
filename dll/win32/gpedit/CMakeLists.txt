@@ -8,6 +8,16 @@ list(APPEND SOURCE
     precomp.h
     resource.h)
 
+add_rc_deps(gpedit.rc
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/4.avi
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/101.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/102.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/103.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/104.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/105.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/106.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/1229.bmp)
+
 add_library(gpedit MODULE
     ${SOURCE}
     guid.c

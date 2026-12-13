@@ -62,9 +62,9 @@ BEGIN
   MENUITEM "&New User...",224
   MENUITEM "New &Group...",223
   MENUITEM "Add to Group...",225
-  MENUITEM "Set Pass&word...",295
-  MENUITEM "Delete\tDel",296
-  MENUITEM "Rename\tF2",297
+  MENUITEM "Set Pass&word...",297
+  MENUITEM "Delete\tDel",298
+  MENUITEM "Rename\tF2",299
   MENUITEM "Create shared folder...",226
   MENUITEM "Share permissions...",246
   MENUITEM "Stop sharing...",247

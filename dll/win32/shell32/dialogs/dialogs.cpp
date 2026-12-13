@@ -92,6 +92,25 @@ DestroyIconList(HWND hDlgCtrl, PPICK_ICON_CONTEXT pIconContext)
     }
 }
 
+/* Show a file under the system directory the way Windows does: the unexpanded
+   %SystemRoot%\System32 form, with backslashes only. */
+static void NormalizePickIconPath(LPCWSTR pszIn, LPWSTR pszOut, size_t cchOut)
+{
+    WCHAR szTmp[MAX_PATH], szSys[MAX_PATH];
+    StringCchCopyW(szTmp, _countof(szTmp), pszIn);
+    for (WCHAR *p = szTmp; *p; ++p)
+    {
+        if (*p == L'/')
+            *p = L'\\';
+    }
+
+    UINT cchSys = GetSystemDirectoryW(szSys, _countof(szSys));
+    if (cchSys && cchSys < _countof(szSys) && !_wcsnicmp(szTmp, szSys, cchSys) && szTmp[cchSys] == L'\\')
+        StringCchPrintfW(pszOut, cchOut, L"%%SystemRoot%%\\System32%s", szTmp + cchSys);
+    else
+        StringCchCopyW(pszOut, cchOut, szTmp);
+}
+
 static BOOL
 DoLoadIcons(HWND hwndDlg, PPICK_ICON_CONTEXT pIconContext, LPCWSTR pszFile)
 {
@@ -103,7 +122,7 @@ DoLoadIcons(HWND hwndDlg, PPICK_ICON_CONTEXT pIconContext, LPCWSTR pszFile)
     delete[] pIconContext->phIcons;
 
     // Store the path
-    StringCchCopyW(pIconContext->szPath, _countof(pIconContext->szPath), pszFile);
+    NormalizePickIconPath(pszFile, pIconContext->szPath, _countof(pIconContext->szPath));
     ExpandEnvironmentStringsW(pszFile, szExpandedPath, _countof(szExpandedPath));
 
     // Load the module if possible
@@ -353,7 +372,7 @@ BOOL WINAPI PickIconDlg(
     // Initialize the dialog
     PICK_ICON_CONTEXT IconContext = {0};
     IconContext.Index = *lpdwIconIndex;
-    StringCchCopyW(IconContext.szPath, _countof(IconContext.szPath), lpstrFile);
+    NormalizePickIconPath(lpstrFile, IconContext.szPath, _countof(IconContext.szPath));
     ExpandEnvironmentStringsW(lpstrFile, szExpandedPath, _countof(szExpandedPath));
 
     if (!szExpandedPath[0] ||

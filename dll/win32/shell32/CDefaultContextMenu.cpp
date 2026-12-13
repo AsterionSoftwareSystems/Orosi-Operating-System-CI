@@ -856,6 +856,8 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
     WCHAR wszDispVerb[80]; // The limit on XP. If the friendly string is longer, it falls back to the verb key.
     UINT fState, idVerbRes = 0;
     UINT cIds = 0, indexFirst = *pIndexMenu, indexDefault = indexFirst;
+    /* End of the top group: the default verb plus the verbs registered with Position=Top, in registry order */
+    UINT indexTop = indexFirst;
     int iDefVerbIndex = -1;
 
     mii.fType = MFT_STRING;
@@ -866,7 +868,7 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
     {
         StaticShellEntry& info = m_StaticEntries.GetNext(it);
         BOOL forceFirstPos = FALSE;
-        bool hide = false;
+        bool hide = false, top = false;
         HBITMAP hShieldBitmap = NULL;
 
         fState = MFS_ENABLED;
@@ -965,6 +967,16 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
             if (RegValueExists(hkVerb, L"SeparatorAfter"))
                 cmdFlags |= ECF_SEPARATORAFTER;
 
+            /* Position=Top (as in Windows): right after the default verb, ahead of the other static verbs,
+               whatever class key it comes from (This PC: Open, Pin to Quick access, Manage) */
+            WCHAR szPosition[16];
+            DWORD cbPosition = sizeof(szPosition);
+            if (RegGetValueW(hkVerb, NULL, L"Position", RRF_RT_REG_SZ, NULL, szPosition, &cbPosition) == ERROR_SUCCESS &&
+                !_wcsicmp(szPosition, L"Top"))
+            {
+                top = true;
+            }
+
             EXPCMDSTATE CmdState;
             if (!hide && SUCCEEDED(GetStaticCommandState(hkVerb, info.Verb, &CmdState)))
             {
@@ -1025,8 +1037,15 @@ CDefaultContextMenu::AddStaticContextMenusToMenu(
                 mii.fMask |= MIIM_BITMAP;
             mii.fState = fState;
             mii.wID = iIdCmdFirst + cIds;
-            if (InsertMenuItemW(hMenu, forceFirstPos ? indexFirst : pos, TRUE, &mii))
+            UINT insertAt = forceFirstPos ? indexFirst : (top ? indexTop : pos);
+            if (InsertMenuItemW(hMenu, insertAt, TRUE, &mii))
+            {
                 (*pIndexMenu)++;
+                if (forceFirstPos || top || insertAt < indexTop)
+                    indexTop++;
+                if (!forceFirstPos && insertAt < indexDefault)
+                    indexDefault++;
+            }
 
             if (cmdFlags & ECF_SEPARATORAFTER)
             {

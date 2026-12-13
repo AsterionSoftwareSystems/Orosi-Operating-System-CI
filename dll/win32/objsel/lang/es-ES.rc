@@ -1,0 +1,114 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+IDD_PICK_MAIN DIALOGEX 0, 0, 257, 118
+STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
+CAPTION "Seleccionar usuarios o grupos"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "&Seleccionar este tipo de objeto:", IDC_PICK_TYPE_LABEL, 6, 8, 190, 8
+    EDITTEXT IDC_PICK_TYPE, 6, 18, 192, 12, ES_AUTOHSCROLL | ES_READONLY
+    PUSHBUTTON "Tipos de &objeto...", IDC_PICK_TYPES_BUTTON, 203, 17, 50, 14
+    LTEXT "&Desde esta ubicación:", IDC_PICK_LOC_LABEL, 6, 36, 190, 8
+    EDITTEXT IDC_PICK_LOCATION, 6, 46, 192, 12, ES_AUTOHSCROLL | ES_READONLY
+    PUSHBUTTON "&Ubicaciones...", IDC_PICK_LOC_BUTTON, 203, 45, 50, 14
+    CONTROL "(<a>ejemplos</a>):", IDC_PICK_NAMES_LABEL, "SysLink", WS_TABSTOP, 168, 64, 60, 10
+    LTEXT "&Escriba los nombres de objeto que desea seleccionar", -1, 6, 64, 160, 10
+    EDITTEXT IDC_PICK_NAMES, 6, 75, 192, 30, ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL
+    PUSHBUTTON "&Comprobar nombres", IDC_PICK_CHECK, 203, 75, 50, 14
+    PUSHBUTTON "Opciones &avanzadas...", IDC_PICK_ADVANCED, 6, 100, 50, 14
+    DEFPUSHBUTTON "Aceptar", IDOK, 155, 100, 46, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 206, 100, 46, 14
+END
+
+IDD_PICK_TYPES DIALOGEX 0, 0, 280, 150
+STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Tipos de objeto"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "Seleccione los tipos de objeto que desea buscar.", -1, 7, 10, 266, 8
+    LTEXT "&Tipos de objeto:", -1, 7, 32, 100, 8
+    CONTROL "", IDC_PICK_TYPES_LIST, "SysListView32", LVS_REPORT | LVS_SHAREIMAGELISTS | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | WS_BORDER | WS_TABSTOP, 7, 43, 266, 82
+    DEFPUSHBUTTON "Aceptar", IDOK, 176, 130, 46, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 227, 130, 46, 14
+END
+
+IDD_PICK_LOCATIONS DIALOGEX 0, 0, 280, 150
+STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
+CAPTION "Ubicaciones"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "Seleccione la ubicación en la que desea buscar.", -1, 7, 10, 266, 8
+    LTEXT "&Ubicación:", -1, 7, 32, 100, 8
+    CONTROL "", IDC_PICK_LOC_TREE, "SysTreeView32", TVS_HASLINES | TVS_LINESATROOT | TVS_HASBUTTONS | TVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 43, 266, 82
+    DEFPUSHBUTTON "Aceptar", IDOK, 176, 130, 46, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 227, 130, 46, 14
+END
+
+IDD_PICK_ADVANCED DIALOGEX 0, 0, 292, 300
+STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
+CAPTION "Seleccionar usuarios o grupos (Opciones avanzadas)"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "&Seleccionar este tipo de objeto:", -1, 7, 8, 190, 8
+    EDITTEXT IDC_PICK_ADV_TYPE, 7, 18, 208, 12, ES_AUTOHSCROLL | ES_READONLY
+    PUSHBUTTON "Tipos de &objeto...", IDC_PICK_ADV_TYPES, 220, 17, 65, 14
+    LTEXT "&Desde esta ubicación:", -1, 7, 36, 190, 8
+    EDITTEXT IDC_PICK_ADV_LOCATION, 7, 46, 208, 12, ES_AUTOHSCROLL | ES_READONLY
+    PUSHBUTTON "&Ubicaciones...", IDC_PICK_ADV_LOC, 220, 45, 65, 14
+    CONTROL "", IDC_PICK_ADV_TAB, "SysTabControl32", WS_TABSTOP, 7, 66, 220, 110
+    LTEXT "&Nombre:", IDC_PICK_ADV_NAME_LABEL, 16, 86, 40, 8
+    COMBOBOX IDC_PICK_ADV_NAME_OP, 58, 84, 56, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    EDITTEXT IDC_PICK_ADV_NAME, 118, 84, 102, 12, ES_AUTOHSCROLL
+    LTEXT "&Descripción:", IDC_PICK_ADV_DESC_LABEL, 16, 104, 40, 8
+    COMBOBOX IDC_PICK_ADV_DESC_OP, 58, 102, 56, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    EDITTEXT IDC_PICK_ADV_DESC, 118, 102, 102, 12, ES_AUTOHSCROLL
+    AUTOCHECKBOX "Cuentas desha&bilitadas", IDC_PICK_ADV_DISABLED, 16, 122, 120, 10
+    AUTOCHECKBOX "Contraseña que no e&xpira", IDC_PICK_ADV_NONEXP, 16, 134, 120, 10
+    LTEXT "Días desde el último inicio de sesi&ón:", IDC_PICK_ADV_DAYS_LABEL, 16, 152, 80, 8
+    COMBOBOX IDC_PICK_ADV_DAYS, 100, 150, 40, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    PUSHBUTTON "Col&umnas...", IDC_PICK_ADV_COLUMNS, 235, 74, 50, 14
+    DEFPUSHBUTTON "Buscar a&hora", IDC_PICK_ADV_FIND, 235, 92, 50, 14
+    PUSHBUTTON "&Detener", IDC_PICK_ADV_STOP, 235, 110, 50, 14
+    ICON "", IDC_PICK_ADV_ICON, 250, 134, 20, 20
+    PUSHBUTTON "Aceptar", IDOK, 184, 180, 46, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 239, 180, 46, 14
+    LTEXT "Res&ultados de la búsqueda:", IDC_PICK_ADV_RESULTS_LABEL, 7, 186, 100, 8
+    CONTROL "", IDC_PICK_ADV_RESULTS, "SysListView32", LVS_REPORT | LVS_SHAREIMAGELISTS | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 198, 278, 95
+END
+
+IDD_PICK_NOTFOUND DIALOGEX 0, 0, 290, 150
+STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Nombre no encontrado"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "", IDC_PICK_NF_TEXT, 7, 7, 276, 50
+    AUTORADIOBUTTON "&Corregir la información de este objeto y buscar de nuevo", IDC_PICK_NF_CORRECT, 7, 62, 276, 10, WS_GROUP | WS_TABSTOP
+    EDITTEXT IDC_PICK_NF_NAME, 20, 76, 220, 12, ES_AUTOHSCROLL
+    AUTORADIOBUTTON "&Quitar este objeto de la selección", IDC_PICK_NF_REMOVE, 7, 96, 276, 10
+    DEFPUSHBUTTON "Aceptar", IDOK, 186, 130, 46, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 237, 130, 46, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_PICK_TITLE_USERS "Seleccionar usuarios"
+    IDS_PICK_TITLE_GROUPS "Seleccionar grupos"
+    IDS_PICK_TITLE_USERS_GROUPS "Seleccionar usuarios o grupos"
+    IDS_PICK_TITLE_COMPUTERS "Seleccionar equipos"
+    IDS_PICK_TITLE_ALL "Seleccionar usuarios, equipos o grupos"
+    IDS_PICK_TYPE_USERS "Usuarios"
+    IDS_PICK_TYPE_GROUPS "Grupos"
+    IDS_PICK_TYPE_BUILTIN "Entidades de seguridad integradas"
+    IDS_PICK_TYPE_COMPUTERS "Equipos"
+    IDS_PICK_TYPE_OTHER "Otros objetos"
+    IDS_PICK_OR "o"
+    IDS_PICK_EXAMPLES "Ejemplos de nombres de objeto:\n\nInvitado\nORO-PC\\Invitado\nBUILTIN\\Administradores\nTodos\nS-1-5-32-544\n\nSepare varios nombres con punto y coma."
+    IDS_PICK_ONE_ONLY "Aquí solo se puede seleccionar un objeto. Escriba un único nombre."
+    IDS_PICK_NOT_FOUND "No se encuentra ningún objeto (%s) con el nombre siguiente: ""%s"". Compruebe los tipos de objeto y la ubicación seleccionados y asegúrese de haber escrito bien el nombre, o quite este objeto de la selección."
+    IDS_PICK_ADV_TITLE "%s (Opciones avanzadas)"
+    IDS_PICK_STARTS_WITH "Empieza por"
+    IDS_PICK_IS_EXACTLY "Es exactamente"
+    IDS_PICK_COL_NAME "Nombre"
+    IDS_PICK_COL_FOLDER "En la carpeta"
+    IDS_PICK_NO_TYPES "Seleccione al menos un tipo de objeto."
+END

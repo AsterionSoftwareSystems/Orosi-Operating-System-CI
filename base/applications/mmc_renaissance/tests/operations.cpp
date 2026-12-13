@@ -373,6 +373,41 @@ void msconfigService(const Text& name){
         check(raw(name).start==orig.start&&!rec,L"Services tab check -> SCM start type restored, record removed");});
 }
 }
+// task-model: Create Task / Properties definition -> XML -> definition, then registered, read back from the scheduler and deleted.
+TaskModel sampleTask(){TaskModel m;m.author=L"Orosi\\test";m.description=L"Orosi <task> & \"model\" test";m.highest=true;m.hidden=true;
+    TaskTrigger once;once.start=L"2027-01-02T03:04:05";once.end=L"2027-02-01T00:00:00";once.repeatInterval=L"PT1H";once.repeatDuration=L"P1D";once.stopAtDurationEnd=true;once.executionLimit=L"PT2H";once.delay=L"PT30M";
+    TaskTrigger daily;daily.kind=TaskTrigger::Daily;daily.start=L"2027-01-02T08:00:00";daily.interval=2;daily.enabled=false;
+    TaskTrigger weekly;weekly.kind=TaskTrigger::Weekly;weekly.start=L"2027-01-04T09:00:00";weekly.interval=3;weekly.days=(1u<<1)|(1u<<5);
+    TaskTrigger monthly;monthly.kind=TaskTrigger::Monthly;monthly.start=L"2027-01-01T10:00:00";monthly.days=(1u<<0)|(1u<<14);monthly.lastDay=true;monthly.months=(1u<<0)|(1u<<6);
+    TaskTrigger logon;logon.kind=TaskTrigger::Logon;logon.delay=L"PT5M";TaskTrigger boot;boot.kind=TaskTrigger::Boot;boot.delay=L"PT1M";TaskTrigger idle;idle.kind=TaskTrigger::Idle;
+    m.triggers={once,daily,weekly,monthly,logon,boot,idle};m.actions={{L"C:\\Windows\\system32\\cmd.exe",L"/c exit 0",L"C:\\"},{L"notepad.exe",L"",L""}};
+    m.onlyIfIdle=true;m.idleDuration=L"PT15M";m.idleWait=L"PT2H";m.restartOnIdle=true;m.disallowOnBatteries=false;m.stopOnBatteries=false;m.wakeToRun=true;m.onlyIfNetwork=true;
+    m.startWhenAvailable=true;m.restartCount=3;m.restartInterval=L"PT5M";m.executionLimit=L"PT4H";m.deleteExpiredAfter=L"P30D";m.multipleInstances=L"Parallel";m.allowHardTerminate=false;return m;}
+bool sameTrigger(const TaskTrigger& a,const TaskTrigger& b){return a.kind==b.kind&&a.enabled==b.enabled&&a.start==b.start&&a.end==b.end&&a.delay==b.delay&&a.repeatInterval==b.repeatInterval&&
+    a.repeatDuration==b.repeatDuration&&a.stopAtDurationEnd==b.stopAtDurationEnd&&a.executionLimit==b.executionLimit&&((a.kind!=TaskTrigger::Daily&&a.kind!=TaskTrigger::Weekly)||a.interval==b.interval)&&
+    a.days==b.days&&a.months==b.months&&a.lastDay==b.lastDay;}
+Text sameTask(const TaskModel& a,const TaskModel& b,bool registered){
+    if(a.triggers.size()!=b.triggers.size())return L"trigger count "+std::to_wstring(b.triggers.size());
+    for(size_t i=0;i<a.triggers.size();++i)if(!sameTrigger(a.triggers[i],b.triggers[i]))return L"trigger "+std::to_wstring(i)+L" ("+b.triggers[i].source+L")";
+    if(a.actions.size()!=b.actions.size())return L"action count";for(size_t i=0;i<a.actions.size();++i)if(a.actions[i].path!=b.actions[i].path||a.actions[i].args!=b.actions[i].args||a.actions[i].workdir!=b.actions[i].workdir)return L"action "+std::to_wstring(i);
+    if(a.description!=b.description||(!registered&&a.author!=b.author))return L"registration info";if(a.highest!=b.highest||a.hidden!=b.hidden)return L"run level / hidden";
+    if(a.onlyIfIdle!=b.onlyIfIdle||a.idleDuration!=b.idleDuration||a.idleWait!=b.idleWait||a.restartOnIdle!=b.restartOnIdle||a.stopOnIdleEnd!=b.stopOnIdleEnd)return L"idle conditions";
+    if(a.disallowOnBatteries!=b.disallowOnBatteries||a.stopOnBatteries!=b.stopOnBatteries||a.wakeToRun!=b.wakeToRun||a.onlyIfNetwork!=b.onlyIfNetwork)return L"power / network conditions";
+    if(a.startWhenAvailable!=b.startWhenAvailable)return L"StartWhenAvailable";if(a.restartCount!=b.restartCount||a.restartInterval!=b.restartInterval)return L"RestartOnFailure "+b.restartInterval+L" x"+std::to_wstring(b.restartCount);
+    if(a.executionLimit!=b.executionLimit)return L"ExecutionTimeLimit "+b.executionLimit;if(a.deleteExpiredAfter!=b.deleteExpiredAfter)return L"DeleteExpiredTaskAfter "+b.deleteExpiredAfter;
+    if(a.multipleInstances!=b.multipleInstances)return L"MultipleInstancesPolicy "+b.multipleInstances;if(a.allowHardTerminate!=b.allowHardTerminate)return L"AllowHardTerminate";
+    if(a.allowDemandStart!=b.allowDemandStart)return L"AllowStartOnDemand";if(a.enabled!=b.enabled)return L"Enabled";
+    return {};}
+void taskModel(){
+    TaskModel m=sampleTask();Text xml=taskToXml(m);
+    step(L"xml round trip",[&]{auto back=taskFromXml(xml);Text d=sameTask(m,back,false);check(d.empty(),L"definition -> XML -> definition: "+(d.empty()?Text(L"identical"):d));});
+    CoInitializeEx(nullptr,COINIT_MULTITHREADED);Target t;Text path=L"\\Orosi model test";
+    step(L"register",[&]{try{deleteTask(t,path);}catch(const Failure&){}registerTask(t,path,xml,false);check(true,L"RegisterTask accepted the dialog XML");});
+    step(L"read back",[&]{auto back=taskFromXml(taskDefinition(t,path));Text d=sameTask(m,back,true);check(d.empty(),L"scheduler definition == dialog definition: "+(d.empty()?Text(L"identical"):d));});
+    step(L"update",[&]{m.description=L"updated";m.triggers.pop_back();registerTask(t,path,taskToXml(m),true);auto back=taskFromXml(taskDefinition(t,path));
+        check(back.description==L"updated"&&back.triggers.size()==m.triggers.size(),L"Properties OK replaces the definition (description, 6 triggers)");});
+    step(L"delete",[&]{deleteTask(t,path);bool gone=false;try{taskDefinition(t,path);}catch(const Failure&){gone=true;}check(gone,L"task deleted");});
+}
 // devmgr: the eight Device Manager views against CfgMgr32, and the driver round trip of the Driver tab
 // (Update Driver with the installed package, Roll Back Driver) on a disposable guest.
 void devmgrViews(){
@@ -423,7 +458,8 @@ int wmain(int argc,wchar_t** argv){
     AddVectoredExceptionHandler(1,crashTrace);
     if(argc<2){fwprintf(stderr,L"usage: mmc_renaissance_ops_tests cells | services <name> | device <instance|auto> | boot | msconfig-service <name>\n");return 2;}
     Text verb=argv[1],arg=argc>2?argv[2]:L"";
-    if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
+    if(verb==L"task-model")taskModel();else if(verb==L"task-run"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-run "+arg,[&]{controlTask(Target{},arg,true);Sleep(3000);
+        bool found=false;for(auto& r:runningTasks(Target{}))found|=!_wcsicmp(r.path.c_str(),arg.c_str());check(found,L"running tasks list "+arg);});}else if(verb==L"task-sample"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(L"task-sample "+arg,[&]{auto s=arg.rfind(L'\\');if(s&&s!=Text::npos)for(size_t k=arg.find(L'\\',1);k!=Text::npos&&k<=s;k=arg.find(L'\\',k+1)){try{createTaskFolder(Target{},arg.substr(0,k));}catch(const Failure&){}}registerTask(Target{},arg,taskToXml(sampleTask()),true);check(true,L"registered "+arg);});}else if(verb==L"task-xml"||verb==L"task-delete"){CoInitializeEx(nullptr,COINIT_MULTITHREADED);step(verb+L" "+arg,[&]{if(verb==L"task-xml"){auto x=taskDefinition(Target{},arg);for(size_t i=0;i<x.size();){size_t e=x.find(L'\n',i);wprintf(L"xml %ls\n",x.substr(i,e==Text::npos?Text::npos:e-i).c_str());if(e==Text::npos)break;i=e+1;}check(true,L"read "+arg);}else{deleteTask(Target{},arg);check(true,L"deleted "+arg);}});}else if(verb==L"cells")cells();else if(verb==L"services")services(arg.empty()?L"Spooler":arg);else if(verb==L"device")device(arg.empty()?L"auto":arg);
     else if(verb==L"boot")boot();else if(verb==L"delayed")delayed();else if(verb==L"manifest")manifests();else if(verb==L"apppaths")appPaths();else if(verb==L"device-hidden")deviceHidden();else if(verb==L"device-connection")deviceConnection();else if(verb==L"share-perms")sharePerms();else if(verb==L"cert-pfx")certPfx();else if(verb==L"wmi-setsd")wmiSetSd();else if(verb==L"service-security")serviceSecurity(arg.empty()?L"Spooler":arg);else if(verb==L"service-props")serviceProps(arg.empty()?L"RpcSs":arg);else if(verb==L"device-props")deviceProps(arg.empty()?L"auto":arg);else if(verb==L"reboot-apply")rebootApply();else if(verb==L"reboot-verify")rebootVerify();else if(verb==L"msconfig-service")msconfigService(arg.empty()?L"Spooler":arg);else if(verb==L"devmgr-views")devmgrViews();else if(verb==L"devmgr-driver")devmgrDriver(arg.empty()?L"auto":arg);else{fwprintf(stderr,L"unknown verb\n");return 2;}
     wprintf(L"ops %ls: %d passed, %d failed\n",verb.c_str(),passed,failed);return failed;
 }

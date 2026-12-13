@@ -1,0 +1,40 @@
+/*
+ * PROJECT:     Orosi ipsmsnap.dll resources
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources for ipsmsnap.dll
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+#include "resource.h"
+
+#define REACTOS_VERSION_DLL
+#define REACTOS_STR_FILE_DESCRIPTION  "IP Security Monitor Snap-in Resources"
+#define REACTOS_STR_INTERNAL_NAME     "ipsmsnap"
+#define REACTOS_STR_ORIGINAL_FILENAME "ipsmsnap.dll"
+#include <reactos/version.rc>
+
+/* Orosi Forma v3 B2 */
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+216 BITMAP "res/216.bmp"
+217 BITMAP "res/217.bmp"
+NTBANNER.GIF HTML "res/en-US/NTBANNER.GIF"
+SRVR.BMP HTML "res/en-US/SRVR.BMP"
+SRVRROLL.BMP HTML "res/en-US/SRVRROLL.BMP"
+TOOL.BMP HTML "res/en-US/TOOL.BMP"
+TOOLROLL.BMP HTML "res/en-US/TOOLROLL.BMP"
+WLCM.BMP HTML "res/en-US/WLCM.BMP"
+WLCMROLL.BMP HTML "res/en-US/WLCMROLL.BMP"
+
+LANGUAGE LANG_SPANISH, SUBLANG_SPANISH_MODERN
+
+NTBANNER.GIF HTML "res/es-ES/NTBANNER.GIF"
+SRVR.BMP HTML "res/es-ES/SRVR.BMP"
+SRVRROLL.BMP HTML "res/es-ES/SRVRROLL.BMP"
+TOOL.BMP HTML "res/es-ES/TOOL.BMP"
+TOOLROLL.BMP HTML "res/es-ES/TOOLROLL.BMP"
+WLCM.BMP HTML "res/es-ES/WLCM.BMP"
+WLCMROLL.BMP HTML "res/es-ES/WLCMROLL.BMP"

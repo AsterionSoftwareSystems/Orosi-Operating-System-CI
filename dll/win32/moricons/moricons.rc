@@ -130,3 +130,7 @@ IDR_RES_96 ICON "res/96.ico"
 IDR_RES_97 ICON "res/97.ico"
 IDR_RES_98 ICON "res/98.ico"
 IDR_RES_99 ICON "res/99.ico"
+
+/* Orosi Forma (mandate v3): owner-listed resources */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+108 ICON "res/forma/108.ico"

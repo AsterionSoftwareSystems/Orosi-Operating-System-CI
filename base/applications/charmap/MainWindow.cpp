@@ -453,8 +453,8 @@ LRESULT CALLBACK CCharMapWindow::gridProc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT
     case WM_VSCROLL:
     case WM_HSCROLL: {
         LRESULT r=DefSubclassProc(h,msg,w,l);
-        POINT pt; GetCursorPos(&pt); ScreenToClient(h,&pt);
-        RECT cr; GetClientRect(h,&cr);
+        POINT pt; ::GetCursorPos(&pt); ::ScreenToClient(h,&pt);
+        RECT cr; ::GetClientRect(h,&cr);
         LVHITTESTINFO ht{}; ht.pt=pt;
         self->track(PtInRect(&cr,pt)?ListView_HitTest(h,&ht):-1);
         return r;

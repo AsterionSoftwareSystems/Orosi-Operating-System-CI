@@ -10,8 +10,9 @@
 EXTERN_C HRESULT
 SHELL_GetShellExtensionRegCLSID(HKEY hKey, LPCWSTR KeyName, CLSID *pClsId)
 {
-    // First try the key name
-    if (SUCCEEDED(SHCLSIDFromStringW(KeyName, pClsId)))
+    // First try the key name, when it is a {GUID}: CLSIDFromString also resolves
+    // ProgIDs, so a plain handler name could match an unrelated class
+    if (KeyName[0] == L'{' && SUCCEEDED(SHCLSIDFromStringW(KeyName, pClsId)))
         return S_OK;
     WCHAR buf[42];
     DWORD cb = sizeof(buf);

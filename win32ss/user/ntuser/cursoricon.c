@@ -2835,7 +2835,18 @@ NtUserSetSystemCursor(
            {
               pcurOrig = gasyscur[i].handle;
 
-              if (pcurOrig) break;
+              if (pcurOrig)
+              {
+                 /* The default load passes no window station check: it only
+                  * fills the empty slots of the system cursors, never replaces
+                  * one that is already set. */
+                 if (bDefaultLoad)
+                 {
+                    pcurOrig = NULL;
+                    UserDereferenceObject(pcur);
+                 }
+                 break;
+              }
 
               if (bDefaultLoad || (ppi->W32PF_flags & W32PF_CREATEDWINORDC))
               {
@@ -2849,9 +2860,17 @@ NtUserSetSystemCursor(
                      IntApplySystemArrowToPendingClasses(pcur);
                  Ret = TRUE;
               }
+              else
+              {
+                 /* refused: drop the reference UserGetCurIconObject took */
+                 UserDereferenceObject(pcur);
+              }
               break;
            }
         }
+        /* not one of the system cursor ids: only those can be set */
+        if (i == 16)
+            UserDereferenceObject(pcur);
         if (pcurOrig)
         {
            BOOL bAdopted;

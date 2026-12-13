@@ -419,6 +419,7 @@ QueryExtentsMain(int argc, const TCHAR *argv[])
     DWORD Returned, Error, Flags;
     HANDLE Handle;
     BOOL Ok;
+    BOOL Printed = FALSE;
 
     if (TakeReparseSwitch(&argc, &argv, &Flags) < 2)
         return Usage(_T("queryExtents [/R] <filename> [<starting VCN> [<number of VCNs>]]"),
@@ -454,6 +455,7 @@ QueryExtentsMain(int argc, const TCHAR *argv[])
             _stprintf(Text[1], _T("0x%I64x"), Next - Vcn);
             _stprintf(Text[2], _T("0x%I64x"), Extents->Extents[i].Lcn.QuadPart);
             _ftprintf(stdout, _T("VCN: %-10s Clusters: %-10s LCN: %s\n"), Text[0], Text[1], Text[2]);
+            Printed = TRUE;
             Vcn = Next;
         }
         Start.StartingVcn.QuadPart = Vcn;
@@ -466,6 +468,8 @@ QueryExtentsMain(int argc, const TCHAR *argv[])
         PrintErrorMessage(Error);
         return 1;
     }
+    if (!Printed)
+        _ftprintf(stdout, _T("No extents match the specified range.\n"));
     return 0;
 }
 

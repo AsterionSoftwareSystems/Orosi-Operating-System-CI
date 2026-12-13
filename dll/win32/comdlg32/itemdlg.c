@@ -138,6 +138,20 @@ typedef struct FileDialogImpl {
     UINT_PTR cctrl_next_dlgid;
     customctrl *cctrl_active_vg;
 
+    /* Orosi: the Windows 11 frame (itemdlg_w11.h) */
+    INameSpaceTreeControlEvents w11_events;
+    INameSpaceTreeControl *w11_nstc;
+    HWND w11_navpane, w11_refreshbar, w11_search, w11_cuewnd, w11_commands, w11_viewbar;
+    RECT w11_addr_rc, w11_search_rc, w11_crumb_rc[16];
+    WCHAR w11_cue[300], w11_crumb_text[16][64];
+    DWORD w11_cookie;
+    IShellItem *w11_crumbs[16];
+    UINT w11_crumb_count;
+    BOOL w11_dark, w11_syncing;
+    HBRUSH w11_bg, w11_field, w11_line;
+    HFONT w11_font;
+    UINT w11_viewmode;
+
     HMENU hmenu_opendropdown;
     customctrl cctrl_opendropdown;
     HFONT hfont_opendropdown;
@@ -1798,6 +1812,8 @@ static BOOL update_open_dropdown(FileDialogImpl *This)
     return show;
 }
 
+#include "itemdlg_w11.h"
+
 static void update_layout(FileDialogImpl *This)
 {
     HDWP hdwp;
@@ -1910,7 +1926,7 @@ static void update_layout(FileDialogImpl *This)
         filetypelabel_width = filenamelabel_rc.right - filenamelabel_rc.left;
         filetypelabel_height = filenamelabel_rc.bottom - filenamelabel_rc.top;
 
-        filenamelabel_rc.left = 160; /* FIXME */
+        filenamelabel_rc.left = max(hspacing, (int)(hspacing + w11_px(This, W11_NAVPANE_WIDTH)) - filetypelabel_width - hspacing); /* right-aligned to the navigation pane edge, as on Windows */
         filenamelabel_rc.top = filetype_rc.top;
         filenamelabel_rc.right = filenamelabel_rc.left + filetypelabel_width;
         filenamelabel_rc.bottom = filenamelabel_rc.top + filetypelabel_height;
@@ -1932,25 +1948,30 @@ static void update_layout(FileDialogImpl *This)
         filename_rc.bottom = filename_rc.top + filename_height;
     }
 
-    hwnd = GetDlgItem(This->dlg_hwnd, IDC_NAV_TOOLBAR);
-    if(hwnd)
-    {
-        GetWindowRect(hwnd, &toolbar_rc);
-        MapWindowPoints(NULL, This->dlg_hwnd, (POINT*)&toolbar_rc, 2);
-    }
+    w11_layout_top(This, &dialog_rc, &toolbar_rc);
 
     /* The custom controls */
-    customctrls_rc.left = dialog_rc.left + hspacing;
-    customctrls_rc.right = dialog_rc.right - hspacing;
-    customctrls_rc.bottom = filename_rc.top - vspacing;
-    customctrls_rc.top = customctrls_rc.bottom -
-        ctrl_container_resize(This, customctrls_rc.right - customctrls_rc.left);
+    /* Windows: the custom controls share the row of the Open and Cancel buttons */
+    customctrls_rc.left = filenamelabel_rc.left;
+    customctrls_rc.right = open_rc.left - hspacing;
+    customctrls_rc.top = open_rc.top - w11_px(This, 2);
+    customctrls_rc.bottom = customctrls_rc.top + ctrl_container_resize(This, customctrls_rc.right - customctrls_rc.left);
+    if (customctrls_rc.bottom > dialog_rc.bottom - (int)vspacing)
+    {
+        /* taller custom controls (a group with several rows): the field rows move up, the buttons stay */
+        int shift = customctrls_rc.bottom - (dialog_rc.bottom - (int)vspacing);
+        OffsetRect(&customctrls_rc, 0, -shift);
+        OffsetRect(&filename_rc, 0, -shift);
+        OffsetRect(&filetype_rc, 0, -shift);
+        OffsetRect(&filenamelabel_rc, 0, -shift);
+    }
 
     /* The ExplorerBrowser control. */
-    ebrowser_rc.left = dialog_rc.left + hspacing;
+    ebrowser_rc.left = dialog_rc.left + hspacing + w11_px(This, W11_NAVPANE_WIDTH) + hspacing;
     ebrowser_rc.top = toolbar_rc.bottom + vspacing;
     ebrowser_rc.right = dialog_rc.right - hspacing;
-    ebrowser_rc.bottom = customctrls_rc.top - vspacing;
+    ebrowser_rc.bottom = filename_rc.top - vspacing;
+    w11_layout_navpane(This, dialog_rc.left + hspacing, ebrowser_rc.top, w11_px(This, W11_NAVPANE_WIDTH), ebrowser_rc.bottom - ebrowser_rc.top);
 
     /****
      * Move everything to the right place.
@@ -2021,7 +2042,7 @@ static HRESULT init_explorerbrowser(FileDialogImpl *This)
         return hr;
     }
 
-    IExplorerBrowser_SetOptions(This->peb, EBO_SHOWFRAMES | EBO_NOBORDER);
+    IExplorerBrowser_SetOptions(This->peb, EBO_NOBORDER);
 
     hr = IExplorerBrowser_Initialize(This->peb, This->dlg_hwnd, &rc, NULL);
     if(FAILED(hr))
@@ -2249,8 +2270,11 @@ static LRESULT on_wm_initdialog(HWND hwnd, LPARAM lParam)
     ctrl_container_reparent(This, This->dlg_hwnd);
     init_explorerbrowser(This);
     init_toolbar(This, hwnd);
+    w11_create(This, hwnd);
     update_control_text(This);
+    w11_default_size(This);
     update_layout(This);
+    w11_folder_changed(This);
 
     if(This->filterspec_count)
         events_OnTypeChange(This);
@@ -2273,8 +2297,8 @@ static LRESULT on_wm_getminmaxinfo(FileDialogImpl *This, LPARAM lparam)
     TRACE("%p (%p)\n", This, mmi);
 
     /* FIXME */
-    mmi->ptMinTrackSize.x = 640;
-    mmi->ptMinTrackSize.y = 480;
+    mmi->ptMinTrackSize.x = w11_px(This, 640);
+    mmi->ptMinTrackSize.y = w11_px(This, 420);
 
     return FALSE;
 }
@@ -2290,6 +2314,7 @@ static LRESULT on_wm_destroy(FileDialogImpl *This)
         This->peb = NULL;
     }
 
+    w11_destroy(This);
     ctrl_container_reparent(This, NULL);
     This->dlg_hwnd = NULL;
 
@@ -2412,7 +2437,8 @@ static LRESULT on_wm_command(FileDialogImpl *This, WPARAM wparam, LPARAM lparam)
     case IDC_NAVFORWARD:      return on_browse_forward(This);
     case IDC_FILETYPE:        return on_command_filetype(This, wparam, lparam);
     case IDC_NAVUP:           return on_browse_up(This);
-    default:                  TRACE("Unknown command.\n");
+    default:                  if(w11_on_command(This, LOWORD(wparam))) return TRUE;
+                              TRACE("Unknown command.\n");
     }
     return FALSE;
 }
@@ -2428,6 +2454,14 @@ static INT_PTR CALLBACK itemdlg_dlgproc(HWND hwnd, UINT umessage, WPARAM wparam,
     case WM_SIZE:             return on_wm_size(This);
     case WM_GETMINMAXINFO:    return on_wm_getminmaxinfo(This, lparam);
     case WM_DESTROY:          return on_wm_destroy(This);
+    case WM_NOTIFY:           return w11_on_notify(This, lparam);
+    case WM_ERASEBKGND:       return w11_on_erasebkgnd(This, wparam);
+    case WM_LBUTTONDOWN:      return w11_on_lbuttondown(This, lparam);
+    case WM_CTLCOLORDLG:
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORLISTBOX:
+    case WM_CTLCOLORBTN:      return w11_on_ctlcolor(This, umessage, wparam, lparam);
     }
 
     return FALSE;
@@ -3610,6 +3644,7 @@ static HRESULT WINAPI IExplorerBrowserEvents_fnOnNavigationComplete(IExplorerBro
     }
 
     events_OnFolderChange(This);
+    w11_folder_changed(This);
 
     return S_OK;
 }

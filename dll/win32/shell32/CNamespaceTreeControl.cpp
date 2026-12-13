@@ -923,11 +923,25 @@ private:
         if (SUCCEEDED(SHGetImageList(SHIL_SMALL, IID_PPV_ARG(IImageList, &m_ImageList))))
             TreeView_SetImageList(m_Tree, reinterpret_cast<HIMAGELIST>(m_ImageList.p), TVSIL_NORMAL);
         UpdateTreeFont();
-        // One level steps in by 12 px at 100% as in Windows 11, so a deep path does not run off the pane
-        TreeView_SetIndent(m_Tree, MulDiv(12, TreeDpi(), 96));
         SetWindowSubclass(m_Tree, TreeSubclassProc, 1, (DWORD_PTR)this);
 
         return 0;
+    }
+
+    /* comctl32 never goes below a 19 px indent, so the rows are drawn on a 12 px step of our own (Windows 11
+     * steps in by about 12 px at 100%) and the clicks on the chevron are mapped to it by the subclass */
+    static INT TreeStep()
+    {
+        return MulDiv(12, TreeDpi(), 96);
+    }
+
+    INT TreeItemLevel(HTREEITEM Item) const
+    {
+        INT Level = 0;
+
+        while ((Item = TreeView_GetParent(m_Tree, Item)) != NULL)
+            ++Level;
+        return Level;
     }
 
     static INT TreeDpi()
@@ -948,6 +962,34 @@ private:
 
         switch (Message)
         {
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONDBLCLK:
+            {
+                TVHITTESTINFO Hit = {{(SHORT)LOWORD(lParam), (SHORT)HIWORD(lParam)}};
+                HTREEITEM Item = TreeView_HitTest(hWnd, &Hit);
+
+                if (Item)
+                {
+                    TVITEMW Info = {0};
+                    INT X0 = TreeStep() * Control->TreeItemLevel(Item);
+                    RECT Label;
+
+                    Info.mask = TVIF_CHILDREN;
+                    Info.hItem = Item;
+                    TreeView_GetItem(hWnd, &Info);
+                    if (Info.cChildren && Hit.pt.x >= X0 && Hit.pt.x < X0 + TreeStep())
+                    {
+                        // The chevron: expand or collapse without moving the selection
+                        if (Message == WM_LBUTTONDOWN)
+                            TreeView_Expand(hWnd, Item, TVE_TOGGLE);
+                        return 0;
+                    }
+                    // Keep comctl32 from reading the point as its own, wider, expand box
+                    if (TreeView_GetItemRect(hWnd, Item, &Label, TRUE))
+                        lParam = MAKELPARAM(Label.left + 1, (SHORT)HIWORD(lParam));
+                }
+                break;
+            }
             case WM_MOUSEMOVE:
                 if (!Control->m_PointerInside)
                 {
@@ -1131,7 +1173,7 @@ private:
         const RECT &Row = Draw->nmcd.rc;
         COLORREF Back = TreeBackColor(), Text = TreeTextColor(), Fill = TreeStateFill(Draw->nmcd.uItemState);
         TVITEMW Info = {0};
-        INT Dpi = TreeDpi(), Step = (INT)TreeView_GetIndent(m_Tree), IconW = 16, IconH = 16, X, Mid;
+        INT Dpi = TreeDpi(), Step = TreeStep(), IconW = 16, IconH = 16, X, Mid;
         BOOL Focused = ::GetFocus() == m_Tree;
         RECT Label;
         HFONT Font, OldFont = NULL;
@@ -1361,7 +1403,9 @@ private:
                 TipItem.cchTextMax = Tip->cchTextMax;
                 if (!TreeView_GetItem(m_Tree, &TipItem) ||
                     !TreeView_GetItemRect(m_Tree, Tip->hItem, &LabelRect, TRUE) ||
-                    !::GetClientRect(m_Tree, &Client) || LabelRect.right + 24 <= Client.right)
+                    !::GetClientRect(m_Tree, &Client) ||
+                    LabelRect.right - ((INT)TreeView_GetIndent(m_Tree) - TreeStep()) * (TreeItemLevel(Tip->hItem) + 1) +
+                            24 <= Client.right)
                     Tip->pszText[0] = UNICODE_NULL;
                 return 0;
             }

@@ -62,7 +62,14 @@ enum  {
     DEFVIEW_ARRANGESORT_MAX = DEFVIEW_ARRANGESORT_MAXENUM + 1, // Reserve one extra for the current sort-by column
     DVIDM_ARRANGESORT_LAST = FCIDM_SHVIEWLAST,
     DVIDM_ARRANGESORT_FIRST = DVIDM_ARRANGESORT_LAST - (DEFVIEW_ARRANGESORT_MAX - 1),
-    DVIDM_COMMDLG_SELECT = DVIDM_ARRANGESORT_FIRST - 1,
+    // Ascending and Descending of the Sort by menu, then Group by: the columns, (None), the direction
+    DVIDM_SORTDIR_DESCENDING = DVIDM_ARRANGESORT_FIRST - 1,
+    DVIDM_SORTDIR_ASCENDING = DVIDM_ARRANGESORT_FIRST - 2,
+    DVIDM_GROUPBY_DESCENDING = DVIDM_ARRANGESORT_FIRST - 3,
+    DVIDM_GROUPBY_ASCENDING = DVIDM_ARRANGESORT_FIRST - 4,
+    DVIDM_GROUPBY_NONE = DVIDM_ARRANGESORT_FIRST - 5,
+    DVIDM_GROUPBY_FIRST = DVIDM_GROUPBY_NONE - DEFVIEW_ARRANGESORT_MAXENUM,
+    DVIDM_COMMDLG_SELECT = DVIDM_GROUPBY_FIRST - 1,
     DEFVIEW_CLIENT_MAX = 0x100,
     DVIDM_CLIENT_LAST = DVIDM_COMMDLG_SELECT - 1,
     DVIDM_CLIENT_FIRST = DVIDM_CLIENT_LAST - (DEFVIEW_CLIENT_MAX - 1),
@@ -103,6 +110,8 @@ struct LISTVIEW_SORT_INFO
 #define DEFVIEW_THUMB_BATCH 32      /* thumbnail requests per timer tick */
 #define DEFVIEW_THUMB_SIZE 96       /* the Thumbnails view: icons at 96 px */
 #define DEFVIEW_THUMB_SCAN_TIMER_ID 0x1116
+#define DEFVIEW_GROUP_TIMER_ID 0x1117
+#define DEFVIEW_GROUP_DELAY_MS 60   /* regroup once the items stop changing */
 #define DEFVIEW_THUMB_SCAN_MS 100   /* after a paint shows items not asked for yet */
 /* Retained thumbnails: a large folder must not exhaust the GDI handle quota.
    Off-screen ones above the budget go back to their icons. */
@@ -118,6 +127,11 @@ struct LISTVIEW_SORT_INFO
 
 /* comctl32 exports it (ordinal 326); the PSDK header lacks it */
 EXTERN_C BOOL WINAPI DSA_DeleteItem(HDSA hdsa, INT nIndex);
+
+struct GROUPTEXT
+{
+    WCHAR Text[96];
+};
 
 struct PERSISTCOLUMNS
 {
@@ -391,6 +405,12 @@ private:
     HDPA                      m_LoadColumnsList;
     HDPA                      m_ListToFolderColMap;
     LISTVIEW_SORT_INFO        m_sortInfo;
+    INT                       m_GroupFolderCol;     // Folder column the items are grouped by, -1 for none
+    INT8                      m_GroupDir;           // 1 ascending, -1 descending
+    BOOL                      m_GroupPending;       // A regrouping is queued on the timer
+    HDPA                      m_GroupCollapsed;     // Texts of the groups the user collapsed
+    GROUPTEXT                *m_GroupTexts;         // Text of each group, by group id
+    UINT                      m_GroupTextCount;
     ULONG                     m_hNotify;            // Change notification handle
     HACCEL                    m_hAccel;
     DWORD                     m_dwAspects;
@@ -502,6 +522,14 @@ private:
     void _MergeMenus();
     void _UnmergeMenus();
     BOOL _Sort(int Col = -1);
+    int _GetGroupKind(int listCol);
+    void _MakeGroupKey(struct GROUPKEY &key, int kind, int item, int listCol);
+    void _ClearGroupCollapsed();
+    void ApplyGrouping();
+    void ScheduleGrouping();
+    void SetGroupColumn(int listCol, INT8 dir);
+    void FillGroupByMenu(HMENU hmenu);
+    void GetColumnMenuOrder(UINT *order, UINT *pcount);
     HRESULT _DoFolderViewCB(UINT uMsg, WPARAM wParam, LPARAM lParam);
     HRESULT _GetSnapToGrid();
     void _MoveSelectionOnAutoArrange(POINT pt);
@@ -1008,6 +1036,12 @@ CDefView::CDefView() :
     m_viewinfo_data.hbmBack = NULL;
 
     m_sortInfo.Reset();
+    m_GroupFolderCol = -1;
+    m_GroupDir = 1;
+    m_GroupPending = FALSE;
+    m_GroupCollapsed = NULL;
+    m_GroupTexts = NULL;
+    m_GroupTextCount = 0;
     m_ListToFolderColMap = DPA_Create(0);
     m_hMyComputerIcon = LoadIconW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_COMPUTER_DESKTOP));
 }
@@ -1036,6 +1070,10 @@ CDefView::~CDefView()
     ShutdownThumbnails();
     if (m_hdsaThumbs)
         DSA_Destroy(m_hdsaThumbs);
+    _ClearGroupCollapsed();
+    if (m_GroupCollapsed)
+        DPA_Destroy(m_GroupCollapsed);
+    LocalFree(m_GroupTexts);
 
     SHFree(m_apidl);
     DPA_Destroy(m_LoadColumnsList);
@@ -2249,6 +2287,11 @@ void CDefView::ColumnListChanged()
         {
             RemoveMenu(hMenu, i, MF_BYCOMMAND);
         }
+        if (hMenu)
+        {
+            RemoveMenu(hMenu, DVIDM_SORTDIR_ASCENDING, MF_BYCOMMAND);
+            RemoveMenu(hMenu, DVIDM_SORTDIR_DESCENDING, MF_BYCOMMAND);
+        }
         if ((int) GetMenuItemID(hMenu, 0) <= 0)
             RemoveMenu(hMenu, 0, MF_BYPOSITION); // Separator
     }
@@ -2257,10 +2300,13 @@ void CDefView::ColumnListChanged()
     lvc.mask = LVCF_TEXT;
     lvc.pszText = buf;
     lvc.cchTextMax = _countof(buf);
-    for (UINT listCol = 0; listCol < DEFVIEW_ARRANGESORT_MAXENUM; ++listCol)
+    UINT sortOrder[DEFVIEW_ARRANGESORT_MAXENUM], sortCount = 0;
+    GetColumnMenuOrder(sortOrder, &sortCount);
+    for (UINT k = 0; k < sortCount; ++k)
     {
+        UINT listCol = sortOrder[k];
         if (!ListView_GetColumn(m_ListView.m_hWnd, listCol, &lvc))
-            break;
+            continue;
         HRESULT foldCol = MapListColumnToFolderColumn(listCol);
         assert(SUCCEEDED(foldCol));
         DBG_UNREFERENCED_LOCAL_VARIABLE(foldCol);
@@ -2351,6 +2397,417 @@ BOOL CDefView::_Sort(int Col)
     m_sortInfo.FolderColumn = MapListColumnToFolderColumn(m_sortInfo.ListColumn);
     ASSERT(m_sortInfo.Direction == 1 || m_sortInfo.Direction == -1);
     return m_ListView.SortItems(ListViewCompareItems, this);
+}
+
+/*************************************************************************
+ * Group by: the folder items are put in real list view groups, ordered and
+ * named like the Windows 11 Explorer does (letters for the name, time
+ * buckets for the date, size classes, the text for any other column).
+ */
+enum GROUPKIND { GK_TEXT, GK_NAME, GK_DATE, GK_SIZE };
+
+struct GROUPKEY
+{
+    UINT64 Rank;
+    WCHAR Text[96];
+};
+
+static const GROUPKEY *g_GroupSortKeys; // for the qsort compare, the view runs on one thread
+
+static int __cdecl CompareGroupKeys(const void *a, const void *b)
+{
+    const GROUPKEY &ka = g_GroupSortKeys[*(const UINT *)a], &kb = g_GroupSortKeys[*(const UINT *)b];
+    if (ka.Rank != kb.Rank)
+        return ka.Rank < kb.Rank ? -1 : 1;
+    return lstrcmpiW(ka.Text, kb.Text);
+}
+
+static void LoadGroupText(UINT id, LPCWSTR fallback, LPWSTR buf, UINT cch)
+{
+    if (!LoadStringW(shell32_hInstance, id, buf, cch) || !buf[0])
+        StringCchCopyW(buf, cch, fallback);
+}
+
+static void SetGroupKey(GROUPKEY &key, UINT64 rank, UINT id, LPCWSTR fallback)
+{
+    key.Rank = rank;
+    LoadGroupText(id, fallback, key.Text, _countof(key.Text));
+}
+
+static UINT64 DayNumber(const FILETIME &ft)
+{
+    ULARGE_INTEGER u;
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return u.QuadPart / (864000000000ULL); // 100 ns units per day
+}
+
+int CDefView::_GetGroupKind(int listCol)
+{
+    HRESULT hr = MapListColumnToFolderColumn(listCol);
+    SHCOLUMNID scid;
+    if (m_pSF2Parent && SUCCEEDED(hr) && SUCCEEDED(m_pSF2Parent->MapColumnToSCID((UINT)hr, &scid)) &&
+        scid.fmtid == FMTID_Storage)
+    {
+        switch (scid.pid)
+        {
+            case PID_STG_NAME: return GK_NAME;
+            case PID_STG_SIZE: return GK_SIZE;
+            case PID_STG_WRITETIME: return GK_DATE;
+        }
+    }
+    return listCol == 0 ? GK_NAME : GK_TEXT;
+}
+
+void CDefView::_MakeGroupKey(GROUPKEY &key, int kind, int item, int listCol)
+{
+    PCUITEMID_CHILD pidl = _PidlByItem(item);
+    WIN32_FIND_DATAW wfd = {};
+    bool haveData = pidl && SUCCEEDED(SHGetDataFromIDListW(m_pSFParent, pidl, SHGDFIL_FINDDATA, &wfd, sizeof(wfd)));
+    WCHAR text[MAX_PATH];
+
+    if (kind == GK_NAME)
+    {
+        text[0] = UNICODE_NULL;
+        ListView_GetItemText(m_ListView.m_hWnd, item, 0, text, _countof(text));
+        WCHAR c = text[0];
+        if (c >= L'0' && c <= L'9')
+            SetGroupKey(key, 1, IDS_GROUP_NUMBERS, L"0-9");
+        else if (IsCharAlphaW(c))
+        {
+            WCHAR up[2] = { c, 0 };
+            CharUpperW(up);
+            key.Rank = 100 + (UINT64)up[0];
+            key.Text[0] = up[0];
+            key.Text[1] = UNICODE_NULL;
+        }
+        else
+            SetGroupKey(key, 0, IDS_GROUP_SYMBOLS, L"&");
+        return;
+    }
+    if (kind == GK_DATE)
+    {
+        if (!haveData)
+        {
+            SetGroupKey(key, 0, IDS_GROUP_UNSPECIFIED, L"Unspecified");
+            return;
+        }
+        SYSTEMTIME stNow, stThen;
+        FILETIME ftLocal, ftNow;
+        GetLocalTime(&stNow);
+        SystemTimeToFileTime(&stNow, &ftNow);
+        FileTimeToLocalFileTime(&wfd.ftLastWriteTime, &ftLocal);
+        FileTimeToSystemTime(&ftLocal, &stThen);
+        UINT64 today = DayNumber(ftNow), then = DayNumber(ftLocal);
+        // Monday based week: the day number of a Monday is a multiple of 7 plus 4 (1 Jan 1601 was a Monday)
+        UINT64 weekNow = today / 7, weekThen = then / 7;
+        UINT rank, id;
+        LPCWSTR fb;
+        if (then >= today)                    { rank = 7; id = IDS_GROUP_TODAY;       fb = L"Today"; }
+        else if (then + 1 == today)           { rank = 6; id = IDS_GROUP_YESTERDAY;   fb = L"Yesterday"; }
+        else if (weekThen == weekNow)         { rank = 5; id = IDS_GROUP_THISWEEK;    fb = L"Earlier this week"; }
+        else if (weekThen + 1 == weekNow)     { rank = 4; id = IDS_GROUP_LASTWEEK;    fb = L"Last week"; }
+        else if (stThen.wYear == stNow.wYear && stThen.wMonth == stNow.wMonth)
+                                              { rank = 3; id = IDS_GROUP_THISMONTH;   fb = L"Earlier this month"; }
+        else if ((stThen.wYear == stNow.wYear && stThen.wMonth + 1 == stNow.wMonth) ||
+                 (stThen.wYear + 1 == stNow.wYear && stThen.wMonth == 12 && stNow.wMonth == 1))
+                                              { rank = 2; id = IDS_GROUP_LASTMONTH;   fb = L"Last month"; }
+        else if (stThen.wYear == stNow.wYear) { rank = 1; id = IDS_GROUP_THISYEAR;    fb = L"Earlier this year"; }
+        else                                  { rank = 0; id = IDS_GROUP_LONGAGO;     fb = L"A long time ago"; }
+        SetGroupKey(key, rank, id, fb);
+        return;
+    }
+    if (kind == GK_SIZE)
+    {
+        if (!haveData || (wfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            SetGroupKey(key, 0, IDS_GROUP_UNSPECIFIED, L"Unspecified");
+            return;
+        }
+        UINT64 size = ((UINT64)wfd.nFileSizeHigh << 32) | wfd.nFileSizeLow;
+        if (size == 0)                      SetGroupKey(key, 1, IDS_GROUP_EMPTY, L"Empty");
+        else if (size <= 10ULL * 1024)      SetGroupKey(key, 2, IDS_GROUP_TINY, L"Tiny (0 \x2013 10 KB)");
+        else if (size <= 100ULL * 1024)     SetGroupKey(key, 3, IDS_GROUP_SMALL, L"Small (10 \x2013 100 KB)");
+        else if (size <= 1024ULL * 1024)    SetGroupKey(key, 4, IDS_GROUP_MEDIUM, L"Medium (100 KB \x2013 1 MB)");
+        else if (size <= 16ULL * 1024 * 1024)  SetGroupKey(key, 5, IDS_GROUP_LARGE, L"Large (1 \x2013 16 MB)");
+        else if (size <= 128ULL * 1024 * 1024) SetGroupKey(key, 6, IDS_GROUP_HUGE, L"Huge (16 \x2013 128 MB)");
+        else                                SetGroupKey(key, 7, IDS_GROUP_GIGANTIC, L"Gigantic (> 128 MB)");
+        return;
+    }
+    text[0] = UNICODE_NULL;
+    ListView_GetItemText(m_ListView.m_hWnd, item, listCol, text, _countof(text));
+    key.Rank = 0;
+    if (text[0])
+        StringCchCopyW(key.Text, _countof(key.Text), text);
+    else
+        LoadGroupText(IDS_GROUP_UNSPECIFIED, L"Unspecified", key.Text, _countof(key.Text));
+}
+
+void CDefView::_ClearGroupCollapsed()
+{
+    if (!m_GroupCollapsed)
+        return;
+    for (int i = DPA_GetPtrCount(m_GroupCollapsed) - 1; i >= 0; --i)
+        SHFree(DPA_GetPtr(m_GroupCollapsed, i));
+    DPA_DeleteAllPtrs(m_GroupCollapsed);
+}
+
+/* Fills the list view groups from the items and the grouping column */
+void CDefView::ApplyGrouping()
+{
+    m_GroupPending = FALSE;
+    if (!m_ListView.m_hWnd)
+        return;
+    KillTimer(DEFVIEW_GROUP_TIMER_ID);
+
+    int listCol = -1;
+    if (m_GroupFolderCol >= 0)
+    {
+        HRESULT hr = MapFolderColumnToListColumn(m_GroupFolderCol);
+        if (SUCCEEDED(hr))
+            listCol = (int)hr;
+    }
+    int count = m_ListView.GetItemCount();
+    if (listCol < 0 || m_FolderSettings.ViewMode == FVM_LIST)
+    {
+        if (ListView_IsGroupViewEnabled(m_ListView.m_hWnd))
+        {
+            ListView_RemoveAllGroups(m_ListView.m_hWnd);
+            ListView_EnableGroupView(m_ListView.m_hWnd, FALSE);
+        }
+        return;
+    }
+
+    // Remember which groups the user collapsed
+    if (!m_GroupCollapsed)
+        m_GroupCollapsed = DPA_Create(8);
+    if (ListView_IsGroupViewEnabled(m_ListView.m_hWnd))
+    {
+        _ClearGroupCollapsed();
+        for (UINT k = 0; k < m_GroupTextCount; ++k)
+        {
+            if (ListView_GetGroupState(m_ListView.m_hWnd, k, LVGS_COLLAPSED) & LVGS_COLLAPSED)
+            {
+                LPWSTR dup = StrDupW(m_GroupTexts[k].Text);
+                if (dup && DPA_AppendPtr(m_GroupCollapsed, dup) < 0)
+                    SHFree(dup);
+            }
+        }
+    }
+    LocalFree(m_GroupTexts);
+    m_GroupTexts = NULL;
+    m_GroupTextCount = 0;
+
+    int kind = _GetGroupKind(listCol);
+    GROUPKEY *keys = count ? (GROUPKEY *)LocalAlloc(LPTR, sizeof(GROUPKEY) * (count)) : NULL;
+    UINT *order = count ? (UINT *)LocalAlloc(LPTR, sizeof(UINT) * (count)) : NULL;
+    UINT *groupOf = count ? (UINT *)LocalAlloc(LPTR, sizeof(UINT) * (count)) : NULL;
+    if (count && (!keys || !order || !groupOf))
+    {
+        LocalFree(keys);
+        LocalFree(order);
+        LocalFree(groupOf);
+        return;
+    }
+
+    for (int i = 0; i < count; ++i)
+    {
+        _MakeGroupKey(keys[i], kind, i, listCol);
+        order[i] = i;
+    }
+    g_GroupSortKeys = keys;
+    if (count)
+        qsort(order, count, sizeof(UINT), CompareGroupKeys);
+
+    // Unique keys in ascending order: groupOf[item] is the position in that list
+    UINT unique = 0;
+    for (int n = 0; n < count; ++n)
+    {
+        if (n > 0 && !CompareGroupKeys(&order[n - 1], &order[n]))
+            groupOf[order[n]] = unique - 1;
+        else
+            groupOf[order[n]] = unique++;
+    }
+    UINT *firstOfGroup = unique ? (UINT *)LocalAlloc(LPTR, sizeof(UINT) * (unique)) : NULL;
+    UINT *sizeOfGroup = unique ? (UINT *)LocalAlloc(LPTR, sizeof(UINT) * (unique)) : NULL;
+    if (unique && (!firstOfGroup || !sizeOfGroup))
+    {
+        LocalFree(firstOfGroup);
+        LocalFree(sizeOfGroup);
+        LocalFree(keys);
+        LocalFree(order);
+        LocalFree(groupOf);
+        return;
+    }
+    for (UINT g = 0; g < unique; ++g)
+        sizeOfGroup[g] = 0;
+    for (int n = 0; n < count; ++n)
+    {
+        UINT g = groupOf[order[n]];
+        if (!sizeOfGroup[g])
+            firstOfGroup[g] = order[n];
+        ++sizeOfGroup[g];
+    }
+
+    m_GroupTexts = unique ? (GROUPTEXT *)LocalAlloc(LPTR, sizeof(GROUPTEXT) * (unique)) : NULL;
+    m_GroupTextCount = m_GroupTexts ? unique : 0;
+
+    SendMessage(m_ListView.m_hWnd, WM_SETREDRAW, FALSE, 0);
+    ListView_RemoveAllGroups(m_ListView.m_hWnd);
+    ListView_EnableGroupView(m_ListView.m_hWnd, TRUE);
+    for (UINT pos = 0; pos < unique; ++pos)
+    {
+        // Descending shows the last group first; the ids stay the ascending position
+        UINT g = m_GroupDir < 0 ? unique - 1 - pos : pos;
+        const GROUPKEY &key = keys[firstOfGroup[g]];
+        WCHAR header[128];
+        StringCchCopyW(header, _countof(header), key.Text);
+        if (m_GroupTexts)
+            StringCchCopyW(m_GroupTexts[g].Text, _countof(m_GroupTexts[g].Text), key.Text);
+        UINT state = LVGS_COLLAPSIBLE;
+        for (int c = DPA_GetPtrCount(m_GroupCollapsed) - 1; c >= 0; --c)
+        {
+            if (!lstrcmpiW((LPCWSTR)DPA_GetPtr(m_GroupCollapsed, c), key.Text))
+            {
+                state |= LVGS_COLLAPSED;
+                break;
+            }
+        }
+        LVGROUP lvg = {};
+        lvg.cbSize = sizeof(lvg);
+        lvg.mask = LVGF_HEADER | LVGF_GROUPID | LVGF_STATE;
+        lvg.pszHeader = header;
+        lvg.iGroupId = (int)g;
+        lvg.stateMask = LVGS_COLLAPSIBLE | LVGS_COLLAPSED;
+        lvg.state = state;
+        ListView_InsertGroup(m_ListView.m_hWnd, -1, &lvg);
+    }
+    for (int i = 0; i < count; ++i)
+    {
+        LVITEMW lvi = {};
+        lvi.mask = LVIF_GROUPID;
+        lvi.iItem = i;
+        lvi.iGroupId = (int)groupOf[i];
+        ListView_SetItem(m_ListView.m_hWnd, &lvi);
+    }
+    SendMessage(m_ListView.m_hWnd, WM_SETREDRAW, TRUE, 0);
+    m_ListView.InvalidateRect(NULL, TRUE);
+
+    LocalFree(firstOfGroup);
+    LocalFree(sizeOfGroup);
+    LocalFree(keys);
+    LocalFree(order);
+    LocalFree(groupOf);
+}
+
+void CDefView::ScheduleGrouping()
+{
+    if (m_GroupFolderCol < 0 || m_GroupPending || !m_ListView.m_hWnd)
+        return;
+    m_GroupPending = TRUE;
+    if (!SetTimer(DEFVIEW_GROUP_TIMER_ID, DEFVIEW_GROUP_DELAY_MS))
+        m_GroupPending = FALSE;
+}
+
+/* The list column to group by, or -1 to show no groups */
+void CDefView::SetGroupColumn(int listCol, INT8 dir)
+{
+    int folderCol = -1;
+    if (listCol >= 0)
+    {
+        HRESULT hr = MapListColumnToFolderColumn(listCol);
+        if (FAILED(hr))
+            return;
+        folderCol = (int)hr;
+    }
+    if (folderCol != m_GroupFolderCol)
+        _ClearGroupCollapsed();
+    m_GroupFolderCol = folderCol;
+    if (dir)
+        m_GroupDir = dir;
+    ApplyGrouping();
+}
+
+void CDefView::FillGroupByMenu(HMENU hmenu)
+{
+    while (RemoveMenu(hmenu, 0, MF_BYPOSITION))
+        ;
+    WCHAR buf[MAX_PATH], text[80];
+    LVCOLUMN lvc;
+    lvc.mask = LVCF_TEXT;
+    lvc.pszText = buf;
+    lvc.cchTextMax = _countof(buf);
+    UINT current = DVIDM_GROUPBY_NONE;
+    int curListCol = -1;
+    if (m_GroupFolderCol >= 0)
+    {
+        HRESULT hr = MapFolderColumnToListColumn(m_GroupFolderCol);
+        if (SUCCEEDED(hr))
+            curListCol = (int)hr;
+    }
+    UINT order[DEFVIEW_ARRANGESORT_MAXENUM], n = 0;
+    GetColumnMenuOrder(order, &n);
+    for (UINT k = 0; k < n; ++k)
+    {
+        UINT listCol = order[k];
+        if (!ListView_GetColumn(m_ListView.m_hWnd, listCol, &lvc))
+            continue;
+        AppendMenuItem(hmenu, MF_STRING, DVIDM_GROUPBY_FIRST + listCol, lvc.pszText, listCol);
+        if ((int)listCol == curListCol)
+            current = DVIDM_GROUPBY_FIRST + listCol;
+    }
+    if (curListCol >= 0)
+    {
+        LoadGroupText(IDS_GROUP_NONE, L"(None)", text, _countof(text));
+        AppendMenuItem(hmenu, MF_STRING, DVIDM_GROUPBY_NONE, text);
+    }
+    AppendMenu(hmenu, MF_SEPARATOR, 0, NULL);
+    LoadGroupText(IDS_SORT_ASCENDING, L"&Ascending", text, _countof(text));
+    AppendMenuItem(hmenu, MF_STRING, DVIDM_GROUPBY_ASCENDING, text);
+    LoadGroupText(IDS_SORT_DESCENDING, L"&Descending", text, _countof(text));
+    AppendMenuItem(hmenu, MF_STRING, DVIDM_GROUPBY_DESCENDING, text);
+    if (curListCol < 0)
+    {
+        EnableMenuItem(hmenu, DVIDM_GROUPBY_ASCENDING, MF_BYCOMMAND | MF_GRAYED);
+        EnableMenuItem(hmenu, DVIDM_GROUPBY_DESCENDING, MF_BYCOMMAND | MF_GRAYED);
+    }
+    CheckMenuRadioItem(hmenu, DVIDM_GROUPBY_FIRST, DVIDM_GROUPBY_NONE, current, MF_BYCOMMAND);
+    CheckMenuRadioItem(hmenu, DVIDM_GROUPBY_ASCENDING, DVIDM_GROUPBY_DESCENDING,
+                       m_GroupDir < 0 ? DVIDM_GROUPBY_DESCENDING : DVIDM_GROUPBY_ASCENDING, MF_BYCOMMAND);
+}
+
+/* The columns the Sort by and Group by menus offer, the Explorer ones first:
+   Name, Date modified, Type, Size (the order of the Windows 11 menus) */
+void CDefView::GetColumnMenuOrder(UINT *order, UINT *pcount)
+{
+    UINT n = 0, cols = 0;
+    LVCOLUMN lvc;
+    lvc.mask = LVCF_WIDTH;
+    while (cols < DEFVIEW_ARRANGESORT_MAXENUM && ListView_GetColumn(m_ListView.m_hWnd, cols, &lvc))
+        ++cols;
+    bool used[DEFVIEW_ARRANGESORT_MAXENUM] = {};
+    static const DWORD wanted[] = { PID_STG_NAME, PID_STG_WRITETIME, PID_STG_STORAGETYPE, PID_STG_SIZE };
+    for (UINT w = 0; w < _countof(wanted); ++w)
+    {
+        for (UINT c = 0; c < cols; ++c)
+        {
+            HRESULT hr = MapListColumnToFolderColumn(c);
+            SHCOLUMNID scid;
+            if (!used[c] && m_pSF2Parent && SUCCEEDED(hr) && SUCCEEDED(m_pSF2Parent->MapColumnToSCID((UINT)hr, &scid)) &&
+                scid.fmtid == FMTID_Storage && scid.pid == wanted[w])
+            {
+                used[c] = true;
+                order[n++] = c;
+                break;
+            }
+        }
+    }
+    for (UINT c = 0; c < cols; ++c)
+    {
+        if (!used[c])
+            order[n++] = c;
+    }
+    *pcount = n;
 }
 
 SFGAOF CDefView::GetItemAttributes(PCUITEMID_CHILD pidl, UINT Query)
@@ -2528,6 +2985,7 @@ BOOLEAN CDefView::LV_RenameItem(PCUITEMID_CHILD pidlOld, PCUITEMID_CHILD pidlNew
         // Now that the new item is in place, we can safely release the old pidl
         SHFree(oldPidl);
 
+        ScheduleGrouping();
         return TRUE; // FIXME: better handling
     }
 
@@ -2563,6 +3021,7 @@ BOOL CDefView::LV_UpdateItem(INT nItem, PCUITEMID_CHILD pidl)
         for (UINT i = 0; m_ListView.SetItemText(nItem, i, LPSTR_TEXTCALLBACK); ++i) {} // Update all columns
         if (m_ThumbSize && !m_pEnumIDList)
             RequestThumbnail(nItem);
+        ScheduleGrouping();
     }
     return bResult;
 }
@@ -2668,6 +3127,7 @@ void CDefView::FinishFillList()
         }
     }
     _Sort(sortCol);
+    ApplyGrouping();
 
     if (m_viewinfo_data.hbmBack)
     {
@@ -3142,6 +3602,16 @@ LRESULT CDefView::OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandle
             StartThumbnailRequests();
         return 0;
     }
+    if (wParam == DEFVIEW_GROUP_TIMER_ID)
+    {
+        bHandled = TRUE;
+        KillTimer(DEFVIEW_GROUP_TIMER_ID);
+        if (m_pEnumIDList)
+            SetTimer(DEFVIEW_GROUP_TIMER_ID, DEFVIEW_GROUP_DELAY_MS); // still filling: the end of the fill regroups
+        else
+            ApplyGrouping();
+        return 0;
+    }
     if (wParam != DEFVIEW_FILL_TIMER_ID)
     {
         bHandled = FALSE;
@@ -3466,6 +3936,8 @@ HRESULT CDefView::FillViewMenu()
     if (!m_hMenuViewModes)
         return E_FAIL;
 
+    if (!(m_FolderSettings.fFlags & FWF_DESKTOP))
+        DefView_InsertGroupByMenu(m_hMenuViewModes);
     UINT i = SHMenuIndexFromID(hViewMenu, FCIDM_MENU_VIEW_SEP_OPTIONS);
     Shell_MergeMenus(hViewMenu, m_hMenuViewModes, i, 0, 0xFFFF, MM_ADDSEPARATOR | MM_DONTREMOVESEPS | MM_SUBMENUSHAVEIDS);
 
@@ -3510,6 +3982,52 @@ HRESULT CDefView::FillArrangeAsMenu(HMENU hmenuArrange)
     CheckMenuRadioItem(hmenuArrange,
                        DVIDM_ARRANGESORT_FIRST, DVIDM_ARRANGESORT_LAST,
                        currentSortId, MF_BYCOMMAND);
+
+    // Ascending and Descending go after the columns, like the Windows 11 Sort by menu
+    if (GetMenuState(hmenuArrange, DVIDM_SORTDIR_ASCENDING, MF_BYCOMMAND) == (UINT)-1)
+    {
+        int posLast = -1;
+        for (int p = 0, c = GetMenuItemCount(hmenuArrange); p < c; ++p)
+        {
+            UINT id = GetMenuItemID(hmenuArrange, p);
+            if (id >= DVIDM_ARRANGESORT_FIRST && id <= DVIDM_ARRANGESORT_LAST)
+                posLast = p;
+        }
+        if (posLast >= 0)
+        {
+            WCHAR text[64];
+            MENUITEMINFOW sep = { sizeof(sep), MIIM_FTYPE };
+            sep.fType = MFT_SEPARATOR;
+            InsertMenuItemW(hmenuArrange, posLast + 1, TRUE, &sep);
+            LoadGroupText(IDS_SORT_ASCENDING, L"&Ascending", text, _countof(text));
+            MENUITEMINFOW mii = { sizeof(mii), MIIM_ID | MIIM_STRING | MIIM_FTYPE };
+            mii.fType = MFT_STRING;
+            mii.wID = DVIDM_SORTDIR_ASCENDING;
+            mii.dwTypeData = text;
+            InsertMenuItemW(hmenuArrange, posLast + 2, TRUE, &mii);
+            LoadGroupText(IDS_SORT_DESCENDING, L"&Descending", text, _countof(text));
+            mii.wID = DVIDM_SORTDIR_DESCENDING;
+            mii.dwTypeData = text;
+            InsertMenuItemW(hmenuArrange, posLast + 3, TRUE, &mii);
+        }
+    }
+    // no leading, trailing or doubled separators
+    for (int p = GetMenuItemCount(hmenuArrange) - 1; p >= 0; --p)
+    {
+        MENUITEMINFOW sepInfo = { sizeof(sepInfo), MIIM_FTYPE };
+        if (!GetMenuItemInfoW(hmenuArrange, p, TRUE, &sepInfo) || !(sepInfo.fType & MFT_SEPARATOR))
+            continue;
+        bool prevSep = false;
+        if (p > 0)
+        {
+            MENUITEMINFOW prevInfo = { sizeof(prevInfo), MIIM_FTYPE };
+            prevSep = GetMenuItemInfoW(hmenuArrange, p - 1, TRUE, &prevInfo) && (prevInfo.fType & MFT_SEPARATOR);
+        }
+        if (p == 0 || p == GetMenuItemCount(hmenuArrange) - 1 || prevSep)
+            DeleteMenu(hmenuArrange, p, MF_BYPOSITION);
+    }
+    CheckMenuRadioItem(hmenuArrange, DVIDM_SORTDIR_DESCENDING, DVIDM_SORTDIR_ASCENDING,
+                       m_sortInfo.Direction < 0 ? DVIDM_SORTDIR_DESCENDING : DVIDM_SORTDIR_ASCENDING, MF_BYCOMMAND);
 
     CheckArrangeItems(hmenuArrange);
     return S_OK;
@@ -3924,7 +4442,7 @@ LRESULT CDefView::OnContextMenu(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &b
     uCommand = TrackPopupMenu(m_hContextMenu,
                               TPM_LEFTALIGN | TPM_RETURNCMD | TPM_LEFTBUTTON | TPM_RIGHTBUTTON,
                               pt.x, pt.y, 0, m_hWnd, NULL);
-    if (uCommand >= DVIDM_ARRANGESORT_FIRST && uCommand <= DVIDM_ARRANGESORT_LAST)
+    if (uCommand >= DVIDM_GROUPBY_FIRST && uCommand <= DVIDM_ARRANGESORT_LAST)
     {
         SendMessage(WM_COMMAND, uCommand, 0);
     }
@@ -4188,6 +4706,40 @@ LRESULT CDefView::OnCommand(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHand
         return 0;
     }
 
+    if (dwCmdID == DVIDM_SORTDIR_ASCENDING || dwCmdID == DVIDM_SORTDIR_DESCENDING)
+    {
+        m_sortInfo.Direction = dwCmdID == DVIDM_SORTDIR_ASCENDING ? 1 : -1;
+        m_sortInfo.bLoadedFromViewState = FALSE;
+        if (m_sortInfo.ListColumn == LISTVIEW_SORT_INFO::UNSPECIFIEDCOLUMN)
+            _Sort(0);
+        else
+            _Sort(-1);
+        return 0;
+    }
+
+    if (dwCmdID >= DVIDM_GROUPBY_FIRST && dwCmdID <= DVIDM_GROUPBY_NONE)
+    {
+        if (dwCmdID == DVIDM_GROUPBY_NONE)
+            SetGroupColumn(-1, 0);
+        else
+        {
+            UINT listCol = dwCmdID - DVIDM_GROUPBY_FIRST;
+            // Dates start with the newest group like Windows, the rest with the first
+            SetGroupColumn((int)listCol, _GetGroupKind((int)listCol) == GK_DATE ? -1 : 1);
+        }
+        return 0;
+    }
+
+    if (dwCmdID == DVIDM_GROUPBY_ASCENDING || dwCmdID == DVIDM_GROUPBY_DESCENDING)
+    {
+        if (m_GroupFolderCol >= 0)
+        {
+            m_GroupDir = dwCmdID == DVIDM_GROUPBY_ASCENDING ? 1 : -1;
+            ApplyGrouping();
+        }
+        return 0;
+    }
+
     switch (dwCmdID)
     {
         case FCIDM_SHVIEW_BIGICON:    C_ASSERT(FCIDM_SHVIEW_BIGICON == 0x7029);
@@ -4445,6 +4997,7 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
             /*delete the pidl because we made a copy of it*/
             SHFree(reinterpret_cast<LPVOID>(lpnmlv->lParam));
             DropThumbnail(lpnmlv->iItem, FALSE);
+            ScheduleGrouping();
             break;
         case LVN_DELETEALLITEMS:
             TRACE("-- LVN_DELETEALLITEMS %p\n", this);
@@ -4452,6 +5005,7 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
             return FALSE;
         case LVN_INSERTITEM:
             TRACE("-- LVN_INSERTITEM (STUB)%p\n", this);
+            ScheduleGrouping();
             break;
         case LVN_ITEMACTIVATE:
             ERR("LVN_ITEMACTIVATE %p (item %d)\n", this, ((NMITEMACTIVATE *)lpnmh)->iItem);
@@ -4924,6 +5478,9 @@ LRESULT CDefView::OnInitMenuPopup(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL 
     case FCIDM_SHVIEW_ARRANGE:
         FillArrangeAsMenu(hmenu);
         break;
+    case FCIDM_SHVIEW_GROUPBY:
+        FillGroupByMenu(hmenu);
+        break;
     }
 
     return FALSE;
@@ -5195,6 +5752,9 @@ HRESULT CDefView::LoadViewState()
         data = ReadDWORD(pPB, L"Sort", ~0ul);
         cvs.SortColId = data != ~0ul ? (WORD)data : LISTVIEW_SORT_INFO::UNSPECIFIEDCOLUMN;
         cvs.SortDir = (INT8)ReadDWORD(pPB, L"SortDir", 1);
+        data = ReadDWORD(pPB, L"GroupBy", ~0ul);
+        m_GroupFolderCol = data != ~0ul ? (INT)data : -1;
+        m_GroupDir = (INT8)ReadDWORD(pPB, L"GroupDir", 1) < 0 ? -1 : 1;
         if (SUCCEEDED(hrColumns = SHPropertyBag_ReadStream(pPB, L"ColInfo", &pS)))
             hrColumns = LoadColumnsStream(cols, pS);
     }
@@ -5302,6 +5862,16 @@ HRESULT CDefView::SaveViewState(IStream *pStream)
         SHPropertyBag_WriteDWORD(pPB, L"FFlags", m_FolderSettings.fFlags);
         SHPropertyBag_WriteDWORD(pPB, L"Sort", cvs.SortColId);
         SHPropertyBag_WriteDWORD(pPB, L"SortDir", cvs.SortDir);
+        if (m_GroupFolderCol >= 0)
+        {
+            SHPropertyBag_WriteDWORD(pPB, L"GroupBy", (DWORD)m_GroupFolderCol);
+            SHPropertyBag_WriteDWORD(pPB, L"GroupDir", (DWORD)(INT)m_GroupDir);
+        }
+        else
+        {
+            SHPropertyBag_Delete(pPB, L"GroupBy");
+            SHPropertyBag_Delete(pPB, L"GroupDir");
+        }
         pStream = cols.Count ? SHCreateMemStream((LPBYTE)&cols, cbColumns) : NULL;
         if (!pStream || FAILED(SHPropertyBag_WriteStream(pPB, L"ColInfo", pStream)))
             SHPropertyBag_Delete(pPB, L"ColInfo");

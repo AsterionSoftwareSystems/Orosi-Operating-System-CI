@@ -965,6 +965,9 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     LONG *line_widths, line_count, align;
     LONG footer_icon_right, footer_icon_bottom;
     LONG button_spacing;
+#ifdef __REACTOS__
+    LONG client_width, client_height;
+#endif
     LONG x, y;
     SIZE size;
     INT i;
@@ -1152,7 +1155,7 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
 
     /* Add height for last row button and spacing */
     if (dialog_info->button_count > 0)
-        dialog_height += size.cy;
+        dialog_height += size.cy + v_spacing;
     dialog_height = max(dialog_height, expando_bottom);
     dialog_height += taskdialog_scale_96dpi(DIALOG_BAND_BOTTOM_96DPI) - v_spacing;
 
@@ -1185,6 +1188,8 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     /* Add height for spacing, title height and frame height */
     dialog_height += v_spacing;
 #ifdef __REACTOS__
+    client_width = dialog_width;
+    client_height = dialog_height;
     {
         RECT window_rect = { 0, 0, dialog_width, dialog_height };
 
@@ -1207,6 +1212,16 @@ static void taskdialog_layout(struct taskdialog_info *dialog_info)
     }
     else
         SetWindowPos(dialog_info->hwnd, 0, 0, 0, dialog_width, dialog_height, SWP_NOMOVE | SWP_NOZORDER);
+#ifdef __REACTOS__
+    {
+        RECT client_rect;
+
+        GetClientRect(dialog_info->hwnd, &client_rect);
+        if (client_rect.right != client_width || client_rect.bottom != client_height)
+            SetWindowPos(dialog_info->hwnd, 0, 0, 0, dialog_width + client_width - client_rect.right,
+                         dialog_height + client_height - client_rect.bottom, SWP_NOMOVE | SWP_NOZORDER);
+    }
+#endif
 }
 
 static void taskdialog_paint_background(struct taskdialog_info *dialog_info, HDC hdc)

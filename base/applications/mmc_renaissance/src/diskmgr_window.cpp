@@ -10,6 +10,7 @@
 #include <shlobj.h>
 #include <uxtheme.h>
 #include <winioctl.h>
+#include <ntddstor.h>
 #include <algorithm>
 #include <cmath>
 namespace orosi {

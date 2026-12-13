@@ -64,8 +64,7 @@ static BOOL Wanted(PICK_DATA_OBJECT *d, const FORMATETC *fe)
     return fe && fe->cfFormat == d->Format && (fe->tymed & TYMED_HGLOBAL) && fe->dwAspect == DVASPECT_CONTENT;
 }
 
-/* A copy of the block: the caller frees its STGMEDIUM and we keep ours. The VARIANT
- * SAFEARRAYs are copied too so both blocks stay independent. */
+/* A copy of the block: the caller frees its STGMEDIUM (GlobalFree) and we keep ours. */
 static HRESULT CopyBlock(HGLOBAL Source, HGLOBAL *Out)
 {
     SIZE_T size = GlobalSize(Source);
@@ -86,15 +85,9 @@ static HRESULT CopyBlock(HGLOBAL Source, HGLOBAL *Out)
 #define REBASE(p) if (p) p = (void *)(dst + ((BYTE *)(p) - src))
         REBASE(s->pwzName); REBASE(s->pwzADsPath); REBASE(s->pwzClass); REBASE(s->pwzUPN); REBASE(s->pvarFetchedAttributes);
 #undef REBASE
-        for (j = 0; j < list->cFetchedAttributes; j++)
-        {
-            VARIANT *v = &s->pvarFetchedAttributes[j];
-            if (V_VT(v) == (VT_ARRAY | VT_UI1))
-            {
-                SAFEARRAY *dup = NULL;
-                if (SUCCEEDED(SafeArrayCopy(V_ARRAY(v), &dup))) V_ARRAY(v) = dup; else VariantInit(v);
-            }
-        }
+        /* The fetched-attribute SAFEARRAYs stay owned by the data object (valid while it
+         * lives), as on Windows: the copy points at them and never duplicates them. */
+        (void)j;
     }
     GlobalUnlock(copy);
     GlobalUnlock(Source);

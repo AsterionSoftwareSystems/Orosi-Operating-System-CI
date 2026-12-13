@@ -85,7 +85,7 @@ bool browseFolder(HWND owner,Text& path){
     BROWSEINFOW bi{};bi.hwndOwner=owner;bi.lpszTitle=L"Select the root directory for the data collector set.";bi.ulFlags=BIF_RETURNONLYFSDIRS|BIF_NEWDIALOGSTYLE;
     PIDLIST_ABSOLUTE id=SHBrowseForFolderW(&bi);if(!id)return false;wchar_t p[MAX_PATH]{};bool ok=SHGetPathFromIDListW(id,p);CoTaskMemFree(id);if(ok)path=p;return ok;}
 void boldTitle(HWND page,int id,HFONT& bold){
-    if(!bold){LOGFONTW lf{};GetObjectW(HFONT(SendMessageW(page,WM_GETFONT,0,0)),sizeof(lf),&lf);lf.lfWeight=FW_BOLD;lf.lfHeight=lf.lfHeight*5/4;bold=CreateFontIndirectW(&lf);}
+    if(!bold){LOGFONTW lf{};GetObjectW(HFONT(SendMessageW(page,WM_GETFONT,0,0)),sizeof(lf),&lf);lf.lfHeight=lf.lfHeight*3/2;bold=CreateFontIndirectW(&lf);}
     SendDlgItemMessageW(page,id,WM_SETFONT,WPARAM(bold),FALSE);}
 void msgResult(HWND h,LONG_PTR v){SetWindowLongPtrW(h,DWLP_MSGRESULT,v);}
 
@@ -104,12 +104,14 @@ INT_PTR CALLBACK wizardProc(HWND h,UINT m,WPARAM w,LPARAM l){
         case WName:SetDlgItemTextW(h,WName,L"New Data Collector Set");CheckRadioButton(h,WTemplate,WManual,WTemplate);break;
         case WTemplates:for(auto& t:templates())SendDlgItemMessageW(h,WTemplates,LB_ADDSTRING,0,LPARAM(t.name));
             SendDlgItemMessageW(h,WTemplates,LB_SETCURSEL,0,0);SetDlgItemTextW(h,WTemplateText,templates()[0].description);break;
-        case WLogs:CheckRadioButton(h,WLogs,10805,WLogs);CheckDlgButton(h,WCounterLog,BST_CHECKED);break;
+        case WLogs:CheckRadioButton(h,WLogs,WLogs,WLogs);break;
         case WCounters:fillUnits(GetDlgItem(h,WUnits),z->interval,GetDlgItem(h,WInterval));break;
-        case WOpenProps:CheckRadioButton(h,WOpenProps,WSaveClose,WOpenProps);break;
+        case WOpenProps:CheckRadioButton(h,WOpenProps,WSaveClose,WSaveClose);break;
         }
         return TRUE;}
     if(!z)return FALSE;
+    if(m==WM_CTLCOLORSTATIC&&GetDlgCtrlID(HWND(l))%100==0){   // the page heading, in the Windows 11 instruction blue
+        HDC dc=HDC(w);SetTextColor(dc,RGB(0,51,153));SetBkMode(dc,TRANSPARENT);return INT_PTR(GetSysColorBrush(COLOR_3DFACE));}
     if(m==WM_COMMAND){
         switch(LOWORD(w)){
         case WTemplates:if(HIWORD(w)==LBN_SELCHANGE){int i=int(SendDlgItemMessageW(h,WTemplates,LB_GETCURSEL,0,0));if(i>=0&&size_t(i)<templates().size())SetDlgItemTextW(h,WTemplateText,templates()[size_t(i)].description);}return TRUE;
@@ -121,36 +123,43 @@ INT_PTR CALLBACK wizardProc(HWND h,UINT m,WPARAM w,LPARAM l){
         return FALSE;}
     if(m!=WM_NOTIFY)return FALSE;
     auto* n=reinterpret_cast<NMHDR*>(l);int page=pageOf(h);
+    // reads and checks the page being left (Next or Finish); false keeps the page
+    auto warn=[&](const wchar_t* text){MessageBoxW(GetParent(h),text,L"Data Collector Set",MB_ICONWARNING);return false;};
+    auto capture=[&](bool finishing)->bool{
+        if(page==WName){
+            wchar_t name[256]{};GetDlgItemTextW(h,WName,name,256);Text t=name;
+            if(!validSetName(t))return warn(L"The name is not valid. A data collector set name cannot be empty or contain \\ / : * ? \" < > |.");
+            CollectorSet existing;if(loadCollectorSet(t,existing))return warn(L"A data collector set with this name already exists.");
+            z->set.name=t;z->fromTemplate=IsDlgButtonChecked(h,WTemplate)==BST_CHECKED;}
+        else if(page==WTemplates){int i=int(SendDlgItemMessageW(h,WTemplates,LB_GETCURSEL,0,0));z->templateIndex=i<0?0:i;}
+        else if(page==WLogs){if(IsDlgButtonChecked(h,WCounterLog)!=BST_CHECKED)return warn(L"Select the data to include.");
+            if(finishing&&z->counters.empty())return warn(L"Add at least one performance counter.");}
+        else if(page==WCounters){
+            if(z->counters.empty())return warn(L"Add at least one performance counter.");
+            int s=readSeconds(GetDlgItem(h,WInterval),GetDlgItem(h,WUnits));if(s<=0)return warn(L"The sample interval must be at least one second.");
+            z->interval=s;}
+        else if(page==WRoot){wchar_t p[MAX_PATH]{};GetDlgItemTextW(h,WRoot,p,MAX_PATH);if(!*p)return warn(L"Enter the root directory.");z->root=p;}
+        else if(page==WOpenProps)z->action=IsDlgButtonChecked(h,WStartNow)==BST_CHECKED?1:(IsDlgButtonChecked(h,WOpenProps)==BST_CHECKED?0:2);
+        return true;};
     switch(n->code){
     case PSN_SETACTIVE:
         if(page==WRoot&&!z->rootTouched)SetDlgItemTextW(h,WRoot,defaultSetRoot(z->set.name).c_str());
         if(page==WCounters)fillCounters(GetDlgItem(h,WCounters),z->counters);
-        PropSheet_SetWizButtons(GetParent(h),page==WName?PSWIZB_NEXT:(page==WOpenProps?PSWIZB_BACK|PSWIZB_FINISH:PSWIZB_BACK|PSWIZB_NEXT));
+        // as on Windows 11: Finish is offered from the second page on
+        PropSheet_SetWizButtons(GetParent(h),page==WName?PSWIZB_NEXT|PSWIZB_DISABLEDFINISH:(page==WOpenProps?PSWIZB_BACK|PSWIZB_FINISH:PSWIZB_BACK|PSWIZB_NEXT|PSWIZB_FINISH));
         msgResult(h,0);return TRUE;
-    case PSN_WIZNEXT:{
-        int next=0;
-        if(page==WName){
-            wchar_t name[256]{};GetDlgItemTextW(h,WName,name,256);Text t=name;
-            if(!validSetName(t)){MessageBoxW(GetParent(h),L"The name is not valid. A data collector set name cannot be empty or contain \\ / : * ? \" < > |.",L"Data Collector Set",MB_ICONWARNING);msgResult(h,-1);return TRUE;}
-            CollectorSet existing;if(loadCollectorSet(t,existing)){MessageBoxW(GetParent(h),L"A data collector set with this name already exists.",L"Data Collector Set",MB_ICONWARNING);msgResult(h,-1);return TRUE;}
-            z->set.name=t;z->fromTemplate=IsDlgButtonChecked(h,WTemplate)==BST_CHECKED;next=z->fromTemplate?107:108;}
-        else if(page==WTemplates){int i=int(SendDlgItemMessageW(h,WTemplates,LB_GETCURSEL,0,0));z->templateIndex=i<0?0:i;next=150;}
-        else if(page==WLogs){if(IsDlgButtonChecked(h,WCounterLog)!=BST_CHECKED){MessageBoxW(GetParent(h),L"Select the data to include.",L"Data Collector Set",MB_ICONWARNING);msgResult(h,-1);return TRUE;}next=109;}
-        else if(page==WCounters){
-            if(z->counters.empty()){MessageBoxW(GetParent(h),L"Add at least one performance counter.",L"Data Collector Set",MB_ICONWARNING);msgResult(h,-1);return TRUE;}
-            int s=readSeconds(GetDlgItem(h,WInterval),GetDlgItem(h,WUnits));if(s<=0){MessageBoxW(GetParent(h),L"The sample interval must be at least one second.",L"Data Collector Set",MB_ICONWARNING);msgResult(h,-1);return TRUE;}
-            z->interval=s;next=150;}
-        else if(page==WRoot){wchar_t p[MAX_PATH]{};GetDlgItemTextW(h,WRoot,p,MAX_PATH);if(!*p){msgResult(h,-1);return TRUE;}z->root=p;next=151;}
-        msgResult(h,next);return TRUE;}
+    case PSN_WIZNEXT:
+        if(!capture(false)){msgResult(h,-1);return TRUE;}
+        msgResult(h,page==WName?(z->fromTemplate?107:108):page==WLogs?109:page==WRoot?151:150);return TRUE;
     case PSN_WIZBACK:{
         int back=page==WTemplates||page==WLogs?106:page==WCounters?108:page==WRoot?(z->fromTemplate?107:109):page==WOpenProps?150:0;
         msgResult(h,back);return TRUE;}
     case PSN_WIZFINISH:{
+        if(!capture(true)){msgResult(h,TRUE);return TRUE;}  // nonzero keeps the wizard open
         auto& s=z->set;s.root=z->root.empty()?defaultSetRoot(s.name):z->root;
         if(z->fromTemplate){auto& t=templates()[size_t(std::clamp<int>(z->templateIndex,0,int(templates().size())-1))];
             s.templateName=t.name;s.interval=t.interval;s.duration=t.duration;s.counters.assign(t.counters.begin(),t.counters.end());}
         else{s.templateName.clear();s.interval=z->interval;s.duration=0;s.counters=z->counters;}
-        z->action=IsDlgButtonChecked(h,WStartNow)==BST_CHECKED?1:(IsDlgButtonChecked(h,WSaveClose)==BST_CHECKED?2:0);
         z->finished=true;msgResult(h,0);return TRUE;}
     }
     return FALSE;
@@ -168,7 +177,7 @@ Text exampleDir(const Text& root){wchar_t e[MAX_PATH]{};ExpandEnvironmentStrings
 INT_PTR CALLBACK setPageProc(HWND h,UINT m,WPARAM w,LPARAM l){
     auto* p=reinterpret_cast<SetSheet*>(GetWindowLongPtrW(h,DWLP_USER));
     if(m==WM_INITDIALOG){p=reinterpret_cast<SetSheet*>(reinterpret_cast<PROPSHEETPAGEW*>(l)->lParam);SetWindowLongPtrW(h,DWLP_USER,LONG_PTR(p));auto& s=p->edit;
-        if(GetDlgItem(h,PName)){SetDlgItemTextW(h,PName,s.name.c_str());SetDlgItemTextW(h,PDescription,s.description.c_str());SetDlgItemTextW(h,PTemplate,s.templateName.empty()?L"(none)":s.templateName.c_str());}
+        if(GetDlgItem(h,PName)){SetDlgItemTextW(h,PName,s.name.c_str());SetDlgItemTextW(h,PDescription,s.description.c_str());SetDlgItemTextW(h,PTemplate,L"SYSTEM");}   // Run As: the service runs every set as LocalSystem
         if(GetDlgItem(h,PRoot)){SetDlgItemTextW(h,PRoot,s.root.c_str());SetDlgItemTextW(h,PExample,exampleDir(s.root).c_str());}
         if(GetDlgItem(h,PDurationOn)){CheckDlgButton(h,PDurationOn,s.duration?BST_CHECKED:BST_UNCHECKED);fillUnits(GetDlgItem(h,PDurationUnits),s.duration?s.duration:60,GetDlgItem(h,PDuration));
             EnableWindow(GetDlgItem(h,PDuration),s.duration!=0);EnableWindow(GetDlgItem(h,PDurationUnits),s.duration!=0);}
@@ -280,7 +289,7 @@ bool newCollectorSetWizard(HWND owner,CollectorSet& set,int& action){
     Wizard z{set,action};
     std::vector<PROPSHEETPAGEW> pages;
     for(int id:{106,107,108,109,150,151}){PROPSHEETPAGEW pg{};pg.dwSize=sizeof(pg);pg.hInstance=GetModuleHandleW(nullptr);pg.pszTemplate=MAKEINTRESOURCEW(id);pg.pfnDlgProc=wizardProc;pg.lParam=LPARAM(&z);pages.push_back(pg);}
-    PROPSHEETHEADERW sh{};sh.dwSize=sizeof(sh);sh.dwFlags=PSH_PROPSHEETPAGE|PSH_WIZARD|PSH_NOCONTEXTHELP;sh.hwndParent=owner;sh.hInstance=GetModuleHandleW(nullptr);
+    PROPSHEETHEADERW sh{};sh.dwSize=sizeof(sh);sh.dwFlags=PSH_PROPSHEETPAGE|PSH_WIZARD|PSH_WIZARDHASFINISH|PSH_NOCONTEXTHELP;sh.hwndParent=owner;sh.hInstance=GetModuleHandleW(nullptr);
     sh.pszCaption=L"Create new Data Collector Set";sh.nPages=UINT(pages.size());sh.ppsp=pages.data();
     PropertySheetW(&sh);if(z.bold)DeleteObject(z.bold);return z.finished;
 }

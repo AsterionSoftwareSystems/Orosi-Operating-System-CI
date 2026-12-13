@@ -9,6 +9,7 @@
 #include <uxtheme.h>
 #include <knownfolders.h>
 #include <windowsx.h>
+#include <strsafe.h>
 
 #define W11_REFRESHBAR     0x5a02
 #define W11_SEARCH         0x5a03
@@ -383,7 +384,7 @@ static void w11_create(FileDialogImpl *This, HWND hwnd)
                                    &IID_INameSpaceTreeControl, (void **)&This->w11_nstc)))
     {
         if (SUCCEEDED(INameSpaceTreeControl_Initialize(This->w11_nstc, hwnd, &rc,
-                                                        NSTCS_HASEXPANDOS | NSTCS_ROOTHASEXPANDO | NSTCS_SINGLECLICKEXPAND |
+                                                        NSTCS_HASEXPANDOS | NSTCS_ROOTHASEXPANDO | /* no NSTCS_SINGLECLICKEXPAND: the Windows 11 behaviour, as the cabinet (Pam) */
                                                         NSTCS_FULLROWSELECT | NSTCS_SHOWSELECTIONALWAYS | NSTCS_AUTOHSCROLL)))
         {
             INameSpaceTreeControl_SetTheme(This->w11_nstc, L"Explorer");
@@ -686,23 +687,27 @@ static void w11_refresh_view(FileDialogImpl *This)
 
 static void w11_new_folder(FileDialogImpl *This)
 {
-    LPWSTR path;
-    WCHAR dir[MAX_PATH];
+    LPWSTR path, dir;
+    size_t cch;
     UINT i;
 
     if (!This->psi_folder || FAILED(IShellItem_GetDisplayName(This->psi_folder, SIGDN_FILESYSPATH, &path)))
         return;
-    for (i = 1; i < 100; i++)
+    /* the folder path comes from the shell (deep paths, shares, \\?\ paths): the buffer follows its length */
+    cch = lstrlenW(path) + 32;
+    dir = malloc(cch * sizeof(WCHAR));
+    for (i = 1; dir && i < 100; i++)
     {
-        if (i == 1)
-            wsprintfW(dir, L"%s\\New folder", path);
-        else
-            wsprintfW(dir, L"%s\\New folder (%u)", path, i);
+        HRESULT hr = i == 1 ? StringCchPrintfW(dir, cch, L"%s\\New folder", path)
+                            : StringCchPrintfW(dir, cch, L"%s\\New folder (%u)", path, i);
+        if (FAILED(hr))
+            break;
         if (CreateDirectoryW(dir, NULL))
             break;
         if (GetLastError() != ERROR_ALREADY_EXISTS)
             break;
     }
+    free(dir);
     CoTaskMemFree(path);
     w11_refresh_view(This);
 }

@@ -1,13 +1,14 @@
 /*
  * Orosi: GetOpenFileName / GetSaveFileName on the Common Item Dialog, as comdlg32 does since Windows Vista for
  * the callers that bring no hook and no template; the OPENFILENAME fields map onto IFileOpenDialog / IFileSaveDialog
- * and the chosen paths come back in the OPENFILENAME layout (single, or the multi-select lists of both styles).
+ * and the chosen paths come back in the OPENFILENAME layout (itemdlg_result.h: single, or the multi-select lists).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include "precomp.h"
 #include <shobjidl.h>
+#include "itemdlg_result.h"
 
 #ifndef OFN_FORCESHOWHIDDEN
 #define OFN_FORCESHOWHIDDEN 0x10000000
@@ -25,8 +26,7 @@ static UINT count_filters(const WCHAR *filter)
     UINT n = 0;
     while (filter && *filter)
     {
-        const WCHAR *name = filter, *pattern;
-        pattern = name + lstrlenW(name) + 1;
+        const WCHAR *pattern = filter + lstrlenW(filter) + 1;
         if (!*pattern)
             break;
         n++;
@@ -120,96 +120,68 @@ static void apply_initial(IFileDialog *dialog, const OPENFILENAMEW *ofn)
     }
 }
 
-static WCHAR *item_path(IShellItem *item)
-{
-    WCHAR *path = NULL;
-    if (FAILED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path)))
-        path = NULL;
-    return path;
-}
-
-/* The result text in the OPENFILENAME layout; returns the characters needed including the terminators */
-static UINT build_result(IFileDialog *dialog, BOOL save, BOOL explorer, WCHAR **out)
+/* The chosen paths, as file system paths; count comes back, the array and its strings are the caller's to free */
+static WCHAR **chosen_paths(IFileDialog *dialog, BOOL save, UINT *count)
 {
     IShellItemArray *items = NULL;
+    IFileOpenDialog *open = NULL;
     IShellItem *item;
-    WCHAR *text = NULL, *path, *name;
-    UINT total = 0, count = 0, i;
+    WCHAR **paths = NULL, *path;
+    DWORD n = 0, i, got = 0;
 
-    *out = NULL;
-    if (!save && SUCCEEDED(IFileOpenDialog_GetResults((IFileOpenDialog *)dialog, &items)) && items)
-        IShellItemArray_GetCount(items, (DWORD *)&count);
-    if (count > 1)
+    *count = 0;
+    /* GetResults lives on IFileOpenDialog: its own vtable, not the IFileDialog one */
+    if (!save && SUCCEEDED(IFileDialog_QueryInterface(dialog, &IID_IFileOpenDialog, (void **)&open)))
     {
-        /* folder, then the names: explorer style with NULs, the old style with spaces */
-        UINT cap = 2;
-        text = calloc(cap, sizeof(WCHAR));
-        for (i = 0; i < count && text; i++)
+        if (SUCCEEDED(IFileOpenDialog_GetResults(open, &items)) && items)
+            IShellItemArray_GetCount(items, &n);
+        IFileOpenDialog_Release(open);
+    }
+    if (n > 1)
+    {
+        paths = calloc(n, sizeof(*paths));
+        for (i = 0; paths && i < n; i++)
         {
             if (FAILED(IShellItemArray_GetItemAt(items, i, &item)))
                 continue;
-            path = item_path(item);
+            if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path)))
+                paths[got++] = path;
             IShellItem_Release(item);
-            if (!path)
-                continue;
-            name = wcsrchr(path, '\\');
-            if (i == 0 && name)
-            {
-                UINT dirlen = (UINT)(name - path);
-                if (dirlen == 2) dirlen = 3; /* C:\ */
-                cap = dirlen + 1;
-                text = realloc(text, (cap + 1) * sizeof(WCHAR));
-                memcpy(text, path, dirlen * sizeof(WCHAR));
-                text[dirlen] = 0;
-                total = dirlen + 1;
-            }
-            if (name)
-            {
-                UINT len = lstrlenW(name + 1);
-                text = realloc(text, (total + len + 2) * sizeof(WCHAR));
-                if (text)
-                {
-                    if (!explorer && total)
-                        text[total - 1] = ' ';
-                    memcpy(text + total, name + 1, (len + 1) * sizeof(WCHAR));
-                    total += len + 1;
-                }
-            }
-            CoTaskMemFree(path);
-        }
-        if (text)
-        {
-            text[total] = 0;
-            total += 1;
         }
     }
     else if (SUCCEEDED(IFileDialog_GetResult(dialog, &item)))
     {
-        path = item_path(item);
+        paths = calloc(1, sizeof(*paths));
+        if (paths && SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path)))
+            paths[got++] = path;
         IShellItem_Release(item);
-        if (path)
-        {
-            total = lstrlenW(path) + 1;
-            text = calloc(total, sizeof(WCHAR));
-            if (text)
-                memcpy(text, path, total * sizeof(WCHAR));
-            CoTaskMemFree(path);
-        }
     }
     if (items)
         IShellItemArray_Release(items);
-    *out = text;
-    return text ? total : 0;
+    *count = got;
+    return paths;
 }
 
-BOOL COMDLG32_ItemDialogW(OPENFILENAMEW *ofn, BOOL save)
+static void free_paths(WCHAR **paths, UINT count)
+{
+    UINT i;
+    for (i = 0; paths && i < count; i++)
+        CoTaskMemFree(paths[i]);
+    free(paths);
+}
+
+/* available: FALSE when the item dialog cannot be created (the caller falls back to the classic box);
+ * used: the characters written to lpstrFile including every terminator */
+static BOOL item_dialog(OPENFILENAMEW *ofn, BOOL save, BOOL *available, UINT *used)
 {
     IFileDialog *dialog = NULL;
     HRESULT hr, init;
-    WCHAR *text = NULL, *name, *ext, current[MAX_PATH] = L"";
-    UINT total, index = 0;
-    BOOL ret = FALSE;
+    WCHAR *text = NULL, **paths, current[MAX_PATH] = L"";
+    UINT total, index = 0, count = 0;
+    BOOL ret = FALSE, explorer = (ofn->Flags & OFN_EXPLORER) != 0;
 
+    *available = TRUE;
+    *used = 0;
     if (!ofn->lpstrFile || !ofn->nMaxFile)
     {
         COMDLG32_SetCommDlgExtendedError(CDERR_INITIALIZATION);
@@ -220,8 +192,8 @@ BOOL COMDLG32_ItemDialogW(OPENFILENAMEW *ofn, BOOL save)
                           &IID_IFileDialog, (void **)&dialog);
     if (FAILED(hr))
     {
-        ERR("No item dialog (0x%08lx)\n", hr);
-        COMDLG32_SetCommDlgExtendedError(CDERR_DIALOGFAILURE);
+        WARN("No item dialog (0x%08lx), the classic box follows\n", hr);
+        *available = FALSE;
         if (SUCCEEDED(init)) CoUninitialize();
         return FALSE;
     }
@@ -244,7 +216,9 @@ BOOL COMDLG32_ItemDialogW(OPENFILENAMEW *ofn, BOOL save)
     else
     {
         IFileDialog_GetFileTypeIndex(dialog, &index);
-        total = build_result(dialog, save, (ofn->Flags & OFN_EXPLORER) != 0, &text);
+        paths = chosen_paths(dialog, save, &count);
+        total = count ? itemdlg_result_format((const WCHAR *const *)paths, count, explorer, &text) : 0;
+        free_paths(paths, count);
         if (!text)
             COMDLG32_SetCommDlgExtendedError(CDERR_DIALOGFAILURE);
         else if (total > ofn->nMaxFile)
@@ -257,16 +231,8 @@ BOOL COMDLG32_ItemDialogW(OPENFILENAMEW *ofn, BOOL save)
         {
             memcpy(ofn->lpstrFile, text, total * sizeof(WCHAR));
             ofn->nFilterIndex = index;
-            ofn->Flags &= ~(OFN_READONLY | OFN_EXTENSIONDIFFERENT);
-            name = wcsrchr(ofn->lpstrFile, '\\');
-            name = name ? name + 1 : ofn->lpstrFile;
-            ofn->nFileOffset = (WORD)(name - ofn->lpstrFile);
-            ext = wcsrchr(name, '.');
-            ofn->nFileExtension = (WORD)(ext ? (ext + 1 - ofn->lpstrFile) : lstrlenW(ofn->lpstrFile));
-            if (ext && ofn->lpstrDefExt && *ofn->lpstrDefExt && _wcsicmp(ext + 1, ofn->lpstrDefExt))
-                ofn->Flags |= OFN_EXTENSIONDIFFERENT;
-            if (ofn->lpstrFileTitle && ofn->nMaxFileTitle)
-                lstrcpynW(ofn->lpstrFileTitle, name, ofn->nMaxFileTitle);
+            itemdlg_result_offsets(ofn, count, explorer);
+            *used = total;
             COMDLG32_SetCommDlgExtendedError(0);
             ret = TRUE;
         }
@@ -278,6 +244,12 @@ BOOL COMDLG32_ItemDialogW(OPENFILENAMEW *ofn, BOOL save)
     if (SUCCEEDED(init))
         CoUninitialize();
     return ret;
+}
+
+BOOL COMDLG32_ItemDialogW(OPENFILENAMEW *ofn, BOOL save, BOOL *available)
+{
+    UINT used;
+    return item_dialog(ofn, save, available, &used);
 }
 
 static WCHAR *to_wide(const char *s)
@@ -313,13 +285,14 @@ static WCHAR *list_to_wide(const char *s)
     return w;
 }
 
-BOOL COMDLG32_ItemDialogA(OPENFILENAMEA *ofn, BOOL save)
+BOOL COMDLG32_ItemDialogA(OPENFILENAMEA *ofn, BOOL save, BOOL *available)
 {
     OPENFILENAMEW w;
     WCHAR *file, *filter, *title, *defext, *initdir, *filetitle = NULL;
     BOOL ret;
-    UINT used, i;
+    UINT used = 0, i;
 
+    *available = TRUE;
     if (!ofn->lpstrFile || !ofn->nMaxFile)
     {
         COMDLG32_SetCommDlgExtendedError(CDERR_INITIALIZATION);
@@ -350,14 +323,9 @@ BOOL COMDLG32_ItemDialogA(OPENFILENAMEA *ofn, BOOL save)
     w.lpstrFileTitle = filetitle;
     w.nMaxFileTitle = filetitle ? ofn->nMaxFileTitle : 0;
 
-    ret = file ? COMDLG32_ItemDialogW(&w, save) : FALSE;
+    ret = file ? item_dialog(&w, save, available, &used) : FALSE;
     if (ret)
     {
-        /* the list is double-NUL terminated for a multi-select, single otherwise */
-        used = 0;
-        while (file[used] || file[used + 1])
-            used++;
-        used += 2;
         i = WideCharToMultiByte(CP_ACP, 0, file, used, ofn->lpstrFile, ofn->nMaxFile, NULL, NULL);
         if (!i)
         {
@@ -369,7 +337,7 @@ BOOL COMDLG32_ItemDialogA(OPENFILENAMEA *ofn, BOOL save)
         {
             if (i < ofn->nMaxFile) ofn->lpstrFile[i] = 0;
             ofn->nFileOffset = (WORD)WideCharToMultiByte(CP_ACP, 0, file, w.nFileOffset, NULL, 0, NULL, NULL);
-            ofn->nFileExtension = (WORD)WideCharToMultiByte(CP_ACP, 0, file, w.nFileExtension, NULL, 0, NULL, NULL);
+            ofn->nFileExtension = w.nFileExtension ? (WORD)WideCharToMultiByte(CP_ACP, 0, file, w.nFileExtension, NULL, 0, NULL, NULL) : 0;
             ofn->nFilterIndex = w.nFilterIndex;
             ofn->Flags = w.Flags;
             if (filetitle && ofn->lpstrFileTitle)

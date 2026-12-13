@@ -12,6 +12,7 @@
 #include <winspool.h>
 #include <winnetwk.h>
 #include <winioctl.h>
+#include <ntddstor.h>
 #include <ntddscsi.h>
 #include <shlobj.h>
 #include <winevt.h>
@@ -136,14 +137,17 @@ Rows2 summary(){
     Text sku=regString(HKEY_LOCAL_MACHINE,bios,L"SystemSKU");add(L"System SKU",sku.empty()?L"Unsupported":sku);
     {   Text cpu=regString(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",L"ProcessorNameString");DWORD mhz=0,size=4;
         RegGetValueW(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",L"~MHz",RRF_RT_REG_DWORD,nullptr,&mhz,&size);
-        DWORD bytes=0;GetLogicalProcessorInformation(nullptr,&bytes);size_t cores=0,logical=0;
+        // exported by kernel32 but not declared by every SDK this builds with
+        using Glpi=BOOL(WINAPI*)(SYSTEM_LOGICAL_PROCESSOR_INFORMATION*,DWORD*);
+        auto glpi=reinterpret_cast<Glpi>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetLogicalProcessorInformation")));
+        DWORD bytes=0;if(glpi)glpi(nullptr,&bytes);size_t cores=0,logical=0;
         std::vector<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> info(bytes/sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION)+1);
-        if(bytes&&GetLogicalProcessorInformation(info.data(),&bytes))for(size_t i=0;i<bytes/sizeof(info[0]);++i)if(info[i].Relationship==RelationProcessorCore){++cores;for(ULONG_PTR m=info[i].ProcessorMask;m;m&=m-1)++logical;}
+        if(bytes&&glpi&&glpi(info.data(),&bytes))for(size_t i=0;i<bytes/sizeof(info[0]);++i)if(info[i].Relationship==RelationProcessorCore){++cores;for(ULONG_PTR m=info[i].ProcessorMask;m;m&=m-1)++logical;}
         if(!cores){cores=logical=si.dwNumberOfProcessors;}
         while(!cpu.empty()&&cpu.back()==L' ')cpu.pop_back();
         add(L"Processor",cpu+L", "+num(mhz)+L" Mhz, "+num(cores)+L" Core(s), "+num(logical)+L" Logical Processor(s)");}
     {   Text date=regString(HKEY_LOCAL_MACHINE,bios,L"BIOSReleaseDate");SYSTEMTIME st{}; // SMBIOS writes mm/dd/yyyy
-        if(swscanf_s(date.c_str(),L"%hu/%hu/%hu",&st.wMonth,&st.wDay,&st.wYear)==3&&st.wMonth&&st.wDay){wchar_t d[64]{};if(GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&st,nullptr,d,64,nullptr))date=d;}
+        if(swscanf(date.c_str(),L"%hu/%hu/%hu",&st.wMonth,&st.wDay,&st.wYear)==3&&st.wMonth&&st.wDay){wchar_t d[64]{};if(GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_SHORTDATE,&st,nullptr,d,64,nullptr))date=d;}
         add(L"BIOS Version/Date",regString(HKEY_LOCAL_MACHINE,bios,L"BIOSVendor")+L" "+regString(HKEY_LOCAL_MACHINE,bios,L"BIOSVersion")+L", "+date);}
     bool uefi=!GetFirmwareEnvironmentVariableW(L"",L"{00000000-0000-0000-0000-000000000000}",nullptr,0)&&GetLastError()!=ERROR_INVALID_FUNCTION;
     add(L"BIOS Mode",uefi?L"UEFI":L"Legacy");
@@ -205,7 +209,7 @@ Rows2 display(){
                 if(RegQueryValueExW(k,name,nullptr,&type,b.data(),&size)==ERROR_SUCCESS){
                     if(type==REG_DWORD&&size>=4)out=num(*reinterpret_cast<DWORD*>(b.data()));else out=reinterpret_cast<wchar_t*>(b.data());}}
             RegCloseKey(k);return out;};
-        Text chip=hw(L"HardwareInformation.ChipType"),dac=hw(L"HardwareInformation.DacType"),mem=hw(L"HardwareInformation.MemorySize");
+        Text chip=hw(L"HardwareInformation.ChipType"),mem=hw(L"HardwareInformation.MemorySize");
         DEVMODEW dm{};dm.dmSize=sizeof(dm);bool mode=EnumDisplaySettingsW(nullptr,ENUM_CURRENT_SETTINGS,&dm)!=FALSE;
         Text inf=driverValue(d,L"InfPath"),section=driverValue(d,L"InfSection");
         r.push_back({L"Name",d.name});r.push_back({L"PNP Device ID",d.instance});

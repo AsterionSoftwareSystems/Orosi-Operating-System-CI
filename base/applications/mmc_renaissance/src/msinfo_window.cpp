@@ -73,7 +73,11 @@ private:
     HWND child(int id,const wchar_t* cls,const wchar_t* title,DWORD style,DWORD ex=0){
         HWND c=CreateWindowExW(ex,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,1,1,h,reinterpret_cast<HMENU>(INT_PTR(id)),nullptr,nullptr);wincheck(c!=nullptr,L"Create System Information control");return c;}
     int px(int n)const{return MulDiv(n,int(dpi),96);}
-    void fonts(){NONCLIENTMETRICSW m{sizeof(m)};SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS,sizeof(m),&m,0,dpi);
+    void fonts(){NONCLIENTMETRICSW m{sizeof(m)};
+        // exported by user32 but not declared by every SDK this builds with
+        using Spifd=BOOL(WINAPI*)(UINT,UINT,PVOID,UINT,UINT);
+        auto spifd=reinterpret_cast<Spifd>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SystemParametersInfoForDpi")));
+        if(!spifd||!spifd(SPI_GETNONCLIENTMETRICS,sizeof(m),&m,0,dpi))SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(m),&m,0);
         HFONT f=CreateFontIndirectW(&m.lfMessageFont);if(!f)return;for(HWND c:{treeView,list,label,edit,find,close,selectedOnly,namesOnly})SendMessageW(c,WM_SETFONT,WPARAM(f),TRUE);
         if(font)DeleteObject(font);font=f;}
     HMENU menus(){

@@ -25,7 +25,16 @@ list(APPEND SOURCE
     devmgmt/RootNode.cpp)
 
 file(GLOB devmgr_rc_deps resources/*.ico resources/*.bmp)
-add_rc_deps(devmgr.rc ${devmgr_rc_deps})
+add_rc_deps(devmgr.rc
+    ${devmgr_rc_deps}
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/forma/214.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/forma/215.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/forma/347.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/forma/348.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/forma/350.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/forma/351.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/forma/352.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/resources/forma/353.bmp)
 
 add_library(devmgr MODULE
     ${SOURCE}

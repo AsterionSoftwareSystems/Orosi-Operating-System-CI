@@ -1,0 +1,6 @@
+Orosi Forma art (Orosi original, Leeway Open Software) delivered by the owner for srmshell.dll
+(Orosi Forma\1-listos\srmshell.dll-deberia, lista 90265c70, Orosi Forma v3 B2).
+
+license    = "Forma (Licencia de arte Forma, basada en CC BY-SA 4.0 + condición de marca Orosi)"
+trademark  = "Orosi — Leeway Open Software (debe permanecer visible en derivados)"
+provenance = "Orosi original (Leeway Open Software)"

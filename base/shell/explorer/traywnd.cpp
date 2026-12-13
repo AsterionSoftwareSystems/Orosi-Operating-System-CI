@@ -873,6 +873,20 @@ static const START_MENU_HOST g_ClassicStartMenuHost =
 };
 
 
+/* Mark the taskbar like an app window when the system theme is dark, so that tooltips follow it */
+static void
+UpdateDarkModeProp(HWND hwnd)
+{
+    DWORD dwLight = 1, cb = sizeof(dwLight);
+
+    SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                L"SystemUsesLightTheme", NULL, &dwLight, &cb);
+    if (dwLight == 0)
+        SetPropW(hwnd, L"ReactOS.Dwm.ImmersiveDarkMode", (HANDLE)(INT_PTR)1);
+    else
+        RemovePropW(hwnd, L"ReactOS.Dwm.ImmersiveDarkMode");
+}
+
 class CTrayWindow :
     public CComCoClass<CTrayWindow>,
     public CComObjectRootEx<CComMultiThreadModelNoCS>,
@@ -3466,6 +3480,7 @@ ChangePos:
         ((ITrayWindow*)this)->AddRef();
 
         SetWindowTheme(m_hWnd, L"TaskBar", NULL);
+        UpdateDarkModeProp(m_hWnd);
 
         /* Load the saved tray window settings */
         RegLoadSettings();
@@ -3592,6 +3607,7 @@ ChangePos:
 
     LRESULT OnThemeChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
+        UpdateDarkModeProp(m_hWnd);
         /* Sizes fitted under the previous theme no longer hold for any edge */
         m_FittedEdges = 0;
 

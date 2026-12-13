@@ -579,7 +579,7 @@ BEGIN
     IDS_POV "Point of view"
     IDS_CENTERED "Centered"
     IDS_PAGE_COLORS "Colors"
-    IDS_COLORS_DESC "Accent color for buttons, toggles and selections"
+    IDS_COLORS_DESC "Accent color, transparency effects, color mode"
     IDS_COLORS_KEYWORDS "accent highlight color theme tint"
     IDS_ACCENT_COLOR "Accent color"
     IDS_ACCENT_COLOR_DESC "Used by buttons, toggles, links and selected items"

@@ -264,7 +264,7 @@ INT_PTR CALLBACK addProc(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);wchar_t win[MAX_PATH]{};GetWindowsDirectoryW(win,MAX_PATH);SetDlgItemTextW(h,4001,win);CheckDlgButton(h,4003,BST_CHECKED);return TRUE;}
     if(m!=WM_COMMAND)return FALSE;
     if(LOWORD(w)==4002){Text f=browseFolder(h);if(!f.empty())SetDlgItemTextW(h,4001,f.c_str());return TRUE;}
-    if(LOWORD(w)==IDOK){if(!s->staged.empty()||GetDlgItem(h,4004)&&GetWindowTextLengthW(GetDlgItem(h,4004))){EndDialog(h,IDOK);return TRUE;}
+    if(LOWORD(w)==IDOK){if(!s->staged.empty()||(GetDlgItem(h,4004)&&GetWindowTextLengthW(GetDlgItem(h,4004)))){EndDialog(h,IDOK);return TRUE;}
         wchar_t b[MAX_PATH]{};GetDlgItemTextW(h,4001,b,MAX_PATH);HCURSOR old=SetCursor(LoadCursorW(nullptr,IDC_WAIT));
         try{s->staged=addDrivers(b,IsDlgButtonChecked(h,4003)==BST_CHECKED);}catch(const Failure& f){SetCursor(old);MessageBoxW(h,describe(f).c_str(),L"Add Drivers",MB_ICONERROR);return TRUE;}
         SetCursor(old);Text r=s->staged.empty()?Text(L"No driver packages were found in this location."):L"Windows has added "+std::to_wstring(s->staged.size())+L" driver package(s) to the driver store:\r\n";

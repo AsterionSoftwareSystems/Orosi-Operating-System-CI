@@ -66,7 +66,7 @@ STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
     LTEXT "Para obtener información adicional, haga doble clic en una entrada de permiso. Para modificar una entrada de permiso, selecciónela y haga clic en Editar (si está disponible).", IDC_ADV_INFO, 6, 6, 388, 16
-    LTEXT "&Entradas de permiso:", IDC_ADV_ENTRIESLABEL, 6, 26, 200, 8
+    LTEXT "Entradas de permiso:", IDC_ADV_ENTRIESLABEL, 6, 26, 200, 8
     CONTROL "", IDC_ADV_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 6, 36, 388, 104
     PUSHBUTTON "&Agregar", IDC_ADV_ADD, 6, 144, 56, 14
     PUSHBUTTON "&Quitar", IDC_ADV_REMOVE, 66, 144, 56, 14
@@ -108,7 +108,8 @@ STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSM
 CAPTION "Bloquear herencia"
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    LTEXT "¿Qué desea hacer con los permisos heredados actuales?\n\nEstá a punto de bloquear la herencia de este objeto, lo que significa que los permisos heredados de un objeto primario ya no se aplicarán a este objeto.", -1, 10, 8, 250, 44
+    ICON "", IDC_BLOCK_ICON, 10, 8, 20, 20
+    LTEXT "¿Qué desea hacer con los permisos heredados actuales?\n\nEstá a punto de bloquear la herencia de este objeto, lo que significa que los permisos heredados de un objeto primario ya no se aplicarán a este objeto.", -1, 36, 8, 224, 44
     PUSHBUTTON "&Convertir los permisos heredados en permisos explícitos de este objeto.", IDC_BLOCK_CONVERT, 10, 56, 250, 18, BS_LEFT | BS_MULTILINE
     PUSHBUTTON "&Quitar todos los permisos heredados de este objeto.", IDC_BLOCK_REMOVE, 10, 78, 250, 18, BS_LEFT | BS_MULTILINE
     PUSHBUTTON "Cancelar", IDCANCEL, 210, 100, 50, 14
@@ -141,6 +142,7 @@ BEGIN
     IDS_ADV_ADVANCED_PERMS "Permisos avanzados:"
     IDS_ADV_SPECIAL_PERMS "Permisos especiales"
     IDS_ADV_OWNER_FAILED "No se pudo cambiar el propietario.\n\n%1"
+    IDS_ADV_CLOSE "Cerrar"
     IDS_ADV_APPLIES_0 "Solo esta carpeta"
     1091 "Esta carpeta, subcarpetas y archivos"
     1092 "Esta carpeta y subcarpetas"

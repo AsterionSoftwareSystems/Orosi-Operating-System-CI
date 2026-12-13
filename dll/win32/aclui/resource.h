@@ -69,6 +69,7 @@
 
 #define IDC_BLOCK_CONVERT       1141
 #define IDC_BLOCK_REMOVE        1142
+#define IDC_BLOCK_ICON          1143
 
 #define IDS_ADV_CAPTION         1060
 #define IDS_ADV_TAB_PERMISSIONS 1061
@@ -95,6 +96,7 @@
 #define IDS_ADV_ADVANCED_PERMS  1082
 #define IDS_ADV_SPECIAL_PERMS   1083
 #define IDS_ADV_OWNER_FAILED    1084
+#define IDS_ADV_CLOSE           1085
 #define IDS_ADV_APPLIES_0       1090 /* This folder only; 1090-1096 follow APPLIES_FLAGS in advanced.c */
 
 /* controls the page adds at run time */

@@ -522,10 +522,9 @@ AdvFillList(IN PADV_DIALOG ad,
         }
     }
 
-    if (ad->nEntries != 0)
+    /* nothing is selected when the dialog opens, as on Windows */
+    if (ad->nEntries != 0 && Select >= 0)
     {
-        if (Select < 0)
-            Select = 0;
         if ((ULONG)Select >= ad->nEntries)
             Select = (INT)ad->nEntries - 1;
         ListView_SetItemState(ad->hList, Select, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
@@ -604,7 +603,7 @@ AdvUpdateButtons(IN PADV_DIALOG ad)
     WCHAR Text[64];
 
     EnableWindow(GetDlgItem(hPage, IDC_ADV_ADD), ad->CanEdit);
-    EnableWindow(GetDlgItem(hPage, IDC_ADV_REMOVE), Sel >= 0 && ad->CanEdit && !Inherited);
+    EnableWindow(GetDlgItem(hPage, IDC_ADV_REMOVE), Sel >= 0 && ad->CanEdit);
 
     /* Edit for the object's own entries, View for the rest, as on Windows */
     AdvLoadString(Editable || (Sel < 0 && ad->CanEdit) ? IDS_ADV_EDIT : IDS_ADV_VIEW, Text, ARRAYSIZE(Text));
@@ -833,9 +832,20 @@ EntryFillPermissions(IN PENTRY_DIALOG ed)
     EntryRefreshChecks(ed);
 }
 
+/* a view only reads; a new entry waits for its principal, as on Windows */
 static VOID
 EntryUpdateOk(IN PENTRY_DIALOG ed)
 {
+    static const UINT Controls[] =
+    {
+        IDC_ENTRY_TYPE, IDC_ENTRY_APPLIES, IDC_ENTRY_PERMS, IDC_ENTRY_NOPROPAGATE, IDC_ENTRY_CLEARALL
+    };
+    BOOL Enable = !ed->ReadOnly && ed->Sid != NULL;
+    ULONG i;
+
+    for (i = 0; i < ARRAYSIZE(Controls); i++)
+        EnableWindow(GetDlgItem(ed->hDlg, Controls[i]), Enable);
+    EnableWindow(GetDlgItem(ed->hDlg, IDC_ENTRY_SELECT), !ed->ReadOnly);
     EnableWindow(GetDlgItem(ed->hDlg, IDOK), ed->ReadOnly || (ed->Sid != NULL && ed->Mask != 0));
 }
 
@@ -973,15 +983,15 @@ EntryDlgProc(IN HWND hDlg,
 
             if (ed->ReadOnly)
             {
-                static const UINT Controls[] =
-                {
-                    IDC_ENTRY_SELECT, IDC_ENTRY_TYPE, IDC_ENTRY_APPLIES,
-                    IDC_ENTRY_NOPROPAGATE, IDC_ENTRY_CLEARALL
-                };
+                RECT rc;
 
-                for (i = 0; i < ARRAYSIZE(Controls); i++)
-                    EnableWindow(GetDlgItem(hDlg, Controls[i]), FALSE);
+                /* a view has Close where OK and Cancel were */
+                GetWindowRect(GetDlgItem(hDlg, IDCANCEL), &rc);
+                MapWindowPoints(HWND_DESKTOP, hDlg, (LPPOINT)&rc, 2);
                 ShowWindow(GetDlgItem(hDlg, IDCANCEL), SW_HIDE);
+                SetWindowPos(GetDlgItem(hDlg, IDOK), NULL, rc.left, rc.top, 0, 0,
+                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                SetDlgItemTextW(hDlg, IDOK, AdvLoadString(IDS_ADV_CLOSE, Buffer, ARRAYSIZE(Buffer)));
             }
             EntryUpdateOk(ed);
             return TRUE;
@@ -1174,6 +1184,8 @@ BlockDlgProc(IN HWND hDlg,
     switch (uMsg)
     {
         case WM_INITDIALOG:
+            SendDlgItemMessageW(hDlg, IDC_BLOCK_ICON, STM_SETICON,
+                                (WPARAM)LoadIconW(NULL, (LPCWSTR)IDI_WARNING), 0);
             return TRUE;
 
         case WM_COMMAND:
@@ -1348,7 +1360,19 @@ PermissionsPageProc(IN HWND hDlg,
                 {
                     INT Sel = AdvSelected(ad);
 
-                    if (Sel >= 0 && !(ad->Entries[Sel].Ace->AceFlags & INHERITED_ACE))
+                    if (Sel >= 0 && (ad->Entries[Sel].Ace->AceFlags & INHERITED_ACE))
+                    {
+                        LPWSTR Text;
+
+                        /* inherited entries stay with the parent */
+                        if (LoadAndFormatString(hDllInstance, IDS_CANT_REMOVE_INHERITED, &Text,
+                                                ad->Entries[Sel].Name ? ad->Entries[Sel].Name : L""))
+                        {
+                            MessageBoxW(hDlg, Text, NULL, MB_ICONWARNING);
+                            LocalFree((HLOCAL)Text);
+                        }
+                    }
+                    else if (Sel >= 0)
                     {
                         AdvFreeEntry(&ad->Entries[Sel]);
                         MoveMemory(&ad->Entries[Sel], &ad->Entries[Sel + 1],
@@ -1502,7 +1526,12 @@ AdvancedDlgProc(IN HWND hDlg,
 
             AdvShowOwner(ad);
             if (ad->hList != NULL)
-                AdvFillList(ad, 0);
+            {
+                AdvFillList(ad, -1);
+                /* the entries take the keyboard first */
+                SetFocus(ad->hList);
+                return FALSE;
+            }
             return TRUE;
         }
 

@@ -64,7 +64,7 @@ STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
     LTEXT "For additional information, double-click a permission entry. To modify a permission entry, select the entry and click Edit (if available).", IDC_ADV_INFO, 6, 6, 388, 16
-    LTEXT "Permission &entries:", IDC_ADV_ENTRIESLABEL, 6, 26, 200, 8
+    LTEXT "Permission entries:", IDC_ADV_ENTRIESLABEL, 6, 26, 200, 8
     CONTROL "", IDC_ADV_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 6, 36, 388, 104
     PUSHBUTTON "A&dd", IDC_ADV_ADD, 6, 144, 56, 14
     PUSHBUTTON "&Remove", IDC_ADV_REMOVE, 66, 144, 56, 14
@@ -106,7 +106,8 @@ STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSM
 CAPTION "Block Inheritance"
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    LTEXT "What would you like to do with the current inherited permissions?\n\nYou are about to block inheritance to this object, which means that permissions inherited from a parent object will no longer be applied to this object.", -1, 10, 8, 250, 44
+    ICON "", IDC_BLOCK_ICON, 10, 8, 20, 20
+    LTEXT "What would you like to do with the current inherited permissions?\n\nYou are about to block inheritance to this object, which means that permissions inherited from a parent object will no longer be applied to this object.", -1, 36, 8, 224, 44
     PUSHBUTTON "&Convert inherited permissions into explicit permissions on this object.", IDC_BLOCK_CONVERT, 10, 56, 250, 18, BS_LEFT | BS_MULTILINE
     PUSHBUTTON "&Remove all inherited permissions from this object.", IDC_BLOCK_REMOVE, 10, 78, 250, 18, BS_LEFT | BS_MULTILINE
     PUSHBUTTON "Cancel", IDCANCEL, 210, 100, 50, 14
@@ -139,6 +140,7 @@ BEGIN
     IDS_ADV_ADVANCED_PERMS "Advanced permissions:"
     IDS_ADV_SPECIAL_PERMS "Special permissions"
     IDS_ADV_OWNER_FAILED "The owner could not be changed.\n\n%1"
+    IDS_ADV_CLOSE "Close"
     IDS_ADV_APPLIES_0 "This folder only"
     1091 "This folder, subfolders and files"
     1092 "This folder and subfolders"

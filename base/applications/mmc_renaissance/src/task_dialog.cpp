@@ -237,6 +237,8 @@ INT_PTR CALLBACK settingsPage(HWND h,UINT msg,WPARAM w,LPARAM l){
     return FALSE;
 }
 }
+Text triggerSummary(const TaskModel& m){if(m.triggers.size()>1)return L"Multiple triggers defined";if(m.triggers.empty())return {};
+    auto& t=m.triggers[0];return t.supported?triggerDetails(t):triggerName(t);}
 bool showTaskDialog(HWND owner,const Target& t,const Text& path,bool create){
     INITCOMMONCONTROLSEX icc{sizeof(icc),ICC_DATE_CLASSES|ICC_LISTVIEW_CLASSES};InitCommonControlsEx(&icc);
     Dialog d;d.target=t;d.creating=create;d.path=path;

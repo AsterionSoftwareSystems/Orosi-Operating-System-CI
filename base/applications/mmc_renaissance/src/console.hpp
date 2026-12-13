@@ -76,6 +76,8 @@ struct TaskModel{Text uri,author,description,date,userId;int logonType=3 /* TASK
     bool allowDemandStart=true,startWhenAvailable=false,allowHardTerminate=true,enabled=true;int restartCount=0;Text restartInterval=L"PT1M",executionLimit=L"PT72H",deleteExpiredAfter,multipleInstances=L"IgnoreNew";};
 Text taskToXml(const TaskModel&);
 TaskModel taskFromXml(const Text& xml);
+Text triggerSummary(const TaskModel&); // the Triggers column: the one trigger in words, or "Multiple triggers defined"
+std::vector<Text> taskFolders(const Target&); // every task folder path below the root, depth first, for the navigation tree
 Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
 // views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.

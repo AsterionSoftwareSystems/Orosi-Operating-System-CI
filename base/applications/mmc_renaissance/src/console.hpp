@@ -18,7 +18,7 @@ void appendBootRows(Rows&);
 Text bootSetting(const Row&,const Text*);
 void appendRegistrations(Rows&);
 void appendVolumes(Rows&,const std::function<bool()>&);
-struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";bool logFile=false;bool hiddenDevices=false;bool byConnection=false;}; // logFile: channel is a saved .evtx/.evt path; hiddenDevices: View > Show hidden devices; byConnection: View > Devices by connection
+struct Target {Text machine; bool machineCertificates=false;Text channel=L"System";bool logFile=false;bool hiddenDevices=false;bool byConnection=false;Text query{},view{};}; // query: XPath filter on channel (Filter Current Log); view: QueryList XML (custom view, overrides channel);  logFile: channel is a saved .evtx/.evt path; hiddenDevices: View > Show hidden devices; byConnection: View > Devices by connection
 struct Failure {Text where; DWORD code; bool hresult;};
 Text describe(const Failure&);
 void checked(HRESULT hr,const wchar_t* where);
@@ -67,7 +67,7 @@ Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
 // views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.
 std::vector<const wchar_t*> columnsFor(Module);
-struct NavNode {const Snapin* snapin;Text title,channel;int parent;bool file=false;Text category{};GUID classGuid{};}; // category: rows of that type only; classGuid: device class of a Device Manager node (its icon)
+struct NavNode {const Snapin* snapin;Text title,channel;int parent;bool file=false;Text category{};GUID classGuid{};Text view{};Text viewFile{};}; // category: rows of that type only; classGuid: device class of a Device Manager node (its icon)
 std::vector<NavNode> navigation(const Snapin& entry,const Target&);
 Text eventGeneral(const Target&,const Row&);
 Text localTime(const FILETIME& utc);

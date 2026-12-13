@@ -23,7 +23,11 @@ void replace(const Text& path,const std::vector<BYTE>& data,bool hidden){
     if(!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){e=GetLastError();DeleteFileW(tmp.c_str());throw Failure{L"Replace policy file",e,false};}
     if(hidden)SetFileAttributesW(path.c_str(),FILE_ATTRIBUTE_HIDDEN);
 }
-void ensureDir(const Text& dir){if(!CreateDirectoryW(dir.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)throw Failure{L"Create policy folder",GetLastError(),false};}
+// Creates every missing component: on a fresh installation not even System32\GroupPolicy exists yet.
+void ensureDir(const Text& dir){
+    if(GetFileAttributesW(dir.c_str())!=INVALID_FILE_ATTRIBUTES)return;
+    size_t cut=dir.find_last_of(L"\/");if(cut!=Text::npos&&cut>2)ensureDir(dir.substr(0,cut));
+    if(!CreateDirectoryW(dir.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)throw Failure{L"Create policy folder",GetLastError(),false};}
 Text xmlEscape(const Text& s){Text o;for(wchar_t c:s){switch(c){case L'&':o+=L"&amp;";break;case L'<':o+=L"&lt;";break;case L'>':o+=L"&gt;";break;case L'"':o+=L"&quot;";break;default:if(c==L'\t'||c==L'\n'||c==L'\r'||c>=0x20)o+=c;}}return o;}
 Text utf8to16(const std::vector<BYTE>& data){
     size_t skip=data.size()>=3&&data[0]==0xEF&&data[1]==0xBB&&data[2]==0xBF?3:0;if(data.size()<=skip)return {};

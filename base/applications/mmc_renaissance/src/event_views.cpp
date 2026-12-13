@@ -194,7 +194,7 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
             struct S{HWND dlg;int top,list,limit,logged;}s{h,top,list,cap.bottom,logged.bottom};
             EnumChildWindows(h,[](HWND c,LPARAM p)->BOOL{auto* s=reinterpret_cast<S*>(p);HWND dlg=s->dlg;if(GetParent(c)!=dlg)return TRUE;
                 RECT r;GetWindowRect(c,&r);MapWindowPoints(nullptr,dlg,reinterpret_cast<POINT*>(&r),2);int dy=0;
-                if(r.top>=s->limit)dy=s->top+s->list;else if(r.top>=s->logged-2&&!(!IsWindowVisible(c)))dy=s->top;
+                if(r.top>=s->limit)dy=s->top+s->list;else if(r.top>=s->logged-2&&(GetWindowLongPtrW(c,GWL_STYLE)&WS_VISIBLE))dy=s->top;
                 if(dy)SetWindowPos(c,nullptr,r.left,r.top-dy,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);return TRUE;},reinterpret_cast<LPARAM>(&s));
             RECT w;GetWindowRect(h,&w);SetWindowPos(h,nullptr,0,0,w.right-w.left,w.bottom-w.top-top-list,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);}
         if(model->create){CheckDlgButton(h,AllUsers,BST_CHECKED);

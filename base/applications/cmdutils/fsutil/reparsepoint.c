@@ -211,9 +211,9 @@ QueryMain(int argc, const TCHAR *argv[])
             _ftprintf(stdout, _T("Substitute Name length: %u\n"), Mount->SubstituteNameLength);
             _ftprintf(stdout, _T("Print Name offset:      %u\n"), Mount->PrintNameOffset);
             _ftprintf(stdout, _T("Print Name Length:      %u\n"), Mount->PrintNameLength);
-            _ftprintf(stdout, _T("Substitute Name:        %.*ls\n"), Mount->SubstituteNameLength / sizeof(WCHAR),
+            _ftprintf(stdout, _T("Substitute Name:        %.*ls\n"), (int)(Mount->SubstituteNameLength / sizeof(WCHAR)),
                       Mount->PathBuffer + Mount->SubstituteNameOffset / sizeof(WCHAR));
-            _ftprintf(stdout, _T("Print Name:             %.*ls\n"), Mount->PrintNameLength / sizeof(WCHAR),
+            _ftprintf(stdout, _T("Print Name:             %.*ls\n"), (int)(Mount->PrintNameLength / sizeof(WCHAR)),
                       Mount->PathBuffer + Mount->PrintNameOffset / sizeof(WCHAR));
         }
     }

@@ -50,6 +50,7 @@ Text parentOf(const Text& path,Text& leaf){
 void registerTaskAs(const Target& target,const Text& path,const Text& xml,bool replace,const Text& user,const Text& password,int logonType){
     Text leaf;auto folder=taskFolder(target,parentOf(path,leaf));_variant_t none,account,secret;
     if(!user.empty())account=user.c_str();if(!password.empty())secret=password.c_str();
+    struct Wipe{_variant_t& v;~Wipe(){if(V_VT(&v)==VT_BSTR&&V_BSTR(&v))SecureZeroMemory(V_BSTR(&v),SysStringByteLen(V_BSTR(&v)));}} wipe{secret}; // the password copy, also when registration fails
     Microsoft::WRL::ComPtr<IRegisteredTask> task;
     checked(folder->RegisterTask(_bstr_t(leaf.c_str()),_bstr_t(xml.c_str()),replace?TASK_CREATE_OR_UPDATE:TASK_CREATE,account,secret,TASK_LOGON_TYPE(logonType),none,&task),
         replace?L"Save scheduled task":L"Create scheduled task");

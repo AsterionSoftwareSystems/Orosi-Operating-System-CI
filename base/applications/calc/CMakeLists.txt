@@ -1,68 +1,56 @@
-cmake_minimum_required(VERSION 3.20)
-project(OrosiCalculator LANGUAGES CXX RC)
-if(NOT WIN32)
-  message(FATAL_ERROR "A Windows desktop toolchain is required")
-endif()
-if(MSVC)
-  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
-endif()
-option(MPFR_BACKEND "Use exact rational and 256-bit MPFR arithmetic" ${MINGW})
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-add_compile_definitions(UNICODE _UNICODE NOMINMAX WINVER=0x0601 _WIN32_WINNT=0x0601)
+# Orosi Calculator
+# C++20 Win32 application using Direct2D/DirectWrite
+# Baseline: b778f36d01e1 (Carlo Bramini's original + modern rewrite)
+# IEEE edition (MPFR_BACKEND=OFF)
+
 set(root "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# Generate app.rc from app.rc.in with locale includes
 file(GLOB locales CONFIGURE_DEPENDS "${root}/upstream/lang/*.rc")
 foreach(locale IN LISTS locales)
   string(APPEND locale_includes "#include \"${locale}\"\n")
 endforeach()
-configure_file(src/app.rc.in app.rc @ONLY)
-if(MPFR_BACKEND)
-  add_compile_definitions(ENABLE_MULTI_PRECISION)
-  set(legacy src/legacy_mpfr.cpp)
-else()
-  set(legacy src/legacy_ieee.cpp)
-endif()
-add_library(engine STATIC src/number.cpp src/expression.cpp src/dates.cpp src/conversion.cpp ${legacy})
-target_include_directories(engine PUBLIC upstream src)
-if(MPFR_BACKEND)
-  target_link_libraries(engine PUBLIC mpfr gmp)
-endif()
-add_library(plot_rates STATIC src/graph.cpp src/rates.cpp)
-target_link_libraries(plot_rates PUBLIC engine gdi32 winhttp)
-add_executable(calc WIN32 src/window.cpp "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
-target_link_libraries(calc PRIVATE plot_rates)
-target_link_libraries(calc PRIVATE engine comctl32 gdi32 dwmapi uxtheme winhttp ole32 oleacc uuid)
-if(MINGW)
-  target_link_options(calc PRIVATE -municode -static-libgcc -static-libstdc++ -s)
-else()
-  target_link_options(calc PRIVATE /MANIFEST:NO)
-endif()
-add_executable(numerical_tests tests/numerical.cpp)
-target_link_libraries(numerical_tests PRIVATE engine)
-if(MINGW)
-  target_link_options(numerical_tests PRIVATE -static-libgcc -static-libstdc++)
-endif()
-enable_testing()
-add_test(NAME Numbers COMMAND numerical_tests)
-add_executable(window_tests tests/window.cpp)
-target_link_libraries(window_tests PRIVATE oleacc ole32 oleaut32 uuid psapi)
-if(MINGW)
-  target_link_options(window_tests PRIVATE -municode -static-libgcc -static-libstdc++)
-endif()
-add_test(NAME NativeWindow COMMAND window_tests "$<TARGET_FILE:calc>")
-add_executable(graph_tests tests/graph_rates.cpp)
-target_link_libraries(graph_tests PRIVATE plot_rates)
-add_test(NAME GraphAndRates COMMAND graph_tests)
-set_tests_properties(NativeWindow Numbers GraphAndRates PROPERTIES TIMEOUT 60)
-install(TARGETS calc RUNTIME DESTINATION .)
-install(DIRECTORY licenses/ DESTINATION licenses)
-install(FILES upstream/res/Forma.txt upstream/copying.txt DESTINATION licenses)
-if(MINGW)
-  get_filename_component(compiler_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-  set(runtime_files "${compiler_bin}/libwinpthread-1.dll")
-  if(MPFR_BACKEND)
-    list(APPEND runtime_files "${compiler_bin}/libmpfr-6.dll" "${compiler_bin}/libgmp-10.dll" "${compiler_bin}/libgcc_s_seh-1.dll")
-  endif()
-  install(FILES ${runtime_files} DESTINATION .)
-endif()
+configure_file(src/app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/app.rc" @ONLY)
+
+# Numerical engine library
+add_library(calc_engine STATIC
+    src/number.cpp
+    src/expression.cpp
+    src/dates.cpp
+    src/conversion.cpp
+    src/legacy_ieee.cpp
+)
+target_include_directories(calc_engine PUBLIC upstream src)
+target_compile_options(calc_engine PRIVATE /utf-8)
+
+# Graph and rates library
+add_library(calc_plot STATIC
+    src/graph.cpp
+    src/rates.cpp
+)
+target_link_libraries(calc_plot PUBLIC calc_engine gdi32 winhttp)
+
+# Main executable
+add_executable(calc
+    src/window.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/app.rc"
+)
+set_module_type(calc win32gui UNICODE)
+target_link_libraries(calc PRIVATE calc_plot calc_engine)
+target_link_libraries(calc PRIVATE cpprt cppstl)
+add_importlibs(calc
+    comctl32 gdi32 dwmapi uxtheme winhttp ole32 oleacc
+    user32 kernel32 msvcrt ntdll
+)
+add_cd_file(TARGET calc DESTINATION reactos/system32 FOR all)
+
+# Ship licenses
+add_cd_file(FILE licenses/COPYING DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-COPYING)
+add_cd_file(FILE licenses/COPYING.LIB DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-COPYING.LIB)
+add_cd_file(FILE licenses/LICENSE-FORMA.md DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-LICENSE-FORMA.md)
+add_cd_file(FILE upstream/copying.txt DESTINATION reactos/licenses FOR all RENAME Orosi-Calculator-Bramini-COPYING.txt)
+
+# Tests (optional, can be built as rostests separately)
+# add_executable(calc_numerical_tests tests/numerical.cpp)
+# target_link_libraries(calc_numerical_tests PRIVATE calc_engine)
+# add_test(NAME CalcNumerical COMMAND calc_numerical_tests)

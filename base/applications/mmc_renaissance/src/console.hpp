@@ -45,7 +45,7 @@ Text systemPath(const Text& name);
 Text policyDefinitionsPath();
 Text quote(const Text&);
 enum ObjectCommand { CreateGroup=223,NewUser,AddToGroup,CreateShare,EnableDevice,DisableDevice,RunTask,EndTask,MountFolder=232,UnmountFolder,NewTask=250,DeleteTask,NewTaskFolder,DeleteTaskFolder,DiskInitialize=270,DiskCreatePartition,DiskDeletePartition,DiskFormat,DiskLetter };
-enum AccountCommand { SetPasswordCmd=270,DeleteAccount,RenameAccount };
+enum AccountCommand { SetPasswordCmd=295,DeleteAccount,RenameAccount }; // 270-274 belong to Disk Management
 
 Text folderMountPath(const Text&);
 void manageObject(HWND,int,const Target&,const Row*);

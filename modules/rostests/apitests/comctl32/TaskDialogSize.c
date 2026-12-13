@@ -17,6 +17,9 @@ typedef struct
     RECT rcClient;
     LONG Min;
     LONG Max;
+    LONG Dpi;
+    RECT rcButton;
+    BOOL HasButton;
     BOOL Created;
 } SIZE_RESULT;
 
@@ -33,6 +36,13 @@ SizeCallback(HWND hwnd, UINT uNotification, WPARAM wParam, LPARAM lParam, LONG_P
         ReleaseDC(NULL, hdc);
         Result->Created = TRUE;
         GetClientRect(hwnd, &Result->rcClient);
+        Result->Dpi = dpi;
+        if (GetDlgItem(hwnd, IDOK))
+        {
+            Result->HasButton = TRUE;
+            GetWindowRect(GetDlgItem(hwnd, IDOK), &Result->rcButton);
+            MapWindowPoints(NULL, hwnd, (POINT *)&Result->rcButton, 2);
+        }
         Result->Min = MulDiv(350, dpi, 96);
         Result->Max = MulDiv(556, dpi, 96);
         PostMessageW(hwnd, TDM_CLICK_BUTTON, IDOK, 0);
@@ -104,4 +114,17 @@ START_TEST(TaskDialogSize)
 
     Width = GetClientWidth(pTaskDialogIndirect, szText, TDF_SIZE_TO_CONTENT, &Result);
     ok(abs(Width - Result.Max) <= 2, "long content width %ld, expected %ld\n", Width, Result.Max);
+
+    /* Windows 11 at 96 DPI: a 68x23 OK button, 10 from the right edge and 9 above the bottom of the grey band */
+    if (!Result.HasButton)
+    {
+        skip("the OK button is not a child window\n");
+        return;
+    }
+    ok(Result.rcButton.bottom - Result.rcButton.top == MulDiv(23, Result.Dpi, 96), "button height %ld\n",
+       Result.rcButton.bottom - Result.rcButton.top);
+    ok(Result.rcClient.right - Result.rcButton.right == MulDiv(10, Result.Dpi, 96), "button right gap %ld\n",
+       Result.rcClient.right - Result.rcButton.right);
+    ok(Result.rcClient.bottom - Result.rcButton.bottom == MulDiv(9, Result.Dpi, 96), "button bottom gap %ld\n",
+       Result.rcClient.bottom - Result.rcButton.bottom);
 }

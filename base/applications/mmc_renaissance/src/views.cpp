@@ -112,7 +112,7 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         return nav;
     }
     if(entry.id==Module::Policy){ // gpedit: Local Computer Policy > Computer/User Configuration > Software Settings | Windows Settings | Administrative Templates
-        int root=add(Module::Policy,L"Local Computer Policy",-1);
+        int root=add(Module::Policy,L"Local Computer Policy",-1);nav.back().category=L"root";
         std::shared_ptr<const AdmxBundle> defs;try{defs=policyDefinitions();}catch(const Failure&){}const AdmxBundle* bundle=defs.get();
         auto display=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;if(c&&!c->displayName.empty())return c->displayName;size_t colon=id.find(L':');return colon==Text::npos?id:id.substr(colon+1);};
         auto parentOf=[&](const Text& id)->Text{const AdmxCategory* c=bundle?bundle->category(id):nullptr;return c?c->parent:Text{};};

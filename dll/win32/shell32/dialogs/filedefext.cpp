@@ -24,6 +24,8 @@
 #define NTOS_MODE_USER
 #include <ndk/iofuncs.h>
 #include <ndk/obfuncs.h>
+#include <aclapi.h>
+#include <aclui.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(shell);
 
@@ -1579,6 +1581,158 @@ CFileDefExt::GetCommandString(UINT_PTR idCmd, UINT uType, UINT *pwReserved, LPST
     return E_NOTIMPL;
 }
 
+/*
+ * Security page: the system access control editor (aclui.dll, loaded when a
+ * sheet needs it) over the item's own descriptor, shown on volumes that keep
+ * access control lists, as Windows shows it.
+ */
+namespace
+{
+const GUID IID_FileSecurityInformation =
+    { 0x965FC360, 0x16FF, 0x11d0, { 0x91, 0xCB, 0x00, 0xAA, 0x00, 0xBB, 0xB7, 0x23 } };
+GENERIC_MAPPING FileGenericMapping =
+    { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
+
+class CFileSecurityInformation : public ISecurityInformation
+{
+    LONG m_Refs;
+    WCHAR m_Path[MAX_PATH];
+    BOOL m_bDir;
+
+public:
+    CFileSecurityInformation(LPCWSTR Path, BOOL bDir) : m_Refs(1), m_bDir(bDir)
+    {
+        StringCchCopyW(m_Path, _countof(m_Path), Path);
+    }
+    virtual ~CFileSecurityInformation() {}
+
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv) override
+    {
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_FileSecurityInformation))
+        {
+            *ppv = static_cast<ISecurityInformation *>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = NULL;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override
+    {
+        return InterlockedIncrement(&m_Refs);
+    }
+    STDMETHODIMP_(ULONG) Release() override
+    {
+        LONG Refs = InterlockedDecrement(&m_Refs);
+        if (!Refs)
+            delete this;
+        return Refs;
+    }
+
+    STDMETHODIMP GetObjectInformation(PSI_OBJECT_INFO pObjectInfo) override
+    {
+        ZeroMemory(pObjectInfo, sizeof(*pObjectInfo));
+        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_ADVANCED | (m_bDir ? SI_CONTAINER : 0);
+        pObjectInfo->hInstance = shell32_hInstance;
+        pObjectInfo->pszObjectName = m_Path;
+        return S_OK;
+    }
+    STDMETHODIMP GetSecurity(SECURITY_INFORMATION RequestedInformation,
+                             PSECURITY_DESCRIPTOR *ppSecurityDescriptor, BOOL) override
+    {
+        return HRESULT_FROM_WIN32(GetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, RequestedInformation,
+                                                        NULL, NULL, NULL, NULL, ppSecurityDescriptor));
+    }
+    STDMETHODIMP SetSecurity(SECURITY_INFORMATION SecurityInformation,
+                             PSECURITY_DESCRIPTOR pSecurityDescriptor) override
+    {
+        SECURITY_DESCRIPTOR_CONTROL Control = 0;
+        DWORD Revision;
+        BOOL Present = FALSE, Defaulted = FALSE;
+        PACL Dacl = NULL;
+
+        if (!(SecurityInformation & DACL_SECURITY_INFORMATION))
+            return S_OK;
+        GetSecurityDescriptorControl(pSecurityDescriptor, &Control, &Revision);
+        GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
+        SecurityInformation = DACL_SECURITY_INFORMATION |
+            ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
+                                           : UNPROTECTED_DACL_SECURITY_INFORMATION);
+        return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, SecurityInformation,
+                                                        NULL, NULL, Dacl, NULL));
+    }
+    STDMETHODIMP GetAccessRights(GUID *, DWORD, PSI_ACCESS *ppAccess, ULONG *pcAccesses,
+                                 ULONG *piDefaultAccess) override
+    {
+        static SI_ACCESS Rights[] =
+        {
+            { &GUID_NULL, FILE_ALL_ACCESS, L"Full control", SI_ACCESS_GENERAL | SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, 0x1301BF, L"Modify", SI_ACCESS_GENERAL },
+            { &GUID_NULL, 0x1200A9, L"Read & execute", SI_ACCESS_GENERAL },
+            { &GUID_NULL, 0x1200A9, L"List folder contents", SI_ACCESS_CONTAINER },
+            { &GUID_NULL, 0x120089, L"Read", SI_ACCESS_GENERAL },
+            { &GUID_NULL, 0x100116, L"Write", SI_ACCESS_GENERAL },
+        };
+        *ppAccess = Rights;
+        *pcAccesses = _countof(Rights);
+        *piDefaultAccess = 2;
+        return S_OK;
+    }
+    STDMETHODIMP MapGeneric(GUID *, UCHAR *, ACCESS_MASK *pMask) override
+    {
+        MapGenericMask(pMask, &FileGenericMapping);
+        return S_OK;
+    }
+    STDMETHODIMP GetInheritTypes(PSI_INHERIT_TYPE *ppInheritTypes, ULONG *pcInheritTypes) override
+    {
+        *ppInheritTypes = NULL;
+        *pcInheritTypes = 0;
+        return S_OK;
+    }
+    STDMETHODIMP PropertySheetPageCallback(HWND, UINT, SI_PAGE_TYPE) override
+    {
+        return S_OK;
+    }
+};
+
+/* the volume of Path keeps access control lists (NTFS does, FAT does not) */
+BOOL
+VolumeKeepsAcls(LPCWSTR Path)
+{
+    WCHAR Root[MAX_PATH];
+    DWORD Flags = 0;
+
+    if (!GetVolumePathNameW(Path, Root, _countof(Root)) ||
+        !GetVolumeInformationW(Root, NULL, 0, NULL, NULL, &Flags, NULL, 0))
+    {
+        return FALSE;
+    }
+    return (Flags & FILE_PERSISTENT_ACLS) != 0;
+}
+
+HPROPSHEETPAGE
+CreateFileSecurityPage(LPCWSTR Path, BOOL bDir)
+{
+    typedef HPROPSHEETPAGE (WINAPI *PFN_CREATESECURITYPAGE)(LPSECURITYINFO);
+    static PFN_CREATESECURITYPAGE pfnCreate;
+    HPROPSHEETPAGE hPage;
+
+    if (!pfnCreate)
+    {
+        HMODULE hAclui = LoadLibraryW(L"aclui.dll");
+        if (hAclui)
+            pfnCreate = (PFN_CREATESECURITYPAGE)GetProcAddress(hAclui, "CreateSecurityPage");
+        if (!pfnCreate)
+            return NULL;
+    }
+
+    CFileSecurityInformation *pInfo = new CFileSecurityInformation(Path, bDir);
+    hPage = pfnCreate(pInfo);
+    pInfo->Release(); /* the page holds its own reference */
+    return hPage;
+}
+} // namespace
+
 HRESULT WINAPI
 CFileDefExt::AddPages(LPFNADDPROPSHEETPAGE pfnAddPage, LPARAM lParam)
 {
@@ -1600,6 +1754,14 @@ CFileDefExt::AddPages(LPFNADDPROPSHEETPAGE pfnAddPage, LPARAM lParam)
     UINT uStartPage = 0;
     if (!m_bDir && SHELL32_AddShellLinkPropPage(m_wszPath, pfnAddPage, lParam) == S_OK)
         uStartPage = 2;
+
+    /* Security comes after General, as on Windows */
+    if (VolumeKeepsAcls(m_wszPath))
+    {
+        hPage = CreateFileSecurityPage(m_wszPath, m_bDir);
+        if (hPage)
+            AddPropSheetPage(hPage, pfnAddPage, lParam);
+    }
 
     if (!m_bDir && GetFileVersionInfoSizeW(m_wszPath, NULL))
     {

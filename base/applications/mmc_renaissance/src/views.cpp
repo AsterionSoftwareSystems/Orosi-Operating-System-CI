@@ -51,7 +51,7 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         return nav;
     }
     if(entry.id==Module::Events){
-        int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"System"));
+        int root=add(Module::Events,L"Event Viewer ("+local(t)+L")",-1,t.logFile?Text{}:Text(L"@overview"));if(!t.logFile)nav.back().category=L"Overview";
         int custom=add(Module::Events,L"Custom Views",root);
         auto addView=[&](const CustomView& v){add(Module::Events,v.name,custom);nav.back().view=v.queryList;nav.back().viewFile=v.file;};
         try{auto admin=administrativeEvents(t);addView(admin);nav[custom].view=admin.queryList;}catch(const Failure&){}

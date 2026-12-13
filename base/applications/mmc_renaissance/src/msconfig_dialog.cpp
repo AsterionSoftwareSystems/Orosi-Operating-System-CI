@@ -135,13 +135,13 @@ bool writeBootConfig(const BootConfig& c){
     if(e)throw Failure{L"Write the boot configuration",e,false};return any;
 }
 namespace {
-struct BootPage{BootConfig cfg;Text error;bool loaded=false;};
+struct BootPage{BootConfig cfg;Text error;bool loaded=false,filling=false;};
 void fillBoot(HWND h,BootPage& p,int select=-1){
     SendDlgItemMessageW(h,2101,LB_RESETCONTENT,0,0);auto& c=p.cfg;
     for(size_t i=0;i<c.entries.size();++i){auto& b=c.entries[i];bool cur=c.haveCurrent&&IsEqualGUID(b.id,c.current),def=IsEqualGUID(b.id,c.def)!=FALSE;
         Text label=b.description+(cur?L" (Current OS)":L"")+(def?(cur?L"; Default OS":L" : Default OS"):L"");SendDlgItemMessageW(h,2101,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
         if(select<0&&(cur||def))select=int(i);}
-    SendDlgItemMessageW(h,2101,LB_SETCURSEL,select<0?0:select,0);SetDlgItemInt(h,2103,UINT(c.timeout),FALSE);
+    SendDlgItemMessageW(h,2101,LB_SETCURSEL,select<0?0:select,0);p.filling=true;SetDlgItemInt(h,2103,UINT(c.timeout),FALSE);p.filling=false;
 }
 BootEntryConfig* bootSelected(HWND h,BootPage& p){int i=int(SendDlgItemMessageW(h,2101,LB_GETCURSEL,0,0));return i>=0&&size_t(i)<p.cfg.entries.size()?&p.cfg.entries[i]:nullptr;}
 void showBootEntry(HWND h,BootPage& p){
@@ -202,7 +202,7 @@ INT_PTR CALLBACK bootPage(HWND h,UINT m,WPARAM w,LPARAM l){
                 try{Store s;GUID bootmgr{};openSystemStore(s,bootmgr);DWORD e=BcdDeleteObject(s.p,&b->id);if(!e)e=BcdFlushStore(s.p);if(e)throw Failure{L"Delete the boot entry",e,false};
                     page->cfg.entries.erase(page->cfg.entries.begin()+(b-page->cfg.entries.data()));fillBoot(h,*page);showBootEntry(h,*page);sheetOf(h)->restart=true;}
                 catch(const Failure& f){report(h,f);}}}return TRUE;}
-        if(id==2103&&HIWORD(w)==EN_CHANGE)changed(h);return TRUE;}
+        if(id==2103&&HIWORD(w)==EN_CHANGE&&!page->filling)changed(h);return TRUE;}
     if(m==WM_NOTIFY&&applying(l)){
         BOOL ok=FALSE;UINT t=GetDlgItemInt(h,2103,&ok,FALSE);
         if(!ok||t>999){MessageBoxW(h,L"The timeout must be between 0 and 999 seconds.",L"System Configuration",MB_ICONWARNING);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}

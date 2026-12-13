@@ -922,7 +922,7 @@ DWORD evt_record_data_length(const EVENTLOGRECORD *r)
 {
     EVT_CHANNEL_EXTRA extra;
 
-    if (!evt_record_extra(r, &extra)) return r->DataLength;
+    if (!evt_record_extra(r, &extra) || r->DataLength < sizeof(extra) + 2 * sizeof(ULONG)) return r->DataLength;
     return r->DataLength - sizeof(extra) - 2 * sizeof(ULONG);
 }
 

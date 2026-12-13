@@ -156,7 +156,8 @@ Rows events(const Target& t,const Cancel& stop){
         EVT_RPC_LOGIN login{};login.Server=const_cast<LPWSTR>(t.machine.c_str());login.Flags=EvtRpcLoginAuthDefault;
         session=EvtOpenSession(EvtRpcLogin,&login,0,0);wincheck(session!=nullptr,L"Open remote event session");}
     Owner<EVT_HANDLE,EvtClose> connection(session);
-    Owner<EVT_HANDLE,EvtClose> q(EvtQuery(session,t.channel.c_str(),L"*",(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
+    Owner<EVT_HANDLE,EvtClose> q(!t.view.empty()?EvtQuery(session,nullptr,t.view.c_str(),EvtQueryChannelPath|EvtQueryReverseDirection)
+        :EvtQuery(session,t.channel.c_str(),t.query.empty()?L"*":t.query.c_str(),(t.logFile?EvtQueryFilePath:EvtQueryChannelPath)|EvtQueryReverseDirection));
     wincheck(q.p!=nullptr,L"Query System event log");
     Owner<EVT_HANDLE,EvtClose> context(EvtCreateRenderContext(0,nullptr,EvtRenderContextSystem));
     wincheck(context.p!=nullptr,L"Create event render context");Rows out;
@@ -172,6 +173,9 @@ Rows events(const Target& t,const Cancel& stop){
             FILETIME ft{timestamp.LowPart,timestamp.HighPart};SYSTEMTIME utc{};wchar_t date[40]{};
             if(FileTimeToSystemTime(&ft,&utc)){swprintf_s(date,L"  %04u-%02u-%02u %02u:%02u:%02u UTC",utc.wYear,utc.wMonth,utc.wDay,utc.wHour,utc.wMinute,utc.wSecond);description+=date;}
             auto record=p[EvtSystemEventRecordId].UInt64Val;std::vector<BYTE> identity(sizeof(record));memcpy(identity.data(),&record,sizeof(record));
+            if(!t.view.empty()&&n>EvtSystemChannel&&p[EvtSystemChannel].Type==EvtVarTypeString&&p[EvtSystemChannel].StringVal){ // a custom view spans logs: the row remembers its own
+                Text channel=p[EvtSystemChannel].StringVal;description=channel+L" record "+std::to_wstring(record);
+                auto bytes=reinterpret_cast<const BYTE*>(channel.data());identity.insert(identity.end(),bytes,bytes+channel.size()*sizeof(wchar_t));}
             Text source=p[EvtSystemProviderName].Type==EvtVarTypeString&&p[EvtSystemProviderName].StringVal?p[EvtSystemProviderName].StringVal:L"";
             BYTE level=p[EvtSystemLevel].Type==EvtVarTypeByte?p[EvtSystemLevel].ByteVal:0;USHORT task=p[EvtSystemTask].Type==EvtVarTypeUInt16?p[EvtSystemTask].UInt16Val:0;
             const wchar_t* levels[]={L"Information",L"Critical",L"Error",L"Warning",L"Information",L"Verbose"};

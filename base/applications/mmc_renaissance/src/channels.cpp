@@ -21,9 +21,10 @@ std::vector<Text> eventChannels(const Target& t){Handle server{session(t)},enume
 }
 bool chooseChannel(HWND owner,Target& t){Selection s{eventChannels(t),t.channel,{}};if(DialogBoxParamW(nullptr,MAKEINTRESOURCEW(7),owner,dialog,reinterpret_cast<LPARAM>(&s))!=IDOK)return false;t.channel=std::move(s.chosen);return true;}
 Text eventDetails(const Target& t,const Row& row){
-    if(row.identity.size()!=sizeof(ULONGLONG))throw Failure{L"Missing event identity",ERROR_INVALID_DATA,false};
-    ULONGLONG id=0;memcpy(&id,row.identity.data(),sizeof(id));auto query=L"*[System[EventRecordID="+std::to_wstring(id)+L"]]";
-    Handle server{session(t)},q{EvtQuery(server.p,t.channel.c_str(),query.c_str(),t.logFile?EvtQueryFilePath:EvtQueryChannelPath)};wincheck(q.p!=nullptr,L"Query selected event");
+    if(row.identity.size()<sizeof(ULONGLONG)||(row.identity.size()-sizeof(ULONGLONG))%sizeof(wchar_t))throw Failure{L"Missing event identity",ERROR_INVALID_DATA,false};
+    ULONGLONG id=0;memcpy(&id,row.identity.data(),sizeof(id));Text channel=t.channel;bool viewRow=row.identity.size()>sizeof(ULONGLONG);
+    if(viewRow)channel.assign(reinterpret_cast<const wchar_t*>(row.identity.data()+sizeof(ULONGLONG)),(row.identity.size()-sizeof(ULONGLONG))/sizeof(wchar_t));auto query=L"*[System[EventRecordID="+std::to_wstring(id)+L"]]";
+    Handle server{session(t)},q{EvtQuery(server.p,channel.c_str(),query.c_str(),t.logFile&&!viewRow?EvtQueryFilePath:EvtQueryChannelPath)};wincheck(q.p!=nullptr,L"Query selected event");
     Handle event{};DWORD count=0;wincheck(EvtNext(q.p,1,&event.p,3000,0,&count)!=FALSE,L"Retrieve selected event");DWORD bytes=0,properties=0;
     EvtRender(nullptr,event.p,EvtRenderEventXml,0,nullptr,&bytes,&properties);auto e=GetLastError();if(e!=ERROR_INSUFFICIENT_BUFFER)throw Failure{L"Size event XML",e,false};
     if(bytes>4*1024*1024)throw Failure{L"Event XML size",ERROR_MORE_DATA,false};

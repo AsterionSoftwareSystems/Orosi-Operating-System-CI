@@ -1,6 +1,7 @@
 #include "console.hpp"
 #include "cpu_chart.hpp"
 #include "disk_ops.hpp"
+#include "event_views.hpp"
 #include <commctrl.h>
 #include <setupapi.h>
 #include <commdlg.h>
@@ -19,7 +20,7 @@
 #include <optional>
 namespace orosi {
 namespace {
-enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection,SharePerms,StopShare,DeleteCert=254,ExportPfx,ImportPfx};
+enum Id {Tree=100,List,Search,Status,FilterLabel,Refresh=200,Properties,Editor,Connect,Local,Copy,Start,Stop,Open,Exit,ThemeSystem,ThemeLight,ThemeDark,MachineCerts,SaveConsole,InspectDocument,ReadPermissions,EnableTask,DisableTask,SelectChannel,LiveEvents,ImportCert,ExportCert,PauseService=240,ResumeService,RestartService,UninstallDev,HiddenDevices,ByConnection,SharePerms,StopShare,DeleteCert=254,ExportPfx,ImportPfx,FilterLog=280,ClearFilter,CreateView,ImportView,ExportView,DeleteView,EditView,OpenSavedLog,SaveAllAs,ClearLog,LogProps};
 constexpr UINT Ready=WM_APP+1;
 struct Job{Module mode;Target target;unsigned serial;Text securityItem;};
 struct Response{Rows rows;Text error,securityItem,descriptor;};
@@ -136,6 +137,7 @@ private:
             if(nav[i].snapin==active&&nav[i].file==target.logFile&&(nav[i].channel.empty()||(nav[i].parent>=0&&nav[i].channel==target.channel&&nav[nav[i].parent].parent>=0)))
                 if(!selected||nav[i].file)selected=items[i];}
         for(size_t i=0;i<nav.size();++i)if(nav[i].parent<0||nav[nav[i].parent].parent<0)TreeView_Expand(tree,items[i],TVE_EXPAND);
+        if(!activeViewFile.empty())for(size_t i=0;i<nav.size();++i)if(nav[i].viewFile==activeViewFile)selected=items[i];
         if(!selected)for(size_t i=0;i<nav.size()&&!selected;++i)if(nav[i].snapin==active)selected=items[i];
         TreeView_SelectItem(tree,selected?selected:items.empty()?nullptr:items[0]);
     }
@@ -154,6 +156,36 @@ private:
         for(int i=0;i<3;++i)v.columns[i]=MulDiv(ListView_GetColumnWidth(list,i),96,dpi);
         if(auto r=selected()){v.selectedName=r->name;v.selectedType=r->type;v.selectedIdentity=identity(*r);}return v;}
     WorkspaceView pendingView;
+    Text activeViewFile; // custom view of the selected tree node ("" for a log or the built-in Administrative Events)
+    static Text fileDialog(HWND owner,const wchar_t* filter,const wchar_t* extension,bool save){
+        wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=owner;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=filter;of.lpstrDefExt=extension;
+        of.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
+        if(!(save?GetSaveFileNameW(&of):GetOpenFileNameW(&of)))return {};return path;}
+    // Event Viewer commands: custom views, Filter Current Log, saved logs, log properties and Clear Log.
+    void eventCommand(int id){
+        try{
+            bool view=!target.view.empty(),custom=view&&!activeViewFile.empty();
+            if(id==FilterLog){
+                if(custom){auto v=readCustomViewFile(activeViewFile);Text q=v.queryList;if(eventFilterDialog(h,target,true,q,&v)){v.queryList=q;saveCustomView(v);buildTree(*active);}return;}
+                if(view)return;Text q=target.query;if(eventFilterDialog(h,target,false,q,nullptr)){target.query=q==L"*"?Text{}:q;refresh();}return;}
+            if(id==ClearFilter){target.query.clear();refresh();return;}
+            if(id==CreateView){CustomView v;Text q;if(!eventFilterDialog(h,target,true,q,&v))return;v.queryList=q;activeViewFile=saveCustomView(v);target.view=q;buildTree(*active);return;}
+            if(id==ImportView){auto f=fileDialog(h,L"Custom view (*.xml)\0*.xml\0",L"xml",false);if(f.empty())return;
+                auto v=readCustomViewFile(f);v.file.clear();v.allUsers=true;activeViewFile=saveCustomView(v);target.view=v.queryList;buildTree(*active);return;}
+            if(id==ExportView&&view){auto f=fileDialog(h,L"Custom view (*.xml)\0*.xml\0",L"xml",true);if(f.empty())return;
+                CustomView v=custom?readCustomViewFile(activeViewFile):CustomView{};if(!custom){v.name=L"Administrative Events";v.queryList=target.view;}exportCustomView(v,f);return;}
+            if(id==DeleteView&&custom){if(MessageBoxW(h,L"Delete this custom view?",L"Event Viewer",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
+                deleteCustomView(activeViewFile);activeViewFile.clear();target.view.clear();buildTree(*active);return;}
+            if(id==EditView&&custom){eventCommand(FilterLog);return;}
+            if(id==OpenSavedLog){auto f=fileDialog(h,L"Event logs (*.evtx;*.evt;*.etl)\0*.evtx;*.evt;*.etl\0",L"evtx",false);if(f.empty())return;
+                target.channel=f;target.logFile=true;target.view.clear();target.query.clear();activeViewFile.clear();buildTree(*active);return;}
+            if(id==SaveAllAs){auto f=fileDialog(h,L"Event log (*.evtx)\0*.evtx\0",L"evtx",true);if(f.empty())return;saveEventsAs(target,target.channel,target.view,f);return;}
+            if(id==ClearLog&&!view&&!target.logFile){
+                auto r=MessageBoxW(h,L"Save the events in this log before clearing it?",(L"Clear Log - "+target.channel).c_str(),MB_YESNOCANCEL|MB_ICONQUESTION);if(r==IDCANCEL)return;
+                Text backup;if(r==IDYES){backup=fileDialog(h,L"Event log (*.evtx)\0*.evtx\0",L"evtx",true);if(backup.empty())return;}
+                clearEventLog(target,target.channel,backup);refresh();return;}
+            if(id==LogProps&&!view&&!target.logFile){if(showLogProperties(h,target,target.channel))refresh();return;}
+        }catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Event Viewer",MB_ICONERROR);}}
     void apply(const WorkspaceView& view){pendingView=view;
         if(view.width&&view.height){SetWindowPos(h,nullptr,0,0,std::clamp(MulDiv(view.width,dpi,96),200,GetSystemMetrics(SM_CXVIRTUALSCREEN)),std::clamp(MulDiv(view.height,dpi,96),160,GetSystemMetrics(SM_CYVIRTUALSCREEN)),SWP_NOZORDER|SWP_NOMOVE|SWP_NOACTIVATE);
             if(IsWindowVisible(h))ShowWindow(h,view.maximized?SW_MAXIMIZE:SW_RESTORE);}
@@ -207,6 +239,7 @@ private:
             try{if(id==SharePerms){if(showSharePermissions(h,target,row->name))refresh();}
                 else if(MessageBoxW(h,(L"Stop sharing "+row->name+L"?\r\nUsers connected to it lose their connection.").c_str(),L"Shared Folders",MB_YESNO|MB_ICONWARNING)==IDYES){stopSharing(target,row->name);refresh();}}
             catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Shared Folders",MB_ICONERROR);}return;}
+        if(id>=FilterLog&&id<=LogProps&&active->id==Module::Events){eventCommand(id);return;}
         if(id==SelectChannel&&active->id==Module::Events){if(chooseChannel(h,target))refresh();return;}
         if(id==LiveEvents&&active->id==Module::Events){live=!live;if(live)SetTimer(h,1,2000,nullptr);else KillTimer(h,1);return;}
         if((id==ImportCert||id==ExportCert)&&active->id==Module::Certificates){if(auto r=selected()){auto copy=*r;certificateFile(h,target,copy,id==ImportCert);refresh();}return;}
@@ -311,6 +344,10 @@ private:
             for(int cmd:{NewTask,DeleteTask,NewTaskFolder,DeleteTaskFolder}){
                 bool yes=active->id==Module::Tasks&&(cmd==NewTask||cmd==NewTaskFolder||(selected()&&selected()->type==(cmd==DeleteTask?L"Scheduled task":L"Task folder")));
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
+            {bool ev=active->id==Module::Events,view=ev&&!target.view.empty(),custom=view&&!activeViewFile.empty(),log=ev&&!view&&!target.logFile;
+                auto on=[&](int cmd,bool yes){EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));};
+                on(FilterLog,custom||(ev&&!view));on(ClearFilter,ev&&!view&&!target.query.empty());on(CreateView,ev);on(ImportView,ev&&target.machine.empty());on(ExportView,view);on(DeleteView,custom);on(EditView,custom);
+                on(OpenSavedLog,ev&&target.machine.empty());on(SaveAllAs,ev&&target.machine.empty());on(ClearLog,log);on(LogProps,log);}
             for(int cmd:{SelectChannel,LiveEvents})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Events?MF_ENABLED:MF_GRAYED));
             CheckMenuItem(menu,LiveEvents,MF_BYCOMMAND|(active->id==Module::Events&&live?MF_CHECKED:MF_UNCHECKED));
             for(int cmd:{ImportCert,ExportCert})EnableMenuItem(menu,cmd,MF_BYCOMMAND|(active->id==Module::Certificates&&selected()?MF_ENABLED:MF_GRAYED));
@@ -321,6 +358,7 @@ private:
         case WM_COMMAND:if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE)filter();else command(LOWORD(w));return 0;
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];
                 KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
+                target.view=node.view;activeViewFile=node.viewFile;target.query.clear();
                 if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed){setColumns();syncListIcons();}cpu.reset();layout();refresh();}
             if(n->idFrom==List&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&(c->uNewState&LVIS_SELECTED)&&!(c->uOldState&LVIS_SELECTED))showPreview();}
             if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;

@@ -1992,7 +1992,8 @@ IsVolumeSystem(
     DPRINT("SystemPartition: %S\n", szSystemPartition);
     DPRINT("DeviceName: %S\n", VolumeEntry->DeviceName);
 
-    if (_wcsnicmp(szSystemPartition, VolumeEntry->DeviceName, wcslen(szSystemPartition)) == 0)
+    /* Whole-name compare: a prefix match took \Device\HarddiskVolume1 for every HarddiskVolume1x */
+    if (_wcsicmp(szSystemPartition, VolumeEntry->DeviceName) == 0)
     {
         VolumeEntry->IsSystem = TRUE;
 

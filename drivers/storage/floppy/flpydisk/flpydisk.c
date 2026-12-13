@@ -171,7 +171,7 @@ DispatchPnp(PDEVICE_OBJECT DeviceObject, PIRP Irp)
             IoDetachDevice(LowerDevice);
             RtlFreeUnicodeString(&Extension->MountedDeviceInterface);
             RtlFreeUnicodeString(&Extension->FloppyInterface);
-            IoGetConfigurationInformation()->FloppyCount--;
+            InterlockedDecrement((volatile LONG *)&IoGetConfigurationInformation()->FloppyCount);
             IoDeleteDevice(DeviceObject);
             return Status;
     }
@@ -223,7 +223,7 @@ AddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT PhysicalDeviceObject)
     if (!NT_SUCCESS(Status))
         RtlInitUnicodeString(&Extension->FloppyInterface, NULL);
 
-    IoGetConfigurationInformation()->FloppyCount++;
+    InterlockedIncrement((volatile LONG *)&IoGetConfigurationInformation()->FloppyCount);
 
     DeviceObject->AlignmentRequirement = Extension->LowerDevice->AlignmentRequirement;
     DeviceObject->Flags |= DO_DIRECT_IO | DO_POWER_PAGABLE;

@@ -59,12 +59,12 @@ BEGIN
   MENUITEM "Delete selected certificate...",254
   MENUITEM "Export selected certificate as PFX...",255
   MENUITEM "Import PFX into selected store...",256
-  MENUITEM "New &User...",224
+  MENUITEM "&New User...",224
   MENUITEM "New &Group...",223
   MENUITEM "Add to Group...",225
   MENUITEM "Set Pass&word...",270
-  MENUITEM "&Delete",271
-  MENUITEM "Rena&me",272
+  MENUITEM "Delete\tDel",271
+  MENUITEM "Rename\tF2",272
   MENUITEM "Create shared folder...",226
   MENUITEM "Share permissions...",246
   MENUITEM "Stop sharing...",247

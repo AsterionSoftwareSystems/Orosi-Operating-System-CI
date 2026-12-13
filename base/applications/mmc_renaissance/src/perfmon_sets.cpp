@@ -77,7 +77,10 @@ void addCounters(HWND owner,std::vector<Text>& counters){
 void fillCounters(HWND list,const std::vector<Text>& counters){
     SendMessageW(list,LB_RESETCONTENT,0,0);int wide=0;HDC dc=GetDC(list);auto old=SelectObject(dc,HFONT(SendMessageW(list,WM_GETFONT,0,0)));
     for(auto& c:counters){SendMessageW(list,LB_ADDSTRING,0,LPARAM(c.c_str()));SIZE sz{};GetTextExtentPoint32W(dc,c.c_str(),int(c.size()),&sz);wide=std::max<int>(wide,sz.cx+8);}
-    SelectObject(dc,old);ReleaseDC(list,dc);SendMessageW(list,LB_SETHORIZONTALEXTENT,wide,0);}
+    SelectObject(dc,old);ReleaseDC(list,dc);SendMessageW(list,LB_SETHORIZONTALEXTENT,wide,0);
+    EnableWindow(GetDlgItem(GetParent(list),GetDlgCtrlID(list)+2),FALSE);}   // Remove waits for a selection
+// Remove (the list's id + 2) follows the selection of the counter list
+void selectionChanged(HWND list){EnableWindow(GetDlgItem(GetParent(list),GetDlgCtrlID(list)+2),SendMessageW(list,LB_GETSELCOUNT,0,0)>0);}
 void removeSelected(HWND list,std::vector<Text>& counters){
     int n=int(SendMessageW(list,LB_GETSELCOUNT,0,0));if(n<=0)return;std::vector<int> rows(size_t(n),0);SendMessageW(list,LB_GETSELITEMS,n,LPARAM(rows.data()));
     std::sort(rows.rbegin(),rows.rend());for(int r:rows)if(size_t(r)<counters.size())counters.erase(counters.begin()+r);fillCounters(list,counters);}
@@ -117,6 +120,7 @@ INT_PTR CALLBACK wizardProc(HWND h,UINT m,WPARAM w,LPARAM l){
         case WTemplates:if(HIWORD(w)==LBN_SELCHANGE){int i=int(SendDlgItemMessageW(h,WTemplates,LB_GETCURSEL,0,0));if(i>=0&&size_t(i)<templates().size())SetDlgItemTextW(h,WTemplateText,templates()[size_t(i)].description);}return TRUE;
         case WAdd:addCounters(GetParent(h),z->counters);fillCounters(GetDlgItem(h,WCounters),z->counters);return TRUE;
         case WRemove:removeSelected(GetDlgItem(h,WCounters),z->counters);return TRUE;
+        case WCounters:if(HIWORD(w)==LBN_SELCHANGE)selectionChanged(GetDlgItem(h,WCounters));return TRUE;
         case WBrowse:{Text p;if(browseFolder(GetParent(h),p)){SetDlgItemTextW(h,WRoot,p.c_str());z->rootTouched=true;}return TRUE;}
         case WRoot:if(HIWORD(w)==EN_CHANGE&&IsWindowVisible(h))z->rootTouched=true;return TRUE;
         }
@@ -195,6 +199,7 @@ INT_PTR CALLBACK setPageProc(HWND h,UINT m,WPARAM w,LPARAM l){
         case PRootBrowse:{Text f;if(browseFolder(GetParent(h),f))SetDlgItemTextW(h,PRoot,f.c_str());return TRUE;}
         case CAdd:addCounters(GetParent(h),s.counters);fillCounters(GetDlgItem(h,CCounters),s.counters);changed(h);return TRUE;
         case CRemove:removeSelected(GetDlgItem(h,CCounters),s.counters);changed(h);return TRUE;
+        case CCounters:if(code==LBN_SELCHANGE)selectionChanged(GetDlgItem(h,CCounters));return TRUE;
         }
         return FALSE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_KILLACTIVE){

@@ -205,7 +205,7 @@ DATA_SEG("INITDATA") CM_SYSTEM_CONTROL_VECTOR CmControlVector[] =
     {
         L"TimeZoneInformation",
         L"RealTimeIsUniversal",
-        &DummyData,
+        &ExpRealTimeIsUniversal,
         NULL,
         NULL
     },

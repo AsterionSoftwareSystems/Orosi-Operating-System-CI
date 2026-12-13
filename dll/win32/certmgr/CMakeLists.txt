@@ -7,6 +7,20 @@ list(APPEND SOURCE
     CCertMgrSnapin.cpp
     precomp.h)
 
+add_rc_deps(certmgr.rc
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/105.avi
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/254.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/255.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/373.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/374.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/375.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/376.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/380.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/381.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/454.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/4018.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/forma/4019.bmp)
+
 add_library(certmgr_snapin MODULE
     ${SOURCE}
     certmgr.rc

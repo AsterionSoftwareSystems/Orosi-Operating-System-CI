@@ -106,7 +106,7 @@ void triggerShow(HWND h){int kind=int(SendDlgItemMessageW(h,5501,CB_GETCURSEL,0,
     for(int id:{5511,5512,5513})ShowWindow(GetDlgItem(h,id),schedule&&(r==1||r==2)?SW_SHOW:SW_HIDE);SetDlgItemTextW(h,5513,r==2?L"weeks on:":L"days");
     for(int id=5520;id<=5526;++id)ShowWindow(GetDlgItem(h,id),schedule&&r==2?SW_SHOW:SW_HIDE);for(int id:{5530,5531,5532,5533})ShowWindow(GetDlgItem(h,id),schedule&&r==3?SW_SHOW:SW_HIDE);
     SetDlgItemTextW(h,5540,schedule?L"Delay task for up &to (random delay):":L"Delay task &for:");
-    enable(h,{5541},checked(h,5540));enable(h,{5543,5544,5545,5546},checked(h,5542));enable(h,{5548},checked(h,5547));enable(h,{5550,5551},checked(h,5549));enable(h,{5549,5550,5551},kind!=3);}
+    enable(h,{5541},checked(h,5540));enable(h,{5543,5544,5545,5546},checked(h,5542));enable(h,{5548},checked(h,5547));EnableWindow(GetDlgItem(h,5549),kind!=3);enable(h,{5550,5551},kind!=3&&checked(h,5549));}
 void setPicker(HWND h,int date,int time,const Text& iso){SYSTEMTIME st;bool utc;if(!parseTime(iso,st,utc))GetLocalTime(&st);else if(utc){SYSTEMTIME l;SystemTimeToTzSpecificLocalTime(nullptr,&st,&l);st=l;}
     DateTime_SetSystemtime(GetDlgItem(h,date),GDT_VALID,&st);DateTime_SetSystemtime(GetDlgItem(h,time),GDT_VALID,&st);}
 Text getPicker(HWND h,int date,int time,bool utc){SYSTEMTIME d{},t{};DateTime_GetSystemtime(GetDlgItem(h,date),&d);DateTime_GetSystemtime(GetDlgItem(h,time),&t);d.wHour=t.wHour;d.wMinute=t.wMinute;d.wSecond=t.wSecond;d.wMilliseconds=0;

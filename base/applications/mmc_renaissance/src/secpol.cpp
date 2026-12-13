@@ -25,7 +25,7 @@ void lsaCheck(NTSTATUS s,const wchar_t* where){if(s)throw Failure{where,LsaNtSta
 void netCheck(DWORD e,const wchar_t* where){if(e)throw Failure{where,e,false};}
 struct NetBuffer{LPBYTE p{};~NetBuffer(){if(p)NetApiBufferFree(p);}};
 struct Key{HKEY h{};~Key(){if(h)RegCloseKey(h);}};
-LSA_UNICODE_STRING lsaString(const wchar_t* s){LSA_UNICODE_STRING u{};u.Buffer=const_cast<PWSTR>(s);u.Length=USHORT(wcslen(s)*sizeof(wchar_t));u.MaximumLength=u.Length;return u;}
+LSA_UNICODE_STRING lsaString(const wchar_t* s){LSA_UNICODE_STRING u{};u.Buffer=const_cast<PWSTR>(s);u.Length=USHORT(wcslen(s)*sizeof(wchar_t));u.MaximumLength=u.Length+sizeof(wchar_t);return u;}
 const wchar_t* server(const Target& t,Text& storage){if(t.machine.empty())return nullptr;storage=L"\\\\"+t.machine;return storage.c_str();}
 struct LsaPolicy{LSA_HANDLE h=nullptr;
     LsaPolicy(const Target& t,ACCESS_MASK access,const wchar_t* where){LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);Text name=L"\\\\"+t.machine;LSA_UNICODE_STRING host=lsaString(name.c_str());

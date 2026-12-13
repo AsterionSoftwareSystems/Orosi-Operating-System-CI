@@ -115,6 +115,6 @@ bool showSecurityProperties(HWND owner,const Target& t,const Row& row){
     Model m{t,p,{}};m.value=readSecurityPolicy(t,*p);m.icon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1));
     PROPSHEETPAGEW pages[2]{};for(auto& page:pages){page.dwSize=sizeof(page);page.dwFlags=PSP_DEFAULT;page.hInstance=GetModuleHandleW(nullptr);page.lParam=reinterpret_cast<LPARAM>(&m);}
     pages[0].pszTemplate=MAKEINTRESOURCEW(70);pages[0].pfnDlgProc=settingProc;pages[1].pszTemplate=MAKEINTRESOURCEW(71);pages[1].pfnDlgProc=explainProc;
-    PROPSHEETHEADERW sheet{};sheet.dwSize=sizeof(sheet);sheet.dwFlags=PSH_PROPSHEETPAGE|PSH_PROPTITLE;sheet.hwndParent=owner;sheet.hInstance=GetModuleHandleW(nullptr);sheet.pszCaption=p->name;sheet.nPages=2;sheet.ppsp=pages;
+    PROPSHEETHEADERW sheet{};sheet.dwSize=sizeof(sheet);Text caption=Text(p->name)+L" Properties";sheet.dwFlags=PSH_PROPSHEETPAGE;sheet.hwndParent=owner;sheet.hInstance=GetModuleHandleW(nullptr);sheet.pszCaption=caption.c_str();sheet.nPages=2;sheet.ppsp=pages;
     PropertySheetW(&sheet);return m.changed;}
 }

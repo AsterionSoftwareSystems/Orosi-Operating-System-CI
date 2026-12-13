@@ -9,6 +9,9 @@ struct NetBuffer{LPBYTE p{};~NetBuffer(){if(p)NetApiBufferFree(p);}};
 const wchar_t* server(const Target& t,Text& storage){if(t.machine.empty())return nullptr;storage=L"\\\\"+t.machine;return storage.c_str();}
 Text str(const wchar_t* s){return s?s:L"";}
 template<class Info> void setInfo(const Target& t,const Text& name,DWORD level,Info& info,const wchar_t* where){Text storage;DWORD param=0;netCheck(NetUserSetInfo(server(t,storage),name.c_str(),level,reinterpret_cast<LPBYTE>(&info),&param),where);}
+// "User must change password at next logon" is the password-expired bit of the level 3 record (no 10xx level carries it).
+void setPasswordExpired(const Target& t,const Text& name,bool expired){Text storage;NetBuffer buf;netCheck(NetUserGetInfo(server(t,storage),name.c_str(),3,&buf.p),L"Read user");
+    auto u=reinterpret_cast<USER_INFO_3*>(buf.p);u->usri3_password=nullptr;u->usri3_password_expired=expired?1:0;DWORD param=0;netCheck(NetUserSetInfo(server(t,storage),name.c_str(),3,buf.p,&param),L"Set password expiry");}
 void validName(const Text& name){if(name.empty()||name.size()>20||name.find_first_of(L"\"/\\[]:;|=,+*?<>")!=Text::npos||name.find_first_not_of(L" .")==Text::npos)throw Failure{L"The name is not valid: up to 20 characters, none of \" / \\ [ ] : ; | = , + * ? < >",ERROR_INVALID_ACCOUNT_NAME,false};}
 }
 Rows localAccounts(const Target& t,const std::function<bool()>& cancelled){
@@ -29,15 +32,12 @@ LocalUser readUser(const Target& t,const Text& name){
     LocalUser out;out.name=str(u->usri3_name);out.fullName=str(u->usri3_full_name);out.comment=str(u->usri3_comment);out.profile=str(u->usri3_profile);out.script=str(u->usri3_script_path);
     out.homeDir=str(u->usri3_home_dir);out.homeDrive=str(u->usri3_home_dir_drive);out.flags=u->usri3_flags;out.mustChangePassword=u->usri3_password_expired!=0;out.lockedOut=(u->usri3_flags&UF_LOCKOUT)!=0;return out;}
 void writeUser(const Target& t,const LocalUser& a,const LocalUser& b){
-    if(a.fullName!=b.fullName){USER_INFO_1011 i{const_cast<LPWSTR>(b.fullName.c_str())};setInfo(t,a.name,1011,i,L"Set full name");}
-    if(a.comment!=b.comment){USER_INFO_1007 i{const_cast<LPWSTR>(b.comment.c_str())};setInfo(t,a.name,1007,i,L"Set description");}
-    DWORD mask=UF_PASSWD_CANT_CHANGE|UF_DONT_EXPIRE_PASSWD|UF_ACCOUNTDISABLE;
-    if((a.flags&mask)!=(b.flags&mask)||(a.lockedOut&&!b.lockedOut)){USER_INFO_1008 i{(a.flags&~(mask|UF_LOCKOUT))|(b.flags&mask)|(b.lockedOut?(a.flags&UF_LOCKOUT):0)};setInfo(t,a.name,1008,i,L"Set account flags");}
-    if(a.mustChangePassword!=b.mustChangePassword){USER_INFO_1017 i{b.mustChangePassword?1u:0u};setInfo(t,a.name,1017,i,L"Set password expiry");}
-    if(a.profile!=b.profile){USER_INFO_1052 i{const_cast<LPWSTR>(b.profile.c_str())};setInfo(t,a.name,1052,i,L"Set profile path");}
-    if(a.script!=b.script){USER_INFO_1009 i{const_cast<LPWSTR>(b.script.c_str())};setInfo(t,a.name,1009,i,L"Set logon script");}
-    if(a.homeDrive!=b.homeDrive){USER_INFO_1053 i{const_cast<LPWSTR>(b.homeDrive.c_str())};setInfo(t,a.name,1053,i,L"Set home folder drive");}
-    if(a.homeDir!=b.homeDir){USER_INFO_1006 i{const_cast<LPWSTR>(b.homeDir.c_str())};setInfo(t,a.name,1006,i,L"Set home folder");}}
+    // One level 3 record, as lusrmgr writes it: the record read back from the server with the edited fields.
+    Text storage;NetBuffer buf;netCheck(NetUserGetInfo(server(t,storage),a.name.c_str(),3,&buf.p),L"Read user");auto u=reinterpret_cast<USER_INFO_3*>(buf.p);
+    DWORD mask=UF_PASSWD_CANT_CHANGE|UF_DONT_EXPIRE_PASSWD|UF_ACCOUNTDISABLE;u->usri3_flags=(u->usri3_flags&~(mask|UF_LOCKOUT))|(b.flags&mask)|(b.lockedOut?(u->usri3_flags&UF_LOCKOUT):0);
+    u->usri3_password=nullptr;u->usri3_full_name=const_cast<LPWSTR>(b.fullName.c_str());u->usri3_comment=const_cast<LPWSTR>(b.comment.c_str());u->usri3_profile=const_cast<LPWSTR>(b.profile.c_str());
+    u->usri3_script_path=const_cast<LPWSTR>(b.script.c_str());u->usri3_home_dir=const_cast<LPWSTR>(b.homeDir.c_str());u->usri3_home_dir_drive=const_cast<LPWSTR>(b.homeDrive.c_str());u->usri3_password_expired=b.mustChangePassword?1:0;
+    DWORD param=0;netCheck(NetUserSetInfo(server(t,storage),a.name.c_str(),3,buf.p,&param),L"Write user");}
 std::vector<Text> userGroups(const Target& t,const Text& name){
     Text storage;NetBuffer buf;DWORD n=0,total=0;DWORD s=NetUserGetLocalGroups(server(t,storage),name.c_str(),0,0,&buf.p,MAX_PREFERRED_LENGTH,&n,&total);if(s!=NERR_Success&&s!=ERROR_MORE_DATA)throw Failure{L"Read group memberships",s,false};
     std::vector<Text> out;for(DWORD i=0;i<n;++i)out.push_back(str(reinterpret_cast<LOCALGROUP_USERS_INFO_0*>(buf.p)[i].lgrui0_name));return out;}
@@ -58,7 +58,7 @@ void createUser(const Target& t,const LocalUser& u,const Text& password){
     i.usri1_flags=UF_SCRIPT|UF_NORMAL_ACCOUNT|(u.flags&(UF_PASSWD_CANT_CHANGE|UF_DONT_EXPIRE_PASSWD|UF_ACCOUNTDISABLE));i.usri1_comment=const_cast<LPWSTR>(u.comment.c_str());
     netCheck(NetUserAdd(server(t,storage),1,reinterpret_cast<LPBYTE>(&i),&param),L"Create user");
     if(!u.fullName.empty()){USER_INFO_1011 f{const_cast<LPWSTR>(u.fullName.c_str())};setInfo(t,u.name,1011,f,L"Set full name");}
-    if(u.mustChangePassword){USER_INFO_1017 e{1};setInfo(t,u.name,1017,e,L"Set password expiry");}}
+    if(u.mustChangePassword)setPasswordExpired(t,u.name,true);}
 void createGroup(const Target& t,const Text& name,const Text& comment,const std::vector<std::vector<BYTE>>& members){
     validName(name);Text storage;DWORD param=0;LOCALGROUP_INFO_1 i{const_cast<LPWSTR>(name.c_str()),const_cast<LPWSTR>(comment.c_str())};netCheck(NetLocalGroupAdd(server(t,storage),1,reinterpret_cast<LPBYTE>(&i),&param),L"Create group");
     if(!members.empty())addGroupMembers(t,name,members);}

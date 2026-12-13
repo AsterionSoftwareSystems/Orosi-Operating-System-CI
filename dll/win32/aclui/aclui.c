@@ -1817,9 +1817,13 @@ MakePageReadOnly(IN PSECURITY_PAGE sp)
         sp->hBtnRemove = Edit;
 }
 
+/* how a page is used: in a caller's sheet (CreateSecurityPage), in the Edit...
+   sheet, or in the EditSecurity dialog */
+typedef enum _PAGE_MODE { PageInSheet, PageInEditSheet, PageInDialog } PAGE_MODE;
+
 static HPROPSHEETPAGE
 CreateSecurityPageEx(IN LPSECURITYINFO psi,
-                     IN BOOL EditMode);
+                     IN PAGE_MODE Mode);
 
 /* Edit...: the sheet with the changeable page; the page shows the result afterwards */
 static VOID
@@ -1831,7 +1835,7 @@ EditPermissions(IN PSECURITY_PAGE sp)
     LPCWSTR Leaf = wcsrchr(Name, L'\\');
     LPWSTR Caption = NULL;
 
-    hPage = CreateSecurityPageEx(sp->psi, TRUE);
+    hPage = CreateSecurityPageEx(sp->psi, PageInEditSheet);
     if (hPage == NULL)
         return;
 
@@ -2240,13 +2244,15 @@ WINAPI
 CreateSecurityPage(IN LPSECURITYINFO psi)
 {
     return CreateSecurityPageEx(psi,
-                                FALSE);
+                                PageInSheet);
 }
 
-/* EditMode: the page of the Edit... sheet, changeable and without Advanced */
+/* PageInSheet with Advanced (files, folders): read-only, Edit... changes it;
+   PageInEditSheet: changeable, names the object, no Advanced;
+   PageInDialog (EditSecurity) and pages without Advanced: changeable in place */
 static HPROPSHEETPAGE
 CreateSecurityPageEx(IN LPSECURITYINFO psi,
-                     IN BOOL EditMode)
+                     IN PAGE_MODE Mode)
 {
     PROPSHEETPAGE psp = {0};
     PSECURITY_PAGE sPage;
@@ -2322,14 +2328,14 @@ CreateSecurityPageEx(IN LPSECURITYINFO psi,
     sPage->psi = psi;
     psi->lpVtbl->AddRef(psi);
     sPage->ObjectInfo = ObjectInfo;
-    sPage->EditMode = EditMode;
-    if (EditMode)
+    sPage->EditMode = (Mode == PageInEditSheet);
+    if (Mode == PageInEditSheet)
     {
         /* the Edit... sheet has no Advanced button of its own */
         sPage->ObjectInfo.dwFlags &= ~SI_ADVANCED;
         sPage->ObjectInfo.dwFlags |= SI_EDIT_PERMS;
     }
-    else
+    else if (Mode == PageInSheet)
     {
         sPage->ReadOnly = (ObjectInfo.dwFlags & SI_ADVANCED) != 0;
     }
@@ -2405,7 +2411,7 @@ EditSecurity(IN HWND hwndOwner,
     }
 
     /* create the page */
-    hPages[0] = CreateSecurityPage(psi);
+    hPages[0] = CreateSecurityPageEx(psi, PageInDialog);
     if (hPages[0] == NULL)
     {
         DPRINT("CreateSecurityPage(), couldn't create property sheet!\n");

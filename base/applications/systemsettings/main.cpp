@@ -537,7 +537,12 @@ protected:
                 int index = ControlIndex(item->hwndItem);
                 if (item->CtlType == ODT_BUTTON && index >= 0)
                 {
-                    DrawRowButton(index, item);
+                    const RowPlace &where = m_Places[m_Controls[index].Place];
+
+                    if (m_Groups[where.Group].Rows[where.Row].Kind == RowKind::Toggle)
+                        DrawRowSwitch(index, item);
+                    else
+                        DrawRowButton(index, item);
                     return TRUE;
                 }
                 break;
@@ -1002,8 +1007,12 @@ private:
         switch (row.Kind)
         {
             case RowKind::Toggle:
-                SetRect(&control, right - m_Theme.Scale(20), middle - m_Theme.Scale(10), right, middle + m_Theme.Scale(10));
+            {
+                /* Toggle switch with its On/Off label on the left (Windows 11 Settings) */
+                int width = SwitchWidth() + m_Theme.Scale(12) + SwitchLabelWidth() + m_Theme.Scale(8);
+                SetRect(&control, right - width, middle - m_Theme.Scale(14), right, middle + m_Theme.Scale(14));
                 break;
+            }
             case RowKind::Choice:
             {
                 int width = m_Theme.Scale(120);
@@ -1573,6 +1582,75 @@ private:
         SelectObject(hdc, old);
     }
 
+    int SwitchWidth() const { return m_Theme.Scale(40); }
+    int SwitchHeight() const { return m_Theme.Scale(20); }
+
+    int SwitchLabelWidth()
+    {
+        return max(MeasureWidth(Str(IDS_ON), m_Theme.Font(TextStyle::Body)),
+                   MeasureWidth(Str(IDS_OFF), m_Theme.Font(TextStyle::Body)));
+    }
+
+    static COLORREF Mix(COLORREF from, COLORREF to, int percent)
+    {
+        return RGB(GetRValue(from) + (GetRValue(to) - GetRValue(from)) * percent / 100,
+                   GetGValue(from) + (GetGValue(to) - GetGValue(from)) * percent / 100,
+                   GetBValue(from) + (GetBValue(to) - GetBValue(from)) * percent / 100);
+    }
+
+    /* Windows 11 toggle switch: 40x20 pill with a 1 px stroke when off, accent fill when on, a round knob
+       (12 px, 14 px while hot or pressed) and the On/Off label on the left; drawn by us, no theme part */
+    void DrawRowSwitch(int index, const DRAWITEMSTRUCT *item)
+    {
+        const Palette &c = m_Theme.Colors();
+        const RowControl &control = m_Controls[index];
+        const RowPlace &where = m_Places[control.Place];
+        const SettingRow &row = m_Groups[where.Group].Rows[where.Row];
+        HDC hdc = item->hDC;
+        RECT rc = item->rcItem, track, inner, knob, label;
+        BOOL enabled = !(item->itemState & ODS_DISABLED), on = row.Checked;
+        BOOL hot = enabled && item->hwndItem == m_HotRow, pressed = enabled && (item->itemState & ODS_SELECTED);
+        int width = SwitchWidth(), height = SwitchHeight(), middle = (rc.top + rc.bottom) / 2;
+        int size = m_Theme.Scale(hot || pressed ? 14 : 12), inset = (height - size) / 2;
+        COLORREF fill, stroke, dot;
+
+        FillRect(hdc, &rc, CardBrush());
+        SetRect(&track, rc.right - m_Theme.Scale(2) - width, middle - height / 2, rc.right - m_Theme.Scale(2),
+                middle - height / 2 + height);
+        if (on)
+        {
+            fill = !enabled ? c.ControlStrongStroke : pressed ? Mix(c.Accent, c.Card, 25) : hot ? Mix(c.Accent, c.Card, 12)
+                                                                                                : c.Accent;
+            stroke = fill;
+            dot = enabled ? c.AccentText : c.Card;
+        }
+        else
+        {
+            fill = !enabled ? c.Card : pressed ? c.SubtlePressed : hot ? c.CardHover : c.Card;
+            stroke = enabled ? c.ControlStrongStroke : c.ControlStroke;
+            dot = enabled ? c.TextSecondary : c.TextDisabled;
+        }
+        FillRoundSmooth(hdc, track, m_Theme.ScaleF(10.0f), stroke);
+        inner = track;
+        InflateRect(&inner, -m_Theme.Scale(1), -m_Theme.Scale(1));
+        FillRoundSmooth(hdc, inner, m_Theme.ScaleF(9.0f), fill);
+        if (on)
+            SetRect(&knob, track.right - inset - size, middle - size / 2, track.right - inset, middle - size / 2 + size);
+        else
+            SetRect(&knob, track.left + inset, middle - size / 2, track.left + inset + size, middle - size / 2 + size);
+        FillRoundSmooth(hdc, knob, size / 2.0f, dot);
+        SetBkMode(hdc, TRANSPARENT);
+        SetRect(&label, rc.left, rc.top, track.left - m_Theme.Scale(12), rc.bottom);
+        DrawLabel(hdc, Str(on ? IDS_ON : IDS_OFF), label, m_Theme.Font(TextStyle::Body), enabled ? c.Text : c.TextDisabled,
+                 DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+        if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+        {
+            RECT focus = track;
+            InflateRect(&focus, m_Theme.Scale(3), m_Theme.Scale(3));
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
     void DrawRowButton(int index, const DRAWITEMSTRUCT *item)
     {
         const Palette &c = m_Theme.Colors();
@@ -1774,9 +1852,9 @@ private:
             switch (row.Kind)
             {
                 case RowKind::Toggle:
-                    hwnd = AddControl(WC_BUTTONW, L"", WS_TABSTOP | BS_CHECKBOX, (int)i, -1);
+                    hwnd = AddControl(WC_BUTTONW, row.Title.c_str(), WS_TABSTOP | BS_OWNERDRAW, (int)i, -1);
                     if (hwnd)
-                        SendMessageW(hwnd, BM_SETCHECK, row.Checked ? BST_CHECKED : BST_UNCHECKED, 0);
+                        SetWindowSubclass(hwnd, RowButtonProc, 0, (DWORD_PTR)this);
                     break;
                 case RowKind::Choice:
                     hwnd = AddControl(WC_COMBOBOXW, L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, (int)i, -1);

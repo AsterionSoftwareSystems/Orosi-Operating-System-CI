@@ -412,6 +412,65 @@ static void TestReparsePoint(void)
     RemoveDirectoryA(Target);
 }
 
+/* A mount point whose PrintNameOffset points past the data: fsutil must print the tag lines and the dump
+ * but never the name block (an out-of-bounds read otherwise); some file systems refuse to store it. */
+static void TestReparsePointBounds(void)
+{
+    char Buffer[1024], Link[MAX_PATH], Args[MAX_PATH + 64];
+    TEST_MOUNT_POINT *Reparse = (TEST_MOUNT_POINT *)Buffer;
+    static const WCHAR Substitute[] = L"\\??\\C:\\x";
+    USHORT SubstituteBytes = sizeof(Substitute) - sizeof(WCHAR);
+    HANDLE Handle;
+    DWORD Returned;
+    BOOL Ok;
+
+    sprintf(Link, "%s\\crafted", s_Dir);
+    if (!CreateDirectoryA(Link, NULL))
+    {
+        skip("cannot create %s (%lu)\n", Link, GetLastError());
+        return;
+    }
+    Handle = CreateFileA(Link, GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (Handle == INVALID_HANDLE_VALUE)
+    {
+        skip("cannot open %s for a reparse point (%lu)\n", Link, GetLastError());
+        RemoveDirectoryA(Link);
+        return;
+    }
+    memset(Buffer, 0, sizeof(Buffer));
+    Reparse->ReparseTag = IO_REPARSE_TAG_MOUNT_POINT;
+    Reparse->SubstituteNameOffset = 0;
+    Reparse->SubstituteNameLength = SubstituteBytes;
+    Reparse->PrintNameOffset = 2000;            /* far past the data */
+    Reparse->PrintNameLength = 20;
+    memcpy(Reparse->PathBuffer, Substitute, sizeof(Substitute));
+    Reparse->ReparseDataLength = 8 + SubstituteBytes + sizeof(WCHAR) + sizeof(WCHAR);
+    Ok = DeviceIoControl(Handle, FSCTL_SET_REPARSE_POINT, Buffer, 8 + Reparse->ReparseDataLength,
+                         NULL, 0, &Returned, NULL);
+    CloseHandle(Handle);
+    if (!Ok)
+    {
+        /* NTFS on Windows validates mount-point buffers: ERROR_INVALID_REPARSE_DATA */
+        trace("the file system refuses a malformed mount point (%lu)\n", GetLastError());
+        skip("malformed mount point not storable here\n");
+        RemoveDirectoryA(Link);
+        return;
+    }
+
+    sprintf(Args, "reparsepoint query %s", Link);
+    if (run_ok(Args, 0))
+    {
+        ok(!strncmp(s_Run.Out, "Reparse Tag Value : 0xa0000003\r\n", 32), "tag line: '%s'\n", s_Run.Out);
+        ok(strstr(s_Run.Out, "Substitute Name:") == NULL && strstr(s_Run.Out, "Print Name:") == NULL,
+           "name block printed from a malformed buffer: '%s'\n", s_Run.Out);
+        ok(strstr(s_Run.Out, "Reparse Data:\r\n0000:  00 00 ") != NULL, "dump: '%s'\n", s_Run.Out);
+    }
+    sprintf(Args, "reparsepoint delete %s", Link);
+    run_ok(Args, 0);
+    RemoveDirectoryA(Link);
+}
+
 START_TEST(fsutil)
 {
     char Path[MAX_PATH];
@@ -428,6 +487,7 @@ START_TEST(fsutil)
     TestExtentsAndRanges(Path);
     TestOptionalQueries(Path);
     TestReparsePoint();
+    TestReparsePointBounds();
 
     DeleteFileA(Path);
     RemoveDirectoryA(s_Dir);

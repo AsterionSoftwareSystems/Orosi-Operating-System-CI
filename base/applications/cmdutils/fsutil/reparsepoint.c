@@ -10,7 +10,11 @@
 
 /* Output format follows Windows 11 "fsutil reparsepoint query" byte for byte:
  * the tag lines, the name block for mount points only, a blank line, the
- * data length and a 16-byte-per-line hex dump of the data after the header. */
+ * data length and a 16-byte-per-line hex dump of the data after the header.
+ *
+ * Nothing inside the buffer is trusted: the lengths and offsets it carries
+ * are checked against the bytes the file system actually returned, so a
+ * malformed or crafted reparse point can never make us read past the buffer. */
 
 /* The reparse buffer layout is a kernel-mode (ntifs) type; user mode carries its own copy
  * (every member is naturally aligned, so no packing is needed) */
@@ -33,6 +37,7 @@ typedef struct _RP_MOUNT_POINT
 
 #define RP_HEADER_SIZE          8   /* REPARSE_DATA_BUFFER_HEADER_SIZE */
 #define RP_GUID_HEADER_SIZE     24  /* REPARSE_GUID_DATA_BUFFER_HEADER_SIZE: header + GUID */
+#define RP_MOUNT_POINT_FIXED    8   /* the four USHORT name fields before PathBuffer */
 #define RP_IS_MICROSOFT(Tag)    (((Tag) & 0x80000000) != 0)
 #define RP_IS_SURROGATE(Tag)    (((Tag) & 0x20000000) != 0)
 #ifndef MAXIMUM_REPARSE_DATA_BUFFER_SIZE
@@ -113,6 +118,14 @@ TagName(ULONG Tag)
     return NULL;
 }
 
+/* A name inside the path buffer: both values even and the name inside the data that was returned */
+static BOOL
+NameFits(USHORT Offset, USHORT Length, ULONG Available)
+{
+    return (Offset % sizeof(WCHAR)) == 0 && (Length % sizeof(WCHAR)) == 0 &&
+           (ULONG)Offset + Length <= Available;
+}
+
 static void
 PrintHexDump(const BYTE *Data, ULONG Length)
 {
@@ -146,7 +159,7 @@ QueryMain(int argc, const TCHAR *argv[])
     BYTE Buffer[MAXIMUM_REPARSE_DATA_BUFFER_SIZE];
     RP_HEADER *Header = (RP_HEADER *)Buffer;
     const TCHAR *Name;
-    DWORD Returned;
+    DWORD Returned, HeaderSize, DataLength;
     HANDLE Handle;
     BOOL Ok;
 
@@ -166,6 +179,16 @@ QueryMain(int argc, const TCHAR *argv[])
     }
     CloseHandle(Handle);
 
+    /* The header must be there; the data is whatever lies inside the returned bytes */
+    HeaderSize = (Returned >= RP_HEADER_SIZE && RP_IS_MICROSOFT(Header->ReparseTag)) ? RP_HEADER_SIZE
+                                                                                      : RP_GUID_HEADER_SIZE;
+    if (Returned < HeaderSize)
+    {
+        PrintErrorMessage(ERROR_INVALID_DATA);
+        return 1;
+    }
+    DataLength = min(Header->ReparseDataLength, Returned - HeaderSize);
+
     _ftprintf(stdout, _T("Reparse Tag Value : 0x%08lx\n"), Header->ReparseTag);
     if (RP_IS_MICROSOFT(Header->ReparseTag))
         _ftprintf(stdout, _T("Tag value: Microsoft\n"));
@@ -175,23 +198,28 @@ QueryMain(int argc, const TCHAR *argv[])
     if (Name)
         _ftprintf(stdout, _T("Tag value: %s\n"), Name);
 
-    if (Header->ReparseTag == IO_REPARSE_TAG_MOUNT_POINT)
+    if (Header->ReparseTag == IO_REPARSE_TAG_MOUNT_POINT && DataLength >= RP_MOUNT_POINT_FIXED)
     {
         RP_MOUNT_POINT *Mount = (RP_MOUNT_POINT *)Buffer;
+        ULONG Available = DataLength - RP_MOUNT_POINT_FIXED;
 
-        _ftprintf(stdout, _T("Substitute Name offset: %u\n"), Mount->SubstituteNameOffset);
-        _ftprintf(stdout, _T("Substitute Name length: %u\n"), Mount->SubstituteNameLength);
-        _ftprintf(stdout, _T("Print Name offset:      %u\n"), Mount->PrintNameOffset);
-        _ftprintf(stdout, _T("Print Name Length:      %u\n"), Mount->PrintNameLength);
-        _ftprintf(stdout, _T("Substitute Name:        %.*ls\n"), Mount->SubstituteNameLength / sizeof(WCHAR),
-                  Mount->PathBuffer + Mount->SubstituteNameOffset / sizeof(WCHAR));
-        _ftprintf(stdout, _T("Print Name:             %.*ls\n"), Mount->PrintNameLength / sizeof(WCHAR),
-                  Mount->PathBuffer + Mount->PrintNameOffset / sizeof(WCHAR));
+        /* The name lines only when both names lie inside the returned data */
+        if (NameFits(Mount->SubstituteNameOffset, Mount->SubstituteNameLength, Available) &&
+            NameFits(Mount->PrintNameOffset, Mount->PrintNameLength, Available))
+        {
+            _ftprintf(stdout, _T("Substitute Name offset: %u\n"), Mount->SubstituteNameOffset);
+            _ftprintf(stdout, _T("Substitute Name length: %u\n"), Mount->SubstituteNameLength);
+            _ftprintf(stdout, _T("Print Name offset:      %u\n"), Mount->PrintNameOffset);
+            _ftprintf(stdout, _T("Print Name Length:      %u\n"), Mount->PrintNameLength);
+            _ftprintf(stdout, _T("Substitute Name:        %.*ls\n"), Mount->SubstituteNameLength / sizeof(WCHAR),
+                      Mount->PathBuffer + Mount->SubstituteNameOffset / sizeof(WCHAR));
+            _ftprintf(stdout, _T("Print Name:             %.*ls\n"), Mount->PrintNameLength / sizeof(WCHAR),
+                      Mount->PathBuffer + Mount->PrintNameOffset / sizeof(WCHAR));
+        }
     }
 
     _ftprintf(stdout, _T("\nReparse Data Length: 0x%-8x\nReparse Data:\n"), Header->ReparseDataLength);
-    PrintHexDump(Buffer + (RP_IS_MICROSOFT(Header->ReparseTag) ? RP_HEADER_SIZE : RP_GUID_HEADER_SIZE),
-                 Header->ReparseDataLength);
+    PrintHexDump(Buffer + HeaderSize, DataLength);
     return 0;
 }
 
@@ -207,7 +235,8 @@ DeleteMain(int argc, const TCHAR *argv[])
     if (argc < 2)
         return Usage(_T("delete <filename>"), _T("delete C:\\Server"), 0);
 
-    /* The tag (and the GUID of a third-party tag) must be the one on the file */
+    /* The tag (and the GUID of a third-party tag) must be the one on the file:
+     * read access for the query, write attributes for the delete */
     Handle = OpenReparsePoint(argv[1], FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES);
     if (Handle == INVALID_HANDLE_VALUE)
         return 1;
@@ -215,10 +244,19 @@ DeleteMain(int argc, const TCHAR *argv[])
     Ok = DeviceIoControl(Handle, FSCTL_GET_REPARSE_POINT, NULL, 0, Buffer, sizeof(Buffer), &Returned, NULL);
     if (Ok)
     {
-        Header->ReparseDataLength = 0;
-        Header->Reserved = 0;
-        Size = RP_IS_MICROSOFT(Header->ReparseTag) ? RP_HEADER_SIZE : RP_GUID_HEADER_SIZE;
-        Ok = DeviceIoControl(Handle, FSCTL_DELETE_REPARSE_POINT, Buffer, Size, NULL, 0, &Returned, NULL);
+        Size = (Returned >= RP_HEADER_SIZE && RP_IS_MICROSOFT(Header->ReparseTag)) ? RP_HEADER_SIZE
+                                                                                   : RP_GUID_HEADER_SIZE;
+        if (Returned < Size)
+        {
+            Ok = FALSE;
+            SetLastError(ERROR_INVALID_DATA);
+        }
+        else
+        {
+            Header->ReparseDataLength = 0;
+            Header->Reserved = 0;
+            Ok = DeviceIoControl(Handle, FSCTL_DELETE_REPARSE_POINT, Buffer, Size, NULL, 0, &Returned, NULL);
+        }
     }
     if (!Ok)
     {

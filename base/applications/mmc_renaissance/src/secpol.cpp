@@ -133,8 +133,9 @@ void writeRight(const Target& t,const SecPolicy& p,const Text& canonical){
     std::vector<std::vector<BYTE>> wanted;for(size_t i=0;i<=canonical.size();){size_t e=canonical.find(L',',i);Text item=canonical.substr(i,e==Text::npos?Text::npos:e-i);size_t a=item.find_first_not_of(L' '),b=item.find_last_not_of(L' ');
         if(a!=Text::npos)wanted.push_back(resolveName(t,item.substr(a,b-a+1)));if(e==Text::npos)break;i=e+1;}
     auto current=rightHolders(t,p);LsaPolicy lsa(t,POLICY_LOOKUP_NAMES|POLICY_CREATE_ACCOUNT|POLICY_VIEW_LOCAL_INFORMATION,L"Open LSA policy for rights");LSA_UNICODE_STRING right=lsaString(p.key);
-    for(auto& sid:current)if(!contains(wanted,sid))lsaCheck(LsaRemoveAccountRights(lsa.h,const_cast<BYTE*>(sid.data()),FALSE,&right,1),L"Remove account right");
-    for(auto& sid:wanted)if(!contains(current,sid))lsaCheck(LsaAddAccountRights(lsa.h,const_cast<BYTE*>(sid.data()),&right,1),L"Add account right");}
+    // add first: a failed add leaves every current holder in place
+    for(auto& sid:wanted)if(!contains(current,sid))lsaCheck(LsaAddAccountRights(lsa.h,const_cast<BYTE*>(sid.data()),&right,1),L"Add account right");
+    for(auto& sid:current)if(!contains(wanted,sid))lsaCheck(LsaRemoveAccountRights(lsa.h,const_cast<BYTE*>(sid.data()),FALSE,&right,1),L"Remove account right");}
 }
 Text readSecurityPolicy(const Target& t,const SecPolicy& p){
     switch(p.source){case SecSource::Registry:{Text v=readRegistry(t,p);if(p.kind==SecKind::Toggle&&!v.empty())return v==L"0"?L"Disabled":L"Enabled";return v;}

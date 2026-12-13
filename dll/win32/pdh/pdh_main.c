@@ -948,12 +948,87 @@ PDH_STATUS WINAPI PdhGetCounterInfoA( PDH_HCOUNTER handle, BOOLEAN text, LPDWORD
     return ERROR_SUCCESS;
 }
 
+/* Splits "\\machine\object(parent/instance#index)\counter" into its parts (the machine defaults to the local one) */
+#ifndef PDH_MAX_INSTANCE_NAME
+#define PDH_MAX_INSTANCE_NAME 1024
+#endif
+
+struct counter_path_parts
+{
+    WCHAR machine[MAX_COMPUTERNAME_LENGTH + 3];
+    WCHAR object[PDH_MAX_COUNTER_NAME];
+    WCHAR instance[PDH_MAX_INSTANCE_NAME];
+    WCHAR parent[PDH_MAX_INSTANCE_NAME];
+    DWORD index;
+    WCHAR counter[PDH_MAX_COUNTER_NAME];
+};
+
+static BOOL split_counter_path( const WCHAR *path, struct counter_path_parts *parts )
+{
+    const WCHAR *p = path, *end, *open, *close, *slash, *hash;
+    DWORD len = MAX_COMPUTERNAME_LENGTH + 1;
+
+    memset( parts, 0, sizeof(*parts) );
+    if (p[0] == '\\' && p[1] == '\\')
+    {
+        if (!(end = wcschr( p + 2, '\\' )) || end - p >= ARRAY_SIZE(parts->machine)) return FALSE;
+        memcpy( parts->machine, p, (end - p) * sizeof(WCHAR) );
+        p = end;
+    }
+    else
+    {
+        parts->machine[0] = parts->machine[1] = '\\';
+        if (!GetComputerNameW( parts->machine + 2, &len )) parts->machine[0] = 0;
+    }
+    if (*p++ != '\\' || !(end = wcsrchr( p, '\\' )) || end == p || !end[1]) return FALSE;
+    if (wcslen( end + 1 ) >= ARRAY_SIZE(parts->counter)) return FALSE;
+    lstrcpyW( parts->counter, end + 1 );
+    if ((open = wcschr( p, '(' )) && open < end)
+    {
+        close = end - 1;
+        if (*close != ')' || close - open - 1 >= ARRAY_SIZE(parts->instance)) return FALSE;
+        memcpy( parts->instance, open + 1, (close - open - 1) * sizeof(WCHAR) );
+        if ((slash = wcschr( parts->instance, '/' )))
+        {
+            memcpy( parts->parent, parts->instance, (slash - parts->instance) * sizeof(WCHAR) );
+            memmove( parts->instance, slash + 1, (wcslen( slash + 1 ) + 1) * sizeof(WCHAR) );
+        }
+        if ((hash = wcsrchr( parts->instance, '#' )))
+        {
+            parts->index = wcstoul( hash + 1, NULL, 10 );
+            *(WCHAR *)hash = 0;
+        }
+        end = open;
+    }
+    if (end - p >= ARRAY_SIZE(parts->object)) return FALSE;
+    memcpy( parts->object, p, (end - p) * sizeof(WCHAR) );
+    return parts->object[0] != 0;
+}
+
+/* Appends a string after the structure; NULL for an empty optional element */
+static WCHAR *place_string( WCHAR **next, const WCHAR *str, BOOL optional )
+{
+    WCHAR *at = *next;
+
+    if (optional && !str[0]) return NULL;
+    lstrcpyW( at, str );
+    *next = at + wcslen( str ) + 1;
+    return at;
+}
+
 /***********************************************************************
  *              PdhGetCounterInfoW   (PDH.@)
+ *
+ * The structure is followed by the full path, the path elements and, when asked for, the explain text
+ * (the counter's Help entry); *size receives the length needed and PDH_MORE_DATA when it is short.
  */
 PDH_STATUS WINAPI PdhGetCounterInfoW( PDH_HCOUNTER handle, BOOLEAN text, LPDWORD size, PPDH_COUNTER_INFO_W info )
 {
     struct counter *counter = handle;
+    struct counter_path_parts parts;
+    WCHAR *explain = NULL, *next;
+    DWORD chars = 0, needed;
+    BOOL have_parts;
 
     TRACE("%p %d %p %p\n", handle, text, size, info);
 
@@ -968,25 +1043,54 @@ PDH_STATUS WINAPI PdhGetCounterInfoW( PDH_HCOUNTER handle, BOOLEAN text, LPDWORD
         LeaveCriticalSection( &pdh_handle_cs );
         return PDH_INVALID_ARGUMENT;
     }
-    if (*size < sizeof(PDH_COUNTER_INFO_W))
+
+    have_parts = counter->path && split_counter_path( counter->path, &parts );
+    if (!have_parts) memset( &parts, 0, sizeof(parts) );
+    if (text && counter->reg && perfreg_explain( counter->reg->index, NULL, &chars ) == PDH_MORE_DATA && chars)
     {
-        *size = sizeof(PDH_COUNTER_INFO_W);
+        if ((explain = malloc( chars * sizeof(WCHAR) )) && perfreg_explain( counter->reg->index, explain, &chars ))
+        {
+            free( explain );
+            explain = NULL;
+        }
+    }
+
+    needed = sizeof(PDH_COUNTER_INFO_W) + sizeof(WCHAR) *
+             ((counter->path ? wcslen( counter->path ) + 1 : 1) + wcslen( parts.machine ) + 1 + wcslen( parts.object ) + 1 +
+              wcslen( parts.instance ) + 1 + wcslen( parts.parent ) + 1 + wcslen( parts.counter ) + 1 +
+              (explain ? wcslen( explain ) + 1 : 0));
+    if (!info || *size < needed)
+    {
+        *size = needed;
         LeaveCriticalSection( &pdh_handle_cs );
+        free( explain );
         return PDH_MORE_DATA;
     }
 
     memset( info, 0, sizeof(PDH_COUNTER_INFO_W) );
-
+    info->dwLength        = needed;
     info->dwType          = counter->type;
+    info->CVersion        = PDH_CVERSION_WIN50;
     info->CStatus         = counter->status;
     info->lScale          = counter->scale;
     info->lDefaultScale   = counter->defaultscale;
     info->dwUserData      = counter->user;
     info->dwQueryUserData = counter->queryuser;
 
-    *size = sizeof(PDH_COUNTER_INFO_W);
+    next = (WCHAR *)(info + 1);
+    info->szFullPath = place_string( &next, counter->path ? counter->path : L"", FALSE );
+    info->szMachineName    = place_string( &next, parts.machine, TRUE );
+    info->szObjectName     = place_string( &next, parts.object, FALSE );
+    info->szInstanceName   = place_string( &next, parts.instance, TRUE );
+    info->szParentInstance = place_string( &next, parts.parent, TRUE );
+    info->dwInstanceIndex  = parts.index;
+    info->szCounterName    = place_string( &next, parts.counter, FALSE );
+    if (explain) info->szExplainText = place_string( &next, explain, FALSE );
+
+    *size = needed;
 
     LeaveCriticalSection( &pdh_handle_cs );
+    free( explain );
     return ERROR_SUCCESS;
 }
 

@@ -14,9 +14,11 @@
 #include <limits>
 namespace orosi::perfmon {
 namespace {
-enum Id{TreeId=100,ToolId,StatusId,ViewId,
+enum Id{TreeId=100,ToolId,StatusId,ViewId,ListId,
     // frame
     CmdExit=600,CmdCustomize,CmdAbout,CmdHelpTopics,CmdBack,CmdForward,CmdUp,CmdShowTree,
+    // Data Collector Sets and Reports
+    CmdNewSet=608,CmdStartSet,CmdStopSet,CmdDeleteSet,CmdSetProperties,CmdCollectorProperties,CmdRefresh,
     // Performance Monitor control (toolbar, menus and keys)
     CmdCurrent=620,CmdLogData,CmdGraphType,CmdLine,CmdHistogram,CmdReport,CmdAdd,CmdDelete,CmdHighlight,CmdCopy,CmdPaste,CmdProperties,
     CmdZoom,CmdFreeze,CmdUpdate,CmdSaveSettings,CmdSaveImage,CmdSaveData,CmdClear,CmdZoomTo,CmdShowSel,CmdHideSel,CmdScaleSel,CmdRemoveAll};
@@ -208,9 +210,15 @@ public:
     static PerfView* of(HWND w){return reinterpret_cast<PerfView*>(GetWindowLongPtrW(w,GWLP_USERDATA));}
     int selected(){return legend?ListView_GetNextItem(legend,-1,LVNI_SELECTED):-1;}
     std::vector<int> selectedRows(){std::vector<int> r;if(!legend)return r;for(int i=-1;(i=ListView_GetNextItem(legend,i,LVNI_SELECTED))>=0;)r.push_back(i);return r;}
-    void create(HWND parent,bool summary){
-        report=summary;
+    bool logView=false;                             // shows a run of a data collector set (Reports)
+    void create(HWND parent,bool summary,bool log=false){
+        report=summary;logView=log;
         h=CreateWindowExW(0,L"Orosi.PerfView",L"",WS_CHILD|WS_CLIPCHILDREN|(summary?WS_VISIBLE:0),0,0,10,10,parent,HMENU(INT_PTR(ViewId)),GetModuleHandleW(nullptr),this);
+    }
+    // Loads one log: every counter it holds and all its samples; the graph spans the log.
+    bool openLog(const Text& path,Text* error){
+        if(!chart.loadLog(path,error))return false;
+        highlight=false;fillLegend(chart.series.empty()?-1:0);layout();refresh();return true;
     }
     void build(){
         NONCLIENTMETRICSW m{sizeof(m)};SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(m),&m,0);font=CreateFontIndirectW(&m.lfMessageFont);
@@ -238,6 +246,7 @@ public:
         ListView_SetExtendedListViewStyle(legend,LVS_EX_CHECKBOXES|LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);
         const wchar_t* cols[]={L"Show",L"Color",L"Scale",L"Counter",L"Instance",L"Parent",L"Object",L"Computer"};int widths[]={60,62,60,150,75,75,150,125};
         for(int i=0;i<8;++i){LVCOLUMNW c{LVCF_TEXT|LVCF_WIDTH};c.pszText=const_cast<wchar_t*>(cols[i]);c.cx=widths[i];ListView_InsertColumn(legend,i,&c);}
+        if(logView){chart.settings.wrap=false;return;}  // filled by openLog; a log is not sampled
         addDefaultCounter(chart);chart.sample();fillLegend(0);
         SetTimer(h,1,UINT(chart.settings.interval*1000),nullptr);
     }
@@ -403,12 +412,104 @@ public:
         catch(...){MessageBoxW(hwnd,L"The operation could not complete.",L"Performance Monitor",MB_ICONERROR);}
         return msg==WM_CREATE?-1:0;}
     // Tab moves the focus between the console tree and the result pane, as in MMC.
-    bool cycleFocus(){HWND target=pane==Pane::Monitor?monitor.legend:pane==Pane::Empty?empty:nullptr;if(!target||!showTree)return false;
+    bool cycleFocus(){HWND target=pane==Pane::Monitor?monitor.legend:pane==Pane::Log?logView.legend:pane==Pane::Empty?empty:(pane==Pane::Overview?nullptr:list);
+        if(!target||!showTree)return false;
         HWND f=GetFocus();SetFocus(f==tree||IsChild(tree,f)?target:tree);return true;}
+    PerfView logView;
 private:
-    Target target;HWND tree{},tool{},status{},overview{},empty{};HIMAGELIST glyphs{},treeImages{};bool showTree=true;HFONT font{},bold{};HWND lastFocus{};
-    HTREEITEM root{},tools{},monitorNode{},sets{},reports{};int tree_w=190;
-    enum class Pane{Overview,Monitor,Empty} pane=Pane::Overview;
+    Target target;HWND tree{},tool{},status{},overview{},empty{},list{};HIMAGELIST glyphs{},treeImages{};bool showTree=true;HFONT font{},bold{};HWND lastFocus{};
+    HTREEITEM root{},tools{},monitorNode{},sets{},reports{},udSets{},sysSets{},udReports{},sysReports{};int tree_w=190;
+    // Sets: User Defined; Set: one set (its collectors); Runs: the reports of one set; Log: one report
+    enum class Pane{Overview,Monitor,Empty,Sets,Set,Runs,Log} pane=Pane::Overview;
+    struct Node{Pane pane;Text set,run;};
+    std::vector<std::pair<HTREEITEM,Node>> nodes;
+    Text currentSet;
+    const Node* nodeOf(HTREEITEM item) const{for(auto& [i,n]:nodes)if(i==item)return &n;return nullptr;}
+    HTREEITEM insert(HTREEITEM parent,const wchar_t* text,int image){TVINSERTSTRUCTW t{};t.hParent=parent;t.hInsertAfter=TVI_LAST;t.item.mask=TVIF_TEXT|TVIF_IMAGE|TVIF_SELECTEDIMAGE;
+        t.item.pszText=const_cast<wchar_t*>(text);t.item.iImage=t.item.iSelectedImage=image;return TreeView_InsertItem(tree,&t);}
+    void clearChildren(HTREEITEM parent){for(HTREEITEM c=TreeView_GetChild(tree,parent);c;){HTREEITEM next=TreeView_GetNextSibling(tree,c);TreeView_DeleteItem(tree,c);c=next;}}
+    // The user-defined sets under Data Collector Sets and, with their runs, under Reports.
+    void refreshSets(const Text& reselect=Text()){
+        HTREEITEM selected=TreeView_GetSelection(tree);const Node* was=nodeOf(selected);Text keepSet=reselect.empty()&&was?was->set:reselect;Pane keepPane=was?was->pane:pane;Text keepRun=was?was->run:Text();
+        bool onSetsRoot=selected==udSets,onReportsRoot=selected==udReports;
+        nodes.clear();clearChildren(udSets);clearChildren(udReports);HTREEITEM again=nullptr;
+        nodes.push_back({udSets,{Pane::Sets,{},{}}});nodes.push_back({udReports,{Pane::Runs,{},{}}});
+        for(auto& name:collectorSets()){
+            HTREEITEM s=insert(udSets,name.c_str(),3);nodes.push_back({s,{Pane::Set,name,{}}});
+            HTREEITEM r=insert(udReports,name.c_str(),3);nodes.push_back({r,{Pane::Runs,name,{}}});
+            if(!reselect.empty()&&!_wcsicmp(name.c_str(),reselect.c_str()))again=s;
+            else if(!keepSet.empty()&&!_wcsicmp(name.c_str(),keepSet.c_str()))again=keepPane==Pane::Set?s:(keepPane==Pane::Runs&&keepRun.empty()?r:again);
+            CollectorSet set;if(!loadCollectorSet(name,set))continue;
+            for(auto& run:collectorSetRuns(set)){Text leaf=run.substr(run.find_last_of(L'\\')+1);HTREEITEM n=insert(r,leaf.c_str(),2);nodes.push_back({n,{Pane::Log,name,run}});
+                if(keepPane==Pane::Log&&!_wcsicmp(run.c_str(),keepRun.c_str())&&reselect.empty())again=n;}
+        }
+        if(onSetsRoot)again=udSets;else if(onReportsRoot)again=udReports;
+        if(again){TreeView_EnsureVisible(tree,again);TreeView_SelectItem(tree,again);}
+        else if(was&&selected&&!TreeView_GetSelection(tree))TreeView_SelectItem(tree,sets);
+        if(TreeView_GetSelection(tree)==again&&again)select(again);
+    }
+    void columns(std::initializer_list<std::pair<const wchar_t*,int>> cols){
+        ListView_DeleteAllItems(list);while(ListView_DeleteColumn(list,0)){}
+        int i=0;for(auto& [t,w]:cols){LVCOLUMNW c{LVCF_TEXT|LVCF_WIDTH};c.pszText=const_cast<wchar_t*>(t);c.cx=w;ListView_InsertColumn(list,i++,&c);}}
+    void row(std::initializer_list<Text> cells){
+        int at=ListView_GetItemCount(list);int i=0;for(auto& c:cells){if(!i){LVITEMW it{LVIF_TEXT};it.iItem=at;it.pszText=const_cast<wchar_t*>(c.c_str());ListView_InsertItem(list,&it);}
+            else ListView_SetItemText(list,at,i,const_cast<wchar_t*>(c.c_str()));++i;}}
+    static Text stateText(const SetState& s){return s.running?L"Running":L"Stopped";}
+    void fillList(){
+        const Node* n=nodeOf(TreeView_GetSelection(tree));if(!n)return;int keep=ListView_GetNextItem(list,-1,LVNI_SELECTED);SendMessageW(list,WM_SETREDRAW,FALSE,0);
+        if(n->pane==Pane::Sets){columns({{L"Name",260},{L"Status",120}});for(auto& name:collectorSets())row({name,stateText(collectorSetState(name))});}
+        else if(n->pane==Pane::Set){columns({{L"Name",160},{L"Type",160},{L"Output",360}});CollectorSet set;
+            if(loadCollectorSet(n->set,set)){SetState st=collectorSetState(n->set);Text out=st.running&&!st.output.empty()?st.output:expandedRoot(set)+L"\\";
+                row({set.collector,L"Performance Counter",out});}}
+        else if(n->pane==Pane::Runs){columns({{L"Name",260},{L"Date Created",180}});
+            if(n->set.empty()){for(auto& name:collectorSets())row({name,L""});}
+            else{CollectorSet set;if(loadCollectorSet(n->set,set))for(auto& run:collectorSetRuns(set)){
+                WIN32_FILE_ATTRIBUTE_DATA a{};Text when;if(GetFileAttributesExW(run.c_str(),GetFileExInfoStandard,&a)){FILETIME lt{};SYSTEMTIME st{};FileTimeToLocalFileTime(&a.ftCreationTime,&lt);FileTimeToSystemTime(&lt,&st);
+                    wchar_t d[64]{},t[64]{};GetDateFormatW(LOCALE_USER_DEFAULT,DATE_SHORTDATE,&st,nullptr,d,64);GetTimeFormatW(LOCALE_USER_DEFAULT,0,&st,nullptr,t,64);when=Text(d)+L" "+t;}
+                row({run.substr(run.find_last_of(L'\\')+1),when});}}}
+        if(keep>=0&&keep<ListView_GetItemCount(list))ListView_SetItemState(list,keep,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+        SendMessageW(list,WM_SETREDRAW,TRUE,0);InvalidateRect(list,nullptr,TRUE);
+    }
+    // the set an action applies to: the selected set node, or the selected row of the User Defined list
+    Text actionSet(){
+        const Node* n=nodeOf(TreeView_GetSelection(tree));if(!n)return Text();
+        if(n->pane==Pane::Set||((n->pane==Pane::Runs||n->pane==Pane::Log)&&!n->set.empty()))return n->set;
+        if(n->pane==Pane::Sets&&GetFocus()==list){int r=ListView_GetNextItem(list,-1,LVNI_SELECTED);if(r>=0){wchar_t t[256]{};ListView_GetItemText(list,r,0,t,256);return t;}}
+        return Text();}
+    void setMenu(HMENU m,bool forList){
+        const Node* n=nodeOf(TreeView_GetSelection(tree));if(!n)return;Text s=actionSet();
+        if(n->pane==Pane::Sets&&(!forList||s.empty())){HMENU sub=CreatePopupMenu();AppendMenuW(sub,MF_STRING,CmdNewSet,L"&Data Collector Set");AppendMenuW(m,MF_POPUP,UINT_PTR(sub),L"&New");}
+        if(!s.empty()&&n->pane!=Pane::Log&&!(n->pane==Pane::Runs&&forList)){bool running=collectorSetState(s).running;
+            AppendMenuW(m,MF_STRING|(running?MF_GRAYED:0),CmdStartSet,L"&Start");AppendMenuW(m,MF_STRING|(running?0:MF_GRAYED),CmdStopSet,L"S&top");
+            AppendMenuW(m,MF_SEPARATOR,0,nullptr);AppendMenuW(m,MF_STRING|(running?MF_GRAYED:0),CmdDeleteSet,L"&Delete");
+            AppendMenuW(m,MF_STRING,CmdSetProperties,L"P&roperties");}
+        if(n->pane==Pane::Set&&forList&&ListView_GetNextItem(list,-1,LVNI_SELECTED)>=0){while(GetMenuItemCount(m)>0)DeleteMenu(m,0,MF_BYPOSITION);AppendMenuW(m,MF_STRING,CmdCollectorProperties,L"P&roperties");}
+        if(GetMenuItemCount(m)>0)AppendMenuW(m,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(m,MF_STRING,CmdRefresh,L"Re&fresh");}
+    void popup(HWND from,POINT p,bool forList){
+        HMENU m=CreatePopupMenu();setMenu(m,forList);if(GetMenuItemCount(m)>0)AppendMenuW(m,MF_SEPARATOR,0,nullptr);AppendMenuW(m,MF_STRING,CmdHelpTopics,L"&Help");
+        if(p.x==-1){RECT r{};GetWindowRect(from,&r);p={r.left+20,r.top+20};}
+        TrackPopupMenu(m,TPM_RIGHTBUTTON,p.x,p.y,0,h,nullptr);DestroyMenu(m);}
+    void setCommand(int id){
+        Text s=actionSet();
+        switch(id){
+        case CmdRefresh:refreshSets();fillList();return;
+        case CmdNewSet:{CollectorSet set;int action=2;if(!newCollectorSetWizard(h,set,action))return;saveCollectorSet(set);refreshSets(set.name);
+            if(action==0&&collectorSetProperties(h,set))saveCollectorSet(set);
+            else if(action==1)runCollectorSet(set.name,true);
+            fillList();return;}
+        }
+        if(s.empty())return;
+        switch(id){
+        case CmdStartSet:runCollectorSet(s,true);break;
+        case CmdStopSet:runCollectorSet(s,false);break;
+        case CmdDeleteSet:if(MessageBoxW(h,(L"Are you sure you want to delete \""+s+L"\"?").c_str(),L"Data Collector Set",MB_YESNO|MB_ICONWARNING)!=IDYES)return;
+            deleteCollectorSet(s);TreeView_SelectItem(tree,udSets);refreshSets();break;
+        case CmdSetProperties:{CollectorSet set;if(loadCollectorSet(s,set)&&collectorSetProperties(h,set))saveCollectorSet(set);break;}
+        case CmdCollectorProperties:{CollectorSet set;if(loadCollectorSet(s,set)&&collectorProperties(h,set))saveCollectorSet(set);break;}
+        }
+        refreshSets();fillList();
+    }
     HMENU menus(){
         HMENU bar=CreateMenu(),file=CreatePopupMenu(),action=CreatePopupMenu(),view=CreatePopupMenu(),window=CreatePopupMenu(),help=CreatePopupMenu();
         AppendMenuW(file,MF_STRING,CmdExit,L"E&xit");
@@ -420,6 +521,7 @@ private:
     void fillAction(HMENU m){
         while(GetMenuItemCount(m)>0)DeleteMenu(m,0,MF_BYPOSITION);
         if(pane==Pane::Monitor){AppendMenuW(m,MF_STRING,CmdAdd,L"&Add Counters...\tCtrl+N");AppendMenuW(m,MF_STRING,CmdProperties,L"P&roperties\tCtrl+Q");AppendMenuW(m,MF_SEPARATOR,0,nullptr);}
+        if(pane==Pane::Sets||pane==Pane::Set||pane==Pane::Runs||pane==Pane::Log){setMenu(m,false);AppendMenuW(m,MF_SEPARATOR,0,nullptr);}
         AppendMenuW(m,MF_STRING,CmdHelpTopics,L"&Help");}
     void build(){
         NONCLIENTMETRICSW m{sizeof(m)};SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(m),&m,0);font=CreateFontIndirectW(&m.lfMessageFont);LOGFONTW b=m.lfMessageFont;b.lfWeight=FW_BOLD;bold=CreateFontIndirectW(&b);
@@ -436,24 +538,37 @@ private:
         treeImages=ImageList_Create(16,16,ILC_COLOR32|ILC_MASK,4,0);
         HICON app=HICON(LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1),IMAGE_ICON,16,16,0));ImageList_AddIcon(treeImages,app);
         SHSTOCKICONINFO si{sizeof(si)};if(SUCCEEDED(SHGetStockIconInfo(SIID_FOLDER,SHGSI_ICON|SHGSI_SMALLICON,&si))){ImageList_AddIcon(treeImages,si.hIcon);DestroyIcon(si.hIcon);}
-        HIMAGELIST g=makeGlyphs();HICON chart=ImageList_GetIcon(g,GCurrent,ILD_NORMAL);ImageList_AddIcon(treeImages,chart);DestroyIcon(chart);ImageList_Destroy(g);
+        HIMAGELIST g=makeGlyphs();HICON chart=ImageList_GetIcon(g,GCurrent,ILD_NORMAL);ImageList_AddIcon(treeImages,chart);DestroyIcon(chart);
+        HICON logIcon=ImageList_GetIcon(g,GLog,ILD_NORMAL);ImageList_AddIcon(treeImages,logIcon);DestroyIcon(logIcon);ImageList_Destroy(g);   // 3: a data collector set
         TreeView_SetImageList(tree,treeImages,TVSIL_NORMAL);
-        auto add=[&](HTREEITEM parent,const wchar_t* text,int image){TVINSERTSTRUCTW t{};t.hParent=parent;t.hInsertAfter=TVI_LAST;t.item.mask=TVIF_TEXT|TVIF_IMAGE|TVIF_SELECTEDIMAGE;
-            t.item.pszText=const_cast<wchar_t*>(text);t.item.iImage=t.item.iSelectedImage=image;return TreeView_InsertItem(tree,&t);};
-        root=add(TVI_ROOT,L"Performance",0);tools=add(root,L"Monitoring Tools",1);monitorNode=add(tools,L"Performance Monitor",2);
-        sets=add(root,L"Data Collector Sets",1);add(sets,L"User Defined",1);add(sets,L"System",1);
-        reports=add(root,L"Reports",1);add(reports,L"User Defined",1);add(reports,L"System",1);
+        root=insert(TVI_ROOT,L"Performance",0);tools=insert(root,L"Monitoring Tools",1);monitorNode=insert(tools,L"Performance Monitor",2);
+        sets=insert(root,L"Data Collector Sets",1);udSets=insert(sets,L"User Defined",1);sysSets=insert(sets,L"System",1);
+        reports=insert(root,L"Reports",1);udReports=insert(reports,L"User Defined",1);sysReports=insert(reports,L"System",1);
         TreeView_Expand(tree,root,TVE_EXPAND);TreeView_Expand(tree,tools,TVE_EXPAND);
         overview=CreateWindowExW(0,L"Orosi.PerfOverview",L"",WS_CHILD|WS_VSCROLL,0,0,10,10,h,nullptr,GetModuleHandleW(nullptr),this);
         empty=CreateWindowExW(WS_EX_CLIENTEDGE,WC_LISTVIEWW,nullptr,WS_CHILD|LVS_REPORT|LVS_NOCOLUMNHEADER,0,0,10,10,h,nullptr,nullptr,nullptr);
         {LVCOLUMNW c{LVCF_WIDTH};c.cx=400;ListView_InsertColumn(empty,0,&c);}
+        list=CreateWindowExW(WS_EX_CLIENTEDGE,WC_LISTVIEWW,nullptr,WS_CHILD|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS,0,0,10,10,h,HMENU(INT_PTR(ListId)),nullptr,nullptr);
+        ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);SetWindowTheme(list,L"Explorer",nullptr);
         summary.create(overview,true);
         monitor.create(h,false);
+        logView.create(h,false,true);
+        refreshSets();
         TreeView_SelectItem(tree,root);select(root);
     }
     void select(HTREEITEM item){
-        pane=item==monitorNode?Pane::Monitor:(item==root?Pane::Overview:Pane::Empty);
+        const Node* n=nodeOf(item);
+        pane=item==monitorNode?Pane::Monitor:(item==root?Pane::Overview:(n?n->pane:Pane::Empty));
+        KillTimer(h,2);
+        if(pane==Pane::Log){Text log=runLogFile(n->run),error;SetState st=collectorSetState(n->set);
+            bool collecting=st.running&&!_wcsicmp(st.output.c_str(),n->run.c_str());
+            if(collecting||log.empty()||!logView.openLog(log,&error)){pane=Pane::Empty;ListView_DeleteAllItems(empty);
+                Text note=collecting?L"Collecting data. The report is available when the data collector set stops.":(log.empty()?L"This report holds no performance counter log.":error);
+                LVITEMW it{LVIF_TEXT};it.pszText=note.data();ListView_InsertItem(empty,&it);}}
+        else if(pane==Pane::Empty)ListView_DeleteAllItems(empty);
+        if(pane==Pane::Sets||pane==Pane::Set||pane==Pane::Runs){fillList();if(pane!=Pane::Runs)SetTimer(h,2,2000,nullptr);}   // the status follows the service
         ShowWindow(monitor.h,pane==Pane::Monitor?SW_SHOW:SW_HIDE);ShowWindow(overview,pane==Pane::Overview?SW_SHOW:SW_HIDE);ShowWindow(empty,pane==Pane::Empty?SW_SHOW:SW_HIDE);
+        ShowWindow(logView.h,pane==Pane::Log?SW_SHOW:SW_HIDE);ShowWindow(list,pane==Pane::Sets||pane==Pane::Set||pane==Pane::Runs?SW_SHOW:SW_HIDE);
         SendMessageW(tool,TB_ENABLEBUTTON,CmdUp,item!=root);layout();
         SendMessageW(status,SB_SETTEXTW,0,LPARAM(pane==Pane::Empty?L"":L"Done"));
     }
@@ -461,7 +576,7 @@ private:
         RECT r{};GetClientRect(h,&r);RECT tr{},sr{};GetWindowRect(tool,&tr);GetWindowRect(status,&sr);SendMessageW(tool,TB_AUTOSIZE,0,0);SendMessageW(status,WM_SIZE,0,0);
         int top=tr.bottom-tr.top+2,bottom=r.bottom-(sr.bottom-sr.top);int left=showTree?tree_w:0;
         ShowWindow(tree,showTree?SW_SHOW:SW_HIDE);if(showTree)MoveWindow(tree,2,top,tree_w-6,bottom-top-2,TRUE);
-        for(HWND w:{monitor.h,overview,empty})MoveWindow(w,left,top,r.right-left-2,bottom-top-2,TRUE);
+        for(HWND w:{monitor.h,overview,empty,list,logView.h})MoveWindow(w,left,top,r.right-left-2,bottom-top-2,TRUE);
     }
     LRESULT dispatch(UINT msg,WPARAM w,LPARAM l){
         switch(msg){
@@ -474,6 +589,17 @@ private:
         case WM_INITMENUPOPUP:if(HMENU(w)==GetSubMenu(GetMenu(h),1))fillAction(HMENU(w));return 0;
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);
             if(n->idFrom==TreeId&&n->code==TVN_SELCHANGEDW){select(reinterpret_cast<NMTREEVIEWW*>(n)->itemNew.hItem);return 0;}
+            // context menus of the tree nodes and of the list rows; a double-click opens a set or a collector
+            if(n->idFrom==TreeId&&n->code==NM_RCLICK){TVHITTESTINFO hit{};GetCursorPos(&hit.pt);POINT screen=hit.pt;ScreenToClient(tree,&hit.pt);
+                if(HTREEITEM at=TreeView_HitTest(tree,&hit)){TreeView_SelectItem(tree,at);if(nodeOf(at))popup(tree,screen,false);}return 1;}
+            if(n->idFrom==ListId&&n->code==NM_RCLICK){POINT p{};GetCursorPos(&p);popup(list,p,true);return 1;}
+            if(n->idFrom==ListId&&n->code==NM_DBLCLK){int r=ListView_GetNextItem(list,-1,LVNI_SELECTED);if(r<0)return 0;
+                if(pane==Pane::Set)setCommand(CmdCollectorProperties);
+                else if(pane==Pane::Sets||pane==Pane::Runs){wchar_t t[256]{};ListView_GetItemText(list,r,0,t,256);HTREEITEM sel=TreeView_GetSelection(tree);
+                    for(HTREEITEM c=TreeView_GetChild(tree,sel);c;c=TreeView_GetNextSibling(tree,c)){wchar_t name[256]{};TVITEMW it{TVIF_TEXT};it.hItem=c;it.pszText=name;it.cchTextMax=256;
+                        if(TreeView_GetItem(tree,&it)&&!_wcsicmp(name,t)){TreeView_Expand(tree,sel,TVE_EXPAND);TreeView_SelectItem(tree,c);break;}}}
+                return 0;}
+            if(n->idFrom==ListId&&n->code==LVN_KEYDOWN&&reinterpret_cast<NMLVKEYDOWN*>(n)->wVKey==VK_DELETE&&pane==Pane::Sets){setCommand(CmdDeleteSet);return 0;}
             if(n->code==TTN_GETDISPINFOW){auto t=reinterpret_cast<NMTTDISPINFOW*>(n);
                 static const std::pair<int,const wchar_t*> tips[]={{CmdBack,L"Back"},{CmdForward,L"Forward"},{CmdUp,L"Up one level"},{CmdShowTree,L"Show/Hide Console Tree"},{CmdHelpTopics,L"Help"}};
                 for(auto& [id,tip]:tips)if(int(t->hdr.idFrom)==id){t->lpszText=const_cast<wchar_t*>(tip);break;}return 0;}
@@ -485,7 +611,15 @@ private:
             case CmdUp:{HTREEITEM cur=TreeView_GetSelection(tree),parent=cur?TreeView_GetParent(tree,cur):nullptr;if(parent)TreeView_SelectItem(tree,parent);return 0;}
             case CmdAbout:MessageBoxW(h,L"Performance Monitor\nOrosi Management Console",L"About",MB_ICONINFORMATION);return 0;
             case CmdHelpTopics:case CmdCustomize:return 0;
-            default:if(id>=CmdCurrent&&id<=CmdRemoveAll&&pane==Pane::Monitor)monitor.command(id);return 0;}}
+            default:if(id>=CmdNewSet&&id<=CmdRefresh){setCommand(id);return 0;}
+                if(id>=CmdCurrent&&id<=CmdRemoveAll&&pane==Pane::Monitor)monitor.command(id);
+                else if(id>=CmdCurrent&&id<=CmdRemoveAll&&pane==Pane::Log)logView.command(id);
+                return 0;}}
+        case WM_TIMER:if(w==2&&(pane==Pane::Sets||pane==Pane::Set)&&GetForegroundWindow()==h)fillList();return 0;
+        case WM_CONTEXTMENU:{POINT p{GET_X_LPARAM(l),GET_Y_LPARAM(l)};   // Shift+F10 and the menu key on the tree or the list
+            if(HWND(w)==tree&&nodeOf(TreeView_GetSelection(tree))){if(p.x==-1){RECT r{};if(TreeView_GetItemRect(tree,TreeView_GetSelection(tree),&r,TRUE)){p={r.left,r.bottom};ClientToScreen(tree,&p);}}popup(tree,p,false);return 0;}
+            if(HWND(w)==list){if(p.x==-1){int r=ListView_GetNextItem(list,-1,LVNI_SELECTED);RECT rc{};if(r>=0&&ListView_GetItemRect(list,r,&rc,LVIR_LABEL)){p={rc.left,rc.bottom};ClientToScreen(list,&p);}}popup(list,p,true);return 0;}
+            break;}
         case WM_DESTROY:if(font)DeleteObject(font);if(bold)DeleteObject(bold);if(glyphs)ImageList_Destroy(glyphs);if(treeImages)ImageList_Destroy(treeImages);PostQuitMessage(0);return 0;
         }
         return DefWindowProcW(h,msg,w,l);

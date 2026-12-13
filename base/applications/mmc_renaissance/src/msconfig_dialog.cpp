@@ -104,7 +104,10 @@ BootConfig readBootConfig(){
         BootEntryConfig b{id};BCD_VALUE d{};wchar_t g[40]{};BcdGuidToString(&id,g,std::size(g));
         b.description=BcdGetElement(s.p,&id,BCDE_LIBRARY_DESCRIPTION,&d)==ERROR_SUCCESS&&d.String?Text(d.String):Text(g);BcdFreeValue(&d);
         bcdInteger(s.p,id,BCDE_OSLOADER_SAFEBOOT,b.safe);b.altShell=bcdBool(s.p,id,BCDE_OSLOADER_SAFEBOOTALTSHELL);b.quiet=bcdBool(s.p,id,BCDE_OSLOADER_QUIETBOOT);
-        b.bootlog=bcdBool(s.p,id,BCDE_OSLOADER_BOOTLOG);b.basevideo=bcdBool(s.p,id,BCDE_OSLOADER_BASEVIDEO);b.sos=bcdBool(s.p,id,BCDE_OSLOADER_SOS);c.entries.push_back(std::move(b));}
+        b.bootlog=bcdBool(s.p,id,BCDE_OSLOADER_BOOTLOG);b.basevideo=bcdBool(s.p,id,BCDE_OSLOADER_BASEVIDEO);b.sos=bcdBool(s.p,id,BCDE_OSLOADER_SOS);
+        bcdInteger(s.p,id,BCDE_OSLOADER_NUMPROC,b.numproc);bcdInteger(s.p,id,BCDE_OSLOADER_MAXMEM,b.maxmem);b.pcilock=bcdBool(s.p,id,BCDE_OSLOADER_PCILOCK);b.debug=bcdBool(s.p,id,BCDE_OSLOADER_DEBUG);
+        ULONGLONG kind=0;if(bcdInteger(s.p,id,BCDE_LIBRARY_DEBUGGER_TYPE,kind))b.debugType=int(kind);bcdInteger(s.p,id,BCDE_LIBRARY_DEBUGGER_PORT,b.port);bcdInteger(s.p,id,BCDE_LIBRARY_DEBUGGER_BAUDRATE,b.baud);bcdInteger(s.p,id,BCDE_LIBRARY_DEBUGGER_CHANNEL,b.channel);
+        BCD_VALUE u{};if(BcdGetElement(s.p,&id,BCDE_LIBRARY_DEBUGGER_USBTARGET,&u)==ERROR_SUCCESS&&u.String)b.usbTarget=u.String;BcdFreeValue(&u);c.entries.push_back(std::move(b));}
     return c;
 }
 bool writeBootConfig(const BootConfig& c){
@@ -118,46 +121,93 @@ bool writeBootConfig(const BootConfig& c){
         if(safe!=b.safe){any=true;if(b.safe==~0ull){e=BcdDeleteElement(s.p,&b.id,BCDE_OSLOADER_SAFEBOOT);if(e==ERROR_NOT_FOUND)e=ERROR_SUCCESS;}
             else{BCD_VALUE v{};v.Format=BCD_FORMAT_INTEGER;v.Integer=b.safe;e=BcdSetElement(s.p,&b.id,BCDE_OSLOADER_SAFEBOOT,&v);}}
         const std::pair<ULONG,bool> flags[]={{BCDE_OSLOADER_SAFEBOOTALTSHELL,b.altShell},{BCDE_OSLOADER_QUIETBOOT,b.quiet},{BCDE_OSLOADER_BOOTLOG,b.bootlog},{BCDE_OSLOADER_BASEVIDEO,b.basevideo},{BCDE_OSLOADER_SOS,b.sos}};
-        for(auto& [el,on]:flags){if(e)break;if(on!=bcdBool(s.p,b.id,el)){any=true;e=writeBool(s.p,b.id,el,on);}}}
+        for(auto& [el,on]:flags){if(e)break;if(on!=bcdBool(s.p,b.id,el)){any=true;e=writeBool(s.p,b.id,el,on);}}
+        const std::pair<ULONG,bool> advancedFlags[]={{BCDE_OSLOADER_PCILOCK,b.pcilock},{BCDE_OSLOADER_DEBUG,b.debug}};
+        for(auto& [el,on]:advancedFlags){if(e)break;if(on!=bcdBool(s.p,b.id,el)){any=true;e=writeBool(s.p,b.id,el,on);}}
+        const std::pair<ULONG,ULONGLONG> numbers[]={{BCDE_OSLOADER_NUMPROC,b.numproc},{BCDE_OSLOADER_MAXMEM,b.maxmem},{BCDE_LIBRARY_DEBUGGER_PORT,b.port},{BCDE_LIBRARY_DEBUGGER_BAUDRATE,b.baud},{BCDE_LIBRARY_DEBUGGER_CHANNEL,b.channel},{BCDE_LIBRARY_DEBUGGER_TYPE,b.debugType<0?0:ULONGLONG(b.debugType)+1}};
+        for(auto& [el,n]:numbers){if(e)break;ULONGLONG old=0;bool had=bcdInteger(s.p,b.id,el,old);ULONGLONG want=el==BCDE_LIBRARY_DEBUGGER_TYPE?(n?n-1:0):n;bool wantSet=n!=0;
+            if(wantSet&&(!had||old!=want)){any=true;BCD_VALUE v{};v.Format=BCD_FORMAT_INTEGER;v.Integer=want;e=BcdSetElement(s.p,&b.id,el,&v);}
+            else if(!wantSet&&had){any=true;e=BcdDeleteElement(s.p,&b.id,el);if(e==ERROR_NOT_FOUND)e=ERROR_SUCCESS;}}
+        if(!e){BCD_VALUE u{};Text old;if(BcdGetElement(s.p,&b.id,BCDE_LIBRARY_DEBUGGER_USBTARGET,&u)==ERROR_SUCCESS&&u.String)old=u.String;BcdFreeValue(&u);
+            if(old!=b.usbTarget){any=true;if(b.usbTarget.empty()){e=BcdDeleteElement(s.p,&b.id,BCDE_LIBRARY_DEBUGGER_USBTARGET);if(e==ERROR_NOT_FOUND)e=ERROR_SUCCESS;}
+                else{BCD_VALUE v{};v.Format=BCD_FORMAT_STRING;v.String=const_cast<PWSTR>(b.usbTarget.c_str());v.Length=ULONG(b.usbTarget.size()+1);e=BcdSetElement(s.p,&b.id,BCDE_LIBRARY_DEBUGGER_USBTARGET,&v);}}}}
     if(!e&&any)e=BcdFlushStore(s.p);
     if(e)throw Failure{L"Write the boot configuration",e,false};return any;
 }
 namespace {
-struct BootPage{BootConfig cfg;Text error;bool loaded=false;};
+struct BootPage{BootConfig cfg;Text error;bool loaded=false,filling=false;};
 void fillBoot(HWND h,BootPage& p,int select=-1){
     SendDlgItemMessageW(h,2101,LB_RESETCONTENT,0,0);auto& c=p.cfg;
     for(size_t i=0;i<c.entries.size();++i){auto& b=c.entries[i];bool cur=c.haveCurrent&&IsEqualGUID(b.id,c.current),def=IsEqualGUID(b.id,c.def)!=FALSE;
         Text label=b.description+(cur?L" (Current OS)":L"")+(def?(cur?L"; Default OS":L" : Default OS"):L"");SendDlgItemMessageW(h,2101,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
         if(select<0&&(cur||def))select=int(i);}
-    SendDlgItemMessageW(h,2101,LB_SETCURSEL,select<0?0:select,0);SetDlgItemInt(h,2103,UINT(c.timeout),FALSE);
+    SendDlgItemMessageW(h,2101,LB_SETCURSEL,select<0?0:select,0);p.filling=true;SetDlgItemInt(h,2103,UINT(c.timeout),FALSE);p.filling=false;
 }
 BootEntryConfig* bootSelected(HWND h,BootPage& p){int i=int(SendDlgItemMessageW(h,2101,LB_GETCURSEL,0,0));return i>=0&&size_t(i)<p.cfg.entries.size()?&p.cfg.entries[i]:nullptr;}
 void showBootEntry(HWND h,BootPage& p){
     auto b=bootSelected(h,p);bool safe=b&&b->safe!=~0ull;CheckDlgButton(h,2104,safe);
-    CheckRadioButton(h,2105,2107,safe&&b->safe==BCD_SAFEBOOT_NETWORK?2107:safe&&b->altShell?2106:2105);for(int id:{2105,2106,2107})EnableWindow(GetDlgItem(h,id),safe);
+    CheckRadioButton(h,2105,2115,safe&&b->safe==BCD_SAFEBOOT_NETWORK?2107:safe&&b->safe==BCD_SAFEBOOT_DSREPAIR?2115:safe&&b->altShell?2106:2105);for(int id:{2105,2106,2107,2115})EnableWindow(GetDlgItem(h,id),safe);
+    bool current=b&&p.cfg.haveCurrent&&IsEqualGUID(b->id,p.cfg.current),def=b&&IsEqualGUID(b->id,p.cfg.def);EnableWindow(GetDlgItem(h,2114),b&&!current&&!def);EnableWindow(GetDlgItem(h,2102),b&&!def);EnableWindow(GetDlgItem(h,2113),b!=nullptr);
     CheckDlgButton(h,2108,b&&b->quiet);CheckDlgButton(h,2109,b&&b->bootlog);CheckDlgButton(h,2110,b&&b->basevideo);CheckDlgButton(h,2111,b&&b->sos);
 }
 void readBootControls(HWND h,BootPage& p){auto b=bootSelected(h,p);if(!b)return;
-    b->safe=IsDlgButtonChecked(h,2104)?(IsDlgButtonChecked(h,2107)?BCD_SAFEBOOT_NETWORK:BCD_SAFEBOOT_MINIMAL):~0ull;b->altShell=IsDlgButtonChecked(h,2104)&&IsDlgButtonChecked(h,2106);
+    b->safe=IsDlgButtonChecked(h,2104)?(IsDlgButtonChecked(h,2107)?BCD_SAFEBOOT_NETWORK:IsDlgButtonChecked(h,2115)?BCD_SAFEBOOT_DSREPAIR:BCD_SAFEBOOT_MINIMAL):~0ull;b->altShell=IsDlgButtonChecked(h,2104)&&IsDlgButtonChecked(h,2106);
     b->quiet=IsDlgButtonChecked(h,2108);b->bootlog=IsDlgButtonChecked(h,2109);b->basevideo=IsDlgButtonChecked(h,2110);b->sos=IsDlgButtonChecked(h,2111);}
+// BOOT Advanced Options: processors, maximum memory, PCI lock, kernel debugger and its global settings, as on Windows 11.
+BootEntryConfig& advancedEntry(HWND h){return *reinterpret_cast<BootEntryConfig*>(GetWindowLongPtrW(h,DWLP_USER));}
+void advancedEnable(HWND h){
+    EnableWindow(GetDlgItem(h,2502),IsDlgButtonChecked(h,2501));EnableWindow(GetDlgItem(h,2504),IsDlgButtonChecked(h,2503));EnableWindow(GetDlgItem(h,2505),IsDlgButtonChecked(h,2503));
+    bool debug=IsDlgButtonChecked(h,2507)==BST_CHECKED;for(int id:{2508,2510,2512,2515})EnableWindow(GetDlgItem(h,id),debug);
+    EnableWindow(GetDlgItem(h,2509),debug&&IsDlgButtonChecked(h,2508));EnableWindow(GetDlgItem(h,2511),debug&&IsDlgButtonChecked(h,2510));EnableWindow(GetDlgItem(h,2513),debug&&IsDlgButtonChecked(h,2512));EnableWindow(GetDlgItem(h,2514),debug&&IsDlgButtonChecked(h,2512));}
+INT_PTR CALLBACK advancedProc(HWND h,UINT m,WPARAM w,LPARAM l){
+    if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);auto& b=advancedEntry(h);SYSTEM_INFO si{};GetSystemInfo(&si);MEMORYSTATUSEX ms{sizeof(ms)};GlobalMemoryStatusEx(&ms);
+        HWND procs=GetDlgItem(h,2502);for(DWORD i=1;i<=std::max<DWORD>(1,si.dwNumberOfProcessors);++i)SendMessageW(procs,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(std::to_wstring(i).c_str()));
+        CheckDlgButton(h,2501,b.numproc?BST_CHECKED:BST_UNCHECKED);SendMessageW(procs,CB_SETCURSEL,b.numproc?std::min<WPARAM>(b.numproc,si.dwNumberOfProcessors)-1:0,0);
+        CheckDlgButton(h,2503,b.maxmem?BST_CHECKED:BST_UNCHECKED);SendDlgItemMessageW(h,2505,UDM_SETRANGE32,0,LPARAM(std::max<ULONGLONG>(1,ms.ullTotalPhys/(1024*1024))));SetDlgItemInt(h,2504,UINT(b.maxmem),FALSE);
+        CheckDlgButton(h,2506,b.pcilock?BST_CHECKED:BST_UNCHECKED);CheckDlgButton(h,2507,b.debug?BST_CHECKED:BST_UNCHECKED);
+        HWND ports=GetDlgItem(h,2509);for(auto t:{L"COM1",L"COM2",L"COM3",L"COM4",L"1394",L"USB",L"NET"})SendMessageW(ports,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(t));
+        int portIndex=b.debugType==1?4:b.debugType==2?5:b.debugType==3?6:b.port?int(std::min<ULONGLONG>(b.port,4))-1:0;SendMessageW(ports,CB_SETCURSEL,portIndex,0);CheckDlgButton(h,2508,(b.debugType>=0||b.port)?BST_CHECKED:BST_UNCHECKED);
+        HWND bauds=GetDlgItem(h,2511);int baudIndex=0;const ULONGLONG rates[]={9600,19200,38400,57600,115200};for(size_t i=0;i<std::size(rates);++i){SendMessageW(bauds,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(std::to_wstring(rates[i]).c_str()));if(b.baud==rates[i])baudIndex=int(i);}
+        SendMessageW(bauds,CB_SETCURSEL,baudIndex,0);CheckDlgButton(h,2510,b.baud?BST_CHECKED:BST_UNCHECKED);
+        SendDlgItemMessageW(h,2514,UDM_SETRANGE32,0,62);SetDlgItemInt(h,2513,UINT(b.channel),FALSE);CheckDlgButton(h,2512,b.channel?BST_CHECKED:BST_UNCHECKED);
+        SetDlgItemTextW(h,2515,b.usbTarget.c_str());SendDlgItemMessageW(h,2515,EM_LIMITTEXT,64,0);advancedEnable(h);return TRUE;}
+    if(m==WM_COMMAND){int id=LOWORD(w);
+        if((id==2501||id==2503||id==2506||id==2507||id==2508||id==2510||id==2512)&&HIWORD(w)==BN_CLICKED){advancedEnable(h);return TRUE;}
+        if(id==IDOK){auto& b=advancedEntry(h);BOOL ok=FALSE;
+            b.numproc=IsDlgButtonChecked(h,2501)?ULONGLONG(SendDlgItemMessageW(h,2502,CB_GETCURSEL,0,0))+1:0;
+            UINT mem=GetDlgItemInt(h,2504,&ok,FALSE);b.maxmem=IsDlgButtonChecked(h,2503)&&ok?mem:0;b.pcilock=IsDlgButtonChecked(h,2506)==BST_CHECKED;b.debug=IsDlgButtonChecked(h,2507)==BST_CHECKED;
+            if(b.debug&&IsDlgButtonChecked(h,2508)){int i=int(SendDlgItemMessageW(h,2509,CB_GETCURSEL,0,0));b.debugType=i<4?0:i==4?1:i==5?2:3;b.port=i<4?ULONGLONG(i)+1:0;}else{b.debugType=-1;b.port=0;}
+            b.baud=b.debug&&IsDlgButtonChecked(h,2510)?ULONGLONG(std::array<ULONGLONG,5>{9600,19200,38400,57600,115200}[std::clamp<int>(int(SendDlgItemMessageW(h,2511,CB_GETCURSEL,0,0)),0,4)]):0;
+            UINT ch=GetDlgItemInt(h,2513,&ok,FALSE);b.channel=b.debug&&IsDlgButtonChecked(h,2512)&&ok?ch:0;
+            wchar_t target[65]{};GetDlgItemTextW(h,2515,target,65);b.usbTarget=b.debug?target:L"";EndDialog(h,IDOK);return TRUE;}
+        if(id==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}}
+    return FALSE;
+}
 INT_PTR CALLBACK bootPage(HWND h,UINT m,WPARAM w,LPARAM l){
     auto page=reinterpret_cast<BootPage*>(GetPropW(h,L"OrosiBoot"));
     if(m==WM_INITDIALOG){bindSheet(h,l);page=new BootPage;SetPropW(h,L"OrosiBoot",page);
         try{page->cfg=readBootConfig();page->loaded=true;}catch(const Failure& f){page->error=describe(f);}
-        if(!page->loaded){SetDlgItemTextW(h,2112,page->error.c_str());for(int id=2101;id<=2111;++id)EnableWindow(GetDlgItem(h,id),FALSE);return TRUE;}
-        SetDlgItemTextW(h,2112,(L"Boot store: "+page->cfg.store+L". Changes take effect at the next restart.").c_str());fillBoot(h,*page);showBootEntry(h,*page);return TRUE;}
+        if(!page->loaded){MessageBoxW(h,page->error.c_str(),L"System Configuration",MB_ICONWARNING);for(int id=2101;id<=2116;++id)EnableWindow(GetDlgItem(h,id),FALSE);return TRUE;}
+        CheckDlgButton(h,2116,stateValue(L"BootPermanent",0)?BST_CHECKED:BST_UNCHECKED);fillBoot(h,*page);showBootEntry(h,*page);return TRUE;}
     if(m==WM_DESTROY){delete page;RemovePropW(h,L"OrosiBoot");return FALSE;}
     if(!page||!page->loaded)return FALSE;
     if(m==WM_COMMAND){int id=LOWORD(w);
         if(id==2101&&HIWORD(w)==LBN_SELCHANGE){showBootEntry(h,*page);return TRUE;}
         if(id==2102){if(auto b=bootSelected(h,*page)){int i=int(b-page->cfg.entries.data());page->cfg.def=b->id;fillBoot(h,*page,i);changed(h);}return TRUE;}
-        if(id==2104){bool safe=IsDlgButtonChecked(h,2104);for(int r:{2105,2106,2107})EnableWindow(GetDlgItem(h,r),safe);}
-        if(id>=2104&&id<=2111){readBootControls(h,*page);changed(h);}
-        if(id==2103&&HIWORD(w)==EN_CHANGE)changed(h);return TRUE;}
+        if(id==2104){bool safe=IsDlgButtonChecked(h,2104);for(int r:{2105,2106,2107,2115})EnableWindow(GetDlgItem(h,r),safe);}
+        if((id>=2104&&id<=2111)||id==2115){readBootControls(h,*page);changed(h);}
+        if(id==2116&&HIWORD(w)==BN_CLICKED){changed(h);return TRUE;}
+        if(id==2113){if(auto b=bootSelected(h,*page)){BootEntryConfig copy=*b;if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(25),h,advancedProc,reinterpret_cast<LPARAM>(&copy))==IDOK){*b=copy;changed(h);}}return TRUE;}
+        if(id==2114){if(auto b=bootSelected(h,*page)){if(MessageBoxW(h,(L"Delete the boot entry \""+b->description+L"\"? The operating system it starts is not removed.").c_str(),L"System Configuration",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){
+                try{Store s;GUID bootmgr{};openSystemStore(s,bootmgr);DWORD e=BcdDeleteObject(s.p,&b->id);if(!e)e=BcdFlushStore(s.p);if(e)throw Failure{L"Delete the boot entry",e,false};
+                    page->cfg.entries.erase(page->cfg.entries.begin()+(b-page->cfg.entries.data()));fillBoot(h,*page);showBootEntry(h,*page);sheetOf(h)->restart=true;}
+                catch(const Failure& f){report(h,f);}}}return TRUE;}
+        if(id==2103&&HIWORD(w)==EN_CHANGE&&!page->filling)changed(h);return TRUE;}
     if(m==WM_NOTIFY&&applying(l)){
         BOOL ok=FALSE;UINT t=GetDlgItemInt(h,2103,&ok,FALSE);
         if(!ok||t>999){MessageBoxW(h,L"The timeout must be between 0 and 999 seconds.",L"System Configuration",MB_ICONWARNING);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}
         page->cfg.timeout=t;
+        if(IsDlgButtonChecked(h,2116)&&!stateValue(L"BootPermanent",0)){if(MessageBoxW(h,L"You have chosen to make all boot settings permanent. These settings will not be reverted by the Normal startup selection and cannot be undone from System Configuration. Continue?",L"System Configuration",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES){SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);return TRUE;}setStateValue(L"BootPermanent",1);}
         try{if(writeBootConfig(page->cfg))sheetOf(h)->restart=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
         catch(const Failure& f){report(h,f);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID_NOCHANGEPAGE);}return TRUE;}
     return FALSE;
@@ -221,7 +271,7 @@ INT_PTR CALLBACK servicesPage(HWND h,UINT m,WPARAM w,LPARAM l){
 }
 INT_PTR CALLBACK startupPage(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_INITDIALOG){bindSheet(h,l);return TRUE;}
-    if(m==WM_COMMAND&&LOWORD(w)==2301){launchSystemTool(h,L"taskmgr.exe",L"/0 /startup");return TRUE;}
+    if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->idFrom==2301&&(reinterpret_cast<NMHDR*>(l)->code==NM_CLICK||reinterpret_cast<NMHDR*>(l)->code==NM_RETURN)){launchSystemTool(h,L"taskmgr.exe",L"/0 /startup");return TRUE;}
     return FALSE;
 }
 struct Tool{const wchar_t* name;const wchar_t* description;const wchar_t* program;const wchar_t* args;};

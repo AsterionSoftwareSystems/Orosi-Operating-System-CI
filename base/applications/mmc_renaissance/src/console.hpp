@@ -150,7 +150,8 @@ void exportPfx(const Target&,const Row&,const Text& file,const Text& password,bo
 size_t importPfx(const Target&,const Text& store,const Text& file,const Text& password,bool exportable=false); // keys stay non-exportable unless asked, as the Windows wizard
 bool certificateCommand(HWND owner,const Target&,const Row&,int command); // 0 delete, 1 export PFX, 2 import PFX; true when the store changed
 // msconfig_dialog.cpp: System Configuration state shared by the dialog and the tests.
-struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;};
+struct BootEntryConfig{GUID id;Text description;ULONGLONG safe=~0ull;bool altShell=false,quiet=false,bootlog=false,basevideo=false,sos=false;
+    ULONGLONG numproc=0,maxmem=0,port=0,baud=0,channel=0;bool pcilock=false,debug=false;int debugType=-1;Text usbTarget;}; // Advanced options: 0 / -1 / empty = element absent
 struct BootConfig{std::vector<BootEntryConfig> entries;GUID def{},current{};bool haveCurrent=false;ULONGLONG timeout=30;Text store;};
 BootConfig readBootConfig();
 bool writeBootConfig(const BootConfig&); // true when the store changed

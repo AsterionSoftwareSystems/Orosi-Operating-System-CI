@@ -441,6 +441,7 @@ BooleanSwitch(ULONG Element)
         case BCDE_OSLOADER_SOS:       return "SOS";
         case BCDE_OSLOADER_BASEVIDEO: return "BASEVIDEO";
         case BCDE_OSLOADER_QUIETBOOT: return "NOGUIBOOT";
+        case BCDE_OSLOADER_PCILOCK:   return "PCILOCK";
         default:                      return NULL;
     }
 }
@@ -449,13 +450,16 @@ static BOOL
 IsKnownToken(PCSTR Token)
 {
     static const ULONG Booleans[] = { BCDE_OSLOADER_DEBUG, BCDE_OSLOADER_ONECPU, BCDE_OSLOADER_BOOTLOG,
-                                      BCDE_OSLOADER_SOS, BCDE_OSLOADER_BASEVIDEO, BCDE_OSLOADER_QUIETBOOT };
+                                      BCDE_OSLOADER_SOS, BCDE_OSLOADER_BASEVIDEO, BCDE_OSLOADER_QUIETBOOT,
+                                      BCDE_OSLOADER_PCILOCK };
     ULONG i;
 
     for (i = 0; i < RTL_NUMBER_OF(Booleans); i++)
         if (TokenIs(Token, BooleanSwitch(Booleans[i]), FALSE))
             return TRUE;
-    return TokenIs(Token, "SAFEBOOT:", TRUE) || TokenIs(Token, "NUMPROC=", TRUE);
+    return TokenIs(Token, "SAFEBOOT:", TRUE) || TokenIs(Token, "NUMPROC=", TRUE) || TokenIs(Token, "MAXMEM=", TRUE) ||
+           TokenIs(Token, "DEBUGPORT=", TRUE) || TokenIs(Token, "BAUDRATE=", TRUE) || TokenIs(Token, "CHANNEL=", TRUE) ||
+           TokenIs(Token, "USBTARGET=", TRUE);
 }
 
 /* Reads the entry's options text: Options= of its section, or the text after
@@ -600,6 +604,43 @@ EntryGet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, PBCD_VALUE Value)
             Value->Integer = strtoul(Options.Tokens[Token] + (Options.Tokens[Token][0] == '/') + 8, NULL, 10);
             break;
 
+        case BCDE_OSLOADER_MAXMEM:
+        case BCDE_LIBRARY_DEBUGGER_BAUDRATE:
+        case BCDE_LIBRARY_DEBUGGER_CHANNEL:
+            Name = Element == BCDE_OSLOADER_MAXMEM ? "MAXMEM=" : Element == BCDE_LIBRARY_DEBUGGER_BAUDRATE ? "BAUDRATE=" : "CHANNEL=";
+            Token = FindToken(&Options, Name, TRUE);
+            if (Token < 0)
+                return ERROR_NOT_FOUND;
+            Value->Integer = strtoul(Options.Tokens[Token] + (Options.Tokens[Token][0] == '/') + strlen(Name), NULL, 10);
+            break;
+
+        case BCDE_LIBRARY_DEBUGGER_PORT:
+        case BCDE_LIBRARY_DEBUGGER_TYPE:
+            Token = FindToken(&Options, "DEBUGPORT=", TRUE);
+            if (Token < 0)
+                return ERROR_NOT_FOUND;
+            Name = Options.Tokens[Token] + (Options.Tokens[Token][0] == '/') + 10;
+            if (Element == BCDE_LIBRARY_DEBUGGER_PORT)
+            {
+                if (_strnicmp(Name, "COM", 3) != 0)
+                    return ERROR_NOT_FOUND;
+                Value->Integer = strtoul(Name + 3, NULL, 10);
+            }
+            else
+            {
+                Value->Integer = _strnicmp(Name, "COM", 3) == 0 ? 0 : _strnicmp(Name, "1394", 4) == 0 ? 1 :
+                                 _strnicmp(Name, "USB", 3) == 0 ? 2 : _strnicmp(Name, "NET", 3) == 0 ? 3 : 4;
+            }
+            break;
+
+        case BCDE_LIBRARY_DEBUGGER_USBTARGET:
+            Token = FindToken(&Options, "USBTARGET=", TRUE);
+            if (Token < 0)
+                return ERROR_NOT_FOUND;
+            MultiByteToWideChar(CP_ACP, 0, Options.Tokens[Token] + (Options.Tokens[Token][0] == '/') + 10, -1, Wide, RTL_NUMBER_OF(Wide));
+            Value->String = BcdpDupString(Wide);
+            break;
+
         default:
             if (!BooleanSwitch(Element))
                 return ERROR_NOT_FOUND;
@@ -715,6 +756,53 @@ EntrySet(PBCD_STORE Store, PFL_ENTRY Entry, ULONG Element, const BCD_VALUE *Valu
             else
                 return ERROR_BUFFER_OVERFLOW;
             break;
+
+        case BCDE_OSLOADER_MAXMEM:
+        case BCDE_LIBRARY_DEBUGGER_BAUDRATE:
+        case BCDE_LIBRARY_DEBUGGER_CHANNEL:
+        case BCDE_LIBRARY_DEBUGGER_PORT:
+        case BCDE_LIBRARY_DEBUGGER_TYPE:
+        case BCDE_LIBRARY_DEBUGGER_USBTARGET:
+        {
+            PCSTR Switch = Element == BCDE_OSLOADER_MAXMEM ? "MAXMEM=" : Element == BCDE_LIBRARY_DEBUGGER_BAUDRATE ? "BAUDRATE=" :
+                           Element == BCDE_LIBRARY_DEBUGGER_CHANNEL ? "CHANNEL=" : Element == BCDE_LIBRARY_DEBUGGER_USBTARGET ? "USBTARGET=" : "DEBUGPORT=";
+            Index = FindToken(&Options, Switch, TRUE);
+            if (!Value)
+            {
+                if (Index >= 0)
+                    Options.Tokens[Index] = NULL;
+                break;
+            }
+            if (Element == BCDE_LIBRARY_DEBUGGER_USBTARGET)
+            {
+                if (!WideCharToMultiByte(CP_ACP, 0, Value->String, -1, Narrow, sizeof(Narrow), NULL, NULL) || strpbrk(Narrow, " /\""))
+                    return ERROR_INVALID_PARAMETER;
+                StringCbPrintfA(Token, sizeof(Token), "/USBTARGET=%s", Narrow);
+            }
+            else if (Element == BCDE_LIBRARY_DEBUGGER_TYPE)
+            {
+                /* the port type lives in the DEBUGPORT switch: a COM port keeps its number */
+                PCSTR Kind = Value->Integer == 1 ? "1394" : Value->Integer == 2 ? "USB" : Value->Integer == 3 ? "NET" : NULL;
+                if (!Kind)
+                {
+                    if (Index >= 0 && _strnicmp(Options.Tokens[Index] + (Options.Tokens[Index][0] == '/') + 10, "COM", 3) == 0)
+                        break;
+                    Kind = "COM1";
+                }
+                StringCbPrintfA(Token, sizeof(Token), "/DEBUGPORT=%s", Kind);
+            }
+            else if (Element == BCDE_LIBRARY_DEBUGGER_PORT)
+                StringCbPrintfA(Token, sizeof(Token), "/DEBUGPORT=COM%I64u", Value->Integer);
+            else
+                StringCbPrintfA(Token, sizeof(Token), "/%s%I64u", Switch, Value->Integer);
+            if (Index >= 0)
+                Options.Tokens[Index] = Token;
+            else if (Options.Count < MAX_TOKENS)
+                Options.Tokens[Options.Count++] = Token;
+            else
+                return ERROR_BUFFER_OVERFLOW;
+            break;
+        }
 
         case BCDE_LIBRARY_LOADOPTIONS:
             /* replace the switches the contract does not model, keep the modelled ones */

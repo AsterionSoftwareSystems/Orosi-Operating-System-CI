@@ -258,15 +258,45 @@ static void output_reparse_target(const WCHAR *dir, const WCHAR *filename)
 
     if (DeviceIoControl(file, FSCTL_GET_REPARSE_POINT, NULL, 0, buffer, sizeof(buffer), &size, NULL))
     {
+        const WCHAR *names = NULL;
+        size_t offset = 0, length = 0, sub_offset = 0, sub_length = 0;
+        WCHAR target[MAX_PATH];
+
         if (data->ReparseTag == IO_REPARSE_TAG_MOUNT_POINT)
         {
-            size_t offset = data->MountPointReparseBuffer.PrintNameOffset / sizeof(WCHAR);
-            WCMD_output(L" [%1]", data->MountPointReparseBuffer.PathBuffer + offset);
+            names = data->MountPointReparseBuffer.PathBuffer;
+            offset = data->MountPointReparseBuffer.PrintNameOffset;
+            length = data->MountPointReparseBuffer.PrintNameLength;
+            sub_offset = data->MountPointReparseBuffer.SubstituteNameOffset;
+            sub_length = data->MountPointReparseBuffer.SubstituteNameLength;
         }
         else if (data->ReparseTag == IO_REPARSE_TAG_SYMLINK)
         {
-            size_t offset = data->SymbolicLinkReparseBuffer.PrintNameOffset / sizeof(WCHAR);
-            WCMD_output(L" [%1]", data->SymbolicLinkReparseBuffer.PathBuffer + offset);
+            names = data->SymbolicLinkReparseBuffer.PathBuffer;
+            offset = data->SymbolicLinkReparseBuffer.PrintNameOffset;
+            length = data->SymbolicLinkReparseBuffer.PrintNameLength;
+            sub_offset = data->SymbolicLinkReparseBuffer.SubstituteNameOffset;
+            sub_length = data->SymbolicLinkReparseBuffer.SubstituteNameLength;
+        }
+        /* The names are counted, not NUL terminated: a symlink buffer runs print name into
+         * substitute name. Windows shows the print name, or the substitute name without \??\ */
+        if (names && length == 0)
+        {
+            offset = sub_offset;
+            length = sub_length;
+            if (length >= 8 && !wcsncmp(names + offset / sizeof(WCHAR), L"\\??\\", 4))
+            {
+                offset += 8;
+                length -= 8;
+            }
+        }
+        if (names)
+        {
+            length /= sizeof(WCHAR);
+            if (length >= ARRAY_SIZE(target)) length = ARRAY_SIZE(target) - 1;
+            memcpy(target, names + offset / sizeof(WCHAR), length * sizeof(WCHAR));
+            target[length] = 0;
+            WCMD_output(L" [%1]", target);
         }
     }
     else

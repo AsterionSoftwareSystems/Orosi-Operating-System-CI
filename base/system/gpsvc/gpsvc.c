@@ -17,6 +17,7 @@
 
 #include <windows.h>
 #include <strsafe.h>
+#include <sddl.h>
 #include <gpedit.h> /* ApplyLocalPolicy (extern "C" export of gpedit.dll) */
 
 /* Event names shared with userenv (RefreshPolicy OpenEventW+SetEvent them; we
@@ -134,12 +135,26 @@ VOID WINAPI SvcEntry_gpsvc(DWORD argc, LPWSTR *argv)
         return;
     SetState(SERVICE_START_PENDING, 3000);
 
-    /* Auto-reset events, created so userenv's RefreshPolicy OpenEventW succeeds. */
-    HANDLE mR = CreateEventW(NULL, FALSE, FALSE, szMachineRefresh);
-    HANDLE mF = CreateEventW(NULL, FALSE, FALSE, szMachineForce);
-    HANDLE uR = CreateEventW(NULL, FALSE, FALSE, szUserRefresh);
-    HANDLE uF = CreateEventW(NULL, FALSE, FALSE, szUserForce);
+    /* Auto-reset events, created so userenv's RefreshPolicy OpenEventW succeeds.
+     * Administrators and authenticated users get EVENT_MODIFY_STATE|SYNCHRONIZE so
+     * gpupdate and RefreshPolicy from a logged-on administrator can signal them;
+     * with the default (LocalSystem-only) DACL their OpenEventW failed silently. */
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, FALSE };
+    PSECURITY_DESCRIPTOR sd = NULL;
+    LPSECURITY_ATTRIBUTES psa = NULL;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x100002;;;AU)",
+                                                             SDDL_REVISION_1, &sd, NULL))
+    {
+        sa.lpSecurityDescriptor = sd;
+        psa = &sa;
+    }
+    HANDLE mR = CreateEventW(psa, FALSE, FALSE, szMachineRefresh);
+    HANDLE mF = CreateEventW(psa, FALSE, FALSE, szMachineForce);
+    HANDLE uR = CreateEventW(psa, FALSE, FALSE, szUserRefresh);
+    HANDLE uF = CreateEventW(psa, FALSE, FALSE, szUserForce);
     g_hStop = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (sd)
+        LocalFree(sd);
     if (!mR || !mF || !uR || !uF || !g_hStop)
     {
         SetState(SERVICE_STOPPED, 0);

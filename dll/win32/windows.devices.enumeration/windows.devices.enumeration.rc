@@ -1,0 +1,13 @@
+/*
+ * PROJECT:     Orosi windows.devices.enumeration.dll
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Orosi Forma resources (mandate v3)
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <windef.h>
+#include <winuser.h>
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+5000 PNG "res/forma/5000.png"
+5001 PNG "res/forma/5001.png"

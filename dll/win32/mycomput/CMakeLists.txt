@@ -1,4 +1,8 @@
 
+add_rc_deps(mycomput.rc
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/218.bmp
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/219.bmp)
+
 add_library(mycomput MODULE
     mycomput.rc)
 add_dependencies(mycomput psdk)

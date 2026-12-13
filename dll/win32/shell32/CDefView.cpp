@@ -2016,6 +2016,9 @@ void CDefView::UpdateListColors()
             const int dpi = hdcList ? GetDeviceCaps(hdcList, LOGPIXELSY) : 96;
             if (hdcList)
                 ::ReleaseDC(m_ListView, hdcList);
+            /* the column header: 41 px at 144 dpi (27 px at 96 dpi) against the classic font
+             * height plus 4 (20 px). Set before the rows, whose message lays the header out again. */
+            ::SendMessageW(ListView_GetHeader(m_ListView.m_hWnd), HDM_OROSI_SETMINHEIGHT, MulDiv(41, dpi, 144), 0);
             m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(43, dpi, 144), 0);
         }
 

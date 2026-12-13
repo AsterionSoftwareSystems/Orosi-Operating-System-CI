@@ -98,9 +98,10 @@ Applet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
     if (RegisterMonthCalControl(hApplet) &&
         RegisterClockControl())
     {
+        /* The sheet is titled "Date and Time" like the Windows dialog, not "... Properties" */
         ZeroMemory(&psh, sizeof(PROPSHEETHEADERW));
         psh.dwSize = sizeof(PROPSHEETHEADERW);
-        psh.dwFlags =  PSH_PROPSHEETPAGE | PSH_PROPTITLE | PSH_USEICONID | PSH_USECALLBACK;
+        psh.dwFlags =  PSH_PROPSHEETPAGE | PSH_USEICONID | PSH_USECALLBACK;
         psh.hwndParent = hwnd;
         psh.hInstance = hApplet;
         psh.pszIcon = MAKEINTRESOURCEW(IDC_CPLICON);
@@ -110,8 +111,8 @@ Applet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
         psh.ppsp = psp;
         psh.pfnCallback = PropSheetProc;
 
-        InitPropSheetPage(&psp[0], IDD_DATETIMEPAGE, DateTimePageProc);
-        InitPropSheetPage(&psp[1], IDD_TIMEZONEPAGE, TimeZonePageProc);
+        InitPropSheetPage(&psp[0], IDD_DATETIMEMAIN, DateTimePageProc);
+        InitPropSheetPage(&psp[1], IDD_ADDCLOCKSPAGE, AddClocksPageProc);
         InitPropSheetPage(&psp[2], IDD_INETTIMEPAGE, InetTimePageProc);
 
         Ret = (LONG)(PropertySheetW(&psh) != -1);
@@ -181,7 +182,7 @@ DllMain(HINSTANCE hinstDLL,
             INITCOMMONCONTROLSEX InitControls;
 
             InitControls.dwSize = sizeof(INITCOMMONCONTROLSEX);
-            InitControls.dwICC = ICC_DATE_CLASSES | ICC_PROGRESS_CLASS | ICC_UPDOWN_CLASS;
+            InitControls.dwICC = ICC_DATE_CLASSES | ICC_PROGRESS_CLASS | ICC_UPDOWN_CLASS | ICC_STANDARD_CLASSES;
             InitCommonControlsEx(&InitControls);
 
             hApplet = hinstDLL;

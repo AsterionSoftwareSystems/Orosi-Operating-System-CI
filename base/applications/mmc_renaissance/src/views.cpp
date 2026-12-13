@@ -27,7 +27,7 @@ std::vector<const wchar_t*> columnsFor(Module m){
     case Module::Services:return {L"Name",L"Description",L"Status",L"Startup Type",L"Log On As"};
     case Module::Devices:return {L"Device",L"Class",L"Device instance path"};
     case Module::Users:return {L"Name",L"Type",L"Description"};
-    case Module::Tasks:return {L"Name",L"Folder / triggers",L"Status"};
+    case Module::Tasks:return {L"Name",L"Status",L"Triggers",L"Next Run Time",L"Last Run Time",L"Last Run Result",L"Author",L"Created"};
     case Module::Shares:return {L"Share Name",L"Folder Path",L"Description"};
     case Module::Disks:return {L"Volume / disk",L"Type",L"Capacity / details"};
     case Module::Performance:return {L"Counter",L"Instance",L"Last",L"Average",L"Minimum",L"Maximum",L"Object"};
@@ -65,6 +65,14 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
                 if(c==L"Application"||c==L"Security"||c==L"Setup"||c==L"System"||c==L"ForwardedEvents")continue;
                 if(++n>256)break;add(Module::Events,c,apps,c);}}
         catch(const Failure&){} // the classic logs stay reachable without channel enumeration
+        return nav;
+    }
+    if(entry.id==Module::Tasks){ // Task Scheduler (Local) > Task Scheduler Library > folders, as on Windows 11
+        int root=add(Module::Tasks,L"Task Scheduler ("+local(t)+L")",-1);nav[root].category=L"folder:\\";
+        int lib=add(Module::Tasks,L"Task Scheduler Library",root);nav[lib].category=L"folder:\\";
+        std::vector<std::pair<Text,int>> index{{L"\\",lib}};
+        try{for(auto& f:taskFolders(t)){auto s=f.rfind(L'\\');Text parent=s?f.substr(0,s):Text(L"\\");int p=lib;for(auto& x:index)if(!_wcsicmp(x.first.c_str(),parent.c_str()))p=x.second;
+            int n=add(Module::Tasks,f.substr(s+1),p);nav[n].category=L"folder:"+f;index.push_back({f,n});}}catch(const Failure&){}
         return nav;
     }
     if(entry.id==Module::Information){

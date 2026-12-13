@@ -151,6 +151,12 @@ int wmain(int argc,wchar_t** argv){
                 if(s.nodes.size()!=4||s.machine!=L"W11REF"||s.created!=L"12/13/26 09:33:28")fail(L"Windows NFO fragment: tree or metadata");
                 else{if(!s.nodes[2].table.rows.empty()||s.nodes[2].table.columns.size()!=3)fail(L"Windows NFO fragment: empty DMA page");
                     auto& irq=s.nodes[3].table;if(irq.rows.size()!=2||irq.rows[0][0]!=L"IRQ 446"||irq.rows[1][1]!=L"Standard PS/2 Keyboard & more")fail(L"Windows NFO fragment: IRQ rows");}}
+            // a crafted file nested far deeper than any Windows tree: the reader keeps 64 levels, the writers still run
+            {   Text deep=L"<?xml version=\"1.0\"?><MsInfo>";for(int i=0;i<200;++i)deep+=L"<Category name=\"L"+std::to_wstring(i)+L"\">";
+                deep+=L"<Data><Item><![CDATA[x]]></Item><Value><![CDATA[y]]></Value></Data>";for(int i=0;i<200;++i)deep+=L"</Category>";deep+=L"</MsInfo>";
+                auto s=msinfo::readNfo(deep);auto text=msinfo::reportText(s,0);auto xml=msinfo::nfoXml(s);
+                if(s.nodes.size()!=64||text.empty()||xml.empty())fail(L"Deep NFO: depth capped at 64 ("+std::to_wstring(s.nodes.size())+L" nodes)");
+                else std::wcout<<L"msinfo deep nfo: 200 levels read as 64, report and nfo written\n";}
             // /report and File > Export: "[title]" sections in tree order; Export of one page carries its subtree only
             {   auto text=msinfo::reportText(tree,0);size_t at=0,sections=0;
                 for(auto t:w11){auto p=text.find(L"["+Text(t)+L"]\r\n\r\n",at);if(p==Text::npos)break;at=p+1;++sections;}

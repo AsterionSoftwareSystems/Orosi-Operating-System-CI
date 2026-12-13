@@ -768,26 +768,24 @@ UpdateAceCheckBoxes(IN PSECURITY_PAGE sp,
 static VOID
 FitPermissionsForLabel(IN PSECURITY_PAGE sp)
 {
-    RECT rcLabel, rcText, rcButton;
+    RECT rcLabel, rcAllow, rcText, rcButton;
     TEXTMETRICW tm;
     WCHAR szText[300];
     HFONT hFont, hOldFont;
+    HWND hWndAllow;
     HDC hDC;
     INT cyLine, cyText, cxWidth;
 
-    if (!GetWindowRect(sp->hPermissionsForLabel, &rcLabel))
+    /* the page layout puts Allow/Deny where they belong: follow them */
+    hWndAllow = GetDlgItem(sp->hWnd, IDC_LABEL_ALLOW);
+    if (hWndAllow == NULL ||
+        !GetWindowRect(sp->hPermissionsForLabel, &rcLabel) ||
+        !GetWindowRect(hWndAllow, &rcAllow))
+    {
         return;
+    }
     MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcLabel, 2);
-    if (sp->PermissionsForBottom == 0)
-    {
-        sp->PermissionsForBottom = rcLabel.bottom;
-        sp->PermissionsForRight = rcLabel.right;
-    }
-    else
-    {
-        /* the page layout may have widened it since */
-        sp->PermissionsForRight = max(sp->PermissionsForRight, rcLabel.right);
-    }
+    MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcAllow, 2);
 
     GetWindowTextW(sp->hPermissionsForLabel, szText, ARRAYSIZE(szText));
 
@@ -799,7 +797,7 @@ FitPermissionsForLabel(IN PSECURITY_PAGE sp)
     GetTextMetricsW(hDC, &tm);
     cyLine = tm.tmHeight;
 
-    cxWidth = sp->PermissionsForRight - rcLabel.left;
+    cxWidth = rcAllow.left - 2 - rcLabel.left;
     SetRect(&rcText, 0, 0, cxWidth, 0);
     DrawTextW(hDC, szText, -1, &rcText, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
     cyText = cyLine;
@@ -809,8 +807,11 @@ FitPermissionsForLabel(IN PSECURITY_PAGE sp)
         if (IsWindowVisible(sp->hBtnAdd) && GetWindowRect(sp->hBtnAdd, &rcButton))
         {
             MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcButton, 2);
-            if (rcButton.left - 4 > rcLabel.left)
+            if (rcButton.bottom > rcAllow.bottom - 2 * cyLine &&
+                rcButton.left - 4 > rcLabel.left)
+            {
                 cxWidth = min(cxWidth, rcButton.left - 4 - rcLabel.left);
+            }
         }
         cyText = 2 * cyLine;
     }
@@ -822,7 +823,7 @@ FitPermissionsForLabel(IN PSECURITY_PAGE sp)
     SetWindowPos(sp->hPermissionsForLabel,
                  NULL,
                  rcLabel.left,
-                 sp->PermissionsForBottom - cyText,
+                 rcAllow.bottom - cyText,
                  cxWidth,
                  cyText,
                  SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1375,6 +1376,9 @@ EndDeferWnds:
     SetAceCheckListColumns(sp->hAceCheckList,
                            CLB_DENY,
                            hWndDeny);
+
+    /* the label follows Allow/Deny and the buttons it rises next to */
+    FitPermissionsForLabel(sp);
 }
 
 /* What a permission set on the basic page applies to: a container passes it

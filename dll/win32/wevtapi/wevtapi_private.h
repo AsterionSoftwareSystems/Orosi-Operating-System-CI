@@ -16,6 +16,7 @@
 #include "winnls.h"
 #include "sddl.h"
 #include "winevt.h"
+#include "evtchannel.h"
 #include "wine/debug.h"
 #include "wine/heap.h"
 
@@ -289,6 +290,8 @@ WCHAR *evt_xml_attr(const WCHAR *tag_start, const WCHAR *tag_end, const WCHAR *n
 BOOL evt_record_valid(const EVENTLOGRECORD *record, DWORD avail);
 BYTE evt_record_level(const EVENTLOGRECORD *record);
 ULONGLONG evt_record_keywords(const EVENTLOGRECORD *record);
+BOOL evt_record_extra(const EVENTLOGRECORD *record, EVT_CHANNEL_EXTRA *extra);
+DWORD evt_record_data_length(const EVENTLOGRECORD *record);
 ULONGLONG evt_record_filetime(const EVENTLOGRECORD *record);
 
 /* evtx.c */

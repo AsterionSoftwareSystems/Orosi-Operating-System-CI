@@ -408,10 +408,43 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                    PSECURITY_DESCRIPTOR pSecurityDescriptor)
 {
     PCRegKeySecurity obj = impl_from_ISecurityInformation(this);
+    SECURITY_INFORMATION SecurityInformation = 0;
+    SECURITY_DESCRIPTOR_CONTROL Control = 0;
+    DWORD Revision;
+    BOOL Present = FALSE, Defaulted = FALSE;
+    PSID Owner = NULL;
+    PACL Dacl = NULL;
+    LONG ErrorCode;
 
-    /* FIXME */
-    *obj->Btn = TRUE;
-    return S_OK;
+    /* Write what the editor changed back to the key, keeping its
+       inheritance as the descriptor says */
+    GetSecurityDescriptorControl(pSecurityDescriptor, &Control, &Revision);
+    if (RequestedInformation & OWNER_SECURITY_INFORMATION)
+    {
+        GetSecurityDescriptorOwner(pSecurityDescriptor, &Owner, &Defaulted);
+        SecurityInformation |= OWNER_SECURITY_INFORMATION;
+    }
+    if (RequestedInformation & DACL_SECURITY_INFORMATION)
+    {
+        GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
+        SecurityInformation |= DACL_SECURITY_INFORMATION |
+            ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
+                                           : UNPROTECTED_DACL_SECURITY_INFORMATION);
+    }
+    if (SecurityInformation == 0)
+        return S_OK;
+
+    ErrorCode = SetNamedSecurityInfoW(obj->szRegKey,
+                                      SE_REGISTRY_KEY,
+                                      SecurityInformation,
+                                      Owner,
+                                      NULL,
+                                      Dacl,
+                                      NULL);
+    if (ErrorCode == ERROR_SUCCESS)
+        *obj->Btn = TRUE;
+
+    return HRESULT_FROM_WIN32(ErrorCode);
 }
 
 static HRESULT STDMETHODCALLTYPE
@@ -737,7 +770,8 @@ CRegKeySecurity_fnConstructor(LPWSTR lpRegKey,
         obj->ObjectInfo = *ObjectInfo;
         obj->Btn = Btn;
         obj->hRootKey = hRootKey;
-        StringCbCopyW(obj->szRegKey, sizeof(obj->szRegKey), lpRegKey);
+        /* szRegKey is allocated for the whole path; sizeof() of it is one WCHAR */
+        StringCchCopyW(obj->szRegKey, wcslen(lpRegKey) + 1, lpRegKey);
     }
     else
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
@@ -796,7 +830,7 @@ RegKeyEditPermissions(HWND hWndOwner,
                       LPCWSTR lpKeyName)
 {
     BOOL Result = FALSE;
-    LPCWSTR lphKey = NULL;
+    LPCWSTR lphKey = NULL, lpRootName = NULL, lpLeaf;
     LPWSTR lpKeyPath = NULL;
     PCRegKeySecurity RegKeySecurity;
     SI_OBJECT_INFO ObjectInfo;
@@ -821,15 +855,15 @@ RegKeyEditPermissions(HWND hWndOwner,
     }
 
     if (hKey == HKEY_CLASSES_ROOT)
-        lphKey = L"CLASSES_ROOT";
+        lphKey = L"CLASSES_ROOT", lpRootName = L"HKEY_CLASSES_ROOT";
     else if (hKey == HKEY_CURRENT_USER)
-        lphKey = L"CURRENT_USER";
+        lphKey = L"CURRENT_USER", lpRootName = L"HKEY_CURRENT_USER";
     else if (hKey == HKEY_LOCAL_MACHINE)
-        lphKey = L"MACHINE";
+        lphKey = L"MACHINE", lpRootName = L"HKEY_LOCAL_MACHINE";
     else if (hKey == HKEY_USERS)
-        lphKey = L"USERS";
+        lphKey = L"USERS", lpRootName = L"HKEY_USERS";
     else if (hKey == HKEY_CURRENT_CONFIG)
-        lphKey = L"CONFIG";
+        lphKey = L"CONFIG", lpRootName = L"HKEY_CURRENT_CONFIG";
     else
     goto Cleanup;
 
@@ -863,8 +897,16 @@ RegKeyEditPermissions(HWND hWndOwner,
                              SI_OWNER_RECURSE | SI_RESET_DACL_TREE | SI_RESET_SACL_TREE;
     ObjectInfo.hInstance = hInst;
     ObjectInfo.pszServerName = (LPWSTR)lpMachine;
-    ObjectInfo.pszObjectName = (LPWSTR)lpKeyName; /* FIXME */
-    ObjectInfo.pszPageTitle = (LPWSTR)lpKeyName; /* FIXME */
+    /* As on Windows: "Permissions for <the key's own name>", the root's
+       full name for a root key */
+    lpLeaf = lpRootName;
+    if (lpKeyName != NULL && lpKeyName[0] != L'\0')
+    {
+        lpLeaf = wcsrchr(lpKeyName, L'\\');
+        lpLeaf = (lpLeaf != NULL && lpLeaf[1] != L'\0') ? lpLeaf + 1 : lpKeyName;
+    }
+    ObjectInfo.pszObjectName = (LPWSTR)lpLeaf;
+    ObjectInfo.pszPageTitle = NULL;
 
     if (!(RegKeySecurity = CRegKeySecurity_fnConstructor(lpKeyPath,
                                                          hKey,

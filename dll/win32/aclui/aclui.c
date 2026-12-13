@@ -92,6 +92,9 @@ DestroySecurityPage(IN PSECURITY_PAGE sp)
     if (sp->OwnerSid != NULL)
         LocalFree((HLOCAL)sp->OwnerSid);
 
+    /* the page's own reference, taken in CreateSecurityPage */
+    sp->psi->lpVtbl->Release(sp->psi);
+
     HeapFree(GetProcessHeap(),
              0,
              sp);
@@ -531,6 +534,10 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
                 LocalFree((HLOCAL)sp->OwnerSid);
                 sp->OwnerSid = NULL;
             }
+
+            /* A descriptor may carry no owner (a share's permissions never do) */
+            if (OwnerSid == NULL)
+                goto ClearOwner;
 
             SidLen = GetLengthSid(OwnerSid);
             if (SidLen == 0)
@@ -1554,7 +1561,10 @@ CreateSecurityPage(IN LPSECURITYINFO psi)
     ZeroMemory(sPage,
                sizeof(*sPage));
 
+    /* The page keeps the object alive until it is destroyed, as on Windows:
+       callers release their own reference once the page exists */
     sPage->psi = psi;
+    psi->lpVtbl->AddRef(psi);
     sPage->ObjectInfo = ObjectInfo;
     sPage->ServerName = SystemName;
     sPage->SidCacheMgr = SidCacheMgr;

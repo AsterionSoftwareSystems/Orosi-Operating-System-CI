@@ -26,6 +26,7 @@
 
 /* dark.c */
 VOID MmsysApplyDark(HWND hwndPage);
+VOID MmsysFreeDark(VOID);
 
 typedef struct _APPLET
 {

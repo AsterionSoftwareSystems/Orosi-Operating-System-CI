@@ -63,6 +63,17 @@ Text settingLabel(Module,const Row&);
 Text readSetting(Module,const Target&,const Row&);
 void writeSetting(Module,const Target&,const Row&,const Text&,const Text&);
 Text taskDefinition(const Target&,const Text&);
+// task_model.cpp (Orosi): the definition Create Task and the task Properties dialog edit, as Task Scheduler XML 1.2.
+struct TaskTrigger{enum Kind{Once,Daily,Weekly,Monthly,Logon,Boot,Idle} kind=Once;bool enabled=true,supported=true,lastDay=false,stopAtDurationEnd=false;
+    int interval=1;unsigned days=0,months=0; // days: Sunday=bit 0 (weekly) or day 1=bit 0 (monthly); months: January=bit 0
+    Text start,end,delay,repeatInterval,repeatDuration,executionLimit,userId,source;}; // ISO 8601 times and durations, as in the XML
+struct TaskAction{Text path,args,workdir;};
+struct TaskModel{Text uri,author,description,date,userId;int logonType=3 /* TASK_LOGON_INTERACTIVE_TOKEN */;bool highest=false,hidden=false;
+    std::vector<TaskTrigger> triggers;std::vector<TaskAction> actions;bool otherActions=false;
+    bool onlyIfIdle=false,stopOnIdleEnd=true,restartOnIdle=false,disallowOnBatteries=true,stopOnBatteries=true,wakeToRun=false,onlyIfNetwork=false;Text idleDuration=L"PT10M",idleWait=L"PT1H";
+    bool allowDemandStart=true,startWhenAvailable=false,allowHardTerminate=true,enabled=true;int restartCount=0;Text restartInterval=L"PT1M",executionLimit=L"PT72H",deleteExpiredAfter,multipleInstances=L"IgnoreNew";};
+Text taskToXml(const TaskModel&);
+TaskModel taskFromXml(const Text& xml);
 Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
 // views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.

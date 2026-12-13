@@ -6,7 +6,8 @@ add_rc_deps(enppui.rc
     ${CMAKE_CURRENT_SOURCE_DIR}/res/3010.bmp
     ${CMAKE_CURRENT_SOURCE_DIR}/res/30994.bmp
     ${CMAKE_CURRENT_SOURCE_DIR}/res/30996.bmp
-    ${CMAKE_CURRENT_SOURCE_DIR}/res/3000.png)
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/3000.png
+    ${CMAKE_CURRENT_SOURCE_DIR}/res/3002.png)
 
 add_library(enppui MODULE
     enppui.rc)

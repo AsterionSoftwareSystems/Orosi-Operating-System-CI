@@ -48,6 +48,8 @@ TODO:
 #include <vssym32.h>
 #include <shdispid.h>
 #include <reactos/dwmsettings.h>
+#include <propsys.h>
+#include "CChooseDetailsDialog.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(shell);
 
@@ -69,7 +71,8 @@ enum  {
     DVIDM_GROUPBY_ASCENDING = DVIDM_ARRANGESORT_FIRST - 4,
     DVIDM_GROUPBY_NONE = DVIDM_ARRANGESORT_FIRST - 5,
     DVIDM_GROUPBY_FIRST = DVIDM_GROUPBY_NONE - DEFVIEW_ARRANGESORT_MAXENUM,
-    DVIDM_COMMDLG_SELECT = DVIDM_GROUPBY_FIRST - 1,
+    DVIDM_GROUPBY_MORE = DVIDM_GROUPBY_FIRST - 1, // More... opens Choose Details
+    DVIDM_COMMDLG_SELECT = DVIDM_GROUPBY_MORE - 1,
     DEFVIEW_CLIENT_MAX = 0x100,
     DVIDM_CLIENT_LAST = DVIDM_COMMDLG_SELECT - 1,
     DVIDM_CLIENT_FIRST = DVIDM_CLIENT_LAST - (DEFVIEW_CLIENT_MAX - 1),
@@ -529,6 +532,7 @@ private:
     void ScheduleGrouping();
     void SetGroupColumn(int listCol, INT8 dir);
     void FillGroupByMenu(HMENU hmenu);
+    HRESULT ShowChooseDetails();
     void GetColumnMenuOrder(UINT *order, UINT *pcount);
     HRESULT _DoFolderViewCB(UINT uMsg, WPARAM wParam, LPARAM lParam);
     HRESULT _GetSnapToGrid();
@@ -2771,6 +2775,9 @@ void CDefView::FillGroupByMenu(HMENU hmenu)
         EnableMenuItem(hmenu, DVIDM_GROUPBY_ASCENDING, MF_BYCOMMAND | MF_GRAYED);
         EnableMenuItem(hmenu, DVIDM_GROUPBY_DESCENDING, MF_BYCOMMAND | MF_GRAYED);
     }
+    AppendMenu(hmenu, MF_SEPARATOR, 0, NULL);
+    LoadGroupText(IDS_CHOOSEDETAILS_MORE, L"More...", text, _countof(text));
+    AppendMenuItem(hmenu, MF_STRING, DVIDM_GROUPBY_MORE, text);
     CheckMenuRadioItem(hmenu, DVIDM_GROUPBY_FIRST, DVIDM_GROUPBY_NONE, current, MF_BYCOMMAND);
     CheckMenuRadioItem(hmenu, DVIDM_GROUPBY_ASCENDING, DVIDM_GROUPBY_DESCENDING,
                        m_GroupDir < 0 ? DVIDM_GROUPBY_DESCENDING : DVIDM_GROUPBY_ASCENDING, MF_BYCOMMAND);
@@ -4085,13 +4092,157 @@ HRESULT CDefView::CheckViewMode(HMENU hmenuView)
     return S_OK;
 }
 
+static CHOOSEDETAILS_ENTRY *AddDetailEntry(CHOOSEDETAILS_ENTRY **entries, UINT *count, UINT *capacity)
+{
+    if (*count == *capacity)
+    {
+        UINT cap = *capacity ? *capacity * 2 : 64;
+        SIZE_T bytes = cap * sizeof(**entries);
+        CHOOSEDETAILS_ENTRY *p = *entries ? (CHOOSEDETAILS_ENTRY *)LocalReAlloc(*entries, bytes, LMEM_MOVEABLE | LMEM_ZEROINIT)
+                                          : (CHOOSEDETAILS_ENTRY *)LocalAlloc(LPTR, bytes);
+        if (!p)
+            return NULL;
+        *entries = p;
+        *capacity = cap;
+    }
+    return &(*entries)[(*count)++];
+}
+
+/* Choose Details: the shown columns in the view's order, the other columns the folder offers, then every
+ * named viewable property the property system knows (listed as Windows does; the folder cannot show
+ * those as columns yet, so the dialog keeps them unchecked). OK rebuilds the columns and saves the view. */
+HRESULT CDefView::ShowChooseDetails()
+{
+    CHOOSEDETAILS_ENTRY *entries = NULL;
+    UINT count = 0, capacity = 0, listCols = 0;
+    LVCOLUMN lvc;
+    HRESULT hr;
+
+    if (!m_ListView.m_hWnd)
+        return E_UNEXPECTED;
+    lvc.mask = LVCF_WIDTH;
+    while (ListView_GetColumn(m_ListView.m_hWnd, listCols, &lvc))
+        ++listCols;
+
+    for (UINT pass = 0; pass < 2; ++pass)
+    {
+        for (UINT k = 0;; ++k)
+        {
+            UINT foldCol = k;
+            WCHAR name[128];
+            SHELLDETAILS sd;
+
+            if (pass == 0)
+            {
+                if (k >= listCols)
+                    break;
+                HRESULT mapped = MapListColumnToFolderColumn(k);
+                if (FAILED(mapped))
+                    continue;
+                foldCol = (UINT)mapped;
+            }
+            else if (SUCCEEDED(MapFolderColumnToListColumn(k)))
+            {
+                continue; // shown, listed in the first pass
+            }
+            sd.str.uType = !STRRET_WSTR;
+            if (FAILED(GetDetailsByFolderColumn(NULL, foldCol, sd)) ||
+                FAILED(StrRetToStrNW(name, _countof(name), &sd.str, NULL)))
+            {
+                if (pass == 0)
+                    continue;
+                break; // no more folder columns
+            }
+            if (pass == 1)
+            {
+                SHCOLSTATEF state = 0;
+                if (m_pSF2Parent && SUCCEEDED(m_pSF2Parent->GetDefaultColumnState(foldCol, &state)) &&
+                    (state & SHCOLSTATE_HIDDEN))
+                    continue;
+            }
+            CHOOSEDETAILS_ENTRY *e = AddDetailEntry(&entries, &count, &capacity);
+            if (!e)
+            {
+                LocalFree(entries);
+                return E_OUTOFMEMORY;
+            }
+            lstrcpynW(e->Name, name, _countof(e->Name));
+            e->FolderColumn = (int)foldCol;
+            e->Shown = pass == 0;
+            e->Width = 0;
+            if (pass == 0 && ListView_GetColumn(m_ListView.m_hWnd, k, &lvc))
+                e->Width = lvc.cx;
+        }
+    }
+
+    CComPtr<IPropertyDescriptionList> pList;
+    if (SUCCEEDED(PSEnumeratePropertyDescriptions(PDEF_VIEWABLE, IID_PPV_ARG(IPropertyDescriptionList, &pList))))
+    {
+        UINT n = 0;
+        pList->GetCount(&n);
+        for (UINT i = 0; i < n; ++i)
+        {
+            CComPtr<IPropertyDescription> pDesc;
+            PROPERTYKEY key;
+            LPWSTR name = NULL;
+
+            if (FAILED(pList->GetAt(i, IID_PPV_ARG(IPropertyDescription, &pDesc))) || FAILED(pDesc->GetPropertyKey(&key)))
+                continue;
+            if (m_pSF2Parent && SUCCEEDED(SHELL_MapSCIDToColumn(m_pSF2Parent, &key)))
+                continue; // a folder column, listed above
+            if (FAILED(pDesc->GetDisplayName(&name)) || !name)
+                continue;
+            if (*name)
+            {
+                CHOOSEDETAILS_ENTRY *e = AddDetailEntry(&entries, &count, &capacity);
+                if (!e)
+                {
+                    CoTaskMemFree(name);
+                    LocalFree(entries);
+                    return E_OUTOFMEMORY;
+                }
+                lstrcpynW(e->Name, name, _countof(e->Name));
+                e->FolderColumn = -1;
+                e->Shown = FALSE;
+                e->Width = 0;
+            }
+            CoTaskMemFree(name);
+        }
+    }
+
+    hr = SHELL_ChooseDetailsDialog(GetAncestor(m_hWnd, GA_ROOT), entries, count);
+    if (hr == S_OK)
+    {
+        HRESULT sortFoldCol = MapListColumnToFolderColumn(m_sortInfo.ListColumn);
+        SIZE_T *cols = (SIZE_T *)LocalAlloc(LPTR, (count + 1) * sizeof(*cols));
+        UINT n = 0;
+
+        if (cols)
+        {
+            for (UINT i = 0; i < count; ++i)
+            {
+                if (entries[i].Shown && entries[i].FolderColumn >= 0)
+                    cols[n++] = MAKELONG(entries[i].FolderColumn, min(entries[i].Width, 0xffffu));
+            }
+            if (n)
+                LoadColumns(cols, n);
+            LocalFree(cols);
+        }
+        // Keep sorting on the same folder column while it is shown, else by the first column
+        HRESULT sortListCol = SUCCEEDED(sortFoldCol) ? MapFolderColumnToListColumn((UINT)sortFoldCol) : E_FAIL;
+        _Sort(SUCCEEDED(sortListCol) ? (int)sortListCol : 0);
+        SaveViewState();
+    }
+    LocalFree(entries);
+    return hr;
+}
+
 LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
 {
     const UINT maxItems = 15; // Feels about right
     const UINT idMore = 0x1337;
     UINT idFirst = idMore + 1, idLast = idFirst;
     UINT lastValidListCol = 0; // Keep track of where the new column should be inserted
-    UINT showMore = GetKeyState(VK_SHIFT) < 0;
     POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
     HWND hWndHdr = ListView_GetHeader(m_ListView.m_hWnd);
 
@@ -4120,7 +4271,6 @@ LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
         SHCOLSTATEF state = 0;
         if (!m_pSF2Parent || FAILED(m_pSF2Parent->GetDefaultColumnState(foldCol, &state)))
             state = 0;
-        showMore |= (state & (SHCOLSTATE_SECONDARYUI));
 
         UINT mf = MF_STRING;
         HRESULT listCol = MapFolderColumnToListColumn(foldCol);
@@ -4140,18 +4290,15 @@ LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
         }
 
         if (idLast - idFirst == maxItems)
-        {
-            showMore++;
             break;
-        }
     }
 
-    if (showMore)
     {
-#if 0 // TODO
+        // More... opens Choose Details with every column, like Windows
+        WCHAR more[64];
+        LoadGroupText(IDS_CHOOSEDETAILS_MORE, L"More...", more, _countof(more));
         InsertMenuW(hMenu, -1, MF_SEPARATOR, 0, NULL);
-        InsertMenuW(hMenu, -1, MF_STRING, idMore, L"More...");
-#endif
+        InsertMenuW(hMenu, -1, MF_STRING, idMore, more);
     }
 
     // A cludge to force the cursor to update so we are not stuck with "size left/right" if
@@ -4163,7 +4310,7 @@ LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
                                 pt.x, pt.y, 0, hWndHdr, NULL);
     if (idCmd == idMore)
     {
-        FIXME("Open More dialog\n");
+        ShowChooseDetails();
     }
     else if (idCmd)
     {
@@ -4442,7 +4589,7 @@ LRESULT CDefView::OnContextMenu(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &b
     uCommand = TrackPopupMenu(m_hContextMenu,
                               TPM_LEFTALIGN | TPM_RETURNCMD | TPM_LEFTBUTTON | TPM_RIGHTBUTTON,
                               pt.x, pt.y, 0, m_hWnd, NULL);
-    if (uCommand >= DVIDM_GROUPBY_FIRST && uCommand <= DVIDM_ARRANGESORT_LAST)
+    if (uCommand >= DVIDM_GROUPBY_MORE && uCommand <= DVIDM_ARRANGESORT_LAST)
     {
         SendMessage(WM_COMMAND, uCommand, 0);
     }
@@ -4714,6 +4861,12 @@ LRESULT CDefView::OnCommand(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHand
             _Sort(0);
         else
             _Sort(-1);
+        return 0;
+    }
+
+    if (dwCmdID == DVIDM_GROUPBY_MORE)
+    {
+        ShowChooseDetails();
         return 0;
     }
 

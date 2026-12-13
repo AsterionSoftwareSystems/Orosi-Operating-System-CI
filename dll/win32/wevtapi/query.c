@@ -914,6 +914,8 @@ BYTE evt_record_level(const EVENTLOGRECORD *r)
 BOOL evt_record_extra(const EVENTLOGRECORD *r, EVT_CHANNEL_EXTRA *extra)
 {
     if (!r->DataLength || r->DataOffset < sizeof(*r)) return FALSE;
+    /* the block is read from the end of the data, so the data must lie inside the record */
+    if (r->DataOffset > r->Length || r->DataLength > r->Length - r->DataOffset) return FALSE;
     return EvtChannelRecordExtra((const BYTE *)r + r->DataOffset, r->DataLength, extra);
 }
 

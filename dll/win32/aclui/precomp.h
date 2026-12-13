@@ -47,8 +47,6 @@ typedef struct _SECURITY_PAGE
     HWND hBtnAdvanced;
     HWND hAceCheckList;
     HWND hPermissionsForLabel;
-    LONG PermissionsForBottom; /* the label's bottom on the page, set once */
-    LONG PermissionsForRight;
 
     /* Main Principals List */
     HWND hWndPrincipalsList;

@@ -89,7 +89,7 @@ AddService = green, 0x00000002, green_Service_Inst
 [Strings]
 ; Non-localizable
 ReactOS = "Orosi Project"
-ReactOSMfg = "(ReactOS Project)"
+ReactOSMfg = "(Orosi Project)"
 
 ; Localizable
 GREEN.DriverDesc = "VT100 server emulator"

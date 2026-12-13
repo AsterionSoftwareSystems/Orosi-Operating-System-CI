@@ -1162,21 +1162,21 @@ HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GRGWGX;;;BA)(A;;GRGWGX;;;WD)(A;;GRGWGX;;;RC)S
 
 [Strings]
 DiskId1 = "UAA Function Driver for High Definition Audio. Installation Disk" 
-HdAudioFunctionDriver.CMedia9880.DeviceDesc = "ReactOS 1.1 UAA Function Driver for High Definition Audio - CMedia 9880" 
-HdAudioFunctionDriver.Realtek880.DeviceDesc = "ReactOS 1.1 UAA Function Driver for High Definition Audio - Realtek 880" 
-HdAudioFunctionDriver.Realtek860.DeviceDesc = "ReactOS 1.1 UAA Function Driver for High Definition Audio - Realtek 860" 
-HdAudioFunctionDriver.Realtek280.DeviceDesc = "ReactOS 1.1 UAA Function Driver for High Definition Audio - Realtek 280" 
-HdAudioFunctionDriver.Realtek260.DeviceDesc = "ReactOS 1.1 UAA Function Driver for High Definition Audio - Realtek 260" 
-HdAudioFunctionDriver.Realtek261.DeviceDesc = "ReactOS 1.1 UAA Function Driver for High Definition Audio - Realtek 261" 
-HdAudioFunctionDriver.DDKCodec.DeviceDesc = "ReactOS 1.1 UAA Function Driver for High Definition Audio - DDKCodec" 
+HdAudioFunctionDriver.CMedia9880.DeviceDesc = "UAA Function Driver for High Definition Audio - CMedia 9880" 
+HdAudioFunctionDriver.Realtek880.DeviceDesc = "UAA Function Driver for High Definition Audio - Realtek 880" 
+HdAudioFunctionDriver.Realtek860.DeviceDesc = "UAA Function Driver for High Definition Audio - Realtek 860" 
+HdAudioFunctionDriver.Realtek280.DeviceDesc = "UAA Function Driver for High Definition Audio - Realtek 280" 
+HdAudioFunctionDriver.Realtek260.DeviceDesc = "UAA Function Driver for High Definition Audio - Realtek 260" 
+HdAudioFunctionDriver.Realtek261.DeviceDesc = "UAA Function Driver for High Definition Audio - Realtek 261" 
+HdAudioFunctionDriver.DDKCodec.DeviceDesc = "UAA Function Driver for High Definition Audio - DDKCodec" 
 HdAudioFunctionDriver.Generic.DeviceDesc = "High Definition Audio Device" 
 
-HdAudioFunctionDriver.Sigma9770.DeviceDesc= "ReactOS 1.1 UAA Function Driver for High Definition Audio - Sigmatel 9770" 
-HdAudioFunctionDriver.Sigma9772.DeviceDesc= "ReactOS 1.1 UAA Function Driver for High Definition Audio - Sigmatel 9772" 
-HdAudioFunctionDriver.ConexantWaikiki.DeviceDesc= "ReactOS 1.1 UAA Function Driver for High Definition Audio - Conexant Waikiki" 
-HdAudioFunctionDriver.Adi1986.DeviceDesc= "ReactOS 1.1 UAA Function Driver for High Definition Audio - Adi 1986" 
-HdAudioFunctionDriver.Adi1983.DeviceDesc= "ReactOS 1.1 UAA Function Driver for High Definition Audio - Adi 1983" 
-UAAFunctionDriverForHdAudio.SvcDesc = "ReactOS 1.1 UAA Function Driver for High Definition Audio Service" 
+HdAudioFunctionDriver.Sigma9770.DeviceDesc= "UAA Function Driver for High Definition Audio - Sigmatel 9770" 
+HdAudioFunctionDriver.Sigma9772.DeviceDesc= "UAA Function Driver for High Definition Audio - Sigmatel 9772" 
+HdAudioFunctionDriver.ConexantWaikiki.DeviceDesc= "UAA Function Driver for High Definition Audio - Conexant Waikiki" 
+HdAudioFunctionDriver.Adi1986.DeviceDesc= "UAA Function Driver for High Definition Audio - Adi 1986" 
+HdAudioFunctionDriver.Adi1983.DeviceDesc= "UAA Function Driver for High Definition Audio - Adi 1983" 
+UAAFunctionDriverForHdAudio.SvcDesc = "UAA Function Driver for High Definition Audio Service" 
 
 PrimarySpeakerWaveDeviceName  =        "HD Audio Speaker"         
 PrimarySpeakerTopoDeviceName  =        "HD Audio Speaker mixer"   
@@ -1476,7 +1476,7 @@ FrontHPOutDacName =                   "HD Audio headphone"
 
 
 DisableDigitalOutputName = "Disable Digital Output"
-HdAudioDeviceDescription = "ReactOS 1.1 UAA Function Driver for High Definition Audio" 
+HdAudioDeviceDescription = "UAA Function Driver for High Definition Audio" 
 
 PKEY_FX_Association  = "{D04E05A6-594B-4fb6-A80D-01AF5EED7D1D},0"
 PKEY_FX_PreMixClsid  = "{D04E05A6-594B-4fb6-A80D-01AF5EED7D1D},1"
@@ -1488,6 +1488,6 @@ FX_UI_CLSID      = "{5860E1C5-F95C-4a7a-8EC8-8AEF24F379A1}"
 KSNODETYPE_ANY   = "{00000000-0000-0000-0000-000000000000}"
 FX_PREMIX_CLSID  = "{62dc1a93-ae24-464c-a43e-452f824c4250}"
 FX_POSTMIX_CLSID = "{637c490d-eee3-4c0a-973f-371958802da2}"
-FX_FriendlyName  = "ReactOS Audio Home Theater Effects"
+FX_FriendlyName  = "Audio Home Theater Effects"
 
 

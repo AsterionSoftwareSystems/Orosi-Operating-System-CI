@@ -911,8 +911,26 @@ BYTE evt_record_level(const EVENTLOGRECORD *r)
     }
 }
 
+BOOL evt_record_extra(const EVENTLOGRECORD *r, EVT_CHANNEL_EXTRA *extra)
+{
+    if (!r->DataLength || r->DataOffset < sizeof(*r)) return FALSE;
+    return EvtChannelRecordExtra((const BYTE *)r + r->DataOffset, r->DataLength, extra);
+}
+
+/* The record data without what the channel store appended (PID/TID and the modern fields) */
+DWORD evt_record_data_length(const EVENTLOGRECORD *r)
+{
+    EVT_CHANNEL_EXTRA extra;
+
+    if (!evt_record_extra(r, &extra)) return r->DataLength;
+    return r->DataLength - sizeof(extra) - 2 * sizeof(ULONG);
+}
+
 ULONGLONG evt_record_keywords(const EVENTLOGRECORD *r)
 {
+    EVT_CHANNEL_EXTRA extra;
+
+    if (evt_record_extra(r, &extra)) return extra.Keywords;
     /* The classic keyword (bit 55), plus the audit outcome bits */
     if (r->EventType == EVENTLOG_AUDIT_SUCCESS) return 0x8020000000000000ULL;
     if (r->EventType == EVENTLOG_AUDIT_FAILURE) return 0x8010000000000000ULL;

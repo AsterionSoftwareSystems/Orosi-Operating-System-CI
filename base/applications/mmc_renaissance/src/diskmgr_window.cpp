@@ -40,8 +40,10 @@ std::vector<Disk> scan(){
     // volumes by extent
     struct Vol{Text name;DWORD disk;ULONGLONG offset;};std::vector<Vol> vols;wchar_t vn[MAX_PATH];HANDLE f=FindFirstVolumeW(vn,MAX_PATH);
     if(f!=INVALID_HANDLE_VALUE){do{DWORD d=0;ULONGLONG o=0;if(volumeExtent(vn,d,o))vols.push_back({vn,d,o});}while(FindNextVolumeW(f,vn,MAX_PATH));FindVolumeClose(f);}
-    for(DWORD n=0;n<32;++n){wchar_t path[64];swprintf(path,64,L"\\\\.\\PhysicalDrive%lu",n);HANDLE h=CreateFileW(path,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);
+    for(DWORD n=0;n<32;++n){wchar_t path[64];swprintf(path,64,L"\\\\.\\PhysicalDrive%lu",n);HANDLE h=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr); // the length query needs read access
+        if(h==INVALID_HANDLE_VALUE)h=CreateFileW(path,0,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);
         if(h==INVALID_HANDLE_VALUE)continue;Disk d;d.number=n;GET_LENGTH_INFORMATION len{};DWORD got=0;if(DeviceIoControl(h,IOCTL_DISK_GET_LENGTH_INFO,nullptr,0,&len,sizeof(len),&got,nullptr))d.size=ULONGLONG(len.Length.QuadPart);
+        if(!d.size){DISK_GEOMETRY_EX gx{};if(DeviceIoControl(h,IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,nullptr,0,&gx,sizeof(gx),&got,nullptr))d.size=ULONGLONG(gx.DiskSize.QuadPart);}
         GET_DISK_ATTRIBUTES a{};if(DeviceIoControl(h,IOCTL_DISK_GET_DISK_ATTRIBUTES,nullptr,0,&a,sizeof(a),&got,nullptr))d.offline=(a.Attributes&DISK_ATTRIBUTE_OFFLINE)!=0;
         DISK_GEOMETRY g{};if(DeviceIoControl(h,IOCTL_DISK_GET_DRIVE_GEOMETRY,nullptr,0,&g,sizeof(g),&got,nullptr))d.removable=g.MediaType==RemovableMedia;CloseHandle(h);
         try{d.layout=readDisk(n);d.initialized=d.layout.initialized;}catch(const Failure&){d.initialized=false;}

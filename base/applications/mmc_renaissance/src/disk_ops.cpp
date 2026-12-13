@@ -52,7 +52,11 @@ DiskLayout readDisk(DWORD disk){
             d.gptType=p.Gpt.PartitionType; d.gptId=p.Gpt.PartitionId; d.name=p.Gpt.Name; d.attributes=p.Gpt.Attributes; out.partitions.push_back(std::move(d));}
         std::sort(out.partitions.begin(), out.partitions.end(), [](auto& a, auto& b){return a.offset<b.offset;});
         return out;}
+    if(layout->PartitionStyle==PARTITION_STYLE_RAW)return out;
     if(layout->PartitionStyle!=PARTITION_STYLE_MBR)throw Failure{L"Read disk layout: unknown partition style", ERROR_NOT_SUPPORTED, false};
+    if(layout->PartitionCount==0||layout->Mbr.Signature==0){ // a blank disk may still be reported as MBR: no boot signature means not initialized
+        std::vector<BYTE> first(4096); DWORD got=0; LARGE_INTEGER zero{};
+        if(SetFilePointerEx(d.h, zero, nullptr, FILE_BEGIN)&&ReadFile(d.h, first.data(), DWORD(sector), &got, nullptr)&&got>=512&&!(first[510]==0x55&&first[511]==0xAA))return out;}
     out.initialized=true; out.signature=layout->Mbr.Signature; out.complex=layout->PartitionCount>4; out.firstUsable=sector; out.lastUsable=out.size;
     for(DWORD i=0;i<layout->PartitionCount;++i){
         auto& p=layout->PartitionEntry[i];
@@ -214,7 +218,10 @@ void writeMbr(DWORD disk, const DiskLayout& layout, std::vector<DiskPartition> p
     std::sort(primaries.begin(), primaries.end(), [](auto& a, auto& b){return a.offset<b.offset;});
     std::sort(logicals.begin(), logicals.end(), [](auto& a, auto& b){return a.offset<b.offset;});
     if(primaries.size()>4)throw Failure{L"An MBR disk holds at most four primary partitions", ERROR_NOT_SUPPORTED, false};
-    size_t count=4+4*logicals.size();
+    // an extended partition left with no logical drives keeps one empty group, so its boot record is
+    // rewritten empty; without it the old record stays on disk and the deleted drive reads back
+    bool extended=std::any_of(primaries.begin(), primaries.end(), [](auto& p){return p.container;});
+    size_t count=4+4*std::max<size_t>(logicals.size(), extended?1:0);
     std::vector<BYTE> buffer(sizeof(DRIVE_LAYOUT_INFORMATION_EX)+(count-1)*sizeof(PARTITION_INFORMATION_EX)); std::memset(buffer.data(), 0, buffer.size());
     auto info=reinterpret_cast<DRIVE_LAYOUT_INFORMATION_EX*>(buffer.data()); info->PartitionStyle=PARTITION_STYLE_MBR; info->PartitionCount=DWORD(count); info->Mbr.Signature=layout.signature;
     for(size_t i=0;i<count;++i){info->PartitionEntry[i].PartitionStyle=PARTITION_STYLE_MBR; info->PartitionEntry[i].RewritePartition=TRUE;}

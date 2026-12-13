@@ -583,9 +583,10 @@ ThemeIsScrollBarControl(HWND hWnd)
     return UXTHEME_IsAppThemed() && IsThemeActive();
 }
 
-/* Returns TRUE when it painted, so the classic paint is skipped; FALSE leaves it to user32 */
+/* Returns TRUE when it painted, so the classic paint is skipped; FALSE leaves it to user32.
+   ThumbPos >= 0: user32 is dragging the thumb and asks for it at that offset (SBPRF_THUMBPOS) */
 static BOOL
-ThemePaintScrollBarControl(HWND hWnd, HDC hdcIn)
+ThemePaintScrollBarControl(HWND hWnd, HDC hdcIn, INT ThumbPos)
 {
     DRAW_CONTEXT context = { 0 };
     SCROLLBARINFO sbi = { sizeof(sbi) };
@@ -609,7 +610,14 @@ ThemePaintScrollBarControl(HWND hWnd, HDC hdcIn)
         context.wi.cbSize = sizeof(context.wi);
         GetWindowInfo(hWnd, &context.wi);
         if (GetScrollBarInfo(hWnd, OBJID_CLIENT, &sbi))
+        {
+            if (ThumbPos >= 0)
+            {
+                sbi.xyThumbBottom = ThumbPos + sbi.xyThumbBottom - sbi.xyThumbTop;
+                sbi.xyThumbTop = ThumbPos;
+            }
             ThemeDrawScrollBarEx(&context, SB_CTL, &sbi, NULL);
+        }
         if (!hdcIn)
             EndPaint(hWnd, &ps);
     }
@@ -645,10 +653,20 @@ ThemePreWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR 
     switch(Msg)
     {
         case WM_PAINT:
-        case WM_PRINTCLIENT:
-            if (ThemeIsScrollBarControl(hWnd) && ThemePaintScrollBarControl(hWnd, (HDC)wParam))
+            if (ThemeIsScrollBarControl(hWnd) && ThemePaintScrollBarControl(hWnd, (HDC)wParam, -1))
             {
                 *(LRESULT *)ret = 0;
+                return TRUE;
+            }
+            break;
+        case WM_PRINTCLIENT:
+            /* also how user32 asks the theme to paint a scroll bar control it would draw
+               itself (clicks, arrows, the thumb while dragging): 1 = painted themed */
+            if (ThemeIsScrollBarControl(hWnd) &&
+                ThemePaintScrollBarControl(hWnd, (HDC)wParam,
+                                           (lParam & SBPRF_THUMBPOS) ? (INT)SBPRF_GETTHUMBPOS(lParam) : -1))
+            {
+                *(LRESULT *)ret = 1;
                 return TRUE;
             }
             break;
@@ -788,15 +806,29 @@ ThemePostWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR
         case WM_KEYUP:
         case WM_ENABLE:
         case SBM_SETPOS:
-        case SBM_SETRANGE:
         case SBM_SETRANGEREDRAW:
+        case SBM_SETRANGE:
         case SBM_SETSCROLLINFO:
         case SBM_ENABLE_ARROWS:
         {
-            /* user32 draws scroll bar controls itself on these; repaint them themed,
-               but not while a drag is in progress (its moving thumb is XOR-drawn) */
-            if (GetCapture() != hWnd && ThemeIsScrollBarControl(hWnd))
-                RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+            /* Redraw themed scrollbar, respecting redraw flag and drag state */
+            if (ThemeIsScrollBarControl(hWnd))
+            {
+                BOOL bRedraw = TRUE;
+                BOOL bDragging = (GetCapture() == hWnd);
+
+                /* Check redraw flag based on message */
+                if (Msg == SBM_SETPOS || Msg == SBM_SETSCROLLINFO)
+                    bRedraw = (Msg == SBM_SETPOS) ? (BOOL)lParam : (BOOL)wParam;
+                else if (Msg == SBM_SETRANGE)
+                    bRedraw = FALSE;  /* SBM_SETRANGE never redraws */
+                /* SBM_SETRANGEREDRAW and SBM_ENABLE_ARROWS always redraw */
+
+                if (bRedraw && !bDragging)
+                    RedrawWindow(hWnd, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+                else if (bRedraw && bDragging)
+                    InvalidateRect(hWnd, NULL, FALSE);  /* Queue redraw, will apply when drag ends */
+            }
             return 0;
         }
         case WM_NCDESTROY:

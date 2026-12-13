@@ -114,6 +114,20 @@ IntGetSBData(PWND pwnd, INT Bar)
 }
 #endif
 
+/* A themed scroll bar control is painted by the theme: uxtheme takes WM_PRINTCLIENT and
+   returns 1, drawing the thumb at ThumbPos (the moving thumb while dragging). FALSE means
+   no theme took it and the classic look is drawn here. */
+static BOOL
+IntThemeDrawScrollBarCtl(HWND Wnd, HDC Dc, INT ThumbPos)
+{
+   LoadUserApiHook();
+   if (!BeginIfHookedUserApiHook())
+      return FALSE;
+   EndUserApiHook();
+   return SendMessageW(Wnd, WM_PRINTCLIENT, (WPARAM)Dc,
+                       PRF_CLIENT | SBPRF_MAKETHUMBPOS(ThumbPos)) == 1;
+}
+
 static void
 IntDrawScrollInterior(HWND hWnd, HDC hDC, INT nBar, BOOL Vertical,
    PSCROLLBARINFO ScrollBarInfo)
@@ -123,6 +137,10 @@ IntDrawScrollInterior(HWND hWnd, HDC hDC, INT nBar, BOOL Vertical,
    RECT Rect;
    HBRUSH hSaveBrush, hBrush;
    BOOL TopSelected = FALSE, BottomSelected = FALSE;
+
+   /* every interior paint, the moving thumb included, goes to the theme first */
+   if (nBar == SB_CTL && IntThemeDrawScrollBarCtl(hWnd, hDC, ThumbTop))
+      return;
 
    if (ScrollBarInfo->rgstate[SCROLL_TOP_RECT] & STATE_SYSTEM_PRESSED)
       TopSelected = TRUE;
@@ -336,6 +354,8 @@ IntUpdateScrollArrows(HWND Wnd, HDC hDC, PSCROLLBARINFO ScrollBarInfo,
    info->rgstate[Arrow] = ScrollBarInfo->rgstate[Arrow];
    NtUserSetScrollBarInfo(Wnd, IntScrollGetObjectId(SBType), info);
 
+   if (SBType == SB_CTL && IntThemeDrawScrollBarCtl(Wnd, hDC, ScrollBarInfo->xyThumbTop))
+      return;
    IntDrawScrollArrows(hDC, ScrollBarInfo, Vertical);
 }
 
@@ -379,18 +399,25 @@ IntDrawScrollBar(HWND Wnd, HDC DC, INT Bar)
 
   //ThumbSize = pSBWnd->pSBCalc->pxThumbBottom - pSBWnd->pSBCalc->pxThumbTop;
 
-  /*
-   * Draw the arrows.
-   */
-  if (Info.dxyLineButton)
+  if (Bar == SB_CTL && IntThemeDrawScrollBarCtl(Wnd, DC, Info.xyThumbTop))
   {
-      IntDrawScrollArrows(DC, &Info, Vertical);
+      /* painted by the theme */
   }
+  else
+  {
+      /*
+       * Draw the arrows.
+       */
+      if (Info.dxyLineButton)
+      {
+          IntDrawScrollArrows(DC, &Info, Vertical);
+      }
 
-  /*
-   * Draw the interior.
-   */
-  IntDrawScrollInterior(Wnd, DC, Bar, Vertical, &Info);
+      /*
+       * Draw the interior.
+       */
+      IntDrawScrollInterior(Wnd, DC, Bar, Vertical, &Info);
+  }
 
   /*
    * If scroll bar has focus, reposition the caret.

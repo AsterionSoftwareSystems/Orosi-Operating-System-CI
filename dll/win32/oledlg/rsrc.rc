@@ -107,3 +107,9 @@
 #ifdef LANGUAGE_ZH_CN
     #include "lang/oledlg_Zh.rc"
 #endif
+
+/* Orosi Forma (mandate v3): owner-listed resources */
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+10 BITMAP "res/forma/RT_BITMAP/10.bmp"
+11 BITMAP "res/forma/RT_BITMAP/11.bmp"
+12 BITMAP "res/forma/RT_BITMAP/12.bmp"

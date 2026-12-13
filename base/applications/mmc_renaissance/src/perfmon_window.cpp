@@ -139,7 +139,7 @@ struct Painter{
         // time axis labels at the left edge, a third, two thirds and the right edge
         if(c.settings.timeLabels&&n){for(int i=0;i<4;++i){size_t slot=size_t(double(cap-1)*i/3.0+0.5);int x=xOfSlot(slot);
                 const SYSTEMTIME* st=nullptr;for(size_t k=0;k<n;++k)if(slotOf(k)==slot){st=&c.stamps[k];break;}
-                SYSTEMTIME est{};if(!st){size_t newest=slotOf(n-1);FILETIME f{};SystemTimeToFileTime(&c.stamps.back(),&f);ULARGE_INTEGER u{f.dwLowDateTime,f.dwHighDateTime};
+                SYSTEMTIME est{};if(!st){size_t newest=slotOf(n-1);FILETIME f{};SystemTimeToFileTime(&c.stamps.back(),&f);ULARGE_INTEGER u{};u.LowPart=f.dwLowDateTime;u.HighPart=f.dwHighDateTime;
                     long long delta=c.settings.wrap?((long long)slot-(long long)newest-(slot>newest?(long long)cap:0)):((long long)slot-(long long)(cap-1));
                     u.QuadPart+=ULONGLONG(delta*c.settings.interval*10000000LL);f.dwLowDateTime=u.LowPart;f.dwHighDateTime=u.HighPart;FileTimeToSystemTime(&f,&est);st=&est;}
                 Text t=timeText(*st);SIZE sz{};GetTextExtentPoint32W(dc,t.c_str(),int(t.size()),&sz);

@@ -552,7 +552,7 @@ static PDH_STATUS read_log( const WCHAR *name, struct pdhlog **result )
         CloseHandle( file );
         return PDH_LOG_FILE_OPEN_ERROR;
     }
-    if (!(bytes = malloc( size.LowPart + 2 )))
+    if (!(bytes = malloc( size.LowPart + 4 )))
     {
         CloseHandle( file );
         return PDH_MEMORY_ALLOCATION_FAILURE;
@@ -564,7 +564,7 @@ static PDH_STATUS read_log( const WCHAR *name, struct pdhlog **result )
         return PDH_LOG_FILE_OPEN_ERROR;
     }
     CloseHandle( file );
-    bytes[read] = bytes[read + 1] = 0;
+    memset( bytes + read, 0, 4 );   /* a UTF-16 text of odd length still ends in a whole NUL character */
 
     if (read >= 2 && (BYTE)bytes[0] == 0xff && (BYTE)bytes[1] == 0xfe)
     {

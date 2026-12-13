@@ -213,7 +213,11 @@ private:
     void filter(){
         Text q=caption(search);shown.clear();
         auto match=[&](const Text& s){return q.empty()||(!s.empty()&&FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,s.c_str(),int(s.size()),q.c_str(),int(q.size()),nullptr,nullptr,nullptr,0)>=0);};
-        for(size_t i=0;i<rows.size();++i){auto& v=rows[i];if(!category.empty()&&_wcsicmp(v.type.c_str(),category.c_str()))continue;bool hit=match(v.name)||match(v.type)||match(v.value);for(auto& c:v.cells)hit=hit||match(c);if(hit)shown.push_back(i);}
+        for(size_t i=0;i<rows.size();++i){auto& v=rows[i];
+            // Task Scheduler folders: the tasks directly in the selected folder
+            if(!category.empty()&&category.rfind(L"folder:",0)==0){if(v.type!=L"Scheduled task")continue;auto s=v.name.rfind(L'\\');
+                Text f=s==Text::npos||!s?Text(L"\\"):v.name.substr(0,s);if(_wcsicmp(f.c_str(),category.c_str()+7))continue;}
+            else if(!category.empty()&&_wcsicmp(v.type.c_str(),category.c_str()))continue;bool hit=match(v.name)||match(v.type)||match(v.value);for(auto& c:v.cells)hit=hit||match(c);if(hit)shown.push_back(i);}
         ListView_SetItemState(list,-1,0,LVIS_SELECTED|LVIS_FOCUSED);ListView_SetItemCountEx(list,int(shown.size()),0);InvalidateRect(list,nullptr,FALSE);
         Text msg=loading?L"Reading system data…":!failure.empty()?failure:std::to_wstring(shown.size())+L" of "+std::to_wstring(rows.size())+L" returned items";
         if(!loading&&failure.empty()&&active->id==Module::Events)msg+=L" · latest 128 records · "+target.channel;

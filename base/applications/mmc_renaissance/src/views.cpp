@@ -1,6 +1,7 @@
 // Orosi: the Windows 11 layout of each module (columns, navigation tree, event preview).
 #include <objbase.h>
 #include "console.hpp"
+#include "msinfo.hpp"
 #include "event_views.hpp"
 #include <winevt.h>
 #include <sddl.h>
@@ -76,8 +77,8 @@ std::vector<NavNode> navigation(const Snapin& entry,const Target& t){
         return nav;
     }
     if(entry.id==Module::Information){
-        int root=add(Module::Information,L"System Summary",-1,L"summary");std::vector<std::pair<const wchar_t*,int>> index;
-        for(auto& c:infoCategories()){int parent=root;for(auto& p:index)if(c.parent&&!wcscmp(p.first,c.parent))parent=p.second;
+        std::vector<std::pair<const wchar_t*,int>> index; // the msinfo32 tree (msinfo::pages, preorder)
+        for(auto& c:msinfo::pages()){int parent=-1;for(auto& p:index)if(c.parent&&!wcscmp(p.first,c.parent))parent=p.second;
             index.push_back({c.key,add(Module::Information,c.title,parent,c.key)});}
         return nav;
     }

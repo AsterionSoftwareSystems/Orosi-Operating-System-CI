@@ -18,8 +18,7 @@ foreach(_f
         mmc_new/resources/mmc.ico
         mscutils/compmgmt.msc mscutils/devmgmt.msc mscutils/diskmgmt.msc mscutils/eventvwr.msc
         mscutils/services.msc mscutils/certmgr.msc mscutils/certlm.msc mscutils/lusrmgr.msc
-        mscutils/certmgr/CCert.hpp
-        msinfo32/resource.h msinfo32/lang/en-US.rc msinfo32/lang/ja-JP.rc msinfo32/lang/zh-CN.rc)
+        mscutils/certmgr/CCert.hpp)
     configure_file(${REACTOS_SOURCE_DIR}/base/applications/${_f}
                    ${_mr_mirror}/upstream/base/applications/${_f} COPYONLY)
 endforeach()
@@ -35,8 +34,7 @@ set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD 20)
 set_property(TARGET mmc_renaissance_core PROPERTY CXX_STANDARD_REQUIRED ON)
 set_target_cpp_properties(mmc_renaissance_core WITH_EXCEPTIONS WITH_RTTI)
 target_compile_definitions(mmc_renaissance_core PUBLIC UNICODE _UNICODE NOMINMAX)
-target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor
-    PRIVATE ${_mr_mirror}/upstream/base/applications/msinfo32)
+target_include_directories(mmc_renaissance_core PUBLIC src ${_mr_mirror}/anchor)
 # The delivery is compiled as handed over; its one -Werror finding (settings.cpp:18) goes back to Codex.
 if(NOT MSVC)
     target_compile_options(mmc_renaissance_core PRIVATE -Wno-misleading-indentation)
@@ -53,7 +51,7 @@ function(add_mmc_renaissance_program _target _console)
     target_link_libraries(${_target} mmc_renaissance_core cppstl17 cpprt uuid)
     add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
                    advapi32 setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
-                   oleacc pdh version msvcrt kernel32 ntdll)
+                   oleacc pdh version ws2_32 iphlpapi winspool mpr msvcrt kernel32 ntdll)
 endfunction()
 
 # One build per Windows execution level of the entry points it ships as (see the install below).

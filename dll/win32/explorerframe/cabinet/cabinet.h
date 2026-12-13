@@ -92,9 +92,6 @@ public:
     HRESULT OnDefaultCommand(IShellView *view);
     void OnNavigationItem(IShellItem *item, BOOL newTab);
     void PaintNavigationItem(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW *item);
-    BOOL DrawNavigationRow(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW *item);
-    static LRESULT CALLBACK NavigationTreeProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id,
-                                               DWORD_PTR data);
     void OnViewEvent(DISPID dispid);
 
     void OnTabSelect(int index) override;
@@ -236,9 +233,6 @@ private:
     UINT m_NavigationRootCount;
     UINT m_PinnedCount;
     HICON m_PinIcon;
-    HICON m_ChevronRight;
-    HICON m_ChevronDown;
-    BOOL m_NavigationHover;
     HWND m_FocusSave;
     RECT m_PanelRect;
     RECT m_ViewRect;

@@ -80,6 +80,7 @@ BEGIN
   MENUITEM "Delete selected partition...",272
   MENUITEM "Format selected volume...",273
   MENUITEM "Change or remove drive letter...",274
+  MENUITEM "Create &Basic Task...",263
   MENUITEM "Create Tas&k...",257
   MENUITEM "Import Task...",250
   MENUITEM "E&xport...",258

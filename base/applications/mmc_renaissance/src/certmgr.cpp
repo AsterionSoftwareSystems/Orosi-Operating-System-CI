@@ -94,9 +94,16 @@ Row certificateRow(PCCERT_CONTEXT cert,const wchar_t* system){DWORD size=20;std:
     wincheck(CertGetCertificateContextProperty(cert,CERT_SHA1_HASH_PROP_ID,hash.data(),&size)!=FALSE,L"Certificate identity");hash.resize(size);
     Text to=displayName(cert,false),by=displayName(cert,true);Row r{to,system,by,std::move(hash)};
     r.cells={to,by,date(cert->pCertInfo->NotAfter),purposes(cert),friendlyName(cert),Text{},templateName(cert)};return r;}
-Row crlRow(PCCRL_CONTEXT crl,const wchar_t* system){Text by=nameOf(crl->pCrlInfo->Issuer);Row r{by,Text(L"crl:")+system,Text{}};
+Row crlRow(PCCRL_CONTEXT crl,const wchar_t* system){Text by=nameOf(crl->pCrlInfo->Issuer);DWORD size=20;std::vector<BYTE> hash(size);
+    if(CertGetCRLContextProperty(crl,CERT_SHA1_HASH_PROP_ID,hash.data(),&size))hash.resize(size);else hash.clear();Row r{by,Text(L"crl:")+system,Text{},std::move(hash)};
     r.cells={by,date(crl->pCrlInfo->ThisUpdate),date(crl->pCrlInfo->NextUpdate)};return r;}
-void openCertificate(HWND owner,const Target& t,const Row& row){Store s{open(t,row.type,false)};Cert c{byHash(s.h,row.identity)};
+void openCertificate(HWND owner,const Target& t,const Row& row){
+    if(row.type.rfind(L"crl:",0)==0){ // a revocation list row: its own viewer when cryptui has one, nothing otherwise
+        Store s{open(t,systemOf(row.type),false)};PCCRL_CONTEXT c=nullptr;
+        while((c=CertEnumCRLsInStore(s.h,c))!=nullptr){BYTE h[20]{};DWORD n=20;
+            if(CertGetCRLContextProperty(c,CERT_SHA1_HASH_PROP_ID,h,&n)&&n==row.identity.size()&&!memcmp(h,row.identity.data(),n)){CryptUIDlgViewContext(CERT_STORE_CRL_CONTEXT,const_cast<void*>(static_cast<const void*>(c)),owner,L"Certificate Revocation List",0,nullptr);CertFreeCRLContext(c);return;}}
+        return;}
+    Store s{open(t,row.type,false)};Cert c{byHash(s.h,row.identity)};
     CRYPTUI_VIEWCERTIFICATE_STRUCTW view{sizeof(view)};view.hwndParent=owner;view.pCertContext=c.p;view.szTitle=L"Certificate";BOOL changed=FALSE;
     wincheck(CryptUIDlgViewCertificateW(&view,&changed)!=FALSE,L"View selected certificate");}
 bool importWizard(HWND owner,const Target& t,const Text& category){HCERTSTORE dest=nullptr;Text system=systemOf(category);
@@ -147,7 +154,7 @@ INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM w,LPARAM l){auto p=reinterpret
             catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID);}return TRUE;}}
     return FALSE;}
 }
-bool propertiesDialog(HWND owner,const Target& t,const Row& row){Props p{&t,&row};
+bool propertiesDialog(HWND owner,const Target& t,const Row& row){if(row.type.rfind(L"crl:",0)==0)return false;Props p{&t,&row};
     PROPSHEETPAGEW page{sizeof(page)};page.dwFlags=PSP_DEFAULT;page.hInstance=GetModuleHandleW(nullptr);page.pszTemplate=MAKEINTRESOURCEW(162);page.pfnDlgProc=generalProc;page.lParam=reinterpret_cast<LPARAM>(&p);
     PROPSHEETHEADERW sheet{sizeof(sheet)};sheet.dwFlags=PSH_PROPSHEETPAGE;sheet.hwndParent=owner;sheet.hInstance=page.hInstance;
     Text title=(row.cells.empty()?row.name:row.cells[0])+L" Properties";sheet.pszCaption=title.c_str();sheet.nPages=1;sheet.ppsp=&page;PropertySheetW(&sheet);return p.changed;}
@@ -158,12 +165,12 @@ void findNow(HWND h,Find& f){HWND list=GetDlgItem(h,86);ListView_DeleteAllItems(
     int field=ComboBox_GetCurSel(GetDlgItem(h,82)),sel=ComboBox_GetCurSel(GetDlgItem(h,80));
     auto& all=stores(f.t->machineCertificates);std::vector<const StoreInfo*> which;if(sel<=0)for(auto& s:all)which.push_back(&s);else if(size_t(sel-1)<all.size())which.push_back(&all[size_t(sel-1)]);
     auto contains=[&](const Text& s){return q.empty()||(!s.empty()&&FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,s.c_str(),int(s.size()),q.c_str(),int(q.size()),nullptr,nullptr,nullptr,0)>=0);};
-    Text qhex;for(wchar_t c:q)if(iswxdigit(c))qhex+=wchar_t(towlower(c));
+    Text qhex;bool hexQuery=!q.empty();for(wchar_t ch:q){if(ch==L' '||ch==L':')continue;if(!iswxdigit(ch)){hexQuery=false;break;}qhex+=wchar_t(towlower(ch));} // hash and serial queries: hex digits, spaces and colons only
     for(auto s:which){HCERTSTORE hs=nullptr;try{hs=open(*f.t,s->system,false);}catch(const Failure&){continue;}Store store{hs};PCCERT_CONTEXT c=nullptr;
-        while((c=CertEnumCertificatesInStore(store.h,c))!=nullptr){Row r=certificateRow(c,s->system);bool hit=false;
+        while((c=CertEnumCertificatesInStore(store.h,c))!=nullptr){Row r;try{r=certificateRow(c,s->system);}catch(const Failure&){continue;}bool hit=false; // a certificate without a hash is skipped; the enumeration frees c
             if(field==0)hit=contains(r.cells[0]);else if(field==1)hit=contains(r.cells[1]);
-            else if(field==2||field==3){BYTE buf[20]{};DWORD n=20;if(CertGetCertificateContextProperty(c,field==2?CERT_MD5_HASH_PROP_ID:CERT_SHA1_HASH_PROP_ID,buf,&n))hit=!qhex.empty()&&hex(buf,n,false).find(qhex)!=Text::npos;}
-            else{auto& sn=c->pCertInfo->SerialNumber;hit=!qhex.empty()&&hex(sn.pbData,sn.cbData,true).find(qhex)!=Text::npos;}
+            else if(field==2||field==3){BYTE buf[20]{};DWORD n=20;if(CertGetCertificateContextProperty(c,field==2?CERT_MD5_HASH_PROP_ID:CERT_SHA1_HASH_PROP_ID,buf,&n))hit=hexQuery&&!qhex.empty()&&hex(buf,n,false).find(qhex)!=Text::npos;}
+            else{auto& sn=c->pCertInfo->SerialNumber;hit=hexQuery&&!qhex.empty()&&hex(sn.pbData,sn.cbData,true).find(qhex)!=Text::npos;}
             if(!hit)continue;f.results.push_back(r);LVITEMW it{LVIF_TEXT};it.iItem=int(f.results.size()-1);it.pszText=r.cells[0].data();ListView_InsertItem(list,&it);
             for(size_t k=1;k<r.cells.size();++k)ListView_SetItemText(list,it.iItem,int(k),r.cells[k].data());
             Text store_=storeTitle(s->system,f.t->machineCertificates);ListView_SetItemText(list,it.iItem,int(r.cells.size()),store_.data());}}

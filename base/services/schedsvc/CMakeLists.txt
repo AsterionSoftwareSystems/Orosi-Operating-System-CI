@@ -3,10 +3,12 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR})
 add_idl_headers(schedsvc_idlheaders atsvc.idl schrpc.idl)
 add_rpc_files(server atsvc.idl schrpc.idl)
 spec2def(schedsvc.dll schedsvc.spec ADD_IMPORTLIB)
+add_rc_deps(schedsvc.rc ${CMAKE_CURRENT_SOURCE_DIR}/schedsvc_evt.wevt ${CMAKE_CURRENT_SOURCE_DIR}/schedsvc_evt.msg)
 
 add_library(schedsvc MODULE
     atsvc.c
     engine.c
+    events.c
     schedsvc.c
     svc_main.c
     schedsvc.rc

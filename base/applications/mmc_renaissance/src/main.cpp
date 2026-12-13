@@ -1,4 +1,5 @@
 #include "console.hpp"
+#include "msinfo.hpp"
 #include "disk_ops.hpp"
 #include "devmgr.hpp"
 #include <shellapi.h>
@@ -14,9 +15,11 @@ int execute(const std::vector<Text>& args){
     if(args.empty()&&(!_wcsicmp(stem.c_str(),L"msconfig")||!_wcsicmp(stem.c_str(),L"msconfig_new")))return showConfiguration();
     auto entry=lookup(stem);const Snapin* active=entry?entry:&catalog().front();
     Target target;target.machineCertificates=!_wcsicmp(stem.c_str(),L"certlm");
-    Text report, nfo, pendingDocument;WorkspaceView workspace;
+    Text report, nfo, pendingDocument, infoFile;WorkspaceView workspace;
     for(size_t i=0;i<args.size();++i){
         const auto& arg=args[i];
+        if(!arg.starts_with(L"/")&&!_wcsicmp(std::filesystem::path(arg).extension().c_str(),L".nfo")){ // msinfo32 file.nfo
+            infoFile=std::filesystem::absolute(arg).wstring();active=lookup(L"msinfo32");continue;}
         if(!arg.starts_with(L"/")&&!_wcsicmp(std::filesystem::path(arg).extension().c_str(),L".msc")){
             if(!pendingDocument.empty())throw Failure{L"Multiple console documents",ERROR_INVALID_PARAMETER,false};
             auto path=std::filesystem::absolute(arg);
@@ -45,9 +48,10 @@ int execute(const std::vector<Text>& args){
         if(!loadWorkspace(pendingDocument,active,target,workspace)){active=openDocument(nullptr,pendingDocument);if(!active)return 0;}
     }
     if(!report.empty()||!nfo.empty()){if(active->id!=Module::Information)throw Failure{L"/report and /nfo require System Information",ERROR_INVALID_PARAMETER,false};
-        auto docs=infoDocuments(target,[]{return false;});
-        if(!report.empty())saveBytes(report,docs.text.data(),docs.text.size()*sizeof(wchar_t));
-        if(!nfo.empty())saveBytes(nfo,docs.xml.data(),docs.xml.size()*sizeof(wchar_t));return 0;}
+        auto tree=msinfo::liveTree();msinfo::fillAll(tree,target,[]{return false;});
+        if(!report.empty()){auto t=msinfo::reportText(tree,0);saveBytes(report,t.data(),t.size()*sizeof(wchar_t));}
+        if(!nfo.empty()){auto x=msinfo::nfoXml(tree);saveBytes(nfo,x.data(),x.size()*sizeof(wchar_t));}return 0;}
+    if(active->id==Module::Information)return msinfo::showInformation(std::move(target),infoFile);
     // Disk Management is its own window, as diskmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)
     if(active->id==Module::Disks&&pendingDocument.empty())return showDiskManagement(std::move(target));
     // Device Manager is its own window, as devmgmt.msc is on Windows 11 (Computer Management keeps it in its tree)

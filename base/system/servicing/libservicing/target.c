@@ -61,7 +61,8 @@ BOOL LnTargetItemAllowed(const WCHAR *rel, int driverStart)
         L"ntoskrnl.exe", L"ntkrnlmp.exe", L"ntkrnlpa.exe", L"ntkrpamp.exe", L"ntdll.dll", L"smss.exe",
         L"csrss.exe", L"wininit.exe", L"winlogon.exe", L"services.exe", L"lsass.exe", L"bootvid.dll",
         L"kdcom.dll", L"ci.dll", L"win32k.sys", L"win32kbase.sys", L"win32kfull.sys", L"autochk.exe",
-        L"ntldr", L"bootmgr", L"freeldr.sys", L"freeldr.ini", L"rosload.exe", L"LiberNTUpdatePending.exe", L"OrosiUpdatePending.exe"
+        L"ntldr", L"bootmgr", L"freeldr.sys", L"freeldr.ini", L"rosload.exe", L"LiberNTUpdatePending.exe", L"OrosiUpdatePending.exe",
+        L"OrosiUpdateSvc.exe"
     };
     /* registry hive files wherever they sit (user and service profiles): by name prefix and by extension */
     static const WCHAR *deniedNamePrefix[] = { L"ntuser.dat", L"usrclass.dat" };
@@ -542,12 +543,13 @@ BOOL LnTargetBootItemAllowed(const WCHAR *rel, int driverStart)
     {
         L"Windows\\System32\\config\\", L"Windows\\System32\\boot\\", L"LiberNT\\", L"Orosi\\"
     };
-    /* loader files and the updater's own binaries are never replaced by this route */
+    /* loader files and the updater's own binaries (the stage applier, the CLI and the broker service) are
+     * never replaced by this route */
     static const WCHAR *deniedName[] =
     {
         L"ntldr", L"bootmgr", L"freeldr.sys", L"freeldr.ini", L"rosload.exe", L"autochk.exe",
         L"LiberNTUpdatePending.exe", L"libernt-update.exe",
-        L"OrosiUpdatePending.exe", L"orosi-update.exe"
+        L"OrosiUpdatePending.exe", L"orosi-update.exe", L"OrosiUpdateSvc.exe"
     };
     size_t i;
     int group;

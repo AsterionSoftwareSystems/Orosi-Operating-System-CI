@@ -227,6 +227,10 @@ static void TestPaths(void)
     CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\notepad.exe", -1));                     /* user component: not boot class */
     CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\LiberNTUpdatePending.exe", -1));        /* the updater itself */
     CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\OrosiUpdatePending.exe", -1));        /* the updater itself, Orosi name */
+    /* the update broker service: neither route may replace it, in any letter case */
+    CHECK(!LnTargetBootItemAllowed(L"Windows\\System32\\OrosiUpdateSvc.exe", -1));
+    CHECK(!LnTargetItemAllowed(L"Windows\\System32\\OrosiUpdateSvc.exe", -1));
+    CHECK(!LnTargetPathAllowed(L"Windows\\System32\\orosiupdatesvc.EXE"));
     CHECK(LnTargetBootGroup(L"Windows\\System32\\hal.dll") == 1);
     CHECK(LnTargetBootGroup(L"Windows\\System32\\drivers\\ntfs.sys") == 2);
     CHECK(LnTargetBootGroup(L"Windows\\System32\\ntdll.dll") == 3);

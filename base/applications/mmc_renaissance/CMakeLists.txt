@@ -50,7 +50,7 @@ function(add_mmc_renaissance_program _target _console)
     set_module_type(${_target} ${_console} UNICODE)
     target_link_libraries(${_target} mmc_renaissance_core cppstl17 cpprt uuid)
     add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
-                   advapi32 setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
+                   advapi32 samlib setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
                    oleacc pdh version ws2_32 iphlpapi winspool mpr msvcrt kernel32 ntdll)
 endfunction()
 

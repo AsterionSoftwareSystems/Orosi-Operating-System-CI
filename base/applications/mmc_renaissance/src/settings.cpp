@@ -12,13 +12,6 @@ void netCheck(DWORD e,const wchar_t* operation){if(e)throw Failure{operation,e,f
 struct NetBuffer { LPBYTE p{};~NetBuffer(){if(p)NetApiBufferFree(p);} };
 struct Handle {SC_HANDLE h;~Handle(){if(h)CloseServiceHandle(h);} };
 struct Key {HKEY h{};~Key(){if(h)RegCloseKey(h);} };
-unsigned integer(const Text& text,unsigned maximum){
-    if(text.empty()||text.size()>10)throw Failure{L"Expected a nonnegative integer",ERROR_INVALID_DATA,false};
-    unsigned n=0;
-    for(wchar_t c:text){if(c<L'0'||c>L'9'||unsigned(c-L'0')>maximum||n>(maximum-unsigned(c-L'0'))/10)
-        throw Failure{L"Value outside allowed range",ERROR_INVALID_DATA,false};n=n*10+unsigned(c-L'0');}
-    return n;
-}
 Text setting(Module module,const Target& target,const Row& row,const Text* next){
     Text server=L"\\\\"+target.machine;auto host=target.machine.empty()?nullptr:server.data();DWORD param=0;
     if(module==Module::Configuration&&row.type==L"Boot configuration"&&target.machine.empty())return bootSetting(row,next);
@@ -46,12 +39,6 @@ Text setting(Module module,const Target& target,const Row& row,const Text* next)
         if(next){wincheck(SetVolumeLabelW(row.name.c_str(),next->c_str())!=FALSE,L"Set volume label");return *next;}
         wchar_t label[MAX_PATH]{};wincheck(GetVolumeInformationW(row.name.c_str(),label,MAX_PATH,nullptr,nullptr,nullptr,nullptr,0)!=FALSE,L"Read volume label");return label;
     }
-    if(module==Module::Security){bool length=row.name==L"Minimum password length";
-        if(next){auto n=integer(*next,length?LM20_PWLEN:24u);
-            if(length){USER_MODALS_INFO_1001 info{n};netCheck(NetUserModalsSet(host,1001,reinterpret_cast<LPBYTE>(&info),&param),L"Set minimum password length");}
-            else{USER_MODALS_INFO_1005 info{n};netCheck(NetUserModalsSet(host,1005,reinterpret_cast<LPBYTE>(&info),&param),L"Set password history length");}return *next;}
-        NetBuffer buf;netCheck(NetUserModalsGet(host,0,&buf.p),L"Read password policy");auto info=reinterpret_cast<USER_MODALS_INFO_0*>(buf.p);return std::to_wstring(length?info->usrmod0_min_passwd_len:info->usrmod0_password_hist_len);
-    }
     if(module==Module::Policy){
         // Administrative Templates: the row carries the ADMX policy identity (namespace:name) and the
         // section it was shown under ("M:"/"U:" type prefix); a class="Both" policy edits the hive of
@@ -76,7 +63,6 @@ Text settingLabel(Module m,const Row& r){
     if(m==Module::Services||(m==Module::Configuration&&r.type==L"Service startup"))return L"Service startup type";
     if(m==Module::Users||m==Module::Shares)return L"Comment";
     if(m==Module::Disks&&r.type==L"Volume")return L"Volume label";
-    if(m==Module::Security&&r.type==L"Account policy")return r.name;
     if(m==Module::Policy&&(r.type.rfind(L"U:",0)==0||r.type.rfind(L"M:",0)==0)){ // ADMX policy row
         try{auto defs=policyDefinitions();const AdmxPolicy* p=findPolicy(*defs,r);if(p)return policyEditorLabel(*p);}
         catch(const Failure&){}

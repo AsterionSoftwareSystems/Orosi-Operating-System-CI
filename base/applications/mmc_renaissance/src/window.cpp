@@ -5,6 +5,7 @@
 #include "admx.hpp"
 #include "event_views.hpp"
 #include "gp_dialogs.hpp"
+#include "secpol.hpp"
 #include <commctrl.h>
 #include <setupapi.h>
 #include <commdlg.h>
@@ -173,6 +174,7 @@ private:
         for(size_t i=0;i<nav.size();++i)if((!cat.empty()&&nav[i].category==cat)||(cat==L"security"&&nav[i].title==L"Security Settings")){if(HTREEITEM it=findItem(TreeView_GetRoot(tree),i+1)){TreeView_SelectItem(tree,it);TreeView_EnsureVisible(tree,it);}return;}}
     void setColumns(){
         auto names=columnsFor(active->id);while(columns)ListView_DeleteColumn(list,--columns);
+        if(active->id==Module::Security&&(category==L"root"||category==L"Account Policies"||category==L"Local Policies"))names={L"Name",L"Description"}; // folder nodes, as on Windows
         for(auto n:names){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=160;col.pszText=const_cast<LPWSTR>(n);ListView_InsertColumn(list,int(columns),&col);++columns;}
         if(active->id==Module::Policy){int widths[4]={300,110,80,standardView?240:0};for(int i=0;i<4;++i)ListView_SetColumnWidth(list,i,MulDiv(widths[i],dpi,96));} // Extended hides Path, as Windows does
     }
@@ -352,6 +354,9 @@ private:
                 for(size_t i:shown){if(rows[i].identity.empty()||rows[i].cells.size()<3||rows[i].value==L"folder")continue;if(&rows[i]==me)k=walk.size();walk.push_back(rows[i]);}
                 if(!walk.empty()){try{if(showPolicyProperties(h,target,walk,k))refresh();}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Group Policy Editor",MB_ICONERROR);}}return;}
         }
+        if(id==Properties&&active->id==Module::Security){
+            if(row->value==L"folder"){Text cat(reinterpret_cast<const wchar_t*>(row->identity.data()),row->identity.size()/sizeof(wchar_t));selectCategory(cat);return;}
+            try{if(showSecurityProperties(h,target,*row))refresh();}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Local Security Policy",MB_ICONERROR);}return;}
         if(id==Properties&&active->id==Module::Devices&&target.machine.empty()){if(showDeviceProperties(h,row->value))refresh();return;}
         if(id==Properties&&active->id==Module::Disks&&target.machine.empty()&&_wcsnicmp(row->name.c_str(),L"\\\\.\\PHYSICALDRIVE",17)==0){try{showDiskProperties(h,DWORD(_wtoi(row->name.c_str()+17)));}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Disk properties",MB_ICONERROR);}return;}
         if(id==Properties&&active->id==Module::Services){if(showServiceProperties(h,target,row->name))refresh();return;}
@@ -438,7 +443,7 @@ private:
         case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];
                 KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
                 target.view=node.view;activeViewFile=node.viewFile;target.query.clear();
-                if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed){setColumns();syncListIcons();tabsFor();}cpu.reset();layout();refresh();}
+                if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed||active->id==Module::Security){setColumns();syncListIcons();tabsFor();}cpu.reset();layout();refresh();}
             if(n->idFrom==107&&n->code==TCN_SELCHANGE){if(active->id==Module::Policy){standardView=TabCtrl_GetCurSel(tabs)==1;setColumns();layout();showPreview();InvalidateRect(list,nullptr,FALSE);}else showPreview();}
             if(n->idFrom==List&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&(c->uNewState&LVIS_SELECTED)&&!(c->uOldState&LVIS_SELECTED))showPreview();}
             if(n->idFrom==List&&n->code==LVN_GETDISPINFOW){auto& item=reinterpret_cast<NMLVDISPINFOW*>(l)->item;

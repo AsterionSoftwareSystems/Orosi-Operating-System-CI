@@ -1,4 +1,5 @@
 #include "console.hpp"
+#include "secpol.hpp"
 #include "event_views.hpp"
 #include "msinfo.hpp"
 #include <wbemidl.h>
@@ -258,69 +259,6 @@ Rows tasks(const Target& t,const Cancel& stop){
             _bstr_t folderPath;if(child->get_Path(folderPath.GetAddress())==S_OK)out.push_back({static_cast<const wchar_t*>(folderPath),L"Task folder",{}});pending.push_back(child);}
     }return out;
 }
-// Local Security Policy read tree. Each row's type is the navigation category (views.cpp)
-// and cells carries the Policy / Scope / Security Setting columns (columnsFor(Module::Security)).
-Row secRow(const wchar_t* category,Text name,Text setting){
-    Row r;r.name=std::move(name);r.type=category;r.value=std::move(setting);r.cells={r.name,r.type,r.value};return r;}
-// Account Policies: Password Policy (USER_MODALS_INFO_0) and Account Lockout Policy (level 3).
-Rows accountPolicies(const Target& t){
-    Rows out;auto hostStr=unc(t);const wchar_t* server=hostStr.empty()?nullptr:hostStr.c_str();
-    auto days=[](DWORD secs)->Text{return(secs==TIMEQ_FOREVER)?Text(L"Never"):std::to_wstring(secs/86400)+L" days";};
-    BYTE* d0=nullptr;DWORD e0=NetUserModalsGet(server,0,&d0);Owner<BYTE*,NetApiBufferFree> o0(d0);
-    if(e0==NERR_Success){auto m=reinterpret_cast<USER_MODALS_INFO_0*>(d0);
-        out.push_back(secRow(L"Password Policy",L"Enforce password history",std::to_wstring(m->usrmod0_password_hist_len)+L" passwords remembered"));
-        out.push_back(secRow(L"Password Policy",L"Maximum password age",days(m->usrmod0_max_passwd_age)));
-        out.push_back(secRow(L"Password Policy",L"Minimum password age",days(m->usrmod0_min_passwd_age)));
-        out.push_back(secRow(L"Password Policy",L"Minimum password length",std::to_wstring(m->usrmod0_min_passwd_len)+L" characters"));}
-    else out.push_back(secRow(L"Password Policy",L"Password policy",L"Unavailable: "+describe({L"NetUserModalsGet",e0,false})));
-    BYTE* d3=nullptr;DWORD e3=NetUserModalsGet(server,3,&d3);Owner<BYTE*,NetApiBufferFree> o3(d3);
-    auto mins=[](DWORD secs)->Text{return(secs==TIMEQ_FOREVER)?Text(L"Never"):std::to_wstring(secs/60)+L" minutes";};
-    if(e3==NERR_Success){auto m=reinterpret_cast<USER_MODALS_INFO_3*>(d3);
-        out.push_back(secRow(L"Account Lockout Policy",L"Account lockout threshold",m->usrmod3_lockout_threshold?std::to_wstring(m->usrmod3_lockout_threshold)+L" invalid logon attempts":L"0 (account will not lock out)"));
-        out.push_back(secRow(L"Account Lockout Policy",L"Account lockout duration",mins(m->usrmod3_lockout_duration)));
-        out.push_back(secRow(L"Account Lockout Policy",L"Reset account lockout counter after",mins(m->usrmod3_lockout_observation_window)));}
-    else out.push_back(secRow(L"Account Lockout Policy",L"Account lockout policy",L"Unavailable: "+describe({L"NetUserModalsGet",e3,false})));
-    return out;
-}
-// Local Policies > Audit Policy (read): LSA PolicyAuditEventsInformation.
-Rows auditPolicy(const Target& t){
-    LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*sizeof(wchar_t));host.MaximumLength=host.Length;
-    LSA_HANDLE h=nullptr;auto check=[](NTSTATUS s){if(s)throw Failure{L"Read LSA audit policy",LsaNtStatusToWinError(s),false};};
-    check(LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_AUDIT_INFORMATION,&h));Owner<LSA_HANDLE,LsaClose> policy(h);
-    PVOID data=nullptr;check(LsaQueryInformationPolicy(h,PolicyAuditEventsInformation,&data));Owner<PVOID,LsaFreeMemory> owned(data);
-    auto info=static_cast<POLICY_AUDIT_EVENTS_INFO*>(data);
-    Rows out;out.push_back(secRow(L"Audit Policy",L"Auditing mode",info->AuditingMode?L"Enabled":L"Disabled"));
-    const wchar_t* types[]={L"Audit system events",L"Audit logon events",L"Audit object access",L"Audit privilege use",L"Audit process tracking",L"Audit policy change",L"Audit account management",L"Audit directory service access",L"Audit account logon events"};
-    for(ULONG i=0;i<info->MaximumAuditEventCount;++i){auto flags=info->EventAuditingOptions[i];
-        out.push_back(secRow(L"Audit Policy",i<std::size(types)?types[i]:std::to_wstring(i),flags&1?(flags&2?L"Success, Failure":L"Success"):(flags&2?L"Failure":L"No auditing")));}
-    return out;
-}
-// Local Policies > User Rights Assignment (read): the holders of each privilege/logon right.
-Rows userRights(const Target& t){
-    LSA_OBJECT_ATTRIBUTES attr{};attr.Length=sizeof(attr);LSA_UNICODE_STRING host{};auto server=unc(t);host.Buffer=server.data();host.Length=USHORT(server.size()*sizeof(wchar_t));host.MaximumLength=host.Length;
-    LSA_HANDLE h=nullptr;NTSTATUS s=LsaOpenPolicy(t.machine.empty()?nullptr:&host,&attr,POLICY_VIEW_LOCAL_INFORMATION|POLICY_LOOKUP_NAMES,&h); // LsaEnumerateAccountsWithUserRight requires POLICY_LOOKUP_NAMES
-    if(s)throw Failure{L"Open LSA policy for user rights",LsaNtStatusToWinError(s),false};
-    Owner<LSA_HANDLE,LsaClose> policy(h);
-    static const wchar_t* rights[]={L"SeInteractiveLogonRight",L"SeNetworkLogonRight",L"SeRemoteInteractiveLogonRight",L"SeBatchLogonRight",L"SeServiceLogonRight",
-        L"SeDenyInteractiveLogonRight",L"SeDenyNetworkLogonRight",L"SeDenyRemoteInteractiveLogonRight",L"SeDenyBatchLogonRight",L"SeDenyServiceLogonRight",
-        L"SeBackupPrivilege",L"SeRestorePrivilege",L"SeShutdownPrivilege",L"SeRemoteShutdownPrivilege",L"SeTakeOwnershipPrivilege",L"SeDebugPrivilege",
-        L"SeSystemtimePrivilege",L"SeTimeZonePrivilege",L"SeSecurityPrivilege",L"SeLoadDriverPrivilege",L"SeManageVolumePrivilege",L"SeIncreaseQuotaPrivilege",
-        L"SeAssignPrimaryTokenPrivilege",L"SeCreatePagefilePrivilege",L"SeChangeNotifyPrivilege",L"SeProfileSingleProcessPrivilege",L"SeSystemProfilePrivilege",
-        L"SeCreateGlobalPrivilege",L"SeImpersonatePrivilege"};
-    Rows out;
-    for(auto name:rights){
-        LSA_UNICODE_STRING right{};right.Length=USHORT(wcslen(name)*sizeof(wchar_t));right.MaximumLength=right.Length;right.Buffer=const_cast<PWSTR>(name);
-        PVOID list=nullptr;ULONG count=0;NTSTATUS e=LsaEnumerateAccountsWithUserRight(h,&right,&list,&count);
-        Text holders;
-        if(!e&&list){Owner<PVOID,LsaFreeMemory> owned(list);auto items=static_cast<LSA_ENUMERATION_INFORMATION*>(list);
-            for(ULONG i=0;i<count;++i){wchar_t acct[256]{},dom[256]{};DWORD a=256,b=256;SID_NAME_USE use{};
-                if(!holders.empty())holders+=L", ";
-                if(LookupAccountSidW(t.machine.empty()?nullptr:t.machine.c_str(),items[i].Sid,acct,&a,dom,&b,&use))holders+=(*dom?Text(dom)+L"\\":Text{})+acct;
-                else{LPWSTR sid=nullptr;if(ConvertSidToStringSidW(items[i].Sid,&sid)){holders+=sid;LocalFree(sid);}else holders+=L"(unresolved SID)";}}}
-        out.push_back(secRow(L"User Rights Assignment",name,holders));
-    }
-    return out;
-}
 }
 std::vector<Text> taskFolders(const Target& t){
     ComPtr<ITaskService> svc;checked(CoCreateInstance(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&svc)),L"Task Scheduler");
@@ -399,14 +337,7 @@ Rows inspect(Module m,const Target& t,const Cancel& stop){
     case Module::Devices:return devices(t,stop);case Module::Events:return events(t,stop);case Module::Services:return services(t,stop);
     case Module::Certificates:return certificates(t,stop);case Module::Shares:case Module::Users:return net(t,m,stop);
     case Module::Tasks:return tasks(t,stop);
-    case Module::Security:{
-        Rows rows=accountPolicies(t);checkpoint(stop);
-        try{auto audit=auditPolicy(t);rows.insert(rows.end(),audit.begin(),audit.end());}
-        catch(const Failure& f){rows.push_back(secRow(L"Audit Policy",L"Audit policy",L"Unavailable: "+describe(f)));}
-        checkpoint(stop);
-        try{auto rights=userRights(t);rows.insert(rows.end(),rights.begin(),rights.end());}
-        catch(const Failure& f){rows.push_back(secRow(L"User Rights Assignment",L"User rights assignment",L"Unavailable: "+describe(f)));}
-        return rows;}
+    case Module::Security:return securityRows(t,stop); // secpol.cpp: the Windows 11 policy table
     }throw Failure{L"Unknown module",ERROR_NOT_SUPPORTED,false};
 }
 void changeService(const Target& t,const Text& name,bool start){

@@ -275,3 +275,4 @@ END
 #include "shareperm.rc"
 #include "diskmgmt.rc"
 #include "gpedit.rc"
+#include "secpol.rc"

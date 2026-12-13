@@ -10,7 +10,8 @@ list(APPEND SOURCE
     information.c
     main.c
     vector.c
-    weakref.c)
+    weakref.c
+    windows.devices.enumeration.rc)
 
 add_library(windows_devices_enumeration MODULE ${SOURCE} ${BISON_aqs_OUTPUTS} ${CMAKE_CURRENT_BINARY_DIR}/windows.devices.enumeration.def ${CMAKE_CURRENT_BINARY_DIR}/windows.devices.enumeration_stubs.c)
 set_target_properties(windows_devices_enumeration PROPERTIES OUTPUT_NAME "windows.devices.enumeration")

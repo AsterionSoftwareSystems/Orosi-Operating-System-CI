@@ -1734,67 +1734,6 @@ ApplySecurity(IN PSECURITY_PAGE sp)
     return TRUE;
 }
 
-/* Advanced: the owner and every entry, read-only (the full editor is not there yet) */
-static VOID
-ShowAdvancedSummary(IN PSECURITY_PAGE sp)
-{
-    WCHAR Title[128], Allow[32], Deny[32], Inherited[32], Owner[512], Line[512];
-    PPRINCIPAL_LISTITEM Principal;
-    PACE_ENTRY AceEntry;
-    LPWSTR Text, Formatted = NULL;
-    SIZE_T Length = 4096, Used;
-
-    LoadStringW(hDllInstance, IDS_ADVANCED_TITLE, Title, ARRAYSIZE(Title));
-    LoadStringW(hDllInstance, IDS_ADVANCED_ALLOW, Allow, ARRAYSIZE(Allow));
-    LoadStringW(hDllInstance, IDS_ADVANCED_DENY, Deny, ARRAYSIZE(Deny));
-    LoadStringW(hDllInstance, IDS_ADVANCED_INHERITED, Inherited, ARRAYSIZE(Inherited));
-
-    Text = HeapAlloc(GetProcessHeap(), 0, Length * sizeof(WCHAR));
-    if (Text == NULL)
-        return;
-
-    StringCchCopyW(Owner, ARRAYSIZE(Owner), sp->OwnerText ? sp->OwnerText : L"");
-    if (Owner[0] != L'\0' &&
-        LoadAndFormatString(hDllInstance, IDS_ADVANCED_OWNER, &Formatted, Owner))
-    {
-        StringCchCopyW(Text, Length, Formatted);
-        LocalFree((HLOCAL)Formatted);
-    }
-    else
-    {
-        LoadStringW(hDllInstance, IDS_ADVANCED_NOOWNER, Text, (INT)Length);
-    }
-    StringCchCatW(Text, Length, L"\r\n");
-
-    for (Principal = sp->PrincipalsListHead; Principal != NULL; Principal = Principal->Next)
-    {
-        LPWSTR Name = GetPrincipalAccountNameString(Principal);
-
-        for (AceEntry = Principal->ACEs; AceEntry != NULL; AceEntry = AceEntry->Next)
-        {
-            PACE_HEADER AceHeader = (PACE_HEADER)(AceEntry + 1);
-            UCHAR AceFlags = AceHeader->AceFlags;
-            ACCESS_MASK Mask = ((PACCESS_ALLOWED_ACE)AceHeader)->Mask;
-
-            sp->psi->lpVtbl->MapGeneric(sp->psi, NULL, &AceFlags, &Mask);
-            StringCchPrintfW(Line, ARRAYSIZE(Line), L"\r\n%s\t%s\t0x%08lX %s",
-                             (IsDenyAce(AceHeader) || AceHeader->AceType == ACCESS_DENIED_OBJECT_ACE_TYPE) ? Deny : Allow,
-                             Name ? Name : L"?",
-                             Mask,
-                             (AceHeader->AceFlags & INHERITED_ACE) ? Inherited : L"");
-            Used = wcslen(Text);
-            if (Used + wcslen(Line) + 1 >= Length)
-                break;
-            StringCchCatW(Text, Length, Line);
-        }
-        if (Name != NULL)
-            LocalFree((HLOCAL)Name);
-    }
-
-    MessageBoxW(sp->hWnd, Text, Title, MB_ICONINFORMATION);
-    HeapFree(GetProcessHeap(), 0, Text);
-}
-
 /* Windows keeps the owner on the Advanced page: the basic page starts with the names */
 static VOID
 HideOwnerRow(IN PSECURITY_PAGE sp)
@@ -2174,7 +2113,16 @@ SecurityPageProc(IN HWND hwndDlg,
 
                     case IDC_ADVANCED:
                     {
-                        ShowAdvancedSummary(sp);
+                        /* changes not applied yet go first: Advanced shows what the object holds */
+                        if (sp->Dirty && !sp->ReadOnly && !ApplySecurity(sp))
+                            break;
+                        if (ShowAdvancedSecurity(sp))
+                        {
+                            (void)ListView_DeleteAllItems(sp->hWndPrincipalsList);
+                            ReloadPrincipalsList(sp);
+                            ListViewSelectItem(sp->hWndPrincipalsList, 0);
+                            UpdateControlStates(sp);
+                        }
                         break;
                     }
 

@@ -84,6 +84,7 @@ enum class PageId
     Uac,
     Search,
     Legacy,
+    OrosiUpdate,
     Count
 };
 
@@ -425,5 +426,6 @@ void BuildController(PageBuilder &page);
 void BuildAccessibility(PageBuilder &page);
 void BuildPrivacy(PageBuilder &page);
 void BuildUac(PageBuilder &page);
+void BuildOrosiUpdate(PageBuilder &page);
 
 extern HINSTANCE Instance;

@@ -56,6 +56,16 @@ Text folderMountPath(const Text&);
 void manageObject(HWND,int,const Target&,const Row*);
 void controlTask(const Target&,const Text&,bool);
 void registerTask(const Target&,const Text& path,const Text& xml,bool replace);
+void registerTaskAs(const Target&,const Text& path,const Text& xml,bool replace,const Text& user,const Text& password,int logonType); // Create Task / Properties OK
+bool showTaskDialog(HWND owner,const Target&,const Text& path,bool create); // task_dialog.cpp: true when the task was saved
+void exportTask(HWND owner,const Target&,const Text& path); // Export: the definition as a UTF-16 XML file
+void showRunningTasks(HWND owner,const Target&); // Display All Running Tasks
+bool showBasicTaskWizard(HWND owner,const Target&,const Text& folder); // Create Basic Task Wizard: true when a task was created
+HWND createTaskPreview(HWND parent,int id); // the read-only task pages under the Task Scheduler list
+void setTaskPreview(HWND preview,const Target&,const Text& path); // empty path: no task selected
+struct RunningTask{Text name,path,duration,action;};
+std::vector<RunningTask> runningTasks(const Target&);
+void endRunningTask(const Target&,const Text& path);
 void deleteTask(const Target&,const Text& path);
 void createTaskFolder(const Target&,const Text& path);
 void deleteTaskFolder(const Target&,const Text& path);
@@ -65,6 +75,19 @@ Text settingLabel(Module,const Row&);
 Text readSetting(Module,const Target&,const Row&);
 void writeSetting(Module,const Target&,const Row&,const Text&,const Text&);
 Text taskDefinition(const Target&,const Text&);
+// task_model.cpp (Orosi): the definition Create Task and the task Properties dialog edit, as Task Scheduler XML 1.2.
+struct TaskTrigger{enum Kind{Once,Daily,Weekly,Monthly,Logon,Boot,Idle} kind=Once;bool enabled=true,supported=true,lastDay=false,stopAtDurationEnd=false;
+    int interval=1;unsigned days=0,months=0; // days: Sunday=bit 0 (weekly) or day 1=bit 0 (monthly); months: January=bit 0
+    Text start,end,delay,repeatInterval,repeatDuration,executionLimit,userId,source;}; // ISO 8601 times and durations, as in the XML
+struct TaskAction{Text path,args,workdir;};
+struct TaskModel{Text uri,author,description,date,userId;int logonType=3 /* TASK_LOGON_INTERACTIVE_TOKEN */;bool highest=false,hidden=false;
+    std::vector<TaskTrigger> triggers;std::vector<TaskAction> actions;bool otherActions=false;
+    bool onlyIfIdle=false,stopOnIdleEnd=true,restartOnIdle=false,disallowOnBatteries=true,stopOnBatteries=true,wakeToRun=false,onlyIfNetwork=false;Text idleDuration=L"PT10M",idleWait=L"PT1H";
+    bool allowDemandStart=true,startWhenAvailable=false,allowHardTerminate=true,enabled=true;int restartCount=0;Text restartInterval=L"PT1M",executionLimit=L"PT72H",deleteExpiredAfter,multipleInstances=L"IgnoreNew";};
+Text taskToXml(const TaskModel&);
+TaskModel taskFromXml(const Text& xml);
+Text triggerSummary(const TaskModel&); // the Triggers column: the one trigger in words, or "Multiple triggers defined"
+std::vector<Text> taskFolders(const Target&); // every task folder path below the root, depth first, for the navigation tree
 Text itemDetails(Module,const Target&,const Row&);
 Text eventDetails(const Target&,const Row&);
 // views.cpp (Orosi): the Windows layout of each module, its columns and navigation tree.

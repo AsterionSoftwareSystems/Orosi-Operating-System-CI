@@ -83,7 +83,11 @@ BEGIN
   MENUITEM "Delete selected partition...",272
   MENUITEM "Format selected volume...",273
   MENUITEM "Change or remove drive letter...",274
-  MENUITEM "Create task from XML file...",250
+  MENUITEM "Create &Basic Task...",263
+  MENUITEM "Create Tas&k...",257
+  MENUITEM "Import Task...",250
+  MENUITEM "E&xport...",258
+  MENUITEM "Display All Runnin&g Tasks",259
   MENUITEM "Delete selected task...",251
   MENUITEM "Create task folder...",252
   MENUITEM "Delete selected task folder...",253
@@ -266,6 +270,7 @@ END
 #include "msconfig.rc"
 #include "devprops.rc"
 #include "svcprops.rc"
+#include "taskdlg.rc"
 #include "shareperm.rc"
 #include "diskmgmt.rc"
 #include "gpedit.rc"

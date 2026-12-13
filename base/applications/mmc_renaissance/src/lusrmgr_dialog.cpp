@@ -149,19 +149,19 @@ void page(PROPSHEETPAGEW& p,int id,DLGPROC proc,LPARAM data){p={};p.dwSize=sizeo
 }
 bool showUserProperties(HWND owner,const Target& t,const Text& name){
     UserModel m{t};m.before=m.now=readUser(t,name);m.groupsBefore=m.groups=userGroups(t,name);m.icon=accountIcon(false);
-    PROPSHEETPAGEW pages[3];page(pages[0],80,userGeneralProc,reinterpret_cast<LPARAM>(&m));page(pages[1],81,userMemberOfProc,reinterpret_cast<LPARAM>(&m));page(pages[2],82,userProfileProc,reinterpret_cast<LPARAM>(&m));
+    PROPSHEETPAGEW pages[3];page(pages[0],92,userGeneralProc,reinterpret_cast<LPARAM>(&m));page(pages[1],93,userMemberOfProc,reinterpret_cast<LPARAM>(&m));page(pages[2],94,userProfileProc,reinterpret_cast<LPARAM>(&m));
     sheet(owner,name+L" Properties",pages,3);if(m.icon)DestroyIcon(m.icon);return m.changed;}
 bool showGroupProperties(HWND owner,const Target& t,const Text& name){
     GroupModel m{t,name};m.commentBefore=m.comment=groupComment(t,name);m.before=m.now=groupMembers(t,name);m.icon=accountIcon(true);
-    PROPSHEETPAGEW pages[1];page(pages[0],83,groupGeneralProc,reinterpret_cast<LPARAM>(&m));sheet(owner,name+L" Properties",pages,1);if(m.icon)DestroyIcon(m.icon);return m.changed;}
-bool newUserDialog(HWND owner,const Target& t){NewUserModel m{t};DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(84),owner,newUserProc,reinterpret_cast<LPARAM>(&m));return m.created;}
-bool newGroupDialog(HWND owner,const Target& t){NewGroupModel m{t};DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(85),owner,newGroupProc,reinterpret_cast<LPARAM>(&m));return m.created;}
+    PROPSHEETPAGEW pages[1];page(pages[0],95,groupGeneralProc,reinterpret_cast<LPARAM>(&m));sheet(owner,name+L" Properties",pages,1);if(m.icon)DestroyIcon(m.icon);return m.changed;}
+bool newUserDialog(HWND owner,const Target& t){NewUserModel m{t};DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(96),owner,newUserProc,reinterpret_cast<LPARAM>(&m));return m.created;}
+bool newGroupDialog(HWND owner,const Target& t){NewGroupModel m{t};DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(97),owner,newGroupProc,reinterpret_cast<LPARAM>(&m));return m.created;}
 bool setPasswordDialog(HWND owner,const Target& t,const Text& name){
     Text warn=L"Resetting this password might cause irreversible loss of information for this user account. For security reasons, Windows protects certain information by making it impossible to access if the user's password is reset.\n\nThis data loss will occur the next time the user logs off.\n\nYou should use this command only if a user has forgotten his or her password and does not have a password reset disk. If this user has created a password reset disk, then he or she should use that disk to set the password.\n\nIf the user knows the password and wants to change it, he or she should log in, then press CTRL+ALT+DELETE and click Change Password.";
     if(MessageBoxW(owner,warn.c_str(),(L"Set Password for "+name).c_str(),MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK)return false;
-    PasswordModel m{t,name};DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(86),owner,passwordProc,reinterpret_cast<LPARAM>(&m));return m.done;}
+    PasswordModel m{t,name};DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(98),owner,passwordProc,reinterpret_cast<LPARAM>(&m));return m.done;}
 bool renameAccountDialog(HWND owner,const Target& t,const Text& name,bool group){
-    RenameModel m{t,name,{},group};if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(87),owner,renameProc,reinterpret_cast<LPARAM>(&m))!=IDOK||m.next==name||m.next.empty())return false;
+    RenameModel m{t,name,{},group};if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(99),owner,renameProc,reinterpret_cast<LPARAM>(&m))!=IDOK||m.next==name||m.next.empty())return false;
     renameAccount(t,name,m.next,group);return true;}
 bool deleteAccountDialog(HWND owner,const Target& t,const Text& name,bool group){
     Text question=group?L"Each group has a unique identifier that is independent of the group name. Once the group is deleted, even creating an identically named group in the future will not restore access to resources which currently name this group in the access control list.\n\nAre you sure you want to delete the group "+name+L"?"

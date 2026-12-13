@@ -67,6 +67,7 @@ public:
         return msg==WM_CREATE?-1:0;
     }
     void shortcut(int id){command(id);}
+    bool users(){return active->id==Module::Users;}
     bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
@@ -441,7 +442,9 @@ int show(const Snapin& s,Target target,WorkspaceView view){
             if(GetKeyState(VK_CONTROL)<0&&msg.wParam=='C'&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Copy);continue;}if(msg.wParam==VK_RETURN&&GetFocus()==GetDlgItem(h,List)){app.shortcut(Properties);continue;}
             // Performance Monitor only: Ctrl+N adds counters, Del removes the selected one; other modules get the keys unchanged
             if(app.performance()&&GetKeyState(VK_CONTROL)<0&&msg.wParam=='N'){app.shortcut(235);continue;}
-            if(app.performance()&&msg.wParam==VK_DELETE&&GetFocus()==GetDlgItem(h,List)){app.shortcut(236);continue;}}
+            if(app.performance()&&msg.wParam==VK_DELETE&&GetFocus()==GetDlgItem(h,List)){app.shortcut(236);continue;}
+            if(app.users()&&msg.wParam==VK_DELETE&&GetFocus()==GetDlgItem(h,List)){app.shortcut(DeleteAccount);continue;} // lusrmgr: Del deletes, F2 renames
+            if(app.users()&&msg.wParam==VK_F2&&GetFocus()==GetDlgItem(h,List)){app.shortcut(RenameAccount);continue;}}
         if(!IsDialogMessageW(h,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
     }return int(msg.wParam);
 }

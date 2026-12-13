@@ -294,18 +294,37 @@ EntryToTimeZoneInformation(PTIMEZONE_ENTRY Entry, BOOL bAutoDaylight, LPTIME_ZON
 
 
 static VOID
-SetLocalTimeZone(PTIMEZONE_ENTRY Entry)
+SetLocalTimeZone(PTIMEZONE_ENTRY Entry, BOOL bAutoDaylight)
 {
     TIME_ZONE_INFORMATION TimeZoneInformation;
+    DYNAMIC_TIME_ZONE_INFORMATION DynamicInformation;
 
     if (Entry == NULL)
         return;
 
-    EntryToTimeZoneInformation(Entry, TRUE, &TimeZoneInformation);
+    /* Without automatic adjustment the zone is saved on standard time (no transition dates) */
+    EntryToTimeZoneInformation(Entry, bAutoDaylight, &TimeZoneInformation);
 
-    /* Set time zone information; the kernel part needs SeTimeZonePrivilege */
-    if (!SetTimeZoneInformation(&TimeZoneInformation))
+    /*
+     * Windows model: save the zone with its key under Time Zones (the key name is the zone's
+     * standard name) and the DynamicDaylightTimeDisabled flag, so TimeZoneKeyName follows the
+     * selection. The kernel part needs SeTimeZonePrivilege.
+     */
+    ZeroMemory(&DynamicInformation, sizeof(DynamicInformation));
+    DynamicInformation.Bias = TimeZoneInformation.Bias;
+    StringCchCopyW(DynamicInformation.StandardName, ARRAYSIZE(DynamicInformation.StandardName), TimeZoneInformation.StandardName);
+    DynamicInformation.StandardDate = TimeZoneInformation.StandardDate;
+    DynamicInformation.StandardBias = TimeZoneInformation.StandardBias;
+    StringCchCopyW(DynamicInformation.DaylightName, ARRAYSIZE(DynamicInformation.DaylightName), TimeZoneInformation.DaylightName);
+    DynamicInformation.DaylightDate = TimeZoneInformation.DaylightDate;
+    DynamicInformation.DaylightBias = TimeZoneInformation.DaylightBias;
+    StringCchCopyW(DynamicInformation.TimeZoneKeyName, ARRAYSIZE(DynamicInformation.TimeZoneKeyName), Entry->StandardName);
+    DynamicInformation.DynamicDaylightTimeDisabled = !bAutoDaylight;
+
+    if (!SetDynamicTimeZoneInformation(&DynamicInformation) &&
+        (GetLastError() == ERROR_PRIVILEGE_NOT_HELD || !SetTimeZoneInformation(&TimeZoneInformation)))
     {
+        /* No key of that name (a zone whose key differs from its standard name) falls back above */
         DisplayWin32Error(GetLastError());
         return;
     }
@@ -394,16 +413,30 @@ GetDaylightSavingText(LPWSTR Buffer, SIZE_T Count)
 
     Buffer[0] = UNICODE_NULL;
 
+    if (!GetAutoDaylight())
+    {
+        /* Saved on standard time: the zone's own rules say whether it has daylight time at all */
+        DYNAMIC_TIME_ZONE_INFORMATION Dynamic;
+        TIME_ZONE_INFORMATION Rules;
+
+        GetLocalTime(&Now);
+        if (GetDynamicTimeZoneInformation(&Dynamic) != TIME_ZONE_ID_INVALID &&
+            GetTimeZoneInformationForYear(Now.wYear, &Dynamic, &Rules) &&
+            Rules.StandardDate.wMonth != 0)
+        {
+            LoadStringW(hApplet, IDS_DST_OFF, Buffer, (int)Count);
+        }
+        else
+        {
+            LoadStringW(hApplet, IDS_DST_NONE, Buffer, (int)Count);
+        }
+        return;
+    }
+
     dwId = GetTimeZoneInformation(&TimeZoneInfo);
     if (dwId == TIME_ZONE_ID_INVALID || TimeZoneInfo.StandardDate.wMonth == 0)
     {
         LoadStringW(hApplet, IDS_DST_NONE, Buffer, (int)Count);
-        return;
-    }
-
-    if (!GetAutoDaylight())
-    {
-        LoadStringW(hApplet, IDS_DST_OFF, Buffer, (int)Count);
         return;
     }
 
@@ -526,8 +559,11 @@ TimeZoneSettingsDlgProc(HWND hwndDlg,
 
                 if (Entry != NULL)
                 {
-                    SetAutoDaylight(IsDlgButtonChecked(hwndDlg, IDC_AUTODAYLIGHT) == BST_CHECKED);
-                    SetLocalTimeZone(Entry);
+                    BOOL bAutoDaylight = HasDaylightSaving(Entry) &&
+                                         (IsDlgButtonChecked(hwndDlg, IDC_AUTODAYLIGHT) == BST_CHECKED);
+
+                    SetAutoDaylight(bAutoDaylight);
+                    SetLocalTimeZone(Entry, bAutoDaylight);
                 }
                 EndDialog(hwndDlg, IDOK);
             }

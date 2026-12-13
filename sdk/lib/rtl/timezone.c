@@ -25,6 +25,7 @@ RtlQueryTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION TimeZoneInformation)
     RTL_QUERY_REGISTRY_TABLE QueryTable[8];
     UNICODE_STRING StandardName;
     UNICODE_STRING DaylightName;
+    TIME_FIELDS StandardDate, DaylightDate;
     NTSTATUS Status;
 
     DPRINT("RtlQueryTimeZoneInformation()\n");
@@ -50,6 +51,15 @@ RtlQueryTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION TimeZoneInformation)
     DaylightName.MaximumLength = 32 * sizeof(WCHAR);
     DaylightName.Buffer = TimeZoneInformation->DaylightName;
 
+    /*
+     * StandardStart and DaylightStart are 16-byte REG_BINARY values. A direct query of a value
+     * larger than a ULONG needs the buffer to start with its negated size (the Windows contract
+     * that RtlQueryRegistryValues follows); without it the first LONG is read as a size header,
+     * the dates come back zeroed or shifted, Month reads 0 and daylight time never applies.
+     */
+    *(PLONG)&StandardDate = -(LONG)sizeof(StandardDate);
+    *(PLONG)&DaylightDate = -(LONG)sizeof(DaylightDate);
+
     QueryTable[0].Name = L"Bias";
     QueryTable[0].Flags = RTL_QUERY_REGISTRY_DIRECT;
     QueryTable[0].EntryContext = &TimeZoneInformation->Bias;
@@ -64,7 +74,7 @@ RtlQueryTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION TimeZoneInformation)
 
     QueryTable[3].Name = L"StandardStart";
     QueryTable[3].Flags = RTL_QUERY_REGISTRY_DIRECT;
-    QueryTable[3].EntryContext = &TimeZoneInformation->StandardDate;
+    QueryTable[3].EntryContext = &StandardDate;
 
     QueryTable[4].Name = L"DaylightName";
     QueryTable[4].Flags = RTL_QUERY_REGISTRY_DIRECT;
@@ -76,13 +86,21 @@ RtlQueryTimeZoneInformation(PRTL_TIME_ZONE_INFORMATION TimeZoneInformation)
 
     QueryTable[6].Name = L"DaylightStart";
     QueryTable[6].Flags = RTL_QUERY_REGISTRY_DIRECT;
-    QueryTable[6].EntryContext = &TimeZoneInformation->DaylightDate;
+    QueryTable[6].EntryContext = &DaylightDate;
 
     Status = RtlQueryRegistryValues(RTL_REGISTRY_CONTROL,
                                     L"TimeZoneInformation",
                                     QueryTable,
                                     NULL,
                                     NULL);
+
+    /* A value that is absent leaves the size marker: no transition date */
+    if (*(PLONG)&StandardDate == -(LONG)sizeof(StandardDate))
+        RtlZeroMemory(&StandardDate, sizeof(StandardDate));
+    if (*(PLONG)&DaylightDate == -(LONG)sizeof(DaylightDate))
+        RtlZeroMemory(&DaylightDate, sizeof(DaylightDate));
+    TimeZoneInformation->StandardDate = StandardDate;
+    TimeZoneInformation->DaylightDate = DaylightDate;
 
     return Status;
 }

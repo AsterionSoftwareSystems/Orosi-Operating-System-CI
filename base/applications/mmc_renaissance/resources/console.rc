@@ -73,6 +73,9 @@ BEGIN
   MENUITEM "Run selected task...",229
   MENUITEM "Stop selected task...",230
   MENUITEM "Edit registry policy...",231
+  MENUITEM "Filter &On",260
+  MENUITEM "Filter Opt&ions...",261
+  MENUITEM "Re-Appl&y Filter",262
   MENUITEM "Mount selected volume in folder...",232
   MENUITEM "Remove folder mount point...",233
   MENUITEM "Initialize selected disk (MBR)...",270
@@ -263,6 +266,7 @@ END
 #include "devprops.rc"
 #include "svcprops.rc"
 #include "shareperm.rc"
+#include "gpedit.rc"
 #pragma code_page(65001)
 #include "../upstream/base/applications/msinfo32/resource.h"
 #include "../upstream/base/applications/msinfo32/lang/en-US.rc"

@@ -246,7 +246,7 @@ int showInformation(Target target,const Text& document){
     HWND h=CreateWindowW(wc.lpszClassName,L"System Information",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,910,610,nullptr,nullptr,wc.hInstance,&app);
     wincheck(h!=nullptr,L"Create System Information window");
     if(!document.empty()){try{app.openFile(document);}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"System Information",MB_ICONERROR);}}
-    ShowWindow(h,SW_SHOWNORMAL);
+    ShowWindow(h,SW_SHOWNORMAL);SetFocus(GetDlgItem(h,TreeId)); // the category tree has the keyboard at start, as on Windows 11
     ACCEL keys[]={{FVIRTKEY|FCONTROL,'O',CmdOpen},{FVIRTKEY|FCONTROL,'S',CmdSave},{FVIRTKEY|FCONTROL,'P',CmdPrint},{FVIRTKEY|FCONTROL,'C',CmdCopy},
         {FVIRTKEY|FCONTROL,'A',CmdSelectAll},{FVIRTKEY|FCONTROL,'F',CmdHideFind},{FVIRTKEY|FCONTROL,'R',CmdRemote},{FVIRTKEY,VK_F5,CmdRefresh}};
     HACCEL accel=CreateAcceleratorTableW(keys,int(std::size(keys)));

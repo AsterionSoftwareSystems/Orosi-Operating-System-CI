@@ -4728,6 +4728,10 @@ BOOL WINAPI GetOpenFileNameA(OPENFILENAMEA *ofn)
     if (ofn->Flags & OFN_FILEMUSTEXIST)
         ofn->Flags |= OFN_PATHMUSTEXIST;
 
+    /* Orosi: no hook and no template -> the item dialog, as comdlg32 does since Windows Vista */
+    if (COMDLG32_UseItemDialog(ofn->Flags))
+        return COMDLG32_ItemDialogA(ofn, FALSE);
+
     if (is_win16_looks(ofn->Flags))
         return GetFileName31A(ofn, OPEN_DIALOG);
     else
@@ -4763,6 +4767,10 @@ BOOL WINAPI GetOpenFileNameW(OPENFILENAMEW *ofn)
     if (ofn->Flags & OFN_FILEMUSTEXIST)
         ofn->Flags |= OFN_PATHMUSTEXIST;
 
+    /* Orosi: no hook and no template -> the item dialog, as comdlg32 does since Windows Vista */
+    if (COMDLG32_UseItemDialog(ofn->Flags))
+        return COMDLG32_ItemDialogW(ofn, FALSE);
+
     if (is_win16_looks(ofn->Flags))
         return GetFileName31W(ofn, OPEN_DIALOG);
     else
@@ -4793,6 +4801,8 @@ BOOL WINAPI GetSaveFileNameA(OPENFILENAMEA *ofn)
         return FALSE;
     }
 
+    if (COMDLG32_UseItemDialog(ofn->Flags))
+        return COMDLG32_ItemDialogA(ofn, TRUE);
     if (is_win16_looks(ofn->Flags))
         return GetFileName31A(ofn, SAVE_DIALOG);
     else
@@ -4823,6 +4833,8 @@ BOOL WINAPI GetSaveFileNameW(
         return FALSE;
     }
 
+    if (COMDLG32_UseItemDialog(ofn->Flags))
+        return COMDLG32_ItemDialogW(ofn, TRUE);
     if (is_win16_looks(ofn->Flags))
         return GetFileName31W(ofn, SAVE_DIALOG);
     else

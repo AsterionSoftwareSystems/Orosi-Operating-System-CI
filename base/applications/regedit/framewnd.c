@@ -10,6 +10,10 @@
 #include <commdlg.h>
 #include <cderr.h>
 #include <objsel.h>
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
+#include <shobjidl.h>
 
 #define FAVORITES_MENU_POSITION 3
 static WCHAR s_szFavoritesRegKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit\\Favorites";
@@ -602,6 +606,98 @@ static UINT_PTR CALLBACK ExportRegistryFile_OFNHookProc(HWND hdlg, UINT uiMsg, W
     return iResult;
 }
 
+/* Orosi: Export on the Common Item Dialog with the Export range group (IFileDialogCustomize), as Windows regedit.
+ * Returns 1 with the file and filter index in ofn and the branch in exportKeyPath (empty: all), 0 when cancelled,
+ * -1 when the dialog is not available (the classic box with the template is used then). */
+#define REGEDIT_EXPORT_RANGE_GROUP 1000
+#define REGEDIT_EXPORT_RANGE       1001
+#define REGEDIT_EXPORT_BRANCH_EDIT 1002
+static int ExportRegistryFile_ItemDialog(OPENFILENAME *ofn, LPWSTR exportKeyPath)
+{
+    IFileSaveDialog *dialog = NULL;
+    IFileDialogCustomize *custom = NULL;
+    IShellItem *item = NULL;
+    COMDLG_FILTERSPEC specs[8];
+    FILEOPENDIALOGOPTIONS options = 0;
+    LPCWSTR p = ofn->lpstrFilter;
+    LPWSTR path = NULL, text = NULL;
+    DWORD selected = 0;
+    HRESULT hr, init;
+    UINT n = 0;
+    int ret = 0;
+    BOOL haveKey = exportKeyPath && exportKeyPath[0];
+
+    init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    hr = CoCreateInstance(&CLSID_FileSaveDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileSaveDialog, (void **)&dialog);
+    if (FAILED(hr))
+    {
+        if (SUCCEEDED(init)) CoUninitialize();
+        return -1;
+    }
+    while (p && *p && n < ARRAY_SIZE(specs))
+    {
+        specs[n].pszName = p;
+        p += wcslen(p) + 1;
+        if (!*p) break;
+        specs[n].pszSpec = p;
+        p += wcslen(p) + 1;
+        n++;
+    }
+    if (n)
+        IFileSaveDialog_SetFileTypes(dialog, n, specs);
+    if (ofn->nFilterIndex)
+        IFileSaveDialog_SetFileTypeIndex(dialog, ofn->nFilterIndex);
+    if (ofn->lpstrDefExt)
+        IFileSaveDialog_SetDefaultExtension(dialog, ofn->lpstrDefExt);
+    if (ofn->lpstrTitle)
+        IFileSaveDialog_SetTitle(dialog, ofn->lpstrTitle);
+    IFileSaveDialog_GetOptions(dialog, &options);
+    IFileSaveDialog_SetOptions(dialog, options | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM);
+    if (ofn->lpstrFile && ofn->lpstrFile[0])
+        IFileSaveDialog_SetFileName(dialog, ofn->lpstrFile);
+    if (SUCCEEDED(IFileSaveDialog_QueryInterface(dialog, &IID_IFileDialogCustomize, (void **)&custom)))
+    {
+        IFileDialogCustomize_StartVisualGroup(custom, REGEDIT_EXPORT_RANGE_GROUP, L"Export range");
+        IFileDialogCustomize_AddRadioButtonList(custom, REGEDIT_EXPORT_RANGE);
+        IFileDialogCustomize_AddControlItem(custom, REGEDIT_EXPORT_RANGE, 0, L"All");
+        IFileDialogCustomize_AddControlItem(custom, REGEDIT_EXPORT_RANGE, 1, L"Selected branch");
+        IFileDialogCustomize_SetSelectedControlItem(custom, REGEDIT_EXPORT_RANGE, haveKey ? 1 : 0);
+        IFileDialogCustomize_AddEditBox(custom, REGEDIT_EXPORT_BRANCH_EDIT, haveKey ? exportKeyPath : L"");
+        IFileDialogCustomize_EndVisualGroup(custom);
+    }
+    hr = IFileSaveDialog_Show(dialog, ofn->hwndOwner);
+    if (SUCCEEDED(hr) && SUCCEEDED(IFileSaveDialog_GetResult(dialog, &item)))
+    {
+        if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path)))
+        {
+            lstrcpynW(ofn->lpstrFile, path, ofn->nMaxFile);
+            CoTaskMemFree(path);
+            {
+                UINT index = 0;
+                if (SUCCEEDED(IFileSaveDialog_GetFileTypeIndex(dialog, &index)))
+                    ofn->nFilterIndex = index;
+            }
+            if (custom && exportKeyPath)
+            {
+                if (SUCCEEDED(IFileDialogCustomize_GetSelectedControlItem(custom, REGEDIT_EXPORT_RANGE, &selected)) && selected == 1 &&
+                    SUCCEEDED(IFileDialogCustomize_GetEditBoxText(custom, REGEDIT_EXPORT_BRANCH_EDIT, &text)) && text)
+                {
+                    lstrcpynW(exportKeyPath, text, _MAX_PATH);
+                    CoTaskMemFree(text);
+                }
+                else
+                    exportKeyPath[0] = L'\0';
+            }
+            ret = 1;
+        }
+        IShellItem_Release(item);
+    }
+    if (custom) IFileDialogCustomize_Release(custom);
+    IFileSaveDialog_Release(dialog);
+    if (SUCCEEDED(init)) CoUninitialize();
+    return ret;
+}
+
 BOOL ExportRegistryFile(HWND hWnd)
 {
     BOOL bRet = FALSE;
@@ -610,6 +706,7 @@ BOOL ExportRegistryFile(HWND hWnd)
     WCHAR Caption[128], szTitle[512], szText[512];
     HKEY hKeyRoot;
     LPCWSTR pszKeyPath;
+    int chosen;
 
     /* Figure out which key path we are exporting */
     pszKeyPath = GetItemPath(g_pChildWnd->hTreeWnd, 0, &hKeyRoot);
@@ -624,10 +721,16 @@ BOOL ExportRegistryFile(HWND hWnd)
     {
         ofn.lCustData = (LPARAM) ExportKeyPath;
     }
-    ofn.Flags |= OFN_ENABLETEMPLATE | OFN_ENABLEHOOK;
-    ofn.lpfnHook = ExportRegistryFile_OFNHookProc;
-    ofn.lpTemplateName = MAKEINTRESOURCEW(IDD_EXPORTRANGE);
-    if (GetSaveFileName(&ofn))
+    /* Orosi: the Common Item Dialog with the Export range group; the classic box only when it is not available */
+    chosen = ExportRegistryFile_ItemDialog(&ofn, hKeyRoot != 0 ? ExportKeyPath : NULL);
+    if (chosen < 0)
+    {
+        ofn.Flags |= OFN_ENABLETEMPLATE | OFN_ENABLEHOOK;
+        ofn.lpfnHook = ExportRegistryFile_OFNHookProc;
+        ofn.lpTemplateName = MAKEINTRESOURCEW(IDD_EXPORTRANGE);
+        chosen = GetSaveFileName(&ofn) ? 1 : 0;
+    }
+    if (chosen > 0)
     {
         switch (ofn.nFilterIndex)
         {

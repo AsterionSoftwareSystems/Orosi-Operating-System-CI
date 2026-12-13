@@ -606,9 +606,16 @@ NtSetSystemTime(IN PLARGE_INTEGER SystemTime,
         return STATUS_PRIVILEGE_NOT_HELD;
     }
 
-    /* Convert the time and set it in HAL */
-    ExSystemTimeToLocalTime(&NewSystemTime, &LocalTime);
-    RtlTimeToTimeFields(&LocalTime, &TimeFields);
+    /* Set the RTC: UTC when TimeZoneInformation\RealTimeIsUniversal is set, local time otherwise */
+    if (ExpRealTimeIsUniversal)
+    {
+        RtlTimeToTimeFields(&NewSystemTime, &TimeFields);
+    }
+    else
+    {
+        ExSystemTimeToLocalTime(&NewSystemTime, &LocalTime);
+        RtlTimeToTimeFields(&LocalTime, &TimeFields);
+    }
     HalSetRealTimeClock(&TimeFields);
 
     /* Now set the system time and notify the system */

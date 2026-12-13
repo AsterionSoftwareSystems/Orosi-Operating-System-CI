@@ -798,6 +798,15 @@ END
 
 STRINGTABLE
 BEGIN
+    IDS_PAGE_THEMES "Themes"
+    IDS_THEMES_DESC "Apply a theme, background, color, desktop icons"
+    IDS_THEMES_KEYWORDS "theme themes desktop icons computer recycle bin network"
+    IDS_SELECT_THEME "Select a theme to apply"
+    IDS_THEME_COLOR "Color"
+    IDS_THEME_SOUNDS "Sounds"
+    IDS_THEME_POINTER "Mouse cursor"
+    IDS_DESKTOP_ICON_SETTINGS "Desktop icon settings"
+    IDS_VISUAL_EFFECTS_DESC "Transparency, animations, shadows"
     IDS_PAGE_UAC "User Account Control"
     IDS_UAC_STATE "User Account Control"
     IDS_UAC_ON "On (read at boot)"

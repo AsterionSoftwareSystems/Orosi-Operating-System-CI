@@ -904,6 +904,8 @@ private:
         {
             case RowKind::Hero:
                 return m_Theme.Scale(96);
+            case RowKind::Preview:
+                return m_Theme.Scale(188);
             case RowKind::Text:
             {
                 RECT rc = { 0, 0, width - m_Theme.Scale(32), 0 };
@@ -954,7 +956,8 @@ private:
             bool icons = false;
 
             for (size_t r = 0; r < group.Rows.size(); r++)
-                icons = icons || ((group.Rows[r].Icon || group.Rows[r].Image) && group.Rows[r].Kind != RowKind::Hero);
+                icons = icons || ((group.Rows[r].Icon || group.Rows[r].Image) && group.Rows[r].Kind != RowKind::Hero &&
+                                   group.Rows[r].Kind != RowKind::Preview);
             m_GroupIcons.push_back(icons);
 
             if (!group.Title.empty())
@@ -1237,7 +1240,7 @@ private:
             if (!m_Groups[g].Title.empty())
                 canvas.Text(m_Groups[g].Title.c_str(), title, m_Theme.Font(TextStyle::BodyStrong), c.Text,
                             DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
-            if (m_Groups[g].Rows.empty())
+            if (m_Groups[g].Rows.empty() || m_Groups[g].Rows[0].Kind == RowKind::Preview)
                 continue;
             canvas.FillRound(box, m_Theme.ScaleF(8.0f), c.Card);
             canvas.FrameRound(box, m_Theme.ScaleF(8.0f), c.CardBorder);
@@ -1274,6 +1277,11 @@ private:
         if (row.Kind == RowKind::Hero)
         {
             PaintHero(canvas, place, row, rc);
+            return;
+        }
+        if (row.Kind == RowKind::Preview)
+        {
+            PaintPreview(canvas, row, rc);
             return;
         }
         if (row.Kind == RowKind::Text)
@@ -1346,6 +1354,39 @@ private:
             canvas.Text(row.Detail.c_str(), text, m_Theme.Font(TextStyle::Caption), detail,
                         DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
         }
+    }
+
+    /* Bezel, desktop, and a window in the current mode with text lines and an accent button (Windows 11 preview) */
+    void PaintPreview(Canvas &canvas, SettingRow &row, const RECT &rc)
+    {
+        const Palette &c = m_Theme.Colors();
+        int height = rc.bottom - rc.top, width = height * 8 / 5, inset = m_Theme.Scale(10);
+        RECT frame = { rc.left, rc.top, rc.left + width, rc.bottom };
+        RECT screen = { frame.left + inset, frame.top + inset, frame.right - inset, frame.bottom - inset };
+        int sw = screen.right - screen.left, sh = screen.bottom - screen.top;
+        RECT window = { screen.left + sw * 55 / 100, screen.top + sh * 15 / 100, screen.left + sw * 94 / 100,
+                        screen.top + sh * 85 / 100 };
+        int ww = window.right - window.left, wh = window.bottom - window.top;
+
+        canvas.FillRound(frame, m_Theme.ScaleF(14.0f), RGB(0x14, 0x14, 0x14));
+        if (row.Image)
+        {
+            canvas.Graphics().Flush(Gdiplus::FlushIntentionSync);
+            DrawIconEx(canvas.Dc(), screen.left, screen.top, row.Image, sw, sh, 0, NULL, DI_NORMAL);
+        }
+        else
+            canvas.Fill(screen, (COLORREF)row.Position);
+        canvas.FillRound(window, m_Theme.ScaleF(4.0f), c.Card);
+        for (int i = 0; i < 4; i++)
+        {
+            int y = window.top + wh * 18 / 100 + i * wh * 11 / 100;
+            RECT line = { window.left + ww * 15 / 100, y, window.left + ww * (i == 3 ? 55 : 85) / 100,
+                          y + max(1, m_Theme.Scale(1)) };
+            canvas.Fill(line, c.TextSecondary);
+        }
+        RECT button = { window.right - ww * 40 / 100, window.bottom - wh * 20 / 100, window.right - ww * 15 / 100,
+                        window.bottom - wh * 12 / 100 };
+        canvas.FillRound(button, m_Theme.ScaleF(2.0f), c.Accent);
     }
 
     void PaintHero(Canvas &canvas, int place, SettingRow &row, const RECT &rc)

@@ -807,6 +807,15 @@
 #define IDS_LOCK_CLOCK_TOP             888
 #define IDS_LOCK_CLOCK_BOTTOM_LEFT     889
 #define IDS_LOCK_CLOCK_ADMIN_DESC      890
+#define IDS_PAGE_THEMES                1016
+#define IDS_THEMES_DESC                1017
+#define IDS_THEMES_KEYWORDS            1018
+#define IDS_SELECT_THEME               1019
+#define IDS_THEME_COLOR                1020
+#define IDS_THEME_SOUNDS               1021
+#define IDS_THEME_POINTER              1022
+#define IDS_DESKTOP_ICON_SETTINGS      1023
+#define IDS_VISUAL_EFFECTS_DESC        1024
 #define IDS_PAGE_UAC                   1001
 #define IDS_UAC_STATE                  1002
 #define IDS_UAC_ON                     1003

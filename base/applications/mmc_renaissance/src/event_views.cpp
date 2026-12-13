@@ -189,7 +189,7 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
         for(int id:{Critical,Error,Warning,Information,Verbose})CheckDlgButton(h,id,BST_CHECKED);
         for(int id:{int(Name),int(Description),int(Logs),int(AllUsers),320,321,322})ShowWindow(GetDlgItem(h,id),model->create?SW_SHOW:SW_HIDE);
         if(!model->create){ // Filter Current Log has no name, description, log list or All Users: close the gaps they leave
-            RECT u1{0,0,0,36},u2{0,0,0,58},sz{};MapDialogRect(h,&u1);MapDialogRect(h,&u2);int top=u1.bottom,list=u2.bottom;
+            RECT u1{0,0,0,36},u2{0,0,0,58};MapDialogRect(h,&u1);MapDialogRect(h,&u2);int top=u1.bottom,list=u2.bottom;
             RECT cap{0,0,0,236};MapDialogRect(h,&cap);RECT logged{0,0,0,43};MapDialogRect(h,&logged);
             struct S{HWND dlg;int top,list,limit,logged;}s{h,top,list,cap.bottom,logged.bottom};
             EnumChildWindows(h,[](HWND c,LPARAM p)->BOOL{auto* s=reinterpret_cast<S*>(p);HWND dlg=s->dlg;if(GetParent(c)!=dlg)return TRUE;
@@ -245,7 +245,7 @@ INT_PTR CALLBACK propsProc(HWND h,UINT m,WPARAM w,LPARAM l){
             model->s.maxBytes=ULONGLONG(kb)*1024;model->s.enabled=IsDlgButtonChecked(h,406)==BST_CHECKED;
             for(int i=0;i<3;++i)if(IsDlgButtonChecked(h,407+i)==BST_CHECKED)model->s.retention=i;EndDialog(h,IDOK);return TRUE;}
         if(LOWORD(w)==410){model->s.retention=0;auto answer=MessageBoxW(h,L"Save the events in this log before clearing it?",(L"Clear Log - "+model->s.name).c_str(),MB_YESNOCANCEL|MB_ICONQUESTION);if(answer!=IDCANCEL){
-                try{Text backup;if(answer==IDYES){wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=L"Event log (*.evtx) *.evtx ";of.lpstrDefExt=L"evtx";of.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_OVERWRITEPROMPT;
+                try{Text backup;if(answer==IDYES){wchar_t path[32768]{};OPENFILENAMEW of{sizeof(of)};of.hwndOwner=h;of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=L"Event log (*.evtx)\0*.evtx\0";of.lpstrDefExt=L"evtx";of.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_OVERWRITEPROMPT;
                     if(!GetSaveFileNameW(&of))return TRUE;backup=path;}
                     clearEventLog(*model->target,model->s.name,backup);SetDlgItemTextW(h,403,L"0 events");}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Log Properties",MB_ICONERROR);}}
             for(int i=0;i<3;++i)if(IsDlgButtonChecked(h,407+i)==BST_CHECKED)model->s.retention=i;return TRUE;}

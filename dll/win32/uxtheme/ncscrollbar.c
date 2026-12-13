@@ -12,6 +12,7 @@
 #include "uxthemep.h"
 
 #include <assert.h>
+#include <winreg.h>
 
 static void ScreenToWindow( HWND hWnd, POINT* pt)
 {

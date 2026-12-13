@@ -2244,7 +2244,11 @@ CCabinetWindow::CreateNavigationPane()
         CabinetPalette palette;
 
         if (tree)
+        {
             TreeView_SetItemHeight(tree, max(Scale(26), TreeView_GetItemHeight(tree)));
+            /* One level steps in by about 12 px as in Windows 11, so a deep path does not push the labels out of the pane */
+            TreeView_SetIndent(tree, Scale(14));
+        }
         CabinetGetPalette(&palette);
         SetNavigationBackground(palette.Body);
     }

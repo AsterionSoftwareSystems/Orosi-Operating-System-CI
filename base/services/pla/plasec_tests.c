@@ -149,16 +149,24 @@ static BOOL write_set(const WCHAR *name, const WCHAR *root, const WCHAR *collect
     return TRUE;
 }
 
+static WCHAR LastState[32], LastReason[256];
+
+/* the Error the service reported for a set; LastState and LastReason get its State and Reason */
 static DWORD set_error(const WCHAR *name)
 {
     WCHAR path[256];
     DWORD error = 0, size = sizeof(error), type;
     HKEY key;
 
+    LastState[0] = LastReason[0] = 0;
     _snwprintf(path, ARRAYSIZE(path), L"%s\\Status\\%s", PLA_KEY, name);
     path[ARRAYSIZE(path) - 1] = 0;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_QUERY_VALUE, &key)) return MAXDWORD;
     if (RegQueryValueExW(key, L"Error", NULL, &type, (BYTE *)&error, &size)) error = MAXDWORD;
+    size = sizeof(LastState) - sizeof(WCHAR);
+    RegQueryValueExW(key, L"State", NULL, &type, (BYTE *)LastState, &size);
+    size = sizeof(LastReason) - sizeof(WCHAR);
+    RegQueryValueExW(key, L"Reason", NULL, &type, (BYTE *)LastReason, &size);
     RegCloseKey(key);
     return error;
 }
@@ -353,7 +361,7 @@ int wmain(void)
     WCHAR fs[32] = L"";
     DWORD flags = 0, state, code, error;
     BOOL acls;
-    char detail[160];
+    char detail[600];
 
     Out = _wfopen(L"C:\\plasec.txt", L"w");
     enable_privilege(SE_RESTORE_NAME);
@@ -400,7 +408,7 @@ int wmain(void)
             start_service(L"plasec");
             Sleep(5000);
             error = set_error(L"plasec");
-            sprintf(detail, "status error %lu, C:\\PerfLogs\\Admin\\plasec %s", error, exists(L"C:\\PerfLogs\\Admin\\plasec") ? "created" : "not created");
+            sprintf(detail, "%ls, error %lu (%ls), C:\\PerfLogs\\Admin\\plasec %s", LastState, error, LastReason, exists(L"C:\\PerfLogs\\Admin\\plasec") ? "created" : "not created");
             result("perflogs-squat", error && error != MAXDWORD && !exists(L"C:\\PerfLogs\\Admin\\plasec"), detail);
         }
     }
@@ -421,7 +429,7 @@ int wmain(void)
             start_service(L"plasec");
             Sleep(5000);
             error = set_error(L"plasec");
-            sprintf(detail, "status error %lu, C:\\plasec-target %s", error, empty_dir(L"C:\\plasec-target") ? "empty" : "written");
+            sprintf(detail, "%ls, error %lu (%ls), C:\\plasec-target %s", LastState, error, LastReason, empty_dir(L"C:\\plasec-target") ? "empty" : "written");
             result("junction", error && error != MAXDWORD && empty_dir(L"C:\\plasec-target"), detail);
         }
     }
@@ -434,7 +442,7 @@ int wmain(void)
     start_service(L"plasec");
     Sleep(4000);
     error = set_error(L"plasec");
-    sprintf(detail, "status error %lu, C:\\plasec-name.csv %s", error, exists(L"C:\\plasec-name.csv") ? "created" : "not created");
+    sprintf(detail, "%ls, error %lu (%ls), C:\\plasec-name.csv %s", LastState, error, LastReason, exists(L"C:\\plasec-name.csv") ? "created" : "not created");
     result("collector-name", error == ERROR_INVALID_NAME && !exists(L"C:\\plasec-name.csv"), detail);
 
     /* 6. the normal run: an administrator's set logs into an administrators-only PerfLogs */
@@ -468,12 +476,13 @@ int wmain(void)
             while (fgets(line, sizeof(line), f)) lines++;
             fclose(f);
         }
-        sprintf(detail, "%lu log lines, C:\\PerfLogs %s", lines,
+        error = set_error(L"plasec");
+        sprintf(detail, "%ls, error %lu (%ls), %lu log lines in %ls, C:\\PerfLogs %s", LastState, error, LastReason, lines, log[0] ? log : L"(no run folder)",
                 !acls ? "(no ACLs on this volume)" : admin_only(L"C:\\PerfLogs", SE_FILE_OBJECT, DIR_WRITE) ? "administrators-only" : "writable by others");
         result("normal-run", lines >= 3 && (!acls || admin_only(L"C:\\PerfLogs", SE_FILE_OBJECT, DIR_WRITE)), detail);
     }
 
-    clean();
+    if (!Failed) clean();                  /* a failure keeps its objects for inspection */
     say("plasec: %d passed, %d failed, %d skipped\n", Passed, Failed, Skipped);
     if (Out) fclose(Out);
     return Failed;

@@ -3740,7 +3740,8 @@ CCabinetWindow::TranslateAcceleratorMessage(MSG *msg)
     if (msg->message == WM_KEYDOWN && (msg->hwnd == m_AddressEdit || msg->hwnd == m_SearchEdit) &&
         !(control && (msg->wParam == 'T' || msg->wParam == 'W' || msg->wParam == 'N' || msg->wParam == VK_TAB)))
         return FALSE;
-    if (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN)
+    if ((msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) &&
+        msg->hwnd != m_AddressEdit && msg->hwnd != m_SearchEdit) /* those two keep their own rule above */
     {
         // A rename edit (folder view or navigation pane label) owns its keys:
         // Backspace deletes a character there instead of going back

@@ -872,8 +872,8 @@ CCabinetWindow::LayoutChildren(HDWP *hdwp)
         ShowWindow(m_NavigationWindow, NavigationShown() ? SW_SHOW : SW_HIDE);
         if (NavigationShown())
         {
-            left = Scale(160);
-            PlaceChild(hdwp,m_NavigationWindow, Scale(2), top, Scale(154), max(0, bottom - top));
+            left = Scale(222);
+            PlaceChild(hdwp,m_NavigationWindow, Scale(2), top, Scale(216), max(0, bottom - top));
         }
     }
     SetRect(&m_PanelRect, left ? left : -Scale(8), top, client.right, bottom);

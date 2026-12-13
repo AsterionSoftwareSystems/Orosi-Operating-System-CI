@@ -593,6 +593,14 @@ AdvShowOwner(IN PADV_DIALOG ad)
     }
 }
 
+static BOOL
+AdvResetTree(IN PADV_DIALOG ad)
+{
+    return ad->hPages[0] != NULL &&
+           IsWindowVisible(GetDlgItem(ad->hPages[0], IDC_ADV_RESETTREE)) &&
+           IsDlgButtonChecked(ad->hPages[0], IDC_ADV_RESETTREE) == BST_CHECKED;
+}
+
 static VOID
 AdvUpdateButtons(IN PADV_DIALOG ad)
 {
@@ -614,7 +622,7 @@ AdvUpdateButtons(IN PADV_DIALOG ad)
     SetDlgItemTextW(hPage, IDC_ADV_INHERITANCE, Text);
     EnableWindow(GetDlgItem(hPage, IDC_ADV_INHERITANCE), ad->CanEdit);
 
-    EnableWindow(GetDlgItem(ad->hDlg, IDC_ADV_APPLY), ad->Dirty || ad->OwnerDirty);
+    EnableWindow(GetDlgItem(ad->hDlg, IDC_ADV_APPLY), ad->Dirty || ad->OwnerDirty || AdvResetTree(ad));
 }
 
 /* own deny, own allow, inherited: the order Windows keeps */
@@ -674,6 +682,7 @@ AdvApply(IN PADV_DIALOG ad)
     SECURITY_DESCRIPTOR Sd;
     HRESULT hRet;
     INT Sel = AdvSelected(ad);
+    SECURITY_INFORMATION ResetTree = 0;
 
     if (ad->OwnerDirty && ad->Owner != NULL)
     {
@@ -687,6 +696,28 @@ AdvApply(IN PADV_DIALOG ad)
         }
         ad->OwnerDirty = FALSE;
         ad->Changed = TRUE;
+    }
+
+    if (AdvResetTree(ad))
+    {
+        LPCWSTR Name = ad->sp->ObjectInfo.pszObjectName ? ad->sp->ObjectInfo.pszObjectName : L"";
+        LPCWSTR Leaf = wcsrchr(Name, L'\\');
+        LPWSTR Text;
+        WCHAR Title[128];
+        INT Answer = IDNO;
+
+        /* the children lose their own entries: ask first, as Windows does */
+        Leaf = (Leaf != NULL && Leaf[1] != L'\0') ? Leaf + 1 : Name;
+        if (LoadAndFormatString(hDllInstance, IDS_ADV_RESET_CONFIRM, &Text, Leaf))
+        {
+            AdvLoadString(IDS_ADV_SECURITY_TITLE, Title, ARRAYSIZE(Title));
+            Answer = MessageBoxW(ad->hDlg, Text, Title, MB_ICONWARNING | MB_YESNO);
+            LocalFree((HLOCAL)Text);
+        }
+        if (Answer != IDYES)
+            return FALSE;
+        ResetTree = SI_RESET_DACL_TREE;
+        ad->Dirty = TRUE;
     }
 
     if (ad->Dirty)
@@ -713,7 +744,8 @@ AdvApply(IN PADV_DIALOG ad)
         SetSecurityDescriptorControl(&Sd,
                                      SE_DACL_PROTECTED | SE_DACL_AUTO_INHERIT_REQ,
                                      ad->Protected ? SE_DACL_PROTECTED : SE_DACL_AUTO_INHERIT_REQ);
-        hRet = ad->psi->lpVtbl->SetSecurity(ad->psi, DACL_SECURITY_INFORMATION, &Sd);
+        /* SI_RESET_DACL_TREE asks the object to replace its children's entries too */
+        hRet = ad->psi->lpVtbl->SetSecurity(ad->psi, DACL_SECURITY_INFORMATION | ResetTree, &Sd);
         HeapFree(GetProcessHeap(), 0, Acl);
         if (FAILED(hRet))
         {
@@ -722,6 +754,8 @@ AdvApply(IN PADV_DIALOG ad)
         }
         ad->Dirty = FALSE;
         ad->Changed = TRUE;
+        if (ResetTree)
+            CheckDlgButton(ad->hPages[0], IDC_ADV_RESETTREE, BST_UNCHECKED);
     }
 
     if (SUCCEEDED(AdvLoad(ad)))
@@ -1307,8 +1341,9 @@ PermissionsPageProc(IN HWND hDlg,
                 (void)ListView_SetImageList(ad->hList, ad->hImages, LVSIL_SMALL);
             AdvSetColumns(ad);
 
-            /* resetting the children needs the object to do it: not offered yet */
-            ShowWindow(GetDlgItem(hDlg, IDC_ADV_RESETTREE), SW_HIDE);
+            /* replacing the children's entries is offered when the object can do it */
+            if (!ad->Container || !(ad->sp->ObjectInfo.dwFlags & SI_RESET_DACL_TREE))
+                ShowWindow(GetDlgItem(hDlg, IDC_ADV_RESETTREE), SW_HIDE);
             if (ad->sp->ObjectInfo.dwFlags & SI_NO_ACL_PROTECT)
                 ShowWindow(GetDlgItem(hDlg, IDC_ADV_INHERITANCE), SW_HIDE);
             return TRUE;
@@ -1387,6 +1422,10 @@ PermissionsPageProc(IN HWND hDlg,
 
                 case IDC_ADV_INHERITANCE:
                     AdvToggleInheritance(ad);
+                    return TRUE;
+
+                case IDC_ADV_RESETTREE:
+                    AdvUpdateButtons(ad);
                     return TRUE;
             }
             break;

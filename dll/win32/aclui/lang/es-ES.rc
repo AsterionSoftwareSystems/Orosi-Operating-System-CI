@@ -143,6 +143,10 @@ BEGIN
     IDS_ADV_SPECIAL_PERMS "Permisos especiales"
     IDS_ADV_OWNER_FAILED "No se pudo cambiar el propietario.\n\n%1"
     IDS_ADV_CLOSE "Cerrar"
+    IDS_ADV_RESET_CONFIRM "Esto reemplazará los permisos definidos explícitamente en todos los descendientes de este objeto por permisos heredables de %1.
+
+¿Desea continuar?"
+    IDS_ADV_SECURITY_TITLE "Seguridad"
     IDS_ADV_APPLIES_0 "Solo esta carpeta"
     1091 "Esta carpeta, subcarpetas y archivos"
     1092 "Esta carpeta y subcarpetas"

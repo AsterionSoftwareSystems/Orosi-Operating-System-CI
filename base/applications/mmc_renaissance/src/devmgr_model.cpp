@@ -110,7 +110,7 @@ std::vector<Text> folders(const Text& root,bool recurse){std::vector<Text> out{r
 // Builds the compatible (or class) driver list of the device from INFs in the folders.
 void driverList(Selected& s,const std::vector<Text>& dirs,DWORD type){
     bool first=true;for(auto& dir:dirs){SP_DEVINSTALL_PARAMS_W p{sizeof(p)};wincheck(SetupDiGetDeviceInstallParamsW(s.set.h,&s.d,&p)!=FALSE,L"Device install parameters");
-        wcsncpy_s(p.DriverPath,dir.c_str(),_TRUNCATE);p.Flags&=~DI_ENUMSINGLEINF;p.FlagsEx|=DI_FLAGSEX_ALLOWEXCLUDEDDRVS|(first?0:DI_FLAGSEX_APPENDDRIVERLIST);
+        lstrcpynW(p.DriverPath,dir.c_str(),MAX_PATH);p.Flags&=~DI_ENUMSINGLEINF;p.FlagsEx|=DI_FLAGSEX_ALLOWEXCLUDEDDRVS|(first?0:DI_FLAGSEX_APPENDDRIVERLIST);
         SetupDiSetDeviceInstallParamsW(s.set.h,&s.d,&p);SetupDiBuildDriverInfoList(s.set.h,&s.d,type);first=false;}}
 DriverChoice choiceOf(Selected& s,SP_DRVINFO_DATA_W& di){
     DriverChoice c;c.description=di.Description;c.manufacturer=di.MfgName;c.provider=di.ProviderName;
@@ -135,11 +135,11 @@ std::vector<DriverChoice> availableDrivers(const Text& instance,const Text& fold
     std::vector<DriverChoice> out;for(DWORD i=0;i<4096;++i){SP_DRVINFO_DATA_W di{sizeof(di)};if(!SetupDiEnumDriverInfoW(s.set.h,&s.d,type,i,&di))break;out.push_back(choiceOf(s,di));}
     return out;}
 Update updateDriver(const Text& instance,const Text& folder,bool recurse,const DriverChoice* choice,bool* restart){
-    Selected s;open(s,instance);DWORD type=choice?SPDIT_CLASSDRIVER:SPDIT_COMPATDRIVER;
+    Selected s;open(s,instance);
     auto dirs=folders(folder.empty()?infDir():folder,recurse);driverList(s,dirs,SPDIT_COMPATDRIVER);if(choice)driverList(s,dirs,SPDIT_CLASSDRIVER);
     SP_DRVINFO_DATA_W picked{sizeof(picked)};bool found=false;
     if(choice){for(DWORD t:{DWORD(SPDIT_COMPATDRIVER),DWORD(SPDIT_CLASSDRIVER)})for(DWORD i=0;!found&&i<4096;++i){SP_DRVINFO_DATA_W di{sizeof(di)};if(!SetupDiEnumDriverInfoW(s.set.h,&s.d,t,i,&di))break;
-            auto c=choiceOf(s,di);if(!_wcsicmp(c.inf.c_str(),choice->inf.c_str())&&!_wcsicmp(c.section.c_str(),choice->section.c_str())&&c.description==choice->description){picked=di;found=true;type=t;}}
+            auto c=choiceOf(s,di);if(!_wcsicmp(c.inf.c_str(),choice->inf.c_str())&&!_wcsicmp(c.section.c_str(),choice->section.c_str())&&c.description==choice->description){picked=di;found=true;}}
         if(!found)return Update::NoneFound;wincheck(SetupDiSetSelectedDriverW(s.set.h,&s.d,&picked)!=FALSE,L"Select driver");}
     else{SP_DRVINFO_DATA_W any{sizeof(any)};if(!SetupDiEnumDriverInfoW(s.set.h,&s.d,SPDIT_COMPATDRIVER,0,&any))return Update::NoneFound;
         wincheck(SetupDiCallClassInstaller(DIF_SELECTBESTCOMPATDRV,s.set.h,&s.d)!=FALSE,L"Select the best driver");
@@ -156,7 +156,7 @@ void rollBack(const Text& instance,bool* restart){
     if(RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"InfPath",RRF_RT_REG_SZ,nullptr,inf,&n)!=ERROR_SUCCESS)throw Failure{L"No previous driver recorded for this device",ERROR_NOT_FOUND,false};
     RegGetValueW(HKEY_LOCAL_MACHINE,key.c_str(),L"InfSection",RRF_RT_REG_SZ,nullptr,section,&m);
     Selected s;open(s,instance);SP_DEVINSTALL_PARAMS_W p{sizeof(p)};SetupDiGetDeviceInstallParamsW(s.set.h,&s.d,&p);
-    Text path=wcschr(inf,L'\\')?Text(inf):infDir()+L"\\"+inf;wcsncpy_s(p.DriverPath,path.c_str(),_TRUNCATE);p.Flags|=DI_ENUMSINGLEINF;p.FlagsEx|=DI_FLAGSEX_ALLOWEXCLUDEDDRVS;
+    Text path=wcschr(inf,L'\\')?Text(inf):infDir()+L"\\"+inf;lstrcpynW(p.DriverPath,path.c_str(),MAX_PATH);p.Flags|=DI_ENUMSINGLEINF;p.FlagsEx|=DI_FLAGSEX_ALLOWEXCLUDEDDRVS;
     SetupDiSetDeviceInstallParamsW(s.set.h,&s.d,&p);SetupDiBuildDriverInfoList(s.set.h,&s.d,SPDIT_CLASSDRIVER);
     for(DWORD i=0;i<4096;++i){SP_DRVINFO_DATA_W di{sizeof(di)};if(!SetupDiEnumDriverInfoW(s.set.h,&s.d,SPDIT_CLASSDRIVER,i,&di))break;auto c=choiceOf(s,di);
         if(!*section||!_wcsicmp(c.section.c_str(),section)){wincheck(SetupDiSetSelectedDriverW(s.set.h,&s.d,&di)!=FALSE,L"Select previous driver");install(s,restart);

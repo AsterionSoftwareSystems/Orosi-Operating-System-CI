@@ -58,6 +58,7 @@ void registerTaskAs(const Target&,const Text& path,const Text& xml,bool replace,
 bool showTaskDialog(HWND owner,const Target&,const Text& path,bool create); // task_dialog.cpp: true when the task was saved
 void exportTask(HWND owner,const Target&,const Text& path); // Export: the definition as a UTF-16 XML file
 void showRunningTasks(HWND owner,const Target&); // Display All Running Tasks
+bool showBasicTaskWizard(HWND owner,const Target&,const Text& folder); // Create Basic Task Wizard: true when a task was created
 struct RunningTask{Text name,path,duration,action;};
 std::vector<RunningTask> runningTasks(const Target&);
 void endRunningTask(const Target&,const Text& path);

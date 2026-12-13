@@ -303,4 +303,77 @@ bool showTaskDialog(HWND owner,const Target& t,const Text& path,bool create){
     PROPSHEETHEADERW hd{sizeof(hd)};hd.dwFlags=PSH_PROPSHEETPAGE|PSH_NOCONTEXTHELP|PSH_NOAPPLYNOW;hd.hwndParent=owner;hd.hInstance=GetModuleHandleW(nullptr);
     hd.pszCaption=caption.c_str();hd.nPages=5;hd.ppsp=pages;PropertySheetW(&hd);return d.saved;
 }
+namespace {
+// ---- Create Basic Task Wizard: one window, a step list on the left, the page's controls on the right ----
+enum WizPage{PName,PTrigger,PSchedule,PAction,PProgram,PFinish};
+struct Wizard{Target target;Text folder;int page=PName;HFONT title=nullptr;bool saved=false;Text path;};
+const int nameIds[]={6510,6511,6512,6513,6514},triggerIds[]={6520,6521,6522,6523,6524,6525,6526,6527},
+    scheduleIds[]={6530,6531,6532,6533,6534,6535,6536,6540,6541,6542,6543,6544,6545,6546,6547,6548,6549,6550},actionIds[]={6560,6561,6562,6563},
+    programIds[]={6570,6571,6572,6573,6574,6575,6576},finishIds[]={6580,6581,6582,6583,6584,6585,6586,6587,6588,6589};
+int wizTrigger(HWND h){for(int i=0;i<7;++i)if(checked(h,6521+i))return i;return 0;} // Daily, Weekly, Monthly, One time, startup, log on, event
+const wchar_t* triggerWords[]={L"Daily",L"Weekly",L"Monthly",L"One Time",L"When the computer starts",L"When I log on",L"When an Event Is Logged"};
+bool hasSchedule(HWND h){return wizTrigger(h)<4;}
+TaskModel wizModel(HWND h){TaskModel m;m.description=itemText(h,6514);m.userId=currentUser();m.author=m.userId;TaskTrigger t;int k=wizTrigger(h);
+    t.kind=k==0?TaskTrigger::Daily:k==1?TaskTrigger::Weekly:k==2?TaskTrigger::Monthly:k==3?TaskTrigger::Once:k==4?TaskTrigger::Boot:TaskTrigger::Logon;
+    if(k<4)t.start=getPicker(h,6531,6532,checked(h,6533));BOOL ok=FALSE;t.interval=int(GetDlgItemInt(h,6535,&ok,FALSE));if(t.interval<1)t.interval=1;
+    if(k==1)for(int i=0;i<7;++i)if(checked(h,6540+i))t.days|=1u<<i;
+    if(k==2){for(int i=0;i<12;++i)if(SendDlgItemMessageW(h,6548,LB_GETSEL,i,0)>0)t.months|=1u<<i;for(int i=0;i<31;++i)if(SendDlgItemMessageW(h,6550,LB_GETSEL,i,0)>0)t.days|=1u<<i;
+        t.lastDay=SendDlgItemMessageW(h,6550,LB_GETSEL,31,0)>0;}
+    m.triggers={t};Text p=itemText(h,6571);if(p.size()>1&&p.front()==L'"'&&p.back()==L'"')p=p.substr(1,p.size()-2);m.actions={{p,itemText(h,6574),itemText(h,6576)}};return m;}
+void wizShow(HWND h,Wizard& w){
+    auto show=[&](const int* ids,size_t n,bool on){for(size_t i=0;i<n;++i)ShowWindow(GetDlgItem(h,ids[i]),on?SW_SHOW:SW_HIDE);};
+    show(nameIds,_countof(nameIds),w.page==PName);show(triggerIds,_countof(triggerIds),w.page==PTrigger);show(actionIds,_countof(actionIds),w.page==PAction);
+    show(programIds,_countof(programIds),w.page==PProgram);show(finishIds,_countof(finishIds),w.page==PFinish);show(scheduleIds,_countof(scheduleIds),false);
+    int k=wizTrigger(h);
+    if(w.page==PSchedule){for(int id:{6530,6531,6532,6533})ShowWindow(GetDlgItem(h,id),SW_SHOW);
+        for(int id:{6534,6535,6536})ShowWindow(GetDlgItem(h,id),k<2?SW_SHOW:SW_HIDE);SetDlgItemTextW(h,6536,k==1?L"weeks on:":L"days");
+        for(int id=6540;id<=6546;++id)ShowWindow(GetDlgItem(h,id),k==1?SW_SHOW:SW_HIDE);for(int id:{6547,6548,6549,6550})ShowWindow(GetDlgItem(h,id),k==2?SW_SHOW:SW_HIDE);}
+    const wchar_t* titles[]={L"Create a Basic Task",L"Task Trigger",triggerWords[k],L"Action",L"Start a Program",L"Summary"};SetDlgItemTextW(h,6502,titles[w.page]);
+    HWND steps=GetDlgItem(h,6503);SendMessageW(steps,LB_RESETCONTENT,0,0);std::vector<std::pair<Text,int>> list{{L"Create a Basic Task",PName},{L"Trigger",PTrigger}};
+    if(w.page>PTrigger&&hasSchedule(h))list.push_back({Text(L"    ")+triggerWords[k],PSchedule});list.push_back({L"Action",PAction});
+    if(w.page>PAction)list.push_back({L"    Start a Program",PProgram});list.push_back({L"Finish",PFinish});
+    for(size_t i=0;i<list.size();++i){SendMessageW(steps,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(list[i].first.c_str()));if(list[i].second==w.page)SendMessageW(steps,LB_SETCURSEL,i,0);}
+    EnableWindow(GetDlgItem(h,6591),w.page!=PName);SetDlgItemTextW(h,6592,w.page==PFinish?L"&Finish":L"&Next >");
+    EnableWindow(GetDlgItem(h,6592),w.page==PName?GetWindowTextLengthW(GetDlgItem(h,6512))>0:w.page==PProgram?GetWindowTextLengthW(GetDlgItem(h,6571))>0:true);
+    if(w.page==PFinish){auto m=wizModel(h);SetDlgItemTextW(h,6581,itemText(h,6512).c_str());SetDlgItemTextW(h,6583,m.description.c_str());
+        Text trig=Text(triggerWords[k])+L"; "+triggerDetails(m.triggers[0]);SetDlgItemTextW(h,6585,trig.c_str());Text act=L"Start a program; "+m.actions[0].path+(m.actions[0].args.empty()?Text{}:L" "+m.actions[0].args);
+        SetDlgItemTextW(h,6587,act.c_str());}
+}
+INT_PTR CALLBACK wizardProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
+    if(msg==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,lp);auto& w=*reinterpret_cast<Wizard*>(lp);
+        LOGFONTW lf{};GetObjectW(reinterpret_cast<HFONT>(SendMessageW(h,WM_GETFONT,0,0)),sizeof(lf),&lf);lf.lfHeight=lf.lfHeight*3/2;w.title=CreateFontIndirectW(&lf);
+        SendDlgItemMessageW(h,6502,WM_SETFONT,reinterpret_cast<WPARAM>(w.title),FALSE);RECT unit{0,0,0,11};MapDialogRect(h,&unit);SendDlgItemMessageW(h,6503,LB_SETITEMHEIGHT,0,unit.bottom);CheckRadioButton(h,6521,6527,6521);CheckRadioButton(h,6561,6563,6561);
+        setPicker(h,6531,6532,{});SetDlgItemInt(h,6535,1,FALSE);
+        for(int i=0;i<12;++i)SendDlgItemMessageW(h,6548,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(monthNames[i]));
+        for(int i=0;i<31;++i){Text s=std::to_wstring(i+1);SendDlgItemMessageW(h,6550,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(s.c_str()));}SendDlgItemMessageW(h,6550,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Last"));
+        wizShow(h,w);SetFocus(GetDlgItem(h,6512));return FALSE;}
+    auto pw=reinterpret_cast<Wizard*>(GetWindowLongPtrW(h,DWLP_USER));if(!pw)return FALSE;auto& w=*pw;
+    // the step list sits on the dialog face, as on Windows 11; only the current step is highlighted
+    if(msg==WM_CTLCOLORLISTBOX&&reinterpret_cast<HWND>(lp)==GetDlgItem(h,6503)){SetBkColor(reinterpret_cast<HDC>(wp),GetSysColor(COLOR_BTNFACE));return reinterpret_cast<INT_PTR>(GetSysColorBrush(COLOR_BTNFACE));}
+    if(msg==WM_COMMAND&&LOWORD(wp)==6503&&HIWORD(wp)==LBN_SELCHANGE){wizShow(h,w);return TRUE;}
+    if(msg==WM_CTLCOLORSTATIC&&(reinterpret_cast<HWND>(lp)==GetDlgItem(h,6502)||reinterpret_cast<HWND>(lp)==GetDlgItem(h,6501))){SetBkColor(reinterpret_cast<HDC>(wp),GetSysColor(COLOR_WINDOW));return reinterpret_cast<INT_PTR>(GetSysColorBrush(COLOR_WINDOW));}
+    if(msg==WM_COMMAND&&(LOWORD(wp)==6512||LOWORD(wp)==6571)&&HIWORD(wp)==EN_CHANGE){wizShow(h,w);return TRUE;}
+    if(msg==WM_COMMAND&&LOWORD(wp)==6572){wchar_t file[MAX_PATH]{};OPENFILENAMEW o{sizeof(o)};o.hwndOwner=h;o.lpstrFile=file;o.nMaxFile=MAX_PATH;
+        o.lpstrFilter=L"All Files (*.*)\0*.*\0";o.Flags=OFN_FILEMUSTEXIST|OFN_HIDEREADONLY;if(GetOpenFileNameW(&o))SetDlgItemTextW(h,6571,file);return TRUE;}
+    if(msg==WM_COMMAND&&LOWORD(wp)==6591){w.page=w.page==PAction?(hasSchedule(h)?PSchedule:PTrigger):w.page-1;wizShow(h,w);return TRUE;}
+    if(msg==WM_COMMAND&&LOWORD(wp)==6592){
+        if(w.page==PTrigger&&wizTrigger(h)==6){MessageBoxW(h,L"Event triggers need the event log channels of the Task Scheduler, which this computer does not provide yet.",L"Task Scheduler",MB_ICONINFORMATION);return TRUE;}
+        if(w.page==PSchedule){auto m=wizModel(h);auto& t=m.triggers[0];
+            if(t.kind==TaskTrigger::Weekly&&!t.days){MessageBoxW(h,L"Select at least one day of the week.",L"Task Scheduler",MB_ICONWARNING);return TRUE;}
+            if(t.kind==TaskTrigger::Monthly&&(!t.months||(!t.days&&!t.lastDay))){MessageBoxW(h,L"Select at least one month and one day.",L"Task Scheduler",MB_ICONWARNING);return TRUE;}}
+        if(w.page==PAction&&!checked(h,6561)){MessageBoxW(h,L"This feature is no longer supported. Use Start a program with a program that sends the e-mail or shows the message.",L"Task Scheduler",MB_ICONWARNING);return TRUE;}
+        if(w.page==PFinish){auto m=wizModel(h);Text leaf=itemText(h,6512);w.path=(w.folder==L"\\"?w.folder:w.folder+L"\\")+leaf;
+            try{registerTaskAs(w.target,w.path,taskToXml(m),false,m.userId,{},m.logonType);w.saved=true;}catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Task Scheduler",MB_ICONERROR);return TRUE;}
+            bool open=checked(h,6588);DeleteObject(w.title);EndDialog(h,open?2:1);return TRUE;}
+        w.page=w.page==PTrigger?(hasSchedule(h)?PSchedule:PAction):w.page+1;wizShow(h,w);return TRUE;}
+    if(msg==WM_COMMAND&&LOWORD(wp)==IDCANCEL){DeleteObject(w.title);EndDialog(h,0);return TRUE;}
+    return FALSE;
+}
+}
+bool showBasicTaskWizard(HWND owner,const Target& t,const Text& folder){
+    INITCOMMONCONTROLSEX icc{sizeof(icc),ICC_DATE_CLASSES};InitCommonControlsEx(&icc);Wizard w;w.target=t;w.folder=folder.empty()?Text(L"\\"):folder;
+    if(w.folder.size()>1&&w.folder.back()==L'\\')w.folder.pop_back();
+    INT_PTR r=DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(65),owner,wizardProc,reinterpret_cast<LPARAM>(&w));
+    if(r==2&&w.saved)showTaskDialog(owner,t,w.path,false);return w.saved;
+}
 }

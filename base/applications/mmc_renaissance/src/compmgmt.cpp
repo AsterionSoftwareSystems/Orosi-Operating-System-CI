@@ -6,6 +6,7 @@
 #include <windowsx.h>
 #include <commdlg.h>
 #include <algorithm>
+#include <vector>
 #include <cwchar>
 namespace orosi::compmgmt {
 namespace {
@@ -53,6 +54,11 @@ HICON stock(int resource,int cx){
 Text osVersion(){RTL_OSVERSIONINFOW v{};v.dwOSVersionInfoSize=sizeof(v);
     using Fn=LONG(NTAPI*)(PRTL_OSVERSIONINFOW);auto fn=reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"RtlGetVersion")));
     if(!fn||fn(&v)<0)return L"";return std::to_wstring(v.dwMajorVersion)+L"."+std::to_wstring(v.dwMinorVersion)+L"."+std::to_wstring(v.dwBuildNumber);}
+Text wmiVersion(){Text file=systemPath(L"wbem\\wbemprox.dll");DWORD handle=0,size=GetFileVersionInfoSizeW(file.c_str(),&handle);
+    if(size){std::vector<BYTE> data(size);VS_FIXEDFILEINFO* info=nullptr;UINT len=0;
+        if(GetFileVersionInfoW(file.c_str(),0,size,data.data())&&VerQueryValueW(data.data(),L"\\",reinterpret_cast<void**>(&info),&len)&&info&&len>=sizeof(*info))
+            return std::to_wstring(HIWORD(info->dwFileVersionMS))+L"."+std::to_wstring(LOWORD(info->dwFileVersionMS))+L"."+std::to_wstring(HIWORD(info->dwFileVersionLS))+L"."+std::to_wstring(LOWORD(info->dwFileVersionLS));}
+    return osVersion();}
 Text servicePack(){RTL_OSVERSIONINFOW v{};v.dwOSVersionInfoSize=sizeof(v);using Fn=LONG(NTAPI*)(PRTL_OSVERSIONINFOW);
     auto fn=reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"RtlGetVersion")));if(fn&&fn(&v)>=0&&v.szCSDVersion[0])return v.szCSDVersion;return L"None";}
 Text registryText(HKEY root,const wchar_t* key,const wchar_t* value){wchar_t buf[512]{};DWORD n=sizeof(buf);
@@ -64,12 +70,12 @@ INT_PTR CALLBACK wmiProc(HWND h,UINT m,WPARAM w,LPARAM l){
         SetDlgItemTextW(h,61,registryText(HKEY_LOCAL_MACHINE,L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",L"ProcessorNameString").c_str());
         Text product=registryText(HKEY_LOCAL_MACHINE,L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",L"ProductName");
         SetDlgItemTextW(h,62,(product.empty()?Text(L"Orosi"):product).c_str());SetDlgItemTextW(h,63,osVersion().c_str());SetDlgItemTextW(h,64,servicePack().c_str());
-        SetDlgItemTextW(h,65,osVersion().c_str());SetDlgItemTextW(h,66,systemPath(L"wbem").c_str());return TRUE;}
+        SetDlgItemTextW(h,65,wmiVersion().c_str());SetDlgItemTextW(h,66,systemPath(L"wbem").c_str());return TRUE;}
     if(m==WM_COMMAND&&(LOWORD(w)==IDOK||LOWORD(w)==IDCANCEL)){EndDialog(h,LOWORD(w));return TRUE;}
     return FALSE;}
 INT_PTR CALLBACK selectProc(HWND h,UINT m,WPARAM w,LPARAM l){auto name=reinterpret_cast<Text*>(GetWindowLongPtrW(h,DWLP_USER));
-    if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);name=reinterpret_cast<Text*>(l);CheckRadioButton(h,50,51,name->empty()?51:51);SetDlgItemTextW(h,52,name->c_str());
-        SendDlgItemMessageW(h,52,EM_SETLIMITTEXT,255,0);SetFocus(GetDlgItem(h,52));return FALSE;}
+    if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);name=reinterpret_cast<Text*>(l);CheckRadioButton(h,50,51,name->empty()?50:51);SetDlgItemTextW(h,52,name->c_str());EnableWindow(GetDlgItem(h,52),!name->empty());
+        SendDlgItemMessageW(h,52,EM_SETLIMITTEXT,255,0);SetFocus(GetDlgItem(h,name->empty()?50:52));return FALSE;}
     if(m==WM_COMMAND){int id=LOWORD(w);
         if(id==50||id==51){EnableWindow(GetDlgItem(h,52),id==51);return TRUE;}
         if(id==IDOK){Text v;if(IsDlgButtonChecked(h,51)==BST_CHECKED){wchar_t buf[256]{};GetDlgItemTextW(h,52,buf,256);v=buf;

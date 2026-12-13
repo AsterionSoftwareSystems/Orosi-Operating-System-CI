@@ -89,7 +89,9 @@ public:
     bool performance()const{return active->id==Module::Performance;}
 private:
     const Snapin* active;Target target;WorkspaceView initial;std::shared_ptr<Worker> worker=std::make_shared<Worker>();
-    HWND tree{},list{},search{},status{},label{},chart{},preview{},tabs{},taskPreview{};bool w11=false;HWND toolbar{},actions{},statusBar{};compmgmt::ViewOptions viewOpts;HMENU verbTemplate{};std::vector<HTREEITEM> history;size_t historyPos=0;int nodeIconIndex[int(compmgmt::NodeKind::Count)]{};bool navigating=false;int viewMode=3;const Snapin* rootSnapin{};size_t navIndex=0;bool standardView=false;PolicyFilter policyFilter;std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;std::vector<std::pair<GUID,int>> guidIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
+    HWND tree{},list{},search{},status{},label{},chart{},preview{},tabs{},taskPreview{};bool w11=false;HWND toolbar{},actions{},statusBar{};compmgmt::ViewOptions viewOpts;HMENU verbTemplate{};std::vector<size_t> history;size_t historyPos=0; // Back / Forward: the nodes' tree lParam (index+1), resolved with findItem because buildTree deletes every HTREEITEM
+    Text diskProbeName;bool diskProbeYes=false; // Initialize Disk: one readDisk per selected disk (enableVerbs also runs from updateActions on every filter())
+    int nodeIconIndex[int(compmgmt::NodeKind::Count)]{};bool navigating=false;int viewMode=3;const Snapin* rootSnapin{};size_t navIndex=0;bool standardView=false;PolicyFilter policyFilter;std::vector<NavNode> nav;HIMAGELIST icons{};std::vector<int> navIcon;std::vector<std::pair<Text,int>> rowIcons;std::vector<std::pair<GUID,int>> guidIcons;size_t columns=0;Text category;CpuChart cpu;HFONT font{};HBRUSH brush{};int appearance=0;bool dark=false;UINT dpi=96;
     Rows rows;std::vector<size_t> shown;Text failure;bool loading=false,live=false;
     Microsoft::WRL::ComPtr<IAccPropServices> acc;
     HWND child(int id,const wchar_t* cls,const wchar_t* title,DWORD style){
@@ -271,7 +273,7 @@ private:
         else if(columns){int first=width*3/10,rest=(width-first)/int(columns-1);ListView_SetColumnWidth(list,0,first);for(size_t i=1;i<columns;++i)ListView_SetColumnWidth(list,int(i),rest);}
     }
     void refresh(bool poll=false){
-        loading=true;if(!poll){failure.clear();rows.clear();filter();SetWindowTextW(preview,active->id==Module::Policy?L"Select an item to view its description.":L"");}
+        loading=true;diskProbeName.clear();if(!poll){failure.clear();rows.clear();filter();SetWindowTextW(preview,active->id==Module::Policy?L"Select an item to view its description.":L"");}
         SetWindowTextW(h,w11?L"Computer Management":(Text(active->title)+L" — "+(target.machine.empty()?L"Local computer":target.machine)+L" — Orosi Management Console").c_str());
         if(w11&&active->id==Module::Computer){{std::lock_guard guard(worker->lock);++worker->serial;worker->result.reset();}rows=containerRows();loading=false;filter();return;} // container nodes list their children, no provider
         std::lock_guard guard(worker->lock);auto serial=++worker->serial;worker->result.reset();worker->job=Job{active->id,target,serial};worker->cv.notify_one();
@@ -325,7 +327,7 @@ private:
             for(int cmd:{DiskInitialize,DiskCreatePartition,DiskDeletePartition,DiskFormat,DiskLetter}){
                 auto row=selected();bool disk=row&&_wcsnicmp(row->name.c_str(),L"\\\\.\\PHYSICALDRIVE",17)==0,part=row&&row->name.rfind(L"Disk #",0)==0,volume=row&&row->type==L"Volume";
                 bool yes=active->id==Module::Disks&&target.machine.empty()&&((cmd==DiskInitialize||cmd==DiskCreatePartition)?disk:cmd==DiskDeletePartition?part:volume);
-                if(yes&&cmd==DiskInitialize){try{{auto cur=readDisk(DWORD(_wtoi(row->name.c_str()+17)));yes=!cur.initialized||(cur.partitions.empty()&&!cur.complex);}}catch(const Failure&){yes=false;}}
+                if(yes&&cmd==DiskInitialize){if(diskProbeName!=row->name){diskProbeName=row->name;try{auto cur=readDisk(DWORD(_wtoi(row->name.c_str()+17)));diskProbeYes=!cur.initialized||(cur.partitions.empty()&&!cur.complex);}catch(const Failure&){diskProbeYes=false;}}yes=diskProbeYes;}
                 EnableMenuItem(menu,cmd,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));}
             EnableMenuItem(menu,CreateTaskDialog,MF_BYCOMMAND|(active->id==Module::Tasks?MF_ENABLED:MF_GRAYED));EnableMenuItem(menu,RunningTasks,MF_BYCOMMAND|(active->id==Module::Tasks?MF_ENABLED:MF_GRAYED));EnableMenuItem(menu,CreateBasicTask,MF_BYCOMMAND|(active->id==Module::Tasks?MF_ENABLED:MF_GRAYED));
             if(GetMenuState(menu,ToggleTaskHistory,MF_BYCOMMAND)!=UINT(-1)){bool on=active->id==Module::Tasks&&taskHistoryEnabled(target);
@@ -376,8 +378,8 @@ private:
         if(toolbar){SendMessageW(toolbar,TB_ENABLEBUTTON,Back,historyPos>1);SendMessageW(toolbar,TB_ENABLEBUTTON,Forward,historyPos<history.size());SendMessageW(toolbar,TB_ENABLEBUTTON,Up,TreeView_GetParent(tree,TreeView_GetSelection(tree))!=nullptr);}}
     bool frameCommand(int id){using namespace compmgmt;
         if(id==Connect){Text name=target.machine;if(!selectComputerDialog(h,name))return true;target.machine=name;cpu.reset();buildTree(*active);refresh();return true;}
-        if(id==Back){if(historyPos>1){navigating=true;--historyPos;TreeView_SelectItem(tree,history[historyPos-1]);navigating=false;}return true;}
-        if(id==Forward){if(historyPos<history.size()){navigating=true;++historyPos;TreeView_SelectItem(tree,history[historyPos-1]);navigating=false;}return true;}
+        if(id==Back){if(historyPos>1){navigating=true;--historyPos;if(HTREEITEM it=findItem(TreeView_GetRoot(tree),history[historyPos-1]))TreeView_SelectItem(tree,it);navigating=false;}return true;}
+        if(id==Forward){if(historyPos<history.size()){navigating=true;++historyPos;if(HTREEITEM it=findItem(TreeView_GetRoot(tree),history[historyPos-1]))TreeView_SelectItem(tree,it);navigating=false;}return true;}
         if(id==Up){if(HTREEITEM p=TreeView_GetParent(tree,TreeView_GetSelection(tree)))TreeView_SelectItem(tree,p);return true;}
         if(id==ShowTree){viewOpts.tree=!viewOpts.tree;layout();return true;}if(id==ShowActions){viewOpts.actions=!viewOpts.actions;layout();return true;}
         if(id==ShowToolbar){viewOpts.toolbar=!viewOpts.toolbar;layout();return true;}if(id==ShowStatus){viewOpts.status=!viewOpts.status;layout();return true;}
@@ -523,7 +525,7 @@ private:
         case WM_MENUSELECT:if(w11&&statusBar){UINT flags=HIWORD(w);const wchar_t* t=(flags==0xFFFF&&!l)||(flags&MF_POPUP)?L"":compmgmt::hint(int(LOWORD(w)));SendMessageW(statusBar,SB_SETTEXTW,0,reinterpret_cast<LPARAM>(t));}break;
         case WM_CONTEXTMENU:if(reinterpret_cast<HWND>(w)==GetDlgItem(h,List)&&active->id==Module::Services&&selected()){serviceMenu(h,l);return 0;}break;
         case WM_COMMAND:if(LOWORD(w)==Search&&HIWORD(w)==EN_CHANGE)filter();else command(LOWORD(w));return 0;
-        case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(w11&&n->code==TTN_GETDISPINFOW){auto d=reinterpret_cast<NMTTDISPINFOW*>(l);d->lpszText=const_cast<wchar_t*>(compmgmt::tooltip(int(d->hdr.idFrom)));return 0;}if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];navIndex=i-1;if(w11&&!navigating){history.resize(historyPos);history.push_back(t->itemNew.hItem);historyPos=history.size();}
+        case WM_NOTIFY:{auto n=reinterpret_cast<NMHDR*>(l);if(w11&&n->code==TTN_GETDISPINFOW){auto d=reinterpret_cast<NMTTDISPINFOW*>(l);d->lpszText=const_cast<wchar_t*>(compmgmt::tooltip(int(d->hdr.idFrom)));return 0;}if(n->idFrom==Tree&&n->code==TVN_SELCHANGEDW){auto t=reinterpret_cast<NMTREEVIEWW*>(l);size_t i=size_t(t->itemNew.lParam);if(!i||i>nav.size())return 0;auto& node=nav[i-1];navIndex=i-1;if(w11&&!navigating){history.resize(historyPos);history.push_back(i);historyPos=history.size();}
                 KillTimer(h,1);live=false;bool changed=active!=node.snapin;active=node.snapin;category=node.category;if(!node.channel.empty()){target.channel=node.channel;target.logFile=node.file;}
                 target.view=node.view;activeViewFile=node.viewFile;target.query.clear();
                 if(active->id==Module::Performance){live=true;SetTimer(h,1,2000,nullptr);}if(changed||active->id==Module::Security||active->id==Module::Users||(w11&&active->id==Module::Computer)){setColumns();syncListIcons();tabsFor();}cpu.reset();layout();refresh();}

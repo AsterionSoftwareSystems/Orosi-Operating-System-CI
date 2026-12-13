@@ -2008,18 +2008,21 @@ void CDefView::UpdateListColors()
         SetWindowTheme(m_ListView, DefViewIsDark() ? L"DarkMode_Explorer" : L"Explorer", NULL);
         SetWindowTheme(ListView_GetHeader(m_ListView.m_hWnd), DefViewIsDark() ? L"DarkMode_ItemsView" : NULL, NULL);
 
-        /* Details view proportions of Windows 11 File Explorer (Compact view off), measured on the
-         * owner's W11 at 144 dpi (informes/EXPLORER-PROPORTIONS.md): 43 px rows, which is 29 px at
-         * 96 dpi. The classic list view row was the font height plus 1 (17 px at 96 dpi). */
+        /* Details view proportions of Windows 11 File Explorer, measured at 96 dpi on the W11 guest
+         * (informes/EXPLORER-PROPORTIONS.md): 28 px rows with Compact view off, 21 px with it on
+         * (HKCU ...\Explorer\Advanced UseCompactMode), and a 25 px column header in both. The classic
+         * list view row was the font height plus 1 (17 px) and the header the font height plus 4 (20 px). */
         {
             HDC hdcList = ::GetDC(m_ListView);
             const int dpi = hdcList ? GetDeviceCaps(hdcList, LOGPIXELSY) : 96;
             if (hdcList)
                 ::ReleaseDC(m_ListView, hdcList);
-            /* the column header: 41 px at 144 dpi (27 px at 96 dpi) against the classic font
-             * height plus 4 (20 px). Set before the rows, whose message lays the header out again. */
-            ::SendMessageW(ListView_GetHeader(m_ListView.m_hWnd), HDM_OROSI_SETMINHEIGHT, MulDiv(41, dpi, 144), 0);
-            m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(43, dpi, 144), 0);
+            DWORD dwCompact = 0, cbCompact = sizeof(dwCompact);
+            SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                        L"UseCompactMode", NULL, &dwCompact, &cbCompact);
+            /* the header first: the row message lays the header out again */
+            ::SendMessageW(ListView_GetHeader(m_ListView.m_hWnd), HDM_OROSI_SETMINHEIGHT, MulDiv(25, dpi, 96), 0);
+            m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(dwCompact ? 21 : 28, dpi, 96), 0);
         }
 
         // Background is painted by the parent via WM_PRINTCLIENT

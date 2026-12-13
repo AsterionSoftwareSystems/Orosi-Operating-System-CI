@@ -72,7 +72,7 @@ RamdiskClassName = "Ramdisk"
 RamdiskBus.Desc = "RAM disk controller"
 RamdiskVolume.Desc = "RAM disk device (volume)"
 RamdiskRoot.Desc = "RAM disk boot device"
-Ramdisk.ServiceDesc = "ReactOS RAM Disk Driver"
+Ramdisk.ServiceDesc = "RAM Disk Driver"
 
 [Strings.040C]
 RamdiskClassName = "Ramdisk"

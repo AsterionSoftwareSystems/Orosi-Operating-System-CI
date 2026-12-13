@@ -14,6 +14,9 @@
 #define NDEBUG
 #include <debug.h>
 
+/* how many taken \Device\ScsiPortN names a new adapter steps over */
+#define SCSI_MAXIMUM_PORTS_PROBED 256
+
 ULONG InternalDebugLevel = 0x00;
 
 #undef ScsiPortMoveMemory
@@ -982,28 +985,47 @@ ScsiPortInitialize(
     while (TRUE)
     {
         WCHAR NameBuffer[27];
-        /* Create a unicode device name */
-        _swprintf(NameBuffer,
-                  L"\\Device\\ScsiPort%lu",
-                  SystemConfig->ScsiPortCount);
-        if (!RtlCreateUnicodeString(&DeviceName, NameBuffer))
+        ULONG PortNumber, FirstPortNumber;
+
+        /* ScsiPortCount only grows when a port starts, so adapters set up
+         * before that (a second adapter of this miniport, or another
+         * driver's adapter in the parallel PnP walk) read the same count.
+         * The named device object is the reservation: take the first
+         * \Device\ScsiPortN nobody holds, as storport does for its links. */
+        FirstPortNumber = SystemConfig->ScsiPortCount;
+        for (PortNumber = FirstPortNumber; ; PortNumber++)
         {
-            DPRINT1("Failed to allocate memory for device name!\n");
-            Status = STATUS_INSUFFICIENT_RESOURCES;
-            PortDeviceObject = NULL;
-            break;
+            /* Create a unicode device name */
+            _swprintf(NameBuffer,
+                      L"\\Device\\ScsiPort%lu",
+                      PortNumber);
+            if (!RtlCreateUnicodeString(&DeviceName, NameBuffer))
+            {
+                DPRINT1("Failed to allocate memory for device name!\n");
+                Status = STATUS_INSUFFICIENT_RESOURCES;
+                break;
+            }
+
+            DPRINT("Creating device: %wZ\n", &DeviceName);
+
+            /* Create the port device */
+            Status = IoCreateDevice(DriverObject,
+                                    DeviceExtensionSize,
+                                    &DeviceName,
+                                    FILE_DEVICE_CONTROLLER,
+                                    FILE_DEVICE_SECURE_OPEN,
+                                    FALSE,
+                                    &PortDeviceObject);
+            if (NT_SUCCESS(Status))
+                break;
+
+            RtlFreeUnicodeString(&DeviceName);
+            if (Status != STATUS_OBJECT_NAME_COLLISION ||
+                PortNumber - FirstPortNumber >= SCSI_MAXIMUM_PORTS_PROBED)
+            {
+                break;
+            }
         }
-
-        DPRINT("Creating device: %wZ\n", &DeviceName);
-
-        /* Create the port device */
-        Status = IoCreateDevice(DriverObject,
-                                DeviceExtensionSize,
-                                &DeviceName,
-                                FILE_DEVICE_CONTROLLER,
-                                FILE_DEVICE_SECURE_OPEN,
-                                FALSE,
-                                &PortDeviceObject);
 
         if (!NT_SUCCESS(Status))
         {
@@ -1022,7 +1044,7 @@ ScsiPortInitialize(
         DeviceExtension->Common.DeviceObject = PortDeviceObject;
         DeviceExtension->Common.IsFDO = TRUE;
         DeviceExtension->Length = DeviceExtensionSize;
-        DeviceExtension->PortNumber = SystemConfig->ScsiPortCount;
+        DeviceExtension->PortNumber = PortNumber;
         DeviceExtension->DeviceName = DeviceName;
 
         /* Driver's routines... */

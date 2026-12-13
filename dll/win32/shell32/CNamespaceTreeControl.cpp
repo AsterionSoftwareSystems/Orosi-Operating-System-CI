@@ -936,7 +936,7 @@ private:
         INT Dpi = Screen ? GetDeviceCaps(Screen, LOGPIXELSX) : 96;
 
         if (Screen)
-            ReleaseDC(NULL, Screen);
+            ::ReleaseDC(NULL, Screen);
         return Dpi > 0 ? Dpi : 96;
     }
 

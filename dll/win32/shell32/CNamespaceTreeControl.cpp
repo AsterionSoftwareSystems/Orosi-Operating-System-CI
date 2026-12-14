@@ -1033,8 +1033,6 @@ private:
         TVHITTESTINFO Hit = {{X, Y}};
         HTREEITEM Item = TreeView_HitTest(m_Tree, &Hit);
         WCHAR Text[MAX_PATH];
-        RECT Row;
-        POINT Pos;
 
         if (Item == m_TipItem)
             return;

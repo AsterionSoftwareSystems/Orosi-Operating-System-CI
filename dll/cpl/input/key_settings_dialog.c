@@ -221,10 +221,8 @@ OnInitKeySettingsDialog(HWND hwndDlg)
 
 
 INT_PTR CALLBACK
-KeySettingsDialogProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+KeySettingsDialogProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
-
     switch (uMsg)
     {
         case WM_INITDIALOG:

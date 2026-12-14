@@ -263,8 +263,6 @@ CPlApplet(HWND hwndCPl,
 {
     UINT i = (UINT)lParam1;
 
-    UNREFERENCED_PARAMETER(hwndCPl);
-
     switch (uMsg)
     {
         case CPL_INIT:
@@ -308,10 +306,8 @@ CPlApplet(HWND hwndCPl,
 BOOL WINAPI
 DllMain(HINSTANCE hinstDLL,
         DWORD dwReason,
-        LPVOID lpvReserved)
+        [[maybe_unused]] LPVOID lpvReserved)
 {
-    UNREFERENCED_PARAMETER(lpvReserved);
-
     switch (dwReason)
     {
         case DLL_PROCESS_ATTACH:

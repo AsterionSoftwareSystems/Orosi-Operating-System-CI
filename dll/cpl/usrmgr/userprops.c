@@ -147,10 +147,6 @@ UserProfilePageProc(HWND hwndDlg,
 {
     PPROFILE_USER_DATA pUserData;
 
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(hwndDlg);
-
     pUserData= (PPROFILE_USER_DATA)GetWindowLongPtr(hwndDlg, DWLP_USER);
 
     switch (uMsg)
@@ -450,8 +446,6 @@ AddGroupToUserDlgProc(HWND hwndDlg,
 {
     PMEMBERSHIP_USER_DATA pUserData;
 
-    UNREFERENCED_PARAMETER(wParam);
-
     pUserData= (PMEMBERSHIP_USER_DATA)GetWindowLongPtr(hwndDlg, DWLP_USER);
 
     switch (uMsg)
@@ -570,10 +564,6 @@ UserMembershipPageProc(HWND hwndDlg,
                        LPARAM lParam)
 {
     PMEMBERSHIP_USER_DATA pUserData;
-
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(hwndDlg);
 
     pUserData= (PMEMBERSHIP_USER_DATA)GetWindowLongPtr(hwndDlg, DWLP_USER);
 
@@ -729,10 +719,6 @@ UserGeneralPageProc(HWND hwndDlg,
                     LPARAM lParam)
 {
     PGENERAL_USER_DATA pUserData;
-
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(hwndDlg);
 
     pUserData= (PGENERAL_USER_DATA)GetWindowLongPtr(hwndDlg, DWLP_USER);
 

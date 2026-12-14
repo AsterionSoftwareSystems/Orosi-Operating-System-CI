@@ -6,6 +6,8 @@
  */
 
 #include "precomp.h"
+#include <uxtheme.h>
+#include <reactos/colorscheme.h>
 #include "CChooseDetailsDialog.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(shell);
@@ -16,7 +18,48 @@ struct CHOOSEDETAILS_STATE
     UINT Count;
     HWND List;
     BOOL Loading;
+    BOOL Dark;
+    HBRUSH BackBrush;
+    HBRUSH FieldBrush;
 };
+
+/* Dark application windows (AppsUseLightTheme = 0): the dialog opts in like a Windows program, with the
+ * immersive dark frame, the style's dark control classes and dark dialog surfaces */
+#define CHOOSEDETAILS_DARK_BACK  RGB(32, 32, 32)
+#define CHOOSEDETAILS_DARK_FIELD RGB(43, 43, 43)
+#define CHOOSEDETAILS_DARK_TEXT  RGB(255, 255, 255)
+
+static BOOL CALLBACK DarkenChild(HWND hwnd, LPARAM lParam)
+{
+    WCHAR cls[32];
+
+    if (!GetClassNameW(hwnd, cls, _countof(cls)))
+        return TRUE;
+    if (!lstrcmpiW(cls, WC_LISTVIEWW))
+    {
+        SetWindowTheme(hwnd, L"DarkMode_Explorer", NULL);
+        ListView_SetBkColor(hwnd, CHOOSEDETAILS_DARK_FIELD);
+        ListView_SetTextBkColor(hwnd, CHOOSEDETAILS_DARK_FIELD);
+        ListView_SetTextColor(hwnd, CHOOSEDETAILS_DARK_TEXT);
+    }
+    else if (!lstrcmpiW(cls, WC_EDITW))
+        SetWindowTheme(hwnd, L"DarkMode_CFD", NULL);
+    else if (!lstrcmpiW(cls, WC_BUTTONW) || !lstrcmpiW(cls, WC_SCROLLBARW))
+        SetWindowTheme(hwnd, L"DarkMode_Explorer", NULL);
+    return TRUE;
+}
+
+static void ApplyDark(HWND hwnd, CHOOSEDETAILS_STATE *State)
+{
+    if (!ShellAppsUseDarkMode())
+        return;
+    State->Dark = TRUE;
+    State->BackBrush = CreateSolidBrush(CHOOSEDETAILS_DARK_BACK);
+    State->FieldBrush = CreateSolidBrush(CHOOSEDETAILS_DARK_FIELD);
+    SetPropW(hwnd, L"ReactOS.Dwm.ImmersiveDarkMode", (HANDLE)1);
+    EnumChildWindows(hwnd, DarkenChild, 0);
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
 
 static CHOOSEDETAILS_ENTRY *EntryAt(const CHOOSEDETAILS_STATE *State, int Item)
 {
@@ -174,9 +217,39 @@ static INT_PTR CALLBACK ChooseDetailsDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam
             State->Loading = FALSE;
             if (ListView_GetItemCount(State->List))
                 ListView_SetItemState(State->List, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            ApplyDark(hwnd, State);
             UpdateButtons(hwnd, State);
             return TRUE;
         }
+
+        case WM_CTLCOLORDLG:
+        case WM_CTLCOLORSTATIC:
+        case WM_CTLCOLORBTN:
+            if (State && State->Dark)
+            {
+                SetTextColor((HDC)wParam, CHOOSEDETAILS_DARK_TEXT);
+                SetBkColor((HDC)wParam, CHOOSEDETAILS_DARK_BACK);
+                return (INT_PTR)State->BackBrush;
+            }
+            break;
+
+        case WM_CTLCOLOREDIT:
+            if (State && State->Dark)
+            {
+                SetTextColor((HDC)wParam, CHOOSEDETAILS_DARK_TEXT);
+                SetBkColor((HDC)wParam, CHOOSEDETAILS_DARK_FIELD);
+                return (INT_PTR)State->FieldBrush;
+            }
+            break;
+
+        case WM_NCDESTROY:
+            if (State)
+            {
+                if (State->BackBrush) DeleteObject(State->BackBrush);
+                if (State->FieldBrush) DeleteObject(State->FieldBrush);
+                State->BackBrush = State->FieldBrush = NULL;
+            }
+            break;
 
         case WM_NOTIFY:
         {
@@ -212,7 +285,7 @@ static INT_PTR CALLBACK ChooseDetailsDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam
                 {
                     const CHOOSEDETAILS_ENTRY *entry = EntryAt(State, (int)cd->nmcd.dwItemSpec);
                     if (entry && !CHOOSEDETAILS_CAN_SHOW(entry))
-                        cd->clrText = GetSysColor(COLOR_GRAYTEXT);
+                        cd->clrText = State->Dark ? RGB(150, 150, 150) : GetSysColor(COLOR_GRAYTEXT);
                 }
                 SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, result);
                 return TRUE;
@@ -266,7 +339,7 @@ static INT_PTR CALLBACK ChooseDetailsDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam
 
 HRESULT SHELL_ChooseDetailsDialog(HWND hwndOwner, CHOOSEDETAILS_ENTRY *Entries, UINT Count)
 {
-    CHOOSEDETAILS_STATE state = { Entries, Count, NULL, FALSE };
+    CHOOSEDETAILS_STATE state = { Entries, Count, NULL, FALSE, FALSE, NULL, NULL };
     INT_PTR result = DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_CHOOSE_DETAILS), hwndOwner,
                                      ChooseDetailsDlgProc, (LPARAM)&state);
     if (result == IDOK)

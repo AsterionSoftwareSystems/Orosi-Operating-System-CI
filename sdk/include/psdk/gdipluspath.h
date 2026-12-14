@@ -392,15 +392,17 @@ class GraphicsPath : public GdiplusBase
     }
 
     Status
-    GetBounds(Rect *bounds, const Matrix *matrix, const Pen *pen)
+    GetBounds(Rect *bounds, const Matrix *matrix = NULL, const Pen *pen = NULL)
     {
-        return SetStatus(NotImplemented);
+        return SetStatus(DllExports::GdipGetPathWorldBoundsI(
+            nativePath, bounds, matrix ? getNat(matrix) : NULL, pen ? getNat(pen) : NULL));
     }
 
     Status
-    GetBounds(RectF *bounds, const Matrix *matrix, const Pen *pen)
+    GetBounds(RectF *bounds, const Matrix *matrix = NULL, const Pen *pen = NULL)
     {
-        return SetStatus(NotImplemented);
+        return SetStatus(DllExports::GdipGetPathWorldBounds(
+            nativePath, bounds, matrix ? getNat(matrix) : NULL, pen ? getNat(pen) : NULL));
     }
 
     FillMode
@@ -586,10 +588,6 @@ class GraphicsPath : public GdiplusBase
   protected:
     GpPath *nativePath;
     mutable Status lastStatus;
-
-    GraphicsPath()
-    {
-    }
 
     GraphicsPath(GpPath *path) : nativePath(path), lastStatus(Ok)
     {

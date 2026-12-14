@@ -718,6 +718,13 @@ AdvShowOwner(IN PADV_DIALOG ad)
 }
 
 static BOOL
+AdvOwnerRecurse(IN PADV_DIALOG ad)
+{
+    return IsWindowVisible(GetDlgItem(ad->hDlg, IDC_ADV_OWNERRECURSE)) &&
+           IsDlgButtonChecked(ad->hDlg, IDC_ADV_OWNERRECURSE) == BST_CHECKED;
+}
+
+static BOOL
 AdvResetTree(IN PADV_DIALOG ad)
 {
     return ad->hPages[0] != NULL &&
@@ -886,7 +893,11 @@ AdvApply(IN PADV_DIALOG ad)
     {
         InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION);
         SetSecurityDescriptorOwner(&Sd, ad->Owner, FALSE);
-        hRet = ad->psi->lpVtbl->SetSecurity(ad->psi, OWNER_SECURITY_INFORMATION, &Sd);
+        /* SI_OWNER_RECURSE: Replace owner on subcontainers and objects */
+        hRet = ad->psi->lpVtbl->SetSecurity(ad->psi,
+                                            OWNER_SECURITY_INFORMATION |
+                                            (AdvOwnerRecurse(ad) ? SI_OWNER_RECURSE : 0),
+                                            &Sd);
         if (FAILED(hRet))
         {
             if (Acl != NULL)
@@ -896,6 +907,8 @@ AdvApply(IN PADV_DIALOG ad)
         }
         ad->OwnerDirty = FALSE;
         ad->Changed = TRUE;
+        CheckDlgButton(ad->hDlg, IDC_ADV_OWNERRECURSE, BST_UNCHECKED);
+        ShowWindow(GetDlgItem(ad->hDlg, IDC_ADV_OWNERRECURSE), SW_HIDE);
     }
 
     if (Acl != NULL)
@@ -928,6 +941,7 @@ AdvApply(IN PADV_DIALOG ad)
         ad->Dirty = FALSE;
         ad->OwnerDirty = FALSE;
         ShowWindow(GetDlgItem(ad->hDlg, IDC_ADV_CHANGEOWNER), SW_HIDE);
+        ShowWindow(GetDlgItem(ad->hDlg, IDC_ADV_OWNERRECURSE), SW_HIDE);
         AdvUpdateButtons(ad);
         AdvReportError(ad->hDlg, IDS_ADV_RELOAD_FAILED, hRet);
         return TRUE;
@@ -1785,6 +1799,11 @@ AdvancedDlgProc(IN HWND hDlg,
                 {
                     InvokeObjectPickerDialog(Picker, hDlg, OwnerPickedSid, ad);
                     FreeObjectPicker(Picker);
+                }
+                if (ad->OwnerDirty && ad->Container &&
+                    (ad->sp->ObjectInfo.dwFlags & SI_OWNER_RECURSE))
+                {
+                    ShowWindow(GetDlgItem(hDlg, IDC_ADV_OWNERRECURSE), SW_SHOW);
                 }
                 AdvShowOwner(ad);
                 AdvUpdateButtons(ad);

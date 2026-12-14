@@ -55,6 +55,7 @@
 #define IDC_ADV_OWNERLABEL      1114
 #define IDC_ADV_INFO            1115
 #define IDC_ADV_ENTRIESLABEL    1116
+#define IDC_ADV_OWNERRECURSE    1117
 
 #define IDC_ENTRY_PRINCIPAL     1121
 #define IDC_ENTRY_SELECT        1122

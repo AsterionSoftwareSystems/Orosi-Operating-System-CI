@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdarg.h>
+#include <stdio.h>
 #include <tchar.h>
 
 #include <windef.h>

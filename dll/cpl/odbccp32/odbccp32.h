@@ -13,3 +13,5 @@
 #include "resource.h"
 
 extern HINSTANCE hApplet;
+
+void ShowAdministrator(HWND parent);

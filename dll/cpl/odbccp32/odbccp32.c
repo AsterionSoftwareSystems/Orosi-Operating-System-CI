@@ -9,19 +9,6 @@
 
 HINSTANCE hApplet = NULL;
 
-static void
-ShowUnavailable(HWND hwndCpl)
-{
-    WCHAR szTitle[128];
-    WCHAR szText[256];
-
-    if (!LoadStringW(hApplet, IDS_CPLNAME, szTitle, _countof(szTitle)) ||
-        !LoadStringW(hApplet, IDS_NOTAVAILABLE, szText, _countof(szText)))
-        return;
-
-    MessageBoxW(hwndCpl, szText, szTitle, MB_OK | MB_ICONINFORMATION);
-}
-
 LONG
 CALLBACK
 CPlApplet(HWND hwndCpl,
@@ -48,7 +35,7 @@ CPlApplet(HWND hwndCpl,
             return 0;
 
         case CPL_DBLCLK:
-            ShowUnavailable(hwndCpl);
+            ShowAdministrator(hwndCpl);
             return 0;
     }
 

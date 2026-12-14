@@ -155,6 +155,22 @@ static void ResetDacl(const char *Path)
     SetFileSecurityA(Path, DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION, &Sd);
 }
 
+static BOOL IsDeniedAceType(BYTE AceType)
+{
+    return AceType == ACCESS_DENIED_ACE_TYPE ||
+           AceType == ACCESS_DENIED_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_DENIED_CALLBACK_ACE_TYPE ||
+           AceType == ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE;
+}
+
+static BOOL IsAllowedAceType(BYTE AceType)
+{
+    return AceType == ACCESS_ALLOWED_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_CALLBACK_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE;
+}
+
 static BOOL InspectDaclOrder(const char *Path, BOOL *HasInheritedGuestsDeny)
 {
     PSECURITY_DESCRIPTOR Sd = NULL;
@@ -192,9 +208,9 @@ static BOOL InspectDaclOrder(const char *Path, BOOL *HasInheritedGuestsDeny)
         {
             if (SeenInherited)
                 break;
-            if (Ace->AceType == ACCESS_ALLOWED_ACE_TYPE)
+            if (IsAllowedAceType(Ace->AceType))
                 SeenExplicitAllow = TRUE;
-            else if (Ace->AceType == ACCESS_DENIED_ACE_TYPE && SeenExplicitAllow)
+            else if (IsDeniedAceType(Ace->AceType) && SeenExplicitAllow)
                 break;
         }
     }
@@ -315,6 +331,160 @@ static void TestCanonicalOrderWithInheritedDeny(void)
 
     ResetDacl(Child);
     DeleteFileA(Child);
+    ResetDacl(Root);
+    RemoveDirectoryA(Root);
+}
+
+static DWORD SetCallbackDenyWithUserAllow(const char *Path)
+{
+    PSID UsersSid = NULL;
+    DWORD SidSize = 0, DomainSize = 0, SidLen, CbAceSize, RelSize = 0, Err = ERROR_SUCCESS;
+    char Domain[256];
+    SID_NAME_USE Use;
+    BYTE CbAce[sizeof(ACCESS_DENIED_CALLBACK_ACE) + 64];
+    PACL Acl = NULL;
+    SECURITY_DESCRIPTOR AbsSd;
+    PSECURITY_DESCRIPTOR RelSd = NULL;
+
+    if (!LookupAccountNameA(NULL, "Users", NULL, &SidSize, Domain, &DomainSize, &Use) &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        return GetLastError();
+    UsersSid = HeapAlloc(GetProcessHeap(), 0, SidSize);
+    if (!UsersSid)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    if (!LookupAccountNameA(NULL, "Users", UsersSid, &SidSize, Domain, &DomainSize, &Use))
+    {
+        Err = GetLastError();
+        goto Done;
+    }
+
+    SidLen = GetLengthSid(s_GuestsSid);
+    CbAceSize = FIELD_OFFSET(ACCESS_DENIED_CALLBACK_ACE, SidStart) + SidLen;
+    if (CbAceSize > sizeof(CbAce))
+    {
+        Err = ERROR_INVALID_PARAMETER;
+        goto Done;
+    }
+    ZeroMemory(CbAce, sizeof(CbAce));
+    ((PACE_HEADER)CbAce)->AceType = ACCESS_DENIED_CALLBACK_ACE_TYPE;
+    ((PACE_HEADER)CbAce)->AceFlags = 0;
+    ((PACE_HEADER)CbAce)->AceSize = (WORD)CbAceSize;
+    ((PACCESS_DENIED_CALLBACK_ACE)CbAce)->Mask = FILE_ALL_ACCESS;
+    CopySid(SidLen, &((PACCESS_DENIED_CALLBACK_ACE)CbAce)->SidStart, s_GuestsSid);
+
+    Acl = HeapAlloc(GetProcessHeap(), 0, 512);
+    if (!Acl)
+    {
+        Err = ERROR_NOT_ENOUGH_MEMORY;
+        goto Done;
+    }
+    if (!InitializeAcl(Acl, 512, ACL_REVISION_DS) ||
+        !AddAce(Acl, ACL_REVISION_DS, MAXDWORD, CbAce, CbAceSize) ||
+        !AddAccessAllowedAce(Acl, ACL_REVISION_DS, FILE_GENERIC_READ, UsersSid))
+    {
+        Err = GetLastError();
+        goto Done;
+    }
+
+    InitializeSecurityDescriptor(&AbsSd, SECURITY_DESCRIPTOR_REVISION);
+    SetSecurityDescriptorControl(&AbsSd, SE_DACL_PROTECTED, SE_DACL_PROTECTED);
+    if (!SetSecurityDescriptorDacl(&AbsSd, TRUE, Acl, FALSE) ||
+        (!MakeSelfRelativeSD(&AbsSd, NULL, &RelSize) && GetLastError() != ERROR_INSUFFICIENT_BUFFER))
+    {
+        Err = GetLastError();
+        goto Done;
+    }
+    RelSd = HeapAlloc(GetProcessHeap(), 0, RelSize);
+    if (!RelSd)
+    {
+        Err = ERROR_NOT_ENOUGH_MEMORY;
+        goto Done;
+    }
+    if (!MakeSelfRelativeSD(&AbsSd, RelSd, &RelSize) ||
+        !SetFileSecurityA(Path, DACL_SECURITY_INFORMATION, RelSd))
+        Err = GetLastError();
+
+Done:
+    if (RelSd)
+        HeapFree(GetProcessHeap(), 0, RelSd);
+    if (Acl)
+        HeapFree(GetProcessHeap(), 0, Acl);
+    HeapFree(GetProcessHeap(), 0, UsersSid);
+    return Err;
+}
+
+static BOOL HasExplicitAceOfType(const char *Path, BYTE AceType)
+{
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    DWORD Size = 0, i;
+    PACL Dacl = NULL;
+    BOOL Present = FALSE, Defaulted = FALSE, Found = FALSE;
+
+    if (!GetFileSecurityA(Path, DACL_SECURITY_INFORMATION, NULL, 0, &Size) &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        return FALSE;
+    Sd = HeapAlloc(GetProcessHeap(), 0, Size);
+    if (!Sd)
+        return FALSE;
+    if (GetFileSecurityA(Path, DACL_SECURITY_INFORMATION, Sd, Size, &Size) &&
+        GetSecurityDescriptorDacl(Sd, &Present, &Dacl, &Defaulted) && Present && Dacl)
+    {
+        for (i = 0; i < Dacl->AceCount; i++)
+        {
+            PACE_HEADER Ace;
+            if (!GetAce(Dacl, i, (PVOID *)&Ace))
+                break;
+            if (!(Ace->AceFlags & INHERITED_ACE) && Ace->AceType == AceType)
+            {
+                Found = TRUE;
+                break;
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Sd);
+    return Found;
+}
+
+static void TestCallbackDenyOrder(void)
+{
+    char Args[MAX_PATH + 64], Root[MAX_PATH], File[MAX_PATH];
+    BOOL HasInheritedDeny = FALSE;
+    DWORD Err;
+
+    GetTempPathA(sizeof(Root), Root);
+    strcat(Root, "cacls_apitest_cb");
+    ResetDacl(Root);
+    RemoveDirectoryA(Root);
+    if (!CreateDirectoryA(Root, NULL))
+    {
+        skip("cannot create %s (%lu)\n", Root, GetLastError());
+        return;
+    }
+    sprintf(File, "%s\\cb.txt", Root);
+    CloseHandle(CreateFileA(File, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL));
+
+    Err = SetCallbackDenyWithUserAllow(File);
+    ok(Err == ERROR_SUCCESS, "setup callback deny failed with %lu\n", Err);
+    if (Err == ERROR_SUCCESS)
+    {
+        ok(HasExplicitAceOfType(File, ACCESS_DENIED_CALLBACK_ACE_TYPE),
+           "setup DACL missing explicit callback deny\n");
+        ok(InspectDaclOrder(File, &HasInheritedDeny), "setup DACL not canonical\n");
+
+        sprintf(Args, "\"%s\" /E /G Guests:R", File);
+        if (RunCacls(Args))
+        {
+            HasInheritedDeny = FALSE;
+            ok(s_Run.ExitCode == 0, "/E /G with callback deny exit %lu err '%s'\n", s_Run.ExitCode, s_Run.Err);
+            ok(HasExplicitAceOfType(File, ACCESS_DENIED_CALLBACK_ACE_TYPE),
+               "explicit callback deny lost after /E /G\n");
+            ok(InspectDaclOrder(File, &HasInheritedDeny),
+               "DACL not canonical with callback deny (explicit denies, explicit allows, then inherited)\n");
+        }
+    }
+
+    ResetDacl(File);
+    DeleteFileA(File);
     ResetDacl(Root);
     RemoveDirectoryA(Root);
 }
@@ -578,6 +748,7 @@ START_TEST(cacls)
     TestFileEdit();
     TestDirectoryInheritance();
     TestCanonicalOrderWithInheritedDeny();
+    TestCallbackDenyOrder();
     TestConfirmationAndErrors();
 
     ResetDacl(SubFile);

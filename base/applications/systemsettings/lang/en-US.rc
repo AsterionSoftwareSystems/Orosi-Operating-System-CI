@@ -862,4 +862,7 @@ BEGIN
     IDS_OU_DONE "Done."
     IDS_OU_RESTART_NOTICE "Restart to finish this update."
     IDS_OU_NOTSETUP_DETAIL "Orosi Update needs servicing set up on this installation."
+    IDS_OU_INSTALLPKG_DESC "Add an update package from a file"
+    IDS_OU_EXPORT_DESC "Save the update log to a file"
+    IDS_OU_ADMIN_NOTE "Changing updates asks for administrator permission."
 END

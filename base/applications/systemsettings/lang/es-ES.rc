@@ -861,4 +861,7 @@ BEGIN
     IDS_OU_DONE "Listo."
     IDS_OU_RESTART_NOTICE "Reinicia para terminar esta actualización."
     IDS_OU_NOTSETUP_DETAIL "Orosi Update necesita el servicio configurado en esta instalación."
+    IDS_OU_INSTALLPKG_DESC "Agrega un paquete de actualización desde un archivo"
+    IDS_OU_EXPORT_DESC "Guarda el registro de actualizaciones en un archivo"
+    IDS_OU_ADMIN_NOTE "Cambiar las actualizaciones pide permiso de administrador."
 END

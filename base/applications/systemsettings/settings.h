@@ -427,5 +427,6 @@ void BuildAccessibility(PageBuilder &page);
 void BuildPrivacy(PageBuilder &page);
 void BuildUac(PageBuilder &page);
 void BuildOrosiUpdate(PageBuilder &page);
+int OrosiUpdateHelperMain(int argc, LPWSTR *argv);
 
 extern HINSTANCE Instance;

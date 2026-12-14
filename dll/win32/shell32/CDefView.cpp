@@ -4486,16 +4486,17 @@ HRESULT CDefView::GetPropColumnDetails(PCUITEMID_CHILD pidl, UINT FoldCol, SHELL
     return SHStrDupW(L"", &sd.str.pOleStr);
 }
 
-/* Sort by a property column, from the values cached for this sort: folders before files and
-   items without the property last whatever the direction, the direction between values only,
-   as Windows orders. Without the cache (no store, no items) the order is left alone. */
+/* Sort by a property column, from the values cached for this sort: folders before files with the
+   direction (descending puts them last, as the built-in columns and Windows do), items without
+   the property last whatever the direction, the direction between values. Without the cache (no
+   store, no items) the order is left alone. */
 int CDefView::ComparePropColumn(PCUITEMID_CHILD pidl1, PCUITEMID_CHILD pidl2)
 {
     const DEFVIEW_PROPSORTITEM *a = FindPropSortItem(pidl1), *b = FindPropSortItem(pidl2);
     if (!a || !b)
         return 0;
     if (a->Folder != b->Folder)
-        return a->Folder ? -1 : 1;
+        return (a->Folder ? -1 : 1) * m_sortInfo.Direction;
     BOOL emptyA = a->Value.vt == VT_EMPTY, emptyB = b->Value.vt == VT_EMPTY;
     if (emptyA || emptyB)
         return emptyA == emptyB ? 0 : emptyA ? 1 : -1;

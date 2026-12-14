@@ -402,6 +402,20 @@ ISecurityInformation_fnGetSecurity(struct ISecurityInformation *this,
     return HRESULT_FROM_WIN32(ErrorCode);
 }
 
+/* the walk skips a subkey it may not change and goes on: keep the first error to report it */
+static VOID WINAPI
+TreeResetProgress(LPWSTR pObjectName, DWORD Status, PPROG_INVOKE_SETTING pInvokeSetting,
+                  PVOID Args, BOOL SecuritySet)
+{
+    DWORD *FirstError = (DWORD *)Args;
+
+    UNREFERENCED_PARAMETER(pObjectName);
+    UNREFERENCED_PARAMETER(pInvokeSetting);
+    UNREFERENCED_PARAMETER(SecuritySet);
+    if (Status != ERROR_SUCCESS && *FirstError == ERROR_SUCCESS)
+        *FirstError = Status;
+}
+
 /* SeTakeOwnershipPrivilege and SeRestorePrivilege for an owner change, on a copy of the
    token for this thread only (as the file properties do); returns the token to restore, or NULL */
 static HANDLE
@@ -485,6 +499,7 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                                PROTECTED_DACL_SECURITY_INFORMATION |
                                                UNPROTECTED_DACL_SECURITY_INFORMATION;
         SECURITY_INFORMATION TreeInformation = 0, KeyInformation;
+        DWORD FirstError = ERROR_SUCCESS;
 
         if (RequestedInformation & SI_RESET_DACL_TREE)
             TreeInformation |= SecurityInformation & DaclParts;
@@ -513,9 +528,11 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                                     (TreeInformation & DACL_SECURITY_INFORMATION) ? Dacl : NULL,
                                                     NULL,
                                                     FALSE,
-                                                    NULL,
-                                                    ProgressInvokeNever,
-                                                    NULL);
+                                                    TreeResetProgress,
+                                                    ProgressInvokeOnError,
+                                                    &FirstError);
+            if (ErrorCode == ERROR_SUCCESS)
+                ErrorCode = FirstError;
         }
     }
     RestorePrivileges(Token);

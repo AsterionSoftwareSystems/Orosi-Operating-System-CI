@@ -74,17 +74,13 @@ PropSheetProc(HWND hwndDlg, UINT uMsg, LPARAM lParam)
 
 /* First Applet */
 static LONG APIENTRY
-Applet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
+Applet(HWND hwnd, [[maybe_unused]] UINT uMsg, [[maybe_unused]] LPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
     HPROPSHEETPAGE hpsp[MAX_POWER_PAGES];
     PROPSHEETHEADER psh;
     HPSXA hpsxa = NULL;
     SYSTEM_POWER_CAPABILITIES spc;
     LONG ret;
-
-    UNREFERENCED_PARAMETER(uMsg);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(lParam);
 
     ZeroMemory(&psh, sizeof(psh));
     psh.dwSize = sizeof(psh);
@@ -182,10 +178,8 @@ CPlApplet(HWND hwndCPl,
 BOOLEAN WINAPI
 DllMain(HINSTANCE hinstDLL,
         DWORD dwReason,
-        LPVOID lpvReserved)
+        [[maybe_unused]] LPVOID lpvReserved)
 {
-    UNREFERENCED_PARAMETER(lpvReserved);
-
     switch (dwReason)
     {
         case DLL_PROCESS_ATTACH:

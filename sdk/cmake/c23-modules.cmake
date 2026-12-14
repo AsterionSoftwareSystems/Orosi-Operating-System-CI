@@ -5,5 +5,6 @@ set(OROSI_C23_MODULES
     hotplug
     liccpa
     ncpa
+    odbccp32i
     sysdm
 )

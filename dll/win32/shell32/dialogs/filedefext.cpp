@@ -1593,7 +1593,10 @@ const GUID IID_FileSecurityInformation =
 GENERIC_MAPPING FileGenericMapping =
     { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
 
-class CFileSecurityInformation : public ISecurityInformation
+const GUID IID_FileSecurityObjectTypeInfo =
+    { 0xfc3066eb, 0x79ef, 0x444b, { 0x91, 0x11, 0xd1, 0x8a, 0x75, 0xeb, 0xf2, 0xfa } };
+
+class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo
 {
     LONG m_Refs;
     WCHAR m_Path[MAX_PATH];
@@ -1614,6 +1617,13 @@ public:
             AddRef();
             return S_OK;
         }
+        /* where the inherited entries come from, for the Inherited from column */
+        if (IsEqualIID(riid, IID_FileSecurityObjectTypeInfo))
+        {
+            *ppv = static_cast<ISecurityObjectTypeInfo *>(this);
+            AddRef();
+            return S_OK;
+        }
         *ppv = NULL;
         return E_NOINTERFACE;
     }
@@ -1627,6 +1637,55 @@ public:
         if (!Refs)
             delete this;
         return Refs;
+    }
+
+    STDMETHODIMP GetInheritSource(SECURITY_INFORMATION si, PACL pACL, PINHERITED_FROM *ppInheritArray) override
+    {
+        PINHERITED_FROM Array, Result;
+        SIZE_T Size;
+        LPWSTR Strings;
+        DWORD Error, i;
+
+        *ppInheritArray = NULL;
+        Size = pACL->AceCount * sizeof(INHERITED_FROM);
+        Array = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Size ? Size : sizeof(INHERITED_FROM));
+        if (!Array)
+            return E_OUTOFMEMORY;
+        Error = GetInheritanceSourceW(m_Path, SE_FILE_OBJECT, si, m_bDir, NULL, 0, pACL, NULL,
+                                      &FileGenericMapping, Array);
+        if (Error == ERROR_SUCCESS)
+        {
+            /* one LocalAlloc block, the names after the array, as the caller frees it */
+            for (i = 0; i < pACL->AceCount; i++)
+            {
+                if (Array[i].AncestorName)
+                    Size += (wcslen(Array[i].AncestorName) + 1) * sizeof(WCHAR);
+            }
+            Result = (PINHERITED_FROM)LocalAlloc(LMEM_FIXED, Size ? Size : sizeof(INHERITED_FROM));
+            if (Result)
+            {
+                Strings = (LPWSTR)(Result + pACL->AceCount);
+                for (i = 0; i < pACL->AceCount; i++)
+                {
+                    Result[i].GenerationGap = Array[i].GenerationGap;
+                    Result[i].AncestorName = NULL;
+                    if (Array[i].AncestorName)
+                    {
+                        wcscpy(Strings, Array[i].AncestorName);
+                        Result[i].AncestorName = Strings;
+                        Strings += wcslen(Strings) + 1;
+                    }
+                }
+                *ppInheritArray = Result;
+            }
+            else
+            {
+                Error = ERROR_NOT_ENOUGH_MEMORY;
+            }
+            FreeInheritedFromArray(Array, pACL->AceCount, NULL);
+        }
+        HeapFree(GetProcessHeap(), 0, Array);
+        return HRESULT_FROM_WIN32(Error);
     }
 
     STDMETHODIMP GetObjectInformation(PSI_OBJECT_INFO pObjectInfo) override
@@ -1693,21 +1752,56 @@ public:
                                                         NULL, NULL, Dacl, NULL));
     }
 
-    static VOID WINAPI TreeResetProgress(LPWSTR, DWORD Status, PPROG_INVOKE_SETTING, PVOID Args, BOOL)
+    static INT_PTR CALLBACK TreeErrorProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
-        DWORD *FirstError = (DWORD *)Args;
-        if (Status != ERROR_SUCCESS && *FirstError == ERROR_SUCCESS)
-            *FirstError = Status;
+        switch (uMsg)
+        {
+            case WM_INITDIALOG:
+            {
+                LPCWSTR *Texts = (LPCWSTR *)lParam;
+                SendDlgItemMessageW(hDlg, IDC_SECERR_ICON, STM_SETICON, (WPARAM)LoadIconW(NULL, IDI_WARNING), 0);
+                SetDlgItemTextW(hDlg, IDC_SECERR_PATH, Texts[0]);
+                SetDlgItemTextW(hDlg, IDC_SECERR_REASON, Texts[1]);
+                return TRUE;
+            }
+            case WM_COMMAND:
+                if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL)
+                {
+                    EndDialog(hDlg, LOWORD(wParam));
+                    return TRUE;
+                }
+                break;
+        }
+        return FALSE;
     }
 
-    /* the walk skips a descendant it may not change and goes on: report it instead of success */
+    /* a descendant that cannot be changed is named, and the user continues or stops, as on Windows */
+    static VOID WINAPI TreeResetProgress(LPWSTR pObjectName, DWORD Status, PPROG_INVOKE_SETTING pInvokeSetting,
+                                         PVOID Args, BOOL)
+    {
+        BOOL *Cancelled = (BOOL *)Args;
+        WCHAR Reason[256] = L"";
+        LPCWSTR Texts[2] = { pObjectName ? pObjectName : L"", Reason };
+
+        if (Status == ERROR_SUCCESS)
+            return;
+        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, Status, 0,
+                       Reason, _countof(Reason), NULL);
+        if (DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_SECURITY_APPLY_ERROR), GetActiveWindow(),
+                            TreeErrorProc, (LPARAM)Texts) != IDOK)
+        {
+            *pInvokeSetting = ProgressCancelOperation;
+            *Cancelled = TRUE;
+        }
+    }
+
     DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl)
     {
-        DWORD FirstError = ERROR_SUCCESS;
+        BOOL Cancelled = FALSE;
         DWORD Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, Information,
                                                   Owner, NULL, Dacl, NULL, FALSE,
-                                                  TreeResetProgress, ProgressInvokeOnError, &FirstError);
-        return (Error != ERROR_SUCCESS) ? Error : FirstError;
+                                                  TreeResetProgress, ProgressInvokeOnError, &Cancelled);
+        return Cancelled ? ERROR_CANCELLED : Error;
     }
 
     /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change;

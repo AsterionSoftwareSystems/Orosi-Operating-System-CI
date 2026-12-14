@@ -402,18 +402,52 @@ ISecurityInformation_fnGetSecurity(struct ISecurityInformation *this,
     return HRESULT_FROM_WIN32(ErrorCode);
 }
 
-/* the walk skips a subkey it may not change and goes on: keep the first error to report it */
+static INT_PTR CALLBACK
+TreeErrorProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    switch (uMsg)
+    {
+        case WM_INITDIALOG:
+        {
+            LPCWSTR *Texts = (LPCWSTR *)lParam;
+            SendDlgItemMessageW(hDlg, IDC_SECERR_ICON, STM_SETICON, (WPARAM)LoadIconW(NULL, IDI_WARNING), 0);
+            SetDlgItemTextW(hDlg, IDC_SECERR_PATH, Texts[0]);
+            SetDlgItemTextW(hDlg, IDC_SECERR_REASON, Texts[1]);
+            return TRUE;
+        }
+        case WM_COMMAND:
+            if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL)
+            {
+                EndDialog(hDlg, LOWORD(wParam));
+                return TRUE;
+            }
+            break;
+    }
+    return FALSE;
+}
+
+/* a subkey that cannot be changed is named, and the user continues or stops, as on Windows */
 static VOID WINAPI
 TreeResetProgress(LPWSTR pObjectName, DWORD Status, PPROG_INVOKE_SETTING pInvokeSetting,
                   PVOID Args, BOOL SecuritySet)
 {
-    DWORD *FirstError = (DWORD *)Args;
+    BOOL *Cancelled = (BOOL *)Args;
+    WCHAR Reason[256] = L"";
+    LPCWSTR Texts[2];
 
-    UNREFERENCED_PARAMETER(pObjectName);
-    UNREFERENCED_PARAMETER(pInvokeSetting);
     UNREFERENCED_PARAMETER(SecuritySet);
-    if (Status != ERROR_SUCCESS && *FirstError == ERROR_SUCCESS)
-        *FirstError = Status;
+    if (Status == ERROR_SUCCESS)
+        return;
+    Texts[0] = pObjectName ? pObjectName : L"";
+    Texts[1] = Reason;
+    FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, Status, 0,
+                   Reason, ARRAY_SIZE(Reason), NULL);
+    if (DialogBoxParamW(hInst, MAKEINTRESOURCEW(IDD_SECURITY_APPLY_ERROR), GetActiveWindow(),
+                        TreeErrorProc, (LPARAM)Texts) != IDOK)
+    {
+        *pInvokeSetting = ProgressCancelOperation;
+        *Cancelled = TRUE;
+    }
 }
 
 /* SeTakeOwnershipPrivilege and SeRestorePrivilege for an owner change, on a copy of the
@@ -499,7 +533,7 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                                PROTECTED_DACL_SECURITY_INFORMATION |
                                                UNPROTECTED_DACL_SECURITY_INFORMATION;
         SECURITY_INFORMATION TreeInformation = 0, KeyInformation;
-        DWORD FirstError = ERROR_SUCCESS;
+        BOOL Cancelled = FALSE;
 
         if (RequestedInformation & SI_RESET_DACL_TREE)
             TreeInformation |= SecurityInformation & DaclParts;
@@ -530,9 +564,9 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                                     FALSE,
                                                     TreeResetProgress,
                                                     ProgressInvokeOnError,
-                                                    &FirstError);
-            if (ErrorCode == ERROR_SUCCESS)
-                ErrorCode = FirstError;
+                                                    &Cancelled);
+            if (Cancelled)
+                ErrorCode = ERROR_CANCELLED;
         }
     }
     RestorePrivileges(Token);

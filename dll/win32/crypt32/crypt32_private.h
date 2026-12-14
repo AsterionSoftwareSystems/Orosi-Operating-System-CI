@@ -353,6 +353,8 @@ WINECRYPT_CERTSTORE *CRYPT_ProvCreateStore(DWORD dwFlags,
  * contextType is CERT_STORE_CERTIFICATE_CONTEXT, CERT_STORE_CRL_CONTEXT or
  * CERT_STORE_CTL_CONTEXT.
  */
+BOOL CRYPT_ContextPropertyWritable(context_t *context, DWORD contextType,
+ DWORD dwPropId);
 void CRYPT_ContextPropertyChanged(context_t *context, DWORD contextType,
  DWORD dwPropId, DWORD dwFlags, const void *pvData);
 BOOL CRYPT_ProvStoreContextPropertyChanged(WINECRYPT_CERTSTORE *store,

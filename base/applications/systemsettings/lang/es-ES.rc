@@ -860,4 +860,5 @@ BEGIN
     IDS_OU_EXPORT "Exportar registro"
     IDS_OU_DONE "Listo."
     IDS_OU_RESTART_NOTICE "Reinicia para terminar esta actualización."
+    IDS_OU_NOTSETUP_DETAIL "Orosi Update necesita el servicio configurado en esta instalación."
 END

@@ -936,7 +936,7 @@ BuildThemes(PageBuilder &page)
         else
             page.Group();
         page.Button(Str(IDS_SAVE_THEME), Str(IDS_SAVE_THEME_DESC), L"arrow_download_20_regular", Str(IDS_SAVE),
-                    [](int) { SaveCurrentTheme(host->Window()); });
+                    [host](int) { SaveCurrentTheme(host->Window()); });
         page.Button(Str(IDS_MORE_THEMES), Str(IDS_MORE_THEMES_DESC), L"folder_open_20_regular", Str(IDS_BROWSE_THEMES),
                     [](int)
                     {

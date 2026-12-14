@@ -20,6 +20,7 @@ list(APPEND SOURCE
     startmnu3.cpp
     startmnucommon.cpp
     startmnucust.cpp
+    startmnusearch.cpp
     startmnusite.cpp
     startup.cpp
     syspager.cpp

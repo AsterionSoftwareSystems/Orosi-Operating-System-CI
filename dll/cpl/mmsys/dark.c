@@ -32,11 +32,8 @@ static HBRUSH g_hDarkField;
 
 static LRESULT CALLBACK
 MmsysDarkSubclassProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
-                      UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
+                      [[maybe_unused]] UINT_PTR uIdSubclass, [[maybe_unused]] DWORD_PTR dwRefData)
 {
-    UNREFERENCED_PARAMETER(uIdSubclass);
-    UNREFERENCED_PARAMETER(dwRefData);
-
     switch (uMsg)
     {
         case WM_CTLCOLORDLG:
@@ -116,11 +113,8 @@ MmsysDarkPaintTabs(HWND hwnd, HDC hdc)
 
 static LRESULT CALLBACK
 MmsysDarkTabProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam,
-                 UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
+                 [[maybe_unused]] UINT_PTR uIdSubclass, [[maybe_unused]] DWORD_PTR dwRefData)
 {
-    UNREFERENCED_PARAMETER(uIdSubclass);
-    UNREFERENCED_PARAMETER(dwRefData);
-
     switch (uMsg)
     {
         case WM_ERASEBKGND:
@@ -187,9 +181,8 @@ MmsysDarkControl(HWND hwnd)
 }
 
 static BOOL CALLBACK
-MmsysDarkEnumChild(HWND hwnd, LPARAM lParam)
+MmsysDarkEnumChild(HWND hwnd, [[maybe_unused]] LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
     MmsysDarkControl(hwnd);
     return TRUE;
 }

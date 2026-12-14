@@ -341,7 +341,7 @@ class Window {
         }
         for(size_t i=0;i<keys.size();++i)
             if(i>=previousKeys.size()||keys[i]!=previousKeys[i])set(KeyFirst+int(i),keys[i]);
-        set(ModeMenu,val(ModeBox));set(Expr,drafts[mode]);status(outputs[mode]);
+        set(ModeMenu,val(ModeBox));set(Expr,drafts[mode]);status(outputs[mode]);caret(get(Expr),GetFocus()==get(Expr));
         set(Run,mode==Graphing?tr(L"Plot",L"Graficar"):L"=");
         set(ExprLabel,mode==Graphing?tr(L"Functions   y=f(x)   ·   separate with |",L"Funciones   y=f(x)   ·   separar con |"):
             mode==Convert?tr(L"Quantity",L"Cantidad"):tr(L"Expression",L"Expresión"));

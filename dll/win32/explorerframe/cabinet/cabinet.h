@@ -147,7 +147,7 @@ private:
     void CreateNavigationPane();
     void PopulateNavigationRoots();
     void SetNavigationBackground(COLORREF color);
-    void SetNavigationRowHeight();
+    void SetNavigationRowHeight(BOOL force);
     void SyncNavigationPane();
     BOOL NavigationShown() const;
     void UpdateFolderPanes();
@@ -230,6 +230,7 @@ private:
     HWND m_DetailsType;
     INameSpaceTreeControl *m_Navigation;
     HWND m_NavigationWindow;
+    DWORD m_NavigationCompactMode;
     IShellItem *m_NavigationRoots[QUICKACCESS_MAX_PINS + 2]; // pinned Quick access folders, then the locations
     UINT m_NavigationRootCount;
     UINT m_PinnedCount;

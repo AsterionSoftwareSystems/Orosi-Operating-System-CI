@@ -2780,10 +2780,96 @@ Cleanup:
 }
 
 
+DWORD WINAPI AccFreeIndexArray(PINHERITED_FROMW pInheritArray, USHORT AceCnt, PFN_OBJECT_MGR_FUNCTS pfnArray);
+
+/* the parent of a file or key name ("C:\\L\\S" -> "C:\\L", "C:\\L" -> "C:\\",
+   "CURRENT_USER\\Software" -> "CURRENT_USER"), allocated with LocalAlloc; NULL at the top */
+static LPWSTR
+AccpParentName(LPCWSTR Name, SE_OBJECT_TYPE ObjectType)
+{
+    SIZE_T Length = wcslen(Name);
+    LPWSTR Parent;
+    WCHAR *Last;
+
+    while (Length > 0 && Name[Length - 1] == L'\\')
+        Length--;
+    Parent = LocalAlloc(LMEM_FIXED, (Length + 2) * sizeof(WCHAR));
+    if (Parent == NULL)
+        return NULL;
+    memcpy(Parent, Name, Length * sizeof(WCHAR));
+    Parent[Length] = L'\0';
+    Last = wcsrchr(Parent, L'\\');
+    /* a UNC share is the top: \\server\share */
+    if (Last == NULL || Last == Parent ||
+        (Parent[0] == L'\\' && Parent[1] == L'\\' && wcschr(Parent + 2, L'\\') == Last))
+    {
+        LocalFree(Parent);
+        return NULL;
+    }
+    *Last = L'\0';
+    /* a drive keeps its root: C: -> C:\\ */
+    if (ObjectType == SE_FILE_OBJECT && Last == Parent + 2 && Parent[1] == L':')
+    {
+        Parent[2] = L'\\';
+        Parent[3] = L'\0';
+    }
+    return Parent;
+}
+
+/* the SID of a simple or callback ACE that names one, else NULL */
+static PSID
+AccpAceSid(PACE_HEADER Ace)
+{
+    switch (Ace->AceType)
+    {
+        case ACCESS_ALLOWED_ACE_TYPE:
+        case ACCESS_DENIED_ACE_TYPE:
+        case SYSTEM_AUDIT_ACE_TYPE:
+        case SYSTEM_ALARM_ACE_TYPE:
+        case ACCESS_ALLOWED_CALLBACK_ACE_TYPE:
+        case ACCESS_DENIED_CALLBACK_ACE_TYPE:
+        case SYSTEM_AUDIT_CALLBACK_ACE_TYPE:
+        case SYSTEM_MANDATORY_LABEL_ACE_TYPE:
+            if (Ace->AceSize < sizeof(ACE_HEADER) + sizeof(ACCESS_MASK) + RtlLengthRequiredSid(0))
+                return NULL;
+            return (PSID)((BYTE *)Ace + sizeof(ACE_HEADER) + sizeof(ACCESS_MASK));
+    }
+    return NULL;
+}
+
+/* does the ancestor's entry hand this inherited entry down across Gap generations? */
+static BOOL
+AccpAceInheritedFrom(PACE_HEADER Ace, PACE_HEADER Ancestor, ULONG Gap, PGENERIC_MAPPING Mapping)
+{
+    PSID Sid = AccpAceSid(Ace), AncestorSid = AccpAceSid(Ancestor);
+    ACCESS_MASK Mask, AncestorMask;
+
+    if (Sid == NULL || AncestorSid == NULL || Ace->AceType != Ancestor->AceType)
+        return FALSE;
+    if (!(Ancestor->AceFlags & (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE)))
+        return FALSE;
+    if (Gap > 1 && (Ancestor->AceFlags & NO_PROPAGATE_INHERIT_ACE))
+        return FALSE;
+    if (!RtlValidSid(Sid) || !RtlValidSid(AncestorSid) || !RtlEqualSid(Sid, AncestorSid))
+        return FALSE;
+    Mask = *(PACCESS_MASK)(Ace + 1);
+    AncestorMask = *(PACCESS_MASK)(Ancestor + 1);
+    if (Mask == AncestorMask)
+        return TRUE;
+    if (Mapping != NULL)
+    {
+        RtlMapGenericMask(&AncestorMask, Mapping);
+        RtlMapGenericMask(&Mask, Mapping);
+        return Mask == AncestorMask;
+    }
+    return FALSE;
+}
+
 /**********************************************************************
  * AccGetInheritanceSource				EXPORTED
  *
- * @unimplemented
+ * For every inherited entry of the ACL, the nearest ancestor whose own (not inherited) entry
+ * hands it down, and how many generations up it is; -1 and no name when none is found.
  */
 DWORD WINAPI
 AccGetInheritanceSource(LPWSTR pObjectName,
@@ -2797,8 +2883,100 @@ AccGetInheritanceSource(LPWSTR pObjectName,
                         PGENERIC_MAPPING pGenericMapping,
                         PINHERITED_FROMW pInheritArray)
 {
-    UNIMPLEMENTED;
-    return ERROR_CALL_NOT_IMPLEMENTED;
+    SECURITY_INFORMATION Part = SecurityInfo & (DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION);
+    LPWSTR Current = NULL, Parent;
+    ULONG Gap = 0, Pending = 0, i, j;
+    DWORD Ret = ERROR_SUCCESS;
+
+    UNREFERENCED_PARAMETER(Container);
+    UNREFERENCED_PARAMETER(pObjectClassGuids);
+    UNREFERENCED_PARAMETER(GuidCount);
+    UNREFERENCED_PARAMETER(pfnArray);
+
+    if (pObjectName == NULL || pAcl == NULL || pInheritArray == NULL ||
+        (Part != DACL_SECURITY_INFORMATION && Part != SACL_SECURITY_INFORMATION) ||
+        (ObjectType != SE_FILE_OBJECT && ObjectType != SE_REGISTRY_KEY))
+        return ERROR_INVALID_PARAMETER;
+    if (!RtlValidAcl(pAcl))
+        return ERROR_INVALID_ACL;
+
+    for (i = 0; i < pAcl->AceCount; i++)
+    {
+        PACE_HEADER Ace;
+
+        pInheritArray[i].GenerationGap = 0;
+        pInheritArray[i].AncestorName = NULL;
+        if (NT_SUCCESS(RtlGetAce(pAcl, i, (PVOID *)&Ace)) && (Ace->AceFlags & INHERITED_ACE))
+        {
+            pInheritArray[i].GenerationGap = -1;
+            Pending++;
+        }
+    }
+
+    Current = pObjectName;
+    while (Pending != 0 && (Parent = AccpParentName(Current, ObjectType)) != NULL)
+    {
+        PSECURITY_DESCRIPTOR Sd = NULL;
+        SECURITY_DESCRIPTOR_CONTROL Control = 0;
+        ULONG Revision;
+        PACL Acl = NULL;
+        BOOLEAN Present = FALSE, Defaulted;
+
+        if (Current != pObjectName)
+            LocalFree(Current);
+        Current = Parent;
+        Gap++;
+
+        /* an ancestor that cannot be read ends the search; the rest stay unknown */
+        if (AccRewriteGetNamedRights(Current, ObjectType, Part, NULL, NULL, NULL, NULL, &Sd) != ERROR_SUCCESS)
+            break;
+        RtlGetControlSecurityDescriptor(Sd, &Control, &Revision);
+        if (Part == DACL_SECURITY_INFORMATION)
+            RtlGetDaclSecurityDescriptor(Sd, &Present, &Acl, &Defaulted);
+        else
+            RtlGetSaclSecurityDescriptor(Sd, &Present, &Acl, &Defaulted);
+
+        for (i = 0; Present && Acl != NULL && i < pAcl->AceCount; i++)
+        {
+            PACE_HEADER Ace, Ancestor;
+
+            if (pInheritArray[i].GenerationGap != -1 || pInheritArray[i].AncestorName != NULL ||
+                !NT_SUCCESS(RtlGetAce(pAcl, i, (PVOID *)&Ace)))
+                continue;
+            for (j = 0; j < Acl->AceCount; j++)
+            {
+                if (!NT_SUCCESS(RtlGetAce(Acl, j, (PVOID *)&Ancestor)) ||
+                    !AccpAceInheritedFrom(Ace, Ancestor, Gap, pGenericMapping))
+                    continue;
+                /* the ancestor got it from further up: keep looking there */
+                if (Ancestor->AceFlags & INHERITED_ACE)
+                    break;
+                pInheritArray[i].AncestorName = LocalAlloc(LMEM_FIXED, (wcslen(Current) + 1) * sizeof(WCHAR));
+                if (pInheritArray[i].AncestorName == NULL)
+                {
+                    Ret = ERROR_NOT_ENOUGH_MEMORY;
+                    break;
+                }
+                wcscpy(pInheritArray[i].AncestorName, Current);
+                pInheritArray[i].GenerationGap = (LONG)Gap;
+                Pending--;
+                break;
+            }
+            if (Ret != ERROR_SUCCESS)
+                break;
+        }
+        LocalFree(Sd);
+        /* nothing passes a protected ACL */
+        if (Ret != ERROR_SUCCESS ||
+            (Control & ((Part == DACL_SECURITY_INFORMATION) ? SE_DACL_PROTECTED : SE_SACL_PROTECTED)))
+            break;
+    }
+    if (Current != pObjectName)
+        LocalFree(Current);
+
+    if (Ret != ERROR_SUCCESS)
+        AccFreeIndexArray(pInheritArray, pAcl->AceCount, NULL);
+    return Ret;
 }
 
 

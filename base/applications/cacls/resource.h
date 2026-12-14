@@ -39,3 +39,4 @@
 #define IDS_READ_CONTROL             137
 #define IDS_DELETE                   138
 #define IDS_STANDARD_RIGHTS_ALL      139
+#define IDS_CONFIRM_REPLACE          140

@@ -7,8 +7,9 @@
 #
 # A FILE opened by one CRT and positioned by another never comes back (the stream lock belongs
 # to the other instance), so a module takes its stdio from exactly one of msvcrt.dll and
-# ucrtbase.dll. --known-mixed marks a module still on REACTOS_MIXED_CRT_MODULES in
-# sdk/cmake/CMakeMacros.cmake: it is reported, not failed, until it links a single CRT.
+# ucrtbase.dll. Both the import directory and the delay-load import directory count.
+# --known-mixed marks a module still on OROSI_MIXED_CRT_MODULES in sdk/cmake/CMakeMacros.cmake:
+# it is reported, not failed, until it links a single CRT.
 
 import re
 import struct
@@ -38,55 +39,86 @@ STDIO = re.compile(r"""^(
     perror|_wperror|_fgetchar|_fputchar|_fgetwchar|_fputwchar|_fcloseall|_fdopen|_wfdopen|_fsopen|_wfsopen
 )$""", re.X)
 
-
-def rva_to_offset(sections, rva):
-    for virtual_address, virtual_size, raw_pointer, raw_size in sections:
-        if virtual_address <= rva < virtual_address + max(virtual_size, raw_size):
-            return rva - virtual_address + raw_pointer
-    raise ValueError("RVA %#x is in no section" % rva)
+IMAGE_DIRECTORY_ENTRY_IMPORT = 1
+IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT = 13
 
 
-def read_string(data, offset):
-    return data[offset:data.index(b"\0", offset)].decode("ascii", "replace")
+class Image:
+    def __init__(self, path):
+        self.data = data = open(path, "rb").read()
+        if data[:2] != b"MZ":
+            raise ValueError("no MZ header")
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        if data[pe:pe + 4] != b"PE\0\0":
+            raise ValueError("no PE header")
+        section_count = struct.unpack_from("<H", data, pe + 6)[0]
+        optional_size = struct.unpack_from("<H", data, pe + 20)[0]
+        optional = pe + 24
+        self.plus = struct.unpack_from("<H", data, optional)[0] == 0x20B
+        if self.plus:
+            self.image_base = struct.unpack_from("<Q", data, optional + 24)[0]
+        else:
+            self.image_base = struct.unpack_from("<I", data, optional + 28)[0]
+        self.directories = optional + (112 if self.plus else 96)
+        self.sections = []
+        for index in range(section_count):
+            header = optional + optional_size + index * 40
+            virtual_size, virtual_address, raw_size, raw_pointer = struct.unpack_from("<IIII", data, header + 8)
+            self.sections.append((virtual_address, virtual_size, raw_pointer, raw_size))
 
+    def directory(self, index):
+        return struct.unpack_from("<I", self.data, self.directories + index * 8)[0]
 
-def imports(path):
-    """Yield (dll, symbol) for every named import of a PE32 or PE32+ image."""
-    data = open(path, "rb").read()
-    if data[:2] != b"MZ":
-        raise ValueError("no MZ header")
-    pe = struct.unpack_from("<I", data, 0x3C)[0]
-    if data[pe:pe + 4] != b"PE\0\0":
-        raise ValueError("no PE header")
-    section_count = struct.unpack_from("<H", data, pe + 6)[0]
-    optional_size = struct.unpack_from("<H", data, pe + 20)[0]
-    optional = pe + 24
-    plus = struct.unpack_from("<H", data, optional)[0] == 0x20B
-    directories = optional + (112 if plus else 96)
-    import_rva = struct.unpack_from("<I", data, directories + 8)[0]
-    sections = []
-    for index in range(section_count):
-        header = optional + optional_size + index * 40
-        virtual_size, virtual_address, raw_size, raw_pointer = struct.unpack_from("<IIII", data, header + 8)
-        sections.append((virtual_address, virtual_size, raw_pointer, raw_size))
-    if not import_rva:
-        return
-    descriptor = rva_to_offset(sections, import_rva)
-    while True:
-        original_thunks, _, _, name_rva, thunks = struct.unpack_from("<IIIII", data, descriptor)
-        if not name_rva:
-            break
-        dll = read_string(data, rva_to_offset(sections, name_rva))
-        thunk = rva_to_offset(sections, original_thunks or thunks)
-        step, fmt, ordinal_bit = (8, "<Q", 1 << 63) if plus else (4, "<I", 1 << 31)
+    def offset(self, rva):
+        for virtual_address, virtual_size, raw_pointer, raw_size in self.sections:
+            if virtual_address <= rva < virtual_address + max(virtual_size, raw_size):
+                return rva - virtual_address + raw_pointer
+        raise ValueError("RVA %#x is in no section" % rva)
+
+    def string(self, rva):
+        offset = self.offset(rva)
+        return self.data[offset:self.data.index(b"\0", offset)].decode("ascii", "replace")
+
+    def thunks(self, dll, name_table_rva):
+        """Yield (dll, symbol) for every named entry of an import name table."""
+        thunk = self.offset(name_table_rva)
+        step, fmt, ordinal_bit = (8, "<Q", 1 << 63) if self.plus else (4, "<I", 1 << 31)
         while True:
-            value = struct.unpack_from(fmt, data, thunk)[0]
+            value = struct.unpack_from(fmt, self.data, thunk)[0]
             if not value:
                 break
             if not value & ordinal_bit:
-                yield dll, read_string(data, rva_to_offset(sections, (value & 0x7FFFFFFF) + 2))
+                yield dll, self.string((value & 0x7FFFFFFF) + 2)
             thunk += step
-        descriptor += 20
+
+    def imports(self):
+        descriptor_rva = self.directory(IMAGE_DIRECTORY_ENTRY_IMPORT)
+        if not descriptor_rva:
+            return
+        descriptor = self.offset(descriptor_rva)
+        while True:
+            original_thunks, _, _, name_rva, thunks = struct.unpack_from("<IIIII", self.data, descriptor)
+            if not name_rva:
+                break
+            yield from self.thunks(self.string(name_rva), original_thunks or thunks)
+            descriptor += 20
+
+    def delay_imports(self):
+        """The delay-load descriptors (ImgDelayDescr): the DLL is bound on first call, the names
+        are a regular import name table. Attribute bit 0 clear means the old VA-based layout."""
+        descriptor_rva = self.directory(IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT)
+        if not descriptor_rva:
+            return
+        descriptor = self.offset(descriptor_rva)
+        while True:
+            attributes, name, _, _, name_table, _, _, _ = struct.unpack_from("<IIIIIIII", self.data, descriptor)
+            if not name:
+                break
+            if not attributes & 1:
+                name -= self.image_base
+                name_table -= self.image_base
+            yield from self.thunks(self.string(name), name_table)
+            descriptor += 32
 
 
 def main(argv):
@@ -97,8 +129,9 @@ def main(argv):
         return 2
     path = paths[0]
     try:
+        image = Image(path)
         per_dll = {}
-        for dll, symbol in imports(path):
+        for dll, symbol in list(image.imports()) + list(image.delay_imports()):
             if CRT_DLL.match(dll) and STDIO.match(symbol):
                 per_dll.setdefault(dll.lower(), []).append(symbol)
     except (OSError, ValueError, struct.error) as error:
@@ -106,7 +139,7 @@ def main(argv):
         return 2
     if len(per_dll) < 2:
         if known_mixed:
-            print("crtcheck: %s takes its stdio from one CRT now; drop it from REACTOS_MIXED_CRT_MODULES" % path)
+            print("crtcheck: %s takes its stdio from one CRT now; drop it from OROSI_MIXED_CRT_MODULES" % path)
         return 0
     if known_mixed:
         return 0

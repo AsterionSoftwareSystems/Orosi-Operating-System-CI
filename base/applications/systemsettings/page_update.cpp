@@ -282,6 +282,7 @@ BuildOrosiUpdate(PageBuilder &page)
         if (!StateBusy && !primary.empty())
         {
             hero.Action = primary;
+            hero.Elevate = head == Head::Available || head == Head::Waiting || head == Head::Failed;
             hero.Invoke = [host, head, bannerId, bannerVersion](int)
                     {
                         switch (head)
@@ -322,7 +323,8 @@ BuildOrosiUpdate(PageBuilder &page)
             else if (NeedsApply(p))
                 page.Button(title, Printf(L"%s, %u", Widen(p.Type).c_str(), (unsigned)p.Files), L"box_20_regular",
                             Str(IDS_OU_UPDATE),
-                            [host, pid, pver](int) { StartAction(host, (int)Action::Apply, pid, pver, std::wstring()); });
+                            [host, pid, pver](int) { StartAction(host, (int)Action::Apply, pid, pver, std::wstring()); })
+                    .Elevate = true;
             else if (p.Phase == "confirmed")
                 page.Button(title, Str(IDS_OU_INSTALLED), L"box_20_regular", Str(IDS_OU_UNINSTALL),
                             [host, pid, pver](int)
@@ -330,7 +332,8 @@ BuildOrosiUpdate(PageBuilder &page)
                                 if (Confirm(host->Window(), Str(IDS_OU_UNINSTALL), Str(IDS_OU_UNINSTALL_ASK),
                                             Str(IDS_OU_UNINSTALL)))
                                     StartAction(host, (int)Action::Remove, pid, pver, std::wstring());
-                            });
+                            })
+                    .Elevate = true;
             else
                 page.Info(title, Str(IDS_OU_INPROGRESS), L"box_20_regular");
         }
@@ -352,7 +355,8 @@ BuildOrosiUpdate(PageBuilder &page)
                     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
                     if (GetOpenFileNameW(&ofn))
                         StartAction(host, (int)Action::InstallPackageExe, std::string(), std::string(), path);
-                });
+                })
+        .Elevate = true;
     page.Navigate(Str(IDS_OU_HISTORY), std::wstring(), L"history_20_regular", PageId::OrosiUpdate, L"history");
     page.Button(Str(IDS_OU_EXPORT), Str(IDS_OU_EXPORT_DESC), L"document_arrow_right_20_regular", Str(IDS_OU_EXPORT),
                 [host](int)
@@ -367,5 +371,6 @@ BuildOrosiUpdate(PageBuilder &page)
                     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
                     if (GetSaveFileNameW(&ofn))
                         StartAction(host, (int)Action::ExportLog, std::string(), std::string(), path);
-                });
+                })
+        .Elevate = true;
 }

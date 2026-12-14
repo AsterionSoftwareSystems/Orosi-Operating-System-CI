@@ -24,6 +24,7 @@ cmdAccounts(
     ULONG value;
     INT i;
     BOOL Modified = FALSE;
+    BOOL LockoutModified = FALSE;
 #if 0
     BOOL Domain = FALSE;
 #endif
@@ -62,6 +63,10 @@ cmdAccounts(
     }
 
     Status = NetUserModalsGet(NULL, 0, (LPBYTE*)&Info0);
+    if (Status != NERR_Success)
+        goto done;
+
+    Status = NetUserModalsGet(NULL, 3, (LPBYTE*)&Info3);
     if (Status != NERR_Success)
         goto done;
 
@@ -107,7 +112,7 @@ cmdAccounts(
         {
             p = &argv[i][10];
 
-            if (_wcsicmp(p, L"unlimited"))
+            if (_wcsicmp(p, L"unlimited") == 0)
             {
                 Info0->usrmod0_max_passwd_age = ULONG_MAX;
                 Modified = TRUE;
@@ -117,7 +122,7 @@ cmdAccounts(
                 value = wcstoul(p, &endptr, 10);
                 if (*endptr != 0)
                 {
-                    PrintMessageStringV(3952, L"/MAXPWLEN");
+                    PrintMessageStringV(3952, L"/MAXPWAGE");
                     result = 1;
                     goto done;
                 }
@@ -154,21 +159,70 @@ cmdAccounts(
             Info0->usrmod0_password_hist_len = value;
             Modified = TRUE;
         }
+        else if (_wcsnicmp(argv[i], L"/lockoutthreshold:", 18) == 0)
+        {
+            /* 0 (never lock) to 999, the range of the Account lockout threshold policy */
+            p = &argv[i][18];
+            value = wcstoul(p, &endptr, 10);
+            if (*p == 0 || *endptr != 0 || value > 999)
+            {
+                PrintMessageStringV(3952, L"/LOCKOUTTHRESHOLD");
+                result = 1;
+                goto done;
+            }
+
+            Info3->usrmod3_lockout_threshold = value;
+            LockoutModified = TRUE;
+        }
+        else if (_wcsnicmp(argv[i], L"/lockoutduration:", 17) == 0)
+        {
+            p = &argv[i][17];
+            value = wcstoul(p, &endptr, 10);
+            if (*p == 0 || *endptr != 0 || value > 99999)
+            {
+                PrintMessageStringV(3952, L"/LOCKOUTDURATION");
+                result = 1;
+                goto done;
+            }
+
+            Info3->usrmod3_lockout_duration = value * 60;
+            LockoutModified = TRUE;
+        }
+        else if (_wcsnicmp(argv[i], L"/lockoutwindow:", 15) == 0)
+        {
+            p = &argv[i][15];
+            value = wcstoul(p, &endptr, 10);
+            if (*p == 0 || *endptr != 0 || value == 0 || value > 99999)
+            {
+                PrintMessageStringV(3952, L"/LOCKOUTWINDOW");
+                result = 1;
+                goto done;
+            }
+
+            Info3->usrmod3_lockout_observation_window = value * 60;
+            LockoutModified = TRUE;
+        }
     }
 
-    if (Modified == TRUE)
+    if (Modified || LockoutModified)
     {
-        Status = NetUserModalsSet(NULL, 0, (LPBYTE)Info0, &ParamErr);
-        if (Status != NERR_Success)
-            goto done;
+        if (Modified)
+        {
+            Status = NetUserModalsSet(NULL, 0, (LPBYTE)Info0, &ParamErr);
+            if (Status != NERR_Success)
+                goto done;
+        }
+
+        if (LockoutModified)
+        {
+            Status = NetUserModalsSet(NULL, 3, (LPBYTE)Info3, &ParamErr);
+            if (Status != NERR_Success)
+                goto done;
+        }
     }
     else
     {
         Status = NetUserModalsGet(NULL, 1, (LPBYTE*)&Info1);
-        if (Status != NERR_Success)
-            goto done;
-
-        Status = NetUserModalsGet(NULL, 3, (LPBYTE*)&Info3);
         if (Status != NERR_Success)
             goto done;
 
@@ -234,6 +288,14 @@ cmdAccounts(
     }
 
 done:
+    /* A refused query or set (5 when not elevated) is reported, as Windows does, instead of exiting quietly */
+    if (result == 0)
+    {
+        PrintErrorMessage(Status);
+        if (Status != NERR_Success)
+            result = 1;
+    }
+
     if (Info3 != NULL)
         NetApiBufferFree(Info3);
 

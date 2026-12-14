@@ -6,6 +6,7 @@
  */
 
 #include "cabinet.h"
+#include <reactos/nstcdraw.h>
 #include <exdisp.h>
 #include <shldisp.h>
 #include <docobj.h>
@@ -404,10 +405,10 @@ public:
     {
         UNREFERENCED_PARAMETER(hdc);
         UNREFERENCED_PARAMETER(prc);
-        UNREFERENCED_PARAMETER(item);
         UNREFERENCED_PARAMETER(text);
         UNREFERENCED_PARAMETER(textBack);
-        *plres = CDRF_DODEFAULT;
+        // The pin glyph is painted at the right edge, the label stops before it (shell32 tree)
+        *plres = m_Window && m_Window->NavigationItemHasPin(item) ? NSTC_CDRF_RESERVE_GLYPH : CDRF_DODEFAULT;
         return S_OK;
     }
 

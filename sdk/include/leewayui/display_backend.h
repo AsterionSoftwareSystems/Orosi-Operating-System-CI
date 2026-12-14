@@ -4,7 +4,7 @@
  * PURPOSE:     Backend contract for display configuration and wallpaper state
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
- * The Control Panel item (dll/cpl/leewaydisp) talks only to this API; Settings may link the same library later.
+ * The Control Panel item (dll/cpl/disp_b) talks only to this API; Settings may link the same library later.
  * Every call reports the real result. A capability the stack cannot provide is cleared in LDispCapabilities and
  * is never faked. Implementation: sdk/lib/leewaydisplay (USER/GDI: EnumDisplayDevices, EnumDisplaySettingsEx,
  * ChangeDisplaySettingsEx, SystemParametersInfo).

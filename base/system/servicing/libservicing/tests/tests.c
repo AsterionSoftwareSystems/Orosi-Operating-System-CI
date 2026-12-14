@@ -1809,7 +1809,7 @@ TestDeleteLocked(void)
     /* free: removed inline */
     CHECK(OpenImage(&t, L"del1"));
     InstallTrust(&t);
-    target = LnTargetFile(&t, L"Windows\System32\lnfixture.dll");
+    target = LnTargetFile(&t, L"Windows\\System32\\lnfixture.dll");
     WriteText(target, "old content");
     p = Fx(L"del1");
     CHECK_ERR(0, LnServicingAddPackage(&t, p, tx));
@@ -1823,7 +1823,7 @@ TestDeleteLocked(void)
     CHECK(OpenImage(&t, L"del2"));
     InstallTrust(&t);
     InstallApplierStub(&t);
-    target = LnTargetFile(&t, L"Windows\System32\lnfixture.dll");
+    target = LnTargetFile(&t, L"Windows\\System32\\lnfixture.dll");
     WriteText(target, "old content");
     hold = CreateFileW(target, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     CHECK(hold != INVALID_HANDLE_VALUE);
@@ -1836,7 +1836,7 @@ TestDeleteLocked(void)
     CloseHandle(hold);
     CHECK(reboot);
     CHECK(FileIs(target, "old content"));
-    plan = LnTargetPath(&t, L"pending\plan.json");
+    plan = LnTargetPath(&t, L"pending\\plan.json");
     CHECK(plan && !LnReadFileAll(plan, &d, &n));
     if (plan && d)
     {

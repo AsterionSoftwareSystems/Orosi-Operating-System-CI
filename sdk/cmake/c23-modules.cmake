@@ -1,0 +1,19 @@
+set(OROSI_C23_MODULES
+    access
+    appwiz
+    desk
+    disp_b
+    hdwwiz
+    hotplug
+    input
+    intl
+    main
+    mmsys
+    ncpa
+    odbccp32i
+    powercfg
+    sysdm
+    telephon
+    timedate
+    usrmgr
+)

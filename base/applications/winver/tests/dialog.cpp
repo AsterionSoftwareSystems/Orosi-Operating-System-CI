@@ -3,19 +3,17 @@
 #include <cstdio>
 namespace {
 bool licenseOpened = false;
+BOOL CALLBACK closeLicenseWindow(HWND h, LPARAM) {
+    auto edit = GetDlgItem(h, 40);
+    if (!edit)
+        return TRUE;
+    licenseOpened =
+        GetWindowTextLengthW(edit) > 0 && (GetWindowLongW(edit, GWL_STYLE) & ES_READONLY);
+    PostMessageW(h, WM_COMMAND, IDOK, 0);
+    return FALSE;
+}
 VOID CALLBACK closeLicense(HWND, UINT, UINT_PTR timer, DWORD) {
-    EnumThreadWindows(
-        GetCurrentThreadId(),
-        [](HWND h, LPARAM) -> BOOL {
-            auto edit = GetDlgItem(h, 40);
-            if (!edit)
-                return TRUE;
-            licenseOpened =
-                GetWindowTextLengthW(edit) > 0 && (GetWindowLongW(edit, GWL_STYLE) & ES_READONLY);
-            PostMessageW(h, WM_COMMAND, IDOK, 0);
-            return FALSE;
-        },
-        0);
+    EnumThreadWindows(GetCurrentThreadId(), closeLicenseWindow, 0);
     if (licenseOpened)
         KillTimer(nullptr, timer);
 }

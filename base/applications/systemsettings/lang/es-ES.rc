@@ -800,6 +800,8 @@ BEGIN
     IDS_THEME_POINTER "Cursor del mouse"
     IDS_DESKTOP_ICON_SETTINGS "Configuración de iconos de escritorio"
     IDS_VISUAL_EFFECTS_DESC "Transparencia, animaciones, sombras"
+    IDS_CURRENT_THEME "Tema actual"
+    IDS_CURRENT_THEME_DESC "Elige una combinación de fondo, sonidos y colores"
     IDS_SCALE_RECOMMENDED "%u%% (recomendado)"
     IDS_SCALE_PENDING " (al cerrar sesión)"
     IDS_SCALE_CUSTOM "Escalado personalizado"

@@ -903,9 +903,16 @@ BuildThemes(PageBuilder &page)
         {
             SettingRow &row = page.Groups.back().Rows.back();
 
-            row.Options = { Str(IDS_PAGE_BACKGROUND), Str(IDS_THEME_COLOR), Str(IDS_THEME_SOUNDS), Str(IDS_THEME_POINTER) };
-            row.CellValues = { background, color, sounds, pointer };
-            row.CellIcons = { L"image_20_regular", L"color_20_regular", L"speaker_2_20_regular", L"cursor_20_regular" };
+            /* STLport (MSVC) has no brace assignment for vectors */
+            const std::wstring options[4] = { Str(IDS_PAGE_BACKGROUND), Str(IDS_THEME_COLOR), Str(IDS_THEME_SOUNDS),
+                                              Str(IDS_THEME_POINTER) };
+            const std::wstring values[4] = { background, color, sounds, pointer };
+            static const LPCWSTR icons[4] = { L"image_20_regular", L"color_20_regular", L"speaker_2_20_regular",
+                                              L"cursor_20_regular" };
+
+            row.Options.assign(options, options + 4);
+            row.CellValues.assign(values, values + 4);
+            row.CellIcons.assign(icons, icons + 4);
             row.Invoke = [host](int index)
             {
                 if (index >= 0 && index < (int)_countof(Targets))

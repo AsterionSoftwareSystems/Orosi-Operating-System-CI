@@ -2854,13 +2854,6 @@ static void LISTVIEW_GetItemMetrics(const LISTVIEW_INFO *infoPtr, const LVITEMW 
             lprcStateIcon->right = Icon.left;
             lprcStateIcon->top = Icon.top;
             lprcStateIcon->bottom = lprcStateIcon->top + infoPtr->iconSize.cy;
-            if (infoPtr->uView != LV_VIEW_ICON && infoPtr->iconStateSize.cy < infoPtr->iconSize.cy)
-            {
-                /* Rows taller than the state image (a tall small image list): the state image
-                   sits on the row's centre line with the label, as Windows draws check boxes */
-                lprcStateIcon->top = Box.top + (infoPtr->nItemHeight - infoPtr->iconStateSize.cy) / 2;
-                lprcStateIcon->bottom = lprcStateIcon->top + infoPtr->iconStateSize.cy;
-            }
             TRACE("    - state icon=%s\n", wine_dbgstr_rect(lprcStateIcon));
         }
      }
@@ -5738,8 +5731,14 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
         UINT stateimage = STATEIMAGEINDEX(item->state);
         if (stateimage)
 	{
+	     /* Drawn on the row's centre line when the row is taller than the state image (a tall
+	        small image list); the state rect keeps the full row height for hit tests, as
+	        Windows 11 does (probe: 1x25 small image list, box centred, LVHT_ONITEMSTATEICON for
+	        every y of the 26 px row) */
+	     INT spare = (rcStateIcon.bottom - rcStateIcon.top) - infoPtr->iconStateSize.cy;
+	     INT y = rcStateIcon.top + (spare > 0 && infoPtr->uView != LV_VIEW_ICON ? spare / 2 : 0);
 	     TRACE("stateimage=%d\n", stateimage);
-	     ImageList_Draw(infoPtr->himlState, stateimage-1, nmlvcd->nmcd.hdc, rcStateIcon.left, rcStateIcon.top, ILD_NORMAL);
+	     ImageList_Draw(infoPtr->himlState, stateimage-1, nmlvcd->nmcd.hdc, rcStateIcon.left, y, ILD_NORMAL);
 	}
     }
 

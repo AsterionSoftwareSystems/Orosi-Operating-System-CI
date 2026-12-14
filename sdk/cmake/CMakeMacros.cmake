@@ -451,12 +451,9 @@ function(add_importlibs _module)
 endfunction()
 
 # A module takes its FILE*/stdio from one C runtime DLL: a stream opened by msvcrt.dll and
-# positioned by ucrtbase.dll never returns. These modules still mix (libc++abi's abort path
-# through msvcrtex, or real file I/O); a name leaves the list once the module links one CRT.
-set(REACTOS_MIXED_CRT_MODULES
-    acppage cabview certmgr d3d11 devmgr directmanipulation explorerframe filebrowser fontext
-    framedyn glu32 gpedit ieframe iernonce mmcshext mydocs netshell ntobjshex prnfldr sendmail
-    shell32 shellbtrfs shlwapi stobject windows_storage windows_web zipfldr)
+# positioned by ucrtbase.dll never returns. The modules below still take stdio from both and
+# pass the check with --known-mixed until they move to one runtime.
+set(REACTOS_MIXED_CRT_MODULES glmark2 lxgpu)
 find_program(CRTCHECK_PYTHON_EXECUTABLE NAMES python3 python REQUIRED NO_CMAKE_FIND_ROOT_PATH)
 
 function(add_single_crt_check MODULE)

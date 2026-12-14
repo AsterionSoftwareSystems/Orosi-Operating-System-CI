@@ -819,11 +819,9 @@ INT_PTR CALLBACK
 VirtMemDlgProc(HWND hwndDlg,
                UINT uMsg,
                WPARAM wParam,
-               LPARAM lParam)
+               [[maybe_unused]] LPARAM lParam)
 {
     PVIRTMEM pVirtMem;
-
-    UNREFERENCED_PARAMETER(lParam);
 
     pVirtMem = (PVIRTMEM)GetWindowLongPtr(hwndDlg, DWLP_USER);
 

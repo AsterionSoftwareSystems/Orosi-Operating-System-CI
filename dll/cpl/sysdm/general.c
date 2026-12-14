@@ -769,9 +769,6 @@ static VOID InitSystemUptime(HWND hwndDlg)
 /* Property page dialog callback */
 INT_PTR CALLBACK GeneralPageProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-
     switch (uMsg)
     {
         case WM_INITDIALOG:

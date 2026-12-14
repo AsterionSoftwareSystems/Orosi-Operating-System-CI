@@ -159,6 +159,7 @@ public:
         m_NavTree(NULL),
         m_Crumbs(NULL),
         m_NavImages(NULL),
+        m_Chevron(NULL),
         m_PageBrush(NULL),
         m_PageColor(CLR_NONE),
         m_Search(NULL),
@@ -538,10 +539,14 @@ protected:
                 if (item->CtlType == ODT_BUTTON && index >= 0)
                 {
                     const RowPlace &where = m_Places[m_Controls[index].Place];
+                    RowKind kind = m_Groups[where.Group].Rows[where.Row].Kind;
 
-                    if (m_Controls[index].Action >= 0)
+                    /* theme tiles carry their index as the action too; they are not push buttons */
+                    if (kind == RowKind::Preview)
+                        DrawRowButton(index, item);
+                    else if (m_Controls[index].Action >= 0)
                         DrawElevatedButton(index, item);
-                    else if (m_Groups[where.Group].Rows[where.Row].Kind == RowKind::Toggle)
+                    else if (kind == RowKind::Toggle)
                         DrawRowSwitch(index, item);
                     else
                         DrawRowButton(index, item);
@@ -793,6 +798,12 @@ private:
                 if (m_Groups[g].Rows[r].Image)
                     DestroyIcon(m_Groups[g].Rows[r].Image);
                 m_Groups[g].Rows[r].Image = NULL;
+                for (HICON image : m_Groups[g].Rows[r].Images)
+                {
+                    if (image)
+                        DestroyIcon(image);
+                }
+                m_Groups[g].Rows[r].Images.clear();
             }
         }
     }
@@ -906,6 +917,14 @@ private:
         {
             case RowKind::Hero:
                 return m_Theme.Scale(96);
+            case RowKind::Preview:
+            {
+                RECT rc = { 0, 0, width, 0 };
+                std::vector<RECT> tiles;
+
+                PreviewTiles(row, rc, tiles);
+                return tiles.empty() ? m_Theme.Scale(188) : max(m_Theme.Scale(188), (int)tiles.back().bottom);
+            }
             case RowKind::Text:
             {
                 RECT rc = { 0, 0, width - m_Theme.Scale(32), 0 };
@@ -934,6 +953,26 @@ private:
         return size.cx;
     }
 
+    /* Theme tiles to the right of the preview, three to a row under the "Select a theme" title (Windows 11) */
+    void PreviewTiles(const SettingRow &row, const RECT &rc, std::vector<RECT> &tiles) const
+    {
+        int gap = m_Theme.Scale(8), tw = m_Theme.Scale(116), th = m_Theme.Scale(92);
+        int left = rc.left + m_Theme.Scale(188) * 8 / 5 + m_Theme.Scale(40), top = rc.top + m_Theme.Scale(32);
+        int columns = max(1, min(3, (int)(rc.right - left + gap) / (tw + gap)));
+
+        tiles.clear();
+        for (size_t i = 0; i < row.Options.size(); i++)
+        {
+            RECT tile;
+
+            tile.left = left + (int)(i % columns) * (tw + gap);
+            tile.top = top + (int)(i / columns) * (th + gap);
+            tile.right = tile.left + tw;
+            tile.bottom = tile.top + th;
+            tiles.push_back(tile);
+        }
+    }
+
     int HeaderBottom() const
     {
         return ContentTop() + m_Theme.Scale(72);
@@ -949,14 +988,21 @@ private:
         m_GroupBoxes.clear();
         m_GroupTitles.clear();
         m_GroupIcons.clear();
+        m_GroupCards.clear();
         for (size_t g = 0; g < m_Groups.size(); g++)
         {
             SettingGroup &group = m_Groups[g];
             RECT box, title = { left, y, right, y };
-            bool icons = false;
+            bool icons = false, cards = !group.Rows.empty();
+
+            /* a list of pages is one card per page with a gap between them, as on Windows 11 */
+            for (size_t r = 0; r < group.Rows.size(); r++)
+                cards = cards && group.Rows[r].Kind == RowKind::Navigate;
+            m_GroupCards.push_back(cards);
 
             for (size_t r = 0; r < group.Rows.size(); r++)
-                icons = icons || ((group.Rows[r].Icon || group.Rows[r].Image) && group.Rows[r].Kind != RowKind::Hero);
+                icons = icons || ((group.Rows[r].Icon || group.Rows[r].Image) && group.Rows[r].Kind != RowKind::Hero &&
+                                   group.Rows[r].Kind != RowKind::Preview);
             m_GroupIcons.push_back(icons);
 
             if (!group.Title.empty())
@@ -985,6 +1031,8 @@ private:
                             right - m_Theme.Scale(16), y + height - m_Theme.Scale(12));
                 m_Places.push_back(place);
                 y += height;
+                if (cards && r + 1 < group.Rows.size())
+                    y += m_Theme.Scale(4);
             }
             box.bottom = y;
             m_GroupBoxes.push_back(box);
@@ -1053,6 +1101,9 @@ private:
             case RowKind::Link:
                 SetRect(&control, rc.left + m_Theme.Scale(4), rc.top + m_Theme.Scale(4), rc.right - m_Theme.Scale(4),
                         rc.bottom - m_Theme.Scale(4));
+                break;
+            case RowKind::Preview:
+                PreviewTiles(row, rc, place.Actions);
                 break;
             default:
                 break;
@@ -1239,10 +1290,25 @@ private:
             if (!m_Groups[g].Title.empty())
                 canvas.Text(m_Groups[g].Title.c_str(), title, m_Theme.Font(TextStyle::BodyStrong), c.Text,
                             DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
-            if (m_Groups[g].Rows.empty())
+            if (m_Groups[g].Rows.empty() || m_Groups[g].Rows[0].Kind == RowKind::Preview)
                 continue;
-            canvas.FillRound(box, m_Theme.ScaleF(8.0f), c.Card);
-            canvas.FrameRound(box, m_Theme.ScaleF(8.0f), c.CardBorder);
+            if (m_GroupCards[g])
+            {
+                for (const RowPlace &place : m_Places)
+                {
+                    RECT card = ScreenBox(place.Box);
+
+                    if (place.Group != (int)g)
+                        continue;
+                    canvas.FillRound(card, m_Theme.ScaleF(8.0f), c.Card);
+                    canvas.FrameRound(card, m_Theme.ScaleF(8.0f), c.CardBorder);
+                }
+            }
+            else
+            {
+                canvas.FillRound(box, m_Theme.ScaleF(8.0f), c.Card);
+                canvas.FrameRound(box, m_Theme.ScaleF(8.0f), c.CardBorder);
+            }
             if (!m_Groups[g].Footer.empty())
             {
                 RECT footer = { box.left + m_Theme.Scale(4), box.bottom + m_Theme.Scale(6), box.right, box.bottom + m_Theme.Scale(28) };
@@ -1276,6 +1342,11 @@ private:
         if (row.Kind == RowKind::Hero)
         {
             PaintHero(canvas, place, row, rc);
+            return;
+        }
+        if (row.Kind == RowKind::Preview)
+        {
+            PaintPreview(canvas, place, row, rc);
             return;
         }
         if (row.Kind == RowKind::Text)
@@ -1348,6 +1419,50 @@ private:
             canvas.Text(row.Detail.c_str(), text, m_Theme.Font(TextStyle::Caption), detail,
                         DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
         }
+    }
+
+    /* Bezel, desktop, and a window in the current mode with text lines and an accent button (Windows 11 preview) */
+    void PaintPreview(Canvas &canvas, int place, SettingRow &row, const RECT &rc)
+    {
+        const Palette &c = m_Theme.Colors();
+        int height = m_Theme.Scale(188), width = height * 8 / 5, inset = m_Theme.Scale(10);
+        RECT frame = { rc.left, rc.top, rc.left + width, rc.top + height };
+
+        if (!row.Title.empty() && !m_Places[place].Actions.empty())
+        {
+            RECT title = ScreenBox(m_Places[place].Actions.front());
+
+            title.right = rc.right;
+            title.bottom = title.top - m_Theme.Scale(8);
+            title.top = rc.top;
+            canvas.Text(row.Title.c_str(), title, m_Theme.Font(TextStyle::BodyStrong), c.Text,
+                        DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
+        }
+        RECT screen = { frame.left + inset, frame.top + inset, frame.right - inset, frame.bottom - inset };
+        int sw = screen.right - screen.left, sh = screen.bottom - screen.top;
+        RECT window = { screen.left + sw * 55 / 100, screen.top + sh * 15 / 100, screen.left + sw * 94 / 100,
+                        screen.top + sh * 85 / 100 };
+        int ww = window.right - window.left, wh = window.bottom - window.top;
+
+        canvas.FillRound(frame, m_Theme.ScaleF(14.0f), RGB(0x14, 0x14, 0x14));
+        if (row.Image)
+        {
+            canvas.Graphics().Flush(Gdiplus::FlushIntentionSync);
+            DrawIconEx(canvas.Dc(), screen.left, screen.top, row.Image, sw, sh, 0, NULL, DI_NORMAL);
+        }
+        else
+            canvas.Fill(screen, (COLORREF)row.Position);
+        canvas.FillRound(window, m_Theme.ScaleF(4.0f), c.Card);
+        for (int i = 0; i < 4; i++)
+        {
+            int y = window.top + wh * 18 / 100 + i * wh * 11 / 100;
+            RECT line = { window.left + ww * 15 / 100, y, window.left + ww * (i == 3 ? 55 : 85) / 100,
+                          y + max(1, m_Theme.Scale(1)) };
+            canvas.Fill(line, c.TextSecondary);
+        }
+        RECT button = { window.right - ww * 40 / 100, window.bottom - wh * 20 / 100, window.right - ww * 15 / 100,
+                        window.bottom - wh * 12 / 100 };
+        canvas.FillRound(button, m_Theme.ScaleF(2.0f), c.Accent);
     }
 
     void PaintHero(Canvas &canvas, int place, SettingRow &row, const RECT &rc)
@@ -1705,6 +1820,42 @@ private:
         }
     }
 
+    /* The theme's wallpaper with a small window and accent bar; the current theme has an accent border */
+    void DrawThemeTile(const RowControl &control, const SettingRow &row, const DRAWITEMSTRUCT *item)
+    {
+        const Palette &c = m_Theme.Colors();
+        HDC hdc = item->hDC;
+        RECT rc = item->rcItem, screen = rc, window, bar;
+        bool current = control.Action == row.Selected;
+        bool hot = item->hwndItem == m_HotRow || (item->itemState & ODS_SELECTED);
+        HICON image = control.Action < (int)row.Images.size() ? row.Images[control.Action] : NULL;
+        int ww, wh;
+
+        FillRect(hdc, &rc, PageBrush());
+        if (current || hot)
+            FillRoundSmooth(hdc, rc, m_Theme.ScaleF(6.0f), current ? c.Accent : c.ControlStrongStroke);
+        InflateRect(&screen, -m_Theme.Scale(3), -m_Theme.Scale(3));
+        if (image)
+            DrawIconEx(hdc, screen.left, screen.top, image, screen.right - screen.left, screen.bottom - screen.top, 0,
+                       NULL, DI_NORMAL);
+        else
+            FillRoundSmooth(hdc, screen, m_Theme.ScaleF(4.0f), c.ControlFill);
+        ww = screen.right - screen.left;
+        wh = screen.bottom - screen.top;
+        SetRect(&window, screen.right - ww * 44 / 100, screen.bottom - wh * 50 / 100, screen.right - ww * 8 / 100,
+                screen.bottom - wh * 10 / 100);
+        FillRoundSmooth(hdc, window, m_Theme.ScaleF(3.0f), c.Card);
+        SetRect(&bar, window.left + (window.right - window.left) / 5, window.bottom - (window.bottom - window.top) * 35 / 100,
+                window.right - (window.right - window.left) / 5, window.bottom - (window.bottom - window.top) * 18 / 100);
+        FillRoundSmooth(hdc, bar, m_Theme.ScaleF(1.5f), c.Accent);
+        if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+        {
+            RECT focus = rc;
+            InflateRect(&focus, -m_Theme.Scale(1), -m_Theme.Scale(1));
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
     void DrawRowButton(int index, const DRAWITEMSTRUCT *item)
     {
         const Palette &c = m_Theme.Colors();
@@ -1714,6 +1865,12 @@ private:
         HDC hdc = item->hDC;
         RECT rc = item->rcItem, text;
         BOOL enabled = !(item->itemState & ODS_DISABLED);
+
+        if (row.Kind == RowKind::Preview)
+        {
+            DrawThemeTile(control, row, item);
+            return;
+        }
         HICON icon = row.Image ? row.Image : control.Image;
         COLORREF title = enabled ? c.Text : c.TextDisabled, detail = enabled ? c.TextSecondary : c.TextDisabled;
         int left = rc.left + m_Theme.Scale(14), right = rc.right - m_Theme.Scale(12), size = m_Theme.Scale(20);
@@ -1728,6 +1885,13 @@ private:
                        DI_NORMAL);
         if (icon || m_GroupIcons[where.Group])
             left += size + m_Theme.Scale(18);
+        if (row.Kind == RowKind::Navigate && m_Chevron)
+        {
+            int chevron = m_Theme.Scale(16);
+
+            DrawIconEx(hdc, right - chevron, middle - chevron / 2, m_Chevron, chevron, chevron, 0, NULL, DI_NORMAL);
+            right -= chevron + m_Theme.Scale(12);
+        }
         if (!row.Value.empty())
         {
             int width = min(MeasureWidth(row.Value, m_Theme.Font(TextStyle::Body)), (right - left) / 2);
@@ -1873,6 +2037,9 @@ private:
 
     void DestroyControls()
     {
+        if (m_Chevron)
+            DestroyIcon(m_Chevron);
+        m_Chevron = NULL;
         for (const RowControl &control : m_Controls)
         {
             DestroyWindow(control.Window);
@@ -1887,6 +2054,7 @@ private:
         const Palette &c = m_Theme.Colors();
 
         DestroyControls();
+        m_Chevron = CreateGlyphIcon(L"chevron_right_16_regular", m_Theme.Scale(16), c.TextSecondary);
         for (size_t i = 0; i < m_Places.size(); i++)
         {
             const RowPlace &where = m_Places[i];
@@ -1935,6 +2103,15 @@ private:
                         SendMessageW(hwnd, TBM_SETRANGEMAX, FALSE, row.Max);
                         SendMessageW(hwnd, TBM_SETPAGESIZE, 0, max(1, (row.Max - row.Min) / 10));
                         SendMessageW(hwnd, TBM_SETPOS, TRUE, row.Position);
+                    }
+                    break;
+                case RowKind::Preview:
+                    for (size_t t = 0; t < where.Actions.size() && t < row.Options.size(); t++)
+                    {
+                        HWND tile = AddControl(WC_BUTTONW, row.Options[t].c_str(), WS_TABSTOP | BS_OWNERDRAW, (int)i, (int)t);
+
+                        if (tile)
+                            SetWindowSubclass(tile, RowButtonProc, 0, (DWORD_PTR)this);
                     }
                     break;
                 case RowKind::Navigate:
@@ -2216,7 +2393,8 @@ private:
                 for (size_t r = 0; r < page.Groups[g].Rows.size(); r++)
                 {
                     const SettingRow &row = page.Groups[g].Rows[r];
-                    if (row.Kind == RowKind::Text || row.Kind == RowKind::Hero || row.Title.empty() || row.Image)
+                    if (row.Kind == RowKind::Text || row.Kind == RowKind::Hero || row.Kind == RowKind::Preview ||
+                        row.Title.empty() || row.Image)
                         continue;
                     entry.Title = row.Title;
                     entry.Detail = row.Detail;
@@ -2326,6 +2504,8 @@ private:
     HWND m_HotRow = NULL;
     HWND m_Crumbs;
     HIMAGELIST m_NavImages;
+    HICON m_Chevron;
+    std::vector<bool> m_GroupCards;
     HBRUSH m_PageBrush;
     COLORREF m_PageColor;
     std::vector<RowControl> m_Controls;

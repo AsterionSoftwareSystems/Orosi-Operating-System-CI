@@ -456,3 +456,39 @@ DesktopPageProc(IN HWND hwndDlg, IN UINT uMsg, IN WPARAM wParam, IN LPARAM lPara
 
     return FALSE;
 }
+
+/* The desktop icons page on its own sheet: desk.cpl /Action:DesktopIcons */
+VOID
+ShowDesktopIconSettings(HWND hwndParent)
+{
+    DESKTOP_DATA data;
+    HPROPSHEETPAGE hpsp[1];
+    PROPSHEETHEADER psh = {sizeof(psh)};
+    PROPSHEETPAGE psp = {sizeof(psp)};
+
+    ZeroMemory(&data, sizeof(data));
+    InitDesktopSettings(&data);
+
+    psp.dwFlags = PSP_DEFAULT;
+    psp.hInstance = hApplet;
+    psp.pszTemplate = MAKEINTRESOURCE(IDD_DESKTOP_GENERAL);
+    psp.pfnDlgProc = DesktopPageProc;
+    psp.lParam = (LPARAM)&data;
+    hpsp[0] = CreatePropertySheetPage(&psp);
+    if (!hpsp[0])
+        return;
+
+    psh.dwFlags = PSH_NOAPPLYNOW | PSH_USEICONID;
+    psh.hwndParent = hwndParent;
+    psh.hInstance = hApplet;
+    psh.pszIcon = MAKEINTRESOURCE(IDC_DESK_ICON);
+    psh.pszCaption = MAKEINTRESOURCE(IDS_DESKTOP_ICON_SETTINGS);
+    psh.nPages = 1;
+    psh.phpage = hpsp;
+
+    if (PropertySheet(&psh) > 0 && SaveDesktopSettings(&data))
+    {
+        SetDesktopSettings(&data);
+        SendMessage(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)TEXT(""));
+    }
+}

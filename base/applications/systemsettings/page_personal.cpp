@@ -75,20 +75,255 @@ SetEffect(DWORD effect, bool on)
     NotifyCompositor();
 }
 
+static DWORD
+CurrentEffects(PageBuilder &page)
+{
+    DWORD effects = DWM_EFFECT_ALL;
+
+    if (!page.Indexing)
+        DwmSettingsRead(&effects);
+    return effects;
+}
+
+static void
+AddTransparencyToggle(PageBuilder &page, DWORD effects)
+{
+    page.Toggle(Str(IDS_TRANSPARENCY), Str(IDS_TRANSPARENCY_DESC), L"window_apps_20_regular",
+                (effects & DWM_EFFECT_ACRYLIC) != 0, [](int on) { SetEffect(DWM_EFFECT_ACRYLIC, on != 0); });
+}
+
+/* Accessibility > Visual effects, where Windows 11 keeps them */
+void
+AddEffectToggles(PageBuilder &page)
+{
+    DWORD effects = CurrentEffects(page);
+
+    AddTransparencyToggle(page, effects);
+    /* the value Windows 11 keeps for its own slim scroll bars; off unless the user turns it on */
+    page.Toggle(Str(IDS_THIN_SCROLLBARS), Str(IDS_THIN_SCROLLBARS_DESC), L"arrow_sort_20_regular",
+                ReadDword(HKEY_CURRENT_USER, ACCESSIBILITY_KEY, L"DynamicScrollbars", 0) != 0,
+                [](int on)
+                {
+                    WriteDword(HKEY_CURRENT_USER, ACCESSIBILITY_KEY, L"DynamicScrollbars", on != 0);
+                    BroadcastSetting(L"DynamicScrollbars");
+                });
+    page.Toggle(Str(IDS_ANIMATIONS), Str(IDS_ANIMATIONS_DESC), L"slide_text_20_regular",
+                (effects & DWM_EFFECT_ANIMATIONS) != 0, [](int on) { SetEffect(DWM_EFFECT_ANIMATIONS, on != 0); });
+    page.Toggle(Str(IDS_SHADOWS), Str(IDS_SHADOWS_DESC), L"window_multiple_20_regular",
+                (effects & DWM_EFFECT_SHADOWS) != 0, [](int on) { SetEffect(DWM_EFFECT_SHADOWS, on != 0); });
+    page.Toggle(Str(IDS_CONTENT_BLUR), Str(IDS_CONTENT_BLUR_DESC), L"window_apps_20_regular",
+                (effects & DWM_EFFECT_CONTENT_BLUR) != 0, [](int on) { SetEffect(DWM_EFFECT_CONTENT_BLUR, on != 0); });
+}
+
+static std::wstring
+CurrentWallpaper(LWALL_STYLE *style);
+
+/* desk.cpl shows a converted copy (OriginalWallpaper) and keeps the picture it came from in ConvertedWallpaper */
+static std::wstring
+SourceWallpaper(const std::wstring &current)
+{
+    std::wstring copy = ReadString(HKEY_CURRENT_USER, DESKTOP_KEY, L"OriginalWallpaper");
+    std::wstring source = ReadString(HKEY_CURRENT_USER, DESKTOP_KEY, L"ConvertedWallpaper");
+
+    if (!current.empty() && !source.empty() && !lstrcmpiW(copy.c_str(), current.c_str()))
+        return source;
+    return current;
+}
+
+/* The wallpaper cropped to the preview's 16:10 screen, as Windows 11 fills it */
+static HICON
+PreviewImage(const std::wstring &path, INT width = 400, INT height = 250)
+{
+    Gdiplus::Bitmap source(path.c_str(), FALSE);
+    HICON icon = NULL;
+    UINT w = source.GetWidth(), h = source.GetHeight();
+
+    if (source.GetLastStatus() != Gdiplus::Ok || !w || !h)
+        return NULL;
+    Gdiplus::Bitmap target(width, height, PixelFormat32bppARGB);
+    {
+        Gdiplus::Graphics graphics(&target);
+        Gdiplus::REAL sx = 0, sy = 0, sw = (Gdiplus::REAL)w, sh = (Gdiplus::REAL)h;
+
+        if ((ULONGLONG)w * height > (ULONGLONG)h * width)
+        {
+            sw = (Gdiplus::REAL)h * width / height;
+            sx = (w - sw) / 2;
+        }
+        else
+        {
+            sh = (Gdiplus::REAL)w * height / width;
+            sy = (h - sh) / 2;
+        }
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        graphics.DrawImage(&source, Gdiplus::RectF(0, 0, (Gdiplus::REAL)width, (Gdiplus::REAL)height), sx, sy, sw, sh,
+                           Gdiplus::UnitPixel);
+    }
+    if (target.GetHICON(&icon) != Gdiplus::Ok)
+        return NULL;
+    return icon;
+}
+
+static void
+AddPreview(PageBuilder &page)
+{
+    LWALL_STYLE style = LWALL_FILL;
+    std::wstring wallpaper;
+
+    if (page.Indexing)
+        return;
+    wallpaper = CurrentWallpaper(&style);
+    SettingRow &row = page.Preview();
+    row.Position = (int)GetSysColor(COLOR_DESKTOP);
+    if (!wallpaper.empty())
+        row.Image = PreviewImage(wallpaper);
+}
+
+struct ThemeFile
+{
+    std::wstring Path;
+    std::wstring Name;
+    std::wstring Wallpaper;
+};
+
+/* The .theme files Orosi installs in %SystemRoot%\Resources\Themes */
+static std::vector<ThemeFile>
+ThemeFiles()
+{
+    std::vector<ThemeFile> themes;
+    WCHAR windows[MAX_PATH];
+    WIN32_FIND_DATAW data;
+    std::wstring folder;
+    HANDLE find;
+
+    if (!GetWindowsDirectoryW(windows, _countof(windows)))
+        return themes;
+    folder = std::wstring(windows) + L"\\Resources\\Themes";
+    find = FindFirstFileW((folder + L"\\*.theme").c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE)
+        return themes;
+    do
+    {
+        ThemeFile theme;
+        WCHAR text[MAX_PATH], expanded[MAX_PATH];
+
+        theme.Path = folder + L"\\" + data.cFileName;
+        GetPrivateProfileStringW(L"Theme", L"DisplayName", L"", text, _countof(text), theme.Path.c_str());
+        if (text[0] == L'@' && SUCCEEDED(SHLoadIndirectString(text, expanded, _countof(expanded), NULL)))
+            StringCchCopyW(text, _countof(text), expanded);
+        theme.Name = text[0] ? std::wstring(text) : std::wstring(data.cFileName, PathFindExtensionW(data.cFileName));
+        GetPrivateProfileStringW(L"Control Panel\\Desktop", L"Wallpaper", L"", text, _countof(text), theme.Path.c_str());
+        if (text[0] && ExpandEnvironmentStringsW(text, expanded, _countof(expanded)))
+            theme.Wallpaper = expanded;
+        themes.push_back(theme);
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+    std::sort(themes.begin(), themes.end(),
+              [](const ThemeFile &a, const ThemeFile &b) { return lstrcmpiW(a.Name.c_str(), b.Name.c_str()) < 0; });
+    return themes;
+}
+
+static HICON
+Thumbnail(const std::wstring &path, int size);
+
+/* desk.cpl applies the theme's visual style, colors and wallpaper; the WM_SETTINGCHANGE it sends rebuilds the page */
+static void
+ApplyTheme(const std::wstring &path)
+{
+    std::wstring file = path.find(L' ') == std::wstring::npos ? path : L"\"" + path + L"\"";
+
+    Launch(L"control.exe", (L"desk.cpl,,/Action:ActivateMSTheme /file:" + file).c_str());
+}
+
+static void
+AddThemeList(PageBuilder &page)
+{
+    std::vector<ThemeFile> themes;
+    LWALL_STYLE style;
+    std::wstring wallpaper;
+
+    if (page.Indexing)
+        return;
+    themes = ThemeFiles();
+    if (themes.empty())
+        return;
+    wallpaper = SourceWallpaper(CurrentWallpaper(&style));
+    page.Group(Str(IDS_SELECT_THEME));
+    for (size_t i = 0; i < themes.size(); i++)
+    {
+        std::wstring path = themes[i].Path;
+        bool current = !themes[i].Wallpaper.empty() && !lstrcmpiW(themes[i].Wallpaper.c_str(), wallpaper.c_str());
+        SettingRow &row = page.Button(themes[i].Name, std::wstring(), L"paint_brush_20_regular",
+                                      Str(current ? IDS_IN_USE : IDS_USE), [path](int) { ApplyTheme(path); });
+
+        if (!themes[i].Wallpaper.empty())
+            row.Image = Thumbnail(themes[i].Wallpaper, 48);
+        row.Enabled = !current;
+    }
+}
+
+/* Landing page: the installed themes as tiles beside the preview; a click applies one */
+static void
+AddPreviewThemes(PageBuilder &page)
+{
+    std::vector<ThemeFile> themes;
+    std::vector<std::wstring> paths;
+    LWALL_STYLE style;
+    std::wstring wallpaper;
+
+    AddPreview(page);
+    if (page.Indexing || page.Groups.empty() || page.Groups.back().Rows.empty())
+        return;
+    themes = ThemeFiles();
+    if (themes.empty())
+        return;
+    SettingRow &row = page.Groups.back().Rows.back();
+    wallpaper = SourceWallpaper(CurrentWallpaper(&style));
+    row.Title = Str(IDS_SELECT_THEME);
+    for (size_t i = 0; i < themes.size(); i++)
+    {
+        row.Options.push_back(themes[i].Name);
+        row.Images.push_back(themes[i].Wallpaper.empty() ? NULL : PreviewImage(themes[i].Wallpaper, 220, 172));
+        paths.push_back(themes[i].Path);
+        if (!themes[i].Wallpaper.empty() && !lstrcmpiW(themes[i].Wallpaper.c_str(), wallpaper.c_str()))
+            row.Selected = (int)i;
+    }
+    row.Invoke = [paths](int index)
+    {
+        if (index >= 0 && index < (int)paths.size())
+            ApplyTheme(paths[index]);
+    };
+}
+
 void
 BuildPersonalization(PageBuilder &page)
 {
+    AddPreviewThemes(page);
+
+    page.Group();
+    page.Navigate(Str(IDS_PAGE_BACKGROUND), Str(IDS_BACKGROUND_DESC), L"image_20_regular", PageId::Background)
+        .Keywords = Str(IDS_BACKGROUND_KEYWORDS);
+    page.Navigate(Str(IDS_PAGE_COLORS), Str(IDS_COLORS_DESC), L"color_20_regular", PageId::Colors)
+        .Keywords = Str(IDS_COLORS_KEYWORDS);
+    page.Navigate(Str(IDS_PAGE_THEMES), Str(IDS_THEMES_DESC), L"paint_brush_20_regular", PageId::Themes)
+        .Keywords = Str(IDS_THEMES_KEYWORDS);
+    page.Navigate(Str(IDS_PAGE_LOCKSCREEN), Str(IDS_LOCKSCREEN_DESC), L"lock_closed_20_regular", PageId::LockScreen)
+        .Keywords = Str(IDS_LOCKSCREEN_KEYWORDS);
+    page.Navigate(Str(IDS_PAGE_TASKBAR), Str(IDS_TASKBAR_DESC), L"panel_bottom_20_regular", PageId::Taskbar);
+    page.Navigate(Str(IDS_PAGE_FONTS), Str(IDS_FONTS_DESC), L"text_font_20_regular", PageId::Fonts);
+}
+
+/* Mode, transparency and accent: Personalization > Colors on Windows 11 */
+static void
+AddModeRows(PageBuilder &page)
+{
     std::vector<std::wstring> modes;
-    DWORD effects = DWM_EFFECT_ALL;
     bool systemDark = SystemModeDark(), appsDark = AppsModeDark();
     bool custom = CustomModeChosen || systemDark != appsDark;
     SettingsHost *host = page.Host;
 
-    if (!page.Indexing)
-        DwmSettingsRead(&effects);
     modes.push_back(Str(IDS_LIGHT));
     modes.push_back(Str(IDS_DARK));
-    page.Group(Str(IDS_APPEARANCE));
     {
         std::vector<std::wstring> choices = modes;
 
@@ -111,34 +346,6 @@ BuildPersonalization(PageBuilder &page)
         page.Choice(Str(IDS_MODE_APPS), Str(IDS_MODE_APPS_DESC), L"dark_theme_20_regular", modes,
                     appsDark ? 1 : 0, [](int index) { SetModes(SystemModeDark(), index == 1); });
     }
-    page.Toggle(Str(IDS_TRANSPARENCY), Str(IDS_TRANSPARENCY_DESC), L"window_apps_20_regular",
-                (effects & DWM_EFFECT_ACRYLIC) != 0, [](int on) { SetEffect(DWM_EFFECT_ACRYLIC, on != 0); });
-    /* the value Windows 11 keeps for its own slim scroll bars; off unless the user turns it on */
-    page.Toggle(Str(IDS_THIN_SCROLLBARS), Str(IDS_THIN_SCROLLBARS_DESC), L"arrow_sort_20_regular",
-                ReadDword(HKEY_CURRENT_USER, ACCESSIBILITY_KEY, L"DynamicScrollbars", 0) != 0,
-                [](int on)
-                {
-                    WriteDword(HKEY_CURRENT_USER, ACCESSIBILITY_KEY, L"DynamicScrollbars", on != 0);
-                    BroadcastSetting(L"DynamicScrollbars");
-                });
-
-    page.Group(Str(IDS_VISUAL_EFFECTS));
-    page.Toggle(Str(IDS_ANIMATIONS), Str(IDS_ANIMATIONS_DESC), L"slide_text_20_regular",
-                (effects & DWM_EFFECT_ANIMATIONS) != 0, [](int on) { SetEffect(DWM_EFFECT_ANIMATIONS, on != 0); });
-    page.Toggle(Str(IDS_SHADOWS), Str(IDS_SHADOWS_DESC), L"window_multiple_20_regular",
-                (effects & DWM_EFFECT_SHADOWS) != 0, [](int on) { SetEffect(DWM_EFFECT_SHADOWS, on != 0); });
-    page.Toggle(Str(IDS_CONTENT_BLUR), Str(IDS_CONTENT_BLUR_DESC), L"window_apps_20_regular",
-                (effects & DWM_EFFECT_CONTENT_BLUR) != 0, [](int on) { SetEffect(DWM_EFFECT_CONTENT_BLUR, on != 0); });
-
-    page.Group();
-    page.Navigate(Str(IDS_PAGE_BACKGROUND), Str(IDS_BACKGROUND_DESC), L"image_20_regular", PageId::Background)
-        .Keywords = Str(IDS_BACKGROUND_KEYWORDS);
-    page.Navigate(Str(IDS_PAGE_COLORS), Str(IDS_COLORS_DESC), L"color_20_regular", PageId::Colors)
-        .Keywords = Str(IDS_COLORS_KEYWORDS);
-    page.Navigate(Str(IDS_PAGE_LOCKSCREEN), Str(IDS_LOCKSCREEN_DESC), L"lock_closed_20_regular", PageId::LockScreen)
-        .Keywords = Str(IDS_LOCKSCREEN_KEYWORDS);
-    page.Navigate(Str(IDS_PAGE_TASKBAR), Str(IDS_TASKBAR_DESC), L"panel_bottom_20_regular", PageId::Taskbar);
-    page.Navigate(Str(IDS_PAGE_FONTS), Str(IDS_FONTS_DESC), L"text_font_20_regular", PageId::Fonts);
 }
 
 static const UINT FitNames[LWALL_STYLE_COUNT] =
@@ -464,7 +671,10 @@ BuildColors(PageBuilder &page)
         names.push_back(Str(IDS_ACCENT_CUSTOM));
         current = (int)names.size() - 1;
     }
+    AddPreview(page);
     page.Group();
+    AddModeRows(page);
+    AddTransparencyToggle(page, CurrentEffects(page));
     page.Choice(Str(IDS_ACCENT_COLOR), Str(IDS_ACCENT_COLOR_DESC), L"color_20_regular", names, current,
                 [](int index)
                 {
@@ -489,6 +699,65 @@ BuildColors(PageBuilder &page)
                                               NULL, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
                     }).Keywords = Str(IDS_CAPTION_ALIGN_KEYWORDS);
     }
+}
+
+#define SOUND_SCHEMES_KEY L"AppEvents\\Schemes"
+
+static std::wstring
+CurrentSoundScheme()
+{
+    std::wstring scheme = ReadString(HKEY_CURRENT_USER, SOUND_SCHEMES_KEY, NULL);
+    WCHAR display[MAX_PATH] = L"";
+    DWORD size = sizeof(display), loaded;
+    HKEY key;
+
+    if (scheme.empty())
+        return Str(IDS_NONE);
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, (std::wstring(SOUND_SCHEMES_KEY L"\\Names\\") + scheme).c_str(), 0, KEY_READ,
+                      &key) == ERROR_SUCCESS)
+    {
+        if (RegLoadMUIStringW(key, L"", display, sizeof(display), &loaded, 0, NULL) != ERROR_SUCCESS &&
+            RegQueryValueExW(key, NULL, NULL, NULL, (BYTE *)display, &size) != ERROR_SUCCESS)
+            display[0] = UNICODE_NULL;
+        RegCloseKey(key);
+    }
+    return display[0] ? std::wstring(display) : scheme;
+}
+
+/* Personalization > Themes: what the current theme is made of, the installed themes, desktop icons */
+void
+BuildThemes(PageBuilder &page)
+{
+    static const UINT PointerNames[] = { IDS_POINTER_WHITE, IDS_POINTER_BLACK, IDS_POINTER_INVERTED, IDS_POINTER_CUSTOM };
+    std::wstring background, color, pointer, sounds;
+
+    if (!page.Indexing)
+    {
+        LWALL_STYLE style;
+        std::wstring wallpaper = SourceWallpaper(CurrentWallpaper(&style));
+        int accent = CurrentAccent();
+        COLORREF ignored;
+
+        background = wallpaper.empty() ? Str(IDS_SOLID_COLOR) : std::wstring(PathFindFileNameW(wallpaper.c_str()));
+        color = Str(accent >= 0 ? AccentNames[accent] : IDS_ACCENT_CUSTOM);
+        pointer = Str(PointerNames[(int)CurrentPointerStyle(&ignored)]);
+        sounds = CurrentSoundScheme();
+    }
+    AddPreview(page);
+    page.Group();
+    page.Navigate(Str(IDS_PAGE_BACKGROUND), background, L"image_20_regular", PageId::Background);
+    page.Navigate(Str(IDS_THEME_COLOR), color, L"color_20_regular", PageId::Colors);
+    page.Navigate(Str(IDS_THEME_SOUNDS), sounds, L"speaker_2_20_regular", PageId::Sound);
+    page.Navigate(Str(IDS_THEME_POINTER), pointer, L"cursor_20_regular", PageId::Accessibility);
+
+    AddThemeList(page);
+
+    page.Group(Str(IDS_RELATED));
+    page.Link(Str(IDS_DESKTOP_ICON_SETTINGS), std::wstring(), L"desktop_20_regular",
+              [](int) { Launch(L"control.exe", L"desk.cpl,,/Action:DesktopIcons"); })
+        .Keywords = Str(IDS_THEMES_KEYWORDS);
+    page.Navigate(Str(IDS_CONTRAST_THEMES), Str(IDS_CONTRAST_THEMES_DESC), L"dark_theme_20_regular",
+                  PageId::Accessibility);
 }
 
 struct ScreenSaver

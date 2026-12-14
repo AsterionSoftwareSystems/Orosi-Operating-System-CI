@@ -3,11 +3,11 @@
 # shared with cppstl17_apitest (stdio_common, lengths) must give the UCRT's results here too.
 list(APPEND SOURCE
     lengths.cpp
-    stdio_common.cpp
     testlist.c)
-# Under MSVC the C++ library of a module on msvcrt is STLport (C++03): no std::to_string.
+# Under MSVC a module on msvcrt has STLport (C++03, no std::to_string) and no need for the shim
+# (msvcrt_stdio_common exists for libc++, which is clang's): those two tests are clang-only here.
 if(NOT MSVC)
-    list(APPEND SOURCE to_string.cpp)
+    list(APPEND SOURCE stdio_common.cpp to_string.cpp)
 endif()
 
 add_executable(cppstl_apitest ${SOURCE})

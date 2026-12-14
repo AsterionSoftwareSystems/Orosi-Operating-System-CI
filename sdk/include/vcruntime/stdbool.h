@@ -28,7 +28,7 @@
 
 /* Don't define bool, true, and false in C++, except as a GNU extension. */
 #ifndef __cplusplus
-#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L || (defined(_MSC_VER) && !defined(__clang__))
 #if defined(_MSC_VER) && _MSC_VER <= 1600
 #define bool unsigned char
 #else

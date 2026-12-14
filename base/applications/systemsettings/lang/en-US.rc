@@ -322,6 +322,8 @@ BEGIN
     IDS_MODE_APPS_DESC "App windows, File Explorer and Control Panel"
     IDS_TRANSPARENCY "Transparency effects"
     IDS_TRANSPARENCY_DESC "Glass and acrylic surfaces show what is behind them"
+    IDS_THIN_SCROLLBARS "Thin scroll bars"
+    IDS_THIN_SCROLLBARS_DESC "Scroll bars in File Explorer stay slim and widen when you point at them"
     IDS_VISUAL_EFFECTS "Visual effects"
     IDS_ANIMATIONS "Animation effects"
     IDS_ANIMATIONS_DESC "Windows open, close and minimize with motion"

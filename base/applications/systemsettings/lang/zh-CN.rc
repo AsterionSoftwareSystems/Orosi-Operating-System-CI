@@ -317,6 +317,8 @@ BEGIN
     IDS_DARK "深色"
     IDS_TRANSPARENCY "透明效果"
     IDS_TRANSPARENCY_DESC "玻璃和亚克力表面会显示其后方的内容"
+    IDS_THIN_SCROLLBARS "细滚动条"
+    IDS_THIN_SCROLLBARS_DESC "文件资源管理器中的滚动条保持纤细，指针悬停时变宽"
     IDS_VISUAL_EFFECTS "视觉效果"
     IDS_ANIMATIONS "动画效果"
     IDS_ANIMATIONS_DESC "窗口打开、关闭和最小化时显示动画"

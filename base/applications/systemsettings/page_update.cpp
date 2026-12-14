@@ -8,6 +8,7 @@
 
 #include "settings.h"
 #include "../libernt-update-ui/state.h"
+#include <string>
 #include <commdlg.h>
 
 static UpdateState CurrentState;

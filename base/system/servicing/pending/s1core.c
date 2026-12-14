@@ -846,6 +846,7 @@ S1PlanParse(const char *Text, size_t Length, S1_PLAN *Plan)
             { "replace-file", S1_OP_REPLACE_FILE },
             { "add-file", S1_OP_ADD_FILE },
             { "swap-file", S1_OP_SWAP_FILE },
+            { "delete-file", S1_OP_DELETE_FILE },
         };
         size_t t;
         S1Bool TypeOk = S1_FALSE;
@@ -870,8 +871,10 @@ S1PlanParse(const char *Text, size_t Length, S1_PLAN *Plan)
         snprintf(Path, sizeof(Path), "operations.%lu.component", (unsigned long)i);
         if (!S1JsonGetString(Root, Path, &S, &SL) || !S1CopyString(Op->Component, sizeof(Op->Component), S, SL))
             return S1_FALSE;
+        /* a delete-file op has no payload: no source and no content hash (sha256 is all zeros) */
         snprintf(Path, sizeof(Path), "operations.%lu.source", (unsigned long)i);
-        if (!S1JsonGetString(Root, Path, &S, &SL) || !S1CopyString(Op->Source, sizeof(Op->Source), S, SL))
+        if (Op->Type != S1_OP_DELETE_FILE &&
+            (!S1JsonGetString(Root, Path, &S, &SL) || !S1CopyString(Op->Source, sizeof(Op->Source), S, SL)))
             return S1_FALSE;
         snprintf(Path, sizeof(Path), "operations.%lu.target", (unsigned long)i);
         if (!S1JsonGetString(Root, Path, &S, &SL) || !S1CopyString(Op->Target, sizeof(Op->Target), S, SL))
@@ -884,7 +887,7 @@ S1PlanParse(const char *Text, size_t Length, S1_PLAN *Plan)
          * fail closed): the rollback re-hashes the backup against it, and
          * a plan that drops or mismatches it must be refused, never
          * silently restored. add-file has no backup and carries none. */
-        if (Op->Type == S1_OP_REPLACE_FILE || Op->Type == S1_OP_SWAP_FILE)
+        if (Op->Type == S1_OP_REPLACE_FILE || Op->Type == S1_OP_SWAP_FILE || Op->Type == S1_OP_DELETE_FILE)
         {
             snprintf(Path, sizeof(Path), "operations.%lu.originalSha256", (unsigned long)i);
             if (!S1JsonGetString(Root, Path, &S, &SL) || SL != S1_SHA256_SIZE * 2 ||

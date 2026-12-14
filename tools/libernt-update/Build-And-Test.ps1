@@ -85,6 +85,9 @@ if (-not $SkipFixtures) {
     $mk = Join-Path $here 'New-FixturePackage.ps1'
     $good = @(@{ Target = 'Windows\System32\lnfixture.dll'; Content = 'version one' })
     & $mk -OutDir "$fx\good1" -PackageId ln.fixture -Version 1.0 -Items $good -KeyDir $KeyDir | Out-Null
+    # a package that only deletes a system file (the locked and unlocked delete tests)
+    $del = @(@{ Target = 'Windows\System32\lnfixture.dll'; Delete = $true })
+    & $mk -OutDir "$fx\del1" -PackageId ln.fixture.del -Version 1.0 -Items $del -KeyDir $KeyDir | Out-Null
     # standalone package .exe fixtures (LNPK): good, damaged in each way, and the applicability pair
     $mkexe = Join-Path $here 'New-UpdatePackageExe.ps1'
     & $mkexe -OutFile "$fx\kb-good.exe" -Stub $stub -PackageDir "$fx\good1" | Out-Null

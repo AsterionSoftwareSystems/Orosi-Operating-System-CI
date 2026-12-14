@@ -88,6 +88,9 @@ OrosiUpdateHelperMain(int argc, LPWSTR *argv)
     if (argc < 6)
         return ERROR_INVALID_PARAMETER;
     what = _wtoi(argv[2]);
+    if (what != OU_ACTION_APPLY_ALL && what != (int)Action::Apply && what != (int)Action::Confirm &&
+        what != (int)Action::Rollback && what != (int)Action::Remove && what != (int)Action::InstallPackageExe)
+        return ERROR_INVALID_PARAMETER;
     if (what == OU_ACTION_APPLY_ALL)
     {
         UpdateState state;
@@ -123,6 +126,9 @@ RunElevated(HWND owner, int what, const std::string &id, const std::string &vers
     if (id.find('"') != std::string::npos || version.find('"') != std::string::npos ||
         path.find(L'"') != std::wstring::npos)
         return ERROR_INVALID_PARAMETER;
+    /* ShellExecuteEx wants COM on the calling thread */
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+
     GetModuleFileNameW(NULL, exe, _countof(exe));
     args = L"/ou-run " + std::to_wstring(what) + L" \"" + Widen(id) + L"\" \"" + Widen(version) + L"\" \"" + path + L"\"";
     sei.cbSize = sizeof(sei);
@@ -133,10 +139,17 @@ RunElevated(HWND owner, int what, const std::string &id, const std::string &vers
     sei.lpParameters = args.c_str();
     sei.nShow = SW_HIDE;
     if (!ShellExecuteExW(&sei))
-        return GetLastError();
+    {
+        code = GetLastError();
+        if (SUCCEEDED(com))
+            CoUninitialize();
+        return code;
+    }
     WaitForSingleObject(sei.hProcess, INFINITE);
     GetExitCodeProcess(sei.hProcess, &code);
     CloseHandle(sei.hProcess);
+    if (SUCCEEDED(com))
+        CoUninitialize();
     if (code == OU_REBOOT_EXIT)
     {
         *reboot = true;
@@ -174,7 +187,10 @@ StartAction(SettingsHost *host, int what, const std::string &id, const std::stri
     StateBusy = true;
     StateNotice = Str(IDS_OU_WORKING);
     host->Refresh();
-    host->RunJob([job]() { job->Error = RunElevated(job->Owner, job->What, job->Id, job->Version, job->Path, &job->Reboot); },
+    host->RunJob([job]() { if (job->What == (int)Action::ExportLog)
+                              job->Error = RunAction(Action::ExportLog, job->Id, job->Version, job->Path, &job->Reboot);
+                          else
+                              job->Error = RunElevated(job->Owner, job->What, job->Id, job->Version, job->Path, &job->Reboot); },
                  [host, job]()
                  {
                      if (job->Error == ERROR_CANCELLED)
@@ -371,6 +387,5 @@ BuildOrosiUpdate(PageBuilder &page)
                     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
                     if (GetSaveFileNameW(&ofn))
                         StartAction(host, (int)Action::ExportLog, std::string(), std::string(), path);
-                })
-        .Elevate = true;
+                });
 }

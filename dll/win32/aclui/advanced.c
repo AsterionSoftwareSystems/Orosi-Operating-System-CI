@@ -1820,9 +1820,19 @@ AdvancedDlgProc(IN HWND hDlg,
             AdvShowOwner(ad);
             if (ad->hList != NULL)
                 AdvFillList(ad, -1);
-            /* the keyboard starts on the first row, Name or else Owner, as on Windows */
-            SetFocus(GetDlgItem(hDlg, (GetWindowLongPtrW(GetDlgItem(hDlg, IDC_ADV_NAME), GWL_STYLE) & WS_VISIBLE) ?
-                                      IDC_ADV_NAME : IDC_ADV_OWNER));
+            /* the keyboard starts on the first row, Name or else Owner, as on Windows;
+             * the Owner field is a tab stop only when there is no Name row above it */
+            if (GetWindowLongPtrW(GetDlgItem(hDlg, IDC_ADV_NAME), GWL_STYLE) & WS_VISIBLE)
+            {
+                HWND hOwner = GetDlgItem(hDlg, IDC_ADV_OWNER);
+
+                SetWindowLongPtrW(hOwner, GWL_STYLE, GetWindowLongPtrW(hOwner, GWL_STYLE) & ~WS_TABSTOP);
+                SetFocus(GetDlgItem(hDlg, IDC_ADV_NAME));
+            }
+            else
+            {
+                SetFocus(GetDlgItem(hDlg, IDC_ADV_OWNER));
+            }
             return FALSE;
         }
 

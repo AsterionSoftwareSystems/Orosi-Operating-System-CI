@@ -2723,6 +2723,10 @@ DwmFrameMaterial(ULONG Source, ULONG Under, const DWM_WIN *Window,
                ((((Source >> 8) & 0xFFu) * Opacity + ((Base >> 8) & 0xFFu) * Inverse) / 255u << 8) |
                (((Source & 0xFFu) * Opacity + (Base & 0xFFu) * Inverse) / 255u);
     }
+    if (Wallpaper != NULL &&
+        (Window->BackdropType == DWM_BACKDROP_MAIN ||
+         Window->BackdropType == DWM_BACKDROP_TABBED))
+        Under = *Wallpaper;
     Weight = DwmMaterialWeight(Source, Key);
     if (Weight == 0)
         return Source;
@@ -2901,6 +2905,7 @@ DwmBlitWindow(ULONG *comp, LONG scrW,
     {
         const ULONG *srcrow;
         const ULONG *wallpaperrow = NULL;
+        BOOL wallBase = FALSE;
         const ULONG *baserow;
         ULONG *dstrow;
         LONG opaqueStart = 0, opaqueEnd = 0;
@@ -2965,6 +2970,15 @@ DwmBlitWindow(ULONG *comp, LONG scrW,
                 bandEnd[bandCount] = End;
                 bandCount++;
             }
+        }
+
+        /* Mica and Mica Alt show only the desktop wallpaper through their material, as Windows does: the
+         * windows behind never read through the glass. Acrylic keeps the live, blurred backdrop. */
+        if (useBackdrop && wallpaperrow != NULL &&
+            (w->BackdropType == DWM_BACKDROP_MAIN || w->BackdropType == DWM_BACKDROP_TABBED))
+        {
+            baserow = wallpaperrow;
+            wallBase = TRUE;
         }
 
         if (!useKey && !useAlpha && !usePixelAlpha && !useBackdrop &&
@@ -3183,11 +3197,13 @@ next_segment:
                 LONG sg = (LONG)((s >> 8) & 0xFFu);
                 LONG sb = (LONG)(s & 0xFFu);
 
-                sr += ((LONG)((d >> 16) & 0xFFu) -
+                ULONG ground = wallBase ? baserow[x] : d;
+
+                sr += ((LONG)((ground >> 16) & 0xFFu) -
                        (LONG)((materialKey >> 16) & 0xFFu)) * (LONG)Shift / 255;
-                sg += ((LONG)((d >> 8) & 0xFFu) -
+                sg += ((LONG)((ground >> 8) & 0xFFu) -
                        (LONG)((materialKey >> 8) & 0xFFu)) * (LONG)Shift / 255;
-                sb += ((LONG)(d & 0xFFu) -
+                sb += ((LONG)(ground & 0xFFu) -
                        (LONG)(materialKey & 0xFFu)) * (LONG)Shift / 255;
                 if (sr < 0) sr = 0; else if (sr > 255) sr = 255;
                 if (sg < 0) sg = 0; else if (sg > 255) sg = 255;

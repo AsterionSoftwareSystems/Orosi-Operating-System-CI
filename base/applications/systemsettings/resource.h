@@ -820,3 +820,5 @@
 #define IDS_UAC_LVL_DEFAULT            1011
 #define IDS_UAC_LVL_ALWAYS             1012
 #define IDS_UAC_CUSTOM                 1013
+#define IDS_THIN_SCROLLBARS            1014
+#define IDS_THIN_SCROLLBARS_DESC       1015

@@ -521,6 +521,7 @@ BuildAccessibility(PageBuilder &page)
     page.Group(Str(IDS_VISION));
     page.Navigate(Str(IDS_VISUAL_EFFECTS), Str(IDS_VISUAL_EFFECTS_DESC), L"window_apps_20_regular",
                   PageId::VisualEffects);
+    page.Group();
     AddMousePointer(page);
     {
         SettingRow &row = page.Slider(Str(IDS_CARET_WIDTH), Str(IDS_CARET_WIDTH_DESC), L"keyboard_20_regular", 1, 20,

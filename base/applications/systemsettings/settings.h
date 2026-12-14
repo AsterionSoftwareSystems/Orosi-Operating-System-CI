@@ -248,6 +248,7 @@ struct SettingRow
     std::wstring Value;
     LPCWSTR Icon = NULL;
     HICON Image = NULL;
+    std::vector<HICON> Images;
     bool Enabled = true;
     bool Checked = false;
     bool Accent = false;

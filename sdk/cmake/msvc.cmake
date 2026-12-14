@@ -878,8 +878,8 @@ add_library(msvc_stl STATIC IMPORTED GLOBAL)
 set_target_properties(msvc_stl PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/libcpmt.lib")
 
 add_library(cppstl17 INTERFACE)
-target_link_libraries(cppstl17 INTERFACE msvc_stl libucrtbase cpprt msvc_stl_glue oldnames
-    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_gs>")
+target_link_libraries(cppstl17 INTERFACE msvc_stl libucrtbase cpprt msvc_stl_glue msvc_legacy_stdio oldnames
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>")
 set_target_properties(cppstl17 PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
 # Our modules are built with _DLL (ucrt DLL linkage) but link the static STL: keep the STL
 # declarations non-dllimport and drop the RuntimeLibrary mismatch check against libcpmt.

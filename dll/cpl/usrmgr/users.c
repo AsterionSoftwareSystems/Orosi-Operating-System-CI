@@ -63,8 +63,6 @@ ChangePasswordDlgProc(HWND hwndDlg,
 {
     PUSER_INFO_1003 userInfo;
 
-    UNREFERENCED_PARAMETER(wParam);
-
     userInfo = (PUSER_INFO_1003)GetWindowLongPtr(hwndDlg, DWLP_USER);
 
     switch (uMsg)
@@ -183,8 +181,6 @@ NewUserDlgProc(HWND hwndDlg,
 {
     PUSER_INFO_3 userInfo;
     INT nLength;
-
-    UNREFERENCED_PARAMETER(wParam);
 
     userInfo = (PUSER_INFO_3)GetWindowLongPtr(hwndDlg, DWLP_USER);
 
@@ -877,8 +873,6 @@ UsersPageProc(HWND hwndDlg,
               LPARAM lParam)
 {
     PUSER_DATA pUserData;
-
-    UNREFERENCED_PARAMETER(wParam);
 
     pUserData = (PUSER_DATA)GetWindowLongPtr(hwndDlg, DWLP_USER);
 

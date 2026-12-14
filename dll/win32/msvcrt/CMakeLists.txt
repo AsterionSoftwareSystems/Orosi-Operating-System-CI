@@ -279,3 +279,25 @@ if (STACK_PROTECTOR)
     target_link_libraries(libmsvcrt INTERFACE gcc_ssp_msvcrt)
     target_link_libraries(libmsvcrt INTERFACE libkernel32) # For OutputDebugStringA
 endif()
+
+if(MSVC)
+    # The mangled C++ exports alone (operator new/delete, type_info, terminate, the exception
+    # classes): what a cppstl17 module on ucrtbase still takes from msvcrt.dll, with no C name in it
+    # for the linker's library scan to pick up.
+    set(_cxx_spec ${CMAKE_CURRENT_BINARY_DIR}/msvcrt_cxx.spec)
+    file(STRINGS msvcrt.spec _cxx_lines REGEX "^@ [a-z]+( -[^ ]+)* [?]")
+    list(JOIN _cxx_lines "\n" _cxx_text)
+    string(APPEND _cxx_text "\n")
+    set(_cxx_old)
+    if(EXISTS ${_cxx_spec})
+        file(READ ${_cxx_spec} _cxx_old)
+    endif()
+    if(NOT _cxx_text STREQUAL _cxx_old)
+        file(WRITE ${_cxx_spec} "${_cxx_text}")
+    endif()
+    if(DBG)
+        set(_cxx_dbg "--dbg")
+    endif()
+    generate_import_lib(libmsvcrt_cxx msvcrt.dll ${_cxx_spec} "--version=${DLL_EXPORT_VERSION}" "${_cxx_dbg}")
+    set_property(TARGET libmsvcrt_cxx APPEND PROPERTY STATIC_LIBRARY_OPTIONS "/ignore:4102")
+endif()

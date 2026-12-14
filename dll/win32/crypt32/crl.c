@@ -648,9 +648,27 @@ static BOOL CRLContext_SetProperty(crl_t *crl, DWORD dwPropId,
             ret = ContextPropertyList_SetProperty(crl->base.properties, dwPropId,
              pvData, sizeof(FILETIME));
             break;
-        default:
+        case CERT_HCRYPTPROV_OR_NCRYPT_KEY_HANDLE_PROP_ID:
+            /* a handle, not data: not taken as a blob */
             FIXME("%ld: stub\n", dwPropId);
             ret = FALSE;
+            break;
+        default:
+            /* Any other property is a CRYPT_DATA_BLOB, as documented; the
+             * OCSP and root program properties certmgr writes are among them.
+             */
+            if (pvData)
+            {
+                const CRYPT_DATA_BLOB *blob = pvData;
+
+                ret = ContextPropertyList_SetProperty(crl->base.properties, dwPropId,
+                 blob->pbData, blob->cbData);
+            }
+            else
+            {
+                ContextPropertyList_RemoveProperty(crl->base.properties, dwPropId);
+                ret = TRUE;
+            }
         }
     }
     TRACE("returning %d\n", ret);
@@ -677,7 +695,13 @@ BOOL WINAPI CertSetCRLContextProperty(PCCRL_CONTEXT pCRLContext,
         SetLastError(E_INVALIDARG);
         return FALSE;
     }
+    if (!CRYPT_ContextPropertyWritable(&crl_from_ptr(pCRLContext)->base,
+     CERT_STORE_CRL_CONTEXT, dwPropId))
+        return FALSE;
     ret = CRLContext_SetProperty(crl_from_ptr(pCRLContext), dwPropId, dwFlags, pvData);
+    if (ret)
+        CRYPT_ContextPropertyChanged(&crl_from_ptr(pCRLContext)->base,
+         CERT_STORE_CRL_CONTEXT, dwPropId, dwFlags, pvData);
     TRACE("returning %d\n", ret);
     return ret;
 }

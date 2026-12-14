@@ -31,7 +31,7 @@ set_target_cpp_properties(cryptdlg WITH_EXCEPTIONS)
 target_compile_definitions(cryptdlg PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN CERT_CHAIN_PARA_HAS_EXTRA_FIELDS)
 target_include_directories(cryptdlg PRIVATE src resources)
 target_link_libraries(cryptdlg cppstl17 cpprt)
-add_importlibs(cryptdlg crypt32 cryptui wintrust user32 gdi32 advapi32 msvcrt kernel32 ntdll)
+add_importlibs(cryptdlg crypt32 cryptui wintrust user32 gdi32 advapi32 ucrtbase kernel32 ntdll)
 add_dependencies(cryptdlg psdk)
 add_cd_file(TARGET cryptdlg DESTINATION reactos/system32 FOR all)
 

@@ -1351,6 +1351,182 @@ static void testRegStore(void)
     }
 }
 
+/* A property set on a certificate of a registry store is in the registry at
+ * once: another handle on the key sees it, and so does a reopen after close.
+ */
+static void testRegStoreProperties(void)
+{
+    static const char tempKey[] = "Software\\Wine\\CryptTempProps";
+    static const WCHAR friendly[] = L"winetest friendly name";
+    HKEY key = NULL;
+    LONG rc;
+    HCERTSTORE store, other;
+    PCCERT_CONTEXT cert = NULL, found;
+    CRYPT_DATA_BLOB blob, flag;
+    WCHAR name[64];
+    DWORD size, one = 1, value = 0;
+    BOOL ret;
+
+    rc = RegCreateKeyExA(HKEY_CURRENT_USER, tempKey, 0, NULL, 0, KEY_ALL_ACCESS,
+     NULL, &key, NULL);
+    ok(!rc, "RegCreateKeyExA failed: %ld\n", rc);
+    if (rc)
+        return;
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    ok(store != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    ret = CertAddEncodedCertificateToStore(store, X509_ASN_ENCODING, bigCert,
+     sizeof(bigCert), CERT_STORE_ADD_ALWAYS, &cert);
+    ok(ret && cert, "CertAddEncodedCertificateToStore failed: %08lx\n",
+     GetLastError());
+    blob.pbData = (BYTE *)friendly;
+    blob.cbData = sizeof(friendly);
+    ret = CertSetCertificateContextProperty(cert, CERT_FRIENDLY_NAME_PROP_ID, 0,
+     &blob);
+    ok(ret, "CertSetCertificateContextProperty failed: %08lx\n", GetLastError());
+
+    /* another handle on the same key, while the first store is still open */
+    other = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    ok(other != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    found = CertEnumCertificatesInStore(other, NULL);
+    ok(found != NULL, "expected the certificate in the second handle\n");
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(ret, "expected the friendly name through the second handle: %08lx\n",
+     GetLastError());
+    if (ret)
+        ok(!lstrcmpW(name, friendly), "unexpected friendly name %s\n",
+         wine_dbgstr_w(name));
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(other, 0);
+
+    CertFreeCertificateContext(cert);
+    CertCloseStore(store, 0);
+
+    /* and after a close and a reopen */
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    ok(store != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    found = CertEnumCertificatesInStore(store, NULL);
+    ok(found != NULL, "expected the certificate after reopening\n");
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(ret, "expected the friendly name after reopening: %08lx\n",
+     GetLastError());
+    if (ret)
+        ok(!lstrcmpW(name, friendly), "unexpected friendly name %s\n",
+         wine_dbgstr_w(name));
+    /* removing the property is persistent too */
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, 0, NULL);
+    ok(ret, "CertSetCertificateContextProperty failed: %08lx\n", GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    found = CertEnumCertificatesInStore(store, NULL);
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(!ret, "expected no friendly name after removing it\n");
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+
+    /* A property with any other id is a data blob, as documented, and is
+     * written through as well (certmgr's OCSP page sets
+     * CERT_CA_DISABLE_CRL_PROP_ID).
+     */
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    found = CertEnumCertificatesInStore(store, NULL);
+    flag.pbData = (BYTE *)&one;
+    flag.cbData = sizeof(one);
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_CA_DISABLE_CRL_PROP_ID, 0, &flag);
+    ok(ret, "CertSetCertificateContextProperty failed: %08lx\n", GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    found = CertEnumCertificatesInStore(store, NULL);
+    size = sizeof(value);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_CA_DISABLE_CRL_PROP_ID, &value, &size);
+    ok(ret && size == sizeof(value) && value == 1,
+     "expected the blob property after reopening: %d %08lx %lu %lu\n", ret,
+     GetLastError(), size, value);
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_CA_DISABLE_CRL_PROP_ID, 0, NULL);
+    ok(ret, "CertSetCertificateContextProperty failed: %08lx\n", GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+
+    /* A store opened for reading refuses a property change with
+     * ERROR_ACCESS_DENIED and the context keeps what it had (Windows 11,
+     * checked with a restricted token on the computer's Root store).
+     */
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, CERT_STORE_READONLY_FLAG,
+     key);
+    ok(store != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    found = CertEnumCertificatesInStore(store, NULL);
+    ok(found != NULL, "expected the certificate in the read-only store\n");
+    SetLastError(0xdeadbeef);
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, 0, &blob);
+    ok(!ret && GetLastError() == ERROR_ACCESS_DENIED,
+     "expected ERROR_ACCESS_DENIED on a read-only store, got %d %08lx\n", ret,
+     GetLastError());
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(!ret, "expected no friendly name on the read-only store's context\n");
+    /* the same through a collection, as the user's Root store sees the
+     * computer's certificates
+     */
+    other = CertOpenStore(CERT_STORE_PROV_COLLECTION, 0, 0,
+     CERT_STORE_CREATE_NEW_FLAG, NULL);
+    ok(other != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    ret = CertAddStoreToCollection(other, store, 0, 0);
+    ok(ret, "CertAddStoreToCollection failed: %08lx\n", GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    found = CertEnumCertificatesInStore(other, NULL);
+    ok(found != NULL, "expected the certificate through the collection\n");
+    SetLastError(0xdeadbeef);
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, 0, &blob);
+    ok(!ret && GetLastError() == ERROR_ACCESS_DENIED,
+     "expected ERROR_ACCESS_DENIED through the collection, got %d %08lx\n",
+     ret, GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(other, 0);
+    CertCloseStore(store, 0);
+    /* and nothing reached the registry */
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    found = CertEnumCertificatesInStore(store, NULL);
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(!ret, "expected no friendly name in the registry after the refusals\n");
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+
+    RegCloseKey(key);
+    rc = RegOpenKeyExA(HKEY_CURRENT_USER, tempKey, 0, KEY_ALL_ACCESS, &key);
+    if (!rc)
+    {
+        RegDeleteKeyA(key, "Certificates");
+        RegDeleteKeyA(key, "CRLs");
+        RegDeleteKeyA(key, "CTLs");
+        RegCloseKey(key);
+    }
+    RegDeleteKeyA(HKEY_CURRENT_USER, tempKey);
+}
+
 static void testSystemRegStore(void)
 {
     HCERTSTORE store, memStore;
@@ -2292,6 +2468,66 @@ static void testStoreProperty(void)
      &size);
     ok(!ret && GetLastError() == CRYPT_E_NOT_FOUND,
      "Expected CRYPT_E_NOT_FOUND, got %08lx\n", GetLastError());
+    CertCloseStore(store, 0);
+}
+
+/* A serialized element from untrusted data (a registry store, an .sst, a
+ * file) may carry the handle property ids.  They are never persisted and the
+ * reader must not feed them to the setter as blobs (it would take the blob's
+ * header or address as a handle and release it later).  The element loads
+ * and neither property is present.
+ */
+static void testSerializedHandleProps(void)
+{
+    BYTE buf[sizeof(struct CertPropIDHeader) * 3 + 4 + 8 + sizeof(bigCert)];
+    struct CertPropIDHeader *hdr;
+    BYTE *p = buf;
+    HCERTSTORE store;
+    PCCERT_CONTEXT context = NULL;
+    DWORD size;
+    BOOL ret;
+
+    hdr = (struct CertPropIDHeader *)p;
+    hdr->propID = CERT_KEY_PROV_HANDLE_PROP_ID;
+    hdr->unknown1 = 1;
+    hdr->cb = 4;
+    p += sizeof(*hdr);
+    memset(p, 0xcc, 4);
+    p += 4;
+    hdr = (struct CertPropIDHeader *)p;
+    hdr->propID = CERT_NCRYPT_KEY_HANDLE_PROP_ID;
+    hdr->unknown1 = 1;
+    hdr->cb = 8;
+    p += sizeof(*hdr);
+    memset(p, 0xdd, 8);
+    p += 8;
+    hdr = (struct CertPropIDHeader *)p;
+    hdr->propID = CERT_CERT_PROP_ID;
+    hdr->unknown1 = 1;
+    hdr->cb = sizeof(bigCert);
+    p += sizeof(*hdr);
+    memcpy(p, bigCert, sizeof(bigCert));
+
+    store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0,
+     CERT_STORE_CREATE_NEW_FLAG, NULL);
+    ok(store != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    ret = CertAddSerializedElementToStore(store, buf, sizeof(buf),
+     CERT_STORE_ADD_NEW, 0, CERT_STORE_CERTIFICATE_CONTEXT_FLAG, NULL,
+     (const void **)&context);
+    ok(ret && context, "CertAddSerializedElementToStore failed: %08lx\n",
+     GetLastError());
+    if (context)
+    {
+        size = 0;
+        ret = CertGetCertificateContextProperty(context,
+         CERT_KEY_PROV_HANDLE_PROP_ID, NULL, &size);
+        ok(!ret, "expected no key provider handle from serialized data\n");
+        size = 0;
+        ret = CertGetCertificateContextProperty(context,
+         CERT_NCRYPT_KEY_HANDLE_PROP_ID, NULL, &size);
+        ok(!ret, "expected no ncrypt key handle from serialized data\n");
+        CertFreeCertificateContext(context);
+    }
     CertCloseStore(store, 0);
 }
 
@@ -3852,6 +4088,7 @@ START_TEST(store)
     testStoresInCollection();
 
     testRegStore();
+    testRegStoreProperties();
     testRegStoreSavedCerts();
 
     testSystemRegStore();
@@ -3869,6 +4106,7 @@ START_TEST(store)
     testStoreProperty();
 
     testAddSerialized();
+    testSerializedHandleProps();
     testAddCertificateLink();
 
     testEmptyStore();

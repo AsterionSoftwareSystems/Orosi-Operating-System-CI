@@ -2,6 +2,7 @@
 #include <apitest.h>
 
 extern void func_attrib(void);
+extern void func_cacls(void);
 extern void func_cd(void);
 extern void func_confirm(void);
 extern void func_echo(void);
@@ -15,6 +16,7 @@ extern void func_tasklist(void);
 const struct test winetest_testlist[] =
 {
     { "attrib", func_attrib },
+    { "cacls", func_cacls },
     { "cd", func_cd },
     { "confirm", func_confirm },
     { "echo", func_echo },

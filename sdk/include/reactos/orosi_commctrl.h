@@ -14,6 +14,10 @@
  * The shell folder view uses it to match the Windows 11 File Explorer rows. */
 #define LVM_OROSI_SETMINITEMHEIGHT  (LVM_FIRST + 0xF0)
 
+/* Space, in pixels, between the column header and the first row of a list view in details
+ * view. wParam is the gap; 0 removes it. */
+#define LVM_OROSI_SETREPORTTOPGAP   (LVM_FIRST + 0xF1)
+
 /* Minimum height, in pixels, of a header control. wParam is the height; 0 removes it.
  * The header is never smaller than its font height plus its border. */
 #define HDM_OROSI_SETMINHEIGHT      (HDM_FIRST + 0x40)

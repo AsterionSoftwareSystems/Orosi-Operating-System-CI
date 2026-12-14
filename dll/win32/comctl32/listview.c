@@ -351,6 +351,7 @@ typedef struct tagLISTVIEW_INFO
   BOOL bIsDrawing;         /* Drawing in progress */
   INT nMeasureItemHeight;  /* WM_MEASUREITEM result */
   INT nMinItemHeight;      /* LVM_OROSI_SETMINITEMHEIGHT: minimum report row height, 0 = none */
+  INT nReportTopGap;       /* LVM_OROSI_SETREPORTTOPGAP: space under the header, 0 = none */
   BOOL redraw;             /* WM_SETREDRAW switch */
 
   /* misc */
@@ -12581,6 +12582,18 @@ static LRESULT LISTVIEW_SetMinItemHeight(LISTVIEW_INFO *infoPtr, INT height)
     return 0;
 }
 
+static LRESULT LISTVIEW_SetReportTopGap(LISTVIEW_INFO *infoPtr, INT gap)
+{
+    infoPtr->nReportTopGap = max(gap, 0);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+    {
+        LISTVIEW_UpdateSize(infoPtr);
+        LISTVIEW_UpdateScroll(infoPtr);
+        LISTVIEW_InvalidateList(infoPtr);
+    }
+    return 0;
+}
+
 static LRESULT LISTVIEW_SetRedraw(LISTVIEW_INFO *infoPtr, BOOL redraw)
 {
     TRACE("old=%d, new=%d\n", infoPtr->redraw, redraw);
@@ -12703,6 +12716,8 @@ static void LISTVIEW_UpdateSize(LISTVIEW_INFO *infoPtr)
 	TRACE("  after SWP wp=%d,%d (%dx%d)\n", wp.x, wp.y, wp.cx, wp.cy);
 
 	infoPtr->rcList.top = max(wp.cy, 0);
+	if (infoPtr->uView == LV_VIEW_DETAILS && LISTVIEW_IsHeaderEnabled(infoPtr))
+	    infoPtr->rcList.top += infoPtr->nReportTopGap;
     }
     /* extra padding for grid */
     if (infoPtr->uView == LV_VIEW_DETAILS && infoPtr->dwLvExStyle & LVS_EX_GRIDLINES)
@@ -14156,6 +14171,9 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   case LVM_OROSI_SETMINITEMHEIGHT:
     return LISTVIEW_SetMinItemHeight(infoPtr, (INT)wParam);
+
+  case LVM_OROSI_SETREPORTTOPGAP:
+    return LISTVIEW_SetReportTopGap(infoPtr, (INT)wParam);
 
   case WM_SETREDRAW:
     return LISTVIEW_SetRedraw(infoPtr, (BOOL)wParam);

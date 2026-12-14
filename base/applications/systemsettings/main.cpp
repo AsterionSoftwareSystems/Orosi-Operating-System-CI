@@ -1590,11 +1590,18 @@ private:
         if (!m_Places[place].Actions.empty())
             textRight = ScreenBox(m_Places[place].Actions.front()).left - m_Theme.Scale(16);
         SetRect(&text, badge.right + m_Theme.Scale(16), rc.top + m_Theme.Scale(20), textRight, rc.top + m_Theme.Scale(50));
+        /* A long detail (an error sentence with its code) wraps on two lines instead of being cut */
+        BOOL wrap = MeasureWidth(row.Detail, m_Theme.Font(TextStyle::Body)) > textRight - text.left;
+        if (wrap)
+        {
+            text.top -= m_Theme.Scale(8);
+            text.bottom -= m_Theme.Scale(8);
+        }
         canvas.Text(row.Title.c_str(), text, m_Theme.Font(TextStyle::Subtitle), c.Text,
                     DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
-        SetRect(&text, text.left, text.bottom, textRight, rc.bottom - m_Theme.Scale(16));
+        SetRect(&text, text.left, text.bottom, textRight, rc.bottom - m_Theme.Scale(wrap ? 6 : 16));
         canvas.Text(row.Detail.c_str(), text, m_Theme.Font(TextStyle::Body), c.TextSecondary,
-                    DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
+                    wrap ? (DT_WORDBREAK | DT_EDITCONTROL | DT_TOP | DT_LEFT | DT_END_ELLIPSIS) : (DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS));
     }
 
     void SetHot(BOOL account)

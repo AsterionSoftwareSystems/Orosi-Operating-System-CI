@@ -472,7 +472,16 @@ static BOOL CRYPT_ReadContextProp(
             break;
         }
         default:
-            ret = FALSE;
+        {
+            /* Any other property is a data blob.  Refusing it dropped the
+             * whole element, so a certificate carrying such a property
+             * vanished from a registry store on reopen.
+             */
+            CRYPT_DATA_BLOB blob = { hdr->cb, (LPBYTE)pbElement };
+
+            ret = contextInterface->setProp(context, hdr->propID, 0, &blob);
+            break;
+        }
         }
     }
     else

@@ -336,6 +336,11 @@ function(set_module_type_toolchain MODULE TYPE)
         target_link_libraries(${MODULE} chkstk)
     endif()
 
+    # The cppstl17 interface links the msvcrt import library by file (see below).
+    if(TYPE MATCHES "^(win32gui|win32cui|win32dll|win32ocx|cpl)$")
+        add_dependencies(${MODULE} libmsvcrt)
+    endif()
+
 endfunction()
 
 function(add_delay_importlibs _module)
@@ -882,11 +887,13 @@ add_library(msvc_legacy_stdio STATIC IMPORTED GLOBAL)
 set_target_properties(msvc_legacy_stdio PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/legacy_stdio_definitions.lib")
 
 add_library(cppstl17 INTERFACE)
-# libmsvcrt last: the toolset keeps operator new/delete, type_info and terminate in its static
-# vcruntime, which this tree does not carry for MSVC; msvcrt.dll answers those (and only those,
-# everything ucrtbase exports resolves first) until sdk/lib/vcruntime grows them.
+# The msvcrt import library last, by file: the toolset keeps operator new/delete, type_info and
+# terminate in its static vcruntime, which this tree does not carry for MSVC; msvcrt.dll answers
+# those (and only those, everything ucrtbase exports resolves first) until sdk/lib/vcruntime
+# grows them. The libmsvcrt target would bring msvcrtex, whose mscmain.obj defines the __main
+# that vcstartup defines too: LNK2005 in every cppstl17 executable.
 target_link_libraries(cppstl17 INTERFACE msvc_stl chkstk libucrtbase cpprt msvc_stl_glue msvc_legacy_stdio oldnames
-    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>" libmsvcrt)
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>" "$<TARGET_FILE:libmsvcrt>")
 set_target_properties(cppstl17 PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
 # Our modules are built with _DLL (ucrt DLL linkage) but link the static STL: keep the STL
 # declarations non-dllimport and drop the RuntimeLibrary mismatch check against libcpmt.

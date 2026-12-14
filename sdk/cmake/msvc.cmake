@@ -887,13 +887,16 @@ add_library(msvc_legacy_stdio STATIC IMPORTED GLOBAL)
 set_target_properties(msvc_legacy_stdio PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/legacy_stdio_definitions.lib")
 
 add_library(cppstl17 INTERFACE)
-# The msvcrt import library last, by file: the toolset keeps operator new/delete, type_info and
-# terminate in its static vcruntime, which this tree does not carry for MSVC; msvcrt.dll answers
-# those (and only those, everything ucrtbase exports resolves first) until sdk/lib/vcruntime
-# grows them. The libmsvcrt target would bring msvcrtex, whose mscmain.obj defines the __main
-# that vcstartup defines too: LNK2005 in every cppstl17 executable.
-target_link_libraries(cppstl17 INTERFACE msvc_stl chkstk libucrtbase cpprt msvc_stl_glue msvc_legacy_stdio oldnames
-    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>" "$<TARGET_FILE:libmsvcrt>")
+# libucrtbase sits behind the STL and the glue, and the msvcrt import library (by file) last:
+# LINK resolves a reference that a library introduces by scanning forward from that library, so
+# the names only libcpmt asks for (fseek, _wfsopen in filebuf) must meet libucrtbase after it,
+# not before, or they fall through to msvcrt.dll and the module mixes CRTs. msvcrt.dll answers
+# only what ucrtbase lacks: operator new/delete, type_info and terminate, which the toolset keeps
+# in its static vcruntime and this tree does not carry for MSVC until sdk/lib/vcruntime grows
+# them. The libmsvcrt target would bring msvcrtex, whose mscmain.obj defines the __main that
+# vcstartup defines too: LNK2005 in every cppstl17 executable.
+target_link_libraries(cppstl17 INTERFACE msvc_stl chkstk cpprt msvc_stl_glue msvc_legacy_stdio oldnames
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>" libucrtbase "$<TARGET_FILE:libmsvcrt>")
 set_target_properties(cppstl17 PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
 # Our modules are built with _DLL (ucrt DLL linkage) but link the static STL: keep the STL
 # declarations non-dllimport and drop the RuntimeLibrary mismatch check against libcpmt.

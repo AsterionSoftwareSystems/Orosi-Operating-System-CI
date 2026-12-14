@@ -852,3 +852,6 @@
 #define IDS_OU_DONE                      1127
 #define IDS_OU_RESTART_NOTICE            1128
 #define IDS_OU_NOTSETUP_DETAIL       1129
+#define IDS_OU_INSTALLPKG_DESC           1130
+#define IDS_OU_EXPORT_DESC               1131
+#define IDS_OU_ADMIN_NOTE                1132

@@ -2400,6 +2400,8 @@ wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR commandLine, int showCmd
     UNREFERENCED_PARAMETER(previous);
     Instance = instance;
     argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argv && argc >= 6 && !lstrcmpiW(argv[1], L"/ou-run"))
+        return OrosiUpdateHelperMain(argc, argv);
     if (argv && argc >= 3 && !lstrcmpiW(argv[1], L"/selftest"))
     {
         int failures;

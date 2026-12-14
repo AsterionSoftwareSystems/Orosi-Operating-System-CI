@@ -728,9 +728,12 @@ target_link_libraries(libunwind INTERFACE libkernel32 libntdll)
 # the CRT the module already uses; only the UCRT-only names reach ucrtbase.
 set(_uses_cppstl17 "$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>")
 include_directories(BEFORE "$<${_uses_cppstl17}:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")
+# A module is on the UCRT when it links cppstl17 or lists ucrtbase itself.
+set(_cxx_on_ucrt "$<OR:${_uses_cppstl17},$<IN_LIST:libucrtbase,$<TARGET_PROPERTY:LINK_LIBRARIES>>>")
 set(_cxx_runtime_crt
-    "$<IF:${_uses_cppstl17},ucrtoldnames,oldnames>"
-    "$<$<NOT:${_uses_cppstl17}>:libmsvcrt>"
+    "$<IF:${_cxx_on_ucrt},ucrtoldnames,oldnames>"
+    "$<$<NOT:${_cxx_on_ucrt}>:libmsvcrt>"
+    "$<$<NOT:${_cxx_on_ucrt}>:msvcrt_stdio_common>"
     libucrtbase)
 
 add_library(libsupc++ STATIC IMPORTED GLOBAL)
@@ -747,7 +750,7 @@ string(APPEND _reactos_cppstl_pre_include_flags
     " -I${REACTOS_LIBCXX_ROOT}/include/c++/v1")
 if(EXISTS "${REACTOS_SOURCE_DIR}/sdk/include/ucrt")
     target_include_directories(libstdc++ SYSTEM INTERFACE
-        "$<$<COMPILE_LANGUAGE:CXX>:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")
+        "$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:${_uses_cppstl17}>>:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")
 endif()
 
 set(CMAKE_CXX_COMPILE_OBJECT "<CMAKE_CXX_COMPILER> <DEFINES>${_reactos_cppstl_pre_include_flags} ${CLANG_RESOURCE_INCLUDE_FLAG} <INCLUDES> <FLAGS> -o <OBJECT> -c <SOURCE>")

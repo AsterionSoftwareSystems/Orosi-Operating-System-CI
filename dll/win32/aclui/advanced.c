@@ -1675,6 +1675,39 @@ AdvShowPage(IN PADV_DIALOG ad,
     }
 }
 
+/* the Name row is for objects shown from a property sheet (files, folders); a dialog
+   opened by EditSecurity (registry keys) starts with the owner, as on Windows */
+static VOID
+AdvHideNameRow(IN PADV_DIALOG ad)
+{
+    static const UINT Moved[] = { IDC_ADV_OWNERLABEL, IDC_ADV_OWNER, IDC_ADV_CHANGEOWNER,
+                                  IDC_ADV_OWNERRECURSE, IDC_ADV_TAB };
+    RECT rcName, rcOwner, rc;
+    HWND hCtl;
+    INT dy, i;
+
+    GetWindowRect(GetDlgItem(ad->hDlg, IDC_ADV_NAMELABEL), &rcName);
+    GetWindowRect(GetDlgItem(ad->hDlg, IDC_ADV_OWNERLABEL), &rcOwner);
+    dy = rcOwner.top - rcName.top;
+    ShowWindow(GetDlgItem(ad->hDlg, IDC_ADV_NAMELABEL), SW_HIDE);
+    ShowWindow(GetDlgItem(ad->hDlg, IDC_ADV_NAME), SW_HIDE);
+    if (dy <= 0)
+        return;
+
+    for (i = 0; i < (INT)ARRAYSIZE(Moved); i++)
+    {
+        hCtl = GetDlgItem(ad->hDlg, Moved[i]);
+        if (hCtl == NULL)
+            continue;
+        GetWindowRect(hCtl, &rc);
+        MapWindowPoints(HWND_DESKTOP, ad->hDlg, (LPPOINT)&rc, 2);
+        /* the tab keeps its bottom edge and grows */
+        SetWindowPos(hCtl, NULL, rc.left, rc.top - dy, rc.right - rc.left,
+                     (rc.bottom - rc.top) + ((Moved[i] == IDC_ADV_TAB) ? dy : 0),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 /* the pages fill the tab's display area */
 static VOID
 AdvPlacePages(IN PADV_DIALOG ad)
@@ -1769,6 +1802,8 @@ AdvancedDlgProc(IN HWND hDlg,
                                                StubPageProc, IDS_ADV_AUDIT_STUB);
             ad->hPages[2] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_STUB), hDlg,
                                                StubPageProc, IDS_ADV_EFFECTIVE_STUB);
+            if (!ad->sp->ReadOnly)
+                AdvHideNameRow(ad);
             AdvPlacePages(ad);
             AdvShowPage(ad, 0);
 

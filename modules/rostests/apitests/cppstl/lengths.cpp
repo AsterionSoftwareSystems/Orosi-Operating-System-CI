@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     printf length modifiers hh, j, t and z through the module's CRT
+ * PURPOSE:     printf length modifiers hh, j, t, z and the %n store width through the module's CRT
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -59,4 +59,34 @@ START_TEST(lengths)
     CheckWide(L"%hhd", L"44", 300);
     CheckWide(L"%jd", L"-9223372036854775808", (intmax_t)LLONG_MIN);
     CheckWide(L"%td", L"-5", (ptrdiff_t)-5);
+
+    // %n stores through the width the modifier names: the neighbours of the target stay intact.
+#ifdef _ACRTIMP
+    _set_printf_count_output(1); // the UCRT keeps %n off until the module turns it on
+#endif
+    char buffer[16];
+    signed char chars[3] = { 0x55, 0x55, 0x55 };
+    _snprintf(buffer, sizeof(buffer), "abc%hhn", &chars[1]);
+    ok(chars[1] == 3 && chars[0] == 0x55 && chars[2] == 0x55, "%%hhn: %d %d %d
+", chars[0], chars[1], chars[2]);
+    short shorts[3] = { 0x5555, 0x5555, 0x5555 };
+    _snprintf(buffer, sizeof(buffer), "abcd%hn", &shorts[1]);
+    ok(shorts[1] == 4 && shorts[0] == 0x5555 && shorts[2] == 0x5555, "%%hn: %d %d %d
+", shorts[0], shorts[1], shorts[2]);
+    long long wide = -1;
+    _snprintf(buffer, sizeof(buffer), "abcde%lln", &wide);
+    ok(wide == 5, "%%lln: %lld
+", wide);
+    wide = -1;
+    _snprintf(buffer, sizeof(buffer), "ab%I64n", &wide);
+    ok(wide == 2, "%%I64n: %lld
+", wide);
+    int plain = -1;
+    _snprintf(buffer, sizeof(buffer), "a%n", &plain);
+    ok(plain == 1, "%%n: %d
+", plain);
+    shorts[1] = 0x5555;
+    _snwprintf(reinterpret_cast<wchar_t*>(buffer), 8, L"abc%hn", &shorts[1]);
+    ok(shorts[1] == 3 && shorts[0] == 0x5555 && shorts[2] == 0x5555, "wide %%hn: %d %d %d
+", shorts[0], shorts[1], shorts[2]);
 }

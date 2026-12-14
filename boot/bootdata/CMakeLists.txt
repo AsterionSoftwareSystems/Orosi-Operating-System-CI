@@ -255,7 +255,7 @@ add_livecd_shortcut("Clipboard Viewer"
 add_livecd_shortcut("Keyboard Layout Switcher"
     "shell:system\\kbswitch.exe" ICON_INDEX 0
     DESTINATION "${dir_startmenu_systemtools}")
-add_livecd_shortcut("ReactX Diagnostic"
+add_livecd_shortcut("LevX Diagnostic"
     "shell:system\\dxdiag.exe" ICON_INDEX 0
     DESTINATION "${dir_startmenu_systemtools}")
 add_livecd_shortcut("Task Manager"
@@ -294,6 +294,9 @@ add_livecd_shortcut("Solitaire"
     DESTINATION "${dir_startmenu_games}")
 add_livecd_shortcut("Spider Solitaire"
     "shell:system\\orosi_platform\\spider.exe" ICON_INDEX 0
+    DESTINATION "${dir_startmenu_games}")
+add_livecd_shortcut("Solitaire Collection"
+    "shell:programfiles\\Orosi Games\\Solitaire Collection\\SolitaireCollection.exe" ICON_INDEX 0
     DESTINATION "${dir_startmenu_games}")
 add_livecd_shortcut("WineMine"
     "shell:system\\orosi_platform\\winmine.exe" ICON_INDEX 0

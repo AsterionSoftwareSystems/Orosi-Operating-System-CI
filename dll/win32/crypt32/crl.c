@@ -677,6 +677,9 @@ BOOL WINAPI CertSetCRLContextProperty(PCCRL_CONTEXT pCRLContext,
         SetLastError(E_INVALIDARG);
         return FALSE;
     }
+    if (!CRYPT_ContextPropertyWritable(&crl_from_ptr(pCRLContext)->base,
+     CERT_STORE_CRL_CONTEXT, dwPropId))
+        return FALSE;
     ret = CRLContext_SetProperty(crl_from_ptr(pCRLContext), dwPropId, dwFlags, pvData);
     if (ret)
         CRYPT_ContextPropertyChanged(&crl_from_ptr(pCRLContext)->base,

@@ -1,2 +1,11 @@
 set(OROSI_C23_MODULES
+    access
+    disp_b
+    input
+    intl
+    main
+    mmsys
+    powercfg
+    timedate
+    usrmgr
 )

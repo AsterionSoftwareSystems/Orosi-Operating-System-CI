@@ -248,7 +248,7 @@ dll/cpl/input/resources/keyboard-shortcuts.ico
 dll/cpl/input/resources/keyboard.ico
 dll/cpl/intl/resources/applet.ico
 dll/cpl/joy/joy.ico
-dll/cpl/leewaydisp/res/leewaydisp.ico
+dll/cpl/disp_b/res/disp_b.ico
 dll/cpl/liccpa/resources/cpl_icon1.ico
 dll/cpl/main/resources/admintools_folder.ico
 dll/cpl/main/resources/folder_closed.ico

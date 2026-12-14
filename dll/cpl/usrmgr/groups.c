@@ -124,8 +124,6 @@ NewGroupDlgProc(HWND hwndDlg,
     PLOCALGROUP_INFO_1 groupInfo;
     INT nLength;
 
-    UNREFERENCED_PARAMETER(wParam);
-
     groupInfo = (PLOCALGROUP_INFO_1)GetWindowLongPtr(hwndDlg, DWLP_USER);
 
     switch (uMsg)
@@ -422,10 +420,6 @@ GroupsPageProc(HWND hwndDlg,
                LPARAM lParam)
 {
     PGROUP_DATA pGroupData;
-
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(hwndDlg);
 
 
     pGroupData = (PGROUP_DATA)GetWindowLongPtr(hwndDlg, DWLP_USER);

@@ -85,15 +85,11 @@ PropSheetProc(HWND hwndDlg, UINT uMsg, LPARAM lParam)
 }
 
 static LONG APIENTRY
-Applet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
+Applet(HWND hwnd, [[maybe_unused]] UINT uMsg, [[maybe_unused]] LPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
     PROPSHEETHEADER psh;
     PROPSHEETPAGEW psp[3];
     LONG Ret = 0;
-
-    UNREFERENCED_PARAMETER(uMsg);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(lParam);
 
     if (RegisterMonthCalControl(hApplet) &&
         RegisterClockControl())
@@ -171,10 +167,8 @@ CPlApplet(HWND hwndCpl,
 BOOL WINAPI
 DllMain(HINSTANCE hinstDLL,
         DWORD dwReason,
-        LPVOID lpReserved)
+        [[maybe_unused]] LPVOID lpReserved)
 {
-    UNREFERENCED_PARAMETER(lpReserved);
-
     switch (dwReason)
     {
         case DLL_PROCESS_ATTACH:

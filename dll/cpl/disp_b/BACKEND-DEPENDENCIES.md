@@ -1,6 +1,6 @@
 # Leeway Display & Personalization: backend dependencies
 
-Control Panel item `leewaydisp.cpl`; backend `sdk/lib/leewaydisplay` (`leewayui/display_backend.h`).
+Control Panel item `disp_b.cpl`; backend `sdk/lib/leewaydisplay` (`leewayui/display_backend.h`).
 Each row is a capability the UI does not offer yet because the stack behind it is missing or unverified.
 The UI never fakes these; `LDispCapabilities()` leaves the flag cleared.
 

@@ -15,7 +15,7 @@
 /* {ED834ED6-4B5A-4bfe-8F11-A626DCB6A921}, the CLSID of Microsoft.Personalization */
 EXTERN_C const CLSID CLSID_PersonalizationFolder;
 
-/* Page ids, shared with the page component (leewaydisp.cpl) */
+/* Page ids, shared with the page component (disp_b.cpl) */
 #define LWPAGE_MAIN         0
 #define LWPAGE_BACKGROUND   1
 #define LWPAGE_WINCOLOR     2

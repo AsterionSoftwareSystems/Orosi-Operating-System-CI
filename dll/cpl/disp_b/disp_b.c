@@ -117,7 +117,7 @@ Msg(HWND hwnd, UINT textId, UINT flags)
 /* PERSONALIZATION PAGE *****************************************************/
 
 static void
-PaintPreview(HWND hwnd, DRAWITEMSTRUCT *dis, PERSDATA *pd)
+PaintPreview([[maybe_unused]] HWND hwnd, DRAWITEMSTRUCT *dis, PERSDATA *pd)
 {
     HDC hdc = dis->hDC;
     RECT rc = dis->rcItem;
@@ -155,7 +155,6 @@ PaintPreview(HWND hwnd, DRAWITEMSTRUCT *dis, PERSDATA *pd)
     }
     FrameRect(hdc, &rc, frame);
     DeleteObject(frame);
-    UNREFERENCED_PARAMETER(hwnd);
 }
 
 static void
@@ -1288,13 +1287,11 @@ GfxOglSave(HWND hwnd)
 }
 
 static INT_PTR CALLBACK
-GraphicsProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+GraphicsProc(HWND hwnd, UINT msg, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
     LONG_PTR dirty = GetWindowLongPtrW(hwnd, DWLP_USER);
     HKEY hKey;
     int i;
-
-    UNREFERENCED_PARAMETER(lParam);
 
     switch (msg)
     {
@@ -1516,9 +1513,8 @@ CPlApplet(HWND hwndCPl, UINT uMsg, LPARAM lParam1, LPARAM lParam2)
 }
 
 BOOL WINAPI
-DllMain(HINSTANCE hinstDLL, DWORD dwReason, LPVOID lpvReserved)
+DllMain(HINSTANCE hinstDLL, DWORD dwReason, [[maybe_unused]] LPVOID lpvReserved)
 {
-    UNREFERENCED_PARAMETER(lpvReserved);
     if (dwReason == DLL_PROCESS_ATTACH)
     {
         hInst = hinstDLL;

@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Leeway Display & Personalization
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Page component ABI between the Explorer view (shell32) and leewaydisp.cpl
+ * PURPOSE:     Page component ABI between the Explorer view (shell32) and disp_b.cpl
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
  */

@@ -6,7 +6,7 @@
  *
  * The folder owns the navigation: the root and the four child pages are PIDLs, so Explorer
  * draws the breadcrumb and keeps the Back/Forward travel log. The content of a page is
- * created by the page component exported by leewaydisp.cpl (LeewayPageCreate and friends).
+ * created by the page component exported by disp_b.cpl (LeewayPageCreate and friends).
  * When the component is not installed the view draws a plain page of links instead.
  */
 
@@ -266,7 +266,7 @@ private:
         if (action == LWNAV_SOUNDS)
             return RunCpl(L"shell32.dll,Control_RunDLL mmsys.cpl,,2");
         if (action == LWNAV_SCREENSAVER || action == LWNAV_CLASSIC)
-            return RunCpl(L"shell32.dll,Control_RunDLL leewaydisp.cpl,@0");
+            return RunCpl(L"shell32.dll,Control_RunDLL disp_b.cpl,@0");
         if (!m_psb)
             return E_FAIL;
 
@@ -288,7 +288,7 @@ private:
 
     VOID LoadComponent()
     {
-        m_hLib = LoadLibraryW(L"leewaydisp.cpl");
+        m_hLib = LoadLibraryW(L"disp_b.cpl");
         if (!m_hLib)
             return;
         m_pfnCreate = (PFN_PAGECREATE)GetProcAddress(m_hLib, "LeewayPageCreate");

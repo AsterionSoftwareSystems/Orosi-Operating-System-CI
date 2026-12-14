@@ -219,13 +219,12 @@ AddLink(PAGEDATA *pd, int action, int kind, BOOL enabled, UINT textId)
 }
 
 static void
-DrawTextLink(HDC hdc, PAGEDATA *pd, LINK *l, BOOL hot)
+DrawTextLink(HDC hdc, [[maybe_unused]] PAGEDATA *pd, LINK *l, BOOL hot)
 {
     SelectObject(hdc, hot && l->Enabled ? G->LinkFont : G->Font);
     SetBkMode(hdc, TRANSPARENT);
     SetTextColor(hdc, !l->Enabled ? ColDisabled : (hot ? ColLinkHot : ColLink));
     DrawTextW(hdc, l->Text, -1, &l->Rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-    UNREFERENCED_PARAMETER(pd);
 }
 
 static void
@@ -826,26 +825,22 @@ ScanLocation(PAGEDATA *pd, int loc)
 static void
 AddLocation(PAGEDATA *pd, const WCHAR *path, const WCHAR *name)
 {
-    int idx;
-
     if (pd->LocCount >= MAX_LOCS)
         return;
     lstrcpynW(pd->Locs[pd->LocCount].Path, path, MAX_PATH);
     lstrcpynW(pd->Locs[pd->LocCount].Name, name, ARRAYSIZE(pd->Locs[0].Name));
-    idx = pd->LocCount++;
+    pd->LocCount++;
     SendMessageW(pd->Loc, CB_ADDSTRING, 0, (LPARAM)name);
-    UNREFERENCED_PARAMETER(idx);
 }
 
 static HWND
-Ctl(PAGEDATA *pd, HWND parent, const WCHAR *cls, const WCHAR *text, DWORD style, int id)
+Ctl([[maybe_unused]] PAGEDATA *pd, HWND parent, const WCHAR *cls, const WCHAR *text, DWORD style, int id)
 {
     HWND h = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, 0, 0, 10, 10, parent, (HMENU)(UINT_PTR)id,
                              hInst, NULL);
 
     if (h)
         SendMessageW(h, WM_SETFONT, (WPARAM)G->Font, FALSE);
-    UNREFERENCED_PARAMETER(pd);
     return h;
 }
 
@@ -1187,7 +1182,7 @@ ColorPaint(HDC hdc, PAGEDATA *pd, int w, int h)
         FrameRect(hdc, &sw, frame);
         DeleteObject(frame);
         DeleteObject(cap);
-        SetTextColor(hdc, (GetRValue(pd->ColorSel) * 299 + GetGValue(pd->ColorSel) * 587 + GetBValue(pd->ColorSel) * 114) > 128000
+        SetTextColor(hdc, (GetRValue(pd->ColorSel) * 299 + GetGValue(pd->ColorSel) * 587 + GetBValue(pd->ColorSel) * 114) > 128'000
                           ? RGB(0, 0, 0) : RGB(255, 255, 255));
         c.left += S(8);
         DrawTextW(hdc, Str(IDS_CP_COLOR_CURRENT), -1, &c, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
@@ -1276,7 +1271,7 @@ ResolutionCreate(HWND hwnd, PAGEDATA *pd)
 }
 
 static void
-ResolutionPaint(HDC hdc, PAGEDATA *pd, int w, int h)
+ResolutionPaint(HDC hdc, [[maybe_unused]] PAGEDATA *pd, int w, int h)
 {
     RECT rc = { 0, 0, w, h }, t;
     HBRUSH white = CreateSolidBrush(RGB(255, 255, 255));
@@ -1288,8 +1283,6 @@ ResolutionPaint(HDC hdc, PAGEDATA *pd, int w, int h)
     SetTextColor(hdc, ColHead);
     SetRect(&t, S(18), S(14), w - S(18), S(46));
     DrawTextW(hdc, Str(IDS_CP_RES_HEAD), -1, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    UNREFERENCED_PARAMETER(pd);
-    UNREFERENCED_PARAMETER(h);
 }
 
 /* PAGE WINDOW **************************************************************/

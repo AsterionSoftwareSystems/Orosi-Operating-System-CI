@@ -352,7 +352,7 @@ HKCR
 			{
 				Open
 				{
-					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL leewaydisp.cpl,@1'
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL disp_b.cpl,@1'
 				}
 			}
 			ShellFolder

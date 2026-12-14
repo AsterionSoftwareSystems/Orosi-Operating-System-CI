@@ -490,7 +490,7 @@ BuildDisplay(PageBuilder &page)
     page.Info(Str(IDS_COLOR_DEPTH), Format(IDS_BITS_FORMAT, current.dmBitsPerPel));
     /* The Graphics tab (index 2) of the Leeway Display control panel applet 2 */
     page.Link(Str(IDS_GRAPHICS), Str(IDS_GFX_LINK_DESC), L"desktop_pulse_20_regular",
-              [](int) { Launch(L"control.exe", L"leewaydisp.cpl,@2"); }).Keywords = Str(IDS_GFX_LINK_KEYWORDS);
+              [](int) { Launch(L"control.exe", L"disp_b.cpl,@2"); }).Keywords = Str(IDS_GFX_LINK_KEYWORDS);
 }
 
 static const DWORD PowerTimes[] = { 60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 7200, 10800,

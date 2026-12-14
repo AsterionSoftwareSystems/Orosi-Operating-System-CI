@@ -204,8 +204,6 @@ AddUsersToGroupDlgProc(HWND hwndDlg,
 {
     PGENERAL_GROUP_DATA pGroupData;
 
-    UNREFERENCED_PARAMETER(wParam);
-
     pGroupData = (PGENERAL_GROUP_DATA)GetWindowLongPtr(hwndDlg, DWLP_USER);
 
     switch (uMsg)
@@ -515,10 +513,6 @@ GroupGeneralPageProc(HWND hwndDlg,
                      LPARAM lParam)
 {
     PGENERAL_GROUP_DATA pGroupData;
-
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(hwndDlg);
 
     pGroupData= (PGENERAL_GROUP_DATA)GetWindowLongPtr(hwndDlg, DWLP_USER);
 

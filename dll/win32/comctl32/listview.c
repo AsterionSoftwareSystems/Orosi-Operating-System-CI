@@ -2854,6 +2854,13 @@ static void LISTVIEW_GetItemMetrics(const LISTVIEW_INFO *infoPtr, const LVITEMW 
             lprcStateIcon->right = Icon.left;
             lprcStateIcon->top = Icon.top;
             lprcStateIcon->bottom = lprcStateIcon->top + infoPtr->iconSize.cy;
+            if (infoPtr->uView != LV_VIEW_ICON && infoPtr->iconStateSize.cy < infoPtr->iconSize.cy)
+            {
+                /* Rows taller than the state image (a tall small image list): the state image
+                   sits on the row's centre line with the label, as Windows draws check boxes */
+                lprcStateIcon->top = Box.top + (infoPtr->nItemHeight - infoPtr->iconStateSize.cy) / 2;
+                lprcStateIcon->bottom = lprcStateIcon->top + infoPtr->iconStateSize.cy;
+            }
             TRACE("    - state icon=%s\n", wine_dbgstr_rect(lprcStateIcon));
         }
      }

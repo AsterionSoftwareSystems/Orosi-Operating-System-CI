@@ -2063,6 +2063,7 @@ void CDefView::UpdateListColors()
             m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(dwCompact ? 21 : 28, dpi, 96), 0);
             m_ListView.SendMessageW(LVM_OROSI_SETREPORTTOPGAP, MulDiv(dwCompact ? 6 : 4, dpi, 96), 0);
             m_ListView.SendMessageW(LVM_OROSI_SETROWBANDINSET, dwCompact ? 0 : MulDiv(2, dpi, 96), 0);
+            m_ListView.SendMessageW(LVM_OROSI_SETFOCUSFRAME, TRUE, 0);
         }
 
         // Background is painted by the parent via WM_PRINTCLIENT

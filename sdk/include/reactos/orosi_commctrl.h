@@ -22,6 +22,10 @@
  * list view in details view, from the top and from the bottom of the row. 0 fills the row. */
 #define LVM_OROSI_SETROWBANDINSET   (LVM_FIRST + 0xF2)
 
+/* wParam TRUE: a themed list view frames the focused item with a 1 px rounded rectangle in the
+ * text color while focus cues are shown, also when the item is selected. FALSE: the default. */
+#define LVM_OROSI_SETFOCUSFRAME     (LVM_FIRST + 0xF3)
+
 /* Minimum height, in pixels, of a header control. wParam is the height; 0 removes it.
  * The header is never smaller than its font height plus its border. */
 #define HDM_OROSI_SETMINHEIGHT      (HDM_FIRST + 0x40)

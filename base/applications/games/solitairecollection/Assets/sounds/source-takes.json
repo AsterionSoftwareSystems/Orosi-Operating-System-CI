@@ -1,0 +1,58 @@
+{
+  "pickup": {
+    "source": "A_single_premium_mat_#1-1796651025634.wav",
+    "sha256": "fe101cf99e77939da36588d678dd22793c539706df025c0c2662e6f38a6aeae0",
+    "start_frame": 4202,
+    "end_frame": 17667,
+    "installed_sha256": "5e54ba693f8620ab6128d89b40f7f665ad07408cfe5af7b91ab389b329e2b130"
+  },
+  "placement": {
+    "source": "A_single_playing_car_#1-1796651192029.wav",
+    "sha256": "35e392f98a97644d8cd842a7ad96d4371d46e821e877c079877d0f3fccae5529",
+    "start_frame": 5542,
+    "end_frame": 22596,
+    "installed_sha256": "2276b47b2fc3cdec92868cb0b2421a686463e04157567f54503bc704446fad78"
+  },
+  "flipping": {
+    "source": "A_single_playing_car_#1-1796651374636.wav",
+    "sha256": "f6f3d1b6f434c2892eee32dcbd3d510f209310b860e8ff11ff051af4f78acd2c",
+    "start_frame": 417,
+    "end_frame": 18037,
+    "installed_sha256": "edf56616442dc90b8a144d04b7b58d36373bcc490b66b831738f410fd1e89a47"
+  },
+  "dealing": {
+    "source": "One_playing_card_smo_#1-1796651570819.wav",
+    "sha256": "88ef01d8e7830fe07a99dbf59b14d3ccb64eeeaa9b24631195cc7d41585f24fd",
+    "start_frame": 4609,
+    "end_frame": 24538,
+    "installed_sha256": "b22e4f8acf0536b74c4737d0fc3726328737bb296ab7613f6a65be89d55a0394"
+  },
+  "invalid": {
+    "source": "A_gentle_muted_woode_#1-1796652407148.wav",
+    "sha256": "65cea89c0c8811aafadeef30d7c3991463ae1718b034e217b91cf43c05ccb06c",
+    "start_frame": 994,
+    "end_frame": 26234,
+    "installed_sha256": "0d8977612a97e794bad9a819a3c4c766bcc6166f4e53308f0495d24e25b5c02b"
+  },
+  "foundation": {
+    "source": "A_soft_playing_card__#1-1796651883810.wav",
+    "sha256": "afa29b55bc70b28cc7ea4f3e11952ee5216805d504a8792aa3a9bd809f6b8f2a",
+    "start_frame": 61,
+    "end_frame": 18518,
+    "installed_sha256": "f93d941409d8f8979737d7b2dc117679b0514246c59c3f5b6ef2211c158ff43d"
+  },
+  "undo": {
+    "source": "A_short_paper_swish__#1-1796653206300.wav",
+    "sha256": "9aada9c602e2774056730553ba68966e6de909f37c222f530bef3bc973b18ac3",
+    "start_frame": 3368,
+    "end_frame": 26321,
+    "installed_sha256": "4b449b410823342121a818f015959b4ff6737bce1f69bf0fc70cd2c083e6cb7f"
+  },
+  "victory": {
+    "source": "An_elegant_original__#3-1796653031393.wav",
+    "sha256": "c6c7438c855ad78f7b462193966b3850bac272ac84f48088f51a2de7c609a892",
+    "start_frame": 29,
+    "end_frame": 119516,
+    "installed_sha256": "10e1d294293ca4a65cd6f816624017a744f555bce991939caf052f60b5efb3de"
+  }
+}

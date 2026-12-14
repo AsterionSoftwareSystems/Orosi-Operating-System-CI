@@ -64,6 +64,7 @@ QuickLaunchShortcuts=26, Microsoft\Internet Explorer\Quick Launch
 %SystemRoot%\system32\orosi_platform\sol.exe, %SOL_TITLE%, %SOL_DESC%, 0
 %SystemRoot%\system32\orosi_platform\winmine.exe, %WINMINE_TITLE%, %WINMINE_DESC%, 0
 %SystemRoot%\system32\orosi_platform\spider.exe, %SPIDER_TITLE%, %SPIDER_DESC%, 0
+%16422%\Orosi Games\Solitaire Collection\SolitaireCollection.exe, %SOLCOLL_TITLE%, %SOLCOLL_DESC%, 0
 
 ; Links of programs an upgrade removes: "<folder section> = <link name>", deleted on upgrade when present
 [ObsoleteShortcuts]
@@ -160,6 +161,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=WineMine
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Accessibility Utility Manager
 UTILMAN_DESC=Launch Accessibility Utility Manager
 IEXPLORE_TITLE=Wine Internet Explorer
@@ -238,6 +241,8 @@ WINMINE_TITLE=Минички
 WINMINE_DESC=Минички
 SPIDER_TITLE=Пасианс „Паяк“
 SPIDER_DESC=Пасианс „Паяк“
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0404]
 ACCESSORIES=附屬應用程式
@@ -313,6 +318,8 @@ WINMINE_TITLE=踩地雷
 WINMINE_DESC=啟動並遊玩踩地雷
 SPIDER_TITLE=連環新接龍
 SPIDER_DESC=啟動並遊玩連環新接龍
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=協助工具管理員
 UTILMAN_DESC=啟動協助工具管理員
 IEXPLORE_TITLE=Wine Internet Explorer
@@ -389,6 +396,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=Spustit WineMine
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0407]
 ACCESSORIES=Zubehör
@@ -464,6 +473,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=WineMine
 SPIDER_TITLE=Spider Solitär
 SPIDER_DESC=Spider Solitär
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Eingabehilfen-Manager
 UTILMAN_DESC=Eingabehilfen-Manager starten
 
@@ -538,6 +549,8 @@ WINMINE_TITLE=Ναρκαλιευτής
 WINMINE_DESC=Ναρκαλιευτής
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0a]
 ACCESSORIES=Accesorios
@@ -615,6 +628,8 @@ WINMINE_TITLE=Buscaminas
 WINMINE_DESC=Jugar al popular juego en el que se debe despejar un campo de minas sin detonar ninguna
 SPIDER_TITLE=Solitario Spider
 SPIDER_DESC=Jugar al popular juego de cartas de un sólo jugador
+SOLCOLL_TITLE=Colección de solitarios
+SOLCOLL_DESC=Jugar a Klondike, Spider, FreeCell, Pirámide y TriPeaks
 UTILMAN_TITLE=Herramientas de Accesibilidad
 UTILMAN_DESC=Gestiona las Herramientas de Accesibilidad y su interacción con el sistema
 
@@ -692,6 +707,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=WineMine
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.040C]
 ACCESSORIES=Accessoires
@@ -767,6 +784,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=WineMine
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Gestionnaire d'utilitaires d'accessibilité
 UTILMAN_DESC=Lance le gestionnaire d'utilitaires d'accessibilité
 IEXPLORE_TITLE=Wine Internet Explorer
@@ -843,6 +862,8 @@ WINMINE_TITLE=שולה המוקשים
 WINMINE_DESC=שולה המוקשים
 SPIDER_TITLE=סוליטייר עכביש
 SPIDER_DESC=סוליטייר עכביש
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=מנהל כלי הנגישות
 UTILMAN_DESC=הפעל את מנהל כלי הנגישות
 
@@ -920,6 +941,8 @@ WINMINE_TITLE=Aknakereső
 WINMINE_DESC=Aknakereső
 SPIDER_TITLE=Fekete Özvegy
 SPIDER_DESC=Fekete Özvegy
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Kisegítő lehetőségek kezelő
 UTILMAN_DESC=Kisegítő lehetőségek kezelő indítása
 
@@ -994,6 +1017,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=Buka WineMine
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Buka Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0410]
 ACCESSORIES=Accessori
@@ -1069,6 +1094,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=Campo minato
 SPIDER_TITLE=Spider
 SPIDER_DESC=Spider
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0411]
 ACCESSORIES=アクセサリ
@@ -1141,6 +1168,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=WineMine
 SPIDER_TITLE=スパイダ ソリティア
 SPIDER_DESC=スパイダ ソリティア
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0413]
 ACCESSORIES=Accessories
@@ -1216,6 +1245,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=WineMine
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0414]
 ACCESSORIES=Tilbehør
@@ -1288,6 +1319,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=Minnesveiper
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0415]
 ACCESSORIES=Akcesoria
@@ -1363,6 +1396,8 @@ WINMINE_TITLE=Saper
 WINMINE_DESC=Saper
 SPIDER_TITLE=Pasjans Pająk
 SPIDER_DESC=Pasjans Pająk
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Menedżer narzędzi ułatwienia dostępu
 UTILMAN_DESC=Uruchom Menedżer narzędzi ułatwienia dostępu
 
@@ -1440,6 +1475,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=WineMine
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0816]
 ACCESSORIES=Acessórios
@@ -1515,6 +1552,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=WineMine
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Spider Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0418]
 ACCESSORIES=Accesorii
@@ -1590,6 +1629,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=Descoperiți pătratele albe și evitați-le pe cele care ascund mine ascunse în acest joc simplu de memorie și raționament. Dacă faceți clic pe o mină, jocul se termină
 SPIDER_TITLE=Spider Solitaire
 SPIDER_DESC=Obiectivul jocului de Spider Solitaire este eliminarea cărților din joc în cât mai puține mutări. Ordonați cărțile de la popă și până la as, în aceeași culoare, pentru a le elimina
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0419]
 ACCESSORIES=Стандартные
@@ -1665,6 +1706,8 @@ WINMINE_TITLE=Сапёр
 WINMINE_DESC=Сапёр
 SPIDER_TITLE=Пасьянс Паук
 SPIDER_DESC=Пасьянс Паук
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Диспетчер служебных программ
 UTILMAN_DESC=Обеспечивает запуск и настройку программ поддержки специальных возможностей
 
@@ -1739,6 +1782,8 @@ WINMINE_TITLE=Míny
 WINMINE_DESC=Míny
 SPIDER_TITLE=Pavúčí solitér
 SPIDER_DESC=Pavúčí solitér
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.041f]
 ACCESSORIES=Donatılar
@@ -1814,6 +1859,8 @@ WINMINE_TITLE=Mayın Tarlası
 WINMINE_DESC=Mayın Tarlası
 SPIDER_TITLE=Örümcek Solitaire
 SPIDER_DESC=Örümcek Solitaire
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Erişilebilirlik Araçları Yöneticisi
 UTILMAN_DESC=Erişilebilirlik Araçları Yöneticisi'ni başlat
 IEXPLORE_TITLE=Wine Internet Explorer
@@ -1893,6 +1940,8 @@ WINMINE_TITLE=WineMine
 WINMINE_DESC=Сапер
 SPIDER_TITLE=Пас'янс Павук
 SPIDER_DESC=Пас'янс Павук
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Диспетчер службових програм
 UTILMAN_DESC=Забезпечує запуск і настройку програм підтримки спеціальних можливостей
 
@@ -1970,6 +2019,8 @@ WINMINE_TITLE=Minaren-bila
 WINMINE_DESC=Jugar al popular juego en el que se debe despejar un campo de minas sin detonar ninguna
 SPIDER_TITLE=Spider Solitarioa
 SPIDER_DESC=Jugar al popular juego de cartas de un sólo jugador
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=Irisgarritasun tresnak
 UTILMAN_DESC=Gestiona las Herramientas de Accesibilidad y su interacción con el sistema
 
@@ -2047,6 +2098,8 @@ WINMINE_TITLE=扫雷
 WINMINE_DESC=扫雷
 SPIDER_TITLE=蜘蛛纸牌
 SPIDER_DESC=蜘蛛纸牌
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 
 [Strings.0c04]
 ACCESSORIES=附屬應用程式
@@ -2122,6 +2175,8 @@ WINMINE_TITLE=踩地雷
 WINMINE_DESC=啟動並遊玩踩地雷
 SPIDER_TITLE=連環新接龍
 SPIDER_DESC=啟動並遊玩連環新接龍
+SOLCOLL_TITLE=Solitaire Collection
+SOLCOLL_DESC=Play Klondike, Spider, FreeCell, Pyramid and TriPeaks
 UTILMAN_TITLE=協助工具管理員
 UTILMAN_DESC=啟動協助工具管理員
 IEXPLORE_TITLE=Wine Internet Explorer

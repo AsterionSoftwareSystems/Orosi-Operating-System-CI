@@ -296,7 +296,7 @@ private:
         if(!loading&&failure.empty()&&active->id==Module::Policy)msg=std::to_wstring(shown.size())+L" setting(s)"+(policyFilter.on?L" · Filter On":L"");
         if(rows.size()>=4096)msg+=L" · result limit reached";
         SetWindowTextW(status,msg.c_str());NotifyWinEvent(EVENT_OBJECT_NAMECHANGE,status,OBJID_CLIENT,CHILDID_SELF);
-        if(w11){if(statusBar){if(certFrame){certStatus=loading?Text{}:certmgr::status(category,rows.size(),target.machineCertificates);SendMessageW(statusBar,SB_SETTEXTW,0,reinterpret_cast<LPARAM>(certStatus.c_str()));SendMessageW(statusBar,SB_SETTEXTW,1,reinterpret_cast<LPARAM>(L""));}
+        if(w11){if(statusBar){if(certFrame){certStatus=loading?Text{}:certmgr::status(category,shown.size(),target.machineCertificates);SendMessageW(statusBar,SB_SETTEXTW,0,reinterpret_cast<LPARAM>(certStatus.c_str()));SendMessageW(statusBar,SB_SETTEXTW,1,reinterpret_cast<LPARAM>(L""));}
             else SendMessageW(statusBar,SB_SETTEXTW,1,reinterpret_cast<LPARAM>(overview()?L"":msg.c_str()));}updateActions();}
     }
     const Row* selected(){int i=ListView_GetNextItem(list,-1,LVNI_SELECTED);return i>=0&&size_t(i)<shown.size()?&rows[shown[i]]:nullptr;}

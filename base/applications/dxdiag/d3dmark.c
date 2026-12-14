@@ -1,5 +1,5 @@
 /*
- * PROJECT:     LiberNT DirectX Diagnostic Tool
+ * PROJECT:     Orosi DirectX Diagnostic Tool
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
  * PURPOSE:     Rotating 3D Orosi logo drawn by the Direct3D tests
  * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
@@ -27,6 +27,7 @@
 #define MARK_TRIANGLES (D3DTEST_MARK_VERTEX_COUNT / 3)
 #define MARK_SCALE (2.2f / 471.0f)
 #define MARK_CAMERA_DISTANCE 4.6f
+#define MARK_WALL_MIN_DEPTH 0.09f
 #define MARK_AMBIENT 0.55f
 #define MARK_DIFFUSE 0.45f
 
@@ -111,6 +112,7 @@ typedef struct
     PD3DTEST_VERTEX Out;
     FLOAT *Depth;
     UINT Triangles;
+    BOOL Sheet;
 } MARK_STAGE;
 
 static VOID MarkVertex(MARK_STAGE *Stage, UINT Slot, const OROSI_POINT *Point, FLOAT z, FLOAT nx, FLOAT ny, FLOAT nz,
@@ -143,11 +145,28 @@ static VOID MarkTriangle(MARK_STAGE *Stage, const OROSI_POINT *P0, FLOAT Z0, FLO
     Stage->Depth[Stage->Triangles++] = Sum;
 }
 
+/*
+ * The faces of one wave layer lie in one plane and the layers are parallel, so the layers
+ * are painted in the order of their planes; sorting every triangle by its own corners mixed
+ * the layers into a saw tooth when the mark was turned.
+ */
+static VOID MarkSheetDepth(MARK_STAGE *Stage, FLOAT z)
+{
+    MARK_VECTOR Plane;
+
+    if (Stage->Sheet && Stage->Triangles)
+    {
+        Plane = MarkRotate(Stage->Frame, 0.0f, 0.0f, z);
+        Stage->Depth[Stage->Triangles - 1] = 3.0f * (Plane.z + MARK_CAMERA_DISTANCE);
+    }
+}
+
 static VOID MarkAddPart(MARK_STAGE *Stage, const OROSI_PART *Part)
 {
     const UINT16 *Loop;
     UINT i;
 
+    Stage->Sheet = Part->HalfDepth < MARK_WALL_MIN_DEPTH;
     for (i = 0; i < Part->TriangleCount; ++i)
     {
         const OROSI_POINT *P0 = &Part->Points[Part->Triangles[i * 3]];
@@ -155,10 +174,18 @@ static VOID MarkAddPart(MARK_STAGE *Stage, const OROSI_PART *Part)
         const OROSI_POINT *P2 = &Part->Points[Part->Triangles[i * 3 + 2]];
 
         MarkTriangle(Stage, P0, Part->HalfDepth, 0, 0, 1, P1, Part->HalfDepth, 0, 0, 1, P2, Part->HalfDepth, 0, 0, 1);
+        MarkSheetDepth(Stage, Part->HalfDepth);
         MarkTriangle(Stage, P0, -Part->HalfDepth, 0, 0, -1, P1, -Part->HalfDepth, 0, 0, -1, P2, -Part->HalfDepth, 0, 0, -1);
+        MarkSheetDepth(Stage, -Part->HalfDepth);
     }
 
-    /* The side walls follow the outlines of the face; the normals of the points smooth them */
+    /*
+     * The side walls follow the outlines of the face; the normals of the points smooth them.
+     * Only the frame has walls: the wave layers are thin sheets, and the zig-zag walls of
+     * their raster outlines poked dark spikes through the layers in front of them.
+     */
+    if (Part->HalfDepth < MARK_WALL_MIN_DEPTH)
+        return;
     for (Loop = Part->Loops; *Loop; Loop += *Loop + 1)
     {
         UINT Count = *Loop, k;
@@ -217,6 +244,7 @@ UINT D3DTestBuildMark(PD3DTEST_VERTEX Vertices, DWORD Elapsed, UINT Width, UINT 
     Stage.Out = Vertices + D3DTEST_MARK_VERTEX_COUNT;
     Stage.Depth = Depth;
     Stage.Triangles = 0;
+    Stage.Sheet = FALSE;
     for (i = 0; i < sizeof(OrosiParts) / sizeof(OrosiParts[0]); ++i)
         MarkAddPart(&Stage, &OrosiParts[i]);
 

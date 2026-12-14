@@ -995,7 +995,7 @@ private:
             if (tw < m_Theme.Scale(150))
                 tw = min(m_Theme.Scale(300), (int)(rc.right - left));
         }
-        if (rc.right - left < tw || tw < m_Theme.Scale(120))
+        if (rc.right - left < tw || (cells && tw < m_Theme.Scale(120)))
         {
             left = rc.left;
             top = rc.top + m_Theme.Scale(PREVIEW_HEIGHT) + (cells ? m_Theme.Scale(16) : m_Theme.Scale(44));

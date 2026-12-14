@@ -748,6 +748,9 @@ set_target_properties(libstdc++ PROPERTIES IMPORTED_LOCATION ${_llvm_libcxx})
 target_link_libraries(libstdc++ INTERFACE libsupc++ ${_cxx_runtime_crt})
 string(APPEND _reactos_cppstl_pre_include_flags
     " -I${REACTOS_LIBCXX_ROOT}/include/c++/v1")
+# For the C++ modules on msvcrt, the UCRT-only headers libc++ expects, after the classic ones. A
+# SYSTEM directory is emitted as -isystem behind every -I, so cppstl17 modules must not get it
+# this way: they take sdk/include/ucrt as a plain -I ahead of sdk/include/crt (above).
 if(EXISTS "${REACTOS_SOURCE_DIR}/sdk/include/ucrt")
     target_include_directories(libstdc++ SYSTEM INTERFACE
         "$<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:${_uses_cppstl17}>>:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")

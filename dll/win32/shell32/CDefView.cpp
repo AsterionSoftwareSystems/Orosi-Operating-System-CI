@@ -5406,7 +5406,7 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
         case LVN_GETINFOTIPW:
         {
             // The item's infotip: its IQueryInfo tip, else the default Windows one from the folder's
-            // Type, Date modified and Size columns; appended after the unfolded label the control placed
+            // Type, Size and Date modified columns; appended after the unfolded label the control placed
             NMLVGETINFOTIPW *tip = (NMLVGETINFOTIPW *)lpnmh;
             CComHeapPtr<WCHAR> text;
             pidl = _PidlByItem(tip->iItem);

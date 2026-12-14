@@ -808,6 +808,10 @@ AdvReportError(IN HWND hWnd,
 {
     LPWSTR Reason = NULL, Text;
 
+    /* the user stopped it on the object's own error dialog: nothing more to say */
+    if (hRet == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        return;
+
     FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                    NULL,
                    (HRESULT_FACILITY(hRet) == FACILITY_WIN32) ? HRESULT_CODE(hRet) : (DWORD)hRet,

@@ -1601,7 +1601,7 @@ private:
                     DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
         SetRect(&text, text.left, text.bottom, textRight, rc.bottom - m_Theme.Scale(wrap ? 6 : 16));
         canvas.Text(row.Detail.c_str(), text, m_Theme.Font(TextStyle::Body), c.TextSecondary,
-                    wrap ? (DT_WORDBREAK | DT_TOP | DT_LEFT | DT_END_ELLIPSIS) : (DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS));
+                    wrap ? (DT_WORDBREAK | DT_EDITCONTROL | DT_TOP | DT_LEFT | DT_END_ELLIPSIS) : (DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS));
     }
 
     void SetHot(BOOL account)

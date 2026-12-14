@@ -145,7 +145,7 @@ cmdSession(
     else
     {
         PrintErrorMessage(Status);
-        result = 1;
+        result = 2;
     }
 
     return result;

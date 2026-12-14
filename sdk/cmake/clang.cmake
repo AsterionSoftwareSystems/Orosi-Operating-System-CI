@@ -721,16 +721,28 @@ add_library(libunwind STATIC IMPORTED GLOBAL)
 set_target_properties(libunwind PROPERTIES IMPORTED_LOCATION ${_llvm_libunwind})
 target_link_libraries(libunwind INTERFACE libkernel32 libntdll)
 
+# libc++ is built against the UCRT headers (sdk/tools/cxx-runtime), so it is a ucrtbase client.
+# A cppstl17 module is a UCRT module: the UCRT headers ahead of the classic CRT ones, ucrtbase
+# and its startup objects, nothing from msvcrt. The other C++ modules (cppstl, cpprt) stay on
+# msvcrt, with libmsvcrt ahead of libucrtbase so every symbol both runtimes export resolves to
+# the CRT the module already uses; only the UCRT-only names reach ucrtbase.
+set(_uses_cppstl17 "$<IN_LIST:cppstl17,$<TARGET_PROPERTY:LINK_LIBRARIES>>")
+include_directories(BEFORE "$<${_uses_cppstl17}:${REACTOS_SOURCE_DIR}/sdk/include/ucrt>")
+set(_cxx_runtime_crt
+    "$<IF:${_uses_cppstl17},ucrtoldnames,oldnames>"
+    "$<$<NOT:${_uses_cppstl17}>:libmsvcrt>"
+    libucrtbase)
+
 add_library(libsupc++ STATIC IMPORTED GLOBAL)
 set_target_properties(libsupc++ PROPERTIES IMPORTED_LOCATION ${_llvm_libcxxabi})
-target_link_libraries(libsupc++ INTERFACE libunwind ${_llvm_libcxx} oldnames libucrtbase)
+target_link_libraries(libsupc++ INTERFACE libunwind ${_llvm_libcxx} ${_cxx_runtime_crt})
 if(ARM64EC_RUNTIME)
     target_link_libraries(libsupc++ INTERFACE chpe)
 endif()
 
 add_library(libstdc++ STATIC IMPORTED GLOBAL)
 set_target_properties(libstdc++ PROPERTIES IMPORTED_LOCATION ${_llvm_libcxx})
-target_link_libraries(libstdc++ INTERFACE libsupc++ oldnames libucrtbase)
+target_link_libraries(libstdc++ INTERFACE libsupc++ ${_cxx_runtime_crt})
 string(APPEND _reactos_cppstl_pre_include_flags
     " -I${REACTOS_LIBCXX_ROOT}/include/c++/v1")
 if(EXISTS "${REACTOS_SOURCE_DIR}/sdk/include/ucrt")
@@ -740,10 +752,10 @@ endif()
 
 set(CMAKE_CXX_COMPILE_OBJECT "<CMAKE_CXX_COMPILER> <DEFINES>${_reactos_cppstl_pre_include_flags} ${CLANG_RESOURCE_INCLUDE_FLAG} <INCLUDES> <FLAGS> -o <OBJECT> -c <SOURCE>")
 
-# Create our alias libraries
 add_library(cppstl ALIAS libstdc++)
-# C++17/20 modules link cppstl17; here it is the same standard library as cppstl.
-add_library(cppstl17 ALIAS libstdc++)
+add_library(cppstl17 INTERFACE)
+target_link_libraries(cppstl17 INTERFACE libstdc++ legacy_stdio_definitions
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>")
 
 else() # NOT _REACTOS_CLANG_BUILD_CONFIG
 

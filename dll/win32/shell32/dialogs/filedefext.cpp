@@ -1635,7 +1635,7 @@ public:
         /* as on Windows: the owner can be changed, and a folder can pass its
            inheritable entries down in place of its descendants' own */
         pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_EDIT_OWNER | SI_ADVANCED |
-                               (m_bDir ? (SI_CONTAINER | SI_RESET_DACL_TREE) : 0);
+                               (m_bDir ? (SI_CONTAINER | SI_RESET_DACL_TREE | SI_OWNER_RECURSE) : 0);
         pObjectInfo->hInstance = shell32_hInstance;
         pObjectInfo->pszObjectName = m_Path;
         return S_OK;
@@ -1663,8 +1663,14 @@ public:
             /* taking ownership, or giving it to another account, uses the caller's
                privileges when it holds them, as Windows does */
             HANDLE Token = EnableOwnerPrivileges();
-            Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
-                                          Owner, NULL, NULL, NULL);
+            /* Replace owner on subcontainers and objects: every descendant takes it too */
+            if (m_bDir && (SecurityInformation & SI_OWNER_RECURSE))
+                Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+                                                    Owner, NULL, NULL, NULL, FALSE,
+                                                    NULL, ProgressInvokeNever, NULL);
+            else
+                Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+                                              Owner, NULL, NULL, NULL);
             RestorePrivileges(Token);
             if (Error != ERROR_SUCCESS)
                 return HRESULT_FROM_WIN32(Error);

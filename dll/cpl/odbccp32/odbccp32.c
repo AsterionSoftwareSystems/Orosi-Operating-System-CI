@@ -29,7 +29,7 @@ CPlApplet(HWND hwndCpl,
         case CPL_INQUIRE:
             CPlInfo = (CPLINFO*)lParam2;
             CPlInfo->lData = 0;
-            CPlInfo->idIcon = 0;
+            CPlInfo->idIcon = IDI_CPLODBC;
             CPlInfo->idName = IDS_CPLNAME;
             CPlInfo->idInfo = IDS_CPLDESCRIPTION;
             return 0;

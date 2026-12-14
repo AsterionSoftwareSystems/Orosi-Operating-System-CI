@@ -1,5 +1,7 @@
 #pragma once
 
+#define IDI_CPLODBC   10
+
 #define IDD_DSNPAGE   100
 #define IDD_DRIVERS   101
 #define IDD_ABOUT     102

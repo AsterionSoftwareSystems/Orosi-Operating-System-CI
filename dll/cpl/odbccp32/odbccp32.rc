@@ -12,6 +12,8 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 #define REACTOS_STR_ORIGINAL_FILENAME "odbccp32.cpl"
 #include <reactos/version.rc>
 
+IDI_CPLODBC ICON "../../../base/applications/rapps/res/updatedb.ico"
+
 /* UTF-8 */
 #pragma code_page(65001)
 

@@ -73,7 +73,7 @@ class Window {
     UINT dpi=96;bool dark=false,transparency=true,glass=false,effectsAllowed=true;COLORREF material=0;bool spanish=false,done=false,changing=false,created=false,pinned=false,drawer=false;
     int appearance=0,base=10,width=64;
     Mode mode=Standard;
-    std::array<std::wstring,6> drafts{L"0",L"0",L"0",L"sin(x)",L"",L"1"};
+    std::array<std::wstring,6> drafts{L"",L"",L"0",L"sin(x)",L"",L"1"};
     std::array<std::wstring,6> outputs{L"0",L"0",L"0",L"",L"",L""};
     std::string exact,repeat;
     std::vector<Saved> history,memory;
@@ -448,6 +448,7 @@ class Window {
     int datePart(int id){auto s=narrow(val(id));if(s.empty())return 0;int n=0;auto r=std::from_chars(s.data(),s.data()+s.size(),n);
         if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||n<0)throw Error("Invalid interval");return n;}
     void run(){
+        if((mode==Standard||mode==Scientific)&&val(Expr).empty())set(Expr,L"0");
         std::string output;std::wstring label=val(Expr);bool numeric=true;auto expr=input();
         Saved entry{};entry.mode=mode;entry.expression=label;entry.opt=choice(Option);entry.from=choice(From);entry.to=choice(To);
         if(mode==Date){int op=choice(Option);auto a=date(FirstDate);

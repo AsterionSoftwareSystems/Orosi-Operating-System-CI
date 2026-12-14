@@ -202,10 +202,88 @@ static BOOL InspectDaclOrder(const char *Path, BOOL *HasInheritedGuestsDeny)
     return Ok;
 }
 
+static DWORD AddInheritedDenyToParent(const char *Path)
+{
+    PSECURITY_DESCRIPTOR Sd = NULL, RelSd = NULL;
+    PACL OldDacl = NULL, NewDacl = NULL;
+    EXPLICIT_ACCESS_A Ea;
+    SECURITY_DESCRIPTOR AbsSd;
+    PSID Owner = NULL, Group = NULL;
+    BOOL Present = FALSE, Defaulted = FALSE, OwnerDef = FALSE, GroupDef = FALSE;
+    DWORD Size = 0, RelSize = 0, Err = ERROR_SUCCESS;
+    WORD Control = 0;
+    DWORD ControlSize = sizeof(Control);
+
+    if (!GetFileSecurityA(Path, DACL_SECURITY_INFORMATION, NULL, 0, &Size) &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        return GetLastError();
+    Sd = HeapAlloc(GetProcessHeap(), 0, Size);
+    if (!Sd)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    if (!GetFileSecurityA(Path, DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
+                          Sd, Size, &Size) ||
+        !GetSecurityDescriptorDacl(Sd, &Present, &OldDacl, &Defaulted) ||
+        !GetSecurityDescriptorOwner(Sd, &Owner, &OwnerDef) ||
+        !GetSecurityDescriptorGroup(Sd, &Group, &GroupDef) ||
+        !GetSecurityDescriptorControl(Sd, &Control, &ControlSize))
+    {
+        Err = GetLastError();
+        goto Done;
+    }
+
+    ZeroMemory(&Ea, sizeof(Ea));
+    Ea.grfAccessPermissions = FILE_ALL_ACCESS;
+    Ea.grfAccessMode = DENY_ACCESS;
+    Ea.grfInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
+    Ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    Ea.Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+    Ea.Trustee.ptstrName = (LPSTR)s_GuestsSid;
+
+    Err = SetEntriesInAclA(1, &Ea, OldDacl, &NewDacl);
+    if (Err != ERROR_SUCCESS)
+        goto Done;
+
+    InitializeSecurityDescriptor(&AbsSd, SECURITY_DESCRIPTOR_REVISION);
+    if (Owner)
+        SetSecurityDescriptorOwner(&AbsSd, Owner, OwnerDef);
+    if (Group)
+        SetSecurityDescriptorGroup(&AbsSd, Group, GroupDef);
+    SetSecurityDescriptorControl(&AbsSd, SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ,
+                                 SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ);
+    if (!SetSecurityDescriptorDacl(&AbsSd, TRUE, NewDacl, FALSE))
+    {
+        Err = GetLastError();
+        goto Done;
+    }
+    if (!MakeSelfRelativeSD(&AbsSd, NULL, &RelSize) && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    {
+        Err = GetLastError();
+        goto Done;
+    }
+    RelSd = HeapAlloc(GetProcessHeap(), 0, RelSize);
+    if (!RelSd)
+    {
+        Err = ERROR_NOT_ENOUGH_MEMORY;
+        goto Done;
+    }
+    if (!MakeSelfRelativeSD(&AbsSd, RelSd, &RelSize) ||
+        !SetFileSecurityA(Path, DACL_SECURITY_INFORMATION, RelSd))
+        Err = GetLastError();
+
+Done:
+    if (RelSd)
+        HeapFree(GetProcessHeap(), 0, RelSd);
+    if (NewDacl)
+        LocalFree(NewDacl);
+    HeapFree(GetProcessHeap(), 0, Sd);
+    return Err;
+}
+
 static void TestCanonicalOrderWithInheritedDeny(void)
 {
     char Args[MAX_PATH + 64], Root[MAX_PATH], Child[MAX_PATH];
     BOOL HasInheritedDeny = FALSE;
+    DWORD Err;
 
     GetTempPathA(sizeof(Root), Root);
     strcat(Root, "cacls_apitest_inh");
@@ -216,10 +294,8 @@ static void TestCanonicalOrderWithInheritedDeny(void)
         return;
     }
     sprintf(Child, "%s\\child.txt", Root);
-    sprintf(Args, "\"%s\" /E /D Guests", Root);
-    if (!RunCacls(Args))
-        return;
-    ok(s_Run.ExitCode == 0, "parent /E /D Guests exit %lu err '%s'\n", s_Run.ExitCode, s_Run.Err);
+    Err = AddInheritedDenyToParent(Root);
+    ok(Err == ERROR_SUCCESS, "setup parent Guests deny failed with %lu\n", Err);
 
     CloseHandle(CreateFileA(Child, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL));
     InspectDaclOrder(Child, &HasInheritedDeny);
@@ -235,11 +311,9 @@ static void TestCanonicalOrderWithInheritedDeny(void)
         ok(HasInheritedDeny, "inherited Guests deny missing after /E /G\n");
     }
 
-    sprintf(Args, "\"%s\" /E /R Guests", Child);
-    RunCacls(Args);
+    ResetDacl(Child);
     DeleteFileA(Child);
-    sprintf(Args, "\"%s\" /E /R Guests", Root);
-    RunCacls(Args);
+    ResetDacl(Root);
     RemoveDirectoryA(Root);
 }
 

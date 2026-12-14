@@ -302,10 +302,16 @@ static INT
 AdvFindScope(IN PADV_DIALOG ad, IN UCHAR Flags)
 {
     ULONG i, n = AdvScopeCount(ad);
+    UCHAR Used = 0;
+
+    /* bits none of the object's scopes uses do not count (object inherit on a key) */
+    for (i = 0; i < n; i++)
+        Used |= AdvScopeFlags(ad, i);
+    Flags &= SCOPE_FLAGS & Used;
 
     for (i = 0; i < n; i++)
     {
-        if (AdvScopeFlags(ad, i) == (Flags & SCOPE_FLAGS))
+        if (AdvScopeFlags(ad, i) == Flags)
             return (INT)i;
     }
     return -1;

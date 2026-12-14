@@ -4347,7 +4347,9 @@ HRESULT CDefView::GetItemPropertyStore(PCUITEMID_CHILD pidl, IPropertyStore **pp
     if (m_PropCachePidl && m_PropCacheStore && ILIsEqual(m_PropCachePidl, pidlFull))
     {
         ILFree(pidlFull);
-        return m_PropCacheStore.CopyTo(ppStore);
+        *ppStore = m_PropCacheStore;
+        (*ppStore)->AddRef();
+        return S_OK;
     }
     CComPtr<IShellItem2> pItem;
     CComPtr<IPropertyStore> pStore;
@@ -4362,7 +4364,9 @@ HRESULT CDefView::GetItemPropertyStore(PCUITEMID_CHILD pidl, IPropertyStore **pp
     DropPropCache();
     m_PropCachePidl = pidlFull;
     m_PropCacheStore = pStore;
-    return m_PropCacheStore.CopyTo(ppStore);
+    *ppStore = m_PropCacheStore;
+    (*ppStore)->AddRef();
+    return S_OK;
 }
 
 HRESULT CDefView::GetPropColumnDetails(PCUITEMID_CHILD pidl, UINT FoldCol, SHELLDETAILS &sd)

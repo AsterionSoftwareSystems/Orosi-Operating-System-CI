@@ -1705,13 +1705,15 @@ public:
             RevertToSelf();
             return NULL;
         }
-        Wanted.Count = 2;
-        Wanted.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-        Wanted.Privileges[1].Attributes = SE_PRIVILEGE_ENABLED;
-        LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[0].Luid);
-        LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[1].Luid);
+        /* only the privileges the system could name go in */
+        Wanted.Count = 0;
+        if (LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+            Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+        if (LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+            Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
         /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
-        AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
+        if (Wanted.Count != 0)
+            AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
         return Token;
     }
 

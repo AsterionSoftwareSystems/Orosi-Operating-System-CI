@@ -149,3 +149,32 @@ SHCreateShellFolderViewEx(_In_ LPCSFV pcsfv, _Out_ IShellView **ppsv)
     }
     return SHCreateShellFolderView(&create, ppsv);
 }
+
+void
+DefView_InsertGroupByMenu(HMENU hMenu)
+{
+    if (!hMenu || GetMenuState(hMenu, FCIDM_SHVIEW_GROUPBY, MF_BYCOMMAND) != (UINT)-1)
+        return;
+    int pos = -1;
+    for (int i = 0, c = GetMenuItemCount(hMenu); i < c; ++i)
+    {
+        MENUITEMINFOW mii = { sizeof(mii), MIIM_ID | MIIM_SUBMENU };
+        if (GetMenuItemInfoW(hMenu, i, TRUE, &mii) && mii.hSubMenu && mii.wID == FCIDM_SHVIEW_ARRANGE)
+            pos = i;
+    }
+    if (pos < 0)
+        return;
+    WCHAR text[64];
+    if (!LoadStringW(shell32_hInstance, IDS_GROUPBY, text, _countof(text)))
+        StringCchCopyW(text, _countof(text), L"Group &by");
+    HMENU hSub = CreatePopupMenu();
+    if (!hSub)
+        return;
+    MENUITEMINFOW mii = { sizeof(mii), MIIM_ID | MIIM_STRING | MIIM_SUBMENU | MIIM_FTYPE };
+    mii.fType = MFT_STRING;
+    mii.wID = FCIDM_SHVIEW_GROUPBY;
+    mii.hSubMenu = hSub;
+    mii.dwTypeData = text;
+    if (!InsertMenuItemW(hMenu, pos + 1, TRUE, &mii))
+        DestroyMenu(hSub);
+}

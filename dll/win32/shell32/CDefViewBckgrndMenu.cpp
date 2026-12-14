@@ -307,6 +307,8 @@ CDefViewBckgrndMenu::QueryContextMenu(HMENU hMenu, UINT indexMenu, UINT idCmdFir
         DestroyMenu(hMenuPart);
         if (bDesktop)
             _ArrangeDesktopMenu(hMenu, idCmdFirst);
+        else
+            DefView_InsertGroupByMenu(hMenu);
     }
     else
     {

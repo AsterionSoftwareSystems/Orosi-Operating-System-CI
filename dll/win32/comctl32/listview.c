@@ -11598,6 +11598,29 @@ static LRESULT LISTVIEW_LButtonDown(LISTVIEW_INFO *infoPtr, WORD wKey, INT x, IN
   /* send NM_RELEASEDCAPTURE notification */
   if (!notify(infoPtr, NM_RELEASEDCAPTURE)) return 0;
 
+#ifdef __REACTOS__
+  /* a click on the header of a collapsible group folds or unfolds it */
+  if (infoPtr->bGroupView)
+  {
+    LVHITTESTINFO groupHit = { { x, y } };
+    INT iGroup = (INT)LISTVIEW_GroupHitTest(infoPtr, &groupHit);
+
+    if (iGroup >= 0 && (groupHit.flags & LVHT_EX_GROUP_HEADER))
+    {
+      GROUP_INFO *group = LISTVIEW_FindGroup(infoPtr, iGroup, NULL);
+
+      if (group && (group->state & LVGS_COLLAPSIBLE))
+      {
+        group->state ^= LVGS_COLLAPSED;
+        LISTVIEW_InvalidateGroupLayout(infoPtr);
+        LISTVIEW_UpdateScroll(infoPtr);
+        InvalidateRect(infoPtr->hwndSelf, NULL, TRUE);
+        return 0;
+      }
+    }
+  }
+#endif
+
   /* set left button down flag and record the click position */
   infoPtr->bLButtonDown = TRUE;
   infoPtr->ptClickPos = pt;
@@ -12709,6 +12732,7 @@ static LRESULT LISTVIEW_SetVersion(LISTVIEW_INFO *infoPtr, INT iVersion)
 
 #ifdef __REACTOS__
 #define GROUP_LABEL_LEFT     10
+#define GROUP_ARROW_WIDTH    16
 #define GROUP_LABEL_TOP      2
 #define GROUP_HEADER_EXTRA   6
 #define GROUP_BOTTOM_PADDING 3
@@ -13271,6 +13295,30 @@ static LRESULT LISTVIEW_GroupHitTest(const LISTVIEW_INFO *infoPtr, LVHITTESTINFO
     return -1;
 }
 
+static void LISTVIEW_DrawGroupChevron(HDC hdc, INT cx, INT cy, BOOL collapsed, COLORREF color)
+{
+    HPEN pen = CreatePen(PS_SOLID, 2, color), old;
+    POINT pts[3];
+
+    if (!pen) return;
+    if (collapsed)
+    {
+        pts[0].x = cx - 2; pts[0].y = cy - 4;
+        pts[1].x = cx + 2; pts[1].y = cy;
+        pts[2].x = cx - 2; pts[2].y = cy + 4;
+    }
+    else
+    {
+        pts[0].x = cx - 4; pts[0].y = cy - 2;
+        pts[1].x = cx;     pts[1].y = cy + 2;
+        pts[2].x = cx + 4; pts[2].y = cy - 2;
+    }
+    old = SelectObject(hdc, pen);
+    Polyline(hdc, pts, 3);
+    SelectObject(hdc, old);
+    DeleteObject(pen);
+}
+
 static void LISTVIEW_DrawGroupHeaders(const LISTVIEW_INFO *infoPtr, HDC hdc)
 {
     HTHEME theme = GetWindowTheme(infoPtr->hwndSelf);
@@ -13296,8 +13344,15 @@ static void LISTVIEW_DrawGroupHeaders(const LISTVIEW_INFO *infoPtr, HDC hdc)
         if (!IntersectRect(&tmp, &header, &clip)) continue;
 
         GetTextExtentPoint32W(hdc, text, lstrlenW(text), &size);
-        SetRect(&label, header.left + GROUP_LABEL_LEFT, header.top + GROUP_LABEL_TOP,
-                header.left + GROUP_LABEL_LEFT + size.cx, header.top + GROUP_LABEL_TOP + infoPtr->ntmHeight);
+        {
+            INT arrow = (group->state & LVGS_COLLAPSIBLE) ? GROUP_ARROW_WIDTH : 0;
+
+            SetRect(&label, header.left + GROUP_LABEL_LEFT + arrow, header.top + GROUP_LABEL_TOP,
+                    header.left + GROUP_LABEL_LEFT + arrow + size.cx, header.top + GROUP_LABEL_TOP + infoPtr->ntmHeight);
+            if (arrow)
+                LISTVIEW_DrawGroupChevron(hdc, header.left + GROUP_LABEL_LEFT + 5, (label.top + label.bottom) / 2,
+                                          (group->state & LVGS_COLLAPSED) != 0, comctl32_color.clrWindowText);
+        }
         SetRect(&line, label.right + GROUP_LABEL_LEFT, (label.top + label.bottom) / 2,
                 header.right - GROUP_LABEL_LEFT, (label.top + label.bottom) / 2 + 1);
 

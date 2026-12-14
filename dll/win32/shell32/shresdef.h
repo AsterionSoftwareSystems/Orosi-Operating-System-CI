@@ -73,6 +73,30 @@
 #define IDS_SELECT       22
 #define IDS_OPEN         23
 #define IDS_VIEW_LARGE   24
+/* Group by and the sort direction (Windows 11 menus) */
+#define IDS_GROUPBY           60200
+#define IDS_SORTBY            60201
+#define IDS_GROUP_NONE        60202
+#define IDS_SORT_ASCENDING    60203
+#define IDS_SORT_DESCENDING   60204
+#define IDS_GROUP_TODAY       60205
+#define IDS_GROUP_YESTERDAY   60206
+#define IDS_GROUP_THISWEEK    60207
+#define IDS_GROUP_LASTWEEK    60208
+#define IDS_GROUP_THISMONTH   60209
+#define IDS_GROUP_LASTMONTH   60210
+#define IDS_GROUP_THISYEAR    60211
+#define IDS_GROUP_LONGAGO     60212
+#define IDS_GROUP_UNSPECIFIED 60213
+#define IDS_GROUP_EMPTY       60214
+#define IDS_GROUP_TINY        60215
+#define IDS_GROUP_SMALL       60216
+#define IDS_GROUP_MEDIUM      60217
+#define IDS_GROUP_LARGE       60218
+#define IDS_GROUP_HUGE        60219
+#define IDS_GROUP_GIGANTIC    60220
+#define IDS_GROUP_NUMBERS     60221
+#define IDS_GROUP_SYMBOLS     60222
 #define IDS_VIEW_SMALL   25
 #define IDS_VIEW_LIST    26
 #define IDS_VIEW_DETAILS 27
@@ -973,6 +997,7 @@
 /* Shell view commands */
 #define FCIDM_SHVIEW_ARRANGE         0x7001
 #define FCIDM_SHVIEW_VIEW            0x7002
+#define FCIDM_SHVIEW_GROUPBY         0x7004
 #define FCIDM_SHVIEW_CREATELINK      0x7010
 #define FCIDM_SHVIEW_DELETE          0x7011
 #define FCIDM_SHVIEW_RENAME          0x7012

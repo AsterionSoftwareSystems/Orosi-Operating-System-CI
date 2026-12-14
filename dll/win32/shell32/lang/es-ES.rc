@@ -16,11 +16,9 @@ BEGIN
     MENUITEM "&Lista", FCIDM_SHVIEW_LISTVIEW
     MENUITEM "&Detalles", FCIDM_SHVIEW_REPORTVIEW
     MENUITEM "", -1, MFT_SEPARATOR
-    POPUP "Ordenar &iconos", FCIDM_SHVIEW_ARRANGE
+    POPUP "Ordenar &por", FCIDM_SHVIEW_ARRANGE
     BEGIN
         MENUITEM "", -1, MFT_SEPARATOR
-        MENUITEM "&Ordenar automáticamente", FCIDM_SHVIEW_AUTOARRANGE
-        MENUITEM "Alinear a la &cuadrícula", FCIDM_SHVIEW_ALIGNTOGRID
     END
 END
 
@@ -37,11 +35,9 @@ BEGIN
             MENUITEM "&Detalles", FCIDM_SHVIEW_REPORTVIEW
         END
         MENUITEM "", -1, MFT_SEPARATOR
-        POPUP "Ordenar &iconos", FCIDM_SHVIEW_ARRANGE
+        POPUP "Ordenar &por", FCIDM_SHVIEW_ARRANGE
         BEGIN
             MENUITEM "", -1, MFT_SEPARATOR
-            MENUITEM "&Ordenar automáticamente", FCIDM_SHVIEW_AUTOARRANGE
-            MENUITEM "Alinear a la &cuadrícula", FCIDM_SHVIEW_ALIGNTOGRID
         END
         MENUITEM "A&ctualizar", FCIDM_SHVIEW_REFRESH
         MENUITEM "", -1, MFT_SEPARATOR
@@ -195,7 +191,7 @@ BEGIN
     LTEXT "", IDC_ABOUT_APPNAME, 34, 56, 252, 10, SS_NOPREFIX
     LTEXT "", IDC_ABOUT_VERSION, 34, 67, 252, 20, SS_NOPREFIX
     LTEXT "© 2026 Leeway Open Software", IDC_STATIC, 34, 89, 252, 10, SS_NOPREFIX
-    LTEXT "Basado en ReactOS © 1996–2026", IDC_STATIC, 34, 100, 252, 10, SS_NOPREFIX
+    LTEXT "Basado en ReactOS © 1996-2026", IDC_STATIC, 34, 100, 252, 10, SS_NOPREFIX
     LTEXT "", IDC_ABOUT_OTHERSTUFF, 34, 112, 252, 18, SS_NOPREFIX
     CONTROL "Orosi es software libre: puede usarlo, copiarlo, compartirlo y modificarlo según los <A>términos de licencia de Orosi</A>. Se entrega sin ninguna garantía.", IDC_ABOUT_LICENSE, "SysLink", WS_TABSTOP, 34, 133, 252, 26
     LTEXT "Este producto está licenciado a:", IDC_ABOUT_REG_TO, 34, 163, 252, 10
@@ -799,6 +795,29 @@ BEGIN
     IDS_ABOUT_VERSION_STRING "Versión %S\r\nCompilación del SO %S"
 
     /* context menus */
+    IDS_GROUPBY "Agrupar &por"
+    IDS_SORTBY "Ordenar &por"
+    IDS_GROUP_NONE "(Ninguno)"
+    IDS_SORT_ASCENDING "&Ascendente"
+    IDS_SORT_DESCENDING "&Descendente"
+    IDS_GROUP_TODAY "Hoy"
+    IDS_GROUP_YESTERDAY "Ayer"
+    IDS_GROUP_THISWEEK "Anteriormente esta semana"
+    IDS_GROUP_LASTWEEK "La semana pasada"
+    IDS_GROUP_THISMONTH "Anteriormente este mes"
+    IDS_GROUP_LASTMONTH "El mes pasado"
+    IDS_GROUP_THISYEAR "Anteriormente este año"
+    IDS_GROUP_LONGAGO "Hace mucho tiempo"
+    IDS_GROUP_UNSPECIFIED "Sin especificar"
+    IDS_GROUP_EMPTY "Vacío"
+    IDS_GROUP_TINY "Diminuto (0 - 10 KB)"
+    IDS_GROUP_SMALL "Pequeño (10 - 100 KB)"
+    IDS_GROUP_MEDIUM "Mediano (100 KB - 1 MB)"
+    IDS_GROUP_LARGE "Grande (1 - 16 MB)"
+    IDS_GROUP_HUGE "Enorme (16 - 128 MB)"
+    IDS_GROUP_GIGANTIC "Gigantesco (> 128 MB)"
+    IDS_GROUP_NUMBERS "0-9"
+    IDS_GROUP_SYMBOLS "&&"
     IDS_VIEW_LARGE "Iconos &grandes"
     IDS_VIEW_SMALL "Iconos &pequeños"
     IDS_VIEW_LIST "&Lista"

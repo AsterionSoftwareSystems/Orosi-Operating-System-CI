@@ -41,6 +41,9 @@ typedef struct _WINE_PROVIDERSTORE
     PFN_CERT_STORE_PROV_WRITE_CTL   provWriteCtl;
     PFN_CERT_STORE_PROV_DELETE_CTL  provDeleteCtl;
     PFN_CERT_STORE_PROV_CONTROL     provControl;
+    PFN_CERT_STORE_PROV_SET_CERT_PROPERTY provSetCertProperty;
+    PFN_CERT_STORE_PROV_SET_CRL_PROPERTY  provSetCrlProperty;
+    PFN_CERT_STORE_PROV_SET_CTL_PROPERTY  provSetCtlProperty;
 } WINE_PROVIDERSTORE;
 
 static void ProvStore_addref(WINECRYPT_CERTSTORE *store)
@@ -270,6 +273,35 @@ static BOOL ProvStore_deleteCTL(WINECRYPT_CERTSTORE *store, context_t *ctl)
     return ret;
 }
 
+BOOL CRYPT_ProvStoreContextPropertyChanged(WINECRYPT_CERTSTORE *store,
+ DWORD contextType, const void *context, DWORD dwPropId, DWORD dwFlags,
+ const void *pvData)
+{
+    WINE_PROVIDERSTORE *ps = (WINE_PROVIDERSTORE*)store;
+
+    TRACE("(%p, %ld, %p, %ld)\n", store, contextType, context, dwPropId);
+
+    switch (contextType)
+    {
+    case CERT_STORE_CERTIFICATE_CONTEXT:
+        if (ps->provSetCertProperty)
+            return ps->provSetCertProperty(ps->hStoreProv, context, dwPropId,
+             dwFlags, pvData);
+        break;
+    case CERT_STORE_CRL_CONTEXT:
+        if (ps->provSetCrlProperty)
+            return ps->provSetCrlProperty(ps->hStoreProv, context, dwPropId,
+             dwFlags, pvData);
+        break;
+    case CERT_STORE_CTL_CONTEXT:
+        if (ps->provSetCtlProperty)
+            return ps->provSetCtlProperty(ps->hStoreProv, context, dwPropId,
+             dwFlags, pvData);
+        break;
+    }
+    return TRUE;
+}
+
 static BOOL ProvStore_control(WINECRYPT_CERTSTORE *cert_store, DWORD dwFlags, DWORD dwCtrlType, void const *pvCtrlPara)
 {
     WINE_PROVIDERSTORE *store = (WINE_PROVIDERSTORE*)cert_store;
@@ -368,6 +400,15 @@ WINECRYPT_CERTSTORE *CRYPT_ProvCreateStore(DWORD dwFlags,
              CERT_STORE_PROV_CONTROL_FUNC];
         else
             ret->provControl = NULL;
+        ret->provSetCertProperty = pProvInfo->cStoreProvFunc >
+         CERT_STORE_PROV_SET_CERT_PROPERTY_FUNC ?
+         pProvInfo->rgpvStoreProvFunc[CERT_STORE_PROV_SET_CERT_PROPERTY_FUNC] : NULL;
+        ret->provSetCrlProperty = pProvInfo->cStoreProvFunc >
+         CERT_STORE_PROV_SET_CRL_PROPERTY_FUNC ?
+         pProvInfo->rgpvStoreProvFunc[CERT_STORE_PROV_SET_CRL_PROPERTY_FUNC] : NULL;
+        ret->provSetCtlProperty = pProvInfo->cStoreProvFunc >
+         CERT_STORE_PROV_SET_CTL_PROPERTY_FUNC ?
+         pProvInfo->rgpvStoreProvFunc[CERT_STORE_PROV_SET_CTL_PROPERTY_FUNC] : NULL;
     }
     return (WINECRYPT_CERTSTORE*)ret;
 }

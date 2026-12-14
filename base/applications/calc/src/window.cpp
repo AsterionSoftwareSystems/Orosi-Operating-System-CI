@@ -29,8 +29,6 @@ using namespace orosi;
 constexpr const wchar_t* kBackdropProps[]={L"ReactOS.Dwm.SystemBackdropType",L"ReactOS.Dwm.BackdropOpacity",L"ReactOS.Dwm.BackdropColor",
     L"ReactOS.Dwm.BackdropColorization",L"ReactOS.Dwm.BackdropRegion",L"ReactOS.Dwm.ContentBackdrop"};
 #endif
-// Glass opacity per mode. The compositor treats every pixel near the material as glass, so faces cannot be made solid in dark; opacity hides the windows behind.
-constexpr int kGlassOpacityLight=246,kGlassOpacityDark=242;
 constexpr const wchar_t* kSettingsKey=L"Software\\Orosi\\Calculator";
 enum Mode { Standard,Scientific,Programmer,Graphing,Date,Convert };
 enum Id { Transparency=110,ModeBox=2001,Expr,Result,Option,From,To,Panel,List,Recall,Remove,ClearList,Copy,Paste,Run,
@@ -160,7 +158,8 @@ class Window {
         glass=false;
         if(want){
             COLORREF fill=0;int opacity=0;
-            if(loadMaterial(fill,opacity)&&setBackdrop(fill,dark?kGlassOpacityDark:kGlassOpacityLight)){glass=true;material=fill;}
+            clearBackdrop(); // the shared helper keeps an earlier colorization key, which would be the old theme's
+            if(loadMaterial(fill,opacity)&&setBackdrop(fill,opacity)){glass=true;material=fill;}
         }
         if(!glass)clearBackdrop();
         int type=want?2:1;DwmSetWindowAttribute(h,38,&type,sizeof(type)); // DWMWA_SYSTEMBACKDROP_TYPE: DWMSBT_MAINWINDOW or DWMSBT_NONE
@@ -186,7 +185,7 @@ class Window {
         if(bg)DeleteObject(bg);bg=CreateSolidBrush(glass?material:dark?RGB(32,32,32):highContrast?GetSysColor(COLOR_3DFACE):RGB(243,243,243));
         for(HWND c=GetWindow(h,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT))
             SetWindowTheme(c,dark?L"DarkMode_Explorer":L"Explorer",nullptr);
-        RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+        RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
     void init(){
         spanish=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_SPANISH;
@@ -260,6 +259,13 @@ class Window {
         }
         loadSettings();fonts();theme();created=true;configure();SetFocus(get(Expr));msg(Expr,EM_SETSEL,-1,-1);
     }
+    bool caretHidden=false;
+    void caret(HWND w,bool focused){
+        if(!focused)caretHidden=false; // the caret is destroyed with the focus
+        const bool hide=focused&&(mode==Standard||mode==Scientific)&&GetWindowTextLengthW(w)==0;
+        if(hide&&!caretHidden){HideCaret(w);caretHidden=true;}
+        else if(!hide&&caretHidden){ShowCaret(w);caretHidden=false;}
+    }
     static LRESULT CALLBACK editProc(HWND w,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
         auto self=reinterpret_cast<Window*>(data);
         if(m==WM_GETDLGCODE)return DefSubclassProc(w,m,wp,lp)|DLGC_WANTCHARS;
@@ -270,7 +276,10 @@ class Window {
         }
         if(m==WM_CHAR&&self->done&&((wp>='0'&&wp<='9')||wp=='.'||wp=='('))
             SendMessageW(w,EM_SETSEL,0,-1);
-        return DefSubclassProc(w,m,wp,lp);
+        auto r=DefSubclassProc(w,m,wp,lp);
+        if(m==WM_SETFOCUS||m==WM_KILLFOCUS||m==WM_SETTEXT||m==WM_CHAR||m==WM_KEYDOWN||m==WM_PASTE||m==WM_CUT||m==WM_CLEAR||m==WM_UNDO||m==EM_REPLACESEL)
+            self->caret(w,m!=WM_KILLFOCUS&&GetFocus()==w); // an empty expression line shows no caret, as in Windows Calculator
+        return r;
     }
     static LRESULT CALLBACK graphProc(HWND w,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
         auto& self=*reinterpret_cast<Window*>(data);
@@ -331,7 +340,7 @@ class Window {
         }
         for(size_t i=0;i<keys.size();++i)
             if(i>=previousKeys.size()||keys[i]!=previousKeys[i])set(KeyFirst+int(i),keys[i]);
-        set(ModeMenu,val(ModeBox));set(Expr,drafts[mode]);status(outputs[mode]);
+        set(ModeMenu,val(ModeBox));set(Expr,drafts[mode]);status(outputs[mode]);caret(get(Expr),GetFocus()==get(Expr));
         set(Run,mode==Graphing?tr(L"Plot",L"Graficar"):L"=");
         set(ExprLabel,mode==Graphing?tr(L"Functions   y=f(x)   ·   separate with |",L"Funciones   y=f(x)   ·   separar con |"):
             mode==Convert?tr(L"Quantity",L"Cantidad"):tr(L"Expression",L"Expresión"));

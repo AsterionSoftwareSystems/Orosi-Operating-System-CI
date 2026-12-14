@@ -452,6 +452,7 @@ private:
     };
     CSimpleArray<COMPUTER_TILE> m_ComputerTiles;
     bool                      m_ExplorerMaterialActive;
+    DWORD                     m_DetailsCompactMode;
     COLORREF                  m_ExplorerMaterialBack;
     INT                       m_ExplorerMaterialOpacity;
     HWND                      m_ExplorerBackdropWindow;
@@ -616,6 +617,7 @@ public:
     void CheckToolbar();
     BOOL CreateList();
     void UpdateListColors();
+    void UpdateDetailsMetrics(BOOL bForce);
     BOOL InitList();
     static INT CALLBACK ListViewCompareItems(LPARAM lParam1, LPARAM lParam2, LPARAM lpData);
 
@@ -991,6 +993,7 @@ CDefView::CDefView() :
     m_IsComputerFolder(false),
     m_ComputerNeedsFinalArrange(false),
     m_ExplorerMaterialActive(false),
+    m_DetailsCompactMode(MAXDWORD),
     m_ExplorerMaterialBack(0),
     m_ExplorerMaterialOpacity(255),
     m_ExplorerBackdropWindow(NULL),
@@ -2046,26 +2049,42 @@ void CDefView::UpdateListColors()
         SetWindowTheme(m_ListView, DefViewIsDark() ? L"DarkMode_Explorer" : L"Explorer", NULL);
         SetWindowTheme(ListView_GetHeader(m_ListView.m_hWnd), DefViewIsDark() ? L"DarkMode_ItemsView" : NULL, NULL);
 
-        /* Details view proportions of Windows 11 File Explorer, measured at 96 dpi on the W11 guest
-         * (informes/EXPLORER-PROPORTIONS.md): 28 px rows with Compact view off, 21 px with it on
-         * (HKCU ...\Explorer\Advanced UseCompactMode), and a 25 px column header in both. The classic
-         * list view row was the font height plus 1 (17 px) and the header the font height plus 4 (20 px). */
-        {
-            HDC hdcList = ::GetDC(m_ListView);
-            const int dpi = hdcList ? GetDeviceCaps(hdcList, LOGPIXELSY) : 96;
-            if (hdcList)
-                ::ReleaseDC(m_ListView, hdcList);
-            DWORD dwCompact = 0, cbCompact = sizeof(dwCompact);
-            SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
-                        L"UseCompactMode", NULL, &dwCompact, &cbCompact);
-            /* the header first: the row message lays the header out again */
-            ::SendMessageW(ListView_GetHeader(m_ListView.m_hWnd), HDM_OROSI_SETMINHEIGHT, MulDiv(25, dpi, 96), 0);
-            m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(dwCompact ? 21 : 28, dpi, 96), 0);
-        }
+        UpdateDetailsMetrics(TRUE);
 
         // Background is painted by the parent via WM_PRINTCLIENT
         m_ListView.SetExtendedListViewStyle(LVS_EX_TRANSPARENTBKGND, LVS_EX_TRANSPARENTBKGND);
     }
+}
+
+/* Details view proportions of Windows 11 File Explorer, measured at 96 dpi on the W11 guest
+ * (informes/EXPLORER-PROPORTIONS.md): 28 px rows with Compact view off, 21 px with it on
+ * (HKCU ...\Explorer\Advanced UseCompactMode), and a 25 px column header in both. The classic
+ * list view row was the font height plus 1 (17 px) and the header the font height plus 4 (20 px).
+ * Without bForce, only a change of UseCompactMode is applied (WM_SETTINGCHANGE). */
+void CDefView::UpdateDetailsMetrics(BOOL bForce)
+{
+    if (!m_ListView.IsWindow() || (m_FolderSettings.fFlags & FWF_DESKTOP))
+        return;
+
+    DWORD dwCompact = 0, cbCompact = sizeof(dwCompact);
+    if (SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                    L"UseCompactMode", NULL, &dwCompact, &cbCompact) != ERROR_SUCCESS)
+        dwCompact = 0;
+    dwCompact = !!dwCompact;
+    if (!bForce && dwCompact == m_DetailsCompactMode)
+        return;
+    m_DetailsCompactMode = dwCompact;
+
+    HDC hdcList = ::GetDC(m_ListView);
+    const int dpi = hdcList ? GetDeviceCaps(hdcList, LOGPIXELSY) : 96;
+    if (hdcList)
+        ::ReleaseDC(m_ListView, hdcList);
+    /* the header first: the row message lays the header out again */
+    ::SendMessageW(ListView_GetHeader(m_ListView.m_hWnd), HDM_OROSI_SETMINHEIGHT, MulDiv(25, dpi, 96), 0);
+    m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(dwCompact ? 21 : 28, dpi, 96), 0);
+    m_ListView.SendMessageW(LVM_OROSI_SETREPORTTOPGAP, MulDiv(dwCompact ? 6 : 4, dpi, 96), 0);
+    m_ListView.SendMessageW(LVM_OROSI_SETROWBANDINSET, dwCompact ? 0 : MulDiv(2, dpi, 96), 0);
+    m_ListView.SendMessageW(LVM_OROSI_SETFOCUSFRAME, TRUE, 0);
 }
 
 // adds all needed columns to the shellview
@@ -5479,6 +5498,10 @@ LRESULT CDefView::OnSettingChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL 
     /* "Always show icons, never thumbnails" (SHELLSTATE fIconsOnly) */
     if (wParam == 0)
         UpdateThumbnailMode();
+
+    /* Compact view (UseCompactMode) applies to open windows, as on Windows 11 */
+    if (wParam == 0)
+        UpdateDetailsMetrics(FALSE);
 
     UINT ListExMask = LVS_EX_TRACKSELECT | LVS_EX_ONECLICKACTIVATE;
     UINT ListExBits = GetItemActivateFlags();

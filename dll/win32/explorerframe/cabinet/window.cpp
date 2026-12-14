@@ -2246,17 +2246,25 @@ CCabinetWindow::CreateNavigationPane()
         CabinetPalette palette;
 
         if (tree)
-        {
-            // Windows 11 rows are 32 px at 100%, 24 px with the Compact view option
-            DWORD Compact = 0, Size = sizeof(Compact);
-
-            RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
-                         L"UseCompactMode", RRF_RT_REG_DWORD, NULL, &Compact, &Size);
-            TreeView_SetItemHeight(tree, max(Scale(Compact ? 24 : 32), TreeView_GetItemHeight(tree)));
-        }
+            SetNavigationRowHeight();
         CabinetGetPalette(&palette);
         SetNavigationBackground(palette.Body);
     }
+}
+
+void
+CCabinetWindow::SetNavigationRowHeight()
+{
+    HWND tree = m_NavigationWindow ? FindWindowExW(m_NavigationWindow, NULL, WC_TREEVIEWW, NULL) : NULL;
+    DWORD Compact = 0, Size = sizeof(Compact);
+
+    if (!tree)
+        return;
+    // Windows 11 rows are 32 px at 100%, 24 px with the Compact view option
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                 L"UseCompactMode", RRF_RT_REG_DWORD, NULL, &Compact, &Size);
+    TreeView_SetItemHeight(tree, -1);
+    TreeView_SetItemHeight(tree, max(Scale(Compact ? 24 : 32), TreeView_GetItemHeight(tree)));
 }
 
 void
@@ -4275,6 +4283,9 @@ CCabinetWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                 ApplyCabinetDarkMode(m_hwnd, m_Status, m_DetailsList);
                 RefreshGlyphs();
             }
+            /* Compact view (UseCompactMode) applies to open windows, as on Windows 11 */
+            if (msg == WM_SETTINGCHANGE && !wParam)
+                SetNavigationRowHeight();
             /* A folder was pinned to or unpinned from Quick access (quickaccesspins.h) */
             /* Rebuilt later: the change may come from a verb invoked on one of the pane's own roots */
             if (msg == WM_SETTINGCHANGE && lParam && !lstrcmpiW((LPCWSTR)lParam, QUICKACCESS_CHANGED) && m_Navigation)

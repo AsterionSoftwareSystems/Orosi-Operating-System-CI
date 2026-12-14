@@ -43,6 +43,7 @@ TODO:
 
 #include <atlwin.h>
 #include <ui/rosctrls.h>
+#include <orosi_commctrl.h>
 #include <perhist.h>
 #include <uxtheme.h>
 #include <vssym32.h>
@@ -2044,6 +2045,23 @@ void CDefView::UpdateListColors()
         /* Classic controls stay light; a dark folder view asks for the dark items and column header */
         SetWindowTheme(m_ListView, DefViewIsDark() ? L"DarkMode_Explorer" : L"Explorer", NULL);
         SetWindowTheme(ListView_GetHeader(m_ListView.m_hWnd), DefViewIsDark() ? L"DarkMode_ItemsView" : NULL, NULL);
+
+        /* Details view proportions of Windows 11 File Explorer, measured at 96 dpi on the W11 guest
+         * (informes/EXPLORER-PROPORTIONS.md): 28 px rows with Compact view off, 21 px with it on
+         * (HKCU ...\Explorer\Advanced UseCompactMode), and a 25 px column header in both. The classic
+         * list view row was the font height plus 1 (17 px) and the header the font height plus 4 (20 px). */
+        {
+            HDC hdcList = ::GetDC(m_ListView);
+            const int dpi = hdcList ? GetDeviceCaps(hdcList, LOGPIXELSY) : 96;
+            if (hdcList)
+                ::ReleaseDC(m_ListView, hdcList);
+            DWORD dwCompact = 0, cbCompact = sizeof(dwCompact);
+            SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                        L"UseCompactMode", NULL, &dwCompact, &cbCompact);
+            /* the header first: the row message lays the header out again */
+            ::SendMessageW(ListView_GetHeader(m_ListView.m_hWnd), HDM_OROSI_SETMINHEIGHT, MulDiv(25, dpi, 96), 0);
+            m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(dwCompact ? 21 : 28, dpi, 96), 0);
+        }
 
         // Background is painted by the parent via WM_PRINTCLIENT
         m_ListView.SetExtendedListViewStyle(LVS_EX_TRANSPARENTBKGND, LVS_EX_TRANSPARENTBKGND);

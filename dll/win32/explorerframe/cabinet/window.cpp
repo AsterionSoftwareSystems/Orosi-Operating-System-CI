@@ -2687,6 +2687,23 @@ CCabinetWindow::OnDefaultCommand(IShellView *view)
     return S_FALSE;
 }
 
+bool
+CCabinetWindow::NavigationItemHasPin(const NSTCCUSTOMDRAW *item)
+{
+    UINT index;
+    int order;
+
+    if (!item || !item->psi || item->iLevel)
+        return false;
+    for (index = 0; index < m_PinnedCount && index < m_NavigationRootCount; index++)
+    {
+        if (m_NavigationRoots[index] == item->psi ||
+            (SUCCEEDED(m_NavigationRoots[index]->Compare(item->psi, SICHINT_CANONICAL, &order)) && !order))
+            return true;
+    }
+    return false;
+}
+
 void
 CCabinetWindow::PaintNavigationItem(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW *item)
 {

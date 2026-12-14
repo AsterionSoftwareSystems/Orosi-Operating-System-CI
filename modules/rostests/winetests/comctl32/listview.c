@@ -1733,7 +1733,7 @@ static void test_setcolumn_subitem(void)
     hdi.mask = HDI_LPARAM;
     rc = SendMessageA(header, HDM_GETITEMA, 1, (LPARAM)&hdi);
     expect(TRUE, rc);
-    ok(hdi.lParam == 1, "got lParam %Id\n", hdi.lParam);
+    ok(hdi.lParam == 1, "got lParam %Id\n", (ptrdiff_t)hdi.lParam);
 
     memset(&column, 0, sizeof(column));
     column.mask = LVCF_SUBITEM | LVCF_TEXT;

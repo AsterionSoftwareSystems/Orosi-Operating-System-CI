@@ -818,6 +818,13 @@
 #define IDS_VISUAL_EFFECTS_DESC        1032
 #define IDS_CURRENT_THEME              1033
 #define IDS_CURRENT_THEME_DESC         1034
+#define IDS_SAVE_THEME                 1035
+#define IDS_SAVE_THEME_DESC            1036
+#define IDS_SAVE                       1037
+#define IDS_MORE_THEMES                1038
+#define IDS_MORE_THEMES_DESC           1039
+#define IDS_BROWSE_THEMES              1040
+#define IDS_CUSTOM_THEME               1041
 #define IDS_PAGE_UAC                   1001
 #define IDS_UAC_STATE                  1002
 #define IDS_UAC_ON                     1003

@@ -733,9 +733,9 @@ OnOk(HWND hwndDlg)
 /* Property page dialog callback */
 INT_PTR
 CALLBACK
-HardProfDlgProc([[maybe_unused]] HWND hwndDlg,
+HardProfDlgProc(HWND hwndDlg,
                 UINT uMsg,
-                [[maybe_unused]] WPARAM wParam,
+                WPARAM wParam,
                 [[maybe_unused]] LPARAM lParam)
 {
     PPROFILEDATA pProfileData;

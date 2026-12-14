@@ -635,9 +635,10 @@ ShowAdministrator(HWND parent)
     }
 
     psh.dwSize = sizeof(psh);
-    psh.dwFlags = PSH_PROPSHEETPAGE | PSH_NOAPPLYNOW;
+    psh.dwFlags = PSH_PROPSHEETPAGE | PSH_NOAPPLYNOW | PSH_USEICONID;
     psh.hwndParent = parent;
     psh.hInstance = hApplet;
+    psh.pszIcon = MAKEINTRESOURCEW(IDI_CPLODBC);
     psh.pszCaption = MAKEINTRESOURCEW(IDS_ADMINTITLE);
     psh.nPages = _countof(pages);
     psh.ppsp = psp;

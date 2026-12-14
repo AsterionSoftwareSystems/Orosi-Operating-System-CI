@@ -1,5 +1,6 @@
 
 spec2def(odbccp32i.cpl odbccp32.spec)
+add_rc_deps(odbccp32.rc ${REACTOS_SOURCE_DIR}/base/applications/rapps/res/updatedb.ico)
 
 add_library(odbccp32i MODULE
     admin.c

@@ -1593,7 +1593,10 @@ const GUID IID_FileSecurityInformation =
 GENERIC_MAPPING FileGenericMapping =
     { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
 
-class CFileSecurityInformation : public ISecurityInformation
+const GUID IID_FileSecurityObjectTypeInfo =
+    { 0xfc3066eb, 0x79ef, 0x444b, { 0x91, 0x11, 0xd1, 0x8a, 0x75, 0xeb, 0xf2, 0xfa } };
+
+class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo
 {
     LONG m_Refs;
     WCHAR m_Path[MAX_PATH];
@@ -1614,6 +1617,13 @@ public:
             AddRef();
             return S_OK;
         }
+        /* where the inherited entries come from, for the Inherited from column */
+        if (IsEqualIID(riid, IID_FileSecurityObjectTypeInfo))
+        {
+            *ppv = static_cast<ISecurityObjectTypeInfo *>(this);
+            AddRef();
+            return S_OK;
+        }
         *ppv = NULL;
         return E_NOINTERFACE;
     }
@@ -1629,10 +1639,62 @@ public:
         return Refs;
     }
 
+    STDMETHODIMP GetInheritSource(SECURITY_INFORMATION si, PACL pACL, PINHERITED_FROM *ppInheritArray) override
+    {
+        PINHERITED_FROM Array, Result;
+        SIZE_T Size;
+        LPWSTR Strings;
+        DWORD Error, i;
+
+        *ppInheritArray = NULL;
+        Size = pACL->AceCount * sizeof(INHERITED_FROM);
+        Array = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Size ? Size : sizeof(INHERITED_FROM));
+        if (!Array)
+            return E_OUTOFMEMORY;
+        Error = GetInheritanceSourceW(m_Path, SE_FILE_OBJECT, si, m_bDir, NULL, 0, pACL, NULL,
+                                      &FileGenericMapping, Array);
+        if (Error == ERROR_SUCCESS)
+        {
+            /* one LocalAlloc block, the names after the array, as the caller frees it */
+            for (i = 0; i < pACL->AceCount; i++)
+            {
+                if (Array[i].AncestorName)
+                    Size += (wcslen(Array[i].AncestorName) + 1) * sizeof(WCHAR);
+            }
+            Result = (PINHERITED_FROM)LocalAlloc(LMEM_FIXED, Size ? Size : sizeof(INHERITED_FROM));
+            if (Result)
+            {
+                Strings = (LPWSTR)(Result + pACL->AceCount);
+                for (i = 0; i < pACL->AceCount; i++)
+                {
+                    Result[i].GenerationGap = Array[i].GenerationGap;
+                    Result[i].AncestorName = NULL;
+                    if (Array[i].AncestorName)
+                    {
+                        wcscpy(Strings, Array[i].AncestorName);
+                        Result[i].AncestorName = Strings;
+                        Strings += wcslen(Strings) + 1;
+                    }
+                }
+                *ppInheritArray = Result;
+            }
+            else
+            {
+                Error = ERROR_NOT_ENOUGH_MEMORY;
+            }
+            FreeInheritedFromArray(Array, pACL->AceCount, NULL);
+        }
+        HeapFree(GetProcessHeap(), 0, Array);
+        return HRESULT_FROM_WIN32(Error);
+    }
+
     STDMETHODIMP GetObjectInformation(PSI_OBJECT_INFO pObjectInfo) override
     {
         ZeroMemory(pObjectInfo, sizeof(*pObjectInfo));
-        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_ADVANCED | (m_bDir ? SI_CONTAINER : 0);
+        /* as on Windows: the owner can be changed, and a folder can pass its
+           inheritable entries down in place of its descendants' own */
+        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_EDIT_OWNER | SI_ADVANCED |
+                               (m_bDir ? (SI_CONTAINER | SI_RESET_DACL_TREE | SI_OWNER_RECURSE) : 0);
         pObjectInfo->hInstance = shell32_hInstance;
         pObjectInfo->pszObjectName = m_Path;
         return S_OK;
@@ -1650,16 +1712,132 @@ public:
         DWORD Revision;
         BOOL Present = FALSE, Defaulted = FALSE;
         PACL Dacl = NULL;
+        PSID Owner = NULL;
+        DWORD Error;
+
+        if (SecurityInformation & OWNER_SECURITY_INFORMATION)
+        {
+            if (!GetSecurityDescriptorOwner(pSecurityDescriptor, &Owner, &Defaulted) || !Owner)
+                return E_INVALIDARG;
+            /* taking ownership, or giving it to another account, uses the caller's
+               privileges when it holds them, as Windows does */
+            HANDLE Token = EnableOwnerPrivileges();
+            /* Replace owner on subcontainers and objects: every descendant takes it too */
+            if (m_bDir && (SecurityInformation & SI_OWNER_RECURSE))
+                Error = TreeReset(OWNER_SECURITY_INFORMATION, Owner, NULL);
+            else
+                Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+                                              Owner, NULL, NULL, NULL);
+            RestorePrivileges(Token);
+            if (Error != ERROR_SUCCESS)
+                return HRESULT_FROM_WIN32(Error);
+        }
 
         if (!(SecurityInformation & DACL_SECURITY_INFORMATION))
             return S_OK;
         GetSecurityDescriptorControl(pSecurityDescriptor, &Control, &Revision);
         GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
-        SecurityInformation = DACL_SECURITY_INFORMATION |
+        SECURITY_INFORMATION DaclInformation = DACL_SECURITY_INFORMATION |
             ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
                                            : UNPROTECTED_DACL_SECURITY_INFORMATION);
-        return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, SecurityInformation,
+
+        /* Replace all child object permission entries: the descendants drop their
+           own entries and inherit from this folder */
+        if (m_bDir && (SecurityInformation & SI_RESET_DACL_TREE))
+        {
+            Error = TreeReset(DaclInformation, NULL, Dacl);
+            return HRESULT_FROM_WIN32(Error);
+        }
+        return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, DaclInformation,
                                                         NULL, NULL, Dacl, NULL));
+    }
+
+    static INT_PTR CALLBACK TreeErrorProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+    {
+        switch (uMsg)
+        {
+            case WM_INITDIALOG:
+            {
+                LPCWSTR *Texts = (LPCWSTR *)lParam;
+                SendDlgItemMessageW(hDlg, IDC_SECERR_ICON, STM_SETICON, (WPARAM)LoadIconW(NULL, IDI_WARNING), 0);
+                SetDlgItemTextW(hDlg, IDC_SECERR_PATH, Texts[0]);
+                SetDlgItemTextW(hDlg, IDC_SECERR_REASON, Texts[1]);
+                return TRUE;
+            }
+            case WM_COMMAND:
+                if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL)
+                {
+                    EndDialog(hDlg, LOWORD(wParam));
+                    return TRUE;
+                }
+                break;
+        }
+        return FALSE;
+    }
+
+    /* a descendant that cannot be changed is named, and the user continues or stops, as on Windows */
+    static VOID WINAPI TreeResetProgress(LPWSTR pObjectName, DWORD Status, PPROG_INVOKE_SETTING pInvokeSetting,
+                                         PVOID Args, BOOL)
+    {
+        BOOL *Cancelled = (BOOL *)Args;
+        WCHAR Reason[256] = L"";
+        LPCWSTR Texts[2] = { pObjectName ? pObjectName : L"", Reason };
+
+        if (Status == ERROR_SUCCESS)
+            return;
+        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, Status, 0,
+                       Reason, _countof(Reason), NULL);
+        if (DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_SECURITY_APPLY_ERROR), GetActiveWindow(),
+                            TreeErrorProc, (LPARAM)Texts) != IDOK)
+        {
+            *pInvokeSetting = ProgressCancelOperation;
+            *Cancelled = TRUE;
+        }
+    }
+
+    DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl)
+    {
+        BOOL Cancelled = FALSE;
+        DWORD Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, Information,
+                                                  Owner, NULL, Dacl, NULL, FALSE,
+                                                  TreeResetProgress, ProgressInvokeOnError, &Cancelled);
+        return Cancelled ? ERROR_CANCELLED : Error;
+    }
+
+    /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change;
+       returns the thread token to restore, or NULL */
+    static HANDLE EnableOwnerPrivileges()
+    {
+        HANDLE Token = NULL;
+        struct { DWORD Count; LUID_AND_ATTRIBUTES Privileges[2]; } Wanted;
+
+        if (!ImpersonateSelf(SecurityImpersonation))
+            return NULL;
+        if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &Token))
+        {
+            RevertToSelf();
+            return NULL;
+        }
+        /* only the privileges the system could name go in */
+        Wanted.Count = 0;
+        if (LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+            Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+        if (LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+            Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+        /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
+        if (Wanted.Count != 0)
+            AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
+        return Token;
+    }
+
+    /* the privileges were enabled on a copy of the token for this thread only */
+    static void RestorePrivileges(HANDLE Token)
+    {
+        if (Token)
+        {
+            CloseHandle(Token);
+            RevertToSelf();
+        }
     }
     STDMETHODIMP GetAccessRights(GUID *, DWORD, PSI_ACCESS *ppAccess, ULONG *pcAccesses,
                                  ULONG *piDefaultAccess) override

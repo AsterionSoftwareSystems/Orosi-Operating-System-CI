@@ -1088,8 +1088,11 @@ ApplyThemeFileWallpaper(LPCWSTR pwszFile)
     BOOL ret;
     DWORD i;
 
+    /* No Wallpaper key: nothing to apply. Wallpaper= empty: no picture. Only a named image can fail. */
     GetPrivateProfileStringW(szSection, L"Wallpaper", szAbsent, szRaw, ARRAYSIZE(szRaw), pwszFile);
-    if (!wcscmp(szRaw, szAbsent) || !ExpandEnvironmentStringsW(szRaw, szPath, ARRAYSIZE(szPath)))
+    if (!wcscmp(szRaw, szAbsent))
+        return TRUE;
+    if (!ExpandEnvironmentStringsW(szRaw, szPath, ARRAYSIZE(szPath)))
         return FALSE;
 
     if (RegOpenKeyExW(HKEY_CURRENT_USER, szSection, 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
@@ -1103,6 +1106,8 @@ ApplyThemeFileWallpaper(LPCWSTR pwszFile)
         RegCloseKey(hKey);
     }
 
+    if (!szPath[0])
+        return SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, (PVOID)L"", SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
     if (GdiplusStartup(&gdipToken, &gdipStartup, NULL) != Ok)
         return FALSE;
     ret = ApplyWallpaperFile(szPath);

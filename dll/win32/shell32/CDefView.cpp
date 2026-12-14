@@ -4495,6 +4495,21 @@ LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
             break;
     }
 
+    // The property columns the view shows, checked; the others are reached through More...
+    const UINT idPropFirst = idMore - PERSISTCOLUMNS::MAXCOUNT;
+    for (UINT i = 0, n = m_PropColumns ? DPA_GetPtrCount(m_PropColumns) : 0; i < n && i < PERSISTCOLUMNS::MAXCOUNT; ++i)
+    {
+        UINT propCol = PROPCOL_FLAG | i;
+        WCHAR buf[MAX_PATH];
+        SHELLDETAILS sd;
+        sd.str.uType = !STRRET_WSTR;
+        if (FAILED(MapFolderColumnToListColumn(propCol)) ||
+            FAILED(GetDetailsByFolderColumn(NULL, propCol, sd)) ||
+            FAILED(StrRetToStrNW(buf, _countof(buf), &sd.str, NULL)))
+            continue;
+        AppendMenuW(hMenu, MF_STRING | MF_CHECKED, idPropFirst + i, buf);
+    }
+
     {
         // More... opens Choose Details with every column, like Windows
         WCHAR more[64];
@@ -4513,6 +4528,16 @@ LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
     if (idCmd == idMore)
     {
         ShowChooseDetails();
+    }
+    else if (idCmd >= idPropFirst && idCmd < idMore)
+    {
+        // A shown property column: unchecking hides it
+        HRESULT listCol = MapFolderColumnToListColumn(PROPCOL_FLAG | (idCmd - idPropFirst));
+        if (SUCCEEDED(listCol))
+        {
+            ListView_DeleteColumn(m_ListView.m_hWnd, listCol);
+            ColumnListChanged();
+        }
     }
     else if (idCmd)
     {

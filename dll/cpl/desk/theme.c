@@ -14,6 +14,7 @@
 #include <uxtheme.h>
 #include <uxundoc.h>
 #include <vssym32.h>
+#include <reactos/colorscheme.h>
 
 static const WCHAR g_CPColors[] = L"Control Panel\\Colors";
 static const WCHAR g_CPANewSchemes[] = L"Control Panel\\Appearance\\New Schemes";
@@ -1042,6 +1043,38 @@ DrawThemePreview(IN HDC hdcMem, IN PCOLOR_SCHEME scheme, IN PTHEME_SELECTION pSe
     return SUCCEEDED(hres);
 }
 
+/* [VisualStyles] SystemMode / AppMode (Windows 11 themes): Dark or Light; a theme without them keeps the mode */
+static int
+ThemeFileMode(LPCWSTR pwszKey, LPCWSTR pwszFile)
+{
+    WCHAR szMode[16];
+
+    GetPrivateProfileStringW(L"VisualStyles", pwszKey, L"", szMode, ARRAYSIZE(szMode), pwszFile);
+    if (!_wcsicmp(szMode, L"Dark"))
+        return 1;
+    if (!_wcsicmp(szMode, L"Light"))
+        return 0;
+    return -1;
+}
+
+static void
+ApplyThemeFileModes(LPCWSTR pwszFile)
+{
+    int system = ThemeFileMode(L"SystemMode", pwszFile), apps = ThemeFileMode(L"AppMode", pwszFile);
+
+    if (system < 0 && apps < 0)
+        return;
+    if (apps >= 0)
+        DwmSettingsSetDword(REACTOS_PERSONALIZE_KEY, L"AppsUseLightTheme", apps == 0);
+    if (system >= 0)
+    {
+        DwmSettingsSetDword(REACTOS_PERSONALIZE_KEY, L"SystemUsesLightTheme", system == 0);
+        DwmSettingsSetDword(REACTOS_DWM_SETTINGS_KEY, REACTOS_DWM_COLOR_SCHEME,
+                            system ? DWM_COLOR_SCHEME_DARK : DWM_COLOR_SCHEME_LIGHT);
+    }
+    DwmSettingsBroadcastColorScheme();
+}
+
 static BOOL
 ApplyThemeFileWallpaper(LPCWSTR pwszFile)
 {
@@ -1114,6 +1147,15 @@ BOOL ActivateThemeFile(LPCWSTR pwszFile)
 
             /* A .theme without [VisualStyles] Path keeps the current visual style. */
             ret = ApplyThemeFileWallpaper(pwszFile);
+            ApplyThemeFileModes(pwszFile);
+            /* Windows keeps the applied theme here; Settings marks that tile as in use */
+            if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes", 0, NULL, 0,
+                                KEY_SET_VALUE, NULL, &hKey, NULL) == ERROR_SUCCESS)
+            {
+                RegSetValueExW(hKey, L"CurrentTheme", 0, REG_SZ, (const BYTE *)pwszFile,
+                               (DWORD)((len + 1) * sizeof(WCHAR)));
+                RegCloseKey(hKey);
+            }
             if (!rawPath[0])
                 goto cleanup;
         }

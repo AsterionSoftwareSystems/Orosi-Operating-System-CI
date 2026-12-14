@@ -41,6 +41,15 @@ START_TEST(NetCmdErrors)
            Run.Err);
     }
 
+    /* A net error from an API: net user with an unknown name gives 2221 with its hint, exit code 2 */
+    if (RunNetCommand(L"user", L"LntNoSuchUser9", &Run))
+    {
+        ok(Run.ExitCode == 2, "net user LntNoSuchUser9 exited with %lu, expected 2\n", Run.ExitCode);
+        ok(Run.Out[0] == 0, "net user LntNoSuchUser9 wrote to stdout: %s\n", Run.Out);
+        ok(strstr(Run.Err, "NET HELPMSG 2221") != NULL, "net user LntNoSuchUser9: stderr has no HELPMSG 2221 hint: %s\n",
+           Run.Err);
+    }
+
     /* A system error (access denied without privilege, or no such server): "System error N has occurred." and the
        system text on stderr, no HELPMSG hint, exit code 2 */
     if (RunNetCommand(L"session", L"\\\\LntNoSuchPc9", &Run))

@@ -39,10 +39,6 @@ PrintPadding(
     WCHAR chr,
     DWORD nPaddedLength);
 
-DWORD
-TranslateAppMessage(
-    DWORD dwMessage);
-
 VOID
 PrintMessageString(
     DWORD dwMessage);

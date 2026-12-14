@@ -8,6 +8,8 @@
 #include "precomp.h"
 #include <aclapi.h>
 #include <sddl.h>
+#include <ndk/iofuncs.h>
+#include <ndk/obfuncs.h>
 
 static BOOL
 BuildDacl(PSID GuestsSid, PSID OwnerRightsSid, int Mode, PSECURITY_DESCRIPTOR *OutSd)
@@ -126,7 +128,7 @@ CallerIsOwner(const WCHAR *Path)
     PSID Owner = NULL;
     BOOL Result = FALSE;
 
-    if (GetNamedSecurityInfoW(Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+    if (GetNamedSecurityInfoW((LPWSTR)Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
                               &Owner, NULL, NULL, NULL, &Sd) == ERROR_SUCCESS)
         Result = TokenHoldsOwner(Owner);
     LocalFree(Sd);

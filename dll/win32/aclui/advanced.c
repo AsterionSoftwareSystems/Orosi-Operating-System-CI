@@ -94,11 +94,21 @@ AdvAceSid(IN PACE_HEADER Ace)
         case ACCESS_DENIED_ACE_TYPE:
         case SYSTEM_AUDIT_ACE_TYPE:
         case SYSTEM_ALARM_ACE_TYPE:
+        case ACCESS_ALLOWED_CALLBACK_ACE_TYPE:
+        case ACCESS_DENIED_CALLBACK_ACE_TYPE:
+        case SYSTEM_AUDIT_CALLBACK_ACE_TYPE:
+        case SYSTEM_ALARM_CALLBACK_ACE_TYPE:
+        case SYSTEM_MANDATORY_LABEL_ACE_TYPE:
             return (PSID)&((PACCESS_ALLOWED_ACE)Ace)->SidStart;
 
         case ACCESS_ALLOWED_OBJECT_ACE_TYPE:
         case ACCESS_DENIED_OBJECT_ACE_TYPE:
         case SYSTEM_AUDIT_OBJECT_ACE_TYPE:
+        case SYSTEM_ALARM_OBJECT_ACE_TYPE:
+        case ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE:
+        case ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE:
+        case SYSTEM_AUDIT_CALLBACK_OBJECT_ACE_TYPE:
+        case SYSTEM_ALARM_CALLBACK_OBJECT_ACE_TYPE:
         {
             PACCESS_ALLOWED_OBJECT_ACE ObjAce = (PACCESS_ALLOWED_OBJECT_ACE)Ace;
             PBYTE Sid = (PBYTE)&ObjAce->ObjectType;
@@ -117,7 +127,9 @@ static BOOL
 AdvIsDeny(IN PACE_HEADER Ace)
 {
     return Ace->AceType == ACCESS_DENIED_ACE_TYPE ||
-           Ace->AceType == ACCESS_DENIED_OBJECT_ACE_TYPE;
+           Ace->AceType == ACCESS_DENIED_OBJECT_ACE_TYPE ||
+           Ace->AceType == ACCESS_DENIED_CALLBACK_ACE_TYPE ||
+           Ace->AceType == ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE;
 }
 
 /* the plain allow/deny entries are the ones the entry dialog can change */
@@ -299,6 +311,29 @@ AdvFindScope(IN PADV_DIALOG ad, IN UCHAR Flags)
     return -1;
 }
 
+/* the scope a new entry starts with: of the scopes the object offers, the widest one that
+   includes the object itself (This folder, subfolders and files; This key and subkeys) */
+static UCHAR
+AdvDefaultScope(IN PADV_DIALOG ad)
+{
+    ULONG i, n = AdvScopeCount(ad);
+    UCHAR Best = 0;
+    INT BestBits = -1;
+
+    for (i = 0; i < n; i++)
+    {
+        UCHAR Flags = AdvScopeFlags(ad, i);
+        INT Bits = ((Flags & CONTAINER_INHERIT_ACE) ? 1 : 0) + ((Flags & OBJECT_INHERIT_ACE) ? 1 : 0);
+
+        if (!(Flags & INHERIT_ONLY_ACE) && Bits > BestBits)
+        {
+            Best = Flags;
+            BestBits = Bits;
+        }
+    }
+    return Best;
+}
+
 static VOID
 AdvFreeEntry(IN PADV_ENTRY Entry)
 {
@@ -350,6 +385,18 @@ AdvAddEntry(IN PADV_DIALOG ad,
     ZeroMemory(Entry, sizeof(*Entry));
     Entry->Ace = Ace;
     AdvLookupName(ad, AdvAceSid(Ace), &Entry->Name, &Entry->Image);
+    if (Entry->Name == NULL)
+    {
+        WCHAR Unknown[64];
+        SIZE_T Size;
+
+        /* an entry type the dialog does not know: shown, kept, never changed */
+        AdvLoadString(IDS_UNKNOWN, Unknown, ARRAYSIZE(Unknown));
+        Size = (wcslen(Unknown) + 1) * sizeof(WCHAR);
+        Entry->Name = (LPWSTR)LocalAlloc(LMEM_FIXED, Size);
+        if (Entry->Name != NULL)
+            CopyMemory(Entry->Name, Unknown, Size);
+    }
     return Entry;
 }
 
@@ -363,7 +410,73 @@ AdvCopyAce(IN PACE_HEADER Ace)
     return Copy;
 }
 
-/* Reads the owner and the DACL the object holds now */
+/* the entries, the owner and the protection the dialog holds */
+typedef struct _ADV_STATE
+{
+    PADV_ENTRY Entries;
+    ULONG nEntries;
+    ULONG cEntries;
+    PSID Owner;
+    LPWSTR OwnerName;
+    BOOL Protected;
+} ADV_STATE, *PADV_STATE;
+
+static VOID
+AdvTakeState(IN PADV_DIALOG ad,
+             OUT PADV_STATE State)
+{
+    State->Entries = ad->Entries;
+    State->nEntries = ad->nEntries;
+    State->cEntries = ad->cEntries;
+    State->Owner = ad->Owner;
+    State->OwnerName = ad->OwnerName;
+    State->Protected = ad->Protected;
+    ad->Entries = NULL;
+    ad->nEntries = 0;
+    ad->cEntries = 0;
+    ad->Owner = NULL;
+    ad->OwnerName = NULL;
+}
+
+/* frees what the dialog holds now and puts State back */
+static VOID
+AdvRestoreState(IN PADV_DIALOG ad,
+                IN PADV_STATE State)
+{
+    AdvFreeEntries(ad);
+    if (ad->Entries != NULL)
+        HeapFree(GetProcessHeap(), 0, ad->Entries);
+    if (ad->Owner != NULL)
+        HeapFree(GetProcessHeap(), 0, ad->Owner);
+    if (ad->OwnerName != NULL)
+        LocalFree((HLOCAL)ad->OwnerName);
+    ad->Entries = State->Entries;
+    ad->nEntries = State->nEntries;
+    ad->cEntries = State->cEntries;
+    ad->Owner = State->Owner;
+    ad->OwnerName = State->OwnerName;
+    ad->Protected = State->Protected;
+}
+
+static VOID
+AdvFreeState(IN PADV_STATE State)
+{
+    ULONG i;
+
+    for (i = 0; i < State->nEntries; i++)
+        AdvFreeEntry(&State->Entries[i]);
+    if (State->Entries != NULL)
+        HeapFree(GetProcessHeap(), 0, State->Entries);
+    if (State->Owner != NULL)
+        HeapFree(GetProcessHeap(), 0, State->Owner);
+    if (State->OwnerName != NULL)
+        LocalFree((HLOCAL)State->OwnerName);
+    ZeroMemory(State, sizeof(*State));
+}
+
+/* Reads the owner and the DACL the object holds now. Every entry is kept, also the
+   ones the dialog cannot change, since Apply writes the DACL back from this list.
+   On failure the dialog keeps what it held before. */
 static HRESULT
 AdvLoad(IN PADV_DIALOG ad)
 {
@@ -374,22 +487,9 @@ AdvLoad(IN PADV_DIALOG ad)
     PACL Dacl = NULL;
     PSID Owner = NULL;
     PINHERITED_FROM InheritedFrom = NULL;
+    ADV_STATE Old;
     HRESULT hRet;
     DWORD i;
-
-    AdvFreeEntries(ad);
-    if (ad->Owner != NULL)
-    {
-        HeapFree(GetProcessHeap(), 0, ad->Owner);
-        ad->Owner = NULL;
-    }
-    if (ad->OwnerName != NULL)
-    {
-        LocalFree((HLOCAL)ad->OwnerName);
-        ad->OwnerName = NULL;
-    }
-    ad->Dirty = FALSE;
-    ad->OwnerDirty = FALSE;
 
     hRet = ad->psi->lpVtbl->GetSecurity(ad->psi,
                                         OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
@@ -397,6 +497,9 @@ AdvLoad(IN PADV_DIALOG ad)
                                         FALSE);
     if (FAILED(hRet) || Sd == NULL)
         return FAILED(hRet) ? hRet : E_FAIL;
+
+    AdvTakeState(ad, &Old);
+    hRet = S_OK;
 
     GetSecurityDescriptorControl(Sd, &Control, &Revision);
     ad->Protected = (Control & SE_DACL_PROTECTED) != 0;
@@ -413,9 +516,14 @@ AdvLoad(IN PADV_DIALOG ad)
             CopySid(Length, ad->Owner, Owner);
             AdvLookupName(ad, ad->Owner, &ad->OwnerName, &Image);
         }
+        else
+        {
+            hRet = E_OUTOFMEMORY;
+        }
     }
 
-    if (GetSecurityDescriptorDacl(Sd, &Present, &Dacl, &Defaulted) && Present && Dacl != NULL)
+    if (SUCCEEDED(hRet) &&
+        GetSecurityDescriptorDacl(Sd, &Present, &Dacl, &Defaulted) && Present && Dacl != NULL)
     {
         ISecurityObjectTypeInfo *TypeInfo = NULL;
 
@@ -440,13 +548,19 @@ AdvLoad(IN PADV_DIALOG ad)
             PACE_HEADER Ace, Copy;
             PADV_ENTRY Entry;
 
-            if (!GetAce(Dacl, i, (PVOID *)&Ace) || AdvAceSid(Ace) == NULL)
-                continue;
+            if (!GetAce(Dacl, i, (PVOID *)&Ace))
+            {
+                hRet = HRESULT_FROM_WIN32(GetLastError());
+                break;
+            }
             Copy = AdvCopyAce(Ace);
-            if (Copy == NULL)
-                continue;
-            Entry = AdvAddEntry(ad, Copy);
-            if (Entry != NULL && InheritedFrom != NULL &&
+            Entry = (Copy != NULL) ? AdvAddEntry(ad, Copy) : NULL;
+            if (Entry == NULL)
+            {
+                hRet = E_OUTOFMEMORY;
+                break;
+            }
+            if (InheritedFrom != NULL &&
                 (Ace->AceFlags & INHERITED_ACE) &&
                 InheritedFrom[i].AncestorName != NULL &&
                 InheritedFrom[i].AncestorName[0] != L'\0')
@@ -463,6 +577,16 @@ AdvLoad(IN PADV_DIALOG ad)
     if (InheritedFrom != NULL)
         LocalFree((HLOCAL)InheritedFrom);
     LocalFree((HLOCAL)Sd);
+
+    if (FAILED(hRet))
+    {
+        AdvRestoreState(ad, &Old);
+        return hRet;
+    }
+
+    AdvFreeState(&Old);
+    ad->Dirty = FALSE;
+    ad->OwnerDirty = FALSE;
     return S_OK;
 }
 
@@ -611,18 +735,20 @@ AdvUpdateButtons(IN PADV_DIALOG ad)
     WCHAR Text[64];
 
     EnableWindow(GetDlgItem(hPage, IDC_ADV_ADD), ad->CanEdit);
-    EnableWindow(GetDlgItem(hPage, IDC_ADV_REMOVE), Sel >= 0 && ad->CanEdit);
+    EnableWindow(GetDlgItem(hPage, IDC_ADV_REMOVE), Sel >= 0 && ad->CanEdit && !Inherited);
 
     /* Edit for the object's own entries, View for the rest, as on Windows */
     AdvLoadString(Editable || (Sel < 0 && ad->CanEdit) ? IDS_ADV_EDIT : IDS_ADV_VIEW, Text, ARRAYSIZE(Text));
     SetDlgItemTextW(hPage, IDC_ADV_EDIT, Text);
-    EnableWindow(GetDlgItem(hPage, IDC_ADV_EDIT), Sel >= 0);
+    EnableWindow(GetDlgItem(hPage, IDC_ADV_EDIT), Sel >= 0 && AdvAceSid(ad->Entries[Sel].Ace) != NULL);
 
     AdvLoadString(ad->Protected ? IDS_ADV_ENABLE_INHERIT : IDS_ADV_DISABLE_INHERIT, Text, ARRAYSIZE(Text));
     SetDlgItemTextW(hPage, IDC_ADV_INHERITANCE, Text);
     EnableWindow(GetDlgItem(hPage, IDC_ADV_INHERITANCE), ad->CanEdit);
 
-    EnableWindow(GetDlgItem(ad->hDlg, IDC_ADV_APPLY), ad->Dirty || ad->OwnerDirty || AdvResetTree(ad));
+    EnableWindow(GetDlgItem(hPage, IDC_ADV_RESETTREE), ad->CanEdit);
+    EnableWindow(GetDlgItem(ad->hDlg, IDC_ADV_APPLY),
+                 ad->CanEdit && (ad->Dirty || ad->OwnerDirty || AdvResetTree(ad)));
 
     /* a button that just went grey (Apply after applying, Remove after removing) leaves no focus,
        and Esc and Tab would stop working: give it to the entry list */
@@ -634,7 +760,7 @@ AdvUpdateButtons(IN PADV_DIALOG ad)
     }
 }
 
-/* own deny, own allow, inherited: the order Windows keeps */
+/* own deny, own allow, inherited: the order Windows keeps; MAXDWORD when an entry does not fit */
 static DWORD
 AdvCollect(IN PADV_DIALOG ad,
            IN PACL Acl OPTIONAL,
@@ -654,8 +780,8 @@ AdvCollect(IN PADV_DIALOG ad,
             (Pass == 2 && Inherited))
         {
             Size += Ace->AceSize;
-            if (Acl != NULL)
-                AddAce(Acl, Acl->AclRevision, MAXDWORD, Ace, Ace->AceSize);
+            if (Acl != NULL && !AddAce(Acl, Acl->AclRevision, MAXDWORD, Ace, Ace->AceSize))
+                return MAXDWORD;
         }
     }
     return Size;
@@ -692,21 +818,9 @@ AdvApply(IN PADV_DIALOG ad)
     HRESULT hRet;
     INT Sel = AdvSelected(ad);
     SECURITY_INFORMATION ResetTree = 0;
+    PACL Acl = NULL;
 
-    if (ad->OwnerDirty && ad->Owner != NULL)
-    {
-        InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION);
-        SetSecurityDescriptorOwner(&Sd, ad->Owner, FALSE);
-        hRet = ad->psi->lpVtbl->SetSecurity(ad->psi, OWNER_SECURITY_INFORMATION, &Sd);
-        if (FAILED(hRet))
-        {
-            AdvReportError(ad->hDlg, IDS_ADV_OWNER_FAILED, hRet);
-            return FALSE;
-        }
-        ad->OwnerDirty = FALSE;
-        ad->Changed = TRUE;
-    }
-
+    /* the children lose their own entries: ask first, as Windows does, before anything is written */
     if (AdvResetTree(ad))
     {
         LPCWSTR Name = ad->sp->ObjectInfo.pszObjectName ? ad->sp->ObjectInfo.pszObjectName : L"";
@@ -715,7 +829,6 @@ AdvApply(IN PADV_DIALOG ad)
         WCHAR Title[128];
         INT Answer = IDNO;
 
-        /* the children lose their own entries: ask first, as Windows does */
         Leaf = (Leaf != NULL && Leaf[1] != L'\0') ? Leaf + 1 : Name;
         if (LoadAndFormatString(hDllInstance, IDS_ADV_RESET_CONFIRM, &Text, Leaf))
         {
@@ -726,17 +839,23 @@ AdvApply(IN PADV_DIALOG ad)
         if (Answer != IDYES)
             return FALSE;
         ResetTree = SI_RESET_DACL_TREE;
-        ad->Dirty = TRUE;
     }
 
-    if (ad->Dirty)
+    /* the new DACL is built before anything is written, so a failure here changes nothing */
+    if (ad->Dirty || ResetTree)
     {
         DWORD AclSize = sizeof(ACL);
-        PACL Acl;
         INT Pass;
 
         for (Pass = 0; Pass < 3; Pass++)
             AclSize += AdvCollect(ad, NULL, Pass);
+
+        /* an ACL holds at most 64 KB */
+        if (AclSize > MAXWORD)
+        {
+            AdvReportError(ad->hDlg, IDS_APPLY_FAILED, HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
+            return FALSE;
+        }
 
         Acl = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, AclSize);
         if (Acl == NULL)
@@ -744,10 +863,43 @@ AdvApply(IN PADV_DIALOG ad)
             AdvReportError(ad->hDlg, IDS_APPLY_FAILED, E_OUTOFMEMORY);
             return FALSE;
         }
-        InitializeAcl(Acl, AclSize, ACL_REVISION_DS);
+        if (!InitializeAcl(Acl, AclSize, ACL_REVISION_DS))
+        {
+            hRet = HRESULT_FROM_WIN32(GetLastError());
+            HeapFree(GetProcessHeap(), 0, Acl);
+            AdvReportError(ad->hDlg, IDS_APPLY_FAILED, hRet);
+            return FALSE;
+        }
         for (Pass = 0; Pass < 3; Pass++)
-            AdvCollect(ad, Acl, Pass);
+        {
+            if (AdvCollect(ad, Acl, Pass) == MAXDWORD)
+            {
+                hRet = HRESULT_FROM_WIN32(GetLastError());
+                HeapFree(GetProcessHeap(), 0, Acl);
+                AdvReportError(ad->hDlg, IDS_APPLY_FAILED, FAILED(hRet) ? hRet : E_FAIL);
+                return FALSE;
+            }
+        }
+    }
 
+    if (ad->OwnerDirty && ad->Owner != NULL)
+    {
+        InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION);
+        SetSecurityDescriptorOwner(&Sd, ad->Owner, FALSE);
+        hRet = ad->psi->lpVtbl->SetSecurity(ad->psi, OWNER_SECURITY_INFORMATION, &Sd);
+        if (FAILED(hRet))
+        {
+            if (Acl != NULL)
+                HeapFree(GetProcessHeap(), 0, Acl);
+            AdvReportError(ad->hDlg, IDS_ADV_OWNER_FAILED, hRet);
+            return FALSE;
+        }
+        ad->OwnerDirty = FALSE;
+        ad->Changed = TRUE;
+    }
+
+    if (Acl != NULL)
+    {
         InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION);
         SetSecurityDescriptorDacl(&Sd, TRUE, Acl, FALSE);
         SetSecurityDescriptorControl(&Sd,
@@ -767,11 +919,21 @@ AdvApply(IN PADV_DIALOG ad)
             CheckDlgButton(ad->hPages[0], IDC_ADV_RESETTREE, BST_UNCHECKED);
     }
 
-    if (SUCCEEDED(AdvLoad(ad)))
+    hRet = AdvLoad(ad);
+    if (FAILED(hRet))
     {
-        AdvShowOwner(ad);
-        AdvFillList(ad, Sel);
+        /* written, but not readable any more (the owner or our own read access went away):
+           a later Apply from the old list would overwrite what the object holds now */
+        ad->CanEdit = FALSE;
+        ad->Dirty = FALSE;
+        ad->OwnerDirty = FALSE;
+        ShowWindow(GetDlgItem(ad->hDlg, IDC_ADV_CHANGEOWNER), SW_HIDE);
+        AdvUpdateButtons(ad);
+        AdvReportError(ad->hDlg, IDS_ADV_RELOAD_FAILED, hRet);
+        return TRUE;
     }
+    AdvShowOwner(ad);
+    AdvFillList(ad, Sel);
     return TRUE;
 }
 
@@ -1117,9 +1279,12 @@ EntryDlgProc(IN HWND hDlg,
                         ed->Deny = SendDlgItemMessageW(hDlg, IDC_ENTRY_TYPE, CB_GETCURSEL, 0, 0) == 1;
                         if (AdvScopeCount(ed->ad) != 0)
                         {
-                            ed->Flags &= ~(SCOPE_FLAGS | NO_PROPAGATE_INHERIT_ACE);
+                            ed->Flags &= ~NO_PROPAGATE_INHERIT_ACE;
                             if (Scope >= 0)
+                            {
+                                ed->Flags &= ~SCOPE_FLAGS;
                                 ed->Flags |= AdvScopeFlags(ed->ad, (ULONG)Scope);
+                            }
                             if ((ed->Flags & (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE)) &&
                                 IsDlgButtonChecked(hDlg, IDC_ENTRY_NOPROPAGATE) == BST_CHECKED)
                             {
@@ -1148,6 +1313,10 @@ AdvEditEntry(IN PADV_DIALOG ad,
 {
     ENTRY_DIALOG ed;
     BOOL Changed = FALSE;
+    PSID OldSid = NULL;
+    BOOL OldDeny = FALSE;
+    UCHAR OldFlags = 0;
+    ACCESS_MASK OldMask = 0;
 
     ZeroMemory(&ed, sizeof(ed));
     ed.ad = ad;
@@ -1156,8 +1325,11 @@ AdvEditEntry(IN PADV_DIALOG ad,
     {
         PADV_ENTRY Entry = &ad->Entries[Index];
         PSID Sid = AdvAceSid(Entry->Ace);
-        DWORD Length = GetLengthSid(Sid);
+        DWORD Length;
 
+        if (Sid == NULL)
+            return FALSE;
+        Length = GetLengthSid(Sid);
         ed.Sid = HeapAlloc(GetProcessHeap(), 0, Length);
         if (ed.Sid == NULL)
             return FALSE;
@@ -1175,12 +1347,16 @@ AdvEditEntry(IN PADV_DIALOG ad,
         ed.Flags = Entry->Ace->AceFlags & (SCOPE_FLAGS | NO_PROPAGATE_INHERIT_ACE);
         ed.Mask = AdvMappedMask(ad, Entry->Ace);
         ed.ReadOnly = !ad->CanEdit || (Entry->Ace->AceFlags & INHERITED_ACE) || !AdvIsPlain(Entry->Ace);
+        OldSid = Sid;
+        OldDeny = ed.Deny;
+        OldFlags = ed.Flags;
+        OldMask = ed.Mask;
     }
     else
     {
         UCHAR Flags = 0;
 
-        ed.Flags = ad->Container ? (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE) : 0;
+        ed.Flags = AdvDefaultScope(ad);
         ed.Mask = ad->sp->DefaultAccess.mask;
         ad->psi->lpVtbl->MapGeneric(ad->psi, NULL, &Flags, &ed.Mask);
     }
@@ -1189,7 +1365,14 @@ AdvEditEntry(IN PADV_DIALOG ad,
                         EntryDlgProc, (LPARAM)&ed) == IDOK &&
         !ed.ReadOnly && ed.Result != NULL)
     {
-        if (Index >= 0)
+        if (Index >= 0 &&
+            ed.Deny == OldDeny && ed.Flags == OldFlags && ed.Mask == OldMask &&
+            ed.Sid != NULL && OldSid != NULL && EqualSid(ed.Sid, OldSid))
+        {
+            /* OK with nothing changed keeps the entry as it is (generic rights stay generic) */
+            HeapFree(GetProcessHeap(), 0, ed.Result);
+        }
+        else if (Index >= 0)
         {
             PADV_ENTRY Entry = &ad->Entries[Index];
 
@@ -1651,7 +1834,7 @@ ShowAdvancedSecurity(IN PSECURITY_PAGE sp)
     ad.sp = sp;
     ad.psi = sp->psi;
     ad.Container = (sp->ObjectInfo.dwFlags & SI_CONTAINER) != 0;
-    ad.CanEdit = (sp->ObjectInfo.dwFlags & (SI_EDIT_PERMS | SI_ADVANCED)) != 0 &&
+    ad.CanEdit = (sp->ObjectInfo.dwFlags & SI_EDIT_PERMS) != 0 &&
                  !(sp->ObjectInfo.dwFlags & SI_READONLY);
 
     if (FAILED(sp->psi->lpVtbl->GetAccessRights(sp->psi, NULL, SI_ADVANCED, &ad.Access, &ad.nAccess, &DefaultIndex)))

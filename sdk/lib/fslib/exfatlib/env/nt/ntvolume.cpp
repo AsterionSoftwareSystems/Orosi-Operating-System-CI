@@ -23,6 +23,11 @@
 #include "exfatcore.h"
 #include "exfatlib.h"
 
+/* The user-mode winioctl.h does not carry it (vfatlib defines it the same way). */
+#ifndef FSCTL_ALLOW_EXTENDED_DASD_IO
+#define FSCTL_ALLOW_EXTENDED_DASD_IO CTL_CODE(FILE_DEVICE_FILE_SYSTEM, 32, METHOD_NEITHER, FILE_ANY_ACCESS)
+#endif
+
 namespace
 {
 

@@ -38,6 +38,7 @@
 #include "winnls.h"
 #include "commctrl.h"
 #include "comctl32.h"
+#include <orosi_commctrl.h>
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(header);
@@ -87,6 +88,8 @@ typedef struct
     HEADER_ITEM *items;		/* pointer to array of HEADER_ITEM's */
     INT         *order;         /* array of item IDs indexed by order */
     BOOL	bRectsValid;	/* validity flag for bounding rectangles */
+    INT         nFontHeight;    /* font height plus VERT_BORDER */
+    INT         nMinHeight;     /* HDM_OROSI_SETMINHEIGHT, 0 = none */
 } HEADER_INFO;
 
 
@@ -1700,7 +1703,8 @@ HEADER_Create (HWND hwnd, const CREATESTRUCTW *lpcs)
     hdc = GetDC (0);
     hOldFont = SelectObject (hdc, GetStockObject (SYSTEM_FONT));
     GetTextMetricsW (hdc, &tm);
-    infoPtr->nHeight = tm.tmHeight + VERT_BORDER;
+    infoPtr->nFontHeight = tm.tmHeight + VERT_BORDER;
+    infoPtr->nHeight = max(infoPtr->nFontHeight, infoPtr->nMinHeight);
     SelectObject (hdc, hOldFont);
     ReleaseDC (0, hdc);
 
@@ -2167,7 +2171,8 @@ HEADER_SetFont (HEADER_INFO *infoPtr, HFONT hFont, WORD Redraw)
     hdc = GetDC (0);
     hOldFont = SelectObject (hdc, infoPtr->hFont ? infoPtr->hFont : GetStockObject (SYSTEM_FONT));
     GetTextMetricsW (hdc, &tm);
-    infoPtr->nHeight = tm.tmHeight + VERT_BORDER;
+    infoPtr->nFontHeight = tm.tmHeight + VERT_BORDER;
+    infoPtr->nHeight = max(infoPtr->nFontHeight, infoPtr->nMinHeight);
     SelectObject (hdc, hOldFont);
     ReleaseDC (0, hdc);
 
@@ -2177,6 +2182,15 @@ HEADER_SetFont (HEADER_INFO *infoPtr, HFONT hFont, WORD Redraw)
         InvalidateRect(infoPtr->hwndSelf, NULL, FALSE);
     }
 
+    return 0;
+}
+
+static LRESULT HEADER_SetMinHeight(HEADER_INFO *infoPtr, INT height)
+{
+    infoPtr->nMinHeight = max(height, 0);
+    infoPtr->nHeight = max(infoPtr->nFontHeight, infoPtr->nMinHeight);
+    infoPtr->bRectsValid = FALSE;
+    InvalidateRect(infoPtr->hwndSelf, NULL, FALSE);
     return 0;
 }
 
@@ -2344,6 +2358,9 @@ HEADER_WindowProc (HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
         case WM_SETFONT:
             return HEADER_SetFont (infoPtr, (HFONT)wParam, (WORD)lParam);
+
+        case HDM_OROSI_SETMINHEIGHT:
+            return HEADER_SetMinHeight(infoPtr, (INT)wParam);
 
         case WM_SETREDRAW:
             return HEADER_SetRedraw(infoPtr, wParam, lParam);

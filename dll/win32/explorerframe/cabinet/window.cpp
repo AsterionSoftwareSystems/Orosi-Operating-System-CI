@@ -872,8 +872,10 @@ CCabinetWindow::LayoutChildren(HDWP *hdwp)
         ShowWindow(m_NavigationWindow, NavigationShown() ? SW_SHOW : SW_HIDE);
         if (NavigationShown())
         {
-            left = Scale(222);
-            PlaceChild(hdwp,m_NavigationWindow, Scale(2), top, Scale(216), max(0, bottom - top));
+            /* Windows 11 default at 96 dpi: the pane ends where the view begins at x = 158
+             * (informes/EXPLORER-PROPORTIONS.md), against 222 before; same 2 px lead and 4 px gap */
+            left = Scale(158);
+            PlaceChild(hdwp,m_NavigationWindow, Scale(2), top, Scale(152), max(0, bottom - top));
         }
     }
     SetRect(&m_PanelRect, left ? left : -Scale(8), top, client.right, bottom);

@@ -275,26 +275,30 @@ DWORD LnServicingValidatePlan(const LN_TARGET *t, const char *planJson)
         const LN_JSON *backup = LnJsonGet(op, "backup");
         WCHAR *wt = (target && target[0] == '\\') ? LnUtf8ToWide(target + 1) : NULL;
         char want[128];
-        BOOL found = FALSE;
+        BOOL found = FALSE, isDel;
         size_t i;
 
         if (!type || !sha || !source || !wt ||
-            (strcmp(type, "replace-file") && strcmp(type, "add-file") && strcmp(type, "swap-file")))
+            (strcmp(type, "replace-file") && strcmp(type, "add-file") && strcmp(type, "swap-file") &&
+             strcmp(type, "delete-file")))
         {
             free(wt);
             goto outm;
         }
         strcpy(want, "store/objects/");
         strncat(want, sha, 64);
+        isDel = !strcmp(type, "delete-file");
         for (i = 0; i < m.itemCount; i++)
         {
-            if (!m.items[i].isDelete && !_wcsicmp(m.items[i].target, wt) && !strcmp(m.items[i].sha256, sha))
+            if (isDel ? (m.items[i].isDelete && !_wcsicmp(m.items[i].target, wt))
+                      : (!m.items[i].isDelete && !_wcsicmp(m.items[i].target, wt) && !strcmp(m.items[i].sha256, sha)))
                 found = TRUE;
         }
         free(wt);
-        if (!found || strcmp(source, want))
+        if (!found || (isDel ? source[0] != 0 : strcmp(source, want)))      /* a delete has no source object */
             goto outm;
-        if ((!strcmp(type, "replace-file") || !strcmp(type, "swap-file")) != (backup && backup->type == LnJsonString))
+        if ((!strcmp(type, "replace-file") || !strcmp(type, "swap-file") || isDel) !=
+            (backup && backup->type == LnJsonString))
             goto outm;                         /* replace-file and swap-file have a backup, add-file has none */
     }
     err = ERROR_SUCCESS;

@@ -14,11 +14,9 @@
 INT_PTR CALLBACK
 VoiceDlgProc(HWND hwndDlg,
              UINT uMsg,
-             WPARAM wParam,
-             LPARAM lParam)
+             [[maybe_unused]] WPARAM wParam,
+             [[maybe_unused]] LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
     switch (uMsg)
     {
         case WM_INITDIALOG:

@@ -179,6 +179,24 @@ TestPlanAndSignature(const char *FixtureDir)
               Plan.Operations[0].HasOriginal == S1_TRUE,
               "swap-file with originalSha256 accepted as S1_OP_SWAP_FILE");
     }
+    {
+        static const char DelNoOriginal[] =
+            "{\"schema\":1,\"transactionId\":\"t\",\"target\":{\"machineId\":\"m\",\"arch\":\"a\"},"
+            "\"package\":{\"id\":\"p\",\"version\":\"v\",\"digest\":\"0000000000000000000000000000000000000000000000000000000000000000\"},"
+            "\"operation\":\"install\",\"operations\":[{\"seq\":1,\"type\":\"delete-file\","
+            "\"component\":\"c\",\"source\":\"\",\"target\":\"t\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"}]}";
+        static const char DelOk[] =
+            "{\"schema\":1,\"transactionId\":\"t\",\"target\":{\"machineId\":\"m\",\"arch\":\"a\"},"
+            "\"package\":{\"id\":\"p\",\"version\":\"v\",\"digest\":\"0000000000000000000000000000000000000000000000000000000000000000\"},"
+            "\"operation\":\"install\",\"operations\":[{\"seq\":1,\"type\":\"delete-file\","
+            "\"component\":\"c\",\"source\":\"\",\"target\":\"t\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\","
+            "\"originalSha256\":\"1111111111111111111111111111111111111111111111111111111111111111\"}]}";
+        CHECK(!S1PlanParse(DelNoOriginal, sizeof(DelNoOriginal) - 1, &Plan),
+              "delete-file without originalSha256 rejected (the backup must be verifiable)");
+        CHECK(S1PlanParse(DelOk, sizeof(DelOk) - 1, &Plan) && Plan.Operations[0].Type == S1_OP_DELETE_FILE &&
+              Plan.Operations[0].HasOriginal == S1_TRUE,
+              "delete-file with originalSha256 accepted, no source needed");
+    }
     free(PlanText);
     free(Sig);
     return 0;

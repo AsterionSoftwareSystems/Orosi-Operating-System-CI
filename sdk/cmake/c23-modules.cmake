@@ -13,6 +13,7 @@ set(OROSI_C23_MODULES
     odbccp32i
     powercfg
     sysdm
+    tabletpc
     telephon
     timedate
     usrmgr

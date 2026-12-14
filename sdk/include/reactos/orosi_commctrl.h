@@ -19,12 +19,17 @@
 #define LVM_OROSI_SETREPORTTOPGAP   (LVM_FIRST + 0xF1)
 
 /* Vertical inset, in pixels, of the themed full-row selection, hot band and focus frame of a
- * list view in details view, from the top and from the bottom of the row. 0 fills the row. */
+ * list view in details view, from the top and from the bottom of the row. 0 fills the row.
+ * lParam is how many pixels the band runs past the row bottom, into the next row. */
 #define LVM_OROSI_SETROWBANDINSET   (LVM_FIRST + 0xF2)
 
 /* wParam TRUE: a themed list view frames the focused item with a 1 px rounded rectangle in the
  * text color while focus cues are shown, also when the item is selected. FALSE: the default. */
 #define LVM_OROSI_SETFOCUSFRAME     (LVM_FIRST + 0xF3)
+
+/* Space, in pixels, between the left edge of a list view in details view and its first column,
+ * the header included. wParam is the gap; 0 removes it. */
+#define LVM_OROSI_SETREPORTLEFTGAP  (LVM_FIRST + 0xF4)
 
 /* Minimum height, in pixels, of a header control. wParam is the height; 0 removes it.
  * The header is never smaller than its font height plus its border. */

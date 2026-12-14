@@ -402,11 +402,62 @@ ISecurityInformation_fnGetSecurity(struct ISecurityInformation *this,
     return HRESULT_FROM_WIN32(ErrorCode);
 }
 
+/* the walk skips a subkey it may not change and goes on: keep the first error to report it */
+static VOID WINAPI
+TreeResetProgress(LPWSTR pObjectName, DWORD Status, PPROG_INVOKE_SETTING pInvokeSetting,
+                  PVOID Args, BOOL SecuritySet)
+{
+    DWORD *FirstError = (DWORD *)Args;
+
+    UNREFERENCED_PARAMETER(pObjectName);
+    UNREFERENCED_PARAMETER(pInvokeSetting);
+    UNREFERENCED_PARAMETER(SecuritySet);
+    if (Status != ERROR_SUCCESS && *FirstError == ERROR_SUCCESS)
+        *FirstError = Status;
+}
+
+/* SeTakeOwnershipPrivilege and SeRestorePrivilege for an owner change, on a copy of the
+   token for this thread only (as the file properties do); returns the token to restore, or NULL */
+static HANDLE
+EnableOwnerPrivileges(VOID)
+{
+    HANDLE Token = NULL;
+    struct { DWORD Count; LUID_AND_ATTRIBUTES Privileges[2]; } Wanted;
+
+    if (!ImpersonateSelf(SecurityImpersonation))
+        return NULL;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &Token))
+    {
+        RevertToSelf();
+        return NULL;
+    }
+    Wanted.Count = 0;
+    if (LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+    if (LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+    /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
+    if (Wanted.Count != 0)
+        AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
+    return Token;
+}
+
+static VOID
+RestorePrivileges(HANDLE Token)
+{
+    if (Token != NULL)
+    {
+        CloseHandle(Token);
+        RevertToSelf();
+    }
+}
+
 static HRESULT STDMETHODCALLTYPE
 ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                    SECURITY_INFORMATION RequestedInformation,
                                    PSECURITY_DESCRIPTOR pSecurityDescriptor)
 {
+    HANDLE Token = NULL;
     PCRegKeySecurity obj = impl_from_ISecurityInformation(this);
     SECURITY_INFORMATION SecurityInformation = 0;
     SECURITY_DESCRIPTOR_CONTROL Control = 0;
@@ -434,13 +485,57 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
     if (SecurityInformation == 0)
         return S_OK;
 
-    ErrorCode = SetNamedSecurityInfoW(obj->szRegKey,
-                                      SE_REGISTRY_KEY,
-                                      SecurityInformation,
-                                      Owner,
-                                      NULL,
-                                      Dacl,
-                                      NULL);
+    /* an administrator takes ownership of a key it cannot write, as on Windows */
+    if (SecurityInformation & OWNER_SECURITY_INFORMATION)
+        Token = EnableOwnerPrivileges();
+
+    /* Replace all child object permission entries: the subkeys drop their own
+       entries and inherit from this key, as on Windows. Replace owner on
+       subcontainers and objects: every subkey takes the new owner. Only the
+       parts whose flag asks for it go down the tree; the rest is set on this
+       key alone. */
+    {
+        const SECURITY_INFORMATION DaclParts = DACL_SECURITY_INFORMATION |
+                                               PROTECTED_DACL_SECURITY_INFORMATION |
+                                               UNPROTECTED_DACL_SECURITY_INFORMATION;
+        SECURITY_INFORMATION TreeInformation = 0, KeyInformation;
+        DWORD FirstError = ERROR_SUCCESS;
+
+        if (RequestedInformation & SI_RESET_DACL_TREE)
+            TreeInformation |= SecurityInformation & DaclParts;
+        if (RequestedInformation & SI_OWNER_RECURSE)
+            TreeInformation |= SecurityInformation & OWNER_SECURITY_INFORMATION;
+        KeyInformation = SecurityInformation & ~TreeInformation;
+
+        ErrorCode = ERROR_SUCCESS;
+        if (KeyInformation != 0)
+        {
+            ErrorCode = SetNamedSecurityInfoW(obj->szRegKey,
+                                              SE_REGISTRY_KEY,
+                                              KeyInformation,
+                                              (KeyInformation & OWNER_SECURITY_INFORMATION) ? Owner : NULL,
+                                              NULL,
+                                              (KeyInformation & DACL_SECURITY_INFORMATION) ? Dacl : NULL,
+                                              NULL);
+        }
+        if (ErrorCode == ERROR_SUCCESS && TreeInformation != 0)
+        {
+            ErrorCode = TreeResetNamedSecurityInfoW(obj->szRegKey,
+                                                    SE_REGISTRY_KEY,
+                                                    TreeInformation,
+                                                    (TreeInformation & OWNER_SECURITY_INFORMATION) ? Owner : NULL,
+                                                    NULL,
+                                                    (TreeInformation & DACL_SECURITY_INFORMATION) ? Dacl : NULL,
+                                                    NULL,
+                                                    FALSE,
+                                                    TreeResetProgress,
+                                                    ProgressInvokeOnError,
+                                                    &FirstError);
+            if (ErrorCode == ERROR_SUCCESS)
+                ErrorCode = FirstError;
+        }
+    }
+    RestorePrivileges(Token);
     if (ErrorCode == ERROR_SUCCESS)
         *obj->Btn = TRUE;
 
@@ -684,7 +779,7 @@ ISecurityObjectTypeInfo_fnGetInheritSource(struct ISecurityObjectTypeInfo *this,
     LPWSTR lpBuf;
 
     pifSize = pACL->AceCount * sizeof(INHERITED_FROM);
-    pif = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), 0, pifSize);
+    pif = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, pifSize);
     if (pif == NULL)
         return E_OUTOFMEMORY;
 

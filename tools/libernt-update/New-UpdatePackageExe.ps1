@@ -18,8 +18,9 @@
     (give their Start in -DriverStarts @{ 'usbstor.sys' = 0 }) and ntdll/win32k/smss/csrss/wininit/winlogon/
     services/lsass/ci.dll get class "boot". Everything the update engine can never carry (config hives, boot\,
     the loaders, autochk, the updater's own applier, ServiceProfiles, non-PE files, unsigned files) is REFUSED
-    with a list and the build stops, unless -SkipRefused packages the acceptable rest. Files deleted in the new
-    tree are listed and not packaged. Dev test key only; the release key never enters the repository.
+    with a list and the build stops, unless -SkipRefused packages the acceptable rest. A PE file that the new tree
+    no longer has becomes a delete item (action "delete"); drivers, boot-class files, non-PE files and the
+    refused paths above are listed and left in place. Dev test key only; the release key never enters the repository.
     Switches for negative fixtures: -Truncate (drop the last 100 bytes), -TamperToc (flip a byte of the table
     after hashing), -TamperPayload (flip a byte of the first payload after hashing), -BadMagic.
 #>
@@ -130,13 +131,23 @@ if ($OldImageRoot -or $NewImageRoot) {
         if (Test-Path -LiteralPath $oldDir) {
             foreach ($f in Get-ChildItem -LiteralPath $oldDir -Recurse -File -Force) {
                 $rel = $f.FullName.Substring($OldImageRoot.Length + 1)
-                if (-not (Test-Path -LiteralPath (Join-Path $NewImageRoot $rel))) { $removed += $rel }
+                if (Test-Path -LiteralPath (Join-Path $NewImageRoot $rel)) { continue }
+                $name = $f.Name.ToLower()
+                $ext = $f.Extension.ToLower()
+                $keep = $null
+                foreach ($d in $deniedPrefix) { if ($rel.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)) { $keep = "under $d" } }
+                if (-not $keep -and ($deniedName -contains $name)) { $keep = 'loader or updater-owned file' }
+                if (-not $keep -and ($peExt -notcontains $ext)) { $keep = 'not a PE file' }
+                # a driver's service entry would outlive its file, and boot-class files are never removed
+                if (-not $keep -and (($ext -eq '.sys') -or ($trio -contains $name) -or ($group3 -contains $name) -or ($name -like 'hal*.dll'))) { $keep = 'driver or boot-class file' }
+                if ($keep) { $removed += [pscustomobject]@{ Path = $rel; Reason = $keep } }
+                else { $accepted += @{ Target = $rel; Delete = $true } }
             }
         }
     }
     if ($removed.Count) {
-        Write-Host ("Removed in the new tree, not packaged ({0}):" -f $removed.Count)
-        $removed | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }
+        Write-Host ("Removed in the new tree, left in place ({0}):" -f $removed.Count)
+        $removed | Select-Object -First 20 | ForEach-Object { Write-Host ("  {0}  <- {1}" -f $_.Path, $_.Reason) }
     }
     if ($refused.Count) {
         Write-Host ("REFUSED ({0}):" -f $refused.Count)
@@ -154,7 +165,7 @@ if ($OldImageRoot -or $NewImageRoot) {
     }
     $groups = @($groups | Sort-Object -Unique)
     if ($groups.Count -gt 1) { Write-Warning ("boot-class groups mixed in one KB ({0}); the engine applies one group per transaction, so split it" -f ($groups -join ', ')) }
-    Write-Host ("Packaging {0} file(s), {1} boot-class" -f $accepted.Count, @($accepted | Where-Object { $_.ContainsKey('Class') }).Count)
+    Write-Host ("Packaging {0} file(s), {1} boot-class, {2} delete" -f $accepted.Count, @($accepted | Where-Object { $_.ContainsKey('Class') }).Count, @($accepted | Where-Object { $_.Delete }).Count)
     $Items = $accepted
 }
 

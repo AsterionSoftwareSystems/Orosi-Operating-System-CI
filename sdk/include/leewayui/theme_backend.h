@@ -4,7 +4,7 @@
  * PURPOSE:     Theme enumeration, thumbnail composite, and theme application
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  *
- * The Control Panel item (dll/cpl/leewaydisp) uses this API to:
+ * The Control Panel item (dll/cpl/disp_b) uses this API to:
  * - Enumerate themes from %WINDIR%\Resources\Themes and user theme directory
  * - Create composite thumbnails (wallpaper preview + window color swatch)
  * - Apply a complete theme (wallpaper + window color + sounds + screensaver) in one call

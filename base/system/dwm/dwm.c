@@ -3599,6 +3599,9 @@ DwmCoverPixel(ULONG Prior, ULONG Pixel, ULONG Cover)
            (((Pixel & 0xFFu) * Cover + (Prior & 0xFFu) * Inverse) / 255u);
 }
 
+/* defined with the other compositor state below; the scaled blit needs the wallpaper copy for Mica */
+static void *g_backdropBits;
+
 static void
 DwmBlitScaled(ULONG *comp, LONG scrW,
               LONG clipL, LONG clipT, LONG clipR, LONG clipB,
@@ -3616,6 +3619,7 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
     LONG *sx0Tab, *sx1Tab, *stepXTab;
     ULONG matKey = 0xFFFFFFFFu, matKey2 = 0xFFFFFFFFu, matOpacity = 255;
     BOOL matWholeWindow = FALSE;
+    BOOL matMica = FALSE;
     BOOL premultiplied = material != NULL &&
                          (material->LayerFlags & DWM_WINDOW_PREMULTIPLIED_ALPHA) != 0;
     LONG matCx0 = 0, matCy0 = 0, matCx1 = 0, matCy1 = 0;
@@ -3651,6 +3655,9 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
         c = material->BackdropColorization;
         matKey2 = ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
         matOpacity = material->BackdropOpacity;
+        /* Mica and Mica Alt sample only the wallpaper, also while the window is scaled */
+        matMica = g_backdropBits != NULL &&
+            (material->BackdropType == DWM_BACKDROP_MAIN || material->BackdropType == DWM_BACKDROP_TABBED);
     }
 
     if (pix == NULL || srcCx <= 0 || srcCy <= 0 || dstCx <= 0 || dstCy <= 0 ||
@@ -3842,8 +3849,9 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
                     {
                         DwmBlendConstantGlass(
                             dstrow + x,
-                            (backdropBase != NULL ? backdropBase + (SIZE_T)y * scrW : dstrow) + x,
-                            End - x, s, Key, matOpacity, Weight, FALSE);
+                            (matMica ? ((const ULONG *)g_backdropBits + (SIZE_T)y * scrW) :
+                             backdropBase != NULL ? backdropBase + (SIZE_T)y * scrW : dstrow) + x,
+                            End - x, s, Key, matOpacity, Weight, matMica);
                         x = End - 1;
                         continue;
                     }
@@ -3856,6 +3864,8 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
                     LONG sb = (LONG)(s & 0xFFu);
 
                     d = backdropBase != NULL ? backdropBase[(SIZE_T)y * scrW + x] : dstrow[x];
+                    if (matMica)
+                        d = DwmMicaGround(((const ULONG *)g_backdropBits)[(SIZE_T)y * scrW + x], Key);
                     sr += DwmDivideChannel255(((LONG)((d >> 16) & 0xFFu) -
                                                (LONG)((Key >> 16) & 0xFFu)) * (LONG)Shift);
                     sg += DwmDivideChannel255(((LONG)((d >> 8) & 0xFFu) -

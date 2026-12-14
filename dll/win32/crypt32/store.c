@@ -475,8 +475,13 @@ void CRYPT_ContextPropertyChanged(context_t *context, DWORD contextType,
         if (store && store->dwMagic == WINE_CRYPTCERTSTORE_MAGIC &&
          store->type == StoreTypeProvider)
         {
-            CRYPT_ProvStoreContextPropertyChanged(store, contextType,
-             context_ptr(context), dwPropId, dwFlags, pvData);
+            /* The change stays in memory when the store cannot write it: the
+             * caller's set succeeded, so only warn.
+             */
+            if (!CRYPT_ProvStoreContextPropertyChanged(store, contextType,
+             context_ptr(context), dwPropId, dwFlags, pvData))
+                WARN("store %p did not write property %lu of %p: %08lx\n",
+                 store, dwPropId, context, GetLastError());
             return;
         }
         context = context->linked;

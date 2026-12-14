@@ -420,7 +420,7 @@ class Bitmap : public Image
         SetNativeImage(bitmap);
     }
 
-    Bitmap(const WCHAR *filename, BOOL useIcm)
+    Bitmap(const WCHAR *filename, BOOL useIcm = FALSE)
     {
         GpBitmap *bitmap = NULL;
 
@@ -446,7 +446,7 @@ class Bitmap : public Image
         SetNativeImage(bitmap);
     }
 
-    Bitmap(IStream *stream, BOOL useIcm)
+    Bitmap(IStream *stream, BOOL useIcm = FALSE)
     {
         GpBitmap *bitmap = NULL;
         if (useIcm)
@@ -717,7 +717,7 @@ class FontFamily : public GdiplusBase
     {
     }
 
-    FontFamily(const WCHAR *name, const FontCollection *fontCollection)
+    FontFamily(const WCHAR *name, const FontCollection *fontCollection = NULL)
     {
         GpFontCollection *theCollection = fontCollection ? getNat(fontCollection) : NULL;
         status = DllExports::GdipCreateFontFamilyFromName(name, theCollection, &fontFamily);

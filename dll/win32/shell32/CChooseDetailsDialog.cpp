@@ -21,7 +21,10 @@ struct CHOOSEDETAILS_STATE
     BOOL Dark;
     HBRUSH BackBrush;
     HBRUSH FieldBrush;
+    HIMAGELIST RowHeight; // a 1 px wide small image list that sets the 25 px rows Windows 11 uses
 };
+
+#define CHOOSEDETAILS_ROW_PX 25
 
 /* Dark application windows (AppsUseLightTheme = 0): the dialog opts in like a Windows program, with the
  * immersive dark frame, the style's dark control classes and dark dialog surfaces */
@@ -178,6 +181,14 @@ static INT_PTR CALLBACK ChooseDetailsDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam
             SetWindowLongPtrW(hwnd, DWLP_USER, (LONG_PTR)State);
             State->List = GetDlgItem(hwnd, IDC_CHOOSEDETAILS_LIST);
             ListView_SetExtendedListViewStyle(State->List, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
+            {
+                HDC hdc = GetDC(hwnd);
+                int dpi = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+                if (hdc) ReleaseDC(hwnd, hdc);
+                State->RowHeight = ImageList_Create(1, MulDiv(CHOOSEDETAILS_ROW_PX, dpi, 96), ILC_COLOR32, 1, 0);
+                if (State->RowHeight)
+                    ListView_SetImageList(State->List, State->RowHeight, LVSIL_SMALL);
+            }
             RECT rc;
             GetClientRect(State->List, &rc);
             LVCOLUMNW col = { LVCF_WIDTH };
@@ -248,6 +259,8 @@ static INT_PTR CALLBACK ChooseDetailsDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam
                 if (State->BackBrush) DeleteObject(State->BackBrush);
                 if (State->FieldBrush) DeleteObject(State->FieldBrush);
                 State->BackBrush = State->FieldBrush = NULL;
+                if (State->RowHeight) ImageList_Destroy(State->RowHeight);
+                State->RowHeight = NULL;
             }
             break;
 
@@ -339,7 +352,7 @@ static INT_PTR CALLBACK ChooseDetailsDlgProc(HWND hwnd, UINT uMsg, WPARAM wParam
 
 HRESULT SHELL_ChooseDetailsDialog(HWND hwndOwner, CHOOSEDETAILS_ENTRY *Entries, UINT Count)
 {
-    CHOOSEDETAILS_STATE state = { Entries, Count, NULL, FALSE, FALSE, NULL, NULL };
+    CHOOSEDETAILS_STATE state = { Entries, Count, NULL, FALSE, FALSE, NULL, NULL, NULL };
     INT_PTR result = DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_CHOOSE_DETAILS), hwndOwner,
                                      ChooseDetailsDlgProc, (LPARAM)&state);
     if (result == IDOK)

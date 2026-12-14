@@ -16,7 +16,7 @@
 _UCRT_DISABLE_CLANG_WARNINGS
 _CRT_BEGIN_C_HEADER
 
-#if _CRT_HAS_C11
+#if _CRT_HAS_C11 && !(defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L)
 
 #define static_assert _Static_assert
 

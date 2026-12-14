@@ -390,6 +390,7 @@ Enable this if the module uses typeid or dynamic_cast. You will probably need to
     # Generic macros
     include(sdk/cmake/CMakeMacros.cmake)
     include(sdk/cmake/rust.cmake)
+    include(sdk/cmake/c23.cmake)
 
     # IDL macros for widl/midl
     # We're using widl now for both MSVC and GCC builds
@@ -451,6 +452,8 @@ Enable this if the module uses typeid or dynamic_cast. You will probably need to
     add_subdirectory(subsystems)
     add_subdirectory(sdk/tools/wpp)
     add_subdirectory(win32ss)
+
+    orosi_apply_c23_modules()
 
     if(ARCH STREQUAL "arm64" AND ENABLE_FEX_ARM64EC AND FEX_ARM64EC_AVAILABLE AND NOT ARM64EC_RUNTIME)
         include(sdk/cmake/arm64ec.cmake)

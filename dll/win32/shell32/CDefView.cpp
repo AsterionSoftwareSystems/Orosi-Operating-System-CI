@@ -2454,7 +2454,7 @@ BOOL CDefView::_Sort(int Col)
     return sorted;
 }
 
-static int CALLBACK ComparePropSortItems(const void *a, const void *b)
+static int __cdecl ComparePropSortItems(const void *a, const void *b)
 {
     LPARAM pa = ((const DEFVIEW_PROPSORTITEM *)a)->Pidl, pb = ((const DEFVIEW_PROPSORTITEM *)b)->Pidl;
     return pa < pb ? -1 : pa > pb ? 1 : 0;

@@ -4494,8 +4494,7 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
                             FAILED(StrRetToStrNW(value, _countof(value), &sdValue.str, pidl)) || !value[0])
                             break;
                         if (used)
-                            used += wsprintfW(composed + used, L"
-");
+                            used += wsprintfW(composed + used, L"\n");
                         used += wsprintfW(composed + used, L"%s: %s", name, value);
                         break;
                     }

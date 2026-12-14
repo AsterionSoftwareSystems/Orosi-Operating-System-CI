@@ -1665,9 +1665,7 @@ public:
             HANDLE Token = EnableOwnerPrivileges();
             /* Replace owner on subcontainers and objects: every descendant takes it too */
             if (m_bDir && (SecurityInformation & SI_OWNER_RECURSE))
-                Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
-                                                    Owner, NULL, NULL, NULL, FALSE,
-                                                    NULL, ProgressInvokeNever, NULL);
+                Error = TreeReset(OWNER_SECURITY_INFORMATION, Owner, NULL);
             else
                 Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
                                               Owner, NULL, NULL, NULL);
@@ -1688,13 +1686,28 @@ public:
            own entries and inherit from this folder */
         if (m_bDir && (SecurityInformation & SI_RESET_DACL_TREE))
         {
-            Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, DaclInformation,
-                                                NULL, NULL, Dacl, NULL, FALSE,
-                                                NULL, ProgressInvokeNever, NULL);
+            Error = TreeReset(DaclInformation, NULL, Dacl);
             return HRESULT_FROM_WIN32(Error);
         }
         return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, DaclInformation,
                                                         NULL, NULL, Dacl, NULL));
+    }
+
+    static VOID WINAPI TreeResetProgress(LPWSTR, DWORD Status, PPROG_INVOKE_SETTING, PVOID Args, BOOL)
+    {
+        DWORD *FirstError = (DWORD *)Args;
+        if (Status != ERROR_SUCCESS && *FirstError == ERROR_SUCCESS)
+            *FirstError = Status;
+    }
+
+    /* the walk skips a descendant it may not change and goes on: report it instead of success */
+    DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl)
+    {
+        DWORD FirstError = ERROR_SUCCESS;
+        DWORD Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, Information,
+                                                  Owner, NULL, Dacl, NULL, FALSE,
+                                                  TreeResetProgress, ProgressInvokeOnError, &FirstError);
+        return (Error != ERROR_SUCCESS) ? Error : FirstError;
     }
 
     /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change;

@@ -816,6 +816,8 @@
 #define IDS_THEME_POINTER              1030
 #define IDS_DESKTOP_ICON_SETTINGS      1031
 #define IDS_VISUAL_EFFECTS_DESC        1032
+#define IDS_CURRENT_THEME              1033
+#define IDS_CURRENT_THEME_DESC         1034
 #define IDS_PAGE_UAC                   1001
 #define IDS_UAC_STATE                  1002
 #define IDS_UAC_ON                     1003

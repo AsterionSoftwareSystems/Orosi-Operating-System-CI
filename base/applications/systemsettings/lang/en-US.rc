@@ -801,6 +801,8 @@ BEGIN
     IDS_THEME_POINTER "Mouse cursor"
     IDS_DESKTOP_ICON_SETTINGS "Desktop icon settings"
     IDS_VISUAL_EFFECTS_DESC "Transparency, animations, shadows"
+    IDS_CURRENT_THEME "Current theme"
+    IDS_CURRENT_THEME_DESC "Choose a combination of wallpaper, sounds and colors"
     IDS_SCALE_RECOMMENDED "%u%% (Recommended)"
     IDS_SCALE_PENDING " (after sign-out)"
     IDS_SCALE_CUSTOM "Custom scaling"

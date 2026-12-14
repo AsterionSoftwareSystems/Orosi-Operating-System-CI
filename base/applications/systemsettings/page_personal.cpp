@@ -130,15 +130,15 @@ SourceWallpaper(const std::wstring &current)
     return current;
 }
 
-/* The wallpaper cropped to the preview's 16:10 screen, as Windows 11 fills it */
+/* The wallpaper cropped to fill a width x height screen, as Windows 11 fills it */
 static HICON
-PreviewImage(const std::wstring &path, INT width = 400, INT height = 250)
+DecodePreview(const std::wstring &path, INT width, INT height)
 {
     Gdiplus::Bitmap source(path.c_str(), FALSE);
     HICON icon = NULL;
     UINT w = source.GetWidth(), h = source.GetHeight();
 
-    if (source.GetLastStatus() != Gdiplus::Ok || !w || !h)
+    if (source.GetLastStatus() != Gdiplus::Ok || !w || !h || width <= 0 || height <= 0)
         return NULL;
     Gdiplus::Bitmap target(width, height, PixelFormat32bppARGB);
     {
@@ -164,6 +164,44 @@ PreviewImage(const std::wstring &path, INT width = 400, INT height = 250)
     return icon;
 }
 
+/* Every rebuild (a tile click, a settings change, the refresh timer) asks again; decode a picture only when it,
+   its size or its write time changed. The caller frees the copy it gets. */
+static HICON
+PreviewImage(const std::wstring &path, INT width, INT height)
+{
+    struct Entry
+    {
+        std::wstring Path;
+        INT Width, Height;
+        FILETIME Written;
+        HICON Icon;
+    };
+    static std::vector<Entry> cache;
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    Entry entry;
+
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+        return NULL;
+    for (size_t i = 0; i < cache.size(); i++)
+    {
+        if (cache[i].Width != width || cache[i].Height != height || lstrcmpiW(cache[i].Path.c_str(), path.c_str()))
+            continue;
+        if (!CompareFileTime(&cache[i].Written, &data.ftLastWriteTime))
+            return cache[i].Icon ? CopyIcon(cache[i].Icon) : NULL;
+        if (cache[i].Icon)
+            DestroyIcon(cache[i].Icon);
+        cache.erase(cache.begin() + i);
+        break;
+    }
+    entry.Path = path;
+    entry.Width = width;
+    entry.Height = height;
+    entry.Written = data.ftLastWriteTime;
+    entry.Icon = DecodePreview(path, width, height);
+    cache.push_back(entry);
+    return entry.Icon ? CopyIcon(entry.Icon) : NULL;
+}
+
 static void
 AddPreview(PageBuilder &page)
 {
@@ -176,7 +214,12 @@ AddPreview(PageBuilder &page)
     SettingRow &row = page.Preview();
     row.Position = (int)GetSysColor(COLOR_DESKTOP);
     if (!wallpaper.empty())
-        row.Image = PreviewImage(wallpaper);
+    {
+        SettingsHost *host = page.Host;
+        int inset = 2 * host->Scale(PREVIEW_INSET);
+
+        row.Image = PreviewImage(wallpaper, host->Scale(PREVIEW_WIDTH) - inset, host->Scale(PREVIEW_HEIGHT) - inset);
+    }
 }
 
 struct ThemeFile
@@ -184,7 +227,25 @@ struct ThemeFile
     std::wstring Path;
     std::wstring Name;
     std::wstring Wallpaper;
+    /* [VisualStyles] SystemMode / AppMode, as Windows 11 themes carry them; absent = keep the current mode */
+    int SystemDark = -1;
+    int AppsDark = -1;
+    /* [Control Panel\Colors] Background, for a theme with no wallpaper */
+    COLORREF Background = CLR_INVALID;
 };
+
+static int
+ThemeMode(LPCWSTR key, const std::wstring &path)
+{
+    WCHAR mode[16];
+
+    GetPrivateProfileStringW(L"VisualStyles", key, L"", mode, _countof(mode), path.c_str());
+    if (!lstrcmpiW(mode, L"Dark"))
+        return 1;
+    if (!lstrcmpiW(mode, L"Light"))
+        return 0;
+    return -1;
+}
 
 /* The .theme files Orosi installs in %SystemRoot%\Resources\Themes */
 static std::vector<ThemeFile>
@@ -215,6 +276,15 @@ ThemeFiles()
         GetPrivateProfileStringW(L"Control Panel\\Desktop", L"Wallpaper", L"", text, _countof(text), theme.Path.c_str());
         if (text[0] && ExpandEnvironmentStringsW(text, expanded, _countof(expanded)))
             theme.Wallpaper = expanded;
+        theme.SystemDark = ThemeMode(L"SystemMode", theme.Path);
+        theme.AppsDark = ThemeMode(L"AppMode", theme.Path);
+        GetPrivateProfileStringW(L"Control Panel\\Colors", L"Background", L"", text, _countof(text), theme.Path.c_str());
+        {
+            int r, g, b;
+
+            if (swscanf(text, L"%d %d %d", &r, &g, &b) == 3)
+                theme.Background = RGB(r, g, b);
+        }
         themes.push_back(theme);
     } while (FindNextFileW(find, &data));
     FindClose(find);
@@ -223,43 +293,50 @@ ThemeFiles()
     return themes;
 }
 
-static HICON
-Thumbnail(const std::wstring &path, int size);
-
 /* desk.cpl applies the theme's visual style, colors and wallpaper; the WM_SETTINGCHANGE it sends rebuilds the page */
 static void
-ApplyTheme(const std::wstring &path)
+ApplyTheme(const ThemeFile &theme)
 {
-    std::wstring file = path.find(L' ') == std::wstring::npos ? path : L"\"" + path + L"\"";
+    std::wstring file = theme.Path.find(L' ') == std::wstring::npos ? theme.Path : L"\"" + theme.Path + L"\"";
 
+    if (theme.SystemDark >= 0 || theme.AppsDark >= 0)
+        SetModes(theme.SystemDark >= 0 ? theme.SystemDark == 1 : SystemModeDark(),
+                 theme.AppsDark >= 0 ? theme.AppsDark == 1 : AppsModeDark());
     Launch(L"control.exe", (L"desk.cpl,,/Action:ActivateMSTheme /file:" + file).c_str());
 }
 
-static void
-AddThemeList(PageBuilder &page)
+/* The theme in use: its wallpaper is the desktop's, or it has none and the desktop is its solid color */
+static bool
+ThemeInUse(const ThemeFile &theme, const std::wstring &wallpaper)
 {
-    std::vector<ThemeFile> themes;
-    LWALL_STYLE style;
-    std::wstring wallpaper;
+    if (!theme.Wallpaper.empty())
+        return !lstrcmpiW(theme.Wallpaper.c_str(), wallpaper.c_str());
+    return wallpaper.empty() && (theme.Background == CLR_INVALID || theme.Background == GetSysColor(COLOR_DESKTOP));
+}
 
-    if (page.Indexing)
-        return;
-    themes = ThemeFiles();
-    if (themes.empty())
-        return;
-    wallpaper = SourceWallpaper(CurrentWallpaper(&style));
-    page.Group(Str(IDS_SELECT_THEME));
+/* Tiles for the installed themes: picture (or solid color), the mini-window in the theme's mode, the current one */
+static void
+FillThemeTiles(SettingRow &row, const std::vector<ThemeFile> &themes, INT width, INT height)
+{
+    LWALL_STYLE style;
+    std::wstring wallpaper = SourceWallpaper(CurrentWallpaper(&style));
+
     for (size_t i = 0; i < themes.size(); i++)
     {
-        std::wstring path = themes[i].Path;
-        bool current = !themes[i].Wallpaper.empty() && !lstrcmpiW(themes[i].Wallpaper.c_str(), wallpaper.c_str());
-        SettingRow &row = page.Button(themes[i].Name, std::wstring(), L"paint_brush_20_regular",
-                                      Str(current ? IDS_IN_USE : IDS_USE), [path](int) { ApplyTheme(path); });
+        bool dark = themes[i].AppsDark >= 0 ? themes[i].AppsDark == 1 : themes[i].SystemDark == 1;
 
-        if (!themes[i].Wallpaper.empty())
-            row.Image = Thumbnail(themes[i].Wallpaper, 48);
-        row.Enabled = !current;
+        row.Options.push_back(themes[i].Name);
+        row.Images.push_back(themes[i].Wallpaper.empty() ? NULL : PreviewImage(themes[i].Wallpaper, width, height));
+        row.TilesDark.push_back(dark);
+        row.TileColors.push_back(themes[i].Background == CLR_INVALID ? GetSysColor(COLOR_DESKTOP) : themes[i].Background);
+        if (ThemeInUse(themes[i], wallpaper))
+            row.Selected = (int)i;
     }
+    row.Invoke = [themes](int index)
+    {
+        if (index >= 0 && index < (int)themes.size())
+            ApplyTheme(themes[index]);
+    };
 }
 
 /* Landing page: the installed themes as tiles beside the preview; a click applies one */
@@ -267,9 +344,8 @@ static void
 AddPreviewThemes(PageBuilder &page)
 {
     std::vector<ThemeFile> themes;
-    std::vector<std::wstring> paths;
-    LWALL_STYLE style;
-    std::wstring wallpaper;
+    SettingsHost *host = page.Host;
+    int inset = 2 * host->Scale(TILE_INSET);
 
     AddPreview(page);
     if (page.Indexing || page.Groups.empty() || page.Groups.back().Rows.empty())
@@ -278,21 +354,8 @@ AddPreviewThemes(PageBuilder &page)
     if (themes.empty())
         return;
     SettingRow &row = page.Groups.back().Rows.back();
-    wallpaper = SourceWallpaper(CurrentWallpaper(&style));
     row.Title = Str(IDS_SELECT_THEME);
-    for (size_t i = 0; i < themes.size(); i++)
-    {
-        row.Options.push_back(themes[i].Name);
-        row.Images.push_back(themes[i].Wallpaper.empty() ? NULL : PreviewImage(themes[i].Wallpaper, 220, 172));
-        paths.push_back(themes[i].Path);
-        if (!themes[i].Wallpaper.empty() && !lstrcmpiW(themes[i].Wallpaper.c_str(), wallpaper.c_str()))
-            row.Selected = (int)i;
-    }
-    row.Invoke = [paths](int index)
-    {
-        if (index >= 0 && index < (int)paths.size())
-            ApplyTheme(paths[index]);
-    };
+    FillThemeTiles(row, themes, host->Scale(TILE_WIDTH) - inset, host->Scale(TILE_HEIGHT) - inset);
 }
 
 void
@@ -743,14 +806,44 @@ BuildThemes(PageBuilder &page)
         pointer = Str(PointerNames[(int)CurrentPointerStyle(&ignored)]);
         sounds = CurrentSoundScheme();
     }
-    AddPreview(page);
-    page.Group();
-    page.Navigate(Str(IDS_PAGE_BACKGROUND), background, L"image_20_regular", PageId::Background);
-    page.Navigate(Str(IDS_THEME_COLOR), color, L"color_20_regular", PageId::Colors);
-    page.Navigate(Str(IDS_THEME_SOUNDS), sounds, L"speaker_2_20_regular", PageId::Sound);
-    page.Navigate(Str(IDS_THEME_POINTER), pointer, L"cursor_20_regular", PageId::Accessibility);
+    if (page.Indexing)
+    {
+        page.Group();
+        page.Navigate(Str(IDS_PAGE_BACKGROUND), background, L"image_20_regular", PageId::Background);
+        page.Navigate(Str(IDS_THEME_COLOR), color, L"color_20_regular", PageId::Colors);
+        page.Navigate(Str(IDS_THEME_SOUNDS), sounds, L"speaker_2_20_regular", PageId::Sound);
+        page.Navigate(Str(IDS_THEME_POINTER), pointer, L"cursor_20_regular", PageId::Accessibility);
+    }
+    else
+    {
+        static const PageId Targets[] = { PageId::Background, PageId::Colors, PageId::Sound, PageId::Accessibility };
+        SettingsHost *host = page.Host;
 
-    AddThemeList(page);
+        AddPreview(page);
+        if (!page.Groups.empty() && !page.Groups.back().Rows.empty())
+        {
+            SettingRow &row = page.Groups.back().Rows.back();
+
+            row.Options = { Str(IDS_PAGE_BACKGROUND), Str(IDS_THEME_COLOR), Str(IDS_THEME_SOUNDS), Str(IDS_THEME_POINTER) };
+            row.CellValues = { background, color, sounds, pointer };
+            row.CellIcons = { L"image_20_regular", L"color_20_regular", L"speaker_2_20_regular", L"cursor_20_regular" };
+            row.Invoke = [host](int index)
+            {
+                if (index >= 0 && index < (int)_countof(Targets))
+                    host->Open(Targets[index], std::wstring());
+            };
+        }
+
+        std::vector<ThemeFile> themes = ThemeFiles();
+        if (!themes.empty())
+        {
+            int inset = 2 * host->Scale(TILE_INSET);
+
+            page.Group();
+            SettingRow &grid = page.Tiles(Str(IDS_CURRENT_THEME), Str(IDS_CURRENT_THEME_DESC));
+            FillThemeTiles(grid, themes, host->Scale(GRID_TILE_WIDTH) - inset, host->Scale(GRID_TILE_HEIGHT) - inset);
+        }
+    }
 
     page.Group(Str(IDS_RELATED));
     page.Link(Str(IDS_DESKTOP_ICON_SETTINGS), std::wstring(), L"desktop_20_regular",

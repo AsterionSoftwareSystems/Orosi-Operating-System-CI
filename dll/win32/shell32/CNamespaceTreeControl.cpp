@@ -11,9 +11,7 @@
 #include <uxtheme.h>
 #include <vssym32.h>
 
-/* A custom draw client returns this from ItemPrePaint when it paints a glyph at the right edge of the row:
- * the label stops before it */
-#define NSTC_CDRF_RESERVE_GLYPH 0x00010000
+#include <reactos/nstcdraw.h>
 
 #define NAMESPACE_TREE_CLASS L"ReactOS Namespace Tree Control"
 
@@ -984,6 +982,36 @@ private:
         return ::GetClientRect(m_Tree, &Client) ? Client.right - TreeScale(4) : 0;
     }
 
+    /* Whether a custom draw client paints a glyph at the right edge of the row of Item */
+    BOOL ItemReservesGlyph(HTREEITEM Item)
+    {
+        NMTVCUSTOMDRAW Draw = {};
+        NSTCCUSTOMDRAW Entry = {};
+        WCHAR Name[MAX_PATH];
+        HDC Dc = ::GetDC(m_Tree);
+        BOOL Reserve = FALSE;
+
+        Draw.nmcd.dwItemSpec = (DWORD_PTR)Item;
+        Draw.iLevel = TreeItemLevel(Item);
+        if (Dc && FillCustomDrawItem(&Draw, &Entry, Name, _countof(Name)))
+        {
+            for (POSITION Position = m_Events.GetHeadPosition(); Position;)
+            {
+                EventEntry &Sink = m_Events.GetNext(Position);
+                LRESULT Result = CDRF_DODEFAULT;
+                COLORREF Text = 0, Back = 0;
+                RECT Rc = {0};
+
+                if (Sink.CustomDraw && SUCCEEDED(Sink.CustomDraw->ItemPrePaint(Dc, &Rc, &Entry, &Text, &Back, &Result)) &&
+                    (Result & NSTC_CDRF_RESERVE_GLYPH))
+                    Reserve = TRUE;
+            }
+        }
+        if (Dc)
+            ::ReleaseDC(m_Tree, Dc);
+        return Reserve;
+    }
+
     BOOL IsLabelCut(HTREEITEM Item, PWSTR Text, INT Max)
     {
         TVITEMW TipItem = {0};
@@ -1010,7 +1038,7 @@ private:
             SelectObject(TipDc, TipOld);
         ::ReleaseDC(m_Tree, TipDc);
         Left = TreeIconLeft(TreeItemLevel(Item)) + IconW + TreeScale(5);
-        return Left + Extent.cx > TreeLabelRight();
+        return Left + Extent.cx > TreeLabelRight() - (ItemReservesGlyph(Item) ? TreeScale(28) : 0);
     }
 
     static const UINT_PTR TipTimerId = 0x7469;
@@ -1466,6 +1494,7 @@ private:
                     Draw->clrTextBk = Fill;
                     Result |= CDRF_NEWFONT;
                 }
+                m_PinReserve = FALSE;
                 for (Position = m_Events.GetHeadPosition(); Position;)
                 {
                     EventEntry &Entry = m_Events.GetNext(Position);
@@ -2091,6 +2120,8 @@ public:
     {
         if (!m_Tree)
             return E_UNEXPECTED;
+        if (m_Tip)
+            SetWindowTheme(m_Tip, Theme && wcsstr(Theme, L"Dark") ? L"DarkMode_Explorer" : NULL, NULL);
         return SetWindowTheme(m_Tree, Theme, NULL);
     }
 

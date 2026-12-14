@@ -2035,6 +2035,9 @@ static inline void LISTVIEW_InvalidateItem(const LISTVIEW_INFO *infoPtr, INT nIt
         return;
 
     LISTVIEW_GetItemBox(infoPtr, nItem, &rcBox);
+    /* the full-row band starts at the column edge, REPORT_MARGINX left of the item box */
+    if (infoPtr->uView == LV_VIEW_DETAILS && (infoPtr->dwLvExStyle & LVS_EX_FULLROWSELECT))
+        rcBox.left -= REPORT_MARGINX;
     LISTVIEW_InvalidateRect(infoPtr, &rcBox);
 }
 
@@ -5678,7 +5681,7 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                 {
                     INT leftmost;
 
-                    if ((leftmost = SendMessageW(infoPtr->hwndHeader, HDM_ORDERTOINDEX, 0, 0)))
+                    if ((leftmost = SendMessageW(infoPtr->hwndHeader, HDM_ORDERTOINDEX, 0, 0)) || infoPtr->bFocusFrame)
                     {
                         INT Originx = pos->x - LISTVIEW_GetColumnInfo(infoPtr, leftmost)->rcHeader.left;
                         INT rightmost = SendMessageW(infoPtr->hwndHeader, HDM_ORDERTOINDEX,
@@ -5689,8 +5692,6 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                     }
                 }
                 rcSelect.right = rcBox.right;
-                if (infoPtr->bFocusFrame && rcSelect.left > rcBox.left)
-                    rcSelect.left = rcBox.left;
                 InflateRect(&rcSelect, 0, -infoPtr->nRowBandInset);
             }
             infoPtr->rcFocus = rcSelect;

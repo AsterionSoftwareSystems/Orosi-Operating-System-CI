@@ -356,6 +356,8 @@ typedef struct tagLISTVIEW_INFO
   INT nMinItemHeight;      /* LVM_OROSI_SETMINITEMHEIGHT: minimum report row height, 0 = none */
   INT nReportTopGap;       /* LVM_OROSI_SETREPORTTOPGAP: space under the header, 0 = none */
   INT nRowBandInset;       /* LVM_OROSI_SETROWBANDINSET: vertical inset of the report row band */
+  INT nRowBandExtend;      /* LVM_OROSI_SETROWBANDINSET lParam: band rows past the row bottom */
+  INT nReportLeftGap;      /* LVM_OROSI_SETREPORTLEFTGAP: space left of the first column */
   BOOL bFocusFrame;        /* LVM_OROSI_SETFOCUSFRAME: text-color focus frame, selected items too */
   BOOL redraw;             /* WM_SETREDRAW switch */
 
@@ -2041,6 +2043,8 @@ static inline void LISTVIEW_InvalidateItem(const LISTVIEW_INFO *infoPtr, INT nIt
     /* the full-row band starts at the column edge, REPORT_MARGINX left of the item box */
     if (infoPtr->uView == LV_VIEW_DETAILS && (infoPtr->dwLvExStyle & LVS_EX_FULLROWSELECT))
         rcBox.left -= REPORT_MARGINX;
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+        rcBox.bottom += infoPtr->nRowBandExtend;
     LISTVIEW_InvalidateRect(infoPtr, &rcBox);
 }
 
@@ -2309,7 +2313,7 @@ static void LISTVIEW_UpdateHeaderSize(const LISTVIEW_INFO *infoPtr, INT nNewScro
     point[1].y = winRect.bottom;
 
     MapWindowPoints(HWND_DESKTOP, infoPtr->hwndSelf, point, 2);
-    point[0].x = -nNewScrollPos;
+    point[0].x = infoPtr->rcList.left - nNewScrollPos;
     point[1].x += nNewScrollPos;
 
     SetWindowPos(infoPtr->hwndHeader,0,
@@ -5677,6 +5681,7 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                     rcRow.right = LISTVIEW_GetColumnInfo(infoPtr, rightmost)->rcHeader.right + Originx;
                 }
                 InflateRect(&rcRow, 0, -infoPtr->nRowBandInset);
+                rcRow.bottom += infoPtr->nRowBandExtend;
                 themedBg = SUCCEEDED(DrawThemeBackground(theme, nmlvcd->nmcd.hdc, LVP_LISTITEM,
                                                          themeState, &rcRow, NULL));
             }
@@ -5734,6 +5739,7 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                 }
                 rcSelect.right = rcBox.right;
                 InflateRect(&rcSelect, 0, -infoPtr->nRowBandInset);
+                rcSelect.bottom += infoPtr->nRowBandExtend;
             }
             infoPtr->rcFocus = rcSelect;
         }
@@ -12664,9 +12670,22 @@ static LRESULT LISTVIEW_SetReportTopGap(LISTVIEW_INFO *infoPtr, INT gap)
     return 0;
 }
 
-static LRESULT LISTVIEW_SetRowBandInset(LISTVIEW_INFO *infoPtr, INT inset)
+static LRESULT LISTVIEW_SetReportLeftGap(LISTVIEW_INFO *infoPtr, INT gap)
+{
+    infoPtr->nReportLeftGap = max(gap, 0);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+    {
+        LISTVIEW_UpdateSize(infoPtr);
+        LISTVIEW_UpdateScroll(infoPtr);
+        LISTVIEW_InvalidateList(infoPtr);
+    }
+    return 0;
+}
+
+static LRESULT LISTVIEW_SetRowBandInset(LISTVIEW_INFO *infoPtr, INT inset, INT extend)
 {
     infoPtr->nRowBandInset = max(inset, 0);
+    infoPtr->nRowBandExtend = max(extend, 0);
     if (infoPtr->uView == LV_VIEW_DETAILS)
         LISTVIEW_InvalidateList(infoPtr);
     return 0;
@@ -12757,6 +12776,8 @@ static void LISTVIEW_UpdateSize(LISTVIEW_INFO *infoPtr)
     TRACE("uView %ld, rcList(old)=%s\n", infoPtr->uView, wine_dbgstr_rect(&infoPtr->rcList));
 
     GetClientRect(infoPtr->hwndSelf, &infoPtr->rcList);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+        infoPtr->rcList.left = min(infoPtr->nReportLeftGap, infoPtr->rcList.right);
 
     if (infoPtr->uView == LV_VIEW_LIST)
     {
@@ -12783,7 +12804,7 @@ static void LISTVIEW_UpdateSize(LISTVIEW_INFO *infoPtr)
         LISTVIEW_GetOrigin(infoPtr, &origin);
 
         rect = infoPtr->rcList;
-        rect.left += origin.x;
+        rect.left = origin.x;
 
         hl.prc = &rect;
 	hl.pwpos = &wp;
@@ -14263,7 +14284,10 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     return LISTVIEW_SetReportTopGap(infoPtr, (INT)wParam);
 
   case LVM_OROSI_SETROWBANDINSET:
-    return LISTVIEW_SetRowBandInset(infoPtr, (INT)wParam);
+    return LISTVIEW_SetRowBandInset(infoPtr, (INT)wParam, (INT)lParam);
+
+  case LVM_OROSI_SETREPORTLEFTGAP:
+    return LISTVIEW_SetReportLeftGap(infoPtr, (INT)wParam);
 
   case LVM_OROSI_SETFOCUSFRAME:
     return LISTVIEW_SetFocusFrame(infoPtr, (BOOL)wParam);

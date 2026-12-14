@@ -6,6 +6,7 @@
  */
 
 #include "precomp.h"
+#include <aclapi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -214,7 +215,8 @@ static DWORD AddInheritedDenyToParent(const char *Path)
     WORD Control = 0;
     DWORD ControlSize = sizeof(Control);
 
-    if (!GetFileSecurityA(Path, DACL_SECURITY_INFORMATION, NULL, 0, &Size) &&
+    if (!GetFileSecurityA(Path, DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
+                          NULL, 0, &Size) &&
         GetLastError() != ERROR_INSUFFICIENT_BUFFER)
         return GetLastError();
     Sd = HeapAlloc(GetProcessHeap(), 0, Size);

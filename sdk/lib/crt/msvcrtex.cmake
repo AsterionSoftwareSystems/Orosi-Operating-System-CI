@@ -122,3 +122,8 @@ set_source_files_properties(startup/crtexe.c
 target_link_libraries(msvcrtex INTERFACE oldnames)
 
 add_dependencies(msvcrtex psdk asm)
+
+# The UCRT printf entry points over msvcrt, for the C++ runtime (libc++ is built on the UCRT
+# headers) inside a module on msvcrt. Its own library: UCRT modules link msvcrtex for the helpers.
+add_library(msvcrt_stdio_common STATIC stdio/stdio_common.c)
+target_compile_definitions(msvcrt_stdio_common PRIVATE _DLL)

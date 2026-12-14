@@ -8,7 +8,7 @@ set_module_type(OrosiUpdateSvc win32cui UNICODE)
 set_target_cpp_properties(OrosiUpdateSvc WITH_EXCEPTIONS)
 target_link_libraries(OrosiUpdateSvc libservicing til cppstl17 cpprt)
 add_cd_file(TARGET OrosiUpdateSvc DESTINATION reactos/system32 FOR all)
-add_importlibs(OrosiUpdateSvc advapi32 bcrypt version crypt32 wintrust msvcrt kernel32 ntdll)
+add_importlibs(OrosiUpdateSvc advapi32 bcrypt version crypt32 wintrust ucrtbase kernel32 ntdll)
 
 add_executable(liberntupdate_service_apitest apitest.c)
 set_module_type(liberntupdate_service_apitest win32cui UNICODE)

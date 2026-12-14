@@ -74,8 +74,8 @@ Narrow(LPCWSTR text)
 
     if (n > 0)
         WideCharToMultiByte(CP_UTF8, 0, text, -1, &out[0], n, NULL, NULL);
-    if (!out.empty() && out.back() == '\0')
-        out.pop_back();
+    if (!out.empty() && out[out.size() - 1] == '\0')
+        out.erase(out.size() - 1);
     return out;
 }
 
@@ -119,7 +119,7 @@ static DWORD
 RunElevated(HWND owner, int what, const std::string &id, const std::string &version, const std::wstring &path,
             bool *reboot)
 {
-    WCHAR exe[MAX_PATH];
+    WCHAR exe[MAX_PATH], num[16];
     std::wstring args;
     SHELLEXECUTEINFOW sei = { };
     DWORD code = 0;
@@ -131,7 +131,8 @@ RunElevated(HWND owner, int what, const std::string &id, const std::string &vers
     HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
 
     GetModuleFileNameW(NULL, exe, _countof(exe));
-    args = L"/ou-run " + std::to_wstring(what) + L" \"" + Widen(id) + L"\" \"" + Widen(version) + L"\" \"" + path + L"\"";
+    swprintf(num, _countof(num), L"%d", what);
+    args = L"/ou-run " + std::wstring(num) + L" \"" + Widen(id) + L"\" \"" + Widen(version) + L"\" \"" + path + L"\"";
     sei.cbSize = sizeof(sei);
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
     sei.hwnd = owner;

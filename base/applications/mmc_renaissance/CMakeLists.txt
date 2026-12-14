@@ -51,7 +51,7 @@ function(add_mmc_renaissance_program _target _console)
     target_link_libraries(${_target} mmc_renaissance_core cppstl17 cpprt uuid)
     add_importlibs(${_target} cfgmgr32 cryptui comctl32 comdlg32 xmllite shell32 ole32 oleaut32
                    advapi32 samlib setupapi netapi32 crypt32 wevtapi shlwapi user32 gdi32 dwmapi uxtheme
-                   oleacc pdh version ws2_32 iphlpapi winspool mpr msvcrt kernel32 ntdll)
+                   oleacc pdh version ws2_32 iphlpapi winspool mpr ucrtbase kernel32 ntdll)
 endfunction()
 
 # One build per Windows execution level of the entry points it ships as (see the install below).
@@ -76,7 +76,7 @@ set_property(TARGET mmc_renaissance_window_tests PROPERTY CXX_STANDARD 20)
 set_target_cpp_properties(mmc_renaissance_window_tests WITH_EXCEPTIONS WITH_RTTI)
 set_module_type(mmc_renaissance_window_tests win32cui UNICODE)
 target_link_libraries(mmc_renaissance_window_tests cppstl17 cpprt)
-add_importlibs(mmc_renaissance_window_tests comctl32 user32 msvcrt kernel32 ntdll)
+add_importlibs(mmc_renaissance_window_tests comctl32 user32 ucrtbase kernel32 ntdll)
 
 # The console is the system mmc.exe, and it also ships under each Windows executable name of a
 # module: the host selects the module from its own file name. The classic applications of these

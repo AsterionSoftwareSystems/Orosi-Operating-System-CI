@@ -365,11 +365,17 @@ function(generate_import_lib _libname _dllname _spec_file __version_arg __dbg_ar
     set(_asm_stubs_file ${CMAKE_CURRENT_BINARY_DIR}/${_libname}_stubs.asm)
     set(_asm_impalias_file ${CMAKE_CURRENT_BINARY_DIR}/${_libname}_impalias.asm)
 
+    if(IS_ABSOLUTE "${_spec_file}")
+        set(_spec_path ${_spec_file})
+    else()
+        set(_spec_path ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file})
+    endif()
+
     # Generate the def, asm stub and alias files
     add_custom_command(
         OUTPUT ${_asm_stubs_file} ${_def_file} ${_asm_impalias_file}
-        COMMAND native-spec2def --ms ${__version_arg} ${__dbg_arg} -a=${SPEC2DEF_ARCH} --implib -n=${_dllname} -d=${_def_file} -l=${_asm_stubs_file} -i=${_asm_impalias_file} ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file}
-        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file} native-spec2def)
+        COMMAND native-spec2def --ms ${__version_arg} ${__dbg_arg} -a=${SPEC2DEF_ARCH} --implib -n=${_dllname} -d=${_def_file} -l=${_asm_stubs_file} -i=${_asm_impalias_file} ${_spec_path}
+        DEPENDS ${_spec_path} native-spec2def)
 
     # Compile the generated asm stub file
     if(ARCH STREQUAL "arm" OR ARCH STREQUAL "arm64")
@@ -858,7 +864,7 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT EXISTS "${_msvc_stl_glue_lib}" 
     set(_glue_objs)
     foreach(_m ${_libcmt_members})
         get_filename_component(_b "${_m}" NAME)
-        if(_b MATCHES "^(gshandler[a-z0-9]*|guard_[a-z_]+|loadcfg|checkcfg|ehprolg[0-9]*|sehprolg[0-9]*|alloca16|x86_exception_filter)\\.obj$")
+        if(_b MATCHES "^(gshandler[a-z0-9]*|guard_[a-z_]+|loadcfg|checkcfg|ehprolg[0-9]*|sehprolg[0-9]*|x86_exception_filter)\\.obj$")
             execute_process(COMMAND "${CMAKE_AR}" /NOLOGO "/EXTRACT:${_m}" "/OUT:${_msvc_stl_glue_dir}/${_b}"
                             "${MSVC_STL_LIB_DIR}/libcmt.lib")
             list(APPEND _glue_objs "${_msvc_stl_glue_dir}/${_b}")
@@ -877,9 +883,21 @@ endif()
 add_library(msvc_stl STATIC IMPORTED GLOBAL)
 set_target_properties(msvc_stl PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/libcpmt.lib")
 
+# The toolset's out-of-line stdio for objects built against the classic CRT headers.
+add_library(msvc_legacy_stdio STATIC IMPORTED GLOBAL)
+set_target_properties(msvc_legacy_stdio PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/legacy_stdio_definitions.lib")
+
 add_library(cppstl17 INTERFACE)
-target_link_libraries(cppstl17 INTERFACE msvc_stl libucrtbase cpprt msvc_stl_glue oldnames
-    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_gs>")
+# msvcrt.dll answers only what ucrtbase lacks: operator new/delete, type_info and terminate, which
+# the toolset keeps in its static vcruntime and this tree does not carry for MSVC until
+# sdk/lib/vcruntime grows them. libmsvcrt_cxx (dll/win32/msvcrt) holds msvcrt.dll's mangled C++
+# exports alone, so no library order can hand a C name to msvcrt.dll: LINK resolves a reference a
+# library introduces by scanning forward from that library, and a module's own import list puts
+# libucrtbase ahead of the STL, where the names only libcpmt asks for (fseek, _wfsopen) never met it.
+# The libmsvcrt target itself would bring msvcrtex, whose mscmain.obj defines the __main that
+# vcstartup defines too: LNK2005 in every cppstl17 executable.
+target_link_libraries(cppstl17 INTERFACE msvc_stl chkstk cpprt msvc_stl_glue msvc_legacy_stdio oldnames
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>" libucrtbase libmsvcrt_cxx)
 set_target_properties(cppstl17 PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
 # Our modules are built with _DLL (ucrt DLL linkage) but link the static STL: keep the STL
 # declarations non-dllimport and drop the RuntimeLibrary mismatch check against libcpmt.

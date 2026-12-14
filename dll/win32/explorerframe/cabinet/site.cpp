@@ -404,10 +404,10 @@ public:
     {
         UNREFERENCED_PARAMETER(hdc);
         UNREFERENCED_PARAMETER(prc);
-        UNREFERENCED_PARAMETER(item);
         UNREFERENCED_PARAMETER(text);
         UNREFERENCED_PARAMETER(textBack);
-        *plres = CDRF_DODEFAULT;
+        // 0x00010000: the pin glyph is painted at the right edge, the label stops before it (shell32 tree)
+        *plres = m_Window && m_Window->NavigationItemHasPin(item) ? 0x00010000 : CDRF_DODEFAULT;
         return S_OK;
     }
 

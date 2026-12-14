@@ -12,7 +12,7 @@ struct ActionItem{Text text;int id=0;int kind=0;}; // kind 0 item, 1 separator, 
 struct ViewOptions{bool tree=true,toolbar=true,status=true,actions=true;};
 bool frame(const Snapin& entry);                                   // compmgmt.msc opens the Windows 11 frame
 HMENU frameMenu();                                                 // resource 141: File / Action / View / Help
-HWND createToolbar(HWND parent,int id,bool actionsButton);                            // back, forward, up, console tree, export list, help, action pane
+HWND createToolbar(HWND parent,int id,bool actionsButton,bool editButtons=false);      // back, forward, up, console tree, [cut, copy, delete, properties,] export list, help, [action pane]
 HWND createActionsPane(HWND parent,int id);                        // the Actions column
 void setActions(HWND pane,const std::vector<ActionItem>&);         // section bars, items and separators, top to bottom
 NodeKind kindOf(const std::vector<NavNode>&,size_t);               // the icon of a tree node

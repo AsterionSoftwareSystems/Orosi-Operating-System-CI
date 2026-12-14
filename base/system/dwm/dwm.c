@@ -3656,7 +3656,8 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
         matKey2 = ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
         matOpacity = material->BackdropOpacity;
         /* Mica and Mica Alt sample only the wallpaper, also while the window is scaled */
-        matMica = g_backdropBits != NULL;
+        matMica = g_backdropBits != NULL &&
+            (material->BackdropType == DWM_BACKDROP_MAIN || material->BackdropType == DWM_BACKDROP_TABBED);
     }
 
     if (pix == NULL || srcCx <= 0 || srcCy <= 0 || dstCx <= 0 || dstCy <= 0 ||

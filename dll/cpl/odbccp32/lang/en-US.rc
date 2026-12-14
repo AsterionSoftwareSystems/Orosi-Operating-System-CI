@@ -1,0 +1,8 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "ODBC Data Sources"
+    IDS_CPLDESCRIPTION "Add, remove and configure ODBC data sources and drivers."
+    IDS_NOTAVAILABLE "The ODBC Data Source Administrator is not available in this version of Orosi yet."
+END

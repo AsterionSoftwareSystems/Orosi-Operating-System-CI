@@ -158,6 +158,7 @@ class Window {
         glass=false;
         if(want){
             COLORREF fill=0;int opacity=0;
+            clearBackdrop(); // the shared helper keeps an earlier colorization key, which would be the old theme's
             if(loadMaterial(fill,opacity)&&setBackdrop(fill,opacity)){glass=true;material=fill;}
         }
         if(!glass)clearBackdrop();
@@ -184,7 +185,7 @@ class Window {
         if(bg)DeleteObject(bg);bg=CreateSolidBrush(glass?material:dark?RGB(32,32,32):highContrast?GetSysColor(COLOR_3DFACE):RGB(243,243,243));
         for(HWND c=GetWindow(h,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT))
             SetWindowTheme(c,dark?L"DarkMode_Explorer":L"Explorer",nullptr);
-        RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+        RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
     }
     void init(){
         spanish=PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_SPANISH;

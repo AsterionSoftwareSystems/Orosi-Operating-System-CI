@@ -3,7 +3,6 @@ set(OROSI_C23_MODULES
     desk
     hdwwiz
     hotplug
-    liccpa
     ncpa
     odbccp32i
     sysdm

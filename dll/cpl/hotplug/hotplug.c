@@ -447,10 +447,8 @@ WINAPI
 DllMain(
     HINSTANCE hinstDLL,
     DWORD dwReason,
-    LPVOID lpvReserved)
+    [[maybe_unused]] LPVOID lpvReserved)
 {
-    UNREFERENCED_PARAMETER(lpvReserved);
-
     switch (dwReason)
     {
         case DLL_PROCESS_ATTACH:

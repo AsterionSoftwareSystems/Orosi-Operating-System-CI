@@ -68,11 +68,9 @@ INT_PTR CALLBACK
 LicenceDlgProc(HWND hDlg,
                UINT uMsg,
                WPARAM wParam,
-               LPARAM lParam)
+               [[maybe_unused]] LPARAM lParam)
 {
     PLIC_CONTEXT pLicInfo;
-
-    UNREFERENCED_PARAMETER(lParam);
 
     pLicInfo = (PLIC_CONTEXT)GetWindowLongPtr(hDlg, DWLP_USER);
 

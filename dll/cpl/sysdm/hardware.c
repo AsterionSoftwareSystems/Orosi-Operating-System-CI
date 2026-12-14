@@ -68,10 +68,8 @@ INT_PTR CALLBACK
 HardwarePageProc(HWND hwndDlg,
                  UINT uMsg,
                  WPARAM wParam,
-                 LPARAM lParam)
+                 [[maybe_unused]] LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
-
     switch (uMsg)
     {
         case WM_INITDIALOG:

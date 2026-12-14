@@ -388,6 +388,7 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mmsys
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","ncpa.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","powercfg.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","sysdm.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","tabletpc.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","telephon.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","timedate.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","usrmgr.cpl",0x00000000,"No"

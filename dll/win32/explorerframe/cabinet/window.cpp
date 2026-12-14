@@ -872,8 +872,8 @@ CCabinetWindow::LayoutChildren(HDWP *hdwp)
         ShowWindow(m_NavigationWindow, NavigationShown() ? SW_SHOW : SW_HIDE);
         if (NavigationShown())
         {
-            left = Scale(160);
-            PlaceChild(hdwp,m_NavigationWindow, Scale(2), top, Scale(154), max(0, bottom - top));
+            left = Scale(222);
+            PlaceChild(hdwp,m_NavigationWindow, Scale(2), top, Scale(216), max(0, bottom - top));
         }
     }
     SetRect(&m_PanelRect, left ? left : -Scale(8), top, client.right, bottom);
@@ -903,6 +903,9 @@ CCabinetWindow::OnSize()
         EndDeferWindowPos(hdwp);
     else if (batched)
         LayoutChildren(&hdwp);
+    /* The batched move leaves the view bar under the status bar, which then covers its buttons */
+    if (m_ViewBar)
+        SetWindowPos(m_ViewBar, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     PlacePanes();
     GetClientRect(m_hwnd, &client);
     {
@@ -2214,7 +2217,7 @@ CCabinetWindow::CreateNavigationPane()
                                 IID_PPV_ARG(INameSpaceTreeControl, &m_Navigation))))
         return;
     if (FAILED(m_Navigation->Initialize(m_hwnd, &rc, NSTCS_HASEXPANDOS | NSTCS_ROOTHASEXPANDO |
-                                        NSTCS_SINGLECLICKEXPAND | NSTCS_FULLROWSELECT |
+                                        NSTCS_FULLROWSELECT |
                                         NSTCS_SHOWSELECTIONALWAYS | NSTCS_AUTOHSCROLL)))
     {
         m_Navigation->Release();
@@ -2241,7 +2244,14 @@ CCabinetWindow::CreateNavigationPane()
         CabinetPalette palette;
 
         if (tree)
-            TreeView_SetItemHeight(tree, max(Scale(26), TreeView_GetItemHeight(tree)));
+        {
+            // Windows 11 rows are 32 px at 100%, 24 px with the Compact view option
+            DWORD Compact = 0, Size = sizeof(Compact);
+
+            RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                         L"UseCompactMode", RRF_RT_REG_DWORD, NULL, &Compact, &Size);
+            TreeView_SetItemHeight(tree, max(Scale(Compact ? 24 : 32), TreeView_GetItemHeight(tree)));
+        }
         CabinetGetPalette(&palette);
         SetNavigationBackground(palette.Body);
     }
@@ -3624,14 +3634,72 @@ CCabinetWindow::SyncNavigationPane()
 {
     CabinetTab *tab = ActiveTab();
     IShellItem *item = NULL;
+    IShellItem *match = NULL;
+    RECT rect;
 
     if (!m_Navigation || !tab || !tab->Pidl)
         return;
-    if (SUCCEEDED(SHCreateItemFromIDList(tab->Pidl, IID_PPV_ARG(IShellItem, &item))))
+    if (FAILED(SHCreateItemFromIDList(tab->Pidl, IID_PPV_ARG(IShellItem, &item))))
+        return;
+
+    /* Windows 11 never expands the tree to reveal the open folder, but it does move the selection to that
+     * folder when a row for it is already on screen, and otherwise shows no selection at all. The open folder
+     * and a pinned row can carry different ID lists for the same place (a quick access alias vs the real
+     * folder), so match the on-screen rows by canonical identity, not by an exact ID list compare. */
+    if (SUCCEEDED(m_Navigation->GetItemRect(item, &rect)) && !IsRectEmpty(&rect))
     {
-        m_Navigation->SetItemState(item, NSTCIS_SELECTED, NSTCIS_SELECTED);
-        item->Release();
+        match = item;
+        match->AddRef();
     }
+    else
+    {
+        IShellItem *walk = NULL;
+        m_Navigation->GetNextItem(NULL, NSTCGNI_FIRSTVISIBLE, &walk);
+        while (walk)
+        {
+            IShellItem *next = NULL;
+            int order = 1;
+
+            if (SUCCEEDED(m_Navigation->GetItemRect(walk, &rect)) && !IsRectEmpty(&rect) &&
+                SUCCEEDED(item->Compare(walk, SICHINT_CANONICAL, &order)) && order == 0)
+            {
+                match = walk; /* transfer the reference out of the walk */
+                break;
+            }
+            if (FAILED(m_Navigation->GetNextItem(walk, NSTCGNI_NEXTVISIBLE, &next)))
+                next = NULL;
+            walk->Release();
+            walk = next;
+        }
+    }
+
+    if (match)
+    {
+        m_Navigation->SetItemState(match, NSTCIS_SELECTED, NSTCIS_SELECTED);
+        match->Release();
+    }
+    else
+    {
+        /* No visible row matches the open folder: clear any stale selection so an unrelated row
+         * (for example Network) does not stay lit while a different folder is open. */
+        IShellItemArray *selected = NULL;
+        if (SUCCEEDED(m_Navigation->GetSelectedItems(&selected)) && selected)
+        {
+            DWORD count = 0, i;
+            selected->GetCount(&count);
+            for (i = 0; i < count; i++)
+            {
+                IShellItem *sel = NULL;
+                if (SUCCEEDED(selected->GetItemAt(i, &sel)) && sel)
+                {
+                    m_Navigation->SetItemState(sel, NSTCIS_SELECTED, 0);
+                    sel->Release();
+                }
+            }
+            selected->Release();
+        }
+    }
+    item->Release();
 }
 
 void

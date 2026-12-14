@@ -768,7 +768,7 @@ UpdateAceCheckBoxes(IN PSECURITY_PAGE sp,
 static VOID
 FitPermissionsForLabel(IN PSECURITY_PAGE sp)
 {
-    RECT rcLabel, rcAllow, rcText, rcButton;
+    RECT rcLabel, rcAllow, rcText, rcButton, rcList;
     TEXTMETRICW tm;
     WCHAR szText[300];
     HFONT hFont, hOldFont;
@@ -813,7 +813,17 @@ FitPermissionsForLabel(IN PSECURITY_PAGE sp)
                 cxWidth = min(cxWidth, rcButton.left - 4 - rcLabel.left);
             }
         }
-        cyText = 2 * cyLine;
+
+        /* the narrower width may need more lines: measure again, stay below the list */
+        SetRect(&rcText, 0, 0, cxWidth, 0);
+        DrawTextW(hDC, szText, -1, &rcText, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+        cyText = max(2 * cyLine, ((rcText.bottom + cyLine - 1) / cyLine) * cyLine);
+        if (GetWindowRect(sp->hWndPrincipalsList, &rcList))
+        {
+            MapWindowPoints(NULL, sp->hWnd, (LPPOINT)&rcList, 2);
+            cyText = min(cyText, max(2 * cyLine,
+                                     ((rcAllow.bottom - rcList.bottom - 2) / cyLine) * cyLine));
+        }
     }
 
     if (hOldFont != NULL)

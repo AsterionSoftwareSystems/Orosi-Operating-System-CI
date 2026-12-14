@@ -284,3 +284,4 @@ END
 #include "perfmon.rc"
 #include "fsmgmt.rc"
 #include "compmgmt.rc"
+#include "certmgr.rc"

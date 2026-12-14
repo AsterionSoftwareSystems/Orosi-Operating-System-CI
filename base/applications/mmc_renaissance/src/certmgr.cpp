@@ -4,6 +4,7 @@
 // (Open, All Tasks, Copy, Delete, Properties; Find Certificates, Import, Export), certificate Properties (General),
 // View Options. The Certificate dialog and the import / export wizards are cryptui's. Language: C++.
 #include "certmgr.hpp"
+#include "compmgmt.hpp"
 #include <commctrl.h>
 #include <prsht.h>
 #include <cryptuiapi.h>
@@ -158,10 +159,18 @@ bool propertiesDialog(HWND owner,const Target& t,const Row& row){if(row.type.rfi
     PROPSHEETPAGEW page{sizeof(page)};page.dwFlags=PSP_DEFAULT;page.hInstance=GetModuleHandleW(nullptr);page.pszTemplate=MAKEINTRESOURCEW(162);page.pfnDlgProc=generalProc;page.lParam=reinterpret_cast<LPARAM>(&p);
     PROPSHEETHEADERW sheet{sizeof(sheet)};sheet.dwFlags=PSH_PROPSHEETPAGE;sheet.hwndParent=owner;sheet.hInstance=page.hInstance;
     Text title=(row.cells.empty()?row.name:row.cells[0])+L" Properties";sheet.pszCaption=title.c_str();sheet.nPages=1;sheet.ppsp=&page;PropertySheetW(&sheet);return p.changed;}
-// Find Certificates (161): Find in (a store or all), Contains, Look in Field (Issued To, Issued By, MD5 hash, SHA1 hash, Serial Number)
+// Find Certificates (161, menu 164): Find in (a store or all), Contains, Look in Field (Issued To, Issued By, MD5 hash, SHA1 hash, Serial Number).
+// As on Windows the dialog opens with the search controls only; the results list and the status bar appear below them at the first Find Now,
+// the dialog grows to hold them and can be resized from then on. File / Edit / View act on the selected result.
 namespace {
-struct Find{const Target* t;std::vector<Row> results;};
-void findNow(HWND h,Find& f){HWND list=GetDlgItem(h,86);ListView_DeleteAllItems(list);f.results.clear();wchar_t text[256]{};GetDlgItemTextW(h,81,text,256);Text q=text;
+struct Find{const Target* t;std::vector<Row> results;bool expanded=false;int top=0;};
+void placeResults(HWND h,Find& f){if(!f.expanded)return;RECT rc;GetClientRect(h,&rc);HWND list=GetDlgItem(h,86),bar=GetDlgItem(h,87);SendMessageW(bar,WM_SIZE,0,0);RECT br;GetWindowRect(bar,&br);
+    RECT m{7,7,0,0};MapDialogRect(h,&m);LONG w=rc.right-2*m.left,hh=rc.bottom-(br.bottom-br.top)-m.top-f.top;SetWindowPos(list,nullptr,m.left,f.top,w>0?w:0,hh>0?hh:0,SWP_NOZORDER);}
+void expandResults(HWND h,Find& f){if(f.expanded)return;f.expanded=true;RECT d{7,128,278,268};MapDialogRect(h,&d);f.top=d.top; // the list's place in the template, below the search controls
+    HWND bar=GetDlgItem(h,87);SendMessageW(bar,WM_SIZE,0,0);RECT br;GetWindowRect(bar,&br);RECT rc;GetClientRect(h,&rc);
+    RECT w{0,0,rc.right,d.bottom+(br.bottom-br.top)+4};AdjustWindowRectEx(&w,DWORD(GetWindowLongPtrW(h,GWL_STYLE)),TRUE,DWORD(GetWindowLongPtrW(h,GWL_EXSTYLE)));
+    SetWindowPos(h,nullptr,0,0,w.right-w.left,w.bottom-w.top,SWP_NOMOVE|SWP_NOZORDER);ShowWindow(GetDlgItem(h,86),SW_SHOW);ShowWindow(bar,SW_SHOW);placeResults(h,f);}
+void findNow(HWND h,Find& f){expandResults(h,f);HWND list=GetDlgItem(h,86);ListView_DeleteAllItems(list);f.results.clear();wchar_t text[256]{};GetDlgItemTextW(h,81,text,256);Text q=text;
     int field=ComboBox_GetCurSel(GetDlgItem(h,82)),sel=ComboBox_GetCurSel(GetDlgItem(h,80));
     auto& all=stores(f.t->machineCertificates);std::vector<const StoreInfo*> which;if(sel<=0)for(auto& s:all)which.push_back(&s);else if(size_t(sel-1)<all.size())which.push_back(&all[size_t(sel-1)]);
     auto contains=[&](const Text& s){return q.empty()||(!s.empty()&&FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,s.c_str(),int(s.size()),q.c_str(),int(q.size()),nullptr,nullptr,nullptr,0)>=0);};
@@ -171,23 +180,34 @@ void findNow(HWND h,Find& f){HWND list=GetDlgItem(h,86);ListView_DeleteAllItems(
             if(field==0)hit=contains(r.cells[0]);else if(field==1)hit=contains(r.cells[1]);
             else if(field==2||field==3){BYTE buf[20]{};DWORD n=20;if(CertGetCertificateContextProperty(c,field==2?CERT_MD5_HASH_PROP_ID:CERT_SHA1_HASH_PROP_ID,buf,&n))hit=hexQuery&&!qhex.empty()&&hex(buf,n,false).find(qhex)!=Text::npos;}
             else{auto& sn=c->pCertInfo->SerialNumber;hit=hexQuery&&!qhex.empty()&&hex(sn.pbData,sn.cbData,true).find(qhex)!=Text::npos;}
-            if(!hit)continue;f.results.push_back(r);LVITEMW it{LVIF_TEXT};it.iItem=int(f.results.size()-1);it.pszText=r.cells[0].data();ListView_InsertItem(list,&it);
+            if(!hit)continue;f.results.push_back(r);LVITEMW it{LVIF_TEXT|LVIF_IMAGE};it.iItem=int(f.results.size()-1);it.pszText=r.cells[0].data();it.iImage=0;ListView_InsertItem(list,&it);
             for(size_t k=1;k<r.cells.size();++k)ListView_SetItemText(list,it.iItem,int(k),r.cells[k].data());
             Text store_=storeTitle(s->system,f.t->machineCertificates);ListView_SetItemText(list,it.iItem,int(r.cells.size()),store_.data());}}
-    SetDlgItemTextW(h,87,(std::to_wstring(f.results.size())+L" Certificates Found").c_str());}
+    Text found=std::to_wstring(f.results.size())+L" Certificates Found";SendMessageW(GetDlgItem(h,87),SB_SETTEXTW,0,reinterpret_cast<LPARAM>(found.c_str()));}
+int focusedResult(HWND h,const Find& f){int i=ListView_GetNextItem(GetDlgItem(h,86),-1,LVNI_SELECTED);return i>=0&&size_t(i)<f.results.size()?i:-1;}
 INT_PTR CALLBACK findProc(HWND h,UINT m,WPARAM w,LPARAM l){auto f=reinterpret_cast<Find*>(GetWindowLongPtrW(h,DWLP_USER));
     if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);f=reinterpret_cast<Find*>(l);HWND in=GetDlgItem(h,80);ComboBox_AddString(in,L"All certificate stores");
         for(auto& s:stores(f->t->machineCertificates))ComboBox_AddString(in,s.title);ComboBox_SetCurSel(in,0);
         HWND field=GetDlgItem(h,82);for(auto t:{L"Issued To",L"Issued By",L"MD5 hash",L"SHA1 hash",L"Serial Number"})ComboBox_AddString(field,t);ComboBox_SetCurSel(field,0);
         HWND list=GetDlgItem(h,86);ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT);int k=0;
+        static HIMAGELIST il=nullptr;if(!il&&(il=ImageList_Create(16,16,ILC_COLOR32|ILC_MASK,1,1))!=nullptr)if(HICON ic=icon(0,16)){ImageList_AddIcon(il,ic);DestroyIcon(ic);}
+        if(il)ListView_SetImageList(list,il,LVSIL_SMALL);if(HICON ic=icon(0,16))SendDlgItemMessageW(h,88,STM_SETICON,reinterpret_cast<WPARAM>(ic),0);
         for(auto c:{L"Issued To",L"Issued By",L"Expiration Date",L"Intended Purposes",L"Friendly Name",L"Status",L"Certificate Template",L"Store"}){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=k==2?80:k==5?50:140;col.pszText=const_cast<LPWSTR>(c);ListView_InsertColumn(list,k++,&col);}
-        SetFocus(GetDlgItem(h,81));return FALSE;} // Contains has the focus, as on Windows
-    if(m==WM_COMMAND){int id=LOWORD(w);
-        if(id==83||id==IDOK){try{findNow(h,*f);}catch(const Failure& e){MessageBoxW(h,describe(e).c_str(),L"Find Certificates",MB_ICONERROR);}return TRUE;}
-        if(id==85){SetDlgItemTextW(h,81,L"");ComboBox_SetCurSel(GetDlgItem(h,80),0);ComboBox_SetCurSel(GetDlgItem(h,82),0);ListView_DeleteAllItems(GetDlgItem(h,86));f->results.clear();SetDlgItemTextW(h,87,L"");return TRUE;}
+        CheckMenuRadioItem(GetMenu(h),106,109,109,MF_BYCOMMAND);SetFocus(GetDlgItem(h,81));return FALSE;} // Contains has the focus, as on Windows
+    if(m==WM_SIZE){placeResults(h,*f);return TRUE;}
+    if(m==WM_INITMENUPOPUP){bool sel=focusedResult(h,*f)>=0;for(int id:{100,101,102,103,104})EnableMenuItem(GetMenu(h),UINT(id),MF_BYCOMMAND|(sel?MF_ENABLED:MF_GRAYED));return TRUE;}
+    if(m==WM_COMMAND){int id=LOWORD(w);int i=focusedResult(h,*f);const Row* row=i>=0?&f->results[size_t(i)]:nullptr;
+        try{if(id==83||id==IDOK){findNow(h,*f);return TRUE;}
+            if(id==85){SetDlgItemTextW(h,81,L"");ComboBox_SetCurSel(GetDlgItem(h,80),0);ComboBox_SetCurSel(GetDlgItem(h,82),0);ListView_DeleteAllItems(GetDlgItem(h,86));f->results.clear();SendMessageW(GetDlgItem(h,87),SB_SETTEXTW,0,reinterpret_cast<LPARAM>(L""));return TRUE;}
+            if(id==100&&row){openCertificate(h,*f->t,*row);return TRUE;}if(id==101&&row){exportWizard(h,*f->t,*row);return TRUE;}
+            if(id==102&&row){if(deleteCertificate(h,*f->t,*row))findNow(h,*f);return TRUE;}if(id==103&&row){if(propertiesDialog(h,*f->t,*row))findNow(h,*f);return TRUE;}
+            if(id==104&&row){copyRow(*row);return TRUE;}if(id==105){ListView_SetItemState(GetDlgItem(h,86),-1,LVIS_SELECTED,LVIS_SELECTED);return TRUE;}
+            if(id>=106&&id<=109){HWND list=GetDlgItem(h,86);SetWindowLongPtrW(list,GWL_STYLE,(GetWindowLongPtrW(list,GWL_STYLE)&~LONG_PTR(LVS_TYPEMASK))|LONG_PTR(id==106?LVS_ICON:id==107?LVS_SMALLICON:id==108?LVS_LIST:LVS_REPORT));CheckMenuRadioItem(GetMenu(h),106,109,UINT(id),MF_BYCOMMAND);return TRUE;}
+            if(id==110){compmgmt::helpTopics(h,L"Certificates");return TRUE;}}
+        catch(const Failure& e){MessageBoxW(h,describe(e).c_str(),L"Find Certificates",MB_ICONERROR);return TRUE;}
         if(id==IDCANCEL){EndDialog(h,IDCANCEL);return TRUE;}}
-    if(m==WM_NOTIFY){auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==86&&(n->code==NM_DBLCLK||n->code==NM_RETURN)){int i=ListView_GetNextItem(GetDlgItem(h,86),-1,LVNI_SELECTED);
-        if(i>=0&&size_t(i)<f->results.size())try{openCertificate(h,*f->t,f->results[size_t(i)]);}catch(const Failure& e){MessageBoxW(h,describe(e).c_str(),L"Find Certificates",MB_ICONERROR);}return TRUE;}}
+    if(m==WM_NOTIFY){auto n=reinterpret_cast<NMHDR*>(l);if(n->idFrom==86&&(n->code==NM_DBLCLK||n->code==NM_RETURN)){int i=focusedResult(h,*f);
+        if(i>=0)try{openCertificate(h,*f->t,f->results[size_t(i)]);}catch(const Failure& e){MessageBoxW(h,describe(e).c_str(),L"Find Certificates",MB_ICONERROR);}return TRUE;}}
     if(m==WM_CLOSE){EndDialog(h,IDCANCEL);return TRUE;}return FALSE;}
 // View Options (163): Logical certificate stores (the Windows tree); Archived certificates
 INT_PTR CALLBACK viewProc(HWND h,UINT m,WPARAM w,LPARAM l){

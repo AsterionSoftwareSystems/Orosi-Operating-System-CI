@@ -122,6 +122,12 @@ SetStyle(DWORD Style)
 static BOOL
 OpenPopup(DWORD Style, HWND hwndStart)
 {
+    /* The keys below go to the foreground window: the Start host, not this console */
+    SetForegroundWindow(hwndStart);
+    Sleep(150);
+    if (GetForegroundWindow() != hwndStart)
+        trace("style %lu: Start host %p is not the foreground window (%p)\n", Style, hwndStart, GetForegroundWindow());
+
     switch (Style)
     {
         case 1:
@@ -152,6 +158,7 @@ Cycle(int Mode, int Round)
         DWORD Style = Styles[i];
         DWORD Next = Styles[(i + 1) % _countof(Styles)];
         HWND hwndStart = NULL;
+        int cEsc = 0;
 
         SetStyle(Style);
         if (Mode != MODE_CLOSED)
@@ -172,7 +179,13 @@ Cycle(int Mode, int Round)
             ok(FALSE, "%s round %d: explorer restarted switching %lu -> %lu\n", ModeName[Mode], Round, Style, Next);
             return FALSE;
         }
+        /* Per step, so a growth points at the host that left it */
+        trace("%s round %d: %lu -> %lu: GDI %lu USER %lu\n", ModeName[Mode], Round, Style, Next,
+              GetGuiResources(g_hProcess, GR_GDIOBJECTS), GetGuiResources(g_hProcess, GR_USEROBJECTS));
         ok(FindVisible(L"#32768") == NULL, "%s round %d: a popup outlived the %lu host\n", ModeName[Mode], Round, Style);
+        /* A popup left over would take the keys of the next step */
+        while (FindVisible(L"#32768") && cEsc++ < 4)
+            Key(VK_ESCAPE, FALSE);
         if (hwndStart)
             ok(!IsWindow(hwndStart) || !IsWindowVisible(hwndStart),
                "%s round %d: the %lu host window is still shown\n", ModeName[Mode], Round, Style);

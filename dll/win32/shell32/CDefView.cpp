@@ -5378,6 +5378,63 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
                 _Sort(lpnmlv->iSubItem);
             break;
         }
+        case LVN_GETINFOTIPW:
+        {
+            // The item's infotip: its IQueryInfo tip, else the default Windows one from the folder's
+            // Type, Date modified and Size columns; appended after the unfolded label the control placed
+            NMLVGETINFOTIPW *tip = (NMLVGETINFOTIPW *)lpnmh;
+            CComHeapPtr<WCHAR> text;
+            pidl = _PidlByItem(tip->iItem);
+            if (pidl && tip->pszText && tip->cchTextMax > 0 &&
+                SHELL_QueryInfoTipAlloc(m_pSFParent, QITIPF_DEFAULT, pidl, &text) != S_OK)
+            {
+                static const DWORD pids[] = { PID_STG_STORAGETYPE, PID_STG_WRITETIME, PID_STG_SIZE };
+                WCHAR composed[INFOTIPSIZE];
+                UINT used = 0;
+                composed[0] = UNICODE_NULL;
+                for (UINT k = 0; k < _countof(pids) && m_pSF2Parent; ++k)
+                {
+                    for (UINT foldCol = 0; foldCol < 64; ++foldCol)
+                    {
+                        SHCOLUMNID scid;
+                        if (FAILED(m_pSF2Parent->MapColumnToSCID(foldCol, &scid)))
+                            break;
+                        if (scid.fmtid != FMTID_Storage || scid.pid != pids[k])
+                            continue;
+                        SHELLDETAILS sdName, sdValue;
+                        WCHAR name[80], value[MAX_PATH];
+                        sdName.str.uType = sdValue.str.uType = !STRRET_WSTR;
+                        if (FAILED(GetDetailsByFolderColumn(NULL, foldCol, sdName)) ||
+                            FAILED(StrRetToStrNW(name, _countof(name), &sdName.str, NULL)) ||
+                            FAILED(GetDetailsByFolderColumn(pidl, foldCol, sdValue)) ||
+                            FAILED(StrRetToStrNW(value, _countof(value), &sdValue.str, pidl)) || !value[0])
+                            break;
+                        if (used)
+                            used += wsprintfW(composed + used, L"\n");
+                        used += wsprintfW(composed + used, L"%s: %s", name, value);
+                        break;
+                    }
+                    if (used > _countof(composed) - MAX_PATH - 80)
+                        break;
+                }
+                if (composed[0])
+                    SHStrDupW(composed, &text);
+            }
+            if (pidl && tip->pszText && tip->cchTextMax > 0 && text && *text)
+            {
+                int used = (tip->dwFlags & LVGIT_UNFOLDED) ? lstrlenW(tip->pszText) : 0;
+                if (used && used + 2 < tip->cchTextMax)
+                {
+                    tip->pszText[used++] = L'\r';
+                    tip->pszText[used++] = L'\n';
+                }
+                else
+                    used = 0;
+                lstrcpynW(tip->pszText + used, text, tip->cchTextMax - used);
+            }
+            break;
+        }
+
         case LVN_GETDISPINFOA:
         case LVN_GETDISPINFOW:
             TRACE("-- LVN_GETDISPINFO %p\n", this);

@@ -260,6 +260,13 @@ class Window {
         }
         loadSettings();fonts();theme();created=true;configure();SetFocus(get(Expr));msg(Expr,EM_SETSEL,-1,-1);
     }
+    bool caretHidden=false;
+    void caret(HWND w,bool focused){
+        if(!focused)caretHidden=false; // the caret is destroyed with the focus
+        const bool hide=focused&&(mode==Standard||mode==Scientific)&&GetWindowTextLengthW(w)==0;
+        if(hide&&!caretHidden){HideCaret(w);caretHidden=true;}
+        else if(!hide&&caretHidden){ShowCaret(w);caretHidden=false;}
+    }
     static LRESULT CALLBACK editProc(HWND w,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
         auto self=reinterpret_cast<Window*>(data);
         if(m==WM_GETDLGCODE)return DefSubclassProc(w,m,wp,lp)|DLGC_WANTCHARS;
@@ -270,7 +277,10 @@ class Window {
         }
         if(m==WM_CHAR&&self->done&&((wp>='0'&&wp<='9')||wp=='.'||wp=='('))
             SendMessageW(w,EM_SETSEL,0,-1);
-        return DefSubclassProc(w,m,wp,lp);
+        auto r=DefSubclassProc(w,m,wp,lp);
+        if(m==WM_SETFOCUS||m==WM_KILLFOCUS||m==WM_SETTEXT||m==WM_CHAR||m==WM_KEYDOWN||m==WM_PASTE||m==WM_CUT||m==WM_CLEAR||m==WM_UNDO||m==EM_REPLACESEL)
+            self->caret(w,m!=WM_KILLFOCUS&&GetFocus()==w); // an empty expression line shows no caret, as in Windows Calculator
+        return r;
     }
     static LRESULT CALLBACK graphProc(HWND w,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
         auto& self=*reinterpret_cast<Window*>(data);
@@ -331,7 +341,7 @@ class Window {
         }
         for(size_t i=0;i<keys.size();++i)
             if(i>=previousKeys.size()||keys[i]!=previousKeys[i])set(KeyFirst+int(i),keys[i]);
-        set(ModeMenu,val(ModeBox));set(Expr,drafts[mode]);status(outputs[mode]);
+        set(ModeMenu,val(ModeBox));set(Expr,drafts[mode]);status(outputs[mode]);caret(get(Expr),GetFocus()==get(Expr));
         set(Run,mode==Graphing?tr(L"Plot",L"Graficar"):L"=");
         set(ExprLabel,mode==Graphing?tr(L"Functions   y=f(x)   ·   separate with |",L"Funciones   y=f(x)   ·   separar con |"):
             mode==Convert?tr(L"Quantity",L"Cantidad"):tr(L"Expression",L"Expresión"));

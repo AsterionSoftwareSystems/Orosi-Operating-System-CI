@@ -51,10 +51,12 @@ static void UpdateButtons(HWND hwnd, CHOOSEDETAILS_STATE *State)
     int count = ListView_GetItemCount(State->List);
     BOOL column = entry && entry->FolderColumn >= 0;
     BOOL shown = entry && ListView_GetCheckState(State->List, item);
+    const CHOOSEDETAILS_ENTRY *above = item > 0 ? EntryAt(State, item - 1) : NULL;
     WCHAR text[16];
 
-    EnableWindow(GetDlgItem(hwnd, IDC_CHOOSEDETAILS_MOVEUP), entry && item > 0);
-    EnableWindow(GetDlgItem(hwnd, IDC_CHOOSEDETAILS_MOVEDOWN), entry && item < count - 1);
+    // The Name column leads the view: nothing moves above it and it does not move down
+    EnableWindow(GetDlgItem(hwnd, IDC_CHOOSEDETAILS_MOVEUP), entry && item > 0 && !(above && above->FolderColumn == 0));
+    EnableWindow(GetDlgItem(hwnd, IDC_CHOOSEDETAILS_MOVEDOWN), entry && item < count - 1 && entry->FolderColumn != 0);
     EnableWindow(GetDlgItem(hwnd, IDC_CHOOSEDETAILS_SHOW), column && !shown);
     // The Name column always stays
     EnableWindow(GetDlgItem(hwnd, IDC_CHOOSEDETAILS_HIDE), column && shown && entry->FolderColumn != 0);

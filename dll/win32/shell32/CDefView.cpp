@@ -2237,6 +2237,14 @@ HRESULT CDefView::LoadColumns(SIZE_T *pColList, UINT ColListCount)
 
         bool insert = newColCount >= oldColCount;
         UINT listCol = insert ? -1 : newColCount;
+        if (!insert && listCol != 0 && SHGetLVColumnSubItem(m_ListView.m_hWnd, listCol) != (HRESULT)foldCol)
+        {
+            /* Another folder column takes this slot: recreate the column, since the list view keeps the
+               cached subitem texts (and LVM_SETCOLUMN leaves the subitem) per slot */
+            ListView_DeleteColumn(m_ListView.m_hWnd, listCol);
+            --oldColCount;
+            insert = true;
+        }
         hr = LoadColumn(foldCol, listCol, insert, width);
         if (FAILED(hr))
         {
@@ -4230,7 +4238,8 @@ HRESULT CDefView::ShowChooseDetails()
         }
         // Keep sorting on the same folder column while it is shown, else by the first column
         HRESULT sortListCol = SUCCEEDED(sortFoldCol) ? MapFolderColumnToListColumn((UINT)sortFoldCol) : E_FAIL;
-        _Sort(SUCCEEDED(sortListCol) ? (int)sortListCol : 0);
+        m_sortInfo.ListColumn = SUCCEEDED(sortListCol) ? (int)sortListCol : 0;
+        _Sort(-1); // the same column and direction, on the new column set
         SaveViewState();
     }
     LocalFree(entries);

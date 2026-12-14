@@ -3,6 +3,7 @@
 // tree and the results; this file draws the Actions pane, builds the toolbar, the tree icons and the frame dialogs.
 #include "compmgmt.hpp"
 #include "certmgr.hpp"
+#include "certmgr.hpp"
 #include <shellapi.h>
 #include <windowsx.h>
 #include <commdlg.h>
@@ -110,16 +111,17 @@ INT_PTR CALLBACK columnsProc(HWND h,UINT m,WPARAM w,LPARAM l){auto c=reinterpret
 }
 bool frame(const Snapin& entry){return entry.id==Module::Computer||entry.id==Module::Certificates;}
 HMENU frameMenu(){return LoadMenuW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(141));}
-HWND createToolbar(HWND parent,int id,bool actionsButton){
+HWND createToolbar(HWND parent,int id,bool actionsButton,bool editButtons){
     HWND tb=CreateWindowExW(0,TOOLBARCLASSNAMEW,nullptr,WS_CHILD|WS_VISIBLE|TBSTYLE_FLAT|TBSTYLE_TOOLTIPS|CCS_NODIVIDER|CCS_NORESIZE|CCS_NOPARENTALIGN,0,0,1,1,parent,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
     if(!tb)return nullptr;SendMessageW(tb,TB_BUTTONSTRUCTSIZE,sizeof(TBBUTTON),0);SendMessageW(tb,TB_SETBITMAPSIZE,0,MAKELPARAM(16,16));
     int hist=int(SendMessageW(tb,TB_LOADIMAGES,IDB_HIST_SMALL_COLOR,reinterpret_cast<LPARAM>(HINST_COMMCTRL)));
     int view=int(SendMessageW(tb,TB_LOADIMAGES,IDB_VIEW_SMALL_COLOR,reinterpret_cast<LPARAM>(HINST_COMMCTRL)));
     int std_=int(SendMessageW(tb,TB_LOADIMAGES,IDB_STD_SMALL_COLOR,reinterpret_cast<LPARAM>(HINST_COMMCTRL)));
     auto b=[](int image,int cmd,BYTE style){TBBUTTON t{};t.iBitmap=image;t.idCommand=cmd;t.fsState=TBSTATE_ENABLED;t.fsStyle=style;return t;};
-    TBBUTTON buttons[]={b(hist+HIST_BACK,Back,BTNS_BUTTON),b(hist+HIST_FORWARD,Forward,BTNS_BUTTON),b(0,0,BTNS_SEP),b(view+VIEW_PARENTFOLDER,Up,BTNS_BUTTON),b(view+VIEW_LIST,ShowTree,BTNS_BUTTON),
-        b(std_+STD_COPY,ExportList,BTNS_BUTTON),b(0,0,BTNS_SEP),b(std_+STD_HELP,HelpTopics,BTNS_BUTTON),b(std_+STD_PROPERTIES,ShowActions,BTNS_BUTTON)};
-    SendMessageW(tb,TB_ADDBUTTONSW,RTL_NUMBER_OF(buttons)-(actionsButton?0:1),reinterpret_cast<LPARAM>(buttons)); /* the Actions pane button is the last one */ SendMessageW(tb,TB_AUTOSIZE,0,0);return tb;}
+    std::vector<TBBUTTON> buttons{b(hist+HIST_BACK,Back,BTNS_BUTTON),b(hist+HIST_FORWARD,Forward,BTNS_BUTTON),b(0,0,BTNS_SEP),b(view+VIEW_PARENTFOLDER,Up,BTNS_BUTTON),b(view+VIEW_LIST,ShowTree,BTNS_BUTTON)};
+    if(editButtons)for(auto t:{b(0,0,BTNS_SEP),b(std_+STD_CUT,certmgr::Cut,BTNS_BUTTON),b(std_+STD_COPY,certmgr::Copy,BTNS_BUTTON),b(0,0,BTNS_SEP),b(std_+STD_DELETE,certmgr::Delete,BTNS_BUTTON),b(std_+STD_PROPERTIES,certmgr::Properties,BTNS_BUTTON)})buttons.push_back(t); // the certificates console, as Windows
+    for(auto t:{b(0,0,BTNS_SEP),b(std_+STD_COPY,ExportList,BTNS_BUTTON),b(0,0,BTNS_SEP),b(std_+STD_HELP,HelpTopics,BTNS_BUTTON)})buttons.push_back(t);if(actionsButton)buttons.push_back(b(std_+STD_PROPERTIES,ShowActions,BTNS_BUTTON));
+    SendMessageW(tb,TB_ADDBUTTONSW,buttons.size(),reinterpret_cast<LPARAM>(buttons.data()));SendMessageW(tb,TB_AUTOSIZE,0,0);return tb;}
 HWND createActionsPane(HWND parent,int id){
     static bool registered=false;if(!registered){WNDCLASSW wc{};wc.lpfnWndProc=paneProc;wc.hInstance=GetModuleHandleW(nullptr);wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"Orosi.ActionsPane";wc.style=CS_HREDRAW|CS_VREDRAW;registered=RegisterClassW(&wc)!=0;}
     return CreateWindowExW(0,L"Orosi.ActionsPane",L"Actions",WS_CHILD|WS_VISIBLE|WS_BORDER,0,0,1,1,parent,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);}

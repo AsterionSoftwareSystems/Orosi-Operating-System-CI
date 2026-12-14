@@ -31,7 +31,7 @@ constexpr const wchar_t* kBackdropProps[]={L"ReactOS.Dwm.SystemBackdropType",L"R
 #endif
 // Higher than the light material (187) and lower than the dark one (250): the backdrop tints the window, and text of
 // windows behind is not legible through the keys, which are painted in the material colour.
-constexpr int kGlassOpacity=228;
+constexpr int kGlassOpacityLight=246,kGlassOpacityDark=228;
 constexpr const wchar_t* kSettingsKey=L"Software\\Orosi\\Calculator";
 enum Mode { Standard,Scientific,Programmer,Graphing,Date,Convert };
 enum Id { Transparency=110,ModeBox=2001,Expr,Result,Option,From,To,Panel,List,Recall,Remove,ClearList,Copy,Paste,Run,
@@ -161,7 +161,7 @@ class Window {
         glass=false;
         if(want){
             COLORREF fill=0;int opacity=0;
-            if(loadMaterial(fill,opacity)&&setBackdrop(fill,kGlassOpacity)){glass=true;material=fill;}
+            if(loadMaterial(fill,opacity)&&setBackdrop(fill,dark?kGlassOpacityDark:kGlassOpacityLight)){glass=true;material=fill;}
         }
         if(!glass)clearBackdrop();
         int type=want?2:1;DwmSetWindowAttribute(h,38,&type,sizeof(type)); // DWMWA_SYSTEMBACKDROP_TYPE: DWMSBT_MAINWINDOW or DWMSBT_NONE

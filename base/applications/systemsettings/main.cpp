@@ -230,6 +230,7 @@ public:
 
 protected:
     int CaptionHeight() const override { return m_Theme.Scale(48); }
+    int Scale(int value) const override { return m_Theme.Scale(value); }
     int GlassWidth() const override { return PanelLeft() + PanelRadius(); }
     int GlassTop() const override { return CaptionHeight() + PanelRadius(); }
 
@@ -917,7 +918,16 @@ private:
                 std::vector<RECT> tiles;
 
                 PreviewTiles(row, rc, tiles);
-                return tiles.empty() ? m_Theme.Scale(188) : max(m_Theme.Scale(188), (int)tiles.back().bottom);
+                return tiles.empty() ? m_Theme.Scale(PREVIEW_HEIGHT)
+                                     : max(m_Theme.Scale(PREVIEW_HEIGHT), (int)tiles.back().bottom);
+            }
+            case RowKind::Tiles:
+            {
+                RECT rc = { 0, 0, width, 0 };
+                std::vector<RECT> tiles;
+
+                GridTiles(row, rc, tiles);
+                return tiles.empty() ? m_Theme.Scale(68) : (int)tiles.back().bottom + m_Theme.Scale(20);
             }
             case RowKind::Text:
             {
@@ -947,15 +957,11 @@ private:
         return size.cx;
     }
 
-    /* Theme tiles to the right of the preview, three to a row under the "Select a theme" title (Windows 11) */
-    void PreviewTiles(const SettingRow &row, const RECT &rc, std::vector<RECT> &tiles) const
+    static void FlowTiles(size_t count, int left, int top, int tw, int th, int gap, int columns,
+                          std::vector<RECT> &tiles)
     {
-        int gap = m_Theme.Scale(8), tw = m_Theme.Scale(116), th = m_Theme.Scale(92);
-        int left = rc.left + m_Theme.Scale(188) * 8 / 5 + m_Theme.Scale(40), top = rc.top + m_Theme.Scale(32);
-        int columns = max(1, min(3, (int)(rc.right - left + gap) / (tw + gap)));
-
         tiles.clear();
-        for (size_t i = 0; i < row.Options.size(); i++)
+        for (size_t i = 0; i < count; i++)
         {
             RECT tile;
 
@@ -965,6 +971,50 @@ private:
             tile.bottom = tile.top + th;
             tiles.push_back(tile);
         }
+    }
+
+    /* Beside the preview (Windows 11): theme tiles, three to a row under the "Select a theme" title, or the
+       Themes page's 2x2 summary cells; under the preview when the page is too narrow for one beside it */
+    void PreviewTiles(const SettingRow &row, const RECT &rc, std::vector<RECT> &tiles) const
+    {
+        bool cells = !row.CellIcons.empty();
+        int gap = m_Theme.Scale(8), tw = m_Theme.Scale(TILE_WIDTH), th = m_Theme.Scale(TILE_HEIGHT);
+        int left = rc.left + m_Theme.Scale(PREVIEW_WIDTH) + m_Theme.Scale(40);
+        int top = rc.top + (cells ? m_Theme.Scale(16) : m_Theme.Scale(32)), columns;
+
+        if (cells)
+        {
+            th = m_Theme.Scale(64);
+            tw = min(m_Theme.Scale(300), (int)(rc.right - left - gap) / 2);
+            if (tw < m_Theme.Scale(150))
+                tw = min(m_Theme.Scale(300), (int)(rc.right - left));
+        }
+        if (rc.right - left < tw || tw < m_Theme.Scale(120))
+        {
+            left = rc.left;
+            top = rc.top + m_Theme.Scale(PREVIEW_HEIGHT) + (cells ? m_Theme.Scale(16) : m_Theme.Scale(44));
+            if (cells)
+                tw = min(m_Theme.Scale(300), (int)(rc.right - rc.left - gap) / 2);
+        }
+        columns = cells ? ((rc.right - left) >= 2 * tw + gap ? 2 : 1)
+                        : max(1, min(3, (int)(rc.right - left + gap) / (tw + gap)));
+        FlowTiles(row.Options.size(), left, top, tw, th, gap, columns, tiles);
+    }
+
+    /* The Themes page's "Current theme" card: a title and the installed themes as a grid of tiles under it */
+    void GridTiles(const SettingRow &row, const RECT &rc, std::vector<RECT> &tiles) const
+    {
+        int gap = m_Theme.Scale(12), tw = m_Theme.Scale(GRID_TILE_WIDTH), th = m_Theme.Scale(GRID_TILE_HEIGHT);
+        int left = rc.left + m_Theme.Scale(24), width = rc.right - rc.left - m_Theme.Scale(48);
+        int columns;
+
+        if (width < tw)
+        {
+            th = th * max(1, width) / tw;
+            tw = max(1, width);
+        }
+        columns = max(1, (width + gap) / (tw + gap));
+        FlowTiles(row.Options.size(), left, rc.top + m_Theme.Scale(68), tw, th, gap, columns, tiles);
     }
 
     int HeaderBottom() const
@@ -1098,6 +1148,9 @@ private:
                 break;
             case RowKind::Preview:
                 PreviewTiles(row, rc, place.Actions);
+                break;
+            case RowKind::Tiles:
+                GridTiles(row, rc, place.Actions);
                 break;
             default:
                 break;
@@ -1343,6 +1396,18 @@ private:
             PaintPreview(canvas, place, row, rc);
             return;
         }
+        if (row.Kind == RowKind::Tiles)
+        {
+            SetRect(&text, rc.left + m_Theme.Scale(24), rc.top + m_Theme.Scale(14), rc.right - m_Theme.Scale(24),
+                    rc.top + m_Theme.Scale(36));
+            canvas.Text(row.Title.c_str(), text, m_Theme.Font(TextStyle::Body), c.Text,
+                        DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
+            SetRect(&text, rc.left + m_Theme.Scale(24), rc.top + m_Theme.Scale(37), rc.right - m_Theme.Scale(24),
+                    rc.top + m_Theme.Scale(56));
+            canvas.Text(row.Detail.c_str(), text, m_Theme.Font(TextStyle::Caption), c.TextSecondary,
+                        DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
+            return;
+        }
         if (row.Kind == RowKind::Text)
         {
             text = rc;
@@ -1419,16 +1484,16 @@ private:
     void PaintPreview(Canvas &canvas, int place, SettingRow &row, const RECT &rc)
     {
         const Palette &c = m_Theme.Colors();
-        int height = m_Theme.Scale(188), width = height * 8 / 5, inset = m_Theme.Scale(10);
+        int height = m_Theme.Scale(PREVIEW_HEIGHT), width = m_Theme.Scale(PREVIEW_WIDTH), inset = m_Theme.Scale(PREVIEW_INSET);
         RECT frame = { rc.left, rc.top, rc.left + width, rc.top + height };
 
-        if (!row.Title.empty() && !m_Places[place].Actions.empty())
+        if (!row.Title.empty() && row.CellIcons.empty() && !m_Places[place].Actions.empty())
         {
             RECT title = ScreenBox(m_Places[place].Actions.front());
 
             title.right = rc.right;
             title.bottom = title.top - m_Theme.Scale(8);
-            title.top = rc.top;
+            title.top = title.bottom - m_Theme.Scale(24);
             canvas.Text(row.Title.c_str(), title, m_Theme.Font(TextStyle::BodyStrong), c.Text,
                         DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
         }
@@ -1771,22 +1836,24 @@ private:
         bool current = control.Action == row.Selected;
         bool hot = item->hwndItem == m_HotRow || (item->itemState & ODS_SELECTED);
         HICON image = control.Action < (int)row.Images.size() ? row.Images[control.Action] : NULL;
+        bool dark = control.Action < (int)row.TilesDark.size() && row.TilesDark[control.Action];
+        COLORREF fill = control.Action < (int)row.TileColors.size() ? row.TileColors[control.Action] : c.ControlFill;
         int ww, wh;
 
         FillRect(hdc, &rc, PageBrush());
         if (current || hot)
             FillRoundSmooth(hdc, rc, m_Theme.ScaleF(6.0f), current ? c.Accent : c.ControlStrongStroke);
-        InflateRect(&screen, -m_Theme.Scale(3), -m_Theme.Scale(3));
+        InflateRect(&screen, -m_Theme.Scale(TILE_INSET), -m_Theme.Scale(TILE_INSET));
         if (image)
             DrawIconEx(hdc, screen.left, screen.top, image, screen.right - screen.left, screen.bottom - screen.top, 0,
                        NULL, DI_NORMAL);
         else
-            FillRoundSmooth(hdc, screen, m_Theme.ScaleF(4.0f), c.ControlFill);
+            FillRoundSmooth(hdc, screen, m_Theme.ScaleF(4.0f), fill);
         ww = screen.right - screen.left;
         wh = screen.bottom - screen.top;
         SetRect(&window, screen.right - ww * 44 / 100, screen.bottom - wh * 50 / 100, screen.right - ww * 8 / 100,
                 screen.bottom - wh * 10 / 100);
-        FillRoundSmooth(hdc, window, m_Theme.ScaleF(3.0f), c.Card);
+        FillRoundSmooth(hdc, window, m_Theme.ScaleF(3.0f), dark ? RGB(0x2B, 0x2B, 0x2B) : RGB(0xF9, 0xF9, 0xF9));
         SetRect(&bar, window.left + (window.right - window.left) / 5, window.bottom - (window.bottom - window.top) * 35 / 100,
                 window.right - (window.right - window.left) / 5, window.bottom - (window.bottom - window.top) * 18 / 100);
         FillRoundSmooth(hdc, bar, m_Theme.ScaleF(1.5f), c.Accent);
@@ -1794,6 +1861,38 @@ private:
         {
             RECT focus = rc;
             InflateRect(&focus, -m_Theme.Scale(1), -m_Theme.Scale(1));
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
+    /* Themes page: what the current theme uses, an icon with the part's name and its value; a click opens its page */
+    void DrawSummaryCell(const RowControl &control, const SettingRow &row, const DRAWITEMSTRUCT *item)
+    {
+        const Palette &c = m_Theme.Colors();
+        HDC hdc = item->hDC;
+        RECT rc = item->rcItem, text;
+        int size = m_Theme.Scale(24), left = rc.left + m_Theme.Scale(10), middle = (rc.top + rc.bottom) / 2;
+        size_t i = (size_t)max(0, control.Action);
+
+        FillRect(hdc, &rc, PageBrush());
+        if ((item->itemState & ODS_SELECTED) || item->hwndItem == m_HotRow)
+            FillRoundSmooth(hdc, rc, m_Theme.ScaleF(4.0f), (item->itemState & ODS_SELECTED) ? c.SubtlePressed : c.CardHover);
+        SetBkMode(hdc, TRANSPARENT);
+        if (control.Image)
+            DrawIconEx(hdc, left, middle - size / 2, control.Image, size, size, 0, NULL, DI_NORMAL);
+        left += size + m_Theme.Scale(14);
+        SetRect(&text, left, middle - m_Theme.Scale(22), rc.right - m_Theme.Scale(8), middle);
+        if (i < row.Options.size())
+            DrawLabel(hdc, row.Options[i], text, m_Theme.Font(TextStyle::Body), c.Text,
+                      DT_SINGLELINE | DT_BOTTOM | DT_LEFT | DT_END_ELLIPSIS);
+        SetRect(&text, left, middle + m_Theme.Scale(1), rc.right - m_Theme.Scale(8), middle + m_Theme.Scale(22));
+        if (i < row.CellValues.size())
+            DrawLabel(hdc, row.CellValues[i], text, m_Theme.Font(TextStyle::Body), c.TextSecondary,
+                      DT_SINGLELINE | DT_TOP | DT_LEFT | DT_END_ELLIPSIS);
+        if ((item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+        {
+            RECT focus = rc;
+            InflateRect(&focus, -m_Theme.Scale(2), -m_Theme.Scale(2));
             DrawFocusRect(hdc, &focus);
         }
     }
@@ -1808,9 +1907,14 @@ private:
         RECT rc = item->rcItem, text;
         BOOL enabled = !(item->itemState & ODS_DISABLED);
 
-        if (row.Kind == RowKind::Preview)
+        if ((row.Kind == RowKind::Preview && row.CellIcons.empty()) || row.Kind == RowKind::Tiles)
         {
             DrawThemeTile(control, row, item);
+            return;
+        }
+        if (row.Kind == RowKind::Preview)
+        {
+            DrawSummaryCell(control, row, item);
             return;
         }
         HICON icon = row.Image ? row.Image : control.Image;
@@ -2045,12 +2149,16 @@ private:
                     }
                     break;
                 case RowKind::Preview:
+                case RowKind::Tiles:
                     for (size_t t = 0; t < where.Actions.size() && t < row.Options.size(); t++)
                     {
                         HWND tile = AddControl(WC_BUTTONW, row.Options[t].c_str(), WS_TABSTOP | BS_OWNERDRAW, (int)i, (int)t);
 
-                        if (tile)
-                            SetWindowSubclass(tile, RowButtonProc, 0, (DWORD_PTR)this);
+                        if (!tile)
+                            continue;
+                        if (t < row.CellIcons.size() && row.CellIcons[t])
+                            m_Controls.back().Image = CreateGlyphIcon(row.CellIcons[t], m_Theme.Scale(24), c.Glyph);
+                        SetWindowSubclass(tile, RowButtonProc, 0, (DWORD_PTR)this);
                     }
                     break;
                 case RowKind::Navigate:
@@ -2332,7 +2440,7 @@ private:
                 for (size_t r = 0; r < page.Groups[g].Rows.size(); r++)
                 {
                     const SettingRow &row = page.Groups[g].Rows[r];
-                    if (row.Kind == RowKind::Text || row.Kind == RowKind::Hero || row.Kind == RowKind::Preview ||
+                    if (row.Kind == RowKind::Text || row.Kind == RowKind::Hero || row.Kind == RowKind::Preview || row.Kind == RowKind::Tiles ||
                         row.Title.empty() || row.Image)
                         continue;
                     entry.Title = row.Title;

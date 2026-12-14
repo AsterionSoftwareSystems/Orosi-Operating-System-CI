@@ -373,8 +373,8 @@ InitializeSystemPage(HWND hwndDlg)
         }
     }
     /* set directx version string */
-    wcscpy(szTime, L"ReactX ");
-    if (GetDirectXVersion(szTime + 7))
+    wcscpy(szTime, L"LevX ");
+    if (GetDirectXVersion(szTime + wcslen(szTime)))
     {
         SendDlgItemMessage(hwndDlg, IDC_STATIC_VERSION, WM_SETTEXT, 0, (LPARAM)szTime);
     }

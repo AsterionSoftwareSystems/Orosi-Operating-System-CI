@@ -337,6 +337,21 @@ ApplyTheme(const ThemeFile &theme)
     Launch(L"control.exe", (L"desk.cpl,,/Action:ActivateMSTheme /file:" + file).c_str());
 }
 
+/* CON, NUL, COM1 and the like open the device, whatever extension follows */
+static bool
+IsDeviceName(const std::wstring &base)
+{
+    static const PCWSTR Names[] = { L"CON", L"PRN", L"AUX", L"NUL" };
+    std::wstring stem = base.substr(0, base.find(L'.'));
+
+    stem.erase(stem.find_last_not_of(L' ') + 1);
+    for (PCWSTR n : Names)
+        if (!_wcsicmp(stem.c_str(), n))
+            return true;
+    return stem.size() == 4 && (!_wcsnicmp(stem.c_str(), L"COM", 3) || !_wcsnicmp(stem.c_str(), L"LPT", 3)) &&
+           stem[3] >= L'1' && stem[3] <= L'9';
+}
+
 /* Windows 11 Save: asks for a name, then the current wallpaper, desktop color and mode go to <name>.theme in the
    user's themes; a name already there is replaced */
 static void
@@ -359,6 +374,8 @@ SaveCurrentTheme(HWND owner)
     /* DisplayName keeps the name as typed; the file name drops what a path cannot hold */
     for (WCHAR ch : name)
         base += (ch < L' ' || wcschr(L"\\/:*?\"<>|", ch)) ? L'_' : ch;
+    if (IsDeviceName(base))
+        base.insert(0, 1, L'_');
     folder = UserThemesFolder(true);
     if (folder.empty())
         return;

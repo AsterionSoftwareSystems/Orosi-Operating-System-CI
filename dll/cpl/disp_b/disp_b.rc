@@ -4,15 +4,15 @@
 #include "resource.h"
 
 #define REACTOS_STR_FILE_DESCRIPTION  "Leeway Display & Personalization"
-#define REACTOS_STR_INTERNAL_NAME     "leewaydisp"
-#define REACTOS_STR_ORIGINAL_FILENAME "leewaydisp.cpl"
+#define REACTOS_STR_INTERNAL_NAME     "disp_b"
+#define REACTOS_STR_ORIGINAL_FILENAME "disp_b.cpl"
 #include <reactos/version.rc>
 
 #pragma code_page(65001)
 
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 
-IDI_CPLICON ICON "res/leewaydisp.ico"
+IDI_CPLICON ICON "res/disp_b.ico"
 
 
 #ifdef LANGUAGE_EN_US

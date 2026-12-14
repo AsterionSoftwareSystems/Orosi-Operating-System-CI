@@ -8157,6 +8157,99 @@ static void test_ownerdata_icon_repaint(void)
     test_ownerdata_icon_repaint_cfg(FALSE);
 }
 
+/* LVS_EX_INFOTIP: resting the pointer on an item asks the parent for the tip and shows it */
+static int infotip_requests, infotip_item;
+
+static LRESULT WINAPI infotip_parent_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_NOTIFY && lParam && ((NMHDR *)lParam)->code == LVN_GETINFOTIPW)
+    {
+        NMLVGETINFOTIPW *tip = (NMLVGETINFOTIPW *)lParam;
+        infotip_requests++;
+        infotip_item = tip->iItem;
+        ok(tip->pszText != NULL && tip->cchTextMax > 0, "no tip buffer\n");
+        ok(tip->iSubItem == 0, "subitem %d\n", tip->iSubItem);
+        if (tip->pszText && tip->cchTextMax > 8)
+            wsprintfW(tip->pszText, L"tip %d", tip->iItem);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+static void test_infotip(void)
+{
+    static const WCHAR *names[] = { L"first", L"second" };
+    WNDCLASSW cls = { 0 };
+    HWND parent, list, tooltip;
+    LVITEMW item = { 0 };
+    LVSETINFOTIP set = { sizeof(set) };
+    RECT rc;
+    POINT center;
+    int i;
+
+    cls.lpfnWndProc = infotip_parent_proc;
+    cls.hInstance = GetModuleHandleW(NULL);
+    cls.lpszClassName = L"ListViewInfoTipParent";
+    ok(RegisterClassW(&cls) != 0, "RegisterClassW failed, error %lu\n", GetLastError());
+    parent = CreateWindowExW(0, cls.lpszClassName, L"infotip", WS_POPUP | WS_VISIBLE, 60, 60, 300, 200,
+                             NULL, NULL, cls.hInstance, NULL);
+    ok(parent != NULL, "CreateWindowExW failed, error %lu\n", GetLastError());
+    if (!parent) return;
+    list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | LVS_LIST, 0, 0, 300, 200, parent, NULL,
+                           cls.hInstance, NULL);
+    ok(list != NULL, "creating the list view failed, error %lu\n", GetLastError());
+    if (!list)
+    {
+        DestroyWindow(parent);
+        return;
+    }
+    SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_INFOTIP, LVS_EX_INFOTIP);
+    item.mask = LVIF_TEXT;
+    for (i = 0; i < 2; i++)
+    {
+        item.iItem = i;
+        item.pszText = (WCHAR *)names[i];
+        SendMessageW(list, LVM_INSERTITEMW, 0, (LPARAM)&item);
+    }
+    UpdateWindow(parent);
+
+    tooltip = (HWND)SendMessageW(list, LVM_GETTOOLTIPS, 0, 0);
+    ok(tooltip != NULL, "no tooltip window\n");
+
+    SetRect(&rc, LVIR_BOUNDS, 0, 0, 0);
+    SendMessageW(list, LVM_GETITEMRECT, 1, (LPARAM)&rc);
+    center.x = (rc.left + rc.right) / 2;
+    center.y = (rc.top + rc.bottom) / 2;
+    infotip_requests = 0;
+    infotip_item = -1;
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(infotip_requests == 1, "%d infotip requests\n", infotip_requests);
+    ok(infotip_item == 1, "tip asked for item %d\n", infotip_item);
+    ok(tooltip && IsWindowVisible(tooltip), "tip not shown after the hover\n");
+
+    /* the same item again: no new request, still shown */
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(infotip_requests == 1, "%d infotip requests after a second hover\n", infotip_requests);
+
+    /* the pointer leaves the item */
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, 190));
+    ok(!(tooltip && IsWindowVisible(tooltip)), "tip still shown off the item\n");
+    SendMessageW(list, WM_MOUSELEAVE, 0, 0);
+    ok(!(tooltip && IsWindowVisible(tooltip)), "tip still shown after the leave\n");
+
+    /* the application sets a tip itself */
+    set.iItem = 0;
+    set.pszText = (WCHAR *)L"set by the app";
+    ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == TRUE, "LVM_SETINFOTIP failed\n");
+    ok(tooltip && IsWindowVisible(tooltip), "tip not shown after LVM_SETINFOTIP\n");
+    set.iItem = 5;
+    ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == FALSE, "LVM_SETINFOTIP accepted a bad item\n");
+
+    DestroyWindow(parent);
+    UnregisterClassW(cls.lpszClassName, cls.hInstance);
+}
+
 START_TEST(listview)
 {
     ULONG_PTR ctx_cookie;
@@ -8194,6 +8287,7 @@ START_TEST(listview)
     test_ownerdata();
     test_ownerdata_multiselect();
     test_ownerdata_icon_repaint();
+    test_infotip();
     test_norecompute();
     test_nosortheader();
     test_setredraw();
@@ -8263,6 +8357,7 @@ START_TEST(listview)
     test_ownerdata();
     test_ownerdata_multiselect();
     test_ownerdata_icon_repaint();
+    test_infotip();
     test_norecompute();
     test_nosortheader();
     test_indentation();

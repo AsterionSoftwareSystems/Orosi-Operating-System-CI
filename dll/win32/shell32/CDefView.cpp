@@ -4462,6 +4462,28 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
                 _Sort(lpnmlv->iSubItem);
             break;
         }
+        case LVN_GETINFOTIPW:
+        {
+            // The item's infotip (IQueryInfo), appended after the unfolded label the control placed
+            NMLVGETINFOTIPW *tip = (NMLVGETINFOTIPW *)lpnmh;
+            CComHeapPtr<WCHAR> text;
+            pidl = _PidlByItem(tip->iItem);
+            if (pidl && tip->pszText && tip->cchTextMax > 0 &&
+                SHELL_QueryInfoTipAlloc(m_pSFParent, QITIPF_DEFAULT, pidl, &text) == S_OK && text && *text)
+            {
+                int used = (tip->dwFlags & LVGIT_UNFOLDED) ? lstrlenW(tip->pszText) : 0;
+                if (used && used + 2 < tip->cchTextMax)
+                {
+                    tip->pszText[used++] = L'\r';
+                    tip->pszText[used++] = L'\n';
+                }
+                else
+                    used = 0;
+                lstrcpynW(tip->pszText + used, text, tip->cchTextMax - used);
+            }
+            break;
+        }
+
         case LVN_GETDISPINFOA:
         case LVN_GETDISPINFOW:
             TRACE("-- LVN_GETDISPINFO %p\n", this);

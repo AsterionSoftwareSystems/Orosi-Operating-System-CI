@@ -265,3 +265,17 @@ BEGIN
     IDS_SM3_RECOMMENDED "Recomendado"
     IDS_SM3_MORE "Más"
 END
+
+STRINGTABLE
+BEGIN
+    IDS_SM3_PIN_EXPLORER "Explorador de archivos"
+    IDS_SM3_PIN_SETTINGS "Configuración"
+    IDS_SM3_PIN_CONTROL "Panel de control"
+    IDS_SM3_PIN_NOTEPAD "Bloc de notas"
+    IDS_SM3_PIN_CALC "Calculadora"
+    IDS_SM3_PIN_PAINT "Paint"
+    IDS_SM3_PIN_WORDPAD "WordPad"
+    IDS_SM3_PIN_CMD "Símbolo del sistema"
+    IDS_SM3_PIN_TASKMGR "Administrador de tareas"
+    IDS_SM3_PIN_MPLAY "Reproductor multimedia"
+END

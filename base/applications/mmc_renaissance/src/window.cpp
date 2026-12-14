@@ -364,8 +364,9 @@ private:
             if(id==Properties){if(properties)*properties=true;continue;}if(id==Refresh||id==Copy||id==ReadPermissions)continue;
             Text t=text;auto tab=t.find(L'\t');if(tab!=Text::npos)t.erase(tab);v.push_back({t,id,0});}
         return v;}
+    bool readOnlyRow(){auto row=selected();return row&&row->cells.size()>5&&row->cells[5]==L"R";} // Status R: a certificate this process cannot change; Cut and Delete leave the menu and the toolbar, as on Windows
     std::vector<compmgmt::ActionItem> certVerbs(){std::vector<compmgmt::ActionItem> v;bool certs=!container()&&category.rfind(L"crl:",0)!=0; // kind 3: in All Tasks only
-        if(auto row=selected();row&&certs){v.push_back({L"&Open",certmgr::Open,0});v.push_back({L"",0,1});v.push_back({L"E&xport...",certmgr::Export,3});v.push_back({L"",0,1});v.push_back({L"Cu&t",certmgr::Cut,0});v.push_back({L"&Copy",certmgr::Copy,0});v.push_back({L"&Delete",certmgr::Delete,0});
+        if(auto row=selected();row&&certs){bool ro=readOnlyRow();v.push_back({L"&Open",certmgr::Open,0});v.push_back({L"",0,1});v.push_back({L"E&xport...",certmgr::Export,3});v.push_back({L"",0,1});if(!ro)v.push_back({L"Cu&t",certmgr::Cut,0});v.push_back({L"&Copy",certmgr::Copy,0});if(!ro)v.push_back({L"&Delete",certmgr::Delete,0});
             v.push_back({L"",0,1});v.push_back({L"P&roperties",certmgr::Properties,0});v.push_back({L"",0,1});v.push_back({L"&Help",certmgr::HelpTopics,0});return v;}
         v.push_back({L"&Find Certificates...",certmgr::FindCertificates,0});if(navIndex<nav.size()&&nav[navIndex].parent>=0){v.push_back({L"&Import...",certmgr::Import,3});if(certmgr::pasteAvailable())v.push_back({L"&Paste",certmgr::Paste,0});}v.push_back({L"",0,1});
         v.push_back({L"&Refresh",Refresh,0});v.push_back({L"Export &List...",compmgmt::ExportList,0});v.push_back({L"",0,1});v.push_back({L"&Help",certmgr::HelpTopics,0});return v;}
@@ -377,7 +378,7 @@ private:
         v.push_back({L"&Help",HelpTopics,0});return v;}
     void rebuildActionMenu(HMENU menu){using namespace compmgmt;while(GetMenuItemCount(menu)>0)DeleteMenu(menu,0,MF_BYPOSITION);
         auto items=nodeVerbs();std::vector<ActionItem> tasks;for(auto& t:items)if(t.kind==3||(t.kind==0&&(t.id==Connect||(t.id<530&&t.id!=Refresh&&t.id!=Properties)||(certFrame&&(t.id==certmgr::Open||t.id==certmgr::FindCertificates)))))tasks.push_back(t); // All Tasks: the node's own verbs
-        int anchor=certFrame?(selected()&&!container()?int(certmgr::Cut):certmgr::pasteAvailable()&&navIndex<nav.size()&&nav[navIndex].parent>=0?int(certmgr::Paste):int(Refresh)):active->id==Module::Computer?int(ExportList):int(Refresh);bool pending=false;size_t count=0;
+        int anchor=certFrame?(selected()&&!container()?(readOnlyRow()?int(certmgr::Copy):int(certmgr::Cut)):certmgr::pasteAvailable()&&navIndex<nav.size()&&nav[navIndex].parent>=0?int(certmgr::Paste):int(Refresh)):active->id==Module::Computer?int(ExportList):int(Refresh);bool pending=false;size_t count=0;
         for(auto& t:items){if(t.kind==3)continue;if(t.kind==1){pending=count>0;continue;}if(pending){AppendMenuW(menu,MF_SEPARATOR,0,nullptr);pending=false;}
             if(t.id==anchor&&!tasks.empty()){HMENU all=CreatePopupMenu();for(auto& p:tasks)AppendMenuW(all,MF_STRING,UINT_PTR(p.id),p.text.c_str());AppendMenuW(menu,MF_POPUP,UINT_PTR(all),L"All Tas&ks");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);tasks.clear();}
             AppendMenuW(menu,MF_STRING,UINT_PTR(t.id),t.text.c_str());++count;}}
@@ -386,7 +387,7 @@ private:
         if(auto row=selected();row&&active->id!=Module::Computer){pane.push_back({row->cells.empty()?row->name:row->cells[0],0,2});for(auto& t:nodeVerbs())pane.push_back(t);pane.push_back({L"More Actions",MoreActions,0});}
         setActions(actions,pane);
         if(toolbar){SendMessageW(toolbar,TB_ENABLEBUTTON,Back,historyPos>1);SendMessageW(toolbar,TB_ENABLEBUTTON,Forward,historyPos<history.size());SendMessageW(toolbar,TB_ENABLEBUTTON,Up,TreeView_GetParent(tree,TreeView_GetSelection(tree))!=nullptr);
-            if(certFrame){bool any=selected()!=nullptr,cert=any&&!container()&&category.rfind(L"crl:",0)!=0;SendMessageW(toolbar,TB_ENABLEBUTTON,certmgr::Cut,cert);SendMessageW(toolbar,TB_ENABLEBUTTON,certmgr::Copy,any);SendMessageW(toolbar,TB_ENABLEBUTTON,certmgr::Delete,cert);SendMessageW(toolbar,TB_ENABLEBUTTON,certmgr::Properties,cert);}}}
+            if(certFrame){bool any=selected()!=nullptr,cert=any&&!container()&&category.rfind(L"crl:",0)!=0,ro=cert&&readOnlyRow();SendMessageW(toolbar,TB_HIDEBUTTON,certmgr::Cut,ro);SendMessageW(toolbar,TB_HIDEBUTTON,certmgr::Delete,ro);SendMessageW(toolbar,TB_ENABLEBUTTON,certmgr::Cut,cert);SendMessageW(toolbar,TB_ENABLEBUTTON,certmgr::Copy,any);SendMessageW(toolbar,TB_ENABLEBUTTON,certmgr::Delete,cert);SendMessageW(toolbar,TB_ENABLEBUTTON,certmgr::Properties,cert);}}}
     bool frameCommand(int id){using namespace compmgmt;
         if(id==Connect){Text name=target.machine;if(!selectComputerDialog(h,name))return true;target.machine=name;cpu.reset();buildTree(*active);refresh();return true;}
         if(id==Back){if(historyPos>1){navigating=true;--historyPos;if(HTREEITEM it=findItem(TreeView_GetRoot(tree),history[historyPos-1]))TreeView_SelectItem(tree,it);navigating=false;}return true;}
@@ -404,10 +405,10 @@ private:
             if(id==certmgr::FindCertificates){certmgr::findDialog(h,target);return true;}
             if(id==certmgr::Import){if(certmgr::importWizard(h,target,category)){buildTree(*active);refresh();}return true;}
             if(id==certmgr::Export){if(row&&!container())certmgr::exportWizard(h,target,*row);return true;}
-            if(id==certmgr::Cut){if(row&&!container())certmgr::cutOrCopy(target,*row,true);return true;}
+            if(id==certmgr::Cut){if(row&&!container()&&!readOnlyRow())certmgr::cutOrCopy(target,*row,true);return true;}
             if(id==certmgr::Copy){if(row)certmgr::cutOrCopy(target,*row,false);return true;}
             if(id==certmgr::Paste){if(certmgr::paste(h,target,category)){buildTree(*active);refresh();}return true;}
-            if(id==certmgr::Delete){if(row&&!container()&&certmgr::deleteCertificate(h,target,*row)){buildTree(*active);refresh();}return true;}
+            if(id==certmgr::Delete){if(row&&!container()&&!readOnlyRow()&&certmgr::deleteCertificate(h,target,*row)){buildTree(*active);refresh();}return true;}
             if(id==certmgr::Properties||(id==Properties&&row&&!container())){if(row&&certmgr::propertiesDialog(h,target,*row)){auto id_=row->identity;refresh(); // the row keeps the selection
                 for(size_t i=0;i<shown.size();++i)if(rows[shown[i]].identity==id_){ListView_SetItemState(list,int(i),LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);ListView_EnsureVisible(list,int(i),FALSE);break;}}return true;}
             if(id==certmgr::ViewOptions){if(certmgr::viewOptionsDialog(h,target)){buildTree(*active);refresh();}return true;}

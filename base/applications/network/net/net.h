@@ -61,6 +61,15 @@ VOID
 PrintErrorMessage(
     DWORD dwError);
 
+VOID
+PrintHelpMsgHint(
+    DWORD dwMessage);
+
+VOID
+PrintNetErrorV(
+    DWORD dwMessage,
+    ...);
+
 SC_HANDLE
 OpenServiceByAnyName(
     SC_HANDLE hManager,

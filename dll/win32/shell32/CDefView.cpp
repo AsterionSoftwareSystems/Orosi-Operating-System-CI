@@ -4188,7 +4188,7 @@ HRESULT CDefView::ShowChooseDetails()
 
             if (FAILED(pList->GetAt(i, IID_PPV_ARG(IPropertyDescription, &pDesc))) || FAILED(pDesc->GetPropertyKey(&key)))
                 continue;
-            if (m_pSF2Parent && SUCCEEDED(SHELL_MapSCIDToColumn(m_pSF2Parent, &key)))
+            if (m_pSF2Parent && SUCCEEDED(SHELL_MapSCIDToColumn(m_pSF2Parent, reinterpret_cast<const SHCOLUMNID *>(&key))))
                 continue; // a folder column, listed above
             if (FAILED(pDesc->GetDisplayName(&name)) || !name)
                 continue;

@@ -2047,7 +2047,7 @@ void CDefView::UpdateListColors()
 
         /* Classic controls stay light; a dark folder view asks for the dark items and column header */
         SetWindowTheme(m_ListView, DefViewIsDark() ? L"DarkMode_Explorer" : L"Explorer", NULL);
-        SetWindowTheme(ListView_GetHeader(m_ListView.m_hWnd), DefViewIsDark() ? L"DarkMode_ItemsView" : NULL, NULL);
+        SetWindowTheme(ListView_GetHeader(m_ListView.m_hWnd), DefViewIsDark() ? L"DarkMode_ItemsView" : L"ItemsView", NULL);
 
         UpdateDetailsMetrics(TRUE);
 
@@ -2083,7 +2083,8 @@ void CDefView::UpdateDetailsMetrics(BOOL bForce)
     ::SendMessageW(ListView_GetHeader(m_ListView.m_hWnd), HDM_OROSI_SETMINHEIGHT, MulDiv(25, dpi, 96), 0);
     m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(dwCompact ? 21 : 28, dpi, 96), 0);
     m_ListView.SendMessageW(LVM_OROSI_SETREPORTTOPGAP, MulDiv(dwCompact ? 6 : 4, dpi, 96), 0);
-    m_ListView.SendMessageW(LVM_OROSI_SETROWBANDINSET, dwCompact ? 0 : MulDiv(2, dpi, 96), 0);
+    m_ListView.SendMessageW(LVM_OROSI_SETROWBANDINSET, dwCompact ? 0 : MulDiv(2, dpi, 96), dwCompact ? MulDiv(1, dpi, 96) : 0);
+    m_ListView.SendMessageW(LVM_OROSI_SETREPORTLEFTGAP, MulDiv(12, dpi, 96), 0);
     m_ListView.SendMessageW(LVM_OROSI_SETFOCUSFRAME, TRUE, 0);
 }
 

@@ -99,6 +99,14 @@ AddEffectToggles(PageBuilder &page)
     DWORD effects = CurrentEffects(page);
 
     AddTransparencyToggle(page, effects);
+    /* the value Windows 11 keeps for its own slim scroll bars; off unless the user turns it on */
+    page.Toggle(Str(IDS_THIN_SCROLLBARS), Str(IDS_THIN_SCROLLBARS_DESC), L"arrow_sort_20_regular",
+                ReadDword(HKEY_CURRENT_USER, ACCESSIBILITY_KEY, L"DynamicScrollbars", 0) != 0,
+                [](int on)
+                {
+                    WriteDword(HKEY_CURRENT_USER, ACCESSIBILITY_KEY, L"DynamicScrollbars", on != 0);
+                    BroadcastSetting(L"DynamicScrollbars");
+                });
     page.Toggle(Str(IDS_ANIMATIONS), Str(IDS_ANIMATIONS_DESC), L"slide_text_20_regular",
                 (effects & DWM_EFFECT_ANIMATIONS) != 0, [](int on) { SetEffect(DWM_EFFECT_ANIMATIONS, on != 0); });
     page.Toggle(Str(IDS_SHADOWS), Str(IDS_SHADOWS_DESC), L"window_multiple_20_regular",

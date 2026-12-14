@@ -1,0 +1,8 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Orígenes de datos ODBC"
+    IDS_CPLDESCRIPTION "Agrega, quita y configura orígenes de datos y controladores ODBC."
+    IDS_NOTAVAILABLE "El Administrador de orígenes de datos ODBC todavía no está disponible en esta versión de Orosi."
+END

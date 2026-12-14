@@ -208,6 +208,13 @@ DisplayApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
             goto cleanup;
     }
 
+    /* Settings > Personalization > Themes opens this on its own, as on Windows 11 */
+    if (pwszAction && wcsncmp(pwszAction, L"DesktopIcons", 12) == 0)
+    {
+        ShowDesktopIconSettings(hwnd);
+        goto cleanup;
+    }
+
     g_GlobalData.pwszFile = pwszFile;
     g_GlobalData.pwszAction = pwszAction;
     g_GlobalData.desktop_color = GetSysColor(COLOR_DESKTOP);

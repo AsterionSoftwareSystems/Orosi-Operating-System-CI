@@ -544,7 +544,7 @@ class TextureBrush : public Brush
         SetNativeBrush(texture);
     }
 
-    TextureBrush(Image *image, WrapMode wrapMode)
+    TextureBrush(Image *image, WrapMode wrapMode = WrapModeTile)
     {
         GpTexture *texture = NULL;
         lastStatus = DllExports::GdipCreateTexture(getNat(image), wrapMode, &texture);

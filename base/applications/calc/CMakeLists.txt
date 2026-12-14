@@ -40,7 +40,7 @@ set_property(TARGET calc PROPERTY CXX_STANDARD_REQUIRED ON)
 target_link_libraries(calc cppstl17 cpprt uuid)
 add_importlibs(calc
     advapi32 comctl32 gdi32 dwmapi uxtheme winhttp ole32 oleacc
-    user32 kernel32 msvcrt ntdll
+    user32 kernel32 ucrtbase ntdll
 )
 add_cd_file(TARGET calc DESTINATION reactos/system32 FOR all)
 

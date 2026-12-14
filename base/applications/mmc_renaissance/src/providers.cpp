@@ -148,10 +148,10 @@ Rows certificates(const Target& t,const Cancel& stop){ // the Windows 11 logical
         HCERTSTORE store=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,scope,path.c_str());
         if(!store){DWORD e=GetLastError();if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)continue;throw Failure{L"Open certificate store "+path,e,false};}
         struct Close{HCERTSTORE h;~Close(){CertCloseStore(h,0);}} close{store};
-        struct Context{PCCERT_CONTEXT p=nullptr;~Context(){if(p)CertFreeCertificateContext(p);}} ctx;
+        struct Context{PCCERT_CONTEXT p=nullptr;~Context(){if(p)CertFreeCertificateContext(p);}} ctx;certmgr::Hashes ro=certmgr::readOnlyCertificates(t,s.system);
         while(out.size()<limit){checkpoint(stop);ctx.p=CertEnumCertificatesInStore(store,ctx.p);if(!ctx.p){
             DWORD e=GetLastError();if(e!=DWORD(CRYPT_E_NOT_FOUND)&&e!=ERROR_NO_MORE_ITEMS)throw Failure{L"Enumerate certificates",e,false};break;}
-            out.push_back(certmgr::certificateRow(ctx.p,s.system));}
+            out.push_back(certmgr::certificateRow(ctx.p,s.system,&ro));}
         struct Crl{PCCRL_CONTEXT p=nullptr;~Crl(){if(p)CertFreeCRLContext(p);}} crl;
         while(out.size()<limit){checkpoint(stop);crl.p=CertEnumCRLsInStore(store,crl.p);if(!crl.p)break;out.push_back(certmgr::crlRow(crl.p,s.system));}
     }return out;

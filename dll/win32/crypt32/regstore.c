@@ -515,6 +515,40 @@ static BOOL WINAPI CRYPT_RegWriteCert(HCERTSTORE hCertStore,
     return CRYPT_RegWriteContext(store, cert, dwFlags);
 }
 
+/* A property of a context in this store changed.  The context already carries
+ * the new value, so the store is written through at once, as Windows does: a
+ * friendly name or a purpose set on a certificate sticks without a close or a
+ * commit.  A read-only store keeps the change in memory only.
+ */
+static BOOL CRYPT_RegPropertyChanged(WINE_REGSTOREINFO *store)
+{
+    if (store->dwOpenFlags & CERT_STORE_READONLY_FLAG)
+        return TRUE;
+    store->dirty = TRUE;
+    return CRYPT_RegFlushStore(store, FALSE);
+}
+
+static BOOL WINAPI CRYPT_RegSetCertProperty(HCERTSTOREPROV hStoreProv,
+ PCCERT_CONTEXT cert, DWORD dwPropId, DWORD dwFlags, const void *pvData)
+{
+    TRACE("(%p, %p, %ld)\n", hStoreProv, cert, dwPropId);
+    return CRYPT_RegPropertyChanged(hStoreProv);
+}
+
+static BOOL WINAPI CRYPT_RegSetCRLProperty(HCERTSTOREPROV hStoreProv,
+ PCCRL_CONTEXT crl, DWORD dwPropId, DWORD dwFlags, const void *pvData)
+{
+    TRACE("(%p, %p, %ld)\n", hStoreProv, crl, dwPropId);
+    return CRYPT_RegPropertyChanged(hStoreProv);
+}
+
+static BOOL WINAPI CRYPT_RegSetCTLProperty(HCERTSTOREPROV hStoreProv,
+ PCCTL_CONTEXT ctl, DWORD dwPropId, DWORD dwFlags, const void *pvData)
+{
+    TRACE("(%p, %p, %ld)\n", hStoreProv, ctl, dwPropId);
+    return CRYPT_RegPropertyChanged(hStoreProv);
+}
+
 static BOOL WINAPI CRYPT_RegDeleteCert(HCERTSTORE hCertStore,
  PCCERT_CONTEXT pCertContext, DWORD dwFlags)
 {
@@ -665,15 +699,15 @@ static void *regProvFuncs[] = {
     NULL, /* CERT_STORE_PROV_READ_CERT_FUNC */
     CRYPT_RegWriteCert,
     CRYPT_RegDeleteCert,
-    NULL, /* CERT_STORE_PROV_SET_CERT_PROPERTY_FUNC */
+    CRYPT_RegSetCertProperty,
     NULL, /* CERT_STORE_PROV_READ_CRL_FUNC */
     CRYPT_RegWriteCRL,
     CRYPT_RegDeleteCRL,
-    NULL, /* CERT_STORE_PROV_SET_CRL_PROPERTY_FUNC */
+    CRYPT_RegSetCRLProperty,
     NULL, /* CERT_STORE_PROV_READ_CTL_FUNC */
     CRYPT_RegWriteCTL,
     CRYPT_RegDeleteCTL,
-    NULL, /* CERT_STORE_PROV_SET_CTL_PROPERTY_FUNC */
+    CRYPT_RegSetCTLProperty,
     CRYPT_RegControl,
 };
 

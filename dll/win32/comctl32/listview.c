@@ -9266,10 +9266,7 @@ static INT LISTVIEW_InsertColumnT(LISTVIEW_INFO *infoPtr, INT nColumn,
         hdi.cxy = 10;
     }
 
-    /*
-     * when the iSubItem is available Windows copies it to the header lParam. It seems
-     * to happen only in LVM_INSERTCOLUMN - not in LVM_SETCOLUMN
-     */
+    /* when the iSubItem is available it is kept in the header lParam (LVM_SETCOLUMN does the same) */
     if (lpColumn->mask & LVCF_SUBITEM)
     {
         hdi.mask |= HDI_LPARAM;
@@ -9379,6 +9376,13 @@ static BOOL LISTVIEW_SetColumnT(const LISTVIEW_INFO *infoPtr, INT nColumn,
 	    hdi.fmt = hdiget.fmt & HDF_STRING;
     }
     column_fill_hditem(infoPtr, &hdi, nColumn, lpColumn, isW);
+
+    /* a new subitem for the column replaces the one in the header lParam, as on insertion */
+    if (lpColumn->mask & LVCF_SUBITEM)
+    {
+        hdi.mask |= HDI_LPARAM;
+        hdi.lParam = lpColumn->iSubItem;
+    }
 
     /* set header item attributes */
     bResult = SendMessageW(infoPtr->hwndHeader, isW ? HDM_SETITEMW : HDM_SETITEMA, nColumn, (LPARAM)&hdi);

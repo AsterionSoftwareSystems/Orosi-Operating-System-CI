@@ -352,6 +352,7 @@ typedef struct tagLISTVIEW_INFO
   INT nMeasureItemHeight;  /* WM_MEASUREITEM result */
   INT nMinItemHeight;      /* LVM_OROSI_SETMINITEMHEIGHT: minimum report row height, 0 = none */
   INT nReportTopGap;       /* LVM_OROSI_SETREPORTTOPGAP: space under the header, 0 = none */
+  INT nRowBandInset;       /* LVM_OROSI_SETROWBANDINSET: vertical inset of the report row band */
   BOOL redraw;             /* WM_SETREDRAW switch */
 
   /* misc */
@@ -5622,6 +5623,7 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                     rcRow.left = LISTVIEW_GetColumnInfo(infoPtr, leftmost)->rcHeader.left + Originx;
                     rcRow.right = LISTVIEW_GetColumnInfo(infoPtr, rightmost)->rcHeader.right + Originx;
                 }
+                InflateRect(&rcRow, 0, -infoPtr->nRowBandInset);
                 themedBg = SUCCEEDED(DrawThemeBackground(theme, nmlvcd->nmcd.hdc, LVP_LISTITEM,
                                                          themeState, &rcRow, NULL));
             }
@@ -5678,6 +5680,7 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                     }
                 }
                 rcSelect.right = rcBox.right;
+                InflateRect(&rcSelect, 0, -infoPtr->nRowBandInset);
             }
             infoPtr->rcFocus = rcSelect;
         }
@@ -12594,6 +12597,14 @@ static LRESULT LISTVIEW_SetReportTopGap(LISTVIEW_INFO *infoPtr, INT gap)
     return 0;
 }
 
+static LRESULT LISTVIEW_SetRowBandInset(LISTVIEW_INFO *infoPtr, INT inset)
+{
+    infoPtr->nRowBandInset = max(inset, 0);
+    if (infoPtr->uView == LV_VIEW_DETAILS)
+        LISTVIEW_InvalidateList(infoPtr);
+    return 0;
+}
+
 static LRESULT LISTVIEW_SetRedraw(LISTVIEW_INFO *infoPtr, BOOL redraw)
 {
     TRACE("old=%d, new=%d\n", infoPtr->redraw, redraw);
@@ -14174,6 +14185,9 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   case LVM_OROSI_SETREPORTTOPGAP:
     return LISTVIEW_SetReportTopGap(infoPtr, (INT)wParam);
+
+  case LVM_OROSI_SETROWBANDINSET:
+    return LISTVIEW_SetRowBandInset(infoPtr, (INT)wParam);
 
   case WM_SETREDRAW:
     return LISTVIEW_SetRedraw(infoPtr, (BOOL)wParam);

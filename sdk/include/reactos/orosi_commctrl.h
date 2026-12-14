@@ -18,6 +18,10 @@
  * view. wParam is the gap; 0 removes it. */
 #define LVM_OROSI_SETREPORTTOPGAP   (LVM_FIRST + 0xF1)
 
+/* Vertical inset, in pixels, of the themed full-row selection, hot band and focus frame of a
+ * list view in details view, from the top and from the bottom of the row. 0 fills the row. */
+#define LVM_OROSI_SETROWBANDINSET   (LVM_FIRST + 0xF2)
+
 /* Minimum height, in pixels, of a header control. wParam is the height; 0 removes it.
  * The header is never smaller than its font height plus its border. */
 #define HDM_OROSI_SETMINHEIGHT      (HDM_FIRST + 0x40)

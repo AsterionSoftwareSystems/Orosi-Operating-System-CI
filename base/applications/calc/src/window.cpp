@@ -29,8 +29,8 @@ using namespace orosi;
 constexpr const wchar_t* kBackdropProps[]={L"ReactOS.Dwm.SystemBackdropType",L"ReactOS.Dwm.BackdropOpacity",L"ReactOS.Dwm.BackdropColor",
     L"ReactOS.Dwm.BackdropColorization",L"ReactOS.Dwm.BackdropRegion",L"ReactOS.Dwm.ContentBackdrop"};
 #endif
-// Glass opacity per mode. Key faces are kept more than DWM_MATERIAL_TINT_BAND away from the dark material so they stay solid.
-constexpr int kGlassOpacityLight=246,kGlassOpacityDark=228;
+// Glass opacity per mode. The compositor treats every pixel near the material as glass, so faces cannot be made solid in dark; opacity hides the windows behind.
+constexpr int kGlassOpacityLight=246,kGlassOpacityDark=242;
 constexpr const wchar_t* kSettingsKey=L"Software\\Orosi\\Calculator";
 enum Mode { Standard,Scientific,Programmer,Graphing,Date,Convert };
 enum Id { Transparency=110,ModeBox=2001,Expr,Result,Option,From,To,Panel,List,Recall,Remove,ClearList,Copy,Paste,Run,

@@ -28,6 +28,147 @@ RunChild(VOID)
     return 0;
 }
 
+#define ECHO_CHILD_PREFIX "alive:"
+#define ECHO_CHILD_INPUT "ping-stdin\r\n"
+
+static
+int
+RunEchoStdinChild(VOID)
+{
+    HANDLE Input = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE Output = GetStdHandle(STD_OUTPUT_HANDLE);
+    CHAR Buffer[64];
+    DWORD Read = 0, Written = 0;
+
+    if (!Input || Input == INVALID_HANDLE_VALUE || !Output || Output == INVALID_HANDLE_VALUE)
+        return 2;
+
+    if (!WriteFile(Output, ECHO_CHILD_PREFIX, sizeof(ECHO_CHILD_PREFIX) - 1, &Written, NULL) ||
+        Written != sizeof(ECHO_CHILD_PREFIX) - 1)
+    {
+        return 3;
+    }
+
+    if (!ReadFile(Input, Buffer, sizeof(Buffer), &Read, NULL) || !Read)
+        return 4;
+
+    if (!WriteFile(Output, Buffer, Read, &Written, NULL) || Written != Read)
+        return 5;
+
+    return 0;
+}
+
+static
+VOID
+TestUseStdHandlesPipeInput(
+    _In_ PCWSTR Application,
+    _In_ BOOL UseHandleList)
+{
+    SECURITY_ATTRIBUTES Security = { sizeof(Security), NULL, TRUE };
+    LPPROC_THREAD_ATTRIBUTE_LIST Attributes = NULL;
+    PROCESS_INFORMATION ProcessInfo;
+    STARTUPINFOEXW Startup;
+    WCHAR CommandLine[MAX_PATH + 64];
+    HANDLE InRead = NULL, InWrite = NULL, OutRead = NULL, OutWrite = NULL;
+    HANDLE Listed[2];
+    CHAR Buffer[128];
+    DWORD Received = 0, ExitCode = MAXULONG, Written = 0, WaitResult;
+    SIZE_T Size = 0;
+    BOOL Success;
+
+    Success = CreatePipe(&InRead, &InWrite, &Security, 0);
+    ok(Success, "[%d] CreatePipe stdin failed with %lu\n", UseHandleList, GetLastError());
+    Success = Success && CreatePipe(&OutRead, &OutWrite, &Security, 0);
+    ok(Success, "[%d] CreatePipe stdout failed with %lu\n", UseHandleList, GetLastError());
+    if (!Success)
+        goto Cleanup;
+
+    SetHandleInformation(OutRead, HANDLE_FLAG_INHERIT, 0);
+    SetHandleInformation(InWrite, HANDLE_FLAG_INHERIT, 0);
+
+    ZeroMemory(&Startup, sizeof(Startup));
+    Startup.StartupInfo.cb = UseHandleList ? sizeof(Startup) : sizeof(Startup.StartupInfo);
+    Startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    Startup.StartupInfo.hStdInput = InRead;
+    Startup.StartupInfo.hStdOutput = OutWrite;
+    Startup.StartupInfo.hStdError = OutWrite;
+
+    if (UseHandleList)
+    {
+        InitializeProcThreadAttributeList(NULL, 1, 0, &Size);
+        Attributes = HeapAlloc(GetProcessHeap(), 0, Size);
+        Success = Attributes && InitializeProcThreadAttributeList(Attributes, 1, 0, &Size);
+        ok(Success, "InitializeProcThreadAttributeList failed with %lu\n", GetLastError());
+        if (!Success)
+            goto Cleanup;
+
+        Listed[0] = InRead;
+        Listed[1] = OutWrite;
+        Success = UpdateProcThreadAttribute(Attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, Listed,
+                                            sizeof(Listed), NULL, NULL);
+        ok(Success, "UpdateProcThreadAttribute failed with %lu\n", GetLastError());
+        if (!Success)
+            goto Cleanup;
+
+        Startup.lpAttributeList = Attributes;
+    }
+
+    StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" StdHandleInheritance echo-stdin", Application);
+    Success = CreateProcessW(Application, CommandLine, NULL, NULL, TRUE,
+                             UseHandleList ? EXTENDED_STARTUPINFO_PRESENT : 0, NULL, NULL,
+                             &Startup.StartupInfo, &ProcessInfo);
+    ok(Success, "[%d] CreateProcessW failed with %lu\n", UseHandleList, GetLastError());
+    if (!Success)
+        goto Cleanup;
+
+    CloseHandle(InRead);
+    InRead = NULL;
+    CloseHandle(OutWrite);
+    OutWrite = NULL;
+
+    Success = WriteFile(InWrite, ECHO_CHILD_INPUT, sizeof(ECHO_CHILD_INPUT) - 1, &Written, NULL);
+    ok(Success && Written == sizeof(ECHO_CHILD_INPUT) - 1, "[%d] WriteFile stdin failed with %lu\n",
+       UseHandleList, GetLastError());
+    CloseHandle(InWrite);
+    InWrite = NULL;
+
+    WaitResult = WaitForSingleObject(ProcessInfo.hProcess, 5000);
+    ok_eq_ulong(WaitResult, WAIT_OBJECT_0);
+    if (WaitResult == WAIT_OBJECT_0)
+    {
+        ok(GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode), "GetExitCodeProcess failed with %lu\n", GetLastError());
+        ok_eq_ulong(ExitCode, 0UL);
+    }
+    else
+    {
+        TerminateProcess(ProcessInfo.hProcess, ERROR_TIMEOUT);
+        WaitForSingleObject(ProcessInfo.hProcess, 5000);
+    }
+    CloseHandle(ProcessInfo.hThread);
+    CloseHandle(ProcessInfo.hProcess);
+
+    Received = 0;
+    Success = ReadFile(OutRead, Buffer, sizeof(Buffer) - 1, &Received, NULL);
+    Buffer[Success ? Received : 0] = ANSI_NULL;
+    ok(Success, "[%d] ReadFile stdout failed with %lu\n", UseHandleList, GetLastError());
+    ok(!strcmp(Buffer, ECHO_CHILD_PREFIX ECHO_CHILD_INPUT), "[%d] child wrote '%s'\n", UseHandleList, Buffer);
+
+Cleanup:
+    if (Attributes)
+    {
+        DeleteProcThreadAttributeList(Attributes);
+        HeapFree(GetProcessHeap(), 0, Attributes);
+    }
+    if (InRead)
+        CloseHandle(InRead);
+    if (InWrite)
+        CloseHandle(InWrite);
+    if (OutRead)
+        CloseHandle(OutRead);
+    if (OutWrite)
+        CloseHandle(OutWrite);
+}
+
 static
 VOID
 TestInheritance(
@@ -341,6 +482,8 @@ START_TEST(StdHandleInheritance)
     ArgumentCount = winetest_get_mainargs(&Arguments);
     if (ArgumentCount >= 3 && !strcmp(Arguments[2], "child"))
         TerminateProcess(GetCurrentProcess(), RunChild());
+    if (ArgumentCount >= 3 && !strcmp(Arguments[2], "echo-stdin"))
+        TerminateProcess(GetCurrentProcess(), RunEchoStdinChild());
     if (ArgumentCount >= 3 && !strcmp(Arguments[2], "wait"))
     {
         Sleep(60000);
@@ -357,6 +500,8 @@ START_TEST(StdHandleInheritance)
 
     TestInheritance(Application, FALSE);
     TestInheritance(Application, TRUE);
+    TestUseStdHandlesPipeInput(Application, FALSE);
+    TestUseStdHandlesPipeInput(Application, TRUE);
     TestUnlistedStdHandle(Application);
     TestHandleListOfParent(Application);
 }

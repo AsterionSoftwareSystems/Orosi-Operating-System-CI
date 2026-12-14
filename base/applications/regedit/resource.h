@@ -345,3 +345,9 @@
 #define STRING_DELETE_FAILED            3022
 #define STRING_UNKNOWN_TYPE             3023
 #define STRING_INVALID_LINE_SYNTAX      3024
+
+/* Error Applying Security */
+#define IDD_SECURITY_APPLY_ERROR        2200
+#define IDC_SECERR_ICON                 2201
+#define IDC_SECERR_PATH                 2202
+#define IDC_SECERR_REASON               2203

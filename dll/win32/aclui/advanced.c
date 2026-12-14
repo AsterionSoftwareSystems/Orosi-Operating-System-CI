@@ -302,10 +302,16 @@ static INT
 AdvFindScope(IN PADV_DIALOG ad, IN UCHAR Flags)
 {
     ULONG i, n = AdvScopeCount(ad);
+    UCHAR Used = 0;
+
+    /* bits none of the object's scopes uses do not count (object inherit on a key) */
+    for (i = 0; i < n; i++)
+        Used |= AdvScopeFlags(ad, i);
+    Flags &= SCOPE_FLAGS & Used;
 
     for (i = 0; i < n; i++)
     {
-        if (AdvScopeFlags(ad, i) == (Flags & SCOPE_FLAGS))
+        if (AdvScopeFlags(ad, i) == Flags)
             return (INT)i;
     }
     return -1;
@@ -697,6 +703,7 @@ AdvShowOwner(IN PADV_DIALOG ad)
         Text = None;
     }
     SetWindowTextW(hOwner, Text);
+    SendMessageW(hOwner, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
 
     /* Change follows the owner's name */
     GetWindowRect(hOwner, &rc);
@@ -708,7 +715,7 @@ AdvShowOwner(IN PADV_DIALOG ad)
         Size.cx = rc.right - rc.left;
     SelectObject(hdc, OldFont);
     ReleaseDC(hOwner, hdc);
-    SetWindowPos(hOwner, NULL, 0, 0, Size.cx + 2, rc.bottom - rc.top,
+    SetWindowPos(hOwner, NULL, 0, 0, Size.cx + 4, rc.bottom - rc.top,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     if (hLink != NULL)
     {
@@ -800,6 +807,10 @@ AdvReportError(IN HWND hWnd,
                IN HRESULT hRet)
 {
     LPWSTR Reason = NULL, Text;
+
+    /* the user stopped it on the object's own error dialog: nothing more to say */
+    if (hRet == HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        return;
 
     FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                    NULL,
@@ -1669,6 +1680,39 @@ AdvShowPage(IN PADV_DIALOG ad,
     }
 }
 
+/* the Name row is for objects shown from a property sheet (files, folders); a dialog
+   opened by EditSecurity (registry keys) starts with the owner, as on Windows */
+static VOID
+AdvHideNameRow(IN PADV_DIALOG ad)
+{
+    static const UINT Moved[] = { IDC_ADV_OWNERLABEL, IDC_ADV_OWNER, IDC_ADV_CHANGEOWNER,
+                                  IDC_ADV_OWNERRECURSE, IDC_ADV_TAB };
+    RECT rcName, rcOwner, rc;
+    HWND hCtl;
+    INT dy, i;
+
+    GetWindowRect(GetDlgItem(ad->hDlg, IDC_ADV_NAMELABEL), &rcName);
+    GetWindowRect(GetDlgItem(ad->hDlg, IDC_ADV_OWNERLABEL), &rcOwner);
+    dy = rcOwner.top - rcName.top;
+    ShowWindow(GetDlgItem(ad->hDlg, IDC_ADV_NAMELABEL), SW_HIDE);
+    ShowWindow(GetDlgItem(ad->hDlg, IDC_ADV_NAME), SW_HIDE);
+    if (dy <= 0)
+        return;
+
+    for (i = 0; i < (INT)ARRAYSIZE(Moved); i++)
+    {
+        hCtl = GetDlgItem(ad->hDlg, Moved[i]);
+        if (hCtl == NULL)
+            continue;
+        GetWindowRect(hCtl, &rc);
+        MapWindowPoints(HWND_DESKTOP, ad->hDlg, (LPPOINT)&rc, 2);
+        /* the tab keeps its bottom edge and grows */
+        SetWindowPos(hCtl, NULL, rc.left, rc.top - dy, rc.right - rc.left,
+                     (rc.bottom - rc.top) + ((Moved[i] == IDC_ADV_TAB) ? dy : 0),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 /* the pages fill the tab's display area */
 static VOID
 AdvPlacePages(IN PADV_DIALOG ad)
@@ -1683,7 +1727,9 @@ AdvPlacePages(IN PADV_DIALOG ad)
     {
         if (ad->hPages[i] != NULL)
         {
-            SetWindowPos(ad->hPages[i], HWND_TOP, rc.left, rc.top,
+            /* right after the tab in the tab order, as in a property sheet: the tab
+               clips its siblings, so the page stays visible */
+            SetWindowPos(ad->hPages[i], ad->hTab, rc.left, rc.top,
                          rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE);
         }
     }
@@ -1763,6 +1809,8 @@ AdvancedDlgProc(IN HWND hDlg,
                                                StubPageProc, IDS_ADV_AUDIT_STUB);
             ad->hPages[2] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_STUB), hDlg,
                                                StubPageProc, IDS_ADV_EFFECTIVE_STUB);
+            if (!ad->sp->ReadOnly)
+                AdvHideNameRow(ad);
             AdvPlacePages(ad);
             AdvShowPage(ad, 0);
 
@@ -1771,13 +1819,21 @@ AdvancedDlgProc(IN HWND hDlg,
 
             AdvShowOwner(ad);
             if (ad->hList != NULL)
-            {
                 AdvFillList(ad, -1);
-                /* the entries take the keyboard first */
-                SetFocus(ad->hList);
-                return FALSE;
+            /* the keyboard starts on the first row, Name or else Owner, as on Windows;
+             * the Owner field is a tab stop only when there is no Name row above it */
+            if (GetWindowLongPtrW(GetDlgItem(hDlg, IDC_ADV_NAME), GWL_STYLE) & WS_VISIBLE)
+            {
+                HWND hOwner = GetDlgItem(hDlg, IDC_ADV_OWNER);
+
+                SetWindowLongPtrW(hOwner, GWL_STYLE, GetWindowLongPtrW(hOwner, GWL_STYLE) & ~WS_TABSTOP);
+                SetFocus(GetDlgItem(hDlg, IDC_ADV_NAME));
             }
-            return TRUE;
+            else
+            {
+                SetFocus(GetDlgItem(hDlg, IDC_ADV_OWNER));
+            }
+            return FALSE;
         }
 
         case WM_NOTIFY:

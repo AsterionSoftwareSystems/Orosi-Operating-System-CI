@@ -718,8 +718,12 @@ static DWORD ApplyItem(const CTX *c, const LN_ITEM *it, BOOL *pending)
         if (!DeleteFileW(tp))
         {
             err = GetLastError();
-            if (IsLockedError(err, tp))
-                err = LN_E_PRECONDITION;                /* a delete of a file in use is not deferred (stage 1) */
+            if ((c->t->mode == LnTargetOnline || TEST_LOCKED_AS_PENDING) && IsLockedError(err, tp))
+            {
+                /* in use: the boot applier removes it (backed up like a replace) once the file is released */
+                *pending = TRUE;
+                err = ERROR_SUCCESS;
+            }
             goto out;
         }
         goto verify;
@@ -1677,15 +1681,22 @@ static DWORD WritePlan(const CTX *c, const BOOL *pending)
 
         err |= LnBufAppendStr(&b, "{\"seq\":");
         err |= LnBufAppendStr(&b, idx);
-        err |= LnBufAppendStr(&b, it->bootClass ? ",\"type\":\"swap-file\""
+        err |= LnBufAppendStr(&b, it->isDelete ? ",\"type\":\"delete-file\""
+                                                : it->bootClass ? ",\"type\":\"swap-file\""
                                                 : (oldSha[0] ? ",\"type\":\"replace-file\"" : ",\"type\":\"add-file\""));
         err |= LnBufAppendStr(&b, ",\"component\":");
         err |= LnBufAppendJsonString(&b, c->m.packageId);
         err |= LnBufAppendStr(&b, ",\"version\":");
         err |= LnBufAppendJsonString(&b, c->m.releaseVersion);
-        err |= LnBufAppendStr(&b, ",\"source\":\"store/objects/");
-        err |= LnBufAppendStr(&b, it->sha256);
-        err |= LnBufAppendStr(&b, "\",\"target\":");
+        if (it->isDelete)
+            err |= LnBufAppendStr(&b, ",\"source\":\"\"");           /* nothing to install */
+        else
+        {
+            err |= LnBufAppendStr(&b, ",\"source\":\"store/objects/");
+            err |= LnBufAppendStr(&b, it->sha256);
+            err |= LnBufAppendStr(&b, "\"");
+        }
+        err |= LnBufAppendStr(&b, ",\"target\":");
         wt = malloc((wcslen(it->target) + 2) * sizeof(WCHAR));
         if (wt)
         {
@@ -1701,7 +1712,8 @@ static DWORD WritePlan(const CTX *c, const BOOL *pending)
         free(tg);
         LnBufFree(&tgt);
         err |= LnBufAppendStr(&b, ",\"sha256\":");
-        err |= LnBufAppendJsonString(&b, it->sha256);
+        err |= LnBufAppendJsonString(&b, it->isDelete ? "0000000000000000000000000000000000000000000000000000000000000000"
+                                                      : it->sha256);
         err |= LnBufAppendStr(&b, ",\"backup\":");
         if (oldSha[0])
         {

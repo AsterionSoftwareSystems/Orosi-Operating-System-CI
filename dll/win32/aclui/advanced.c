@@ -703,6 +703,7 @@ AdvShowOwner(IN PADV_DIALOG ad)
         Text = None;
     }
     SetWindowTextW(hOwner, Text);
+    SendMessageW(hOwner, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
 
     /* Change follows the owner's name */
     GetWindowRect(hOwner, &rc);
@@ -714,7 +715,7 @@ AdvShowOwner(IN PADV_DIALOG ad)
         Size.cx = rc.right - rc.left;
     SelectObject(hdc, OldFont);
     ReleaseDC(hOwner, hdc);
-    SetWindowPos(hOwner, NULL, 0, 0, Size.cx + 2, rc.bottom - rc.top,
+    SetWindowPos(hOwner, NULL, 0, 0, Size.cx + 4, rc.bottom - rc.top,
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     if (hLink != NULL)
     {
@@ -1722,7 +1723,9 @@ AdvPlacePages(IN PADV_DIALOG ad)
     {
         if (ad->hPages[i] != NULL)
         {
-            SetWindowPos(ad->hPages[i], HWND_TOP, rc.left, rc.top,
+            /* right after the tab in the tab order, as in a property sheet: the tab
+               clips its siblings, so the page stays visible */
+            SetWindowPos(ad->hPages[i], ad->hTab, rc.left, rc.top,
                          rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE);
         }
     }
@@ -1812,13 +1815,11 @@ AdvancedDlgProc(IN HWND hDlg,
 
             AdvShowOwner(ad);
             if (ad->hList != NULL)
-            {
                 AdvFillList(ad, -1);
-                /* the entries take the keyboard first */
-                SetFocus(ad->hList);
-                return FALSE;
-            }
-            return TRUE;
+            /* the keyboard starts on the first row, Name or else Owner, as on Windows */
+            SetFocus(GetDlgItem(hDlg, (GetWindowLongPtrW(GetDlgItem(hDlg, IDC_ADV_NAME), GWL_STYLE) & WS_VISIBLE) ?
+                                      IDC_ADV_NAME : IDC_ADV_OWNER));
+            return FALSE;
         }
 
         case WM_NOTIFY:

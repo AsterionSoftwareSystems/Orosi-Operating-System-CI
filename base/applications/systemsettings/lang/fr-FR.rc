@@ -317,6 +317,8 @@ BEGIN
     IDS_DARK "Sombre"
     IDS_TRANSPARENCY "Effets de transparence"
     IDS_TRANSPARENCY_DESC "Les surfaces en verre et acrylique laissent voir ce qui se trouve derrière"
+    IDS_THIN_SCROLLBARS "Barres de défilement fines"
+    IDS_THIN_SCROLLBARS_DESC "Les barres de l'Explorateur de fichiers restent fines et s'élargissent au survol du pointeur"
     IDS_VISUAL_EFFECTS "Effets visuels"
     IDS_ANIMATIONS "Effets d'animation"
     IDS_ANIMATIONS_DESC "Les fenêtres s'ouvrent, se ferment et se réduisent avec un mouvement"

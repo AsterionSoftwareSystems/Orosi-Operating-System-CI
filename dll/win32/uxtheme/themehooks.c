@@ -671,6 +671,10 @@ ThemePreWindowProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, ULONG_PTR 
             }
             break;
         case WM_SETTINGCHANGE:
+            SCROLL_ResetOverlaySetting();
+            /* the thin scroll bar switch: repaint this window's bars and its children's at once */
+            if (lParam && !lstrcmpiW((LPCWSTR)lParam, L"DynamicScrollbars"))
+                RedrawWindow(hWnd, NULL, NULL, RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
             if (lParam && !lstrcmpiW((LPCWSTR)lParam, L"ImmersiveColorSet") &&
                 UserSetLightColorScheme(TRUE))
             {

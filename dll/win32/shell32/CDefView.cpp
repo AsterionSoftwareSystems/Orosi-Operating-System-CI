@@ -2262,10 +2262,11 @@ HRESULT CDefView::LoadColumns(SIZE_T *pColList, UINT ColListCount)
         UINT listCol = insert ? -1 : newColCount;
         if (!insert && listCol != 0 && SHGetLVColumnSubItem(m_ListView.m_hWnd, listCol) != (HRESULT)foldCol)
         {
-            /* Another folder column takes this slot: recreate the column, since the list view keeps the
-               cached subitem texts (and LVM_SETCOLUMN leaves the subitem) per slot */
-            ListView_DeleteColumn(m_ListView.m_hWnd, listCol);
-            --oldColCount;
+            /* Another folder column takes this slot: drop it and everything after it and insert from
+               here on, since the list view keeps the cached subitem texts per slot (and LVM_SETCOLUMN
+               leaves the subitem) and a deleted slot would only shift the stale columns along */
+            while (oldColCount > listCol)
+                ListView_DeleteColumn(m_ListView.m_hWnd, --oldColCount);
             insert = true;
         }
         hr = LoadColumn(foldCol, listCol, insert, width);
@@ -2277,9 +2278,9 @@ HRESULT CDefView::LoadColumns(SIZE_T *pColList, UINT ColListCount)
         }
         ++newColCount;
     }
-    for (i = newColCount; i < oldColCount; ++i)
+    for (i = oldColCount; i > newColCount; --i)
     {
-        ListView_DeleteColumn(m_ListView.m_hWnd, i);
+        ListView_DeleteColumn(m_ListView.m_hWnd, i - 1); // from the end, the indices below stay put
     }
 
     m_ListView.SetRedraw(TRUE);

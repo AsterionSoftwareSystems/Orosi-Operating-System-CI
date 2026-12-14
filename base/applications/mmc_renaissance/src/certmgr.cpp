@@ -125,7 +125,7 @@ bool deleteCertificate(HWND owner,const Target& t,const Row& row){bool root=!_wc
     Store s{open(t,row.type,true)};PCCERT_CONTEXT c=byHash(s.h,row.identity);wincheck(CertDeleteCertificateFromStore(c)!=FALSE,L"Delete certificate");return true;} // the call frees c
 namespace {
 UINT clipFormat(){static UINT f=RegisterClipboardFormatW(L"Orosi.Certificate");return f;}
-struct Clip{DWORD cut;DWORD hashSize;wchar_t store[64];BYTE hash[20];}; // what Paste needs: the source store, the SHA1 identity, cut or copied
+struct Clip{DWORD cut;DWORD hashSize;wchar_t store[64];BYTE hash[20];DWORD machine;wchar_t computer[64];}; // what Paste needs: the source store and its location (user or machine store, which computer), the SHA1 identity, cut or copied
 void putClipboard(const Row& row,const Clip* clip){Text text;for(auto& c:row.cells){if(!text.empty())text+=L'\t';text+=c;}if(text.empty())text=row.name;
     if(!OpenClipboard(nullptr))return;EmptyClipboard();size_t bytes=(text.size()+1)*sizeof(wchar_t);
     if(HGLOBAL g=GlobalAlloc(GMEM_MOVEABLE,bytes)){if(void* p=GlobalLock(g)){memcpy(p,text.c_str(),bytes);GlobalUnlock(g);SetClipboardData(CF_UNICODETEXT,g);}else GlobalFree(g);}
@@ -133,16 +133,18 @@ void putClipboard(const Row& row,const Clip* clip){Text text;for(auto& c:row.cel
     CloseClipboard();}
 }
 void copyRow(const Row& row){putClipboard(row,nullptr);}
-void cutOrCopy(const Target&,const Row& row,bool cut){if(row.type.rfind(L"crl:",0)==0||row.identity.empty()||row.identity.size()>20){putClipboard(row,nullptr);return;}
-    Clip c{cut?1u:0u,DWORD(row.identity.size()),{},{}};wcsncpy(c.store,row.type.c_str(),63);memcpy(c.hash,row.identity.data(),row.identity.size());putClipboard(row,&c);}
+void cutOrCopy(const Target& t,const Row& row,bool cut){if(row.type.rfind(L"crl:",0)==0||row.identity.empty()||row.identity.size()>20){putClipboard(row,nullptr);return;}
+    Clip c{cut?1u:0u,DWORD(row.identity.size()),{},{},t.machineCertificates?1u:0u,{}};wcsncpy(c.store,row.type.c_str(),63);wcsncpy(c.computer,t.machine.c_str(),63);memcpy(c.hash,row.identity.data(),row.identity.size());putClipboard(row,&c);}
 bool pasteAvailable(){return IsClipboardFormatAvailable(clipFormat())!=FALSE;}
 bool paste(HWND owner,const Target& t,const Text& category){Text dest=systemOf(category);if(category==L"root"||dest.empty()||category.rfind(L"crl:",0)==0||!pasteAvailable())return false;
     Clip c{};if(!OpenClipboard(nullptr))return false;{HGLOBAL g=GetClipboardData(clipFormat());if(void* p=g?GlobalLock(g):nullptr){SIZE_T n=GlobalSize(g);memcpy(&c,p,n<sizeof c?n:sizeof c);GlobalUnlock(g);}}CloseClipboard();
-    if(!c.hashSize||c.hashSize>20)return false;c.store[63]=L'\0';std::vector<BYTE> hash(c.hash,c.hash+c.hashSize);
-    Store src{open(t,c.store,c.cut!=0)};Cert cert{byHash(src.h,hash)};Store dst{open(t,dest,true)};
+    if(!c.hashSize||c.hashSize>20)return false;c.store[63]=L'\0';c.computer[63]=L'\0';std::vector<BYTE> hash(c.hash,c.hash+c.hashSize);
+    Target from=t;from.machineCertificates=c.machine!=0;from.machine=c.computer; // the source is where the certificate was cut, whatever this window shows; open() refuses a location this process cannot reach
+    bool sameStore=!_wcsicmp(c.store,dest.c_str())&&from.machineCertificates==t.machineCertificates&&!_wcsicmp(from.machine.c_str(),t.machine.c_str());
+    Store src{open(from,c.store,c.cut!=0)};Cert cert{byHash(src.h,hash)};Store dst{open(t,dest,true)};
     if(!CertAddCertificateContextToStore(dst.h,cert.p,CERT_STORE_ADD_NEW,nullptr)){DWORD e=GetLastError();
         if(e==DWORD(CRYPT_E_EXISTS)){MessageBoxW(owner,L"The certificate is already in this store.",L"Certificates",MB_ICONINFORMATION);return false;}throw Failure{L"Paste certificate",e,false};}
-    if(c.cut&&_wcsicmp(c.store,dest.c_str())!=0){wincheck(CertDeleteCertificateFromStore(CertDuplicateCertificateContext(cert.p))!=FALSE,L"Move certificate"); // the call frees its duplicate
+    if(c.cut&&!sameStore){wincheck(CertDeleteCertificateFromStore(CertDuplicateCertificateContext(cert.p))!=FALSE,L"Move certificate"); // the call frees its duplicate
         if(OpenClipboard(nullptr)){EmptyClipboard();CloseClipboard();}} // a cut certificate moves once
     return true;}
 const wchar_t* tooltip(int id){switch(id){case Cut:return L"Cut";case Copy:return L"Copy";case Delete:return L"Delete";case Properties:return L"Properties";default:return L"";}}
@@ -212,7 +214,7 @@ INT_PTR CALLBACK listPageProc(HWND h,UINT m,WPARAM w,LPARAM l){auto lp=reinterpr
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){try{Store s{open(*lp->p->t,lp->p->row->type,true)};Cert c{byHash(s.h,lp->p->row->identity)};DWORD id=pageProperty(lp->page);
             if(lp->items.empty())CertSetCertificateContextProperty(c.p,id,0,nullptr);
             else{auto blob=lp->page==165?crossPointsBlob(lp->items):lp->page==166?ocspBlob(lp->items):evBlob(lp->items);CRYPT_DATA_BLOB d{DWORD(blob.size()),blob.data()};wincheck(CertSetCertificateContextProperty(c.p,id,0,&d)!=FALSE,L"Set certificate property");}
-            CertControlStore(s.h,CERT_STORE_CTRL_COMMIT_FORCE_FLAG,CERT_STORE_CTRL_COMMIT,nullptr);lp->p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
+            wincheck(CertControlStore(s.h,CERT_STORE_CTRL_COMMIT_FORCE_FLAG,CERT_STORE_CTRL_COMMIT,nullptr)!=FALSE,L"Write the certificate store");lp->p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
         catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID);}return TRUE;}
     return FALSE;}
 void fillPurposes(HWND list,Props& p,PCCERT_CONTEXT cert,const std::vector<std::string>& enabled,bool only){
@@ -244,7 +246,7 @@ INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM w,LPARAM l){auto p=reinterpret
                 else{std::vector<LPSTR> ids;HWND list=GetDlgItem(h,75);
                     if(IsDlgButtonChecked(h,74)==BST_CHECKED)for(size_t i=0;i<p->oids.size();++i)if(ListView_GetCheckState(list,int(i)))ids.push_back(const_cast<LPSTR>(p->oids[i].c_str()));
                     CERT_ENHKEY_USAGE usage{DWORD(ids.size()),ids.empty()?nullptr:ids.data()};wincheck(CertSetEnhancedKeyUsage(c.p,&usage)!=FALSE,L"Set certificate purposes");}
-                CertControlStore(s.h,CERT_STORE_CTRL_COMMIT_FORCE_FLAG,CERT_STORE_CTRL_COMMIT,nullptr);p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);} // the registry store writes only when told
+                wincheck(CertControlStore(s.h,CERT_STORE_CTRL_COMMIT_FORCE_FLAG,CERT_STORE_CTRL_COMMIT,nullptr)!=FALSE,L"Write the certificate store");p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);} // the registry store writes only when told
             catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID);}return TRUE;}}
     return FALSE;}
 }

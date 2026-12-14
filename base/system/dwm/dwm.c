@@ -1616,6 +1616,26 @@ DwmMaterialWeight(ULONG Color, ULONG Key)
     return Weight;
 }
 
+/* Mica is the wallpaper reduced to its hue: the luminosity follows the tint key (dark in a dark theme, light in a
+ * light one) and only a quarter of the wallpaper's own brightness shows. A light wallpaper never lifts a dark
+ * plate, as in Windows. */
+static ULONG
+DwmMicaGround(ULONG Wall, ULONG Key)
+{
+    LONG R = (LONG)((Wall >> 16) & 255), G = (LONG)((Wall >> 8) & 255), B = (LONG)(Wall & 255);
+    LONG KR = (LONG)((Key >> 16) & 255), KG = (LONG)((Key >> 8) & 255), KB = (LONG)(Key & 255);
+    LONG Yw = (2 * R + 5 * G + B) / 8, Yk = (2 * KR + 5 * KG + KB) / 8;
+    LONG Lift = (Yw - Yk) / 4;
+
+    R = KR + (R - Yw) + Lift;
+    G = KG + (G - Yw) + Lift;
+    B = KB + (B - Yw) + Lift;
+    if (R < 0) R = 0; else if (R > 255) R = 255;
+    if (G < 0) G = 0; else if (G > 255) G = 255;
+    if (B < 0) B = 0; else if (B > 255) B = 255;
+    return ((ULONG)R << 16) | ((ULONG)G << 8) | (ULONG)B;
+}
+
 static ULONG
 DwmCornerAlpha(LONG x, LONG y, LONG cx, LONG cy, ULONG Radius)
 {
@@ -2636,7 +2656,7 @@ DwmDivideChannel255(LONG Value)
 static void
 DwmBlendConstantGlass(ULONG * __restrict Dest,
                       const ULONG * __restrict Base, LONG Count,
-                      ULONG Color, ULONG Key, ULONG Opacity, ULONG Weight)
+                      ULONG Color, ULONG Key, ULONG Opacity, ULONG Weight, BOOL Mica)
 {
     LONG Red = (Color >> 16) & 255, Green = (Color >> 8) & 255;
     LONG Blue = Color & 255;
@@ -2647,7 +2667,7 @@ DwmBlendConstantGlass(ULONG * __restrict Dest,
 
     for (Index = 0; Index < Count; ++Index)
     {
-        ULONG Under = Base[Index];
+        ULONG Under = Mica ? DwmMicaGround(Base[Index], Key) : Base[Index];
         LONG R = Red + DwmDivideChannel255(
             ((LONG)((Under >> 16) & 255) - KeyRed) * Shift);
         LONG G = Green + DwmDivideChannel255(
@@ -2666,7 +2686,7 @@ static void
 DwmBlendGlassSpan(ULONG * __restrict Dest, const ULONG * __restrict Base,
                   const ULONG * __restrict Source,
                   LONG Count, ULONG BackdropKey, ULONG ColorizationKey,
-                  ULONG Opacity)
+                  ULONG Opacity, BOOL Mica)
 {
     LONG Index;
 
@@ -2679,6 +2699,8 @@ DwmBlendGlassSpan(ULONG * __restrict Dest, const ULONG * __restrict Base,
         ULONG Weight, Shift;
         LONG Red, Green, Blue;
 
+        if (Mica)
+            Under = DwmMicaGround(Under, Key);
         Weight = DwmMaterialWeight(Color, Key);
         Shift = (255u - Opacity) * Weight / 255u;
         Red = ((Color >> 16) & 255) + DwmDivideChannel255(
@@ -2715,7 +2737,7 @@ DwmFrameMaterial(ULONG Source, ULONG Under, const DWM_WIN *Window,
         (Window->BackdropType == DWM_BACKDROP_MAIN ||
          Window->BackdropType == DWM_BACKDROP_TABBED))
     {
-        ULONG Base = *Wallpaper;
+        ULONG Base = DwmMicaGround(*Wallpaper, Key);
         ULONG Opacity = Window->BackdropOpacity;
         ULONG Inverse = 255u - Opacity;
 
@@ -2723,6 +2745,10 @@ DwmFrameMaterial(ULONG Source, ULONG Under, const DWM_WIN *Window,
                ((((Source >> 8) & 0xFFu) * Opacity + ((Base >> 8) & 0xFFu) * Inverse) / 255u << 8) |
                (((Source & 0xFFu) * Opacity + (Base & 0xFFu) * Inverse) / 255u);
     }
+    if (Wallpaper != NULL &&
+        (Window->BackdropType == DWM_BACKDROP_MAIN ||
+         Window->BackdropType == DWM_BACKDROP_TABBED))
+        Under = DwmMicaGround(*Wallpaper, Key);
     Weight = DwmMaterialWeight(Source, Key);
     if (Weight == 0)
         return Source;
@@ -2901,6 +2927,7 @@ DwmBlitWindow(ULONG *comp, LONG scrW,
     {
         const ULONG *srcrow;
         const ULONG *wallpaperrow = NULL;
+        BOOL wallBase = FALSE;
         const ULONG *baserow;
         ULONG *dstrow;
         LONG opaqueStart = 0, opaqueEnd = 0;
@@ -2965,6 +2992,15 @@ DwmBlitWindow(ULONG *comp, LONG scrW,
                 bandEnd[bandCount] = End;
                 bandCount++;
             }
+        }
+
+        /* Mica and Mica Alt show only the desktop wallpaper through their material, as Windows does: the
+         * windows behind never read through the glass. Acrylic keeps the live, blurred backdrop. */
+        if (useBackdrop && wallpaperrow != NULL &&
+            (w->BackdropType == DWM_BACKDROP_MAIN || w->BackdropType == DWM_BACKDROP_TABBED))
+        {
+            baserow = wallpaperrow;
+            wallBase = TRUE;
         }
 
         if (!useKey && !useAlpha && !usePixelAlpha && !useBackdrop &&
@@ -3070,7 +3106,7 @@ next_segment:
                         Weight = DwmMaterialWeight(Color, Key);
                         DwmBlendConstantGlass(dstrow + x, baserow + x,
                                              End - x, Color, Key,
-                                             w->BackdropOpacity, Weight);
+                                             w->BackdropOpacity, Weight, wallBase);
                         if (g_frameStats)
                         {
                             InterlockedExchangeAdd64((volatile LONG64 *)&g_statGlassPixels, End - x);
@@ -3089,7 +3125,7 @@ next_segment:
                     DwmBlendGlassSpan(dstrow + x, baserow + x, srcrow + x,
                                       End - x,
                                       backdropKey, colorizationKey,
-                                      w->BackdropOpacity);
+                                      w->BackdropOpacity, wallBase);
                     if (g_frameStats) InterlockedExchangeAdd64((volatile LONG64 *)&g_statGlassPixels, End - x);
                     x = End - 1;
                     continue;
@@ -3165,7 +3201,7 @@ next_segment:
                  w->BackdropType == DWM_BACKDROP_TABBED) &&
                 wallpaperrow != NULL)
             {
-                ULONG base = wallpaperrow[x];
+                ULONG base = DwmMicaGround(wallpaperrow[x], materialKey);
                 ULONG opacity = w->BackdropOpacity;
                 ULONG inverse = 255u - opacity;
 
@@ -3183,11 +3219,13 @@ next_segment:
                 LONG sg = (LONG)((s >> 8) & 0xFFu);
                 LONG sb = (LONG)(s & 0xFFu);
 
-                sr += ((LONG)((d >> 16) & 0xFFu) -
+                ULONG ground = wallBase ? DwmMicaGround(baserow[x], materialKey) : d;
+
+                sr += ((LONG)((ground >> 16) & 0xFFu) -
                        (LONG)((materialKey >> 16) & 0xFFu)) * (LONG)Shift / 255;
-                sg += ((LONG)((d >> 8) & 0xFFu) -
+                sg += ((LONG)((ground >> 8) & 0xFFu) -
                        (LONG)((materialKey >> 8) & 0xFFu)) * (LONG)Shift / 255;
-                sb += ((LONG)(d & 0xFFu) -
+                sb += ((LONG)(ground & 0xFFu) -
                        (LONG)(materialKey & 0xFFu)) * (LONG)Shift / 255;
                 if (sr < 0) sr = 0; else if (sr > 255) sr = 255;
                 if (sg < 0) sg = 0; else if (sg > 255) sg = 255;
@@ -3805,7 +3843,7 @@ DwmBlitScaled(ULONG *comp, LONG scrW,
                         DwmBlendConstantGlass(
                             dstrow + x,
                             (backdropBase != NULL ? backdropBase + (SIZE_T)y * scrW : dstrow) + x,
-                            End - x, s, Key, matOpacity, Weight);
+                            End - x, s, Key, matOpacity, Weight, FALSE);
                         x = End - 1;
                         continue;
                     }

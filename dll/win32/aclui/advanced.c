@@ -1853,8 +1853,8 @@ ShowAdvancedSecurity(IN PSECURITY_PAGE sp)
     ad.sp = sp;
     ad.psi = sp->psi;
     ad.Container = (sp->ObjectInfo.dwFlags & SI_CONTAINER) != 0;
-    ad.CanEdit = (sp->ObjectInfo.dwFlags & SI_EDIT_PERMS) != 0 &&
-                 !(sp->ObjectInfo.dwFlags & SI_READONLY);
+    /* SI_EDIT_PERMS is 0: the permissions are editable unless SI_READONLY says otherwise */
+    ad.CanEdit = !(sp->ObjectInfo.dwFlags & SI_READONLY);
 
     if (FAILED(sp->psi->lpVtbl->GetAccessRights(sp->psi, NULL, SI_ADVANCED, &ad.Access, &ad.nAccess, &DefaultIndex)))
     {

@@ -8,7 +8,7 @@ include(CheckCSourceCompiles)
 include(${REACTOS_SOURCE_DIR}/sdk/cmake/c23-modules.cmake)
 
 set(OROSI_C23_FEATURES nullptr bool constexpr typeof attributes embed static_assert digit_separators auto)
-set(OROSI_C23_REQUIRED_FEATURES nullptr bool typeof attributes static_assert)
+set(OROSI_C23_REQUIRED_FEATURES typeof attributes static_assert digit_separators)
 
 set(_OROSI_C23_PROBE_nullptr "int *orosi_c23_p = nullptr;")
 set(_OROSI_C23_PROBE_bool "bool orosi_c23_b = true; bool orosi_c23_c = false;")

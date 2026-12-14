@@ -15,6 +15,7 @@ extern void func_NetLocalGroupEnum(void);
 extern void func_NetShareEnum(void);
 extern void func_NetUserEnum(void);
 extern void func_NetUserGetLocalGroups(void);
+extern void func_NetAccountsCmd(void);
 extern void func_NetUserModals(void);
 extern void func_NetUserMustChange(void);
 extern void func_SamEnumerate(void);
@@ -28,6 +29,7 @@ const struct test winetest_testlist[] =
     { "NetShareEnum", func_NetShareEnum },
     { "NetUserEnum", func_NetUserEnum },
     { "NetUserGetLocalGroups", func_NetUserGetLocalGroups },
+    { "NetAccountsCmd", func_NetAccountsCmd },
     { "NetUserModals", func_NetUserModals },
     { "NetUserMustChange", func_NetUserMustChange },
     { "SamEnumerate", func_SamEnumerate },

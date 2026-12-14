@@ -9,6 +9,10 @@
 #include <dwmapi.h>
 #include <uxtheme.h>
 #include <vssym32.h>
+#if __has_include(<reactos/dwmsettings.h>)
+#include <reactos/dwmsettings.h>
+#define ORO_DWM_SHARED 1
+#endif
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -20,9 +24,14 @@
 
 namespace {
 using namespace orosi;
-// Window properties read by the Orosi compositor for a content backdrop; they are inert on other systems.
+#ifndef ORO_DWM_SHARED
+// Window properties read by the Orosi compositor for a content backdrop (standalone build); inert elsewhere.
 constexpr const wchar_t* kBackdropProps[]={L"ReactOS.Dwm.SystemBackdropType",L"ReactOS.Dwm.BackdropOpacity",L"ReactOS.Dwm.BackdropColor",
     L"ReactOS.Dwm.BackdropColorization",L"ReactOS.Dwm.BackdropRegion",L"ReactOS.Dwm.ContentBackdrop"};
+#endif
+// Higher than the light material (187) and lower than the dark one (250): the backdrop tints the window, and text of
+// windows behind is not legible through the keys, which are painted in the material colour.
+constexpr int kGlassOpacity=228;
 constexpr const wchar_t* kSettingsKey=L"Software\\Orosi\\Calculator";
 enum Mode { Standard,Scientific,Programmer,Graphing,Date,Convert };
 enum Id { Transparency=110,ModeBox=2001,Expr,Result,Option,From,To,Panel,List,Recall,Remove,ClearList,Copy,Paste,Run,
@@ -112,6 +121,36 @@ class Window {
             SendMessageW(c,WM_SETFONT,reinterpret_cast<WPARAM>(GetDlgCtrlID(c)==Result?b:a),TRUE);
         if(ui)DeleteObject(ui);if(display)DeleteObject(display);if(digits)DeleteObject(digits);ui=a;display=b;digits=c;
     }
+    bool loadMaterial(COLORREF& fill,int& opacity)const{
+        const wchar_t* cls=dark?L"ContentDark::Liquid":L"ContentLight::Liquid";
+#ifdef ORO_DWM_SHARED
+        return DwmSettingsLoadMaterial(cls,&fill,&opacity)!=FALSE;
+#else
+        bool ok=false;BOOL composited=FALSE;
+        if(HTHEME t=OpenThemeData(nullptr,cls)){
+            ok=SUCCEEDED(GetThemeBool(t,0,0,TMT_COMPOSITED,&composited))&&composited&&SUCCEEDED(GetThemeInt(t,0,0,TMT_OPACITY,&opacity))&&
+               opacity>=0&&opacity<=255&&SUCCEEDED(GetThemeColor(t,0,0,TMT_FILLCOLOR,&fill));
+            CloseThemeData(t);
+        }
+        return ok;
+#endif
+    }
+    bool setBackdrop(COLORREF fill,int opacity){
+#ifdef ORO_DWM_SHARED
+        return DwmSettingsSetContentBackdrop(h,fill,opacity)!=FALSE;
+#else
+        const ULONG_PTR values[]={3,ULONG_PTR(opacity)+1,ULONG_PTR(fill)+1,ULONG_PTR(fill)+1,2,1};
+        for(int i=0;i<6;++i)if(!SetPropW(h,kBackdropProps[i],reinterpret_cast<HANDLE>(values[i]))){clearBackdrop();return false;}
+        return true;
+#endif
+    }
+    void clearBackdrop(){
+#ifdef ORO_DWM_SHARED
+        DwmSettingsClearContentBackdrop(h);
+#else
+        for(auto name:kBackdropProps)RemovePropW(h,name);
+#endif
+    }
     // Mica on the frame where the system supports it; on Orosi the content area also shows the backdrop, painted in the material key.
     void backdrop(){
         DWORD on=1,n=sizeof(on);
@@ -121,19 +160,11 @@ class Window {
         const bool want=transparency&&effectsAllowed;
         glass=false;
         if(want){
-            COLORREF fill=0;int opacity=0;BOOL composited=FALSE;
-            if(HTHEME t=OpenThemeData(nullptr,dark?L"ContentDark::Liquid":L"ContentLight::Liquid")){
-                if(SUCCEEDED(GetThemeBool(t,0,0,TMT_COMPOSITED,&composited))&&composited&&SUCCEEDED(GetThemeInt(t,0,0,TMT_OPACITY,&opacity))&&
-                   opacity>=0&&opacity<=255&&SUCCEEDED(GetThemeColor(t,0,0,TMT_FILLCOLOR,&fill))){
-                    const ULONG_PTR values[]={3,ULONG_PTR(opacity)+1,ULONG_PTR(fill)+1,ULONG_PTR(fill)+1,2,1};
-                    glass=true;material=fill;
-                    for(int i=0;i<6;++i)if(!SetPropW(h,kBackdropProps[i],reinterpret_cast<HANDLE>(values[i])))glass=false;
-                }
-                CloseThemeData(t);
-            }
+            COLORREF fill=0;int opacity=0;
+            if(loadMaterial(fill,opacity)&&setBackdrop(fill,kGlassOpacity)){glass=true;material=fill;}
         }
-        if(!glass)for(auto name:kBackdropProps)RemovePropW(h,name);
-        int type=want?2:1;DwmSetWindowAttribute(h,38,&type,sizeof(type));
+        if(!glass)clearBackdrop();
+        int type=want?2:1;DwmSetWindowAttribute(h,38,&type,sizeof(type)); // DWMWA_SYSTEMBACKDROP_TYPE: DWMSBT_MAINWINDOW or DWMSBT_NONE
     }
     void loadSettings(){
         DWORD v=1,n=sizeof(v);

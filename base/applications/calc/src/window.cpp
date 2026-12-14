@@ -29,8 +29,7 @@ using namespace orosi;
 constexpr const wchar_t* kBackdropProps[]={L"ReactOS.Dwm.SystemBackdropType",L"ReactOS.Dwm.BackdropOpacity",L"ReactOS.Dwm.BackdropColor",
     L"ReactOS.Dwm.BackdropColorization",L"ReactOS.Dwm.BackdropRegion",L"ReactOS.Dwm.ContentBackdrop"};
 #endif
-// Higher than the light material (187) and lower than the dark one (250): the backdrop tints the window, and text of
-// windows behind is not legible through the keys, which are painted in the material colour.
+// Glass opacity per mode. Key faces are kept more than DWM_MATERIAL_TINT_BAND away from the dark material so they stay solid.
 constexpr int kGlassOpacityLight=246,kGlassOpacityDark=228;
 constexpr const wchar_t* kSettingsKey=L"Software\\Orosi\\Calculator";
 enum Mode { Standard,Scientific,Programmer,Graphing,Date,Convert };
@@ -259,7 +258,7 @@ class Window {
             SetWindowPos(h,nullptr,r.left+(r.right-r.left-targetW)/2,r.top+(r.bottom-r.top-targetH)/2,
                 targetW,targetH,SWP_NOZORDER|SWP_NOACTIVATE);
         }
-        loadSettings();fonts();theme();created=true;configure();SetFocus(get(Expr));msg(Expr,EM_SETSEL,0,-1);
+        loadSettings();fonts();theme();created=true;configure();SetFocus(get(Expr));msg(Expr,EM_SETSEL,-1,-1);
     }
     static LRESULT CALLBACK editProc(HWND w,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
         auto self=reinterpret_cast<Window*>(data);
@@ -711,10 +710,10 @@ class Window {
         bool key=id>=KeyFirst,accent=id==Run||label==L"=";
         bool number=key&&label.size()==1&&iswdigit(label[0]);
         COLORREF fill=highContrast?GetSysColor(COLOR_BTNFACE):accent?(dark?RGB(113,196,244):RGB(0,99,157)):
-            dark?(number?RGB(62,66,74):RGB(47,51,58)):(number?RGB(255,255,255):RGB(242,245,248));
+            dark?(number?RGB(86,90,98):RGB(81,85,93)):(number?RGB(255,255,255):RGB(242,245,248));
         COLORREF fg=highContrast?GetSysColor(COLOR_BTNTEXT):accent?(dark?RGB(17,31,41):RGB(255,255,255)):
             dark?RGB(246,248,252):RGB(24,35,44);
-        if(d.itemState&ODS_SELECTED)fill=dark?RGB(77,94,106):RGB(206,224,237);
+        if(d.itemState&ODS_SELECTED)fill=dark?RGB(84,104,118):RGB(206,224,237);
         if(d.itemState&ODS_DISABLED)fg=GetSysColor(COLOR_GRAYTEXT);
         auto dc=d.hDC;auto saved=SaveDC(dc);
         FillRect(dc,&d.rcItem,bg);

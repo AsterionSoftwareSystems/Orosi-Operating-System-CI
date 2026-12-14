@@ -54,6 +54,9 @@ Text hex(const BYTE* p,DWORD n,bool reverse){Text s;for(DWORD i=0;i<n;++i){wchar
 Text purposes(PCCERT_CONTEXT cert){bool found=false;auto ids=usages(cert,0,found);if(!found)return L"<All>";if(ids.empty())return L"<None>";
     Text s;for(auto& id:ids){if(!s.empty())s+=L", ";s+=oidName(id.c_str(),CRYPT_ENHKEY_USAGE_OID_GROUP_ID);}return s;}
 Text friendlyName(PCCERT_CONTEXT cert){Text s=property(cert,CERT_FRIENDLY_NAME_PROP_ID);return s.empty()?L"<None>":s;}
+// Intended Purposes and Friendly Name read the same data Windows reads: the enhanced key usage (extension or property) and the friendly name
+// property. Windows roots show names and purposes because its root program ships them as properties (authroot); our rootstore adds the
+// built-in roots bare, so <All> / <None> on them is the store's content, not a reading gap (a name set in Properties shows at once).
 Text templateName(PCCERT_CONTEXT cert){ // the version 1 template name (a Unicode string); version 2 templates carry an OID the headers here do not decode
     if(auto ext=CertFindExtension(szOID_ENROLL_CERTTYPE_EXTENSION,cert->pCertInfo->cExtension,cert->pCertInfo->rgExtension)){PCERT_NAME_VALUE v=nullptr;DWORD size=0;
         if(CryptDecodeObjectEx(X509_ASN_ENCODING,X509_UNICODE_ANY_STRING,ext->Value.pbData,ext->Value.cbData,CRYPT_DECODE_ALLOC_FLAG,nullptr,&v,&size)&&v){

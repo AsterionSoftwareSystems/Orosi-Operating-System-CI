@@ -6,4 +6,5 @@ set(OROSI_C23_MODULES
     mmsys
     powercfg
     timedate
+    usrmgr
 )

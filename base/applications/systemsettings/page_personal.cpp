@@ -21,6 +21,7 @@ extern "C"
 #define ADVANCED_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"
 #define DESKTOP_KEY L"Control Panel\\Desktop"
 #define ACCESSIBILITY_KEY L"Control Panel\\Accessibility"
+#define THEMES_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes"
 /* The logon curtain's clock position; the same key and value logonuihost reads (gfx.h LUH_LOCK_KEY). */
 #define LOCK_SCREEN_KEY L"SOFTWARE\\Orosi\\LockScreen"
 
@@ -165,7 +166,7 @@ DecodePreview(const std::wstring &path, INT width, INT height)
 }
 
 /* Every rebuild (a tile click, a settings change, the refresh timer) asks again; decode a picture only when it,
-   its size or its write time changed. The caller frees the copy it gets. */
+   its size or its write time changed, and keep the 16 used last. The caller frees the copy it gets. */
 static HICON
 PreviewImage(const std::wstring &path, INT width, INT height)
 {
@@ -187,7 +188,13 @@ PreviewImage(const std::wstring &path, INT width, INT height)
         if (cache[i].Width != width || cache[i].Height != height || lstrcmpiW(cache[i].Path.c_str(), path.c_str()))
             continue;
         if (!CompareFileTime(&cache[i].Written, &data.ftLastWriteTime))
-            return cache[i].Icon ? CopyIcon(cache[i].Icon) : NULL;
+        {
+            /* most recently used last; the oldest goes first when the cache is full */
+            entry = cache[i];
+            cache.erase(cache.begin() + i);
+            cache.push_back(entry);
+            return entry.Icon ? CopyIcon(entry.Icon) : NULL;
+        }
         if (cache[i].Icon)
             DestroyIcon(cache[i].Icon);
         cache.erase(cache.begin() + i);
@@ -198,6 +205,12 @@ PreviewImage(const std::wstring &path, INT width, INT height)
     entry.Height = height;
     entry.Written = data.ftLastWriteTime;
     entry.Icon = DecodePreview(path, width, height);
+    if (cache.size() >= 16)
+    {
+        if (cache.front().Icon)
+            DestroyIcon(cache.front().Icon);
+        cache.erase(cache.begin());
+    }
     cache.push_back(entry);
     return entry.Icon ? CopyIcon(entry.Icon) : NULL;
 }
@@ -247,22 +260,32 @@ ThemeMode(LPCWSTR key, const std::wstring &path)
     return -1;
 }
 
-/* The .theme files Orosi installs in %SystemRoot%\Resources\Themes */
-static std::vector<ThemeFile>
-ThemeFiles()
+/* Where Windows keeps the themes a user saves or adds: %LOCALAPPDATA%\Microsoft\Windows\Themes */
+static std::wstring
+UserThemesFolder(bool create)
 {
-    std::vector<ThemeFile> themes;
-    WCHAR windows[MAX_PATH];
-    WIN32_FIND_DATAW data;
+    WCHAR local[MAX_PATH];
     std::wstring folder;
+
+    if (FAILED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA | (create ? CSIDL_FLAG_CREATE : 0), NULL, 0, local)))
+        return std::wstring();
+    folder = std::wstring(local) + L"\\Microsoft\\Windows\\Themes";
+    if (create)
+        SHCreateDirectoryExW(NULL, folder.c_str(), NULL);
+    return folder;
+}
+
+static void
+AddThemeFolder(const std::wstring &folder, std::vector<ThemeFile> &themes)
+{
+    WIN32_FIND_DATAW data;
     HANDLE find;
 
-    if (!GetWindowsDirectoryW(windows, _countof(windows)))
-        return themes;
-    folder = std::wstring(windows) + L"\\Resources\\Themes";
+    if (folder.empty())
+        return;
     find = FindFirstFileW((folder + L"\\*.theme").c_str(), &data);
     if (find == INVALID_HANDLE_VALUE)
-        return themes;
+        return;
     do
     {
         ThemeFile theme;
@@ -288,21 +311,67 @@ ThemeFiles()
         themes.push_back(theme);
     } while (FindNextFileW(find, &data));
     FindClose(find);
+}
+
+/* The .theme files Orosi installs in %SystemRoot%\Resources\Themes, then the user's own */
+static std::vector<ThemeFile>
+ThemeFiles()
+{
+    std::vector<ThemeFile> themes;
+    WCHAR windows[MAX_PATH];
+
+    if (GetWindowsDirectoryW(windows, _countof(windows)))
+        AddThemeFolder(std::wstring(windows) + L"\\Resources\\Themes", themes);
+    AddThemeFolder(UserThemesFolder(false), themes);
     std::sort(themes.begin(), themes.end(),
               [](const ThemeFile &a, const ThemeFile &b) { return lstrcmpiW(a.Name.c_str(), b.Name.c_str()) < 0; });
     return themes;
 }
 
-/* desk.cpl applies the theme's visual style, colors and wallpaper; the WM_SETTINGCHANGE it sends rebuilds the page */
+/* desk.cpl applies the theme's visual style, colors, wallpaper and mode; the WM_SETTINGCHANGE it sends rebuilds the page */
 static void
 ApplyTheme(const ThemeFile &theme)
 {
     std::wstring file = theme.Path.find(L' ') == std::wstring::npos ? theme.Path : L"\"" + theme.Path + L"\"";
 
-    if (theme.SystemDark >= 0 || theme.AppsDark >= 0)
-        SetModes(theme.SystemDark >= 0 ? theme.SystemDark == 1 : SystemModeDark(),
-                 theme.AppsDark >= 0 ? theme.AppsDark == 1 : AppsModeDark());
     Launch(L"control.exe", (L"desk.cpl,,/Action:ActivateMSTheme /file:" + file).c_str());
+}
+
+/* Windows 11 Save: the current wallpaper, desktop color and mode go to Custom.theme in the user's themes */
+static void
+SaveCurrentTheme()
+{
+    static const WCHAR Unicode = 0xFEFF;
+    std::wstring folder = UserThemesFolder(true), path, wallpaper;
+    LWALL_STYLE style;
+    COLORREF color = GetSysColor(COLOR_DESKTOP);
+    WCHAR text[64];
+    HANDLE file;
+    DWORD written;
+
+    if (folder.empty())
+        return;
+    path = folder + L"\\Custom.theme";
+    /* a UTF-16 file keeps WritePrivateProfileString from narrowing the names */
+    file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    WriteFile(file, &Unicode, sizeof(Unicode), &written, NULL);
+    CloseHandle(file);
+    wallpaper = SourceWallpaper(CurrentWallpaper(&style));
+    WritePrivateProfileStringW(L"Theme", L"DisplayName", Str(IDS_CUSTOM_THEME).c_str(), path.c_str());
+    WritePrivateProfileStringW(L"Control Panel\\Desktop", L"Wallpaper", wallpaper.c_str(), path.c_str());
+    WritePrivateProfileStringW(L"Control Panel\\Desktop", L"WallpaperStyle",
+                               ReadString(HKEY_CURRENT_USER, DESKTOP_KEY, L"WallpaperStyle").c_str(), path.c_str());
+    WritePrivateProfileStringW(L"Control Panel\\Desktop", L"TileWallpaper",
+                               ReadString(HKEY_CURRENT_USER, DESKTOP_KEY, L"TileWallpaper").c_str(), path.c_str());
+    StringCchPrintfW(text, _countof(text), L"%u %u %u", GetRValue(color), GetGValue(color), GetBValue(color));
+    WritePrivateProfileStringW(L"Control Panel\\Colors", L"Background", text, path.c_str());
+    WritePrivateProfileStringW(L"VisualStyles", L"SystemMode", SystemModeDark() ? L"Dark" : L"Light", path.c_str());
+    WritePrivateProfileStringW(L"VisualStyles", L"AppMode", AppsModeDark() ? L"Dark" : L"Light", path.c_str());
+    WritePrivateProfileStringW(L"MasterThemeSelector", L"MTSM", L"DABJDKT", path.c_str());
+    WritePrivateProfileStringW(NULL, NULL, NULL, path.c_str());
+    WriteString(HKEY_CURRENT_USER, THEMES_KEY, L"CurrentTheme", path);
 }
 
 /* The theme in use: its wallpaper is the desktop's, or it has none and the desktop is its solid color */
@@ -320,6 +389,8 @@ FillThemeTiles(SettingRow &row, const std::vector<ThemeFile> &themes, INT width,
 {
     LWALL_STYLE style;
     std::wstring wallpaper = SourceWallpaper(CurrentWallpaper(&style));
+    std::wstring applied = ReadString(HKEY_CURRENT_USER, THEMES_KEY, L"CurrentTheme");
+    int fallback = -1;
 
     for (size_t i = 0; i < themes.size(); i++)
     {
@@ -329,9 +400,17 @@ FillThemeTiles(SettingRow &row, const std::vector<ThemeFile> &themes, INT width,
         row.Images.push_back(themes[i].Wallpaper.empty() ? NULL : PreviewImage(themes[i].Wallpaper, width, height));
         row.TilesDark.push_back(dark);
         row.TileColors.push_back(themes[i].Background == CLR_INVALID ? GetSysColor(COLOR_DESKTOP) : themes[i].Background);
+        /* two themes can share a wallpaper; the one applied last wins, then the first that matches */
         if (ThemeInUse(themes[i], wallpaper))
-            row.Selected = (int)i;
+        {
+            if (!lstrcmpiW(themes[i].Path.c_str(), applied.c_str()))
+                row.Selected = (int)i;
+            else if (fallback < 0)
+                fallback = (int)i;
+        }
     }
+    if (row.Selected < 0)
+        row.Selected = fallback;
     row.Invoke = [themes](int index)
     {
         if (index >= 0 && index < (int)themes.size())
@@ -843,6 +922,18 @@ BuildThemes(PageBuilder &page)
             SettingRow &grid = page.Tiles(Str(IDS_CURRENT_THEME), Str(IDS_CURRENT_THEME_DESC));
             FillThemeTiles(grid, themes, host->Scale(GRID_TILE_WIDTH) - inset, host->Scale(GRID_TILE_HEIGHT) - inset);
         }
+        else
+            page.Group();
+        page.Button(Str(IDS_SAVE_THEME), Str(IDS_SAVE_THEME_DESC), L"arrow_download_20_regular", Str(IDS_SAVE),
+                    [](int) { SaveCurrentTheme(); });
+        page.Button(Str(IDS_MORE_THEMES), Str(IDS_MORE_THEMES_DESC), L"folder_open_20_regular", Str(IDS_BROWSE_THEMES),
+                    [](int)
+                    {
+                        std::wstring folder = UserThemesFolder(true);
+
+                        if (!folder.empty())
+                            Launch(L"explorer.exe", (L"\"" + folder + L"\"").c_str());
+                    });
     }
 
     page.Group(Str(IDS_RELATED));

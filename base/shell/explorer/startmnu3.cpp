@@ -573,7 +573,9 @@ public:
                     Ordered.Add(m_Results[i]);
             }
         }
-        m_Results.Copy(Ordered);
+        m_Results.SetCount(0);
+        for (SIZE_T i = 0; i < Ordered.GetCount(); i++)
+            m_Results.Add(Ordered[i]);
 
         m_bSearch = TRUE;
         m_iResSel = m_Results.GetCount() ? 0 : -1;

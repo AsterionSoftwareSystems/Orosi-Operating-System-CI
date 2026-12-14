@@ -2737,7 +2737,7 @@ DwmFrameMaterial(ULONG Source, ULONG Under, const DWM_WIN *Window,
         (Window->BackdropType == DWM_BACKDROP_MAIN ||
          Window->BackdropType == DWM_BACKDROP_TABBED))
     {
-        ULONG Base = *Wallpaper;
+        ULONG Base = DwmMicaGround(*Wallpaper, Key);
         ULONG Opacity = Window->BackdropOpacity;
         ULONG Inverse = 255u - Opacity;
 
@@ -3201,7 +3201,7 @@ next_segment:
                  w->BackdropType == DWM_BACKDROP_TABBED) &&
                 wallpaperrow != NULL)
             {
-                ULONG base = wallpaperrow[x];
+                ULONG base = DwmMicaGround(wallpaperrow[x], materialKey);
                 ULONG opacity = w->BackdropOpacity;
                 ULONG inverse = 255u - opacity;
 

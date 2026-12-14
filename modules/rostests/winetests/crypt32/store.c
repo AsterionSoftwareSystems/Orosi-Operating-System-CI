@@ -2471,6 +2471,66 @@ static void testStoreProperty(void)
     CertCloseStore(store, 0);
 }
 
+/* A serialized element from untrusted data (a registry store, an .sst, a
+ * file) may carry the handle property ids.  They are never persisted and the
+ * reader must not feed them to the setter as blobs (it would take the blob's
+ * header or address as a handle and release it later).  The element loads
+ * and neither property is present.
+ */
+static void testSerializedHandleProps(void)
+{
+    BYTE buf[sizeof(struct CertPropIDHeader) * 3 + 4 + 8 + sizeof(bigCert)];
+    struct CertPropIDHeader *hdr;
+    BYTE *p = buf;
+    HCERTSTORE store;
+    PCCERT_CONTEXT context = NULL;
+    DWORD size;
+    BOOL ret;
+
+    hdr = (struct CertPropIDHeader *)p;
+    hdr->propID = CERT_KEY_PROV_HANDLE_PROP_ID;
+    hdr->unknown1 = 1;
+    hdr->cb = 4;
+    p += sizeof(*hdr);
+    memset(p, 0xcc, 4);
+    p += 4;
+    hdr = (struct CertPropIDHeader *)p;
+    hdr->propID = CERT_NCRYPT_KEY_HANDLE_PROP_ID;
+    hdr->unknown1 = 1;
+    hdr->cb = 8;
+    p += sizeof(*hdr);
+    memset(p, 0xdd, 8);
+    p += 8;
+    hdr = (struct CertPropIDHeader *)p;
+    hdr->propID = CERT_CERT_PROP_ID;
+    hdr->unknown1 = 1;
+    hdr->cb = sizeof(bigCert);
+    p += sizeof(*hdr);
+    memcpy(p, bigCert, sizeof(bigCert));
+
+    store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0,
+     CERT_STORE_CREATE_NEW_FLAG, NULL);
+    ok(store != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    ret = CertAddSerializedElementToStore(store, buf, sizeof(buf),
+     CERT_STORE_ADD_NEW, 0, CERT_STORE_CERTIFICATE_CONTEXT_FLAG, NULL,
+     (const void **)&context);
+    ok(ret && context, "CertAddSerializedElementToStore failed: %08lx\n",
+     GetLastError());
+    if (context)
+    {
+        size = 0;
+        ret = CertGetCertificateContextProperty(context,
+         CERT_KEY_PROV_HANDLE_PROP_ID, NULL, &size);
+        ok(!ret, "expected no key provider handle from serialized data\n");
+        size = 0;
+        ret = CertGetCertificateContextProperty(context,
+         CERT_NCRYPT_KEY_HANDLE_PROP_ID, NULL, &size);
+        ok(!ret, "expected no ncrypt key handle from serialized data\n");
+        CertFreeCertificateContext(context);
+    }
+    CertCloseStore(store, 0);
+}
+
 static void testAddSerialized(void)
 {
     BOOL ret;
@@ -4046,6 +4106,7 @@ START_TEST(store)
     testStoreProperty();
 
     testAddSerialized();
+    testSerializedHandleProps();
     testAddCertificateLink();
 
     testEmptyStore();

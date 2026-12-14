@@ -738,6 +738,11 @@ static BOOL CTLContext_SetProperty(ctl_t *ctl, DWORD dwPropId,
             ret = ContextPropertyList_SetProperty(ctl->base.properties, dwPropId,
              pvData, sizeof(FILETIME));
             break;
+        case CERT_HCRYPTPROV_OR_NCRYPT_KEY_HANDLE_PROP_ID:
+            /* a handle, not data: not taken as a blob */
+            FIXME("%ld: stub\n", dwPropId);
+            ret = FALSE;
+            break;
         default:
             /* Any other property is a CRYPT_DATA_BLOB, as documented; the
              * OCSP and root program properties certmgr writes are among them.

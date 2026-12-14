@@ -695,6 +695,17 @@ class Window {
             return TRUE;
         }
     }
+    // The erase-to-the-left glyph is missing from the UI font on some systems, so it is drawn.
+    void backspaceGlyph(HDC dc,const RECT& r,COLORREF color)const{
+        const int cx=(r.left+r.right)/2,cy=(r.top+r.bottom)/2,w=MulDiv(11,dpi,96),h=MulDiv(7,dpi,96),k=MulDiv(3,dpi,96);
+        const POINT shape[]={{cx-w,cy},{cx-w/2,cy-h},{cx+w,cy-h},{cx+w,cy+h},{cx-w/2,cy+h},{cx-w,cy}};
+        HPEN pen=CreatePen(PS_SOLID,std::max(1,MulDiv(1,dpi,96)),color);
+        auto old=SelectObject(dc,pen);auto brush=SelectObject(dc,GetStockObject(NULL_BRUSH));
+        Polyline(dc,shape,6);
+        const int x=cx+w/4;
+        MoveToEx(dc,x-k,cy-k,nullptr);LineTo(dc,x+k+1,cy+k+1);MoveToEx(dc,x-k,cy+k,nullptr);LineTo(dc,x+k+1,cy-k-1);
+        SelectObject(dc,brush);SelectObject(dc,old);DeleteObject(pen);
+    }
     void drawButton(const DRAWITEMSTRUCT& d){
         auto label=text(d.hwndItem);int id=int(d.CtlID);
         bool key=id>=KeyFirst,accent=id==Run||label==L"=";
@@ -719,7 +730,8 @@ class Window {
             for(int dy:{-5,0,5}){int y=cy+MulDiv(dy,dpi,96);MoveToEx(dc,x,y,nullptr);LineTo(dc,x+MulDiv(16,dpi,96),y);}
             r.left+=MulDiv(34,dpi,96);SelectObject(dc,digits);
         }
-        DrawTextW(dc,label.c_str(),int(label.size()),&r,(id==ModeMenu?DT_LEFT:DT_CENTER)|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        if(label==L"\u232B")backspaceGlyph(dc,r,fg);
+        else DrawTextW(dc,label.c_str(),int(label.size()),&r,(id==ModeMenu?DT_LEFT:DT_CENTER)|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         if(d.itemState&ODS_FOCUS){InflateRect(&r,-3,-3);DrawFocusRect(dc,&r);}
         RestoreDC(dc,saved);
     }

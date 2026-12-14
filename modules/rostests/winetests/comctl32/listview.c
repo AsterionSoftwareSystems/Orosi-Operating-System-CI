@@ -1701,6 +1701,82 @@ static void test_items(void)
     DestroyWindow(hwnd);
 }
 
+static void test_setcolumn_subitem(void)
+{
+    LVCOLUMNA column;
+    HDITEMA hdi;
+    CHAR buff[8];
+    HWND hwnd, header;
+    DWORD rc;
+
+    hwnd = create_listview_control(LVS_REPORT);
+    ok(hwnd != NULL, "failed to create listview window\n");
+
+    insert_column(hwnd, 0);
+    insert_column(hwnd, 1);
+
+    /* LVM_SETCOLUMN with LVCF_SUBITEM alone changes the subitem of the column */
+    memset(&column, 0, sizeof(column));
+    column.mask = LVCF_SUBITEM;
+    column.iSubItem = 5;
+    rc = SendMessageA(hwnd, LVM_SETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+
+    memset(&column, 0xcc, sizeof(column));
+    column.mask = LVCF_SUBITEM;
+    rc = SendMessageA(hwnd, LVM_GETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+    expect(5, column.iSubItem);
+
+    /* the header keeps it in the item lParam */
+    header = (HWND)SendMessageA(hwnd, LVM_GETHEADER, 0, 0);
+    ok(header != NULL, "got %p\n", header);
+    memset(&hdi, 0, sizeof(hdi));
+    hdi.mask = HDI_LPARAM;
+    rc = SendMessageA(header, HDM_GETITEMA, 1, (LPARAM)&hdi);
+    expect(TRUE, rc);
+    ok(hdi.lParam == 5, "got lParam %Id\n", hdi.lParam);
+
+    /* together with the text, both change; the other column keeps its subitem */
+    memset(&column, 0, sizeof(column));
+    column.mask = LVCF_SUBITEM | LVCF_TEXT;
+    column.iSubItem = 3;
+    column.pszText = (LPSTR)"abc";
+    rc = SendMessageA(hwnd, LVM_SETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+
+    memset(&column, 0, sizeof(column));
+    column.mask = LVCF_SUBITEM | LVCF_TEXT;
+    column.pszText = buff;
+    column.cchTextMax = sizeof(buff);
+    rc = SendMessageA(hwnd, LVM_GETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+    expect(3, column.iSubItem);
+    ok(!strcmp(buff, "abc"), "got %s\n", buff);
+
+    memset(&column, 0xcc, sizeof(column));
+    column.mask = LVCF_SUBITEM;
+    rc = SendMessageA(hwnd, LVM_GETCOLUMNA, 0, (LPARAM)&column);
+    expect(TRUE, rc);
+    expect(0, column.iSubItem);
+
+    /* a mask without LVCF_SUBITEM leaves it */
+    memset(&column, 0, sizeof(column));
+    column.mask = LVCF_WIDTH;
+    column.cx = 40;
+    column.iSubItem = 9;
+    rc = SendMessageA(hwnd, LVM_SETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+
+    memset(&column, 0xcc, sizeof(column));
+    column.mask = LVCF_SUBITEM;
+    rc = SendMessageA(hwnd, LVM_GETCOLUMNA, 1, (LPARAM)&column);
+    expect(TRUE, rc);
+    expect(3, column.iSubItem);
+
+    DestroyWindow(hwnd);
+}
+
 static void test_columns(void)
 {
     HWND hwnd, header;
@@ -7962,6 +8038,7 @@ START_TEST(listview)
     test_item_count();
     test_item_position();
     test_columns();
+    test_setcolumn_subitem();
     test_LVM_GETORIGIN(FALSE);
     test_multiselect();
     test_getitemrect();
@@ -8035,6 +8112,7 @@ START_TEST(listview)
     test_create(TRUE);
     test_color();
     test_columns();
+    test_setcolumn_subitem();
     test_sorting();
     test_ownerdata();
     test_ownerdata_multiselect();

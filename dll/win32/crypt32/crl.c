@@ -649,8 +649,21 @@ static BOOL CRLContext_SetProperty(crl_t *crl, DWORD dwPropId,
              pvData, sizeof(FILETIME));
             break;
         default:
-            FIXME("%ld: stub\n", dwPropId);
-            ret = FALSE;
+            /* Any other property is a CRYPT_DATA_BLOB, as documented; the
+             * OCSP and root program properties certmgr writes are among them.
+             */
+            if (pvData)
+            {
+                const CRYPT_DATA_BLOB *blob = pvData;
+
+                ret = ContextPropertyList_SetProperty(crl->base.properties, dwPropId,
+                 blob->pbData, blob->cbData);
+            }
+            else
+            {
+                ContextPropertyList_RemoveProperty(crl->base.properties, dwPropId);
+                ret = TRUE;
+            }
         }
     }
     TRACE("returning %d\n", ret);

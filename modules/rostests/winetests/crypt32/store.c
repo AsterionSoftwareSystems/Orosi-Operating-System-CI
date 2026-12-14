@@ -1362,9 +1362,9 @@ static void testRegStoreProperties(void)
     LONG rc;
     HCERTSTORE store, other;
     PCCERT_CONTEXT cert = NULL, found;
-    CRYPT_DATA_BLOB blob;
+    CRYPT_DATA_BLOB blob, flag;
     WCHAR name[64];
-    DWORD size;
+    DWORD size, one = 1, value = 0;
     BOOL ret;
 
     rc = RegCreateKeyExA(HKEY_CURRENT_USER, tempKey, 0, NULL, 0, KEY_ALL_ACCESS,
@@ -1430,6 +1430,35 @@ static void testRegStoreProperties(void)
     ret = found && CertGetCertificateContextProperty(found,
      CERT_FRIENDLY_NAME_PROP_ID, name, &size);
     ok(!ret, "expected no friendly name after removing it\n");
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+
+    /* A property with any other id is a data blob, as documented, and is
+     * written through as well (certmgr's OCSP page sets
+     * CERT_CA_DISABLE_CRL_PROP_ID).
+     */
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    found = CertEnumCertificatesInStore(store, NULL);
+    flag.pbData = (BYTE *)&one;
+    flag.cbData = sizeof(one);
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_CA_DISABLE_CRL_PROP_ID, 0, &flag);
+    ok(ret, "CertSetCertificateContextProperty failed: %08lx\n", GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    found = CertEnumCertificatesInStore(store, NULL);
+    size = sizeof(value);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_CA_DISABLE_CRL_PROP_ID, &value, &size);
+    ok(ret && size == sizeof(value) && value == 1,
+     "expected the blob property after reopening: %d %08lx %lu %lu\n", ret,
+     GetLastError(), size, value);
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_CA_DISABLE_CRL_PROP_ID, 0, NULL);
+    ok(ret, "CertSetCertificateContextProperty failed: %08lx\n", GetLastError());
     if (found)
         CertFreeCertificateContext(found);
     CertCloseStore(store, 0);

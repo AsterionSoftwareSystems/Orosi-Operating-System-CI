@@ -991,20 +991,59 @@ private:
         if (cells)
         {
             th = m_Theme.Scale(64);
-            tw = min(m_Theme.Scale(300), (int)(rc.right - left - gap) / 2);
+            tw = (int)(rc.right - left - gap) / 2;
             if (tw < m_Theme.Scale(150))
-                tw = min(m_Theme.Scale(300), (int)(rc.right - left));
+                tw = (int)(rc.right - left);
         }
         if (rc.right - left < tw || (cells && tw < m_Theme.Scale(120)))
         {
             left = rc.left;
             top = rc.top + m_Theme.Scale(PREVIEW_HEIGHT) + (cells ? m_Theme.Scale(16) : m_Theme.Scale(44));
             if (cells)
-                tw = min(m_Theme.Scale(300), (int)(rc.right - rc.left - gap) / 2);
+                tw = (int)(rc.right - rc.left - gap) / 2;
         }
-        columns = cells ? ((rc.right - left) >= 2 * tw + gap ? 2 : 1)
-                        : max(1, min(3, (int)(rc.right - left + gap) / (tw + gap)));
-        FlowTiles(row.Options.size(), left, top, tw, th, gap, columns, tiles);
+        if (cells && (rc.right - left) >= 2 * tw + gap)
+        {
+            CellColumns(row, left, top, (int)(rc.right - left), th, gap, tiles);
+            return;
+        }
+        columns = cells ? 1 : max(1, min(3, (int)(rc.right - left + gap) / (tw + gap)));
+        FlowTiles(row.Options.size(), left, top, cells ? (int)(rc.right - left) : tw, th, gap, columns, tiles);
+    }
+
+    /* Room a summary cell needs: icon, its name or value (whichever is wider), padding */
+    int CellWidth(const SettingRow &row, size_t i) const
+    {
+        SettingsWindow *self = const_cast<SettingsWindow *>(this);
+        HFONT font = self->m_Theme.Font(TextStyle::Body);
+        int text = 0;
+
+        if (i < row.Options.size())
+            text = self->MeasureWidth(row.Options[i], font);
+        if (i < row.CellValues.size())
+            text = max(text, self->MeasureWidth(row.CellValues[i], font));
+        return m_Theme.Scale(10 + 24 + 14 + 8) + text;
+    }
+
+    /* Two columns of cells: an even split, unless a long value (a wallpaper's file name) needs more of it */
+    void CellColumns(const SettingRow &row, int left, int top, int width, int th, int gap, std::vector<RECT> &tiles) const
+    {
+        int half = (width - gap) / 2, first = half;
+        int need0 = max(CellWidth(row, 0), CellWidth(row, 2)), need1 = max(CellWidth(row, 1), CellWidth(row, 3));
+
+        if (need0 > half)
+            first = max(half, min(need0, width - gap - min(need1, half)));
+        tiles.clear();
+        for (size_t i = 0; i < row.Options.size(); i++)
+        {
+            RECT tile;
+
+            tile.left = (i % 2) ? left + first + gap : left;
+            tile.right = (i % 2) ? left + width : left + first;
+            tile.top = top + (int)(i / 2) * (th + gap);
+            tile.bottom = tile.top + th;
+            tiles.push_back(tile);
+        }
     }
 
     /* The Themes page's "Current theme" card: a title and the installed themes as a grid of tiles under it */

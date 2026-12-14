@@ -402,11 +402,48 @@ ISecurityInformation_fnGetSecurity(struct ISecurityInformation *this,
     return HRESULT_FROM_WIN32(ErrorCode);
 }
 
+/* SeTakeOwnershipPrivilege and SeRestorePrivilege for an owner change, on a copy of the
+   token for this thread only (as the file properties do); returns the token to restore, or NULL */
+static HANDLE
+EnableOwnerPrivileges(VOID)
+{
+    HANDLE Token = NULL;
+    struct { DWORD Count; LUID_AND_ATTRIBUTES Privileges[2]; } Wanted;
+
+    if (!ImpersonateSelf(SecurityImpersonation))
+        return NULL;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &Token))
+    {
+        RevertToSelf();
+        return NULL;
+    }
+    Wanted.Count = 0;
+    if (LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+    if (LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+        Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+    /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
+    if (Wanted.Count != 0)
+        AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
+    return Token;
+}
+
+static VOID
+RestorePrivileges(HANDLE Token)
+{
+    if (Token != NULL)
+    {
+        CloseHandle(Token);
+        RevertToSelf();
+    }
+}
+
 static HRESULT STDMETHODCALLTYPE
 ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                    SECURITY_INFORMATION RequestedInformation,
                                    PSECURITY_DESCRIPTOR pSecurityDescriptor)
 {
+    HANDLE Token = NULL;
     PCRegKeySecurity obj = impl_from_ISecurityInformation(this);
     SECURITY_INFORMATION SecurityInformation = 0;
     SECURITY_DESCRIPTOR_CONTROL Control = 0;
@@ -433,6 +470,10 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
     }
     if (SecurityInformation == 0)
         return S_OK;
+
+    /* an administrator takes ownership of a key it cannot write, as on Windows */
+    if (SecurityInformation & OWNER_SECURITY_INFORMATION)
+        Token = EnableOwnerPrivileges();
 
     /* Replace all child object permission entries: the subkeys drop their own
        entries and inherit from this key, as on Windows */
@@ -461,6 +502,7 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
                                           Dacl,
                                           NULL);
     }
+    RestorePrivileges(Token);
     if (ErrorCode == ERROR_SUCCESS)
         *obj->Btn = TRUE;
 

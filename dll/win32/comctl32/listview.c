@@ -4373,7 +4373,7 @@ static void LISTVIEW_HideInfoTip(LISTVIEW_INFO *infoPtr)
 {
     if (infoPtr->nInfoTipItem != -1 && infoPtr->hwndToolTip && infoPtr->bInfoTipTool)
     {
-        TTTOOLINFOW ti = { sizeof(ti) };
+        TTTOOLINFOW ti = { TTTOOLINFOW_V2_SIZE }; /* the v5 tooltip rejects larger */
         ti.hwnd = infoPtr->hwndSelf;
         ti.uId = LISTVIEW_INFOTIP_ID;
         SendMessageW(infoPtr->hwndToolTip, TTM_TRACKACTIVATE, FALSE, (LPARAM)&ti);
@@ -4383,7 +4383,7 @@ static void LISTVIEW_HideInfoTip(LISTVIEW_INFO *infoPtr)
 
 static void LISTVIEW_ShowInfoTip(LISTVIEW_INFO *infoPtr, INT nItem, LPCWSTR text)
 {
-    TTTOOLINFOW ti = { sizeof(ti) };
+    TTTOOLINFOW ti = { TTTOOLINFOW_V2_SIZE }; /* the v5 tooltip rejects larger */
     POINT pt;
 
     if (!text || !*text)

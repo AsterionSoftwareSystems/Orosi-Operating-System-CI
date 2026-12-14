@@ -543,7 +543,7 @@ protected:
                     RowKind kind = m_Groups[where.Group].Rows[where.Row].Kind;
 
                     /* theme tiles carry their index as the action too; they are not push buttons */
-                    if (kind == RowKind::Preview)
+                    if (kind == RowKind::Preview || kind == RowKind::Tiles)
                         DrawRowButton(index, item);
                     else if (m_Controls[index].Action >= 0)
                         DrawElevatedButton(index, item);

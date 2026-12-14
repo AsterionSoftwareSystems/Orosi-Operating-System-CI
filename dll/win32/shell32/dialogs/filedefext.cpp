@@ -1593,7 +1593,10 @@ const GUID IID_FileSecurityInformation =
 GENERIC_MAPPING FileGenericMapping =
     { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
 
-class CFileSecurityInformation : public ISecurityInformation
+const GUID IID_FileSecurityObjectTypeInfo =
+    { 0xfc3066eb, 0x79ef, 0x444b, { 0x91, 0x11, 0xd1, 0x8a, 0x75, 0xeb, 0xf2, 0xfa } };
+
+class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo
 {
     LONG m_Refs;
     WCHAR m_Path[MAX_PATH];
@@ -1614,6 +1617,13 @@ public:
             AddRef();
             return S_OK;
         }
+        /* where the inherited entries come from, for the Inherited from column */
+        if (IsEqualIID(riid, IID_FileSecurityObjectTypeInfo))
+        {
+            *ppv = static_cast<ISecurityObjectTypeInfo *>(this);
+            AddRef();
+            return S_OK;
+        }
         *ppv = NULL;
         return E_NOINTERFACE;
     }
@@ -1627,6 +1637,55 @@ public:
         if (!Refs)
             delete this;
         return Refs;
+    }
+
+    STDMETHODIMP GetInheritSource(SECURITY_INFORMATION si, PACL pACL, PINHERITED_FROM *ppInheritArray) override
+    {
+        PINHERITED_FROM Array, Result;
+        SIZE_T Size;
+        LPWSTR Strings;
+        DWORD Error, i;
+
+        *ppInheritArray = NULL;
+        Size = pACL->AceCount * sizeof(INHERITED_FROM);
+        Array = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Size ? Size : sizeof(INHERITED_FROM));
+        if (!Array)
+            return E_OUTOFMEMORY;
+        Error = GetInheritanceSourceW(m_Path, SE_FILE_OBJECT, si, m_bDir, NULL, 0, pACL, NULL,
+                                      &FileGenericMapping, Array);
+        if (Error == ERROR_SUCCESS)
+        {
+            /* one LocalAlloc block, the names after the array, as the caller frees it */
+            for (i = 0; i < pACL->AceCount; i++)
+            {
+                if (Array[i].AncestorName)
+                    Size += (wcslen(Array[i].AncestorName) + 1) * sizeof(WCHAR);
+            }
+            Result = (PINHERITED_FROM)LocalAlloc(LMEM_FIXED, Size ? Size : sizeof(INHERITED_FROM));
+            if (Result)
+            {
+                Strings = (LPWSTR)(Result + pACL->AceCount);
+                for (i = 0; i < pACL->AceCount; i++)
+                {
+                    Result[i].GenerationGap = Array[i].GenerationGap;
+                    Result[i].AncestorName = NULL;
+                    if (Array[i].AncestorName)
+                    {
+                        wcscpy(Strings, Array[i].AncestorName);
+                        Result[i].AncestorName = Strings;
+                        Strings += wcslen(Strings) + 1;
+                    }
+                }
+                *ppInheritArray = Result;
+            }
+            else
+            {
+                Error = ERROR_NOT_ENOUGH_MEMORY;
+            }
+            FreeInheritedFromArray(Array, pACL->AceCount, NULL);
+        }
+        HeapFree(GetProcessHeap(), 0, Array);
+        return HRESULT_FROM_WIN32(Error);
     }
 
     STDMETHODIMP GetObjectInformation(PSI_OBJECT_INFO pObjectInfo) override

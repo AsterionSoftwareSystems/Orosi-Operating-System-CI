@@ -539,7 +539,9 @@ protected:
                 {
                     const RowPlace &where = m_Places[m_Controls[index].Place];
 
-                    if (m_Groups[where.Group].Rows[where.Row].Kind == RowKind::Toggle)
+                    if (m_Controls[index].Action >= 0)
+                        DrawElevatedButton(index, item);
+                    else if (m_Groups[where.Group].Rows[where.Row].Kind == RowKind::Toggle)
                         DrawRowSwitch(index, item);
                     else
                         DrawRowButton(index, item);
@@ -1651,6 +1653,58 @@ private:
         }
     }
 
+    /* An action button that needs administrator rights: the UAC shield, then the label (Windows model) */
+    void DrawElevatedButton(int index, const DRAWITEMSTRUCT *item)
+    {
+        const Palette &c = m_Theme.Colors();
+        const RowControl &control = m_Controls[index];
+        const RowPlace &where = m_Places[control.Place];
+        const SettingRow &row = m_Groups[where.Group].Rows[where.Row];
+        HDC hdc = item->hDC;
+        RECT rc = item->rcItem, text;
+        BOOL enabled = !(item->itemState & ODS_DISABLED);
+        BOOL primary = row.Accent || row.Kind == RowKind::Hero;
+        std::vector<std::wstring> actions = row.Actions;
+        std::wstring label;
+        int size = m_Theme.Scale(16), gap = m_Theme.Scale(8), width;
+        COLORREF fill, ink;
+
+        if (!row.Action.empty())
+            actions.insert(actions.begin(), row.Action);
+        if (control.Action >= 0 && control.Action < (int)actions.size())
+            label = actions[control.Action];
+        FillRect(hdc, &rc, CardBrush());
+        if (primary)
+        {
+            fill = (item->itemState & ODS_SELECTED) ? c.SubtlePressed : c.Accent;
+            ink = c.AccentText;
+        }
+        else
+        {
+            fill = (item->itemState & ODS_SELECTED) ? c.SubtlePressed : (item->itemState & ODS_HOTLIGHT) ? c.CardHover : c.Card;
+            ink = c.Text;
+        }
+        if (!enabled)
+            ink = c.TextDisabled;
+        FillRoundSmooth(hdc, rc, m_Theme.ScaleF(4.0f), fill);
+        SetBkMode(hdc, TRANSPARENT);
+        width = MeasureWidth(label, m_Theme.Font(TextStyle::Body)) + (control.Image ? size + gap : 0);
+        SetRect(&text, (rc.left + rc.right - width) / 2, rc.top, (rc.left + rc.right + width) / 2, rc.bottom);
+        if (control.Image)
+        {
+            DrawIconEx(hdc, text.left, (rc.top + rc.bottom - size) / 2, control.Image, size, size, 0, NULL, DI_NORMAL);
+            text.left += size + gap;
+        }
+        DrawLabel(hdc, label, text, m_Theme.Font(TextStyle::Body), ink, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
+        if (item->itemState & ODS_FOCUS)
+        {
+            RECT focus = rc;
+
+            InflateRect(&focus, -m_Theme.Scale(3), -m_Theme.Scale(3));
+            DrawFocusRect(hdc, &focus);
+        }
+    }
+
     void DrawRowButton(int index, const DRAWITEMSTRUCT *item)
     {
         const Palette &c = m_Theme.Colors();
@@ -1845,7 +1899,10 @@ private:
             for (size_t a = 0; a < where.Actions.size() && a < actions.size(); a++)
             {
                 HWND button = AddControl(WC_BUTTONW, actions[a].c_str(), WS_TABSTOP |
-                                         (row.Accent && a == 0 ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON), (int)i, (int)a);
+                                         (row.Elevate ? BS_OWNERDRAW :
+                                          (row.Accent && a == 0 ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON)), (int)i, (int)a);
+                if (button && row.Elevate)
+                    m_Controls.back().Image = CreateGlyphIcon(L"shield_20_regular", m_Theme.Scale(16), c.Glyph);
                 if (button && !row.Enabled)
                     EnableWindow(button, FALSE);
             }
@@ -2400,6 +2457,8 @@ wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR commandLine, int showCmd
     UNREFERENCED_PARAMETER(previous);
     Instance = instance;
     argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (argv && argc >= 6 && !lstrcmpiW(argv[1], L"/ou-run"))
+        return OrosiUpdateHelperMain(argc, argv);
     if (argv && argc >= 3 && !lstrcmpiW(argv[1], L"/selftest"))
     {
         int failures;

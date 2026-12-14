@@ -84,6 +84,7 @@ enum class PageId
     Uac,
     Search,
     Legacy,
+    OrosiUpdate,
     Count
 };
 
@@ -248,6 +249,7 @@ struct SettingRow
     bool Enabled = true;
     bool Checked = false;
     bool Accent = false;
+    bool Elevate = false;    /* the action needs administrator rights: its button carries the UAC shield */
     bool Live = false;
     bool Bar = false;
     std::vector<std::wstring> Options;
@@ -425,5 +427,7 @@ void BuildController(PageBuilder &page);
 void BuildAccessibility(PageBuilder &page);
 void BuildPrivacy(PageBuilder &page);
 void BuildUac(PageBuilder &page);
+void BuildOrosiUpdate(PageBuilder &page);
+int OrosiUpdateHelperMain(int argc, LPWSTR *argv);
 
 extern HINSTANCE Instance;

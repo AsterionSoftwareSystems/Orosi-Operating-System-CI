@@ -713,11 +713,11 @@ class FontFamily : public GdiplusBase
     friend class Font;
 
   public:
-    FontFamily()
+    FontFamily() : status(Ok), fontFamily(NULL)
     {
     }
 
-    FontFamily(const WCHAR *name, const FontCollection *fontCollection = NULL)
+    FontFamily(const WCHAR *name, const FontCollection *fontCollection = NULL) : status(Ok), fontFamily(NULL)
     {
         GpFontCollection *theCollection = fontCollection ? getNat(fontCollection) : NULL;
         status = DllExports::GdipCreateFontFamilyFromName(name, theCollection, &fontFamily);

@@ -5413,7 +5413,7 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
             if (pidl && tip->pszText && tip->cchTextMax > 0 &&
                 SHELL_QueryInfoTipAlloc(m_pSFParent, QITIPF_DEFAULT, pidl, &text) != S_OK)
             {
-                static const DWORD pids[] = { PID_STG_STORAGETYPE, PID_STG_WRITETIME, PID_STG_SIZE };
+                static const DWORD pids[] = { PID_STG_STORAGETYPE, PID_STG_SIZE, PID_STG_WRITETIME }; // W11 order
                 WCHAR composed[INFOTIPSIZE];
                 UINT used = 0;
                 BOOL full = FALSE;

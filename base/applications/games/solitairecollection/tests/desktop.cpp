@@ -22,6 +22,19 @@ struct Child {
       CloseHandle(pi.hThread);
     }
   }
+  static BOOL CALLBACK findWindow(HWND w, LPARAM arg) {
+    auto self = reinterpret_cast<Child *>(arg);
+    DWORD pid;
+    GetWindowThreadProcessId(w, &pid);
+    wchar_t cls[96];
+    GetClassNameW(w, cls, 96);
+    if (self->pi.dwProcessId == pid &&
+        !wcscmp(cls, L"OrosiSolitaireCollection")) {
+      self->hwnd = w;
+      return FALSE;
+    }
+    return TRUE;
+  }
   void start(const wchar_t *exe) {
     STARTUPINFOW si{sizeof(si)};
     check(CreateProcessW(exe, nullptr, nullptr, nullptr, FALSE, 0, nullptr,
@@ -29,21 +42,7 @@ struct Child {
           "start GUI");
     for (int i = 0; i < 100 && !hwnd; ++i) {
       Sleep(60);
-      EnumWindows(
-          [](HWND w, LPARAM arg) -> BOOL {
-            auto self = reinterpret_cast<Child *>(arg);
-            DWORD pid;
-            GetWindowThreadProcessId(w, &pid);
-            wchar_t cls[96];
-            GetClassNameW(w, cls, 96);
-            if (self->pi.dwProcessId == pid &&
-                !wcscmp(cls, L"OrosiSolitaireCollection")) {
-              self->hwnd = w;
-              return FALSE;
-            }
-            return TRUE;
-          },
-          reinterpret_cast<LPARAM>(this));
+      EnumWindows(findWindow, reinterpret_cast<LPARAM>(this));
     }
     check(hwnd != nullptr, "window");
     SetWindowPos(hwnd, nullptr, 42, 42, 1060, 790, SWP_NOZORDER);

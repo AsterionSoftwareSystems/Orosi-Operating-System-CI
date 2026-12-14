@@ -181,6 +181,11 @@ const wchar_t* periods[]={L"Any time",L"Last hour",L"Last 12 hours",L"Last 24 ho
 Text readEdit(HWND h,int id){int n=GetWindowTextLengthW(GetDlgItem(h,id));Text s(size_t(n)+1,L'\0');s.resize(size_t(GetDlgItemTextW(h,id,s.data(),n+1)));return s;}
 void manualMode(HWND h,bool on){
     for(int id:{Logged,Critical,Error,Warning,Information,Verbose,Ids,Sources,User,Computer,Logs})EnableWindow(GetDlgItem(h,id),!on);EnableWindow(GetDlgItem(h,Xml),on);}
+struct FilterShift{HWND dlg;int top,list,limit,logged;};
+BOOL CALLBACK shiftFilterChild(HWND c,LPARAM p){auto* s=reinterpret_cast<FilterShift*>(p);HWND dlg=s->dlg;if(GetParent(c)!=dlg)return TRUE;
+    RECT r;GetWindowRect(c,&r);MapWindowPoints(nullptr,dlg,reinterpret_cast<POINT*>(&r),2);int dy=0;
+    if(r.top>=s->limit)dy=s->top+s->list;else if(r.top>=s->logged-2&&(GetWindowLongPtrW(c,GWL_STYLE)&WS_VISIBLE))dy=s->top;
+    if(dy)SetWindowPos(c,nullptr,r.left,r.top-dy,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);return TRUE;}
 INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
     auto model=reinterpret_cast<FilterModel*>(GetWindowLongPtrW(h,DWLP_USER));
     if(m==WM_INITDIALOG){model=reinterpret_cast<FilterModel*>(l);SetWindowLongPtrW(h,DWLP_USER,l);
@@ -191,11 +196,8 @@ INT_PTR CALLBACK filterProc(HWND h,UINT m,WPARAM w,LPARAM l){
         if(!model->create){ // Filter Current Log has no name, description, log list or All Users: close the gaps they leave
             RECT u1{0,0,0,36},u2{0,0,0,58};MapDialogRect(h,&u1);MapDialogRect(h,&u2);int top=u1.bottom,list=u2.bottom;
             RECT cap{0,0,0,236};MapDialogRect(h,&cap);RECT logged{0,0,0,43};MapDialogRect(h,&logged);
-            struct S{HWND dlg;int top,list,limit,logged;}s{h,top,list,cap.bottom,logged.bottom};
-            EnumChildWindows(h,[](HWND c,LPARAM p)->BOOL{auto* s=reinterpret_cast<S*>(p);HWND dlg=s->dlg;if(GetParent(c)!=dlg)return TRUE;
-                RECT r;GetWindowRect(c,&r);MapWindowPoints(nullptr,dlg,reinterpret_cast<POINT*>(&r),2);int dy=0;
-                if(r.top>=s->limit)dy=s->top+s->list;else if(r.top>=s->logged-2&&(GetWindowLongPtrW(c,GWL_STYLE)&WS_VISIBLE))dy=s->top;
-                if(dy)SetWindowPos(c,nullptr,r.left,r.top-dy,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);return TRUE;},reinterpret_cast<LPARAM>(&s));
+            FilterShift s{h,top,list,cap.bottom,logged.bottom};
+            EnumChildWindows(h,shiftFilterChild,reinterpret_cast<LPARAM>(&s));
             RECT w;GetWindowRect(h,&w);SetWindowPos(h,nullptr,0,0,w.right-w.left,w.bottom-w.top-top-list,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);}
         if(model->create){CheckDlgButton(h,AllUsers,BST_CHECKED);
             try{auto channels=eventChannels(*model->target);for(auto& c:channels){auto i=SendDlgItemMessageW(h,Logs,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(c.c_str()));if(c==model->target->channel)SendDlgItemMessageW(h,Logs,LB_SETSEL,TRUE,i);}}catch(const Failure&){}}

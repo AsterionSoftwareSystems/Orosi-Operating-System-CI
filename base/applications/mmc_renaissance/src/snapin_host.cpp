@@ -175,25 +175,25 @@ public:
     STDMETHODIMP GetColumnText(int,LPOLESTR*)override{return E_NOTIMPL;}
     STDMETHODIMP GetNextItem(LPRESULTDATAITEM)override{return E_NOTIMPL;}
     STDMETHODIMP ModifyViewStyle(MMC_RESULT_VIEW_STYLE,MMC_RESULT_VIEW_STYLE)override{return E_NOTIMPL;}
+    struct SortEntry{MMC_COOKIE cookie;Text text;};
+    struct SortOrder{std::map<LPARAM,SortEntry> entries;ComPtr<IResultDataCompare> compare;LPARAM user;int direction,column;HRESULT hr=S_OK;};
+    static int CALLBACK sortCompare(LPARAM a,LPARAM b,LPARAM arg){
+        auto& o=*reinterpret_cast<SortOrder*>(arg);if(FAILED(o.hr))return 0;
+        const auto& left=o.entries.find(a)->second;const auto& right=o.entries.find(b)->second;int result=o.column;
+        if(o.compare)o.hr=o.compare->Compare(o.user,left.cookie,right.cookie,&result);
+        else result=CompareStringOrdinal(left.text.c_str(),-1,right.text.c_str(),-1,TRUE)-CSTR_EQUAL;
+        return ((result>0)-(result<0))*o.direction;}
     STDMETHODIMP Sort(int column,DWORD flags,LPARAM user)override{
         auto header=ListView_GetHeader(list);int columns=Header_GetItemCount(header);
         if(column<0||column>=columns||flags&~(RSI_DESCENDING|RSI_NOSORTICON))return E_INVALIDARG;
-        struct Entry{MMC_COOKIE cookie;Text text;};
-        struct Order{std::map<LPARAM,Entry> entries;ComPtr<IResultDataCompare> compare;LPARAM user;int direction,column;HRESULT hr=S_OK;};
-        Order order{};order.user=user;order.column=column;order.direction=flags&RSI_DESCENDING?-1:1;
+        SortOrder order{};order.user=user;order.column=column;order.direction=flags&RSI_DESCENDING?-1:1;
         view.As(&order.compare);
         try{for(int index=0;index<ListView_GetItemCount(list);++index){LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=index;if(!ListView_GetItem(list,&item))return E_FAIL;
             auto cookie=cookies.find(item.lParam);if(cookie==cookies.end())return E_UNEXPECTED;
             wchar_t text[4096]{};if(!order.compare)ListView_GetItemText(list,index,column,text,4096);
-            order.entries.emplace(item.lParam,Entry{cookie->second,text});}}
+            order.entries.emplace(item.lParam,SortEntry{cookie->second,text});}}
         catch(...){return E_OUTOFMEMORY;}
-        auto cmp=[](LPARAM a,LPARAM b,LPARAM arg)->int{
-            auto& o=*reinterpret_cast<Order*>(arg);if(FAILED(o.hr))return 0;
-            const auto& left=o.entries.find(a)->second;const auto& right=o.entries.find(b)->second;int result=o.column;
-            if(o.compare)o.hr=o.compare->Compare(o.user,left.cookie,right.cookie,&result);
-            else result=CompareStringOrdinal(left.text.c_str(),-1,right.text.c_str(),-1,TRUE)-CSTR_EQUAL;
-            return ((result>0)-(result<0))*o.direction;};
-        if(!ListView_SortItems(list,+cmp,reinterpret_cast<LPARAM>(&order)))return E_FAIL;if(FAILED(order.hr))return order.hr;
+        if(!ListView_SortItems(list,sortCompare,reinterpret_cast<LPARAM>(&order)))return E_FAIL;if(FAILED(order.hr))return order.hr;
         for(int i=0;i<columns;++i){HDITEMW item{};item.mask=HDI_FORMAT;if(!Header_GetItem(header,i,&item))return E_FAIL;
             item.fmt&=~(HDF_SORTUP|HDF_SORTDOWN);if(i==column&&!(flags&RSI_NOSORTICON))item.fmt|=flags&RSI_DESCENDING?HDF_SORTDOWN:HDF_SORTUP;
             if(!Header_SetItem(header,i,&item))return E_FAIL;}return S_OK;}

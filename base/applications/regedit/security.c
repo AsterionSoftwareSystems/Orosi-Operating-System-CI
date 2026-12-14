@@ -476,9 +476,12 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
         Token = EnableOwnerPrivileges();
 
     /* Replace all child object permission entries: the subkeys drop their own
-       entries and inherit from this key, as on Windows */
-    if ((RequestedInformation & SI_RESET_DACL_TREE) &&
-        (SecurityInformation & DACL_SECURITY_INFORMATION))
+       entries and inherit from this key, as on Windows. Replace owner on
+       subcontainers and objects: every subkey takes the new owner. */
+    if (((RequestedInformation & SI_RESET_DACL_TREE) &&
+         (SecurityInformation & DACL_SECURITY_INFORMATION)) ||
+        ((RequestedInformation & SI_OWNER_RECURSE) &&
+         (SecurityInformation & OWNER_SECURITY_INFORMATION)))
     {
         ErrorCode = TreeResetNamedSecurityInfoW(obj->szRegKey,
                                                 SE_REGISTRY_KEY,

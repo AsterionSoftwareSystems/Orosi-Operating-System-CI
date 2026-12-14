@@ -1,9 +1,13 @@
 
 # The C++ runtime model: a cppstl17 module is a UCRT module. std::ifstream and the C stdio
-# functions position the same FILE, and atexit handlers run when the executable exits.
+# functions position the same FILE, and atexit handlers run when the executable exits. The
+# tests shared with cppstl_apitest run here against ucrtbase.dll itself.
 list(APPEND SOURCE
     atexit.cpp
     stdio.cpp
+    ../cppstl/lengths.cpp
+    ../cppstl/stdio_common.cpp
+    ../cppstl/to_string.cpp
     testlist.c)
 
 add_executable(cppstl17_apitest ${SOURCE})

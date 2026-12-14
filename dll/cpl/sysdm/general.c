@@ -767,7 +767,7 @@ static VOID InitSystemUptime(HWND hwndDlg)
 }
 
 /* Property page dialog callback */
-INT_PTR CALLBACK GeneralPageProc(HWND hwndDlg, UINT uMsg, [[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
+INT_PTR CALLBACK GeneralPageProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     switch (uMsg)
     {

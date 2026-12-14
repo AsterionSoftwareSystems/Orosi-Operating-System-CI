@@ -256,7 +256,7 @@ SystemApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
 
 /* Control Panel Callback */
 LONG CALLBACK
-CPlApplet([[maybe_unused]] HWND hwndCPl,
+CPlApplet(HWND hwndCPl,
           UINT uMsg,
           LPARAM lParam1,
           LPARAM lParam2)

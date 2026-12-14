@@ -615,6 +615,7 @@ system32\sol.exe
 system32\drwtsn32.exe
 system32\oobe\oobe.exe
 system32\taskmgr11.exe
+system32\leewaydisp.cpl
 DiagnosticData,dir
 
 [Strings]

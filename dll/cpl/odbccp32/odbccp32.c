@@ -67,10 +67,9 @@ BOOL
 WINAPI
 DllMain(HINSTANCE hinstDLL,
         DWORD dwReason,
-        LPVOID lpReserved)
+        [[maybe_unused]] LPVOID lpReserved)
 {
     INITCOMMONCONTROLSEX InitControls;
-    UNREFERENCED_PARAMETER(lpReserved);
 
     switch(dwReason)
     {

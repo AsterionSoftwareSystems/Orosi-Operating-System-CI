@@ -28,9 +28,8 @@ DisplayApplet(VOID)
 
 /* Control Panel Callback */
 LONG CALLBACK
-CPlApplet(HWND hwndCPl, UINT uMsg, LPARAM lParam1, LPARAM lParam2)
+CPlApplet([[maybe_unused]] HWND hwndCPl, UINT uMsg, LPARAM lParam1, LPARAM lParam2)
 {
-	UNREFERENCED_PARAMETER(hwndCPl);
 	switch (uMsg)
 	{
 
@@ -54,10 +53,8 @@ CPlApplet(HWND hwndCPl, UINT uMsg, LPARAM lParam1, LPARAM lParam2)
 }
 
 
-BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD dwReason, LPVOID lpvReserved)
+BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD dwReason, [[maybe_unused]] LPVOID lpvReserved)
 {
-	UNREFERENCED_PARAMETER(lpvReserved);
-
 	switch(dwReason)
 	{
 	case DLL_PROCESS_ATTACH:

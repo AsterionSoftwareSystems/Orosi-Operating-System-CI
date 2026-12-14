@@ -8,4 +8,4 @@ provenance = "Orosi original (Leeway Open Software)"
 See media/graphics/orosi-forma/LICENSE-FORMA.md, with COMPAT-GPL.md and
 TRADEMARK-OROSI.md next to it.
 
-leewaydisp.ico
+disp_b.ico

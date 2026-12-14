@@ -704,7 +704,7 @@ ISecurityObjectTypeInfo_fnGetInheritSource(struct ISecurityObjectTypeInfo *this,
     LPWSTR lpBuf;
 
     pifSize = pACL->AceCount * sizeof(INHERITED_FROM);
-    pif = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), 0, pifSize);
+    pif = (PINHERITED_FROM)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, pifSize);
     if (pif == NULL)
         return E_OUTOFMEMORY;
 

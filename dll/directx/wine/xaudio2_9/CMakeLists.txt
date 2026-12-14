@@ -5,7 +5,7 @@ include_directories(
     ${REACTOS_SOURCE_DIR}/sdk/lib/3rdparty/faudio/include
     ${CMAKE_CURRENT_BINARY_DIR})
 
-spec2def(xaudio2_9.dll xaudio2_9.spec)
+spec2def(xaudio2_9.dll xaudio2_9.spec ADD_IMPORTLIB)
 
 list(APPEND SOURCE
     x3daudio.c

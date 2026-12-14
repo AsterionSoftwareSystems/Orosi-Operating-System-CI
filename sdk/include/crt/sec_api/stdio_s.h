@@ -232,6 +232,13 @@ extern "C" {
     _In_z_ _Printf_format_string_ const char *_Format,
     va_list _ArgList);
 
+  __DEFINE_CPP_OVERLOAD_SECURE_FUNC_0_1_ARGLIST(
+    _Success_(return >= 0)
+    int, sprintf_s, vsprintf_s,
+    _Always_(_Post_z_)            char,        _Buffer,
+    _In_z_ _Printf_format_string_ char const*, _Format
+    )
+
   _Check_return_opt_
   _CRTIMP
   int
@@ -649,13 +656,6 @@ extern "C" {
     _In_ size_t _SizeInWords,
     _In_z_ _Printf_format_string_ const wchar_t *_Format,
     va_list _ArgList);
-
-  __DEFINE_CPP_OVERLOAD_SECURE_FUNC_0_1_ARGLIST(
-    _Success_(return >= 0)
-    int, sprintf_s, vsprintf_s,
-    _Always_(_Post_z_)            char,        _Buffer,
-    _In_z_ _Printf_format_string_ char const*, _Format
-    )
 
 #ifndef _CRT_SWPRINTF_S_CPP_OVERLOAD_DEFINED
 #define _CRT_SWPRINTF_S_CPP_OVERLOAD_DEFINED

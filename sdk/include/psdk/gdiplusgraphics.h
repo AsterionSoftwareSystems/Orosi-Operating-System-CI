@@ -448,7 +448,7 @@ class Graphics : public GdiplusBase
     }
 
     Status
-    DrawLine(const Pen *pen, const PointF &pt1, const Point &pt2)
+    DrawLine(const Pen *pen, const PointF &pt1, const PointF &pt2)
     {
         return SetStatus(
             DllExports::GdipDrawLine(nativeGraphics, pen ? getNat(pen) : NULL, pt1.X, pt1.Y, pt2.X, pt2.Y));

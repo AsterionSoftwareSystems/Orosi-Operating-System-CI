@@ -295,6 +295,9 @@ add_livecd_shortcut("Solitaire"
 add_livecd_shortcut("Spider Solitaire"
     "shell:system\\orosi_platform\\spider.exe" ICON_INDEX 0
     DESTINATION "${dir_startmenu_games}")
+add_livecd_shortcut("Solitaire Collection"
+    "shell:programfiles\\Orosi Games\\Solitaire Collection\\SolitaireCollection.exe" ICON_INDEX 0
+    DESTINATION "${dir_startmenu_games}")
 add_livecd_shortcut("WineMine"
     "shell:system\\orosi_platform\\winmine.exe" ICON_INDEX 0
     DESTINATION "${dir_startmenu_games}")

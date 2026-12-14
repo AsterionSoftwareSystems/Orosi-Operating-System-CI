@@ -49,9 +49,9 @@ typedef enum ORIENTATION_PREFERENCE {
     ORIENTATION_PREFERENCE_PORTRAIT_FLIPPED  = 0x8
 } ORIENTATION_PREFERENCE;
 
-/* Touch input definitions */
+#if (WINVER < 0x0601)
+/* Touch input definitions (winuser.h has them from Windows 7 on) */
 DECLARE_HANDLE(HTOUCHINPUT);
-
 
 typedef struct tagTOUCHINPUT {
     LONG      x;
@@ -67,7 +67,6 @@ typedef struct tagTOUCHINPUT {
 } TOUCHINPUT, *PTOUCHINPUT;
 typedef TOUCHINPUT const * PCTOUCHINPUT;
 
-#if (WINVER < 0x0601)
 DECLARE_HANDLE(HGESTUREINFO);
 
 #define GF_BEGIN    0x00000001

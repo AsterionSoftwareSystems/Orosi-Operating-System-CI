@@ -136,6 +136,12 @@ PageBuilder::Preview()
 }
 
 SettingRow &
+PageBuilder::Tiles(const std::wstring &title, const std::wstring &detail)
+{
+    return Add(RowKind::Tiles, title, detail);
+}
+
+SettingRow &
 PageBuilder::Info(const std::wstring &title, const std::wstring &value, LPCWSTR icon)
 {
     SettingRow &row = Add(RowKind::Info, title, std::wstring(), icon);

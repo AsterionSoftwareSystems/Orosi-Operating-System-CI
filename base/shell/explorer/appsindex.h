@@ -7,8 +7,7 @@
 
 #pragma once
 
-#include <windef.h>
-#include <winbase.h>
+#include <windows.h>
 #include <atlbase.h>
 #include <atlstr.h>
 #include <atlcoll.h>

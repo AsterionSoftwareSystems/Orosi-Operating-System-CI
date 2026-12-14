@@ -148,9 +148,99 @@ static DWORD CountTotalAces(const char *Path)
 static void ResetDacl(const char *Path)
 {
     SECURITY_DESCRIPTOR Sd;
+    /* A NULL DACL grants Everyone full control; an empty DACL would deny add-subdirectory. */
     InitializeSecurityDescriptor(&Sd, SECURITY_DESCRIPTOR_REVISION);
     SetSecurityDescriptorDacl(&Sd, TRUE, NULL, FALSE);
     SetFileSecurityA(Path, DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION, &Sd);
+}
+
+static BOOL InspectDaclOrder(const char *Path, BOOL *HasInheritedGuestsDeny)
+{
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    DWORD Size = 0, i;
+    PACL Dacl = NULL;
+    BOOL Present = FALSE, Defaulted = FALSE, Ok = FALSE;
+    BOOL SeenInherited = FALSE, SeenExplicitAllow = FALSE;
+
+    *HasInheritedGuestsDeny = FALSE;
+    if (!GetFileSecurityA(Path, DACL_SECURITY_INFORMATION, NULL, 0, &Size) &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        return FALSE;
+    Sd = HeapAlloc(GetProcessHeap(), 0, Size);
+    if (!Sd)
+        return FALSE;
+    if (!GetFileSecurityA(Path, DACL_SECURITY_INFORMATION, Sd, Size, &Size) ||
+        !GetSecurityDescriptorDacl(Sd, &Present, &Dacl, &Defaulted) || !Present || !Dacl)
+    {
+        HeapFree(GetProcessHeap(), 0, Sd);
+        return FALSE;
+    }
+    for (i = 0; i < Dacl->AceCount; i++)
+    {
+        PACE_HEADER Ace;
+        if (!GetAce(Dacl, i, (PVOID *)&Ace))
+            break;
+        if (Ace->AceFlags & INHERITED_ACE)
+        {
+            SeenInherited = TRUE;
+            if (Ace->AceType == ACCESS_DENIED_ACE_TYPE &&
+                EqualSid(s_GuestsSid, (PSID)&((PACCESS_ALLOWED_ACE)Ace)->SidStart))
+                *HasInheritedGuestsDeny = TRUE;
+        }
+        else
+        {
+            if (SeenInherited)
+                break;
+            if (Ace->AceType == ACCESS_ALLOWED_ACE_TYPE)
+                SeenExplicitAllow = TRUE;
+            else if (Ace->AceType == ACCESS_DENIED_ACE_TYPE && SeenExplicitAllow)
+                break;
+        }
+    }
+    Ok = (i == Dacl->AceCount);
+    HeapFree(GetProcessHeap(), 0, Sd);
+    return Ok;
+}
+
+static void TestCanonicalOrderWithInheritedDeny(void)
+{
+    char Args[MAX_PATH + 64], Root[MAX_PATH], Child[MAX_PATH];
+    BOOL HasInheritedDeny = FALSE;
+
+    GetTempPathA(sizeof(Root), Root);
+    strcat(Root, "cacls_apitest_inh");
+    RemoveDirectoryA(Root);
+    if (!CreateDirectoryA(Root, NULL))
+    {
+        skip("cannot create %s (%lu)\n", Root, GetLastError());
+        return;
+    }
+    sprintf(Child, "%s\\child.txt", Root);
+    sprintf(Args, "\"%s\" /E /D Guests", Root);
+    if (!RunCacls(Args))
+        return;
+    ok(s_Run.ExitCode == 0, "parent /E /D Guests exit %lu err '%s'\n", s_Run.ExitCode, s_Run.Err);
+
+    CloseHandle(CreateFileA(Child, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL));
+    InspectDaclOrder(Child, &HasInheritedDeny);
+    ok(HasInheritedDeny, "new child did not inherit Guests deny from parent\n");
+
+    sprintf(Args, "\"%s\" /E /G Guests:R", Child);
+    if (RunCacls(Args))
+    {
+        HasInheritedDeny = FALSE;
+        ok(s_Run.ExitCode == 0, "/E /G with inherited deny exit %lu err '%s'\n", s_Run.ExitCode, s_Run.Err);
+        ok(InspectDaclOrder(Child, &HasInheritedDeny),
+           "DACL not canonical (explicit deny, explicit allow, then inherited)\n");
+        ok(HasInheritedDeny, "inherited Guests deny missing after /E /G\n");
+    }
+
+    sprintf(Args, "\"%s\" /E /R Guests", Child);
+    RunCacls(Args);
+    DeleteFileA(Child);
+    sprintf(Args, "\"%s\" /E /R Guests", Root);
+    RunCacls(Args);
+    RemoveDirectoryA(Root);
 }
 
 static void TestDirectoryDisplay(void)
@@ -411,6 +501,7 @@ START_TEST(cacls)
     TestDirectoryDisplay();
     TestFileEdit();
     TestDirectoryInheritance();
+    TestCanonicalOrderWithInheritedDeny();
     TestConfirmationAndErrors();
 
     ResetDacl(SubFile);

@@ -377,7 +377,7 @@ private:
         v.push_back({L"&Help",HelpTopics,0});return v;}
     void rebuildActionMenu(HMENU menu){using namespace compmgmt;while(GetMenuItemCount(menu)>0)DeleteMenu(menu,0,MF_BYPOSITION);
         auto items=nodeVerbs();std::vector<ActionItem> tasks;for(auto& t:items)if(t.kind==3||(t.kind==0&&(t.id==Connect||(t.id<530&&t.id!=Refresh&&t.id!=Properties)||(certFrame&&(t.id==certmgr::Open||t.id==certmgr::FindCertificates)))))tasks.push_back(t); // All Tasks: the node's own verbs
-        int anchor=certFrame?(selected()&&!container()?int(certmgr::Cut):int(Refresh)):active->id==Module::Computer?int(ExportList):int(Refresh);bool pending=false;size_t count=0;
+        int anchor=certFrame?(selected()&&!container()?int(certmgr::Cut):certmgr::pasteAvailable()&&navIndex<nav.size()&&nav[navIndex].parent>=0?int(certmgr::Paste):int(Refresh)):active->id==Module::Computer?int(ExportList):int(Refresh);bool pending=false;size_t count=0;
         for(auto& t:items){if(t.kind==3)continue;if(t.kind==1){pending=count>0;continue;}if(pending){AppendMenuW(menu,MF_SEPARATOR,0,nullptr);pending=false;}
             if(t.id==anchor&&!tasks.empty()){HMENU all=CreatePopupMenu();for(auto& p:tasks)AppendMenuW(all,MF_STRING,UINT_PTR(p.id),p.text.c_str());AppendMenuW(menu,MF_POPUP,UINT_PTR(all),L"All Tas&ks");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);tasks.clear();}
             AppendMenuW(menu,MF_STRING,UINT_PTR(t.id),t.text.c_str());++count;}}
@@ -408,7 +408,8 @@ private:
             if(id==certmgr::Copy){if(row)certmgr::cutOrCopy(target,*row,false);return true;}
             if(id==certmgr::Paste){if(certmgr::paste(h,target,category)){buildTree(*active);refresh();}return true;}
             if(id==certmgr::Delete){if(row&&!container()&&certmgr::deleteCertificate(h,target,*row)){buildTree(*active);refresh();}return true;}
-            if(id==certmgr::Properties||(id==Properties&&row&&!container())){if(row&&certmgr::propertiesDialog(h,target,*row))refresh();return true;}
+            if(id==certmgr::Properties||(id==Properties&&row&&!container())){if(row&&certmgr::propertiesDialog(h,target,*row)){auto id_=row->identity;refresh(); // the row keeps the selection
+                for(size_t i=0;i<shown.size();++i)if(rows[shown[i]].identity==id_){ListView_SetItemState(list,int(i),LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);ListView_EnsureVisible(list,int(i),FALSE);break;}}return true;}
             if(id==certmgr::ViewOptions){if(certmgr::viewOptionsDialog(h,target)){buildTree(*active);refresh();}return true;}
             if(id==certmgr::HelpTopics){helpTopics(h,L"Certificates");return true;}
             if(id==certmgr::About){about(h,L"Certificates");return true;}}

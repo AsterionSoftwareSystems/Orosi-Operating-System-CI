@@ -24,7 +24,7 @@ HCERTSTORE open(const Target& t,const Text& system,bool write){
     if(!t.machine.empty()&&!t.machineCertificates)throw Failure{L"Remote current-user certificate store",ERROR_NOT_SUPPORTED,false};
     if(!t.machine.empty()&&write)throw Failure{L"Certificate changes run on the local computer",ERROR_NOT_SUPPORTED,false};
     Text path=t.machine.empty()?system:L"\\\\"+t.machine+L"\\"+system;
-    DWORD flags=(t.machineCertificates?CERT_SYSTEM_STORE_LOCAL_MACHINE:CERT_SYSTEM_STORE_CURRENT_USER)|CERT_STORE_OPEN_EXISTING_FLAG|(write?0:CERT_STORE_READONLY_FLAG)|(t.certArchived?CERT_STORE_ENUM_ARCHIVED_FLAG:0);
+    DWORD flags=(t.machineCertificates?CERT_SYSTEM_STORE_LOCAL_MACHINE:CERT_SYSTEM_STORE_CURRENT_USER)|(write?0:CERT_STORE_OPEN_EXISTING_FLAG|CERT_STORE_READONLY_FLAG)|(t.certArchived?CERT_STORE_ENUM_ARCHIVED_FLAG:0); // writing creates a store that does not exist yet
     HCERTSTORE h=CertOpenStore(CERT_STORE_PROV_SYSTEM_W,0,0,flags,path.c_str());if(!h)throw Failure{L"Open certificate store "+system,GetLastError(),false};return h;}
 PCCERT_CONTEXT byHash(HCERTSTORE s,const std::vector<BYTE>& sha1){CRYPT_HASH_BLOB hash{DWORD(sha1.size()),const_cast<BYTE*>(sha1.data())};
     auto p=CertFindCertificateInStore(s,X509_ASN_ENCODING|PKCS_7_ASN_ENCODING,0,CERT_FIND_HASH,&hash,nullptr);
@@ -195,24 +195,24 @@ std::vector<BYTE> evBlob(const std::vector<Text>& oids){std::vector<std::string>
 struct ListPage{Props* p;int page;std::vector<Text> items;}; // page: 165 cross-certificates, 166 OCSP, 167 extended validation
 DWORD pageProperty(int page){return page==165?CERT_CROSS_CERT_DIST_POINTS_PROP_ID:page==166?CERT_AUTHORITY_INFO_ACCESS_PROP_ID:CERT_ROOT_PROGRAM_CERT_POLICIES_PROP_ID;}
 void fillListPage(HWND h,ListPage& lp){HWND box=GetDlgItem(h,61);SendMessageW(box,LB_RESETCONTENT,0,0);for(auto& t:lp.items)SendMessageW(box,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(t.c_str()));
-    bool sel=SendMessageW(box,LB_GETCURSEL,0,0)!=LB_ERR;EnableWindow(GetDlgItem(h,63),sel);EnableWindow(GetDlgItem(h,64),sel);}
+    EnableWindow(GetDlgItem(h,64),SendMessageW(box,LB_GETCURSEL,0,0)!=LB_ERR);}
+bool validEntry(HWND h,Text& v,bool oid,const wchar_t* caption){while(!v.empty()&&iswspace(v.back()))v.pop_back();size_t b=0;while(b<v.size()&&iswspace(v[b]))++b;v=v.substr(b);
+    bool ok=!v.empty();if(oid){for(wchar_t ch:v)if(!(iswdigit(ch)||ch==L'.'))ok=false;if(ok)ok=v.front()!=L'.'&&v.back()!=L'.'&&v.find(L"..")==Text::npos;}else ok=v.find(L"://")!=Text::npos;
+    if(!ok)MessageBoxW(h,oid?L"Type an object identifier: digits separated by periods, such as 2.16.840.1.114412.2.1.":L"Type a URL, such as http://example.com/ca.crt.",caption,MB_ICONWARNING);return ok;}
 INT_PTR CALLBACK listPageProc(HWND h,UINT m,WPARAM w,LPARAM l){auto lp=reinterpret_cast<ListPage*>(GetWindowLongPtrW(h,DWLP_USER));
     if(m==WM_INITDIALOG){lp=reinterpret_cast<ListPage*>(reinterpret_cast<PROPSHEETPAGEW*>(l)->lParam);SetWindowLongPtrW(h,DWLP_USER,reinterpret_cast<LONG_PTR>(lp));
         try{Store s{open(*lp->p->t,lp->p->row->type,false)};Cert c{byHash(s.h,lp->p->row->identity)};auto blob=propertyBlob(c.p,pageProperty(lp->page));
             lp->items=lp->page==165?crossPoints(blob):lp->page==166?ocspUrls(blob):evPolicies(blob);}
         catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);}fillListPage(h,*lp);return TRUE;}
     if(m==WM_COMMAND){int id=LOWORD(w);HWND box=GetDlgItem(h,61);int sel=int(SendMessageW(box,LB_GETCURSEL,0,0));bool oid=lp->page==167;
-        const wchar_t* add=oid?L"Add Policy":L"Add URL";const wchar_t* edit=oid?L"Edit Policy":L"Edit URL";
-        const wchar_t* prompt=oid?L"Object identifier (OID) of the certificate policy:":lp->page==165?L"URL from which cross-certificates for this certificate are downloaded:":L"URL of the OCSP responder for this certificate:";
-        if(id==61&&HIWORD(w)==LBN_SELCHANGE){EnableWindow(GetDlgItem(h,63),sel>=0);EnableWindow(GetDlgItem(h,64),sel>=0);return TRUE;}
-        if(id==61&&HIWORD(w)==LBN_DBLCLK&&sel>=0)id=63;
-        if(id==62){Text v;if(entryDialog(h,add,prompt,v,oid)){lp->items.push_back(v);fillListPage(h,*lp);SendMessageW(box,LB_SETCURSEL,lp->items.size()-1,0);fillListPage(h,*lp);PropSheet_Changed(GetParent(h),h);}return TRUE;}
-        if(id==63&&sel>=0&&size_t(sel)<lp->items.size()){Text v=lp->items[size_t(sel)];if(entryDialog(h,edit,prompt,v,oid)){lp->items[size_t(sel)]=v;fillListPage(h,*lp);SendMessageW(box,LB_SETCURSEL,WPARAM(sel),0);fillListPage(h,*lp);PropSheet_Changed(GetParent(h),h);}return TRUE;}
+        if(id==61&&HIWORD(w)==LBN_SELCHANGE){EnableWindow(GetDlgItem(h,64),sel>=0);return TRUE;}
+        if(id==62){wchar_t buf[1024]{};GetDlgItemTextW(h,65,buf,1024);Text v=buf;if(!validEntry(h,v,oid,oid?L"Add OID":L"Add URL"))return TRUE;
+            if(std::find(lp->items.begin(),lp->items.end(),v)==lp->items.end()){lp->items.push_back(v);fillListPage(h,*lp);PropSheet_Changed(GetParent(h),h);}SetDlgItemTextW(h,65,L"");return TRUE;}
         if(id==64&&sel>=0&&size_t(sel)<lp->items.size()){lp->items.erase(lp->items.begin()+sel);fillListPage(h,*lp);PropSheet_Changed(GetParent(h),h);return TRUE;}}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){try{Store s{open(*lp->p->t,lp->p->row->type,true)};Cert c{byHash(s.h,lp->p->row->identity)};DWORD id=pageProperty(lp->page);
             if(lp->items.empty())CertSetCertificateContextProperty(c.p,id,0,nullptr);
             else{auto blob=lp->page==165?crossPointsBlob(lp->items):lp->page==166?ocspBlob(lp->items):evBlob(lp->items);CRYPT_DATA_BLOB d{DWORD(blob.size()),blob.data()};wincheck(CertSetCertificateContextProperty(c.p,id,0,&d)!=FALSE,L"Set certificate property");}
-            lp->p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
+            CertControlStore(s.h,CERT_STORE_CTRL_COMMIT_FORCE_FLAG,CERT_STORE_CTRL_COMMIT,nullptr);lp->p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
         catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID);}return TRUE;}
     return FALSE;}
 void fillPurposes(HWND list,Props& p,PCCERT_CONTEXT cert,const std::vector<std::string>& enabled,bool only){
@@ -244,7 +244,7 @@ INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM w,LPARAM l){auto p=reinterpret
                 else{std::vector<LPSTR> ids;HWND list=GetDlgItem(h,75);
                     if(IsDlgButtonChecked(h,74)==BST_CHECKED)for(size_t i=0;i<p->oids.size();++i)if(ListView_GetCheckState(list,int(i)))ids.push_back(const_cast<LPSTR>(p->oids[i].c_str()));
                     CERT_ENHKEY_USAGE usage{DWORD(ids.size()),ids.empty()?nullptr:ids.data()};wincheck(CertSetEnhancedKeyUsage(c.p,&usage)!=FALSE,L"Set certificate purposes");}
-                p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
+                CertControlStore(s.h,CERT_STORE_CTRL_COMMIT_FORCE_FLAG,CERT_STORE_CTRL_COMMIT,nullptr);p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);} // the registry store writes only when told
             catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID);}return TRUE;}}
     return FALSE;}
 }
@@ -289,13 +289,14 @@ INT_PTR CALLBACK findProc(HWND h,UINT m,WPARAM w,LPARAM l){auto f=reinterpret_ca
         for(auto c:{L"Issued To",L"Issued By",L"Expiration Date",L"Intended Purposes",L"Friendly Name",L"Status",L"Certificate Template",L"Store"}){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=k==2?80:k==5?50:140;col.pszText=const_cast<LPWSTR>(c);ListView_InsertColumn(list,k++,&col);}
         CheckMenuRadioItem(GetMenu(h),106,109,109,MF_BYCOMMAND);SetFocus(GetDlgItem(h,81));return FALSE;} // Contains has the focus, as on Windows
     if(m==WM_SIZE){placeResults(h,*f);return TRUE;}
-    if(m==WM_INITMENUPOPUP){bool sel=focusedResult(h,*f)>=0;for(int id:{100,101,102,103,104})EnableMenuItem(GetMenu(h),UINT(id),MF_BYCOMMAND|(sel?MF_ENABLED:MF_GRAYED));return TRUE;}
+    if(m==WM_INITMENUPOPUP){bool sel=focusedResult(h,*f)>=0;for(int id:{100,101,102,103})EnableMenuItem(GetMenu(h),UINT(id),MF_BYCOMMAND|(sel?MF_ENABLED:MF_GRAYED));return TRUE;}
     if(m==WM_COMMAND){int id=LOWORD(w);int i=focusedResult(h,*f);const Row* row=i>=0?&f->results[size_t(i)]:nullptr;
         try{if(id==83||id==IDOK){findNow(h,*f);return TRUE;}
             if(id==85){SetDlgItemTextW(h,81,L"");ComboBox_SetCurSel(GetDlgItem(h,80),0);ComboBox_SetCurSel(GetDlgItem(h,82),0);ListView_DeleteAllItems(GetDlgItem(h,86));f->results.clear();SendMessageW(GetDlgItem(h,87),SB_SETTEXTW,0,reinterpret_cast<LPARAM>(L""));return TRUE;}
             if(id==100&&row){openCertificate(h,*f->t,*row);return TRUE;}if(id==101&&row){exportWizard(h,*f->t,*row);return TRUE;}
             if(id==102&&row){if(deleteCertificate(h,*f->t,*row))findNow(h,*f);return TRUE;}if(id==103&&row){if(propertiesDialog(h,*f->t,*row))findNow(h,*f);return TRUE;}
-            if(id==104&&row){copyRow(*row);return TRUE;}if(id==105){ListView_SetItemState(GetDlgItem(h,86),-1,LVIS_SELECTED,LVIS_SELECTED);return TRUE;}
+            if(id==105){ListView_SetItemState(GetDlgItem(h,86),-1,LVIS_SELECTED,LVIS_SELECTED);return TRUE;}
+            if(id==104){HWND list=GetDlgItem(h,86);for(int k=0,n=ListView_GetItemCount(list);k<n;++k)ListView_SetItemState(list,k,ListView_GetItemState(list,k,LVIS_SELECTED)?0:LVIS_SELECTED,LVIS_SELECTED);return TRUE;}
             if(id>=106&&id<=109){HWND list=GetDlgItem(h,86);SetWindowLongPtrW(list,GWL_STYLE,(GetWindowLongPtrW(list,GWL_STYLE)&~LONG_PTR(LVS_TYPEMASK))|LONG_PTR(id==106?LVS_ICON:id==107?LVS_SMALLICON:id==108?LVS_LIST:LVS_REPORT));CheckMenuRadioItem(GetMenu(h),106,109,UINT(id),MF_BYCOMMAND);return TRUE;}
             if(id==110){compmgmt::helpTopics(h,L"Certificates");return TRUE;}}
         catch(const Failure& e){MessageBoxW(h,describe(e).c_str(),L"Find Certificates",MB_ICONERROR);return TRUE;}

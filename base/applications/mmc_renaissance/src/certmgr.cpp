@@ -95,6 +95,18 @@ const wchar_t* hint(int id){switch(id){
 HICON icon(int index,int){static HMODULE ui=LoadLibraryExW(L"cryptui.dll",nullptr,LOAD_LIBRARY_AS_DATAFILE);if(!ui)return nullptr; // its 16 px strip: certificate, revocation list, trust list
     HIMAGELIST il=ImageList_LoadImageW(ui,MAKEINTRESOURCEW(200),16,0,RGB(255,0,255),IMAGE_BITMAP,LR_CREATEDIBSECTION);if(!il)return nullptr;
     HICON ic=ImageList_GetIcon(il,index,ILD_TRANSPARENT);ImageList_Destroy(il);return ic;}
+HICON findIcon(){ // Find Certificates: the certificate with a magnifier in front, as Windows shows it; 32 px, drawn once
+    const int px=32;HICON cert=icon(0,16),out=nullptr;if(!cert)return nullptr;
+    BITMAPINFO bi{};bi.bmiHeader={sizeof(BITMAPINFOHEADER),px,-px,1,32,BI_RGB};void* bits=nullptr;HDC dc=CreateCompatibleDC(nullptr);HBITMAP color=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
+    std::vector<BYTE> clear(size_t((px+15)/16*2)*px,0);HBITMAP mask=CreateBitmap(px,px,1,1,clear.data()); // the alpha channel decides
+    if(dc&&color&&mask&&bits){auto p=static_cast<DWORD*>(bits);const DWORD key=0x00FF00FF;for(int i=0;i<px*px;++i)p[i]=key;HGDIOBJ old=SelectObject(dc,color);
+        DrawIconEx(dc,1,1,cert,24,24,0,nullptr,DI_NORMAL); // the 16 px certificate scaled to 24
+        HPEN rim=CreatePen(PS_SOLID,2,RGB(70,70,70)),handle=CreatePen(PS_SOLID,4,RGB(70,70,70));HBRUSH lens=CreateSolidBrush(RGB(214,232,248));
+        HGDIOBJ op=SelectObject(dc,handle);MoveToEx(dc,24,24,nullptr);LineTo(dc,31,31);SelectObject(dc,rim);HGDIOBJ ob=SelectObject(dc,lens);Ellipse(dc,12,12,27,27);
+        SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(rim);DeleteObject(handle);DeleteObject(lens);GdiFlush();SelectObject(dc,old);
+        for(int i=0;i<px*px;++i)p[i]=(p[i]&0x00FFFFFF)==key?0:(p[i]|0xFF000000); // what the key still covers is transparent
+        ICONINFO ii{TRUE,0,0,mask,color};out=CreateIconIndirect(&ii);}
+    if(mask)DeleteObject(mask);if(color)DeleteObject(color);if(dc)DeleteDC(dc);if(!out){out=cert;cert=nullptr;}if(cert)DestroyIcon(cert);return out;}
 Row certificateRow(PCCERT_CONTEXT cert,const wchar_t* system){DWORD size=20;std::vector<BYTE> hash(size);
     wincheck(CertGetCertificateContextProperty(cert,CERT_SHA1_HASH_PROP_ID,hash.data(),&size)!=FALSE,L"Certificate identity");hash.resize(size);
     Text to=displayName(cert,false),by=displayName(cert,true);Row r{to,system,by,std::move(hash)};
@@ -163,7 +175,8 @@ INT_PTR CALLBACK entryProc(HWND h,UINT m,WPARAM w,LPARAM l){auto e=reinterpret_c
 bool entryDialog(HWND owner,const wchar_t* caption,const wchar_t* prompt,Text& value,bool oid){Entry e{caption,prompt,&value,oid};
     return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(168),owner,entryProc,reinterpret_cast<LPARAM>(&e))==IDOK;}
 // Cross-Certificates (165), OCSP (166), Extended Validation (167): lists on the certificate's CERT_CROSS_CERT_DIST_POINTS (download URLs),
-// CERT_AUTHORITY_INFO_ACCESS (OCSP responder URLs) and CERT_ROOT_PROGRAM_CERT_POLICIES (EV policy OIDs) properties. crypt32 encodes the last
+// CERT_CA_OCSP_AUTHORITY_INFO_ACCESS (OCSP responder URLs, with CERT_CA_DISABLE_CRL for the Disable CRL box: both are what certmgr.msc writes) and
+// CERT_ROOT_PROGRAM_CERT_POLICIES (EV policy OIDs) properties. crypt32 encodes the last
 // two; the cross certificate distribution points (a SEQUENCE of GeneralNames of URLs) are coded here.
 std::vector<BYTE> derLen(size_t n){std::vector<BYTE> v;if(n<128){v.push_back(BYTE(n));return v;}std::vector<BYTE> d;while(n){d.insert(d.begin(),BYTE(n&0xff));n>>=8;}v.push_back(BYTE(0x80|d.size()));v.insert(v.end(),d.begin(),d.end());return v;}
 void derPut(std::vector<BYTE>& out,BYTE tag,const std::vector<BYTE>& body){out.push_back(tag);auto l=derLen(body.size());out.insert(out.end(),l.begin(),l.end());out.insert(out.end(),body.begin(),body.end());}
@@ -194,8 +207,8 @@ std::vector<Text> evPolicies(const std::vector<BYTE>& blob){std::vector<Text> oi
 std::vector<BYTE> evBlob(const std::vector<Text>& oids){std::vector<std::string> ids;for(auto& o:oids)ids.emplace_back(o.begin(),o.end());std::vector<CERT_POLICY_INFO> pi(ids.size());
     for(size_t i=0;i<ids.size();++i)pi[i].pszPolicyIdentifier=const_cast<LPSTR>(ids[i].c_str());CERT_POLICIES_INFO info{DWORD(pi.size()),pi.data()};DWORD n=0;BYTE* out=nullptr;
     wincheck(CryptEncodeObjectEx(X509_ASN_ENCODING,X509_CERT_POLICIES,&info,CRYPT_ENCODE_ALLOC_FLAG,nullptr,&out,&n)!=FALSE,L"Encode certificate policies");std::vector<BYTE> v(out,out+n);LocalFree(out);return v;}
-struct ListPage{Props* p;int page;std::vector<Text> items;}; // page: 165 cross-certificates, 166 OCSP, 167 extended validation
-DWORD pageProperty(int page){return page==165?CERT_CROSS_CERT_DIST_POINTS_PROP_ID:page==166?CERT_AUTHORITY_INFO_ACCESS_PROP_ID:CERT_ROOT_PROGRAM_CERT_POLICIES_PROP_ID;}
+struct ListPage{Props* p;int page;std::vector<Text> items;bool crlOff=false;}; // page: 165 cross-certificates, 166 OCSP, 167 extended validation
+DWORD pageProperty(int page){return page==165?CERT_CROSS_CERT_DIST_POINTS_PROP_ID:page==166?CERT_CA_OCSP_AUTHORITY_INFO_ACCESS_PROP_ID:CERT_ROOT_PROGRAM_CERT_POLICIES_PROP_ID;}
 void fillListPage(HWND h,ListPage& lp){HWND box=GetDlgItem(h,61);SendMessageW(box,LB_RESETCONTENT,0,0);for(auto& t:lp.items)SendMessageW(box,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(t.c_str()));
     EnableWindow(GetDlgItem(h,64),SendMessageW(box,LB_GETCURSEL,0,0)!=LB_ERR);}
 bool validEntry(HWND h,Text& v,bool oid,const wchar_t* caption){while(!v.empty()&&iswspace(v.back()))v.pop_back();size_t b=0;while(b<v.size()&&iswspace(v[b]))++b;v=v.substr(b);
@@ -204,16 +217,19 @@ bool validEntry(HWND h,Text& v,bool oid,const wchar_t* caption){while(!v.empty()
 INT_PTR CALLBACK listPageProc(HWND h,UINT m,WPARAM w,LPARAM l){auto lp=reinterpret_cast<ListPage*>(GetWindowLongPtrW(h,DWLP_USER));
     if(m==WM_INITDIALOG){lp=reinterpret_cast<ListPage*>(reinterpret_cast<PROPSHEETPAGEW*>(l)->lParam);SetWindowLongPtrW(h,DWLP_USER,reinterpret_cast<LONG_PTR>(lp));
         try{Store s{open(*lp->p->t,lp->p->row->type,false)};Cert c{byHash(s.h,lp->p->row->identity)};auto blob=propertyBlob(c.p,pageProperty(lp->page));
-            lp->items=lp->page==165?crossPoints(blob):lp->page==166?ocspUrls(blob):evPolicies(blob);}
+            lp->items=lp->page==165?crossPoints(blob):lp->page==166?ocspUrls(blob):evPolicies(blob);
+            if(lp->page==166){auto off=propertyBlob(c.p,CERT_CA_DISABLE_CRL_PROP_ID);lp->crlOff=!off.empty()&&(off.size()<4||*reinterpret_cast<const DWORD*>(off.data())!=0);CheckDlgButton(h,66,lp->crlOff?BST_CHECKED:BST_UNCHECKED);}}
         catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);}fillListPage(h,*lp);return TRUE;}
     if(m==WM_COMMAND){int id=LOWORD(w);HWND box=GetDlgItem(h,61);int sel=int(SendMessageW(box,LB_GETCURSEL,0,0));bool oid=lp->page==167;
         if(id==61&&HIWORD(w)==LBN_SELCHANGE){EnableWindow(GetDlgItem(h,64),sel>=0);return TRUE;}
+        if(id==66){lp->crlOff=IsDlgButtonChecked(h,66)==BST_CHECKED;PropSheet_Changed(GetParent(h),h);return TRUE;}
         if(id==62){wchar_t buf[1024]{};GetDlgItemTextW(h,65,buf,1024);Text v=buf;if(!validEntry(h,v,oid,oid?L"Add OID":L"Add URL"))return TRUE;
             if(std::find(lp->items.begin(),lp->items.end(),v)==lp->items.end()){lp->items.push_back(v);fillListPage(h,*lp);PropSheet_Changed(GetParent(h),h);}SetDlgItemTextW(h,65,L"");return TRUE;}
         if(id==64&&sel>=0&&size_t(sel)<lp->items.size()){lp->items.erase(lp->items.begin()+sel);fillListPage(h,*lp);PropSheet_Changed(GetParent(h),h);return TRUE;}}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){try{Store s{open(*lp->p->t,lp->p->row->type,true)};Cert c{byHash(s.h,lp->p->row->identity)};DWORD id=pageProperty(lp->page);
             if(lp->items.empty())CertSetCertificateContextProperty(c.p,id,0,nullptr);
             else{auto blob=lp->page==165?crossPointsBlob(lp->items):lp->page==166?ocspBlob(lp->items):evBlob(lp->items);CRYPT_DATA_BLOB d{DWORD(blob.size()),blob.data()};wincheck(CertSetCertificateContextProperty(c.p,id,0,&d)!=FALSE,L"Set certificate property");}
+            if(lp->page==166){DWORD on=1;CRYPT_DATA_BLOB d{sizeof on,reinterpret_cast<BYTE*>(&on)};wincheck(CertSetCertificateContextProperty(c.p,CERT_CA_DISABLE_CRL_PROP_ID,0,lp->crlOff?&d:nullptr)!=FALSE,L"Set certificate property");} // unchecked = no property, as Windows leaves it
             wincheck(CertControlStore(s.h,CERT_STORE_CTRL_COMMIT_FORCE_FLAG,CERT_STORE_CTRL_COMMIT,nullptr)!=FALSE,L"Write the certificate store");lp->p->changed=true;SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);}
         catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID);}return TRUE;}
     return FALSE;}
@@ -287,7 +303,7 @@ INT_PTR CALLBACK findProc(HWND h,UINT m,WPARAM w,LPARAM l){auto f=reinterpret_ca
         HWND field=GetDlgItem(h,82);for(auto t:{L"Issued To",L"Issued By",L"MD5 hash",L"SHA1 hash",L"Serial Number"})ComboBox_AddString(field,t);ComboBox_SetCurSel(field,0);
         HWND list=GetDlgItem(h,86);ListView_SetExtendedListViewStyle(list,LVS_EX_FULLROWSELECT);int k=0;
         static HIMAGELIST il=nullptr;if(!il&&(il=ImageList_Create(16,16,ILC_COLOR32|ILC_MASK,1,1))!=nullptr)if(HICON ic=icon(0,16)){ImageList_AddIcon(il,ic);DestroyIcon(ic);}
-        if(il)ListView_SetImageList(list,il,LVSIL_SMALL);if(HICON ic=icon(0,16))SendDlgItemMessageW(h,88,STM_SETICON,reinterpret_cast<WPARAM>(ic),0);
+        if(il)ListView_SetImageList(list,il,LVSIL_SMALL);static HICON fi=findIcon();if(fi)SendDlgItemMessageW(h,88,STM_SETICON,reinterpret_cast<WPARAM>(fi),0);
         for(auto c:{L"Issued To",L"Issued By",L"Expiration Date",L"Intended Purposes",L"Friendly Name",L"Status",L"Certificate Template",L"Store"}){LVCOLUMNW col{LVCF_WIDTH|LVCF_TEXT};col.cx=k==2?80:k==5?50:140;col.pszText=const_cast<LPWSTR>(c);ListView_InsertColumn(list,k++,&col);}
         CheckMenuRadioItem(GetMenu(h),106,109,109,MF_BYCOMMAND);SetFocus(GetDlgItem(h,81));return FALSE;} // Contains has the focus, as on Windows
     if(m==WM_SIZE){placeResults(h,*f);return TRUE;}

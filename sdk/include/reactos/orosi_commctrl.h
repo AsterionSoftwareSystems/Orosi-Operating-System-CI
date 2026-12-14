@@ -1,0 +1,19 @@
+/*
+ * PROJECT:     Orosi Common Controls
+ * LICENSE:     LGPL-2.1-or-later (https://spdx.org/licenses/LGPL-2.1-or-later)
+ * PURPOSE:     Orosi-private messages of the list view and header controls
+ * COPYRIGHT:   Copyright 2026 LeewayOpenSoftware
+ */
+
+#pragma once
+
+#include <commctrl.h>
+
+/* Minimum row height, in pixels, of a list view in details (report) view. wParam is the
+ * height; 0 removes the minimum. The row is never smaller than the font and icon height.
+ * The shell folder view uses it to match the Windows 11 File Explorer rows. */
+#define LVM_OROSI_SETMINITEMHEIGHT  (LVM_FIRST + 0xF0)
+
+/* Minimum height, in pixels, of a header control. wParam is the height; 0 removes it.
+ * The header is never smaller than its font height plus its border. */
+#define HDM_OROSI_SETMINHEIGHT      (HDM_FIRST + 0x40)

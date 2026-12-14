@@ -515,6 +515,78 @@ static BOOL WINAPI CRYPT_RegWriteCert(HCERTSTORE hCertStore,
     return CRYPT_RegWriteContext(store, cert, dwFlags);
 }
 
+/* Writes one context under its own hash key, as the whole-store flush does for
+ * every context.
+ */
+static BOOL CRYPT_RegWriteOneContext(WINE_REGSTOREINFO *store,
+ DWORD contextType, const void *context)
+{
+    static const WCHAR * const subKeys[] = { L"Certificates", L"CRLs", L"CTLs" };
+    const WINE_CONTEXT_INTERFACE * const interfaces[] = { pCertInterface,
+     pCRLInterface, pCTLInterface };
+    DWORD i = contextType == CERT_STORE_CERTIFICATE_CONTEXT ? 0 :
+     contextType == CERT_STORE_CRL_CONTEXT ? 1 : 2;
+    HKEY key;
+    LONG rc;
+    BOOL ret;
+
+    rc = RegCreateKeyExW(store->key, subKeys[i], 0, NULL, 0, KEY_ALL_ACCESS,
+     NULL, &key, NULL);
+    if (rc)
+    {
+        SetLastError(rc);
+        return FALSE;
+    }
+    ret = CRYPT_SerializeContextToReg(key, 0, interfaces[i], context);
+    RegCloseKey(key);
+    return ret;
+}
+
+/* A property of a context in this store changed.  The context already carries
+ * the new value, so it is written through at once under its own hash key, as
+ * Windows does: a friendly name or a purpose set on a certificate sticks without
+ * a close or a commit, and only that context is written.  A read-only store
+ * keeps the change in memory.  A write that fails leaves the store dirty, so
+ * the next flush tries the whole store again.
+ */
+static BOOL CRYPT_RegPropertyChanged(WINE_REGSTOREINFO *store,
+ DWORD contextType, const void *context)
+{
+    BOOL ret;
+
+    if (store->dwOpenFlags & CERT_STORE_READONLY_FLAG)
+        return TRUE;
+    ret = CRYPT_RegWriteOneContext(store, contextType, context);
+    if (!ret)
+    {
+        WARN("store %p: writing the changed context %p failed: %08lx\n", store,
+         context, GetLastError());
+        store->dirty = TRUE;
+    }
+    return ret;
+}
+
+static BOOL WINAPI CRYPT_RegSetCertProperty(HCERTSTOREPROV hStoreProv,
+ PCCERT_CONTEXT cert, DWORD dwPropId, DWORD dwFlags, const void *pvData)
+{
+    TRACE("(%p, %p, %ld)\n", hStoreProv, cert, dwPropId);
+    return CRYPT_RegPropertyChanged(hStoreProv, CERT_STORE_CERTIFICATE_CONTEXT, cert);
+}
+
+static BOOL WINAPI CRYPT_RegSetCRLProperty(HCERTSTOREPROV hStoreProv,
+ PCCRL_CONTEXT crl, DWORD dwPropId, DWORD dwFlags, const void *pvData)
+{
+    TRACE("(%p, %p, %ld)\n", hStoreProv, crl, dwPropId);
+    return CRYPT_RegPropertyChanged(hStoreProv, CERT_STORE_CRL_CONTEXT, crl);
+}
+
+static BOOL WINAPI CRYPT_RegSetCTLProperty(HCERTSTOREPROV hStoreProv,
+ PCCTL_CONTEXT ctl, DWORD dwPropId, DWORD dwFlags, const void *pvData)
+{
+    TRACE("(%p, %p, %ld)\n", hStoreProv, ctl, dwPropId);
+    return CRYPT_RegPropertyChanged(hStoreProv, CERT_STORE_CTL_CONTEXT, ctl);
+}
+
 static BOOL WINAPI CRYPT_RegDeleteCert(HCERTSTORE hCertStore,
  PCCERT_CONTEXT pCertContext, DWORD dwFlags)
 {
@@ -665,15 +737,15 @@ static void *regProvFuncs[] = {
     NULL, /* CERT_STORE_PROV_READ_CERT_FUNC */
     CRYPT_RegWriteCert,
     CRYPT_RegDeleteCert,
-    NULL, /* CERT_STORE_PROV_SET_CERT_PROPERTY_FUNC */
+    CRYPT_RegSetCertProperty,
     NULL, /* CERT_STORE_PROV_READ_CRL_FUNC */
     CRYPT_RegWriteCRL,
     CRYPT_RegDeleteCRL,
-    NULL, /* CERT_STORE_PROV_SET_CRL_PROPERTY_FUNC */
+    CRYPT_RegSetCRLProperty,
     NULL, /* CERT_STORE_PROV_READ_CTL_FUNC */
     CRYPT_RegWriteCTL,
     CRYPT_RegDeleteCTL,
-    NULL, /* CERT_STORE_PROV_SET_CTL_PROPERTY_FUNC */
+    CRYPT_RegSetCTLProperty,
     CRYPT_RegControl,
 };
 

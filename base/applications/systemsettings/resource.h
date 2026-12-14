@@ -851,3 +851,4 @@
 #define IDS_OU_EXPORT                    1126
 #define IDS_OU_DONE                      1127
 #define IDS_OU_RESTART_NOTICE            1128
+#define IDS_OU_NOTSETUP_DETAIL       1129

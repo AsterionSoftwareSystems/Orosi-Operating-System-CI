@@ -120,7 +120,7 @@ BuildOrosiUpdate(PageBuilder &page)
 {
     SettingsHost *host = page.Host;
     std::wstring status, primary;
-    LPCWSTR icon = L"arrow_sync_20_regular";
+    LPCWSTR icon = L"arrow_sync_circle_20_regular";
     std::string bannerId, bannerVersion;
     Head head = CurrentState.Header;
 
@@ -170,6 +170,7 @@ BuildOrosiUpdate(PageBuilder &page)
             break;
         default:
             status = Str(IDS_OU_NOTSETUP);
+            primary = Str(IDS_OU_CHECK);
             icon = L"lock_closed_20_regular";
             break;
     }
@@ -177,12 +178,17 @@ BuildOrosiUpdate(PageBuilder &page)
         status = Str(IDS_OU_WORKING);
 
     page.Group(Str(IDS_PAGE_OROSIUPDATE));
-    page.Hero(status, StateNotice.empty() ? StateChecked : StateNotice, icon);
-
-    if (!StateBusy && !primary.empty())
     {
-        page.Button(primary, std::wstring(), icon, primary,
-                    [host, head, bannerId, bannerVersion](int)
+        std::wstring detail = !StateNotice.empty() ? StateNotice : StateChecked;
+
+        if (detail.empty() && head == Head::NotSetup)
+            detail = Str(IDS_OU_NOTSETUP_DETAIL);
+        SettingRow &hero = page.Hero(status, detail, icon);
+
+        if (!StateBusy && !primary.empty())
+        {
+            hero.Action = primary;
+            hero.Invoke = [host, head, bannerId, bannerVersion](int)
                     {
                         switch (head)
                         {
@@ -213,7 +219,8 @@ BuildOrosiUpdate(PageBuilder &page)
                         StateNotice.clear();
                         StateLoaded = false;
                         ReloadState(host, true);
-                    });
+                    };
+        }
     }
 
     if (!CurrentState.Packages.empty())

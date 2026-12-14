@@ -1121,7 +1121,11 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
             } else if(*p=='l') {
                 flags.IntegerLength = LEN_LONG;
             } else if(*p == 'h') {
-                flags.IntegerLength = LEN_SHORT;
+                if(*(p+1) == 'h') {
+                    flags.IntegerLength = LEN_CHAR;
+                    p++;
+                } else
+                    flags.IntegerLength = LEN_SHORT;
             } else if(*p == 'I') {
                 if(*(p+1)=='6' && *(p+2)=='4') {
                     flags.IntegerDouble = TRUE;
@@ -1221,11 +1225,15 @@ int FUNC_NAME(pf_printf)(FUNC_NAME(puts_clbk) pf_puts, void *puts_ctx, const API
                             VT_I8, valist).get_longlong);
             else if(flags.Format=='d' || flags.Format=='i')
                 FUNC_NAME(pf_integer_conv)(tmp, &flags,
+                        flags.IntegerLength == LEN_CHAR ?
+                        (signed char)pf_args(args_ctx, pos, VT_INT, valist).get_int :
                         flags.IntegerLength != LEN_SHORT ?
                         pf_args(args_ctx, pos, VT_INT, valist).get_int :
                         (short)pf_args(args_ctx, pos, VT_INT, valist).get_int);
             else
                 FUNC_NAME(pf_integer_conv)(tmp, &flags,
+                        flags.IntegerLength == LEN_CHAR ?
+                        (unsigned char)pf_args(args_ctx, pos, VT_INT, valist).get_int :
                         flags.IntegerLength != LEN_SHORT ?
                         (unsigned)pf_args(args_ctx, pos, VT_INT, valist).get_int :
                         (unsigned short)pf_args(args_ctx, pos, VT_INT, valist).get_int);

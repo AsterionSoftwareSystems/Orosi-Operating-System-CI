@@ -257,6 +257,9 @@ typedef struct tagLISTVIEW_INFO
   HWND hwndToolTip;
   INT nInfoTipItem;       /* item whose infotip is shown, -1 for none */
   BOOL bInfoTipTool;      /* the tracking tool was added to hwndToolTip */
+  INT nInfoTipPending;    /* item hovered whose tip the parent left empty, -1 for none */
+  INT nInfoTipSetItem;    /* item whose tip the application set with LVM_SETINFOTIP, -1 for none */
+  LPWSTR pszInfoTipSet;   /* that tip, used at the next hover of the item */
 
   /* items */
   INT nItemCount;		/* the number of items in the list */
@@ -4477,12 +4480,14 @@ static void LISTVIEW_InfoTipMove(LISTVIEW_INFO *infoPtr, const POINT *pt)
     TRACKMOUSEEVENT tme;
     LVHITTESTINFO ht;
 
-    if (infoPtr->nInfoTipItem != -1)
+    if (infoPtr->nInfoTipItem != -1 || infoPtr->nInfoTipPending != -1)
     {
         ht.pt = *pt;
         LISTVIEW_HitTest(infoPtr, &ht, TRUE, TRUE);
         if (!(ht.flags & LVHT_ONITEM) || ht.iItem != infoPtr->nInfoTipItem)
             LISTVIEW_HideInfoTip(infoPtr);
+        if (!(ht.flags & LVHT_ONITEM) || ht.iItem != infoPtr->nInfoTipPending)
+            infoPtr->nInfoTipPending = -1;
     }
     tme.cbSize = sizeof(tme);
     tme.dwFlags = TME_QUERY;
@@ -4512,18 +4517,54 @@ static void LISTVIEW_InfoTipHover(LISTVIEW_INFO *infoPtr, const POINT *pt)
     }
     if (ht.iItem == infoPtr->nInfoTipItem)
         return;
+    infoPtr->nInfoTipPending = -1;
+    if (ht.iItem == infoPtr->nInfoTipSetItem && infoPtr->pszInfoTipSet)
+    {
+        /* the tip the application set for this item, used once */
+        LPWSTR set = infoPtr->pszInfoTipSet;
+        infoPtr->pszInfoTipSet = NULL;
+        infoPtr->nInfoTipSetItem = -1;
+        LISTVIEW_ShowInfoTip(infoPtr, ht.iItem, set);
+        Free(set);
+        return;
+    }
     if (notify_getinfotip(infoPtr, ht.iItem, text, INFOTIPSIZE))
         LISTVIEW_ShowInfoTip(infoPtr, ht.iItem, text);
     else
+    {
         LISTVIEW_HideInfoTip(infoPtr);
+        infoPtr->nInfoTipPending = ht.iItem; /* the parent may answer later with LVM_SETINFOTIP */
+    }
 }
 
-/* LVM_SETINFOTIP: the application sets an item's tip itself */
+/* LVM_SETINFOTIP: the application sets an item's tip, shown at the next hover of the item; it is
+ * shown at once when the item is hovered already (the parent answered LVN_GETINFOTIP late) */
 static BOOL LISTVIEW_SetInfoTip(LISTVIEW_INFO *infoPtr, const LVSETINFOTIP *lpInfoTip)
 {
+    LPWSTR copy;
+
     if (!lpInfoTip || lpInfoTip->cbSize < sizeof(*lpInfoTip)) return FALSE;
     if (lpInfoTip->iItem < 0 || lpInfoTip->iItem >= infoPtr->nItemCount) return FALSE;
-    LISTVIEW_ShowInfoTip(infoPtr, lpInfoTip->iItem, lpInfoTip->pszText);
+    Free(infoPtr->pszInfoTipSet);
+    infoPtr->pszInfoTipSet = NULL;
+    infoPtr->nInfoTipSetItem = -1;
+    if (!lpInfoTip->pszText || !*lpInfoTip->pszText)
+    {
+        if (lpInfoTip->iItem == infoPtr->nInfoTipItem)
+            LISTVIEW_HideInfoTip(infoPtr);
+        return TRUE;
+    }
+    if (lpInfoTip->iItem == infoPtr->nInfoTipPending || lpInfoTip->iItem == infoPtr->nInfoTipItem)
+    {
+        infoPtr->nInfoTipPending = -1;
+        LISTVIEW_ShowInfoTip(infoPtr, lpInfoTip->iItem, lpInfoTip->pszText);
+        return TRUE;
+    }
+    copy = Alloc((lstrlenW(lpInfoTip->pszText) + 1) * sizeof(WCHAR));
+    if (!copy) return FALSE;
+    lstrcpyW(copy, lpInfoTip->pszText);
+    infoPtr->pszInfoTipSet = copy;
+    infoPtr->nInfoTipSetItem = lpInfoTip->iItem;
     return TRUE;
 }
 
@@ -5710,8 +5751,14 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
         UINT stateimage = STATEIMAGEINDEX(item->state);
         if (stateimage)
 	{
+	     /* Drawn on the row's centre line when the row is taller than the state image (a tall
+	        small image list); the state rect keeps the full row height for hit tests, as
+	        Windows 11 does (probe: 1x25 small image list, box centred, LVHT_ONITEMSTATEICON for
+	        every y of the 26 px row) */
+	     INT spare = (rcStateIcon.bottom - rcStateIcon.top) - infoPtr->iconStateSize.cy;
+	     INT y = rcStateIcon.top + (spare > 0 && infoPtr->uView != LV_VIEW_ICON ? spare / 2 : 0);
 	     TRACE("stateimage=%d\n", stateimage);
-	     ImageList_Draw(infoPtr->himlState, stateimage-1, nmlvcd->nmcd.hdc, rcStateIcon.left, rcStateIcon.top, ILD_NORMAL);
+	     ImageList_Draw(infoPtr->himlState, stateimage-1, nmlvcd->nmcd.hdc, rcStateIcon.left, y, ILD_NORMAL);
 	}
     }
 
@@ -6607,6 +6654,11 @@ static BOOL LISTVIEW_DeleteAllItems(LISTVIEW_INFO *infoPtr, BOOL destroy)
     ranges_clear(infoPtr->selectionRanges);
     infoPtr->nSelectionMark = -1;
     infoPtr->nFocusedItem = -1;
+    LISTVIEW_HideInfoTip(infoPtr);
+    infoPtr->nInfoTipPending = -1;
+    Free(infoPtr->pszInfoTipSet);
+    infoPtr->pszInfoTipSet = NULL;
+    infoPtr->nInfoTipSetItem = -1;
     SetRectEmpty(&infoPtr->rcFocus);
     /* But we are supposed to leave nHotItem as is! */
 
@@ -10989,6 +11041,8 @@ static LRESULT LISTVIEW_NCCreate(HWND hwnd, WPARAM wParam, const CREATESTRUCTW *
   infoPtr->nSelectionMark = -1;
   infoPtr->nHotItem = -1;
   infoPtr->nInfoTipItem = -1;
+  infoPtr->nInfoTipPending = -1;
+  infoPtr->nInfoTipSetItem = -1;
   infoPtr->redraw = TRUE;
   infoPtr->bNoItemMetrics = TRUE;
 #ifdef __REACTOS__
@@ -11986,6 +12040,7 @@ static LRESULT LISTVIEW_NCDestroy(LISTVIEW_INFO *infoPtr)
       Free(DPA_GetPtr(infoPtr->hdpaColumns, i));
   DPA_Destroy(infoPtr->hdpaColumns);
   ranges_destroy(infoPtr->selectionRanges);
+  Free(infoPtr->pszInfoTipSet);
 
   /* destroy image lists */
   if (!(infoPtr->dwStyle & LVS_SHAREIMAGELISTS))
@@ -14155,6 +14210,7 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   case WM_MOUSELEAVE:
     LISTVIEW_HideInfoTip(infoPtr);
+    infoPtr->nInfoTipPending = -1;
 #if __WINE_COMCTL32_VERSION == 6
     return LISTVIEW_MouseLeave(infoPtr);
 #else

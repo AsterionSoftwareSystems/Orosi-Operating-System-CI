@@ -97,6 +97,8 @@
 #define IDS_GROUP_GIGANTIC    60220
 #define IDS_GROUP_NUMBERS     60221
 #define IDS_GROUP_SYMBOLS     60222
+/* Choose Details (the More... entry of the Group by and column header menus) */
+#define IDS_CHOOSEDETAILS_MORE 60230
 #define IDS_VIEW_SMALL   25
 #define IDS_VIEW_LIST    26
 #define IDS_VIEW_DETAILS 27
@@ -700,6 +702,16 @@
 #define IDD_FOLDER_CUSTOMIZE    38
 #define IDD_LINK_PROBLEM 39
 #define IDD_SHUTDOWN     40
+#define IDD_CHOOSE_DETAILS 41
+
+/* Control IDs for IDD_CHOOSE_DETAILS dialog */
+#define IDC_CHOOSEDETAILS_LIST              14001
+#define IDC_CHOOSEDETAILS_MOVEUP            14002
+#define IDC_CHOOSEDETAILS_MOVEDOWN          14003
+#define IDC_CHOOSEDETAILS_SHOW              14004
+#define IDC_CHOOSEDETAILS_HIDE              14005
+#define IDC_CHOOSEDETAILS_WIDTH             14006
+#define IDC_CHOOSEDETAILS_WIDTH_LABEL       14007
 
 /* Control IDs for IDD_FOLDER_CUSTOMIZE dialog */
 #define IDC_FOLDERCUST_COMBOBOX             14001

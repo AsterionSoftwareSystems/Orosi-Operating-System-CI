@@ -123,9 +123,8 @@ SourceWallpaper(const std::wstring &current)
 
 /* The wallpaper cropped to the preview's 16:10 screen, as Windows 11 fills it */
 static HICON
-PreviewImage(const std::wstring &path)
+PreviewImage(const std::wstring &path, INT width = 400, INT height = 250)
 {
-    const INT width = 400, height = 250;
     Gdiplus::Bitmap source(path.c_str(), FALSE);
     HICON icon = NULL;
     UINT w = source.GetWidth(), h = source.GetHeight();
@@ -254,11 +253,43 @@ AddThemeList(PageBuilder &page)
     }
 }
 
+/* Landing page: the installed themes as tiles beside the preview; a click applies one */
+static void
+AddPreviewThemes(PageBuilder &page)
+{
+    std::vector<ThemeFile> themes;
+    std::vector<std::wstring> paths;
+    LWALL_STYLE style;
+    std::wstring wallpaper;
+
+    AddPreview(page);
+    if (page.Indexing || page.Groups.empty() || page.Groups.back().Rows.empty())
+        return;
+    themes = ThemeFiles();
+    if (themes.empty())
+        return;
+    SettingRow &row = page.Groups.back().Rows.back();
+    wallpaper = SourceWallpaper(CurrentWallpaper(&style));
+    row.Title = Str(IDS_SELECT_THEME);
+    for (size_t i = 0; i < themes.size(); i++)
+    {
+        row.Options.push_back(themes[i].Name);
+        row.Images.push_back(themes[i].Wallpaper.empty() ? NULL : PreviewImage(themes[i].Wallpaper, 220, 172));
+        paths.push_back(themes[i].Path);
+        if (!themes[i].Wallpaper.empty() && !lstrcmpiW(themes[i].Wallpaper.c_str(), wallpaper.c_str()))
+            row.Selected = (int)i;
+    }
+    row.Invoke = [paths](int index)
+    {
+        if (index >= 0 && index < (int)paths.size())
+            ApplyTheme(paths[index]);
+    };
+}
+
 void
 BuildPersonalization(PageBuilder &page)
 {
-    AddPreview(page);
-    AddThemeList(page);
+    AddPreviewThemes(page);
 
     page.Group();
     page.Navigate(Str(IDS_PAGE_BACKGROUND), Str(IDS_BACKGROUND_DESC), L"image_20_regular", PageId::Background)

@@ -8216,10 +8216,17 @@ static void test_infotip(void)
     tooltip = (HWND)SendMessageW(list, LVM_GETTOOLTIPS, 0, 0);
     ok(tooltip != NULL, "no tooltip window\n");
 
-    SetRect(&rc, LVIR_BOUNDS, 0, 0, 0);
+    SetRect(&rc, LVIR_LABEL, 0, 0, 0);
     SendMessageW(list, LVM_GETITEMRECT, 1, (LPARAM)&rc);
     center.x = (rc.left + rc.right) / 2;
     center.y = (rc.top + rc.bottom) / 2;
+    {
+        LVHITTESTINFO ht = { { center.x, center.y } };
+        SendMessageW(list, LVM_HITTEST, 0, (LPARAM)&ht);
+        trace("infotip: exstyle %#lx, label %s, hit item %d flags %#x, tooltip %p window %d\n",
+              (DWORD)SendMessageW(list, LVM_GETEXTENDEDLISTVIEWSTYLE, 0, 0), wine_dbgstr_rect(&rc), ht.iItem, ht.flags,
+              tooltip, tooltip ? IsWindow(tooltip) : 0);
+    }
     infotip_requests = 0;
     infotip_item = -1;
     SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
@@ -8242,6 +8249,13 @@ static void test_infotip(void)
     set.iItem = 0;
     set.pszText = (WCHAR *)L"set by the app";
     ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == TRUE, "LVM_SETINFOTIP failed\n");
+    {
+        TTTOOLINFOW cur = { TTTOOLINFOW_V2_SIZE };
+        LRESULT has = tooltip ? SendMessageW(tooltip, TTM_GETCURRENTTOOL, 0, (LPARAM)&cur) : -1;
+        trace("infotip: after LVM_SETINFOTIP visible %d, current tool %Id (hwnd %p id %Iu flags %#x), tools %Id\n",
+              tooltip ? IsWindowVisible(tooltip) : -1, has, cur.hwnd, cur.uId, cur.uFlags,
+              tooltip ? SendMessageW(tooltip, TTM_GETTOOLCOUNT, 0, 0) : -1);
+    }
     ok(tooltip && IsWindowVisible(tooltip), "tip not shown after LVM_SETINFOTIP\n");
     set.iItem = 5;
     ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == FALSE, "LVM_SETINFOTIP accepted a bad item\n");

@@ -1693,21 +1693,56 @@ public:
                                                         NULL, NULL, Dacl, NULL));
     }
 
-    static VOID WINAPI TreeResetProgress(LPWSTR, DWORD Status, PPROG_INVOKE_SETTING, PVOID Args, BOOL)
+    static INT_PTR CALLBACK TreeErrorProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
-        DWORD *FirstError = (DWORD *)Args;
-        if (Status != ERROR_SUCCESS && *FirstError == ERROR_SUCCESS)
-            *FirstError = Status;
+        switch (uMsg)
+        {
+            case WM_INITDIALOG:
+            {
+                LPCWSTR *Texts = (LPCWSTR *)lParam;
+                SendDlgItemMessageW(hDlg, IDC_SECERR_ICON, STM_SETICON, (WPARAM)LoadIconW(NULL, IDI_WARNING), 0);
+                SetDlgItemTextW(hDlg, IDC_SECERR_PATH, Texts[0]);
+                SetDlgItemTextW(hDlg, IDC_SECERR_REASON, Texts[1]);
+                return TRUE;
+            }
+            case WM_COMMAND:
+                if (LOWORD(wParam) == IDOK || LOWORD(wParam) == IDCANCEL)
+                {
+                    EndDialog(hDlg, LOWORD(wParam));
+                    return TRUE;
+                }
+                break;
+        }
+        return FALSE;
     }
 
-    /* the walk skips a descendant it may not change and goes on: report it instead of success */
+    /* a descendant that cannot be changed is named, and the user continues or stops, as on Windows */
+    static VOID WINAPI TreeResetProgress(LPWSTR pObjectName, DWORD Status, PPROG_INVOKE_SETTING pInvokeSetting,
+                                         PVOID Args, BOOL)
+    {
+        BOOL *Cancelled = (BOOL *)Args;
+        WCHAR Reason[256] = L"";
+        LPCWSTR Texts[2] = { pObjectName ? pObjectName : L"", Reason };
+
+        if (Status == ERROR_SUCCESS)
+            return;
+        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, Status, 0,
+                       Reason, _countof(Reason), NULL);
+        if (DialogBoxParamW(shell32_hInstance, MAKEINTRESOURCEW(IDD_SECURITY_APPLY_ERROR), GetActiveWindow(),
+                            TreeErrorProc, (LPARAM)Texts) != IDOK)
+        {
+            *pInvokeSetting = ProgressCancelOperation;
+            *Cancelled = TRUE;
+        }
+    }
+
     DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl)
     {
-        DWORD FirstError = ERROR_SUCCESS;
+        BOOL Cancelled = FALSE;
         DWORD Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, Information,
                                                   Owner, NULL, Dacl, NULL, FALSE,
-                                                  TreeResetProgress, ProgressInvokeOnError, &FirstError);
-        return (Error != ERROR_SUCCESS) ? Error : FirstError;
+                                                  TreeResetProgress, ProgressInvokeOnError, &Cancelled);
+        return Cancelled ? ERROR_CANCELLED : Error;
     }
 
     /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change;

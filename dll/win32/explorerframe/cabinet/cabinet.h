@@ -147,6 +147,7 @@ private:
     void CreateNavigationPane();
     void PopulateNavigationRoots();
     void SetNavigationBackground(COLORREF color);
+    void SetNavigationRowHeight();
     void SyncNavigationPane();
     BOOL NavigationShown() const;
     void UpdateFolderPanes();

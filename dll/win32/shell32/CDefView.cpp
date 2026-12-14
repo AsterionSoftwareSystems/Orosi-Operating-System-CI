@@ -43,6 +43,7 @@ TODO:
 
 #include <atlwin.h>
 #include <ui/rosctrls.h>
+#include <orosi_commctrl.h>
 #include <perhist.h>
 #include <uxtheme.h>
 #include <vssym32.h>
@@ -2044,6 +2045,23 @@ void CDefView::UpdateListColors()
         /* Classic controls stay light; a dark folder view asks for the dark items and column header */
         SetWindowTheme(m_ListView, DefViewIsDark() ? L"DarkMode_Explorer" : L"Explorer", NULL);
         SetWindowTheme(ListView_GetHeader(m_ListView.m_hWnd), DefViewIsDark() ? L"DarkMode_ItemsView" : NULL, NULL);
+
+        /* Details view proportions of Windows 11 File Explorer, measured at 96 dpi on the W11 guest
+         * (informes/EXPLORER-PROPORTIONS.md): 28 px rows with Compact view off, 21 px with it on
+         * (HKCU ...\Explorer\Advanced UseCompactMode), and a 25 px column header in both. The classic
+         * list view row was the font height plus 1 (17 px) and the header the font height plus 4 (20 px). */
+        {
+            HDC hdcList = ::GetDC(m_ListView);
+            const int dpi = hdcList ? GetDeviceCaps(hdcList, LOGPIXELSY) : 96;
+            if (hdcList)
+                ::ReleaseDC(m_ListView, hdcList);
+            DWORD dwCompact = 0, cbCompact = sizeof(dwCompact);
+            SHGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                        L"UseCompactMode", NULL, &dwCompact, &cbCompact);
+            /* the header first: the row message lays the header out again */
+            ::SendMessageW(ListView_GetHeader(m_ListView.m_hWnd), HDM_OROSI_SETMINHEIGHT, MulDiv(25, dpi, 96), 0);
+            m_ListView.SendMessageW(LVM_OROSI_SETMINITEMHEIGHT, MulDiv(dwCompact ? 21 : 28, dpi, 96), 0);
+        }
 
         // Background is painted by the parent via WM_PRINTCLIENT
         m_ListView.SetExtendedListViewStyle(LVS_EX_TRANSPARENTBKGND, LVS_EX_TRANSPARENTBKGND);
@@ -5023,6 +5041,63 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
                 _Sort(lpnmlv->iSubItem);
             break;
         }
+        case LVN_GETINFOTIPW:
+        {
+            // The item's infotip: its IQueryInfo tip, else the default Windows one from the folder's
+            // Type, Date modified and Size columns; appended after the unfolded label the control placed
+            NMLVGETINFOTIPW *tip = (NMLVGETINFOTIPW *)lpnmh;
+            CComHeapPtr<WCHAR> text;
+            pidl = _PidlByItem(tip->iItem);
+            if (pidl && tip->pszText && tip->cchTextMax > 0 &&
+                SHELL_QueryInfoTipAlloc(m_pSFParent, QITIPF_DEFAULT, pidl, &text) != S_OK)
+            {
+                static const DWORD pids[] = { PID_STG_STORAGETYPE, PID_STG_WRITETIME, PID_STG_SIZE };
+                WCHAR composed[INFOTIPSIZE];
+                UINT used = 0;
+                composed[0] = UNICODE_NULL;
+                for (UINT k = 0; k < _countof(pids) && m_pSF2Parent; ++k)
+                {
+                    for (UINT foldCol = 0; foldCol < 64; ++foldCol)
+                    {
+                        SHCOLUMNID scid;
+                        if (FAILED(m_pSF2Parent->MapColumnToSCID(foldCol, &scid)))
+                            break;
+                        if (scid.fmtid != FMTID_Storage || scid.pid != pids[k])
+                            continue;
+                        SHELLDETAILS sdName, sdValue;
+                        WCHAR name[80], value[MAX_PATH];
+                        sdName.str.uType = sdValue.str.uType = !STRRET_WSTR;
+                        if (FAILED(GetDetailsByFolderColumn(NULL, foldCol, sdName)) ||
+                            FAILED(StrRetToStrNW(name, _countof(name), &sdName.str, NULL)) ||
+                            FAILED(GetDetailsByFolderColumn(pidl, foldCol, sdValue)) ||
+                            FAILED(StrRetToStrNW(value, _countof(value), &sdValue.str, pidl)) || !value[0])
+                            break;
+                        if (used)
+                            used += wsprintfW(composed + used, L"\n");
+                        used += wsprintfW(composed + used, L"%s: %s", name, value);
+                        break;
+                    }
+                    if (used > _countof(composed) - MAX_PATH - 80)
+                        break;
+                }
+                if (composed[0])
+                    SHStrDupW(composed, &text);
+            }
+            if (pidl && tip->pszText && tip->cchTextMax > 0 && text && *text)
+            {
+                int used = (tip->dwFlags & LVGIT_UNFOLDED) ? lstrlenW(tip->pszText) : 0;
+                if (used && used + 2 < tip->cchTextMax)
+                {
+                    tip->pszText[used++] = L'\r';
+                    tip->pszText[used++] = L'\n';
+                }
+                else
+                    used = 0;
+                lstrcpynW(tip->pszText + used, text, tip->cchTextMax - used);
+            }
+            break;
+        }
+
         case LVN_GETDISPINFOA:
         case LVN_GETDISPINFOW:
             TRACE("-- LVN_GETDISPINFO %p\n", this);

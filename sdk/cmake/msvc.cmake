@@ -336,11 +336,6 @@ function(set_module_type_toolchain MODULE TYPE)
         target_link_libraries(${MODULE} chkstk)
     endif()
 
-    # The cppstl17 interface links the msvcrt import library by file (see below).
-    if(TYPE MATCHES "^(win32gui|win32cui|win32dll|win32ocx|cpl)$")
-        add_dependencies(${MODULE} libmsvcrt)
-    endif()
-
 endfunction()
 
 function(add_delay_importlibs _module)
@@ -370,11 +365,17 @@ function(generate_import_lib _libname _dllname _spec_file __version_arg __dbg_ar
     set(_asm_stubs_file ${CMAKE_CURRENT_BINARY_DIR}/${_libname}_stubs.asm)
     set(_asm_impalias_file ${CMAKE_CURRENT_BINARY_DIR}/${_libname}_impalias.asm)
 
+    if(IS_ABSOLUTE "${_spec_file}")
+        set(_spec_path ${_spec_file})
+    else()
+        set(_spec_path ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file})
+    endif()
+
     # Generate the def, asm stub and alias files
     add_custom_command(
         OUTPUT ${_asm_stubs_file} ${_def_file} ${_asm_impalias_file}
-        COMMAND native-spec2def --ms ${__version_arg} ${__dbg_arg} -a=${SPEC2DEF_ARCH} --implib -n=${_dllname} -d=${_def_file} -l=${_asm_stubs_file} -i=${_asm_impalias_file} ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file}
-        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${_spec_file} native-spec2def)
+        COMMAND native-spec2def --ms ${__version_arg} ${__dbg_arg} -a=${SPEC2DEF_ARCH} --implib -n=${_dllname} -d=${_def_file} -l=${_asm_stubs_file} -i=${_asm_impalias_file} ${_spec_path}
+        DEPENDS ${_spec_path} native-spec2def)
 
     # Compile the generated asm stub file
     if(ARCH STREQUAL "arm" OR ARCH STREQUAL "arm64")
@@ -887,16 +888,16 @@ add_library(msvc_legacy_stdio STATIC IMPORTED GLOBAL)
 set_target_properties(msvc_legacy_stdio PROPERTIES IMPORTED_LOCATION "${MSVC_STL_LIB_DIR}/legacy_stdio_definitions.lib")
 
 add_library(cppstl17 INTERFACE)
-# libucrtbase sits behind the STL and the glue, and the msvcrt import library (by file) last:
-# LINK resolves a reference that a library introduces by scanning forward from that library, so
-# the names only libcpmt asks for (fseek, _wfsopen in filebuf) must meet libucrtbase after it,
-# not before, or they fall through to msvcrt.dll and the module mixes CRTs. msvcrt.dll answers
-# only what ucrtbase lacks: operator new/delete, type_info and terminate, which the toolset keeps
-# in its static vcruntime and this tree does not carry for MSVC until sdk/lib/vcruntime grows
-# them. The libmsvcrt target would bring msvcrtex, whose mscmain.obj defines the __main that
+# msvcrt.dll answers only what ucrtbase lacks: operator new/delete, type_info and terminate, which
+# the toolset keeps in its static vcruntime and this tree does not carry for MSVC until
+# sdk/lib/vcruntime grows them. libmsvcrt_cxx (dll/win32/msvcrt) holds msvcrt.dll's mangled C++
+# exports alone, so no library order can hand a C name to msvcrt.dll: LINK resolves a reference a
+# library introduces by scanning forward from that library, and a module's own import list puts
+# libucrtbase ahead of the STL, where the names only libcpmt asks for (fseek, _wfsopen) never met it.
+# The libmsvcrt target itself would bring msvcrtex, whose mscmain.obj defines the __main that
 # vcstartup defines too: LNK2005 in every cppstl17 executable.
 target_link_libraries(cppstl17 INTERFACE msvc_stl chkstk cpprt msvc_stl_glue msvc_legacy_stdio oldnames
-    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>" libucrtbase "$<TARGET_FILE:libmsvcrt>")
+    "$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>>:vcstartup_dll>" libucrtbase libmsvcrt_cxx)
 set_target_properties(cppstl17 PROPERTIES INTERFACE_WITH_CXX_STL TRUE)
 # Our modules are built with _DLL (ucrt DLL linkage) but link the static STL: keep the STL
 # declarations non-dllimport and drop the RuntimeLibrary mismatch check against libcpmt.

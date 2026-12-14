@@ -477,33 +477,46 @@ ISecurityInformation_fnSetSecurity(struct ISecurityInformation *this,
 
     /* Replace all child object permission entries: the subkeys drop their own
        entries and inherit from this key, as on Windows. Replace owner on
-       subcontainers and objects: every subkey takes the new owner. */
-    if (((RequestedInformation & SI_RESET_DACL_TREE) &&
-         (SecurityInformation & DACL_SECURITY_INFORMATION)) ||
-        ((RequestedInformation & SI_OWNER_RECURSE) &&
-         (SecurityInformation & OWNER_SECURITY_INFORMATION)))
+       subcontainers and objects: every subkey takes the new owner. Only the
+       parts whose flag asks for it go down the tree; the rest is set on this
+       key alone. */
     {
-        ErrorCode = TreeResetNamedSecurityInfoW(obj->szRegKey,
-                                                SE_REGISTRY_KEY,
-                                                SecurityInformation,
-                                                Owner,
-                                                NULL,
-                                                Dacl,
-                                                NULL,
-                                                FALSE,
-                                                NULL,
-                                                ProgressInvokeNever,
-                                                NULL);
-    }
-    else
-    {
-        ErrorCode = SetNamedSecurityInfoW(obj->szRegKey,
-                                          SE_REGISTRY_KEY,
-                                          SecurityInformation,
-                                          Owner,
-                                          NULL,
-                                          Dacl,
-                                          NULL);
+        const SECURITY_INFORMATION DaclParts = DACL_SECURITY_INFORMATION |
+                                               PROTECTED_DACL_SECURITY_INFORMATION |
+                                               UNPROTECTED_DACL_SECURITY_INFORMATION;
+        SECURITY_INFORMATION TreeInformation = 0, KeyInformation;
+
+        if (RequestedInformation & SI_RESET_DACL_TREE)
+            TreeInformation |= SecurityInformation & DaclParts;
+        if (RequestedInformation & SI_OWNER_RECURSE)
+            TreeInformation |= SecurityInformation & OWNER_SECURITY_INFORMATION;
+        KeyInformation = SecurityInformation & ~TreeInformation;
+
+        ErrorCode = ERROR_SUCCESS;
+        if (KeyInformation != 0)
+        {
+            ErrorCode = SetNamedSecurityInfoW(obj->szRegKey,
+                                              SE_REGISTRY_KEY,
+                                              KeyInformation,
+                                              (KeyInformation & OWNER_SECURITY_INFORMATION) ? Owner : NULL,
+                                              NULL,
+                                              (KeyInformation & DACL_SECURITY_INFORMATION) ? Dacl : NULL,
+                                              NULL);
+        }
+        if (ErrorCode == ERROR_SUCCESS && TreeInformation != 0)
+        {
+            ErrorCode = TreeResetNamedSecurityInfoW(obj->szRegKey,
+                                                    SE_REGISTRY_KEY,
+                                                    TreeInformation,
+                                                    (TreeInformation & OWNER_SECURITY_INFORMATION) ? Owner : NULL,
+                                                    NULL,
+                                                    (TreeInformation & DACL_SECURITY_INFORMATION) ? Dacl : NULL,
+                                                    NULL,
+                                                    FALSE,
+                                                    NULL,
+                                                    ProgressInvokeNever,
+                                                    NULL);
+        }
     }
     RestorePrivileges(Token);
     if (ErrorCode == ERROR_SUCCESS)

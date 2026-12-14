@@ -8159,6 +8159,7 @@ static void test_ownerdata_icon_repaint(void)
 
 /* LVS_EX_INFOTIP: resting the pointer on an item asks the parent for the tip and shows it */
 static int infotip_requests, infotip_item;
+static BOOL infotip_empty; /* the parent leaves the tip empty (to set it later with LVM_SETINFOTIP) */
 
 static LRESULT WINAPI infotip_parent_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
@@ -8169,7 +8170,7 @@ static LRESULT WINAPI infotip_parent_proc(HWND hwnd, UINT message, WPARAM wParam
         infotip_item = tip->iItem;
         ok(tip->pszText != NULL && tip->cchTextMax > 0, "no tip buffer\n");
         ok(tip->iSubItem == 0, "subitem %d\n", tip->iSubItem);
-        if (tip->pszText && tip->cchTextMax > 8)
+        if (tip->pszText && tip->cchTextMax > 8 && !infotip_empty)
             wsprintfW(tip->pszText, L"tip %d", tip->iItem);
         return 0;
     }
@@ -8245,18 +8246,56 @@ static void test_infotip(void)
     SendMessageW(list, WM_MOUSELEAVE, 0, 0);
     ok(!(tooltip && IsWindowVisible(tooltip)), "tip still shown after the leave\n");
 
-    /* the application sets a tip itself */
+    /* the application sets item 0's tip itself: it is used at the next hover of that item, with no request */
     set.iItem = 0;
     set.pszText = (WCHAR *)L"set by the app";
     ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == TRUE, "LVM_SETINFOTIP failed\n");
+    ok(!(tooltip && IsWindowVisible(tooltip)), "tip shown by LVM_SETINFOTIP before a hover\n");
+    SetRect(&rc, LVIR_LABEL, 0, 0, 0);
+    SendMessageW(list, LVM_GETITEMRECT, 0, (LPARAM)&rc);
+    center.x = (rc.left + rc.right) / 2;
+    center.y = (rc.top + rc.bottom) / 2;
+    infotip_requests = 0;
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(infotip_requests == 0, "%d infotip requests for the item with a set tip\n", infotip_requests);
+    ok(tooltip && IsWindowVisible(tooltip), "set tip not shown at the hover\n");
     {
+        WCHAR shown[64] = { 0 };
         TTTOOLINFOW cur = { TTTOOLINFOW_V2_SIZE };
-        LRESULT has = tooltip ? SendMessageW(tooltip, TTM_GETCURRENTTOOL, 0, (LPARAM)&cur) : -1;
-        trace("infotip: after LVM_SETINFOTIP visible %d, current tool %Id (hwnd %p id %Iu flags %#x), tools %Id\n",
-              tooltip ? IsWindowVisible(tooltip) : -1, has, cur.hwnd, cur.uId, cur.uFlags,
-              tooltip ? SendMessageW(tooltip, TTM_GETTOOLCOUNT, 0, 0) : -1);
+        cur.lpszText = shown;
+        if (SendMessageW(tooltip, TTM_GETCURRENTTOOL, 0, (LPARAM)&cur))
+        {
+            cur.hwnd = list;
+            SendMessageW(tooltip, TTM_GETTEXTW, ARRAY_SIZE(shown), (LPARAM)&cur);
+            ok(!lstrcmpW(shown, L"set by the app"), "set tip shows %s\n", wine_dbgstr_w(shown));
+        }
     }
-    ok(tooltip && IsWindowVisible(tooltip), "tip not shown after LVM_SETINFOTIP\n");
+
+    /* used once: the next hover of the item asks the parent again */
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, 190));
+    ok(!(tooltip && IsWindowVisible(tooltip)), "set tip still shown off the item\n");
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(infotip_requests == 1, "%d infotip requests after the set tip was used\n", infotip_requests);
+    ok(infotip_item == 0, "tip asked for item %d\n", infotip_item);
+
+    /* the parent answered the hover with no text and sets the tip late: shown at once */
+    infotip_empty = TRUE;
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, 190));
+    SetRect(&rc, LVIR_LABEL, 0, 0, 0);
+    SendMessageW(list, LVM_GETITEMRECT, 1, (LPARAM)&rc);
+    center.x = (rc.left + rc.right) / 2;
+    center.y = (rc.top + rc.bottom) / 2;
+    SendMessageW(list, WM_MOUSEMOVE, 0, MAKELPARAM(center.x, center.y));
+    SendMessageW(list, WM_MOUSEHOVER, 0, MAKELPARAM(center.x, center.y));
+    ok(!(tooltip && IsWindowVisible(tooltip)), "tip shown for an empty answer\n");
+    set.iItem = 1;
+    set.pszText = (WCHAR *)L"late answer";
+    ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == TRUE, "late LVM_SETINFOTIP failed\n");
+    ok(tooltip && IsWindowVisible(tooltip), "late tip not shown for the hovered item\n");
+    infotip_empty = FALSE;
+
     set.iItem = 5;
     ok(SendMessageW(list, LVM_SETINFOTIP, 0, (LPARAM)&set) == FALSE, "LVM_SETINFOTIP accepted a bad item\n");
 

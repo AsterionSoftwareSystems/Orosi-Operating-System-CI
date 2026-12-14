@@ -1771,6 +1771,13 @@ static void ThemeDrawScrollBarsGrip(PDRAW_CONTEXT pcontext, RECT* prcCurrent)
 
     rcPart.top = rcPart.bottom - GetSystemMetrics(SM_CYHSCROLL);
 
+    /* overlay scroll bars leave the corner in the control's own color */
+    if (SCROLL_IsOverlay(pcontext))
+    {
+        SCROLL_FillOverlayBackground(pcontext, &rcPart);
+        return;
+    }
+
     FillRect(pcontext->hDC, &rcPart, GetSysColorBrush(COLOR_BTNFACE));
 
     hwndParent = GetParent(pcontext->hWnd);

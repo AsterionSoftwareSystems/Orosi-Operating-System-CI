@@ -317,6 +317,8 @@ BEGIN
     IDS_DARK "ダーク"
     IDS_TRANSPARENCY "透明効果"
     IDS_TRANSPARENCY_DESC "ガラスやアクリルの面に背後の内容が透けて表示されます"
+    IDS_THIN_SCROLLBARS "細いスクロール バー"
+    IDS_THIN_SCROLLBARS_DESC "エクスプローラーのスクロール バーを細く表示し、ポインターを合わせると広がります"
     IDS_VISUAL_EFFECTS "視覚効果"
     IDS_ANIMATIONS "アニメーション効果"
     IDS_ANIMATIONS_DESC "ウィンドウを開く、閉じる、最小化するときに動きを付けます"

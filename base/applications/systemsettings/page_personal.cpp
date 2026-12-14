@@ -20,6 +20,7 @@ extern "C"
 #define EXPLORER_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer"
 #define ADVANCED_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced"
 #define DESKTOP_KEY L"Control Panel\\Desktop"
+#define ACCESSIBILITY_KEY L"Control Panel\\Accessibility"
 /* The logon curtain's clock position; the same key and value logonuihost reads (gfx.h LUH_LOCK_KEY). */
 #define LOCK_SCREEN_KEY L"SOFTWARE\\Orosi\\LockScreen"
 

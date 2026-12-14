@@ -1434,6 +1434,58 @@ static void testRegStoreProperties(void)
         CertFreeCertificateContext(found);
     CertCloseStore(store, 0);
 
+    /* A store opened for reading refuses a property change with
+     * ERROR_ACCESS_DENIED and the context keeps what it had (Windows 11,
+     * checked with a restricted token on the computer's Root store).
+     */
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, CERT_STORE_READONLY_FLAG,
+     key);
+    ok(store != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    found = CertEnumCertificatesInStore(store, NULL);
+    ok(found != NULL, "expected the certificate in the read-only store\n");
+    SetLastError(0xdeadbeef);
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, 0, &blob);
+    ok(!ret && GetLastError() == ERROR_ACCESS_DENIED,
+     "expected ERROR_ACCESS_DENIED on a read-only store, got %d %08lx\n", ret,
+     GetLastError());
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(!ret, "expected no friendly name on the read-only store's context\n");
+    /* the same through a collection, as the user's Root store sees the
+     * computer's certificates
+     */
+    other = CertOpenStore(CERT_STORE_PROV_COLLECTION, 0, 0,
+     CERT_STORE_CREATE_NEW_FLAG, NULL);
+    ok(other != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    ret = CertAddStoreToCollection(other, store, 0, 0);
+    ok(ret, "CertAddStoreToCollection failed: %08lx\n", GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    found = CertEnumCertificatesInStore(other, NULL);
+    ok(found != NULL, "expected the certificate through the collection\n");
+    SetLastError(0xdeadbeef);
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, 0, &blob);
+    ok(!ret && GetLastError() == ERROR_ACCESS_DENIED,
+     "expected ERROR_ACCESS_DENIED through the collection, got %d %08lx\n",
+     ret, GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(other, 0);
+    CertCloseStore(store, 0);
+    /* and nothing reached the registry */
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    found = CertEnumCertificatesInStore(store, NULL);
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(!ret, "expected no friendly name in the registry after the refusals\n");
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+
     RegCloseKey(key);
     rc = RegOpenKeyExA(HKEY_CURRENT_USER, tempKey, 0, KEY_ALL_ACCESS, &key);
     if (!rc)

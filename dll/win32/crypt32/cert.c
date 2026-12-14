@@ -918,6 +918,9 @@ BOOL WINAPI CertSetCertificateContextProperty(PCCERT_CONTEXT pCertContext,
         SetLastError(E_INVALIDARG);
         return FALSE;
     }
+    if (!CRYPT_ContextPropertyWritable(&cert_from_ptr(pCertContext)->base,
+     CERT_STORE_CERTIFICATE_CONTEXT, dwPropId))
+        return FALSE;
     ret = CertContext_SetProperty(cert_from_ptr(pCertContext), dwPropId, dwFlags,
      pvData);
     if (ret)

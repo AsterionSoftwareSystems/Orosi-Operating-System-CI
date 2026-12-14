@@ -353,6 +353,7 @@ typedef struct tagLISTVIEW_INFO
   INT nMinItemHeight;      /* LVM_OROSI_SETMINITEMHEIGHT: minimum report row height, 0 = none */
   INT nReportTopGap;       /* LVM_OROSI_SETREPORTTOPGAP: space under the header, 0 = none */
   INT nRowBandInset;       /* LVM_OROSI_SETROWBANDINSET: vertical inset of the report row band */
+  BOOL bFocusFrame;        /* LVM_OROSI_SETFOCUSFRAME: text-color focus frame, selected items too */
   BOOL redraw;             /* WM_SETREDRAW switch */
 
   /* misc */
@@ -1977,15 +1978,23 @@ static void LISTVIEW_DrawThemedFocus(const LISTVIEW_INFO *infoPtr, HDC hdc, cons
 
     if (!infoPtr->bFocus || infoPtr->nFocusedItem < 0 || IsRectEmpty(rc)) return;
     if (SendMessageW(infoPtr->hwndSelf, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS) return;
-    if (LISTVIEW_GetItemState(infoPtr, infoPtr->nFocusedItem, LVIS_SELECTED)) return;
-    if (FAILED(GetThemeColor(GetWindowTheme(infoPtr->hwndSelf), LVP_LISTITEM, LISS_HOT,
-                             TMT_BORDERCOLOR, &color)))
-        color = GetSysColor(COLOR_HIGHLIGHT);
+    if (infoPtr->bFocusFrame)
+        color = infoPtr->clrText == CLR_DEFAULT ? comctl32_color.clrWindowText : infoPtr->clrText;
+    else
+    {
+        if (LISTVIEW_GetItemState(infoPtr, infoPtr->nFocusedItem, LVIS_SELECTED)) return;
+        if (FAILED(GetThemeColor(GetWindowTheme(infoPtr->hwndSelf), LVP_LISTITEM, LISS_HOT,
+                                 TMT_BORDERCOLOR, &color)))
+            color = GetSysColor(COLOR_HIGHLIGHT);
+    }
 
     hPen = CreatePen(PS_SOLID, 1, color);
     hOldPen = SelectObject(hdc, hPen);
     hOldBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    Rectangle(hdc, rc->left, rc->top, rc->right, rc->bottom);
+    if (infoPtr->bFocusFrame)
+        RoundRect(hdc, rc->left, rc->top, rc->right, rc->bottom, 3, 3);
+    else
+        Rectangle(hdc, rc->left, rc->top, rc->right, rc->bottom);
     SelectObject(hdc, hOldBrush);
     SelectObject(hdc, hOldPen);
     DeleteObject(hPen);
@@ -5680,6 +5689,8 @@ static void LISTVIEW_DrawItemPart(LISTVIEW_INFO *infoPtr, LVITEMW *item, const N
                     }
                 }
                 rcSelect.right = rcBox.right;
+                if (infoPtr->bFocusFrame && rcSelect.left > rcBox.left)
+                    rcSelect.left = rcBox.left;
                 InflateRect(&rcSelect, 0, -infoPtr->nRowBandInset);
             }
             infoPtr->rcFocus = rcSelect;
@@ -12605,6 +12616,14 @@ static LRESULT LISTVIEW_SetRowBandInset(LISTVIEW_INFO *infoPtr, INT inset)
     return 0;
 }
 
+static LRESULT LISTVIEW_SetFocusFrame(LISTVIEW_INFO *infoPtr, BOOL frame)
+{
+    infoPtr->bFocusFrame = !!frame;
+    if (infoPtr->nFocusedItem >= 0)
+        LISTVIEW_InvalidateItem(infoPtr, infoPtr->nFocusedItem);
+    return 0;
+}
+
 static LRESULT LISTVIEW_SetRedraw(LISTVIEW_INFO *infoPtr, BOOL redraw)
 {
     TRACE("old=%d, new=%d\n", infoPtr->redraw, redraw);
@@ -14188,6 +14207,9 @@ LISTVIEW_WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
   case LVM_OROSI_SETROWBANDINSET:
     return LISTVIEW_SetRowBandInset(infoPtr, (INT)wParam);
+
+  case LVM_OROSI_SETFOCUSFRAME:
+    return LISTVIEW_SetFocusFrame(infoPtr, (BOOL)wParam);
 
   case WM_SETREDRAW:
     return LISTVIEW_SetRedraw(infoPtr, (BOOL)wParam);

@@ -920,6 +920,9 @@ BOOL WINAPI CertSetCertificateContextProperty(PCCERT_CONTEXT pCertContext,
     }
     ret = CertContext_SetProperty(cert_from_ptr(pCertContext), dwPropId, dwFlags,
      pvData);
+    if (ret)
+        CRYPT_ContextPropertyChanged(&cert_from_ptr(pCertContext)->base,
+         CERT_STORE_CERTIFICATE_CONTEXT, dwPropId, dwFlags, pvData);
     TRACE("returning %d\n", ret);
     return ret;
 }

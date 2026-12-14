@@ -1351,6 +1351,101 @@ static void testRegStore(void)
     }
 }
 
+/* A property set on a certificate of a registry store is in the registry at
+ * once: another handle on the key sees it, and so does a reopen after close.
+ */
+static void testRegStoreProperties(void)
+{
+    static const char tempKey[] = "Software\\Wine\\CryptTempProps";
+    static const WCHAR friendly[] = L"winetest friendly name";
+    HKEY key = NULL;
+    LONG rc;
+    HCERTSTORE store, other;
+    PCCERT_CONTEXT cert = NULL, found;
+    CRYPT_DATA_BLOB blob;
+    WCHAR name[64];
+    DWORD size;
+    BOOL ret;
+
+    rc = RegCreateKeyExA(HKEY_CURRENT_USER, tempKey, 0, NULL, 0, KEY_ALL_ACCESS,
+     NULL, &key, NULL);
+    ok(!rc, "RegCreateKeyExA failed: %ld\n", rc);
+    if (rc)
+        return;
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    ok(store != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    ret = CertAddEncodedCertificateToStore(store, X509_ASN_ENCODING, bigCert,
+     sizeof(bigCert), CERT_STORE_ADD_ALWAYS, &cert);
+    ok(ret && cert, "CertAddEncodedCertificateToStore failed: %08lx\n",
+     GetLastError());
+    blob.pbData = (BYTE *)friendly;
+    blob.cbData = sizeof(friendly);
+    ret = CertSetCertificateContextProperty(cert, CERT_FRIENDLY_NAME_PROP_ID, 0,
+     &blob);
+    ok(ret, "CertSetCertificateContextProperty failed: %08lx\n", GetLastError());
+
+    /* another handle on the same key, while the first store is still open */
+    other = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    ok(other != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    found = CertEnumCertificatesInStore(other, NULL);
+    ok(found != NULL, "expected the certificate in the second handle\n");
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(ret, "expected the friendly name through the second handle: %08lx\n",
+     GetLastError());
+    if (ret)
+        ok(!lstrcmpW(name, friendly), "unexpected friendly name %s\n",
+         wine_dbgstr_w(name));
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(other, 0);
+
+    CertFreeCertificateContext(cert);
+    CertCloseStore(store, 0);
+
+    /* and after a close and a reopen */
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    ok(store != NULL, "CertOpenStore failed: %08lx\n", GetLastError());
+    found = CertEnumCertificatesInStore(store, NULL);
+    ok(found != NULL, "expected the certificate after reopening\n");
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(ret, "expected the friendly name after reopening: %08lx\n",
+     GetLastError());
+    if (ret)
+        ok(!lstrcmpW(name, friendly), "unexpected friendly name %s\n",
+         wine_dbgstr_w(name));
+    /* removing the property is persistent too */
+    ret = found && CertSetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, 0, NULL);
+    ok(ret, "CertSetCertificateContextProperty failed: %08lx\n", GetLastError());
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+    store = CertOpenStore(CERT_STORE_PROV_REG, 0, 0, 0, key);
+    found = CertEnumCertificatesInStore(store, NULL);
+    size = sizeof(name);
+    ret = found && CertGetCertificateContextProperty(found,
+     CERT_FRIENDLY_NAME_PROP_ID, name, &size);
+    ok(!ret, "expected no friendly name after removing it\n");
+    if (found)
+        CertFreeCertificateContext(found);
+    CertCloseStore(store, 0);
+
+    RegCloseKey(key);
+    rc = RegOpenKeyExA(HKEY_CURRENT_USER, tempKey, 0, KEY_ALL_ACCESS, &key);
+    if (!rc)
+    {
+        RegDeleteKeyA(key, "Certificates");
+        RegDeleteKeyA(key, "CRLs");
+        RegDeleteKeyA(key, "CTLs");
+        RegCloseKey(key);
+    }
+    RegDeleteKeyA(HKEY_CURRENT_USER, tempKey);
+}
+
 static void testSystemRegStore(void)
 {
     HCERTSTORE store, memStore;
@@ -3852,6 +3947,7 @@ START_TEST(store)
     testStoresInCollection();
 
     testRegStore();
+    testRegStoreProperties();
     testRegStoreSavedCerts();
 
     testSystemRegStore();

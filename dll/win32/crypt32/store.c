@@ -449,6 +449,45 @@ static WINECRYPT_CERTSTORE *CRYPT_MemOpenStore(HCRYPTPROV hCryptProv,
     return (WINECRYPT_CERTSTORE*)store;
 }
 
+/* The public hCertStore of a context is the store it was handed out from: a
+ * provider store for its own contexts, a collection for a link whose linked
+ * context belongs to the child.  Walk the links down to the provider store.
+ */
+void CRYPT_ContextPropertyChanged(context_t *context, DWORD contextType,
+ DWORD dwPropId, DWORD dwFlags, const void *pvData)
+{
+    while (context)
+    {
+        WINECRYPT_CERTSTORE *store = NULL;
+
+        switch (contextType)
+        {
+        case CERT_STORE_CERTIFICATE_CONTEXT:
+            store = ((PCCERT_CONTEXT)context_ptr(context))->hCertStore;
+            break;
+        case CERT_STORE_CRL_CONTEXT:
+            store = ((PCCRL_CONTEXT)context_ptr(context))->hCertStore;
+            break;
+        case CERT_STORE_CTL_CONTEXT:
+            store = ((PCCTL_CONTEXT)context_ptr(context))->hCertStore;
+            break;
+        }
+        if (store && store->dwMagic == WINE_CRYPTCERTSTORE_MAGIC &&
+         store->type == StoreTypeProvider)
+        {
+            /* The change stays in memory when the store cannot write it: the
+             * caller's set succeeded, so only warn.
+             */
+            if (!CRYPT_ProvStoreContextPropertyChanged(store, contextType,
+             context_ptr(context), dwPropId, dwFlags, pvData))
+                WARN("store %p did not write property %lu of %p: %08lx\n",
+                 store, dwPropId, context, GetLastError());
+            return;
+        }
+        context = context->linked;
+    }
+}
+
 static WINECRYPT_CERTSTORE *CRYPT_SysRegOpenStoreW(HCRYPTPROV hCryptProv,
  DWORD dwFlags, const void *pvPara)
 {

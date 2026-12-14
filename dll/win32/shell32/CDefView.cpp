@@ -5391,8 +5391,9 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
                 static const DWORD pids[] = { PID_STG_STORAGETYPE, PID_STG_WRITETIME, PID_STG_SIZE };
                 WCHAR composed[INFOTIPSIZE];
                 UINT used = 0;
+                BOOL full = FALSE;
                 composed[0] = UNICODE_NULL;
-                for (UINT k = 0; k < _countof(pids) && m_pSF2Parent; ++k)
+                for (UINT k = 0; k < _countof(pids) && m_pSF2Parent && !full; ++k)
                 {
                     for (UINT foldCol = 0; foldCol < 64; ++foldCol)
                     {
@@ -5409,13 +5410,16 @@ LRESULT CDefView::OnNotify(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandl
                             FAILED(GetDetailsByFolderColumn(pidl, foldCol, sdValue)) ||
                             FAILED(StrRetToStrNW(value, _countof(value), &sdValue.str, pidl)) || !value[0])
                             break;
-                        if (used)
-                            used += wsprintfW(composed + used, L"\n");
-                        used += wsprintfW(composed + used, L"%s: %s", name, value);
+                        if (FAILED(StringCchPrintfW(composed + used, _countof(composed) - used,
+                                                    used ? L"\n%s: %s" : L"%s: %s", name, value)))
+                        {
+                            composed[used] = UNICODE_NULL; // the row does not fit: keep the rows so far
+                            full = TRUE;
+                        }
+                        else
+                            used = lstrlenW(composed);
                         break;
                     }
-                    if (used > _countof(composed) - MAX_PATH - 80)
-                        break;
                 }
                 if (composed[0])
                     SHStrDupW(composed, &text);

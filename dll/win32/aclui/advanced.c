@@ -623,6 +623,15 @@ AdvUpdateButtons(IN PADV_DIALOG ad)
     EnableWindow(GetDlgItem(hPage, IDC_ADV_INHERITANCE), ad->CanEdit);
 
     EnableWindow(GetDlgItem(ad->hDlg, IDC_ADV_APPLY), ad->Dirty || ad->OwnerDirty || AdvResetTree(ad));
+
+    /* a button that just went grey (Apply after applying, Remove after removing) leaves no focus,
+       and Esc and Tab would stop working: give it to the entry list */
+    {
+        HWND hFocus = GetFocus();
+        if ((hFocus == NULL && GetActiveWindow() == ad->hDlg) ||
+            (hFocus != NULL && !IsWindowEnabled(hFocus) && IsChild(ad->hDlg, hFocus)))
+            SendMessageW(ad->hDlg, WM_NEXTDLGCTL, (WPARAM)GetDlgItem(hPage, IDC_ADV_LIST), TRUE);
+    }
 }
 
 /* own deny, own allow, inherited: the order Windows keeps */

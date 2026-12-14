@@ -137,6 +137,9 @@ struct GROUPTEXT
     WCHAR Text[96];
 };
 
+/* One item's value of the property column being sorted (see CDefView::BuildPropSortCache) */
+struct DEFVIEW_PROPSORTITEM { LPARAM Pidl; PROPVARIANT Value; BOOL Folder; };
+
 struct PERSISTCOLUMNS
 {
     enum { MAXCOUNT = 100 };
@@ -411,6 +414,8 @@ private:
     HDPA                      m_PropColumns;        // PROPERTYKEY* of the property-backed columns (folder column PROPCOL_FLAG | index)
     PIDLIST_ABSOLUTE          m_PropCachePidl;      // the item whose property store is cached
     CComPtr<IPropertyStore>   m_PropCacheStore;
+    DEFVIEW_PROPSORTITEM     *m_PropSort;          // values of the sorted property, one per item, by pidl (while sorting)
+    UINT                      m_PropSortCount;
     LISTVIEW_SORT_INFO        m_sortInfo;
     INT                       m_GroupFolderCol;     // Folder column the items are grouped by, -1 for none
     INT8                      m_GroupDir;           // 1 ascending, -1 descending
@@ -549,6 +554,9 @@ private:
     HRESULT GetItemPropertyStore(PCUITEMID_CHILD pidl, IPropertyStore **ppStore);
     HRESULT GetPropColumnDetails(PCUITEMID_CHILD pidl, UINT FoldCol, SHELLDETAILS &sd);
     int ComparePropColumn(PCUITEMID_CHILD pidl1, PCUITEMID_CHILD pidl2);
+    BOOL BuildPropSortCache();
+    void FreePropSortCache();
+    const DEFVIEW_PROPSORTITEM *FindPropSortItem(PCUITEMID_CHILD pidl) const;
     void GetColumnMenuOrder(UINT *order, UINT *pcount);
     HRESULT _DoFolderViewCB(UINT uMsg, WPARAM wParam, LPARAM lParam);
     HRESULT _GetSnapToGrid();
@@ -1065,6 +1073,8 @@ CDefView::CDefView() :
     m_ListToFolderColMap = DPA_Create(0);
     m_PropColumns = DPA_Create(0);
     m_PropCachePidl = NULL;
+    m_PropSort = NULL;
+    m_PropSortCount = 0;
     m_hMyComputerIcon = LoadIconW(shell32_hInstance, MAKEINTRESOURCEW(IDI_SHELL_COMPUTER_DESKTOP));
 }
 
@@ -2376,7 +2386,7 @@ INT CALLBACK CDefView::ListViewCompareItems(LPARAM lParam1, LPARAM lParam2, LPAR
     CDefView *pThis = reinterpret_cast<CDefView*>(lpData);
 
     if (IsPropColumn((UINT)pThis->m_sortInfo.FolderColumn))
-        return pThis->ComparePropColumn(pidl1, pidl2) * pThis->m_sortInfo.Direction;
+        return pThis->ComparePropColumn(pidl1, pidl2); // applies the direction itself
 
     HRESULT hres = pThis->m_pSFParent->CompareIDs(pThis->m_sortInfo.FolderColumn, pidl1, pidl2);
     if (FAILED_UNEXPECTEDLY(hres))
@@ -2435,7 +2445,63 @@ BOOL CDefView::_Sort(int Col)
 
     m_sortInfo.FolderColumn = MapListColumnToFolderColumn(m_sortInfo.ListColumn);
     ASSERT(m_sortInfo.Direction == 1 || m_sortInfo.Direction == -1);
-    return m_ListView.SortItems(ListViewCompareItems, this);
+    // A property column: read every item's value once (one property store each)
+    // before the sort, instead of two stores per comparison
+    BOOL propSort = IsPropColumn((UINT)m_sortInfo.FolderColumn) && BuildPropSortCache();
+    BOOL sorted = m_ListView.SortItems(ListViewCompareItems, this);
+    if (propSort)
+        FreePropSortCache();
+    return sorted;
+}
+
+static int CALLBACK ComparePropSortItems(const void *a, const void *b)
+{
+    LPARAM pa = ((const DEFVIEW_PROPSORTITEM *)a)->Pidl, pb = ((const DEFVIEW_PROPSORTITEM *)b)->Pidl;
+    return pa < pb ? -1 : pa > pb ? 1 : 0;
+}
+
+BOOL CDefView::BuildPropSortCache()
+{
+    const PROPERTYKEY *key = PropColumnKey((UINT)m_sortInfo.FolderColumn);
+    int count = m_ListView.GetItemCount();
+    FreePropSortCache();
+    if (!key || count <= 0)
+        return FALSE;
+    m_PropSort = (DEFVIEW_PROPSORTITEM *)LocalAlloc(LPTR, count * sizeof(DEFVIEW_PROPSORTITEM));
+    if (!m_PropSort)
+        return FALSE;
+    for (int i = 0; i < count; ++i)
+    {
+        DEFVIEW_PROPSORTITEM &item = m_PropSort[m_PropSortCount];
+        PCUITEMID_CHILD pidl = _PidlByItem(i);
+        if (!pidl)
+            continue;
+        item.Pidl = (LPARAM)pidl;
+        PropVariantInit(&item.Value);
+        SFGAOF attrs = SFGAO_FOLDER;
+        item.Folder = SUCCEEDED(m_pSFParent->GetAttributesOf(1, &pidl, &attrs)) && (attrs & SFGAO_FOLDER);
+        CComPtr<IPropertyStore> pStore;
+        if (SUCCEEDED(GetItemPropertyStore(pidl, &pStore)))
+            pStore->GetValue(*key, &item.Value);
+        ++m_PropSortCount;
+    }
+    qsort(m_PropSort, m_PropSortCount, sizeof(DEFVIEW_PROPSORTITEM), ComparePropSortItems);
+    return TRUE;
+}
+
+void CDefView::FreePropSortCache()
+{
+    for (UINT i = 0; i < m_PropSortCount; ++i)
+        PropVariantClear(&m_PropSort[i].Value);
+    LocalFree(m_PropSort);
+    m_PropSort = NULL;
+    m_PropSortCount = 0;
+}
+
+const DEFVIEW_PROPSORTITEM *CDefView::FindPropSortItem(PCUITEMID_CHILD pidl) const
+{
+    DEFVIEW_PROPSORTITEM probe = { (LPARAM)pidl };
+    return (const DEFVIEW_PROPSORTITEM *)bsearch(&probe, m_PropSort, m_PropSortCount, sizeof(DEFVIEW_PROPSORTITEM), ComparePropSortItems);
 }
 
 /*************************************************************************
@@ -4263,7 +4329,9 @@ HRESULT CDefView::ShowChooseDetails()
             for (UINT i = 0; i < count; ++i)
             {
                 int foldCol = entries[i].FolderColumn;
-                if (foldCol < 0 && entries[i].HasKey)
+                // Only a checked property becomes a column: the table (and the PropCols
+                // stream) holds what the view shows, not every listed property
+                if (foldCol < 0 && entries[i].HasKey && entries[i].Shown)
                     foldCol = FindOrAddPropColumn(entries[i].Key);
                 if (entries[i].Shown && foldCol >= 0)
                     cols[n++] = MAKELONG(foldCol, min(entries[i].Width, 0xffffu));
@@ -4418,25 +4486,20 @@ HRESULT CDefView::GetPropColumnDetails(PCUITEMID_CHILD pidl, UINT FoldCol, SHELL
     return SHStrDupW(L"", &sd.str.pOleStr);
 }
 
-/* Sort by a property column: the values themselves, empty ones last */
+/* Sort by a property column, from the values cached for this sort: folders before files and
+   items without the property last whatever the direction, the direction between values only,
+   as Windows orders. Without the cache (no store, no items) the order is left alone. */
 int CDefView::ComparePropColumn(PCUITEMID_CHILD pidl1, PCUITEMID_CHILD pidl2)
 {
-    const PROPERTYKEY *key = PropColumnKey((UINT)m_sortInfo.FolderColumn);
-    if (!key)
+    const DEFVIEW_PROPSORTITEM *a = FindPropSortItem(pidl1), *b = FindPropSortItem(pidl2);
+    if (!a || !b)
         return 0;
-    PROPVARIANT pv1, pv2;
-    PropVariantInit(&pv1);
-    PropVariantInit(&pv2);
-    CComPtr<IPropertyStore> pStore;
-    if (SUCCEEDED(GetItemPropertyStore(pidl1, &pStore)))
-        pStore->GetValue(*key, &pv1);
-    pStore.Release();
-    if (SUCCEEDED(GetItemPropertyStore(pidl2, &pStore)))
-        pStore->GetValue(*key, &pv2);
-    int result = PropVariantCompareEx(pv1, pv2, PVCU_DEFAULT, PVCF_TREATEMPTYASGREATERTHAN);
-    PropVariantClear(&pv1);
-    PropVariantClear(&pv2);
-    return result;
+    if (a->Folder != b->Folder)
+        return a->Folder ? -1 : 1;
+    BOOL emptyA = a->Value.vt == VT_EMPTY, emptyB = b->Value.vt == VT_EMPTY;
+    if (emptyA || emptyB)
+        return emptyA == emptyB ? 0 : emptyA ? 1 : -1;
+    return PropVariantCompareEx(a->Value, b->Value, PVCU_DEFAULT, PVCF_DEFAULT) * m_sortInfo.Direction;
 }
 
 LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
@@ -4444,6 +4507,7 @@ LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
     const UINT maxItems = 15; // Feels about right
     const UINT idMore = 0x1337;
     UINT idFirst = idMore + 1, idLast = idFirst;
+    UINT foldColOfId[maxItems] = { 0 };
     UINT lastValidListCol = 0; // Keep track of where the new column should be inserted
     POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
     HWND hWndHdr = ListView_GetHeader(m_ListView.m_hWnd);
@@ -4486,6 +4550,7 @@ LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
 
         if (AppendMenuItem(hMenu, mf, idLast, buf, lastValidListCol + 1))
         {
+            foldColOfId[idLast - idFirst] = foldCol; // ids are dense, folder columns may be skipped
             idLast++;
             if (SUCCEEDED(listCol))
                 lastValidListCol = listCol;
@@ -4539,9 +4604,9 @@ LRESULT CDefView::DoColumnContextMenu(LPARAM lParam)
             ColumnListChanged();
         }
     }
-    else if (idCmd)
+    else if (idCmd >= idFirst && idCmd < idLast)
     {
-        UINT foldCol = idCmd - idFirst;
+        UINT foldCol = foldColOfId[idCmd - idFirst];
         HRESULT listCol = MapFolderColumnToListColumn(foldCol);
         if (SUCCEEDED(listCol))
         {

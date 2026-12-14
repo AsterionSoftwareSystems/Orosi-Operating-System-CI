@@ -107,10 +107,22 @@ HICON findIcon(){ // Find Certificates: the certificate with a magnifier in fron
         for(int i=0;i<px*px;++i)p[i]=(p[i]&0x00FFFFFF)==key?0:(p[i]|0xFF000000); // what the key still covers is transparent
         ICONINFO ii{TRUE,0,0,mask,color};out=CreateIconIndirect(&ii);}
     if(mask)DeleteObject(mask);if(color)DeleteObject(color);if(dc)DeleteDC(dc);if(!out){out=cert;cert=nullptr;}if(cert)DestroyIcon(cert);return out;}
-Row certificateRow(PCCERT_CONTEXT cert,const wchar_t* system){DWORD size=20;std::vector<BYTE> hash(size);
+// Status column: R marks a certificate this process cannot change, as Windows 11 does: it sits in a physical store of the logical one
+// (the computers registry store, the auto-update roots) that cannot be opened for writing here. The logical store is a collection, so
+// the physical stores are opened one by one: those that refuse a write open contribute their certificates. A remote computer marks none.
+Hashes readOnlyCertificates(const Target& t,const wchar_t* system){Hashes out;if(!t.machine.empty())return out;
+    struct Physical{DWORD location;const wchar_t* name;};std::vector<Physical> physical;
+    if(!t.machineCertificates)physical.push_back({CERT_SYSTEM_STORE_CURRENT_USER,system});physical.push_back({CERT_SYSTEM_STORE_LOCAL_MACHINE,system});
+    if(!_wcsicmp(system,L"Root")){if(!t.machineCertificates)physical.push_back({CERT_SYSTEM_STORE_CURRENT_USER,L"AuthRoot"});physical.push_back({CERT_SYSTEM_STORE_LOCAL_MACHINE,L"AuthRoot"});}
+    for(auto& p:physical){HCERTSTORE w=CertOpenStore(CERT_STORE_PROV_SYSTEM_REGISTRY_W,0,0,p.location|CERT_STORE_OPEN_EXISTING_FLAG,p.name);if(w){CertCloseStore(w,0);continue;} // writable: nothing to mark
+        if(GetLastError()==ERROR_FILE_NOT_FOUND)continue;HCERTSTORE r=CertOpenStore(CERT_STORE_PROV_SYSTEM_REGISTRY_W,0,0,p.location|CERT_STORE_OPEN_EXISTING_FLAG|CERT_STORE_READONLY_FLAG,p.name);if(!r)continue;
+        PCCERT_CONTEXT c=nullptr;while((c=CertEnumCertificatesInStore(r,c))!=nullptr){BYTE h[20];DWORD n=20;if(CertGetCertificateContextProperty(c,CERT_SHA1_HASH_PROP_ID,h,&n))out.emplace_back(h,h+n);}CertCloseStore(r,0);}
+    return out;}
+Row certificateRow(PCCERT_CONTEXT cert,const wchar_t* system,const Hashes* readOnly){DWORD size=20;std::vector<BYTE> hash(size);
     wincheck(CertGetCertificateContextProperty(cert,CERT_SHA1_HASH_PROP_ID,hash.data(),&size)!=FALSE,L"Certificate identity");hash.resize(size);
+    bool ro=readOnly&&std::find(readOnly->begin(),readOnly->end(),hash)!=readOnly->end();
     Text to=displayName(cert,false),by=displayName(cert,true);Row r{to,system,by,std::move(hash)};
-    r.cells={to,by,date(cert->pCertInfo->NotAfter),purposes(cert),friendlyName(cert),Text{},templateName(cert)};return r;}
+    r.cells={to,by,date(cert->pCertInfo->NotAfter),purposes(cert),friendlyName(cert),Text(ro?L"R":L""),templateName(cert)};return r;}
 Row crlRow(PCCRL_CONTEXT crl,const wchar_t* system){Text by=nameOf(crl->pCrlInfo->Issuer);DWORD size=20;std::vector<BYTE> hash(size);
     if(CertGetCRLContextProperty(crl,CERT_SHA1_HASH_PROP_ID,hash.data(),&size))hash.resize(size);else hash.clear();Row r{by,Text(L"crl:")+system,Text{},std::move(hash)};
     r.cells={by,date(crl->pCrlInfo->ThisUpdate),date(crl->pCrlInfo->NextUpdate)};return r;}
@@ -162,7 +174,7 @@ bool paste(HWND owner,const Target& t,const Text& category){Text dest=systemOf(c
 const wchar_t* tooltip(int id){switch(id){case Cut:return L"Cut";case Copy:return L"Copy";case Delete:return L"Delete";case Properties:return L"Properties";default:return L"";}}
 // Properties, General page (162): friendly name, description, the certificate purposes (the enhanced key usage property)
 namespace {
-struct Props{const Target* t;const Row* row;bool changed=false;std::vector<std::string> oids;};
+struct Props{const Target* t;const Row* row;bool changed=false;std::vector<std::string> oids;bool readOnly=false;}; // readOnly: Status R, the pages show and do not write
 struct Entry{const wchar_t* caption;const wchar_t* prompt;Text* value;bool oid;};
 INT_PTR CALLBACK entryProc(HWND h,UINT m,WPARAM w,LPARAM l){auto e=reinterpret_cast<Entry*>(GetWindowLongPtrW(h,DWLP_USER));
     if(m==WM_INITDIALOG){SetWindowLongPtrW(h,DWLP_USER,l);e=reinterpret_cast<Entry*>(l);SetWindowTextW(h,e->caption);SetDlgItemTextW(h,60,e->prompt);SetDlgItemTextW(h,61,e->value->c_str());return TRUE;}
@@ -219,13 +231,15 @@ INT_PTR CALLBACK listPageProc(HWND h,UINT m,WPARAM w,LPARAM l){auto lp=reinterpr
         try{Store s{open(*lp->p->t,lp->p->row->type,false)};Cert c{byHash(s.h,lp->p->row->identity)};auto blob=propertyBlob(c.p,pageProperty(lp->page));
             lp->items=lp->page==165?crossPoints(blob):lp->page==166?ocspUrls(blob):evPolicies(blob);
             if(lp->page==166){auto off=propertyBlob(c.p,CERT_CA_DISABLE_CRL_PROP_ID);lp->crlOff=!off.empty()&&(off.size()<4||*reinterpret_cast<const DWORD*>(off.data())!=0);CheckDlgButton(h,66,lp->crlOff?BST_CHECKED:BST_UNCHECKED);}}
-        catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);}fillListPage(h,*lp);return TRUE;}
+        catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);}fillListPage(h,*lp);
+        if(lp->p->readOnly)for(int id:{61,62,64,65,66})EnableWindow(GetDlgItem(h,id),FALSE);return TRUE;} // R: the page shows and does not write
     if(m==WM_COMMAND){int id=LOWORD(w);HWND box=GetDlgItem(h,61);int sel=int(SendMessageW(box,LB_GETCURSEL,0,0));bool oid=lp->page==167;
         if(id==61&&HIWORD(w)==LBN_SELCHANGE){EnableWindow(GetDlgItem(h,64),sel>=0);return TRUE;}
         if(id==66){lp->crlOff=IsDlgButtonChecked(h,66)==BST_CHECKED;PropSheet_Changed(GetParent(h),h);return TRUE;}
         if(id==62){wchar_t buf[1024]{};GetDlgItemTextW(h,65,buf,1024);Text v=buf;if(!validEntry(h,v,oid,oid?L"Add OID":L"Add URL"))return TRUE;
             if(std::find(lp->items.begin(),lp->items.end(),v)==lp->items.end()){lp->items.push_back(v);fillListPage(h,*lp);PropSheet_Changed(GetParent(h),h);}SetDlgItemTextW(h,65,L"");return TRUE;}
         if(id==64&&sel>=0&&size_t(sel)<lp->items.size()){lp->items.erase(lp->items.begin()+sel);fillListPage(h,*lp);PropSheet_Changed(GetParent(h),h);return TRUE;}}
+    if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY&&lp->p->readOnly){SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);return TRUE;}
     if(m==WM_NOTIFY&&reinterpret_cast<NMHDR*>(l)->code==PSN_APPLY){try{Store s{open(*lp->p->t,lp->p->row->type,true)};Cert c{byHash(s.h,lp->p->row->identity)};DWORD id=pageProperty(lp->page);
             if(lp->items.empty())CertSetCertificateContextProperty(c.p,id,0,nullptr);
             else{auto blob=lp->page==165?crossPointsBlob(lp->items):lp->page==166?ocspBlob(lp->items):evBlob(lp->items);CRYPT_DATA_BLOB d{DWORD(blob.size()),blob.data()};wincheck(CertSetCertificateContextProperty(c.p,id,0,&d)!=FALSE,L"Set certificate property");}
@@ -247,7 +261,8 @@ INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM w,LPARAM l){auto p=reinterpret
         try{Store s{open(*p->t,p->row->type,false)};Cert c{byHash(s.h,p->row->identity)};
             SetDlgItemTextW(h,70,property(c.p,CERT_FRIENDLY_NAME_PROP_ID).c_str());SetDlgItemTextW(h,71,property(c.p,CERT_DESCRIPTION_PROP_ID).c_str());
             bool found=false;auto prop=usages(c.p,CERT_FIND_PROP_ONLY_ENHKEY_USAGE_FLAG,found);int radio=!found?72:prop.empty()?73:74;CheckRadioButton(h,72,74,radio);
-            fillPurposes(list,*p,c.p,prop,radio==74);EnableWindow(list,radio==74);EnableWindow(GetDlgItem(h,76),radio==74);}
+            fillPurposes(list,*p,c.p,prop,radio==74);EnableWindow(list,radio==74);EnableWindow(GetDlgItem(h,76),radio==74);
+            if(p->readOnly)for(int id:{72,73,74,75,76})EnableWindow(GetDlgItem(h,id),FALSE);}
         catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);}return TRUE;}
     if(m==WM_COMMAND&&LOWORD(w)>=72&&LOWORD(w)<=74){EnableWindow(GetDlgItem(h,75),LOWORD(w)==74);EnableWindow(GetDlgItem(h,76),LOWORD(w)==74);PropSheet_Changed(GetParent(h),h);return TRUE;}
     if(m==WM_COMMAND&&LOWORD(w)==76){Text oid;if(!entryDialog(h,L"Add Purpose",L"Add the object identifier (OID) for the certificate purpose you want to add:",oid,true))return TRUE;
@@ -256,6 +271,7 @@ INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM w,LPARAM l){auto p=reinterpret
     if(m==WM_COMMAND&&(LOWORD(w)==70||LOWORD(w)==71)&&HIWORD(w)==EN_CHANGE){PropSheet_Changed(GetParent(h),h);return TRUE;}
     if(m==WM_NOTIFY){auto n=reinterpret_cast<NMHDR*>(l);
         if(n->idFrom==75&&n->code==LVN_ITEMCHANGED){auto c=reinterpret_cast<NMLISTVIEW*>(l);if((c->uChanged&LVIF_STATE)&&((c->uNewState^c->uOldState)&LVIS_STATEIMAGEMASK))PropSheet_Changed(GetParent(h),h);return TRUE;}
+        if(n->code==PSN_APPLY&&p->readOnly){SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_NOERROR);return TRUE;} // nothing is written for an R certificate, as on Windows
         if(n->code==PSN_APPLY){try{Store s{open(*p->t,p->row->type,true)};Cert c{byHash(s.h,p->row->identity)};wchar_t a[256]{},b[1024]{};GetDlgItemTextW(h,70,a,256);GetDlgItemTextW(h,71,b,1024);
                 setProperty(c.p,CERT_FRIENDLY_NAME_PROP_ID,a);setProperty(c.p,CERT_DESCRIPTION_PROP_ID,b);
                 if(IsDlgButtonChecked(h,72)==BST_CHECKED)CertSetCertificateContextProperty(c.p,CERT_ENHKEY_USAGE_PROP_ID,0,nullptr); // every purpose: no property
@@ -266,7 +282,7 @@ INT_PTR CALLBACK generalProc(HWND h,UINT m,WPARAM w,LPARAM l){auto p=reinterpret
             catch(const Failure& f){MessageBoxW(h,describe(f).c_str(),L"Certificates",MB_ICONERROR);SetWindowLongPtrW(h,DWLP_MSGRESULT,PSNRET_INVALID);}return TRUE;}}
     return FALSE;}
 }
-bool propertiesDialog(HWND owner,const Target& t,const Row& row){if(row.type.rfind(L"crl:",0)==0)return false;Props p{&t,&row};ListPage lists[3]={{&p,165,{}},{&p,166,{}},{&p,167,{}}};
+bool propertiesDialog(HWND owner,const Target& t,const Row& row){if(row.type.rfind(L"crl:",0)==0)return false;Props p{&t,&row};p.readOnly=row.cells.size()>5&&row.cells[5]==L"R";ListPage lists[3]={{&p,165,{}},{&p,166,{}},{&p,167,{}}};
     PROPSHEETPAGEW pages[4]{};for(int i=0;i<4;++i){auto& page=pages[i];page.dwSize=sizeof(page);page.dwFlags=PSP_DEFAULT;page.hInstance=GetModuleHandleW(nullptr);page.pszTemplate=MAKEINTRESOURCEW(i==0?162:164+i);
         page.pfnDlgProc=i==0?generalProc:listPageProc;page.lParam=reinterpret_cast<LPARAM>(i==0?static_cast<void*>(&p):static_cast<void*>(&lists[i-1]));}
     PROPSHEETHEADERW sheet{sizeof(sheet)};sheet.dwFlags=PSH_PROPSHEETPAGE;sheet.hwndParent=owner;sheet.hInstance=pages[0].hInstance;
@@ -287,8 +303,8 @@ void findNow(HWND h,Find& f){expandResults(h,f);HWND list=GetDlgItem(h,86);ListV
     auto& all=stores(f.t->machineCertificates);std::vector<const StoreInfo*> which;if(sel<=0)for(auto& s:all)which.push_back(&s);else if(size_t(sel-1)<all.size())which.push_back(&all[size_t(sel-1)]);
     auto contains=[&](const Text& s){return q.empty()||(!s.empty()&&FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,s.c_str(),int(s.size()),q.c_str(),int(q.size()),nullptr,nullptr,nullptr,0)>=0);};
     Text qhex;bool hexQuery=!q.empty();for(wchar_t ch:q){if(ch==L' '||ch==L':')continue;if(!iswxdigit(ch)){hexQuery=false;break;}qhex+=wchar_t(towlower(ch));} // hash and serial queries: hex digits, spaces and colons only
-    for(auto s:which){HCERTSTORE hs=nullptr;try{hs=open(*f.t,s->system,false);}catch(const Failure&){continue;}Store store{hs};PCCERT_CONTEXT c=nullptr;
-        while((c=CertEnumCertificatesInStore(store.h,c))!=nullptr){Row r;try{r=certificateRow(c,s->system);}catch(const Failure&){continue;}bool hit=false; // a certificate without a hash is skipped; the enumeration frees c
+    for(auto s:which){HCERTSTORE hs=nullptr;try{hs=open(*f.t,s->system,false);}catch(const Failure&){continue;}Store store{hs};PCCERT_CONTEXT c=nullptr;Hashes ro=readOnlyCertificates(*f.t,s->system);
+        while((c=CertEnumCertificatesInStore(store.h,c))!=nullptr){Row r;try{r=certificateRow(c,s->system,&ro);}catch(const Failure&){continue;}bool hit=false; // a certificate without a hash is skipped; the enumeration frees c
             if(field==0)hit=contains(r.cells[0]);else if(field==1)hit=contains(r.cells[1]);
             else if(field==2||field==3){BYTE buf[20]{};DWORD n=20;if(CertGetCertificateContextProperty(c,field==2?CERT_MD5_HASH_PROP_ID:CERT_SHA1_HASH_PROP_ID,buf,&n))hit=hexQuery&&!qhex.empty()&&hex(buf,n,false).find(qhex)!=Text::npos;}
             else{auto& sn=c->pCertInfo->SerialNumber;hit=hexQuery&&!qhex.empty()&&hex(sn.pbData,sn.cbData,true).find(qhex)!=Text::npos;}

@@ -719,3 +719,16 @@ BEGIN
     DEFPUSHBUTTON "Cancelar", IDCANCEL, 93, 29, 45, 14
     LTEXT "Buscando en el Registro...", IDC_STATIC, 33, 12, 83, 8
 END
+
+IDD_SECURITY_APPLY_ERROR DIALOGEX 0, 0, 260, 92
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Error al aplicar la seguridad"
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    ICON "", IDC_SECERR_ICON, 10, 10, 20, 20
+    LTEXT "Se produjo un error al aplicar la información de seguridad a:", -1, 40, 10, 210, 8
+    LTEXT "", IDC_SECERR_PATH, 40, 24, 210, 8, SS_NOPREFIX | SS_PATHELLIPSIS
+    LTEXT "", IDC_SECERR_REASON, 40, 38, 210, 24, SS_NOPREFIX
+    DEFPUSHBUTTON "&Continuar", IDOK, 146, 70, 50, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 200, 70, 50, 14
+END

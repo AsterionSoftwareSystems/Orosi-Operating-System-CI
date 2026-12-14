@@ -4,6 +4,7 @@ add_definitions(-DSUPPORT_UXTHEME)
 
 list(APPEND SOURCE
     aclui.c
+    advanced.c
     checklist.c
     misc.c
     sidcache.c)

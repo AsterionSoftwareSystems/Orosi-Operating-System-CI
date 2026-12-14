@@ -1632,7 +1632,10 @@ public:
     STDMETHODIMP GetObjectInformation(PSI_OBJECT_INFO pObjectInfo) override
     {
         ZeroMemory(pObjectInfo, sizeof(*pObjectInfo));
-        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_ADVANCED | (m_bDir ? SI_CONTAINER : 0);
+        /* as on Windows: the owner can be changed, and a folder can pass its
+           inheritable entries down in place of its descendants' own */
+        pObjectInfo->dwFlags = SI_EDIT_PERMS | SI_EDIT_OWNER | SI_ADVANCED |
+                               (m_bDir ? (SI_CONTAINER | SI_RESET_DACL_TREE | SI_OWNER_RECURSE) : 0);
         pObjectInfo->hInstance = shell32_hInstance;
         pObjectInfo->pszObjectName = m_Path;
         return S_OK;
@@ -1650,16 +1653,97 @@ public:
         DWORD Revision;
         BOOL Present = FALSE, Defaulted = FALSE;
         PACL Dacl = NULL;
+        PSID Owner = NULL;
+        DWORD Error;
+
+        if (SecurityInformation & OWNER_SECURITY_INFORMATION)
+        {
+            if (!GetSecurityDescriptorOwner(pSecurityDescriptor, &Owner, &Defaulted) || !Owner)
+                return E_INVALIDARG;
+            /* taking ownership, or giving it to another account, uses the caller's
+               privileges when it holds them, as Windows does */
+            HANDLE Token = EnableOwnerPrivileges();
+            /* Replace owner on subcontainers and objects: every descendant takes it too */
+            if (m_bDir && (SecurityInformation & SI_OWNER_RECURSE))
+                Error = TreeReset(OWNER_SECURITY_INFORMATION, Owner, NULL);
+            else
+                Error = SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+                                              Owner, NULL, NULL, NULL);
+            RestorePrivileges(Token);
+            if (Error != ERROR_SUCCESS)
+                return HRESULT_FROM_WIN32(Error);
+        }
 
         if (!(SecurityInformation & DACL_SECURITY_INFORMATION))
             return S_OK;
         GetSecurityDescriptorControl(pSecurityDescriptor, &Control, &Revision);
         GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted);
-        SecurityInformation = DACL_SECURITY_INFORMATION |
+        SECURITY_INFORMATION DaclInformation = DACL_SECURITY_INFORMATION |
             ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION
                                            : UNPROTECTED_DACL_SECURITY_INFORMATION);
-        return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, SecurityInformation,
+
+        /* Replace all child object permission entries: the descendants drop their
+           own entries and inherit from this folder */
+        if (m_bDir && (SecurityInformation & SI_RESET_DACL_TREE))
+        {
+            Error = TreeReset(DaclInformation, NULL, Dacl);
+            return HRESULT_FROM_WIN32(Error);
+        }
+        return HRESULT_FROM_WIN32(SetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, DaclInformation,
                                                         NULL, NULL, Dacl, NULL));
+    }
+
+    static VOID WINAPI TreeResetProgress(LPWSTR, DWORD Status, PPROG_INVOKE_SETTING, PVOID Args, BOOL)
+    {
+        DWORD *FirstError = (DWORD *)Args;
+        if (Status != ERROR_SUCCESS && *FirstError == ERROR_SUCCESS)
+            *FirstError = Status;
+    }
+
+    /* the walk skips a descendant it may not change and goes on: report it instead of success */
+    DWORD TreeReset(SECURITY_INFORMATION Information, PSID Owner, PACL Dacl)
+    {
+        DWORD FirstError = ERROR_SUCCESS;
+        DWORD Error = TreeResetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, Information,
+                                                  Owner, NULL, Dacl, NULL, FALSE,
+                                                  TreeResetProgress, ProgressInvokeOnError, &FirstError);
+        return (Error != ERROR_SUCCESS) ? Error : FirstError;
+    }
+
+    /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change;
+       returns the thread token to restore, or NULL */
+    static HANDLE EnableOwnerPrivileges()
+    {
+        HANDLE Token = NULL;
+        struct { DWORD Count; LUID_AND_ATTRIBUTES Privileges[2]; } Wanted;
+
+        if (!ImpersonateSelf(SecurityImpersonation))
+            return NULL;
+        if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &Token))
+        {
+            RevertToSelf();
+            return NULL;
+        }
+        /* only the privileges the system could name go in */
+        Wanted.Count = 0;
+        if (LookupPrivilegeValueW(NULL, SE_TAKE_OWNERSHIP_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+            Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+        if (LookupPrivilegeValueW(NULL, SE_RESTORE_NAME, &Wanted.Privileges[Wanted.Count].Luid))
+            Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
+        /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
+        if (Wanted.Count != 0)
+            AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
+        return Token;
+    }
+
+    /* the privileges were enabled on a copy of the token for this thread only */
+    static void RestorePrivileges(HANDLE Token)
+    {
+        if (Token)
+        {
+            CloseHandle(Token);
+            RevertToSelf();
+        }
     }
     STDMETHODIMP GetAccessRights(GUID *, DWORD, PSI_ACCESS *ppAccess, ULONG *pcAccesses,
                                  ULONG *piDefaultAccess) override

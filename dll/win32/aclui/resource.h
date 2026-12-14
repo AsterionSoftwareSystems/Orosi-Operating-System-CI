@@ -24,16 +24,84 @@
 /* own string block (1040-1055): languages without it fall back to English */
 #define IDS_CANT_REMOVE_INHERITED 1040
 #define IDS_APPLY_FAILED        1041
-#define IDS_ADVANCED_TITLE      1042
-#define IDS_ADVANCED_OWNER      1043
 #define IDS_ADVANCED_ALLOW      1044
 #define IDS_ADVANCED_DENY       1045
-#define IDS_ADVANCED_INHERITED  1046
 #define IDS_ADVANCED_NOOWNER    1047
 #define IDS_OBJECT_NAME         1048
 #define IDS_CHANGE_PERMISSIONS  1049
 #define IDS_EDIT_BUTTON         1050
 #define IDS_EDIT_TITLE          1051
+
+/* Advanced Security Settings (advanced.c): own block, strings 1060-1109 */
+#define IDD_ADVANCED            201
+#define IDD_ADV_PERMISSIONS     202
+#define IDD_ADV_STUB            203
+#define IDD_ADV_ENTRY           204
+#define IDD_ADV_BLOCK           205
+
+#define IDC_ADV_NAME            1101
+#define IDC_ADV_OWNER           1102
+#define IDC_ADV_CHANGEOWNER     1103
+#define IDC_ADV_TAB             1104
+#define IDC_ADV_LIST            1105
+#define IDC_ADV_ADD             1106
+#define IDC_ADV_REMOVE          1107
+#define IDC_ADV_EDIT            1108
+#define IDC_ADV_INHERITANCE     1109
+#define IDC_ADV_RESETTREE       1110
+#define IDC_ADV_STUBTEXT        1111
+#define IDC_ADV_APPLY           1112
+#define IDC_ADV_NAMELABEL       1113
+#define IDC_ADV_OWNERLABEL      1114
+#define IDC_ADV_INFO            1115
+#define IDC_ADV_ENTRIESLABEL    1116
+#define IDC_ADV_OWNERRECURSE    1117
+
+#define IDC_ENTRY_PRINCIPAL     1121
+#define IDC_ENTRY_SELECT        1122
+#define IDC_ENTRY_TYPE          1123
+#define IDC_ENTRY_APPLIES       1124
+#define IDC_ENTRY_APPLIESLABEL  1125
+#define IDC_ENTRY_PERMLABEL     1126
+#define IDC_ENTRY_SHOWMORE      1127
+#define IDC_ENTRY_PERMS         1128
+#define IDC_ENTRY_NOPROPAGATE   1129
+#define IDC_ENTRY_CLEARALL      1130
+
+#define IDC_BLOCK_CONVERT       1141
+#define IDC_BLOCK_REMOVE        1142
+#define IDC_BLOCK_ICON          1143
+
+#define IDS_ADV_CAPTION         1060
+#define IDS_ADV_TAB_PERMISSIONS 1061
+#define IDS_ADV_TAB_AUDITING    1062
+#define IDS_ADV_TAB_EFFECTIVE   1063
+#define IDS_ADV_COL_PRINCIPAL   1064
+#define IDS_ADV_COL_TYPE        1065
+#define IDS_ADV_COL_ACCESS      1066
+#define IDS_ADV_COL_FROM        1067
+#define IDS_ADV_COL_APPLIES     1068
+#define IDS_ADV_SPECIAL         1069
+#define IDS_ADV_NONE            1070
+#define IDS_ADV_PARENT          1071
+#define IDS_ADV_DISABLE_INHERIT 1072
+#define IDS_ADV_ENABLE_INHERIT  1073
+#define IDS_ADV_EDIT            1074
+#define IDS_ADV_VIEW            1075
+#define IDS_ADV_AUDIT_STUB      1076
+#define IDS_ADV_EFFECTIVE_STUB  1077
+#define IDS_ADV_ENTRY_CAPTION   1078
+#define IDS_ADV_SHOW_ADVANCED   1079
+#define IDS_ADV_SHOW_BASIC      1080
+#define IDS_ADV_BASIC_PERMS     1081
+#define IDS_ADV_ADVANCED_PERMS  1082
+#define IDS_ADV_SPECIAL_PERMS   1083
+#define IDS_ADV_OWNER_FAILED    1084
+#define IDS_ADV_CLOSE           1085
+#define IDS_ADV_RESET_CONFIRM   1086
+#define IDS_ADV_SECURITY_TITLE  1087
+#define IDS_ADV_RELOAD_FAILED   1088
+#define IDS_ADV_APPLIES_0       1090 /* This folder only; 1090-1096 follow APPLIES_FLAGS in advanced.c */
 
 /* controls the page adds at run time */
 #define IDC_EDIT_PERMISSIONS    1011

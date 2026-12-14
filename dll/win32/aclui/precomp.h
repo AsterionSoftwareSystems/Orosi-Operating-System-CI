@@ -113,6 +113,11 @@ InvokeObjectPickerDialog(IN IDsObjectPicker *pDsObjectPicker,
                          IN POBJPICK_SELECTED_SID SelectedSidCallback,
                          IN PVOID Context  OPTIONAL);
 
+/* ADVANCED SECURITY SETTINGS ***********************************************/
+
+BOOL
+ShowAdvancedSecurity(IN PSECURITY_PAGE sp);
+
 /* CHECKLIST CONTROL **********************************************************/
 
 #define CIS_DENYDISABLED        (0x8)

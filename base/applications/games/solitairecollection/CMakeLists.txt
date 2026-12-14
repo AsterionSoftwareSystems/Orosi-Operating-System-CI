@@ -27,11 +27,9 @@ target_compile_definitions(solitairecollection PRIVATE NOMINMAX _USE_MATH_DEFINE
 if(MSVC)
     target_compile_options(solitairecollection PRIVATE /utf-8 /permissive-)
 endif()
-# libmsvcrt first: the C++ runtime also pulls libucrtbase, and a FILE opened by msvcrt.dll must be positioned by
-# msvcrt.dll too (_ftelli64 from ucrtbase.dll never returns on a foreign FILE)
-target_link_libraries(solitairecollection libmsvcrt cppstl17 cpprt uuid)
+target_link_libraries(solitairecollection cppstl17 cpprt uuid)
 add_importlibs(solitairecollection
-    gdiplus xaudio2_9 comctl32 winmm shell32 ole32 gdi32 user32 msvcrt kernel32 ntdll)
+    gdiplus xaudio2_9 comctl32 winmm shell32 ole32 gdi32 user32 ucrtbase kernel32 ntdll)
 add_dependencies(solitairecollection psdk)
 add_cd_file(TARGET solitairecollection DESTINATION "${SC_INSTALL_DIR}" FOR all)
 

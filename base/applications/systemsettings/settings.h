@@ -249,6 +249,7 @@ struct SettingRow
     bool Enabled = true;
     bool Checked = false;
     bool Accent = false;
+    bool Elevate = false;    /* the action needs administrator rights: its button carries the UAC shield */
     bool Live = false;
     bool Bar = false;
     std::vector<std::wstring> Options;

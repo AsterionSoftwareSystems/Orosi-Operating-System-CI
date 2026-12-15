@@ -100,7 +100,7 @@ static HINSTANCE g_hApplet;
 static HWND g_hwndFrame, g_hwndPage, g_hwndHeading, g_hwndUseAutoPlay, g_hwndReset, g_hwndSave, g_hwndCancel;
 static HFONT g_hFont, g_hFontHeading;
 static AP_ROWUI g_Ui[ROW_COUNT];
-static int g_iDpi = 96, g_yScroll, g_cyContent, g_yReset;
+static int g_iDpi = 96, g_yScroll, g_cyContent;
 static BOOL g_bDone;
 
 static int
@@ -597,7 +597,6 @@ LayoutPage(VOID)
     }
 
     y += Sc(8);
-    g_yReset = y;
     GetWindowTextW(g_hwndReset, szText, _countof(szText));
     hdc = GetDC(g_hwndPage);
     hOld = SelectObject(hdc, g_hFont);

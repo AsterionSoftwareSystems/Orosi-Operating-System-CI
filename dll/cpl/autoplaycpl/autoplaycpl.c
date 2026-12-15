@@ -145,8 +145,18 @@ AutoPlayPageProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case WM_NOTIFY:
             if (((LPNMHDR)lParam)->code == PSN_APPLY)
             {
-                Save(IsDlgButtonChecked(hDlg, IDC_USEAUTOPLAY) == BST_CHECKED,
-                     (int)SendDlgItemMessageW(hDlg, IDC_REMOVABLE, CB_GETCURSEL, 0, 0));
+                if (!Save(IsDlgButtonChecked(hDlg, IDC_USEAUTOPLAY) == BST_CHECKED,
+                          (int)SendDlgItemMessageW(hDlg, IDC_REMOVABLE, CB_GETCURSEL, 0, 0)))
+                {
+                    WCHAR szText[128], szTitle[64];
+
+                    LoadStringW(g_hApplet, IDS_ERR_SAVE, szText, _countof(szText));
+                    LoadStringW(g_hApplet, IDS_CPLNAME, szTitle, _countof(szTitle));
+                    MessageBoxW(hDlg, szText, szTitle, MB_OK | MB_ICONERROR);
+                    /* Keep the sheet open so the choice is not lost */
+                    SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_INVALID_NOCHANGEPAGE);
+                    return TRUE;
+                }
                 SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
                 return TRUE;
             }

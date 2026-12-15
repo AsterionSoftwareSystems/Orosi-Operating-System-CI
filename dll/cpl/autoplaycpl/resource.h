@@ -18,3 +18,4 @@
 #define IDS_PROMPT              1010
 #define IDS_OPENFOLDER          1011
 #define IDS_NOACTION            1012
+#define IDS_ERR_SAVE            1013

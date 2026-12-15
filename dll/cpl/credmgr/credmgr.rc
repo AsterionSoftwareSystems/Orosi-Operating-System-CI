@@ -1,0 +1,25 @@
+#include <windef.h>
+#include <winuser.h>
+#include <commctrl.h>
+#include "resource.h"
+
+#define REACTOS_STR_FILE_DESCRIPTION  "Orosi Credential Manager"
+#define REACTOS_STR_INTERNAL_NAME     "credmgr"
+#define REACTOS_STR_ORIGINAL_FILENAME "credmgr.cpl"
+#include <reactos/version.rc>
+
+#pragma code_page(65001)
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+/* Orosi Forma lock and key, shared with main.cpl */
+IDI_CPLICON ICON "../main/resources/lock_key.ico"
+
+#include <reactos/manifest_hosted.rc>
+
+#ifdef LANGUAGE_EN_US
+    #include "lang/en-US.rc"
+#endif
+#ifdef LANGUAGE_ES_ES
+    #include "lang/es-ES.rc"
+#endif

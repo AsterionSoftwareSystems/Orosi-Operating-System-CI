@@ -1,6 +1,7 @@
 set(OROSI_C23_MODULES
     access
     appwiz
+    credmgr
     desk
     disp_b
     hdwwiz

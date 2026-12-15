@@ -1,6 +1,7 @@
 
 add_subdirectory(access)
 add_subdirectory(appwiz)
+add_subdirectory(autoplaycpl)
 add_subdirectory(bthprops)
 add_subdirectory(credmgr)
 add_subdirectory(colorcpl)

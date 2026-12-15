@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi Color Management
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Control Panel item: the color profiles installed on this computer
+ * PURPOSE:     Control Panel item: default color profile per display and the installed profiles
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -21,6 +21,16 @@
 
 static HINSTANCE g_hApplet;
 
+/* One display monitor: what the user sees and the id WCS keys the default by */
+typedef struct _COLORDEVICE
+{
+    WCHAR szName[128];
+    WCHAR szId[128];
+} COLORDEVICE;
+
+static COLORDEVICE g_Devices[16];
+static UINT g_cDevices;
+static BOOL g_bProfilesChanged;
 
 static int
 MessageRes(HWND hwnd, UINT idText, UINT uType)
@@ -63,6 +73,148 @@ ProfilePath(PCWSTR pszFile, PWSTR pszPath, DWORD cchPath)
         return FALSE;
     return SUCCEEDED(StringCchCatW(pszPath, cchPath, L"\\")) &&
            SUCCEEDED(StringCchCatW(pszPath, cchPath, pszFile));
+}
+
+/* ---- Devices ------------------------------------------------------------- */
+
+static VOID
+FindDevices(VOID)
+{
+    DISPLAY_DEVICEW Adapter, Monitor;
+
+    g_cDevices = 0;
+    for (DWORD i = 0; g_cDevices < _countof(g_Devices); i++)
+    {
+        Adapter.cb = sizeof(Adapter);
+        if (!EnumDisplayDevicesW(NULL, i, &Adapter, 0))
+            break;
+        if (!(Adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP))
+            continue;
+        for (DWORD j = 0; g_cDevices < _countof(g_Devices); j++)
+        {
+            Monitor.cb = sizeof(Monitor);
+            if (!EnumDisplayDevicesW(Adapter.DeviceName, j, &Monitor, 0))
+                break;
+            StringCchPrintfW(g_Devices[g_cDevices].szName, _countof(g_Devices[0].szName), L"%u. %s - %s",
+                             g_cDevices + 1, Monitor.DeviceString, Adapter.DeviceString);
+            StringCchCopyW(g_Devices[g_cDevices].szId, _countof(g_Devices[0].szId),
+                           Monitor.DeviceID[0] ? Monitor.DeviceID : Monitor.DeviceName);
+            g_cDevices++;
+        }
+    }
+}
+
+static VOID
+FillDefaultCombo(HWND hDlg)
+{
+    HWND hDevice = GetDlgItem(hDlg, IDC_DEVICE);
+    HWND hCombo = GetDlgItem(hDlg, IDC_DEFAULT);
+    int iDevice = (int)SendMessageW(hDevice, CB_GETCURSEL, 0, 0);
+    WCHAR szText[MAX_PATH], szCurrent[MAX_PATH] = L"";
+    DWORD Count;
+    PWSTR pList;
+    int iSel = 0;
+
+    SendMessageW(hCombo, CB_RESETCONTENT, 0, 0);
+    LoadStringW(g_hApplet, IDS_NONE, szText, _countof(szText));
+    SendMessageW(hCombo, CB_ADDSTRING, 0, (LPARAM)szText);
+
+    if (iDevice >= 0 && (UINT)iDevice < g_cDevices)
+    {
+        WcsGetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, g_Devices[iDevice].szId,
+                                  CPT_ICC, CPST_NONE, 0, sizeof(szCurrent), szCurrent);
+    }
+
+    pList = EnumProfiles(&Count);
+    for (PWSTR p = pList; p && *p; p += wcslen(p) + 1)
+    {
+        int iItem = (int)SendMessageW(hCombo, CB_ADDSTRING, 0, (LPARAM)p);
+        if (iItem >= 0 && !_wcsicmp(p, szCurrent))
+            iSel = iItem;
+    }
+    if (pList)
+        HeapFree(GetProcessHeap(), 0, pList);
+
+    /* A default that is no longer installed still shows, so it can be cleared */
+    if (szCurrent[0] && iSel == 0)
+        iSel = (int)SendMessageW(hCombo, CB_ADDSTRING, 0, (LPARAM)szCurrent);
+    SendMessageW(hCombo, CB_SETCURSEL, iSel, 0);
+    EnableWindow(hCombo, iDevice >= 0);
+}
+
+static INT_PTR CALLBACK
+DevicesPageProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    switch (uMsg)
+    {
+        case WM_INITDIALOG:
+        {
+            HWND hDevice = GetDlgItem(hDlg, IDC_DEVICE);
+
+            FindDevices();
+            for (UINT i = 0; i < g_cDevices; i++)
+                SendMessageW(hDevice, CB_ADDSTRING, 0, (LPARAM)g_Devices[i].szName);
+            if (g_cDevices)
+            {
+                SendMessageW(hDevice, CB_SETCURSEL, 0, 0);
+            }
+            else
+            {
+                WCHAR szText[128];
+
+                LoadStringW(g_hApplet, IDS_NODEVICE, szText, _countof(szText));
+                SendMessageW(hDevice, CB_ADDSTRING, 0, (LPARAM)szText);
+                SendMessageW(hDevice, CB_SETCURSEL, 0, 0);
+                EnableWindow(hDevice, FALSE);
+            }
+            FillDefaultCombo(hDlg);
+            return TRUE;
+        }
+
+        case WM_COMMAND:
+            if (LOWORD(wParam) == IDC_DEVICE && HIWORD(wParam) == CBN_SELCHANGE)
+                FillDefaultCombo(hDlg);
+            else if (LOWORD(wParam) == IDC_DEFAULT && HIWORD(wParam) == CBN_SELCHANGE)
+                PropSheet_Changed(GetParent(hDlg), hDlg);
+            break;
+
+        case WM_NOTIFY:
+            switch (((LPNMHDR)lParam)->code)
+            {
+                case PSN_SETACTIVE:
+                    /* Profiles added or removed on the other page */
+                    if (g_bProfilesChanged)
+                    {
+                        g_bProfilesChanged = FALSE;
+                        FillDefaultCombo(hDlg);
+                    }
+                    break;
+
+                case PSN_APPLY:
+                {
+                    int iDevice = (int)SendDlgItemMessageW(hDlg, IDC_DEVICE, CB_GETCURSEL, 0, 0);
+                    int iSel = (int)SendDlgItemMessageW(hDlg, IDC_DEFAULT, CB_GETCURSEL, 0, 0);
+                    WCHAR szProfile[MAX_PATH];
+
+                    if (iDevice >= 0 && (UINT)iDevice < g_cDevices && iSel >= 0)
+                    {
+                        szProfile[0] = UNICODE_NULL;
+                        if (iSel > 0)
+                            SendDlgItemMessageW(hDlg, IDC_DEFAULT, CB_GETLBTEXT, iSel, (LPARAM)szProfile);
+                        if (!WcsSetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER,
+                                                       g_Devices[iDevice].szId, CPT_ICC, CPST_NONE, 0,
+                                                       iSel > 0 ? szProfile : NULL))
+                        {
+                            MessageRes(hDlg, IDS_ERR_DEFAULT, MB_OK | MB_ICONERROR);
+                        }
+                    }
+                    SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
+                    return TRUE;
+                }
+            }
+            break;
+    }
+    return FALSE;
 }
 
 /* ---- All profiles -------------------------------------------------------- */
@@ -170,7 +322,27 @@ AddProfile(HWND hDlg)
 
     if (!InstallColorProfileW(NULL, szFile))
         MessageRes(hDlg, IDS_ERR_ADD, MB_OK | MB_ICONERROR);
+    g_bProfilesChanged = TRUE;
     FillProfileList(hDlg);
+}
+
+/* TRUE when some display has this profile as its default */
+static BOOL
+ProfileInUse(PCWSTR pszFile)
+{
+    FindDevices();
+    for (UINT i = 0; i < g_cDevices; i++)
+    {
+        WCHAR szCurrent[MAX_PATH] = L"";
+
+        if (WcsGetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, g_Devices[i].szId,
+                                      CPT_ICC, CPST_NONE, 0, sizeof(szCurrent), szCurrent) &&
+            !_wcsicmp(szCurrent, pszFile))
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 static VOID
@@ -183,10 +355,16 @@ RemoveProfile(HWND hDlg)
     if (iSel < 0)
         return;
     ListView_GetItemText(hList, iSel, 0, szFile, _countof(szFile));
+    if (ProfileInUse(szFile))
+    {
+        MessageRes(hDlg, IDS_IN_USE, MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     if (MessageRes(hDlg, IDS_REMOVE_CONFIRM, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
         return;
     if (!ProfilePath(szFile, szPath, _countof(szPath)) || !UninstallColorProfileW(NULL, szPath, TRUE))
         MessageRes(hDlg, IDS_ERR_REMOVE, MB_OK | MB_ICONERROR);
+    g_bProfilesChanged = TRUE;
     FillProfileList(hDlg);
 }
 
@@ -243,15 +421,18 @@ ProfilesPageProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 static VOID
 ShowColorManagement(HWND hwndParent)
 {
-    PROPSHEETPAGEW psp[1];
+    PROPSHEETPAGEW psp[2];
     PROPSHEETHEADERW psh;
     WCHAR szCaption[128];
 
     ZeroMemory(psp, sizeof(psp));
     psp[0].dwSize = sizeof(psp[0]);
     psp[0].hInstance = g_hApplet;
-    psp[0].pszTemplate = MAKEINTRESOURCEW(IDD_PROFILES);
-    psp[0].pfnDlgProc = ProfilesPageProc;
+    psp[0].pszTemplate = MAKEINTRESOURCEW(IDD_DEVICES);
+    psp[0].pfnDlgProc = DevicesPageProc;
+    psp[1] = psp[0];
+    psp[1].pszTemplate = MAKEINTRESOURCEW(IDD_PROFILES);
+    psp[1].pfnDlgProc = ProfilesPageProc;
 
     LoadStringW(g_hApplet, IDS_CPLNAME, szCaption, _countof(szCaption));
 

@@ -20,7 +20,6 @@
 
 #ifdef ALLOC_PRAGMA
 #pragma alloc_text(INIT, DriverEntry)
-#pragma alloc_text(PAGE, SffdiskSetFriendlyName)
 #pragma alloc_text(PAGE, SffdiskAddDevice)
 #pragma alloc_text(PAGE, SffdiskPnp)
 #pragma alloc_text(PAGE, SffdiskStartDevice)
@@ -47,6 +46,10 @@ static
 VOID
 SffdiskSetFriendlyName(
     _In_ PDEVICE_OBJECT Pdo);
+
+#ifdef ALLOC_PRAGMA
+#pragma alloc_text(PAGE, SffdiskSetFriendlyName)
+#endif
 
 static
 VOID

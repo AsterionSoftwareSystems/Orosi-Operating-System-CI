@@ -1214,7 +1214,7 @@ public:
     /* The account flyout: account settings, then lock and sign out */
     VOID ShowUserMenu()
     {
-        enum { SM3U_ACCOUNT = 1 };
+        enum { SM3U_ACCOUNT = 0x100 };
         HMENU hMenu = CreatePopupMenu();
         if (!hMenu)
             return;

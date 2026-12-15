@@ -384,6 +384,7 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","hdwwi
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","inetcpl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","intl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","main.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mblctr.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mmsys.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","ncpa.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","powercfg.cpl",0x00000000,"No"

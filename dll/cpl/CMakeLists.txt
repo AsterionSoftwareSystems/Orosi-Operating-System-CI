@@ -12,6 +12,7 @@ add_subdirectory(joy)
 add_subdirectory(disp_b)
 #add_subdirectory(liccpa)#disabled in trunk
 add_subdirectory(main)
+add_subdirectory(mblctr)
 add_subdirectory(mmsys)
 add_subdirectory(ncpa)
 add_subdirectory(odbccp32)

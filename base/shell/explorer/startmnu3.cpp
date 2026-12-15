@@ -65,7 +65,11 @@ enum
 };
 
 enum SM3ANIMPHASE { SM3A_NONE, SM3A_OPEN, SM3A_CLOSE };
-enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_MORE, SM3H_POWER, SM3H_USER, SM3H_PIN0 = 100 /* + visible pin index */ };
+enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_MORE, SM3H_POWER, SM3H_USER, SM3H_PIN0 = 100 /* + visible pin index */,
+              SM3H_RES0 = 1000 /* + search result index */ };
+
+/* Search results: at most this many, the best match drawn large on top */
+enum { SM3_RESULTS_MAX = 18, SM3_RES_ROW_H = 36, SM3_RES_BEST_H = 64, SM3_RES_HEADER_H = 30 };
 
 /* Keyboard focus zones, in Tab order */
 enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER, SM3F_POWER };
@@ -224,6 +228,12 @@ public:
     RECT m_rcGrid;
     int m_iFocus;               /* SM3FOCUS zone the keyboard is in */
     int m_iSel;                 /* visible pin index while the grid has focus */
+    CStartMenuSearch m_Search;
+    CAtlArray<SIZE_T> m_Results;    /* search item indexes, best match first */
+    CAtlArray<RECT> m_ResRects;     /* row of each result that fits the menu */
+    BOOL m_bSearch;                 /* the search box has text: results replace the pinned view */
+    BOOL m_bIndexFresh;
+    int m_iResSel;
     CComPtr<IContextMenu2> m_ContextMenu2;  /* the pin's shell menu while it is up */
     CComPtr<IContextMenu3> m_ContextMenu3;
 
@@ -234,7 +244,7 @@ public:
         m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
         m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM), m_iPage(0),
-        m_iFocus(SM3F_SEARCH), m_iSel(-1)
+        m_iFocus(SM3F_SEARCH), m_iSel(-1), m_bSearch(FALSE), m_bIndexFresh(FALSE), m_iResSel(-1)
     {
         ZeroMemory(&m_rcGrid, sizeof(m_rcGrid));
         ZeroMemory(&m_size, sizeof(m_size));
@@ -449,6 +459,7 @@ public:
         m_iPressed = SM3H_NONE;
 
         Layout();
+        m_bIndexFresh = FALSE;
         ::SetWindowTextW(m_hwndEdit, L"");
         ::ShowWindow(m_hwndEdit, SW_SHOW);
 
@@ -489,6 +500,175 @@ public:
         m_iPressed = SM3H_NONE;
         m_iFocus = SM3F_SEARCH;
         m_iSel = -1;
+        EndSearch();
+    }
+
+    /* ---- Search results --------------------------------------------------------- */
+
+    VOID EndSearch()
+    {
+        m_bSearch = FALSE;
+        m_Results.SetCount(0);
+        m_ResRects.SetCount(0);
+        m_iResSel = -1;
+    }
+
+    static int ResultGroup(SMSEARCHKIND Kind)
+    {
+        return Kind == SMSK_APP ? IDS_SMS_APPS : (Kind == SMSK_SETTING ? IDS_SMS_SETTINGS : IDS_SMS_DOCUMENTS);
+    }
+
+    /* Rows top-down: Best match, then each kind under its own header; rows that do not fit are left out */
+    VOID LayoutResults()
+    {
+        int x0 = Sc(SM3_HEADER_X), x1 = m_size.cx - Sc(SM3_HEADER_X);
+        int y = m_rcSearch.bottom + Sc(16) + Sc(SM3_RES_HEADER_H);
+        int yMax = FromBottom(SM3_SEPARATOR_Y) - Sc(8);
+        SMSEARCHKIND LastKind = SMSK_COUNT;
+
+        m_ResRects.SetCount(0);
+        for (SIZE_T i = 0; i < m_Results.GetCount(); i++)
+        {
+            SMSEARCHKIND Kind = m_Search.Item(m_Results[i])->Kind;
+            int h = Sc(i == 0 ? SM3_RES_BEST_H : SM3_RES_ROW_H);
+
+            if (i > 0 && (i == 1 || Kind != LastKind))
+                y += Sc(8) + Sc(SM3_RES_HEADER_H);
+            if (y + h > yMax)
+                break;
+            RECT rc = { x0, y, x1, y + h };
+            m_ResRects.Add(rc);
+            y += h;
+            LastKind = Kind;
+        }
+        if (m_iResSel >= (int)m_ResRects.GetCount())
+            m_iResSel = (int)m_ResRects.GetCount() - 1;
+    }
+
+    VOID UpdateSearch()
+    {
+        WCHAR szText[256];
+
+        ::GetWindowTextW(m_hwndEdit, szText, _countof(szText));
+        if (!szText[0])
+        {
+            EndSearch();
+            InvalidateRect(NULL, FALSE);
+            return;
+        }
+        if (!m_bIndexFresh)
+        {
+            m_Search.Refresh();
+            m_bIndexFresh = TRUE;
+        }
+        m_Search.Query(szText, m_Results, SM3_RESULTS_MAX);
+
+        CAtlArray<SIZE_T> Ordered;
+        if (m_Results.GetCount())
+            Ordered.Add(m_Results[0]);
+        for (int k = SMSK_APP; k < SMSK_COUNT; k++)
+        {
+            for (SIZE_T i = 1; i < m_Results.GetCount(); i++)
+            {
+                if (m_Search.Item(m_Results[i])->Kind == k)
+                    Ordered.Add(m_Results[i]);
+            }
+        }
+        m_Results.SetCount(0);
+        for (SIZE_T i = 0; i < Ordered.GetCount(); i++)
+            m_Results.Add(Ordered[i]);
+
+        m_bSearch = TRUE;
+        m_iResSel = m_Results.GetCount() ? 0 : -1;
+        m_iFocus = SM3F_SEARCH;
+        m_iHot = SM3H_NONE;
+        LayoutResults();
+        InvalidateRect(NULL, FALSE);
+    }
+
+    VOID LaunchResult(int iRow)
+    {
+        if (iRow < 0 || iRow >= (int)m_ResRects.GetCount())
+            return;
+        SIZE_T idx = m_Results[iRow];
+        Hide();
+        m_Search.Launch(NULL, idx);
+    }
+
+    VOID MoveResult(int delta)
+    {
+        int c = (int)m_ResRects.GetCount();
+        if (!c)
+            return;
+        m_iResSel = (m_iResSel + delta + c) % c;
+        InvalidateRect(NULL, FALSE);
+    }
+
+    VOID DrawResults(HDC hdc)
+    {
+        RECT rcText;
+        SMSEARCHKIND LastKind = SMSK_COUNT;
+
+        if (!m_ResRects.GetCount())
+        {
+            WCHAR szText[256], szLine[320];
+            ::GetWindowTextW(m_hwndEdit, szText, _countof(szText));
+            StringCchPrintfW(szLine, _countof(szLine), SM2Str(IDS_SMS_NORESULTS), szText);
+            SetRect(&rcText, Sc(SM3_HEADER_X), m_rcSearch.bottom + Sc(24), m_size.cx - Sc(SM3_HEADER_X),
+                    m_rcSearch.bottom + Sc(60));
+            DrawTextAt(hdc, m_hFontText, g_SM3Pal.Cue, szLine, &rcText, DT_LEFT | DT_TOP | DT_END_ELLIPSIS);
+            return;
+        }
+
+        for (SIZE_T i = 0; i < m_ResRects.GetCount(); i++)
+        {
+            SMSEARCHITEM *pItem = m_Search.Item(m_Results[i]);
+            RECT rc = m_ResRects[i];
+
+            if (i == 0 || i == 1 || pItem->Kind != LastKind)
+            {
+                SetRect(&rcText, rc.left, rc.top - Sc(SM3_RES_HEADER_H), rc.right, rc.top - Sc(6));
+                DrawTextAt(hdc, m_hFontHeader, g_SM3Pal.Text,
+                           SM2Str(i == 0 ? IDS_SMS_BESTMATCH : ResultGroup(pItem->Kind)), &rcText,
+                           DT_LEFT | DT_BOTTOM | DT_SINGLELINE);
+            }
+            LastKind = pItem->Kind;
+
+            if (m_iHot == SM3H_RES0 + (int)i || m_iResSel == (int)i)
+            {
+                HBRUSH hbr = CreateSolidBrush(m_iPressed == SM3H_RES0 + (int)i ? g_SM3Pal.CellPressed : g_SM3Pal.CellHover);
+                HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+                HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
+                RoundRect(hdc, rc.left, rc.top, rc.right + 1, rc.bottom + 1,
+                          Sc(SM3_CELL_RADIUS) * 2, Sc(SM3_CELL_RADIUS) * 2);
+                SelectObject(hdc, hPenOld);
+                SelectObject(hdc, hbrOld);
+                DeleteObject(hbr);
+            }
+
+            int cx = Sc(i == 0 ? 32 : 16);
+            HICON hIcon = (i == 0) ? m_Search.LargeIcon(m_Results[i]) : m_Search.SmallIcon(m_Results[i]);
+            int xText = rc.left + Sc(12) + cx + Sc(12);
+            if (hIcon)
+                DrawIconEx(hdc, rc.left + Sc(12), (rc.top + rc.bottom - cx) / 2, hIcon, cx, cx, 0, NULL, DI_NORMAL);
+
+            if (i == 0)
+            {
+                static const UINT KindIds[] = { IDS_SMS_KIND_APP, IDS_SMS_KIND_SETTING, IDS_SMS_KIND_FILE };
+                SetRect(&rcText, xText, rc.top + Sc(10), rc.right - Sc(12), (rc.top + rc.bottom) / 2 + Sc(2));
+                DrawTextAt(hdc, m_hFontText, g_SM3Pal.Text, pItem->Name, &rcText,
+                           DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_END_ELLIPSIS);
+                SetRect(&rcText, xText, (rc.top + rc.bottom) / 2 + Sc(2), rc.right - Sc(12), rc.bottom - Sc(8));
+                DrawTextAt(hdc, m_hFontSmall, g_SM3Pal.Cue, SM2Str(KindIds[pItem->Kind]), &rcText,
+                           DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+            }
+            else
+            {
+                SetRect(&rcText, xText, rc.top, rc.right - Sc(12), rc.bottom);
+                DrawTextAt(hdc, m_hFontText, g_SM3Pal.Text, pItem->Name, &rcText,
+                           DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            }
+        }
     }
 
     /* ---- Pinned grid ------------------------------------------------------------ */
@@ -821,7 +1001,10 @@ public:
                 Hide();
                 return TRUE;
             case VK_TAB:
-                SetFocusZone(NextFocusZone(m_iFocus, bShift ? -1 : 1));
+                if (m_bSearch)
+                    SetFocusZone(m_iFocus == SM3F_SEARCH ? SM3F_USER : SM3F_SEARCH);
+                else
+                    SetFocusZone(NextFocusZone(m_iFocus, bShift ? -1 : 1));
                 return TRUE;
             case VK_F10:
                 if (!bShift)
@@ -836,6 +1019,24 @@ public:
                     ShowPinContextMenu(m_iSel, pt);
                 }
                 return TRUE;
+        }
+
+        if (m_iFocus == SM3F_SEARCH && m_bSearch)
+        {
+            /* While searching the caret stays in the box: arrows walk the results, Enter opens */
+            switch (vk)
+            {
+                case VK_DOWN:
+                    MoveResult(1);
+                    return TRUE;
+                case VK_UP:
+                    MoveResult(-1);
+                    return TRUE;
+                case VK_RETURN:
+                    LaunchResult(m_iResSel);
+                    return TRUE;
+            }
+            return FALSE;
         }
 
         if (m_iFocus == SM3F_SEARCH)
@@ -899,7 +1100,7 @@ public:
         switch (m_iFocus)
         {
             case SM3F_PINS:
-                if (m_iSel < 0 || m_iSel >= VisibleCount())
+                if (m_bSearch || m_iSel < 0 || m_iSel >= VisibleCount())
                     return;
                 rc = CellRect(m_iSel);
                 break;
@@ -935,6 +1136,19 @@ public:
 
     int HitTest(POINT pt)
     {
+        if (m_bSearch)
+        {
+            for (SIZE_T i = 0; i < m_ResRects.GetCount(); i++)
+            {
+                if (PtInRect(&m_ResRects[i], pt))
+                    return SM3H_RES0 + (int)i;
+            }
+            if (PtInRect(&m_rcPower, pt))
+                return SM3H_POWER;
+            if (PtInRect(&m_rcUser, pt) || PtInRect(&m_rcName, pt))
+                return SM3H_USER;
+            return SM3H_NONE;
+        }
         if (PtInRect(&m_rcGrid, pt))
         {
             int col = (pt.x - m_rcGrid.left) / Sc(SM3_CELL_W);
@@ -1152,21 +1366,10 @@ public:
 
         DrawSearchPill(hdcMem);
 
-        RECT rcText;
-        SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_PINNED_Y) - Sc(4), m_rcAllApps.left, Sc(SM3_PINNED_Y) + Sc(18));
-        DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_PINNED), &rcText, DT_LEFT | DT_TOP);
-
-        /* Recommended: on the reference the section stays empty, header and More
-           button only, and it is left out when the monitor clamps the menu */
-        if (!m_bClamped)
-        {
-            SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) - Sc(4), m_rcMore.left, Sc(SM3_RECOMMENDED_Y) + Sc(18));
-            DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_RECOMMENDED), &rcText, DT_LEFT | DT_TOP);
-            DrawChevronButton(hdcMem, m_rcMore, IDS_SM3_MORE, m_iHot == SM3H_MORE);
-        }
-
-        DrawPins(hdcMem);
-        DrawChevronButton(hdcMem, m_rcAllApps, IDS_SM3_ALLAPPS, m_iHot == SM3H_ALLAPPS);
+        if (m_bSearch)
+            DrawResults(hdcMem);
+        else
+            DrawHome(hdcMem);
         DrawAvatar(hdcMem);
         DrawTextAt(hdcMem, m_hFontText, g_SM3Pal.Text, m_szUser, &m_rcName, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         DrawPowerButton(hdcMem);
@@ -1187,6 +1390,26 @@ public:
         DeleteDC(hdcMem);
         EndPaint(&ps);
         return 0;
+    }
+
+    /* The pinned view: Pinned, Recommended and All apps */
+    VOID DrawHome(HDC hdcMem)
+    {
+        RECT rcText;
+        SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_PINNED_Y) - Sc(4), m_rcAllApps.left, Sc(SM3_PINNED_Y) + Sc(18));
+        DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_PINNED), &rcText, DT_LEFT | DT_TOP);
+
+        /* Recommended: on the reference the section stays empty, header and More
+           button only, and it is left out when the monitor clamps the menu */
+        if (!m_bClamped)
+        {
+            SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_RECOMMENDED_Y) - Sc(4), m_rcMore.left, Sc(SM3_RECOMMENDED_Y) + Sc(18));
+            DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_RECOMMENDED), &rcText, DT_LEFT | DT_TOP);
+            DrawChevronButton(hdcMem, m_rcMore, IDS_SM3_MORE, m_iHot == SM3H_MORE);
+        }
+
+        DrawPins(hdcMem);
+        DrawChevronButton(hdcMem, m_rcAllApps, IDS_SM3_ALLAPPS, m_iHot == SM3H_ALLAPPS);
     }
 
     LRESULT OnEraseBkgnd(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
@@ -1315,6 +1538,8 @@ public:
         m_size.cy = MenuH();
         m_bClamped = FALSE;
         Layout();
+        if (m_bSearch)
+            LayoutResults();
         ApplyRegion();
         if (IsWindowVisible())
             SetWindowPos(NULL, 0, 0, m_size.cx, m_size.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -1399,6 +1624,11 @@ public:
         m_iPressed = HitTest(pt);
         if (m_iPressed == SM3H_NONE)
             ::SetFocus(m_hwndEdit);
+        else if (m_iPressed >= SM3H_RES0)
+        {
+            m_iResSel = m_iPressed - SM3H_RES0;
+            InvalidateRect(NULL, FALSE);
+        }
         else if (m_iPressed >= SM3H_PIN0)
         {
             m_iFocus = SM3F_PINS;
@@ -1418,7 +1648,9 @@ public:
             return 0;
 
         /* The All apps page and the account flyout come with their own phases */
-        if (iHit >= SM3H_PIN0)
+        if (iHit >= SM3H_RES0)
+            LaunchResult(iHit - SM3H_RES0);
+        else if (iHit >= SM3H_PIN0)
             LaunchPin(iHit - SM3H_PIN0);
         else if (iHit == SM3H_POWER)
             ShowPowerMenu();
@@ -1430,7 +1662,7 @@ public:
         POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
         int iHit = HitTest(pt);
 
-        if (iHit >= SM3H_PIN0)
+        if (iHit >= SM3H_PIN0 && iHit < SM3H_RES0)
         {
             ClientToScreen(&pt);
             ShowPinContextMenu(iHit - SM3H_PIN0, pt);
@@ -1440,7 +1672,8 @@ public:
 
     LRESULT OnMouseWheel(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
-        TurnPage(GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
+        if (!m_bSearch)
+            TurnPage(GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
         return 0;
     }
 
@@ -1482,6 +1715,12 @@ public:
         return (LRESULT)g_SM3EditBrush;
     }
 
+    LRESULT OnSearchChange(WORD wNotifyCode, WORD wID, HWND hWndCtl, BOOL &bHandled)
+    {
+        UpdateSearch();
+        return 0;
+    }
+
     LRESULT OnClose(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
         Hide();
@@ -1511,6 +1750,7 @@ public:
         MESSAGE_HANDLER(WM_ACTIVATE, OnActivate)
         MESSAGE_HANDLER(WM_SETFOCUS, OnSetFocus)
         MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColorEdit)
+        COMMAND_HANDLER(SM3_IDC_SEARCH, EN_CHANGE, OnSearchChange)
         MESSAGE_HANDLER(WM_CLOSE, OnClose)
     END_MSG_MAP()
 };

@@ -802,8 +802,13 @@ public:
 
     VOID ScrollBy(int dy)
     {
+        POINT pt;
+
         m_iScroll += dy;
         ClampScroll();
+        /* The row under a still cursor changes with the scroll */
+        if (m_bTracking && GetCursorPos(&pt) && ScreenToClient(&pt))
+            m_iHot = HitTest(pt);
         InvalidateRect(NULL, FALSE);
     }
 

@@ -2537,12 +2537,29 @@ DwmGpuClipWindowBlurRect(const DWM_WIN *Window, const RECTL *Region,
     return TRUE;
 }
 
+/* True once this frame's draw has refreshed the window's base texture. */
+static BOOL
+DwmGpuComposeTextureFresh(const DWM_WIN *Window)
+{
+    ULONG Index;
+
+    for (Index = 0; Index < DWM_GPU_TEXTURE_SLOTS; ++Index)
+    {
+        const DWM_GPU_TEXTURE *Slot = &g_composeTextures[Index];
+
+        if (Slot->Texture != 0 && Slot->SurfaceId == Window->SurfaceId && !Slot->Client)
+            return Slot->LastFrame == g_composeFrame && Slot->Generation == Window->Generation;
+    }
+    return FALSE;
+}
+
 BOOL
 DwmGpuComposeWindowRegion(const DWM_WIN *Window, const BYTE *Pixels,
                           LONG OriginX, LONG OriginY,
                           const RECTL *Pool, ULONG PoolCount)
 {
     RECT Clips[DWM_MAX_REGION_RECTS], Saved;
+    DWM_WIN Current;
     ULONG Count = 0, Index;
     BOOL Result = TRUE;
 
@@ -2574,6 +2591,7 @@ DwmGpuComposeWindowRegion(const DWM_WIN *Window, const BYTE *Pixels,
     /* One scissored draw per region rectangle. Draw is the repair rectangle
      * that every scissor inside the window draw is derived from. */
     Saved = g_composeDamage.Draw;
+    Current = *Window;
     for (Index = 0; Result && Index < Count; ++Index)
     {
         RECT Draw;
@@ -2583,7 +2601,11 @@ DwmGpuComposeWindowRegion(const DWM_WIN *Window, const BYTE *Pixels,
         g_composeDamage.Draw = Draw;
         glScissor(Draw.left, g_composeHeight - Draw.bottom,
                   Draw.right - Draw.left, Draw.bottom - Draw.top);
-        Result = DwmGpuComposeWindow(Window, Pixels, OriginX, OriginY);
+        Result = DwmGpuComposeWindow(&Current, Pixels, OriginX, OriginY);
+        /* The first draw that reaches the texture refreshes it from the
+         * surface; later rectangles must not upload the whole surface again. */
+        if (Result && Current.Damaged != 0 && DwmGpuComposeTextureFresh(Window))
+            Current.Damaged = 0;
     }
     g_composeDamage.Draw = Saved;
     glScissor(Saved.left, g_composeHeight - Saved.bottom,

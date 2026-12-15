@@ -533,6 +533,9 @@ GetMediaLetters(VOID)
             continue;
         szRoot[0] = (WCHAR)(L'A' + i);
         Type = GetDriveTypeW(szRoot);
+        /* Floppy drives (A:, B:) are left alone: probing them seeks the drive */
+        if (Type == DRIVE_REMOVABLE && i < 2)
+            continue;
         if ((Type == DRIVE_REMOVABLE || Type == DRIVE_CDROM) &&
             GetVolumeInformationW(szRoot, NULL, 0, NULL, NULL, NULL, NULL, 0))
         {
@@ -557,28 +560,48 @@ BroadcastVolumeMedia(
     Volume.dbcv_reserved = 0;
     Volume.dbcv_unitmask = dwUnitMask;
     Volume.dbcv_flags = DBTF_MEDIA;
-    BroadcastSystemMessageExW(BSF_SENDNOTIFYMESSAGE | BSF_FORCEIFHUNG | BSF_NOHANG,
+    /* Sent, not posted or notified: a message with a pointer (wParam & 0x8000) can only
+       travel synchronously, and SendMessageTimeout copies the structure to each window */
+    BroadcastSystemMessageExW(BSF_FORCEIFHUNG | BSF_NOHANG | BSF_NOTIMEOUTIFNOTHUNG,
                               &Recipients, WM_DEVICECHANGE, EventType, (LPARAM)&Volume, NULL);
 }
 
 /* The letters that held a medium at the last look. Taken when the event thread starts,
    so a disc already in a drive at boot is not announced (no AutoPlay at logon). */
 static DWORD g_dwMediaLetters;
+static CRITICAL_SECTION g_MediaLock;
 
 /* A medium went in or out somewhere: tell the applications which letters changed,
    as DBT_DEVICEARRIVAL / DBT_DEVICEREMOVECOMPLETE with DBTF_MEDIA, like Windows does.
-   Media changes come from the one event thread, so the state needs no lock. */
+   It runs as a work item: probing drives and a synchronous broadcast to a slow window
+   must not hold up the PnP event thread. The lock keeps work items in step. */
 static
-VOID
-ProcessMediaChange(VOID)
+DWORD
+WINAPI
+MediaChangeWorker(
+    _In_ LPVOID lpParameter)
 {
-    DWORD dwNow = GetMediaLetters();
+    DWORD dwNow;
 
+    UNREFERENCED_PARAMETER(lpParameter);
+
+    EnterCriticalSection(&g_MediaLock);
+    dwNow = GetMediaLetters();
     if (g_dwMediaLetters & ~dwNow)
         BroadcastVolumeMedia(DBT_DEVICEREMOVECOMPLETE, g_dwMediaLetters & ~dwNow);
     if (dwNow & ~g_dwMediaLetters)
         BroadcastVolumeMedia(DBT_DEVICEARRIVAL, dwNow & ~g_dwMediaLetters);
     g_dwMediaLetters = dwNow;
+    LeaveCriticalSection(&g_MediaLock);
+    return 0;
+}
+
+static
+VOID
+ProcessMediaChange(VOID)
+{
+    if (!QueueUserWorkItem(MediaChangeWorker, NULL, WT_EXECUTELONGFUNCTION))
+        DPRINT1("QueueUserWorkItem() failed (Error %lu)\n", GetLastError());
 }
 
 static
@@ -768,6 +791,7 @@ PnpEventThread(
     if (dwRet != ERROR_SUCCESS)
         return dwRet;
 
+    InitializeCriticalSection(&g_MediaLock);
     g_dwMediaLetters = GetMediaLetters();
 
     PnpEventSize = 0x1000;

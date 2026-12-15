@@ -266,8 +266,11 @@ FillChoices(HWND hwndCombo, const AP_ROWDEF *pRow)
         for (DWORD i = 0; ; i++)
         {
             DWORD cch = _countof(szHandler);
+            LSTATUS Status = RegEnumValueW(hKey, i, szHandler, &cch, NULL, NULL, NULL, NULL);
 
-            if (RegEnumValueW(hKey, i, szHandler, &cch, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+            if (Status == ERROR_MORE_DATA)
+                continue;
+            if (Status != ERROR_SUCCESS)
                 break;
             if (GetHandlerAction(szHandler, szText, _countof(szText)))
                 AddChoice(hwndCombo, szText, szHandler);
@@ -298,6 +301,14 @@ FillChoices(HWND hwndCombo, const AP_ROWDEF *pRow)
                 iSel = i;
                 break;
             }
+        }
+        /* Saving must not drop a choice made elsewhere: it stays selectable as it is */
+        if (!iSel)
+        {
+            int iItem = AddChoice(hwndCombo, szChoice, szChoice);
+
+            if (iItem > 0)
+                iSel = iItem;
         }
     }
     SendMessageW(hwndCombo, CB_SETCURSEL, iSel, 0);
@@ -520,9 +531,13 @@ LayoutPage(VOID)
     HDC hdc;
     HGDIOBJ hOld;
     SIZE size;
-    WCHAR szText[160];
-    int y = Sc(28), cxPage, cyCombo, cyText;
+    WCHAR szText[160] = L"";
+    int y = Sc(28), cxPage, cyCombo = Sc(30), cyText;
 
+    /* CreateWindowEx sends WM_SIZE before the page and its controls exist */
+    if (!g_hwndPage || !g_hwndHeading || !g_hwndReset)
+        return;
+    SetRectEmpty(&rc);
     GetClientRect(g_hwndPage, &rc);
     cxPage = rc.right;
 
@@ -532,7 +547,14 @@ LayoutPage(VOID)
     cyText = size.cy;
     SelectObject(hdc, hOld);
     ReleaseDC(g_hwndPage, hdc);
-    cyCombo = (int)SendMessageW(g_Ui[1].hwndCombo, CB_GETITEMHEIGHT, (WPARAM)-1, 0) + Sc(8);
+    for (int i = 0; i < ROW_COUNT; i++)
+    {
+        if (g_Rows[i].Kind == AP_ROW && g_Ui[i].hwndCombo)
+        {
+            cyCombo = (int)SendMessageW(g_Ui[i].hwndCombo, CB_GETITEMHEIGHT, (WPARAM)-1, 0) + Sc(8);
+            break;
+        }
+    }
 
     hdc = GetDC(g_hwndPage);
     hOld = SelectObject(hdc, g_hFontHeading);
@@ -607,6 +629,9 @@ UpdateScroll(VOID)
     RECT rc;
     int yMax;
 
+    if (!g_hwndPage)
+        return;
+    SetRectEmpty(&rc);
     GetClientRect(g_hwndPage, &rc);
     yMax = max(0, g_cyContent - rc.bottom);
     if (g_yScroll > yMax)
@@ -656,6 +681,14 @@ EnsureVisible(HWND hwndCtl)
 }
 
 /* ---- Windows ---------------------------------------------------------- */
+
+static BOOL
+IsHighContrast(VOID)
+{
+    HIGHCONTRASTW hc = { sizeof(hc) };
+
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
+}
 
 static LRESULT CALLBACK
 PageWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -728,7 +761,7 @@ PageWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             HDC hdc = (HDC)wParam;
 
             SetBkColor(hdc, GetSysColor(COLOR_WINDOW));
-            if ((HWND)lParam == g_hwndHeading)
+            if ((HWND)lParam == g_hwndHeading && !IsHighContrast())
                 SetTextColor(hdc, RGB(0x1E, 0x39, 0x91));
             else
                 SetTextColor(hdc, GetSysColor(COLOR_WINDOWTEXT));
@@ -767,6 +800,9 @@ LayoutFrame(VOID)
     RECT rc;
     int cxButton = Sc(110), cyButton = Sc(28), yButton;
 
+    if (!g_hwndFrame || !g_hwndPage || !g_hwndSave || !g_hwndCancel)
+        return;
+    SetRectEmpty(&rc);
     GetClientRect(g_hwndFrame, &rc);
     yButton = rc.bottom - Sc(BAND_H) + (Sc(BAND_H) - cyButton) / 2;
     MoveWindow(g_hwndPage, 0, 0, rc.right, max(0, rc.bottom - Sc(BAND_H)), TRUE);
@@ -856,7 +892,15 @@ ShowAutoPlay(HWND hwndParent)
     WCHAR szTitle[64], szText[64];
     HDC hdc;
     MSG msg;
+    BOOL bQuit = FALSE;
+    WPARAM QuitCode = 0;
 
+    /* Opened again while it is open: bring the open page forward */
+    if (g_hwndFrame)
+    {
+        SetForegroundWindow(g_hwndFrame);
+        return;
+    }
     ZeroMemory(g_Ui, sizeof(g_Ui));
     g_yScroll = 0;
     g_bDone = FALSE;
@@ -916,8 +960,19 @@ ShowAutoPlay(HWND hwndParent)
     ShowWindow(g_hwndFrame, SW_SHOWNORMAL);
     SetFocus(g_hwndUseAutoPlay);
 
-    while (!g_bDone && GetMessageW(&msg, NULL, 0, 0) > 0)
+    while (!g_bDone)
     {
+        BOOL bRet = GetMessageW(&msg, NULL, 0, 0);
+
+        if (bRet <= 0)
+        {
+            /* The host is quitting: close the page, then hand the quit back */
+            bQuit = bRet == 0;
+            QuitCode = msg.wParam;
+            if (IsWindow(g_hwndFrame))
+                DestroyWindow(g_hwndFrame);
+            break;
+        }
         if (!IsDialogMessageW(g_hwndFrame, &msg))
         {
             TranslateMessage(&msg);
@@ -937,9 +992,12 @@ Cleanup:
     if (g_hFont)
         DeleteObject(g_hFont);
     g_hFont = g_hFontHeading = NULL;
-    g_hwndFrame = g_hwndPage = NULL;
+    g_hwndFrame = g_hwndPage = g_hwndHeading = g_hwndUseAutoPlay = g_hwndReset = NULL;
+    g_hwndSave = g_hwndCancel = NULL;
     UnregisterClassW(PAGE_CLASS, g_hApplet);
     UnregisterClassW(FRAME_CLASS, g_hApplet);
+    if (bQuit)
+        PostQuitMessage((int)QuitCode);
 }
 
 LONG CALLBACK

@@ -8,6 +8,7 @@ set(OROSI_C23_MODULES
     input
     intl
     main
+    mblctr
     mmsys
     ncpa
     odbccp32i

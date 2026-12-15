@@ -2596,12 +2596,22 @@ SpiGetSet(UINT uiAction, UINT uiParam, PVOID pvParam, FLONG fl)
             return SpiGetInt(pvParam, &gspv.ulContactVisualization, fl);
 
         case SPI_SETCONTACTVISUALIZATION:
-            if (PtrToUlong(pvParam) > CONTACTVISUALIZATION_PRESENTATIONMODE)
+        {
+            ULONG Value;
+
+            /* pvParam points to the ULONG that holds the setting */
+            if (!pvParam || !SpiMemCopy(&Value, pvParam, sizeof(Value), fl & SPIF_PROTECT))
             {
                 EngSetLastError(ERROR_INVALID_PARAMETER);
                 return 0;
             }
-            return SpiSetDWord(&gspv.ulContactVisualization, PtrToUlong(pvParam), KEY_CURSORS, VAL_CONTACTVIS, fl);
+            if (Value > CONTACTVISUALIZATION_PRESENTATIONMODE)
+            {
+                EngSetLastError(ERROR_INVALID_PARAMETER);
+                return 0;
+            }
+            return SpiSetDWord(&gspv.ulContactVisualization, Value, KEY_CURSORS, VAL_CONTACTVIS, fl);
+        }
 
         case SPI_SETCAPTIONALIGNMENT:
         {
@@ -2936,6 +2946,11 @@ SpiGetSetProbeBuffer(UINT uiAction, UINT uiParam, PVOID pvParam)
 
         case SPI_SETMOUSESPEED:
             cbSize = sizeof(INT);
+            bToUser = FALSE;
+            break;
+
+        case SPI_SETCONTACTVISUALIZATION:
+            cbSize = sizeof(ULONG);
             bToUser = FALSE;
             break;
     }

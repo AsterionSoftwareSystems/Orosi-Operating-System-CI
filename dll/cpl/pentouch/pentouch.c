@@ -11,6 +11,7 @@
 #include <winbase.h>
 #include <wingdi.h>
 #include <winuser.h>
+#include <winreg.h>
 #include <commctrl.h>
 #include <cpl.h>
 #include <strsafe.h>
@@ -40,6 +41,20 @@ ClampPos(int Pos)
     return (UINT)max(0, min(TOUCH_POS_MAX, Pos));
 }
 
+/* Press and hold off: the SPI reports 0, the position the user chose stays in the registry */
+static UINT
+StoredHoldPos(VOID)
+{
+    DWORD Pos = TOUCH_POS_DEFAULT, cb = sizeof(Pos);
+
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Wisp\\Touch", L"TouchModeN_HoldTime_BeforeAnimation",
+                     RRF_RT_REG_DWORD, NULL, &Pos, &cb) != ERROR_SUCCESS || Pos > TOUCH_POS_MAX)
+    {
+        Pos = TOUCH_POS_DEFAULT;
+    }
+    return Pos;
+}
+
 static VOID
 LoadSettings(TOUCHSETTINGS *pSettings)
 {
@@ -52,7 +67,7 @@ LoadSettings(TOUCHSETTINGS *pSettings)
     SystemParametersInfoW(SPI_GETTOUCHDOUBLETAPTIME, 0, &DtapTime, 0);
 
     pSettings->bHold = HoldTime != 0;
-    pSettings->HoldPos = HoldTime ? ClampPos((int)TOUCH_HOLD_MS_POS(HoldTime)) : TOUCH_POS_DEFAULT;
+    pSettings->HoldPos = HoldTime ? ClampPos((int)TOUCH_HOLD_MS_POS(HoldTime)) : StoredHoldPos();
     pSettings->DtapDistPos = ClampPos((int)TOUCH_DTAP_PX_POS(Distance));
     pSettings->DtapTimePos = ClampPos((int)TOUCH_DTAP_MS_POS(DtapTime));
 }
@@ -142,7 +157,7 @@ TestSubclassProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uI
 
         if (hdc)
             ReleaseDC(hwnd, hdc);
-        if (g_Test.bHaveLast && (Now - g_Test.LastTime) <= MaxTime &&
+        if (g_Test.bHaveLast && (Now - g_Test.LastTime) < MaxTime &&
             abs(pt.x - g_Test.LastPoint.x) <= Tolerance && abs(pt.y - g_Test.LastPoint.y) <= Tolerance)
         {
             g_Test.bOn = !g_Test.bOn;
@@ -367,7 +382,7 @@ TouchPageProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                     Visualization = (IsDlgButtonChecked(hDlg, IDC_PROJECTION) == BST_CHECKED) ?
                                     CONTACTVISUALIZATION_PRESENTATIONMODE : CONTACTVISUALIZATION_ON;
                 }
-                SystemParametersInfoW(SPI_SETCONTACTVISUALIZATION, 0, ULongToPtr(Visualization), SPIF_UPDATEINIFILE);
+                SystemParametersInfoW(SPI_SETCONTACTVISUALIZATION, 0, &Visualization, SPIF_UPDATEINIFILE);
                 SystemParametersInfoW(SPI_SETTOUCHHOLDTIME, g_Settings.bHold ? TOUCH_HOLD_MS(g_Settings.HoldPos) : 0,
                                       NULL, SPIF_UPDATEINIFILE);
                 SystemParametersInfoW(SPI_SETTOUCHDOUBLETAPDISTANCE, TOUCH_DTAP_PX(g_Settings.DtapDistPos), NULL,

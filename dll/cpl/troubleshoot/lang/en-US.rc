@@ -13,7 +13,7 @@ BEGIN
     PUSHBUTTON "Close", IDCANCEL, 223, 150, 50, 14
 END
 
-IDD_RESULT DIALOGEX 0, 0, 300, 180
+IDD_RESULT DIALOGEX 0, 0, 300, 198
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION ""
 FONT 8, "MS Shell Dlg"
@@ -22,7 +22,8 @@ BEGIN
     CONTROL "", IDC_RESULTS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 7, 28, 286, 124
     PUSHBUTTON "&Fix problems", IDC_FIX, 7, 160, 80, 14, WS_DISABLED
     PUSHBUTTON "Check &again", IDC_RERUN, 91, 160, 80, 14
-    PUSHBUTTON "Close", IDCANCEL, 243, 160, 50, 14
+    PUSHBUTTON "Fix as &administrator", IDC_FIXADMIN, 7, 178, 164, 14, NOT WS_VISIBLE
+    PUSHBUTTON "Close", IDCANCEL, 243, 178, 50, 14
 END
 
 STRINGTABLE
@@ -74,4 +75,5 @@ BEGIN
     IDS_R_FIX_DENIED "The fix was denied: an administrator must apply it."
     IDS_R_FIX_FAILED "The fix did not work (error %lu)."
     IDS_SUMMARY_FAILED "Some fixes could not be applied. The list says why."
+    IDS_SUMMARY_ADMIN "Problems were found that an administrator can fix. Select Fix as administrator."
 END

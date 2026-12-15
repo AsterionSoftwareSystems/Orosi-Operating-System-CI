@@ -243,6 +243,8 @@ NwifiFilterAttach(
         return NDIS_STATUS_RESOURCES;
 
     InitializeListHead(&Adapter->Link);
+    Adapter->RefCount = 1;
+    KeInitializeEvent(&Adapter->Released, NotificationEvent, FALSE);
     NdisAllocateSpinLock(&Adapter->DataLock);
     Adapter->FilterHandle = NdisFilterHandle;
     Adapter->State = NwifiStatePaused;
@@ -295,13 +297,17 @@ NwifiFilterDetach(
     DPRINT1("NWIFI: detaching interface %u\n", Adapter->InterfaceIndex);
 
     Adapter->State = NwifiStateHalting;
-    if (Adapter->Announced)
-        NwifiMsmInterfaceRemoval(Adapter);
-    NwifiMsmDestroy(Adapter);
 
+    /* No new IOCTL can find the adapter; wait for those that already did */
     NdisAcquireSpinLock(&gNwifi.AdapterLock);
     RemoveEntryList(&Adapter->Link);
     NdisReleaseSpinLock(&gNwifi.AdapterLock);
+    NwifiReleaseAdapter(Adapter);
+    KeWaitForSingleObject(&Adapter->Released, Executive, KernelMode, FALSE, NULL);
+
+    if (Adapter->Announced)
+        NwifiMsmInterfaceRemoval(Adapter);
+    NwifiMsmDestroy(Adapter);
 
     NwifiDestroyAdapter(Adapter);
 }

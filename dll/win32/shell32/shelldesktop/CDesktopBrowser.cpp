@@ -1441,6 +1441,16 @@ void CDesktopBrowser::RefreshDriveMap()
         {
             PathBuildRootW(szPath, iDrive);
             SHChangeNotify(SHCNE_DRIVEADD, SHCNF_PATHW, szPath, NULL);
+
+            // AutoPlay asks what to do with a removable drive or disc. It runs
+            // in its own process so that its dialog never holds up the desktop.
+            UINT uType = GetDriveTypeW(szPath);
+            if (uType == DRIVE_REMOVABLE || uType == DRIVE_CDROM)
+            {
+                WCHAR szArgs[MAX_PATH];
+                StringCchPrintfW(szArgs, _countof(szArgs), L"autoplay.dll,AutoPlayW %s", szPath);
+                ShellExecuteW(NULL, NULL, L"rundll32.exe", szArgs, NULL, SW_SHOWNORMAL);
+            }
         }
         else if (dwRemoved & dwBit) // The drive is removed
         {

@@ -15,5 +15,6 @@ set(OROSI_C23_MODULES
     sysdm
     telephon
     timedate
+    troubleshoot
     usrmgr
 )

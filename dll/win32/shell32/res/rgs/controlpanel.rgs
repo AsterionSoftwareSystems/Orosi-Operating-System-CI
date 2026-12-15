@@ -53,6 +53,7 @@ HKLM
 								'{40419485-C444-4567-851A-2DD7BFA1684D}' = s 'Phone and Modem'
 								'{74246bfc-4c96-11d0-abef-0020af6b0b7a}' = s 'Device Manager'
 								'{7A979262-40CE-46ff-AEEE-7884AC3B6136}' = s 'Add Hardware'
+								'{C58C4893-3BE0-4B45-ABB5-A63E4B8C8651}' = s 'Troubleshooting'
 								'{9FE63AFD-59CF-4419-9775-ABCC3849F861}' = s 'Recovery'
 								'{17cd9488-1228-4b2f-88ce-4298e93e0966}' = s 'Default Programs'
 								'{A8A91A66-3A7D-4424-8D24-04E180695C7A}' = s 'Devices and Printers'
@@ -689,6 +690,34 @@ HKCR
 				Open
 				{
 					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL hdwwiz.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {C58C4893-3BE0-4B45-ABB5-A63E4B8C8651} = s 'Troubleshooting'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.Troubleshooting'
+			val 'System.ControlPanel.Category' = s '5'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '5'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\troubleshoot.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\troubleshoot.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\troubleshoot.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL troubleshoot.cpl'
 				}
 			}
 			ShellFolder

@@ -12,6 +12,7 @@
 #define IDC_RESULTS             1004
 #define IDC_FIX                 1005
 #define IDC_RERUN               1006
+#define IDC_FIXADMIN            1007
 
 #define IDS_CPLNAME             1001
 #define IDS_CPLDESCRIPTION      1002
@@ -60,3 +61,4 @@
 #define IDS_R_FIX_DENIED        1045
 #define IDS_R_FIX_FAILED        1046
 #define IDS_SUMMARY_FAILED      1047
+#define IDS_SUMMARY_ADMIN       1048

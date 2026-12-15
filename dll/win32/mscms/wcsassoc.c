@@ -335,7 +335,12 @@ BOOL WINAPI WcsEnumColorProfilesSize( WCS_PROFILE_MANAGEMENT_SCOPE scope, ENUMTY
     }
     *size = 0;
     mscms_enum_profiles( scope, record, NULL, size, &count );
-    return *size != 0;
+    if (!*size)
+    {
+        SetLastError( ERROR_INVALID_PARAMETER );
+        return FALSE;
+    }
+    return TRUE;
 }
 
 /******************************************************************************

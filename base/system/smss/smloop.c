@@ -21,6 +21,8 @@ typedef struct _SMP_CLIENT_CONTEXT
     HANDLE ProcessHandle;
     HANDLE PortHandle;
     PVOID Reserved;
+    LONG Users;
+    LONG Closed;
 } SMP_CLIENT_CONTEXT, *PSMP_CLIENT_CONTEXT;
 
 typedef
@@ -163,7 +165,10 @@ SmpLoadDeferedSubsystem(
     DeferedSubsystem.Buffer = SmLoadDefered->Buffer;
 
     /* Find a subsystem responsible for this session */
-    SmpGetProcessMuSessionId(ClientContext->ProcessHandle, &MuSessionId);
+    Status = SmpGetProcessMuSessionId(ClientContext->ProcessHandle, &MuSessionId);
+    if (!NT_SUCCESS(Status))
+        return Status;
+    Status = STATUS_OBJECT_NAME_NOT_FOUND;
     if (!SmpCheckDuplicateMuSessionId(MuSessionId))
     {
         DPRINT1("SMSS: Deferred subsystem load (%wZ) for MuSessionId %u, status=0x%x\n",
@@ -347,6 +352,8 @@ SmpHandleConnectionRequest(IN HANDLE SmApiPort,
             ClientContext->Subsystem = CidSubsystem;
             ClientContext->Reserved = NULL;
             ClientContext->PortHandle = NULL;
+            ClientContext->Users = 0;
+            ClientContext->Closed = FALSE;
         }
         else
         {
@@ -415,6 +422,27 @@ SmpHandleConnectionRequest(IN HANDLE SmApiPort,
     /* Dereference the subsystem and return the result */
     if (CidSubsystem) SmpDereferenceSubsystem(CidSubsystem);
     return Status;
+}
+
+static
+VOID
+SmpCloseClientHandles(IN PSMP_CLIENT_CONTEXT ClientContext)
+{
+    HANDLE Handle;
+
+    Handle = InterlockedExchangePointer(&ClientContext->ProcessHandle, NULL);
+    if (Handle) NtClose(Handle);
+    Handle = InterlockedExchangePointer(&ClientContext->PortHandle, NULL);
+    if (Handle) NtClose(Handle);
+}
+
+static
+VOID
+SmpReleaseClientContext(IN PSMP_CLIENT_CONTEXT ClientContext)
+{
+    ASSERT(ClientContext->Users > 0);
+    if (!InterlockedDecrement(&ClientContext->Users) && InterlockedCompareExchange(&ClientContext->Closed, 0, 0))
+        SmpCloseClientHandles(ClientContext);
 }
 
 ULONG
@@ -496,7 +524,12 @@ SmpApiLoop(IN PVOID Parameter)
             case LPC_PORT_CLOSED:
                 /* Destroy any state we had for this client */
                 DPRINT1("Port closed\n");
-                //if (ClientContext) SmpPushDeferredClientContext(ClientContext);
+                if (ClientContext)
+                {
+                    InterlockedExchange(&ClientContext->Closed, TRUE);
+                    if (!InterlockedCompareExchange(&ClientContext->Users, 0, 0))
+                        SmpCloseClientHandles(ClientContext);
+                }
                 ReplyMsg = NULL;
                 break;
 
@@ -510,9 +543,14 @@ SmpApiLoop(IN PVOID Parameter)
                 }
 
                 RequestMsg.ReturnValue = STATUS_PENDING;
+                InterlockedIncrement(&ClientContext->Users);
 
                 /* Check if the API is valid */
-                if (RequestMsg.ApiNumber >= SmpMaxApiNumber)
+                if (InterlockedCompareExchange(&ClientContext->Closed, 0, 0))
+                {
+                    Status = STATUS_PORT_DISCONNECTED;
+                }
+                else if (RequestMsg.ApiNumber >= SmpMaxApiNumber)
                 {
                     /* It isn't, fail */
                     DPRINT1("Invalid API: %lx\n", RequestMsg.ApiNumber);
@@ -536,11 +574,13 @@ SmpApiLoop(IN PVOID Parameter)
                     }
                     _SEH2_EXCEPT(SmpUnhandledExceptionFilter(_SEH2_GetExceptionInformation()))
                     {
+                        SmpReleaseClientContext(ClientContext);
                         ReplyMsg = NULL;
                         _SEH2_YIELD(break);
                     }
                     _SEH2_END;
                 }
+                SmpReleaseClientContext(ClientContext);
 
                 /* Write the result value and return the message back */
                 RequestMsg.ReturnValue = Status;

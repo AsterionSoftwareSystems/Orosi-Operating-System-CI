@@ -821,6 +821,43 @@ jobs:
         path: ${{ runner.temp }}/ntfslib-failed
         if-no-files-found: ignore
 
+  exfatlib-host-tests:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
+    # The host tests of the exFAT format provider (uexfat.dll's library),
+    # outside the image build: file-backed images of several sizes and sector
+    # sizes are formatted and checked by the library itself, then verified by
+    # exfatprogs' fsck.exfat. Built under ASan and UBSan.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+    - name: Source checkout
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: |
+          sdk/lib/fslib/exfatlib
+          sdk/lib/3rdparty/fatfs
+
+    - name: Install host build tools
+      timeout-minutes: 15
+      run: |
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+        sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y g++ cmake ninja-build exfatprogs
+
+    - name: Configure
+      run: |
+        cmake -S sdk/lib/fslib/exfatlib/host -B build/exfatlib-host -G Ninja -DCMAKE_BUILD_TYPE=Debug -DEXFATLIB_SANITIZE=ON
+
+    - name: Build
+      run: |
+        cmake --build build/exfatlib-host
+
+    - name: Run the host tests
+      env:
+        ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+        UBSAN_OPTIONS: print_stacktrace=1
+      run: |
+        ctest --test-dir build/exfatlib-host --output-on-failure
+
   cmlib-host-tests:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.lrm_rs == 'on') }}
     # Host test of the configuration-manager hive library: HvMarkCellDirty must

@@ -287,7 +287,7 @@ NwifiDispatchDeviceControl(
     ULONG OutLen = IrpSp->Parameters.DeviceIoControl.OutputBufferLength;
     NTSTATUS Status = STATUS_INVALID_DEVICE_REQUEST;
     NDIS_STATUS NdisStatus;
-    PNWIFI_ADAPTER Adapter;
+    PNWIFI_ADAPTER Adapter = NULL;
     PNWIFI_MSM Msm;
     ULONG Info = 0;
 
@@ -600,6 +600,9 @@ NwifiDispatchDeviceControl(
             Status = STATUS_INVALID_DEVICE_REQUEST;
             break;
     }
+
+    if (Adapter != NULL)
+        NwifiReleaseAdapter(Adapter);
 
     Irp->IoStatus.Status = Status;
     Irp->IoStatus.Information = Info;

@@ -511,6 +511,76 @@ ProcessDeviceClassChangeEvent(
 }
 
 
+/* GUID_IO_MEDIA_ARRIVAL and GUID_IO_MEDIA_REMOVAL (ioevent.h), sent by the storage class
+   drivers when a disc or a card goes in or out of a drive that keeps its letter */
+static const GUID MediaArrivalGuid = { 0xd07433c0, 0xa98e, 0x11d2, { 0x91, 0x7a, 0x00, 0xa0, 0xc9, 0x06, 0x8f, 0xf3 } };
+static const GUID MediaRemovalGuid = { 0xd07433c1, 0xa98e, 0x11d2, { 0x91, 0x7a, 0x00, 0xa0, 0xc9, 0x06, 0x8f, 0xf3 } };
+
+/* The removable and CD-ROM letters that hold a medium right now */
+static
+DWORD
+GetMediaLetters(VOID)
+{
+    DWORD dwDrives = GetLogicalDrives(), dwMedia = 0;
+    UINT OldMode = SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    WCHAR szRoot[] = L"A:\\";
+
+    for (INT i = 0; i < 26; i++)
+    {
+        UINT Type;
+
+        if (!(dwDrives & (1u << i)))
+            continue;
+        szRoot[0] = (WCHAR)(L'A' + i);
+        Type = GetDriveTypeW(szRoot);
+        if ((Type == DRIVE_REMOVABLE || Type == DRIVE_CDROM) &&
+            GetVolumeInformationW(szRoot, NULL, 0, NULL, NULL, NULL, NULL, 0))
+        {
+            dwMedia |= 1u << i;
+        }
+    }
+    SetErrorMode(OldMode);
+    return dwMedia;
+}
+
+static
+VOID
+BroadcastVolumeMedia(
+    _In_ WPARAM EventType,
+    _In_ DWORD dwUnitMask)
+{
+    DWORD Recipients = BSM_ALLDESKTOPS | BSM_APPLICATIONS;
+    DEV_BROADCAST_VOLUME Volume;
+
+    Volume.dbcv_size = sizeof(Volume);
+    Volume.dbcv_devicetype = DBT_DEVTYP_VOLUME;
+    Volume.dbcv_reserved = 0;
+    Volume.dbcv_unitmask = dwUnitMask;
+    Volume.dbcv_flags = DBTF_MEDIA;
+    BroadcastSystemMessageExW(BSF_SENDNOTIFYMESSAGE | BSF_FORCEIFHUNG | BSF_NOHANG,
+                              &Recipients, WM_DEVICECHANGE, EventType, (LPARAM)&Volume, NULL);
+}
+
+/* The letters that held a medium at the last look. Taken when the event thread starts,
+   so a disc already in a drive at boot is not announced (no AutoPlay at logon). */
+static DWORD g_dwMediaLetters;
+
+/* A medium went in or out somewhere: tell the applications which letters changed,
+   as DBT_DEVICEARRIVAL / DBT_DEVICEREMOVECOMPLETE with DBTF_MEDIA, like Windows does.
+   Media changes come from the one event thread, so the state needs no lock. */
+static
+VOID
+ProcessMediaChange(VOID)
+{
+    DWORD dwNow = GetMediaLetters();
+
+    if (g_dwMediaLetters & ~dwNow)
+        BroadcastVolumeMedia(DBT_DEVICEREMOVECOMPLETE, g_dwMediaLetters & ~dwNow);
+    if (dwNow & ~g_dwMediaLetters)
+        BroadcastVolumeMedia(DBT_DEVICEARRIVAL, dwNow & ~g_dwMediaLetters);
+    g_dwMediaLetters = dwNow;
+}
+
 static
 VOID
 ProcessCustomDeviceEvent(
@@ -550,6 +620,9 @@ ProcessCustomDeviceEvent(
     CopyMemory(pEventData->dbch_data, Notification->CustomDataBuffer, DataSize);
     BroadcastListenerEvent(DBT_CUSTOMEVENT, PdoName, (PBYTE)pEventData, dwSize);
     HeapFree(GetProcessHeap(), 0, pEventData);
+
+    if (IsEqualGUID(&Notification->Event, &MediaArrivalGuid) || IsEqualGUID(&Notification->Event, &MediaRemovalGuid))
+        ProcessMediaChange();
 }
 
 
@@ -694,6 +767,8 @@ PnpEventThread(
     dwRet = InitializeDeviceEventQueue();
     if (dwRet != ERROR_SUCCESS)
         return dwRet;
+
+    g_dwMediaLetters = GetMediaLetters();
 
     PnpEventSize = 0x1000;
     PnpEvent = HeapAlloc(GetProcessHeap(), 0, PnpEventSize);

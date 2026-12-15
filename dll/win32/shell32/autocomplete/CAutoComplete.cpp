@@ -407,9 +407,19 @@ LRESULT CAutoComplete::EditWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM l
                 m_fnOldWordBreakProc = NULL;
             }
             ::RemoveWindowSubclass(hwnd, EditSubclassProc, 0);
+            // The drop-down goes with the edit. A posted WM_CLOSE is lost when the thread ends
+            // right after the edit (a dialog on its own thread), and the drop-down's controls
+            // then never free what they hold, so a drop-down of this thread is destroyed now.
+            AddRef(); // the drop-down's own reference may be the last one
             if (::IsWindow(m_hWnd))
-                PostMessageW(WM_CLOSE, 0, 0);
+            {
+                if (::GetWindowThreadProcessId(m_hWnd, NULL) == ::GetCurrentThreadId())
+                    DestroyWindow();
+                else
+                    PostMessageW(WM_CLOSE, 0, 0);
+            }
             // remove reference to m_hwndEdit
+            Release();
             Release();
             break;
         }

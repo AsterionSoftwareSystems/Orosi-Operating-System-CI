@@ -70,4 +70,8 @@ BEGIN
     IDS_SUMMARY_OK "No se encontraron problemas."
     IDS_SUMMARY_FIXABLE "Se encontraron problemas. Seleccione Corregir problemas para aplicar las correcciones; después se repiten las comprobaciones."
     IDS_SUMMARY_MANUAL "Se encontraron problemas que el solucionador no puede corregir. Siga las indicaciones de la lista."
+    IDS_R_NEEDS_ADMIN "Un administrador debe aplicar esta corrección."
+    IDS_R_FIX_DENIED "Se denegó la corrección: debe aplicarla un administrador."
+    IDS_R_FIX_FAILED "La corrección no funcionó (error %lu)."
+    IDS_SUMMARY_FAILED "No se pudieron aplicar algunas correcciones. La lista indica el motivo."
 END

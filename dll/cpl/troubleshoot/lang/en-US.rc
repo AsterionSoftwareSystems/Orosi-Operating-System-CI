@@ -70,4 +70,8 @@ BEGIN
     IDS_SUMMARY_OK "No problems were found."
     IDS_SUMMARY_FIXABLE "Problems were found. Select Fix problems to apply the fixes, then the checks run again."
     IDS_SUMMARY_MANUAL "Problems were found that the troubleshooter cannot fix. Follow the advice in the list."
+    IDS_R_NEEDS_ADMIN "An administrator must apply this fix."
+    IDS_R_FIX_DENIED "The fix was denied: an administrator must apply it."
+    IDS_R_FIX_FAILED "The fix did not work (error %lu)."
+    IDS_SUMMARY_FAILED "Some fixes could not be applied. The list says why."
 END

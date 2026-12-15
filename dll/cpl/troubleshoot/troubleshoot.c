@@ -19,12 +19,14 @@
 #include <objbase.h>
 #include <initguid.h>
 #include <mmdeviceapi.h>
+#include <shlobj.h>
 #include <cpl.h>
 #include <strsafe.h>
 
 #include "resource.h"
 
 static HINSTANCE g_hApplet;
+static BOOL g_bAdmin;     /* the fixes that need an administrator can run */
 
 /* ---- Findings ------------------------------------------------------------ */
 
@@ -37,6 +39,7 @@ typedef struct _FINDING
     BOOL bProblem;
     FIXPROC pfnFix;         /* NULL when the troubleshooter cannot fix it */
     LPARAM lFix;
+    BOOL bNeedsAdmin;       /* the fix changes services or the network */
 } FINDING;
 
 typedef struct _RUN
@@ -102,10 +105,13 @@ FixService(LPARAM lIndex)
     SC_HANDLE hSvc;
     SERVICE_STATUS Status;
     BOOL bOk = FALSE;
+    DWORD dwError = ERROR_SUCCESS;
 
     if (!hScm)
         return FALSE;
     hSvc = OpenServiceW(hScm, g_ServiceNames[lIndex], SERVICE_START | SERVICE_QUERY_STATUS | SERVICE_CHANGE_CONFIG);
+    if (!hSvc)
+        dwError = GetLastError();
     if (hSvc)
     {
         DWORD State, StartType;
@@ -115,7 +121,11 @@ FixService(LPARAM lIndex)
             ChangeServiceConfigW(hSvc, SERVICE_NO_CHANGE, SERVICE_DEMAND_START, SERVICE_NO_CHANGE,
                                  NULL, NULL, NULL, NULL, NULL, NULL, NULL);
         }
-        if (StartServiceW(hSvc, 0, NULL) || GetLastError() == ERROR_SERVICE_ALREADY_RUNNING)
+        if (!StartServiceW(hSvc, 0, NULL) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING)
+        {
+            dwError = GetLastError();
+        }
+        else
         {
             for (int i = 0; i < 40; i++)
             {
@@ -126,10 +136,13 @@ FixService(LPARAM lIndex)
                 }
                 Sleep(250);
             }
+            if (!bOk)
+                dwError = ERROR_SERVICE_REQUEST_TIMEOUT;
         }
         CloseServiceHandle(hSvc);
     }
     CloseServiceHandle(hScm);
+    SetLastError(bOk ? ERROR_SUCCESS : dwError);
     return bOk;
 }
 
@@ -155,6 +168,7 @@ CheckRunning(RUN *pRun, UINT idCheck, int iService)
     {
         pItem->pfnFix = FixService;
         pItem->lFix = iService;
+        pItem->bNeedsAdmin = TRUE;
     }
 }
 
@@ -166,6 +180,7 @@ FixRenew([[maybe_unused]] LPARAM lUnused)
     PIP_INTERFACE_INFO pInfo;
     ULONG cb = 0;
     BOOL bAny = FALSE;
+    DWORD dwError = ERROR_NOT_FOUND;
 
     if (GetInterfaceInfo(NULL, &cb) != ERROR_INSUFFICIENT_BUFFER)
         return FALSE;
@@ -176,11 +191,16 @@ FixRenew([[maybe_unused]] LPARAM lUnused)
     {
         for (LONG i = 0; i < pInfo->NumAdapters; i++)
         {
-            if (IpRenewAddress(&pInfo->Adapter[i]) == NO_ERROR)
+            DWORD dwResult = IpRenewAddress(&pInfo->Adapter[i]);
+
+            if (dwResult == NO_ERROR)
                 bAny = TRUE;
+            else
+                dwError = dwResult;
         }
     }
     HeapFree(GetProcessHeap(), 0, pInfo);
+    SetLastError(bAny ? ERROR_SUCCESS : dwError);
     return bAny;
 }
 
@@ -192,9 +212,21 @@ RunNetwork(RUN *pRun)
     BOOL bAddress = FALSE, bGateway = FALSE, bDhcp = FALSE;
     FINDING *pItem;
 
-    pList = HeapAlloc(GetProcessHeap(), 0, cb);
-    if (pList && GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST |
-                                      GAA_FLAG_SKIP_MULTICAST, NULL, pList, &cb) == NO_ERROR)
+    ULONG Result = ERROR_BUFFER_OVERFLOW;
+
+    /* The list grows with the adapters: ask again with the size it reports */
+    pList = NULL;
+    for (int Try = 0; Try < 4 && Result == ERROR_BUFFER_OVERFLOW; Try++)
+    {
+        if (pList)
+            HeapFree(GetProcessHeap(), 0, pList);
+        pList = HeapAlloc(GetProcessHeap(), 0, cb);
+        if (!pList)
+            break;
+        Result = GetAdaptersAddresses(AF_INET, GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST |
+                                      GAA_FLAG_SKIP_MULTICAST, NULL, pList, &cb);
+    }
+    if (pList && Result == NO_ERROR)
     {
         for (PIP_ADAPTER_ADDRESSES p = pList; p; p = p->Next)
         {
@@ -229,7 +261,10 @@ RunNetwork(RUN *pRun)
     {
         pItem = AddFinding(pRun, IDS_C_ADDRESS, !bAddress, bAddress ? IDS_R_ADDRESS_OK : IDS_R_ADDRESS_NONE, NULL);
         if (pItem && !bAddress && bDhcp)
+        {
             pItem->pfnFix = FixRenew;
+            pItem->bNeedsAdmin = TRUE;
+        }
         AddFinding(pRun, IDS_C_GATEWAY, !bGateway, bGateway ? IDS_R_GATEWAY_OK : IDS_R_GATEWAY_NONE, NULL);
     }
     if (pList)
@@ -350,6 +385,7 @@ RunUpdate(RUN *pRun)
     {
         pItem->pfnFix = FixService;
         pItem->lFix = SVC_UPDATE;
+        pItem->bNeedsAdmin = TRUE;
     }
 }
 
@@ -374,7 +410,21 @@ typedef struct _RESULTCTX
 {
     const TROUBLESHOOTER *pTs;
     RUN Run;
+    UINT FailedChecks[8];   /* checks whose fix failed in the last Fix problems */
+    DWORD FailedErrors[8];
+    UINT cFailed;
 } RESULTCTX;
+
+static VOID
+AppendRes(FINDING *pItem, UINT idText, DWORD dwArg)
+{
+    WCHAR szFormat[128], szText[160];
+
+    LoadStringW(g_hApplet, idText, szFormat, _countof(szFormat));
+    StringCchPrintfW(szText, _countof(szText), szFormat, dwArg);
+    StringCchCatW(pItem->szResult, _countof(pItem->szResult), L" ");
+    StringCchCatW(pItem->szResult, _countof(pItem->szResult), szText);
+}
 
 static VOID
 ShowRun(HWND hDlg, RESULTCTX *pCtx)
@@ -384,9 +434,37 @@ ShowRun(HWND hDlg, RESULTCTX *pCtx)
     BOOL bFixable = FALSE, bProblem = FALSE;
     HCURSOR hOld = SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_WAIT));
 
+    BOOL bFailed = FALSE;
+
     ZeroMemory(&pCtx->Run, sizeof(pCtx->Run));
     pCtx->pTs->pfnRun(&pCtx->Run);
     SetCursor(hOld);
+
+    for (UINT i = 0; i < pCtx->Run.cItems; i++)
+    {
+        FINDING *pItem = &pCtx->Run.Items[i];
+
+        if (!pItem->bProblem)
+            continue;
+        /* A standard user cannot start services or renew the address: say so, offer no button */
+        if (pItem->pfnFix && pItem->bNeedsAdmin && !g_bAdmin)
+        {
+            pItem->pfnFix = NULL;
+            AppendRes(pItem, IDS_R_NEEDS_ADMIN, 0);
+        }
+        /* A fix that was tried and did not work says why */
+        for (UINT j = 0; j < pCtx->cFailed; j++)
+        {
+            if (pCtx->FailedChecks[j] != pItem->idCheck)
+                continue;
+            if (pCtx->FailedErrors[j] == ERROR_ACCESS_DENIED)
+                AppendRes(pItem, IDS_R_FIX_DENIED, 0);
+            else
+                AppendRes(pItem, IDS_R_FIX_FAILED, pCtx->FailedErrors[j]);
+            pItem->pfnFix = NULL;
+            bFailed = TRUE;
+        }
+    }
 
     ListView_DeleteAllItems(hList);
     for (UINT i = 0; i < pCtx->Run.cItems; i++)
@@ -405,7 +483,8 @@ ShowRun(HWND hDlg, RESULTCTX *pCtx)
         bFixable |= pItem->bProblem && pItem->pfnFix;
     }
 
-    LoadStringW(g_hApplet, !bProblem ? IDS_SUMMARY_OK : (bFixable ? IDS_SUMMARY_FIXABLE : IDS_SUMMARY_MANUAL),
+    LoadStringW(g_hApplet, !bProblem ? IDS_SUMMARY_OK :
+                           (bFailed ? IDS_SUMMARY_FAILED : (bFixable ? IDS_SUMMARY_FIXABLE : IDS_SUMMARY_MANUAL)),
                 szText, _countof(szText));
     SetDlgItemTextW(hDlg, IDC_SUMMARY, szText);
     EnableWindow(GetDlgItem(hDlg, IDC_FIX), bFixable);
@@ -459,10 +538,20 @@ ResultDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 {
                     HCURSOR hOld = SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_WAIT));
 
+                    pCtx->cFailed = 0;
                     for (UINT i = 0; i < pCtx->Run.cItems; i++)
                     {
-                        if (pCtx->Run.Items[i].bProblem && pCtx->Run.Items[i].pfnFix)
-                            pCtx->Run.Items[i].pfnFix(pCtx->Run.Items[i].lFix);
+                        FINDING *pItem = &pCtx->Run.Items[i];
+
+                        if (!pItem->bProblem || !pItem->pfnFix)
+                            continue;
+                        SetLastError(ERROR_SUCCESS);
+                        if (!pItem->pfnFix(pItem->lFix) && pCtx->cFailed < _countof(pCtx->FailedChecks))
+                        {
+                            pCtx->FailedChecks[pCtx->cFailed] = pItem->idCheck;
+                            pCtx->FailedErrors[pCtx->cFailed] = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+                            pCtx->cFailed++;
+                        }
                     }
                     SetCursor(hOld);
                     /* Check again: the list shows what the fixes really changed */
@@ -471,6 +560,7 @@ ResultDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 }
 
                 case IDC_RERUN:
+                    pCtx->cFailed = 0;
                     ShowRun(hDlg, pCtx);
                     return TRUE;
 
@@ -507,6 +597,7 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 
             SendMessageW(hDlg, WM_SETICON, ICON_BIG, (LPARAM)hIcon);
             SendMessageW(hDlg, WM_SETICON, ICON_SMALL, (LPARAM)hIcon);
+            g_bAdmin = IsUserAnAdmin();
             for (UINT i = 0; i < _countof(g_Troubleshooters); i++)
             {
                 LoadStringW(g_hApplet, g_Troubleshooters[i].idName, szText, _countof(szText));

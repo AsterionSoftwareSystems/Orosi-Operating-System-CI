@@ -45,15 +45,6 @@ IsOption(
 
 static
 VOID
-PrintHelpHint(
-    PCWSTR MessageId)
-{
-    ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3514, LANG_USER_DEFAULT, MessageId);
-    ConPuts(StdErr, L"\n");
-}
-
-static
-VOID
 PrintSyntaxToStdErr(VOID)
 {
     ConPuts(StdErr, L"\n");
@@ -69,9 +60,7 @@ INT
 InvalidValue(
     PCWSTR Option)
 {
-    ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3952, LANG_USER_DEFAULT, Option);
-    ConPuts(StdErr, L"\n");
-    PrintHelpHint(L"3952");
+    PrintNetErrorV(3952, Option);
     return 2;
 }
 
@@ -82,7 +71,7 @@ MissingValue(VOID)
 {
     ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3505, LANG_USER_DEFAULT);
     PrintSyntaxToStdErr();
-    PrintHelpHint(L"3505");
+    PrintHelpMsgHint(3505);
     return 1;
 }
 
@@ -98,41 +87,18 @@ UnknownOption(
     _wcsupr(Upper);
     ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3506, LANG_USER_DEFAULT, Upper);
     PrintSyntaxToStdErr();
-    PrintHelpHint(L"3506");
+    PrintHelpMsgHint(3506);
     return 1;
 }
 
-/* The outcome as Windows prints it: 3500 on stdout; a net error with its hint, or "System error N has occurred."
-   and the system text, on stderr with exit code 2 */
+/* Reported as Windows does (see PrintErrorMessage); any failure exits with 2 */
 static
 INT
 ReportStatus(
     NET_API_STATUS Status)
 {
-    WCHAR Number[16];
-
-    if (Status == NERR_Success)
-    {
-        PrintMessageString(TranslateAppMessage(NERR_Success));
-        ConPuts(StdOut, L"\n");
-        return 0;
-    }
-
-    StringCchPrintfW(Number, ARRAYSIZE(Number), L"%lu", Status);
-    if (Status >= MIN_LANMAN_MESSAGE_ID && Status <= MAX_LANMAN_MESSAGE_ID)
-    {
-        ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, Status, LANG_USER_DEFAULT);
-        ConPuts(StdErr, L"\n");
-        PrintHelpHint(Number);
-    }
-    else
-    {
-        ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3502, LANG_USER_DEFAULT, Number);
-        ConPuts(StdErr, L"\n");
-        ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_SYSTEM, NULL, Status, LANG_USER_DEFAULT);
-        ConPuts(StdErr, L"\n");
-    }
-    return 2;
+    PrintErrorMessage(Status);
+    return (Status == NERR_Success) ? 0 : 2;
 }
 
 

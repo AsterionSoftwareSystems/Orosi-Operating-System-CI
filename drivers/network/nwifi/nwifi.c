@@ -38,8 +38,6 @@ NwifiFree(
     }
 }
 
-/* The caller uses the result only while servicing an IOCTL; interface
- * teardown is serialised by NDIS unbind at PASSIVE_LEVEL. */
 PNWIFI_ADAPTER
 NwifiFindAdapterByIndex(
     _In_ ULONG InterfaceIndex)
@@ -55,12 +53,21 @@ NwifiFindAdapterByIndex(
         PNWIFI_ADAPTER Adapter = CONTAINING_RECORD(Entry, NWIFI_ADAPTER, Link);
         if (Adapter->InterfaceIndex == InterfaceIndex)
         {
+            InterlockedIncrement(&Adapter->RefCount);
             Found = Adapter;
             break;
         }
     }
     NdisReleaseSpinLock(&gNwifi.AdapterLock);
     return Found;
+}
+
+VOID
+NwifiReleaseAdapter(
+    _In_ PNWIFI_ADAPTER Adapter)
+{
+    if (InterlockedDecrement(&Adapter->RefCount) == 0)
+        KeSetEvent(&Adapter->Released, IO_NO_INCREMENT, FALSE);
 }
 
 static const WCHAR NwifiFilterFriendlyName[] = L"LiberNT Native WiFi Filter";

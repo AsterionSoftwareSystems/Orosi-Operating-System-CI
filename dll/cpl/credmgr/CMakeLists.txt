@@ -9,5 +9,5 @@ add_library(credmgr MODULE
     ${CMAKE_CURRENT_BINARY_DIR}/credmgr.def)
 
 set_module_type(credmgr cpl UNICODE)
-add_importlibs(credmgr advapi32 comctl32 user32 gdi32 msvcrt kernel32)
+add_importlibs(credmgr advapi32 credui shell32 comctl32 user32 gdi32 msvcrt kernel32)
 add_cd_file(TARGET credmgr DESTINATION reactos/system32 FOR all)

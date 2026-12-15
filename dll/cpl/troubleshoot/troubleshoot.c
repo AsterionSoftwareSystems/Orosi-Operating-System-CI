@@ -191,11 +191,19 @@ FixRenew([[maybe_unused]] LPARAM lUnused)
     BOOL bAny = FALSE;
     DWORD dwError = ERROR_NOT_FOUND;
 
-    if (GetInterfaceInfo(NULL, &cb) != ERROR_INSUFFICIENT_BUFFER)
+    DWORD dwSize = GetInterfaceInfo(NULL, &cb);
+
+    if (dwSize != ERROR_INSUFFICIENT_BUFFER)
+    {
+        SetLastError(dwSize == NO_ERROR ? ERROR_NOT_FOUND : dwSize);
         return FALSE;
+    }
     pInfo = HeapAlloc(GetProcessHeap(), 0, cb);
     if (!pInfo)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return FALSE;
+    }
     if (GetInterfaceInfo(pInfo, &cb) == NO_ERROR)
     {
         for (LONG i = 0; i < pInfo->NumAdapters; i++)
@@ -563,12 +571,22 @@ FixElevated(HWND hDlg, RESULTCTX *pCtx)
 
     /* The elevated copy shows its own results; check again here when it is closed */
     EnableButtons(hDlg, FALSE);
-    while (MsgWaitForMultipleObjects(1, &sei.hProcess, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+    BOOL bQuit = FALSE;
+    INT_PTR QuitCode = 0;
+
+    while (!bQuit && MsgWaitForMultipleObjects(1, &sei.hProcess, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
     {
         MSG Msg;
 
         while (PeekMessageW(&Msg, NULL, 0, 0, PM_REMOVE))
         {
+            if (Msg.message == WM_QUIT)
+            {
+                /* Not ours to eat: hand it back to the loop that owns it */
+                bQuit = TRUE;
+                QuitCode = Msg.wParam;
+                break;
+            }
             if (!IsDialogMessageW(hDlg, &Msg))
             {
                 TranslateMessage(&Msg);
@@ -576,6 +594,8 @@ FixElevated(HWND hDlg, RESULTCTX *pCtx)
             }
         }
     }
+    if (bQuit)
+        PostQuitMessage((int)QuitCode);
     CloseHandle(sei.hProcess);
     EnableButtons(hDlg, TRUE);
     pCtx->cFailed = 0;

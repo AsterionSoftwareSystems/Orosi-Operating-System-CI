@@ -481,13 +481,15 @@ static int g_iDpi = 96, g_yScroll, g_cyContent;
 static HWND g_hwndFrame;
 static BOOL g_bDone;
 
-#define CLR_LINK        RGB(0x00, 0x66, 0xCC)
-#define CLR_NAVY        RGB(0x1E, 0x39, 0x91)
-#define CLR_GREY        RGB(0x6D, 0x6D, 0x6D)
-#define CLR_RULE        RGB(0xD9, 0xD9, 0xD9)
-#define CLR_TILE_FILL   RGB(0xCC, 0xE8, 0xFF)
-#define CLR_TILE_EDGE   RGB(0x26, 0x4F, 0x78)
-#define CLR_TILE_HOT    RGB(0xE5, 0xF3, 0xFF)
+static BOOL g_bHighContrast;
+
+#define CLR_LINK        (g_bHighContrast ? GetSysColor(COLOR_HOTLIGHT) : RGB(0x00, 0x66, 0xCC))
+#define CLR_NAVY        (g_bHighContrast ? GetSysColor(COLOR_WINDOWTEXT) : RGB(0x1E, 0x39, 0x91))
+#define CLR_GREY        (g_bHighContrast ? GetSysColor(COLOR_GRAYTEXT) : RGB(0x6D, 0x6D, 0x6D))
+#define CLR_RULE        (g_bHighContrast ? GetSysColor(COLOR_WINDOWTEXT) : RGB(0xD9, 0xD9, 0xD9))
+#define CLR_TILE_FILL   (g_bHighContrast ? GetSysColor(COLOR_WINDOW) : RGB(0xCC, 0xE8, 0xFF))
+#define CLR_TILE_EDGE   (g_bHighContrast ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0x26, 0x4F, 0x78))
+#define CLR_TILE_HOT    (g_bHighContrast ? GetSysColor(COLOR_WINDOW) : RGB(0xE5, 0xF3, 0xFF))
 
 #define LEFT_W          290
 #define CONTENT_X       (LEFT_W + 46)
@@ -811,7 +813,10 @@ PaintPage(HDC hdc, const RECT *prcClient)
 {
     WCHAR szText[256];
     int y, x = Sc(CONTENT_X), cx, cyLine;
+    HIGHCONTRASTW hc = { sizeof(hc) };
 
+    g_bHighContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) &&
+                      (hc.dwFlags & HCF_HIGHCONTRASTON);
     g_cHot = 0;
     SetBkMode(hdc, TRANSPARENT);
     FillRect(hdc, prcClient, GetSysColorBrush(COLOR_WINDOW));
@@ -1214,7 +1219,15 @@ ShowCredentialManager(HWND hwndParent)
     WCHAR szTitle[96];
     HDC hdc;
     MSG msg;
+    BOOL bQuit = FALSE;
+    WPARAM QuitCode = 0;
 
+    /* Opened again while it is open: bring the open page forward */
+    if (g_hwndFrame)
+    {
+        SetForegroundWindow(g_hwndFrame);
+        return;
+    }
     hdc = GetDC(NULL);
     g_iDpi = GetDeviceCaps(hdc, LOGPIXELSY);
     ReleaseDC(NULL, hdc);
@@ -1250,8 +1263,19 @@ ShowCredentialManager(HWND hwndParent)
     UpdateWindow(g_hwndFrame);
     UpdateScroll(g_hwndFrame);
 
-    while (!g_bDone && GetMessageW(&msg, NULL, 0, 0) > 0)
+    while (!g_bDone)
     {
+        BOOL bRet = GetMessageW(&msg, NULL, 0, 0);
+
+        if (bRet <= 0)
+        {
+            /* The host is quitting: close the page, then hand the quit back */
+            bQuit = bRet == 0;
+            QuitCode = msg.wParam;
+            if (IsWindow(g_hwndFrame))
+                DestroyWindow(g_hwndFrame);
+            break;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -1274,6 +1298,8 @@ Cleanup:
     g_hFont = g_hFontBold = g_hFontTile = g_hFontHeading = NULL;
     g_hwndFrame = NULL;
     UnregisterClassW(FRAME_CLASS, g_hApplet);
+    if (bQuit)
+        PostQuitMessage((int)QuitCode);
 }
 
 LONG CALLBACK

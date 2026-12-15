@@ -485,6 +485,7 @@ int getit(int argc, const char *argv[], int restartit, const char *mode)
 {
 	int loc = 0;
 	const char *oldargv1, *oldargv2;
+	char tmpbuf[MAXPATHLEN];
 
 	if (argc == 2) {
 		argc++;
@@ -524,7 +525,7 @@ usage:
 	}
 	if (loc && mcase) {
 		const char *tp = argv[1];
-        char *tp2, tmpbuf[MAXPATHLEN];
+        char *tp2;
 
 		while (*tp && !islower(*tp)) {
 			tp++;

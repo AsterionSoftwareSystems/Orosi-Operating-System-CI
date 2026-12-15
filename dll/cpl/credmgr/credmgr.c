@@ -185,6 +185,8 @@ EditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
                     PCREDENTIALW pStored = NULL;
                     PCREDENTIALW pCred = &Cred;
+                    LPBYTE pOldBlob = NULL;
+                    DWORD cbOldBlob = 0;
 
                     /* Editing starts from the stored credential, so what the page does not
                        show (comment, alias, attributes, flags) stays as its program wrote it */
@@ -197,6 +199,9 @@ EditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                             return TRUE;
                         }
                         pCred = pStored;
+                        /* The stored password is wiped before its buffer is freed */
+                        pOldBlob = pStored->CredentialBlob;
+                        cbOldBlob = pStored->CredentialBlobSize;
                     }
                     else
                     {
@@ -220,6 +225,8 @@ EditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
                     bOk = CredWriteW(pCred, Flags);
                     SecureZeroMemory(szPassword, sizeof(szPassword));
+                    if (pOldBlob && cbOldBlob)
+                        SecureZeroMemory(pOldBlob, cbOldBlob);
                     if (pStored)
                         CredFree(pStored);
                     if (!bOk)

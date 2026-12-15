@@ -162,7 +162,7 @@ SerialPortExists(LPCWSTR lpszDevice, LPWSTR Key, SIZE_T Count)
 
 	for (Index = 0; !Found; Index++)
 	{
-		NameLength = _countof(Name);
+		NameLength = ARRAYSIZE(Name);
 		DataSize = sizeof(Data) - sizeof(WCHAR);
 		if (RegEnumValueW(hKey, Index, Name, &NameLength, NULL, &Type, (LPBYTE)Data, &DataSize) == ERROR_NO_MORE_ITEMS)
 			break;

@@ -3397,12 +3397,18 @@ LsarRemoveAccountRights(
         }
 
         /* Get the system access flags, if the attribute exists */
-        Size = 0;
+        Size = sizeof(ACCESS_MASK);
         Status = LsapGetObjectAttribute(AccountObject,
                                         L"ActSysAc",
                                         &SystemAccess,
                                         &Size);
-        if (!NT_SUCCESS(Status) && Status != STATUS_OBJECT_NAME_NOT_FOUND)
+        if (Status == STATUS_OBJECT_NAME_NOT_FOUND)
+        {
+            /* An account without system access flags has none to remove */
+            Size = 0;
+            Status = STATUS_SUCCESS;
+        }
+        if (!NT_SUCCESS(Status))
             goto done;
 
         if ((Size != 0) && (RightsToRemove != 0))

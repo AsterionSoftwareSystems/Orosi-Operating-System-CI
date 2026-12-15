@@ -36,6 +36,7 @@ include(wstring/wstring.cmake)
 include(crtmath.cmake)
 include(libcntpr.cmake)
 include(msvcrtex.cmake)
+include(ucrt_i386_math.cmake)
 include(oldnames.cmake)
 
 add_library(user32_wsprintf

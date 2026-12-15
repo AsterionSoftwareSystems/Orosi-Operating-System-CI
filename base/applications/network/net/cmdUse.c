@@ -64,25 +64,6 @@ EnumerateConnections(LPCWSTR Local)
 }
 
 static
-VOID
-PrintError(DWORD Status)
-{
-    WCHAR szStatusBuffer[16];
-    LPWSTR Buffer;
-
-    _swprintf(szStatusBuffer, L"%lu", Status);
-    PrintMessageStringV(3502, szStatusBuffer);
-
-    if (FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
-                       FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
-                       Status, LANG_USER_DEFAULT, (LPWSTR)&Buffer, 0, NULL))
-    {
-        ConPrintf(StdErr, L"\n%s", Buffer);
-        LocalFree(Buffer);
-    }
-}
-
-static
 BOOL
 ValidateDeviceName(PWSTR DevName)
 {
@@ -103,7 +84,7 @@ cmdUse(
         if (Status == NO_ERROR)
             PrintErrorMessage(ERROR_SUCCESS);
         else
-            PrintError(Status);
+            PrintErrorMessage(Status);
 
         return 0;
     }
@@ -119,7 +100,7 @@ cmdUse(
         if (Status == NO_ERROR)
             PrintErrorMessage(ERROR_SUCCESS);
         else
-            PrintError(Status);
+            PrintErrorMessage(Status);
 
         return 0;
     }
@@ -154,7 +135,7 @@ cmdUse(
 
         Status = WNetCancelConnection2(argv[Delete], CONNECT_UPDATE_PROFILE, FALSE);
         if (Status != NO_ERROR)
-            PrintError(Status);
+            PrintErrorMessage(Status);
 
         return Status;
     }
@@ -226,7 +207,7 @@ cmdUse(
         if (argv[2][0] == L'*' && Status == NO_ERROR && OutFlags == CONNECT_LOCALDRIVE)
             PrintMessageStringV(3919, argv[3], Access);
         else if (Status != NO_ERROR)
-            PrintError(Status);
+            PrintErrorMessage(Status);
 
         return Status;
     }

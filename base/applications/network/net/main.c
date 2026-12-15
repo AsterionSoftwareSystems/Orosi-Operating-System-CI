@@ -75,20 +75,6 @@ PrintPadding(
 }
 
 
-DWORD
-TranslateAppMessage(
-    DWORD dwMessage)
-{
-    switch (dwMessage)
-    {
-        case NERR_Success:
-            return 3500; // APPERR_3500
-        case ERROR_MORE_DATA:
-            return 3513; // APPERR_3513
-    }
-    return dwMessage;
-}
-
 VOID
 PrintMessageStringV(
     DWORD dwMessage,
@@ -136,71 +122,64 @@ PrintPaddedMessageString(
 }
 
 
+/* The line Windows ends a net error with: "More help is available by typing NET HELPMSG n." */
+VOID
+PrintHelpMsgHint(
+    DWORD dwMessage)
+{
+    WCHAR szNumber[16];
+
+    _swprintf(szNumber, L"%lu", dwMessage);
+    ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3514, LANG_USER_DEFAULT, szNumber);
+    ConPuts(StdErr, L"\n");
+}
+
+/* A net message with its inserts, then its hint, on stderr */
+VOID
+PrintNetErrorV(
+    DWORD dwMessage,
+    ...)
+{
+    va_list args;
+
+    va_start(args, dwMessage);
+    ConMsgPrintfV(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, dwMessage, LANG_USER_DEFAULT, &args);
+    va_end(args);
+    ConPuts(StdErr, L"\n");
+    PrintHelpMsgHint(dwMessage);
+}
+
+/*
+ * As Windows 11 net.exe reports an outcome: success is 3500 on stdout; a net error is its text and the
+ * HELPMSG hint on stderr; any other error is "System error N has occurred." and the system text on stderr,
+ * with no hint.
+ */
 VOID
 PrintErrorMessage(
     DWORD dwError)
 {
-    WCHAR szErrorBuffer[16];
-    PWSTR pBuffer;
-    PWSTR pErrorInserts[2] = {NULL, NULL};
+    WCHAR szNumber[16];
+
+    if (dwError == ERROR_SUCCESS)
+    {
+        ConMsgPuts(StdOut, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3500, LANG_USER_DEFAULT);
+        ConPuts(StdOut, L"\n");
+        return;
+    }
 
     if (dwError >= MIN_LANMAN_MESSAGE_ID && dwError <= MAX_LANMAN_MESSAGE_ID)
     {
-        FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_HMODULE |
-                       FORMAT_MESSAGE_IGNORE_INSERTS,
-                       hModuleNetMsg,
-                       dwError,
-                       LANG_USER_DEFAULT,
-                       (LPWSTR)&pBuffer,
-                       0,
-                       NULL);
-        if (pBuffer)
-        {
-            ConPrintf(StdErr, L"%s\n", pBuffer);
-            LocalFree(pBuffer);
-            pBuffer = NULL;
-        }
-    }
-    else
-    {
-        FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
-                       FORMAT_MESSAGE_IGNORE_INSERTS,
-                       NULL,
-                       dwError,
-                       LANG_USER_DEFAULT,
-                       (LPWSTR)&pBuffer,
-                       0,
-                       NULL);
-        if (pBuffer)
-        {
-            ConPrintf(StdErr, L"%s\n", pBuffer);
-            LocalFree(pBuffer);
-            pBuffer = NULL;
-        }
+        ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, dwError, LANG_USER_DEFAULT);
+        ConPuts(StdErr, L"\n");
+        PrintHelpMsgHint(dwError);
+        return;
     }
 
-    if (dwError != ERROR_SUCCESS)
-    {
-        /* Format insert for the 3514 message */
-        _swprintf(szErrorBuffer, L"%lu", dwError);
-        pErrorInserts[0] = szErrorBuffer;
-
-        /* Format and print the 3514 message */
-        FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_HMODULE |
-                       FORMAT_MESSAGE_ARGUMENT_ARRAY,
-                       hModuleNetMsg,
-                       3514,
-                       LANG_USER_DEFAULT,
-                       (LPWSTR)&pBuffer,
-                       0,
-                       (va_list *)pErrorInserts);
-        if (pBuffer)
-        {
-            ConPrintf(StdErr, L"%s\n", pBuffer);
-            LocalFree(pBuffer);
-            pBuffer = NULL;
-        }
-    }
+    _swprintf(szNumber, L"%lu", dwError);
+    ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3502, LANG_USER_DEFAULT, szNumber);
+    ConPuts(StdErr, L"\n");
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_SYSTEM, NULL, dwError, LANG_USER_DEFAULT);
+    ConPuts(StdErr, L"\n");
 }
 
 

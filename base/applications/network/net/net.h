@@ -39,10 +39,6 @@ PrintPadding(
     WCHAR chr,
     DWORD nPaddedLength);
 
-DWORD
-TranslateAppMessage(
-    DWORD dwMessage);
-
 VOID
 PrintMessageString(
     DWORD dwMessage);
@@ -60,6 +56,15 @@ PrintPaddedMessageString(
 VOID
 PrintErrorMessage(
     DWORD dwError);
+
+VOID
+PrintHelpMsgHint(
+    DWORD dwMessage);
+
+VOID
+PrintNetErrorV(
+    DWORD dwMessage,
+    ...);
 
 SC_HANDLE
 OpenServiceByAnyName(

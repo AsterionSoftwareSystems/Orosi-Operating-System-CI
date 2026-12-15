@@ -19830,7 +19830,7 @@ Language=Russian
 %1 is not a valid Windows network message number.
 .
 Language=Spanish
-%1 is not a valid Windows network message number.
+%1 no es un número válido de mensaje de red de Windows.
 .
 Language=Turkish
 %1 is not a valid Windows network message number.

@@ -1218,14 +1218,14 @@ cmdUser(
     if (lpUserName == NULL && lpPassword == NULL)
     {
         Status = EnumerateUsers();
-        PrintMessageString(TranslateAppMessage(Status));
-        return 0;
+        PrintErrorMessage(Status);
+        return (Status == NERR_Success) ? 0 : 2;
     }
     else if (lpUserName != NULL && lpPassword == NULL && argc == 3)
     {
         Status = DisplayUser(lpUserName);
-        PrintMessageString(TranslateAppMessage(Status));
-        return 0;
+        PrintErrorMessage(Status);
+        return (Status == NERR_Success) ? 0 : 2;
     }
 
     if (bAdd && bDelete)
@@ -1250,8 +1250,8 @@ cmdUser(
                                 (LPBYTE*)&pUserInfo);
         if (Status != NERR_Success)
         {
-            PrintMessageString(TranslateAppMessage(Status));
-            result = 1;
+            PrintErrorMessage(Status);
+            result = 2;
             goto done;
         }
 
@@ -1435,7 +1435,7 @@ cmdUser(
                 }
                 else
                 {
-                    PrintMessageString(TranslateAppMessage(Status));
+                    PrintErrorMessage(Status);
                     result = 1;
                     goto done;
                 }
@@ -1467,7 +1467,9 @@ cmdUser(
                             lpUserName);
     }
 
-    PrintMessageString(TranslateAppMessage(Status));
+    PrintErrorMessage(Status);
+    if (Status != NERR_Success)
+        result = 2;
 
     if (Status == NERR_Success &&
         lpPassword != NULL &&
@@ -1489,7 +1491,8 @@ done:
     if (!bAdd && !bDelete && pUserInfo != NULL)
         NetApiBufferFree(pUserInfo);
 
-    if (result != 0)
+    /* 1 = a syntax error; 2 = the operation failed and was already reported */
+    if (result == 1)
     {
         PrintMessageString(4381);
         ConPuts(StdOut, L"\n");

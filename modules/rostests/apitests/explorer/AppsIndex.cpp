@@ -10,10 +10,10 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <shlwapi.h>
-#include <strsafe.h>
 #include <stdio.h>
 
 #include "appsindex.h"
+#include <strsafe.h>
 
 #define WM_APPSINDEX (WM_APP + 7)
 
@@ -125,7 +125,7 @@ BuildFixture(void)
 
     MakeLink(g_User, L"Zeta App.lnk");
     MakeLink(g_User, L"\x00E1pice.lnk");          /* ápice */
-    MakeLink(g_User, L"\x00D1and\x00FA.lnk");     /* Ñandú */
+    MakeLink(g_User, L"\x00D1" L"and\x00FA.lnk");     /* Ñandú */
     MakeLink(g_User, L"7-Zip.lnk");
     MakeLink(g_User, L"_tool.lnk");
     MakeLink(g_User, L"Shared.lnk");
@@ -204,7 +204,7 @@ TestBuild(const APPSINDEX_ROOT *Roots, UINT cRoots, const LPCWSTR *Exclude)
             ok(!wcscmp(p->Children[1]->Name, L"Notepad"), "child 1 is %ls\n", (LPCWSTR)p->Children[1]->Name);
             ok(!wcscmp(p->Children[2]->Name, L"Paint"), "child 2 is %ls\n", (LPCWSTR)p->Children[2]->Name);
         }
-        ok(p->Group == L'A', "Accessories group %lc\n", p->Group);
+        ok(p->Group == L'A', "Accessories group %lc\n", (wint_t)(p->Group));
     }
 
     p = FindEntry(E, L"Localized Folder");
@@ -220,15 +220,15 @@ TestBuild(const APPSINDEX_ROOT *Roots, UINT cRoots, const LPCWSTR *Exclude)
     }
 
     p = FindEntry(E, L"\x00E1pice");
-    ok(p && p->Group == L'A', "\x00E1pice group %lc\n", p ? p->Group : L'?');
-    p = FindEntry(E, L"\x00D1and\x00FA");
-    ok(p && p->Group == L'N', "\x00D1and\x00FA group %lc\n", p ? p->Group : L'?');
+    ok(p && p->Group == L'A', "a-acute pice group %lc\n", (wint_t)(p ? p->Group : L'?'));
+    p = FindEntry(E, L"\x00D1" L"and\x00FA");
+    ok(p && p->Group == L'N', "N-tilde andu group %lc\n", (wint_t)(p ? p->Group : L'?'));
     p = FindEntry(E, L"7-Zip");
-    ok(p && p->Group == APPSINDEX_GROUP_DIGIT, "7-Zip group %lc\n", p ? p->Group : L'?');
+    ok(p && p->Group == APPSINDEX_GROUP_DIGIT, "7-Zip group %lc\n", (wint_t)(p ? p->Group : L'?'));
     p = FindEntry(E, L"_tool");
-    ok(p && p->Group == APPSINDEX_GROUP_SYMBOL, "_tool group %lc\n", p ? p->Group : L'?');
+    ok(p && p->Group == APPSINDEX_GROUP_SYMBOL, "_tool group %lc\n", (wint_t)(p ? p->Group : L'?'));
     p = FindEntry(E, L"Zeta App");
-    ok(p && p->Group == L'Z', "Zeta group %lc\n", p ? p->Group : L'?');
+    ok(p && p->Group == L'Z', "Zeta group %lc\n", (wint_t)(p ? p->Group : L'?'));
 
     BOOL bOrdered = TRUE;
     for (SIZE_T i = 1; i < E.GetCount(); i++)

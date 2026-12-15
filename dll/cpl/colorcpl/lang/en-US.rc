@@ -1,0 +1,35 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDD_PROFILES DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "All Profiles"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Color profiles installed on this computer:", -1, 7, 7, 238, 10
+    CONTROL "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 20, 238, 150
+    LTEXT "", IDC_FOLDER, 7, 175, 238, 10, SS_PATHELLIPSIS
+    PUSHBUTTON "&Add...", IDC_ADD, 139, 194, 50, 14
+    PUSHBUTTON "&Remove", IDC_REMOVE, 195, 194, 50, 14, WS_DISABLED
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Color Management"
+    IDS_CPLDESCRIPTION "Install and remove the color profiles of this computer."
+    IDS_COL_NAME "Name"
+    IDS_COL_CLASS "Device class"
+    IDS_COL_SPACE "Color space"
+    IDS_CLASS_MONITOR "Display"
+    IDS_CLASS_PRINTER "Printer"
+    IDS_CLASS_SCANNER "Scanner"
+    IDS_CLASS_COLORSPACE "Color space"
+    IDS_CLASS_LINK "Device link"
+    IDS_CLASS_ABSTRACT "Abstract"
+    IDS_CLASS_NAMED "Named color"
+    IDS_CLASS_OTHER "Other"
+    IDS_FILTER "ICC profiles (*.icm, *.icc)|*.icm;*.icc|"
+    IDS_ADD_TITLE "Install Profile"
+    IDS_REMOVE_CONFIRM "Are you sure you want to remove this profile from the computer?"
+    IDS_ERR_ADD "The profile could not be installed. A profile with the same name may already exist."
+    IDS_ERR_REMOVE "The profile could not be removed."
+END

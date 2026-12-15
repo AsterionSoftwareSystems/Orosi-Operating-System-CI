@@ -347,12 +347,16 @@ IntGetUserMonitorProfile(HDC hdc, LPWSTR pszPath, DWORD cchPath)
                                    CPT_ICC, CPST_NONE, 0, sizeof(szName), szName) &&
         szName[0] && !wcschr(szName, L'\\') && !wcschr(szName, L'/'))
     {
-        /* Installed profiles live in the color directory; the default names only the file */
+        DWORD dwAttributes;
+
+        /* Installed profiles live in the color directory; the default names only the file,
+           and it must be one ("." or ".." would name the directory itself) */
         cchDir = GetSystemDirectoryW(pszPath, cchPath);
         bFound = cchDir && cchDir < cchPath &&
                  SUCCEEDED(StringCchCatW(pszPath, cchPath, L"\\spool\\drivers\\color\\")) &&
                  SUCCEEDED(StringCchCatW(pszPath, cchPath, szName)) &&
-                 GetFileAttributesW(pszPath) != INVALID_FILE_ATTRIBUTES;
+                 (dwAttributes = GetFileAttributesW(pszPath)) != INVALID_FILE_ATTRIBUTES &&
+                 !(dwAttributes & FILE_ATTRIBUTE_DIRECTORY);
     }
     FreeLibrary(hMscms);
     return bFound;

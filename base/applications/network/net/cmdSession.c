@@ -45,12 +45,9 @@ EnumSessions(
                             &dwRead,
                             &dwTotal,
                             &ResumeHandle);
+    /* The caller reports the failure on stderr */
     if ((Status != NERR_Success) && (Status != ERROR_MORE_DATA))
-    {
-//        PrintMessageStringV(3502, Status);
-        ConPrintf(StdOut, L"System error %lu has occurred.\n\n", Status);
         return Status;
-    }
 
     if (dwTotal == 0)
     {
@@ -145,7 +142,7 @@ cmdSession(
     else
     {
         PrintErrorMessage(Status);
-        result = 1;
+        result = 2;
     }
 
     return result;

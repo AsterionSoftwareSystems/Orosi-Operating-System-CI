@@ -329,11 +329,17 @@ core_read_resource_into(
     uint64_t out_offset = 0;
     uint64_t i;
 
+    if (compressed_size > SIZE_MAX || original_size > SIZE_MAX)
+        return -1;
+
     if (!ctx || !out_data || out_size != (size_t)original_size)
         return -1;
 
     if (compressed_size == 0 && original_size == 0)
         return 0;
+
+    if ((flags & WIM_RESHDR_FLAG_COMPRESSED) == 0 && compressed_size != original_size)
+        return -1;
 
     resource_base = core_get_pointer(ctx, offset, (size_t)compressed_size);
     if (!resource_base)

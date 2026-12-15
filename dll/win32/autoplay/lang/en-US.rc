@@ -17,5 +17,5 @@ END
 STRINGTABLE
 BEGIN
     IDS_DRIVE_LABEL "%s (%c:)"
-    IDS_DRIVE_NOLABEL "%sDrive (%c:)"
+    IDS_DRIVE_NOLABEL "Removable drive (%c:)"
 END

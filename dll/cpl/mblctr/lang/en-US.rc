@@ -26,4 +26,7 @@ BEGIN
     IDS_BATTERY_DISCHARGING "%u%% remaining"
     IDS_NOBATTERY "No battery is detected."
     IDS_NOBATTERY_AC "No battery is detected. The computer is plugged in."
+    IDS_PLAN_BALANCED "Balanced"
+    IDS_PLAN_HIGH "High performance"
+    IDS_PLAN_SAVER "Power saver"
 END

@@ -286,8 +286,8 @@ AddRow(HWND list, LPCWSTR first, LPCWSTR second, LPCWSTR third)
 static void
 FillDrivers(HWND list)
 {
-    WCHAR name[256], data[64];
-    DWORD i, cchName, cbData, type;
+    WCHAR name[256];
+    DWORD i, cchName, type;
     HKEY key;
 
     SendMessageW(list, LVM_DELETEALLITEMS, 0, 0);
@@ -298,9 +298,13 @@ FillDrivers(HWND list)
         WCHAR file[MAX_PATH], date[64] = L"";
         WIN32_FILE_ATTRIBUTE_DATA attr;
 
+        LONG rc;
+
         cchName = _countof(name);
-        cbData = sizeof(data);
-        if (RegEnumValueW(key, i, name, &cchName, NULL, &type, (BYTE*)data, &cbData) != ERROR_SUCCESS)
+        rc = RegEnumValueW(key, i, name, &cchName, NULL, &type, NULL, NULL);
+        if (rc == ERROR_MORE_DATA)
+            continue;
+        if (rc != ERROR_SUCCESS)
             break;
         if (!DriverValue(name, L"Driver", file, _countof(file)))
             file[0] = L'\0';
@@ -359,12 +363,18 @@ FillDsns(HWND list, enum DsnKind kind)
         return;
     for (i = 0;; i++)
     {
+        LONG rc;
+
         cchName = _countof(name);
-        cbData = sizeof(driver);
-        if (RegEnumValueW(key, i, name, &cchName, NULL, &type, (BYTE*)driver, &cbData) != ERROR_SUCCESS)
+        cbData = sizeof(driver) - sizeof(WCHAR);
+        rc = RegEnumValueW(key, i, name, &cchName, NULL, &type, (BYTE*)driver, &cbData);
+        if (rc == ERROR_MORE_DATA)
+            continue;
+        if (rc != ERROR_SUCCESS)
             break;
         if (type != REG_SZ)
             continue;
+        driver[cbData / sizeof(WCHAR)] = L'\0';
         AddRow(list, name, driver, NULL);
     }
     RegCloseKey(key);

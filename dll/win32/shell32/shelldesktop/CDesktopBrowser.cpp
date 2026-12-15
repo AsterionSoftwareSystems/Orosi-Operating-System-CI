@@ -83,6 +83,7 @@ private:
     CComPtr<IOleWindow>        m_ChangeNotifyServer;
     HWND                       m_hwndChangeNotifyServer;
     DWORD m_dwDrives;
+    UINT m_cDriveRechecks;
     HDEVNOTIFY m_hPortableDeviceNotify;
     HDEVNOTIFY m_hVolumeNotify;
     LONG m_lShellWindowsCookie;
@@ -362,6 +363,7 @@ CDesktopBrowser::CDesktopBrowser():
     m_hWndShellView(NULL),
     m_hwndChangeNotifyServer(NULL),
     m_dwDrives(::GetLogicalDrives()),
+    m_cDriveRechecks(0),
     m_hPortableDeviceNotify(NULL),
     m_hVolumeNotify(NULL),
     m_lShellWindowsCookie(0),
@@ -1460,8 +1462,10 @@ LRESULT CDesktopBrowser::OnDeviceChange(UINT uMsg, WPARAM wParam, LPARAM lParam,
     if (pHeader && pHeader->dbch_devicetype == DBT_DEVTYP_DEVICEINTERFACE &&
         IsEqualGUID(((PDEV_BROADCAST_DEVICEINTERFACE_W)pHeader)->dbcc_classguid, GUID_DEVINTERFACE_VOLUME_SHELL))
     {
-        // The drive letter can follow the volume interface by a moment in
-        // both directions, so look again shortly after this notification.
+        // The drive letter can follow the volume interface by several seconds
+        // in both directions (a USB disk), so look again every second for up
+        // to ten seconds, until the drive map changes.
+        m_cDriveRechecks = 10;
         SetTimer(IDT_DRIVE_RECHECK, 1000, NULL);
     }
 
@@ -1476,8 +1480,17 @@ LRESULT CDesktopBrowser::OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
         bHandled = FALSE;
         return 0;
     }
-    KillTimer(IDT_DRIVE_RECHECK);
+    DWORD dwBefore = m_dwDrives;
     RefreshDriveMap();
+    if (m_dwDrives != dwBefore || m_cDriveRechecks <= 1)
+    {
+        KillTimer(IDT_DRIVE_RECHECK);
+        m_cDriveRechecks = 0;
+    }
+    else
+    {
+        m_cDriveRechecks--;
+    }
     return 0;
 }
 

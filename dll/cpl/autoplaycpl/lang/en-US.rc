@@ -1,24 +1,44 @@
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
-IDD_AUTOPLAY DIALOGEX 0, 0, 252, 218
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "AutoPlay"
-FONT 8, "MS Shell Dlg"
-BEGIN
-    LTEXT "Choose what happens when you insert a removable drive, a memory card or a disc. Nothing on them runs by itself.", -1, 7, 7, 238, 18
-    AUTOCHECKBOX "&Use AutoPlay for all media and devices", IDC_USEAUTOPLAY, 7, 30, 238, 10
-    GROUPBOX "Removable drives", -1, 7, 48, 238, 44
-    LTEXT "&Removable drive:", IDC_REMOVABLE_LABEL, 15, 63, 80, 10
-    COMBOBOX IDC_REMOVABLE, 98, 61, 140, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "R&eset all defaults", IDC_RESET, 145, 100, 100, 14
-END
-
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "AutoPlay"
-    IDS_CPLDESCRIPTION "Choose what happens when you insert a removable drive, a memory card or a disc."
+    IDS_CPLDESCRIPTION "Choose what happens when you insert each type of media or device."
     IDS_PROMPT "Ask me every time"
-    IDS_OPENFOLDER "Open folder to view files"
+    IDS_OPENFOLDER "Open folder to view files (File Explorer)"
     IDS_NOACTION "Take no action"
     IDS_ERR_SAVE "The AutoPlay settings could not be saved."
+    IDS_CHOOSEDEFAULT "Choose a default"
+    IDS_HEADING "Choose what happens when you insert each type of media or device"
+    IDS_USEAUTOPLAY "&Use AutoPlay for all media and devices"
+    IDS_PERMEDIA "C&hoose what to do with each type of media"
+    IDS_RESET "&Reset all defaults"
+    IDS_SAVE "&Save"
+    IDS_CANCEL "Cancel"
+
+    IDS_SEC_REMOVABLE "Removable drives"
+    IDS_SEC_CAMERA "Camera storage"
+    IDS_SEC_DVD "DVDs"
+    IDS_SEC_BLURAY "Blu-ray discs"
+    IDS_SEC_CD "CDs"
+    IDS_SEC_SOFTWARE "Software"
+
+    IDS_ROW_REMOVABLE "Removable drive"
+    IDS_ROW_PICTURES "Pictures"
+    IDS_ROW_VIDEOS "Videos"
+    IDS_ROW_MUSIC "Music"
+    IDS_ROW_MIXED "Mixed content"
+    IDS_ROW_MEMORYCARD "Memory card"
+    IDS_ROW_DVDMOVIE "DVD movie"
+    IDS_ROW_DVDENHANCED "Enhanced DVD movie"
+    IDS_ROW_DVDBLANK "Blank DVD"
+    IDS_ROW_DVDAUDIO "DVD-Audio"
+    IDS_ROW_BDMOVIE "Blu-ray disc movie"
+    IDS_ROW_BDBLANK "Blank Blu-ray disc"
+    IDS_ROW_CDAUDIO "Audio CD"
+    IDS_ROW_CDENHANCED "Enhanced audio CD"
+    IDS_ROW_CDBLANK "Blank CD"
+    IDS_ROW_VCD "Video CD"
+    IDS_ROW_SVCD "Super Video CD"
+    IDS_ROW_SOFTWARE "Software and games"
 END

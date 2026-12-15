@@ -9,5 +9,5 @@ add_library(autoplaycpl MODULE
     ${CMAKE_CURRENT_BINARY_DIR}/autoplaycpl.def)
 
 set_module_type(autoplaycpl cpl UNICODE)
-add_importlibs(autoplaycpl advapi32 comctl32 user32 msvcrt kernel32)
+add_importlibs(autoplaycpl advapi32 comctl32 shlwapi user32 gdi32 msvcrt kernel32)
 add_cd_file(TARGET autoplaycpl DESTINATION reactos/system32 FOR all)

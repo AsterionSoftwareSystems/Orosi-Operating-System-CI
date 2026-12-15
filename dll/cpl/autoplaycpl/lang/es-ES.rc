@@ -1,24 +1,44 @@
 LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 
-IDD_AUTOPLAY DIALOGEX 0, 0, 252, 218
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "Reproducción automática"
-FONT 8, "MS Shell Dlg"
-BEGIN
-    LTEXT "Elija qué ocurre al insertar una unidad extraíble, una tarjeta de memoria o un disco. Nada de ellos se ejecuta por sí solo.", -1, 7, 7, 238, 18
-    AUTOCHECKBOX "&Usar la reproducción automática para todos los medios y dispositivos", IDC_USEAUTOPLAY, 7, 30, 238, 10
-    GROUPBOX "Unidades extraíbles", -1, 7, 48, 238, 44
-    LTEXT "&Unidad extraíble:", IDC_REMOVABLE_LABEL, 15, 63, 80, 10
-    COMBOBOX IDC_REMOVABLE, 98, 61, 140, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON "&Restablecer valores", IDC_RESET, 145, 100, 100, 14
-END
-
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "Reproducción automática"
-    IDS_CPLDESCRIPTION "Elija qué ocurre al insertar una unidad extraíble, una tarjeta de memoria o un disco."
+    IDS_CPLDESCRIPTION "Elegir lo que sucede al insertar diferentes medios o dispositivos."
     IDS_PROMPT "Preguntarme cada vez"
-    IDS_OPENFOLDER "Abrir la carpeta para ver los archivos"
+    IDS_OPENFOLDER "Abrir carpeta para ver los archivos (Explorador de archivos)"
     IDS_NOACTION "No realizar ninguna acción"
     IDS_ERR_SAVE "No se pudo guardar la configuración de reproducción automática."
+    IDS_CHOOSEDEFAULT "Elegir un valor predeterminado"
+    IDS_HEADING "Elegir lo que sucede al insertar diferentes medios o dispositivos"
+    IDS_USEAUTOPLAY "&Usar la reproducción automática para todos los medios y dispositivos"
+    IDS_PERMEDIA "&Elegir qué hacer con cada tipo de medio"
+    IDS_RESET "&Restablecer todos los valores predeterminados"
+    IDS_SAVE "&Guardar"
+    IDS_CANCEL "Cancelar"
+
+    IDS_SEC_REMOVABLE "Unidades extraíbles"
+    IDS_SEC_CAMERA "Almacenamiento de cámara"
+    IDS_SEC_DVD "DVDs"
+    IDS_SEC_BLURAY "Discos Blu-ray"
+    IDS_SEC_CD "CDs"
+    IDS_SEC_SOFTWARE "Software"
+
+    IDS_ROW_REMOVABLE "Unidad extraíble"
+    IDS_ROW_PICTURES "Imágenes"
+    IDS_ROW_VIDEOS "Videos"
+    IDS_ROW_MUSIC "Música"
+    IDS_ROW_MIXED "Contenido mixto"
+    IDS_ROW_MEMORYCARD "Tarjeta de memoria"
+    IDS_ROW_DVDMOVIE "Película de DVD"
+    IDS_ROW_DVDENHANCED "Película de DVD mejorada"
+    IDS_ROW_DVDBLANK "DVD en blanco"
+    IDS_ROW_DVDAUDIO "Audio DVD"
+    IDS_ROW_BDMOVIE "Película Blu-ray Disc"
+    IDS_ROW_BDBLANK "Disco Blu-ray en blanco"
+    IDS_ROW_CDAUDIO "CD de audio"
+    IDS_ROW_CDENHANCED "CD de audio mejorado"
+    IDS_ROW_CDBLANK "CD en blanco"
+    IDS_ROW_VCD "CD de video"
+    IDS_ROW_SVCD "Super video CD"
+    IDS_ROW_SOFTWARE "Software y juegos"
 END

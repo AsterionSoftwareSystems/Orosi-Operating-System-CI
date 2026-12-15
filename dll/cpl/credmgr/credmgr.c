@@ -183,23 +183,45 @@ EditDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                         return TRUE;
                     }
 
-                    Cred.Type = pEdit->Type;
-                    Cred.TargetName = pEdit->szTarget;
-                    Cred.UserName = pEdit->szUser;
-                    Cred.Persist = pEdit->Persist;
+                    PCREDENTIALW pStored = NULL;
+                    PCREDENTIALW pCred = &Cred;
+
+                    /* Editing starts from the stored credential, so what the page does not
+                       show (comment, alias, attributes, flags) stays as its program wrote it */
+                    if (pEdit->bExisting)
+                    {
+                        if (!CredReadW(pEdit->szTarget, pEdit->Type, 0, &pStored))
+                        {
+                            SecureZeroMemory(szPassword, sizeof(szPassword));
+                            MessageRes(hDlg, IDS_ERR_SAVE, IDS_CPLNAME, MB_OK | MB_ICONERROR);
+                            return TRUE;
+                        }
+                        pCred = pStored;
+                    }
+                    else
+                    {
+                        Cred.Type = pEdit->Type;
+                        Cred.TargetName = pEdit->szTarget;
+                        Cred.Persist = pEdit->Persist;
+                    }
+                    pCred->UserName = pEdit->szUser;
                     if (cchPassword > 0)
                     {
-                        Cred.CredentialBlob = (LPBYTE)szPassword;
-                        Cred.CredentialBlobSize = (DWORD)cchPassword * sizeof(WCHAR);
+                        pCred->CredentialBlob = (LPBYTE)szPassword;
+                        pCred->CredentialBlobSize = (DWORD)cchPassword * sizeof(WCHAR);
                     }
                     else
                     {
                         /* Editing without a new password keeps the stored one */
                         Flags = CRED_PRESERVE_CREDENTIAL_BLOB;
+                        pCred->CredentialBlob = NULL;
+                        pCred->CredentialBlobSize = 0;
                     }
 
-                    bOk = CredWriteW(&Cred, Flags);
+                    bOk = CredWriteW(pCred, Flags);
                     SecureZeroMemory(szPassword, sizeof(szPassword));
+                    if (pStored)
+                        CredFree(pStored);
                     if (!bOk)
                     {
                         MessageRes(hDlg, IDS_ERR_SAVE, IDS_CPLNAME, MB_OK | MB_ICONERROR);

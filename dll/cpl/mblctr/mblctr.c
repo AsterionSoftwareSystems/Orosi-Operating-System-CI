@@ -25,6 +25,11 @@
 #define TIMER_REFRESH   1
 
 static HINSTANCE g_hApplet;
+
+/* The built-in plans; powrprof names them in English, so they take our names */
+static const GUID g_PlanBalanced = { 0x381b4222, 0xf694, 0x41f0, { 0x96, 0x85, 0xff, 0x5b, 0xb2, 0x60, 0xdf, 0x2e } };
+static const GUID g_PlanHigh = { 0x8c5e7fda, 0xe8bf, 0x4a96, { 0x9a, 0x85, 0xa6, 0xe2, 0x3a, 0x8c, 0x63, 0x5c } };
+static const GUID g_PlanSaver = { 0xa1841308, 0x3541, 0x4fab, { 0xbc, 0x81, 0xf7, 0x15, 0x56, 0xf2, 0x0b, 0x4a } };
 static IAudioEndpointVolume *g_pVolume;
 static GUID g_Plans[16];
 static UINT g_cPlans;
@@ -112,8 +117,14 @@ FillPlans(HWND hDlg)
 
         if (PowerEnumerate(NULL, NULL, NULL, ACCESS_SCHEME, i, (UCHAR *)&g_Plans[g_cPlans], &cb) != ERROR_SUCCESS)
             break;
-        if (PowerReadFriendlyName(NULL, &g_Plans[g_cPlans], NULL, NULL, (UCHAR *)szName, &cbName) != ERROR_SUCCESS)
-            continue;
+        if (IsEqualGUID(&g_Plans[g_cPlans], &g_PlanBalanced))
+            LoadStringW(g_hApplet, IDS_PLAN_BALANCED, szName, _countof(szName));
+        else if (IsEqualGUID(&g_Plans[g_cPlans], &g_PlanHigh))
+            LoadStringW(g_hApplet, IDS_PLAN_HIGH, szName, _countof(szName));
+        else if (IsEqualGUID(&g_Plans[g_cPlans], &g_PlanSaver))
+            LoadStringW(g_hApplet, IDS_PLAN_SAVER, szName, _countof(szName));
+        else if (PowerReadFriendlyName(NULL, &g_Plans[g_cPlans], NULL, NULL, (UCHAR *)szName, &cbName) != ERROR_SUCCESS)
+            continue;     /* a plan of the user keeps the name it was given */
         iItem = (int)SendMessageW(hCombo, CB_ADDSTRING, 0, (LPARAM)szName);
         if (iItem < 0)
             continue;

@@ -1,0 +1,32 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDD_MAIN DIALOGEX 0, 0, 300, 118
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Mobility Center"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Volume", -1, 7, 7, 140, 84
+    CONTROL "", IDC_VOLUME, "msctls_trackbar32", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 14, 22, 126, 18
+    LTEXT "No audio output device is available.", IDC_NOAUDIO, 16, 44, 124, 18
+    AUTOCHECKBOX "&Mute", IDC_MUTE, 16, 70, 124, 10
+    GROUPBOX "Battery status", -1, 153, 7, 140, 84
+    LTEXT "", IDC_BATTERY, 161, 22, 124, 20
+    LTEXT "&Power plan:", -1, 161, 50, 124, 10
+    COMBOBOX IDC_PLAN, 161, 62, 124, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "Close", IDCANCEL, 243, 98, 50, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Mobility Center"
+    IDS_CPLDESCRIPTION "Adjust the volume, check the battery and change the power plan in one place."
+    IDS_BATTERY_CHARGING "%u%% available (charging)"
+    IDS_BATTERY_PLUGGED "%u%% available (plugged in)"
+    IDS_BATTERY_DISCHARGING "%u%% remaining"
+    IDS_NOBATTERY "No battery is detected."
+    IDS_NOBATTERY_AC "No battery is detected. The computer is plugged in."
+    IDS_PLAN_BALANCED "Balanced"
+    IDS_PLAN_HIGH "High performance"
+    IDS_PLAN_SAVER "Power saver"
+END

@@ -1,6 +1,7 @@
 
 add_subdirectory(access)
 add_subdirectory(appwiz)
+add_subdirectory(autoplaycpl)
 add_subdirectory(bthprops)
 add_subdirectory(desk)
 add_subdirectory(hdwwiz)

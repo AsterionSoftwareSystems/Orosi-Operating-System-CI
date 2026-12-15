@@ -153,6 +153,10 @@ typedef struct _NWIFI_ADAPTER
     LIST_ENTRY    Link;
     ULONG         InterfaceIndex;
 
+    /* One reference for the adapter list, one per IOCTL that found it */
+    volatile LONG RefCount;
+    KEVENT        Released;
+
     NDIS_HANDLE   FilterHandle;
     BOOLEAN       LowerPrepared;
     BOOLEAN       Announced;
@@ -281,9 +285,10 @@ extern ULONG    NwifiSupportedOidCount;
 PVOID NwifiAllocate(_In_ SIZE_T Size);
 VOID  NwifiFree(_In_ PVOID Buffer);
 
-/* Find an attached adapter by its nwifi-local interface index.  Returns NULL if no
- * such interface is bound.  Caller must hold no locks; runs at <= DISPATCH. */
+/* Find an attached adapter by its nwifi-local interface index and reference it.
+ * Returns NULL if no such interface is bound; release a result with NwifiReleaseAdapter. */
 PNWIFI_ADAPTER NwifiFindAdapterByIndex(_In_ ULONG InterfaceIndex);
+VOID NwifiReleaseAdapter(_In_ PNWIFI_ADAPTER Adapter);
 
 /* --- control.c : \Device\Nwifi control device + IOCTL dispatch ------------- */
 NDIS_STATUS NwifiCreateControlDevice(VOID);

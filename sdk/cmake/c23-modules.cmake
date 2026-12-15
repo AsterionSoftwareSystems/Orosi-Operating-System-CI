@@ -2,6 +2,7 @@ set(OROSI_C23_MODULES
     access
     appwiz
     autoplay
+    autoplaycpl
     desk
     disp_b
     hdwwiz

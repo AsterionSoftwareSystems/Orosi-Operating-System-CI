@@ -326,17 +326,6 @@ SelectedHandler(HWND hwndCombo)
     return (psz == (PCWSTR)CB_ERR) ? NULL : psz;
 }
 
-static HWND
-PerMediaCheck(VOID)
-{
-    for (int i = 0; i < ROW_COUNT; i++)
-    {
-        if (g_Rows[i].Kind == AP_PERMEDIA)
-            return g_Ui[i].hwndText;
-    }
-    return NULL;
-}
-
 static VOID
 EnableChoices(VOID)
 {

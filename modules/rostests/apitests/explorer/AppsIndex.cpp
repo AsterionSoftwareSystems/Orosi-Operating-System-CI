@@ -213,10 +213,12 @@ TestBuild(const APPSINDEX_ROOT *Roots, UINT cRoots, const LPCWSTR *Exclude)
     {
         WCHAR szExpanded[MAX_PATH], szExpected[MAX_PATH] = L"";
         ExpandEnvironmentStringsW(L"@%SystemRoot%\\system32\\shell32.dll,-21798", szExpanded, _countof(szExpanded));
-        SHLoadIndirectString(szExpanded, szExpected, _countof(szExpected), NULL);
         ok(FindEntry(p->Children, L"Equis") != NULL, "literal LocalizedFileNames value not used\n");
-        ok(szExpected[0] && FindEntry(p->Children, szExpected) != NULL,
-           "indirect LocalizedFileNames value not used (expected %ls)\n", szExpected);
+        if (FAILED(SHLoadIndirectString(szExpanded, szExpected, _countof(szExpected), NULL)) || !szExpected[0])
+            skip("shell32 string 21798 is not available\n");
+        else
+            ok(FindEntry(p->Children, szExpected) != NULL,
+               "indirect LocalizedFileNames value not used (expected %ls)\n", szExpected);
     }
 
     p = FindEntry(E, L"\x00E1pice");

@@ -25,8 +25,8 @@
 #define HOLD_MIN                2
 #define HOLD_MAX                30
 #define HOLD_DEFAULT            5
-#define DIST_MIN                5
-#define DIST_MAX                50
+#define DIST_MIN                1     /* the range win32k accepts */
+#define DIST_MAX                100
 
 static HINSTANCE g_hApplet;
 
@@ -125,8 +125,8 @@ TouchPageProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 UINT HoldTime = (UINT)SendDlgItemMessageW(hDlg, IDC_HOLDTIME, TBM_GETPOS, 0, 0) * 100;
                 UINT Distance = (UINT)SendDlgItemMessageW(hDlg, IDC_DISTANCE, TBM_GETPOS, 0, 0);
 
-                SystemParametersInfoW(SPI_SETTOUCHHOLDTIME, bHold ? HoldTime : 0, NULL,
-                                      SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+                /* One WM_SETTINGCHANGE for both: the second call sends it */
+                SystemParametersInfoW(SPI_SETTOUCHHOLDTIME, bHold ? HoldTime : 0, NULL, SPIF_UPDATEINIFILE);
                 SystemParametersInfoW(SPI_SETTOUCHDOUBLETAPDISTANCE, Distance, NULL,
                                       SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
                 SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_NOERROR);

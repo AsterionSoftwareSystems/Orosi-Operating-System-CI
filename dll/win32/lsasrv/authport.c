@@ -309,6 +309,18 @@ AuthPortThreadRoutine(PVOID Param)
             default:
                 TRACE("Received request (ApiNumber: %lu)\n", RequestMsg.ApiNumber);
 
+                /* These requests act for a registered logon context */
+                if (LogonContext == NULL &&
+                    (RequestMsg.ApiNumber == LSASS_REQUEST_CALL_AUTHENTICATION_PACKAGE ||
+                     RequestMsg.ApiNumber == LSASS_REQUEST_DEREGISTER_LOGON_PROCESS ||
+                     RequestMsg.ApiNumber == LSASS_REQUEST_LOGON_USER ||
+                     RequestMsg.ApiNumber == LSASS_REQUEST_LOOKUP_AUTHENTICATION_PACKAGE))
+                {
+                    RequestMsg.Status = STATUS_ACCESS_DENIED;
+                    ReplyMsg = &RequestMsg;
+                    break;
+                }
+
                 LsapLockLogonSessions();
 
                 if (LsapWow64IsWow64Request(&RequestMsg, LogonContext))

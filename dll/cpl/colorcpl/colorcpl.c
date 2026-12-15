@@ -142,7 +142,8 @@ ReadTextTag(HPROFILE hProfile, TAGTYPE Tag, PWSTR psz, DWORD cch)
         DWORD Count = Type == SIG_DESC ? ReadBE32(pData + 8) : cb - 8;
         DWORD i;
 
-        if (Offset + Count > cb)
+        /* cb is at least 12, so the subtraction cannot wrap */
+        if (Count > cb - Offset)
             Count = cb - Offset;
         for (i = 0; i < Count && i < cch - 1 && pData[Offset + i]; i++)
             psz[i] = (WCHAR)pData[Offset + i];
@@ -154,9 +155,11 @@ ReadTextTag(HPROFILE hProfile, TAGTYPE Tag, PWSTR psz, DWORD cch)
         WCHAR szLang[3] = L"";
 
         GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_SISO639LANGNAME, szLang, _countof(szLang));
-        if (cbRecord < 12)
+        if (cbRecord < 12 || cbRecord > cb - 16)
             cRecords = 0;
-        for (DWORD i = 0; i < cRecords && 16 + (i + 1) * cbRecord <= cb; i++)
+        else if (cRecords > (cb - 16) / cbRecord)
+            cRecords = (cb - 16) / cbRecord;
+        for (DWORD i = 0; i < cRecords; i++)
         {
             const BYTE *pRec = pData + 16 + i * cbRecord;
 
@@ -168,7 +171,7 @@ ReadTextTag(HPROFILE hProfile, TAGTYPE Tag, PWSTR psz, DWORD cch)
             if (pRec[0] == 'e' && pRec[1] == 'n')
                 iBest = i;
         }
-        if (cRecords && 16 + (iBest + 1) * cbRecord <= cb)
+        if (iBest < cRecords)
         {
             const BYTE *pRec = pData + 16 + iBest * cbRecord;
             DWORD Len = ReadBE32(pRec + 4), Offset = ReadBE32(pRec + 8), i;
@@ -265,6 +268,8 @@ EnumDevices(COLORDEVICE *pDevices, UINT cMax)
             Monitor.cb = sizeof(Monitor);
             if (!EnumDisplayDevicesW(Adapter.DeviceName, j, &Monitor, 0))
                 break;
+            if (!(Monitor.StateFlags & DISPLAY_DEVICE_ACTIVE))
+                continue;
             pDevice->Number = ++Number;
             pDevice->Class = CLASS_MONITOR;
             StringCchPrintfW(pDevice->szName, _countof(pDevice->szName), szFormat,
@@ -531,12 +536,16 @@ RemoveAssociation(HWND hDlg)
 
     if (!pDevice || SelectedProfileRow(hDlg, szFile, _countof(szFile)) < 0)
         return;
-    if (GetDeviceDefault(pDevice, DeviceScope(pDevice), szDefault, _countof(szDefault)) && !_wcsicmp(szDefault, szFile))
-        SetDeviceDefault(hDlg, NULL);
+    /* The default goes only once the association is gone, so a refused change leaves both */
     if (!ProfilePath(szFile, szPath, _countof(szPath)) ||
         !WcsDisassociateColorProfileFromDevice(DeviceScope(pDevice), szPath, pDevice->szId))
     {
         MessageRes(hDlg, IDS_ERR_SAVE, MB_OK | MB_ICONERROR);
+    }
+    else if (GetDeviceDefault(pDevice, DeviceScope(pDevice), szDefault, _countof(szDefault)) &&
+             !_wcsicmp(szDefault, szFile))
+    {
+        SetDeviceDefault(hDlg, NULL);
     }
     UpdateDevice(hDlg);
 }
@@ -564,6 +573,34 @@ ResetToSystem(HWND hDlg)
 }
 
 /* ---- Associate dialog ---------------------------------------------------- */
+
+static BOOL
+SameFileContents(PCWSTR pszA, PCWSTR pszB)
+{
+    HANDLE hA = CreateFileW(pszA, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    HANDLE hB = CreateFileW(pszB, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    BOOL bSame = FALSE;
+    LARGE_INTEGER SizeA, SizeB;
+
+    if (hA != INVALID_HANDLE_VALUE && hB != INVALID_HANDLE_VALUE &&
+        GetFileSizeEx(hA, &SizeA) && GetFileSizeEx(hB, &SizeB) && SizeA.QuadPart == SizeB.QuadPart)
+    {
+        BYTE BufA[4096], BufB[4096];
+        DWORD cbA, cbB;
+
+        bSame = TRUE;
+        while (bSame && ReadFile(hA, BufA, sizeof(BufA), &cbA, NULL) && ReadFile(hB, BufB, sizeof(BufB), &cbB, NULL) &&
+               cbA)
+        {
+            bSame = cbA == cbB && !memcmp(BufA, BufB, cbA);
+        }
+    }
+    if (hA != INVALID_HANDLE_VALUE)
+        CloseHandle(hA);
+    if (hB != INVALID_HANDLE_VALUE)
+        CloseHandle(hB);
+    return bSame;
+}
 
 static BOOL
 InstallFromFile(HWND hDlg, PWSTR pszFile, DWORD cch)
@@ -598,9 +635,8 @@ InstallFromFile(HWND hDlg, PWSTR pszFile, DWORD cch)
     {
         WCHAR szInstalled[MAX_PATH];
 
-        /* Already installed under that name is fine for an association */
-        if (!ProfilePath(pName, szInstalled, _countof(szInstalled)) ||
-            GetFileAttributesW(szInstalled) == INVALID_FILE_ATTRIBUTES)
+        /* The same file already installed is fine for an association; another file of that name is not */
+        if (!ProfilePath(pName, szInstalled, _countof(szInstalled)) || !SameFileContents(szPath, szInstalled))
         {
             MessageRes(hDlg, IDS_ERR_ADD, MB_OK | MB_ICONERROR);
             return FALSE;
@@ -1447,6 +1483,8 @@ ReloadCalibrations(VOID)
     }
 }
 
+static VOID FillAdvanced(HWND hDlg);
+
 static VOID
 ChangeSystemDefaults(HWND hDlg)
 {
@@ -1455,13 +1493,32 @@ ChangeSystemDefaults(HWND hDlg)
 
     GetModuleFileNameW(g_hApplet, szModule, _countof(szModule));
     StringCchPrintfW(szParams, _countof(szParams), L"\"%s\",ShowSystemDefaults", szModule);
-    sei.fMask = SEE_MASK_NOASYNC;
+    sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
     sei.hwnd = hDlg;
     sei.lpVerb = L"runas";
     sei.lpFile = L"rundll32.exe";
     sei.lpParameters = szParams;
     sei.nShow = SW_SHOWNORMAL;
-    ShellExecuteExW(&sei);
+    if (!ShellExecuteExW(&sei) || !sei.hProcess)
+        return;
+
+    /* What "system default" stands for may change there; the pages refill once it closes */
+    EnableWindow(GetParent(hDlg), FALSE);
+    while (MsgWaitForMultipleObjects(1, &sei.hProcess, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+    {
+        MSG msg;
+
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    CloseHandle(sei.hProcess);
+    EnableWindow(GetParent(hDlg), TRUE);
+    SetForegroundWindow(GetParent(hDlg));
+    FillAdvanced(hDlg);
+    g_bProfilesChanged = TRUE;
 }
 
 static VOID

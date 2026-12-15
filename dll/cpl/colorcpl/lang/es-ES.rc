@@ -1,38 +1,120 @@
 LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 
-IDD_DEVICES DIALOGEX 0, 0, 252, 218
+IDD_DEVICES DIALOGEX 0, 0, 330, 235
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Dispositivos"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    LTEXT "&Dispositivo:", -1, 7, 9, 40, 10
-    COMBOBOX IDC_DEVICE, 50, 7, 195, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX "Perfil predeterminado", -1, 7, 30, 238, 62
-    LTEXT "Los programas que administran el color usan este perfil para la pantalla seleccionada.", -1, 15, 43, 222, 18
-    COMBOBOX IDC_DEFAULT, 15, 66, 222, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "&Dispositivo:", -1, 10, 13, 44, 10
+    CONTROL "", IDC_DEVICE_ICON, "Static", SS_ICON | SS_CENTERIMAGE | SS_REALSIZEIMAGE, 54, 7, 18, 16
+    COMBOBOX IDC_DEVICE, 73, 10, 249, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX "&Usar mi configuración para este dispositivo", IDC_PER_USER, 73, 26, 170, 10
+    PUSHBUTTON "&Identificar monitores", IDC_IDENTIFY, 248, 24, 74, 14
+    LTEXT "&Selección de perfil:", -1, 10, 43, 62, 10
+    COMBOBOX IDC_SELECTION, 73, 40, 249, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    LTEXT "&Perfiles asociados con este dispositivo:", -1, 10, 57, 200, 10
+    CONTROL "", IDC_ASSOCIATED, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 10, 68, 312, 113
+    PUSHBUTTON "&Agregar...", IDC_DEV_ADD, 10, 186, 40, 14
+    PUSHBUTTON "&Quitar", IDC_DEV_REMOVE, 55, 186, 40, 14
+    PUSHBUTTON "&Establecer como perfil predeterminado", IDC_SET_DEFAULT, 208, 186, 114, 14
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 7, 205, 316, 1
+    CONTROL "<a>Información sobre la configuración de administración del color</a>", IDC_INFO_LINK, "SysLink", WS_TABSTOP, 10, 217, 200, 10
+    PUSHBUTTON "P&erfiles", IDC_PROFILES_MENU, 273, 213, 49, 14
 END
 
-IDD_PROFILES DIALOGEX 0, 0, 252, 218
+IDD_PROFILES DIALOGEX 0, 0, 330, 235
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Todos los perfiles"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    LTEXT "Perfiles de color instalados en este equipo:", -1, 7, 7, 238, 10
-    CONTROL "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 20, 238, 150
-    LTEXT "", IDC_FOLDER, 7, 175, 238, 10, SS_PATHELLIPSIS
-    PUSHBUTTON "&Agregar...", IDC_ADD, 139, 194, 50, 14
-    PUSHBUTTON "&Quitar", IDC_REMOVE, 195, 194, 50, 14, WS_DISABLED
+    LTEXT "Los siguientes perfiles están instalados en el sistema:", -1, 9, 8, 300, 10
+    CONTROL "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 9, 18, 314, 102
+    GROUPBOX "Descripción", -1, 9, 125, 314, 85
+    LTEXT "Creado:", -1, 13, 137, 70, 9
+    LTEXT "", IDC_DESC_CREATED, 86, 137, 232, 9, SS_ENDELLIPSIS
+    LTEXT "Espacio de colores:", -1, 13, 147, 70, 9
+    LTEXT "", IDC_DESC_SPACE, 86, 147, 232, 9, SS_ENDELLIPSIS
+    LTEXT "Modelo de dispositivo:", -1, 13, 157, 70, 9
+    LTEXT "", IDC_DESC_MODEL, 86, 157, 232, 9, SS_ENDELLIPSIS
+    LTEXT "PCS:", -1, 13, 168, 70, 9
+    LTEXT "", IDC_DESC_PCS, 86, 168, 232, 9, SS_ENDELLIPSIS
+    LTEXT "CMM:", -1, 13, 178, 70, 9
+    LTEXT "", IDC_DESC_CMM, 86, 178, 232, 9, SS_ENDELLIPSIS
+    LTEXT "Versión:", -1, 13, 188, 70, 9
+    LTEXT "", IDC_DESC_VERSION, 86, 188, 232, 9, SS_ENDELLIPSIS
+    LTEXT "Editor:", -1, 13, 198, 70, 9
+    LTEXT "", IDC_DESC_PUBLISHER, 86, 198, 232, 9, SS_ENDELLIPSIS
+    PUSHBUTTON "&Agregar...", IDC_ADD, 238, 215, 40, 14
+    PUSHBUTTON "&Quitar", IDC_REMOVE, 283, 215, 40, 14, WS_DISABLED
+END
+
+IDD_ADVANCED DIALOGEX 0, 0, 330, 235
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Opciones avanzadas"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Valores predeterminados del Sistema de color de Windows", -1, 8, 5, 313, 48
+    LTEXT "Perfil de &dispositivo:", -1, 13, 22, 115, 9
+    COMBOBOX IDC_WCS_DEVICE, 131, 19, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Perfil de &condiciones de visualización:", -1, 13, 37, 115, 9
+    COMBOBOX IDC_WCS_VIEWING, 131, 34, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX "Representación del color de ICC para la asignación de gamas de WCS", -1, 8, 56, 313, 88
+    LTEXT "&Representación del color predeterminada:", -1, 13, 69, 115, 9
+    COMBOBOX IDC_INTENT_DEFAULT, 131, 67, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "&Perceptual (imágenes fotográficas):", -1, 13, 84, 115, 9
+    COMBOBOX IDC_INTENT_PERCEPTUAL, 131, 82, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Colorimétrico re&lativo (líneas):", -1, 13, 99, 115, 9
+    COMBOBOX IDC_INTENT_RELATIVE, 131, 97, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Colorimétrico a&bsoluto\n(papel simulado):", -1, 13, 110, 115, 17
+    COMBOBOX IDC_INTENT_ABSOLUTE, 131, 112, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "&Gráficas de negocio\n(tablas y gráficos):", -1, 13, 125, 115, 17
+    COMBOBOX IDC_INTENT_SATURATION, 131, 127, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX "Calibración de pantalla", -1, 8, 148, 313, 45
+    PUSHBUTTON "Ca&librar pantalla", IDC_CALIBRATE, 19, 158, 121, 13
+    PUSHBUTTON "&Volver a cargar calibraciones actuales", IDC_RELOAD, 19, 175, 121, 13
+    AUTOCHECKBOX "&Usar calibración de pantalla de Windows", IDC_USE_CALIBRATION, 149, 160, 165, 10, WS_DISABLED
+    LTEXT "La configuración de color se almacena por separado para cada usuario. Si desea realizar algún cambio para nuevos usuarios o impresoras compartidas, haga clic en Cambiar los valores predeterminados del sistema.", IDC_PER_USER_NOTE, 7, 197, 316, 19
+    PUSHBUTTON "Ca&mbiar los valores predeterminados del sistema...", IDC_SYSTEM_DEFAULTS, 8, 218, 163, 14
+END
+
+IDD_ASSOCIATE DIALOGEX 0, 0, 280, 180
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Asociar perfil de color"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Seleccione un perfil de color de la lista de perfiles instalados o busque más perfiles en otra ubicación.", -1, 7, 7, 266, 18
+    CONTROL "", IDC_ASSOC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 28, 266, 122
+    PUSHBUTTON "&Examinar...", IDC_ASSOC_BROWSE, 7, 159, 55, 14
+    DEFPUSHBUTTON "Aceptar", IDOK, 169, 159, 50, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 223, 159, 50, 14
+END
+
+IDM_PROFILES MENU
+BEGIN
+    POPUP ""
+    BEGIN
+        MENUITEM "&Restablecer mi configuración a los valores predeterminados del sistema", IDM_RESET
+    END
 END
 
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "Administración del color"
-    IDS_CPLDESCRIPTION "Cambie la configuración avanzada de administración del color de las pantallas."
-    IDS_NONE "(Ninguno: los programas usan sRGB)"
-    IDS_NODEVICE "No se encontró ninguna pantalla"
+    IDS_CPLDESCRIPTION "Cambie la configuración avanzada de administración del color de pantallas, escáneres e impresoras."
+    IDS_CLOSE "Cerrar"
+    IDS_SYSTEM_CAPTION "Administración del color - Valores predeterminados del sistema"
+    IDS_NODEVICE "No se encontró ningún dispositivo"
+    IDS_DEVICE_DISPLAY "Pantalla: %u. %s - %s"
+    IDS_DEVICE_PRINTER "Impresora: %s"
+    IDS_SEL_AUTOMATIC "Automático (recomendado)"
+    IDS_SEL_MANUAL "Manual"
+    IDS_GROUP_ICC "Perfiles ICC"
+    IDS_GROUP_WCS "Perfiles de dispositivo WCS (HDR)"
+    IDS_DEFAULT_SUFFIX " (predeterminado)"
+    IDS_INFO "Cada dispositivo reproduce los colores a su manera. Un perfil de color describe cómo lo hace, para que los programas puedan corregirlo.\n\nUn dispositivo puede tener varios perfiles asociados; los programas usan el predeterminado. Si un dispositivo no tiene ninguno, se usa sRGB.\n\nCon Usar mi configuración para este dispositivo, los cambios solo se aplican a su cuenta."
     IDS_COL_NAME "Nombre"
-    IDS_COL_CLASS "Clase de dispositivo"
-    IDS_COL_SPACE "Espacio de color"
+    IDS_COL_FILE "Nombre de archivo"
+    IDS_COL_CLASS "Clase"
     IDS_CLASS_MONITOR "Pantalla"
     IDS_CLASS_PRINTER "Impresora"
     IDS_CLASS_SCANNER "Escáner"
@@ -46,6 +128,19 @@ BEGIN
     IDS_REMOVE_CONFIRM "¿Está seguro de que desea quitar este perfil del equipo?"
     IDS_ERR_ADD "No se pudo instalar el perfil. Puede que ya exista un perfil con el mismo nombre."
     IDS_ERR_REMOVE "No se pudo quitar el perfil."
-    IDS_ERR_DEFAULT "No se pudo guardar el perfil predeterminado."
-    IDS_IN_USE "Este perfil es el predeterminado de una pantalla. Elija otro predeterminado antes de quitarlo."
+    IDS_ERR_DEFAULT "No se pudo establecer el perfil predeterminado."
+    IDS_IN_USE "Este perfil está asociado a un dispositivo. Quite la asociación en la pestaña Dispositivos antes de quitarlo."
+    IDS_ERR_SAVE "No se pudo guardar la configuración de color."
+    IDS_NO_DCCW "La calibración de pantalla todavía no está disponible en este equipo."
+    IDS_SYSTEM_DEFAULT "Predeterminado del sistema (%s)"
+    IDS_DMP_SRGB "sRGB IEC61966-2.1"
+    IDS_CAMP_SRGB "Perfil WCS para las condiciones de visualización sRGB"
+    IDS_INTENT_PERCEPTUAL "Perceptual"
+    IDS_INTENT_RELATIVE "Colorimétrico relativo"
+    IDS_INTENT_SATURATION "Gráficas de negocio"
+    IDS_INTENT_ABSOLUTE "Colorimétrico absoluto"
+    IDS_GMMP_PHOTO "Fotografía"
+    IDS_GMMP_PROOFING "Pruebas y líneas"
+    IDS_GMMP_PAPER "Pruebas: simular color de papel o soporte"
+    IDS_GMMP_GRAPHICS "Gráficos"
 END

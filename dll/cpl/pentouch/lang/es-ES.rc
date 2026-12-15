@@ -1,27 +1,67 @@
 LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 
-IDD_TOUCH DIALOGEX 0, 0, 252, 218
+IDD_TOUCH DIALOGEX 0, 0, 252, 232
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Táctil"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    GROUPBOX "Mantener presionado", -1, 7, 7, 238, 74
-    AUTOCHECKBOX "&Usar mantener presionado para hacer clic con el botón secundario", IDC_HOLD, 15, 20, 222, 10
-    LTEXT "&Tiempo hasta que un toque sostenido es un clic secundario:", IDC_HOLDLABEL, 15, 36, 222, 10
-    CONTROL "", IDC_HOLDTIME, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 13, 48, 170, 18
-    LTEXT "", IDC_HOLDVALUE, 188, 52, 50, 10
-    GROUPBOX "Doble toque", -1, 7, 87, 238, 56
-    LTEXT "&Distancia máxima entre dos toques para que sean un doble clic:", -1, 15, 100, 222, 10
-    CONTROL "", IDC_DISTANCE, "msctls_trackbar32", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 13, 112, 170, 18
-    LTEXT "", IDC_DISTVALUE, 188, 116, 50, 10
-    PUSHBUTTON "&Restaurar valores", IDC_DEFAULTS, 165, 150, 80, 14
-    LTEXT "No hay ninguna pantalla táctil conectada. La configuración se guarda y se aplica cuando haya una.", IDC_NOTOUCH, 7, 172, 238, 20
+    GROUPBOX "Acciones táctiles", -1, 7, 7, 238, 146
+    LTEXT "Usar el dedo para interactuar con otros elementos en pantalla. Puede ajustar la configuración de cada acción táctil", -1, 14, 19, 224, 18
+    CONTROL "", IDC_ACTIONS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 14, 42, 224, 82
+    PUSHBUTTON "&Configuración...", IDC_SETTINGS, 168, 131, 70, 14
+    GROUPBOX "Comentarios táctiles", -1, 7, 160, 238, 66
+    AUTOCHECKBOX "&Mostrar comentarios visuales al tocar la pantalla", IDC_FEEDBACK, 14, 182, 224, 10
+    AUTOCHECKBOX "&Optimizar comentarios visuales para la proyección a un monitor externo", IDC_PROJECTION, 24, 198, 214, 20, BS_MULTILINE | BS_TOP
+END
+
+IDD_DOUBLETAP DIALOGEX 0, 0, 262, 232
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Configuración de doble presión"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Velocidad", -1, 7, 7, 248, 62
+    LTEXT "Puede ajustar la rapidez con que se pulsa la pantalla al pulsar dos veces.", -1, 13, 19, 236, 18
+    LTEXT "&Velocidad:", -1, 13, 48, 70, 10
+    RTEXT "Lenta", -1, 84, 48, 36, 10
+    CONTROL "", IDC_SPEED, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | TBS_BOTTOM | WS_TABSTOP, 124, 43, 74, 20
+    LTEXT "Rápida", -1, 202, 48, 48, 10
+    GROUPBOX "Tolerancia espacial", -1, 7, 74, 248, 62
+    LTEXT "Se puede ajustar la distancia máxima que el puntero puede recorrer entre presiones al pulsar dos veces.", -1, 13, 86, 236, 18
+    LTEXT "&Tolerancia espacial:", -1, 13, 115, 70, 10
+    RTEXT "Pequeña", -1, 84, 115, 36, 10
+    CONTROL "", IDC_TOLERANCE, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | TBS_BOTTOM | WS_TABSTOP, 124, 110, 74, 20
+    LTEXT "Grande", -1, 202, 115, 48, 10
+    GROUPBOX "Probar configuración", -1, 7, 141, 248, 64
+    LTEXT "Para probar la configuración, pulse dos veces el gráfico. El gráfico cambia al pulsar dos veces correctamente.", -1, 13, 153, 170, 36
+    CONTROL "", IDC_TEST, "Static", SS_OWNERDRAW | SS_NOTIFY, 189, 150, 60, 48
+    DEFPUSHBUTTON "Aceptar", IDOK, 142, 212, 55, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 200, 212, 55, 14
+END
+
+IDD_HOLD DIALOGEX 0, 0, 262, 120
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Configuración de mantener presionado"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    AUTOCHECKBOX "&Habilitar mantener presionado para hacer clic con el botón secundario", IDC_HOLDON, 7, 8, 248, 10
+    GROUPBOX "Velocidad", IDC_HOLDGROUP, 7, 24, 248, 66
+    LTEXT "Puede ajustar el tiempo que debe mantener presionado antes de que se haga clic con el botón secundario.", IDC_HOLDTEXT, 13, 36, 236, 18
+    LTEXT "&Velocidad:", IDC_HOLDLABEL, 13, 66, 70, 10
+    RTEXT "Corta", IDC_HOLDSHORT, 84, 66, 36, 10
+    CONTROL "", IDC_HOLDSPEED, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | TBS_BOTTOM | WS_TABSTOP, 124, 61, 74, 20
+    LTEXT "Larga", IDC_HOLDLONG, 202, 66, 48, 10
+    DEFPUSHBUTTON "Aceptar", IDOK, 142, 98, 55, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 200, 98, 55, 14
 END
 
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "Lápiz y pantalla táctil"
-    IDS_CPLDESCRIPTION "Cambie cómo actúa la entrada táctil como mouse: mantener presionado y doble toque."
-    IDS_SECONDS "%d,%d s"
-    IDS_PIXELS "%d px"
+    IDS_CPLDESCRIPTION "Cambie la configuración de la entrada táctil."
+    IDS_COL_ACTION "Acción táctil"
+    IDS_COL_MOUSE "Acción equivalente del mouse"
+    IDS_DOUBLETAP "Doble presión"
+    IDS_DOUBLECLICK "Doble clic"
+    IDS_HOLD "Mantener presionado"
+    IDS_RIGHTCLICK "Clic con el botón secundario"
 END

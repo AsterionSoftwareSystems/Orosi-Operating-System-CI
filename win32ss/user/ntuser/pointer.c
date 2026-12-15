@@ -623,7 +623,7 @@ PointerTapPoint(
     _In_ DWORD Time)
 {
     ULONG Dpi = (gpsi && gpsi->dmLogPixels) ? gpsi->dmLogPixels : 96;
-    /* Per user (SPI_SETTOUCHDOUBLETAPDISTANCE), 17 unless the user changed it */
+    /* Per user (SPI_SETTOUCHDOUBLETAPDISTANCE / SPI_SETTOUCHDOUBLETAPTIME), 17 px and 500 ms by default */
     LONG Tolerance = (LONG)((gspv.uiTouchDoubleTapDistance * Dpi + 48) / 96);
     HWND hwnd = UserHMGetHandle(Wnd);
 
@@ -631,7 +631,7 @@ PointerTapPoint(
     ASSERT(UserIsEnteredExclusive());
 
     /* A second tap near the first one in the same window lands where the first one did, so it makes a double click */
-    if (gLastTapWindow == hwnd && (Time - gLastTapTime) < (ULONG)gspv.iDblClickTime &&
+    if (gLastTapWindow == hwnd && (Time - gLastTapTime) < (ULONG)gspv.uiTouchDoubleTapTime &&
         abs(Pt.x - gLastTapPoint.x) <= Tolerance && abs(Pt.y - gLastTapPoint.y) <= Tolerance)
     {
         Pt = gLastTapPoint;

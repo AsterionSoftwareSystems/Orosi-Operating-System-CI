@@ -82,11 +82,13 @@ static const WCHAR* VAL_BEEP = L"Beep";
 
 static const WCHAR* KEY_KBD = L"Control Panel\\Keyboard";
 static const WCHAR* KEY_TOUCH = L"Software\\Microsoft\\Wisp\\Touch";
-#define VAL_TOUCHHOLDTIME L"HoldTime"
-#define VAL_TOUCHDTAPDIST L"DoubleTapDistance"
-/* What touch promotion used before these became settings */
-#define TOUCH_HOLD_TIME_DEFAULT 500
-#define TOUCH_DTAP_DIST_DEFAULT 17
+/* The names and the 0..100 slider positions Windows keeps (see undocuser.h) */
+#define VAL_TOUCHHOLD L"TouchMode_hold"
+#define VAL_TOUCHHOLDTIME L"TouchModeN_HoldTime_BeforeAnimation"
+#define VAL_TOUCHDTAPDIST L"TouchModeN_DtapDist"
+#define VAL_TOUCHDTAPTIME L"TouchModeN_DtapTime"
+static const WCHAR* KEY_CURSORS = L"Control Panel\\Cursors";
+#define VAL_CONTACTVIS L"ContactVisualization"
 static const WCHAR* VAL_KBDSPD = L"KeyboardSpeed";
 static const WCHAR* VAL_KBDDELAY = L"KeyboardDelay";
 
@@ -353,6 +355,16 @@ SpiLoadDWord(PCWSTR pwszKey, PCWSTR pwszValue, INT iValue)
         return iValue;
     }
     return Result;
+}
+
+/* A touch slider position as Windows keeps it, 0..100, 50 when missing or out of range */
+static
+UINT
+SpiLoadTouchPos(PCWSTR pwszValue)
+{
+    INT iPos = SpiLoadDWord(KEY_TOUCH, pwszValue, TOUCH_POS_DEFAULT);
+
+    return (iPos >= 0 && iPos <= TOUCH_POS_MAX) ? (UINT)iPos : TOUCH_POS_DEFAULT;
 }
 
 static
@@ -660,12 +672,13 @@ SpiUpdatePerUserSystemParameters(VOID)
     gspv.uiFocusBorderWidth = SpiLoadDWord(KEY_DESKTOP, L"FocusBorderWidth", 1);
     gspv.uiFocusBorderHeight = SpiLoadDWord(KEY_DESKTOP, L"FocusBorderHeight", 1);
     gspv.uiCaptionAlignment = SpiLoadInt(KEY_METRIC, VAL_CAPTIONALIGN, CAPTIONALIGN_LEFT);
-    gspv.uiTouchHoldTime = SpiLoadDWord(KEY_TOUCH, VAL_TOUCHHOLDTIME, TOUCH_HOLD_TIME_DEFAULT);
-    if (gspv.uiTouchHoldTime != 0 && (gspv.uiTouchHoldTime < 200 || gspv.uiTouchHoldTime > 5000))
-        gspv.uiTouchHoldTime = TOUCH_HOLD_TIME_DEFAULT;
-    gspv.uiTouchDoubleTapDistance = SpiLoadDWord(KEY_TOUCH, VAL_TOUCHDTAPDIST, TOUCH_DTAP_DIST_DEFAULT);
-    if (gspv.uiTouchDoubleTapDistance < 1 || gspv.uiTouchDoubleTapDistance > 100)
-        gspv.uiTouchDoubleTapDistance = TOUCH_DTAP_DIST_DEFAULT;
+    gspv.uiTouchHoldTime = SpiLoadDWord(KEY_TOUCH, VAL_TOUCHHOLD, 1) ?
+                           TOUCH_HOLD_MS(SpiLoadTouchPos(VAL_TOUCHHOLDTIME)) : 0;
+    gspv.uiTouchDoubleTapDistance = TOUCH_DTAP_PX(SpiLoadTouchPos(VAL_TOUCHDTAPDIST));
+    gspv.uiTouchDoubleTapTime = TOUCH_DTAP_MS(SpiLoadTouchPos(VAL_TOUCHDTAPTIME));
+    gspv.ulContactVisualization = SpiLoadDWord(KEY_CURSORS, VAL_CONTACTVIS, CONTACTVISUALIZATION_ON);
+    if (gspv.ulContactVisualization > CONTACTVISUALIZATION_PRESENTATIONMODE)
+        gspv.ulContactVisualization = CONTACTVISUALIZATION_ON;
     /* SPI_SETMENUDROPALIGNMENT keeps it per user; it must survive the next logon */
     gspv.bMenuDropAlign = SpiLoadInt(KEY_MDALIGN, VAL_MDALIGN, 0) != 0;
     gspv.dwMenuShowDelay = SpiLoadInt(KEY_DESKTOP, L"MenuShowDelay", 400);
@@ -2515,23 +2528,80 @@ SpiGetSet(UINT uiAction, UINT uiParam, PVOID pvParam, FLONG fl)
             return SpiGetInt(pvParam, &gspv.uiTouchHoldTime, fl);
 
         case SPI_SETTOUCHHOLDTIME:
-            if (uiParam != 0 && (uiParam < 200 || uiParam > 5000))
+        {
+            UINT Pos;
+
+            if (uiParam != 0 && (uiParam < TOUCH_HOLD_MS(0) || uiParam > TOUCH_HOLD_MS(TOUCH_POS_MAX)))
             {
                 EngSetLastError(ERROR_INVALID_PARAMETER);
                 return 0;
             }
-            return SpiSetDWord(&gspv.uiTouchHoldTime, uiParam, KEY_TOUCH, VAL_TOUCHHOLDTIME, fl);
+            if (!SpiCallerMayWrite(fl))
+                return 0;
+            /* Kept as a slider position, so the time is what that position gives */
+            Pos = uiParam ? TOUCH_HOLD_MS_POS(uiParam) : TOUCH_POS_DEFAULT;
+            gspv.uiTouchHoldTime = uiParam ? TOUCH_HOLD_MS(Pos) : 0;
+            if (fl & SPIF_UPDATEINIFILE)
+            {
+                SpiStoreDWord(KEY_TOUCH, VAL_TOUCHHOLD, uiParam != 0);
+                if (uiParam)
+                    SpiStoreDWord(KEY_TOUCH, VAL_TOUCHHOLDTIME, Pos);
+            }
+            return (UINT_PTR)KEY_TOUCH;
+        }
 
         case SPI_GETTOUCHDOUBLETAPDISTANCE:
             return SpiGetInt(pvParam, &gspv.uiTouchDoubleTapDistance, fl);
 
         case SPI_SETTOUCHDOUBLETAPDISTANCE:
-            if (uiParam < 1 || uiParam > 100)
+        {
+            UINT Pos;
+
+            if (uiParam < TOUCH_DTAP_PX(0) || uiParam > TOUCH_DTAP_PX(TOUCH_POS_MAX))
             {
                 EngSetLastError(ERROR_INVALID_PARAMETER);
                 return 0;
             }
-            return SpiSetDWord(&gspv.uiTouchDoubleTapDistance, uiParam, KEY_TOUCH, VAL_TOUCHDTAPDIST, fl);
+            if (!SpiCallerMayWrite(fl))
+                return 0;
+            Pos = TOUCH_DTAP_PX_POS(uiParam);
+            gspv.uiTouchDoubleTapDistance = TOUCH_DTAP_PX(Pos);
+            if (fl & SPIF_UPDATEINIFILE)
+                SpiStoreDWord(KEY_TOUCH, VAL_TOUCHDTAPDIST, Pos);
+            return (UINT_PTR)KEY_TOUCH;
+        }
+
+        case SPI_GETTOUCHDOUBLETAPTIME:
+            return SpiGetInt(pvParam, &gspv.uiTouchDoubleTapTime, fl);
+
+        case SPI_SETTOUCHDOUBLETAPTIME:
+        {
+            UINT Pos;
+
+            if (uiParam < TOUCH_DTAP_MS(TOUCH_POS_MAX) || uiParam > TOUCH_DTAP_MS(0))
+            {
+                EngSetLastError(ERROR_INVALID_PARAMETER);
+                return 0;
+            }
+            if (!SpiCallerMayWrite(fl))
+                return 0;
+            Pos = TOUCH_DTAP_MS_POS(uiParam);
+            gspv.uiTouchDoubleTapTime = TOUCH_DTAP_MS(Pos);
+            if (fl & SPIF_UPDATEINIFILE)
+                SpiStoreDWord(KEY_TOUCH, VAL_TOUCHDTAPTIME, Pos);
+            return (UINT_PTR)KEY_TOUCH;
+        }
+
+        case SPI_GETCONTACTVISUALIZATION:
+            return SpiGetInt(pvParam, &gspv.ulContactVisualization, fl);
+
+        case SPI_SETCONTACTVISUALIZATION:
+            if (PtrToUlong(pvParam) > CONTACTVISUALIZATION_PRESENTATIONMODE)
+            {
+                EngSetLastError(ERROR_INVALID_PARAMETER);
+                return 0;
+            }
+            return SpiSetDWord(&gspv.ulContactVisualization, PtrToUlong(pvParam), KEY_CURSORS, VAL_CONTACTVIS, fl);
 
         case SPI_SETCAPTIONALIGNMENT:
         {
@@ -2678,6 +2748,8 @@ SpiGetSetProbeBuffer(UINT uiAction, UINT uiParam, PVOID pvParam)
         case SPI_GETCAPTIONALIGNMENT:
         case SPI_GETTOUCHHOLDTIME:
         case SPI_GETTOUCHDOUBLETAPDISTANCE:
+        case SPI_GETTOUCHDOUBLETAPTIME:
+        case SPI_GETCONTACTVISUALIZATION:
         case SPI_GETFONTSMOOTHINGORIENTATION:
         case SPI_GETWINARRANGING:
         case SPI_GETDOCKMOVING:

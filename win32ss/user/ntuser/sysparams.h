@@ -62,6 +62,8 @@ typedef struct _SPIVALUES
     UINT uiCaptionAlignment; /* 0 = left (default), 1 = centre */
     UINT uiTouchHoldTime; /* ms before a held touch is a right click; 0 = press and hold off */
     UINT uiTouchDoubleTapDistance; /* pixels at 96 DPI two taps may be apart and still double click */
+    UINT uiTouchDoubleTapTime; /* ms the second tap may follow the first and still double click */
+    ULONG ulContactVisualization; /* CONTACTVISUALIZATION_*: feedback drawn where the screen is touched */
 
     /* Accessibility */
     ACCESSTIMEOUT accesstimeout;

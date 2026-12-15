@@ -1,27 +1,67 @@
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
-IDD_TOUCH DIALOGEX 0, 0, 252, 218
+IDD_TOUCH DIALOGEX 0, 0, 252, 232
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Touch"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    GROUPBOX "Press and hold", -1, 7, 7, 238, 74
-    AUTOCHECKBOX "&Use press and hold for right-clicking", IDC_HOLD, 15, 20, 222, 10
-    LTEXT "&Time before a held touch becomes a right click:", IDC_HOLDLABEL, 15, 36, 222, 10
-    CONTROL "", IDC_HOLDTIME, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 13, 48, 170, 18
-    LTEXT "", IDC_HOLDVALUE, 188, 52, 50, 10
-    GROUPBOX "Double-tap", -1, 7, 87, 238, 56
-    LTEXT "&How far apart two taps can be and still make a double-click:", -1, 15, 100, 222, 10
-    CONTROL "", IDC_DISTANCE, "msctls_trackbar32", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 13, 112, 170, 18
-    LTEXT "", IDC_DISTVALUE, 188, 116, 50, 10
-    PUSHBUTTON "&Restore defaults", IDC_DEFAULTS, 165, 150, 80, 14
-    LTEXT "No touch screen is connected. The settings are saved and apply when one is.", IDC_NOTOUCH, 7, 172, 238, 20
+    GROUPBOX "Touch actions", -1, 7, 7, 238, 146
+    LTEXT "Use your finger to interact with items on the screen. You can adjust the settings for each touch action.", -1, 14, 19, 224, 18
+    CONTROL "", IDC_ACTIONS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 14, 42, 224, 82
+    PUSHBUTTON "&Settings...", IDC_SETTINGS, 168, 131, 70, 14
+    GROUPBOX "Touch feedback", -1, 7, 160, 238, 66
+    AUTOCHECKBOX "Show &visual feedback when touching the screen", IDC_FEEDBACK, 14, 182, 224, 10
+    AUTOCHECKBOX "&Optimize visual feedback for projection to an external monitor", IDC_PROJECTION, 24, 198, 214, 20, BS_MULTILINE | BS_TOP
+END
+
+IDD_DOUBLETAP DIALOGEX 0, 0, 262, 232
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Double-tap Settings"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Speed", -1, 7, 7, 248, 62
+    LTEXT "You can adjust how quickly you tap the screen when double-tapping.", -1, 13, 19, 236, 18
+    LTEXT "&Speed:", -1, 13, 48, 70, 10
+    RTEXT "Slow", -1, 84, 48, 36, 10
+    CONTROL "", IDC_SPEED, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | TBS_BOTTOM | WS_TABSTOP, 124, 43, 74, 20
+    LTEXT "Fast", -1, 202, 48, 48, 10
+    GROUPBOX "Spatial tolerance", -1, 7, 74, 248, 62
+    LTEXT "You can adjust how far the pointer can move between taps when double-tapping.", -1, 13, 86, 236, 18
+    LTEXT "S&patial tolerance:", -1, 13, 115, 70, 10
+    RTEXT "Small", -1, 84, 115, 36, 10
+    CONTROL "", IDC_TOLERANCE, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | TBS_BOTTOM | WS_TABSTOP, 124, 110, 74, 20
+    LTEXT "Large", -1, 202, 115, 48, 10
+    GROUPBOX "Test settings", -1, 7, 141, 248, 64
+    LTEXT "To test your settings, double-tap the graphic. The graphic changes when you double-tap correctly.", -1, 13, 153, 170, 36
+    CONTROL "", IDC_TEST, "Static", SS_OWNERDRAW | SS_NOTIFY, 189, 150, 60, 48
+    DEFPUSHBUTTON "OK", IDOK, 142, 212, 55, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 200, 212, 55, 14
+END
+
+IDD_HOLD DIALOGEX 0, 0, 262, 120
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Press and Hold Settings"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    AUTOCHECKBOX "&Enable press and hold for right-clicking", IDC_HOLDON, 7, 8, 248, 10
+    GROUPBOX "Speed", IDC_HOLDGROUP, 7, 24, 248, 66
+    LTEXT "You can adjust the amount of time you press and hold before a right-click is performed.", IDC_HOLDTEXT, 13, 36, 236, 18
+    LTEXT "&Speed:", IDC_HOLDLABEL, 13, 66, 70, 10
+    RTEXT "Short", IDC_HOLDSHORT, 84, 66, 36, 10
+    CONTROL "", IDC_HOLDSPEED, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | TBS_BOTTOM | WS_TABSTOP, 124, 61, 74, 20
+    LTEXT "Long", IDC_HOLDLONG, 202, 66, 48, 10
+    DEFPUSHBUTTON "OK", IDOK, 142, 98, 55, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 200, 98, 55, 14
 END
 
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "Pen and Touch"
-    IDS_CPLDESCRIPTION "Change how touch input acts as the mouse: press and hold, and double-tap."
-    IDS_SECONDS "%d.%d s"
-    IDS_PIXELS "%d px"
+    IDS_CPLDESCRIPTION "Change touch input settings."
+    IDS_COL_ACTION "Touch action"
+    IDS_COL_MOUSE "Equivalent mouse action"
+    IDS_DOUBLETAP "Double-tap"
+    IDS_DOUBLECLICK "Double-click"
+    IDS_HOLD "Press and hold"
+    IDS_RIGHTCLICK "Right-click"
 END

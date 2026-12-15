@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi Pen and Touch
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Control Panel item: press and hold and double-tap settings of touch input
+ * PURPOSE:     Control Panel item: touch actions (double-tap, press and hold) and touch feedback
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <windef.h>
 #include <winbase.h>
+#include <wingdi.h>
 #include <winuser.h>
 #include <commctrl.h>
 #include <cpl.h>
@@ -17,50 +18,296 @@
 
 #include "resource.h"
 
-#ifndef SM_DIGITIZER
-#define SM_DIGITIZER            94
-#endif
-#define NID_TOUCH_MASK          0x03    /* integrated or external touch */
+/* The touch actions in the list, in this order */
+enum { ACTION_DOUBLETAP, ACTION_HOLD, ACTION_COUNT };
 
-/* Slider steps: hold time in 100 ms, distance in pixels at 96 DPI */
-#define HOLD_MIN                2
-#define HOLD_MAX                30
-#define HOLD_DEFAULT            5
-#define DIST_MIN                1     /* the range win32k accepts */
-#define DIST_MAX                100
+/* What the page and its dialogs edit; written on Apply. Positions are the 0..100
+   slider positions Windows keeps, converted by the undocuser.h macros */
+typedef struct _TOUCHSETTINGS
+{
+    UINT DtapTimePos;
+    UINT DtapDistPos;
+    UINT HoldPos;
+    BOOL bHold;
+} TOUCHSETTINGS;
 
 static HINSTANCE g_hApplet;
+static TOUCHSETTINGS g_Settings;
 
-static VOID
-ShowHoldTime(HWND hDlg)
+static UINT
+ClampPos(int Pos)
 {
-    int Steps = (int)SendDlgItemMessageW(hDlg, IDC_HOLDTIME, TBM_GETPOS, 0, 0);
-    WCHAR szFormat[64], szText[64];
-
-    LoadStringW(g_hApplet, IDS_SECONDS, szFormat, _countof(szFormat));
-    StringCchPrintfW(szText, _countof(szText), szFormat, Steps / 10, Steps % 10);
-    SetDlgItemTextW(hDlg, IDC_HOLDVALUE, szText);
+    return (UINT)max(0, min(TOUCH_POS_MAX, Pos));
 }
 
 static VOID
-ShowDistance(HWND hDlg)
+LoadSettings(TOUCHSETTINGS *pSettings)
 {
-    int Pixels = (int)SendDlgItemMessageW(hDlg, IDC_DISTANCE, TBM_GETPOS, 0, 0);
-    WCHAR szFormat[64], szText[64];
+    UINT HoldTime = TOUCH_HOLD_MS(TOUCH_POS_DEFAULT);
+    UINT Distance = TOUCH_DTAP_PX(TOUCH_POS_DEFAULT);
+    UINT DtapTime = TOUCH_DTAP_MS(TOUCH_POS_DEFAULT);
 
-    LoadStringW(g_hApplet, IDS_PIXELS, szFormat, _countof(szFormat));
-    StringCchPrintfW(szText, _countof(szText), szFormat, Pixels);
-    SetDlgItemTextW(hDlg, IDC_DISTVALUE, szText);
+    SystemParametersInfoW(SPI_GETTOUCHHOLDTIME, 0, &HoldTime, 0);
+    SystemParametersInfoW(SPI_GETTOUCHDOUBLETAPDISTANCE, 0, &Distance, 0);
+    SystemParametersInfoW(SPI_GETTOUCHDOUBLETAPTIME, 0, &DtapTime, 0);
+
+    pSettings->bHold = HoldTime != 0;
+    pSettings->HoldPos = HoldTime ? ClampPos((int)TOUCH_HOLD_MS_POS(HoldTime)) : TOUCH_POS_DEFAULT;
+    pSettings->DtapDistPos = ClampPos((int)TOUCH_DTAP_PX_POS(Distance));
+    pSettings->DtapTimePos = ClampPos((int)TOUCH_DTAP_MS_POS(DtapTime));
 }
 
 static VOID
-EnableHold(HWND hDlg)
+InitSlider(HWND hDlg, UINT id, UINT Pos)
 {
-    BOOL bOn = IsDlgButtonChecked(hDlg, IDC_HOLD) == BST_CHECKED;
+    SendDlgItemMessageW(hDlg, id, TBM_SETRANGE, FALSE, MAKELPARAM(0, TOUCH_POS_MAX));
+    SendDlgItemMessageW(hDlg, id, TBM_SETTICFREQ, 10, 0);
+    SendDlgItemMessageW(hDlg, id, TBM_SETPAGESIZE, 0, 10);
+    SendDlgItemMessageW(hDlg, id, TBM_SETPOS, TRUE, Pos);
+}
 
-    EnableWindow(GetDlgItem(hDlg, IDC_HOLDLABEL), bOn);
-    EnableWindow(GetDlgItem(hDlg, IDC_HOLDTIME), bOn);
-    EnableWindow(GetDlgItem(hDlg, IDC_HOLDVALUE), bOn);
+static UINT
+SliderPos(HWND hDlg, UINT id)
+{
+    return ClampPos((int)SendDlgItemMessageW(hDlg, id, TBM_GETPOS, 0, 0));
+}
+
+/* ---- Double-tap Settings ------------------------------------------------ */
+
+/* The test picture follows the sliders as they are now, not the saved settings */
+typedef struct _TAPTEST
+{
+    HWND hDlg;
+    BOOL bOn;
+    DWORD LastTime;
+    POINT LastPoint;
+    BOOL bHaveLast;
+} TAPTEST;
+
+static TAPTEST g_Test;
+
+static VOID
+DrawTestPicture(const DRAWITEMSTRUCT *pdis)
+{
+    RECT rc = pdis->rcItem;
+    HDC hdc = pdis->hDC;
+    int cx = rc.right - rc.left, cy = rc.bottom - rc.top;
+    int r = min(cx, cy) / 4;
+    int xc = rc.left + cx / 2, yc = rc.top + cy * 2 / 5;
+    HBRUSH hbrSky = CreateSolidBrush(g_Test.bOn ? RGB(0x24, 0x2E, 0x52) : RGB(0xB9, 0xD7, 0xEA));
+    HBRUSH hbrGround = CreateSolidBrush(RGB(0x7A, 0x8F, 0x5C));
+    HBRUSH hbrBody = CreateSolidBrush(g_Test.bOn ? RGB(0xFF, 0xD5, 0x4A) : RGB(0xF7, 0xF7, 0xF2));
+    HPEN hPen = CreatePen(PS_SOLID, 1, RGB(0x50, 0x50, 0x50));
+    RECT rcGround = { rc.left, rc.top + cy * 3 / 4, rc.right, rc.bottom };
+    HGDIOBJ hOldBrush, hOldPen;
+
+    /* Our own picture: a field under a pale day moon; a good double-tap turns it to night */
+    FillRect(hdc, &rc, hbrSky);
+    FillRect(hdc, &rcGround, hbrGround);
+    hOldPen = SelectObject(hdc, hPen);
+    hOldBrush = SelectObject(hdc, hbrBody);
+    Ellipse(hdc, xc - r, yc - r, xc + r, yc + r);
+    if (g_Test.bOn)
+    {
+        /* A few stars */
+        for (int i = 0; i < 5; i++)
+        {
+            int xs = rc.left + (cx * (2 * i + 1)) / 10, ys = rc.top + (cy * (i % 2 ? 1 : 2)) / 9;
+            SetPixel(hdc, xs, ys, RGB(0xFF, 0xFF, 0xFF));
+            SetPixel(hdc, xs + 1, ys, RGB(0xFF, 0xFF, 0xFF));
+        }
+    }
+    SelectObject(hdc, hOldBrush);
+    SelectObject(hdc, hOldPen);
+    FrameRect(hdc, &rc, GetSysColorBrush(COLOR_3DSHADOW));
+
+    DeleteObject(hbrSky);
+    DeleteObject(hbrGround);
+    DeleteObject(hbrBody);
+    DeleteObject(hPen);
+}
+
+/* Two taps or clicks on the picture within the chosen time and distance flip it */
+static LRESULT CALLBACK
+TestSubclassProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uId, [[maybe_unused]] DWORD_PTR dwRef)
+{
+    if (uMsg == WM_LBUTTONDOWN || uMsg == WM_LBUTTONDBLCLK)
+    {
+        POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
+        DWORD Now = GetMessageTime();
+        HDC hdc = GetDC(hwnd);
+        int Dpi = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+        UINT MaxTime = TOUCH_DTAP_MS(SliderPos(g_Test.hDlg, IDC_SPEED));
+        int Tolerance = MulDiv((int)TOUCH_DTAP_PX(SliderPos(g_Test.hDlg, IDC_TOLERANCE)), Dpi, 96);
+
+        if (hdc)
+            ReleaseDC(hwnd, hdc);
+        if (g_Test.bHaveLast && (Now - g_Test.LastTime) <= MaxTime &&
+            abs(pt.x - g_Test.LastPoint.x) <= Tolerance && abs(pt.y - g_Test.LastPoint.y) <= Tolerance)
+        {
+            g_Test.bOn = !g_Test.bOn;
+            g_Test.bHaveLast = FALSE;
+            InvalidateRect(hwnd, NULL, FALSE);
+        }
+        else
+        {
+            g_Test.bHaveLast = TRUE;
+            g_Test.LastTime = Now;
+            g_Test.LastPoint = pt;
+        }
+        return 0;
+    }
+    if (uMsg == WM_NCDESTROY)
+        RemoveWindowSubclass(hwnd, TestSubclassProc, uId);
+    return DefSubclassProc(hwnd, uMsg, wParam, lParam);
+}
+
+static INT_PTR CALLBACK
+DoubleTapDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    switch (uMsg)
+    {
+        case WM_INITDIALOG:
+            ZeroMemory(&g_Test, sizeof(g_Test));
+            g_Test.hDlg = hDlg;
+            InitSlider(hDlg, IDC_SPEED, g_Settings.DtapTimePos);
+            InitSlider(hDlg, IDC_TOLERANCE, g_Settings.DtapDistPos);
+            SetWindowSubclass(GetDlgItem(hDlg, IDC_TEST), TestSubclassProc, 1, 0);
+            return TRUE;
+
+        case WM_DRAWITEM:
+            if (wParam == IDC_TEST)
+            {
+                DrawTestPicture((const DRAWITEMSTRUCT *)lParam);
+                return TRUE;
+            }
+            break;
+
+        case WM_HSCROLL:
+            /* A new setting starts the test over */
+            g_Test.bHaveLast = FALSE;
+            break;
+
+        case WM_COMMAND:
+            switch (LOWORD(wParam))
+            {
+                case IDOK:
+                    g_Settings.DtapTimePos = SliderPos(hDlg, IDC_SPEED);
+                    g_Settings.DtapDistPos = SliderPos(hDlg, IDC_TOLERANCE);
+                    EndDialog(hDlg, IDOK);
+                    return TRUE;
+                case IDCANCEL:
+                    EndDialog(hDlg, IDCANCEL);
+                    return TRUE;
+            }
+            break;
+    }
+    return FALSE;
+}
+
+/* ---- Press and Hold Settings -------------------------------------------- */
+
+static INT_PTR CALLBACK
+HoldDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
+{
+    switch (uMsg)
+    {
+        case WM_INITDIALOG:
+            CheckDlgButton(hDlg, IDC_HOLDON, g_Settings.bHold ? BST_CHECKED : BST_UNCHECKED);
+            InitSlider(hDlg, IDC_HOLDSPEED, g_Settings.HoldPos);
+            SendMessageW(hDlg, WM_COMMAND, MAKEWPARAM(IDC_HOLDON, BN_CLICKED), 0);
+            return TRUE;
+
+        case WM_COMMAND:
+            switch (LOWORD(wParam))
+            {
+                case IDC_HOLDON:
+                {
+                    BOOL bOn = IsDlgButtonChecked(hDlg, IDC_HOLDON) == BST_CHECKED;
+                    static const UINT Ids[] = { IDC_HOLDGROUP, IDC_HOLDTEXT, IDC_HOLDLABEL, IDC_HOLDSHORT,
+                                                IDC_HOLDSPEED, IDC_HOLDLONG };
+
+                    for (int i = 0; i < (int)_countof(Ids); i++)
+                        EnableWindow(GetDlgItem(hDlg, Ids[i]), bOn);
+                    return TRUE;
+                }
+                case IDOK:
+                    g_Settings.bHold = IsDlgButtonChecked(hDlg, IDC_HOLDON) == BST_CHECKED;
+                    g_Settings.HoldPos = SliderPos(hDlg, IDC_HOLDSPEED);
+                    EndDialog(hDlg, IDOK);
+                    return TRUE;
+                case IDCANCEL:
+                    EndDialog(hDlg, IDCANCEL);
+                    return TRUE;
+            }
+            break;
+    }
+    return FALSE;
+}
+
+/* ---- The Touch page ----------------------------------------------------- */
+
+static VOID
+InitActions(HWND hDlg)
+{
+    HWND hList = GetDlgItem(hDlg, IDC_ACTIONS);
+    static const UINT Columns[] = { IDS_COL_ACTION, IDS_COL_MOUSE };
+    static const UINT Items[ACTION_COUNT][2] =
+    {
+        { IDS_DOUBLETAP, IDS_DOUBLECLICK },
+        { IDS_HOLD, IDS_RIGHTCLICK },
+    };
+    WCHAR szText[96];
+    RECT rc;
+
+    ListView_SetExtendedListViewStyle(hList, LVS_EX_FULLROWSELECT);
+    GetClientRect(hList, &rc);
+    for (int i = 0; i < (int)_countof(Columns); i++)
+    {
+        LVCOLUMNW lvc = { LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM };
+
+        LoadStringW(g_hApplet, Columns[i], szText, _countof(szText));
+        lvc.pszText = szText;
+        lvc.cx = rc.right / 2;
+        lvc.iSubItem = i;
+        ListView_InsertColumn(hList, i, &lvc);
+    }
+    for (int i = 0; i < ACTION_COUNT; i++)
+    {
+        LVITEMW lvi = { LVIF_TEXT };
+
+        LoadStringW(g_hApplet, Items[i][0], szText, _countof(szText));
+        lvi.iItem = i;
+        lvi.pszText = szText;
+        ListView_InsertItem(hList, &lvi);
+        LoadStringW(g_hApplet, Items[i][1], szText, _countof(szText));
+        ListView_SetItemText(hList, i, 1, szText);
+    }
+    ListView_SetItemState(hList, 0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+}
+
+static VOID
+EnableFeedback(HWND hDlg)
+{
+    EnableWindow(GetDlgItem(hDlg, IDC_PROJECTION), IsDlgButtonChecked(hDlg, IDC_FEEDBACK) == BST_CHECKED);
+}
+
+/* Settings... opens the dialog of the selected action */
+static VOID
+OpenActionSettings(HWND hDlg)
+{
+    int iSel = ListView_GetNextItem(GetDlgItem(hDlg, IDC_ACTIONS), -1, LVNI_SELECTED);
+    TOUCHSETTINGS Before = g_Settings;
+    INT_PTR Result;
+
+    if (iSel == ACTION_DOUBLETAP)
+        Result = DialogBoxW(g_hApplet, MAKEINTRESOURCEW(IDD_DOUBLETAP), hDlg, DoubleTapDlgProc);
+    else if (iSel == ACTION_HOLD)
+        Result = DialogBoxW(g_hApplet, MAKEINTRESOURCEW(IDD_HOLD), hDlg, HoldDlgProc);
+    else
+        return;
+    if (Result == IDOK && memcmp(&Before, &g_Settings, sizeof(Before)))
+        PropSheet_Changed(GetParent(hDlg), hDlg);
 }
 
 static INT_PTR CALLBACK
@@ -70,70 +317,69 @@ TouchPageProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         case WM_INITDIALOG:
         {
-            UINT HoldTime = 500, Distance = 17;
-            int HoldSteps;
+            ULONG Visualization = CONTACTVISUALIZATION_ON;
 
-            SystemParametersInfoW(SPI_GETTOUCHHOLDTIME, 0, &HoldTime, 0);
-            SystemParametersInfoW(SPI_GETTOUCHDOUBLETAPDISTANCE, 0, &Distance, 0);
-
-            HoldSteps = HoldTime ? (int)(HoldTime + 50) / 100 : HOLD_DEFAULT;
-            SendDlgItemMessageW(hDlg, IDC_HOLDTIME, TBM_SETRANGE, FALSE, MAKELPARAM(HOLD_MIN, HOLD_MAX));
-            SendDlgItemMessageW(hDlg, IDC_HOLDTIME, TBM_SETPOS, TRUE, max(HOLD_MIN, min(HOLD_MAX, HoldSteps)));
-            CheckDlgButton(hDlg, IDC_HOLD, HoldTime ? BST_CHECKED : BST_UNCHECKED);
-
-            SendDlgItemMessageW(hDlg, IDC_DISTANCE, TBM_SETRANGE, FALSE, MAKELPARAM(DIST_MIN, DIST_MAX));
-            SendDlgItemMessageW(hDlg, IDC_DISTANCE, TBM_SETPOS, TRUE, max(DIST_MIN, min(DIST_MAX, (int)Distance)));
-
-            /* The settings are kept either way; say when nothing uses them yet */
-            ShowWindow(GetDlgItem(hDlg, IDC_NOTOUCH),
-                       (GetSystemMetrics(SM_DIGITIZER) & NID_TOUCH_MASK) ? SW_HIDE : SW_SHOW);
-            ShowHoldTime(hDlg);
-            ShowDistance(hDlg);
-            EnableHold(hDlg);
+            LoadSettings(&g_Settings);
+            InitActions(hDlg);
+            SystemParametersInfoW(SPI_GETCONTACTVISUALIZATION, 0, &Visualization, 0);
+            CheckDlgButton(hDlg, IDC_FEEDBACK, Visualization != CONTACTVISUALIZATION_OFF ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(hDlg, IDC_PROJECTION,
+                           Visualization == CONTACTVISUALIZATION_PRESENTATIONMODE ? BST_CHECKED : BST_UNCHECKED);
+            EnableFeedback(hDlg);
             return TRUE;
         }
 
-        case WM_HSCROLL:
-            if ((HWND)lParam == GetDlgItem(hDlg, IDC_HOLDTIME))
-                ShowHoldTime(hDlg);
-            else if ((HWND)lParam == GetDlgItem(hDlg, IDC_DISTANCE))
-                ShowDistance(hDlg);
-            PropSheet_Changed(GetParent(hDlg), hDlg);
-            break;
-
         case WM_COMMAND:
-            if (LOWORD(wParam) == IDC_HOLD && HIWORD(wParam) == BN_CLICKED)
+            switch (LOWORD(wParam))
             {
-                EnableHold(hDlg);
-                PropSheet_Changed(GetParent(hDlg), hDlg);
-            }
-            else if (LOWORD(wParam) == IDC_DEFAULTS)
-            {
-                CheckDlgButton(hDlg, IDC_HOLD, BST_CHECKED);
-                SendDlgItemMessageW(hDlg, IDC_HOLDTIME, TBM_SETPOS, TRUE, HOLD_DEFAULT);
-                SendDlgItemMessageW(hDlg, IDC_DISTANCE, TBM_SETPOS, TRUE, 17);
-                ShowHoldTime(hDlg);
-                ShowDistance(hDlg);
-                EnableHold(hDlg);
-                PropSheet_Changed(GetParent(hDlg), hDlg);
+                case IDC_SETTINGS:
+                    OpenActionSettings(hDlg);
+                    break;
+                case IDC_FEEDBACK:
+                    EnableFeedback(hDlg);
+                    PropSheet_Changed(GetParent(hDlg), hDlg);
+                    break;
+                case IDC_PROJECTION:
+                    PropSheet_Changed(GetParent(hDlg), hDlg);
+                    break;
             }
             break;
 
         case WM_NOTIFY:
-            if (((LPNMHDR)lParam)->code == PSN_APPLY)
-            {
-                BOOL bHold = IsDlgButtonChecked(hDlg, IDC_HOLD) == BST_CHECKED;
-                UINT HoldTime = (UINT)SendDlgItemMessageW(hDlg, IDC_HOLDTIME, TBM_GETPOS, 0, 0) * 100;
-                UINT Distance = (UINT)SendDlgItemMessageW(hDlg, IDC_DISTANCE, TBM_GETPOS, 0, 0);
+        {
+            LPNMHDR pnmh = (LPNMHDR)lParam;
 
-                /* One WM_SETTINGCHANGE for both: the second call sends it */
-                SystemParametersInfoW(SPI_SETTOUCHHOLDTIME, bHold ? HoldTime : 0, NULL, SPIF_UPDATEINIFILE);
-                SystemParametersInfoW(SPI_SETTOUCHDOUBLETAPDISTANCE, Distance, NULL,
+            if (pnmh->idFrom == IDC_ACTIONS)
+            {
+                if (pnmh->code == NM_DBLCLK)
+                    OpenActionSettings(hDlg);
+                else if (pnmh->code == LVN_ITEMCHANGED)
+                    EnableWindow(GetDlgItem(hDlg, IDC_SETTINGS),
+                                 ListView_GetNextItem(pnmh->hwndFrom, -1, LVNI_SELECTED) >= 0);
+                break;
+            }
+            if (pnmh->code == PSN_APPLY)
+            {
+                ULONG Visualization = CONTACTVISUALIZATION_OFF;
+
+                if (IsDlgButtonChecked(hDlg, IDC_FEEDBACK) == BST_CHECKED)
+                {
+                    Visualization = (IsDlgButtonChecked(hDlg, IDC_PROJECTION) == BST_CHECKED) ?
+                                    CONTACTVISUALIZATION_PRESENTATIONMODE : CONTACTVISUALIZATION_ON;
+                }
+                SystemParametersInfoW(SPI_SETCONTACTVISUALIZATION, 0, ULongToPtr(Visualization), SPIF_UPDATEINIFILE);
+                SystemParametersInfoW(SPI_SETTOUCHHOLDTIME, g_Settings.bHold ? TOUCH_HOLD_MS(g_Settings.HoldPos) : 0,
+                                      NULL, SPIF_UPDATEINIFILE);
+                SystemParametersInfoW(SPI_SETTOUCHDOUBLETAPDISTANCE, TOUCH_DTAP_PX(g_Settings.DtapDistPos), NULL,
+                                      SPIF_UPDATEINIFILE);
+                /* One WM_SETTINGCHANGE for all of them: the last call sends it */
+                SystemParametersInfoW(SPI_SETTOUCHDOUBLETAPTIME, TOUCH_DTAP_MS(g_Settings.DtapTimePos), NULL,
                                       SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
                 SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
                 return TRUE;
             }
             break;
+        }
     }
     return FALSE;
 }
@@ -200,7 +446,7 @@ DllMain(HINSTANCE hinstDLL, DWORD dwReason, [[maybe_unused]] LPVOID lpvReserved)
 {
     if (dwReason == DLL_PROCESS_ATTACH)
     {
-        INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_BAR_CLASSES };
+        INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES };
 
         g_hApplet = hinstDLL;
         DisableThreadLibraryCalls(hinstDLL);

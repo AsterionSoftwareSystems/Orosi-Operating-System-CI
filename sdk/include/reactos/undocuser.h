@@ -448,11 +448,24 @@ typedef enum tagSETIMEHOTKEY_ACTION
    Value is 0 = left (Windows 10/11 default), 1 = centre (Windows 8 look). */
 #define SPI_GETCAPTIONALIGNMENT 0x2100
 #define SPI_SETCAPTIONALIGNMENT 0x2101
-/* Orosi: touch promoted to mouse. Hold time in ms (0 turns press and hold off), double-tap distance in pixels at 96 DPI */
+/* Orosi: touch promoted to mouse. Hold time in ms (0 turns press and hold off), double-tap distance in pixels
+   at 96 DPI, double-tap time in ms */
 #define SPI_GETTOUCHHOLDTIME 0x2102
 #define SPI_SETTOUCHHOLDTIME 0x2103
 #define SPI_GETTOUCHDOUBLETAPDISTANCE 0x2104
 #define SPI_SETTOUCHDOUBLETAPDISTANCE 0x2105
+#define SPI_GETTOUCHDOUBLETAPTIME 0x2106
+#define SPI_SETTOUCHDOUBLETAPTIME 0x2107
+/* The user keeps them as Windows does: slider positions 0..100 under HKCU\Software\Microsoft\Wisp\Touch
+   (TouchMode_hold, TouchModeN_HoldTime_BeforeAnimation, TouchModeN_DtapDist, TouchModeN_DtapTime), 50 by default */
+#define TOUCH_POS_MAX 100
+#define TOUCH_POS_DEFAULT 50
+#define TOUCH_HOLD_MS(Pos) (200 + (Pos) * 6)                    /* 200..800 ms */
+#define TOUCH_HOLD_MS_POS(Ms) (((Ms) - 200 + 3) / 6)
+#define TOUCH_DTAP_PX(Pos) (5 + ((Pos) * 24 + 50) / 100)        /* 5..29 pixels */
+#define TOUCH_DTAP_PX_POS(Px) ((((Px) - 5) * 100 + 12) / 24)
+#define TOUCH_DTAP_MS(Pos) (800 - (Pos) * 6)                    /* 800 (slow) .. 200 (fast) ms */
+#define TOUCH_DTAP_MS_POS(Ms) ((800 - (Ms) + 3) / 6)
 #define CAPTIONALIGN_LEFT 0
 #define CAPTIONALIGN_CENTER 1
 

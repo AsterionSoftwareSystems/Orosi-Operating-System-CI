@@ -21,3 +21,6 @@
 #define IDS_BATTERY_DISCHARGING 1012
 #define IDS_NOBATTERY           1013
 #define IDS_NOBATTERY_AC        1014
+#define IDS_PLAN_BALANCED       1020
+#define IDS_PLAN_HIGH           1021
+#define IDS_PLAN_SAVER          1022

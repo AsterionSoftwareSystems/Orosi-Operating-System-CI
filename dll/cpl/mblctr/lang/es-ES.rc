@@ -26,4 +26,7 @@ BEGIN
     IDS_BATTERY_DISCHARGING "%u%% restante"
     IDS_NOBATTERY "No se detecta ninguna batería."
     IDS_NOBATTERY_AC "No se detecta ninguna batería. El equipo está enchufado."
+    IDS_PLAN_BALANCED "Equilibrado"
+    IDS_PLAN_HIGH "Alto rendimiento"
+    IDS_PLAN_SAVER "Economizador de energía"
 END

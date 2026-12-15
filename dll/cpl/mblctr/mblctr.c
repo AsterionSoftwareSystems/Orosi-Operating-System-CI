@@ -192,6 +192,10 @@ InitBrightness(HWND hDlg)
             SendMessageW(hSlider, TBM_SETRANGE, TRUE, MAKELPARAM(0, g_cBrightnessLevels - 1));
             SendMessageW(hSlider, TBM_SETPOS, TRUE, iPos);
         }
+        else
+        {
+            g_cBrightnessLevels = 0;
+        }
         CloseHandle(hLcd);
     }
     /* Without a backlight the tile stays, greyed, as on a desktop with Windows */
@@ -208,10 +212,22 @@ SetBrightness(HWND hDlg)
     DISPLAY_BRIGHTNESS Brightness;
     DWORD cb;
 
+    SYSTEM_POWER_STATUS Status;
+    BOOL bOnBattery = GetSystemPowerStatus(&Status) && Status.ACLineStatus == 0;
+
     if (iPos >= g_cBrightnessLevels || (hLcd = OpenBacklight()) == INVALID_HANDLE_VALUE)
         return;
+    /* Only the active power source's level changes; the other one is kept */
+    if (!DeviceIoControl(hLcd, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS, NULL, 0, &Brightness, sizeof(Brightness), &cb, NULL))
+    {
+        CloseHandle(hLcd);
+        return;
+    }
     Brightness.ucDisplayPolicy = DISPLAYPOLICY_BOTH;
-    Brightness.ucACBrightness = Brightness.ucDCBrightness = g_BrightnessLevels[iPos];
+    if (bOnBattery)
+        Brightness.ucDCBrightness = g_BrightnessLevels[iPos];
+    else
+        Brightness.ucACBrightness = g_BrightnessLevels[iPos];
     DeviceIoControl(hLcd, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS, &Brightness, sizeof(Brightness), NULL, 0, &cb, NULL);
     CloseHandle(hLcd);
 }
@@ -254,9 +270,10 @@ ShowBattery(HWND hDlg)
     WCHAR szFormat[128], szText[160];
     UINT idText, idIcon, Percent;
 
-    if (!GetSystemPowerStatus(&Status))
+    /* 255 is an unknown charge: the last status stays rather than a wrong one */
+    if (!GetSystemPowerStatus(&Status) || Status.BatteryLifePercent > 100)
         return;
-    Percent = Status.BatteryLifePercent <= 100 ? Status.BatteryLifePercent : 0;
+    Percent = Status.BatteryLifePercent;
     if (Status.BatteryFlag & 8)
         idText = IDS_BATTERY_CHARGING;
     else if (Status.ACLineStatus == 1)
@@ -501,16 +518,16 @@ CreateTileControl(HWND hDlg, PCWSTR pszClass, DWORD Style, UINT id, UINT idText)
 static VOID
 LayoutTiles(HWND hDlg)
 {
-    RECT rcUnit = { GRID_MARGIN, TILE_CX, TILE_CY, 14 }, rcWnd, rcClient;
+    RECT rcUnit = { GRID_MARGIN, 14, TILE_CX, TILE_CY }, rcWnd, rcClient;
     int cxTile, cyTile, cxMargin, cyButton, cxIcon = GetSystemMetrics(SM_CXICON), cyIcon = GetSystemMetrics(SM_CYICON);
     int iCell = 0, cRows, cxHelp = GetSystemMetrics(SM_CXSMICON);
     HWND hHelp = GetDlgItem(hDlg, IDC_HELPICON);
 
     MapDialogRect(hDlg, &rcUnit);
     cxMargin = rcUnit.left;
-    cxTile = rcUnit.top;
-    cyTile = rcUnit.right;
-    cyButton = rcUnit.bottom;
+    cyButton = rcUnit.top;
+    cxTile = rcUnit.right;
+    cyTile = rcUnit.bottom;
 
     for (int i = 0; i < TILE_COUNT; i++)
     {
@@ -549,8 +566,11 @@ LayoutTiles(HWND hDlg)
             2 * cxMargin + cRows * (cyTile + 1) - 1 + cxHelp + cxMargin);
     AdjustWindowRectEx(&rcClient, GetWindowLongW(hDlg, GWL_STYLE), FALSE, GetWindowLongW(hDlg, GWL_EXSTYLE));
     GetWindowRect(hDlg, &rcWnd);
-    SetWindowPos(hDlg, NULL, rcWnd.left, rcWnd.top, rcClient.right - rcClient.left, rcClient.bottom - rcClient.top,
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    /* Resized about its centre, so DS_CENTER still holds */
+    SetWindowPos(hDlg, NULL,
+                 (rcWnd.left + rcWnd.right - (rcClient.right - rcClient.left)) / 2,
+                 (rcWnd.top + rcWnd.bottom - (rcClient.bottom - rcClient.top)) / 2,
+                 rcClient.right - rcClient.left, rcClient.bottom - rcClient.top, SWP_NOZORDER | SWP_NOACTIVATE);
     GetClientRect(hDlg, &rcClient);
     SetWindowPos(hHelp, NULL, rcClient.right - cxMargin - cxHelp, rcClient.bottom - cxMargin / 2 - cxHelp, cxHelp,
                  cxHelp, SWP_NOZORDER);
@@ -824,6 +844,7 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             Volume_Close();
             for (int i = 0; i < TILE_COUNT; i++)
                 SetTileIcon((TILE_ID)i, NULL, FALSE);
+            DestroyIcon((HICON)SendDlgItemMessageW(hDlg, IDC_HELPICON, STM_GETICON, 0, 0));
             DeleteObject(g_hTopBrush);
             DeleteObject(g_hWhiteBrush);
             g_hTopBrush = g_hWhiteBrush = NULL;

@@ -17,5 +17,5 @@ END
 STRINGTABLE
 BEGIN
     IDS_DRIVE_LABEL "%s (%c:)"
-    IDS_DRIVE_NOLABEL "%sUnidad (%c:)"
+    IDS_DRIVE_NOLABEL "Unidad extraíble (%c:)"
 END

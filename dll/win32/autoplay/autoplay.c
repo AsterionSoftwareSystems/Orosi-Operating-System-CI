@@ -116,8 +116,16 @@ AutoPlayDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
             /* "Label (X:)", or the drive alone when it has no label */
             GetVolumeInformationW(pArrival->szRoot, szLabel, _countof(szLabel), NULL, NULL, NULL, NULL, 0);
-            LoadStringW(g_hInstance, szLabel[0] ? IDS_DRIVE_LABEL : IDS_DRIVE_NOLABEL, szFormat, _countof(szFormat));
-            StringCchPrintfW(szTitle, _countof(szTitle), szFormat, szLabel, pArrival->szRoot[0]);
+            if (szLabel[0])
+            {
+                LoadStringW(g_hInstance, IDS_DRIVE_LABEL, szFormat, _countof(szFormat));
+                StringCchPrintfW(szTitle, _countof(szTitle), szFormat, szLabel, pArrival->szRoot[0]);
+            }
+            else
+            {
+                LoadStringW(g_hInstance, IDS_DRIVE_NOLABEL, szFormat, _countof(szFormat));
+                StringCchPrintfW(szTitle, _countof(szTitle), szFormat, pArrival->szRoot[0]);
+            }
             SetDlgItemTextW(hDlg, IDC_DRIVE, szTitle);
 
             SetForegroundWindow(hDlg);

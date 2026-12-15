@@ -1,6 +1,7 @@
 set(OROSI_C23_MODULES
     access
     appwiz
+    colorcpl
     credmgr
     desk
     disp_b

@@ -5,22 +5,20 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
-#define COBJMACROS
 #include <stdarg.h>
+#include <stdlib.h>
 #include <windef.h>
 #include <winbase.h>
 #include <wingdi.h>
 #include <winuser.h>
 #include <commctrl.h>
 #include <objbase.h>
-#include <initguid.h>
-#include <mmdeviceapi.h>
-#include <endpointvolume.h>
 #include <powrprof.h>
 #include <cpl.h>
 #include <strsafe.h>
 
 #include "resource.h"
+#include "mblctr.h"
 
 #define TIMER_REFRESH   1
 
@@ -30,36 +28,18 @@ static HINSTANCE g_hApplet;
 static const GUID g_PlanBalanced = { 0x381b4222, 0xf694, 0x41f0, { 0x96, 0x85, 0xff, 0x5b, 0xb2, 0x60, 0xdf, 0x2e } };
 static const GUID g_PlanHigh = { 0x8c5e7fda, 0xe8bf, 0x4a96, { 0x9a, 0x85, 0xa6, 0xe2, 0x3a, 0x8c, 0x63, 0x5c } };
 static const GUID g_PlanSaver = { 0xa1841308, 0x3541, 0x4fab, { 0xbc, 0x81, 0xf7, 0x15, 0x56, 0xf2, 0x0b, 0x4a } };
-static IAudioEndpointVolume *g_pVolume;
 static GUID g_Plans[16];
 static UINT g_cPlans;
 
 /* ---- Volume -------------------------------------------------------------- */
 
 static VOID
-OpenVolume(VOID)
-{
-    IMMDeviceEnumerator *pEnum = NULL;
-    IMMDevice *pDevice = NULL;
-
-    if (FAILED(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_INPROC_SERVER,
-                                &IID_IMMDeviceEnumerator, (void **)&pEnum)))
-        return;
-    if (SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(pEnum, eRender, eMultimedia, &pDevice)))
-    {
-        IMMDevice_Activate(pDevice, &IID_IAudioEndpointVolume, CLSCTX_INPROC_SERVER, NULL, (void **)&g_pVolume);
-        IMMDevice_Release(pDevice);
-    }
-    IMMDeviceEnumerator_Release(pEnum);
-}
-
-static VOID
 ShowVolume(HWND hDlg)
 {
     float Level = 0.0f;
     BOOL bMute = FALSE;
-    BOOL bLevel = g_pVolume && SUCCEEDED(IAudioEndpointVolume_GetMasterVolumeLevelScalar(g_pVolume, &Level));
-    BOOL bHasMute = g_pVolume && SUCCEEDED(IAudioEndpointVolume_GetMute(g_pVolume, &bMute));
+    BOOL bLevel = Volume_GetLevel(&Level);
+    BOOL bHasMute = Volume_GetMute(&bMute);
 
     /* Without an output device the tile says so; its controls stay off */
     EnableWindow(GetDlgItem(hDlg, IDC_VOLUME), bLevel);
@@ -153,7 +133,7 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             SendMessageW(hDlg, WM_SETICON, ICON_SMALL, (LPARAM)hIcon);
             SendDlgItemMessageW(hDlg, IDC_VOLUME, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
             SendDlgItemMessageW(hDlg, IDC_VOLUME, TBM_SETPAGESIZE, 0, 10);
-            OpenVolume();
+            Volume_Open();
             ShowVolume(hDlg);
             ShowBattery(hDlg);
             FillPlans(hDlg);
@@ -162,11 +142,11 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
         }
 
         case WM_HSCROLL:
-            if ((HWND)lParam == GetDlgItem(hDlg, IDC_VOLUME) && g_pVolume)
+            if ((HWND)lParam == GetDlgItem(hDlg, IDC_VOLUME))
             {
                 int Pos = (int)SendDlgItemMessageW(hDlg, IDC_VOLUME, TBM_GETPOS, 0, 0);
 
-                IAudioEndpointVolume_SetMasterVolumeLevelScalar(g_pVolume, Pos / 100.0f, NULL);
+                Volume_SetLevel(Pos / 100.0f);
             }
             break;
 
@@ -188,8 +168,7 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             switch (LOWORD(wParam))
             {
                 case IDC_MUTE:
-                    if (g_pVolume)
-                        IAudioEndpointVolume_SetMute(g_pVolume, IsDlgButtonChecked(hDlg, IDC_MUTE) == BST_CHECKED, NULL);
+                    Volume_SetMute(IsDlgButtonChecked(hDlg, IDC_MUTE) == BST_CHECKED);
                     ShowVolume(hDlg);
                     return TRUE;
 
@@ -213,11 +192,7 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
         case WM_DESTROY:
             KillTimer(hDlg, TIMER_REFRESH);
-            if (g_pVolume)
-            {
-                IAudioEndpointVolume_Release(g_pVolume);
-                g_pVolume = NULL;
-            }
+            Volume_Close();
             break;
     }
     return FALSE;

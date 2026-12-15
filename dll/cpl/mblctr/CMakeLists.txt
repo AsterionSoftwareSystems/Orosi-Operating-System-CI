@@ -5,6 +5,7 @@ add_rc_deps(mblctr.rc ${mblctr_rc_deps} ${CMAKE_CURRENT_SOURCE_DIR}/../powercfg/
 
 add_library(mblctr MODULE
     mblctr.c
+    volume.c
     mblctr.rc
     ${CMAKE_CURRENT_BINARY_DIR}/mblctr.def)
 

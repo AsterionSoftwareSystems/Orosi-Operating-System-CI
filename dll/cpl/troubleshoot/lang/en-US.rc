@@ -1,0 +1,79 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDD_MAIN DIALOGEX 0, 0, 280, 170
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Troubleshooting"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Select a troubleshooter to check for problems and fix them.", -1, 7, 7, 266, 10
+    LISTBOX IDC_LIST, 7, 20, 110, 124, LBS_NOTIFY | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    LTEXT "", IDC_DESCRIPTION, 124, 20, 149, 100
+    PUSHBUTTON "&Run the troubleshooter", IDC_RUN, 124, 128, 149, 14
+    PUSHBUTTON "Close", IDCANCEL, 223, 150, 50, 14
+END
+
+IDD_RESULT DIALOGEX 0, 0, 300, 198
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION ""
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "", IDC_SUMMARY, 7, 7, 286, 18
+    CONTROL "", IDC_RESULTS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 7, 28, 286, 124
+    PUSHBUTTON "&Fix problems", IDC_FIX, 7, 160, 80, 14, WS_DISABLED
+    PUSHBUTTON "Check &again", IDC_RERUN, 91, 160, 80, 14
+    PUSHBUTTON "Fix as &administrator", IDC_FIXADMIN, 7, 178, 164, 14, NOT WS_VISIBLE
+    PUSHBUTTON "Close", IDCANCEL, 243, 178, 50, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Troubleshooting"
+    IDS_CPLDESCRIPTION "Find and fix common problems with the network, sound, printing and updates."
+    IDS_COL_CHECK "Check"
+    IDS_COL_RESULT "Result"
+    IDS_T_NETWORK "Network connection"
+    IDS_T_AUDIO "Playing audio"
+    IDS_T_PRINTER "Printer"
+    IDS_T_UPDATE "Orosi Update"
+    IDS_D_NETWORK "Checks the network adapter, its address and gateway, and the DHCP and DNS client services. It can start those services and renew the address."
+    IDS_D_AUDIO "Checks the audio service and the output device. It can start the audio service."
+    IDS_D_PRINTER "Checks the print spooler, the installed printers and the default printer. It can start the spooler and choose a default printer."
+    IDS_D_UPDATE "Checks that the update service can start. It can enable it again when it was disabled."
+    IDS_C_ADAPTER "Network adapter"
+    IDS_C_ADDRESS "IP address"
+    IDS_C_GATEWAY "Default gateway"
+    IDS_C_SVC_DHCP "DHCP Client service"
+    IDS_C_SVC_DNS "DNS Client service"
+    IDS_C_SVC_AUDIO "Audio service"
+    IDS_C_OUTPUT "Output device"
+    IDS_C_SVC_SPOOLER "Print Spooler service"
+    IDS_C_PRINTERS "Installed printers"
+    IDS_C_DEFAULT "Default printer"
+    IDS_C_SVC_UPDATE "Update service"
+    IDS_R_SVC_MISSING "The service is not installed."
+    IDS_R_SVC_RUNNING "Running."
+    IDS_R_SVC_STOPPED "Stopped. It can be started."
+    IDS_R_SVC_DISABLED "Disabled. It can be enabled and started."
+    IDS_R_SVC_CANSTART "It starts when it is needed."
+    IDS_R_ADAPTER_UP "Connected: %s"
+    IDS_R_ADAPTER_DOWN "No network adapter is connected. Check the cable or the wireless connection."
+    IDS_R_ADDRESS_OK "The adapter has an IP address."
+    IDS_R_ADDRESS_NONE "The adapter has no valid IP address."
+    IDS_R_GATEWAY_OK "A default gateway is set."
+    IDS_R_GATEWAY_NONE "No default gateway is set. Check the router."
+    IDS_R_OUTPUT_OK "An output device is available."
+    IDS_R_OUTPUT_NONE "No audio output device was found. Check that speakers or headphones are connected."
+    IDS_R_PRINTERS_OK "%s installed."
+    IDS_R_PRINTERS_NONE "No printer is installed. Add one from Devices and Printers."
+    IDS_R_DEFAULT_OK "%s"
+    IDS_R_DEFAULT_NONE "No default printer is set."
+    IDS_SUMMARY_OK "No problems were found."
+    IDS_SUMMARY_FIXABLE "Problems were found. Select Fix problems to apply the fixes, then the checks run again."
+    IDS_SUMMARY_MANUAL "Problems were found that the troubleshooter cannot fix. Follow the advice in the list."
+    IDS_R_NEEDS_ADMIN "An administrator must apply this fix."
+    IDS_R_FIX_DENIED "The fix was denied: an administrator must apply it."
+    IDS_R_FIX_FAILED "The fix did not work (error %lu)."
+    IDS_SUMMARY_FAILED "Some fixes could not be applied. The list says why."
+    IDS_SUMMARY_ADMIN "Problems were found that an administrator can fix. Select Fix as administrator."
+END

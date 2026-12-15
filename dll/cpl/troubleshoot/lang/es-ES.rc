@@ -1,0 +1,79 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+IDD_MAIN DIALOGEX 0, 0, 280, 170
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Solución de problemas"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Seleccione un solucionador para buscar problemas y corregirlos.", -1, 7, 7, 266, 10
+    LISTBOX IDC_LIST, 7, 20, 110, 124, LBS_NOTIFY | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    LTEXT "", IDC_DESCRIPTION, 124, 20, 149, 100
+    PUSHBUTTON "&Ejecutar el solucionador", IDC_RUN, 124, 128, 149, 14
+    PUSHBUTTON "Cerrar", IDCANCEL, 223, 150, 50, 14
+END
+
+IDD_RESULT DIALOGEX 0, 0, 300, 198
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION ""
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "", IDC_SUMMARY, 7, 7, 286, 18
+    CONTROL "", IDC_RESULTS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 7, 28, 286, 124
+    PUSHBUTTON "&Corregir problemas", IDC_FIX, 7, 160, 80, 14, WS_DISABLED
+    PUSHBUTTON "&Volver a comprobar", IDC_RERUN, 91, 160, 80, 14
+    PUSHBUTTON "Corregir como &administrador", IDC_FIXADMIN, 7, 178, 164, 14, NOT WS_VISIBLE
+    PUSHBUTTON "Cerrar", IDCANCEL, 243, 178, 50, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Solución de problemas"
+    IDS_CPLDESCRIPTION "Busque y corrija problemas comunes de red, sonido, impresión y actualizaciones."
+    IDS_COL_CHECK "Comprobación"
+    IDS_COL_RESULT "Resultado"
+    IDS_T_NETWORK "Conexión de red"
+    IDS_T_AUDIO "Reproducción de audio"
+    IDS_T_PRINTER "Impresora"
+    IDS_T_UPDATE "Orosi Update"
+    IDS_D_NETWORK "Comprueba el adaptador de red, su dirección y su puerta de enlace, y los servicios de cliente DHCP y DNS. Puede iniciar esos servicios y renovar la dirección."
+    IDS_D_AUDIO "Comprueba el servicio de audio y el dispositivo de salida. Puede iniciar el servicio de audio."
+    IDS_D_PRINTER "Comprueba la cola de impresión, las impresoras instaladas y la impresora predeterminada. Puede iniciar la cola de impresión y elegir una impresora predeterminada."
+    IDS_D_UPDATE "Comprueba que el servicio de actualización pueda iniciarse. Puede volver a habilitarlo si estaba deshabilitado."
+    IDS_C_ADAPTER "Adaptador de red"
+    IDS_C_ADDRESS "Dirección IP"
+    IDS_C_GATEWAY "Puerta de enlace predeterminada"
+    IDS_C_SVC_DHCP "Servicio Cliente DHCP"
+    IDS_C_SVC_DNS "Servicio Cliente DNS"
+    IDS_C_SVC_AUDIO "Servicio de audio"
+    IDS_C_OUTPUT "Dispositivo de salida"
+    IDS_C_SVC_SPOOLER "Servicio Cola de impresión"
+    IDS_C_PRINTERS "Impresoras instaladas"
+    IDS_C_DEFAULT "Impresora predeterminada"
+    IDS_C_SVC_UPDATE "Servicio de actualización"
+    IDS_R_SVC_MISSING "El servicio no está instalado."
+    IDS_R_SVC_RUNNING "En ejecución."
+    IDS_R_SVC_STOPPED "Detenido. Se puede iniciar."
+    IDS_R_SVC_DISABLED "Deshabilitado. Se puede habilitar e iniciar."
+    IDS_R_SVC_CANSTART "Se inicia cuando hace falta."
+    IDS_R_ADAPTER_UP "Conectado: %s"
+    IDS_R_ADAPTER_DOWN "No hay ningún adaptador de red conectado. Compruebe el cable o la conexión inalámbrica."
+    IDS_R_ADDRESS_OK "El adaptador tiene una dirección IP."
+    IDS_R_ADDRESS_NONE "El adaptador no tiene una dirección IP válida."
+    IDS_R_GATEWAY_OK "Hay una puerta de enlace predeterminada."
+    IDS_R_GATEWAY_NONE "No hay puerta de enlace predeterminada. Compruebe el enrutador."
+    IDS_R_OUTPUT_OK "Hay un dispositivo de salida."
+    IDS_R_OUTPUT_NONE "No se encontró ningún dispositivo de salida de audio. Compruebe que haya altavoces o auriculares conectados."
+    IDS_R_PRINTERS_OK "%s instaladas."
+    IDS_R_PRINTERS_NONE "No hay ninguna impresora instalada. Agregue una desde Dispositivos e impresoras."
+    IDS_R_DEFAULT_OK "%s"
+    IDS_R_DEFAULT_NONE "No hay impresora predeterminada."
+    IDS_SUMMARY_OK "No se encontraron problemas."
+    IDS_SUMMARY_FIXABLE "Se encontraron problemas. Seleccione Corregir problemas para aplicar las correcciones; después se repiten las comprobaciones."
+    IDS_SUMMARY_MANUAL "Se encontraron problemas que el solucionador no puede corregir. Siga las indicaciones de la lista."
+    IDS_R_NEEDS_ADMIN "Un administrador debe aplicar esta corrección."
+    IDS_R_FIX_DENIED "Se denegó la corrección: debe aplicarla un administrador."
+    IDS_R_FIX_FAILED "La corrección no funcionó (error %lu)."
+    IDS_SUMMARY_FAILED "No se pudieron aplicar algunas correcciones. La lista indica el motivo."
+    IDS_SUMMARY_ADMIN "Se encontraron problemas que puede corregir un administrador. Seleccione Corregir como administrador."
+END

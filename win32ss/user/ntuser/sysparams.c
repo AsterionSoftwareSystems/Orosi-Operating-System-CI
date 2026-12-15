@@ -654,7 +654,8 @@ SpiUpdatePerUserSystemParameters(VOID)
     gspv.uiFocusBorderWidth = SpiLoadDWord(KEY_DESKTOP, L"FocusBorderWidth", 1);
     gspv.uiFocusBorderHeight = SpiLoadDWord(KEY_DESKTOP, L"FocusBorderHeight", 1);
     gspv.uiCaptionAlignment = SpiLoadInt(KEY_METRIC, VAL_CAPTIONALIGN, CAPTIONALIGN_LEFT);
-    gspv.bMenuDropAlign = 0;
+    /* SPI_SETMENUDROPALIGNMENT keeps it per user; it must survive the next logon */
+    gspv.bMenuDropAlign = SpiLoadInt(KEY_MDALIGN, VAL_MDALIGN, 0) != 0;
     gspv.dwMenuShowDelay = SpiLoadInt(KEY_DESKTOP, L"MenuShowDelay", 400);
     gspv.dwForegroundFlashCount = 3;
 

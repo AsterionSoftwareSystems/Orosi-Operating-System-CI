@@ -266,6 +266,13 @@ IntCompositionExportWindowRegion(_In_ PWND Wnd, _Inout_ PDWM_WIN Window,
 
     if (Region == NULL)
         return 0;
+    if (Room == 0)
+    {
+        ERR("DWM region pool full: window region not exported
+");
+        REGION_UnlockRgn(Region);
+        return 0;
+    }
     if (Region->rdh.nCount != 0 && Region->rdh.nCount <= DWM_MAX_REGION_RECTS &&
         Region->rdh.nCount <= Room)
     {

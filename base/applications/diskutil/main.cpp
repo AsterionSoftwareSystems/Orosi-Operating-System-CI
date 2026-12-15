@@ -1100,8 +1100,9 @@ static LRESULT CALLBACK MainProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 g_model.Note = SUCCEEDED(hr) ? Res(id) : OpError(hr);
             ViewsRefresh();
             /* eject, erase and initialize outcomes are what the user waits for: say them where
-               they cannot be missed, since the status bar can be hidden */
-            if (id == IDS_DONE_EJECT || id == IDS_DONE_ERASE || id == IDS_DONE_INIT)
+               they cannot be missed, since the status bar can be hidden; so is any failure */
+            if (id == IDS_DONE_EJECT || id == IDS_DONE_ERASE || id == IDS_DONE_INIT ||
+                (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_CANCELLED)))
                 MessageBoxW(hwnd, g_model.Note.c_str(), Res(IDS_APPTITLE).c_str(),
                             MB_OK | (SUCCEEDED(hr) ? MB_ICONINFORMATION : MB_ICONWARNING));
             if (s_closePending && !s_opsRunning)

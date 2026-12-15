@@ -67,7 +67,8 @@ INT cmdHelpMsg(INT argc, WCHAR **argv)
         }
         else
         {
-            PrintErrorMessage(3871);
+            PrintNetErrorV(3871, argv[2]);
+            return 2;
         }
     }
     else
@@ -88,7 +89,8 @@ INT cmdHelpMsg(INT argc, WCHAR **argv)
         }
         else
         {
-            PrintErrorMessage(3871);
+            PrintNetErrorV(3871, argv[2]);
+            return 2;
         }
     }
 

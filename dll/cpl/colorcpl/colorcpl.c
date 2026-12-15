@@ -588,11 +588,17 @@ SameFileContents(PCWSTR pszA, PCWSTR pszB)
         BYTE BufA[4096], BufB[4096];
         DWORD cbA, cbB;
 
-        bSame = TRUE;
-        while (bSame && ReadFile(hA, BufA, sizeof(BufA), &cbA, NULL) && ReadFile(hB, BufB, sizeof(BufB), &cbB, NULL) &&
-               cbA)
+        /* Equal only when both files reach their end together without a failed read */
+        for (;;)
         {
-            bSame = cbA == cbB && !memcmp(BufA, BufB, cbA);
+            if (!ReadFile(hA, BufA, sizeof(BufA), &cbA, NULL) || !ReadFile(hB, BufB, sizeof(BufB), &cbB, NULL) ||
+                cbA != cbB || memcmp(BufA, BufB, cbA))
+                break;
+            if (!cbA)
+            {
+                bSame = TRUE;
+                break;
+            }
         }
     }
     if (hA != INVALID_HANDLE_VALUE)
@@ -1507,12 +1513,22 @@ ChangeSystemDefaults(HWND hDlg)
     while (MsgWaitForMultipleObjects(1, &sei.hProcess, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
     {
         MSG msg;
+        BOOL bQuit = FALSE;
 
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
         {
+            if (msg.message == WM_QUIT)
+            {
+                /* Leave the quit for the loop that owns it */
+                PostQuitMessage((int)msg.wParam);
+                bQuit = TRUE;
+                break;
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if (bQuit)
+            break;
     }
     CloseHandle(sei.hProcess);
     EnableWindow(GetParent(hDlg), TRUE);

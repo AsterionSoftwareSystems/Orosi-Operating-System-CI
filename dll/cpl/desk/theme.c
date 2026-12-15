@@ -1088,8 +1088,11 @@ ApplyThemeFileWallpaper(LPCWSTR pwszFile)
     BOOL ret;
     DWORD i;
 
+    /* No Wallpaper key: nothing to apply. Wallpaper= empty: no picture. Only a named image can fail. */
     GetPrivateProfileStringW(szSection, L"Wallpaper", szAbsent, szRaw, ARRAYSIZE(szRaw), pwszFile);
-    if (!wcscmp(szRaw, szAbsent) || !ExpandEnvironmentStringsW(szRaw, szPath, ARRAYSIZE(szPath)))
+    if (!wcscmp(szRaw, szAbsent))
+        return TRUE;
+    if (!ExpandEnvironmentStringsW(szRaw, szPath, ARRAYSIZE(szPath)))
         return FALSE;
 
     if (RegOpenKeyExW(HKEY_CURRENT_USER, szSection, 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS)
@@ -1103,6 +1106,8 @@ ApplyThemeFileWallpaper(LPCWSTR pwszFile)
         RegCloseKey(hKey);
     }
 
+    if (!szPath[0])
+        return SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, (PVOID)L"", SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
     if (GdiplusStartup(&gdipToken, &gdipStartup, NULL) != Ok)
         return FALSE;
     ret = ApplyWallpaperFile(szPath);
@@ -1145,17 +1150,19 @@ BOOL ActivateThemeFile(LPCWSTR pwszFile)
             if (themeColor[0]) pColor = themeColor;
             if (themeSize[0])  pSize = themeSize;
 
-            /* A .theme without [VisualStyles] Path keeps the current visual style. */
+            /* Every .theme applies its wallpaper and mode, with or without a [VisualStyles] Path. */
             ret = ApplyThemeFileWallpaper(pwszFile);
             ApplyThemeFileModes(pwszFile);
-            /* Windows keeps the applied theme here; Settings marks that tile as in use */
-            if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes", 0, NULL, 0,
+            /* Windows keeps the applied theme here; Settings marks that tile as in use, so only once it applied */
+            if (ret &&
+                RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes", 0, NULL, 0,
                                 KEY_SET_VALUE, NULL, &hKey, NULL) == ERROR_SUCCESS)
             {
                 RegSetValueExW(hKey, L"CurrentTheme", 0, REG_SZ, (const BYTE *)pwszFile,
                                (DWORD)((len + 1) * sizeof(WCHAR)));
                 RegCloseKey(hKey);
             }
+            /* Without a Path the current visual style stays. */
             if (!rawPath[0])
                 goto cleanup;
         }

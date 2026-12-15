@@ -825,6 +825,8 @@
 #define IDS_MORE_THEMES_DESC           1039
 #define IDS_BROWSE_THEMES              1040
 #define IDS_CUSTOM_THEME               1041
+#define IDS_SAVE_THEME_TITLE           1042
+#define IDS_THEME_NAME                 1043
 #define IDS_PAGE_UAC                   1001
 #define IDS_UAC_STATE                  1002
 #define IDS_UAC_ON                     1003

@@ -191,11 +191,49 @@ bool BrokerConfirm(const ChangeRequest &request, const Proposal &proposal, void 
 
 static void FillFs(HWND combo)
 {
-    SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"NTFS");
-    SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"FAT32");
-    if (FormatterAvailable(L"exFAT"))
-        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"exFAT");
-    SendMessageW(combo, CB_SETCURSEL, 0, 0);
+    /* offer the Windows set, in Windows order, that fmifs reports and the broker can format (FormatterAvailable) */
+    WCHAR enumerated[16][64];
+    int count = 0;
+    HMODULE fmifs = LoadLibraryW(L"fmifs.dll");
+    if (fmifs)
+    {
+        typedef BOOLEAN (WINAPI *QUERYAVAILFS)(DWORD, PWCHAR, PUCHAR, PUCHAR, PBOOLEAN);
+        QUERYAVAILFS query = (QUERYAVAILFS)GetProcAddress(fmifs, "QueryAvailableFileSystemFormat");
+        if (query)
+        {
+            for (DWORD i = 0; count < (int)ARRAYSIZE(enumerated); i++)
+            {
+                UCHAR major, minor;
+                BOOLEAN latest;
+                if (!query(i, enumerated[count], &major, &minor, &latest))
+                    break;
+                count++;
+            }
+        }
+        FreeLibrary(fmifs);
+    }
+    static const WCHAR *const allow[] = { L"NTFS", L"FAT32", L"exFAT" };
+    for (int a = 0; a < (int)ARRAYSIZE(allow); a++)
+    {
+        if (!FormatterAvailable(allow[a]))
+            continue;
+        for (int e = 0; e < count; e++)
+        {
+            if (_wcsicmp(allow[a], enumerated[e]) == 0)
+            {
+                SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)allow[a]);
+                break;
+            }
+        }
+    }
+    if (SendMessageW(combo, CB_GETCOUNT, 0, 0) == 0)
+    {
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"NTFS");
+        SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)L"FAT32");
+    }
+    WCHAR ntfs[] = L"NTFS";
+    int def = (int)SendMessageW(combo, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)ntfs);
+    SendMessageW(combo, CB_SETCURSEL, def >= 0 ? def : 0, 0);
 }
 
 static void FillLetters(HWND combo)
@@ -243,7 +281,9 @@ static INT_PTR CALLBACK ChangeDlgProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
                     HWND fs = GetDlgItem(dlg, IDC_FS);
                     FillFs(fs);
                     SendMessageW(fs, CB_ADDSTRING, 0, (LPARAM)Res(IDS_FS_NONE).c_str());
-                    SendMessageW(fs, CB_SETCURSEL, r->Style == PARTITION_STYLE_MBR ? 1 : 0, 0);   /* FAT32 for sticks */
+                    const WCHAR *def = r->Style == PARTITION_STYLE_MBR ? L"FAT32" : L"NTFS";
+                    int sel = (int)SendMessageW(fs, CB_FINDSTRINGEXACT, (WPARAM)-1, (LPARAM)def);
+                    SendMessageW(fs, CB_SETCURSEL, sel >= 0 ? sel : 0, 0);   /* FAT32 for sticks, NTFS otherwise */
                 }
                 SendDlgItemMessageW(dlg, IDC_LABEL, EM_LIMITTEXT, 32, 0);
                 return TRUE;

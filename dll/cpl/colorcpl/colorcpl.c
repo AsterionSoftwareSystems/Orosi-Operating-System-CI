@@ -77,31 +77,40 @@ ProfilePath(PCWSTR pszFile, PWSTR pszPath, DWORD cchPath)
 
 /* ---- Devices ------------------------------------------------------------- */
 
-static VOID
-FindDevices(VOID)
+/* Fills pDevices with the displays and returns how many there are */
+static UINT
+EnumDevices(COLORDEVICE *pDevices, UINT cMax)
 {
     DISPLAY_DEVICEW Adapter, Monitor;
+    UINT cDevices = 0;
 
-    g_cDevices = 0;
-    for (DWORD i = 0; g_cDevices < _countof(g_Devices); i++)
+    for (DWORD i = 0; cDevices < cMax; i++)
     {
         Adapter.cb = sizeof(Adapter);
         if (!EnumDisplayDevicesW(NULL, i, &Adapter, 0))
             break;
         if (!(Adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP))
             continue;
-        for (DWORD j = 0; g_cDevices < _countof(g_Devices); j++)
+        for (DWORD j = 0; cDevices < cMax; j++)
         {
             Monitor.cb = sizeof(Monitor);
             if (!EnumDisplayDevicesW(Adapter.DeviceName, j, &Monitor, 0))
                 break;
-            StringCchPrintfW(g_Devices[g_cDevices].szName, _countof(g_Devices[0].szName), L"%u. %s - %s",
-                             g_cDevices + 1, Monitor.DeviceString, Adapter.DeviceString);
-            StringCchCopyW(g_Devices[g_cDevices].szId, _countof(g_Devices[0].szId),
+            StringCchPrintfW(pDevices[cDevices].szName, _countof(pDevices[0].szName), L"%u. %s - %s",
+                             cDevices + 1, Monitor.DeviceString, Adapter.DeviceString);
+            /* The id gdi32 GetICMProfileW looks the default up by */
+            StringCchCopyW(pDevices[cDevices].szId, _countof(pDevices[0].szId),
                            Monitor.DeviceID[0] ? Monitor.DeviceID : Monitor.DeviceName);
-            g_cDevices++;
+            cDevices++;
         }
     }
+    return cDevices;
+}
+
+static VOID
+FindDevices(VOID)
+{
+    g_cDevices = EnumDevices(g_Devices, _countof(g_Devices));
 }
 
 static VOID
@@ -330,12 +339,15 @@ AddProfile(HWND hDlg)
 static BOOL
 ProfileInUse(PCWSTR pszFile)
 {
-    FindDevices();
-    for (UINT i = 0; i < g_cDevices; i++)
+    /* A list of its own: the Devices page keeps using g_Devices meanwhile */
+    COLORDEVICE Devices[16];
+    UINT cDevices = EnumDevices(Devices, _countof(Devices));
+
+    for (UINT i = 0; i < cDevices; i++)
     {
         WCHAR szCurrent[MAX_PATH] = L"";
 
-        if (WcsGetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, g_Devices[i].szId,
+        if (WcsGetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, Devices[i].szId,
                                       CPT_ICC, CPST_NONE, 0, sizeof(szCurrent), szCurrent) &&
             !_wcsicmp(szCurrent, pszFile))
         {

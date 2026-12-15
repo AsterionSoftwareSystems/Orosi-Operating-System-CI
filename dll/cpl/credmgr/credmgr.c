@@ -11,6 +11,7 @@
 #include <winbase.h>
 #include <wingdi.h>
 #include <winuser.h>
+#include <winnls.h>
 #include <wincred.h>
 #include <commctrl.h>
 #include <shellapi.h>

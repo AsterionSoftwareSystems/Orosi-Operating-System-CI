@@ -375,7 +375,7 @@ SaveCurrentTheme(HWND owner)
     for (WCHAR ch : name)
         base += (ch < L' ' || wcschr(L"\\/:*?\"<>|", ch)) ? L'_' : ch;
     if (IsDeviceName(base))
-        base.insert(0, 1, L'_');
+        base.insert(base.begin(), L'_');
     folder = UserThemesFolder(true);
     if (folder.empty())
         return;

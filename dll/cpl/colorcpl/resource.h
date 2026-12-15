@@ -4,12 +4,7 @@
 #define IDI_CPLICON             100
 
 /* Dialogs */
-#define IDD_DEVICES             200
 #define IDD_PROFILES            201
-
-/* Controls: Devices */
-#define IDC_DEVICE              1000
-#define IDC_DEFAULT             1001
 
 /* Controls: All profiles */
 #define IDC_LIST                1100
@@ -20,8 +15,6 @@
 /* Strings */
 #define IDS_CPLNAME             1001
 #define IDS_CPLDESCRIPTION      1002
-#define IDS_NONE                1010
-#define IDS_NODEVICE            1011
 #define IDS_COL_NAME            1020
 #define IDS_COL_CLASS           1021
 #define IDS_COL_SPACE           1022
@@ -38,5 +31,3 @@
 #define IDS_REMOVE_CONFIRM      1042
 #define IDS_ERR_ADD             1043
 #define IDS_ERR_REMOVE          1044
-#define IDS_ERR_DEFAULT         1045
-#define IDS_IN_USE              1046

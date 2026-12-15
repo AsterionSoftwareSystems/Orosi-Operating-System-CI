@@ -1,17 +1,5 @@
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
-IDD_DEVICES DIALOGEX 0, 0, 252, 218
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "Devices"
-FONT 8, "MS Shell Dlg"
-BEGIN
-    LTEXT "&Device:", -1, 7, 9, 40, 10
-    COMBOBOX IDC_DEVICE, 50, 7, 195, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX "Default profile", -1, 7, 30, 238, 62
-    LTEXT "Programs that manage color use this profile for the selected display.", -1, 15, 43, 222, 18
-    COMBOBOX IDC_DEFAULT, 15, 66, 222, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-END
-
 IDD_PROFILES DIALOGEX 0, 0, 252, 218
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "All Profiles"
@@ -27,9 +15,7 @@ END
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "Color Management"
-    IDS_CPLDESCRIPTION "Change advanced color management settings for displays."
-    IDS_NONE "(None: programs use sRGB)"
-    IDS_NODEVICE "No display was found"
+    IDS_CPLDESCRIPTION "Install and remove the color profiles of this computer."
     IDS_COL_NAME "Name"
     IDS_COL_CLASS "Device class"
     IDS_COL_SPACE "Color space"
@@ -46,6 +32,4 @@ BEGIN
     IDS_REMOVE_CONFIRM "Are you sure you want to remove this profile from the computer?"
     IDS_ERR_ADD "The profile could not be installed. A profile with the same name may already exist."
     IDS_ERR_REMOVE "The profile could not be removed."
-    IDS_ERR_DEFAULT "The default profile could not be saved."
-    IDS_IN_USE "This profile is the default for a display. Choose another default before removing it."
 END

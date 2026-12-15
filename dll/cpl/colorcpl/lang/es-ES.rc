@@ -1,17 +1,5 @@
 LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 
-IDD_DEVICES DIALOGEX 0, 0, 252, 218
-STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "Dispositivos"
-FONT 8, "MS Shell Dlg"
-BEGIN
-    LTEXT "&Dispositivo:", -1, 7, 9, 40, 10
-    COMBOBOX IDC_DEVICE, 50, 7, 195, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX "Perfil predeterminado", -1, 7, 30, 238, 62
-    LTEXT "Los programas que administran el color usan este perfil para la pantalla seleccionada.", -1, 15, 43, 222, 18
-    COMBOBOX IDC_DEFAULT, 15, 66, 222, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-END
-
 IDD_PROFILES DIALOGEX 0, 0, 252, 218
 STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "Todos los perfiles"
@@ -27,9 +15,7 @@ END
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "Administración del color"
-    IDS_CPLDESCRIPTION "Cambie la configuración avanzada de administración del color de las pantallas."
-    IDS_NONE "(Ninguno: los programas usan sRGB)"
-    IDS_NODEVICE "No se encontró ninguna pantalla"
+    IDS_CPLDESCRIPTION "Instale y quite los perfiles de color de este equipo."
     IDS_COL_NAME "Nombre"
     IDS_COL_CLASS "Clase de dispositivo"
     IDS_COL_SPACE "Espacio de color"
@@ -46,6 +32,4 @@ BEGIN
     IDS_REMOVE_CONFIRM "¿Está seguro de que desea quitar este perfil del equipo?"
     IDS_ERR_ADD "No se pudo instalar el perfil. Puede que ya exista un perfil con el mismo nombre."
     IDS_ERR_REMOVE "No se pudo quitar el perfil."
-    IDS_ERR_DEFAULT "No se pudo guardar el perfil predeterminado."
-    IDS_IN_USE "Este perfil es el predeterminado de una pantalla. Elija otro predeterminado antes de quitarlo."
 END

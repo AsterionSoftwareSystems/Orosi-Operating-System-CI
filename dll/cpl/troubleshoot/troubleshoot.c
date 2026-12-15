@@ -19,13 +19,22 @@
 #include <objbase.h>
 #include <initguid.h>
 #include <mmdeviceapi.h>
+#include <stdlib.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <cpl.h>
 #include <strsafe.h>
 
 #include "resource.h"
 
+#ifndef BCM_SETSHIELD
+#define BCM_SETSHIELD (0x1600 + 0x000C)
+#endif
+
 static HINSTANCE g_hApplet;
+
+#define WM_APP_FIXED    (WM_APP + 1)    /* the fix thread is done */
+#define WM_APP_RECHECK  (WM_APP + 2)    /* the elevated copy has exited */
 static BOOL g_bAdmin;     /* the fixes that need an administrator can run */
 
 /* ---- Findings ------------------------------------------------------------ */
@@ -413,6 +422,9 @@ typedef struct _RESULTCTX
     UINT FailedChecks[8];   /* checks whose fix failed in the last Fix problems */
     DWORD FailedErrors[8];
     UINT cFailed;
+    HWND hDlg;
+    BOOL bFixOnOpen;        /* started elevated to apply the fixes */
+    BOOL bAdminFixes;       /* some fixes wait for an administrator */
 } RESULTCTX;
 
 static VOID
@@ -434,7 +446,7 @@ ShowRun(HWND hDlg, RESULTCTX *pCtx)
     BOOL bFixable = FALSE, bProblem = FALSE;
     HCURSOR hOld = SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_WAIT));
 
-    BOOL bFailed = FALSE;
+    BOOL bFailed = FALSE, bAdminFixes = FALSE;
 
     ZeroMemory(&pCtx->Run, sizeof(pCtx->Run));
     pCtx->pTs->pfnRun(&pCtx->Run);
@@ -451,6 +463,7 @@ ShowRun(HWND hDlg, RESULTCTX *pCtx)
         {
             pItem->pfnFix = NULL;
             AppendRes(pItem, IDS_R_NEEDS_ADMIN, 0);
+            bAdminFixes = TRUE;
         }
         /* A fix that was tried and did not work says why */
         for (UINT j = 0; j < pCtx->cFailed; j++)
@@ -484,10 +497,89 @@ ShowRun(HWND hDlg, RESULTCTX *pCtx)
     }
 
     LoadStringW(g_hApplet, !bProblem ? IDS_SUMMARY_OK :
-                           (bFailed ? IDS_SUMMARY_FAILED : (bFixable ? IDS_SUMMARY_FIXABLE : IDS_SUMMARY_MANUAL)),
+                           (bFailed ? IDS_SUMMARY_FAILED : (bFixable ? IDS_SUMMARY_FIXABLE :
+                           (bAdminFixes ? IDS_SUMMARY_ADMIN : IDS_SUMMARY_MANUAL))),
                 szText, _countof(szText));
     SetDlgItemTextW(hDlg, IDC_SUMMARY, szText);
     EnableWindow(GetDlgItem(hDlg, IDC_FIX), bFixable);
+    pCtx->bAdminFixes = bAdminFixes;
+    ShowWindow(GetDlgItem(hDlg, IDC_FIXADMIN), bAdminFixes ? SW_SHOW : SW_HIDE);
+    EnableWindow(GetDlgItem(hDlg, IDC_FIXADMIN), bAdminFixes);
+}
+
+/* Applies the fixes away from the window, which a service start can hold for seconds */
+static DWORD WINAPI
+FixThread(LPVOID pParam)
+{
+    RESULTCTX *pCtx = (RESULTCTX *)pParam;
+
+    pCtx->cFailed = 0;
+    for (UINT i = 0; i < pCtx->Run.cItems; i++)
+    {
+        FINDING *pItem = &pCtx->Run.Items[i];
+
+        if (!pItem->bProblem || !pItem->pfnFix)
+            continue;
+        SetLastError(ERROR_SUCCESS);
+        if (!pItem->pfnFix(pItem->lFix) && pCtx->cFailed < _countof(pCtx->FailedChecks))
+        {
+            pCtx->FailedChecks[pCtx->cFailed] = pItem->idCheck;
+            pCtx->FailedErrors[pCtx->cFailed] = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+            pCtx->cFailed++;
+        }
+    }
+    PostMessageW(pCtx->hDlg, WM_APP_FIXED, 0, 0);
+    return 0;
+}
+
+static VOID
+EnableButtons(HWND hDlg, BOOL bEnable)
+{
+    static const int Ids[] = { IDC_FIX, IDC_FIXADMIN, IDC_RERUN, IDCANCEL };
+
+    for (int i = 0; i < (int)_countof(Ids); i++)
+        EnableWindow(GetDlgItem(hDlg, Ids[i]), bEnable);
+}
+
+/* Runs this troubleshooter again as an administrator, with its fixes applied */
+static VOID
+FixElevated(HWND hDlg, RESULTCTX *pCtx)
+{
+    WCHAR szModule[MAX_PATH], szParams[MAX_PATH + 64];
+    SHELLEXECUTEINFOW sei = { sizeof(sei) };
+
+    if (!GetModuleFileNameW(g_hApplet, szModule, _countof(szModule)))
+        return;
+    StringCchPrintfW(szParams, _countof(szParams), L"\"%s\",TroubleshootW %u /fix",
+                     szModule, (UINT)(pCtx->pTs - g_Troubleshooters));
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.hwnd = hDlg;
+    sei.lpVerb = L"runas";
+    sei.lpFile = L"rundll32.exe";
+    sei.lpParameters = szParams;
+    sei.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&sei) || !sei.hProcess)
+        return;     /* the user said no: nothing changed */
+
+    /* The elevated copy shows its own results; check again here when it is closed */
+    EnableButtons(hDlg, FALSE);
+    while (MsgWaitForMultipleObjects(1, &sei.hProcess, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+    {
+        MSG Msg;
+
+        while (PeekMessageW(&Msg, NULL, 0, 0, PM_REMOVE))
+        {
+            if (!IsDialogMessageW(hDlg, &Msg))
+            {
+                TranslateMessage(&Msg);
+                DispatchMessageW(&Msg);
+            }
+        }
+    }
+    CloseHandle(sei.hProcess);
+    EnableButtons(hDlg, TRUE);
+    pCtx->cFailed = 0;
+    ShowRun(hDlg, pCtx);
 }
 
 static INT_PTR CALLBACK
@@ -507,6 +599,8 @@ ResultDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
             pCtx = (RESULTCTX *)lParam;
             SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)pCtx);
+            pCtx->hDlg = hDlg;
+            SendDlgItemMessageW(hDlg, IDC_FIXADMIN, BCM_SETSHIELD, 0, TRUE);
             LoadStringW(g_hApplet, pCtx->pTs->idName, szText, _countof(szText));
             SetWindowTextW(hDlg, szText);
 
@@ -528,36 +622,37 @@ ResultDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             ListView_InsertColumn(hList, 1, &lvc);
 
             ShowRun(hDlg, pCtx);
+            if (pCtx->bFixOnOpen && IsWindowEnabled(GetDlgItem(hDlg, IDC_FIX)))
+                PostMessageW(hDlg, WM_COMMAND, IDC_FIX, 0);
             return TRUE;
         }
+
+        case WM_APP_FIXED:
+            /* Check again: the list shows what the fixes really changed */
+            EnableButtons(hDlg, TRUE);
+            ShowRun(hDlg, pCtx);
+            return TRUE;
 
         case WM_COMMAND:
             switch (LOWORD(wParam))
             {
                 case IDC_FIX:
                 {
-                    HCURSOR hOld = SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_WAIT));
+                    HANDLE hThread;
 
-                    pCtx->cFailed = 0;
-                    for (UINT i = 0; i < pCtx->Run.cItems; i++)
-                    {
-                        FINDING *pItem = &pCtx->Run.Items[i];
-
-                        if (!pItem->bProblem || !pItem->pfnFix)
-                            continue;
-                        SetLastError(ERROR_SUCCESS);
-                        if (!pItem->pfnFix(pItem->lFix) && pCtx->cFailed < _countof(pCtx->FailedChecks))
-                        {
-                            pCtx->FailedChecks[pCtx->cFailed] = pItem->idCheck;
-                            pCtx->FailedErrors[pCtx->cFailed] = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
-                            pCtx->cFailed++;
-                        }
-                    }
-                    SetCursor(hOld);
-                    /* Check again: the list shows what the fixes really changed */
-                    ShowRun(hDlg, pCtx);
+                    EnableButtons(hDlg, FALSE);
+                    SetDlgItemTextW(hDlg, IDC_SUMMARY, L"");
+                    hThread = CreateThread(NULL, 0, FixThread, pCtx, 0, NULL);
+                    if (hThread)
+                        CloseHandle(hThread);
+                    else
+                        EnableButtons(hDlg, TRUE);
                     return TRUE;
                 }
+
+                case IDC_FIXADMIN:
+                    FixElevated(hDlg, pCtx);
+                    return TRUE;
 
                 case IDC_RERUN:
                     pCtx->cFailed = 0;
@@ -565,7 +660,8 @@ ResultDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                     return TRUE;
 
                 case IDCANCEL:
-                    EndDialog(hDlg, IDCANCEL);
+                    if (IsWindowEnabled(GetDlgItem(hDlg, IDCANCEL)))
+                        EndDialog(hDlg, IDCANCEL);
                     return TRUE;
             }
             break;
@@ -641,6 +737,28 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
             break;
     }
     return FALSE;
+}
+
+/* rundll32 troubleshoot.cpl,TroubleshootW <index> [/fix]: one troubleshooter, its fixes applied at once with /fix */
+VOID WINAPI
+TroubleshootW([[maybe_unused]] HWND hwnd, [[maybe_unused]] HINSTANCE hinst, LPWSTR pszCmdLine, [[maybe_unused]] int nCmdShow)
+{
+    RESULTCTX *pCtx;
+    UINT Index;
+
+    if (!pszCmdLine)
+        return;
+    Index = (UINT)wcstoul(pszCmdLine, NULL, 10);
+    if (Index >= _countof(g_Troubleshooters))
+        return;
+    pCtx = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*pCtx));
+    if (!pCtx)
+        return;
+    g_bAdmin = IsUserAnAdmin();
+    pCtx->pTs = &g_Troubleshooters[Index];
+    pCtx->bFixOnOpen = wcsstr(pszCmdLine, L"/fix") != NULL;
+    DialogBoxParamW(g_hApplet, MAKEINTRESOURCEW(IDD_RESULT), NULL, ResultDlgProc, (LPARAM)pCtx);
+    HeapFree(GetProcessHeap(), 0, pCtx);
 }
 
 LONG CALLBACK

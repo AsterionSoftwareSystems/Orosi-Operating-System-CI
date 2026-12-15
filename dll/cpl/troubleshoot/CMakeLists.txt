@@ -10,5 +10,5 @@ add_library(troubleshoot MODULE
 
 set_module_type(troubleshoot cpl UNICODE)
 target_link_libraries(troubleshoot uuid)
-add_importlibs(troubleshoot iphlpapi winspool advapi32 ole32 comctl32 user32 msvcrt kernel32)
+add_importlibs(troubleshoot iphlpapi winspool shell32 advapi32 ole32 comctl32 user32 msvcrt kernel32)
 add_cd_file(TARGET troubleshoot DESTINATION reactos/system32 FOR all)

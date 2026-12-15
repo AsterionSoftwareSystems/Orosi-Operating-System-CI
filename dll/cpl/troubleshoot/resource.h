@@ -56,3 +56,7 @@
 #define IDS_SUMMARY_OK          1041
 #define IDS_SUMMARY_FIXABLE     1042
 #define IDS_SUMMARY_MANUAL      1043
+#define IDS_R_NEEDS_ADMIN       1044
+#define IDS_R_FIX_DENIED        1045
+#define IDS_R_FIX_FAILED        1046
+#define IDS_SUMMARY_FAILED      1047

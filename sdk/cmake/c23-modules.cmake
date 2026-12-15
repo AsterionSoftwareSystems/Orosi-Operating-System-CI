@@ -11,6 +11,7 @@ set(OROSI_C23_MODULES
     mmsys
     ncpa
     odbccp32i
+    pentouch
     powercfg
     sysdm
     telephon

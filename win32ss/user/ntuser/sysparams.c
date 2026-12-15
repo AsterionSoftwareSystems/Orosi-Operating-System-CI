@@ -666,7 +666,8 @@ SpiUpdatePerUserSystemParameters(VOID)
     gspv.uiTouchDoubleTapDistance = SpiLoadDWord(KEY_TOUCH, VAL_TOUCHDTAPDIST, TOUCH_DTAP_DIST_DEFAULT);
     if (gspv.uiTouchDoubleTapDistance < 1 || gspv.uiTouchDoubleTapDistance > 100)
         gspv.uiTouchDoubleTapDistance = TOUCH_DTAP_DIST_DEFAULT;
-    gspv.bMenuDropAlign = 0;
+    /* SPI_SETMENUDROPALIGNMENT keeps it per user; it must survive the next logon */
+    gspv.bMenuDropAlign = SpiLoadInt(KEY_MDALIGN, VAL_MDALIGN, 0) != 0;
     gspv.dwMenuShowDelay = SpiLoadInt(KEY_DESKTOP, L"MenuShowDelay", 400);
     gspv.dwForegroundFlashCount = 3;
 

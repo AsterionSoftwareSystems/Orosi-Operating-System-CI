@@ -1,23 +1,5 @@
 LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 
-IDD_MAIN DIALOGEX 0, 0, 330, 228
-STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-EXSTYLE WS_EX_APPWINDOW
-CAPTION "Administrador de credenciales"
-FONT 8, "MS Shell Dlg"
-BEGIN
-    LTEXT "Administrar sus credenciales", IDC_TITLE, 10, 8, 310, 14
-    LTEXT "Vea y elimine la información de inicio de sesión guardada para sitios web, aplicaciones conectadas y redes.", -1, 10, 25, 310, 18
-    LTEXT "Credenciales de Windows", -1, 10, 49, 310, 10
-    CONTROL "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 10, 61, 310, 120
-    LTEXT "No hay credenciales guardadas en este equipo.", IDC_EMPTY, 10, 63, 310, 10
-    PUSHBUTTON "Agregar una credencial de &Windows", IDC_ADD_WINDOWS, 10, 188, 98, 14
-    PUSHBUTTON "Agregar una credencial &genérica", IDC_ADD_GENERIC, 112, 188, 98, 14
-    PUSHBUTTON "&Editar...", IDC_EDIT, 214, 188, 52, 14, WS_DISABLED
-    PUSHBUTTON "&Quitar", IDC_REMOVE, 268, 188, 52, 14, WS_DISABLED
-    PUSHBUTTON "Cerrar", IDCANCEL, 268, 208, 52, 14
-END
-
 IDD_EDIT DIALOGEX 0, 0, 260, 132
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION ""
@@ -38,15 +20,7 @@ END
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "Administrador de credenciales"
-    IDS_CPLDESCRIPTION "Administre las credenciales guardadas para redes, aplicaciones y sitios web."
-    IDS_COL_ADDRESS "Dirección"
-    IDS_COL_USER "Nombre de usuario"
-    IDS_COL_TYPE "Tipo"
-    IDS_COL_PERSIST "Persistencia"
-    IDS_TYPE_WINDOWS "Windows"
-    IDS_TYPE_GENERIC "Genérica"
-    IDS_TYPE_CERTIFICATE "Certificado"
-    IDS_TYPE_OTHER "Otra"
+    IDS_CPLDESCRIPTION "Administre sus credenciales guardadas para sitios web, aplicaciones conectadas y redes."
     IDS_PERSIST_SESSION "Sesión de inicio"
     IDS_PERSIST_LOCAL "Equipo local"
     IDS_PERSIST_ENTERPRISE "Empresa"
@@ -58,5 +32,39 @@ BEGIN
     IDS_ERR_NEEDED "Escriba una dirección, un nombre de usuario y una contraseña."
     IDS_ERR_SAVE "No se pudo guardar la credencial."
     IDS_ERR_REMOVE "No se pudo eliminar la credencial."
-    IDS_EMPTY "No hay credenciales guardadas en este equipo."
+    IDS_ERR_READ "No se pudo leer la contraseña."
+
+    IDS_HOME "Ventana principal del Panel de control"
+    IDS_SEEALSO "Consulta también"
+    IDS_USERACCOUNTS "Cuentas de usuario"
+    IDS_HEADING "Administrar credenciales"
+    IDS_SUBTITLE "Vea y elimine su información de inicio de sesión guardada para sitios web, redes y aplicaciones conectadas."
+    IDS_TILE_WEB "Credenciales web"
+    IDS_TILE_WINDOWS "Credenciales de Windows"
+    IDS_SEC_WEB "Contraseñas web"
+    IDS_SEC_WINDOWS "Credenciales de Windows"
+    IDS_SEC_CERTIFICATE "Credenciales basadas en certificados"
+    IDS_SEC_GENERIC "Credenciales genéricas"
+    IDS_ADD_WINDOWS_LINK "Agregar una credencial de Windows"
+    IDS_ADD_GENERIC_LINK "Agregar una credencial genérica"
+    IDS_NO_WEB "No hay contraseñas web."
+    IDS_NO_ENTRIES "No hay credenciales."
+    IDS_NO_CERTIFICATES "No hay certificados."
+    IDS_MODIFIED "Modificado: %s"
+    IDS_FIELD_URL "Dirección de sitio web (URL):"
+    IDS_FIELD_ADDRESS "Dirección de Internet o de red:"
+    IDS_FIELD_USER "Nombre de usuario:"
+    IDS_FIELD_ROAMING "Roaming:"
+    IDS_FIELD_SAVEDBY "Guardado por:"
+    IDS_FIELD_PERSIST "Persistencia:"
+    IDS_FIELD_PASSWORD "Contraseña:"
+    IDS_SHOW "Mostrar"
+    IDS_HIDE "Ocultar"
+    IDS_EDIT "Editar"
+    IDS_REMOVE "Quitar"
+    IDS_YES "sí"
+    IDS_NO "no"
+    IDS_VERIFY_CAPTION "Administrador de credenciales"
+    IDS_VERIFY_MESSAGE "Escriba la contraseña de su cuenta para mostrar esta contraseña."
+    IDS_VERIFY_FAILED "La contraseña no es la de la cuenta con la sesión iniciada. La contraseña guardada sigue oculta."
 END

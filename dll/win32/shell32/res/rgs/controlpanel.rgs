@@ -53,6 +53,7 @@ HKLM
 								'{40419485-C444-4567-851A-2DD7BFA1684D}' = s 'Phone and Modem'
 								'{74246bfc-4c96-11d0-abef-0020af6b0b7a}' = s 'Device Manager'
 								'{7A979262-40CE-46ff-AEEE-7884AC3B6136}' = s 'Add Hardware'
+								'{5ea4f148-308c-46d7-98a9-49041b1dd468}' = s 'Mobility Center'
 								'{F82DF8F7-8B9F-442E-A48C-818EA735FF9B}' = s 'Pen and Touch'
 								'{9FE63AFD-59CF-4419-9775-ABCC3849F861}' = s 'Recovery'
 								'{17cd9488-1228-4b2f-88ce-4298e93e0966}' = s 'Default Programs'
@@ -718,6 +719,34 @@ HKCR
 				Open
 				{
 					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL pentouch.cpl'
+				}
+			}
+			ShellFolder
+			{
+				val Attributes = d '0'
+			}
+		}
+	}
+}
+
+HKCR
+{
+	NoRemove CLSID
+	{
+		ForceRemove {5ea4f148-308c-46d7-98a9-49041b1dd468} = s 'Mobility Center'
+		{
+			val 'System.ApplicationName' = s 'Microsoft.MobilityCenter'
+			val 'System.ControlPanel.Category' = s '2'
+			val '{305CA226-D286-468e-B848-2B2E8E697B74} 2' = s '2'
+			val 'System.Software.TasksFileUrl' = s 'Internal'
+			val InfoTip = e '@%%SystemRoot%%\system32\mblctr.cpl,-1002'
+			val LocalizedString = e '@%%SystemRoot%%\system32\mblctr.cpl,-1001'
+			DefaultIcon = e '%%SystemRoot%%\system32\mblctr.cpl,-100'
+			Shell
+			{
+				Open
+				{
+					Command = e '%%SystemRoot%%\system32\rundll32.exe shell32.dll,Control_RunDLL mblctr.cpl'
 				}
 			}
 			ShellFolder

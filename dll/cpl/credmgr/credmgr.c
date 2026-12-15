@@ -14,6 +14,8 @@
 #include <wincred.h>
 #include <commctrl.h>
 #include <shellapi.h>
+#define SECURITY_WIN32
+#include <security.h>
 #include <cpl.h>
 #include <strsafe.h>
 
@@ -372,8 +374,12 @@ VerifySignedInUser(HWND hwnd)
     DWORD cchUser = _countof(szUser);
     BOOL bSave = FALSE, bOk = FALSE;
 
-    if (!GetUserNameW(szUser, &cchUser))
-        return FALSE;
+    if (!GetUserNameExW(NameSamCompatible, szUser, &cchUser))
+    {
+        cchUser = _countof(szUser);
+        if (!GetUserNameW(szUser, &cchUser))
+            return FALSE;
+    }
     szPassword[0] = UNICODE_NULL;
 
     LoadText(IDS_VERIFY_CAPTION, szCaption, _countof(szCaption));
@@ -399,8 +405,16 @@ VerifySignedInUser(HWND hwnd)
         StringCchCopyW(szDomain, _countof(szDomain), L".");
 
     /* The password must belong to the account that runs this page */
-    if (LogonUserW(szName, szDomain, szPassword, LOGON32_LOGON_NETWORK, LOGON32_PROVIDER_DEFAULT, &hLogon) &&
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hSelf))
+    /* A network logon refuses a blank password (LimitBlankPasswordUse); the local
+       interactive check accepts it, as the logon screen does */
+    if (!LogonUserW(szName, szDomain, szPassword, LOGON32_LOGON_NETWORK, LOGON32_PROVIDER_DEFAULT, &hLogon) &&
+        !szPassword[0])
+    {
+        hLogon = NULL;
+        if (!LogonUserW(szName, szDomain, szPassword, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &hLogon))
+            hLogon = NULL;
+    }
+    if (hLogon && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hSelf))
     {
         pSelf = TokenUserSid(hSelf);
         pLogon = TokenUserSid(hLogon);
@@ -421,12 +435,16 @@ VerifySignedInUser(HWND hwnd)
     return bOk;
 }
 
+#define MAX_SHOWN   256
+
 static BOOL
 RevealPassword(HWND hwnd, CM_ENTRY *pEntry)
 {
     PCREDENTIALW pCred = NULL;
     SIZE_T cch;
 
+    if (pEntry->Group != CMG_WEB || pEntry->Type != CRED_TYPE_GENERIC)
+        return FALSE;
     if (!VerifySignedInUser(hwnd))
         return FALSE;
     if (!CredReadW(pEntry->pszTarget, pEntry->Type, 0, &pCred))
@@ -436,6 +454,16 @@ RevealPassword(HWND hwnd, CM_ENTRY *pEntry)
     }
 
     cch = pCred->CredentialBlobSize / sizeof(WCHAR);
+    if (cch > MAX_SHOWN)
+        cch = MAX_SHOWN;
+    for (SIZE_T i = 0; i < cch; i++)
+    {
+        if (!((PCWSTR)pCred->CredentialBlob)[i])
+        {
+            cch = i;
+            break;
+        }
+    }
     pEntry->cbRevealed = (cch + 1) * sizeof(WCHAR);
     pEntry->pszRevealed = (PWSTR)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, pEntry->cbRevealed);
     if (pEntry->pszRevealed && cch)
@@ -738,7 +766,7 @@ DrawEntry(HDC hdc, int x, int y, int cx, int iEntry)
         /* Password: dots, or the value once the user proved who they are */
         LoadText(IDS_FIELD_PASSWORD, szText, _countof(szText));
         xRight = DrawTextAt(hdc, g_hFont, GetSysColor(COLOR_WINDOWTEXT), xLabel, y, szText, FALSE, CMA_HOME, -1);
-        if (pEntry->Type != CRED_TYPE_DOMAIN_PASSWORD)
+        if (pEntry->Group == CMG_WEB)
         {
             xRight = DrawTextAt(hdc, g_hFont, GetSysColor(COLOR_WINDOWTEXT), xRight + Sc(10), y,
                                 pEntry->pszRevealed ? pEntry->pszRevealed : szDots, FALSE, CMA_HOME, -1);
@@ -748,7 +776,8 @@ DrawEntry(HDC hdc, int x, int y, int cx, int iEntry)
         }
         else
         {
-            /* Windows passwords are kept by the system and never shown */
+            /* Only web passwords are shown: Windows passwords stay with the system, and generic
+               or certificate secrets are often binary tokens or a PIN */
             DrawTextAt(hdc, g_hFont, GetSysColor(COLOR_WINDOWTEXT), xRight + Sc(10), y, szDots, FALSE, CMA_HOME, -1);
         }
         y += Sc(31);

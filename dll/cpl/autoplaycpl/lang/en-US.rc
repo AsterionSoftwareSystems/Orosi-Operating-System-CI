@@ -5,7 +5,7 @@ STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
 CAPTION "AutoPlay"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    LTEXT "Choose what happens when you insert a removable drive, such as a USB drive. Nothing on the drive runs by itself.", -1, 7, 7, 238, 18
+    LTEXT "Choose what happens when you insert a removable drive, a memory card or a disc. Nothing on them runs by itself.", -1, 7, 7, 238, 18
     AUTOCHECKBOX "&Use AutoPlay for all media and devices", IDC_USEAUTOPLAY, 7, 30, 238, 10
     GROUPBOX "Removable drives", -1, 7, 48, 238, 44
     LTEXT "&Removable drive:", IDC_REMOVABLE_LABEL, 15, 63, 80, 10
@@ -16,7 +16,7 @@ END
 STRINGTABLE
 BEGIN
     IDS_CPLNAME "AutoPlay"
-    IDS_CPLDESCRIPTION "Choose what happens when you insert a removable drive."
+    IDS_CPLDESCRIPTION "Choose what happens when you insert a removable drive, a memory card or a disc."
     IDS_PROMPT "Ask me every time"
     IDS_OPENFOLDER "Open folder to view files"
     IDS_NOACTION "Take no action"

@@ -504,8 +504,7 @@ START_TEST(AppsIndex)
 
     /* A build asked to stop gives up and returns nothing */
     HANDLE hStop = CreateEventW(NULL, TRUE, TRUE, NULL);
-    ok(CAppsIndex::Build(Roots, _countof(Roots), Exclude, 1, hStop) == NULL, "a stopped build returned a snapshot
-");
+    ok(CAppsIndex::Build(Roots, _countof(Roots), Exclude, 1, hStop) == NULL, "a stopped build returned a snapshot\n");
     CloseHandle(hStop);
     TestWatcher(Roots, _countof(Roots), Exclude, hwnd);
     TestPerf(hwnd);

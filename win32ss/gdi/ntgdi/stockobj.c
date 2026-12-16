@@ -456,15 +456,24 @@ IntSetSysColors(UINT nColors, CONST INT *Elements, CONST COLORREF *Colors, BOOL 
                          (1u << COLOR_INACTIVEBORDER) | (1u << COLOR_INACTIVECAPTIONTEXT) | \
                          (1u << COLOR_GRADIENTACTIVECAPTION) | (1u << COLOR_GRADIENTINACTIVECAPTION))
 
-static BOOL
-IntUsesDefaultSysColor(INT nIndex)
+BOOL FASTCALL
+IntUsesDefaultSysColors(VOID)
 {
     PPROCESSINFO ppi;
 
-    if (FRAME_SYSCOLORS & (1u << nIndex))
+    /* High contrast is the user's colour scheme for every window, as on Windows */
+    if (gspv.highcontrast.dwFlags & HCF_HIGHCONTRASTON)
         return FALSE;
     ppi = PsGetCurrentProcessWin32Process();
     return ppi && (ppi->W32PF_flags & W32PF_DEFAULTSYSCOLORS);
+}
+
+static BOOL
+IntUsesDefaultSysColor(INT nIndex)
+{
+    if (FRAME_SYSCOLORS & (1u << nIndex))
+        return FALSE;
+    return IntUsesDefaultSysColors();
 }
 
 HGDIOBJ FASTCALL

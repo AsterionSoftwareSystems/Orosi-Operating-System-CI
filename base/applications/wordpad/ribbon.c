@@ -90,7 +90,7 @@ static LeewayUICommand ribbon_commands[] = {
     { ID_FILE_SAVE,      L"Save",             L"Save the document",                     L"S",  LWUI_AUR_COMMON_SAVE, TRUE,  FALSE, TRUE },
     { ID_FILE_SAVEAS,    L"Save as",          L"Save the document with a new name or type", L"A", LWUI_AUR_COMMON_SAVEAS, TRUE, FALSE, TRUE },
     { ID_PRINT,          L"Print",            L"Print the document",                    L"P",  LWUI_AUR_COMMON_PRINT, TRUE,  FALSE, TRUE },
-    { ID_PREVIEW,        L"Print preview",    L"Preview the document before printing",  L"V",  LWUI_ICON_NONE, TRUE,  FALSE, TRUE },
+    { ID_PREVIEW,        L"Print preview",    L"Preview the document before printing",  L"V",  LWUI_AUR_COMMON_ZOOM, TRUE,  FALSE, TRUE },
     { ID_PRINTSETUP,     L"Page setup",       L"Change page layout settings",           L"G",  LWUI_AUR_COMMON_PAGESETUP, TRUE,  FALSE, TRUE },
     { ID_VIEWPROPERTIES, L"Properties",       L"Document display properties",           L"I",  LWUI_AUR_COMMON_PROPERTIES, TRUE,  FALSE, TRUE },
     { ID_SEND_MAIL,      L"Send in e-mail",   L"Send a copy in an e-mail (not available yet)", L"D", LWUI_AUR_COMMON_EMAIL, FALSE, FALSE, TRUE },
@@ -108,8 +108,8 @@ static LeewayUICommand ribbon_commands[] = {
     { ID_EDIT_PASTESPECIAL, L"Paste special", L"Insert clipboard content with format choice", L"S", LWUI_AUR_COMMON_PASTE, FALSE, FALSE, TRUE },
 
     /* font */
-    { ID_FONT_FAMILY,    L"Font",             L"Change the font",                       L"FF", LWUI_ICON_NONE, TRUE,  FALSE, TRUE },
-    { ID_FONT_SIZE,      L"Size",             L"Change the font size",                  L"FS", LWUI_ICON_NONE, TRUE,  FALSE, TRUE },
+    { ID_FONT_FAMILY,    L"Font",             L"Change the font",                       L"FF", LWUI_AUR_PAINT_TEXT, TRUE,  FALSE, TRUE },
+    { ID_FONT_SIZE,      L"Size",             L"Change the font size",                  L"FS", LWUI_AUR_WORDPAD_FONT_GROW, TRUE,  FALSE, TRUE },
     { ID_GROW_FONT,      L"Grow font",        L"Increase the font size",                L"FG", LWUI_AUR_WORDPAD_FONT_GROW, TRUE,  FALSE, TRUE },
     { ID_SHRINK_FONT,    L"Shrink font",      L"Decrease the font size",                L"FK", LWUI_AUR_WORDPAD_FONT_SHRINK, TRUE,  FALSE, TRUE },
     { ID_FORMAT_BOLD,    L"Bold",             L"Bold (Ctrl+B)",                         L"B",  LWUI_AUR_PAINT_BOLD, TRUE,  FALSE, TRUE },
@@ -289,23 +289,23 @@ static const LeewayUIPlacement ribbon_pv_page_controls[] = {
 };
 
 static LeewayUIGroup ribbon_home_groups[] = {
-    { L"Clipboard", NULL, 0, 0, ARRAY_SIZE(ribbon_clipboard_controls), ribbon_clipboard_controls, 0 },
-    { L"Font", L"FO", 0, ID_FONTSETTINGS, ARRAY_SIZE(ribbon_font_controls), ribbon_font_controls, 2 },
-    { L"Paragraph", L"GR", 0, ID_PARAFORMAT, ARRAY_SIZE(ribbon_paragraph_controls), ribbon_paragraph_controls, 2 },
-    { L"Insert", NULL, 0, 0, ARRAY_SIZE(ribbon_insert_controls), ribbon_insert_controls, 0 },
-    { L"Editing", L"ED", 0, 0, ARRAY_SIZE(ribbon_editing_controls), ribbon_editing_controls, 0 },
+    { L"Clipboard", NULL, 0, 0, ARRAY_SIZE(ribbon_clipboard_controls), ribbon_clipboard_controls, 0, LWUI_AUR_COMMON_PASTE },
+    { L"Font", L"FO", 0, ID_FONTSETTINGS, ARRAY_SIZE(ribbon_font_controls), ribbon_font_controls, 2, LWUI_AUR_PAINT_TEXT },
+    { L"Paragraph", L"GR", 0, ID_PARAFORMAT, ARRAY_SIZE(ribbon_paragraph_controls), ribbon_paragraph_controls, 2, LWUI_AUR_WORDPAD_ALIGN_LEFT },
+    { L"Insert", NULL, 0, 0, ARRAY_SIZE(ribbon_insert_controls), ribbon_insert_controls, 0, LWUI_AUR_WORDPAD_PICTURE },
+    { L"Editing", L"ED", 0, 0, ARRAY_SIZE(ribbon_editing_controls), ribbon_editing_controls, 0, LWUI_AUR_COMMON_FIND },
 };
 
 static LeewayUIGroup ribbon_view_groups[] = {
-    { L"Zoom", L"ZM", 0, 0, ARRAY_SIZE(ribbon_zoom_controls), ribbon_zoom_controls, 0 },
-    { L"Show or hide", L"HW", 0, 0, ARRAY_SIZE(ribbon_show_controls), ribbon_show_controls, 0 },
-    { L"Settings", L"TS", 0, 0, ARRAY_SIZE(ribbon_settings_controls), ribbon_settings_controls, 0 },
+    { L"Zoom", L"ZM", 0, 0, ARRAY_SIZE(ribbon_zoom_controls), ribbon_zoom_controls, 0, LWUI_AUR_COMMON_ZOOM },
+    { L"Show or hide", L"HW", 0, 0, ARRAY_SIZE(ribbon_show_controls), ribbon_show_controls, 0, LWUI_AUR_COMMON_STATUSBAR },
+    { L"Settings", L"TS", 0, 0, ARRAY_SIZE(ribbon_settings_controls), ribbon_settings_controls, 0, LWUI_AUR_WORDPAD_UNITS },
 };
 
 static LeewayUIGroup ribbon_preview_groups[] = {
-    { L"Print", NULL, 0, 0, ARRAY_SIZE(ribbon_pv_print_controls), ribbon_pv_print_controls, 0 },
-    { L"Zoom", L"ZM", 0, 0, ARRAY_SIZE(ribbon_pv_zoom_controls), ribbon_pv_zoom_controls, 0 },
-    { L"Preview", NULL, 0, 0, ARRAY_SIZE(ribbon_pv_page_controls), ribbon_pv_page_controls, 0 },
+    { L"Print", NULL, 0, 0, ARRAY_SIZE(ribbon_pv_print_controls), ribbon_pv_print_controls, 0, LWUI_AUR_COMMON_PRINT },
+    { L"Zoom", L"ZM", 0, 0, ARRAY_SIZE(ribbon_pv_zoom_controls), ribbon_pv_zoom_controls, 0, LWUI_AUR_COMMON_ZOOM },
+    { L"Preview", NULL, 0, 0, ARRAY_SIZE(ribbon_pv_page_controls), ribbon_pv_page_controls, 0, LWUI_AUR_WORDPAD_TWO_PAGES },
 };
 
 static LeewayUITab ribbon_tabs[] = {

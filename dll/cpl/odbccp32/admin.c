@@ -627,8 +627,8 @@ AboutPageProc(HWND hwnd, UINT msg, [[maybe_unused]] WPARAM wParam, [[maybe_unuse
         size_t i;
 
         SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
-        AddColumn(list, 0, IDS_COLFILE, 170);
-        AddColumn(list, 1, IDS_COLVERSION, 100);
+        AddColumn(list, 0, IDS_COLFILE, 140);
+        AddColumn(list, 1, IDS_COLVERSION, 80);
         AddColumn(list, 2, IDS_COLPATH, 250);
         for (i = 0; i < _countof(files); i++)
         {
@@ -640,6 +640,7 @@ AboutPageProc(HWND hwnd, UINT msg, [[maybe_unused]] WPARAM wParam, [[maybe_unuse
             GetFileVersionText(path, version, _countof(version));
             AddRow(list, files[i], version, path);
         }
+        SendMessageW(list, LVM_SETCOLUMNWIDTH, 2, MAKELPARAM(LVSCW_AUTOSIZE_USEHEADER, 0));
         return TRUE;
     }
     return FALSE;

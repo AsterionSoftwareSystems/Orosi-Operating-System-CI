@@ -126,7 +126,7 @@ BEGIN
     IDS_WCS_DEVICE "Perfiles de dispositivo WCS"
     IDS_WCS_VIEWING "Perfiles de condiciones de visualización WCS"
     IDS_WCS_GAMUT "Perfiles de asignación de gama WCS"
-    IDS_IN_USE_DEFAULT "Este perfil es un valor predeterminado del Sistema de color de Windows. Cambie el valor predeterminado en la pestaña Opciones avanzadas antes de quitarlo."
+    IDS_REMOVE_DEFAULT "Este perfil de color es un perfil predeterminado del sistema. ¿Está seguro de que desea quitarlo del equipo?"
     IDS_FILTER "Perfiles ICC (*.icm, *.icc)|*.icm;*.icc|"
     IDS_ADD_TITLE "Instalar perfil"
     IDS_REMOVE_CONFIRM "¿Está seguro de que desea quitar este perfil del equipo?"

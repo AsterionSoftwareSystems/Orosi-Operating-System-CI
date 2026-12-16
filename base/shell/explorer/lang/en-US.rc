@@ -261,10 +261,21 @@ BEGIN
     IDS_SM3_ALLAPPS "All apps"
     IDS_SM3_RECOMMENDED "Recommended"
     IDS_SM3_MORE "More"
+    IDS_SM3_BACK "Back"
 END
 
 STRINGTABLE
 BEGIN
+    IDS_SM3_PIN_EXPLORER "File Explorer"
+    IDS_SM3_PIN_SETTINGS "Settings"
+    IDS_SM3_PIN_CONTROL "Control Panel"
+    IDS_SM3_PIN_NOTEPAD "Notepad"
+    IDS_SM3_PIN_CALC "Calculator"
+    IDS_SM3_PIN_PAINT "Paint"
+    IDS_SM3_PIN_WORDPAD "WordPad"
+    IDS_SM3_PIN_CMD "Command Prompt"
+    IDS_SM3_PIN_TASKMGR "Task Manager"
+    IDS_SM3_PIN_MPLAY "Media Player"
     IDS_SMS_BESTMATCH "Best match"
     IDS_SMS_APPS "Apps"
     IDS_SMS_SETTINGS "Settings"
@@ -273,6 +284,8 @@ BEGIN
     IDS_SMS_KIND_SETTING "System settings"
     IDS_SMS_KIND_FILE "Document"
     IDS_SMS_NORESULTS "No results for ""%s"""
+    IDS_SM3_ACCOUNTSETTINGS "Change account settings"
+    IDS_SM3_SIGNOUT "Sign out"
 END
 
 STRINGTABLE

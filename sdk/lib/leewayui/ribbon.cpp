@@ -1567,7 +1567,7 @@ static void PaintItem(ILeewayRibbon *r, HDC hdc, Surface *s, int index, COLORREF
             int sz = Sc(r, M_ICON_L);
             if (it->kind != IT_SPLITARROW) {
                 int ix = rc.left + (rc.right - rc.left - sz) / 2;
-                DrawIconSlot(r, hdc, ix, rc.top + Sc(r, 3), sz, it->kind == IT_GROUPBTN ? LWUI_ICON_NONE : icon_id, label, enabled, surface_bg);
+                DrawIconSlot(r, hdc, ix, rc.top + Sc(r, 3), sz, it->kind == IT_GROUPBTN ? it->grp->icon_id : icon_id, label, enabled, surface_bg);
             }
             if (it->flags & IF_LABEL) {
                 RECT lr = rc;
@@ -3416,6 +3416,7 @@ static Layout *CopyLayout(ILeewayRibbon *r, const LeewayUILayout *src, HRESULT *
             dg->launcher_id = sg->launcher_id;
             dg->control_count = sg->control_count;
             dg->rows = sg->rows;
+            dg->icon_id = sg->icon_id;
             LeewayUIPlacement *pl = (LeewayUIPlacement *)ArenaAlloc(a, sizeof(LeewayUIPlacement) * (sg->control_count ? sg->control_count : 1));
             if (!pl) goto fail;
             dg->controls = pl;

@@ -6,6 +6,8 @@
  */
 
 #include "precomp.h"
+#include <commctrl.h>
+#include "appsindex.h"
 
 /* Geometry at 96 dpi, measured on Windows 11 */
 enum
@@ -61,18 +63,80 @@ enum
     SM3_DOTS_X = 623,           /* page dots, a column centred on the grid height */
     SM3_DOT_D = 4,
     SM3_DOT_ACTIVE_D = 6,
-    SM3_DOT_GAP = 12
+    SM3_DOT_GAP = 12,
+
+    /* All apps page: the list fills the grid and Recommended area */
+    SM3_LIST_Y = 141,
+    SM3_LIST_X = 52,            /* hover fill; icons and headers start 12 px further in */
+    SM3_LIST_RIGHT = 590,
+    SM3_ROW_H = 36,
+    SM3_ROW_ICON = 24,
+    SM3_ROW_INDENT = 24,        /* children of an open folder */
+    SM3_SCROLL_X = 606,
+    SM3_SCROLL_W = 3,
+    SM3_JUMP_COLS = 4,
+    SM3_JUMP_W = 96,
+    SM3_JUMP_H = 56,
+    SM3_JUMP_CELLS = 28         /* &, #, A-Z */
 };
 
+#define WM_SM3_APPSCHANGED (WM_APP + 0x31)
+
+enum SM3ROWKIND { SM3R_HEADER, SM3R_APP, SM3R_FOLDER, SM3R_CHILD };
+
+/* One line of the All apps list; pEntry lives as long as the host's snapshot */
+struct SM3ROW
+{
+    int Kind;
+    WCHAR Group;
+    APPSINDEX_ENTRY *pEntry;
+};
+
+static WCHAR
+SM3JumpGroup(int iCell)
+{
+    if (iCell == 0)
+        return APPSINDEX_GROUP_SYMBOL;
+    if (iCell == 1)
+        return APPSINDEX_GROUP_DIGIT;
+    return (WCHAR)(L'A' + iCell - 2);
+}
+
 enum SM3ANIMPHASE { SM3A_NONE, SM3A_OPEN, SM3A_CLOSE };
-enum SM3HOT { SM3H_NONE, SM3H_ALLAPPS, SM3H_MORE, SM3H_POWER, SM3H_USER, SM3H_PIN0 = 100 /* + visible pin index */,
-              SM3H_RES0 = 1000 /* + search result index */ };
+enum SM3HOT
+{
+    SM3H_NONE, SM3H_ALLAPPS, SM3H_MORE, SM3H_POWER, SM3H_USER, SM3H_BACK,
+    SM3H_PIN0 = 100,        /* + visible pin index */
+    SM3H_JUMP0 = 5000,      /* + jump grid cell */
+    SM3H_ROW0 = 10000,      /* + All apps row */
+    SM3H_RES0 = 20000       /* + search result index */
+};
+
+static inline BOOL SM3IsPinHit(int iHit) { return iHit >= SM3H_PIN0 && iHit < SM3H_JUMP0; }
+static inline BOOL SM3IsJumpHit(int iHit) { return iHit >= SM3H_JUMP0 && iHit < SM3H_ROW0; }
+static inline BOOL SM3IsRowHit(int iHit) { return iHit >= SM3H_ROW0 && iHit < SM3H_RES0; }
 
 /* Search results: at most this many, the best match drawn large on top */
 enum { SM3_RESULTS_MAX = 18, SM3_RES_ROW_H = 36, SM3_RES_BEST_H = 64, SM3_RES_HEADER_H = 30 };
 
+
 /* Keyboard focus zones, in Tab order */
-enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER, SM3F_POWER };
+enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER, SM3F_POWER, SM3F_LIST };
+
+/* The pinned list a new profile starts with, in grid order */
+static const START_PIN_DEFAULT g_StartPinDefaults[] =
+{
+    { L"%SystemRoot%\\explorer.exe", IDS_SM3_PIN_EXPLORER },
+    { L"%SystemRoot%\\ImmersiveControlPanel\\systemsettings.exe", IDS_SM3_PIN_SETTINGS },
+    { L"%SystemRoot%\\system32\\control.exe", IDS_SM3_PIN_CONTROL },
+    { L"%SystemRoot%\\system32\\notepad.exe", IDS_SM3_PIN_NOTEPAD },
+    { L"%SystemRoot%\\system32\\calc.exe", IDS_SM3_PIN_CALC },
+    { L"%SystemRoot%\\system32\\mspaint.exe", IDS_SM3_PIN_PAINT },
+    { L"%SystemRoot%\\system32\\wordpad.exe", IDS_SM3_PIN_WORDPAD },
+    { L"%SystemRoot%\\system32\\cmd.exe", IDS_SM3_PIN_CMD },
+    { L"%SystemRoot%\\system32\\taskmgr.exe", IDS_SM3_PIN_TASKMGR },
+    { L"%SystemRoot%\\system32\\orosi_platform\\mplay32.exe", IDS_SM3_PIN_MPLAY },
+};
 
 /* One pinned program: its shortcut in the Start pinned list and what the cell shows */
 struct SM3PIN
@@ -237,6 +301,19 @@ public:
     CComPtr<IContextMenu2> m_ContextMenu2;  /* the pin's shell menu while it is up */
     CComPtr<IContextMenu3> m_ContextMenu3;
 
+    /* All apps page (the list comes from the index, built off the UI thread) */
+    CAppsIndex m_Apps;
+    CAppsSnapshot *m_pApps;     /* backs m_Rows */
+    CAtlArray<SM3ROW> m_Rows;
+    CAtlArray<CStringW> m_Expanded;     /* open folders, by path */
+    BOOL m_bAllApps;
+    BOOL m_bJump;
+    int m_iScroll;              /* pixels */
+    int m_iRowSel;
+    int m_iJumpSel;
+    RECT m_rcList;
+    HIMAGELIST m_himlLarge;
+
     CStartMenu3Wnd() :
         m_Tray(NULL), m_hwndTray(NULL), m_hwndEdit(NULL),
         m_hFontText(NULL), m_hFontHeader(NULL), m_hFontSmall(NULL),
@@ -244,8 +321,11 @@ public:
         m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
         m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM), m_iPage(0),
-        m_iFocus(SM3F_SEARCH), m_iSel(-1), m_bSearch(FALSE), m_bIndexFresh(FALSE), m_iResSel(-1)
+        m_iFocus(SM3F_SEARCH), m_iSel(-1), m_bSearch(FALSE), m_bIndexFresh(FALSE), m_iResSel(-1),
+        m_pApps(NULL), m_bAllApps(FALSE), m_bJump(FALSE), m_iScroll(0), m_iRowSel(-1), m_iJumpSel(0),
+        m_himlLarge(NULL)
     {
+        ZeroMemory(&m_rcList, sizeof(m_rcList));
         ZeroMemory(&m_rcGrid, sizeof(m_rcGrid));
         ZeroMemory(&m_size, sizeof(m_size));
         ZeroMemory(&m_ptFinal, sizeof(m_ptFinal));
@@ -371,6 +451,9 @@ public:
            is hit or painted as a cell */
         if (m_rcGrid.bottom > FromBottom(SM3_SEPARATOR_Y))
             m_rcGrid.bottom = FromBottom(SM3_SEPARATOR_Y);
+        SetRect(&m_rcList, Sc(SM3_LIST_X), Sc(SM3_LIST_Y), Sc(SM3_LIST_RIGHT), FromBottom(SM3_SEPARATOR_Y) - Sc(8));
+        if (m_rcList.bottom < m_rcList.top)
+            m_rcList.bottom = m_rcList.top;
 
         if (m_hwndEdit)
         {
@@ -457,6 +540,8 @@ public:
         m_ptFinal.y = y;
         m_iHot = SM3H_NONE;
         m_iPressed = SM3H_NONE;
+        m_bAllApps = FALSE;
+        m_bJump = FALSE;
 
         Layout();
         m_bIndexFresh = FALSE;
@@ -500,7 +585,454 @@ public:
         m_iPressed = SM3H_NONE;
         m_iFocus = SM3F_SEARCH;
         m_iSel = -1;
+        m_bAllApps = FALSE;
+        m_bJump = FALSE;
+        m_iRowSel = -1;
         EndSearch();
+    }
+
+    /* ---- All apps page ---------------------------------------------------------- */
+
+    VOID ReleaseApps()
+    {
+        m_Rows.SetCount(0);
+        if (m_pApps)
+        {
+            m_pApps->Release();
+            m_pApps = NULL;
+        }
+    }
+
+    BOOL IsExpanded(const APPSINDEX_ENTRY *pFolder) const
+    {
+        for (SIZE_T i = 0; i < m_Expanded.GetCount(); i++)
+        {
+            if (m_Expanded[i].CompareNoCase(pFolder->Path) == 0)
+                return TRUE;
+        }
+        return FALSE;
+    }
+
+    VOID AddRow(int Kind, WCHAR Group, APPSINDEX_ENTRY *pEntry)
+    {
+        SM3ROW Row = { Kind, Group, pEntry };
+        m_Rows.Add(Row);
+    }
+
+    /* Takes the newest build and lays out the rows: a header per group, then its
+       apps and folders, with the children of open folders under them */
+    VOID RefreshRows()
+    {
+        CStringW SelPath;
+        if (m_iRowSel >= 0 && (SIZE_T)m_iRowSel < m_Rows.GetCount() && m_Rows[m_iRowSel].pEntry)
+            SelPath = m_Rows[m_iRowSel].pEntry->Path;
+
+        CAppsSnapshot *pNew = m_Apps.AcquireSnapshot();
+        ReleaseApps();
+        m_pApps = pNew;
+        m_iRowSel = -1;
+        if (!m_pApps)
+            return;
+
+        WCHAR LastGroup = 0;
+        for (SIZE_T i = 0; i < m_pApps->Entries.GetCount(); i++)
+        {
+            APPSINDEX_ENTRY *p = m_pApps->Entries[i];
+            if (p->Group != LastGroup)
+            {
+                AddRow(SM3R_HEADER, p->Group, NULL);
+                LastGroup = p->Group;
+            }
+            AddRow(p->bFolder ? SM3R_FOLDER : SM3R_APP, p->Group, p);
+            if (p->bFolder && IsExpanded(p))
+            {
+                for (SIZE_T j = 0; j < p->Children.GetCount(); j++)
+                    AddRow(SM3R_CHILD, p->Group, p->Children[j]);
+            }
+        }
+
+        for (SIZE_T i = 0; !SelPath.IsEmpty() && i < m_Rows.GetCount(); i++)
+        {
+            if (m_Rows[i].pEntry && SelPath.CompareNoCase(m_Rows[i].pEntry->Path) == 0)
+            {
+                m_iRowSel = (int)i;
+                break;
+            }
+        }
+        ClampScroll();
+    }
+
+    int RowH() const { return Sc(SM3_ROW_H); }
+    int ListH() const { return m_rcList.bottom - m_rcList.top; }
+    int ContentH() const { return (int)m_Rows.GetCount() * RowH(); }
+
+    VOID ClampScroll()
+    {
+        int iMax = ContentH() - ListH();
+        if (m_iScroll > iMax)
+            m_iScroll = iMax;
+        if (m_iScroll < 0)
+            m_iScroll = 0;
+    }
+
+    RECT RowRect(int iRow) const
+    {
+        RECT rc = m_rcList;
+        rc.top = m_rcList.top + iRow * RowH() - m_iScroll;
+        rc.bottom = rc.top + RowH();
+        return rc;
+    }
+
+    VOID EnsureRowVisible(int iRow)
+    {
+        int yTop = iRow * RowH();
+        if (yTop < m_iScroll)
+            m_iScroll = yTop;
+        else if (yTop + RowH() > m_iScroll + ListH())
+            m_iScroll = yTop + RowH() - ListH();
+        ClampScroll();
+    }
+
+    VOID ShowAllApps(BOOL bKeyboard)
+    {
+        m_bAllApps = TRUE;
+        m_bJump = FALSE;
+        m_iScroll = 0;
+        m_iRowSel = -1;
+        m_iHot = SM3H_NONE;
+        RefreshRows();
+        if (bKeyboard && m_Rows.GetCount())
+        {
+            m_iFocus = SM3F_LIST;
+            m_iRowSel = 0;
+        }
+        else
+        {
+            m_iFocus = SM3F_SEARCH;
+            ::SetFocus(m_hwndEdit);
+        }
+        InvalidateRect(NULL, FALSE);
+    }
+
+    VOID ShowMain()
+    {
+        m_bAllApps = FALSE;
+        m_bJump = FALSE;
+        m_iRowSel = -1;
+        m_iHot = SM3H_NONE;
+        m_iFocus = SM3F_SEARCH;
+        ::SetFocus(m_hwndEdit);
+        InvalidateRect(NULL, FALSE);
+    }
+
+    BOOL GroupPresent(WCHAR Group) const
+    {
+        return m_pApps && m_pApps->FindGroup(Group) != (UINT)-1;
+    }
+
+    VOID OpenJump()
+    {
+        m_bJump = TRUE;
+        m_iJumpSel = 0;
+        for (int i = 0; i < SM3_JUMP_CELLS; i++)
+        {
+            if (m_iRowSel >= 0 && (SIZE_T)m_iRowSel < m_Rows.GetCount() &&
+                SM3JumpGroup(i) == m_Rows[m_iRowSel].Group)
+            {
+                m_iJumpSel = i;
+                break;
+            }
+        }
+        InvalidateRect(NULL, FALSE);
+    }
+
+    /* The chosen letter's header goes to the top of the list */
+    VOID JumpTo(int iCell)
+    {
+        WCHAR Group = SM3JumpGroup(iCell);
+        if (!GroupPresent(Group))
+            return;
+        m_bJump = FALSE;
+        for (SIZE_T i = 0; i < m_Rows.GetCount(); i++)
+        {
+            if (m_Rows[i].Kind == SM3R_HEADER && m_Rows[i].Group == Group)
+            {
+                m_iScroll = (int)i * RowH();
+                ClampScroll();
+                if (m_iFocus == SM3F_LIST)
+                    m_iRowSel = (int)i;
+                break;
+            }
+        }
+        InvalidateRect(NULL, FALSE);
+    }
+
+    RECT JumpRect(int iCell) const
+    {
+        int cRows = (SM3_JUMP_CELLS + SM3_JUMP_COLS - 1) / SM3_JUMP_COLS;
+        int x0 = (m_rcList.left + m_rcList.right - Sc(SM3_JUMP_COLS * SM3_JUMP_W)) / 2;
+        int y0 = m_rcList.top + (ListH() - Sc(cRows * SM3_JUMP_H)) / 2;
+        if (y0 < m_rcList.top)
+            y0 = m_rcList.top;
+        RECT rc;
+        rc.left = x0 + Sc((iCell % SM3_JUMP_COLS) * SM3_JUMP_W);
+        rc.top = y0 + Sc((iCell / SM3_JUMP_COLS) * SM3_JUMP_H);
+        rc.right = rc.left + Sc(SM3_JUMP_W);
+        rc.bottom = rc.top + Sc(SM3_JUMP_H);
+        return rc;
+    }
+
+    VOID ToggleFolder(int iRow)
+    {
+        CStringW Path = m_Rows[iRow].pEntry->Path;
+        BOOL bFound = FALSE;
+        for (SIZE_T i = 0; i < m_Expanded.GetCount(); i++)
+        {
+            if (m_Expanded[i].CompareNoCase(Path) == 0)
+            {
+                for (SIZE_T j = i + 1; j < m_Expanded.GetCount(); j++)
+                    m_Expanded[j - 1] = m_Expanded[j];
+                m_Expanded.SetCount(m_Expanded.GetCount() - 1);
+                bFound = TRUE;
+                break;
+            }
+        }
+        if (!bFound)
+            m_Expanded.Add(Path);
+        m_iRowSel = iRow;
+        RefreshRows();
+        if (m_iRowSel < 0)
+            m_iRowSel = iRow < (int)m_Rows.GetCount() ? iRow : (int)m_Rows.GetCount() - 1;
+        InvalidateRect(NULL, FALSE);
+    }
+
+    VOID ActivateRow(int iRow)
+    {
+        if (iRow < 0 || (SIZE_T)iRow >= m_Rows.GetCount())
+            return;
+        const SM3ROW &Row = m_Rows[iRow];
+        if (Row.Kind == SM3R_HEADER)
+        {
+            OpenJump();
+            return;
+        }
+        if (Row.Kind == SM3R_FOLDER)
+        {
+            ToggleFolder(iRow);
+            return;
+        }
+
+        WCHAR szPath[MAX_PATH];
+        StringCchCopyW(szPath, _countof(szPath), Row.pEntry->Path);
+        Hide();
+        if ((INT_PTR)ShellExecuteW(NULL, NULL, szPath, NULL, NULL, SW_SHOWNORMAL) > 32)
+            StartMenuUsage_SetLastUsed(SM2_RECENT_LINK_KEY, szPath);
+    }
+
+    VOID ScrollBy(int dy)
+    {
+        POINT pt;
+
+        m_iScroll += dy;
+        ClampScroll();
+        /* The row under a still cursor changes with the scroll */
+        if (m_bTracking && GetCursorPos(&pt) && ScreenToClient(&pt))
+            m_iHot = HitTest(pt);
+        InvalidateRect(NULL, FALSE);
+    }
+
+    /* Keys while the list or the jump grid has the focus; TRUE when taken */
+    BOOL OnListKey(UINT vk)
+    {
+        if (m_bJump)
+        {
+            switch (vk)
+            {
+                case VK_LEFT:  if (m_iJumpSel > 0) m_iJumpSel--; break;
+                case VK_RIGHT: if (m_iJumpSel + 1 < SM3_JUMP_CELLS) m_iJumpSel++; break;
+                case VK_UP:    if (m_iJumpSel >= SM3_JUMP_COLS) m_iJumpSel -= SM3_JUMP_COLS; break;
+                case VK_DOWN:  if (m_iJumpSel + SM3_JUMP_COLS < SM3_JUMP_CELLS) m_iJumpSel += SM3_JUMP_COLS; break;
+                case VK_RETURN:
+                case VK_SPACE:
+                    JumpTo(m_iJumpSel);
+                    break;
+                default:
+                    return FALSE;
+            }
+            InvalidateRect(NULL, FALSE);
+            return TRUE;
+        }
+
+        int cRows = (int)m_Rows.GetCount();
+        int cPage = ListH() / RowH();
+        if (cPage < 1)
+            cPage = 1;
+        if (cRows == 0)
+            return FALSE;
+        if (m_iRowSel < 0 || m_iRowSel >= cRows)
+            m_iRowSel = 0;
+
+        switch (vk)
+        {
+            case VK_UP:
+                if (m_iRowSel == 0)
+                {
+                    SetFocusZone(SM3F_SEARCH);
+                    ::SetFocus(m_hwndEdit);
+                    return TRUE;
+                }
+                m_iRowSel--;
+                break;
+            case VK_DOWN:
+                if (m_iRowSel + 1 < cRows)
+                    m_iRowSel++;
+                break;
+            case VK_PRIOR:
+                m_iRowSel = m_iRowSel > cPage ? m_iRowSel - cPage : 0;
+                break;
+            case VK_NEXT:
+                m_iRowSel = m_iRowSel + cPage < cRows ? m_iRowSel + cPage : cRows - 1;
+                break;
+            case VK_HOME:
+                m_iRowSel = 0;
+                break;
+            case VK_END:
+                m_iRowSel = cRows - 1;
+                break;
+            case VK_RIGHT:
+                if (m_Rows[m_iRowSel].Kind == SM3R_FOLDER && !IsExpanded(m_Rows[m_iRowSel].pEntry))
+                    ToggleFolder(m_iRowSel);
+                break;
+            case VK_LEFT:
+                while (m_iRowSel > 0 && m_Rows[m_iRowSel].Kind == SM3R_CHILD)
+                    m_iRowSel--;
+                if (m_Rows[m_iRowSel].Kind == SM3R_FOLDER && IsExpanded(m_Rows[m_iRowSel].pEntry))
+                    ToggleFolder(m_iRowSel);
+                break;
+            case VK_RETURN:
+            case VK_SPACE:
+                ActivateRow(m_iRowSel);
+                return TRUE;
+            default:
+                return FALSE;
+        }
+        EnsureRowVisible(m_iRowSel);
+        InvalidateRect(NULL, FALSE);
+        return TRUE;
+    }
+
+    VOID DrawRowIcon(HDC hdc, APPSINDEX_ENTRY *pEntry, int x, int y)
+    {
+        int iIcon = CAppsIndex::GetIconIndex(pEntry, TRUE);
+        if (iIcon < 0 || !m_himlLarge)
+            return;
+        /* The system list holds 32 px icons; the row shows them at 24 px */
+        HICON hIcon = ImageList_GetIcon(m_himlLarge, iIcon, ILD_NORMAL);
+        if (hIcon)
+        {
+            DrawIconEx(hdc, x, y, hIcon, Sc(SM3_ROW_ICON), Sc(SM3_ROW_ICON), 0, NULL, DI_NORMAL);
+            DestroyIcon(hIcon);
+        }
+    }
+
+    VOID FillHot(HDC hdc, const RECT &rc, BOOL bPressed)
+    {
+        HBRUSH hbr = CreateSolidBrush(bPressed ? g_SM3Pal.CellPressed : g_SM3Pal.CellHover);
+        HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+        HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
+        RoundRect(hdc, rc.left, rc.top, rc.right + 1, rc.bottom + 1, Sc(SM3_CELL_RADIUS) * 2, Sc(SM3_CELL_RADIUS) * 2);
+        SelectObject(hdc, hPenOld);
+        SelectObject(hdc, hbrOld);
+        DeleteObject(hbr);
+    }
+
+    VOID DrawFolderChevron(HDC hdc, const RECT &rc, BOOL bOpen)
+    {
+        int x = rc.right - Sc(24), cy = (rc.top + rc.bottom) / 2;
+        HPEN hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.Text);
+        HGDIOBJ hPenOld = SelectObject(hdc, hPen);
+        if (bOpen)
+        {
+            MoveToEx(hdc, x - Sc(4), cy + Sc(2), NULL);
+            LineTo(hdc, x, cy - Sc(2));
+            LineTo(hdc, x + Sc(5), cy + Sc(3));
+        }
+        else
+        {
+            MoveToEx(hdc, x - Sc(4), cy - Sc(2), NULL);
+            LineTo(hdc, x, cy + Sc(2));
+            LineTo(hdc, x + Sc(5), cy - Sc(3));
+        }
+        SelectObject(hdc, hPenOld);
+        DeleteObject(hPen);
+    }
+
+    VOID DrawAllApps(HDC hdc)
+    {
+        int iSaved = SaveDC(hdc);
+        IntersectClipRect(hdc, m_rcList.left, m_rcList.top, m_rcList.right, m_rcList.bottom);
+
+        if (m_bJump)
+        {
+            for (int i = 0; i < SM3_JUMP_CELLS; i++)
+            {
+                RECT rc = JumpRect(i);
+                BOOL bPresent = GroupPresent(SM3JumpGroup(i));
+                if (bPresent && (m_iHot == SM3H_JUMP0 + i || (m_iFocus == SM3F_LIST && m_iJumpSel == i)))
+                    FillHot(hdc, rc, m_iPressed == SM3H_JUMP0 + i);
+                WCHAR sz[2] = { SM3JumpGroup(i), 0 };
+                DrawTextAt(hdc, m_hFontHeader, bPresent ? g_SM3Pal.Text : g_SM3Pal.Cue, sz, &rc, DT_CENTER | DT_VCENTER);
+            }
+            RestoreDC(hdc, iSaved);
+            return;
+        }
+
+        int iFirst = m_iScroll / RowH();
+        int iLast = (m_iScroll + ListH()) / RowH();
+        for (int i = iFirst; i <= iLast && (SIZE_T)i < m_Rows.GetCount(); i++)
+        {
+            const SM3ROW &Row = m_Rows[i];
+            RECT rc = RowRect(i);
+            if (m_iHot == SM3H_ROW0 + i || (m_iFocus == SM3F_LIST && m_iRowSel == i))
+                FillHot(hdc, rc, m_iPressed == SM3H_ROW0 + i);
+
+            int x = rc.left + Sc(12);
+            if (Row.Kind == SM3R_HEADER)
+            {
+                WCHAR sz[2] = { Row.Group, 0 };
+                RECT rcText = { x, rc.top, rc.right, rc.bottom };
+                DrawTextAt(hdc, m_hFontHeader, g_SM3Pal.Text, sz, &rcText, DT_LEFT | DT_VCENTER);
+                continue;
+            }
+
+            if (Row.Kind == SM3R_CHILD)
+                x += Sc(SM3_ROW_INDENT);
+            DrawRowIcon(hdc, Row.pEntry, x, rc.top + (RowH() - Sc(SM3_ROW_ICON)) / 2);
+            RECT rcText = { x + Sc(SM3_ROW_ICON + 12), rc.top, rc.right - Sc(36), rc.bottom };
+            DrawTextAt(hdc, m_hFontText, g_SM3Pal.Text, Row.pEntry->Name, &rcText,
+                       DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+            if (Row.Kind == SM3R_FOLDER)
+                DrawFolderChevron(hdc, rc, IsExpanded(Row.pEntry));
+        }
+        RestoreDC(hdc, iSaved);
+
+        /* A thin scroll thumb while the list is longer than the page */
+        int cy = ContentH();
+        if (cy > ListH() && ListH() > 0)
+        {
+            int hThumb = MulDiv(ListH(), ListH(), cy);
+            if (hThumb < Sc(24))
+                hThumb = Sc(24);
+            int yThumb = m_rcList.top + MulDiv(m_iScroll, ListH() - hThumb, cy - ListH());
+            RECT rcThumb = { Sc(SM3_SCROLL_X), yThumb, Sc(SM3_SCROLL_X + SM3_SCROLL_W), yThumb + hThumb };
+            HBRUSH hbr = CreateSolidBrush(g_SM3Pal.Dot);
+            HGDIOBJ hbrOld = SelectObject(hdc, hbr);
+            HGDIOBJ hPenOld = SelectObject(hdc, GetStockObject(NULL_PEN));
+            RoundRect(hdc, rcThumb.left, rcThumb.top, rcThumb.right + 1, rcThumb.bottom + 1, Sc(3), Sc(3));
+            SelectObject(hdc, hPenOld);
+            SelectObject(hdc, hbrOld);
+            DeleteObject(hbr);
+        }
     }
 
     /* ---- Search results --------------------------------------------------------- */
@@ -579,6 +1111,9 @@ public:
             m_Results.Add(Ordered[i]);
 
         m_bSearch = TRUE;
+        m_bAllApps = FALSE;
+        m_bJump = FALSE;
+        m_iRowSel = -1;
         m_iResSel = m_Results.GetCount() ? 0 : -1;
         m_iFocus = SM3F_SEARCH;
         m_iHot = SM3H_NONE;
@@ -732,7 +1267,10 @@ public:
         FreePins();
         /* The policy that hides Pin to Start also hides the pinned section */
         if (!StartPin_IsDisabled())
+        {
+            StartPin_SeedDefaults(g_StartPinDefaults, _countof(g_StartPinDefaults));
             StartPin_Enum(AddPinCallback, (LPARAM)&m_Pins);
+        }
         if (m_iPage >= PageCount())
             m_iPage = PageCount() ? PageCount() - 1 : 0;
         if (IsWindow())
@@ -758,9 +1296,17 @@ public:
         int idx = m_iPage * PerPage() + iVisible;
         if (idx < 0 || (SIZE_T)idx >= m_Pins.GetCount())
             return;
+        WCHAR szPath[MAX_PATH];
+        StringCchCopyW(szPath, _countof(szPath), m_Pins[idx].szShortcut);
+        ShowItemContextMenu(szPath, ptScreen);
+    }
 
+    /* The shell menu of a pinned or listed item: Pin to Start, Pin to taskbar,
+       Open file location and the rest come from shell32 */
+    VOID ShowItemContextMenu(LPCWSTR pszPath, POINT ptScreen)
+    {
         CComHeapPtr<ITEMIDLIST> pidl;
-        if (FAILED(SHParseDisplayName(m_Pins[idx].szShortcut, NULL, &pidl, 0, NULL)))
+        if (FAILED(SHParseDisplayName(pszPath, NULL, &pidl, 0, NULL)))
             return;
         CComPtr<IShellFolder> Parent;
         PCUITEMID_CHILD pidlChild;
@@ -804,7 +1350,8 @@ public:
 
         WCHAR szVerb[64] = L"";
         Menu->GetCommandString(idCmd - idFirst, GCS_VERBW, NULL, (LPSTR)szVerb, _countof(szVerb));
-        if (lstrcmpiW(szVerb, L"startunpin") && lstrcmpiW(szVerb, L"taskbarpin") && lstrcmpiW(szVerb, L"taskbarunpin"))
+        if (lstrcmpiW(szVerb, L"startpin") && lstrcmpiW(szVerb, L"startunpin") &&
+            lstrcmpiW(szVerb, L"taskbarpin") && lstrcmpiW(szVerb, L"taskbarunpin"))
             Hide();
 
         CMINVOKECOMMANDINFOEX Info = { sizeof(Info) };
@@ -885,10 +1432,12 @@ public:
        reached with Right from the account */
     int NextFocusZone(int iZone, int dir) const
     {
-        static const int Order[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER };
+        static const int MainOrder[] = { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER };
+        static const int AppsOrder[] = { SM3F_SEARCH, SM3F_LIST, SM3F_ALLAPPS, SM3F_USER };
+        const int *Order = m_bAllApps ? AppsOrder : MainOrder;
         if (iZone == SM3F_POWER)
             iZone = SM3F_USER;
-        const int cZones = (int)_countof(Order);
+        const int cZones = m_bAllApps ? (int)_countof(AppsOrder) : (int)_countof(MainOrder);
         int i = 0;
 
         while (i < cZones && Order[i] != iZone)
@@ -897,6 +1446,8 @@ public:
         {
             i = (i + dir + cZones) % cZones;
             if (Order[i] == SM3F_PINS && VisibleCount() == 0)
+                continue;
+            if (Order[i] == SM3F_LIST && m_Rows.GetCount() == 0)
                 continue;
             if (Order[i] == SM3F_MORE && m_bClamped)
                 continue;
@@ -916,6 +1467,14 @@ public:
         else
         {
             m_iSel = -1;
+        }
+        if (iZone == SM3F_LIST && m_Rows.GetCount())
+        {
+            if (m_iRowSel < 0 || (SIZE_T)m_iRowSel >= m_Rows.GetCount())
+                m_iRowSel = m_iScroll / RowH();
+            if ((SIZE_T)m_iRowSel >= m_Rows.GetCount())
+                m_iRowSel = (int)m_Rows.GetCount() - 1;
+            EnsureRowVisible(m_iRowSel);
         }
         InvalidateRect(NULL, FALSE);
     }
@@ -998,7 +1557,19 @@ public:
         switch (vk)
         {
             case VK_ESCAPE:
-                Hide();
+                if (m_bJump)
+                {
+                    m_bJump = FALSE;
+                    InvalidateRect(NULL, FALSE);
+                }
+                else if (m_bAllApps)
+                {
+                    ShowMain();
+                }
+                else
+                {
+                    Hide();
+                }
                 return TRUE;
             case VK_TAB:
                 if (m_bSearch)
@@ -1011,7 +1582,16 @@ public:
                     return FALSE;
                 /* fall through */
             case VK_APPS:
-                if (m_iFocus == SM3F_PINS && m_iSel >= 0 && m_iSel < VisibleCount())
+                if (m_iFocus == SM3F_LIST && !m_bJump && m_iRowSel >= 0 && (SIZE_T)m_iRowSel < m_Rows.GetCount() &&
+                    m_Rows[m_iRowSel].pEntry && m_Rows[m_iRowSel].Kind != SM3R_FOLDER)
+                {
+                    RECT rc = RowRect(m_iRowSel);
+                    POINT pt = { rc.left + Sc(SM3_ROW_ICON + 24), (rc.top + rc.bottom) / 2 };
+                    ClientToScreen(&pt);
+                    CStringW Path = m_Rows[m_iRowSel].pEntry->Path;
+                    ShowItemContextMenu(Path, pt);
+                }
+                else if (m_iFocus == SM3F_PINS && m_iSel >= 0 && m_iSel < VisibleCount())
                 {
                     RECT rc = CellRect(m_iSel);
                     POINT pt = { (rc.left + rc.right) / 2, rc.top + Sc(SM3_CELL_LABEL_Y) };
@@ -1050,6 +1630,9 @@ public:
             return FALSE;
         }
 
+        if (m_iFocus == SM3F_LIST)
+            return OnListKey(vk);
+
         BOOL bPins = (m_iFocus == SM3F_PINS);
         switch (vk)
         {
@@ -1087,7 +1670,12 @@ public:
                     LaunchPin(m_iSel);
                 else if (m_iFocus == SM3F_POWER)
                     ShowPowerMenu();
-                /* All apps and the account come with their own phases */
+                else if (m_iFocus == SM3F_ALLAPPS && m_bAllApps)
+                    ShowMain();
+                else if (m_iFocus == SM3F_ALLAPPS)
+                    ShowAllApps(TRUE);
+                else if (m_iFocus == SM3F_USER)
+                    ShowUserMenu();
                 return TRUE;
         }
         return FALSE;
@@ -1103,6 +1691,18 @@ public:
                 if (m_bSearch || m_iSel < 0 || m_iSel >= VisibleCount())
                     return;
                 rc = CellRect(m_iSel);
+                break;
+            case SM3F_LIST:
+                if (m_bJump)
+                {
+                    rc = JumpRect(m_iJumpSel);
+                    break;
+                }
+                if (m_iRowSel < 0 || (SIZE_T)m_iRowSel >= m_Rows.GetCount())
+                    return;
+                rc = RowRect(m_iRowSel);
+                if (rc.top < m_rcList.top || rc.bottom > m_rcList.bottom)
+                    return;
                 break;
             case SM3F_ALLAPPS:
                 rc = m_rcAllApps;
@@ -1142,6 +1742,33 @@ public:
             {
                 if (PtInRect(&m_ResRects[i], pt))
                     return SM3H_RES0 + (int)i;
+            }
+            if (PtInRect(&m_rcPower, pt))
+                return SM3H_POWER;
+            if (PtInRect(&m_rcUser, pt) || PtInRect(&m_rcName, pt))
+                return SM3H_USER;
+            return SM3H_NONE;
+        }
+        if (m_bAllApps)
+        {
+            if (PtInRect(&m_rcAllApps, pt))
+                return SM3H_BACK;
+            if (PtInRect(&m_rcList, pt))
+            {
+                if (m_bJump)
+                {
+                    for (int i = 0; i < SM3_JUMP_CELLS; i++)
+                    {
+                        RECT rc = JumpRect(i);
+                        if (PtInRect(&rc, pt))
+                            return GroupPresent(SM3JumpGroup(i)) ? SM3H_JUMP0 + i : SM3H_NONE;
+                    }
+                    return SM3H_NONE;
+                }
+                int iRow = (pt.y - m_rcList.top + m_iScroll) / RowH();
+                if (iRow >= 0 && (SIZE_T)iRow < m_Rows.GetCount())
+                    return SM3H_ROW0 + iRow;
+                return SM3H_NONE;
             }
             if (PtInRect(&m_rcPower, pt))
                 return SM3H_POWER;
@@ -1210,6 +1837,52 @@ public:
         }
     }
 
+    /* The account flyout: account settings, then lock and sign out */
+    VOID ShowUserMenu()
+    {
+        enum { SM3U_ACCOUNT = 0x100 };
+        HMENU hMenu = CreatePopupMenu();
+        if (!hMenu)
+            return;
+
+        AppendMenuW(hMenu, MF_STRING, SM3U_ACCOUNT, SM2Str(IDS_SM3_ACCOUNTSETTINGS));
+        AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+        if (StartMenuPower_IsCommandAllowed(SM2F_LOCK))
+            AppendMenuW(hMenu, MF_STRING, SM2F_LOCK, SM2Str(IDS_SM2_LOCK));
+        if (StartMenuPower_IsCommandAllowed(SM2F_LOGOFF))
+            AppendMenuW(hMenu, MF_STRING, SM2F_LOGOFF, SM2Str(IDS_SM3_SIGNOUT));
+
+        POINT pt = { m_rcUser.left, m_rcUser.top };
+        ClientToScreen(&pt);
+
+        m_bInMenu = TRUE;
+        int nCmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_NONOTIFY,
+                                  pt.x, pt.y, 0, m_hWnd, NULL);
+        m_bInMenu = FALSE;
+        DestroyMenu(hMenu);
+
+        if (m_bDestroyPending)
+        {
+            StartMenu3DestroyInstance(this);
+            return;
+        }
+
+        if (nCmd == SM3U_ACCOUNT)
+        {
+            Hide();
+            ShellExecuteW(NULL, NULL, L"ms-settings:yourinfo", NULL, NULL, SW_SHOWNORMAL);
+        }
+        else if (nCmd)
+        {
+            Hide();
+            StartMenuPower_DoCommand(m_hwndTray, nCmd);
+        }
+        else if (::GetForegroundWindow() != m_hWnd)
+        {
+            Hide();
+        }
+    }
+
     /* Painting */
 
     VOID DrawTextAt(HDC hdc, HFONT hFont, COLORREF cr, LPCWSTR psz, const RECT *prc, UINT uFmt)
@@ -1250,7 +1923,7 @@ public:
     }
 
     /* The small "text >" buttons on the section header lines (All apps, More) */
-    VOID DrawChevronButton(HDC hdc, const RECT &rcButton, UINT idsText, BOOL bHot)
+    VOID DrawChevronButton(HDC hdc, const RECT &rcButton, UINT idsText, BOOL bHot, BOOL bBack = FALSE)
     {
         HPEN hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.ButtonBorder);
         HBRUSH hbr = CreateSolidBrush(bHot ? g_SM3Pal.HotFill : g_SM3Pal.ButtonFill);
@@ -1263,18 +1936,28 @@ public:
         DeleteObject(hPen);
 
         RECT rc = rcButton;
-        rc.left += Sc(12);
-        rc.right -= Sc(20);
+        rc.left += Sc(bBack ? 24 : 12);
+        rc.right -= Sc(bBack ? 8 : 20);
         DrawTextAt(hdc, m_hFontSmall, g_SM3Pal.Text, SM2Str(idsText), &rc, DT_LEFT | DT_VCENTER);
 
-        /* Chevron */
-        int x = rcButton.right - Sc(14);
+        /* Chevron: after the text, or before it on Back */
         int cy = (rcButton.top + rcButton.bottom) / 2;
         hPen = CreatePen(PS_SOLID, 1, g_SM3Pal.Text);
         hPenOld = SelectObject(hdc, hPen);
-        MoveToEx(hdc, x, cy - Sc(4), NULL);
-        LineTo(hdc, x + Sc(4), cy);
-        LineTo(hdc, x - 1, cy + Sc(5));
+        if (bBack)
+        {
+            int x = rcButton.left + Sc(14);
+            MoveToEx(hdc, x, cy - Sc(4), NULL);
+            LineTo(hdc, x - Sc(4), cy);
+            LineTo(hdc, x + 1, cy + Sc(5));
+        }
+        else
+        {
+            int x = rcButton.right - Sc(14);
+            MoveToEx(hdc, x, cy - Sc(4), NULL);
+            LineTo(hdc, x + Sc(4), cy);
+            LineTo(hdc, x - 1, cy + Sc(5));
+        }
         SelectObject(hdc, hPenOld);
         DeleteObject(hPen);
     }
@@ -1397,6 +2080,14 @@ public:
     {
         RECT rcText;
         SetRect(&rcText, Sc(SM3_HEADER_X), Sc(SM3_PINNED_Y) - Sc(4), m_rcAllApps.left, Sc(SM3_PINNED_Y) + Sc(18));
+        if (m_bAllApps)
+        {
+            DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_ALLAPPS), &rcText, DT_LEFT | DT_TOP);
+            DrawChevronButton(hdcMem, m_rcAllApps, IDS_SM3_BACK, m_iHot == SM3H_BACK, TRUE);
+            DrawAllApps(hdcMem);
+            return;
+        }
+
         DrawTextAt(hdcMem, m_hFontHeader, g_SM3Pal.Text, SM2Str(IDS_SM3_PINNED), &rcText, DT_LEFT | DT_TOP);
 
         /* Recommended: on the reference the section stays empty, header and More
@@ -1496,6 +2187,28 @@ public:
         Layout();
         ApplyRegion();
         ReloadPins();
+
+        SHFILEINFOW sfi = { 0 };
+        WCHAR szWindows[MAX_PATH];
+        if (!GetWindowsDirectoryW(szWindows, _countof(szWindows)))
+            StringCchCopyW(szWindows, _countof(szWindows), L"C:\\");
+        m_himlLarge = (HIMAGELIST)SHGetFileInfoW(szWindows, 0, &sfi, sizeof(sfi), SHGFI_SYSICONINDEX | SHGFI_LARGEICON);
+        m_Apps.Initialize(m_hWnd, WM_SM3_APPSCHANGED);
+        return 0;
+    }
+
+    /* A newer build of the index: the open page takes it, a hidden one waits */
+    LRESULT OnAppsChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        if (m_bAllApps)
+        {
+            RefreshRows();
+            InvalidateRect(NULL, FALSE);
+        }
+        else
+        {
+            ReleaseApps();
+        }
         return 0;
     }
 
@@ -1509,6 +2222,8 @@ public:
         }
         DestroyFonts();
         FreePins();
+        ReleaseApps();
+        m_Apps.Shutdown();
         return 0;
     }
 
@@ -1629,11 +2344,18 @@ public:
             m_iResSel = m_iPressed - SM3H_RES0;
             InvalidateRect(NULL, FALSE);
         }
-        else if (m_iPressed >= SM3H_PIN0)
+        else if (SM3IsPinHit(m_iPressed))
         {
             m_iFocus = SM3F_PINS;
             m_iSel = m_iPressed - SM3H_PIN0;
         }
+        else if (SM3IsRowHit(m_iPressed))
+        {
+            m_iFocus = SM3F_LIST;
+            m_iRowSel = m_iPressed - SM3H_ROW0;
+        }
+        if (m_iPressed != SM3H_NONE)
+            InvalidateRect(NULL, FALSE);
         return 0;
     }
 
@@ -1647,13 +2369,24 @@ public:
         if (iHit != iPressed)
             return 0;
 
-        /* The All apps page and the account flyout come with their own phases */
         if (iHit >= SM3H_RES0)
             LaunchResult(iHit - SM3H_RES0);
-        else if (iHit >= SM3H_PIN0)
+        else if (SM3IsPinHit(iHit))
             LaunchPin(iHit - SM3H_PIN0);
+        else if (SM3IsRowHit(iHit))
+            ActivateRow(iHit - SM3H_ROW0);
+        else if (SM3IsJumpHit(iHit))
+            JumpTo(iHit - SM3H_JUMP0);
+        else if (iHit == SM3H_ALLAPPS)
+            ShowAllApps(FALSE);
+        else if (iHit == SM3H_BACK)
+            ShowMain();
         else if (iHit == SM3H_POWER)
             ShowPowerMenu();
+        else if (iHit == SM3H_USER)
+            ShowUserMenu();
+        else
+            InvalidateRect(NULL, FALSE);
         return 0;
     }
 
@@ -1662,18 +2395,36 @@ public:
         POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
         int iHit = HitTest(pt);
 
-        if (iHit >= SM3H_PIN0 && iHit < SM3H_RES0)
+        if (SM3IsPinHit(iHit))
         {
             ClientToScreen(&pt);
             ShowPinContextMenu(iHit - SM3H_PIN0, pt);
+        }
+        else if (SM3IsRowHit(iHit))
+        {
+            const SM3ROW &Row = m_Rows[iHit - SM3H_ROW0];
+            if (Row.pEntry && Row.Kind != SM3R_FOLDER)
+            {
+                /* The menu can rebuild the rows (a pin change), so it gets its own copy */
+                CStringW Path = Row.pEntry->Path;
+                ClientToScreen(&pt);
+                ShowItemContextMenu(Path, pt);
+            }
         }
         return 0;
     }
 
     LRESULT OnMouseWheel(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
-        if (!m_bSearch)
-            TurnPage(GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
+        if (m_bSearch)
+            return 0;
+        if (m_bAllApps)
+        {
+            if (!m_bJump)
+                ScrollBy(-MulDiv(GET_WHEEL_DELTA_WPARAM(wParam), 3 * RowH(), WHEEL_DELTA));
+            return 0;
+        }
+        TurnPage(GET_WHEEL_DELTA_WPARAM(wParam) < 0 ? 1 : -1);
         return 0;
     }
 
@@ -1752,6 +2503,7 @@ public:
         MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColorEdit)
         COMMAND_HANDLER(SM3_IDC_SEARCH, EN_CHANGE, OnSearchChange)
         MESSAGE_HANDLER(WM_CLOSE, OnClose)
+        MESSAGE_HANDLER(WM_SM3_APPSCHANGED, OnAppsChanged)
     END_MSG_MAP()
 };
 

@@ -141,6 +141,7 @@ BOOL FASTCALL IntIsUpdateLayeredWindow(PWND pWnd);
 /* Redirection surface for a window (NULL when composition is off or the window
  * is not redirected — callers then fall back to the primary). */
 PSURFACE IntCompositionGetRedirectSurface(_In_ PWND Wnd);
+BOOL IntCompositionIsInRedirectedWindow(_In_ PWND Wnd);
 
 /* Redirect a window DC into its top-level ancestor's backing surface (no-op
  * when composition is off). DcxFlags/hrgnClip are the owning DCE's — they pick

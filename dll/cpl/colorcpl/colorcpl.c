@@ -1218,8 +1218,8 @@ RegisteredProfileInUse(HKEY hRoot, PCWSTR pszFile)
     return bFound;
 }
 
-/* The refusal message when a device or a system color default uses this profile, in this user's settings
-   or the system's; 0 when it is free to remove */
+/* IDS_IN_USE when a device uses this profile, IDS_REMOVE_DEFAULT when it is a system color default
+   (removal then only needs a stronger confirm), in this user's settings or the system's; else 0 */
 static UINT
 ProfileInUse(PCWSTR pszFile)
 {
@@ -1247,7 +1247,7 @@ ProfileInUse(PCWSTR pszFile)
     }
     if (RegisteredProfileInUse(HKEY_LOCAL_MACHINE, pszFile) ||
         RegisteredProfileInUse(HKEY_CURRENT_USER, pszFile) || WcsDefaultInUse(pszFile))
-        return IDS_IN_USE_DEFAULT;
+        return IDS_REMOVE_DEFAULT;
     return 0;
 }
 
@@ -1265,12 +1265,12 @@ RemoveProfile(HWND hDlg)
     if (!*szFile)
         return;
     idInUse = ProfileInUse(szFile);
-    if (idInUse)
+    if (idInUse == IDS_IN_USE)
     {
-        MessageRes(hDlg, idInUse, MB_OK | MB_ICONINFORMATION);
+        MessageRes(hDlg, IDS_IN_USE, MB_OK | MB_ICONINFORMATION);
         return;
     }
-    if (MessageRes(hDlg, IDS_REMOVE_CONFIRM, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+    if (MessageRes(hDlg, idInUse ? idInUse : IDS_REMOVE_CONFIRM, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
         return;
     if (!ProfilePath(szFile, szPath, _countof(szPath)) || !UninstallColorProfileW(NULL, szPath, TRUE))
         MessageRes(hDlg, IDS_ERR_REMOVE, MB_OK | MB_ICONERROR);

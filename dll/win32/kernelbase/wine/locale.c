@@ -641,12 +641,19 @@ static const struct geo_id *find_geo_name_entry( const WCHAR *name )
 }
 
 
+#ifdef __REACTOS__
+static void refresh_user_locale(void);
+#endif
+
 static const NLS_LOCALE_DATA *get_locale_by_name( const WCHAR *name, LCID *lcid )
 {
     const NLS_LOCALE_LCNAME_INDEX *entry;
 
     if (name == LOCALE_NAME_USER_DEFAULT)
     {
+#ifdef __REACTOS__
+        refresh_user_locale();
+#endif
         *lcid = user_lcid;
         return user_locale;
     }
@@ -728,6 +735,9 @@ const NLS_LOCALE_DATA * WINAPI NlsValidateLocale( LCID *lcid, ULONG flags )
     const NLS_LOCALE_LCID_INDEX *entry;
     const NLS_LOCALE_DATA *locale;
 
+#ifdef __REACTOS__
+    refresh_user_locale();
+#endif
     switch (*lcid)
     {
     case LOCALE_SYSTEM_DEFAULT:
@@ -749,6 +759,30 @@ const NLS_LOCALE_DATA * WINAPI NlsValidateLocale( LCID *lcid, ULONG flags )
         return locale;
     }
 }
+
+#ifdef __REACTOS__
+/* The session's user locale changes at sign-in and sign-out (winlogon sets it from the
+ * profile). A process that outlives that, such as the logon UI, must follow it instead of
+ * keeping the locale it started with: otherwise it mixes the new user's format overrides
+ * from the registry with the old locale's day and month names. */
+static void refresh_user_locale(void)
+{
+    static LCID session_lcid;
+    const NLS_LOCALE_DATA *locale;
+    LCID lcid;
+
+    if (NtQueryDefaultLocale( TRUE, &lcid ) || lcid == session_lcid) return;
+    session_lcid = lcid;
+    if (lcid == LOCALE_NEUTRAL || lcid == LOCALE_USER_DEFAULT || lcid == LOCALE_SYSTEM_DEFAULT ||
+        lcid == LOCALE_CUSTOM_DEFAULT || lcid == LOCALE_CUSTOM_UNSPECIFIED || lcid == LOCALE_CUSTOM_UI_DEFAULT)
+        return;
+    /* session_lcid is already set, so this nested call does not come back here */
+    if (!(locale = NlsValidateLocale( &lcid, 0 )) || locale == user_locale) return;
+    user_locale = locale;
+    user_lcid = locale->ilanguage;
+    if (user_lcid == LOCALE_CUSTOM_UNSPECIFIED) user_lcid = LOCALE_CUSTOM_DEFAULT;
+}
+#endif
 
 
 static int locale_return_data( const WCHAR *data, int datalen, LCTYPE type, WCHAR *buffer, int len )

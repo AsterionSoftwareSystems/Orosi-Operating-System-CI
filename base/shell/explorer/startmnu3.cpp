@@ -235,23 +235,6 @@ SM3EaseIn(double t)
     return t * t * t;
 }
 
-/* On a centred taskbar the reference centres the menu on the monitor; the Start
-   button always stays under the menu. On a left taskbar the menu opens at the button. */
-static int
-SM3AnchorX(const RECT *prcMonitor, const RECT *prcBtn, int w, BOOL bCentered)
-{
-    int x;
-
-    if (!bCentered)
-        return prcBtn->left;
-    x = (prcMonitor->left + prcMonitor->right - w) / 2;
-    if (x > prcBtn->left)
-        x = prcBtn->left;
-    if (x + w < prcBtn->right)
-        x = prcBtn->right - w;
-    return x;
-}
-
 typedef CWinTraits<WS_POPUP | WS_CLIPCHILDREN,
                    WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED> CStartMenu3Traits;
 
@@ -507,14 +490,13 @@ public:
         m_size.cx = w;
         m_size.cy = h;
         ApplyRegion();
-        BOOL bCentered = IsTaskbarCentered();
         int x, y;
         m_dxSlide = 0;
         m_dySlide = 0;
         switch (uPos)
         {
             case ABE_TOP:
-                x = SM3AnchorX(&mi.rcMonitor, prcBtn, w, bCentered);
+                x = StartMenu_AnchorX(prcBtn, w);
                 y = prcBtn->bottom + gap;
                 m_dySlide = -Sc(SM3_SLIDE);
                 break;
@@ -529,7 +511,7 @@ public:
                 m_dxSlide = Sc(SM3_SLIDE);
                 break;
             default:
-                x = SM3AnchorX(&mi.rcMonitor, prcBtn, w, bCentered);
+                x = StartMenu_AnchorX(prcBtn, w);
                 y = prcBtn->top - gap - h;
                 m_dySlide = Sc(SM3_SLIDE);
                 break;

@@ -2967,10 +2967,23 @@ ChangePos:
         return x > 0 ? x : 0;
     }
 
+    /* The group re-centres as task buttons come and go; a Start menu left open over the
+       old button position is closed, as a window taking the focus would close it */
     LRESULT OnTaskButtonsChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
-        if (m_bCentered && IsPosHorizontal())
-            AlignControls(NULL);
+        RECT rcBefore = { 0 }, rcAfter = { 0 };
+        HWND hwndPrimary;
+
+        if (!m_bCentered || !IsPosHorizontal())
+            return 0;
+        m_StartButton.GetWindowRect(&rcBefore);
+        AlignControls(NULL);
+        m_StartButton.GetWindowRect(&rcAfter);
+        if (EqualRect(&rcBefore, &rcAfter))
+            return 0;
+        hwndPrimary = m_bSecondary ? TrayManager_GetPrimaryTrayWindow() : m_hWnd;
+        if (hwndPrimary)
+            ::SendMessageW(hwndPrimary, TWM_OPENSTARTMENUAT, 0, 0);
         return 0;
     }
 
@@ -4444,14 +4457,15 @@ HandleTrayContextMenu:
         return TRUE;
     }
 
-    /* A secondary taskbar's Start button: wParam is its edge, lParam its screen rect */
+    /* A secondary taskbar's Start button: wParam is its edge, lParam its screen rect.
+       Without a rect the menu only closes, for a button that moved under it. */
     LRESULT OnOpenStartMenuAt(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         if (!m_StartMenuHost)
             return FALSE;
         if (m_StartMenuHost->IsVisible())
             HideStartMenu();
-        else
+        else if (lParam)
             m_StartMenuHost->Popup((const RECT *)lParam, (UINT)wParam);
         return TRUE;
     }

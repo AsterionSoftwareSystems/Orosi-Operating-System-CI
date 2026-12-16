@@ -30,6 +30,7 @@ Examples:\n\
      cmdkey /delete /ras\n"
     IDS_ERR_SYNTAX "\nThe command line parameters are incorrect.\n"
     IDS_ERR_NEED_USER "\nCMDKEY: This command requires the /U parameter and a username\n\t  or the /smartcard parameter with a smart card.\n"
+    IDS_ERR_CERT_UNSUPPORTED "\nCMDKEY: This system cannot store smart card certificate credentials yet.\n"
     IDS_ADDED "\nCMDKEY: Credential added successfully.\n"
     IDS_DELETED "\nCMDKEY: Credential deleted successfully.\n"
     IDS_NO_SMARTCARD "\nCMDKEY: No smart card certificate is available for this credential.\n"

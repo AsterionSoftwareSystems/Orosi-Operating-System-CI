@@ -7,6 +7,7 @@
 #define IDS_NO_SMARTCARD             104
 #define IDS_PROMPT_PASSWORD          105
 #define IDS_ERR_NEED_USER            106
+#define IDS_ERR_CERT_UNSUPPORTED     107
 #define IDS_LIST_HEADER              110
 #define IDS_LIST_HEADER_TARGET       111
 #define IDS_LIST_NONE                112

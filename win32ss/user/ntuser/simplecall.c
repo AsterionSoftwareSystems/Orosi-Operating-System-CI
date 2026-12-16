@@ -169,12 +169,8 @@ NtUserCallNoParam(DWORD Routine)
             break;
 
         case NOPARAM_ROUTINE_ROS_ISDEFAULTSYSCOLORS:
-        {
-            PPROCESSINFO ppi = PsGetCurrentProcessWin32Process();
-
-            Result = ppi && (ppi->W32PF_flags & W32PF_DEFAULTSYSCOLORS);
+            Result = IntUsesDefaultSysColors();
             break;
-        }
 
         case NOPARAM_ROUTINE_ROS_GETCURRENTHOOK:
         {

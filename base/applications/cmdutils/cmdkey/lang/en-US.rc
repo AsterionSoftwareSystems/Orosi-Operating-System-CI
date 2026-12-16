@@ -2,31 +2,38 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
 STRINGTABLE
 BEGIN
-    IDS_USAGE "Creates, lists and deletes stored user names and passwords.\n\
+    IDS_USAGE "\nCreates, displays, and deletes stored user names and passwords.\n\
 \n\
-CMDKEY [{/add | /generic}:targetname {/smartcard | /user:username {/pass{:password}}} | /delete:targetname | /list{:targetname}]\n\
+The syntax of this command is:\n\
+\n\
+CMDKEY [{/add | /generic}:targetname {/smartcard | /user:username {/pass{:password}}} | /delete{:targetname | /ras} | /list{:targetname}]\n\
 \n\
 Examples:\n\
 \n\
-  List the stored credentials:\n\
+  To list available credentials:\n\
      cmdkey /list\n\
      cmdkey /list:targetname\n\
 \n\
-  Create a domain credential:\n\
+  To create domain credentials:\n\
      cmdkey /add:targetname /user:username /pass:password\n\
      cmdkey /add:targetname /user:username /pass\n\
      cmdkey /add:targetname /user:username\n\
      cmdkey /add:targetname /smartcard\n\
 \n\
-  Create a generic credential:\n\
-     use /generic in place of /add\n\
+  To create generic credentials:\n\
+     The /add switch may be replaced by /generic to create generic credentials\n\
 \n\
-  Delete a credential:\n\
-     cmdkey /delete:targetname\n"
-    IDS_ERR_SYNTAX "The command line parameters are incorrect.\n"
-    IDS_ADDED "CMDKEY: Credential added successfully.\n"
-    IDS_DELETED "CMDKEY: Credential deleted successfully.\n"
-    IDS_NO_SMARTCARD "CMDKEY: No smart card certificate is available for this credential.\n"
+  To delete existing credentials:\n\
+     cmdkey /delete:targetname\n\
+\n\
+  To delete RAS credentials:\n\
+     cmdkey /delete /ras\n"
+    IDS_ERR_SYNTAX "\nThe command line parameters are incorrect.\n"
+    IDS_ERR_NEED_USER "\nCMDKEY: This command requires the /U parameter and a username\n\t  or the /smartcard parameter with a smart card.\n"
+    IDS_ERR_CERT_UNSUPPORTED "\nCMDKEY: This system cannot store smart card certificate credentials yet.\n"
+    IDS_ADDED "\nCMDKEY: Credential added successfully.\n"
+    IDS_DELETED "\nCMDKEY: Credential deleted successfully.\n"
+    IDS_NO_SMARTCARD "\nCMDKEY: No smart card certificate is available for this credential.\n"
     IDS_PROMPT_PASSWORD "Enter the password for '%s' to connect to '%s': "
     IDS_LIST_HEADER "\nCurrently stored credentials:\n\n"
     IDS_LIST_HEADER_TARGET "\nCurrently stored credentials for %s:\n\n"
@@ -41,5 +48,6 @@ Examples:\n\
     IDS_TYPE_DOMAIN_CERTIFICATE "Domain Certificate"
     IDS_TYPE_DOMAIN_VISIBLE "Domain Visible Password"
     IDS_TYPE_GENERIC_CERTIFICATE "Generic Certificate"
+    IDS_TYPE_DOMAIN_EXTENDED "Domain Extended Credentials"
     IDS_TYPE_UNKNOWN "Unknown"
 END

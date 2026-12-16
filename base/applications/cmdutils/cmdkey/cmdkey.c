@@ -9,6 +9,7 @@
 #include <wchar.h>
 #include <windows.h>
 #include <wincred.h>
+#include <wincrypt.h>
 #include <strsafe.h>
 #include <conutils.h>
 
@@ -16,6 +17,11 @@
 
 #define PREFIX_GENERIC L"LegacyGeneric:target="
 #define PREFIX_DOMAIN  L"Domain:target="
+#define RAS_TARGET     L"*Session"
+
+#ifndef CRED_TYPE_DOMAIN_EXTENDED
+#define CRED_TYPE_DOMAIN_EXTENDED 6
+#endif
 
 enum CMDKEY_ACTION { ACT_NONE, ACT_ADD, ACT_GENERIC, ACT_DELETE, ACT_LIST };
 enum TARGET_KIND { KIND_ANY, KIND_GENERIC, KIND_DOMAIN };
@@ -25,6 +31,7 @@ static const DWORD kDomainTypes[] =
     CRED_TYPE_DOMAIN_PASSWORD,
     CRED_TYPE_DOMAIN_CERTIFICATE,
     CRED_TYPE_DOMAIN_VISIBLE_PASSWORD,
+    CRED_TYPE_DOMAIN_EXTENDED,
 };
 
 static LPCWSTR
@@ -46,7 +53,7 @@ SwitchValue(LPCWSTR arg, LPCWSTR name)
 static void
 PrintError(DWORD error)
 {
-    ConPuts(StdOut, L"CMDKEY: ");
+    ConPuts(StdOut, L"\nCMDKEY: ");
     ConMsgPuts(StdOut, FORMAT_MESSAGE_FROM_SYSTEM, NULL, error, LANG_USER_DEFAULT);
 }
 
@@ -86,6 +93,7 @@ TypeStringId(DWORD type)
         case CRED_TYPE_DOMAIN_CERTIFICATE:      return IDS_TYPE_DOMAIN_CERTIFICATE;
         case CRED_TYPE_DOMAIN_VISIBLE_PASSWORD: return IDS_TYPE_DOMAIN_VISIBLE;
         case CRED_TYPE_GENERIC_CERTIFICATE:     return IDS_TYPE_GENERIC_CERTIFICATE;
+        case CRED_TYPE_DOMAIN_EXTENDED:         return IDS_TYPE_DOMAIN_EXTENDED;
         default:                                return IDS_TYPE_UNKNOWN;
     }
 }
@@ -132,7 +140,7 @@ ListCredentials(LPCWSTR filter)
         }
 
         ConResPrintf(StdOut, IDS_LIST_TARGET,
-                     IsGenericType(cred->Type) ? PREFIX_GENERIC : PREFIX_DOMAIN,
+                     name ? L"" : (IsGenericType(cred->Type) ? PREFIX_GENERIC : PREFIX_DOMAIN),
                      cred->TargetName);
         ConResPuts(StdOut, IDS_LIST_TYPE);
         ConResPuts(StdOut, TypeStringId(cred->Type));
@@ -231,6 +239,95 @@ cleanup:
     return result;
 }
 
+static BOOL
+IsSmartCardCertificate(PCCERT_CONTEXT cert)
+{
+    CRYPT_KEY_PROV_INFO *info;
+    DWORD size = 0;
+    BOOL result = FALSE;
+
+    if (!CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, NULL, &size))
+        return FALSE;
+    info = HeapAlloc(GetProcessHeap(), 0, size);
+    if (!info)
+        return FALSE;
+    if (CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, info, &size) && info->pwszProvName)
+        result = wcsstr(info->pwszProvName, L"Smart Card") != NULL;
+    HeapFree(GetProcessHeap(), 0, info);
+    return result;
+}
+
+/* TODO: untested without a reader; the first smart card certificate in the user's MY store is used. */
+static int
+AddSmartCardCredential(BOOL generic, LPCWSTR target)
+{
+    CERT_CREDENTIAL_INFO info = { sizeof(info) };
+    DWORD size = sizeof(info.rgbHashOfCert);
+    PCCERT_CONTEXT cert = NULL;
+    HCERTSTORE store;
+    LPWSTR marshaled = NULL;
+    CREDENTIALW cred = { 0 };
+    int result = 1;
+
+    store = CertOpenSystemStoreW(0, L"MY");
+    if (store)
+    {
+        while ((cert = CertEnumCertificatesInStore(store, cert)) && !IsSmartCardCertificate(cert))
+            ;
+    }
+    if (!cert)
+    {
+        ConResPuts(StdOut, IDS_NO_SMARTCARD);
+        goto cleanup;
+    }
+
+    if (!CertGetCertificateContextProperty(cert, CERT_SHA1_HASH_PROP_ID, info.rgbHashOfCert, &size) ||
+        !CredMarshalCredentialW(CertCredential, &info, &marshaled))
+    {
+        PrintError(GetLastError());
+        goto cleanup;
+    }
+
+    cred.Type = generic ? CRED_TYPE_GENERIC_CERTIFICATE : CRED_TYPE_DOMAIN_CERTIFICATE;
+    cred.TargetName = (LPWSTR)target;
+    cred.UserName = marshaled;
+    cred.Persist = CRED_PERSIST_ENTERPRISE;
+    if (CredWriteW(&cred, 0))
+    {
+        ConResPuts(StdOut, IDS_ADDED);
+        result = 0;
+    }
+    else if (GetLastError() == ERROR_INVALID_PARAMETER)
+    {
+        ConResPuts(StdOut, IDS_ERR_CERT_UNSUPPORTED);
+    }
+    else
+    {
+        PrintError(GetLastError());
+    }
+
+cleanup:
+    if (marshaled)
+        CredFree(marshaled);
+    if (cert)
+        CertFreeCertificateContext(cert);
+    if (store)
+        CertCloseStore(store, 0);
+    return result;
+}
+
+static int
+DeleteRasCredential(void)
+{
+    if (!CredDeleteW(RAS_TARGET, CRED_TYPE_DOMAIN_PASSWORD, 0))
+    {
+        PrintError(GetLastError());
+        return 1;
+    }
+    ConResPuts(StdOut, IDS_DELETED);
+    return 0;
+}
+
 static int
 DeleteCredential(LPCWSTR target)
 {
@@ -268,7 +365,7 @@ wmain(int argc, WCHAR *argv[])
 {
     enum CMDKEY_ACTION action = ACT_NONE;
     LPCWSTR target = NULL, user = NULL, pass = NULL, value;
-    BOOL smartcard = FALSE;
+    BOOL smartcard = FALSE, ras = FALSE;
     int i;
 
     ConInitStdStreams();
@@ -316,6 +413,10 @@ wmain(int argc, WCHAR *argv[])
         {
             smartcard = TRUE;
         }
+        else if ((value = SwitchValue(argv[i], L"ras")) && !value[0] && !ras)
+        {
+            ras = TRUE;
+        }
         else
         {
             goto syntax;
@@ -325,30 +426,38 @@ wmain(int argc, WCHAR *argv[])
     switch (action)
     {
         case ACT_LIST:
-            if (user || pass || smartcard)
+            if (user || pass || smartcard || ras)
                 goto syntax;
             return ListCredentials(target);
 
         case ACT_DELETE:
-            /* TODO: /delete /ras */
-            if (!target[0] || user || pass || smartcard)
+            if (user || pass || smartcard)
+                goto syntax;
+            if (ras)
+            {
+                if (target[0])
+                    goto syntax;
+                return DeleteRasCredential();
+            }
+            if (!target[0])
                 goto syntax;
             return DeleteCredential(target);
 
         case ACT_ADD:
         case ACT_GENERIC:
-            if (!target[0])
+            if (!target[0] || ras)
                 goto syntax;
             if (smartcard)
             {
                 if (user || pass)
                     goto syntax;
-                /* TODO: /smartcard needs a certificate picker over the smart card store */
-                ConResPuts(StdOut, IDS_NO_SMARTCARD);
-                return 1;
+                return AddSmartCardCredential(action == ACT_GENERIC, target);
             }
             if (!user)
-                goto syntax;
+            {
+                ConResPuts(StdOut, IDS_ERR_NEED_USER);
+                return 1;
+            }
             return AddCredential(action == ACT_GENERIC, target, user, pass != NULL, pass ? pass : L"");
 
         default:

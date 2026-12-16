@@ -2,35 +2,42 @@ LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 
 STRINGTABLE
 BEGIN
-    IDS_USAGE "Crea, enumera y elimina nombres de usuario y contraseñas almacenados.\n\
+    IDS_USAGE "\nCrea, presenta y elimina nombres de usuario y contraseñas almacenados.\n\
 \n\
-CMDKEY [{/add | /generic}:destino {/smartcard | /user:usuario {/pass{:contraseña}}} | /delete:destino | /list{:destino}]\n\
+La sintaxis de este comando es:\n\
+\n\
+CMDKEY [{/add | /generic}:nombre del destino {/smartcard | /user:usuario {/pass{:contraseña}}} | /delete{:destino | /ras} | /list{:destino}]\n\
 \n\
 Ejemplos:\n\
 \n\
-  Enumerar las credenciales almacenadas:\n\
+  Para mostrar la lista de credenciales disponibles:\n\
      cmdkey /list\n\
      cmdkey /list:destino\n\
 \n\
-  Crear una credencial de dominio:\n\
+  Para crear credenciales de dominio:\n\
      cmdkey /add:destino /user:usuario /pass:contraseña\n\
      cmdkey /add:destino /user:usuario /pass\n\
      cmdkey /add:destino /user:usuario\n\
      cmdkey /add:destino /smartcard\n\
 \n\
-  Crear una credencial genérica:\n\
-     use /generic en lugar de /add\n\
+  Para crear credenciales genéricas:\n\
+     El modificador /add puede reemplazarse por /generic para crear\n\
+     credenciales genéricas\n\
 \n\
-  Eliminar una credencial:\n\
-     cmdkey /delete:destino\n"
-    IDS_ERR_SYNTAX "Los parámetros de la línea de comandos no son correctos.\n"
-    IDS_ADDED "CMDKEY: la credencial se agregó correctamente.\n"
-    IDS_DELETED "CMDKEY: la credencial se eliminó correctamente.\n"
-    IDS_NO_SMARTCARD "CMDKEY: no hay ningún certificado de tarjeta inteligente disponible para esta credencial.\n"
+  Para eliminar credenciales existentes:\n\
+     cmdkey /delete:destino\n\
+\n\
+  Para eliminar credenciales RAS:\n\
+     cmdkey /delete /ras\n"
+    IDS_ERR_SYNTAX "\nLos parámetros de la línea de comandos son incorrectos.\n"
+    IDS_ERR_NEED_USER "\nCMDKEY: este comando requiere el parámetro /U y un nombre de usuario\n\t  o bien el parámetro /smartcard con una tarjeta inteligente.\n"
+    IDS_ADDED "\nCMDKEY: la credencial se agregó correctamente.\n"
+    IDS_DELETED "\nCMDKEY: la credencial se eliminó correctamente.\n"
+    IDS_NO_SMARTCARD "\nCMDKEY: no hay ningún certificado de tarjeta inteligente disponible para esta credencial.\n"
     IDS_PROMPT_PASSWORD "Escriba la contraseña de '%s' para conectarse a '%s': "
-    IDS_LIST_HEADER "\nCredenciales almacenadas actualmente:\n\n"
-    IDS_LIST_HEADER_TARGET "\nCredenciales almacenadas actualmente para %s:\n\n"
-    IDS_LIST_NONE "* NINGUNA *\n"
+    IDS_LIST_HEADER "\nCredenciales almacenadas en la actualidad:\n\n"
+    IDS_LIST_HEADER_TARGET "\nCredenciales almacenadas en la actualidad para %s:\n\n"
+    IDS_LIST_NONE "* NINGUNO *\n"
     IDS_LIST_TARGET "    Destino: %s%s\n"
     IDS_LIST_TYPE "    Tipo: "
     IDS_LIST_USER "    Usuario: %s\n"
@@ -41,5 +48,6 @@ Ejemplos:\n\
     IDS_TYPE_DOMAIN_CERTIFICATE "Certificado de dominio"
     IDS_TYPE_DOMAIN_VISIBLE "Contraseña de dominio visible"
     IDS_TYPE_GENERIC_CERTIFICATE "Certificado genérico"
+    IDS_TYPE_DOMAIN_EXTENDED "Credenciales extendidas de dominio"
     IDS_TYPE_UNKNOWN "Desconocido"
 END

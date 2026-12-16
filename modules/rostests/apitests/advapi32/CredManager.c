@@ -305,6 +305,35 @@ TestCertificate(
     CredFree(marshaled);
 }
 
+static void
+TestEnterpriseBareUser(void)
+{
+    CREDENTIALW cred;
+    PCREDENTIALW out = NULL;
+
+    ZeroMemory(&cred, sizeof(cred));
+    cred.Type = CRED_TYPE_DOMAIN_PASSWORD;
+    cred.TargetName = (LPWSTR)TEST_TARGET;
+    cred.CredentialBlobSize = sizeof(Secret);
+    cred.CredentialBlob = (BYTE *)Secret;
+    cred.Persist = CRED_PERSIST_ENTERPRISE;
+
+    SetLastError(0xdeadbeef);
+    ok(!CredWriteW(&cred, 0), "an enterprise domain password with no user name was accepted\n");
+    ok(GetLastError() == ERROR_BAD_USERNAME, "expected ERROR_BAD_USERNAME, got %lu\n", GetLastError());
+
+    cred.UserName = (LPWSTR)L"u2";
+    ok(CredWriteW(&cred, 0), "an enterprise domain password with a bare user name failed, error %lu\n", GetLastError());
+    ok(CredReadW(TEST_TARGET, CRED_TYPE_DOMAIN_PASSWORD, 0, &out), "CredReadW failed, error %lu\n", GetLastError());
+    if (out)
+    {
+        ok(out->UserName != NULL && wcscmp(out->UserName, L"u2") == 0, "bare user name not preserved\n");
+        ok(out->Persist == CRED_PERSIST_ENTERPRISE, "persist not preserved: %lu\n", out->Persist);
+        CredFree(out);
+    }
+    CredDeleteW(TEST_TARGET, CRED_TYPE_DOMAIN_PASSWORD, 0);
+}
+
 START_TEST(CredManager)
 {
     /* Best-effort cleanup of a leftover from a previous aborted run. */
@@ -318,6 +347,7 @@ START_TEST(CredManager)
         TestRoundTrip(CRED_TYPE_DOMAIN_PASSWORD);
         TestCertificate(CRED_TYPE_DOMAIN_CERTIFICATE);
         TestCertificate(CRED_TYPE_GENERIC_CERTIFICATE);
+        TestEnterpriseBareUser();
     }
 
     TestWrongType();

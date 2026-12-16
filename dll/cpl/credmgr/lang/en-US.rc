@@ -66,5 +66,5 @@ BEGIN
     IDS_NO "No"
     IDS_VERIFY_CAPTION "Credential Manager"
     IDS_VERIFY_MESSAGE "Type the password of your account to show this password."
-    IDS_VERIFY_FAILED "The password is not the one of the signed-in account. The saved password stays hidden."
+    IDS_VERIFY_FAILED "This isn't the password for the account you're signed in with. The saved password stays hidden."
 END

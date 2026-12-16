@@ -7,7 +7,8 @@
 include(CheckCSourceCompiles)
 include(${REACTOS_SOURCE_DIR}/sdk/cmake/c23-modules.cmake)
 
-set(OROSI_C23_FEATURES nullptr bool constexpr typeof attributes embed static_assert digit_separators auto)
+set(OROSI_C23_FEATURES nullptr bool constexpr typeof attributes embed static_assert digit_separators auto
+    fallthrough noreturn empty_init binary_literals alignas thread_local)
 set(OROSI_C23_REQUIRED_FEATURES typeof attributes static_assert digit_separators)
 
 set(_OROSI_C23_PROBE_nullptr "int *orosi_c23_p = nullptr;")
@@ -19,6 +20,12 @@ set(_OROSI_C23_PROBE_embed "static const unsigned char orosi_c23_d[] = {\n#embed
 set(_OROSI_C23_PROBE_static_assert "static_assert(1);")
 set(_OROSI_C23_PROBE_digit_separators "static int orosi_c23_n = 1'000'000;")
 set(_OROSI_C23_PROBE_auto "void orosi_c23_h(void) { auto orosi_c23_v = 1.5; _Static_assert(sizeof(orosi_c23_v) == sizeof(double), \"auto\"); }")
+set(_OROSI_C23_PROBE_fallthrough "int orosi_c23_s(int x) { switch (x) { case 0: x++; [[fallthrough]]; case 1: return x; } return 0; }")
+set(_OROSI_C23_PROBE_noreturn "[[noreturn]] void orosi_c23_q(void);")
+set(_OROSI_C23_PROBE_empty_init "int orosi_c23_e(void) { int a[2] = {}; return a[0]; }")
+set(_OROSI_C23_PROBE_binary_literals "static int orosi_c23_b2 = 0b1010;")
+set(_OROSI_C23_PROBE_alignas "static alignas(16) int orosi_c23_al; static int orosi_c23_als = alignof(int);")
+set(_OROSI_C23_PROBE_thread_local "static thread_local int orosi_c23_tl;")
 
 function(orosi_c23_flag OUT_VAR)
     if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")

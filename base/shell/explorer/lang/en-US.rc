@@ -283,6 +283,8 @@ BEGIN
     IDS_SMS_KIND_SETTING "System settings"
     IDS_SMS_KIND_FILE "Document"
     IDS_SMS_NORESULTS "No results for ""%s"""
+    IDS_SM3_ACCOUNTSETTINGS "Change account settings"
+    IDS_SM3_SIGNOUT "Sign out"
 END
 
 STRINGTABLE

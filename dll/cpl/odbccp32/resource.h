@@ -39,3 +39,4 @@
 #define IDS_BADNAME        1018
 #define IDS_SAVEFAILED     1019
 #define IDS_PICKDRIVER     1020
+#define IDS_COLVERSION     1021

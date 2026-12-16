@@ -68,6 +68,7 @@ BEGIN
     IDS_COLFILE "Archivo"
     IDS_COLDATE "Fecha"
     IDS_COLPATH "Ubicación"
+    IDS_COLVERSION "Versión"
     IDS_HELPUSER "Un origen de datos de usuario guarda cómo conectarse a un proveedor de datos. Solo usted lo ve y solo se puede usar en este equipo."
     IDS_HELPSYSTEM "Un origen de datos de sistema guarda cómo conectarse a un proveedor de datos. Lo ven todos los usuarios de este equipo, incluidos los servicios."
     IDS_HELPFILE "Un origen de datos de archivo se guarda en un archivo .dsn y lo puede usar cualquiera que tenga instalado el mismo controlador."

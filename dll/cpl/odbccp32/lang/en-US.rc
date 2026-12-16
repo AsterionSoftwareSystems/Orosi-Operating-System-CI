@@ -68,6 +68,7 @@ BEGIN
     IDS_COLFILE "File"
     IDS_COLDATE "Date"
     IDS_COLPATH "Location"
+    IDS_COLVERSION "Version"
     IDS_HELPUSER "A user data source stores how to connect to a data provider. It is visible only to you and can be used only on this computer."
     IDS_HELPSYSTEM "A system data source stores how to connect to a data provider. It is visible to all users of this computer, including services."
     IDS_HELPFILE "A file data source is stored in a .dsn file and can be shared by everyone who has the same driver installed."

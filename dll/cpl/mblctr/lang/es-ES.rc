@@ -1,0 +1,32 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+IDD_MAIN DIALOGEX 0, 0, 300, 118
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Centro de movilidad"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Volumen", -1, 7, 7, 140, 84
+    CONTROL "", IDC_VOLUME, "msctls_trackbar32", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 14, 22, 126, 18
+    LTEXT "No hay ningún dispositivo de salida de audio.", IDC_NOAUDIO, 16, 44, 124, 18
+    AUTOCHECKBOX "&Silenciar", IDC_MUTE, 16, 70, 124, 10
+    GROUPBOX "Estado de la batería", -1, 153, 7, 140, 84
+    LTEXT "", IDC_BATTERY, 161, 22, 124, 20
+    LTEXT "&Plan de energía:", -1, 161, 50, 124, 10
+    COMBOBOX IDC_PLAN, 161, 62, 124, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "Cerrar", IDCANCEL, 243, 98, 50, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Centro de movilidad"
+    IDS_CPLDESCRIPTION "Ajuste el volumen, consulte la batería y cambie el plan de energía en un solo lugar."
+    IDS_BATTERY_CHARGING "%u%% disponible (cargando)"
+    IDS_BATTERY_PLUGGED "%u%% disponible (enchufado)"
+    IDS_BATTERY_DISCHARGING "%u%% restante"
+    IDS_NOBATTERY "No se detecta ninguna batería."
+    IDS_NOBATTERY_AC "No se detecta ninguna batería. El equipo está enchufado."
+    IDS_PLAN_BALANCED "Equilibrado"
+    IDS_PLAN_HIGH "Alto rendimiento"
+    IDS_PLAN_SAVER "Economizador de energía"
+END

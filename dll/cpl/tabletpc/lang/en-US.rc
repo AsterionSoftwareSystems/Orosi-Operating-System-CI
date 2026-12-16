@@ -1,0 +1,38 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDD_DISPLAY DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Display"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Pen and touch input", -1, 7, 7, 238, 58
+    LTEXT "", IDC_INPUT_STATE, 15, 21, 222, 10
+    LTEXT "", IDC_INPUT_DETAIL, 15, 35, 222, 24
+END
+
+IDD_OTHER DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Other"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Handedness", -1, 7, 7, 238, 86
+    LTEXT "Indicate which hand you write with to choose which side submenus open on.", -1, 15, 20, 222, 18
+    AUTORADIOBUTTON "&Right-handed", IDC_RIGHTHANDED, 15, 42, 222, 10, WS_GROUP | WS_TABSTOP
+    LTEXT "Submenus open to the left of their menu.", -1, 27, 54, 210, 10, NOT WS_GROUP
+    AUTORADIOBUTTON "&Left-handed", IDC_LEFTHANDED, 15, 68, 222, 10
+    LTEXT "Submenus open to the right of their menu.", -1, 27, 80, 210, 10
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Tablet PC Settings"
+    IDS_CPLDESCRIPTION "Configure tablet pen and touch input, and choose which hand you write with."
+    IDS_NOINPUT "No pen or touch input is available for this display."
+    IDS_NOINPUT_DETAIL "Pen and touch settings apply when a pen or touch screen is connected."
+    IDS_TOUCH "Touch input is available."
+    IDS_PEN "Pen input is available."
+    IDS_PENANDTOUCH "Pen and touch input is available."
+    IDS_TOUCHPOINTS "Supports up to %d touch points."
+    IDS_TOUCHPOINT_ONE "Supports one touch point."
+    IDS_NOTREADY "The input device is not ready."
+END

@@ -1430,9 +1430,9 @@ LRESULT editor_format_range( ME_TextEditor *editor, BOOL render, FORMATRANGE *fr
             break;
         }
         top = row_top( row ) - y0;
-        if (top + row->nHeight > avail)
+        if (row != first && top + row->nHeight > avail)
         {
-            ret = max( start, cp_min );
+            ret = start;
             break;
         }
         used = top + row->nHeight;

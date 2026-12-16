@@ -76,3 +76,11 @@ extern BOOL get_tag_data( const struct profile *, TAGTYPE, DWORD, void *, DWORD 
 extern BOOL set_tag_data( const struct profile *, TAGTYPE, DWORD, const void *, DWORD * );
 extern void get_profile_header( const struct profile *, PROFILEHEADER * );
 extern void set_profile_header( const struct profile *, const PROFILEHEADER * );
+
+/* wcsassoc.c */
+extern WCHAR *mscms_device_profiles( WCS_PROFILE_MANAGEMENT_SCOPE, PCWSTR );
+extern BOOL mscms_edit_device_profiles( WCS_PROFILE_MANAGEMENT_SCOPE, PCWSTR, PCWSTR, BOOL );
+extern BOOL mscms_device_has_profile( WCS_PROFILE_MANAGEMENT_SCOPE, PCWSTR, PCWSTR );
+extern WCS_PROFILE_MANAGEMENT_SCOPE mscms_effective_scope( PCWSTR );
+/* profile.c */
+extern BOOL mscms_enum_profiles( int, PENUMTYPEW, PBYTE, PDWORD, PDWORD );

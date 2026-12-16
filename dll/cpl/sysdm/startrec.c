@@ -736,15 +736,13 @@ INT_PTR CALLBACK
 StartRecDlgProc(HWND hwndDlg,
                 UINT uMsg,
                 WPARAM wParam,
-                LPARAM lParam)
+                [[maybe_unused]] LPARAM lParam)
 {
     PSTARTINFO pStartInfo;
     PBOOTRECORD pRecord;
     int iTimeout;
     LRESULT lResult;
     WCHAR szTimeout[10];
-
-    UNREFERENCED_PARAMETER(lParam);
 
     pStartInfo = (PSTARTINFO)GetWindowLongPtr(hwndDlg, DWLP_USER);
 

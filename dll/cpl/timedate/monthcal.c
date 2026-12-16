@@ -758,9 +758,8 @@ MonthCalWndProc(IN HWND hwnd,
                                 infoPtr->Month,
                                 infoPtr->Year);
             }
-
-            /* Fall through */
         }
+        [[fallthrough]];
 
         case WM_MBUTTONDOWN:
         case WM_RBUTTONDOWN:

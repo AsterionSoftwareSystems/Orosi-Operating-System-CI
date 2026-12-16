@@ -379,17 +379,24 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Cpls","Input",0x00
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","access.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","appwiz.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","credmgr.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","colorcpl.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","autoplaycpl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","desk.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","hdwwiz.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","inetcpl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","intl.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","main.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mblctr.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","mmsys.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","ncpa.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","pentouch.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","powercfg.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","sysdm.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","tabletpc.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","telephon.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","timedate.cpl",0x00000000,"No"
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","troubleshoot.cpl",0x00000000,"No"
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\don't load","usrmgr.cpl",0x00000000,"No"
 
 ; Control Panel categories of legacy applets
@@ -399,7 +406,7 @@ HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Propertie
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","hotplug.dll",0x00010001,2
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","input.dll",0x00010001,6
 HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","joy.cpl",0x00010001,2
-HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","odbccp32i.cpl",0x00010001,5
+HKLM,"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\Extended Properties\{305CA226-D286-468e-B848-2B2E8E697B74} 2","odbccp32.cpl",0x00010001,5
 
 ; Cursors Schemes
 ; Orosi Default: the built-in pointers as a file scheme (media/cursors). Field order: Arrow, Help, AppStarting, Wait,
@@ -1071,6 +1078,14 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\Shared Parameters",,0
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\SMAddOns",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\UMAddOns",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\World Full Access Shared Parameters",,0x00000012
+
+; Color management: WCS default viewing conditions and per-intent gamut maps
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","camp",0x00000000,"D65.camp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","ri",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","riac",0x00000000,"MediaSim.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","rip",0x00000000,"Photo.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","rirc",0x00000000,"Proofing.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","ris",0x00000000,"Graphics.gmmp"
 
 ; INI File Mappings
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\IniFileMapping",,0x00000012
@@ -6124,6 +6139,7 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\Yukon Standard Tim
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FAT",0x00000000,"ufat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FAT32",0x00000000,"ufat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","FATX",0x00000000,"ufatx.dll"
+HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","EXFAT",0x00000000,"uexfat.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","EXT2",0x00000000,"uext2.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","BtrFS",0x00000000,"ubtrfs.dll"
 HKLM,"SOFTWARE\ReactOS\ReactOS\CurrentVersion\IFS","NTFS",0x00000000,"untfs.dll"

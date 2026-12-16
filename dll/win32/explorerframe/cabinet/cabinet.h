@@ -92,6 +92,7 @@ public:
     HRESULT OnDefaultCommand(IShellView *view);
     void OnNavigationItem(IShellItem *item, BOOL newTab);
     void PaintNavigationItem(HDC dc, const RECT &rc, const NSTCCUSTOMDRAW *item);
+    bool NavigationItemHasPin(const NSTCCUSTOMDRAW *item);
     void OnViewEvent(DISPID dispid);
 
     void OnTabSelect(int index) override;

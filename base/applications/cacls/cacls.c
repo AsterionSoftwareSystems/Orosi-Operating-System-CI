@@ -795,7 +795,9 @@ ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
         }
     }
 
-    if (!GetFileSecurity(FullPath, DACL_SECURITY_INFORMATION, NULL, 0, &SdSize) &&
+    if (!GetFileSecurity(FullPath,
+                         DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
+                         NULL, 0, &SdSize) &&
         GetLastError() != ERROR_INSUFFICIENT_BUFFER)
     {
         Err = GetLastError();
@@ -809,7 +811,9 @@ ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
         goto Cleanup;
     }
 
-    if (!GetFileSecurity(FullPath, DACL_SECURITY_INFORMATION, Sd, SdSize, &SdSize) ||
+    if (!GetFileSecurity(FullPath,
+                         DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION,
+                         Sd, SdSize, &SdSize) ||
         !GetSecurityDescriptorDacl(Sd, &DaclPresent, &OldDacl, &DaclDefaulted))
     {
         Err = GetLastError();
@@ -895,7 +899,7 @@ ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
     {
         PACE_HEADER Ace;
         if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
-            Ace->AceType == ACCESS_DENIED_ACE_TYPE &&
+            Ace->AceType == ACCESS_DENIED_ACE_TYPE && !(Ace->AceFlags & INHERITED_ACE) &&
             !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
         {
             Err = GetLastError();
@@ -916,7 +920,30 @@ ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
     {
         PACE_HEADER Ace;
         if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
-            Ace->AceType != ACCESS_DENIED_ACE_TYPE &&
+            Ace->AceType == ACCESS_ALLOWED_ACE_TYPE && !(Ace->AceFlags & INHERITED_ACE) &&
+            !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+    }
+    for (j = 0; j < AceCount; j++)
+    {
+        PACE_HEADER Ace;
+        if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
+            !(Ace->AceFlags & INHERITED_ACE) &&
+            Ace->AceType != ACCESS_DENIED_ACE_TYPE && Ace->AceType != ACCESS_ALLOWED_ACE_TYPE &&
+            !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
+        {
+            Err = GetLastError();
+            goto Cleanup;
+        }
+    }
+    for (j = 0; j < AceCount; j++)
+    {
+        PACE_HEADER Ace;
+        if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
+            (Ace->AceFlags & INHERITED_ACE) &&
             !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
         {
             Err = GetLastError();

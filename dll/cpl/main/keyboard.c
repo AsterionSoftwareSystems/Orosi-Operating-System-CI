@@ -313,14 +313,11 @@ KeyboardSpeedProc(IN HWND hwndDlg,
 static INT_PTR CALLBACK
 KeybHardwareProc(IN HWND hwndDlg,
                  IN UINT uMsg,
-                 IN WPARAM wParam,
-                 IN LPARAM lParam)
+                 [[maybe_unused]] IN WPARAM wParam,
+                 [[maybe_unused]] IN LPARAM lParam)
 {
     GUID Guids[1];
     Guids[0] = GUID_DEVCLASS_KEYBOARD;
-
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
 
     switch(uMsg)
     {
@@ -354,18 +351,13 @@ PropSheetProc(HWND hwndDlg, UINT uMsg, LPARAM lParam)
 }
 
 LONG APIENTRY
-KeyboardApplet(HWND hwnd, UINT uMsg, LPARAM wParam, LPARAM lParam)
+KeyboardApplet(HWND hwnd, UINT uMsg, [[maybe_unused]] LPARAM wParam, LPARAM lParam)
 {
     HPROPSHEETPAGE hpsp[MAX_CPL_PAGES];
     PROPSHEETHEADER psh;
     HPSXA hpsxa;
     INT nPage = 0;
     LONG ret;
-
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
-    UNREFERENCED_PARAMETER(uMsg);
-    UNREFERENCED_PARAMETER(hwnd);
 
     if (uMsg == CPL_STARTWPARMSW && lParam != 0)
         nPage = _wtoi((PWSTR)lParam);

@@ -162,7 +162,7 @@ END
 IDD_YESTOALL_MSGBOX DIALOGEX 200, 100, 280, 90
 STYLE DS_SHELLFONT | DS_MODALFRAME | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 CAPTION "Message"
-FONT 8, "MS Shell Dlg"
+FONT 9, "Segoe UI", 400, 0, 0x0
 BEGIN
     DEFPUSHBUTTON "&Yes", IDYES, 34, 69, 53, 14, WS_GROUP | WS_TABSTOP
     PUSHBUTTON "Yes to &all", IDC_YESTOALL, 92, 69, 65, 14
@@ -747,17 +747,19 @@ BEGIN
     PUSHBUTTON "Cancel", IDCANCEL, 277, 337, 52, 14
 END
 
-IDD_SHUTDOWN DIALOGEX 0, 0, 300, 140
+IDD_SHUTDOWN DIALOGEX 0, 0, 320, 140
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Shut Down Orosi"
 FONT 8, "MS Shell Dlg"
 BEGIN
-    ICON IDI_SHELL_SHUTDOWN, -1, 12, 14, 20, 20
-    LTEXT "&What do you want the computer to do?", -1, 42, 14, 248, 10
-    COMBOBOX IDC_SHUTDOWN_ACTION, 42, 27, 248, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "", IDC_SHUTDOWN_DESC, 42, 45, 248, 50
-    DEFPUSHBUTTON "OK", IDOK, 182, 118, 50, 15
-    PUSHBUTTON "Cancel", IDCANCEL, 236, 118, 50, 15
+    CONTROL "", IDC_SHUTDOWN_BANNER, "Static", SS_OWNERDRAW, 73, 8, 174, 28
+    ICON IDI_SHELL_MY_COMPUTER, -1, 12, 50, 20, 20
+    LTEXT "&What do you want the computer to do?", -1, 48, 48, 262, 10
+    COMBOBOX IDC_SHUTDOWN_ACTION, 48, 60, 262, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "", IDC_SHUTDOWN_DESC, 48, 80, 262, 32
+    DEFPUSHBUTTON "OK", IDOK, 150, 118, 50, 15
+    PUSHBUTTON "Cancel", IDCANCEL, 204, 118, 50, 15
+    PUSHBUTTON "&Help", IDHELP, 258, 118, 50, 15
 END
 
 STRINGTABLE
@@ -904,6 +906,8 @@ BEGIN
     IDS_SHUTDOWN_REBOOT_DESC "Closes all apps, turns off the PC, and then turns it on again."
     IDS_SHUTDOWN_SLEEP_DESC "The PC stays on but uses low power. Apps stay open so when the PC wakes up, you're instantly back to where you left off."
     IDS_SHUTDOWN_HIBERNATE_DESC "The PC is turned off but apps stay open. When the PC is turned on, you're back to where you left off."
+    IDS_SHUTDOWN_HELP_TITLE "Shut Down Orosi Help"
+    IDS_SHUTDOWN_HELP_INTRO "Choose what you want the computer to do:"
 
     /* Format Dialog Strings */
     IDS_FORMAT_TITLE "Format Local Disk"

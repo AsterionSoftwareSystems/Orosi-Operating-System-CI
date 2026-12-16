@@ -7,6 +7,8 @@ list(APPEND SOURCE
     NetShareEnum.c
     NetUserEnum.c
     NetUserGetLocalGroups.c
+    NetAccountsCmd.c
+    NetCmdErrors.c
     NetUserModals.c
     NetUserMustChange.c
     SamEnumerate.c

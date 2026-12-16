@@ -1,0 +1,70 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDD_EDIT DIALOGEX 0, 0, 300, 132
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION ""
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Type the address of the website or network location and your credentials.", IDC_PROMPT, 10, 8, 280, 18
+    LTEXT "&Internet or network address:", -1, 10, 32, 116, 10
+    EDITTEXT IDC_TARGET, 130, 30, 160, 13, ES_AUTOHSCROLL
+    LTEXT "&User name:", -1, 10, 50, 116, 10
+    EDITTEXT IDC_USER, 130, 48, 160, 13, ES_AUTOHSCROLL
+    LTEXT "&Password:", -1, 10, 68, 116, 10
+    EDITTEXT IDC_PASSWORD, 130, 66, 160, 13, ES_AUTOHSCROLL | ES_PASSWORD
+    LTEXT "Leave the password empty to keep the saved one.", IDC_KEEPHINT, 130, 82, 160, 18
+    DEFPUSHBUTTON "OK", IDOK, 186, 110, 50, 14
+    PUSHBUTTON "Cancel", IDCANCEL, 240, 110, 50, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Credential Manager"
+    IDS_CPLDESCRIPTION "Manage your saved credentials for websites, connected applications and networks."
+    IDS_PERSIST_SESSION "Logon session"
+    IDS_PERSIST_LOCAL "Local computer"
+    IDS_PERSIST_ENTERPRISE "Enterprise"
+    IDS_ADD_WINDOWS "Add a Windows Credential"
+    IDS_ADD_GENERIC "Add a Generic Credential"
+    IDS_EDIT_TITLE "Edit Credential"
+    IDS_REMOVE_CONFIRM "Are you sure you want to permanently delete this credential?"
+    IDS_REMOVE_TITLE "Delete Credential"
+    IDS_ERR_NEEDED "Type an address, a user name and a password."
+    IDS_ERR_SAVE "The credential could not be saved."
+    IDS_ERR_REMOVE "The credential could not be deleted."
+    IDS_ERR_READ "The password could not be read."
+
+    IDS_HOME "Control Panel Home"
+    IDS_SEEALSO "See also"
+    IDS_USERACCOUNTS "User Accounts"
+    IDS_HEADING "Manage your credentials"
+    IDS_SUBTITLE "View and delete your saved logon information for websites, connected applications and networks."
+    IDS_TILE_WEB "Web Credentials"
+    IDS_TILE_WINDOWS "Windows Credentials"
+    IDS_SEC_WEB "Web Passwords"
+    IDS_SEC_WINDOWS "Windows Credentials"
+    IDS_SEC_CERTIFICATE "Certificate-Based Credentials"
+    IDS_SEC_GENERIC "Generic Credentials"
+    IDS_ADD_WINDOWS_LINK "Add a Windows credential"
+    IDS_ADD_GENERIC_LINK "Add a generic credential"
+    IDS_NO_WEB "No web passwords."
+    IDS_NO_ENTRIES "No credentials."
+    IDS_NO_CERTIFICATES "No certificates."
+    IDS_MODIFIED "Modified: %s"
+    IDS_FIELD_URL "Website address (URL):"
+    IDS_FIELD_ADDRESS "Internet or network address:"
+    IDS_FIELD_USER "User name:"
+    IDS_FIELD_ROAMING "Roaming:"
+    IDS_FIELD_SAVEDBY "Saved by:"
+    IDS_FIELD_PERSIST "Persistence:"
+    IDS_FIELD_PASSWORD "Password:"
+    IDS_SHOW "Show"
+    IDS_HIDE "Hide"
+    IDS_EDIT "Edit"
+    IDS_REMOVE "Remove"
+    IDS_YES "Yes"
+    IDS_NO "No"
+    IDS_VERIFY_CAPTION "Credential Manager"
+    IDS_VERIFY_MESSAGE "Type the password of your account to show this password."
+    IDS_VERIFY_FAILED "The password is not the one of the signed-in account. The saved password stays hidden."
+END

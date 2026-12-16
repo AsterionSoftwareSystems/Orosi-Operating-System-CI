@@ -448,6 +448,11 @@ typedef enum tagSETIMEHOTKEY_ACTION
    Value is 0 = left (Windows 10/11 default), 1 = centre (Windows 8 look). */
 #define SPI_GETCAPTIONALIGNMENT 0x2100
 #define SPI_SETCAPTIONALIGNMENT 0x2101
+/* Orosi: touch promoted to mouse. Hold time in ms (0 turns press and hold off), double-tap distance in pixels at 96 DPI */
+#define SPI_GETTOUCHHOLDTIME 0x2102
+#define SPI_SETTOUCHHOLDTIME 0x2103
+#define SPI_GETTOUCHDOUBLETAPDISTANCE 0x2104
+#define SPI_SETTOUCHDOUBLETAPDISTANCE 0x2105
 #define CAPTIONALIGN_LEFT 0
 #define CAPTIONALIGN_CENTER 1
 

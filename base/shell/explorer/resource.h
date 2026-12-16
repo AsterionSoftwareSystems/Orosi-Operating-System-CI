@@ -243,6 +243,7 @@
 #define IDS_SM3_ALLAPPS                    856
 #define IDS_SM3_RECOMMENDED                857
 #define IDS_SM3_MORE                       858
+#define IDS_SM3_BACK                       859
 
 /* Taskbar grouping combo box. These sit in their own 16-id string-table block (864-879), which no
  * locale but en-US and es-ES defines, so every other language falls back to en-US for the whole
@@ -267,8 +268,21 @@
 #define IDS_SMS_KIND_SETTING               901
 #define IDS_SMS_KIND_FILE                  902
 #define IDS_SMS_NORESULTS                  903
+#define IDS_SM3_ACCOUNTSETTINGS            904
+#define IDS_SM3_SIGNOUT                    905
 #define IDS_SMS_SETTINGS_FIRST             912
 #define IDS_SMS_SETTINGS_LAST              975
+
+#define IDS_SM3_PIN_EXPLORER               976
+#define IDS_SM3_PIN_SETTINGS               977
+#define IDS_SM3_PIN_CONTROL                978
+#define IDS_SM3_PIN_NOTEPAD                979
+#define IDS_SM3_PIN_CALC                   980
+#define IDS_SM3_PIN_PAINT                  981
+#define IDS_SM3_PIN_WORDPAD                982
+#define IDS_SM3_PIN_CMD                    983
+#define IDS_SM3_PIN_TASKMGR                984
+#define IDS_SM3_PIN_MPLAY                  985
 
 /* These values must be synchronized with shell32 */
 #define IDS_ADVANCED_DISPLAY_FAVORITES              30466

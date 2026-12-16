@@ -101,3 +101,6 @@
 #define IDS_GMMP_PROOFING       1058
 #define IDS_GMMP_PAPER          1059
 #define IDS_GMMP_GRAPHICS       1060
+#define IDS_WCS_DEVICE          1061
+#define IDS_WCS_VIEWING         1062
+#define IDS_WCS_GAMUT           1063

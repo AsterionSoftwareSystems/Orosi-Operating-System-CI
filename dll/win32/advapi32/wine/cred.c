@@ -1788,9 +1788,14 @@ BOOL WINAPI CredWriteW(PCREDENTIALW Credential, DWORD Flags)
 
     if (Credential->Type == CRED_TYPE_DOMAIN_PASSWORD)
     {
+#ifdef __REACTOS__
+        /* Windows 11 stores an enterprise domain password with a bare user name (cmdkey /add /user:name). */
+        if (!Credential->UserName)
+#else
         if (!Credential->UserName ||
             (Credential->Persist == CRED_PERSIST_ENTERPRISE &&
             (!wcschr(Credential->UserName, '\\') && !wcschr(Credential->UserName, '@'))))
+#endif
         {
             ERR("bad username %s\n", debugstr_w(Credential->UserName));
             SetLastError(ERROR_BAD_USERNAME);

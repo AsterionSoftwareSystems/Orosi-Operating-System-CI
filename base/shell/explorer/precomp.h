@@ -240,6 +240,7 @@ HRESULT WINAPI _CBandSite_CreateInstance(LPUNKNOWN pUnkOuter, REFIID riid, void 
 #define TWM_SHOWBLUETOOTHFLYOUT (WM_USER + 274)
 #define TWM_SETTINGSCHANGED (WM_USER + 300)
 #define TWM_SETZORDER (WM_USER + 338)
+#define TWM_TASKBUTTONSCHANGED (WM_USER + 339)
 
 extern const GUID IID_IShellDesktopTray;
 
@@ -378,6 +379,7 @@ struct TaskbarSettings
 };
 
 extern TaskbarSettings g_TaskbarSettings;
+BOOL IsTaskbarCentered(VOID);
 
 /*
  * shellservice.cpp
@@ -608,6 +610,7 @@ HRESULT CSysPagerWnd_CreateInstance(HWND hwndParent, REFIID riid, void **ppv);
 
 #define TSWM_UPDATETASKBARPOS   (WM_USER + 2)
 #define TSWM_ACTIVATETASKINDEX  (WM_USER + 8)
+#define TSWM_GETCONTENTWIDTH    (WM_USER + 9)
 
 HRESULT CTaskSwitchWnd_CreateInstance(IN HWND hWndParent, IN OUT ITrayWindow *Tray, REFIID riid, void **ppv);
 

@@ -276,6 +276,10 @@ ShutdownDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                 case IDCANCEL:
                     EndDialog(hDlg, IDCANCEL);
                     return TRUE;
+                case IDHELP:
+                    /* FIXME: no shutdown help topic ships yet; hh.exe opens the shared help file. */
+                    ShellExecuteW(hDlg, L"open", L"hh.exe", L"ntshared.chm::/shutdown.htm", NULL, SW_SHOWNORMAL);
+                    return TRUE;
                 case IDC_SHUTDOWN_ACTION:
                     if (HIWORD(wParam) == CBN_SELCHANGE)
                         ShutdownShowDescription(hDlg);

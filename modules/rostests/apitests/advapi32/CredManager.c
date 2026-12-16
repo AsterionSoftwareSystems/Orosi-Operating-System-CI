@@ -323,7 +323,9 @@ TestEnterpriseBareUser(void)
     ok(GetLastError() == ERROR_BAD_USERNAME, "expected ERROR_BAD_USERNAME, got %lu\n", GetLastError());
 
     cred.UserName = (LPWSTR)L"u2";
+    SetLastError(0xdeadbeef);
     ok(CredWriteW(&cred, 0), "an enterprise domain password with a bare user name failed, error %lu\n", GetLastError());
+    ok(GetLastError() == ERROR_SUCCESS, "last error not reset on success: %lu\n", GetLastError());
     ok(CredReadW(TEST_TARGET, CRED_TYPE_DOMAIN_PASSWORD, 0, &out), "CredReadW failed, error %lu\n", GetLastError());
     if (out)
     {

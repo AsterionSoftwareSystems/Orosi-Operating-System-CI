@@ -3,6 +3,7 @@ set(OROSI_C23_MODULES
     appwiz
     autoplay
     autoplaycpl
+    cmd_help
     colorcpl
     credmgr
     desk

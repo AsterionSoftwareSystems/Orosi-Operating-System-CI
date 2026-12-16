@@ -3416,6 +3416,7 @@ static Layout *CopyLayout(ILeewayRibbon *r, const LeewayUILayout *src, HRESULT *
             dg->launcher_id = sg->launcher_id;
             dg->control_count = sg->control_count;
             dg->rows = sg->rows;
+            dg->icon_id = sg->icon_id;
             LeewayUIPlacement *pl = (LeewayUIPlacement *)ArenaAlloc(a, sizeof(LeewayUIPlacement) * (sg->control_count ? sg->control_count : 1));
             if (!pl) goto fail;
             dg->controls = pl;

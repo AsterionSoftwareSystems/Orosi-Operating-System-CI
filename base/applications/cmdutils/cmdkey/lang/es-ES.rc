@@ -31,6 +31,7 @@ Ejemplos:\n\
      cmdkey /delete /ras\n"
     IDS_ERR_SYNTAX "\nLos parámetros de la línea de comandos son incorrectos.\n"
     IDS_ERR_NEED_USER "\nCMDKEY: este comando requiere el parámetro /U y un nombre de usuario\n\t  o bien el parámetro /smartcard con una tarjeta inteligente.\n"
+    IDS_ERR_CERT_UNSUPPORTED "\nCMDKEY: este sistema aún no puede almacenar credenciales de certificado de tarjeta inteligente.\n"
     IDS_ADDED "\nCMDKEY: la credencial se agregó correctamente.\n"
     IDS_DELETED "\nCMDKEY: la credencial se eliminó correctamente.\n"
     IDS_NO_SMARTCARD "\nCMDKEY: no hay ningún certificado de tarjeta inteligente disponible para esta credencial.\n"

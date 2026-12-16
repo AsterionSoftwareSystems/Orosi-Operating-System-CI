@@ -297,6 +297,10 @@ AddSmartCardCredential(BOOL generic, LPCWSTR target)
         ConResPuts(StdOut, IDS_ADDED);
         result = 0;
     }
+    else if (GetLastError() == ERROR_INVALID_PARAMETER)
+    {
+        ConResPuts(StdOut, IDS_ERR_CERT_UNSUPPORTED);
+    }
     else
     {
         PrintError(GetLastError());

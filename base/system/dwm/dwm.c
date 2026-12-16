@@ -4910,8 +4910,10 @@ DwmComposeLoop(HANDLE hStopEvent)
                                     &((const RECTL *)(g_buf + hdr->BlurRectArrayBase))[wins[i].BlurRectBase] : NULL,
                                 g_originX, g_originY, DwmBlurRadius()) ||
                             !DwmBlendShadow(NULL, g_W, g_H, 0, 0, g_W, g_H, &wins[i]) ||
-                            !DwmGpuComposeWindow(&wins[i], gpix,
-                                                 g_originX, g_originY))
+                            !DwmGpuComposeWindowRegion(&wins[i], gpix,
+                                                 g_originX, g_originY,
+                                                 (const RECTL *)(g_buf + hdr->BlurRectArrayBase),
+                                                 hdr->BlurRectCount))
                         {
                             gpuFrame = FALSE;
                         }

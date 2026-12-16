@@ -909,6 +909,8 @@ BEGIN
     IDS_SHUTDOWN_REBOOT_DESC "Cierra todas las aplicaciones, apaga el equipo y vuelve a encenderlo."
     IDS_SHUTDOWN_SLEEP_DESC "El equipo sigue encendido, pero consume poca energía. Las aplicaciones siguen abiertas, así que al reactivarlo vuelves al punto donde lo dejaste."
     IDS_SHUTDOWN_HIBERNATE_DESC "El equipo se apaga, pero las aplicaciones siguen abiertas. Al encenderlo, vuelves al punto donde lo dejaste."
+    IDS_SHUTDOWN_HELP_TITLE "Ayuda de Apagar Orosi"
+    IDS_SHUTDOWN_HELP_INTRO "Elige qué quieres que haga el equipo:"
 
     /* Format Dialog Strings */
     IDS_FORMAT_TITLE "Formatear Disco Local"

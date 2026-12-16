@@ -906,6 +906,8 @@ BEGIN
     IDS_SHUTDOWN_REBOOT_DESC "Closes all apps, turns off the PC, and then turns it on again."
     IDS_SHUTDOWN_SLEEP_DESC "The PC stays on but uses low power. Apps stay open so when the PC wakes up, you're instantly back to where you left off."
     IDS_SHUTDOWN_HIBERNATE_DESC "The PC is turned off but apps stay open. When the PC is turned on, you're back to where you left off."
+    IDS_SHUTDOWN_HELP_TITLE "Shut Down Orosi Help"
+    IDS_SHUTDOWN_HELP_INTRO "Choose what you want the computer to do:"
 
     /* Format Dialog Strings */
     IDS_FORMAT_TITLE "Format Local Disk"

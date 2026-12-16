@@ -196,6 +196,31 @@ ShutdownShowDescription(HWND hDlg)
 }
 
 static VOID
+ShutdownShowHelp(HWND hDlg)
+{
+    HWND hCombo = GetDlgItem(hDlg, IDC_SHUTDOWN_ACTION);
+    WCHAR szText[2048], szLine[320], szTitle[64];
+    int i, Count = (int)SendMessageW(hCombo, CB_GETCOUNT, 0, 0);
+
+    szText[0] = UNICODE_NULL;
+    LoadStringW(shell32_hInstance, IDS_SHUTDOWN_HELP_INTRO, szText, _countof(szText));
+    for (i = 0; i < Count; i++)
+    {
+        WCHAR szName[128] = L"";
+        UINT Id = ShutdownChoiceDescription((DWORD)SendMessageW(hCombo, CB_GETITEMDATA, i, 0));
+        WCHAR szDesc[256] = L"";
+
+        SendMessageW(hCombo, CB_GETLBTEXT, i, (LPARAM)szName);
+        if (Id != 0)
+            LoadStringW(shell32_hInstance, Id, szDesc, _countof(szDesc));
+        StringCchPrintfW(szLine, _countof(szLine), L"\n\n%s\n%s", szName, szDesc);
+        StringCchCatW(szText, _countof(szText), szLine);
+    }
+    LoadStringW(shell32_hInstance, IDS_SHUTDOWN_HELP_TITLE, szTitle, _countof(szTitle));
+    MessageBoxW(hDlg, szText, szTitle, MB_OK | MB_ICONINFORMATION);
+}
+
+static VOID
 ShutdownAddChoice(HWND hCombo, UINT StringId, DWORD Code, const SHUTDOWN_DLG_CTX *Ctx)
 {
     WCHAR szText[128];
@@ -277,8 +302,7 @@ ShutdownDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
                     EndDialog(hDlg, IDCANCEL);
                     return TRUE;
                 case IDHELP:
-                    /* FIXME: no shutdown help topic ships yet; hh.exe opens the shared help file. */
-                    ShellExecuteW(hDlg, L"open", L"hh.exe", L"ntshared.chm::/shutdown.htm", NULL, SW_SHOWNORMAL);
+                    ShutdownShowHelp(hDlg);
                     return TRUE;
                 case IDC_SHUTDOWN_ACTION:
                     if (HIWORD(wParam) == CBN_SELCHANGE)

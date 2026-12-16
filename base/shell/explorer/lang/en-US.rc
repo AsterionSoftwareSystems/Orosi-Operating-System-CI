@@ -261,6 +261,7 @@ BEGIN
     IDS_SM3_ALLAPPS "All apps"
     IDS_SM3_RECOMMENDED "Recommended"
     IDS_SM3_MORE "More"
+    IDS_SM3_BACK "Back"
 END
 
 STRINGTABLE

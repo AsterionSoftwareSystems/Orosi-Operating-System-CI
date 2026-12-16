@@ -466,6 +466,7 @@ WinMain(
     ZeroMemory(WLSession, sizeof(WLSESSION));
     WLSession->DialogTimeout = 120; /* 2 minutes */
     WlHostInit();
+    SetDefaultLanguage(NULL);       /* the first logon UI process starts with .DEFAULT's locale */
     WlHostLogonInit(WLSession);     /* before the first status message, which starts a host */
 
     if (!CreateWindowStationAndDesktops(WLSession))

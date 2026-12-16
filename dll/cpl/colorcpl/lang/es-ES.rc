@@ -6,19 +6,19 @@ CAPTION "Dispositivos"
 FONT 8, "MS Shell Dlg"
 BEGIN
     LTEXT "&Dispositivo:", -1, 10, 13, 44, 10
-    CONTROL "", IDC_DEVICE_ICON, "Static", SS_ICON | SS_CENTERIMAGE | SS_REALSIZEIMAGE, 54, 7, 18, 16
-    COMBOBOX IDC_DEVICE, 73, 10, 249, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    AUTOCHECKBOX "&Usar mi configuración para este dispositivo", IDC_PER_USER, 73, 26, 170, 10
-    PUSHBUTTON "&Identificar monitores", IDC_IDENTIFY, 248, 24, 74, 14
-    LTEXT "&Selección de perfil:", -1, 10, 43, 62, 10
-    COMBOBOX IDC_SELECTION, 73, 40, 249, 60, CBS_DROPDOWNLIST | WS_TABSTOP
+    CONTROL "", IDC_DEVICE_ICON, "Static", SS_ICON | SS_CENTERIMAGE | SS_REALSIZEIMAGE, 58, 7, 18, 16
+    COMBOBOX IDC_DEVICE, 77, 10, 245, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX "&Usar mi configuración para este dispositivo", IDC_PER_USER, 77, 26, 160, 10
+    PUSHBUTTON "&Identificar monitores", IDC_IDENTIFY, 240, 24, 82, 14
+    LTEXT "&Selección de perfil:", -1, 10, 43, 66, 10
+    COMBOBOX IDC_SELECTION, 77, 40, 245, 60, CBS_DROPDOWNLIST | WS_TABSTOP
     LTEXT "&Perfiles asociados con este dispositivo:", -1, 10, 57, 200, 10
     CONTROL "", IDC_ASSOCIATED, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | WS_TABSTOP, 10, 68, 312, 113
     PUSHBUTTON "&Agregar...", IDC_DEV_ADD, 10, 186, 40, 14
     PUSHBUTTON "&Quitar", IDC_DEV_REMOVE, 55, 186, 40, 14
-    PUSHBUTTON "&Establecer como perfil predeterminado", IDC_SET_DEFAULT, 208, 186, 114, 14
+    PUSHBUTTON "&Establecer como perfil predeterminado", IDC_SET_DEFAULT, 186, 186, 136, 14
     CONTROL "", -1, "Static", SS_ETCHEDHORZ, 7, 205, 316, 1
-    CONTROL "<a>Información sobre la configuración de administración del color</a>", IDC_INFO_LINK, "SysLink", WS_TABSTOP, 10, 217, 200, 10
+    CONTROL "<a>Información sobre la configuración de administración del color</a>", IDC_INFO_LINK, "SysLink", WS_TABSTOP, 10, 217, 255, 10
     PUSHBUTTON "P&erfiles", IDC_PROFILES_MENU, 273, 213, 49, 14
 END
 
@@ -30,20 +30,20 @@ BEGIN
     LTEXT "Los siguientes perfiles están instalados en el sistema:", -1, 9, 8, 300, 10
     CONTROL "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 9, 18, 314, 102
     GROUPBOX "Descripción", -1, 9, 125, 314, 85
-    LTEXT "Creado:", -1, 13, 137, 70, 9
-    LTEXT "", IDC_DESC_CREATED, 86, 137, 232, 9, SS_ENDELLIPSIS
-    LTEXT "Espacio de colores:", -1, 13, 147, 70, 9
-    LTEXT "", IDC_DESC_SPACE, 86, 147, 232, 9, SS_ENDELLIPSIS
-    LTEXT "Modelo de dispositivo:", -1, 13, 157, 70, 9
-    LTEXT "", IDC_DESC_MODEL, 86, 157, 232, 9, SS_ENDELLIPSIS
-    LTEXT "PCS:", -1, 13, 168, 70, 9
-    LTEXT "", IDC_DESC_PCS, 86, 168, 232, 9, SS_ENDELLIPSIS
-    LTEXT "CMM:", -1, 13, 178, 70, 9
-    LTEXT "", IDC_DESC_CMM, 86, 178, 232, 9, SS_ENDELLIPSIS
-    LTEXT "Versión:", -1, 13, 188, 70, 9
-    LTEXT "", IDC_DESC_VERSION, 86, 188, 232, 9, SS_ENDELLIPSIS
-    LTEXT "Editor:", -1, 13, 198, 70, 9
-    LTEXT "", IDC_DESC_PUBLISHER, 86, 198, 232, 9, SS_ENDELLIPSIS
+    LTEXT "Creado:", -1, 13, 137, 80, 9
+    LTEXT "", IDC_DESC_CREATED, 96, 137, 222, 9, SS_ENDELLIPSIS
+    LTEXT "Espacio de colores:", -1, 13, 147, 80, 9
+    LTEXT "", IDC_DESC_SPACE, 96, 147, 222, 9, SS_ENDELLIPSIS
+    LTEXT "Modelo de dispositivo:", -1, 13, 157, 80, 9
+    LTEXT "", IDC_DESC_MODEL, 96, 157, 222, 9, SS_ENDELLIPSIS
+    LTEXT "PCS:", -1, 13, 168, 80, 9
+    LTEXT "", IDC_DESC_PCS, 96, 168, 222, 9, SS_ENDELLIPSIS
+    LTEXT "CMM:", -1, 13, 178, 80, 9
+    LTEXT "", IDC_DESC_CMM, 96, 178, 222, 9, SS_ENDELLIPSIS
+    LTEXT "Versión:", -1, 13, 188, 80, 9
+    LTEXT "", IDC_DESC_VERSION, 96, 188, 222, 9, SS_ENDELLIPSIS
+    LTEXT "Editor:", -1, 13, 198, 80, 9
+    LTEXT "", IDC_DESC_PUBLISHER, 96, 198, 222, 9, SS_ENDELLIPSIS
     PUSHBUTTON "&Agregar...", IDC_ADD, 238, 215, 40, 14
     PUSHBUTTON "&Quitar", IDC_REMOVE, 283, 215, 40, 14, WS_DISABLED
 END
@@ -54,27 +54,27 @@ CAPTION "Opciones avanzadas"
 FONT 8, "MS Shell Dlg"
 BEGIN
     GROUPBOX "Valores predeterminados del Sistema de color de Windows", -1, 8, 5, 313, 48
-    LTEXT "Perfil de &dispositivo:", -1, 13, 22, 115, 9
-    COMBOBOX IDC_WCS_DEVICE, 131, 19, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "Perfil de &condiciones de visualización:", -1, 13, 37, 115, 9
-    COMBOBOX IDC_WCS_VIEWING, 131, 34, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Perfil de &dispositivo:", -1, 13, 22, 137, 9
+    COMBOBOX IDC_WCS_DEVICE, 152, 19, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Perfil de &condiciones de visualización:", -1, 13, 37, 137, 9
+    COMBOBOX IDC_WCS_VIEWING, 152, 34, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     GROUPBOX "Representación del color de ICC para la asignación de gamas de WCS", -1, 8, 56, 313, 88
-    LTEXT "&Representación del color predeterminada:", -1, 13, 69, 115, 9
-    COMBOBOX IDC_INTENT_DEFAULT, 131, 67, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "&Perceptual (imágenes fotográficas):", -1, 13, 84, 115, 9
-    COMBOBOX IDC_INTENT_PERCEPTUAL, 131, 82, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "Colorimétrico re&lativo (líneas):", -1, 13, 99, 115, 9
-    COMBOBOX IDC_INTENT_RELATIVE, 131, 97, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "Colorimétrico a&bsoluto\n(papel simulado):", -1, 13, 110, 115, 17
-    COMBOBOX IDC_INTENT_ABSOLUTE, 131, 112, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT "&Gráficas de negocio\n(tablas y gráficos):", -1, 13, 125, 115, 17
-    COMBOBOX IDC_INTENT_SATURATION, 131, 127, 185, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    GROUPBOX "Calibración de pantalla", -1, 8, 148, 313, 45
-    PUSHBUTTON "Ca&librar pantalla", IDC_CALIBRATE, 19, 158, 121, 13
-    PUSHBUTTON "&Volver a cargar calibraciones actuales", IDC_RELOAD, 19, 175, 121, 13
-    AUTOCHECKBOX "&Usar calibración de pantalla de Windows", IDC_USE_CALIBRATION, 149, 160, 165, 10, WS_DISABLED
-    LTEXT "La configuración de color se almacena por separado para cada usuario. Si desea realizar algún cambio para nuevos usuarios o impresoras compartidas, haga clic en Cambiar los valores predeterminados del sistema.", IDC_PER_USER_NOTE, 7, 197, 316, 19
-    PUSHBUTTON "Ca&mbiar los valores predeterminados del sistema...", IDC_SYSTEM_DEFAULTS, 8, 218, 163, 14
+    LTEXT "&Representación del color predeterminada:", -1, 13, 69, 137, 9
+    COMBOBOX IDC_INTENT_DEFAULT, 152, 67, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "&Perceptual (imágenes fotográficas):", -1, 13, 84, 137, 9
+    COMBOBOX IDC_INTENT_PERCEPTUAL, 152, 82, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Colorimétrico re&lativo (líneas):", -1, 13, 99, 137, 9
+    COMBOBOX IDC_INTENT_RELATIVE, 152, 97, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "Colorimétrico a&bsoluto\n(papel simulado):", -1, 13, 110, 137, 17
+    COMBOBOX IDC_INTENT_ABSOLUTE, 152, 112, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT "&Gráficas de negocio\n(tablas y gráficos):", -1, 13, 125, 137, 17
+    COMBOBOX IDC_INTENT_SATURATION, 152, 127, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX "Calibración de pantalla", -1, 8, 147, 313, 42
+    PUSHBUTTON "Ca&librar pantalla", IDC_CALIBRATE, 19, 157, 140, 13
+    PUSHBUTTON "&Volver a cargar calibraciones actuales", IDC_RELOAD, 19, 172, 140, 13
+    AUTOCHECKBOX "&Usar calibración de pantalla de Windows", IDC_USE_CALIBRATION, 166, 159, 150, 10, WS_DISABLED
+    LTEXT "La configuración de color se almacena por separado para cada usuario. Si desea realizar algún cambio para nuevos usuarios o impresoras compartidas, haga clic en Cambiar los valores predeterminados del sistema.", IDC_PER_USER_NOTE, 7, 192, 316, 26
+    PUSHBUTTON "Ca&mbiar los valores predeterminados del sistema...", IDC_SYSTEM_DEFAULTS, 8, 219, 185, 14
 END
 
 IDD_ASSOCIATE DIALOGEX 0, 0, 280, 180

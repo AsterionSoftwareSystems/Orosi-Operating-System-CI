@@ -38,45 +38,34 @@ UpdateCaretBlinkTimeReg(
     RegCloseKey(hKey);
 }
 
+/* The contrast themes Settings offers (Aquatic, Desert, Dusk, Night sky), so both pages name the same scheme */
+static const UINT ContrastSchemes[] = { 23, 24, 25, 26 };
+
 static VOID
 FillColorSchemeComboBox(HWND hwnd)
 {
-    TCHAR szValue[128];
-    DWORD dwDisposition;
+    WCHAR szKey[64];
+    WCHAR szValue[128];
     DWORD dwLength;
+    DWORD dwType;
     HKEY hKey;
-    LONG lError;
-    INT i;
+    UINT i;
 
-    lError = RegCreateKeyEx(HKEY_CURRENT_USER,
-                            _T("Control Panel\\Appearance\\Schemes"),
-                            0,
-                            NULL,
-                            REG_OPTION_NON_VOLATILE,
-                            KEY_ENUMERATE_SUB_KEYS | KEY_EXECUTE | KEY_QUERY_VALUE,
-                            NULL,
-                            &hKey,
-                            &dwDisposition);
-    if (lError != ERROR_SUCCESS)
-        return;
-
-    for (i = 0; ; i++)
+    for (i = 0; i < ARRAYSIZE(ContrastSchemes); i++)
     {
-        dwLength = 128;
-        lError = RegEnumValue(hKey,
-                              i,
-                              szValue,
-                              &dwLength, NULL, NULL, NULL, NULL);
-        if (lError == ERROR_NO_MORE_ITEMS)
-            break;
+        wsprintfW(szKey, L"Control Panel\\Appearance\\New Schemes\\%u", ContrastSchemes[i]);
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, szKey, 0, KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+            continue;
 
-        SendMessage(hwnd,
-                    CB_ADDSTRING,
-                    0,
-                    (LPARAM)szValue);
+        dwLength = sizeof(szValue) - sizeof(WCHAR);
+        ZeroMemory(szValue, sizeof(szValue));
+        if (RegQueryValueExW(hKey, L"LegacyName", NULL, &dwType, (LPBYTE)szValue, &dwLength) == ERROR_SUCCESS &&
+            (dwType == REG_SZ || dwType == REG_EXPAND_SZ) && szValue[0])
+        {
+            SendMessageW(hwnd, CB_ADDSTRING, 0, (LPARAM)szValue);
+        }
+        RegCloseKey(hKey);
     }
-
-    RegCloseKey(hKey);
 }
 
 

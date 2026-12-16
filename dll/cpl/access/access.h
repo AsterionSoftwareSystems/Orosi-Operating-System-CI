@@ -40,6 +40,7 @@ typedef struct _GLOBAL_DATA
 
     /* Display page */
     HIGHCONTRAST highContrast;
+    WCHAR szHighContrastScheme[MAX_PATH];  /* highContrast.lpszDefaultScheme; the combo writes names into it */
     UINT uCaretBlinkTime;
     UINT uCaretWidth;
     BOOL fShowCaret;

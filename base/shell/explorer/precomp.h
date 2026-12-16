@@ -382,6 +382,7 @@ struct TaskbarSettings
 
 extern TaskbarSettings g_TaskbarSettings;
 BOOL IsTaskbarCentered(VOID);
+int StartMenu_AnchorX(IN const RECT *prcStartBtn, IN int cxMenu);
 
 /*
  * shellservice.cpp

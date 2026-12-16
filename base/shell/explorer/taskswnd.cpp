@@ -692,6 +692,7 @@ class CTaskSwitchWnd :
     PTASK_ITEM m_TaskItems;
     PTASK_ITEM m_ActiveTaskItem;
     BOOL m_bMaterial;
+    BOOL m_bHighContrast;
     COLORREF m_crMaterial;
     INT m_cyTaskRow;
     INT m_HoverIndex;
@@ -743,6 +744,7 @@ public:
         m_TaskItems(NULL),
         m_ActiveTaskItem(NULL),
         m_bMaterial(FALSE),
+        m_bHighContrast(FALSE),
         m_crMaterial(0),
         m_cyTaskRow(0),
         m_HoverIndex(-1),
@@ -2189,6 +2191,26 @@ public:
             if (Item->Index >= 0)
                 UpdateTaskItemButton(Item);
         }
+    }
+
+    /* With no theme under High Contrast the buttons still draw icon-only from system colours */
+    BOOL RefreshMaterial()
+    {
+        HIGHCONTRASTW hc = { sizeof(hc) };
+
+        m_bHighContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) &&
+                          (hc.dwFlags & HCF_HIGHCONTRASTON);
+        m_bMaterial = ShellGetTaskbarMaterial(&m_crMaterial, &m_cyTaskRow);
+        if (!m_bMaterial && m_bHighContrast)
+        {
+            m_bMaterial = TRUE;
+            m_crMaterial = GetSysColor(COLOR_BTNFACE);
+        }
+        else
+        {
+            m_bHighContrast = FALSE;
+        }
+        return m_bMaterial;
     }
 
     BOOL IsModernTaskbar()
@@ -3736,7 +3758,7 @@ public:
             m_Theme = OpenThemeData(m_hWnd, L"TaskBand");
         else
             m_Theme = NULL;
-        m_bMaterial = ShellGetTaskbarMaterial(&m_crMaterial, &m_cyTaskRow);
+        RefreshMaterial();
         m_HoverIndex = -1;
         TaskPreview_Hide();
 
@@ -3759,7 +3781,7 @@ public:
             return FALSE;
 
         SetWindowTheme(m_TaskBar.m_hWnd, m_Tray->IsHorizontal() ? L"TaskBand" : L"TaskBandVert", NULL);
-        m_bMaterial = ShellGetTaskbarMaterial(&m_crMaterial, &m_cyTaskRow);
+        RefreshMaterial();
 
         m_ImageList = ImageList_Create(GetSystemMetrics(UseSmallTaskIcons() ? SM_CXSMICON : SM_CXICON),
                                        GetSystemMetrics(UseSmallTaskIcons() ? SM_CYSMICON : SM_CYICON),
@@ -4784,6 +4806,28 @@ public:
             /* The transparent toolbar has already painted the parent backdrop
                before notifying us, including on mouse-move redraws. */
             InflateRect(&rcWell, -ShellScaleForDpi(1), -ShellScaleForDpi(2));
+            if (m_bHighContrast)
+            {
+                HBRUSH hbrText = GetSysColorBrush(COLOR_BTNTEXT);
+
+                for (i = nLayers - 1; i >= 1; i--)
+                {
+                    RECT rcBack = rcWell;
+
+                    OffsetRect(&rcBack, i * nStep, 0);
+                    FrameRect(hdc, &rcBack, hbrText);
+                }
+                if (bFlash || bPressed || bChecked)
+                    FillRect(hdc, &rcWell, GetSysColorBrush(COLOR_HIGHLIGHT));
+                FrameRect(hdc, &rcWell, hbrText);
+                if (bHot)
+                {
+                    InflateRect(&rcWell, -1, -1);
+                    FrameRect(hdc, &rcWell, hbrText);
+                }
+                bFill = TRUE;
+                goto DrawIcon;
+            }
             if (bFlash)        { tint = 30; liftEdge = 66; }
             else if (bPressed) { tint = 6;  liftEdge = 34; }
             else if (bChecked) { tint = bHot ? 24 : 16; liftEdge = bHot ? 54 : 44; }
@@ -4838,6 +4882,7 @@ public:
             DeleteObject(hbrFace);
         }
 
+DrawIcon:
         if (IconIndex >= 0 && m_ImageList)
         {
             INT cx = 0, cy = 0, x, y;
@@ -5499,7 +5544,7 @@ public:
     HRESULT Initialize(IN HWND hWndParent, IN OUT ITrayWindow *tray)
     {
         m_Tray = tray;
-        m_bMaterial = ShellGetTaskbarMaterial(&m_crMaterial, &m_cyTaskRow);
+        RefreshMaterial();
         m_IsGroupingEnabled = g_TaskbarSettings.dwTaskbarGlomLevel != TASKBAR_GLOM_NEVER;
         Create(hWndParent, 0, szRunningApps, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP);
         if (!m_hWnd)

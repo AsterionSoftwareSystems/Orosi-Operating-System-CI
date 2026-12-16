@@ -1086,9 +1086,9 @@ HRESULT WINAPI CDesktopFolder::CallBack(IShellFolder *psf, HWND hwndOwner, IData
         }
         // Background: the Leeway Personalization applet, desk.cpl as the fallback
         WCHAR szCpl[MAX_PATH];
-        if (GetSystemDirectoryW(szCpl, _countof(szCpl)) && SUCCEEDED(StringCchCatW(szCpl, _countof(szCpl), L"\\leewaydisp.cpl")) &&
+        if (GetSystemDirectoryW(szCpl, _countof(szCpl)) && SUCCEEDED(StringCchCatW(szCpl, _countof(szCpl), L"\\disp_b.cpl")) &&
             GetFileAttributesW(szCpl) != INVALID_FILE_ATTRIBUTES &&
-            SHELL_ExecuteControlPanelCPL(hwndOwner, L"leewaydisp.cpl"))
+            SHELL_ExecuteControlPanelCPL(hwndOwner, L"disp_b.cpl"))
             return S_OK;
         return SHELL_ExecuteControlPanelCPL(hwndOwner, L"desk.cpl") ? S_OK : E_FAIL;
     }

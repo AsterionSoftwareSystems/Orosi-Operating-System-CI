@@ -1,0 +1,37 @@
+#include <windef.h>
+#include <winuser.h>
+#include <commctrl.h>
+#include "resource.h"
+
+#define REACTOS_STR_FILE_DESCRIPTION  "Orosi Mobility Center"
+#define REACTOS_STR_INTERNAL_NAME     "mblctr"
+#define REACTOS_STR_ORIGINAL_FILENAME "mblctr.cpl"
+#include <reactos/version.rc>
+
+#pragma code_page(65001)
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+/* Orosi Forma art of Power Options, Display and Sound until the tiles have their own */
+IDI_CPLICON ICON "../powercfg/resources/acdc.ico"
+IDI_BRIGHTNESS ICON "../powercfg/resources/screen.ico"
+IDI_SPEAKER ICON "../mmsys/resources/speaker.ico"
+IDI_MUTED ICON "../mmsys/resources/4393.ico"
+IDI_ORIENTATION ICON "../desk/resources/applet.ico"
+IDI_EXTERNAL ICON "../desk/resources/applet.ico"
+IDI_PRESENTATION ICON "../desk/resources/personalization.ico"
+IDI_BAT_FULL ICON "../powercfg/resources/batteryfull.ico"
+IDI_BAT_HIGH ICON "../powercfg/resources/batteryhigh.ico"
+IDI_BAT_HALF ICON "../powercfg/resources/batteryhalf.ico"
+IDI_BAT_LOW ICON "../powercfg/resources/batterylow.ico"
+IDI_BAT_CRITICAL ICON "../powercfg/resources/batterycritical.ico"
+IDI_BAT_CHARGING ICON "../powercfg/resources/batterychargingfull.ico"
+
+#include <reactos/manifest_hosted.rc>
+
+#ifdef LANGUAGE_EN_US
+    #include "lang/en-US.rc"
+#endif
+#ifdef LANGUAGE_ES_ES
+    #include "lang/es-ES.rc"
+#endif

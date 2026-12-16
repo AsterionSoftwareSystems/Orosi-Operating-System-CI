@@ -337,21 +337,49 @@ ApplyTheme(const ThemeFile &theme)
     Launch(L"control.exe", (L"desk.cpl,,/Action:ActivateMSTheme /file:" + file).c_str());
 }
 
-/* Windows 11 Save: the current wallpaper, desktop color and mode go to Custom.theme in the user's themes */
+/* CON, NUL, COM1 and the like open the device, whatever extension follows */
+static bool
+IsDeviceName(const std::wstring &base)
+{
+    static const PCWSTR Names[] = { L"CON", L"PRN", L"AUX", L"NUL" };
+    std::wstring stem = base.substr(0, base.find(L'.'));
+
+    stem.erase(stem.find_last_not_of(L' ') + 1);
+    for (PCWSTR n : Names)
+        if (!_wcsicmp(stem.c_str(), n))
+            return true;
+    return stem.size() == 4 && (!_wcsnicmp(stem.c_str(), L"COM", 3) || !_wcsnicmp(stem.c_str(), L"LPT", 3)) &&
+           stem[3] >= L'1' && stem[3] <= L'9';
+}
+
+/* Windows 11 Save: asks for a name, then the current wallpaper, desktop color and mode go to <name>.theme in the
+   user's themes; a name already there is replaced */
 static void
-SaveCurrentTheme()
+SaveCurrentTheme(HWND owner)
 {
     static const WCHAR Unicode = 0xFEFF;
-    std::wstring folder = UserThemesFolder(true), path, wallpaper;
+    std::wstring folder, path, wallpaper, name = Str(IDS_CUSTOM_THEME), base;
     LWALL_STYLE style;
     COLORREF color = GetSysColor(COLOR_DESKTOP);
     WCHAR text[64];
     HANDLE file;
     DWORD written;
 
+    if (!InputBox(owner, Str(IDS_SAVE_THEME_TITLE), Str(IDS_THEME_NAME), name))
+        return;
+    name.erase(0, name.find_first_not_of(L" \t"));
+    name.erase(name.find_last_not_of(L" \t.") + 1);
+    if (name.empty())
+        return;
+    /* DisplayName keeps the name as typed; the file name drops what a path cannot hold */
+    for (WCHAR ch : name)
+        base += (ch < L' ' || wcschr(L"\\/:*?\"<>|", ch)) ? L'_' : ch;
+    if (IsDeviceName(base))
+        base.insert(base.begin(), L'_');
+    folder = UserThemesFolder(true);
     if (folder.empty())
         return;
-    path = folder + L"\\Custom.theme";
+    path = folder + L"\\" + base + L".theme";
     /* a UTF-16 file keeps WritePrivateProfileString from narrowing the names */
     file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE)
@@ -359,7 +387,7 @@ SaveCurrentTheme()
     WriteFile(file, &Unicode, sizeof(Unicode), &written, NULL);
     CloseHandle(file);
     wallpaper = SourceWallpaper(CurrentWallpaper(&style));
-    WritePrivateProfileStringW(L"Theme", L"DisplayName", Str(IDS_CUSTOM_THEME).c_str(), path.c_str());
+    WritePrivateProfileStringW(L"Theme", L"DisplayName", name.c_str(), path.c_str());
     WritePrivateProfileStringW(L"Control Panel\\Desktop", L"Wallpaper", wallpaper.c_str(), path.c_str());
     WritePrivateProfileStringW(L"Control Panel\\Desktop", L"WallpaperStyle",
                                ReadString(HKEY_CURRENT_USER, DESKTOP_KEY, L"WallpaperStyle").c_str(), path.c_str());
@@ -932,7 +960,7 @@ BuildThemes(PageBuilder &page)
         else
             page.Group();
         page.Button(Str(IDS_SAVE_THEME), Str(IDS_SAVE_THEME_DESC), L"arrow_download_20_regular", Str(IDS_SAVE),
-                    [](int) { SaveCurrentTheme(); });
+                    [host](int) { SaveCurrentTheme(host->Window()); });
         page.Button(Str(IDS_MORE_THEMES), Str(IDS_MORE_THEMES_DESC), L"folder_open_20_regular", Str(IDS_BROWSE_THEMES),
                     [](int)
                     {

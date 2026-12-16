@@ -9,6 +9,7 @@
 
 #include <winnls.h>
 #include <winreg.h>
+#include <winver.h>
 #include <shlobj.h>
 #include <odbcinst.h>
 #include <strsafe.h>
@@ -591,6 +592,31 @@ DriversPageProc(HWND hwnd, UINT msg, [[maybe_unused]] WPARAM wParam, [[maybe_unu
     return FALSE;
 }
 
+static void
+GetFileVersionText(LPCWSTR path, LPWSTR text, size_t cch)
+{
+    DWORD size, handle;
+    void *data;
+    VS_FIXEDFILEINFO *info;
+    UINT len;
+
+    text[0] = L'\0';
+    size = path[0] ? GetFileVersionInfoSizeW(path, &handle) : 0;
+    if (!size)
+        return;
+    data = HeapAlloc(GetProcessHeap(), 0, size);
+    if (!data)
+        return;
+    if (GetFileVersionInfoW(path, 0, size, data) &&
+        VerQueryValueW(data, L"\\", (void **)&info, &len) && len >= sizeof(*info))
+    {
+        StringCchPrintfW(text, cch, L"%u.%u.%u.%u",
+                         HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS),
+                         HIWORD(info->dwFileVersionLS), LOWORD(info->dwFileVersionLS));
+    }
+    HeapFree(GetProcessHeap(), 0, data);
+}
+
 static INT_PTR CALLBACK
 AboutPageProc(HWND hwnd, UINT msg, [[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
@@ -601,16 +627,20 @@ AboutPageProc(HWND hwnd, UINT msg, [[maybe_unused]] WPARAM wParam, [[maybe_unuse
         size_t i;
 
         SendMessageW(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT);
-        AddColumn(list, 0, IDS_COLFILE, 170);
-        AddColumn(list, 1, IDS_COLPATH, 250);
+        AddColumn(list, 0, IDS_COLFILE, 140);
+        AddColumn(list, 1, IDS_COLVERSION, 80);
+        AddColumn(list, 2, IDS_COLPATH, 250);
         for (i = 0; i < _countof(files); i++)
         {
             WCHAR path[MAX_PATH];
+            WCHAR version[64];
 
             if (!SearchPathW(NULL, files[i], NULL, _countof(path), path, NULL))
                 path[0] = L'\0';
-            AddRow(list, files[i], path, NULL);
+            GetFileVersionText(path, version, _countof(version));
+            AddRow(list, files[i], version, path);
         }
+        SendMessageW(list, LVM_SETCOLUMNWIDTH, 2, MAKELPARAM(LVSCW_AUTOSIZE_USEHEADER, 0));
         return TRUE;
     }
     return FALSE;

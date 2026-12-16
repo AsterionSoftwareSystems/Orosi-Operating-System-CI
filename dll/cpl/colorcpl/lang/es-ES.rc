@@ -59,7 +59,7 @@ BEGIN
     LTEXT "Perfil de &condiciones de visualización:", -1, 13, 37, 137, 9
     COMBOBOX IDC_WCS_VIEWING, 152, 34, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     GROUPBOX "Representación del color de ICC para la asignación de gamas de WCS", -1, 8, 56, 313, 88
-    LTEXT "&Representación del color predeterminada:", -1, 13, 69, 137, 9
+    LTEXT "&Representación del color predeterminada:", -1, 13, 65, 137, 17
     COMBOBOX IDC_INTENT_DEFAULT, 152, 67, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
     LTEXT "&Perceptual (imágenes fotográficas):", -1, 13, 84, 137, 9
     COMBOBOX IDC_INTENT_PERCEPTUAL, 152, 82, 164, 100, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
@@ -74,7 +74,7 @@ BEGIN
     PUSHBUTTON "&Volver a cargar calibraciones actuales", IDC_RELOAD, 19, 172, 140, 13
     AUTOCHECKBOX "&Usar calibración de pantalla de Windows", IDC_USE_CALIBRATION, 166, 159, 150, 10, WS_DISABLED
     LTEXT "La configuración de color se almacena por separado para cada usuario. Si desea realizar algún cambio para nuevos usuarios o impresoras compartidas, haga clic en Cambiar los valores predeterminados del sistema.", IDC_PER_USER_NOTE, 7, 192, 316, 26
-    PUSHBUTTON "Ca&mbiar los valores predeterminados del sistema...", IDC_SYSTEM_DEFAULTS, 8, 219, 185, 14
+    PUSHBUTTON "Ca&mbiar los valores predeterminados del sistema...", IDC_SYSTEM_DEFAULTS, 8, 219, 205, 14
 END
 
 IDD_ASSOCIATE DIALOGEX 0, 0, 280, 180

@@ -596,7 +596,7 @@ AboutPageProc(HWND hwnd, UINT msg, [[maybe_unused]] WPARAM wParam, [[maybe_unuse
 {
     if (msg == WM_INITDIALOG)
     {
-        static const LPCWSTR files[] = { L"odbc32.dll", L"odbccp32.dll", L"odbccp32i.cpl" };
+        static const LPCWSTR files[] = { L"odbc32.dll", L"odbccp32.dll", L"odbccp32.cpl" };
         HWND list = GetDlgItem(hwnd, IDC_ABOUTLIST);
         size_t i;
 

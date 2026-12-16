@@ -9,5 +9,5 @@ add_library(colorcpl MODULE
     ${CMAKE_CURRENT_BINARY_DIR}/colorcpl.def)
 
 set_module_type(colorcpl cpl UNICODE)
-add_importlibs(colorcpl mscms comdlg32 comctl32 shell32 winspool gdi32 user32 msvcrt kernel32)
+add_importlibs(colorcpl mscms comdlg32 comctl32 shell32 winspool gdi32 user32 advapi32 msvcrt kernel32)
 add_cd_file(TARGET colorcpl DESTINATION reactos/system32 FOR all)

@@ -1187,7 +1187,34 @@ FillProfileList(HWND hDlg)
     ShowDescription(hDlg, NULL);
 }
 
-/* TRUE when some device uses this profile, in this user's settings or the system's */
+static BOOL WcsDefaultInUse(PCWSTR pszFile);
+
+/* TRUE when ICM\RegisteredProfiles of this hive names the file (camp, riac, rip, rirc, ris) */
+static BOOL
+RegisteredProfileInUse(HKEY hRoot, PCWSTR pszFile)
+{
+    WCHAR szName[64], szData[MAX_PATH];
+    DWORD cchName, cbData, Type;
+    BOOL bFound = FALSE;
+    HKEY hKey;
+
+    if (RegOpenKeyExW(hRoot, L"Software\\Microsoft\\Windows NT\\CurrentVersion\\ICM\\RegisteredProfiles", 0,
+                      KEY_QUERY_VALUE, &hKey) != ERROR_SUCCESS)
+        return FALSE;
+    for (DWORD i = 0; !bFound; i++)
+    {
+        cchName = _countof(szName);
+        cbData = sizeof(szData) - sizeof(WCHAR);
+        if (RegEnumValueW(hKey, i, szName, &cchName, NULL, &Type, (PBYTE)szData, &cbData) != ERROR_SUCCESS)
+            break;
+        szData[cbData / sizeof(WCHAR)] = UNICODE_NULL;
+        bFound = Type == REG_SZ && !_wcsicmp(szData, pszFile);
+    }
+    RegCloseKey(hKey);
+    return bFound;
+}
+
+/* TRUE when some device or a system color default uses this profile, in this user's settings or the system's */
 static BOOL
 ProfileInUse(PCWSTR pszFile)
 {
@@ -1213,7 +1240,8 @@ ProfileInUse(PCWSTR pszFile)
                 return TRUE;
         }
     }
-    return FALSE;
+    return RegisteredProfileInUse(HKEY_LOCAL_MACHINE, pszFile) ||
+           RegisteredProfileInUse(HKEY_CURRENT_USER, pszFile) || WcsDefaultInUse(pszFile);
 }
 
 static VOID
@@ -1223,9 +1251,11 @@ RemoveProfile(HWND hDlg)
     int iSel = ListView_GetNextItem(hList, -1, LVNI_SELECTED);
     WCHAR szFile[MAX_PATH], szPath[MAX_PATH];
 
-    if (iSel < 0)
+    if (iSel < 0 || RowParam(hList, iSel) != ROW_PROFILE)
         return;
     ListView_GetItemText(hList, iSel, 1, szFile, _countof(szFile));
+    if (!*szFile)
+        return;
     if (ProfileInUse(szFile))
     {
         MessageRes(hDlg, IDS_IN_USE, MB_OK | MB_ICONINFORMATION);
@@ -1269,18 +1299,42 @@ ProfilesPageProc(HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
             break;
 
         case WM_NOTIFY:
-            if (((LPNMHDR)lParam)->idFrom == IDC_LIST && ((LPNMHDR)lParam)->code == LVN_ITEMCHANGED)
-            {
-                HWND hList = GetDlgItem(hDlg, IDC_LIST);
-                int iSel = ListView_GetNextItem(hList, -1, LVNI_SELECTED);
-                WCHAR szFile[MAX_PATH];
+        {
+            LPNMHDR pnm = (LPNMHDR)lParam;
 
-                EnableWindow(GetDlgItem(hDlg, IDC_REMOVE), iSel >= 0);
-                if (iSel >= 0)
+            if (pnm->idFrom != IDC_LIST)
+                break;
+            if (pnm->code == NM_CUSTOMDRAW)
+            {
+                SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, DrawAssociatedRow((LPNMLVCUSTOMDRAW)lParam));
+                return TRUE;
+            }
+            if (pnm->code == LVN_ITEMCHANGING)
+            {
+                LPNMLISTVIEW plv = (LPNMLISTVIEW)lParam;
+
+                /* The group captions are not rows to pick */
+                if ((plv->uChanged & LVIF_STATE) && (plv->uNewState & LVIS_SELECTED) &&
+                    RowParam(pnm->hwndFrom, plv->iItem) == ROW_HEADER)
+                {
+                    SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, TRUE);
+                    return TRUE;
+                }
+            }
+            else if (pnm->code == LVN_ITEMCHANGED)
+            {
+                HWND hList = pnm->hwndFrom;
+                int iSel = ListView_GetNextItem(hList, -1, LVNI_SELECTED);
+                BOOL bRow = iSel >= 0 && RowParam(hList, iSel) == ROW_PROFILE;
+                WCHAR szFile[MAX_PATH] = L"";
+
+                if (bRow)
                     ListView_GetItemText(hList, iSel, 1, szFile, _countof(szFile));
-                ShowDescription(hDlg, iSel >= 0 ? szFile : NULL);
+                EnableWindow(GetDlgItem(hDlg, IDC_REMOVE), bRow && *szFile);
+                ShowDescription(hDlg, *szFile ? szFile : NULL);
             }
             break;
+        }
     }
     return FALSE;
 }
@@ -1306,6 +1360,32 @@ static const WCSDEFAULT g_WcsDefaults[] =
     { IDC_INTENT_ABSOLUTE,   CPT_GMMP, CPST_ABSOLUTE_COLORIMETRIC, IDS_GMMP_PAPER,    L".gmmp" },
     { IDC_INTENT_SATURATION, CPT_GMMP, CPST_SATURATION,            IDS_GMMP_GRAPHICS, L".gmmp" },
 };
+
+/* TRUE when an Advanced page default, the system's or this user's, is this file */
+static BOOL
+WcsDefaultInUse(PCWSTR pszFile)
+{
+    static const WCS_PROFILE_MANAGEMENT_SCOPE Scopes[] =
+    {
+        WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE, WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER
+    };
+
+    for (UINT i = 0; i < _countof(g_WcsDefaults); i++)
+    {
+        for (UINT s = 0; s < _countof(Scopes); s++)
+        {
+            WCHAR szCurrent[MAX_PATH] = L"";
+
+            if (WcsGetDefaultColorProfile(Scopes[s], NULL, g_WcsDefaults[i].Type, g_WcsDefaults[i].Subtype, 0,
+                                          sizeof(szCurrent), szCurrent) &&
+                !_wcsicmp(szCurrent, pszFile))
+            {
+                return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
 
 /* Rendering intents in the order the combo lists them */
 static const struct { DWORD Intent; UINT idName; } g_Intents[] =

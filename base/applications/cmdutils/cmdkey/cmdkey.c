@@ -140,7 +140,7 @@ ListCredentials(LPCWSTR filter)
         }
 
         ConResPrintf(StdOut, IDS_LIST_TARGET,
-                     IsGenericType(cred->Type) ? PREFIX_GENERIC : PREFIX_DOMAIN,
+                     name ? L"" : (IsGenericType(cred->Type) ? PREFIX_GENERIC : PREFIX_DOMAIN),
                      cred->TargetName);
         ConResPuts(StdOut, IDS_LIST_TYPE);
         ConResPuts(StdOut, TypeStringId(cred->Type));

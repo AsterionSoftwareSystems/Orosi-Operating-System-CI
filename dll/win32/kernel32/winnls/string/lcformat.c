@@ -227,8 +227,7 @@ static const NLS_FORMAT_NODE *NLS_GetFormats(LCID lcid, DWORD dwFlags)
 
   dwFlags &= LOCALE_NOUSEROVERRIDE;
 #ifdef __REACTOS__
-  /* Cache by the real locale: an entry kept under LOCALE_USER_DEFAULT would keep the
-   * names of whichever user was signed in when it was made. */
+  /* Cache by the real locale, not by LOCALE_USER_DEFAULT */
   lcid = ConvertDefaultLocale(lcid);
 #endif
 

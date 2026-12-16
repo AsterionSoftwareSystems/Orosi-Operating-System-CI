@@ -735,9 +735,6 @@ const NLS_LOCALE_DATA * WINAPI NlsValidateLocale( LCID *lcid, ULONG flags )
     const NLS_LOCALE_LCID_INDEX *entry;
     const NLS_LOCALE_DATA *locale;
 
-#ifdef __REACTOS__
-    refresh_user_locale();
-#endif
     switch (*lcid)
     {
     case LOCALE_SYSTEM_DEFAULT:
@@ -748,6 +745,9 @@ const NLS_LOCALE_DATA * WINAPI NlsValidateLocale( LCID *lcid, ULONG flags )
     case LOCALE_CUSTOM_DEFAULT:
     case LOCALE_CUSTOM_UNSPECIFIED:
     case LOCALE_CUSTOM_UI_DEFAULT:
+#ifdef __REACTOS__
+        refresh_user_locale();
+#endif
         *lcid = user_lcid;
         return user_locale;
     default:
@@ -761,10 +761,7 @@ const NLS_LOCALE_DATA * WINAPI NlsValidateLocale( LCID *lcid, ULONG flags )
 }
 
 #ifdef __REACTOS__
-/* The session's user locale changes at sign-in and sign-out (winlogon sets it from the
- * profile). A process that outlives that, such as the logon UI, must follow it instead of
- * keeping the locale it started with: otherwise it mixes the new user's format overrides
- * from the registry with the old locale's day and month names. */
+/* Follow the session's user locale when winlogon changes it (long-lived logon UI). */
 static void refresh_user_locale(void)
 {
     static LCID session_lcid;

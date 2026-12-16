@@ -8,6 +8,7 @@ list(APPEND SOURCE
     profile.c
     stub.c
     transform.c
+    wcsassoc.c
     ${CMAKE_CURRENT_BINARY_DIR}/mscms_stubs.c
     ${CMAKE_CURRENT_BINARY_DIR}/mscms.def)
 

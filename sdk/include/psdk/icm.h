@@ -507,6 +507,11 @@ BOOL       WINAPI WcsSetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE,const W
 BOOL       WINAPI WcsAssociateColorProfileWithDevice(WCS_PROFILE_MANAGEMENT_SCOPE,const WCHAR*,const WCHAR*);
 BOOL       WINAPI WcsDisassociateColorProfileFromDevice(WCS_PROFILE_MANAGEMENT_SCOPE,const WCHAR*,const WCHAR*);
 BOOL       WINAPI WcsGetUsePerUserProfiles(const WCHAR*,DWORD,BOOL*);
+BOOL       WINAPI WcsSetUsePerUserProfiles(const WCHAR*,DWORD,BOOL);
+BOOL       WINAPI WcsSetDefaultRenderingIntent(WCS_PROFILE_MANAGEMENT_SCOPE,DWORD);
+BOOL       WINAPI WcsGetCalibrationManagementState(BOOL*);
+BOOL       WINAPI WcsSetCalibrationManagementState(BOOL);
+BOOL       WINAPI WcsEnumColorProfiles(WCS_PROFILE_MANAGEMENT_SCOPE,ENUMTYPEW*,BYTE*,DWORD,DWORD*);
 HPROFILE   WINAPI WcsOpenColorProfileA(PROFILE*,PROFILE*,PROFILE*,DWORD,DWORD,DWORD,DWORD);
 HPROFILE   WINAPI WcsOpenColorProfileW(PROFILE*,PROFILE*,PROFILE*,DWORD,DWORD,DWORD,DWORD);
 

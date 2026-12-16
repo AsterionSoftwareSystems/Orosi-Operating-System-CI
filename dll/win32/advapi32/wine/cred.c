@@ -599,15 +599,16 @@ static LPWSTR get_key_name_for_target(LPCWSTR target_name, DWORD type)
 
     len = lstrlenW(target_name);
     if (type == CRED_TYPE_GENERIC)
-    {
         prefix = L"Generic: ";
-        len += ARRAY_SIZE(L"Generic: ");
-    }
+#ifdef __REACTOS__
+    else if (type == CRED_TYPE_DOMAIN_CERTIFICATE)
+        prefix = L"DomCert: ";
+    else if (type == CRED_TYPE_GENERIC_CERTIFICATE)
+        prefix = L"GenCert: ";
+#endif
     else
-    {
         prefix = L"DomPasswd: ";
-        len += ARRAY_SIZE(L"DomPasswd: ");
-    }
+    len += lstrlenW(prefix) + 1;
 
     key_name = malloc(len * sizeof(WCHAR));
     if (!key_name) return NULL;
@@ -619,6 +620,15 @@ static LPWSTR get_key_name_for_target(LPCWSTR target_name, DWORD type)
         if (*p == '\\') *p = '_';
 
     return key_name;
+}
+
+static BOOL is_supported_type(DWORD type)
+{
+#ifdef __REACTOS__
+    if (type == CRED_TYPE_DOMAIN_CERTIFICATE || type == CRED_TYPE_GENERIC_CERTIFICATE)
+        return TRUE;
+#endif
+    return type == CRED_TYPE_GENERIC || type == CRED_TYPE_DOMAIN_PASSWORD;
 }
 
 static BOOL registry_credential_matches_filter(HKEY hkeyCred, LPCWSTR filter)
@@ -975,7 +985,7 @@ BOOL WINAPI CredDeleteW(LPCWSTR TargetName, DWORD Type, DWORD Flags)
         return FALSE;
     }
 
-    if (Type != CRED_TYPE_GENERIC && Type != CRED_TYPE_DOMAIN_PASSWORD)
+    if (!is_supported_type(Type))
     {
         FIXME("unhandled type %ld\n", Type);
         SetLastError(ERROR_INVALID_PARAMETER);
@@ -1451,7 +1461,7 @@ BOOL WINAPI CredReadW(LPCWSTR TargetName, DWORD Type, DWORD Flags, PCREDENTIALW 
         return FALSE;
     }
 
-    if (Type != CRED_TYPE_GENERIC && Type != CRED_TYPE_DOMAIN_PASSWORD)
+    if (!is_supported_type(Type))
     {
         FIXME("unhandled type %ld\n", Type);
         SetLastError(ERROR_INVALID_PARAMETER);
@@ -1746,7 +1756,7 @@ BOOL WINAPI CredWriteW(PCREDENTIALW Credential, DWORD Flags)
         return FALSE;
     }
 
-    if (Credential->Type != CRED_TYPE_GENERIC && Credential->Type != CRED_TYPE_DOMAIN_PASSWORD)
+    if (!is_supported_type(Credential->Type))
     {
         FIXME("unhandled type %ld\n", Credential->Type);
         SetLastError(ERROR_INVALID_PARAMETER);
@@ -1766,6 +1776,15 @@ BOOL WINAPI CredWriteW(PCREDENTIALW Credential, DWORD Flags)
     TRACE("Credential->Persist = %lu\n", Credential->Persist);
     TRACE("Credential->TargetAlias = %s\n", debugstr_w(Credential->TargetAlias));
     TRACE("Credential->UserName = %s\n", debugstr_w(Credential->UserName));
+
+#ifdef __REACTOS__
+    if ((Credential->Type == CRED_TYPE_DOMAIN_CERTIFICATE || Credential->Type == CRED_TYPE_GENERIC_CERTIFICATE) &&
+        (!Credential->UserName || !CredIsMarshaledCredentialW(Credential->UserName)))
+    {
+        SetLastError(ERROR_BAD_USERNAME);
+        return FALSE;
+    }
+#endif
 
     if (Credential->Type == CRED_TYPE_DOMAIN_PASSWORD)
     {
@@ -1843,6 +1862,12 @@ WINADVAPI BOOL WINAPI CredGetSessionTypes(DWORD persistCount, LPDWORD persists)
         {
             persists[CRED_TYPE_DOMAIN_PASSWORD] = CRED_PERSIST_ENTERPRISE;
         }
+#ifdef __REACTOS__
+        if (CRED_TYPE_DOMAIN_CERTIFICATE < persistCount)
+            persists[CRED_TYPE_DOMAIN_CERTIFICATE] = CRED_PERSIST_ENTERPRISE;
+        if (CRED_TYPE_GENERIC_CERTIFICATE < persistCount)
+            persists[CRED_TYPE_GENERIC_CERTIFICATE] = CRED_PERSIST_ENTERPRISE;
+#endif
     }
     return TRUE;
 }

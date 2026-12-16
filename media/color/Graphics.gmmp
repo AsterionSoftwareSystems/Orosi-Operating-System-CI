@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gmm:GamutMapModel ID="Graphics.gmmp" xmlns:gmm="http://schemas.microsoft.com/windows/2005/02/color/GamutMapModel" xmlns:wcs="http://schemas.microsoft.com/windows/2005/02/color/WcsCommonProfileTypes">
+    <gmm:ProfileName>
+        <wcs:Text xml:lang="en-US">Charts and graphs</wcs:Text>
+    </gmm:ProfileName>
+    <gmm:Description>
+        <wcs:Text xml:lang="en-US">Saturation intent: keeps hues vivid for business graphics (HueMap).</wcs:Text>
+    </gmm:Description>
+    <gmm:Author>
+        <wcs:Text xml:lang="en-US">Orosi</wcs:Text>
+    </gmm:Author>
+    <gmm:DefaultBaselineGamutMapModel>HueMap</gmm:DefaultBaselineGamutMapModel>
+</gmm:GamutMapModel>

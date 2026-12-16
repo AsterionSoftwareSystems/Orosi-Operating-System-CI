@@ -40,3 +40,6 @@
 #define IDS_ERR_REMOVE          1044
 #define IDS_ERR_DEFAULT         1045
 #define IDS_IN_USE              1046
+#define IDS_WCS_DEVICE          1050
+#define IDS_WCS_VIEWING         1051
+#define IDS_WCS_GAMUT           1052

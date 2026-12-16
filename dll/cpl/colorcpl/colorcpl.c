@@ -259,6 +259,35 @@ FourCC(DWORD Value, PWSTR psz)
         psz[i] = UNICODE_NULL;
 }
 
+/* WCS profiles are XML, so mscms enumerates only the ICC ones; list these by extension */
+static int
+AddWcsProfiles(HWND hList, int iItem, PCWSTR pszSpec, UINT idClass)
+{
+    WCHAR szPath[MAX_PATH], szText[64];
+    WIN32_FIND_DATAW Data;
+    HANDLE hFind;
+
+    if (!ProfilePath(pszSpec, szPath, _countof(szPath)))
+        return iItem;
+    hFind = FindFirstFileW(szPath, &Data);
+    if (hFind == INVALID_HANDLE_VALUE)
+        return iItem;
+    LoadStringW(g_hApplet, idClass, szText, _countof(szText));
+    do
+    {
+        LVITEMW lvi = { LVIF_TEXT, iItem, 0, 0, 0, Data.cFileName };
+
+        if (Data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            continue;
+        if (ListView_InsertItem(hList, &lvi) < 0)
+            break;
+        ListView_SetItemText(hList, iItem, 1, szText);
+        iItem++;
+    } while (FindNextFileW(hFind, &Data));
+    FindClose(hFind);
+    return iItem;
+}
+
 static VOID
 FillProfileList(HWND hDlg)
 {
@@ -302,6 +331,9 @@ FillProfileList(HWND hDlg)
     }
     if (pList)
         HeapFree(GetProcessHeap(), 0, pList);
+    iItem = AddWcsProfiles(hList, iItem, L"*.cdmp", IDS_WCS_DEVICE);
+    iItem = AddWcsProfiles(hList, iItem, L"*.camp", IDS_WCS_VIEWING);
+    AddWcsProfiles(hList, iItem, L"*.gmmp", IDS_WCS_GAMUT);
     EnableWindow(GetDlgItem(hDlg, IDC_REMOVE), FALSE);
 }
 

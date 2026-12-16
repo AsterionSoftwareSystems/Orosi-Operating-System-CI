@@ -1080,6 +1080,16 @@ FrameWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case WM_ERASEBKGND:
             return TRUE;
 
+        /* High contrast or another colour scheme: repaint with the new system colours */
+        case WM_SYSCOLORCHANGE:
+        case WM_THEMECHANGED:
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+
+        case WM_SETTINGCHANGE:
+            InvalidateRect(hwnd, NULL, FALSE);
+            break;
+
         case WM_SIZE:
             InvalidateRect(hwnd, NULL, FALSE);
             UpdateWindow(hwnd);
@@ -1289,6 +1299,22 @@ ShowCredentialManager(HWND hwndParent)
                                   CW_USEDEFAULT, CW_USEDEFAULT, Sc(1240), Sc(760), hwndParent, NULL, g_hApplet, NULL);
     if (!g_hwndFrame)
         goto Cleanup;
+
+    /* Keep the whole page, See also included, inside the work area of small screens */
+    {
+        MONITORINFO mi = { sizeof(mi) };
+        RECT rcFrame;
+
+        GetWindowRect(g_hwndFrame, &rcFrame);
+        if (GetMonitorInfoW(MonitorFromWindow(g_hwndFrame, MONITOR_DEFAULTTONEAREST), &mi))
+        {
+            LONG cxWork = mi.rcWork.right - mi.rcWork.left, cyWork = mi.rcWork.bottom - mi.rcWork.top;
+            LONG cx = min(rcFrame.right - rcFrame.left, cxWork), cy = min(rcFrame.bottom - rcFrame.top, cyWork);
+
+            SetWindowPos(g_hwndFrame, NULL, mi.rcWork.left + (cxWork - cx) / 2, mi.rcWork.top + (cyWork - cy) / 2,
+                         cx, cy, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
     ShowWindow(g_hwndFrame, SW_SHOWNORMAL);
     UpdateWindow(g_hwndFrame);
     UpdateScroll(g_hwndFrame);

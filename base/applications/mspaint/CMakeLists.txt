@@ -39,7 +39,7 @@ add_importlibs(mspaint comdlg32 shell32 user32 gdi32 advapi32 comctl32 uxtheme m
 add_pch(mspaint precomp.h SOURCE)
 add_cd_file(TARGET mspaint DESTINATION reactos/system32 FOR all)
 
-foreach(_icon_dir common paint)
+foreach(_icon_dir paint)
     file(GLOB _icon_files ${REACTOS_SOURCE_DIR}/sdk/lib/leewayui/icons/${_icon_dir}/*.ico)
     foreach(_icon ${_icon_files})
         add_cd_file(FILE ${_icon} DESTINATION reactos/system32/icons/${_icon_dir} FOR all)

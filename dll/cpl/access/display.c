@@ -60,7 +60,7 @@ FillColorSchemeComboBox(HWND hwnd)
         dwLength = sizeof(szValue) - sizeof(WCHAR);
         ZeroMemory(szValue, sizeof(szValue));
         if (RegQueryValueExW(hKey, L"LegacyName", NULL, &dwType, (LPBYTE)szValue, &dwLength) == ERROR_SUCCESS &&
-            dwType == REG_SZ && szValue[0])
+            (dwType == REG_SZ || dwType == REG_EXPAND_SZ) && szValue[0])
         {
             SendMessageW(hwnd, CB_ADDSTRING, 0, (LPARAM)szValue);
         }

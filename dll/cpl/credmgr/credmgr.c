@@ -1253,7 +1253,7 @@ LoadStockIcon(SHSTOCKICONID Id)
 }
 
 static VOID
-ShowCredentialManager(HWND hwndParent)
+ShowCredentialManager([[maybe_unused]] HWND hwndParent)
 {
     WNDCLASSEXW wc = { sizeof(wc) };
     WCHAR szTitle[96];
@@ -1296,7 +1296,7 @@ ShowCredentialManager(HWND hwndParent)
 
     LoadText(IDS_CPLNAME, szTitle, _countof(szTitle));
     g_hwndFrame = CreateWindowExW(0, FRAME_CLASS, szTitle, WS_OVERLAPPEDWINDOW | WS_VSCROLL,
-                                  CW_USEDEFAULT, CW_USEDEFAULT, Sc(1240), Sc(760), hwndParent, NULL, g_hApplet, NULL);
+                                  CW_USEDEFAULT, CW_USEDEFAULT, Sc(1240), Sc(760), NULL, NULL, g_hApplet, NULL);
     if (!g_hwndFrame)
         goto Cleanup;
 

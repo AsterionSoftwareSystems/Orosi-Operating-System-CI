@@ -516,7 +516,7 @@ static BOOL g_bHighContrast;
 #define CLR_NAVY        (g_bHighContrast ? GetSysColor(COLOR_WINDOWTEXT) : RGB(0x1E, 0x39, 0x91))
 #define CLR_GREY        (g_bHighContrast ? GetSysColor(COLOR_GRAYTEXT) : RGB(0x6D, 0x6D, 0x6D))
 #define CLR_RULE        (g_bHighContrast ? GetSysColor(COLOR_WINDOWTEXT) : RGB(0xD9, 0xD9, 0xD9))
-#define CLR_TILE_FILL   (g_bHighContrast ? GetSysColor(COLOR_WINDOW) : RGB(0xCC, 0xE8, 0xFF))
+#define CLR_TILE_FILL   (g_bHighContrast ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0xCC, 0xE8, 0xFF))
 #define CLR_TILE_EDGE   (g_bHighContrast ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0x26, 0x4F, 0x78))
 #define CLR_TILE_HOT    (g_bHighContrast ? GetSysColor(COLOR_WINDOW) : RGB(0xE5, 0xF3, 0xFF))
 
@@ -670,8 +670,8 @@ DrawTile(HDC hdc, int x, int y, HICON hIcon, UINT idsText, BOOL bSelected, CM_AC
     if (hIcon)
         DrawIconEx(hdc, x + Sc(14), y + (Sc(TILE_H) - Sc(48)) / 2, hIcon, Sc(48), Sc(48), 0, NULL, DI_NORMAL);
     LoadText(idsText, szText, _countof(szText));
-    DrawTextAt(hdc, g_hFontTile, GetSysColor(COLOR_WINDOWTEXT), x + Sc(70),
-               y + (Sc(TILE_H) - LineHeight(hdc, g_hFontTile)) / 2, szText, FALSE, CMA_HOME, -1);
+    DrawTextAt(hdc, g_hFontTile, GetSysColor(g_bHighContrast && bSelected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT),
+               x + Sc(70), y + (Sc(TILE_H) - LineHeight(hdc, g_hFontTile)) / 2, szText, FALSE, CMA_HOME, -1);
 }
 
 static VOID

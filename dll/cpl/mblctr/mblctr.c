@@ -141,13 +141,44 @@ SetStatusRes(HWND hDlg, TILE_ID Id, UINT idText)
     SetStatus(hDlg, Id, szText);
 }
 
+/* Full captions of the tile buttons (IDC_ROTATE..IDC_PRESENT), shortened to fit on screen */
+static WCHAR g_szButtonText[IDC_PRESENT - IDC_ROTATE + 1][96];
+
+static VOID
+FitButtonText(HWND hDlg, UINT idButton)
+{
+    HWND hBtn = GetDlgItem(hDlg, idButton);
+    PCWSTR pszFull = g_szButtonText[idButton - IDC_ROTATE];
+    WCHAR szFit[_countof(g_szButtonText[0])];
+    int cch = lstrlenW(pszFull), cxMax;
+    HFONT hOldFont;
+    SIZE size;
+    RECT rc;
+    HDC hdc;
+
+    GetClientRect(hBtn, &rc);
+    cxMax = rc.right - 6 * GetSystemMetrics(SM_CXEDGE);
+    StringCchCopyW(szFit, _countof(szFit), pszFull);
+    hdc = GetDC(hBtn);
+    hOldFont = SelectObject(hdc, (HFONT)SendMessageW(hBtn, WM_GETFONT, 0, 0));
+    while (cxMax > 0 && cch > 1 && GetTextExtentPoint32W(hdc, szFit, lstrlenW(szFit), &size) && size.cx > cxMax)
+    {
+        cch--;
+        while (cch > 1 && pszFull[cch - 1] == L' ')
+            cch--;
+        StringCchCopyNW(szFit, _countof(szFit), pszFull, cch);
+        StringCchCatW(szFit, _countof(szFit), L"\x2026");
+    }
+    SelectObject(hdc, hOldFont);
+    ReleaseDC(hBtn, hdc);
+    SetWindowTextW(hBtn, szFit);
+}
+
 static VOID
 SetButtonRes(HWND hDlg, UINT idButton, UINT idText)
 {
-    WCHAR szText[96];
-
-    LoadStringW(g_hApplet, idText, szText, _countof(szText));
-    SetDlgItemTextW(hDlg, idButton, szText);
+    LoadStringW(g_hApplet, idText, g_szButtonText[idButton - IDC_ROTATE], _countof(g_szButtonText[0]));
+    FitButtonText(hDlg, idButton);
 }
 
 /* ---- Brightness ---------------------------------------------------------- */
@@ -509,6 +540,8 @@ CreateTileControl(HWND hDlg, PCWSTR pszClass, DWORD Style, UINT id, UINT idText)
 
     if (idText)
         LoadStringW(g_hApplet, idText, szText, _countof(szText));
+    if (id >= IDC_ROTATE && id <= IDC_PRESENT)
+        StringCchCopyW(g_szButtonText[id - IDC_ROTATE], _countof(g_szButtonText[0]), szText);
     hwnd = CreateWindowExW(0, pszClass, szText, WS_CHILD | WS_VISIBLE | WS_TABSTOP | Style, 0, 0, 0, 0, hDlg,
                            (HMENU)(UINT_PTR)id, g_hApplet, NULL);
     SendMessageW(hwnd, WM_SETFONT, SendMessageW(hDlg, WM_GETFONT, 0, 0), FALSE);
@@ -552,6 +585,8 @@ LayoutTiles(HWND hDlg)
         yCtl = y + cyTile * 47 / 100;
         SetWindowPos(hCtl, NULL, x + cxMargin * 3, yCtl, cxCtl,
                      i == TILE_BATTERY ? cyButton * 8 : cyButton, SWP_NOZORDER);
+        if (pTile->idControl >= IDC_ROTATE && pTile->idControl <= IDC_PRESENT)
+            FitButtonText(hDlg, pTile->idControl);
         if (i == TILE_VOLUME)
         {
             SetWindowPos(GetDlgItem(hDlg, IDC_MUTE), NULL, x + 2 * cxMargin + cxIcon + 2 * cxMargin,

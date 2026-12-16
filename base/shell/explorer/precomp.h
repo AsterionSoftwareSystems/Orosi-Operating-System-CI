@@ -233,6 +233,7 @@ HRESULT WINAPI _CBandSite_CreateInstance(LPUNKNOWN pUnkOuter, REFIID riid, void 
 
 #define TWM_GETTASKSWITCH (WM_USER + 236)
 #define TWM_OPENSTARTMENU (WM_USER + 260)
+#define TWM_OPENSTARTMENUAT (WM_USER + 261)
 #define TWM_SHOWVOLUMEFLYOUT (WM_USER + 270)
 #define TWM_SHOWNETWORKFLYOUT (WM_USER + 271)
 #define TWM_SHOWCALENDARFLYOUT (WM_USER + 272)
@@ -289,6 +290,7 @@ HRESULT CreateSecondaryTrayWindow(HMONITOR hMonitor, ITrayWindow ** ppTray);
 class TrayManager;
 extern TrayManager *g_TrayManager;
 VOID TrayManager_OnDisplayChange();
+HWND TrayManager_GetPrimaryTrayWindow();
 VOID TrayManager_OnSettingsChanged();
 
 VOID

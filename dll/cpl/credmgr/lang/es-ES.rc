@@ -11,10 +11,10 @@ BEGIN
     LTEXT "Credenciales de Windows", -1, 10, 49, 310, 10
     CONTROL "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 10, 61, 310, 120
     LTEXT "No hay credenciales guardadas en este equipo.", IDC_EMPTY, 10, 63, 310, 10
-    PUSHBUTTON "Agregar una credencial de &Windows", IDC_ADD_WINDOWS, 10, 188, 98, 14
-    PUSHBUTTON "Agregar una credencial &genérica", IDC_ADD_GENERIC, 112, 188, 98, 14
-    PUSHBUTTON "&Editar...", IDC_EDIT, 214, 188, 52, 14, WS_DISABLED
-    PUSHBUTTON "&Quitar", IDC_REMOVE, 268, 188, 52, 14, WS_DISABLED
+    PUSHBUTTON "Agregar una credencial de &Windows", IDC_ADD_WINDOWS, 10, 188, 150, 14
+    PUSHBUTTON "Agregar una credencial &genérica", IDC_ADD_GENERIC, 164, 188, 156, 14
+    PUSHBUTTON "&Editar...", IDC_EDIT, 10, 208, 60, 14, WS_DISABLED
+    PUSHBUTTON "&Quitar", IDC_REMOVE, 74, 208, 60, 14, WS_DISABLED
     PUSHBUTTON "Cerrar", IDCANCEL, 268, 208, 52, 14
 END
 

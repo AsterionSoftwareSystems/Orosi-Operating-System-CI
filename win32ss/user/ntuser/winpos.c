@@ -902,7 +902,7 @@ WinPosFindIconPos(PWND Window, POINT *Pos)
    ULONG Tries;
 
    pwndParent = Window->spwndParent;
-   if (UserIsDesktopWindow(pwndParent) && (gspv.mm.iArrange & ARW_HIDE) && !Window->spwndOwner)
+   if (UserIsDesktopWindow(pwndParent) && (gspv.mm.iArrange & ARW_HIDE))
    {
       Pos->x = Pos->y = -32000;
       Window->InternalPos.flags |= WPF_MININIT;

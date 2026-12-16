@@ -1,20 +1,20 @@
 LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
 
-IDD_EDIT DIALOGEX 0, 0, 260, 132
+IDD_EDIT DIALOGEX 0, 0, 300, 132
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION ""
 FONT 8, "MS Shell Dlg"
 BEGIN
-    LTEXT "Escriba la dirección del sitio web o de la ubicación de red y sus credenciales.", IDC_PROMPT, 10, 8, 240, 18
-    LTEXT "&Dirección de Internet o de red:", -1, 10, 32, 80, 10
-    EDITTEXT IDC_TARGET, 92, 30, 158, 13, ES_AUTOHSCROLL
-    LTEXT "&Nombre de usuario:", -1, 10, 50, 80, 10
-    EDITTEXT IDC_USER, 92, 48, 158, 13, ES_AUTOHSCROLL
-    LTEXT "&Contraseña:", -1, 10, 68, 80, 10
-    EDITTEXT IDC_PASSWORD, 92, 66, 158, 13, ES_AUTOHSCROLL | ES_PASSWORD
-    LTEXT "Deje la contraseña vacía para conservar la guardada.", IDC_KEEPHINT, 92, 82, 158, 18
-    DEFPUSHBUTTON "Aceptar", IDOK, 146, 110, 50, 14
-    PUSHBUTTON "Cancelar", IDCANCEL, 200, 110, 50, 14
+    LTEXT "Escriba la dirección del sitio web o de la ubicación de red y sus credenciales.", IDC_PROMPT, 10, 8, 280, 18
+    LTEXT "&Dirección de Internet o de red:", -1, 10, 32, 116, 10
+    EDITTEXT IDC_TARGET, 130, 30, 160, 13, ES_AUTOHSCROLL
+    LTEXT "&Nombre de usuario:", -1, 10, 50, 116, 10
+    EDITTEXT IDC_USER, 130, 48, 160, 13, ES_AUTOHSCROLL
+    LTEXT "&Contraseña:", -1, 10, 68, 116, 10
+    EDITTEXT IDC_PASSWORD, 130, 66, 160, 13, ES_AUTOHSCROLL | ES_PASSWORD
+    LTEXT "Deje la contraseña vacía para conservar la guardada.", IDC_KEEPHINT, 130, 82, 160, 18
+    DEFPUSHBUTTON "Aceptar", IDOK, 186, 110, 50, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 240, 110, 50, 14
 END
 
 STRINGTABLE

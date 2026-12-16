@@ -66,5 +66,5 @@ BEGIN
     IDS_NO "no"
     IDS_VERIFY_CAPTION "Administrador de credenciales"
     IDS_VERIFY_MESSAGE "Escriba la contraseña de su cuenta para mostrar esta contraseña."
-    IDS_VERIFY_FAILED "La contraseña no es la de la cuenta con la sesión iniciada. La contraseña guardada sigue oculta."
+    IDS_VERIFY_FAILED "Esta no es la contraseña de la cuenta con la que ha iniciado sesión. La contraseña guardada sigue oculta."
 END

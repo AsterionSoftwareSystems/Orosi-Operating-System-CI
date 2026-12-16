@@ -516,7 +516,7 @@ static BOOL g_bHighContrast;
 #define CLR_NAVY        (g_bHighContrast ? GetSysColor(COLOR_WINDOWTEXT) : RGB(0x1E, 0x39, 0x91))
 #define CLR_GREY        (g_bHighContrast ? GetSysColor(COLOR_GRAYTEXT) : RGB(0x6D, 0x6D, 0x6D))
 #define CLR_RULE        (g_bHighContrast ? GetSysColor(COLOR_WINDOWTEXT) : RGB(0xD9, 0xD9, 0xD9))
-#define CLR_TILE_FILL   (g_bHighContrast ? GetSysColor(COLOR_WINDOW) : RGB(0xCC, 0xE8, 0xFF))
+#define CLR_TILE_FILL   (g_bHighContrast ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0xCC, 0xE8, 0xFF))
 #define CLR_TILE_EDGE   (g_bHighContrast ? GetSysColor(COLOR_HIGHLIGHT) : RGB(0x26, 0x4F, 0x78))
 #define CLR_TILE_HOT    (g_bHighContrast ? GetSysColor(COLOR_WINDOW) : RGB(0xE5, 0xF3, 0xFF))
 
@@ -670,8 +670,8 @@ DrawTile(HDC hdc, int x, int y, HICON hIcon, UINT idsText, BOOL bSelected, CM_AC
     if (hIcon)
         DrawIconEx(hdc, x + Sc(14), y + (Sc(TILE_H) - Sc(48)) / 2, hIcon, Sc(48), Sc(48), 0, NULL, DI_NORMAL);
     LoadText(idsText, szText, _countof(szText));
-    DrawTextAt(hdc, g_hFontTile, GetSysColor(COLOR_WINDOWTEXT), x + Sc(70),
-               y + (Sc(TILE_H) - LineHeight(hdc, g_hFontTile)) / 2, szText, FALSE, CMA_HOME, -1);
+    DrawTextAt(hdc, g_hFontTile, GetSysColor(g_bHighContrast && bSelected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT),
+               x + Sc(70), y + (Sc(TILE_H) - LineHeight(hdc, g_hFontTile)) / 2, szText, FALSE, CMA_HOME, -1);
 }
 
 static VOID
@@ -1080,6 +1080,16 @@ FrameWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         case WM_ERASEBKGND:
             return TRUE;
 
+        /* High contrast or another colour scheme: repaint with the new system colours */
+        case WM_SYSCOLORCHANGE:
+        case WM_THEMECHANGED:
+            InvalidateRect(hwnd, NULL, FALSE);
+            return 0;
+
+        case WM_SETTINGCHANGE:
+            InvalidateRect(hwnd, NULL, FALSE);
+            break;
+
         case WM_SIZE:
             InvalidateRect(hwnd, NULL, FALSE);
             UpdateWindow(hwnd);
@@ -1289,6 +1299,22 @@ ShowCredentialManager(HWND hwndParent)
                                   CW_USEDEFAULT, CW_USEDEFAULT, Sc(1240), Sc(760), hwndParent, NULL, g_hApplet, NULL);
     if (!g_hwndFrame)
         goto Cleanup;
+
+    /* Keep the whole page, See also included, inside the work area of small screens */
+    {
+        MONITORINFO mi = { sizeof(mi) };
+        RECT rcFrame;
+
+        GetWindowRect(g_hwndFrame, &rcFrame);
+        if (GetMonitorInfoW(MonitorFromWindow(g_hwndFrame, MONITOR_DEFAULTTONEAREST), &mi))
+        {
+            LONG cxWork = mi.rcWork.right - mi.rcWork.left, cyWork = mi.rcWork.bottom - mi.rcWork.top;
+            LONG cx = min(rcFrame.right - rcFrame.left, cxWork), cy = min(rcFrame.bottom - rcFrame.top, cyWork);
+
+            SetWindowPos(g_hwndFrame, NULL, mi.rcWork.left + (cxWork - cx) / 2, mi.rcWork.top + (cyWork - cy) / 2,
+                         cx, cy, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
     ShowWindow(g_hwndFrame, SW_SHOWNORMAL);
     UpdateWindow(g_hwndFrame);
     UpdateScroll(g_hwndFrame);

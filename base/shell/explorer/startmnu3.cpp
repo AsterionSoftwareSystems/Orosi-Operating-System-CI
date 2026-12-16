@@ -74,6 +74,21 @@ enum { SM3_RESULTS_MAX = 18, SM3_RES_ROW_H = 36, SM3_RES_BEST_H = 64, SM3_RES_HE
 /* Keyboard focus zones, in Tab order */
 enum SM3FOCUS { SM3F_SEARCH, SM3F_PINS, SM3F_ALLAPPS, SM3F_MORE, SM3F_USER, SM3F_POWER };
 
+/* The pinned list a new profile starts with, in grid order */
+static const START_PIN_DEFAULT g_StartPinDefaults[] =
+{
+    { L"%SystemRoot%\\explorer.exe", IDS_SM3_PIN_EXPLORER },
+    { L"%SystemRoot%\\ImmersiveControlPanel\\systemsettings.exe", IDS_SM3_PIN_SETTINGS },
+    { L"%SystemRoot%\\system32\\control.exe", IDS_SM3_PIN_CONTROL },
+    { L"%SystemRoot%\\system32\\notepad.exe", IDS_SM3_PIN_NOTEPAD },
+    { L"%SystemRoot%\\system32\\calc.exe", IDS_SM3_PIN_CALC },
+    { L"%SystemRoot%\\system32\\mspaint.exe", IDS_SM3_PIN_PAINT },
+    { L"%SystemRoot%\\system32\\wordpad.exe", IDS_SM3_PIN_WORDPAD },
+    { L"%SystemRoot%\\system32\\cmd.exe", IDS_SM3_PIN_CMD },
+    { L"%SystemRoot%\\system32\\taskmgr.exe", IDS_SM3_PIN_TASKMGR },
+    { L"%SystemRoot%\\system32\\orosi_platform\\mplay32.exe", IDS_SM3_PIN_MPLAY },
+};
+
 /* One pinned program: its shortcut in the Start pinned list and what the cell shows */
 struct SM3PIN
 {
@@ -732,7 +747,10 @@ public:
         FreePins();
         /* The policy that hides Pin to Start also hides the pinned section */
         if (!StartPin_IsDisabled())
+        {
+            StartPin_SeedDefaults(g_StartPinDefaults, _countof(g_StartPinDefaults));
             StartPin_Enum(AddPinCallback, (LPARAM)&m_Pins);
+        }
         if (m_iPage >= PageCount())
             m_iPage = PageCount() ? PageCount() - 1 : 0;
         if (IsWindow())

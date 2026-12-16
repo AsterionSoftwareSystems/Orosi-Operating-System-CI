@@ -624,6 +624,90 @@ StartPin_Enum(TASKBAR_PIN_ENUM_PROC pfnCallback, LPARAM lParam)
     return EnumPinList(L"StartMenu", pfnCallback, lParam);
 }
 
+static HRESULT
+CreateStartPinDefault(PCWSTR pszFolder, const START_PIN_DEFAULT *pDefault, const FILETIME *pCreationTime)
+{
+    WCHAR szTarget[MAX_PATH], szWorking[MAX_PATH], szName[MAX_PATH], szLink[MAX_PATH];
+    DWORD cch = ExpandEnvironmentStringsW(pDefault->pszTarget, szTarget, _countof(szTarget));
+    if (!cch || cch > _countof(szTarget))
+        return HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+    DWORD Attributes = GetFileAttributesW(szTarget);
+    if (Attributes == INVALID_FILE_ATTRIBUTES || (Attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return S_FALSE;
+    if (!LoadStringW(hExplorerInstance, pDefault->uNameId, szName, _countof(szName)) || !szName[0])
+        return S_FALSE;
+    HRESULT hr = StringCchPrintfW(szLink, _countof(szLink), L"%s\\%s.lnk", pszFolder, szName);
+    if (FAILED(hr))
+        return hr;
+
+    CComPtr<IShellLinkW> Link;
+    CComPtr<IPersistFile> Persist;
+    hr = Link.CoCreateInstance(CLSID_ShellLink, IID_IShellLinkW, NULL, CLSCTX_INPROC_SERVER);
+    if (SUCCEEDED(hr))
+        hr = Link->SetPath(szTarget);
+    if (SUCCEEDED(hr) && SUCCEEDED(StringCchCopyW(szWorking, _countof(szWorking), szTarget)) &&
+        PathRemoveFileSpecW(szWorking))
+    {
+        hr = Link->SetWorkingDirectory(szWorking);
+    }
+    if (SUCCEEDED(hr))
+        hr = Link->QueryInterface(IID_PPV_ARG(IPersistFile, &Persist));
+    if (SUCCEEDED(hr))
+        hr = Persist->Save(szLink, TRUE);
+    if (FAILED(hr))
+    {
+        DeleteFileW(szLink);
+        return hr;
+    }
+
+    HANDLE hFile = CreateFileW(szLink, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile != INVALID_HANDLE_VALUE)
+    {
+        SetFileTime(hFile, pCreationTime, NULL, NULL);
+        CloseHandle(hFile);
+    }
+    return S_OK;
+}
+
+/* Fills the Start pinned list of a profile that has never had one. A list that
+   exists, even an empty one, is the user's and stays as it is. Targets that are
+   not on this system are left out; the list keeps the order of pDefaults. */
+HRESULT
+StartPin_SeedDefaults(const START_PIN_DEFAULT *pDefaults, SIZE_T cDefaults)
+{
+    CStringW Folder;
+    HRESULT hr = GetPinFolder(L"StartMenu", FALSE, Folder);
+    if (FAILED(hr))
+        return hr;
+
+    CTaskbarPinLock Lock;
+    hr = Lock.Acquire(Folder);
+    if (FAILED(hr))
+        return hr;
+    if (GetFileAttributesW(Folder) != INVALID_FILE_ATTRIBUTES)
+        return S_FALSE;
+    hr = GetPinFolder(L"StartMenu", TRUE, Folder);
+    if (FAILED(hr))
+        return hr;
+
+    FILETIME Now;
+    ULARGE_INTEGER Time;
+    GetSystemTimeAsFileTime(&Now);
+    Time.LowPart = Now.dwLowDateTime;
+    Time.HighPart = Now.dwHighDateTime;
+    Time.QuadPart -= (ULONGLONG)cDefaults * 10000000;
+    for (SIZE_T i = 0; i < cDefaults; ++i)
+    {
+        FILETIME Creation;
+        Time.QuadPart += 10000000;
+        Creation.dwLowDateTime = Time.LowPart;
+        Creation.dwHighDateTime = Time.HighPart;
+        CreateStartPinDefault(Folder, &pDefaults[i], &Creation);
+    }
+    return S_OK;
+}
+
 struct TASKBAR_PIN_FIND_DATA
 {
     PCWSTR pszTarget;

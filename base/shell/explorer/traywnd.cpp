@@ -2731,7 +2731,7 @@ ChangePos:
             (!m_bSecondary && (!m_StartButton.m_hWnd || !m_TrayNotify)))
             return;
 
-        if (!m_bSecondary)
+        if (m_StartButton.m_hWnd)
             m_StartButton.UpdateSize();
 
         if (prcClient != NULL)
@@ -2780,7 +2780,7 @@ ChangePos:
             return;
         }
 
-        if (m_bSecondary)
+        if (!m_StartButton.m_hWnd)
         {
             StartSize.cx = 0;
             StartSize.cy = 0;
@@ -2870,7 +2870,7 @@ ChangePos:
 
         int xGroup = (Horizontal && m_bCentered) ? CenteredGroupLeft(rcClient, StartSize.cx, ptTrayNotify.x) : 0;
 
-        if (!m_bSecondary && m_StartButton.m_hWnd != NULL)
+        if (m_StartButton.m_hWnd != NULL)
         {
             dwp = m_StartButton.DeferWindowPos(dwp,
                                                NULL,
@@ -3064,6 +3064,15 @@ ChangePos:
     void PopupStartMenu()
     {
         RECT rcBtn;
+
+        if (m_bSecondary)
+        {
+            HWND hwndPrimary = TrayManager_GetPrimaryTrayWindow();
+
+            if (hwndPrimary && m_StartButton.GetWindowRect(&rcBtn))
+                ::SendMessageW(hwndPrimary, TWM_OPENSTARTMENUAT, m_Position, (LPARAM)&rcBtn);
+            return;
+        }
 
         if (m_StartMenuHost && m_StartButton.GetWindowRect(&rcBtn) &&
             m_StartMenuHost->Popup(&rcBtn, m_Position) == S_OK)
@@ -3539,11 +3548,12 @@ ChangePos:
         RegLoadSettings();
         m_bCentered = IsTaskbarCentered();
 
+        /* Every taskbar has a Start button, as on Windows 11; a secondary one opens
+           the menu of the primary taskbar at its own button */
+        m_StartButton.Create(m_hWnd);
+
         if (!m_bSecondary)
         {
-            /* Create the Start button */
-            m_StartButton.Create(m_hWnd);
-
             /* The docking rectangles were sized before the Start button existed, when the
                default row height was still negative: size them again from the button */
             UpdateDockingRects();
@@ -4434,6 +4444,18 @@ HandleTrayContextMenu:
         return TRUE;
     }
 
+    /* A secondary taskbar's Start button: wParam is its edge, lParam its screen rect */
+    LRESULT OnOpenStartMenuAt(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        if (!m_StartMenuHost)
+            return FALSE;
+        if (m_StartMenuHost->IsVisible())
+            HideStartMenu();
+        else
+            m_StartMenuHost->Popup((const RECT *)lParam, (UINT)wParam);
+        return TRUE;
+    }
+
     LRESULT OnShowVolumeFlyout(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         RECT rcAnchor;
@@ -4944,6 +4966,7 @@ HandleTrayContextMenu:
         MESSAGE_HANDLER(TWM_SETTINGSCHANGED, OnTaskbarSettingsChanged)
         MESSAGE_HANDLER(m_StartPinChangedMsg, OnStartPinChanged)
         MESSAGE_HANDLER(TWM_OPENSTARTMENU, OnOpenStartMenu)
+        MESSAGE_HANDLER(TWM_OPENSTARTMENUAT, OnOpenStartMenuAt)
         MESSAGE_HANDLER(TWM_SHOWVOLUMEFLYOUT, OnShowVolumeFlyout)
         MESSAGE_HANDLER(TWM_SHOWNETWORKFLYOUT, OnShowNetworkFlyout)
         MESSAGE_HANDLER(TWM_SHOWBLUETOOTHFLYOUT, OnShowBluetoothFlyout)

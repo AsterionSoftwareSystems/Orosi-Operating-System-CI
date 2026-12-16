@@ -515,6 +515,7 @@ BOOL ClassicStartMenu_IsMenuMessage(IN MSG *pMsg);
 
 #include "startmnu2.h"
 #include "startmnu3.h"
+#include "startmnusearch.h"
 #include "trayflyouts.h"
 
 /*

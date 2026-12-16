@@ -270,6 +270,17 @@
 #define IDS_SMS_SETTINGS_FIRST             912
 #define IDS_SMS_SETTINGS_LAST              975
 
+#define IDS_SM3_PIN_EXPLORER               976
+#define IDS_SM3_PIN_SETTINGS               977
+#define IDS_SM3_PIN_CONTROL                978
+#define IDS_SM3_PIN_NOTEPAD                979
+#define IDS_SM3_PIN_CALC                   980
+#define IDS_SM3_PIN_PAINT                  981
+#define IDS_SM3_PIN_WORDPAD                982
+#define IDS_SM3_PIN_CMD                    983
+#define IDS_SM3_PIN_TASKMGR                984
+#define IDS_SM3_PIN_MPLAY                  985
+
 /* These values must be synchronized with shell32 */
 #define IDS_ADVANCED_DISPLAY_FAVORITES              30466
 #define IDS_ADVANCED_DISPLAY_LOG_OFF                30467

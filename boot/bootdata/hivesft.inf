@@ -1079,6 +1079,14 @@ HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\SMAddOns",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\UMAddOns",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Network\World Full Access Shared Parameters",,0x00000012
 
+; Color management: WCS default viewing conditions and per-intent gamut maps
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","camp",0x00000000,"D65.camp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","ri",0x00010001,0x00000000
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","riac",0x00000000,"MediaSim.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","rip",0x00000000,"Photo.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","rirc",0x00000000,"Proofing.gmmp"
+HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ICM\RegisteredProfiles","ris",0x00000000,"Graphics.gmmp"
+
 ; INI File Mappings
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\IniFileMapping",,0x00000012
 HKLM,"SOFTWARE\Microsoft\Windows NT\CurrentVersion\IniFileMapping\win.ini","desktop",0x00000000,"USR:Control Panel\Desktop"

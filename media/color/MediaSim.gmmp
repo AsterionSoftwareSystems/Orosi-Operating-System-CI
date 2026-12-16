@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gmm:GamutMapModel ID="MediaSim.gmmp" xmlns:gmm="http://schemas.microsoft.com/windows/2005/02/color/GamutMapModel" xmlns:wcs="http://schemas.microsoft.com/windows/2005/02/color/WcsCommonProfileTypes">
+    <gmm:ProfileName>
+        <wcs:Text xml:lang="en-US">Simulate paper</wcs:Text>
+    </gmm:ProfileName>
+    <gmm:Description>
+        <wcs:Text xml:lang="en-US">Absolute colorimetric intent: reproduces the source media white (HPMinCD_Absolute).</wcs:Text>
+    </gmm:Description>
+    <gmm:Author>
+        <wcs:Text xml:lang="en-US">Orosi</wcs:Text>
+    </gmm:Author>
+    <gmm:DefaultBaselineGamutMapModel>HPMinCD_Absolute</gmm:DefaultBaselineGamutMapModel>
+</gmm:GamutMapModel>

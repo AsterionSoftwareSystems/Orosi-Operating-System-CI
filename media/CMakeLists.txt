@@ -1,4 +1,5 @@
 
+add_subdirectory(color)
 add_subdirectory(cursors)
 add_subdirectory(forma-biblioteca)
 add_subdirectory(fonts)

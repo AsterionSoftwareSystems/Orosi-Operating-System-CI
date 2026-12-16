@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cam:ColorAppearanceModel ID="D50.camp" xmlns:cam="http://schemas.microsoft.com/windows/2005/02/color/ColorAppearanceModel" xmlns:wcs="http://schemas.microsoft.com/windows/2005/02/color/WcsCommonProfileTypes">
+    <cam:ProfileName>
+        <wcs:Text xml:lang="en-US">D50 viewing conditions</wcs:Text>
+    </cam:ProfileName>
+    <cam:Description>
+        <wcs:Text xml:lang="en-US">CIECAM02 viewing conditions with a D50 adapted white, average surround.</wcs:Text>
+    </cam:Description>
+    <cam:Author>
+        <wcs:Text xml:lang="en-US">Orosi</wcs:Text>
+    </cam:Author>
+    <cam:ViewingConditions>
+        <cam:WhitePointName>D50</cam:WhitePointName>
+        <cam:Background>20</cam:Background>
+        <cam:Surround>Average</cam:Surround>
+        <cam:LuminanceOfAdaptingField>16</cam:LuminanceOfAdaptingField>
+        <cam:DegreeOfAdaptation>-1</cam:DegreeOfAdaptation>
+    </cam:ViewingConditions>
+</cam:ColorAppearanceModel>

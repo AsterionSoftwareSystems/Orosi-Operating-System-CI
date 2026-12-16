@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gmm:GamutMapModel ID="Proofing.gmmp" xmlns:gmm="http://schemas.microsoft.com/windows/2005/02/color/GamutMapModel" xmlns:wcs="http://schemas.microsoft.com/windows/2005/02/color/WcsCommonProfileTypes">
+    <gmm:ProfileName>
+        <wcs:Text xml:lang="en-US">Proofing</wcs:Text>
+    </gmm:ProfileName>
+    <gmm:Description>
+        <wcs:Text xml:lang="en-US">Relative colorimetric intent: in-gamut colours exact, white point mapped (HPMinCD_Relative).</wcs:Text>
+    </gmm:Description>
+    <gmm:Author>
+        <wcs:Text xml:lang="en-US">Orosi</wcs:Text>
+    </gmm:Author>
+    <gmm:DefaultBaselineGamutMapModel>HPMinCD_Relative</gmm:DefaultBaselineGamutMapModel>
+</gmm:GamutMapModel>

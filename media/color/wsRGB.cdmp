@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cdm:ColorDeviceModel ID="wsRGB.cdmp" xmlns:cdm="http://schemas.microsoft.com/windows/2005/02/color/ColorDeviceModel" xmlns:wcs="http://schemas.microsoft.com/windows/2005/02/color/WcsCommonProfileTypes">
+    <cdm:ProfileName>
+        <wcs:Text xml:lang="en-US">sRGB virtual device</wcs:Text>
+    </cdm:ProfileName>
+    <cdm:Description>
+        <wcs:Text xml:lang="en-US">IEC 61966-2-1 sRGB primaries, D65 white, sRGB tone curve.</wcs:Text>
+    </cdm:Description>
+    <cdm:Author>
+        <wcs:Text xml:lang="en-US">Orosi</wcs:Text>
+    </cdm:Author>
+    <cdm:MeasurementConditions>
+        <cdm:ColorSpace>CIEXYZ</cdm:ColorSpace>
+        <cdm:WhitePointName>D65</cdm:WhitePointName>
+    </cdm:MeasurementConditions>
+    <cdm:SelfLuminous>true</cdm:SelfLuminous>
+    <cdm:MaxColorant>1.0</cdm:MaxColorant>
+    <cdm:MinColorant>0.0</cdm:MinColorant>
+    <cdm:RGBVirtualDevice>
+        <cdm:MeasurementData>
+            <cdm:MaxColorantUsed>1.0</cdm:MaxColorantUsed>
+            <cdm:MinColorantUsed>0.0</cdm:MinColorantUsed>
+            <cdm:WhitePrimary X="95.045" Y="100.000" Z="108.905"/>
+            <cdm:RedPrimary X="41.239" Y="21.264" Z="1.933"/>
+            <cdm:GreenPrimary X="35.758" Y="71.517" Z="11.919"/>
+            <cdm:BluePrimary X="18.048" Y="7.219" Z="95.053"/>
+            <cdm:BlackPrimary X="0" Y="0" Z="0"/>
+            <cdm:GammaOffsetGainLinearGain Gamma="2.4" Offset="0.055" Gain="1.055" LinearGain="12.92" TransitionPoint="0.04045"/>
+        </cdm:MeasurementData>
+    </cdm:RGBVirtualDevice>
+</cdm:ColorDeviceModel>

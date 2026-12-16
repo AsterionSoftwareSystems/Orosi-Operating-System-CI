@@ -1105,7 +1105,9 @@ public:
                     LaunchPin(m_iSel);
                 else if (m_iFocus == SM3F_POWER)
                     ShowPowerMenu();
-                /* All apps and the account come with their own phases */
+                else if (m_iFocus == SM3F_USER)
+                    ShowUserMenu();
+                /* All apps comes with its own phase */
                 return TRUE;
         }
         return FALSE;
@@ -1218,6 +1220,52 @@ public:
         }
 
         if (nCmd)
+        {
+            Hide();
+            StartMenuPower_DoCommand(m_hwndTray, nCmd);
+        }
+        else if (::GetForegroundWindow() != m_hWnd)
+        {
+            Hide();
+        }
+    }
+
+    /* The account flyout: account settings, then lock and sign out */
+    VOID ShowUserMenu()
+    {
+        enum { SM3U_ACCOUNT = 0x100 };
+        HMENU hMenu = CreatePopupMenu();
+        if (!hMenu)
+            return;
+
+        AppendMenuW(hMenu, MF_STRING, SM3U_ACCOUNT, SM2Str(IDS_SM3_ACCOUNTSETTINGS));
+        AppendMenuW(hMenu, MF_SEPARATOR, 0, NULL);
+        if (StartMenuPower_IsCommandAllowed(SM2F_LOCK))
+            AppendMenuW(hMenu, MF_STRING, SM2F_LOCK, SM2Str(IDS_SM2_LOCK));
+        if (StartMenuPower_IsCommandAllowed(SM2F_LOGOFF))
+            AppendMenuW(hMenu, MF_STRING, SM2F_LOGOFF, SM2Str(IDS_SM3_SIGNOUT));
+
+        POINT pt = { m_rcUser.left, m_rcUser.top };
+        ClientToScreen(&pt);
+
+        m_bInMenu = TRUE;
+        int nCmd = TrackPopupMenu(hMenu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_NONOTIFY,
+                                  pt.x, pt.y, 0, m_hWnd, NULL);
+        m_bInMenu = FALSE;
+        DestroyMenu(hMenu);
+
+        if (m_bDestroyPending)
+        {
+            StartMenu3DestroyInstance(this);
+            return;
+        }
+
+        if (nCmd == SM3U_ACCOUNT)
+        {
+            Hide();
+            ShellExecuteW(NULL, NULL, L"ms-settings:yourinfo", NULL, NULL, SW_SHOWNORMAL);
+        }
+        else if (nCmd)
         {
             Hide();
             StartMenuPower_DoCommand(m_hwndTray, nCmd);
@@ -1665,13 +1713,15 @@ public:
         if (iHit != iPressed)
             return 0;
 
-        /* The All apps page and the account flyout come with their own phases */
+        /* The All apps page comes with its own phase */
         if (iHit >= SM3H_RES0)
             LaunchResult(iHit - SM3H_RES0);
         else if (iHit >= SM3H_PIN0)
             LaunchPin(iHit - SM3H_PIN0);
         else if (iHit == SM3H_POWER)
             ShowPowerMenu();
+        else if (iHit == SM3H_USER)
+            ShowUserMenu();
         return 0;
     }
 

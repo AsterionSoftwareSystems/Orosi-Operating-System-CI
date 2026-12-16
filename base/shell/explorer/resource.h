@@ -267,6 +267,8 @@
 #define IDS_SMS_KIND_SETTING               901
 #define IDS_SMS_KIND_FILE                  902
 #define IDS_SMS_NORESULTS                  903
+#define IDS_SM3_ACCOUNTSETTINGS            904
+#define IDS_SM3_SIGNOUT                    905
 #define IDS_SMS_SETTINGS_FIRST             912
 #define IDS_SMS_SETTINGS_LAST              975
 

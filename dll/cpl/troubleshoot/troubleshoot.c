@@ -413,14 +413,15 @@ typedef struct _TROUBLESHOOTER
     UINT idName;
     UINT idDescription;
     VOID (*pfnRun)(RUN *);
+    BOOL bAdmin;            /* its fixes change services or the network: it runs elevated */
 } TROUBLESHOOTER;
 
 static const TROUBLESHOOTER g_Troubleshooters[] =
 {
-    { IDS_T_NETWORK, IDS_D_NETWORK, RunNetwork },
-    { IDS_T_AUDIO, IDS_D_AUDIO, RunAudio },
-    { IDS_T_PRINTER, IDS_D_PRINTER, RunPrinter },
-    { IDS_T_UPDATE, IDS_D_UPDATE, RunUpdate },
+    { IDS_T_NETWORK, IDS_D_NETWORK, RunNetwork, TRUE },
+    { IDS_T_AUDIO, IDS_D_AUDIO, RunAudio, FALSE },
+    { IDS_T_PRINTER, IDS_D_PRINTER, RunPrinter, FALSE },
+    { IDS_T_UPDATE, IDS_D_UPDATE, RunUpdate, TRUE },
 };
 
 typedef struct _RESULTCTX
@@ -558,7 +559,9 @@ FixElevated(HWND hDlg, RESULTCTX *pCtx)
 
     if (!GetModuleFileNameW(g_hApplet, szModule, _countof(szModule)))
         return;
-    StringCchPrintfW(szParams, _countof(szParams), L"\"%s\",TroubleshootW %u /fix",
+    /* rundll32 adds the W itself and calls TroubleshootW with the Unicode command line;
+       naming TroubleshootW here would make it fall back to an ANSI call */
+    StringCchPrintfW(szParams, _countof(szParams), L"\"%s\",Troubleshoot %u /fix",
                      szModule, (UINT)(pCtx->pTs - g_Troubleshooters));
     sei.fMask = SEE_MASK_NOCLOSEPROCESS;
     sei.hwnd = hDlg;
@@ -699,6 +702,29 @@ ShowDescription(HWND hDlg)
         LoadStringW(g_hApplet, g_Troubleshooters[iSel].idDescription, szText, _countof(szText));
     SetDlgItemTextW(hDlg, IDC_DESCRIPTION, szText);
     EnableWindow(GetDlgItem(hDlg, IDC_RUN), iSel >= 0);
+    /* Without administrator rights (standard user, or an administrator under UAC)
+       the troubleshooters that change services or the network run elevated */
+    SendDlgItemMessageW(hDlg, IDC_RUN, BCM_SETSHIELD, 0,
+                        !g_bAdmin && iSel >= 0 && iSel < (int)_countof(g_Troubleshooters) &&
+                        g_Troubleshooters[iSel].bAdmin);
+}
+
+/* Starts troubleshooter Index as an administrator; it shows its own window */
+static VOID
+RunElevated(HWND hDlg, UINT Index)
+{
+    WCHAR szModule[MAX_PATH], szParams[MAX_PATH + 64];
+    SHELLEXECUTEINFOW sei = { sizeof(sei) };
+
+    if (!GetModuleFileNameW(g_hApplet, szModule, _countof(szModule)))
+        return;
+    StringCchPrintfW(szParams, _countof(szParams), L"\"%s\",Troubleshoot %u", szModule, Index);
+    sei.hwnd = hDlg;
+    sei.lpVerb = L"runas";
+    sei.lpFile = L"rundll32.exe";
+    sei.lpParameters = szParams;
+    sei.nShow = SW_SHOWNORMAL;
+    ShellExecuteExW(&sei);  /* declined: nothing runs */
 }
 
 static INT_PTR CALLBACK
@@ -741,6 +767,11 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 
                     if (iSel < 0 || iSel >= (int)_countof(g_Troubleshooters))
                         return TRUE;
+                    if (!g_bAdmin && g_Troubleshooters[iSel].bAdmin)
+                    {
+                        RunElevated(hDlg, (UINT)iSel);
+                        return TRUE;
+                    }
                     pCtx = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*pCtx));
                     if (!pCtx)
                         return TRUE;
@@ -759,7 +790,7 @@ MainDlgProc(HWND hDlg, UINT uMsg, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
     return FALSE;
 }
 
-/* rundll32 troubleshoot.cpl,TroubleshootW <index> [/fix]: one troubleshooter, its fixes applied at once with /fix */
+/* rundll32 troubleshoot.cpl,Troubleshoot <index> [/fix]: one troubleshooter, its fixes applied at once with /fix */
 VOID WINAPI
 TroubleshootW([[maybe_unused]] HWND hwnd, [[maybe_unused]] HINSTANCE hinst, LPWSTR pszCmdLine, [[maybe_unused]] int nCmdShow)
 {

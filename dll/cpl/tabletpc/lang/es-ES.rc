@@ -18,7 +18,7 @@ BEGIN
     GROUPBOX "Uso de la mano", -1, 7, 7, 238, 86
     LTEXT "Indique con qué mano escribe para elegir hacia qué lado se abren los submenús.", -1, 15, 20, 222, 18
     AUTORADIOBUTTON "&Diestro", IDC_RIGHTHANDED, 15, 42, 222, 10, WS_GROUP | WS_TABSTOP
-    LTEXT "Los submenús se abren a la izquierda de su menú.", -1, 27, 54, 210, 10
+    LTEXT "Los submenús se abren a la izquierda de su menú.", -1, 27, 54, 210, 10, NOT WS_GROUP
     AUTORADIOBUTTON "&Zurdo", IDC_LEFTHANDED, 15, 68, 222, 10
     LTEXT "Los submenús se abren a la derecha de su menú.", -1, 27, 80, 210, 10
 END

@@ -6,7 +6,7 @@ CAPTION "Táctil"
 FONT 8, "MS Shell Dlg"
 BEGIN
     GROUPBOX "Mantener presionado", -1, 7, 7, 238, 74
-    AUTOCHECKBOX "&Usar mantener presionado para hacer clic con el botón secundario", IDC_HOLD, 15, 20, 222, 10
+    AUTOCHECKBOX "&Usar mantener presionado como clic secundario", IDC_HOLD, 15, 20, 222, 10
     LTEXT "&Tiempo hasta que un toque sostenido es un clic secundario:", IDC_HOLDLABEL, 15, 36, 222, 10
     CONTROL "", IDC_HOLDTIME, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 13, 48, 170, 18
     LTEXT "", IDC_HOLDVALUE, 188, 52, 50, 10

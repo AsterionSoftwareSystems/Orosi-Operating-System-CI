@@ -925,7 +925,24 @@ ShowAutoPlay(HWND hwndParent)
     if (!g_hwndFrame)
         goto Cleanup;
 
-    g_hwndPage = CreateWindowExW(WS_EX_CONTROLPARENT, PAGE_CLASS, NULL, WS_CHILD | WS_VISIBLE | WS_VSCROLL |
+    /* Fit the frame in the work area of its monitor (the page scrolls), so Save and Cancel
+       stay on screen on small displays */
+    {
+        MONITORINFO mi = { sizeof(mi) };
+        RECT rcFrame;
+
+        GetWindowRect(g_hwndFrame, &rcFrame);
+        if (GetMonitorInfoW(MonitorFromWindow(g_hwndFrame, MONITOR_DEFAULTTONEAREST), &mi))
+        {
+            LONG cxWork = mi.rcWork.right - mi.rcWork.left, cyWork = mi.rcWork.bottom - mi.rcWork.top;
+            LONG cx = min(rcFrame.right - rcFrame.left, cxWork), cy = min(rcFrame.bottom - rcFrame.top, cyWork);
+
+            SetWindowPos(g_hwndFrame, NULL, mi.rcWork.left + (cxWork - cx) / 2, mi.rcWork.top + (cyWork - cy) / 2,
+                         cx, cy, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    g_hwndPage =CreateWindowExW(WS_EX_CONTROLPARENT, PAGE_CLASS, NULL, WS_CHILD | WS_VISIBLE | WS_VSCROLL |
                                  WS_CLIPCHILDREN, 0, 0, 10, 10, g_hwndFrame, NULL, g_hApplet, NULL);
     if (!g_hwndPage)
     {

@@ -226,6 +226,10 @@ static const NLS_FORMAT_NODE *NLS_GetFormats(LCID lcid, DWORD dwFlags)
   NLS_FORMAT_NODE *node = NLS_CachedFormats;
 
   dwFlags &= LOCALE_NOUSEROVERRIDE;
+#ifdef __REACTOS__
+  /* Cache by the real locale, not by LOCALE_USER_DEFAULT */
+  lcid = ConvertDefaultLocale(lcid);
+#endif
 
   TRACE("(0x%04x,0x%08x)\n", lcid, dwFlags);
 

@@ -475,6 +475,14 @@ SetDefaultLanguage(
         goto cleanup;
     }
 
+    /* Logged out, the session's user locale is .DEFAULT's, so the logon UI follows it */
+    if (!UserProfile)
+    {
+        Status = NtSetDefaultLocale(TRUE, 0);
+        if (!NT_SUCCESS(Status))
+            WARN("WL: NtSetDefaultLocale(.DEFAULT) failed with status 0x%08lx\n", Status);
+    }
+
     ret = TRUE;
 
 cleanup:
@@ -1487,6 +1495,7 @@ HandleLogoff(
     CloseHandle(Session->UserToken);
     Session->UserToken = NULL;
     Session->LogonId = LuidNone;
+    SetDefaultLanguage(NULL);
 
     Session->LogonState = STATE_LOGGED_OFF;
     LogonStage("logged-off");

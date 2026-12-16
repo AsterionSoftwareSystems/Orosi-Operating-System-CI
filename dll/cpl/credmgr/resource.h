@@ -4,17 +4,7 @@
 #define IDI_CPLICON             100
 
 /* Dialogs */
-#define IDD_MAIN                200
 #define IDD_EDIT                201
-
-/* Controls: main */
-#define IDC_TITLE               1000
-#define IDC_LIST                1001
-#define IDC_ADD_WINDOWS         1002
-#define IDC_ADD_GENERIC         1003
-#define IDC_EDIT                1004
-#define IDC_REMOVE              1005
-#define IDC_EMPTY               1006
 
 /* Controls: edit */
 #define IDC_TARGET              1100
@@ -26,14 +16,6 @@
 /* Strings */
 #define IDS_CPLNAME             1001
 #define IDS_CPLDESCRIPTION      1002
-#define IDS_COL_ADDRESS         1010
-#define IDS_COL_USER            1011
-#define IDS_COL_TYPE            1012
-#define IDS_COL_PERSIST         1013
-#define IDS_TYPE_WINDOWS        1020
-#define IDS_TYPE_GENERIC        1021
-#define IDS_TYPE_CERTIFICATE    1022
-#define IDS_TYPE_OTHER          1023
 #define IDS_PERSIST_SESSION     1030
 #define IDS_PERSIST_LOCAL       1031
 #define IDS_PERSIST_ENTERPRISE  1032
@@ -45,4 +27,39 @@
 #define IDS_ERR_NEEDED          1045
 #define IDS_ERR_SAVE            1046
 #define IDS_ERR_REMOVE          1047
-#define IDS_EMPTY               1048
+#define IDS_ERR_READ            1049
+
+/* The page */
+#define IDS_HOME                1060
+#define IDS_SEEALSO             1061
+#define IDS_USERACCOUNTS        1062
+#define IDS_HEADING             1063
+#define IDS_SUBTITLE            1064
+#define IDS_TILE_WEB            1065
+#define IDS_TILE_WINDOWS        1066
+#define IDS_SEC_WEB             1067
+#define IDS_SEC_WINDOWS         1068
+#define IDS_SEC_CERTIFICATE     1069
+#define IDS_SEC_GENERIC         1070
+#define IDS_ADD_WINDOWS_LINK    1071
+#define IDS_ADD_GENERIC_LINK    1072
+#define IDS_NO_WEB              1073
+#define IDS_NO_ENTRIES          1074
+#define IDS_NO_CERTIFICATES     1075
+#define IDS_MODIFIED            1076
+#define IDS_FIELD_URL           1080
+#define IDS_FIELD_ADDRESS       1081
+#define IDS_FIELD_USER          1082
+#define IDS_FIELD_ROAMING       1083
+#define IDS_FIELD_SAVEDBY       1084
+#define IDS_FIELD_PERSIST       1085
+#define IDS_FIELD_PASSWORD      1086
+#define IDS_SHOW                1087
+#define IDS_HIDE                1088
+#define IDS_EDIT                1089
+#define IDS_REMOVE              1090
+#define IDS_YES                 1091
+#define IDS_NO                  1092
+#define IDS_VERIFY_CAPTION      1093
+#define IDS_VERIFY_MESSAGE      1094
+#define IDS_VERIFY_FAILED       1095

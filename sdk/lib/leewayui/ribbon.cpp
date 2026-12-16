@@ -1567,7 +1567,7 @@ static void PaintItem(ILeewayRibbon *r, HDC hdc, Surface *s, int index, COLORREF
             int sz = Sc(r, M_ICON_L);
             if (it->kind != IT_SPLITARROW) {
                 int ix = rc.left + (rc.right - rc.left - sz) / 2;
-                DrawIconSlot(r, hdc, ix, rc.top + Sc(r, 3), sz, it->kind == IT_GROUPBTN ? LWUI_ICON_NONE : icon_id, label, enabled, surface_bg);
+                DrawIconSlot(r, hdc, ix, rc.top + Sc(r, 3), sz, it->kind == IT_GROUPBTN ? it->grp->icon_id : icon_id, label, enabled, surface_bg);
             }
             if (it->flags & IF_LABEL) {
                 RECT lr = rc;

@@ -1662,6 +1662,23 @@ IntCompositionIsGLWindow(_In_opt_ PWND Wnd)
     return FALSE;
 }
 
+BOOL
+IntCompositionIsInRedirectedWindow(_In_ PWND Wnd)
+{
+    PWND ancestor;
+    REDIRECT_ENTRY *e;
+
+    if (!gbCompositionEnabled)
+        return FALSE;
+
+    ancestor = IntCompositionTopLevel(Wnd);
+    if (ancestor == NULL)
+        return FALSE;
+
+    e = IntCompositionFind(ancestor);
+    return e != NULL && e->Redirect.psurf != NULL;
+}
+
 PSURFACE
 IntCompositionGetRedirectSurface(_In_ PWND Wnd)
 {

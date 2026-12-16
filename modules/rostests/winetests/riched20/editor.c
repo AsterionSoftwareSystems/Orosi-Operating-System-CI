@@ -5848,6 +5848,18 @@ static void test_EM_FORMATRANGE(void)
     winetest_pop_context();
   }
 
+  /* A row taller than the page is still placed, so pagination makes progress. */
+  SendMessageA(hwndRichEdit, WM_SETTEXT, 0, (LPARAM)"WINE\r\nwine");
+  fr.hdc = fr.hdcTarget = hdc;
+  fr.rc.top = fr.rcPage.top = fr.rc.left = fr.rcPage.left = 0;
+  fr.rc.right = fr.rcPage.right = 500 * tpp_x;
+  fr.rc.bottom = fr.rcPage.bottom = tpp_y;
+  fr.chrg.cpMin = 0;
+  fr.chrg.cpMax = -1;
+  r = SendMessageA(hwndRichEdit, EM_FORMATRANGE, FALSE, (LPARAM)&fr);
+  ok(r == 5, "Expected 5, got %d\n", r);
+  SendMessageA(hwndRichEdit, EM_FORMATRANGE, FALSE, 0);
+
   ReleaseDC(NULL, hdc);
   DestroyWindow(hwndRichEdit);
 }

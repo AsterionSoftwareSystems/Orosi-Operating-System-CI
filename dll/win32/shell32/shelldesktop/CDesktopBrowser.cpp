@@ -83,6 +83,7 @@ private:
     CComPtr<IOleWindow>        m_ChangeNotifyServer;
     HWND                       m_hwndChangeNotifyServer;
     DWORD m_dwDrives;
+    UINT m_cDriveRechecks;
     HDEVNOTIFY m_hPortableDeviceNotify;
     HDEVNOTIFY m_hVolumeNotify;
     LONG m_lShellWindowsCookie;
@@ -362,6 +363,7 @@ CDesktopBrowser::CDesktopBrowser():
     m_hWndShellView(NULL),
     m_hwndChangeNotifyServer(NULL),
     m_dwDrives(::GetLogicalDrives()),
+    m_cDriveRechecks(0),
     m_hPortableDeviceNotify(NULL),
     m_hVolumeNotify(NULL),
     m_lShellWindowsCookie(0),
@@ -1373,10 +1375,74 @@ LRESULT CDesktopBrowser::OnGetChangeNotifyServer(UINT uMsg, WPARAM wParam, LPARA
     return (LRESULT)m_hwndChangeNotifyServer;
 }
 
+// A USB drive can announce itself twice, as a new letter and as media arrival:
+// one AutoPlay per letter within a few seconds, until its medium or letter goes away
+static DWORD s_dwAutoPlayTick[26];
+
+static void ForgetAutoPlay(DWORD dwUnits)
+{
+    for (INT iDrive = 0; iDrive < 26; ++iDrive)
+    {
+        if (dwUnits & (1 << iDrive))
+            s_dwAutoPlayTick[iDrive] = 0;
+    }
+}
+
+// AutoPlay asks what to do with a removable drive or disc. It runs in its own
+// process so that its dialog never holds up the desktop.
+static void LaunchAutoPlay(PCWSTR pszRoot)
+{
+    INT iDrive = towupper(pszRoot[0]) - L'A';
+    DWORD dwNow = GetTickCount();
+    if (iDrive < 0 || iDrive >= 26 ||
+        (s_dwAutoPlayTick[iDrive] && dwNow - s_dwAutoPlayTick[iDrive] < 10000))
+    {
+        return;
+    }
+
+    UINT uType = GetDriveTypeW(pszRoot);
+    if (uType == DRIVE_REMOVABLE || uType == DRIVE_CDROM)
+    {
+        s_dwAutoPlayTick[iDrive] = dwNow ? dwNow : 1;
+        WCHAR szArgs[MAX_PATH];
+        // rundll32 adds the W itself and calls AutoPlayW with the Unicode command line;
+        // naming AutoPlayW here would make it fall back to an ANSI call
+        StringCchPrintfW(szArgs, _countof(szArgs), L"autoplay.dll,AutoPlay %s", pszRoot);
+        ShellExecuteW(NULL, NULL, L"rundll32.exe", szArgs, NULL, SW_SHOWNORMAL);
+    }
+}
+
 // Detect DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE and DBT_DEVNODES_CHANGED,
 // including the volume device-interface notifications this window registers for
 LRESULT CDesktopBrowser::OnDeviceChange(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
 {
+    // A disc or a card came out: the next one in that drive gets its own AutoPlay
+    if (wParam == DBT_DEVICEREMOVECOMPLETE && lParam &&
+        ((PDEV_BROADCAST_HDR)lParam)->dbch_devicetype == DBT_DEVTYP_VOLUME &&
+        (((PDEV_BROADCAST_VOLUME)lParam)->dbcv_flags & DBTF_MEDIA))
+    {
+        ForgetAutoPlay(((PDEV_BROADCAST_VOLUME)lParam)->dbcv_unitmask);
+        return 0;
+    }
+
+    // A disc or a card went into a drive that keeps its letter: no letter is added,
+    // so AutoPlay starts from the media arrival itself
+    if (wParam == DBT_DEVICEARRIVAL && lParam &&
+        ((PDEV_BROADCAST_HDR)lParam)->dbch_devicetype == DBT_DEVTYP_VOLUME &&
+        (((PDEV_BROADCAST_VOLUME)lParam)->dbcv_flags & DBTF_MEDIA))
+    {
+        DWORD dwUnits = ((PDEV_BROADCAST_VOLUME)lParam)->dbcv_unitmask;
+        for (INT iDrive = 0; iDrive <= 'Z' - 'A'; ++iDrive)
+        {
+            WCHAR szPath[MAX_PATH];
+            if (!(dwUnits & (1 << iDrive)) || !(m_dwDrives & (1 << iDrive)))
+                continue; // a new letter is announced by RefreshDriveMap
+            PathBuildRootW(szPath, iDrive);
+            LaunchAutoPlay(szPath);
+        }
+        return 0;
+    }
+
     // A volume that comes and goes with its device (a USB stick) is only
     // announced as DBT_DEVNODES_CHANGED, so re-read the drive map on it too.
     if (wParam != DBT_DEVICEARRIVAL && wParam != DBT_DEVICEREMOVECOMPLETE &&
@@ -1398,8 +1464,10 @@ LRESULT CDesktopBrowser::OnDeviceChange(UINT uMsg, WPARAM wParam, LPARAM lParam,
     if (pHeader && pHeader->dbch_devicetype == DBT_DEVTYP_DEVICEINTERFACE &&
         IsEqualGUID(((PDEV_BROADCAST_DEVICEINTERFACE_W)pHeader)->dbcc_classguid, GUID_DEVINTERFACE_VOLUME_SHELL))
     {
-        // The drive letter can follow the volume interface by a moment in
-        // both directions, so look again shortly after this notification.
+        // The drive letter can follow the volume interface by several seconds
+        // in both directions (a USB disk), so look again every second for up
+        // to ten seconds, until the drive map changes.
+        m_cDriveRechecks = 10;
         SetTimer(IDT_DRIVE_RECHECK, 1000, NULL);
     }
 
@@ -1414,8 +1482,17 @@ LRESULT CDesktopBrowser::OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &
         bHandled = FALSE;
         return 0;
     }
-    KillTimer(IDT_DRIVE_RECHECK);
+    DWORD dwBefore = m_dwDrives;
     RefreshDriveMap();
+    if (m_dwDrives != dwBefore || m_cDriveRechecks <= 1)
+    {
+        KillTimer(IDT_DRIVE_RECHECK);
+        m_cDriveRechecks = 0;
+    }
+    else
+    {
+        m_cDriveRechecks--;
+    }
     return 0;
 }
 
@@ -1441,11 +1518,13 @@ void CDesktopBrowser::RefreshDriveMap()
         {
             PathBuildRootW(szPath, iDrive);
             SHChangeNotify(SHCNE_DRIVEADD, SHCNF_PATHW, szPath, NULL);
+            LaunchAutoPlay(szPath);
         }
         else if (dwRemoved & dwBit) // The drive is removed
         {
             PathBuildRootW(szPath, iDrive);
             SHChangeNotify(SHCNE_DRIVEREMOVED, SHCNF_PATHW, szPath, NULL);
+            ForgetAutoPlay(dwBit);
         }
     }
 

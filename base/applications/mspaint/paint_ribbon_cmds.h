@@ -32,9 +32,9 @@ static const LeewayUICommand g_paintCommands[] = {
     { IDM_FILEFROMSCANNERORCAMERA,  L"From scanner",            L"From scanner or camera", L"M",   0, FALSE, FALSE, TRUE },
     { IDM_FILEPRINT,                L"Print",                   L"Print image",         L"P",   LWUI_AUR_COMMON_PRINT, TRUE, FALSE, TRUE },
     { IDM_FILEPAGESETUP,            L"Page setup",              L"Page setup",          L"G",   LWUI_AUR_COMMON_PAGESETUP, TRUE, FALSE, TRUE },
-    { IDM_FILEPAGEVIEW,             L"Print preview",           L"Print preview",       L"V",   0, TRUE, FALSE, TRUE },
+    { IDM_FILEPAGEVIEW,             L"Print preview",           L"Print preview",       L"V",   LWUI_AUR_COMMON_ZOOM, TRUE, FALSE, TRUE },
     { IDM_FILESEND,                 L"Send in e-mail",          L"Send in e-mail",      L"D",   LWUI_AUR_COMMON_EMAIL, TRUE, FALSE, TRUE },
-    { IDM_FILEASWALLPAPERPLANE,     L"Set as background",       L"Set as desktop background", L"B", 0, TRUE, FALSE, TRUE },
+    { IDM_FILEASWALLPAPERPLANE,     L"Set as background",       L"Set as desktop background", L"B", LWUI_AUR_VIEWER_WALLPAPER, TRUE, FALSE, TRUE },
     { IDM_FILEASWALLPAPERCENTERED,  L"Centered",                NULL,                   NULL,   0, TRUE, FALSE, FALSE },
     { IDM_FILEASWALLPAPERSTRETCHED, L"Stretched",               NULL,                   NULL,   0, TRUE, FALSE, FALSE },
     { IDM_IMAGEATTRIBUTES,          L"Properties",              L"Image properties",    L"I",   LWUI_AUR_COMMON_PROPERTIES, TRUE, FALSE, TRUE },
@@ -189,25 +189,25 @@ static const LeewayUIPlacement g_homeColoursPlacement[] = {
 /* Groups for Home tab */
 static const LeewayUIGroup g_homeGroups[] = {
     { L"Clipboard", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_MIXED, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE), 0,
-      _countof(g_homeClipboardPlacement), g_homeClipboardPlacement },
+      _countof(g_homeClipboardPlacement), g_homeClipboardPlacement, 0, LWUI_AUR_COMMON_PASTE },
 
     { L"Image", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_MIXED, LWUI_VARIANT_SMALL, LWUI_VARIANT_COLLAPSED), IDM_IMAGEATTRIBUTES,
-      _countof(g_homeImagePlacement), g_homeImagePlacement },
+      _countof(g_homeImagePlacement), g_homeImagePlacement, 0, LWUI_AUR_PAINT_SELECT_RECT },
 
     { L"Tools", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_SMALL, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE), 0,
-      _countof(g_homeToolsPlacement), g_homeToolsPlacement },
+      _countof(g_homeToolsPlacement), g_homeToolsPlacement, 0, LWUI_AUR_PAINT_PENCIL },
 
     { L"Brushes", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE), 0,
-      _countof(g_homeBrushesPlacement), g_homeBrushesPlacement },
+      _countof(g_homeBrushesPlacement), g_homeBrushesPlacement, 0, LWUI_AUR_PAINT_BRUSH },
 
     { L"Shapes", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE), 0,
-      _countof(g_homeShapesPlacement), g_homeShapesPlacement },
+      _countof(g_homeShapesPlacement), g_homeShapesPlacement, 0, LWUI_AUR_PAINT_SHAPES },
 
     { L"Size", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE), 0,
-      _countof(g_homeSizePlacement), g_homeSizePlacement },
+      _countof(g_homeSizePlacement), g_homeSizePlacement, 0, LWUI_AUR_PAINT_SIZE },
 
     { L"Colours", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE), 0,
-      _countof(g_homeColoursPlacement), g_homeColoursPlacement },
+      _countof(g_homeColoursPlacement), g_homeColoursPlacement, 0, LWUI_AUR_PAINT_EDIT_COLOURS },
 };
 
 /* Home tab */
@@ -240,13 +240,13 @@ static const LeewayUIPlacement g_viewDisplayPlacement[] = {
 /* Groups for View tab */
 static const LeewayUIGroup g_viewGroups[] = {
     { L"Zoom", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_MIXED, LWUI_VARIANT_SMALL, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE), 0,
-      _countof(g_viewZoomPlacement), g_viewZoomPlacement },
+      _countof(g_viewZoomPlacement), g_viewZoomPlacement, 0, LWUI_AUR_COMMON_ZOOM },
 
     { L"Show or hide", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_SMALL, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE), 0,
-      _countof(g_viewShowPlacement), g_viewShowPlacement },
+      _countof(g_viewShowPlacement), g_viewShowPlacement, 0, LWUI_AUR_COMMON_STATUSBAR },
 
     { L"Display", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_SMALL, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE), 0,
-      _countof(g_viewDisplayPlacement), g_viewDisplayPlacement },
+      _countof(g_viewDisplayPlacement), g_viewDisplayPlacement, 0, LWUI_AUR_COMMON_FULLSCREEN },
 };
 
 /* View tab */
@@ -282,13 +282,13 @@ static const LeewayUIPlacement g_textColoursPlacement[] = {
 /* Groups for Text tab */
 static const LeewayUIGroup g_textGroups[] = {
     { L"Font", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_MIXED, LWUI_VARIANT_SMALL, LWUI_VARIANT_COLLAPSED), 0,
-      _countof(g_textFontPlacement), g_textFontPlacement },
+      _countof(g_textFontPlacement), g_textFontPlacement, 0, LWUI_AUR_PAINT_TEXT },
 
     { L"Background", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE), 0,
-      _countof(g_textBackgroundPlacement), g_textBackgroundPlacement },
+      _countof(g_textBackgroundPlacement), g_textBackgroundPlacement, 0, LWUI_AUR_PAINT_BG_OPAQUE },
 
     { L"Colours", NULL, LWUI_VARIANT_ORDER(LWUI_VARIANT_LARGE, LWUI_VARIANT_COLLAPSED, LWUI_VARIANT_NONE, LWUI_VARIANT_NONE), 0,
-      _countof(g_textColoursPlacement), g_textColoursPlacement },
+      _countof(g_textColoursPlacement), g_textColoursPlacement, 0, LWUI_AUR_PAINT_EDIT_COLOURS },
 };
 
 /* Text tab (contextual) */

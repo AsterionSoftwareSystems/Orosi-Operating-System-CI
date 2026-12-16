@@ -149,6 +149,7 @@ typedef struct {
     UINT32 control_count;
     const LeewayUIPlacement *controls;
     UINT32 rows;                /* small-control rows per column: 0 = default 3; 2 for Win7 two-row groups */
+    UINT32 icon_id;             /* icon of the collapsed-group button; LWUI_ICON_NONE = letter tile */
 } LeewayUIGroup;
 
 typedef struct {

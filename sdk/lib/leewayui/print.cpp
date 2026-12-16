@@ -283,11 +283,11 @@ static const LeewayUIPlacement kgNav[]    = { { PVCMD_PREV, LWUI_CONTROL_BUTTON_
                                               { PVCMD_NEXT, LWUI_CONTROL_BUTTON_LARGE, 0, 0 } };
 static const LeewayUIPlacement kgClose[]  = { { PVCMD_CLOSE, LWUI_CONTROL_BUTTON_LARGE, 0, 0 } };
 static const LeewayUIGroup kPvGroups[] = {
-    { L"Print",   NULL, 0, 0, 2, kgPrint, 0 },
-    { L"Zoom",    NULL, 0, 0, 2, kgZoom,  0 },
-    { L"Page view", NULL, 0, 0, 2, kgView, 0 },
-    { L"Navigate", NULL, 0, 0, 2, kgNav,  0 },
-    { L"Preview", NULL, 0, 0, 1, kgClose, 0 },
+    { L"Print",   NULL, 0, 0, 2, kgPrint, 0, LWUI_AUR_COMMON_PRINT },
+    { L"Zoom",    NULL, 0, 0, 2, kgZoom,  0, LWUI_AUR_COMMON_ZOOM },
+    { L"Page view", NULL, 0, 0, 2, kgView, 0, LWUI_AUR_WORDPAD_TWO_PAGES },
+    { L"Navigate", NULL, 0, 0, 2, kgNav,  0, LWUI_AUR_VIEWER_NEXT },
+    { L"Preview", NULL, 0, 0, 1, kgClose, 0, LWUI_AUR_COMMON_CLOSE },
 };
 static const LeewayUITab kPvTabs[] = { { 1, L"Print preview", L"P", NULL, 5, kPvGroups } };
 static const LeewayUILayout kPvLayout = { NULL, 1, kPvTabs, 0, NULL, 0, NULL, 0 };

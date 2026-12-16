@@ -19,6 +19,7 @@ extern void func_DuplicateTokenEx(void);
 extern void func_EnableTraceEx(void);
 extern void func_EventTrace(void);
 extern void func_EnumerateTraceGuidsEx(void);
+extern void func_GetFileSecurity(void);
 extern void func_eventlog_supp(void);
 extern void func_Hash(void);
 extern void func_HKEY_CLASSES_ROOT(void);
@@ -109,6 +110,7 @@ const struct test winetest_testlist[] =
     { "EventTrace", func_EventTrace },
     { "EnumerateTraceGuidsEx", func_EnumerateTraceGuidsEx },
     { "eventlog_supp", func_eventlog_supp },
+    { "GetFileSecurity", func_GetFileSecurity },
     { "Hash", func_Hash },
     { "HKEY_CLASSES_ROOT", func_HKEY_CLASSES_ROOT },
     { "InitiateShutdown", func_InitiateShutdown },

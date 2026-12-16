@@ -21,6 +21,7 @@ list(APPEND SOURCE
     EventTrace.c
     EnumerateTraceGuidsEx.c
     eventlog.c
+    GetFileSecurity.c
     Hash.c
     HKEY_CLASSES_ROOT.c
     InitiateShutdown.c

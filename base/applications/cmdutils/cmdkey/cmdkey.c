@@ -125,7 +125,8 @@ ListCredentials(LPCWSTR filter)
         PCREDENTIALW cred = creds[i];
 
         if ((kind == KIND_GENERIC && !IsGenericType(cred->Type)) ||
-            (kind == KIND_DOMAIN && IsGenericType(cred->Type)))
+            (kind == KIND_DOMAIN && IsGenericType(cred->Type)) ||
+            (name && !wcschr(name, L'*') && _wcsicmp(cred->TargetName, name) != 0))
         {
             continue;
         }

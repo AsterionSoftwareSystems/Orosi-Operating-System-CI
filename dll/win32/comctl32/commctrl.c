@@ -492,7 +492,7 @@ void COMCTL32_DrawStatusTextColor(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT styl
         else
             border = BDR_SUNKENOUTER;
 
-        oldbkcolor = SetBkColor (hdc, comctl32_color.clrBtnFace);
+        oldbkcolor = SetBkColor (hdc, GetSysColor (COLOR_BTNFACE));
         DrawEdge (hdc, &r, border, BF_MIDDLE|BF_RECT|BF_ADJUST);
         SetBkColor (hdc, oldbkcolor);
     }
@@ -504,7 +504,8 @@ void COMCTL32_DrawStatusTextColor(HDC hdc, LPCRECT lprc, LPCWSTR text, UINT styl
         UINT align = DT_LEFT;
         int strCnt = 0;
 
-        oldtextcolor = SetTextColor (hdc, text_color != CLR_INVALID ? text_color : comctl32_color.clrBtnText);
+        /* Live colours: the host window seldom forwards WM_SYSCOLORCHANGE, so the cache can be stale */
+        oldtextcolor = SetTextColor (hdc, text_color != CLR_INVALID ? text_color : GetSysColor (COLOR_BTNTEXT));
         if (style & SBT_RTLREADING)
             FIXME("Unsupported RTL style!\n");
         r.left += 3;

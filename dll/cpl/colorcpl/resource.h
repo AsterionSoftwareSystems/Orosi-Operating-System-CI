@@ -104,3 +104,4 @@
 #define IDS_WCS_DEVICE          1061
 #define IDS_WCS_VIEWING         1062
 #define IDS_WCS_GAMUT           1063
+#define IDS_IN_USE_DEFAULT      1064

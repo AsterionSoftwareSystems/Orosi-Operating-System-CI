@@ -1195,6 +1195,7 @@ RegisteredProfileInUse(HKEY hRoot, PCWSTR pszFile)
 {
     WCHAR szName[64], szData[MAX_PATH];
     DWORD cchName, cbData, Type;
+    LONG Status;
     BOOL bFound = FALSE;
     HKEY hKey;
 
@@ -1205,7 +1206,10 @@ RegisteredProfileInUse(HKEY hRoot, PCWSTR pszFile)
     {
         cchName = _countof(szName);
         cbData = sizeof(szData) - sizeof(WCHAR);
-        if (RegEnumValueW(hKey, i, szName, &cchName, NULL, &Type, (PBYTE)szData, &cbData) != ERROR_SUCCESS)
+        Status = RegEnumValueW(hKey, i, szName, &cchName, NULL, &Type, (PBYTE)szData, &cbData);
+        if (Status == ERROR_MORE_DATA)
+            continue;
+        if (Status != ERROR_SUCCESS)
             break;
         szData[cbData / sizeof(WCHAR)] = UNICODE_NULL;
         bFound = Type == REG_SZ && !_wcsicmp(szData, pszFile);
@@ -1214,8 +1218,9 @@ RegisteredProfileInUse(HKEY hRoot, PCWSTR pszFile)
     return bFound;
 }
 
-/* TRUE when some device or a system color default uses this profile, in this user's settings or the system's */
-static BOOL
+/* The refusal message when a device or a system color default uses this profile, in this user's settings
+   or the system's; 0 when it is free to remove */
+static UINT
 ProfileInUse(PCWSTR pszFile)
 {
     static const WCS_PROFILE_MANAGEMENT_SCOPE Scopes[] =
@@ -1237,11 +1242,13 @@ ProfileInUse(PCWSTR pszFile)
             if (pList)
                 HeapFree(GetProcessHeap(), 0, pList);
             if (bFound)
-                return TRUE;
+                return IDS_IN_USE;
         }
     }
-    return RegisteredProfileInUse(HKEY_LOCAL_MACHINE, pszFile) ||
-           RegisteredProfileInUse(HKEY_CURRENT_USER, pszFile) || WcsDefaultInUse(pszFile);
+    if (RegisteredProfileInUse(HKEY_LOCAL_MACHINE, pszFile) ||
+        RegisteredProfileInUse(HKEY_CURRENT_USER, pszFile) || WcsDefaultInUse(pszFile))
+        return IDS_IN_USE_DEFAULT;
+    return 0;
 }
 
 static VOID
@@ -1250,15 +1257,17 @@ RemoveProfile(HWND hDlg)
     HWND hList = GetDlgItem(hDlg, IDC_LIST);
     int iSel = ListView_GetNextItem(hList, -1, LVNI_SELECTED);
     WCHAR szFile[MAX_PATH], szPath[MAX_PATH];
+    UINT idInUse;
 
     if (iSel < 0 || RowParam(hList, iSel) != ROW_PROFILE)
         return;
     ListView_GetItemText(hList, iSel, 1, szFile, _countof(szFile));
     if (!*szFile)
         return;
-    if (ProfileInUse(szFile))
+    idInUse = ProfileInUse(szFile);
+    if (idInUse)
     {
-        MessageRes(hDlg, IDS_IN_USE, MB_OK | MB_ICONINFORMATION);
+        MessageRes(hDlg, idInUse, MB_OK | MB_ICONINFORMATION);
         return;
     }
     if (MessageRes(hDlg, IDS_REMOVE_CONFIRM, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)

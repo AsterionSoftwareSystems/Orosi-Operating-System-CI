@@ -126,6 +126,7 @@ BEGIN
     IDS_WCS_DEVICE "WCS Device Profiles"
     IDS_WCS_VIEWING "WCS Viewing Conditions Profiles"
     IDS_WCS_GAMUT "WCS Gamut Mapping Profiles"
+    IDS_IN_USE_DEFAULT "This profile is a Windows color system default. Change the default on the Advanced tab before removing it."
     IDS_FILTER "ICC profiles (*.icm, *.icc)|*.icm;*.icc|"
     IDS_ADD_TITLE "Install Profile"
     IDS_REMOVE_CONFIRM "Are you sure you want to remove this profile from the computer?"

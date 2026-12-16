@@ -8,6 +8,7 @@ set(OROSI_C23_MODULES
     credmgr
     desk
     disp_b
+    doskey
     hdwwiz
     hotplug
     input

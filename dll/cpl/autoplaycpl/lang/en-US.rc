@@ -1,0 +1,24 @@
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+IDD_AUTOPLAY DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "AutoPlay"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Choose what happens when you insert a removable drive, such as a USB drive. Nothing on the drive runs by itself.", -1, 7, 7, 238, 18
+    AUTOCHECKBOX "&Use AutoPlay for all media and devices", IDC_USEAUTOPLAY, 7, 30, 238, 10
+    GROUPBOX "Removable drives", -1, 7, 48, 238, 44
+    LTEXT "&Removable drive:", IDC_REMOVABLE_LABEL, 15, 63, 80, 10
+    COMBOBOX IDC_REMOVABLE, 98, 61, 140, 80, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "R&eset all defaults", IDC_RESET, 145, 100, 100, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "AutoPlay"
+    IDS_CPLDESCRIPTION "Choose what happens when you insert a removable drive."
+    IDS_PROMPT "Ask me every time"
+    IDS_OPENFOLDER "Open folder to view files"
+    IDS_NOACTION "Take no action"
+    IDS_ERR_SAVE "The AutoPlay settings could not be saved."
+END

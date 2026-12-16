@@ -88,8 +88,12 @@ TestRoundTrip(
     ok(CredReadW(TEST_TARGET, Type, 0, &out), "CredReadW(type %lu) failed, error %lu\n", Type, GetLastError());
     if (out)
     {
-        ok(out->CredentialBlobSize == sizeof(Secret) && out->CredentialBlob != NULL &&
-           memcmp(out->CredentialBlob, Secret, sizeof(Secret)) == 0, "secret did not round-trip\n");
+        if (Type == CRED_TYPE_DOMAIN_PASSWORD)
+            ok(out->CredentialBlobSize == 0 && out->CredentialBlob == NULL,
+               "domain password secret was returned to the caller\n");
+        else
+            ok(out->CredentialBlobSize == sizeof(Secret) && out->CredentialBlob != NULL &&
+               memcmp(out->CredentialBlob, Secret, sizeof(Secret)) == 0, "secret did not round-trip\n");
         ok(out->Type == Type, "type not preserved: %lu\n", out->Type);
         ok(out->UserName != NULL && wcscmp(out->UserName, L"tester") == 0, "user name not preserved\n");
         ok(out->Persist == CRED_PERSIST_LOCAL_MACHINE, "persist not preserved: %lu\n", out->Persist);

@@ -367,6 +367,8 @@ BEGIN
     IDS_COLOR_GRAY "Gray"
     IDS_COLOR_STEEL "Steel blue"
     IDS_TASKBAR_BEHAVIORS "Taskbar behaviors"
+    IDS_TASKBAR_ALIGN "Alineación de la barra de tareas"
+    IDS_TASKBAR_ALIGN_DESC "Coloca el botón Inicio y los botones de la barra de tareas a la izquierda o en el centro"
     IDS_AUTOHIDE "Automatically hide the taskbar"
     IDS_AUTOHIDE_DESC "The taskbar slides in when the pointer reaches it"
     IDS_LOCK_TASKBAR "Lock the taskbar"

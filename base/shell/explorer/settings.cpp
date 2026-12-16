@@ -197,3 +197,14 @@ BOOL TaskbarSettings::Load()
 }
 
 /* EOF */
+
+/* Windows 11 TaskbarAl: nonzero centres the Start button with the task buttons.
+   Without the value the taskbar keeps its left layout. */
+BOOL IsTaskbarCentered(VOID)
+{
+    DWORD dwValue = 0, cbSize = sizeof(dwValue);
+
+    if (SHGetValueW(hkExplorer, L"Advanced", L"TaskbarAl", NULL, &dwValue, &cbSize) != ERROR_SUCCESS)
+        return FALSE;
+    return dwValue != 0;
+}

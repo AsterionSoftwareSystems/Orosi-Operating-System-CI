@@ -235,17 +235,21 @@ SM3EaseIn(double t)
     return t * t * t;
 }
 
-/* The reference centres the menu when the taskbar is centred (TaskbarAl absent or 1) */
-static BOOL
-SM3IsTaskbarCentered(VOID)
+/* On a centred taskbar the reference centres the menu on the monitor; the Start
+   button always stays under the menu. On a left taskbar the menu opens at the button. */
+static int
+SM3AnchorX(const RECT *prcMonitor, const RECT *prcBtn, int w, BOOL bCentered)
 {
-    DWORD dwValue = 1, cbSize = sizeof(dwValue);
+    int x;
 
-    if (SHGetValueW(HKEY_CURRENT_USER,
-                    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
-                    L"TaskbarAl", NULL, &dwValue, &cbSize) != ERROR_SUCCESS)
-        return TRUE;
-    return dwValue != 0;
+    if (!bCentered)
+        return prcBtn->left;
+    x = (prcMonitor->left + prcMonitor->right - w) / 2;
+    if (x > prcBtn->left)
+        x = prcBtn->left;
+    if (x + w < prcBtn->right)
+        x = prcBtn->right - w;
+    return x;
 }
 
 typedef CWinTraits<WS_POPUP | WS_CLIPCHILDREN,
@@ -503,14 +507,14 @@ public:
         m_size.cx = w;
         m_size.cy = h;
         ApplyRegion();
-        BOOL bCentered = SM3IsTaskbarCentered();
+        BOOL bCentered = IsTaskbarCentered();
         int x, y;
         m_dxSlide = 0;
         m_dySlide = 0;
         switch (uPos)
         {
             case ABE_TOP:
-                x = bCentered ? (mi.rcMonitor.left + mi.rcMonitor.right - w) / 2 : prcBtn->left;
+                x = SM3AnchorX(&mi.rcMonitor, prcBtn, w, bCentered);
                 y = prcBtn->bottom + gap;
                 m_dySlide = -Sc(SM3_SLIDE);
                 break;
@@ -525,7 +529,7 @@ public:
                 m_dxSlide = Sc(SM3_SLIDE);
                 break;
             default:
-                x = bCentered ? (mi.rcMonitor.left + mi.rcMonitor.right - w) / 2 : prcBtn->left;
+                x = SM3AnchorX(&mi.rcMonitor, prcBtn, w, bCentered);
                 y = prcBtn->top - gap - h;
                 m_dySlide = Sc(SM3_SLIDE);
                 break;

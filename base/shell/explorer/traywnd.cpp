@@ -908,6 +908,7 @@ class CTrayWindow :
 
     const START_MENU_HOST *m_StartMenuHost;
     DWORD m_dwStartMenuStyle;
+    BOOL m_bCentered;
     UINT m_StartPinChangedMsg;      /* shell32 posts it when the Start pinned list changes */
 
     CComPtr<IDeskBand> m_TaskBand;
@@ -966,6 +967,7 @@ public:
         m_pShowDesktopButton(NULL),
         m_StartMenuHost(NULL),
         m_dwStartMenuStyle(0),
+        m_bCentered(FALSE),
         m_StartPinChangedMsg(RegisterWindowMessageW(START_PIN_CHANGED_MESSAGE)),
         m_Theme(NULL),
         m_Font(NULL),
@@ -2818,22 +2820,6 @@ ChangePos:
                     StartSize.cx = StartOwn.cx;
             }
 
-            if (m_StartButton.m_hWnd != NULL)
-            {
-                /* Resize and reposition the button */
-                dwp = m_StartButton.DeferWindowPos(dwp,
-                                                   NULL,
-                                                   0,
-                                                   0,
-                                                   StartSize.cx,
-                                                   StartSize.cy,
-                                                   SWP_NOZORDER | SWP_NOACTIVATE);
-                if (dwp == NULL)
-                {
-                    ERR("DeferWindowPos for start button failed. lastErr=%d\n", GetLastError());
-                    return;
-                }
-            }
         }
 
         /* Determine the size that the tray notification window needs */
@@ -2882,6 +2868,24 @@ ChangePos:
             }
         }
 
+        int xGroup = (Horizontal && m_bCentered) ? CenteredGroupLeft(rcClient, StartSize.cx, ptTrayNotify.x) : 0;
+
+        if (!m_bSecondary && m_StartButton.m_hWnd != NULL)
+        {
+            dwp = m_StartButton.DeferWindowPos(dwp,
+                                               NULL,
+                                               xGroup,
+                                               0,
+                                               StartSize.cx,
+                                               StartSize.cy,
+                                               SWP_NOZORDER | SWP_NOACTIVATE);
+            if (dwp == NULL)
+            {
+                ERR("DeferWindowPos for start button failed. lastErr=%d\n", GetLastError());
+                return;
+            }
+        }
+
         /* Resize/Move the rebar control */
         if (m_Rebar != NULL)
         {
@@ -2892,7 +2896,7 @@ ChangePos:
 
             if (Horizontal)
             {
-                ptRebar.x = StartSize.cx + GetSystemMetrics(SM_CXSIZEFRAME);
+                ptRebar.x = xGroup + StartSize.cx + GetSystemMetrics(SM_CXSIZEFRAME);
                 szRebar.cx = ptTrayNotify.x - ptRebar.x;
                 szRebar.cy = rcClient.bottom;
             }
@@ -2936,6 +2940,38 @@ ChangePos:
             /* Update the task switch window configuration */
             SendMessage(m_TaskSwitch, TSWM_UPDATETASKBARPOS, 0, 0);
         }
+    }
+
+    /* Windows 11 centred layout: the Start button, the other bands and the task buttons
+       form one group centred on the taskbar, and the group never runs into the
+       notification area. Returns the left edge of the group. */
+    int CenteredGroupLeft(const RECT &rcClient, int cxStart, int xTray)
+    {
+        RECT rcRebar, rcTasks;
+        int cxFrame = GetSystemMetrics(SM_CXSIZEFRAME);
+        int cxOther = 0, cxAvail, cxTasks, x;
+
+        if (::GetWindowRect(m_Rebar, &rcRebar) && ::GetWindowRect(m_TaskSwitch, &rcTasks))
+            cxOther = (rcRebar.right - rcRebar.left) - (rcTasks.right - rcTasks.left);
+        if (cxOther < 0)
+            cxOther = 0;
+        cxAvail = xTray - cxStart - cxFrame - cxOther;
+        if (cxAvail <= 0)
+            return 0;
+        cxTasks = (int)::SendMessageW(m_TaskSwitch, TSWM_GETCONTENTWIDTH, cxAvail, 0);
+        if (cxTasks < 0 || cxTasks > cxAvail)
+            cxTasks = cxAvail;
+        x = (rcClient.right - rcClient.left - (cxStart + cxFrame + cxOther + cxTasks)) / 2;
+        if (x > cxAvail - cxTasks)
+            x = cxAvail - cxTasks;
+        return x > 0 ? x : 0;
+    }
+
+    LRESULT OnTaskButtonsChanged(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        if (m_bCentered && IsPosHorizontal())
+            AlignControls(NULL);
+        return 0;
     }
 
     void FitToRebar(PRECT pRect)
@@ -3501,6 +3537,7 @@ ChangePos:
 
         /* Load the saved tray window settings */
         RegLoadSettings();
+        m_bCentered = IsTaskbarCentered();
 
         if (!m_bSecondary)
         {
@@ -3730,6 +3767,13 @@ ChangePos:
                     g_TaskbarSettings.Save();
                 }
             }
+        }
+
+        if (lParam && lstrcmpiW((LPCWSTR)lParam, L"TraySettings") == 0 && IsTaskbarCentered() != m_bCentered)
+        {
+            /* Alignment applies live on every taskbar, the secondary ones included */
+            m_bCentered = !m_bCentered;
+            AlignControls(NULL);
         }
 
         if (lParam && lstrcmpiW((LPCWSTR)lParam, L"TraySettings") == 0 && !TaskbarSettings::IsBroadcasting())
@@ -4908,6 +4952,7 @@ HandleTrayContextMenu:
         MESSAGE_HANDLER(TWM_DOEXITWINDOWS, OnDoExitWindows)
         MESSAGE_HANDLER(TWM_GETTASKSWITCH, OnGetTaskSwitch)
         MESSAGE_HANDLER(TWM_SETZORDER, OnSetZOrder)
+        MESSAGE_HANDLER(TWM_TASKBUTTONSCHANGED, OnTaskButtonsChanged)
     ALT_MSG_MAP(1)
     END_MSG_MAP()
 

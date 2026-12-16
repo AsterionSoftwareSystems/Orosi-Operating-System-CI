@@ -13,9 +13,7 @@
 #define POINTER_FRAME_HISTORY 128
 #define POINTER_TOUCH_EXTRA_INFO 0xFF515780
 #define POINTER_TOUCH_EXTRA_ID_MASK 0x7F
-#define POINTER_HOLD_TIME 500
 #define POINTER_HOLD_TOLERANCE 10
-#define POINTER_DOUBLE_TAP_TOLERANCE 17
 
 enum
 {
@@ -625,7 +623,8 @@ PointerTapPoint(
     _In_ DWORD Time)
 {
     ULONG Dpi = (gpsi && gpsi->dmLogPixels) ? gpsi->dmLogPixels : 96;
-    LONG Tolerance = (LONG)((POINTER_DOUBLE_TAP_TOLERANCE * Dpi + 48) / 96);
+    /* Per user (SPI_SETTOUCHDOUBLETAPDISTANCE), 17 unless the user changed it */
+    LONG Tolerance = (LONG)((gspv.uiTouchDoubleTapDistance * Dpi + 48) / 96);
     HWND hwnd = UserHMGetHandle(Wnd);
 
     ASSERT(Tolerance > 0);
@@ -681,7 +680,9 @@ PointerDefWindowProc(
         return;
     }
 
-    Held = (Info->pointerInfo.dwTime - Route->DownTime) >= POINTER_HOLD_TIME;
+    /* Per user (SPI_SETTOUCHHOLDTIME), 500 ms unless the user changed it; 0 turns press and hold off */
+    Held = gspv.uiTouchHoldTime != 0 &&
+           (Info->pointerInfo.dwTime - Route->DownTime) >= gspv.uiTouchHoldTime;
     Moved = abs(Pt.x - Route->DownPoint.x) > POINTER_HOLD_TOLERANCE ||
             abs(Pt.y - Route->DownPoint.y) > POINTER_HOLD_TOLERANCE;
 

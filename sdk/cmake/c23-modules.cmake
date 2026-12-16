@@ -1,6 +1,10 @@
 set(OROSI_C23_MODULES
     access
     appwiz
+    autoplay
+    autoplaycpl
+    colorcpl
+    credmgr
     desk
     disp_b
     hdwwiz
@@ -8,12 +12,16 @@ set(OROSI_C23_MODULES
     input
     intl
     main
+    mblctr
     mmsys
     ncpa
     odbccp32i
+    pentouch
     powercfg
     sysdm
+    tabletpc
     telephon
     timedate
+    troubleshoot
     usrmgr
 )

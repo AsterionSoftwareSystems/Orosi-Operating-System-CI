@@ -1,0 +1,51 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+IDD_DEVICES DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Dispositivos"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "&Dispositivo:", -1, 7, 9, 40, 10
+    COMBOBOX IDC_DEVICE, 50, 7, 195, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX "Perfil predeterminado", -1, 7, 30, 238, 62
+    LTEXT "Los programas que administran el color usan este perfil para la pantalla seleccionada.", -1, 15, 43, 222, 18
+    COMBOBOX IDC_DEFAULT, 15, 66, 222, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+END
+
+IDD_PROFILES DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Todos los perfiles"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Perfiles de color instalados en este equipo:", -1, 7, 7, 238, 10
+    CONTROL "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 7, 20, 238, 150
+    LTEXT "", IDC_FOLDER, 7, 175, 238, 10, SS_PATHELLIPSIS
+    PUSHBUTTON "&Agregar...", IDC_ADD, 139, 194, 50, 14
+    PUSHBUTTON "&Quitar", IDC_REMOVE, 195, 194, 50, 14, WS_DISABLED
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Administración del color"
+    IDS_CPLDESCRIPTION "Cambie la configuración avanzada de administración del color de las pantallas."
+    IDS_NONE "(Ninguno: los programas usan sRGB)"
+    IDS_NODEVICE "No se encontró ninguna pantalla"
+    IDS_COL_NAME "Nombre"
+    IDS_COL_CLASS "Clase de dispositivo"
+    IDS_COL_SPACE "Espacio de color"
+    IDS_CLASS_MONITOR "Pantalla"
+    IDS_CLASS_PRINTER "Impresora"
+    IDS_CLASS_SCANNER "Escáner"
+    IDS_CLASS_COLORSPACE "Espacio de color"
+    IDS_CLASS_LINK "Vínculo de dispositivos"
+    IDS_CLASS_ABSTRACT "Abstracto"
+    IDS_CLASS_NAMED "Color con nombre"
+    IDS_CLASS_OTHER "Otro"
+    IDS_FILTER "Perfiles ICC (*.icm, *.icc)|*.icm;*.icc|"
+    IDS_ADD_TITLE "Instalar perfil"
+    IDS_REMOVE_CONFIRM "¿Está seguro de que desea quitar este perfil del equipo?"
+    IDS_ERR_ADD "No se pudo instalar el perfil. Puede que ya exista un perfil con el mismo nombre."
+    IDS_ERR_REMOVE "No se pudo quitar el perfil."
+    IDS_ERR_DEFAULT "No se pudo guardar el perfil predeterminado."
+    IDS_IN_USE "Este perfil es el predeterminado de una pantalla. Elija otro predeterminado antes de quitarlo."
+END

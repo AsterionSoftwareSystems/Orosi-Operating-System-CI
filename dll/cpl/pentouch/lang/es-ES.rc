@@ -1,0 +1,27 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+IDD_TOUCH DIALOGEX 0, 0, 252, 218
+STYLE DS_SHELLFONT | WS_CHILD | WS_DISABLED | WS_CAPTION
+CAPTION "Táctil"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    GROUPBOX "Mantener presionado", -1, 7, 7, 238, 74
+    AUTOCHECKBOX "&Usar mantener presionado para hacer clic con el botón secundario", IDC_HOLD, 15, 20, 222, 10
+    LTEXT "&Tiempo hasta que un toque sostenido es un clic secundario:", IDC_HOLDLABEL, 15, 36, 222, 10
+    CONTROL "", IDC_HOLDTIME, "msctls_trackbar32", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP, 13, 48, 170, 18
+    LTEXT "", IDC_HOLDVALUE, 188, 52, 50, 10
+    GROUPBOX "Doble toque", -1, 7, 87, 238, 56
+    LTEXT "&Distancia máxima entre dos toques para que sean un doble clic:", -1, 15, 100, 222, 10
+    CONTROL "", IDC_DISTANCE, "msctls_trackbar32", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 13, 112, 170, 18
+    LTEXT "", IDC_DISTVALUE, 188, 116, 50, 10
+    PUSHBUTTON "&Restaurar valores", IDC_DEFAULTS, 165, 150, 80, 14
+    LTEXT "No hay ninguna pantalla táctil conectada. La configuración se guarda y se aplica cuando haya una.", IDC_NOTOUCH, 7, 172, 238, 20
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Lápiz y pantalla táctil"
+    IDS_CPLDESCRIPTION "Cambie cómo actúa la entrada táctil como mouse: mantener presionado y doble toque."
+    IDS_SECONDS "%d,%d s"
+    IDS_PIXELS "%d px"
+END

@@ -1,0 +1,62 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+IDD_MAIN DIALOGEX 0, 0, 330, 228
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Administrador de credenciales"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Administrar sus credenciales", IDC_TITLE, 10, 8, 310, 14
+    LTEXT "Vea y elimine la información de inicio de sesión guardada para sitios web, aplicaciones conectadas y redes.", -1, 10, 25, 310, 18
+    LTEXT "Credenciales de Windows", -1, 10, 49, 310, 10
+    CONTROL "", IDC_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 10, 61, 310, 120
+    LTEXT "No hay credenciales guardadas en este equipo.", IDC_EMPTY, 10, 63, 310, 10
+    PUSHBUTTON "Agregar una credencial de &Windows", IDC_ADD_WINDOWS, 10, 188, 98, 14
+    PUSHBUTTON "Agregar una credencial &genérica", IDC_ADD_GENERIC, 112, 188, 98, 14
+    PUSHBUTTON "&Editar...", IDC_EDIT, 214, 188, 52, 14, WS_DISABLED
+    PUSHBUTTON "&Quitar", IDC_REMOVE, 268, 188, 52, 14, WS_DISABLED
+    PUSHBUTTON "Cerrar", IDCANCEL, 268, 208, 52, 14
+END
+
+IDD_EDIT DIALOGEX 0, 0, 260, 132
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION ""
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT "Escriba la dirección del sitio web o de la ubicación de red y sus credenciales.", IDC_PROMPT, 10, 8, 240, 18
+    LTEXT "&Dirección de Internet o de red:", -1, 10, 32, 80, 10
+    EDITTEXT IDC_TARGET, 92, 30, 158, 13, ES_AUTOHSCROLL
+    LTEXT "&Nombre de usuario:", -1, 10, 50, 80, 10
+    EDITTEXT IDC_USER, 92, 48, 158, 13, ES_AUTOHSCROLL
+    LTEXT "&Contraseña:", -1, 10, 68, 80, 10
+    EDITTEXT IDC_PASSWORD, 92, 66, 158, 13, ES_AUTOHSCROLL | ES_PASSWORD
+    LTEXT "Deje la contraseña vacía para conservar la guardada.", IDC_KEEPHINT, 92, 82, 158, 18
+    DEFPUSHBUTTON "Aceptar", IDOK, 146, 110, 50, 14
+    PUSHBUTTON "Cancelar", IDCANCEL, 200, 110, 50, 14
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Administrador de credenciales"
+    IDS_CPLDESCRIPTION "Administre las credenciales guardadas para redes, aplicaciones y sitios web."
+    IDS_COL_ADDRESS "Dirección"
+    IDS_COL_USER "Nombre de usuario"
+    IDS_COL_TYPE "Tipo"
+    IDS_COL_PERSIST "Persistencia"
+    IDS_TYPE_WINDOWS "Windows"
+    IDS_TYPE_GENERIC "Genérica"
+    IDS_TYPE_CERTIFICATE "Certificado"
+    IDS_TYPE_OTHER "Otra"
+    IDS_PERSIST_SESSION "Sesión de inicio"
+    IDS_PERSIST_LOCAL "Equipo local"
+    IDS_PERSIST_ENTERPRISE "Empresa"
+    IDS_ADD_WINDOWS "Agregar una credencial de Windows"
+    IDS_ADD_GENERIC "Agregar una credencial genérica"
+    IDS_EDIT_TITLE "Editar credencial"
+    IDS_REMOVE_CONFIRM "¿Está seguro de que desea eliminar esta credencial de forma permanente?"
+    IDS_REMOVE_TITLE "Eliminar credencial"
+    IDS_ERR_NEEDED "Escriba una dirección, un nombre de usuario y una contraseña."
+    IDS_ERR_SAVE "No se pudo guardar la credencial."
+    IDS_ERR_REMOVE "No se pudo eliminar la credencial."
+    IDS_EMPTY "No hay credenciales guardadas en este equipo."
+END

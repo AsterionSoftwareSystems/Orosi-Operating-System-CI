@@ -1,4 +1,7 @@
 #include <precomp.h>
+#include <winuser.h>
+#include <icm.h>
+#include <strsafe.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -288,6 +291,77 @@ GetICMProfileA(
 }
 
 
+/* The profile the user chose in Color Management for the monitor this display DC
+   draws on (WCS default, user scope), as a full path. FALSE when there is none, and
+   for printers and memory DCs, which keep the sRGB answer. user32 and mscms are used
+   only when they can be found, so GDI keeps working without them. */
+static BOOL
+IntGetUserMonitorProfile(HDC hdc, LPWSTR pszPath, DWORD cchPath)
+{
+    typedef HWND (WINAPI *PFN_WINDOWFROMDC)(HDC);
+    typedef HMONITOR (WINAPI *PFN_MONITORFROMWINDOW)(HWND, DWORD);
+    typedef BOOL (WINAPI *PFN_GETMONITORINFOW)(HMONITOR, LPMONITORINFO);
+    typedef BOOL (WINAPI *PFN_ENUMDISPLAYDEVICESW)(LPCWSTR, DWORD, PDISPLAY_DEVICEW, DWORD);
+    typedef BOOL (WINAPI *PFN_WCSGETDEFAULTCOLORPROFILE)(WCS_PROFILE_MANAGEMENT_SCOPE, PCWSTR, COLORPROFILETYPE,
+                                                        COLORPROFILESUBTYPE, DWORD, DWORD, LPWSTR);
+    HMODULE hUser32 = GetModuleHandleW(L"user32.dll");
+    PFN_WINDOWFROMDC pWindowFromDC;
+    PFN_MONITORFROMWINDOW pMonitorFromWindow;
+    PFN_GETMONITORINFOW pGetMonitorInfoW;
+    PFN_ENUMDISPLAYDEVICESW pEnumDisplayDevicesW;
+    PFN_WCSGETDEFAULTCOLORPROFILE pWcsGetDefaultColorProfile;
+    MONITORINFOEXW Info;
+    DISPLAY_DEVICEW Monitor;
+    WCHAR szName[MAX_PATH];
+    HMODULE hMscms;
+    HMONITOR hMonitor;
+    BOOL bFound = FALSE;
+    UINT cchDir;
+
+    if (!hUser32 || GetObjectType(hdc) != OBJ_DC || GetDeviceCaps(hdc, TECHNOLOGY) != DT_RASDISPLAY)
+        return FALSE;
+    pWindowFromDC = (PFN_WINDOWFROMDC)GetProcAddress(hUser32, "WindowFromDC");
+    pMonitorFromWindow = (PFN_MONITORFROMWINDOW)GetProcAddress(hUser32, "MonitorFromWindow");
+    pGetMonitorInfoW = (PFN_GETMONITORINFOW)GetProcAddress(hUser32, "GetMonitorInfoW");
+    pEnumDisplayDevicesW = (PFN_ENUMDISPLAYDEVICESW)GetProcAddress(hUser32, "EnumDisplayDevicesW");
+    if (!pWindowFromDC || !pMonitorFromWindow || !pGetMonitorInfoW || !pEnumDisplayDevicesW)
+        return FALSE;
+
+    /* The monitor of the DC's window; a screen DC has no window and means the primary one */
+    hMonitor = pMonitorFromWindow(pWindowFromDC(hdc), MONITOR_DEFAULTTOPRIMARY);
+    Info.cbSize = sizeof(Info);
+    if (!hMonitor || !pGetMonitorInfoW(hMonitor, (LPMONITORINFO)&Info))
+        return FALSE;
+    Monitor.cb = sizeof(Monitor);
+    if (!pEnumDisplayDevicesW(Info.szDevice, 0, &Monitor, 0))
+        return FALSE;
+
+    /* Keyed by the same device id Color Management uses */
+    hMscms = LoadLibraryW(L"mscms.dll");
+    if (!hMscms)
+        return FALSE;
+    pWcsGetDefaultColorProfile = (PFN_WCSGETDEFAULTCOLORPROFILE)GetProcAddress(hMscms, "WcsGetDefaultColorProfile");
+    if (pWcsGetDefaultColorProfile &&
+        pWcsGetDefaultColorProfile(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER,
+                                   Monitor.DeviceID[0] ? Monitor.DeviceID : Monitor.DeviceName,
+                                   CPT_ICC, CPST_NONE, 0, sizeof(szName), szName) &&
+        szName[0] && !wcschr(szName, L'\\') && !wcschr(szName, L'/'))
+    {
+        DWORD dwAttributes;
+
+        /* Installed profiles live in the color directory; the default names only the file,
+           and it must be one ("." or ".." would name the directory itself) */
+        cchDir = GetSystemDirectoryW(pszPath, cchPath);
+        bFound = cchDir && cchDir < cchPath &&
+                 SUCCEEDED(StringCchCatW(pszPath, cchPath, L"\\spool\\drivers\\color\\")) &&
+                 SUCCEEDED(StringCchCatW(pszPath, cchPath, szName)) &&
+                 (dwAttributes = GetFileAttributesW(pszPath)) != INVALID_FILE_ATTRIBUTES &&
+                 !(dwAttributes & FILE_ATTRIBUTE_DIRECTORY);
+    }
+    FreeLibrary(hMscms);
+    return bFound;
+}
+
 /*
  * @implemented
  */
@@ -304,18 +378,26 @@ GetICMProfileW(
 
     if (!hdc || !size) return FALSE;
 
-    /* We report the default sRGB profile without checking whether the
-       file actually exists, like Windows does */
-    if (!GetSystemDirectoryW(wszProfile, _countof(wszProfile)))
-        return FALSE;
+    /* The user's choice for this monitor first (Color Management) */
+    if (IntGetUserMonitorProfile(hdc, wszProfile, _countof(wszProfile)))
+    {
+        cchProfile = lstrlenW(wszProfile) + 1;
+    }
+    else
+    {
+        /* Otherwise the default sRGB profile, reported without checking whether
+           the file actually exists, like Windows does */
+        if (!GetSystemDirectoryW(wszProfile, _countof(wszProfile)))
+            return FALSE;
 
-    cchProfile = lstrlenW(wszProfile);
-    if (cchProfile + sizeof("\\spool\\drivers\\color\\sRGB Color Space Profile.icm") >
-        _countof(wszProfile))
-        return FALSE;
+        cchProfile = lstrlenW(wszProfile);
+        if (cchProfile + sizeof("\\spool\\drivers\\color\\sRGB Color Space Profile.icm") >
+            _countof(wszProfile))
+            return FALSE;
 
-    lstrcatW(wszProfile, L"\\spool\\drivers\\color\\sRGB Color Space Profile.icm");
-    cchProfile = lstrlenW(wszProfile) + 1;
+        lstrcatW(wszProfile, L"\\spool\\drivers\\color\\sRGB Color Space Profile.icm");
+        cchProfile = lstrlenW(wszProfile) + 1;
+    }
 
     if (!filename)
     {

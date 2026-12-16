@@ -81,6 +81,12 @@ static const WCHAR* KEY_SOUND = L"Control Panel\\Sound";
 static const WCHAR* VAL_BEEP = L"Beep";
 
 static const WCHAR* KEY_KBD = L"Control Panel\\Keyboard";
+static const WCHAR* KEY_TOUCH = L"Software\\Microsoft\\Wisp\\Touch";
+#define VAL_TOUCHHOLDTIME L"HoldTime"
+#define VAL_TOUCHDTAPDIST L"DoubleTapDistance"
+/* What touch promotion used before these became settings */
+#define TOUCH_HOLD_TIME_DEFAULT 500
+#define TOUCH_DTAP_DIST_DEFAULT 17
 static const WCHAR* VAL_KBDSPD = L"KeyboardSpeed";
 static const WCHAR* VAL_KBDDELAY = L"KeyboardDelay";
 
@@ -654,7 +660,14 @@ SpiUpdatePerUserSystemParameters(VOID)
     gspv.uiFocusBorderWidth = SpiLoadDWord(KEY_DESKTOP, L"FocusBorderWidth", 1);
     gspv.uiFocusBorderHeight = SpiLoadDWord(KEY_DESKTOP, L"FocusBorderHeight", 1);
     gspv.uiCaptionAlignment = SpiLoadInt(KEY_METRIC, VAL_CAPTIONALIGN, CAPTIONALIGN_LEFT);
-    gspv.bMenuDropAlign = 0;
+    gspv.uiTouchHoldTime = SpiLoadDWord(KEY_TOUCH, VAL_TOUCHHOLDTIME, TOUCH_HOLD_TIME_DEFAULT);
+    if (gspv.uiTouchHoldTime != 0 && (gspv.uiTouchHoldTime < 200 || gspv.uiTouchHoldTime > 5000))
+        gspv.uiTouchHoldTime = TOUCH_HOLD_TIME_DEFAULT;
+    gspv.uiTouchDoubleTapDistance = SpiLoadDWord(KEY_TOUCH, VAL_TOUCHDTAPDIST, TOUCH_DTAP_DIST_DEFAULT);
+    if (gspv.uiTouchDoubleTapDistance < 1 || gspv.uiTouchDoubleTapDistance > 100)
+        gspv.uiTouchDoubleTapDistance = TOUCH_DTAP_DIST_DEFAULT;
+    /* SPI_SETMENUDROPALIGNMENT keeps it per user; it must survive the next logon */
+    gspv.bMenuDropAlign = SpiLoadInt(KEY_MDALIGN, VAL_MDALIGN, 0) != 0;
     gspv.dwMenuShowDelay = SpiLoadInt(KEY_DESKTOP, L"MenuShowDelay", 400);
     gspv.dwForegroundFlashCount = 3;
 
@@ -2498,6 +2511,28 @@ SpiGetSet(UINT uiAction, UINT uiParam, PVOID pvParam, FLONG fl)
         case SPI_GETCAPTIONALIGNMENT:
             return SpiGetInt(pvParam, &gspv.uiCaptionAlignment, fl);
 
+        case SPI_GETTOUCHHOLDTIME:
+            return SpiGetInt(pvParam, &gspv.uiTouchHoldTime, fl);
+
+        case SPI_SETTOUCHHOLDTIME:
+            if (uiParam != 0 && (uiParam < 200 || uiParam > 5000))
+            {
+                EngSetLastError(ERROR_INVALID_PARAMETER);
+                return 0;
+            }
+            return SpiSetDWord(&gspv.uiTouchHoldTime, uiParam, KEY_TOUCH, VAL_TOUCHHOLDTIME, fl);
+
+        case SPI_GETTOUCHDOUBLETAPDISTANCE:
+            return SpiGetInt(pvParam, &gspv.uiTouchDoubleTapDistance, fl);
+
+        case SPI_SETTOUCHDOUBLETAPDISTANCE:
+            if (uiParam < 1 || uiParam > 100)
+            {
+                EngSetLastError(ERROR_INVALID_PARAMETER);
+                return 0;
+            }
+            return SpiSetDWord(&gspv.uiTouchDoubleTapDistance, uiParam, KEY_TOUCH, VAL_TOUCHDTAPDIST, fl);
+
         case SPI_SETCAPTIONALIGNMENT:
         {
             UINT_PTR ret = SpiSetInt(&gspv.uiCaptionAlignment,
@@ -2641,6 +2676,8 @@ SpiGetSetProbeBuffer(UINT uiAction, UINT uiParam, PVOID pvParam)
         case SPI_GETFOCUSBORDERWIDTH:
         case SPI_GETFOCUSBORDERHEIGHT:
         case SPI_GETCAPTIONALIGNMENT:
+        case SPI_GETTOUCHHOLDTIME:
+        case SPI_GETTOUCHDOUBLETAPDISTANCE:
         case SPI_GETFONTSMOOTHINGORIENTATION:
         case SPI_GETWINARRANGING:
         case SPI_GETDOCKMOVING:

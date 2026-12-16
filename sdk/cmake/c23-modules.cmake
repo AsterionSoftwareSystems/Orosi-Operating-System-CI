@@ -8,6 +8,7 @@ set(OROSI_C23_MODULES
     desk
     disp_b
     hdwwiz
+    hostname
     hotplug
     input
     intl

@@ -390,6 +390,21 @@ SM2FlattenTree(SM2ITEM *pParent, CAtlArray<SM2ITEM*> &Flat)
     }
 }
 
+VOID
+StartMenu2_EnumPrograms(IN SM2_PROGRAM_CALLBACK pfnCallback, IN LPARAM lParam)
+{
+    SM2ITEM Root;
+    CAtlArray<SM2ITEM*> Flat;
+
+    SM2BuildTree(&Root);
+    SM2FlattenTree(&Root, Flat);
+    for (SIZE_T i = 0; i < Flat.GetCount(); i++)
+    {
+        if (!pfnCallback(Flat[i]->szName, Flat[i]->szPath, lParam))
+            break;
+    }
+}
+
 static BOOL
 SM2GetTargetPath(SM2ITEM *pItem)
 {

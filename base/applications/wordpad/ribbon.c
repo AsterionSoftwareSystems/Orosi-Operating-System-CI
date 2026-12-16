@@ -831,15 +831,13 @@ BOOL ribbon_create(HWND hMainWnd)
         SendMessageW(g_zoomSlider, TBM_SETPAGESIZE, 0, 50);
     }
 
-    /* Aureline icons: assets ship in the tree next to the framework */
     {
-        WCHAR *slash;
+        UINT len = GetSystemDirectoryW(g_iconroot, MAX_PATH);
 
-        GetModuleFileNameW(NULL, g_iconroot, MAX_PATH);
-        slash = wcsrchr(g_iconroot, L'\\');
-        if (slash)
-            *slash = L'\0';
-        lstrcatW(g_iconroot, L"\\..\\..\\..\\..\\sdk\\lib\\leewayui\\icons");
+        if (len == 0 || len + 7 > MAX_PATH)
+            g_iconroot[0] = L'\0';
+        else
+            lstrcatW(g_iconroot, L"\\icons");
         g_aurcfg.root = g_iconroot;
         g_aurcfg.mono_fallback_to_colour = TRUE;
         LeewayRibbonUseAurelineIcons(g_ribbon, &g_aurcfg);

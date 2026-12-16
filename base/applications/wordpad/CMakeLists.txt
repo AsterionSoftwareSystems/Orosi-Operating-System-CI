@@ -22,3 +22,8 @@ if(MSVC)
     # Disable warning C4477 (printf format warnings)
     remove_target_compile_option(wordpad "/we4477")
 endif()
+
+file(GLOB _icon_files ${REACTOS_SOURCE_DIR}/sdk/lib/leewayui/icons/wordpad/*.ico)
+foreach(_icon ${_icon_files})
+    add_cd_file(FILE ${_icon} DESTINATION reactos/system32/icons/wordpad FOR all)
+endforeach()

@@ -1790,6 +1790,74 @@ TestSystemDefer(void)
 
     SetEnvironmentVariableW(L"LNUPDATE_SYSTEM_DIRS", L"");   /* restore the suite default */
 }
+
+/* a delete item: removed inline when the file is free, queued for the boot applier when it is in use */
+static void
+TestDeleteLocked(void)
+{
+    LN_TARGET t;
+    WCHAR *p, *target, *plan;
+    char tx[65];
+    BOOL reboot;
+    HANDLE hold;
+    BYTE *d = NULL;
+    size_t n;
+
+    Section("delete item: free file is removed, a file in use is queued for the boot applier");
+    SetEnvironmentVariableW(L"LNUPDATE_SYSTEM_DIRS", L"");
+
+    /* free: removed inline */
+    CHECK(OpenImage(&t, L"del1"));
+    InstallTrust(&t);
+    target = LnTargetFile(&t, L"Windows\\System32\\lnfixture.dll");
+    WriteText(target, "old content");
+    p = Fx(L"del1");
+    CHECK_ERR(0, LnServicingAddPackage(&t, p, tx));
+    free(p);
+    CHECK_ERR(0, LnServicingApplyPackage(&t, "ln.fixture.del", "1.0", &reboot, tx));
+    CHECK(!reboot);
+    CHECK(!LnPathExists(target));
+    free(target);
+
+    /* in use (no FILE_SHARE_DELETE): the delete is queued, the file is untouched, the plan says delete-file */
+    CHECK(OpenImage(&t, L"del2"));
+    InstallTrust(&t);
+    InstallApplierStub(&t);
+    target = LnTargetFile(&t, L"Windows\\System32\\lnfixture.dll");
+    WriteText(target, "old content");
+    hold = CreateFileW(target, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(hold != INVALID_HANDLE_VALUE);
+    p = Fx(L"del1");
+    CHECK_ERR(0, LnServicingAddPackage(&t, p, tx));
+    free(p);
+    LnTestLockedAsPending = TRUE;
+    CHECK_ERR(0, LnServicingApplyPackage(&t, "ln.fixture.del", "1.0", &reboot, tx));
+    LnTestLockedAsPending = FALSE;
+    CloseHandle(hold);
+    CHECK(reboot);
+    CHECK(FileIs(target, "old content"));
+    plan = LnTargetPath(&t, L"pending\\plan.json");
+    CHECK(plan && !LnReadFileAll(plan, &d, &n));
+    if (plan && d)
+    {
+        char *text = malloc(n + 1);
+
+        CHECK(text != NULL);
+        if (text)
+        {
+            memcpy(text, d, n);
+            text[n] = 0;
+            CHECK(strstr(text, "\"delete-file\"") != NULL);
+            CHECK(strstr(text, "\"originalSha256\"") != NULL);     /* the backup is verified before a restore */
+            free(text);
+        }
+        free(d);
+    }
+    free(plan);
+    free(target);
+
+    SetEnvironmentVariableW(L"LNUPDATE_SYSTEM_DIRS", L"");
+}
 static LONG WINAPI CrashReport(EXCEPTION_POINTERS *ep)
 {
     printf("\nCRASH code 0x%08lx at %p (image base %p)", (unsigned long)ep->ExceptionRecord->ExceptionCode,
@@ -2112,6 +2180,7 @@ int wmain(int argc, WCHAR **argv)
     TestBootExecuteListed();
     TestAttemptOwnership();
     TestSystemDefer();
+    TestDeleteLocked();
     TestFetch();
     TestPackageExe();
 

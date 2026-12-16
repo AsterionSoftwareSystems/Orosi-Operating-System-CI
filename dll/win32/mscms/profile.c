@@ -154,7 +154,8 @@ BOOL WINAPI AssociateColorProfileWithDeviceW( PCWSTR machine, PCWSTR profile, PC
         return FALSE;
     }
 
-    return set_profile_device_key( profile, dummy_value, sizeof(dummy_value) );
+    if (!set_profile_device_key( profile, dummy_value, sizeof(dummy_value) )) return FALSE;
+    return mscms_edit_device_profiles( WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE, device, profile, TRUE );
 }
 
 /******************************************************************************
@@ -214,7 +215,8 @@ BOOL WINAPI DisassociateColorProfileFromDeviceW( PCWSTR machine, PCWSTR profile,
         return FALSE;
     }
 
-    return set_profile_device_key( profile, NULL, 0 );
+    set_profile_device_key( profile, NULL, 0 );
+    return mscms_edit_device_profiles( WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE, device, profile, FALSE );
 }
 
 /******************************************************************************
@@ -646,10 +648,6 @@ static BOOL header_from_file( LPCWSTR file, PPROFILEHEADER header )
 
 static BOOL match_profile( PENUMTYPEW rec, PPROFILEHEADER hdr )
 {
-    if (rec->dwFields & ET_DEVICENAME)
-    {
-        FIXME( "ET_DEVICENAME: %s\n", debugstr_w(rec->pDeviceName) );
-    }
     if (rec->dwFields & ET_MEDIATYPE)
     {
         FIXME( "ET_MEDIATYPE: %#lx\n", rec->dwMediaType );
@@ -880,83 +878,78 @@ exit:
 BOOL WINAPI EnumColorProfilesW( PCWSTR machine, PENUMTYPEW record, PBYTE buffer,
                                 PDWORD size, PDWORD number )
 {
-    BOOL match, ret = FALSE;
-    WCHAR colordir[MAX_PATH], glob[MAX_PATH], **profiles = NULL;
-    DWORD i, len = sizeof(colordir), count = 0, totalsize = 0;
+    TRACE( "( %p, %p, %p, %p, %p )\n", machine, record, buffer, size, number );
+
+    if (machine) return FALSE;
+    return mscms_enum_profiles( -1, record, buffer, size, number );
+}
+
+/* scope -1 is the one that applies to the record's device for this user */
+BOOL mscms_enum_profiles( int scope, PENUMTYPEW record, PBYTE buffer, PDWORD size, PDWORD number )
+{
+    WCHAR colordir[MAX_PATH], glob[MAX_PATH], *list = NULL;
+    DWORD len = sizeof(colordir), count = 0, used = 0, alloc = 0, totalsize;
     PROFILEHEADER header;
     WIN32_FIND_DATAW data;
     HANDLE find;
+    BOOL ret;
 
-    TRACE( "( %p, %p, %p, %p, %p )\n", machine, record, buffer, size, number );
-
-    if (machine || !record || !size ||
+    if (!record || !size ||
         record->dwSize != sizeof(ENUMTYPEW) ||
         record->dwVersion != ENUM_TYPE_VERSION) return FALSE;
+    if ((record->dwFields & ET_DEVICENAME) && !record->pDeviceName) return FALSE;
+    if (scope < 0 && (record->dwFields & ET_DEVICENAME))
+        scope = mscms_effective_scope( record->pDeviceName );
 
-    ret = GetColorDirectoryW( machine, colordir, &len );
-    if (!ret || len + ARRAY_SIZE(L"\\*icm") > MAX_PATH)
+    if (!GetColorDirectoryW( NULL, colordir, &len ) || len + sizeof(L"\\*.ic?") > sizeof(colordir))
     {
         WARN( "Can't retrieve color directory\n" );
         return FALSE;
     }
-
     lstrcpyW( glob, colordir );
-    lstrcatW( glob, L"\\*icm" );
+    lstrcatW( glob, L"\\*.ic?" );
 
     find = FindFirstFileW( glob, &data );
-    if (find == INVALID_HANDLE_VALUE) return FALSE;
-
-    if (!(profiles = calloc( 1, sizeof(WCHAR *) + 1 ))) goto exit;
-
-    if ((ret = header_from_file( data.cFileName, &header )))
+    if (find != INVALID_HANDLE_VALUE)
     {
-        if ((match = match_profile( record, &header )))
+        do
         {
-            len = sizeof(WCHAR) * (lstrlenW( data.cFileName ) + 1);
-            if (!(profiles[count] = malloc( len ))) goto exit;
-            else
+            PCWSTR ext = wcsrchr( data.cFileName, '.' );
+            DWORD cch = lstrlenW( data.cFileName ) + 1;
+
+            /* *.ic? also matches .ics and the like */
+            if (!ext || (_wcsicmp( ext, L".icm" ) && _wcsicmp( ext, L".icc" ))) continue;
+            if (!header_from_file( data.cFileName, &header ) || !match_profile( record, &header )) continue;
+            if ((record->dwFields & ET_DEVICENAME) &&
+                !mscms_device_has_profile( scope, record->pDeviceName, data.cFileName )) continue;
+
+            if (used + cch + 1 > alloc)
             {
-                TRACE( "matching profile: %s\n", debugstr_w(data.cFileName) );
-                lstrcpyW( profiles[count], data.cFileName );
-                totalsize += len;
-                count++;
+                DWORD grow = max( alloc * 2, used + cch + 256 );
+                WCHAR *tmp = realloc( list, grow * sizeof(WCHAR) );
+                if (!tmp)
+                {
+                    free( list );
+                    FindClose( find );
+                    SetLastError( ERROR_OUTOFMEMORY );
+                    return FALSE;
+                }
+                list = tmp;
+                alloc = grow;
             }
-        }
+            TRACE( "matching profile: %s\n", debugstr_w(data.cFileName) );
+            memcpy( list + used, data.cFileName, cch * sizeof(WCHAR) );
+            used += cch;
+            count++;
+        } while (FindNextFileW( find, &data ));
+        FindClose( find );
     }
 
-    while (FindNextFileW( find, &data ))
-    {
-        if (!(ret = header_from_file( data.cFileName, &header ))) continue;
-
-        if ((match = match_profile( record, &header )))
-        {
-            WCHAR **tmp = realloc( profiles, sizeof(WCHAR *) * (count + 1) );
-            if (!tmp) goto exit;
-            else profiles = tmp;
-
-            len = sizeof(WCHAR) * (lstrlenW( data.cFileName ) + 1);
-            if (!(profiles[count] = malloc( len ))) goto exit;
-            else
-            {
-                TRACE( "matching profile: %s\n", debugstr_w(data.cFileName) );
-                lstrcpyW( profiles[count], data.cFileName );
-                totalsize += len;
-                count++;
-            }
-        }
-    }
-
-    totalsize++;
+    totalsize = (used + 1) * sizeof(WCHAR);
     if (buffer && *size >= totalsize)
     {
-        WCHAR *p = (WCHAR *)buffer;
-
-        for (i = 0; i < count; i++)
-        {
-            lstrcpyW( p, profiles[i] );
-            p += lstrlenW( profiles[i] ) + 1;
-        }
-        *p = 0;
+        if (used) memcpy( buffer, list, used * sizeof(WCHAR) );
+        ((WCHAR *)buffer)[used] = 0;
         ret = TRUE;
     }
     else
@@ -964,15 +957,9 @@ BOOL WINAPI EnumColorProfilesW( PCWSTR machine, PENUMTYPEW record, PBYTE buffer,
         SetLastError( ERROR_INSUFFICIENT_BUFFER );
         ret = FALSE;
     }
-
     *size = totalsize;
     if (number) *number = count;
-
-exit:
-    for (i = 0; i < count; i++) free( profiles[i] );
-    free( profiles );
-    FindClose( find );
-
+    free( list );
     return ret;
 }
 
@@ -1438,26 +1425,6 @@ BOOL WINAPI CloseColorProfile( HPROFILE handle )
 }
 
 /******************************************************************************
- * WcsGetUsePerUserProfiles               [MSCMS.@]
- */
-BOOL WINAPI WcsGetUsePerUserProfiles( const WCHAR* name, DWORD class, BOOL* use_per_user_profile )
-{
-    FIXME( "%s %s %p\n", debugstr_w(name), debugstr_fourcc(class), use_per_user_profile );
-    SetLastError( ERROR_CALL_NOT_IMPLEMENTED );
-    return FALSE;
-}
-
-/******************************************************************************
- * WcsEnumColorProfilesSize               [MSCMS.@]
- */
-BOOL WINAPI WcsEnumColorProfilesSize( WCS_PROFILE_MANAGEMENT_SCOPE scope, ENUMTYPEW *record, DWORD *size )
-{
-    FIXME( "%d %p %p\n", scope, record, size );
-    SetLastError( ERROR_CALL_NOT_IMPLEMENTED );
-    return FALSE;
-}
-
-/******************************************************************************
  * WcsGetDefaultColorProfile         [MSCMS.@]
  */
 #ifdef __REACTOS__
@@ -1564,6 +1531,15 @@ BOOL WINAPI WcsAssociateColorProfileWithDevice( WCS_PROFILE_MANAGEMENT_SCOPE sco
         SetLastError( ERROR_INVALID_PARAMETER );
         return FALSE;
     }
+    if (scope == WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER)
+    {
+        if (!profile || !device)
+        {
+            SetLastError( ERROR_INVALID_PARAMETER );
+            return FALSE;
+        }
+        return mscms_edit_device_profiles( scope, device, profile, TRUE );
+    }
     return AssociateColorProfileWithDeviceW( NULL, profile, device );
 }
 
@@ -1575,6 +1551,15 @@ BOOL WINAPI WcsDisassociateColorProfileFromDevice( WCS_PROFILE_MANAGEMENT_SCOPE 
     {
         SetLastError( ERROR_INVALID_PARAMETER );
         return FALSE;
+    }
+    if (scope == WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER)
+    {
+        if (!profile || !device)
+        {
+            SetLastError( ERROR_INVALID_PARAMETER );
+            return FALSE;
+        }
+        return mscms_edit_device_profiles( scope, device, profile, FALSE );
     }
     return DisassociateColorProfileFromDeviceW( NULL, profile, device );
 }
@@ -1617,16 +1602,6 @@ BOOL WINAPI WcsGetDefaultColorProfileSize( WCS_PROFILE_MANAGEMENT_SCOPE scope, P
     return FALSE;
 }
 #endif
-
-/******************************************************************************
- * WcsGetDefaultRednderingIntent      [MSCMS.@]
- */
-BOOL WINAPI WcsGetDefaultRenderingIntent( WCS_PROFILE_MANAGEMENT_SCOPE scope, PDWORD intent)
-{
-    FIXME( "%d %p\n", scope, intent );
-    SetLastError( ERROR_CALL_NOT_IMPLEMENTED );
-    return FALSE;
-}
 
 /******************************************************************************
  * WcsOpenColorProfileA               [MSCMS.@]

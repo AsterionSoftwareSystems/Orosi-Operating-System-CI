@@ -253,6 +253,13 @@ WriteUserRegion(
         RegCloseKey(hKey);
     }
 
+    if (RegCreateKeyExW(hUser, L"Control Panel\\Desktop", 0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) == ERROR_SUCCESS)
+    {
+        StringCchPrintfW(Text, ARRAYSIZE(Text), L"%04X", LANGIDFROMLCID(Lcid));
+        SetStringValue(hKey, L"MultiUILanguageId", Text);
+        RegCloseKey(hKey);
+    }
+
     if (GetLocaleInfoW(Lcid, LOCALE_IGEOID | LOCALE_NOUSEROVERRIDE, Text, ARRAYSIZE(Text)) &&
         RegCreateKeyExW(hUser, L"Control Panel\\International\\Geo", 0, NULL, 0, KEY_SET_VALUE, NULL, &hKey, NULL) == ERROR_SUCCESS)
     {

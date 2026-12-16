@@ -1,0 +1,48 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+/* The tiles are laid out at run time; only the frame comes from here */
+IDD_MAIN DIALOGEX 0, 0, 440, 190
+STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "Centro de movilidad de Windows"
+FONT 8, "MS Shell Dlg"
+BEGIN
+END
+
+STRINGTABLE
+BEGIN
+    IDS_CPLNAME "Centro de movilidad de Windows"
+    IDS_CPLDESCRIPTION "Ajuste el brillo, el volumen, el plan de energía, la orientación de la pantalla y otras opciones de equipos portátiles en un solo lugar."
+    IDS_HELP "El Centro de movilidad reúne las opciones que más se cambian en un equipo portátil. Cada icono muestra el estado actual y un control para cambiarlo. Los iconos de hardware que el equipo no tiene no se muestran."
+    IDS_BATTERY_FULL "Estado de la batería: carga completa (%u %%)"
+    IDS_BATTERY_CHARGING "Estado de la batería: %u %% disponible (cargando)"
+    IDS_BATTERY_PLUGGED "Estado de la batería: %u %% disponible (enchufado)"
+    IDS_BATTERY_DISCHARGING "Estado de la batería: %u %% restante"
+    IDS_PLAN_BALANCED "Equilibrado"
+    IDS_PLAN_HIGH "Alto rendimiento"
+    IDS_PLAN_SAVER "Economizador de energía"
+    IDS_BRIGHTNESS_STATUS "Brillo de pantalla"
+    IDS_MUTE "&Silencio"
+    IDS_LANDSCAPE "Horizontal principal"
+    IDS_PORTRAIT "Vertical principal"
+    IDS_LANDSCAPE_FLIPPED "Horizontal secundaria"
+    IDS_PORTRAIT_FLIPPED "Vertical secundaria"
+    IDS_ROTATE "&Girar pantalla"
+    IDS_NO_EXTERNAL "Ninguna pantalla conectada"
+    IDS_EXTERNAL "Pantalla conectada"
+    IDS_CONNECT "&Conectar pantalla"
+    IDS_NO_SYNC "No hay perfiles de sincronización"
+    IDS_SYNC_SETTINGS "Configuración de sincronización"
+    IDS_NO_SYNC_CENTER "El Centro de sincronización todavía no está disponible en este equipo."
+    IDS_NOT_PRESENTING "No se está presentando"
+    IDS_PRESENTING "Se está presentando"
+    IDS_TURN_ON "&Activar"
+    IDS_TURN_OFF "&Desactivar"
+    IDS_CAP_BRIGHTNESS "Brillo"
+    IDS_CAP_VOLUME "Volumen"
+    IDS_CAP_BATTERY "Estado de la batería"
+    IDS_CAP_ORIENTATION "Orientación de la pantalla"
+    IDS_CAP_EXTERNAL "Pantalla externa"
+    IDS_CAP_SYNC "Centro de sincronización"
+    IDS_CAP_PRESENTATION "Configuración de presentación"
+END

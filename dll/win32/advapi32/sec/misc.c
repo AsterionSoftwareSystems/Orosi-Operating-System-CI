@@ -1114,11 +1114,21 @@ pSetSecurityInfoCheck(PSECURITY_DESCRIPTOR pSecurityDescriptor,
         }
         else
         {
-ProtectDacl:
-            /* protect the DACL from being modified by inheritable ACEs */
+            /* A NULL DACL with DACL_SECURITY_INFORMATION is the Win11
+             * "no access control" DACL: full access for everyone, with the
+             * protection flag honoured on top. */
+            if (!SetSecurityDescriptorDacl(pSecurityDescriptor,
+                                           FALSE,
+                                           NULL,
+                                           FALSE))
+            {
+                return GetLastError();
+            }
+            if (SecurityInfo & PROTECTED_DACL_SECURITY_INFORMATION)
+                goto ProtectDacl;
             if (!SetSecurityDescriptorControl(pSecurityDescriptor,
                                               SE_DACL_PROTECTED,
-                                              SE_DACL_PROTECTED))
+                                              0))
             {
                 return GetLastError();
             }

@@ -916,14 +916,24 @@ DoParse(
                 case TYPE_U32:
                 {
                     PWCHAR pszNext = NULL;
+                    PWCHAR pNum = argv[i];
                     ULONG ulValue;
+
+                    /* wcstoul() skips the same whitespace and accepts a '-',
+                       which it negates without setting ERANGE; mirror the skip
+                       so a leading '-' can be rejected below. */
+                    while (*pNum == L' ' || *pNum == L'\t' ||
+                           *pNum == L'\n' || *pNum == L'\v' ||
+                           *pNum == L'\f' || *pNum == L'\r')
+                        ++pNum;
 
                     /* The number is specified in base 10 */
                     errno = 0;
                     ulValue = wcstoul(argv[i], &pszNext, 10);
-                    if (*pszNext || errno == ERANGE)
+                    if (pszNext == argv[i] || *pNum == L'-' || *pszNext || errno == ERANGE)
                     {
-                        /* Not a valid numeric value, or one outside the ULONG range */
+                        /* No digits, a negative value, trailing characters,
+                           or one outside the ULONG range */
                         if (PrintErrorFunc)
                             PrintErrorFunc(InvalidValue, argv[i], OptionStr);
                         return FALSE;

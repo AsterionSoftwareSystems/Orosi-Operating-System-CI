@@ -5,7 +5,6 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
-#include <stdio.h>
 #include <wchar.h>
 
 #include <windef.h>
@@ -143,12 +142,13 @@ std::wstring FormatList(ACCESS_MASK Mask, const NamedRight* Table, size_t Count)
     }
     if (Left)
     {
-        WCHAR Hex[16];
-        _snwprintf(Hex, ARRAYSIZE(Hex), L"0x%lx", Left);
-        Hex[ARRAYSIZE(Hex) - 1] = UNICODE_NULL;
+        /* Formatted by hand: CRT printf here would pull a second C runtime into the module */
+        std::wstring Hex;
+        for (ACCESS_MASK Value = Left; Value; Value >>= 4)
+            Hex.insert(Hex.begin(), L"0123456789abcdef"[Value & 0xF]);
         if (!Text.empty())
             Text += L',';
-        Text += Hex;
+        Text += L"0x" + Hex;
     }
     return L"(" + Text + L")";
 }

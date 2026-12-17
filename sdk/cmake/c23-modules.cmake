@@ -10,6 +10,7 @@ set(OROSI_C23_MODULES
     cmd_help
     colorcpl
     comp
+    conutils
     credmgr
     desk
     disp_b
@@ -34,11 +35,13 @@ set(OROSI_C23_MODULES
     powercfg
     sysdm
     tabletpc
+    taskmgr
     telephon
     timedate
     timeout
     tree
     troubleshoot
+    userenv
     usrmgr
     where
     whoami

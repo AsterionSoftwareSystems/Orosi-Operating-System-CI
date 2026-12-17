@@ -1062,7 +1062,7 @@ AccpProjectFileSecurity(HANDLE Handle, PSECURITY_DESCRIPTOR *Descriptor)
     InitializeObjectAttributes(&Attributes, &ParentName, OBJ_CASE_INSENSITIVE, NULL, NULL);
     Status = NtOpenFile(&ParentHandle, READ_CONTROL, &Attributes, &IoStatus,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                        FILE_DIRECTORY_FILE);
+                        FILE_DIRECTORY_FILE | FILE_OPEN_FOR_BACKUP_INTENT);
     if (!NT_SUCCESS(Status)) goto Cleanup;
     Status = AccpQueryFileSecurity(ParentHandle, DACL_SECURITY_INFORMATION, &Parent);
     if (!NT_SUCCESS(Status)) goto Cleanup;
@@ -1526,7 +1526,8 @@ AccpPropagateFileDacl(HANDLE DirectoryHandle,
         Status = NtOpenFile(&ChildHandle, READ_CONTROL | (Label ? WRITE_OWNER : WRITE_DAC) |
                                          FILE_READ_ATTRIBUTES | SYNCHRONIZE, &Attributes, &IoStatus,
                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                            FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+                            FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT |
+                            FILE_OPEN_FOR_BACKUP_INTENT);
         if (Status == STATUS_ACCESS_DENIED || Status == STATUS_SHARING_VIOLATION)
             continue;
         if (!NT_SUCCESS(Status)) goto Failed;
@@ -2228,11 +2229,12 @@ AccpOpenNamedObject(LPWSTR pObjectName,
                                 &ObjectAttributes,
                                 &IoStatusBlock,
                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                0);
+                                FILE_OPEN_FOR_BACKUP_INTENT);
 
             if (Status == STATUS_ACCESS_DENIED && OpenAccess != DesiredAccess)
                 Status = NtOpenFile(Handle, DesiredAccess, &ObjectAttributes, &IoStatusBlock,
-                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    FILE_OPEN_FOR_BACKUP_INTENT);
 
             RtlFreeHeap(RtlGetProcessHeap(),
                         0,
@@ -3667,7 +3669,7 @@ AccpTreeOpenFile(ACCP_TREE_CONTEXT *Context, HANDLE Parent, UNICODE_STRING *Name
     FILE_INTERNAL_INFORMATION Internal;
     UNICODE_STRING Identifier;
     DWORD Access;
-    ULONG Options = FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT;
+    ULONG Options = FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT;
     NTSTATUS Status;
 
     SetSecurityAccessMask(Context->Information, &Access);
@@ -3752,7 +3754,8 @@ AccpTreeFileParent(ACCP_TREE_CONTEXT *Context, HANDLE Handle,
     InitializeObjectAttributes(&Attributes, &ParentName, OBJ_CASE_INSENSITIVE, NULL, NULL);
     Status = NtOpenFile(&Parent, Access, &Attributes, &IoStatus,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                        FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT);
+                        FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT |
+                        FILE_OPEN_FOR_BACKUP_INTENT);
     if (!NT_SUCCESS(Status)) goto Failed;
     Ret = AccpTreeQuery(Context, Parent, Descriptor);
     goto Cleanup;

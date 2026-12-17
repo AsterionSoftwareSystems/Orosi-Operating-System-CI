@@ -214,11 +214,10 @@ static HANDLE g_hRefresh   = NULL;
 static HANDLE g_hForce     = NULL;
 static HANDLE g_hThread    = NULL;
 
-static DWORD WINAPI UserPolicyRefreshProc(LPVOID unused)
+static DWORD WINAPI UserPolicyRefreshProc([[maybe_unused]] LPVOID unused)
 {
     HANDLE waits[3];
 
-    UNREFERENCED_PARAMETER(unused);
     waits[0] = g_hStopEvent;
     waits[1] = g_hRefresh;
     waits[2] = g_hForce;

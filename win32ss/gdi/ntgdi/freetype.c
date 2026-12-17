@@ -5284,6 +5284,10 @@ IntRequestFontSize(PFONTGDI FontGDI, LONG lfWidth, LONG lfHeight)
     FT_Long EmHeight64 = 0;
     FT_Long Ppem;
 
+    /* Scalable stand-in for the System raster face: a -12 request gets its 16 px cell, as -13 does */
+    if (FontGDI->SnapSystem12 && lfHeight == -12)
+        lfHeight = -13;
+
     lfWidth = abs(lfWidth);
     if (lfHeight == 0)
     {
@@ -7989,6 +7993,7 @@ TextIntRealizeFont(HFONT FontHandle, PTEXTOBJ pTextObj)
     ULONG MatchPenalty;
     LOGFONTW *pLogFont;
     LOGFONTW SubstitutedLogFont;
+    BOOL bSnapSystem;
 
     ASSERT_FREETYPE_LOCK_NOT_HELD();
 
@@ -8018,6 +8023,8 @@ TextIntRealizeFont(HFONT FontHandle, PTEXTOBJ pTextObj)
     if (_wcsicmp(SubstitutedLogFont.lfFaceName, L"Symbol") == 0)
         SubstitutedLogFont.lfCharSet = SYMBOL_CHARSET;
     Win32Process = PsGetCurrentProcessWin32Process();
+    bSnapSystem = _wcsicmp(pLogFont->lfFaceName, L"System") == 0 &&
+                  !IntFaceNameInstalled(Win32Process, pLogFont->lfFaceName);
     if (!IntFaceNameInstalled(Win32Process, SubstitutedLogFont.lfFaceName))
         SubstituteFontRecurse(&SubstitutedLogFont);
     DPRINT("Font '%S,%u' is substituted by '%S,%u'.\n",
@@ -8040,6 +8047,8 @@ TextIntRealizeFont(HFONT FontHandle, PTEXTOBJ pTextObj)
     if (TextObj->Font)
     {
         PFONTGDI Font = IntCloneFontGdi(ObjToGDI(TextObj->Font, FONT));
+        if (Font)
+            Font->SnapSystem12 = bSnapSystem;
         TextObj->Font = Font ? GDIToObj(Font, FONT) : NULL;
         if (!Font)
             Status = STATUS_NO_MEMORY;

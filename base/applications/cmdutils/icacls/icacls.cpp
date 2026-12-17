@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include <reactos/aclcanonical.h>
+
 #include "resource.h"
 
 namespace
@@ -686,12 +688,130 @@ void ModifyObject(const std::wstring& Name)
     g_Processed++;
 }
 
+enum class Verb
+{
+    Default,    /* display, or modify when grants/denies/removes/inheritance are given */
+    SetOwner,
+    FindSid,
+    Verify,
+    Reset,
+};
+
+Verb g_Verb = Verb::Default;
+std::vector<BYTE> g_VerbSid;
+ULONG g_Matches = 0;
+
+void EnablePrivilege(PCWSTR Name)
+{
+    HANDLE Token;
+    TOKEN_PRIVILEGES Privileges = {};
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &Token))
+        return;
+    Privileges.PrivilegeCount = 1;
+    if (LookupPrivilegeValueW(nullptr, Name, &Privileges.Privileges[0].Luid))
+    {
+        Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        AdjustTokenPrivileges(Token, FALSE, &Privileges, 0, nullptr, nullptr);
+    }
+    CloseHandle(Token);
+}
+
+void Succeeded(const std::wstring& Name)
+{
+    if (!g_Options.Quiet)
+        ConResPrintf(StdOut, IDS_PROCESSED_FILE, Name.c_str());
+    g_Processed++;
+}
+
+void SetOwnerObject(const std::wstring& Name)
+{
+    DWORD Error = SetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT,
+                                        OWNER_SECURITY_INFORMATION,
+                                        const_cast<PSID>(static_cast<const void*>(g_VerbSid.data())),
+                                        nullptr, nullptr, nullptr);
+    if (Error != ERROR_SUCCESS)
+        Fail(Name, Error);
+    else
+        Succeeded(Name);
+}
+
+/* Replaces the DACL with what the parent hands down: no explicit ACEs, inheritance on */
+void ResetObject(const std::wstring& Name)
+{
+    ACL Empty;
+
+    InitializeAcl(&Empty, sizeof(Empty), ACL_REVISION);
+    DWORD Error = SetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT,
+                                        DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION,
+                                        nullptr, nullptr, &Empty, nullptr);
+    if (Error != ERROR_SUCCESS)
+        Fail(Name, Error);
+    else
+        Succeeded(Name);
+}
+
+void InspectObject(const std::wstring& Name)
+{
+    LocalBuffer Descriptor;
+    PACL Dacl = nullptr;
+    DWORD Error = GetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT,
+                                        DACL_SECURITY_INFORMATION, nullptr, nullptr, &Dacl, nullptr,
+                                        reinterpret_cast<PSECURITY_DESCRIPTOR*>(Descriptor.Address()));
+    if (Error != ERROR_SUCCESS)
+    {
+        Fail(Name, Error);
+        return;
+    }
+
+    if (g_Verb == Verb::Verify)
+    {
+        if (Dacl && !AclLengthIsConsistent(Dacl))
+        {
+            ConResPrintf(StdOut, IDS_ACL_LENGTH, Name.c_str());
+            g_Matches++;
+        }
+        else if (Dacl && !AclIsCanonical(Dacl, nullptr))
+        {
+            ConResPrintf(StdOut, IDS_NOT_CANONICAL, Name.c_str());
+            g_Matches++;
+        }
+    }
+    else
+    {
+        for (DWORD i = 0; Dacl && i < Dacl->AceCount; i++)
+        {
+            PACE_HEADER Header;
+            PSID Sid;
+
+            if (!GetAce(Dacl, i, reinterpret_cast<PVOID*>(&Header)) || !(Sid = AceSid(Header)))
+                continue;
+            if (EqualSid(Sid, const_cast<PSID>(static_cast<const void*>(g_VerbSid.data()))))
+            {
+                ConResPrintf(StdOut, IDS_SID_FOUND, Name.c_str());
+                g_Matches++;
+                break;
+            }
+        }
+    }
+    g_Processed++;
+}
+
 void ProcessObject(const std::wstring& Name)
 {
-    if (IsModifying())
-        ModifyObject(Name);
-    else
-        DisplayObject(Name);
+    switch (g_Verb)
+    {
+        case Verb::SetOwner: SetOwnerObject(Name); break;
+        case Verb::Reset: ResetObject(Name); break;
+        case Verb::FindSid:
+        case Verb::Verify: InspectObject(Name); break;
+        default:
+            if (IsModifying())
+                ModifyObject(Name);
+            else
+                DisplayObject(Name);
+            break;
+    }
 }
 
 bool HasWildcard(const std::wstring& Name)
@@ -1034,6 +1154,26 @@ int wmain(int argc, WCHAR* argv[])
             if (Result)
                 return Result;
         }
+        else if ((!_wcsicmp(Argument, L"/setowner") || !_wcsicmp(Argument, L"/findsid")) &&
+                 g_Verb == Verb::Default)
+        {
+            if (i + 1 >= argc || IsSwitch(argv[i + 1]))
+            {
+                ConResPrintf(StdErr, IDS_INVALID_PARAMETER, Argument);
+                return ERROR_INVALID_PARAMETER;
+            }
+            g_Verb = !_wcsicmp(Argument, L"/setowner") ? Verb::SetOwner : Verb::FindSid;
+            DWORD Error = ParseSid(argv[++i], g_VerbSid);
+            if (Error != ERROR_SUCCESS)
+            {
+                PrintError(argv[i], Error);
+                return static_cast<int>(Error);
+            }
+        }
+        else if (!_wcsicmp(Argument, L"/verify") && g_Verb == Verb::Default)
+            g_Verb = Verb::Verify;
+        else if (!_wcsicmp(Argument, L"/reset") && g_Verb == Verb::Default)
+            g_Verb = Verb::Reset;
         else if (!_wcsicmp(Argument, L"/inheritance:e") && g_Inheritance == InheritanceChange::None)
             g_Inheritance = InheritanceChange::Enable;
         else if (!_wcsicmp(Argument, L"/inheritance:d") && g_Inheritance == InheritanceChange::None)
@@ -1047,8 +1187,24 @@ int wmain(int argc, WCHAR* argv[])
         }
     }
 
+    /* A verb owns the whole command: it cannot be mixed with ACE edits */
+    if (g_Verb != Verb::Default && IsModifying())
+    {
+        ConResPrintf(StdErr, IDS_INVALID_PARAMETER, argv[2]);
+        return ERROR_INVALID_PARAMETER;
+    }
+    if (g_Verb == Verb::SetOwner || g_Verb == Verb::Reset)
+    {
+        EnablePrivilege(SE_RESTORE_NAME);
+        EnablePrivilege(SE_TAKE_OWNERSHIP_NAME);
+    }
+
     Display(argv[1]);
 
+    if (g_Verb == Verb::FindSid && !g_Matches)
+        ConResPuts(StdOut, IDS_NO_SID_FOUND);
+    else if (g_Verb == Verb::Verify && !g_Matches && !g_Failed)
+        ConResPuts(StdOut, IDS_VERIFY_OK);
     if (!g_Options.Quiet || g_Failed)
         ConResPrintf(StdOut, IDS_SUMMARY, g_Processed, g_Failed);
     return g_Failed ? static_cast<int>(g_LastError) : ERROR_SUCCESS;

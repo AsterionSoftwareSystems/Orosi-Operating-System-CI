@@ -383,6 +383,75 @@ static void TestModify(void)
     RemoveDirectoryA(Dir);
 }
 
+static void TestVerbs(void)
+{
+    char File[MAX_PATH], Dir[MAX_PATH], Child[MAX_PATH];
+    BYTE Buffer[1024];
+    DWORD Needed;
+    PSID Owner = NULL, Admins = NULL;
+    BOOL Defaulted;
+    ACE_FOUND Found;
+    SECURITY_DESCRIPTOR_CONTROL Control;
+
+    _snprintf(File, sizeof(File) - 1, "%s\\verbs.txt", s_Dir);
+    File[sizeof(File) - 1] = 0;
+    CloseHandle(CreateFileA(File, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+    ok(SetSddl(File, "D:P(A;;FA;;;WD)(A;;FA;;;BA)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+       "baseline: %lu\n", GetLastError());
+
+    RunOn(File, "/findsid *S-1-1-0");
+    ok(s_Run.ExitCode == 0 && strstr(s_Run.Out, "SID Found: ") != NULL, "findsid hit: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Out);
+    RunOn(File, "/findsid *S-1-5-32-546");
+    ok(strstr(s_Run.Out, "No files with a matching SID was found") != NULL, "findsid miss:\n%s\n", s_Run.Out);
+
+    RunOn(File, "/verify");
+    ok(strstr(s_Run.Out, "No errors were found while verifying ACLs.") != NULL, "verify ok:\n%s\n", s_Run.Out);
+    /* SetFileSecurity stores the ACEs in the given order, so a grant before a deny stays that way */
+    ok(SetSddl(File, "D:P(A;;FA;;;WD)(D;;FA;;;BG)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+       "non-canonical: %lu\n", GetLastError());
+    RunOn(File, "/verify");
+    ok(strstr(s_Run.Out, "Ace entries not in canonical order.") != NULL, "verify bad:\n%s\n", s_Run.Out);
+
+    RunOn(File, "/verify /grant *S-1-1-0:F");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "verb with edits: exit %lu\n", s_Run.ExitCode);
+
+    RunOn(File, "/setowner *S-1-5-32-544");
+    if (s_Run.ExitCode == 0)
+    {
+        ok(GetFileSecurityA(File, OWNER_SECURITY_INFORMATION, Buffer, sizeof(Buffer), &Needed), "owner query\n");
+        ok(ConvertStringSidToSidA("S-1-5-32-544", &Admins), "sid\n");
+        if (GetSecurityDescriptorOwner(Buffer, &Owner, &Defaulted) && Owner && Admins)
+            ok(EqualSid(Owner, Admins), "owner was not changed\n");
+        LocalFree(Admins);
+    }
+    else
+    {
+        skip("setowner to Administrators failed with %lu (not an administrator?)\n", s_Run.ExitCode);
+    }
+    DeleteFileA(File);
+
+    /* /reset drops explicit ACEs and turns inheritance back on */
+    _snprintf(Dir, sizeof(Dir) - 1, "%s\\reset", s_Dir);
+    Dir[sizeof(Dir) - 1] = 0;
+    _snprintf(Child, sizeof(Child) - 1, "%s\\reset\\child.txt", s_Dir);
+    Child[sizeof(Child) - 1] = 0;
+    CreateDirectoryA(Dir, NULL);
+    ok(SetSddl(Dir, "D:P(A;OICI;FA;;;WD)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+       "dir baseline: %lu\n", GetLastError());
+    CloseHandle(CreateFileA(Child, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+    ok(SetSddl(Child, "D:P(A;;FA;;;WD)(A;;FR;;;BU)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+       "child explicit: %lu\n", GetLastError());
+    RunOn(Child, "/reset");
+    ok(s_Run.ExitCode == 0, "reset: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Err);
+    FindAce(Child, "S-1-5-32-545", ACCESS_ALLOWED_ACE_TYPE, &Found, &Control);
+    ok(Found.Count == 0, "reset kept the explicit Users ACE\n");
+    ok(!(Control & SE_DACL_PROTECTED), "reset left the DACL protected: 0x%x\n", Control);
+    FindAce(Child, "S-1-1-0", ACCESS_ALLOWED_ACE_TYPE, &Found, NULL);
+    ok(Found.Count == 1 && (Found.Flags & INHERITED_ACE), "reset: inherited ACE %lu, flags 0x%x\n", Found.Count, Found.Flags);
+    DeleteFileA(Child);
+    RemoveDirectoryA(Dir);
+}
+
 START_TEST(icacls)
 {
     char Temp[MAX_PATH];
@@ -402,6 +471,7 @@ START_TEST(icacls)
     {
         TestEnumeration();
         TestModify();
+        TestVerbs();
     }
     else
         skip("%s does not keep ACLs; enumeration of set descriptors not tested\n", s_Dir);

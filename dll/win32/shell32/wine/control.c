@@ -1808,13 +1808,15 @@ static void Control_SetAppletAppId(HWND hwnd, LPCWSTR pszCpl, UINT index)
     WCHAR szId[MAX_PATH + 32];
     IPropertyStore *pStore = NULL;
     PROPVARIANT pv = { 0 };
+    HRESULT hrCo;
 
     StringCchPrintfW(szId, _countof(szId), L"Orosi.ControlPanel.%s.%u", PathFindFileNameW(pszCpl), index);
     CharLowerW(szId);
-    CoInitialize(NULL);
+    hrCo = CoInitialize(NULL);
     if (FAILED(SHGetPropertyStoreForWindow(hwnd, &IID_IPropertyStore, (void **)&pStore)))
     {
-        CoUninitialize();
+        if (SUCCEEDED(hrCo))
+            CoUninitialize();
         return;
     }
     pv.vt = VT_LPWSTR;
@@ -1822,7 +1824,8 @@ static void Control_SetAppletAppId(HWND hwnd, LPCWSTR pszCpl, UINT index)
     IPropertyStore_SetValue(pStore, &PkeyAppId, &pv);
     IPropertyStore_Commit(pStore);
     IPropertyStore_Release(pStore);
-    CoUninitialize();
+    if (SUCCEEDED(hrCo))
+        CoUninitialize();
 }
 #endif
 

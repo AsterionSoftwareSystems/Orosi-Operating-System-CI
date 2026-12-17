@@ -695,11 +695,15 @@ enum class Verb
     FindSid,
     Verify,
     Reset,
+    SetIntegrity,
 };
 
 Verb g_Verb = Verb::Default;
 std::vector<BYTE> g_VerbSid;
 ULONG g_Matches = 0;
+DWORD g_IntegrityRid = 0;
+DWORD g_IntegrityPolicy = 0;
+BYTE g_IntegrityFlags = 0;
 
 void EnablePrivilege(PCWSTR Name)
 {
@@ -745,6 +749,36 @@ void ResetObject(const std::wstring& Name)
     DWORD Error = SetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT,
                                         DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION,
                                         nullptr, nullptr, &Empty, nullptr);
+    if (Error != ERROR_SUCCESS)
+        Fail(Name, Error);
+    else
+        Succeeded(Name);
+}
+
+/* Writes one explicit label ACE; the label part of the SACL is replaced, audit ACEs stay */
+void SetIntegrityObject(const std::wstring& Name)
+{
+    SID_IDENTIFIER_AUTHORITY Authority = SECURITY_MANDATORY_LABEL_AUTHORITY;
+    BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
+    PSID Sid = SidBuffer;
+    BYTE AclBuffer[sizeof(ACL) + sizeof(SYSTEM_MANDATORY_LABEL_ACE) + SECURITY_MAX_SID_SIZE];
+    PACL Sacl = reinterpret_cast<PACL>(AclBuffer);
+    DWORD Attributes = GetFileAttributesW(Name.c_str());
+    BYTE Flags = g_IntegrityFlags;
+
+    if (Attributes != INVALID_FILE_ATTRIBUTES && !(Attributes & FILE_ATTRIBUTE_DIRECTORY))
+        Flags = 0;
+    InitializeSid(Sid, &Authority, 1);
+    *GetSidSubAuthority(Sid, 0) = g_IntegrityRid;
+    InitializeAcl(Sacl, sizeof(AclBuffer), ACL_REVISION);
+    if (!AddMandatoryAce(Sacl, ACL_REVISION, Flags, g_IntegrityPolicy, Sid))
+    {
+        Fail(Name, GetLastError());
+        return;
+    }
+
+    DWORD Error = SetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT,
+                                        LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, Sacl);
     if (Error != ERROR_SUCCESS)
         Fail(Name, Error);
     else
@@ -803,6 +837,7 @@ void ProcessObject(const std::wstring& Name)
     {
         case Verb::SetOwner: SetOwnerObject(Name); break;
         case Verb::Reset: ResetObject(Name); break;
+        case Verb::SetIntegrity: SetIntegrityObject(Name); break;
         case Verb::FindSid:
         case Verb::Verify: InspectObject(Name); break;
         default:
@@ -1014,6 +1049,56 @@ bool ParsePermission(const std::wstring& Text, ACCESS_MASK& Mask, BYTE& Flags)
     return Rights;
 }
 
+/* [(CI)(OI)(NP)(IO)]Level[:policy], Level L[ow] M[edium] H[igh], policy NW NR NX (default NW) */
+bool ParseIntegrity(const std::wstring& Text)
+{
+    std::wstring Value = Upper(Text);
+    size_t Position = 0;
+
+    g_IntegrityFlags = 0;
+    while (Position < Value.size() && Value[Position] == L'(')
+    {
+        size_t Close = Value.find(L')', Position);
+        if (Close == std::wstring::npos)
+            return false;
+        std::wstring Token = Value.substr(Position + 1, Close - Position - 1);
+        Position = Close + 1;
+
+        if (Token == L"OI") g_IntegrityFlags |= OBJECT_INHERIT_ACE;
+        else if (Token == L"CI") g_IntegrityFlags |= CONTAINER_INHERIT_ACE;
+        else if (Token == L"IO") g_IntegrityFlags |= INHERIT_ONLY_ACE;
+        else if (Token == L"NP") g_IntegrityFlags |= NO_PROPAGATE_INHERIT_ACE;
+        else return false;
+    }
+
+    size_t Colon = Value.find(L':', Position);
+    std::wstring Level = Value.substr(Position, Colon == std::wstring::npos ? Colon : Colon - Position);
+    if (Level == L"L" || Level == L"LOW") g_IntegrityRid = SECURITY_MANDATORY_LOW_RID;
+    else if (Level == L"M" || Level == L"MEDIUM") g_IntegrityRid = SECURITY_MANDATORY_MEDIUM_RID;
+    else if (Level == L"H" || Level == L"HIGH") g_IntegrityRid = SECURITY_MANDATORY_HIGH_RID;
+    else return false;
+
+    g_IntegrityPolicy = SYSTEM_MANDATORY_LABEL_NO_WRITE_UP;
+    if (Colon == std::wstring::npos)
+        return true;
+    g_IntegrityPolicy = 0;
+    for (Position = Colon + 1; Position < Value.size(); Position += 2)
+    {
+        const NamedRight* Match = nullptr;
+        for (const auto& Policy : LabelPolicies)
+        {
+            if (!Value.compare(Position, 2, Policy.Name))
+                Match = &Policy;
+        }
+        if (!Match)
+            return false;
+        g_IntegrityPolicy |= Match->Mask;
+        if (Position + 2 < Value.size() && Value[Position + 2] == L',')
+            Position++;
+    }
+    return g_IntegrityPolicy != 0;
+}
+
 /* A SID as *S-1-... or as an account name */
 DWORD ParseSid(const std::wstring& Text, std::vector<BYTE>& Sid)
 {
@@ -1158,6 +1243,16 @@ int wmain(int argc, WCHAR* argv[])
             g_Verb = Verb::Verify;
         else if (!_wcsicmp(Argument, L"/reset") && g_Verb == Verb::Default)
             g_Verb = Verb::Reset;
+        else if (!_wcsicmp(Argument, L"/setintegritylevel") && g_Verb == Verb::Default)
+        {
+            if (i + 1 >= argc || IsSwitch(argv[i + 1]) || !ParseIntegrity(argv[i + 1]))
+            {
+                ConResPrintf(StdErr, IDS_INVALID_PARAMETER, i + 1 < argc ? argv[i + 1] : Argument);
+                return ERROR_INVALID_PARAMETER;
+            }
+            g_Verb = Verb::SetIntegrity;
+            i++;
+        }
         else if (!_wcsicmp(Argument, L"/inheritance:e") && g_Inheritance == InheritanceChange::None)
             g_Inheritance = InheritanceChange::Enable;
         else if (!_wcsicmp(Argument, L"/inheritance:d") && g_Inheritance == InheritanceChange::None)
@@ -1182,6 +1277,8 @@ int wmain(int argc, WCHAR* argv[])
         EnablePrivilege(SE_RESTORE_NAME);
         EnablePrivilege(SE_TAKE_OWNERSHIP_NAME);
     }
+    if (g_Verb == Verb::SetIntegrity)
+        EnablePrivilege(SE_RELABEL_NAME);
 
     Display(argv[1]);
 

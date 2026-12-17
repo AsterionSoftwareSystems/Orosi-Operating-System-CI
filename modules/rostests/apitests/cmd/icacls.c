@@ -452,6 +452,77 @@ static void TestVerbs(void)
     RemoveDirectoryA(Dir);
 }
 
+/* Reads the label ACEs of a file: count, and RID/mask/flags of the first */
+static ULONG FindLabel(const char *Path, DWORD *Rid, ACCESS_MASK *Mask, BYTE *Flags)
+{
+    BYTE Buffer[1024];
+    DWORD Needed, i;
+    PACL Sacl = NULL;
+    BOOL Present, Defaulted;
+    ULONG Count = 0;
+
+    *Rid = 0; *Mask = 0; *Flags = 0;
+    if (!GetFileSecurityA(Path, LABEL_SECURITY_INFORMATION, Buffer, sizeof(Buffer), &Needed) ||
+        !GetSecurityDescriptorSacl(Buffer, &Present, &Sacl, &Defaulted))
+        return 0;
+    for (i = 0; Sacl && i < Sacl->AceCount; i++)
+    {
+        PSYSTEM_MANDATORY_LABEL_ACE Ace;
+        if (!GetAce(Sacl, i, (PVOID *)&Ace) || Ace->Header.AceType != SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+            continue;
+        if (!Count++)
+        {
+            *Rid = *GetSidSubAuthority(&Ace->SidStart, 0);
+            *Mask = Ace->Mask;
+            *Flags = Ace->Header.AceFlags;
+        }
+    }
+    return Count;
+}
+
+static void TestIntegrity(void)
+{
+    char File[MAX_PATH], Dir[MAX_PATH];
+    DWORD Rid;
+    ACCESS_MASK Mask;
+    BYTE Flags;
+    ULONG Count;
+
+    _snprintf(File, sizeof(File) - 1, "%s\\label.txt", s_Dir);
+    File[sizeof(File) - 1] = 0;
+    CloseHandle(CreateFileA(File, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+
+    RunOn(File, "/setintegritylevel L");
+    ok(s_Run.ExitCode == 0 && strstr(s_Run.Out, "processed file: ") != NULL,
+       "low: exit %lu\n%s%s\n", s_Run.ExitCode, s_Run.Out, s_Run.Err);
+    Count = FindLabel(File, &Rid, &Mask, &Flags);
+    ok(Count == 1 && Rid == SECURITY_MANDATORY_LOW_RID && Mask == SYSTEM_MANDATORY_LABEL_NO_WRITE_UP && Flags == 0,
+       "low: %lu labels, rid 0x%lx, mask 0x%lx, flags 0x%x\n", Count, Rid, Mask, Flags);
+
+    /* A second level replaces the first; inheritance flags are dropped on files */
+    RunOn(File, "/setintegritylevel (OI)(CI)medium");
+    ok(s_Run.ExitCode == 0, "medium: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Err);
+    Count = FindLabel(File, &Rid, &Mask, &Flags);
+    ok(Count == 1 && Rid == SECURITY_MANDATORY_MEDIUM_RID && Flags == 0,
+       "medium: %lu labels, rid 0x%lx, flags 0x%x\n", Count, Rid, Flags);
+
+    RunOn(File, "/setintegritylevel X");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "bad level: exit %lu\n", s_Run.ExitCode);
+    RunOn(File, "/setintegritylevel");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "no level: exit %lu\n", s_Run.ExitCode);
+    DeleteFileA(File);
+
+    _snprintf(Dir, sizeof(Dir) - 1, "%s\\labeldir", s_Dir);
+    Dir[sizeof(Dir) - 1] = 0;
+    CreateDirectoryA(Dir, NULL);
+    RunOn(Dir, "/setintegritylevel (OI)(CI)L");
+    ok(s_Run.ExitCode == 0, "dir low: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Err);
+    Count = FindLabel(Dir, &Rid, &Mask, &Flags);
+    ok(Count == 1 && Rid == SECURITY_MANDATORY_LOW_RID && Flags == (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE),
+       "dir low: %lu labels, rid 0x%lx, flags 0x%x\n", Count, Rid, Flags);
+    RemoveDirectoryA(Dir);
+}
+
 START_TEST(icacls)
 {
     char Temp[MAX_PATH];
@@ -472,6 +543,7 @@ START_TEST(icacls)
         TestEnumeration();
         TestModify();
         TestVerbs();
+        TestIntegrity();
     }
     else
         skip("%s does not keep ACLs; enumeration of set descriptors not tested\n", s_Dir);

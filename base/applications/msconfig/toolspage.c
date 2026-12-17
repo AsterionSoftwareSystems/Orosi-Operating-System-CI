@@ -109,15 +109,15 @@ ToolsPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
                             break;
 
                         szTemp2[0] = _T('\0');
-                        LoadString(hInst, ListItems_Cmds[ListView_GetSelectionMark(hToolsListCtrl)], Ptr, 256);
+                        LoadString(hInst, ListItems_Cmds[ListView_GetSelectionMark(hToolsListCtrl)], Ptr,
+                                   (int)(_countof(szTemp) - (Ptr - szTemp)));
                         /* An unquoted path with a space would run whatever sits at its first word */
                         PathQuoteSpaces(szTemp);
-                        LoadString(hInst, ListItems_Params[ListView_GetSelectionMark(hToolsListCtrl)], szTemp2, 256);
-                        if (_tcslen(szTemp2))
-                        {
-                           _tcscat(szTemp, _T(" "));
-                           _tcscat(Ptr, szTemp2);
-                        }
+                        LoadString(hInst, ListItems_Params[ListView_GetSelectionMark(hToolsListCtrl)], szTemp2, _countof(szTemp2));
+                        if (_tcslen(szTemp2) &&
+                            (FAILED(StringCchCat(szTemp, _countof(szTemp), _T(" "))) ||
+                             FAILED(StringCchCat(szTemp, _countof(szTemp), szTemp2))))
+                            break;
                         ZeroMemory(&si, sizeof(STARTUPINFO));
                         si.cb = sizeof(STARTUPINFO);
                         if (CreateProcess(NULL, szTemp, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
@@ -145,8 +145,8 @@ ToolsPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
                             LoadString(hInst, ListItems_Cmds[lpnmitem->iItem], szTemp, 256);
                             szTemp2[0] = _T('\0');
                             LoadString(hInst, ListItems_Params[lpnmitem->iItem], szTemp2, 256);
-                            _tcscat(szTemp, _T(" "));
-                            _tcscat(szTemp, szTemp2);
+                            StringCchCat(szTemp, _countof(szTemp), _T(" "));
+                            StringCchCat(szTemp, _countof(szTemp), szTemp2);
                             SendDlgItemMessage(hToolsDialog, IDC_TOOLS_CMDLINE, WM_SETTEXT, 0, (LPARAM) szTemp);
                         }
                         break;
@@ -161,14 +161,13 @@ ToolsPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
                                 break;
 
                             szTemp2[0] = _T('\0');
-                            LoadString(hInst, ListItems_Cmds[lpnmitem->iItem], Ptr, 256);
+                            LoadString(hInst, ListItems_Cmds[lpnmitem->iItem], Ptr, (int)(_countof(szTemp) - (Ptr - szTemp)));
                             PathQuoteSpaces(szTemp);
-                            LoadString(hInst, ListItems_Params[lpnmitem->iItem], szTemp2, 256);
-                            if (_tcslen(szTemp2))
-                            {
-                                _tcscat(szTemp, _T(" "));
-                                _tcscat(Ptr, szTemp2);
-                            }
+                            LoadString(hInst, ListItems_Params[lpnmitem->iItem], szTemp2, _countof(szTemp2));
+                            if (_tcslen(szTemp2) &&
+                                (FAILED(StringCchCat(szTemp, _countof(szTemp), _T(" "))) ||
+                                 FAILED(StringCchCat(szTemp, _countof(szTemp), szTemp2))))
+                                break;
                             ZeroMemory(&si, sizeof(STARTUPINFO));
                             si.cb = sizeof(STARTUPINFO);
                             if (CreateProcess(NULL, szTemp, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))

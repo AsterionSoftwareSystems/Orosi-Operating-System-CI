@@ -22,9 +22,8 @@ EnableCheckboxControls(HWND hDlg, BOOL bEnable)
 
 
 INT_PTR CALLBACK
-GeneralPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
+GeneralPageWndProc(HWND hDlg, UINT message, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
-    UNREFERENCED_PARAMETER(lParam);
 
     switch (message)
     {

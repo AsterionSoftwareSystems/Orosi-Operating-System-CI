@@ -17,14 +17,12 @@ void GetAutostartEntriesFromRegistry ( HKEY hRootKey, TCHAR* KeyName );
 void GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath);
 
 INT_PTR CALLBACK
-StartupPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
+StartupPageWndProc(HWND hDlg, UINT message, [[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
     LV_COLUMN   column;
     TCHAR       szTemp[256];
     DWORD dwStyle;
 
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
 
     switch (message) {
     case WM_INITDIALOG:
@@ -120,7 +118,12 @@ GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath)
                     HeapFree(GetProcessHeap(), 0, Data);
                     continue;
                 }
-                _stprintf(szSubPath, _T("%s\\%s"), szBasePath, szValueName);
+                /* The base path plus a long subkey name does not fit: skip that entry */
+                if (FAILED(StringCchPrintf(szSubPath, _countof(szSubPath), _T("%s\\%s"), szBasePath, szValueName)))
+                {
+                    HeapFree(GetProcessHeap(), 0, Data);
+                    continue;
+                }
                 memset(&item, 0, sizeof(LV_ITEM));
                 item.mask = LVIF_TEXT;
                 item.iImage = 0;
@@ -128,6 +131,7 @@ GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath)
                 item.iItem = ListView_GetItemCount(hStartupListCtrl);
                 item.lParam = 0;
                 (void)ListView_InsertItem(hStartupListCtrl, &item);
+                hSubKey = NULL;
                 if(RegOpenKeyEx(HKEY_LOCAL_MACHINE, szSubPath, 0, KEY_READ | KEY_ENUMERATE_SUB_KEYS, &hSubKey) == ERROR_SUCCESS)
                 {
                     if (RegQueryInfoKey(hSubKey, NULL, NULL, NULL, NULL, NULL, NULL, &dwSubValues, NULL, NULL, NULL, NULL) == ERROR_SUCCESS)
@@ -148,7 +152,7 @@ GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath)
                                     item.iSubItem = 0;
                                 if (item.iSubItem != -1)
                                 {
-                                    GetLongPathName(Data, Data, (DWORD) _tcsclen(Data));
+                                    GetLongPathName(Data, Data, MAX_VALUE_NAME);
                                     item.pszText = Data;
                                     SendMessage(hStartupListCtrl, LVM_SETITEMTEXT, item.iItem, (LPARAM) &item);
                                 }
@@ -156,7 +160,8 @@ GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath)
                         }
                     }
                 }
-                RegCloseKey(hSubKey);
+                if (hSubKey)
+                    RegCloseKey(hSubKey);
                 HeapFree(GetProcessHeap(), 0, Data);
             }
         }
@@ -202,7 +207,7 @@ GetAutostartEntriesFromRegistry ( HKEY hRootKey, TCHAR* KeyName )
 
                     if ((dwType == REG_SZ) || (dwType == REG_EXPAND_SZ))
                     {
-                        GetLongPathName(Data, Data, (DWORD) _tcsclen(Data));
+                        GetLongPathName(Data, Data, MAX_VALUE_NAME);
                         item.pszText = Data;
                         item.iSubItem = 1;
                         SendMessage(hStartupListCtrl, LVM_SETITEMTEXT, item.iItem, (LPARAM) &item);
@@ -211,16 +216,16 @@ GetAutostartEntriesFromRegistry ( HKEY hRootKey, TCHAR* KeyName )
                     switch ((ULONG_PTR)hRootKey)
                     {
                     case (ULONG_PTR)HKEY_LOCAL_MACHINE:
-                        _tcscpy(Path, _T("HKLM\\\0"));
+                        StringCchCopy(Path, _countof(Path), _T("HKLM\\"));
                         break;
                     case (ULONG_PTR)HKEY_CURRENT_USER:
-                        _tcscpy(Path, _T("HKCU\\\0"));
+                        StringCchCopy(Path, _countof(Path), _T("HKCU\\"));
                         break;
                     default:
-                        _tcscpy(Path, _T("\0"));
+                        Path[0] = _T('\0');
                     }
 
-                    _tcscat(Path, KeyName);
+                    StringCchCat(Path, _countof(Path), KeyName);
                     item.pszText = Path;
                     item.iSubItem = 2;
                     SendMessage(hStartupListCtrl, LVM_SETITEMTEXT, item.iItem, (LPARAM) &item);

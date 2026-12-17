@@ -2,6 +2,7 @@ set(OROSI_C23_MODULES
     access
     appwiz
     attrib
+    cacls
     autoplay
     autoplaycpl
     chcp
@@ -28,12 +29,14 @@ set(OROSI_C23_MODULES
     mblctr
     mmsys
     more
+    msconfig
     ncpa
     odbccp32i
     pentouch
     powercfg
     sysdm
     tabletpc
+    taskmgr
     telephon
     timedate
     timeout

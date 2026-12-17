@@ -835,7 +835,7 @@ DWORD WriteAclFile()
     return ERROR_SUCCESS;
 }
 
-/* A copy of Acl with the explicit ACEs only, each /substitute SID replaced */
+/* A copy of Acl with the explicit ACEs only, each /substitute SID replaced; empty if it would not fit an ACL */
 std::vector<BYTE> SubstituteAcl(PACL Acl)
 {
     std::vector<BYTE> Out(sizeof(ACL));
@@ -858,11 +858,15 @@ std::vector<BYTE> SubstituteAcl(PACL Acl)
                 size_t SidOffset = static_cast<BYTE*>(Sid) - Begin;
                 Ace.resize(SidOffset);
                 Ace.insert(Ace.end(), Pair.second.begin(), Pair.second.end());
+                if (Ace.size() > MAXWORD)
+                    return {};
                 reinterpret_cast<PACE_HEADER>(Ace.data())->AceSize = static_cast<WORD>(Ace.size());
                 break;
             }
         }
         Out.insert(Out.end(), Ace.begin(), Ace.end());
+        if (Out.size() > MAXWORD)
+            return {};
     }
 
     PACL Result = reinterpret_cast<PACL>(Out.data());
@@ -892,13 +896,22 @@ void RestoreObject(const std::wstring& Name, const std::wstring& Sddl)
         Fail(Name, GetLastError());
         return;
     }
+    /* A line without D: would set a NULL DACL, which is full access for everyone */
+    if (!Present)
+    {
+        Fail(Name, ERROR_INVALID_DATA);
+        return;
+    }
     GetSecurityDescriptorControl(Descriptor.Get(), &Control, &Revision);
 
     SECURITY_INFORMATION Information = DACL_SECURITY_INFORMATION |
         ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION);
     std::vector<BYTE> Acl;
-    if (Present && Dacl)
-        Acl = SubstituteAcl(Dacl);
+    if (Dacl && (Acl = SubstituteAcl(Dacl)).empty())
+    {
+        Fail(Name, ERROR_INVALID_DATA);
+        return;
+    }
 
     DWORD Error = SetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT, Information,
                                         nullptr, nullptr, Acl.empty() ? nullptr : reinterpret_cast<PACL>(Acl.data()),

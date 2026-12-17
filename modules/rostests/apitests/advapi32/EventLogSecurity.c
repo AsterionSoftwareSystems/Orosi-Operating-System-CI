@@ -1,0 +1,108 @@
+/*
+ * PROJECT:     Orosi API tests
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     The Security event log: only SeSecurityPrivilege holders read it, only LSA writes it
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "precomp.h"
+
+/* A token like a standard user's: privileges removed, Administrators deny-only */
+static HANDLE
+CreateFilteredToken(VOID)
+{
+    SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
+    SID_AND_ATTRIBUTES Deny = { 0 };
+    HANDLE hProcessToken = NULL, hFiltered = NULL;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_IMPERSONATE, &hProcessToken))
+        return NULL;
+    if (AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
+                                 0, 0, 0, 0, 0, 0, &Deny.Sid))
+    {
+        if (!CreateRestrictedToken(hProcessToken, DISABLE_MAX_PRIVILEGE, 1, &Deny, 0, NULL, 0, NULL, &hFiltered))
+            hFiltered = NULL;
+        FreeSid(Deny.Sid);
+    }
+    CloseHandle(hProcessToken);
+    return hFiltered;
+}
+
+static VOID
+TestAsAdministrator(VOID)
+{
+    HANDLE hLog;
+    LPCWSTR Strings[1] = { L"forged" };
+    BOOL Ret;
+
+    /* An administrator holds SeSecurityPrivilege: reading Security is allowed */
+    hLog = OpenEventLogW(NULL, L"Security");
+    ok(hLog != NULL, "OpenEventLogW(Security) as administrator failed: %lu\n", GetLastError());
+    if (hLog == NULL)
+        return;
+
+    /* ...but an administrator is not LSA: writing through that handle is refused */
+    SetLastError(0xdeadbeef);
+    Ret = ReportEventW(hLog, EVENTLOG_AUDIT_SUCCESS, 0, 4663, NULL, 1, 0, Strings, NULL);
+    ok(!Ret, "ReportEventW into Security through a read handle succeeded\n");
+    ok(GetLastError() == ERROR_ACCESS_DENIED, "ReportEventW error %lu, expected ERROR_ACCESS_DENIED\n", GetLastError());
+    CloseEventLog(hLog);
+
+    /* Registering the Security source is LSA's alone */
+    SetLastError(0xdeadbeef);
+    hLog = RegisterEventSourceW(NULL, L"Security");
+    ok(hLog == NULL, "RegisterEventSourceW(Security) as administrator succeeded\n");
+    ok(GetLastError() == ERROR_ACCESS_DENIED, "RegisterEventSourceW error %lu, expected ERROR_ACCESS_DENIED\n", GetLastError());
+    if (hLog != NULL)
+        DeregisterEventSource(hLog);
+}
+
+static VOID
+TestAsFilteredUser(VOID)
+{
+    HANDLE hToken, hLog;
+
+    hToken = CreateFilteredToken();
+    ok(hToken != NULL, "CreateRestrictedToken failed: %lu\n", GetLastError());
+    if (hToken == NULL)
+        return;
+    if (!ImpersonateLoggedOnUser(hToken))
+    {
+        skip("ImpersonateLoggedOnUser failed: %lu\n", GetLastError());
+        CloseHandle(hToken);
+        return;
+    }
+
+    /* Without SeSecurityPrivilege the audit trail cannot be read */
+    SetLastError(0xdeadbeef);
+    hLog = OpenEventLogW(NULL, L"Security");
+    ok(hLog == NULL, "OpenEventLogW(Security) without SeSecurityPrivilege succeeded\n");
+    ok(GetLastError() == ERROR_PRIVILEGE_NOT_HELD, "OpenEventLogW error %lu, expected ERROR_PRIVILEGE_NOT_HELD\n",
+       GetLastError());
+    if (hLog != NULL)
+        CloseEventLog(hLog);
+
+    /* ...nor written */
+    SetLastError(0xdeadbeef);
+    hLog = RegisterEventSourceW(NULL, L"Security");
+    ok(hLog == NULL, "RegisterEventSourceW(Security) as a standard user succeeded\n");
+    ok(GetLastError() == ERROR_ACCESS_DENIED, "RegisterEventSourceW error %lu, expected ERROR_ACCESS_DENIED\n",
+       GetLastError());
+    if (hLog != NULL)
+        DeregisterEventSource(hLog);
+
+    /* Other logs are unchanged: Application stays open to everyone */
+    hLog = OpenEventLogW(NULL, L"Application");
+    ok(hLog != NULL, "OpenEventLogW(Application) as a standard user failed: %lu\n", GetLastError());
+    if (hLog != NULL)
+        CloseEventLog(hLog);
+
+    RevertToSelf();
+    CloseHandle(hToken);
+}
+
+START_TEST(EventLogSecurity)
+{
+    TestAsAdministrator();
+    TestAsFilteredUser();
+}

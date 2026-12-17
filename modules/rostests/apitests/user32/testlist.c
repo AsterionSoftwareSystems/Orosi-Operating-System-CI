@@ -91,6 +91,7 @@ extern void func_LookupIconIdFromDirectoryEx(void);
 extern void func_MaximizedCaptionClick(void);
 extern void func_MenuUI(void);
 extern void func_MenuItemData(void);
+extern void func_MenuRemoveRef(void);
 extern void func_MenuBarBackground(void);
 extern void func_MessageBoxLayout(void);
 extern void func_MessageStateAnalyzer(void);
@@ -256,6 +257,7 @@ const struct test winetest_testlist[] =
     { "MaximizedCaptionClick", func_MaximizedCaptionClick },
     { "MenuUI", func_MenuUI },
     { "MenuItemData", func_MenuItemData },
+    { "MenuRemoveRef", func_MenuRemoveRef },
     { "MenuBarBackground", func_MenuBarBackground },
     { "MessageBoxLayout", func_MessageBoxLayout },
     { "MessageStateAnalyzer", func_MessageStateAnalyzer },

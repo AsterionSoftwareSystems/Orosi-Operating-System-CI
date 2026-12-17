@@ -1173,6 +1173,7 @@ public:
                     return FALSE;
             }
             InvalidateRect(NULL, FALSE);
+            AccNotifyFocus();
             return TRUE;
         }
 
@@ -1231,6 +1232,7 @@ public:
         }
         EnsureRowVisible(m_iRowSel);
         InvalidateRect(NULL, FALSE);
+        AccNotifyFocus();
         return TRUE;
     }
 
@@ -1805,6 +1807,7 @@ public:
         if (m_iSel >= VisibleCount())
             m_iSel = VisibleCount() - 1;
         InvalidateRect(NULL, FALSE);
+        AccNotifyFocus();
     }
 
     /* An arrow inside the grid, as the reference moves: Up past the first row goes
@@ -1975,10 +1978,10 @@ public:
                 if (bPins) TurnPage(1);
                 return TRUE;
             case VK_HOME:
-                if (bPins) { m_iSel = 0; InvalidateRect(NULL, FALSE); }
+                if (bPins) { m_iSel = 0; InvalidateRect(NULL, FALSE); AccNotifyFocus(); }
                 return TRUE;
             case VK_END:
-                if (bPins) { m_iSel = VisibleCount() - 1; InvalidateRect(NULL, FALSE); }
+                if (bPins) { m_iSel = VisibleCount() - 1; InvalidateRect(NULL, FALSE); AccNotifyFocus(); }
                 return TRUE;
             case VK_RETURN:
             case VK_SPACE:
@@ -2858,6 +2861,12 @@ public:
             return 0;
         }
         pAcc = new CSM3Acc(m_hWnd, pStd);       /* owns pStd */
+        if (!pAcc)
+        {
+            pStd->Release();
+            bHandled = FALSE;
+            return 0;
+        }
         lr = SM3AccLresult(wParam, pAcc);
         pAcc->Release();
         return lr;

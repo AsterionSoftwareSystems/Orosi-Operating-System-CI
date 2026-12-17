@@ -43,6 +43,10 @@ BEGIN
     IDS_CHANGE_PERMISSIONS "Para cambiar los permisos, haga clic en Editar."
     IDS_EDIT_BUTTON "&Editar..."
     IDS_EDIT_TITLE "Permisos de %1"
+    IDS_DACL_EMPTY "No hay ningún grupo ni usuario con permiso de acceso a este objeto. No obstante, el propietario del objeto puede asignar permisos."
+    IDS_DACL_NULL "No se asignó ningún permiso a este objeto.\n\nAdvertencia: esto es un posible riesgo para la seguridad, ya que cualquiera con acceso a este objeto podría tomar posesión de él. Es aconsejable que el propietario del objeto asigne permisos lo antes posible."
+    IDS_ACL_NOT_CANONICAL "Los permisos en %1 no están ordenados correctamente, lo cual puede ocasionar que algunos valores no sean efectivos."
+    IDS_DENY_EVERYONE "Denegó al grupo Todos el acceso a %1. Nadie podrá acceder a %1 y solo el propietario podrá cambiar los permisos.\n\n¿Desea continuar?"
 END
 
 IDD_ADVANCED DIALOGEX 0, 0, 420, 304

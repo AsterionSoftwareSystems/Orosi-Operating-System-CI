@@ -10,6 +10,7 @@ set(OROSI_C23_MODULES
     desk
     disp_b
     doskey
+    find
     hdwwiz
     hostname
     hotplug

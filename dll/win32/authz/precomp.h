@@ -12,6 +12,7 @@
 #include <windef.h>
 #include <winbase.h>
 
+#include <ndk/setypes.h>
 #include <authz.h>
 
 #if DBG

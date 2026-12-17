@@ -169,8 +169,8 @@ AuthzpHasPrivilege(
 
     for (i = 0; i < Privileges->PrivilegeCount; i++)
     {
-        if (Privileges->Privileges[i].Luid.LowPart == Wanted->LowPart &&
-            Privileges->Privileges[i].Luid.HighPart == Wanted->HighPart)
+        if (Privileges->Privileges[i].Luid.LowPart == Wanted->Luid.LowPart &&
+            Privileges->Privileges[i].Luid.HighPart == Wanted->Luid.HighPart)
         {
             return (Privileges->Privileges[i].Attributes & SE_PRIVILEGE_ENABLED) != 0;
         }
@@ -224,7 +224,7 @@ AuthzpMandatoryDenied(
         if (AceHeader->AceFlags & INHERIT_ONLY_ACE)
             continue;
         ObjectRid = AuthzpIntegrityRidFromSid((PSID)&((PSYSTEM_MANDATORY_LABEL_ACE)AceVoid)->SidStart);
-        Policy = ((PSYSTEM_MANDATORY_LABEL_ACE)AceVoid)->AccessMask & SYSTEM_MANDATORY_LABEL_VALID_MASK;
+        Policy = ((PSYSTEM_MANDATORY_LABEL_ACE)AceVoid)->Mask & SYSTEM_MANDATORY_LABEL_VALID_MASK;
         break;
     }
 
@@ -365,7 +365,7 @@ AuthzpAnalyzeAces(
         if (!Matches)
             continue;
 
-        Access = ((PACCESS_ALLOWED_ACE)AceVoid)->AccessMask;
+        Access = ((PACCESS_ALLOWED_ACE)AceVoid)->Mask;
 
         if (AceHeader->AceType == ACCESS_DENIED_ACE_TYPE ||
             AceHeader->AceType == ACCESS_DENIED_OBJECT_ACE_TYPE ||
@@ -425,8 +425,6 @@ AuthzAccessCheck(IN DWORD flags,
     PACL Dacl = NULL;
     BOOL TokenIsOwner;
     PSID OwnerSid = NULL;
-    GENERIC_MAPPING GenericMapping;
-    PGENERIC_MAPPING pGenericMapping = NULL;
     AUTHZ_WALK_RIGHTS Rights = {0};
     AUTHZ_WALK_RIGHTS Second = {0};
     LUID SecurityPrivilege;
@@ -478,22 +476,14 @@ AuthzAccessCheck(IN DWORD flags,
 
     *pAuthzHandle = NULL;
 
-    if (pRequest->OptionalGenericMapping != NULL)
-    {
-        GenericMapping = *pRequest->OptionalGenericMapping;
-        pGenericMapping = &GenericMapping;
-    }
-
     DesiredAccess = pRequest->DesiredAccess;
-    if (pGenericMapping != NULL)
-        MapGenericMask(&DesiredAccess, pGenericMapping);
 
     Remaining = DesiredAccess;
 
     TokenIsOwner = GetSecurityDescriptorOwner(pSecurityDescriptor, &OwnerSid, &Defaulted) &&
                    OwnerSid != NULL && EqualSid(OwnerSid, ClientCtx->UserSid);
 
-    MandatoryDenied = AuthzpMandatoryDenied(ClientCtx, pSecurityDescriptor, pGenericMapping);
+    MandatoryDenied = AuthzpMandatoryDenied(ClientCtx, pSecurityDescriptor, NULL);
     if (MandatoryDenied &&
         ((DesiredAccess & ~MAXIMUM_ALLOWED) & MandatoryDenied ||
          (!(DesiredAccess & MAXIMUM_ALLOWED) && (Granted & MandatoryDenied))))
@@ -561,11 +551,6 @@ AuthzAccessCheck(IN DWORD flags,
     if (!Present || Dacl == NULL)
     {
         Granted |= Remaining;
-        if (Remaining & MAXIMUM_ALLOWED && pGenericMapping != NULL)
-        {
-            Granted &= ~MAXIMUM_ALLOWED;
-            Granted |= pGenericMapping->GenericAll;
-        }
         Remaining = 0;
     }
     else if (Dacl->AceCount == 0)
@@ -577,12 +562,7 @@ AuthzAccessCheck(IN DWORD flags,
         if (DesiredAccess & MAXIMUM_ALLOWED)
         {
             AuthzpAnalyzeAces(TRUE, 0, Dacl, ClientCtx, FALSE, TokenIsOwner, &Rights);
-            if (Rights.Granted & MAXIMUM_ALLOWED && pGenericMapping != NULL)
-            {
-                Rights.Granted &= ~MAXIMUM_ALLOWED;
-                Rights.Granted |= pGenericMapping->GenericAll;
-            }
-            Granted |= Rights.Granted & ~Rights.Denied & ~MandatoryDenied;
+            Granted |= (Rights.Granted & ~MAXIMUM_ALLOWED) & ~Rights.Denied & ~MandatoryDenied;
             Remaining = 0;
         }
         else
@@ -1007,8 +987,8 @@ AUTHZAPI
 BOOL
 WINAPI
 AuthzRegisterSecurityEventSource(IN DWORD dwFlags,
-                                 IN PWSTR szEventSourceName,
-                                 OUT PAUTHZ_AUDIT_EVENT_HANDLE phEventProvider)
+                                 IN PCWSTR szEventSourceName,
+                                 IN PAUTHZ_SECURITY_EVENT_PROVIDER_HANDLE phEventProvider)
 {
     UNIMPLEMENTED;
     return FALSE;

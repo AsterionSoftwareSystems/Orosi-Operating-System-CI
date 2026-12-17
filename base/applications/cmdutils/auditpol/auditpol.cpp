@@ -843,6 +843,9 @@ int CommandBackup(const std::vector<Switch>& Switches)
         Text += Machine + L",,Option:" + Item.Name + L",," + LoadText(On ? IDS_ENABLED : IDS_DISABLED) + L",," +
                 (On ? L"1" : L"0") + L"\n";
     }
+    /* Win11 always ends a backup with its global resource SACL rows; this system keeps none, so they are empty */
+    for (PCWSTR Name : { L"FileGlobalSacl", L"RegistryGlobalSacl" })
+        Text += Machine + L",," + Name + L",,,,\n";
 
     HANDLE Handle = CreateFileW(File ? File->Value.c_str() : L"", GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                 FILE_ATTRIBUTE_NORMAL, nullptr);

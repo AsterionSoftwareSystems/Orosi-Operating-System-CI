@@ -91,6 +91,7 @@ list(APPEND SOURCE
     MaximizedCaptionClick.c
     MenuUI.c
     MenuItemData.c
+    MenuRemoveRef.c
     MenuBarBackground.c
     MessageBoxLayout.c
     MessageStateAnalyzer.c

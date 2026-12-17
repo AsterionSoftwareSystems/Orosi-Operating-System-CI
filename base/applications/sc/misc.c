@@ -235,8 +235,8 @@ ParseFailureActions(
         p = (LPTSTR)((LONG_PTR)p + ((nLength + 1) * sizeof(TCHAR)));
     }
 
-    /* Allocate the actions buffer */
-    pActions = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, nCount / 2 * sizeof(SC_ACTION));
+    /* Allocate the actions buffer: an odd token count still writes the type of a last, delay-less action */
+    pActions = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, ((nCount + 1) / 2) * sizeof(SC_ACTION));
     if (pActions == NULL)
     {
         HeapFree(GetProcessHeap(), 0, pStringBuffer);

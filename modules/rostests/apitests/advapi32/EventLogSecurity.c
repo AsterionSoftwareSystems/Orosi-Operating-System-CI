@@ -1,7 +1,7 @@
 /*
  * PROJECT:     Orosi API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     The Security event log: only SeSecurityPrivilege holders read it, only LSA writes it
+ * PURPOSE:     Event log channel rights: who may read, clear and write the Security log, who may clear the others
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -26,6 +26,23 @@ CreateFilteredToken(VOID)
     }
     CloseHandle(hProcessToken);
     return hFiltered;
+}
+
+/* Whether this process is an enabled member of a BUILTIN alias */
+static BOOL
+InAlias(DWORD Rid)
+{
+    SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
+    PSID Sid;
+    BOOL Member = FALSE;
+
+    if (AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, Rid, 0, 0, 0, 0, 0, 0, &Sid))
+    {
+        if (!CheckTokenMembership(NULL, Sid, &Member))
+            Member = FALSE;
+        FreeSid(Sid);
+    }
+    return Member;
 }
 
 /* Whether this process's token holds a privilege at all (enabled or not) */
@@ -64,20 +81,21 @@ TestAsAdministrator(VOID)
     BOOL Ret;
     DWORD Error;
 
-    /* Reading Security follows SeSecurityPrivilege: an elevated administrator holds it, a filtered one does not */
+    /* Reading Security: Administrators, Event Log Readers or SeSecurityPrivilege, as Win11's channel */
     SetLastError(0xdeadbeef);
     hLog = OpenEventLogW(NULL, L"Security");
     Error = GetLastError();     /* before anything else can overwrite it */
-    if (!TokenHoldsPrivilege(L"SeSecurityPrivilege"))
+    if (!TokenHoldsPrivilege(L"SeSecurityPrivilege") && !InAlias(DOMAIN_ALIAS_RID_ADMINS) &&
+        !InAlias(DOMAIN_ALIAS_RID_EVENT_LOG_READERS_GROUP))
     {
-        trace("This token lacks SeSecurityPrivilege (not elevated)\n");
-        ok(hLog == NULL, "OpenEventLogW(Security) succeeded without SeSecurityPrivilege\n");
+        trace("This token has no read right on Security (not elevated)\n");
+        ok(hLog == NULL, "OpenEventLogW(Security) succeeded without a read right\n");
         ok(Error == ERROR_PRIVILEGE_NOT_HELD, "OpenEventLogW error %lu, expected ERROR_PRIVILEGE_NOT_HELD\n", Error);
         if (hLog != NULL)
             CloseEventLog(hLog);
         return;
     }
-    ok(hLog != NULL, "OpenEventLogW(Security) with SeSecurityPrivilege failed: %lu\n", Error);
+    ok(hLog != NULL, "OpenEventLogW(Security) with a read right failed: %lu\n", Error);
     if (hLog == NULL)
         return;
 
@@ -113,10 +131,10 @@ TestAsFilteredUser(VOID)
         return;
     }
 
-    /* Without SeSecurityPrivilege the audit trail cannot be read */
+    /* Without a read right the audit trail cannot be read */
     SetLastError(0xdeadbeef);
     hLog = OpenEventLogW(NULL, L"Security");
-    ok(hLog == NULL, "OpenEventLogW(Security) without SeSecurityPrivilege succeeded\n");
+    ok(hLog == NULL, "OpenEventLogW(Security) without a read right succeeded\n");
     ok(GetLastError() == ERROR_PRIVILEGE_NOT_HELD, "OpenEventLogW error %lu, expected ERROR_PRIVILEGE_NOT_HELD\n",
        GetLastError());
     if (hLog != NULL)
@@ -131,11 +149,17 @@ TestAsFilteredUser(VOID)
     if (hLog != NULL)
         DeregisterEventSource(hLog);
 
-    /* Other logs are unchanged: Application stays open to everyone */
+    /* Application stays readable by everyone, but only Administrators and LocalSystem clear it */
     hLog = OpenEventLogW(NULL, L"Application");
     ok(hLog != NULL, "OpenEventLogW(Application) as a standard user failed: %lu\n", GetLastError());
     if (hLog != NULL)
+    {
+        SetLastError(0xdeadbeef);
+        ok(!ClearEventLogW(hLog, NULL), "ClearEventLogW(Application) as a standard user succeeded\n");
+        ok(GetLastError() == ERROR_ACCESS_DENIED, "ClearEventLogW error %lu, expected ERROR_ACCESS_DENIED\n",
+           GetLastError());
         CloseEventLog(hLog);
+    }
 
     RevertToSelf();
     CloseHandle(hToken);

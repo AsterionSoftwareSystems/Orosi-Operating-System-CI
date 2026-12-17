@@ -122,7 +122,8 @@ VOID LogfCloseAll(VOID);
 
 NTSTATUS
 LogfClearFile(PLOGFILE LogFile,
-              PUNICODE_STRING BackupFileName);
+              PUNICODE_STRING BackupFileName,
+              BOOLEAN BackupAsClient);
 
 NTSTATUS
 LogfBackupFile(PLOGFILE LogFile,

@@ -147,4 +147,5 @@ Ejemplos:\n\
     IDS_FIRST_PARAMETER "El primer parámetro debe ser un patrón de nombre de archivo o ""/?""\n"
     IDS_SUMMARY "Se procesaron correctamente %lu archivos; error al procesar %lu archivos\n"
     IDS_NO_PERMISSIONS " No se establecieron permisos. Todos los usuarios tienen control completo:"
+    IDS_PROCESSED_FILE "archivo procesado: %s\n"
 END

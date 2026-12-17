@@ -7,3 +7,4 @@
 #define IDS_FIRST_PARAMETER     104
 #define IDS_SUMMARY             105
 #define IDS_NO_PERMISSIONS      106
+#define IDS_PROCESSED_FILE      107

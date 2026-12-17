@@ -1085,27 +1085,32 @@ pSetSecurityInfoCheck(PSECURITY_DESCRIPTOR pSecurityDescriptor,
     {
         if (pDacl != NULL)
         {
-            if (SetSecurityDescriptorDacl(pSecurityDescriptor,
-                                          TRUE,
-                                          pDacl,
-                                          FALSE))
-            {
-                /* check if the DACL needs to be protected from being
-                   modified by inheritable ACEs */
-                if (SecurityInfo & PROTECTED_DACL_SECURITY_INFORMATION)
-                {
-                    goto ProtectDacl;
-                }
-            }
-            else
+            if (!SetSecurityDescriptorDacl(pSecurityDescriptor,
+                                           TRUE,
+                                           pDacl,
+                                           FALSE))
             {
                 return GetLastError();
             }
         }
         else
         {
-ProtectDacl:
-            /* protect the DACL from being modified by inheritable ACEs */
+            /* A NULL pDacl with DACL_SECURITY_INFORMATION is the Win11
+             * "no access control" DACL: SE_DACL_PRESENT set with a NULL
+             * ACL pointer (SDDL D:NO_ACCESS_CONTROL), full access. */
+            if (!SetSecurityDescriptorDacl(pSecurityDescriptor,
+                                           TRUE,
+                                           NULL,
+                                           FALSE))
+            {
+                return GetLastError();
+            }
+        }
+
+        /* Only PROTECTED_ sets the bit here; with no PROTECTED_/UNPROTECTED_
+         * flag, keep-vs-clear is ntmarta's job (AccpKeepFileProtection). */
+        if (SecurityInfo & PROTECTED_DACL_SECURITY_INFORMATION)
+        {
             if (!SetSecurityDescriptorControl(pSecurityDescriptor,
                                               SE_DACL_PROTECTED,
                                               SE_DACL_PROTECTED))

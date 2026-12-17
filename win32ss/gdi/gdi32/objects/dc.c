@@ -59,9 +59,18 @@ IntCreateDICW(
         {
             DPRINT1("WinSpooler.Drv Did not load!\n");
         }
-        // WIP - GDI Print Commit coming in soon.
+        /* No UMPD yet: a known printer gets a memory DC so callers can proceed */
+        if (ghSpooler && fpOpenPrinterW && lpwszDevice && *lpwszDevice)
+        {
+            HANDLE hPrinter = NULL;
+            if (fpOpenPrinterW((LPWSTR)lpwszDevice, &hPrinter, NULL))
+            {
+                if (hPrinter && fpClosePrinter) fpClosePrinter(hPrinter);
+                return NtGdiCreateCompatibleDC(NULL);
+            }
+        }
         DPRINT1("Not a DISPLAY device! %wZ\n", &Device);
-        return NULL; // Return NULL until then.....
+        return NULL;
     }
 
     hdc = NtGdiOpenDCW((Default ? NULL : &Device),

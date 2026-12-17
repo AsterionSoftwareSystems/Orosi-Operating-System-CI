@@ -64,6 +64,7 @@ list(APPEND SOURCE
     SaferIdentifyLevel.c
     SaferLevels.c
     SaferRules.c
+    SddlMandatoryLabel.c
     SddlNullAcl.c
     SechostTraceForward.c
     SeclogonCaller.c

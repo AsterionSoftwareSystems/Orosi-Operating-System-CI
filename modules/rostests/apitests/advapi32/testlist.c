@@ -64,6 +64,7 @@ extern void func_RtlEncryptMemory(void);
 extern void func_SaferIdentifyLevel(void);
 extern void func_SaferLevels(void);
 extern void func_SaferRules(void);
+extern void func_SddlMandatoryLabel(void);
 extern void func_SddlNullAcl(void);
 extern void func_SechostTraceForward(void);
 extern void func_SeclogonCaller(void);
@@ -154,6 +155,7 @@ const struct test winetest_testlist[] =
     { "SaferIdentifyLevel", func_SaferIdentifyLevel },
     { "SaferLevels", func_SaferLevels },
     { "SaferRules", func_SaferRules },
+    { "SddlMandatoryLabel", func_SddlMandatoryLabel },
     { "SddlNullAcl", func_SddlNullAcl },
     { "SechostTraceForward", func_SechostTraceForward },
     { "SeclogonCaller", func_SeclogonCaller },

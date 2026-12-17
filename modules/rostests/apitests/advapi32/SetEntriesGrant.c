@@ -67,7 +67,7 @@ TestTruncatedAce(void)
     EXPLICIT_ACCESS_W Entry = {0};
     PSID TrusteeSid = NULL;
     PACCESS_ALLOWED_ACE Ace;
-    PACL Old, New = (PACL)0xdeadbeef;
+    PACL Old, New = NULL;
     SYSTEM_INFO Info;
     DWORD AclSize, Error = 0xdeadbeef, Protect;
     PBYTE Pages;

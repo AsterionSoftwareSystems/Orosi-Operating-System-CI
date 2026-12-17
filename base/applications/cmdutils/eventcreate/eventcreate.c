@@ -280,9 +280,7 @@ CheckLogOrSourceExistence(
 
     BOOL LogNameValid, LogSourceValid;
     BOOL FoundLog = FALSE, FoundSource = FALSE;
-    BOOL SourceAlreadyExists = FALSE, IsCustomSource = FALSE;
-    /* FIXME: SourceCreated will be consumed once creation reports back. */
-    [[maybe_unused]] BOOL SourceCreated = FALSE;
+    BOOL SourceAlreadyExists = FALSE, SourceCreated = FALSE, IsCustomSource = FALSE;
 
     WCHAR LogName[MAX_KEY_LENGTH];    // Current event log being tested for.
     WCHAR LogNameErr[MAX_KEY_LENGTH]; // Event log in which the source already exists.
@@ -542,6 +540,10 @@ CheckLogOrSourceExistence(
      */
 Finalize:
     lRet = ERROR_SUCCESS; // but do not set Success to TRUE yet.
+
+    /* SourceCreated is set but not read yet; keep the (void) use because
+       MSVC's /std:clatest rejects declaration attributes at block scope. */
+    UNREFERENCED_PARAMETER(SourceCreated);
 
     /*
      * The source does not exist (SourceCreated == FALSE), create it.

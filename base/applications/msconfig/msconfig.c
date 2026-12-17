@@ -316,16 +316,13 @@ MsgFilterProc(int nCode, WPARAM wParam, LPARAM lParam)
 }
 
 int APIENTRY _tWinMain(HINSTANCE hInstance,
-                       HINSTANCE hPrevInstance,
-                       LPTSTR    lpCmdLine,
-                       int       nCmdShow)
+                       [[maybe_unused]] HINSTANCE hPrevInstance,
+                       [[maybe_unused]] LPTSTR lpCmdLine,
+                       [[maybe_unused]] int nCmdShow)
 {
 
     INITCOMMONCONTROLSEX InitControls;
 
-    UNREFERENCED_PARAMETER(hPrevInstance);
-    UNREFERENCED_PARAMETER(lpCmdLine);
-    UNREFERENCED_PARAMETER(nCmdShow);
 
     InitControls.dwSize = sizeof(INITCOMMONCONTROLSEX);
     InitControls.dwICC = ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES;

@@ -66,10 +66,10 @@ LoadBootIni(WCHAR *szDrive, HWND hDlg)
         if (fgetws(szBuffer, BUFFER_SIZE, file))
         {
             length = wcslen(szBuffer);
-            if (length > 1)
+            if (length > 0 && szBuffer[length - 1] == L'\n')
+                szBuffer[--length] = L'\0';
+            if (length > 0)
             {
-                szBuffer[length] = L'\0';
-                szBuffer[length - 1] = L'\0';
 
                 pos = SendMessageW(hDlgCtrl, LB_ADDSTRING, 0, (LPARAM)szBuffer);
 
@@ -78,13 +78,17 @@ LoadBootIni(WCHAR *szDrive, HWND hDlg)
 
                 if (!_wcsnicmp(szBuffer, L"timeout=", 8))
                 {
-                    Settings.TimeOut = _wtoi(&szBuffer[8]);
+                    WCHAR *pEnd;
+                    unsigned long Value = wcstoul(&szBuffer[8], &pEnd, 10);
+
+                    if (pEnd != &szBuffer[8] && szBuffer[8] != L'-' && Value <= MAXDWORD)
+                        Settings.TimeOut = Value;
                     continue;
                 }
 
                 if (!_wcsnicmp(szBuffer, L"default=", 8))
                 {
-                    wcscpy(Settings.szDefaultOS, &szBuffer[8]);
+                    StringCchCopyW(Settings.szDefaultOS, _countof(Settings.szDefaultOS), &szBuffer[8]);
                     continue;
                 }
                 if (pos != LB_ERR)

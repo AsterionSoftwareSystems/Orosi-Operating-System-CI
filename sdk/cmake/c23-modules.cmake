@@ -28,6 +28,7 @@ set(OROSI_C23_MODULES
     mblctr
     mmsys
     more
+    msconfig
     ncpa
     odbccp32i
     pentouch

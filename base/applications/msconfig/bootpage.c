@@ -546,13 +546,12 @@ InitializePage(HWND hDlg)
 }
 
 INT_PTR CALLBACK
-BootPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
+BootPageWndProc(HWND hDlg, UINT message, WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
     BOOL Translated;
     UINT Value;
     INT Index;
 
-    UNREFERENCED_PARAMETER(lParam);
 
     switch (message)
     {

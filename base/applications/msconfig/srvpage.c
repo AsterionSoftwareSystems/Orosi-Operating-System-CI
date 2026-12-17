@@ -19,14 +19,12 @@ HWND hServicesDialog;
 void GetServices ( void );
 
 INT_PTR CALLBACK
-ServicesPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
+ServicesPageWndProc(HWND hDlg, UINT message, [[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
     LV_COLUMN   column;
     TCHAR       szTemp[256];
     DWORD dwStyle;
 
-    UNREFERENCED_PARAMETER(lParam);
-    UNREFERENCED_PARAMETER(wParam);
 
     switch (message) {
     case WM_INITDIALOG:

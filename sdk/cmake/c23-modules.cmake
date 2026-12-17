@@ -7,6 +7,7 @@ set(OROSI_C23_MODULES
     chcp
     cmd_help
     colorcpl
+    comp
     credmgr
     desk
     disp_b

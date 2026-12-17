@@ -3,6 +3,7 @@ set(OROSI_C23_MODULES
     appwiz
     autoplay
     autoplaycpl
+    chcp
     cmd_help
     colorcpl
     credmgr
@@ -10,9 +11,11 @@ set(OROSI_C23_MODULES
     disp_b
     doskey
     hdwwiz
+    hostname
     hotplug
     input
     intl
+    label
     main
     mblctr
     mmsys

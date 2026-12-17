@@ -24,6 +24,7 @@ set(OROSI_C23_MODULES
     main
     mblctr
     mmsys
+    more
     ncpa
     odbccp32i
     pentouch
@@ -33,7 +34,9 @@ set(OROSI_C23_MODULES
     telephon
     timedate
     timeout
+    tree
     troubleshoot
     usrmgr
     where
+    whoami
 )

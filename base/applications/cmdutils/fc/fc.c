@@ -336,12 +336,38 @@ static inline BOOL IsTitleWild(LPCWSTR filename)
     return (pch && *pch == L'*' && pch[1] == L'.' && !HasWildcard(&pch[2]));
 }
 
+/* Copies a pattern and cuts it to its directory; FALSE if it does not fit */
+static BOOL GetPatternDir(LPWSTR pszPath, size_t cchPath, LPCWSTR pszPattern, size_t *pcchDir)
+{
+    if (FAILED(StringCchCopyW(pszPath, cchPath, pszPattern)))
+    {
+        ConResPrintf(StdErr, IDS_CANNOT_OPEN, pszPattern);
+        ConPuts(StdOut, L"\n");
+        return FALSE;
+    }
+    PathRemoveFileSpecW(pszPath);
+    *pcchDir = wcslen(pszPath);
+    return TRUE;
+}
+
+/* Puts a found name after the directory; FALSE if the path does not fit */
+static BOOL SetPatternFile(LPWSTR pszPath, size_t cchDir, LPCWSTR pszName)
+{
+    pszPath[cchDir] = UNICODE_NULL;
+    if (PathAppendW(pszPath, pszName))
+        return TRUE;
+    pszPath[cchDir] = UNICODE_NULL;
+    ConResPrintf(StdErr, IDS_CANNOT_OPEN, pszName);
+    return FALSE;
+}
+
 static FCRET FileCompareOneSideWild(const FILECOMPARE *pFC, BOOL bWildRight)
 {
     FCRET ret = FCRET_IDENTICAL;
     WIN32_FIND_DATAW find;
     HANDLE hFind;
     WCHAR szPath[MAX_PATH];
+    size_t cchDir;
     FILECOMPARE fc;
 
     hFind = FindFirstFileW(pFC->file[bWildRight], &find);
@@ -351,7 +377,11 @@ static FCRET FileCompareOneSideWild(const FILECOMPARE *pFC, BOOL bWildRight)
         ConPuts(StdOut, L"\n");
         return FCRET_CANT_FIND;
     }
-    StringCbCopyW(szPath, sizeof(szPath), pFC->file[bWildRight]);
+    if (!GetPatternDir(szPath, _countof(szPath), pFC->file[bWildRight], &cchDir))
+    {
+        FindClose(hFind);
+        return FCRET_CANT_FIND;
+    }
 
     fc = *pFC;
     fc.file[!bWildRight] = pFC->file[!bWildRight];
@@ -362,8 +392,11 @@ static FCRET FileCompareOneSideWild(const FILECOMPARE *pFC, BOOL bWildRight)
             continue;
 
         // replace file title
-        PathRemoveFileSpecW(szPath);
-        PathAppendW(szPath, find.cFileName);
+        if (!SetPatternFile(szPath, cchDir, find.cFileName))
+        {
+            ret = FCRET_INVALID;
+            continue;
+        }
 
         switch (FileCompare(&fc))
         {
@@ -389,6 +422,7 @@ static FCRET FileCompareWildTitle(const FILECOMPARE *pFC)
     WIN32_FIND_DATAW find;
     HANDLE hFind;
     WCHAR szPath0[MAX_PATH], szPath1[MAX_PATH];
+    size_t cchDir0, cchDir1;
     FILECOMPARE fc;
     LPWSTR pch;
 
@@ -399,8 +433,12 @@ static FCRET FileCompareWildTitle(const FILECOMPARE *pFC)
         ConPuts(StdOut, L"\n");
         return FCRET_CANT_FIND;
     }
-    StringCbCopyW(szPath0, sizeof(szPath0), pFC->file[0]);
-    StringCbCopyW(szPath1, sizeof(szPath1), pFC->file[1]);
+    if (!GetPatternDir(szPath0, _countof(szPath0), pFC->file[0], &cchDir0) ||
+        !GetPatternDir(szPath1, _countof(szPath1), pFC->file[1], &cchDir1))
+    {
+        FindClose(hFind);
+        return FCRET_CANT_FIND;
+    }
     pch = PathFindExtensionW(pFC->file[1]);
 
     fc = *pFC;
@@ -412,14 +450,21 @@ static FCRET FileCompareWildTitle(const FILECOMPARE *pFC)
             continue;
 
         // replace file title
-        PathRemoveFileSpecW(szPath0);
-        PathRemoveFileSpecW(szPath1);
-        PathAppendW(szPath0, find.cFileName);
-        PathAppendW(szPath1, find.cFileName);
+        if (!SetPatternFile(szPath0, cchDir0, find.cFileName) ||
+            !SetPatternFile(szPath1, cchDir1, find.cFileName))
+        {
+            ret = FCRET_INVALID;
+            continue;
+        }
 
         // replace dot extension
         PathRemoveExtensionW(szPath1);
-        PathAddExtensionW(szPath1, pch);
+        if (!PathAddExtensionW(szPath1, pch))
+        {
+            ConResPrintf(StdErr, IDS_CANNOT_OPEN, find.cFileName);
+            ret = FCRET_INVALID;
+            continue;
+        }
 
         switch (FileCompare(&fc))
         {
@@ -445,6 +490,7 @@ static FCRET FileCompareBothWild(const FILECOMPARE *pFC)
     WIN32_FIND_DATAW find0, find1;
     HANDLE hFind0, hFind1;
     WCHAR szPath0[MAX_PATH], szPath1[MAX_PATH];
+    size_t cchDir0, cchDir1;
     FILECOMPARE fc;
 
     hFind0 = FindFirstFileW(pFC->file[0], &find0);
@@ -457,13 +503,17 @@ static FCRET FileCompareBothWild(const FILECOMPARE *pFC)
     hFind1 = FindFirstFileW(pFC->file[1], &find1);
     if (hFind1 == INVALID_HANDLE_VALUE)
     {
-        CloseHandle(hFind0);
+        FindClose(hFind0);
         ConResPrintf(StdErr, IDS_CANNOT_OPEN, pFC->file[1]);
         ConPuts(StdOut, L"\n");
         return FCRET_CANT_FIND;
     }
-    StringCbCopyW(szPath0, sizeof(szPath0), pFC->file[0]);
-    StringCbCopyW(szPath1, sizeof(szPath1), pFC->file[1]);
+    if (!GetPatternDir(szPath0, _countof(szPath0), pFC->file[0], &cchDir0) ||
+        !GetPatternDir(szPath1, _countof(szPath1), pFC->file[1], &cchDir1))
+    {
+        ret = FCRET_CANT_FIND;
+        goto quit;
+    }
 
     fc = *pFC;
     fc.file[0] = szPath0;
@@ -482,10 +532,12 @@ static FCRET FileCompareBothWild(const FILECOMPARE *pFC)
         }
 
         // replace file title
-        PathRemoveFileSpecW(szPath0);
-        PathRemoveFileSpecW(szPath1);
-        PathAppendW(szPath0, find0.cFileName);
-        PathAppendW(szPath1, find1.cFileName);
+        if (!SetPatternFile(szPath0, cchDir0, find0.cFileName) ||
+            !SetPatternFile(szPath1, cchDir1, find1.cFileName))
+        {
+            ret = FCRET_INVALID;
+            continue;
+        }
 
         switch (FileCompare(&fc))
         {
@@ -501,8 +553,8 @@ static FCRET FileCompareBothWild(const FILECOMPARE *pFC)
         }
     } while (FindNextFileW(hFind0, &find0) && FindNextFileW(hFind1, &find1));
 quit:
-    CloseHandle(hFind0);
-    CloseHandle(hFind1);
+    FindClose(hFind0);
+    FindClose(hFind1);
     return ret;
 }
 
@@ -544,8 +596,14 @@ static FCRET WildcardFileCompare(FILECOMPARE *pFC)
         return FileCompareOneSideWild(pFC, TRUE);
     }
 
-    StringCbCopyW(szPath0, sizeof(szPath0), pFC->file[0]);
-    StringCbCopyW(szPath1, sizeof(szPath1), pFC->file[1]);
+    if (FAILED(StringCchCopyW(szPath0, _countof(szPath0), pFC->file[0])) ||
+        FAILED(StringCchCopyW(szPath1, _countof(szPath1), pFC->file[1])))
+    {
+        /* A truncated path could name another file */
+        ConResPrintf(StdErr, IDS_CANNOT_OPEN, pFC->file[0]);
+        ConPuts(StdOut, L"\n");
+        return FCRET_CANT_FIND;
+    }
     _wcsupr(szPath0);
     _wcsupr(szPath1);
     hFind = FindFirstFileW(szPath0, &find);
@@ -567,6 +625,7 @@ int wmain(int argc, WCHAR **argv)
 {
     FILECOMPARE fc = { .dwFlags = 0, .n = 100, .nnnn = 2 };
     PWCHAR endptr;
+    ULONG ul;
     INT i;
 
     /* Initialize the Console Standard Streams */
@@ -605,14 +664,20 @@ int wmain(int argc, WCHAR **argv)
                     if (iswdigit(argv[i][3]))
                     {
                         fc.dwFlags |= FLAG_LBn;
-                        fc.n = wcstoul(&argv[i][3], &endptr, 10);
-                        if (endptr == NULL || *endptr != 0)
+                        ul = wcstoul(&argv[i][3], &endptr, 10);
+                        /* With no line buffer every file compares as identical */
+                        if (endptr == NULL || *endptr != 0 || ul == 0 || ul > MAXLONG)
                             return InvalidSwitch();
+                        fc.n = (INT)ul;
                     }
                     else
                     {
                         return InvalidSwitch();
                     }
+                }
+                else
+                {
+                    return InvalidSwitch();
                 }
                 break;
             case L'N':
@@ -622,6 +687,10 @@ int wmain(int argc, WCHAR **argv)
                 if (_wcsicmp(argv[i], L"/OFF") == 0 || _wcsicmp(argv[i], L"/OFFLINE") == 0)
                 {
                     fc.dwFlags |= FLAG_OFFLINE;
+                }
+                else
+                {
+                    return InvalidSwitch();
                 }
                 break;
             case L'T':
@@ -635,9 +704,10 @@ int wmain(int argc, WCHAR **argv)
                 break;
             case L'0': case L'1': case L'2': case L'3': case L'4':
             case L'5': case L'6': case L'7': case L'8': case L'9':
-                fc.nnnn = wcstoul(&argv[i][1], &endptr, 10);
-                if (endptr == NULL || *endptr != 0)
+                ul = wcstoul(&argv[i][1], &endptr, 10);
+                if (endptr == NULL || *endptr != 0 || ul > MAXLONG)
                     return InvalidSwitch();
+                fc.nnnn = (INT)ul;
                 fc.dwFlags |= FLAG_nnnn;
                 break;
             case L'?':

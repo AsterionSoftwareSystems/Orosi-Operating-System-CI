@@ -1715,6 +1715,89 @@ done:
 }
 
 
+static BOOLEAN LsapServiceSidOfName(PCWSTR Name, ULONG NameLength, PULONG Hash);
+
+/* Maps NT SERVICE\<name> to its S-1-5-80 SID when <name> is an installed service */
+static
+NTSTATUS
+LsapLookupServiceNames(DWORD Count,
+                       PRPC_UNICODE_STRING DomainNames,
+                       PRPC_UNICODE_STRING AccountNames,
+                       PLSAPR_REFERENCED_DOMAIN_LIST DomainsBuffer,
+                       PLSAPR_TRANSLATED_SID_EX2 SidsBuffer,
+                       PULONG Mapped)
+{
+    UNICODE_STRING ServiceDomain = RTL_CONSTANT_STRING(LSAP_NT_SERVICE_NAME);
+    SID_IDENTIFIER_AUTHORITY NtAuthority = {SECURITY_NT_AUTHORITY};
+    PWELL_KNOWN_SID Domain;
+    WCHAR KeyName[64 + 256];
+    ULONG Hash[5];
+    ULONG DomainIndex, Length, i, j;
+    HKEY Key;
+    PSID Sid;
+    NTSTATUS Status = STATUS_SUCCESS;
+
+    for (i = 0; i < Count; i++)
+    {
+        if (SidsBuffer[i].Use != SidTypeUnknown ||
+            !RtlEqualUnicodeString((PUNICODE_STRING)&DomainNames[i], &ServiceDomain, TRUE))
+            continue;
+
+        Length = AccountNames[i].Length / sizeof(WCHAR);
+        if (Length == 0 || Length > 256)
+            continue;
+        for (j = 0; j < Length && AccountNames[i].Buffer[j] != L'\\'; j++)
+            ;
+        if (j < Length)
+            continue;
+
+        wcscpy(KeyName, L"SYSTEM\\CurrentControlSet\\Services\\");
+        j = (ULONG)wcslen(KeyName);
+        RtlCopyMemory(&KeyName[j], AccountNames[i].Buffer, Length * sizeof(WCHAR));
+        KeyName[j + Length] = UNICODE_NULL;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, KeyName, 0, KEY_QUERY_VALUE, &Key) != ERROR_SUCCESS)
+            continue;
+        RegCloseKey(Key);
+
+        if (!LsapServiceSidOfName(AccountNames[i].Buffer, Length, Hash))
+            continue;
+
+        Sid = MIDL_user_allocate(RtlLengthRequiredSid(SECURITY_SERVICE_ID_RID_COUNT));
+        if (Sid == NULL)
+        {
+            Status = STATUS_INSUFFICIENT_RESOURCES;
+            goto done;
+        }
+        RtlInitializeSid(Sid, &NtAuthority, SECURITY_SERVICE_ID_RID_COUNT);
+        *RtlSubAuthoritySid(Sid, 0) = SECURITY_SERVICE_ID_BASE_RID;
+        for (j = 0; j < ARRAYSIZE(Hash); j++)
+            *RtlSubAuthoritySid(Sid, j + 1) = Hash[j];
+
+        Domain = LsapLookupIsolatedWellKnownName(&ServiceDomain);
+        if (Domain == NULL)
+        {
+            MIDL_user_free(Sid);
+            continue;
+        }
+        Status = LsapAddDomainToDomainsList(DomainsBuffer, &Domain->AccountName, Domain->Sid, &DomainIndex);
+        if (!NT_SUCCESS(Status))
+        {
+            MIDL_user_free(Sid);
+            goto done;
+        }
+
+        SidsBuffer[i].Use = SidTypeWellKnownGroup;
+        SidsBuffer[i].Sid = Sid;
+        SidsBuffer[i].DomainIndex = DomainIndex;
+        SidsBuffer[i].Flags = 0;
+        (*Mapped)++;
+    }
+
+done:
+    return Status;
+}
+
+
 static
 NTSTATUS
 LsapLookupBuiltinNames(DWORD Count,
@@ -2046,6 +2129,23 @@ LsapLookupNames(DWORD Count,
         Status != STATUS_SOME_NOT_MAPPED)
     {
         TRACE("LsapLookupFullyQualifiedWellKnownNames failed! (Status %lx)\n", Status);
+        goto done;
+    }
+
+    if (Mapped == Count)
+        goto done;
+
+    Status = LsapLookupServiceNames(Count,
+                                    DomainNames,
+                                    AccountNames,
+                                    DomainsBuffer,
+                                    SidsBuffer,
+                                    &Mapped);
+    if (!NT_SUCCESS(Status) &&
+        Status != STATUS_NONE_MAPPED &&
+        Status != STATUS_SOME_NOT_MAPPED)
+    {
+        TRACE("LsapLookupServiceNames failed! (Status %lx)\n", Status);
         goto done;
     }
 
@@ -2582,18 +2682,27 @@ LsapIsServiceSid(PSID Sid)
 
 /* A service SID is S-1-5-80 followed by the SHA-1 of the upper-case service name, as five DWORDs */
 static BOOLEAN
-LsapServiceNameMatchesSid(PCWSTR Name, ULONG NameLength, PSID Sid)
+LsapServiceSidOfName(PCWSTR Name, ULONG NameLength, PULONG Hash)
 {
     WCHAR Upper[256];
-    ULONG Hash[5];
     ULONG i;
 
     if (NameLength > ARRAYSIZE(Upper))
         return FALSE;
     for (i = 0; i < NameLength; i++)
         Upper[i] = RtlUpcaseUnicodeChar(Name[i]);
-    if (!NT_SUCCESS(BCryptHash(BCRYPT_SHA1_ALG_HANDLE, NULL, 0, (PUCHAR)Upper,
-                               NameLength * sizeof(WCHAR), (PUCHAR)Hash, sizeof(Hash))))
+    return NT_SUCCESS(BCryptHash(BCRYPT_SHA1_ALG_HANDLE, NULL, 0, (PUCHAR)Upper,
+                                 NameLength * sizeof(WCHAR), (PUCHAR)Hash, 5 * sizeof(ULONG)));
+}
+
+
+static BOOLEAN
+LsapServiceNameMatchesSid(PCWSTR Name, ULONG NameLength, PSID Sid)
+{
+    ULONG Hash[5];
+    ULONG i;
+
+    if (!LsapServiceSidOfName(Name, NameLength, Hash))
         return FALSE;
     for (i = 0; i < ARRAYSIZE(Hash); i++)
     {

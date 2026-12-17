@@ -563,6 +563,15 @@ LsapRmCreateLogonSession(
     PLUID LogonId);
 
 NTSTATUS
+LsapRmSetAuditPolicy(
+    BOOLEAN AuditingMode,
+    const DWORD *Options,
+    ULONG Count);
+
+VOID
+LsapPushAuditPolicy(VOID);
+
+NTSTATUS
 LsapRmDeleteLogonSession(
     PLUID LogonId);
 

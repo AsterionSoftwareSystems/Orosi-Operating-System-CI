@@ -28,6 +28,34 @@ CreateFilteredToken(VOID)
     return hFiltered;
 }
 
+/* Whether this process's token holds a privilege at all (enabled or not) */
+static BOOL
+TokenHoldsPrivilege(LPCWSTR Name)
+{
+    HANDLE hToken;
+    BYTE Buffer[2048];
+    PTOKEN_PRIVILEGES Privileges = (PTOKEN_PRIVILEGES)Buffer;
+    DWORD Size, i;
+    LUID Luid;
+    BOOL Held = FALSE;
+
+    if (!LookupPrivilegeValueW(NULL, Name, &Luid) ||
+        !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+    {
+        return FALSE;
+    }
+    if (GetTokenInformation(hToken, TokenPrivileges, Buffer, sizeof(Buffer), &Size))
+    {
+        for (i = 0; i < Privileges->PrivilegeCount; i++)
+        {
+            Held |= Privileges->Privileges[i].Luid.LowPart == Luid.LowPart &&
+                    Privileges->Privileges[i].Luid.HighPart == Luid.HighPart;
+        }
+    }
+    CloseHandle(hToken);
+    return Held;
+}
+
 static VOID
 TestAsAdministrator(VOID)
 {
@@ -35,9 +63,20 @@ TestAsAdministrator(VOID)
     LPCWSTR Strings[1] = { L"forged" };
     BOOL Ret;
 
-    /* An administrator holds SeSecurityPrivilege: reading Security is allowed */
+    /* Reading Security follows SeSecurityPrivilege: an elevated administrator holds it, a filtered one does not */
+    SetLastError(0xdeadbeef);
     hLog = OpenEventLogW(NULL, L"Security");
-    ok(hLog != NULL, "OpenEventLogW(Security) as administrator failed: %lu\n", GetLastError());
+    if (!TokenHoldsPrivilege(SE_SECURITY_NAME))
+    {
+        trace("This token lacks SeSecurityPrivilege (not elevated)\n");
+        ok(hLog == NULL, "OpenEventLogW(Security) succeeded without SeSecurityPrivilege\n");
+        ok(GetLastError() == ERROR_PRIVILEGE_NOT_HELD, "OpenEventLogW error %lu, expected ERROR_PRIVILEGE_NOT_HELD\n",
+           GetLastError());
+        if (hLog != NULL)
+            CloseEventLog(hLog);
+        return;
+    }
+    ok(hLog != NULL, "OpenEventLogW(Security) with SeSecurityPrivilege failed: %lu\n", GetLastError());
     if (hLog == NULL)
         return;
 

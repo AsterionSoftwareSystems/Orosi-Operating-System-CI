@@ -133,7 +133,6 @@ BEGIN
     IDS_ERR_ADD "The profile could not be installed. A profile with the same name may already exist."
     IDS_ERR_REMOVE "The profile could not be removed."
     IDS_ERR_DEFAULT "The default profile could not be set."
-    IDS_IN_USE "This profile is associated with a device. Remove the association on the Devices tab before removing the profile."
     IDS_ERR_SAVE "The color settings could not be saved."
     IDS_NO_DCCW "Display calibration is not available on this computer yet."
     IDS_SYSTEM_DEFAULT "System default (%s)"

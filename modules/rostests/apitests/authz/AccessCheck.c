@@ -78,7 +78,7 @@ MakeTestFile(
     HANDLE File;
     SECURITY_ATTRIBUTES SA;
 
-    swprintf(FullPath, _countof(FullPath), L"%s\\%s", WorkDir, Name);
+    swprintf(FullPath, MAX_PATH, L"%s\\%s", WorkDir, Name);
     ZeroMemory(&SA, sizeof(SA));
     SA.nLength = sizeof(SA);
 
@@ -454,15 +454,16 @@ Test_FromSid(void)
         ZeroLuid.LowPart = 0;
         ZeroLuid.HighPart = 0;
         if (AuthzInitializeContextFromSid(0, (PSID)SidBuffer, ResMan, NULL, ZeroLuid, NULL, &Ctx))
-    {
-        Granted = QueryAccess(Path, Ctx, FILE_GENERIC_READ | FILE_GENERIC_WRITE, &Error);
-        ok(Error == ERROR_SUCCESS, "fromsid: err=%lu\n", Error);
-        ok((Granted & MapDesired(FILE_GENERIC_READ)) == MapDesired(FILE_GENERIC_READ), "fromsid granted=0x%08lx\n", Granted);
-        AuthzFreeContext(Ctx);
-    }
-    else
-    {
-        ok(0, "AuthzInitializeContextFromSid failed err=%lu\n", GetLastError());
+        {
+            Granted = QueryAccess(Path, Ctx, FILE_GENERIC_READ | FILE_GENERIC_WRITE, &Error);
+            ok(Error == ERROR_SUCCESS, "fromsid: err=%lu\n", Error);
+            ok((Granted & MapDesired(FILE_GENERIC_READ)) == MapDesired(FILE_GENERIC_READ), "fromsid granted=0x%08lx\n", Granted);
+            AuthzFreeContext(Ctx);
+        }
+        else
+        {
+            ok(0, "AuthzInitializeContextFromSid failed err=%lu\n", GetLastError());
+        }
     }
 }
 

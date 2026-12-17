@@ -4,10 +4,12 @@ set(OROSI_C23_MODULES
     autoplay
     autoplaycpl
     chcp
+    cmd_help
     colorcpl
     credmgr
     desk
     disp_b
+    doskey
     hdwwiz
     hostname
     hotplug
@@ -25,6 +27,7 @@ set(OROSI_C23_MODULES
     tabletpc
     telephon
     timedate
+    timeout
     troubleshoot
     usrmgr
 )

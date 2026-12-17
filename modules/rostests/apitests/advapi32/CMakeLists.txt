@@ -8,6 +8,7 @@ list(APPEND SOURCE
     EventLogSecurity.c
     AddMandatoryAce.c
     ControlServiceEx.c
+    ConvertToAutoInherit.c
     ServiceSidInfo.c
     NullDacl.c
     NotifyServiceManager.c

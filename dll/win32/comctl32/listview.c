@@ -6275,6 +6275,26 @@ static void LISTVIEW_RefreshList(LISTVIEW_INFO *infoPtr, ITERATOR *i, HDC hdc, D
  * RETURN:
  * NoneX
  */
+#if __WINE_COMCTL32_VERSION == 6
+/* An empty list asks its parent for text to show in its place (LVN_GETEMPTYMARKUP) */
+static void LISTVIEW_DrawEmptyMarkup(const LISTVIEW_INFO *infoPtr, HDC hdc)
+{
+    NMLVEMPTYMARKUP markup;
+    RECT rc = infoPtr->rcList;
+
+    ZeroMemory(&markup, sizeof(markup));
+    if (!notify_hdr(infoPtr, LVN_GETEMPTYMARKUP, &markup.hdr) || !markup.szMarkup[0])
+        return;
+    markup.szMarkup[ARRAY_SIZE(markup.szMarkup) - 1] = 0;
+
+    InflateRect(&rc, -4, -2);
+    SetTextColor(hdc, comctl32_color.clrWindowText);
+    DrawTextW(hdc, markup.szMarkup, -1, &rc,
+              DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL |
+              ((markup.dwFlags & EMF_CENTERED) ? DT_CENTER : DT_LEFT));
+}
+#endif
+
 static void LISTVIEW_Refresh(LISTVIEW_INFO *infoPtr, HDC hdc, const RECT *prcErase)
 {
     COLORREF oldTextColor = 0, oldBkColor = 0;
@@ -6341,7 +6361,13 @@ static void LISTVIEW_Refresh(LISTVIEW_INFO *infoPtr, HDC hdc, const RECT *prcEra
     if (cdmode & CDRF_SKIPDEFAULT) goto enddraw;
 
     /* nothing to draw */
-    if(infoPtr->nItemCount == 0) goto enddraw;
+    if(infoPtr->nItemCount == 0)
+    {
+#if __WINE_COMCTL32_VERSION == 6
+        LISTVIEW_DrawEmptyMarkup(infoPtr, hdc);
+#endif
+        goto enddraw;
+    }
 
     /* figure out what we need to draw */
     iterator_visibleitems(&i, infoPtr, hdc);

@@ -112,12 +112,19 @@ int main(int argc, char **argv)
                     break;
 
                 case '+':
-                    sortcol = atoi(cp + 1);
-                    if (sortcol)
+                {
+                    char *endptr;
+                    long colval = strtol(cp + 1, &endptr, 10);
+                    if (endptr != cp + 1 && *endptr == '\0')
                     {
-                        sortcol--;
+                        sortcol = (colval > 0) ? colval - 1 : 0;
+                    }
+                    else
+                    {
+                        sortcol = 0;
                     }
                     break;
+                }
 
                 default:
                     err++;

@@ -38,6 +38,7 @@ extern void func_IsTextUnicode(void);
 extern void func_BackupIntent(void);
 extern void func_DaclProtection(void);
 extern void func_LabelInheritance(void);
+extern void func_SaclPropagation(void);
 extern void func_SetEntriesGrant(void);
 extern void func_LocalSystemPrivileges(void);
 extern void func_LockServiceDatabase(void);
@@ -137,6 +138,7 @@ const struct test winetest_testlist[] =
     { "BackupIntent", func_BackupIntent },
     { "DaclProtection", func_DaclProtection },
     { "LabelInheritance", func_LabelInheritance },
+    { "SaclPropagation", func_SaclPropagation },
     { "SetEntriesGrant", func_SetEntriesGrant },
     { "LocalSystemPrivileges", func_LocalSystemPrivileges },
     { "LockServiceDatabase" , func_LockServiceDatabase },

@@ -74,6 +74,9 @@
  * when EngpRegisterGraphicsDevice processes the DEVICEMAP\VIDEO entry.
  */
 PDEVICE_OBJECT g_DisplayDeviceObject = NULL;
+/* Back-pointer to the adapter that owns this display device.
+   Set during DxgkDisplayRegister, cleared during DxgkDisplayUnregister. */
+static PDXGKRNL_ADAPTER g_DisplayAdapter = NULL;
 /* A bridge is recognised by its extension markers, never by list
    membership: the I/O manager keeps the object alive while handles
    are open, and at teardown only ->Adapter is cleared.  An adapter FDO
@@ -6099,6 +6102,7 @@ Cleanup:
             DxgkpRemoveDeviceMapEntry(DeviceNumber);
         if (Adapter->DisplayDeviceObject != NULL)
         {
+            ((PDXGK_DISPLAY_BRIDGE_EXT)Adapter->DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
             IoDeleteDevice(Adapter->DisplayDeviceObject);
             Adapter->DisplayDeviceObject = NULL;
         }
@@ -6108,6 +6112,7 @@ Cleanup:
     {
         if (DeviceMapEntryWritten)
             DxgkpRemoveDeviceMapEntry(g_DisplayDeviceNumber);
+        ((PDXGK_DISPLAY_BRIDGE_EXT)g_DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
         IoDeleteDevice(g_DisplayDeviceObject);
         g_DisplayDeviceObject = NULL;
         g_DisplayAdapter = NULL;
@@ -6269,6 +6274,7 @@ DxgkDisplayUnregister(
     {
         DXGKRNL_TRACE("DxgkDisplayUnregister: deleting \\Device\\Video%lu\n", g_DisplayDeviceNumber);
         DxgkpRemoveDeviceMapEntry(g_DisplayDeviceNumber);
+        ((PDXGK_DISPLAY_BRIDGE_EXT)g_DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
         IoDeleteDevice(g_DisplayDeviceObject);
         g_DisplayDeviceObject = NULL;
         g_DisplayAdapter = NULL;

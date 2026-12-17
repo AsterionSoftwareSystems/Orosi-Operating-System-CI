@@ -13,6 +13,7 @@ set(OROSI_C23_MODULES
     desk
     disp_b
     doskey
+    fc
     find
     hdwwiz
     hostname

@@ -9,10 +9,7 @@
 #include <wctype.h>
 #include <string.h>
 
-#include <windef.h>
-#include <winbase.h>
-#include <winnls.h>
-#include <winreg.h>
+#include <windows.h>
 #include <ntsecapi.h>
 
 #include <string>

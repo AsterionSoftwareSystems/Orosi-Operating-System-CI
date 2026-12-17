@@ -622,6 +622,17 @@ MsqDecPaintCountQueue(PTHREADINFO pti)
    ClearMsgBitsMask(pti, QS_PAINT);
 }
 
+/* The thread has no dirty window left: drop the count and the QS_PAINT bits it was holding. */
+VOID FASTCALL
+MsqResetPaintCountQueue(PTHREADINFO pti)
+{
+   BOOLEAN bDom = UserDomainLockExclusive(DLT_QUEUE);
+   pti->cPaintsReady = 0;
+   pti->pcti->fsWakeBits &= ~QS_PAINT;
+   pti->pcti->fsChangeBits &= ~QS_PAINT;
+   UserDomainUnlockExclusive(DLT_QUEUE, bDom);
+}
+
 /*
     Post the move or update the message still pending to be processed.
     Do not overload the queue with mouse move messages.

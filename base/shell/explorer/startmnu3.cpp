@@ -321,7 +321,7 @@ class CSM3Acc : public IAccessible
 
 public:
     CSM3Acc(HWND hwnd, IAccessible *pStd) : m_ref(1), m_hwnd(hwnd), m_pStd(pStd) {}
-    ~CSM3Acc() { if (m_pStd) m_pStd->Release(); }
+    virtual ~CSM3Acc() { if (m_pStd) m_pStd->Release(); }
 
     STDMETHODIMP QueryInterface(REFIID riid, void **ppv)
     {

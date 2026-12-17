@@ -768,7 +768,7 @@ AuthzInitializeContextFromToken(IN DWORD Flags,
                                 OUT PAUTHZ_CLIENT_CONTEXT_HANDLE pAuthzClientContext)
 {
     PAUTHZ_CLIENT_CONTEXT ClientCtx;
-    TOKEN_USER User;
+    PTOKEN_USER User = NULL;
     DWORD Length;
     PTOKEN_GROUPS Groups = NULL;
     PTOKEN_GROUPS Restricted = NULL;
@@ -792,8 +792,15 @@ AuthzInitializeContextFromToken(IN DWORD Flags,
         return FALSE;
     }
 
-    Length = sizeof(User);
-    if (!GetTokenInformation(DupToken, TokenUser, &User, sizeof(User), &Length))
+    Length = 0;
+    GetTokenInformation(DupToken, TokenUser, NULL, 0, &Length);
+    if (Length != 0)
+    {
+        User = LocalAlloc(LMEM_FIXED, Length);
+        if (User == NULL || !GetTokenInformation(DupToken, TokenUser, User, Length, &Length))
+            goto Fail;
+    }
+    if (User == NULL)
         goto Fail;
 
     Length = 0;
@@ -864,7 +871,7 @@ AuthzInitializeContextFromToken(IN DWORD Flags,
     ClientCtx->Token = DupToken;
     DupToken = NULL;
 
-    if (!AuthzpCopySid(User.User.Sid, &ClientCtx->UserSid))
+    if (!AuthzpCopySid(User->User.Sid, &ClientCtx->UserSid))
         goto FailFree;
 
     ClientCtx->Groups = Groups;
@@ -896,6 +903,8 @@ FailFree:
 Fail:
     if (DupToken != NULL)
         CloseHandle(DupToken);
+    if (User != NULL)
+        LocalFree((HLOCAL)User);
     if (Groups != NULL)
         LocalFree((HLOCAL)Groups);
     if (Restricted != NULL)

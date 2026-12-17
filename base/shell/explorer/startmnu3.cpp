@@ -560,7 +560,7 @@ public:
         ::ShowWindow(m_hwndEdit, SW_SHOW);
 
         m_AnimPhase = m_bAnimate ? SM3A_OPEN : SM3A_NONE;
-        m_AnimT0 = now;
+        m_AnimT0 = 0;
 
         SetLayeredWindowAttributes(m_hWnd, 0, m_bAnimate ? 0 : 255, LWA_ALPHA);
         SetWindowPos(HWND_TOPMOST, x + m_dxSlide, y + m_dySlide, w, h,
@@ -2091,6 +2091,8 @@ public:
         DeleteObject(hbm);
         DeleteDC(hdcMem);
         EndPaint(&ps);
+        if (m_AnimPhase == SM3A_OPEN && m_AnimT0 == 0)
+            m_AnimT0 = GetTickCount64();
         return 0;
     }
 
@@ -2284,6 +2286,9 @@ public:
     LRESULT OnTimer(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
         if (wParam != SM3_TIMER_ANIM)
+            return 0;
+
+        if (m_AnimPhase == SM3A_OPEN && m_AnimT0 == 0)
             return 0;
 
         ULONGLONG now = GetTickCount64();

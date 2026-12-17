@@ -461,7 +461,7 @@ static ULONG FindLabel(const char *Path, DWORD *Rid, ACCESS_MASK *Mask, BYTE *Fl
     ULONG Count = 0;
 
     *Rid = 0; *Mask = 0; *Flags = 0;
-    if (GetNamedSecurityInfoA(Path, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION,
+    if (GetNamedSecurityInfoA((LPSTR)Path, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION,
                               NULL, NULL, NULL, &Sacl, &Descriptor) != ERROR_SUCCESS)
         return 0;
     for (i = 0; Sacl && i < Sacl->AceCount; i++)

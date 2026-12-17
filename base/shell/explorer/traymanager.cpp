@@ -150,6 +150,13 @@ VOID TrayManager_OnDisplayChange()
         g_TrayManager->OnDisplayChange();
 }
 
+HWND TrayManager_GetPrimaryTrayWindow()
+{
+    ITrayWindow *tray = g_TrayManager ? g_TrayManager->GetPrimaryTray() : NULL;
+
+    return tray ? tray->GetHWND() : NULL;
+}
+
 VOID TrayManager_OnSettingsChanged()
 {
     if (g_TrayManager != NULL)

@@ -235,19 +235,6 @@ SM3EaseIn(double t)
     return t * t * t;
 }
 
-/* The reference centres the menu when the taskbar is centred (TaskbarAl absent or 1) */
-static BOOL
-SM3IsTaskbarCentered(VOID)
-{
-    DWORD dwValue = 1, cbSize = sizeof(dwValue);
-
-    if (SHGetValueW(HKEY_CURRENT_USER,
-                    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
-                    L"TaskbarAl", NULL, &dwValue, &cbSize) != ERROR_SUCCESS)
-        return TRUE;
-    return dwValue != 0;
-}
-
 typedef CWinTraits<WS_POPUP | WS_CLIPCHILDREN,
                    WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED> CStartMenu3Traits;
 
@@ -503,14 +490,13 @@ public:
         m_size.cx = w;
         m_size.cy = h;
         ApplyRegion();
-        BOOL bCentered = SM3IsTaskbarCentered();
         int x, y;
         m_dxSlide = 0;
         m_dySlide = 0;
         switch (uPos)
         {
             case ABE_TOP:
-                x = bCentered ? (mi.rcMonitor.left + mi.rcMonitor.right - w) / 2 : prcBtn->left;
+                x = StartMenu_AnchorX(prcBtn, w);
                 y = prcBtn->bottom + gap;
                 m_dySlide = -Sc(SM3_SLIDE);
                 break;
@@ -525,7 +511,7 @@ public:
                 m_dxSlide = Sc(SM3_SLIDE);
                 break;
             default:
-                x = bCentered ? (mi.rcMonitor.left + mi.rcMonitor.right - w) / 2 : prcBtn->left;
+                x = StartMenu_AnchorX(prcBtn, w);
                 y = prcBtn->top - gap - h;
                 m_dySlide = Sc(SM3_SLIDE);
                 break;

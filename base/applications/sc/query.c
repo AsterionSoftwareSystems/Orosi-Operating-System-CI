@@ -46,7 +46,10 @@ QueryService(LPCTSTR ServiceName)
                                                        0,
                                                        BytesNeeded);
     if (pServiceInfo == NULL)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         goto fail;
+    }
 
     if (!QueryServiceStatusEx(hSc,
                               SC_STATUS_PROCESS_INFO,

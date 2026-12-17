@@ -1992,7 +1992,7 @@ public:
         }
 
         /* Power glyph: an open ring with the stem through the gap at the top */
-        int x0 = Sc(SM3_POWER_X), y0 = Sc(SM3_POWER_Y), d = Sc(SM3_POWER_D);
+        int x0 = Sc(SM3_POWER_X), y0 = FromBottom(SM3_POWER_Y), d = Sc(SM3_POWER_D);
         int cx = x0 + d / 2, cy = y0 + d / 2;
         HPEN hPen = CreatePen(PS_SOLID, Sc(2), g_SM3Pal.Text);
         HGDIOBJ hPenOld = SelectObject(hdc, hPen);

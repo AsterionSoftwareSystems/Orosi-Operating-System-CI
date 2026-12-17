@@ -354,3 +354,28 @@ ParseFailureArguments(
 
     return (ArgCount == 0);
 }
+
+
+/* depend= separates names with '/'; the SCM takes a double-NUL list. NULL (last error set) if out of memory */
+LPTSTR
+MakeDependencyList(
+    LPCTSTR Dependencies)
+{
+    SIZE_T Length = _tcslen(Dependencies);
+    SIZE_T i;
+    LPTSTR List;
+
+    List = HeapAlloc(GetProcessHeap(), 0, (Length + 2) * sizeof(TCHAR));
+    if (List == NULL)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return NULL;
+    }
+
+    for (i = 0; i < Length; i++)
+        List[i] = (Dependencies[i] == _T('/')) ? _T('\0') : Dependencies[i];
+    List[Length] = _T('\0');
+    List[Length + 1] = _T('\0');
+
+    return List;
+}

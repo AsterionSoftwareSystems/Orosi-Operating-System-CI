@@ -733,14 +733,17 @@ JoinPath(
     _In_ PCSTR Second,
     _In_ PCSTR Third)
 {
-    SIZE_T Length = strlen(First) + strlen(Second) + strlen(Third) + 1;
-    PSTR Path = malloc(Length);
+    SIZE_T FirstLength = strlen(First);
+    SIZE_T SecondLength = strlen(Second);
+    SIZE_T ThirdLength = strlen(Third);
+    PSTR Path = malloc(FirstLength + SecondLength + ThirdLength + 1);
 
     if (Path)
     {
-        strcpy(Path, First);
-        strcat(Path, Second);
-        strcat(Path, Third);
+        memcpy(Path, First, FirstLength);
+        memcpy(Path + FirstLength, Second, SecondLength);
+        memcpy(Path + FirstLength + SecondLength, Third, ThirdLength);
+        Path[FirstLength + SecondLength + ThirdLength] = '\0';
     }
     return Path;
 }
@@ -855,9 +858,9 @@ SearchSpecInDirectories(
             if (Base)
             {
                 memcpy(Base, Start, Length);
-                Base[Length] = '\0';
                 if (Base[Length - 1] != '\\' && Base[Length - 1] != '/' && Base[Length - 1] != ':')
-                    strcat(Base, "\\");
+                    Base[Length++] = '\\';
+                Base[Length] = '\0';
                 SearchSpec(Base, Spec);
                 free(Base);
             }

@@ -96,6 +96,11 @@ LoadAndFormatString(IN HINSTANCE hInstance,
                     OUT LPWSTR *lpTarget,
                     ...);
 
+BOOL
+AclFitsOrReport(IN HWND hWnd,
+                IN DWORD AclSize,
+                IN DWORD AceCount);
+
 LPARAM
 ListViewGetSelectedItemData(IN HWND hwnd);
 

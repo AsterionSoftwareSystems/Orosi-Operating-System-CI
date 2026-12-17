@@ -151,6 +151,7 @@ BEGIN
     IDS_ADV_RESET_CONFIRM "Esto reemplazará los permisos definidos explícitamente en todos los descendientes de este objeto por permisos heredables de %1.\n\n¿Desea continuar?"
     IDS_ADV_SECURITY_TITLE "Seguridad"
     IDS_ADV_RELOAD_FAILED "Los cambios se guardaron, pero no se pudieron volver a leer los permisos, así que se muestran como antes y ya no se pueden cambiar aquí. Cierre esta ventana y vuelva a abrirla.\n\n%1"
+    IDS_ACL_TOO_LARGE "Los cambios realizados crearon una lista de control de acceso que supera el tamaño máximo. Debe quitar aproximadamente %1 entradas de control de acceso para que se puedan guardar los cambios."
     IDS_ADV_APPLIES_0 "Solo esta carpeta"
     1091 "Esta carpeta, subcarpetas y archivos"
     1092 "Esta carpeta y subcarpetas"

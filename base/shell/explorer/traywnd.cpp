@@ -3438,7 +3438,10 @@ ChangePos:
         if (::IsWindow(hWnd) && ::IsWindowVisible(hWnd) && !IsSpecialHWND(hWnd))
         {
             DWORD exStyle = (DWORD)::GetWindowLongPtr(hWnd, GWL_EXSTYLE);
-            if (((exStyle & WS_EX_APPWINDOW) || ::GetWindow(hWnd, GW_OWNER) == NULL) &&
+            HWND hOwner = ::GetWindow(hWnd, GW_OWNER);
+            /* An owned window still gets a button while its owner is hidden, as on Windows */
+            BOOL bOwnerHidden = hOwner == NULL || (!::IsWindowVisible(hOwner) && !(exStyle & WS_EX_NOACTIVATE));
+            if (((exStyle & WS_EX_APPWINDOW) || bOwnerHidden) &&
                 !(exStyle & WS_EX_TOOLWINDOW))
             {
                 return TRUE;

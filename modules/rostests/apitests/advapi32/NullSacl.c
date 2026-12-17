@@ -18,7 +18,7 @@ EnableSecurityPrivilege(VOID)
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &Token))
         return FALSE;
 
-    if (LookupPrivilegeValueW(NULL, SE_SECURITY_NAME, &Privileges.Privileges[0].Luid))
+    if (LookupPrivilegeValueW(NULL, L"SeSecurityPrivilege", &Privileges.Privileges[0].Luid))
     {
         Privileges.PrivilegeCount = 1;
         Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
@@ -35,7 +35,7 @@ START_TEST(NullSacl)
     WCHAR szPath[MAX_PATH], szFile[MAX_PATH];
     PSECURITY_DESCRIPTOR Sd = NULL;
     PACL Sacl = NULL;
-    BOOLEAN SaclPresent = TRUE, Defaulted = TRUE;
+    BOOL SaclPresent = TRUE, Defaulted = TRUE;
     SECURITY_DESCRIPTOR_CONTROL Control = 0;
     DWORD Revision = 0, error;
     HANDLE hFile;

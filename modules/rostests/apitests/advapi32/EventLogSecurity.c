@@ -66,7 +66,7 @@ TestAsAdministrator(VOID)
     /* Reading Security follows SeSecurityPrivilege: an elevated administrator holds it, a filtered one does not */
     SetLastError(0xdeadbeef);
     hLog = OpenEventLogW(NULL, L"Security");
-    if (!TokenHoldsPrivilege(SE_SECURITY_NAME))
+    if (!TokenHoldsPrivilege(L"SeSecurityPrivilege"))
     {
         trace("This token lacks SeSecurityPrivilege (not elevated)\n");
         ok(hLog == NULL, "OpenEventLogW(Security) succeeded without SeSecurityPrivilege\n");

@@ -65,6 +65,135 @@ Quit:
 }
 
 
+/* The Security log is the audit trail: Windows lets only LSA write it and only
+   holders of SeSecurityPrivilege read, clear or back it up */
+static BOOL
+ElfIsSecurityLog(PLOGFILE LogFile)
+{
+    return LogFile != NULL && LogFile->LogName != NULL && !_wcsicmp(LogFile->LogName, L"Security");
+}
+
+/* The caller's token while impersonating it: opened as the caller first, since the service may run
+   as an account the caller's token DACL does not admit (svchost groups run as LocalService) */
+static BOOL
+ElfOpenClientToken(PHANDLE Token)
+{
+    return OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, FALSE, Token) ||
+           OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, Token);
+}
+
+/* Whether the RPC client's token holds a privilege (enabled or not, as Windows checks it here) */
+static BOOL
+ElfClientHasPrivilege(PCWSTR Privilege)
+{
+    HANDLE hToken;
+    LUID Luid;
+    PTOKEN_PRIVILEGES Privileges = NULL;
+    DWORD Size = 0, i;
+    BOOL Held = FALSE;
+
+    if (!LookupPrivilegeValueW(NULL, Privilege, &Luid) ||
+        RpcImpersonateClient(NULL) != RPC_S_OK)
+    {
+        return FALSE;
+    }
+    if (ElfOpenClientToken(&hToken))
+    {
+        GetTokenInformation(hToken, TokenPrivileges, NULL, 0, &Size);
+        Privileges = (Size != 0) ? HeapAlloc(GetProcessHeap(), 0, Size) : NULL;
+        if (Privileges != NULL && GetTokenInformation(hToken, TokenPrivileges, Privileges, Size, &Size))
+        {
+            for (i = 0; i < Privileges->PrivilegeCount && !Held; i++)
+            {
+                Held = Privileges->Privileges[i].Luid.LowPart == Luid.LowPart &&
+                       Privileges->Privileges[i].Luid.HighPart == Luid.HighPart &&
+                       !(Privileges->Privileges[i].Attributes & SE_PRIVILEGE_REMOVED);
+            }
+        }
+        if (Privileges != NULL)
+            HeapFree(GetProcessHeap(), 0, Privileges);
+        CloseHandle(hToken);
+    }
+    RpcRevertToSelf();
+    return Held;
+}
+
+/* Writers of the Security log: LSA, i.e. LocalSystem holding SeAuditPrivilege */
+static BOOL
+ElfClientIsSecurityWriter(VOID)
+{
+    SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
+    PSID SystemSid = NULL;
+    HANDLE hToken;
+    BYTE Buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD Size;
+    BOOL IsSystem = FALSE;
+
+    if (!AllocateAndInitializeSid(&NtAuthority, 1, SECURITY_LOCAL_SYSTEM_RID, 0, 0, 0, 0, 0, 0, 0, &SystemSid))
+        return FALSE;
+    if (RpcImpersonateClient(NULL) == RPC_S_OK)
+    {
+        if (ElfOpenClientToken(&hToken))
+        {
+            if (GetTokenInformation(hToken, TokenUser, Buffer, sizeof(Buffer), &Size))
+                IsSystem = EqualSid(((PTOKEN_USER)Buffer)->User.Sid, SystemSid);
+            CloseHandle(hToken);
+        }
+        RpcRevertToSelf();
+    }
+    FreeSid(SystemSid);
+    return IsSystem && ElfClientHasPrivilege(SE_AUDIT_NAME);
+}
+
+/* Whether the RPC client is an enabled member of a BUILTIN alias (Administrators, Event Log Readers) */
+static BOOL
+ElfClientInAlias(DWORD AliasRid)
+{
+    SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
+    PSID AliasSid = NULL;
+    HANDLE hToken;
+    BOOL Member = FALSE;
+
+    if (!AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, AliasRid, 0, 0, 0, 0, 0, 0, &AliasSid))
+        return FALSE;
+    if (RpcImpersonateClient(NULL) == RPC_S_OK)
+    {
+        if (ElfOpenClientToken(&hToken))
+        {
+            if (!CheckTokenMembership(hToken, AliasSid, &Member))
+                Member = FALSE;
+            CloseHandle(hToken);
+        }
+        RpcRevertToSelf();
+    }
+    FreeSid(AliasSid);
+    return Member;
+}
+
+/*
+ * Win11's Security channel lets Administrators read and clear it and Event Log Readers read it;
+ * SeSecurityPrivilege is the other way in. Group membership is checked as well as the privilege
+ * because a client binding without a QoS gives the service an effective-only token, which
+ * carries the caller's enabled groups but not its disabled privileges.
+ */
+static BOOL
+ElfClientMayReadSecurity(BOOLEAN Clear)
+{
+    return ElfClientInAlias(DOMAIN_ALIAS_RID_ADMINS) ||
+           (!Clear && ElfClientInAlias(DOMAIN_ALIAS_RID_EVENT_LOG_READERS_GROUP)) ||
+           ElfClientHasPrivilege(SE_SECURITY_NAME);
+}
+
+static NTSTATUS
+ElfCheckSecurityLogAccess(PLOGFILE LogFile, BOOLEAN Write)
+{
+    if (!ElfIsSecurityLog(LogFile))
+        return STATUS_SUCCESS;
+    if (Write)
+        return ElfClientIsSecurityWriter() ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
+    return ElfClientMayReadSecurity(FALSE) ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
+}
+
 static NTSTATUS
 ElfCreateEventLogHandle(PLOGHANDLE* LogHandle,
                         PUNICODE_STRING LogName,
@@ -168,6 +297,10 @@ ElfCreateEventLogHandle(PLOGHANDLE* LogHandle,
 
     if (!pLogHandle->LogFile)
         Status = STATUS_UNSUCCESSFUL;
+
+    /* Opening Security to read needs SeSecurityPrivilege; registering a source in it is LSA's */
+    if (NT_SUCCESS(Status))
+        Status = ElfCheckSecurityLogAccess(pLogHandle->LogFile, Create);
 
 Done:
     if (NT_SUCCESS(Status))
@@ -329,6 +462,10 @@ ElfrClearELFW(
     if (pLogHandle->Flags & LOG_HANDLE_BACKUP_FILE)
         return STATUS_INVALID_HANDLE;
 
+    /* Clearing the audit trail needs SeSecurityPrivilege, checked on each call */
+    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientMayReadSecurity(TRUE))
+        return STATUS_PRIVILEGE_NOT_HELD;
+
     return LogfClearFile(pLogHandle->LogFile,
                          (PUNICODE_STRING)BackupFileName);
 }
@@ -349,6 +486,10 @@ ElfrBackupELFW(
     pLogHandle = ElfGetLogHandleEntryByHandle(LogHandle);
     if (!pLogHandle)
         return STATUS_INVALID_HANDLE;
+
+    /* Backing up the audit trail needs SeSecurityPrivilege */
+    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientMayReadSecurity(TRUE))
+        return STATUS_PRIVILEGE_NOT_HELD;
 
     /* The backup file is created as the caller, where the caller may create files */
     if (RpcImpersonateClient(NULL) != RPC_S_OK)
@@ -723,6 +864,10 @@ ElfrIntReportEventW(
     /* Flags must be 0 */
     if (Flags)
         return STATUS_INVALID_PARAMETER;
+
+    /* A handle opened to read Security does not let anyone but LSA write it */
+    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientIsSecurityWriter())
+        return STATUS_ACCESS_DENIED;
 
     /*
      * Validate what the client sent before touching it: bounded counts and

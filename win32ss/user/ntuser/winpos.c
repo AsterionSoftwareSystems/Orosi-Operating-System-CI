@@ -2203,6 +2203,18 @@ WinPosFixupZOrder(WINDOWPOS *WinPos, PWND Wnd)
 // Further troubleshooting in painting.c is required to remove this hack.
 // See CORE-7166 & CORE-15934
 //
+/* Keep cPaintsReady equal to the thread's visible dirty windows across an update-region change. */
+static VOID
+SetUpdateRgnCounted(PWND Wnd, HRGN hrgn)
+{
+   BOOL WasDirty = IntIsWindowDirty(Wnd);
+   Wnd->hrgnUpdate = hrgn;
+   if (!WasDirty && IntIsWindowDirty(Wnd))
+      MsqIncPaintCountQueue(Wnd->head.pti);
+   else if (WasDirty && !IntIsWindowDirty(Wnd))
+      MsqDecPaintCountQueue(Wnd->head.pti);
+}
+
 VOID
 ForceNCPaintErase(PWND Wnd, HRGN hRgn, PREGION pRgn)
 {
@@ -2210,11 +2222,13 @@ ForceNCPaintErase(PWND Wnd, HRGN hRgn, PREGION pRgn)
    PREGION RgnUpdate;
    UINT RgnType;
    BOOL Create = FALSE;
+   HRGN hrgnTemp = NULL;
 
    if (Wnd->hrgnUpdate == NULL)
    {
-       Wnd->hrgnUpdate = NtGdiCreateRectRgn(0, 0, 0, 0);
-       IntGdiSetRegionOwner(Wnd->hrgnUpdate, GDI_OBJ_HMGR_PUBLIC);
+       hrgnTemp = NtGdiCreateRectRgn(0, 0, 0, 0);
+       IntGdiSetRegionOwner(hrgnTemp, GDI_OBJ_HMGR_PUBLIC);
+       SetUpdateRgnCounted(Wnd, hrgnTemp);
        Create = TRUE;
    }
 
@@ -2227,9 +2241,10 @@ ForceNCPaintErase(PWND Wnd, HRGN hRgn, PREGION pRgn)
            REGION_UnlockRgn(RgnUpdate);
            if (RgnType == NULLREGION)
            {
-               IntGdiSetRegionOwner(Wnd->hrgnUpdate, GDI_OBJ_HMGR_POWNED);
-               GreDeleteObject(Wnd->hrgnUpdate);
-               Wnd->hrgnUpdate = NULL;
+               HRGN hrgnOld = Wnd->hrgnUpdate;
+               SetUpdateRgnCounted(Wnd, NULL);
+               IntGdiSetRegionOwner(hrgnOld, GDI_OBJ_HMGR_POWNED);
+               GreDeleteObject(hrgnOld);
                Create = FALSE;
            }
        }
@@ -2252,11 +2267,12 @@ ForceNCPaintErase(PWND Wnd, HRGN hRgn, PREGION pRgn)
       UserReleaseDC(Wnd, hDC, FALSE);
    }
 
-   if (Create)
+   /* Only our own temporary region: BeginPaint in a handler may have consumed it already. */
+   if (Create && Wnd->hrgnUpdate == hrgnTemp)
    {
-      IntGdiSetRegionOwner(Wnd->hrgnUpdate, GDI_OBJ_HMGR_POWNED);
-      GreDeleteObject(Wnd->hrgnUpdate);
-      Wnd->hrgnUpdate = NULL;
+      SetUpdateRgnCounted(Wnd, NULL);
+      IntGdiSetRegionOwner(hrgnTemp, GDI_OBJ_HMGR_POWNED);
+      GreDeleteObject(hrgnTemp);
    }
 }
 

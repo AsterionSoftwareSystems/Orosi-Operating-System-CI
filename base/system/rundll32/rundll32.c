@@ -620,7 +620,7 @@ int WINAPI _tWinMain(
         }
         // Create a window so we can pass a window handle to
         // the dll function; this is required
-        hWindow = CreateWindowEx(0,rundll32_wclass,rundll32_wtitle,0,CW_USEDEFAULT,0,CW_USEDEFAULT,0,0,0,hInstance,0);
+        hWindow = CreateWindowEx(WS_EX_TOOLWINDOW,rundll32_wclass,rundll32_wtitle,0,CW_USEDEFAULT,0,CW_USEDEFAULT,0,0,0,hInstance,0);
 
         if (fnDllWinMainW) {
             // Convert the command-line string to unicode and call the dll function

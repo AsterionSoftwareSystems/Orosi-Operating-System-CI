@@ -523,6 +523,185 @@ Test_FromSid(void)
     }
 }
 
+/* Evaluates Desired against an in-memory SDDL descriptor; returns Reply.Error[0] */
+static DWORD
+CheckSddl(
+    _In_ AUTHZ_CLIENT_CONTEXT_HANDLE Ctx,
+    _In_ LPCWSTR Sddl,
+    _In_ ACCESS_MASK Desired,
+    _Out_ PACCESS_MASK Granted)
+{
+    AUTHZ_ACCESS_REQUEST Request;
+    AUTHZ_ACCESS_REPLY Reply;
+    PSECURITY_DESCRIPTOR SD = NULL;
+    DWORD ReplyError = 0xFFFFFFFF;
+
+    *Granted = 0xFFFFFFFF;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &SD, NULL))
+        return 0xFFFFFFFF;
+
+    ZeroMemory(&Request, sizeof(Request));
+    Request.DesiredAccess = Desired;
+    ZeroMemory(&Reply, sizeof(Reply));
+    Reply.ResultListLength = 1;
+    Reply.GrantedAccessMask = Granted;
+    Reply.Error = &ReplyError;
+
+    ok(AuthzAccessCheck(0, Ctx, &Request, NULL, SD, NULL, 0, &Reply, NULL),
+       "AuthzAccessCheck(%ls) failed, err=%lu\n", Sddl, GetLastError());
+    LocalFree(SD);
+    return ReplyError;
+}
+
+static ULONG
+CurrentIntegrityRid(void)
+{
+    HANDLE Token;
+    BYTE Buffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
+    PTOKEN_MANDATORY_LABEL Label = (PTOKEN_MANDATORY_LABEL)Buffer;
+    DWORD Len;
+    ULONG Rid = SECURITY_MANDATORY_SYSTEM_RID;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
+        return Rid;
+    if (GetTokenInformation(Token, TokenIntegrityLevel, Label, sizeof(Buffer), &Len))
+        Rid = *GetSidSubAuthority(Label->Label.Sid, *GetSidSubAuthorityCount(Label->Label.Sid) - 1);
+    CloseHandle(Token);
+    return Rid;
+}
+
+static void
+Test_InMemory(void)
+{
+    AUTHZ_CLIENT_CONTEXT_HANDLE Ctx, Copy = NULL, RestrictedCtx = NULL;
+    SID_IDENTIFIER_AUTHORITY WorldAuthority = SECURITY_WORLD_SID_AUTHORITY;
+    SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
+    PSID World = NULL, Admins = NULL;
+    SID_AND_ATTRIBUTES Restrict;
+    HANDLE Token, Restricted;
+    ACCESS_MASK Granted;
+    BOOL IsAdmin = FALSE;
+    PVOID Churn[16];
+    DWORD Error;
+    LUID ZeroLuid = { 0, 0 };
+    WCHAR Sddl[256];
+    LPWSTR SidStr = NULL;
+    BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
+    DWORD SidLen = sizeof(SidBuffer);
+    int i;
+
+    Ctx = ContextFromCurrentToken();
+    if (!Ctx)
+    {
+        skip("no client context\n");
+        return;
+    }
+
+    /* A denied evaluation still succeeds and reports the result per entry */
+    Error = CheckSddl(Ctx, L"D:", FILE_GENERIC_READ & ~SYNCHRONIZE, &Granted);
+    ok(Error == ERROR_ACCESS_DENIED, "empty DACL: expected ACCESS_DENIED got %lu\n", Error);
+    ok(Granted == 0, "empty DACL: granted=0x%08lx\n", Granted);
+    Error = CheckSddl(Ctx, L"D:", MAXIMUM_ALLOWED, &Granted);
+    ok(Error == ERROR_ACCESS_DENIED, "empty DACL max: expected ACCESS_DENIED got %lu\n", Error);
+
+    /* No-write-up from a System label, read still allowed */
+    if (CurrentIntegrityRid() < SECURITY_MANDATORY_SYSTEM_RID)
+    {
+        Error = CheckSddl(Ctx, L"D:(A;;FA;;;WD)S:(ML;;NW;;;SI)", FILE_WRITE_DATA, &Granted);
+        ok(Error == ERROR_ACCESS_DENIED, "label write: expected ACCESS_DENIED got %lu\n", Error);
+        Error = CheckSddl(Ctx, L"D:(A;;FA;;;WD)S:(ML;;NW;;;SI)", FILE_READ_DATA, &Granted);
+        ok(Error == ERROR_SUCCESS, "label read: err=%lu\n", Error);
+        Error = CheckSddl(Ctx, L"D:(A;;FA;;;WD)S:(ML;;NW;;;SI)", MAXIMUM_ALLOWED, &Granted);
+        ok(Error == ERROR_SUCCESS && !(Granted & (FILE_WRITE_DATA | DELETE | WRITE_DAC)) && (Granted & FILE_READ_DATA),
+           "label max: err=%lu granted=0x%08lx\n", Error, Granted);
+    }
+    else
+    {
+        skip("the test runs at System integrity\n");
+    }
+
+    /* Object ACEs scoped to an object type never apply without a type list */
+    Error = CheckSddl(Ctx, L"D:(OA;;FA;bf967aba-0de6-11d0-a285-00aa003049e2;;WD)", FILE_READ_DATA, &Granted);
+    if (Error != 0xFFFFFFFF)
+        ok(Error == ERROR_ACCESS_DENIED, "typed object ACE: expected ACCESS_DENIED got %lu\n", Error);
+    else
+        skip("SDDL object ACEs are not supported\n");
+
+    /* An owning group gets the implicit owner rights */
+    AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
+                             0, 0, 0, 0, 0, 0, &Admins);
+    if (Admins && CheckTokenMembership(NULL, Admins, &IsAdmin) && IsAdmin)
+    {
+        Error = CheckSddl(Ctx, L"O:BAD:(A;;FR;;;WD)", READ_CONTROL | WRITE_DAC, &Granted);
+        ok(Error == ERROR_SUCCESS, "owning group: err=%lu\n", Error);
+    }
+    else
+    {
+        skip("not a member of Administrators\n");
+    }
+
+    /* A copied context owns its groups after the source is freed */
+    ok(AuthzInitializeContextFromAuthzContext(0, Ctx, NULL, ZeroLuid, NULL, &Copy),
+       "AuthzInitializeContextFromAuthzContext failed, err=%lu\n", GetLastError());
+    AuthzFreeContext(Ctx);
+    Ctx = NULL;
+    for (i = 0; i < ARRAYSIZE(Churn); i++)
+    {
+        Churn[i] = LocalAlloc(LMEM_FIXED, 512);
+        if (Churn[i])
+            FillMemory(Churn[i], 512, 0xCC);
+    }
+    if (Copy)
+    {
+        Error = CheckSddl(Copy, L"D:(A;;FR;;;WD)", FILE_READ_DATA, &Granted);
+        ok(Error == ERROR_SUCCESS, "copied context: err=%lu\n", Error);
+        AuthzFreeContext(Copy);
+    }
+    for (i = 0; i < ARRAYSIZE(Churn); i++)
+        LocalFree(Churn[i]);
+
+    /* A restricted token gets only what both the normal and the restricted SIDs allow */
+    AllocateAndInitializeSid(&WorldAuthority, 1, SECURITY_WORLD_RID, 0, 0, 0, 0, 0, 0, 0, &World);
+    if (World && GetCurrentUserSid((PSID)SidBuffer, &SidLen) &&
+        ConvertSidToStringSidW((PSID)SidBuffer, &SidStr) &&
+        OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &Token))
+    {
+        Restrict.Sid = World;
+        Restrict.Attributes = 0;
+        if (CreateRestrictedToken(Token, 0, 0, NULL, 0, NULL, 1, &Restrict, &Restricted))
+        {
+            AuthzInitializeContextFromToken(0, Restricted, ResMan, NULL, ZeroLuid, NULL, &RestrictedCtx);
+            ok(RestrictedCtx != NULL, "context from restricted token failed, err=%lu\n", GetLastError());
+            if (RestrictedCtx)
+            {
+                swprintf(Sddl, _countof(Sddl), L"D:(A;;FA;;;%s)(A;;FR;;;WD)", SidStr);
+                Error = CheckSddl(RestrictedCtx, Sddl, FILE_READ_DATA, &Granted);
+                ok(Error == ERROR_SUCCESS, "restricted read: err=%lu\n", Error);
+                Error = CheckSddl(RestrictedCtx, Sddl, FILE_WRITE_DATA, &Granted);
+                ok(Error == ERROR_ACCESS_DENIED, "restricted write: expected ACCESS_DENIED got %lu\n", Error);
+                AuthzFreeContext(RestrictedCtx);
+            }
+            CloseHandle(Restricted);
+        }
+        else
+        {
+            skip("CreateRestrictedToken failed, err=%lu\n", GetLastError());
+        }
+        CloseHandle(Token);
+    }
+    else
+    {
+        skip("no restricted token setup\n");
+    }
+
+    if (SidStr)
+        LocalFree(SidStr);
+    if (World)
+        FreeSid(World);
+    if (Admins)
+        FreeSid(Admins);
+}
+
 START_TEST(AccessCheck)
 {
     WCHAR Temp[MAX_PATH];
@@ -560,6 +739,7 @@ START_TEST(AccessCheck)
     Test_GroupAndInherited();
     Test_PrivilegeAndIntegrity();
     Test_FromSid();
+    Test_InMemory();
 
     AuthzFreeResourceManager(ResMan);
 }

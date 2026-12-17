@@ -431,7 +431,7 @@ void AddOrUpdateHwnd(HWND hWnd, WCHAR *szTitle, HICON hIcon, BOOL bHung)
             /* Update the structure */
             pAPLI->hIcon = hIcon;
             pAPLI->bHung = bHung;
-            wcscpy(pAPLI->szTitle, szTitle);
+            StringCchCopyW(pAPLI->szTitle, _countof(pAPLI->szTitle), szTitle);
 
             /* Update the image list */
             ImageList_ReplaceIcon(hImageListLarge, item.iItem, hIcon);
@@ -450,7 +450,7 @@ void AddOrUpdateHwnd(HWND hWnd, WCHAR *szTitle, HICON hIcon, BOOL bHung)
         pAPLI->hWnd = hWnd;
         pAPLI->hIcon = hIcon;
         pAPLI->bHung = bHung;
-        wcscpy(pAPLI->szTitle, szTitle);
+        StringCchCopyW(pAPLI->szTitle, _countof(pAPLI->szTitle), szTitle);
 
         /* Add the item to the list */
         memset(&item, 0, sizeof(LV_ITEM));

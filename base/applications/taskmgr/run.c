@@ -26,7 +26,7 @@ void TaskManager_OnFileNew(void)
         if (cchEnv == 0 || cchEnv > _countof(szComSpec))
         {
             /* Couldn't get the environment variable, default to cmd.exe */
-            wcscpy(szComSpec, fallbackCmd);
+            StringCchCopyW(szComSpec, _countof(szComSpec), fallbackCmd);
         }
         BOOL result = CreateProcessW(NULL,
                                      szComSpec,

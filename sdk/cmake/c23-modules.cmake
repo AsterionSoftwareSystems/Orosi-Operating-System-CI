@@ -1,6 +1,7 @@
 set(OROSI_C23_MODULES
     access
     appwiz
+    attrib
     autoplay
     autoplaycpl
     chcp

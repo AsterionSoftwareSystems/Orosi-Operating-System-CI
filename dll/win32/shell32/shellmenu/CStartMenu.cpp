@@ -612,8 +612,9 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
     HRESULT hr;
     CComPtr<IShellFolder> psf;
 
-    LPITEMIDLIST pidlProgramsAbsolute;
-    LPITEMIDLIST pidlPrograms;
+    /* Freed on every return path; pidlPrograms is detached once the callback owns it */
+    CComHeapPtr<ITEMIDLIST> pidlProgramsAbsolute;
+    CComHeapPtr<ITEMIDLIST> pidlPrograms;
     CComPtr<IShellFolder> psfPrograms;
 
     hr = CMenuBand_CreateInstance(IID_PPV_ARG(IShellMenu, &pShellMenu));
@@ -669,7 +670,7 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
             return hr;
 
         StrRetToBuf(&str, pcidlPrograms, szDisplayName, _countof(szDisplayName));
-        ILFree(pidlProgramsAbsolute);
+        pidlProgramsAbsolute.Free();
 
         /* We got the display name from the fs folder and we parse it with the merged folder here */
         hr = psf->ParseDisplayName(NULL, NULL, szDisplayName, NULL, &pidlPrograms, NULL);
@@ -681,7 +682,7 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
     if (FAILED_UNEXPECTEDLY(hr))
         return hr;
 
-    hr = pCallback->_SetProgramsFolder(psfPrograms, pidlPrograms);
+    hr = pCallback->_SetProgramsFolder(psfPrograms, pidlPrograms.Detach());
     if (FAILED_UNEXPECTEDLY(hr))
         return hr;
 

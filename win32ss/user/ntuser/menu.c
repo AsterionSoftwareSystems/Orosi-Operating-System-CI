@@ -320,11 +320,12 @@ BOOL IntDestroyMenu( PMENU pMenu, BOOL bRecurse)
            }
 
            /* Remove Item submenu */
-           if (bRecurse && SubMenu)//VerifyMenu(SubMenu))
+           if (SubMenu)//VerifyMenu(SubMenu))
            {
               /* Release submenu since it was referenced when inserted */
               IntReleaseMenuObject(SubMenu);
-              IntDestroyMenuObject(SubMenu, bRecurse);
+              if (bRecurse)
+                 IntDestroyMenuObject(SubMenu, bRecurse);
            }
        }
        /* Free the Item */
@@ -851,6 +852,8 @@ IntCloneMenuItems(PMENU Destination, PMENU Source)
       NewMenuItem->fState = MenuItem->fState;
       NewMenuItem->wID = MenuItem->wID;
       NewMenuItem->spSubMenu = MenuItem->spSubMenu;
+      if (NewMenuItem->spSubMenu)
+         UserReferenceObject(NewMenuItem->spSubMenu); /* the clone's own insertion reference */
       NewMenuItem->hbmpChecked = MenuItem->hbmpChecked;
       NewMenuItem->hbmpUnchecked = MenuItem->hbmpUnchecked;
       NewMenuItem->dwItemData = MenuItem->dwItemData;

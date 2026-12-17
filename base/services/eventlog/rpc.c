@@ -145,6 +145,45 @@ ElfClientIsSecurityWriter(VOID)
     return IsSystem && ElfClientHasPrivilege(SE_AUDIT_NAME);
 }
 
+/* Whether the RPC client is an enabled member of a BUILTIN alias (Administrators, Event Log Readers) */
+static BOOL
+ElfClientInAlias(DWORD AliasRid)
+{
+    SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
+    PSID AliasSid = NULL;
+    HANDLE hToken;
+    BOOL Member = FALSE;
+
+    if (!AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, AliasRid, 0, 0, 0, 0, 0, 0, &AliasSid))
+        return FALSE;
+    if (RpcImpersonateClient(NULL) == RPC_S_OK)
+    {
+        if (ElfOpenClientToken(&hToken))
+        {
+            if (!CheckTokenMembership(hToken, AliasSid, &Member))
+                Member = FALSE;
+            CloseHandle(hToken);
+        }
+        RpcRevertToSelf();
+    }
+    FreeSid(AliasSid);
+    return Member;
+}
+
+/*
+ * Win11's Security channel lets Administrators read and clear it and Event Log Readers read it;
+ * SeSecurityPrivilege is the other way in. Group membership is checked as well as the privilege
+ * because a client binding without a QoS gives the service an effective-only token, which
+ * carries the caller's enabled groups but not its disabled privileges.
+ */
+static BOOL
+ElfClientMayReadSecurity(BOOLEAN Clear)
+{
+    return ElfClientInAlias(DOMAIN_ALIAS_RID_ADMINS) ||
+           (!Clear && ElfClientInAlias(DOMAIN_ALIAS_RID_EVENT_LOG_READERS_GROUP)) ||
+           ElfClientHasPrivilege(SE_SECURITY_NAME);
+}
+
 static NTSTATUS
 ElfCheckSecurityLogAccess(PLOGFILE LogFile, BOOLEAN Write)
 {
@@ -152,7 +191,7 @@ ElfCheckSecurityLogAccess(PLOGFILE LogFile, BOOLEAN Write)
         return STATUS_SUCCESS;
     if (Write)
         return ElfClientIsSecurityWriter() ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
-    return ElfClientHasPrivilege(SE_SECURITY_NAME) ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
+    return ElfClientMayReadSecurity(FALSE) ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
 }
 
 static NTSTATUS
@@ -424,7 +463,7 @@ ElfrClearELFW(
         return STATUS_INVALID_HANDLE;
 
     /* Clearing the audit trail needs SeSecurityPrivilege, checked on each call */
-    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientHasPrivilege(SE_SECURITY_NAME))
+    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientMayReadSecurity(TRUE))
         return STATUS_PRIVILEGE_NOT_HELD;
 
     return LogfClearFile(pLogHandle->LogFile,
@@ -449,7 +488,7 @@ ElfrBackupELFW(
         return STATUS_INVALID_HANDLE;
 
     /* Backing up the audit trail needs SeSecurityPrivilege */
-    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientHasPrivilege(SE_SECURITY_NAME))
+    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientMayReadSecurity(TRUE))
         return STATUS_PRIVILEGE_NOT_HELD;
 
     /* The backup file is created as the caller, where the caller may create files */

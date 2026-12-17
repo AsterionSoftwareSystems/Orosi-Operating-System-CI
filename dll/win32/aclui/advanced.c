@@ -1978,6 +1978,38 @@ AdvShowPage(IN PADV_DIALOG ad,
     }
 }
 
+/* the dialog of the running Advanced box and its keyboard hook (the box is modal, one per thread at a time) */
+static PADV_DIALOG AdvKeyDialog;
+static HHOOK AdvKeyHook;
+
+/* Ctrl+Tab / Ctrl+PgDn and Ctrl+Shift+Tab / Ctrl+PgUp switch tabs, as on a property sheet */
+static LRESULT CALLBACK
+AdvKeyFilter(IN INT Code,
+             IN WPARAM wParam,
+             IN LPARAM lParam)
+{
+    PMSG Msg = (PMSG)lParam;
+    PADV_DIALOG ad = AdvKeyDialog;
+
+    if (Code == MSGF_DIALOGBOX && ad != NULL && ad->hDlg != NULL && Msg->message == WM_KEYDOWN &&
+        (Msg->wParam == VK_TAB || Msg->wParam == VK_NEXT || Msg->wParam == VK_PRIOR) &&
+        GetKeyState(VK_CONTROL) < 0 && (Msg->hwnd == ad->hDlg || IsChild(ad->hDlg, Msg->hwnd)))
+    {
+        INT Count = TabCtrl_GetItemCount(ad->hTab);
+        INT Page = TabCtrl_GetCurSel(ad->hTab);
+        BOOL Back = (Msg->wParam == VK_PRIOR) || (Msg->wParam == VK_TAB && GetKeyState(VK_SHIFT) < 0);
+
+        if (Count > 0)
+        {
+            Page = (Page + (Back ? Count - 1 : 1)) % Count;
+            TabCtrl_SetCurSel(ad->hTab, Page);
+            AdvShowPage(ad, Page);
+        }
+        return TRUE;
+    }
+    return CallNextHookEx(AdvKeyHook, Code, wParam, lParam);
+}
+
 /* the Name row is for objects shown from a property sheet (files, folders); a dialog
    opened by EditSecurity (registry keys) starts with the owner, as on Windows */
 static VOID
@@ -2260,8 +2292,19 @@ ShowAdvancedSecurityInContext(IN PSECURITY_PAGE sp)
         }
     }
 
-    DialogBoxParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADVANCED), GetParent(sp->hWnd),
-                    AdvancedDlgProc, (LPARAM)&ad);
+    {
+        PADV_DIALOG PrevDialog = AdvKeyDialog;
+        HHOOK PrevHook = AdvKeyHook;
+
+        AdvKeyDialog = &ad;
+        AdvKeyHook = SetWindowsHookExW(WH_MSGFILTER, AdvKeyFilter, NULL, GetCurrentThreadId());
+        DialogBoxParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADVANCED), GetParent(sp->hWnd),
+                        AdvancedDlgProc, (LPARAM)&ad);
+        if (AdvKeyHook != NULL)
+            UnhookWindowsHookEx(AdvKeyHook);
+        AdvKeyDialog = PrevDialog;
+        AdvKeyHook = PrevHook;
+    }
 
     AdvFreeEntries(&ad);
     if (ad.Entries != NULL)

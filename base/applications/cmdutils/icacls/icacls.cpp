@@ -909,7 +909,7 @@ void RestoreObject(const std::wstring& Name, const std::wstring& Sddl)
     std::vector<BYTE> Acl;
     if (Dacl && (Acl = SubstituteAcl(Dacl)).empty())
     {
-        Fail(Name, ERROR_INVALID_ACL);
+        Fail(Name, ERROR_INVALID_DATA);
         return;
     }
 

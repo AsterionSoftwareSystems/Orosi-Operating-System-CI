@@ -33,6 +33,7 @@ list(APPEND SOURCE
     LogonUserNetwork.c
     LogonUserRestriction.c
     IsTextUnicode.c
+    LabelInheritance.c
     LocalSystemPrivileges.c
     LockServiceDatabase.c
     LookupAccountName.c

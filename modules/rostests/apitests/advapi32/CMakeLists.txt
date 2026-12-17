@@ -4,6 +4,7 @@ add_rpc_files(client ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/seclogon.idl)
 
 list(APPEND SOURCE
     BcdStoreAccess.c
+    AclCanonical.c
     AddMandatoryAce.c
     ControlServiceEx.c
     ServiceSidInfo.c
@@ -33,6 +34,8 @@ list(APPEND SOURCE
     LogonUserNetwork.c
     LogonUserRestriction.c
     IsTextUnicode.c
+    DaclProtection.c
+    LabelInheritance.c
     LocalSystemPrivileges.c
     LockServiceDatabase.c
     LookupAccountName.c
@@ -64,6 +67,7 @@ list(APPEND SOURCE
     SaferIdentifyLevel.c
     SaferLevels.c
     SaferRules.c
+    SddlMandatoryLabel.c
     SddlNullAcl.c
     SechostTraceForward.c
     SeclogonCaller.c

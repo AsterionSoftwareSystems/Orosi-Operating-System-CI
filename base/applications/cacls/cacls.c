@@ -547,7 +547,7 @@ GetPathOfFile(LPTSTR FilePath, LPCTSTR pszFiles)
             /* a bare drive letter names the volume root; asking
              * GetFullPathName for it would return the drive's current
              * directory instead */
-            StringCchCat(FilePath, _countof(FilePath), _T("\\"));
+            StringCchCat(FilePath, MAX_PATH, _T("\\"));
         }
         else
         {
@@ -572,7 +572,7 @@ GetPathOfFile(LPTSTR FilePath, LPCTSTR pszFiles)
         return FALSE;
     }
 
-    AddBackslash(FilePath);
+    AddBackslash(FilePath, _countof(FilePath));
     return TRUE;
 }
 
@@ -591,7 +591,7 @@ PrintDaclsRecursive(LPCTSTR pszDir)
         return FALSE;
     }
     StringCchCopy(SearchPath, _countof(SearchPath), pszDir);
-    AddBackslash(SearchPath);
+    AddBackslash(SearchPath, _countof(SearchPath));
     StringCchCat(SearchPath, _countof(SearchPath), _T("*"));
 
     hFind = FindFirstFile(SearchPath, &FindData);
@@ -612,7 +612,7 @@ PrintDaclsRecursive(LPCTSTR pszDir)
         if (_tcslen(pszDir) + _tcslen(FindData.cFileName) + 2 > MAX_PATH)
             continue;
         StringCchCopy(ChildPath, _countof(ChildPath), pszDir);
-        AddBackslash(ChildPath);
+        AddBackslash(ChildPath, _countof(ChildPath));
         StringCchCat(ChildPath, _countof(ChildPath), FindData.cFileName);
 
         if (!PrintDaclOfPath(ChildPath))
@@ -1055,7 +1055,7 @@ ChangeDaclsInDir(LPCTSTR pszDir, LPCTSTR pszPattern)
     if (_tcslen(pszDir) + _tcslen(pszPattern) + 2 > MAX_PATH)
         return ERROR_FILENAME_EXCED_RANGE;
     StringCchCopy(SearchPath, _countof(SearchPath), pszDir);
-    AddBackslash(SearchPath);
+    AddBackslash(SearchPath, _countof(SearchPath));
     StringCchCat(SearchPath, _countof(SearchPath), pszPattern);
 
     hFind = FindFirstFile(SearchPath, &FindData);
@@ -1073,7 +1073,7 @@ ChangeDaclsInDir(LPCTSTR pszDir, LPCTSTR pszPattern)
         if (_tcslen(pszDir) + _tcslen(FindData.cFileName) + 2 > MAX_PATH)
             continue;
         StringCchCopy(ChildPath, _countof(ChildPath), pszDir);
-        AddBackslash(ChildPath);
+        AddBackslash(ChildPath, _countof(ChildPath));
         StringCchCat(ChildPath, _countof(ChildPath), FindData.cFileName);
 
         if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)

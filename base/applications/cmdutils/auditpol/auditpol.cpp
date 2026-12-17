@@ -952,6 +952,9 @@ int CommandRestore(const std::vector<Switch>& Switches)
             OptionValues.push_back({ Item, Fields[6] == L"1" });
             continue;
         }
+        /* Win11 adds rows for its global resource SACLs, which this system does not keep */
+        if (Fields[3].empty() && (Fields[2] == L"FileGlobalSacl" || Fields[2] == L"RegistryGlobalSacl"))
+            continue;
         std::vector<Selection> One;
         if (!SelectSubCategories(Model, Fields[3], One) || Fields[6].size() != 1 || Fields[6][0] < L'0' || Fields[6][0] > L'3')
             return Fail(ERROR_INVALID_DATA);

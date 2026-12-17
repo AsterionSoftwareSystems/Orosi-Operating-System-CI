@@ -41,6 +41,7 @@ list(APPEND SOURCE
     LookupAccountSid.c
     MachineGuid.c
     NotifyBootConfigStatus.c
+    NullSacl.c
     WindowsVersionValues.c
     OpenTrace.c
     PrivilegeNames.c

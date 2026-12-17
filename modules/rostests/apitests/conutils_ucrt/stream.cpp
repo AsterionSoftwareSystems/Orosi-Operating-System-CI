@@ -21,7 +21,7 @@ START_TEST(stream)
 
     ok(CreatePipe(&hRead, &hWrite, NULL, 0), "CreatePipe failed\n");
     ok(ConStreamInit(StdOut, hWrite, UTF8Text, INVALID_CP), "ConStreamInit failed\n");
-    ConPuts(StdOut, L"café ");
+    ConPuts(StdOut, L"caf\xE9 ");
     ConPrintf(StdOut, L"%d-%s", 42, L"ok");
     CloseHandle(hWrite);
 

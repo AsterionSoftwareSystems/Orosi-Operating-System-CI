@@ -126,7 +126,7 @@ jobs:
       run: |
         echo "CCACHE_BASEDIR=${{github.workspace}}" >> $GITHUB_ENV
         echo "CCACHE_DIR=${{github.workspace}}/ccache" >> $GITHUB_ENV
-        echo "CCACHE_MAXSIZE=2G" >> $GITHUB_ENV
+        echo "CCACHE_MAXSIZE=5G" >> $GITHUB_ENV
         echo "CCACHE_SLOPPINESS=time_macros" >> $GITHUB_ENV
 
     - name: Allocate the Leeway Build Identity
@@ -187,10 +187,10 @@ jobs:
         ninja -C ${{steps.configure.outputs.outdir}} submodules
 
     - name: Build images
-      timeout-minutes: 170
+      timeout-minutes: 120
       run: |
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
-        ninja -C ${{steps.configure.outputs.outdir}} bootcd liberntimg liberntvhd -k0
+        ninja -C ${{steps.configure.outputs.outdir}} -j$(nproc) bootcd liberntimg liberntvhd -k0
 
     - name: Check the LRM-RS kernel exports (special pool routed through Rust)
       if: ${{ env.LRM_RS == 'ON' }}

@@ -55,7 +55,6 @@ SetDaclFromSddl(
     _In_ LPCWSTR Path,
     _In_ LPCWSTR SddlDacl)
 {
-    WCHAR Sddl[512];
     PSECURITY_DESCRIPTOR SD = NULL;
     BOOL Ok;
 

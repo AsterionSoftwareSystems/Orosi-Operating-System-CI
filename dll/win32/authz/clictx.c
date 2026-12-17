@@ -191,7 +191,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
             case AuthzContextInfoGroupsSids:
             {
                         DWORD SizeNeeded = (ClientCtx->Groups != NULL
-                                              ? FIELD_OFFSET(TOKEN_GROUPS, Privileges[ClientCtx->Groups->PrivilegeCount])
+                                              ? FIELD_OFFSET(TOKEN_GROUPS, Groups[ClientCtx->Groups->GroupCount])
                                               : 0);
                         *pSizeRequired = SizeNeeded;
                         if (BufferSize < SizeNeeded || Buffer == NULL)
@@ -203,7 +203,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
                             if (SizeNeeded != 0)
                                 CopyMemory(Buffer, ClientCtx->Groups, SizeNeeded);
                             else
-                                ((TOKEN_GROUPS)Buffer)->GroupCount = 0;
+                                ((PTOKEN_GROUPS)Buffer)->GroupCount = 0;
                             Ret = TRUE;
                         }
                         break;
@@ -212,7 +212,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
             case AuthzContextInfoRestrictedSids:
             {
                         DWORD SizeNeeded = (ClientCtx->RestrictedSids != NULL
-                                              ? FIELD_OFFSET(TOKEN_GROUPS, Privileges[ClientCtx->RestrictedSids->PrivilegeCount])
+                                              ? FIELD_OFFSET(TOKEN_GROUPS, Groups[ClientCtx->RestrictedSids->GroupCount])
                                               : 0);
                         *pSizeRequired = SizeNeeded;
                         if (BufferSize < SizeNeeded || Buffer == NULL)
@@ -224,7 +224,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
                             if (SizeNeeded != 0)
                                 CopyMemory(Buffer, ClientCtx->RestrictedSids, SizeNeeded);
                             else
-                                ((TOKEN_GROUPS)Buffer)->GroupCount = 0;
+                                ((PTOKEN_GROUPS)Buffer)->GroupCount = 0;
                             Ret = TRUE;
                         }
                         break;
@@ -245,7 +245,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
                             if (SizeNeeded != 0)
                                 CopyMemory(Buffer, ClientCtx->Privileges, SizeNeeded);
                             else
-                                ((TOKEN_PRIVILEGES)Buffer)->PrivilegeCount = 0;
+                                ((PTOKEN_PRIVILEGES)Buffer)->PrivilegeCount = 0;
                             Ret = TRUE;
                         }
                         break;

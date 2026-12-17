@@ -77,6 +77,7 @@
 
 #include <stdio.h>
 #include <stdlib.h> // EXIT_SUCCESS, EXIT_FAILURE
+#include <errno.h>
 
 #include <windef.h>
 #include <winbase.h>
@@ -258,7 +259,7 @@ Quit:
 
 static BOOL
 CheckLogOrSourceExistence(
-    IN PCWSTR UNCServerName OPTIONAL,
+    [[maybe_unused]] IN PCWSTR UNCServerName OPTIONAL,
     IN PCWSTR EventLogName,
     IN PCWSTR EventLogSource,
     IN BOOL   AllowAppSources OPTIONAL)
@@ -279,12 +280,14 @@ CheckLogOrSourceExistence(
 
     BOOL LogNameValid, LogSourceValid;
     BOOL FoundLog = FALSE, FoundSource = FALSE;
-    BOOL SourceAlreadyExists = FALSE, SourceCreated = FALSE, IsCustomSource = FALSE;
+    BOOL SourceAlreadyExists = FALSE, IsCustomSource = FALSE;
+    /* FIXME: SourceCreated will be consumed once creation reports back. */
+    [[maybe_unused]] BOOL SourceCreated = FALSE;
 
     WCHAR LogName[MAX_KEY_LENGTH];    // Current event log being tested for.
     WCHAR LogNameErr[MAX_KEY_LENGTH]; // Event log in which the source already exists.
 
-    UNREFERENCED_PARAMETER(UNCServerName); // FIXME: Use remote server if needed!
+    /* FIXME: Use the remote server once remote logs are supported. */
 
     LogNameValid   = (EventLogName && *EventLogName);
     LogSourceValid = (EventLogSource && *EventLogSource);
@@ -539,10 +542,6 @@ CheckLogOrSourceExistence(
      */
 Finalize:
     lRet = ERROR_SUCCESS; // but do not set Success to TRUE yet.
-
-    // FIXME: Shut up a GCC warning/error about 'SourceCreated' being unused.
-    // We will use it later on.
-    UNREFERENCED_PARAMETER(SourceCreated);
 
     /*
      * The source does not exist (SourceCreated == FALSE), create it.
@@ -915,17 +914,19 @@ DoParse(
                 case TYPE_U32:
                 {
                     PWCHAR pszNext = NULL;
+                    ULONG ulValue;
 
                     /* The number is specified in base 10 */
-                    // NOTE: We might use '0' so that the base is automatically determined.
-                    *(ULONG*)Options[Option].Value = wcstoul(argv[i], &pszNext, 10);
-                    if (*pszNext)
+                    errno = 0;
+                    ulValue = wcstoul(argv[i], &pszNext, 10);
+                    if (*pszNext || errno == ERANGE)
                     {
-                        /* The value is not a valid numeric value and is not allowed */
+                        /* Not a valid numeric value, or one outside the ULONG range */
                         if (PrintErrorFunc)
                             PrintErrorFunc(InvalidValue, argv[i], OptionStr);
                         return FALSE;
                     }
+                    *(ULONG*)Options[Option].Value = ulValue;
                     break;
                 }
 

@@ -115,14 +115,7 @@ int main(int argc, char **argv)
                 {
                     char *endptr;
                     long colval = strtol(cp + 1, &endptr, 10);
-                    if (endptr != cp + 1 && *endptr == '\0')
-                    {
-                        sortcol = (colval > 0) ? colval - 1 : 0;
-                    }
-                    else
-                    {
-                        sortcol = 0;
-                    }
+                    sortcol = (endptr != cp + 1 && colval > 0) ? colval - 1 : 0;
                     break;
                 }
 

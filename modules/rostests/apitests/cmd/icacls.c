@@ -452,18 +452,17 @@ static void TestVerbs(void)
     RemoveDirectoryA(Dir);
 }
 
-/* Reads the label ACEs of a file: count, and RID/mask/flags of the first */
+/* Reads the label ACEs of a file the way icacls does: count, and RID/mask/flags of the first */
 static ULONG FindLabel(const char *Path, DWORD *Rid, ACCESS_MASK *Mask, BYTE *Flags)
 {
-    BYTE Buffer[1024];
-    DWORD Needed, i;
+    PSECURITY_DESCRIPTOR Descriptor = NULL;
     PACL Sacl = NULL;
-    BOOL Present, Defaulted;
+    DWORD i;
     ULONG Count = 0;
 
     *Rid = 0; *Mask = 0; *Flags = 0;
-    if (!GetFileSecurityA(Path, LABEL_SECURITY_INFORMATION, Buffer, sizeof(Buffer), &Needed) ||
-        !GetSecurityDescriptorSacl(Buffer, &Present, &Sacl, &Defaulted))
+    if (GetNamedSecurityInfoA(Path, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION,
+                              NULL, NULL, NULL, &Sacl, &Descriptor) != ERROR_SUCCESS)
         return 0;
     for (i = 0; Sacl && i < Sacl->AceCount; i++)
     {
@@ -477,6 +476,7 @@ static ULONG FindLabel(const char *Path, DWORD *Rid, ACCESS_MASK *Mask, BYTE *Fl
             *Flags = Ace->Header.AceFlags;
         }
     }
+    LocalFree(Descriptor);
     return Count;
 }
 

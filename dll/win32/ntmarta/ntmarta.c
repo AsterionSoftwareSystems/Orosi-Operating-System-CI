@@ -3484,7 +3484,8 @@ static DWORD
 AccpTreeQuery(ACCP_TREE_CONTEXT *Context, HANDLE Handle, PSECURITY_DESCRIPTOR *Descriptor)
 {
     SECURITY_INFORMATION Information = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-        (Context->Information & (DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION));
+        (Context->Information & (DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION |
+                                 LABEL_SECURITY_INFORMATION));
     if (Context->Type == SE_REGISTRY_KEY)
         return AccpQueryRegistrySecurity(Handle, Information, Descriptor);
     return RtlNtStatusToDosError(AccpQueryFileSecurity(Handle, Information, Descriptor));
@@ -3586,7 +3587,8 @@ AccpTreeApply(ACCP_TREE_CONTEXT *Context, PACCP_TREE_FRAME Frame,
         }
     }
     else Creator.Control |= SE_DACL_PROTECTED;
-    if (Information & SACL_SECURITY_INFORMATION)
+    /* A label-only request walks like a SACL; the label part is all the query and set touch */
+    if (Information & (SACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION))
     {
         Flags |= SEF_SACL_AUTO_INHERIT;
         if (Root) Creator.Sacl = Context->Sacl;
@@ -3598,7 +3600,7 @@ AccpTreeApply(ACCP_TREE_CONTEXT *Context, PACCP_TREE_FRAME Frame,
         }
         if (Root && (Information & PROTECTED_SACL_SECURITY_INFORMATION))
             Creator.Control |= SE_SACL_PROTECTED;
-        else
+        else if (Information & SACL_SECURITY_INFORMATION)
         {
             Information &= ~PROTECTED_SACL_SECURITY_INFORMATION;
             Information |= UNPROTECTED_SACL_SECURITY_INFORMATION;
@@ -4033,7 +4035,7 @@ TreeSetNamedSecurityInfoW(LPWSTR Name, SE_OBJECT_TYPE ObjectType,
     SECURITY_INFORMATION Supported = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
         DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION |
         UNPROTECTED_DACL_SECURITY_INFORMATION | PROTECTED_SACL_SECURITY_INFORMATION |
-        UNPROTECTED_SACL_SECURITY_INFORMATION;
+        UNPROTECTED_SACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
 
     if (!Name || !*Name || Action < TREE_SEC_INFO_SET || Action > TREE_SEC_INFO_RESET_KEEP_EXPLICIT ||
         Setting < ProgressInvokeNever || Setting > ProgressInvokePrePostError)
@@ -4043,7 +4045,8 @@ TreeSetNamedSecurityInfoW(LPWSTR Name, SE_OBJECT_TYPE ObjectType,
     if (((Information & OWNER_SECURITY_INFORMATION) && !Owner) ||
         ((Information & GROUP_SECURITY_INFORMATION) && !Group) ||
         ((Information & DACL_SECURITY_INFORMATION) && !Dacl) ||
-        ((Information & SACL_SECURITY_INFORMATION) && !Sacl)) return ERROR_INVALID_PARAMETER;
+        ((Information & (SACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION)) && !Sacl))
+        return ERROR_INVALID_PARAMETER;
     Root = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*Root));
     if (!Root) return ERROR_NOT_ENOUGH_MEMORY;
     Root->Container = TRUE;
@@ -4053,7 +4056,8 @@ TreeSetNamedSecurityInfoW(LPWSTR Name, SE_OBJECT_TYPE ObjectType,
     if (!Root->Name) { Ret = ERROR_NOT_ENOUGH_MEMORY; goto Cleanup; }
     wcscpy(Root->Name, Name);
     Ret = AccpOpenNamedObject(Name, ObjectType, OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-                              (Information & (DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION)),
+                              (Information & (DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION |
+                                              LABEL_SECURITY_INFORMATION)),
                               &QueryHandle, &Machine, FALSE);
     if (Ret != ERROR_SUCCESS) { Machine = NULL; goto Cleanup; }
     SetSecurityAccessMask(Information, &Access);
@@ -4079,7 +4083,8 @@ TreeSetNamedSecurityInfoW(LPWSTR Name, SE_OBJECT_TYPE ObjectType,
         *End = 0;
         Ret = AccpOpenNamedObject(ParentName, ObjectType,
                                   OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-                                  (Information & (DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION)),
+                                  (Information & (DACL_SECURITY_INFORMATION | SACL_SECURITY_INFORMATION |
+                                                  LABEL_SECURITY_INFORMATION)),
                                   &ParentHandle, &ParentMachine, FALSE);
         if (Ret != ERROR_SUCCESS) { ParentMachine = NULL; goto Cleanup; }
         Ret = AccpTreeQuery(&Context, ParentHandle, &Parent);

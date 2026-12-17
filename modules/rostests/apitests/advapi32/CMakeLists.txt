@@ -36,6 +36,7 @@ list(APPEND SOURCE
     IsTextUnicode.c
     DaclProtection.c
     LabelInheritance.c
+    SetEntriesGrant.c
     LocalSystemPrivileges.c
     LockServiceDatabase.c
     LookupAccountName.c

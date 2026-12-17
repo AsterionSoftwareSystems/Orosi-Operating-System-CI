@@ -353,6 +353,35 @@ static void get_selection_rect( ME_Context *c, ME_Run *run, int from, int to, in
     return;
 }
 
+#ifdef __REACTOS__
+/* Draw with the advances of the target device, where the layout was made,
+ * so the glyphs keep the laid-out widths on a different render device. */
+static void draw_text_target( ME_Context *c, int x, int y, UINT flags, const RECT *rect, const WCHAR *text, int len )
+{
+    HFONT old_font;
+    INT *dx = NULL;
+    SIZE size;
+    int i;
+
+    if (len > 0 && (dx = malloc( len * sizeof(*dx) )))
+    {
+        old_font = SelectObject( c->target, GetCurrentObject( c->hDC, OBJ_FONT ) );
+        if (GetTextExtentExPointW( c->target, text, len, 0, NULL, dx, &size ))
+        {
+            for (i = len - 1; i > 0; i--) dx[i] -= dx[i - 1];
+        }
+        else
+        {
+            free( dx );
+            dx = NULL;
+        }
+        SelectObject( c->target, old_font );
+    }
+    ExtTextOutW( c->hDC, x, y, flags, rect, text, len, dx );
+    free( dx );
+}
+#endif
+
 static void draw_text( ME_Context *c, ME_Run *run, int x, int y, BOOL selected, RECT *sel_rect )
 {
     COLORREF text_color = get_text_color( c, run->style, selected );
@@ -378,6 +407,10 @@ static void draw_text( ME_Context *c, ME_Run *run, int x, int y, BOOL selected, 
         ScriptTextOut( c->hDC, &run->style->script_cache, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect,
                        &run->script_analysis, NULL, 0, run->glyphs, run->num_glyphs, run->advances,
                        NULL, run->offsets );
+#ifdef __REACTOS__
+    else if (c->target)
+        draw_text_target( c, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect, text, run->len );
+#endif
     else
         ExtTextOutW( c->hDC, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect, text, run->len, NULL );
 
@@ -1351,7 +1384,7 @@ static int row_top( ME_Row *row )
     return row_para( row )->pt.y + row->pt.y;
 }
 
-static void format_range_draw( ME_TextEditor *editor, HDC hdc, SIZE dpi, const RECT *band, int y0 )
+static void format_range_draw( ME_TextEditor *editor, HDC hdc, HDC target, SIZE dpi, const RECT *band, int y0 )
 {
     BOOL hide_selection = editor->bHideSelection;
     TXTBACKSTYLE back_style = editor->back_style;
@@ -1366,6 +1399,7 @@ static void format_range_draw( ME_TextEditor *editor, HDC hdc, SIZE dpi, const R
 
     ME_InitContext( &c, editor, hdc );
     c.dpi = dpi;
+    c.target = target != hdc ? target : NULL;
     c.rcView = *band;
     c.pt.x = band->left;
     c.pt.y = band->top - y0;
@@ -1444,7 +1478,7 @@ LRESULT editor_format_range( ME_TextEditor *editor, BOOL render, FORMATRANGE *fr
         band.right = MulDiv( fr->rc.right, dpi.cx, 1440 );
         band.top = MulDiv( fr->rc.top, dpi.cy, 1440 );
         band.bottom = band.top + used;
-        format_range_draw( editor, fr->hdc, dpi, &band, y0 );
+        format_range_draw( editor, fr->hdc, target, dpi, &band, y0 );
     }
     fr->rc.bottom = fr->rc.top + MulDiv( used, 1440, dpi.cy );
 

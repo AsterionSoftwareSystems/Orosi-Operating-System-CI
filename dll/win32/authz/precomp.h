@@ -82,6 +82,11 @@ typedef struct _AUTHZ_ACCESS_RESULTS
 #define ACCESSRESULTS_TAG 0x9ABCDEF0
 
 BOOL
+AuthzpCopySid(
+    _In_ PSID Source,
+    _Out_ PSID *Copy);
+
+BOOL
 AuthzpCopyTokenGroups(
     _In_ PTOKEN_GROUPS Source,
     _Out_ PTOKEN_GROUPS *Copy);

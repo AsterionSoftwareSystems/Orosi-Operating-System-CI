@@ -1371,13 +1371,13 @@ Cleanup:
     return Ret;
 }
 
-/* Rebuild a child's inherited label (or, with WholeSacl, its whole SACL) from its parent, keeping its explicit ACEs */
+/* Rebuild a child's inherited label (or, when SaclParts has SACL_SECURITY_INFORMATION, its whole SACL) from its parent, keeping its explicit ACEs */
 static DWORD
 AccpInheritFileLabel(HANDLE Handle,
                     BOOLEAN Directory,
                     PSECURITY_DESCRIPTOR Parent,
                     PSECURITY_DESCRIPTOR Current,
-                    BOOLEAN WholeSacl,
+                    SECURITY_INFORMATION SaclParts,
                     PBOOLEAN Propagate)
 {
     GENERIC_MAPPING Mapping = {FILE_GENERIC_READ, FILE_GENERIC_WRITE,
@@ -1409,7 +1409,7 @@ AccpInheritFileLabel(HANDLE Handle,
         if (!NT_SUCCESS(Status)) break;
         if (Ace->Header.AceFlags & INHERITED_ACE)
             continue;
-        if (WholeSacl)
+        if (SaclParts & SACL_SECURITY_INFORMATION)
             Status = RtlAddAce(Explicit, Explicit->AclRevision, MAXULONG, Ace, Ace->Header.AceSize);
         else if (Ace->Header.AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE)
             Status = RtlAddMandatoryAce(Explicit, ACL_REVISION, Ace->Header.AceFlags, Ace->Mask,
@@ -1435,7 +1435,7 @@ AccpInheritFileLabel(HANDLE Handle,
     Status = RtlGetSaclSecurityDescriptor(Inherited, &Present, &Published.Sacl, &Defaulted);
     if (!NT_SUCCESS(Status)) goto Cleanup;
     Published.Control |= SE_SACL_PRESENT | SE_SACL_AUTO_INHERITED;
-    Status = NtSetSecurityObject(Handle, WholeSacl ? SACL_SECURITY_INFORMATION : LABEL_SECURITY_INFORMATION,
+    Status = NtSetSecurityObject(Handle, SaclParts,
                                  &Published);
     if (NT_SUCCESS(Status)) *Propagate = TRUE;
 
@@ -1454,17 +1454,18 @@ typedef struct _ACCP_SECURITY_DIRECTORY
     BOOLEAN RestartScan;
 } ACCP_SECURITY_DIRECTORY, *PACCP_SECURITY_DIRECTORY;
 
-/* Label is TRUE to propagate the SACL side instead of the DACL: the label alone, or with WholeSacl every ACE */
+/* Label is TRUE to propagate the SACL side instead of the DACL: SaclParts says which: the label, the SACL, or both */
 static DWORD
 AccpPropagateFileDacl(HANDLE DirectoryHandle,
                      PSECURITY_DESCRIPTOR OldDescriptor,
                      PSECURITY_DESCRIPTOR NewDescriptor,
                      BOOLEAN Label,
-                     BOOLEAN WholeSacl)
+                     SECURITY_INFORMATION SaclParts)
 {
-    const SECURITY_INFORMATION Part = !Label ? DACL_SECURITY_INFORMATION :
-                                      WholeSacl ? SACL_SECURITY_INFORMATION : LABEL_SECURITY_INFORMATION;
-    const ACCESS_MASK SetAccess = !Label ? WRITE_DAC : WholeSacl ? ACCESS_SYSTEM_SECURITY : WRITE_OWNER;
+    const SECURITY_INFORMATION Part = !Label ? DACL_SECURITY_INFORMATION : SaclParts;
+    const ACCESS_MASK SetAccess = !Label ? WRITE_DAC :
+        ((SaclParts & SACL_SECURITY_INFORMATION) ? ACCESS_SYSTEM_SECURITY : 0) |
+        ((SaclParts & LABEL_SECURITY_INFORMATION) ? WRITE_OWNER : 0);
     const SECURITY_DESCRIPTOR_CONTROL Protected = Label ? SE_SACL_PROTECTED : SE_DACL_PROTECTED;
     ACCP_SECURITY_DIRECTORY Root = {NULL, DirectoryHandle, OldDescriptor, NewDescriptor, TRUE};
     PACCP_SECURITY_DIRECTORY Directory = &Root, Next;
@@ -1571,7 +1572,7 @@ AccpPropagateFileDacl(HANDLE DirectoryHandle,
         }
         if (Label)
             Ret = AccpInheritFileLabel(ChildHandle, Standard.Directory, Directory->NewDescriptor,
-                                      OldChild, WholeSacl, &Propagate);
+                                      OldChild, SaclParts, &Propagate);
         else
             Ret = AccpInheritFileDacl(ChildHandle, Standard.Directory, Directory->OldDescriptor,
                                      Directory->NewDescriptor, OldChild, &Propagate);
@@ -1640,16 +1641,13 @@ AccpSetAndPropagateFileSecurity(HANDLE Handle,
     HANDLE DirectoryHandle = NULL;
     NTSTATUS Status;
     DWORD Ret;
-    /* The DACL, the whole SACL, or a label set alone are pushed down to children */
+    /* The DACL and the SACL parts that were set (audit ACEs, the label, or both) are pushed down to children */
     const BOOLEAN PropagateDacl = !!(Information & DACL_SECURITY_INFORMATION);
-    const BOOLEAN PropagateSacl = !!(Information & SACL_SECURITY_INFORMATION);
-    const BOOLEAN PropagateLabel = (Information & LABEL_SECURITY_INFORMATION) && !PropagateSacl;
+    const SECURITY_INFORMATION SaclParts = Information & (SACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION);
     const SECURITY_INFORMATION Parts = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-        (PropagateDacl ? DACL_SECURITY_INFORMATION : 0) |
-        (PropagateSacl ? SACL_SECURITY_INFORMATION : 0) |
-        (PropagateLabel ? LABEL_SECURITY_INFORMATION : 0);
+        (PropagateDacl ? DACL_SECURITY_INFORMATION : 0) | SaclParts;
 
-    if (!PropagateDacl && !PropagateSacl && !PropagateLabel)
+    if (!PropagateDacl && !SaclParts)
         return RtlNtStatusToDosError(AccpSetFileSecurity(Handle, Information, Descriptor));
     Status = NtQueryInformationFile(Handle, &IoStatus, &Standard,
                                     sizeof(Standard), FileStandardInformation);
@@ -1689,8 +1687,8 @@ AccpSetAndPropagateFileSecurity(HANDLE Handle,
     Ret = ERROR_SUCCESS;
     if (PropagateDacl)
         Ret = AccpPropagateFileDacl(DirectoryHandle, OldDescriptor, NewDescriptor, FALSE, FALSE);
-    if (Ret == ERROR_SUCCESS && (PropagateSacl || PropagateLabel))
-        Ret = AccpPropagateFileDacl(DirectoryHandle, OldDescriptor, NewDescriptor, TRUE, PropagateSacl);
+    if (Ret == ERROR_SUCCESS && SaclParts)
+        Ret = AccpPropagateFileDacl(DirectoryHandle, OldDescriptor, NewDescriptor, TRUE, SaclParts);
     goto Cleanup;
 
 Failed:

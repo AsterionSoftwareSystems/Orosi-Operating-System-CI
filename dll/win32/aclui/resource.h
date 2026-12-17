@@ -31,6 +31,10 @@
 #define IDS_CHANGE_PERMISSIONS  1049
 #define IDS_EDIT_BUTTON         1050
 #define IDS_EDIT_TITLE          1051
+#define IDS_DACL_EMPTY          1052
+#define IDS_DACL_NULL           1053
+#define IDS_ACL_NOT_CANONICAL   1054
+#define IDS_DENY_EVERYONE       1055
 
 /* Advanced Security Settings (advanced.c): own block, strings 1060-1109 */
 #define IDD_ADVANCED            201

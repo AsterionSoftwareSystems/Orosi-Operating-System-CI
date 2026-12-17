@@ -41,6 +41,10 @@ BEGIN
     IDS_CHANGE_PERMISSIONS "To change permissions, click Edit."
     IDS_EDIT_BUTTON "&Edit..."
     IDS_EDIT_TITLE "Permissions for %1"
+    IDS_DACL_EMPTY "No groups or users have permission to access this object. However, the owner of this object can assign permissions."
+    IDS_DACL_NULL "No permissions have been assigned for this object.\n\nWarning: this is a potential security risk because anyone who can access this object can take ownership of it. The object's owner should assign permissions as soon as possible."
+    IDS_ACL_NOT_CANONICAL "The permissions on %1 are incorrectly ordered, which may cause some entries to be ineffective."
+    IDS_DENY_EVERYONE "You have denied the Everyone group access to %1. No one will be able to access %1 and only the owner will be able to change permissions.\n\nDo you want to continue?"
 END
 
 IDD_ADVANCED DIALOGEX 0, 0, 420, 304

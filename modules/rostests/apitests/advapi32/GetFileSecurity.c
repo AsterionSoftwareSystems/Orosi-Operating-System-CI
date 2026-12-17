@@ -212,6 +212,45 @@ CheckOwnerRightsModes(const WCHAR *PathW, PSID GuestsSid, PSID OwnerRightsSid)
     }
 }
 
+static VOID
+TestLabelQuery(PCWSTR FileW)
+{
+    BYTE Buffer[1024];
+    PSECURITY_DESCRIPTOR Sd = (PSECURITY_DESCRIPTOR)Buffer;
+    DWORD Needed = 0;
+    PACL Sacl = NULL;
+    BOOL Present = FALSE, Defaulted = FALSE, Ret;
+    SYSTEM_MANDATORY_LABEL_ACE *LabelAce;
+
+    /* A label-only query must need no more than READ_CONTROL (Win11).
+     * On a volume without persistent ACLs there is nothing to read. */
+    SetLastError(0xdeadbeef);
+    Ret = GetFileSecurityW(FileW, LABEL_SECURITY_INFORMATION, Sd, sizeof(Buffer), &Needed);
+    ok(Ret, "GetFileSecurityW(LABEL_SECURITY_INFORMATION) failed with %lu\n", GetLastError());
+    if (!Ret)
+        return;
+
+    ok(GetSecurityDescriptorSacl(Sd, &Present, &Sacl, &Defaulted),
+       "GetSecurityDescriptorSacl failed with %lu\n", GetLastError());
+    ok(Present && Sacl != NULL && Sacl->AceCount > 0,
+       "label query returned no SACL/ACE (Present %d, AceCount %u)\n", Present, Sacl ? Sacl->AceCount : 0);
+    if (!Present || Sacl == NULL || Sacl->AceCount == 0)
+        return;
+
+    if (GetAce(Sacl, 0, (PVOID *)&LabelAce))
+    {
+        ok(LabelAce->Header.AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE,
+           "first SACL ACE is type %u, expected SYSTEM_MANDATORY_LABEL_ACE_TYPE\n", LabelAce->Header.AceType);
+        ok(*RtlSubAuthoritySid(&LabelAce->SidStart, 0) >= SECURITY_MANDATORY_LOW_RID &&
+           *RtlSubAuthoritySid(&LabelAce->SidStart, 0) <= SECURITY_MANDATORY_SYSTEM_RID,
+           "unexpected label RID %lu\n", *RtlSubAuthoritySid(&LabelAce->SidStart, 0));
+    }
+    else
+    {
+        ok(FALSE, "GetAce failed with %lu\n", GetLastError());
+    }
+}
+
 START_TEST(GetFileSecurity)
 {
     char DirA[MAX_PATH], FileA[MAX_PATH];
@@ -265,6 +304,8 @@ START_TEST(GetFileSecurity)
         DeleteFileA(FileA);
         goto Done;
     }
+
+    TestLabelQuery(FileW);
 
     CheckGuestsOnly(FileA, FileW, GuestsOnlySd);
     ok(DeleteFileA(FileA), "DeleteFileA failed with %lu\n", GetLastError());

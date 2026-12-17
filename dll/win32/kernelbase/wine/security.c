@@ -1059,6 +1059,8 @@ BOOL WINAPI GetFileSecurityW( LPCWSTR name, SECURITY_INFORMATION info,
         access |= READ_CONTROL;
     if (info & SACL_SECURITY_INFORMATION)
         access |= ACCESS_SYSTEM_SECURITY;
+    if (info & LABEL_SECURITY_INFORMATION)
+        access |= READ_CONTROL;
 
     if (!(status = open_file( name, access, &file )))
     {

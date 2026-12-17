@@ -249,9 +249,53 @@ TestNtAuthorityDomain(PCWSTR SidString, PCWSTR ExpectedName)
     LocalFree(Sid);
 }
 
+/* The domain comes from the name's own referenced-domain entry, and is empty when it has none */
+static void
+TestDomainOf(PCWSTR SidString, PCWSTR ExpectedName, PCWSTR ExpectedDomain)
+{
+    WCHAR Name[256], Domain[256];
+    DWORD cchName = ARRAYSIZE(Name), cchDomain = ARRAYSIZE(Domain);
+    SID_NAME_USE Use;
+    PSID Sid = NULL;
+    BOOL Ret;
+
+    ok(ConvertStringSidToSidW(SidString, &Sid), "%s: ConvertStringSidToSidW failed\n", wine_dbgstr_w(SidString));
+    if (!Sid)
+        return;
+
+    Ret = LookupAccountSidW(NULL, Sid, Name, &cchName, Domain, &cchDomain, &Use);
+    ok(Ret, "%s: lookup failed with error %lu\n", wine_dbgstr_w(SidString), GetLastError());
+    if (Ret)
+    {
+        ok(!wcscmp(Name, ExpectedName), "%s: name is %s\n", wine_dbgstr_w(SidString), wine_dbgstr_w(Name));
+        ok(!wcscmp(Domain, ExpectedDomain), "%s: domain is %s\n", wine_dbgstr_w(SidString), wine_dbgstr_w(Domain));
+        ok(cchDomain == wcslen(ExpectedDomain), "%s: domain length %lu\n", wine_dbgstr_w(SidString), cchDomain);
+    }
+
+    /* Asking for the sizes reports the domain of the same entry */
+    cchName = 0;
+    cchDomain = 0;
+    SetLastError(0xdeadbeef);
+    Ret = LookupAccountSidW(NULL, Sid, NULL, &cchName, NULL, &cchDomain, &Use);
+    ok(!Ret && GetLastError() == ERROR_INSUFFICIENT_BUFFER, "%s: size query %d/%lu\n",
+       wine_dbgstr_w(SidString), Ret, GetLastError());
+    ok(cchName == wcslen(ExpectedName) + 1, "%s: name size %lu\n", wine_dbgstr_w(SidString), cchName);
+    ok(cchDomain == wcslen(ExpectedDomain) + 1, "%s: domain size %lu\n", wine_dbgstr_w(SidString), cchDomain);
+
+    LocalFree(Sid);
+}
+
 START_TEST(LookupAccountSid)
 {
     ULONG i;
+
+    TestDomainOf(L"S-1-1-0", L"Everyone", L"");
+    TestDomainOf(L"S-1-3-0", L"CREATOR OWNER", L"");
+    TestDomainOf(L"S-1-5-18", L"SYSTEM", L"NT AUTHORITY");
+    TestDomainOf(L"S-1-5-32-544", L"Administrators", L"BUILTIN");
+    TestDomainOf(L"S-1-16-4096", L"Low Mandatory Level", L"Mandatory Label");
+    TestDomainOf(L"S-1-16-12288", L"High Mandatory Level", L"Mandatory Label");
+    TestDomainOf(L"S-1-15-2-1", L"ALL APPLICATION PACKAGES", L"APPLICATION PACKAGE AUTHORITY");
 
     for (i = 0; i < ARRAYSIZE(Tests); i++)
         TestSid(&Tests[i]);

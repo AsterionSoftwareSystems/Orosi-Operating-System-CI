@@ -10,12 +10,11 @@
 
 static HICON
 TrayIcon_GetProcessorUsageIcon(
-    _In_ ULONG CpuUsage)
+    [[maybe_unused]] _In_ ULONG CpuUsage)
 {
     /* The drawn CPU meter used a bitmap pair that was not Orosi art; the
      * Orosi delivery has no replacement yet (integration manifest,
      * "requiere diseño Orosi"), so the tray shows the application icon. */
-    UNREFERENCED_PARAMETER(CpuUsage);
     return (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(IDI_TASKMANAGER),
                              IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
 }

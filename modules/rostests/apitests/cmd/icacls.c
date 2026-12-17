@@ -356,7 +356,7 @@ static void TestModify(void)
     _snprintf(Child, sizeof(Child) - 1, "%s\\inherit\\child.txt", s_Dir);
     Child[sizeof(Child) - 1] = 0;
     CreateDirectoryA(Dir, NULL);
-    ok(SetSddl(Dir, "D:P(A;OICI;FA;;;WD)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+    ok(SetSddl(Dir, "D:PARAI(A;OICI;FA;;;WD)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
        "dir baseline: %lu\n", GetLastError());
     CloseHandle(CreateFileA(Child, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
     FindAce(Child, "S-1-1-0", ACCESS_ALLOWED_ACE_TYPE, &Allow, NULL);

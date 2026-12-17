@@ -1168,7 +1168,7 @@ BuildTaskbar(PageBuilder &page)
         aligns.push_back(Str(IDS_CAPTION_ALIGN_LEFT));
         aligns.push_back(Str(IDS_CAPTION_ALIGN_CENTER));
         page.Choice(Str(IDS_TASKBAR_ALIGN), Str(IDS_TASKBAR_ALIGN_DESC), L"panel_bottom_20_regular", aligns,
-                    ReadDword(HKEY_CURRENT_USER, ADVANCED_KEY, L"TaskbarAl", 0) != 0 ? 1 : 0,
+                    ReadDword(HKEY_CURRENT_USER, ADVANCED_KEY, L"TaskbarAl", 1) != 0 ? 1 : 0,
                     [](int index) { SetTaskbarValue(ADVANCED_KEY, L"TaskbarAl", index == 1); });
     }
     page.Toggle(Str(IDS_AUTOHIDE), Str(IDS_AUTOHIDE_DESC), L"panel_bottom_20_regular", (state & ABS_AUTOHIDE) != 0,

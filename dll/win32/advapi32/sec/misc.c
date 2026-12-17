@@ -1124,11 +1124,21 @@ pSetSecurityInfoCheck(PSECURITY_DESCRIPTOR pSecurityDescriptor,
             {
                 return GetLastError();
             }
+
             if (SecurityInfo & PROTECTED_DACL_SECURITY_INFORMATION)
-                goto ProtectDacl;
-            if (!SetSecurityDescriptorControl(pSecurityDescriptor,
-                                              SE_DACL_PROTECTED,
-                                              0))
+            {
+ProtectDacl:
+                /* protect the DACL from being modified by inheritable ACEs */
+                if (!SetSecurityDescriptorControl(pSecurityDescriptor,
+                                                  SE_DACL_PROTECTED,
+                                                  SE_DACL_PROTECTED))
+                {
+                    return GetLastError();
+                }
+            }
+            else if (!SetSecurityDescriptorControl(pSecurityDescriptor,
+                                                   SE_DACL_PROTECTED,
+                                                   0))
             {
                 return GetLastError();
             }

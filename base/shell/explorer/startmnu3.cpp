@@ -7,6 +7,7 @@
 
 #include "precomp.h"
 #include <commctrl.h>
+#include <oleacc.h>
 #include "appsindex.h"
 
 /* Geometry at 96 dpi, measured on Windows 11 */
@@ -203,8 +204,19 @@ static VOID
 SM3SelectPalette(VOID)
 {
     COLORREF crTaskbar;
+    HIGHCONTRASTW hc = { sizeof(hc) };
+    BOOL bHighContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) &&
+                         (hc.dwFlags & HCF_HIGHCONTRASTON);
 
-    if (IsAppThemed())
+    if (bHighContrast)
+    {
+        /* High Contrast: only system colours, with text-coloured borders */
+        SM3ClassicPalette(&g_SM3Pal);
+        g_SM3Pal.Border = g_SM3Pal.Sep = g_SM3Pal.SearchBorder = g_SM3Pal.ButtonBorder = GetSysColor(COLOR_WINDOWTEXT);
+        g_SM3Pal.MenuBg = g_SM3Pal.BottomBg = GetSysColor(COLOR_WINDOW);
+        g_SM3Pal.Text = g_SM3Pal.Cue = GetSysColor(COLOR_WINDOWTEXT);
+    }
+    else if (IsAppThemed())
     {
         g_SM3Pal = (DwmSettingsReadColorScheme() == DWM_COLOR_SCHEME_DARK) ? g_SM3PalDark : g_SM3PalLight;
         if (ShellGetTaskbarMaterial(&crTaskbar))
@@ -246,6 +258,288 @@ SM3EaseIn(double t)
     if (t > 1.0) t = 1.0;
     return t * t * t;
 }
+
+
+/* oleacc is loaded when a client first asks, so the menu does not depend on it at start */
+static HRESULT
+SM3AccWindow(HWND hwnd, IAccessible **ppStd)
+{
+    typedef HRESULT (WINAPI *PFN)(HWND, LONG, REFIID, void **);
+    HMODULE hMod = LoadLibraryW(L"oleacc.dll");
+    PFN pfn = hMod ? (PFN)GetProcAddress(hMod, "CreateStdAccessibleObject") : NULL;
+
+    return pfn ? pfn(hwnd, OBJID_CLIENT, IID_IAccessible, (void **)ppStd) : E_FAIL;
+}
+
+static LRESULT
+SM3AccLresult(WPARAM wParam, IAccessible *pAcc)
+{
+    typedef LRESULT (WINAPI *PFN)(REFIID, WPARAM, LPUNKNOWN);
+    HMODULE hMod = LoadLibraryW(L"oleacc.dll");
+    PFN pfn = hMod ? (PFN)GetProcAddress(hMod, "LresultFromObject") : NULL;
+
+    return pfn ? pfn(IID_IAccessible, wParam, pAcc) : 0;
+}
+
+/* MSAA for the Win11-style menu: its cells are painted, so each visible item is
+   exposed as a simple child (1-based) of the client object */
+struct SM3ACCITEM
+{
+    CStringW Name;
+    RECT rc;
+    LONG Role;
+    BOOL bFocus;
+    BOOL bHot;
+};
+
+static BOOL SM3AccItems(HWND hwnd, CAtlArray<SM3ACCITEM> &Items);
+static VOID SM3AccPress(HWND hwnd, const RECT *prc);
+static HRESULT SM3AccWindow(HWND hwnd, IAccessible **ppStd);
+
+class CSM3Acc : public IAccessible
+{
+    LONG m_ref;
+    HWND m_hwnd;
+    IAccessible *m_pStd;
+
+    BOOL Get(CAtlArray<SM3ACCITEM> &Items, const VARIANT &v, SM3ACCITEM **ppItem, BOOL *pbSelf)
+    {
+        *ppItem = NULL;
+        *pbSelf = FALSE;
+        if (v.vt != VT_I4 || !SM3AccItems(m_hwnd, Items))
+            return FALSE;
+        if (v.lVal == CHILDID_SELF)
+        {
+            *pbSelf = TRUE;
+            return TRUE;
+        }
+        if (v.lVal < 1 || (SIZE_T)v.lVal > Items.GetCount())
+            return FALSE;
+        *ppItem = &Items[v.lVal - 1];
+        return TRUE;
+    }
+
+public:
+    CSM3Acc(HWND hwnd, IAccessible *pStd) : m_ref(1), m_hwnd(hwnd), m_pStd(pStd) {}
+    virtual ~CSM3Acc() { if (m_pStd) m_pStd->Release(); }
+
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv)
+    {
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_IDispatch) || IsEqualIID(riid, IID_IAccessible))
+        {
+            *ppv = static_cast<IAccessible *>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = NULL;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() { return InterlockedIncrement(&m_ref); }
+    STDMETHODIMP_(ULONG) Release()
+    {
+        LONG r = InterlockedDecrement(&m_ref);
+        if (!r)
+            delete this;
+        return r;
+    }
+
+    STDMETHODIMP GetTypeInfoCount(UINT *p) { return m_pStd->GetTypeInfoCount(p); }
+    STDMETHODIMP GetTypeInfo(UINT i, LCID l, ITypeInfo **pp) { return m_pStd->GetTypeInfo(i, l, pp); }
+    STDMETHODIMP GetIDsOfNames(REFIID r, LPOLESTR *n, UINT c, LCID l, DISPID *d) { return m_pStd->GetIDsOfNames(r, n, c, l, d); }
+    STDMETHODIMP Invoke(DISPID d, REFIID r, LCID l, WORD f, DISPPARAMS *p, VARIANT *v, EXCEPINFO *e, UINT *a)
+    {
+        /* The dispatch IDs are IAccessible's own, so the vtable path above answers them */
+        return m_pStd->Invoke(d, r, l, f, p, v, e, a);
+    }
+
+    STDMETHODIMP get_accParent(IDispatch **pp) { return m_pStd->get_accParent(pp); }
+    STDMETHODIMP get_accChildCount(LONG *pc)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        *pc = SM3AccItems(m_hwnd, Items) ? (LONG)Items.GetCount() : 0;
+        return S_OK;
+    }
+    STDMETHODIMP get_accChild(VARIANT v, IDispatch **pp)
+    {
+        *pp = NULL;
+        return S_FALSE;
+    }
+    STDMETHODIMP get_accName(VARIANT v, BSTR *pb)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        SM3ACCITEM *pItem;
+        BOOL bSelf;
+
+        *pb = NULL;
+        if (!Get(Items, v, &pItem, &bSelf))
+            return E_INVALIDARG;
+        if (bSelf)
+            return m_pStd->get_accName(v, pb);
+        *pb = SysAllocString(pItem->Name);
+        return *pb ? S_OK : E_OUTOFMEMORY;
+    }
+    STDMETHODIMP get_accValue(VARIANT v, BSTR *pb) { *pb = NULL; return S_FALSE; }
+    STDMETHODIMP get_accDescription(VARIANT v, BSTR *pb) { *pb = NULL; return S_FALSE; }
+    STDMETHODIMP get_accRole(VARIANT v, VARIANT *pv)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        SM3ACCITEM *pItem;
+        BOOL bSelf;
+
+        VariantInit(pv);
+        if (!Get(Items, v, &pItem, &bSelf))
+            return E_INVALIDARG;
+        if (bSelf)
+            return m_pStd->get_accRole(v, pv);
+        pv->vt = VT_I4;
+        pv->lVal = pItem->Role;
+        return S_OK;
+    }
+    STDMETHODIMP get_accState(VARIANT v, VARIANT *pv)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        SM3ACCITEM *pItem;
+        BOOL bSelf;
+
+        VariantInit(pv);
+        if (!Get(Items, v, &pItem, &bSelf))
+            return E_INVALIDARG;
+        if (bSelf)
+            return m_pStd->get_accState(v, pv);
+        pv->vt = VT_I4;
+        pv->lVal = STATE_SYSTEM_FOCUSABLE | (pItem->bFocus ? STATE_SYSTEM_FOCUSED : 0) |
+                   (pItem->bHot ? STATE_SYSTEM_HOTTRACKED : 0);
+        return S_OK;
+    }
+    STDMETHODIMP get_accHelp(VARIANT v, BSTR *pb) { *pb = NULL; return S_FALSE; }
+    STDMETHODIMP get_accHelpTopic(BSTR *pf, VARIANT v, LONG *pi) { *pf = NULL; *pi = 0; return S_FALSE; }
+    STDMETHODIMP get_accKeyboardShortcut(VARIANT v, BSTR *pb) { *pb = NULL; return S_FALSE; }
+    STDMETHODIMP get_accFocus(VARIANT *pv)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+
+        VariantInit(pv);
+        if (SM3AccItems(m_hwnd, Items))
+        {
+            for (SIZE_T i = 0; i < Items.GetCount(); i++)
+            {
+                if (Items[i].bFocus)
+                {
+                    pv->vt = VT_I4;
+                    pv->lVal = (LONG)i + 1;
+                    return S_OK;
+                }
+            }
+        }
+        pv->vt = VT_I4;
+        pv->lVal = CHILDID_SELF;
+        return S_OK;
+    }
+    STDMETHODIMP get_accSelection(VARIANT *pv) { VariantInit(pv); return S_FALSE; }
+    STDMETHODIMP get_accDefaultAction(VARIANT v, BSTR *pb)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        SM3ACCITEM *pItem;
+        BOOL bSelf;
+
+        *pb = NULL;
+        if (!Get(Items, v, &pItem, &bSelf))
+            return E_INVALIDARG;
+        if (bSelf)
+            return S_FALSE;
+        *pb = SysAllocString(L"Press");
+        return *pb ? S_OK : E_OUTOFMEMORY;
+    }
+    STDMETHODIMP accSelect(LONG f, VARIANT v) { return S_FALSE; }
+    STDMETHODIMP accLocation(LONG *px, LONG *py, LONG *pcx, LONG *pcy, VARIANT v)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        SM3ACCITEM *pItem;
+        BOOL bSelf;
+        RECT rc;
+        POINT pt;
+
+        *px = *py = *pcx = *pcy = 0;
+        if (!Get(Items, v, &pItem, &bSelf))
+            return E_INVALIDARG;
+        if (bSelf)
+            return m_pStd->accLocation(px, py, pcx, pcy, v);
+        rc = pItem->rc;
+        pt.x = rc.left;
+        pt.y = rc.top;
+        ClientToScreen(m_hwnd, &pt);
+        *px = pt.x;
+        *py = pt.y;
+        *pcx = rc.right - rc.left;
+        *pcy = rc.bottom - rc.top;
+        return S_OK;
+    }
+    STDMETHODIMP accNavigate(LONG dir, VARIANT vStart, VARIANT *pv)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        SM3ACCITEM *pItem;
+        BOOL bSelf;
+        LONG n, id;
+
+        VariantInit(pv);
+        if (!Get(Items, vStart, &pItem, &bSelf))
+            return E_INVALIDARG;
+        n = (LONG)Items.GetCount();
+        id = bSelf ? 0 : vStart.lVal;
+        switch (dir)
+        {
+            case NAVDIR_FIRSTCHILD: id = bSelf ? 1 : 0; break;
+            case NAVDIR_LASTCHILD:  id = bSelf ? n : 0; break;
+            case NAVDIR_NEXT:       id = bSelf ? 0 : id + 1; break;
+            case NAVDIR_PREVIOUS:   id = bSelf ? 0 : id - 1; break;
+            default: return S_FALSE;
+        }
+        if (id < 1 || id > n)
+            return S_FALSE;
+        pv->vt = VT_I4;
+        pv->lVal = id;
+        return S_OK;
+    }
+    STDMETHODIMP accHitTest(LONG x, LONG y, VARIANT *pv)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        POINT pt = { x, y };
+        RECT rc;
+
+        VariantInit(pv);
+        ScreenToClient(m_hwnd, &pt);
+        GetClientRect(m_hwnd, &rc);
+        if (!PtInRect(&rc, pt))
+            return S_FALSE;
+        pv->vt = VT_I4;
+        pv->lVal = CHILDID_SELF;
+        if (SM3AccItems(m_hwnd, Items))
+        {
+            for (SIZE_T i = 0; i < Items.GetCount(); i++)
+            {
+                if (PtInRect(&Items[i].rc, pt))
+                {
+                    pv->lVal = (LONG)i + 1;
+                    break;
+                }
+            }
+        }
+        return S_OK;
+    }
+    STDMETHODIMP accDoDefaultAction(VARIANT v)
+    {
+        CAtlArray<SM3ACCITEM> Items;
+        SM3ACCITEM *pItem;
+        BOOL bSelf;
+
+        if (!Get(Items, v, &pItem, &bSelf) || bSelf)
+            return E_INVALIDARG;
+        SM3AccPress(m_hwnd, &pItem->rc);
+        return S_OK;
+    }
+    STDMETHODIMP put_accName(VARIANT v, BSTR s) { return E_NOTIMPL; }
+    STDMETHODIMP put_accValue(VARIANT v, BSTR s) { return E_NOTIMPL; }
+};
 
 typedef CWinTraits<WS_POPUP | WS_CLIPCHILDREN,
                    WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED> CStartMenu3Traits;
@@ -1156,6 +1450,7 @@ public:
             return;
         m_iResSel = (m_iResSel + delta + c) % c;
         InvalidateRect(NULL, FALSE);
+        AccNotifyFocus();
     }
 
     VOID DrawResults(HDC hdc)
@@ -1496,6 +1791,7 @@ public:
             EnsureRowVisible(m_iRowSel);
         }
         InvalidateRect(NULL, FALSE);
+        AccNotifyFocus();
     }
 
     VOID TurnPage(int dir)
@@ -1566,6 +1862,7 @@ public:
             iNew = cVisible - 1;
         m_iSel = iNew;
         InvalidateRect(NULL, FALSE);
+        AccNotifyFocus();
     }
 
     /* Keys the search box hands over; TRUE when the menu took the key */
@@ -2473,6 +2770,99 @@ public:
         return 0;
     }
 
+    BOOL AccFocusRole(const RECT *prc, BOOL bFocus, BOOL bHot, LONG Role, LPCWSTR pszName, CAtlArray<SM3ACCITEM> &Items)
+    {
+        SM3ACCITEM Item;
+
+        Item.Name = pszName;
+        Item.rc = *prc;
+        Item.Role = Role;
+        Item.bFocus = bFocus;
+        Item.bHot = bHot;
+        Items.Add(Item);
+        return TRUE;
+    }
+
+    /* What is on screen now, in reading order: search, content, user, power */
+    VOID BuildAccItems(CAtlArray<SM3ACCITEM> &Items)
+    {
+        AccFocusRole(&m_rcSearch, m_iFocus == SM3F_SEARCH, FALSE, ROLE_SYSTEM_TEXT, SM2Str(IDS_SM3_SEARCH), Items);
+        if (m_bSearch)
+        {
+            for (SIZE_T i = 0; i < m_ResRects.GetCount() && i < m_Results.GetCount(); i++)
+                AccFocusRole(&m_ResRects[i], m_iFocus == SM3F_SEARCH && m_iResSel == (int)i,
+                             m_iHot == SM3H_RES0 + (int)i, ROLE_SYSTEM_PUSHBUTTON, m_Search.Item(m_Results[i])->Name, Items);
+        }
+        else if (m_bAllApps)
+        {
+            AccFocusRole(&m_rcAllApps, m_iFocus == SM3F_ALLAPPS, m_iHot == SM3H_BACK, ROLE_SYSTEM_PUSHBUTTON,
+                         SM2Str(IDS_SM3_BACK), Items);
+            if (!m_bJump)
+            {
+                for (SIZE_T i = 0; i < m_Rows.GetCount(); i++)
+                {
+                    RECT rc = RowRect((int)i);
+                    if (rc.top < m_rcList.top || rc.bottom > m_rcList.bottom || !m_Rows[i].pEntry)
+                        continue;
+                    AccFocusRole(&rc, m_iFocus == SM3F_LIST && m_iRowSel == (int)i, m_iHot == SM3H_ROW0 + (int)i,
+                                 ROLE_SYSTEM_LISTITEM, m_Rows[i].pEntry->Name, Items);
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < VisibleCount(); i++)
+            {
+                RECT rc = CellRect(i);
+                AccFocusRole(&rc, m_iFocus == SM3F_PINS && m_iSel == i, m_iHot == SM3H_PIN0 + i,
+                             ROLE_SYSTEM_PUSHBUTTON, m_Pins[m_iPage * PerPage() + i].szName, Items);
+            }
+            if (!m_bClamped)
+                AccFocusRole(&m_rcMore, m_iFocus == SM3F_MORE, m_iHot == SM3H_MORE, ROLE_SYSTEM_PUSHBUTTON,
+                             SM2Str(IDS_SM3_MORE), Items);
+            AccFocusRole(&m_rcAllApps, m_iFocus == SM3F_ALLAPPS, m_iHot == SM3H_ALLAPPS, ROLE_SYSTEM_PUSHBUTTON,
+                         SM2Str(IDS_SM3_ALLAPPS), Items);
+        }
+        AccFocusRole(&m_rcUser, m_iFocus == SM3F_USER, m_iHot == SM3H_USER, ROLE_SYSTEM_PUSHBUTTON, m_szUser, Items);
+        AccFocusRole(&m_rcPower, m_iFocus == SM3F_POWER, m_iHot == SM3H_POWER, ROLE_SYSTEM_PUSHBUTTON,
+                     SM2Str(IDS_SM2_SHUTDOWN), Items);
+    }
+
+    /* The focused item moved: tell clients (screen readers) which one */
+    VOID AccNotifyFocus()
+    {
+        CAtlArray<SM3ACCITEM> Items;
+
+        if (!m_hWnd || !IsWindowVisible())
+            return;
+        BuildAccItems(Items);
+        for (SIZE_T i = 0; i < Items.GetCount(); i++)
+        {
+            if (Items[i].bFocus)
+            {
+                NotifyWinEvent(EVENT_OBJECT_FOCUS, m_hWnd, OBJID_CLIENT, (LONG)i + 1);
+                return;
+            }
+        }
+    }
+
+    LRESULT OnGetObject(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
+    {
+        IAccessible *pStd = NULL;
+        IAccessible *pAcc;
+        LRESULT lr;
+
+        if ((LONG)lParam != OBJID_CLIENT || FAILED(SM3AccWindow(m_hWnd, &pStd)))
+        {
+            bHandled = FALSE;
+            return 0;
+        }
+        pAcc = new CSM3Acc(m_hWnd, pStd);       /* owns pStd */
+        lr = SM3AccLresult(wParam, pAcc);
+        pAcc->Release();
+        return lr;
+    }
+
     LRESULT OnSetFocus(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL &bHandled)
     {
         if (m_hwndEdit)
@@ -2524,6 +2914,7 @@ public:
         MESSAGE_HANDLER(WM_MENUCHAR, OnContextMenuMessage)
         MESSAGE_HANDLER(WM_ACTIVATE, OnActivate)
         MESSAGE_HANDLER(WM_SETFOCUS, OnSetFocus)
+        MESSAGE_HANDLER(WM_GETOBJECT, OnGetObject)
         MESSAGE_HANDLER(WM_CTLCOLOREDIT, OnCtlColorEdit)
         COMMAND_HANDLER(SM3_IDC_SEARCH, EN_CHANGE, OnSearchChange)
         MESSAGE_HANDLER(WM_CLOSE, OnClose)
@@ -2532,6 +2923,24 @@ public:
 };
 
 static CStartMenu3Wnd *g_pStartMenu3 = NULL;
+
+static BOOL
+SM3AccItems(HWND hwnd, CAtlArray<SM3ACCITEM> &Items)
+{
+    if (!g_pStartMenu3 || g_pStartMenu3->m_hWnd != hwnd)
+        return FALSE;
+    g_pStartMenu3->BuildAccItems(Items);
+    return TRUE;
+}
+
+static VOID
+SM3AccPress(HWND hwnd, const RECT *prc)
+{
+    LPARAM lp = MAKELPARAM((prc->left + prc->right) / 2, (prc->top + prc->bottom) / 2);
+
+    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp);
+    SendMessageW(hwnd, WM_LBUTTONUP, 0, lp);
+}
 
 HRESULT StartMenu3_Create(IN ITrayWindow *Tray, IN HWND hwndTray)
 {

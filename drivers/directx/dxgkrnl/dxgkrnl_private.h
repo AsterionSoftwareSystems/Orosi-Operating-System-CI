@@ -4130,8 +4130,7 @@ DxgkDisplayUnregister(
 
 /* Extension of every \Device\VideoN bridge device object. */
 #define DXGK_DISPLAY_BRIDGE_SIGNATURE 0x31564744 /* 'DVG1' */
-#define DXGK_DISPLAY_BRIDGE_SIGNATURE 0x31564744 /* 'DVG1' */
-#define DXGK_DISPLAY_BRIDGE_CREATOR   0x314B5844
+#define DXGK_DISPLAY_BRIDGE_CREATOR   0x314B5844 /* 'DXK1' */
 typedef struct _DXGK_DISPLAY_BRIDGE_EXT
 {
     ULONG Signature;

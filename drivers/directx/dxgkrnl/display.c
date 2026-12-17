@@ -99,6 +99,14 @@ DxgkDisplayIsBridgeDevice(
     return Ext->Signature == DXGK_DISPLAY_BRIDGE_SIGNATURE &&
            Ext->Creator == DXGK_DISPLAY_BRIDGE_CREATOR;
 }
+static VOID
+DxgkpDisplayDeleteBridgeDevice(
+    _Inout_ PDEVICE_OBJECT DeviceObject)
+{
+    ((PDXGK_DISPLAY_BRIDGE_EXT)DeviceObject->DeviceExtension)->Adapter = NULL;
+    IoDeleteDevice(DeviceObject);
+}
+
 
 static KSPIN_LOCK g_DisplayDetachLock;
 static PVOID g_DisplayDetachedFb;
@@ -6102,8 +6110,7 @@ Cleanup:
             DxgkpRemoveDeviceMapEntry(DeviceNumber);
         if (Adapter->DisplayDeviceObject != NULL)
         {
-            ((PDXGK_DISPLAY_BRIDGE_EXT)Adapter->DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
-            IoDeleteDevice(Adapter->DisplayDeviceObject);
+            DxgkpDisplayDeleteBridgeDevice(Adapter->DisplayDeviceObject);
             Adapter->DisplayDeviceObject = NULL;
         }
         Adapter->DisplayDeviceName[0] = L'\0';
@@ -6112,8 +6119,7 @@ Cleanup:
     {
         if (DeviceMapEntryWritten)
             DxgkpRemoveDeviceMapEntry(g_DisplayDeviceNumber);
-        ((PDXGK_DISPLAY_BRIDGE_EXT)g_DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
-        IoDeleteDevice(g_DisplayDeviceObject);
+        DxgkpDisplayDeleteBridgeDevice(g_DisplayDeviceObject);
         g_DisplayDeviceObject = NULL;
         g_DisplayAdapter = NULL;
         g_DisplayDeviceNumber = 0;
@@ -6256,8 +6262,7 @@ DxgkDisplayUnregister(
         DXGKRNL_TRACE("DxgkDisplayUnregister: deleting secondary \\Device\\Video%lu\n",
                       Adapter->DisplayDeviceNumber);
         DxgkpRemoveDeviceMapEntry(Adapter->DisplayDeviceNumber);
-        ((PDXGK_DISPLAY_BRIDGE_EXT)Adapter->DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
-        IoDeleteDevice(Adapter->DisplayDeviceObject);
+        DxgkpDisplayDeleteBridgeDevice(Adapter->DisplayDeviceObject);
         Adapter->DisplayDeviceObject = NULL;
         Adapter->DisplayDeviceName[0] = L'\0';
         return;
@@ -6274,8 +6279,7 @@ DxgkDisplayUnregister(
     {
         DXGKRNL_TRACE("DxgkDisplayUnregister: deleting \\Device\\Video%lu\n", g_DisplayDeviceNumber);
         DxgkpRemoveDeviceMapEntry(g_DisplayDeviceNumber);
-        ((PDXGK_DISPLAY_BRIDGE_EXT)g_DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
-        IoDeleteDevice(g_DisplayDeviceObject);
+        DxgkpDisplayDeleteBridgeDevice(g_DisplayDeviceObject);
         g_DisplayDeviceObject = NULL;
         g_DisplayAdapter = NULL;
         g_DisplayDeviceNumber = 0;

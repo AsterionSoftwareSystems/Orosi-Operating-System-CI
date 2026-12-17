@@ -43,7 +43,7 @@ BOOL QueryFailure(LPCTSTR ServiceName)
                              0,
                              &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
             bResult = FALSE;
             goto done;
@@ -132,6 +132,9 @@ SetFailure(
 
     if (!ParseFailureArguments(ServiceArgs, ArgCount, &lpServiceName, &FailureActions))
     {
+        /* actions= may have been parsed before a later argument failed */
+        if (FailureActions.lpsaActions != NULL)
+            HeapFree(GetProcessHeap(), 0, FailureActions.lpsaActions);
         SetFailureUsage();
         return FALSE;
     }

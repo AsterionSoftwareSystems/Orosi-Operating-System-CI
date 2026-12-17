@@ -12,7 +12,6 @@
 #include <winnls.h>
 #include <aclapi.h>
 #include <sddl.h>
-#include <conutils.h>
 
 #include <string>
 #include <vector>
@@ -21,6 +20,127 @@
 
 namespace
 {
+
+/*
+ * Console output without CRT stdio. The C++ runtime makes this a UCRT module, and conutils
+ * brings msvcrt's stdio, so one module would hold FILE* state from two runtimes.
+ */
+enum ConStream
+{
+    StdOut,
+    StdErr,
+};
+
+void ConPuts(ConStream Stream, const std::wstring& Text)
+{
+    HANDLE Handle = GetStdHandle(Stream == StdOut ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+    DWORD Mode, Written;
+
+    if (!Handle || Handle == INVALID_HANDLE_VALUE || Text.empty())
+        return;
+    if (GetConsoleMode(Handle, &Mode))
+    {
+        WriteConsoleW(Handle, Text.c_str(), static_cast<DWORD>(Text.size()), &Written, nullptr);
+        return;
+    }
+
+    /* Redirected: CRLF line ends in the console code page, as conutils writes them */
+    std::wstring Lines;
+    for (size_t i = 0; i < Text.size(); i++)
+    {
+        if (Text[i] == L'\n' && (i == 0 || Text[i - 1] != L'\r'))
+            Lines += L'\r';
+        Lines += Text[i];
+    }
+    UINT CodePage = GetConsoleOutputCP();
+    if (!CodePage)
+        CodePage = CP_OEMCP;
+    int Size = WideCharToMultiByte(CodePage, 0, Lines.c_str(), static_cast<int>(Lines.size()), nullptr, 0, nullptr, nullptr);
+    if (Size <= 0)
+        return;
+    std::string Bytes(static_cast<size_t>(Size), '\0');
+    WideCharToMultiByte(CodePage, 0, Lines.c_str(), static_cast<int>(Lines.size()), &Bytes[0], Size, nullptr, nullptr);
+    WriteFile(Handle, Bytes.data(), static_cast<DWORD>(Bytes.size()), &Written, nullptr);
+}
+
+std::wstring ToText(PCWSTR Text)
+{
+    return Text ? Text : L"";
+}
+
+std::wstring ToText(const std::wstring& Text)
+{
+    return Text;
+}
+
+std::wstring ToText(ULONG Value)
+{
+    std::wstring Text;
+    do
+    {
+        Text.insert(Text.begin(), static_cast<WCHAR>(L'0' + Value % 10));
+        Value /= 10;
+    } while (Value);
+    return Text;
+}
+
+/* Replaces %s, %u and %lu in order; the message tables use no other conversions */
+template <typename... Args>
+std::wstring FormatText(const std::wstring& Format, const Args&... Arguments)
+{
+    const std::wstring Values[] = { ToText(Arguments)..., std::wstring() };
+    std::wstring Text;
+    size_t Next = 0;
+
+    for (size_t i = 0; i < Format.size(); i++)
+    {
+        if (Format[i] != L'%' || i + 1 >= Format.size())
+        {
+            Text += Format[i];
+            continue;
+        }
+        size_t Skip = Format.compare(i + 1, 2, L"lu") ? (Format[i + 1] == L's' || Format[i + 1] == L'u' ? 1 : 0) : 2;
+        if (Format[i + 1] == L'%')
+        {
+            Text += L'%';
+            i++;
+        }
+        else if (Skip && Next < sizeof...(Arguments))
+        {
+            Text += Values[Next++];
+            i += Skip;
+        }
+        else
+        {
+            Text += Format[i];
+        }
+    }
+    return Text;
+}
+
+std::wstring LoadText(UINT Id)
+{
+    PCWSTR Resource = nullptr;
+    int Length = LoadStringW(GetModuleHandleW(nullptr), Id, reinterpret_cast<PWSTR>(&Resource), 0);
+    return Length > 0 ? std::wstring(Resource, static_cast<size_t>(Length)) : std::wstring();
+}
+
+template <typename... Args>
+void ConPrintf(ConStream Stream, PCWSTR Format, const Args&... Arguments)
+{
+    ConPuts(Stream, FormatText(Format, Arguments...));
+}
+
+void ConResPuts(ConStream Stream, UINT Id)
+{
+    ConPuts(Stream, LoadText(Id));
+}
+
+template <typename... Args>
+void ConResPrintf(ConStream Stream, UINT Id, const Args&... Arguments)
+{
+    ConPuts(Stream, FormatText(LoadText(Id), Arguments...));
+}
 
 struct Options
 {
@@ -383,16 +503,16 @@ void DisplayObject(const std::wstring& Name)
         ConResPuts(StdOut, IDS_NO_PERMISSIONS);
         ConPuts(StdOut, L"\n");
         for (const auto& Line : Lines)
-            ConPrintf(StdOut, L"%*s%s\n", static_cast<int>(Name.size() + 1), L"", Line.c_str());
+            ConPuts(StdOut, std::wstring(Name.size() + 1, L' ') + Line + L"\n");
     }
     else
     {
         for (size_t i = 0; i < Lines.size(); i++)
         {
             if (i == 0)
-                ConPrintf(StdOut, L" %s\n", Lines[i].c_str());
+                ConPuts(StdOut, L" " + Lines[i] + L"\n");
             else
-                ConPrintf(StdOut, L"%*s%s\n", static_cast<int>(Name.size() + 1), L"", Lines[i].c_str());
+                ConPuts(StdOut, std::wstring(Name.size() + 1, L' ') + Lines[i] + L"\n");
         }
         if (Lines.empty())
             ConPuts(StdOut, L"\n");
@@ -534,8 +654,6 @@ void Usage()
 
 int wmain(int argc, WCHAR* argv[])
 {
-    ConInitStdStreams();
-
     if (argc < 2)
     {
         Usage();

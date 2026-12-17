@@ -233,6 +233,7 @@ HRESULT WINAPI _CBandSite_CreateInstance(LPUNKNOWN pUnkOuter, REFIID riid, void 
 
 #define TWM_GETTASKSWITCH (WM_USER + 236)
 #define TWM_OPENSTARTMENU (WM_USER + 260)
+#define TWM_OPENSTARTMENUAT (WM_USER + 261)
 #define TWM_SHOWVOLUMEFLYOUT (WM_USER + 270)
 #define TWM_SHOWNETWORKFLYOUT (WM_USER + 271)
 #define TWM_SHOWCALENDARFLYOUT (WM_USER + 272)
@@ -240,6 +241,7 @@ HRESULT WINAPI _CBandSite_CreateInstance(LPUNKNOWN pUnkOuter, REFIID riid, void 
 #define TWM_SHOWBLUETOOTHFLYOUT (WM_USER + 274)
 #define TWM_SETTINGSCHANGED (WM_USER + 300)
 #define TWM_SETZORDER (WM_USER + 338)
+#define TWM_TASKBUTTONSCHANGED (WM_USER + 339)
 
 extern const GUID IID_IShellDesktopTray;
 
@@ -288,6 +290,7 @@ HRESULT CreateSecondaryTrayWindow(HMONITOR hMonitor, ITrayWindow ** ppTray);
 class TrayManager;
 extern TrayManager *g_TrayManager;
 VOID TrayManager_OnDisplayChange();
+HWND TrayManager_GetPrimaryTrayWindow();
 VOID TrayManager_OnSettingsChanged();
 
 VOID
@@ -378,6 +381,8 @@ struct TaskbarSettings
 };
 
 extern TaskbarSettings g_TaskbarSettings;
+BOOL IsTaskbarCentered(VOID);
+int StartMenu_AnchorX(IN const RECT *prcStartBtn, IN int cxMenu);
 
 /*
  * shellservice.cpp
@@ -608,6 +613,7 @@ HRESULT CSysPagerWnd_CreateInstance(HWND hwndParent, REFIID riid, void **ppv);
 
 #define TSWM_UPDATETASKBARPOS   (WM_USER + 2)
 #define TSWM_ACTIVATETASKINDEX  (WM_USER + 8)
+#define TSWM_GETCONTENTWIDTH    (WM_USER + 9)
 
 HRESULT CTaskSwitchWnd_CreateInstance(IN HWND hWndParent, IN OUT ITrayWindow *Tray, REFIID riid, void **ppv);
 

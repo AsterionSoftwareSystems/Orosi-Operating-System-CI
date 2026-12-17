@@ -87,7 +87,6 @@
 #define IDS_ERR_ADD             1043
 #define IDS_ERR_REMOVE          1044
 #define IDS_ERR_DEFAULT         1045
-#define IDS_IN_USE              1046
 #define IDS_ERR_SAVE            1047
 #define IDS_NO_DCCW             1048
 #define IDS_SYSTEM_DEFAULT      1050

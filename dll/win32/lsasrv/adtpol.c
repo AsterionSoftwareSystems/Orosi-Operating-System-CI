@@ -96,7 +96,6 @@ LsapAdtLoad(PLSA_DB_OBJECT *PolicyObject, PLSAP_ADT_POLICY Policy)
 }
 
 long
-__stdcall
 s_LsaAdtQueryPolicy(
     handle_t HandleBinding,
     unsigned long Count,
@@ -131,7 +130,6 @@ s_LsaAdtQueryPolicy(
 }
 
 long
-__stdcall
 s_LsaAdtSetPolicy(
     handle_t HandleBinding,
     unsigned long Count,

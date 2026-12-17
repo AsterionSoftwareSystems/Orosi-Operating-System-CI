@@ -74,7 +74,7 @@ LsapAdtReport(HANDLE hSource, const LSAP_AUDIT_RECORD *Record)
     LPWSTR SidString = NULL;
     WCHAR User[256] = L"-", Domain[256] = L"-", LogonId[24], HandleId[24], Mask[16], ProcessId[24];
     WCHAR TypeName[64], ObjectName[512], ProcessName[MAX_PATH] = L"-";
-    DWORD UserLen = _countof(User), DomainLen = _countof(Domain), NameLen = _countof(ProcessName);
+    DWORD UserLen = RTL_NUMBER_OF(User), DomainLen = RTL_NUMBER_OF(Domain), NameLen = RTL_NUMBER_OF(ProcessName);
     SID_NAME_USE Use;
     HANDLE hProcess;
     LPCWSTR Strings[17];
@@ -85,22 +85,22 @@ LsapAdtReport(HANDLE hSource, const LSAP_AUDIT_RECORD *Record)
         return;
     if (!LookupAccountSidW(NULL, Sid, User, &UserLen, Domain, &DomainLen, &Use))
     {
-        StringCchCopyW(User, _countof(User), L"-");
-        StringCchCopyW(Domain, _countof(Domain), L"-");
+        StringCchCopyW(User, RTL_NUMBER_OF(User), L"-");
+        StringCchCopyW(Domain, RTL_NUMBER_OF(Domain), L"-");
     }
-    StringCchPrintfW(LogonId, _countof(LogonId), L"0x%I64X",
+    StringCchPrintfW(LogonId, RTL_NUMBER_OF(LogonId), L"0x%I64X",
                      ((ULONGLONG)(ULONG)Record->LogonId.HighPart << 32) | Record->LogonId.LowPart);
-    StringCchPrintfW(HandleId, _countof(HandleId), L"0x%IX", Record->HandleId);
-    StringCchPrintfW(Mask, _countof(Mask), L"0x%X", Record->AccessMask);
-    StringCchPrintfW(ProcessId, _countof(ProcessId), L"0x%IX", Record->ProcessId);
-    LsapAdtCopyName(TypeName, _countof(TypeName), Record->Data + Record->SidLength, Record->TypeLength, FALSE);
-    LsapAdtCopyName(ObjectName, _countof(ObjectName), Record->Data + Record->SidLength + Record->TypeLength,
+    StringCchPrintfW(HandleId, RTL_NUMBER_OF(HandleId), L"0x%IX", Record->HandleId);
+    StringCchPrintfW(Mask, RTL_NUMBER_OF(Mask), L"0x%X", Record->AccessMask);
+    StringCchPrintfW(ProcessId, RTL_NUMBER_OF(ProcessId), L"0x%IX", Record->ProcessId);
+    LsapAdtCopyName(TypeName, RTL_NUMBER_OF(TypeName), Record->Data + Record->SidLength, Record->TypeLength, FALSE);
+    LsapAdtCopyName(ObjectName, RTL_NUMBER_OF(ObjectName), Record->Data + Record->SidLength + Record->TypeLength,
                     Record->NameLength, Truncated);
     hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)Record->ProcessId);
     if (hProcess != NULL)
     {
         if (!QueryFullProcessImageNameW(hProcess, 0, ProcessName, &NameLen))
-            StringCchCopyW(ProcessName, _countof(ProcessName), L"-");
+            StringCchCopyW(ProcessName, RTL_NUMBER_OF(ProcessName), L"-");
         CloseHandle(hProcess);
     }
 
@@ -584,7 +584,7 @@ LsapRmSetAuditPolicy(
     RequestMessage.ApiNumber = (ULONG)RmAuditSetCommand;
     RequestMessage.u.SetAuditEvent.Enabled = AuditingMode;
     /* POLICY_AUDIT_EVENT_NONE and _UNCHANGED carry no success or failure bit */
-    for (i = 0; i < min(Count, _countof(RequestMessage.u.SetAuditEvent.Flags)); i++)
+    for (i = 0; i < min(Count, RTL_NUMBER_OF(RequestMessage.u.SetAuditEvent.Flags)); i++)
     {
         RequestMessage.u.SetAuditEvent.Flags[i] =
             Options[i] & (POLICY_AUDIT_EVENT_SUCCESS | POLICY_AUDIT_EVENT_FAILURE);

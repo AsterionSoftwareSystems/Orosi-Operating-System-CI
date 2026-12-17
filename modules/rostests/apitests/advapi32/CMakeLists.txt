@@ -39,6 +39,7 @@ list(APPEND SOURCE
     BackupIntent.c
     DaclProtection.c
     LabelInheritance.c
+    SaclPropagation.c
     SetEntriesGrant.c
     LocalSystemPrivileges.c
     LockServiceDatabase.c

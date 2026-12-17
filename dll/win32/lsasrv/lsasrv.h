@@ -41,6 +41,7 @@
 #include <lsass.h>
 #include <lsa_s.h>
 #include <dpapi_s.h>
+#include <lsaadt_s.h>
 
 #include <wine/debug.h>
 WINE_DEFAULT_DEBUG_CHANNEL(lsasrv);

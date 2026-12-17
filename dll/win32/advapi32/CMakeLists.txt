@@ -14,7 +14,8 @@ add_rpc_files(client
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/seclogon.idl
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/svcctl.idl
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/winreg.idl
-    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/dpapi.idl)
+    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/dpapi.idl
+    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/lsaadt.idl)
 
 list(APPEND SOURCE
     misc/dllmain.c
@@ -31,6 +32,7 @@ list(APPEND SOURCE
     misc/wmi.c
     sec/ac.c
     sec/audit.c
+    sec/auditpol.c
     sec/lsa.c
     sec/misc.c
     sec/safer.c

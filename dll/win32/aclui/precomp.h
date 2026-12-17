@@ -17,6 +17,7 @@
 #include <aclui.h>
 #define NTOS_MODE_USER
 #include <ndk/rtlfuncs.h>
+#include <reactos/aclcanonical.h>
 
 #define EnableRedrawWindow(hwnd) \
     SendMessage((hwnd), WM_SETREDRAW, TRUE, 0)
@@ -74,10 +75,18 @@ typedef struct _SECURITY_PAGE
     UINT Dirty : 1;         /* the principals' ACEs were edited since the last apply */
     UINT EditMode : 1;      /* the page of the Edit... sheet */
     UINT ReadOnly : 1;      /* a page with Advanced: changes go through Edit... */
+    UINT DaclKind : 2;      /* DACL_KIND_*: what the list shows when it has no names */
+    UINT NotCanonical : 1;  /* the object's DACL is not in canonical order */
+    UINT OrderWarned : 1;   /* that was reported once already */
+    ACCESS_MASK FullAccess; /* the provider's widest general right (Full control) */
     LPWSTR OwnerText;       /* the owner's display name (Advanced shows it) */
 
     LPCWSTR ServerName;
 } SECURITY_PAGE, *PSECURITY_PAGE;
+
+#define DACL_KIND_ACES  0
+#define DACL_KIND_EMPTY 1   /* a DACL without entries: no one has access */
+#define DACL_KIND_NULL  2   /* no DACL: everyone has full access */
 
 /* MISC ***********************************************************************/
 
@@ -213,5 +222,17 @@ ReferenceSidReqResult(IN HANDLE SidCacheMgr,
 VOID
 DereferenceSidReqResult(IN HANDLE SidCacheMgr,
                         IN PSIDREQRESULT ReqResult);
+
+/* aclui's own activation context (its resource-2 manifest), so its dialogs get
+   the common controls they were designed for whatever the host process uses */
+HANDLE
+AcluiActCtx(VOID);
+
+BOOL
+AcluiActivate(OUT ULONG_PTR *Cookie);
+
+VOID
+AcluiDeactivate(IN BOOL Activated,
+                IN ULONG_PTR Cookie);
 
 #endif /* _ACLUI_PCH_ */

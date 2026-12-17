@@ -702,6 +702,7 @@ class CTaskSwitchWnd :
     UINT m_ButtonsPerLine;
     UINT m_RowCount;
     WORD m_ButtonCount;
+    WORD m_AlignedCount;
 
     HIMAGELIST m_ImageList;
 
@@ -753,6 +754,7 @@ public:
         m_ButtonsPerLine(0),
         m_RowCount(0),
         m_ButtonCount(0),
+        m_AlignedCount(0),
         m_ImageList(NULL),
         m_IsGroupingEnabled(FALSE),
         m_IsDestroying(FALSE),
@@ -3581,6 +3583,12 @@ public:
             m_TaskBar.SetImageList(m_ImageList);
         }
 
+        if (m_AlignedCount != m_ButtonCount)
+        {
+            m_AlignedCount = m_ButtonCount;
+            ::PostMessageW(m_Tray->GetHWND(), TWM_TASKBUTTONSCHANGED, 0, 0);
+        }
+
         ApplyTaskRowHeight();
         DWORD ButtonSize = (DWORD)m_TaskBar.SendMessageW(TB_GETBUTTONSIZE, 0, 0);
         m_ButtonSize.cy = HIWORD(ButtonSize);
@@ -5315,6 +5323,38 @@ DrawIcon:
         return Ret;
     }
 
+    /* Width the task buttons take on one row of a horizontal taskbar when cxAvail
+       (wParam) is free, sized as UpdateButtonsSize sizes them */
+    LRESULT OnGetContentWidth(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
+    {
+        RECT rcClient;
+        TBMETRICS tbm = { 0 };
+        LONG cxAvail = (LONG)wParam, cxBtn, cxMin, cxMax;
+        UINT uiRows = 1, uiPerLine;
+
+        if (m_ButtonCount == 0 || cxAvail <= 0 || !m_Tray->IsHorizontal() || !GetClientRect(&rcClient))
+            return 0;
+        tbm.cbSize = sizeof(tbm);
+        tbm.dwMask = TBMF_BUTTONSPACING;
+        m_TaskBar.GetMetrics(&tbm);
+        if (m_ButtonSize.cy + tbm.cyButtonSpacing > 0)
+            uiRows = (rcClient.bottom + tbm.cyButtonSpacing) / (m_ButtonSize.cy + tbm.cyButtonSpacing);
+        if (uiRows == 0)
+            uiRows = 1;
+        uiPerLine = (m_ButtonCount + uiRows - 1) / uiRows;
+        cxMin = GetSystemMetrics(SM_CXSIZE) + (2 * GetSystemMetrics(SM_CXEDGE));
+        cxMax = IsModernTaskbar() ? (LONG)ShellScaleForDpi(62) : GetSystemMetrics(SM_CXMINIMIZED);
+        cxBtn = (cxAvail - (LONG)uiPerLine * tbm.cxButtonSpacing) / (LONG)uiPerLine;
+        if (cxBtn < cxMin)
+            cxBtn = cxMin;
+        if (cxBtn > cxMax)
+            cxBtn = cxMax;
+        uiPerLine = cxAvail / (cxBtn + tbm.cxButtonSpacing);
+        if (uiPerLine == 0)
+            uiPerLine = 1;
+        return min((UINT)m_ButtonCount, uiPerLine) * (cxBtn + tbm.cxButtonSpacing);
+    }
+
     LRESULT OnUpdateTaskbarPos(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
     {
         SetWindowTheme(m_TaskBar.m_hWnd, m_Tray->IsHorizontal() ? L"TaskBand" : L"TaskBandVert", NULL);
@@ -5759,6 +5799,7 @@ DrawIcon:
         MESSAGE_HANDLER(WM_COMMAND, OnCommand)
         MESSAGE_HANDLER(WM_NOTIFY, OnNotify)
         MESSAGE_HANDLER(TSWM_UPDATETASKBARPOS, OnUpdateTaskbarPos)
+        MESSAGE_HANDLER(TSWM_GETCONTENTWIDTH, OnGetContentWidth)
         MESSAGE_HANDLER(TSWM_ACTIVATETASKINDEX, OnActivateTaskIndex)
         MESSAGE_HANDLER(TWM_SETTINGSCHANGED, OnTaskbarSettingsChanged)
         MESSAGE_HANDLER(WM_CONTEXTMENU, OnContextMenu)

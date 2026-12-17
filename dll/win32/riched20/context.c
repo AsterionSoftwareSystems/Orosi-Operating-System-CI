@@ -29,6 +29,9 @@ void ME_InitContext(ME_Context *c, ME_TextEditor *editor, HDC hDC)
   c->rcView = editor->rcFormat;
   c->current_style = NULL;
   c->orig_font = NULL;
+#ifdef __REACTOS__
+  c->target = NULL;
+#endif
   if (hDC) {
       c->dpi.cx = GetDeviceCaps(hDC, LOGPIXELSX);
       c->dpi.cy = GetDeviceCaps(hDC, LOGPIXELSY);

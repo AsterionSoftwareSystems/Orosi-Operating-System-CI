@@ -128,8 +128,10 @@ static INT InputWait(BOOL bNoBreak, INT timerValue)
                 timeElapsed /= 1000;
                 dwStartTime += (1000 * timeElapsed);
 
-                if (timeElapsed <= timerValue)
-                    timerValue -= timeElapsed;
+                /* timerValue is non-negative in this branch; compare and
+                   subtract in DWORD so both sides have the same signedness */
+                if (timeElapsed <= (DWORD)timerValue)
+                    timerValue -= (INT)timeElapsed;
                 else
                     timerValue = 0;
 

@@ -1253,7 +1253,7 @@ LoadStockIcon(SHSTOCKICONID Id)
 }
 
 static VOID
-ShowCredentialManager([[maybe_unused]] HWND hwndParent)
+ShowCredentialManager(HWND hwndParent)
 {
     WNDCLASSEXW wc = { sizeof(wc) };
     WCHAR szTitle[96];
@@ -1277,6 +1277,15 @@ ShowCredentialManager([[maybe_unused]] HWND hwndParent)
     g_yScroll = 0;
     g_iFocus = g_iHover = -1;
     g_bDone = FALSE;
+
+    /* This page has its own top-level window, so the Control_RunDLL host must not keep a taskbar button */
+    {
+        WCHAR szHostClass[16];
+
+        if (hwndParent && GetClassNameW(hwndParent, szHostClass, _countof(szHostClass)) &&
+            _wcsicmp(szHostClass, L"RunDLL") == 0)
+            ShowWindow(hwndParent, SW_HIDE);
+    }
 
     if (!CreateFonts())
         goto Cleanup;

@@ -13,6 +13,7 @@ set(OROSI_C23_MODULES
     desk
     disp_b
     doskey
+    eventcreate
     fc
     find
     fsutil

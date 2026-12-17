@@ -1218,10 +1218,20 @@ RegisteredProfileInUse(HKEY hRoot, PCWSTR pszFile)
     return bFound;
 }
 
-/* IDS_IN_USE when a device uses this profile, IDS_REMOVE_DEFAULT when it is a system color default
-   (removal then only needs a stronger confirm), in this user's settings or the system's; else 0 */
+/* IDS_REMOVE_DEFAULT when the file is a system color default, in this user's settings or the system's;
+   else IDS_REMOVE_CONFIRM. A device association needs no refusal: removal drops it */
 static UINT
-ProfileInUse(PCWSTR pszFile)
+RemoveConfirmText(PCWSTR pszFile)
+{
+    if (RegisteredProfileInUse(HKEY_LOCAL_MACHINE, pszFile) ||
+        RegisteredProfileInUse(HKEY_CURRENT_USER, pszFile) || WcsDefaultInUse(pszFile))
+        return IDS_REMOVE_DEFAULT;
+    return IDS_REMOVE_CONFIRM;
+}
+
+/* Drop the file from every device's associations and defaults, in both scopes */
+static VOID
+DisassociateFromDevices(PCWSTR pszFile, PCWSTR pszPath)
 {
     static const WCS_PROFILE_MANAGEMENT_SCOPE Scopes[] =
     {
@@ -1234,21 +1244,37 @@ ProfileInUse(PCWSTR pszFile)
         {
             WCHAR szDefault[MAX_PATH];
             PWSTR pList = EnumProfiles(&g_Devices[i], Scopes[s]);
-            BOOL bFound = GetDeviceDefault(&g_Devices[i], Scopes[s], szDefault, _countof(szDefault)) &&
-                          !_wcsicmp(szDefault, pszFile);
 
-            for (PWSTR p = pList; p && *p && !bFound; p += wcslen(p) + 1)
-                bFound = !_wcsicmp(p, pszFile);
+            for (PWSTR p = pList; p && *p; p += wcslen(p) + 1)
+            {
+                if (!_wcsicmp(p, pszFile))
+                {
+                    WcsDisassociateColorProfileFromDevice(Scopes[s], pszPath, g_Devices[i].szId);
+                    break;
+                }
+            }
             if (pList)
                 HeapFree(GetProcessHeap(), 0, pList);
-            if (bFound)
-                return IDS_IN_USE;
+            if (GetDeviceDefault(&g_Devices[i], Scopes[s], szDefault, _countof(szDefault)) &&
+                !_wcsicmp(szDefault, pszFile))
+            {
+                WcsSetDefaultColorProfile(Scopes[s], g_Devices[i].szId, CPT_ICC, CPST_NONE, 0, NULL);
+            }
         }
     }
-    if (RegisteredProfileInUse(HKEY_LOCAL_MACHINE, pszFile) ||
-        RegisteredProfileInUse(HKEY_CURRENT_USER, pszFile) || WcsDefaultInUse(pszFile))
-        return IDS_REMOVE_DEFAULT;
-    return 0;
+}
+
+/* Whether this process may delete the file, asked before any association is dropped */
+static BOOL
+CanDeleteFile(PCWSTR pszPath)
+{
+    HANDLE hFile = CreateFileW(pszPath, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                               OPEN_EXISTING, 0, NULL);
+
+    if (hFile == INVALID_HANDLE_VALUE)
+        return FALSE;
+    CloseHandle(hFile);
+    return TRUE;
 }
 
 static VOID
@@ -1257,22 +1283,22 @@ RemoveProfile(HWND hDlg)
     HWND hList = GetDlgItem(hDlg, IDC_LIST);
     int iSel = ListView_GetNextItem(hList, -1, LVNI_SELECTED);
     WCHAR szFile[MAX_PATH], szPath[MAX_PATH];
-    UINT idInUse;
 
     if (iSel < 0 || RowParam(hList, iSel) != ROW_PROFILE)
         return;
     ListView_GetItemText(hList, iSel, 1, szFile, _countof(szFile));
     if (!*szFile)
         return;
-    idInUse = ProfileInUse(szFile);
-    if (idInUse == IDS_IN_USE)
+    if (MessageRes(hDlg, RemoveConfirmText(szFile), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+        return;
+    /* A refused delete must leave the associations as they were */
+    if (!ProfilePath(szFile, szPath, _countof(szPath)) || !CanDeleteFile(szPath))
     {
-        MessageRes(hDlg, IDS_IN_USE, MB_OK | MB_ICONINFORMATION);
+        MessageRes(hDlg, IDS_ERR_REMOVE, MB_OK | MB_ICONERROR);
         return;
     }
-    if (MessageRes(hDlg, idInUse ? idInUse : IDS_REMOVE_CONFIRM, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
-        return;
-    if (!ProfilePath(szFile, szPath, _countof(szPath)) || !UninstallColorProfileW(NULL, szPath, TRUE))
+    DisassociateFromDevices(szFile, szPath);
+    if (!UninstallColorProfileW(NULL, szPath, TRUE))
         MessageRes(hDlg, IDS_ERR_REMOVE, MB_OK | MB_ICONERROR);
     g_bProfilesChanged = TRUE;
     FillProfileList(hDlg);

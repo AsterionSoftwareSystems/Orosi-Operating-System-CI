@@ -1891,9 +1891,24 @@ AdvancedDlgProc(IN HWND hDlg,
     return FALSE;
 }
 
-/* Advanced: the Advanced Security Settings of the page's object; TRUE when something was written */
+static BOOL
+ShowAdvancedSecurityInContext(IN PSECURITY_PAGE sp);
+
+/* Advanced: the Advanced Security Settings of the page's object; TRUE when something was written.
+   Its SysLink and tab controls need aclui's own context in hosts without a common controls 6 manifest */
 BOOL
 ShowAdvancedSecurity(IN PSECURITY_PAGE sp)
+{
+    ULONG_PTR Cookie;
+    BOOL Activated = AcluiActivate(&Cookie);
+    BOOL Ret = ShowAdvancedSecurityInContext(sp);
+
+    AcluiDeactivate(Activated, Cookie);
+    return Ret;
+}
+
+static BOOL
+ShowAdvancedSecurityInContext(IN PSECURITY_PAGE sp)
 {
     INITCOMMONCONTROLSEX icc;
     ADV_DIALOG ad;

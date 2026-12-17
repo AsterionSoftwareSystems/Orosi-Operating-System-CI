@@ -519,15 +519,17 @@ PrintFileDacl(IN LPTSTR FilePath,
     return PrintDaclOfPath(FullFileName);
 }
 
-/* Add a backslash at the end of a path string if necessary */
-static VOID
+/* Add a backslash at the end of a path string if necessary.
+ * Returns FALSE if the separator does not fit (the path was left as is). */
+static BOOL
 AddBackslash(LPTSTR FilePath, SIZE_T cchPath)
 {
     /* Find the last backslash. If there is none, or if it doesn't
      * terminate the string, then append a backslash. */
     LPTSTR pch = _tcsrchr(FilePath, _T('\\'));
     if (!pch || *(pch+1))
-        StringCchCat(FilePath, cchPath, _T("\\"));
+        return SUCCEEDED(StringCchCat(FilePath, cchPath, _T("\\")));
+    return TRUE;
 }
 
 static BOOL
@@ -572,7 +574,11 @@ GetPathOfFile(LPTSTR FilePath, LPCTSTR pszFiles)
         return FALSE;
     }
 
-    AddBackslash(FilePath, MAX_PATH);
+    if (!AddBackslash(FilePath, MAX_PATH))
+    {
+        PrintError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
     return TRUE;
 }
 
@@ -591,7 +597,11 @@ PrintDaclsRecursive(LPCTSTR pszDir)
         return FALSE;
     }
     StringCchCopy(SearchPath, ARRAYSIZE(SearchPath), pszDir);
-    AddBackslash(SearchPath, ARRAYSIZE(SearchPath));
+    if (!AddBackslash(SearchPath, ARRAYSIZE(SearchPath)))
+    {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
     StringCchCat(SearchPath, ARRAYSIZE(SearchPath), _T("*"));
 
     hFind = FindFirstFile(SearchPath, &FindData);
@@ -612,7 +622,8 @@ PrintDaclsRecursive(LPCTSTR pszDir)
         if (_tcslen(pszDir) + _tcslen(FindData.cFileName) + 2 > MAX_PATH)
             continue;
         StringCchCopy(ChildPath, ARRAYSIZE(ChildPath), pszDir);
-        AddBackslash(ChildPath, ARRAYSIZE(ChildPath));
+        if (!AddBackslash(ChildPath, ARRAYSIZE(ChildPath)))
+            continue;
         StringCchCat(ChildPath, ARRAYSIZE(ChildPath), FindData.cFileName);
 
         if (!PrintDaclOfPath(ChildPath))
@@ -1055,7 +1066,8 @@ ChangeDaclsInDir(LPCTSTR pszDir, LPCTSTR pszPattern)
     if (_tcslen(pszDir) + _tcslen(pszPattern) + 2 > MAX_PATH)
         return ERROR_FILENAME_EXCED_RANGE;
     StringCchCopy(SearchPath, ARRAYSIZE(SearchPath), pszDir);
-    AddBackslash(SearchPath, ARRAYSIZE(SearchPath));
+    if (!AddBackslash(SearchPath, ARRAYSIZE(SearchPath)))
+        return ERROR_FILENAME_EXCED_RANGE;
     StringCchCat(SearchPath, ARRAYSIZE(SearchPath), pszPattern);
 
     hFind = FindFirstFile(SearchPath, &FindData);
@@ -1073,7 +1085,8 @@ ChangeDaclsInDir(LPCTSTR pszDir, LPCTSTR pszPattern)
         if (_tcslen(pszDir) + _tcslen(FindData.cFileName) + 2 > MAX_PATH)
             continue;
         StringCchCopy(ChildPath, ARRAYSIZE(ChildPath), pszDir);
-        AddBackslash(ChildPath, ARRAYSIZE(ChildPath));
+        if (!AddBackslash(ChildPath, ARRAYSIZE(ChildPath)))
+            continue;
         StringCchCat(ChildPath, ARRAYSIZE(ChildPath), FindData.cFileName);
 
         if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)

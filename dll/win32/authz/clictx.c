@@ -106,7 +106,8 @@ AuthzInitializeContextFromSid(IN DWORD Flags,
                 {
                     if (EntriesRead != 0)
                     {
-                        GroupsSize = FIELD_OFFSET(TOKEN_GROUPS, Groups[EntriesRead]);
+                        GroupsSize = FIELD_OFFSET(TOKEN_GROUPS, Groups[EntriesRead]) +
+                                     (SIZE_T)EntriesRead * SECURITY_MAX_SID_SIZE;
                         ClientCtx->Groups = LocalAlloc(LMEM_FIXED, GroupsSize);
                         if (ClientCtx->Groups == NULL)
                         {
@@ -121,6 +122,9 @@ AuthzInitializeContextFromSid(IN DWORD Flags,
                             DWORD ReferencedDomainLen = 0;
 
                             DWORD WriteIndex = ClientCtx->Groups->GroupCount;
+                            ClientCtx->Groups->Groups[WriteIndex].Sid =
+                                (PBYTE)ClientCtx->Groups + FIELD_OFFSET(TOKEN_GROUPS, Groups[EntriesRead]) +
+                                (SIZE_T)WriteIndex * SECURITY_MAX_SID_SIZE;
                             if (LookupAccountNameW(NULL, GroupsInfo[GroupIndex].lgrui0_name,
                                                     (PSID)SidBuffer, &SidLen,
                                                     NULL, &ReferencedDomainLen, &Use))
@@ -191,7 +195,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
             case AuthzContextInfoGroupsSids:
             {
                         DWORD SizeNeeded = (ClientCtx->Groups != NULL
-                                              ? FIELD_OFFSET(TOKEN_GROUPS, Groups[ClientCtx->Groups->GroupCount])
+                                              ? (DWORD)AuthzpTokenGroupsLength(ClientCtx->Groups)
                                               : 0);
                         *pSizeRequired = SizeNeeded;
                         if (BufferSize < SizeNeeded || Buffer == NULL)
@@ -201,7 +205,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
                         else
                         {
                             if (SizeNeeded != 0)
-                                CopyMemory(Buffer, ClientCtx->Groups, SizeNeeded);
+                                AuthzpPackTokenGroups(ClientCtx->Groups, (PTOKEN_GROUPS)Buffer);
                             else
                                 ((PTOKEN_GROUPS)Buffer)->GroupCount = 0;
                             Ret = TRUE;
@@ -212,7 +216,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
             case AuthzContextInfoRestrictedSids:
             {
                         DWORD SizeNeeded = (ClientCtx->RestrictedSids != NULL
-                                              ? FIELD_OFFSET(TOKEN_GROUPS, Groups[ClientCtx->RestrictedSids->GroupCount])
+                                              ? (DWORD)AuthzpTokenGroupsLength(ClientCtx->RestrictedSids)
                                               : 0);
                         *pSizeRequired = SizeNeeded;
                         if (BufferSize < SizeNeeded || Buffer == NULL)
@@ -222,7 +226,7 @@ AuthzGetInformationFromContext(IN AUTHZ_CLIENT_CONTEXT_HANDLE hAuthzClientContex
                         else
                         {
                             if (SizeNeeded != 0)
-                                CopyMemory(Buffer, ClientCtx->RestrictedSids, SizeNeeded);
+                                AuthzpPackTokenGroups(ClientCtx->RestrictedSids, (PTOKEN_GROUPS)Buffer);
                             else
                                 ((PTOKEN_GROUPS)Buffer)->GroupCount = 0;
                             Ret = TRUE;

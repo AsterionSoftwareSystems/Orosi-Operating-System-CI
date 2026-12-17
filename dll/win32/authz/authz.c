@@ -33,25 +33,56 @@
 
 HINSTANCE hDllInstance;
 
+/* Size of a self-contained copy of Source: the group array followed by every SID */
+SIZE_T
+AuthzpTokenGroupsLength(
+    _In_ PTOKEN_GROUPS Source)
+{
+    SIZE_T Size = FIELD_OFFSET(TOKEN_GROUPS, Groups[Source->GroupCount]);
+    ULONG i;
+
+    for (i = 0; i < Source->GroupCount; i++)
+        Size += GetLengthSid(Source->Groups[i].Sid);
+    return Size;
+}
+
+/* Packs Source into Dest (AuthzpTokenGroupsLength bytes); the SID pointers point into Dest */
+VOID
+AuthzpPackTokenGroups(
+    _In_ PTOKEN_GROUPS Source,
+    _Out_ PTOKEN_GROUPS Dest)
+{
+    PBYTE Tail = (PBYTE)Dest + FIELD_OFFSET(TOKEN_GROUPS, Groups[Source->GroupCount]);
+    ULONG i;
+    DWORD Length;
+
+    Dest->GroupCount = Source->GroupCount;
+    for (i = 0; i < Source->GroupCount; i++)
+    {
+        Length = GetLengthSid(Source->Groups[i].Sid);
+        CopyMemory(Tail, Source->Groups[i].Sid, Length);
+        Dest->Groups[i].Sid = (PSID)Tail;
+        Dest->Groups[i].Attributes = Source->Groups[i].Attributes;
+        Tail += Length;
+    }
+}
+
 BOOL
 AuthzpCopyTokenGroups(
     _In_ PTOKEN_GROUPS Source,
     _Out_ PTOKEN_GROUPS *Copy)
 {
-    SIZE_T Size;
-
     *Copy = NULL;
     if (Source == NULL)
         return TRUE;
 
-    Size = FIELD_OFFSET(TOKEN_GROUPS, Groups[Source->GroupCount]);
-    *Copy = LocalAlloc(LMEM_FIXED, Size);
+    *Copy = LocalAlloc(LMEM_FIXED, AuthzpTokenGroupsLength(Source));
     if (*Copy == NULL)
     {
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return FALSE;
     }
-    CopyMemory(*Copy, Source, Size);
+    AuthzpPackTokenGroups(Source, *Copy);
     return TRUE;
 }
 
@@ -132,12 +163,13 @@ AuthzpCopySid(
     return TRUE;
 }
 
+/* True when Sid is the user SID or a group whose attributes include one of RequiredAttributes (0 = any group) */
 static BOOL
 AuthzpSidInSet(
     _In_ PSID Sid,
-    _In_ PSID UserSid,
+    _In_opt_ PSID UserSid,
     _In_opt_ PTOKEN_GROUPS Groups,
-    _In_ BOOLEAN UseEnabledOnly)
+    _In_ ULONG RequiredAttributes)
 {
     ULONG i;
 
@@ -148,7 +180,7 @@ AuthzpSidInSet(
     {
         for (i = 0; i < Groups->GroupCount; i++)
         {
-            if (UseEnabledOnly && !(Groups->Groups[i].Attributes & SE_GROUP_ENABLED))
+            if (RequiredAttributes != 0 && !(Groups->Groups[i].Attributes & RequiredAttributes))
                 continue;
             if (EqualSid(Sid, Groups->Groups[i].Sid))
                 return TRUE;
@@ -160,7 +192,7 @@ AuthzpSidInSet(
 static BOOL
 AuthzpHasPrivilege(
     _In_opt_ PTOKEN_PRIVILEGES Privileges,
-    _In_ PLUID_AND_ATTRIBUTES Wanted)
+    _In_ ULONG Privilege)
 {
     ULONG i;
 
@@ -169,8 +201,8 @@ AuthzpHasPrivilege(
 
     for (i = 0; i < Privileges->PrivilegeCount; i++)
     {
-        if (Privileges->Privileges[i].Luid.LowPart == Wanted->Luid.LowPart &&
-            Privileges->Privileges[i].Luid.HighPart == Wanted->Luid.HighPart)
+        if (Privileges->Privileges[i].Luid.LowPart == Privilege &&
+            Privileges->Privileges[i].Luid.HighPart == 0)
         {
             return (Privileges->Privileges[i].Attributes & SE_PRIVILEGE_ENABLED) != 0;
         }
@@ -189,18 +221,58 @@ AuthzpIntegrityRidFromSid(
     return *GetSidSubAuthority(Sid, count - 1);
 }
 
-/* Mirror of SepMandatoryIntegrityCheck: rights forbidden by the label policy. */
+static BOOLEAN
+AuthzpIsObjectAce(
+    _In_ UCHAR AceType)
+{
+    return AceType == ACCESS_ALLOWED_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_DENIED_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE;
+}
+
+/* The SID of an ACE, or NULL when the ACE is too short to hold all of it */
+static PSID
+AuthzpAceSid(
+    _In_ PACE_HEADER AceHeader)
+{
+    SIZE_T Offset = FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart);
+    ULONG Flags;
+    PSID Sid;
+
+    if (AuthzpIsObjectAce(AceHeader->AceType))
+    {
+        Offset = FIELD_OFFSET(ACCESS_ALLOWED_OBJECT_ACE, ObjectType);
+        if (AceHeader->AceSize < Offset)
+            return NULL;
+        Flags = ((PACCESS_ALLOWED_OBJECT_ACE)AceHeader)->Flags;
+        if (Flags & ACE_OBJECT_TYPE_PRESENT)
+            Offset += sizeof(GUID);
+        if (Flags & ACE_INHERITED_OBJECT_TYPE_PRESENT)
+            Offset += sizeof(GUID);
+    }
+
+    if (AceHeader->AceSize < Offset + FIELD_OFFSET(SID, SubAuthority))
+        return NULL;
+    Sid = (PSID)((PBYTE)AceHeader + Offset);
+    if (AceHeader->AceSize - Offset < GetSidLengthRequired(((SID *)Sid)->SubAuthorityCount))
+        return NULL;
+    return Sid;
+}
+
+/* Mirror of SepMandatoryIntegrityCheck: rights forbidden by the label policy */
 static ACCESS_MASK
 AuthzpMandatoryDenied(
     _In_ PAUTHZ_CLIENT_CONTEXT ClientCtx,
     _In_ PSECURITY_DESCRIPTOR SecurityDescriptor,
-    _In_opt_ PGENERIC_MAPPING GenericMapping)
+    _In_ PGENERIC_MAPPING GenericMapping)
 {
     PACL Sacl = NULL;
     BOOL Present = FALSE;
     BOOL Defaulted = FALSE;
     PVOID AceVoid;
     PACE_HEADER AceHeader;
+    PSID LabelSid;
     ULONG i;
     ULONG ObjectRid = SECURITY_MANDATORY_MEDIUM_RID;
     ULONG Policy = SYSTEM_MANDATORY_LABEL_NO_WRITE_UP;
@@ -209,64 +281,48 @@ AuthzpMandatoryDenied(
     if (!(ClientCtx->MandatoryPolicy & TOKEN_MANDATORY_POLICY_NO_WRITE_UP))
         return 0;
 
-    if (!GetSecurityDescriptorSacl(SecurityDescriptor, &Present, &Sacl, &Defaulted))
-        return 0;
-    if (!Present || Sacl == NULL)
-        return 0;
-
-    for (i = 0; i < Sacl->AceCount; i++)
+    if (GetSecurityDescriptorSacl(SecurityDescriptor, &Present, &Sacl, &Defaulted) &&
+        Present && Sacl != NULL)
     {
-        if (!GetAce(Sacl, i, &AceVoid))
+        for (i = 0; i < Sacl->AceCount; i++)
+        {
+            if (!GetAce(Sacl, i, &AceVoid))
+                break;
+            AceHeader = (PACE_HEADER)AceVoid;
+            if (AceHeader->AceType != SYSTEM_MANDATORY_LABEL_ACE_TYPE ||
+                (AceHeader->AceFlags & INHERIT_ONLY_ACE))
+                continue;
+            LabelSid = AuthzpAceSid(AceHeader);
+            if (LabelSid == NULL)
+                continue;
+            ObjectRid = AuthzpIntegrityRidFromSid(LabelSid);
+            Policy = ((PSYSTEM_MANDATORY_LABEL_ACE)AceVoid)->Mask & SYSTEM_MANDATORY_LABEL_VALID_MASK;
             break;
-        AceHeader = (PACE_HEADER)AceVoid;
-        if (AceHeader->AceType != SYSTEM_MANDATORY_LABEL_ACE_TYPE)
-            continue;
-        if (AceHeader->AceFlags & INHERIT_ONLY_ACE)
-            continue;
-        ObjectRid = AuthzpIntegrityRidFromSid((PSID)&((PSYSTEM_MANDATORY_LABEL_ACE)AceVoid)->SidStart);
-        Policy = ((PSYSTEM_MANDATORY_LABEL_ACE)AceVoid)->Mask & SYSTEM_MANDATORY_LABEL_VALID_MASK;
-        break;
+        }
     }
 
     if (ClientCtx->IntegrityRid >= ObjectRid)
         return 0;
 
     if (Policy & SYSTEM_MANDATORY_LABEL_NO_WRITE_UP)
-    {
-        if (GenericMapping != NULL)
-            Denied |= GenericMapping->GenericWrite;
-        Denied |= DELETE | WRITE_DAC | WRITE_OWNER;
-    }
+        Denied |= GenericMapping->GenericWrite | DELETE | WRITE_DAC | WRITE_OWNER;
     if (Policy & SYSTEM_MANDATORY_LABEL_NO_READ_UP)
-    {
-        if (GenericMapping != NULL)
-            Denied |= GenericMapping->GenericRead;
-    }
+        Denied |= GenericMapping->GenericRead;
     if (Policy & SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP)
-    {
-        if (GenericMapping != NULL)
-            Denied |= GenericMapping->GenericExecute;
-    }
+        Denied |= GenericMapping->GenericExecute;
 
     return Denied & ~(READ_CONTROL | SYNCHRONIZE);
 }
 
 static BOOL
 AuthzpDaclContainsOwnerRightsAce(
-    _In_ PACL Dacl)
+    _In_ PACL Dacl,
+    _In_ PSID OwnerRightsSid)
 {
     PVOID AceVoid;
     PACE_HEADER AceHeader;
-    ULONG i;
     PSID AceSid;
-    SID_IDENTIFIER_AUTHORITY CreatorAuthority = SECURITY_CREATOR_SID_AUTHORITY;
-    PSID OwnerRightsSid = NULL;
-    BOOL Found = FALSE;
-
-    if (!AllocateAndInitializeSid(&CreatorAuthority, 1,
-                                  SECURITY_CREATOR_OWNER_RIGHTS_RID, 0, 0, 0, 0, 0, 0, 0,
-                                  &OwnerRightsSid))
-        return FALSE;
+    ULONG i;
 
     for (i = 0; i < Dacl->AceCount; i++)
     {
@@ -276,130 +332,127 @@ AuthzpDaclContainsOwnerRightsAce(
         if (AceHeader->AceType != ACCESS_ALLOWED_ACE_TYPE &&
             AceHeader->AceType != ACCESS_DENIED_ACE_TYPE)
             continue;
-        AceSid = (PSID)&((PACCESS_ALLOWED_ACE)AceVoid)->SidStart;
-        if (EqualSid(AceSid, OwnerRightsSid))
-        {
-            Found = TRUE;
-            break;
-        }
+        AceSid = AuthzpAceSid(AceHeader);
+        if (AceSid != NULL && EqualSid(AceSid, OwnerRightsSid))
+            return TRUE;
     }
-    FreeSid(OwnerRightsSid);
-    return Found;
+    return FALSE;
 }
 
-typedef struct _AUTHZ_WALK_RIGHTS
-{
-    ACCESS_MASK Granted;
-    ACCESS_MASK Denied;
-    ACCESS_MASK Remaining;
-} AUTHZ_WALK_RIGHTS, *PAUTHZ_WALK_RIGHTS;
-
-static VOID
-AuthzpAnalyzeAces(
-    _In_ BOOLEAN MaximumAllowed,
-    _In_ ACCESS_MASK RemainingAccess,
-    _In_ PACL Dacl,
+/* A callback ACE applies only when the resource manager's callback says so; without one, deny ACEs apply and allow ACEs do not */
+static BOOL
+AuthzpCallbackAceApplies(
     _In_ PAUTHZ_CLIENT_CONTEXT ClientCtx,
-    _In_ BOOLEAN UseRestrictedSet,
-    _In_ BOOLEAN TokenIsOwner,
-    _Inout_ PAUTHZ_WALK_RIGHTS Rights)
+    _In_ PACE_HEADER AceHeader,
+    _In_opt_ PVOID Args,
+    _In_ BOOLEAN IsDeny)
 {
-    ULONG AceIndex;
-    PVOID AceVoid;
-    PACE_HEADER AceHeader;
-    PSID AceSid;
+    PAUTHZ_RESMAN ResMan = (PAUTHZ_RESMAN)ClientCtx->AuthzResourceManager;
+    BOOL Applicable = FALSE;
+
+    if (ResMan == NULL || ResMan->pfnAccessCheck == NULL)
+        return IsDeny;
+    if (!ResMan->pfnAccessCheck((AUTHZ_CLIENT_CONTEXT_HANDLE)ClientCtx, AceHeader, Args, &Applicable))
+        return IsDeny;
+    return Applicable;
+}
+
+/*
+ * Rights the DACL grants to one SID set, evaluated like MAXIMUM_ALLOWED: the first ACE that
+ * names a bit decides it. The restricted pass matches the restricted SIDs only.
+ */
+static ACCESS_MASK
+AuthzpDaclGrant(
+    _In_ PAUTHZ_CLIENT_CONTEXT ClientCtx,
+    _In_ PACL Dacl,
+    _In_opt_ PSID OwnerSid,
+    _In_ BOOLEAN UseRestrictedSet,
+    _In_ PGENERIC_MAPPING GenericMapping,
+    _In_opt_ PVOID Args)
+{
+    SID_IDENTIFIER_AUTHORITY CreatorAuthority = SECURITY_CREATOR_SID_AUTHORITY;
+    BYTE OwnerRightsBuffer[SECURITY_MAX_SID_SIZE];
+    PSID OwnerRightsSid = (PSID)OwnerRightsBuffer;
+    PSID UserSid = UseRestrictedSet ? NULL : ClientCtx->UserSid;
+    PTOKEN_GROUPS Groups = UseRestrictedSet ? ClientCtx->RestrictedSids : ClientCtx->Groups;
+    ULONG AllowAttributes = UseRestrictedSet ? 0 : SE_GROUP_ENABLED;
+    ULONG DenyAttributes = UseRestrictedSet ? 0 : (SE_GROUP_ENABLED | SE_GROUP_USE_FOR_DENY_ONLY);
+    ACCESS_MASK Granted = 0;
+    ACCESS_MASK Denied = 0;
     ACCESS_MASK Access;
+    PACE_HEADER AceHeader;
+    PVOID AceVoid;
+    PSID AceSid;
+    BOOLEAN IsDeny;
+    BOOLEAN IsCallback;
+    BOOL IsOwner;
     BOOL Matches;
-    PSID UserSid = ClientCtx->UserSid;
-    PTOKEN_GROUPS Groups = ClientCtx->Groups;
-    PTOKEN_GROUPS Restricted = ClientCtx->RestrictedSids;
+    ULONG i;
 
-    if (!MaximumAllowed)
-        Rights->Remaining = RemainingAccess;
+    InitializeSid(OwnerRightsSid, &CreatorAuthority, 1);
+    *GetSidSubAuthority(OwnerRightsSid, 0) = SECURITY_CREATOR_OWNER_RIGHTS_RID;
 
-    for (AceIndex = 0; AceIndex < Dacl->AceCount; AceIndex++)
+    IsOwner = OwnerSid != NULL && AuthzpSidInSet(OwnerSid, UserSid, Groups, AllowAttributes);
+    if (IsOwner && !AuthzpDaclContainsOwnerRightsAce(Dacl, OwnerRightsSid))
+        Granted = READ_CONTROL | WRITE_DAC;
+
+    for (i = 0; i < Dacl->AceCount; i++)
     {
-        if (!GetAce(Dacl, AceIndex, &AceVoid))
+        if (!GetAce(Dacl, i, &AceVoid))
             break;
         AceHeader = (PACE_HEADER)AceVoid;
         if (AceHeader->AceFlags & INHERIT_ONLY_ACE)
             continue;
 
-        if (AceHeader->AceType != ACCESS_DENIED_ACE_TYPE &&
-            AceHeader->AceType != ACCESS_DENIED_OBJECT_ACE_TYPE &&
-            AceHeader->AceType != ACCESS_DENIED_CALLBACK_ACE_TYPE &&
-            AceHeader->AceType != ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE &&
-            AceHeader->AceType != ACCESS_ALLOWED_ACE_TYPE &&
-            AceHeader->AceType != ACCESS_ALLOWED_OBJECT_ACE_TYPE &&
-            AceHeader->AceType != ACCESS_ALLOWED_CALLBACK_ACE_TYPE &&
-            AceHeader->AceType != ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE)
+        switch (AceHeader->AceType)
+        {
+            case ACCESS_ALLOWED_ACE_TYPE:
+            case ACCESS_ALLOWED_OBJECT_ACE_TYPE:
+                IsDeny = FALSE; IsCallback = FALSE; break;
+            case ACCESS_ALLOWED_CALLBACK_ACE_TYPE:
+            case ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE:
+                IsDeny = FALSE; IsCallback = TRUE; break;
+            case ACCESS_DENIED_ACE_TYPE:
+            case ACCESS_DENIED_OBJECT_ACE_TYPE:
+                IsDeny = TRUE; IsCallback = FALSE; break;
+            case ACCESS_DENIED_CALLBACK_ACE_TYPE:
+            case ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE:
+                IsDeny = TRUE; IsCallback = TRUE; break;
+            default:
+                continue;
+        }
+
+        AceSid = AuthzpAceSid(AceHeader);
+        if (AceSid == NULL)
+            continue;
+        /* No object type list is supported, so ACEs scoped to an object type never apply */
+        if (AuthzpIsObjectAce(AceHeader->AceType) &&
+            (((PACCESS_ALLOWED_OBJECT_ACE)AceHeader)->Flags & ACE_OBJECT_TYPE_PRESENT))
             continue;
 
-        AceSid = (PSID)&((PACCESS_ALLOWED_ACE)AceVoid)->SidStart;
-        if (UseRestrictedSet)
-        {
-            Matches = AuthzpSidInSet(AceSid, NULL, Restricted, FALSE);
-        }
-        else
-        {
-            /* S-1-3-4 owner rights SID matches a token that owns the object */
-            Matches = AuthzpSidInSet(AceSid, UserSid, Groups, TRUE);
-            if (!Matches && TokenIsOwner)
-            {
-                static SID_IDENTIFIER_AUTHORITY CreatorAuthority = SECURITY_CREATOR_SID_AUTHORITY;
-                static SID OwnerRightsSidBuffer;
-                static BOOL OwnerRightsSidReady = FALSE;
-                PSID OwnerRightsSid = (PSID)&OwnerRightsSidBuffer;
-
-                if (!OwnerRightsSidReady)
-                {
-                    InitializeSid(OwnerRightsSid, &CreatorAuthority, 1);
-                    *GetSidSubAuthority(OwnerRightsSid, 0) = SECURITY_CREATOR_OWNER_RIGHTS_RID;
-                    OwnerRightsSidReady = TRUE;
-                }
-                if (EqualSid(AceSid, OwnerRightsSid))
-                    Matches = TRUE;
-            }
-        }
-
+        Matches = AuthzpSidInSet(AceSid, UserSid, Groups, IsDeny ? DenyAttributes : AllowAttributes) ||
+                  (IsOwner && EqualSid(AceSid, OwnerRightsSid));
         if (!Matches)
             continue;
+        if (IsCallback && !AuthzpCallbackAceApplies(ClientCtx, AceHeader, Args, IsDeny))
+            continue;
 
-        Access = ((PACCESS_ALLOWED_ACE)AceVoid)->Mask;
-
-        if (AceHeader->AceType == ACCESS_DENIED_ACE_TYPE ||
-            AceHeader->AceType == ACCESS_DENIED_OBJECT_ACE_TYPE ||
-            AceHeader->AceType == ACCESS_DENIED_CALLBACK_ACE_TYPE ||
-            AceHeader->AceType == ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE)
-        {
-            if (MaximumAllowed)
-                Rights->Denied |= (Access & ~Rights->Granted);
-            else
-            {
-                if (Rights->Remaining & Access)
-                    Rights->Denied |= Access;
-                Rights->Remaining &= ~Access;
-                Rights->Granted &= ~Access;
-            }
-        }
+        Access = ((PACCESS_ALLOWED_ACE)AceHeader)->Mask;
+        MapGenericMask(&Access, GenericMapping);
+        if (IsDeny)
+            Denied |= Access & ~Granted;
         else
-        {
-            if (MaximumAllowed)
-                Rights->Granted |= (Access & ~Rights->Denied);
-            else
-            {
-                Rights->Granted |= (Access & Rights->Remaining);
-                Rights->Remaining &= ~Access;
-            }
-        }
-
-        if (!MaximumAllowed && Rights->Remaining == 0)
-            break;
+            Granted |= Access & ~Denied;
     }
+    return Granted;
 }
 
 /*
  * @implemented
+ *
+ * A completed evaluation returns TRUE and reports the outcome in pReply->Error[0]
+ * (ERROR_SUCCESS or ERROR_ACCESS_DENIED); FALSE means invalid parameters or a failure.
+ * Labels and generic bits in ACEs are mapped with the file generic mapping.
  */
 AUTHZAPI
 BOOL
@@ -414,21 +467,16 @@ AuthzAccessCheck(IN DWORD flags,
                  IN OUT PAUTHZ_ACCESS_REPLY pReply,
                  OUT PAUTHZ_ACCESS_CHECK_RESULTS_HANDLE pAuthzHandle)
 {
+    GENERIC_MAPPING FileMapping = { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
     PAUTHZ_CLIENT_CONTEXT ClientCtx;
-    ACCESS_MASK DesiredAccess;
+    ACCESS_MASK Wanted;
     ACCESS_MASK Granted = 0;
-    ACCESS_MASK Remaining;
-    ACCESS_MASK MandatoryDenied;
-    ACCESS_MASK OwnerRights;
+    BOOLEAN MaximumAllowed;
+    DWORD Error = ERROR_SUCCESS;
     BOOL Present = FALSE;
     BOOL Defaulted = FALSE;
     PACL Dacl = NULL;
-    BOOL TokenIsOwner;
     PSID OwnerSid = NULL;
-    AUTHZ_WALK_RIGHTS Rights = {0};
-    AUTHZ_WALK_RIGHTS Second = {0};
-    LUID SecurityPrivilege;
-    LUID TakeOwnershipPrivilege;
     PAUTHZ_ACCESS_RESULTS Results;
 
     UNREFERENCED_PARAMETER(flags);
@@ -437,7 +485,8 @@ AuthzAccessCheck(IN DWORD flags,
     UNREFERENCED_PARAMETER(OptionalSecurityDescriptorCount);
 
     if (AuthzClientContext == NULL || pRequest == NULL || pSecurityDescriptor == NULL ||
-        pReply == NULL)
+        pReply == NULL || pReply->ResultListLength == 0 || pReply->GrantedAccessMask == NULL ||
+        pReply->Error == NULL)
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
@@ -452,11 +501,27 @@ AuthzAccessCheck(IN DWORD flags,
     ClientCtx = (PAUTHZ_CLIENT_CONTEXT)AuthzClientContext;
     VALIDATE_CLIENTCTX_HANDLE(AuthzClientContext);
 
-    if (pReply->ResultListLength == 0 || pReply->GrantedAccessMask == NULL)
+    if (!IsValidSecurityDescriptor(pSecurityDescriptor))
     {
-        SetLastError(ERROR_INVALID_PARAMETER);
+        SetLastError(ERROR_INVALID_SECURITY_DESCR);
         return FALSE;
     }
+    if (!GetSecurityDescriptorOwner(pSecurityDescriptor, &OwnerSid, &Defaulted) ||
+        !GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted))
+    {
+        return FALSE;
+    }
+    if (Present && Dacl != NULL && !IsValidAcl(Dacl))
+    {
+        SetLastError(ERROR_INVALID_ACL);
+        return FALSE;
+    }
+
+    if (pAuthzHandle != NULL)
+        *pAuthzHandle = NULL;
+
+    MaximumAllowed = (pRequest->DesiredAccess & MAXIMUM_ALLOWED) != 0;
+    Wanted = pRequest->DesiredAccess & ~MAXIMUM_ALLOWED;
 
     /* Expired contexts deny access */
     if (ClientCtx->ExpirationTime.QuadPart != 0)
@@ -465,137 +530,44 @@ AuthzAccessCheck(IN DWORD flags,
         GetSystemTimeAsFileTime((LPFILETIME)&Now);
         if (Now.QuadPart > ClientCtx->ExpirationTime.QuadPart)
         {
-            pReply->ResultListLength = 1;
-            pReply->GrantedAccessMask[0] = 0;
-            if (pReply->SaclEvaluationResults != NULL)
-                pReply->SaclEvaluationResults[0] = 0;
-            SetLastError(ERROR_ACCESS_DENIED);
-            return FALSE;
+            Error = ERROR_ACCESS_DENIED;
+            goto Done;
         }
     }
-
-    if (pAuthzHandle != NULL)
-        *pAuthzHandle = NULL;
-
-    DesiredAccess = pRequest->DesiredAccess;
-
-    Remaining = DesiredAccess;
-
-    TokenIsOwner = GetSecurityDescriptorOwner(pSecurityDescriptor, &OwnerSid, &Defaulted) &&
-                   OwnerSid != NULL && EqualSid(OwnerSid, ClientCtx->UserSid);
-
-    MandatoryDenied = AuthzpMandatoryDenied(ClientCtx, pSecurityDescriptor, NULL);
-    if (MandatoryDenied &&
-        ((DesiredAccess & ~MAXIMUM_ALLOWED) & MandatoryDenied ||
-         (!(DesiredAccess & MAXIMUM_ALLOWED) && (Granted & MandatoryDenied))))
-    {
-        pReply->ResultListLength = 1;
-        pReply->GrantedAccessMask[0] = 0;
-        if (pReply->SaclEvaluationResults != NULL)
-            pReply->SaclEvaluationResults[0] = 0;
-        SetLastError(ERROR_ACCESS_DENIED);
-        return FALSE;
-    }
-
-    /* Owner implicit rights, subject to the integrity filter (kernel parity) */
-    if (Remaining & (WRITE_DAC | READ_CONTROL | MAXIMUM_ALLOWED) && TokenIsOwner)
-    {
-        if (GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted) &&
-            (!Present || Dacl == NULL || !AuthzpDaclContainsOwnerRightsAce(Dacl)))
-        {
-            OwnerRights = (WRITE_DAC | READ_CONTROL) & ~MandatoryDenied;
-            if (Remaining & MAXIMUM_ALLOWED)
-                Granted |= OwnerRights;
-            else
-                Granted |= (Remaining & OwnerRights);
-            Remaining &= ~OwnerRights;
-        }
-    }
-
-    /* Privilege grants (kernel SePrivilegePolicyCheck parity) */
-    SecurityPrivilege.LowPart = SE_SECURITY_PRIVILEGE;
-    SecurityPrivilege.HighPart = 0;
-    TakeOwnershipPrivilege.LowPart = SE_TAKE_OWNERSHIP_PRIVILEGE;
-    TakeOwnershipPrivilege.HighPart = 0;
-
-    if (Remaining & ACCESS_SYSTEM_SECURITY)
-    {
-        if (AuthzpHasPrivilege(ClientCtx->Privileges, (PLUID_AND_ATTRIBUTES)&SecurityPrivilege))
-        {
-            Granted |= ACCESS_SYSTEM_SECURITY;
-            Remaining &= ~ACCESS_SYSTEM_SECURITY;
-        }
-        else
-        {
-            pReply->ResultListLength = 1;
-            pReply->GrantedAccessMask[0] = 0;
-            if (pReply->SaclEvaluationResults != NULL)
-                pReply->SaclEvaluationResults[0] = 0;
-            SetLastError(ERROR_ACCESS_DENIED);
-            return FALSE;
-        }
-    }
-
-    if ((Remaining & WRITE_OWNER) &&
-        AuthzpHasPrivilege(ClientCtx->Privileges, (PLUID_AND_ATTRIBUTES)&TakeOwnershipPrivilege))
-    {
-        Granted |= WRITE_OWNER;
-        Remaining &= ~WRITE_OWNER;
-    }
-
-    /* DACL evaluation */
-    Present = FALSE;
-    Dacl = NULL;
-    if (!GetSecurityDescriptorDacl(pSecurityDescriptor, &Present, &Dacl, &Defaulted))
-        return FALSE;
 
     if (!Present || Dacl == NULL)
     {
-        Granted |= Remaining;
-        Remaining = 0;
+        Granted = FileMapping.GenericAll | Wanted;
     }
-    else if (Dacl->AceCount == 0)
+    else
     {
-        /* An empty DACL denies everything that is still wanted */
-    }
-    else if (Remaining != 0 || (DesiredAccess & MAXIMUM_ALLOWED))
-    {
-        if (DesiredAccess & MAXIMUM_ALLOWED)
-        {
-            AuthzpAnalyzeAces(TRUE, 0, Dacl, ClientCtx, FALSE, TokenIsOwner, &Rights);
-            Granted |= (Rights.Granted & ~MAXIMUM_ALLOWED) & ~Rights.Denied & ~MandatoryDenied;
-            Remaining = 0;
-        }
-        else
-        {
-            Rights.Remaining = Remaining;
-            AuthzpAnalyzeAces(FALSE, Remaining, Dacl, ClientCtx, FALSE, TokenIsOwner, &Rights);
-            Granted |= Rights.Granted;
-        }
-
-        /* Restricted tokens intersect with what the restricted SIDs allow */
+        Granted = AuthzpDaclGrant(ClientCtx, Dacl, OwnerSid, FALSE, &FileMapping, pRequest->OptionalArguments);
         if (ClientCtx->RestrictedSids != NULL && ClientCtx->RestrictedSids->GroupCount != 0)
-        {
-            Second.Granted = Granted;
-            AuthzpAnalyzeAces(TRUE, 0, Dacl, ClientCtx, TRUE, FALSE, &Second);
-            Granted &= Second.Granted;
-        }
-
-        Granted &= ~MandatoryDenied;
+            Granted &= AuthzpDaclGrant(ClientCtx, Dacl, OwnerSid, TRUE, &FileMapping, pRequest->OptionalArguments);
     }
+    Granted &= ~ACCESS_SYSTEM_SECURITY;
 
-    if (!(DesiredAccess & MAXIMUM_ALLOWED) && (DesiredAccess & ~Granted) != 0)
+    /* Privilege grants (kernel SePrivilegePolicyCheck parity) */
+    if ((Wanted & ACCESS_SYSTEM_SECURITY) && AuthzpHasPrivilege(ClientCtx->Privileges, SE_SECURITY_PRIVILEGE))
+        Granted |= ACCESS_SYSTEM_SECURITY;
+    if (((Wanted & WRITE_OWNER) || MaximumAllowed) &&
+        AuthzpHasPrivilege(ClientCtx->Privileges, SE_TAKE_OWNERSHIP_PRIVILEGE))
     {
-        pReply->ResultListLength = 1;
-        pReply->GrantedAccessMask[0] = 0;
-        if (pReply->SaclEvaluationResults != NULL)
-            pReply->SaclEvaluationResults[0] = 0;
-        SetLastError(ERROR_ACCESS_DENIED);
-        return FALSE;
+        Granted |= WRITE_OWNER;
     }
 
-    pReply->ResultListLength = 1;
+    Granted &= ~AuthzpMandatoryDenied(ClientCtx, pSecurityDescriptor, &FileMapping);
+
+    if ((Wanted & ~Granted) != 0 || (MaximumAllowed && Granted == 0))
+        Error = ERROR_ACCESS_DENIED;
+    else if (!MaximumAllowed)
+        Granted = Wanted;
+
+Done:
+    if (Error != ERROR_SUCCESS)
+        Granted = 0;
     pReply->GrantedAccessMask[0] = Granted;
+    pReply->Error[0] = Error;
     if (pReply->SaclEvaluationResults != NULL)
         pReply->SaclEvaluationResults[0] = 0;
 
@@ -779,6 +751,7 @@ AuthzInitializeContextFromToken(IN DWORD Flags,
     PTOKEN_PRIVILEGES Privileges = NULL;
     PTOKEN_MANDATORY_LABEL Label = NULL;
     HANDLE DupToken = NULL;
+    TOKEN_MANDATORY_POLICY Policy;
 
     if (Flags != 0 || TokenHandle == NULL || AuthzResourceManager == NULL ||
         pAuthzClientContext == NULL)
@@ -888,16 +861,20 @@ AuthzInitializeContextFromToken(IN DWORD Flags,
     if (Label != NULL)
     {
         ClientCtx->IntegrityRid = AuthzpIntegrityRidFromSid(Label->Label.Sid);
-        ClientCtx->MandatoryPolicy = Label->Label.Attributes;
         LocalFree((HLOCAL)Label);
         Label = NULL;
     }
     else
     {
         ClientCtx->IntegrityRid = SECURITY_MANDATORY_MEDIUM_RID;
-        ClientCtx->MandatoryPolicy = TOKEN_MANDATORY_POLICY_NO_WRITE_UP;
     }
 
+    if (GetTokenInformation(ClientCtx->Token, TokenMandatoryPolicy, &Policy, sizeof(Policy), &Length))
+        ClientCtx->MandatoryPolicy = Policy.Policy;
+    else
+        ClientCtx->MandatoryPolicy = TOKEN_MANDATORY_POLICY_NO_WRITE_UP;
+
+    LocalFree((HLOCAL)User);
     *pAuthzClientContext = (AUTHZ_CLIENT_CONTEXT_HANDLE)ClientCtx;
     return TRUE;
 

@@ -171,6 +171,7 @@ QueryAccess(
     AUTHZ_ACCESS_REPLY Reply;
     ACCESS_MASK Granted = 0;
     DWORD Error = ERROR_SUCCESS;
+    DWORD ReplyError = 0xFFFFFFFF;
     PSECURITY_DESCRIPTOR SD = NULL;
     DWORD SDLen = 0;
 
@@ -196,9 +197,19 @@ QueryAccess(
     ZeroMemory(&Reply, sizeof(Reply));
     Reply.ResultListLength = 1;
     Reply.GrantedAccessMask = &Granted;
+    Reply.Error = &ReplyError;
 
+    /* A completed evaluation returns TRUE; the outcome is in Reply.Error[0] */
     if (!AuthzAccessCheck(0, Ctx, &Request, NULL, SD, NULL, 0, &Reply, NULL))
+    {
         Error = GetLastError();
+        ok(0, "AuthzAccessCheck failed instead of reporting a result, err=%lu\n", Error);
+    }
+    else
+    {
+        Error = ReplyError;
+        ok(Error == ERROR_SUCCESS || Granted == 0, "denied result carries granted=0x%08lx\n", Granted);
+    }
 
     LocalFree(SD);
     *WinError = Error;
@@ -317,7 +328,8 @@ Test_GroupAndInherited(void)
     {
         WCHAR ChildPath[MAX_PATH];
         HANDLE File;
-        swprintf(Sddl, _countof(Sddl), L"D:(A;CI;FR;;;%s)", SidStr);
+        /* Full access on the directory only (CI); the file gets nothing but the inherited OICI read */
+        swprintf(Sddl, _countof(Sddl), L"D:(A;OICI;FR;;;%s)(A;CI;FA;;;%s)", SidStr, SidStr);
         ok(SetDaclFromSddl(DirPath, Sddl), "SetDaclFromSddl on dir failed\n");
         swprintf(ChildPath, _countof(ChildPath), L"%s\\child.dat", DirPath);
         File = CreateFileW(ChildPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
@@ -325,11 +337,13 @@ Test_GroupAndInherited(void)
         if (File != INVALID_HANDLE_VALUE)
         {
             CloseHandle(File);
-            /* The file inherits the container-inherit allow; verify read */
+            /* The file inherits the object-inherit read only */
             Granted = QueryAccess(ChildPath, Ctx, FILE_GENERIC_READ, &Error);
             ok(Error == ERROR_SUCCESS, "inherited: err=%lu\n", Error);
             ok((Granted & MapDesired(FILE_GENERIC_READ)) == MapDesired(FILE_GENERIC_READ),
                "inherited granted=0x%08lx\n", Granted);
+            Granted = QueryAccess(ChildPath, Ctx, FILE_GENERIC_WRITE, &Error);
+            ok(Error == ERROR_ACCESS_DENIED, "inherited-write: expected ACCESS_DENIED got %lu\n", Error);
         }
     }
 

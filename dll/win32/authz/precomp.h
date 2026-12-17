@@ -87,6 +87,15 @@ AuthzpCopySid(
     _In_ PSID Source,
     _Out_ PSID *Copy);
 
+SIZE_T
+AuthzpTokenGroupsLength(
+    _In_ PTOKEN_GROUPS Source);
+
+VOID
+AuthzpPackTokenGroups(
+    _In_ PTOKEN_GROUPS Source,
+    _Out_ PTOKEN_GROUPS Dest);
+
 BOOL
 AuthzpCopyTokenGroups(
     _In_ PTOKEN_GROUPS Source,

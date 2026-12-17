@@ -80,10 +80,7 @@ IntEndPage(
     ULONG hType = GDI_HANDLE_GET_TYPE(hdc);
 
     if (hType == GDILoObjType_LO_DC_TYPE || hType == GDILoObjType_LO_METADC16_TYPE)
-    {
-        SetLastError(ERROR_INVALID_HANDLE);
-        return SP_ERROR;
-    }
+        return GdiPrinterDcFail(hdc);
 
     pldc = GdiGetLDC(hdc);
     if ( !pldc )
@@ -298,6 +295,146 @@ StartPagePrinterEx(
     return fpStartPagePrinter(hPrinter);
 }
 
+/* PRINTER DEVICE CONTEXTS ***************************************************/
+
+/* No UMPD yet: a printer DC is a memory DC plus the paper caps recorded here. */
+typedef struct _PRNDCCAPS
+{
+    HDC hdc;
+    BOOL Valid;
+    int HorzRes, VertRes, LogPixelsX, LogPixelsY;
+    int HorzSize, VertSize, PhysW, PhysH;
+} PRNDCCAPS;
+
+static PRNDCCAPS gPrnDc[16];
+
+static PRNDCCAPS *
+FindPrinterDc(HDC hdc)
+{
+    int i;
+    for (i = 0; i < _countof(gPrnDc); i++)
+        if (gPrnDc[i].Valid && gPrnDc[i].hdc == hdc) return &gPrnDc[i];
+    return NULL;
+}
+
+BOOL
+FASTCALL
+GdiIsPrinterDc(HDC hdc)
+{
+    return FindPrinterDc(hdc) != NULL;
+}
+
+VOID
+FASTCALL
+GdiRemovePrinterDc(HDC hdc)
+{
+    PRNDCCAPS *p = FindPrinterDc(hdc);
+    if (p)
+    {
+        p->Valid = FALSE;
+        InterlockedExchangePointer((PVOID*)&p->hdc, NULL);
+    }
+}
+
+int
+FASTCALL
+GdiPrinterDcFail(HDC hdc)
+{
+    SetLastError(GdiIsPrinterDc(hdc) ? ERROR_NOT_SUPPORTED : ERROR_INVALID_HANDLE);
+    return SP_ERROR;
+}
+
+BOOL
+FASTCALL
+GdiGetPrinterDcCap(HDC hdc, int nIndex, int *pValue)
+{
+    PRNDCCAPS *p = FindPrinterDc(hdc);
+    if (!p) return FALSE;
+    switch (nIndex)
+    {
+    case TECHNOLOGY: *pValue = DT_RASPRINTER; break;
+    case HORZRES: *pValue = p->HorzRes; break;
+    case VERTRES: *pValue = p->VertRes; break;
+    case LOGPIXELSX: *pValue = p->LogPixelsX; break;
+    case LOGPIXELSY: *pValue = p->LogPixelsY; break;
+    case HORZSIZE: *pValue = p->HorzSize; break;
+    case VERTSIZE: *pValue = p->VertSize; break;
+    case PHYSICALWIDTH: *pValue = p->PhysW; break;
+    case PHYSICALHEIGHT: *pValue = p->PhysH; break;
+    case PHYSICALOFFSETX:
+    case PHYSICALOFFSETY: *pValue = 0; break;
+    case ASPECTX:
+    case ASPECTY: *pValue = p->LogPixelsX; break;
+    case ASPECTXY: *pValue = MulDiv(p->LogPixelsX, 1414, 1000); break;
+    case SCALINGFACTORX:
+    case SCALINGFACTORY: *pValue = 0; break;
+    case BITSPIXEL: *pValue = 1; break;
+    case PLANES: *pValue = 1; break;
+    case RASTERCAPS: *pValue = RC_BITBLT | RC_STRETCHBLT | RC_STRETCHDIB | RC_DIBTODEV | RC_BITMAP64; break;
+    default: return FALSE; /* the rest falls through to the memory DC */
+    }
+    return TRUE;
+}
+
+/* Paper and dpi from the printer's DEVMODE; Letter or A4 at 600 dpi if unset. */
+BOOL
+FASTCALL
+GdiRegisterPrinterDc(HDC hdc, HANDLE hPrinter, LPWSTR pwszName)
+{
+    PRNDCCAPS *p = NULL;
+    PDEVMODEW pdm = NULL;
+    LONG cb;
+    int i, w = 0, h = 0, dpi = 600, orient = DMORIENT_PORTRAIT;
+
+    if (!hdc || FindPrinterDc(hdc)) return hdc != NULL;
+
+    if (fpDocumentPropertiesW &&
+        (cb = fpDocumentPropertiesW(NULL, hPrinter, pwszName, NULL, NULL, 0)) > 0 &&
+        (pdm = LocalAlloc(LMEM_ZEROINIT, cb)) &&
+        fpDocumentPropertiesW(NULL, hPrinter, pwszName, pdm, NULL, DM_OUT_BUFFER) == IDOK)
+    {
+        DWORD f = pdm->dmFields;
+        if ((f & DM_PAPERWIDTH) && (f & DM_PAPERLENGTH) && pdm->dmPaperWidth > 0 && pdm->dmPaperLength > 0)
+        {
+            w = pdm->dmPaperWidth;
+            h = pdm->dmPaperLength;
+        }
+        else if ((f & DM_PAPERSIZE) && pdm->dmPaperSize == DMPAPER_A4) { w = 2100; h = 2970; }
+        else if ((f & DM_PAPERSIZE) && pdm->dmPaperSize == DMPAPER_LETTER) { w = 2159; h = 2794; }
+        if ((f & DM_YRESOLUTION) && pdm->dmYResolution > 0) dpi = pdm->dmYResolution;
+        else if ((f & DM_PRINTQUALITY) && pdm->dmPrintQuality > 0) dpi = pdm->dmPrintQuality;
+        if ((f & DM_ORIENTATION) && pdm->dmOrientation == DMORIENT_LANDSCAPE) orient = DMORIENT_LANDSCAPE;
+    }
+    if (pdm) LocalFree(pdm);
+
+    if (w <= 0)
+    {
+        DWORD measure = 0;
+        GetLocaleInfoW(LOCALE_USER_DEFAULT, LOCALE_IMEASURE | LOCALE_RETURN_NUMBER, (LPWSTR)&measure, 2);
+        if (measure == 1) { w = 2159; h = 2794; }
+        else { w = 2100; h = 2970; }
+    }
+    if (orient == DMORIENT_LANDSCAPE) { int t = w; w = h; h = t; }
+
+    for (i = 0; i < _countof(gPrnDc); i++)
+    {
+        if (InterlockedCompareExchangePointer((PVOID*)&gPrnDc[i].hdc, hdc, NULL) == NULL)
+        {
+            p = &gPrnDc[i];
+            break;
+        }
+    }
+    if (!p) return FALSE;
+
+    p->LogPixelsX = p->LogPixelsY = dpi;
+    p->PhysW = p->HorzRes = MulDiv(w, dpi, 254);
+    p->PhysH = p->VertRes = MulDiv(h, dpi, 254);
+    p->HorzSize = w / 10;
+    p->VertSize = h / 10;
+    p->Valid = TRUE;
+    return TRUE;
+}
+
 /* SYSCALLS ******************************************************************/
 
 /*
@@ -314,10 +451,7 @@ AbortDoc(
     ULONG hType = GDI_HANDLE_GET_TYPE(hdc);
 
     if (hType == GDILoObjType_LO_DC_TYPE || hType == GDILoObjType_LO_METADC16_TYPE)
-    {
-        SetLastError(ERROR_INVALID_HANDLE);
-        return SP_ERROR;
-    }
+        return GdiPrinterDcFail(hdc);
 
     pldc = GdiGetLDC(hdc);
     if ( !pldc )
@@ -365,10 +499,7 @@ EndDoc(
     ULONG hType = GDI_HANDLE_GET_TYPE(hdc);
 
     if (hType == GDILoObjType_LO_DC_TYPE || hType == GDILoObjType_LO_METADC16_TYPE)
-    {
-        SetLastError(ERROR_INVALID_HANDLE);
-        return SP_ERROR;
-    }
+        return GdiPrinterDcFail(hdc);
 
     pldc = GdiGetLDC(hdc);
     if ( !pldc )
@@ -485,7 +616,7 @@ StartDocW(
     ULONG hType = GDI_HANDLE_GET_TYPE(hdc);
 
     if (hType == GDILoObjType_LO_DC_TYPE || hType == GDILoObjType_LO_METADC16_TYPE)
-        return SP_ERROR;
+        return GdiPrinterDcFail(hdc);
 
     pldc = GdiGetLDC(hdc);
     if ( !pldc || pldc->Flags & LDC_ATENDPAGE)
@@ -650,10 +781,7 @@ StartPage(
     ULONG hType = GDI_HANDLE_GET_TYPE(hdc);
 
     if (hType == GDILoObjType_LO_DC_TYPE || hType == GDILoObjType_LO_METADC16_TYPE)
-    {
-        SetLastError(ERROR_INVALID_HANDLE);
-        return SP_ERROR;
-    }
+        return GdiPrinterDcFail(hdc);
 
     pldc = GdiGetLDC(hdc);
     if ( !pldc )
@@ -715,7 +843,7 @@ SetAbortProc(
     ULONG hType = GDI_HANDLE_GET_TYPE(hdc);
 
     if (hType == GDILoObjType_LO_DC_TYPE || hType == GDILoObjType_LO_METADC16_TYPE)
-        return SP_ERROR;
+        return GdiPrinterDcFail(hdc);
 
     pldc = GdiGetLDC(hdc);
     if ( pldc )

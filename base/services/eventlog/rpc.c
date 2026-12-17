@@ -118,9 +118,9 @@ ElfClientHasPrivilege(PCWSTR Privilege)
     return Held;
 }
 
-/* Writers of the Security log: LSA, i.e. LocalSystem holding SeAuditPrivilege */
+/* Whether the RPC client runs as LocalSystem */
 static BOOL
-ElfClientIsSecurityWriter(VOID)
+ElfClientIsSystem(VOID)
 {
     SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
     PSID SystemSid = NULL;
@@ -142,7 +142,14 @@ ElfClientIsSecurityWriter(VOID)
         RpcRevertToSelf();
     }
     FreeSid(SystemSid);
-    return IsSystem && ElfClientHasPrivilege(SE_AUDIT_NAME);
+    return IsSystem;
+}
+
+/* Writers of the Security log: LocalSystem holding SeAuditPrivilege (LSA in practice) */
+static BOOL
+ElfClientIsSecurityWriter(VOID)
+{
+    return ElfClientIsSystem() && ElfClientHasPrivilege(SE_AUDIT_NAME);
 }
 
 /* Whether the RPC client is an enabled member of a BUILTIN alias (Administrators, Event Log Readers) */
@@ -177,10 +184,10 @@ ElfClientInAlias(DWORD AliasRid)
  * carries the caller's enabled groups but not its disabled privileges.
  */
 static BOOL
-ElfClientMayReadSecurity(BOOLEAN Clear)
+ElfClientMayAccessSecurity(BOOLEAN Manage)
 {
     return ElfClientInAlias(DOMAIN_ALIAS_RID_ADMINS) ||
-           (!Clear && ElfClientInAlias(DOMAIN_ALIAS_RID_EVENT_LOG_READERS_GROUP)) ||
+           (!Manage && ElfClientInAlias(DOMAIN_ALIAS_RID_EVENT_LOG_READERS_GROUP)) ||
            ElfClientHasPrivilege(SE_SECURITY_NAME);
 }
 
@@ -191,7 +198,16 @@ ElfCheckSecurityLogAccess(PLOGFILE LogFile, BOOLEAN Write)
         return STATUS_SUCCESS;
     if (Write)
         return ElfClientIsSecurityWriter() ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
-    return ElfClientMayReadSecurity(FALSE) ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
+    return ElfClientMayAccessSecurity(FALSE) ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
+}
+
+/* Clearing: Security as above; other logs, as Win11's Application and System channels, Administrators or LocalSystem */
+static NTSTATUS
+ElfCheckClearAccess(PLOGFILE LogFile)
+{
+    if (ElfIsSecurityLog(LogFile))
+        return ElfClientMayAccessSecurity(TRUE) ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
+    return (ElfClientInAlias(DOMAIN_ALIAS_RID_ADMINS) || ElfClientIsSystem()) ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
 }
 
 static NTSTATUS
@@ -451,6 +467,7 @@ ElfrClearELFW(
     PRPC_UNICODE_STRING BackupFileName)
 {
     PLOGHANDLE pLogHandle;
+    NTSTATUS Status;
 
     DPRINT("ElfrClearELFW()\n");
 
@@ -462,12 +479,14 @@ ElfrClearELFW(
     if (pLogHandle->Flags & LOG_HANDLE_BACKUP_FILE)
         return STATUS_INVALID_HANDLE;
 
-    /* Clearing the audit trail needs SeSecurityPrivilege, checked on each call */
-    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientMayReadSecurity(TRUE))
-        return STATUS_PRIVILEGE_NOT_HELD;
+    /* Checked on each call, not only at open */
+    Status = ElfCheckClearAccess(pLogHandle->LogFile);
+    if (!NT_SUCCESS(Status))
+        return Status;
 
     return LogfClearFile(pLogHandle->LogFile,
-                         (PUNICODE_STRING)BackupFileName);
+                         (PUNICODE_STRING)BackupFileName,
+                         TRUE);
 }
 
 
@@ -487,8 +506,8 @@ ElfrBackupELFW(
     if (!pLogHandle)
         return STATUS_INVALID_HANDLE;
 
-    /* Backing up the audit trail needs SeSecurityPrivilege */
-    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientMayReadSecurity(TRUE))
+    /* Backing up the audit trail: Administrators or SeSecurityPrivilege */
+    if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientMayAccessSecurity(TRUE))
         return STATUS_PRIVILEGE_NOT_HELD;
 
     /* The backup file is created as the caller, where the caller may create files */

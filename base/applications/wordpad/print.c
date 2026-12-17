@@ -606,7 +606,7 @@ static HRESULT preview_render_page(UINT32 index, HDC hdc, const RECT *paper,
     SetMapMode(hdc, MM_ANISOTROPIC);
     SetWindowExtEx(hdc, pw, ph, NULL);
     SetViewportExtEx(hdc, paper->right - paper->left, paper->bottom - paper->top, NULL);
-    SetViewportOrgEx(hdc, paper->left, paper->top, NULL);
+    OffsetViewportOrgEx(hdc, paper->left, paper->top, NULL);
 
     ZeroMemory(&fr, sizeof(fr));
     fr.hdc = hdc;

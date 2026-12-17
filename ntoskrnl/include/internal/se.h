@@ -702,6 +702,18 @@ SepAdtQueueRecord(
     _In_opt_ PCUNICODE_STRING TypeName,
     _In_opt_ PCUNICODE_STRING ObjectName);
 
+/* SeAuditingState is indexed by POLICY_AUDIT_EVENT_TYPE and holds POLICY_AUDIT_EVENT_* flags (ntsecapi.h, not visible here) */
+#define SEP_AUDIT_CATEGORY_OBJECT_ACCESS    2
+#define SEP_AUDIT_EVENT_SUCCESS             0x1
+#define SEP_AUDIT_EVENT_FAILURE             0x2
+
+VOID
+NTAPI
+SeCloseObjectAuditAlarm(
+    _In_ PVOID Object,
+    _In_ HANDLE Handle,
+    _In_ BOOLEAN PerformAction);
+
 extern BOOLEAN SepAdtAuditingEnabled;
 extern UCHAR SeAuditingState[];
 

@@ -940,6 +940,47 @@ AccpQueryFileSecurity(HANDLE Handle,
     return Status;
 }
 
+/*
+ * A DACL or SACL set that names neither PROTECTED_* nor UNPROTECTED_* keeps
+ * the object's current protection, so the flag is made explicit from it. The
+ * descriptor gets the matching control bit, which is what the set path reads.
+ */
+static SECURITY_INFORMATION
+AccpKeepFileProtection(HANDLE Handle, SECURITY_INFORMATION Information, PSECURITY_DESCRIPTOR Descriptor)
+{
+    static const struct
+    {
+        SECURITY_INFORMATION Part, Protected, Unprotected;
+        SECURITY_DESCRIPTOR_CONTROL Control;
+    } Parts[] =
+    {
+        { DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+          UNPROTECTED_DACL_SECURITY_INFORMATION, SE_DACL_PROTECTED },
+        { SACL_SECURITY_INFORMATION, PROTECTED_SACL_SECURITY_INFORMATION,
+          UNPROTECTED_SACL_SECURITY_INFORMATION, SE_SACL_PROTECTED },
+    };
+    PSECURITY_DESCRIPTOR Current;
+    SECURITY_DESCRIPTOR_CONTROL Control;
+    ULONG Revision, i;
+
+    for (i = 0; i < ARRAYSIZE(Parts); i++)
+    {
+        if (!(Information & Parts[i].Part) ||
+            (Information & (Parts[i].Protected | Parts[i].Unprotected)))
+            continue;
+        if (!NT_SUCCESS(AccpQueryFileSecurity(Handle, Parts[i].Part, &Current)) || !Current)
+            continue;
+        if (NT_SUCCESS(RtlGetControlSecurityDescriptor(Current, &Control, &Revision)) &&
+            (Control & Parts[i].Control) &&
+            NT_SUCCESS(RtlSetControlSecurityDescriptor(Descriptor, Parts[i].Control, Parts[i].Control)))
+        {
+            Information |= Parts[i].Protected;
+        }
+        HeapFree(GetProcessHeap(), 0, Current);
+    }
+    return Information;
+}
+
 static DWORD
 AccpProjectFileSecurity(HANDLE Handle, PSECURITY_DESCRIPTOR *Descriptor)
 {
@@ -2037,6 +2078,7 @@ AccRewriteSetHandleRights(HANDLE handle,
 
         case SE_FILE_OBJECT:
             /* FIXME - handle console handles? */
+            SecurityInfo = AccpKeepFileProtection(handle, SecurityInfo, pSecurityDescriptor);
             Ret = AccpSetAndPropagateFileSecurity(handle, SecurityInfo, pSecurityDescriptor);
             break;
         case SE_KERNEL_OBJECT:
@@ -2622,6 +2664,7 @@ AccRewriteSetEntriesInAcl(ULONG cCountOfExplicitEntries,
     DWORD LastErr;
     DWORD Ret = ERROR_SUCCESS;
     DWORD KeptAceIndex = 0;
+    ACCESS_MASK *pMerged = NULL;
 
     /* save the last error code */
     LastErr = GetLastError();
@@ -2632,6 +2675,16 @@ AccRewriteSetEntriesInAcl(ULONG cCountOfExplicitEntries,
 
     if (!cCountOfExplicitEntries && !OldAcl)
         goto Cleanup;
+
+    if (cCountOfExplicitEntries)
+    {
+        pMerged = (ACCESS_MASK *)LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, cCountOfExplicitEntries * sizeof(*pMerged));
+        if (!pMerged)
+        {
+            Ret = ERROR_NOT_ENOUGH_MEMORY;
+            goto Cleanup;
+        }
+    }
 
     /* Get information about previous ACL */
     if (OldAcl)
@@ -2747,6 +2800,24 @@ AccRewriteSetEntriesInAcl(ULONG cCountOfExplicitEntries,
                     break;
                 /* ...and replace by the current access */
             case GRANT_ACCESS:
+                /* GRANT_ACCESS combines with the trustee's explicit allow ACE of the same inheritance */
+                for (j = 0; !ObjectsPresent && j < SizeInformation.AceCount; j++)
+                {
+                    if (!pKeepAce[j] || !GetAce(OldAcl, j, (PVOID*)&pAce))
+                        continue;
+                    if (pAce->AceType != ACCESS_ALLOWED_ACE_TYPE || (pAce->AceFlags & INHERITED_ACE) ||
+                        (pAce->AceFlags & VALID_INHERIT_FLAGS) !=
+                            (pListOfExplicitEntries[i].grfInheritance & VALID_INHERIT_FLAGS) ||
+                        pAce->AceSize < sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + FIELD_OFFSET(SID, SubAuthority))
+                        continue;
+                    pSid2 = (PSID)&((PACCESS_ALLOWED_ACE)pAce)->SidStart;
+                    if (!IsValidSid(pSid2) || !RtlEqualSid(pSid1, pSid2))
+                        continue;
+                    pMerged[i] |= ((PACCESS_ALLOWED_ACE)pAce)->Mask;
+                    pKeepAce[j] = FALSE;
+                    NewAclSize -= pAce->AceSize;
+                }
+                /* fall through */
             case DENY_ACCESS:
                 /* Add to ACL */
                 Needed = AccpCalcNeededAceSize(pSid1, ObjectsPresent);
@@ -2832,7 +2903,9 @@ AccRewriteSetEntriesInAcl(ULONG cCountOfExplicitEntries,
         if (pListOfExplicitEntries[i].grfAccessMode == SET_ACCESS ||
             pListOfExplicitEntries[i].grfAccessMode == GRANT_ACCESS)
         {
-            Ret = AccpAppendExplicitAce(pNew, &pListOfExplicitEntries[i], &PolicyHandle);
+            EXPLICIT_ACCESS_W Entry = pListOfExplicitEntries[i];
+            Entry.grfAccessPermissions |= pMerged[i];
+            Ret = AccpAppendExplicitAce(pNew, &Entry, &PolicyHandle);
             if (Ret != ERROR_SUCCESS) goto Cleanup;
         }
     }
@@ -2850,6 +2923,8 @@ Cleanup:
     if (needToClean) LocalFree((HLOCAL)pSid1);
     if (pKeepAce && pKeepAce != KeepAceBuf)
         LocalFree((HLOCAL)pKeepAce);
+    if (pMerged)
+        LocalFree((HLOCAL)pMerged);
 
     if (pNew && Ret != ERROR_SUCCESS)
         LocalFree((HLOCAL)pNew);

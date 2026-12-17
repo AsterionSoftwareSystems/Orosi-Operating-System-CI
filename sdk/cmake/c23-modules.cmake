@@ -5,6 +5,7 @@ set(OROSI_C23_MODULES
     autoplay
     autoplaycpl
     chcp
+    clip
     cmd_help
     colorcpl
     comp

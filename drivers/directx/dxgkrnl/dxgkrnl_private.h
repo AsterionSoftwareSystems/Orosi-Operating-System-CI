@@ -1544,6 +1544,11 @@ struct _DXGKRNL_ADAPTER
     UNICODE_STRING              DisplayAdapterInterfaceName;
     BOOLEAN                     DisplayAdapterInterfaceEnabled;
     WCHAR                       DisplayDeviceName[24];
+    /* Set for a secondary display bridge (\Device\VideoN with N > 0); the
+       primary bridge keeps using the g_DisplayDeviceObject global. */
+    PDEVICE_OBJECT              DisplayDeviceObject;
+    ULONG                       DisplayDeviceNumber;
+    BOOLEAN                     DisplayInitialModePending;
 
     /* ACPI and power-state event subscriptions (acpievent.c). */
     DXGKP_ACPI_EVENTS           AcpiEvents;
@@ -4122,6 +4127,28 @@ DxgkDisplayEstablishInitialMode(
 VOID
 DxgkDisplayUnregister(
     _In_ PDXGKRNL_ADAPTER Adapter);
+
+/* Extension of every \Device\VideoN bridge device object. */
+#define DXGK_DISPLAY_BRIDGE_SIGNATURE 0x31564744 /* 'DVG1' */
+#define DXGK_DISPLAY_BRIDGE_SIGNATURE 0x31564744 /* 'DVG1' */
+#define DXGK_DISPLAY_BRIDGE_CREATOR   0x314B5844
+typedef struct _DXGK_DISPLAY_BRIDGE_EXT
+{
+    ULONG Signature;
+    ULONG Creator;
+    PDXGKRNL_ADAPTER Adapter;
+} DXGK_DISPLAY_BRIDGE_EXT, *PDXGK_DISPLAY_BRIDGE_EXT;
+
+/*
+ * TRUE when DeviceObject is a display bridge device (\\Device\\VideoN),
+ * primary or secondary.  Recognised by DeviceType plus the two bridge
+ * markers in the device extension, never by list membership.  An adapter
+ * FDO extension starts with its MiniportContext pointer, which can never
+ * equal both bridge markers.
+ */
+BOOLEAN
+DxgkDisplayIsBridgeDevice(
+    _In_ PDEVICE_OBJECT DeviceObject);
 
 /*
  * Display dispatch helpers — called from dxgkrnl dispatch routines

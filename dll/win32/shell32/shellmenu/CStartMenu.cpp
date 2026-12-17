@@ -447,8 +447,15 @@ public:
         m_pDeskBar = pDeskBar;
     }
 
+    CShellMenuCallback() :
+        m_hwndTray(NULL),
+        m_pidlPrograms(NULL)
+    {
+    }
+
     ~CShellMenuCallback()
     {
+        ILFree(m_pidlPrograms);
     }
 
     HRESULT _SetProgramsFolder(IShellFolder * psf, LPITEMIDLIST pidl)
@@ -603,7 +610,7 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
     CComPtr<IDeskBar> pDeskBar;
 
     HRESULT hr;
-    IShellFolder * psf;
+    CComPtr<IShellFolder> psf;
 
     LPITEMIDLIST pidlProgramsAbsolute;
     LPITEMIDLIST pidlPrograms;
@@ -626,7 +633,7 @@ RSHELL_CStartMenu_CreateInstance(REFIID riid, void **ppv)
     if (FAILED_UNEXPECTEDLY(hr))
         return hr;
 
-    pCallback->AddRef(); // CreateInstance returns object with 0 ref count */
+    CComPtr<IShellMenuCallback> pCallbackRef(pCallback);
     pCallback->Initialize(pShellMenu, pBandSite, pDeskBar);
 
     hr = pShellMenu->Initialize(pCallback, IDM_STARTMENUROOT, 0, SMINIT_TOPLEVEL | SMINIT_VERTICAL);

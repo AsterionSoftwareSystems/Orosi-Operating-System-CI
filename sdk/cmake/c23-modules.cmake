@@ -34,4 +34,5 @@ set(OROSI_C23_MODULES
     timeout
     troubleshoot
     usrmgr
+    where
 )

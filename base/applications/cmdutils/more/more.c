@@ -23,6 +23,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 
 #include <windef.h>
 #include <winbase.h>
@@ -775,7 +776,7 @@ LoadRegistrySettings(HKEY hKeyRoot)
      * corresponding to the literal 0xFFFFFFFF (MAXULONG) in decimal.
      */
     WCHAR Buffer[sizeof("4294967295")];
-    C_ASSERT(sizeof(Buffer) >= sizeof(DWORD));
+    static_assert(sizeof(Buffer) >= sizeof(DWORD), "Buffer must hold a DWORD");
 
     lRet = RegOpenKeyExW(hKeyRoot,
                          L"Software\\Microsoft\\Command Processor",
@@ -885,8 +886,11 @@ static BOOL ParseArgument(PCWSTR arg, BOOL* pbHasFiles)
     {
         if (arg[1] != 0)
         {
+            LONG lStartLine = wcstol(&arg[1], &endptr, 10);
+            if (lStartLine == LONG_MAX)
+                lStartLine = LONG_MAX - 1; /* keep the increment below in range */
             s_dwFlags |= FLAG_PLUSn;
-            s_nStartLineNo = wcstol(&arg[1], &endptr, 10) + 1;
+            s_nStartLineNo = (DWORD)(lStartLine + 1);
             s_nNextLineNo = s_nStartLineNo;
             if (*endptr == 0)
                 return TRUE;

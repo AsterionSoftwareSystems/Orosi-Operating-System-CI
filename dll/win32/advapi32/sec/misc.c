@@ -552,6 +552,7 @@ LookupAccountSidW(LPCWSTR pSystemName,
     NTSTATUS Status;
     PLSA_REFERENCED_DOMAIN_LIST ReferencedDomain = NULL;
     PLSA_TRANSLATED_NAME TranslatedName = NULL;
+    PLSA_UNICODE_STRING DomainName = NULL;
     BOOL ret;
     DWORD dwAccountName, dwDomainName;
 
@@ -576,11 +577,15 @@ LookupAccountSidW(LPCWSTR pSystemName,
     {
         ret = TRUE;
 
+        /* The name's own domain entry; a negative index means the SID has no domain */
+        if (ReferencedDomain && TranslatedName->DomainIndex >= 0 &&
+            (ULONG)TranslatedName->DomainIndex < ReferencedDomain->Entries)
+        {
+            DomainName = &ReferencedDomain->Domains[TranslatedName->DomainIndex].Name;
+        }
+
         dwAccountName = TranslatedName->Name.Length / sizeof(WCHAR);
-        if (ReferencedDomain && ReferencedDomain->Entries > 0)
-            dwDomainName = ReferencedDomain->Domains[0].Name.Length / sizeof(WCHAR);
-        else
-            dwDomainName = 0;
+        dwDomainName = DomainName ? DomainName->Length / sizeof(WCHAR) : 0;
 
         if (*pdwAccountName <= dwAccountName || *pdwDomainName <= dwDomainName)
         {
@@ -597,7 +602,7 @@ LookupAccountSidW(LPCWSTR pSystemName,
             pAccountName[dwAccountName] = L'\0';
 
             if (dwDomainName)
-                RtlCopyMemory(pDomainName, ReferencedDomain->Domains[0].Name.Buffer, dwDomainName * sizeof(WCHAR));
+                RtlCopyMemory(pDomainName, DomainName->Buffer, dwDomainName * sizeof(WCHAR));
             pDomainName[dwDomainName] = L'\0';
 
             *pdwAccountName = dwAccountName;

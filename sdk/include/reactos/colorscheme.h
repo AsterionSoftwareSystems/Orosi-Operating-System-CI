@@ -110,8 +110,10 @@ DwmSettingsWriteColorScheme(DWORD Scheme)
 static __inline void
 DwmSettingsBroadcastColorScheme(void)
 {
+    /* 15 s so a busy window still receives the switch; ABORTIFHUNG so a window hung
+       past the hung threshold is skipped instead of stalling the sender. */
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"ImmersiveColorSet",
-                        SMTO_NORMAL, 2000, NULL);
+                        SMTO_ABORTIFHUNG, 15000, NULL);
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)REACTOS_DWM_SETTINGS_KEY,
-                        SMTO_NORMAL, 2000, NULL);
+                        SMTO_ABORTIFHUNG, 15000, NULL);
 }

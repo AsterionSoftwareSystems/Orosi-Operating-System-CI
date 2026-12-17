@@ -339,7 +339,9 @@ BroadcastThread(LPVOID parameter)
 {
     LPWSTR area = (LPWSTR)parameter;
 
-    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)area, SMTO_ABORTIFHUNG, 2000, NULL);
+    /* 15 s so a busy window still receives the change; ABORTIFHUNG so a hung window is
+       skipped instead of stalling the sender. */
+    SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)area, SMTO_ABORTIFHUNG, 15000, NULL);
     HeapFree(GetProcessHeap(), 0, area);
     return 0;
 }

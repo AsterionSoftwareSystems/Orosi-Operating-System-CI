@@ -65,8 +65,14 @@ IntCreateDICW(
             HANDLE hPrinter = NULL;
             if (fpOpenPrinterW((LPWSTR)lpwszDevice, &hPrinter, NULL))
             {
+                hdc = NtGdiCreateCompatibleDC(NULL);
+                if (hdc && !GdiRegisterPrinterDc(hdc, hPrinter, (LPWSTR)lpwszDevice))
+                {
+                    NtGdiDeleteObjectApp(hdc);
+                    hdc = NULL;
+                }
                 if (hPrinter && fpClosePrinter) fpClosePrinter(hPrinter);
-                return NtGdiCreateCompatibleDC(NULL);
+                return hdc;
             }
         }
         DPRINT1("Not a DISPLAY device! %wZ\n", &Device);
@@ -299,6 +305,8 @@ DeleteDC(HDC hdc)
     {
         return METADC_RosGlueDeleteDC(hdc);
     }
+
+    GdiRemovePrinterDc(hdc);
 
     //if ( ghICM || pdcattr->pvLIcm )
     //    IcmDeleteLocalDC( hdc, pdcattr, NULL );
@@ -570,6 +578,11 @@ GetDeviceCaps(
     DPRINT("Device CAPS1\n");
 
     HANDLE_METADC16(INT, GetDeviceCaps, 0, hdc, nIndex);
+
+    {
+        int PrnCap;
+        if (GdiGetPrinterDcCap(hdc, nIndex, &PrnCap)) return PrnCap;
+    }
 
     if ( hType != GDILoObjType_LO_DC_TYPE && hType != GDILoObjType_LO_METADC16_TYPE )
     {

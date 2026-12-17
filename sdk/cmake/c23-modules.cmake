@@ -26,10 +26,7 @@ set(OROSI_C23_MODULES
     telephon
     timedate
     timeout
-<<<<<<< HEAD
     tree
-=======
->>>>>>> 8ebf89f5cc47ed803511f6b8063b3812fbb7ee63
     troubleshoot
     usrmgr
     whoami

@@ -219,11 +219,23 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
     SC_HANDLE hService = NULL;
     BOOL bResult = TRUE;
     SERVICE_CREATE_INFO ServiceInfo;
+    LPTSTR lpDependencies = NULL;
 
     if (!ParseCreateConfigArguments(ServiceArgs, ArgCount, TRUE, &ServiceInfo))
     {
         SetConfigUsage();
         return FALSE;
+    }
+
+    if (ServiceInfo.lpDependencies)
+    {
+        lpDependencies = MakeDependencyList(ServiceInfo.lpDependencies);
+        if (lpDependencies == NULL)
+        {
+            ReportLastError();
+            return FALSE;
+        }
+        ServiceInfo.lpDependencies = lpDependencies;
     }
 
 #ifdef SCDBG
@@ -296,6 +308,9 @@ done:
 
     if (hManager)
         CloseServiceHandle(hManager);
+
+    if (lpDependencies)
+        HeapFree(GetProcessHeap(), 0, lpDependencies);
 
     return bResult;
 }

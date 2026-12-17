@@ -86,6 +86,10 @@ ParseFailureArguments(
     OUT LPCTSTR *ppServiceName,
     OUT LPSERVICE_FAILURE_ACTIONS pFailureActions);
 
+LPTSTR
+MakeDependencyList(
+    LPCTSTR Dependencies);
+
 /* usage functions */
 VOID MainUsage(VOID);
 VOID StartUsage(VOID);

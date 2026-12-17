@@ -3,10 +3,12 @@ set(OROSI_C23_MODULES
     appwiz
     autoplay
     autoplaycpl
+    cmd_help
     colorcpl
     credmgr
     desk
     disp_b
+    doskey
     hdwwiz
     hotplug
     input
@@ -23,6 +25,7 @@ set(OROSI_C23_MODULES
     tabletpc
     telephon
     timedate
+    timeout
     tree
     troubleshoot
     usrmgr

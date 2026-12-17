@@ -214,4 +214,16 @@ VOID
 DereferenceSidReqResult(IN HANDLE SidCacheMgr,
                         IN PSIDREQRESULT ReqResult);
 
+/* aclui's own activation context (its resource-2 manifest), so its dialogs get
+   the common controls they were designed for whatever the host process uses */
+HANDLE
+AcluiActCtx(VOID);
+
+BOOL
+AcluiActivate(OUT ULONG_PTR *Cookie);
+
+VOID
+AcluiDeactivate(IN BOOL Activated,
+                IN ULONG_PTR Cookie);
+
 #endif /* _ACLUI_PCH_ */

@@ -177,17 +177,8 @@ void ME_MakeFirstParagraph(ME_TextEditor *editor, HDC hdc)
   
   cf.dwEffects = CFE_AUTOCOLOR | CFE_AUTOBACKCOLOR;
   lstrcpyW(cf.szFaceName, lf.lfFaceName);
-  /* Size the default style to the stock font's character height so a scalable System substitute keeps its cell height */
-  {
-    TEXTMETRICW tm;
-    HGDIOBJ old = SelectObject(c.hDC, hf);
-
-    if (GetTextMetricsW(c.hDC, &tm) && tm.tmHeight > tm.tmInternalLeading)
-      cf.yHeight = MulDiv(tm.tmHeight - tm.tmInternalLeading, 1440, c.dpi.cy);
-    else
-      cf.yHeight = (lf.lfHeight * 72 * 1440) / (c.dpi.cy * c.dpi.cy);
-    SelectObject(c.hDC, old);
-  }
+  /* Convert system font height from logical units to twips for cf.yHeight */
+  cf.yHeight = (lf.lfHeight * 72 * 1440) / (c.dpi.cy * c.dpi.cy);
   if (lf.lfWeight > FW_NORMAL) cf.dwEffects |= CFE_BOLD;
   cf.wWeight = lf.lfWeight;
   if (lf.lfItalic) cf.dwEffects |= CFE_ITALIC;

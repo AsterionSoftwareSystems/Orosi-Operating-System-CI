@@ -44,8 +44,9 @@ enum
     SM3_POWER_D = 16,
     SM3_EDGE_MARGIN = 12,
     SM3_HOT_PAD = 12,           /* hover rectangle around the bottom bar glyphs */
-    SM3_SLIDE = 9,
-    SM3_ANIM_MS = 150,
+    SM3_SLIDE = 24,
+    SM3_ORIGIN_DIV = 6,
+    SM3_ANIM_MS = 200,
     SM3_TIMER_ANIM = 1,
     SM3_IDC_SEARCH = 1000,
 
@@ -219,6 +220,16 @@ SM3SelectPalette(VOID)
     g_SM3EditBrush = CreateSolidBrush(g_SM3Pal.SearchFill);
 }
 
+/* The Start menu animates only while client-area animations are on */
+static BOOL
+SM3AnimationsOn(VOID)
+{
+    BOOL bOn = TRUE;
+    if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &bOn, 0))
+        bOn = TRUE;
+    return bOn;
+}
+
 static double
 SM3EaseOut(double t)
 {
@@ -272,6 +283,7 @@ public:
     ULONGLONG m_LastDismiss;
     POINT m_ptFinal;
     int m_dxSlide, m_dySlide;
+    BOOL m_bAnimate;
     UINT m_uPosition;
     WCHAR m_szUser[128];
 
@@ -308,7 +320,7 @@ public:
         m_iDpi(96), m_bClamped(FALSE), m_iHot(SM3H_NONE), m_iPressed(SM3H_NONE),
         m_bTracking(FALSE), m_bInMenu(FALSE), m_bDestroyPending(FALSE), m_bDeleteOnFinal(FALSE),
         m_AnimPhase(SM3A_NONE), m_AnimT0(0), m_LastDismiss(0),
-        m_dxSlide(0), m_dySlide(0), m_uPosition(ABE_BOTTOM), m_iPage(0),
+        m_dxSlide(0), m_dySlide(0), m_bAnimate(TRUE), m_uPosition(ABE_BOTTOM), m_iPage(0),
         m_iFocus(SM3F_SEARCH), m_iSel(-1), m_bSearch(FALSE), m_bIndexFresh(FALSE), m_iResSel(-1),
         m_pApps(NULL), m_bAllApps(FALSE), m_bJump(FALSE), m_iScroll(0), m_iRowSel(-1), m_iJumpSel(0),
         m_himlLarge(NULL)
@@ -523,6 +535,18 @@ public:
         if (y + h > mi.rcMonitor.bottom) y = mi.rcMonitor.bottom - h;
         if (y < mi.rcMonitor.top) y = mi.rcMonitor.top;
 
+        if (m_dySlide)
+            m_dxSlide = ((prcBtn->left + prcBtn->right) / 2 - (x + w / 2)) / SM3_ORIGIN_DIV;
+        else
+            m_dySlide = ((prcBtn->top + prcBtn->bottom) / 2 - (y + h / 2)) / SM3_ORIGIN_DIV;
+
+        m_bAnimate = SM3AnimationsOn();
+        if (!m_bAnimate)
+        {
+            m_dxSlide = 0;
+            m_dySlide = 0;
+        }
+
         m_ptFinal.x = x;
         m_ptFinal.y = y;
         m_iHot = SM3H_NONE;
@@ -535,17 +559,18 @@ public:
         ::SetWindowTextW(m_hwndEdit, L"");
         ::ShowWindow(m_hwndEdit, SW_SHOW);
 
-        m_AnimPhase = SM3A_OPEN;
+        m_AnimPhase = m_bAnimate ? SM3A_OPEN : SM3A_NONE;
         m_AnimT0 = now;
 
-        SetLayeredWindowAttributes(m_hWnd, 0, 0, LWA_ALPHA);
+        SetLayeredWindowAttributes(m_hWnd, 0, m_bAnimate ? 0 : 255, LWA_ALPHA);
         SetWindowPos(HWND_TOPMOST, x + m_dxSlide, y + m_dySlide, w, h,
                      SWP_NOACTIVATE | SWP_SHOWWINDOW);
         ::SetForegroundWindow(m_hWnd);
         ::SetFocus(m_hwndEdit);
 
         InvalidateRect(NULL, FALSE);
-        SetTimer(SM3_TIMER_ANIM, 16, NULL);
+        if (m_bAnimate)
+            SetTimer(SM3_TIMER_ANIM, 16, NULL);
         return S_OK;
     }
 
@@ -557,6 +582,13 @@ public:
             return;
 
         Tray_OnStartMenuDismissed(m_Tray);
+
+        if (!m_bAnimate)
+        {
+            KillTimer(SM3_TIMER_ANIM);
+            FinishHide();
+            return;
+        }
 
         m_AnimPhase = SM3A_CLOSE;
         m_AnimT0 = GetTickCount64();

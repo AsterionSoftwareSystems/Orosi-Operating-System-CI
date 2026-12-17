@@ -1102,21 +1102,27 @@ SeQuerySecurityDescriptorInfo(
     }
 
     SaclInfo = *SecurityInformation & SEP_SACL_ALL;
-    if (SaclInfo && (ObjectSd->Control & SE_SACL_PRESENT))
+    if (SaclInfo)
     {
-        Sacl = SepGetSaclFromDescriptor(ObjectSd);
-        if (Sacl != NULL && !(SaclInfo & SACL_SECURITY_INFORMATION))
-        {
-            FilteredSacl = SepBuildPartSacl(Sacl, SaclInfo, NULL, 0);
-            Sacl = FilteredSacl;
-        }
-        if (Sacl != NULL)
-        {
-            SaclLength = ROUND_UP(Sacl->AclSize, 4);
-        }
-        Control |= (ObjectSd->Control & (SE_SACL_DEFAULTED | SE_SACL_PRESENT |
+        Control |= (ObjectSd->Control & (SE_SACL_DEFAULTED |
                                          SE_SACL_AUTO_INHERIT_REQ |
                                          SE_SACL_PROTECTED));
+
+        if (ObjectSd->Control & SE_SACL_PRESENT)
+        {
+            Sacl = SepGetSaclFromDescriptor(ObjectSd);
+            if (Sacl != NULL && !(SaclInfo & SACL_SECURITY_INFORMATION))
+            {
+                FilteredSacl = SepBuildPartSacl(Sacl, SaclInfo, NULL, 0);
+                Sacl = FilteredSacl;
+            }
+            if (Sacl != NULL)
+            {
+                SaclLength = ROUND_UP(Sacl->AclSize, 4);
+            }
+
+            Control |= SE_SACL_PRESENT;
+        }
     }
     if (SaclInfo) Control |= ObjectSd->Control & SE_SACL_AUTO_INHERITED;
 

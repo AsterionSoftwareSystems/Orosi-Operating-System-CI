@@ -5,7 +5,6 @@
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
-// The C++ headers come first: apitest.h defines ok() and friends as macros.
 #include <cstring>
 #include <string>
 #include <windef.h>

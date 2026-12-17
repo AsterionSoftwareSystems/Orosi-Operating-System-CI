@@ -660,9 +660,14 @@ IntRemoveMenuItem( PMENU pMenu, UINT nPos, UINT wFlags, BOOL bRecurse )
     /* Remove item */
 
     FreeMenuText(pMenu,item);
-    if (bRecurse && item->spSubMenu)
+    if (item->spSubMenu)
     {
-       IntDestroyMenuObject(item->spSubMenu, bRecurse);
+       PMENU SubMenu = item->spSubMenu;
+
+       item->spSubMenu = NULL;
+       IntReleaseMenuObject(SubMenu);
+       if (bRecurse)
+          IntDestroyMenuObject(SubMenu, bRecurse);
     }
     ////// Use cAlloced with inc's of 8's....
     if (--pMenu->cItems == 0)

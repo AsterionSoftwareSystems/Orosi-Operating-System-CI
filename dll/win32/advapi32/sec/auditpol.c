@@ -10,8 +10,6 @@
 #include <lsaadt_c.h>
 #include <reactos/auditsubcat.h>
 
-WINE_DEFAULT_DEBUG_CHANNEL(advapi);
-
 /* LSA serves this interface on the same local endpoint as DPAPI */
 #define LSAADT_LOCAL_ENDPOINT L"protected_storage"
 

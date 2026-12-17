@@ -32,12 +32,7 @@ CheckNullDacl(PCWSTR File, BOOL ExpectProtected)
     ok(GetSecurityDescriptorControl(Sd, &Control, &Revision),
        "GetSecurityDescriptorControl failed\n");
     if (ExpectProtected)
-    {
-        /* The advapi32 layer records SE_DACL_PROTECTED on the descriptor it
-         * builds; persisting the protected bit onto a NULL DACL through the
-         * set path is a lower-layer question (ntmarta/FS), tracked apart. */
-        todo("protected bit on a NULL DACL is not observed back (%x)\n", Control);
-    }
+        ok(Control & SE_DACL_PROTECTED, "SE_DACL_PROTECTED not observed back (%x)\n", Control);
     else
         ok(!(Control & SE_DACL_PROTECTED), "SE_DACL_PROTECTED still set\n");
 

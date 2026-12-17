@@ -572,7 +572,7 @@ GetPathOfFile(LPTSTR FilePath, LPCTSTR pszFiles)
         return FALSE;
     }
 
-    AddBackslash(FilePath, _countof(FilePath));
+    AddBackslash(FilePath, MAX_PATH);
     return TRUE;
 }
 

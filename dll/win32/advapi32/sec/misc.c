@@ -645,11 +645,10 @@ LookupAccountNameW(LPCWSTR lpSystemName,
     UNICODE_STRING AccountName;
     LSA_HANDLE PolicyHandle = NULL;
     PLSA_REFERENCED_DOMAIN_LIST ReferencedDomains = NULL;
-    PLSA_TRANSLATED_SID TranslatedSid = NULL;
-    PSID pDomainSid;
+    PLSA_TRANSLATED_SID2 TranslatedSid = NULL;
+    PCUNICODE_STRING DomainName = NULL;
     DWORD dwDomainNameLength;
     DWORD dwSidLength;
-    UCHAR nSubAuthorities;
     BOOL bResult;
     NTSTATUS Status;
 
@@ -676,32 +675,31 @@ LookupAccountNameW(LPCWSTR lpSystemName,
     RtlInitUnicodeString(&AccountName,
                          lpAccountName);
 
-    Status = LsaLookupNames(PolicyHandle,
-                            1,
-                            &AccountName,
-                            &ReferencedDomains,
-                            &TranslatedSid);
+    /* The full SID, not domain + RID: a service SID has five sub-authorities below its domain */
+    Status = LsaLookupNames2(PolicyHandle,
+                             0,
+                             1,
+                             &AccountName,
+                             &ReferencedDomains,
+                             &TranslatedSid);
 
     LsaClose(PolicyHandle);
 
-    if (!NT_SUCCESS(Status) || Status == STATUS_SOME_NOT_MAPPED)
+    if (!NT_SUCCESS(Status) || Status == STATUS_SOME_NOT_MAPPED || !TranslatedSid->Sid)
     {
-        SetLastError(LsaNtStatusToWinError(Status));
+        SetLastError(NT_SUCCESS(Status) && Status != STATUS_SOME_NOT_MAPPED ?
+                     ERROR_NONE_MAPPED : LsaNtStatusToWinError(Status));
         bResult = FALSE;
     }
     else
     {
-        pDomainSid = ReferencedDomains->Domains[TranslatedSid->DomainIndex].Sid;
-        nSubAuthorities = *GetSidSubAuthorityCount(pDomainSid);
-#ifdef __REACTOS__
-        dwSidLength = GetSidLengthRequired(nSubAuthorities + (TranslatedSid->Use != SidTypeDomain));
-
-        dwDomainNameLength = ReferencedDomains->Domains[TranslatedSid->DomainIndex].Name.Length / sizeof(WCHAR);
-#else
-        dwSidLength = GetSidLengthRequired(nSubAuthorities + 1);
-
-        dwDomainNameLength = ReferencedDomains->Domains->Name.Length / sizeof(WCHAR);
-#endif
+        dwSidLength = GetLengthSid(TranslatedSid->Sid);
+        if (ReferencedDomains && TranslatedSid->DomainIndex >= 0 &&
+            (ULONG)TranslatedSid->DomainIndex < ReferencedDomains->Entries)
+        {
+            DomainName = &ReferencedDomains->Domains[TranslatedSid->DomainIndex].Name;
+        }
+        dwDomainNameLength = DomainName ? DomainName->Length / sizeof(WCHAR) : 0;
 
         if (*cbSid < dwSidLength ||
             *cchReferencedDomainName < dwDomainNameLength + 1)
@@ -713,22 +711,9 @@ LookupAccountNameW(LPCWSTR lpSystemName,
         }
         else
         {
-            CopySid(*cbSid, Sid, pDomainSid);
-#ifdef __REACTOS__
-            if (TranslatedSid->Use != SidTypeDomain)
-            {
-                *GetSidSubAuthorityCount(Sid) = nSubAuthorities + 1;
-                *GetSidSubAuthority(Sid, (DWORD)nSubAuthorities) = TranslatedSid->RelativeId;
-            }
-
-            RtlCopyMemory(ReferencedDomainName, ReferencedDomains->Domains[TranslatedSid->DomainIndex].Name.Buffer,
-                          dwDomainNameLength * sizeof(WCHAR));
-#else
-            *GetSidSubAuthorityCount(Sid) = nSubAuthorities + 1;
-            *GetSidSubAuthority(Sid, (DWORD)nSubAuthorities) = TranslatedSid->RelativeId;
-
-            RtlCopyMemory(ReferencedDomainName, ReferencedDomains->Domains->Name.Buffer, dwDomainNameLength * sizeof(WCHAR));
-#endif
+            CopySid(*cbSid, Sid, TranslatedSid->Sid);
+            if (dwDomainNameLength)
+                RtlCopyMemory(ReferencedDomainName, DomainName->Buffer, dwDomainNameLength * sizeof(WCHAR));
             ReferencedDomainName[dwDomainNameLength] = L'\0';
 
             *cchReferencedDomainName = dwDomainNameLength;
@@ -1100,27 +1085,32 @@ pSetSecurityInfoCheck(PSECURITY_DESCRIPTOR pSecurityDescriptor,
     {
         if (pDacl != NULL)
         {
-            if (SetSecurityDescriptorDacl(pSecurityDescriptor,
-                                          TRUE,
-                                          pDacl,
-                                          FALSE))
-            {
-                /* check if the DACL needs to be protected from being
-                   modified by inheritable ACEs */
-                if (SecurityInfo & PROTECTED_DACL_SECURITY_INFORMATION)
-                {
-                    goto ProtectDacl;
-                }
-            }
-            else
+            if (!SetSecurityDescriptorDacl(pSecurityDescriptor,
+                                           TRUE,
+                                           pDacl,
+                                           FALSE))
             {
                 return GetLastError();
             }
         }
         else
         {
-ProtectDacl:
-            /* protect the DACL from being modified by inheritable ACEs */
+            /* A NULL pDacl with DACL_SECURITY_INFORMATION is the Win11
+             * "no access control" DACL: SE_DACL_PRESENT set with a NULL
+             * ACL pointer (SDDL D:NO_ACCESS_CONTROL), full access. */
+            if (!SetSecurityDescriptorDacl(pSecurityDescriptor,
+                                           TRUE,
+                                           NULL,
+                                           FALSE))
+            {
+                return GetLastError();
+            }
+        }
+
+        /* Only PROTECTED_ sets the bit here; with no PROTECTED_/UNPROTECTED_
+         * flag, keep-vs-clear is ntmarta's job (AccpKeepFileProtection). */
+        if (SecurityInfo & PROTECTED_DACL_SECURITY_INFORMATION)
+        {
             if (!SetSecurityDescriptorControl(pSecurityDescriptor,
                                               SE_DACL_PROTECTED,
                                               SE_DACL_PROTECTED))

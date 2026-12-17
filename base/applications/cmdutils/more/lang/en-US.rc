@@ -31,7 +31,7 @@ Options:\n\
     files    List of files to display, separated by blanks.\n\
 \n\
 When Extended Features are enabled, the following commands are available\n\
-at the ""-- Continue --"" prompt:\n\
+at the ""-- More --"" prompt:\n\
 \n\
     P n      Display the next n lines.\n\
     S n      Skip the next n lines.\n\
@@ -44,9 +44,9 @@ at the ""-- Continue --"" prompt:\n\
 
     IDS_BAD_FLAG "Invalid argument - '%s'\n"
     IDS_FILE_ACCESS "Cannot access the file %s.\n"
-    IDS_CONTINUE_PROMPT  "-- Continue%1%2%3 --%4"
-    IDS_CONTINUE_PERCENT " (%d%%)"
-    IDS_CONTINUE_LINE_AT " [Line: %d]"
-    IDS_CONTINUE_OPTIONS " [Options: psfq=<Space><Enter>]"
-    IDS_CONTINUE_LINES   " Lines: "
+    IDS_CONTINUE_PROMPT  "-- More %1%2%3 -- %4"
+    IDS_CONTINUE_PERCENT "(%d%%)"
+    IDS_CONTINUE_LINE_AT "[Line: %d]"
+    IDS_CONTINUE_OPTIONS "[Options: psfq=<space><ret>]"
+    IDS_CONTINUE_LINES   "Lines: "
 END

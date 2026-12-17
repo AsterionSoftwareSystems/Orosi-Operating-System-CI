@@ -32,7 +32,7 @@ Opciones:\n\
     archivos Lista de archivos que se van a mostrar, separados por espacios.\n\
 \n\
 Si las características extendidas están habilitadas, se aceptan estos\n\
-comandos en el símbolo ""-- Continuar --"":\n\
+comandos en el símbolo ""-- Más --"":\n\
 \n\
     P n       Muestra las siguientes n líneas.\n\
     S n       Omite las siguientes n líneas.\n\
@@ -45,9 +45,9 @@ comandos en el símbolo ""-- Continuar --"":\n\
 
     IDS_BAD_FLAG "Argumento no válido - '%s'\n"
     IDS_FILE_ACCESS "No se puede acceder al fichero %s.\n"
-    IDS_CONTINUE_PROMPT  "-- Continuar%1%2%3 --%4"
-    IDS_CONTINUE_PERCENT " (%d%%)"
-    IDS_CONTINUE_LINE_AT " [Línea: %d]"
-    IDS_CONTINUE_OPTIONS " [Opciones: psfq=<Espacio><Entrar>]"
-    IDS_CONTINUE_LINES   " Líneas: "
+    IDS_CONTINUE_PROMPT  "-- Más %1%2%3 -- %4"
+    IDS_CONTINUE_PERCENT "(%d%%)"
+    IDS_CONTINUE_LINE_AT "[Línea: %d]"
+    IDS_CONTINUE_OPTIONS "[Opciones: psfq=<espacio><entrar>]"
+    IDS_CONTINUE_LINES   "Líneas: "
 END

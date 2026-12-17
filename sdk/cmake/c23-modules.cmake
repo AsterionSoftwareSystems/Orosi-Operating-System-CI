@@ -26,4 +26,5 @@ set(OROSI_C23_MODULES
     tree
     troubleshoot
     usrmgr
+    whoami
 )

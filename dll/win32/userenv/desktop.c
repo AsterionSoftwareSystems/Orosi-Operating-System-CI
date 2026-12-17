@@ -33,6 +33,72 @@
 
 /* FUNCTIONS ***************************************************************/
 
+/* Append "\<part><suffix>" to a MAX_PATH buffer; fail instead of overflowing it. */
+static
+BOOL
+AppendPathItem(LPWSTR lpPath,
+               LPCWSTR lpPart,
+               LPCWSTR lpSuffix)
+{
+    if (FAILED(StringCchCatW(lpPath, MAX_PATH, L"\\")) ||
+        FAILED(StringCchCatW(lpPath, MAX_PATH, lpPart)) ||
+        (lpSuffix != NULL && FAILED(StringCchCatW(lpPath, MAX_PATH, lpSuffix))))
+    {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+/* Split "command arguments" at the first space into two MAX_PATH buffers. */
+static
+BOOL
+SplitCommandLine(LPCWSTR lpArguments,
+                 LPWSTR lpCommand,
+                 LPWSTR lpCommandArgs)
+{
+    LPCWSTR Ptr = wcschr(lpArguments, L' ');
+    size_t cchCommand = (Ptr != NULL) ? (size_t)(Ptr - lpArguments) : wcslen(lpArguments);
+
+    if (cchCommand >= MAX_PATH ||
+        FAILED(StringCchCopyNW(lpCommand, MAX_PATH, lpArguments, cchCommand)) ||
+        FAILED(StringCchCopyW(lpCommandArgs, MAX_PATH, (Ptr != NULL) ? Ptr + 1 : L"")))
+    {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+/* Finish a shell-folder path read from the registry into a MAX_PATH buffer. */
+static
+BOOL
+FinishShellFolderPath(LPWSTR lpRawPath,
+                      DWORD dwType,
+                      DWORD cbRawPath,
+                      LPWSTR lpPath)
+{
+    DWORD cchExpanded;
+
+    /* RegQueryValueExW does not guarantee a terminator */
+    lpRawPath[cbRawPath / sizeof(WCHAR)] = UNICODE_NULL;
+
+    if (dwType == REG_EXPAND_SZ)
+    {
+        cchExpanded = ExpandEnvironmentStringsW(lpRawPath, lpPath, MAX_PATH);
+        if (cchExpanded == 0 || cchExpanded > MAX_PATH)
+        {
+            SetLastError(ERROR_FILENAME_EXCED_RANGE);
+            return FALSE;
+        }
+        return TRUE;
+    }
+
+    return SUCCEEDED(StringCchCopyW(lpPath, MAX_PATH, lpRawPath));
+}
+
 static
 BOOL
 GetDesktopPath(BOOL bCommonPath,
@@ -58,7 +124,7 @@ GetDesktopPath(BOOL bCommonPath,
         return FALSE;
     }
 
-    dwLength = MAX_PATH * sizeof(WCHAR);
+    dwLength = (MAX_PATH - 1) * sizeof(WCHAR);
     Error = RegQueryValueExW(hKey,
                              bCommonPath ? L"Common Desktop" : L"Desktop",
                              0,
@@ -75,16 +141,8 @@ GetDesktopPath(BOOL bCommonPath,
 
     RegCloseKey(hKey);
 
-    if (dwType == REG_EXPAND_SZ)
-    {
-        ExpandEnvironmentStringsW(szPath,
-                                  lpDesktopPath,
-                                  MAX_PATH);
-    }
-    else
-    {
-        wcscpy(lpDesktopPath, szPath);
-    }
+    if (!FinishShellFolderPath(szPath, dwType, dwLength, lpDesktopPath))
+        return FALSE;
 
     DPRINT("GetDesktopPath() done\n");
 
@@ -117,7 +175,7 @@ GetProgramsPath(BOOL bCommonPath,
         return FALSE;
     }
 
-    dwLength = MAX_PATH * sizeof(WCHAR);
+    dwLength = (MAX_PATH - 1) * sizeof(WCHAR);
     Error = RegQueryValueExW(hKey,
                              bCommonPath ? L"Common Programs" : L"Programs",
                              0,
@@ -134,17 +192,8 @@ GetProgramsPath(BOOL bCommonPath,
 
     RegCloseKey(hKey);
 
-    if (dwType == REG_EXPAND_SZ)
-    {
-        ExpandEnvironmentStringsW(szPath,
-                                  lpProgramsPath,
-                                  MAX_PATH);
-    }
-    else
-    {
-        wcscpy(lpProgramsPath,
-               szPath);
-    }
+    if (!FinishShellFolderPath(szPath, dwType, dwLength, lpProgramsPath))
+        return FALSE;
 
     DPRINT("GetProgramsPath() done\n");
 
@@ -245,8 +294,6 @@ AddDesktopItemW(BOOL bCommonDesktop,
     WCHAR szCommand[MAX_PATH];
     WIN32_FIND_DATAW FindData;
     HANDLE hFind;
-    LPWSTR Ptr;
-    DWORD dwLength;
     IShellLinkW* psl;
     IPersistFile* ppf;
     HRESULT hr;
@@ -281,28 +328,13 @@ AddDesktopItemW(BOOL bCommonDesktop,
     }
 
     /* Append backslash, item name and ".lnk" extension */
-    wcscat(szLinkPath, L"\\");
-    wcscat(szLinkPath, lpItemName);
-    wcscat(szLinkPath, L".lnk");
+    if (!AppendPathItem(szLinkPath, lpItemName, L".lnk"))
+        return FALSE;
     DPRINT("Link path: '%S'\n", szLinkPath);
 
     /* Split 'lpArguments' string into command and arguments */
-    Ptr = wcschr(lpArguments, L' ');
-    DPRINT("Ptr %p  lpArguments %p\n", Ptr, lpArguments);
-    if (Ptr != NULL)
-    {
-        dwLength = (DWORD)(Ptr - lpArguments);
-        DPRINT("dwLength %lu\n", dwLength);
-        memcpy(szCommand, lpArguments, dwLength * sizeof(WCHAR));
-        szCommand[dwLength] = 0;
-        Ptr++;
-        wcscpy(szArguments, Ptr);
-    }
-    else
-    {
-        wcscpy(szCommand, lpArguments);
-        szArguments[0] = 0;
-    }
+    if (!SplitCommandLine(lpArguments, szCommand, szArguments))
+        return FALSE;
     DPRINT("szCommand: '%S'\n", szCommand);
     DPRINT("szArguments: '%S'\n", szArguments);
 
@@ -422,9 +454,8 @@ DeleteDesktopItemW(BOOL bCommonItem,
         return FALSE;
     }
 
-    wcscat(szLinkPath, L"\\");
-    wcscat(szLinkPath, lpItemName);
-    wcscat(szLinkPath, L".lnk");
+    if (!AppendPathItem(szLinkPath, lpItemName, L".lnk"))
+        return FALSE;
     DPRINT("Link path: '%S'\n", szLinkPath);
 
     return DeleteFileW (szLinkPath);
@@ -473,8 +504,8 @@ CreateGroupW(LPCWSTR lpGroupName,
     }
     DPRINT1("Programs path: '%S'\n", szGroupPath);
 
-    wcscat(szGroupPath, L"\\");
-    wcscat(szGroupPath, lpGroupName);
+    if (!AppendPathItem(szGroupPath, lpGroupName, NULL))
+        return FALSE;
     DPRINT1("Group path: '%S'\n", szGroupPath);
 
     /* Create directory path */
@@ -531,8 +562,8 @@ DeleteGroupW(LPCWSTR lpGroupName,
     }
     DPRINT("Programs path: '%S'\n", szGroupPath);
 
-    wcscat(szGroupPath, L"\\");
-    wcscat(szGroupPath, lpGroupName);
+    if (!AppendPathItem(szGroupPath, lpGroupName, NULL))
+        return FALSE;
     DPRINT("Group path: '%S'\n", szGroupPath);
 
     /* Remove directory path */
@@ -666,8 +697,6 @@ AddItemW(LPCWSTR lpGroupName,  /* Optional */
     WCHAR szCommand[MAX_PATH];
     WIN32_FIND_DATAW FindData;
     HANDLE hFind;
-    LPWSTR Ptr;
-    DWORD dwLength;
     IShellLinkW* psl;
     IPersistFile* ppf;
     HRESULT hr;
@@ -687,8 +716,8 @@ AddItemW(LPCWSTR lpGroupName,  /* Optional */
 
     if (lpGroupName != NULL && *lpGroupName != 0)
     {
-        wcscat(szLinkPath, L"\\");
-        wcscat(szLinkPath, lpGroupName);
+        if (!AppendPathItem(szLinkPath, lpGroupName, NULL))
+            return FALSE;
 
         /* Make sure the path exists */
         hFind = FindFirstFileW(szLinkPath,
@@ -707,28 +736,13 @@ AddItemW(LPCWSTR lpGroupName,  /* Optional */
         }
     }
 
-    wcscat(szLinkPath, L"\\");
-    wcscat(szLinkPath, lpItemName);
-    wcscat(szLinkPath, L".lnk");
+    if (!AppendPathItem(szLinkPath, lpItemName, L".lnk"))
+        return FALSE;
     DPRINT("Link path: '%S'\n", szLinkPath);
 
     /* Split 'lpArguments' string into command and arguments */
-    Ptr = wcschr(lpArguments, L' ');
-    DPRINT("Ptr %p  lpArguments %p\n", Ptr, lpArguments);
-    if (Ptr != NULL)
-    {
-        dwLength = (DWORD)(Ptr - lpArguments);
-        DPRINT("dwLength %lu\n", dwLength);
-        memcpy(szCommand, lpArguments, dwLength * sizeof(WCHAR));
-        szCommand[dwLength] = 0;
-        Ptr++;
-        wcscpy(szArguments, Ptr);
-    }
-    else
-    {
-        wcscpy(szCommand, lpArguments);
-        szArguments[0] = 0;
-    }
+    if (!SplitCommandLine(lpArguments, szCommand, szArguments))
+        return FALSE;
     DPRINT("szCommand: '%S'\n", szCommand);
     DPRINT("szArguments: '%S'\n", szArguments);
 
@@ -877,13 +891,12 @@ DeleteItemW(LPCWSTR lpGroupName, /* Optional */
 
     if (lpGroupName != NULL && *lpGroupName != 0)
     {
-        wcscat(szItemPath, L"\\");
-        wcscat(szItemPath, lpGroupName);
+        if (!AppendPathItem(szItemPath, lpGroupName, NULL))
+            return FALSE;
     }
 
-    wcscat(szItemPath, L"\\");
-    wcscat(szItemPath, lpItemName);
-    wcscat(szItemPath, L".lnk");
+    if (!AppendPathItem(szItemPath, lpItemName, L".lnk"))
+        return FALSE;
     DPRINT("Item path: '%S'\n", szItemPath);
 
     if (!DeleteFileW(szItemPath))

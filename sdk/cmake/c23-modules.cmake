@@ -38,6 +38,7 @@ set(OROSI_C23_MODULES
     timeout
     tree
     troubleshoot
+    userenv
     usrmgr
     where
     whoami

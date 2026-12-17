@@ -942,10 +942,11 @@ AccpQueryFileSecurity(HANDLE Handle,
 
 /*
  * A DACL or SACL set that names neither PROTECTED_* nor UNPROTECTED_* keeps
- * the object's current protection, so the flag is made explicit from it.
+ * the object's current protection, so the flag is made explicit from it. The
+ * descriptor gets the matching control bit, which is what the set path reads.
  */
 static SECURITY_INFORMATION
-AccpKeepFileProtection(HANDLE Handle, SECURITY_INFORMATION Information)
+AccpKeepFileProtection(HANDLE Handle, SECURITY_INFORMATION Information, PSECURITY_DESCRIPTOR Descriptor)
 {
     static const struct
     {
@@ -970,8 +971,11 @@ AccpKeepFileProtection(HANDLE Handle, SECURITY_INFORMATION Information)
         if (!NT_SUCCESS(AccpQueryFileSecurity(Handle, Parts[i].Part, &Current)) || !Current)
             continue;
         if (NT_SUCCESS(RtlGetControlSecurityDescriptor(Current, &Control, &Revision)) &&
-            (Control & Parts[i].Control))
+            (Control & Parts[i].Control) &&
+            NT_SUCCESS(RtlSetControlSecurityDescriptor(Descriptor, Parts[i].Control, Parts[i].Control)))
+        {
             Information |= Parts[i].Protected;
+        }
         HeapFree(GetProcessHeap(), 0, Current);
     }
     return Information;
@@ -2074,7 +2078,7 @@ AccRewriteSetHandleRights(HANDLE handle,
 
         case SE_FILE_OBJECT:
             /* FIXME - handle console handles? */
-            SecurityInfo = AccpKeepFileProtection(handle, SecurityInfo);
+            SecurityInfo = AccpKeepFileProtection(handle, SecurityInfo, pSecurityDescriptor);
             Ret = AccpSetAndPropagateFileSecurity(handle, SecurityInfo, pSecurityDescriptor);
             break;
         case SE_KERNEL_OBJECT:

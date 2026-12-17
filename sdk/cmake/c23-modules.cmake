@@ -14,6 +14,7 @@ set(OROSI_C23_MODULES
     main
     mblctr
     mmsys
+    more
     ncpa
     odbccp32i
     pentouch

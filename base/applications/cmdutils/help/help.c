@@ -36,15 +36,6 @@ IsInternalCommand(PCWSTR Cmd)
             /* This is an internal command */
             return TRUE;
         }
-        else if (res > 0)
-        {
-            /*
-             * The internal commands list is sorted in alphabetical order.
-             * We can quit the loop immediately since the current internal
-             * command is lexically greater than the command to be tested.
-             */
-            break;
-        }
     }
 
     /* Command not found */
@@ -92,7 +83,8 @@ int wmain(int argc, WCHAR* argv[])
     /*
      * Run "<command> /?" in the current command processor.
      */
-    StringCbPrintfW(CmdLine, sizeof(CmdLine), L"%ls /?", argv[1]);
+    if (FAILED(StringCbPrintfW(CmdLine, sizeof(CmdLine), L"%ls /?", argv[1])))
+        return 1;
 
     _flushall();
     return _wsystem(CmdLine);

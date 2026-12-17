@@ -7,6 +7,7 @@
  *              Copyright 2013-2017 Hermès Bélusca-Maïto
  */
 
+#include <limits.h>
 #include <stdio.h>
 #include <wchar.h>
 #include <locale.h>
@@ -16,6 +17,8 @@
 #include <winuser.h>
 #include <wincon.h>
 #include <wincon_undoc.h>
+
+#include <strsafe.h>
 
 #include "doskey.h"
 
@@ -203,12 +206,8 @@ static VOID ReadFromFile(LPWSTR FileName)
             pszExeName = RemoveQuotes(line + 1);
             if (*pszExeName)
             {
-                /* Capture the new executable name and truncate it if needed */
-                end = &pszExeName[wcslen(pszExeName)];
-                if (end - pszExeName >= EXENAME_LENGTH)
-                    end = &pszExeName[EXENAME_LENGTH - 1];
-                *end = L'\0'; // Truncate it
-                wcscpy(ExeNameBuffer, pszExeName);
+                /* Capture the new executable name, truncated to the buffer */
+                StringCchCopyW(ExeNameBuffer, ARRAYSIZE(ExeNameBuffer), pszExeName);
                 pszExeName = ExeNameBuffer;
             }
             else
@@ -291,7 +290,11 @@ wmain(VOID)
         }
         else if (!_wcsnicmp(pArgStart, L"/LISTSIZE=", 10))
         {
-            SetConsoleNumberOfCommandsW(_wtoi(pArgStart + 10), pszExeName);
+            /* Same parse as _wtoi(), but range-checked before narrowing: _wtoi()
+             * truncates, so "/listsize=4294967297" used to set 2 commands */
+            LONGLONG llListSize = _wtoi64(pArgStart + 10);
+            if (llListSize >= 0 && llListSize <= UINT_MAX)
+                SetConsoleNumberOfCommandsW((DWORD)llListSize, pszExeName);
         }
         else if (!_wcsicmp(pArgStart, L"/REINSTALL"))
         {

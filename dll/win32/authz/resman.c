@@ -35,62 +35,64 @@ static BOOL
 AuthzpQueryToken(IN OUT PAUTHZ_RESMAN ResMan,
                  IN HANDLE hToken)
 {
-    TOKEN_USER User;
+    PTOKEN_USER User;
     TOKEN_STATISTICS Statistics;
     DWORD BufLen;
-    PSID UserSid = NULL;
-    BOOL Ret = FALSE;
+    BOOL Ret;
 
     /* query information about the user */
-    BufLen = sizeof(User);
     Ret = GetTokenInformation(hToken,
                               TokenUser,
-                              &User,
+                              NULL,
+                              0,
+                              &BufLen);
+    if (Ret || GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+        return FALSE;
+
+    User = (PTOKEN_USER)LocalAlloc(LMEM_FIXED,
+                                   BufLen);
+    if (User == NULL)
+        return FALSE;
+
+    Ret = GetTokenInformation(hToken,
+                              TokenUser,
+                              User,
                               BufLen,
                               &BufLen);
     if (Ret)
     {
-        BufLen = GetLengthSid(User.User.Sid);
-        if (BufLen != 0)
+        BufLen = GetLengthSid(User->User.Sid);
+        ResMan->UserSid = (PSID)LocalAlloc(LMEM_FIXED,
+                                           BufLen);
+        if (ResMan->UserSid != NULL)
         {
-            UserSid = (PSID)LocalAlloc(LMEM_FIXED,
-                                       BufLen);
-            if (UserSid != NULL)
-            {
-                CopyMemory(UserSid,
-                           User.User.Sid,
-                           BufLen);
-            }
-            else
-                Ret = FALSE;
+            CopyMemory(ResMan->UserSid,
+                       User->User.Sid,
+                       BufLen);
         }
         else
             Ret = FALSE;
     }
+    LocalFree((HLOCAL)User);
 
+    if (!Ret)
+        return FALSE;
+
+    /* query general information */
+    BufLen = sizeof(Statistics);
+    Ret = GetTokenInformation(hToken,
+                              TokenStatistics,
+                              &Statistics,
+                              BufLen,
+                              &BufLen);
     if (Ret)
     {
-        /* query general information */
-        BufLen = sizeof(Statistics);
-        Ret = GetTokenInformation(hToken,
-                                  TokenUser,
-                                  &Statistics,
-                                  BufLen,
-                                  &BufLen);
-    }
-
-    if (Ret)
-    {
-        ResMan->UserSid = UserSid;
         ResMan->AuthenticationId = Statistics.AuthenticationId;
-        Ret = TRUE;
     }
     else
     {
-        if (UserSid != NULL)
-        {
-            LocalFree((HLOCAL)UserSid);
-        }
+        LocalFree((HLOCAL)ResMan->UserSid);
+        ResMan->UserSid = NULL;
     }
 
     return Ret;
@@ -137,7 +139,7 @@ AuthzpInitSelf(IN OUT PAUTHZ_RESMAN ResMan)
 
 
 /*
- * @unimplemented
+ * @implemented
  */
 AUTHZAPI
 BOOL

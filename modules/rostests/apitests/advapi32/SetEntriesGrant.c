@@ -59,6 +59,60 @@ CountFor(PACL Acl, PCWSTR Sid, ACCESS_MASK *FirstMask)
     return Count;
 }
 
+/* The old ACL ends at a guard page; its allow ACE claims more subauthorities than it holds */
+static void
+TestTruncatedAce(void)
+{
+    static SID_IDENTIFIER_AUTHORITY NtAuthority = {SECURITY_NT_AUTHORITY};
+    EXPLICIT_ACCESS_W Entry = {0};
+    PSID TrusteeSid = NULL;
+    PACCESS_ALLOWED_ACE Ace;
+    PACL Old, New = NULL;
+    SYSTEM_INFO Info;
+    DWORD AclSize, Error = 0xdeadbeef, Protect;
+    PBYTE Pages;
+    PSID AceSid;
+
+    GetSystemInfo(&Info);
+    Pages = VirtualAlloc(NULL, 2 * Info.dwPageSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    ok(Pages != NULL, "VirtualAlloc: %lu\n", GetLastError());
+    if (!Pages)
+        return;
+    ok(VirtualProtect(Pages + Info.dwPageSize, Info.dwPageSize, PAGE_NOACCESS, &Protect), "VirtualProtect\n");
+
+    /* The trustee has as many subauthorities as the ACE claims, so a SID compare reads the full length */
+    ok(AllocateAndInitializeSid(&NtAuthority, 8, 21, 1, 2, 3, 4, 5, 6, 7, &TrusteeSid), "AllocateAndInitializeSid\n");
+
+    AclSize = sizeof(ACL) + FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) + GetSidLengthRequired(1);
+    Old = (PACL)(Pages + Info.dwPageSize - AclSize);
+    ok(InitializeAcl(Old, AclSize, ACL_REVISION), "InitializeAcl: %lu\n", GetLastError());
+    Ace = (PACCESS_ALLOWED_ACE)(Old + 1);
+    Ace->Header.AceType = ACCESS_ALLOWED_ACE_TYPE;
+    Ace->Header.AceFlags = 0;
+    Ace->Header.AceSize = (WORD)(AclSize - sizeof(ACL));
+    Ace->Mask = FILE_GENERIC_READ;
+    AceSid = &Ace->SidStart;
+    ((SID *)AceSid)->Revision = SID_REVISION;
+    ((SID *)AceSid)->SubAuthorityCount = 8;
+    ((SID *)AceSid)->IdentifierAuthority = NtAuthority;
+    ((SID *)AceSid)->SubAuthority[0] = 21;
+    Old->AceCount = 1;
+
+    Entry.grfAccessPermissions = FILE_GENERIC_WRITE;
+    Entry.grfAccessMode = GRANT_ACCESS;
+    Entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    Entry.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+    Entry.Trustee.ptstrName = TrusteeSid;
+    /* An over-read faults on the guard page */
+    Error = SetEntriesInAclW(1, &Entry, Old, &New);
+    ok(Error == ERROR_INVALID_ACL, "truncated ACE: %lu\n", Error);
+    if (Error == ERROR_SUCCESS)
+        LocalFree(New);
+
+    FreeSid(TrusteeSid);
+    VirtualFree(Pages, 0, MEM_RELEASE);
+}
+
 START_TEST(SetEntriesGrant)
 {
     PSECURITY_DESCRIPTOR Descriptor;
@@ -87,4 +141,6 @@ START_TEST(SetEntriesGrant)
     ok(Count == 2, "inherited kept apart: %lu ACEs\n", Count);
     LocalFree(New);
     LocalFree(Descriptor);
+
+    TestTruncatedAce();
 }

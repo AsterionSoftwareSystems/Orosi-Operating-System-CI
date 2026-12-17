@@ -3,6 +3,7 @@
 #include <apitest.h>
 
 extern void func_BcdStoreAccess(void);
+extern void func_AclCanonical(void);
 extern void func_AddMandatoryAce(void);
 extern void func_ControlServiceEx(void);
 extern void func_ServiceSidInfo(void);
@@ -95,6 +96,7 @@ extern void func_UserHiveAccess(void);
 const struct test winetest_testlist[] =
 {
     { "BcdStoreAccess", func_BcdStoreAccess },
+    { "AclCanonical", func_AclCanonical },
     { "AddMandatoryAce", func_AddMandatoryAce },
     { "ControlServiceEx", func_ControlServiceEx },
     { "ServiceSidInfo", func_ServiceSidInfo },

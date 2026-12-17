@@ -115,6 +115,63 @@ TestAsAdministrator(VOID)
         DeregisterEventSource(hLog);
 }
 
+/* A backup written while clearing belongs to the caller, as a plain backup does (clears Application) */
+static VOID
+TestClearBackupOwner(VOID)
+{
+    WCHAR Path[MAX_PATH];
+    BYTE OwnerBuffer[sizeof(TOKEN_OWNER) + SECURITY_MAX_SID_SIZE], Sd[512];
+    PSID FileOwner = NULL, SystemSid = NULL;
+    SID_IDENTIFIER_AUTHORITY NtAuthority = SECURITY_NT_AUTHORITY;
+    HANDLE hToken, hLog;
+    DWORD Size, Length;
+    BOOL Defaulted;
+
+    if (!InAlias(DOMAIN_ALIAS_RID_ADMINS))
+    {
+        skip("Not an elevated administrator\n");
+        return;
+    }
+    Length = GetTempPathW(MAX_PATH - 16, Path);
+    if (Length == 0 || Length >= MAX_PATH - 16)
+    {
+        skip("No temporary directory\n");
+        return;
+    }
+    StringCchCatW(Path, MAX_PATH, L"evlsec.evt");
+    DeleteFileW(Path);
+
+    hLog = OpenEventLogW(NULL, L"Application");
+    ok(hLog != NULL, "OpenEventLogW(Application) failed: %lu\n", GetLastError());
+    if (hLog == NULL)
+        return;
+    ok(ClearEventLogW(hLog, Path), "ClearEventLogW(Application, backup) as administrator failed: %lu\n", GetLastError());
+    CloseEventLog(hLog);
+
+    if (!GetFileSecurityW(Path, OWNER_SECURITY_INFORMATION, (PSECURITY_DESCRIPTOR)Sd, sizeof(Sd), &Size) ||
+        !GetSecurityDescriptorOwner((PSECURITY_DESCRIPTOR)Sd, &FileOwner, &Defaulted) || FileOwner == NULL)
+    {
+        ok(0, "Cannot read the backup file's owner: %lu\n", GetLastError());
+        DeleteFileW(Path);
+        return;
+    }
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+    {
+        if (GetTokenInformation(hToken, TokenOwner, OwnerBuffer, sizeof(OwnerBuffer), &Size))
+        {
+            ok(EqualSid(FileOwner, ((PTOKEN_OWNER)OwnerBuffer)->Owner),
+               "The backup file is not owned by the caller's default owner\n");
+        }
+        CloseHandle(hToken);
+    }
+    if (AllocateAndInitializeSid(&NtAuthority, 1, SECURITY_LOCAL_SYSTEM_RID, 0, 0, 0, 0, 0, 0, 0, &SystemSid))
+    {
+        ok(!EqualSid(FileOwner, SystemSid), "The backup file is owned by LocalSystem\n");
+        FreeSid(SystemSid);
+    }
+    DeleteFileW(Path);
+}
+
 static VOID
 TestAsFilteredUser(VOID)
 {
@@ -168,5 +225,6 @@ TestAsFilteredUser(VOID)
 START_TEST(EventLogSecurity)
 {
     TestAsAdministrator();
+    TestClearBackupOwner();
     TestAsFilteredUser();
 }

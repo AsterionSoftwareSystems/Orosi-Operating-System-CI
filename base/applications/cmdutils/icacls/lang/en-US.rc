@@ -145,4 +145,9 @@ Examples:\n\
     IDS_SUMMARY "Successfully processed %lu files; Failed processing %lu files\n"
     IDS_NO_PERMISSIONS " No permissions are set. All users have full control."
     IDS_PROCESSED_FILE "processed file: %s\n"
+    IDS_ACL_LENGTH "%s: Acl length is incorrect.\n"
+    IDS_NOT_CANONICAL "%s: Ace entries not in canonical order.\n"
+    IDS_SID_FOUND "SID Found: %s.\n"
+    IDS_NO_SID_FOUND "No files with a matching SID was found\n"
+    IDS_VERIFY_OK "No errors were found while verifying ACLs.\n"
 END

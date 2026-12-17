@@ -353,6 +353,35 @@ static void get_selection_rect( ME_Context *c, ME_Run *run, int from, int to, in
     return;
 }
 
+#ifdef __REACTOS__
+/* Draw with the advances of the target device, where the layout was made,
+ * so the glyphs keep the laid-out widths on a different render device. */
+static void draw_text_target( ME_Context *c, int x, int y, UINT flags, const RECT *rect, const WCHAR *text, int len )
+{
+    HFONT old_font;
+    INT *dx = NULL;
+    SIZE size;
+    int i;
+
+    if (len > 0 && (dx = malloc( len * sizeof(*dx) )))
+    {
+        old_font = SelectObject( c->target, GetCurrentObject( c->hDC, OBJ_FONT ) );
+        if (GetTextExtentExPointW( c->target, text, len, 0, NULL, dx, &size ))
+        {
+            for (i = len - 1; i > 0; i--) dx[i] -= dx[i - 1];
+        }
+        else
+        {
+            free( dx );
+            dx = NULL;
+        }
+        SelectObject( c->target, old_font );
+    }
+    ExtTextOutW( c->hDC, x, y, flags, rect, text, len, dx );
+    free( dx );
+}
+#endif
+
 static void draw_text( ME_Context *c, ME_Run *run, int x, int y, BOOL selected, RECT *sel_rect )
 {
     COLORREF text_color = get_text_color( c, run->style, selected );
@@ -378,6 +407,10 @@ static void draw_text( ME_Context *c, ME_Run *run, int x, int y, BOOL selected, 
         ScriptTextOut( c->hDC, &run->style->script_cache, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect,
                        &run->script_analysis, NULL, 0, run->glyphs, run->num_glyphs, run->advances,
                        NULL, run->offsets );
+#ifdef __REACTOS__
+    else if (c->target)
+        draw_text_target( c, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect, text, run->len );
+#endif
     else
         ExtTextOutW( c->hDC, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect, text, run->len, NULL );
 
@@ -1336,3 +1369,128 @@ ME_SetZoom(ME_TextEditor *editor, int numerator, int denominator)
   ME_RewrapRepaint(editor);
   return TRUE;
 }
+
+#ifdef __REACTOS__
+static int row_start_ofs( ME_Row *row )
+{
+    ME_Cursor cursor;
+
+    row_first_cursor( row, &cursor );
+    return ME_GetCursorOfs( &cursor );
+}
+
+static int row_top( ME_Row *row )
+{
+    return row_para( row )->pt.y + row->pt.y;
+}
+
+static void format_range_draw( ME_TextEditor *editor, HDC hdc, HDC target, SIZE dpi, const RECT *band, int y0 )
+{
+    BOOL hide_selection = editor->bHideSelection;
+    TXTBACKSTYLE back_style = editor->back_style;
+    ME_Paragraph *para;
+    ME_Context c;
+    int saved = SaveDC( hdc );
+
+    IntersectClipRect( hdc, band->left, band->top, band->right, band->bottom );
+    SetBkMode( hdc, TRANSPARENT );
+    editor->bHideSelection = TRUE;
+    editor->back_style = TXTBACK_TRANSPARENT;
+
+    ME_InitContext( &c, editor, hdc );
+    c.dpi = dpi;
+    c.target = target != hdc ? target : NULL;
+    c.rcView = *band;
+    c.pt.x = band->left;
+    c.pt.y = band->top - y0;
+    for (para = editor_first_para( editor ); para_next( para ); para = para_next( para ))
+    {
+        if (para->pt.y + para->nHeight <= y0) continue;
+        if (para->pt.y >= y0 + band->bottom - band->top) break;
+        draw_paragraph( &c, para );
+    }
+    ME_DestroyContext( &c );
+
+    editor->bHideSelection = hide_selection;
+    editor->back_style = back_style;
+    RestoreDC( hdc, saved );
+}
+
+/* EM_FORMATRANGE: lay the range out on the target device at the width of fr->rc,
+ * draw the rows that fit when render is set, and return the first character
+ * that did not fit. The screen layout is rebuilt before returning. */
+LRESULT editor_format_range( ME_TextEditor *editor, BOOL render, FORMATRANGE *fr )
+{
+    int saved_avail = editor->nAvailWidth;
+    int saved_zoom_num = editor->nZoomNumerator, saved_zoom_den = editor->nZoomDenominator;
+    int saved_length = editor->nTotalLength, saved_width = editor->nTotalWidth;
+    int len = ME_GetTextLength( editor );
+    int cp_min, cp_max, start, top, avail, used = 0, y0, ret;
+    ME_Row *row, *first, *next;
+    HDC target, hdc;
+    SIZE dpi;
+    RECT band;
+
+    if (!fr) return len;
+    target = fr->hdcTarget ? fr->hdcTarget : fr->hdc;
+    if (!target) return 0;
+
+    cp_min = max( fr->chrg.cpMin, 0 );
+    cp_max = (fr->chrg.cpMax < 0 || fr->chrg.cpMax > len) ? len : fr->chrg.cpMax;
+    if (cp_min > len) return len + 1;
+
+    dpi.cx = GetDeviceCaps( target, LOGPIXELSX );
+    dpi.cy = GetDeviceCaps( target, LOGPIXELSY );
+    if (dpi.cx <= 0 || dpi.cy <= 0) return cp_min;
+
+    editor->nAvailWidth = max( fr->rc.right - fr->rc.left, 1 );
+    editor->nZoomNumerator = editor->nZoomDenominator = 0;
+    editor_mark_rewrap_all( editor );
+    wrap_marked_paras_dc( editor, target, FALSE );
+
+    row = para_first_row( editor_first_para( editor ) );
+    while ((next = row_next_all_paras( row )) && row_start_ofs( next ) <= cp_min)
+        row = next;
+
+    y0 = row_top( row );
+    avail = MulDiv( fr->rc.bottom - fr->rc.top, dpi.cy, 1440 );
+    ret = len + 1;
+    for (first = row; row; row = row_next_all_paras( row ))
+    {
+        start = row_start_ofs( row );
+        if (row != first && (start > cp_max || (start == cp_max && cp_max < len)))
+        {
+            ret = start;
+            break;
+        }
+        top = row_top( row ) - y0;
+        if (row != first && top + row->nHeight > avail)
+        {
+            ret = start;
+            break;
+        }
+        used = top + row->nHeight;
+    }
+
+    if (render && fr->hdc && used)
+    {
+        band.left = MulDiv( fr->rc.left, dpi.cx, 1440 );
+        band.right = MulDiv( fr->rc.right, dpi.cx, 1440 );
+        band.top = MulDiv( fr->rc.top, dpi.cy, 1440 );
+        band.bottom = band.top + used;
+        format_range_draw( editor, fr->hdc, target, dpi, &band, y0 );
+    }
+    fr->rc.bottom = fr->rc.top + MulDiv( used, 1440, dpi.cy );
+
+    editor->nAvailWidth = saved_avail;
+    editor->nZoomNumerator = saved_zoom_num;
+    editor->nZoomDenominator = saved_zoom_den;
+    editor_mark_rewrap_all( editor );
+    hdc = ITextHost_TxGetDC( editor->texthost );
+    wrap_marked_paras_dc( editor, hdc, FALSE );
+    ITextHost_TxReleaseDC( editor->texthost, hdc );
+    editor->nTotalLength = saved_length;
+    editor->nTotalWidth = saved_width;
+    return ret;
+}
+#endif /* __REACTOS__ */

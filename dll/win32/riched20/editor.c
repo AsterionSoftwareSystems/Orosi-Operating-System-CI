@@ -3455,7 +3455,12 @@ LRESULT editor_handle_message( ME_TextEditor *editor, UINT msg, WPARAM wParam,
   UNSUPPORTED_MSG(EM_DISPLAYBAND)
   UNSUPPORTED_MSG(EM_FINDWORDBREAK)
   UNSUPPORTED_MSG(EM_FMTLINES)
+#ifdef __REACTOS__
+  case EM_FORMATRANGE:
+    return editor_format_range( editor, wParam, (FORMATRANGE *)lParam );
+#else
   UNSUPPORTED_MSG(EM_FORMATRANGE)
+#endif
 #ifndef __REACTOS__
   UNSUPPORTED_MSG(EM_GETBIDIOPTIONS)
 #endif

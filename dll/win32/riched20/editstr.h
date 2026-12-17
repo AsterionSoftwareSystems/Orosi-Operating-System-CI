@@ -473,6 +473,9 @@ typedef struct tagME_Context
   int nAvailWidth;
   ME_Style *current_style;
   HFONT orig_font;
+#ifdef __REACTOS__
+  HDC target;
+#endif
 
   /* those are valid inside ME_WrapTextParagraph and related */
   ME_TextEditor *editor;

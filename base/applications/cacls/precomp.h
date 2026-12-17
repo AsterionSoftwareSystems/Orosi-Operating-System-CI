@@ -10,4 +10,6 @@
 
 #include <conutils.h>
 
+#include <strsafe.h>
+
 #include "resource.h"

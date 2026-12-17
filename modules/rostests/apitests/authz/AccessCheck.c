@@ -377,7 +377,7 @@ Test_PrivilegeAndIntegrity(void)
     /* Enable SeSecurityPrivilege and rebuild the context so it is captured */
     if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &Token))
     {
-        if (LookupPrivilegeValueW(NULL, SE_SECURITY_NAME, &SecLuid))
+        if (LookupPrivilegeValueW(NULL, L"SeSecurityPrivilege", &SecLuid))
         {
             TP.PrivilegeCount = 1;
             TP.Privileges[0].Luid = SecLuid;

@@ -1227,8 +1227,7 @@ IntGetPaintMessage(
    {
       // Find note in window.c:"PAINTING BUG".
       ERR("WARNING SOMETHING HAS GONE WRONG: Thread marked as containing dirty windows, but no dirty windows found! Counts %u\n",Thread->cPaintsReady);
-      /* Hack to stop spamming the debug log ! */
-      Thread->cPaintsReady = 0;
+      MsqResetPaintCountQueue(Thread);
       return FALSE;
    }
 

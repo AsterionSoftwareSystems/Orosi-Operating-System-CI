@@ -940,6 +940,43 @@ AccpQueryFileSecurity(HANDLE Handle,
     return Status;
 }
 
+/*
+ * A DACL or SACL set that names neither PROTECTED_* nor UNPROTECTED_* keeps
+ * the object's current protection, so the flag is made explicit from it.
+ */
+static SECURITY_INFORMATION
+AccpKeepFileProtection(HANDLE Handle, SECURITY_INFORMATION Information)
+{
+    static const struct
+    {
+        SECURITY_INFORMATION Part, Protected, Unprotected;
+        SECURITY_DESCRIPTOR_CONTROL Control;
+    } Parts[] =
+    {
+        { DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+          UNPROTECTED_DACL_SECURITY_INFORMATION, SE_DACL_PROTECTED },
+        { SACL_SECURITY_INFORMATION, PROTECTED_SACL_SECURITY_INFORMATION,
+          UNPROTECTED_SACL_SECURITY_INFORMATION, SE_SACL_PROTECTED },
+    };
+    PSECURITY_DESCRIPTOR Current;
+    SECURITY_DESCRIPTOR_CONTROL Control;
+    ULONG Revision, i;
+
+    for (i = 0; i < ARRAYSIZE(Parts); i++)
+    {
+        if (!(Information & Parts[i].Part) ||
+            (Information & (Parts[i].Protected | Parts[i].Unprotected)))
+            continue;
+        if (!NT_SUCCESS(AccpQueryFileSecurity(Handle, Parts[i].Part, &Current)) || !Current)
+            continue;
+        if (NT_SUCCESS(RtlGetControlSecurityDescriptor(Current, &Control, &Revision)) &&
+            (Control & Parts[i].Control))
+            Information |= Parts[i].Protected;
+        HeapFree(GetProcessHeap(), 0, Current);
+    }
+    return Information;
+}
+
 static DWORD
 AccpProjectFileSecurity(HANDLE Handle, PSECURITY_DESCRIPTOR *Descriptor)
 {
@@ -2037,6 +2074,7 @@ AccRewriteSetHandleRights(HANDLE handle,
 
         case SE_FILE_OBJECT:
             /* FIXME - handle console handles? */
+            SecurityInfo = AccpKeepFileProtection(handle, SecurityInfo);
             Ret = AccpSetAndPropagateFileSecurity(handle, SecurityInfo, pSecurityDescriptor);
             break;
         case SE_KERNEL_OBJECT:

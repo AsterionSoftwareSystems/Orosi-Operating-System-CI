@@ -1083,18 +1083,22 @@ SeQuerySecurityDescriptorInfo(
         }
     }
 
-    if ((*SecurityInformation & DACL_SECURITY_INFORMATION) &&
-        (ObjectSd->Control & SE_DACL_PRESENT))
+    if (*SecurityInformation & DACL_SECURITY_INFORMATION)
     {
-        Dacl = SepGetDaclFromDescriptor(ObjectSd);
-        if (Dacl != NULL)
-        {
-            DaclLength = ROUND_UP((ULONG)Dacl->AclSize, 4);
-        }
-
-        Control |= (ObjectSd->Control & (SE_DACL_DEFAULTED | SE_DACL_PRESENT |
+        Control |= (ObjectSd->Control & (SE_DACL_DEFAULTED |
                                          SE_DACL_AUTO_INHERITED | SE_DACL_AUTO_INHERIT_REQ |
                                          SE_DACL_PROTECTED));
+
+        if (ObjectSd->Control & SE_DACL_PRESENT)
+        {
+            Dacl = SepGetDaclFromDescriptor(ObjectSd);
+            if (Dacl != NULL)
+            {
+                DaclLength = ROUND_UP((ULONG)Dacl->AclSize, 4);
+            }
+
+            Control |= SE_DACL_PRESENT;
+        }
     }
 
     SaclInfo = *SecurityInformation & SEP_SACL_ALL;

@@ -26,7 +26,7 @@ CheckNullDacl(PCWSTR File, BOOL ExpectProtected)
 
     ok(GetSecurityDescriptorDacl(Sd, &DaclPresent, &Dacl, &Defaulted),
        "GetSecurityDescriptorDacl failed\n");
-    ok(!DaclPresent, "DACL still present after a NULL-DACL set\n");
+    ok(DaclPresent, "DACL not present after a NULL-DACL set\n");
     ok(Dacl == NULL, "DACL pointer %p, expected NULL\n", Dacl);
 
     ok(GetSecurityDescriptorControl(Sd, &Control, &Revision),

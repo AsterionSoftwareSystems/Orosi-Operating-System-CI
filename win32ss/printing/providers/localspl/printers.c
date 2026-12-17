@@ -1682,7 +1682,7 @@ LocalStartDocPrinter(HANDLE hPrinter, DWORD Level, PBYTE pDocInfo)
     }
 
     // Check the validity of the datatype if we got one.
-    if (pDocInfo1->pDatatype && !FindDatatype(pPrinterHandle->pJob->pPrintProcessor, pDocInfo1->pDatatype))
+    if (pDocInfo1->pDatatype && !FindDatatype(pPrinterHandle->pPrinter->pPrintProcessor, pDocInfo1->pDatatype))
     {
         dwErrorCode = ERROR_INVALID_DATATYPE;
         goto Cleanup;
@@ -1710,6 +1710,14 @@ LocalStartDocPrinter(HANDLE hPrinter, DWORD Level, PBYTE pDocInfo)
 
     // Use any given document name.
     if (pDocInfo1->pDocName && !ReallocSplStr(&pPrinterHandle->pJob->pwszDocumentName, pDocInfo1->pDocName))
+    {
+        dwErrorCode = ERROR_NOT_ENOUGH_MEMORY;
+        ERR("ReallocSplStr failed, last error is %lu!\n", GetLastError());
+        goto Cleanup;
+    }
+
+    // Remember an output file redirection for the Print Processor and the Print Monitor.
+    if (pDocInfo1->pOutputFile && !ReallocSplStr(&pPrinterHandle->pJob->pwszOutputFile, pDocInfo1->pOutputFile))
     {
         dwErrorCode = ERROR_NOT_ENOUGH_MEMORY;
         ERR("ReallocSplStr failed, last error is %lu!\n", GetLastError());

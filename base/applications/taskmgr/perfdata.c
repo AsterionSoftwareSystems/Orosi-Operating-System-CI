@@ -673,8 +673,19 @@ BOOL PerfDataGetCommandLine(ULONG Index, LPWSTR lpCommandLine, ULONG nMaxCount)
         if (cache->idx == Index && cache->str != NULL)
         {
             /* Found it. Use it, and add some ellipsis at the very end to make it cute */
-            wcsncpy(lpCommandLine, cache->str, CMD_LINE_MIN(nMaxCount, cache->len));
-            wcscpy(lpCommandLine + CMD_LINE_MIN(nMaxCount, cache->len) - wcslen(ellipsis), ellipsis);
+            SIZE_T cchMax = nMaxCount - 1; /* room for the null terminator */
+            SIZE_T cchEllipsis = wcslen(ellipsis);
+
+            if (cache->len > cchMax && cchMax >= cchEllipsis)
+            {
+                /* Truncated: leave room for the ellipsis and the null terminator */
+                StringCchCopyNW(lpCommandLine, nMaxCount, cache->str, cchMax - cchEllipsis);
+                StringCchCatW(lpCommandLine, nMaxCount, ellipsis);
+            }
+            else
+            {
+                StringCchCopyW(lpCommandLine, nMaxCount, cache->str);
+            }
             return TRUE;
         }
 

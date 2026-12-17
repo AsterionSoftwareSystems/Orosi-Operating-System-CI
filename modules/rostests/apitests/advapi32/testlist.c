@@ -34,6 +34,7 @@ extern void func_LogonSessionEnd(void);
 extern void func_LogonUserNetwork(void);
 extern void func_LogonUserRestriction(void);
 extern void func_IsTextUnicode(void);
+extern void func_BackupIntent(void);
 extern void func_DaclProtection(void);
 extern void func_LabelInheritance(void);
 extern void func_LocalSystemPrivileges(void);
@@ -129,6 +130,7 @@ const struct test winetest_testlist[] =
     { "LogonUserRestriction", func_LogonUserRestriction },
     { "IsTextUnicode" , func_IsTextUnicode },
     { "TokenDefaultDacl", func_TokenDefaultDacl },
+    { "BackupIntent", func_BackupIntent },
     { "DaclProtection", func_DaclProtection },
     { "LabelInheritance", func_LabelInheritance },
     { "LocalSystemPrivileges", func_LocalSystemPrivileges },

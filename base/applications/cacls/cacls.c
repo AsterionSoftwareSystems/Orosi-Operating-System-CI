@@ -751,6 +751,24 @@ PrintDaclsOfFiles(LPCTSTR pszFiles)
     return TRUE;
 }
 
+static BOOL
+IsDeniedAceType(BYTE AceType)
+{
+    return AceType == ACCESS_DENIED_ACE_TYPE ||
+           AceType == ACCESS_DENIED_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_DENIED_CALLBACK_ACE_TYPE ||
+           AceType == ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE;
+}
+
+static BOOL
+IsAllowedAceType(BYTE AceType)
+{
+    return AceType == ACCESS_ALLOWED_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_OBJECT_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_CALLBACK_ACE_TYPE ||
+           AceType == ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE;
+}
+
 static DWORD
 ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
 {
@@ -899,7 +917,7 @@ ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
     {
         PACE_HEADER Ace;
         if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
-            Ace->AceType == ACCESS_DENIED_ACE_TYPE && !(Ace->AceFlags & INHERITED_ACE) &&
+            IsDeniedAceType(Ace->AceType) && !(Ace->AceFlags & INHERITED_ACE) &&
             !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
         {
             Err = GetLastError();
@@ -920,7 +938,7 @@ ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
     {
         PACE_HEADER Ace;
         if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
-            Ace->AceType == ACCESS_ALLOWED_ACE_TYPE && !(Ace->AceFlags & INHERITED_ACE) &&
+            IsAllowedAceType(Ace->AceType) && !(Ace->AceFlags & INHERITED_ACE) &&
             !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
         {
             Err = GetLastError();
@@ -932,7 +950,7 @@ ModifyPathDacl(LPCTSTR FullPath, BOOL IsDirectory)
         PACE_HEADER Ace;
         if (KeepAce[j] && GetAce(OldDacl, j, (PVOID *)&Ace) &&
             !(Ace->AceFlags & INHERITED_ACE) &&
-            Ace->AceType != ACCESS_DENIED_ACE_TYPE && Ace->AceType != ACCESS_ALLOWED_ACE_TYPE &&
+            !IsDeniedAceType(Ace->AceType) && !IsAllowedAceType(Ace->AceType) &&
             !AddAce(NewDacl, Revision, MAXDWORD, Ace, Ace->AceSize))
         {
             Err = GetLastError();

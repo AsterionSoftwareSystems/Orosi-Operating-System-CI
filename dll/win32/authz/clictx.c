@@ -99,7 +99,7 @@ AuthzInitializeContextFromSid(IN DWORD Flags,
             if (LookupAccountSidW(NULL, UserSid, Name, &NameLen, Domain, &DomainLen, &Use))
             {
                 if (NetUserGetLocalGroups(NULL, Name, 0, 0,
-                                            (LPBYTE)&GroupsInfo,
+                                            (LPBYTE *)&GroupsInfo,
                                             MAX_PREFERRED_LENGTH,
                                             &EntriesRead,
                                             &TotalEntries) == NERR_Success)
@@ -148,47 +148,6 @@ Fail:
         LocalFree((HLOCAL)ClientCtx);
         return FALSE;
 }
-
-/* initialize the client context structure */
-#if DBG
-            ClientCtx->Tag = CLIENTCTX_TAG;
-#endif
-
-            /* simply copy the SID */
-            SidLen = GetLengthSid(UserSid);
-            ClientCtx->UserSid = (PSID)LocalAlloc(LMEM_FIXED,
-                                                  SidLen);
-            if (ClientCtx->UserSid == NULL)
-            {
-                LocalFree((HLOCAL)ClientCtx);
-                goto FailNoMemory;
-            }
-            CopySid(SidLen,
-                    ClientCtx->UserSid,
-                    UserSid);
-
-            ClientCtx->AuthzResourceManager = AuthzResourceManager;
-            ClientCtx->Luid = Identifier;
-            ClientCtx->ExpirationTime.QuadPart = (pExpirationTime != NULL ? pExpirationTime->QuadPart : 0);
-            ClientCtx->ServerContext = NULL; /* FIXME */
-            ClientCtx->DynamicGroupArgs = DynamicGroupArgs;
-
-            /* return the client context handle */
-            *pAuthzClientContext = (AUTHZ_CLIENT_CONTEXT_HANDLE)ClientCtx;
-            Ret = TRUE;
-        }
-        else
-        {
-FailNoMemory:
-            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-        }
-    }
-    else
-        SetLastError(ERROR_INVALID_PARAMETER);
-
-    return Ret;
-}
-
 
 /*
  * @unimplemented

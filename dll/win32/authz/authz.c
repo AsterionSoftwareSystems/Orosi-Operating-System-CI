@@ -110,7 +110,6 @@ AuthzpFreeClientContextState(
     ClientCtx->MandatoryPolicy = 0;
 }
 
-static
 BOOL
 AuthzpCopySid(
     _In_ PSID Source,

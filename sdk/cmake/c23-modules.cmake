@@ -34,6 +34,7 @@ set(OROSI_C23_MODULES
     powercfg
     sysdm
     tabletpc
+    taskmgr
     telephon
     timedate
     timeout

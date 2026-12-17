@@ -561,6 +561,56 @@ LsapRmCreateLogonSession(
     return Status;
 }
 
+/* The kernel decides what to audit from this copy of the policy (RmAuditSetCommand) */
+NTSTATUS
+LsapRmSetAuditPolicy(
+    BOOLEAN AuditingMode,
+    const DWORD *Options,
+    ULONG Count)
+{
+    SEP_RM_API_MESSAGE RequestMessage;
+    SEP_RM_API_MESSAGE ReplyMessage;
+    SIZE_T BufferLength;
+    ULONG i;
+    NTSTATUS Status;
+
+    TRACE("LsapRmSetAuditPolicy(%u, %lu)\n", AuditingMode, Count);
+
+    RtlZeroMemory(&RequestMessage, sizeof(RequestMessage));
+    RequestMessage.Header.u1.s1.TotalLength =
+        (CSHORT)(sizeof(PORT_MESSAGE) + sizeof(ULONG) + sizeof(RequestMessage.u.SetAuditEvent));
+    RequestMessage.Header.u1.s1.DataLength =
+        RequestMessage.Header.u1.s1.TotalLength - (CSHORT)sizeof(PORT_MESSAGE);
+    RequestMessage.ApiNumber = (ULONG)RmAuditSetCommand;
+    RequestMessage.u.SetAuditEvent.Enabled = AuditingMode;
+    /* POLICY_AUDIT_EVENT_NONE and _UNCHANGED carry no success or failure bit */
+    for (i = 0; i < min(Count, _countof(RequestMessage.u.SetAuditEvent.Flags)); i++)
+    {
+        RequestMessage.u.SetAuditEvent.Flags[i] =
+            Options[i] & (POLICY_AUDIT_EVENT_SUCCESS | POLICY_AUDIT_EVENT_FAILURE);
+    }
+
+    RtlZeroMemory(&ReplyMessage, sizeof(ReplyMessage));
+    ReplyMessage.Header.u1.s1.TotalLength =
+        (CSHORT)(sizeof(PORT_MESSAGE) + sizeof(ULONG) + sizeof(NTSTATUS));
+    ReplyMessage.Header.u1.s1.DataLength =
+        ReplyMessage.Header.u1.s1.TotalLength - (CSHORT)sizeof(PORT_MESSAGE);
+    ReplyMessage.u.ResultStatus = STATUS_SUCCESS;
+
+    BufferLength = sizeof(ReplyMessage);
+    Status = NtAlpcSendWaitReceivePort(SeRmCommandPort,
+                                       ALPC_MSGFLG_SYNC_REQUEST,
+                                       (PPORT_MESSAGE)&RequestMessage,
+                                       NULL,
+                                       (PPORT_MESSAGE)&ReplyMessage,
+                                       &BufferLength,
+                                       NULL,
+                                       NULL);
+    if (NT_SUCCESS(Status))
+        Status = ReplyMessage.u.ResultStatus;
+    return Status;
+}
+
 NTSTATUS
 LsapRmDeleteLogonSession(
     PLUID LogonId)

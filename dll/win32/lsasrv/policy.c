@@ -819,9 +819,38 @@ LsarSetAuditEvents(PLSA_DB_OBJECT PolicyObject,
                                     AuditData,
                                     AttributeSize);
 
+    /* The kernel only audits what it was told about */
+    if (NT_SUCCESS(Status))
+    {
+        LsapRmSetAuditPolicy(Info->AuditingMode,
+                             (const DWORD *)Info->EventAuditingOptions,
+                             Info->MaximumAuditEventCount);
+    }
+
     RtlFreeHeap(RtlGetProcessHeap(), 0, AuditData);
 
     return Status;
+}
+
+/* At startup the kernel learns the stored audit policy */
+VOID
+LsapPushAuditPolicy(VOID)
+{
+    PLSA_DB_OBJECT PolicyObject;
+    LSAP_POLICY_AUDIT_EVENTS_DATA AuditData;
+    ULONG AttributeSize = sizeof(AuditData);
+
+    if (!NT_SUCCESS(LsapOpenDbObject(NULL, NULL, L"Policy", LsaDbPolicyObject, 0, TRUE, &PolicyObject)))
+        return;
+
+    RtlZeroMemory(&AuditData, sizeof(AuditData));
+    if (NT_SUCCESS(LsapGetObjectAttribute(PolicyObject, L"PolAdtEv", &AuditData, &AttributeSize)) &&
+        AttributeSize >= FIELD_OFFSET(LSAP_POLICY_AUDIT_EVENTS_DATA, MaximumAuditEventCount))
+    {
+        LsapRmSetAuditPolicy(AuditData.AuditingMode, AuditData.AuditEvents,
+                             min(AuditData.MaximumAuditEventCount, POLICY_AUDIT_EVENT_TYPE_COUNT));
+    }
+    LsapCloseDbObject(PolicyObject);
 }
 
 

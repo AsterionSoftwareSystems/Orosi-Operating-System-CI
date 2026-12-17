@@ -53,7 +53,7 @@ WhereSearchGeneric(LPCWSTR pattern, LPWSTR path, size_t path_len, BOOL bDir,
 {
     LPWSTR pch;
     size_t cch;
-    BOOL ret = FALSE;
+    BOOL ret = TRUE; // FALSE only when a callback runs out of memory
     WIN32_FIND_DATAW data;
     HANDLE hFind = FindFirstFileExW(path, FindExInfoStandard, &data, FindExSearchNameMatch,
                                     NULL, 0);
@@ -71,7 +71,9 @@ WhereSearchGeneric(LPCWSTR pattern, LPWSTR path, size_t path_len, BOOL bDir,
         if (data.dwFileAttributes & FILE_ATTRIBUTE_VIRTUAL)
             continue; // ignore virtual
 
-        StringCchCopyW(pch, cch, data.cFileName); // build full path
+        // build full path; a truncated one would name another file
+        if (StringCchCopyW(pch, cch, data.cFileName) != S_OK)
+            continue;
 
         ret = callback(pattern, path, &data);
         if (!ret) // out of memory
@@ -128,16 +130,21 @@ static BOOL WhereSearchFiles(LPCWSTR pattern, LPCWSTR dir)
     INT iExt;
     size_t cch;
     WCHAR szPath[MAX_PATH];
-    StringCchCopyW(szPath, _countof(szPath), dir);
-    StringCchCatW(szPath, _countof(szPath), L"\\");
-    StringCchCatW(szPath, _countof(szPath), pattern);
+    // a directory or pattern that does not fit finds nothing
+    if (StringCchCopyW(szPath, _countof(szPath), dir) != S_OK ||
+        StringCchCatW(szPath, _countof(szPath), L"\\") != S_OK ||
+        StringCchCatW(szPath, _countof(szPath), pattern) != S_OK)
+    {
+        return TRUE;
+    }
     cch = wcslen(szPath);
 
     for (iExt = 0; iExt < s_pathext.count; ++iExt)
     {
         szPath[cch] = 0; // cut off extension
         // append extension
-        StringCchCatW(szPath, _countof(szPath), strlist_get_at(&s_pathext, iExt));
+        if (StringCchCatW(szPath, _countof(szPath), strlist_get_at(&s_pathext, iExt)) != S_OK)
+            continue;
 
         if (!WhereSearchGeneric(pattern, szPath, _countof(szPath), FALSE, WherePrintPath))
             return FALSE;
@@ -148,7 +155,7 @@ static BOOL WhereSearchFiles(LPCWSTR pattern, LPCWSTR dir)
 static BOOL WhereSearchRecursive(LPCWSTR pattern, LPCWSTR dir);
 
 static BOOL CALLBACK
-WhereSearchRecursiveCallback(LPCWSTR pattern, LPCWSTR path, PWIN32_FIND_DATAW data)
+WhereSearchRecursiveCallback(LPCWSTR pattern, LPCWSTR path, [[maybe_unused]] PWIN32_FIND_DATAW data)
 {
     return WhereSearchRecursive(pattern, path);
 }
@@ -160,9 +167,12 @@ static BOOL WhereSearchRecursive(LPCWSTR pattern, LPCWSTR dir)
     if (!WhereSearchFiles(pattern, dir))
         return FALSE; // out of memory
 
-    // build path with wildcard
-    StringCchCopyW(szPath, _countof(szPath), dir);
-    StringCchCatW(szPath, _countof(szPath), L"\\*");
+    // build path with wildcard; skip a directory too deep to search
+    if (StringCchCopyW(szPath, _countof(szPath), dir) != S_OK ||
+        StringCchCatW(szPath, _countof(szPath), L"\\*") != S_OK)
+    {
+        return TRUE;
+    }
     return WhereSearchGeneric(pattern, szPath, _countof(szPath), TRUE,
                               WhereSearchRecursiveCallback);
 }
@@ -314,8 +324,8 @@ static BOOL WhereFindByDirs(LPCWSTR pattern, LPWSTR dirs)
     LPWSTR dir, pch;
     strlist_t dirlist = strlist_default;
 
-    GetCurrentDirectoryW(_countof(szPath), szPath);
-    if (!strlist_add(&dirlist, szPath))
+    cch = GetCurrentDirectoryW(_countof(szPath), szPath);
+    if (cch > 0 && cch < _countof(szPath) && !strlist_add(&dirlist, szPath))
         return FALSE; // out of memory
 
     for (dir = wcstok(dirs, L";"); dir; dir = wcstok(NULL, L";"))
@@ -323,9 +333,12 @@ static BOOL WhereFindByDirs(LPCWSTR pattern, LPWSTR dirs)
         if (*dir == L'"') // began from '"'
         {
             pch = wcschr(++dir, L'"'); // find '"'
-            if (*pch)
+            if (pch) // the closing '"' may be missing
                 *pch = 0; // cut off
         }
+
+        if (!*dir)
+            continue; // empty entry
 
         if (*dir != '\\' && dir[1] != L':')
             continue; // relative path
@@ -414,11 +427,18 @@ static BOOL WhereDoPattern(LPWSTR pattern)
     else if (s_pszRecursiveDir) // recursive
     {
         WCHAR szPath[MAX_PATH];
+        DWORD cch;
 
         if (!WhereIsRecursiveDirOK(s_pszRecursiveDir))
             return FALSE;
 
-        GetFullPathNameW(s_pszRecursiveDir, _countof(szPath), szPath, NULL);
+        cch = GetFullPathNameW(s_pszRecursiveDir, _countof(szPath), szPath, NULL);
+        if (cch == 0 || cch >= _countof(szPath))
+        {
+            // szPath is not set
+            WhereError(IDS_CANT_FOUND);
+            return FALSE;
+        }
 
         ret = WhereSearchRecursive(pattern, szPath);
     }

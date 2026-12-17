@@ -247,8 +247,7 @@ ParseQueryArguments(
 
             if (TmpCount > 0)
             {
-                dwValue = _tcstoul(ServiceArgs[TmpIndex], NULL, 10);
-                if (dwValue > 0)
+                if (ParseDword(ServiceArgs[TmpIndex], &dwValue) && dwValue > 0)
                 {
                     *pdwBufferSize = dwValue;
                 }
@@ -264,8 +263,7 @@ ParseQueryArguments(
 
             if (TmpCount > 0)
             {
-                dwValue = _tcstoul(ServiceArgs[TmpIndex], NULL, 10);
-                if (dwValue > 0)
+                if (ParseDword(ServiceArgs[TmpIndex], &dwValue) && dwValue > 0)
                 {
                     *pdwResumeIndex = dwValue;
                 }

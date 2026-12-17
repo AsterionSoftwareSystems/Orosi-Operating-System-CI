@@ -265,8 +265,7 @@ ParseFailureActions(
         else
         {
              /* Delay */
-             pActions[nCount / 2].Delay = _tcstoul(p, NULL, 10);
-             if (pActions[nCount / 2].Delay == 0 && errno == ERANGE)
+             if (!ParseDword(p, &pActions[nCount / 2].Delay))
                  break;
         }
 
@@ -338,8 +337,8 @@ ParseFailureArguments(
     {
         if (!lstrcmpi(lpReset, _T("infinite")))
             pFailureActions->dwResetPeriod = INFINITE;
-        else
-            pFailureActions->dwResetPeriod = _ttoi(lpReset);
+        else if (!ParseDword(lpReset, &pFailureActions->dwResetPeriod))
+            return FALSE;
     }
 
     if (lpActions != NULL)
@@ -378,4 +377,23 @@ MakeDependencyList(
     List[Length + 1] = _T('\0');
 
     return List;
+}
+
+/* A decimal DWORD with nothing after it; FALSE for empty, signed, trailing text or out of range */
+BOOL
+ParseDword(
+    LPCTSTR Text,
+    DWORD *Value)
+{
+    LPTSTR End;
+    unsigned long Parsed;
+
+    if (Text == NULL || *Text < _T('0') || *Text > _T('9'))
+        return FALSE;
+    errno = 0;
+    Parsed = _tcstoul(Text, &End, 10);
+    if (errno == ERANGE || *End != _T('\0'))
+        return FALSE;
+    *Value = Parsed;
+    return TRUE;
 }

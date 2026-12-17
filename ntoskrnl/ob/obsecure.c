@@ -596,7 +596,7 @@ ObpAssignTokenSecurity(
                                 NewDescriptor,
                                 NULL,
                                 FALSE,
-                                SEF_SACL_AUTO_INHERIT,
+                                SEF_SACL_AUTO_INHERIT | SEF_AVOID_PRIVILEGE_CHECK,
                                 &AccessState->SubjectSecurityContext,
                                 &Type->TypeInfo.GenericMapping,
                                 PagedPool);

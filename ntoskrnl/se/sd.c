@@ -1721,6 +1721,58 @@ SeDeassignSecurity(
 
 /**
  * @brief
+ * Checks an explicit SACL supplied by the creator of a new object. Audit and
+ * alarm entries need SeSecurityPrivilege; a mandatory label above the
+ * subject's integrity needs SeRelabelPrivilege. The caller holds the token's lock.
+ */
+static
+NTSTATUS
+SepCheckExplicitSacl(
+    _In_ PTOKEN Token,
+    _In_ PACL Sacl)
+{
+    PACE_HEADER Ace;
+    PISID LabelSid;
+    ULONG Index;
+
+    PAGED_CODE();
+
+    for (Index = 0; Index < Sacl->AceCount; Index++)
+    {
+        if (!NT_SUCCESS(RtlGetAce(Sacl, Index, (PVOID*)&Ace)))
+            return STATUS_INVALID_ACL;
+
+        switch (Ace->AceType)
+        {
+            case SYSTEM_AUDIT_ACE_TYPE:
+            case SYSTEM_ALARM_ACE_TYPE:
+            case SYSTEM_AUDIT_OBJECT_ACE_TYPE:
+            case SYSTEM_ALARM_OBJECT_ACE_TYPE:
+            case SYSTEM_AUDIT_CALLBACK_ACE_TYPE:
+            case SYSTEM_ALARM_CALLBACK_ACE_TYPE:
+            case SYSTEM_AUDIT_CALLBACK_OBJECT_ACE_TYPE:
+            case SYSTEM_ALARM_CALLBACK_OBJECT_ACE_TYPE:
+                if (!SepSinglePrivilegeCheck(SeSecurityPrivilege, Token, UserMode))
+                    return STATUS_PRIVILEGE_NOT_HELD;
+                break;
+
+            case SYSTEM_MANDATORY_LABEL_ACE_TYPE:
+                LabelSid = (PISID)&((PSYSTEM_MANDATORY_LABEL_ACE)Ace)->SidStart;
+                if (LabelSid->SubAuthorityCount >= 1 &&
+                    LabelSid->SubAuthority[0] > SepGetTokenIntegrityRid(Token) &&
+                    !SepSinglePrivilegeCheck(SeRelabelPrivilege, Token, UserMode))
+                {
+                    return STATUS_INVALID_LABEL;
+                }
+                break;
+        }
+    }
+
+    return STATUS_SUCCESS;
+}
+
+/**
+ * @brief
  * An extended function that assigns a security descriptor for a new
  * object.
  *
@@ -1981,6 +2033,18 @@ SeAssignSecurityEx(
         ExplicitPresent = TRUE;
         if (ExplicitDescriptor->Control & SE_SACL_DEFAULTED)
             ExplicitDefaulted = TRUE;
+    }
+    if (ExplicitAcl != NULL &&
+        !(AutoInheritFlags & SEF_AVOID_PRIVILEGE_CHECK) &&
+        ExGetPreviousMode() != KernelMode)
+    {
+        Status = SepCheckExplicitSacl(Token, ExplicitAcl);
+        if (!NT_SUCCESS(Status))
+        {
+            if (AllocatedDacl) ExFreePoolWithTag(AllocatedDacl, TAG_ACL);
+            SeUnlockSubjectContext(SubjectContext);
+            return Status;
+        }
     }
     ParentAcl = NULL;
     if (ParentDescriptor != NULL &&

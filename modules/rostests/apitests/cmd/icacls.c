@@ -593,6 +593,38 @@ static void TestSaveRestore(void)
     FindAce(File, "S-1-5-32-546", ACCESS_ALLOWED_ACE_TYPE, &Guests, NULL);
     ok(Guests.Count == 1, "restore without D: changed the DACL (%lu Guests ACEs)\n", Guests.Count);
 
+    /* 2700 Users ACEs fit an ACL; with a 15-subauthority SID substituted they would pass 64 KB */
+    {
+        static const WCHAR Head[] = L"a.txt\r\nD:P", Ace[] = L"(A;;FR;;;BU)", Tail[] = L"\r\n";
+        const size_t Count = 2700, Len = _countof(Head) - 1 + Count * (_countof(Ace) - 1) + _countof(Tail);
+        WCHAR *Big = HeapAlloc(GetProcessHeap(), 0, Len * sizeof(WCHAR));
+        size_t i;
+
+        ok(Big != NULL, "HeapAlloc\n");
+        if (Big)
+        {
+            wcscpy(Big, Head);
+            for (i = 0; i < Count; i++)
+                wcscat(Big, Ace);
+            wcscat(Big, Tail);
+            Handle = CreateFileA(AclFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+            ok(Handle != INVALID_HANDLE_VALUE, "write big acl file: %lu\n", GetLastError());
+            if (Handle != INVALID_HANDLE_VALUE)
+            {
+                WriteFile(Handle, Big, (DWORD)(wcslen(Big) * sizeof(WCHAR)), &Read, NULL);
+                CloseHandle(Handle);
+            }
+            HeapFree(GetProcessHeap(), 0, Big);
+        }
+        _snprintf(Args, sizeof(Args) - 1,
+                  "/substitute *S-1-5-32-545 *S-1-5-21-1-2-3-4-5-6-7-8-9-10-11-12-13-14 /restore \"%s\"", AclFile);
+        Args[sizeof(Args) - 1] = 0;
+        RunOn(Dir, Args);
+        ok(s_Run.ExitCode != 0, "oversized substitute: exit %lu\n", s_Run.ExitCode);
+        FindAce(File, "S-1-5-32-546", ACCESS_ALLOWED_ACE_TYPE, &Guests, NULL);
+        ok(Guests.Count == 1, "oversized substitute changed the DACL (%lu Guests ACEs)\n", Guests.Count);
+    }
+
     RunOn(File, "/substitute *S-1-5-32-545 *S-1-5-32-546");
     ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "substitute without restore: exit %lu\n", s_Run.ExitCode);
     RunOn(File, "/save");

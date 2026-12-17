@@ -14,6 +14,7 @@
 #include <sddl.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <reactos/aclcanonical.h>
@@ -691,6 +692,8 @@ enum class Verb
     Verify,
     Reset,
     SetIntegrity,
+    Save,
+    Restore,
 };
 
 Verb g_Verb = Verb::Default;
@@ -699,6 +702,10 @@ ULONG g_Matches = 0;
 DWORD g_IntegrityRid = 0;
 DWORD g_IntegrityPolicy = 0;
 BYTE g_IntegrityFlags = 0;
+std::wstring g_AclFile;
+std::wstring g_SaveBase;
+std::wstring g_SaveText;
+std::vector<std::pair<std::vector<BYTE>, std::vector<BYTE>>> g_Substitutes;
 
 void EnablePrivilege(PCWSTR Name)
 {
@@ -780,6 +787,177 @@ void SetIntegrityObject(const std::wstring& Name)
         Succeeded(Name);
 }
 
+/* /save: the name relative to the command's directory, then the DACL as SDDL */
+void SaveObject(const std::wstring& Name)
+{
+    LocalBuffer Descriptor;
+    LocalBuffer Sddl;
+    PACL Dacl = nullptr;
+    DWORD Error = GetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT,
+                                        DACL_SECURITY_INFORMATION, nullptr, nullptr, &Dacl, nullptr,
+                                        reinterpret_cast<PSECURITY_DESCRIPTOR*>(Descriptor.Address()));
+    if (Error == ERROR_SUCCESS &&
+        !ConvertSecurityDescriptorToStringSecurityDescriptorW(Descriptor.Get(), SDDL_REVISION_1,
+                                                              DACL_SECURITY_INFORMATION,
+                                                              reinterpret_cast<PWSTR*>(Sddl.Address()), nullptr))
+    {
+        Error = GetLastError();
+    }
+    if (Error != ERROR_SUCCESS)
+    {
+        Fail(Name, Error);
+        return;
+    }
+
+    std::wstring Relative = Name;
+    if (!g_SaveBase.empty() && !_wcsnicmp(Name.c_str(), g_SaveBase.c_str(), g_SaveBase.size()))
+        Relative = Name.substr(g_SaveBase.size());
+    g_SaveText += Relative + L"\r\n" + static_cast<PCWSTR>(Sddl.Get()) + L"\r\n";
+    Succeeded(Name);
+}
+
+DWORD WriteAclFile()
+{
+    FileHandle File(CreateFileW(g_AclFile.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, nullptr));
+    DWORD Written;
+
+    if (!File.Valid())
+        return GetLastError();
+    DWORD Size = static_cast<DWORD>(g_SaveText.size() * sizeof(WCHAR));
+    if (Size && !WriteFile(File.Get(), g_SaveText.data(), Size, &Written, nullptr))
+        return GetLastError();
+    return ERROR_SUCCESS;
+}
+
+/* A copy of Acl with the explicit ACEs only, each /substitute SID replaced */
+std::vector<BYTE> SubstituteAcl(PACL Acl)
+{
+    std::vector<BYTE> Out(sizeof(ACL));
+
+    for (DWORD i = 0; Acl && i < Acl->AceCount; i++)
+    {
+        PACE_HEADER Header;
+        PSID Sid;
+
+        if (!GetAce(Acl, i, reinterpret_cast<PVOID*>(&Header)) || (Header->AceFlags & INHERITED_ACE))
+            continue;
+        const BYTE* Begin = reinterpret_cast<const BYTE*>(Header);
+        std::vector<BYTE> Ace(Begin, Begin + Header->AceSize);
+        if ((Sid = AceSid(Header)))
+        {
+            for (const auto& Pair : g_Substitutes)
+            {
+                if (!EqualSid(Sid, const_cast<PSID>(static_cast<const void*>(Pair.first.data()))))
+                    continue;
+                size_t SidOffset = static_cast<BYTE*>(Sid) - Begin;
+                Ace.resize(SidOffset);
+                Ace.insert(Ace.end(), Pair.second.begin(), Pair.second.end());
+                reinterpret_cast<PACE_HEADER>(Ace.data())->AceSize = static_cast<WORD>(Ace.size());
+                break;
+            }
+        }
+        Out.insert(Out.end(), Ace.begin(), Ace.end());
+    }
+
+    PACL Result = reinterpret_cast<PACL>(Out.data());
+    Result->AclRevision = Acl ? Acl->AclRevision : ACL_REVISION;
+    Result->Sbz1 = 0;
+    Result->AclSize = static_cast<WORD>(Out.size());
+    Result->AceCount = 0;
+    Result->Sbz2 = 0;
+    for (size_t Offset = sizeof(ACL); Offset < Out.size(); Offset += reinterpret_cast<PACE_HEADER>(&Out[Offset])->AceSize)
+        Result->AceCount++;
+    return Out;
+}
+
+void RestoreObject(const std::wstring& Name, const std::wstring& Sddl)
+{
+    LocalBuffer Descriptor;
+    BOOL Present = FALSE, Defaulted = FALSE;
+    PACL Dacl = nullptr;
+    SECURITY_DESCRIPTOR_CONTROL Control = 0;
+    DWORD Revision;
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl.c_str(), SDDL_REVISION_1,
+                                                              reinterpret_cast<PSECURITY_DESCRIPTOR*>(Descriptor.Address()),
+                                                              nullptr) ||
+        !GetSecurityDescriptorDacl(Descriptor.Get(), &Present, &Dacl, &Defaulted))
+    {
+        Fail(Name, GetLastError());
+        return;
+    }
+    GetSecurityDescriptorControl(Descriptor.Get(), &Control, &Revision);
+
+    SECURITY_INFORMATION Information = DACL_SECURITY_INFORMATION |
+        ((Control & SE_DACL_PROTECTED) ? PROTECTED_DACL_SECURITY_INFORMATION : UNPROTECTED_DACL_SECURITY_INFORMATION);
+    std::vector<BYTE> Acl;
+    if (Present && Dacl)
+        Acl = SubstituteAcl(Dacl);
+
+    DWORD Error = SetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT, Information,
+                                        nullptr, nullptr, Acl.empty() ? nullptr : reinterpret_cast<PACL>(Acl.data()),
+                                        nullptr);
+    if (Error != ERROR_SUCCESS)
+        Fail(Name, Error);
+    else
+        Succeeded(Name);
+}
+
+/* /restore: the ACL file holds name/SDDL line pairs, names relative to Directory */
+void Restore(std::wstring Directory)
+{
+    FileHandle File(CreateFileW(g_AclFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!File.Valid())
+    {
+        Fail(g_AclFile, GetLastError());
+        return;
+    }
+
+    LARGE_INTEGER Size;
+    DWORD Read = 0;
+    if (!GetFileSizeEx(File.Get(), &Size) || Size.QuadPart > 0x10000000)
+    {
+        Fail(g_AclFile, ERROR_INVALID_DATA);
+        return;
+    }
+    std::wstring Text(static_cast<size_t>(Size.QuadPart) / sizeof(WCHAR), L'\0');
+    if (!Text.empty() && !ReadFile(File.Get(), &Text[0], static_cast<DWORD>(Text.size() * sizeof(WCHAR)), &Read, nullptr))
+    {
+        Fail(g_AclFile, GetLastError());
+        return;
+    }
+    Text.resize(Read / sizeof(WCHAR));
+    if (!Text.empty() && Text[0] == 0xFEFF)
+        Text.erase(0, 1);
+
+    std::vector<std::wstring> Lines;
+    size_t Start = 0;
+    while (Start < Text.size())
+    {
+        size_t End = Text.find(L'\n', Start);
+        std::wstring Line = Text.substr(Start, End == std::wstring::npos ? End : End - Start);
+        if (!Line.empty() && Line.back() == L'\r')
+            Line.pop_back();
+        if (!Line.empty())
+            Lines.push_back(Line);
+        if (End == std::wstring::npos)
+            break;
+        Start = End + 1;
+    }
+    if (Lines.size() % 2)
+    {
+        Fail(g_AclFile, ERROR_INVALID_DATA);
+        return;
+    }
+
+    while (!Directory.empty() && (Directory.back() == L'\\' || Directory.back() == L'/'))
+        Directory.pop_back();
+    for (size_t i = 0; i < Lines.size() && !g_Stop; i += 2)
+        RestoreObject(Directory + L"\\" + Lines[i], Lines[i + 1]);
+}
+
 void InspectObject(const std::wstring& Name)
 {
     LocalBuffer Descriptor;
@@ -833,6 +1011,7 @@ void ProcessObject(const std::wstring& Name)
         case Verb::SetOwner: SetOwnerObject(Name); break;
         case Verb::Reset: ResetObject(Name); break;
         case Verb::SetIntegrity: SetIntegrityObject(Name); break;
+        case Verb::Save: SaveObject(Name); break;
         case Verb::FindSid:
         case Verb::Verify: InspectObject(Name); break;
         default:
@@ -1238,6 +1417,39 @@ int wmain(int argc, WCHAR* argv[])
             g_Verb = Verb::Verify;
         else if (!_wcsicmp(Argument, L"/reset") && g_Verb == Verb::Default)
             g_Verb = Verb::Reset;
+        else if ((!_wcsicmp(Argument, L"/save") || !_wcsicmp(Argument, L"/restore")) && g_Verb == Verb::Default)
+        {
+            if (i + 1 >= argc || IsSwitch(argv[i + 1]))
+            {
+                ConResPrintf(StdErr, IDS_INVALID_PARAMETER, Argument);
+                return ERROR_INVALID_PARAMETER;
+            }
+            g_Verb = !_wcsicmp(Argument, L"/save") ? Verb::Save : Verb::Restore;
+            g_AclFile = argv[++i];
+        }
+        else if (!_wcsicmp(Argument, L"/substitute"))
+        {
+            if (i + 2 >= argc || IsSwitch(argv[i + 1]) || IsSwitch(argv[i + 2]))
+            {
+                ConResPrintf(StdErr, IDS_INVALID_PARAMETER, Argument);
+                return ERROR_INVALID_PARAMETER;
+            }
+            while (i + 2 < argc && !IsSwitch(argv[i + 1]) && !IsSwitch(argv[i + 2]))
+            {
+                std::vector<BYTE> Old, New;
+                for (int Which = 1; Which <= 2; Which++)
+                {
+                    DWORD Error = ParseSid(argv[i + Which], Which == 1 ? Old : New);
+                    if (Error != ERROR_SUCCESS)
+                    {
+                        PrintError(argv[i + Which], Error);
+                        return static_cast<int>(Error);
+                    }
+                }
+                g_Substitutes.emplace_back(std::move(Old), std::move(New));
+                i += 2;
+            }
+        }
         else if (!_wcsicmp(Argument, L"/setintegritylevel") && g_Verb == Verb::Default)
         {
             if (i + 1 >= argc || IsSwitch(argv[i + 1]) || !ParseIntegrity(argv[i + 1]))
@@ -1274,8 +1486,38 @@ int wmain(int argc, WCHAR* argv[])
     }
     if (g_Verb == Verb::SetIntegrity)
         EnablePrivilege(SE_RELABEL_NAME);
+    /* /substitute only means something while restoring */
+    if (!g_Substitutes.empty() && g_Verb != Verb::Restore)
+    {
+        ConResPrintf(StdErr, IDS_INVALID_PARAMETER, L"/substitute");
+        return ERROR_INVALID_PARAMETER;
+    }
 
-    Display(argv[1]);
+    if (g_Verb == Verb::Restore)
+    {
+        EnablePrivilege(SE_RESTORE_NAME);
+        Restore(argv[1]);
+    }
+    else
+    {
+        if (g_Verb == Verb::Save)
+        {
+            std::wstring Base = argv[1];
+            if (!HasWildcard(Base))
+            {
+                while (Base.size() > 1 && (Base.back() == L'\\' || Base.back() == L'/'))
+                    Base.pop_back();
+            }
+            g_SaveBase = DirectoryPart(Base);
+        }
+        Display(argv[1]);
+        if (g_Verb == Verb::Save)
+        {
+            DWORD Error = WriteAclFile();
+            if (Error != ERROR_SUCCESS)
+                Fail(g_AclFile, Error);
+        }
+    }
 
     if (g_Verb == Verb::FindSid && !g_Matches)
         ConResPuts(StdOut, IDS_NO_SID_FOUND);

@@ -150,6 +150,7 @@ struct _LOCAL_JOB
     PWSTR pwszDocumentName;                     /** Optional; Name of the Document that is printed */
     PWSTR pwszDatatype;                         /** Datatype of the Document */
     PWSTR pwszOutputFile;                       /** Output File to spool the Job to */
+    HANDLE hOutputToken;                        /** Impersonation token of the submitter; used while writing to pwszOutputFile */
     PWSTR pwszPrintProcessorParameters;         /** Optional; Parameters for the chosen Print Processor */
     PWSTR pwszStatus;                           /** Optional; a Status Message for the Job */
     DWORD dwTotalPages;                         /** Total pages of the Document */
@@ -168,6 +169,7 @@ struct _LOCAL_PRINTER_HANDLE
 {
     UINT bStartedDoc : 1;                       /** Whether StartDocPrinter has already been called. */
     HANDLE hSPLFile;                            /** Handle to an opened SPL file for Printer Job handles. */
+    HANDLE hSPLWrite;                           /** Spool file that WritePrinter fills between StartDocPrinter and EndDocPrinter. */
     PLOCAL_PRINTER pPrinter;                    /** Printer associated with this handle. */
     PLOCAL_JOB pJob;                            /** Print Job associated with this handle. This can be the specified Job if this is a Print Job handle or the started job through LocalStartDocPrinter. */
     PWSTR pwszDatatype;                         /** Datatype used for newly started jobs. */

@@ -58,6 +58,7 @@ GdiProcessSetup(VOID)
         GdiHandleCache = (PGDIHANDLECACHE)NtCurrentTeb()->ProcessEnvironmentBlock->GdiHandleBuffer;
         RtlInitializeCriticalSection(&semLocal);
         InitializeCriticalSection(&gcsClientObjLinks);
+        GdiPrinterDcInit();
         GdiInitializeLanguagePack(0);
     }
 }
@@ -66,6 +67,7 @@ VOID
 WINAPI
 GdiProcessShutdown(VOID)
 {
+    GdiPrinterDcExit();
     DeleteCriticalSection(&gcsClientObjLinks);
     RtlDeleteCriticalSection(&semLocal);
 }

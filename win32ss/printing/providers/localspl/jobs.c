@@ -1477,6 +1477,9 @@ FreeJob(PLOCAL_JOB pJob)
     if (pJob->pwszOutputFile)
         DllFreeSplStr(pJob->pwszOutputFile);
 
+    if (pJob->hOutputToken)
+        CloseHandle(pJob->hOutputToken);
+
     if (pJob->pwszPrintProcessorParameters)
         DllFreeSplStr(pJob->pwszPrintProcessorParameters);
 

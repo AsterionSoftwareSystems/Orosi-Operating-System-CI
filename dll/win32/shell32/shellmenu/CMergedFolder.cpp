@@ -272,6 +272,9 @@ HRESULT CEnumMergedFolder::FindPidlInList(HWND hwndOwner, LPCITEMIDLIST pcidl, L
 {
     HRESULT hr;
 
+    if (!pcidl)
+        return E_INVALIDARG;
+
     if (!m_hDsa)
     {
         Begin(hwndOwner, SHCONTF_FOLDERS | SHCONTF_NONFOLDERS);

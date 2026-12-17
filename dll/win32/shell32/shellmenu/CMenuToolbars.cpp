@@ -1501,6 +1501,9 @@ HRESULT CMenuSFToolbar::InternalContextMenu(INT iItem, INT index, DWORD_PTR dwDa
     CComPtr<IContextMenu> contextMenu = NULL;
     LPCITEMIDLIST pidl = reinterpret_cast<LPCITEMIDLIST>(dwData);
 
+    if (!pidl)
+        return S_FALSE;
+
     hr = m_shellFolder->GetUIObjectOf(GetToolbar(), 1, &pidl, IID_NULL_PPV_ARG(IContextMenu, &contextMenu));
     if (FAILED_UNEXPECTEDLY(hr))
     {
@@ -1514,6 +1517,8 @@ HRESULT CMenuSFToolbar::InternalContextMenu(INT iItem, INT index, DWORD_PTR dwDa
 
 HRESULT CMenuSFToolbar::InternalExecuteItem(INT iItem, INT index, DWORD_PTR data)
 {
+    if (!data)
+        return S_FALSE;
     return m_menuBand->_CallCBWithItemPidl(reinterpret_cast<LPITEMIDLIST>(data), SMC_SFEXEC, 0, 0);
 }
 
@@ -1557,6 +1562,8 @@ HRESULT CMenuSFToolbar::InternalPopupItem(INT iItem, INT index, DWORD_PTR dwData
 HRESULT CMenuSFToolbar::InternalHasSubMenu(INT iItem, INT index, DWORD_PTR dwData)
 {
     LPCITEMIDLIST pidl = reinterpret_cast<LPITEMIDLIST>(dwData);
+    if (!pidl)
+        return S_FALSE;
     BOOL isPureFolder = GetFolderItemBaseType(m_shellFolder, pidl) == SFGAO_FOLDER;
     return isPureFolder ? S_OK : S_FALSE;
 }

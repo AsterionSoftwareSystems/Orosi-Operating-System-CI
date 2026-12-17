@@ -6,6 +6,7 @@ extern void func_BcdStoreAccess(void);
 extern void func_AclCanonical(void);
 extern void func_AuditPolicy(void);
 extern void func_ObjectAudit(void);
+extern void func_EventLogSecurity(void);
 extern void func_AddMandatoryAce(void);
 extern void func_ControlServiceEx(void);
 extern void func_ServiceSidInfo(void);
@@ -36,7 +37,10 @@ extern void func_LogonSessionEnd(void);
 extern void func_LogonUserNetwork(void);
 extern void func_LogonUserRestriction(void);
 extern void func_IsTextUnicode(void);
+extern void func_BackupIntent(void);
+extern void func_DaclProtection(void);
 extern void func_LabelInheritance(void);
+extern void func_SetEntriesGrant(void);
 extern void func_LocalSystemPrivileges(void);
 extern void func_LockServiceDatabase(void);
 extern void func_TokenDefaultDacl(void);
@@ -101,6 +105,7 @@ const struct test winetest_testlist[] =
     { "AclCanonical", func_AclCanonical },
     { "AuditPolicy", func_AuditPolicy },
     { "ObjectAudit", func_ObjectAudit },
+    { "EventLogSecurity", func_EventLogSecurity },
     { "AddMandatoryAce", func_AddMandatoryAce },
     { "ControlServiceEx", func_ControlServiceEx },
     { "ServiceSidInfo", func_ServiceSidInfo },
@@ -132,7 +137,10 @@ const struct test winetest_testlist[] =
     { "LogonUserRestriction", func_LogonUserRestriction },
     { "IsTextUnicode" , func_IsTextUnicode },
     { "TokenDefaultDacl", func_TokenDefaultDacl },
+    { "BackupIntent", func_BackupIntent },
+    { "DaclProtection", func_DaclProtection },
     { "LabelInheritance", func_LabelInheritance },
+    { "SetEntriesGrant", func_SetEntriesGrant },
     { "LocalSystemPrivileges", func_LocalSystemPrivileges },
     { "LockServiceDatabase" , func_LockServiceDatabase },
     { "LookupAccountName", func_LookupAccountName },

@@ -104,9 +104,32 @@ TestSetQuery(VOID)
     ok(!AuditSetSystemPolicy(&Set, 1) && GetLastError() == ERROR_INVALID_PARAMETER,
        "A category GUID was accepted by AuditSetSystemPolicy\n");
 
-    /* Put the original value back */
+    /* Flags are added to the current ones; NONE resets first */
     Set.AuditSubCategoryGuid = FileSystemGuid;
-    Set.AuditingInformation = Before->AuditingInformation;
+    Set.AuditingInformation = POLICY_AUDIT_EVENT_SUCCESS;
+    ok(AuditSetSystemPolicy(&Set, 1), "AuditSetSystemPolicy(SUCCESS) failed: %lu\n", GetLastError());
+    ok(AuditQuerySystemPolicy(&FileSystemGuid, 1, &After), "AuditQuerySystemPolicy failed\n");
+    if (After)
+    {
+        ok(After->AuditingInformation == (POLICY_AUDIT_EVENT_SUCCESS | POLICY_AUDIT_EVENT_FAILURE),
+           "SUCCESS alone changed the policy to %lx\n", After->AuditingInformation);
+        AuditFree(After);
+        After = NULL;
+    }
+    Set.AuditingInformation = POLICY_AUDIT_EVENT_NONE | POLICY_AUDIT_EVENT_SUCCESS;
+    ok(AuditSetSystemPolicy(&Set, 1), "AuditSetSystemPolicy(NONE | SUCCESS) failed: %lu\n", GetLastError());
+    ok(AuditQuerySystemPolicy(&FileSystemGuid, 1, &After), "AuditQuerySystemPolicy failed\n");
+    if (After)
+    {
+        ok(After->AuditingInformation == POLICY_AUDIT_EVENT_SUCCESS,
+           "NONE | SUCCESS left the policy at %lx\n", After->AuditingInformation);
+        AuditFree(After);
+        After = NULL;
+    }
+
+    /* Put the original value back */
+    Set.AuditingInformation = POLICY_AUDIT_EVENT_NONE |
+        (Before->AuditingInformation & (POLICY_AUDIT_EVENT_SUCCESS | POLICY_AUDIT_EVENT_FAILURE));
     ok(AuditSetSystemPolicy(&Set, 1), "Restoring the policy failed\n");
     AuditFree(Before);
 }

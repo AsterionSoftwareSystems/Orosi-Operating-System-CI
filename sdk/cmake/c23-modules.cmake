@@ -15,6 +15,7 @@ set(OROSI_C23_MODULES
     doskey
     fc
     find
+    fsutil
     hdwwiz
     hostname
     hotplug

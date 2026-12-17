@@ -687,6 +687,31 @@ Test_InMemory(void)
         {
             skip("CreateRestrictedToken failed, err=%lu\n", GetLastError());
         }
+
+        /* A user SID disabled to deny-only matches deny ACEs only */
+        Restrict.Sid = (PSID)SidBuffer;
+        Restrict.Attributes = 0;
+        if (CreateRestrictedToken(Token, 0, 1, &Restrict, 0, NULL, 0, NULL, &Restricted))
+        {
+            RestrictedCtx = NULL;
+            AuthzInitializeContextFromToken(0, Restricted, ResMan, NULL, ZeroLuid, NULL, &RestrictedCtx);
+            ok(RestrictedCtx != NULL, "context from deny-only token failed, err=%lu\n", GetLastError());
+            if (RestrictedCtx)
+            {
+                swprintf(Sddl, _countof(Sddl), L"D:(A;;FR;;;%s)", SidStr);
+                Error = CheckSddl(RestrictedCtx, Sddl, FILE_READ_DATA, &Granted);
+                ok(Error == ERROR_ACCESS_DENIED, "deny-only user allow: expected ACCESS_DENIED got %lu\n", Error);
+                swprintf(Sddl, _countof(Sddl), L"D:(D;;FR;;;%s)(A;;FR;;;WD)", SidStr);
+                Error = CheckSddl(RestrictedCtx, Sddl, FILE_READ_DATA, &Granted);
+                ok(Error == ERROR_ACCESS_DENIED, "deny-only user deny: expected ACCESS_DENIED got %lu\n", Error);
+                AuthzFreeContext(RestrictedCtx);
+            }
+            CloseHandle(Restricted);
+        }
+        else
+        {
+            skip("CreateRestrictedToken (deny-only user) failed, err=%lu\n", GetLastError());
+        }
         CloseHandle(Token);
     }
     else

@@ -374,6 +374,7 @@ AuthzpDaclGrant(
     BYTE OwnerRightsBuffer[SECURITY_MAX_SID_SIZE];
     PSID OwnerRightsSid = (PSID)OwnerRightsBuffer;
     PSID UserSid = UseRestrictedSet ? NULL : ClientCtx->UserSid;
+    PSID AllowUserSid = (ClientCtx->UserAttributes & SE_GROUP_USE_FOR_DENY_ONLY) ? NULL : UserSid;
     PTOKEN_GROUPS Groups = UseRestrictedSet ? ClientCtx->RestrictedSids : ClientCtx->Groups;
     ULONG AllowAttributes = UseRestrictedSet ? 0 : SE_GROUP_ENABLED;
     ULONG DenyAttributes = UseRestrictedSet ? 0 : (SE_GROUP_ENABLED | SE_GROUP_USE_FOR_DENY_ONLY);
@@ -392,7 +393,7 @@ AuthzpDaclGrant(
     InitializeSid(OwnerRightsSid, &CreatorAuthority, 1);
     *GetSidSubAuthority(OwnerRightsSid, 0) = SECURITY_CREATOR_OWNER_RIGHTS_RID;
 
-    IsOwner = OwnerSid != NULL && AuthzpSidInSet(OwnerSid, UserSid, Groups, AllowAttributes);
+    IsOwner = OwnerSid != NULL && AuthzpSidInSet(OwnerSid, AllowUserSid, Groups, AllowAttributes);
     if (IsOwner && !AuthzpDaclContainsOwnerRightsAce(Dacl, OwnerRightsSid))
         Granted = READ_CONTROL | WRITE_DAC;
 
@@ -430,7 +431,8 @@ AuthzpDaclGrant(
             (((PACCESS_ALLOWED_OBJECT_ACE)AceHeader)->Flags & ACE_OBJECT_TYPE_PRESENT))
             continue;
 
-        Matches = AuthzpSidInSet(AceSid, UserSid, Groups, IsDeny ? DenyAttributes : AllowAttributes) ||
+        Matches = AuthzpSidInSet(AceSid, IsDeny ? UserSid : AllowUserSid, Groups,
+                                 IsDeny ? DenyAttributes : AllowAttributes) ||
                   (IsOwner && EqualSid(AceSid, OwnerRightsSid));
         if (!Matches)
             continue;
@@ -704,6 +706,7 @@ AuthzInitializeContextFromAuthzContext(IN DWORD flags,
     NewCtx->Luid = Identifier;
     NewCtx->ExpirationTime.QuadPart = (ExpirationTime != NULL ? ExpirationTime->QuadPart : 0);
     NewCtx->DynamicGroupArgs = DynamicGroupArgs;
+    NewCtx->UserAttributes = Source->UserAttributes;
     NewCtx->IntegrityRid = Source->IntegrityRid;
     NewCtx->MandatoryPolicy = Source->MandatoryPolicy;
 
@@ -848,6 +851,7 @@ AuthzInitializeContextFromToken(IN DWORD Flags,
     ClientCtx->Token = DupToken;
     DupToken = NULL;
 
+    ClientCtx->UserAttributes = User->User.Attributes;
     if (!AuthzpCopySid(User->User.Sid, &ClientCtx->UserSid))
         goto FailFree;
 

@@ -53,6 +53,7 @@ typedef struct _AUTHZ_CLIENT_CONTEXT
 #endif
 
     PSID UserSid;
+    ULONG UserAttributes;
 
     AUTHZ_RESOURCE_MANAGER_HANDLE AuthzResourceManager;
     LUID Luid;

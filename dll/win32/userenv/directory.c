@@ -94,8 +94,11 @@ CopyDirectory(LPCWSTR lpDestinationPath,
     DPRINT("CopyDirectory (%S, %S) called\n",
             lpDestinationPath, lpSourcePath);
 
-    wcscpy(szFileName, lpSourcePath);
-    wcscat(szFileName, L"\\*.*");
+    if (FAILED(StringCchPrintfW(szFileName, ARRAYSIZE(szFileName), L"%s\\*.*", lpSourcePath)))
+    {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
 
     hFind = FindFirstFileW(szFileName,
                            &FindFileData);
@@ -105,10 +108,16 @@ CopyDirectory(LPCWSTR lpDestinationPath,
         return FALSE;
     }
 
-    wcscpy(szFullSrcName, lpSourcePath);
-    lpSrcPtr = AppendBackslash(szFullSrcName);
+    /* Keep one character free for AppendBackslash */
+    if (FAILED(StringCchCopyW(szFullSrcName, ARRAYSIZE(szFullSrcName) - 1, lpSourcePath)) ||
+        FAILED(StringCchCopyW(szFullDstName, ARRAYSIZE(szFullDstName) - 1, lpDestinationPath)))
+    {
+        FindClose(hFind);
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
 
-    wcscpy(szFullDstName, lpDestinationPath);
+    lpSrcPtr = AppendBackslash(szFullSrcName);
     lpDstPtr = AppendBackslash(szFullDstName);
 
     for (;;)
@@ -116,8 +125,17 @@ CopyDirectory(LPCWSTR lpDestinationPath,
         if (wcscmp(FindFileData.cFileName, L".") &&
             wcscmp(FindFileData.cFileName, L".."))
         {
-            wcscpy(lpSrcPtr, FindFileData.cFileName);
-            wcscpy(lpDstPtr, FindFileData.cFileName);
+            if (FAILED(StringCchCopyW(lpSrcPtr, ARRAYSIZE(szFullSrcName) - (lpSrcPtr - szFullSrcName),
+                                      FindFileData.cFileName)) ||
+                FAILED(StringCchCopyW(lpDstPtr, ARRAYSIZE(szFullDstName) - (lpDstPtr - szFullDstName),
+                                      FindFileData.cFileName)))
+            {
+                DPRINT1("Path too long: %S\n", FindFileData.cFileName);
+
+                FindClose(hFind);
+                SetLastError(ERROR_FILENAME_EXCED_RANGE);
+                return FALSE;
+            }
 
             if (FindFileData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
             {
@@ -195,7 +213,11 @@ CreateDirectoryPath(LPCWSTR lpPathName,
     if (dwError == ERROR_ALREADY_EXISTS)
         return TRUE;
 
-    wcscpy(szPath, lpPathName);
+    if (FAILED(StringCchCopyW(szPath, ARRAYSIZE(szPath), lpPathName)))
+    {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
 
     if (wcslen(szPath) > 3 && szPath[1] == ':' && szPath[2] == '\\')
     {
@@ -243,8 +265,11 @@ RecursiveRemoveDir(LPCWSTR lpPath)
     HANDLE hFind;
     BOOL bResult;
 
-    wcscpy(szPath, lpPath);
-    wcscat(szPath, L"\\*.*");
+    if (FAILED(StringCchPrintfW(szPath, ARRAYSIZE(szPath), L"%s\\*.*", lpPath)))
+    {
+        SetLastError(ERROR_FILENAME_EXCED_RANGE);
+        return FALSE;
+    }
     DPRINT("Search path: '%S'\n", szPath);
 
     hFind = FindFirstFileW(szPath,
@@ -258,9 +283,13 @@ RecursiveRemoveDir(LPCWSTR lpPath)
         if (wcscmp(FindData.cFileName, L".") &&
             wcscmp(FindData.cFileName, L".."))
         {
-            wcscpy(szPath, lpPath);
-            wcscat(szPath, L"\\");
-            wcscat(szPath, FindData.cFileName);
+            if (FAILED(StringCchPrintfW(szPath, ARRAYSIZE(szPath), L"%s\\%s", lpPath, FindData.cFileName)))
+            {
+                DPRINT1("Path too long: %S\n", FindData.cFileName);
+                SetLastError(ERROR_FILENAME_EXCED_RANGE);
+                bResult = FALSE;
+                break;
+            }
             DPRINT("File name: '%S'\n", szPath);
 
             if (FindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)

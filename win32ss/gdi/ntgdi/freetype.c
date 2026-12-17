@@ -8019,7 +8019,12 @@ TextIntRealizeFont(HFONT FontHandle, PTEXTOBJ pTextObj)
         SubstitutedLogFont.lfCharSet = SYMBOL_CHARSET;
     Win32Process = PsGetCurrentProcessWin32Process();
     if (!IntFaceNameInstalled(Win32Process, SubstitutedLogFont.lfFaceName))
+    {
         SubstituteFontRecurse(&SubstitutedLogFont);
+        /* A scalable stand-in for the System raster face: -12 snaps to its 16 px cell like -13 */
+        if (_wcsicmp(pLogFont->lfFaceName, L"System") == 0 && pLogFont->lfHeight == -12)
+            pLogFont->lfHeight = -13;
+    }
     DPRINT("Font '%S,%u' is substituted by '%S,%u'.\n",
            pLogFont->lfFaceName, pLogFont->lfCharSet,
            SubstitutedLogFont.lfFaceName, SubstitutedLogFont.lfCharSet);

@@ -2811,7 +2811,9 @@ AccRewriteSetEntriesInAcl(ULONG cCountOfExplicitEntries,
                         pAce->AceSize < sizeof(ACCESS_ALLOWED_ACE) - sizeof(DWORD) + FIELD_OFFSET(SID, SubAuthority))
                         continue;
                     pSid2 = (PSID)&((PACCESS_ALLOWED_ACE)pAce)->SidStart;
-                    if (!IsValidSid(pSid2) || !RtlEqualSid(pSid1, pSid2))
+                    if (GetSidLengthRequired(((SID *)pSid2)->SubAuthorityCount) >
+                            pAce->AceSize - FIELD_OFFSET(ACCESS_ALLOWED_ACE, SidStart) ||
+                        !IsValidSid(pSid2) || !RtlEqualSid(pSid1, pSid2))
                         continue;
                     pMerged[i] |= ((PACCESS_ALLOWED_ACE)pAce)->Mask;
                     pKeepAce[j] = FALSE;

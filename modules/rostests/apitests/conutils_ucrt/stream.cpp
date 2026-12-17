@@ -16,14 +16,13 @@
 START_TEST(stream)
 {
     HANDLE hRead = NULL, hWrite = NULL;
-    CON_STREAM Stream;
     char buf[64] = {};
     DWORD cbRead = 0;
 
     ok(CreatePipe(&hRead, &hWrite, NULL, 0), "CreatePipe failed\n");
-    ok(ConStreamInit(&Stream, hWrite, UTF8Text, INVALID_CP), "ConStreamInit failed\n");
-    ConPuts(&Stream, L"café ");
-    ConPrintf(&Stream, L"%d-%s", 42, L"ok");
+    ok(ConStreamInit(StdOut, hWrite, UTF8Text, INVALID_CP), "ConStreamInit failed\n");
+    ConPuts(StdOut, L"café ");
+    ConPrintf(StdOut, L"%d-%s", 42, L"ok");
     CloseHandle(hWrite);
 
     ok(ReadFile(hRead, buf, sizeof(buf) - 1, &cbRead, NULL), "ReadFile failed\n");

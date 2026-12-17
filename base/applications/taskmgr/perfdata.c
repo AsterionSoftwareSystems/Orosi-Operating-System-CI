@@ -674,8 +674,6 @@ PerfDataFormatCommandLine(LPWSTR lpCommandLine, ULONG nMaxCount, PCWSTR pszCmd, 
 BOOL PerfDataGetCommandLine(ULONG Index, LPWSTR lpCommandLine, ULONG nMaxCount)
 {
     PROCESS_BASIC_INFORMATION pbi = {0};
-
-    PROCESS_BASIC_INFORMATION pbi = {0};
     UNICODE_STRING CommandLineStr = {0};
 
     PVOID ProcessParams = NULL;

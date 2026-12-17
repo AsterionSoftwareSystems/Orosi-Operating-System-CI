@@ -76,6 +76,24 @@ SetLabel(PCWSTR Path, PCWSTR Sddl)
     return Error;
 }
 
+
+/* The same, through the tree API (TREE_SEC_INFO_SET walks every child) */
+static DWORD
+SetTreeLabel(PCWSTR Path, PCWSTR Sddl)
+{
+    PSECURITY_DESCRIPTOR Descriptor = NULL;
+    PACL Sacl = NULL;
+    BOOL Present, Defaulted;
+    DWORD Error;
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &Descriptor, NULL))
+        return GetLastError();
+    GetSecurityDescriptorSacl(Descriptor, &Present, &Sacl, &Defaulted);
+    Error = TreeSetNamedSecurityInfoW((PWSTR)Path, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION,
+                                      NULL, NULL, NULL, Sacl, TREE_SEC_INFO_SET, NULL, ProgressInvokeNever, NULL);
+    LocalFree(Descriptor);
+    return Error;
+}
 static void
 ExpectInherited(PCWSTR Child, UCHAR InheritFlags)
 {
@@ -185,6 +203,18 @@ START_TEST(LabelInheritance)
     PathOf(L"explicit.txt", Path);
     if (ReadLabel(Path, &State))
         ok(State.Count == 1 && State.Flags[0] == 0, "explicit.txt: %lu ACEs, flags 0x%x\n", State.Count, State.Flags[0]);
+
+    /* The tree API takes LABEL_SECURITY_INFORMATION as well */
+    Error = SetTreeLabel(s_Root, L"S:(ML;OICI;NW;;;LW)");
+    ok(Error == ERROR_SUCCESS, "tree label: %lu\n", Error);
+    ExpectInherited(L"file.txt", 0);
+    ExpectInherited(L"sub", OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE);
+    ExpectInherited(L"sub\\deep.txt", 0);
+    Error = SetTreeLabel(s_Root, L"S:");
+    ok(Error == ERROR_SUCCESS, "tree clear: %lu\n", Error);
+    PathOf(L"sub\\deep.txt", Path);
+    if (ReadLabel(Path, &State))
+        ok(State.Count == 0, "tree clear: deep.txt kept %lu label ACEs\n", State.Count);
 
     DeleteTree();
 }

@@ -164,9 +164,10 @@ s_LsaAdtSetPolicy(
     for (i = 0; i < Count; i++)
     {
         Index = AuditFindSubCategory(&Requested[i].SubCategory);
-        /* NONE clears; otherwise the given flags replace the old ones */
-        Policy.SubCategory[Index] = (Requested[i].Auditing & POLICY_AUDIT_EVENT_NONE)
-                                    ? 0 : (UCHAR)(Requested[i].Auditing & LSAP_ADT_FLAGS);
+        /* As on Windows: NONE resets the subcategory first, and the flags given are added */
+        if (Requested[i].Auditing & POLICY_AUDIT_EVENT_NONE)
+            Policy.SubCategory[Index] = 0;
+        Policy.SubCategory[Index] |= (UCHAR)(Requested[i].Auditing & LSAP_ADT_FLAGS);
     }
 
     /* The categories the kernel and the legacy API see are the union of their subcategories */

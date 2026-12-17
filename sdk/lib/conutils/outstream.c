@@ -32,7 +32,8 @@
 #include <io.h>
 #endif /* USE_CRT */
 
-#include <stdlib.h> // limits.h // For MB_LEN_MAX
+#include <limits.h> // For INT_MAX
+#include <stdlib.h> // For MB_LEN_MAX
 
 #include <windef.h>
 #include <winbase.h>
@@ -222,6 +223,11 @@ ConWrite(
 #ifdef _UNICODE // UNICODE means that TCHAR == WCHAR == UTF-16
         /* Convert from UTF-16 to either UTF-8 or ANSI, using the stream code page */
         // NOTE: MB_LEN_MAX defined either in limits.h or in stdlib.h .
+        if (len > INT_MAX / MB_LEN_MAX)
+        {
+            SetLastError(ERROR_ARITHMETIC_OVERFLOW);
+            return 0;
+        }
         buffer = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, len * MB_LEN_MAX);
         if (!buffer)
         {
@@ -229,7 +235,7 @@ ConWrite(
             return 0;
         }
         len = WideCharToMultiByte(CodePage, 0,
-                                  szStr, len, buffer, len * MB_LEN_MAX,
+                                  szStr, (INT)len, buffer, (INT)(len * MB_LEN_MAX),
                                   NULL, NULL);
         szStr = (PVOID)buffer;
 #else

@@ -2400,9 +2400,6 @@ CreateSecurityPageEx(IN LPSECURITYINFO psi,
     psp.dwFlags = PSP_USECALLBACK;
     psp.hInstance = hDllInstance;
     psp.pszTemplate = MAKEINTRESOURCE(IDD_SECPAGE);
-    psp.hActCtx = AcluiActCtx();
-    if (psp.hActCtx != INVALID_HANDLE_VALUE)
-        psp.dwFlags |= PSP_USEFUSIONCONTEXT;
     psp.pfnDlgProc = SecurityPageProc;
     psp.lParam = (LPARAM)sPage;
     psp.pfnCallback = SecurityPageCallback;

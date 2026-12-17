@@ -437,7 +437,7 @@ AuthzAccessCheck(IN DWORD flags,
     UNREFERENCED_PARAMETER(OptionalSecurityDescriptorCount);
 
     if (AuthzClientContext == NULL || pRequest == NULL || pSecurityDescriptor == NULL ||
-        pReply == NULL || pAuthzHandle == NULL)
+        pReply == NULL)
     {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
@@ -474,7 +474,8 @@ AuthzAccessCheck(IN DWORD flags,
         }
     }
 
-    *pAuthzHandle = NULL;
+    if (pAuthzHandle != NULL)
+        *pAuthzHandle = NULL;
 
     DesiredAccess = pRequest->DesiredAccess;
 
@@ -598,16 +599,19 @@ AuthzAccessCheck(IN DWORD flags,
     if (pReply->SaclEvaluationResults != NULL)
         pReply->SaclEvaluationResults[0] = 0;
 
-    Results = LocalAlloc(LMEM_FIXED, sizeof(AUTHZ_ACCESS_RESULTS));
-    if (Results != NULL)
+    if (pAuthzHandle != NULL)
     {
+        Results = LocalAlloc(LMEM_FIXED, sizeof(AUTHZ_ACCESS_RESULTS));
+        if (Results != NULL)
+        {
 #if DBG
-        Results->Tag = ACCESSRESULTS_TAG;
+            Results->Tag = ACCESSRESULTS_TAG;
 #endif
-        Results->ClientContext = AuthzClientContext;
-        Results->GrantedAccess = Granted;
-        Results->GrantedAccessListLength = 1;
-        *pAuthzHandle = (AUTHZ_ACCESS_CHECK_RESULTS_HANDLE)Results;
+            Results->ClientContext = AuthzClientContext;
+            Results->GrantedAccess = Granted;
+            Results->GrantedAccessListLength = 1;
+            *pAuthzHandle = (AUTHZ_ACCESS_CHECK_RESULTS_HANDLE)Results;
+        }
     }
 
     return TRUE;

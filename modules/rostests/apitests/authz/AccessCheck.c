@@ -78,6 +78,25 @@ SetDaclFromSddl(
 }
 
 static BOOL
+SetLabelFromSddl(
+    _In_ LPCWSTR Path,
+    _In_ LPCWSTR SddlSacl)
+{
+    PSECURITY_DESCRIPTOR SD = NULL;
+    BOOL Ok;
+
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(SddlSacl,
+                                                              SDDL_REVISION_1,
+                                                              &SD,
+                                                              NULL))
+        return FALSE;
+
+    Ok = SetFileSecurityW(Path, LABEL_SECURITY_INFORMATION, SD);
+    LocalFree(SD);
+    return Ok;
+}
+
+static BOOL
 MakeTestFile(
     _In_ LPCWSTR Name,
     _In_opt_ LPCWSTR SddlDacl,
@@ -233,7 +252,7 @@ Test_AllowDeny(void)
     {
         LPWSTR SidStr = NULL;
         ConvertSidToStringSidW((PSID)SidBuffer, &SidStr);
-        swprintf(Sddl, _countof(Sddl), L"D:(D;;W;;;WD)(A;;FA;;;%s)", SidStr);
+        swprintf(Sddl, _countof(Sddl), L"D:(D;;0x2;;;WD)(A;;FA;;;%s)", SidStr);
         LocalFree(SidStr);
     }
     ok(MakeTestFile(L"deny.dat", Sddl, Path), "MakeTestFile deny.dat failed\n");
@@ -287,7 +306,7 @@ Test_GroupAndInherited(void)
     }
 
     /* Case 3: deny read to Everyone blocks the user even with an allow */
-    swprintf(Sddl, _countof(Sddl), L"D:(D;;R;;;WD)(A;;FA;;;%s)", SidStr);
+    swprintf(Sddl, _countof(Sddl), L"D:(D;;0x1;;;WD)(A;;FA;;;%s)", SidStr);
     ok(MakeTestFile(L"groupdeny.dat", Sddl, Path), "MakeTestFile groupdeny.dat failed\n");
     Granted = QueryAccess(Path, Ctx, FILE_GENERIC_READ, &Error);
     ok(Error == ERROR_ACCESS_DENIED, "group-deny: expected ACCESS_DENIED got %lu\n", Error);
@@ -408,8 +427,23 @@ Test_PrivilegeAndIntegrity(void)
     }
 
     /* Case 6: label one level above the token denies write, keeps read */
-    swprintf(Sddl, _countof(Sddl), L"S:(ML;;NR;;;S-1-16-%lu)(D;;FA;;;WD)(A;;FA;;;%s)", IL, SidStr);
-    ok(MakeTestFile(L"label.dat", Sddl + 2, Path), "MakeTestFile label.dat failed\n");
+    swprintf(Sddl, _countof(Sddl), L"D:(D;;FA;;;WD)(A;;FA;;;%s)", SidStr);
+    if (!MakeTestFile(L"label.dat", Sddl, Path))
+    {
+        ok(0, "MakeTestFile label.dat failed\n");
+        LocalFree(SidStr);
+        return;
+    }
+    {
+        WCHAR LabelSddl[64];
+        swprintf(LabelSddl, _countof(LabelSddl), L"S:(ML;;NW;;;S-1-16-%lu)", IL);
+        if (!SetLabelFromSddl(Path, LabelSddl))
+        {
+            skip("setting a mandatory label needs SACL write support on the volume\n");
+            LocalFree(SidStr);
+            return;
+        }
+    }
     Ctx = ContextFromCurrentToken();
     if (Ctx)
     {

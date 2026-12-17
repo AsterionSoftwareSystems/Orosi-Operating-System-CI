@@ -92,7 +92,7 @@ const WCHAR inbuilt[][10] = {
         L"ASSOC",
         L"COLOR",
         L"FTYPE",
-        L"MORE",
+        L"", /* MORE is external (more.com), as on Windows */
         L"CHOICE",
         L"MKLINK",
         L"",
@@ -100,6 +100,7 @@ const WCHAR inbuilt[][10] = {
 };
 static const WCHAR externals[][10] = {
         L"ATTRIB",
+        L"MORE",
         L"XCOPY"
 };
 
@@ -1734,7 +1735,7 @@ RETURN_CODE WCMD_give_help(WCHAR *args)
             WCHAR cmd[128];
             lstrcpyW(cmd, help_on);
             lstrcatW(cmd, L" /?");
-            WCMD_run_builtin_command(WCMD_HELP, cmd);
+            WCMD_call_command(cmd);
         }
         else
         {

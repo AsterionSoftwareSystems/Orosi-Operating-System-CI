@@ -4,49 +4,50 @@ STRINGTABLE
 BEGIN
     IDS_USAGE "Muestra datos página por página en la pantalla.\n\
 \n\
-MORE [/E [options]] < [drive:][path]filename\n\
-command | MORE [/E [options]]\n\
+MORE [/E [opciones]] < [unidad:][ruta]archivo\n\
+comando | MORE [/E [opciones]]\n\
 \n\
-    [drive:][path]filename  A file whose contents are to be displayed.\n\
-    command                 A command whose output is to be displayed.\n\
+    [unidad:][ruta]archivo  Archivo cuyo contenido se va a mostrar.\n\
+    comando                 Comando cuya salida se va a mostrar.\n\
 \n\
-When Extended Features are enabled, the following form is supported:\n\
-MORE [/E] [options] [files]\n\
+Si las características extendidas están habilitadas, se admite esta forma:\n\
+MORE [/E] [opciones] [archivos]\n\
 \n\
-Options:\n\
-    /E       Enable Extended Features.\n\
-    The default state of the Extended Features is controlled by the default\n\
-    registry settings for CMD.EXE. For more details on how to change these\n\
-    settings, see the section ""Command Extensions"" in CMD.EXE help.\n\
+Opciones:\n\
+    /E       Habilita las características extendidas.\n\
+    El estado predeterminado de las características extendidas lo controla\n\
+    la configuración predeterminada del Registro para CMD.EXE. Para obtener\n\
+    más información sobre cómo cambiarla, consulte la sección\n\
+    ""Extensiones de comandos"" en la ayuda de CMD.EXE.\n\
 \n\
-    When Extended Features are enabled, the following options are available:\n\
-    /C       Clear the screen before displaying a page.\n\
-    /P       Expand Form-Feed characters.\n\
-    /S       Shrink successive blank lines to a single line.\n\
-    /Tn      Expand tabs to n spaces (default: 8).\n\
+    Si las características extendidas están habilitadas, hay estas opciones:\n\
+    /C       Borra la pantalla antes de mostrar una página.\n\
+    /P       Expande los caracteres de avance de página.\n\
+    /S       Reduce varias líneas en blanco seguidas a una sola.\n\
+    /Tn      Expande las tabulaciones a n espacios (predeterminado: 8).\n\
 \n\
-    These options can be specified in the MORE environment variable.\n\
+    Estas opciones se pueden indicar en la variable de entorno MORE.\n\
 \n\
-    +n       Start displaying the first file at line n.\n\
-    files    List of files to display, separated by blanks.\n\
+    +n       Empieza a mostrar el primer archivo en la línea n.\n\
+    archivos Lista de archivos que se van a mostrar, separados por espacios.\n\
 \n\
-When Extended Features are enabled, the following commands are available\n\
-at the ""-- Continue --"" prompt:\n\
+Si las características extendidas están habilitadas, se aceptan estos\n\
+comandos en el símbolo ""-- Continuar --"":\n\
 \n\
-    P n      Display the next n lines.\n\
-    S n      Skip the next n lines.\n\
-    F        Display the next file.\n\
-    Q        Quit.\n\
-    =        Show the line number.\n\
-    ?        Show the help line.\n\
-    <Space>  Display the next page.\n\
-    <Enter>  Display the next line.\n"
+    P n       Muestra las siguientes n líneas.\n\
+    S n       Omite las siguientes n líneas.\n\
+    F         Muestra el siguiente archivo.\n\
+    Q         Sale.\n\
+    =         Muestra el número de línea.\n\
+    ?         Muestra la línea de ayuda.\n\
+    <Espacio> Muestra la página siguiente.\n\
+    <Entrar>  Muestra la línea siguiente.\n"
 
-    IDS_BAD_FLAG "Invalid argument - '%s'\n"
+    IDS_BAD_FLAG "Argumento no válido - '%s'\n"
     IDS_FILE_ACCESS "No se puede acceder al fichero %s.\n"
     IDS_CONTINUE_PROMPT  "-- Continuar%1%2%3 --%4"
     IDS_CONTINUE_PERCENT " (%d%%)"
-    IDS_CONTINUE_LINE_AT " [Line: %d]"
-    IDS_CONTINUE_OPTIONS " [Options: psfq=<Space><Enter>]"
-    IDS_CONTINUE_LINES   " Lines: "
+    IDS_CONTINUE_LINE_AT " [Línea: %d]"
+    IDS_CONTINUE_OPTIONS " [Opciones: psfq=<Espacio><Entrar>]"
+    IDS_CONTINUE_LINES   " Líneas: "
 END

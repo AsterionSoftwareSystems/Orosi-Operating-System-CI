@@ -99,7 +99,7 @@ GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath)
     TCHAR* Data;
     TCHAR szValueName[MAX_KEY_LENGTH];
     TCHAR szSubValueName[MAX_KEY_LENGTH];
-    TCHAR szSubPath[MAX_KEY_LENGTH];
+    TCHAR szSubPath[MAX_KEY_LENGTH * 2];   /* a base key plus any subkey name */
 
     if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, szBasePath, 0, KEY_READ | KEY_ENUMERATE_SUB_KEYS, &hKey) == ERROR_SUCCESS)
     {
@@ -118,7 +118,7 @@ GetDisabledAutostartEntriesFromRegistry (TCHAR * szBasePath)
                     HeapFree(GetProcessHeap(), 0, Data);
                     continue;
                 }
-                /* The base path plus a long subkey name does not fit: skip that entry */
+                /* Fits any subkey name; a longer base path would skip the entry rather than overrun */
                 if (FAILED(StringCchPrintf(szSubPath, _countof(szSubPath), _T("%s\\%s"), szBasePath, szValueName)))
                 {
                     HeapFree(GetProcessHeap(), 0, Data);

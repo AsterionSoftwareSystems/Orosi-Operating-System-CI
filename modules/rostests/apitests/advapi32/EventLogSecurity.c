@@ -62,21 +62,22 @@ TestAsAdministrator(VOID)
     HANDLE hLog;
     LPCWSTR Strings[1] = { L"forged" };
     BOOL Ret;
+    DWORD Error;
 
     /* Reading Security follows SeSecurityPrivilege: an elevated administrator holds it, a filtered one does not */
     SetLastError(0xdeadbeef);
     hLog = OpenEventLogW(NULL, L"Security");
+    Error = GetLastError();     /* before anything else can overwrite it */
     if (!TokenHoldsPrivilege(L"SeSecurityPrivilege"))
     {
         trace("This token lacks SeSecurityPrivilege (not elevated)\n");
         ok(hLog == NULL, "OpenEventLogW(Security) succeeded without SeSecurityPrivilege\n");
-        ok(GetLastError() == ERROR_PRIVILEGE_NOT_HELD, "OpenEventLogW error %lu, expected ERROR_PRIVILEGE_NOT_HELD\n",
-           GetLastError());
+        ok(Error == ERROR_PRIVILEGE_NOT_HELD, "OpenEventLogW error %lu, expected ERROR_PRIVILEGE_NOT_HELD\n", Error);
         if (hLog != NULL)
             CloseEventLog(hLog);
         return;
     }
-    ok(hLog != NULL, "OpenEventLogW(Security) with SeSecurityPrivilege failed: %lu\n", GetLastError());
+    ok(hLog != NULL, "OpenEventLogW(Security) with SeSecurityPrivilege failed: %lu\n", Error);
     if (hLog == NULL)
         return;
 

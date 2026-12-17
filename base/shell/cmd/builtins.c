@@ -92,7 +92,7 @@ const WCHAR inbuilt[][10] = {
         L"ASSOC",
         L"COLOR",
         L"FTYPE",
-        L"MORE",
+        L"", /* MORE is external (more.com), as on Windows */
         L"CHOICE",
         L"MKLINK",
         L"",
@@ -100,6 +100,7 @@ const WCHAR inbuilt[][10] = {
 };
 static const WCHAR externals[][10] = {
         L"ATTRIB",
+        L"MORE",
         L"XCOPY"
 };
 

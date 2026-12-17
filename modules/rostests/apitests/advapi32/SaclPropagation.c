@@ -76,7 +76,7 @@ ReadSacl(PCWSTR Path, SACL_STATE *State)
 }
 
 static DWORD
-SetSacl(PCWSTR Path, PCWSTR Sddl)
+SetSaclParts(PCWSTR Path, PCWSTR Sddl, SECURITY_INFORMATION Information)
 {
     PSECURITY_DESCRIPTOR Descriptor = NULL;
     PACL Sacl = NULL;
@@ -86,10 +86,16 @@ SetSacl(PCWSTR Path, PCWSTR Sddl)
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &Descriptor, NULL))
         return GetLastError();
     GetSecurityDescriptorSacl(Descriptor, &Present, &Sacl, &Defaulted);
-    Error = SetNamedSecurityInfoW((PWSTR)Path, SE_FILE_OBJECT, SACL_SECURITY_INFORMATION,
+    Error = SetNamedSecurityInfoW((PWSTR)Path, SE_FILE_OBJECT, Information,
                                   NULL, NULL, NULL, Sacl);
     LocalFree(Descriptor);
     return Error;
+}
+
+static DWORD
+SetSacl(PCWSTR Path, PCWSTR Sddl)
+{
+    return SetSaclParts(Path, Sddl, SACL_SECURITY_INFORMATION);
 }
 
 static void
@@ -209,13 +215,14 @@ START_TEST(SaclPropagation)
         ok(State.Audits == 1 && State.AuditFlags[0] == FAILED_ACCESS_ACE_FLAG,
            "explicit.txt: %lu audit ACEs, flags 0x%x\n", State.Audits, State.AuditFlags[0]);
 
-    /* A whole SACL carries a label and an audit ACE down together */
-    Error = SetSacl(s_Root, L"S:(ML;OICI;NW;;;LW)(AU;OICISA;FR;;;WD)");
+    /* SACL and LABEL information together carry an audit ACE and the label down */
+    Error = SetSaclParts(s_Root, L"S:(ML;OICI;NW;;;LW)(AU;OICISA;FR;;;WD)",
+                         SACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION);
     ok(Error == ERROR_SUCCESS, "label and audit: %lu\n", Error);
     PathOf(L"sub\\deep.txt", Path);
     if (ReadSacl(Path, &State))
         ok(State.Audits == 1 && State.Labels == 1, "deep.txt: %lu audit, %lu label ACEs\n", State.Audits, State.Labels);
 
-    SetSacl(s_Root, L"S:");
+    SetSaclParts(s_Root, L"S:", SACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION);
     DeleteTree();
 }

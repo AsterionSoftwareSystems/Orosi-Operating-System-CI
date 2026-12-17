@@ -7,6 +7,7 @@ list(APPEND SOURCE
     AclCanonical.c
     AuditPolicy.c
     ObjectAudit.c
+    EventLogSecurity.c
     AddMandatoryAce.c
     ControlServiceEx.c
     ServiceSidInfo.c

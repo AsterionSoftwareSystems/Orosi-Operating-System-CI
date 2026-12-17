@@ -401,6 +401,179 @@ void DisplayObject(const std::wstring& Name)
     g_Processed++;
 }
 
+enum class AceOperation
+{
+    Grant,
+    GrantReplace,
+    Deny,
+    Remove,
+    RemoveGrants,
+    RemoveDenies,
+};
+
+struct AceRequest
+{
+    AceOperation Operation;
+    std::vector<BYTE> Sid;
+    ACCESS_MASK Mask;
+    BYTE Flags;
+};
+
+enum class InheritanceChange
+{
+    None,
+    Enable,
+    DisableCopy,
+    DisableRemove,
+};
+
+std::vector<AceRequest> g_Requests;
+InheritanceChange g_Inheritance = InheritanceChange::None;
+
+bool IsModifying()
+{
+    return !g_Requests.empty() || g_Inheritance != InheritanceChange::None;
+}
+
+PSID SidOf(const AceRequest& Request)
+{
+    return const_cast<PSID>(static_cast<const void*>(Request.Sid.data()));
+}
+
+/* A copy of Acl holding only the ACEs Keep accepts; ClearInherited turns inherited ACEs into explicit ones */
+template <typename Predicate>
+std::vector<BYTE> FilterAcl(PACL Acl, Predicate Keep, bool ClearInherited)
+{
+    std::vector<BYTE> Buffer(Acl ? Acl->AclSize : sizeof(ACL));
+    PACL Result = reinterpret_cast<PACL>(Buffer.data());
+
+    InitializeAcl(Result, static_cast<DWORD>(Buffer.size()), Acl ? Acl->AclRevision : ACL_REVISION);
+    for (DWORD i = 0; Acl && i < Acl->AceCount; i++)
+    {
+        PACE_HEADER Header;
+
+        if (!GetAce(Acl, i, reinterpret_cast<PVOID*>(&Header)) || !Keep(Header))
+            continue;
+        if (!AddAce(Result, Acl->AclRevision, MAXDWORD, Header, Header->AceSize))
+            break;
+        if (ClearInherited)
+        {
+            PACE_HEADER Added;
+            if (GetAce(Result, Result->AceCount - 1, reinterpret_cast<PVOID*>(&Added)))
+                Added->AceFlags &= ~INHERITED_ACE;
+        }
+    }
+    return Buffer;
+}
+
+PSID AceSid(PACE_HEADER Header)
+{
+    switch (Header->AceType)
+    {
+        case ACCESS_ALLOWED_ACE_TYPE:
+            return &reinterpret_cast<PACCESS_ALLOWED_ACE>(Header)->SidStart;
+        case ACCESS_DENIED_ACE_TYPE:
+            return &reinterpret_cast<PACCESS_DENIED_ACE>(Header)->SidStart;
+        default:
+            return nullptr;
+    }
+}
+
+DWORD ApplyRequest(const AceRequest& Request, std::vector<BYTE>& Acl)
+{
+    PACL Current = reinterpret_cast<PACL>(Acl.data());
+
+    if (Request.Operation == AceOperation::RemoveGrants || Request.Operation == AceOperation::RemoveDenies)
+    {
+        BYTE Type = Request.Operation == AceOperation::RemoveGrants ? ACCESS_ALLOWED_ACE_TYPE : ACCESS_DENIED_ACE_TYPE;
+        Acl = FilterAcl(Current, [&](PACE_HEADER Header)
+        {
+            PSID Sid = AceSid(Header);
+            return !(Header->AceType == Type && Sid && EqualSid(Sid, SidOf(Request)));
+        }, false);
+        return ERROR_SUCCESS;
+    }
+
+    EXPLICIT_ACCESS_W Entry = {};
+    switch (Request.Operation)
+    {
+        case AceOperation::Grant: Entry.grfAccessMode = GRANT_ACCESS; break;
+        case AceOperation::GrantReplace: Entry.grfAccessMode = SET_ACCESS; break;
+        case AceOperation::Deny: Entry.grfAccessMode = DENY_ACCESS; break;
+        default: Entry.grfAccessMode = REVOKE_ACCESS; break;
+    }
+    Entry.grfAccessPermissions = Request.Mask;
+    Entry.grfInheritance = Request.Flags;
+    Entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    Entry.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+    Entry.Trustee.ptstrName = static_cast<LPWSTR>(SidOf(Request));
+
+    PACL NewAcl = nullptr;
+    DWORD Error = SetEntriesInAclW(1, &Entry, Current, &NewAcl);
+    if (Error != ERROR_SUCCESS)
+        return Error;
+
+    Acl.assign(reinterpret_cast<BYTE*>(NewAcl), reinterpret_cast<BYTE*>(NewAcl) + NewAcl->AclSize);
+    LocalFree(NewAcl);
+    return ERROR_SUCCESS;
+}
+
+void ModifyObject(const std::wstring& Name)
+{
+    LocalBuffer Descriptor;
+    PACL Dacl = nullptr;
+    DWORD Error = GetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT,
+                                        DACL_SECURITY_INFORMATION, nullptr, nullptr, &Dacl, nullptr,
+                                        reinterpret_cast<PSECURITY_DESCRIPTOR*>(Descriptor.Address()));
+    if (Error != ERROR_SUCCESS)
+    {
+        Fail(Name, Error);
+        return;
+    }
+
+    /* Inherited ACEs are recomputed by the system; only explicit ones are written back */
+    bool CopyInherited = g_Inheritance == InheritanceChange::DisableCopy;
+    std::vector<BYTE> Acl = FilterAcl(Dacl, [&](PACE_HEADER Header)
+    {
+        return CopyInherited || !(Header->AceFlags & INHERITED_ACE);
+    }, CopyInherited);
+
+    for (const auto& Request : g_Requests)
+    {
+        Error = ApplyRequest(Request, Acl);
+        if (Error != ERROR_SUCCESS)
+        {
+            Fail(Name, Error);
+            return;
+        }
+    }
+
+    SECURITY_INFORMATION Information = DACL_SECURITY_INFORMATION;
+    if (g_Inheritance == InheritanceChange::Enable)
+        Information |= UNPROTECTED_DACL_SECURITY_INFORMATION;
+    else if (g_Inheritance != InheritanceChange::None)
+        Information |= PROTECTED_DACL_SECURITY_INFORMATION;
+
+    Error = SetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT, Information,
+                                  nullptr, nullptr, reinterpret_cast<PACL>(Acl.data()), nullptr);
+    if (Error != ERROR_SUCCESS)
+    {
+        Fail(Name, Error);
+        return;
+    }
+    if (!g_Options.Quiet)
+        ConResPrintf(StdOut, IDS_PROCESSED_FILE, Name.c_str());
+    g_Processed++;
+}
+
+void ProcessObject(const std::wstring& Name)
+{
+    if (IsModifying())
+        ModifyObject(Name);
+    else
+        DisplayObject(Name);
+}
+
 bool HasWildcard(const std::wstring& Name)
 {
     return Name.find_first_of(L"*?") != std::wstring::npos;
@@ -438,7 +611,7 @@ void DisplayTree(const std::wstring& Directory)
         if (IsDotEntry(Data.cFileName))
             continue;
         std::wstring Child = Directory + L"\\" + Data.cFileName;
-        DisplayObject(Child);
+        ProcessObject(Child);
         if (g_Stop)
             return;
         if (ShouldDescend(Data))
@@ -463,7 +636,7 @@ bool DisplayPattern(const std::wstring& Directory, const std::wstring& Pattern)
                 if (IsDotEntry(Data.cFileName))
                     continue;
                 Matched = true;
-                DisplayObject(Directory + Data.cFileName);
+                ProcessObject(Directory + Data.cFileName);
                 if (g_Stop)
                     return true;
             } while (FindNextFileW(Find.Get(), &Data));
@@ -498,7 +671,7 @@ void Display(const std::wstring& Name)
         return;
     }
 
-    DisplayObject(Name);
+    ProcessObject(Name);
     if (g_Stop || !g_Options.Recurse)
         return;
 
@@ -521,6 +694,149 @@ void Display(const std::wstring& Name)
 bool IsSwitch(PCWSTR Argument)
 {
     return Argument[0] == L'/';
+}
+
+std::wstring Upper(std::wstring Text)
+{
+    for (auto& Char : Text)
+        Char = towupper(Char);
+    return Text;
+}
+
+/* perm: inheritance flags, then simple rights (N F M RX R W D) or a list of specific rights */
+bool ParsePermission(const std::wstring& Text, ACCESS_MASK& Mask, BYTE& Flags)
+{
+    std::wstring Perm = Upper(Text);
+    size_t Position = 0;
+    bool Rights = false;
+
+    Mask = 0;
+    Flags = 0;
+    while (Position < Perm.size() && Perm[Position] == L'(')
+    {
+        size_t Close = Perm.find(L')', Position);
+        if (Close == std::wstring::npos)
+            return false;
+        std::wstring Token = Perm.substr(Position + 1, Close - Position - 1);
+        Position = Close + 1;
+
+        if (Token == L"OI") Flags |= OBJECT_INHERIT_ACE;
+        else if (Token == L"CI") Flags |= CONTAINER_INHERIT_ACE;
+        else if (Token == L"IO") Flags |= INHERIT_ONLY_ACE;
+        else if (Token == L"NP") Flags |= NO_PROPAGATE_INHERIT_ACE;
+        else
+        {
+            size_t Start = 0;
+            for (;;)
+            {
+                size_t Comma = Token.find(L',', Start);
+                std::wstring Name = Token.substr(Start, Comma == std::wstring::npos ? Comma : Comma - Start);
+                const NamedRight* Match = nullptr;
+                for (const auto& Right : SpecificRights)
+                {
+                    if (Name == Right.Name)
+                        Match = &Right;
+                }
+                if (!Match)
+                    return false;
+                Mask |= Match->Mask;
+                if (Comma == std::wstring::npos)
+                    break;
+                Start = Comma + 1;
+            }
+            Rights = true;
+        }
+    }
+
+    static const NamedRight SimpleRights[] =
+    {
+        { L"RX", RightsReadExecute }, { L"N", 0 }, { L"F", RightsFull }, { L"M", RightsModify },
+        { L"R", RightsRead }, { L"W", RightsWrite }, { L"D", RightsDelete },
+    };
+    while (Position < Perm.size())
+    {
+        const NamedRight* Match = nullptr;
+        for (const auto& Right : SimpleRights)
+        {
+            size_t Length = wcslen(Right.Name);
+            if (!Perm.compare(Position, Length, Right.Name))
+            {
+                Match = &Right;
+                break;
+            }
+        }
+        if (!Match)
+            return false;
+        Mask |= Match->Mask;
+        Position += wcslen(Match->Name);
+        Rights = true;
+    }
+    return Rights;
+}
+
+/* A SID as *S-1-... or as an account name */
+DWORD ParseSid(const std::wstring& Text, std::vector<BYTE>& Sid)
+{
+    if (!Text.empty() && Text[0] == L'*')
+    {
+        PSID Converted = nullptr;
+        if (!ConvertStringSidToSidW(Text.c_str() + 1, &Converted))
+            return ERROR_INVALID_SID;
+        Sid.assign(static_cast<BYTE*>(Converted), static_cast<BYTE*>(Converted) + GetLengthSid(Converted));
+        LocalFree(Converted);
+        return ERROR_SUCCESS;
+    }
+
+    DWORD SidLength = 0, DomainLength = 0;
+    SID_NAME_USE Use;
+    LookupAccountNameW(nullptr, Text.c_str(), nullptr, &SidLength, nullptr, &DomainLength, &Use);
+    if (!SidLength)
+        return GetLastError() == ERROR_INSUFFICIENT_BUFFER ? ERROR_NONE_MAPPED : GetLastError();
+    std::vector<WCHAR> Domain(DomainLength + 1);
+    Sid.resize(SidLength);
+    if (!LookupAccountNameW(nullptr, Text.c_str(), Sid.data(), &SidLength, Domain.data(), &DomainLength, &Use))
+        return GetLastError();
+    return ERROR_SUCCESS;
+}
+
+/* Reads the operands of /grant, /deny or /remove; returns 0 on success, or the exit code */
+int ParseOperands(int argc, WCHAR* argv[], int& Index, AceOperation Operation, bool WithPermission)
+{
+    int First = Index + 1;
+
+    while (Index + 1 < argc && !IsSwitch(argv[Index + 1]))
+    {
+        std::wstring Operand = argv[++Index];
+        AceRequest Request = { Operation, {}, 0, 0 };
+        std::wstring Account = Operand;
+
+        if (WithPermission)
+        {
+            size_t Colon = Operand.find_last_of(L':');
+            if (Colon == std::wstring::npos || Colon == 0 ||
+                !ParsePermission(Operand.substr(Colon + 1), Request.Mask, Request.Flags))
+            {
+                ConResPrintf(StdErr, IDS_INVALID_PARAMETER, Operand.c_str());
+                return ERROR_INVALID_PARAMETER;
+            }
+            Account = Operand.substr(0, Colon);
+        }
+
+        DWORD Error = ParseSid(Account, Request.Sid);
+        if (Error != ERROR_SUCCESS)
+        {
+            PrintError(Account, Error);
+            return static_cast<int>(Error);
+        }
+        g_Requests.push_back(Request);
+    }
+
+    if (Index + 1 == First)
+    {
+        ConResPrintf(StdErr, IDS_INVALID_PARAMETER, argv[First - 1]);
+        return ERROR_INVALID_PARAMETER;
+    }
+    return 0;
 }
 
 void Usage()
@@ -564,6 +880,32 @@ int wmain(int argc, WCHAR* argv[])
             g_Options.LinkItself = true;
         else if (!_wcsicmp(Argument, L"/Q"))
             g_Options.Quiet = true;
+        else if (!_wcsicmp(Argument, L"/grant") || !_wcsicmp(Argument, L"/grant:r") ||
+                 !_wcsicmp(Argument, L"/deny"))
+        {
+            AceOperation Operation = !_wcsicmp(Argument, L"/deny") ? AceOperation::Deny :
+                                     !_wcsicmp(Argument, L"/grant") ? AceOperation::Grant :
+                                     AceOperation::GrantReplace;
+            int Result = ParseOperands(argc, argv, i, Operation, true);
+            if (Result)
+                return Result;
+        }
+        else if (!_wcsicmp(Argument, L"/remove") || !_wcsicmp(Argument, L"/remove:g") ||
+                 !_wcsicmp(Argument, L"/remove:d"))
+        {
+            AceOperation Operation = !_wcsicmp(Argument, L"/remove") ? AceOperation::Remove :
+                                     !_wcsicmp(Argument, L"/remove:g") ? AceOperation::RemoveGrants :
+                                     AceOperation::RemoveDenies;
+            int Result = ParseOperands(argc, argv, i, Operation, false);
+            if (Result)
+                return Result;
+        }
+        else if (!_wcsicmp(Argument, L"/inheritance:e") && g_Inheritance == InheritanceChange::None)
+            g_Inheritance = InheritanceChange::Enable;
+        else if (!_wcsicmp(Argument, L"/inheritance:d") && g_Inheritance == InheritanceChange::None)
+            g_Inheritance = InheritanceChange::DisableCopy;
+        else if (!_wcsicmp(Argument, L"/inheritance:r") && g_Inheritance == InheritanceChange::None)
+            g_Inheritance = InheritanceChange::DisableRemove;
         else
         {
             ConResPrintf(StdErr, IDS_INVALID_PARAMETER, Argument);

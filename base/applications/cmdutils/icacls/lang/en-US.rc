@@ -144,4 +144,5 @@ Examples:\n\
     IDS_FIRST_PARAMETER "First parameter must be a file name pattern or ""/?""\n"
     IDS_SUMMARY "Successfully processed %lu files; Failed processing %lu files\n"
     IDS_NO_PERMISSIONS " No permissions are set. All users have full control."
+    IDS_PROCESSED_FILE "processed file: %s\n"
 END

@@ -7,6 +7,7 @@ extern void func_AclCanonical(void);
 extern void func_EventLogSecurity(void);
 extern void func_AddMandatoryAce(void);
 extern void func_ControlServiceEx(void);
+extern void func_ConvertToAutoInherit(void);
 extern void func_ServiceSidInfo(void);
 extern void func_NotifyServiceManager(void);
 extern void func_CopySid(void);
@@ -105,6 +106,7 @@ const struct test winetest_testlist[] =
     { "EventLogSecurity", func_EventLogSecurity },
     { "AddMandatoryAce", func_AddMandatoryAce },
     { "ControlServiceEx", func_ControlServiceEx },
+    { "ConvertToAutoInherit", func_ConvertToAutoInherit },
     { "ServiceSidInfo", func_ServiceSidInfo },
     { "NotifyServiceManager", func_NotifyServiceManager },
     { "CopySid", func_CopySid },

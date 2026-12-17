@@ -37,7 +37,10 @@ list(APPEND SOURCE
     LogonUserNetwork.c
     LogonUserRestriction.c
     IsTextUnicode.c
+    BackupIntent.c
+    DaclProtection.c
     LabelInheritance.c
+    SetEntriesGrant.c
     LocalSystemPrivileges.c
     LockServiceDatabase.c
     LookupAccountName.c

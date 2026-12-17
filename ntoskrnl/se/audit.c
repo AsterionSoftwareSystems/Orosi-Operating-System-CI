@@ -1366,7 +1366,7 @@ SeCloseObjectAuditAlarm(
 
     /* Only handles whose open was audited (GenerateOnClose) are */
     if (!PerformAction || !SepAdtAuditingEnabled ||
-        !(SeAuditingState[AuditCategoryObjectAccess] & POLICY_AUDIT_EVENT_SUCCESS))
+        !(SeAuditingState[SEP_AUDIT_CATEGORY_OBJECT_ACCESS] & SEP_AUDIT_EVENT_SUCCESS))
     {
         return;
     }
@@ -1476,8 +1476,8 @@ SeOpenObjectAuditAlarm(
 
     /* The Object Access policy decides first: nothing is examined when it is off */
     if (!SepAdtAuditingEnabled ||
-        !(SeAuditingState[AuditCategoryObjectAccess] &
-          (AccessGranted ? POLICY_AUDIT_EVENT_SUCCESS : POLICY_AUDIT_EVENT_FAILURE)))
+        !(SeAuditingState[SEP_AUDIT_CATEGORY_OBJECT_ACCESS] &
+          (AccessGranted ? SEP_AUDIT_EVENT_SUCCESS : SEP_AUDIT_EVENT_FAILURE)))
     {
         return;
     }
@@ -1493,7 +1493,7 @@ SeOpenObjectAuditAlarm(
     if (Token == NULL)
         return;
     if (Object != NULL)
-        Mapping = &OBJECT_TO_OBJECT_HEADER(Object)->Type->TypeInfo.GenericMapping;
+        Mapping = &ObGetObjectType(Object)->TypeInfo.GenericMapping;
     Access = AccessGranted ? AccessState->PreviouslyGrantedAccess : AccessState->OriginalDesiredAccess;
 
     if (!SepAdtSaclWantsAudit(Sacl, Token, Access, AccessGranted, Mapping))

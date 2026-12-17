@@ -73,6 +73,15 @@ ElfIsSecurityLog(PLOGFILE LogFile)
     return LogFile != NULL && LogFile->LogName != NULL && !_wcsicmp(LogFile->LogName, L"Security");
 }
 
+/* The caller's token while impersonating it: opened as the caller first, since the service may run
+   as an account the caller's token DACL does not admit (svchost groups run as LocalService) */
+static BOOL
+ElfOpenClientToken(PHANDLE Token)
+{
+    return OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, FALSE, Token) ||
+           OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, Token);
+}
+
 /* Whether the RPC client's token holds a privilege (enabled or not, as Windows checks it here) */
 static BOOL
 ElfClientHasPrivilege(PCWSTR Privilege)
@@ -88,7 +97,7 @@ ElfClientHasPrivilege(PCWSTR Privilege)
     {
         return FALSE;
     }
-    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hToken))
+    if (ElfOpenClientToken(&hToken))
     {
         GetTokenInformation(hToken, TokenPrivileges, NULL, 0, &Size);
         Privileges = (Size != 0) ? HeapAlloc(GetProcessHeap(), 0, Size) : NULL;
@@ -124,7 +133,7 @@ ElfClientIsSecurityWriter(VOID)
         return FALSE;
     if (RpcImpersonateClient(NULL) == RPC_S_OK)
     {
-        if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hToken))
+        if (ElfOpenClientToken(&hToken))
         {
             if (GetTokenInformation(hToken, TokenUser, Buffer, sizeof(Buffer), &Size))
                 IsSystem = EqualSid(((PTOKEN_USER)Buffer)->User.Sid, SystemSid);

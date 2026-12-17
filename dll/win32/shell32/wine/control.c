@@ -1728,73 +1728,24 @@ Control_EnumWinProc(
     return TRUE; /* Continue enumeration */
 }
 
-/**
- * This function makes the system control applet accessible via the taskbar.
- *
- * @param applet
- * Pointer of system control applet.
- *
- * @param index
- * Number of applet in a system control library.
- */
+/* Give an applet window its icons when the applet did not set any */
 static void
-Control_ShowAppletInTaskbar(CPlApplet* applet, UINT index)
+Control_SetAppletIcons(HWND hwnd, CPlApplet* applet, UINT index)
 {
     HICON hSmallIcon;
-    ITaskbarList* pTaskbar = NULL;
 
-    /* Try to add a taskbar button only if the applet's parent window is the desktop */
-    if (GetParent(applet->hWnd) != NULL)
-    {
+    if (!SendMessageW(hwnd, WM_GETICON, ICON_BIG, 0) && applet->info[index].icon)
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG, (LPARAM)applet->info[index].icon);
+
+    if (SendMessageW(hwnd, WM_GETICON, ICON_SMALL, 0))
         return;
-    }
 
-    SetWindowTextW(applet->hWnd, applet->info[index].name);
-
-    /* Set large icon for the taskbar button */
-    if (applet->info[index].icon)
-    {
-        SendMessageW(applet->hWnd, WM_SETICON, ICON_BIG, (LPARAM)applet->info[index].icon);
-    }
-
-    /* Try loading the small icon for the taskbar button */
-    hSmallIcon = (HICON)LoadImageW(applet->hModule,
-                                   MAKEINTRESOURCEW(applet->info[index].idIcon),
-                                   IMAGE_ICON,
-                                   GetSystemMetrics(SM_CXSMICON),
-                                   GetSystemMetrics(SM_CYSMICON),
-                                   0);
+    hSmallIcon = (HICON)LoadImageW(applet->hModule, MAKEINTRESOURCEW(applet->info[index].idIcon), IMAGE_ICON,
+                                   GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
+    if (!hSmallIcon)
+        hSmallIcon = applet->info[index].icon;
     if (hSmallIcon)
-    {
-        SendMessageW(applet->hWnd, WM_SETICON, ICON_SMALL, (LPARAM)hSmallIcon);
-    }
-    else
-    {
-        if (applet->info[index].icon)
-        {
-            SendMessageW(applet->hWnd, WM_SETICON, ICON_SMALL, (LPARAM)applet->info[index].icon);
-        }
-    }
-
-    /* Add button to the taskbar */
-    ShowWindow(applet->hWnd, SW_SHOWMINNOACTIVE);
-
-    /* Activate the corresponding button in the taskbar */
-    if (!FindWindowW(L"Shell_TrayWnd", NULL))
-        return;
-    CoInitialize(NULL);
-    if (CoCreateInstance(&CLSID_TaskbarList,
-                         NULL, CLSCTX_INPROC_SERVER,
-                         &IID_ITaskbarList,
-                         (LPVOID*)&pTaskbar) == S_OK)
-    {
-        if (ITaskbarList_HrInit(pTaskbar) == S_OK)
-        {
-            ITaskbarList_ActivateTab(pTaskbar, applet->hWnd);
-        }
-        ITaskbarList_Release(pTaskbar);
-    }
-    CoUninitialize();
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hSmallIcon);
 }
 
 #endif /* __REACTOS__ */
@@ -1826,6 +1777,32 @@ static void Control_SetAppletAppId(HWND hwnd, LPCWSTR pszCpl, UINT index)
     IPropertyStore_Release(pStore);
     if (SUCCEEDED(hrCo))
         CoUninitialize();
+}
+
+/* The sheet an applet opens on the RunDLL host is the taskbar button; the host stays hidden */
+static CPlApplet *s_pHookApplet;
+static UINT s_uHookIndex;
+
+static LRESULT CALLBACK Control_CbtProc(int nCode, WPARAM wParam, LPARAM lParam)
+{
+    HWND hwnd = (HWND)wParam;
+
+    if (s_pHookApplet && nCode == HCBT_CREATEWND)
+    {
+        LPCREATESTRUCTW pcs = ((LPCBT_CREATEWNDW)lParam)->lpcs;
+
+        if (!(pcs->style & WS_CHILD) && pcs->hwndParent == s_pHookApplet->hWnd)
+        {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_APPWINDOW);
+            Control_SetAppletAppId(hwnd, s_pHookApplet->cmd, s_uHookIndex);
+        }
+    }
+    else if (s_pHookApplet && nCode == HCBT_ACTIVATE && !(GetWindowLongW(hwnd, GWL_STYLE) & WS_CHILD) &&
+             GetWindow(hwnd, GW_OWNER) == s_pHookApplet->hWnd)
+    {
+        Control_SetAppletIcons(hwnd, s_pHookApplet, s_uHookIndex);
+    }
+    return CallNextHookEx(NULL, nCode, wParam, lParam);
 }
 #endif
 
@@ -2075,6 +2052,7 @@ static	void	Control_DoLaunch(CPanel* panel, HWND hWnd, LPCWSTR wszCmd)
         ATOM aCPLName;
         ATOM aCPLFlags;
         ATOM aCPLPath;
+        HHOOK hCbtHook = NULL;
         AppDlgFindData findData;
         
         /* we've been given a textual parameter (or none at all) */
@@ -2128,14 +2106,25 @@ static	void	Control_DoLaunch(CPanel* panel, HWND hWnd, LPCWSTR wszCmd)
             {
                 SetPropW(applet->hWnd, (LPTSTR)MAKEINTATOM(aCPLName), (HANDLE)MAKEINTATOM(aCPLPath));
                 SetPropW(applet->hWnd, (LPTSTR)MAKEINTATOM(aCPLFlags), UlongToHandle(sp + 1));
-                Control_SetAppletAppId(applet->hWnd, applet->cmd, sp);
-                Control_ShowAppletInTaskbar(applet, sp);
+                if (GetParent(applet->hWnd) == NULL)
+                {
+                    s_pHookApplet = applet;
+                    s_uHookIndex = sp;
+                    hCbtHook = SetWindowsHookExW(WH_CBT, Control_CbtProc, NULL, GetCurrentThreadId());
+                }
 
                 if (extraPmts[0] == L'\0' ||
                     !applet->proc(applet->hWnd, CPL_STARTWPARMSW, sp, (LPARAM)extraPmts))
                 {
                     applet->proc(applet->hWnd, CPL_DBLCLK, sp, applet->info[sp].data);
                 }
+
+                if (hCbtHook)
+                {
+                    UnhookWindowsHookEx(hCbtHook);
+                    hCbtHook = NULL;
+                }
+                s_pHookApplet = NULL;
 
                 RemovePropW(applet->hWnd, applet->cmd);
                 GlobalDeleteAtom(aCPLPath);

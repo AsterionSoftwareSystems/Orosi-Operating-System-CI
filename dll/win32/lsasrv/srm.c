@@ -229,7 +229,8 @@ LsapAdtWriteLog(
     if (LsapAdtQueued >= LSAP_ADT_MAX_QUEUED)
     {
         /* Logged at 1, 2, 4, 8... drops so a flood stays visible without flooding the debug log */
-        if (!(++LsapAdtDropped & (LsapAdtDropped - 1)))
+        LsapAdtDropped++;
+        if (!(LsapAdtDropped & (LsapAdtDropped - 1)))
             ERR("Audit queue full: %lu records dropped\n", LsapAdtDropped);
         LeaveCriticalSection(&LsapAdtLock);
         return;

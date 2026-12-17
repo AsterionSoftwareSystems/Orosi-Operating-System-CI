@@ -30,7 +30,7 @@ GetCurrentUserSid(
     _Inout_ PDWORD SidLen)
 {
     HANDLE Token;
-    TOKEN_USER User;
+    PTOKEN_USER User;
     DWORD Len;
     BOOL Ok = FALSE;
 
@@ -40,11 +40,19 @@ GetCurrentUserSid(
             return FALSE;
     }
 
-    Len = sizeof(User);
-    if (GetTokenInformation(Token, TokenUser, &User, sizeof(User), &Len) &&
-        *SidLen >= GetLengthSid(User.User.Sid))
+    if (!GetTokenInformation(Token, TokenUser, NULL, 0, &Len) &&
+        GetLastError() == ERROR_INSUFFICIENT_BUFFER)
     {
-        Ok = CopySid(*SidLen, Sid, User.User.Sid) != 0;
+        User = (PTOKEN_USER)LocalAlloc(LMEM_FIXED, Len);
+        if (User != NULL)
+        {
+            if (GetTokenInformation(Token, TokenUser, User, Len, &Len) &&
+                *SidLen >= GetLengthSid(User->User.Sid))
+            {
+                Ok = CopySid(*SidLen, Sid, User->User.Sid) != 0;
+            }
+            LocalFree(User);
+        }
     }
     CloseHandle(Token);
     return Ok;

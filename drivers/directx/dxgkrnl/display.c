@@ -74,12 +74,39 @@
  * when EngpRegisterGraphicsDevice processes the DEVICEMAP\VIDEO entry.
  */
 PDEVICE_OBJECT g_DisplayDeviceObject = NULL;
-
-/*
- * Back-pointer to the adapter that owns this display device.
- * Set during DxgkDisplayRegister, cleared during DxgkDisplayUnregister.
- */
+/* Back-pointer to the adapter that owns this display device.
+   Set during DxgkDisplayRegister, cleared during DxgkDisplayUnregister. */
 static PDXGKRNL_ADAPTER g_DisplayAdapter = NULL;
+/* A bridge is recognised by its extension markers, never by list
+   membership: the I/O manager keeps the object alive while handles
+   are open, and at teardown only ->Adapter is cleared.  An adapter FDO
+   extension starts with its MiniportContext pointer and can never equal
+   both bridge markers. */
+BOOLEAN
+DxgkDisplayIsBridgeDevice(
+    _In_ PDEVICE_OBJECT DeviceObject)
+{
+    PDXGK_DISPLAY_BRIDGE_EXT Ext;
+
+    if (DeviceObject == NULL ||
+        DeviceObject->DeviceType != FILE_DEVICE_VIDEO ||
+        DeviceObject->DeviceExtension == NULL)
+    {
+        return FALSE;
+    }
+
+    Ext = (PDXGK_DISPLAY_BRIDGE_EXT)DeviceObject->DeviceExtension;
+    return Ext->Signature == DXGK_DISPLAY_BRIDGE_SIGNATURE &&
+           Ext->Creator == DXGK_DISPLAY_BRIDGE_CREATOR;
+}
+static VOID
+DxgkpDisplayDeleteBridgeDevice(
+    _Inout_ PDEVICE_OBJECT DeviceObject)
+{
+    ((PDXGK_DISPLAY_BRIDGE_EXT)DeviceObject->DeviceExtension)->Adapter = NULL;
+    IoDeleteDevice(DeviceObject);
+}
+
 
 static KSPIN_LOCK g_DisplayDetachLock;
 static PVOID g_DisplayDetachedFb;
@@ -235,13 +262,18 @@ DxgkpDisplayPublishInitialMode(
     ULONG Values[RTL_NUMBER_OF(Names)];
     ULONG SavedWidth, SavedHeight;
     BOOLEAN Preferred, Listed;
+    BOOLEAN Secondary = (Adapter->DisplayDeviceObject != NULL);
+    ULONG DeviceNumber = Secondary ? Adapter->DisplayDeviceNumber
+                                   : g_DisplayDeviceNumber;
+    BOOLEAN ModePending = Secondary ? Adapter->DisplayInitialModePending
+                                    : g_DisplayInitialModePending;
 
-    if (g_DisplayAdapter != Adapter || !g_DisplayInitialModePending ||
+    if ((g_DisplayAdapter != Adapter && !Secondary) || !ModePending ||
         (!Adapter->VidPnCommitted && !Adapter->HeadlessDesktop))
         return;
     RtlStringCchPrintfW(KeyBuffer, RTL_NUMBER_OF(KeyBuffer),
                         L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\dxgkrnl\\Device%lu",
-                        g_DisplayDeviceNumber);
+                        DeviceNumber);
     RtlInitUnicodeString(&KeyName, KeyBuffer);
     InitializeObjectAttributes(&Attributes, &KeyName, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
     Status = ZwOpenKey(&Key, KEY_QUERY_VALUE | KEY_SET_VALUE, &Attributes);
@@ -252,7 +284,8 @@ DxgkpDisplayPublishInitialMode(
         if (!DxgkpRegReadDisplaySettings(Key, &SavedWidth, &SavedHeight))
         {
             ZwClose(Key);
-            g_DisplayInitialModePending = FALSE;
+            if (Secondary) Adapter->DisplayInitialModePending = FALSE;
+            else g_DisplayInitialModePending = FALSE;
             return;
         }
         if (!DxgkVidPnIsDisplayModeListed(Adapter, SavedWidth, SavedHeight, &Listed))
@@ -263,7 +296,8 @@ DxgkpDisplayPublishInitialMode(
         if (Listed)
         {
             ZwClose(Key);
-            g_DisplayInitialModePending = FALSE;
+            if (Secondary) Adapter->DisplayInitialModePending = FALSE;
+            else g_DisplayInitialModePending = FALSE;
             return;
         }
     }
@@ -296,7 +330,10 @@ DxgkpDisplayPublishInitialMode(
     }
     ZwClose(Key);
     if (NT_SUCCESS(Status) && Adapter->VidPnCommitted && (Preferred || !g_DisplaySettingsSeeded))
-        g_DisplayInitialModePending = FALSE;
+    {
+        if (Secondary) Adapter->DisplayInitialModePending = FALSE;
+        else g_DisplayInitialModePending = FALSE;
+    }
 }
 
 static VOID
@@ -4570,11 +4607,28 @@ DxgkpDisplayDispatch(
     _In_ PDEVICE_OBJECT DeviceObject,
     _In_ PIRP           Irp)
 {
+    /* Multi-display: the adapter served by THIS bridge device.  A torn-down
+       secondary bridge must fail, never fall back to the primary. */
+    PDXGKRNL_ADAPTER Adapter =
+        (DeviceObject != NULL && DxgkDisplayIsBridgeDevice(DeviceObject))
+            ? ((PDXGK_DISPLAY_BRIDGE_EXT)DeviceObject->DeviceExtension)->Adapter
+            : NULL;
+    if (Adapter == NULL)
+    {
+        /* Primary falls through even with a NULL adapter (detached
+           desktop); only a non-primary bridge with none fails. */
+        if (DeviceObject == g_DisplayDeviceObject)
+            Adapter = g_DisplayAdapter;
+        else
+        {
+            Irp->IoStatus.Status = STATUS_DEVICE_DOES_NOT_EXIST;
+            IoCompleteRequest(Irp, IO_NO_INCREMENT);
+            return STATUS_DEVICE_DOES_NOT_EXIST;
+        }
+    }
     PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
     NTSTATUS           Status = STATUS_NOT_SUPPORTED;
     ULONG              BytesReturned = 0;
-
-    UNREFERENCED_PARAMETER(DeviceObject);
 
     switch (Stack->Parameters.DeviceIoControl.IoControlCode)
     {
@@ -4595,14 +4649,21 @@ DxgkpDisplayDispatch(
                 Stack->Parameters.DeviceIoControl.OutputBufferLength >= sizeof(VIDEO_WIN32K_CALLBACKS))
             {
                 /* Return the physical device object for PnP queries */
-                if (g_DisplayAdapter != NULL)
-                    Callbacks->pPhysDeviceObject = g_DisplayAdapter->PhysicalDeviceObject;
+                if (Adapter != NULL)
+                    Callbacks->pPhysDeviceObject = Adapter->PhysicalDeviceObject;
                 else
                     Callbacks->pPhysDeviceObject = NULL;
 
                 Callbacks->bACPI = FALSE;
                 Callbacks->DualviewFlags = 0;
-                if (Irp->RequestorMode == KernelMode && Callbacks->Callout != NULL)
+                /* The single win32k callback slot stays with the primary
+                   bridge until callback demux lands; a secondary bridge
+                   still reports its PDO but must not steal the callout. */
+                const BOOLEAN IsSecondaryBridge =
+                    (Adapter != NULL && Adapter->DisplayDeviceObject != NULL);
+
+                if (!IsSecondaryBridge &&
+                    Irp->RequestorMode == KernelMode && Callbacks->Callout != NULL)
                 {
                     PEPROCESS Process = IoGetCurrentProcess();
                     PEPROCESS Previous;
@@ -4645,7 +4706,7 @@ DxgkpDisplayDispatch(
             {
                 PVIDEO_MONITOR_DEVICE MonArray;
 
-                Status = DxgkpEnumMonitorPdos(g_DisplayAdapter, &MonArray);
+                Status = DxgkpEnumMonitorPdos(Adapter, &MonArray);
                 if (NT_SUCCESS(Status))
                 {
                     *(PVIDEO_MONITOR_DEVICE *)Irp->AssociatedIrp.SystemBuffer = MonArray;
@@ -4670,15 +4731,15 @@ DxgkpDisplayDispatch(
                 Stack->Parameters.DeviceIoControl.OutputBufferLength >= sizeof(VIDEO_NUM_MODES))
             {
                 Status = STATUS_NOT_SUPPORTED;
-                if (g_DisplayAdapter != NULL &&
-                    g_DisplayAdapter->MiniportContext != NULL &&
-                    (!g_DisplayAdapter->MiniportContext->IsBasicDisplayFallback ||
-                     g_DisplayAdapter->MiniportContext->BasicDisplayNegotiatesModes))
+                if (Adapter != NULL &&
+                    Adapter->MiniportContext != NULL &&
+                    (!Adapter->MiniportContext->IsBasicDisplayFallback ||
+                     Adapter->MiniportContext->BasicDisplayNegotiatesModes))
                 {
-                    DxgkVidPnDestroyDisplayModeCache(g_DisplayAdapter);
-                    Status = DxgkVidPnQueryVideoModes(g_DisplayAdapter, NULL, 0, &NumModes->NumModes, FALSE);
-                    if (!NT_SUCCESS(Status) && !g_DisplayAdapter->MiniportContext->IsDisplayOnlyDriver &&
-                        !DxgkResetHoldsMiniport(g_DisplayAdapter))
+                    DxgkVidPnDestroyDisplayModeCache(Adapter);
+                    Status = DxgkVidPnQueryVideoModes(Adapter, NULL, 0, &NumModes->NumModes, FALSE);
+                    if (!NT_SUCCESS(Status) && !Adapter->MiniportContext->IsDisplayOnlyDriver &&
+                        !DxgkResetHoldsMiniport(Adapter))
                         break;
                 }
                 if (!NT_SUCCESS(Status))
@@ -4709,35 +4770,35 @@ DxgkpDisplayDispatch(
             if (ModeInfo != NULL &&
                 Stack->Parameters.DeviceIoControl.OutputBufferLength >= sizeof(VIDEO_MODE_INFORMATION))
             {
-                if (g_DisplayAdapter != NULL &&
-                    g_DisplayAdapter->MiniportContext != NULL &&
-                    (!g_DisplayAdapter->MiniportContext->IsBasicDisplayFallback ||
-                     g_DisplayAdapter->MiniportContext->BasicDisplayNegotiatesModes))
+                if (Adapter != NULL &&
+                    Adapter->MiniportContext != NULL &&
+                    (!Adapter->MiniportContext->IsBasicDisplayFallback ||
+                     Adapter->MiniportContext->BasicDisplayNegotiatesModes))
                 {
                     ULONG ModeCount;
 
-                    Status = DxgkVidPnQueryVideoModes(g_DisplayAdapter, ModeInfo,
+                    Status = DxgkVidPnQueryVideoModes(Adapter, ModeInfo,
                                 Stack->Parameters.DeviceIoControl.OutputBufferLength / sizeof(*ModeInfo),
                                 &ModeCount, Stack->Parameters.DeviceIoControl.IoControlCode == IOCTL_VIDEO_QUERY_CURRENT_MODE);
                     if (NT_SUCCESS(Status))
                         BytesReturned = ModeCount * sizeof(*ModeInfo);
                     if (NT_SUCCESS(Status) ||
-                        (!g_DisplayAdapter->MiniportContext->IsDisplayOnlyDriver && !DxgkResetHoldsMiniport(g_DisplayAdapter)))
+                        (!Adapter->MiniportContext->IsDisplayOnlyDriver && !DxgkResetHoldsMiniport(Adapter)))
                         break;
                 }
-                DxgkpSnapshotCommittedDisplayState(g_DisplayAdapter, &CommittedWidth, &CommittedHeight, NULL);
+                DxgkpSnapshotCommittedDisplayState(Adapter, &CommittedWidth, &CommittedHeight, NULL);
                 RtlZeroMemory(ModeInfo, sizeof(VIDEO_MODE_INFORMATION));
 
                 ModeInfo->Length = sizeof(VIDEO_MODE_INFORMATION);
                 ModeInfo->ModeIndex = 0;
                 ModeInfo->VisScreenWidth = CommittedWidth != 0 ?
                                            CommittedWidth :
-                                           (g_DisplayAdapter && g_DisplayAdapter->PostDisplayWidth) ?
-                                           g_DisplayAdapter->PostDisplayWidth : 1024;
+                                           (Adapter && Adapter->PostDisplayWidth) ?
+                                           Adapter->PostDisplayWidth : 1024;
                 ModeInfo->VisScreenHeight = CommittedHeight != 0 ?
                                             CommittedHeight :
-                                            (g_DisplayAdapter && g_DisplayAdapter->PostDisplayHeight) ?
-                                            g_DisplayAdapter->PostDisplayHeight : 768;
+                                            (Adapter && Adapter->PostDisplayHeight) ?
+                                            Adapter->PostDisplayHeight : 768;
                 ModeInfo->ScreenStride = ModeInfo->VisScreenWidth * 4;
                 ModeInfo->NumberOfPlanes = 1;
                 ModeInfo->BitsPerPlane = 32;
@@ -4775,7 +4836,7 @@ DxgkpDisplayDispatch(
                 Status = STATUS_BUFFER_TOO_SMALL;
                 break;
             }
-            Status = DxgkVidPnSetVideoMode(g_DisplayAdapter, Mode->RequestedMode);
+            Status = DxgkVidPnSetVideoMode(Adapter, Mode->RequestedMode);
             break;
         }
 
@@ -4825,23 +4886,23 @@ DxgkpDisplayDispatch(
                     break;
                 }
 
-                if (g_DisplayAdapter == NULL)
+                if (Adapter == NULL)
                 {
                     Status = STATUS_DEVICE_NOT_READY;
                     break;
                 }
 
-                if (g_DisplayAdapter->MiniportContext != NULL &&
-                    !g_DisplayAdapter->MiniportContext->IsDisplayOnlyDriver)
+                if (Adapter->MiniportContext != NULL &&
+                    !Adapter->MiniportContext->IsDisplayOnlyDriver)
                 {
                     Status = DxgkpEnsureSharedDisplaySurfaces(
-                                 g_DisplayAdapter,
+                                 Adapter,
                                  0);
                     if (!NT_SUCCESS(Status))
                         break;
                 }
 
-                Status = DxgkpAcquireSharedSurfaceSnapshot(g_DisplayAdapter, &SharedSurface);
+                Status = DxgkpAcquireSharedSurfaceSnapshot(Adapter, &SharedSurface);
                 if (!NT_SUCCESS(Status))
                     break;
                 Width = SharedSurface.CommittedWidth != 0 ? SharedSurface.CommittedWidth : 1024;
@@ -4889,40 +4950,40 @@ DxgkpDisplayDispatch(
                         Status = STATUS_INVALID_BUFFER_SIZE;
                         break;
                     }
-                    InterlockedIncrement(&g_DisplayAdapter->ShadowFbMapCount);
+                    InterlockedIncrement(&Adapter->ShadowFbMapCount);
                 }
                 else
                 {
                     DxgkpReleaseSharedSurfaceSnapshot(&SharedSurface);
                     SnapshotHeld = FALSE;
-                    DxgkpStopPresentTimer(g_DisplayAdapter);
-                    (VOID)KeWaitForSingleObject(&g_DisplayAdapter->SharedPrimaryMutex, Executive, KernelMode, FALSE, NULL);
-                    DxgkpBeginSharedSurfaceMutationLocked(g_DisplayAdapter);
-                    if (g_DisplayAdapter->ShadowFbPoolOwned)
+                    DxgkpStopPresentTimer(Adapter);
+                    (VOID)KeWaitForSingleObject(&Adapter->SharedPrimaryMutex, Executive, KernelMode, FALSE, NULL);
+                    DxgkpBeginSharedSurfaceMutationLocked(Adapter);
+                    if (Adapter->ShadowFbPoolOwned)
                     {
-                        if (g_DisplayAdapter->ShadowFbMapCount > 0)
+                        if (Adapter->ShadowFbMapCount > 0)
                         {
-                            OldFb = g_DisplayAdapter->RetiredShadowFb;
-                            g_DisplayAdapter->RetiredShadowFb = g_DisplayAdapter->ShadowFb;
+                            OldFb = Adapter->RetiredShadowFb;
+                            Adapter->RetiredShadowFb = Adapter->ShadowFb;
                         }
                         else
                         {
-                            OldFb = g_DisplayAdapter->ShadowFb;
+                            OldFb = Adapter->ShadowFb;
                         }
                     }
-                    g_DisplayAdapter->ShadowFb = FbVa;
-                    g_DisplayAdapter->ShadowFbPitch = Width * 4;
-                    g_DisplayAdapter->ShadowFbSize = FbSize;
-                    g_DisplayAdapter->ShadowFbPoolOwned = TRUE;
-                    g_DisplayAdapter->ShadowFbMapCount = 1;
-                    DxgkpEndSharedSurfaceMutationLocked(g_DisplayAdapter);
-                    KeReleaseMutex(&g_DisplayAdapter->SharedPrimaryMutex, FALSE);
+                    Adapter->ShadowFb = FbVa;
+                    Adapter->ShadowFbPitch = Width * 4;
+                    Adapter->ShadowFbSize = FbSize;
+                    Adapter->ShadowFbPoolOwned = TRUE;
+                    Adapter->ShadowFbMapCount = 1;
+                    DxgkpEndSharedSurfaceMutationLocked(Adapter);
+                    KeReleaseMutex(&Adapter->SharedPrimaryMutex, FALSE);
                     if (OldFb != NULL)
                         ExFreePoolWithTag(OldFb, TAG_DXGK_DISPLAY);
                 }
 
                 if (StartTimer)
-                    DxgkpStartPresentTimer(g_DisplayAdapter);
+                    DxgkpStartPresentTimer(Adapter);
 
                 MemoryInfo->VideoRamBase = FbVa;
                 MemoryInfo->VideoRamLength = FbSize;
@@ -4957,56 +5018,56 @@ DxgkpDisplayDispatch(
                 Status = STATUS_SUCCESS;
                 break;
             }
-            if (g_DisplayAdapter != NULL)
+            if (Adapter != NULL)
             {
                 PVOID OldFb = NULL;
                 BOOLEAN LastMapping = FALSE;
 
-                (VOID)KeWaitForSingleObject(&g_DisplayAdapter->SharedPrimaryMutex, Executive, KernelMode, FALSE, NULL);
-                if (RequestedVa != NULL && RequestedVa == g_DisplayAdapter->RetiredShadowFb)
+                (VOID)KeWaitForSingleObject(&Adapter->SharedPrimaryMutex, Executive, KernelMode, FALSE, NULL);
+                if (RequestedVa != NULL && RequestedVa == Adapter->RetiredShadowFb)
                 {
-                    OldFb = g_DisplayAdapter->RetiredShadowFb;
-                    g_DisplayAdapter->RetiredShadowFb = NULL;
+                    OldFb = Adapter->RetiredShadowFb;
+                    Adapter->RetiredShadowFb = NULL;
                 }
-                else if (RequestedVa != NULL && RequestedVa == g_DisplayAdapter->RetiredShadowAllocationFb)
+                else if (RequestedVa != NULL && RequestedVa == Adapter->RetiredShadowAllocationFb)
                 {
-                    DxgkpBeginSharedSurfaceMutationLocked(g_DisplayAdapter);
-                    DxgkpDestroyRetiredShadowLocked(g_DisplayAdapter);
-                    DxgkpEndSharedSurfaceMutationLocked(g_DisplayAdapter);
+                    DxgkpBeginSharedSurfaceMutationLocked(Adapter);
+                    DxgkpDestroyRetiredShadowLocked(Adapter);
+                    DxgkpEndSharedSurfaceMutationLocked(Adapter);
                 }
-                else if (!g_DisplayAdapter->ShadowFbPoolOwned &&
+                else if (!Adapter->ShadowFbPoolOwned &&
                          RequestedVa != NULL &&
-                         RequestedVa == g_DisplayAdapter->ShadowFb &&
-                         g_DisplayAdapter->ShadowFbMapCount > 0)
+                         RequestedVa == Adapter->ShadowFb &&
+                         Adapter->ShadowFbMapCount > 0)
                 {
-                    InterlockedDecrement(&g_DisplayAdapter->ShadowFbMapCount);
+                    InterlockedDecrement(&Adapter->ShadowFbMapCount);
                 }
-                else if (g_DisplayAdapter->ShadowFbPoolOwned &&
-                         (RequestedVa == NULL || RequestedVa == g_DisplayAdapter->ShadowFb))
+                else if (Adapter->ShadowFbPoolOwned &&
+                         (RequestedVa == NULL || RequestedVa == Adapter->ShadowFb))
                 {
-                    if (g_DisplayAdapter->ShadowFbMapCount > 1)
-                        g_DisplayAdapter->ShadowFbMapCount--;
+                    if (Adapter->ShadowFbMapCount > 1)
+                        Adapter->ShadowFbMapCount--;
                     else
                         LastMapping = TRUE;
                 }
-                KeReleaseMutex(&g_DisplayAdapter->SharedPrimaryMutex, FALSE);
+                KeReleaseMutex(&Adapter->SharedPrimaryMutex, FALSE);
 
                 if (LastMapping)
                 {
-                    DxgkpStopPresentTimer(g_DisplayAdapter);
-                    (VOID)KeWaitForSingleObject(&g_DisplayAdapter->SharedPrimaryMutex, Executive, KernelMode, FALSE, NULL);
-                    DxgkpBeginSharedSurfaceMutationLocked(g_DisplayAdapter);
-                    if (g_DisplayAdapter->ShadowFbPoolOwned)
+                    DxgkpStopPresentTimer(Adapter);
+                    (VOID)KeWaitForSingleObject(&Adapter->SharedPrimaryMutex, Executive, KernelMode, FALSE, NULL);
+                    DxgkpBeginSharedSurfaceMutationLocked(Adapter);
+                    if (Adapter->ShadowFbPoolOwned)
                     {
-                        OldFb = g_DisplayAdapter->ShadowFb;
-                        g_DisplayAdapter->ShadowFb = NULL;
-                        g_DisplayAdapter->ShadowFbPitch = 0;
-                        g_DisplayAdapter->ShadowFbSize = 0;
-                        g_DisplayAdapter->ShadowFbPoolOwned = FALSE;
-                        g_DisplayAdapter->ShadowFbMapCount = 0;
+                        OldFb = Adapter->ShadowFb;
+                        Adapter->ShadowFb = NULL;
+                        Adapter->ShadowFbPitch = 0;
+                        Adapter->ShadowFbSize = 0;
+                        Adapter->ShadowFbPoolOwned = FALSE;
+                        Adapter->ShadowFbMapCount = 0;
                     }
-                    DxgkpEndSharedSurfaceMutationLocked(g_DisplayAdapter);
-                    KeReleaseMutex(&g_DisplayAdapter->SharedPrimaryMutex, FALSE);
+                    DxgkpEndSharedSurfaceMutationLocked(Adapter);
+                    KeReleaseMutex(&Adapter->SharedPrimaryMutex, FALSE);
                 }
                 if (OldFb != NULL)
                     ExFreePoolWithTag(OldFb, TAG_DXGK_DISPLAY);
@@ -5043,8 +5104,8 @@ DxgkpDisplayDispatch(
                 break;
             }
 
-            if (g_DisplayAdapter == NULL ||
-                InterlockedCompareExchange(&g_DisplayAdapter->SharedSurfaceAvailable, 0, 0) == 0)
+            if (Adapter == NULL ||
+                InterlockedCompareExchange(&Adapter->SharedSurfaceAvailable, 0, 0) == 0)
             {
                 Status = STATUS_DEVICE_NOT_READY;
                 break;
@@ -5106,7 +5167,7 @@ DxgkpDisplayDispatch(
              * therefore no longer held behind the miniport's scan-out copy. */
             if (Flags & DXGK_PRESENT_DIRTY_FLUSH)
             {
-                Status = DxgkpPresentSourceRects(g_DisplayAdapter,
+                Status = DxgkpPresentSourceRects(Adapter,
                                                  Source,
                                                  SourcePitch,
                                                  SourceSize,
@@ -5152,7 +5213,7 @@ DxgkpDisplayDispatch(
                 Status = STATUS_BUFFER_TOO_SMALL;
                 break;
             }
-            if (g_DisplayAdapter == NULL)
+            if (Adapter == NULL)
             {
                 Status = STATUS_DEVICE_NOT_READY;
                 break;
@@ -5166,7 +5227,7 @@ DxgkpDisplayDispatch(
             Stats->PresentCalls = (ULONG)InterlockedCompareExchange(&g_PresentCallCount, 0, 0);
             Stats->PresentTotalUs = (ULONGLONG)InterlockedCompareExchange64(&g_PresentCallTotalUs, 0, 0);
             Stats->PresentMaxUs = (ULONGLONG)InterlockedCompareExchange64(&g_PresentCallMaxUs, 0, 0);
-            Stats->HardwarePointerSupported = g_DisplayAdapter->PointerHwSupported ? 1 : 0;
+            Stats->HardwarePointerSupported = Adapter->PointerHwSupported ? 1 : 0;
             Stats->PointerShapeCalls = (ULONG)InterlockedCompareExchange(&g_PointerShapeCallCount, 0, 0);
             Stats->PointerPositionCalls = (ULONG)InterlockedCompareExchange(&g_PointerPositionCallCount, 0, 0);
             Stats->PointerFailures = (ULONG)InterlockedCompareExchange(&g_PointerFailureCount, 0, 0);
@@ -5186,11 +5247,11 @@ DxgkpDisplayDispatch(
                      Stack->Parameters.DeviceIoControl.InputBufferLength != sizeof(*Capture) ||
                      Stack->Parameters.DeviceIoControl.OutputBufferLength < sizeof(*Capture))
                 Status = STATUS_BUFFER_TOO_SMALL;
-            else if (g_DisplayAdapter == NULL)
+            else if (Adapter == NULL)
                 Status = STATUS_DEVICE_NOT_READY;
             else
             {
-                Status = DxgkpCaptureDesktop(g_DisplayAdapter, Capture);
+                Status = DxgkpCaptureDesktop(Adapter, Capture);
                 if (NT_SUCCESS(Status))
                     BytesReturned = sizeof(*Capture);
             }
@@ -5214,13 +5275,13 @@ DxgkpDisplayDispatch(
                 Status = STATUS_BUFFER_TOO_SMALL;
                 break;
             }
-            if (g_DisplayAdapter == NULL)
+            if (Adapter == NULL)
             {
                 Status = STATUS_DEVICE_NOT_READY;
                 break;
             }
 
-            Status = DxgkCreateRedirectionSurface(g_DisplayAdapter, NULL, Create);
+            Status = DxgkCreateRedirectionSurface(Adapter, NULL, Create);
             if (NT_SUCCESS(Status))
                 BytesReturned = sizeof(*Create);
             break;
@@ -5242,13 +5303,13 @@ DxgkpDisplayDispatch(
                 Status = STATUS_BUFFER_TOO_SMALL;
                 break;
             }
-            if (g_DisplayAdapter == NULL)
+            if (Adapter == NULL)
             {
                 Status = STATUS_DEVICE_NOT_READY;
                 break;
             }
 
-            Status = DxgkDestroyRedirectionSurface(g_DisplayAdapter, Destroy);
+            Status = DxgkDestroyRedirectionSurface(Adapter, Destroy);
             break;
         }
 
@@ -5271,14 +5332,14 @@ DxgkpDisplayDispatch(
                 Status = STATUS_INFO_LENGTH_MISMATCH;
                 break;
             }
-            if (g_DisplayAdapter == NULL)
+            if (Adapter == NULL)
             {
                 Status = STATUS_DEVICE_NOT_READY;
                 break;
             }
 
             Status = DxgkAssociateRedirectionSurface(
-                         g_DisplayAdapter, Associate);
+                         Adapter, Associate);
             break;
         }
 
@@ -5302,14 +5363,14 @@ DxgkpDisplayDispatch(
                 Status = STATUS_INFO_LENGTH_MISMATCH;
                 break;
             }
-            if (g_DisplayAdapter == NULL)
+            if (Adapter == NULL)
             {
                 Status = STATUS_DEVICE_NOT_READY;
                 break;
             }
 
             Status = DxgkSynchronizeRedirectionSurfaces(
-                         g_DisplayAdapter, Sync, InputLength);
+                         Adapter, Sync, InputLength);
             if (NT_SUCCESS(Status))
                 BytesReturned = Sync->StructSize;
             break;
@@ -5324,7 +5385,7 @@ DxgkpDisplayDispatch(
             ULONG InLen = Stack->Parameters.DeviceIoControl.InputBufferLength;
             ULONG OutLen = Stack->Parameters.DeviceIoControl.OutputBufferLength;
             ULONG BufferBytes = (InLen > OutLen) ? InLen : OutLen;
-            PDXGKRNL_ADAPTER EscapeAdapter = g_DisplayAdapter;
+            PDXGKRNL_ADAPTER EscapeAdapter = Adapter;
             DXGKARG_ESCAPE EscapeArgs;
 
             if (Irp->RequestorMode != KernelMode)
@@ -5391,12 +5452,12 @@ DxgkpDisplayDispatch(
         {
             DXGKRNL_TRACE("DxgkpDisplayDispatch: IOCTL_VIDEO_ENABLE_POINTER\n");
             Status = STATUS_SUCCESS;
-            if (g_DisplayAdapter != NULL &&
-                DxgkpPointerBridgeSupported(g_DisplayAdapter) &&
-                g_DisplayAdapter->PointerShapeValid)
+            if (Adapter != NULL &&
+                DxgkpPointerBridgeSupported(Adapter) &&
+                Adapter->PointerShapeValid)
             {
-                g_DisplayAdapter->PointerVisible = TRUE;
-                Status = DxgkpPointerBridgeSetPosition(g_DisplayAdapter);
+                Adapter->PointerVisible = TRUE;
+                Status = DxgkpPointerBridgeSetPosition(Adapter);
             }
             break;
         }
@@ -5405,12 +5466,12 @@ DxgkpDisplayDispatch(
         {
             DXGKRNL_TRACE("DxgkpDisplayDispatch: IOCTL_VIDEO_DISABLE_POINTER\n");
             Status = STATUS_SUCCESS;
-            if (g_DisplayAdapter != NULL &&
-                DxgkpPointerBridgeSupported(g_DisplayAdapter) &&
-                g_DisplayAdapter->PointerVisible)
+            if (Adapter != NULL &&
+                DxgkpPointerBridgeSupported(Adapter) &&
+                Adapter->PointerVisible)
             {
-                g_DisplayAdapter->PointerVisible = FALSE;
-                Status = DxgkpPointerBridgeSetPosition(g_DisplayAdapter);
+                Adapter->PointerVisible = FALSE;
+                Status = DxgkpPointerBridgeSetPosition(Adapter);
             }
             break;
         }
@@ -5422,8 +5483,8 @@ DxgkpDisplayDispatch(
             ULONG InputLength =
                 Stack->Parameters.DeviceIoControl.InputBufferLength;
 
-            if (g_DisplayAdapter == NULL ||
-                !DxgkpPointerBridgeSupported(g_DisplayAdapter))
+            if (Adapter == NULL ||
+                !DxgkpPointerBridgeSupported(Adapter))
             {
                 Status = STATUS_NOT_SUPPORTED;
                 break;
@@ -5436,7 +5497,7 @@ DxgkpDisplayDispatch(
                 break;
             }
 
-            Status = DxgkpPointerBridgeSetShape(g_DisplayAdapter,
+            Status = DxgkpPointerBridgeSetShape(Adapter,
                                                 Attributes,
                                                 InputLength);
             break;
@@ -5447,8 +5508,8 @@ DxgkpDisplayDispatch(
             PVIDEO_POINTER_POSITION Position =
                 (PVIDEO_POINTER_POSITION)Irp->AssociatedIrp.SystemBuffer;
 
-            if (g_DisplayAdapter == NULL ||
-                !DxgkpPointerBridgeSupported(g_DisplayAdapter))
+            if (Adapter == NULL ||
+                !DxgkpPointerBridgeSupported(Adapter))
             {
                 Status = STATUS_SUCCESS;
                 break;
@@ -5462,9 +5523,9 @@ DxgkpDisplayDispatch(
                 break;
             }
 
-            g_DisplayAdapter->PointerX = Position->Column;
-            g_DisplayAdapter->PointerY = Position->Row;
-            Status = DxgkpPointerBridgeSetPosition(g_DisplayAdapter);
+            Adapter->PointerX = Position->Column;
+            Adapter->PointerY = Position->Row;
+            Status = DxgkpPointerBridgeSetPosition(Adapter);
             break;
         }
 
@@ -5473,8 +5534,8 @@ DxgkpDisplayDispatch(
             PVIDEO_POINTER_POSITION Position =
                 (PVIDEO_POINTER_POSITION)Irp->AssociatedIrp.SystemBuffer;
 
-            if (g_DisplayAdapter == NULL ||
-                !DxgkpPointerBridgeSupported(g_DisplayAdapter) ||
+            if (Adapter == NULL ||
+                !DxgkpPointerBridgeSupported(Adapter) ||
                 Position == NULL ||
                 Stack->Parameters.DeviceIoControl.OutputBufferLength <
                     sizeof(VIDEO_POINTER_POSITION))
@@ -5483,8 +5544,8 @@ DxgkpDisplayDispatch(
                 break;
             }
 
-            Position->Column = (SHORT)g_DisplayAdapter->PointerX;
-            Position->Row = (SHORT)g_DisplayAdapter->PointerY;
+            Position->Column = (SHORT)Adapter->PointerX;
+            Position->Row = (SHORT)Adapter->PointerY;
             BytesReturned = sizeof(VIDEO_POINTER_POSITION);
             Status = STATUS_SUCCESS;
             break;
@@ -5495,8 +5556,8 @@ DxgkpDisplayDispatch(
             PVIDEO_POINTER_CAPABILITIES Caps =
                 (PVIDEO_POINTER_CAPABILITIES)Irp->AssociatedIrp.SystemBuffer;
 
-            if (g_DisplayAdapter == NULL ||
-                !DxgkpPointerBridgeSupported(g_DisplayAdapter))
+            if (Adapter == NULL ||
+                !DxgkpPointerBridgeSupported(Adapter))
             {
                 DXGKRNL_TRACE("DxgkpDisplayDispatch: "
                               "IOCTL_VIDEO_QUERY_POINTER_CAPABILITIES: "
@@ -5515,8 +5576,8 @@ DxgkpDisplayDispatch(
 
             RtlZeroMemory(Caps, sizeof(*Caps));
             Caps->Flags = VIDEO_MODE_ASYNC_POINTER | VIDEO_MODE_COLOR_POINTER;
-            Caps->MaxWidth = g_DisplayAdapter->PointerMaxWidth;
-            Caps->MaxHeight = g_DisplayAdapter->PointerMaxHeight;
+            Caps->MaxWidth = Adapter->PointerMaxWidth;
+            Caps->MaxHeight = Adapter->PointerMaxHeight;
             Caps->HWPtrBitmapStart = (ULONG)-1;
             Caps->HWPtrBitmapEnd = (ULONG)-1;
             BytesReturned = sizeof(VIDEO_POINTER_CAPABILITIES);
@@ -5549,7 +5610,7 @@ DxgkpDisplayDispatch(
     if (Stack->Parameters.DeviceIoControl.IoControlCode != IOCTL_VIDEO_DXGK_PRESENT_DIRTY_RECT)
     {
         DXGKRNL_ERR("K2TRACE: DXGK Video0 IOCTL 0x%lx -> 0x%lx adapter %p\n",
-                    Stack->Parameters.DeviceIoControl.IoControlCode, Status, g_DisplayAdapter);
+                    Stack->Parameters.DeviceIoControl.IoControlCode, Status, Adapter);
     }
     else
     {
@@ -5698,7 +5759,8 @@ static NTSTATUS
 DxgkpDisplayCreateVideoDevice(
     _Out_ PULONG Number,
     _Out_writes_(DeviceBufferCount) PWCHAR DeviceBuffer,
-    _In_ SIZE_T DeviceBufferCount);
+    _In_ SIZE_T DeviceBufferCount,
+    _Out_ PDEVICE_OBJECT *DeviceObject);
 
 /* ========================================================================
  * DxgkDisplayRegister
@@ -5733,6 +5795,8 @@ DxgkDisplayRegister(
     ULONG           DeviceNumber;
     ULONG           ExistingMax;
     BOOLEAN         Adopted = FALSE;
+    BOOLEAN         SecondaryBridge = FALSE;
+    PDEVICE_OBJECT  BridgeObject = NULL;
     BOOLEAN         DeviceMapEntryWritten = FALSE;
     WCHAR           DeviceBuffer[24];     /* L"\\Device\\Video%lu" */
     WCHAR           DeviceValueName[24];  /* L"\\Device\\Video%lu" */
@@ -5758,11 +5822,32 @@ DxgkDisplayRegister(
             DXGKRNL_TRACE("DxgkDisplayRegister: already registered for this adapter\n");
             return STATUS_SUCCESS;
         }
-        if (g_DisplayAdapter != NULL || !DxgkpDisplayDesktopDetached())
+        if (Adapter->DisplayDeviceObject != NULL)
         {
-            DXGKRNL_ERR("DxgkDisplayRegister: the ReactOS display bridge already belongs to adapter %p\n", g_DisplayAdapter);
+            DXGKRNL_TRACE("DxgkDisplayRegister: secondary bridge already registered for this adapter\n");
+            return STATUS_SUCCESS;
+        }
+        if (g_DisplayAdapter != NULL && g_DisplayAdapter != Adapter)
+        {
+            /* With a live primary owner a second adapter owns its own bridge device
+               (\\Device\\Video1, ...); the takeover stays exclusive. */
+            Status = DxgkpDisplayCreateVideoDevice(&DeviceNumber,
+                                                   DeviceBuffer,
+                                                   RTL_NUMBER_OF(DeviceBuffer),
+                                                   &Adapter->DisplayDeviceObject);
+            if (!NT_SUCCESS(Status))
+                return Status;
+            SecondaryBridge = TRUE;
+            Adapter->DisplayDeviceNumber = DeviceNumber;
+            DXGKRNL_TRACE("DISPLAY_BRIDGE: secondary bridge \\Device\\Video%lu adapter %p\n", DeviceNumber, Adapter);
+        }
+        else if (!DxgkpDisplayDesktopDetached())
+        {
+            DXGKRNL_ERR("DxgkDisplayRegister: no live primary owner; the ReactOS display bridge already belongs to adapter %p\n", g_DisplayAdapter);
             return STATUS_NOT_SUPPORTED;
         }
+        else
+        {
         Adopted = TRUE;
         DeviceNumber = g_DisplayDeviceNumber;
         RtlStringCchPrintfW(DeviceBuffer,
@@ -5770,24 +5855,37 @@ DxgkDisplayRegister(
                             L"\\Device\\Video%lu", DeviceNumber);
         DXGKRNL_INFO("DISPLAY_BRIDGE: adapter %p takes over the detached desktop on %ls\n",
                      Adapter, DeviceBuffer);
+        }
     }
     else
     {
-        Status = DxgkpDisplayCreateVideoDevice(&DeviceNumber, DeviceBuffer, RTL_NUMBER_OF(DeviceBuffer));
+        Status = DxgkpDisplayCreateVideoDevice(&DeviceNumber,
+                                               DeviceBuffer,
+                                               RTL_NUMBER_OF(DeviceBuffer),
+                                               &g_DisplayDeviceObject);
         if (!NT_SUCCESS(Status))
             return Status;
     }
 
     /* Store the device number we actually got. */
-    g_DisplayDeviceNumber = DeviceNumber;
-    g_DisplayInitialModePending = TRUE;
+    if (!SecondaryBridge)
+    {
+        g_DisplayDeviceNumber = DeviceNumber;
+        g_DisplayInitialModePending = TRUE;
+    }
+    else
+    {
+        Adapter->DisplayInitialModePending = TRUE;
+    }
     (VOID)RtlStringCchCopyW(Adapter->DisplayDeviceName, RTL_NUMBER_OF(Adapter->DisplayDeviceName), DeviceBuffer);
 
     /* Store adapter back-pointer in the device extension */
-    *(PDXGKRNL_ADAPTER *)g_DisplayDeviceObject->DeviceExtension = Adapter;
-    g_DisplayAdapter = Adapter;
-    g_DisplayDeviceObject->Flags &= ~DO_DEVICE_INITIALIZING;
-    g_DisplayDeviceObject->Flags |= DO_BUFFERED_IO;
+    BridgeObject = SecondaryBridge ? Adapter->DisplayDeviceObject : g_DisplayDeviceObject;
+    ((PDXGK_DISPLAY_BRIDGE_EXT)BridgeObject->DeviceExtension)->Adapter = Adapter;
+    if (!SecondaryBridge)
+        g_DisplayAdapter = Adapter;
+    BridgeObject->Flags &= ~DO_DEVICE_INITIALIZING;
+    BridgeObject->Flags |= DO_BUFFERED_IO;
 
     /* ---- Step 2: Write DEVICEMAP\VIDEO registry entries ---- */
 
@@ -6002,15 +6100,26 @@ Cleanup:
     }
     else if (!NT_SUCCESS(Status) && Adopted)
     {
-        *(PDXGKRNL_ADAPTER *)g_DisplayDeviceObject->DeviceExtension = NULL;
+        ((PDXGK_DISPLAY_BRIDGE_EXT)g_DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
         g_DisplayAdapter = NULL;
+        Adapter->DisplayDeviceName[0] = L'\0';
+    }
+    else if (!NT_SUCCESS(Status) && SecondaryBridge)
+    {
+        if (DeviceMapEntryWritten)
+            DxgkpRemoveDeviceMapEntry(DeviceNumber);
+        if (Adapter->DisplayDeviceObject != NULL)
+        {
+            DxgkpDisplayDeleteBridgeDevice(Adapter->DisplayDeviceObject);
+            Adapter->DisplayDeviceObject = NULL;
+        }
         Adapter->DisplayDeviceName[0] = L'\0';
     }
     else if (!NT_SUCCESS(Status) && g_DisplayDeviceObject != NULL)
     {
         if (DeviceMapEntryWritten)
             DxgkpRemoveDeviceMapEntry(g_DisplayDeviceNumber);
-        IoDeleteDevice(g_DisplayDeviceObject);
+        DxgkpDisplayDeleteBridgeDevice(g_DisplayDeviceObject);
         g_DisplayDeviceObject = NULL;
         g_DisplayAdapter = NULL;
         g_DisplayDeviceNumber = 0;
@@ -6024,11 +6133,14 @@ static NTSTATUS
 DxgkpDisplayCreateVideoDevice(
     _Out_ PULONG Number,
     _Out_writes_(DeviceBufferCount) PWCHAR DeviceBuffer,
-    _In_ SIZE_T DeviceBufferCount)
+    _In_ SIZE_T DeviceBufferCount,
+    _Out_ PDEVICE_OBJECT *DeviceObject)
 {
     NTSTATUS        Status;
     UNICODE_STRING  DeviceName;
     ULONG           DeviceNumber;
+
+    *DeviceObject = NULL;
 
     /* ---- Step 1: Find a free \Device\VideoN name ---- */
 
@@ -6056,18 +6168,23 @@ DxgkpDisplayCreateVideoDevice(
 
         Status = IoCreateDevice(
                      GDxgControlDeviceObject->DriverObject,
-                     sizeof(PVOID),  /* DeviceExtension stores adapter pointer */
+                     sizeof(DXGK_DISPLAY_BRIDGE_EXT),
                      &DeviceName,
                      FILE_DEVICE_VIDEO,  /* Match videoprt device type */
                      FILE_DEVICE_SECURE_OPEN,
                      FALSE,
-                     &g_DisplayDeviceObject);
+                     DeviceObject);
 
         if (NT_SUCCESS(Status))
         {
+            PDXGK_DISPLAY_BRIDGE_EXT Ext = (PDXGK_DISPLAY_BRIDGE_EXT)(*DeviceObject)->DeviceExtension;
+            Ext->Signature = DXGK_DISPLAY_BRIDGE_SIGNATURE;
+            Ext->Creator = DXGK_DISPLAY_BRIDGE_CREATOR;
+            Ext->Adapter = NULL;
+
             /* Success -- we own this device number. */
             DXGKRNL_TRACE("DxgkDisplayRegister: created \\Device\\Video%lu at %p\n",
-                          DeviceNumber, g_DisplayDeviceObject);
+                          DeviceNumber, *DeviceObject);
             break;
         }
 
@@ -6111,45 +6228,58 @@ DxgkDisplayUnregister(
 
     PAGED_CODE();
 
-    if (Adapter == NULL || g_DisplayAdapter != Adapter)
+    if (Adapter == NULL)
         return;
-    if (Adapter != NULL)
+
+    if (g_DisplayAdapter != Adapter && Adapter->DisplayDeviceObject == NULL)
+        return;
+
+    DxgkpStopPresentTimer(Adapter);
+    (VOID)KeWaitForSingleObject(&Adapter->SharedPrimaryMutex, Executive, KernelMode, FALSE, NULL);
+    DxgkpBeginSharedSurfaceMutationLocked(Adapter);
+    if (Adapter->ShadowFbPoolOwned)
     {
-        DxgkpStopPresentTimer(Adapter);
-        (VOID)KeWaitForSingleObject(&Adapter->SharedPrimaryMutex, Executive, KernelMode, FALSE, NULL);
-        DxgkpBeginSharedSurfaceMutationLocked(Adapter);
-        if (Adapter->ShadowFbPoolOwned)
-        {
-            OldFb = Adapter->ShadowFb;
-            Adapter->ShadowFb = NULL;
-            Adapter->ShadowFbPitch = 0;
-            Adapter->ShadowFbSize = 0;
-            Adapter->ShadowFbPoolOwned = FALSE;
-            Adapter->ShadowFbMapCount = 0;
-        }
-        if (Adapter->RetiredShadowFb != NULL)
-        {
-            ExFreePoolWithTag(Adapter->RetiredShadowFb, TAG_DXGK_DISPLAY);
-            Adapter->RetiredShadowFb = NULL;
-        }
-        DxgkpEndSharedSurfaceMutationLocked(Adapter);
-        KeReleaseMutex(&Adapter->SharedPrimaryMutex, FALSE);
-        if (OldFb != NULL)
-            ExFreePoolWithTag(OldFb, TAG_DXGK_DISPLAY);
+        OldFb = Adapter->ShadowFb;
+        Adapter->ShadowFb = NULL;
+        Adapter->ShadowFbPitch = 0;
+        Adapter->ShadowFbSize = 0;
+        Adapter->ShadowFbPoolOwned = FALSE;
+        Adapter->ShadowFbMapCount = 0;
+    }
+    if (Adapter->RetiredShadowFb != NULL)
+    {
+        ExFreePoolWithTag(Adapter->RetiredShadowFb, TAG_DXGK_DISPLAY);
+        Adapter->RetiredShadowFb = NULL;
+    }
+    DxgkpEndSharedSurfaceMutationLocked(Adapter);
+    KeReleaseMutex(&Adapter->SharedPrimaryMutex, FALSE);
+    if (OldFb != NULL)
+        ExFreePoolWithTag(OldFb, TAG_DXGK_DISPLAY);
+
+    if (g_DisplayAdapter != Adapter)
+    {
+        /* Secondary display bridge: remove only this adapter's own device. */
+        DXGKRNL_TRACE("DxgkDisplayUnregister: deleting secondary \\Device\\Video%lu\n",
+                      Adapter->DisplayDeviceNumber);
+        DxgkpRemoveDeviceMapEntry(Adapter->DisplayDeviceNumber);
+        DxgkpDisplayDeleteBridgeDevice(Adapter->DisplayDeviceObject);
+        Adapter->DisplayDeviceObject = NULL;
+        Adapter->DisplayDeviceName[0] = L'\0';
+        return;
     }
 
     if (g_DisplayDeviceObject != NULL && DxgkpDisplayDesktopDetached())
     {
         DXGKRNL_INFO("DISPLAY_BRIDGE: \\Device\\Video%lu stays open for the detached desktop\n",
                      g_DisplayDeviceNumber);
-        *(PDXGKRNL_ADAPTER *)g_DisplayDeviceObject->DeviceExtension = NULL;
+        ((PDXGK_DISPLAY_BRIDGE_EXT)g_DisplayDeviceObject->DeviceExtension)->Adapter = NULL;
         g_DisplayAdapter = NULL;
     }
     else if (g_DisplayDeviceObject != NULL)
     {
         DXGKRNL_TRACE("DxgkDisplayUnregister: deleting \\Device\\Video%lu\n", g_DisplayDeviceNumber);
         DxgkpRemoveDeviceMapEntry(g_DisplayDeviceNumber);
-        IoDeleteDevice(g_DisplayDeviceObject);
+        DxgkpDisplayDeleteBridgeDevice(g_DisplayDeviceObject);
         g_DisplayDeviceObject = NULL;
         g_DisplayAdapter = NULL;
         g_DisplayDeviceNumber = 0;
@@ -6171,10 +6301,27 @@ DxgkpDisplayPnpDispatch(
     _In_ PDEVICE_OBJECT DeviceObject,
     _In_ PIRP           Irp)
 {
+    /* Multi-display: the adapter served by THIS bridge device.  A torn-down
+       secondary bridge must fail, never fall back to the primary. */
+    PDXGKRNL_ADAPTER Adapter =
+        (DeviceObject != NULL && DxgkDisplayIsBridgeDevice(DeviceObject))
+            ? ((PDXGK_DISPLAY_BRIDGE_EXT)DeviceObject->DeviceExtension)->Adapter
+            : NULL;
+    if (Adapter == NULL)
+    {
+        /* Primary falls through even with a NULL adapter (detached
+           desktop); only a non-primary bridge with none fails. */
+        if (DeviceObject == g_DisplayDeviceObject)
+            Adapter = g_DisplayAdapter;
+        else
+        {
+            Irp->IoStatus.Status = STATUS_DEVICE_DOES_NOT_EXIST;
+            IoCompleteRequest(Irp, IO_NO_INCREMENT);
+            return STATUS_DEVICE_DOES_NOT_EXIST;
+        }
+    }
     PIO_STACK_LOCATION Stack = IoGetCurrentIrpStackLocation(Irp);
     NTSTATUS Status;
-
-    UNREFERENCED_PARAMETER(DeviceObject);
 
     switch (Stack->MinorFunction)
     {
@@ -6182,8 +6329,8 @@ DxgkpDisplayPnpDispatch(
         {
             if (Stack->Parameters.QueryDeviceRelations.Type == TargetDeviceRelation)
             {
-                if (g_DisplayAdapter != NULL &&
-                    g_DisplayAdapter->PhysicalDeviceObject != NULL)
+                if (Adapter != NULL &&
+                    Adapter->PhysicalDeviceObject != NULL)
                 {
                     PDEVICE_RELATIONS Rel;
                     Rel = (PDEVICE_RELATIONS)ExAllocatePoolWithTag(
@@ -6191,8 +6338,8 @@ DxgkpDisplayPnpDispatch(
                     if (Rel != NULL)
                     {
                         Rel->Count = 1;
-                        Rel->Objects[0] = g_DisplayAdapter->PhysicalDeviceObject;
-                        ObReferenceObject(g_DisplayAdapter->PhysicalDeviceObject);
+                        Rel->Objects[0] = Adapter->PhysicalDeviceObject;
+                        ObReferenceObject(Adapter->PhysicalDeviceObject);
                         Irp->IoStatus.Information = (ULONG_PTR)Rel;
                         Status = STATUS_SUCCESS;
                     }
@@ -6238,7 +6385,7 @@ DxgkDisplayDispatchPnp(
     _In_  PDEVICE_OBJECT DeviceObject,
     _In_  PIRP           Irp)
 {
-    if (DeviceObject != g_DisplayDeviceObject)
+    if (!DxgkDisplayIsBridgeDevice(DeviceObject))
         return FALSE;
 
     DxgkpDisplayPnpDispatch(DeviceObject, Irp);
@@ -6260,8 +6407,7 @@ DxgkDisplayDispatchIoctl(
     _In_  PIRP           Irp,
     _Out_ PNTSTATUS      Status)
 {
-    if (DeviceObject == NULL || g_DisplayDeviceObject == NULL ||
-        DeviceObject != g_DisplayDeviceObject)
+    if (DeviceObject == NULL || !DxgkDisplayIsBridgeDevice(DeviceObject))
     {
         return FALSE;
     }
@@ -6281,7 +6427,7 @@ DxgkDisplayDispatchCreate(
     _In_  PDEVICE_OBJECT DeviceObject,
     _In_  PIRP           Irp)
 {
-    if (DeviceObject != g_DisplayDeviceObject)
+    if (!DxgkDisplayIsBridgeDevice(DeviceObject))
         return FALSE;
 
     DxgkpDisplayCreate(DeviceObject, Irp);
@@ -6298,7 +6444,7 @@ DxgkDisplayDispatchClose(
     _In_  PDEVICE_OBJECT DeviceObject,
     _In_  PIRP           Irp)
 {
-    if (DeviceObject != g_DisplayDeviceObject)
+    if (!DxgkDisplayIsBridgeDevice(DeviceObject))
         return FALSE;
 
     DxgkpDisplayClose(DeviceObject, Irp);

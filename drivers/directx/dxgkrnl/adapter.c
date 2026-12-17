@@ -729,11 +729,9 @@ DxgkpRetainAndStopBasicDisplayFallback(
 }
 
 /*
- * ReactOS exposes one XPDM-style win32ss display bridge.  A miniport owns that
- * bridge only after it has claimed POST display ownership through the public
- * callback.  A full WDDM adapter that deliberately starts without claiming
- * POST remains available through its adapter interface, while BasicDisplay (or
- * another real owner) keeps the desktop bridge.
+ * ReactOS exposes XPDM-style win32ss display bridges.  The primary bridge is
+ * owned by the adapter that claimed POST display ownership; with a live
+ * primary owner a secondary adapter owns its own bridge device.
  */
 /* Defined below; the fallback handover is driven from adapter start. */
 static NTSTATUS
@@ -750,6 +748,7 @@ DxgkpShouldRegisterDisplayBridge(
     PDXGKRNL_ADAPTER Owner;
     BOOLEAN RegisterDisplayBridge;
     BOOLEAN TakeOverFromFallback;
+    BOOLEAN LivePrimaryOwner = FALSE;
 
     PAGED_CODE();
 
@@ -766,6 +765,7 @@ DxgkpShouldRegisterDisplayBridge(
                                 NULL);
 
     Owner = DxgkpReferencePostDisplayOwner(&OwnerDeviceObject);
+    LivePrimaryOwner = (Owner != NULL && Owner->MiniportContext != NULL);
     RegisterDisplayBridge = (Owner == NULL || Owner == Claimant);
     /*
      * The basic-display fallback is root-enumerated and starts before any PCI
@@ -825,6 +825,12 @@ DxgkpShouldRegisterDisplayBridge(
         InterlockedExchange(&Claimant->PostDisplayHandoffRolledBack, 0);
     }
 
+    if (!RegisterDisplayBridge && !TakeOverFromFallback)
+    {
+        /* With a live primary owner a secondary adapter owns its own bridge;
+           ownerless stays refused; only the takeover stays exclusive. */
+        return LivePrimaryOwner;
+    }
     if (!RegisterDisplayBridge)
     {
         DXGKRNL_WARN("DISPLAY_BRIDGE: adapter %p did not claim POST ownership; "
@@ -17662,8 +17668,7 @@ DxgkpMiniportPowerDispatch(
 
     /* Check for display device (\Device\Video0) — not a real power device. */
     {
-        extern PDEVICE_OBJECT g_DisplayDeviceObject;
-        if (g_DisplayDeviceObject != NULL && DeviceObject == g_DisplayDeviceObject)
+        if (DxgkDisplayIsBridgeDevice(DeviceObject))
         {
             PoStartNextPowerIrp(Irp);
             Irp->IoStatus.Status = STATUS_SUCCESS;

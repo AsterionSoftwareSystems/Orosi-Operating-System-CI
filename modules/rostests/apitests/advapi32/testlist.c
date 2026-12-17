@@ -3,6 +3,7 @@
 #include <apitest.h>
 
 extern void func_BcdStoreAccess(void);
+extern void func_AclCanonical(void);
 extern void func_AddMandatoryAce(void);
 extern void func_ControlServiceEx(void);
 extern void func_ServiceSidInfo(void);
@@ -33,6 +34,8 @@ extern void func_LogonSessionEnd(void);
 extern void func_LogonUserNetwork(void);
 extern void func_LogonUserRestriction(void);
 extern void func_IsTextUnicode(void);
+extern void func_DaclProtection(void);
+extern void func_LabelInheritance(void);
 extern void func_LocalSystemPrivileges(void);
 extern void func_LockServiceDatabase(void);
 extern void func_TokenDefaultDacl(void);
@@ -64,6 +67,7 @@ extern void func_RtlEncryptMemory(void);
 extern void func_SaferIdentifyLevel(void);
 extern void func_SaferLevels(void);
 extern void func_SaferRules(void);
+extern void func_SddlMandatoryLabel(void);
 extern void func_SddlNullAcl(void);
 extern void func_SechostTraceForward(void);
 extern void func_SeclogonCaller(void);
@@ -93,6 +97,7 @@ extern void func_UserHiveAccess(void);
 const struct test winetest_testlist[] =
 {
     { "BcdStoreAccess", func_BcdStoreAccess },
+    { "AclCanonical", func_AclCanonical },
     { "AddMandatoryAce", func_AddMandatoryAce },
     { "ControlServiceEx", func_ControlServiceEx },
     { "ServiceSidInfo", func_ServiceSidInfo },
@@ -124,6 +129,8 @@ const struct test winetest_testlist[] =
     { "LogonUserRestriction", func_LogonUserRestriction },
     { "IsTextUnicode" , func_IsTextUnicode },
     { "TokenDefaultDacl", func_TokenDefaultDacl },
+    { "DaclProtection", func_DaclProtection },
+    { "LabelInheritance", func_LabelInheritance },
     { "LocalSystemPrivileges", func_LocalSystemPrivileges },
     { "LockServiceDatabase" , func_LockServiceDatabase },
     { "LookupAccountName", func_LookupAccountName },
@@ -154,6 +161,7 @@ const struct test winetest_testlist[] =
     { "SaferIdentifyLevel", func_SaferIdentifyLevel },
     { "SaferLevels", func_SaferLevels },
     { "SaferRules", func_SaferRules },
+    { "SddlMandatoryLabel", func_SddlMandatoryLabel },
     { "SddlNullAcl", func_SddlNullAcl },
     { "SechostTraceForward", func_SechostTraceForward },
     { "SeclogonCaller", func_SeclogonCaller },

@@ -872,6 +872,30 @@ typedef NTSTATUS (NTAPI *PSAM_PASSWORD_NOTIFICATION_ROUTINE)(PUNICODE_STRING,
 typedef BOOLEAN (NTAPI *PSAM_INIT_NOTIFICATION_ROUTINE)(VOID);
 typedef BOOLEAN (NTAPI *PSAM_PASSWORD_FILTER_ROUTINE)(PUNICODE_STRING,PUNICODE_STRING,
                             PUNICODE_STRING,BOOLEAN);
+
+/* Advanced audit policy (per subcategory) */
+typedef struct _AUDIT_POLICY_INFORMATION
+{
+    GUID AuditSubCategoryGuid;
+    ULONG AuditingInformation;      /* POLICY_AUDIT_EVENT_SUCCESS | _FAILURE, or _NONE */
+    GUID AuditCategoryGuid;
+} AUDIT_POLICY_INFORMATION, *PAUDIT_POLICY_INFORMATION;
+typedef const AUDIT_POLICY_INFORMATION *PCAUDIT_POLICY_INFORMATION;
+
+BOOLEAN WINAPI AuditSetSystemPolicy(PCAUDIT_POLICY_INFORMATION,ULONG);
+BOOLEAN WINAPI AuditQuerySystemPolicy(const GUID*,ULONG,PAUDIT_POLICY_INFORMATION*);
+VOID WINAPI AuditFree(PVOID);
+BOOLEAN WINAPI AuditEnumerateCategories(GUID**,PULONG);
+BOOLEAN WINAPI AuditEnumerateSubCategories(const GUID*,BOOLEAN,GUID**,PULONG);
+BOOLEAN WINAPI AuditLookupCategoryGuidFromCategoryId(POLICY_AUDIT_EVENT_TYPE,GUID*);
+BOOLEAN WINAPI AuditLookupCategoryIdFromCategoryGuid(const GUID*,PPOLICY_AUDIT_EVENT_TYPE);
+BOOLEAN WINAPI AuditLookupCategoryNameW(const GUID*,PWSTR*);
+BOOLEAN WINAPI AuditLookupSubCategoryNameW(const GUID*,PWSTR*);
+#ifdef UNICODE
+#define AuditLookupCategoryName AuditLookupCategoryNameW
+#define AuditLookupSubCategoryName AuditLookupSubCategoryNameW
+#endif
+
 #ifdef __cplusplus
 }
 #endif

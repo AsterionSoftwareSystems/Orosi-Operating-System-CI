@@ -7,12 +7,14 @@ include_directories(
 add_rpc_files(server
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/dssetup.idl
     ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/lsa.idl
-    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/dpapi.idl)
+    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/dpapi.idl
+    ${REACTOS_SOURCE_DIR}/sdk/include/reactos/idl/lsaadt.idl)
 spec2def(lsasrv.dll lsasrv.spec ADD_IMPORTLIB)
 
 add_message_headers(UNICODE lsaevent.mc)
 
 list(APPEND SOURCE
+    adtpol.c
     authpackage.c
     authport.c
     database.c

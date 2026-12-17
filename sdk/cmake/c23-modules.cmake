@@ -1,15 +1,20 @@
 set(OROSI_C23_MODULES
     access
     appwiz
+    attrib
     autoplay
     autoplaycpl
     chcp
+    clip
     cmd_help
     colorcpl
+    comp
     credmgr
     desk
     disp_b
     doskey
+    fc
+    find
     hdwwiz
     hostname
     hotplug
@@ -32,5 +37,6 @@ set(OROSI_C23_MODULES
     tree
     troubleshoot
     usrmgr
+    where
     whoami
 )

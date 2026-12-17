@@ -7,6 +7,7 @@
  *              Copyright 2019 Hermes Belusca-Maito
  */
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -20,6 +21,8 @@
 #include "resource.h"
 
 #define FIND_LINE_BUFFER_SIZE 4096
+/* ReadLine() passes the buffer size to fgetws() as an int */
+static_assert(FIND_LINE_BUFFER_SIZE > 1 && FIND_LINE_BUFFER_SIZE <= INT_MAX / 2);
 
 static BOOL bInvertSearch = FALSE;
 static BOOL bCountLines = FALSE;
@@ -56,8 +59,7 @@ StrStrCase(
     if (bIgnoreCase)
     {
         LCID LocaleId;
-        UINT cch1, cch2;
-        INT i;
+        UINT cch1, cch2, i;
 
         LocaleId = GetThreadLocale();
 
@@ -83,6 +85,40 @@ StrStrCase(
     else
     {
         return wcsstr(pszStr, pszSearch);
+    }
+}
+
+/* Reads one whole line, growing *ppszLine as needed. If it cannot grow,
+ * the part read so far is returned as a line, as before. */
+static BOOL
+ReadLine(
+    _In_ FILE* pStream,
+    _Inout_ PWSTR* ppszLine,
+    _Inout_ size_t* pcchLine)
+{
+    size_t cchRead = 0;
+
+    for (;;)
+    {
+        PWSTR pszNew;
+        size_t cchNew;
+
+        if (!fgetws(*ppszLine + cchRead, (int)(*pcchLine - cchRead), pStream))
+            return (cchRead > 0);
+
+        cchRead += wcslen(*ppszLine + cchRead);
+        if (cchRead < *pcchLine - 1 || (*ppszLine)[cchRead - 1] == L'\n')
+            return TRUE;
+
+        /* The buffer is full and the line goes on */
+        if (*pcchLine > INT_MAX / 2)
+            return TRUE;
+        cchNew = *pcchLine * 2;
+        pszNew = realloc(*ppszLine, cchNew * sizeof(WCHAR));
+        if (!pszNew)
+            return TRUE;
+        *ppszLine = pszNew;
+        *pcchLine = cchNew;
     }
 }
 
@@ -114,7 +150,15 @@ FindString(
     LONG lLineNumber = 0;
     BOOL bSubstringFound;
     int iReturnValue = 1;
-    WCHAR szLineBuffer[FIND_LINE_BUFFER_SIZE];
+    size_t cchLineBuffer = FIND_LINE_BUFFER_SIZE;
+    PWSTR szLineBuffer = malloc(cchLineBuffer * sizeof(WCHAR));
+
+    if (!szLineBuffer)
+    {
+        ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_SYSTEM,
+                   NULL, ERROR_NOT_ENOUGH_MEMORY, LANG_USER_DEFAULT);
+        return 2;
+    }
 
     if (pszFilePath != NULL)
     {
@@ -124,8 +168,7 @@ FindString(
     }
 
     /* Loop through every line in the file */
-    // FIXME: What if the string we search for crosses the boundary of our szLineBuffer ?
-    while (fgetws(szLineBuffer, _countof(szLineBuffer), pStream) != NULL)
+    while (ReadLine(pStream, &szLineBuffer, &cchLineBuffer))
     {
         ++lLineNumber;
 
@@ -166,6 +209,7 @@ FindString(
     }
 #endif
 
+    free(szLineBuffer);
     return iReturnValue;
 }
 
@@ -179,6 +223,7 @@ int wmain(int argc, WCHAR* argv[])
     WIN32_FIND_DATAW FindData;
     FILE* pOpenedFile;
     PWCHAR ptr;
+    HRESULT hr;
     WCHAR szFullFilePath[MAX_PATH];
 
     /* Initialize the Console Standard Streams */
@@ -302,16 +347,23 @@ int wmain(int argc, WCHAR* argv[])
                 if (ptr)
                 {
                     /* The pattern contains a drive or directory part: keep it and concatenate the full file name */
-                    StringCchCopyNW(szFullFilePath, _countof(szFullFilePath),
-                                    argv[i], ptr + 1 - argv[i]);
-                    StringCchCatW(szFullFilePath, _countof(szFullFilePath),
-                                  FindData.cFileName);
+                    hr = StringCchCopyNW(szFullFilePath, _countof(szFullFilePath),
+                                         argv[i], ptr + 1 - argv[i]);
+                    if (SUCCEEDED(hr))
+                        hr = StringCchCatW(szFullFilePath, _countof(szFullFilePath),
+                                           FindData.cFileName);
                 }
                 else
                 {
                     /* The pattern does not contain any drive or directory part: just copy the full file name */
-                    StringCchCopyW(szFullFilePath, _countof(szFullFilePath),
-                                   FindData.cFileName);
+                    hr = StringCchCopyW(szFullFilePath, _countof(szFullFilePath),
+                                        FindData.cFileName);
+                }
+                if (FAILED(hr))
+                {
+                    /* A truncated path could name another file */
+                    ConResPrintf(StdErr, IDS_CANNOT_OPEN, FindData.cFileName);
+                    continue;
                 }
 
                 // FIXME: Windows' find.exe supports searching inside binary files.

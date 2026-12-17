@@ -1554,6 +1554,15 @@ co_IntPeekMessage( PMSG Msg,
             continue;
         }
 
+        /* Nothing retrievable: this peek has seen these classes, so they are no longer "new".
+           A paint count with no paintable window must not keep MsgWait returning at once. */
+        {
+            UINT Seen = ProcessMask & GetWakeMask(MsgFilterMin, MsgFilterMax) & (QS_PAINT | QS_SENDMESSAGE);
+            BOOLEAN bDom = UserDomainLockExclusive(DLT_QUEUE);
+            if (!IsListEmpty(&pti->SentMessagesListHead)) Seen &= ~QS_SENDMESSAGE;
+            pti->pcti->fsChangeBits &= ~Seen;
+            UserDomainUnlockExclusive(DLT_QUEUE, bDom);
+        }
         return FALSE;
     }
     while (TRUE);

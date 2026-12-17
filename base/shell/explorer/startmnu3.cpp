@@ -2861,6 +2861,12 @@ public:
             return 0;
         }
         pAcc = new CSM3Acc(m_hWnd, pStd);       /* owns pStd */
+        if (!pAcc)
+        {
+            pStd->Release();
+            bHandled = FALSE;
+            return 0;
+        }
         lr = SM3AccLresult(wParam, pAcc);
         pAcc->Release();
         return lr;

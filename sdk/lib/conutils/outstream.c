@@ -490,8 +490,17 @@ ConPrintfV(
      */
     // StringCchVPrintfW(bufSrc, ARRAYSIZE(bufSrc), szStr, args);
     // Len = wcslen(bufSrc);
+#ifdef CONUTILS_UCRT
+    /* The UCRT's default %s in wide printf is narrow; callers pass wide strings (msvcrt behavior). */
+    Len = __stdio_common_vswprintf(_CRT_INTERNAL_PRINTF_LEGACY_WIDE_SPECIFIERS |
+                                   _CRT_INTERNAL_PRINTF_LEGACY_VSPRINTF_NULL_TERMINATION,
+                                   bufSrc, ARRAYSIZE(bufSrc), szStr, NULL, args);
+    if (Len < 0)
+        Len = ARRAYSIZE(bufSrc) - 1;
+#else
     StringCchVPrintfExW(bufSrc, ARRAYSIZE(bufSrc), (PWSTR*)&szStr, NULL, 0, szStr, args);
     Len = szStr - bufSrc;
+#endif
 
     CON_STREAM_WRITE2(Stream, bufSrc, Len, Len);
 

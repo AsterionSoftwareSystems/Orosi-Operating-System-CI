@@ -1,0 +1,30 @@
+/*
+ * PROJECT:     LiberNT API tests
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     conutils_ucrt writes console streams from a C++17 UCRT module
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <cstring>
+#include <string>
+#include <windef.h>
+#include <winbase.h>
+#include <apitest.h>
+#include <conutils.h>
+
+START_TEST(stream)
+{
+    HANDLE hRead = NULL, hWrite = NULL;
+    char buf[64] = {};
+    DWORD cbRead = 0;
+
+    ok(CreatePipe(&hRead, &hWrite, NULL, 0), "CreatePipe failed\n");
+    ok(ConStreamInit(StdOut, hWrite, UTF8Text, INVALID_CP), "ConStreamInit failed\n");
+    ConPuts(StdOut, L"caf\xE9 ");
+    ConPrintf(StdOut, L"%d-%s", 42, L"ok");
+    CloseHandle(hWrite);
+
+    ok(ReadFile(hRead, buf, sizeof(buf) - 1, &cbRead, NULL), "ReadFile failed\n");
+    ok(std::string(buf, cbRead) == "caf\xC3\xA9 42-ok", "unexpected output: %s\n", buf);
+    CloseHandle(hRead);
+}

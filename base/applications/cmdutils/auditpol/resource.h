@@ -41,3 +41,7 @@
 #define IDS_AUDIT_FAILURE            138
 #define IDS_AUDIT_BOTH               139
 #define IDS_CLEAR_CONFIRM            140
+#define IDS_USAGE_RESOURCESACL_2     141
+
+/* texts too long for one rc string, and their continuations */
+#define IDS_CONTINUED { IDS_USAGE_RESOURCESACL, IDS_USAGE_RESOURCESACL_2 }

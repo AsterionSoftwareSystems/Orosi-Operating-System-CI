@@ -274,24 +274,7 @@ Arguments\n\
                   that are not part of the SDDL standard. If omitted,\n\
                   Full access is used.\n\
 /condition      Appends an attribute based expression like the following:\n\
-                Document sensitivity is HBI (""High"")\n\
-                ""(@Resource.Sensitivity == \\""High\\"")""\n\
-\n\
-\n\
-\n\
-Examples:\n\
-\n\
-\n\
-  auditpol /resourceSACL /set /type:Key /user:MYDOMAIN\\myuser /success\n\
-  auditpol /resourceSACL /set /type:File /user:MYDOMAIN\\myuser /success\n\
-    /failure /access:FRFW\n\
-  auditpol /resourceSACL /set /type:File /user:everyone /success\n\
-    /failure /access:FRFW /condition:""(@Resource.Sensitivity == \\""High\\"")""\n\
-  auditpol /resourceSACL /type:File /clear\n\
-  auditpol /resourceSACL /remove /type:File\n\
-    /user:{S-1-5-21-56248481-1302087933-1644394174-1001}\n\
-  auditpol /resourceSACL /type:File /view\n\
-  auditpol /resourceSACL /type:File /view /user:MYDOMAIN\\myuser\n"
+                Document sensitivity is HBI (""High"")\n"
     IDS_USERS_DEFINED "Audit policy is defined for the following user accounts:\n"
     IDS_USER_ACCOUNT "User Account\n"
     IDS_SID "SID"
@@ -330,4 +313,21 @@ Accesses:\n"
     IDS_AUDIT_FAILURE "Failure"
     IDS_AUDIT_BOTH "Success and Failure"
     IDS_CLEAR_CONFIRM "Are you sure (Press N to cancel or any other key to continue)?"
+    IDS_USAGE_RESOURCESACL_2 "                ""(@Resource.Sensitivity == \\""High\\"")""\n\
+\n\
+\n\
+\n\
+Examples:\n\
+\n\
+\n\
+  auditpol /resourceSACL /set /type:Key /user:MYDOMAIN\\myuser /success\n\
+  auditpol /resourceSACL /set /type:File /user:MYDOMAIN\\myuser /success\n\
+    /failure /access:FRFW\n\
+  auditpol /resourceSACL /set /type:File /user:everyone /success\n\
+    /failure /access:FRFW /condition:""(@Resource.Sensitivity == \\""High\\"")""\n\
+  auditpol /resourceSACL /type:File /clear\n\
+  auditpol /resourceSACL /remove /type:File\n\
+    /user:{S-1-5-21-56248481-1302087933-1644394174-1001}\n\
+  auditpol /resourceSACL /type:File /view\n\
+  auditpol /resourceSACL /type:File /view /user:MYDOMAIN\\myuser\n"
 END

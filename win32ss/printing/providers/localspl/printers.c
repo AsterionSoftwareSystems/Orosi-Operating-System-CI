@@ -1157,6 +1157,7 @@ _LocalOpenPrinterHandle(PWSTR pwszPrinterName, PWSTR pwszJobParameter, PHANDLE p
     }
 
     pPrinterHandle->hSPLFile = INVALID_HANDLE_VALUE;
+    pPrinterHandle->hSPLWrite = INVALID_HANDLE_VALUE;
     pPrinterHandle->pPrinter = pPrinter;
 
     // Check if a datatype was given.
@@ -1724,9 +1725,54 @@ LocalStartDocPrinter(HANDLE hPrinter, DWORD Level, PBYTE pDocInfo)
         goto Cleanup;
     }
 
+    // Keep the submitter's token so that the output file is written with the submitter's rights.
+    if (pDocInfo1->pOutputFile)
+    {
+        HANDLE hToken;
+
+        if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_IMPERSONATE, TRUE, &hToken))
+        {
+            dwErrorCode = GetLastError();
+            goto Failure;
+        }
+
+        if (!DuplicateTokenEx(hToken, TOKEN_QUERY | TOKEN_IMPERSONATE, NULL, SecurityImpersonation, TokenImpersonation, &pPrinterHandle->pJob->hOutputToken))
+            dwErrorCode = GetLastError();
+        else
+            dwErrorCode = ERROR_SUCCESS;
+
+        CloseHandle(hToken);
+        if (dwErrorCode != ERROR_SUCCESS)
+            goto Failure;
+    }
+
+    // Create the spool file that WritePrinter fills.
+    {
+        WCHAR wszSPLFile[MAX_PATH];
+
+        GetJobFilePath(L"SPL", pPrinterHandle->pJob->dwJobID, wszSPLFile);
+        pPrinterHandle->hSPLWrite = CreateFileW(wszSPLFile, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (pPrinterHandle->hSPLWrite == INVALID_HANDLE_VALUE)
+        {
+            dwErrorCode = GetLastError();
+            ERR("Creating the spool file failed with error %lu!\n", dwErrorCode);
+            goto Failure;
+        }
+    }
+
     // We were successful!
     dwErrorCode = ERROR_SUCCESS;
     dwReturnValue = pPrinterHandle->pJob->dwJobID;
+    goto Cleanup;
+
+Failure:
+    // Drop the half-created job again, so the handle can start another one.
+    if (pPrinterHandle->pJob)
+    {
+        FreeJob(pPrinterHandle->pJob);
+        pPrinterHandle->pJob = NULL;
+        pPrinterHandle->bStartedDoc = FALSE;
+    }
 
 Cleanup:
     SetLastError(dwErrorCode);
@@ -1824,17 +1870,19 @@ LocalWritePrinter(HANDLE hPrinter, PVOID pBuf, DWORD cbBuf, PDWORD pcWritten)
         goto Cleanup;
     }
 
-    // TODO: This function is only called when doing non-spooled printing.
-    // This needs to be investigated further. We can't just use pPrinterHandle->hSPLFile here, because that's currently reserved for Printer Job handles (see LocalReadPrinter).
-#if 0
-    // Pass the parameters to WriteFile.
-    if (!WriteFile(SOME_SPOOL_FILE_HANDLE, pBuf, cbBuf, pcWritten, NULL))
+    // Data goes into the job's spool file. Direct printing to the port is not implemented.
+    if (pPrinterHandle->hSPLWrite == INVALID_HANDLE_VALUE)
     {
-        dwErrorCode = GetLastError();
-        ERR("WriteFile failed with error %lu!\n", GetLastError());
+        dwErrorCode = ERROR_NOT_SUPPORTED;
         goto Cleanup;
     }
-#endif
+
+    if (!WriteFile(pPrinterHandle->hSPLWrite, pBuf, cbBuf, pcWritten, NULL))
+    {
+        dwErrorCode = GetLastError();
+        ERR("WriteFile failed with error %lu!\n", dwErrorCode);
+        goto Cleanup;
+    }
 
     dwErrorCode = ERROR_SUCCESS;
 
@@ -1923,7 +1971,19 @@ LocalEndDocPrinter(HANDLE hPrinter)
         goto Cleanup;
     }
 
-    // TODO: Something like ScheduleJob
+    // Spooling is finished. Hand the job over to the print thread, which owns it from now on.
+    if (pPrinterHandle->hSPLWrite != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(pPrinterHandle->hSPLWrite);
+        pPrinterHandle->hSPLWrite = INVALID_HANDLE_VALUE;
+    }
+
+    pPrinterHandle->pJob->bAddedJob = TRUE;
+    if (!LocalScheduleJob(hPrinter, pPrinterHandle->pJob->dwJobID))
+    {
+        dwErrorCode = GetLastError();
+        goto Cleanup;
+    }
 
     // Finish the job.
     pPrinterHandle->bStartedDoc = FALSE;
@@ -1950,6 +2010,9 @@ static void
 _LocalClosePrinterHandle(PLOCAL_PRINTER_HANDLE pPrinterHandle)
 {
     FIXME("LocalClosePrinterHandle\n");
+    if (pPrinterHandle->hSPLWrite != INVALID_HANDLE_VALUE)
+        CloseHandle(pPrinterHandle->hSPLWrite);
+
     // Terminate any started job.
     if (pPrinterHandle->pJob)
         FreeJob(pPrinterHandle->pJob);

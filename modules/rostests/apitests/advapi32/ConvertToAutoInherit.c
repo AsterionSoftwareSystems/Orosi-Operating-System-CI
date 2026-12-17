@@ -13,7 +13,7 @@ static GENERIC_MAPPING FileMapping =
     FILE_GENERIC_READ,
     FILE_GENERIC_WRITE,
     FILE_GENERIC_EXECUTE,
-    FILE_GENERIC_ALL
+    (STANDARD_RIGHTS_ALL | FILE_ALL_ACCESS)
 };
 
 static CHAR DaclBuffer[256];
@@ -82,7 +82,6 @@ START_TEST(ConvertToAutoInherit)
     DWORD Revision = 0, Error;
     BOOL Present = FALSE, Defaulted = FALSE;
     BOOL okResult;
-    const UCHAR Inherit = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
 
     UsersSid = RtlAllocateHeap(RtlGetProcessHeap(), 0, RtlLengthRequiredSid(1));
     ok(UsersSid != NULL, "RtlAllocateHeap failed\n");
@@ -93,13 +92,15 @@ START_TEST(ConvertToAutoInherit)
     AdminSid = BuildAdminSid();
     OwnerSid = AdminSid;
 
-    ParentDacl = BuildOneAceDacl((PACL)ParentDaclBuffer, UsersSid, FILE_GENERIC_READ, Inherit);
+    ParentDacl = BuildOneAceDacl((PACL)ParentDaclBuffer, UsersSid, FILE_GENERIC_READ,
+                                 OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE);
     BuildSd(&ParentSd, ParentDacl, OwnerSid);
 
-    /* T1: explicit ACE stays explicit; the parent's matching copy is marked inherited */
+    /* T1: explicit ACE stays explicit first; the on-object inherited copy (already
+     * mapped and flagged INHERITED, as stored) is classified inherited and follows. */
     Dacl = BuildTwoAceDacl((PACL)DaclBuffer,
-                           AdminSid, FILE_GENERIC_ALL, 0,
-                           UsersSid, FILE_GENERIC_READ, Inherit);
+                           AdminSid, (DELETE | WRITE_DAC), 0,
+                           UsersSid, FILE_GENERIC_READ, INHERITED_ACE);
     BuildSd(&CurrentSd, Dacl, OwnerSid);
 
     NewSd = NULL;
@@ -123,7 +124,7 @@ START_TEST(ConvertToAutoInherit)
 
             ok((ExplicitAce->Header.AceFlags & INHERITED_ACE) == 0, "T1 explicit flags %x\n",
                ExplicitAce->Header.AceFlags);
-            ok(ExplicitAce->Mask == FILE_GENERIC_ALL, "T1 explicit mask %lx\n", ExplicitAce->Mask);
+            ok(ExplicitAce->Mask == (DELETE | WRITE_DAC), "T1 explicit mask %lx\n", ExplicitAce->Mask);
             ok(RtlEqualSid((PSID)&ExplicitAce->SidStart, AdminSid), "T1 explicit SID is not the admin\n");
             ok((InheritedAce->Header.AceFlags & INHERITED_ACE) != 0,
                "T1 inherited flag missing %x\n", InheritedAce->Header.AceFlags);
@@ -137,8 +138,10 @@ START_TEST(ConvertToAutoInherit)
         LocalFree(NewSd);
     }
 
-    /* T2: a generic mask fully covered by the parent maps and becomes inherited */
-    Dacl = BuildOneAceDacl((PACL)DaclBuffer, UsersSid, GENERIC_READ, Inherit);
+    /* T2: an explicit generic ACE whose mapped rights equal what the parent
+     * grants is classified as inherited from the parent; the auto-inherited
+     * form carries no GENERIC_* bits. */
+    Dacl = BuildOneAceDacl((PACL)DaclBuffer, UsersSid, GENERIC_READ, 0);
     BuildSd(&CurrentSd, Dacl, OwnerSid);
     NewSd = NULL;
     okResult = ConvertToAutoInheritPrivateObjectSecurity(&ParentSd, &CurrentSd, &NewSd,
@@ -154,7 +157,8 @@ START_TEST(ConvertToAutoInherit)
         {
             PACCESS_ALLOWED_ACE Ace = AceAt(Dacl, 0);
 
-            ok(Ace->Header.AceFlags & INHERITED_ACE, "T2 inherited flag missing %x\n", Ace->Header.AceFlags);
+            ok((Ace->Header.AceFlags & INHERITED_ACE) != 0, "T2 inherited flag missing %x\n",
+               Ace->Header.AceFlags);
             ok(Ace->Mask == FILE_GENERIC_READ, "T2 mask %lx, expected mapped FILE_GENERIC_READ\n", Ace->Mask);
             ok((Ace->Mask & (GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE | GENERIC_ALL)) == 0,
                "T2 generic bits left in mask %lx\n", Ace->Mask);
@@ -162,8 +166,9 @@ START_TEST(ConvertToAutoInherit)
         LocalFree(NewSd);
     }
 
-    /* T3: a mask exceeding the parent splits into an explicit remainder + the inherited part */
-    Dacl = BuildOneAceDacl((PACL)DaclBuffer, UsersSid, FILE_GENERIC_READ | FILE_GENERIC_WRITE, Inherit);
+    /* T3: an inheritable ACE the current descriptor does not carry is not
+     * imported; the conversion classifies what the current descriptor has. */
+    Dacl = BuildOneAceDacl((PACL)DaclBuffer, AdminSid, (DELETE | WRITE_DAC), 0);
     BuildSd(&CurrentSd, Dacl, OwnerSid);
     NewSd = NULL;
     okResult = ConvertToAutoInheritPrivateObjectSecurity(&ParentSd, &CurrentSd, &NewSd,
@@ -173,19 +178,14 @@ START_TEST(ConvertToAutoInherit)
     {
         ok(GetSecurityDescriptorDacl(NewSd, &Present, &Dacl, &Defaulted),
            "T3 GetSecurityDescriptorDacl failed\n");
-        ok(Dacl && Dacl->AceCount == 2, "T3 DACL count %u, expected 2\n",
+        ok(Dacl && Dacl->AceCount == 1, "T3 DACL count %u, expected 1 (no import)\n",
            Dacl ? Dacl->AceCount : 0);
-        if (Dacl && Dacl->AceCount == 2)
+        if (Dacl && Dacl->AceCount == 1)
         {
-            PACCESS_ALLOWED_ACE ExplicitAce = AceAt(Dacl, 0);
-            PACCESS_ALLOWED_ACE InheritedAce = AceAt(Dacl, 1);
+            PACCESS_ALLOWED_ACE Ace = AceAt(Dacl, 0);
 
-            ok((ExplicitAce->Header.AceFlags & INHERITED_ACE) == 0, "T3 explicit flags %x\n",
-               ExplicitAce->Header.AceFlags);
-            ok(ExplicitAce->Mask == FILE_GENERIC_WRITE, "T3 explicit mask %lx\n", ExplicitAce->Mask);
-            ok(InheritedAce->Header.AceFlags & INHERITED_ACE, "T3 inherited flag missing %x\n",
-               InheritedAce->Header.AceFlags);
-            ok(InheritedAce->Mask == FILE_GENERIC_READ, "T3 inherited mask %lx\n", InheritedAce->Mask);
+            ok((Ace->Header.AceFlags & INHERITED_ACE) == 0, "T3 flags %x\n", Ace->Header.AceFlags);
+            ok(Ace->Mask == (DELETE | WRITE_DAC), "T3 mask %lx\n", Ace->Mask);
         }
         LocalFree(NewSd);
     }

@@ -37,6 +37,7 @@ list(APPEND SOURCE
     ${CMAKE_CURRENT_BINARY_DIR}/dssetup_s.c
     ${CMAKE_CURRENT_BINARY_DIR}/lsa_s.c
     ${CMAKE_CURRENT_BINARY_DIR}/dpapi_s.c
+    ${CMAKE_CURRENT_BINARY_DIR}/lsaadt_s.c
     ${CMAKE_CURRENT_BINARY_DIR}/lsasrv_stubs.c)
 
 add_library(lsasrv MODULE

@@ -521,13 +521,13 @@ PrintFileDacl(IN LPTSTR FilePath,
 
 /* Add a backslash at the end of a path string if necessary */
 static VOID
-AddBackslash(LPTSTR FilePath)
+AddBackslash(LPTSTR FilePath, SIZE_T cchPath)
 {
     /* Find the last backslash. If there is none, or if it doesn't
      * terminate the string, then append a backslash. */
     LPTSTR pch = _tcsrchr(FilePath, _T('\\'));
     if (!pch || *(pch+1))
-        StringCchCat(FilePath, _countof(FilePath), _T("\\"));
+        StringCchCat(FilePath, cchPath, _T("\\"));
 }
 
 static BOOL

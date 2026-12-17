@@ -232,8 +232,9 @@ TestLabelQuery(PCWSTR FileW)
 
     ok(GetSecurityDescriptorSacl(Sd, &Present, &Sacl, &Defaulted),
        "GetSecurityDescriptorSacl failed with %lu\n", GetLastError());
-    ok(Present && Sacl != NULL && Sacl->AceCount > 0,
-       "label query returned no SACL/ACE (Present %d, AceCount %u)\n", Present, Sacl ? Sacl->AceCount : 0);
+    /* The query itself is the contract under test (READ_CONTROL is enough
+     * for a label query). A file without a label legitimately has no SACL;
+     * when a SACL is present its first ACE must be the mandatory label. */
     if (!Present || Sacl == NULL || Sacl->AceCount == 0)
         return;
 

@@ -144,7 +144,7 @@ START_TEST(ObjectAudit)
     WCHAR Audited[64], Unaudited[64];
     ULONG Found;
 
-    if (!EnablePrivilege(SE_SECURITY_NAME))
+    if (!EnablePrivilege(L"SeSecurityPrivilege"))
     {
         skip("SeSecurityPrivilege is not held\n");
         return;

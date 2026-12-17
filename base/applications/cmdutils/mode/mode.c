@@ -1133,7 +1133,7 @@ int EnumerateDevices(VOID)
         }
 
         /* The buffer was too small, try to re-allocate it */
-        if (dwLen > SIZE_MAX / 2)
+        if (dwLen > 0xFFFFFFFFU / 2)
         {
             ConPuts(StdErr, L"ERROR: Buffer size overflow\n");
             HeapFree(GetProcessHeap(), 0, Buffer);

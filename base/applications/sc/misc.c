@@ -232,7 +232,7 @@ ParseFailureActions(
         nCount++;
 
         nLength = _tcslen(p);
-        p = (LPTSTR)((LONG_PTR)p + ((nLength + 1) * sizeof(TCHAR)));
+        p += nLength + 1;
     }
 
     /* Allocate the actions buffer: an odd token count still writes the type of a last, delay-less action */
@@ -269,7 +269,7 @@ ParseFailureActions(
                  break;
         }
 
-        p = (LPTSTR)((LONG_PTR)p + ((nLength + 1) * sizeof(TCHAR)));
+        p += nLength + 1;
         nCount++;
     }
 

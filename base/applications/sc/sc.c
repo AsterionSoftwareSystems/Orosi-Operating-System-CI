@@ -9,8 +9,6 @@
 
 #include "sc.h"
 
-SC_HANDLE hSCManager;
-
 /* First Win32 error reported during the command, returned as the process exit
  * code so sc matches Win11 (0 on success, e.g. 1053/1060 on failure). */
 DWORD g_ScLastError = ERROR_SUCCESS;

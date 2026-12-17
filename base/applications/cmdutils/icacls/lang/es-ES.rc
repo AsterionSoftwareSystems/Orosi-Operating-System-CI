@@ -1,0 +1,150 @@
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+
+STRINGTABLE
+BEGIN
+    IDS_USAGE1 "\n\
+ICACLS nombre /save archivoACL [/T] [/C] [/L] [/Q]\n\
+    almacena las DACL para los archivos y carpetas cuyos nombres coinciden\n\
+    en archivoACL para su uso posterior con /restore. Tenga en cuenta que no\n\
+    se guardan las SACL, el propietario ni las etiquetas de identidad.\n\
+\n\
+ICACLS directorio [/substitute SidOld SidNew [...]] /restore archivoACL\n\
+                  [/C] [/L] [/Q]\n\
+    aplica las DACL almacenadas a los archivos del directorio.\n\
+\n\
+ICACLS nombre /setowner usuario [/T] [/C] [/L] [/Q]\n\
+    cambia el propietario de todos los nombres coincidentes. Esta opción\n\
+    no fuerza un cambio de propiedad; use la utilidad takeown.exe\n\
+    con esta finalidad.\n\
+\n\
+ICACLS nombre /findsid Sid [/T] [/C] [/L] [/Q]\n\
+    busca todos los nombres coincidentes que contienen una ACL\n\
+    que menciona el SID de forma explícita.\n\
+\n\
+ICACLS nombre /verify [/T] [/C] [/L] [/Q]\n\
+    busca todos los archivos cuya ACL no está en formato canónico o cuyas\n\
+    longitudes no son coherentes con los recuentos de la ACE.\n\
+\n\
+ICACLS nombre /reset [/T] [/C] [/L] [/Q]\n\
+    reemplaza las ACL con ACL heredadas predeterminadas para todos\n\
+    los archivos coincidentes.\n\
+\n\
+ICACLS nombre [/grant[:r] Sid:perm[...]]\n\
+       [/deny Sid:perm [...]]\n\
+       [/remove[:g|:d]] Sid[...]] [/T] [/C] [/L] [/Q]\n\
+       [/setintegritylevel Level:policy[...]]\n\
+\n\
+    /grant[:r] Sid:perm concede los derechos de acceso al usuario\n\
+        especificado. Con :r, los permisos reemplazan cualquier permiso\n\
+        explícito concedido anteriormente. Sin :r, los permisos se agregan a\n\
+        cualquier permiso explícito concedido anteriormente.\n\
+\n\
+    /deny Sid:perm deniega de forma explícita los derechos de acceso al\n\
+        usuario especificado. Se agrega una ACE de denegación explícita\n\
+        para los permisos indicados y se quitan los mismos permisos de\n\
+        cualquier concesión explícita.\n\
+\n\
+    /remove[:[g|d]] Sid quita todas las repeticiones del SID en la ACL. Con\n\
+        :g, quita todas las repeticiones de derechos concedidos a ese SID. Con\n\
+        :d, quita todas las repeticiones de derechos denegados a ese SID.\n\
+\n\
+    /setintegritylevel [(CI)(OI)]nivel agrega de forma explícita una ACE de\n\
+        integridad a todos los archivos coincidentes. El nivel se debe\n\
+        especificar como:\n\
+            L[ow] - para bajo\n\
+            M[edium] - para medio\n\
+            H[igh] - para alto\n\
+        Las opciones de herencia para la ACE de integridad pueden preceder al\n\
+        nivel y se aplican solo a los directorios.\n"
+
+    IDS_USAGE2 "\n\
+    /inheritance:e|d|r\n\
+        e - habilita la herencia\n\
+        d - deshabilita la herencia y copia las ACE\n\
+        r - quita todas las ACE heredadas\n\
+\n\
+Nota:\n\
+    Los SID pueden tener un formato numérico o de nombre descriptivo. Si se da\n\
+    un formato numérico, agregue un asterisco (*) al principio del SID.\n\
+\n\
+    /T indica que esta operación se realiza en todos los archivos o\n\
+        directorios coincidentes bajo los directorios especificados en el\n\
+        nombre.\n\
+\n\
+    /C indica que esta operación continuará en todos los errores de archivo.\n\
+        Se seguirán mostrando los mensajes de error.\n\
+\n\
+    /L indica que esta operación se realiza en el vínculo simbólico en sí\n\
+        en lugar de en su destino.\n\
+\n\
+    /Q indica que icacls debe suprimir los mensajes de que las operaciones\n\
+       se realizaron correctamente.\n\
+\n\
+    ICACLS conserva el orden canónico de las entradas ACE:\n\
+            Denegaciones explícitas\n\
+            Concesiones explícitas\n\
+            Denegaciones heredadas\n\
+            Concesiones heredadas\n\
+\n\
+    perm es una máscara de permiso que puede especificarse de dos formas:\n\
+        una secuencia de derechos simples:\n\
+                N - sin acceso\n\
+                F - acceso total\n\
+                M - acceso de modificación\n\
+                RX - acceso de lectura y ejecución\n\
+                R - acceso de solo lectura\n\
+                W - acceso de solo escritura\n\
+                D - acceso de eliminación\n\
+        una lista separada por comas entre paréntesis de derechos específicos:\n\
+                DE - eliminar\n\
+                RC - control de lectura\n\
+                WDAC - escribir DAC\n\
+                WO - escribir propietario\n\
+                S - sincronizar\n\
+                AS - acceso al sistema de seguridad\n\
+                MA - máximo permitido\n\
+                GR - lectura genérica\n\
+                GW - escritura genérica\n\
+                GE - ejecución genérica\n\
+                GA - todo genérico\n\
+                RD - leer datos/lista de directorio\n\
+                WD - escribir datos/agregar archivo\n\
+                AD - anexar datos/agregar subdirectorio\n\
+                REA - leer atributos extendidos\n\
+                WEA - escribir atributos extendidos\n\
+                X - ejecutar/atravesar\n\
+                DC - eliminar secundario\n\
+                RA - leer atributos\n\
+                WA - escribir atributos\n\
+        los derechos de herencia pueden preceder a cualquier forma y se\n\
+        aplican solo a directorios:\n\
+                (OI) - herencia de objeto\n\
+                (CI) - herencia de contenedor\n\
+                (IO) - solo herencia\n\
+                (NP) - no propagar herencia\n\
+                (I) - permiso heredado del contenedor principal\n"
+
+    IDS_USAGE3 "\n\
+Ejemplos:\n\
+\n\
+        icacls c:\\windows\\* /save archivoACL /T\n\
+        - Guardará todas las ACL para todos los archivos en c:\\windows\n\
+          y sus subdirectorios en archivoACL.\n\
+\n\
+        icacls c:\\windows\\ /restore archivoACL\n\
+        - Restaurará todas las ACL para cada archivo dentro de\n\
+          archivoACL que exista en c:\\windows y sus subdirectorios.\n\
+\n\
+        icacls file /grant Administrador:(D,WDAC)\n\
+        - Concederá al usuario permisos de administrador para eliminar y\n\
+          escribir DAC en el archivo.\n\
+\n\
+        icacls file /grant *S-1-1-0:(D,WDAC)\n\
+        - Concederá al usuario definido por el SID S-1-1-0 permisos para\n\
+          eliminar y escribir DAC en el archivo.\n"
+
+    IDS_INVALID_PARAMETER "Parámetro no válido ""%s""\n"
+    IDS_FIRST_PARAMETER "El primer parámetro debe ser un patrón de nombre de archivo o ""/?""\n"
+    IDS_SUMMARY "Se procesaron correctamente %lu archivos; error al procesar %lu archivos\n"
+    IDS_NO_PERMISSIONS " No se establecieron permisos. Todos los usuarios tienen control completo:"
+END

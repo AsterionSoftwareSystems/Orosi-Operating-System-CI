@@ -452,6 +452,141 @@ static void TestVerbs(void)
     RemoveDirectoryA(Dir);
 }
 
+/* Reads the label ACEs of a file the way icacls does: count, and RID/mask/flags of the first */
+static ULONG FindLabel(const char *Path, DWORD *Rid, ACCESS_MASK *Mask, BYTE *Flags)
+{
+    PSECURITY_DESCRIPTOR Descriptor = NULL;
+    PACL Sacl = NULL;
+    DWORD i;
+    ULONG Count = 0;
+
+    *Rid = 0; *Mask = 0; *Flags = 0;
+    if (GetNamedSecurityInfoA((LPSTR)Path, SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION,
+                              NULL, NULL, NULL, &Sacl, &Descriptor) != ERROR_SUCCESS)
+        return 0;
+    for (i = 0; Sacl && i < Sacl->AceCount; i++)
+    {
+        PSYSTEM_MANDATORY_LABEL_ACE Ace;
+        if (!GetAce(Sacl, i, (PVOID *)&Ace) || Ace->Header.AceType != SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+            continue;
+        if (!Count++)
+        {
+            *Rid = *GetSidSubAuthority(&Ace->SidStart, 0);
+            *Mask = Ace->Mask;
+            *Flags = Ace->Header.AceFlags;
+        }
+    }
+    LocalFree(Descriptor);
+    return Count;
+}
+
+static void TestIntegrity(void)
+{
+    char File[MAX_PATH], Dir[MAX_PATH];
+    DWORD Rid;
+    ACCESS_MASK Mask;
+    BYTE Flags;
+    ULONG Count;
+
+    _snprintf(File, sizeof(File) - 1, "%s\\label.txt", s_Dir);
+    File[sizeof(File) - 1] = 0;
+    CloseHandle(CreateFileA(File, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+
+    RunOn(File, "/setintegritylevel L");
+    ok(s_Run.ExitCode == 0 && strstr(s_Run.Out, "processed file: ") != NULL,
+       "low: exit %lu\n%s%s\n", s_Run.ExitCode, s_Run.Out, s_Run.Err);
+    Count = FindLabel(File, &Rid, &Mask, &Flags);
+    ok(Count == 1 && Rid == SECURITY_MANDATORY_LOW_RID && Mask == SYSTEM_MANDATORY_LABEL_NO_WRITE_UP && Flags == 0,
+       "low: %lu labels, rid 0x%lx, mask 0x%lx, flags 0x%x\n", Count, Rid, Mask, Flags);
+
+    /* A second level replaces the first; inheritance flags are dropped on files */
+    RunOn(File, "/setintegritylevel (OI)(CI)medium");
+    ok(s_Run.ExitCode == 0, "medium: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Err);
+    Count = FindLabel(File, &Rid, &Mask, &Flags);
+    ok(Count == 1 && Rid == SECURITY_MANDATORY_MEDIUM_RID && Flags == 0,
+       "medium: %lu labels, rid 0x%lx, flags 0x%x\n", Count, Rid, Flags);
+
+    RunOn(File, "/setintegritylevel X");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "bad level: exit %lu\n", s_Run.ExitCode);
+    RunOn(File, "/setintegritylevel");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "no level: exit %lu\n", s_Run.ExitCode);
+    DeleteFileA(File);
+
+    _snprintf(Dir, sizeof(Dir) - 1, "%s\\labeldir", s_Dir);
+    Dir[sizeof(Dir) - 1] = 0;
+    CreateDirectoryA(Dir, NULL);
+    RunOn(Dir, "/setintegritylevel (OI)(CI)L");
+    ok(s_Run.ExitCode == 0, "dir low: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Err);
+    Count = FindLabel(Dir, &Rid, &Mask, &Flags);
+    ok(Count == 1 && Rid == SECURITY_MANDATORY_LOW_RID && Flags == (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE),
+       "dir low: %lu labels, rid 0x%lx, flags 0x%x\n", Count, Rid, Flags);
+    RemoveDirectoryA(Dir);
+}
+
+static void TestSaveRestore(void)
+{
+    char Dir[MAX_PATH], File[MAX_PATH], AclFile[MAX_PATH], Args[MAX_PATH + 64];
+    WCHAR Text[512];
+    DWORD Read = 0;
+    HANDLE Handle;
+    ACE_FOUND Users, Guests;
+
+    _snprintf(Dir, sizeof(Dir) - 1, "%s\\savedir", s_Dir);
+    Dir[sizeof(Dir) - 1] = 0;
+    _snprintf(File, sizeof(File) - 1, "%s\\savedir\\a.txt", s_Dir);
+    File[sizeof(File) - 1] = 0;
+    _snprintf(AclFile, sizeof(AclFile) - 1, "%s\\acls.bin", s_Dir);
+    AclFile[sizeof(AclFile) - 1] = 0;
+    CreateDirectoryA(Dir, NULL);
+    CloseHandle(CreateFileA(File, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+    ok(SetSddl(File, "D:P(A;;FA;;;WD)(A;;FR;;;BU)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+       "baseline: %lu\n", GetLastError());
+
+    _snprintf(Args, sizeof(Args) - 1, "/save \"%s\"", AclFile);
+    Args[sizeof(Args) - 1] = 0;
+    RunOn(File, Args);
+    ok(s_Run.ExitCode == 0, "save: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Err);
+
+    /* UTF-16LE: the name relative to the directory, then the DACL as SDDL */
+    memset(Text, 0, sizeof(Text));
+    Handle = CreateFileA(AclFile, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    ok(Handle != INVALID_HANDLE_VALUE, "acl file missing: %lu\n", GetLastError());
+    if (Handle != INVALID_HANDLE_VALUE)
+    {
+        ReadFile(Handle, Text, sizeof(Text) - sizeof(WCHAR), &Read, NULL);
+        CloseHandle(Handle);
+    }
+    ok(!wcsncmp(Text, L"a.txt\r\nD:P", 10), "acl file text: %s\n", wine_dbgstr_w(Text));
+    ok(wcsstr(Text, L"(A;;FR;;;BU)") != NULL, "acl file lacks the Users ACE: %s\n", wine_dbgstr_w(Text));
+
+    ok(SetSddl(File, "D:P(A;;FA;;;WD)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+       "wipe: %lu\n", GetLastError());
+    _snprintf(Args, sizeof(Args) - 1, "/restore \"%s\"", AclFile);
+    Args[sizeof(Args) - 1] = 0;
+    RunOn(Dir, Args);
+    ok(s_Run.ExitCode == 0, "restore: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Err);
+    FindAce(File, "S-1-5-32-545", ACCESS_ALLOWED_ACE_TYPE, &Users, NULL);
+    ok(Users.Count == 1 && Users.Mask == 0x120089, "restore: %lu Users ACEs, mask 0x%lx\n", Users.Count, Users.Mask);
+
+    _snprintf(Args, sizeof(Args) - 1, "/substitute *S-1-5-32-545 *S-1-5-32-546 /restore \"%s\"", AclFile);
+    Args[sizeof(Args) - 1] = 0;
+    RunOn(Dir, Args);
+    ok(s_Run.ExitCode == 0, "substitute: exit %lu\n%s\n", s_Run.ExitCode, s_Run.Err);
+    FindAce(File, "S-1-5-32-545", ACCESS_ALLOWED_ACE_TYPE, &Users, NULL);
+    FindAce(File, "S-1-5-32-546", ACCESS_ALLOWED_ACE_TYPE, &Guests, NULL);
+    ok(Users.Count == 0 && Guests.Count == 1 && Guests.Mask == 0x120089,
+       "substitute: Users %lu, Guests %lu mask 0x%lx\n", Users.Count, Guests.Count, Guests.Mask);
+
+    RunOn(File, "/substitute *S-1-5-32-545 *S-1-5-32-546");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "substitute without restore: exit %lu\n", s_Run.ExitCode);
+    RunOn(File, "/save");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "save without file: exit %lu\n", s_Run.ExitCode);
+
+    DeleteFileA(AclFile);
+    DeleteFileA(File);
+    RemoveDirectoryA(Dir);
+}
+
 START_TEST(icacls)
 {
     char Temp[MAX_PATH];
@@ -472,6 +607,8 @@ START_TEST(icacls)
         TestEnumeration();
         TestModify();
         TestVerbs();
+        TestIntegrity();
+        TestSaveRestore();
     }
     else
         skip("%s does not keep ACLs; enumeration of set descriptors not tested\n", s_Dir);

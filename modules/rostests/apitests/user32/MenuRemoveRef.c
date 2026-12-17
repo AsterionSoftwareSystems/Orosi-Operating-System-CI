@@ -83,9 +83,36 @@ static void TestRemovedSubmenuReinserted(void)
        (LONG)(UserObjects() - dwBefore));
 }
 
+static void TestSystemMenuCopies(void)
+{
+    HMENU hSys, hSub;
+    HWND hwnd;
+    DWORD dwBefore;
+    int i;
+
+    hwnd = CreateWindowW(L"STATIC", L"t", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, NULL, NULL, NULL, NULL);
+    ok(hwnd != NULL, "CreateWindow failed\n");
+    if (!hwnd)
+        return;
+
+    dwBefore = UserObjects();
+    for (i = 0; i < 20; i++)
+    {
+        hSys = GetSystemMenu(hwnd, FALSE);
+        ok(hSys != NULL, "GetSystemMenu failed\n");
+        hSub = CreatePopupMenu();
+        AppendMenuW(hSub, MF_STRING, 1, L"Item");
+        AppendMenuW(hSys, MF_POPUP, (UINT_PTR)hSub, L"Sub");
+        GetSystemMenu(hwnd, TRUE);
+    }
+    DestroyWindow(hwnd);
+    ok(UserObjects() == dwBefore, "system menu copies leaked %ld USER objects\n", (LONG)(UserObjects() - dwBefore));
+}
+
 START_TEST(MenuRemoveRef)
 {
     TestRemoveThenDestroy();
     TestDeleteMenu();
     TestRemovedSubmenuReinserted();
+    TestSystemMenuCopies();
 }

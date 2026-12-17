@@ -9,6 +9,7 @@ list(APPEND SOURCE
     AddMandatoryAce.c
     ControlServiceEx.c
     ServiceSidInfo.c
+    NullDacl.c
     NotifyServiceManager.c
     CopySid.c
     RedistributableFileOwner.c
@@ -35,7 +36,10 @@ list(APPEND SOURCE
     LogonUserNetwork.c
     LogonUserRestriction.c
     IsTextUnicode.c
+    BackupIntent.c
+    DaclProtection.c
     LabelInheritance.c
+    SetEntriesGrant.c
     LocalSystemPrivileges.c
     LockServiceDatabase.c
     LookupAccountName.c

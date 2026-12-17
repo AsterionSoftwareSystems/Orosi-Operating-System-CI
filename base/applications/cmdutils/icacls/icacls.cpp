@@ -70,11 +70,6 @@ std::wstring ToText(PCWSTR Text)
     return Text ? Text : L"";
 }
 
-std::wstring ToText(const std::wstring& Text)
-{
-    return Text;
-}
-
 std::wstring ToText(ULONG Value)
 {
     std::wstring Text;

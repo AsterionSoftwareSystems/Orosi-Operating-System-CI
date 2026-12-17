@@ -58,6 +58,41 @@ typedef struct _AUTHZ_CLIENT_CONTEXT
     LARGE_INTEGER ExpirationTime;
     AUTHZ_CLIENT_CONTEXT_HANDLE ServerContext;
     PVOID DynamicGroupArgs;
+
+    /* Access-check state (all heap-owned by the context) */
+    PTOKEN_GROUPS Groups;
+    PTOKEN_GROUPS RestrictedSids;
+    PTOKEN_PRIVILEGES Privileges;
+    ULONG IntegrityRid;
+    ULONG MandatoryPolicy;
+    HANDLE Token;
 } AUTHZ_CLIENT_CONTEXT, *PAUTHZ_CLIENT_CONTEXT;
+
+/* Result of one AuthzAccessCheck, kept for AuthzCachedAccessCheck. */
+typedef struct _AUTHZ_ACCESS_RESULTS
+{
+#if DBG
+    DWORD Tag;
+#endif
+    AUTHZ_CLIENT_CONTEXT_HANDLE ClientContext;
+    ACCESS_MASK GrantedAccess;
+    DWORD GrantedAccessListLength;
+} AUTHZ_ACCESS_RESULTS, *PAUTHZ_ACCESS_RESULTS;
+
+#define ACCESSRESULTS_TAG 0x9ABCDEF0
+
+BOOL
+AuthzpCopyTokenGroups(
+    _In_ PTOKEN_GROUPS Source,
+    _Out_ PTOKEN_GROUPS *Copy);
+
+BOOL
+AuthzpCopyTokenPrivileges(
+    _In_ PTOKEN_PRIVILEGES Source,
+    _Out_ PTOKEN_PRIVILEGES *Copy);
+
+VOID
+AuthzpFreeClientContextState(
+    _Inout_ PAUTHZ_CLIENT_CONTEXT ClientCtx);
 
 #endif /* __AUTHZ_PRECOMP_H */

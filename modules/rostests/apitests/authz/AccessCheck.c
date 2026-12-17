@@ -78,7 +78,7 @@ MakeTestFile(
     HANDLE File;
     SECURITY_ATTRIBUTES SA;
 
-    swprintf(FullPath, MAX_PATH, L"%s\\%s", WorkDir, Name);
+    swprintf(FullPath, _countof(FullPath), L"%s\\%s", WorkDir, Name);
     ZeroMemory(&SA, sizeof(SA));
     SA.nLength = sizeof(SA);
 
@@ -115,6 +115,24 @@ ContextFromCurrentToken(void)
     return Ctx;
 }
 
+static GENERIC_MAPPING FileMapping = {
+    FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS
+};
+
+static BOOL
+OnK9Disk(void)
+{
+    return GetEnvironmentVariableW(L"AUTHZ_TEST_ROOT", NULL, 0) != 0;
+}
+
+static ACCESS_MASK
+MapDesired(
+    _In_ ACCESS_MASK Desired)
+{
+    MapGenericMask(&Desired, &FileMapping);
+    return Desired;
+}
+
 static ACCESS_MASK
 QueryAccess(
     _In_ LPCWSTR Path,
@@ -128,9 +146,6 @@ QueryAccess(
     DWORD Error = ERROR_SUCCESS;
     PSECURITY_DESCRIPTOR SD = NULL;
     DWORD SDLen = 0;
-    GENERIC_MAPPING FileMapping = {
-        FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_GENERIC_ALL
-    };
 
     if (!GetFileSecurityW(Path, DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
                           NULL, 0, &SDLen) && SDLen == 0)
@@ -149,8 +164,7 @@ QueryAccess(
     }
 
     ZeroMemory(&Request, sizeof(Request));
-    Request.DesiredAccess = Desired;
-    Request.OptionalGenericMapping = &FileMapping;
+    Request.DesiredAccess = MapDesired(Desired);
 
     ZeroMemory(&Reply, sizeof(Reply));
     Reply.ResultListLength = 1;
@@ -175,8 +189,11 @@ Test_AllowDeny(void)
     ACCESS_MASK Granted;
     DWORD Error;
 
-    if (!Skip(L"requires an NTFS volume with ACLs (K9 disk)"))
+    if (!OnK9Disk())
+    {
+        skip("requires an NTFS volume with ACLs (K9 disk)\n");
         return;
+    }
 
     if (!GetCurrentUserSid((PSID)SidBuffer, &SidLen))
     {
@@ -195,27 +212,27 @@ Test_AllowDeny(void)
     {
         LPWSTR SidStr = NULL;
         ok(ConvertSidToStringSidW((PSID)SidBuffer, &SidStr) != 0, "ConvertSidToStringSidW failed\n");
-        swprintf(Sddl, L"D:(A;;FA;;;%s)", SidStr);
+        swprintf(Sddl, _countof(Sddl), L"D:(A;;FA;;;%s)", SidStr);
         LocalFree(SidStr);
     }
     ok(MakeTestFile(L"allow.dat", Sddl, Path), "MakeTestFile allow.dat failed\n");
     Granted = QueryAccess(Path, Ctx, FILE_GENERIC_READ | FILE_GENERIC_WRITE, &Error);
     ok(Error == ERROR_SUCCESS, "allow case: AuthzAccessCheck failed err=%lu\n", Error);
-    ok((Granted & (FILE_GENERIC_READ | FILE_GENERIC_WRITE)) == (FILE_GENERIC_READ | FILE_GENERIC_WRITE),
+    ok((Granted & MapDesired(FILE_GENERIC_READ | FILE_GENERIC_WRITE)) == MapDesired(FILE_GENERIC_READ | FILE_GENERIC_WRITE),
        "allow case: granted=0x%08lx\n", Granted);
 
     /* Case 2: deny write to Everyone beats the user allow */
     {
         LPWSTR SidStr = NULL;
         ConvertSidToStringSidW((PSID)SidBuffer, &SidStr);
-        swprintf(Sddl, L"D:(D;;W;;;WD)(A;;FA;;;%s)", SidStr);
+        swprintf(Sddl, _countof(Sddl), L"D:(D;;W;;;WD)(A;;FA;;;%s)", SidStr);
         LocalFree(SidStr);
     }
     ok(MakeTestFile(L"deny.dat", Sddl, Path), "MakeTestFile deny.dat failed\n");
 
     Granted = QueryAccess(Path, Ctx, FILE_GENERIC_READ, &Error);
     ok(Error == ERROR_SUCCESS, "deny-read case: err=%lu\n", Error);
-    ok((Granted & FILE_GENERIC_READ) == FILE_GENERIC_READ, "deny-read granted=0x%08lx\n", Granted);
+    ok((Granted & MapDesired(FILE_GENERIC_READ)) == MapDesired(FILE_GENERIC_READ), "deny-read granted=0x%08lx\n", Granted);
 
     Granted = QueryAccess(Path, Ctx, FILE_GENERIC_WRITE, &Error);
     ok(Error == ERROR_ACCESS_DENIED, "deny-write case: expected ACCESS_DENIED got %lu\n", Error);
@@ -236,8 +253,11 @@ Test_GroupAndInherited(void)
     DWORD Error;
     LPWSTR SidStr;
 
-    if (!Skip(L"requires an NTFS volume with ACLs (K9 disk)"))
+    if (!OnK9Disk())
+    {
+        skip("requires an NTFS volume with ACLs (K9 disk)\n");
         return;
+    }
 
     if (!GetCurrentUserSid((PSID)SidBuffer, &SidLen))
     {
@@ -259,20 +279,20 @@ Test_GroupAndInherited(void)
     }
 
     /* Case 3: deny read to Everyone blocks the user even with an allow */
-    swprintf(Sddl, L"D:(D;;R;;;WD)(A;;FA;;;%s)", SidStr);
+    swprintf(Sddl, _countof(Sddl), L"D:(D;;R;;;WD)(A;;FA;;;%s)", SidStr);
     ok(MakeTestFile(L"groupdeny.dat", Sddl, Path), "MakeTestFile groupdeny.dat failed\n");
     Granted = QueryAccess(Path, Ctx, FILE_GENERIC_READ, &Error);
     ok(Error == ERROR_ACCESS_DENIED, "group-deny: expected ACCESS_DENIED got %lu\n", Error);
 
     /* Case 4: inherited ACE from the parent directory applies to the child file */
-    swprintf(DirPath, MAX_PATH, L"%s\\inherit.dir", WorkDir);
+    swprintf(DirPath, _countof(DirPath), L"%s\\inherit.dir", WorkDir);
     if (CreateDirectoryW(DirPath, NULL) || GetLastError() == ERROR_ALREADY_EXISTS)
     {
         WCHAR ChildPath[MAX_PATH];
         HANDLE File;
-        swprintf(Sddl, L"D:(A;CI;FR;;;%s)", SidStr);
+        swprintf(Sddl, _countof(Sddl), L"D:(A;CI;FR;;;%s)", SidStr);
         ok(SetDaclFromSddl(DirPath, Sddl), "SetDaclFromSddl on dir failed\n");
-        swprintf(ChildPath, MAX_PATH, L"%s\\child.dat", DirPath);
+        swprintf(ChildPath, _countof(ChildPath), L"%s\\child.dat", DirPath);
         File = CreateFileW(ChildPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);
         if (File != INVALID_HANDLE_VALUE)
@@ -281,7 +301,7 @@ Test_GroupAndInherited(void)
             /* The file inherits the container-inherit allow; verify read */
             Granted = QueryAccess(ChildPath, Ctx, FILE_GENERIC_READ, &Error);
             ok(Error == ERROR_SUCCESS, "inherited: err=%lu\n", Error);
-            ok((Granted & FILE_GENERIC_READ) == FILE_GENERIC_READ,
+            ok((Granted & MapDesired(FILE_GENERIC_READ)) == MapDesired(FILE_GENERIC_READ),
                "inherited granted=0x%08lx\n", Granted);
         }
     }
@@ -307,8 +327,11 @@ Test_PrivilegeAndIntegrity(void)
     DWORD TokenIL = SECURITY_MANDATORY_MEDIUM_RID;
     DWORD IL;
 
-    if (!Skip(L"requires an NTFS volume with ACLs (K9 disk)"))
+    if (!OnK9Disk())
+    {
+        skip("requires an NTFS volume with ACLs (K9 disk)\n");
         return;
+    }
 
     if (!GetCurrentUserSid((PSID)SidBuffer, &SidLen))
     {
@@ -338,7 +361,7 @@ Test_PrivilegeAndIntegrity(void)
     IL = TokenIL + 0x1000; /* one level above the token */
 
     /* Case 5: ACCESS_SYSTEM_SECURITY requires SeSecurityPrivilege in the context */
-    swprintf(Sddl, L"D:(A;;FA;;;%s)", SidStr);
+    swprintf(Sddl, _countof(Sddl), L"D:(A;;FA;;;%s)", SidStr);
     ok(MakeTestFile(L"sacl.dat", Sddl, Path), "MakeTestFile sacl.dat failed\n");
     Ctx = ContextFromCurrentToken();
     if (!Ctx)
@@ -377,7 +400,7 @@ Test_PrivilegeAndIntegrity(void)
     }
 
     /* Case 6: label one level above the token denies write, keeps read */
-    swprintf(Sddl, L"S:(ML;;NR;;;S-1-16-%lu)(D;;FA;;;WD)(A;;FA;;;%s)", IL, SidStr);
+    swprintf(Sddl, _countof(Sddl), L"S:(ML;;NR;;;S-1-16-%lu)(D;;FA;;;WD)(A;;FA;;;%s)", IL, SidStr);
     ok(MakeTestFile(L"label.dat", Sddl + 2, Path), "MakeTestFile label.dat failed\n");
     Ctx = ContextFromCurrentToken();
     if (Ctx)
@@ -404,8 +427,11 @@ Test_FromSid(void)
     DWORD Error;
     LPWSTR SidStr;
 
-    if (!Skip(L"requires an NTFS volume with ACLs (K9 disk)"))
+    if (!OnK9Disk())
+    {
+        skip("requires an NTFS volume with ACLs (K9 disk)\n");
         return;
+    }
 
     if (!GetCurrentUserSid((PSID)SidBuffer, &SidLen))
     {
@@ -418,7 +444,7 @@ Test_FromSid(void)
         return;
     }
 
-    swprintf(Sddl, L"D:(A;;FA;;;%s)", SidStr);
+    swprintf(Sddl, _countof(Sddl), L"D:(A;;FA;;;%s)", SidStr);
     LocalFree(SidStr);
     ok(MakeTestFile(L"fromsid.dat", Sddl, Path), "MakeTestFile fromsid.dat failed\n");
 
@@ -431,7 +457,7 @@ Test_FromSid(void)
     {
         Granted = QueryAccess(Path, Ctx, FILE_GENERIC_READ | FILE_GENERIC_WRITE, &Error);
         ok(Error == ERROR_SUCCESS, "fromsid: err=%lu\n", Error);
-        ok((Granted & FILE_GENERIC_READ) == FILE_GENERIC_READ, "fromsid granted=0x%08lx\n", Granted);
+        ok((Granted & MapDesired(FILE_GENERIC_READ)) == MapDesired(FILE_GENERIC_READ), "fromsid granted=0x%08lx\n", Granted);
         AuthzFreeContext(Ctx);
     }
     else
@@ -455,7 +481,7 @@ START_TEST(AccessCheck)
         }
     }
 
-    swprintf(WorkDir, MAX_PATH, L"%s%s", Temp, WORK_SUBDIR);
+    swprintf(WorkDir, _countof(WorkDir), L"%s%s", Temp, WORK_SUBDIR);
     Attrs = GetFileAttributesW(WorkDir);
     if (Attrs == INVALID_FILE_ATTRIBUTES)
     {

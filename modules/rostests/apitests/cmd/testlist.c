@@ -9,6 +9,7 @@ extern void func_echo(void);
 extern void func_exit(void);
 extern void func_fc(void);
 extern void func_fsutil(void);
+extern void func_icacls(void);
 extern void func_pushd(void);
 extern void func_script(void);
 extern void func_tasklist(void);
@@ -23,6 +24,7 @@ const struct test winetest_testlist[] =
     { "exit", func_exit },
     { "fc", func_fc },
     { "fsutil", func_fsutil },
+    { "icacls", func_icacls },
     { "pushd", func_pushd },
     { "script", func_script },
     { "tasklist", func_tasklist },

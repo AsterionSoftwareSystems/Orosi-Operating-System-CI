@@ -5,6 +5,7 @@ list(APPEND SOURCE
     confirm.c
     fc.c
     fsutil.c
+    icacls.c
     script.c
     tasklist.c
     testlist.c)

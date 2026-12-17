@@ -56,6 +56,8 @@ int wmain(int argc, WCHAR* argv[])
             HostName = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, HostNameSize * sizeof(WCHAR));
             if (HostName)
                 bSuccess = GetComputerNameExW(ComputerNameDnsHostname, HostName, &HostNameSize);
+            else
+                SetLastError(ERROR_NOT_ENOUGH_MEMORY); /* HeapAlloc() leaves ERROR_MORE_DATA */
         }
 
         /* Print out the host name */

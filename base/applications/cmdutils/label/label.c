@@ -56,8 +56,12 @@ ConInString(LPWSTR lpInput, DWORD dwLength)
     HANDLE hFile;
     LPWSTR p;
     PCHAR pBuf;
+    INT cchInput;
 
+    lpInput[0] = UNICODE_NULL;
     pBuf = (PCHAR)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, dwLength - 1);
+    if (!pBuf)
+        return;
 
     hFile = GetStdHandle(STD_INPUT_HANDLE);
     GetConsoleMode(hFile, &dwOldMode);
@@ -66,7 +70,9 @@ ConInString(LPWSTR lpInput, DWORD dwLength)
 
     ReadFile(hFile, (PVOID)pBuf, dwLength - 1, &dwRead, NULL);
 
-    MultiByteToWideChar(GetConsoleCP(), 0, pBuf, dwRead, lpInput, dwLength - 1);
+    /* MultiByteToWideChar() does not terminate a counted string */
+    cchInput = MultiByteToWideChar(GetConsoleCP(), 0, pBuf, dwRead, lpInput, dwLength - 1);
+    lpInput[cchInput > 0 ? cchInput : 0] = UNICODE_NULL;
     HeapFree(GetProcessHeap(), 0, pBuf);
 
     for (p = lpInput; *p; p++)
@@ -137,9 +143,13 @@ int wmain(int argc, WCHAR *argv[])
     WCHAR szRootPath[] = L" :\\";
     WCHAR szBuffer[80] = L"";
     WCHAR szLabel[80] = L"";
-    WCHAR szOldLabel[80];
-    DWORD dwSerialNr;
+    WCHAR szOldLabel[80] = L"";
+    DWORD dwSerialNr = 0;
     INT i;
+
+    /* The argument length check below is what keeps the wcscat()/wcscpy() calls in bounds */
+    static_assert(MAX_LABEL_LENGTH + MAX_DRIVE_LENGTH < ARRAYSIZE(szBuffer), "szBuffer too small");
+    static_assert(MAX_LABEL_LENGTH < ARRAYSIZE(szLabel), "szLabel too small");
 
     /* Initialize the Console Standard Streams */
     ConInitStdStreams();

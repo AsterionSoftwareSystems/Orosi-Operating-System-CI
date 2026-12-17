@@ -7,6 +7,7 @@ list(APPEND SOURCE
     AddMandatoryAce.c
     ControlServiceEx.c
     ServiceSidInfo.c
+    NullDacl.c
     NotifyServiceManager.c
     CopySid.c
     RedistributableFileOwner.c

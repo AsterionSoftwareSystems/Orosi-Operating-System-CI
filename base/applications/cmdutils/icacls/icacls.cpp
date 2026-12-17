@@ -343,7 +343,8 @@ DWORD QuerySecurity(const std::wstring& Name, PACL* Dacl, PACL* Sacl, PSECURITY_
     /* The named query opens with READ_CONTROL alone, so a deny of SYNCHRONIZE does not hide the ACL */
     if (!g_Options.LinkItself)
     {
-        return GetNamedSecurityInfoW(Name.c_str(), SE_FILE_OBJECT, Information,
+        /* Our aclapi.h takes LPWSTR here; the name is only read */
+        return GetNamedSecurityInfoW(const_cast<PWSTR>(Name.c_str()), SE_FILE_OBJECT, Information,
                                      nullptr, nullptr, Dacl, Sacl, Descriptor);
     }
 

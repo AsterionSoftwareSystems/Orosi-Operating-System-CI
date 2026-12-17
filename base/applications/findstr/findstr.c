@@ -5,6 +5,8 @@
  * COPYRIGHT:   Copyright 2026 Ahmed ARIF <arif.ing@outlook.com>
  */
 
+#include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,6 +65,33 @@ static SIZE_T PatternCount, PatternCapacity;
 static PSTR *Specs;
 static SIZE_T SpecCount, SpecCapacity;
 static LINE_BUFFER LineBuffer, FoldedBuffer;
+static BOOL ErrorOccurred;
+
+typedef enum _READ_STATUS
+{
+    ReadOk,
+    ReadEof,
+    ReadError
+} READ_STATUS;
+
+static_assert(sizeof(((SEARCH_TOKEN *)0)->Class) * 8 == 256, "class bitmap covers every UCHAR");
+
+/* Report an allocation failure once and make the exit code 2. */
+static VOID
+ReportNoMemory(VOID)
+{
+    CHAR Text[256];
+
+    if (ErrorOccurred)
+        return;
+    ErrorOccurred = TRUE;
+    if (FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
+                       ERROR_NOT_ENOUGH_MEMORY, 0, Text, ARRAYSIZE(Text), NULL))
+    {
+        fflush(stdout);
+        fputs(Text, stderr);
+    }
+}
 
 static VOID
 PrintResource(
@@ -98,19 +127,29 @@ GrowBuffer(
     PSTR Data;
 
     while (Size < Needed)
+    {
+        if (Size > SIZE_MAX / 2)
+        {
+            ReportNoMemory();
+            return FALSE;
+        }
         Size *= 2;
+    }
     if (Size == Buffer->Size)
         return TRUE;
 
     Data = realloc(Buffer->Data, Size);
     if (!Data)
+    {
+        ReportNoMemory();
         return FALSE;
+    }
     Buffer->Data = Data;
     Buffer->Size = Size;
     return TRUE;
 }
 
-static BOOL
+static READ_STATUS
 ReadLine(
     _In_ FILE *File,
     _Inout_ PLINE_BUFFER Buffer,
@@ -123,13 +162,13 @@ ReadLine(
     while ((c = getc(File)) != EOF)
     {
         if (Used + 1 >= Buffer->Size && !GrowBuffer(Buffer, Used + 2))
-            return FALSE;
+            return ReadError;
         Buffer->Data[Used++] = (CHAR)c;
         if (c == '\n')
             break;
     }
     if (Used == 0)
-        return FALSE;
+        return ReadEof;
 
     *Consumed = Used;
     if (Buffer->Data[Used - 1] == '\n')
@@ -137,7 +176,7 @@ ReadLine(
     if (Used && Buffer->Data[Used - 1] == '\r')
         Used--;
     *Length = Used;
-    return TRUE;
+    return ReadOk;
 }
 
 static UCHAR
@@ -164,7 +203,10 @@ AddPattern(
         PSEARCH_PATTERN NewPatterns = realloc(Patterns, Capacity * sizeof(SEARCH_PATTERN));
 
         if (!NewPatterns)
+        {
+            ReportNoMemory();
             return FALSE;
+        }
         Patterns = NewPatterns;
         PatternCapacity = Capacity;
     }
@@ -173,7 +215,10 @@ AddPattern(
     ZeroMemory(Pattern, sizeof(*Pattern));
     Pattern->Text = malloc(Length + 1);
     if (!Pattern->Text)
+    {
+        ReportNoMemory();
         return FALSE;
+    }
     memcpy(Pattern->Text, Text, Length);
     Pattern->Text[Length] = '\0';
     Pattern->Length = Length;
@@ -211,14 +256,20 @@ AddSpec(
         PSTR *NewSpecs = realloc(Specs, Capacity * sizeof(PSTR));
 
         if (!NewSpecs)
+        {
+            ReportNoMemory();
             return FALSE;
+        }
         Specs = NewSpecs;
         SpecCapacity = Capacity;
     }
 
     Specs[SpecCount] = _strdup(Spec);
     if (!Specs[SpecCount])
+    {
+        ReportNoMemory();
         return FALSE;
+    }
     SpecCount++;
     return TRUE;
 }
@@ -239,6 +290,7 @@ ReadStringFile(
     LINE_BUFFER Buffer = { NULL, 0 };
     SIZE_T Length, Consumed;
     FILE *File;
+    READ_STATUS Status = ReadEof;
     BOOL Result = TRUE;
 
     File = OpenListFile(Name);
@@ -248,8 +300,10 @@ ReadStringFile(
         return FALSE;
     }
 
-    while (Result && ReadLine(File, &Buffer, &Length, &Consumed))
+    while (Result && (Status = ReadLine(File, &Buffer, &Length, &Consumed)) == ReadOk)
         Result = AddPattern(Buffer.Data, Length, FALSE);
+    if (Result && Status == ReadError)
+        Result = FALSE;
 
     if (File != stdin)
         fclose(File);
@@ -264,6 +318,7 @@ ReadFileList(
     LINE_BUFFER Buffer = { NULL, 0 };
     SIZE_T Length, Consumed;
     FILE *File;
+    READ_STATUS Status = ReadEof;
     BOOL Result = TRUE;
 
     File = OpenListFile(Name);
@@ -273,7 +328,7 @@ ReadFileList(
         return FALSE;
     }
 
-    while (Result && ReadLine(File, &Buffer, &Length, &Consumed))
+    while (Result && (Status = ReadLine(File, &Buffer, &Length, &Consumed)) == ReadOk)
     {
         PSTR Start = Buffer.Data;
         PSTR End = Buffer.Data + Length;
@@ -287,6 +342,8 @@ ReadFileList(
         *End = '\0';
         Result = AddSpec(Start);
     }
+    if (Result && Status == ReadError)
+        Result = FALSE;
 
     if (File != stdin)
         fclose(File);
@@ -392,7 +449,10 @@ CompilePattern(
 
     Pattern->Tokens = calloc(Pattern->Length + 1, sizeof(SEARCH_TOKEN));
     if (!Pattern->Tokens)
+    {
+        ReportNoMemory();
         return FALSE;
+    }
 
     if (*Text == '^')
     {
@@ -585,10 +645,12 @@ PatternMatches(
 static BOOL
 LineMatches(
     _In_reads_(Length) PCSTR Line,
-    _In_ SIZE_T Length)
+    _In_ SIZE_T Length,
+    _Out_ PBOOL Matched)
 {
     SIZE_T Index;
 
+    *Matched = FALSE;
     if (IgnoreCase)
     {
         if (Length + 1 > FoldedBuffer.Size && !GrowBuffer(&FoldedBuffer, Length + 1))
@@ -601,9 +663,12 @@ LineMatches(
     for (Index = 0; Index < PatternCount; Index++)
     {
         if (PatternMatches(&Patterns[Index], Line, Length))
-            return TRUE;
+        {
+            *Matched = TRUE;
+            break;
+        }
     }
-    return FALSE;
+    return TRUE;
 }
 
 static VOID
@@ -651,11 +716,15 @@ SearchStream(
     SIZE_T Length, Consumed;
     ULONGLONG Offset = 0;
     ULONGLONG Number = 0;
+    READ_STATUS Status = ReadEof;
+    BOOL Matched;
 
-    while (ReadLine(File, &LineBuffer, &Length, &Consumed))
+    while ((Status = ReadLine(File, &LineBuffer, &Length, &Consumed)) == ReadOk)
     {
         Number++;
-        if (LineMatches(LineBuffer.Data, Length) != Invert)
+        if (!LineMatches(LineBuffer.Data, Length, &Matched))
+            return;
+        if (Matched != Invert)
         {
             Found = TRUE;
             if (NamesOnly)
@@ -681,6 +750,8 @@ SearchStream(
         }
         Offset += Consumed;
     }
+    if (Status == ReadError)
+        ReportNoMemory();
 }
 
 static BOOL
@@ -733,15 +804,25 @@ JoinPath(
     _In_ PCSTR Second,
     _In_ PCSTR Third)
 {
-    SIZE_T Length = strlen(First) + strlen(Second) + strlen(Third) + 1;
-    PSTR Path = malloc(Length);
+    SIZE_T Length1 = strlen(First), Length2 = strlen(Second), Length3 = strlen(Third);
+    PSTR Path;
 
-    if (Path)
+    if (Length1 > SIZE_MAX - 1 || Length2 > SIZE_MAX - 1 - Length1 ||
+        Length3 > SIZE_MAX - 1 - Length1 - Length2)
     {
-        strcpy(Path, First);
-        strcat(Path, Second);
-        strcat(Path, Third);
+        ReportNoMemory();
+        return NULL;
     }
+
+    Path = malloc(Length1 + Length2 + Length3 + 1);
+    if (!Path)
+    {
+        ReportNoMemory();
+        return NULL;
+    }
+    memcpy(Path, First, Length1);
+    memcpy(Path + Length1, Second, Length2);
+    memcpy(Path + Length1 + Length2, Third, Length3 + 1);
     return Path;
 }
 
@@ -826,7 +907,10 @@ SearchSpec(
 
     Directory = malloc(BaseLength + (SIZE_T)(Name - Spec) + 1);
     if (!Directory)
+    {
+        ReportNoMemory();
         return;
+    }
     memcpy(Directory, Base, BaseLength);
     memcpy(Directory + BaseLength, Spec, (SIZE_T)(Name - Spec));
     Directory[BaseLength + (Name - Spec)] = '\0';
@@ -857,9 +941,16 @@ SearchSpecInDirectories(
                 memcpy(Base, Start, Length);
                 Base[Length] = '\0';
                 if (Base[Length - 1] != '\\' && Base[Length - 1] != '/' && Base[Length - 1] != ':')
-                    strcat(Base, "\\");
+                {
+                    Base[Length] = '\\';
+                    Base[Length + 1] = '\0';
+                }
                 SearchSpec(Base, Spec);
                 free(Base);
+            }
+            else
+            {
+                ReportNoMemory();
             }
         }
         if (!End)
@@ -1048,5 +1139,7 @@ main(
     }
 
     fflush(stdout);
+    if (ErrorOccurred)
+        return 2;
     return Found ? 0 : 1;
 }

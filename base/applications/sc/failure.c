@@ -249,6 +249,7 @@ BOOL QueryFailureFlag(LPCTSTR ServiceName)
 BOOL SetFailureFlag(LPCTSTR *ServiceArgs, INT ArgCount)
 {
     SERVICE_FAILURE_ACTIONS_FLAG Flag;
+    DWORD Value;
     SC_HANDLE hManager, hService;
     BOOL bResult;
 
@@ -257,7 +258,12 @@ BOOL SetFailureFlag(LPCTSTR *ServiceArgs, INT ArgCount)
         SetFailureFlagUsage();
         return FALSE;
     }
-    Flag.fFailureActionsOnNonCrashFailures = _ttoi(ServiceArgs[1]) != 0;
+    if (!ParseDword(ServiceArgs[1], &Value))
+    {
+        SetFailureFlagUsage();
+        return FALSE;
+    }
+    Flag.fFailureActionsOnNonCrashFailures = Value != 0;
 
     hService = OpenFailureFlagService(ServiceArgs[0], SERVICE_CHANGE_CONFIG, &hManager);
     if (hService == NULL)

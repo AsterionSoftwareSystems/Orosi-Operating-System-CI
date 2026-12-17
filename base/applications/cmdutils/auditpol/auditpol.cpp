@@ -55,8 +55,16 @@ void ConPuts(const std::wstring& Text)
 std::wstring LoadText(UINT Id)
 {
     PCWSTR Resource = nullptr;
+    static const struct { UINT Id, More; } Continued[] = { IDS_CONTINUED };
     int Length = LoadStringW(GetModuleHandleW(nullptr), Id, reinterpret_cast<PWSTR>(&Resource), 0);
-    return Length > 0 ? std::wstring(Resource, static_cast<size_t>(Length)) : std::wstring();
+    std::wstring Text = Length > 0 ? std::wstring(Resource, static_cast<size_t>(Length)) : std::wstring();
+
+    for (const auto& Entry : Continued)
+    {
+        if (Entry.Id == Id)
+            Text += LoadText(Entry.More);
+    }
+    return Text;
 }
 
 std::wstring Hex8(ULONG Value)

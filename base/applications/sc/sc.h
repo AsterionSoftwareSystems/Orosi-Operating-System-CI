@@ -87,11 +87,11 @@ ParseFailureArguments(
     OUT LPCTSTR *ppServiceName,
     OUT LPSERVICE_FAILURE_ACTIONS pFailureActions);
 
-LPTSTR
+[[nodiscard]] LPTSTR
 MakeDependencyList(
     LPCTSTR Dependencies);
 
-BOOL
+[[nodiscard]] BOOL
 ParseDword(
     LPCTSTR Text,
     DWORD *Value);

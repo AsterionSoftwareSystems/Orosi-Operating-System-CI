@@ -379,6 +379,8 @@ MakeDependencyList(
     return List;
 }
 
+static_assert(sizeof(unsigned long) == sizeof(DWORD), "ParseDword stores a _tcstoul result in a DWORD");
+
 /* A decimal DWORD with nothing after it; FALSE for empty, signed, trailing text or out of range */
 BOOL
 ParseDword(

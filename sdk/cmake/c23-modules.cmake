@@ -34,6 +34,7 @@ set(OROSI_C23_MODULES
     odbccp32i
     pentouch
     powercfg
+    sc
     sysdm
     tabletpc
     taskmgr

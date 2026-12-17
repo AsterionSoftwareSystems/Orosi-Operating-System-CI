@@ -952,6 +952,7 @@ void WINAPI RunDLL_CallEntry16( DWORD proc, HWND hwnd, HINSTANCE inst,
 #define COBJMACROS
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <propsys.h>
 #include <wine/debug.h>
 #include <wine/unicode.h>
 
@@ -1799,6 +1800,33 @@ Control_ShowAppletInTaskbar(CPlApplet* applet, UINT index)
 #endif /* __REACTOS__ */
 
 #ifdef __REACTOS__
+/* One taskbar group per applet instead of one for every rundll32.exe window */
+static void Control_SetAppletAppId(HWND hwnd, LPCWSTR pszCpl, UINT index)
+{
+    static const PROPERTYKEY PkeyAppId =
+        { { 0x9f4c2855, 0x9f79, 0x4b39, { 0xa8, 0xd0, 0xe1, 0xd4, 0x2d, 0xe1, 0xd5, 0xf3 } }, 5 };
+    WCHAR szId[MAX_PATH + 32];
+    IPropertyStore *pStore = NULL;
+    PROPVARIANT pv = { 0 };
+
+    StringCchPrintfW(szId, _countof(szId), L"Orosi.ControlPanel.%s.%u", PathFindFileNameW(pszCpl), index);
+    CharLowerW(szId);
+    CoInitialize(NULL);
+    if (FAILED(SHGetPropertyStoreForWindow(hwnd, &IID_IPropertyStore, (void **)&pStore)))
+    {
+        CoUninitialize();
+        return;
+    }
+    pv.vt = VT_LPWSTR;
+    pv.pwszVal = szId;
+    IPropertyStore_SetValue(pStore, &PkeyAppId, &pv);
+    IPropertyStore_Commit(pStore);
+    IPropertyStore_Release(pStore);
+    CoUninitialize();
+}
+#endif
+
+#ifdef __REACTOS__
 /* Tell the user that an applet could not be opened (shown by rundll32). */
 static void Control_ShowLoadError(HWND hWnd, LPCWSTR pszCpl)
 {
@@ -2097,6 +2125,7 @@ static	void	Control_DoLaunch(CPanel* panel, HWND hWnd, LPCWSTR wszCmd)
             {
                 SetPropW(applet->hWnd, (LPTSTR)MAKEINTATOM(aCPLName), (HANDLE)MAKEINTATOM(aCPLPath));
                 SetPropW(applet->hWnd, (LPTSTR)MAKEINTATOM(aCPLFlags), UlongToHandle(sp + 1));
+                Control_SetAppletAppId(applet->hWnd, applet->cmd, sp);
                 Control_ShowAppletInTaskbar(applet, sp);
 
                 if (extraPmts[0] == L'\0' ||

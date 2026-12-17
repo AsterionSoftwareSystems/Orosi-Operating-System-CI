@@ -245,6 +245,144 @@ static void TestTraversal(void)
     RemoveDirectoryA(Sub);
 }
 
+typedef struct _ACE_FOUND
+{
+    ULONG Count;
+    ACCESS_MASK Mask;
+    BYTE Flags;
+    ULONG Index;
+} ACE_FOUND;
+
+/* Looks for ACEs of one type for one SID in a file's DACL */
+static BOOL FindAce(const char *Path, const char *StringSid, BYTE Type, ACE_FOUND *Found, PSECURITY_DESCRIPTOR_CONTROL Control)
+{
+    PSECURITY_DESCRIPTOR Descriptor = NULL;
+    PACL Dacl = NULL;
+    PSID Sid = NULL;
+    DWORD Revision, i;
+    BOOL Present, Defaulted;
+    BYTE Buffer[4096];
+    DWORD Needed;
+
+    memset(Found, 0, sizeof(*Found));
+    if (!GetFileSecurityA(Path, DACL_SECURITY_INFORMATION, Buffer, sizeof(Buffer), &Needed))
+        return FALSE;
+    Descriptor = Buffer;
+    if (Control)
+        GetSecurityDescriptorControl(Descriptor, Control, &Revision);
+    if (!GetSecurityDescriptorDacl(Descriptor, &Present, &Dacl, &Defaulted) || !ConvertStringSidToSidA(StringSid, &Sid))
+        return FALSE;
+    for (i = 0; Dacl && i < Dacl->AceCount; i++)
+    {
+        PACCESS_ALLOWED_ACE Ace;
+        if (!GetAce(Dacl, i, (PVOID *)&Ace) || Ace->Header.AceType != Type || !EqualSid(&Ace->SidStart, Sid))
+            continue;
+        if (!Found->Count)
+        {
+            Found->Mask = Ace->Mask;
+            Found->Flags = Ace->Header.AceFlags;
+            Found->Index = i;
+        }
+        Found->Count++;
+    }
+    LocalFree(Sid);
+    return TRUE;
+}
+
+static void RunOn(const char *Path, const char *Args)
+{
+    char CommandLine[MAX_PATH + 300];
+
+    _snprintf(CommandLine, sizeof(CommandLine) - 1, "\"%s\" %s", Path, Args);
+    CommandLine[sizeof(CommandLine) - 1] = 0;
+    ok(RunIcacls(CommandLine), "run failed\n");
+}
+
+static void TestModify(void)
+{
+    char File[MAX_PATH], Dir[MAX_PATH], Child[MAX_PATH];
+    ACE_FOUND Allow, Deny;
+    SECURITY_DESCRIPTOR_CONTROL Control;
+
+    _snprintf(File, sizeof(File) - 1, "%s\\modify.txt", s_Dir);
+    File[sizeof(File) - 1] = 0;
+    CloseHandle(CreateFileA(File, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+    ok(SetSddl(File, "D:P(A;;FA;;;WD)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+       "baseline: %lu\n", GetLastError());
+
+    RunOn(File, "/grant *S-1-5-32-545:(RX)");
+    ok(s_Run.ExitCode == 0, "grant: exit %lu, err:\n%s\n", s_Run.ExitCode, s_Run.Err);
+    ok(strstr(s_Run.Out, "processed file: ") != NULL, "grant output:\n%s\n", s_Run.Out);
+    FindAce(File, "S-1-5-32-545", ACCESS_ALLOWED_ACE_TYPE, &Allow, NULL);
+    ok(Allow.Count == 1 && Allow.Mask == 0x1200a9, "grant: %lu ACEs, mask 0x%lx\n", Allow.Count, Allow.Mask);
+
+    RunOn(File, "/grant *S-1-5-32-545:W");
+    FindAce(File, "S-1-5-32-545", ACCESS_ALLOWED_ACE_TYPE, &Allow, NULL);
+    ok(Allow.Count == 1 && Allow.Mask == (0x1200a9 | 0x100116), "grant adds: %lu ACEs, mask 0x%lx\n", Allow.Count, Allow.Mask);
+
+    RunOn(File, "/grant:r *S-1-5-32-545:R");
+    FindAce(File, "S-1-5-32-545", ACCESS_ALLOWED_ACE_TYPE, &Allow, NULL);
+    ok(Allow.Count == 1 && Allow.Mask == 0x120089, "grant:r: %lu ACEs, mask 0x%lx\n", Allow.Count, Allow.Mask);
+
+    RunOn(File, "/deny *S-1-5-32-546:(OI)W /Q");
+    ok(s_Run.ExitCode == 0, "deny: exit %lu\n", s_Run.ExitCode);
+    ok(strstr(s_Run.Out, "processed file") == NULL, "/Q printed:\n%s\n", s_Run.Out);
+    FindAce(File, "S-1-5-32-546", ACCESS_DENIED_ACE_TYPE, &Deny, NULL);
+    ok(Deny.Count == 1 && Deny.Mask == 0x100116 && Deny.Flags == OBJECT_INHERIT_ACE,
+       "deny: %lu ACEs, mask 0x%lx, flags 0x%x\n", Deny.Count, Deny.Mask, Deny.Flags);
+    ok(Deny.Index == 0, "deny is not first: %lu\n", Deny.Index);
+
+    RunOn(File, "/remove:g *S-1-5-32-545");
+    FindAce(File, "S-1-5-32-545", ACCESS_ALLOWED_ACE_TYPE, &Allow, NULL);
+    ok(Allow.Count == 0, "remove:g left %lu ACEs\n", Allow.Count);
+    RunOn(File, "/remove:g *S-1-5-32-546");
+    FindAce(File, "S-1-5-32-546", ACCESS_DENIED_ACE_TYPE, &Deny, NULL);
+    ok(Deny.Count == 1, "remove:g took the deny\n");
+    RunOn(File, "/remove *S-1-5-32-546");
+    FindAce(File, "S-1-5-32-546", ACCESS_DENIED_ACE_TYPE, &Deny, NULL);
+    ok(Deny.Count == 0, "remove left %lu denies\n", Deny.Count);
+
+    RunOn(File, "/grant *S-1-1-0:XYZ");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "bad perm: exit %lu\n", s_Run.ExitCode);
+    RunOn(File, "/grant icacls_no_such_user_42:F");
+    ok(s_Run.ExitCode == ERROR_NONE_MAPPED, "unknown account: exit %lu\n", s_Run.ExitCode);
+    RunOn(File, "/grant");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER, "no operand: exit %lu\n", s_Run.ExitCode);
+    DeleteFileA(File);
+
+    /* Inheritance: a child of a directory with an inheritable ACE */
+    _snprintf(Dir, sizeof(Dir) - 1, "%s\\inherit", s_Dir);
+    Dir[sizeof(Dir) - 1] = 0;
+    _snprintf(Child, sizeof(Child) - 1, "%s\\inherit\\child.txt", s_Dir);
+    Child[sizeof(Child) - 1] = 0;
+    CreateDirectoryA(Dir, NULL);
+    ok(SetSddl(Dir, "D:PARAI(A;OICI;FA;;;WD)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION),
+       "dir baseline: %lu\n", GetLastError());
+    CloseHandle(CreateFileA(Child, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+    FindAce(Child, "S-1-1-0", ACCESS_ALLOWED_ACE_TYPE, &Allow, NULL);
+    ok(Allow.Count == 1 && (Allow.Flags & INHERITED_ACE), "child did not inherit: %lu, 0x%x\n", Allow.Count, Allow.Flags);
+
+    RunOn(Child, "/inheritance:d");
+    ok(s_Run.ExitCode == 0, "inheritance:d exit %lu\n", s_Run.ExitCode);
+    FindAce(Child, "S-1-1-0", ACCESS_ALLOWED_ACE_TYPE, &Allow, &Control);
+    ok(Allow.Count == 1 && !(Allow.Flags & INHERITED_ACE) && (Control & SE_DACL_PROTECTED),
+       "inheritance:d: %lu ACEs, flags 0x%x, control 0x%x\n", Allow.Count, Allow.Flags, Control);
+
+    RunOn(Child, "/inheritance:e");
+    FindAce(Child, "S-1-1-0", ACCESS_ALLOWED_ACE_TYPE, &Allow, &Control);
+    ok(!(Control & SE_DACL_PROTECTED), "inheritance:e left it protected: 0x%x\n", Control);
+    ok(Allow.Count >= 1, "inheritance:e: %lu ACEs\n", Allow.Count);
+
+    RunOn(Child, "/inheritance:r");
+    FindAce(Child, "S-1-1-0", ACCESS_ALLOWED_ACE_TYPE, &Allow, &Control);
+    ok((Control & SE_DACL_PROTECTED), "inheritance:r not protected: 0x%x\n", Control);
+    ok(Allow.Count == 1 && !(Allow.Flags & INHERITED_ACE), "inheritance:r kept %lu ACEs, flags 0x%x\n",
+       Allow.Count, Allow.Flags);
+
+    DeleteFileA(Child);
+    RemoveDirectoryA(Dir);
+}
+
 START_TEST(icacls)
 {
     char Temp[MAX_PATH];
@@ -261,7 +399,10 @@ START_TEST(icacls)
     TestUsageAndErrors();
     TestTraversal();
     if (HasPersistentAcls(s_Dir))
+    {
         TestEnumeration();
+        TestModify();
+    }
     else
         skip("%s does not keep ACLs; enumeration of set descriptors not tested\n", s_Dir);
 

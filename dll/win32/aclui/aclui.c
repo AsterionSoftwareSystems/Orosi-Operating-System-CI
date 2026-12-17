@@ -1888,7 +1888,13 @@ EditPermissions(IN PSECURITY_PAGE sp)
     psh.pszCaption = Caption ? Caption : Leaf;
     psh.nPages = 1;
     psh.phpage = &hPage;
-    PropertySheetW(&psh);
+    {
+        ULONG_PTR Cookie;
+        BOOL Activated = AcluiActivate(&Cookie);
+
+        PropertySheetW(&psh);
+        AcluiDeactivate(Activated, Cookie);
+    }
 
     if (Caption != NULL)
         LocalFree((HLOCAL)Caption);
@@ -2490,7 +2496,13 @@ EditSecurity(IN HWND hwndOwner,
     psh.nStartPage = 0;
     psh.phpage = hPages;
 
-    Ret = (PropertySheet(&psh) != -1);
+    {
+        ULONG_PTR Cookie;
+        BOOL Activated = AcluiActivate(&Cookie);
+
+        Ret = (PropertySheet(&psh) != -1);
+        AcluiDeactivate(Activated, Cookie);
+    }
 
     if (lpCaption != NULL)
     {
@@ -2498,6 +2510,47 @@ EditSecurity(IN HWND hwndOwner,
     }
 
     return Ret;
+}
+
+static HANDLE hAcluiActCtx = INVALID_HANDLE_VALUE;
+
+HANDLE
+AcluiActCtx(VOID)
+{
+    if (hAcluiActCtx == INVALID_HANDLE_VALUE)
+    {
+        ACTCTXW ActCtx = { sizeof(ActCtx) };
+        HANDLE hNew;
+
+        ActCtx.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
+        ActCtx.hModule = hDllInstance;
+        ActCtx.lpResourceName = ISOLATIONAWARE_MANIFEST_RESOURCE_ID;
+        hNew = CreateActCtxW(&ActCtx);
+        /* another thread may have won the race: keep its context, drop ours */
+        if (hNew != INVALID_HANDLE_VALUE &&
+            InterlockedCompareExchangePointer(&hAcluiActCtx, hNew, INVALID_HANDLE_VALUE) != INVALID_HANDLE_VALUE)
+        {
+            ReleaseActCtx(hNew);
+        }
+    }
+    return hAcluiActCtx;
+}
+
+BOOL
+AcluiActivate(OUT ULONG_PTR *Cookie)
+{
+    HANDLE hActCtx = AcluiActCtx();
+
+    *Cookie = 0;
+    return hActCtx != INVALID_HANDLE_VALUE && ActivateActCtx(hActCtx, Cookie);
+}
+
+VOID
+AcluiDeactivate(IN BOOL Activated,
+                IN ULONG_PTR Cookie)
+{
+    if (Activated)
+        DeactivateActCtx(0, Cookie);
 }
 
 BOOL
@@ -2522,6 +2575,9 @@ DllMain(IN HINSTANCE hinstDLL,
 
         case DLL_PROCESS_DETACH:
             UnregisterCheckListControl(hinstDLL);
+            /* At process exit the loader tears contexts down itself */
+            if (lpvReserved == NULL && hAcluiActCtx != INVALID_HANDLE_VALUE)
+                ReleaseActCtx(hAcluiActCtx);
             break;
     }
 

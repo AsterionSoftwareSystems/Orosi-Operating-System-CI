@@ -493,7 +493,7 @@ START_TEST(AccessCheck)
         }
     }
 
-    if (!AuthzInitializeResourceManager(AUTHZ_RESOURCE_MANAGER_NO_AUDIT, NULL, NULL,
+    if (!AuthzInitializeResourceManager(AUTHZ_RM_FLAG_NO_AUDIT, NULL, NULL,
                                         NULL, NULL, &ResMan))
     {
         skip("AuthzInitializeResourceManager failed\n");

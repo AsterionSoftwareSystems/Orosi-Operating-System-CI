@@ -600,13 +600,18 @@ DWORD ApplyRequest(const AceRequest& Request, std::vector<BYTE>& Acl)
 {
     PACL Current = reinterpret_cast<PACL>(Acl.data());
 
-    if (Request.Operation == AceOperation::RemoveGrants || Request.Operation == AceOperation::RemoveDenies)
+    /* REVOKE_ACCESS drops only allow ACEs, so every remove form filters by hand */
+    if (Request.Operation == AceOperation::Remove || Request.Operation == AceOperation::RemoveGrants ||
+        Request.Operation == AceOperation::RemoveDenies)
     {
-        BYTE Type = Request.Operation == AceOperation::RemoveGrants ? ACCESS_ALLOWED_ACE_TYPE : ACCESS_DENIED_ACE_TYPE;
+        bool Grants = Request.Operation != AceOperation::RemoveDenies;
+        bool Denies = Request.Operation != AceOperation::RemoveGrants;
         Acl = FilterAcl(Current, [&](PACE_HEADER Header)
         {
             PSID Sid = AceSid(Header);
-            return !(Header->AceType == Type && Sid && EqualSid(Sid, SidOf(Request)));
+            bool Typed = (Grants && Header->AceType == ACCESS_ALLOWED_ACE_TYPE) ||
+                         (Denies && Header->AceType == ACCESS_DENIED_ACE_TYPE);
+            return !(Typed && Sid && EqualSid(Sid, SidOf(Request)));
         }, false);
         return ERROR_SUCCESS;
     }
@@ -938,6 +943,17 @@ std::wstring Upper(std::wstring Text)
     return Text;
 }
 
+/* A simple right may also stand alone in parentheses, as in (RX) */
+const NamedRight* FindSimpleRight(const NamedRight* Table, size_t Count, const std::wstring& Name)
+{
+    for (size_t i = 0; i < Count; i++)
+    {
+        if (Name == Table[i].Name)
+            return &Table[i];
+    }
+    return nullptr;
+}
+
 /* perm: inheritance flags, then simple rights (N F M RX R W D) or a list of specific rights */
 bool ParsePermission(const std::wstring& Text, ACCESS_MASK& Mask, BYTE& Flags)
 {
@@ -947,6 +963,11 @@ bool ParsePermission(const std::wstring& Text, ACCESS_MASK& Mask, BYTE& Flags)
 
     Mask = 0;
     Flags = 0;
+    static const NamedRight SimpleRights[] =
+    {
+        { L"RX", RightsReadExecute }, { L"N", 0 }, { L"F", RightsFull }, { L"M", RightsModify },
+        { L"R", RightsRead }, { L"W", RightsWrite }, { L"D", RightsDelete },
+    };
     while (Position < Perm.size() && Perm[Position] == L'(')
     {
         size_t Close = Perm.find(L')', Position);
@@ -959,6 +980,11 @@ bool ParsePermission(const std::wstring& Text, ACCESS_MASK& Mask, BYTE& Flags)
         else if (Token == L"CI") Flags |= CONTAINER_INHERIT_ACE;
         else if (Token == L"IO") Flags |= INHERIT_ONLY_ACE;
         else if (Token == L"NP") Flags |= NO_PROPAGATE_INHERIT_ACE;
+        else if (const NamedRight* Simple = FindSimpleRight(SimpleRights, ARRAYSIZE(SimpleRights), Token))
+        {
+            Mask |= Simple->Mask;
+            Rights = true;
+        }
         else
         {
             size_t Start = 0;
@@ -983,11 +1009,6 @@ bool ParsePermission(const std::wstring& Text, ACCESS_MASK& Mask, BYTE& Flags)
         }
     }
 
-    static const NamedRight SimpleRights[] =
-    {
-        { L"RX", RightsReadExecute }, { L"N", 0 }, { L"F", RightsFull }, { L"M", RightsModify },
-        { L"R", RightsRead }, { L"W", RightsWrite }, { L"D", RightsDelete },
-    };
     while (Position < Perm.size())
     {
         const NamedRight* Match = nullptr;

@@ -62,6 +62,15 @@ PrintHelpMsgHint(
     DWORD dwMessage);
 
 VOID
+PrintCommandSyntax(
+    DWORD dwSyntaxMessage);
+
+INT
+PrintUnknownOption(
+    PCWSTR pszOption,
+    DWORD dwSyntaxMessage);
+
+VOID
 PrintNetErrorV(
     DWORD dwMessage,
     ...);
@@ -95,6 +104,7 @@ INT cmdHelpMsg(INT argc, WCHAR **argv);
 INT cmdLocalGroup(INT argc, WCHAR **argv);
 INT cmdPause(INT argc, WCHAR **argv);
 INT cmdSession(INT argc, WCHAR **argv);
+INT cmdFile(INT argc, WCHAR **argv);
 INT cmdShare(INT argc, WCHAR **argv);
 INT cmdStart(INT argc, WCHAR **argv);
 INT cmdStatistics(INT argc, WCHAR **argv);

@@ -68,10 +68,9 @@ int wmain(int argc, WCHAR *argv[])
 {
     BOOL doMachine = TRUE, doUser = TRUE, force = FALSE;
     BOOL logoff = FALSE, boot = FALSE, syncGiven = FALSE;
-    BOOL haveWait = FALSE;
     LONG waitSeconds = DEFAULT_WAIT_SECONDS;
     HANDLE hMachineApplied = NULL, hUserApplied = NULL;
-    int i, completed = 0;
+    int i;
 
     for (i = 1; i < argc; ++i)
     {
@@ -108,7 +107,6 @@ int wmain(int argc, WCHAR *argv[])
                 PrintUsage();
                 return 1;
             }
-            haveWait = TRUE;
         }
         else if (EqualsI(argv[i], L"/logoff"))
         {
@@ -164,7 +162,7 @@ int wmain(int argc, WCHAR *argv[])
             ResetEvent(hUserApplied);
     }
 
-    wprintf(L"Updating policy...\n");
+    wprintf(L"Updating policy...\n\n");
 
     {
         BOOL ok = TRUE;
@@ -188,6 +186,7 @@ int wmain(int argc, WCHAR *argv[])
     if (waitSeconds != 0)
     {
         DWORD timeoutMs = (waitSeconds < 0) ? INFINITE : (DWORD)waitSeconds * 1000;
+        ULONGLONG deadline = 0;
         DWORD wanted = (doMachine && hMachineApplied ? 1 : 0) |
                        (doUser && hUserApplied ? 2 : 0);
         DWORD got = 0;
@@ -199,24 +198,38 @@ int wmain(int argc, WCHAR *argv[])
         if (wanted & 2)
             waits[n++] = hUserApplied;
 
+        if (doMachine && !hMachineApplied)
+            wprintf(L"gpupdate: computer policy update could not be observed (event creation failed).\n");
+        if (doUser && !hUserApplied)
+            wprintf(L"gpupdate: user policy update could not be observed (event creation failed).\n");
+
+        if (timeoutMs != INFINITE)
+            deadline = GetTickCount64() + timeoutMs;
+
         while (n > 0 && got != wanted)
         {
-            DWORD r = WaitForMultipleObjects(n, waits, FALSE, timeoutMs);
+            DWORD remaining = INFINITE;
+            DWORD r;
+            if (timeoutMs != INFINITE)
+            {
+                ULONGLONG now = GetTickCount64();
+                remaining = (now >= deadline) ? 0 : (DWORD)(deadline - now);
+            }
+            r = WaitForMultipleObjects(n, waits, FALSE, remaining);
             if (r == WAIT_TIMEOUT)
                 break;
             if (r >= WAIT_OBJECT_0 && r < WAIT_OBJECT_0 + n)
             {
                 HANDLE hit = waits[r - WAIT_OBJECT_0];
                 if (hit == hMachineApplied)
-                {
                     wprintf(L"Computer Policy update has completed successfully.\n");
-                    got |= 1;
-                }
                 else
-                {
                     wprintf(L"User Policy update has completed successfully.\n");
+                wprintf(L"\n");
+                if (hit == hMachineApplied)
+                    got |= 1;
+                else
                     got |= 2;
-                }
                 /* drop the satisfied handle so the next wait covers the rest */
                 if (n == 2)
                 {
@@ -234,10 +247,6 @@ int wmain(int argc, WCHAR *argv[])
             }
         }
 
-        if (got & 1)
-            completed++;
-        if (got & 2)
-            completed++;
         if (got != wanted)
         {
             if ((wanted & 1) && !(got & 1))

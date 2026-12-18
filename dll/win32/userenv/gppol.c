@@ -226,7 +226,25 @@ static DWORD WINAPI UserPolicyRefreshProc([[maybe_unused]] LPVOID unused)
     {
         DWORD r = WaitForMultipleObjects(3, waits, FALSE, INFINITE);
         if (r == WAIT_OBJECT_0 + 1 || r == WAIT_OBJECT_0 + 2)
+        {
             ApplyLocalUserPolicy(g_hUserRoot, g_hUserToken); /* force and normal are identical for a local GPO */
+
+            /* Signal the session-local applied event so gpupdate /wait and
+             * gpupdate /sync (and RegisterGPNotification clients) observe the
+             * completion; create it first when nobody has yet. Mirrors the
+             * machine side in gpsvc. */
+            {
+                static const WCHAR szApplied[] = L"userenv: User Group Policy has been applied";
+                HANDLE a = OpenEventW(EVENT_MODIFY_STATE, FALSE, szApplied);
+                if (!a)
+                    a = CreateEventW(NULL, FALSE, FALSE, szApplied);
+                if (a)
+                {
+                    SetEvent(a);
+                    CloseHandle(a);
+                }
+            }
+        }
         else
             break; /* stop event, or a wait failure: exit */
     }

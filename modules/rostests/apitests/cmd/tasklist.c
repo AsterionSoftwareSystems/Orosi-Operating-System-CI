@@ -251,7 +251,9 @@ static void TestCsv(void)
 
     for (int t = 0; t < _countof(Tests); t++)
     {
-        sprintf(Args, "%s /FO CSV /FI \"PID eq %s\"", Tests[t].Mode, s_PidText);
+        // the mode comes last: /M with no operand must be the final token,
+        // anything after it becomes its module pattern
+        sprintf(Args, "/FO CSV /FI \"PID eq %s\" %s", s_PidText, Tests[t].Mode);
         if (!RunTasklist(Args, &Out))
             continue;
         ok(Out.ExitCode == 0, "'%s': exit code %lu\n", Args, Out.ExitCode);
@@ -369,7 +371,7 @@ static void TestList(void)
     FreeOutput(&Out);
 
     // one module per line, continuation lines aligned with the value column
-    sprintf(Args, "/FO LIST /M /FI \"PID eq %s\"", s_PidText);
+    sprintf(Args, "/FO LIST /FI \"PID eq %s\" /M", s_PidText);
     if (Column && RunTasklist(Args, &Out))
     {
         ok(Out.ExitCode == 0, "exit code %lu\n", Out.ExitCode);

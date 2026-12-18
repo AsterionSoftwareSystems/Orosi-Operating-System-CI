@@ -118,6 +118,7 @@
 #define IDS_EFF_COL_LIMITED     1163
 #define IDS_EFF_LIMITED_OBJECT  1164
 #define IDS_EFF_FAILED          1165
+#define IDS_ACL_TOO_LARGE       1089
 #define IDS_ADV_APPLIES_0       1090 /* This folder only; 1090-1096 follow APPLIES_FLAGS in advanced.c */
 
 /* controls the page adds at run time */

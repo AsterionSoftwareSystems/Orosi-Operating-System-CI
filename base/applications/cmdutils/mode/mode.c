@@ -323,6 +323,8 @@ int SetConsoleStateOld(IN PCWSTR ArgStr)
     value = 0;
     argStr = ParseNumber(argStr, &value);
     if (!argStr) goto invalid_parameter;
+    if (value > SHRT_MAX)
+        goto invalid_parameter;
     Resolution.X = (SHORT)value;
 
     /* Parse the line number (OPTIONAL argument) */
@@ -334,6 +336,8 @@ int SetConsoleStateOld(IN PCWSTR ArgStr)
     value = 0;
     argStr = ParseNumber(argStr, &value);
     if (!argStr) goto invalid_parameter;
+    if (value > SHRT_MAX)
+        goto invalid_parameter;
     Resolution.Y = (SHORT)value;
 
     /* This should be the end of the string */
@@ -1129,6 +1133,12 @@ int EnumerateDevices(VOID)
         }
 
         /* The buffer was too small, try to re-allocate it */
+        if (dwLen > 0xFFFFFFFFU / 2)
+        {
+            ConPuts(StdErr, L"ERROR: Buffer size overflow\n");
+            HeapFree(GetProcessHeap(), 0, Buffer);
+            return 0;
+        }
         dwLen *= 2;
         ptr = HeapReAlloc(GetProcessHeap(), 0, Buffer, dwLen * sizeof(WCHAR));
         if (ptr == NULL)
@@ -1217,7 +1227,13 @@ int wmain(int argc, WCHAR* argv[])
     /* Compute the space needed for the new string, and allocate it */
     for (arg = 1; arg < argc; arg++)
     {
-        ArgStrSize += wcslen(argv[arg]) + 1; // 1 for space
+        size_t argLen = wcslen(argv[arg]) + 1; // 1 for space
+        if (ArgStrSize > SIZE_MAX - argLen)
+        {
+            ConPuts(StdErr, L"ERROR: Argument string too long\n");
+            return 1;
+        }
+        ArgStrSize += argLen;
     }
     ArgStr = HeapAlloc(GetProcessHeap(), 0, (ArgStrSize + 1) * sizeof(WCHAR));
     if (ArgStr == NULL)

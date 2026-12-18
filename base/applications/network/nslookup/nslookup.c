@@ -449,6 +449,139 @@ static void PerformAddressLookup( PCHAR pAddr )
     _tprintf( _T("\n") );
 }
 
+static void PrintRecord( const UCHAR *Reply, int Length, PCHAR Name, USHORT Type, int Offset, int DataLength )
+{
+    CHAR A[256], B[256];
+    CHAR Text[SERVER_ADDRESS_LENGTH];
+    int p;
+
+    switch( Type )
+    {
+    case TYPE_A:
+        if( DataLength == 4 && inet_ntop( AF_INET, &Reply[Offset], Text, sizeof(Text) ) )
+            _tprintf( _T("%s\tinternet address = %s\n"), Name, Text );
+        break;
+    case TYPE_AAAA:
+        if( DataLength == 16 && inet_ntop( AF_INET6, &Reply[Offset], Text, sizeof(Text) ) )
+            _tprintf( _T("%s\tAAAA IPv6 address = %s\n"), Name, Text );
+        break;
+    case TYPE_NS:
+        if( DecodeName( Reply, Length, Offset, A, sizeof(A) ) > 0 )
+            _tprintf( _T("%s\tnameserver = %s\n"), Name, A );
+        break;
+    case TYPE_CNAME:
+        if( DecodeName( Reply, Length, Offset, A, sizeof(A) ) > 0 )
+            _tprintf( _T("%s\tcanonical name = %s\n"), Name, A );
+        break;
+    case TYPE_PTR:
+        if( DecodeName( Reply, Length, Offset, A, sizeof(A) ) > 0 )
+            _tprintf( _T("%s\tname = %s\n"), Name, A );
+        break;
+    case TYPE_MX:
+        if( DataLength > 2 && DecodeName( Reply, Length, Offset + 2, A, sizeof(A) ) > 0 )
+            _tprintf( _T("%s\tMX preference = %u, mail exchanger = %s\n"), Name,
+                      (unsigned)((Reply[Offset] << 8) | Reply[Offset + 1]), A );
+        break;
+    case TYPE_SOA:
+        p = DecodeName( Reply, Length, Offset, A, sizeof(A) );
+        if( p > 0 )
+        {
+            int q = DecodeName( Reply, Length, p, B, sizeof(B) );
+            ULONG v[5];
+            int n;
+
+            if( q > 0 && q + 20 <= Length )
+            {
+                for( n = 0; n < 5; n += 1 )
+                    v[n] = ((ULONG)Reply[q + 4*n] << 24) | ((ULONG)Reply[q + 4*n + 1] << 16) |
+                           ((ULONG)Reply[q + 4*n + 2] << 8) | Reply[q + 4*n + 3];
+                _tprintf( _T("%s
+	primary name server = %s
+	responsible mail addr = %s
+"), Name, A, B );
+                _tprintf( _T("	serial  = %lu
+	refresh = %lu (%lu secs)
+	retry   = %lu (%lu secs)
+"),
+                          v[0], v[1], v[1], v[2], v[2] );
+                _tprintf( _T("	expire  = %lu (%lu secs)
+	default TTL = %lu (%lu secs)
+"),
+                          v[3], v[3], v[4], v[4] );
+            }
+        }
+        break;
+    case TYPE_SRV:
+        if( DataLength > 6 && DecodeName( Reply, Length, Offset + 6, A, sizeof(A) ) > 0 )
+            _tprintf( _T("%s\tSRV service location:\n\t  priority       = %u\n\t  weight         = %u\n\t  port           = %u\n\t  svr hostname   = %s\n"),
+                      Name, (unsigned)((Reply[Offset] << 8) | Reply[Offset + 1]),
+                      (unsigned)((Reply[Offset + 2] << 8) | Reply[Offset + 3]),
+                      (unsigned)((Reply[Offset + 4] << 8) | Reply[Offset + 5]), A );
+        break;
+    }
+}
+
+static BOOL PerformRecordLookup( PCHAR pAddr, USHORT Type )
+{
+    UCHAR Query[300], Reply[1500];
+    ULONG ReplyLength = sizeof(Reply);
+    CHAR Name[256];
+    int QueryLength, Offset, i, Printed = 0;
+    USHORT Questions, Answers;
+    UCHAR RCode;
+
+    QueryLength = BuildQuery( pAddr, Type, Query, sizeof(Query) );
+    RequestID += 1;
+    if( QueryLength < 0 ||
+        !SendRequest( (PCHAR)Query, QueryLength, (PCHAR)Reply, &ReplyLength ) ||
+        ReplyLength < 12 )
+    {
+        _tprintf( _T("*** Request to %s timed-out\n"), State.DefaultServer[0] ? State.DefaultServer : "UnKnown" );
+        return TRUE;
+    }
+
+    RCode = Reply[3] & 0x0F;
+    if( RCode != RCODE_NOERROR )
+    {
+        PCSTR Why = RCode == RCODE_NXDOMAIN ? "Non-existent domain" :
+                    RCode == RCODE_REFUSED ? "Query refused" : "Unknown RCODE";
+        _tprintf( _T("*** %s can't find %s: %s\n"), State.DefaultServer[0] ? State.DefaultServer : "UnKnown", pAddr, Why );
+        return TRUE;
+    }
+
+    Questions = ntohs( ((PUSHORT)Reply)[2] );
+    Answers = ntohs( ((PUSHORT)Reply)[3] );
+    Offset = 12;
+    for( i = 0; i < Questions && Offset > 0; i += 1 )
+    {
+        Offset = DecodeName( Reply, ReplyLength, Offset, Name, sizeof(Name) );
+        if( Offset > 0 ) Offset += 4;
+    }
+
+    for( i = 0; i < Answers && Offset > 0; i += 1 )
+    {
+        USHORT RecordType, DataLength;
+
+        Offset = DecodeName( Reply, ReplyLength, Offset, Name, sizeof(Name) );
+        if( Offset < 0 || Offset + 10 > (int)ReplyLength ) break;
+        RecordType = (Reply[Offset] << 8) | Reply[Offset + 1];
+        DataLength = (Reply[Offset + 8] << 8) | Reply[Offset + 9];
+        Offset += 10;
+        if( Offset + DataLength > (int)ReplyLength ) break;
+        if( !Printed && !(Reply[2] & 0x04) )
+            _tprintf( _T("Non-authoritative answer:\n") );
+        Printed += 1;
+        PrintRecord( Reply, ReplyLength, Name, RecordType, Offset, DataLength );
+        Offset += DataLength;
+    }
+
+    if( !Printed )
+        _tprintf( _T("*** No records available for %s\n"), pAddr );
+    else
+        _tprintf( _T("\n") );
+    return TRUE;
+}
+
 void PerformLookup( PCHAR pAddr )
 {
     /* Needed to issue DNS packets and parse them. */
@@ -484,7 +617,15 @@ void PerformLookup( PCHAR pAddr )
         }
     }
     else
+    {
         Type = TypeNametoTypeID( State.type );
+        if( Type == TYPE_NS || Type == TYPE_MX || Type == TYPE_CNAME || Type == TYPE_SOA ||
+            Type == TYPE_SRV || Type == TYPE_ANY )
+        {
+            PerformRecordLookup( pAddr, Type );
+            return;
+        }
+    }
 
     /* If it's a PTR lookup then append the ARPA sig to the end. */
     if( (Type == TYPE_PTR) && IsValidIP( pAddr ) )
@@ -1181,111 +1322,111 @@ void InteractiveMode()
                     }
                     else if (!_strnicmp(args_vector[1], "type=", strlen("type=")))
                     {
-                        if (!_stricmp(TypeA, &args_vector[1][6]))
+                        if (!_stricmp(TypeA, &args_vector[1][5]))
                         {
                             State.type = TypeA;
                         }
-                        else if (!_stricmp(TypeAAAA, &args_vector[1][6]))
+                        else if (!_stricmp(TypeAAAA, &args_vector[1][5]))
                         {
                             State.type = TypeAAAA;
                         }
-                        else if (!_stricmp(TypeBoth, &args_vector[1][6]))
+                        else if (!_stricmp(TypeBoth, &args_vector[1][5]))
                         {
                             State.type = TypeBoth;
                         }
-                        else if (!_stricmp(TypeAny, &args_vector[1][6]))
+                        else if (!_stricmp(TypeAny, &args_vector[1][5]))
                         {
                             State.type = TypeAny;
                         }
-                        else if (!_stricmp(TypeCNAME, &args_vector[1][6]))
+                        else if (!_stricmp(TypeCNAME, &args_vector[1][5]))
                         {
                             State.type = TypeCNAME;
                         }
-                        else if (!_stricmp(TypeMX, &args_vector[1][6]))
+                        else if (!_stricmp(TypeMX, &args_vector[1][5]))
                         {
                             State.type = TypeMX;
                         }
-                        else if (!_stricmp(TypeNS, &args_vector[1][6]))
+                        else if (!_stricmp(TypeNS, &args_vector[1][5]))
                         {
                             State.type = TypeNS;
                         }
-                        else if (!_stricmp(TypePTR, &args_vector[1][6]))
+                        else if (!_stricmp(TypePTR, &args_vector[1][5]))
                         {
                             State.type = TypePTR;
                         }
-                        else if (!_stricmp(TypeSOA, &args_vector[1][6]))
+                        else if (!_stricmp(TypeSOA, &args_vector[1][5]))
                         {
                             State.type = TypeSOA;
                         }
-                        else if (!_stricmp(TypeSRV, &args_vector[1][6]))
+                        else if (!_stricmp(TypeSRV, &args_vector[1][5]))
                         {
                             State.type = TypeSRV;
                         }
                         else
                         {
-                            _tprintf(_T("unknown query type: %s"), &args_vector[1][6]);
+                            _tprintf(_T("unknown query type: %s"), &args_vector[1][5]);
                         }
                     }
                     else if (!_strnicmp(args_vector[1], "querytype=", strlen("querytype=")))
                     {
-                        if (!_stricmp(TypeA, &args_vector[1][11]))
+                        if (!_stricmp(TypeA, &args_vector[1][10]))
                         {
                             State.type = TypeA;
                         }
-                        else if (!_stricmp(TypeAAAA, &args_vector[1][11]))
+                        else if (!_stricmp(TypeAAAA, &args_vector[1][10]))
                         {
                             State.type = TypeAAAA;
                         }
-                        else if (!_stricmp(TypeBoth, &args_vector[1][11]))
+                        else if (!_stricmp(TypeBoth, &args_vector[1][10]))
                         {
                             State.type = TypeBoth;
                         }
-                        else if (!_stricmp(TypeAny, &args_vector[1][11]))
+                        else if (!_stricmp(TypeAny, &args_vector[1][10]))
                         {
                             State.type = TypeAny;
                         }
-                        else if (!_stricmp(TypeCNAME, &args_vector[1][11]))
+                        else if (!_stricmp(TypeCNAME, &args_vector[1][10]))
                         {
                             State.type = TypeCNAME;
                         }
-                        else if (!_stricmp(TypeMX, &args_vector[1][11]))
+                        else if (!_stricmp(TypeMX, &args_vector[1][10]))
                         {
                             State.type = TypeMX;
                         }
-                        else if (!_stricmp(TypeNS, &args_vector[1][11]))
+                        else if (!_stricmp(TypeNS, &args_vector[1][10]))
                         {
                             State.type = TypeNS;
                         }
-                        else if (!_stricmp(TypePTR, &args_vector[1][11]))
+                        else if (!_stricmp(TypePTR, &args_vector[1][10]))
                         {
                             State.type = TypePTR;
                         }
-                        else if (!_stricmp(TypeSOA, &args_vector[1][11]))
+                        else if (!_stricmp(TypeSOA, &args_vector[1][10]))
                         {
                             State.type = TypeSOA;
                         }
-                        else if (!_stricmp(TypeSRV, &args_vector[1][11]))
+                        else if (!_stricmp(TypeSRV, &args_vector[1][10]))
                         {
                             State.type = TypeSRV;
                         }
                         else
                         {
-                            _tprintf(_T("unknown query type: %s"), &args_vector[1][11]);
+                            _tprintf(_T("unknown query type: %s"), &args_vector[1][10]);
                         }
                     }
                     else if (!_strnicmp(args_vector[1], "class=", strlen("class=")))
                     {
-                        if (!strncmp(ClassIN, &args_vector[1][7], strlen(ClassIN)))
+                        if (!strncmp(ClassIN, &args_vector[1][6], strlen(ClassIN)))
                         {
                             State.Class = ClassIN;
                         }
-                        else if (!strncmp(ClassAny, &args_vector[1][7], strlen(ClassAny)))
+                        else if (!strncmp(ClassAny, &args_vector[1][6], strlen(ClassAny)))
                         {
                             State.Class = ClassAny;
                         }
                         else
                         {
-                            _tprintf(_T("unknown query class: %s"), &args_vector[1][7]);
+                            _tprintf(_T("unknown query class: %s"), &args_vector[1][6]);
                         }
                     }
                     else if (!_strnicmp(args_vector[1], "ixfrver=", strlen("ixfrver=")))

@@ -1753,6 +1753,14 @@ EffShowPrincipal(IN PADV_DIALOG ad,
     ReleaseDC(hName, hdc);
     SetWindowPos(hName, NULL, 0, 0, Size.cx, rcName.bottom - rcName.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     SetWindowPos(hLink, NULL, rcName.left + Size.cx + Gap, rcLink.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    /* the name and the link moved over each other's old place: repaint the whole row */
+    {
+        RECT rcRow, rcPage;
+
+        GetClientRect(hDlg, &rcPage);
+        SetRect(&rcRow, rcName.left, min(rcName.top, rcLink.top), rcPage.right, max(rcName.bottom, rcLink.bottom));
+        RedrawWindow(hDlg, &rcRow, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
     EnableWindow(GetDlgItem(hDlg, IDC_EFF_VIEW), ad->EffSid != NULL);
 }
 

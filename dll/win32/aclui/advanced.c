@@ -14,6 +14,7 @@
 #include <sddl.h>
 #include <strsafe.h>
 #include <uxtheme.h>
+#include <authz.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -66,6 +67,10 @@ typedef struct _ADV_DIALOG
     BOOL Dirty;
     BOOL OwnerDirty;
     BOOL Changed;       /* something was written: the page reloads */
+    WCHAR EffKey;       /* the Select a user mnemonic, lower case: a SysLink shows no & prefix */
+    PSID EffSid;        /* Effective Access principal, heap copy */
+    LPWSTR EffName;     /* LocalAlloc */
+    HIMAGELIST hEffImages;
 } ADV_DIALOG, *PADV_DIALOG;
 
 typedef struct _ENTRY_DIALOG
@@ -1663,6 +1668,334 @@ StubPageProc(IN HWND hDlg,
     return FALSE;
 }
 
+/* EFFECTIVE ACCESS ***********************************************************/
+
+/* Two 16x16 marks, as Windows shows them: 0 = granted (green check), 1 = not granted (red cross) */
+static HIMAGELIST
+EffCreateMarks(VOID)
+{
+    HIMAGELIST hImages = ImageList_Create(16, 16, ILC_COLOR32 | ILC_MASK, 2, 0);
+    HDC hdcScreen, hdc;
+    HBITMAP hbm, hbmOld;
+    HPEN hPen, hPenOld;
+    HBRUSH hBack;
+    RECT rc = { 0, 0, 32, 16 };
+
+    if (hImages == NULL)
+        return NULL;
+    hdcScreen = GetDC(NULL);
+    hdc = CreateCompatibleDC(hdcScreen);
+    hbm = CreateCompatibleBitmap(hdcScreen, 32, 16);
+    ReleaseDC(NULL, hdcScreen);
+    if (hdc == NULL || hbm == NULL)
+    {
+        if (hdc != NULL)
+            DeleteDC(hdc);
+        if (hbm != NULL)
+            DeleteObject(hbm);
+        return hImages;
+    }
+    hbmOld = SelectObject(hdc, hbm);
+    hBack = CreateSolidBrush(RGB(255, 0, 255));
+    FillRect(hdc, &rc, hBack);
+    DeleteObject(hBack);
+
+    hPen = CreatePen(PS_SOLID, 2, RGB(16, 124, 16));
+    hPenOld = SelectObject(hdc, hPen);
+    MoveToEx(hdc, 3, 8, NULL);
+    LineTo(hdc, 6, 12);
+    LineTo(hdc, 13, 3);
+    SelectObject(hdc, hPenOld);
+    DeleteObject(hPen);
+
+    hPen = CreatePen(PS_SOLID, 3, RGB(208, 32, 32));
+    hPenOld = SelectObject(hdc, hPen);
+    MoveToEx(hdc, 16 + 4, 4, NULL);
+    LineTo(hdc, 16 + 12, 12);
+    MoveToEx(hdc, 16 + 12, 4, NULL);
+    LineTo(hdc, 16 + 4, 12);
+    SelectObject(hdc, hPenOld);
+    DeleteObject(hPen);
+
+    SelectObject(hdc, hbmOld);
+    DeleteDC(hdc);
+    ImageList_AddMasked(hImages, hbm, RGB(255, 0, 255));
+    DeleteObject(hbm);
+    return hImages;
+}
+
+static VOID
+EffShowPrincipal(IN PADV_DIALOG ad,
+                 IN HWND hDlg)
+{
+    HWND hName = GetDlgItem(hDlg, IDC_EFF_NAME), hLink = GetDlgItem(hDlg, IDC_EFF_SELECT);
+    LPCWSTR Name = ad->EffName != NULL ? ad->EffName : L"";
+    RECT rcName, rcLink;
+    SIZE Size = { 0, 0 };
+    HDC hdc;
+    HFONT hOld;
+    INT Gap = 0;
+
+    /* "Users (PC\Users)  Select a user": the link follows the chosen name */
+    SetWindowTextW(hName, Name);
+    GetWindowRect(hName, &rcName);
+    GetWindowRect(hLink, &rcLink);
+    MapWindowPoints(HWND_DESKTOP, hDlg, (LPPOINT)&rcName, 2);
+    MapWindowPoints(HWND_DESKTOP, hDlg, (LPPOINT)&rcLink, 2);
+    hdc = GetDC(hName);
+    hOld = SelectObject(hdc, (HFONT)SendMessageW(hName, WM_GETFONT, 0, 0));
+    if (Name[0] != L'\0')
+    {
+        GetTextExtentPoint32W(hdc, Name, (INT)wcslen(Name), &Size);
+        Gap = MulDiv(12, GetDeviceCaps(hdc, LOGPIXELSX), 96);
+    }
+    SelectObject(hdc, hOld);
+    ReleaseDC(hName, hdc);
+    SetWindowPos(hName, NULL, 0, 0, Size.cx, rcName.bottom - rcName.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(hLink, NULL, rcName.left + Size.cx + Gap, rcLink.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    /* the name and the link moved over each other's old place: repaint the whole row */
+    {
+        RECT rcRow, rcPage;
+
+        GetClientRect(hDlg, &rcPage);
+        SetRect(&rcRow, rcName.left, min(rcName.top, rcLink.top), rcPage.right, max(rcName.bottom, rcLink.bottom));
+        RedrawWindow(hDlg, &rcRow, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
+    EnableWindow(GetDlgItem(hDlg, IDC_EFF_VIEW), ad->EffSid != NULL);
+}
+
+static BOOL
+EffPickedSid(IN IDsObjectPicker *pDsObjectPicker,
+             IN HWND hwndParent OPTIONAL,
+             IN PSID pSid,
+             IN PVOID Context OPTIONAL)
+{
+    PADV_DIALOG ad = (PADV_DIALOG)Context;
+    DWORD Length = GetLengthSid(pSid);
+    PSID Copy = HeapAlloc(GetProcessHeap(), 0, Length);
+    INT Image;
+
+    if (Copy != NULL)
+    {
+        CopySid(Length, Copy, pSid);
+        if (ad->EffSid != NULL)
+            HeapFree(GetProcessHeap(), 0, ad->EffSid);
+        if (ad->EffName != NULL)
+            LocalFree((HLOCAL)ad->EffName);
+        ad->EffSid = Copy;
+        AdvLookupName(ad, ad->EffSid, &ad->EffName, &Image);
+    }
+    return FALSE; /* one principal */
+}
+
+/* The rights authz grants the principal on the object as it is stored now */
+static HRESULT
+EffComputeGranted(IN PADV_DIALOG ad,
+                  OUT ACCESS_MASK *Granted)
+{
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    AUTHZ_RESOURCE_MANAGER_HANDLE ResMan = NULL;
+    AUTHZ_CLIENT_CONTEXT_HANDLE Ctx = NULL;
+    AUTHZ_ACCESS_REQUEST Request;
+    AUTHZ_ACCESS_REPLY Reply;
+    DWORD Error = ERROR_SUCCESS;
+    LUID ZeroLuid = { 0, 0 };
+    HRESULT hr;
+
+    *Granted = 0;
+    hr = ad->psi->lpVtbl->GetSecurity(ad->psi,
+                                      OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                      DACL_SECURITY_INFORMATION,
+                                      &Sd, FALSE);
+    if (FAILED(hr))
+        return hr;
+
+    if (!AuthzInitializeResourceManager(AUTHZ_RM_FLAG_NO_AUDIT, NULL, NULL, NULL, NULL, &ResMan) ||
+        !AuthzInitializeContextFromSid(0, ad->EffSid, ResMan, NULL, ZeroLuid, NULL, &Ctx))
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+    }
+    else
+    {
+        ZeroMemory(&Request, sizeof(Request));
+        ZeroMemory(&Reply, sizeof(Reply));
+        Request.DesiredAccess = MAXIMUM_ALLOWED;
+        Reply.ResultListLength = 1;
+        Reply.GrantedAccessMask = Granted;
+        Reply.Error = &Error;
+        if (!AuthzAccessCheck(0, Ctx, &Request, NULL, Sd, NULL, 0, &Reply, NULL))
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        else if (Error != ERROR_SUCCESS)
+            *Granted = 0;     /* nothing granted: every row is limited */
+    }
+
+    if (Ctx != NULL)
+        AuthzFreeContext(Ctx);
+    if (ResMan != NULL)
+        AuthzFreeResourceManager(ResMan);
+    LocalFree((HLOCAL)Sd);
+    return hr;
+}
+
+/* one row per advanced right: granted when the principal holds all of its bits */
+static VOID
+EffView(IN PADV_DIALOG ad,
+        IN HWND hDlg)
+{
+    HWND hList = GetDlgItem(hDlg, IDC_EFF_LIST);
+    WCHAR Buffer[256], Limited[128];
+    ACCESS_MASK Granted;
+    LVITEMW li;
+    ULONG i;
+    INT Index = 0;
+    HRESULT hr;
+
+    if (ad->EffSid == NULL)
+        return;
+    hr = EffComputeGranted(ad, &Granted);
+    if (FAILED(hr))
+    {
+        AdvReportError(hDlg, IDS_EFF_FAILED, hr);
+        return;
+    }
+
+    AdvLoadString(IDS_EFF_LIMITED_OBJECT, Limited, ARRAYSIZE(Limited));
+    (void)ListView_DeleteAllItems(hList);
+    ZeroMemory(&li, sizeof(li));
+    for (i = 0; i < ad->nAccess; i++)
+    {
+        PSI_ACCESS Access = &ad->Access[i];
+        ACCESS_MASK Mask = Access->mask;
+        UCHAR Flags = 0;
+        BOOL Held;
+
+        if (!(Access->dwFlags & SI_ACCESS_SPECIFIC) || Access->mask == 0)
+            continue;
+        ad->psi->lpVtbl->MapGeneric(ad->psi, NULL, &Flags, &Mask);
+        Held = (Granted & Mask) == Mask;
+
+        li.mask = LVIF_IMAGE | LVIF_TEXT | LVIF_PARAM;
+        li.iItem = Index++;
+        li.iSubItem = 0;
+        li.iImage = Held ? 0 : 1;
+        li.pszText = L"";
+        li.lParam = (LPARAM)i;
+        li.iItem = ListView_InsertItem(hList, &li);
+        ListView_SetItemText(hList, li.iItem, 1,
+                             (LPWSTR)AdvAccessDisplayName(ad, Access, Buffer, ARRAYSIZE(Buffer)));
+        ListView_SetItemText(hList, li.iItem, 2, Held ? L"" : Limited);
+    }
+    ShowWindow(hList, SW_SHOW);
+}
+
+static WCHAR
+EffLower(IN WCHAR c)
+{
+    return (WCHAR)(ULONG_PTR)CharLowerW((LPWSTR)(ULONG_PTR)c);
+}
+
+static VOID
+EffPick(IN PADV_DIALOG ad,
+        IN HWND hDlg)
+{
+    IDsObjectPicker *Picker = NULL;
+
+    if (SUCCEEDED(InitializeObjectPicker(ad->sp->ServerName, &ad->sp->ObjectInfo, &Picker)))
+    {
+        InvokeObjectPickerDialog(Picker, hDlg, EffPickedSid, ad);
+        FreeObjectPicker(Picker);
+    }
+    EffShowPrincipal(ad, hDlg);
+}
+
+static INT_PTR CALLBACK
+EffectivePageProc(IN HWND hDlg,
+                  IN UINT uMsg,
+                  IN WPARAM wParam,
+                  IN LPARAM lParam)
+{
+    PADV_DIALOG ad = (PADV_DIALOG)GetWindowLongPtrW(hDlg, DWLP_USER);
+
+    switch (uMsg)
+    {
+        case WM_INITDIALOG:
+        {
+            static const UINT Columns[] = { IDS_EFF_COL_ACCESS, IDS_EFF_COL_PERM, IDS_EFF_COL_LIMITED };
+            static const INT Widths[] = { 90, 140, 120 };
+            HWND hList = GetDlgItem(hDlg, IDC_EFF_LIST);
+            WCHAR Text[128];
+            LVCOLUMNW lvc;
+            RECT rc;
+            INT i;
+
+            ad = (PADV_DIALOG)lParam;
+            SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)ad);
+            EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
+
+            ad->hEffImages = EffCreateMarks();
+            ListView_SetExtendedListViewStyle(hList, LVS_EX_FULLROWSELECT);
+            if (ad->hEffImages != NULL)
+                (void)ListView_SetImageList(hList, ad->hEffImages, LVSIL_SMALL);
+            ZeroMemory(&lvc, sizeof(lvc));
+            lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
+            GetClientRect(hList, &rc);
+            for (i = 0; i < (INT)ARRAYSIZE(Columns); i++)
+            {
+                lvc.pszText = AdvLoadString(Columns[i], Text, ARRAYSIZE(Text));
+                lvc.cx = MulDiv(Widths[i], rc.right, 350);
+                lvc.iSubItem = i;
+                ListView_InsertColumn(hList, i, &lvc);
+            }
+            /* take the mnemonic out of the link text; the keyboard hook acts on it */
+            {
+                HWND hLink = GetDlgItem(hDlg, IDC_EFF_SELECT);
+                WCHAR Link[128];
+                LPWSTR Amp;
+
+                if (GetWindowTextW(hLink, Link, ARRAYSIZE(Link)) && (Amp = wcschr(Link, L'&')) != NULL && Amp[1] != L'\0')
+                {
+                    ad->EffKey = EffLower(Amp[1]);
+                    memmove(Amp, Amp + 1, (wcslen(Amp + 1) + 1) * sizeof(WCHAR));
+                    SetWindowTextW(hLink, Link);
+                }
+            }
+            /* the list appears with the first result, as on Windows */
+            ShowWindow(hList, SW_HIDE);
+            EffShowPrincipal(ad, hDlg);
+            return TRUE;
+        }
+
+        case WM_NOTIFY:
+        {
+            LPNMHDR pnmh = (LPNMHDR)lParam;
+
+            if (pnmh->idFrom == IDC_EFF_SELECT && (pnmh->code == NM_CLICK || pnmh->code == NM_RETURN))
+            {
+                EffPick(ad, hDlg);
+                return TRUE;
+            }
+            break;
+        }
+
+        case WM_COMMAND:
+            if (LOWORD(wParam) == IDC_EFF_VIEW && HIWORD(wParam) == BN_CLICKED)
+            {
+                EffView(ad, hDlg);
+                return TRUE;
+            }
+            break;
+
+        case WM_DESTROY:
+            if (ad != NULL && ad->hEffImages != NULL)
+            {
+                ImageList_Destroy(ad->hEffImages);
+                ad->hEffImages = NULL;
+            }
+            break;
+    }
+    return FALSE;
+}
+
 static VOID
 AdvShowPage(IN PADV_DIALOG ad,
             IN INT Page)
@@ -1674,6 +2007,47 @@ AdvShowPage(IN PADV_DIALOG ad,
         if (ad->hPages[i] != NULL)
             ShowWindow(ad->hPages[i], (i == Page) ? SW_SHOW : SW_HIDE);
     }
+}
+
+/* the dialog of the running Advanced box and its keyboard hook (the box is modal, one per thread at a time) */
+static PADV_DIALOG AdvKeyDialog;
+static HHOOK AdvKeyHook;
+
+/* Ctrl+Tab / Ctrl+PgDn and Ctrl+Shift+Tab / Ctrl+PgUp switch tabs, as on a property sheet */
+static LRESULT CALLBACK
+AdvKeyFilter(IN INT Code,
+             IN WPARAM wParam,
+             IN LPARAM lParam)
+{
+    PMSG Msg = (PMSG)lParam;
+    PADV_DIALOG ad = AdvKeyDialog;
+
+    if (Code == MSGF_DIALOGBOX && ad != NULL && ad->hDlg != NULL && Msg->message == WM_KEYDOWN &&
+        (Msg->wParam == VK_TAB || Msg->wParam == VK_NEXT || Msg->wParam == VK_PRIOR) &&
+        GetKeyState(VK_CONTROL) < 0 && (Msg->hwnd == ad->hDlg || IsChild(ad->hDlg, Msg->hwnd)))
+    {
+        INT Count = TabCtrl_GetItemCount(ad->hTab);
+        INT Page = TabCtrl_GetCurSel(ad->hTab);
+        BOOL Back = (Msg->wParam == VK_PRIOR) || (Msg->wParam == VK_TAB && GetKeyState(VK_SHIFT) < 0);
+
+        if (Count > 0)
+        {
+            Page = (Page + (Back ? Count - 1 : 1)) % Count;
+            TabCtrl_SetCurSel(ad->hTab, Page);
+            AdvShowPage(ad, Page);
+        }
+        return TRUE;
+    }
+    /* Alt+<mnemonic> of the Select a user link, while Effective Access shows */
+    if (Code == MSGF_DIALOGBOX && ad != NULL && ad->hDlg != NULL && Msg->message == WM_SYSCHAR &&
+        ad->EffKey != 0 && EffLower((WCHAR)Msg->wParam) == ad->EffKey && ad->hPages[2] != NULL &&
+        IsWindowVisible(ad->hPages[2]) && (Msg->hwnd == ad->hDlg || IsChild(ad->hDlg, Msg->hwnd)))
+    {
+        SetFocus(GetDlgItem(ad->hPages[2], IDC_EFF_SELECT));
+        EffPick(ad, ad->hPages[2]);
+        return TRUE;
+    }
+    return CallNextHookEx(AdvKeyHook, Code, wParam, lParam);
 }
 
 /* the Name row is for objects shown from a property sheet (files, folders); a dialog
@@ -1803,8 +2177,8 @@ AdvancedDlgProc(IN HWND hDlg,
                                PermissionsPageProc, (LPARAM)ad);
             ad->hPages[1] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_STUB), hDlg,
                                                StubPageProc, IDS_ADV_AUDIT_STUB);
-            ad->hPages[2] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_STUB), hDlg,
-                                               StubPageProc, IDS_ADV_EFFECTIVE_STUB);
+            ad->hPages[2] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_EFFECTIVE), hDlg,
+                                               EffectivePageProc, (LPARAM)ad);
             if (!ad->sp->ReadOnly)
                 AdvHideNameRow(ad);
             AdvPlacePages(ad);
@@ -1958,8 +2332,19 @@ ShowAdvancedSecurityInContext(IN PSECURITY_PAGE sp)
         }
     }
 
-    DialogBoxParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADVANCED), GetParent(sp->hWnd),
-                    AdvancedDlgProc, (LPARAM)&ad);
+    {
+        PADV_DIALOG PrevDialog = AdvKeyDialog;
+        HHOOK PrevHook = AdvKeyHook;
+
+        AdvKeyDialog = &ad;
+        AdvKeyHook = SetWindowsHookExW(WH_MSGFILTER, AdvKeyFilter, NULL, GetCurrentThreadId());
+        DialogBoxParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADVANCED), GetParent(sp->hWnd),
+                        AdvancedDlgProc, (LPARAM)&ad);
+        if (AdvKeyHook != NULL)
+            UnhookWindowsHookEx(AdvKeyHook);
+        AdvKeyDialog = PrevDialog;
+        AdvKeyHook = PrevHook;
+    }
 
     AdvFreeEntries(&ad);
     if (ad.Entries != NULL)
@@ -1968,6 +2353,10 @@ ShowAdvancedSecurityInContext(IN PSECURITY_PAGE sp)
         HeapFree(GetProcessHeap(), 0, ad.Owner);
     if (ad.OwnerName != NULL)
         LocalFree((HLOCAL)ad.OwnerName);
+    if (ad.EffSid != NULL)
+        HeapFree(GetProcessHeap(), 0, ad.EffSid);
+    if (ad.EffName != NULL)
+        LocalFree((HLOCAL)ad.EffName);
     if (ad.hImages != NULL)
         ImageList_Destroy(ad.hImages);
     return ad.Changed;

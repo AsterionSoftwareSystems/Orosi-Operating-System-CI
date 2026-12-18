@@ -34,6 +34,29 @@
 #define NDEBUG
 #include <debug.h>
 
+/* Win11 gives Everyone, Authenticated Users and the aliases these attributes */
+#define AUTHZP_GROUP_ATTRIBUTES (SE_GROUP_MANDATORY | SE_GROUP_ENABLED_BY_DEFAULT | SE_GROUP_ENABLED)
+
+/* The next free SID slot of a packed group block built for Slots entries; it is used once committed */
+static PSID
+AuthzpReserveGroup(IN PTOKEN_GROUPS Groups,
+                   IN DWORD Slots)
+{
+    PSID Slot = (PBYTE)Groups + FIELD_OFFSET(TOKEN_GROUPS, Groups[Slots]) +
+                (SIZE_T)Groups->GroupCount * SECURITY_MAX_SID_SIZE;
+
+    Groups->Groups[Groups->GroupCount].Sid = Slot;
+    return Slot;
+}
+
+static VOID
+AuthzpCommitGroup(IN PTOKEN_GROUPS Groups,
+                  IN DWORD Attributes)
+{
+    Groups->Groups[Groups->GroupCount].Attributes = Attributes;
+    Groups->GroupCount++;
+}
+
 /*
  * @implemented
  */
@@ -82,7 +105,9 @@ AuthzInitializeContextFromSid(IN DWORD Flags,
         ClientCtx->IntegrityRid = SECURITY_MANDATORY_MEDIUM_RID;
         ClientCtx->MandatoryPolicy = TOKEN_MANDATORY_POLICY_NO_WRITE_UP;
 
-        /* Expand local groups for the SID unless the caller skips them. */
+        /* Expand the groups for the SID unless the caller skips them. Win11 gives a user
+           Everyone, Authenticated Users (not Guest), its primary group and its local aliases,
+           and gives any other SID Everyone only. */
         if (!(Flags & AUTHZ_SKIP_TOKEN_GROUPS))
         {
             WCHAR Name[256];
@@ -93,55 +118,85 @@ AuthzInitializeContextFromSid(IN DWORD Flags,
             LPLOCALGROUP_USERS_INFO_0 GroupsInfo = NULL;
             DWORD EntriesRead = 0;
             DWORD TotalEntries = 0;
-            DWORD GroupIndex;
+            DWORD GroupIndex, Slots;
             SIZE_T GroupsSize;
+            BOOL IsUser;
+            UCHAR SubCount = *GetSidSubAuthorityCount(UserSid);
 
-            if (LookupAccountSidW(NULL, UserSid, Name, &NameLen, Domain, &DomainLen, &Use))
+            IsUser = LookupAccountSidW(NULL, UserSid, Name, &NameLen, Domain, &DomainLen, &Use) &&
+                     Use == SidTypeUser;
+            if (IsUser &&
+                NetUserGetLocalGroups(NULL, Name, 0, 0, (LPBYTE *)&GroupsInfo, MAX_PREFERRED_LENGTH,
+                                      &EntriesRead, &TotalEntries) != NERR_Success)
             {
-                if (NetUserGetLocalGroups(NULL, Name, 0, 0,
-                                            (LPBYTE *)&GroupsInfo,
-                                            MAX_PREFERRED_LENGTH,
-                                            &EntriesRead,
-                                            &TotalEntries) == NERR_Success)
-                {
-                    if (EntriesRead != 0)
-                    {
-                        GroupsSize = FIELD_OFFSET(TOKEN_GROUPS, Groups[EntriesRead]) +
-                                     (SIZE_T)EntriesRead * SECURITY_MAX_SID_SIZE;
-                        ClientCtx->Groups = LocalAlloc(LMEM_FIXED, GroupsSize);
-                        if (ClientCtx->Groups == NULL)
-                        {
-                            NetApiBufferFree(GroupsInfo);
-                            goto Fail;
-                        }
-                        ClientCtx->Groups->GroupCount = 0;
-                        for (GroupIndex = 0; GroupIndex < EntriesRead; GroupIndex++)
-                        {
-                            BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
-                            DWORD SidLen = SECURITY_MAX_SID_SIZE;
-                            DWORD ReferencedDomainLen = 0;
+                GroupsInfo = NULL;
+                EntriesRead = 0;
+            }
 
-                            DWORD WriteIndex = ClientCtx->Groups->GroupCount;
-                            ClientCtx->Groups->Groups[WriteIndex].Sid =
-                                (PBYTE)ClientCtx->Groups + FIELD_OFFSET(TOKEN_GROUPS, Groups[EntriesRead]) +
-                                (SIZE_T)WriteIndex * SECURITY_MAX_SID_SIZE;
-                            if (LookupAccountNameW(NULL, GroupsInfo[GroupIndex].lgrui0_name,
-                                                    (PSID)SidBuffer, &SidLen,
-                                                    NULL, &ReferencedDomainLen, &Use))
-                            {
-                                CopySid(GetLengthSid((PSID)SidBuffer),
-                                        ClientCtx->Groups->Groups[WriteIndex].Sid,
-                                        (PSID)SidBuffer);
-                                ClientCtx->Groups->Groups[WriteIndex].Attributes =
-                                    SE_GROUP_ENABLED | SE_GROUP_MANDATORY;
-                                ClientCtx->Groups->GroupCount++;
-                            }
-                            /* An unresolvable group name is skipped. */
-                        }
-                    }
+            /* one packed block: Everyone, Authenticated Users and the primary group, then the aliases */
+            Slots = 3 + EntriesRead;
+            GroupsSize = FIELD_OFFSET(TOKEN_GROUPS, Groups[Slots]) + (SIZE_T)Slots * SECURITY_MAX_SID_SIZE;
+            ClientCtx->Groups = LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, GroupsSize);
+            if (ClientCtx->Groups == NULL)
+            {
+                if (GroupsInfo != NULL)
                     NetApiBufferFree(GroupsInfo);
+                goto Fail;
+            }
+            ClientCtx->Groups->GroupCount = 0;
+
+            {
+                DWORD SidLen = SECURITY_MAX_SID_SIZE;
+
+                if (CreateWellKnownSid(WinWorldSid, NULL, AuthzpReserveGroup(ClientCtx->Groups, Slots), &SidLen))
+                    AuthzpCommitGroup(ClientCtx->Groups, AUTHZP_GROUP_ATTRIBUTES);
+            }
+
+            if (IsUser && SubCount > 0)
+            {
+                LPUSER_INFO_3 UserInfo = NULL;
+                DWORD PrimaryRid = DOMAIN_GROUP_RID_USERS;
+                PSID Slot;
+
+                if (*GetSidSubAuthority(UserSid, SubCount - 1) != DOMAIN_USER_RID_GUEST)
+                {
+                    DWORD SidLen = SECURITY_MAX_SID_SIZE;
+
+                    if (CreateWellKnownSid(WinAuthenticatedUserSid, NULL, AuthzpReserveGroup(ClientCtx->Groups, Slots), &SidLen))
+                        AuthzpCommitGroup(ClientCtx->Groups, AUTHZP_GROUP_ATTRIBUTES);
+                }
+
+                /* the user's domain SID with the primary group RID, enabled only */
+                if (NetUserGetInfo(NULL, Name, 3, (LPBYTE *)&UserInfo) == NERR_Success && UserInfo != NULL)
+                {
+                    PrimaryRid = UserInfo->usri3_primary_group_id;
+                    NetApiBufferFree(UserInfo);
+                }
+                Slot = AuthzpReserveGroup(ClientCtx->Groups, Slots);
+                if (CopySid(SECURITY_MAX_SID_SIZE, Slot, UserSid))
+                {
+                    *GetSidSubAuthority(Slot, SubCount - 1) = PrimaryRid;
+                    AuthzpCommitGroup(ClientCtx->Groups, SE_GROUP_ENABLED);
                 }
             }
+
+            for (GroupIndex = 0; GroupIndex < EntriesRead; GroupIndex++)
+            {
+                BYTE SidBuffer[SECURITY_MAX_SID_SIZE];
+                WCHAR RefDomain[256];
+                DWORD SidLen = SECURITY_MAX_SID_SIZE;
+                DWORD RefDomainLen = ARRAYSIZE(RefDomain);
+
+                if (LookupAccountNameW(NULL, GroupsInfo[GroupIndex].lgrui0_name, (PSID)SidBuffer, &SidLen,
+                                       RefDomain, &RefDomainLen, &Use) &&
+                    CopySid(SECURITY_MAX_SID_SIZE, AuthzpReserveGroup(ClientCtx->Groups, Slots), (PSID)SidBuffer))
+                {
+                    AuthzpCommitGroup(ClientCtx->Groups, AUTHZP_GROUP_ATTRIBUTES);
+                }
+                /* An unresolvable group name is skipped. */
+            }
+            if (GroupsInfo != NULL)
+                NetApiBufferFree(GroupsInfo);
         }
 
         *pAuthzClientContext = (AUTHZ_CLIENT_CONTEXT_HANDLE)ClientCtx;

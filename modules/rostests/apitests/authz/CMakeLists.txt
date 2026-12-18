@@ -1,5 +1,6 @@
 list(APPEND SOURCE
     AccessCheck.c
+    ContextGroups.c
     testlist.c)
 
 add_executable(authz_apitest ${SOURCE})

@@ -51,13 +51,13 @@ LsapAdtCheckCaller(VOID)
             {
                 Held = Privileges->Privileges[i].Luid.LowPart == Luid.LowPart &&
                        Privileges->Privileges[i].Luid.HighPart == Luid.HighPart &&
-                       !(Privileges->Privileges[i].Attributes & SE_PRIVILEGE_REMOVED);
+                       (Privileges->Privileges[i].Attributes & SE_PRIVILEGE_ENABLED);
             }
         }
         CloseHandle(hToken);
     }
     RpcRevertToSelf();
-    /* Windows: the advanced audit policy is read and written by SeSecurityPrivilege holders */
+    /* Windows: the advanced audit policy is read and written with SeSecurityPrivilege enabled */
     return Held ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
 }
 

@@ -6,6 +6,7 @@ extern void func_BcdStoreAccess(void);
 extern void func_AclCanonical(void);
 extern void func_AuditPolicy(void);
 extern void func_ObjectAudit(void);
+extern void func_ObjectAuditBoot(void);
 extern void func_EventLogSecurity(void);
 extern void func_AddMandatoryAce(void);
 extern void func_ControlServiceEx(void);
@@ -105,6 +106,7 @@ const struct test winetest_testlist[] =
     { "AclCanonical", func_AclCanonical },
     { "AuditPolicy", func_AuditPolicy },
     { "ObjectAudit", func_ObjectAudit },
+    { "ObjectAuditBoot", func_ObjectAuditBoot },
     { "EventLogSecurity", func_EventLogSecurity },
     { "AddMandatoryAce", func_AddMandatoryAce },
     { "ControlServiceEx", func_ControlServiceEx },

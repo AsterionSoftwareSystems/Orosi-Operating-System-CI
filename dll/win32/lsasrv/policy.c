@@ -837,19 +837,27 @@ VOID
 LsapPushAuditPolicy(VOID)
 {
     PLSA_DB_OBJECT PolicyObject;
-    LSAP_POLICY_AUDIT_EVENTS_DATA AuditData;
-    ULONG AttributeSize = sizeof(AuditData);
+    PLSAP_POLICY_AUDIT_EVENTS_DATA AuditData = NULL;
+    ULONG AttributeSize = 0;
 
     if (!NT_SUCCESS(LsapOpenDbObject(NULL, NULL, L"Policy", LsaDbPolicyObject, 0, TRUE, &PolicyObject)))
         return;
 
-    RtlZeroMemory(&AuditData, sizeof(AuditData));
-    if (NT_SUCCESS(LsapGetObjectAttribute(PolicyObject, L"PolAdtEv", &AuditData, &AttributeSize)) &&
-        AttributeSize >= FIELD_OFFSET(LSAP_POLICY_AUDIT_EVENTS_DATA, MaximumAuditEventCount))
+    /* PolAdtEv grows a subcategory trailer once the advanced policy is set: size it first */
+    if (NT_SUCCESS(LsapGetObjectAttribute(PolicyObject, L"PolAdtEv", NULL, &AttributeSize)) &&
+        AttributeSize >= sizeof(LSAP_POLICY_AUDIT_EVENTS_DATA))
     {
-        LsapRmSetAuditPolicy(AuditData.AuditingMode, AuditData.AuditEvents,
-                             min(AuditData.MaximumAuditEventCount, POLICY_AUDIT_EVENT_TYPE_COUNT));
+        AuditData = RtlAllocateHeap(RtlGetProcessHeap(), HEAP_ZERO_MEMORY, AttributeSize);
     }
+    if (AuditData != NULL &&
+        NT_SUCCESS(LsapGetObjectAttribute(PolicyObject, L"PolAdtEv", AuditData, &AttributeSize)) &&
+        AttributeSize >= sizeof(LSAP_POLICY_AUDIT_EVENTS_DATA))
+    {
+        LsapRmSetAuditPolicy(AuditData->AuditingMode, AuditData->AuditEvents,
+                             min(AuditData->MaximumAuditEventCount, POLICY_AUDIT_EVENT_TYPE_COUNT));
+    }
+    if (AuditData != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, AuditData);
     LsapCloseDbObject(PolicyObject);
 }
 

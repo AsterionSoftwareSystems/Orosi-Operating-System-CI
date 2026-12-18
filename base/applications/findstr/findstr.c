@@ -88,14 +88,16 @@ typedef enum _READ_STATUS
 {
     ReadOk,
     ReadEof,
-    ReadError
+    ReadError,
+    ReadIoError
 } READ_STATUS;
 
 static_assert(sizeof(((SEARCH_TOKEN *)0)->Class) * 8 == 256, "class bitmap covers every UCHAR");
 
-/* Report an allocation failure once and make the exit code 2. */
+/* Report a system error once, in the console code page, and make the exit code 2. */
 static VOID
-ReportNoMemory(VOID)
+ReportSystemError(
+    _In_ DWORD Code)
 {
     CHAR Text[256];
 
@@ -103,11 +105,18 @@ ReportNoMemory(VOID)
         return;
     ErrorOccurred = TRUE;
     if (FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL,
-                       ERROR_NOT_ENOUGH_MEMORY, 0, Text, ARRAYSIZE(Text), NULL))
+                       Code, 0, Text, ARRAYSIZE(Text), NULL))
     {
+        CharToOemA(Text, Text);
         fflush(stdout);
         fputs(Text, stderr);
     }
+}
+
+static VOID
+ReportNoMemory(VOID)
+{
+    ReportSystemError(ERROR_NOT_ENOUGH_MEMORY);
 }
 
 static VOID
@@ -184,6 +193,8 @@ ReadLine(
         if (c == '\n')
             break;
     }
+    if (c == EOF && ferror(File))
+        return ReadIoError;
     if (Used == 0)
         return ReadEof;
 
@@ -319,7 +330,9 @@ ReadStringFile(
 
     while (Result && (Status = ReadLine(File, &Buffer, &Length, &Consumed)) == ReadOk)
         Result = AddPattern(Buffer.Data, Length, FALSE);
-    if (Result && Status == ReadError)
+    if (Result && Status == ReadIoError)
+        ReportSystemError(ERROR_READ_FAULT);
+    if (Result && (Status == ReadError || Status == ReadIoError))
         Result = FALSE;
 
     if (File != stdin)
@@ -359,7 +372,9 @@ ReadFileList(
         *End = '\0';
         Result = AddSpec(Start);
     }
-    if (Result && Status == ReadError)
+    if (Result && Status == ReadIoError)
+        ReportSystemError(ERROR_READ_FAULT);
+    if (Result && (Status == ReadError || Status == ReadIoError))
         Result = FALSE;
 
     if (File != stdin)
@@ -843,6 +858,8 @@ SearchStream(
     }
     if (Status == ReadError)
         ReportNoMemory();
+    else if (Status == ReadIoError)
+        ReportSystemError(ERROR_READ_FAULT);
 }
 
 static BOOL

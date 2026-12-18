@@ -157,7 +157,8 @@ static void TestNetstat(void)
     Expect("netstat", "-ano", 0);
     Expect("netstat", "-s -p tcp", 0);
     Expect("netstat", "-e", 0);
-    Expect("netstat", "-p", 1);
+    Expect("netstat", "-p", 0);
+    ok(Has("Proto"), "netstat -p printed no table header: %.400s\n", s_Run.Text);
     Expect("netstat", "-p bogus", 1);
     Expect("netstat", "-q", 1);
 }

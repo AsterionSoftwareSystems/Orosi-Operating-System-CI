@@ -1392,6 +1392,8 @@ static DWORD enumerate_tcp(struct nsi_enumerate_all_ex *params)
 
         if (params->table == NSI_TCP_ESTAB_TABLE && row->dwState != MIB_TCP_STATE_ESTAB) continue;
         if (params->table == NSI_TCP_LISTEN_TABLE && row->dwState != MIB_TCP_STATE_LISTEN) continue;
+        /* The TDI tables only hold listeners and connections, never a bound-only address */
+        if (params->table == NSI_TCP_BOUND_TABLE) continue;
         if (want_data && written < params->count)
         {
             if (params->key_data)
@@ -1430,6 +1432,7 @@ static DWORD enumerate_tcp(struct nsi_enumerate_all_ex *params)
         if (row->Protocol != IPPROTO_TCP) continue;
         if (params->table == NSI_TCP_ESTAB_TABLE && row->State != MIB_TCP_STATE_ESTAB) continue;
         if (params->table == NSI_TCP_LISTEN_TABLE && row->State != MIB_TCP_STATE_LISTEN) continue;
+        if (params->table == NSI_TCP_BOUND_TABLE) continue;
         if (want_data && written < params->count)
         {
             if (params->key_data)
@@ -1585,6 +1588,7 @@ static const struct nsi_table tables[] =
     {&NPI_MS_TCP_MODULEID, NSI_TCP_ALL_TABLE, {sizeof(struct nsi_tcp_conn_key), 0, sizeof(struct nsi_tcp_conn_dynamic), sizeof(struct nsi_tcp_conn_static)}, enumerate_tcp, NULL, TRUE},
     {&NPI_MS_TCP_MODULEID, NSI_TCP_ESTAB_TABLE, {sizeof(struct nsi_tcp_conn_key), 0, sizeof(struct nsi_tcp_conn_dynamic), sizeof(struct nsi_tcp_conn_static)}, enumerate_tcp, NULL, TRUE},
     {&NPI_MS_TCP_MODULEID, NSI_TCP_LISTEN_TABLE, {sizeof(struct nsi_tcp_conn_key), 0, sizeof(struct nsi_tcp_conn_dynamic), sizeof(struct nsi_tcp_conn_static)}, enumerate_tcp, NULL, TRUE},
+    {&NPI_MS_TCP_MODULEID, NSI_TCP_BOUND_TABLE, {sizeof(struct nsi_tcp_conn_key), 0, sizeof(struct nsi_tcp_conn_dynamic), sizeof(struct nsi_tcp_conn_static)}, enumerate_tcp, NULL, TRUE},
     {&NPI_MS_UDP_MODULEID, NSI_UDP_STATS_TABLE, {sizeof(USHORT), 0, sizeof(struct nsi_udp_stats_dynamic), 0}, NULL, get_udp_stats, TRUE},
     {&NPI_MS_UDP_MODULEID, NSI_UDP_ENDPOINT_TABLE, {sizeof(struct nsi_udp_endpoint_key), 0, 0, sizeof(struct nsi_udp_endpoint_static)}, enumerate_udp, NULL, TRUE},
 };

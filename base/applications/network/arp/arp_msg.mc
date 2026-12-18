@@ -253,7 +253,7 @@ SymbolicName=MSG_ARP_NO_ENTRIES
 Severity=Success
 Facility=System
 Language=English
-No ARP entires found
+No ARP Entries Found.
 .
 Language=Polish
 Nie znaleziono żadnych wpisów ARP

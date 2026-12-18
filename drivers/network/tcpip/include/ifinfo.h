@@ -122,6 +122,8 @@ VOID TiNsiNotifyIpTable(ULONG Family, ULONG Table, ULONG Change);
 #define IFINFO_PROTOCOL_ANY 0
 #define IFINFO_PROTOCOL_TCP 6
 #define IFINFO_PROTOCOL_UDP 17
+/* TCP addresses that are bound but neither listen nor connect, in the CLOSED state */
+#define IFINFO_PROTOCOL_TCP_BOUND 0x106
 
 typedef struct _ENDPOINT_ROW {
     ULONG Family;

@@ -150,6 +150,71 @@ static BOOL GetDefaultRoute(DWORD *Gateway, DWORD *IfAddr, DWORD *IfMask)
     return FALSE;
 }
 
+/* The line of s_Run.Text that holds Needle, copied into Line, or FALSE */
+static BOOL FindLine(const char *Needle, char *Line, size_t Size)
+{
+    const char *Start = strstr(s_Run.Text, Needle), *End;
+
+    if (!Start)
+        return FALSE;
+    while (Start > s_Run.Text && Start[-1] != '\n')
+        Start--;
+    End = strchr(Start, '\n');
+    if (!End)
+        End = Start + strlen(Start);
+    _snprintf(Line, Size - 1, "%.*s", (int)(End - Start), Start);
+    Line[Size - 1] = 0;
+    return TRUE;
+}
+
+/* netstat -q lists a TCP socket that is bound but neither listens nor connects; -a does not */
+static void TestNetstatBound(void)
+{
+    WSADATA Data;
+    SOCKET Socket;
+    struct sockaddr_in Address = { 0 };
+    int Length = sizeof(Address);
+    char Endpoint[64], Pid[32], Line[512];
+
+    if (WSAStartup(MAKEWORD(2, 2), &Data) != 0)
+    {
+        skip("WSAStartup failed\n");
+        return;
+    }
+    Socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    Address.sin_family = AF_INET;
+    Address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (Socket == INVALID_SOCKET ||
+        bind(Socket, (struct sockaddr *)&Address, sizeof(Address)) != 0 ||
+        getsockname(Socket, (struct sockaddr *)&Address, &Length) != 0)
+    {
+        skip("Cannot bind a TCP socket: %d\n", WSAGetLastError());
+        if (Socket != INVALID_SOCKET)
+            closesocket(Socket);
+        WSACleanup();
+        return;
+    }
+    sprintf(Endpoint, "127.0.0.1:%u ", ntohs(Address.sin_port));
+    sprintf(Pid, " %lu", GetCurrentProcessId());
+
+    Expect("netstat", "-anq", 0);
+    ok(FindLine(Endpoint, Line, sizeof(Line)) && strstr(Line, "BOUND"),
+       "netstat -anq does not list %sas BOUND: %.600s\n", Endpoint, s_Run.Text);
+    Expect("netstat", "-anqo", 0);
+    ok(FindLine(Endpoint, Line, sizeof(Line)) && strstr(Line, Pid),
+       "netstat -anqo: no process id%s on the line of %s: %.600s\n", Pid, Endpoint, s_Run.Text);
+    Expect("netstat", "-anq -p tcp", 0);
+    ok(FindLine(Endpoint, Line, sizeof(Line)) && strstr(Line, "BOUND"),
+       "netstat -anq -p tcp does not list %s: %.600s\n", Endpoint, s_Run.Text);
+    Expect("netstat", "-an", 0);
+    ok(!Has(Endpoint), "netstat -an lists the bound-only %s: %.600s\n", Endpoint, s_Run.Text);
+
+    closesocket(Socket);
+    Expect("netstat", "-anq", 0);
+    ok(!Has(Endpoint), "netstat -anq still lists %safter closesocket: %.600s\n", Endpoint, s_Run.Text);
+    WSACleanup();
+}
+
 static void TestNetstat(void)
 {
     Expect("netstat", "-an", 0);
@@ -160,7 +225,10 @@ static void TestNetstat(void)
     Expect("netstat", "-p", 0);
     ok(Has("Proto"), "netstat -p printed no table header: %.400s\n", s_Run.Text);
     Expect("netstat", "-p bogus", 1);
-    Expect("netstat", "-q", 1);
+    Expect("netstat", "-s -p", 0);
+    ok(Has("TCP Statistics") && Has("UDP Statistics") && Has("Proto"),
+       "netstat -s -p: expected all statistics and the table header: %.400s\n", s_Run.Text);
+    TestNetstatBound();
 }
 
 static void TestArp(DWORD IfAddr, DWORD IfMask)

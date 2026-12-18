@@ -1441,8 +1441,7 @@ BOOL SeiGetShimData(PUNICODE_STRING ProcessImage, PVOID pShimData, HSDB* pHsdb, 
         }
     }
 
-    /* We should probably load all db's here, but since we do not support that yet... */
-    hsdb = SdbInitDatabase(HID_DOS_PATHS | SDB_DATABASE_MAIN_SHIM, NULL);
+    hsdb = SdbpOpenRegisteredShimDatabases(NULL);
     if (hsdb)
     {
         if (SdbUnpackAppCompatData(hsdb, ProcessImage->Buffer, pShimData, pQuery))

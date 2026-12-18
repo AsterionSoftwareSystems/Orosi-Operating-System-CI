@@ -123,6 +123,13 @@ INT FilePromptYNA(UINT resID)
     /* preliminary fix */
     ConInString(szIn, 10);
 
+    /* Redirected input is not echoed by the console; Win11 shows the answer */
+    {
+        DWORD dwMode;
+        if (!GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &dwMode))
+            ConOutPrintf(_T("%s\n"), szIn);
+    }
+
     _tcsupr(szIn);
     for (p = szIn; _istspace(*p); p++)
         ;

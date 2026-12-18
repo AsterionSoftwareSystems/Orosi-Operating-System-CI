@@ -2222,6 +2222,12 @@ EffectivePageProc(IN HWND hDlg,
             SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)ad);
             EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
 
+            /* from the string table: the dialog-template copy came out cut at 255 characters */
+            {
+                WCHAR Intro[512];
+                SetDlgItemTextW(hDlg, IDC_EFF_INTRO, AdvLoadString(IDS_EFF_INTRO, Intro, ARRAYSIZE(Intro)));
+            }
+
             ad->hEffImages = EffCreateMarks();
             ListView_SetExtendedListViewStyle(hList, LVS_EX_FULLROWSELECT);
             if (ad->hEffImages != NULL)

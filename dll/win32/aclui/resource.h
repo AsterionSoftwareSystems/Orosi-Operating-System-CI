@@ -128,6 +128,7 @@
 #define IDS_EFF_LIMITED_OBJECT  1164
 #define IDS_EFF_FAILED          1165
 #define IDS_EFF_LIMITED_SHARE   1166 /* also the Share tab */
+#define IDS_EFF_INTRO           1167
 #define IDS_SHR_FULL            1181
 #define IDS_SHR_CHANGE          1182
 #define IDS_SHR_READ            1183

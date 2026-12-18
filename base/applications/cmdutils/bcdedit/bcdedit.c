@@ -1048,10 +1048,10 @@ wmain(int argc, WCHAR **argv)
     if (Command[0] != L'/' && Command[0] != L'-')
         return ParameterError();
 
-    /* /createstore doesn't require an open store, handle it specially */
+    /* /createstore takes filename as direct argument, not via /store */
     if (!_wcsicmp(Command + 1, L"createstore"))
     {
-        if (!StorePath)
+        if (Count != 1)
             return ParameterError();
         if (!IsElevatedAdmin())
         {

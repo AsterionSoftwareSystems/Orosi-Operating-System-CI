@@ -72,7 +72,7 @@ RpcThreadRoutine(
 VOID
 RpcStopServer(VOID)
 {
-    RpcMgmtStopServerListening(NULL);
+    /* Not RpcMgmtStopServerListening: it closes the pipe listener for good and stops the whole process. */
     RpcServerUnregisterIf(srvsvc_v3_0_s_ifspec, NULL, FALSE);
 }
 

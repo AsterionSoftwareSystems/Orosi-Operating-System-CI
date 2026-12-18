@@ -127,7 +127,7 @@ INT FilePromptYNA(UINT resID)
     {
         DWORD dwMode;
         if (!GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &dwMode))
-            ConOutPrintf(_T("%s\n"), szIn);
+            ConPrintf(StdOut, L"%ls\n", szIn);
     }
 
     _tcsupr(szIn);

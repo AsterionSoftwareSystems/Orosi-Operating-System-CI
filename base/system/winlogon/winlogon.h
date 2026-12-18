@@ -459,6 +459,25 @@ WlHostScreenSaverSecure(
     _In_ PWLSESSION Session);
 
 BOOL
+WlHlRunAsUser(
+    _In_ PWLSESSION Session,
+    _In_ PCWSTR Desktop,
+    _In_opt_ PVOID Environment,
+    _In_ PCWSTR Command,
+    _Out_opt_ PHANDLE Process);
+
+VOID
+WlCaptureRestartApps(VOID);
+
+VOID
+WlAbortRestartApps(VOID);
+
+VOID
+WlResumeRestartApps(
+    _In_ PWLSESSION Session,
+    _In_opt_ PVOID Environment);
+
+BOOL
 WlHostIsLockOk(
     _In_ PWLSESSION Session);
 

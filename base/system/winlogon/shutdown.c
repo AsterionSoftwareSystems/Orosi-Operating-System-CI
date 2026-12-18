@@ -67,6 +67,10 @@ DoSystemShutdown(
     if (!pShutdownParams->bShuttingDown)
         return TRUE;
 
+    /* A pending InitiateShutdownW(SHUTDOWN_RESTARTAPPS) marker is collected here:
+       restart-registered apps of the logging-off user are persisted for next logon. */
+    WlCaptureRestartApps();
+
     Success = ExitWindowsEx((pShutdownParams->bRebootAfterShutdown ? EWX_REBOOT : EWX_SHUTDOWN) |
                             (pShutdownParams->bForceAppsClosed ? EWX_FORCE : 0),
                              pShutdownParams->dwReason);
@@ -390,6 +394,7 @@ TerminateSystemShutdown(VOID)
     if (_InterlockedCompareExchange8((volatile char*)&g_ShutdownParams.bShuttingDown, FALSE, TRUE) == FALSE)
         return ERROR_NO_SHUTDOWN_IN_PROGRESS;
 
+    WlAbortRestartApps();
     if (g_ShutdownParams.hAbortEvent)
         SetEvent(g_ShutdownParams.hAbortEvent);
     return ERROR_SUCCESS;

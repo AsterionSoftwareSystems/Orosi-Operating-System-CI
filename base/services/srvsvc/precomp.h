@@ -25,4 +25,7 @@ WINAPI
 RpcThreadRoutine(
     LPVOID lpParameter);
 
+VOID
+RpcStopServer(VOID);
+
 #endif /* _SRVSVC_PCH_ */

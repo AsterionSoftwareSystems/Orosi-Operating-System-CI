@@ -3901,6 +3901,73 @@ DWORD WINAPI AllocateAndGetTcpExTableFromStack( void **table, BOOL sort, HANDLE 
     return allocate_tcp_table( table, sort, heap, flags, family, TCP_TABLE_OWNER_PID_ALL );
 }
 
+/* The state Windows 11 reports for a bound-only endpoint (netstat shows BOUND) */
+#define TCP_STATE_BOUND_ENDPOINT 100
+
+/* MIB_TCP(6)TABLE2 of the endpoints that are bound but neither listen nor connect,
+ * allocated from heap with flags and sorted by address */
+static DWORD get_bound_tcp_table( void **table, HANDLE heap, DWORD flags, ULONG family )
+{
+    struct nsi_tcp_conn_key *key;
+    struct nsi_tcp_conn_dynamic *dyn;
+    struct nsi_tcp_conn_static *stat;
+    DWORD err, count, i, num = 0, row_size;
+    void *out;
+
+    if (!table) return ERROR_INVALID_PARAMETER;
+    *table = NULL;
+
+    err = NsiAllocateAndGetTable( 1, &NPI_MS_TCP_MODULEID, NSI_TCP_BOUND_TABLE, (void **)&key, sizeof(*key),
+                                  NULL, 0, (void **)&dyn, sizeof(*dyn),
+                                  (void **)&stat, sizeof(*stat), &count, 0 );
+    if (err) return err;
+
+    for (i = 0; i < count; i++)
+        if (key[i].local.si_family == family) num++;
+
+    out = HeapAlloc( heap, flags, tcp_table_size( family, TCP_TABLE2, num, &row_size ) );
+    if (!out)
+    {
+        NsiFreeTable( key, NULL, dyn, stat );
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+
+    *(DWORD *)out = num;
+    num = 0;
+    for (i = 0; i < count; i++)
+    {
+        if (key[i].local.si_family != family) continue;
+        tcp_row_fill( out, num, family, TCP_TABLE2, key + i, dyn + i, stat + i );
+        if (family == AF_INET) ((MIB_TCPTABLE2 *)out)->table[num].dwState = TCP_STATE_BOUND_ENDPOINT;
+        else ((MIB_TCP6TABLE2 *)out)->table[num].State = TCP_STATE_BOUND_ENDPOINT;
+        num++;
+    }
+    qsort( (BYTE *)out + tcp_table_size( family, TCP_TABLE2, 0, &row_size ), num, row_size,
+           family == AF_INET ? tcp_row_cmp : tcp6_row_owner_cmp );
+
+    NsiFreeTable( key, NULL, dyn, stat );
+    *table = out;
+    return ERROR_SUCCESS;
+}
+
+/******************************************************************
+ *    InternalGetBoundTcpEndpointTable (IPHLPAPI.@)
+ */
+DWORD WINAPI InternalGetBoundTcpEndpointTable( MIB_TCPTABLE2 **table, HANDLE heap, DWORD flags )
+{
+    TRACE( "table %p, heap %p, flags 0x%08lx\n", table, heap, flags );
+    return get_bound_tcp_table( (void **)table, heap, flags, AF_INET );
+}
+
+/******************************************************************
+ *    InternalGetBoundTcp6EndpointTable (IPHLPAPI.@)
+ */
+DWORD WINAPI InternalGetBoundTcp6EndpointTable( MIB_TCP6TABLE2 **table, HANDLE heap, DWORD flags )
+{
+    TRACE( "table %p, heap %p, flags 0x%08lx\n", table, heap, flags );
+    return get_bound_tcp_table( (void **)table, heap, flags, AF_INET6 );
+}
+
 /******************************************************************
  *    GetUdpStatistics (IPHLPAPI.@)
  *

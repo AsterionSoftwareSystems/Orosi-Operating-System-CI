@@ -1920,7 +1920,7 @@ EffView(IN PADV_DIALOG ad,
 {
     HWND hList = GetDlgItem(hDlg, IDC_EFF_LIST);
     WCHAR Buffer[256], Limited[EFF_MAX_LIMITS * 66];
-    EFF_LIMIT Limits[EFF_MAX_LIMITS];
+    EFF_LIMIT Limits[EFF_MAX_LIMITS] = { 0 };
     ACCESS_MASK Granted;
     LVITEMW li;
     ULONG i, l, nLimits;

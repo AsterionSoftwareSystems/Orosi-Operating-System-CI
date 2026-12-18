@@ -66,8 +66,6 @@ MatchEnumerateDatabases(
     HANDLE Token,
     BOOL PerUserDb)
 {
-    WCHAR subkeyName[MAX_PATH];
-    DWORD subkeyLength;
     HKEY exeKey = NULL;
     HKEY dbKey = NULL;
     WCHAR guidText[MATCH_GUID_TEXT_LEN];

@@ -345,7 +345,7 @@ struct nsi_ip_interface_static
 #define NSI_TCP_ESTAB_TABLE                4
 #define NSI_TCP_LISTEN_TABLE               5
 #ifdef __REACTOS__
-/* ReactOS: TCP addresses that are bound but neither listen nor connect (netstat -q),
+/* Orosi extension: TCP addresses that are bound but neither listen nor connect (netstat -q),
  * with the nsi_tcp_conn_* layouts; the state is MIB_TCP_STATE_CLOSED */
 #define NSI_TCP_BOUND_TABLE                0x100
 #endif

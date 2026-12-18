@@ -19,7 +19,9 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
-#include <ip2string.h>
+#include <netioapi.h>
+#include <netiodef.h> /* brings mstcpip.h, which declares RtlIpv6AddressToStringA; ip2string.h would clash */
+#include <wine/nsi.h>
 #include <strsafe.h>
 
 #include <conutils.h>
@@ -44,7 +46,8 @@ PCWSTR TcpState[] = {
     L"CLOSING",
     L"LAST_ACK",
     L"TIME_WAIT",
-    L"DELETE_TCB"
+    L"DELETE_TCB",
+    L"BOUND"        /* TCP_STATE_BOUND */
 };
 
 /*
@@ -106,6 +109,11 @@ BOOL ParseCmdline(int argc, wchar_t* argv[])
                         break;
                     case L'o':
                         bDoShowProcessId = TRUE;
+                        break;
+                    case L'q':
+                        /* All connections and listeners, and the bound TCP ports */
+                        bDoShowAllCons = TRUE;
+                        bDoShowBound = TRUE;
                         break;
                     case L'p':
                         bDoShowProtoCons = TRUE;
@@ -196,6 +204,16 @@ static BOOL ShowRouteTable(VOID)
     return TRUE;
 }
 
+/* netstat -s: the statistics of every protocol, as -s -p without a protocol shows them too */
+static VOID ShowAllProtoStatistics(VOID)
+{
+    ShowIpStatistics();
+    ShowIcmpStatistics();
+    ShowIcmp6Statistics();
+    ShowTcpStatistics();
+    ShowUdpStatistics();
+}
+
 BOOL DisplayOutput(VOID)
 {
     if (bNoOptions)
@@ -251,11 +269,7 @@ BOOL DisplayOutput(VOID)
             case NOPROTO:
                 if (bDoShowProtoStats)
                 {
-                    ShowIpStatistics();
-                    ShowIcmpStatistics();
-                    ShowIcmp6Statistics();
-                    ShowTcpStatistics();
-                    ShowUdpStatistics();
+                    ShowAllProtoStatistics();
                 }
                 DisplayTableHeader();
                 return TRUE;
@@ -265,11 +279,7 @@ BOOL DisplayOutput(VOID)
     }
     else if (bDoShowProtoStats)
     {
-        ShowIpStatistics();
-        ShowIcmpStatistics();
-        ShowIcmp6Statistics();
-        ShowTcpStatistics();
-        ShowUdpStatistics();
+        ShowAllProtoStatistics();
         return TRUE;
     }
     else
@@ -474,6 +484,132 @@ VOID ShowEthernetStatistics(VOID)
     HeapFree(GetProcessHeap(), 0, pIfTable);
 }
 
+/*
+ * netstat -q: TCP addresses that are bound but neither listen nor connect.
+ * They come from the bound table of the NSI TCP module and are merged into
+ * the connection table in its sort order, as Windows lists them. The state
+ * value is netstat's own; the MIB states end at DELETE_TCB.
+ */
+#define TCP_STATE_BOUND 13
+
+static
+int
+__cdecl
+CompareTcpRows(const void *First, const void *Second)
+{
+    const MIB_TCPROW_OWNER_PID *A = First, *B = Second;
+
+    if (A->dwLocalAddr != B->dwLocalAddr)
+        return ntohl(A->dwLocalAddr) < ntohl(B->dwLocalAddr) ? -1 : 1;
+    if (A->dwLocalPort != B->dwLocalPort)
+        return ntohs((USHORT)A->dwLocalPort) < ntohs((USHORT)B->dwLocalPort) ? -1 : 1;
+    if (A->dwRemoteAddr != B->dwRemoteAddr)
+        return ntohl(A->dwRemoteAddr) < ntohl(B->dwRemoteAddr) ? -1 : 1;
+    if (A->dwRemotePort != B->dwRemotePort)
+        return ntohs((USHORT)A->dwRemotePort) < ntohs((USHORT)B->dwRemotePort) ? -1 : 1;
+    return 0;
+}
+
+static
+int
+__cdecl
+CompareTcp6Rows(const void *First, const void *Second)
+{
+    const MIB_TCP6ROW_OWNER_PID *A = First, *B = Second;
+    int Result;
+
+    Result = memcmp(A->ucLocalAddr, B->ucLocalAddr, sizeof(A->ucLocalAddr));
+    if (Result == 0 && A->dwLocalScopeId != B->dwLocalScopeId)
+        Result = A->dwLocalScopeId < B->dwLocalScopeId ? -1 : 1;
+    if (Result == 0 && A->dwLocalPort != B->dwLocalPort)
+        Result = ntohs((USHORT)A->dwLocalPort) < ntohs((USHORT)B->dwLocalPort) ? -1 : 1;
+    if (Result == 0)
+        Result = memcmp(A->ucRemoteAddr, B->ucRemoteAddr, sizeof(A->ucRemoteAddr));
+    if (Result == 0 && A->dwRemoteScopeId != B->dwRemoteScopeId)
+        Result = A->dwRemoteScopeId < B->dwRemoteScopeId ? -1 : 1;
+    if (Result == 0 && A->dwRemotePort != B->dwRemotePort)
+        Result = ntohs((USHORT)A->dwRemotePort) < ntohs((USHORT)B->dwRemotePort) ? -1 : 1;
+    return Result;
+}
+
+/*
+ * Append the bound addresses of one family to a table returned by
+ * GetExtendedTcpTable(TCP_TABLE_OWNER_PID_ALL) and sort it again. Returns the
+ * table to use, which is the one passed in when there is nothing to add or no
+ * memory to add it with.
+ */
+static
+PVOID
+AddTcpBoundRows(PVOID Table, ADDRESS_FAMILY Family)
+{
+    struct nsi_tcp_conn_key *Keys = NULL;
+    struct nsi_tcp_conn_dynamic *Dynamics = NULL;
+    struct nsi_tcp_conn_static *Statics = NULL;
+    SIZE_T Offset, RowSize;
+    DWORD Count = 0, Wanted = 0, Entries = *(PDWORD)Table, i;
+    PVOID Grown;
+
+    if (Family == AF_INET6)
+    {
+        Offset = FIELD_OFFSET(MIB_TCP6TABLE_OWNER_PID, table);
+        RowSize = sizeof(MIB_TCP6ROW_OWNER_PID);
+    }
+    else
+    {
+        Offset = FIELD_OFFSET(MIB_TCPTABLE_OWNER_PID, table);
+        RowSize = sizeof(MIB_TCPROW_OWNER_PID);
+    }
+
+    /* A stack without the table has nothing bound to show */
+    if (NsiAllocateAndGetTable(1, &NPI_MS_TCP_MODULEID, NSI_TCP_BOUND_TABLE, (void **)&Keys, sizeof(*Keys),
+                               NULL, 0, (void **)&Dynamics, sizeof(*Dynamics),
+                               (void **)&Statics, sizeof(*Statics), &Count, 0) != ERROR_SUCCESS)
+        return Table;
+
+    for (i = 0; i < Count; i++)
+        if (Keys[i].local.si_family == Family)
+            Wanted++;
+
+    Grown = Wanted ? HeapReAlloc(GetProcessHeap(), 0, Table, Offset + (Entries + Wanted) * RowSize) : NULL;
+    if (Grown)
+    {
+        Table = Grown;
+        for (i = 0; i < Count; i++)
+        {
+            const SOCKADDR_INET *Local = &Keys[i].local;
+
+            if (Local->si_family != Family)
+                continue;
+            if (Family == AF_INET6)
+            {
+                PMIB_TCP6ROW_OWNER_PID Row = &((PMIB_TCP6TABLE_OWNER_PID)Table)->table[Entries++];
+
+                ZeroMemory(Row, sizeof(*Row));
+                memcpy(Row->ucLocalAddr, &Local->Ipv6.sin6_addr, sizeof(Row->ucLocalAddr));
+                Row->dwLocalScopeId = Local->Ipv6.sin6_scope_id;
+                Row->dwLocalPort = Local->Ipv6.sin6_port;
+                Row->dwState = TCP_STATE_BOUND;
+                Row->dwOwningPid = Statics[i].pid;
+            }
+            else
+            {
+                PMIB_TCPROW_OWNER_PID Row = &((PMIB_TCPTABLE_OWNER_PID)Table)->table[Entries++];
+
+                ZeroMemory(Row, sizeof(*Row));
+                Row->dwLocalAddr = Local->Ipv4.sin_addr.S_un.S_addr;
+                Row->dwLocalPort = Local->Ipv4.sin_port;
+                Row->dwState = TCP_STATE_BOUND;
+                Row->dwOwningPid = Statics[i].pid;
+            }
+        }
+        *(PDWORD)Table = Entries;
+        qsort((PBYTE)Table + Offset, Entries, RowSize, Family == AF_INET6 ? CompareTcp6Rows : CompareTcpRows);
+    }
+
+    NsiFreeTable(Keys, NULL, Dynamics, Statics);
+    return Table;
+}
+
 BOOL ShowTcpTable(VOID)
 {
     PMIB_TCPTABLE_OWNER_PID tcpTable;
@@ -507,6 +643,9 @@ BOOL ShowTcpTable(VOID)
         return FALSE;
     }
 
+    if (bDoShowBound)
+        tcpTable = AddTcpBoundRows(tcpTable, AF_INET);
+
     /* Dump the TCP table */
     for (i = 0; i < tcpTable->dwNumEntries; i++)
     {
@@ -521,7 +660,8 @@ BOOL ShowTcpTable(VOID)
             GetPortName(tcpTable->table[i].dwLocalPort, "tcp", HostPort, sizeof(HostPort));
             StringCchPrintfA(Host, ARRAYSIZE(Host), "%s:%s", HostIp, HostPort);
 
-            if (tcpTable->table[i].dwState ==  MIB_TCP_STATE_LISTEN)
+            if (tcpTable->table[i].dwState == MIB_TCP_STATE_LISTEN ||
+                tcpTable->table[i].dwState == TCP_STATE_BOUND)
             {
                 /* A listener has no peer: Windows prints 0.0.0.0:0 (with -n)
                  * or <hostname>:0, whatever address the socket is bound to. */
@@ -654,6 +794,9 @@ BOOL ShowTcp6Table(VOID)
         return FALSE;
     }
 
+    if (bDoShowBound)
+        tcpTable = AddTcpBoundRows(tcpTable, AF_INET6);
+
     for (i = 0; i < tcpTable->dwNumEntries; i++)
     {
         PMIB_TCP6ROW_OWNER_PID Row = &tcpTable->table[i];
@@ -666,7 +809,7 @@ BOOL ShowTcp6Table(VOID)
         GetPortName(Row->dwLocalPort, "tcp", HostPort, sizeof(HostPort));
         StringCchPrintfA(Host, ARRAYSIZE(Host), "%s:%s", HostIp, HostPort);
 
-        if (Row->dwState == MIB_TCP_STATE_LISTEN)
+        if (Row->dwState == MIB_TCP_STATE_LISTEN || Row->dwState == TCP_STATE_BOUND)
         {
             StringCchPrintfA(Remote, ARRAYSIZE(Remote), "[::]:0");
         }

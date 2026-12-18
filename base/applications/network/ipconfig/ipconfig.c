@@ -201,8 +201,18 @@ VOID
 DoFormatMessage(
     _In_ LONG ErrorCode)
 {
+    WCHAR szText[16];
+
     if (ErrorCode == 0)
         ErrorCode = GetLastError();
+
+    if (FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       NULL, ErrorCode, LANG_USER_DEFAULT, szText, ARRAYSIZE(szText), NULL) == 0 &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    {
+        ConPrintf(StdOut, L"Error %lu\n", (ULONG)ErrorCode);
+        return;
+    }
 
     ConMsgPuts(StdOut,
                FORMAT_MESSAGE_FROM_SYSTEM,

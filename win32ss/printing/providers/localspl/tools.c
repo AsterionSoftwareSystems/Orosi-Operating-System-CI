@@ -128,3 +128,117 @@ LONG copy_servername_from_name(LPCWSTR name, LPWSTR target)
     }
     return serverlen;
 }
+
+/*
+ * Files in the spool folder belong to the spooler. These helpers drop the thread's
+ * impersonation token (an RPC client or a job's submitter) for the call and restore it.
+ */
+static HANDLE
+BeginSpoolerContext(VOID)
+{
+    HANDLE hToken;
+
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_IMPERSONATE, TRUE, &hToken))
+        return NULL;
+    if (!SetThreadToken(NULL, NULL))
+    {
+        CloseHandle(hToken);
+        return NULL;
+    }
+    return hToken;
+}
+
+static VOID
+EndSpoolerContext(HANDLE hToken)
+{
+    DWORD dwError = GetLastError();
+
+    if (hToken)
+    {
+        SetThreadToken(NULL, hToken);
+        CloseHandle(hToken);
+    }
+    SetLastError(dwError);
+}
+
+HANDLE
+SpoolerCreateFileW(PCWSTR pwszPath, DWORD dwAccess, DWORD dwShare, DWORD dwDisposition, DWORD dwAttributes)
+{
+    HANDLE hToken = BeginSpoolerContext();
+    HANDLE hFile = CreateFileW(pwszPath, dwAccess, dwShare, NULL, dwDisposition, dwAttributes, NULL);
+
+    EndSpoolerContext(hToken);
+    return hFile;
+}
+
+BOOL
+SpoolerDeleteFileW(PCWSTR pwszPath)
+{
+    HANDLE hToken = BeginSpoolerContext();
+    BOOL bResult = DeleteFileW(pwszPath);
+
+    EndSpoolerContext(hToken);
+    return bResult;
+}
+
+/* The user SID of the impersonated caller, or NULL when the thread runs as the spooler. */
+PSID
+GetCallerSid(VOID)
+{
+    BYTE Buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    PTOKEN_USER pUser = (PTOKEN_USER)Buffer;
+    HANDLE hToken;
+    DWORD cbReturned, cbSid;
+    PSID pSid = NULL;
+
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hToken))
+        return NULL;
+    if (GetTokenInformation(hToken, TokenUser, pUser, sizeof(Buffer), &cbReturned))
+    {
+        cbSid = GetLengthSid(pUser->User.Sid);
+        pSid = DllAllocSplMem(cbSid);
+        if (pSid && !CopySid(cbSid, pSid, pUser->User.Sid))
+        {
+            DllFreeSplMem(pSid);
+            pSid = NULL;
+        }
+    }
+    CloseHandle(hToken);
+    return pSid;
+}
+
+/*
+ * Whether the caller may open a "Printer, Job N" handle: the spooler itself (no thread
+ * token, e.g. the print thread of a job without an output file), the user who submitted
+ * the job, or an administrator.
+ */
+BOOL
+CallerMayOpenJob(PLOCAL_JOB pJob)
+{
+    BYTE Buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    PTOKEN_USER pUser = (PTOKEN_USER)Buffer;
+    SID_IDENTIFIER_AUTHORITY NtAuthority = { SECURITY_NT_AUTHORITY };
+    PSID pAdminsSid = NULL;
+    HANDLE hToken;
+    DWORD cbReturned;
+    BOOL bIsMember = FALSE, bResult = FALSE;
+
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hToken))
+        return GetLastError() == ERROR_NO_TOKEN;
+
+    if (pJob->pOwnerSid &&
+        GetTokenInformation(hToken, TokenUser, pUser, sizeof(Buffer), &cbReturned) &&
+        EqualSid(pUser->User.Sid, pJob->pOwnerSid))
+    {
+        bResult = TRUE;
+    }
+    else if (AllocateAndInitializeSid(&NtAuthority, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
+                                      0, 0, 0, 0, 0, 0, &pAdminsSid))
+    {
+        bResult = CheckTokenMembership(hToken, pAdminsSid, &bIsMember) && bIsMember;
+        FreeSid(pAdminsSid);
+    }
+
+    CloseHandle(hToken);
+    return bResult;
+}

@@ -99,6 +99,11 @@ static void TestParseRejections(void)
         "/hybrid /s",
         "/s /t abc",
         "/s /t \"\"",
+        "foo",
+        "/f foo",
+        "foo /f",
+        "/t 5 foo",
+        "/s /t 3 foo",
         "-bogus",
     };
     OUTPUT Out;
@@ -124,6 +129,9 @@ static void TestParseAcceptances(void)
         { "/f", 0, TRUE },
         // ERROR_NO_SHUTDOWN_IN_PROGRESS (1116) is returned raw, as on Windows 11
         { "/a", 1116, FALSE },
+        // /g over the maximum delay fails in InitiateShutdownW with
+        // ERROR_INVALID_PARAMETER (87) raw, as on Windows 11; nothing is scheduled
+        { "/g /t 315360000", 87, FALSE },
     };
     OUTPUT Out;
 

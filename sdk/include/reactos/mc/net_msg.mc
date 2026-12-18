@@ -2119,7 +2119,7 @@ devicename         Is one or more printers (LPT1: through LPT9:)
                    from this share
 /CACHE:None        Disables caching from this share
 
-NET HELP command | MORE displays Help one screen at a time.
+NET HELP command | MORE displays Help one screen at a time.%0
 .
 Language=Polish
 NET SHARE udostępnia zasoby serwera użytkownikom sieci. Użyte

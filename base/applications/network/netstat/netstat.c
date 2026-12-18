@@ -162,6 +162,37 @@ StopParsingAndShowUsageHelp:
     return TRUE;
 }
 
+/*
+ * Print the routing table with route.exe from the system directory, never
+ * through a command interpreter or a search of the current directory.
+ */
+static BOOL ShowRouteTable(VOID)
+{
+    WCHAR Path[MAX_PATH], CommandLine[MAX_PATH + 16];
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi;
+    UINT Length;
+
+    Length = GetSystemDirectoryW(Path, ARRAYSIZE(Path));
+    if (Length == 0 || Length >= ARRAYSIZE(Path))
+        return FALSE;
+    if (FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\route.exe")) ||
+        FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" print", Path)))
+        return FALSE;
+
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    if (!CreateProcessW(Path, CommandLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
+        return FALSE;
+
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return TRUE;
+}
+
 BOOL DisplayOutput(VOID)
 {
     if (bNoOptions)
@@ -172,7 +203,7 @@ BOOL DisplayOutput(VOID)
 
     if (bDoShowRouteTable)
     {
-        if (_wsystem(L"route print") == -1)
+        if (!ShowRouteTable())
         {
             ConResPuts(StdErr, IDS_ERROR_ROUTE);
             return FALSE;

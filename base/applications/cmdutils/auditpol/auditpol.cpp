@@ -475,20 +475,29 @@ std::wstring MachineName()
     return GetComputerNameW(Name, &Size) ? std::wstring(Name) : std::wstring();
 }
 
-/* The policy calls need SeSecurityPrivilege enabled in this process's token */
-void EnableSecurityPrivilege()
+/* The policy calls need SeSecurityPrivilege enabled in this process's token; a token without it gets 1314 */
+DWORD EnableSecurityPrivilege()
 {
     HANDLE Token;
     TOKEN_PRIVILEGES Privileges = { 1 };
+    DWORD Error = ERROR_SUCCESS;
 
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &Token))
-        return;
-    if (LookupPrivilegeValueW(nullptr, SE_SECURITY_NAME, &Privileges.Privileges[0].Luid))
+        return GetLastError();
+    if (!LookupPrivilegeValueW(nullptr, SE_SECURITY_NAME, &Privileges.Privileges[0].Luid))
+    {
+        Error = GetLastError();
+    }
+    else
     {
         Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-        AdjustTokenPrivileges(Token, FALSE, &Privileges, 0, nullptr, nullptr);
+        if (!AdjustTokenPrivileges(Token, FALSE, &Privileges, 0, nullptr, nullptr))
+            Error = GetLastError();
+        else if (GetLastError() == ERROR_NOT_ALL_ASSIGNED)
+            Error = ERROR_PRIVILEGE_NOT_HELD;
     }
     CloseHandle(Token);
+    return Error;
 }
 
 /* A parsed switch: /name or /name:value */
@@ -1164,7 +1173,10 @@ int wmain(int argc, WCHAR* argv[])
         }
         if (!Ok)
             return Fail(ERROR_INVALID_PARAMETER, true);
-        EnableSecurityPrivilege();
+        /* /list reads only names; every other command reads or writes the policy */
+        DWORD Error = EnableSecurityPrivilege();
+        if (Error != ERROR_SUCCESS && Entry.Run != CommandList)
+            return Fail(Error);
         return Entry.Run(Switches);
     }
     return Fail(ERROR_INVALID_PARAMETER, true);

@@ -1219,9 +1219,16 @@ _LocalOpenPrinterHandle(PWSTR pwszPrinterName, PWSTR pwszJobParameter, PHANDLE p
             goto Failure;
         }
 
-        // Try to open its SPL file.
+        // The spool file is opened as the spooler, so check the caller first.
+        if (!CallerMayOpenJob(pJob))
+        {
+            dwErrorCode = ERROR_ACCESS_DENIED;
+            goto Failure;
+        }
+
+        // Try to open its SPL file. A job handle only reads it.
         GetJobFilePath(L"SPL", dwJobID, wszFullPath);
-        pPrinterHandle->hSPLFile = CreateFileW(wszFullPath, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        pPrinterHandle->hSPLFile = SpoolerCreateFileW(wszFullPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, 0);
         if (pPrinterHandle->hSPLFile == INVALID_HANDLE_VALUE)
         {
             dwErrorCode = GetLastError();
@@ -1533,6 +1540,11 @@ Cleanup:
         DllFreeSplMem(pwszFirstParameter);
 
     SetLastError(dwErrorCode);
+
+    // The printer is ours, so the router must report the denial instead of trying other providers.
+    if (dwErrorCode == ERROR_ACCESS_DENIED)
+        return ROUTER_STOP_ROUTING;
+
     return (dwErrorCode == ERROR_SUCCESS);
 }
 
@@ -1751,7 +1763,7 @@ LocalStartDocPrinter(HANDLE hPrinter, DWORD Level, PBYTE pDocInfo)
         WCHAR wszSPLFile[MAX_PATH];
 
         GetJobFilePath(L"SPL", pPrinterHandle->pJob->dwJobID, wszSPLFile);
-        pPrinterHandle->hSPLWrite = CreateFileW(wszSPLFile, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        pPrinterHandle->hSPLWrite = SpoolerCreateFileW(wszSPLFile, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL);
         if (pPrinterHandle->hSPLWrite == INVALID_HANDLE_VALUE)
         {
             dwErrorCode = GetLastError();

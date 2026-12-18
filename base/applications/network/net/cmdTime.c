@@ -75,7 +75,6 @@ cmdTime(
             PrintMessageString(4381);
             ConPuts(StdOut, L"\n");
             PrintNetMessage(MSG_TIME_SYNTAX);
-            ConPuts(StdOut, L"\n");
             PrintNetMessage(MSG_TIME_HELP);
             return 1;
         }

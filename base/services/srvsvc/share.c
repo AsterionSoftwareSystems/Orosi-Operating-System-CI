@@ -652,8 +652,11 @@ static DWORD share_from_info( DWORD level, LPSHARE_INFO info, struct share *shar
     if (!path || !path[0] || (attrs = GetFileAttributesW( path )) == INVALID_FILE_ATTRIBUTES ||
         !(attrs & FILE_ATTRIBUTE_DIRECTORY))
     {
+        DWORD error = GetLastError();
+
         if (parm_err) *parm_err = SHARE_PATH_PARMNUM;
-        return NERR_UnknownDevDir;
+        /* Windows reports a missing directory as the Win32 error itself */
+        return (path && path[0] && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)) ? error : NERR_UnknownDevDir;
     }
 
     share->type = type;

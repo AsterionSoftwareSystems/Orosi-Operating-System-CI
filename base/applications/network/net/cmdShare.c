@@ -213,6 +213,7 @@ DisplayShare(
 
     DisplayCaching(pShareName, nPaddedLength);
     DisplayPermission(pShareName, nPaddedLength);
+    ConPuts(StdOut, L"\n");
 
     NetApiBufferFree(pBuffer);
 

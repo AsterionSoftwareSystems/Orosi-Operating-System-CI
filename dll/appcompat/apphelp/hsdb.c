@@ -875,6 +875,18 @@ BOOL WINAPI SdbUnpackAppCompatData(HSDB hsdb, LPCWSTR pszImageName, PVOID pData,
     /* szLayer? */
 
     *pQueryResult = pShimData->Query;
+
+    /* The counts come from the packed parent data; clamp so no consumer
+       loops past the arrays. A blob claiming more entries than the
+       structure holds carries no usable shim data. */
+    if (pQueryResult->dwExeCount > SDB_MAX_EXES ||
+        pQueryResult->dwLayerCount > SDB_MAX_LAYERS)
+    {
+        pQueryResult->dwExeCount = 0;
+        pQueryResult->dwLayerCount = 0;
+        return FALSE;
+    }
+
     return TRUE;
 }
 
@@ -889,6 +901,11 @@ SdbpVerifyQueryResultDatabases(HSDB hsdb, PSDBQUERYRESULT result)
     ULONG n, m;
 
     if (!hsdb || !result)
+        return FALSE;
+
+    /* The counts come from the packed parent data; never loop past the
+       arrays they index. */
+    if (result->dwExeCount > SDB_MAX_EXES || result->dwLayerCount > SDB_MAX_LAYERS)
         return FALSE;
 
     for (n = 0; n < result->dwExeCount; ++n)

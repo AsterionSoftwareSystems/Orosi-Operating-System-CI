@@ -33,6 +33,20 @@ static DWORD (WINAPI *pApphelpQueryRegisteredMatch)(PCWSTR ImagePath, PBOOL Appl
 static DWORD (WINAPI *pApphelpQueryRegisteredMatchEx)(PCWSTR ImagePath, HANDLE Token, PBOOL Applies);
 static BOOL (WINAPI *pSdbRegisterDatabase)(LPCWSTR pszDatabasePath, DWORD dwDatabaseType);
 static BOOL (WINAPI *pSdbUnregisterDatabase)(REFGUID pguidDB);
+static BOOL (WINAPI *pSdbUnpackAppCompatData)(HSDB hsdb, LPCWSTR pszImageName, PVOID pData, PSDBQUERYRESULT_VISTA pQueryResult);
+
+/* Mirror of the in-tree ShimData layout (hsdb.c), used to hand a forged
+   packed query to the unpacker. */
+typedef struct _FAKE_SHIMDATA
+{
+    DWORD dwSize;
+    DWORD dwMagic;
+    DWORD dwReserved1[2];
+    SDBQUERYRESULT_VISTA Query;
+    BYTE rest[3976 - 16 - sizeof(SDBQUERYRESULT_VISTA)];
+} FAKE_SHIMDATA;
+
+C_ASSERT(sizeof(FAKE_SHIMDATA) == 3976);
 
 static
 BOOL
@@ -239,13 +253,14 @@ START_TEST(regmatch)
     *(void**)&pApphelpQueryRegisteredMatchEx = (void*)GetProcAddress(hdll, "ApphelpQueryRegisteredMatchEx");
     *(void**)&pSdbRegisterDatabase = (void*)GetProcAddress(hdll, "SdbRegisterDatabase");
     *(void**)&pSdbUnregisterDatabase = (void*)GetProcAddress(hdll, "SdbUnregisterDatabase");
+    *(void**)&pSdbUnpackAppCompatData = (void*)GetProcAddress(hdll, "SdbUnpackAppCompatData");
 
     if (!pApphelpQueryRegisteredMatch || !pApphelpQueryRegisteredMatchEx ||
-        !pSdbRegisterDatabase || !pSdbUnregisterDatabase)
+        !pSdbRegisterDatabase || !pSdbUnregisterDatabase || !pSdbUnpackAppCompatData)
     {
-        skip("Not all functions present: %p, %p, %p, %p\n",
+        skip("Not all functions present: %p, %p, %p, %p, %p\n",
              pApphelpQueryRegisteredMatch, pApphelpQueryRegisteredMatchEx,
-             pSdbRegisterDatabase, pSdbUnregisterDatabase);
+             pSdbRegisterDatabase, pSdbUnregisterDatabase, pSdbUnpackAppCompatData);
         return;
     }
 
@@ -349,6 +364,25 @@ START_TEST(regmatch)
     /* Parameter validation runs before the per-process result cache. */
     ok_int(pApphelpQueryRegisteredMatchEx(NULL, NULL, &elevated), ERROR_INVALID_PARAMETER);
     ok_int(pApphelpQueryRegisteredMatchEx(exepath, NULL, NULL), ERROR_INVALID_PARAMETER);
+
+    /* A packed blob whose counts exceed the arrays carries no shim data. */
+    {
+        FAKE_SHIMDATA blob;
+        SDBQUERYRESULT_VISTA out;
+
+        memset(&blob, 0, sizeof(blob));
+        blob.dwSize = sizeof(blob);
+        blob.dwMagic = 0xAC0DEDAB;
+        blob.Query.dwExeCount = 0xFFFFFFFF;
+        ok_int(pSdbUnpackAppCompatData(NULL, NULL, &blob, &out), FALSE);
+
+        blob.Query.dwExeCount = 0;
+        blob.Query.dwLayerCount = 0xFFFFFFFF;
+        ok_int(pSdbUnpackAppCompatData(NULL, NULL, &blob, &out), FALSE);
+
+        blob.Query.dwLayerCount = 0;
+        ok_int(pSdbUnpackAppCompatData(NULL, NULL, &blob, &out), TRUE);
+    }
 
     DeleteFileW(L"regmatch_db.sdb");
     StringCchPrintfW(exepath, _countof(exepath), L"%s\\test_match0.exe", workdir);

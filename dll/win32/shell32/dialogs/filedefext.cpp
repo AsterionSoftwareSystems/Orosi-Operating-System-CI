@@ -1595,8 +1595,11 @@ GENERIC_MAPPING FileGenericMapping =
 
 const GUID IID_FileSecurityObjectTypeInfo =
     { 0xfc3066eb, 0x79ef, 0x444b, { 0x91, 0x11, 0xd1, 0x8a, 0x75, 0xeb, 0xf2, 0xfa } };
+const GUID IID_FileSecurityInformation4 =
+    { 0xea961070, 0xcd14, 0x4621, { 0xac, 0xe4, 0xf6, 0x3c, 0x03, 0xe5, 0x83, 0xe4 } };
 
-class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo
+class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo,
+                                 public ISecurityInformation4
 {
     LONG m_Refs;
     WCHAR m_Path[MAX_PATH];
@@ -1624,6 +1627,13 @@ public:
             AddRef();
             return S_OK;
         }
+        /* names this object's own permissions in Effective Access */
+        if (IsEqualIID(riid, IID_FileSecurityInformation4))
+        {
+            *ppv = static_cast<ISecurityInformation4 *>(this);
+            AddRef();
+            return S_OK;
+        }
         *ppv = NULL;
         return E_NOINTERFACE;
     }
@@ -1637,6 +1647,36 @@ public:
         if (!Refs)
             delete this;
         return Refs;
+    }
+
+    /* The caller owns the array and its strings and frees them with LocalFree. */
+    STDMETHODIMP GetSecondarySecurity(PSECURITY_OBJECT *pSecurityObjects, PULONG pSecurityObjectCount) override
+    {
+        WCHAR Name[64];
+        PSECURITY_OBJECT Obj;
+        SIZE_T cch;
+
+        if (!pSecurityObjects || !pSecurityObjectCount)
+            return E_POINTER;
+        *pSecurityObjects = NULL;
+        *pSecurityObjectCount = 0;
+        if (!LoadStringW(shell32_hInstance, IDS_FILE_SECURITY_OBJECT, Name, _countof(Name)))
+            return E_FAIL;
+        cch = wcslen(Name) + 1;
+        Obj = (PSECURITY_OBJECT)LocalAlloc(LPTR, sizeof(*Obj));
+        if (!Obj)
+            return E_OUTOFMEMORY;
+        Obj->pwszName = (PWSTR)LocalAlloc(LMEM_FIXED, cch * sizeof(WCHAR));
+        if (!Obj->pwszName)
+        {
+            LocalFree(Obj);
+            return E_OUTOFMEMORY;
+        }
+        StringCchCopyW(Obj->pwszName, cch, Name);
+        Obj->Id = SECURITY_OBJECT_ID_OBJECT_SD;
+        *pSecurityObjects = Obj;
+        *pSecurityObjectCount = 1;
+        return S_OK;
     }
 
     STDMETHODIMP GetInheritSource(SECURITY_INFORMATION si, PACL pACL, PINHERITED_FROM *ppInheritArray) override

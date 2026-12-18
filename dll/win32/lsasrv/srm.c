@@ -207,6 +207,14 @@ LsapAdtWriteLog(
         WARN("Malformed audit record dropped\n");
         return;
     }
+    /* The SID must be exactly as long as its sub-authority count says, or the lookups read past it */
+    if (Record->SidLength != 0 &&
+        (Record->SidLength < RtlLengthRequiredSid(0) ||
+         RtlLengthRequiredSid(((const SID *)Record->Data)->SubAuthorityCount) != Record->SidLength))
+    {
+        WARN("Audit record with a malformed SID dropped\n");
+        return;
+    }
 
     if (!LsapAdtStarted)
     {

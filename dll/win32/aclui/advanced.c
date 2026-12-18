@@ -2137,7 +2137,8 @@ static VOID
 EffDrawRemote(IN LPDRAWITEMSTRUCT dis)
 {
     INT cx = GetSystemMetrics(SM_CXSMICON), cy = GetSystemMetrics(SM_CYSMICON), Pad = cx / 2;
-    HICON hIcon = (HICON)LoadImageW(NULL, (LPCWSTR)IDI_INFORMATION, IMAGE_ICON, cx, cy, 0);
+    /* a system icon loads only as a shared one; DrawIconEx scales it to the small size */
+    HICON hIcon = LoadIconW(NULL, (LPCWSTR)IDI_INFORMATION);
     HFONT hOld = SelectObject(dis->hDC, (HFONT)SendMessageW(dis->hwndItem, WM_GETFONT, 0, 0));
     RECT rc = dis->rcItem;
     WCHAR Text[512];
@@ -2147,7 +2148,6 @@ EffDrawRemote(IN LPDRAWITEMSTRUCT dis)
     if (hIcon != NULL)
     {
         DrawIconEx(dis->hDC, rc.left + Pad, rc.top + Pad, hIcon, cx, cy, 0, NULL, DI_NORMAL);
-        DestroyIcon(hIcon);
     }
     rc.left += 2 * Pad + cx;
     rc.right -= Pad;

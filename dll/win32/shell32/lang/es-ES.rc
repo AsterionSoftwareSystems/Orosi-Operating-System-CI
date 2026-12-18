@@ -1234,6 +1234,29 @@ BEGIN
     51602 "Desanclar de Acceso rápido"
 END
 
+STRINGTABLE
+BEGIN
+    IDS_FILE_RIGHT_FULL       "Control total"
+    IDS_FILE_RIGHT_MODIFY     "Modificar"
+    IDS_FILE_RIGHT_READEXEC   "Lectura y ejecución"
+    IDS_FILE_RIGHT_LISTFOLDER "Mostrar el contenido de la carpeta"
+    IDS_FILE_RIGHT_READ       "Lectura"
+    IDS_FILE_RIGHT_WRITE      "Escritura"
+    IDS_FILE_RIGHT_TRAVERSE   "Atravesar carpeta o ejecutar archivo"
+    IDS_FILE_RIGHT_LISTDIR    "Mostrar carpeta o leer datos"
+    IDS_FILE_RIGHT_READATTR   "Leer atributos"
+    IDS_FILE_RIGHT_READEA     "Leer atributos extendidos"
+    IDS_FILE_RIGHT_ADDFILE    "Crear archivos o escribir datos"
+    IDS_FILE_RIGHT_ADDSUBDIR  "Crear carpetas o anexar datos"
+    IDS_FILE_RIGHT_WRITEATTR  "Escribir atributos"
+    IDS_FILE_RIGHT_WRITEEA    "Escribir atributos extendidos"
+    IDS_FILE_RIGHT_DELCHILD   "Eliminar subcarpetas y archivos"
+    IDS_FILE_RIGHT_DELETE     "Eliminar"
+    IDS_FILE_RIGHT_READCTL    "Permisos de lectura"
+    IDS_FILE_RIGHT_WRITEDAC   "Cambiar permisos"
+    IDS_FILE_RIGHT_WRITEOWNER "Tomar posesión"
+END
+
 IDD_SECURITY_APPLY_ERROR DIALOGEX 0, 0, 260, 92
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Error al aplicar la seguridad"

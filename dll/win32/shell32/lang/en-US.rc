@@ -1231,6 +1231,29 @@ BEGIN
     51602 "Unpin from Quick access"
 END
 
+STRINGTABLE
+BEGIN
+    IDS_FILE_RIGHT_FULL       "Full control"
+    IDS_FILE_RIGHT_MODIFY     "Modify"
+    IDS_FILE_RIGHT_READEXEC   "Read & execute"
+    IDS_FILE_RIGHT_LISTFOLDER "List folder contents"
+    IDS_FILE_RIGHT_READ       "Read"
+    IDS_FILE_RIGHT_WRITE      "Write"
+    IDS_FILE_RIGHT_TRAVERSE   "Traverse folder / execute file"
+    IDS_FILE_RIGHT_LISTDIR    "List folder / read data"
+    IDS_FILE_RIGHT_READATTR   "Read attributes"
+    IDS_FILE_RIGHT_READEA     "Read extended attributes"
+    IDS_FILE_RIGHT_ADDFILE    "Create files / write data"
+    IDS_FILE_RIGHT_ADDSUBDIR  "Create folders / append data"
+    IDS_FILE_RIGHT_WRITEATTR  "Write attributes"
+    IDS_FILE_RIGHT_WRITEEA    "Write extended attributes"
+    IDS_FILE_RIGHT_DELCHILD   "Delete subfolders and files"
+    IDS_FILE_RIGHT_DELETE     "Delete"
+    IDS_FILE_RIGHT_READCTL    "Read permissions"
+    IDS_FILE_RIGHT_WRITEDAC   "Change permissions"
+    IDS_FILE_RIGHT_WRITEOWNER "Take ownership"
+END
+
 IDD_SECURITY_APPLY_ERROR DIALOGEX 0, 0, 260, 92
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Error Applying Security"

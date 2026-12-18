@@ -382,23 +382,18 @@ static BOOL fill_entry( void *buffer, DWORD level, DWORD i, const struct share *
     return FALSE;
 }
 
-/* Function 15 */
-NET_API_STATUS
-__stdcall
-NetrShareEnum(
-    SRVSVC_HANDLE ServerName,
+/* Shared by NetrShareEnum and NetrShareEnumSticky: sticky lists only the persisted, non-special shares */
+static NET_API_STATUS enum_shares(
     LPSHARE_ENUM_STRUCT InfoStruct,
     DWORD PreferedMaximumLength,
     DWORD *TotalEntries,
-    DWORD *ResumeHandle)
+    DWORD *ResumeHandle,
+    BOOL sticky)
 {
     struct share *shares;
     DWORD count, start, end, used = 0, i, ret, level;
     DWORD *entries_read;
     void **buffer;
-
-    TRACE("NetrShareEnum(%s %p %lu %p %p)\n", debugstr_w(ServerName), InfoStruct, PreferedMaximumLength,
-          TotalEntries, ResumeHandle);
 
     if (!InfoStruct || !TotalEntries) return ERROR_INVALID_PARAMETER;
     level = InfoStruct->Level;
@@ -439,6 +434,18 @@ NetrShareEnum(
     LeaveCriticalSection( &share_cs );
     if (ret) return ret;
 
+    if (sticky)
+    {
+        DWORD kept = 0;
+        for (i = 0; i < count; i++)
+        {
+            if (shares[i].type & (STYPE_SPECIAL | STYPE_TEMPORARY)) free_share( &shares[i] );
+            else shares[kept++] = shares[i];
+        }
+        for (i = kept; i < count; i++) memset( &shares[i], 0, sizeof(shares[i]) );
+        count = kept;
+    }
+
     start = ResumeHandle ? *ResumeHandle : 0;
     *entries_read = 0;
     *buffer = NULL;
@@ -473,6 +480,36 @@ NetrShareEnum(
     free_shares( shares, count );
     if (ResumeHandle) *ResumeHandle = end < count ? end : 0;
     return end < count ? ERROR_MORE_DATA : NERR_Success;
+}
+
+/* Function 15 */
+NET_API_STATUS
+__stdcall
+NetrShareEnum(
+    SRVSVC_HANDLE ServerName,
+    LPSHARE_ENUM_STRUCT InfoStruct,
+    DWORD PreferedMaximumLength,
+    DWORD *TotalEntries,
+    DWORD *ResumeHandle)
+{
+    TRACE("NetrShareEnum(%s %p %lu %p %p)\n", debugstr_w(ServerName), InfoStruct, PreferedMaximumLength,
+          TotalEntries, ResumeHandle);
+    return enum_shares( InfoStruct, PreferedMaximumLength, TotalEntries, ResumeHandle, FALSE );
+}
+
+/* Function 36 */
+NET_API_STATUS
+__stdcall
+NetrShareEnumSticky(
+    SRVSVC_HANDLE ServerName,
+    LPSHARE_ENUM_STRUCT InfoStruct,
+    DWORD PreferedMaximumLength,
+    DWORD *TotalEntries,
+    DWORD *ResumeHandle)
+{
+    TRACE("NetrShareEnumSticky(%s %p %lu %p %p)\n", debugstr_w(ServerName), InfoStruct, PreferedMaximumLength,
+          TotalEntries, ResumeHandle);
+    return enum_shares( InfoStruct, PreferedMaximumLength, TotalEntries, ResumeHandle, TRUE );
 }
 
 /* Function 16 */
@@ -768,5 +805,55 @@ NetrShareDel(
         free_shares( shares, count );
     }
     LeaveCriticalSection( &share_cs );
+    return ret;
+}
+
+
+/* Function 19. Every stored share is persistent, so removing a sticky share is removing the share. */
+NET_API_STATUS
+__stdcall
+NetrShareDelSticky(
+    SRVSVC_HANDLE ServerName,
+    WCHAR *NetName,
+    DWORD Reserved)
+{
+    TRACE("NetrShareDelSticky(%s %s %lu)\n", debugstr_w(ServerName), debugstr_w(NetName), Reserved);
+    return NetrShareDel( ServerName, NetName, Reserved );
+}
+
+/* Function 20: the type of the share that exports Device, which is a path or a drive */
+NET_API_STATUS
+__stdcall
+NetrShareCheck(
+    SRVSVC_HANDLE ServerName,
+    WCHAR *Device,
+    DWORD *Type)
+{
+    struct share *shares;
+    DWORD count, i, ret;
+    size_t len;
+
+    TRACE("NetrShareCheck(%s %s %p)\n", debugstr_w(ServerName), debugstr_w(Device), Type);
+
+    if (!Device || !*Device || !Type) return ERROR_INVALID_PARAMETER;
+    len = wcslen( Device );
+    while (len > 3 && Device[len - 1] == L'\\') len--;
+
+    EnterCriticalSection( &share_cs );
+    ret = load_shares( &shares, &count );
+    LeaveCriticalSection( &share_cs );
+    if (ret) return ret;
+
+    ret = NERR_DeviceNotShared;
+    for (i = 0; i < count; i++)
+    {
+        size_t plen = wcslen( shares[i].path );
+        while (plen > 3 && shares[i].path[plen - 1] == L'\\') plen--;
+        if (shares[i].type & STYPE_SPECIAL || !plen || plen != len || _wcsnicmp( shares[i].path, Device, len )) continue;
+        *Type = shares[i].type & STYPE_MASK;
+        ret = NERR_Success;
+        break;
+    }
+    free_shares( shares, count );
     return ret;
 }

@@ -1592,7 +1592,6 @@ namespace
 GENERIC_MAPPING FileGenericMapping =
     { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
 
-
 class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo,
                                  public ISecurityInformation4
 {

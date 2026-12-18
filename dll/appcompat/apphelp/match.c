@@ -227,9 +227,13 @@ MatchEnumerateDatabases(
 
     for (index = 0; !matched; index++)
     {
+        NTSTATUS status;
         resultLength = 0;
-        if (!NT_SUCCESS(NtEnumerateValueKey(exeKey, index, KeyValueBasicInformation,
-                                            &valueInfo, sizeof(valueInfo), &resultLength)))
+        status = NtEnumerateValueKey(exeKey, index, KeyValueBasicInformation,
+                                     &valueInfo, sizeof(valueInfo), &resultLength);
+        if (status == STATUS_BUFFER_OVERFLOW || status == STATUS_BUFFER_TOO_SMALL)
+            continue;
+        if (!NT_SUCCESS(status))
             break;
 
         /* A GUID value names a database under InstalledSDB\{guid}. */
@@ -372,9 +376,13 @@ MatchAddInstalledDatabases(
 
     for (index = 0; count < SDB_MAX_SDBS - 1; index++)
     {
+        NTSTATUS status;
         resultLength = 0;
-        if (!NT_SUCCESS(NtEnumerateKey(installedRoot, index, KeyBasicInformation,
-                                       &keyInfo, sizeof(keyInfo), &resultLength)))
+        status = NtEnumerateKey(installedRoot, index, KeyBasicInformation,
+                                &keyInfo, sizeof(keyInfo), &resultLength);
+        if (status == STATUS_BUFFER_OVERFLOW || status == STATUS_BUFFER_TOO_SMALL)
+            continue;
+        if (!NT_SUCCESS(status))
             break;
         if (keyInfo.Info.NameLength == MATCH_GUID_TEXT_CHARS * sizeof(WCHAR))
         {

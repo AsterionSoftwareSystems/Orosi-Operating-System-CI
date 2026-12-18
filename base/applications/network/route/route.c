@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <malloc.h>
+#include <errno.h>
+#include <wctype.h>
 
 #include <windef.h>
 #include <winbase.h>
@@ -244,7 +246,9 @@ PrintPersistentRoutes(
                           0,
                           KEY_READ,
                           &hKey);
-    if (Error == ERROR_SUCCESS)
+    if (Error == ERROR_FILE_NOT_FOUND)
+        Error = ERROR_SUCCESS;
+    else if (Error == ERROR_SUCCESS)
     {
         for (;;)
         {
@@ -272,7 +276,7 @@ PrintPersistentRoutes(
                                       &Gateway,
                                       &Metric);
 
-            if (MatchWildcard(Destination, Filter))
+            if (Metric && MatchWildcard(Destination, Filter))
             {
                 if (EntriesFound == FALSE)
                     ConResPrintf(StdOut, IDS_PERSISTENT_HEADER);
@@ -754,6 +758,41 @@ PrintRoutes(
 
 static
 BOOL
+ParseIpv4Argument(
+    _In_ PCWSTR String,
+    _Out_ PDWORD Address)
+{
+    IN_ADDR Addr;
+    PCWSTR Terminator;
+
+    if (!NT_SUCCESS(RtlIpv4StringToAddressW(String, TRUE, &Terminator, &Addr)) || *Terminator)
+        return FALSE;
+    *Address = Addr.S_un.S_addr;
+    return TRUE;
+}
+
+static
+BOOL
+ParseNumberArgument(
+    _In_ PCWSTR String,
+    _In_ int Base,
+    _Out_ PDWORD Value)
+{
+    PWSTR End;
+    unsigned long Parsed;
+
+    if (!iswdigit(*String))
+        return FALSE;
+    errno = 0;
+    Parsed = wcstoul(String, &End, Base);
+    if (errno == ERANGE || *End || Parsed > MAXDWORD)
+        return FALSE;
+    *Value = (DWORD)Parsed;
+    return TRUE;
+}
+
+static
+BOOL
 ConvertAddCmdLine(
     _Out_ PMIB_IPFORWARDROW RowToAdd,
     _In_ int argc,
@@ -761,52 +800,53 @@ ConvertAddCmdLine(
     _In_ int start)
 {
     int i;
-    char addr[16];
+    BOOL HaveGateway = FALSE;
 
-    if (argc > start)
-    {
-        wcstombs(addr, argv[start], 16);
-        RowToAdd->dwForwardDest = inet_addr(addr);
-    }
-    else
+    if (argc <= start || !ParseIpv4Argument(argv[start], &RowToAdd->dwForwardDest))
         return FALSE;
+
+    RowToAdd->dwForwardMask = INADDR_BROADCAST;
 
     for (i = start + 1; i < argc; i++)
     {
         if (!_wcsicmp(argv[i], L"mask"))
         {
             i++;
-            if (i >= argc)
+            if (i >= argc || !ParseIpv4Argument(argv[i], &RowToAdd->dwForwardMask))
                 return FALSE;
-            wcstombs(addr, argv[i], 16);
-            RowToAdd->dwForwardMask = inet_addr(addr);
         }
         else if (!_wcsicmp(argv[i], L"metric"))
         {
             i++;
-            if (i >= argc) 
+            if (i >= argc || !ParseNumberArgument(argv[i], 10, &RowToAdd->dwForwardMetric1))
                 return FALSE;
-            RowToAdd->dwForwardMetric1 = _wtoi(argv[i]);
         }
         else if (!_wcsicmp(argv[i], L"if"))
         {
             i++;
-            if (i >= argc)
+            if (i >= argc || !ParseNumberArgument(argv[i], 0, &RowToAdd->dwForwardIfIndex))
                 return FALSE;
-            RowToAdd->dwForwardIfIndex = wcstoul(argv[i], NULL, 0);
+        }
+        else if (!HaveGateway && ParseIpv4Argument(argv[i], &RowToAdd->dwForwardNextHop))
+        {
+            HaveGateway = TRUE;
         }
         else
         {
-            wcstombs(addr, argv[i], 16);
-            RowToAdd->dwForwardNextHop = inet_addr(addr);
+            return FALSE;
         }
     }
+
+    if (!HaveGateway)
+        return FALSE;
 
     /* Restrict metric value to range 1 to 9999 */
     if (RowToAdd->dwForwardMetric1 == 0)
         RowToAdd->dwForwardMetric1 = 1;
     else if (RowToAdd->dwForwardMetric1 > 9999)
         RowToAdd->dwForwardMetric1 = 9999;
+
+    RowToAdd->dwForwardProto = MIB_IPPROTO_NETMGMT;
 
     if (!RowToAdd->dwForwardIfIndex &&
         GetBestInterface(RowToAdd->dwForwardNextHop, &RowToAdd->dwForwardIfIndex) != NO_ERROR)
@@ -917,13 +957,18 @@ AddRoute(
     if ((argc <= start) || !ConvertAddCmdLine(&RowToAdd, argc, argv, start))
         return 1;
 
+    if ((RowToAdd.dwForwardDest & RowToAdd.dwForwardMask) != RowToAdd.dwForwardDest)
+    {
+        ConResPrintf(StdErr, IDS_ROUTE_ADD_ERROR);
+        return 2;
+    }
+
     if (flags & DELETE_FLAG)
         DeleteCustomRoutes();
 
-    if (flags & PERSISTENT_FLAG)
+    Error = CreateIpForwardEntry(&RowToAdd);
+    if (Error == ERROR_SUCCESS && (flags & PERSISTENT_FLAG))
         Error = CreatePersistentIpForwardEntry(&RowToAdd);
-    else
-        Error = CreateIpForwardEntry(&RowToAdd);
     if (Error != ERROR_SUCCESS)
     {
         ConResPrintf(StdErr, IDS_ROUTE_ADD_ERROR);
@@ -986,7 +1031,7 @@ DeletePersistentRoutes(
     PBOOL Deleted)
 {
 
-    WCHAR szBuffer[64];
+    WCHAR szBuffer[64], szParsed[64];
     DWORD dwIndex = 0, dwBufferSize;
     HKEY hKey;
     DWORD Error = ERROR_SUCCESS;
@@ -995,8 +1040,10 @@ DeletePersistentRoutes(
     Error = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
                           L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\PersistentRoutes",
                           0,
-                          KEY_READ,
+                          KEY_READ | KEY_SET_VALUE,
                           &hKey);
+    if (Error == ERROR_FILE_NOT_FOUND)
+        return ERROR_SUCCESS;
     if (Error == ERROR_SUCCESS)
     {
         for (;;)
@@ -1019,7 +1066,8 @@ DeletePersistentRoutes(
                 break;
             }
 
-            ParsePersistentRouteValue(szBuffer,
+            wcscpy(szParsed, szBuffer);
+            ParsePersistentRouteValue(szParsed,
                                       &Destination,
                                       NULL,
                                       NULL,
@@ -1031,6 +1079,7 @@ DeletePersistentRoutes(
                 if (Error != ERROR_SUCCESS)
                     break;
                 *Deleted = TRUE;
+                continue;
             }
 
             dwIndex++;

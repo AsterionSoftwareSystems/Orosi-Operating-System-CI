@@ -10,6 +10,7 @@ extern void func_exit(void);
 extern void func_fc(void);
 extern void func_fsutil(void);
 extern void func_icacls(void);
+extern void func_netutil(void);
 extern void func_pushd(void);
 extern void func_sc(void);
 extern void func_script(void);
@@ -26,6 +27,7 @@ const struct test winetest_testlist[] =
     { "fc", func_fc },
     { "fsutil", func_fsutil },
     { "icacls", func_icacls },
+    { "netutil", func_netutil },
     { "pushd", func_pushd },
     { "sc", func_sc },
     { "script", func_script },

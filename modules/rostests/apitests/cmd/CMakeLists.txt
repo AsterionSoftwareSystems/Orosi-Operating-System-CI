@@ -6,6 +6,7 @@ list(APPEND SOURCE
     fc.c
     fsutil.c
     icacls.c
+    netutil.c
     script.c
     sc.c
     tasklist.c
@@ -14,5 +15,5 @@ list(APPEND SOURCE
 add_executable(cmd_apitest ${SOURCE})
 target_link_libraries(cmd_apitest wine ${PSEH_LIB})
 set_module_type(cmd_apitest win32cui)
-add_importlibs(cmd_apitest shlwapi msvcrt kernel32 advapi32)
+add_importlibs(cmd_apitest shlwapi iphlpapi ws2_32 msvcrt kernel32 advapi32)
 add_rostests_file(TARGET cmd_apitest)

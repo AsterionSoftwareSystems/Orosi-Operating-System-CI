@@ -38,6 +38,7 @@
 #define _INC_WINDOWS
 #include <winsock2.h>
 #include <iphlpapi.h>
+#include <ip2string.h>
 
 #include <arp_msg.h>
 
@@ -50,7 +51,7 @@ int _CRT_glob = 0; // stop * from listing dir files in arp -d *
 /*
  * function declarations
  */
-DWORD DoFormatMessage(VOID);
+DWORD DoFormatMessage(DWORD ErrorCode);
 DWORD PrintEntries(PMIB_IPNETROW pIpAddRow);
 DWORD DisplayArpEntries(PTCHAR pszInetAddr, PTCHAR pszIfAddr);
 DWORD Addhost(PTCHAR pszInetAddr, PTCHAR pszEthAddr, PTCHAR pszIfAddr);
@@ -60,12 +61,10 @@ VOID Usage(VOID);
 /*
  * convert error code into meaningful message
  */
-DWORD DoFormatMessage(VOID)
+DWORD DoFormatMessage(DWORD ErrorCode)
 {
     LPTSTR lpMsgBuf;
     DWORD RetVal;
-
-    DWORD ErrorCode = GetLastError();
 
     if (ErrorCode != ERROR_SUCCESS)
     {
@@ -120,7 +119,7 @@ PrintMessageV(
     ...)
 {
     LPTSTR lpMsgBuf;
-    va_list args = NULL;
+    va_list args;
     DWORD RetVal;
 
     va_start(args, dwMessage);
@@ -190,146 +189,221 @@ DWORD PrintEntries(PMIB_IPNETROW pIpAddRow)
 }
 
 /*
+ * Read the ARP cache. ERROR_NO_DATA comes back as NO_ERROR with an empty table.
+ */
+static DWORD GetArpTable(PMIB_IPNETTABLE *ppTable)
+{
+    PMIB_IPNETTABLE pTable = NULL;
+    ULONG Size = 0;
+    DWORD dwError;
+
+    *ppTable = NULL;
+    for (;;)
+    {
+        dwError = GetIpNetTable(pTable, &Size, TRUE);
+        if (dwError != ERROR_INSUFFICIENT_BUFFER)
+            break;
+        if (pTable)
+            HeapFree(GetProcessHeap(), 0, pTable);
+        pTable = (PMIB_IPNETTABLE)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, max(Size, sizeof(MIB_IPNETTABLE)));
+        if (pTable == NULL)
+        {
+            PrintMessage(MSG_ARP_NO_MEMORY);
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+    }
+
+    if (dwError == ERROR_NO_DATA)
+    {
+        if (pTable == NULL)
+            pTable = (PMIB_IPNETTABLE)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(MIB_IPNETTABLE));
+        if (pTable == NULL)
+        {
+            PrintMessage(MSG_ARP_NO_MEMORY);
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+        pTable->dwNumEntries = 0;
+        dwError = NO_ERROR;
+    }
+
+    if (dwError != NO_ERROR || pTable == NULL)
+    {
+        if (pTable)
+            HeapFree(GetProcessHeap(), 0, pTable);
+        if (dwError == NO_ERROR)
+            dwError = ERROR_NO_DATA;
+        DoFormatMessage(dwError);
+        return dwError;
+    }
+
+    *ppTable = pTable;
+    return NO_ERROR;
+}
+
+/*
+ * Read the interface-to-IPv4-address table.
+ */
+static DWORD GetAddrTable(PMIB_IPADDRTABLE *ppTable)
+{
+    PMIB_IPADDRTABLE pTable = NULL;
+    ULONG Size = 0;
+    DWORD dwError;
+
+    *ppTable = NULL;
+    for (;;)
+    {
+        dwError = GetIpAddrTable(pTable, &Size, TRUE);
+        if (dwError != ERROR_INSUFFICIENT_BUFFER)
+            break;
+        if (pTable)
+            HeapFree(GetProcessHeap(), 0, pTable);
+        pTable = (PMIB_IPADDRTABLE)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, max(Size, sizeof(MIB_IPADDRTABLE)));
+        if (pTable == NULL)
+        {
+            PrintMessage(MSG_ARP_NO_MEMORY);
+            return ERROR_NOT_ENOUGH_MEMORY;
+        }
+    }
+
+    if (dwError != NO_ERROR || pTable == NULL)
+    {
+        if (pTable)
+            HeapFree(GetProcessHeap(), 0, pTable);
+        if (dwError == NO_ERROR)
+            dwError = ERROR_NO_DATA;
+        DoFormatMessage(dwError);
+        return dwError;
+    }
+
+    *ppTable = pTable;
+    return NO_ERROR;
+}
+
+/*
+ * Parse a dotted IPv4 address argument; prints the bad-address message on failure.
+ */
+static BOOL ParseIpArgument(PCSTR pszAddr, PDWORD pdwAddr)
+{
+    IN_ADDR Addr;
+    PCSTR Terminator;
+    NTSTATUS Status;
+
+    Status = RtlIpv4StringToAddressA(pszAddr, TRUE, &Terminator, &Addr);
+    if (Status < 0 || *Terminator != '\0')
+    {
+        PrintMessageV(MSG_ARP_BAD_IP_ADDRESS, pszAddr);
+        return FALSE;
+    }
+    *pdwAddr = Addr.S_un.S_addr;
+    return TRUE;
+}
+
+/*
+ * Map an interface address (the if_addr argument) to its interface index.
+ */
+static DWORD GetIfIndexFromAddr(PCSTR pszIfAddr, PDWORD pdwIndex)
+{
+    PMIB_IPADDRTABLE pAddrTable;
+    DWORD dwIfAddr, k, dwError;
+
+    if (!ParseIpArgument(pszIfAddr, &dwIfAddr))
+        return ERROR_INVALID_PARAMETER;
+
+    dwError = GetAddrTable(&pAddrTable);
+    if (dwError != NO_ERROR)
+        return dwError;
+
+    dwError = ERROR_NOT_FOUND;
+    for (k = 0; k < pAddrTable->dwNumEntries; k++)
+    {
+        if (pAddrTable->table[k].dwAddr == dwIfAddr)
+        {
+            *pdwIndex = pAddrTable->table[k].dwIndex;
+            dwError = NO_ERROR;
+            break;
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, pAddrTable);
+
+    if (dwError != NO_ERROR)
+        PrintMessageV(MSG_ARP_BAD_IP_ADDRESS, pszIfAddr);
+    return dwError;
+}
+
+/*
  *
  * Takes optional parameters of an internet address and interface address.
- * Retrieve all entries in the ARP cache. If an internet address is
- * specified, display the ARP entry relating to that address. If an
- * interface address is specified, display all entries relating to
- * that interface.
+ * Prints the ARP cache grouped by interface, as Windows does: one header per
+ * interface (its first IPv4 address and index), then the entries on that
+ * interface. An internet address limits the output to that entry, an
+ * interface address to that interface.
  *
  */
-/* FIXME: allow user to specify an interface address, via pszIfAddr */
 DWORD DisplayArpEntries(PTCHAR pszInetAddr, PTCHAR pszIfAddr)
 {
-    DWORD i, k, dwCount;
     PMIB_IPNETTABLE pIpNetTable = NULL;
     PMIB_IPADDRTABLE pIpAddrTable = NULL;
-    ULONG Size = 0;
-    struct in_addr inaddr, inaddr2;
-    PTCHAR pszIpAddr;
-    TCHAR szIntIpAddr[20];
-    DWORD dwError = NO_ERROR;
+    DWORD i, k, j, dwInetAddr = 0, dwIfAddr = 0;
+    DWORD dwError;
+    BOOL bAnyPrinted = FALSE;
+    CHAR szIfAddr[16];
+    IN_ADDR inaddr;
 
-    /* retrieve the IP-to-physical address mapping table */
+    if (pszInetAddr && !ParseIpArgument(pszInetAddr, &dwInetAddr))
+        return ERROR_INVALID_PARAMETER;
+    if (pszIfAddr && !ParseIpArgument(pszIfAddr, &dwIfAddr))
+        return ERROR_INVALID_PARAMETER;
 
-    /* get table size */
-    GetIpNetTable(pIpNetTable, &Size, 0);
-
-    /* allocate memory for ARP address table */
-    pIpNetTable = (PMIB_IPNETTABLE)HeapAlloc(GetProcessHeap(), 0, Size);
-    if (pIpNetTable == NULL)
-    {
-        PrintMessage(MSG_ARP_NO_MEMORY);
-        dwError = ERROR_NOT_ENOUGH_MEMORY;
-        goto cleanup;
-    }
-
-    ZeroMemory(pIpNetTable, Size);
-
-    dwError = GetIpNetTable(pIpNetTable, &Size, TRUE);
-    if (dwError == ERROR_NO_DATA)
-        dwError = NO_ERROR;
+    dwError = GetArpTable(&pIpNetTable);
     if (dwError != NO_ERROR)
-    {
-        _tprintf(_T("GetIpNetTable failed: %lu\n"), dwError);
-        DoFormatMessage();
         goto cleanup;
-    }
 
-    /* check there are entries in the table */
-    if (pIpNetTable->dwNumEntries == 0)
-    {
-        PrintMessage(MSG_ARP_NO_ENTRIES);
-        goto cleanup;
-    }
-
-    /* Retrieve the interface-to-ip address mapping
-     * table to get the IP address for adapter */
-
-    /* get table size */
-    Size = 0;
-    GetIpAddrTable(pIpAddrTable, &Size, 0);
-
-    pIpAddrTable = (PMIB_IPADDRTABLE)HeapAlloc(GetProcessHeap(), 0, Size);
-    if (pIpAddrTable == NULL)
-    {
-        PrintMessage(MSG_ARP_NO_MEMORY);
-        dwError = ERROR_NOT_ENOUGH_MEMORY;
-        goto cleanup;
-    }
-
-    ZeroMemory(pIpAddrTable, Size);
-
-    dwError = GetIpAddrTable(pIpAddrTable, &Size, TRUE);
+    dwError = GetAddrTable(&pIpAddrTable);
     if (dwError != NO_ERROR)
-    {
-        _tprintf(_T("GetIpAddrTable failed: %lu\n"), dwError);
-        DoFormatMessage();
         goto cleanup;
-    }
 
     for (k = 0; k < pIpAddrTable->dwNumEntries; k++)
     {
-        if (pIpNetTable->table[0].dwIndex == pIpAddrTable->table[k].dwIndex)
-        {
-            //printf("debug print: pIpAddrTable->table[?].dwIndex = %lx\n", pIpNetTable->table[k].dwIndex);
-            inaddr2.s_addr = pIpAddrTable->table[k].dwAddr;
-            pszIpAddr = inet_ntoa(inaddr2);
-            strcpy(szIntIpAddr, pszIpAddr);
-        }
-    }
+        PMIB_IPADDRROW pIf = &pIpAddrTable->table[k];
+        BOOL bHeader = FALSE;
 
-    /* Count relevant ARP entries */
-    dwCount = 0;
-    for (i = 0; i < pIpNetTable->dwNumEntries; i++)
-    {
-        /* if the user has supplied their own internet address *
-         * only count the arp entry which matches that */
-        if (pszInetAddr)
+        if (pszIfAddr)
         {
-            inaddr.S_un.S_addr = pIpNetTable->table[i].dwAddr;
-            pszIpAddr = inet_ntoa(inaddr);
-
-            /* check if it matches, count it */
-            if (strcmp(pszIpAddr, pszInetAddr) == 0)
-                dwCount++;
+            if (pIf->dwAddr != dwIfAddr)
+                continue;
         }
         else
         {
-            /* if an address is not supplied, count all entries */
-            dwCount++;
+            for (j = 0; j < k; j++)
+                if (pIpAddrTable->table[j].dwIndex == pIf->dwIndex)
+                    break;
+            if (j < k)
+                continue;
+        }
+
+        for (i = 0; i < pIpNetTable->dwNumEntries; i++)
+        {
+            PMIB_IPNETROW pRow = &pIpNetTable->table[i];
+
+            if (pRow->dwIndex != pIf->dwIndex)
+                continue;
+            if (pszInetAddr && pRow->dwAddr != dwInetAddr)
+                continue;
+
+            if (!bHeader)
+            {
+                inaddr.S_un.S_addr = pIf->dwAddr;
+                lstrcpynA(szIfAddr, inet_ntoa(inaddr), sizeof(szIfAddr));
+                PrintMessageV(MSG_ARP_INTERFACE, szIfAddr, pIf->dwIndex);
+                bHeader = TRUE;
+            }
+            PrintEntries(pRow);
+            bAnyPrinted = TRUE;
         }
     }
 
-    /* Print message and leave if there are no relevant ARP entries */
-    if (dwCount == 0)
-    {
+    if (!bAnyPrinted)
         PrintMessage(MSG_ARP_NO_ENTRIES);
-        goto cleanup;
-    }
-
-    /* print header, including interface IP address and index number */
-    PrintMessageV(MSG_ARP_INTERFACE, szIntIpAddr, pIpNetTable->table[0].dwIndex);
-
-    /* go through all ARP entries */
-    for (i = 0; i < pIpNetTable->dwNumEntries; i++)
-    {
-
-        /* if the user has supplied their own internet address *
-         * only print the arp entry which matches that */
-        if (pszInetAddr)
-        {
-            inaddr.S_un.S_addr = pIpNetTable->table[i].dwAddr;
-            pszIpAddr = inet_ntoa(inaddr);
-
-            /* check if it matches, print it */
-            if (strcmp(pszIpAddr, pszInetAddr) == 0)
-                PrintEntries(&pIpNetTable->table[i]);
-        }
-        else
-            /* if an address is not supplied, print all entries */
-            PrintEntries(&pIpNetTable->table[i]);
-    }
 
 cleanup:
     if (pIpNetTable != NULL)
@@ -341,272 +415,167 @@ cleanup:
 }
 
 /*
+ * Parse a MAC address in the xx-xx-xx-xx-xx-xx form into six bytes.
+ */
+static BOOL ParseMacAddress(PCSTR pszEthAddr, BYTE Mac[6])
+{
+    INT i;
+
+    if (strlen(pszEthAddr) != 17)
+        return FALSE;
+
+    for (i = 0; i < 6; i++)
+    {
+        PCSTR p = &pszEthAddr[i * 3];
+        CHAR Byte[3];
+
+        if (!isxdigit((UCHAR)p[0]) || !isxdigit((UCHAR)p[1]))
+            return FALSE;
+        if (i < 5 && p[2] != SEPARATOR)
+            return FALSE;
+        Byte[0] = p[0];
+        Byte[1] = p[1];
+        Byte[2] = '\0';
+        Mac[i] = (BYTE)strtoul(Byte, NULL, 16);
+    }
+    return TRUE;
+}
+
+/*
  *
  * Takes an internet address, a MAC address and an optional interface
  * address as arguments and checks their validity.
- * Fill out an MIB_IPNETROW structure and insert the data into the
- * ARP cache as a static entry.
+ * Adds the address to the ARP cache as a static entry, on the given
+ * interface or, without one, on the interface that reaches the address.
  *
  */
 DWORD Addhost(PTCHAR pszInetAddr, PTCHAR pszEthAddr, PTCHAR pszIfAddr)
 {
-    PMIB_IPNETROW pAddHost = NULL;
-    PMIB_IPNETTABLE pIpNetTable = NULL;
+    MIB_IPNETROW AddHost;
     DWORD dwIpAddr = 0;
-    ULONG Size = 0;
-    INT i, val, c;
-    DWORD dwError = NO_ERROR;
+    DWORD dwError;
 
-    /* error checking */
-
-    /* check IP address */
     if (pszInetAddr == NULL)
     {
         Usage();
         return ERROR_INVALID_PARAMETER;
     }
 
-    dwIpAddr = inet_addr(pszInetAddr);
-    if (dwIpAddr == INADDR_NONE)
-    {
-        PrintMessageV(MSG_ARP_BAD_IP_ADDRESS, pszInetAddr);
+    if (!ParseIpArgument(pszInetAddr, &dwIpAddr))
         return ERROR_INVALID_PARAMETER;
-    }
 
-    /* check MAC address */
-    if (strlen(pszEthAddr) != 17)
+    ZeroMemory(&AddHost, sizeof(AddHost));
+
+    if (!ParseMacAddress(pszEthAddr, AddHost.bPhysAddr))
     {
         PrintMessageV(MSG_ARP_BAD_ARGUMENT, pszEthAddr);
         return ERROR_INVALID_PARAMETER;
     }
 
-    for (i = 0; i < 17; i++)
-    {
-        if (pszEthAddr[i] == SEPARATOR)
-            continue;
-
-        if (!isxdigit(pszEthAddr[i]))
-        {
-            PrintMessageV(MSG_ARP_BAD_ARGUMENT, pszEthAddr);
-            return ERROR_INVALID_PARAMETER;
-        }
-    }
-
-    /* We need the IpNetTable to get the adapter index */
-    /* Return required buffer size */
-    GetIpNetTable(pIpNetTable, &Size, 0);
-
-    /* allocate memory for ARP address table */
-    pIpNetTable = (PMIB_IPNETTABLE)HeapAlloc(GetProcessHeap(), 0, Size);
-    if (pIpNetTable == NULL)
-    {
-        PrintMessage(MSG_ARP_NO_MEMORY);
-        dwError = ERROR_NOT_ENOUGH_MEMORY;
-        goto cleanup;
-    }
-
-    ZeroMemory(pIpNetTable, Size);
-
-    dwError = GetIpNetTable(pIpNetTable, &Size, TRUE);
-    if (dwError != NO_ERROR)
-    {
-        _tprintf(_T("GetIpNetTable failed: %lu\n"), dwError);
-        DoFormatMessage();
-        goto cleanup;
-    }
-
-    /* reserve memory on heap and zero */
-    pAddHost = (PMIB_IPNETROW)HeapAlloc(GetProcessHeap(), 0, sizeof(MIB_IPNETROW));
-    if (pAddHost == NULL)
-    {
-        PrintMessage(MSG_ARP_NO_MEMORY);
-        dwError = ERROR_NOT_ENOUGH_MEMORY;
-        goto cleanup;
-    }
-
-    ZeroMemory(pAddHost, sizeof(MIB_IPNETROW));
-
-    /* set dwIndex field to the index of a local IP address to
-     * indicate the network on which the ARP entry applies */
     if (pszIfAddr)
     {
-        if (sscanf(pszIfAddr, "%lx", &pAddHost->dwIndex) == EOF)
-        {
-            goto cleanup;
-        }
+        dwError = GetIfIndexFromAddr(pszIfAddr, &AddHost.dwIndex);
+        if (dwError != NO_ERROR)
+            return dwError;
     }
     else
     {
-        //printf("debug print: pIpNetTable->table[0].dwIndex = %lx\n", pIpNetTable->table[0].dwIndex);
-        /* needs testing. I get the correct index on my machine, but need others
-         * to test their card index.  Any problems and we can use GetAdaptersInfo instead */
-        pAddHost->dwIndex = pIpNetTable->table[0].dwIndex;
+        dwError = GetBestInterface(dwIpAddr, &AddHost.dwIndex);
+        if (dwError != NO_ERROR)
+        {
+            DoFormatMessage(dwError);
+            return dwError;
+        }
     }
 
-    /* Set MAC address to 6 bytes (typical) */
-    pAddHost->dwPhysAddrLen = 6;
+    AddHost.dwPhysAddrLen = 6;
+    AddHost.dwAddr = dwIpAddr;
+    AddHost.dwType = MIB_IPNET_TYPE_STATIC;
 
-
-    /* Encode bPhysAddr into correct byte array */
-    for (i = 0; i < 6; i++)
-    {
-        val = 0;
-        c = toupper(pszEthAddr[i * 3]);
-        c = c - (isdigit(c) ? '0' : ('A' - 10));
-        val += c;
-        val = (val << 4);
-        c = toupper(pszEthAddr[i * 3 + 1]);
-        c = c - (isdigit(c) ? '0' : ('A' - 10));
-        val += c;
-        pAddHost->bPhysAddr[i] = (BYTE)val;
-    }
-
-    /* copy converted IP address */
-    pAddHost->dwAddr = dwIpAddr;
-
-
-    /* set type to static */
-    pAddHost->dwType = MIB_IPNET_TYPE_STATIC;
-
-
-    /* Add the ARP entry */
-    dwError = SetIpNetEntry(pAddHost);
+    dwError = SetIpNetEntry(&AddHost);
     if (dwError != NO_ERROR)
-    {
-        DoFormatMessage();
-        goto cleanup;
-    }
-
-cleanup:
-    if (pIpNetTable != NULL)
-        HeapFree(GetProcessHeap(), 0, pIpNetTable);
-    if (pAddHost != NULL)
-        HeapFree(GetProcessHeap(), 0, pAddHost);
+        DoFormatMessage(dwError);
 
     return dwError;
 }
 
 /*
  *
- * Takes an internet address and an optional interface address as
- * arguments and checks their validity.
- * Add the interface number and IP to an MIB_IPNETROW structure
- * and remove the entry from the ARP cache.
+ * Takes an internet address (or * for all) and an optional interface
+ * address. Without an interface the entry is removed from, or the cache
+ * flushed on, every interface, as Windows does.
  *
  */
 DWORD Deletehost(PTCHAR pszInetAddr, PTCHAR pszIfAddr)
 {
-    PMIB_IPNETROW pDelHost = NULL;
     PMIB_IPNETTABLE pIpNetTable = NULL;
-    ULONG Size = 0;
-    DWORD dwIpAddr = 0;
-    BOOL bFlushTable = FALSE;
-    DWORD dwError = NO_ERROR;
+    DWORD dwIpAddr = 0, dwIfIndex = 0;
+    BOOL bFlushTable = FALSE, bFound = FALSE;
+    DWORD dwError, i, j;
 
-    /* error checking */
-
-    /* check IP address */
     if (pszInetAddr == NULL)
     {
         Usage();
         return ERROR_INVALID_PARAMETER;
     }
 
-    /* if wildcard is given, set flag to delete all hosts */
-    if (strncmp(pszInetAddr, "*", 1) == 0)
-    {
+    if (strcmp(pszInetAddr, "*") == 0)
         bFlushTable = TRUE;
-    }
-    else
-    {
-        dwIpAddr = inet_addr(pszInetAddr);
-        if (dwIpAddr == INADDR_NONE)
-        {
-            PrintMessageV(MSG_ARP_BAD_IP_ADDRESS, pszInetAddr);
-            return ERROR_INVALID_PARAMETER;
-        }
-    }
+    else if (!ParseIpArgument(pszInetAddr, &dwIpAddr))
+        return ERROR_INVALID_PARAMETER;
 
-    /* We need the IpNetTable to get the adapter index */
-    /* Return required buffer size */
-    GetIpNetTable(NULL, &Size, 0);
-
-    /* allocate memory for ARP address table */
-    pIpNetTable = (PMIB_IPNETTABLE) HeapAlloc(GetProcessHeap(), 0, Size);
-    if (pIpNetTable == NULL)
-    {
-        PrintMessage(MSG_ARP_NO_MEMORY);
-        dwError = ERROR_NOT_ENOUGH_MEMORY;
-        goto cleanup;
-    }
-
-    ZeroMemory(pIpNetTable, Size);
-
-    dwError = GetIpNetTable(pIpNetTable, &Size, TRUE);
-    if (dwError != NO_ERROR)
-    {
-        _tprintf(_T("GetIpNetTable failed: %lu\n"), dwError);
-        DoFormatMessage();
-        goto cleanup;
-    }
-
-    /* reserve memory on heap and zero */
-    pDelHost = (MIB_IPNETROW *)HeapAlloc(GetProcessHeap(), 0, sizeof(MIB_IPNETROW));
-    if (pDelHost == NULL)
-    {
-        PrintMessage(MSG_ARP_NO_MEMORY);
-        dwError = ERROR_NOT_ENOUGH_MEMORY;
-        goto cleanup;
-    }
-
-    ZeroMemory(pDelHost, sizeof(MIB_IPNETROW));
-
-    /* set dwIndex field to the index of a local IP address to
-     * indicate the network on which the ARP entry applies */
     if (pszIfAddr)
     {
-        if (sscanf(pszIfAddr, "%lx", &pDelHost->dwIndex) == EOF)
-        {
-            goto cleanup;
-        }
-    }
-    else
-    {
-        /* needs testing. I get the correct index on my machine, but need others
-         * to test their card index. Any problems and we can use GetAdaptersInfo instead */
-        pDelHost->dwIndex = pIpNetTable->table[0].dwIndex;
-    }
-
-    if (bFlushTable != FALSE)
-    {
-        /* delete arp cache */
-        dwError = FlushIpNetTable(pDelHost->dwIndex);
+        dwError = GetIfIndexFromAddr(pszIfAddr, &dwIfIndex);
         if (dwError != NO_ERROR)
+            return dwError;
+        if (bFlushTable)
         {
-            DoFormatMessage();
-            goto cleanup;
+            dwError = FlushIpNetTable(dwIfIndex);
+            if (dwError != NO_ERROR)
+                DoFormatMessage(dwError);
+            return dwError;
         }
     }
-    else
+
+    dwError = GetArpTable(&pIpNetTable);
+    if (dwError != NO_ERROR)
+        return dwError;
+
+    for (i = 0; i < pIpNetTable->dwNumEntries; i++)
     {
-        /* copy converted IP address */
-        pDelHost->dwAddr = dwIpAddr;
+        PMIB_IPNETROW pRow = &pIpNetTable->table[i];
 
-        /* Delete the ARP entry */
-        dwError = DeleteIpNetEntry(pDelHost);
-        if (dwError != NO_ERROR)
+        if (pszIfAddr && pRow->dwIndex != dwIfIndex)
+            continue;
+
+        if (bFlushTable)
         {
-            DoFormatMessage();
-            goto cleanup;
+            for (j = 0; j < i; j++)
+                if (pIpNetTable->table[j].dwIndex == pRow->dwIndex)
+                    break;
+            if (j < i)
+                continue;
+            dwError = FlushIpNetTable(pRow->dwIndex);
         }
+        else
+        {
+            if (pRow->dwAddr != dwIpAddr)
+                continue;
+            dwError = DeleteIpNetEntry(pRow);
+            bFound = TRUE;
+        }
+
+        if (dwError != NO_ERROR)
+            break;
     }
 
-cleanup:
-    if (pIpNetTable != NULL)
-        HeapFree(GetProcessHeap(), 0, pIpNetTable);
-    if (pDelHost != NULL)
-        HeapFree(GetProcessHeap(), 0, pDelHost);
+    if (dwError == NO_ERROR && !bFlushTable && !bFound)
+        dwError = ERROR_NOT_FOUND;
+    if (dwError != NO_ERROR)
+        DoFormatMessage(dwError);
 
+    HeapFree(GetProcessHeap(), 0, pIpNetTable);
     return dwError;
 }
 
@@ -650,9 +619,9 @@ INT main(int argc, char* argv[])
                 dwError = DisplayArpEntries(NULL, NULL);
             else if (argc == 3)
                 dwError = DisplayArpEntries(argv[2], NULL);
-            else if ((argc == 4) && ((strcmp(argv[2], "-N")) == 0))
+            else if ((argc == 4) && ((_stricmp(argv[2], "-N")) == 0))
                 dwError = DisplayArpEntries(NULL, argv[3]);
-            else if ((argc == 5) && ((strcmp(argv[3], "-N")) == 0))
+            else if ((argc == 5) && ((_stricmp(argv[3], "-N")) == 0))
                 dwError = DisplayArpEntries(argv[2], argv[4]);
             else
             {

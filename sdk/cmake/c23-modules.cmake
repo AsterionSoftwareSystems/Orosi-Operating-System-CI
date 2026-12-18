@@ -1,6 +1,7 @@
 set(OROSI_C23_MODULES
     access
     appwiz
+    arp
     attrib
     cacls
     autoplay
@@ -32,9 +33,11 @@ set(OROSI_C23_MODULES
     more
     msconfig
     ncpa
+    netstat
     odbccp32i
     pentouch
     powercfg
+    route
     sc
     sysdm
     tabletpc

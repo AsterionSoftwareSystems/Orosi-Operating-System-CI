@@ -7,6 +7,7 @@
 
 #include "precomp.h"
 #include <aclapi.h>
+#include <sddl.h>
 
 static GENERIC_MAPPING FileMapping =
 {
@@ -70,6 +71,45 @@ AceAt(PACL Acl, ULONG Index)
 
     ok(GetAce(Acl, Index, (PVOID *)&Ace), "GetAce %lu failed %lu\n", Index, GetLastError());
     return Ace;
+}
+
+/* Converts Child against Parent as a container and checks every ACE comes back inherited and unprotected */
+static VOID
+TestAllInherited(PCWSTR Name, PCWSTR ParentSddl, PCWSTR ChildSddl, WORD ExpectedCount)
+{
+    PSECURITY_DESCRIPTOR Parent = NULL, Child = NULL, NewSd = NULL;
+    SECURITY_DESCRIPTOR_CONTROL Control = 0;
+    BOOL Present = FALSE, Defaulted = FALSE;
+    DWORD Revision = 0;
+    PACL Dacl = NULL;
+    WORD Index;
+
+    ok(ConvertStringSecurityDescriptorToSecurityDescriptorW(ParentSddl, SDDL_REVISION_1, &Parent, NULL),
+       "%S parent SDDL failed %lu\n", Name, GetLastError());
+    ok(ConvertStringSecurityDescriptorToSecurityDescriptorW(ChildSddl, SDDL_REVISION_1, &Child, NULL),
+       "%S child SDDL failed %lu\n", Name, GetLastError());
+    if (!Parent || !Child) goto Cleanup;
+    if (!ConvertToAutoInheritPrivateObjectSecurity(Parent, Child, &NewSd, NULL, TRUE, &FileMapping))
+    {
+        ok(FALSE, "%S convert failed %lu\n", Name, GetLastError());
+        goto Cleanup;
+    }
+    ok(GetSecurityDescriptorControl(NewSd, &Control, &Revision), "%S control failed\n", Name);
+    ok((Control & (SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED)) == SE_DACL_AUTO_INHERITED,
+       "%S control %x, expected auto-inherited and not protected\n", Name, Control);
+    ok(GetSecurityDescriptorDacl(NewSd, &Present, &Dacl, &Defaulted), "%S DACL failed\n", Name);
+    ok(Dacl && Dacl->AceCount == ExpectedCount, "%S count %u, expected %u\n",
+       Name, Dacl ? Dacl->AceCount : 0, ExpectedCount);
+    for (Index = 0; Dacl && Index < Dacl->AceCount; ++Index)
+    {
+        PACCESS_ALLOWED_ACE Ace = AceAt(Dacl, Index);
+        ok(Ace->Header.AceFlags & INHERITED_ACE, "%S ACE %u flags %x, expected inherited\n",
+           Name, Index, Ace->Header.AceFlags);
+    }
+Cleanup:
+    if (NewSd) DestroyPrivateObjectSecurity(&NewSd);
+    LocalFree(Parent);
+    LocalFree(Child);
 }
 
 START_TEST(ConvertToAutoInherit)
@@ -189,6 +229,20 @@ START_TEST(ConvertToAutoInherit)
         }
         LocalFree(NewSd);
     }
+
+    /* T5: a container that holds exactly what a parent with generic inherit-only pairs
+     * gives it; the inherit-only ACEs keep GA while the effective ones are mapped. */
+    TestAllInherited(L"T5",
+                     L"O:BAG:SYD:AI(A;;FA;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)",
+                     L"O:BAG:SYD:(A;ID;FA;;;BA)(A;OICIIOID;GA;;;BA)(A;ID;0x1200a9;;;BU)(A;OICIIOID;GXGR;;;BU)(A;OICIIOID;GA;;;CO)",
+                     5);
+
+    /* T6: the same ACEs as non-inherited copies, as a child of a legacy parent stores
+     * them; Windows classifies the copies as inherited. */
+    TestAllInherited(L"T6",
+                     L"O:BAG:SYD:(A;;FA;;;BA)(A;OICIIO;GA;;;BA)(A;;FA;;;SY)(A;OICIIO;GA;;;SY)",
+                     L"O:BAG:SYD:(A;;FA;;;BA)(A;OICIIO;GA;;;BA)(A;;FA;;;SY)(A;OICIIO;GA;;;SY)",
+                     4);
 
     /* T4: error contract */
     SetLastError(0xdeadbeef);

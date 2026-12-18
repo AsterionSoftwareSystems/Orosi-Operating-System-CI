@@ -775,6 +775,18 @@ RtlpSecurityMergeEffectiveAces(PACL Acl)
     }
 }
 
+static ACCESS_MASK
+RtlpSecurityComparableMask(PACE_HEADER Ace, PGENERIC_MAPPING Mapping)
+{
+    RTL_SECURITY_ACE_VIEW View;
+    ACCESS_MASK Mask = ((PACCESS_ALLOWED_ACE)Ace)->Mask;
+
+    /* Inherit-only parent ACEs keep generic bits while the child's masks are mapped */
+    if (NT_SUCCESS(RtlpSecurityAceView(Ace, &View)) && View.MapMask)
+        RtlMapGenericMask(&Mask, Mapping);
+    return Mask;
+}
+
 static NTSTATUS
 RtlpSecurityConvertAcl(PACL Current, PACL Parent, BOOLEAN Container,
                        LPGUID *Types, ULONG TypeCount, PSID Owner, PSID Group,
@@ -830,7 +842,7 @@ RtlpSecurityConvertAcl(PACL Current, PACL Parent, BOOLEAN Container,
                 Status = RtlGetAce(ParentAcl, Other, (PVOID *)&ParentAce);
                 if (!NT_SUCCESS(Status)) goto Done;
                 if (!RtlpSecuritySameAceSubject(Entries[Index].Ace, ParentAce)) continue;
-                ParentMask |= ((PACCESS_ALLOWED_ACE)ParentAce)->Mask;
+                ParentMask |= RtlpSecurityComparableMask(ParentAce, Mapping);
                 if (!Mask && !((PACCESS_ALLOWED_ACE)ParentAce)->Mask)
                     Entries[Index].Inherited = TRUE;
             }
@@ -869,7 +881,7 @@ RtlpSecurityConvertAcl(PACL Current, PACL Parent, BOOLEAN Container,
                 if (OtherView.MapMask) RtlMapGenericMask(&OtherMask, Mapping);
                 CurrentMask |= OtherMask;
             }
-            if (((PACCESS_ALLOWED_ACE)ParentAce)->Mask & ~CurrentMask)
+            if (RtlpSecurityComparableMask(ParentAce, Mapping) & ~CurrentMask)
                 *Protected = TRUE;
         }
         for (Index = 0; Index < Current->AceCount && !*Protected; ++Index)
@@ -908,7 +920,7 @@ RtlpSecurityConvertAcl(PACL Current, PACL Parent, BOOLEAN Container,
                 {
                     Status = RtlGetAce(ParentAcl, Index, (PVOID *)&ParentAce);
                     if (!NT_SUCCESS(Status)) goto Done;
-                    Mask = ((PACCESS_ALLOWED_ACE)ParentAce)->Mask;
+                    Mask = RtlpSecurityComparableMask(ParentAce, Mapping);
                     EmitInherited = FALSE;
                     for (Other = 0; Other < Current->AceCount; ++Other)
                     {

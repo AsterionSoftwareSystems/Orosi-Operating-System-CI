@@ -4337,16 +4337,55 @@ DWORD WINAPI GetUniDirectionalAdapterInfo(PIP_UNIDIRECTIONAL_ADAPTER_ADDRESS pIP
  *  Failure: error code from winerror.h
  *
  * NOTES
- *  Since GetAdaptersInfo never returns adapters that have DHCP enabled,
- *  this function does nothing.
- *
- * FIXME
- *  Stub, returns ERROR_NOT_SUPPORTED.
+ *  Goes through the DHCP client service; ERROR_NOT_SUPPORTED for a static-IP adapter,
+ *  ERROR_INVALID_PARAMETER for NULL or an unknown adapter index.
  */
+#include <dhcpcsdk.h>
+#include <dhcpcapi.h>
+
+/* Runs a DHCP client action on the adapter AdapterInfo names; the GUID is taken from the adapter list by index. */
+static DWORD DhcpLeaseAction(PIP_ADAPTER_INDEX_MAP AdapterInfo, BOOL Release)
+{
+    IP_ADAPTER_INFO *Adapters, *Adapter;
+    WCHAR Name[MAX_ADAPTER_NAME_LENGTH + 4];
+    ULONG Size = 0;
+    DWORD Err, Version;
+
+    if (!AdapterInfo) return ERROR_INVALID_PARAMETER;
+
+    Err = GetAdaptersInfo(NULL, &Size);
+    if (Err != ERROR_BUFFER_OVERFLOW) return Err == NO_ERROR ? ERROR_INVALID_PARAMETER : Err;
+    Adapters = HeapAlloc(GetProcessHeap(), 0, Size);
+    if (!Adapters) return ERROR_NOT_ENOUGH_MEMORY;
+    Err = GetAdaptersInfo(Adapters, &Size);
+    if (Err == NO_ERROR)
+    {
+        for (Adapter = Adapters; Adapter; Adapter = Adapter->Next)
+            if (Adapter->Index == AdapterInfo->Index) break;
+
+        if (!Adapter)
+            Err = ERROR_INVALID_PARAMETER;
+        else if (!Adapter->DhcpEnabled)
+            Err = ERROR_NOT_SUPPORTED;
+        else
+        {
+            MultiByteToWideChar(CP_ACP, 0, Adapter->AdapterName, -1, Name, ARRAY_SIZE(Name));
+            Err = DhcpCApiInitialize(&Version);
+            if (Err == NO_ERROR)
+            {
+                Err = Release ? DhcpReleaseParameters(Name) : DhcpAcquireParameters(Name);
+                DhcpCApiCleanup();
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Adapters);
+    return Err;
+}
+
 DWORD WINAPI IpReleaseAddress(PIP_ADAPTER_INDEX_MAP AdapterInfo)
 {
-  FIXME("Stub AdapterInfo %p\n", AdapterInfo);
-  return ERROR_NOT_SUPPORTED;
+    TRACE("AdapterInfo %p\n", AdapterInfo);
+    return DhcpLeaseAction(AdapterInfo, TRUE);
 }
 
 
@@ -4363,16 +4402,13 @@ DWORD WINAPI IpReleaseAddress(PIP_ADAPTER_INDEX_MAP AdapterInfo)
  *  Failure: error code from winerror.h
  *
  * NOTES
- *  Since GetAdaptersInfo never returns adapters that have DHCP enabled,
- *  this function does nothing.
- *
- * FIXME
- *  Stub, returns ERROR_NOT_SUPPORTED.
+ *  Goes through the DHCP client service; ERROR_NOT_SUPPORTED for a static-IP adapter,
+ *  ERROR_INVALID_PARAMETER for NULL or an unknown adapter index.
  */
 DWORD WINAPI IpRenewAddress(PIP_ADAPTER_INDEX_MAP AdapterInfo)
 {
-  FIXME("Stub AdapterInfo %p\n", AdapterInfo);
-  return ERROR_NOT_SUPPORTED;
+    TRACE("AdapterInfo %p\n", AdapterInfo);
+    return DhcpLeaseAction(AdapterInfo, FALSE);
 }
 
 

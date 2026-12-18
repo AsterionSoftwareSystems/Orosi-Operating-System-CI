@@ -1540,6 +1540,11 @@ Cleanup:
         DllFreeSplMem(pwszFirstParameter);
 
     SetLastError(dwErrorCode);
+
+    // The printer is ours, so the router must report the denial instead of trying other providers.
+    if (dwErrorCode == ERROR_ACCESS_DENIED)
+        return ROUTER_STOP_ROUTING;
+
     return (dwErrorCode == ERROR_SUCCESS);
 }
 

@@ -1673,6 +1673,7 @@ AccpSetAndPropagateFileSecurity(HANDLE Handle,
     UNICODE_STRING Empty = {0};
     IO_STATUS_BLOCK IoStatus;
     HANDLE DirectoryHandle = NULL;
+    BOOLEAN Applied = FALSE;
     NTSTATUS Status;
     DWORD Ret;
     /* The DACL and the SACL parts that were set (audit ACEs, the label, or both) are pushed down to children */
@@ -1705,12 +1706,27 @@ AccpSetAndPropagateFileSecurity(HANDLE Handle,
         Status = AccpSetFileSecurity(Handle, Information, Descriptor);
         goto Failed;
     }
+    if (Status == STATUS_ACCESS_DENIED)
+    {
+        /* The owner of an empty DACL may rewrite it but not list the directory: set first, then list */
+        Status = AccpSetFileSecurity(Handle, Information, Descriptor);
+        if (!NT_SUCCESS(Status)) goto Failed;
+        Applied = TRUE;
+        Status = NtOpenFile(&DirectoryHandle, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES |
+                            SYNCHRONIZE, &Attributes, &IoStatus,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            FILE_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT |
+                            FILE_SYNCHRONOUS_IO_NONALERT);
+    }
     if (!NT_SUCCESS(Status)) goto Failed;
     Status = NtQueryInformationFile(DirectoryHandle, &IoStatus, &Basic,
                                     sizeof(Basic), FileBasicInformation);
     if (!NT_SUCCESS(Status)) goto Failed;
-    Status = AccpSetFileSecurity(Handle, Information, Descriptor);
-    if (!NT_SUCCESS(Status)) goto Failed;
+    if (!Applied)
+    {
+        Status = AccpSetFileSecurity(Handle, Information, Descriptor);
+        if (!NT_SUCCESS(Status)) goto Failed;
+    }
     if (Basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
     {
         Ret = ERROR_NOT_SUPPORTED;

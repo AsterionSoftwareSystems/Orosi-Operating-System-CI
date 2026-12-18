@@ -153,7 +153,7 @@ WlraProcessBelongsToUser(
 {
     HANDLE Token = NULL;
     DECLSPEC_ALIGN(8) UCHAR Buffer[64];
-    PTOKEN_USER TokenUser = (PTOKEN_USER)Buffer;
+    PTOKEN_USER pTokenUser = (PTOKEN_USER)Buffer;
     DWORD Length;
     BOOL Equal = FALSE;
 
@@ -161,31 +161,31 @@ WlraProcessBelongsToUser(
         return FALSE;
 
     Length = sizeof(Buffer);
-    if (!GetTokenInformation(Token, TokenUser, TokenUser, sizeof(Buffer), &Length))
+    if (!GetTokenInformation(Token, TokenUser, pTokenUser, sizeof(Buffer), &Length))
     {
         if (Length > sizeof(Buffer))
         {
-            TokenUser = HeapAlloc(GetProcessHeap(), 0, Length);
-            if (TokenUser)
+            pTokenUser = HeapAlloc(GetProcessHeap(), 0, Length);
+            if (pTokenUser)
             {
-                if (!GetTokenInformation(Token, TokenUser, TokenUser, Length, &Length))
+                if (!GetTokenInformation(Token, TokenUser, pTokenUser, Length, &Length))
                 {
-                    HeapFree(GetProcessHeap(), 0, TokenUser);
-                    TokenUser = NULL;
+                    HeapFree(GetProcessHeap(), 0, pTokenUser);
+                    pTokenUser = NULL;
                 }
             }
         }
         else
         {
-            TokenUser = NULL;
+            pTokenUser = NULL;
         }
     }
 
-    if (TokenUser)
+    if (pTokenUser)
     {
-        Equal = EqualSid(TokenUser->User.Sid, UserSid);
+        Equal = EqualSid(pTokenUser->User.Sid, UserSid);
         if (Length > sizeof(Buffer))
-            HeapFree(GetProcessHeap(), 0, TokenUser);
+            HeapFree(GetProcessHeap(), 0, pTokenUser);
     }
 
     CloseHandle(Token);
@@ -371,7 +371,7 @@ WlCaptureRestartApps(VOID)
     HKEY UserKey, MarkerKey = NULL;
     DWORD Type, Marker, Size, Session;
     DECLSPEC_ALIGN(8) UCHAR SidBuffer[64];
-    PTOKEN_USER TokenUser = (PTOKEN_USER)SidBuffer;
+    PTOKEN_USER pTokenUser = (PTOKEN_USER)SidBuffer;
     DWORD SidLength;
     BOOL HaveSid;
 
@@ -402,18 +402,18 @@ WlCaptureRestartApps(VOID)
 
     SidLength = sizeof(SidBuffer);
     HaveSid = GetTokenInformation(WLSession->UserToken, TokenUser,
-                                  TokenUser, sizeof(SidBuffer), &SidLength);
+                                  pTokenUser, sizeof(SidBuffer), &SidLength);
     if (!HaveSid && SidLength > sizeof(SidBuffer))
     {
-        TokenUser = HeapAlloc(GetProcessHeap(), 0, SidLength);
-        if (TokenUser)
+        pTokenUser = HeapAlloc(GetProcessHeap(), 0, SidLength);
+        if (pTokenUser)
             HaveSid = GetTokenInformation(WLSession->UserToken, TokenUser,
-                                          TokenUser, SidLength, &SidLength);
+                                          pTokenUser, SidLength, &SidLength);
     }
     if (!HaveSid)
     {
-        if ((PVOID)TokenUser != (PVOID)SidBuffer)
-            HeapFree(GetProcessHeap(), 0, TokenUser);
+        if ((PVOID)pTokenUser != (PVOID)SidBuffer)
+            HeapFree(GetProcessHeap(), 0, pTokenUser);
         return;
     }
 
@@ -423,14 +423,14 @@ WlCaptureRestartApps(VOID)
     {
         DWORD Count;
 
-        Count = WlraCollectSessionApps(Session, TokenUser->User.Sid,
+        Count = WlraCollectSessionApps(Session, pTokenUser->User.Sid,
                                        WlraCaptureEntries, WL_RESTARTAPPS_MAX_ENTRIES);
         if (Count > 0)
             WlraStoreEntries(WLSession, WlraCaptureEntries, Count);
     }
 
-    if ((PVOID)TokenUser != (PVOID)SidBuffer)
-        HeapFree(GetProcessHeap(), 0, TokenUser);
+    if ((PVOID)pTokenUser != (PVOID)SidBuffer)
+        HeapFree(GetProcessHeap(), 0, pTokenUser);
 }
 
 /* Called when a scheduled shutdown is aborted: drop a pending marker so a later,

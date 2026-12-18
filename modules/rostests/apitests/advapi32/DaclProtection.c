@@ -81,9 +81,24 @@ ReadDacl(PCWSTR Path, BOOL *Protected, ULONG *Count, ULONG *Inherited)
     LocalFree(Descriptor);
 }
 
+static BOOL
+IsAutoInherited(PCWSTR Path)
+{
+    PSECURITY_DESCRIPTOR Descriptor = NULL;
+    SECURITY_DESCRIPTOR_CONTROL Control = 0;
+    DWORD Revision;
+
+    if (GetNamedSecurityInfoW((PWSTR)Path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                              NULL, NULL, NULL, NULL, &Descriptor) != ERROR_SUCCESS)
+        return FALSE;
+    GetSecurityDescriptorControl(Descriptor, &Control, &Revision);
+    LocalFree(Descriptor);
+    return !!(Control & SE_DACL_AUTO_INHERITED);
+}
+
 START_TEST(DaclProtection)
 {
-    WCHAR Temp[MAX_PATH], Root[MAX_PATH], File[MAX_PATH];
+    WCHAR Temp[MAX_PATH], Root[MAX_PATH], File[MAX_PATH], Dir[MAX_PATH], Child[MAX_PATH];
     BOOL Protected;
     ULONG Count, Inherited;
     DWORD Error;
@@ -114,6 +129,7 @@ START_TEST(DaclProtection)
     ReadDacl(File, &Protected, &Count, &Inherited);
     ok(Protected && Count == 1 && Inherited == 0, "protect: protected %d, %lu ACEs, %lu inherited\n",
        Protected, Count, Inherited);
+    ok(IsAutoInherited(File), "protect: SE_DACL_AUTO_INHERITED missing\n");
 
     /* No protection flag: the DACL stays protected, both when it grows and when it shrinks */
     Error = SetNamed(File, L"D:(A;;FA;;;BA)(A;;FR;;;BU)", DACL_SECURITY_INFORMATION);
@@ -121,6 +137,7 @@ START_TEST(DaclProtection)
     ReadDacl(File, &Protected, &Count, &Inherited);
     ok(Protected && Count == 2 && Inherited == 0, "grow: protected %d, %lu ACEs, %lu inherited\n",
        Protected, Count, Inherited);
+    ok(IsAutoInherited(File), "grow: SE_DACL_AUTO_INHERITED missing\n");
 
     Error = SetNamed(File, L"D:(A;;FA;;;BA)", DACL_SECURITY_INFORMATION);
     ok(Error == ERROR_SUCCESS, "shrink: %lu\n", Error);
@@ -140,6 +157,35 @@ START_TEST(DaclProtection)
     ReadDacl(File, &Protected, &Count, &Inherited);
     ok(!Protected && Inherited >= 1, "plain: protected %d, %lu inherited\n", Protected, Inherited);
 
+    /* A protected directory stays D:PAI, so what is created in it inherits with D:AI */
+    _snwprintf(Dir, ARRAYSIZE(Dir) - 1, L"%s\\d", Root);
+    Dir[ARRAYSIZE(Dir) - 1] = UNICODE_NULL;
+    _snwprintf(Child, ARRAYSIZE(Child) - 1, L"%s\\c.txt", Dir);
+    Child[ARRAYSIZE(Child) - 1] = UNICODE_NULL;
+    ok(CreateDirectoryW(Dir, NULL), "dir: %lu\n", GetLastError());
+    Error = SetNamed(Dir, L"D:(A;OICI;FA;;;BA)", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION);
+    ok(Error == ERROR_SUCCESS, "dir protect: %lu\n", Error);
+    ReadDacl(Dir, &Protected, &Count, &Inherited);
+    ok(Protected && Count == 1 && Inherited == 0, "dir protect: protected %d, %lu ACEs, %lu inherited\n",
+       Protected, Count, Inherited);
+    ok(IsAutoInherited(Dir), "dir protect: SE_DACL_AUTO_INHERITED missing\n");
+    CloseHandle(CreateFileW(Child, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+    ReadDacl(Child, &Protected, &Count, &Inherited);
+    ok(!Protected && Count == 1 && Inherited == 1, "dir child: protected %d, %lu ACEs, %lu inherited\n",
+       Protected, Count, Inherited);
+    ok(IsAutoInherited(Child), "dir child: SE_DACL_AUTO_INHERITED missing\n");
+
+    /* The owner of an empty protected DACL on a directory can still write it */
+    DeleteFileW(Child);
+    Error = SetNamed(Dir, L"D:", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION);
+    ok(Error == ERROR_SUCCESS, "dir empty: %lu\n", Error);
+    Error = SetNamed(Dir, L"D:(A;OICI;FA;;;WD)", DACL_SECURITY_INFORMATION);
+    ok(Error == ERROR_SUCCESS, "dir owner grant: %lu\n", Error);
+    ReadDacl(Dir, &Protected, &Count, &Inherited);
+    ok(Protected && Count == 1 && Inherited == 0, "dir owner grant: protected %d, %lu ACEs, %lu inherited\n",
+       Protected, Count, Inherited);
+
+    RemoveDirectoryW(Dir);
     DeleteFileW(File);
     RemoveDirectoryW(Root);
 }

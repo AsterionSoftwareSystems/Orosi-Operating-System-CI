@@ -1951,14 +1951,17 @@ EffView(IN PADV_DIALOG ad,
         ad->psi->lpVtbl->MapGeneric(ad->psi, NULL, &Flags, &Mask);
         Held = TRUE;
         Limited[0] = L'\0';
-        for (l = 0; l < nLimits; l++)
+        /* Windows lists the secondary sources (shares) before the object's own permissions */
+        for (l = 1; l <= nLimits; l++)
         {
-            if ((Limits[l].Granted & Mask) == Mask)
+            EFF_LIMIT *Limit = &Limits[l % nLimits];
+
+            if ((Limit->Granted & Mask) == Mask)
                 continue;
             Held = FALSE;
             if (Limited[0] != L'\0')
                 StringCchCatW(Limited, ARRAYSIZE(Limited), L", ");
-            StringCchCatW(Limited, ARRAYSIZE(Limited), Limits[l].Name);
+            StringCchCatW(Limited, ARRAYSIZE(Limited), Limit->Name);
         }
 
         li.mask = LVIF_IMAGE | LVIF_TEXT | LVIF_PARAM;

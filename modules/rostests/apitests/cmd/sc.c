@@ -151,7 +151,8 @@ static void TestFailureActions(SC_HANDLE hService)
     ok(s_Run.ExitCode < 0xC0000000, "single action token crashed\n");
 
     RunSc("qfailure " TEST_SERVICE);
-    ok(Has("QueryServiceConfig2 SUCCESS"), "qfailure: %s\n", s_Run.Text);
+    /* qfailure prints no [SC] banner; whether Win11 does is open in sc-host-golden */
+    ok(Has("SERVICE_NAME: " TEST_SERVICE) && Has("RESET_PERIOD"), "qfailure: %s\n", s_Run.Text);
 }
 
 static void TestQuery(void)

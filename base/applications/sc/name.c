@@ -59,7 +59,7 @@ BOOL GetDisplayName(LPCTSTR ServiceName)
         goto done;
     }
 
-    _tprintf(_T("[SC] GetServiceDisplayName SUCCESS  Name = %s\n"), pBuffer);
+    _tprintf(_T("[SC] GetServiceDisplayName SUCCESS\nName = %s\n"), pBuffer);
 
 done:
     if (bResult == FALSE)
@@ -124,7 +124,7 @@ BOOL GetKeyName(LPCTSTR ServiceName)
         goto done;
     }
 
-    _tprintf(_T("[SC] GetServiceKeyName SUCCESS  Name = %s\n"), pBuffer);
+    _tprintf(_T("[SC] GetServiceKeyName SUCCESS\nName = %s\n"), pBuffer);
 
 done:
     if (bResult == FALSE)

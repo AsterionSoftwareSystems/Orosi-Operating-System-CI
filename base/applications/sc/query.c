@@ -32,7 +32,10 @@ QueryService(LPCTSTR ServiceName)
                       ServiceName,
                       SERVICE_QUERY_STATUS);
     if (hSc == NULL)
+    {
+        _tprintf(_T("[SC] EnumQueryServicesStatus:OpenService FAILED %lu:\n\n"), GetLastError());
         goto fail;
+    }
 
     Ret = QueryServiceStatusEx(hSc,
                                SC_STATUS_PROCESS_INFO,
@@ -146,7 +149,16 @@ EnumServices(ENUM_SERVICE_STATUS_PROCESS **pServiceStatus,
     }
 
     /* On failure (ERROR_MORE_DATA included) the buffer is gone: report no services, not a stale count */
-    ReportLastError();
+    if (GetLastError() == ERROR_MORE_DATA)
+    {
+        _tprintf(_T("\n[SC] EnumServicesStatus: more data, need %lu bytes start resume at index %lu\n"),
+                 BytesNeeded, ResumeHandle);
+        g_ScLastError = ERROR_MORE_DATA;
+    }
+    else
+    {
+        ReportLastError();
+    }
     if (*pServiceStatus)
     {
         HeapFree(GetProcessHeap(), 0, *pServiceStatus);
@@ -247,10 +259,9 @@ ParseQueryArguments(
 
             if (TmpCount > 0)
             {
-                if (ParseDword(ServiceArgs[TmpIndex], &dwValue) && dwValue > 0)
-                {
+                dwValue = ParseNumber(ServiceArgs[TmpIndex]);
+                if (dwValue > 0)
                     *pdwBufferSize = dwValue;
-                }
 
                 TmpIndex++;
                 TmpCount--;
@@ -263,10 +274,9 @@ ParseQueryArguments(
 
             if (TmpCount > 0)
             {
-                if (ParseDword(ServiceArgs[TmpIndex], &dwValue) && dwValue > 0)
-                {
+                dwValue = ParseNumber(ServiceArgs[TmpIndex]);
+                if (dwValue > 0)
                     *pdwResumeIndex = dwValue;
-                }
 
                 TmpIndex++;
                 TmpCount--;

@@ -86,6 +86,7 @@ static void TestParseRejections(void)
         "/fw",
         "/t",
         "/t abc",
+        "/t \"\"",
         "/t 5x",
         "/t -5",
         "/t 315360001",
@@ -97,6 +98,7 @@ static void TestParseRejections(void)
         "/e",
         "/hybrid /s",
         "/s /t abc",
+        "/s /t \"\"",
         "-bogus",
     };
     OUTPUT Out;

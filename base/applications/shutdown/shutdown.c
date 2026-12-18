@@ -143,7 +143,8 @@ ParseArguments(struct CommandLineOptions* pOpts, int argc, WCHAR *argv[])
                     if (index+1 >= argc)
                         goto InvalidUsage;
                     value = wcstol(argv[index+1], &end, 10);
-                    if (*end != UNICODE_NULL || value < 0 || value > MAX_SHUTDOWN_TIMEOUT)
+                    if (end == argv[index+1] || *end != UNICODE_NULL ||
+                        value < 0 || value > MAX_SHUTDOWN_TIMEOUT)
                         goto InvalidUsage;
                     pOpts->shutdown_delay = (DWORD)value;
                     pOpts->timeout_specified = TRUE;

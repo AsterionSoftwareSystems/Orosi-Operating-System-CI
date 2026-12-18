@@ -68,8 +68,8 @@ typedef struct _ADV_DIALOG
     BOOL OwnerDirty;
     BOOL Changed;       /* something was written: the page reloads */
     WCHAR EffKey;       /* the Select a user mnemonic, lower case: a SysLink shows no & prefix */
-    PSID EffSid;        /* Effective Access principal, heap copy */
-    LPWSTR EffName;     /* LocalAlloc */
+    PSID EffSid;
+    LPWSTR EffName;
     HIMAGELIST hEffImages;
 } ADV_DIALOG, *PADV_DIALOG;
 
@@ -1670,7 +1670,6 @@ StubPageProc(IN HWND hDlg,
 
 /* EFFECTIVE ACCESS ***********************************************************/
 
-/* Two 16x16 marks, as Windows shows them: 0 = granted (green check), 1 = not granted (red cross) */
 static HIMAGELIST
 EffCreateMarks(VOID)
 {
@@ -1736,7 +1735,6 @@ EffShowPrincipal(IN PADV_DIALOG ad,
     HFONT hOld;
     INT Gap = 0;
 
-    /* "Users (PC\Users)  Select a user": the link follows the chosen name */
     SetWindowTextW(hName, Name);
     GetWindowRect(hName, &rcName);
     GetWindowRect(hLink, &rcLink);
@@ -1785,10 +1783,9 @@ EffPickedSid(IN IDsObjectPicker *pDsObjectPicker,
         ad->EffSid = Copy;
         AdvLookupName(ad, ad->EffSid, &ad->EffName, &Image);
     }
-    return FALSE; /* one principal */
+    return FALSE;
 }
 
-/* The rights authz grants the principal on the object as it is stored now */
 static HRESULT
 EffComputeGranted(IN PADV_DIALOG ad,
                   OUT ACCESS_MASK *Granted)
@@ -1826,7 +1823,7 @@ EffComputeGranted(IN PADV_DIALOG ad,
         if (!AuthzAccessCheck(0, Ctx, &Request, NULL, Sd, NULL, 0, &Reply, NULL))
             hr = HRESULT_FROM_WIN32(GetLastError());
         else if (Error != ERROR_SUCCESS)
-            *Granted = 0;     /* nothing granted: every row is limited */
+            *Granted = 0;
     }
 
     if (Ctx != NULL)
@@ -1837,7 +1834,6 @@ EffComputeGranted(IN PADV_DIALOG ad,
     return hr;
 }
 
-/* one row per advanced right: granted when the principal holds all of its bits */
 static VOID
 EffView(IN PADV_DIALOG ad,
         IN HWND hDlg)
@@ -1959,7 +1955,6 @@ EffectivePageProc(IN HWND hDlg,
                     SetWindowTextW(hLink, Link);
                 }
             }
-            /* the list appears with the first result, as on Windows */
             ShowWindow(hList, SW_HIDE);
             EffShowPrincipal(ad, hDlg);
             return TRUE;
@@ -2013,7 +2008,6 @@ AdvShowPage(IN PADV_DIALOG ad,
 static PADV_DIALOG AdvKeyDialog;
 static HHOOK AdvKeyHook;
 
-/* Ctrl+Tab / Ctrl+PgDn and Ctrl+Shift+Tab / Ctrl+PgUp switch tabs, as on a property sheet */
 static LRESULT CALLBACK
 AdvKeyFilter(IN INT Code,
              IN WPARAM wParam,

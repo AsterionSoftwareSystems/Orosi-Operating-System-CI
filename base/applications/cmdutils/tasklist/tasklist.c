@@ -893,12 +893,18 @@ static PSTRING_LIST GetColumnList(PTASK_INFO Task, COLUMN Column)
 static VOID PrintCsvField(PCWSTR String)
 {
     ConPuts(StdOut, L"\"");
-    for (; *String; String++)
+    while (*String)
     {
+        PCWSTR start = String;
+
+        while (*String && *String != L'"')
+            String++;
+        ConPrintf(StdOut, L"%.*s", (int)(String - start), start);
         if (*String == L'"')
+        {
             ConPuts(StdOut, L"\"\"");
-        else
-            ConPrintf(StdOut, L"%lc", *String);
+            String++;
+        }
     }
     ConPuts(StdOut, L"\"");
 }
@@ -1069,16 +1075,21 @@ static VOID PrintTask(PTASKLIST_OPTIONS Options, PTASK_INFO Task, const COLUMN *
                     ConPuts(StdOut, L"\"");
                     for (j = 0, Item = List->Buffer; j < List->Count; j++, Item = StringListNext(Item))
                     {
-                        PCWSTR ch;
+                        PCWSTR ch, start;
 
                         if (j)
                             ConPuts(StdOut, L",");
-                        for (ch = Item; *ch; ch++)
+                        for (ch = Item; *ch; )
                         {
+                            start = ch;
+                            while (*ch && *ch != L'"')
+                                ch++;
+                            ConPrintf(StdOut, L"%.*s", (int)(ch - start), start);
                             if (*ch == L'"')
+                            {
                                 ConPuts(StdOut, L"\"\"");
-                            else
-                                ConPrintf(StdOut, L"%lc", *ch);
+                                ch++;
+                            }
                         }
                     }
                     ConPuts(StdOut, L"\"");

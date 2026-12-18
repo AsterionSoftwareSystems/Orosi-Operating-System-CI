@@ -984,6 +984,39 @@ State.DefaultServerScope = 0;
     return 1;
 }
 
+static CHAR InitialServer[256];
+static CHAR InitialServerAddress[SERVER_ADDRESS_LENGTH];
+
+static BOOL SetDefaultServer( PCSTR Name )
+{
+    CHAR NewServer[256], NewAddress[SERVER_ADDRESS_LENGTH];
+
+    RtlZeroMemory( NewServer, sizeof(NewServer) );
+    RtlZeroMemory( NewAddress, sizeof(NewAddress) );
+    if( IsValidIP( (PCHAR)Name ) )
+    {
+        lstrcpynA( NewAddress, Name, sizeof(NewAddress) );
+        PerformInternalLookup( NewAddress, NewServer );
+    }
+    else
+    {
+        lstrcpynA( NewServer, Name, sizeof(NewServer) );
+        PerformInternalLookup( NewServer, NewAddress );
+    }
+
+    if( !NewAddress[0] )
+    {
+        _tprintf( _T("*** Can't find address for server %s\n"), Name );
+        return FALSE;
+    }
+
+    lstrcpynA( State.DefaultServer, NewServer, sizeof(State.DefaultServer) );
+    lstrcpynA( State.DefaultServerAddress, NewAddress, sizeof(State.DefaultServerAddress) );
+    _tprintf( _T("Default Server:  %s\n"), State.DefaultServer[0] ? State.DefaultServer : "UnKnown" );
+    _tprintf( _T("Address:  %s\n\n"), State.DefaultServerAddress );
+    return TRUE;
+}
+
 void InteractiveMode()
 {
     CHAR input_line[256];
@@ -996,6 +1029,8 @@ void InteractiveMode()
     DWORD dwValue;
     PSTR pszEnd, pszValue;
 
+    lstrcpynA( InitialServer, State.DefaultServer, sizeof(InitialServer) );
+    lstrcpynA( InitialServerAddress, State.DefaultServerAddress, sizeof(InitialServerAddress) );
     _tprintf( _T("Default Server:  %s\n"), State.DefaultServer );
     _tprintf( _T("Address:  %s\n\n"), State.DefaultServerAddress );
 
@@ -1265,11 +1300,29 @@ void InteractiveMode()
             }
             else if (!_stricmp(args_vector[0], "server"))
             {
-                _tprintf(_T("Command not implemented: server\n"));
+                if (dwArgCount < 2)
+                    _tprintf(_T("*** Server name required\n"));
+                else
+                    SetDefaultServer(args_vector[1]);
             }
             else if (!_stricmp(args_vector[0], "lserver"))
             {
-                _tprintf(_T("Command not implemented: lserver\n"));
+                if (dwArgCount < 2)
+                    _tprintf(_T("*** Server name required\n"));
+                else
+                {
+                    CHAR SavedServer[256], SavedAddress[SERVER_ADDRESS_LENGTH];
+
+                    lstrcpynA(SavedServer, State.DefaultServer, sizeof(SavedServer));
+                    lstrcpynA(SavedAddress, State.DefaultServerAddress, sizeof(SavedAddress));
+                    lstrcpynA(State.DefaultServer, InitialServer, sizeof(State.DefaultServer));
+                    lstrcpynA(State.DefaultServerAddress, InitialServerAddress, sizeof(State.DefaultServerAddress));
+                    if (!SetDefaultServer(args_vector[1]))
+                    {
+                        lstrcpynA(State.DefaultServer, SavedServer, sizeof(State.DefaultServer));
+                        lstrcpynA(State.DefaultServerAddress, SavedAddress, sizeof(State.DefaultServerAddress));
+                    }
+                }
             }
             else if (!_stricmp(args_vector[0], "finger"))
             {
@@ -1277,7 +1330,7 @@ void InteractiveMode()
             }
             else if (!_stricmp(args_vector[0], "root"))
             {
-                _tprintf(_T("Command not implemented: root\n"));
+                SetDefaultServer(State.root);
             }
             else if (!_stricmp(args_vector[0], "ls"))
             {

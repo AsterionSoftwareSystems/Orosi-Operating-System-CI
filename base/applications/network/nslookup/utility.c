@@ -74,7 +74,7 @@ BOOL SendRequest( PCHAR pInBuffer,
                 AddrLen );
     if( j == SOCKET_ERROR )
     {
-        switch( WSAGetLastError() )
+        if( State.debug ) switch( WSAGetLastError() )
         {
         case WSANOTINITIALISED:
             _tprintf( _T("sendto() failed with WSANOTINITIALIZED\n") );
@@ -166,7 +166,7 @@ BOOL SendRequest( PCHAR pInBuffer,
                       &SendAddrLen );
         if( j == SOCKET_ERROR )
         {
-            switch( WSAGetLastError() )
+            if( State.debug ) switch( WSAGetLastError() )
             {
             case WSANOTINITIALISED:
                 _tprintf( _T("recvfrom() failed with WSANOTINITIALIZED\n") );

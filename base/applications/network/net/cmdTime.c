@@ -51,6 +51,33 @@ ConfirmSetTime(
     return (szAnswer[0] == L'\n' || szAnswer[0] == L'y' || szAnswer[0] == L'Y');
 }
 
+static
+VOID
+PrintSyntaxToStdErr(VOID)
+{
+    ConPuts(StdErr, L"\n");
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 4381, LANG_USER_DEFAULT);
+    ConPuts(StdErr, L"\n");
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, GetModuleHandleW(NULL), MSG_TIME_SYNTAX, LANG_USER_DEFAULT);
+    ConPuts(StdErr, L"\n");
+}
+
+/* An option net time does not know: 3506 with the option in capitals, the syntax and the hint, exit code 1 */
+static
+INT
+UnknownOption(
+    PCWSTR Arg)
+{
+    WCHAR Upper[64];
+
+    StringCchCopyW(Upper, ARRAYSIZE(Upper), Arg);
+    _wcsupr(Upper);
+    ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3506, LANG_USER_DEFAULT, Upper);
+    PrintSyntaxToStdErr();
+    PrintHelpMsgHint(3506);
+    return 1;
+}
+
 INT
 cmdTime(
     INT argc,
@@ -75,7 +102,7 @@ cmdTime(
             ConPuts(StdOut, L"\n");
             PrintNetMessage(MSG_TIME_SYNTAX);
             PrintNetMessage(MSG_TIME_HELP);
-            return 1;
+            return 0;
         }
         else if (_wcsicmp(argv[i], L"/set") == 0)
             bSet = TRUE;
@@ -85,10 +112,19 @@ cmdTime(
             bDomain = TRUE;
         else if (argv[i][0] == BS && argv[i][1] == BS && argv[i][2] != UNICODE_NULL && pszServer == NULL)
             pszServer = argv[i];
+        else if (_wcsnicmp(argv[i], L"/querysntp", 10) == 0 || _wcsnicmp(argv[i], L"/setsntp", 8) == 0)
+        {
+            ConPuts(StdErr, L"This option of NET TIME is not implemented yet.\n");
+            return 1;
+        }
+        else if (argv[i][0] == L'/')
+        {
+            return UnknownOption(argv[i]);
+        }
         else
         {
-            /* /querysntp, /setsntp and unknown switches */
-            ConPuts(StdErr, L"This option of NET TIME is not implemented yet.\n");
+            /* Not a computer name: the syntax alone, exit code 1 (Windows 11) */
+            PrintSyntaxToStdErr();
             return 1;
         }
     }

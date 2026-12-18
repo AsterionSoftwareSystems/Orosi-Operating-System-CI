@@ -213,7 +213,7 @@ ApphelpCheckRunAppEx(
         *SdbQueryAppCompatDataSize = sizeof(*result);
 
 
-    hsdb = SdbInitDatabase(HID_DOS_PATHS | SDB_DATABASE_MAIN_SHIM, NULL);
+    hsdb = SdbpOpenRegisteredShimDatabases(NULL);
     if (hsdb)
     {
         BOOL FoundMatch = SdbGetMatchingExe(hsdb, ApplicationName, NULL, Environment, 0, result);

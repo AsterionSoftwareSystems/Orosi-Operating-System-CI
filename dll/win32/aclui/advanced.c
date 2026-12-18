@@ -1787,26 +1787,19 @@ EffPickedSid(IN IDsObjectPicker *pDsObjectPicker,
 }
 
 static HRESULT
-EffComputeGranted(IN PADV_DIALOG ad,
-                  OUT ACCESS_MASK *Granted)
+EffCheckSd(IN PADV_DIALOG ad,
+           IN PSECURITY_DESCRIPTOR Sd,
+           OUT ACCESS_MASK *Granted)
 {
-    PSECURITY_DESCRIPTOR Sd = NULL;
     AUTHZ_RESOURCE_MANAGER_HANDLE ResMan = NULL;
     AUTHZ_CLIENT_CONTEXT_HANDLE Ctx = NULL;
     AUTHZ_ACCESS_REQUEST Request;
     AUTHZ_ACCESS_REPLY Reply;
     DWORD Error = ERROR_SUCCESS;
     LUID ZeroLuid = { 0, 0 };
-    HRESULT hr;
+    HRESULT hr = S_OK;
 
     *Granted = 0;
-    hr = ad->psi->lpVtbl->GetSecurity(ad->psi,
-                                      OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
-                                      DACL_SECURITY_INFORMATION,
-                                      &Sd, FALSE);
-    if (FAILED(hr))
-        return hr;
-
     if (!AuthzInitializeResourceManager(AUTHZ_RM_FLAG_NO_AUDIT, NULL, NULL, NULL, NULL, &ResMan) ||
         !AuthzInitializeContextFromSid(0, ad->EffSid, ResMan, NULL, ZeroLuid, NULL, &Ctx))
     {
@@ -1830,8 +1823,95 @@ EffComputeGranted(IN PADV_DIALOG ad,
         AuthzFreeContext(Ctx);
     if (ResMan != NULL)
         AuthzFreeResourceManager(ResMan);
+    return hr;
+}
+
+static HRESULT
+EffComputeGranted(IN PADV_DIALOG ad,
+                  OUT ACCESS_MASK *Granted)
+{
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    HRESULT hr;
+
+    *Granted = 0;
+    hr = ad->psi->lpVtbl->GetSecurity(ad->psi,
+                                      OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                      DACL_SECURITY_INFORMATION,
+                                      &Sd, FALSE);
+    if (FAILED(hr))
+        return hr;
+    hr = EffCheckSd(ad, Sd, Granted);
     LocalFree((HLOCAL)Sd);
     return hr;
+}
+
+#define EFF_MAX_LIMITS 8
+
+/* One source that can limit access: the object itself or a secondary object (e.g. a share). */
+typedef struct _EFF_LIMIT
+{
+    WCHAR Name[64];
+    ACCESS_MASK Granted;
+} EFF_LIMIT;
+
+/* A provider's share SD: self-relative, every offset inside cbData. */
+static BOOL
+EffValidShareSd(IN PSECURITY_OBJECT Obj)
+{
+    return Obj->pData != NULL && Obj->cbData >= sizeof(SECURITY_DESCRIPTOR_RELATIVE) &&
+           (((PISECURITY_DESCRIPTOR_RELATIVE)Obj->pData)->Control & SE_SELF_RELATIVE) &&
+           RtlValidRelativeSecurityDescriptor(Obj->pData, Obj->cbData, 0);
+}
+
+/* The object's own limit first, then each share the provider reports through ISecurityInformation4.
+   The caller owns what GetSecondarySecurity returns and frees it with LocalFree. */
+static ULONG
+EffCollectLimits(IN PADV_DIALOG ad,
+                 IN ACCESS_MASK ObjectGranted,
+                 OUT EFF_LIMIT *Limits)
+{
+    ISecurityInformation4 *psi4 = NULL;
+    PSECURITY_OBJECT Objects = NULL;
+    ULONG Count = 0, i, n = 1;
+
+    AdvLoadString(IDS_EFF_LIMITED_OBJECT, Limits[0].Name, ARRAYSIZE(Limits[0].Name));
+    Limits[0].Granted = ObjectGranted;
+
+    if (FAILED(ad->psi->lpVtbl->QueryInterface(ad->psi, &IID_ISecurityInformation4, (PVOID *)&psi4)))
+        return n;
+    if (SUCCEEDED(psi4->lpVtbl->GetSecondarySecurity(psi4, &Objects, &Count)) && Objects != NULL)
+    {
+        for (i = 0; i < Count; i++)
+        {
+            PSECURITY_OBJECT Obj = &Objects[i];
+
+            if (Obj->Id == SECURITY_OBJECT_ID_OBJECT_SD)
+            {
+                if (Obj->pwszName != NULL && Obj->pwszName[0] != L'\0')
+                    StringCchCopyW(Limits[0].Name, ARRAYSIZE(Limits[0].Name), Obj->pwszName);
+            }
+            else if (Obj->Id == SECURITY_OBJECT_ID_SHARE && n < EFF_MAX_LIMITS && EffValidShareSd(Obj) &&
+                     SUCCEEDED(EffCheckSd(ad, (PSECURITY_DESCRIPTOR)Obj->pData, &Limits[n].Granted)))
+            {
+                if (Obj->pwszName != NULL && Obj->pwszName[0] != L'\0')
+                    StringCchCopyW(Limits[n].Name, ARRAYSIZE(Limits[n].Name), Obj->pwszName);
+                else
+                    AdvLoadString(IDS_EFF_LIMITED_SHARE, Limits[n].Name, ARRAYSIZE(Limits[n].Name));
+                n++;
+            }
+        }
+        for (i = 0; i < Count; i++)
+        {
+            LocalFree(Objects[i].pwszName);
+            if (Objects[i].cbData)
+                LocalFree(Objects[i].pData);
+            if (Objects[i].cbData2)
+                LocalFree(Objects[i].pData2);
+        }
+        LocalFree(Objects);
+    }
+    psi4->lpVtbl->Release(psi4);
+    return n;
 }
 
 static VOID
@@ -1839,10 +1919,11 @@ EffView(IN PADV_DIALOG ad,
         IN HWND hDlg)
 {
     HWND hList = GetDlgItem(hDlg, IDC_EFF_LIST);
-    WCHAR Buffer[256], Limited[128];
+    WCHAR Buffer[256], Limited[EFF_MAX_LIMITS * 66];
+    EFF_LIMIT Limits[EFF_MAX_LIMITS];
     ACCESS_MASK Granted;
     LVITEMW li;
-    ULONG i;
+    ULONG i, l, nLimits;
     INT Index = 0;
     HRESULT hr;
 
@@ -1855,7 +1936,7 @@ EffView(IN PADV_DIALOG ad,
         return;
     }
 
-    AdvLoadString(IDS_EFF_LIMITED_OBJECT, Limited, ARRAYSIZE(Limited));
+    nLimits = EffCollectLimits(ad, Granted, Limits);
     (void)ListView_DeleteAllItems(hList);
     ZeroMemory(&li, sizeof(li));
     for (i = 0; i < ad->nAccess; i++)
@@ -1868,7 +1949,17 @@ EffView(IN PADV_DIALOG ad,
         if (!(Access->dwFlags & SI_ACCESS_SPECIFIC) || Access->mask == 0)
             continue;
         ad->psi->lpVtbl->MapGeneric(ad->psi, NULL, &Flags, &Mask);
-        Held = (Granted & Mask) == Mask;
+        Held = TRUE;
+        Limited[0] = L'\0';
+        for (l = 0; l < nLimits; l++)
+        {
+            if ((Limits[l].Granted & Mask) == Mask)
+                continue;
+            Held = FALSE;
+            if (Limited[0] != L'\0')
+                StringCchCatW(Limited, ARRAYSIZE(Limited), L", ");
+            StringCchCatW(Limited, ARRAYSIZE(Limited), Limits[l].Name);
+        }
 
         li.mask = LVIF_IMAGE | LVIF_TEXT | LVIF_PARAM;
         li.iItem = Index++;

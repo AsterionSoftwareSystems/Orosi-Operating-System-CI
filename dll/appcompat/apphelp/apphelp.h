@@ -82,6 +82,8 @@ typedef struct tagSDBQUERYRESULT {
     GUID   rgGuidDB[SDB_MAX_SDBS];
 } SDBQUERYRESULT, *PSDBQUERYRESULT;
 
+BOOL SdbpVerifyQueryResultDatabases(HSDB hsdb, PSDBQUERYRESULT result);
+
 
 #define DB_INFO_FLAGS_VALID_GUID    1
 

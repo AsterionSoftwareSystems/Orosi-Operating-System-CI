@@ -133,10 +133,13 @@ static VOID TestGetInfo(VOID)
     ok(status == NERR_NetNameNotFound, "GetInfo(missing): %lu\n", status);
 }
 
-/* A share security descriptor is checked within the size the caller gives (SetInfo 1501, Add 502) */
+/* netapi32 fills in the descriptor length itself (the reserved member must be zero, as on Windows), so the
+ * size a caller puts there never reaches srvsvc; the server's own size check is for direct RPC clients. */
 static VOID TestSecurityDescriptors(LPWSTR path)
 {
     PSECURITY_DESCRIPTOR sd = NULL;
+    SECURITY_DESCRIPTOR absolute, invalid;
+    ACL acl;
     SHARE_INFO_1501 info1501;
     SHARE_INFO_502 add502 = {0};
     ULONG len = 0;
@@ -149,18 +152,30 @@ static VOID TestSecurityDescriptors(LPWSTR path)
         return;
     }
 
-    info1501.shi1501_reserved = len;
+    info1501.shi1501_reserved = 0;
     info1501.shi1501_security_descriptor = sd;
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
     ok(status == NERR_Success, "SetInfo(1501): %lu\n", status);
 
-    /* the owner, group and DACL lie past a size cut in half */
+    /* the caller's size is ignored: a short one does not truncate the descriptor */
     info1501.shi1501_reserved = len / 2;
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
-    ok(status == ERROR_INVALID_SECURITY_DESCR, "SetInfo(1501) with a short size: %lu\n", status);
-    info1501.shi1501_reserved = 8;
+    ok(status == NERR_Success, "SetInfo(1501) with a caller size: %lu\n", status);
+
+    /* an absolute descriptor is converted to the self-relative form */
+    ok(InitializeAcl(&acl, sizeof(acl), ACL_REVISION), "InitializeAcl: %lu\n", GetLastError());
+    ok(InitializeSecurityDescriptor(&absolute, SECURITY_DESCRIPTOR_REVISION), "InitializeSecurityDescriptor\n");
+    ok(SetSecurityDescriptorDacl(&absolute, TRUE, &acl, FALSE), "SetSecurityDescriptorDacl: %lu\n", GetLastError());
+    info1501.shi1501_reserved = 0;
+    info1501.shi1501_security_descriptor = &absolute;
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
-    ok(status == ERROR_INVALID_SECURITY_DESCR, "SetInfo(1501) shorter than the header: %lu\n", status);
+    ok(status == NERR_Success, "SetInfo(1501) with an absolute descriptor: %lu\n", status);
+
+    /* a descriptor that is not valid never leaves the client */
+    memset(&invalid, 0, sizeof(invalid));
+    info1501.shi1501_security_descriptor = &invalid;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == ERROR_INVALID_SECURITY_DESCR, "SetInfo(1501) with an invalid descriptor: %lu\n", status);
 
     add502.shi502_netname = TEST_SHARE L"2";
     add502.shi502_type = STYPE_DISKTREE;
@@ -170,10 +185,10 @@ static VOID TestSecurityDescriptors(LPWSTR path)
     add502.shi502_reserved = len / 2;
     add502.shi502_security_descriptor = sd;
     status = NetShareAdd(NULL, 502, (LPBYTE)&add502, &parm_err);
-    ok(status == ERROR_INVALID_SECURITY_DESCR, "Add(502) with a short size: %lu\n", status);
+    ok(status == NERR_Success, "Add(502) with a caller size: %lu\n", status);
     if (status == NERR_Success) NetShareDel(NULL, TEST_SHARE L"2", 0);
 
-    add502.shi502_reserved = len;
+    add502.shi502_reserved = 0;
     status = NetShareAdd(NULL, 502, (LPBYTE)&add502, &parm_err);
     ok(status == NERR_Success, "Add(502): %lu\n", status);
     if (status == NERR_Success) NetShareDel(NULL, TEST_SHARE L"2", 0);

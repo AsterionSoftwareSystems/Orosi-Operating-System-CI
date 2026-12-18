@@ -15,6 +15,22 @@ WINE_DEFAULT_DEBUG_CHANNEL(netapi32);
 
 /* FUNCTIONS *****************************************************************/
 
+/* This computer by any of its names: the pipe is then local, there is no SMB to cross */
+static BOOL
+IsLocalServerName(LPCWSTR pszName)
+{
+    WCHAR szComputer[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD cch = ARRAYSIZE(szComputer);
+
+    if (pszName == NULL)
+        return FALSE;
+    while (*pszName == L'\\')
+        pszName++;
+    if (!_wcsicmp(pszName, L"localhost") || !wcscmp(pszName, L".") || !wcscmp(pszName, L"127.0.0.1"))
+        return TRUE;
+    return GetComputerNameW(szComputer, &cch) && !_wcsicmp(pszName, szComputer);
+}
+
 handle_t __RPC_USER
 SRVSVC_HANDLE_bind(SRVSVC_HANDLE pszSystemName)
 {
@@ -23,6 +39,9 @@ SRVSVC_HANDLE_bind(SRVSVC_HANDLE pszSystemName)
     RPC_STATUS status;
 
     TRACE("SRVSVC_HANDLE_bind() called\n");
+
+    if (IsLocalServerName(pszSystemName))
+        pszSystemName = NULL;
 
     status = RpcStringBindingComposeW(NULL,
                                       L"ncacn_np",

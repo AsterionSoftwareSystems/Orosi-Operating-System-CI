@@ -27,7 +27,7 @@
 #include "netstat.h"
 #include "resource.h"
 
-enum ProtoType {IP, TCP, UDP, ICMP, TCPV6, UDPV6} Protocol;
+enum ProtoType {IP, TCP, UDP, ICMP, TCPV6, UDPV6, NOPROTO} Protocol;
 DWORD Interval; /* time to pause between printing output */
 
 /* TCP endpoint states */
@@ -110,7 +110,10 @@ BOOL ParseCmdline(int argc, wchar_t* argv[])
                     case L'p':
                         bDoShowProtoCons = TRUE;
                         if (i+1 >= argc)
-                            goto StopParsingAndShowUsageHelp;
+                        {
+                            Protocol = NOPROTO;
+                            break;
+                        }
 
                         Proto = argv[i+1];
                         if (!_wcsicmp(L"IP", Proto))
@@ -245,6 +248,17 @@ BOOL DisplayOutput(VOID)
             case UDPV6:
                 DisplayTableHeader();
                 return (bDoShowAllCons ? ShowUdp6Table() : TRUE);
+            case NOPROTO:
+                if (bDoShowProtoStats)
+                {
+                    ShowIpStatistics();
+                    ShowIcmpStatistics();
+                    ShowIcmp6Statistics();
+                    ShowTcpStatistics();
+                    ShowUdpStatistics();
+                }
+                DisplayTableHeader();
+                return TRUE;
             default:
                 break;
         }

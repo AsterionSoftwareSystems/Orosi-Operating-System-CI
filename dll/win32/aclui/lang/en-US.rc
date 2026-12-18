@@ -89,7 +89,8 @@ IDD_ADV_EFFECTIVE DIALOGEX 0, 0, 400, 200
 STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    LTEXT "Effective Access allows you to view the effective permissions for a user, group, or device account. If the account is a member of a domain, you can also evaluate the impact of potential additions to the security token for the account. When you evaluate the impact of adding a group, any group that the intended group is a member of must be added separately.", IDC_EFF_INTRO, 6, 6, 388, 42
+    CONTROL "", IDC_EFF_REMOTE, "Static", SS_OWNERDRAW | NOT WS_VISIBLE, 6, 6, 388, 24
+    LTEXT "", IDC_EFF_INTRO, 6, 6, 388, 42
     LTEXT "User/ Group:", IDC_EFF_LABEL, 6, 52, 50, 8
     LTEXT "", IDC_EFF_NAME, 60, 52, 0, 8, SS_NOPREFIX
     CONTROL "<a>Select a &user</a>", IDC_EFF_SELECT, "SysLink", WS_TABSTOP, 60, 52, 200, 8
@@ -185,6 +186,8 @@ BEGIN
     IDS_SHR_CHANGE "Change"
     IDS_SHR_READ "Read"
     IDS_EFF_FAILED "The effective access could not be computed.\n\n%1"
+    IDS_EFF_INTRO "Effective Access allows you to view the effective permissions for a user, group, or device account. If the account is a member of a domain, you can also evaluate the impact of potential additions to the security token for the account. When you evaluate the impact of adding a group, any group that the intended group is a member of must be added separately."
+    IDS_EFF_REMOTE "The effective access rights shown are based on group membership on this computer. For more accurate results, calculate effective access rights on the target server."
     IDS_ACL_TOO_LARGE "The changes you made created an access control list that is larger than the maximum size. Remove about %1 access control entries so the changes can be saved."
     IDS_ADV_APPLIES_0 "This folder only"
     1091 "This folder, subfolders and files"

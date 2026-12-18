@@ -84,6 +84,7 @@ typedef struct _ADV_DIALOG
     PSID EffSid;
     LPWSTR EffName;
     HIMAGELIST hEffImages;
+    BOOL EffRemoteShown;
     PSECURITY_DESCRIPTOR ShareSd;   /* LocalAlloc copy of the share's, for the Share tab */
 } ADV_DIALOG, *PADV_DIALOG;
 
@@ -2114,6 +2115,81 @@ SharePageProc(IN HWND hDlg,
     return FALSE;
 }
 
+/* a share path counts as remote even when the share is on this computer, as on Windows */
+static BOOL
+EffIsRemote(IN PADV_DIALOG ad)
+{
+    WCHAR Location[MAX_PATH], Local[MAX_COMPUTERNAME_LENGTH + 1];
+    DWORD Size = ARRAYSIZE(Local);
+    LPCWSTR Server = ad->sp->ObjectInfo.pszServerName;
+
+    ShrLocation(ad, Location, ARRAYSIZE(Location));
+    if (Location[0] != L'\0')
+        return TRUE;
+    if (Server == NULL || Server[0] == L'\0')
+        return FALSE;
+    while (*Server == L'\\')
+        Server++;
+    return !GetComputerNameW(Local, &Size) || _wcsicmp(Server, Local) != 0;
+}
+
+static VOID
+EffDrawRemote(IN LPDRAWITEMSTRUCT dis)
+{
+    INT cx = GetSystemMetrics(SM_CXSMICON), cy = GetSystemMetrics(SM_CYSMICON), Pad = cx / 2;
+    /* a system icon loads only as a shared one; DrawIconEx scales it to the small size */
+    HICON hIcon = LoadIconW(NULL, (LPCWSTR)IDI_INFORMATION);
+    HFONT hOld = SelectObject(dis->hDC, (HFONT)SendMessageW(dis->hwndItem, WM_GETFONT, 0, 0));
+    RECT rc = dis->rcItem;
+    WCHAR Text[512];
+
+    FillRect(dis->hDC, &rc, GetSysColorBrush(COLOR_INFOBK));
+    FrameRect(dis->hDC, &rc, GetSysColorBrush(COLOR_BTNSHADOW));
+    if (hIcon != NULL)
+    {
+        DrawIconEx(dis->hDC, rc.left + Pad, rc.top + Pad, hIcon, cx, cy, 0, NULL, DI_NORMAL);
+    }
+    rc.left += 2 * Pad + cx;
+    rc.right -= Pad;
+    rc.top += Pad;
+    SetBkMode(dis->hDC, TRANSPARENT);
+    SetTextColor(dis->hDC, GetSysColor(COLOR_INFOTEXT));
+    DrawTextW(dis->hDC, AdvLoadString(IDS_EFF_REMOTE, Text, ARRAYSIZE(Text)), -1, &rc, DT_WORDBREAK | DT_NOPREFIX);
+    SelectObject(dis->hDC, hOld);
+}
+
+/* the info bar takes the top of the page; everything else moves down under it */
+static VOID
+EffShowRemote(IN PADV_DIALOG ad,
+              IN HWND hDlg)
+{
+    HWND hBar = GetDlgItem(hDlg, IDC_EFF_REMOTE), hChild;
+    RECT rcBar, rc;
+    INT Delta;
+
+    if (ad->EffRemoteShown || hBar == NULL || !EffIsRemote(ad))
+        return;
+    ad->EffRemoteShown = TRUE;
+    GetWindowRect(hBar, &rcBar);
+    SetRect(&rc, 0, 0, 0, 6);
+    MapDialogRect(hDlg, &rc);
+    Delta = rcBar.bottom - rcBar.top + rc.bottom;
+    for (hChild = GetWindow(hDlg, GW_CHILD); hChild != NULL; hChild = GetWindow(hChild, GW_HWNDNEXT))
+    {
+        if (hChild == hBar)
+            continue;
+        GetWindowRect(hChild, &rc);
+        MapWindowPoints(HWND_DESKTOP, hDlg, (LPPOINT)&rc, 2);
+        if (GetDlgCtrlID(hChild) == IDC_EFF_LIST)
+            SetWindowPos(hChild, NULL, rc.left, rc.top + Delta, rc.right - rc.left, max(rc.bottom - rc.top - Delta, 0),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        else
+            SetWindowPos(hChild, NULL, rc.left, rc.top + Delta, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    ShowWindow(hBar, SW_SHOW);
+    InvalidateRect(hDlg, NULL, TRUE);
+}
+
 static VOID
 EffView(IN PADV_DIALOG ad,
         IN HWND hDlg)
@@ -2175,6 +2251,7 @@ EffView(IN PADV_DIALOG ad,
                              (LPWSTR)AdvAccessDisplayName(ad, Access, Buffer, ARRAYSIZE(Buffer)));
         ListView_SetItemText(hList, li.iItem, 2, Held ? L"" : Limited);
     }
+    EffShowRemote(ad, hDlg);
     ShowWindow(hList, SW_SHOW);
 }
 
@@ -2222,6 +2299,12 @@ EffectivePageProc(IN HWND hDlg,
             SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)ad);
             EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
 
+            /* from the string table: the dialog-template copy came out cut at 255 characters */
+            {
+                WCHAR Intro[512];
+                SetDlgItemTextW(hDlg, IDC_EFF_INTRO, AdvLoadString(IDS_EFF_INTRO, Intro, ARRAYSIZE(Intro)));
+            }
+
             ad->hEffImages = EffCreateMarks();
             ListView_SetExtendedListViewStyle(hList, LVS_EX_FULLROWSELECT);
             if (ad->hEffImages != NULL)
@@ -2265,6 +2348,14 @@ EffectivePageProc(IN HWND hDlg,
             }
             break;
         }
+
+        case WM_DRAWITEM:
+            if (wParam == IDC_EFF_REMOTE)
+            {
+                EffDrawRemote((LPDRAWITEMSTRUCT)lParam);
+                return TRUE;
+            }
+            break;
 
         case WM_COMMAND:
             if (LOWORD(wParam) == IDC_EFF_VIEW && HIWORD(wParam) == BN_CLICKED)

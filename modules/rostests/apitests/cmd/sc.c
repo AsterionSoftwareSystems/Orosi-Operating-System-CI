@@ -27,7 +27,7 @@ static BOOL RunSc(const char *Args)
     PROCESS_INFORMATION pi;
     HANDLE hRead, hWrite;
     char CommandLine[1024];
-    DWORD Size = 0, Read;
+    DWORD Size = 0, Read, Waited;
 
     memset(&s_Run, 0, sizeof(s_Run));
     if (!CreatePipe(&hRead, &hWrite, &sa, 0))
@@ -40,7 +40,7 @@ static BOOL RunSc(const char *Args)
 
     _snprintf(CommandLine, sizeof(CommandLine) - 1, "sc.exe %s", Args);
     CommandLine[sizeof(CommandLine) - 1] = 0;
-    if (!CreateProcessA(NULL, CommandLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
+    if (!CreateProcessA(NULL, CommandLine, NULL, NULL, TRUE, DETACHED_PROCESS, NULL, NULL, &si, &pi))
     {
         ok(0, "CreateProcessA(%s) failed with %lu\n", CommandLine, GetLastError());
         CloseHandle(hRead);
@@ -48,11 +48,37 @@ static BOOL RunSc(const char *Args)
         return FALSE;
     }
     CloseHandle(hWrite);
-    while (Size < sizeof(s_Run.Text) - 1 &&
-           ReadFile(hRead, s_Run.Text + Size, (DWORD)(sizeof(s_Run.Text) - 1 - Size), &Read, NULL) && Read)
-        Size += Read;
+    /* Poll so a hung sc.exe is killed and named instead of hanging the test; keep draining a full buffer */
+    for (Waited = 0;;)
+    {
+        char Discard[4096];
+        DWORD Room = (DWORD)(sizeof(s_Run.Text) - 1 - Size), Available = 0;
+        BOOL Exited;
+
+        if (PeekNamedPipe(hRead, NULL, 0, NULL, &Available, NULL) && Available)
+        {
+            if (Room != 0)
+            {
+                if (!ReadFile(hRead, s_Run.Text + Size, min(Room, Available), &Read, NULL))
+                    break;
+                Size += Read;
+            }
+            else if (!ReadFile(hRead, Discard, min((DWORD)sizeof(Discard), Available), &Read, NULL))
+                break;
+            continue;
+        }
+        Exited = WaitForSingleObject(pi.hProcess, 50) == WAIT_OBJECT_0;
+        if (Exited && (!PeekNamedPipe(hRead, NULL, 0, NULL, &Available, NULL) || !Available))
+            break;
+        if (!Exited && (Waited += 50) >= 30000)
+        {
+            ok(0, "sc %s did not exit within 30 s; output so far: %.300s\n", Args, s_Run.Text);
+            TerminateProcess(pi.hProcess, 0xDEAD);
+            WaitForSingleObject(pi.hProcess, 5000);
+            break;
+        }
+    }
     CloseHandle(hRead);
-    WaitForSingleObject(pi.hProcess, 30000);
     GetExitCodeProcess(pi.hProcess, &s_Run.ExitCode);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);

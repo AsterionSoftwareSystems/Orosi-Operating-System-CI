@@ -149,6 +149,7 @@ BEGIN
     IDS_ADV_RESET_CONFIRM "This will replace explicitly defined permissions on all descendants of this object with inheritable permissions from %1.\n\nDo you wish to continue?"
     IDS_ADV_SECURITY_TITLE "Security"
     IDS_ADV_RELOAD_FAILED "The changes were saved, but the permissions could not be read again, so they are shown as before and can no longer be changed here. Close this window and open it again.\n\n%1"
+    IDS_ACL_TOO_LARGE "The changes you made created an access control list that is larger than the maximum size. Remove about %1 access control entries so the changes can be saved."
     IDS_ADV_APPLIES_0 "This folder only"
     1091 "This folder, subfolders and files"
     1092 "This folder and subfolders"

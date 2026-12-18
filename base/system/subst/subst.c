@@ -315,7 +315,12 @@ int wmain(int argc, WCHAR* argv[])
     {
         if (argc >= 2)
         {
-            ConResPrintf(StdErr, IDS_INVALID_PARAMETER, argv[1]);
+            /* Win11 echoes the offending argument upper-cased as "Invalid parameter" */
+            WCHAR szArg[MAX_PATH];
+            wcsncpy(szArg, argv[1], ARRAYSIZE(szArg) - 1);
+            szArg[ARRAYSIZE(szArg) - 1] = UNICODE_NULL;
+            _wcsupr(szArg);
+            ConResPrintf(StdErr, IDS_INVALID_PARAMETER2, szArg);
             return 1;
         }
         DumpSubstedDrives();

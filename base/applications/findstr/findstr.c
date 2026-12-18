@@ -48,6 +48,7 @@ typedef struct _SEARCH_PATTERN
     BOOL AnchorEnd;
     PSEARCH_TOKEN Tokens;
     SIZE_T TokenCount;
+    SIZE_T RepeatCount;
 } SEARCH_PATTERN, *PSEARCH_PATTERN;
 
 typedef struct _LINE_BUFFER
@@ -65,7 +66,23 @@ static SIZE_T PatternCount, PatternCapacity;
 static PSTR *Specs;
 static SIZE_T SpecCount, SpecCapacity;
 static LINE_BUFFER LineBuffer, FoldedBuffer;
+static PUCHAR MemoBits;
+static SIZE_T MemoBytes;
 static BOOL ErrorOccurred;
+
+/* A pattern with more starred tokens than this is refused; it bounds recursion depth. */
+#define MAX_REPEAT_TOKENS 2048
+/* Failure memo larger than this many bits is skipped (the match still runs, unmemoized). */
+#define MAX_MEMO_BITS ((SIZE_T)1 << 28)
+
+typedef struct _MATCH_CONTEXT
+{
+    const SEARCH_PATTERN *Pattern;
+    PCSTR Line;
+    SIZE_T Length;
+    BOOL AnchorEnd;
+    PUCHAR Failed;
+} MATCH_CONTEXT;
 
 typedef enum _READ_STATUS
 {
@@ -477,6 +494,8 @@ CompilePattern(
             Pattern->Tokens[Count - 1].Type != TokenWordEnd)
         {
             Pattern->Tokens[Count - 1].Repeat = TRUE;
+            if (++Pattern->RepeatCount > MAX_REPEAT_TOKENS)
+                return FALSE;
             Text++;
             continue;
         }
@@ -549,57 +568,101 @@ TokenMatchesChar(
 
 static BOOL
 MatchTokens(
-    _In_ const SEARCH_PATTERN *Pattern,
+    _In_ const MATCH_CONTEXT *Context,
     _In_ SIZE_T Index,
-    _In_reads_(Length) PCSTR Line,
-    _In_ SIZE_T Length,
-    _In_ SIZE_T Position,
-    _In_ BOOL AnchorEnd)
+    _In_ SIZE_T Position)
 {
+    const SEARCH_PATTERN *Pattern = Context->Pattern;
+    PCSTR Line = Context->Line;
+    SIZE_T Length = Context->Length;
     const SEARCH_TOKEN *Token;
-    SIZE_T Last;
+    SIZE_T Last, Bit;
 
-    if (Index == Pattern->TokenCount)
-        return !AnchorEnd || Position == Length;
-
-    Token = &Pattern->Tokens[Index];
-    if (Token->Type == TokenWordStart)
+    for (;;)
     {
-        if (Position < Length && IsWordChar((UCHAR)Line[Position]) &&
-            (Position == 0 || !IsWordChar((UCHAR)Line[Position - 1])))
+        if (Index == Pattern->TokenCount)
+            return !Context->AnchorEnd || Position == Length;
+
+        Token = &Pattern->Tokens[Index];
+        if (Token->Type == TokenWordStart)
         {
-            return MatchTokens(Pattern, Index + 1, Line, Length, Position, AnchorEnd);
+            if (Position < Length && IsWordChar((UCHAR)Line[Position]) &&
+                (Position == 0 || !IsWordChar((UCHAR)Line[Position - 1])))
+            {
+                Index++;
+                continue;
+            }
+            return FALSE;
         }
-        return FALSE;
-    }
-    if (Token->Type == TokenWordEnd)
-    {
-        if (Position > 0 && IsWordChar((UCHAR)Line[Position - 1]) &&
-            (Position == Length || !IsWordChar((UCHAR)Line[Position])))
+        if (Token->Type == TokenWordEnd)
         {
-            return MatchTokens(Pattern, Index + 1, Line, Length, Position, AnchorEnd);
+            if (Position > 0 && IsWordChar((UCHAR)Line[Position - 1]) &&
+                (Position == Length || !IsWordChar((UCHAR)Line[Position])))
+            {
+                Index++;
+                continue;
+            }
+            return FALSE;
         }
-        return FALSE;
+        if (!Token->Repeat)
+        {
+            if (Position < Length && TokenMatchesChar(Token, (UCHAR)Line[Position]))
+            {
+                Index++;
+                Position++;
+                continue;
+            }
+            return FALSE;
+        }
+        break;
     }
 
-    if (!Token->Repeat)
-    {
-        return Position < Length &&
-               TokenMatchesChar(Token, (UCHAR)Line[Position]) &&
-               MatchTokens(Pattern, Index + 1, Line, Length, Position + 1, AnchorEnd);
-    }
+    Bit = Index * (Length + 1) + Position;
+    if (Context->Failed && (Context->Failed[Bit / 8] & (1u << (Bit % 8))))
+        return FALSE;
 
     Last = Position;
     while (Last < Length && TokenMatchesChar(Token, (UCHAR)Line[Last]))
         Last++;
     for (;;)
     {
-        if (MatchTokens(Pattern, Index + 1, Line, Length, Last, AnchorEnd))
+        if (MatchTokens(Context, Index + 1, Last))
             return TRUE;
         if (Last == Position)
-            return FALSE;
+            break;
         Last--;
     }
+
+    if (Context->Failed)
+        Context->Failed[Bit / 8] |= (UCHAR)(1u << (Bit % 8));
+    return FALSE;
+}
+
+/* Returns a zeroed failure bitmap for this line and pattern, or NULL to match without memo. */
+static PUCHAR
+PrepareMemo(
+    _In_ const SEARCH_PATTERN *Pattern,
+    _In_ SIZE_T Length)
+{
+    SIZE_T Bits, Bytes;
+    PUCHAR Data;
+
+    if (Pattern->RepeatCount == 0 || Length >= MAX_MEMO_BITS / Pattern->TokenCount)
+        return NULL;
+    Bits = Pattern->TokenCount * (Length + 1);
+    if (Bits > MAX_MEMO_BITS)
+        return NULL;
+    Bytes = (Bits + 7) / 8;
+    if (Bytes > MemoBytes)
+    {
+        Data = realloc(MemoBits, Bytes);
+        if (!Data)
+            return NULL;
+        MemoBits = Data;
+        MemoBytes = Bytes;
+    }
+    memset(MemoBits, 0, Bytes);
+    return MemoBits;
 }
 
 static BOOL
@@ -610,6 +673,7 @@ PatternMatches(
 {
     BOOL AnchorStart = MatchBegin || ExactLine;
     BOOL AnchorEnd = MatchEnd || ExactLine;
+    MATCH_CONTEXT Context;
     SIZE_T Position;
 
     if (!Pattern->Regex)
@@ -632,9 +696,14 @@ PatternMatches(
 
     AnchorStart = AnchorStart || Pattern->AnchorStart;
     AnchorEnd = AnchorEnd || Pattern->AnchorEnd;
+    Context.Pattern = Pattern;
+    Context.Line = Line;
+    Context.Length = Length;
+    Context.AnchorEnd = AnchorEnd;
+    Context.Failed = PrepareMemo(Pattern, Length);
     for (Position = 0; Position <= Length; Position++)
     {
-        if (MatchTokens(Pattern, 0, Line, Length, Position, AnchorEnd))
+        if (MatchTokens(&Context, 0, Position))
             return TRUE;
         if (AnchorStart)
             break;

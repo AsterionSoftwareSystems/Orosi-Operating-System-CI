@@ -64,6 +64,7 @@ PrintServiceStatus(
             break;
         default:
             _tprintf(_T("\n"));
+            break;
     }
 
     _tprintf(_T("\tSTATE              : %x  "),
@@ -94,6 +95,7 @@ PrintServiceStatus(
             break;
         default:
             _tprintf(_T("\n"));
+            break;
     }
 
     _tprintf(_T("\t\t\t\t("));

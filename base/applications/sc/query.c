@@ -46,7 +46,10 @@ QueryService(LPCTSTR ServiceName)
                                                        0,
                                                        BytesNeeded);
     if (pServiceInfo == NULL)
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         goto fail;
+    }
 
     if (!QueryServiceStatusEx(hSc,
                               SC_STATUS_PROCESS_INFO,
@@ -109,6 +112,7 @@ EnumServices(ENUM_SERVICE_STATUS_PROCESS **pServiceStatus,
         if ((Ret == 0) && (GetLastError() != ERROR_MORE_DATA))
         {
             ReportLastError();
+            CloseServiceHandle(hSCManager);
             return 0;
         }
 
@@ -136,14 +140,22 @@ EnumServices(ENUM_SERVICE_STATUS_PROCESS **pServiceStatus,
             return NumServices;
         }
     }
+    else
+    {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+    }
 
+    /* On failure (ERROR_MORE_DATA included) the buffer is gone: report no services, not a stale count */
     ReportLastError();
     if (*pServiceStatus)
+    {
         HeapFree(GetProcessHeap(), 0, *pServiceStatus);
+        *pServiceStatus = NULL;
+    }
 
     CloseServiceHandle(hSCManager);
 
-    return NumServices;
+    return 0;
 }
 
 
@@ -235,8 +247,7 @@ ParseQueryArguments(
 
             if (TmpCount > 0)
             {
-                dwValue = _tcstoul(ServiceArgs[TmpIndex], NULL, 10);
-                if (dwValue > 0)
+                if (ParseDword(ServiceArgs[TmpIndex], &dwValue) && dwValue > 0)
                 {
                     *pdwBufferSize = dwValue;
                 }
@@ -250,10 +261,9 @@ ParseQueryArguments(
             TmpIndex++;
             TmpCount--;
 
-            if (TmpCount >= 0)
+            if (TmpCount > 0)
             {
-                dwValue = _tcstoul(ServiceArgs[TmpIndex], NULL, 10);
-                if (dwValue > 0)
+                if (ParseDword(ServiceArgs[TmpIndex], &dwValue) && dwValue > 0)
                 {
                     *pdwResumeIndex = dwValue;
                 }
@@ -365,7 +375,11 @@ Query(LPCTSTR *ServiceArgs,
                                    dwResumeIndex,
                                    pszGroupName);
         if (NumServices == 0)
+        {
+            if (pServiceStatus)
+                HeapFree(GetProcessHeap(), 0, pServiceStatus);
             return FALSE;
+        }
 
         for (i = 0; i < NumServices; i++)
         {

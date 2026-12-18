@@ -43,7 +43,7 @@ BOOL QueryFailure(LPCTSTR ServiceName)
                              0,
                              &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
             bResult = FALSE;
             goto done;
@@ -132,6 +132,9 @@ SetFailure(
 
     if (!ParseFailureArguments(ServiceArgs, ArgCount, &lpServiceName, &FailureActions))
     {
+        /* actions= may have been parsed before a later argument failed */
+        if (FailureActions.lpsaActions != NULL)
+            HeapFree(GetProcessHeap(), 0, FailureActions.lpsaActions);
         SetFailureUsage();
         return FALSE;
     }
@@ -246,6 +249,7 @@ BOOL QueryFailureFlag(LPCTSTR ServiceName)
 BOOL SetFailureFlag(LPCTSTR *ServiceArgs, INT ArgCount)
 {
     SERVICE_FAILURE_ACTIONS_FLAG Flag;
+    DWORD Value;
     SC_HANDLE hManager, hService;
     BOOL bResult;
 
@@ -254,7 +258,12 @@ BOOL SetFailureFlag(LPCTSTR *ServiceArgs, INT ArgCount)
         SetFailureFlagUsage();
         return FALSE;
     }
-    Flag.fFailureActionsOnNonCrashFailures = _ttoi(ServiceArgs[1]) != 0;
+    if (!ParseDword(ServiceArgs[1], &Value))
+    {
+        SetFailureFlagUsage();
+        return FALSE;
+    }
+    Flag.fFailureActionsOnNonCrashFailures = Value != 0;
 
     hService = OpenFailureFlagService(ServiceArgs[0], SERVICE_CHANGE_CONFIG, &hManager);
     if (hService == NULL)

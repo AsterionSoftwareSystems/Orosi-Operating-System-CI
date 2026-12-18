@@ -44,7 +44,7 @@ BOOL EnumDepend(LPCTSTR ServiceName)
                                &BufferSize,
                                &EntriesRead))
     {
-        if (BufferSize == 0)
+        if (GetLastError() != ERROR_MORE_DATA || BufferSize == 0)
         {
             _tprintf(_T("[SC] EnumDependentServices FAILED %lu:\n\n"), GetLastError());
             bResult = FALSE;

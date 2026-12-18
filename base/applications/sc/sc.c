@@ -9,8 +9,6 @@
 
 #include "sc.h"
 
-SC_HANDLE hSCManager;
-
 /* First Win32 error reported during the command, returned as the process exit
  * code so sc matches Win11 (0 on success, e.g. 1053/1060 on failure). */
 DWORD g_ScLastError = ERROR_SUCCESS;
@@ -164,7 +162,7 @@ ScControl(LPCTSTR Server,       // remote machine name
     }
     else if (!lstrcmpi(Command, _T("control")))
     {
-        INT ControlCode = 0;
+        DWORD ControlCode = 0;
 
         if (ArgCount > 1)
         {
@@ -183,8 +181,8 @@ ScControl(LPCTSTR Server,       // remote machine name
                 ControlCode = SERVICE_CONTROL_NETBINDDISABLE;
             else
             {
-                ControlCode = _ttoi(ServiceArgs[0]);
-                if ((ControlCode < 128) || (ControlCode > 255))
+                if (!ParseDword(ServiceArgs[0], &ControlCode) ||
+                    (ControlCode < 128) || (ControlCode > 255))
                     ControlCode = 0;
             }
 

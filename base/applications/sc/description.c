@@ -45,7 +45,7 @@ BOOL QueryDescription(LPCTSTR ServiceName)
                              0,
                              &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
             _tprintf(_T("[SC] QueryServiceConfig2 FAILED %lu:\n\n"), GetLastError());
             bResult = FALSE;

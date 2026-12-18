@@ -15,6 +15,7 @@ BOOL bDoShowProcessId  = FALSE; // -o
 BOOL bDoShowProtoCons  = FALSE; // -p
 BOOL bDoShowRouteTable = FALSE; // -r
 BOOL bDoShowProtoStats = FALSE; // -s
+BOOL bDoShowBound      = FALSE; // -q
 BOOL bDoDispSeqComp    = FALSE; // -v
 BOOL bLoopOutput       = FALSE; // interval
 
@@ -55,5 +56,6 @@ BOOL ShowTcpTable(VOID);
 BOOL ShowUdpTable(VOID);
 BOOL ShowTcp6Table(VOID);
 BOOL ShowUdp6Table(VOID);
+static VOID ShowTcpBoundTable(ADDRESS_FAMILY Family);
 PCHAR GetPortName(UINT Port, PCSTR Proto, CHAR Name[], INT NameLen);
 PCHAR GetIpHostName(BOOL Local, UINT IpAddr, CHAR Name[], INT NameLen);

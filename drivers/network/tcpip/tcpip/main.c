@@ -807,6 +807,19 @@ TiDispatch(
                     Status = STATUS_INVALID_DEVICE_REQUEST;
                 break;
 
+            case IOCTL_IP_QUERY_GROUPS:
+                if (DeviceObject == IPDeviceObject)
+                    Status = IGMPQueryGroups(Irp->AssociatedIrp.SystemBuffer,
+                                             IrpSp->Parameters.DeviceIoControl.OutputBufferLength,
+                                             (PULONG)&Irp->IoStatus.Information);
+                else if (DeviceObject == IP6DeviceObject)
+                    Status = LibIP6QueryGroups(Irp->AssociatedIrp.SystemBuffer,
+                                               IrpSp->Parameters.DeviceIoControl.OutputBufferLength,
+                                               (PULONG)&Irp->IoStatus.Information);
+                else
+                    Status = STATUS_INVALID_DEVICE_REQUEST;
+                break;
+
             case IOCTL_IP_FLUSH_PATHS:
                 if (DeviceObject == IPDeviceObject)
                 {

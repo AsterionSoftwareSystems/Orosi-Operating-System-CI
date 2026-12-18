@@ -91,6 +91,24 @@ typedef struct _IP_PATH_TABLE
     IP_PATH_ROW Rows[ANYSIZE_ARRAY];
 } IP_PATH_TABLE, *PIP_PATH_TABLE;
 
+/* Multicast groups the stack receives on each interface: the joined groups
+ * plus the all-hosts (IPv4) or all-nodes (IPv6) groups every multicast
+ * capable interface belongs to. Sent to \Device\Ip or \Device\Ip6. */
+#define IOCTL_IP_QUERY_GROUPS _TCP_CTL_CODE(0x813, METHOD_BUFFERED, FILE_ANY_ACCESS)
+
+typedef struct _IP_GROUP_ROW
+{
+    ULONG Index;
+    UCHAR Group[16];
+} IP_GROUP_ROW, *PIP_GROUP_ROW;
+
+typedef struct _IP_GROUP_TABLE
+{
+    ULONG NumEntries;
+    ULONG Reserved;
+    IP_GROUP_ROW Rows[ANYSIZE_ARRAY];
+} IP_GROUP_TABLE, *PIP_GROUP_TABLE;
+
 typedef struct _IP4_INTERFACE_INFO
 {
     ULONG Index;

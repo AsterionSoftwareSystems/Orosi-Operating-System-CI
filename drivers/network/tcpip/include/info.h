@@ -39,6 +39,11 @@ LibIP6QueryPaths(struct _IP_PATH_TABLE *Table, ULONG Length, PULONG Information)
 NTSTATUS
 LibIP6FlushPaths(VOID);
 
+struct _IP_GROUP_TABLE;
+
+NTSTATUS
+LibIP6QueryGroups(struct _IP_GROUP_TABLE *Table, ULONG Length, PULONG Information);
+
 #include <tcpioctl.h>
 /* FIXME */
 #define DWORD ULONG

@@ -1035,6 +1035,154 @@ DWORD WINAPI GetIpPathEntry(PMIB_IPPATH_ROW Row)
     return Error;
 }
 
+static DWORD group_query(ADDRESS_FAMILY Family, IP_GROUP_TABLE **Result)
+{
+    ULONG Capacity = 32, Size;
+    IP_GROUP_TABLE *Table;
+    NTSTATUS Status;
+
+    for (;;)
+    {
+        Size = FIELD_OFFSET(IP_GROUP_TABLE, Rows) + Capacity * sizeof(IP_GROUP_ROW);
+        Table = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, Size);
+        if (!Table)
+            return ERROR_NOT_ENOUGH_MEMORY;
+        Status = path_device_ioctl(Family, IOCTL_IP_QUERY_GROUPS, Table, Size);
+        if (Status != STATUS_BUFFER_OVERFLOW)
+            break;
+        Capacity = Table->NumEntries + 16;
+        HeapFree(GetProcessHeap(), 0, Table);
+    }
+    if (!NT_SUCCESS(Status))
+    {
+        HeapFree(GetProcessHeap(), 0, Table);
+        return RtlNtStatusToDosError(Status);
+    }
+    *Result = Table;
+    return NO_ERROR;
+}
+
+static ULONG group_scope_level(ADDRESS_FAMILY Family, const UCHAR *Group)
+{
+    if (Family == AF_INET6)
+        return Group[1] & 0x0F;
+    if (Group[0] == 224 && Group[1] == 0 && Group[2] == 0)
+        return ScopeLevelLink;
+    if (Group[0] == 239 && Group[1] == 255)
+        return ScopeLevelSite;
+    if (Group[0] == 239 && (Group[1] & 0xFC) == 192)
+        return ScopeLevelOrganization;
+    return ScopeLevelGlobal;
+}
+
+/* The zone of an interface-local or link-local group is the interface
+ * itself; a wider scope takes the interface's zone for that level. */
+static ULONG group_zone(ADDRESS_FAMILY Family, NET_IFINDEX Index, ULONG Level)
+{
+    MIB_IPINTERFACE_ROW Interface;
+
+    if (Level <= ScopeLevelLink)
+        return Index;
+    memset(&Interface, 0, sizeof(Interface));
+    Interface.Family = Family;
+    Interface.InterfaceIndex = Index;
+    if (Level < ScopeLevelCount && GetIpInterfaceEntry(&Interface) == NO_ERROR && Interface.ZoneIndices[Level])
+        return Interface.ZoneIndices[Level];
+    return Level >= ScopeLevelGlobal ? 0 : 1;
+}
+
+static VOID group_row(ADDRESS_FAMILY Family, const IP_GROUP_ROW *Group, MIB_MULTICASTIPADDRESS_ROW *Row)
+{
+    memset(Row, 0, sizeof(*Row));
+    path_address(Family, Group->Group, &Row->Address);
+    Row->InterfaceIndex = Group->Index;
+    ConvertInterfaceIndexToLuid(Group->Index, &Row->InterfaceLuid);
+    Row->ScopeId.Value = group_zone(Family, Group->Index, group_scope_level(Family, Group->Group));
+    if (Family == AF_INET6)
+        Row->Address.Ipv6.sin6_scope_id = Row->ScopeId.Value;
+}
+
+DWORD WINAPI GetMulticastIpAddressTable(ADDRESS_FAMILY Family, PMIB_MULTICASTIPADDRESS_TABLE *Table)
+{
+    static const ADDRESS_FAMILY Families[] = { AF_INET, AF_INET6 };
+    IP_GROUP_TABLE *Groups[ARRAYSIZE(Families)] = { NULL };
+    MIB_MULTICASTIPADDRESS_TABLE *Result;
+    ULONG Count = 0, i, j;
+    DWORD Error = NO_ERROR;
+
+    TRACE("(%u %p)\n", Family, Table);
+
+    if (!Table || (Family != AF_UNSPEC && Family != AF_INET && Family != AF_INET6))
+        return ERROR_INVALID_PARAMETER;
+
+    for (i = 0; i < ARRAYSIZE(Families) && !Error; i++)
+    {
+        if (Family != AF_UNSPEC && Family != Families[i])
+            continue;
+        Error = group_query(Families[i], &Groups[i]);
+        if (!Error)
+            Count += Groups[i]->NumEntries;
+    }
+    if (!Error)
+    {
+        Result = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, FIELD_OFFSET(MIB_MULTICASTIPADDRESS_TABLE, Table[Count]));
+        if (Result)
+        {
+            for (i = 0; i < ARRAYSIZE(Families); i++)
+            {
+                for (j = 0; Groups[i] && j < Groups[i]->NumEntries; j++)
+                    group_row(Families[i], &Groups[i]->Rows[j], &Result->Table[Result->NumEntries++]);
+            }
+            *Table = Result;
+        }
+        else
+            Error = ERROR_NOT_ENOUGH_MEMORY;
+    }
+    for (i = 0; i < ARRAYSIZE(Families); i++)
+        HeapFree(GetProcessHeap(), 0, Groups[i]);
+    return Error;
+}
+
+DWORD WINAPI GetMulticastIpAddressEntry(PMIB_MULTICASTIPADDRESS_ROW Row)
+{
+    ADDRESS_FAMILY Family;
+    IP_GROUP_TABLE *Groups;
+    NET_IFINDEX Index;
+    DWORD Error;
+    ULONG i;
+
+    TRACE("(%p)\n", Row);
+
+    if (!Row)
+        return ERROR_INVALID_PARAMETER;
+    Family = Row->Address.si_family;
+    if (Family != AF_INET && Family != AF_INET6)
+        return ERROR_INVALID_PARAMETER;
+    Error = resolve_interface(&Row->InterfaceLuid, Row->InterfaceIndex, &Index);
+    if (Error)
+        return Error;
+    Error = group_query(Family, &Groups);
+    if (Error)
+        return Error;
+    Error = ERROR_NOT_FOUND;
+    for (i = 0; i < Groups->NumEntries; i++)
+    {
+        const IP_GROUP_ROW *Group = &Groups->Rows[i];
+        BOOL Same = Family == AF_INET6 ?
+                    !memcmp(Group->Group, &Row->Address.Ipv6.sin6_addr, sizeof(IN6_ADDR)) :
+                    !memcmp(Group->Group, &Row->Address.Ipv4.sin_addr, sizeof(IN_ADDR));
+
+        if (Group->Index == Index && Same)
+        {
+            group_row(Family, Group, Row);
+            Error = NO_ERROR;
+            break;
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Groups);
+    return Error;
+}
+
 DWORD WINAPI FlushIpPathTable(ADDRESS_FAMILY Family)
 {
     NTSTATUS Status = STATUS_SUCCESS;

@@ -1437,6 +1437,79 @@ LibIP6FlushPathsCallback(void *arg)
     nd6_clear_destination_cache();
 }
 
+struct lib_ip6_group_msg
+{
+    PIP_GROUP_TABLE Table;
+    ULONG Capacity;
+    ULONG Count;
+};
+
+static
+VOID
+LibIP6EmitGroup(struct lib_ip6_group_msg *Msg, ULONG Index, const ip6_addr_t *Group)
+{
+    if (Msg->Count < Msg->Capacity)
+    {
+        PIP_GROUP_ROW Row = &Msg->Table->Rows[Msg->Count];
+
+        RtlZeroMemory(Row, sizeof(*Row));
+        Row->Index = Index;
+        RtlCopyMemory(Row->Group, Group->addr, sizeof(Row->Group));
+    }
+    Msg->Count++;
+}
+
+static
+void
+LibIP6QueryGroupsCallback(void *arg)
+{
+    struct lib_ip6_group_msg *Msg = arg;
+    struct netif *netif;
+
+    NETIF_FOREACH(netif)
+    {
+        PIP_INTERFACE IF = netif->state;
+        struct mld_group *Group;
+        ip6_addr_t AllNodes;
+
+        if (!IF || !IF->Registered)
+            continue;
+        /* lwIP accepts the interface-local and link-local all-nodes groups
+         * on every interface without a join; loopback only takes unicast */
+        if (!LibIP6NetifIsLoopback(netif))
+        {
+            IP6_ADDR(&AllNodes, PP_HTONL(0xff010000UL), 0, 0, PP_HTONL(0x00000001UL));
+            LibIP6EmitGroup(Msg, IF->Index, &AllNodes);
+            ip6_addr_set_allnodes_linklocal(&AllNodes);
+            LibIP6EmitGroup(Msg, IF->Index, &AllNodes);
+        }
+        for (Group = netif_mld6_data(netif); Group; Group = Group->next)
+        {
+            if (ip6_addr_isallnodes_iflocal(&Group->group_address) ||
+                ip6_addr_isallnodes_linklocal(&Group->group_address))
+                continue;
+            LibIP6EmitGroup(Msg, IF->Index, &Group->group_address);
+        }
+    }
+}
+
+NTSTATUS
+LibIP6QueryGroups(PIP_GROUP_TABLE Table, ULONG Length, PULONG Information)
+{
+    struct lib_ip6_group_msg Msg;
+
+    if (Length < FIELD_OFFSET(IP_GROUP_TABLE, Rows))
+        return STATUS_BUFFER_TOO_SMALL;
+    Msg.Table = Table;
+    Msg.Capacity = (Length - FIELD_OFFSET(IP_GROUP_TABLE, Rows)) / sizeof(IP_GROUP_ROW);
+    Msg.Count = 0;
+    if (tcpip_callback_wait(LibIP6QueryGroupsCallback, &Msg) != ERR_OK)
+        return STATUS_INSUFFICIENT_RESOURCES;
+    Table->NumEntries = Msg.Count;
+    *Information = FIELD_OFFSET(IP_GROUP_TABLE, Rows) + min(Msg.Count, Msg.Capacity) * sizeof(IP_GROUP_ROW);
+    return Msg.Count > Msg.Capacity ? STATUS_BUFFER_OVERFLOW : STATUS_SUCCESS;
+}
+
 NTSTATUS
 LibIP6FlushPaths(VOID)
 {

@@ -51,7 +51,6 @@ ConfirmSetTime(
     return (szAnswer[0] == L'\n' || szAnswer[0] == L'y' || szAnswer[0] == L'Y');
 }
 
-static
 INT
 cmdTime(
     INT argc,

@@ -1737,6 +1737,50 @@ ConfirmDenyEveryone(IN PSECURITY_PAGE sp)
     return Answer == IDYES;
 }
 
+/* An ACL holds at most 64 KB; like Windows, say roughly how many entries must go */
+BOOL
+AclFitsOrReport(IN HWND hWnd,
+                IN DWORD AclSize,
+                IN DWORD AceCount)
+{
+    WCHAR Number[16];
+    LPWSTR Text = NULL, Title = NULL;
+    DWORD Average, Excess;
+
+    if (AclSize <= MAXWORD)
+        return TRUE;
+
+    Average = AceCount ? (AclSize - sizeof(ACL)) / AceCount : 1;
+    if (Average == 0)
+        Average = 1;
+    Excess = AclSize - MAXWORD;
+    StringCchPrintfW(Number, ARRAYSIZE(Number), L"%lu", (Excess + Average - 1) / Average);
+    if (LoadAndFormatString(hDllInstance, IDS_ACL_TOO_LARGE, &Text, Number))
+    {
+        LoadAndFormatString(hDllInstance, IDS_ADV_SECURITY_TITLE, &Title);
+        MessageBoxW(hWnd, Text, Title, MB_OK | MB_ICONERROR);
+        LocalFree((HLOCAL)Text);
+        if (Title != NULL)
+            LocalFree((HLOCAL)Title);
+    }
+    return FALSE;
+}
+
+static DWORD
+CountAces(IN PSECURITY_PAGE sp)
+{
+    PPRINCIPAL_LISTITEM Principal;
+    PACE_ENTRY AceEntry;
+    DWORD Count = 0;
+
+    for (Principal = sp->PrincipalsListHead; Principal != NULL; Principal = Principal->Next)
+    {
+        for (AceEntry = Principal->ACEs; AceEntry != NULL; AceEntry = AceEntry->Next)
+            Count++;
+    }
+    return Count;
+}
+
 /* PSN_APPLY: the principals' entries become the object's DACL */
 static BOOL
 ApplySecurity(IN PSECURITY_PAGE sp)
@@ -1756,6 +1800,8 @@ ApplySecurity(IN PSECURITY_PAGE sp)
     AclSize = sizeof(ACL);
     for (Pass = 0; Pass < 3; Pass++)
         AclSize += CollectAces(sp, NULL, Pass);
+    if (!AclFitsOrReport(sp->hWnd, AclSize, CountAces(sp)))
+        return FALSE;
 
     Acl = HeapAlloc(GetProcessHeap(),
                     HEAP_ZERO_MEMORY,

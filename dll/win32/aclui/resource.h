@@ -105,6 +105,7 @@
 #define IDS_ADV_RESET_CONFIRM   1086
 #define IDS_ADV_SECURITY_TITLE  1087
 #define IDS_ADV_RELOAD_FAILED   1088
+#define IDS_ACL_TOO_LARGE       1089
 #define IDS_ADV_APPLIES_0       1090 /* This folder only; 1090-1096 follow APPLIES_FLAGS in advanced.c */
 
 /* controls the page adds at run time */

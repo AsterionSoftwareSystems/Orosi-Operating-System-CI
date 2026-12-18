@@ -168,6 +168,7 @@ BEGIN
     IDS_EFF_COL_PERM "Permiso"
     IDS_EFF_COL_LIMITED "Acceso limitado por"
     IDS_EFF_LIMITED_OBJECT "Permisos de objeto"
+    IDS_EFF_LIMITED_SHARE "Recurso compartido"
     IDS_EFF_FAILED "No se pudo calcular el acceso efectivo.\n\n%1"
     IDS_ACL_TOO_LARGE "Los cambios realizados crearon una lista de control de acceso que supera el tamaño máximo. Debe quitar aproximadamente %1 entradas de control de acceso para que se puedan guardar los cambios."
     IDS_ADV_APPLIES_0 "Solo esta carpeta"

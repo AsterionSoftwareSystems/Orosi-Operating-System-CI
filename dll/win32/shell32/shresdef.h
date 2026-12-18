@@ -755,6 +755,7 @@
 #define IDS_FILE_RIGHT_READCTL    9456
 #define IDS_FILE_RIGHT_WRITEDAC   9457
 #define IDS_FILE_RIGHT_WRITEOWNER 9458
+#define IDS_FILE_SECURITY_OBJECT  9459
 
 /* Error Applying Security */
 #define IDC_SECERR_ICON                     14200

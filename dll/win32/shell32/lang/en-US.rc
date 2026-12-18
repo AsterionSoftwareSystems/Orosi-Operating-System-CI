@@ -1252,6 +1252,7 @@ BEGIN
     IDS_FILE_RIGHT_READCTL    "Read permissions"
     IDS_FILE_RIGHT_WRITEDAC   "Change permissions"
     IDS_FILE_RIGHT_WRITEOWNER "Take ownership"
+    IDS_FILE_SECURITY_OBJECT  "File Permissions"
 END
 
 IDD_SECURITY_APPLY_ERROR DIALOGEX 0, 0, 260, 92

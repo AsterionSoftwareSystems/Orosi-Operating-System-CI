@@ -815,6 +815,13 @@ State.DefaultServerScope = 0;
                     if (pszEnd != pszValue)
                         State.timeout = dwValue;
                 }
+                else if( !strncmp( "-port=", argv[i], 6 ) )
+                {
+                    pszValue = &argv[i][6];
+                    dwValue = strtoul(pszValue, &pszEnd, 10);
+                    if (pszEnd != pszValue && dwValue >= 1 && dwValue <= 65535)
+                        State.port = (USHORT)dwValue;
+                }
                 else if( !strncmp( "-querytype=", argv[i], 11 ) )
                 {
                     if( !_stricmp( TypeA, &argv[i][11] ) )
@@ -1117,6 +1124,13 @@ void InteractiveMode()
                         dwValue = strtoul(pszValue, &pszEnd, 10);
                         if (pszEnd != pszValue)
                             State.timeout = dwValue;
+                    }
+                    else if (!_strnicmp(args_vector[1], "port=", strlen("port=")))
+                    {
+                        pszValue = &args_vector[1][strlen("port=")];
+                        dwValue = strtoul(pszValue, &pszEnd, 10);
+                        if (pszEnd != pszValue && dwValue >= 1 && dwValue <= 65535)
+                            State.port = (USHORT)dwValue;
                     }
                     else if (!_strnicmp(args_vector[1], "domain=", strlen("domain=")))
                     {

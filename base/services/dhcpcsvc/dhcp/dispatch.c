@@ -349,6 +349,29 @@ cancel_timeout(void (*where)(void *), void *what)
     }
 }
 
+/* Forget every protocol and timeout (stale pointers would survive a service restart) */
+void
+dispatch_reset(void)
+{
+    struct timeout *t;
+
+    while (protocols != NULL)
+        remove_protocol(protocols);
+
+    while (timeouts != NULL)
+    {
+        t = timeouts;
+        timeouts = t->next;
+        free(t);
+    }
+    while (free_timeouts != NULL)
+    {
+        t = free_timeouts;
+        free_timeouts = t->next;
+        free(t);
+    }
+}
+
 /* Add a protocol to the list of protocols... */
 void
 add_protocol(char *name, int fd, void (*handler)(struct protocol *),

@@ -35,6 +35,9 @@ void getPath(TCHAR* out, LPTSTR in)
 }
 
 /* makes the replace */
+/* Win11 exit status for the first failure that stops the run */
+static INT g_ExitCode = EXIT_SUCCESS;
+
 INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *doMore)
 {
     TCHAR d[MAX_PATH];
@@ -132,6 +135,7 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     if (!_tcscmp(s, d))
     {
         ConOutResPrintf(STRING_REPLACE_ERROR7);
+        g_ExitCode = 3;
         CloseHandle(hFileSrc);
         *doMore = FALSE;
         return 0;
@@ -147,6 +151,7 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     {
         CloseHandle(hFileSrc);
         ConOutResPrintf(STRING_REPLACE_ERROR7);
+        g_ExitCode = 3;
         *doMore = FALSE;
         return 0;
     }
@@ -285,6 +290,7 @@ INT recReplace(DWORD dwFlags,
             if (!(dwFlags & REPLACE_READ_ONLY))
             {
                 ConOutResPrintf(STRING_REPLACE_ERROR5, tmpDestPath);
+                g_ExitCode = 5;
                 *doMore = FALSE;
                 break;
             }
@@ -542,8 +548,8 @@ INT cmd_replace(INT argc, WCHAR **argv)
         /* Check if the file exists */
         if (!IsExistingFile(szSrcPath))
         {
-            ConOutResPrintf(STRING_REPLACE_HELP3);
-            return 2; /* Error */
+            /* Win11 prints nothing and exits 0 for a missing plain source file */
+            return EXIT_SUCCESS;
         }
     }
 
@@ -571,28 +577,12 @@ INT cmd_replace(INT argc, WCHAR **argv)
     /* If source == dest write no more */
     if (filesReplaced != -1)
     {
-        /* No files replaced */
-        if (filesReplaced == 0)
-        {
-            /* Add switch dependent output */
-            if (dwFlags & REPLACE_ADD)
-                ConOutResPrintf(STRING_REPLACE_HELP7);
-            else
-                ConOutResPrintf(STRING_REPLACE_HELP3);
-        }
-        /* Some files replaced */
-        else
-        {
-            /* Add switch dependent output */
-            if (dwFlags & REPLACE_ADD)
-                ConOutResPrintf(STRING_REPLACE_HELP8, filesReplaced);
-            else
-                ConOutResPrintf(STRING_REPLACE_HELP4, filesReplaced);
-        }
+        /* Win11 prints no summary; the per-file Replacing/Adding lines are the output */
+        if (filesReplaced == 0 && (dwFlags & REPLACE_ADD))
+            ConOutResPrintf(STRING_REPLACE_HELP7);
     }
 
-    /* Return memory */
-    return EXIT_SUCCESS;
+    return g_ExitCode;
 }
 
 static BOOL CALLBACK

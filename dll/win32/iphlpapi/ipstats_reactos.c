@@ -561,7 +561,7 @@ RouteTable *getRouteTable(void)
 
 DWORD getNumArpEntries(void)
 {
-    DWORD numEntities;
+    DWORD numEntities = 0;
     TDIEntityID *entitySet = NULL;
     HANDLE tcpFile;
     int i, totalNumber = 0;
@@ -579,6 +579,8 @@ DWORD getNumArpEntries(void)
     }
 
     status = tdiGetEntityIDSet(tcpFile, &entitySet, &numEntities);
+    if (!NT_SUCCESS(status))
+        numEntities = 0;
 
     for (i = 0; i < numEntities; i++) {
         if (isInterface(&entitySet[i]) && hasArp(tcpFile, &entitySet[i]))
@@ -609,8 +611,8 @@ DWORD getNumArpEntries(void)
 
 PMIB_IPNETTABLE getArpTable(void)
 {
-    DWORD numEntities, returnSize;
-    TDIEntityID *entitySet;
+    DWORD numEntities = 0, returnSize;
+    TDIEntityID *entitySet = NULL;
     HANDLE tcpFile;
     int i, totalNumber, TmpIdx, CurrIdx = 0;
     NTSTATUS status;
@@ -636,6 +638,8 @@ PMIB_IPNETTABLE getArpTable(void)
     }
 
     status = tdiGetEntityIDSet(tcpFile, &entitySet, &numEntities);
+    if (!NT_SUCCESS(status))
+        numEntities = 0;
 
     for (i = 0; i < numEntities; i++) {
         if (isInterface(&entitySet[i]) && hasArp(tcpFile, &entitySet[i]))
@@ -660,7 +664,7 @@ PMIB_IPNETTABLE getArpTable(void)
     }
 
     closeTcpFile(tcpFile);
-    tdiFreeThingSet(entitySet);
+    if (entitySet) tdiFreeThingSet(entitySet);
     IpArpTable->dwNumEntries = CurrIdx;
     return IpArpTable;
 }
@@ -701,7 +705,7 @@ static BOOL isUdpEntity( HANDLE tcpFile, TDIEntityID *ent ) {
 
 DWORD getNumUdpEntries(void)
 {
-    DWORD numEntities;
+    DWORD numEntities = 0;
     TDIEntityID *entitySet = NULL;
     HANDLE tcpFile;
     int i, totalNumber = 0;
@@ -719,6 +723,8 @@ DWORD getNumUdpEntries(void)
     }
 
     status = tdiGetEntityIDSet(tcpFile, &entitySet, &numEntities);
+    if (!NT_SUCCESS(status))
+        numEntities = 0;
 
     for (i = 0; i < numEntities; i++) {
         if (isUdpEntity(tcpFile, &entitySet[i]))
@@ -749,8 +755,8 @@ DWORD getNumUdpEntries(void)
 
 PVOID getUdpTable(CLASS_TABLE Class)
 {
-    DWORD numEntities, returnSize;
-    TDIEntityID *entitySet;
+    DWORD numEntities = 0, returnSize;
+    TDIEntityID *entitySet = NULL;
     HANDLE tcpFile;
     int i, totalNumber, TmpIdx, CurrIdx = 0;
     NTSTATUS status;
@@ -776,6 +782,8 @@ PVOID getUdpTable(CLASS_TABLE Class)
     }
 
     status = tdiGetEntityIDSet(tcpFile, &entitySet, &numEntities);
+    if (!NT_SUCCESS(status))
+        numEntities = 0;
 
     for (i = 0; i < numEntities; i++) {
         if (isUdpEntity(tcpFile, &entitySet[i]))
@@ -802,14 +810,14 @@ PVOID getUdpTable(CLASS_TABLE Class)
     }
 
     closeTcpFile(tcpFile);
-    tdiFreeThingSet(entitySet);
+    if (entitySet) tdiFreeThingSet(entitySet);
     IpUdpTable->dwNumEntries = CurrIdx;
     return IpUdpTable;
 }
 
 DWORD getNumTcpEntries(void)
 {
-    DWORD numEntities;
+    DWORD numEntities = 0;
     TDIEntityID *entitySet = NULL;
     HANDLE tcpFile;
     int i, totalNumber = 0;
@@ -827,6 +835,8 @@ DWORD getNumTcpEntries(void)
     }
 
     status = tdiGetEntityIDSet(tcpFile, &entitySet, &numEntities);
+    if (!NT_SUCCESS(status))
+        numEntities = 0;
 
     for (i = 0; i < numEntities; i++) {
         if (entitySet[i].tei_entity == CO_TL_ENTITY)
@@ -917,8 +927,8 @@ DWORD setTcpEntry(PMIB_TCPROW Row)
 
 PVOID getTcpTable(CLASS_TABLE Class)
 {
-    DWORD numEntities, returnSize;
-    TDIEntityID *entitySet;
+    DWORD numEntities = 0, returnSize;
+    TDIEntityID *entitySet = NULL;
     HANDLE tcpFile;
     int i, totalNumber, TmpIdx, CurrIdx = 0;
     NTSTATUS status;
@@ -944,6 +954,8 @@ PVOID getTcpTable(CLASS_TABLE Class)
     }
 
     status = tdiGetEntityIDSet(tcpFile, &entitySet, &numEntities);
+    if (!NT_SUCCESS(status))
+        numEntities = 0;
 
     for (i = 0; i < numEntities; i++) {
         if (entitySet[i].tei_entity == CO_TL_ENTITY)
@@ -960,7 +972,7 @@ PVOID getTcpTable(CLASS_TABLE Class)
                 &returnSize);
 
             if (status == STATUS_SUCCESS) {
-                for (TmpIdx = 0; TmpIdx < returnSize; TmpIdx++, CurrIdx++)
+                for (TmpIdx = 0; TmpIdx < returnSize && CurrIdx < totalNumber; TmpIdx++, CurrIdx++)
                     CopyMemory(Add2Ptr(IpTcpTable, UdpTcpTableCall[Class].TcpOffset + UdpTcpTableCall[Class].TcpSize * CurrIdx),
                                Add2Ptr(AdapterTcpTable, UdpTcpTableCall[Class].TcpSize * TmpIdx),
                                UdpTcpTableCall[Class].TcpSize);
@@ -970,7 +982,7 @@ PVOID getTcpTable(CLASS_TABLE Class)
     }
 
     closeTcpFile(tcpFile);
-    tdiFreeThingSet(entitySet);
+    if (entitySet) tdiFreeThingSet(entitySet);
     IpTcpTable->dwNumEntries = CurrIdx;
     return IpTcpTable;
 }

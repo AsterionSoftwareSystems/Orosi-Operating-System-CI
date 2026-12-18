@@ -20,6 +20,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <ip2string.h>
+#include <strsafe.h>
 
 #include <conutils.h>
 
@@ -109,10 +110,7 @@ BOOL ParseCmdline(int argc, wchar_t* argv[])
                     case L'p':
                         bDoShowProtoCons = TRUE;
                         if (i+1 >= argc)
-                        {
-                            DisplayTableHeader();
-                            return TRUE;
-                        }
+                            goto StopParsingAndShowUsageHelp;
 
                         Proto = argv[i+1];
                         if (!_wcsicmp(L"IP", Proto))
@@ -164,6 +162,37 @@ StopParsingAndShowUsageHelp:
     return TRUE;
 }
 
+/*
+ * Print the routing table with route.exe from the system directory, never
+ * through a command interpreter or a search of the current directory.
+ */
+static BOOL ShowRouteTable(VOID)
+{
+    WCHAR Path[MAX_PATH], CommandLine[MAX_PATH + 16];
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi;
+    UINT Length;
+
+    Length = GetSystemDirectoryW(Path, ARRAYSIZE(Path));
+    if (Length == 0 || Length >= ARRAYSIZE(Path))
+        return FALSE;
+    if (FAILED(StringCchCatW(Path, ARRAYSIZE(Path), L"\\route.exe")) ||
+        FAILED(StringCchPrintfW(CommandLine, ARRAYSIZE(CommandLine), L"\"%s\" print", Path)))
+        return FALSE;
+
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    if (!CreateProcessW(Path, CommandLine, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi))
+        return FALSE;
+
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return TRUE;
+}
+
 BOOL DisplayOutput(VOID)
 {
     if (bNoOptions)
@@ -174,7 +203,7 @@ BOOL DisplayOutput(VOID)
 
     if (bDoShowRouteTable)
     {
-        if (_wsystem(L"route print") == -1)
+        if (!ShowRouteTable())
         {
             ConResPuts(StdErr, IDS_ERROR_ROUTE);
             return FALSE;
@@ -376,11 +405,15 @@ VOID ShowEthernetStatistics(VOID)
     DWORD dwRetVal = 0;
 
     pIfTable = (MIB_IFTABLE*)HeapAlloc(GetProcessHeap(), 0, sizeof(MIB_IFTABLE));
+    if (!pIfTable)
+        return;
 
     if (GetIfTable(pIfTable, &dwSize, 0) == ERROR_INSUFFICIENT_BUFFER)
     {
         HeapFree(GetProcessHeap(), 0, pIfTable);
         pIfTable = (MIB_IFTABLE*)HeapAlloc(GetProcessHeap(), 0, dwSize);
+        if (!pIfTable)
+            return;
 
         if ((dwRetVal = GetIfTable(pIfTable, &dwSize, 0)) == NO_ERROR)
         {
@@ -445,6 +478,8 @@ BOOL ShowTcpTable(VOID)
     do
     {
         tcpTable = (PMIB_TCPTABLE_OWNER_PID)HeapAlloc(GetProcessHeap(), 0, dwSize);
+        if (!tcpTable)
+            return FALSE;
         error = GetExtendedTcpTable(tcpTable, &dwSize, TRUE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
         if (error != NO_ERROR)
             HeapFree(GetProcessHeap(), 0, tcpTable);
@@ -470,25 +505,25 @@ BOOL ShowTcpTable(VOID)
             /* I've split this up so it's easier to follow */
             GetIpHostName(TRUE, tcpTable->table[i].dwLocalAddr, HostIp, sizeof(HostIp));
             GetPortName(tcpTable->table[i].dwLocalPort, "tcp", HostPort, sizeof(HostPort));
-            sprintf(Host, "%s:%s", HostIp, HostPort);
+            StringCchPrintfA(Host, ARRAYSIZE(Host), "%s:%s", HostIp, HostPort);
 
             if (tcpTable->table[i].dwState ==  MIB_TCP_STATE_LISTEN)
             {
                 /* A listener has no peer: Windows prints 0.0.0.0:0 (with -n)
                  * or <hostname>:0, whatever address the socket is bound to. */
                 GetIpHostName(TRUE, 0, RemoteIp, sizeof(RemoteIp));
-                sprintf(Remote, "%s:0", RemoteIp);
+                StringCchPrintfA(Remote, ARRAYSIZE(Remote), "%s:0", RemoteIp);
             }
             else
             {
                 GetIpHostName(FALSE, tcpTable->table[i].dwRemoteAddr, RemoteIp, sizeof(RemoteIp));
                 GetPortName(tcpTable->table[i].dwRemotePort, "tcp", RemotePort, sizeof(RemotePort));
-                sprintf(Remote, "%s:%s", RemoteIp, RemotePort);
+                StringCchPrintfA(Remote, ARRAYSIZE(Remote), "%s:%s", RemoteIp, RemotePort);
             }
 
             if (bDoShowProcessId)
             {
-                sprintf(PID, "%ld", tcpTable->table[i].dwOwningPid);
+                StringCchPrintfA(PID, ARRAYSIZE(PID), "%lu", tcpTable->table[i].dwOwningPid);
             }
             else
             {
@@ -496,7 +531,8 @@ BOOL ShowTcpTable(VOID)
             }
 
             ConPrintf(StdOut, L"  %-6s %-22S %-22S %-11s %S\n", L"TCP",
-                      Host, Remote, TcpState[tcpTable->table[i].dwState], PID);
+                      Host, Remote,
+                      TcpState[tcpTable->table[i].dwState < ARRAYSIZE(TcpState) ? tcpTable->table[i].dwState : 0], PID);
         }
     }
 
@@ -523,6 +559,8 @@ BOOL ShowUdpTable(VOID)
         return FALSE;
     }
     udpTable = (PMIB_UDPTABLE_OWNER_PID)HeapAlloc(GetProcessHeap(), 0, dwSize);
+    if (!udpTable)
+        return FALSE;
     error = GetExtendedUdpTable(udpTable, &dwSize, TRUE, AF_INET, UDP_TABLE_OWNER_PID, 0);
     if (error)
     {
@@ -539,11 +577,11 @@ BOOL ShowUdpTable(VOID)
         GetIpHostName(TRUE, udpTable->table[i].dwLocalAddr, HostIp, sizeof(HostIp));
         GetPortName(udpTable->table[i].dwLocalPort, "udp", HostPort, sizeof(HostPort));
 
-        sprintf(Host, "%s:%s", HostIp, HostPort);
+        StringCchPrintfA(Host, ARRAYSIZE(Host), "%s:%s", HostIp, HostPort);
 
         if (bDoShowProcessId)
         {
-            sprintf(PID, "%ld", udpTable->table[i].dwOwningPid);
+            StringCchPrintfA(PID, ARRAYSIZE(PID), "%lu", udpTable->table[i].dwOwningPid);
         }
         else
         {
@@ -612,21 +650,21 @@ BOOL ShowTcp6Table(VOID)
 
         GetIp6HostName(Row->ucLocalAddr, Row->dwLocalScopeId, HostIp, sizeof(HostIp));
         GetPortName(Row->dwLocalPort, "tcp", HostPort, sizeof(HostPort));
-        sprintf(Host, "%s:%s", HostIp, HostPort);
+        StringCchPrintfA(Host, ARRAYSIZE(Host), "%s:%s", HostIp, HostPort);
 
         if (Row->dwState == MIB_TCP_STATE_LISTEN)
         {
-            sprintf(Remote, "[::]:0");
+            StringCchPrintfA(Remote, ARRAYSIZE(Remote), "[::]:0");
         }
         else
         {
             GetIp6HostName(Row->ucRemoteAddr, Row->dwRemoteScopeId, RemoteIp, sizeof(RemoteIp));
             GetPortName(Row->dwRemotePort, "tcp", RemotePort, sizeof(RemotePort));
-            sprintf(Remote, "%s:%s", RemoteIp, RemotePort);
+            StringCchPrintfA(Remote, ARRAYSIZE(Remote), "%s:%s", RemoteIp, RemotePort);
         }
 
         if (bDoShowProcessId)
-            sprintf(PID, "%ld", Row->dwOwningPid);
+            StringCchPrintfA(PID, ARRAYSIZE(PID), "%lu", Row->dwOwningPid);
         else
             PID[0] = 0;
 
@@ -672,10 +710,10 @@ BOOL ShowUdp6Table(VOID)
 
         GetIp6HostName(Row->ucLocalAddr, Row->dwLocalScopeId, HostIp, sizeof(HostIp));
         GetPortName(Row->dwLocalPort, "udp", HostPort, sizeof(HostPort));
-        sprintf(Host, "%s:%s", HostIp, HostPort);
+        StringCchPrintfA(Host, ARRAYSIZE(Host), "%s:%s", HostIp, HostPort);
 
         if (bDoShowProcessId)
-            sprintf(PID, "%ld", Row->dwOwningPid);
+            StringCchPrintfA(PID, ARRAYSIZE(PID), "%lu", Row->dwOwningPid);
         else
             PID[0] = 0;
 
@@ -696,14 +734,14 @@ GetPortName(UINT Port, PCSTR Proto, CHAR Name[], INT NameLen)
 
     if (bDoShowNumbers)
     {
-        sprintf(Name, "%d", htons((WORD)Port));
+        StringCchPrintfA(Name, NameLen, "%u", htons((WORD)Port));
         return Name;
     }
     /* Try to translate to a name */
     if ((pServent = getservbyport(Port, Proto)))
-        strcpy(Name, pServent->s_name);
+        StringCchCopyA(Name, NameLen, pServent->s_name);
     else
-        sprintf(Name, "%d", htons((WORD)Port));
+        StringCchPrintfA(Name, NameLen, "%u", htons((WORD)Port));
     return Name;
 }
 
@@ -713,13 +751,12 @@ GetPortName(UINT Port, PCSTR Proto, CHAR Name[], INT NameLen)
 PCHAR
 GetIpHostName(BOOL Local, UINT IpAddr, CHAR Name[], INT NameLen)
 {
-//  struct hostent *phostent;
     UINT nIpAddr;
 
     /* display dotted decimal */
     nIpAddr = htonl(IpAddr);
     if (bDoShowNumbers) {
-        sprintf(Name, "%d.%d.%d.%d",
+        StringCchPrintfA(Name, NameLen, "%u.%u.%u.%u",
             (nIpAddr >> 24) & 0xFF,
             (nIpAddr >> 16) & 0xFF,
             (nIpAddr >> 8) & 0xFF,
@@ -732,7 +769,7 @@ GetIpHostName(BOOL Local, UINT IpAddr, CHAR Name[], INT NameLen)
     /* try to resolve the name */
     if (!IpAddr) {
         if (!Local) {
-            sprintf(Name, "%d.%d.%d.%d",
+            StringCchPrintfA(Name, NameLen, "%u.%u.%u.%u",
                 (nIpAddr >> 24) & 0xFF,
                 (nIpAddr >> 16) & 0xFF,
                 (nIpAddr >> 8) & 0xFF,
@@ -746,12 +783,10 @@ GetIpHostName(BOOL Local, UINT IpAddr, CHAR Name[], INT NameLen)
             if (gethostname(Name, NameLen) != 0)
                 DoFormatMessage(WSAGetLastError());
         } else {
-            strncpy(Name, "localhost", 10);
+            StringCchCopyA(Name, NameLen, "localhost");
         }
-//  } else if (phostent = gethostbyaddr((char*)&ipaddr, sizeof(nipaddr), PF_INET)) {
-//      strcpy(name, phostent->h_name);
     } else {
-        sprintf(Name, "%d.%d.%d.%d",
+        StringCchPrintfA(Name, NameLen, "%u.%u.%u.%u",
             ((nIpAddr >> 24) & 0x000000FF),
             ((nIpAddr >> 16) & 0x000000FF),
             ((nIpAddr >> 8) & 0x000000FF),
@@ -784,7 +819,7 @@ int wmain(int argc, wchar_t *argv[])
     Success = DisplayOutput();
     while (bLoopOutput && Success)
     {
-        Sleep(Interval*1000);
+        Sleep(Interval > MAXDWORD / 1000 ? MAXDWORD - 1 : Interval * 1000);
         Success = DisplayOutput();
     }
 

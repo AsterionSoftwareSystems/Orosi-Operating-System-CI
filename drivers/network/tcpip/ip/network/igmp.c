@@ -494,7 +494,9 @@ NTSTATUS IGMPQueryGroups(PIP_GROUP_TABLE Table, ULONG Length, PULONG Information
     {
         PIGMP_GROUP Group = CONTAINING_RECORD(Entry, IGMP_GROUP, ListEntry);
 
-        if (DN2H(Group->Group) == 0xE0000001)
+        /* A group left by its last member stays listed only to send the leave
+           reports; the stack no longer receives it */
+        if (!Group->References || DN2H(Group->Group) == 0xE0000001)
             continue;
         IGMPEmitGroup(Table, Capacity, &Count, Group->InterfaceIndex, Group->Group);
     }

@@ -14,6 +14,7 @@ extern void func_netutil(void);
 extern void func_pushd(void);
 extern void func_sc(void);
 extern void func_script(void);
+extern void func_shutdown(void);
 extern void func_tasklist(void);
 
 const struct test winetest_testlist[] =
@@ -31,6 +32,7 @@ const struct test winetest_testlist[] =
     { "pushd", func_pushd },
     { "sc", func_sc },
     { "script", func_script },
+    { "shutdown", func_shutdown },
     { "tasklist", func_tasklist },
     { 0, 0 }
 };

@@ -27,10 +27,16 @@ extern "C" {
 // Shim database types
 #define SDB_DATABASE_SHIM 0x00010000
 
+#define SDB_MAX_SDBS 16
+
 typedef struct _SDB {
     PDB pdb;
+    PDB dbs[SDB_MAX_SDBS - 1];
+    ULONG db_count;
     BOOL auto_loaded;
 } SDB, *HSDB;
+
+BOOL SdbpAddDatabaseFile(HSDB hsdb, LPCWSTR path);
 
 typedef struct tagATTRINFO {
     TAG   type;
@@ -42,7 +48,7 @@ typedef struct tagATTRINFO {
     };
 } ATTRINFO, *PATTRINFO;
 
-#define SDB_MAX_SDBS 16
+
 #define SDB_MAX_EXES 16
 #define SDB_MAX_LAYERS 8
 

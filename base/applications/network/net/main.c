@@ -36,7 +36,7 @@ COMMAND cmds[] =
     {L"statistics", cmdStatistics},
     {L"stop",       cmdStop},
     {L"syntax",     cmdSyntax},
-    {L"time",       unimplemented},
+    {L"time",       cmdTime},
     {L"use",        cmdUse},
     {L"user",       cmdUser},
     {L"view",       unimplemented},

@@ -90,6 +90,37 @@ DisplayShare(
 }
 
 
+/* A share name or path out of "name=path"; the caller frees the result */
+static
+PWSTR
+DuplicateRange(
+    PCWSTR pStart,
+    size_t len)
+{
+    PWSTR pResult;
+
+    pResult = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (len + 1) * sizeof(WCHAR));
+    if (pResult != NULL)
+        wcsncpy(pResult, pStart, len);
+
+    return pResult;
+}
+
+/* Reported as Windows does (see PrintErrorMessage); any failure exits with 2 */
+static
+INT
+ReportStatus(
+    NET_API_STATUS Status)
+{
+    if (Status != NERR_Success)
+    {
+        PrintErrorMessage(Status);
+        return 2;
+    }
+
+    return 0;
+}
+
 INT
 cmdShare(
     INT argc,
@@ -98,9 +129,10 @@ cmdShare(
     SHARE_INFO_2 ShareInfo;
     PWSTR pszShareName = NULL;
     PWSTR pszSharePath = NULL;
+    PWSTR pszRemark = NULL;
+    DWORD dwMaxUses = (DWORD)-1;
     PWSTR ptr;
     BOOL bDelete = FALSE;
-    size_t len;
     INT i, result = 0;
     NET_API_STATUS Status;
 
@@ -111,45 +143,19 @@ cmdShare(
         if (ptr != NULL)
         {
             if (ptr[1] != UNICODE_NULL)
-            {
-                len = wcslen(&ptr[i]);
-                pszSharePath = HeapAlloc(GetProcessHeap(),
-                                         HEAP_ZERO_MEMORY,
-                                         (len + 1) * sizeof(WCHAR));
-                if (pszSharePath == NULL)
-                {
-                    // FIXME: Proper error code!
-                    return 1;
-                }
+                pszSharePath = DuplicateRange(&ptr[1], wcslen(&ptr[1]));
 
-                wcscpy(pszSharePath, &ptr[1]);
-            }
-
-            len = ((UINT_PTR)ptr - (UINT_PTR)argv[i]) / sizeof(WCHAR);
-            pszShareName = HeapAlloc(GetProcessHeap(),
-                                     HEAP_ZERO_MEMORY,
-                                     (len + 1) * sizeof(WCHAR));
-            if (pszShareName == NULL)
-            {
-                // FIXME: Proper error code!
-                return 1;
-            }
-
-            wcsncpy(pszShareName, argv[i], len);
+            pszShareName = DuplicateRange(argv[i], (size_t)(ptr - argv[i]));
         }
         else
         {
-            len = wcslen(argv[i]);
-            pszShareName = HeapAlloc(GetProcessHeap(),
-                                     HEAP_ZERO_MEMORY,
-                                     (len + 1) * sizeof(WCHAR));
-            if (pszShareName == NULL)
-            {
-                // FIXME: Proper error code!
-                return 1;
-            }
+            pszShareName = DuplicateRange(argv[i], wcslen(argv[i]));
+        }
 
-            wcscpy(pszShareName, argv[i]);
+        if (pszShareName == NULL || (ptr != NULL && ptr[1] != UNICODE_NULL && pszSharePath == NULL))
+        {
+            result = 2;
+            goto done;
         }
 
         i++;
@@ -164,21 +170,35 @@ cmdShare(
             ConPuts(StdOut, L"\n");
             PrintNetMessage(MSG_SHARE_SYNTAX);
             PrintNetMessage(MSG_SHARE_HELP);
-            return 0;
+            goto done;
         }
-        else if (_wcsicmp(argv[i], L"/delete") == 0)
+        else if (_wcsicmp(argv[i], L"/delete") == 0 || _wcsicmp(argv[i], L"/d") == 0)
         {
             bDelete = TRUE;
         }
+        else if (_wcsnicmp(argv[i], L"/remark:", 8) == 0)
+        {
+            pszRemark = &argv[i][8];
+        }
+        else if (_wcsnicmp(argv[i], L"/users:", 7) == 0)
+        {
+            dwMaxUses = wcstoul(&argv[i][7], NULL, 10);
+        }
+        else if (_wcsicmp(argv[i], L"/unlimited") == 0)
+        {
+            dwMaxUses = (DWORD)-1;
+        }
     }
-
-    printf("pszShareName: '%S'\n", pszShareName ? pszShareName : L"(null)");
-    printf("pszSharePath: '%S'\n", pszSharePath ? pszSharePath : L"(null)");
 
     if (pszShareName == NULL && pszSharePath == NULL)
     {
         Status = EnumerateShares();
-        ConPrintf(StdOut, L"Status: %lu\n", Status);
+        if (Status == NERR_Success)
+        {
+            PrintMessageString(3500);
+            ConPuts(StdOut, L"\n");
+        }
+        result = ReportStatus(Status);
     }
     else if (pszShareName != NULL && pszSharePath == NULL)
     {
@@ -187,28 +207,46 @@ cmdShare(
             Status = NetShareDel(NULL,
                                  pszShareName,
                                  0);
+            if (Status == NERR_Success)
+            {
+                PrintMessageStringV(4650, pszShareName);
+                ConPuts(StdOut, L"\n");
+            }
         }
         else
         {
             Status = DisplayShare(pszShareName);
+            if (Status == NERR_Success)
+            {
+                PrintMessageString(3500);
+                ConPuts(StdOut, L"\n");
+            }
         }
 
-        ConPrintf(StdOut, L"Status: %lu\n", Status);
+        result = ReportStatus(Status);
     }
     else if (pszShareName != NULL && pszSharePath != NULL)
     {
         ZeroMemory(&ShareInfo, sizeof(SHARE_INFO_2));
         ShareInfo.shi2_netname = pszShareName;
         ShareInfo.shi2_path = pszSharePath;
+        ShareInfo.shi2_remark = pszRemark;
+        ShareInfo.shi2_max_uses = dwMaxUses;
 
         Status = NetShareAdd(NULL,
                              2,
                              (LPBYTE)&ShareInfo,
                              NULL);
+        if (Status == NERR_Success)
+        {
+            PrintMessageStringV(4656, pszShareName);
+            ConPuts(StdOut, L"\n");
+        }
 
-        ConPrintf(StdOut, L"Status: %lu\n", Status);
+        result = ReportStatus(Status);
     }
 
+done:
     if (pszSharePath != NULL)
         HeapFree(GetProcessHeap(), 0, pszSharePath);
 

@@ -1034,6 +1034,27 @@ SearchSpec(
     memcpy(Directory + BaseLength, Spec, (SIZE_T)(Name - Spec));
     Directory[BaseLength + (Name - Spec)] = '\0';
 
+    if (*Name && !strpbrk(Name, "*?"))
+    {
+        /* Win11 skips a directory named as a file without a message */
+        PSTR Path = malloc(strlen(Directory) + strlen(Name) + 1);
+
+        if (Path)
+        {
+            DWORD Attributes;
+
+            strcpy(Path, Directory);
+            strcat(Path, Name);
+            Attributes = GetFileAttributesA(Path);
+            free(Path);
+            if (Attributes != INVALID_FILE_ATTRIBUTES && (Attributes & FILE_ATTRIBUTE_DIRECTORY))
+            {
+                free(Directory);
+                return;
+            }
+        }
+    }
+
     if (!SearchDirectory(Directory, *Name ? Name : "*"))
         PrintResource(IDS_CANNOT_OPEN, Spec);
     free(Directory);

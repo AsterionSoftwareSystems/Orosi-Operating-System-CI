@@ -148,7 +148,7 @@ bool ParseGuid(const std::wstring& Text, GUID& Guid)
     std::wstring Hex;
     for (size_t i = 1; i < 37; i++)
     {
-        if (Text[i] == L'-')
+        if (i == 9 || i == 14 || i == 19 || i == 24)
             continue;
         if (!iswxdigit(Text[i]))
             return false;
@@ -196,6 +196,9 @@ struct Category
     std::vector<size_t> ShowOrder;      /* /get and /backup order (GUID order; Win11's is not stable) */
 };
 
+/* Why LoadModel came back empty: every command needs the model, so it fails with this */
+DWORD ModelError = ERROR_INVALID_FUNCTION;
+
 std::vector<Category> LoadModel()
 {
     std::vector<Category> Model;
@@ -203,7 +206,10 @@ std::vector<Category> LoadModel()
     ULONG Count = 0;
 
     if (!AuditEnumerateCategories(&Categories, &Count))
+    {
+        ModelError = GetLastError();
         return Model;
+    }
     for (ULONG c = 0; c < Count; c++)
     {
         Category Cat;
@@ -217,7 +223,12 @@ std::vector<Category> LoadModel()
             Cat.Name = Name;
             AuditFree(Name);
         }
-        if (AuditEnumerateSubCategories(&Cat.Guid, FALSE, &Subs, &SubCount))
+        if (!AuditEnumerateSubCategories(&Cat.Guid, FALSE, &Subs, &SubCount))
+        {
+            ModelError = GetLastError();
+            AuditFree(Categories);
+            return std::vector<Category>();
+        }
         {
             for (ULONG s = 0; s < SubCount; s++)
             {
@@ -570,6 +581,8 @@ int CommandGet(const std::vector<Switch>& Switches)
     }
 
     std::vector<Category> Model = LoadModel();
+    if (Model.empty())
+        return Fail(ModelError);
     std::vector<Selection> Selected;
     if ((!Cat && !Sub) ||
         (Cat && !SelectCategories(Model, Cat->Value, Selected)) ||
@@ -699,6 +712,8 @@ int CommandSet(const std::vector<Switch>& Switches)
     }
 
     std::vector<Category> Model = LoadModel();
+    if (Model.empty())
+        return Fail(ModelError);
     std::vector<Selection> Selected;
     int SuccessState = -1, FailureState = -1;
     if ((!Cat && !Sub) ||
@@ -745,6 +760,8 @@ int CommandList(const std::vector<Switch>& Switches)
     }
 
     std::vector<Category> Model = LoadModel();
+    if (Model.empty())
+        return Fail(ModelError);
     if (Cat)
     {
         std::vector<Selection> Selected;
@@ -823,6 +840,8 @@ int CommandBackup(const std::vector<Switch>& Switches)
     Has(Switches, L"file", &File);
 
     std::vector<Category> Model = LoadModel();
+    if (Model.empty())
+        return Fail(ModelError);
     std::vector<Selection> Subs = AllSubs(Model);
     std::vector<ULONG> Flags;
     DWORD Error = ERROR_SUCCESS;
@@ -908,9 +927,14 @@ int CommandRestore(const std::vector<Switch>& Switches)
     std::string Bytes;
     char Buffer[4096];
     DWORD Read;
-    while (ReadFile(Handle, Buffer, sizeof(Buffer), &Read, nullptr) && Read)
+    BOOL ReadOk;
+    while ((ReadOk = ReadFile(Handle, Buffer, sizeof(Buffer), &Read, nullptr)) && Read)
         Bytes.append(Buffer, Read);
+    DWORD ReadError = ReadOk ? ERROR_SUCCESS : GetLastError();
     CloseHandle(Handle);
+    /* a read or decode failure must not turn into restoring no auditing everywhere */
+    if (ReadError != ERROR_SUCCESS)
+        return Fail(ReadError);
 
     std::wstring Text;
     if (Bytes.size() >= 2 && static_cast<UCHAR>(Bytes[0]) == 0xFF && static_cast<UCHAR>(Bytes[1]) == 0xFE)
@@ -925,11 +949,15 @@ int CommandRestore(const std::vector<Switch>& Switches)
         if (Size > 0)
         {
             Text.resize(static_cast<size_t>(Size));
-            MultiByteToWideChar(CodePage, 0, Bytes.data() + Skip, static_cast<int>(Bytes.size() - Skip), &Text[0], Size);
+            Size = MultiByteToWideChar(CodePage, 0, Bytes.data() + Skip, static_cast<int>(Bytes.size() - Skip), &Text[0], Size);
         }
+        if (Size <= 0 && Bytes.size() > Skip)
+            return Fail(GetLastError());
     }
 
     std::vector<Category> Model = LoadModel();
+    if (Model.empty())
+        return Fail(ModelError);
     std::vector<Selection> Subs;
     std::vector<ULONG> Flags;
     std::vector<std::pair<const Option*, bool>> OptionValues;
@@ -944,12 +972,15 @@ int CommandRestore(const std::vector<Switch>& Switches)
             Line.pop_back();
         if (Line.empty())
             continue;
+        std::vector<std::wstring> Fields = SplitCsv(Line);
         if (Header)
         {
+            /* the header names the backup columns (its text follows the language) */
+            if (Fields.size() < 7)
+                return Fail(ERROR_INVALID_DATA);
             Header = false;
             continue;
         }
-        std::vector<std::wstring> Fields = SplitCsv(Line);
         if (Fields.size() < 7)
             return Fail(ERROR_INVALID_DATA);
         if (Fields[2].compare(0, 7, L"Option:") == 0)
@@ -969,6 +1000,9 @@ int CommandRestore(const std::vector<Switch>& Switches)
         Subs.push_back(One[0]);
         Flags.push_back(static_cast<ULONG>(Fields[6][0] - L'0'));
     }
+
+    if (Header)
+        return Fail(ERROR_INVALID_DATA);
 
     /* A backup lists only audited subcategories: everything else is restored to no auditing */
     std::vector<Selection> All = AllSubs(Model);
@@ -1001,10 +1035,12 @@ int CommandClear(const std::vector<Switch>& Switches)
     if (!Has(Switches, L"y"))
     {
         HANDLE Input = GetStdHandle(STD_INPUT_HANDLE);
-        DWORD Mode, Read;
+        DWORD Mode, Read = 0;
+        WCHAR Key = 0;
         INPUT_RECORD Record;
 
         ConPuts(LoadText(IDS_CLEAR_CONFIRM));
+        /* only a key pressed at the console confirms: without one (no console, a read failure) nothing is cleared */
         if (GetConsoleMode(Input, &Mode))
         {
             SetConsoleMode(Input, 0);
@@ -1013,19 +1049,23 @@ int CommandClear(const std::vector<Switch>& Switches)
                 if (Record.EventType == KEY_EVENT && Record.Event.KeyEvent.bKeyDown &&
                     Record.Event.KeyEvent.uChar.UnicodeChar)
                 {
+                    Key = Record.Event.KeyEvent.uChar.UnicodeChar;
                     break;
                 }
             }
             SetConsoleMode(Input, Mode);
-            if (Read && towupper(Record.Event.KeyEvent.uChar.UnicodeChar) == L'N')
-            {
-                ConPuts(L"\n");
-                return 0;
-            }
+        }
+        /* N cancels, and so does Ctrl+C, which arrives as a character with processed input off */
+        if (Key == 0 || Key == 3 || towupper(Key) == L'N')
+        {
+            ConPuts(L"\n");
+            return 0;
         }
     }
 
     std::vector<Category> Model = LoadModel();
+    if (Model.empty())
+        return Fail(ModelError);
     std::vector<Selection> All = AllSubs(Model);
     std::vector<ULONG> None(All.size(), 0);
     DWORD Error = ERROR_SUCCESS;

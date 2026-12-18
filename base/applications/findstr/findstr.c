@@ -576,7 +576,7 @@ MatchTokens(
     PCSTR Line = Context->Line;
     SIZE_T Length = Context->Length;
     const SEARCH_TOKEN *Token;
-    SIZE_T Last, Bit;
+    SIZE_T Last, RunEnd, Bit;
 
     for (;;)
     {
@@ -624,6 +624,7 @@ MatchTokens(
     Last = Position;
     while (Last < Length && TokenMatchesChar(Token, (UCHAR)Line[Last]))
         Last++;
+    RunEnd = Last;
     for (;;)
     {
         if (MatchTokens(Context, Index + 1, Last))
@@ -634,7 +635,14 @@ MatchTokens(
     }
 
     if (Context->Failed)
-        Context->Failed[Bit / 8] |= (UCHAR)(1u << (Bit % 8));
+    {
+        /* Starting later in the same run tries a subset of these splits, so it fails too. */
+        for (Last = Position; Last <= RunEnd; Last++)
+        {
+            Bit = Index * (Length + 1) + Last;
+            Context->Failed[Bit / 8] |= (UCHAR)(1u << (Bit % 8));
+        }
+    }
     return FALSE;
 }
 

@@ -220,8 +220,9 @@ static void TestTableHeaders(void)
         }
         FreeOutput(&Out);
 
-        // /NH keeps the leading blank line and drops the header
-        sprintf(Args, "%s /NH /FI \"PID eq %s\"", Tests[t].Args, s_PidText);
+        // /NH keeps the leading blank line and drops the header; the mode
+        // comes last so /M with no operand stays the final token
+        sprintf(Args, "/NH /FI \"PID eq %s\" %s", s_PidText, Tests[t].Args);
         if (!RunTasklist(Args, &Out))
             continue;
         ok(Out.ExitCode == 0, "'%s': exit code %lu\n", Args, Out.ExitCode);
@@ -251,7 +252,9 @@ static void TestCsv(void)
 
     for (int t = 0; t < _countof(Tests); t++)
     {
-        sprintf(Args, "%s /FO CSV /FI \"PID eq %s\"", Tests[t].Mode, s_PidText);
+        // the mode comes last: /M with no operand must be the final token,
+        // anything after it becomes its module pattern
+        sprintf(Args, "/FO CSV /FI \"PID eq %s\" %s", s_PidText, Tests[t].Mode);
         if (!RunTasklist(Args, &Out))
             continue;
         ok(Out.ExitCode == 0, "'%s': exit code %lu\n", Args, Out.ExitCode);
@@ -369,7 +372,7 @@ static void TestList(void)
     FreeOutput(&Out);
 
     // one module per line, continuation lines aligned with the value column
-    sprintf(Args, "/FO LIST /M /FI \"PID eq %s\"", s_PidText);
+    sprintf(Args, "/FO LIST /FI \"PID eq %s\" /M", s_PidText);
     if (Column && RunTasklist(Args, &Out))
     {
         ok(Out.ExitCode == 0, "exit code %lu\n", Out.ExitCode);
@@ -410,6 +413,15 @@ static void TestModules(void)
 
     sprintf(Args, "/M nosuchmodule.dll /FO CSV /NH /FI \"PID eq %s\"", s_PidText);
     if (RunTasklist(Args, &Out))
+    {
+        ok(Out.ExitCode == 0, "exit code %lu\n", Out.ExitCode);
+        ok(CountRows(&Out) == 0, "unexpected rows\n");
+        FreeOutput(&Out);
+    }
+
+    // the token after /M is the module pattern verbatim, even when it
+    // names another option; Windows 11 reports no match, not a syntax error
+    if (RunTasklist("/M /SVC /FO CSV /NH", &Out))
     {
         ok(Out.ExitCode == 0, "exit code %lu\n", Out.ExitCode);
         ok(CountRows(&Out) == 0, "unexpected rows\n");
@@ -458,7 +470,7 @@ static void TestSyntax(void)
         { "/?", 0 },
         { "/NH /FO LIST", 1 },
         { "/V /SVC", 1 },
-        { "/M /V", 1 },
+        { "/M /V", 0 },
         { "/SVC /M kernel32.dll", 1 },
         { "/FO XML", 1 },
         { "/FO", 1 },

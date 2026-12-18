@@ -1176,6 +1176,13 @@ LocalScheduleJob(HANDLE hPrinter, DWORD dwJobID)
     // We don't need the thread handle. Keeping it open blocks the thread from terminating.
     CloseHandle(hThread);
 
+    // The print thread owns the job now, so closing this handle must not free it.
+    if (pPrinterHandle->pJob == pJob)
+    {
+        pPrinterHandle->pJob = NULL;
+        pPrinterHandle->bStartedDoc = FALSE;
+    }
+
     // ScheduleJob has done its job. The rest happens inside the thread.
     dwErrorCode = ERROR_SUCCESS;
 

@@ -2013,8 +2013,12 @@ _LocalClosePrinterHandle(PLOCAL_PRINTER_HANDLE pPrinterHandle)
     if (pPrinterHandle->hSPLWrite != INVALID_HANDLE_VALUE)
         CloseHandle(pPrinterHandle->hSPLWrite);
 
-    // Terminate any started job.
-    if (pPrinterHandle->pJob)
+    if (pPrinterHandle->hSPLFile != INVALID_HANDLE_VALUE)
+        CloseHandle(pPrinterHandle->hSPLFile);
+
+    // Terminate a job this handle started but never handed to the print thread.
+    // A "Printer, Job N" reader handle does not own its job.
+    if (pPrinterHandle->pJob && pPrinterHandle->bStartedDoc)
         FreeJob(pPrinterHandle->pJob);
 
     // Free memory for the fields.

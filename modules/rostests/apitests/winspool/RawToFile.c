@@ -81,4 +81,43 @@ START_TEST(RawToFile)
     }
 
     DeleteFileW(wszFile);
+
+    /* A finished job must be gone from the queue and leave no spool file behind. */
+    if (OpenPrinterW((PWSTR)wszPrinter, &hPrinter, NULL))
+    {
+        DWORD dwNeeded = 0, dwJobs = 1, i;
+
+        for (i = 0; i < 50; i++)
+        {
+            dwNeeded = 0;
+            dwJobs = 0;
+            EnumJobsW(hPrinter, 0, 16, 1, NULL, 0, &dwNeeded, &dwJobs);
+            if (dwJobs == 0)
+                break;
+            Sleep(100);
+        }
+        ok(dwJobs == 0, "%lu jobs still queued after the job finished\n", dwJobs);
+        ClosePrinter(hPrinter);
+    }
+
+    {
+        WCHAR wszSpl[MAX_PATH];
+        WIN32_FIND_DATAW fd;
+        HANDLE hFind;
+        BOOL bLeft = FALSE;
+
+        GetSystemDirectoryW(wszSpl, MAX_PATH);
+        lstrcatW(wszSpl, L"/spool/PRINTERS/*");
+        hFind = FindFirstFileW(wszSpl, &fd);
+        if (hFind != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+                    bLeft = TRUE;
+            } while (FindNextFileW(hFind, &fd));
+            FindClose(hFind);
+        }
+        ok(!bLeft, "Spool or shadow files are left behind\n");
+    }
 }

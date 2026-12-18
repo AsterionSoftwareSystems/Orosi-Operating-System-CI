@@ -131,7 +131,7 @@ cmdSession(
         }
         else
         {
-            PrintSyntaxToStdErr(MSG_SESSION_SYNTAX);
+            PrintCommandSyntax(MSG_SESSION_SYNTAX);
             return 1;
         }
     }

@@ -36,7 +36,7 @@ cmdFile(
             pszId = argv[n];
         else
         {
-            PrintSyntaxToStdErr(MSG_FILE_SYNTAX);
+            PrintCommandSyntax(MSG_FILE_SYNTAX);
             return 1;
         }
     }
@@ -45,7 +45,7 @@ cmdFile(
     {
         if (!bClose)
         {
-            PrintSyntaxToStdErr(MSG_FILE_SYNTAX);
+            PrintCommandSyntax(MSG_FILE_SYNTAX);
             return 1;
         }
 

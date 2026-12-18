@@ -105,7 +105,7 @@ cmdTime(
         else
         {
             /* Not a computer name: the syntax alone, exit code 1 (Windows 11) */
-            PrintSyntaxToStdErr(MSG_TIME_SYNTAX);
+            PrintCommandSyntax(MSG_TIME_SYNTAX);
             return 1;
         }
     }

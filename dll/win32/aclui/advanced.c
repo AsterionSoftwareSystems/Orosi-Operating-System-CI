@@ -1740,7 +1740,7 @@ AdvSetColumns(IN PADV_LIST l)
     WCHAR Text[64];
     LVCOLUMNW lvc;
     RECT rc;
-     ad->Container=INT i, Count = l->ad->Container= ad->Container ? 5 : 4, Total = 0, Width;
+    INT i, Count = l->ad->Container ? 5 : 4, Total = 0, Width;
 
     GetClientRect(l->hList, &rc);
     Width = rc.right - rc.left - GetSystemMetrics(SM_CXVSCROLL);

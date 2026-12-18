@@ -792,6 +792,19 @@ static PCWSTR IsolationName(ULONGLONG Isolation)
     }
 }
 
+static BOOL ParseIsolation(PCWSTR Text, PULONGLONG Isolation)
+{
+    if (!_wcsicmp(Text, L"Application"))
+        *Isolation = 0;
+    else if (!_wcsicmp(Text, L"System"))
+        *Isolation = 1;
+    else if (!_wcsicmp(Text, L"Custom"))
+        *Isolation = 2;
+    else
+        return FALSE;
+    return TRUE;
+}
+
 static VOID GetChannelAccess(PCWSTR Name, PWSTR Buffer, SIZE_T Count)
 {
     WCHAR KeyName[512];
@@ -921,7 +934,7 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
         return Error;
     if (!GetBoolOption(OPT_AUTOBACKUP, FALSE, &AutoBackup, &Error))
         return Error;
-    if (OptionValues[OPT_ISOLATION] && !ParseUInt64(OptionValues[OPT_ISOLATION], &Isolation))
+    if (OptionValues[OPT_ISOLATION] && !ParseIsolation(OptionValues[OPT_ISOLATION], &Isolation))
         return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_ISOLATION]);
 
     Config = EvtOpenChannelConfig(Session, Name, 0);

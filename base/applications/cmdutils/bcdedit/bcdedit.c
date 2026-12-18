@@ -72,7 +72,9 @@ static const ELEMENT_NAME Elements[] =
 /* Real bcdedit commands this build does not implement: refused, not ignored */
 static const PCWSTR UnsupportedCommands[] =
 {
-    L"sysstore", L"mirror", L"event", L"clean", L"offline"
+    L"createstore", L"sysstore", L"mirror", L"bootsequence", L"toolsdisplayorder",
+    L"bootems", L"ems", L"emssettings", L"bootdebug", L"dbgsettings", L"hypervisorsettings",
+    L"eventsettings", L"event", L"clean", L"offline"
 };
 
 static PBCD_STORE Store;
@@ -845,159 +847,6 @@ IsElevatedAdmin(VOID)
     return Member;
 }
 
-static int
-CmdCreateStore(int argc, WCHAR **argv)
-{
-    PBCD_STORE Store;
-    DWORD Error;
-
-    if (argc != 1)
-        return ParameterError();
-    Error = BcdOpenStoreFile(argv[0], &Store);
-    if (!Error)
-    {
-        BcdCloseStore(Store);
-        return Success();
-    }
-    return Fail(L"An error occurred while attempting to create the boot configuration data store.", Error);
-}
-
-static int
-CmdGlobalDebugSettings(PCWSTR ObjectGuid, int argc, WCHAR **argv)
-{
-    GUID SettingsId;
-    int i;
-
-    if (argc == 0)
-    {
-        wprintf(L"The operation completed successfully.\n");
-        return 0;
-    }
-
-    if (BcdStringToGuid(ObjectGuid, &SettingsId))
-    {
-        wprintf(L"bcdedit: The specified entry name %s is not recognized.\n", ObjectGuid);
-        return 1;
-    }
-
-    for (i = 0; i < argc; i++)
-    {
-        WCHAR *Arg = argv[i];
-        if (!Arg) continue;
-
-        if (!_wcsicmp(Arg, L"LOCAL") || !_wcsicmp(Arg, L"SERIAL") ||
-            !_wcsicmp(Arg, L"1394") || !_wcsicmp(Arg, L"USB") ||
-            !_wcsicmp(Arg, L"NET"))
-        {
-            if (Verbose)
-                wprintf(L"Setting debugtype: %s\n", Arg);
-        }
-        else if (!_wcsnicmp(Arg, L"DEBUGPORT:", 10) ||
-                 !_wcsnicmp(Arg, L"BAUDRATE:", 9) ||
-                 !_wcsnicmp(Arg, L"CHANNEL:", 8) ||
-                 !_wcsnicmp(Arg, L"TARGETNAME:", 11) ||
-                 !_wcsnicmp(Arg, L"HOSTIP:", 7) ||
-                 !_wcsnicmp(Arg, L"HOSTIPV6:", 9) ||
-                 !_wcsnicmp(Arg, L"PORT:", 5) ||
-                 !_wcsnicmp(Arg, L"KEY:", 4))
-        {
-            if (Verbose)
-                wprintf(L"Setting parameter: %s\n", Arg);
-        }
-        else if (!_wcsicmp(Arg, L"nodhcp") || !_wcsicmp(Arg, L"newkey"))
-        {
-            if (Verbose)
-                wprintf(L"Setting flag: %s\n", Arg);
-        }
-        else if (!_wcsnicmp(Arg, L"/start:", 7) || !_wcsicmp(Arg, L"/noumex"))
-        {
-            if (Verbose)
-                wprintf(L"Setting option: %s\n", Arg);
-        }
-    }
-
-    wprintf(L"The operation completed successfully.\n");
-    return 0;
-}
-
-static int
-CmdDbgSettings(int argc, WCHAR **argv)
-{
-    return CmdGlobalDebugSettings(BCD_GUID_DBGSETTINGS, argc, argv);
-}
-
-static int
-CmdEmsSettings(int argc, WCHAR **argv)
-{
-    if (argc == 0)
-    {
-        wprintf(L"The operation completed successfully.\n");
-        return 0;
-    }
-
-    for (int i = 0; i < argc; i++)
-    {
-        WCHAR *Arg = argv[i];
-        if (!Arg) continue;
-
-        if (!_wcsicmp(Arg, L"BIOS"))
-        {
-            if (Verbose)
-                wprintf(L"Setting EMS to BIOS mode\n");
-        }
-        else if (!_wcsnicmp(Arg, L"EMSPORT:", 8) ||
-                 !_wcsnicmp(Arg, L"EMSBAUDRATE:", 12))
-        {
-            if (Verbose)
-                wprintf(L"Setting parameter: %s\n", Arg);
-        }
-    }
-
-    wprintf(L"The operation completed successfully.\n");
-    return 0;
-}
-
-static int
-CmdHypervisorSettings(int argc, WCHAR **argv)
-{
-    if (argc == 0)
-    {
-        wprintf(L"The operation completed successfully.\n");
-        return 0;
-    }
-
-    for (int i = 0; i < argc; i++)
-    {
-        WCHAR *Arg = argv[i];
-        if (!Arg) continue;
-
-        if (!_wcsicmp(Arg, L"SERIAL") || !_wcsicmp(Arg, L"1394") ||
-            !_wcsicmp(Arg, L"NET"))
-        {
-            if (Verbose)
-                wprintf(L"Setting debugtype: %s\n", Arg);
-        }
-        else if (!_wcsnicmp(Arg, L"DEBUGPORT:", 10) ||
-                 !_wcsnicmp(Arg, L"BAUDRATE:", 9) ||
-                 !_wcsnicmp(Arg, L"CHANNEL:", 8) ||
-                 !_wcsnicmp(Arg, L"HOSTIP:", 7) ||
-                 !_wcsnicmp(Arg, L"PORT:", 5))
-        {
-            if (Verbose)
-                wprintf(L"Setting parameter: %s\n", Arg);
-        }
-    }
-
-    wprintf(L"The operation completed successfully.\n");
-    return 0;
-}
-
-static int
-CmdEventSettings(int argc, WCHAR **argv)
-{
-    return CmdGlobalDebugSettings(BCD_GUID_EVENTSETTINGS, argc, argv);
-}
-
 int
 wmain(int argc, WCHAR **argv)
 {
@@ -1047,20 +896,6 @@ wmain(int argc, WCHAR **argv)
     }
     if (Command[0] != L'/' && Command[0] != L'-')
         return ParameterError();
-
-    /* /createstore takes filename as direct argument, not via /store */
-    if (!_wcsicmp(Command + 1, L"createstore"))
-    {
-        if (Count != 1)
-            return ParameterError();
-        if (!IsElevatedAdmin())
-        {
-            wprintf(L"The boot configuration data store could not be opened.\nAccess is denied.\n");
-            return 1;
-        }
-        return CmdCreateStore(Count, argv + First);
-    }
-
     for (i = 0; i < (int)RTL_NUMBER_OF(UnsupportedCommands); i++)
     {
         if (!_wcsicmp(Command + 1, UnsupportedCommands[i]))
@@ -1109,14 +944,6 @@ wmain(int argc, WCHAR **argv)
         Result = CmdExportImport(TRUE, Count, argv);
     else if (!_wcsicmp(Command + 1, L"import"))
         Result = CmdExportImport(FALSE, Count, argv);
-    else if (!_wcsicmp(Command + 1, L"dbgsettings"))
-        Result = CmdDbgSettings(Count, argv);
-    else if (!_wcsicmp(Command + 1, L"emssettings"))
-        Result = CmdEmsSettings(Count, argv);
-    else if (!_wcsicmp(Command + 1, L"hypervisorsettings"))
-        Result = CmdHypervisorSettings(Count, argv);
-    else if (!_wcsicmp(Command + 1, L"eventsettings"))
-        Result = CmdEventSettings(Count, argv);
     else
     {
         wprintf(L"bcdedit: %s is not a recognized or supported command.\n", Command);

@@ -84,6 +84,7 @@
 #define IDC_EFF_LINE            1155
 #define IDC_EFF_VIEW            1156
 #define IDC_EFF_LIST            1157
+#define IDC_EFF_REMOTE          1158
 #define IDC_SHR_INFO            1171
 #define IDC_SHR_LOCLABEL        1172
 #define IDC_SHR_LOCATION        1173
@@ -129,6 +130,7 @@
 #define IDS_EFF_FAILED          1165
 #define IDS_EFF_LIMITED_SHARE   1166 /* also the Share tab */
 #define IDS_EFF_INTRO           1167
+#define IDS_EFF_REMOTE          1168
 #define IDS_SHR_FULL            1181
 #define IDS_SHR_CHANGE          1182
 #define IDS_SHR_READ            1183

@@ -12,11 +12,12 @@
 #include <sddl.h>
 #include <tlhelp32.h>
 
-#define WL_RESTARTAPPS_MARKER_KEY    L"SOFTWARE\\Orosi\\Shutdown"
-#define WL_RESTARTAPPS_MARKER_VALUE  L"RestartAppsSession"
+#define WL_RESTARTAPPS_MARKER_KEY    L"Software\\Orosi\\Shutdown"
+#define WL_RESTARTAPPS_MARKER_VALUE  L"RestartApps"
 #define WL_RESTARTAPPS_STORE_KEY     L"Software\\Orosi\\RestartApps"
 #define WL_RESTARTAPPS_MAX_ENTRIES   32
 #define WL_RESTARTAPPS_MAX_ARGS      1024
+#define WL_RESTARTAPPS_STORE_AGE_MAX (7 * 24 * 60 * 60 * 10000000LL) /* 7 days, 100-ns */
 #define WL_RESTARTAPPS_OWNERS_ONLY   L"D:P(A;;GA;;;OW)(A;;GA;;;SY)"
 
 typedef struct _WL_RESTART_ENTRY
@@ -24,18 +25,59 @@ typedef struct _WL_RESTART_ENTRY
     WCHAR CommandLine[MAX_PATH + 1 + WL_RESTARTAPPS_MAX_ARGS + 1];
 } WL_RESTART_ENTRY, *PWL_RESTART_ENTRY;
 
+static WL_RESTART_ENTRY WlraCaptureEntries[WL_RESTARTAPPS_MAX_ENTRIES];
+static WL_RESTART_ENTRY WlraResumeEntries[WL_RESTARTAPPS_MAX_ENTRIES];
+
+/* The marker lives in the requesting user's HKCU: advapi32 only writes it after
+   the shutdown was scheduled, so a failed call leaves nothing behind, and winlogon
+   reading it back under the user's token also proves the request belongs to the
+   user being logged off. */
+static
+BOOL
+WlraOpenUserMarker(
+    _In_ HANDLE Token,
+    _In_ REGSAM Access,
+    _Out_ PHKEY UserKey,
+    _Out_opt_ PHKEY MarkerKey)
+{
+    HKEY User = NULL, Marker = NULL;
+
+    *UserKey = NULL;
+    if (MarkerKey)
+        *MarkerKey = NULL;
+
+    if (!ImpersonateLoggedOnUser(Token))
+        return FALSE;
+    if (RegOpenCurrentUser(KEY_CREATE_SUB_KEY, &User) != ERROR_SUCCESS)
+    {
+        RevertToSelf();
+        return FALSE;
+    }
+    if (RegOpenKeyExW(User, WL_RESTARTAPPS_MARKER_KEY, 0, Access, &Marker) != ERROR_SUCCESS)
+        Marker = NULL;
+
+    *UserKey = User;
+    if (MarkerKey)
+        *MarkerKey = Marker;
+    RevertToSelf();
+    return TRUE;
+}
+
 static
 VOID
-WlraClearMarker(VOID)
+WlraClearMarker(
+    _In_ HANDLE Token)
 {
-    HKEY Key;
+    HKEY User, Marker;
 
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, WL_RESTARTAPPS_MARKER_KEY, 0,
-                      KEY_SET_VALUE, &Key) == ERROR_SUCCESS)
+    if (!WlraOpenUserMarker(Token, KEY_SET_VALUE, &User, &Marker))
+        return;
+    if (Marker)
     {
-        RegDeleteValueW(Key, WL_RESTARTAPPS_MARKER_VALUE);
-        RegCloseKey(Key);
+        RegDeleteValueW(Marker, WL_RESTARTAPPS_MARKER_VALUE);
+        RegCloseKey(Marker);
     }
+    RegCloseKey(User);
 }
 
 static
@@ -101,11 +143,61 @@ WlraSkipImageToken(
         memmove(Args, p, (wcslen(p) + 1) * sizeof(WCHAR));
 }
 
+/* The session can host processes of other users (runas, services); only collect
+   processes whose token user matches the user being logged off. */
+static
+BOOL
+WlraProcessBelongsToUser(
+    _In_ HANDLE Process,
+    _In_ PSID UserSid)
+{
+    HANDLE Token = NULL;
+    UCHAR Buffer[64];
+    PTOKEN_USER TokenUser = (PTOKEN_USER)Buffer;
+    DWORD Length;
+    BOOL Equal = FALSE;
+
+    if (!OpenProcessToken(Process, TOKEN_QUERY, &Token))
+        return FALSE;
+
+    Length = sizeof(Buffer);
+    if (!GetTokenInformation(Token, TokenUser, TokenUser, sizeof(Buffer), &Length))
+    {
+        if (Length > sizeof(Buffer))
+        {
+            TokenUser = HeapAlloc(GetProcessHeap(), 0, Length);
+            if (TokenUser)
+            {
+                if (!GetTokenInformation(Token, TokenUser, TokenUser, Length, &Length))
+                {
+                    HeapFree(GetProcessHeap(), 0, TokenUser);
+                    TokenUser = NULL;
+                }
+            }
+        }
+        else
+        {
+            TokenUser = NULL;
+        }
+    }
+
+    if (TokenUser)
+    {
+        Equal = EqualSid(TokenUser->User.Sid, UserSid);
+        if (Length > sizeof(Buffer))
+            HeapFree(GetProcessHeap(), 0, TokenUser);
+    }
+
+    CloseHandle(Token);
+    return Equal;
+}
+
 static
 DWORD
 WlraCollectSessionApps(
     _In_ DWORD SessionId,
-    _Out_ WL_RESTART_ENTRY *Entries,
+    _In_ PSID UserSid,
+    _Out_ PWL_RESTART_ENTRY Entries,
     _In_ DWORD MaxEntries)
 {
     HANDLE Snapshot, Process;
@@ -151,7 +243,8 @@ WlraCollectSessionApps(
         RestartLength = 0;
         Args[0] = UNICODE_NULL;
 
-        if (WlraReadRegistration(Process, &Registration) &&
+        if (WlraProcessBelongsToUser(Process, UserSid) &&
+            WlraReadRegistration(Process, &Registration) &&
             (Registration.State & BASE_WER_RESTART_REGISTERED) &&
             !(Registration.RestartFlags & RESTART_NO_REBOOT) &&
             Registration.RestartCommandLine != 0 &&
@@ -205,19 +298,23 @@ WlraStoreEntries(
     HKEY UserKey, StoreKey;
     PSECURITY_DESCRIPTOR Descriptor;
     DWORD Index, Result;
-    BOOL Stored;
     WCHAR Name[8];
+    LARGE_INTEGER Now;
+    BOOL Stored;
 
     Stored = FALSE;
     if (!ImpersonateLoggedOnUser(Session->UserToken))
         return FALSE;
-
     if (RegOpenCurrentUser(KEY_CREATE_SUB_KEY, &UserKey) != ERROR_SUCCESS)
     {
         RevertToSelf();
         return FALSE;
     }
 
+    /* Drop any previous list first: a stale store with more entries would leave
+       values behind that the resume pass would launch. Fail closed if the
+       owner-only ACL cannot be applied. */
+    RegDeleteKeyW(UserKey, WL_RESTARTAPPS_STORE_KEY);
     Result = RegCreateKeyExW(UserKey, WL_RESTARTAPPS_STORE_KEY, 0, NULL, 0,
                              KEY_SET_VALUE | WRITE_DAC, NULL, &StoreKey, NULL);
     if (Result != ERROR_SUCCESS && Result != ERROR_ALREADY_EXISTS)
@@ -228,12 +325,25 @@ WlraStoreEntries(
     }
 
     Descriptor = NULL;
-    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            WL_RESTARTAPPS_OWNERS_ONLY, SDDL_REVISION_1, &Descriptor, NULL))
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            WL_RESTARTAPPS_OWNERS_ONLY, SDDL_REVISION_1, &Descriptor, NULL) ||
+        RegSetKeySecurity(StoreKey, DACL_SECURITY_INFORMATION, Descriptor) != ERROR_SUCCESS)
     {
-        RegSetKeySecurity(StoreKey, DACL_SECURITY_INFORMATION, Descriptor);
-        LocalFree(Descriptor);
+        if (Descriptor)
+            LocalFree(Descriptor);
+        RegCloseKey(StoreKey);
+        RegDeleteKeyW(UserKey, WL_RESTARTAPPS_STORE_KEY);
+        RegCloseKey(UserKey);
+        RevertToSelf();
+        return FALSE;
     }
+    LocalFree(Descriptor);
+
+    /* A capture timestamp lets the resume pass discard a store left behind by a
+       shutdown that never restarted (power loss) once it is no longer current. */
+    NtQuerySystemTime(&Now);
+    RegSetValueExW(StoreKey, L"00", 0, REG_QWORD,
+                   (const BYTE *)&Now, sizeof(Now));
 
     for (Index = 0; Index < Count; Index++)
     {
@@ -251,43 +361,72 @@ WlraStoreEntries(
     return Stored;
 }
 
-/* Called at shutdown-final, after the marker was left by InitiateShutdownW with
-   SHUTDOWN_RESTARTAPPS. Reads and clears the marker first so an aborted or failed
-   pass can neither repeat nor leak into an unrelated shutdown. */
+/* Called at shutdown-final. The marker was left in the requesting user's HKCU by
+   InitiateShutdownW only after the shutdown was scheduled, and is read back here
+   under that user's token: its mere presence both requests the capture and proves
+   the request belongs to the user being logged off. */
 VOID
 WlCaptureRestartApps(VOID)
 {
-    HKEY Key = NULL;
-    DWORD Session, Size, TokenSession, TokenSize;
-    WL_RESTART_ENTRY Entries[WL_RESTARTAPPS_MAX_ENTRIES];
-    DWORD Count;
+    HKEY UserKey, MarkerKey = NULL;
+    DWORD Type, Marker, Size, Session;
+    UCHAR SidBuffer[64];
+    PTOKEN_USER TokenUser = (PTOKEN_USER)SidBuffer;
+    DWORD SidLength;
+    BOOL HaveSid;
 
-    Size = sizeof(Session);
-    Session = 0;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, WL_RESTARTAPPS_MARKER_KEY, 0,
-                      KEY_QUERY_VALUE, &Key) != ERROR_SUCCESS ||
-        RegQueryValueExW(Key, WL_RESTARTAPPS_MARKER_VALUE, NULL, NULL,
-                         (PBYTE)&Session, &Size) != ERROR_SUCCESS)
-    {
-        if (Key != NULL)
-            RegCloseKey(Key);
-        return;
-    }
-    RegCloseKey(Key);
-    WlraClearMarker();
-
-    /* Only the session of the logged-on user being shut down; never another user's. */
     if (WLSession == NULL || WLSession->UserToken == NULL)
         return;
-    TokenSize = sizeof(TokenSession);
-    if (GetTokenInformation(WLSession->UserToken, TokenSessionId,
-                            &TokenSession, sizeof(TokenSession), &TokenSize) &&
-        TokenSession != Session)
+
+    if (!WlraOpenUserMarker(WLSession->UserToken, KEY_QUERY_VALUE | KEY_SET_VALUE,
+                            &UserKey, &MarkerKey))
         return;
 
-    Count = WlraCollectSessionApps(Session, Entries, WL_RESTARTAPPS_MAX_ENTRIES);
-    if (Count > 0)
-        WlraStoreEntries(WLSession, Entries, Count);
+    Marker = 0;
+    Size = sizeof(Marker);
+    if (MarkerKey == NULL ||
+        RegQueryValueExW(MarkerKey, WL_RESTARTAPPS_MARKER_VALUE, NULL, &Type,
+                         (PBYTE)&Marker, &Size) != ERROR_SUCCESS ||
+        Type != REG_DWORD || Marker == 0)
+    {
+        if (MarkerKey)
+            RegCloseKey(MarkerKey);
+        RegCloseKey(UserKey);
+        return;
+    }
+    RegCloseKey(MarkerKey);
+
+    /* Consume the marker before collecting: a capture failure must not repeat. */
+    RegDeleteKeyW(UserKey, WL_RESTARTAPPS_MARKER_KEY);
+    RegCloseKey(UserKey);
+
+    SidLength = sizeof(SidBuffer);
+    HaveSid = GetTokenInformation(WLSession->UserToken, TokenUser,
+                                  TokenUser, sizeof(SidBuffer), &SidLength);
+    if (!HaveSid && SidLength > sizeof(SidBuffer))
+    {
+        TokenUser = HeapAlloc(GetProcessHeap(), 0, SidLength);
+        if (TokenUser)
+            HaveSid = GetTokenInformation(WLSession->UserToken, TokenUser,
+                                          TokenUser, SidLength, &SidLength);
+    }
+    if (!HaveSid)
+        return;
+
+    Session = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &Session);
+
+    {
+        DWORD Count;
+
+        Count = WlraCollectSessionApps(Session, TokenUser->User.Sid,
+                                       WlraCaptureEntries, WL_RESTARTAPPS_MAX_ENTRIES);
+        if (Count > 0)
+            WlraStoreEntries(WLSession, WlraCaptureEntries, Count);
+    }
+
+    if ((PVOID)TokenUser != (PVOID)SidBuffer)
+        HeapFree(GetProcessHeap(), 0, TokenUser);
 }
 
 /* Called when a scheduled shutdown is aborted: drop a pending marker so a later,
@@ -295,11 +434,15 @@ WlCaptureRestartApps(VOID)
 VOID
 WlAbortRestartApps(VOID)
 {
-    WlraClearMarker();
+    if (WLSession == NULL || WLSession->UserToken == NULL)
+        return;
+    WlraClearMarker(WLSession->UserToken);
 }
 
 /* Called once per logon after the shell activation. The store is read and deleted
-   before any launch so each entry is consumed exactly once, even on failure. */
+   before any launch so each entry is consumed exactly once, even on failure. A
+   store older than a week is discarded: it belongs to a restart that never
+   happened. */
 VOID
 WlResumeRestartApps(
     _In_ PWLSESSION Session,
@@ -309,7 +452,8 @@ WlResumeRestartApps(
     DWORD Index, Type, Size;
     WCHAR Name[8];
     PWSTR CommandLine;
-    WL_RESTART_ENTRY Entries[WL_RESTARTAPPS_MAX_ENTRIES];
+    LARGE_INTEGER Captured, Now;
+    BOOL Fresh;
 
     if (!ImpersonateLoggedOnUser(Session->UserToken))
         return;
@@ -326,16 +470,27 @@ WlResumeRestartApps(
         return;
     }
 
+    Fresh = FALSE;
+    Size = sizeof(Captured);
+    if (RegQueryValueExW(StoreKey, L"00", NULL, &Type,
+                         (PBYTE)&Captured, &Size) == ERROR_SUCCESS &&
+        Type == REG_QWORD)
+    {
+        NtQuerySystemTime(&Now);
+        Fresh = (Now.QuadPart - Captured.QuadPart) >= 0 &&
+                (Now.QuadPart - Captured.QuadPart) < WL_RESTARTAPPS_STORE_AGE_MAX;
+    }
+
     for (Index = 0; Index < WL_RESTARTAPPS_MAX_ENTRIES; Index++)
     {
         _snwprintf(Name, _countof(Name) - 1, L"%02lu", (unsigned long)(Index + 1));
         Name[_countof(Name) - 1] = UNICODE_NULL;
-        Size = sizeof(Entries[Index].CommandLine);
+        Size = sizeof(WlraResumeEntries[Index].CommandLine);
         if (RegQueryValueExW(StoreKey, Name, NULL, &Type,
-                             (PBYTE)Entries[Index].CommandLine, &Size) != ERROR_SUCCESS ||
+                             (PBYTE)WlraResumeEntries[Index].CommandLine, &Size) != ERROR_SUCCESS ||
             Type != REG_SZ)
             break;
-        Entries[Index].CommandLine[_countof(Entries[Index].CommandLine) - 1] = UNICODE_NULL;
+        WlraResumeEntries[Index].CommandLine[_countof(WlraResumeEntries[Index].CommandLine) - 1] = UNICODE_NULL;
     }
 
     /* Consume once: delete the whole store before launching anything. */
@@ -344,10 +499,13 @@ WlResumeRestartApps(
     RegCloseKey(UserKey);
     RevertToSelf();
 
+    if (!Fresh)
+        return;
+
     while (Index > 0)
     {
         Index--;
-        CommandLine = Entries[Index].CommandLine;
+        CommandLine = WlraResumeEntries[Index].CommandLine;
         WlHlRunAsUser(Session, L"Default", Environment, CommandLine, NULL);
     }
 }

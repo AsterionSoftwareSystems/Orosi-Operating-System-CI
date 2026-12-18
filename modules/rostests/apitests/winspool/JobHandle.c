@@ -23,7 +23,8 @@ static BOOL OpenJob(DWORD dwJob, PDWORD pdwError)
     WCHAR wszName[128];
     HANDLE hJob;
 
-    swprintf(wszName, L"%s, Job %lu", wszPrinter, dwJob);
+    _snwprintf(wszName, ARRAYSIZE(wszName) - 1, L"%s, Job %lu", wszPrinter, dwJob);
+    wszName[ARRAYSIZE(wszName) - 1] = 0;
     SetLastError(0xDEADBEEF);
     if (!OpenPrinterW(wszName, &hJob, NULL))
     {

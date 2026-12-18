@@ -249,6 +249,14 @@ BOOL DisplayOutput(VOID)
                 DisplayTableHeader();
                 return (bDoShowAllCons ? ShowUdp6Table() : TRUE);
             case NOPROTO:
+                if (bDoShowProtoStats)
+                {
+                    ShowIpStatistics();
+                    ShowIcmpStatistics();
+                    ShowIcmp6Statistics();
+                    ShowTcpStatistics();
+                    ShowUdpStatistics();
+                }
                 DisplayTableHeader();
                 return TRUE;
             default:

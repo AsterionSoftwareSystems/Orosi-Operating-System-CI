@@ -209,7 +209,7 @@ START_TEST(sc)
         TestQuery();
 
         RunSc("sdshow " TEST_SERVICE);
-        ok(Has("D:"), "sdshow: %s\n", s_Run.Text);
+        ok(Has("D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)"), "sdshow: %s\n", s_Run.Text);
         CloseServiceHandle(hService);
     }
 

@@ -7,7 +7,12 @@
 
 #include "net.h"
 
-/* SHARE_INFO_1005 flags (lmshare.h on Windows) */
+/* SHARE_INFO_1005 as lmshare.h has it on Windows; this SDK header lacks it */
+typedef struct _NET_SHARE_INFO_1005
+{
+    DWORD shi1005_flags;
+} NET_SHARE_INFO_1005, *PNET_SHARE_INFO_1005;
+
 #ifndef CSC_MASK
 #define CSC_MASK                    0x30
 #endif
@@ -80,7 +85,7 @@ DisplayCaching(
     PWSTR pShareName,
     DWORD nPaddedLength)
 {
-    PSHARE_INFO_1005 pInfo = NULL;
+    PNET_SHARE_INFO_1005 pInfo = NULL;
     PCWSTR pszText;
 
     if (NetShareGetInfo(NULL, pShareName, 1005, (LPBYTE*)&pInfo) != NERR_Success)
@@ -371,7 +376,7 @@ cmdShare(
             }
             if (Status == NERR_Success && dwCache != (DWORD)-1)
             {
-                SHARE_INFO_1005 Info = { dwCache };
+                NET_SHARE_INFO_1005 Info = { dwCache };
                 Status = NetShareSetInfo(NULL, pszShareName, 1005, (LPBYTE)&Info, NULL);
             }
             if (Status == NERR_Success)
@@ -406,7 +411,7 @@ cmdShare(
                              NULL);
         if (Status == NERR_Success && dwCache != (DWORD)-1)
         {
-            SHARE_INFO_1005 Info = { dwCache };
+            NET_SHARE_INFO_1005 Info = { dwCache };
             Status = NetShareSetInfo(NULL, pszShareName, 1005, (LPBYTE)&Info, NULL);
         }
         if (Status == NERR_Success)

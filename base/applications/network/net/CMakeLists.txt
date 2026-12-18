@@ -17,6 +17,7 @@ list(APPEND SOURCE
     cmdStart.c
     cmdStatistics.c
     cmdStop.c
+    cmdTime.c
     cmdUse.c
     cmdUser.c
     net.h)

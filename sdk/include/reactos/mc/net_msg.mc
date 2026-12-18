@@ -2733,7 +2733,8 @@ SymbolicName=MSG_TIME_SYNTAX
 Severity=Success
 Facility=System
 Language=English
-NET TIME ...
+NET TIME [\\computername | /DOMAIN[:domainname] | /RTSDOMAIN[:domainname]] [/SET]
+NET TIME [\\computername] [/QUERYSNTP | /SETSNTP[:ntp server list]]
 .
 Language=Polish
 NET TIME ...
@@ -2763,8 +2764,14 @@ SymbolicName=MSG_TIME_HELP
 Severity=Success
 Facility=System
 Language=English
-TIME
-...
+
+NET TIME displays the time of a computer, or synchronizes the clock of this
+computer with it.
+
+/DOMAIN, /RTSDOMAIN   Use the time server of the domain.
+/SET                  Set this computer's clock to the time of the other
+                      computer (asks first).
+/Y                    Do not ask before setting the clock.
 .
 Language=Polish
 TIME

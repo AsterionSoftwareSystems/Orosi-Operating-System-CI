@@ -265,8 +265,7 @@ ParseFailureActions(
         else
         {
              /* Delay */
-             if (!ParseDword(p, &pActions[nCount / 2].Delay))
-                 break;
+             pActions[nCount / 2].Delay = ParseNumber(p);
         }
 
         p += nLength + 1;
@@ -337,8 +336,8 @@ ParseFailureArguments(
     {
         if (!lstrcmpi(lpReset, _T("infinite")))
             pFailureActions->dwResetPeriod = INFINITE;
-        else if (!ParseDword(lpReset, &pFailureActions->dwResetPeriod))
-            return FALSE;
+        else
+            pFailureActions->dwResetPeriod = ParseNumber(lpReset);
     }
 
     if (lpActions != NULL)
@@ -379,23 +378,10 @@ MakeDependencyList(
     return List;
 }
 
-static_assert(sizeof(unsigned long) == sizeof(DWORD), "ParseDword stores a _tcstoul result in a DWORD");
-
-/* A decimal DWORD with nothing after it; FALSE for empty, signed, trailing text or out of range */
-BOOL
-ParseDword(
-    LPCTSTR Text,
-    DWORD *Value)
+/* Leading decimal digits as Win11 sc reads them: no digits give 0, trailing text is ignored */
+DWORD
+ParseNumber(
+    LPCTSTR Text)
 {
-    LPTSTR End;
-    unsigned long Parsed;
-
-    if (Text == NULL || *Text < _T('0') || *Text > _T('9'))
-        return FALSE;
-    errno = 0;
-    Parsed = _tcstoul(Text, &End, 10);
-    if (errno == ERANGE || *End != _T('\0'))
-        return FALSE;
-    *Value = Parsed;
-    return TRUE;
+    return (DWORD)_tcstoul(Text, NULL, 10);
 }

@@ -9,7 +9,6 @@
 #include <winsvc.h>
 #include <sddl.h>
 #include <tchar.h>
-#include <errno.h>
 
 #include <ndk/rtlfuncs.h>
 #include <ndk/setypes.h>
@@ -65,6 +64,7 @@ BOOL EnumDepend(LPCTSTR ServiceName);
 /* print and error functions */
 VOID PrintService(LPCTSTR ServiceName, LPCTSTR DisplayName, LPSERVICE_STATUS_PROCESS pStatus, BOOL bExtended);
 VOID PrintServiceStatus(LPSERVICE_STATUS pStatus);
+extern DWORD g_ScLastError;
 VOID ReportLastError(VOID);
 
 /* misc.c */
@@ -91,10 +91,9 @@ ParseFailureArguments(
 MakeDependencyList(
     LPCTSTR Dependencies);
 
-[[nodiscard]] BOOL
-ParseDword(
-    LPCTSTR Text,
-    DWORD *Value);
+[[nodiscard]] DWORD
+ParseNumber(
+    LPCTSTR Text);
 
 /* usage functions */
 VOID MainUsage(VOID);

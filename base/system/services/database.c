@@ -1327,8 +1327,7 @@ ScmCreateNewServiceRecord(LPCWSTR lpServiceName,
         (dwStartType == SERVICE_DISABLED) ? ERROR_SERVICE_DISABLED : ERROR_SERVICE_NEVER_STARTED;
     lpService->Status.dwServiceSpecificExitCode = 0;
     lpService->Status.dwCheckPoint = 0;
-    lpService->Status.dwWaitHint =
-        (dwServiceType & SERVICE_DRIVER) ? 0 : 2000; /* 2 seconds */
+    lpService->Status.dwWaitHint = 0;
 
     return ERROR_SUCCESS;
 }
@@ -2910,6 +2909,8 @@ ScmLoadService(PSERVICE Service,
             ScmLockDatabaseExclusive();
             Service->Status.dwCurrentState = SERVICE_START_PENDING;
             Service->Status.dwControlsAccepted = 0;
+            Service->Status.dwCheckPoint = 0;
+            Service->Status.dwWaitHint = 2000;
             ScmNotifyServiceStatus(Service);
             ScmReferenceService(Service);
             ScmUnlockDatabase();

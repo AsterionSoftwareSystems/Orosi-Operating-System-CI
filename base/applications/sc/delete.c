@@ -44,7 +44,7 @@ BOOL Delete(LPCTSTR ServiceName)
         goto done;
     }
 
-    _tprintf(_T("[SC] DeleteService SUCCESS\n\n"));
+    _tprintf(_T("[SC] DeleteService SUCCESS\n"));
 
 done:
     if (bRet == FALSE)

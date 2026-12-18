@@ -95,7 +95,7 @@ BOOL Create(LPCTSTR *ServiceArgs, INT ArgCount)
         goto done;
     }
 
-    _tprintf(_T("[SC] CreateService SUCCESS\n\n"));
+    _tprintf(_T("[SC] CreateService SUCCESS\n"));
 
 done:
     if (bRet == FALSE)

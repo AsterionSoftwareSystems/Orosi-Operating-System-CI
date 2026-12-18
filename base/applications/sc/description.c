@@ -76,7 +76,7 @@ BOOL QueryDescription(LPCTSTR ServiceName)
     _tprintf(_T("[SC] QueryServiceConfig2 SUCCESS\n\n"));
 
     _tprintf(_T("SERVICE_NAME: %s\n"), ServiceName);
-    _tprintf(_T("        DESCRIPTION        : %s\n"),
+    _tprintf(_T("DESCRIPTION:  %s\n"),
              (pServiceDescription->lpDescription) ? pServiceDescription->lpDescription : _T(""));
 
 done:
@@ -136,7 +136,7 @@ BOOL SetDescription(LPCTSTR ServiceName, LPCTSTR Description)
         goto done;
     }
 
-    _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n\n"));
+    _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n"));
 
 done:
     if (bResult == FALSE)

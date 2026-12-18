@@ -67,7 +67,7 @@ static const ELEMENT_NAME Elements[] =
 /* Real bcdedit commands this build does not implement: refused, not ignored */
 static const PCWSTR UnsupportedCommands[] =
 {
-    L"createstore", L"sysstore", L"mirror", L"bootsequence", L"toolsdisplayorder",
+    L"sysstore", L"mirror", L"bootsequence", L"toolsdisplayorder",
     L"bootems", L"ems", L"emssettings", L"bootdebug", L"dbgsettings", L"hypervisorsettings",
     L"eventsettings", L"event", L"clean", L"offline"
 };
@@ -842,6 +842,23 @@ IsElevatedAdmin(VOID)
     return Member;
 }
 
+static int
+CmdCreateStore(int argc, WCHAR **argv)
+{
+    PBCD_STORE Store;
+    DWORD Error;
+
+    if (argc != 1)
+        return ParameterError();
+    Error = BcdOpenStoreFile(argv[0], &Store);
+    if (!Error)
+    {
+        BcdCloseStore(Store);
+        return Success();
+    }
+    return Fail(L"An error occurred while attempting to create the boot configuration data store.", Error);
+}
+
 int
 wmain(int argc, WCHAR **argv)
 {
@@ -891,6 +908,20 @@ wmain(int argc, WCHAR **argv)
     }
     if (Command[0] != L'/' && Command[0] != L'-')
         return ParameterError();
+
+    /* /createstore doesn't require an open store, handle it specially */
+    if (!_wcsicmp(Command + 1, L"createstore"))
+    {
+        if (!StorePath)
+            return ParameterError();
+        if (!IsElevatedAdmin())
+        {
+            wprintf(L"The boot configuration data store could not be opened.\nAccess is denied.\n");
+            return 1;
+        }
+        return CmdCreateStore(Count, argv + First);
+    }
+
     for (i = 0; i < (int)RTL_NUMBER_OF(UnsupportedCommands); i++)
     {
         if (!_wcsicmp(Command + 1, UnsupportedCommands[i]))

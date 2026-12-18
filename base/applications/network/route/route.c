@@ -52,6 +52,17 @@
 #define ROUTE_BAD_METRIC  4
 
 static
+int
+OperationFailed(
+    _In_ UINT MessageId,
+    _In_ DWORD Error)
+{
+    ConResPrintf(StdErr, MessageId);
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_SYSTEM, NULL, Error, LANG_USER_DEFAULT);
+    return ROUTE_FAILED;
+}
+
+static
 BOOL
 MatchWildcard(
     _In_ PWSTR Text,
@@ -752,17 +763,6 @@ PrintRoutes(
         Error = PrintActiveRoutes6(DestinationPattern);
 
     return (Error == ERROR_SUCCESS) ? 0 : 2;
-}
-
-static
-int
-OperationFailed(
-    _In_ UINT MessageId,
-    _In_ DWORD Error)
-{
-    ConResPrintf(StdErr, MessageId);
-    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_SYSTEM, NULL, Error, LANG_USER_DEFAULT);
-    return ROUTE_FAILED;
 }
 
 static

@@ -197,21 +197,17 @@ Cleanup:
 }
 
 /* Add a database guid to the query result */
-static void SdbpAddDatabaseGuid(PDB pdb, PSDBQUERYRESULT result)
+/* Record the database GUID at the TAGREF database index so the child
+   process can verify that the database it opens at that index is the same
+   one the parent matched against. */
+static void SdbpAddDatabaseGuidForIndex(PDB pdb, TAGREF tr, PSDBQUERYRESULT result)
 {
-    size_t n;
+    ULONG index = (tr >> 28) & 0xF;
 
-    for (n = 0; n < _countof(result->rgGuidDB); ++n)
+    if (index < _countof(result->rgGuidDB))
     {
-        if (!memcmp(&result->rgGuidDB[n], &pdb->database_id, sizeof(pdb->database_id)))
-            return;
-
-        if (result->dwCustomSDBMap & (1<<n))
-            continue;
-
-        memcpy(&result->rgGuidDB[n], &pdb->database_id, sizeof(result->rgGuidDB[n]));
-        result->dwCustomSDBMap |= (1<<n);
-        return;
+        result->rgGuidDB[index] = pdb->database_id;
+        result->dwCustomSDBMap |= 1 << index;
     }
 }
 
@@ -262,7 +258,7 @@ static BOOL SdbpAddNamedLayerMatch(HSDB hsdb, PCWSTR layerName, PSDBQUERYRESULT 
         if (!SdbpAddSingleLayerMatch(tr, result))
             continue;
 
-        SdbpAddDatabaseGuid(pdb, result);
+        SdbpAddDatabaseGuidForIndex(pdb, tr, result);
         return TRUE;
     }
     return FALSE;
@@ -339,7 +335,7 @@ static void SdbpAddExeMatch(HSDB hsdb, PDB pdb, TAGID tagExe, PSDBQUERYRESULT re
 
     SdbpAddExeLayers(hsdb, pdb, tagExe, result);
 
-    SdbpAddDatabaseGuid(pdb, result);
+    SdbpAddDatabaseGuidForIndex(pdb, tr, result);
 }
 
 /* Add all named layers to the query result */
@@ -880,6 +876,67 @@ BOOL WINAPI SdbUnpackAppCompatData(HSDB hsdb, LPCWSTR pszImageName, PVOID pData,
 
     *pQueryResult = pShimData->Query;
     return TRUE;
+}
+
+/* The parent packed matches whose TAGREFs index into the database set it
+   opened. The child re-opens that set with its own token and hive, so an
+   index can select a different database; drop every match whose database
+   does not carry the GUID the parent recorded for that index. Returns TRUE
+   when at least one match remains. */
+BOOL
+SdbpVerifyQueryResultDatabases(HSDB hsdb, PSDBQUERYRESULT result)
+{
+    ULONG n, m;
+
+    if (!hsdb || !result)
+        return FALSE;
+
+    for (n = 0; n < result->dwExeCount; ++n)
+    {
+        ULONG index = (result->atrExes[n] >> 28) & 0xF;
+        PDB pdb;
+
+        pdb = index < hsdb->db_count ? (index ? hsdb->dbs[index - 1] : hsdb->pdb) : NULL;
+        if (pdb &&
+            (result->dwCustomSDBMap & (1 << index)) &&
+            IsEqualGUID(&pdb->database_id, &result->rgGuidDB[index]))
+        {
+            continue;
+        }
+
+        SHIM_ERR("Dropping exe match 0x%lx: database %lu differs from the recorded one\n",
+                 result->atrExes[n], index);
+        for (m = n + 1; m < result->dwExeCount; ++m)
+        {
+            result->atrExes[m - 1] = result->atrExes[m];
+            result->adwExeFlags[m - 1] = result->adwExeFlags[m];
+        }
+        result->dwExeCount--;
+        n--;
+    }
+
+    for (n = 0; n < result->dwLayerCount; ++n)
+    {
+        ULONG index = (result->atrLayers[n] >> 28) & 0xF;
+        PDB pdb;
+
+        pdb = index < hsdb->db_count ? (index ? hsdb->dbs[index - 1] : hsdb->pdb) : NULL;
+        if (pdb &&
+            (result->dwCustomSDBMap & (1 << index)) &&
+            IsEqualGUID(&pdb->database_id, &result->rgGuidDB[index]))
+        {
+            continue;
+        }
+
+        SHIM_ERR("Dropping layer match 0x%lx: database %lu differs from the recorded one\n",
+                 result->atrLayers[n], index);
+        for (m = n + 1; m < result->dwLayerCount; ++m)
+            result->atrLayers[m - 1] = result->atrLayers[m];
+        result->dwLayerCount--;
+        n--;
+    }
+
+    return result->dwExeCount != 0 || result->dwLayerCount != 0;
 }
 
 DWORD WINAPI SdbGetAppCompatDataSize(ShimData* pData)

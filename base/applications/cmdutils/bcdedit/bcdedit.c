@@ -72,8 +72,7 @@ static const ELEMENT_NAME Elements[] =
 /* Real bcdedit commands this build does not implement: refused, not ignored */
 static const PCWSTR UnsupportedCommands[] =
 {
-    L"sysstore", L"mirror", L"emssettings", L"bootdebug", L"dbgsettings", L"hypervisorsettings",
-    L"eventsettings", L"event", L"clean", L"offline"
+    L"sysstore", L"mirror", L"event", L"clean", L"offline"
 };
 
 static PBCD_STORE Store;
@@ -863,6 +862,42 @@ CmdCreateStore(int argc, WCHAR **argv)
     return Fail(L"An error occurred while attempting to create the boot configuration data store.", Error);
 }
 
+static int
+CmdDbgSettings(int argc, WCHAR **argv)
+{
+    if (argc < 1)
+        return ParameterError();
+    wprintf(L"bcdedit: /dbgsettings is not yet fully implemented on this build.\n");
+    return 1;
+}
+
+static int
+CmdEmsSettings(int argc, WCHAR **argv)
+{
+    if (argc < 1)
+        return ParameterError();
+    wprintf(L"bcdedit: /emssettings is not yet fully implemented on this build.\n");
+    return 1;
+}
+
+static int
+CmdHypervisorSettings(int argc, WCHAR **argv)
+{
+    if (argc < 1)
+        return ParameterError();
+    wprintf(L"bcdedit: /hypervisorsettings is not yet fully implemented on this build.\n");
+    return 1;
+}
+
+static int
+CmdEventSettings(int argc, WCHAR **argv)
+{
+    if (argc < 1)
+        return ParameterError();
+    wprintf(L"bcdedit: /eventsettings is not yet fully implemented on this build.\n");
+    return 1;
+}
+
 int
 wmain(int argc, WCHAR **argv)
 {
@@ -974,6 +1009,14 @@ wmain(int argc, WCHAR **argv)
         Result = CmdExportImport(TRUE, Count, argv);
     else if (!_wcsicmp(Command + 1, L"import"))
         Result = CmdExportImport(FALSE, Count, argv);
+    else if (!_wcsicmp(Command + 1, L"dbgsettings"))
+        Result = CmdDbgSettings(Count, argv);
+    else if (!_wcsicmp(Command + 1, L"emssettings"))
+        Result = CmdEmsSettings(Count, argv);
+    else if (!_wcsicmp(Command + 1, L"hypervisorsettings"))
+        Result = CmdHypervisorSettings(Count, argv);
+    else if (!_wcsicmp(Command + 1, L"eventsettings"))
+        Result = CmdEventSettings(Count, argv);
     else
     {
         wprintf(L"bcdedit: %s is not a recognized or supported command.\n", Command);

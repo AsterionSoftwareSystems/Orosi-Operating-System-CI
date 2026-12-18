@@ -90,6 +90,11 @@ LsarStartRpcServer(VOID)
 
     DpapiServerInitialize();
 
+    /* advapi32's advanced audit policy functions (internal interface, see lsaadt.idl) */
+    Status = RpcServerRegisterIf(lsaadt_v1_0_s_ifspec, NULL, NULL);
+    if (Status != RPC_S_OK)
+        WARN("RpcServerRegisterIf(lsaadt) failed (Status %lx)\n", Status);
+
     DsSetupInit();
 
     Status = RpcServerListen(1, 20, TRUE);

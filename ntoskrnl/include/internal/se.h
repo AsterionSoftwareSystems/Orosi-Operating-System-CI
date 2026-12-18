@@ -689,6 +689,34 @@ typedef struct _SEP_LOWBOX_INFO
     PVOID *Handles;
 } SEP_LOWBOX_INFO, *PSEP_LOWBOX_INFO;
 
+/* Object-access audit records for LSA (srm.c); never blocks, drops when the queue is full */
+VOID
+SepAdtQueueRecord(
+    _In_ ULONG EventId,
+    _In_ BOOLEAN Success,
+    _In_ PLUID LogonId,
+    _In_ ULONG_PTR ProcessId,
+    _In_ ULONG_PTR HandleId,
+    _In_ ACCESS_MASK AccessMask,
+    _In_ PSID UserSid,
+    _In_opt_ PCUNICODE_STRING TypeName,
+    _In_opt_ PCUNICODE_STRING ObjectName);
+
+/* SeAuditingState is indexed by POLICY_AUDIT_EVENT_TYPE and holds POLICY_AUDIT_EVENT_* flags (ntsecapi.h, not visible here) */
+#define SEP_AUDIT_CATEGORY_OBJECT_ACCESS    2
+#define SEP_AUDIT_EVENT_SUCCESS             0x1
+#define SEP_AUDIT_EVENT_FAILURE             0x2
+
+VOID
+NTAPI
+SeCloseObjectAuditAlarm(
+    _In_ PVOID Object,
+    _In_ HANDLE Handle,
+    _In_ BOOLEAN PerformAction);
+
+extern BOOLEAN SepAdtAuditingEnabled;
+extern UCHAR SeAuditingState[];
+
 BOOLEAN
 NTAPI
 SepSidInTokenEx(

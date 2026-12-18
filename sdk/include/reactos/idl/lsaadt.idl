@@ -1,0 +1,36 @@
+/*
+ * PROJECT:     Orosi Local Security Authority (LSA) Server
+ * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
+ * PURPOSE:     Internal interface behind advapi32's advanced audit policy functions
+ *              (AuditQuerySystemPolicy, AuditSetSystemPolicy). Not MS-LSAD: it has its
+ *              own UUID so it can never collide with lsarpc's documented opnums.
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include <ms-dtyp.idl>
+
+[
+    uuid(42bfbdf4-7b8a-4be6-8600-2a3f4e13dd19),
+    version(1.0),
+    pointer_default(unique)
+]
+interface lsaadt
+{
+    typedef struct _LSAADT_SUBCATEGORY_POLICY
+    {
+        GUID SubCategory;
+        unsigned long Auditing;     /* POLICY_AUDIT_EVENT_SUCCESS | _FAILURE, or _NONE */
+    } LSAADT_SUBCATEGORY_POLICY;
+
+    /* One success/failure value per requested subcategory, in request order */
+    long s_LsaAdtQueryPolicy(
+        [in] handle_t HandleBinding,
+        [in, range(1, 128)] unsigned long Count,
+        [in, size_is(Count)] GUID *SubCategories,
+        [out, size_is(Count)] unsigned long *Auditing);
+
+    long s_LsaAdtSetPolicy(
+        [in] handle_t HandleBinding,
+        [in, range(1, 128)] unsigned long Count,
+        [in, size_is(Count)] LSAADT_SUBCATEGORY_POLICY *Policy);
+}

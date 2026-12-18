@@ -37,6 +37,15 @@
 @ stdcall AllocateLocallyUniqueId(ptr) kernelbase.AllocateLocallyUniqueId
 @ stdcall AreAllAccessesGranted(long long) kernelbase.AreAllAccessesGranted
 @ stdcall AreAnyAccessesGranted(long long) kernelbase.AreAnyAccessesGranted
+@ stdcall AuditEnumerateCategories(ptr ptr)
+@ stdcall AuditEnumerateSubCategories(ptr long ptr ptr)
+@ stdcall AuditFree(ptr)
+@ stdcall AuditLookupCategoryGuidFromCategoryId(long ptr)
+@ stdcall AuditLookupCategoryIdFromCategoryGuid(ptr ptr)
+@ stdcall AuditLookupCategoryNameW(ptr ptr)
+@ stdcall AuditLookupSubCategoryNameW(ptr ptr)
+@ stdcall AuditQuerySystemPolicy(ptr long ptr)
+@ stdcall AuditSetSystemPolicy(ptr long)
 @ stdcall BackupEventLogA(long str)
 @ stdcall BackupEventLogW(long wstr)
 @ stdcall BuildExplicitAccessWithNameA(ptr str long long long)

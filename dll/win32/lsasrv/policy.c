@@ -819,9 +819,46 @@ LsarSetAuditEvents(PLSA_DB_OBJECT PolicyObject,
                                     AuditData,
                                     AttributeSize);
 
+    /* The kernel only audits what it was told about */
+    if (NT_SUCCESS(Status))
+    {
+        LsapRmSetAuditPolicy(Info->AuditingMode,
+                             (const DWORD *)Info->EventAuditingOptions,
+                             Info->MaximumAuditEventCount);
+    }
+
     RtlFreeHeap(RtlGetProcessHeap(), 0, AuditData);
 
     return Status;
+}
+
+/* At startup the kernel learns the stored audit policy */
+VOID
+LsapPushAuditPolicy(VOID)
+{
+    PLSA_DB_OBJECT PolicyObject;
+    PLSAP_POLICY_AUDIT_EVENTS_DATA AuditData = NULL;
+    ULONG AttributeSize = 0;
+
+    if (!NT_SUCCESS(LsapOpenDbObject(NULL, NULL, L"Policy", LsaDbPolicyObject, 0, TRUE, &PolicyObject)))
+        return;
+
+    /* PolAdtEv grows a subcategory trailer once the advanced policy is set: size it first */
+    if (NT_SUCCESS(LsapGetObjectAttribute(PolicyObject, L"PolAdtEv", NULL, &AttributeSize)) &&
+        AttributeSize >= sizeof(LSAP_POLICY_AUDIT_EVENTS_DATA))
+    {
+        AuditData = RtlAllocateHeap(RtlGetProcessHeap(), HEAP_ZERO_MEMORY, AttributeSize);
+    }
+    if (AuditData != NULL &&
+        NT_SUCCESS(LsapGetObjectAttribute(PolicyObject, L"PolAdtEv", AuditData, &AttributeSize)) &&
+        AttributeSize >= sizeof(LSAP_POLICY_AUDIT_EVENTS_DATA))
+    {
+        LsapRmSetAuditPolicy(AuditData->AuditingMode, AuditData->AuditEvents,
+                             min(AuditData->MaximumAuditEventCount, POLICY_AUDIT_EVENT_TYPE_COUNT));
+    }
+    if (AuditData != NULL)
+        RtlFreeHeap(RtlGetProcessHeap(), 0, AuditData);
+    LsapCloseDbObject(PolicyObject);
 }
 
 

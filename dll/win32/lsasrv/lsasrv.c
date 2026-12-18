@@ -303,6 +303,9 @@ LsapInitLsa(VOID)
     /* Initialize the LSA database */
     LsapInitDatabase();
 
+    /* Hand the stored audit policy to the kernel */
+    LsapPushAuditPolicy();
+
     /* Initialize logon sessions */
     LsapInitLogonSessions();
 

@@ -12,6 +12,95 @@
 #define NDEBUG
 #include <debug.h>
 
+/* Object-access events, as Windows numbers them */
+#define SEP_ADT_HANDLE_REQUESTED    4656
+#define SEP_ADT_OBJECT_ACCESSED     4663
+#define SEP_ADT_HANDLE_CLOSED       4658
+
+/* TRUE when an audit entry of the SACL covers this access by this token for this outcome */
+static
+BOOLEAN
+SepAdtSaclWantsAudit(
+    _In_opt_ PACL Sacl,
+    _In_ PACCESS_TOKEN Token,
+    _In_ ACCESS_MASK Access,
+    _In_ BOOLEAN Success,
+    _In_opt_ PGENERIC_MAPPING Mapping)
+{
+    PUCHAR AclEnd;
+    PACE_HEADER Ace;
+    ULONG i;
+
+    if (Sacl == NULL || Access == 0)
+        return FALSE;
+
+    AclEnd = (PUCHAR)Sacl + Sacl->AclSize;
+    Ace = (PACE_HEADER)(Sacl + 1);
+    for (i = 0; i < Sacl->AceCount; i++, Ace = (PACE_HEADER)((PUCHAR)Ace + Ace->AceSize))
+    {
+        PSYSTEM_AUDIT_ACE AuditAce = (PSYSTEM_AUDIT_ACE)Ace;
+        ACCESS_MASK Mask;
+        PSID Sid;
+
+        /* The SD was validated when it was set; still never read past the ACL */
+        if ((PUCHAR)Ace + sizeof(ACE_HEADER) > AclEnd ||
+            Ace->AceSize < sizeof(ACE_HEADER) ||
+            (PUCHAR)Ace + Ace->AceSize > AclEnd)
+        {
+            break;
+        }
+        if (Ace->AceType != SYSTEM_AUDIT_ACE_TYPE || (Ace->AceFlags & INHERIT_ONLY_ACE))
+            continue;
+        if (!(Ace->AceFlags & (Success ? SUCCESSFUL_ACCESS_ACE_FLAG : FAILED_ACCESS_ACE_FLAG)))
+            continue;
+        if (Ace->AceSize < FIELD_OFFSET(SYSTEM_AUDIT_ACE, SidStart) + FIELD_OFFSET(SID, SubAuthority))
+            continue;
+        Sid = (PSID)&AuditAce->SidStart;
+        if (FIELD_OFFSET(SYSTEM_AUDIT_ACE, SidStart) + RtlLengthRequiredSid(((PISID)Sid)->SubAuthorityCount) > Ace->AceSize)
+            continue;
+
+        Mask = AuditAce->Mask;
+        if (Mapping != NULL)
+            RtlMapGenericMask(&Mask, Mapping);
+        if (!(Mask & Access))
+            continue;
+
+        /* Deny-only groups still identify the caller for auditing */
+        if (SepSidInTokenEx(Token, NULL, Sid, TRUE, SEP_SID_SET_GROUPS))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* The object's name for the record: the caller's, else the object manager's */
+static
+PUNICODE_STRING
+SepAdtObjectName(
+    _In_opt_ PVOID Object,
+    _In_opt_ PUNICODE_STRING AbsoluteObjectName,
+    _Out_ POBJECT_NAME_INFORMATION *Allocated)
+{
+    POBJECT_NAME_INFORMATION Info;
+    ULONG Length = 0;
+
+    *Allocated = NULL;
+    if (AbsoluteObjectName != NULL)
+        return AbsoluteObjectName;
+    if (Object == NULL)
+        return NULL;
+
+    Info = ExAllocatePoolWithTag(PagedPool, 1024, TAG_SE_AUDIT);
+    if (Info == NULL)
+        return NULL;
+    if (!NT_SUCCESS(ObQueryNameString(Object, Info, 1024, &Length)))
+    {
+        ExFreePoolWithTag(Info, TAG_SE_AUDIT);
+        return NULL;
+    }
+    *Allocated = Info;
+    return &Info->Name;
+}
+
 #define SEP_PRIVILEGE_SET_MAX_COUNT 60
 
 UNICODE_STRING SeSubsystemName = RTL_CONSTANT_STRING(L"Security");
@@ -1268,7 +1357,29 @@ SeCloseObjectAuditAlarm(
     _In_ HANDLE Handle,
     _In_ BOOLEAN PerformAction)
 {
-    UNIMPLEMENTED;
+    SECURITY_SUBJECT_CONTEXT SubjectContext;
+    PTOKEN Token;
+
+    PAGED_CODE();
+
+    UNREFERENCED_PARAMETER(Object);
+
+    /* Only handles whose open was audited (GenerateOnClose) are */
+    if (!PerformAction || !SepAdtAuditingEnabled ||
+        !(SeAuditingState[SEP_AUDIT_CATEGORY_OBJECT_ACCESS] & SEP_AUDIT_EVENT_SUCCESS))
+    {
+        return;
+    }
+
+    SeCaptureSubjectContext(&SubjectContext);
+    Token = (PTOKEN)SeQuerySubjectContextToken(&SubjectContext);
+    if (Token != NULL)
+    {
+        SepAdtQueueRecord(SEP_ADT_HANDLE_CLOSED, TRUE, &Token->AuthenticationId,
+                          (ULONG_PTR)PsGetCurrentProcessId(), (ULONG_PTR)Handle, 0,
+                          Token->UserAndGroups[0].Sid, NULL, NULL);
+    }
+    SeReleaseSubjectContext(&SubjectContext);
 }
 
 /**
@@ -1347,14 +1458,65 @@ SeOpenObjectAuditAlarm(
     _In_ KPROCESSOR_MODE AccessMode,
     _Out_ PBOOLEAN GenerateOnClose)
 {
+    PACCESS_TOKEN Token;
+    PTOKEN TokenObject;
+    PACL Sacl = NULL;
+    BOOLEAN SaclPresent = FALSE, SaclDefaulted;
+    ACCESS_MASK Access;
+    PGENERIC_MAPPING Mapping = NULL;
+    PUNICODE_STRING Name;
+    POBJECT_NAME_INFORMATION NameInfo;
+
     PAGED_CODE();
+
+    UNREFERENCED_PARAMETER(ObjectCreated);
 
     /* Audits aren't done on kernel-mode access */
     if (AccessMode == KernelMode) return;
 
-    /* Otherwise, unimplemented! */
-    //UNIMPLEMENTED;
-    return;
+    /* The Object Access policy decides first: nothing is examined when it is off */
+    if (!SepAdtAuditingEnabled ||
+        !(SeAuditingState[SEP_AUDIT_CATEGORY_OBJECT_ACCESS] &
+          (AccessGranted ? SEP_AUDIT_EVENT_SUCCESS : SEP_AUDIT_EVENT_FAILURE)))
+    {
+        return;
+    }
+
+    if (SecurityDescriptor == NULL ||
+        !NT_SUCCESS(RtlGetSaclSecurityDescriptor(SecurityDescriptor, &SaclPresent, &Sacl, &SaclDefaulted)) ||
+        !SaclPresent || Sacl == NULL)
+    {
+        return;
+    }
+
+    Token = SeQuerySubjectContextToken(&AccessState->SubjectSecurityContext);
+    if (Token == NULL)
+        return;
+    if (Object != NULL)
+        Mapping = &ObGetObjectType(Object)->TypeInfo.GenericMapping;
+    Access = AccessGranted ? AccessState->PreviouslyGrantedAccess : AccessState->OriginalDesiredAccess;
+
+    if (!SepAdtSaclWantsAudit(Sacl, Token, Access, AccessGranted, Mapping))
+        return;
+
+    TokenObject = (PTOKEN)Token;
+    Name = SepAdtObjectName(Object, AbsoluteObjectName, &NameInfo);
+
+    /* The handle does not exist yet: Windows reports it here, we report 0 */
+    SepAdtQueueRecord(SEP_ADT_HANDLE_REQUESTED, AccessGranted, &TokenObject->AuthenticationId,
+                      (ULONG_PTR)PsGetCurrentProcessId(), 0, Access,
+                      TokenObject->UserAndGroups[0].Sid, ObjectTypeName, Name);
+    if (AccessGranted)
+    {
+        SepAdtQueueRecord(SEP_ADT_OBJECT_ACCESSED, TRUE, &TokenObject->AuthenticationId,
+                          (ULONG_PTR)PsGetCurrentProcessId(), 0, Access,
+                          TokenObject->UserAndGroups[0].Sid, ObjectTypeName, Name);
+        /* the close of this handle is audited too */
+        *GenerateOnClose = TRUE;
+    }
+
+    if (NameInfo != NULL)
+        ExFreePoolWithTag(NameInfo, TAG_SE_AUDIT);
 }
 
 /**

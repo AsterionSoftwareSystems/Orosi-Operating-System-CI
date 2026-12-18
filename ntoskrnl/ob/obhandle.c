@@ -825,6 +825,7 @@ ObpCloseHandleTableEntry(IN PHANDLE_TABLE HandleTable,
                          IN KPROCESSOR_MODE AccessMode,
                          IN BOOLEAN IgnoreHandleProtection)
 {
+    BOOLEAN AuditClose;
     PVOID Body;
     POBJECT_TYPE ObjectType;
     POBJECT_HEADER ObjectHeader;
@@ -895,8 +896,14 @@ ObpCloseHandleTableEntry(IN PHANDLE_TABLE HandleTable,
     /* Return unused cached references before dropping the handle's base ref. */
     ObpReleaseHandleCachedReferences(HandleTable, Handle, HandleEntry, ObjectHeader);
 
+    /* A handle whose open was audited is audited when it closes (4658) */
+    AuditClose = (HandleEntry->ObAttributes & OBJ_AUDIT_OBJECT_CLOSE) != 0;
+
     /* Destroy and unlock the handle entry */
     ExDestroyHandle(HandleTable, Handle, HandleEntry);
+
+    if (AuditClose)
+        SeCloseObjectAuditAlarm(Body, Handle, TRUE);
 
     /* Now decrement the handle count */
     ObpDecrementHandleCount(Body,

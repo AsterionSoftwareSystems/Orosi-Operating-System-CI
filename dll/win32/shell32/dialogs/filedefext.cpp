@@ -1844,7 +1844,9 @@ public:
                              PSECURITY_DESCRIPTOR *ppSecurityDescriptor, BOOL) override
     {
         /* the SACL is readable only with SeSecurityPrivilege enabled */
-        HANDLE Token = (RequestedInformation & SACL_SECURITY_INFORMATION) ? EnableSecurityPrivilege() : NULL;
+        PRIVILEGE_STATE Token = { NULL, NULL };
+        if (RequestedInformation & SACL_SECURITY_INFORMATION)
+            Token = EnableSecurityPrivilege();
         DWORD Error = GetNamedSecurityInfoW(m_Path, SE_FILE_OBJECT, RequestedInformation,
                                             NULL, NULL, NULL, NULL, ppSecurityDescriptor);
         RestorePrivileges(Token);
@@ -1866,7 +1868,7 @@ public:
                 return E_INVALIDARG;
             /* taking ownership, or giving it to another account, uses the caller's
                privileges when it holds them, as Windows does */
-            HANDLE Token = EnableOwnerPrivileges();
+            PRIVILEGE_STATE Token = EnableOwnerPrivileges();
             /* Replace owner on subcontainers and objects: every descendant takes it too */
             if (m_bDir && (SecurityInformation & SI_OWNER_RECURSE))
                 Error = TreeReset(OWNER_SECURITY_INFORMATION, Owner, NULL, NULL);
@@ -1905,7 +1907,7 @@ public:
             SECURITY_INFORMATION SaclInformation = SACL_SECURITY_INFORMATION |
                 ((Control & SE_SACL_PROTECTED) ? PROTECTED_SACL_SECURITY_INFORMATION
                                                : UNPROTECTED_SACL_SECURITY_INFORMATION);
-            HANDLE Token = EnableSecurityPrivilege();
+            PRIVILEGE_STATE Token = EnableSecurityPrivilege();
 
             /* Replace all child object auditing entries, the same way as the permissions */
             if (m_bDir && (SecurityInformation & SI_RESET_SACL_TREE))
@@ -1971,19 +1973,41 @@ public:
         return Cancelled ? ERROR_CANCELLED : Error;
     }
 
-    /* enables the named privileges on a copy of the token for this thread;
-       returns the thread token to restore, or NULL */
-    static HANDLE EnablePrivileges(LPCWSTR First, LPCWSTR Second)
+    struct PRIVILEGE_STATE
     {
-        HANDLE Token = NULL;
+        HANDLE Token;   /* the copy this thread runs on while the privileges are enabled */
+        HANDLE Prior;   /* the impersonation token the thread had before, or NULL */
+    };
+
+    /* enables the named privileges on a copy of the identity this thread runs as:
+       its impersonation token when it has one, otherwise the process token */
+    static PRIVILEGE_STATE EnablePrivileges(LPCWSTR First, LPCWSTR Second)
+    {
+        PRIVILEGE_STATE State = { NULL, NULL };
         struct { DWORD Count; LUID_AND_ATTRIBUTES Privileges[2]; } Wanted;
 
-        if (!ImpersonateSelf(SecurityImpersonation))
-            return NULL;
-        if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &Token))
+        if (OpenThreadToken(GetCurrentThread(), TOKEN_DUPLICATE | TOKEN_IMPERSONATE | TOKEN_QUERY, TRUE, &State.Prior))
         {
-            RevertToSelf();
-            return NULL;
+            if (!DuplicateTokenEx(State.Prior, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY | TOKEN_IMPERSONATE, NULL,
+                                  SecurityImpersonation, TokenImpersonation, &State.Token) ||
+                !SetThreadToken(NULL, State.Token))
+            {
+                if (State.Token)
+                    CloseHandle(State.Token);
+                CloseHandle(State.Prior);
+                return { NULL, NULL };
+            }
+        }
+        else
+        {
+            State.Prior = NULL;
+            if (!ImpersonateSelf(SecurityImpersonation))
+                return State;
+            if (!OpenThreadToken(GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, FALSE, &State.Token))
+            {
+                RevertToSelf();
+                return { NULL, NULL };
+            }
         }
         /* only the privileges the system could name go in */
         Wanted.Count = 0;
@@ -1993,30 +2017,37 @@ public:
             Wanted.Privileges[Wanted.Count++].Attributes = SE_PRIVILEGE_ENABLED;
         /* privileges the caller does not hold are left out (ERROR_NOT_ALL_ASSIGNED) */
         if (Wanted.Count != 0)
-            AdjustTokenPrivileges(Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
-        return Token;
+            AdjustTokenPrivileges(State.Token, FALSE, (PTOKEN_PRIVILEGES)&Wanted, 0, NULL, NULL);
+        return State;
     }
 
     /* SeTakeOwnershipPrivilege and SeRestorePrivilege for the owner change */
-    static HANDLE EnableOwnerPrivileges()
+    static PRIVILEGE_STATE EnableOwnerPrivileges()
     {
         return EnablePrivileges(SE_TAKE_OWNERSHIP_NAME, SE_RESTORE_NAME);
     }
 
     /* SeSecurityPrivilege for reading and writing the SACL */
-    static HANDLE EnableSecurityPrivilege()
+    static PRIVILEGE_STATE EnableSecurityPrivilege()
     {
         return EnablePrivileges(SE_SECURITY_NAME, NULL);
     }
 
-    /* the privileges were enabled on a copy of the token for this thread only */
-    static void RestorePrivileges(HANDLE Token)
+    /* puts back the identity the thread had before EnablePrivileges */
+    static void RestorePrivileges(PRIVILEGE_STATE State)
     {
-        if (Token)
+        if (!State.Token)
+            return;
+        if (State.Prior)
         {
-            CloseHandle(Token);
+            SetThreadToken(NULL, State.Prior);
+            CloseHandle(State.Prior);
+        }
+        else
+        {
             RevertToSelf();
         }
+        CloseHandle(State.Token);
     }
     STDMETHODIMP GetAccessRights(GUID *, DWORD, PSI_ACCESS *ppAccess, ULONG *pcAccesses,
                                  ULONG *piDefaultAccess) override

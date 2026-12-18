@@ -24,6 +24,7 @@ static const GUID GUID_DATABASE_REGMATCH = { 0xe39b0eb0, 0x55db, 0x450b, { 0x9b,
 /* Invented per-user database identity, written by this test on both sides of
    the registry contract (InstalledSDB key name and Custom value name). */
 static const WCHAR GUID_TEXT_PERUSER[] = L"{01234567-89ab-cdef-0123-456789abcdef}";
+static const WCHAR GUID_TEXT_PERUSER2[] = L"{01234567-89ab-cdef-0123-456789abcde0}";
 
 #define APPCOMPAT_INSTALLEDSDB L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\InstalledSDB"
 #define APPCOMPAT_CUSTOM L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Custom"
@@ -172,10 +173,60 @@ QueryAndExpect(PCWSTR ImagePath, BOOL ExpectedApplies, const char* What)
     ok(applies == ExpectedApplies, "%s: expected applies %d, got %d\n", What, ExpectedApplies, applies);
 }
 
+static
+VOID
+QueryExAndExpect(PCWSTR ImagePath, HANDLE Token, BOOL ExpectedApplies, const char* What)
+{
+    BOOL applies = !ExpectedApplies;
+    DWORD error = pApphelpQueryRegisteredMatchEx(ImagePath, Token, &applies);
+
+    ok(error == ERROR_SUCCESS, "%s: expected ERROR_SUCCESS, got %lu\n", What, error);
+    ok(applies == ExpectedApplies, "%s: expected applies %d, got %d\n", What, ExpectedApplies, applies);
+}
+
+static
+BOOL
+TokenElevatedFlag(HANDLE Token)
+{
+    TOKEN_ELEVATION elevation;
+    DWORD length;
+
+    return GetTokenInformation(Token, TokenElevation, &elevation, sizeof(elevation), &length)
+           ? (elevation.TokenIsElevated != 0) : TRUE;
+}
+
+/* Return handles for this process's token and its linked token, marking
+   which of the two is elevated. One handle may be NULL when the platform
+   has no linked token (for example SYSTEM). */
+static
+VOID
+GetTokenPair(HANDLE* OwnToken, HANDLE* LinkedToken, BOOL* OwnElevated, BOOL* LinkedElevated)
+{
+    HANDLE self;
+    TOKEN_LINKED_TOKEN linked;
+    DWORD length;
+
+    *OwnToken = NULL;
+    *LinkedToken = NULL;
+    *OwnElevated = TRUE;
+    *LinkedElevated = TRUE;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &self))
+        return;
+    *OwnToken = self;
+    *OwnElevated = TokenElevatedFlag(self);
+
+    if (GetTokenInformation(self, TokenLinkedToken, &linked, sizeof(linked), &length))
+    {
+        *LinkedToken = linked.LinkedToken;
+        *LinkedElevated = TokenElevatedFlag(linked.LinkedToken);
+    }
+}
+
 START_TEST(regmatch)
 {
     HMODULE hdll;
-    WCHAR workdir[MAX_PATH], exepath[MAX_PATH];
+    WCHAR workdir[MAX_PATH], exepath[MAX_PATH], exepath3[MAX_PATH];
     WCHAR dbpath[MAX_PATH * 2];
     WCHAR guidText[64];
     DWORD length;
@@ -245,15 +296,55 @@ START_TEST(regmatch)
     test_create_exe(exepath, 0);
     QueryAndExpect(exepath, FALSE, "no Custom entry for the exe");
 
-    /* Per-user database: applies only while the token is not elevated. */
+    /* Per-user database: applies only while the token is not elevated.
+       Query the same path with a non-elevated and an elevated token in one
+       process, in both orders, so a cached TRUE from the non-elevated query
+       can never leak into the elevated one. */
     elevated = TestCurrentTokenElevated();
     WritePerUserInstalledDb(GUID_TEXT_PERUSER, dbpath);
     AddCustomDbRef(HKEY_CURRENT_USER, L"test_match2.exe", GUID_TEXT_PERUSER);
     StringCchPrintfW(exepath, _countof(exepath), L"%s\\test_match2.exe", workdir);
     test_create_exe(exepath, 0);
-    QueryAndExpect(exepath, !elevated, "per-user database scope");
+
+    WritePerUserInstalledDb(GUID_TEXT_PERUSER2, dbpath);
+    AddCustomDbRef(HKEY_CURRENT_USER, L"test_match3.exe", GUID_TEXT_PERUSER2);
+    StringCchPrintfW(exepath3, _countof(exepath3), L"%s\\test_match3.exe", workdir);
+    test_create_exe(exepath3, 0);
+
+    {
+        HANDLE ownToken = NULL, linkedToken = NULL, nonElevated, elevatedTok;
+        BOOL ownElev = TRUE, linkedElev = TRUE;
+
+        GetTokenPair(&ownToken, &linkedToken, &ownElev, &linkedElev);
+        if (!ownToken || !linkedToken || ownElev == linkedElev)
+        {
+            skip("Need a token pair of both elevation classes, got own=%d linked=%d\n",
+                 ownElev, linkedElev);
+        }
+        else
+        {
+            nonElevated = ownElev ? linkedToken : ownToken;
+            elevatedTok = ownElev ? ownToken : linkedToken;
+
+            /* non-elevated first: TRUE is cached, the elevated query must not see it */
+            QueryExAndExpect(exepath, nonElevated, TRUE, "per-user applies to a non-elevated token");
+            QueryExAndExpect(exepath, elevatedTok, FALSE, "per-user never applies to an elevated token");
+
+            /* elevated first: the cached FALSE must not hide the non-elevated match */
+            QueryExAndExpect(exepath3, elevatedTok, FALSE, "per-user stays off for an elevated token");
+            QueryExAndExpect(exepath3, nonElevated, TRUE, "per-user applies once the token is non-elevated");
+        }
+        if (ownToken)
+            CloseHandle(ownToken);
+        if (linkedToken)
+            CloseHandle(linkedToken);
+    }
+
+    QueryAndExpect(exepath, !elevated, "per-user database scope, session token");
     RemoveCustomDbRef(HKEY_CURRENT_USER, L"test_match2.exe");
     DeletePerUserInstalledDb(GUID_TEXT_PERUSER);
+    RemoveCustomDbRef(HKEY_CURRENT_USER, L"test_match3.exe");
+    DeletePerUserInstalledDb(GUID_TEXT_PERUSER2);
 
     /* Parameter validation runs before the per-process result cache. */
     ok_int(pApphelpQueryRegisteredMatchEx(NULL, NULL, &elevated), ERROR_INVALID_PARAMETER);
@@ -266,5 +357,7 @@ START_TEST(regmatch)
     DeleteFileW(exepath);
     StringCchPrintfW(exepath, _countof(exepath), L"%s\\test_match2.exe", workdir);
     DeleteFileW(exepath);
+    StringCchPrintfW(exepath3, _countof(exepath3), L"%s\\test_match3.exe", workdir);
+    DeleteFileW(exepath3);
     RemoveDirectoryW(workdir);
 }

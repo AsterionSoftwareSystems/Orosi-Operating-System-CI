@@ -281,27 +281,30 @@ AdvMappedMask(IN PADV_DIALOG ad,
     return Mask;
 }
 
-/* the general right whose rights the entry holds exactly, or "Special" */
+/* the general right, else the single specific right, whose rights the entry holds exactly, or "Special" */
 static VOID
 AdvAccessText(IN PADV_DIALOG ad,
               IN ACCESS_MASK Mask,
               OUT LPWSTR Buffer,
               IN INT Count)
 {
-    DWORD Wanted = SI_ACCESS_GENERAL | (ad->Container ? SI_ACCESS_CONTAINER : 0);
-    ULONG i;
+    DWORD Pass[2] = { SI_ACCESS_GENERAL | (ad->Container ? SI_ACCESS_CONTAINER : 0), SI_ACCESS_SPECIFIC };
+    ULONG i, p;
 
-    for (i = 0; i < ad->nAccess; i++)
+    for (p = 0; p < ARRAYSIZE(Pass); p++)
     {
-        if ((ad->Access[i].dwFlags & Wanted) &&
-            ad->Access[i].mask != 0 &&
-            ad->Access[i].mask == Mask)
+        for (i = 0; i < ad->nAccess; i++)
         {
-            LPCWSTR Name = AdvAccessDisplayName(ad, &ad->Access[i], Buffer, Count);
+            if ((ad->Access[i].dwFlags & Pass[p]) &&
+                ad->Access[i].mask != 0 &&
+                ad->Access[i].mask == Mask)
+            {
+                LPCWSTR Name = AdvAccessDisplayName(ad, &ad->Access[i], Buffer, Count);
 
-            if (Name != Buffer)
-                StringCchCopyW(Buffer, Count, Name);
-            return;
+                if (Name != Buffer)
+                    StringCchCopyW(Buffer, Count, Name);
+                return;
+            }
         }
     }
     AdvLoadString(IDS_ADV_SPECIAL, Buffer, Count);

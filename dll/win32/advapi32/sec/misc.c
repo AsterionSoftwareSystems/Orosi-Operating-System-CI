@@ -1124,27 +1124,32 @@ pSetSecurityInfoCheck(PSECURITY_DESCRIPTOR pSecurityDescriptor,
     {
         if (pSacl != NULL)
         {
-            if (SetSecurityDescriptorSacl(pSecurityDescriptor,
-                                          TRUE,
-                                          pSacl,
-                                          FALSE))
-            {
-                /* check if the SACL needs to be protected from being
-                   modified by inheritable ACEs */
-                if (SecurityInfo & PROTECTED_SACL_SECURITY_INFORMATION)
-                {
-                    goto ProtectSacl;
-                }
-            }
-            else
+            if (!SetSecurityDescriptorSacl(pSecurityDescriptor,
+                                           TRUE,
+                                           pSacl,
+                                           FALSE))
             {
                 return GetLastError();
             }
         }
-        else
+        else if (SecurityInfo & SACL_SECURITY_INFORMATION)
         {
-ProtectSacl:
-            /* protect the SACL from being modified by inheritable ACEs */
+            /* A NULL pSacl with SACL_SECURITY_INFORMATION is the Win11
+             * "no audit control" SACL: SE_SACL_PRESENT set with a NULL
+             * ACL pointer, mirroring the DACL case above. */
+            if (!SetSecurityDescriptorSacl(pSecurityDescriptor,
+                                           TRUE,
+                                           NULL,
+                                           FALSE))
+            {
+                return GetLastError();
+            }
+        }
+
+        /* Only PROTECTED_ sets the bit here; with no PROTECTED_/UNPROTECTED_
+         * flag, keep-vs-clear is ntmarta's job (AccpKeepFileProtection). */
+        if (SecurityInfo & PROTECTED_SACL_SECURITY_INFORMATION)
+        {
             if (!SetSecurityDescriptorControl(pSecurityDescriptor,
                                               SE_SACL_PROTECTED,
                                               SE_SACL_PROTECTED))

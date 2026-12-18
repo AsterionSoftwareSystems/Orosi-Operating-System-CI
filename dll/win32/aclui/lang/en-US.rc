@@ -167,6 +167,7 @@ BEGIN
     IDS_EFF_COL_LIMITED "Access limited by"
     IDS_EFF_LIMITED_OBJECT "Object Permissions"
     IDS_EFF_FAILED "The effective access could not be computed.\n\n%1"
+    IDS_ACL_TOO_LARGE "The changes you made created an access control list that is larger than the maximum size. Remove about %1 access control entries so the changes can be saved."
     IDS_ADV_APPLIES_0 "This folder only"
     1091 "This folder, subfolders and files"
     1092 "This folder and subfolders"

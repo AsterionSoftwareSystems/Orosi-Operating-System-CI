@@ -873,12 +873,8 @@ AdvApply(IN PADV_DIALOG ad)
         for (Pass = 0; Pass < 3; Pass++)
             AclSize += AdvCollect(ad, NULL, Pass);
 
-        /* an ACL holds at most 64 KB */
-        if (AclSize > MAXWORD)
-        {
-            AdvReportError(ad->hDlg, IDS_APPLY_FAILED, HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER));
+        if (!AclFitsOrReport(ad->hDlg, AclSize, ad->nEntries))
             return FALSE;
-        }
 
         Acl = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, AclSize);
         if (Acl == NULL)

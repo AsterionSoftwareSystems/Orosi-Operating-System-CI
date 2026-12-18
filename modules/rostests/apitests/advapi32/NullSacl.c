@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Tests that SE_SACL_PROTECTED survives a query of a SACL-less descriptor
+ * PURPOSE:     Tests the NULL-SACL form of SetNamedSecurityInfoW (Win11 semantics)
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
 
@@ -30,14 +30,62 @@ EnableSecurityPrivilege(VOID)
     return Result;
 }
 
+static VOID
+CheckNullSacl(PCWSTR File, BOOL ExpectProtected)
+{
+    HANDLE Handle;
+    PSECURITY_DESCRIPTOR Sd = NULL;
+    PACL Sacl = NULL;
+    BOOL SaclPresent = FALSE, Defaulted = FALSE;
+    SECURITY_DESCRIPTOR_CONTROL Control = 0;
+    DWORD Revision = 0, Error;
+
+    Handle = CreateFileW(File, READ_CONTROL | ACCESS_SYSTEM_SECURITY,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                         FILE_ATTRIBUTE_NORMAL, NULL);
+    ok(Handle != INVALID_HANDLE_VALUE, "CheckNullSacl open failed %lu\n", GetLastError());
+    if (Handle == INVALID_HANDLE_VALUE)
+        return;
+
+    Error = GetSecurityInfo(Handle, SE_FILE_OBJECT, SACL_SECURITY_INFORMATION,
+                            NULL, NULL, NULL, &Sacl, &Sd);
+    ok(Error == ERROR_SUCCESS, "GetSecurityInfo(SACL) error %lu\n", Error);
+    if (Error == ERROR_SUCCESS)
+    {
+        ok(GetSecurityDescriptorSacl(Sd, &SaclPresent, &Sacl, &Defaulted),
+           "GetSecurityDescriptorSacl failed\n");
+        /* The documented Win32 NULL SACL: SE_SACL_PRESENT set with a NULL ACL
+         * pointer, the SACL twin of D:NO_ACCESS_CONTROL. Win11 per-check goes
+         * to the host golden run. */
+        ok(SaclPresent, "SACL not present after a NULL-SACL set\n");
+        ok(Sacl == NULL, "SACL pointer %p, expected NULL\n", Sacl);
+        ok(GetSecurityDescriptorControl(Sd, &Control, &Revision),
+           "GetSecurityDescriptorControl failed\n");
+        if (ExpectProtected)
+        {
+            ok(Control & SE_SACL_PROTECTED, "SE_SACL_PROTECTED not observed back (%x)\n", Control);
+        }
+        else
+        {
+            ok(!(Control & SE_SACL_PROTECTED), "SE_SACL_PROTECTED still set (%x)\n", Control);
+        }
+        LocalFree(Sd);
+    }
+
+    CloseHandle(Handle);
+}
+
+static DWORD
+SetNullSacl(PCWSTR File, SECURITY_INFORMATION Information)
+{
+    return SetNamedSecurityInfoW((PWSTR)File, SE_FILE_OBJECT, Information,
+                                 NULL, NULL, NULL, NULL);
+}
+
 START_TEST(NullSacl)
 {
     WCHAR szPath[MAX_PATH], szFile[MAX_PATH];
-    PSECURITY_DESCRIPTOR Sd = NULL;
-    PACL Sacl = NULL;
-    BOOL SaclPresent = TRUE, Defaulted = TRUE;
-    SECURITY_DESCRIPTOR_CONTROL Control = 0;
-    DWORD Revision = 0, error;
+    DWORD error;
     HANDLE hFile;
 
     if (!EnableSecurityPrivilege())
@@ -55,43 +103,29 @@ START_TEST(NullSacl)
         return;
     CloseHandle(hFile);
 
-    /* A NULL SACL with PROTECTED leaves the descriptor without a SACL
-     * but carrying SE_SACL_PROTECTED; a SACL query must observe the flag. */
-    error = SetNamedSecurityInfoW(szFile, SE_FILE_OBJECT,
-                                  SACL_SECURITY_INFORMATION | PROTECTED_SACL_SECURITY_INFORMATION,
-                                  NULL, NULL, NULL, NULL);
+    /* Plain NULL-SACL set: present-but-NULL SACL, protection clear. */
+    error = SetNullSacl(szFile, SACL_SECURITY_INFORMATION);
     if (error == ERROR_PRIVILEGE_NOT_HELD)
     {
         skip("SetNamedSecurityInfoW(SACL) needs SeSecurityPrivilege\n");
         DeleteFileW(szFile);
         return;
     }
-    ok(error == ERROR_SUCCESS, "SetNamedSecurityInfoW(NULL SACL, protected) error %lu\n", error);
-    if (error != ERROR_SUCCESS)
-    {
-        DeleteFileW(szFile);
-        return;
-    }
+    ok(error == ERROR_SUCCESS, "plain NULL-SACL set error %lu\n", error);
+    if (error == ERROR_SUCCESS)
+        CheckNullSacl(szFile, FALSE);
 
-    error = GetNamedSecurityInfoW(szFile, SE_FILE_OBJECT,
-                                  SACL_SECURITY_INFORMATION,
-                                  NULL, NULL, NULL, &Sacl, &Sd);
-    ok(error == ERROR_SUCCESS, "GetNamedSecurityInfoW(SACL) error %lu\n", error);
-    if (error != ERROR_SUCCESS)
-    {
-        DeleteFileW(szFile);
-        return;
-    }
+    /* The same with PROTECTED keeps the flag observable through a SACL query. */
+    error = SetNullSacl(szFile, SACL_SECURITY_INFORMATION | PROTECTED_SACL_SECURITY_INFORMATION);
+    ok(error == ERROR_SUCCESS, "protected NULL-SACL set error %lu\n", error);
+    if (error == ERROR_SUCCESS)
+        CheckNullSacl(szFile, TRUE);
 
-    ok(GetSecurityDescriptorSacl(Sd, &SaclPresent, &Sacl, &Defaulted),
-       "GetSecurityDescriptorSacl failed\n");
-    trace("SACL present after a NULL-SACL set: %d\n", SaclPresent);
-    ok(Sacl == NULL, "SACL pointer %p, expected NULL\n", Sacl);
+    /* An explicit UNPROTECTED set clears it again. */
+    error = SetNullSacl(szFile, SACL_SECURITY_INFORMATION | UNPROTECTED_SACL_SECURITY_INFORMATION);
+    ok(error == ERROR_SUCCESS, "unprotected NULL-SACL set error %lu\n", error);
+    if (error == ERROR_SUCCESS)
+        CheckNullSacl(szFile, FALSE);
 
-    ok(GetSecurityDescriptorControl(Sd, &Control, &Revision),
-       "GetSecurityDescriptorControl failed\n");
-    ok(Control & SE_SACL_PROTECTED, "SE_SACL_PROTECTED not observed back (%x)\n", Control);
-
-    LocalFree(Sd);
     DeleteFileW(szFile);
 }

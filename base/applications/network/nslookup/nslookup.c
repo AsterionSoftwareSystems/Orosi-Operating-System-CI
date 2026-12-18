@@ -134,7 +134,7 @@ BOOL PerformInternalLookup( PCHAR pAddr, PCHAR pResult )
     }
     else
     {
-        strcpy( pResolve, pAddr );
+        lstrcpynA( pResolve, pAddr, sizeof(pResolve) );
     }
 
     /* Base header length + length of QNAME + length of QTYPE and QCLASS */
@@ -493,7 +493,7 @@ void PerformLookup( PCHAR pAddr )
     }
     else
     {
-        strcpy( pResolve, pAddr );
+        lstrcpynA( pResolve, pAddr, sizeof(pResolve) );
     }
 
     /* Base header length + length of QNAME + length of QTYPE and QCLASS */
@@ -792,14 +792,14 @@ State.DefaultServerScope = 0;
                 }
                 else if( !strncmp( "-domain=", argv[i], 8 ) )
                 {
-                    strcpy( State.domain, &argv[i][8] );
+                    lstrcpynA( State.domain, &argv[i][8], sizeof(State.domain) );
                 }
                 else if( !strncmp( "-srchlist=", argv[i], 10 ) )
                 {
                 }
                 else if( !strncmp( "-root=", argv[i], 6 ) )
                 {
-                    strcpy( State.root, &argv[i][6] );
+                    lstrcpynA( State.root, &argv[i][6], sizeof(State.root) );
                 }
                 else if( !strncmp( "-retry=", argv[i], 7 ) )
                 {
@@ -1120,7 +1120,7 @@ void InteractiveMode()
                     }
                     else if (!_strnicmp(args_vector[1], "domain=", strlen("domain=")))
                     {
-                        strcpy(State.domain, &args_vector[1][strlen("domain=")]);
+                        lstrcpynA(State.domain, &args_vector[1][strlen("domain=")], sizeof(State.domain));
                     }
                     else if (!_strnicmp(args_vector[1], "srchlist=", strlen("srchlist=")))
                     {

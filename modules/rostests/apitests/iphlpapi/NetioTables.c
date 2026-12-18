@@ -1,7 +1,7 @@
 /*
  * PROJECT:     LiberNT API tests
  * LICENSE:     GPL-3.0-or-later (https://spdx.org/licenses/GPL-3.0-or-later)
- * PURPOSE:     Tests ConvertIpv4MaskToLength, the interface stack tables,
+ * PURPOSE:     Tests ConvertIpv4MaskToLength, GetIpErrorString, the interface stack tables,
  *              the multicast address table and NotifyStableUnicastIpAddressTable
  * COPYRIGHT:   Copyright 2026 Leeway Open Software
  */
@@ -213,9 +213,54 @@ TestStableTable(VOID)
     CloseHandle(Event);
 }
 
+static VOID
+TestErrorString(VOID)
+{
+    static const IP_STATUS General[] = { 0, 11016, 11019, 11046, 11050, 5, 87, 12345 };
+    WCHAR Expected[128], Text[128];
+    DWORD Size, Length, Error;
+    ULONG i;
+
+    ok(GetIpErrorString(IP_REQ_TIMED_OUT, Text, NULL) == ERROR_INVALID_PARAMETER, "NULL size accepted\n");
+
+    Size = ARRAYSIZE(Expected);
+    ok(GetIpErrorString(IP_GENERAL_FAILURE, Expected, &Size) == NO_ERROR, "general failure text failed\n");
+    ok(Size == ARRAYSIZE(Expected), "size changed to %lu on success\n", Size);
+    for (i = 0; i < ARRAYSIZE(General); i++)
+    {
+        Size = ARRAYSIZE(Text);
+        Error = GetIpErrorString(General[i], Text, &Size);
+        ok(Error == NO_ERROR && !wcscmp(Text, Expected), "code %lu: error %lu text %S\n", General[i], Error, Text);
+    }
+
+    Size = ARRAYSIZE(Text);
+    ok(GetIpErrorString(IP_REQ_TIMED_OUT, Text, &Size) == NO_ERROR, "timed out text failed\n");
+    Length = (DWORD)wcslen(Text);
+    ok(Length && Text[Length - 1] == L' ', "text does not end with a space: %S\n", Text);
+    ok(wcscmp(Text, Expected), "timed out has the general text\n");
+    if (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_ENGLISH)
+        ok(!wcscmp(Text, L"Request timed out. "), "text %S\n", Text);
+
+    Size = 4;
+    ok(GetIpErrorString(IP_REQ_TIMED_OUT, Text, &Size) == ERROR_INSUFFICIENT_BUFFER, "short buffer accepted\n");
+    ok(Size == Length, "short buffer size %lu, expected %lu\n", Size, Length);
+    Size = 0;
+    ok(GetIpErrorString(IP_REQ_TIMED_OUT, NULL, &Size) == ERROR_INSUFFICIENT_BUFFER, "NULL buffer accepted\n");
+    ok(Size == Length, "NULL buffer size %lu, expected %lu\n", Size, Length);
+
+    /* Exactly the length succeeds, and nothing is written past it */
+    for (i = 0; i < ARRAYSIZE(Text); i++) Text[i] = L'#';
+    Size = Length;
+    ok(GetIpErrorString(IP_REQ_TIMED_OUT, Text, &Size) == NO_ERROR, "exact buffer failed\n");
+    ok(Text[Length] == L'#', "wrote past the buffer\n");
+    Size = Length + 1;
+    ok(GetIpErrorString(IP_REQ_TIMED_OUT, Text, &Size) == NO_ERROR && Text[Length] == 0, "not terminated\n");
+}
+
 START_TEST(NetioTables)
 {
     TestMaskToLength();
+    TestErrorString();
     TestStackTables();
     TestMulticastTable();
     TestStableTable();

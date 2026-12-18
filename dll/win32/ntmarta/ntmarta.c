@@ -1134,10 +1134,10 @@ AccpSetFileSecurity(HANDLE Handle,
 {
     GENERIC_MAPPING Mapping = {FILE_GENERIC_READ, FILE_GENERIC_WRITE,
                                FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
-    PSECURITY_DESCRIPTOR Current = NULL, Parent = NULL, Inherited = NULL;
+    PSECURITY_DESCRIPTOR Current = NULL, Parent = NULL, Inherited = NULL, Converted = NULL;
     POBJECT_NAME_INFORMATION Name = NULL;
     SECURITY_DESCRIPTOR Creator, Result, Published;
-    SECURITY_DESCRIPTOR_CONTROL Control, InheritedControl;
+    SECURITY_DESCRIPTOR_CONTROL Control, InheritedControl, CurrentControl = 0;
     const SECURITY_DESCRIPTOR_CONTROL DaclControl = SE_DACL_PRESENT | SE_DACL_DEFAULTED |
         SE_DACL_AUTO_INHERIT_REQ | SE_DACL_AUTO_INHERITED | SE_DACL_PROTECTED;
     FILE_STANDARD_INFORMATION Standard;
@@ -1211,6 +1211,7 @@ AccpSetFileSecurity(HANDLE Handle,
     }
     Status = RtlGetControlSecurityDescriptor(Current, &Control, &Revision);
     if (!NT_SUCCESS(Status)) goto Cleanup;
+    CurrentControl = Control;
     if ((Control & SE_DACL_PROTECTED) &&
         !(Information & UNPROTECTED_DACL_SECURITY_INFORMATION)) goto Direct;
 
@@ -1264,6 +1265,19 @@ AccpSetFileSecurity(HANDLE Handle,
     if (!NT_SUCCESS(Status)) goto Cleanup;
     Creator.Dacl = Dacl;
     Creator.Control |= SE_DACL_PRESENT | SE_SACL_PRESENT | SE_SACL_PROTECTED;
+    if (!(CurrentControl & SE_DACL_AUTO_INHERITED) && Dacl->AceCount)
+    {
+        /* A legacy DACL holds plain copies of what the parent gives: mark them inherited
+           so they are re-inherited below instead of kept as explicit duplicates */
+        PACL ConvertedDacl;
+
+        if (!ConvertToAutoInheritPrivateObjectSecurity(Parent, &Creator, &Converted, NULL,
+                                                       Standard.Directory, &Mapping))
+            Converted = NULL;
+        else if (NT_SUCCESS(RtlGetDaclSecurityDescriptor(Converted, &Present, &ConvertedDacl,
+                                                         &Defaulted)) && Present && ConvertedDacl)
+            Creator.Dacl = ConvertedDacl;
+    }
     Status = RtlNewSecurityObjectEx(Parent, &Creator, &Inherited, NULL, Standard.Directory,
                                     SEF_DACL_AUTO_INHERIT | SEF_AVOID_OWNER_CHECK |
                                     SEF_AVOID_PRIVILEGE_CHECK | SEF_AVOID_OWNER_RESTRICTION,
@@ -1296,6 +1310,7 @@ Direct:
     Status = NtSetSecurityObject(Handle, Information, Descriptor);
 Cleanup:
     if (Inherited) RtlDeleteSecurityObject(&Inherited);
+    if (Converted) DestroyPrivateObjectSecurity(&Converted);
     if (ParentHandle) NtClose(ParentHandle);
     HeapFree(GetProcessHeap(), 0, Name);
     HeapFree(GetProcessHeap(), 0, Parent);

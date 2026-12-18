@@ -217,7 +217,7 @@ START_TEST(sc)
     ok(Has("DeleteService SUCCESS"), "delete: %s\n", s_Run.Text);
     RunSc("query " TEST_SERVICE);
     ok(s_Run.ExitCode == ERROR_SERVICE_DOES_NOT_EXIST &&
-       Has("[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\r\n\r\n"),
+       Has("[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\r\n\r\n") && Has(".\r\n\r\n") && !Has("\r\r"),
        "query deleted: exit %lu, %s\n", s_Run.ExitCode, s_Run.Text);
     CloseServiceHandle(hManager);
 }

@@ -37,7 +37,12 @@ ReportLastError(VOID)
 
         if (RetVal != 0)
         {
-            _tprintf(_T("%s\n"), (LPTSTR)lpMsgBuf);
+            LPTSTR Text = (LPTSTR)lpMsgBuf;
+
+            /* The message ends in CR LF, which the text-mode CRT would turn into CR CR LF. */
+            while (RetVal > 0 && (Text[RetVal - 1] == _T('\r') || Text[RetVal - 1] == _T('\n')))
+                Text[--RetVal] = 0;
+            _tprintf(_T("%s\n\n"), Text);
             LocalFree(lpMsgBuf);
         }
     }

@@ -1328,7 +1328,7 @@ WriteJobShadowFile(PWSTR pwszFilePath, const PLOCAL_JOB pJob)
     TRACE("WriteJobShadowFile(%S, %p)\n", pwszFilePath, pJob);
 
     // Try to open the SHD file.
-    hSHDFile = CreateFileW(pwszFilePath, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
+    hSHDFile = SpoolerCreateFileW(pwszFilePath, GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, 0);
     if (hSHDFile == INVALID_HANDLE_VALUE)
     {
         ERR("CreateFileW failed with error %lu for file \"%S\"!\n", GetLastError(), pwszFilePath);
@@ -1372,7 +1372,7 @@ WriteJobShadowFile(PWSTR pwszFilePath, const PLOCAL_JOB pJob)
 
     // Determine the file size of the .SPL file
     wcscpy(wcsrchr(pwszFilePath, L'.'), L".SPL");
-    hSPLFile = CreateFileW(pwszFilePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    hSPLFile = SpoolerCreateFileW(pwszFilePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, 0);
     if (hSPLFile != INVALID_HANDLE_VALUE)
         pShadowFile->dwSPLSize = GetFileSize(hSPLFile, NULL);
 
@@ -1470,7 +1470,7 @@ FreeJob(PLOCAL_JOB pJob)
     // Try to delete the corresponding .SHD file.
     pwszSHDFile = DllAllocSplMem(GetJobFilePath(L"SHD", 0, NULL));
     if (pwszSHDFile && GetJobFilePath(L"SHD", pJob->dwJobID, pwszSHDFile))
-        DeleteFileW(pwszSHDFile);
+        SpoolerDeleteFileW(pwszSHDFile);
 
     // Free memory for the mandatory fields.
     DllFreeSplMem(pJob->pDevMode);

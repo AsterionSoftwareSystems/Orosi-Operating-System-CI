@@ -367,6 +367,8 @@ PWSTR AllocAndRegQueryWSZ(HKEY hKey, PCWSTR pwszValueName);
 PDEVMODEW DuplicateDevMode(PDEVMODEW pInput);
 // wine codes
 LONG copy_servername_from_name(LPCWSTR name, LPWSTR target);
+HANDLE SpoolerCreateFileW(PCWSTR pwszPath, DWORD dwAccess, DWORD dwShare, DWORD dwDisposition, DWORD dwAttributes);
+BOOL SpoolerDeleteFileW(PCWSTR pwszPath);
 
 // Xcv.c
 BOOL WINAPI LocalXcvData(HANDLE hXcv, const WCHAR* pszDataName, BYTE* pInputData, DWORD cbInputData, BYTE* pOutputData, DWORD cbOutputData, DWORD* pcbOutputNeeded, DWORD* pdwStatus);

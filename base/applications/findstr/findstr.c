@@ -1270,7 +1270,8 @@ main(
         }
         if (!CompilePattern(Pattern))
         {
-            PrintResource(PatternTooLong ? IDS_TOO_LONG : IDS_NO_STRINGS, "");
+            if (!ErrorOccurred)
+                PrintResource(PatternTooLong ? IDS_TOO_LONG : IDS_NO_STRINGS, "");
             return 2;
         }
     }

@@ -617,6 +617,11 @@ INT main(int argc, char* argv[])
         case 'g':
             if (argc == 2)
                 dwError = DisplayArpEntries(NULL, NULL);
+            else if (argc == 3 && _stricmp(argv[2], "-N") == 0)
+            {
+                Usage();
+                dwError = ERROR_INVALID_PARAMETER;
+            }
             else if (argc == 3)
                 dwError = DisplayArpEntries(argv[2], NULL);
             else if ((argc == 4) && ((_stricmp(argv[2], "-N")) == 0))

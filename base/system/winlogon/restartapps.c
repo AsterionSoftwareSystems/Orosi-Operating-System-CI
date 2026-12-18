@@ -152,7 +152,7 @@ WlraProcessBelongsToUser(
     _In_ PSID UserSid)
 {
     HANDLE Token = NULL;
-    UCHAR Buffer[64];
+    DECLSPEC_ALIGN(8) UCHAR Buffer[64];
     PTOKEN_USER TokenUser = (PTOKEN_USER)Buffer;
     DWORD Length;
     BOOL Equal = FALSE;
@@ -370,7 +370,7 @@ WlCaptureRestartApps(VOID)
 {
     HKEY UserKey, MarkerKey = NULL;
     DWORD Type, Marker, Size, Session;
-    UCHAR SidBuffer[64];
+    DECLSPEC_ALIGN(8) UCHAR SidBuffer[64];
     PTOKEN_USER TokenUser = (PTOKEN_USER)SidBuffer;
     DWORD SidLength;
     BOOL HaveSid;
@@ -411,7 +411,11 @@ WlCaptureRestartApps(VOID)
                                           TokenUser, SidLength, &SidLength);
     }
     if (!HaveSid)
+    {
+        if ((PVOID)TokenUser != (PVOID)SidBuffer)
+            HeapFree(GetProcessHeap(), 0, TokenUser);
         return;
+    }
 
     Session = 0;
     ProcessIdToSessionId(GetCurrentProcessId(), &Session);

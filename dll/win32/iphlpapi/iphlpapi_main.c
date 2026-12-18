@@ -5158,6 +5158,58 @@ DWORD WINAPI ConvertInterfaceNameToLuidW(const WCHAR *name, NET_LUID *luid)
 }
 
 /******************************************************************
+ *    ConvertIpv4MaskToLength (IPHLPAPI.@)
+ *
+ * The mask is in network byte order. A mask whose one bits are not
+ * contiguous from the top fails and leaves the length untouched.
+ */
+DWORD WINAPI ConvertIpv4MaskToLength(ULONG mask, UINT8 *len)
+{
+    ULONG host = ntohl(mask), inverse = ~host;
+    UINT8 count = 0;
+
+    if (!len || (inverse & (inverse + 1)))
+        return ERROR_INVALID_PARAMETER;
+
+    while (host & 0x80000000)
+    {
+        count++;
+        host <<= 1;
+    }
+    *len = count;
+    return NO_ERROR;
+}
+
+/******************************************************************
+ *    GetIfStackTable (IPHLPAPI.@)
+ *
+ * The stack binds every interface straight to its miniport; no
+ * interface is layered over another, so the table has no rows.
+ */
+DWORD WINAPI GetIfStackTable(MIB_IFSTACK_TABLE **table)
+{
+    if (!table) return ERROR_INVALID_PARAMETER;
+
+    *table = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(**table));
+    if (!*table) return ERROR_NOT_ENOUGH_MEMORY;
+    (*table)->NumEntries = 0;
+    return NO_ERROR;
+}
+
+/******************************************************************
+ *    GetInvertedIfStackTable (IPHLPAPI.@)
+ */
+DWORD WINAPI GetInvertedIfStackTable(MIB_INVERTEDIFSTACK_TABLE **table)
+{
+    if (!table) return ERROR_INVALID_PARAMETER;
+
+    *table = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(**table));
+    if (!*table) return ERROR_NOT_ENOUGH_MEMORY;
+    (*table)->NumEntries = 0;
+    return NO_ERROR;
+}
+
+/******************************************************************
  *    ConvertLengthToIpv4Mask (IPHLPAPI.@)
  */
 DWORD WINAPI ConvertLengthToIpv4Mask(ULONG mask_len, ULONG *mask)

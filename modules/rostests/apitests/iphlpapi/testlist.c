@@ -13,6 +13,7 @@ extern void func_GetOwnerModuleFromUdpEntry(void);
 extern void func_icmp(void);
 extern void func_icmp_echo(void);
 extern void func_InitializeIpInterfaceEntry(void);
+extern void func_IpReleaseRenew(void);
 extern void func_loopback_alias(void);
 extern void func_NotifyIpInterfaceChange(void);
 extern void func_NotifyRouteChange(void);
@@ -33,6 +34,7 @@ const struct test winetest_testlist[] =
     { "icmp",                       func_icmp },
     { "icmp_echo",                  func_icmp_echo },
     { "InitializeIpInterfaceEntry", func_InitializeIpInterfaceEntry },
+    { "IpReleaseRenew",             func_IpReleaseRenew },
     { "loopback_alias",             func_loopback_alias },
     { "NotifyIpInterfaceChange",    func_NotifyIpInterfaceChange },
     { "NotifyRouteChange",          func_NotifyRouteChange },

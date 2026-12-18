@@ -69,9 +69,11 @@ static LINE_BUFFER LineBuffer, FoldedBuffer;
 static PUCHAR MemoBits;
 static SIZE_T MemoBytes;
 static BOOL ErrorOccurred;
+static BOOL PatternTooLong;
 
 /* A pattern with more starred tokens than this is refused; it bounds recursion depth. */
 #define MAX_REPEAT_TOKENS 2048
+#define MAX_SEARCH_STRING 4095
 /* Failure memo larger than this many bits is skipped (the match still runs, unmemoized). */
 #define MAX_MEMO_BITS ((SIZE_T)1 << 28)
 
@@ -354,7 +356,7 @@ ReadFileList(
     File = OpenListFile(Name);
     if (!File)
     {
-        PrintResource(IDS_CANNOT_OPEN, Name);
+        PrintResource(IDS_CANNOT_READ_LIST, Name);
         return FALSE;
     }
 
@@ -510,7 +512,10 @@ CompilePattern(
         {
             Pattern->Tokens[Count - 1].Repeat = TRUE;
             if (++Pattern->RepeatCount > MAX_REPEAT_TOKENS)
+            {
+                PatternTooLong = TRUE;
                 return FALSE;
+            }
             Text++;
             continue;
         }
@@ -852,7 +857,9 @@ SearchStream(
             if (PrintOffsets)
                 PrintNumber(Offset);
             fwrite(LineBuffer.Data, 1, Length, stdout);
-            fputs("\r\n", stdout);
+            /* Win11 does not terminate a final line that has no line break */
+            if (Consumed > Length)
+                fputs("\r\n", stdout);
         }
         Offset += Consumed;
     }
@@ -893,6 +900,10 @@ SearchFile(
     {
         return;
     }
+
+    /* Win11 skips a directory named as a file without a message */
+    if (Attributes != INVALID_FILE_ATTRIBUTES && (Attributes & FILE_ATTRIBUTE_DIRECTORY))
+        return;
 
     File = fopen(Path, "rb");
     if (!File)
@@ -1081,6 +1092,9 @@ ParseColor(
     return TRUE;
 }
 
+static CHAR Ignored[16];
+static SIZE_T IgnoredCount;
+
 static BOOL
 ParseOption(
     _In_ PCSTR Option,
@@ -1138,7 +1152,11 @@ ParseOption(
             case 'M': NamesOnly = TRUE; break;
             case 'O': PrintOffsets = TRUE; break;
             case 'P': SkipBinary = TRUE; break;
-            default: return FALSE;
+            default:
+                /* Win11 warns about an unknown switch and carries on */
+                if (IgnoredCount < ARRAYSIZE(Ignored) - 1)
+                    Ignored[IgnoredCount++] = (CHAR)*Option;
+                break;
         }
     }
     return TRUE;
@@ -1164,6 +1182,13 @@ main(
             {
                 Usage();
                 return 0;
+            }
+            if ((Text[1] == 'c' || Text[1] == 'C') && Text[2] == ':' && !Text[3])
+            {
+                CHAR Letter[2] = { Text[1], '\0' };
+
+                PrintResource(IDS_ARG_MISSING, Letter);
+                return 2;
             }
             if (!ParseOption(Text + 1, &StringFile, &ListFile, &Directories, &HaveStrings))
             {
@@ -1193,7 +1218,7 @@ main(
 
     if (PatternCount == 0)
     {
-        Usage();
+        PrintResource(IDS_BAD_COMMAND_LINE, "");
         return 2;
     }
 
@@ -1217,9 +1242,14 @@ main(
         else
             Pattern->Regex = DefaultRegex;
 
+        if (Pattern->Length > MAX_SEARCH_STRING)
+        {
+            PrintResource(IDS_TOO_LONG, "");
+            return 2;
+        }
         if (!CompilePattern(Pattern))
         {
-            Usage();
+            PrintResource(PatternTooLong ? IDS_TOO_LONG : IDS_NO_STRINGS, "");
             return 2;
         }
     }
@@ -1247,6 +1277,12 @@ main(
     }
 
     fflush(stdout);
+    for (Index = 0; Index < IgnoredCount; Index++)
+    {
+        CHAR Letter[2] = { Ignored[Index], '\0' };
+
+        PrintResource(IDS_SWITCH_IGNORED, Letter);
+    }
     if (ErrorOccurred)
         return 2;
     return Found ? 0 : 1;

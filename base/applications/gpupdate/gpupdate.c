@@ -1,17 +1,22 @@
 /*
  * gpupdate - force a Group Policy refresh. Local GPO only.
  * Signals a policy refresh through userenv's RefreshPolicy/RefreshPolicyEx, which
- * the gpsvc Group Policy Client service acts on (reads Registry.pol -> registry).
+ * the gpsvc Group Policy Client service and the userenv user-policy watcher act
+ * on (read Registry.pol -> registry).
  * Clean-room from the public gpupdate CLI + userenv RefreshPolicy contracts; no
  * Microsoft, ReactOS or Wine code. See dll/win32/gpedit/NODERIV-gpedit.md.
  *
  * Usage: gpupdate [/target:{computer|user}] [/force] [/wait:<value>]
- *          [/logoff] [/boot] [/sync]
+ *          [/logoff] [/boot]
  *
- * /wait and /sync map onto the applied events gpsvc and the userenv user-policy
- * watcher signal after applying (the user-side signal is produced by gppol's
- * watcher in this tree). /logoff and /boot perform the action after the refresh
- * has been applied, as on Windows 11.
+ * /wait:<value>  Seconds to wait for each scope's applied event (0 skips the
+ *                wait, -1 waits indefinitely; the default is 600). The events
+ *                are created here before the refresh is signalled and set by
+ *                gpsvc / the user-policy watcher after applying.
+ * /logoff /boot  Accepted for script compatibility. A local Group Policy
+ *                refresh has no client-side extension that requires a logoff
+ *                or a restart (Windows: "no effect if there are no extensions
+ *                called that require" one), so neither action is taken.
  */
 
 #include <windows.h>
@@ -20,6 +25,10 @@
 
 #define EVENT_MACHINE_APPLIED L"Global\\userenv: Machine Group Policy has been applied"
 #define EVENT_USER_APPLIED    L"userenv: User Group Policy has been applied"
+
+#define DEFAULT_WAIT_SECONDS 600
+/* keep waitSeconds * 1000 below INFINITE so the multiplication cannot alias it */
+#define MAX_WAIT_SECONDS     4000000
 
 static int EqualsI(const WCHAR *a, const WCHAR *b)
 {
@@ -31,45 +40,38 @@ static void PrintUsage(void)
     wprintf(L"Description:  Updates multiple Group Policy settings.\n\n");
     wprintf(L"Syntax:  gpupdate [/Target:{Computer | User}] [/Force] [/Wait:<value>]\n");
     wprintf(L"     [/Logoff] [/Boot] [/Sync]\n\n");
+    wprintf(L"Value                      Description\n");
     wprintf(L"/Target:{Computer | User}  Specifies that only User or only Computer\n");
     wprintf(L"                            policy settings are updated. By default,\n");
-    wprintf(L"                            both are updated.\n");
+    wprintf(L"                            both User and Computer policy settings are\n");
+    wprintf(L"                            updated.\n\n");
     wprintf(L"/Force                     Reapplies all policy settings. By default, only\n");
-    wprintf(L"                            policy settings that have changed are applied.\n");
-    wprintf(L"/Wait:{value}              Seconds to wait for policy processing to finish.\n");
-    wprintf(L"                            0 does not wait, -1 waits indefinitely.\n");
-    wprintf(L"/Logoff                    Logs off after the policy settings are applied;\n");
-    wprintf(L"                            required by client-side extensions that only\n");
-    wprintf(L"                            process policy at user logon.\n");
-    wprintf(L"/Boot                       Restarts the computer after the policy settings\n");
-    wprintf(L"                            are applied; required by extensions that only\n");
-    wprintf(L"                            process policy at computer startup.\n");
-    wprintf(L"/Sync                       Causes the next foreground policy application to\n");
-    wprintf(L"                            be done synchronously; /Force and /Wait are\n");
-    wprintf(L"                            ignored when /Sync is specified.\n");
+    wprintf(L"                            policy settings that have changed are applied.\n\n");
+    wprintf(L"/Wait:{value}              Sets the number of seconds to wait for policy\n");
+    wprintf(L"                            processing to finish. The default is 600\n");
+    wprintf(L"                            seconds. The value '0' means do not wait.\n");
+    wprintf(L"                            The value '-1' means wait indefinitely.\n\n");
+    wprintf(L"/Logoff                    Causes a logoff after the policy settings are\n");
+    wprintf(L"                            applied, when a client-side extension requires\n");
+    wprintf(L"                            it. No local Group Policy extension requires a\n");
+    wprintf(L"                            logoff, so this option has no effect here.\n\n");
+    wprintf(L"/Boot                       Causes a computer restart after the policy\n");
+    wprintf(L"                            settings are applied, when a client-side\n");
+    wprintf(L"                            extension requires it. None does, so this\n");
+    wprintf(L"                            option has no effect here.\n\n");
+    wprintf(L"/Sync                       Causes the next foreground policy application\n");
+    wprintf(L"                            to be synchronous. Not supported by the local\n");
+    wprintf(L"                            Group Policy refresh.\n");
 }
 
-/* Returns TRUE when the named applied event was signaled within the timeout. */
-static BOOL WaitApplied(BOOL machine, DWORD timeoutMs)
-{
-    HANDLE ev = OpenEventW(SYNCHRONIZE, FALSE,
-                           machine ? EVENT_MACHINE_APPLIED : EVENT_USER_APPLIED);
-    DWORD r;
-
-    if (!ev)
-        return FALSE; /* nobody applied (or the watcher never started) */
-    r = WaitForSingleObject(ev, timeoutMs);
-    CloseHandle(ev);
-    return r == WAIT_OBJECT_0;
-}
-
-int wmain(int argc, WCHAR **argv)
+int wmain(int argc, WCHAR *argv[])
 {
     BOOL doMachine = TRUE, doUser = TRUE, force = FALSE;
-    BOOL logoff = FALSE, boot = FALSE, sync = FALSE;
-    LONG waitSeconds = 0;
+    BOOL logoff = FALSE, boot = FALSE, syncGiven = FALSE;
     BOOL haveWait = FALSE;
-    int i;
+    LONG waitSeconds = DEFAULT_WAIT_SECONDS;
+    HANDLE hMachineApplied = NULL, hUserApplied = NULL;
+    int i, completed = 0;
 
     for (i = 1; i < argc; ++i)
     {
@@ -100,9 +102,10 @@ int wmain(int argc, WCHAR **argv)
         {
             WCHAR *end;
             waitSeconds = wcstol(argv[i] + 6, &end, 10);
-            if (*end != UNICODE_NULL || (waitSeconds < -1))
+            if (*end != UNICODE_NULL || waitSeconds < -1 ||
+                waitSeconds > MAX_WAIT_SECONDS)
             {
-                wprintf(L"gpupdate: invalid /wait value '%ls'\n", argv[i] + 6);
+                PrintUsage();
                 return 1;
             }
             haveWait = TRUE;
@@ -117,9 +120,9 @@ int wmain(int argc, WCHAR **argv)
         }
         else if (EqualsI(argv[i], L"/sync"))
         {
-            sync = TRUE;
+            syncGiven = TRUE;
         }
-        else if (EqualsI(argv[i], L"/?") || EqualsI(argv[i], L"/help"))
+        else if (EqualsI(argv[i], L"/?"))
         {
             PrintUsage();
             return -1; /* as on Windows 11 */
@@ -131,16 +134,37 @@ int wmain(int argc, WCHAR **argv)
         }
     }
 
-    if (sync)
+    if (syncGiven)
     {
-        /* A synchronous foreground refresh: signal and wait for both scopes;
-         * /Force and /Wait are ignored, as documented. */
-        force = FALSE;
-        doMachine = TRUE;
-        doUser = TRUE;
-        haveWait = TRUE;
-        waitSeconds = -1;
+        wprintf(L"gpupdate: /sync is not supported by the local Group Policy refresh.\n");
+        return 1;
     }
+    if (logoff && boot)
+    {
+        wprintf(L"gpupdate: /logoff and /boot cannot be used together.\n");
+        return 1;
+    }
+    (void)logoff;
+    (void)boot;
+
+    /* Create the applied events BEFORE signalling so the producers find them;
+     * ResetEvent guards against an earlier unobserved apply satisfying the wait.
+     * The machine event is global; creation can be denied for a non-admin, in
+     * which case that scope simply cannot be observed. */
+    if (doMachine)
+    {
+        hMachineApplied = CreateEventW(NULL, FALSE, FALSE, EVENT_MACHINE_APPLIED);
+        if (hMachineApplied)
+            ResetEvent(hMachineApplied);
+    }
+    if (doUser)
+    {
+        hUserApplied = CreateEventW(NULL, FALSE, FALSE, EVENT_USER_APPLIED);
+        if (hUserApplied)
+            ResetEvent(hUserApplied);
+    }
+
+    wprintf(L"Updating policy...\n");
 
     {
         BOOL ok = TRUE;
@@ -155,34 +179,78 @@ int wmain(int argc, WCHAR **argv)
         if (!ok)
         {
             wprintf(L"gpupdate: failed to signal a policy refresh (error %lu)\n", GetLastError());
+            if (hMachineApplied) CloseHandle(hMachineApplied);
+            if (hUserApplied) CloseHandle(hUserApplied);
             return 1;
         }
-        wprintf(L"Updating policy...\n");
     }
 
-    if (haveWait && waitSeconds != 0)
+    if (waitSeconds != 0)
     {
         DWORD timeoutMs = (waitSeconds < 0) ? INFINITE : (DWORD)waitSeconds * 1000;
-        if (doMachine)
-            WaitApplied(TRUE, timeoutMs);
-        if (doUser)
-            WaitApplied(FALSE, timeoutMs);
+        DWORD wanted = (doMachine && hMachineApplied ? 1 : 0) |
+                       (doUser && hUserApplied ? 2 : 0);
+        DWORD got = 0;
+        HANDLE waits[2];
+        DWORD n = 0;
+
+        if (wanted & 1)
+            waits[n++] = hMachineApplied;
+        if (wanted & 2)
+            waits[n++] = hUserApplied;
+
+        while (n > 0 && got != wanted)
+        {
+            DWORD r = WaitForMultipleObjects(n, waits, FALSE, timeoutMs);
+            if (r == WAIT_TIMEOUT)
+                break;
+            if (r >= WAIT_OBJECT_0 && r < WAIT_OBJECT_0 + n)
+            {
+                HANDLE hit = waits[r - WAIT_OBJECT_0];
+                if (hit == hMachineApplied)
+                {
+                    wprintf(L"Computer Policy update has completed successfully.\n");
+                    got |= 1;
+                }
+                else
+                {
+                    wprintf(L"User Policy update has completed successfully.\n");
+                    got |= 2;
+                }
+                /* drop the satisfied handle so the next wait covers the rest */
+                if (n == 2)
+                {
+                    waits[0] = (hit == hMachineApplied) ? hUserApplied : hMachineApplied;
+                    n = 1;
+                }
+                else
+                {
+                    n = 0;
+                }
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (got & 1)
+            completed++;
+        if (got & 2)
+            completed++;
+        if (got != wanted)
+        {
+            if ((wanted & 1) && !(got & 1))
+                wprintf(L"gpupdate: computer policy processing did not complete in time.\n");
+            if ((wanted & 2) && !(got & 2))
+                wprintf(L"gpupdate: user policy processing did not complete in time.\n");
+            if (hMachineApplied) CloseHandle(hMachineApplied);
+            if (hUserApplied) CloseHandle(hUserApplied);
+            return 1;
+        }
     }
 
-    if (boot)
-    {
-        /* Restart after the computer scope has been refreshed. */
-        if (!ExitWindowsEx(EWX_REBOOT | EWX_FORCE, SHTDN_REASON_MAJOR_OPERATINGSYSTEM |
-                                                SHTDN_REASON_MINOR_SECURITYFIX |
-                                                SHTDN_REASON_FLAG_PLANNED))
-            wprintf(L"gpupdate: failed to restart the computer (error %lu)\n", GetLastError());
-    }
-    else if (logoff)
-    {
-        if (!ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER |
-                                       SHTDN_REASON_FLAG_PLANNED))
-            wprintf(L"gpupdate: failed to log off (error %lu)\n", GetLastError());
-    }
-
+    if (hMachineApplied) CloseHandle(hMachineApplied);
+    if (hUserApplied) CloseHandle(hUserApplied);
     return 0;
 }

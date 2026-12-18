@@ -40,9 +40,11 @@ set(OROSI_C23_MODULES
     replace
     route
     sc
+    shutdown
     subst
     sysdm
     tabletpc
+    tasklist
     taskmgr
     telephon
     timedate

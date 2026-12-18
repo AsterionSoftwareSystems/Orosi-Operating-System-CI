@@ -140,8 +140,7 @@ cmdTime(
         Status = NetGetDCName(NULL, NULL, (LPBYTE*)&pszDc);
         if (Status != NERR_Success || pszDc == NULL)
         {
-            PrintMessageString(MSG_TIME_NOSERVER);
-            ConPuts(StdOut, L"\n");
+            PrintNetErrorV(MSG_TIME_NOSERVER);
             return 2;
         }
 

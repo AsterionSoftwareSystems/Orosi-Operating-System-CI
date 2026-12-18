@@ -784,7 +784,7 @@ AdvFillList(IN PADV_LIST l,
 static INT
 AdvSelected(IN PADV_LIST l)
 {
-    INT Index = ListView_GetNextItem(l->hList, -1, LVNI_SELECTED);
+    INT Index = (l->hList != NULL) ? ListView_GetNextItem(l->hList, -1, LVNI_SELECTED) : -1;
 
     if (Index < 0 || (ULONG)Index >= l->nEntries)
         return -1;

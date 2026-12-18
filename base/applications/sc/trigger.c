@@ -260,7 +260,7 @@ ChangeTriggers(LPCTSTR ServiceName, PSERVICE_TRIGGER_INFO lpInfo)
     bResult = ChangeServiceConfig2(hService, SERVICE_CONFIG_TRIGGER_INFO, (LPBYTE)lpInfo);
     if (bResult)
     {
-        _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n\n"));
+        _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n"));
     }
     else
     {

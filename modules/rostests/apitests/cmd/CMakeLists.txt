@@ -7,6 +7,7 @@ list(APPEND SOURCE
     fsutil.c
     icacls.c
     script.c
+    sc.c
     tasklist.c
     testlist.c)
 

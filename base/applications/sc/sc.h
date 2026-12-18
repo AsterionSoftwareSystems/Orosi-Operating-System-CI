@@ -9,6 +9,7 @@
 #include <winsvc.h>
 #include <sddl.h>
 #include <tchar.h>
+#include <errno.h>
 
 #include <ndk/rtlfuncs.h>
 #include <ndk/setypes.h>
@@ -85,6 +86,15 @@ ParseFailureArguments(
     INT ArgCount,
     OUT LPCTSTR *ppServiceName,
     OUT LPSERVICE_FAILURE_ACTIONS pFailureActions);
+
+[[nodiscard]] LPTSTR
+MakeDependencyList(
+    LPCTSTR Dependencies);
+
+[[nodiscard]] BOOL
+ParseDword(
+    LPCTSTR Text,
+    DWORD *Value);
 
 /* usage functions */
 VOID MainUsage(VOID);

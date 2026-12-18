@@ -159,6 +159,10 @@ static void TestFailureActions(SC_HANDLE hService)
     ok(Has("ChangeServiceConfig2 SUCCESS"), "lenient failure numbers: %s\n", s_Run.Text);
     RunSc("qfailure " TEST_SERVICE);
     ok(Has("RESET_PERIOD (in seconds)    : 0") && Has("RESTART -- Delay = 5 milliseconds."), "lenient qfailure: %s\n", s_Run.Text);
+
+    RunSc("failureflag " TEST_SERVICE " 2");
+    ok(s_Run.ExitCode == ERROR_INVALID_PARAMETER && Has("ChangeServiceConfig2 FAILED 87:"),
+       "failureflag 2: exit %lu, %s\n", s_Run.ExitCode, s_Run.Text);
 }
 
 static void TestQuery(void)
@@ -170,8 +174,16 @@ static void TestQuery(void)
 
     RunSc("query ri=");
     RunSc("query " TEST_SERVICE);
-    ok(Has("SERVICE_NAME: " TEST_SERVICE " \r\n") && Has("STATE              : 1  STOPPED \r\n") && !Has("STOPPABLE"),
+    ok(Has("SERVICE_NAME: " TEST_SERVICE " \r\n") && Has("STATE              : 1  STOPPED \r\n") && !Has("STOPPABLE") &&
+       Has("WAIT_HINT          : 0x0\r\n"),
        "query: %s\n", s_Run.Text);
+
+    RunSc("qc " TEST_SERVICE);
+    ok(Has("TYPE               : 10  WIN32_OWN_PROCESS \r\n"), "qc type: %s\n", s_Run.Text);
+    RunSc("qdescription " TEST_SERVICE);
+    ok(Has("\r\nDESCRIPTION:  "), "qdescription: %s\n", s_Run.Text);
+    RunSc("getdisplayname " TEST_SERVICE);
+    ok(Has("[SC] GetServiceDisplayName SUCCESS\r\nName = " TEST_SERVICE), "getdisplayname: %s\n", s_Run.Text);
 }
 
 START_TEST(sc)
@@ -203,5 +215,9 @@ START_TEST(sc)
 
     RunSc("delete " TEST_SERVICE);
     ok(Has("DeleteService SUCCESS"), "delete: %s\n", s_Run.Text);
+    RunSc("query " TEST_SERVICE);
+    ok(s_Run.ExitCode == ERROR_SERVICE_DOES_NOT_EXIST &&
+       Has("[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\r\n\r\n"),
+       "query deleted: exit %lu, %s\n", s_Run.ExitCode, s_Run.Text);
     CloseServiceHandle(hManager);
 }

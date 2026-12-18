@@ -62,7 +62,7 @@ PrintHelpMsgHint(
     DWORD dwMessage);
 
 VOID
-PrintSyntaxToStdErr(
+PrintCommandSyntax(
     DWORD dwSyntaxMessage);
 
 INT

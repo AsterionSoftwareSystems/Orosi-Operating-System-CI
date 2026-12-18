@@ -136,7 +136,7 @@ PrintHelpMsgHint(
 
 /* "The syntax of this command is:" and the command's syntax message, on stderr */
 VOID
-PrintSyntaxToStdErr(
+PrintCommandSyntax(
     DWORD dwSyntaxMessage)
 {
     ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 4381, LANG_USER_DEFAULT);
@@ -157,7 +157,7 @@ PrintUnknownOption(
     _wcsupr(szUpper);
     ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3506, LANG_USER_DEFAULT, szUpper);
     ConPuts(StdErr, L"\n");
-    PrintSyntaxToStdErr(dwSyntaxMessage);
+    PrintCommandSyntax(dwSyntaxMessage);
     PrintHelpMsgHint(3506);
     return 1;
 }

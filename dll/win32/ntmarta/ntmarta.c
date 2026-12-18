@@ -1187,12 +1187,12 @@ AccpSetFileSecurity(HANDLE Handle,
         Descriptor = &Published;
     }
 
-    if (!(Information & DACL_SECURITY_INFORMATION) ||
-        (Information & PROTECTED_DACL_SECURITY_INFORMATION))
+    if (!(Information & DACL_SECURITY_INFORMATION))
     {
         Status = NtSetSecurityObject(Handle, Information, Descriptor);
         goto Cleanup;
     }
+    if (Information & PROTECTED_DACL_SECURITY_INFORMATION) goto Protected;
 
     Status = RtlGetDaclSecurityDescriptor(Descriptor, &Present, &Dacl, &Defaulted);
     if (!NT_SUCCESS(Status)) goto Cleanup;
@@ -1213,7 +1213,7 @@ AccpSetFileSecurity(HANDLE Handle,
     if (!NT_SUCCESS(Status)) goto Cleanup;
     CurrentControl = Control;
     if ((Control & SE_DACL_PROTECTED) &&
-        !(Information & UNPROTECTED_DACL_SECURITY_INFORMATION)) goto Direct;
+        !(Information & UNPROTECTED_DACL_SECURITY_INFORMATION)) goto Protected;
 
     Status = NtQueryInformationFile(Handle, &IoStatus, &Standard,
                                     sizeof(Standard), FileStandardInformation);
@@ -1297,6 +1297,25 @@ AccpSetFileSecurity(HANDLE Handle,
     Status = RtlGetGroupSecurityDescriptor(Descriptor, &Result.Group, &Defaulted);
     if (!NT_SUCCESS(Status)) goto Cleanup;
     Status = RtlGetDaclSecurityDescriptor(Inherited, &Present, &Result.Dacl, &Defaulted);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Status = RtlGetSaclSecurityDescriptor(Descriptor, &Present, &Result.Sacl, &Defaulted);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Status = NtSetSecurityObject(Handle, Information, &Result);
+    goto Cleanup;
+
+Protected:
+    /* A protected DACL keeps the auto-inherit bit, so its children inherit with D:AI */
+    RtlCreateSecurityDescriptor(&Result, SECURITY_DESCRIPTOR_REVISION);
+    Status = RtlGetControlSecurityDescriptor(Descriptor, &Control, &Revision);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Result.Control = (Control & ~SE_SELF_RELATIVE) |
+                     SE_DACL_AUTO_INHERIT_REQ | SE_DACL_AUTO_INHERITED;
+    Result.Sbz1 = ((PISECURITY_DESCRIPTOR)Descriptor)->Sbz1;
+    Status = RtlGetOwnerSecurityDescriptor(Descriptor, &Result.Owner, &Defaulted);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Status = RtlGetGroupSecurityDescriptor(Descriptor, &Result.Group, &Defaulted);
+    if (!NT_SUCCESS(Status)) goto Cleanup;
+    Status = RtlGetDaclSecurityDescriptor(Descriptor, &Present, &Result.Dacl, &Defaulted);
     if (!NT_SUCCESS(Status)) goto Cleanup;
     Status = RtlGetSaclSecurityDescriptor(Descriptor, &Present, &Result.Sacl, &Defaulted);
     if (!NT_SUCCESS(Status)) goto Cleanup;

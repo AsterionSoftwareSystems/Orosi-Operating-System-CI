@@ -1595,12 +1595,17 @@ GENERIC_MAPPING FileGenericMapping =
 
 const GUID IID_FileSecurityObjectTypeInfo =
     { 0xfc3066eb, 0x79ef, 0x444b, { 0x91, 0x11, 0xd1, 0x8a, 0x75, 0xeb, 0xf2, 0xfa } };
+const GUID IID_FileSecurityInformation4 =
+    { 0xea961070, 0xcd14, 0x4621, { 0xac, 0xe4, 0xf6, 0x3c, 0x03, 0xe5, 0x83, 0xe4 } };
 
-class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo
+class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo,
+                                 public ISecurityInformation4
 {
     LONG m_Refs;
     WCHAR m_Path[MAX_PATH];
     BOOL m_bDir;
+    WCHAR m_ObjectName[64];
+    SECURITY_OBJECT m_Object;
 
 public:
     CFileSecurityInformation(LPCWSTR Path, BOOL bDir) : m_Refs(1), m_bDir(bDir)
@@ -1624,6 +1629,13 @@ public:
             AddRef();
             return S_OK;
         }
+        /* names this object's own permissions in Effective Access */
+        if (IsEqualIID(riid, IID_FileSecurityInformation4))
+        {
+            *ppv = static_cast<ISecurityInformation4 *>(this);
+            AddRef();
+            return S_OK;
+        }
         *ppv = NULL;
         return E_NOINTERFACE;
     }
@@ -1637,6 +1649,21 @@ public:
         if (!Refs)
             delete this;
         return Refs;
+    }
+
+    /* The array stays owned by this object; aclui never frees it. */
+    STDMETHODIMP GetSecondarySecurity(PSECURITY_OBJECT *pSecurityObjects, PULONG pSecurityObjectCount) override
+    {
+        if (!pSecurityObjects || !pSecurityObjectCount)
+            return E_POINTER;
+        if (!LoadStringW(shell32_hInstance, IDS_FILE_SECURITY_OBJECT, m_ObjectName, _countof(m_ObjectName)))
+            m_ObjectName[0] = UNICODE_NULL;
+        ZeroMemory(&m_Object, sizeof(m_Object));
+        m_Object.pwszName = m_ObjectName;
+        m_Object.Id = SECURITY_OBJECT_ID_OBJECT_SD;
+        *pSecurityObjects = &m_Object;
+        *pSecurityObjectCount = 1;
+        return S_OK;
     }
 
     STDMETHODIMP GetInheritSource(SECURITY_INFORMATION si, PACL pACL, PINHERITED_FROM *ppInheritArray) override

@@ -290,6 +290,7 @@ INT recReplace(DWORD dwFlags,
             if (!(dwFlags & REPLACE_READ_ONLY))
             {
                 ConOutResPrintf(STRING_REPLACE_ERROR5, tmpDestPath);
+                ConOutResPrintf(STRING_REPLACE_HELP3);
                 g_ExitCode = 5;
                 *doMore = FALSE;
                 break;

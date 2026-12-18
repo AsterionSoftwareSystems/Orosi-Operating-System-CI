@@ -28,6 +28,11 @@ typedef struct _MATCH_CACHE_ENTRY
 static MATCH_CACHE_ENTRY MatchCache[MATCH_CACHE_ENTRIES];
 static ULONG MatchCacheNext;
 
+/* The cache is shared by every thread of this process; a lookup must never
+   see a new path with the old applies/scope fields, or the scope gate is
+   bypassed under a race. One lock guards lookup and store. */
+static RTL_SRWLOCK MatchCacheLock;
+
 static
 PCWSTR
 MatchBaseName(
@@ -308,6 +313,7 @@ ApphelpQueryRegisteredMatchEx(
     skipsPerUser = MatchTokenExcludesPerUserDbs(Token);
 
     /* cache lookup */
+    RtlAcquireSRWLockExclusive(&MatchCacheLock);
     for (i = 0; i < MATCH_CACHE_ENTRIES; i++)
     {
         if (MatchCache[i].ImagePath[0] != UNICODE_NULL &&
@@ -315,6 +321,7 @@ ApphelpQueryRegisteredMatchEx(
             MatchCache[i].SkipsPerUser == skipsPerUser)
         {
             *Applies = MatchCache[i].Applies;
+            RtlReleaseSRWLockExclusive(&MatchCacheLock);
             return ERROR_SUCCESS;
         }
     }
@@ -332,6 +339,7 @@ ApphelpQueryRegisteredMatchEx(
     MatchCache[MatchCacheNext].Applies = applies;
     MatchCache[MatchCacheNext].SkipsPerUser = skipsPerUser;
     MatchCacheNext = (MatchCacheNext + 1) % MATCH_CACHE_ENTRIES;
+    RtlReleaseSRWLockExclusive(&MatchCacheLock);
 
     *Applies = applies;
     return ERROR_SUCCESS;

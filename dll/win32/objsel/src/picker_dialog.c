@@ -438,7 +438,9 @@ static INT_PTR CALLBACK MainProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         SetDlgItemTextW(h, IDC_PICK_LOCATION, s->Options->Target);
         EnableWindow(GetDlgItem(h, IDOK), FALSE);
         EnableWindow(GetDlgItem(h, IDC_PICK_CHECK), FALSE);
-        return TRUE;
+        /* the keyboard starts in the names box, as on Windows: type a name, Enter */
+        SetFocus(GetDlgItem(h, IDC_PICK_NAMES));
+        return FALSE;
     }
     case WM_NOTIFY:
     {

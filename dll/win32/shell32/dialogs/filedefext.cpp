@@ -1850,6 +1850,20 @@ public:
             { &GUID_NULL, 0x1200A9, L"List folder contents", SI_ACCESS_CONTAINER },
             { &GUID_NULL, 0x120089, L"Read", SI_ACCESS_GENERAL },
             { &GUID_NULL, 0x100116, L"Write", SI_ACCESS_GENERAL },
+            /* the advanced (specific) rights, in Windows' order: Effective Access and entry editing list these */
+            { &GUID_NULL, FILE_TRAVERSE, L"Traverse folder / execute file", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, FILE_LIST_DIRECTORY, L"List folder / read data", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, FILE_READ_ATTRIBUTES, L"Read attributes", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, FILE_READ_EA, L"Read extended attributes", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, FILE_ADD_FILE, L"Create files / write data", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, FILE_ADD_SUBDIRECTORY, L"Create folders / append data", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, FILE_WRITE_ATTRIBUTES, L"Write attributes", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, FILE_WRITE_EA, L"Write extended attributes", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, FILE_DELETE_CHILD, L"Delete subfolders and files", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, DELETE, L"Delete", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, READ_CONTROL, L"Read permissions", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, WRITE_DAC, L"Change permissions", SI_ACCESS_SPECIFIC },
+            { &GUID_NULL, WRITE_OWNER, L"Take ownership", SI_ACCESS_SPECIFIC },
         };
         *ppAccess = Rights;
         *pcAccesses = _countof(Rights);

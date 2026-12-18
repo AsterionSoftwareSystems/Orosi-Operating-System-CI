@@ -151,19 +151,27 @@ static void TestFailureActions(SC_HANDLE hService)
     ok(s_Run.ExitCode < 0xC0000000, "single action token crashed\n");
 
     RunSc("qfailure " TEST_SERVICE);
-    /* qfailure prints no [SC] banner; whether Win11 does is open in sc-host-golden */
-    ok(Has("SERVICE_NAME: " TEST_SERVICE) && Has("RESET_PERIOD"), "qfailure: %s\n", s_Run.Text);
+    ok(Has("[SC] QueryServiceConfig2 SUCCESS") && Has("RESET_PERIOD (in seconds)    : 0") && !Has("FAILURE_ACTIONS"),
+       "qfailure: %s\n", s_Run.Text);
+
+    /* Win11 reads numbers leniently: no digits give 0, trailing text is ignored */
+    RunSc("failure " TEST_SERVICE " reset= abc actions= restart/5x");
+    ok(Has("ChangeServiceConfig2 SUCCESS"), "lenient failure numbers: %s\n", s_Run.Text);
+    RunSc("qfailure " TEST_SERVICE);
+    ok(Has("RESET_PERIOD (in seconds)    : 0") && Has("RESTART -- Delay = 5 milliseconds."), "lenient qfailure: %s\n", s_Run.Text);
 }
 
 static void TestQuery(void)
 {
     /* A buffer too small for every service: no crash, and the error is reported */
     RunSc("query type= service state= all bufsize= 64");
-    ok(s_Run.ExitCode != 0, "small bufsize: exit %lu\n", s_Run.ExitCode);
+    ok(s_Run.ExitCode == ERROR_MORE_DATA && Has("[SC] EnumServicesStatus: more data, need "),
+       "small bufsize: exit %lu, %s\n", s_Run.ExitCode, s_Run.Text);
 
     RunSc("query ri=");
     RunSc("query " TEST_SERVICE);
-    ok(Has(TEST_SERVICE) && Has("STOPPED"), "query: %s\n", s_Run.Text);
+    ok(Has("SERVICE_NAME: " TEST_SERVICE " \r\n") && Has("STATE              : 1  STOPPED \r\n") && !Has("STOPPABLE"),
+       "query: %s\n", s_Run.Text);
 }
 
 START_TEST(sc)

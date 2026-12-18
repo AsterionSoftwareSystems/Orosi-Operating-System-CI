@@ -2593,7 +2593,7 @@ WlHlEnvWithRunAsInvoker(
     return Block;
 }
 
-static BOOL
+BOOL
 WlHlRunAsUser(
     _In_ PWLSESSION Session,
     _In_ PCWSTR Desktop,
@@ -2717,6 +2717,11 @@ WlHostActivateUserShell(
             Any = TRUE;
     }
     if (Any)
+    {
         WlHlStoreLogonUserName(Session);
+        /* Relaunch restart-registered apps after an InitiateShutdownW(SHUTDOWN_RESTARTAPPS);
+           the store is consumed exactly once here. */
+        WlResumeRestartApps(Session, Environment);
+    }
     return Any;
 }

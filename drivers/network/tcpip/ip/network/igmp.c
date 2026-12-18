@@ -8,6 +8,7 @@
 #include "precomp.h"
 
 #include <igmp.h>
+#include <tcpip_undoc.h>
 
 #define IGMP_TAG 'pmgI'
 
@@ -454,6 +455,54 @@ BOOLEAN IGMPIsJoined(ULONG InterfaceIndex, IPv4_RAW_ADDRESS Group)
     Joined = IGMPFindGroup(InterfaceIndex, Group) != NULL;
     TcpipReleaseSpinLock(&IGMPLock, OldIrql);
     return Joined;
+}
+
+static VOID IGMPEmitGroup(PIP_GROUP_TABLE Table, ULONG Capacity, PULONG Count, ULONG Index, IPv4_RAW_ADDRESS Group)
+{
+    if (*Count < Capacity)
+    {
+        PIP_GROUP_ROW Row = &Table->Rows[*Count];
+
+        RtlZeroMemory(Row, sizeof(*Row));
+        Row->Index = Index;
+        RtlCopyMemory(Row->Group, &Group, sizeof(Group));
+    }
+    (*Count)++;
+}
+
+NTSTATUS IGMPQueryGroups(PIP_GROUP_TABLE Table, ULONG Length, PULONG Information)
+{
+    ULONG Capacity, Count = 0;
+    PLIST_ENTRY Entry;
+    KIRQL OldIrql;
+    IF_LIST_ITER(IF);
+
+    if (Length < FIELD_OFFSET(IP_GROUP_TABLE, Rows))
+        return STATUS_BUFFER_TOO_SMALL;
+    Capacity = (Length - FIELD_OFFSET(IP_GROUP_TABLE, Rows)) / sizeof(IP_GROUP_ROW);
+
+    /* Every interface but loopback receives 224.0.0.1 without a join */
+    TcpipAcquireSpinLock(&InterfaceListLock, &OldIrql);
+    ForEachInterface(IF) {
+        if (IF != Loopback && IF->Index)
+            IGMPEmitGroup(Table, Capacity, &Count, IF->Index, DH2N(0xE0000001));
+    } EndFor(IF);
+    TcpipReleaseSpinLock(&InterfaceListLock, OldIrql);
+
+    TcpipAcquireSpinLock(&IGMPLock, &OldIrql);
+    for (Entry = IGMPGroups.Flink; Entry != &IGMPGroups; Entry = Entry->Flink)
+    {
+        PIGMP_GROUP Group = CONTAINING_RECORD(Entry, IGMP_GROUP, ListEntry);
+
+        if (DN2H(Group->Group) == 0xE0000001)
+            continue;
+        IGMPEmitGroup(Table, Capacity, &Count, Group->InterfaceIndex, Group->Group);
+    }
+    TcpipReleaseSpinLock(&IGMPLock, OldIrql);
+
+    Table->NumEntries = Count;
+    *Information = FIELD_OFFSET(IP_GROUP_TABLE, Rows) + min(Count, Capacity) * sizeof(IP_GROUP_ROW);
+    return Count > Capacity ? STATUS_BUFFER_OVERFLOW : STATUS_SUCCESS;
 }
 
 VOID IGMPTimeout(VOID)

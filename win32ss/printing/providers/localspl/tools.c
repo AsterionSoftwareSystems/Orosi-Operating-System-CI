@@ -128,3 +128,55 @@ LONG copy_servername_from_name(LPCWSTR name, LPWSTR target)
     }
     return serverlen;
 }
+
+/*
+ * Files in the spool folder belong to the spooler. These helpers drop the thread's
+ * impersonation token (an RPC client or a job's submitter) for the call and restore it.
+ */
+static HANDLE
+BeginSpoolerContext(VOID)
+{
+    HANDLE hToken;
+
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_IMPERSONATE, TRUE, &hToken))
+        return NULL;
+    if (!SetThreadToken(NULL, NULL))
+    {
+        CloseHandle(hToken);
+        return NULL;
+    }
+    return hToken;
+}
+
+static VOID
+EndSpoolerContext(HANDLE hToken)
+{
+    DWORD dwError = GetLastError();
+
+    if (hToken)
+    {
+        SetThreadToken(NULL, hToken);
+        CloseHandle(hToken);
+    }
+    SetLastError(dwError);
+}
+
+HANDLE
+SpoolerCreateFileW(PCWSTR pwszPath, DWORD dwAccess, DWORD dwShare, DWORD dwDisposition, DWORD dwAttributes)
+{
+    HANDLE hToken = BeginSpoolerContext();
+    HANDLE hFile = CreateFileW(pwszPath, dwAccess, dwShare, NULL, dwDisposition, dwAttributes, NULL);
+
+    EndSpoolerContext(hToken);
+    return hFile;
+}
+
+BOOL
+SpoolerDeleteFileW(PCWSTR pwszPath)
+{
+    HANDLE hToken = BeginSpoolerContext();
+    BOOL bResult = DeleteFileW(pwszPath);
+
+    EndSpoolerContext(hToken);
+    return bResult;
+}

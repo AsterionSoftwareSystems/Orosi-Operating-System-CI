@@ -220,8 +220,9 @@ static void TestTableHeaders(void)
         }
         FreeOutput(&Out);
 
-        // /NH keeps the leading blank line and drops the header
-        sprintf(Args, "%s /NH /FI \"PID eq %s\"", Tests[t].Args, s_PidText);
+        // /NH keeps the leading blank line and drops the header; the mode
+        // comes last so /M with no operand stays the final token
+        sprintf(Args, "/NH /FI \"PID eq %s\" %s", s_PidText, Tests[t].Args);
         if (!RunTasklist(Args, &Out))
             continue;
         ok(Out.ExitCode == 0, "'%s': exit code %lu\n", Args, Out.ExitCode);

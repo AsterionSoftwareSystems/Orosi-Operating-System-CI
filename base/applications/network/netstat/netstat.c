@@ -20,8 +20,7 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <netioapi.h>
-#include <netiodef.h>
-#include <ip2string.h>
+#include <netiodef.h> /* brings mstcpip.h, which declares RtlIpv6AddressToStringA; ip2string.h would clash */
 #include <wine/nsi.h>
 #include <strsafe.h>
 

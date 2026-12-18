@@ -182,3 +182,57 @@ START_TEST(ObjectAudit)
     }
     LsaClose(hPolicy);
 }
+
+/* Two runs with a reboot between: the advanced policy set in run 1 must reach the kernel at boot */
+#define BOOT_MARKER L"C:\\ObjectAuditBoot.txt"
+
+START_TEST(ObjectAuditBoot)
+{
+    static const GUID KernelObjectGuid = { 0x0CCE921F, 0x69AE, 0x11D9, { 0xBE, 0xD3, 0x50, 0x50, 0x54, 0x50, 0x30, 0x30 } };
+    static const GUID ObjectAccessGuid = { 0x6997984A, 0x797A, 0x11D9, { 0xBE, 0xD3, 0x50, 0x50, 0x54, 0x50, 0x30, 0x30 } };
+    AUDIT_POLICY_INFORMATION Set;
+    PAUDIT_POLICY_INFORMATION Now = NULL;
+    WCHAR Audited[64];
+    HANDLE hMarker;
+    ULONG Found;
+
+    if (!EnablePrivilege(L"SeSecurityPrivilege"))
+    {
+        skip("SeSecurityPrivilege is not held\n");
+        return;
+    }
+    Set.AuditSubCategoryGuid = KernelObjectGuid;
+    Set.AuditCategoryGuid = ObjectAccessGuid;
+
+    if (GetFileAttributesW(BOOT_MARKER) == INVALID_FILE_ATTRIBUTES)
+    {
+        /* Run 1: the advanced setter stores the policy with its subcategory trailer */
+        Set.AuditingInformation = POLICY_AUDIT_EVENT_SUCCESS | POLICY_AUDIT_EVENT_FAILURE;
+        ok(AuditSetSystemPolicy(&Set, 1), "AuditSetSystemPolicy failed: %lu\n", GetLastError());
+        hMarker = CreateFileW(BOOT_MARKER, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        ok(hMarker != INVALID_HANDLE_VALUE, "Creating the marker failed: %lu\n", GetLastError());
+        if (hMarker != INVALID_HANDLE_VALUE)
+            CloseHandle(hMarker);
+        trace("Kernel Object auditing set; reboot and run ObjectAuditBoot again\n");
+        return;
+    }
+
+    /* Run 2, after a reboot: nothing is set here, the kernel audits by what LSA gave it at boot */
+    ok(AuditQuerySystemPolicy(&KernelObjectGuid, 1, &Now), "AuditQuerySystemPolicy failed: %lu\n", GetLastError());
+    if (Now != NULL)
+    {
+        ok(Now->AuditingInformation == (POLICY_AUDIT_EVENT_SUCCESS | POLICY_AUDIT_EVENT_FAILURE),
+           "Kernel Object auditing after the reboot is %lu\n", Now->AuditingInformation);
+        AuditFree(Now);
+    }
+    StringCchPrintfW(Audited, _countof(Audited), L"KevAuditBoot%lu", GetTickCount());
+    ok(TouchAuditedEvent(Audited), "Creating or opening the audited event failed: %lu\n", GetLastError());
+    Sleep(3000);
+    Found = FindAudits(Audited, GetCurrentProcessId());
+    ok(Found & 1, "No 4656 (handle requested) for %S after the reboot\n", Audited);
+    ok(Found & 2, "No 4663 (object accessed) for %S after the reboot\n", Audited);
+
+    Set.AuditingInformation = POLICY_AUDIT_EVENT_NONE;
+    ok(AuditSetSystemPolicy(&Set, 1), "Clearing Kernel Object auditing failed: %lu\n", GetLastError());
+    DeleteFileW(BOOT_MARKER);
+}

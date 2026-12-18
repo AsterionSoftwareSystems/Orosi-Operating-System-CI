@@ -182,6 +182,8 @@
 #@ stub InternalFindInterfaceByAddress
 #@ stub InternalGetAnycastIpAddressEntry
 #@ stub InternalGetAnycastIpAddressTable
+@ stdcall InternalGetBoundTcp6EndpointTable( ptr ptr long )
+@ stdcall InternalGetBoundTcpEndpointTable( ptr ptr long )
 #@ stub InternalGetForwardIpTable2
 #@ stub InternalGetIfEntry2
 @ stub InternalGetIfTable

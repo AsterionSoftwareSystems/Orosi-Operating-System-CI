@@ -106,6 +106,18 @@ PrintingThreadProc(PLOCAL_JOB pJob)
     pPrintProcessor->pfnClosePrintProcessor(hPrintProcessor);
     hPrintProcessor = NULL;
 
+    // The spool files belong to the spooler, not to the submitting user.
+    if (hOutputToken)
+    {
+        RevertToSelf();
+        hOutputToken = NULL;
+    }
+
+    // A monitor that never sends JOB_CONTROL_SENT_TO_PRINTER leaves the job listed.
+    pJob = LookupElementSkiplist(&GlobalJobList, &OpenData.JobId, NULL);
+    if (pJob)
+        FreeJob(pJob);
+
     // Delete the spool file.
     pwszSPLFile = DllAllocSplMem(GetJobFilePath(L"SPL", 0, NULL));
     if (!pwszSPLFile)

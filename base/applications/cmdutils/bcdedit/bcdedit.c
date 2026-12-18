@@ -865,18 +865,8 @@ CmdCreateStore(int argc, WCHAR **argv)
 static int
 CmdDbgSettings(int argc, WCHAR **argv)
 {
-    GUID DebugSettingsId;
-    BCD_VALUE Value;
-
     if (argc < 1)
         return ParameterError();
-
-    if (BcdStringToGuid(BCD_GUID_DBGSETTINGS, &DebugSettingsId))
-    {
-        wprintf(L"bcdedit: The specified entry name %s is not recognized.\n", BCD_GUID_DBGSETTINGS);
-        return 1;
-    }
-
     wprintf(L"bcdedit: /dbgsettings is not supported on this build.\n");
     return 1;
 }
@@ -886,7 +876,6 @@ CmdEmsSettings(int argc, WCHAR **argv)
 {
     if (argc < 1)
         return ParameterError();
-
     wprintf(L"bcdedit: /emssettings is not supported on this build.\n");
     return 1;
 }
@@ -896,7 +885,6 @@ CmdHypervisorSettings(int argc, WCHAR **argv)
 {
     if (argc < 1)
         return ParameterError();
-
     wprintf(L"bcdedit: /hypervisorsettings is not supported on this build.\n");
     return 1;
 }
@@ -906,7 +894,6 @@ CmdEventSettings(int argc, WCHAR **argv)
 {
     if (argc < 1)
         return ParameterError();
-
     wprintf(L"bcdedit: /eventsettings is not supported on this build.\n");
     return 1;
 }

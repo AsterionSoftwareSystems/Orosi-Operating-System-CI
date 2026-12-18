@@ -297,7 +297,7 @@ BOOL SetConfig(LPCTSTR *ServiceArgs, INT ArgCount)
         goto done;
     }
 
-    _tprintf(_T("[SC] ChangeServiceConfig SUCCESS\n\n"));
+    _tprintf(_T("[SC] ChangeServiceConfig SUCCESS\n"));
 
 done:
     if (bResult == FALSE)

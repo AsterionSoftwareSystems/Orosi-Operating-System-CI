@@ -26,6 +26,7 @@
 #include <ndk/obfuncs.h>
 #include <aclapi.h>
 #include <aclui.h>
+#include <lm.h>
 
 WINE_DEFAULT_DEBUG_CHANNEL(shell);
 
@@ -1643,11 +1644,75 @@ public:
         return Refs;
     }
 
+    /* \\server\share\... -> server and share; FALSE for local or \\?\ paths */
+    BOOL SplitUncShare(LPWSTR Server, SIZE_T cchServer, LPWSTR Share, SIZE_T cchShare)
+    {
+        LPCWSTR p = m_Path, s, e;
+
+        if (p[0] != L'\\' || p[1] != L'\\' || p[2] == L'?' || p[2] == L'.')
+            return FALSE;
+        s = p + 2;
+        e = wcschr(s, L'\\');
+        if (!e || e == s || (SIZE_T)(e - s) >= cchServer)
+            return FALSE;
+        StringCchCopyNW(Server, cchServer, s, e - s);
+        s = e + 1;
+        e = wcschr(s, L'\\');
+        if (!e)
+            e = s + wcslen(s);
+        if (e == s || (SIZE_T)(e - s) >= cchShare)
+            return FALSE;
+        StringCchCopyNW(Share, cchShare, s, e - s);
+        return TRUE;
+    }
+
+    /* A LocalAlloc copy of the share's DACL for a UNC path, or NULL (local path, no access, no SD). */
+    PSECURITY_DESCRIPTOR GetShareSecurity(PDWORD pcb)
+    {
+        WCHAR Server[MAX_PATH], Share[NNLEN + 1];
+        PSHARE_INFO_502 Info = NULL;
+        PSECURITY_DESCRIPTOR Copy = NULL;
+        DWORD cb;
+
+        *pcb = 0;
+        if (!SplitUncShare(Server, _countof(Server), Share, _countof(Share)))
+            return NULL;
+        if (NetShareGetInfo(Server, Share, 502, (LPBYTE *)&Info) != NERR_Success || !Info)
+            return NULL;
+        if (Info->shi502_security_descriptor && IsValidSecurityDescriptor(Info->shi502_security_descriptor))
+        {
+            PSECURITY_DESCRIPTOR Sd = Info->shi502_security_descriptor;
+            SECURITY_DESCRIPTOR_CONTROL Control = 0;
+            DWORD Revision;
+
+            GetSecurityDescriptorControl(Sd, &Control, &Revision);
+            cb = (Control & SE_SELF_RELATIVE) ? GetSecurityDescriptorLength(Sd) : 0;
+            if (!cb)
+                MakeSelfRelativeSD(Sd, NULL, &cb);
+            if (cb && (Copy = LocalAlloc(LMEM_FIXED, cb)) != NULL)
+            {
+                if (Control & SE_SELF_RELATIVE)
+                    CopyMemory(Copy, Sd, cb);
+                else if (!MakeSelfRelativeSD(Sd, Copy, &cb))
+                {
+                    LocalFree(Copy);
+                    Copy = NULL;
+                }
+                if (Copy)
+                    *pcb = cb;
+            }
+        }
+        NetApiBufferFree(Info);
+        return Copy;
+    }
+
     /* The caller owns the array and its strings and frees them with LocalFree. */
     STDMETHODIMP GetSecondarySecurity(PSECURITY_OBJECT *pSecurityObjects, PULONG pSecurityObjectCount) override
     {
         WCHAR Name[64];
         PSECURITY_OBJECT Obj;
+        PSECURITY_DESCRIPTOR ShareSd;
+        DWORD cbShare;
         SIZE_T cch;
 
         if (!pSecurityObjects || !pSecurityObjectCount)
@@ -1657,19 +1722,29 @@ public:
         if (!LoadStringW(shell32_hInstance, IDS_FILE_SECURITY_OBJECT, Name, _countof(Name)))
             return E_FAIL;
         cch = wcslen(Name) + 1;
-        Obj = (PSECURITY_OBJECT)LocalAlloc(LPTR, sizeof(*Obj));
+        Obj = (PSECURITY_OBJECT)LocalAlloc(LPTR, 2 * sizeof(*Obj));
         if (!Obj)
             return E_OUTOFMEMORY;
-        Obj->pwszName = (PWSTR)LocalAlloc(LMEM_FIXED, cch * sizeof(WCHAR));
-        if (!Obj->pwszName)
+        Obj[0].pwszName = (PWSTR)LocalAlloc(LMEM_FIXED, cch * sizeof(WCHAR));
+        if (!Obj[0].pwszName)
         {
             LocalFree(Obj);
             return E_OUTOFMEMORY;
         }
-        StringCchCopyW(Obj->pwszName, cch, Name);
-        Obj->Id = SECURITY_OBJECT_ID_OBJECT_SD;
-        *pSecurityObjects = Obj;
+        StringCchCopyW(Obj[0].pwszName, cch, Name);
+        Obj[0].Id = SECURITY_OBJECT_ID_OBJECT_SD;
         *pSecurityObjectCount = 1;
+
+        /* aclui names an unnamed share entry itself ("Share") */
+        ShareSd = GetShareSecurity(&cbShare);
+        if (ShareSd)
+        {
+            Obj[1].pData = ShareSd;
+            Obj[1].cbData = cbShare;
+            Obj[1].Id = SECURITY_OBJECT_ID_SHARE;
+            *pSecurityObjectCount = 2;
+        }
+        *pSecurityObjects = Obj;
         return S_OK;
     }
 

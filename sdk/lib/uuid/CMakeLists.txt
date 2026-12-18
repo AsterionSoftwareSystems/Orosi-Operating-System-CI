@@ -237,6 +237,7 @@ list(APPEND SOURCE
 #    tapi3iid.c
 #    vcguids.c
     wdmguids.c
+    aclui_guids.c
     otherguids.c
     undoc.c
     wincodec.c

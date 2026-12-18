@@ -9,6 +9,8 @@
 #include "strsafe.h"
 #include "apphelp.h"
 
+#include "winreg.h"
+
 #define MATCH_CUSTOM_HKLM L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Custom"
 #define MATCH_INSTALLEDSDB_HKLM L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\InstalledSDB"
 

@@ -49,6 +49,8 @@ static const ELEMENT_NAME Elements[] =
     { L"description",            BCDE_LIBRARY_DESCRIPTION,       KindString,     TRUE  },
     { L"default",                BCDE_BOOTMGR_DEFAULT,           KindObject,     TRUE  },
     { L"displayorder",           BCDE_BOOTMGR_DISPLAYORDER,      KindObjectList, TRUE  },
+    { L"bootsequence",           BCDE_BOOTMGR_BOOTSEQUENCE,      KindObjectList, TRUE  },
+    { L"toolsdisplayorder",      BCDE_BOOTMGR_TOOLSDISPLAYORDER, KindObjectList, TRUE  },
     { L"timeout",                BCDE_BOOTMGR_TIMEOUT,           KindInteger,    TRUE  },
     { L"loadoptions",            BCDE_LIBRARY_LOADOPTIONS,       KindString,     TRUE  },
     { L"osdevice",               BCDE_OSLOADER_OSDEVICE,         KindDevice,     FALSE },
@@ -62,13 +64,15 @@ static const ELEMENT_NAME Elements[] =
     { L"bootlog",                BCDE_OSLOADER_BOOTLOG,          KindBoolean,    TRUE  },
     { L"sos",                    BCDE_OSLOADER_SOS,              KindBoolean,    TRUE  },
     { L"debug",                  BCDE_OSLOADER_DEBUG,            KindBoolean,    TRUE  },
+    { L"bootdebug",              BCDE_LIBRARY_DEBUGGER_ENABLED,  KindBoolean,    TRUE  },
+    { L"bootems",                BCDE_LIBRARY_EMS_ENABLED,       KindBoolean,    TRUE  },
+    { L"ems",                    BCDE_OSLOADER_EMS_ENABLED,      KindBoolean,    TRUE  },
 };
 
 /* Real bcdedit commands this build does not implement: refused, not ignored */
 static const PCWSTR UnsupportedCommands[] =
 {
-    L"sysstore", L"mirror", L"bootsequence", L"toolsdisplayorder",
-    L"bootems", L"ems", L"emssettings", L"bootdebug", L"dbgsettings", L"hypervisorsettings",
+    L"sysstore", L"mirror", L"emssettings", L"bootdebug", L"dbgsettings", L"hypervisorsettings",
     L"eventsettings", L"event", L"clean", L"offline"
 };
 

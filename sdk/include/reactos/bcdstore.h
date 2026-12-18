@@ -42,7 +42,11 @@ extern "C" {
 #define BCDE_LIBRARY_PATH               0x12000002
 #define BCDE_LIBRARY_DESCRIPTION        0x12000004
 #define BCDE_LIBRARY_LOADOPTIONS        0x12000030
+#define BCDE_LIBRARY_DEBUGGER_ENABLED   0x16000010  /* /bootdebug: kernel debugger enabled on this entry */
+#define BCDE_LIBRARY_EMS_ENABLED        0x16000020  /* /bootems: EMS (Emergency Management Services) enabled */
 #define BCDE_BOOTMGR_DISPLAYORDER       0x24000001
+#define BCDE_BOOTMGR_BOOTSEQUENCE       0x24000002  /* /bootsequence: boot device order list */
+#define BCDE_BOOTMGR_TOOLSDISPLAYORDER  0x24000010  /* /toolsdisplayorder: order of boot tools in menu */
 #define BCDE_BOOTMGR_DEFAULT            0x23000003
 #define BCDE_BOOTMGR_TIMEOUT            0x25000004
 #define BCDE_OSLOADER_OSDEVICE          0x21000001
@@ -55,7 +59,8 @@ extern "C" {
 #define BCDE_OSLOADER_SAFEBOOTALTSHELL  0x26000081
 #define BCDE_OSLOADER_BOOTLOG           0x26000090
 #define BCDE_OSLOADER_SOS               0x26000091
-#define BCDE_OSLOADER_DEBUG             0x260000a0
+#define BCDE_OSLOADER_DEBUG             0x260000a0  /* /debug: kernel debugger enabled on OS loader */
+#define BCDE_OSLOADER_EMS_ENABLED       0x260000b0  /* /ems: Emergency Management Services enabled on OS loader */
 #define BCDE_OSLOADER_MAXMEM            0x25000052  /* truncatememory: /MAXMEM= in MiB */
 #define BCDE_OSLOADER_PCILOCK           0x26000080  /* usefirmwarepcisettings: /PCILOCK */
 #define BCDE_LIBRARY_DEBUGGER_TYPE      0x15000011  /* 0 serial, 1 1394, 2 USB, 3 net (from /DEBUGPORT=) */
@@ -63,6 +68,12 @@ extern "C" {
 #define BCDE_LIBRARY_DEBUGGER_BAUDRATE  0x15000013  /* /BAUDRATE= */
 #define BCDE_LIBRARY_DEBUGGER_CHANNEL   0x15000014  /* 1394: /CHANNEL= */
 #define BCDE_LIBRARY_DEBUGGER_USBTARGET 0x12000015  /* USB: /USBTARGET= */
+
+/* Well-known global settings objects */
+#define BCD_GUID_DBGSETTINGS            L"{dbgsettings}"
+#define BCD_GUID_EMSSETTINGS            L"{emssettings}"
+#define BCD_GUID_HYPERVISORSETTINGS     L"{hypervisorsettings}"
+#define BCD_GUID_EVENTSETTINGS          L"{eventsettings}"
 
 #define BCD_SAFEBOOT_MINIMAL    0
 #define BCD_SAFEBOOT_NETWORK    1

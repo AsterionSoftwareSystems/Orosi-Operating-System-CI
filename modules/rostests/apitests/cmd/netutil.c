@@ -191,11 +191,9 @@ static void TestArp(DWORD IfAddr, DWORD IfMask)
 
     _snprintf(Args, sizeof(Args) - 1, "-a %s", Probe);
     Expect("arp", Args, 0);
+    ok(Has("00-11-22-33-44-55"), "arp -s stored no entry for %s: %.400s\n", Probe, s_Run.Text);
     if (!Has("00-11-22-33-44-55"))
-    {
-        skip("arp -s reported success but the stack stored no entry for %s; static entry checks skipped\n", Probe);
         return;
-    }
 
     _snprintf(Args, sizeof(Args) - 1, "-a -N %s", Iface);
     Expect("arp", Args, 0);
@@ -210,6 +208,15 @@ static void TestArp(DWORD IfAddr, DWORD IfMask)
     _snprintf(Args, sizeof(Args) - 1, "-d %s", Probe);
     Expect("arp", Args, 0);
     ok(Has("The specified entry was not found."), "second -d: %.400s\n", s_Run.Text);
+
+    /* -d * flushes the cache of every interface, static entries included */
+    _snprintf(Args, sizeof(Args) - 1, "-s %s 00-11-22-33-44-55", Probe);
+    Expect("arp", Args, 0);
+    Expect("arp", "-d *", 0);
+    ok(!Has("failed"), "-d *: %.400s\n", s_Run.Text);
+    _snprintf(Args, sizeof(Args) - 1, "-a %s", Probe);
+    RunTool("arp", Args);
+    ok(!Has("00-11-22-33-44-55"), "entry %s still listed after -d *: %.400s\n", Probe, s_Run.Text);
 }
 
 static BOOL PersistentValueExists(const char *Name)

@@ -19,7 +19,10 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
+#include <netioapi.h>
+#include <netiodef.h>
 #include <ip2string.h>
+#include <wine/nsi.h>
 #include <strsafe.h>
 
 #include <conutils.h>
@@ -106,6 +109,11 @@ BOOL ParseCmdline(int argc, wchar_t* argv[])
                         break;
                     case L'o':
                         bDoShowProcessId = TRUE;
+                        break;
+                    case L'q':
+                        /* All connections and listeners, and the bound TCP ports */
+                        bDoShowAllCons = TRUE;
+                        bDoShowBound = TRUE;
                         break;
                     case L'p':
                         bDoShowProtoCons = TRUE;
@@ -196,6 +204,16 @@ static BOOL ShowRouteTable(VOID)
     return TRUE;
 }
 
+/* netstat -s: the statistics of every protocol, as -s -p without a protocol shows them too */
+static VOID ShowAllProtoStatistics(VOID)
+{
+    ShowIpStatistics();
+    ShowIcmpStatistics();
+    ShowIcmp6Statistics();
+    ShowTcpStatistics();
+    ShowUdpStatistics();
+}
+
 BOOL DisplayOutput(VOID)
 {
     if (bNoOptions)
@@ -251,11 +269,7 @@ BOOL DisplayOutput(VOID)
             case NOPROTO:
                 if (bDoShowProtoStats)
                 {
-                    ShowIpStatistics();
-                    ShowIcmpStatistics();
-                    ShowIcmp6Statistics();
-                    ShowTcpStatistics();
-                    ShowUdpStatistics();
+                    ShowAllProtoStatistics();
                 }
                 DisplayTableHeader();
                 return TRUE;
@@ -265,11 +279,7 @@ BOOL DisplayOutput(VOID)
     }
     else if (bDoShowProtoStats)
     {
-        ShowIpStatistics();
-        ShowIcmpStatistics();
-        ShowIcmp6Statistics();
-        ShowTcpStatistics();
-        ShowUdpStatistics();
+        ShowAllProtoStatistics();
         return TRUE;
     }
     else
@@ -551,6 +561,8 @@ BOOL ShowTcpTable(VOID)
     }
 
     HeapFree(GetProcessHeap(), 0, tcpTable);
+    if (bDoShowBound)
+        ShowTcpBoundTable(AF_INET);
     return TRUE;
 }
 
@@ -625,6 +637,100 @@ GetIp6HostName(const UCHAR Address[16], DWORD ScopeId, CHAR Name[], SIZE_T NameL
     return Name;
 }
 
+/* netstat -q: TCP addresses that are bound but neither listen nor connect */
+typedef struct _BOUND_ROW
+{
+    struct nsi_tcp_conn_key Key;
+    DWORD Pid;
+} BOUND_ROW, *PBOUND_ROW;
+
+static
+int
+__cdecl
+CompareBoundRows(const void *First, const void *Second)
+{
+    const SOCKADDR_INET *A = &((const BOUND_ROW *)First)->Key.local;
+    const SOCKADDR_INET *B = &((const BOUND_ROW *)Second)->Key.local;
+    int Result;
+
+    if (A->si_family == AF_INET6)
+    {
+        Result = memcmp(&A->Ipv6.sin6_addr, &B->Ipv6.sin6_addr, sizeof(IN6_ADDR));
+        if (Result == 0)
+            Result = (int)ntohs(A->Ipv6.sin6_port) - (int)ntohs(B->Ipv6.sin6_port);
+        return Result;
+    }
+    if (A->Ipv4.sin_addr.S_un.S_addr != B->Ipv4.sin_addr.S_un.S_addr)
+        return ntohl(A->Ipv4.sin_addr.S_un.S_addr) < ntohl(B->Ipv4.sin_addr.S_un.S_addr) ? -1 : 1;
+    return (int)ntohs(A->Ipv4.sin_port) - (int)ntohs(B->Ipv4.sin_port);
+}
+
+static
+VOID
+ShowTcpBoundTable(ADDRESS_FAMILY Family)
+{
+    struct nsi_tcp_conn_key *Keys = NULL;
+    struct nsi_tcp_conn_dynamic *Dynamics = NULL;
+    struct nsi_tcp_conn_static *Statics = NULL;
+    PBOUND_ROW Rows;
+    CHAR HostIp[HOSTNAMELEN], HostPort[PORTNAMELEN];
+    CHAR Host[ADDRESSLEN + 32];
+    CHAR Remote[ADDRESSLEN + 32];
+    CHAR PID[64];
+    DWORD Count = 0, Wanted = 0, i;
+
+    /* A stack without the table has nothing bound to show */
+    if (NsiAllocateAndGetTable(1, &NPI_MS_TCP_MODULEID, NSI_TCP_BOUND_TABLE, (void **)&Keys, sizeof(*Keys),
+                               NULL, 0, (void **)&Dynamics, sizeof(*Dynamics),
+                               (void **)&Statics, sizeof(*Statics), &Count, 0) != ERROR_SUCCESS)
+        return;
+
+    Rows = HeapAlloc(GetProcessHeap(), 0, max(Count, 1) * sizeof(*Rows));
+    if (Rows)
+    {
+        for (i = 0; i < Count; i++)
+        {
+            if (Keys[i].local.si_family != Family)
+                continue;
+            Rows[Wanted].Key = Keys[i];
+            Rows[Wanted].Pid = Statics[i].pid;
+            Wanted++;
+        }
+        qsort(Rows, Wanted, sizeof(*Rows), CompareBoundRows);
+
+        for (i = 0; i < Wanted; i++)
+        {
+            const SOCKADDR_INET *Local = &Rows[i].Key.local;
+
+            if (Family == AF_INET6)
+            {
+                GetIp6HostName((const UCHAR *)&Local->Ipv6.sin6_addr, Local->Ipv6.sin6_scope_id, HostIp, sizeof(HostIp));
+                GetPortName(Local->Ipv6.sin6_port, "tcp", HostPort, sizeof(HostPort));
+                StringCchCopyA(Remote, ARRAYSIZE(Remote), "[::]:0");
+            }
+            else
+            {
+                GetIpHostName(TRUE, Local->Ipv4.sin_addr.S_un.S_addr, HostIp, sizeof(HostIp));
+                GetPortName(Local->Ipv4.sin_port, "tcp", HostPort, sizeof(HostPort));
+                /* Like a listener, a bound address has no peer */
+                GetIpHostName(TRUE, 0, Remote, sizeof(Remote));
+                StringCchCatA(Remote, ARRAYSIZE(Remote), ":0");
+            }
+            StringCchPrintfA(Host, ARRAYSIZE(Host), "%s:%s", HostIp, HostPort);
+
+            if (bDoShowProcessId)
+                StringCchPrintfA(PID, ARRAYSIZE(PID), "%lu", Rows[i].Pid);
+            else
+                PID[0] = 0;
+
+            ConPrintf(StdOut, L"  %-6s %-22S %-22S %-11s %S\n", L"TCP", Host, Remote, L"BOUND", PID);
+        }
+        HeapFree(GetProcessHeap(), 0, Rows);
+    }
+
+    NsiFreeTable(Keys, NULL, Dynamics, Statics);
+}
+
 BOOL ShowTcp6Table(VOID)
 {
     PMIB_TCP6TABLE_OWNER_PID tcpTable;
@@ -687,6 +793,8 @@ BOOL ShowTcp6Table(VOID)
     }
 
     HeapFree(GetProcessHeap(), 0, tcpTable);
+    if (bDoShowBound)
+        ShowTcpBoundTable(AF_INET6);
     return TRUE;
 }
 

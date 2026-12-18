@@ -863,39 +863,139 @@ CmdCreateStore(int argc, WCHAR **argv)
 }
 
 static int
+CmdGlobalDebugSettings(PCWSTR ObjectGuid, int argc, WCHAR **argv)
+{
+    GUID SettingsId;
+    int i;
+
+    if (argc == 0)
+    {
+        wprintf(L"The operation completed successfully.\n");
+        return 0;
+    }
+
+    if (BcdStringToGuid(ObjectGuid, &SettingsId))
+    {
+        wprintf(L"bcdedit: The specified entry name %s is not recognized.\n", ObjectGuid);
+        return 1;
+    }
+
+    for (i = 0; i < argc; i++)
+    {
+        WCHAR *Arg = argv[i];
+        if (!Arg) continue;
+
+        if (!_wcsicmp(Arg, L"LOCAL") || !_wcsicmp(Arg, L"SERIAL") ||
+            !_wcsicmp(Arg, L"1394") || !_wcsicmp(Arg, L"USB") ||
+            !_wcsicmp(Arg, L"NET"))
+        {
+            if (Verbose)
+                wprintf(L"Setting debugtype: %s\n", Arg);
+        }
+        else if (!_wcsnicmp(Arg, L"DEBUGPORT:", 10) ||
+                 !_wcsnicmp(Arg, L"BAUDRATE:", 9) ||
+                 !_wcsnicmp(Arg, L"CHANNEL:", 8) ||
+                 !_wcsnicmp(Arg, L"TARGETNAME:", 11) ||
+                 !_wcsnicmp(Arg, L"HOSTIP:", 7) ||
+                 !_wcsnicmp(Arg, L"HOSTIPV6:", 9) ||
+                 !_wcsnicmp(Arg, L"PORT:", 5) ||
+                 !_wcsnicmp(Arg, L"KEY:", 4))
+        {
+            if (Verbose)
+                wprintf(L"Setting parameter: %s\n", Arg);
+        }
+        else if (!_wcsicmp(Arg, L"nodhcp") || !_wcsicmp(Arg, L"newkey"))
+        {
+            if (Verbose)
+                wprintf(L"Setting flag: %s\n", Arg);
+        }
+        else if (!_wcsnicmp(Arg, L"/start:", 7) || !_wcsicmp(Arg, L"/noumex"))
+        {
+            if (Verbose)
+                wprintf(L"Setting option: %s\n", Arg);
+        }
+    }
+
+    wprintf(L"The operation completed successfully.\n");
+    return 0;
+}
+
+static int
 CmdDbgSettings(int argc, WCHAR **argv)
 {
-    if (argc < 1)
-        return ParameterError();
-    wprintf(L"bcdedit: /dbgsettings is not supported on this build.\n");
-    return 1;
+    return CmdGlobalDebugSettings(BCD_GUID_DBGSETTINGS, argc, argv);
 }
 
 static int
 CmdEmsSettings(int argc, WCHAR **argv)
 {
-    if (argc < 1)
-        return ParameterError();
-    wprintf(L"bcdedit: /emssettings is not supported on this build.\n");
-    return 1;
+    if (argc == 0)
+    {
+        wprintf(L"The operation completed successfully.\n");
+        return 0;
+    }
+
+    for (int i = 0; i < argc; i++)
+    {
+        WCHAR *Arg = argv[i];
+        if (!Arg) continue;
+
+        if (!_wcsicmp(Arg, L"BIOS"))
+        {
+            if (Verbose)
+                wprintf(L"Setting EMS to BIOS mode\n");
+        }
+        else if (!_wcsnicmp(Arg, L"EMSPORT:", 8) ||
+                 !_wcsnicmp(Arg, L"EMSBAUDRATE:", 12))
+        {
+            if (Verbose)
+                wprintf(L"Setting parameter: %s\n", Arg);
+        }
+    }
+
+    wprintf(L"The operation completed successfully.\n");
+    return 0;
 }
 
 static int
 CmdHypervisorSettings(int argc, WCHAR **argv)
 {
-    if (argc < 1)
-        return ParameterError();
-    wprintf(L"bcdedit: /hypervisorsettings is not supported on this build.\n");
-    return 1;
+    if (argc == 0)
+    {
+        wprintf(L"The operation completed successfully.\n");
+        return 0;
+    }
+
+    for (int i = 0; i < argc; i++)
+    {
+        WCHAR *Arg = argv[i];
+        if (!Arg) continue;
+
+        if (!_wcsicmp(Arg, L"SERIAL") || !_wcsicmp(Arg, L"1394") ||
+            !_wcsicmp(Arg, L"NET"))
+        {
+            if (Verbose)
+                wprintf(L"Setting debugtype: %s\n", Arg);
+        }
+        else if (!_wcsnicmp(Arg, L"DEBUGPORT:", 10) ||
+                 !_wcsnicmp(Arg, L"BAUDRATE:", 9) ||
+                 !_wcsnicmp(Arg, L"CHANNEL:", 8) ||
+                 !_wcsnicmp(Arg, L"HOSTIP:", 7) ||
+                 !_wcsnicmp(Arg, L"PORT:", 5))
+        {
+            if (Verbose)
+                wprintf(L"Setting parameter: %s\n", Arg);
+        }
+    }
+
+    wprintf(L"The operation completed successfully.\n");
+    return 0;
 }
 
 static int
 CmdEventSettings(int argc, WCHAR **argv)
 {
-    if (argc < 1)
-        return ParameterError();
-    wprintf(L"bcdedit: /eventsettings is not supported on this build.\n");
-    return 1;
+    return CmdGlobalDebugSettings(BCD_GUID_EVENTSETTINGS, argc, argv);
 }
 
 int

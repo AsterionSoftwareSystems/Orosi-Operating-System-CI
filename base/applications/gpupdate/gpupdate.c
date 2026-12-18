@@ -37,112 +37,58 @@ static int EqualsI(const WCHAR *a, const WCHAR *b)
 
 static void PrintUsage(void)
 {
-    wprintf(L"Description:  Updates multiple Group Policy settings.
-\n");
-    wprintf(L"
-\n");
-    wprintf(L"Syntax:  Gpupdate [/Target:{Computer | User}] [/Force] [/Wait:<value>]
-\n");
-    wprintf(L"     [/Logoff] [/Boot] [/Sync] 
-\n");
-    wprintf(L"
-\n");
-    wprintf(L"Parameters:
-\n");
-    wprintf(L"
-\n");
-    wprintf(L"Value                      Description
-\n");
-    wprintf(L"/Target:{Computer | User}  Specifies that only User or only Computer
-\n");
-    wprintf(L"                            policy settings are updated. By default,
-\n");
-    wprintf(L"                            both User and Computer policy settings are
-\n");
-    wprintf(L"                            updated.
-\n");
-    wprintf(L"
-\n");
-    wprintf(L"/Force                     Reapplies all policy settings. By default,
-\n");
-    wprintf(L"                            only policy settings that have changed are
-\n");
-    wprintf(L"                            applied.
-\n");
-    wprintf(L"
-\n");
-    wprintf(L"/Wait:{value}              Sets the number of seconds to wait for policy
-\n");
-    wprintf(L"                            processing to finish. The default is 600
-\n");
-    wprintf(L"                            seconds. The value '0' means not to wait.
-\n");
-    wprintf(L"                            The value '-1' means to wait indefinitely.
-\n");
-    wprintf(L"                            When the time limit is exceeded, the command
-\n");
-    wprintf(L"                            prompt returns, but policy processing
-\n");
-    wprintf(L"                            continues.
-\n");
-    wprintf(L"
-\n");
-    wprintf(L"/Logoff                    Causes a logoff after the Group Policy settings
-\n");
-    wprintf(L"                            have been updated. This is required for
-\n");
-    wprintf(L"                            those Group Policy client-side extensions
-\n");
-    wprintf(L"                            that do not process policy on a background
-\n");
-    wprintf(L"                            update cycle but do process policy when a
-\n");
-    wprintf(L"                            user logs on. Examples include user-targeted
-\n");
-    wprintf(L"                            Software Installation and Folder Redirection.
-\n");
-    wprintf(L"                            This option has no effect if there are no
-\n");
-    wprintf(L"                            extensions called that require a logoff.
-\n");
-    wprintf(L"
-\n");
-    wprintf(L"/Boot                      Causes a computer restart after the Group Policy settings
-\n");
-    wprintf(L"                            are applied. This is required for those
-\n");
-    wprintf(L"                            Group Policy client-side extensions that do
-\n");
-    wprintf(L"                            not process policy on a background update cycle
-\n");
-    wprintf(L"                            but do process policy at computer startup.
-\n");
-    wprintf(L"                            Examples include computer-targeted Software
-\n");
-    wprintf(L"                            Installation. This option has no effect if
-\n");
-    wprintf(L"                            there are no extensions called that require
-\n");
-    wprintf(L"                            a restart.
-\n");
-    wprintf(L"
-\n");
-    wprintf(L"/Sync                      Causes the next foreground policy application to
-\n");
-    wprintf(L"                            be done synchronously. Foreground policy
-\n");
-    wprintf(L"                            applications occur at computer start up and user
-\n");
-    wprintf(L"                            logon. You can specify this for the user,
-\n");
-    wprintf(L"                            computer or both using the /Target parameter.
-\n");
-    wprintf(L"                            The /Force and /Wait parameters will be ignored
-\n");
-    wprintf(L"                            if specified.
-\n");
-    wprintf(L"
-\n");
+    wprintf(L"Description:  Updates multiple Group Policy settings.\n");
+    wprintf(L"\n");
+    wprintf(L"Syntax:  Gpupdate [/Target:{Computer | User}] [/Force] [/Wait:<value>]\n");
+    wprintf(L"     [/Logoff] [/Boot] [/Sync] \n");
+    wprintf(L"\n");
+    wprintf(L"Parameters:\n");
+    wprintf(L"\n");
+    wprintf(L"Value                      Description\n");
+    wprintf(L"/Target:{Computer | User}  Specifies that only User or only Computer\n");
+    wprintf(L"                            policy settings are updated. By default,\n");
+    wprintf(L"                            both User and Computer policy settings are\n");
+    wprintf(L"                            updated.\n");
+    wprintf(L"\n");
+    wprintf(L"/Force                     Reapplies all policy settings. By default,\n");
+    wprintf(L"                            only policy settings that have changed are\n");
+    wprintf(L"                            applied.\n");
+    wprintf(L"\n");
+    wprintf(L"/Wait:{value}              Sets the number of seconds to wait for policy\n");
+    wprintf(L"                            processing to finish. The default is 600\n");
+    wprintf(L"                            seconds. The value '0' means not to wait.\n");
+    wprintf(L"                            The value '-1' means to wait indefinitely.\n");
+    wprintf(L"                            When the time limit is exceeded, the command\n");
+    wprintf(L"                            prompt returns, but policy processing\n");
+    wprintf(L"                            continues.\n");
+    wprintf(L"\n");
+    wprintf(L"/Logoff                    Causes a logoff after the Group Policy settings\n");
+    wprintf(L"                            have been updated. This is required for\n");
+    wprintf(L"                            those Group Policy client-side extensions\n");
+    wprintf(L"                            that do not process policy on a background\n");
+    wprintf(L"                            update cycle but do process policy when a\n");
+    wprintf(L"                            user logs on. Examples include user-targeted\n");
+    wprintf(L"                            Software Installation and Folder Redirection.\n");
+    wprintf(L"                            This option has no effect if there are no\n");
+    wprintf(L"                            extensions called that require a logoff.\n");
+    wprintf(L"\n");
+    wprintf(L"/Boot                      Causes a computer restart after the Group Policy settings\n");
+    wprintf(L"                            are applied. This is required for those\n");
+    wprintf(L"                            Group Policy client-side extensions that do\n");
+    wprintf(L"                            not process policy on a background update cycle\n");
+    wprintf(L"                            but do process policy at computer startup.\n");
+    wprintf(L"                            Examples include computer-targeted Software\n");
+    wprintf(L"                            Installation. This option has no effect if\n");
+    wprintf(L"                            there are no extensions called that require\n");
+    wprintf(L"                            a restart.\n");
+    wprintf(L"\n");
+    wprintf(L"/Sync                      Causes the next foreground policy application to\n");
+    wprintf(L"                            be done synchronously. Foreground policy\n");
+    wprintf(L"                            applications occur at computer start up and user\n");
+    wprintf(L"                            logon. You can specify this for the user,\n");
+    wprintf(L"                            computer or both using the /Target parameter.\n");
+    wprintf(L"                            The /Force and /Wait parameters will be ignored\n");
+    wprintf(L"                            if specified.\n");
 
 }
 

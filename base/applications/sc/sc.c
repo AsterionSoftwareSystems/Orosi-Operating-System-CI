@@ -37,7 +37,7 @@ ReportLastError(VOID)
 
         if (RetVal != 0)
         {
-            _tprintf(_T("%s"), (LPTSTR)lpMsgBuf);
+            _tprintf(_T("%s\n"), (LPTSTR)lpMsgBuf);
             LocalFree(lpMsgBuf);
         }
     }

@@ -157,10 +157,16 @@ static VOID TestSecurityDescriptors(LPWSTR path)
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
     ok(status == NERR_Success, "SetInfo(1501): %lu\n", status);
 
-    /* the caller's size is ignored: a short one does not truncate the descriptor */
+    /* the caller's size is ignored, short or long, as on Windows 11 */
     info1501.shi1501_reserved = len / 2;
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
     ok(status == NERR_Success, "SetInfo(1501) with a caller size: %lu\n", status);
+    info1501.shi1501_reserved = 8;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == NERR_Success, "SetInfo(1501) with a size below the header: %lu\n", status);
+    info1501.shi1501_reserved = len * 4;
+    status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
+    ok(status == NERR_Success, "SetInfo(1501) with a size past the descriptor: %lu\n", status);
 
     /* an absolute descriptor is converted to the self-relative form */
     ok(InitializeAcl(&acl, sizeof(acl), ACL_REVISION), "InitializeAcl: %lu\n", GetLastError());
@@ -171,11 +177,13 @@ static VOID TestSecurityDescriptors(LPWSTR path)
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
     ok(status == NERR_Success, "SetInfo(1501) with an absolute descriptor: %lu\n", status);
 
-    /* a descriptor that is not valid never leaves the client */
+    /* a descriptor that is not valid never leaves the client; Windows 11 reports a bad parameter, SHARE_SD_PARMNUM */
     memset(&invalid, 0, sizeof(invalid));
     info1501.shi1501_security_descriptor = &invalid;
+    parm_err = 0;
     status = NetShareSetInfo(NULL, TEST_SHARE, 1501, (LPBYTE)&info1501, &parm_err);
-    ok(status == ERROR_INVALID_SECURITY_DESCR, "SetInfo(1501) with an invalid descriptor: %lu\n", status);
+    ok(status == ERROR_INVALID_PARAMETER, "SetInfo(1501) with an invalid descriptor: %lu\n", status);
+    ok(parm_err == 501, "SetInfo(1501) with an invalid descriptor, parm_err %lu\n", parm_err);
 
     add502.shi502_netname = TEST_SHARE L"2";
     add502.shi502_type = STYPE_DISKTREE;

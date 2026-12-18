@@ -15,6 +15,7 @@ list(APPEND SOURCE
     hostlogon.c
     reminder.c
     notify.c
+    restartapps.c
     rpclogonui.c
     rpcserver.c
     sas.c

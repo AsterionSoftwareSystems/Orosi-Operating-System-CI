@@ -310,6 +310,23 @@ InitiateShutdownW(LPWSTR lpMachineName,
         return ERROR_INVALID_PARAMETER;
     }
 
+    if ((dwShutdownFlags & SHUTDOWN_RESTARTAPPS) && lpMachineName == NULL)
+    {
+        /* The winreg RPC cannot carry flags; leave a volatile marker with the calling
+           session so winlogon can collect and persist the restart list at shutdown. */
+        HKEY Key;
+        DWORD Session = 0;
+
+        if (ProcessIdToSessionId(GetCurrentProcessId(), &Session) &&
+            RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Orosi\\Shutdown", 0, NULL,
+                            REG_OPTION_VOLATILE, KEY_SET_VALUE, NULL, &Key, NULL) == ERROR_SUCCESS)
+        {
+            RegSetValueExW(Key, L"RestartAppsSession", 0, REG_DWORD,
+                           (const BYTE *)&Session, sizeof(Session));
+            RegCloseKey(Key);
+        }
+    }
+
     RtlInitUnicodeString(&Message, lpMessage);
     SetLastError(ERROR_SUCCESS);
 

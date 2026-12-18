@@ -383,8 +383,9 @@ int wmain(int argc, WCHAR *argv[])
         {
             DWORD flags, dwError;
 
-            /* TODO: SHUTDOWN_RESTARTAPPS is dropped by advapi32 InitiateShutdownW
-               and cannot reach the server; the restart itself goes through. */
+            /* SHUTDOWN_RESTARTAPPS cannot ride the winreg RPC (function 30 has no
+               flags field); advapi32 leaves a volatile marker for local calls and
+               winlogon collects and persists the restart list at shutdown time. */
             flags = SHUTDOWN_RESTART | SHUTDOWN_RESTARTAPPS;
             if (opts.force)
                 flags |= SHUTDOWN_FORCE_SELF;

@@ -37,8 +37,10 @@ set(OROSI_C23_MODULES
     odbccp32i
     pentouch
     powercfg
+    replace
     route
     sc
+    subst
     sysdm
     tabletpc
     taskmgr

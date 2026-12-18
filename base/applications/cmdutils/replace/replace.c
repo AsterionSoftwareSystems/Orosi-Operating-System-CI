@@ -77,11 +77,6 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     if (IsExistingFile(dest))
     {
         /*
-         * Resets the attributes to avoid problems with read only files,
-         * checks for read only has been made earlier.
-         */
-        SetFileAttributes(dest,FILE_ATTRIBUTE_NORMAL);
-        /*
          * Is the update flas set? The time has to be controled so that
          * only older files are replaced.
          */
@@ -110,8 +105,6 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
             }
             CloseHandle(hFileDest);
         }
-        /* Delete the old file */
-        DeleteFile(dest);
     }
 
     /* Check confirm flag, and take appropriate action */
@@ -144,6 +137,10 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
         return 0;
     }
 
+    /* Clear read-only only now: declining or the same-file check must leave dest intact */
+    if (IsExistingFile(dest))
+        SetFileAttributes(dest, FILE_ATTRIBUTE_NORMAL);
+
     /* Open destination file to write to */
     hFileDest = CreateFile(dest, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     if (hFileDest == INVALID_HANDLE_VALUE)
@@ -170,14 +167,22 @@ INT replace(TCHAR source[MAX_PATH], TCHAR dest[MAX_PATH], DWORD dwFlags, BOOL *d
     do
     {
         /* Read data from source */
-        ReadFile(hFileSrc, buffer, BUFF_SIZE, &dwRead, NULL);
+        if (!ReadFile(hFileSrc, buffer, BUFF_SIZE, &dwRead, NULL))
+        {
+            ConOutResPuts(STRING_COPY_ERROR3);
+            VirtualFree(buffer, 0, MEM_RELEASE);
+            CloseHandle(hFileDest);
+            CloseHandle(hFileSrc);
+            return 0;
+        }
 
         /* Done? */
         if (dwRead == 0)
             break;
 
         /* Write to destination file */
-        WriteFile(hFileDest, buffer, dwRead, &dwWritten, NULL);
+        if (!WriteFile(hFileDest, buffer, dwRead, &dwWritten, NULL))
+            dwWritten = 0;
 
         /* Done! or ctrl break! */
         if (dwWritten != dwRead || bCtrlBreak)
@@ -233,7 +238,10 @@ INT recReplace(DWORD dwFlags,
     do
     {
         if (bCtrlBreak)
+        {
+            FindClose(hFile);
             return filesReplaced;
+        }
 
         /* Problem with file handler */
         if (hFile == INVALID_HANDLE_VALUE)
@@ -246,6 +254,11 @@ INT recReplace(DWORD dwFlags,
         {
             continue;
         }
+
+        /* Skip names whose joined paths do not fit MAX_PATH */
+        if (_tcslen(szDestPath) + _tcslen(findBuffer.cFileName) >= MAX_PATH ||
+            _tcslen(szSrcPath) + _tcslen(findBuffer.cFileName) >= MAX_PATH)
+            continue;
 
         /* Add filename to destpath */
         _tcscpy(tmpDestPath,szDestPath);
@@ -317,6 +330,8 @@ INT recFindSubDirs(DWORD dwFlags,
      * Add a wildcard to dest end so the it will be easy to iterate
      * over all the files and directorys in the dest directory.
      */
+    if (_tcslen(szDestPath) + 2 > MAX_PATH)
+        return 0;
     _tcscat(szDestPath, _T("*"));
 
     /* Get the first file in the directory */
@@ -349,7 +364,9 @@ INT recFindSubDirs(DWORD dwFlags,
          */
         if (!_tcscmp(findBuffer.cFileName, _T("."))  ||
             !_tcscmp(findBuffer.cFileName, _T(".."))||
-            IsExistingFile(findBuffer.cFileName))
+            !(findBuffer.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            continue;
+        if (_tcslen(szDestPath) + _tcslen(findBuffer.cFileName) + 2 > MAX_PATH)
             continue;
         /* Add the destpath and the new dir path to tempDestPath */
         _tcscpy(tmpDestPath,szDestPath);
@@ -358,7 +375,7 @@ INT recFindSubDirs(DWORD dwFlags,
         if (IsExistingDirectory(tmpDestPath))
         {
             /* Add a \ to the end or the path */
-            if (szDestPath[_tcslen(tmpDestPath) -  1] != _T('\\'))
+            if (tmpDestPath[_tcslen(tmpDestPath) -  1] != _T('\\'))
                 _tcscat(tmpDestPath, _T("\\"));
             /* Call the function to replace files in the new directory */
             filesReplaced += recReplace(dwFlags, tmpSrcPath, tmpDestPath, doMore);

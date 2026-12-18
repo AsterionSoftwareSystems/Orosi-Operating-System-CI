@@ -783,7 +783,6 @@ LineMatches(
 }
 
 static PCSTR DirectoryBase;
-static BOOL DirectoryHeaderPending;
 
 static VOID
 PrintName(
@@ -798,15 +797,6 @@ PrintName(
     {
         SIZE_T BaseLength = strlen(DirectoryBase);
 
-        if (DirectoryHeaderPending)
-        {
-            SIZE_T Trim = BaseLength;
-
-            if (Trim > 1 && (DirectoryBase[Trim - 1] == '\\' || DirectoryBase[Trim - 1] == '/'))
-                Trim--;
-            fprintf(stdout, "  %.*s:\n", (int)Trim, DirectoryBase);
-            DirectoryHeaderPending = FALSE;
-        }
         if (_strnicmp(Name, DirectoryBase, BaseLength) == 0)
             Name += BaseLength;
     }
@@ -1106,7 +1096,8 @@ SearchSpecInDirectories(
                     Base[Length + 1] = '\0';
                 }
                 DirectoryBase = Base;
-                DirectoryHeaderPending = TRUE;
+                /* Win11 prints the header for every listed directory, matches or not. */
+                fprintf(stdout, "  %.*s:\n", (int)(Length > 1 && (Start[Length - 1] == '\\' || Start[Length - 1] == '/') ? Length - 1 : Length), Start);
                 SearchSpec(Base, Spec);
                 DirectoryBase = NULL;
                 free(Base);

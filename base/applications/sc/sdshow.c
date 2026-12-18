@@ -16,6 +16,7 @@ BOOL SdShow(LPCTSTR ServiceName)
     BOOL bResult = TRUE;
     DWORD cbBytesNeeded = 0;
     PSECURITY_DESCRIPTOR pSecurityDescriptor = NULL;
+    SECURITY_DESCRIPTOR_RELATIVE Probe;
     LPTSTR pStringBuffer = NULL;
 
 #ifdef SCDBG
@@ -40,13 +41,14 @@ BOOL SdShow(LPCTSTR ServiceName)
         goto done;
     }
 
+    /* Size probe into a scratch buffer, never into the pointer that is freed later */
     if (!QueryServiceObjectSecurity(hService,
                                     DACL_SECURITY_INFORMATION,
-                                    (PSECURITY_DESCRIPTOR)&pSecurityDescriptor,
-                                    sizeof(PSECURITY_DESCRIPTOR),
+                                    &Probe,
+                                    sizeof(Probe),
                                     &cbBytesNeeded))
     {
-        if (cbBytesNeeded == 0)
+        if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || cbBytesNeeded == 0)
         {
             _tprintf(_T("[SC] QueryServiceObjectSecurity FAILED %lu:\n\n"), GetLastError());
             bResult = FALSE;

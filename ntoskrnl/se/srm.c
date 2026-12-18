@@ -33,7 +33,13 @@ typedef struct _SEP_LSA_NOTICE
 {
     LIST_ENTRY Entry;
     LUID LogonId;
+    PLSAP_RM_API_MESSAGE Audit;     /* an audit record instead of a session notice */
 } SEP_LSA_NOTICE, *PSEP_LSA_NOTICE;
+
+/* Audits waiting for LSA; past the cap new ones are counted and dropped so no caller ever waits */
+#define SEP_ADT_MAX_QUEUED 256
+static LONG SepAdtQueued;
+static volatile LONG SepAdtDropped;
 
 #define SEP_LSA_NOTICE_TIMEOUT (-5LL * 1000 * 1000 * 10)
 
@@ -1182,6 +1188,34 @@ SepTellLsaSessionEnded(
 }
 
 static
+NTSTATUS
+SepTellLsaAudit(
+    _In_ HANDLE PortHandle,
+    _In_ PLSAP_RM_API_MESSAGE Message)
+{
+    LSAP_RM_API_MESSAGE Reply;
+    LARGE_INTEGER Timeout;
+    SIZE_T Length;
+    NTSTATUS Status;
+
+    PAGED_CODE();
+
+    Length = sizeof(Reply);
+    Timeout.QuadPart = SEP_LSA_NOTICE_TIMEOUT;
+    Status = ZwAlpcSendWaitReceivePort(PortHandle,
+                                       ALPC_MSGFLG_SYNC_REQUEST,
+                                       &Message->Header,
+                                       NULL,
+                                       &Reply.Header,
+                                       &Length,
+                                       NULL,
+                                       &Timeout);
+    if (Status == STATUS_TIMEOUT)
+        Status = STATUS_IO_TIMEOUT;
+    return Status;
+}
+
+static
 VOID
 NTAPI
 SepLsaNoticeWorker(
@@ -1213,10 +1247,20 @@ SepLsaNoticeWorker(
 
         Status = (PortHandle != NULL) ? STATUS_SUCCESS : SepConnectToLsa(&PortHandle);
         if (NT_SUCCESS(Status))
-            Status = SepTellLsaSessionEnded(PortHandle, &Notice->LogonId);
-
-        if (NT_SUCCESS(Status))
         {
+            Status = Notice->Audit ? SepTellLsaAudit(PortHandle, Notice->Audit)
+                                   : SepTellLsaSessionEnded(PortHandle, &Notice->LogonId);
+        }
+
+        if (NT_SUCCESS(Status) || (Notice->Audit && Status != STATUS_PORT_DISCONNECTED &&
+                                   Status != STATUS_IO_TIMEOUT))
+        {
+            /* A record LSA refused is not retried */
+            if (Notice->Audit)
+            {
+                ExFreePoolWithTag(Notice->Audit, TAG_SE_AUDIT);
+                InterlockedDecrement(&SepAdtQueued);
+            }
             ExFreePoolWithTag(Notice, TAG_LOGON_SESSION);
             KeAcquireGuardedMutex(&SepLsaNoticeLock);
             SepLsaCommandPort = PortHandle;
@@ -1239,20 +1283,10 @@ SepLsaNoticeWorker(
 
 static
 VOID
-SepQueueLsaNotice(
-    _In_ PLUID LogonId)
+SepQueueLsaEntry(
+    _In_ PSEP_LSA_NOTICE Notice)
 {
-    PSEP_LSA_NOTICE Notice;
     BOOLEAN Queue;
-
-    PAGED_CODE();
-
-    Notice = ExAllocatePoolWithTag(PagedPool, sizeof(*Notice), TAG_LOGON_SESSION);
-    /* FIXME: without memory LSA is not told, and the session stays until shutdown */
-    if (Notice == NULL)
-        return;
-
-    Notice->LogonId = *LogonId;
 
     KeAcquireGuardedMutex(&SepLsaNoticeLock);
     InsertTailList(&SepLsaNoticeList, &Notice->Entry);
@@ -1263,6 +1297,112 @@ SepQueueLsaNotice(
 
     if (Queue)
         ExQueueWorkItem(&SepLsaNoticeWorkItem, DelayedWorkQueue);
+}
+
+static
+VOID
+SepAdtCopy(
+    _Inout_ PUCHAR *Cursor,
+    _Inout_ PULONG Room,
+    _In_opt_ PCUNICODE_STRING String,
+    _Out_ PUSHORT Length,
+    _Inout_ PULONG Flags)
+{
+    ULONG Bytes = String ? String->Length : 0;
+
+    if (Bytes > *Room)
+    {
+        /* keep whole characters; the record says it was cut */
+        Bytes = *Room & ~1UL;
+        *Flags |= LSAP_AUDIT_NAME_TRUNCATED;
+    }
+    if (Bytes)
+        RtlCopyMemory(*Cursor, String->Buffer, Bytes);
+    *Cursor += Bytes;
+    *Room -= Bytes;
+    *Length = (USHORT)Bytes;
+}
+
+VOID
+SepAdtQueueRecord(
+    _In_ ULONG EventId,
+    _In_ BOOLEAN Success,
+    _In_ PLUID LogonId,
+    _In_ ULONG_PTR ProcessId,
+    _In_ ULONG_PTR HandleId,
+    _In_ ACCESS_MASK AccessMask,
+    _In_ PSID UserSid,
+    _In_opt_ PCUNICODE_STRING TypeName,
+    _In_opt_ PCUNICODE_STRING ObjectName)
+{
+    PSEP_LSA_NOTICE Notice;
+    PLSAP_RM_API_MESSAGE Message;
+    PLSAP_AUDIT_RECORD Record;
+    PUCHAR Cursor;
+    ULONG Room, SidLength;
+
+    PAGED_CODE();
+
+    /* Bounded: a flood of audited opens costs dropped records, never a blocked or failed open */
+    if (InterlockedIncrement(&SepAdtQueued) > SEP_ADT_MAX_QUEUED)
+    {
+        InterlockedDecrement(&SepAdtQueued);
+        InterlockedIncrement(&SepAdtDropped);
+        return;
+    }
+
+    Notice = ExAllocatePoolWithTag(PagedPool, sizeof(*Notice), TAG_LOGON_SESSION);
+    Message = ExAllocatePoolZero(PagedPool, sizeof(*Message), TAG_SE_AUDIT);
+    SidLength = RtlLengthSid(UserSid);
+    if (Notice == NULL || Message == NULL || SidLength > LSAP_AUDIT_RECORD_DATA_MAX)
+    {
+        if (Notice) ExFreePoolWithTag(Notice, TAG_LOGON_SESSION);
+        if (Message) ExFreePoolWithTag(Message, TAG_SE_AUDIT);
+        InterlockedDecrement(&SepAdtQueued);
+        InterlockedIncrement(&SepAdtDropped);
+        return;
+    }
+
+    Record = &Message->u.AuditRecord;
+    Record->EventId = EventId;
+    Record->Flags = Success ? LSAP_AUDIT_SUCCESS : 0;
+    Record->LogonId = *LogonId;
+    Record->ProcessId = ProcessId;
+    Record->HandleId = HandleId;
+    Record->AccessMask = AccessMask;
+    Record->SidLength = (USHORT)SidLength;
+    RtlCopyMemory(Record->Data, UserSid, SidLength);
+    Cursor = Record->Data + SidLength;
+    Room = LSAP_AUDIT_RECORD_DATA_MAX - SidLength;
+    SepAdtCopy(&Cursor, &Room, TypeName, &Record->TypeLength, &Record->Flags);
+    SepAdtCopy(&Cursor, &Room, ObjectName, &Record->NameLength, &Record->Flags);
+
+    Message->ApiNumber = LsapAdtWriteLogApi;
+    Message->Header.u1.s1.TotalLength = (CSHORT)(Cursor - (PUCHAR)Message);
+    Message->Header.u1.s1.DataLength = Message->Header.u1.s1.TotalLength - (CSHORT)sizeof(PORT_MESSAGE);
+
+    RtlZeroMemory(&Notice->LogonId, sizeof(Notice->LogonId));
+    Notice->Audit = Message;
+    SepQueueLsaEntry(Notice);
+}
+
+static
+VOID
+SepQueueLsaNotice(
+    _In_ PLUID LogonId)
+{
+    PSEP_LSA_NOTICE Notice;
+
+    PAGED_CODE();
+
+    Notice = ExAllocatePoolWithTag(PagedPool, sizeof(*Notice), TAG_LOGON_SESSION);
+    /* FIXME: without memory LSA is not told, and the session stays until shutdown */
+    if (Notice == NULL)
+        return;
+
+    Notice->LogonId = *LogonId;
+    Notice->Audit = NULL;
+    SepQueueLsaEntry(Notice);
 }
 
 NTSTATUS

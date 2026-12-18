@@ -974,7 +974,14 @@ NetShareAdd(
     {
         status = ShareInfoWithSdLength(level, buf, &copy, &buf);
         if (status != ERROR_SUCCESS)
-            return status;
+        {
+            /* Windows reports a descriptor it cannot use as a bad parameter, naming SHARE_SD_PARMNUM */
+            if (status == ERROR_NOT_ENOUGH_MEMORY)
+                return status;
+            if (parm_err)
+                *parm_err = 501;
+            return ERROR_INVALID_PARAMETER;
+        }
     }
 
     RpcTryExcept
@@ -1353,7 +1360,14 @@ NetShareSetInfo(
     {
         status = ShareInfoWithSdLength(level, buf, &copy, &buf);
         if (status != ERROR_SUCCESS)
-            return status;
+        {
+            /* Windows reports a descriptor it cannot use as a bad parameter, naming SHARE_SD_PARMNUM */
+            if (status == ERROR_NOT_ENOUGH_MEMORY)
+                return status;
+            if (parm_err)
+                *parm_err = 501;
+            return ERROR_INVALID_PARAMETER;
+        }
     }
 
     RpcTryExcept

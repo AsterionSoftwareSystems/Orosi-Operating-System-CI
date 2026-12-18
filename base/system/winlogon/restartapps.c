@@ -114,35 +114,6 @@ WlraReadRegistration(
     return Registration->Signature == BASE_WER_REGISTRATION_SIGNATURE;
 }
 
-/* The registered string is a command line whose first token is the app-supplied
-   name; drop it and keep only the arguments. */
-static
-VOID
-WlraSkipImageToken(
-    _Inout_ PWSTR Args)
-{
-    PWSTR p = Args;
-
-    if (*p == L'"')
-    {
-        p++;
-        while (*p && *p != L'"')
-            p++;
-        if (*p == L'"')
-            p++;
-    }
-    else
-    {
-        while (*p && *p != L' ')
-            p++;
-    }
-    while (*p == L' ')
-        p++;
-
-    if (p != Args)
-        memmove(Args, p, (wcslen(p) + 1) * sizeof(WCHAR));
-}
-
 /* The session can host processes of other users (runas, services); only collect
    processes whose token user matches the user being logged off. */
 static
@@ -259,7 +230,6 @@ WlraCollectSessionApps(
                 Read == RestartLength * sizeof(WCHAR))
             {
                 Args[RestartLength] = UNICODE_NULL;
-                WlraSkipImageToken(Args);
 
                 Quoted = wcschr(ImagePath, L' ') != NULL;
                 if (Args[0] != UNICODE_NULL)

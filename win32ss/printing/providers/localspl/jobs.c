@@ -296,6 +296,9 @@ CreateJob(PLOCAL_PRINTER_HANDLE pPrinterHandle)
     pJob->pDevMode = DuplicateDevMode(pPrinterHandle->pDevMode);
     GetSystemTime(&pJob->stSubmitted);
 
+    // Remember who submitted the Job, so only that user (or an administrator) can open it.
+    pJob->pOwnerSid = GetCallerSid();
+
     // Get the user name for the Job.
     cchUserName = UNLEN + 1;
     pJob->pwszUserName = DllAllocSplMem(cchUserName * sizeof(WCHAR));
@@ -1479,6 +1482,8 @@ FreeJob(PLOCAL_JOB pJob)
     DllFreeSplStr(pJob->pwszMachineName);
     DllFreeSplStr(pJob->pwszNotifyName);
     DllFreeSplStr(pJob->pwszUserName);
+    if (pJob->pOwnerSid)
+        DllFreeSplMem(pJob->pOwnerSid);
 
     // Free memory for the optional fields if they are present.
     if (pJob->pwszOutputFile)

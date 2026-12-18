@@ -146,6 +146,7 @@ struct _LOCAL_JOB
     DWORD dwPriority;                           /** Priority of this Job from MIN_PRIORITY to MAX_PRIORITY, default being DEF_PRIORITY */
     SYSTEMTIME stSubmitted;                     /** Time of the submission of this Job */
     PWSTR pwszUserName;                         /** Optional; User that submitted the Job */
+    PSID pOwnerSid;                             /** SID of the submitting user; NULL for a job restored from its shadow file */
     PWSTR pwszNotifyName;                       /** Optional; User that shall be notified about the status of the Job */
     PWSTR pwszDocumentName;                     /** Optional; Name of the Document that is printed */
     PWSTR pwszDatatype;                         /** Datatype of the Document */
@@ -369,6 +370,8 @@ PDEVMODEW DuplicateDevMode(PDEVMODEW pInput);
 LONG copy_servername_from_name(LPCWSTR name, LPWSTR target);
 HANDLE SpoolerCreateFileW(PCWSTR pwszPath, DWORD dwAccess, DWORD dwShare, DWORD dwDisposition, DWORD dwAttributes);
 BOOL SpoolerDeleteFileW(PCWSTR pwszPath);
+PSID GetCallerSid(VOID);
+BOOL CallerMayOpenJob(PLOCAL_JOB pJob);
 
 // Xcv.c
 BOOL WINAPI LocalXcvData(HANDLE hXcv, const WCHAR* pszDataName, BYTE* pInputData, DWORD cbInputData, BYTE* pOutputData, DWORD cbOutputData, DWORD* pcbOutputNeeded, DWORD* pdwStatus);

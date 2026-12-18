@@ -37,6 +37,7 @@ typedef struct _SDB {
 } SDB, *HSDB;
 
 BOOL SdbpAddDatabaseFile(HSDB hsdb, LPCWSTR path);
+HSDB SdbpOpenRegisteredShimDatabases(HANDLE Token);
 
 typedef struct tagATTRINFO {
     TAG   type;

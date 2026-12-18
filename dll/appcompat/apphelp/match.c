@@ -206,3 +206,91 @@ ApphelpQueryRegisteredMatch(
 {
     return ApphelpQueryRegisteredMatchEx(ImagePath, NULL, Applies);
 }
+
+/* Enumerate the installed databases under one root and append them to the
+   HSDB. GUID names are sorted first: the TAGREF database index encodes the
+   position, and the child process that later unpacks the query result must
+   open the databases in exactly the same order. */
+static
+BOOL
+MatchAddInstalledDatabases(
+    HSDB hsdb,
+    HKEY InstalledRoot,
+    HANDLE Token,
+    BOOL PerUserDb)
+{
+    WCHAR guids[SDB_MAX_SDBS][MATCH_GUID_TEXT_LEN];
+    ULONG count = 0, i, j;
+    DWORD index, length;
+    WCHAR databasePath[MAX_PATH];
+    DWORD pathLength;
+    HKEY dbKey;
+    LONG status;
+
+    for (index = 0; count < SDB_MAX_SDBS - 1; index++)
+    {
+        length = MATCH_GUID_TEXT_LEN;
+        status = RegEnumKeyExW(InstalledRoot, index, guids[count], &length,
+                               NULL, NULL, NULL, NULL);
+        if (status != ERROR_SUCCESS)
+            break;
+        if (length == MATCH_GUID_TEXT_LEN - 1)
+            count++;
+    }
+
+    /* insertion sort on the GUID text for a deterministic order */
+    for (i = 1; i < count; i++)
+    {
+        WCHAR tmp[MATCH_GUID_TEXT_LEN];
+
+        StringCchCopyW(tmp, RTL_NUMBER_OF(tmp), guids[i]);
+        for (j = i; j > 0 && wcscmp(guids[j - 1], tmp) > 0; j--)
+            StringCchCopyW(guids[j], RTL_NUMBER_OF(guids[j]), guids[j - 1]);
+        StringCchCopyW(guids[j], RTL_NUMBER_OF(guids[j]), tmp);
+    }
+
+    for (i = 0; i < count; i++)
+    {
+        if (PerUserDb && MatchTokenElevated(Token))
+            break;
+
+        status = RegOpenKeyExW(InstalledRoot, guids[i], 0, KEY_READ, &dbKey);
+        if (status != ERROR_SUCCESS)
+            continue;
+        pathLength = sizeof(databasePath);
+        status = RegQueryValueExW(dbKey, L"DatabasePath", NULL, NULL,
+                                  (PBYTE)databasePath, &pathLength);
+        RegCloseKey(dbKey);
+        if (status != ERROR_SUCCESS || pathLength <= sizeof(WCHAR))
+            continue;
+
+        SdbpAddDatabaseFile(hsdb, databasePath);
+    }
+    return TRUE;
+}
+
+/* Open an HSDB over the main shim database plus every registered database.
+   Per-user (HKCU) databases are included only for a non-elevated token. */
+HSDB
+SdbpOpenRegisteredShimDatabases(HANDLE Token)
+{
+    HSDB hsdb = SdbInitDatabase(HID_DOS_PATHS | SDB_DATABASE_MAIN_SHIM, NULL);
+    HKEY key;
+
+    if (!hsdb)
+        return NULL;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, MATCH_INSTALLEDSDB_HKLM, 0,
+                      KEY_READ, &key) == ERROR_SUCCESS)
+    {
+        MatchAddInstalledDatabases(hsdb, key, Token, FALSE);
+        RegCloseKey(key);
+    }
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, MATCH_INSTALLEDSDB_HKCU, 0,
+                      KEY_READ, &key) == ERROR_SUCCESS)
+    {
+        MatchAddInstalledDatabases(hsdb, key, Token, TRUE);
+        RegCloseKey(key);
+    }
+    return hsdb;
+}

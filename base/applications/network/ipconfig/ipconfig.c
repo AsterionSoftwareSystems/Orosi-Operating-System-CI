@@ -1680,6 +1680,8 @@ done:
         HeapFree(ProcessHeap, 0, pAdapterInfo);
 }
 
+static int g_ExitCode = 0;
+
 VOID
 Usage(
     _In_ BOOL Error)
@@ -1687,6 +1689,7 @@ Usage(
     if (Error)
         ConResPrintf(StdOut, IDS_CMDLINEERROR);
     ConResPrintf(StdOut, IDS_USAGE);
+    g_ExitCode = 1; /* Windows exits 1 for /? as well as for a bad command line */
 }
 
 int wmain(int argc, wchar_t *argv[])
@@ -1811,5 +1814,5 @@ int wmain(int argc, wchar_t *argv[])
             Usage(TRUE);
     }
 
-    return 0;
+    return g_ExitCode;
 }

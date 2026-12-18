@@ -1998,6 +1998,11 @@ public:
                 return { NULL, NULL };
             }
         }
+        else if (GetLastError() != ERROR_NO_TOKEN)
+        {
+            /* the thread has a token it may not copy: enable nothing */
+            return { NULL, NULL };
+        }
         else
         {
             State.Prior = NULL;
@@ -2040,7 +2045,8 @@ public:
             return;
         if (State.Prior)
         {
-            SetThreadToken(NULL, State.Prior);
+            if (!SetThreadToken(NULL, State.Prior))
+                ERR("SetThreadToken failed: %lu\n", GetLastError());
             CloseHandle(State.Prior);
         }
         else

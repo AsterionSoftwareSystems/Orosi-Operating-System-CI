@@ -131,13 +131,13 @@ typedef interface ISecurityInformation4 *LPSECURITYINFO4;
 #define INTERFACE ISecurityInformation4
 DECLARE_INTERFACE_(ISecurityInformation4,IUnknown)
 {
-        /* IUnknown */
-        STDMETHOD(QueryInterface)(THIS_ REFIID,PVOID*) PURE;
-	STDMETHOD_(ULONG,AddRef)(THIS) PURE;
-	STDMETHOD_(ULONG,Release)(THIS) PURE;
+    /* IUnknown */
+    STDMETHOD(QueryInterface)(THIS_ REFIID,PVOID*) PURE;
+    STDMETHOD_(ULONG,AddRef)(THIS) PURE;
+    STDMETHOD_(ULONG,Release)(THIS) PURE;
 
-	/* ISecurityInformation4 */
-	STDMETHOD(GetSecondarySecurity)(THIS_ PSECURITY_OBJECT*,PULONG) PURE;
+    /* ISecurityInformation4 */
+    STDMETHOD(GetSecondarySecurity)(THIS_ PSECURITY_OBJECT*,PULONG) PURE;
 };
 #undef INTERFACE
 

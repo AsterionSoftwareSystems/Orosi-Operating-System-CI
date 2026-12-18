@@ -1604,8 +1604,6 @@ class CFileSecurityInformation : public ISecurityInformation, public ISecurityOb
     LONG m_Refs;
     WCHAR m_Path[MAX_PATH];
     BOOL m_bDir;
-    WCHAR m_ObjectName[64];
-    SECURITY_OBJECT m_Object;
 
 public:
     CFileSecurityInformation(LPCWSTR Path, BOOL bDir) : m_Refs(1), m_bDir(bDir)
@@ -1651,17 +1649,32 @@ public:
         return Refs;
     }
 
-    /* The array stays owned by this object; aclui never frees it. */
+    /* The caller owns the array and its strings and frees them with LocalFree. */
     STDMETHODIMP GetSecondarySecurity(PSECURITY_OBJECT *pSecurityObjects, PULONG pSecurityObjectCount) override
     {
+        WCHAR Name[64];
+        PSECURITY_OBJECT Obj;
+        SIZE_T cch;
+
         if (!pSecurityObjects || !pSecurityObjectCount)
             return E_POINTER;
-        if (!LoadStringW(shell32_hInstance, IDS_FILE_SECURITY_OBJECT, m_ObjectName, _countof(m_ObjectName)))
-            m_ObjectName[0] = UNICODE_NULL;
-        ZeroMemory(&m_Object, sizeof(m_Object));
-        m_Object.pwszName = m_ObjectName;
-        m_Object.Id = SECURITY_OBJECT_ID_OBJECT_SD;
-        *pSecurityObjects = &m_Object;
+        *pSecurityObjects = NULL;
+        *pSecurityObjectCount = 0;
+        if (!LoadStringW(shell32_hInstance, IDS_FILE_SECURITY_OBJECT, Name, _countof(Name)))
+            return E_FAIL;
+        cch = wcslen(Name) + 1;
+        Obj = (PSECURITY_OBJECT)LocalAlloc(LPTR, sizeof(*Obj));
+        if (!Obj)
+            return E_OUTOFMEMORY;
+        Obj->pwszName = (PWSTR)LocalAlloc(LMEM_FIXED, cch * sizeof(WCHAR));
+        if (!Obj->pwszName)
+        {
+            LocalFree(Obj);
+            return E_OUTOFMEMORY;
+        }
+        StringCchCopyW(Obj->pwszName, cch, Name);
+        Obj->Id = SECURITY_OBJECT_ID_OBJECT_SD;
+        *pSecurityObjects = Obj;
         *pSecurityObjectCount = 1;
         return S_OK;
     }

@@ -1854,8 +1854,17 @@ typedef struct _EFF_LIMIT
     ACCESS_MASK Granted;
 } EFF_LIMIT;
 
+/* A provider's share SD: self-relative, every offset inside cbData. */
+static BOOL
+EffValidShareSd(IN PSECURITY_OBJECT Obj)
+{
+    return Obj->pData != NULL && Obj->cbData >= sizeof(SECURITY_DESCRIPTOR_RELATIVE) &&
+           (((PISECURITY_DESCRIPTOR_RELATIVE)Obj->pData)->Control & SE_SELF_RELATIVE) &&
+           RtlValidRelativeSecurityDescriptor(Obj->pData, Obj->cbData, 0);
+}
+
 /* The object's own limit first, then each share the provider reports through ISecurityInformation4.
-   The array returned by GetSecondarySecurity stays owned by the provider. */
+   The caller owns what GetSecondarySecurity returns and frees it with LocalFree. */
 static ULONG
 EffCollectLimits(IN PADV_DIALOG ad,
                  IN ACCESS_MASK ObjectGranted,
@@ -1881,9 +1890,7 @@ EffCollectLimits(IN PADV_DIALOG ad,
                 if (Obj->pwszName != NULL && Obj->pwszName[0] != L'\0')
                     StringCchCopyW(Limits[0].Name, ARRAYSIZE(Limits[0].Name), Obj->pwszName);
             }
-            else if (Obj->Id == SECURITY_OBJECT_ID_SHARE && n < EFF_MAX_LIMITS &&
-                     Obj->pData != NULL && Obj->cbData >= sizeof(SECURITY_DESCRIPTOR_RELATIVE) &&
-                     IsValidSecurityDescriptor((PSECURITY_DESCRIPTOR)Obj->pData) &&
+            else if (Obj->Id == SECURITY_OBJECT_ID_SHARE && n < EFF_MAX_LIMITS && EffValidShareSd(Obj) &&
                      SUCCEEDED(EffCheckSd(ad, (PSECURITY_DESCRIPTOR)Obj->pData, &Limits[n].Granted)))
             {
                 if (Obj->pwszName != NULL && Obj->pwszName[0] != L'\0')
@@ -1893,6 +1900,15 @@ EffCollectLimits(IN PADV_DIALOG ad,
                 n++;
             }
         }
+        for (i = 0; i < Count; i++)
+        {
+            LocalFree(Objects[i].pwszName);
+            if (Objects[i].cbData)
+                LocalFree(Objects[i].pData);
+            if (Objects[i].cbData2)
+                LocalFree(Objects[i].pData2);
+        }
+        LocalFree(Objects);
     }
     psi4->lpVtbl->Release(psi4);
     return n;

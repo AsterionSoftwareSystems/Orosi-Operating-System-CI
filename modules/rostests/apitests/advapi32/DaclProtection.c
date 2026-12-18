@@ -175,7 +175,16 @@ START_TEST(DaclProtection)
        Protected, Count, Inherited);
     ok(IsAutoInherited(Child), "dir child: SE_DACL_AUTO_INHERITED missing\n");
 
+    /* The owner of an empty protected DACL on a directory can still write it */
     DeleteFileW(Child);
+    Error = SetNamed(Dir, L"D:", DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION);
+    ok(Error == ERROR_SUCCESS, "dir empty: %lu\n", Error);
+    Error = SetNamed(Dir, L"D:(A;OICI;FA;;;WD)", DACL_SECURITY_INFORMATION);
+    ok(Error == ERROR_SUCCESS, "dir owner grant: %lu\n", Error);
+    ReadDacl(Dir, &Protected, &Count, &Inherited);
+    ok(Protected && Count == 1 && Inherited == 0, "dir owner grant: protected %d, %lu ACEs, %lu inherited\n",
+       Protected, Count, Inherited);
+
     RemoveDirectoryW(Dir);
     DeleteFileW(File);
     RemoveDirectoryW(Root);

@@ -101,12 +101,12 @@ int wmain(int argc, WCHAR *argv[])
         {
             WCHAR *end;
             waitSeconds = wcstol(argv[i] + 6, &end, 10);
-            if (*end != UNICODE_NULL || waitSeconds < -1 ||
-                waitSeconds > MAX_WAIT_SECONDS)
-            {
-                PrintUsage();
-                return 1;
-            }
+            if (end == argv[i] + 6)
+                waitSeconds = 0; /* as on Windows: an unparseable value means do not wait */
+            if (waitSeconds < -1)
+                waitSeconds = -1;
+            if (waitSeconds > MAX_WAIT_SECONDS)
+                waitSeconds = MAX_WAIT_SECONDS;
         }
         else if (EqualsI(argv[i], L"/logoff"))
         {
@@ -128,14 +128,18 @@ int wmain(int argc, WCHAR *argv[])
         else
         {
             PrintUsage();
-            return 1;
+            return -1; /* as on Windows 11 for an unknown switch */
         }
     }
 
     if (syncGiven)
     {
-        wprintf(L"gpupdate: /sync is not supported by the local Group Policy refresh.\n");
-        return 1;
+        /* Observed on Windows 11 to signal both scopes and wait for the
+           processing like a /wait; the persistent next-foreground-synchronous
+           flag it also arms is not captured yet, so it is not replicated. */
+        doMachine = TRUE;
+        doUser = TRUE;
+        waitSeconds = DEFAULT_WAIT_SECONDS;
     }
     if (logoff && boot)
     {
@@ -181,6 +185,17 @@ int wmain(int argc, WCHAR *argv[])
             if (hUserApplied) CloseHandle(hUserApplied);
             return 1;
         }
+    }
+
+    if (waitSeconds == 0)
+    {
+        if (doMachine)
+            wprintf(L"Computer Policy update has been successfully triggered.\n");
+        if (doUser)
+            wprintf(L"User Policy update has been successfully triggered.\n");
+        if (hMachineApplied) CloseHandle(hMachineApplied);
+        if (hUserApplied) CloseHandle(hUserApplied);
+        return 0;
     }
 
     if (waitSeconds != 0)

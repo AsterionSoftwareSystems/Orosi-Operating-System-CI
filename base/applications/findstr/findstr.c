@@ -1299,7 +1299,7 @@ main(
         }
     }
 
-    ShowNames = SpecCount > 1 || ListFile || Directories || Recurse;
+    ShowNames = SpecCount > 1 || ListFile || Recurse;
     for (Index = 0; Index < SpecCount && !ShowNames; Index++)
         ShowNames = strpbrk(Specs[Index], "*?") != NULL;
 

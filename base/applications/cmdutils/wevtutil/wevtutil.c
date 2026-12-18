@@ -922,8 +922,11 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
 
     UNREFERENCED_PARAMETER(ArgCount);
 
-    if (OptionValues[OPT_LEVEL] || OptionValues[OPT_KEYWORDS] || OptionValues[OPT_CONFIG])
+    if (OptionValues[OPT_CONFIG])
         return FailWith(IDS_ERR_SAVE_CONFIG, Name, ERROR_CALL_NOT_IMPLEMENTED);
+    /* Windows refuses level and keywords on a log channel at save time */
+    if (OptionValues[OPT_LEVEL] || OptionValues[OPT_KEYWORDS])
+        return FailWith(IDS_ERR_SAVE_CONFIG, Name, ERROR_INVALID_PARAMETER);
 
     memset(&Value, 0, sizeof(Value));
     if (OptionValues[OPT_MAXSIZE] && !ParseUInt64(OptionValues[OPT_MAXSIZE], &Value.UInt64Val))
@@ -935,7 +938,7 @@ static DWORD CmdSetLog(int ArgCount, PWSTR *Args)
     if (!GetBoolOption(OPT_AUTOBACKUP, FALSE, &AutoBackup, &Error))
         return Error;
     if (OptionValues[OPT_ISOLATION] && !ParseIsolation(OptionValues[OPT_ISOLATION], &Isolation))
-        return UsageError(IDS_ERR_INVALID_VALUE, OptionTyped[OPT_ISOLATION]);
+        return UsageError(IDS_ERR_INVALID_ISOLATION, OptionValues[OPT_ISOLATION]);
 
     Config = EvtOpenChannelConfig(Session, Name, 0);
     if (!Config)

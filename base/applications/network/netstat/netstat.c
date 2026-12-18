@@ -21,7 +21,6 @@
 #include <iphlpapi.h>
 #include <netioapi.h>
 #include <netiodef.h> /* brings mstcpip.h, which declares RtlIpv6AddressToStringA; ip2string.h would clash */
-#include <wine/nsi.h>
 #include <strsafe.h>
 
 #include <conutils.h>
@@ -486,11 +485,15 @@ VOID ShowEthernetStatistics(VOID)
 
 /*
  * netstat -q: TCP addresses that are bound but neither listen nor connect.
- * They come from the bound table of the NSI TCP module and are merged into
- * the connection table in its sort order, as Windows lists them. The state
- * value is netstat's own; the MIB states end at DELETE_TCB.
+ * They come from iphlpapi's bound endpoint tables, as on Windows, and are
+ * merged into the connection table in its sort order. The state value is
+ * netstat's own; the MIB states end at DELETE_TCB.
  */
 #define TCP_STATE_BOUND 13
+
+/* iphlpapi exports without an SDK declaration; the table comes from Heap */
+DWORD WINAPI InternalGetBoundTcpEndpointTable(PMIB_TCPTABLE2 *Table, HANDLE Heap, DWORD Flags);
+DWORD WINAPI InternalGetBoundTcp6EndpointTable(PMIB_TCP6TABLE2 *Table, HANDLE Heap, DWORD Flags);
 
 static
 int
@@ -542,71 +545,61 @@ static
 PVOID
 AddTcpBoundRows(PVOID Table, ADDRESS_FAMILY Family)
 {
-    struct nsi_tcp_conn_key *Keys = NULL;
-    struct nsi_tcp_conn_dynamic *Dynamics = NULL;
-    struct nsi_tcp_conn_static *Statics = NULL;
+    PVOID Bound = NULL, Grown;
     SIZE_T Offset, RowSize;
-    DWORD Count = 0, Wanted = 0, Entries = *(PDWORD)Table, i;
-    PVOID Grown;
+    DWORD Wanted, Entries = *(PDWORD)Table, i;
 
     if (Family == AF_INET6)
     {
         Offset = FIELD_OFFSET(MIB_TCP6TABLE_OWNER_PID, table);
         RowSize = sizeof(MIB_TCP6ROW_OWNER_PID);
+        if (InternalGetBoundTcp6EndpointTable((PMIB_TCP6TABLE2 *)&Bound, GetProcessHeap(), 0) != NO_ERROR)
+            return Table;
     }
     else
     {
         Offset = FIELD_OFFSET(MIB_TCPTABLE_OWNER_PID, table);
         RowSize = sizeof(MIB_TCPROW_OWNER_PID);
+        if (InternalGetBoundTcpEndpointTable((PMIB_TCPTABLE2 *)&Bound, GetProcessHeap(), 0) != NO_ERROR)
+            return Table;
     }
 
-    /* A stack without the table has nothing bound to show */
-    if (NsiAllocateAndGetTable(1, &NPI_MS_TCP_MODULEID, NSI_TCP_BOUND_TABLE, (void **)&Keys, sizeof(*Keys),
-                               NULL, 0, (void **)&Dynamics, sizeof(*Dynamics),
-                               (void **)&Statics, sizeof(*Statics), &Count, 0) != ERROR_SUCCESS)
-        return Table;
-
-    for (i = 0; i < Count; i++)
-        if (Keys[i].local.si_family == Family)
-            Wanted++;
-
+    Wanted = *(PDWORD)Bound;
     Grown = Wanted ? HeapReAlloc(GetProcessHeap(), 0, Table, Offset + (Entries + Wanted) * RowSize) : NULL;
     if (Grown)
     {
         Table = Grown;
-        for (i = 0; i < Count; i++)
+        for (i = 0; i < Wanted; i++)
         {
-            const SOCKADDR_INET *Local = &Keys[i].local;
-
-            if (Local->si_family != Family)
-                continue;
             if (Family == AF_INET6)
             {
+                const MIB_TCP6ROW2 *Src = &((PMIB_TCP6TABLE2)Bound)->table[i];
                 PMIB_TCP6ROW_OWNER_PID Row = &((PMIB_TCP6TABLE_OWNER_PID)Table)->table[Entries++];
 
                 ZeroMemory(Row, sizeof(*Row));
-                memcpy(Row->ucLocalAddr, &Local->Ipv6.sin6_addr, sizeof(Row->ucLocalAddr));
-                Row->dwLocalScopeId = Local->Ipv6.sin6_scope_id;
-                Row->dwLocalPort = Local->Ipv6.sin6_port;
+                memcpy(Row->ucLocalAddr, &Src->LocalAddr, sizeof(Row->ucLocalAddr));
+                Row->dwLocalScopeId = Src->dwLocalScopeId;
+                Row->dwLocalPort = Src->dwLocalPort;
                 Row->dwState = TCP_STATE_BOUND;
-                Row->dwOwningPid = Statics[i].pid;
+                Row->dwOwningPid = Src->dwOwningPid;
             }
             else
             {
+                const MIB_TCPROW2 *Src = &((PMIB_TCPTABLE2)Bound)->table[i];
                 PMIB_TCPROW_OWNER_PID Row = &((PMIB_TCPTABLE_OWNER_PID)Table)->table[Entries++];
 
                 ZeroMemory(Row, sizeof(*Row));
-                Row->dwLocalAddr = Local->Ipv4.sin_addr.S_un.S_addr;
-                Row->dwLocalPort = Local->Ipv4.sin_port;
+                Row->dwLocalAddr = Src->dwLocalAddr;
+                Row->dwLocalPort = Src->dwLocalPort;
                 Row->dwState = TCP_STATE_BOUND;
-                Row->dwOwningPid = Statics[i].pid;
+                Row->dwOwningPid = Src->dwOwningPid;
             }
         }
         *(PDWORD)Table = Entries;
         qsort((PBYTE)Table + Offset, Entries, RowSize, Family == AF_INET6 ? CompareTcp6Rows : CompareTcpRows);
     }
 
-    NsiFreeTable(Keys, NULL, Dynamics, Statics);
+    HeapFree(GetProcessHeap(), 0, Bound);
     return Table;
 }
 

@@ -33,7 +33,10 @@ QueryService(LPCTSTR ServiceName)
                       SERVICE_QUERY_STATUS);
     if (hSc == NULL)
     {
-        _tprintf(_T("[SC] EnumQueryServicesStatus:OpenService FAILED %lu:\n\n"), GetLastError());
+        DWORD Error = GetLastError();
+
+        _tprintf(_T("[SC] EnumQueryServicesStatus:OpenService FAILED %lu:\n\n"), Error);
+        SetLastError(Error);
         goto fail;
     }
 

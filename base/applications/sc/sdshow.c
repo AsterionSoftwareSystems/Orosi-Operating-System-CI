@@ -9,6 +9,24 @@
 
 #include "sc.h"
 
+static BOOL
+EnableSecurityPrivilege(VOID)
+{
+    TOKEN_PRIVILEGES Privileges;
+    HANDLE hToken;
+    BOOL bResult;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &hToken))
+        return FALSE;
+    Privileges.PrivilegeCount = 1;
+    Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+    bResult = LookupPrivilegeValue(NULL, SE_SECURITY_NAME, &Privileges.Privileges[0].Luid) &&
+              AdjustTokenPrivileges(hToken, FALSE, &Privileges, 0, NULL, NULL) &&
+              GetLastError() == ERROR_SUCCESS;
+    CloseHandle(hToken);
+    return bResult;
+}
+
 BOOL SdShow(LPCTSTR ServiceName)
 {
     SC_HANDLE hManager = NULL;
@@ -17,6 +35,7 @@ BOOL SdShow(LPCTSTR ServiceName)
     DWORD cbBytesNeeded = 0;
     PSECURITY_DESCRIPTOR pSecurityDescriptor = NULL;
     SECURITY_DESCRIPTOR_RELATIVE Probe;
+    SECURITY_INFORMATION Info = DACL_SECURITY_INFORMATION;
     LPTSTR pStringBuffer = NULL;
 
 #ifdef SCDBG
@@ -33,7 +52,15 @@ BOOL SdShow(LPCTSTR ServiceName)
         goto done;
     }
 
-    hService = OpenService(hManager, ServiceName, READ_CONTROL);
+    /* Like Windows 11, an elevated caller also gets the SACL */
+    if (EnableSecurityPrivilege())
+    {
+        hService = OpenService(hManager, ServiceName, READ_CONTROL | ACCESS_SYSTEM_SECURITY);
+        if (hService != NULL)
+            Info |= SACL_SECURITY_INFORMATION;
+    }
+    if (hService == NULL)
+        hService = OpenService(hManager, ServiceName, READ_CONTROL);
     if (hService == NULL)
     {
         _tprintf(_T("[SC] OpenService FAILED %lu:\n\n"), GetLastError());
@@ -43,7 +70,7 @@ BOOL SdShow(LPCTSTR ServiceName)
 
     /* Size probe into a scratch buffer, never into the pointer that is freed later */
     if (!QueryServiceObjectSecurity(hService,
-                                    DACL_SECURITY_INFORMATION,
+                                    Info,
                                     &Probe,
                                     sizeof(Probe),
                                     &cbBytesNeeded))
@@ -66,7 +93,7 @@ BOOL SdShow(LPCTSTR ServiceName)
     }
 
     if (!QueryServiceObjectSecurity(hService,
-                                    DACL_SECURITY_INFORMATION,
+                                    Info,
                                     pSecurityDescriptor,
                                     cbBytesNeeded,
                                     &cbBytesNeeded))
@@ -78,7 +105,7 @@ BOOL SdShow(LPCTSTR ServiceName)
 
     if (!ConvertSecurityDescriptorToStringSecurityDescriptor(pSecurityDescriptor,
                                                              SDDL_REVISION_1,
-                                                             DACL_SECURITY_INFORMATION,
+                                                             Info,
                                                              &pStringBuffer,
                                                              NULL))
     {

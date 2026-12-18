@@ -15,6 +15,7 @@
 #include <strsafe.h>
 #include <uxtheme.h>
 #include <authz.h>
+#include <winnetwk.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -43,13 +44,25 @@ typedef struct _ADV_ENTRY
     LPWSTR From;        /* LocalAlloc: where an inherited entry comes from, when the object says */
 } ADV_ENTRY, *PADV_ENTRY;
 
+/* the pages of the Advanced box; the tabs show them in this order and the Share page only for a share */
+enum
+{
+    ADV_PAGE_PERMISSIONS,
+    ADV_PAGE_SHARE,
+    ADV_PAGE_AUDITING,
+    ADV_PAGE_EFFECTIVE,
+    ADV_PAGE_COUNT
+};
+
 typedef struct _ADV_DIALOG
 {
     PSECURITY_PAGE sp;
     LPSECURITYINFO psi;
     HWND hDlg;
     HWND hTab;
-    HWND hPages[3];
+    HWND hPages[ADV_PAGE_COUNT];
+    INT TabPages[ADV_PAGE_COUNT];   /* the page of each tab */
+    INT nTabs;
     HWND hList;
     HIMAGELIST hImages;
     PSI_ACCESS Access;
@@ -71,6 +84,7 @@ typedef struct _ADV_DIALOG
     PSID EffSid;
     LPWSTR EffName;
     HIMAGELIST hEffImages;
+    PSECURITY_DESCRIPTOR ShareSd;   /* LocalAlloc copy of the share's, for the Share tab */
 } ADV_DIALOG, *PADV_DIALOG;
 
 typedef struct _ENTRY_DIALOG
@@ -739,15 +753,15 @@ AdvOwnerRecurse(IN PADV_DIALOG ad)
 static BOOL
 AdvResetTree(IN PADV_DIALOG ad)
 {
-    return ad->hPages[0] != NULL &&
-           IsWindowVisible(GetDlgItem(ad->hPages[0], IDC_ADV_RESETTREE)) &&
-           IsDlgButtonChecked(ad->hPages[0], IDC_ADV_RESETTREE) == BST_CHECKED;
+    return ad->hPages[ADV_PAGE_PERMISSIONS] != NULL &&
+           IsWindowVisible(GetDlgItem(ad->hPages[ADV_PAGE_PERMISSIONS], IDC_ADV_RESETTREE)) &&
+           IsDlgButtonChecked(ad->hPages[ADV_PAGE_PERMISSIONS], IDC_ADV_RESETTREE) == BST_CHECKED;
 }
 
 static VOID
 AdvUpdateButtons(IN PADV_DIALOG ad)
 {
-    HWND hPage = ad->hPages[0];
+    HWND hPage = ad->hPages[ADV_PAGE_PERMISSIONS];
     INT Sel = AdvSelected(ad);
     BOOL Inherited = (Sel >= 0) && (ad->Entries[Sel].Ace->AceFlags & INHERITED_ACE);
     BOOL Editable = (Sel >= 0) && ad->CanEdit && !Inherited && AdvIsPlain(ad->Entries[Sel].Ace);
@@ -941,7 +955,7 @@ AdvApply(IN PADV_DIALOG ad)
         ad->Dirty = FALSE;
         ad->Changed = TRUE;
         if (ResetTree)
-            CheckDlgButton(ad->hPages[0], IDC_ADV_RESETTREE, BST_UNCHECKED);
+            CheckDlgButton(ad->hPages[ADV_PAGE_PERMISSIONS], IDC_ADV_RESETTREE, BST_UNCHECKED);
     }
 
     hRet = AdvLoad(ad);
@@ -1549,7 +1563,7 @@ PermissionsPageProc(IN HWND hDlg,
         case WM_INITDIALOG:
             ad = (PADV_DIALOG)lParam;
             SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)ad);
-            ad->hPages[0] = hDlg;
+            ad->hPages[ADV_PAGE_PERMISSIONS] = hDlg;
             EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
             ad->hList = GetDlgItem(hDlg, IDC_ADV_LIST);
             (void)ListView_SetExtendedListViewStyleEx(ad->hList,
@@ -1863,6 +1877,24 @@ EffValidShareSd(IN PSECURITY_OBJECT Obj)
            RtlValidRelativeSecurityDescriptor(Obj->pData, Obj->cbData, 0);
 }
 
+/* what GetSecondarySecurity returned: the caller owns it and frees it with LocalFree */
+static VOID
+EffFreeObjects(IN PSECURITY_OBJECT Objects,
+               IN ULONG Count)
+{
+    ULONG i;
+
+    for (i = 0; i < Count; i++)
+    {
+        LocalFree(Objects[i].pwszName);
+        if (Objects[i].cbData)
+            LocalFree(Objects[i].pData);
+        if (Objects[i].cbData2)
+            LocalFree(Objects[i].pData2);
+    }
+    LocalFree(Objects);
+}
+
 /* The object's own limit first, then each share the provider reports through ISecurityInformation4.
    The caller owns what GetSecondarySecurity returns and frees it with LocalFree. */
 static ULONG
@@ -1900,18 +1932,186 @@ EffCollectLimits(IN PADV_DIALOG ad,
                 n++;
             }
         }
-        for (i = 0; i < Count; i++)
-        {
-            LocalFree(Objects[i].pwszName);
-            if (Objects[i].cbData)
-                LocalFree(Objects[i].pData);
-            if (Objects[i].cbData2)
-                LocalFree(Objects[i].pData2);
-        }
-        LocalFree(Objects);
+        EffFreeObjects(Objects, Count);
     }
     psi4->lpVtbl->Release(psi4);
     return n;
+}
+
+/* the Share tab shows the first valid share entry the provider reports */
+static VOID
+ShrLoad(IN PADV_DIALOG ad)
+{
+    ISecurityInformation4 *psi4 = NULL;
+    PSECURITY_OBJECT Objects = NULL;
+    ULONG Count = 0, i;
+
+    if (FAILED(ad->psi->lpVtbl->QueryInterface(ad->psi, &IID_ISecurityInformation4, (PVOID *)&psi4)))
+        return;
+    if (SUCCEEDED(psi4->lpVtbl->GetSecondarySecurity(psi4, &Objects, &Count)) && Objects != NULL)
+    {
+        for (i = 0; i < Count && ad->ShareSd == NULL; i++)
+        {
+            if (Objects[i].Id == SECURITY_OBJECT_ID_SHARE && EffValidShareSd(&Objects[i]))
+            {
+                ad->ShareSd = LocalAlloc(LMEM_FIXED, Objects[i].cbData);
+                if (ad->ShareSd != NULL)
+                    CopyMemory(ad->ShareSd, Objects[i].pData, Objects[i].cbData);
+            }
+        }
+        EffFreeObjects(Objects, Count);
+    }
+    psi4->lpVtbl->Release(psi4);
+}
+
+/* \\server\share of the object: its UNC root, or the one a mapped drive stands for */
+static VOID
+ShrLocation(IN PADV_DIALOG ad,
+            OUT LPWSTR Buffer,
+            IN SIZE_T Count)
+{
+    LPCWSTR Path = ad->sp->ObjectInfo.pszObjectName, p;
+    WCHAR Unc[MAX_PATH];
+    union
+    {
+        UNIVERSAL_NAME_INFOW Info;
+        WCHAR Space[MAX_PATH + 16];
+    } Universal;
+    DWORD cbUniversal = sizeof(Universal);
+    INT Separators = 0;
+
+    Buffer[0] = L'\0';
+    if (Path == NULL)
+        return;
+    if (_wcsnicmp(Path, L"\\\\?\\UNC\\", 8) == 0)
+    {
+        StringCchPrintfW(Unc, ARRAYSIZE(Unc), L"\\\\%s", Path + 8);
+        Path = Unc;
+    }
+    else if (((Path[0] | 0x20) >= L'a' && (Path[0] | 0x20) <= L'z') && Path[1] == L':')
+    {
+        if (WNetGetUniversalNameW(Path, UNIVERSAL_NAME_INFO_LEVEL, &Universal, &cbUniversal) != NO_ERROR ||
+            Universal.Info.lpUniversalName == NULL)
+            return;
+        StringCchCopyW(Unc, ARRAYSIZE(Unc), Universal.Info.lpUniversalName);
+        Path = Unc;
+    }
+    if (Path[0] != L'\\' || Path[1] != L'\\')
+        return;
+    for (p = Path + 2; *p != L'\0'; p++)
+    {
+        if (*p == L'\\' && ++Separators == 2)
+            break;
+    }
+    StringCchCopyNW(Buffer, Count, Path, p - Path);
+}
+
+/* the share rights by name, as the Share tab lists them */
+static LPWSTR
+ShrAccessText(IN ACCESS_MASK Mask,
+              OUT LPWSTR Buffer,
+              IN INT Count)
+{
+    UINT Id = IDS_ADV_SPECIAL;
+
+    if ((Mask & GENERIC_ALL) || (Mask & FILE_ALL_ACCESS) == FILE_ALL_ACCESS)
+        Id = IDS_SHR_FULL;
+    else if (Mask == (FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE) ||
+             Mask == (GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE | DELETE))
+        Id = IDS_SHR_CHANGE;
+    else if (Mask == (FILE_GENERIC_READ | FILE_GENERIC_EXECUTE) || Mask == (GENERIC_READ | GENERIC_EXECUTE))
+        Id = IDS_SHR_READ;
+    return AdvLoadString(Id, Buffer, Count);
+}
+
+static VOID
+ShrFill(IN PADV_DIALOG ad,
+        IN HWND hList)
+{
+    static const UINT Titles[] = { IDS_ADV_COL_PRINCIPAL, IDS_ADV_COL_TYPE, IDS_ADV_COL_ACCESS };
+    /* shares of the width, as Windows 11 lays them out */
+    static const INT Shares[] = { 50, 10, 40 };
+    BOOL Present = FALSE, Defaulted = FALSE;
+    PACL Dacl = NULL;
+    WCHAR Text[64];
+    LVCOLUMNW lvc;
+    LVITEMW li;
+    RECT rc;
+    INT i, Width, Row = 0;
+
+    GetClientRect(hList, &rc);
+    Width = rc.right - rc.left - GetSystemMetrics(SM_CXVSCROLL);
+    ZeroMemory(&lvc, sizeof(lvc));
+    lvc.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT;
+    lvc.fmt = LVCFMT_LEFT;
+    for (i = 0; i < (INT)ARRAYSIZE(Titles); i++)
+    {
+        lvc.pszText = AdvLoadString(Titles[i], Text, ARRAYSIZE(Text));
+        lvc.cx = Width * Shares[i] / 100;
+        ListView_InsertColumn(hList, i, &lvc);
+    }
+
+    if (ad->ShareSd == NULL ||
+        !GetSecurityDescriptorDacl(ad->ShareSd, &Present, &Dacl, &Defaulted) || !Present || Dacl == NULL)
+        return;
+
+    ZeroMemory(&li, sizeof(li));
+    for (i = 0; i < (INT)Dacl->AceCount; i++)
+    {
+        PACE_HEADER Ace;
+        LPWSTR Name = NULL;
+        INT Image;
+
+        if (!GetAce(Dacl, i, (PVOID *)&Ace) || !AdvIsPlain(Ace))
+            continue;
+        AdvLookupName(ad, AdvAceSid(Ace), &Name, &Image);
+        li.mask = LVIF_TEXT | LVIF_IMAGE;
+        li.iItem = Row;
+        li.iSubItem = 0;
+        li.iImage = Image;
+        li.pszText = Name != NULL ? Name : L"";
+        li.iItem = ListView_InsertItem(hList, &li);
+        if (Name != NULL)
+            LocalFree((HLOCAL)Name);
+        if (li.iItem < 0)
+            continue;
+        ListView_SetItemText(hList, li.iItem, 1,
+                             AdvLoadString(AdvIsDeny(Ace) ? IDS_ADVANCED_DENY : IDS_ADVANCED_ALLOW,
+                                           Text, ARRAYSIZE(Text)));
+        ListView_SetItemText(hList, li.iItem, 2,
+                             ShrAccessText(((PACCESS_ALLOWED_ACE)Ace)->Mask, Text, ARRAYSIZE(Text)));
+        Row++;
+    }
+}
+
+/* Share: the share's permissions, read only; Windows changes them from the share itself */
+static INT_PTR CALLBACK
+SharePageProc(IN HWND hDlg,
+              IN UINT uMsg,
+              IN WPARAM wParam,
+              IN LPARAM lParam)
+{
+    UNREFERENCED_PARAMETER(wParam);
+
+    if (uMsg == WM_INITDIALOG)
+    {
+        PADV_DIALOG ad = (PADV_DIALOG)lParam;
+        HWND hList = GetDlgItem(hDlg, IDC_SHR_LIST);
+        WCHAR Location[MAX_PATH];
+
+        SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)ad);
+        ad->hPages[ADV_PAGE_SHARE] = hDlg;
+        EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
+        ShrLocation(ad, Location, ARRAYSIZE(Location));
+        SetDlgItemTextW(hDlg, IDC_SHR_LOCATION, Location);
+        (void)ListView_SetExtendedListViewStyleEx(hList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER,
+                                                  LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        if (ad->hImages != NULL)
+            (void)ListView_SetImageList(hList, ad->hImages, LVSIL_SMALL);
+        ShrFill(ad, hList);
+        return FALSE;
+    }
+    return FALSE;
 }
 
 static VOID
@@ -1920,7 +2120,7 @@ EffView(IN PADV_DIALOG ad,
 {
     HWND hList = GetDlgItem(hDlg, IDC_EFF_LIST);
     WCHAR Buffer[256], Limited[EFF_MAX_LIMITS * 66];
-    EFF_LIMIT Limits[EFF_MAX_LIMITS];
+    EFF_LIMIT Limits[EFF_MAX_LIMITS] = { 0 };
     ACCESS_MASK Granted;
     LVITEMW li;
     ULONG i, l, nLimits;
@@ -2087,8 +2287,9 @@ EffectivePageProc(IN HWND hDlg,
 
 static VOID
 AdvShowPage(IN PADV_DIALOG ad,
-            IN INT Page)
+            IN INT Tab)
 {
+    INT Page = (Tab >= 0 && Tab < ad->nTabs) ? ad->TabPages[Tab] : -1;
     INT i;
 
     for (i = 0; i < (INT)ARRAYSIZE(ad->hPages); i++)
@@ -2128,11 +2329,11 @@ AdvKeyFilter(IN INT Code,
     }
     /* Alt+<mnemonic> of the Select a user link, while Effective Access shows */
     if (Code == MSGF_DIALOGBOX && ad != NULL && ad->hDlg != NULL && Msg->message == WM_SYSCHAR &&
-        ad->EffKey != 0 && EffLower((WCHAR)Msg->wParam) == ad->EffKey && ad->hPages[2] != NULL &&
-        IsWindowVisible(ad->hPages[2]) && (Msg->hwnd == ad->hDlg || IsChild(ad->hDlg, Msg->hwnd)))
+        ad->EffKey != 0 && EffLower((WCHAR)Msg->wParam) == ad->EffKey && ad->hPages[ADV_PAGE_EFFECTIVE] != NULL &&
+        IsWindowVisible(ad->hPages[ADV_PAGE_EFFECTIVE]) && (Msg->hwnd == ad->hDlg || IsChild(ad->hDlg, Msg->hwnd)))
     {
-        SetFocus(GetDlgItem(ad->hPages[2], IDC_EFF_SELECT));
-        EffPick(ad, ad->hPages[2]);
+        SetFocus(GetDlgItem(ad->hPages[ADV_PAGE_EFFECTIVE], IDC_EFF_SELECT));
+        EffPick(ad, ad->hPages[ADV_PAGE_EFFECTIVE]);
         return TRUE;
     }
     return CallNextHookEx(AdvKeyHook, Code, wParam, lParam);
@@ -2231,7 +2432,8 @@ AdvancedDlgProc(IN HWND hDlg,
     {
         case WM_INITDIALOG:
         {
-            static const UINT Tabs[] = { IDS_ADV_TAB_PERMISSIONS, IDS_ADV_TAB_AUDITING, IDS_ADV_TAB_EFFECTIVE };
+            UINT TabText[ADV_PAGE_COUNT] = { IDS_ADV_TAB_PERMISSIONS, 0, IDS_ADV_TAB_AUDITING,
+                                             IDS_ADV_TAB_EFFECTIVE };
             WCHAR Text[128];
             LPWSTR Caption = NULL;
             LPCWSTR Name, Leaf;
@@ -2255,17 +2457,26 @@ AdvancedDlgProc(IN HWND hDlg,
 
             ZeroMemory(&tci, sizeof(tci));
             tci.mask = TCIF_TEXT;
-            for (i = 0; i < (INT)ARRAYSIZE(Tabs); i++)
+            ShrLoad(ad);
+            if (ad->ShareSd != NULL)
+                TabText[ADV_PAGE_SHARE] = IDS_EFF_LIMITED_SHARE;
+            ad->nTabs = 0;
+            for (i = 0; i < ADV_PAGE_COUNT; i++)
             {
-                tci.pszText = AdvLoadString(Tabs[i], Text, ARRAYSIZE(Text));
-                TabCtrl_InsertItem(ad->hTab, i, &tci);
+                if (TabText[i] == 0)
+                    continue;
+                tci.pszText = AdvLoadString(TabText[i], Text, ARRAYSIZE(Text));
+                TabCtrl_InsertItem(ad->hTab, ad->nTabs, &tci);
+                ad->TabPages[ad->nTabs++] = i;
             }
 
             CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_PERMISSIONS), hDlg,
                                PermissionsPageProc, (LPARAM)ad);
-            ad->hPages[1] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_STUB), hDlg,
+            if (ad->ShareSd != NULL)
+                CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_SHARE), hDlg, SharePageProc, (LPARAM)ad);
+            ad->hPages[ADV_PAGE_AUDITING] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_STUB), hDlg,
                                                StubPageProc, IDS_ADV_AUDIT_STUB);
-            ad->hPages[2] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_EFFECTIVE), hDlg,
+            ad->hPages[ADV_PAGE_EFFECTIVE] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_EFFECTIVE), hDlg,
                                                EffectivePageProc, (LPARAM)ad);
             if (!ad->sp->ReadOnly)
                 AdvHideNameRow(ad);
@@ -2445,6 +2656,8 @@ ShowAdvancedSecurityInContext(IN PSECURITY_PAGE sp)
         HeapFree(GetProcessHeap(), 0, ad.EffSid);
     if (ad.EffName != NULL)
         LocalFree((HLOCAL)ad.EffName);
+    if (ad.ShareSd != NULL)
+        LocalFree((HLOCAL)ad.ShareSd);
     if (ad.hImages != NULL)
         ImageList_Destroy(ad.hImages);
     return ad.Changed;

@@ -1598,13 +1598,21 @@ class CFileSecurityInformation : public ISecurityInformation, public ISecurityOb
     LONG m_Refs;
     WCHAR m_Path[MAX_PATH];
     BOOL m_bDir;
+    /* the share's DACL, asked for once: a slow or unreachable server must not stall every Effective Access view */
+    BOOL m_ShareQueried;
+    PSECURITY_DESCRIPTOR m_ShareSd;
+    DWORD m_cbShareSd;
 
 public:
-    CFileSecurityInformation(LPCWSTR Path, BOOL bDir) : m_Refs(1), m_bDir(bDir)
+    CFileSecurityInformation(LPCWSTR Path, BOOL bDir)
+        : m_Refs(1), m_bDir(bDir), m_ShareQueried(FALSE), m_ShareSd(NULL), m_cbShareSd(0)
     {
         StringCchCopyW(m_Path, _countof(m_Path), Path);
     }
-    virtual ~CFileSecurityInformation() {}
+    virtual ~CFileSecurityInformation()
+    {
+        LocalFree(m_ShareSd);
+    }
 
     STDMETHODIMP QueryInterface(REFIID riid, void **ppv) override
     {
@@ -1643,11 +1651,28 @@ public:
         return Refs;
     }
 
-    /* \\server\share\... -> server and share; FALSE for local or \\?\ paths */
+    /* \\server\share\..., \\?\UNC\server\share\... or a mapped drive letter -> server and share; FALSE otherwise */
     BOOL SplitUncShare(LPWSTR Server, SIZE_T cchServer, LPWSTR Share, SIZE_T cchShare)
     {
+        WCHAR Unc[MAX_PATH + 16], Root[4];
+        BYTE Buffer[sizeof(UNIVERSAL_NAME_INFOW) + (MAX_PATH + 16) * sizeof(WCHAR)];
+        DWORD cbBuffer = sizeof(Buffer);
         LPCWSTR p = m_Path, s, e;
 
+        if (!_wcsnicmp(p, L"\\\\?\\UNC\\", 8))
+        {
+            StringCchPrintfW(Unc, _countof(Unc), L"\\\\%s", p + 8);
+            p = Unc;
+        }
+        else if (iswalpha(p[0]) && p[1] == L':')
+        {
+            StringCchPrintfW(Root, _countof(Root), L"%c:\\", p[0]);
+            if (GetDriveTypeW(Root) != DRIVE_REMOTE ||
+                WNetGetUniversalNameW(m_Path, UNIVERSAL_NAME_INFO_LEVEL, Buffer, &cbBuffer) != NO_ERROR)
+                return FALSE;
+            StringCchCopyW(Unc, _countof(Unc), ((UNIVERSAL_NAME_INFOW *)Buffer)->lpUniversalName);
+            p = Unc;
+        }
         if (p[0] != L'\\' || p[1] != L'\\' || p[2] == L'?' || p[2] == L'.')
             return FALSE;
         s = p + 2;
@@ -1734,10 +1759,17 @@ public:
         Obj[0].Id = SECURITY_OBJECT_ID_OBJECT_SD;
         *pSecurityObjectCount = 1;
 
-        /* aclui names an unnamed share entry itself ("Share") */
-        ShareSd = GetShareSecurity(&cbShare);
+        /* aclui names an unnamed share entry itself ("Share"); the caller frees its copy */
+        if (!m_ShareQueried)
+        {
+            m_ShareSd = GetShareSecurity(&m_cbShareSd);
+            m_ShareQueried = TRUE;
+        }
+        ShareSd = m_ShareSd ? LocalAlloc(LMEM_FIXED, m_cbShareSd) : NULL;
+        cbShare = m_cbShareSd;
         if (ShareSd)
         {
+            CopyMemory(ShareSd, m_ShareSd, cbShare);
             Obj[1].pData = ShareSd;
             Obj[1].cbData = cbShare;
             Obj[1].Id = SECURITY_OBJECT_ID_SHARE;

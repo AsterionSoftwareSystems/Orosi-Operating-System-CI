@@ -98,6 +98,20 @@ BEGIN
     CONTROL "", IDC_EFF_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP, 6, 94, 388, 102
 END
 
+IDD_ADV_SHARE DIALOGEX 0, 0, 400, 200
+STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
+FONT 8, "MS Shell Dlg", 0, 0, 0x0
+BEGIN
+    LTEXT "To modify share permissions, use the Share Wizard from the network location for this share.", IDC_SHR_INFO, 6, 6, 388, 8
+    LTEXT "Network location for this share: ", IDC_SHR_LOCLABEL, 6, 20, 110, 8
+    LTEXT "", IDC_SHR_LOCATION, 116, 20, 278, 8, SS_NOPREFIX
+    LTEXT "Permission entries:", IDC_SHR_ENTRIESLABEL, 6, 34, 200, 8
+    CONTROL "", IDC_SHR_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP, 6, 44, 388, 136
+    PUSHBUTTON "A&dd", IDC_SHR_ADD, 6, 184, 56, 14, WS_DISABLED
+    PUSHBUTTON "&Remove", IDC_SHR_REMOVE, 66, 184, 56, 14, WS_DISABLED
+    PUSHBUTTON "&View", IDC_SHR_VIEW, 126, 184, 56, 14, WS_DISABLED
+END
+
 IDD_ADV_ENTRY DIALOGEX 0, 0, 330, 250
 STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Permission Entry"
@@ -167,6 +181,9 @@ BEGIN
     IDS_EFF_COL_LIMITED "Access limited by"
     IDS_EFF_LIMITED_OBJECT "Object Permissions"
     IDS_EFF_LIMITED_SHARE "Share"
+    IDS_SHR_FULL "Full Control"
+    IDS_SHR_CHANGE "Change"
+    IDS_SHR_READ "Read"
     IDS_EFF_FAILED "The effective access could not be computed.\n\n%1"
     IDS_ACL_TOO_LARGE "The changes you made created an access control list that is larger than the maximum size. Remove about %1 access control entries so the changes can be saved."
     IDS_ADV_APPLIES_0 "This folder only"

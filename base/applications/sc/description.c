@@ -136,7 +136,7 @@ BOOL SetDescription(LPCTSTR ServiceName, LPCTSTR Description)
         goto done;
     }
 
-    _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n\n"));
+    _tprintf(_T("[SC] ChangeServiceConfig2 SUCCESS\n"));
 
 done:
     if (bResult == FALSE)

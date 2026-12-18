@@ -181,9 +181,8 @@ ScControl(LPCTSTR Server,       // remote machine name
                 ControlCode = SERVICE_CONTROL_NETBINDDISABLE;
             else
             {
-                if (!ParseDword(ServiceArgs[0], &ControlCode) ||
-                    (ControlCode < 128) || (ControlCode > 255))
-                    ControlCode = 0;
+                /* Win11 passes any number to ControlService and reports its error (87 outside 128-255) */
+                ControlCode = ParseNumber(ServiceArgs[0]);
             }
 
             ServiceArgs++;

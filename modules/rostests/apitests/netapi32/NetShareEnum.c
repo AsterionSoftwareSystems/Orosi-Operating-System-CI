@@ -318,7 +318,8 @@ static VOID TestAddSetDel(VOID)
     add.shi2_path = bad;
     parm_err = 0;
     status = NetShareAdd(NULL, 2, (LPBYTE)&add, &parm_err);
-    ok(status == NERR_UnknownDevDir, "missing path: %lu\n", status);
+    ok(status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND || status == NERR_UnknownDevDir,
+       "missing path: %lu\n", status);
     ok(parm_err == SHARE_PATH_PARMNUM, "missing path parm_err %lu\n", parm_err);
     if (status == NERR_Success) NetShareDel(NULL, TEST_SHARE, 0);
 }

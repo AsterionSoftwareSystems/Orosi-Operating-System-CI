@@ -105,6 +105,8 @@ Retry:
 
     if (CharCount)
     {
+        /* The drive exists; a stale insufficient-buffer error must not survive the retry */
+        Result = ERROR_INVALID_DRIVE;
         if ( wcsncmp(lpTargetPath, L"\\??\\", 4) == 0 &&
              ( (lpTargetPath[4] >= L'A' && lpTargetPath[4] <= L'Z') ||
                (lpTargetPath[4] >= L'a' && lpTargetPath[4] <= L'z') ) )
@@ -204,7 +206,7 @@ Quit:
 
         default:
         {
-            PrintError(GetLastError());
+            PrintError(dwResult);
             return 1;
         }
     }
@@ -285,7 +287,7 @@ Quit:
 
         default:
         {
-            PrintError(GetLastError());
+            PrintError(dwResult);
             return 1;
         }
     }

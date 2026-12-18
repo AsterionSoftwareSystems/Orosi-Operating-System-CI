@@ -18,6 +18,7 @@ set(OROSI_C23_MODULES
     eventcreate
     fc
     find
+    findstr
     fsutil
     hdwwiz
     hostname

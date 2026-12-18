@@ -7,6 +7,8 @@
 
 #include "net.h"
 
+static BOOL g_bNoEntries = FALSE;
+
 static
 VOID
 SecondsToDurationString(
@@ -49,9 +51,11 @@ EnumSessions(
     if ((Status != NERR_Success) && (Status != ERROR_MORE_DATA))
         return Status;
 
+    g_bNoEntries = (dwTotal == 0);
     if (dwTotal == 0)
     {
         PrintMessageString(3683);
+        ConPuts(StdOut, L"\n");
     }
     else
     {
@@ -119,13 +123,15 @@ cmdSession(
             ConPuts(StdOut, L"\n");
             PrintNetMessage(MSG_SESSION_SYNTAX);
             PrintNetMessage(MSG_SESSION_HELP);
-            return 0;
+            return 1;
+        }
+        else if (argv[i][0] == L'/')
+        {
+            return PrintUnknownOption(argv[i], MSG_SESSION_SYNTAX);
         }
         else
         {
-            PrintMessageString(4381);
-            ConPuts(StdOut, L"\n");
-            PrintNetMessage(MSG_SESSION_SYNTAX);
+            PrintCommandSyntax(MSG_SESSION_SYNTAX);
             return 1;
         }
     }
@@ -137,7 +143,8 @@ cmdSession(
 
     if (Status == NERR_Success)
     {
-        PrintErrorMessage(ERROR_SUCCESS);
+        if (bDelete || !g_bNoEntries)
+            PrintErrorMessage(ERROR_SUCCESS);
     }
     else
     {

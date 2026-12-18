@@ -12,6 +12,7 @@ list(APPEND SOURCE
     cmdHelpMsg.c
     cmdLocalGroup.c
     cmdPause.c
+    cmdFile.c
     cmdSession.c
     cmdShare.c
     cmdStart.c

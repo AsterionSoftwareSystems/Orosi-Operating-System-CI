@@ -234,14 +234,14 @@ DWORD WINAPI CreateIpForwardEntry(PMIB_IPFORWARDROW pRoute)
  *  Success: NO_ERROR
  *  Failure: error code from winerror.h
  *
- * FIXME
- *  Stub, always returns NO_ERROR.
  */
 DWORD WINAPI CreateIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
-  FIXME("(pArpEntry %p)\n", pArpEntry);
-  /* could use SIOCSARP on systems that support it, not sure I want to */
-  return 0;
+  TRACE("(pArpEntry %p)\n", pArpEntry);
+  if (!pArpEntry || (pArpEntry->dwType != MIB_IPNET_TYPE_STATIC &&
+                     pArpEntry->dwType != MIB_IPNET_TYPE_DYNAMIC))
+    return ERROR_INVALID_PARAMETER;
+  return setArpEntry(pArpEntry, pArpEntry->dwType);
 }
 
 
@@ -471,14 +471,11 @@ DWORD WINAPI DeleteIpForwardEntry(PMIB_IPFORWARDROW pRoute)
  *  Success: NO_ERROR
  *  Failure: error code from winerror.h
  *
- * FIXME
- *  Stub, returns NO_ERROR.
  */
 DWORD WINAPI DeleteIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
-  FIXME("(pArpEntry %p): stub\n", pArpEntry);
-  /* could use SIOCDARP on systems that support it, not sure I want to */
-  return 0;
+  TRACE("(pArpEntry %p)\n", pArpEntry);
+  return setArpEntry(pArpEntry, MIB_IPNET_TYPE_INVALID);
 }
 
 
@@ -545,14 +542,44 @@ DWORD WINAPI EnableRouter(HANDLE * pHandle, OVERLAPPED * pOverlapped)
  *  Success: NO_ERROR
  *  Failure: error code from winerror.h
  *
- * FIXME
- *  Stub, returns ERROR_NOT_SUPPORTED.
  */
 DWORD WINAPI FlushIpNetTable(DWORD dwIfIndex)
 {
-  FIXME("(dwIfIndex 0x%08lx): stub\n", dwIfIndex);
-  /* this flushes the arp cache of the given index */
-  return ERROR_NOT_SUPPORTED;
+  PMIB_IPNETTABLE table;
+  DWORD i, ret = NO_ERROR;
+  BOOL found = FALSE;
+
+  TRACE("(dwIfIndex 0x%08lx)\n", dwIfIndex);
+
+  table = getArpTable();
+  if (!table)
+    return ERROR_NOT_ENOUGH_MEMORY;
+
+  for (i = 0; i < table->dwNumEntries; i++)
+  {
+    DWORD err;
+
+    if (table->table[i].dwIndex != dwIfIndex)
+      continue;
+    found = TRUE;
+    err = setArpEntry(&table->table[i], MIB_IPNET_TYPE_INVALID);
+    /* An entry that aged out meanwhile is already gone */
+    if (err != NO_ERROR && err != ERROR_NOT_FOUND && ret == NO_ERROR)
+      ret = err;
+  }
+  HeapFree(GetProcessHeap(), 0, table);
+
+  /* An empty cache still names a valid interface or not */
+  if (!found)
+  {
+    MIB_IPNETROW probe = { 0 };
+
+    probe.dwIndex = dwIfIndex;
+    ret = setArpEntry(&probe, MIB_IPNET_TYPE_INVALID);
+    if (ret == ERROR_NOT_FOUND)
+      ret = NO_ERROR;
+  }
+  return ret;
 }
 
 /******************************************************************
@@ -4663,14 +4690,18 @@ DWORD WINAPI SetIpForwardEntry(PMIB_IPFORWARDROW pRoute)
  *  Success: NO_ERROR
  *  Failure: error code from winerror.h
  *
- * FIXME
- *  Stub, returns NO_ERROR.
+ *
+ * NOTES
+ *  A dwType of MIB_IPNET_TYPE_INVALID deletes the entry.
  */
 DWORD WINAPI SetIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
-  FIXME("(pArpEntry %p): stub\n", pArpEntry);
-  /* same as CreateIpNetEntry here, could use SIOCSARP, not sure I want to */
-  return 0;
+  TRACE("(pArpEntry %p)\n", pArpEntry);
+  if (!pArpEntry || (pArpEntry->dwType != MIB_IPNET_TYPE_STATIC &&
+                     pArpEntry->dwType != MIB_IPNET_TYPE_DYNAMIC &&
+                     pArpEntry->dwType != MIB_IPNET_TYPE_INVALID))
+    return ERROR_INVALID_PARAMETER;
+  return setArpEntry(pArpEntry, pArpEntry->dwType);
 }
 
 

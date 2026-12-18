@@ -542,3 +542,52 @@ NTSTATUS deleteIpAddress( ULONG NteContext )
 
   return status;
 }
+
+/* Add, replace (MIB_IPNET_TYPE_STATIC/DYNAMIC) or delete (MIB_IPNET_TYPE_INVALID)
+ * an ARP entry through the address translation entity of the row's interface. */
+DWORD setArpEntry( PMIB_IPNETROW Row, DWORD Type ) {
+    TCP_REQUEST_SET_INFORMATION_EX_ARP_ENTRY req = { 0 };
+    PMIB_IPNETROW arpRow;
+    IFInfo info;
+    HANDLE tcpFile;
+    DWORD returnSize, error;
+    NTSTATUS status;
+
+    if( !Row )
+        return ERROR_INVALID_PARAMETER;
+    if( Type != MIB_IPNET_TYPE_INVALID &&
+        (Row->dwPhysAddrLen == 0 || Row->dwPhysAddrLen > MAXLEN_PHYSADDR) )
+        return ERROR_INVALID_PARAMETER;
+
+    status = openTcpFile( &tcpFile, FILE_READ_DATA | FILE_WRITE_DATA );
+    if( status == STATUS_ACCESS_DENIED )
+        return ERROR_NETWORK_ACCESS_DENIED;
+    if( !NT_SUCCESS(status) )
+        return RtlNtStatusToDosError( status );
+
+    status = getInterfaceInfoByIndex( tcpFile, Row->dwIndex, &info );
+    if( !NT_SUCCESS(status) || !hasArp( tcpFile, &info.entity_id ) ) {
+        closeTcpFile( tcpFile );
+        return ERROR_INVALID_PARAMETER;
+    }
+
+    req.Req.ID.toi_class               = INFO_CLASS_PROTOCOL;
+    req.Req.ID.toi_type                = INFO_TYPE_PROVIDER;
+    req.Req.ID.toi_id                  = IP_MIB_ARPTABLE_ENTRY_ID;
+    req.Req.ID.toi_entity.tei_entity   = AT_ENTITY;
+    req.Req.ID.toi_entity.tei_instance = info.entity_id.tei_instance;
+    req.Req.BufferSize                 = sizeof(MIB_IPNETROW);
+    arpRow = (PMIB_IPNETROW)&req.Req.Buffer[0];
+    memcpy( arpRow, Row, sizeof(*arpRow) );
+    arpRow->dwType = Type;
+
+    if( DeviceIoControl( tcpFile, IOCTL_TCP_SET_INFORMATION_EX, &req, sizeof(req),
+                         NULL, 0, &returnSize, NULL ) )
+        error = NO_ERROR;
+    else
+        error = GetLastError();
+
+    closeTcpFile( tcpFile );
+    TRACE("setArpEntry(index %lu, type %lu) returning %lu\n", Row->dwIndex, Type, error);
+    return error;
+}

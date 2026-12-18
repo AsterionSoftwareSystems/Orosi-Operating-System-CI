@@ -11,6 +11,7 @@ list(APPEND SOURCE
     icmp.c
     icmp_echo.c
     InitializeIpInterfaceEntry.c
+    IpNetEntry.c
     loopback_alias.c
     NotifyIpInterfaceChange.c
     NotifyRouteChange.c

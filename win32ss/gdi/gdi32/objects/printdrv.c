@@ -309,10 +309,20 @@ typedef struct _PRNDC
 } PRNDC;
 
 static PRNDC *gPrnDcList;
-static LONG gPrnDcLock;
+static CRITICAL_SECTION gPrnDcLock;
 
-static VOID PrnLock(VOID)   { while (InterlockedCompareExchange(&gPrnDcLock, 1, 0)) YieldProcessor(); }
-static VOID PrnUnlock(VOID) { InterlockedExchange(&gPrnDcLock, 0); }
+static VOID PrnLock(VOID)   { EnterCriticalSection(&gPrnDcLock); }
+static VOID PrnUnlock(VOID) { LeaveCriticalSection(&gPrnDcLock); }
+
+VOID GdiPrinterDcInit(VOID)
+{
+    InitializeCriticalSection(&gPrnDcLock);
+}
+
+VOID GdiPrinterDcExit(VOID)
+{
+    DeleteCriticalSection(&gPrnDcLock);
+}
 
 /* Caller holds the lock. */
 static PRNDC *

@@ -8,6 +8,7 @@ list(APPEND SOURCE
     EventLogSecurity.c
     AddMandatoryAce.c
     ControlServiceEx.c
+    ConvertToAutoInherit.c
     ServiceSidInfo.c
     NullDacl.c
     NotifyServiceManager.c
@@ -39,6 +40,7 @@ list(APPEND SOURCE
     BackupIntent.c
     DaclProtection.c
     LabelInheritance.c
+    SaclPropagation.c
     SetEntriesGrant.c
     LocalSystemPrivileges.c
     LockServiceDatabase.c
@@ -46,6 +48,7 @@ list(APPEND SOURCE
     LookupAccountSid.c
     MachineGuid.c
     NotifyBootConfigStatus.c
+    NullSacl.c
     WindowsVersionValues.c
     OpenTrace.c
     PrivilegeNames.c

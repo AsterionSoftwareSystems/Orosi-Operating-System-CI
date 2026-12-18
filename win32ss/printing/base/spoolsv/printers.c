@@ -387,7 +387,7 @@ _RpcStartDocPrinter(WINSPOOL_PRINTER_HANDLE hPrinter, WINSPOOL_DOC_INFO_CONTAINE
     }
 
     *pJobId = StartDocPrinterW(hPrinter, pDocInfoContainer->Level, (PBYTE)pDocInfoContainer->DocInfo.pDocInfo1);
-    dwErrorCode = GetLastError();
+    dwErrorCode = *pJobId ? ERROR_SUCCESS : GetLastError();
 
     RpcRevertToSelf();
     return dwErrorCode;

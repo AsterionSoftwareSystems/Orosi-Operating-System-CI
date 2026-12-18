@@ -7,6 +7,7 @@ extern void func_AclCanonical(void);
 extern void func_EventLogSecurity(void);
 extern void func_AddMandatoryAce(void);
 extern void func_ControlServiceEx(void);
+extern void func_ConvertToAutoInherit(void);
 extern void func_ServiceSidInfo(void);
 extern void func_NotifyServiceManager(void);
 extern void func_CopySid(void);
@@ -38,6 +39,7 @@ extern void func_IsTextUnicode(void);
 extern void func_BackupIntent(void);
 extern void func_DaclProtection(void);
 extern void func_LabelInheritance(void);
+extern void func_SaclPropagation(void);
 extern void func_SetEntriesGrant(void);
 extern void func_LocalSystemPrivileges(void);
 extern void func_LockServiceDatabase(void);
@@ -46,6 +48,7 @@ extern void func_LookupAccountName(void);
 extern void func_LookupAccountSid(void);
 extern void func_MachineGuid(void);
 extern void func_NotifyBootConfigStatus(void);
+extern void func_NullSacl(void);
 extern void func_WindowsVersionValues(void);
 extern void func_OpenTrace(void);
 extern void func_PrivilegeNames(void);
@@ -104,6 +107,7 @@ const struct test winetest_testlist[] =
     { "EventLogSecurity", func_EventLogSecurity },
     { "AddMandatoryAce", func_AddMandatoryAce },
     { "ControlServiceEx", func_ControlServiceEx },
+    { "ConvertToAutoInherit", func_ConvertToAutoInherit },
     { "ServiceSidInfo", func_ServiceSidInfo },
     { "NotifyServiceManager", func_NotifyServiceManager },
     { "CopySid", func_CopySid },
@@ -136,6 +140,7 @@ const struct test winetest_testlist[] =
     { "BackupIntent", func_BackupIntent },
     { "DaclProtection", func_DaclProtection },
     { "LabelInheritance", func_LabelInheritance },
+    { "SaclPropagation", func_SaclPropagation },
     { "SetEntriesGrant", func_SetEntriesGrant },
     { "LocalSystemPrivileges", func_LocalSystemPrivileges },
     { "LockServiceDatabase" , func_LockServiceDatabase },
@@ -143,6 +148,7 @@ const struct test winetest_testlist[] =
     { "LookupAccountSid", func_LookupAccountSid },
     { "MachineGuid", func_MachineGuid },
     { "NotifyBootConfigStatus", func_NotifyBootConfigStatus },
+    { "NullSacl", func_NullSacl },
     { "WindowsVersionValues", func_WindowsVersionValues },
     { "OpenTrace", func_OpenTrace },
     { "PrivilegeNames", func_PrivilegeNames },

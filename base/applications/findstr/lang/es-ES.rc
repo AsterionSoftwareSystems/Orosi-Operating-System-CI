@@ -14,6 +14,7 @@ BEGIN
     IDS_NO_SUCH_FILE "FIND: %s: No se encontró el archivo\n"
     IDS_CANNOT_OPEN "FIND: %s: No se pudo abrir el arvhivo\n"
     IDS_CANNOT_READ_LIST "FINDSTR: Cannot read file list from %s\n"
+    IDS_CANNOT_READ_STRINGS "FINDSTR: Cannot read strings from %s\n"
     IDS_TOO_LONG "FINDSTR: Search string too long.\n"
     IDS_ARG_MISSING "FINDSTR: Argument missing after /%s\n"
     IDS_BAD_COMMAND_LINE "FINDSTR: Bad command line\n"

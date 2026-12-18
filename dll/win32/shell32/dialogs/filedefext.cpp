@@ -1588,15 +1588,9 @@ CFileDefExt::GetCommandString(UINT_PTR idCmd, UINT uType, UINT *pwReserved, LPST
  */
 namespace
 {
-const GUID IID_FileSecurityInformation =
-    { 0x965FC360, 0x16FF, 0x11d0, { 0x91, 0xCB, 0x00, 0xAA, 0x00, 0xBB, 0xB7, 0x23 } };
 GENERIC_MAPPING FileGenericMapping =
     { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
 
-const GUID IID_FileSecurityObjectTypeInfo =
-    { 0xfc3066eb, 0x79ef, 0x444b, { 0x91, 0x11, 0xd1, 0x8a, 0x75, 0xeb, 0xf2, 0xfa } };
-const GUID IID_FileSecurityInformation4 =
-    { 0xea961070, 0xcd14, 0x4621, { 0xac, 0xe4, 0xf6, 0x3c, 0x03, 0xe5, 0x83, 0xe4 } };
 
 class CFileSecurityInformation : public ISecurityInformation, public ISecurityObjectTypeInfo,
                                  public ISecurityInformation4
@@ -1614,21 +1608,21 @@ public:
 
     STDMETHODIMP QueryInterface(REFIID riid, void **ppv) override
     {
-        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_FileSecurityInformation))
+        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, IID_ISecurityInformation))
         {
             *ppv = static_cast<ISecurityInformation *>(this);
             AddRef();
             return S_OK;
         }
         /* where the inherited entries come from, for the Inherited from column */
-        if (IsEqualIID(riid, IID_FileSecurityObjectTypeInfo))
+        if (IsEqualIID(riid, IID_ISecurityObjectTypeInfo))
         {
             *ppv = static_cast<ISecurityObjectTypeInfo *>(this);
             AddRef();
             return S_OK;
         }
         /* names this object's own permissions in Effective Access */
-        if (IsEqualIID(riid, IID_FileSecurityInformation4))
+        if (IsEqualIID(riid, IID_ISecurityInformation4))
         {
             *ppv = static_cast<ISecurityInformation4 *>(this);
             AddRef();

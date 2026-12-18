@@ -158,6 +158,10 @@ ParseArguments(struct CommandLineOptions* pOpts, int argc, WCHAR *argv[])
                     goto InvalidUsage;
             }
         }
+        else
+        {
+            goto InvalidUsage;
+        }
     }
 
     if (!pOpts->abort && !pOpts->hibernate && !pOpts->logoff &&
@@ -394,7 +398,7 @@ int wmain(int argc, WCHAR *argv[])
             {
                 ConResPuts(StdErr, IDS_ERROR_RESTART);
                 DisplayError(dwError);
-                return EXIT_FAILURE;
+                return dwError ? (int)dwError : EXIT_FAILURE;
             }
             return EXIT_SUCCESS;
         }

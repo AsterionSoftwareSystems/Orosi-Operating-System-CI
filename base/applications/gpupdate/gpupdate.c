@@ -162,13 +162,12 @@ int wmain(int argc, WCHAR *argv[])
 
     if (syncGiven)
     {
-        /* Observed on Windows 11 to signal both scopes and wait for the
-           processing like a /wait; the persistent next-foreground-synchronous
-           flag it also arms is not replicated - said aloud, not silent. */
-        wprintf(L"gpupdate: /sync refreshes and waits here; arming the next foreground\n");
-        wprintf(L"gpupdate: application as synchronous is not replicated (parity gap card).\n");
-        doMachine = TRUE;
-        doUser = TRUE;
+        /* Observed on Windows 11 to wait for the processing like a /wait;
+           the persistent next-foreground-synchronous flag it also arms is
+           not replicated - said aloud on stderr, not silent, and /Target
+           scopes the refresh as the help documents. */
+        fwprintf(stderr, L"gpupdate: /sync refreshes and waits here; arming the next foreground\n");
+        fwprintf(stderr, L"gpupdate: application as synchronous is not replicated (parity gap card).\n");
         waitSeconds = DEFAULT_WAIT_SECONDS;
     }
     if (logoff && boot)

@@ -73,7 +73,7 @@ static BOOL PatternTooLong;
 
 /* A pattern with more starred tokens than this is refused; it bounds recursion depth. */
 #define MAX_REPEAT_TOKENS 2048
-#define MAX_SEARCH_STRING 4095
+#define MAX_SEARCH_STRING 511
 /* Failure memo larger than this many bits is skipped (the match still runs, unmemoized). */
 #define MAX_MEMO_BITS ((SIZE_T)1 << 28)
 
@@ -326,7 +326,7 @@ ReadStringFile(
     File = OpenListFile(Name);
     if (!File)
     {
-        PrintResource(IDS_CANNOT_OPEN, Name);
+        PrintResource(IDS_CANNOT_READ_STRINGS, Name);
         return FALSE;
     }
 
@@ -782,6 +782,9 @@ LineMatches(
     return TRUE;
 }
 
+static PCSTR DirectoryBase;
+static BOOL DirectoryHeaderPending;
+
 static VOID
 PrintName(
     _In_ PCSTR Name)
@@ -790,6 +793,23 @@ PrintName(
     CONSOLE_SCREEN_BUFFER_INFO Info;
     WORD Attributes = 0;
     BOOL Colored = FALSE;
+
+    if (DirectoryBase)
+    {
+        SIZE_T BaseLength = strlen(DirectoryBase);
+
+        if (DirectoryHeaderPending)
+        {
+            SIZE_T Trim = BaseLength;
+
+            if (Trim > 1 && (DirectoryBase[Trim - 1] == '\\' || DirectoryBase[Trim - 1] == '/'))
+                Trim--;
+            fprintf(stdout, "  %.*s:\n", (int)Trim, DirectoryBase);
+            DirectoryHeaderPending = FALSE;
+        }
+        if (_strnicmp(Name, DirectoryBase, BaseLength) == 0)
+            Name += BaseLength;
+    }
 
     if (UseNameColor && GetConsoleScreenBufferInfo(Output, &Info))
     {
@@ -1085,7 +1105,10 @@ SearchSpecInDirectories(
                     Base[Length] = '\\';
                     Base[Length + 1] = '\0';
                 }
+                DirectoryBase = Base;
+                DirectoryHeaderPending = TRUE;
                 SearchSpec(Base, Spec);
+                DirectoryBase = NULL;
                 free(Base);
             }
             else

@@ -23,7 +23,7 @@ typedef struct _MATCH_CACHE_ENTRY
 {
     WCHAR ImagePath[MAX_PATH];
     BOOL Applies;
-    BOOL PerUser;
+    BOOL SkipsPerUser;
 } MATCH_CACHE_ENTRY, *PMATCH_CACHE_ENTRY;
 
 static MATCH_CACHE_ENTRY MatchCache[MATCH_CACHE_ENTRIES];
@@ -43,14 +43,14 @@ MatchBaseName(
 
 static
 BOOL
-MatchTokenElevated(
+MatchTokenExcludesPerUserDbs(
     HANDLE Token)
 {
     TOKEN_ELEVATION elevation;
     DWORD length;
 
     if (!GetTokenInformation(Token, TokenElevation, &elevation, sizeof(elevation), &length))
-        return FALSE;
+        return TRUE;
     return elevation.TokenIsElevated != 0;
 }
 
@@ -63,7 +63,7 @@ MatchEnumerateDatabases(
     HKEY InstalledRoot,
     PCWSTR ImagePath,
     PCWSTR BaseName,
-    HANDLE Token,
+    BOOL SkipsPerUser,
     BOOL PerUserDb)
 {
     HKEY exeKey = NULL;
@@ -102,14 +102,17 @@ MatchEnumerateDatabases(
             continue;
 
         pathLength = sizeof(databasePath);
-        status = RegQueryValueExW(dbKey, L"DatabasePath", NULL, NULL, (PBYTE)databasePath, &pathLength);
+        status = RegQueryValueExW(dbKey, L"DatabasePath", NULL, &type, (PBYTE)databasePath, &pathLength);
         RegCloseKey(dbKey);
         dbKey = NULL;
-        if (status != ERROR_SUCCESS || pathLength <= sizeof(WCHAR))
+        if (status != ERROR_SUCCESS || type != REG_SZ ||
+            pathLength < sizeof(WCHAR) || pathLength > sizeof(databasePath) ||
+            (pathLength % sizeof(WCHAR)) != 0)
             continue;
+        databasePath[RTL_NUMBER_OF(databasePath) - 1] = UNICODE_NULL;
 
-        /* Per-user databases never apply to elevated processes. */
-        if (PerUserDb && MatchTokenElevated(Token))
+        /* Per-user databases never apply to excluded tokens. */
+        if (PerUserDb && SkipsPerUser)
             continue;
 
         {
@@ -150,6 +153,7 @@ ApphelpQueryRegisteredMatchEx(
     HANDLE processToken = NULL;
     ULONG i;
     BOOL applies = FALSE;
+    BOOL skipsPerUser;
 
     if (!ImagePath || !Applies)
         return ERROR_INVALID_PARAMETER;
@@ -162,11 +166,14 @@ ApphelpQueryRegisteredMatchEx(
         Token = processToken;
     }
 
+    skipsPerUser = MatchTokenExcludesPerUserDbs(Token);
+
     /* cache lookup */
     for (i = 0; i < MATCH_CACHE_ENTRIES; i++)
     {
         if (MatchCache[i].ImagePath[0] != UNICODE_NULL &&
-            _wcsicmp(MatchCache[i].ImagePath, ImagePath) == 0)
+            _wcsicmp(MatchCache[i].ImagePath, ImagePath) == 0 &&
+            MatchCache[i].SkipsPerUser == skipsPerUser)
         {
             *Applies = MatchCache[i].Applies;
             if (processToken)
@@ -179,15 +186,16 @@ ApphelpQueryRegisteredMatchEx(
 
     if (!applies)
         applies = MatchEnumerateDatabases(HKEY_LOCAL_MACHINE, HKEY_LOCAL_MACHINE,
-                                          ImagePath, baseName, Token, FALSE);
+                                          ImagePath, baseName, skipsPerUser, FALSE);
     if (!applies)
         applies = MatchEnumerateDatabases(HKEY_CURRENT_USER, HKEY_CURRENT_USER,
-                                          ImagePath, baseName, Token, TRUE);
+                                          ImagePath, baseName, skipsPerUser, TRUE);
 
     /* cache store (round-robin) */
     StringCchCopyW(MatchCache[MatchCacheNext].ImagePath,
                    RTL_NUMBER_OF(MatchCache[MatchCacheNext].ImagePath), ImagePath);
     MatchCache[MatchCacheNext].Applies = applies;
+    MatchCache[MatchCacheNext].SkipsPerUser = skipsPerUser;
     MatchCacheNext = (MatchCacheNext + 1) % MATCH_CACHE_ENTRIES;
 
     if (processToken)
@@ -214,7 +222,7 @@ BOOL
 MatchAddInstalledDatabases(
     HSDB hsdb,
     HKEY InstalledRoot,
-    HANDLE Token,
+    BOOL SkipsPerUser,
     BOOL PerUserDb)
 {
     WCHAR guids[SDB_MAX_SDBS][MATCH_GUID_TEXT_LEN];
@@ -222,6 +230,7 @@ MatchAddInstalledDatabases(
     DWORD index, length;
     WCHAR databasePath[MAX_PATH];
     DWORD pathLength;
+    DWORD type;
     HKEY dbKey;
     LONG status;
 
@@ -249,18 +258,21 @@ MatchAddInstalledDatabases(
 
     for (i = 0; i < count; i++)
     {
-        if (PerUserDb && MatchTokenElevated(Token))
+        if (PerUserDb && SkipsPerUser)
             break;
 
         status = RegOpenKeyExW(InstalledRoot, guids[i], 0, KEY_READ, &dbKey);
         if (status != ERROR_SUCCESS)
             continue;
         pathLength = sizeof(databasePath);
-        status = RegQueryValueExW(dbKey, L"DatabasePath", NULL, NULL,
+        status = RegQueryValueExW(dbKey, L"DatabasePath", NULL, &type,
                                   (PBYTE)databasePath, &pathLength);
         RegCloseKey(dbKey);
-        if (status != ERROR_SUCCESS || pathLength <= sizeof(WCHAR))
+        if (status != ERROR_SUCCESS || type != REG_SZ ||
+            pathLength < sizeof(WCHAR) || pathLength > sizeof(databasePath) ||
+            (pathLength % sizeof(WCHAR)) != 0)
             continue;
+        databasePath[RTL_NUMBER_OF(databasePath) - 1] = UNICODE_NULL;
 
         SdbpAddDatabaseFile(hsdb, databasePath);
     }
@@ -274,6 +286,7 @@ SdbpOpenRegisteredShimDatabases(HANDLE Token)
 {
     HSDB hsdb = SdbInitDatabase(HID_DOS_PATHS | SDB_DATABASE_MAIN_SHIM, NULL);
     HKEY key;
+    BOOL skipsPerUser = MatchTokenExcludesPerUserDbs(Token);
 
     if (!hsdb)
         return NULL;
@@ -281,13 +294,13 @@ SdbpOpenRegisteredShimDatabases(HANDLE Token)
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, MATCH_INSTALLEDSDB_HKLM, 0,
                       KEY_READ, &key) == ERROR_SUCCESS)
     {
-        MatchAddInstalledDatabases(hsdb, key, Token, FALSE);
+        MatchAddInstalledDatabases(hsdb, key, skipsPerUser, FALSE);
         RegCloseKey(key);
     }
     if (RegOpenKeyExW(HKEY_CURRENT_USER, MATCH_INSTALLEDSDB_HKCU, 0,
                       KEY_READ, &key) == ERROR_SUCCESS)
     {
-        MatchAddInstalledDatabases(hsdb, key, Token, TRUE);
+        MatchAddInstalledDatabases(hsdb, key, skipsPerUser, TRUE);
         RegCloseKey(key);
     }
     return hsdb;

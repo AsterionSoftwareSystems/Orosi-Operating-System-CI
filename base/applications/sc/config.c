@@ -80,27 +80,27 @@ BOOL QueryConfig(LPCTSTR ServiceName)
     switch (pServiceConfig->dwServiceType)
     {
         case SERVICE_KERNEL_DRIVER:
-            _tprintf(_T("KERNEL_DRIVER\n"));
+            _tprintf(_T("KERNEL_DRIVER \n"));
             break;
 
         case SERVICE_FILE_SYSTEM_DRIVER:
-            _tprintf(_T("FILE_SYSTEM_DRIVER\n"));
+            _tprintf(_T("FILE_SYSTEM_DRIVER \n"));
             break;
 
         case SERVICE_WIN32_OWN_PROCESS:
-            _tprintf(_T("WIN32_OWN_PROCESS\n"));
+            _tprintf(_T("WIN32_OWN_PROCESS \n"));
             break;
 
         case SERVICE_WIN32_SHARE_PROCESS:
-            _tprintf(_T("WIN32_SHARE_PROCESS\n"));
+            _tprintf(_T("WIN32_SHARE_PROCESS \n"));
             break;
 
         case SERVICE_WIN32_OWN_PROCESS + SERVICE_INTERACTIVE_PROCESS:
-            _tprintf(_T("WIN32_OWN_PROCESS (interactive)\n"));
+            _tprintf(_T("WIN32_OWN_PROCESS (interactive) \n"));
             break;
 
         case SERVICE_WIN32_SHARE_PROCESS + SERVICE_INTERACTIVE_PROCESS:
-            _tprintf(_T("WIN32_SHARE_PROCESS (interactive)\n"));
+            _tprintf(_T("WIN32_SHARE_PROCESS (interactive) \n"));
             break;
 
         default:

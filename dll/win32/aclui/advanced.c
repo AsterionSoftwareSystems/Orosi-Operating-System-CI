@@ -67,6 +67,7 @@ typedef struct _ADV_DIALOG
     BOOL Dirty;
     BOOL OwnerDirty;
     BOOL Changed;       /* something was written: the page reloads */
+    WCHAR EffKey;       /* the Select a user mnemonic, lower case: a SysLink shows no & prefix */
     PSID EffSid;        /* Effective Access principal, heap copy */
     LPWSTR EffName;     /* LocalAlloc */
     HIMAGELIST hEffImages;
@@ -1883,6 +1884,26 @@ EffView(IN PADV_DIALOG ad,
     ShowWindow(hList, SW_SHOW);
 }
 
+static WCHAR
+EffLower(IN WCHAR c)
+{
+    return (WCHAR)(ULONG_PTR)CharLowerW((LPWSTR)(ULONG_PTR)c);
+}
+
+static VOID
+EffPick(IN PADV_DIALOG ad,
+        IN HWND hDlg)
+{
+    IDsObjectPicker *Picker = NULL;
+
+    if (SUCCEEDED(InitializeObjectPicker(ad->sp->ServerName, &ad->sp->ObjectInfo, &Picker)))
+    {
+        InvokeObjectPickerDialog(Picker, hDlg, EffPickedSid, ad);
+        FreeObjectPicker(Picker);
+    }
+    EffShowPrincipal(ad, hDlg);
+}
+
 static INT_PTR CALLBACK
 EffectivePageProc(IN HWND hDlg,
                   IN UINT uMsg,
@@ -1921,6 +1942,19 @@ EffectivePageProc(IN HWND hDlg,
                 lvc.iSubItem = i;
                 ListView_InsertColumn(hList, i, &lvc);
             }
+            /* take the mnemonic out of the link text; the keyboard hook acts on it */
+            {
+                HWND hLink = GetDlgItem(hDlg, IDC_EFF_SELECT);
+                WCHAR Link[128];
+                LPWSTR Amp;
+
+                if (GetWindowTextW(hLink, Link, ARRAYSIZE(Link)) && (Amp = wcschr(Link, L'&')) != NULL && Amp[1] != L'\0')
+                {
+                    ad->EffKey = EffLower(Amp[1]);
+                    memmove(Amp, Amp + 1, (wcslen(Amp + 1) + 1) * sizeof(WCHAR));
+                    SetWindowTextW(hLink, Link);
+                }
+            }
             /* the list appears with the first result, as on Windows */
             ShowWindow(hList, SW_HIDE);
             EffShowPrincipal(ad, hDlg);
@@ -1933,14 +1967,7 @@ EffectivePageProc(IN HWND hDlg,
 
             if (pnmh->idFrom == IDC_EFF_SELECT && (pnmh->code == NM_CLICK || pnmh->code == NM_RETURN))
             {
-                IDsObjectPicker *Picker = NULL;
-
-                if (SUCCEEDED(InitializeObjectPicker(ad->sp->ServerName, &ad->sp->ObjectInfo, &Picker)))
-                {
-                    InvokeObjectPickerDialog(Picker, hDlg, EffPickedSid, ad);
-                    FreeObjectPicker(Picker);
-                }
-                EffShowPrincipal(ad, hDlg);
+                EffPick(ad, hDlg);
                 return TRUE;
             }
             break;
@@ -2005,6 +2032,15 @@ AdvKeyFilter(IN INT Code,
             TabCtrl_SetCurSel(ad->hTab, Page);
             AdvShowPage(ad, Page);
         }
+        return TRUE;
+    }
+    /* Alt+<mnemonic> of the Select a user link, while Effective Access shows */
+    if (Code == MSGF_DIALOGBOX && ad != NULL && ad->hDlg != NULL && Msg->message == WM_SYSCHAR &&
+        ad->EffKey != 0 && EffLower((WCHAR)Msg->wParam) == ad->EffKey && ad->hPages[2] != NULL &&
+        IsWindowVisible(ad->hPages[2]) && (Msg->hwnd == ad->hDlg || IsChild(ad->hDlg, Msg->hwnd)))
+    {
+        SetFocus(GetDlgItem(ad->hPages[2], IDC_EFF_SELECT));
+        EffPick(ad, ad->hPages[2]);
         return TRUE;
     }
     return CallNextHookEx(AdvKeyHook, Code, wParam, lParam);

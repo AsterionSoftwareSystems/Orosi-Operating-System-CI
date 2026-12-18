@@ -91,13 +91,13 @@ IDD_ADV_EFFECTIVE DIALOGEX 0, 0, 400, 200
 STYLE DS_SHELLFONT | DS_CONTROL | WS_CHILD
 FONT 8, "MS Shell Dlg", 0, 0, 0x0
 BEGIN
-    LTEXT "Acceso efectivo permite ver los permisos efectivos para un usuario, un grupo o una cuenta de dispositivo. Si la cuenta es miembro de un dominio, también puede evaluar el impacto en la cuenta de las posibles adiciones realizadas al token de seguridad. Al evaluar el efecto que tiene agregar un grupo, deberá agregarse por separado cualquier grupo del que sea miembro el grupo previsto.", IDC_EFF_INTRO, 6, 6, 388, 26
-    LTEXT "Usuario o grupo:", IDC_EFF_LABEL, 6, 38, 50, 8
-    LTEXT "", IDC_EFF_NAME, 60, 38, 0, 8, SS_NOPREFIX
-    CONTROL "<a>Seleccionar un &usuario</a>", IDC_EFF_SELECT, "SysLink", WS_TABSTOP, 60, 38, 200, 8
-    CONTROL "", IDC_EFF_LINE, "Static", SS_ETCHEDHORZ, 6, 52, 388, 1
-    PUSHBUTTON "Ver acceso &efectivo", IDC_EFF_VIEW, 6, 60, 96, 14, WS_DISABLED
-    CONTROL "", IDC_EFF_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP, 6, 80, 388, 116
+    LTEXT "Acceso efectivo permite ver los permisos efectivos para un usuario, un grupo o una cuenta de dispositivo. Si la cuenta es miembro de un dominio, también puede evaluar el impacto en la cuenta de las posibles adiciones realizadas al token de seguridad. Al evaluar el efecto que tiene agregar un grupo, deberá agregarse por separado cualquier grupo del que sea miembro el grupo previsto.", IDC_EFF_INTRO, 6, 6, 388, 42
+    LTEXT "Usuario o grupo:", IDC_EFF_LABEL, 6, 52, 50, 8
+    LTEXT "", IDC_EFF_NAME, 60, 52, 0, 8, SS_NOPREFIX
+    CONTROL "<a>Seleccionar un &usuario</a>", IDC_EFF_SELECT, "SysLink", WS_TABSTOP, 60, 52, 200, 8
+    CONTROL "", IDC_EFF_LINE, "Static", SS_ETCHEDHORZ, 6, 66, 388, 1
+    PUSHBUTTON "Ver acceso &efectivo", IDC_EFF_VIEW, 6, 74, 96, 14, WS_DISABLED
+    CONTROL "", IDC_EFF_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_NOSORTHEADER | LVS_SHAREIMAGELISTS | WS_BORDER | WS_TABSTOP, 6, 94, 388, 102
 END
 
 IDD_ADV_ENTRY DIALOGEX 0, 0, 330, 250

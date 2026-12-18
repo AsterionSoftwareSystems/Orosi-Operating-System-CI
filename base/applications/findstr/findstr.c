@@ -621,6 +621,20 @@ MatchTokens(
     if (Context->Failed && (Context->Failed[Bit / 8] & (1u << (Bit % 8))))
         return FALSE;
 
+    if (Context->Failed && Position < Length && TokenMatchesChar(Token, (UCHAR)Line[Position]))
+    {
+        /* The next position already failed every longer split, so only the empty one remains. */
+        SIZE_T Next = Index * (Length + 1) + Position + 1;
+
+        if (Context->Failed[Next / 8] & (1u << (Next % 8)))
+        {
+            if (MatchTokens(Context, Index + 1, Position))
+                return TRUE;
+            Context->Failed[Bit / 8] |= (UCHAR)(1u << (Bit % 8));
+            return FALSE;
+        }
+    }
+
     Last = Position;
     while (Last < Length && TokenMatchesChar(Token, (UCHAR)Line[Last]))
         Last++;

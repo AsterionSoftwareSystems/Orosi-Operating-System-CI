@@ -5180,6 +5180,51 @@ DWORD WINAPI ConvertIpv4MaskToLength(ULONG mask, UINT8 *len)
     return NO_ERROR;
 }
 
+/* Finds string Id in the module's string table; the text is not terminated */
+static const WCHAR *ip_error_text( UINT id, ULONG *len )
+{
+    HMODULE module = GetModuleHandleW( L"iphlpapi.dll" );
+    const WCHAR *text;
+    HRSRC info;
+    HGLOBAL data;
+    UINT i;
+
+    info = FindResourceW( module, (LPCWSTR)(ULONG_PTR)((id >> 4) + 1), (LPCWSTR)(ULONG_PTR)6 /* RT_STRING */ );
+    if (!info || !(data = LoadResource( module, info )) || !(text = LockResource( data ))) return NULL;
+    for (i = 0; i < (id & 15); i++) text += *text + 1;
+    *len = *text;
+    return *len ? text + 1 : NULL;
+}
+
+/******************************************************************
+ *    GetIpErrorString (IPHLPAPI.@)
+ *
+ * Size counts characters. A code with no text of its own gets the
+ * IP_GENERAL_FAILURE text, IP_SUCCESS included. When the buffer is
+ * short, Size returns the length without the terminator; a buffer of
+ * exactly that length succeeds as on Windows, but gets no terminator
+ * here, since Windows would write one past the end.
+ */
+DWORD WINAPI GetIpErrorString( IP_STATUS code, PWSTR buffer, PDWORD size )
+{
+    const WCHAR *text = NULL;
+    ULONG len = 0;
+
+    if (!size) return ERROR_INVALID_PARAMETER;
+    if (code > IP_STATUS_BASE && code < IP_GENERAL_FAILURE) text = ip_error_text( code, &len );
+    if (!text) text = ip_error_text( IP_GENERAL_FAILURE, &len );
+    if (!text) return ERROR_RESOURCE_NOT_FOUND;
+
+    if (!buffer || *size < len)
+    {
+        *size = len;
+        return ERROR_INSUFFICIENT_BUFFER;
+    }
+    memcpy( buffer, text, len * sizeof(WCHAR) );
+    if (*size > len) buffer[len] = 0;
+    return NO_ERROR;
+}
+
 /******************************************************************
  *    GetIfStackTable (IPHLPAPI.@)
  *

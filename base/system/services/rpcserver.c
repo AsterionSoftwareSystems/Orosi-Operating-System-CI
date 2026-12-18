@@ -5463,6 +5463,9 @@ ScmSetFailureActionsFlag(HKEY hServiceKey, const SERVICE_FAILURE_ACTIONS_FLAG *l
 
     if (lpFlag == NULL)
         return ERROR_SUCCESS;
+    if (lpFlag->fFailureActionsOnNonCrashFailures != FALSE &&
+        lpFlag->fFailureActionsOnNonCrashFailures != TRUE)
+        return ERROR_INVALID_PARAMETER;
     dwValue = (DWORD)lpFlag->fFailureActionsOnNonCrashFailures;
     return RegSetValueExW(hServiceKey, L"FailureActionsOnNonCrashFailures", 0, REG_DWORD,
                           (LPBYTE)&dwValue, sizeof(dwValue));

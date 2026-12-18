@@ -180,6 +180,7 @@ static void TestArp(DWORD IfAddr, DWORD IfMask)
     Expect("arp", Args, 1);
     Expect("arp", "-d 10.0.0.1x", 1);
     Expect("arp", "-a -N 300.1.1.1", 1);
+    Expect("arp", "-a -N", 1);
 
     _snprintf(Args, sizeof(Args) - 1, "-s %s 00-11-22-33-44-55 %s", Probe, Iface);
     Expect("arp", Args, 0);
@@ -255,6 +256,18 @@ static void TestRoute(DWORD Gateway)
     Expect("route", "delete 10.251.0.0", 1);
 }
 
+/* Best-effort removal of what an earlier, interrupted run may have left on a reused disk */
+static void Cleanup(DWORD IfAddr, DWORD IfMask)
+{
+    char Probe[16], Args[64];
+
+    FormatIp((IfAddr & IfMask) | (htonl(200) & ~IfMask), Probe, sizeof(Probe));
+    _snprintf(Args, sizeof(Args) - 1, "-d %s", Probe);
+    Args[sizeof(Args) - 1] = 0;
+    RunTool("arp", Args);
+    RunTool("route", "delete 10.251.0.0");
+}
+
 START_TEST(netutil)
 {
     DWORD Gateway = 0, IfAddr = 0, IfMask = 0;
@@ -266,6 +279,8 @@ START_TEST(netutil)
         skip("No default route with an IPv4 interface; arp and route add tests skipped\n");
         return;
     }
+    Cleanup(IfAddr, IfMask);
     TestArp(IfAddr, IfMask);
     TestRoute(Gateway);
+    Cleanup(IfAddr, IfMask);
 }

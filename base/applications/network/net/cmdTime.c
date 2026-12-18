@@ -52,38 +52,13 @@ ConfirmSetTime(
 }
 
 static
-VOID
-PrintSyntaxToStdErr(VOID)
-{
-    ConPuts(StdErr, L"\n");
-    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 4381, LANG_USER_DEFAULT);
-    ConPuts(StdErr, L"\n");
-    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, GetModuleHandleW(NULL), MSG_TIME_SYNTAX, LANG_USER_DEFAULT);
-    ConPuts(StdErr, L"\n");
-}
-
-/* An option net time does not know: 3506 with the option in capitals, the syntax and the hint, exit code 1 */
-static
-INT
-UnknownOption(
-    PCWSTR Arg)
-{
-    WCHAR Upper[64];
-
-    StringCchCopyW(Upper, ARRAYSIZE(Upper), Arg);
-    _wcsupr(Upper);
-    ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3506, LANG_USER_DEFAULT, Upper);
-    PrintSyntaxToStdErr();
-    PrintHelpMsgHint(3506);
-    return 1;
-}
-
 INT
 cmdTime(
     INT argc,
     WCHAR **argv)
 {
-    PWSTR pszServer = NULL;
+    PWSTR pszServer = NULL, pszDomain = NULL;
+    PWSTR pszJoin = NULL;
     WCHAR szServerBuffer[MAX_PATH];
     LPTIME_OF_DAY_INFO pTod = NULL;
     SYSTEMTIME LocalTime, UtcTime;
@@ -101,15 +76,22 @@ cmdTime(
             PrintMessageString(4381);
             ConPuts(StdOut, L"\n");
             PrintNetMessage(MSG_TIME_SYNTAX);
+            ConPuts(StdOut, L"\n");
             PrintNetMessage(MSG_TIME_HELP);
-            return 0;
+            return 1;
         }
         else if (_wcsicmp(argv[i], L"/set") == 0)
             bSet = TRUE;
         else if (_wcsicmp(argv[i], L"/y") == 0)
             bYes = TRUE;
         else if (_wcsnicmp(argv[i], L"/domain", 7) == 0 || _wcsnicmp(argv[i], L"/rtsdomain", 10) == 0)
+        {
+            PWSTR pszColon = wcschr(argv[i], L':');
+
             bDomain = TRUE;
+            if (pszColon != NULL && pszColon[1] != UNICODE_NULL)
+                pszDomain = pszColon + 1;
+        }
         else if (argv[i][0] == BS && argv[i][1] == BS && argv[i][2] != UNICODE_NULL && pszServer == NULL)
             pszServer = argv[i];
         else if (_wcsnicmp(argv[i], L"/querysntp", 10) == 0 || _wcsnicmp(argv[i], L"/setsntp", 8) == 0)
@@ -119,12 +101,12 @@ cmdTime(
         }
         else if (argv[i][0] == L'/')
         {
-            return UnknownOption(argv[i]);
+            return PrintUnknownOption(argv[i], MSG_TIME_SYNTAX);
         }
         else
         {
             /* Not a computer name: the syntax alone, exit code 1 (Windows 11) */
-            PrintSyntaxToStdErr();
+            PrintSyntaxToStdErr(MSG_TIME_SYNTAX);
             return 1;
         }
     }
@@ -140,7 +122,19 @@ cmdTime(
         Status = NetGetDCName(NULL, NULL, (LPBYTE*)&pszDc);
         if (Status != NERR_Success || pszDc == NULL)
         {
-            PrintNetErrorV(MSG_TIME_NOSERVER);
+            if (bDomain)
+            {
+                NETSETUP_JOIN_STATUS JoinStatus;
+
+                if (pszDomain == NULL &&
+                    NetGetJoinInformation(NULL, &pszJoin, &JoinStatus) == NERR_Success)
+                    pszDomain = pszJoin;
+                PrintNetErrorV(3913, pszDomain != NULL ? pszDomain : L"");
+                if (pszJoin != NULL)
+                    NetApiBufferFree(pszJoin);
+            }
+            else
+                PrintNetErrorV(MSG_TIME_NOSERVER);
             return 2;
         }
 

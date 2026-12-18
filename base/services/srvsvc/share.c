@@ -159,24 +159,47 @@ static int compare_shares( const void *a, const void *b )
     return _wcsicmp( ((const struct share *)a)->name, ((const struct share *)b)->name );
 }
 
-/* IPC$ plus every stored share, in name order; caller holds share_cs */
+/* One of the built-in shares: a drive share (C$), IPC$ or ADMIN$ */
+static BOOL add_special( struct share *share, const WCHAR *name, const WCHAR *path, const WCHAR *remark, DWORD type )
+{
+    share->name = heap_strdup( name );
+    share->path = heap_strdup( path );
+    share->remark = heap_strdup( remark );
+    share->type = type | STYPE_SPECIAL;
+    share->max_uses = (DWORD)-1;
+    return share->name && share->path && share->remark;
+}
+
+/* The built-in shares in the order Windows lists them, then every stored share in name order; caller holds share_cs */
 static DWORD load_shares( struct share **out, DWORD *count )
 {
     WCHAR name[NNLEN + 2];
     struct share *shares, *bigger;
-    DWORD capacity = 8, index, len;
+    DWORD capacity = 48, index, len, special, drives, letter;
+    WCHAR dname[4], dpath[4], windir[MAX_PATH];
     HKEY key = NULL, security = NULL;
 
     *out = NULL;
     *count = 0;
     if (!(shares = calloc( capacity, sizeof(*shares) ))) return ERROR_NOT_ENOUGH_MEMORY;
 
-    shares[0].name = heap_strdup( L"IPC$" );
-    shares[0].path = heap_strdup( L"" );
-    shares[0].remark = heap_strdup( L"Remote IPC" );
-    shares[0].type = STYPE_IPC | STYPE_SPECIAL;
-    shares[0].max_uses = (DWORD)-1;
-    *count = 1;
+    drives = GetLogicalDrives();
+    for (letter = 0; letter < 26; letter++)
+    {
+        if (!(drives & (1u << letter))) continue;
+        dname[0] = dpath[0] = L'A' + letter;
+        dname[1] = L'$';
+        dname[2] = 0;
+        dpath[1] = L':';
+        dpath[2] = L'\\';
+        dpath[3] = 0;
+        if (GetDriveTypeW( dpath ) != DRIVE_FIXED) continue;
+        add_special( &shares[(*count)++], dname, dpath, L"Default share", STYPE_DISKTREE );
+    }
+    add_special( &shares[(*count)++], L"IPC$", L"", L"Remote IPC", STYPE_IPC );
+    if (!GetWindowsDirectoryW( windir, ARRAYSIZE(windir) )) windir[0] = 0;
+    add_special( &shares[(*count)++], L"ADMIN$", windir, L"Remote Admin", STYPE_DISKTREE );
+    special = *count;
 
     if (!RegOpenKeyExW( HKEY_LOCAL_MACHINE, SHARES_KEY, 0, KEY_READ, &key ))
     {
@@ -185,7 +208,7 @@ static DWORD load_shares( struct share **out, DWORD *count )
         {
             len = ARRAYSIZE(name);
             if (RegEnumValueW( key, index, name, &len, NULL, NULL, NULL, NULL ) == ERROR_NO_MORE_ITEMS) break;
-            if (!_wcsicmp( name, L"IPC$" )) continue;
+            if (!_wcsicmp( name, L"IPC$" ) || !_wcsicmp( name, L"ADMIN$" ) || (name[1] == L'$' && !name[2])) continue;
             if (*count == capacity)
             {
                 if (!(bigger = realloc( shares, capacity * 2 * sizeof(*shares) ))) break;
@@ -198,7 +221,7 @@ static DWORD load_shares( struct share **out, DWORD *count )
         if (security) RegCloseKey( security );
         RegCloseKey( key );
     }
-    qsort( shares, *count, sizeof(*shares), compare_shares );
+    qsort( shares + special, *count - special, sizeof(*shares), compare_shares );
     *out = shares;
     return ERROR_SUCCESS;
 }
@@ -721,7 +744,7 @@ NetrShareSetInfo(
         break;
     case 1005:
         /* offline settings (the CSC_CACHE_* value in CSC_MASK) and the other SHI1005 flags */
-        if (!ShareInfo->ShareInfo1005 || (ShareInfo->ShareInfo1005->shi1005_flags & ~(CSC_MASK | 0x00000F00)))
+        if (!ShareInfo->ShareInfo1005 || (ShareInfo->ShareInfo1005->shi1005_flags & ~(CSC_MASK | 0x00007F00)))
         {
             ret = ERROR_INVALID_PARAMETER;
             break;

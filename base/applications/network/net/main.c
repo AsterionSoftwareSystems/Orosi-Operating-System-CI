@@ -24,7 +24,7 @@ COMMAND cmds[] =
     {L"computer",   cmdComputer},
     {L"config",     cmdConfig},
     {L"continue",   cmdContinue},
-    {L"file",       unimplemented},
+    {L"file",       cmdFile},
     {L"group",      cmdGroup},
     {L"help",       cmdHelp},
     {L"helpmsg",    cmdHelpMsg},
@@ -132,6 +132,34 @@ PrintHelpMsgHint(
     _swprintf(szNumber, L"%lu", dwMessage);
     ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3514, LANG_USER_DEFAULT, szNumber);
     ConPuts(StdErr, L"\n");
+}
+
+/* "The syntax of this command is:" and the command's syntax message, on stderr */
+VOID
+PrintSyntaxToStdErr(
+    DWORD dwSyntaxMessage)
+{
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 4381, LANG_USER_DEFAULT);
+    ConPuts(StdErr, L"\n");
+    ConMsgPuts(StdErr, FORMAT_MESSAGE_FROM_HMODULE, GetModuleHandleW(NULL), dwSyntaxMessage, LANG_USER_DEFAULT);
+    ConPuts(StdErr, L"\n");
+}
+
+/* An option a command does not know: 3506 with the option in capitals, the syntax and the hint; exit code 1 */
+INT
+PrintUnknownOption(
+    PCWSTR pszOption,
+    DWORD dwSyntaxMessage)
+{
+    WCHAR szUpper[64];
+
+    StringCchCopyW(szUpper, ARRAYSIZE(szUpper), pszOption);
+    _wcsupr(szUpper);
+    ConMsgPrintf(StdErr, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3506, LANG_USER_DEFAULT, szUpper);
+    ConPuts(StdErr, L"\n");
+    PrintSyntaxToStdErr(dwSyntaxMessage);
+    PrintHelpMsgHint(3506);
+    return 1;
 }
 
 /* A net message with its inserts, then its hint, on stderr */

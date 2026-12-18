@@ -60,8 +60,10 @@ static void PrintUsage(void)
     wprintf(L"                            extension requires it. None does, so this\n");
     wprintf(L"                            option has no effect here.\n\n");
     wprintf(L"/Sync                       Causes the next foreground policy application\n");
-    wprintf(L"                            to be synchronous. Not supported by the local\n");
-    wprintf(L"                            Group Policy refresh.\n");
+    wprintf(L"                            to be synchronous. Here this refreshes and\n");
+    wprintf(L"                            waits for the processing; arming the next\n");
+    wprintf(L"                            foreground application as synchronous is not\n");
+    wprintf(L"                            replicated (see the /sync parity gap card).\n");
 }
 
 int wmain(int argc, WCHAR *argv[])

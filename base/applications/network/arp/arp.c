@@ -415,30 +415,58 @@ cleanup:
 }
 
 /*
- * Parse a MAC address in the xx-xx-xx-xx-xx-xx form into six bytes.
+ * Report an operation that failed after its arguments were accepted. As on
+ * Windows the command still exits with 0, so the error is reported here and
+ * NO_ERROR returned.
+ */
+static DWORD OperationFailed(DWORD dwMessage, DWORD ErrorCode)
+{
+    LPTSTR lpMsgBuf = NULL;
+
+    if (FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER |
+                      FORMAT_MESSAGE_FROM_SYSTEM |
+                      FORMAT_MESSAGE_IGNORE_INSERTS,
+                      NULL,
+                      ErrorCode,
+                      MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+                      (LPTSTR)&lpMsgBuf,
+                      0,
+                      NULL) == 0)
+    {
+        lpMsgBuf = NULL;
+    }
+    PrintMessageV(dwMessage, lpMsgBuf ? lpMsgBuf : _T("\n"));
+    if (lpMsgBuf)
+        LocalFree(lpMsgBuf);
+    return NO_ERROR;
+}
+
+/*
+ * Parse a MAC address of six dash-separated groups of one or two hex
+ * digits (xx-xx-xx-xx-xx-xx; Windows also takes 00-11-22-33-44-5).
  */
 static BOOL ParseMacAddress(PCSTR pszEthAddr, BYTE Mac[6])
 {
-    INT i;
-
-    if (strlen(pszEthAddr) != 17)
-        return FALSE;
+    PCSTR p = pszEthAddr;
+    INT i, n;
 
     for (i = 0; i < 6; i++)
     {
-        PCSTR p = &pszEthAddr[i * 3];
-        CHAR Byte[3];
+        BYTE Value = 0;
 
-        if (!isxdigit((UCHAR)p[0]) || !isxdigit((UCHAR)p[1]))
+        for (n = 0; n < 2 && isxdigit((UCHAR)*p); n++, p++)
+            Value = (BYTE)((Value << 4) | (isdigit((UCHAR)*p) ? *p - '0' : (tolower((UCHAR)*p) - 'a' + 10)));
+        if (n == 0)
             return FALSE;
-        if (i < 5 && p[2] != SEPARATOR)
-            return FALSE;
-        Byte[0] = p[0];
-        Byte[1] = p[1];
-        Byte[2] = '\0';
-        Mac[i] = (BYTE)strtoul(Byte, NULL, 16);
+        Mac[i] = Value;
+        if (i < 5)
+        {
+            if (*p != SEPARATOR)
+                return FALSE;
+            p++;
+        }
     }
-    return TRUE;
+    return *p == '\0';
 }
 
 /*
@@ -482,10 +510,7 @@ DWORD Addhost(PTCHAR pszInetAddr, PTCHAR pszEthAddr, PTCHAR pszIfAddr)
     {
         dwError = GetBestInterface(dwIpAddr, &AddHost.dwIndex);
         if (dwError != NO_ERROR)
-        {
-            DoFormatMessage(dwError);
-            return dwError;
-        }
+            return OperationFailed(MSG_ARP_ADD_FAILED, dwError);
     }
 
     AddHost.dwPhysAddrLen = 6;
@@ -494,9 +519,9 @@ DWORD Addhost(PTCHAR pszInetAddr, PTCHAR pszEthAddr, PTCHAR pszIfAddr)
 
     dwError = SetIpNetEntry(&AddHost);
     if (dwError != NO_ERROR)
-        DoFormatMessage(dwError);
+        return OperationFailed(MSG_ARP_ADD_FAILED, dwError);
 
-    return dwError;
+    return NO_ERROR;
 }
 
 /*
@@ -533,8 +558,8 @@ DWORD Deletehost(PTCHAR pszInetAddr, PTCHAR pszIfAddr)
         {
             dwError = FlushIpNetTable(dwIfIndex);
             if (dwError != NO_ERROR)
-                DoFormatMessage(dwError);
-            return dwError;
+                return OperationFailed(MSG_ARP_DELETE_FAILED, dwError);
+            return NO_ERROR;
         }
     }
 
@@ -570,13 +595,16 @@ DWORD Deletehost(PTCHAR pszInetAddr, PTCHAR pszIfAddr)
             break;
     }
 
-    if (dwError == NO_ERROR && !bFlushTable && !bFound)
-        dwError = ERROR_NOT_FOUND;
-    if (dwError != NO_ERROR)
-        DoFormatMessage(dwError);
-
     HeapFree(GetProcessHeap(), 0, pIpNetTable);
-    return dwError;
+
+    if (dwError == NO_ERROR && !bFlushTable && !bFound)
+    {
+        PrintMessage(MSG_ARP_ENTRY_NOT_FOUND);
+        return NO_ERROR;
+    }
+    if (dwError != NO_ERROR)
+        return OperationFailed(MSG_ARP_DELETE_FAILED, dwError);
+    return NO_ERROR;
 }
 
 /*

@@ -24,3 +24,5 @@
 #define IDS_ROUTES6_ENTRY         123
 #define IDS_ROUTES6_LONG_ENTRY    124
 #define IDS_ONLINK                125
+#define IDS_ROUTE_OK              130
+#define IDS_BAD_METRIC            131

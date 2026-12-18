@@ -46,8 +46,8 @@ route add <target> [mask <mask>] <gw> [metric <m>]\n\
     > route DELETE 156.0.0.0    ... 删除一条路由\n\
     > route DELETE 156*         ... 删除所有匹配 156* 的路由\n"
 
-    IDS_ROUTE_ADD_ERROR "添加路由失败\n"
-    IDS_ROUTE_DEL_ERROR "删除路由失败\n"
+    IDS_ROUTE_ADD_ERROR "添加路由失败: "
+    IDS_ROUTE_DEL_ERROR "删除路由失败: "
     IDS_ROUTE_ENUM_ERROR "枚举路由失败\n"
     IDS_SEPARATOR "===========================================================================\n"
     IDS_INTERFACE_LIST "接口列表\n"
@@ -66,5 +66,7 @@ route add <target> [mask <mask>] <gw> [metric <m>]\n\
     IDS_ROUTES6_HEADER " If Metric Network Destination      Gateway\n"
     IDS_ROUTES6_ENTRY "%3lu %6lu %-24s %s\n"
     IDS_ROUTES6_LONG_ENTRY "%3lu %6lu %s\n                                    %s\n"
+    IDS_ROUTE_OK " OK!\n"
+    IDS_BAD_METRIC "route: bad metric value %s\n"
     IDS_ONLINK "On-link"
 END

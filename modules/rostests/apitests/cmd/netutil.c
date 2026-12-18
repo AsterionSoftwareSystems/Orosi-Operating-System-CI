@@ -174,7 +174,7 @@ static void TestArp(DWORD IfAddr, DWORD IfMask)
     Expect("arp", "-a", 0);
     Expect("arp", "-s 300.1.1.1 00-11-22-33-44-55", 1);
     _snprintf(Args, sizeof(Args) - 1, "-s %s 00-11-22-33-44-5", Probe);
-    Expect("arp", Args, 1);
+    Expect("arp", Args, 0);
     _snprintf(Args, sizeof(Args) - 1, "-s %s 00:11:22:33:44:55", Probe);
     Expect("arp", Args, 1);
     _snprintf(Args, sizeof(Args) - 1, "-s %s 0011-22-33-44-55-", Probe);
@@ -208,7 +208,8 @@ static void TestArp(DWORD IfAddr, DWORD IfMask)
     ok(!Has("00-11-22-33-44-55"), "entry %s still listed after -d: %.400s\n", Probe, s_Run.Text);
 
     _snprintf(Args, sizeof(Args) - 1, "-d %s", Probe);
-    Expect("arp", Args, 1);
+    Expect("arp", Args, 0);
+    ok(Has("The specified entry was not found."), "second -d: %.400s\n", s_Run.Text);
 }
 
 static BOOL PersistentValueExists(const char *Name)
@@ -232,29 +233,38 @@ static void TestRoute(DWORD Gateway)
     Expect("route", "print", 0);
     ok(Has("IPv6 Route Table"), "route print stopped before the IPv6 table: %.400s\n", s_Run.Text);
 
-    Expect("route", "add 10.251.0.0 mask 255.255.0.0 bogus", 1);
+    /* Windows: a bad address or a failed addition reports the error and exits with 0 */
+    Expect("route", "add 10.251.0.0 mask 255.255.0.0 bogus", 0);
+    ok(Has("The route addition failed:"), "bogus gateway: %.400s\n", s_Run.Text);
     Expect("route", "add 10.251.0.0 mask 255.255.0.0", 1);
-    Expect("route", "add 10.251.0.0x mask 255.255.0.0 10.0.0.1", 1);
+    Expect("route", "add 10.251.0.0x mask 255.255.0.0 10.0.0.1", 0);
+    ok(Has("The route addition failed:"), "bad destination: %.400s\n", s_Run.Text);
     _snprintf(Args, sizeof(Args) - 1, "add 10.251.0.0 mask 255.255.0.0 %s metric abc", Gw);
     Expect("route", Args, 1);
+    ok(Has("route: bad metric value abc"), "bad metric: %.400s\n", s_Run.Text);
     _snprintf(Args, sizeof(Args) - 1, "add 10.251.1.0 mask 255.255.0.0 %s", Gw);
-    Expect("route", Args, 1);
+    Expect("route", Args, 0);
+    ok(Has("The route addition failed:"), "destination outside the mask: %.400s\n", s_Run.Text);
     _snprintf(Args, sizeof(Args) - 1, "add 10.251.0.0 mask 255.255.0.0 %s if 1x", Gw);
-    Expect("route", Args, 1);
+    Expect("route", Args, 0);
+    RunTool("route", "delete 10.251.0.0");
 
     _snprintf(Args, sizeof(Args) - 1, "-p add 10.251.0.0 mask 255.255.0.0 %s", Gw);
     Expect("route", Args, 0);
+    ok(Has(" OK!"), "route -p add printed no OK: %.400s\n", s_Run.Text);
     _snprintf(Value, sizeof(Value) - 1, "10.251.0.0,255.255.0.0,%s,1", Gw);
     ok(PersistentValueExists(Value), "persistent value %s missing\n", Value);
     Expect("route", "print -4 10.251.*", 0);
     ok(Has("10.251.0.0"), "route -p add made no active route: %.600s\n", s_Run.Text);
 
     Expect("route", "delete 10.251.0.0", 0);
+    ok(Has(" OK!"), "route delete printed no OK: %.400s\n", s_Run.Text);
     ok(!PersistentValueExists(Value), "persistent value %s left after delete\n", Value);
     Expect("route", "print -4 10.251.*", 0);
     ok(!Has("10.251.0.0"), "route still listed after delete: %.600s\n", s_Run.Text);
 
-    Expect("route", "delete 10.251.0.0", 1);
+    Expect("route", "delete 10.251.0.0", 0);
+    ok(Has("The route deletion failed:"), "second delete: %.400s\n", s_Run.Text);
 }
 
 /* Best-effort removal of what an earlier, interrupted run may have left on a reused disk */

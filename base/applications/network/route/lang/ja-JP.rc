@@ -48,8 +48,8 @@ route add <target> [mask <mask>] <gw> [metric <m>]\n\
     > route DELETE 156.0.0.0    ... ルートを削除します\n\
     > route DELETE 156*         ... 156* に一致するすべてのルートを削除します\n"
 
-    IDS_ROUTE_ADD_ERROR "ルートの追加に失敗しました\n"
-    IDS_ROUTE_DEL_ERROR "ルートの削除に失敗しました\n"
+    IDS_ROUTE_ADD_ERROR "ルートの追加に失敗しました: "
+    IDS_ROUTE_DEL_ERROR "ルートの削除に失敗しました: "
     IDS_ROUTE_ENUM_ERROR "ルートの列挙に失敗しました\n"
     IDS_SEPARATOR "===========================================================================\n"
     IDS_INTERFACE_LIST "インターフェイス一覧\n"
@@ -68,5 +68,7 @@ route add <target> [mask <mask>] <gw> [metric <m>]\n\
     IDS_ROUTES6_HEADER " If メトリック ネットワーク宛先     ゲートウェイ\n"
     IDS_ROUTES6_ENTRY "%3lu %6lu %-24s %s\n"
     IDS_ROUTES6_LONG_ENTRY "%3lu %6lu %s\n                                    %s\n"
+    IDS_ROUTE_OK " OK!\n"
+    IDS_BAD_METRIC "route: bad metric value %s\n"
     IDS_ONLINK "リンク上"
 END

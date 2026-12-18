@@ -495,18 +495,10 @@ static void PrintRecord( const UCHAR *Reply, int Length, PCHAR Name, USHORT Type
                 for( n = 0; n < 5; n += 1 )
                     v[n] = ((ULONG)Reply[q + 4*n] << 24) | ((ULONG)Reply[q + 4*n + 1] << 16) |
                            ((ULONG)Reply[q + 4*n + 2] << 8) | Reply[q + 4*n + 3];
-                _tprintf( _T("%s
-	primary name server = %s
-	responsible mail addr = %s
-"), Name, A, B );
-                _tprintf( _T("	serial  = %lu
-	refresh = %lu (%lu secs)
-	retry   = %lu (%lu secs)
-"),
+                _tprintf( _T("%s\n\tprimary name server = %s\n\tresponsible mail addr = %s\n"), Name, A, B );
+                _tprintf( _T("\tserial  = %lu\n\trefresh = %lu (%lu secs)\n\tretry   = %lu (%lu secs)\n"),
                           v[0], v[1], v[1], v[2], v[2] );
-                _tprintf( _T("	expire  = %lu (%lu secs)
-	default TTL = %lu (%lu secs)
-"),
+                _tprintf( _T("\texpire  = %lu (%lu secs)\n\tdefault TTL = %lu (%lu secs)\n"),
                           v[3], v[3], v[4], v[4] );
             }
         }

@@ -1,0 +1,208 @@
+/*
+ * PROJECT:     ReactOS Application compatibility module
+ * LICENSE:     GPL-2.0-or-later (https://spdx.org/licenses/GPL-2.0-or-later)
+ * PURPOSE:     Query registered compatibility databases for a process match
+ * COPYRIGHT:   Copyright 2026 Leeway Open Software
+ */
+
+#include "ntndk.h"
+#include "strsafe.h"
+#include "apphelp.h"
+
+#include <winreg.h>
+
+#define MATCH_CUSTOM_HKLM L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Custom"
+#define MATCH_INSTALLEDSDB_HKLM L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\InstalledSDB"
+#define MATCH_CUSTOM_HKCU L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Custom"
+#define MATCH_INSTALLEDSDB_HKCU L"Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\InstalledSDB"
+
+#define MATCH_CACHE_ENTRIES 16
+#define MATCH_GUID_TEXT_LEN 39
+
+typedef struct _MATCH_CACHE_ENTRY
+{
+    WCHAR ImagePath[MAX_PATH];
+    BOOL Applies;
+    BOOL PerUser;
+} MATCH_CACHE_ENTRY, *PMATCH_CACHE_ENTRY;
+
+static MATCH_CACHE_ENTRY MatchCache[MATCH_CACHE_ENTRIES];
+static ULONG MatchCacheNext;
+
+static
+PCWSTR
+MatchBaseName(
+    PCWSTR ImagePath)
+{
+    PCWSTR p = ImagePath + wcslen(ImagePath);
+
+    while (p > ImagePath && p[-1] != L'\\' && p[-1] != L'/')
+        p--;
+    return p;
+}
+
+static
+BOOL
+MatchTokenElevated(
+    HANDLE Token)
+{
+    TOKEN_ELEVATION elevation;
+    DWORD length;
+
+    if (!GetTokenInformation(Token, TokenElevation, &elevation, sizeof(elevation), &length))
+        return FALSE;
+    return elevation.TokenIsElevated != 0;
+}
+
+/* Enumerate the database GUIDs registered for an exe name under one Custom
+   root. For each GUID, resolve the database path and let the callback decide. */
+static
+BOOL
+MatchEnumerateDatabases(
+    HKEY CustomRoot,
+    HKEY InstalledRoot,
+    PCWSTR ImagePath,
+    PCWSTR BaseName,
+    HANDLE Token,
+    BOOL PerUserDb)
+{
+    WCHAR subkeyName[MAX_PATH];
+    DWORD subkeyLength;
+    HKEY exeKey = NULL;
+    HKEY dbKey = NULL;
+    WCHAR guidText[MATCH_GUID_TEXT_LEN];
+    WCHAR valueName[MATCH_GUID_TEXT_LEN];
+    DWORD valueLength;
+    WCHAR databasePath[MAX_PATH];
+    DWORD pathLength;
+    DWORD type;
+    LONG status;
+    DWORD index;
+    BOOL matched = FALSE;
+
+    /* The registration writes Custom\<exename> with one value per database,
+       the value name being the database GUID. */
+    status = RegOpenKeyExW(CustomRoot, BaseName, 0, KEY_READ, &exeKey);
+    if (status != ERROR_SUCCESS)
+        return FALSE;
+
+    for (index = 0; !matched; index++)
+    {
+        valueLength = RTL_NUMBER_OF(valueName);
+        status = RegEnumValueW(exeKey, index, valueName, &valueLength, NULL, &type, NULL, NULL);
+        if (status != ERROR_SUCCESS)
+            break;
+
+        /* A GUID value names a database under InstalledSDB\{guid}. */
+        if (valueLength != MATCH_GUID_TEXT_LEN - 1)
+            continue;
+
+        StringCchCopyW(guidText, RTL_NUMBER_OF(guidText), valueName);
+
+        status = RegOpenKeyExW(InstalledRoot, guidText, 0, KEY_READ, &dbKey);
+        if (status != ERROR_SUCCESS)
+            continue;
+
+        pathLength = sizeof(databasePath);
+        status = RegQueryValueExW(dbKey, L"DatabasePath", NULL, NULL, (PBYTE)databasePath, &pathLength);
+        RegCloseKey(dbKey);
+        dbKey = NULL;
+        if (status != ERROR_SUCCESS || pathLength <= sizeof(WCHAR))
+            continue;
+
+        /* Per-user databases never apply to elevated processes. */
+        if (PerUserDb && MatchTokenElevated(Token))
+            continue;
+
+        {
+            HSDB hsdb = SdbInitDatabase(0, databasePath);
+            if (hsdb != NULL)
+            {
+                SDBQUERYRESULT result;
+
+                RtlZeroMemory(&result, sizeof(result));
+                if (SdbGetMatchingExe(hsdb, ImagePath, BaseName, NULL,
+                                      SDBGMEF_IGNORE_ENVIRONMENT, &result))
+                {
+                    matched = TRUE;
+                }
+                SdbReleaseDatabase(hsdb);
+            }
+        }
+    }
+
+    RegCloseKey(exeKey);
+    return matched;
+}
+
+/*
+ * Decide whether any registered compatibility database matches ImagePath for
+ * the process running as Token. Machine-scope databases (registered under
+ * HKLM) apply to any process; per-user databases (registered under HKCU) apply
+ * only when the token is not elevated. The result is cached per process.
+ */
+DWORD
+WINAPI
+ApphelpQueryRegisteredMatchEx(
+    _In_ PCWSTR ImagePath,
+    _In_ HANDLE Token,
+    _Out_ PBOOL Applies)
+{
+    PCWSTR baseName;
+    HANDLE processToken = NULL;
+    ULONG i;
+    BOOL applies = FALSE;
+
+    if (!ImagePath || !Applies)
+        return ERROR_INVALID_PARAMETER;
+    *Applies = FALSE;
+
+    if (Token == NULL)
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &processToken))
+            return GetLastError();
+        Token = processToken;
+    }
+
+    /* cache lookup */
+    for (i = 0; i < MATCH_CACHE_ENTRIES; i++)
+    {
+        if (MatchCache[i].ImagePath[0] != UNICODE_NULL &&
+            _wcsicmp(MatchCache[i].ImagePath, ImagePath) == 0)
+        {
+            *Applies = MatchCache[i].Applies;
+            if (processToken)
+                CloseHandle(processToken);
+            return ERROR_SUCCESS;
+        }
+    }
+
+    baseName = MatchBaseName(ImagePath);
+
+    if (!applies)
+        applies = MatchEnumerateDatabases(HKEY_LOCAL_MACHINE, HKEY_LOCAL_MACHINE,
+                                          ImagePath, baseName, Token, FALSE);
+    if (!applies)
+        applies = MatchEnumerateDatabases(HKEY_CURRENT_USER, HKEY_CURRENT_USER,
+                                          ImagePath, baseName, Token, TRUE);
+
+    /* cache store (round-robin) */
+    StringCchCopyW(MatchCache[MatchCacheNext].ImagePath,
+                   RTL_NUMBER_OF(MatchCache[MatchCacheNext].ImagePath), ImagePath);
+    MatchCache[MatchCacheNext].Applies = applies;
+    MatchCacheNext = (MatchCacheNext + 1) % MATCH_CACHE_ENTRIES;
+
+    if (processToken)
+        CloseHandle(processToken);
+    *Applies = applies;
+    return ERROR_SUCCESS;
+}
+
+DWORD
+WINAPI
+ApphelpQueryRegisteredMatch(
+    _In_ PCWSTR ImagePath,
+    _Out_ PBOOL Applies)
+{
+    return ApphelpQueryRegisteredMatchEx(ImagePath, NULL, Applies);
+}

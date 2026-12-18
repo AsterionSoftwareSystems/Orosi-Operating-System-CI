@@ -43,13 +43,25 @@ typedef struct _ADV_ENTRY
     LPWSTR From;        /* LocalAlloc: where an inherited entry comes from, when the object says */
 } ADV_ENTRY, *PADV_ENTRY;
 
+/* the pages of the Advanced box; the tabs show them in this order and the Share page only for a share */
+enum
+{
+    ADV_PAGE_PERMISSIONS,
+    ADV_PAGE_SHARE,
+    ADV_PAGE_AUDITING,
+    ADV_PAGE_EFFECTIVE,
+    ADV_PAGE_COUNT
+};
+
 typedef struct _ADV_DIALOG
 {
     PSECURITY_PAGE sp;
     LPSECURITYINFO psi;
     HWND hDlg;
     HWND hTab;
-    HWND hPages[3];
+    HWND hPages[ADV_PAGE_COUNT];
+    INT TabPages[ADV_PAGE_COUNT];   /* the page of each tab */
+    INT nTabs;
     HWND hList;
     HIMAGELIST hImages;
     PSI_ACCESS Access;
@@ -739,15 +751,15 @@ AdvOwnerRecurse(IN PADV_DIALOG ad)
 static BOOL
 AdvResetTree(IN PADV_DIALOG ad)
 {
-    return ad->hPages[0] != NULL &&
-           IsWindowVisible(GetDlgItem(ad->hPages[0], IDC_ADV_RESETTREE)) &&
-           IsDlgButtonChecked(ad->hPages[0], IDC_ADV_RESETTREE) == BST_CHECKED;
+    return ad->hPages[ADV_PAGE_PERMISSIONS] != NULL &&
+           IsWindowVisible(GetDlgItem(ad->hPages[ADV_PAGE_PERMISSIONS], IDC_ADV_RESETTREE)) &&
+           IsDlgButtonChecked(ad->hPages[ADV_PAGE_PERMISSIONS], IDC_ADV_RESETTREE) == BST_CHECKED;
 }
 
 static VOID
 AdvUpdateButtons(IN PADV_DIALOG ad)
 {
-    HWND hPage = ad->hPages[0];
+    HWND hPage = ad->hPages[ADV_PAGE_PERMISSIONS];
     INT Sel = AdvSelected(ad);
     BOOL Inherited = (Sel >= 0) && (ad->Entries[Sel].Ace->AceFlags & INHERITED_ACE);
     BOOL Editable = (Sel >= 0) && ad->CanEdit && !Inherited && AdvIsPlain(ad->Entries[Sel].Ace);
@@ -941,7 +953,7 @@ AdvApply(IN PADV_DIALOG ad)
         ad->Dirty = FALSE;
         ad->Changed = TRUE;
         if (ResetTree)
-            CheckDlgButton(ad->hPages[0], IDC_ADV_RESETTREE, BST_UNCHECKED);
+            CheckDlgButton(ad->hPages[ADV_PAGE_PERMISSIONS], IDC_ADV_RESETTREE, BST_UNCHECKED);
     }
 
     hRet = AdvLoad(ad);
@@ -1549,7 +1561,7 @@ PermissionsPageProc(IN HWND hDlg,
         case WM_INITDIALOG:
             ad = (PADV_DIALOG)lParam;
             SetWindowLongPtrW(hDlg, DWLP_USER, (LONG_PTR)ad);
-            ad->hPages[0] = hDlg;
+            ad->hPages[ADV_PAGE_PERMISSIONS] = hDlg;
             EnableThemeDialogTexture(hDlg, ETDT_ENABLETAB);
             ad->hList = GetDlgItem(hDlg, IDC_ADV_LIST);
             (void)ListView_SetExtendedListViewStyleEx(ad->hList,
@@ -2087,8 +2099,9 @@ EffectivePageProc(IN HWND hDlg,
 
 static VOID
 AdvShowPage(IN PADV_DIALOG ad,
-            IN INT Page)
+            IN INT Tab)
 {
+    INT Page = (Tab >= 0 && Tab < ad->nTabs) ? ad->TabPages[Tab] : -1;
     INT i;
 
     for (i = 0; i < (INT)ARRAYSIZE(ad->hPages); i++)
@@ -2128,11 +2141,11 @@ AdvKeyFilter(IN INT Code,
     }
     /* Alt+<mnemonic> of the Select a user link, while Effective Access shows */
     if (Code == MSGF_DIALOGBOX && ad != NULL && ad->hDlg != NULL && Msg->message == WM_SYSCHAR &&
-        ad->EffKey != 0 && EffLower((WCHAR)Msg->wParam) == ad->EffKey && ad->hPages[2] != NULL &&
-        IsWindowVisible(ad->hPages[2]) && (Msg->hwnd == ad->hDlg || IsChild(ad->hDlg, Msg->hwnd)))
+        ad->EffKey != 0 && EffLower((WCHAR)Msg->wParam) == ad->EffKey && ad->hPages[ADV_PAGE_EFFECTIVE] != NULL &&
+        IsWindowVisible(ad->hPages[ADV_PAGE_EFFECTIVE]) && (Msg->hwnd == ad->hDlg || IsChild(ad->hDlg, Msg->hwnd)))
     {
-        SetFocus(GetDlgItem(ad->hPages[2], IDC_EFF_SELECT));
-        EffPick(ad, ad->hPages[2]);
+        SetFocus(GetDlgItem(ad->hPages[ADV_PAGE_EFFECTIVE], IDC_EFF_SELECT));
+        EffPick(ad, ad->hPages[ADV_PAGE_EFFECTIVE]);
         return TRUE;
     }
     return CallNextHookEx(AdvKeyHook, Code, wParam, lParam);
@@ -2231,7 +2244,8 @@ AdvancedDlgProc(IN HWND hDlg,
     {
         case WM_INITDIALOG:
         {
-            static const UINT Tabs[] = { IDS_ADV_TAB_PERMISSIONS, IDS_ADV_TAB_AUDITING, IDS_ADV_TAB_EFFECTIVE };
+            static const UINT TabText[ADV_PAGE_COUNT] = { IDS_ADV_TAB_PERMISSIONS, 0, IDS_ADV_TAB_AUDITING,
+                                                          IDS_ADV_TAB_EFFECTIVE };
             WCHAR Text[128];
             LPWSTR Caption = NULL;
             LPCWSTR Name, Leaf;
@@ -2255,17 +2269,21 @@ AdvancedDlgProc(IN HWND hDlg,
 
             ZeroMemory(&tci, sizeof(tci));
             tci.mask = TCIF_TEXT;
-            for (i = 0; i < (INT)ARRAYSIZE(Tabs); i++)
+            ad->nTabs = 0;
+            for (i = 0; i < ADV_PAGE_COUNT; i++)
             {
-                tci.pszText = AdvLoadString(Tabs[i], Text, ARRAYSIZE(Text));
-                TabCtrl_InsertItem(ad->hTab, i, &tci);
+                if (TabText[i] == 0)
+                    continue;
+                tci.pszText = AdvLoadString(TabText[i], Text, ARRAYSIZE(Text));
+                TabCtrl_InsertItem(ad->hTab, ad->nTabs, &tci);
+                ad->TabPages[ad->nTabs++] = i;
             }
 
             CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_PERMISSIONS), hDlg,
                                PermissionsPageProc, (LPARAM)ad);
-            ad->hPages[1] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_STUB), hDlg,
+            ad->hPages[ADV_PAGE_AUDITING] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_STUB), hDlg,
                                                StubPageProc, IDS_ADV_AUDIT_STUB);
-            ad->hPages[2] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_EFFECTIVE), hDlg,
+            ad->hPages[ADV_PAGE_EFFECTIVE] = CreateDialogParamW(hDllInstance, MAKEINTRESOURCEW(IDD_ADV_EFFECTIVE), hDlg,
                                                EffectivePageProc, (LPARAM)ad);
             if (!ad->sp->ReadOnly)
                 AdvHideNameRow(ad);

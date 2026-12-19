@@ -638,10 +638,11 @@ ApphelpCacheAccessCheck(VOID)
     return STATUS_SUCCESS;
 }
 
-/* Flushing the cache is for administrators, as on Windows, or a service-like context */
+/* Modifying the cache (remove, flush, dump) needs the TCB privilege or an
+   administrator; plain lookups stay open to any caller, as on Windows. */
 static
 NTSTATUS
-ApphelpCacheFlushAccessCheck(VOID)
+ApphelpCacheModifyAccessCheck(VOID)
 {
     SECURITY_SUBJECT_CONTEXT SubjectContext;
     BOOLEAN Allowed;
@@ -793,9 +794,13 @@ NtApphelpCacheControl(
             break;
         case ApphelpCacheServiceRemove:
             DPRINT("SHIMS: NtApphelpCacheControl( ApphelpCacheServiceRemove )\n");
-            Status = ApphelpValidateData(ServiceData, &ImageName, &Handle);
+            Status = ApphelpCacheModifyAccessCheck();
             if (NT_SUCCESS(Status))
-                Status = ApphelpCacheRemoveEntry(&ImageName);
+            {
+                Status = ApphelpValidateData(ServiceData, &ImageName, &Handle);
+                if (NT_SUCCESS(Status))
+                    Status = ApphelpCacheRemoveEntry(&ImageName);
+            }
             break;
         case ApphelpCacheServiceUpdate:
             DPRINT("SHIMS: NtApphelpCacheControl( ApphelpCacheServiceUpdate )\n");
@@ -808,12 +813,14 @@ NtApphelpCacheControl(
             }
             break;
         case ApphelpCacheServiceFlush:
-            Status = ApphelpCacheFlushAccessCheck();
+            Status = ApphelpCacheModifyAccessCheck();
             if (NT_SUCCESS(Status))
                 Status = ApphelpCacheFlush();
             break;
         case ApphelpCacheServiceDump:
-            Status = ApphelpCacheDump();
+            Status = ApphelpCacheModifyAccessCheck();
+            if (NT_SUCCESS(Status))
+                Status = ApphelpCacheDump();
             break;
         default:
             DPRINT1("SHIMS: NtApphelpCacheControl( Invalid service requested )\n");

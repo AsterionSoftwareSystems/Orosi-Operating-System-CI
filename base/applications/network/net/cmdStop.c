@@ -148,7 +148,38 @@ AskContinue(VOID)
         return 1;
     if (szAnswer[0] == L'n' || szAnswer[0] == L'N' || szAnswer[0] == L'\n' || szAnswer[0] == L'\0')
         return 0;
+    ConPuts(StdOut, L"\n");
     return -1;
+}
+
+/* The "dependent services" notice: the message text carries literal \n sequences */
+static VOID
+PrintDependentsHeader(PCWSTR pszDisplay)
+{
+    PWSTR pBuf = NULL, p, q;
+    DWORD_PTR Args[1];
+
+    Args[0] = (DWORD_PTR)pszDisplay;
+    if (!FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_HMODULE |
+                        FORMAT_MESSAGE_ARGUMENT_ARRAY, hModuleNetMsg, NET_MSG_SVC_DEPENDENTS,
+                        LANG_USER_DEFAULT, (PWSTR)&pBuf, 0, (va_list *)Args) || pBuf == NULL)
+        return;
+
+    for (p = q = pBuf; *p; p++)
+    {
+        if (p[0] == L'\\' && p[1] == L'n')
+        {
+            *q++ = L'\n';
+            p++;
+        }
+        else
+            *q++ = *p;
+    }
+    *q = UNICODE_NULL;
+    while (q > pBuf && (q[-1] == L'\n' || q[-1] == L'\r'))
+        *--q = UNICODE_NULL;
+    ConPrintf(StdOut, L"%s\n\n", pBuf);
+    LocalFree(pBuf);
 }
 
 INT cmdStop(INT argc, WCHAR **argv)
@@ -160,6 +191,7 @@ INT cmdStop(INT argc, WCHAR **argv)
     PCWSTR pszName = NULL;
     WCHAR szDisplay[256];
     INT nRet = 0, nAns;
+    SERVICE_STATUS svcStatus;
 
     for (i = 2; i < (DWORD)argc; i++)
     {
@@ -211,6 +243,17 @@ INT cmdStop(INT argc, WCHAR **argv)
     }
     NetSvcDisplayName(hService, pszName, szDisplay, ARRAYSIZE(szDisplay));
 
+    /* A stopped service, or one that does not accept stop, is refused before any dependents are listed */
+    if (QueryServiceStatus(hService, &svcStatus))
+    {
+        if (svcStatus.dwCurrentState == SERVICE_STOPPED)
+            nRet = NetSvcError(ERROR_SERVICE_NOT_ACTIVE, szDisplay);
+        else if (!(svcStatus.dwControlsAccepted & SERVICE_ACCEPT_STOP))
+            nRet = NetSvcError(ERROR_INVALID_SERVICE_CONTROL, szDisplay);
+        if (nRet != 0)
+            goto done;
+    }
+
     /* Active dependents: list them, then ask (or honour /y and /n) */
     if (!EnumDependentServicesW(hService, SERVICE_ACTIVE, NULL, 0, &cb, &cDep) &&
         GetLastError() == ERROR_MORE_DATA && cb != 0)
@@ -222,9 +265,7 @@ INT cmdStop(INT argc, WCHAR **argv)
 
     if (cDep != 0 && pDep != NULL)
     {
-        ConMsgPrintf(StdOut, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, NET_MSG_SVC_DEPENDENTS,
-                     LANG_USER_DEFAULT, szDisplay);
-        ConPuts(StdOut, L"\n\n");
+        PrintDependentsHeader(szDisplay);
         for (i = 0; i < cDep; i++)
             ConPrintf(StdOut, L"   %s\n", pDep[i].lpDisplayName);
         ConPuts(StdOut, L"\n");

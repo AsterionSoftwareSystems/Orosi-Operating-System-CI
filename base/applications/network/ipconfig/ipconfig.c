@@ -776,6 +776,8 @@ PrintDnsSuffixSearchList(PIP_ADAPTER_ADDRESSES pList, PCSTR pszPrimary, PCSTR ps
         ConResPrintf(StdOut, i ? IDS_EMPTYLINE : IDS_DNSSUFFIXLIST, Entries[i]);
 }
 
+static BOOL g_AllCompartments = FALSE;
+
 VOID
 ShowInfo(
     BOOL bShowHeader,
@@ -858,6 +860,11 @@ ShowInfo(
 
     if (bShowHeader)
         ConResPrintf(StdOut, IDS_HEADER);
+
+    if (g_AllCompartments)
+        ConPrintf(StdOut, L"\n%s\nNetwork Information for Compartment 1 (ACTIVE)\n%s\n",
+                  L"==============================================================================",
+                  L"==============================================================================");
 
     if (bAll)
     {
@@ -1721,6 +1728,16 @@ int wmain(int argc, wchar_t *argv[])
 
     hInstance = GetModuleHandle(NULL);
     ProcessHeap = GetProcessHeap();
+
+    /* /allcompartments only widens the display to every compartment; the rest of the line is parsed as usual. */
+    if ((argc > 1) && (argv[1][0] == L'/' || argv[1][0] == L'-') &&
+        !_wcsicmp(&argv[1][1], L"ALLCOMPARTMENTS"))
+    {
+        g_AllCompartments = TRUE;
+        argv[1] = argv[0];
+        argv++;
+        argc--;
+    }
 
     /* Parse command line for options we have been given. */
     if ((argc > 1) && (argv[1][0] == L'/' || argv[1][0] == L'-'))

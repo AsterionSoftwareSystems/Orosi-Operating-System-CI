@@ -1088,6 +1088,10 @@ State.DefaultServerScope = 0;
                     NoMoreOptions = TRUE;
                     Interactive = TRUE;
                 }
+                else if( argv[i][0] == '-' )
+                {
+                    _tprintf( _T("*** Invalid option: %s\n"), &argv[i][1] );
+                }
                 else
                 {
                     /* Grab the address to resolve. No more options accepted

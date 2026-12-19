@@ -35,6 +35,8 @@ typedef struct _CHANNEL
     LIST_ENTRY ListEntry;
     PLOGFILE LogFile;
     BOOLEAN Enabled;
+    UCHAR Level;                /* publishing Level; 0 = no limit */
+    ULONGLONG Keywords;         /* publishing Keywords; 0 = no limit */
     WCHAR Name[ANYSIZE_ARRAY];
 } CHANNEL, *PCHANNEL;
 
@@ -263,6 +265,27 @@ RegDword(HKEY Key, PCWSTR Value, DWORD Default)
     return Data;
 }
 
+static ULONGLONG
+RegQword(HKEY Key, PCWSTR Value)
+{
+    ULONGLONG Data;
+    DWORD Length = sizeof(Data);
+
+    if (RegGetValueW(Key, NULL, Value, RRF_RT_REG_QWORD, NULL, &Data, &Length) != ERROR_SUCCESS)
+        return 0;
+    return Data;
+}
+
+/* The Level and Keywords wevtutil sl sets: events above the level or outside the keywords are not stored */
+static VOID
+ChannelLoadFilter(PCHANNEL Channel, HKEY Key)
+{
+    DWORD Level = RegDword(Key, L"Level", 0);
+
+    Channel->Level = Level > 255 ? 255 : (UCHAR)Level;
+    Channel->Keywords = RegQword(Key, L"Keywords");
+}
+
 static PCHANNEL
 ChannelFind(PCWSTR Name)
 {
@@ -304,6 +327,7 @@ ChannelLoadChannels(HKEY WinevtKey)
         if (Channel)
         {
             Channel->Enabled = RegDword(Key, L"Enabled", 0) != 0;
+            ChannelLoadFilter(Channel, Key);
         }
         else if ((Type == CHANNEL_TYPE_ADMIN || Type == CHANNEL_TYPE_OPERATIONAL) &&
                  !LogfListItemByName(Name) &&      /* a classic log keeps its classic backing */
@@ -323,6 +347,7 @@ ChannelLoadChannels(HKEY WinevtKey)
                 if (NT_SUCCESS(Status))
                 {
                     Channel->Enabled = RegDword(Key, L"Enabled", 0) != 0;
+                    ChannelLoadFilter(Channel, Key);
                     InsertTailList(&ChannelListHead, &Channel->ListEntry);
                     DPRINT("Hosting channel %S (%S)\n", Name, Path);
                 }
@@ -579,6 +604,12 @@ ChannelEventCallback(PEVENT_RECORD Event)
             if (Ref->Value == Descriptor->Channel && Ref->LogFile &&
                 (!Ref->Channel || Ref->Channel->Enabled))
             {
+                PCHANNEL Channel = Ref->Channel;
+
+                /* level 0 and keyword 0 events always pass, as on Windows */
+                if (Channel && ((Channel->Level && Descriptor->Level > Channel->Level) ||
+                                (Channel->Keywords && Descriptor->Keyword && !(Descriptor->Keyword & Channel->Keywords))))
+                    continue;
                 Target = Ref->LogFile;
                 break;
             }

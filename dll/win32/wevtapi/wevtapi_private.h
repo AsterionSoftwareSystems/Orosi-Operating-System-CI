@@ -121,6 +121,11 @@ struct evt_channel_config
     BOOL enabled;
     BOOL auto_backup;            /* AutoBackupLogFiles: archive the log when full */
     BOOL enabled_dirty;
+    WCHAR *file;                 /* pending LogFilePath, saved as File */
+    WCHAR *access;               /* pending SDDL, saved as CustomSD (classic) or ChannelAccess */
+    DWORD isolation;
+    BOOL isolation_set;
+    BOOL classic_enabled_set;    /* Enabled on a classic log: refused at save, as on Win11 */
 };
 
 /* query.c: parsed structured query (XPath subset) */

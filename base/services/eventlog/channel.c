@@ -308,7 +308,7 @@ ChannelLoadChannels(HKEY WinevtKey)
         else if ((Type == CHANNEL_TYPE_ADMIN || Type == CHANNEL_TYPE_OPERATIONAL) &&
                  !LogfListItemByName(Name) &&      /* a classic log keeps its classic backing */
                  EvtChannelNameIsHostable(Name) &&
-                 EvtChannelFilePath(Name, Path, ARRAYSIZE(Path)))
+                 EvtChannelConfiguredFilePath(Key, Name, Path, ARRAYSIZE(Path)))
         {
             Channel = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
                                 FIELD_OFFSET(CHANNEL, Name[wcslen(Name) + 1]));

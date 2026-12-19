@@ -623,6 +623,7 @@ struct xnode
     struct xnode *next;
     WCHAR *text;                 /* character content */
     SIZE_T text_len;
+    BOOL empty;                  /* closed with the empty-element token: rendered as <x/> */
 };
 
 struct bxml_value
@@ -957,6 +958,7 @@ static struct xnode *parse_element(struct bxml *b, BYTE token, DWORD *pos, DWORD
     t = b->chunk[(*pos)++];
     if (t == 0x03)                                      /* close empty element */
     {
+        n->empty = TRUE;
         b->depth--;
         return n;
     }
@@ -1339,7 +1341,87 @@ BOOL EvtxChunkNextRecord(const BYTE *c, DWORD end, DWORD *off, DWORD *size, ULON
     return TRUE;
 }
 
-EVENTLOGRECORD *EvtxDecodeRecord(const BYTE *c, DWORD end, DWORD off, PWSTR *channel)
+struct xbuf
+{
+    WCHAR *s;
+    SIZE_T len, cap;
+    BOOL error;
+};
+
+static void xb_put(struct xbuf *x, const WCHAR *s, SIZE_T n)
+{
+    WCHAR *grown;
+    SIZE_T cap;
+
+    if (x->error) return;
+    if (x->len + n + 1 > x->cap)
+    {
+        cap = x->cap ? x->cap : 512;
+        while (cap < x->len + n + 1) cap *= 2;
+        if (cap > EVTX_MAX_TEXT || !(grown = heap_realloc(x->s, cap * sizeof(WCHAR))))
+        {
+            x->error = TRUE;
+            return;
+        }
+        x->s = grown;
+        x->cap = cap;
+    }
+    memcpy(x->s + x->len, s, n * sizeof(WCHAR));
+    x->len += n;
+    x->s[x->len] = 0;
+}
+
+static void xb_str(struct xbuf *x, const WCHAR *s)
+{
+    if (s) xb_put(x, s, lstrlenW(s));
+}
+
+static void xb_escaped(struct xbuf *x, const WCHAR *s, SIZE_T n, BOOL attribute)
+{
+    SIZE_T i, run = 0;
+
+    for (i = 0; i < n; i++)
+    {
+        const WCHAR *entity = s[i] == '&' ? L"&amp;" : s[i] == '<' ? L"&lt;" : s[i] == '>' ? L"&gt;" :
+                              (attribute && s[i] == '\'') ? L"&apos;" : NULL;
+        if (!entity) continue;
+        xb_put(x, s + run, i - run);
+        xb_str(x, entity);
+        run = i + 1;
+    }
+    xb_put(x, s + run, n - run);
+}
+
+/* An element as Win11 renders stored events: single-quoted attributes, <x/> only for elements closed empty */
+static void tree_xml(struct xbuf *x, const struct xnode *n)
+{
+    const struct xnode *a, *c;
+
+    xb_str(x, L"<");
+    xb_str(x, n->name);
+    for (a = n->attrs; a; a = a->next)
+    {
+        xb_str(x, L" ");
+        xb_str(x, a->name);
+        xb_str(x, L"='");
+        if (a->text) xb_escaped(x, a->text, a->text_len, TRUE);
+        xb_str(x, L"'");
+    }
+    if (n->empty && !n->text_len && !n->children)
+    {
+        xb_str(x, L"/>");
+        return;
+    }
+    xb_str(x, L">");
+    if (n->text) xb_escaped(x, n->text, n->text_len, FALSE);
+    for (c = n->children; c; c = c->next)
+        if (c->name) tree_xml(x, c);
+    xb_str(x, L"</");
+    xb_str(x, n->name);
+    xb_str(x, L">");
+}
+
+EVENTLOGRECORD *EvtxDecodeRecordXml(const BYTE *c, DWORD end, DWORD off, PWSTR *channel, PWSTR *xml)
 {
     struct bxml b = { c, end };
     struct xnode root = { 0 };
@@ -1348,15 +1430,28 @@ EVENTLOGRECORD *EvtxDecodeRecord(const BYTE *c, DWORD end, DWORD off, PWSTR *cha
     DWORD size, pos = off + 24;
 
     *channel = NULL;
+    if (xml) *xml = NULL;
     if (!record_framed(c, end, off, &size))
         return NULL;
     parse_fragment(&b, &pos, off + size - 4, NULL, 0, &root, FALSE);
     for (event = root.children; event && (!event->name || lstrcmpW(event->name, L"Event")); event = event->next) ;
     if (!b.error && event)
         r = record_from_tree(event, get64(c + off + 16), get64(c + off + 8), channel);
+    if (r && xml)
+    {
+        struct xbuf x = { 0 };
+        tree_xml(&x, event);
+        if (x.error) heap_free(x.s);
+        else *xml = x.s;
+    }
     free_tree(root.children);
     heap_free(root.text);
     return r;
+}
+
+EVENTLOGRECORD *EvtxDecodeRecord(const BYTE *c, DWORD end, DWORD off, PWSTR *channel)
+{
+    return EvtxDecodeRecordXml(c, end, off, channel, NULL);
 }
 
 

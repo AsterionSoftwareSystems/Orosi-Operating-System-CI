@@ -42,7 +42,11 @@ extern "C" {
 #define BCDE_LIBRARY_PATH               0x12000002
 #define BCDE_LIBRARY_DESCRIPTION        0x12000004
 #define BCDE_LIBRARY_LOADOPTIONS        0x12000030
+#define BCDE_LIBRARY_DEBUGGER_ENABLED   0x16000010  /* bootdebug: boot debugger enabled */
+#define BCDE_LIBRARY_EMS_ENABLED        0x16000020  /* bootems: boot EMS enabled */
 #define BCDE_BOOTMGR_DISPLAYORDER       0x24000001
+#define BCDE_BOOTMGR_BOOTSEQUENCE       0x24000002  /* bootsequence: one-time boot order */
+#define BCDE_BOOTMGR_TOOLSDISPLAYORDER  0x24000010  /* toolsdisplayorder: tools menu order */
 #define BCDE_BOOTMGR_DEFAULT            0x23000003
 #define BCDE_BOOTMGR_TIMEOUT            0x25000004
 #define BCDE_OSLOADER_OSDEVICE          0x21000001
@@ -56,6 +60,7 @@ extern "C" {
 #define BCDE_OSLOADER_BOOTLOG           0x26000090
 #define BCDE_OSLOADER_SOS               0x26000091
 #define BCDE_OSLOADER_DEBUG             0x260000a0
+#define BCDE_OSLOADER_EMS_ENABLED       0x260000b0  /* ems: kernel EMS enabled */
 #define BCDE_OSLOADER_MAXMEM            0x25000052  /* truncatememory: /MAXMEM= in MiB */
 #define BCDE_OSLOADER_PCILOCK           0x26000080  /* usefirmwarepcisettings: /PCILOCK */
 #define BCDE_LIBRARY_DEBUGGER_TYPE      0x15000011  /* 0 serial, 1 1394, 2 USB, 3 net (from /DEBUGPORT=) */

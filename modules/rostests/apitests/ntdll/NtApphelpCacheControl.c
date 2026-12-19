@@ -20,7 +20,7 @@ enum ServiceCommands
 static NTSTATUS (NTAPI *pNtApphelpCacheControl)(APPHELPCACHESERVICECLASS, PAPPHELP_CACHE_SERVICE_LOOKUP);
 
 /* Modifying the cache needs the TCB privilege or an administrator; plain lookups
-   stay open to any caller. The expectations below follow the caller\s rights.
+   stay open to any caller. The expectations below follow the caller's rights.
    "Administrator" means an enabled membership: a filtered (non-elevated)
    admin token has the group deny-only and fails closed, as the kernel checks. */
 static BOOLEAN CurrentProcessMayModifyCache(VOID)
@@ -30,7 +30,6 @@ static BOOLEAN CurrentProcessMayModifyCache(VOID)
     BOOLEAN MayModify = FALSE;
     HANDLE Token;
     PRIVILEGE_SET Privileges = { 0 };
-    PRIVILEGE_AND_ATTRIBUTES PrivilegeArray[1];
     BOOL Result;
 
     if (AllocateAndInitializeSid(&NtAuthority, 2,
@@ -46,14 +45,10 @@ static BOOLEAN CurrentProcessMayModifyCache(VOID)
     }
     if (!MayModify && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
     {
-        LUID Luid;
-        if (LookupPrivilegeValueW(NULL, SE_TCB_NAME, &Luid))
+        Privileges.PrivilegeCount = 1;
+        Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        if (LookupPrivilegeValue(NULL, SE_TCB_NAME, &Privileges.Privileges[0].Luid))
         {
-            Privileges.PrivilegeCount = 1;
-            Privileges.Control = 0;
-            PrivilegeArray[0].Luid = Luid;
-            PrivilegeArray[0].Attributes = SE_PRIVILEGE_ENABLED;
-            Privileges.Privilege = PrivilegeArray;
             if (PrivilegeCheck(Token, &Privileges, &Result))
                 MayModify = (BOOLEAN)Result;
         }
@@ -205,7 +200,7 @@ static void RunApphelpCacheControlTests(SC_HANDLE service_handle)
        entire observable surface. */
     if (!CurrentProcessMayModifyCache())
     {
-        skip("adding cache entries needs the TCB privilege or an administrator\n\");
+        skip("adding cache entries needs the TCB privilege or an administrator\n");
         if (Result)
         {
             RtlFreeHeap(RtlGetProcessHeap(), 0, ntPath.Buffer);

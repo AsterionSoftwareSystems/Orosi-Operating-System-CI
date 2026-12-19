@@ -144,8 +144,7 @@ StartOneService(INT argc, WCHAR **argv)
         goto done;
     }
     ConMsgPrintf(StdOut, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3524, LANG_USER_DEFAULT, szDisplay);
-    ConPuts(StdOut, L"
-");
+    ConPuts(StdOut, L"\n");
 
 done:
     if (lpArgVectors != NULL)

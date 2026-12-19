@@ -92,6 +92,7 @@ typedef struct _ADV_DIALOG
     BOOL CanEdit;
     BOOL CanAudit;      /* the object offers its SACL and it could be read */
     BOOL OwnerDirty;
+    BOOL ReadDenied;    /* the security could not be read: only the owner can be changed */
     BOOL Changed;       /* something was written: the page reloads */
     WCHAR EffKey;       /* the Select a user mnemonic, lower case: a SysLink shows no & prefix */
     PSID EffSid;
@@ -810,6 +811,11 @@ AdvShowOwner(IN PADV_DIALOG ad)
     {
         Text = ad->OwnerName;
     }
+    else if (ad->ReadDenied)
+    {
+        AdvLoadString(IDS_ADV_OWNER_UNREADABLE, None, ARRAYSIZE(None));
+        Text = None;
+    }
     else
     {
         WCHAR Format[64];
@@ -892,6 +898,7 @@ AdvUpdateButtons(IN PADV_LIST l)
     EnableWindow(GetDlgItem(hPage, IDC_ADV_RESETTREE), CanChange);
     EnableWindow(GetDlgItem(ad->hDlg, IDC_ADV_APPLY),
                  (ad->CanEdit && (ad->Perm.Dirty || ad->OwnerDirty || AdvResetTree(&ad->Perm))) ||
+                 (ad->ReadDenied && ad->OwnerDirty) ||
                  (ad->CanAudit && (ad->Audit.Dirty || AdvResetTree(&ad->Audit))));
 
     /* a button that just went grey (Apply after applying, Remove after removing) leaves no focus,
@@ -1123,7 +1130,20 @@ AdvApply(IN PADV_DIALOG ad)
         return FALSE;
 
     hRet = AdvLoad(ad);
-    if (FAILED(hRet))
+    if (ad->ReadDenied)
+    {
+        if (FAILED(hRet))
+        {
+            /* the new owner is not us (or the object still refuses READ_CONTROL): Windows asks to reopen */
+            AdvReportError(ad->hDlg, IDS_ADV_TAKEOWN_REOPEN, hRet);
+            AdvUpdateButtons(&ad->Perm);
+            return TRUE;
+        }
+        /* we own it now: the owner's implicit READ_CONTROL and WRITE_DAC make the permissions editable */
+        ad->ReadDenied = FALSE;
+        ad->CanEdit = !(ad->sp->ObjectInfo.dwFlags & SI_READONLY);
+    }
+    else if (FAILED(hRet))
     {
         /* written, but not readable any more (the owner or our own read access went away):
            a later Apply from the old list would overwrite what the object holds now */
@@ -1809,6 +1829,15 @@ AclPageProc(IN HWND hDlg,
                 if (Hdr->code == LVN_ITEMCHANGED)
                 {
                     AdvUpdateButtons(l);
+                }
+                else if (Hdr->code == LVN_GETEMPTYMARKUP && l->ad->ReadDenied)
+                {
+                    NMLVEMPTYMARKUP *Markup = (NMLVEMPTYMARKUP *)lParam;
+
+                    AdvLoadString(IDS_READ_DENIED, Markup->szMarkup, ARRAYSIZE(Markup->szMarkup));
+                    Markup->dwFlags = 0;
+                    SetWindowLongPtr(hDlg, DWLP_MSGRESULT, TRUE);
+                    return TRUE;
                 }
                 else if (Hdr->code == NM_DBLCLK && AdvSelected(l) >= 0)
                 {
@@ -2932,7 +2961,13 @@ ShowAdvancedSecurityInContext(IN PSECURITY_PAGE sp)
         ad.nInherit = 0;
 
     hRet = AdvLoad(&ad);
-    if (FAILED(hRet))
+    if (hRet == E_ACCESSDENIED)
+    {
+        /* no READ_CONTROL: open with no entries, only the owner can be changed (SeTakeOwnership) */
+        ad.ReadDenied = TRUE;
+        ad.CanEdit = FALSE;
+    }
+    else if (FAILED(hRet))
     {
         AdvReportError(sp->hWnd, IDS_APPLY_FAILED, hRet);
         AdvFreeList(&ad.Perm);

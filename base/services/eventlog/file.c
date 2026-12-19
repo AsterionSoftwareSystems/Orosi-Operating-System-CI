@@ -465,6 +465,8 @@ LogfClose(PLOGFILE LogFile,
     ElfCloseFile(&LogFile->LogFile);
     NtClose(LogFile->FileHandle);
     LogfpFree(LogFile->LogName, 0, 0);
+    if (LogFile->Sd)
+        LocalFree(LogFile->Sd);
 
     RtlDeleteResource(&LogFile->Lock);
 

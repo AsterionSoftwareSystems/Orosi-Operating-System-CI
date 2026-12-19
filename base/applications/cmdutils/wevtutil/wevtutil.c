@@ -27,6 +27,8 @@
 /* Defaults from the Windows "Eventlog Key" documentation */
 #define CLASSIC_SDDL L"O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x7;;;SO)(A;;0x3;;;IU)(A;;0x3;;;SU)(A;;0x3;;;S-1-5-3)(A;;0x3;;;S-1-5-33)(A;;0x1;;;S-1-5-32-573)"
 #define SECURITY_SDDL L"O:BAG:SYD:(A;;0xf0005;;;SY)(A;;0x5;;;BA)(A;;0x1;;;S-1-5-32-573)"
+#define SYSTEM_SDDL L"O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x3;;;BO)(A;;0x5;;;SO)(A;;0x1;;;IU)(A;;0x3;;;SU)" \
+                    L"(A;;0x1;;;S-1-5-3)(A;;0x2;;;S-1-5-33)(A;;0x1;;;S-1-5-32-573)"
 
 #define MAX_TEXT_FILE           (16 * 1024 * 1024)
 #define MAX_POSITIONAL          2
@@ -815,7 +817,8 @@ static VOID GetChannelAccess(PCWSTR Name, PWSTR Buffer, SIZE_T Count)
     {
         return;
     }
-    StringCchCopyW(Buffer, Count, _wcsicmp(Name, L"Security") ? CLASSIC_SDDL : SECURITY_SDDL);
+    StringCchCopyW(Buffer, Count, !_wcsicmp(Name, L"Security") ? SECURITY_SDDL :
+                                  !_wcsicmp(Name, L"System") ? SYSTEM_SDDL : CLASSIC_SDDL);
 }
 
 static DWORD CmdGetLog(int ArgCount, PWSTR *Args)

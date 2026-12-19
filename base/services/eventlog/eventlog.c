@@ -13,6 +13,7 @@
 #include "eventlog.h"
 #include <stdio.h>
 #include <netevent.h>
+#include <sddl.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -296,6 +297,38 @@ ServiceMain(DWORD argc,
 }
 
 
+/* Win11 26100 CustomSD of the classic logs; a log without one gets the Application set */
+PCWSTR
+ElfDefaultLogSecurity(PCWSTR LogName)
+{
+    if (LogName && !_wcsicmp(LogName, L"System"))
+        return L"O:BAG:SYD:(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x3;;;BO)(A;;0x5;;;SO)(A;;0x1;;;IU)(A;;0x3;;;SU)"
+               L"(A;;0x1;;;S-1-5-3)(A;;0x2;;;S-1-5-33)(A;;0x1;;;S-1-5-32-573)";
+    if (LogName && !_wcsicmp(LogName, L"Security"))
+        return L"O:BAG:SYD:(A;;0xf0005;;;SY)(A;;0x5;;;BA)(A;;0x1;;;S-1-5-32-573)";
+    return L"O:BAG:SYD:(A;;0x2;;;S-1-15-2-1)"
+           L"(A;;0x2;;;S-1-15-3-1024-3153509613-960666767-3724611135-2725662640-12138253-543910227-1950414635-4190290187)"
+           L"(A;;0xf0007;;;SY)(A;;0x7;;;BA)(A;;0x7;;;SO)(A;;0x3;;;IU)(A;;0x3;;;SU)(A;;0x3;;;S-1-5-3)(A;;0x3;;;S-1-5-33)"
+           L"(A;;0x1;;;S-1-5-32-573)";
+}
+
+/* The log's CustomSD if it parses; otherwise the default, written back so tools show what is enforced */
+static VOID
+ElfLoadLogSecurity(HKEY hKey, PLOGFILE LogFile)
+{
+    WCHAR Sddl[1024];
+    DWORD Size = sizeof(Sddl);
+    PCWSTR Default = ElfDefaultLogSecurity(LogFile->LogName);
+
+    if (RegGetValueW(hKey, NULL, L"CustomSD", RRF_RT_REG_SZ, NULL, Sddl, &Size) == ERROR_SUCCESS &&
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &LogFile->Sd, NULL))
+        return;
+    LogFile->Sd = NULL;
+    RegSetValueExW(hKey, L"CustomSD", 0, REG_SZ, (LPBYTE)Default, (DWORD)(wcslen(Default) + 1) * sizeof(WCHAR));
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(Default, SDDL_REVISION_1, &LogFile->Sd, NULL))
+        LogFile->Sd = NULL;
+}
+
 static PLOGFILE
 LoadLogFile(HKEY hKey, PWSTR LogName)
 {
@@ -430,13 +463,16 @@ LoadLogFile(HKEY hKey, PWSTR LogName)
                                 sizeof(ulRetention));
     }
 
-    // TODO: Add, or use, default values for "AutoBackupLogFiles" (REG_DWORD)
-    // and "CustomSD" (REG_SZ).
+    // TODO: Add, or use, default values for "AutoBackupLogFiles" (REG_DWORD).
 
     Status = LogfCreate(&pLogf, LogName, &FileName, ulMaxSize, ulRetention, TRUE, FALSE);
     if (!NT_SUCCESS(Status))
     {
         DPRINT1("Failed to create %S! (Status %08lx)\n", Expanded, Status);
+    }
+    else
+    {
+        ElfLoadLogSecurity(hKey, pLogf);
     }
 
     HeapFree(GetProcessHeap(), 0, Expanded);

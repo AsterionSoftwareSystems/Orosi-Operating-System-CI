@@ -11,6 +11,7 @@
 /* INCLUDES *****************************************************************/
 
 #include "eventlog.h"
+#include <sddl.h>
 
 #define NDEBUG
 #include <debug.h>
@@ -201,13 +202,56 @@ ElfCheckSecurityLogAccess(PLOGFILE LogFile, BOOLEAN Write)
     return ElfClientMayAccessSecurity(FALSE) ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
 }
 
-/* Clearing: Security as above; other logs, as Win11's Application and System channels, Administrators or LocalSystem */
+/*
+ * The rights the RPC client holds on a log under its CustomSD (read 1, write 2, clear 4).
+ * A log whose CustomSD did not load is checked against the built-in default for its name.
+ */
+static NTSTATUS
+ElfClientAccessCheck(PLOGFILE LogFile, ACCESS_MASK Desired, PACCESS_MASK Granted)
+{
+    GENERIC_MAPPING Mapping = { ELF_LOGFILE_READ, ELF_LOGFILE_WRITE, 0,
+                                ELF_LOGFILE_READ | ELF_LOGFILE_WRITE | ELF_LOGFILE_CLEAR };
+    PSECURITY_DESCRIPTOR Sd = LogFile->Sd, Default = NULL;
+    BYTE PrivilegeBuffer[sizeof(PRIVILEGE_SET) + 4 * sizeof(LUID_AND_ATTRIBUTES)];
+    DWORD PrivilegeLength = sizeof(PrivilegeBuffer);
+    BOOL AccessStatus = FALSE;
+    HANDLE hToken = NULL;
+    NTSTATUS Status = STATUS_ACCESS_DENIED;
+
+    *Granted = 0;
+    if (!Sd)
+    {
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(ElfDefaultLogSecurity(LogFile->LogName),
+                                                                  SDDL_REVISION_1, &Default, NULL))
+            return STATUS_ACCESS_DENIED;
+        Sd = Default;
+    }
+    if (RpcImpersonateClient(NULL) == RPC_S_OK)
+    {
+        if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &hToken) &&
+            AccessCheck(Sd, hToken, Desired, &Mapping, (PPRIVILEGE_SET)PrivilegeBuffer, &PrivilegeLength,
+                        Granted, &AccessStatus) && AccessStatus)
+            Status = STATUS_SUCCESS;
+        if (hToken)
+            CloseHandle(hToken);
+        RevertToSelf();
+    }
+    if (Default)
+        LocalFree(Default);
+    if (!NT_SUCCESS(Status))
+        *Granted = 0;
+    return Status;
+}
+
+/* Clearing: Security as above; other logs, the clear right of their CustomSD */
 static NTSTATUS
 ElfCheckClearAccess(PLOGFILE LogFile)
 {
+    ACCESS_MASK Granted;
+
     if (ElfIsSecurityLog(LogFile))
         return ElfClientMayAccessSecurity(TRUE) ? STATUS_SUCCESS : STATUS_PRIVILEGE_NOT_HELD;
-    return (ElfClientInAlias(DOMAIN_ALIAS_RID_ADMINS) || ElfClientIsSystem()) ? STATUS_SUCCESS : STATUS_ACCESS_DENIED;
+    return ElfClientAccessCheck(LogFile, ELF_LOGFILE_CLEAR, &Granted);
 }
 
 static NTSTATUS
@@ -317,6 +361,11 @@ ElfCreateEventLogHandle(PLOGHANDLE* LogHandle,
     /* Opening Security to read needs SeSecurityPrivilege; registering a source in it is LSA's */
     if (NT_SUCCESS(Status))
         Status = ElfCheckSecurityLogAccess(pLogHandle->LogFile, Create);
+
+    /* Other logs: reading needs the read right and registering a source the write right */
+    if (NT_SUCCESS(Status) && !ElfIsSecurityLog(pLogHandle->LogFile))
+        Status = ElfClientAccessCheck(pLogHandle->LogFile, Create ? ELF_LOGFILE_WRITE : ELF_LOGFILE_READ,
+                                      &pLogHandle->Granted);
 
 Done:
     if (NT_SUCCESS(Status))
@@ -886,6 +935,10 @@ ElfrIntReportEventW(
 
     /* A handle opened to read Security does not let anyone but LSA write it */
     if (ElfIsSecurityLog(pLogHandle->LogFile) && !ElfClientIsSecurityWriter())
+        return STATUS_ACCESS_DENIED;
+
+    /* Other logs: only a handle that was granted the write right */
+    if (!ElfIsSecurityLog(pLogHandle->LogFile) && !(pLogHandle->Granted & ELF_LOGFILE_WRITE))
         return STATUS_ACCESS_DENIED;
 
     /*

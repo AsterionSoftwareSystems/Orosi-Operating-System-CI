@@ -135,9 +135,10 @@ init_client(void)
 void
 stop_client(void)
 {
-    // AdapterStop();
-    // ApiFree();
-    /* FIXME: Close pipe and kill pipe thread */
+    /* All service threads are gone: drop the protocols, timeouts and adapters so a restart starts clean */
+    dispatch_reset();
+    AdapterStop();
+    ApiFree();
 }
 
 /* XXX Implement me */

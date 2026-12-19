@@ -201,8 +201,18 @@ VOID
 DoFormatMessage(
     _In_ LONG ErrorCode)
 {
+    WCHAR szText[16];
+
     if (ErrorCode == 0)
         ErrorCode = GetLastError();
+
+    if (FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       NULL, ErrorCode, LANG_USER_DEFAULT, szText, ARRAYSIZE(szText), NULL) == 0 &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    {
+        ConPrintf(StdOut, L"Error %lu\n", (ULONG)ErrorCode);
+        return;
+    }
 
     ConMsgPuts(StdOut,
                FORMAT_MESSAGE_FROM_SYSTEM,
@@ -766,6 +776,8 @@ PrintDnsSuffixSearchList(PIP_ADAPTER_ADDRESSES pList, PCSTR pszPrimary, PCSTR ps
         ConResPrintf(StdOut, i ? IDS_EMPTYLINE : IDS_DNSSUFFIXLIST, Entries[i]);
 }
 
+static BOOL g_AllCompartments = FALSE;
+
 VOID
 ShowInfo(
     BOOL bShowHeader,
@@ -848,6 +860,11 @@ ShowInfo(
 
     if (bShowHeader)
         ConResPrintf(StdOut, IDS_HEADER);
+
+    if (g_AllCompartments)
+        ConPrintf(StdOut, L"\n%s\nNetwork Information for Compartment 1 (ACTIVE)\n%s\n",
+                  L"==============================================================================",
+                  L"==============================================================================");
 
     if (bAll)
     {
@@ -1680,6 +1697,8 @@ done:
         HeapFree(ProcessHeap, 0, pAdapterInfo);
 }
 
+static int g_ExitCode = 0;
+
 VOID
 Usage(
     _In_ BOOL Error)
@@ -1687,6 +1706,7 @@ Usage(
     if (Error)
         ConResPrintf(StdOut, IDS_CMDLINEERROR);
     ConResPrintf(StdOut, IDS_USAGE);
+    g_ExitCode = 1; /* Windows exits 1 for /? as well as for a bad command line */
 }
 
 int wmain(int argc, wchar_t *argv[])
@@ -1708,6 +1728,16 @@ int wmain(int argc, wchar_t *argv[])
 
     hInstance = GetModuleHandle(NULL);
     ProcessHeap = GetProcessHeap();
+
+    /* /allcompartments only widens the display to every compartment; the rest of the line is parsed as usual. */
+    if ((argc > 1) && (argv[1][0] == L'/' || argv[1][0] == L'-') &&
+        !_wcsicmp(&argv[1][1], L"ALLCOMPARTMENTS"))
+    {
+        g_AllCompartments = TRUE;
+        argv[1] = argv[0];
+        argv++;
+        argc--;
+    }
 
     /* Parse command line for options we have been given. */
     if ((argc > 1) && (argv[1][0] == L'/' || argv[1][0] == L'-'))
@@ -1811,5 +1841,5 @@ int wmain(int argc, wchar_t *argv[])
             Usage(TRUE);
     }
 
-    return 0;
+    return g_ExitCode;
 }

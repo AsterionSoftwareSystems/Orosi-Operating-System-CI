@@ -993,7 +993,6 @@ ServiceMain(DWORD argc, LPWSTR* argv)
     DH_DbgPrint(MID_TRACE,("DHCPCSVC: DHCP service is shutting down\n"));
 
     ShutdownRpc();
-    stop_client();
 
     DPRINT("Wait for pipe thread to close! %p\n", hPipeThread);
     if (hPipeThread != INVALID_HANDLE_VALUE)
@@ -1022,7 +1021,12 @@ ServiceMain(DWORD argc, LPWSTR* argv)
     CloseHandle(hStopEvent);
 
     if (DhcpSocket != INVALID_SOCKET)
+    {
         closesocket(DhcpSocket);
+        DhcpSocket = INVALID_SOCKET;
+    }
+
+    stop_client();
 
     CloseHandle(hDiscoveryThread);
     CloseHandle(hPipeThread);

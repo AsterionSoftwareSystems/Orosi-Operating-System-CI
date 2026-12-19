@@ -12,6 +12,7 @@ list(APPEND SOURCE
     icmp_echo.c
     InitializeIpInterfaceEntry.c
     IpNetEntry.c
+    IpReleaseRenew.c
     loopback_alias.c
     NetioTables.c
     NotifyIpInterfaceChange.c

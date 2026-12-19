@@ -32,6 +32,7 @@
 #define TYPE_PTR    0x0C
 #define TYPE_MX     0x0F
 #define TYPE_AAAA   0x1C
+#define TYPE_SRV    0x21
 #define TYPE_ANY    0xFF
 
 #define ClassIN     "IN"

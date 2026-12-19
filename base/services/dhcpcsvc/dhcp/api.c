@@ -98,7 +98,7 @@ RpcThreadRoutine(
     }
 
     Status = RpcServerRegisterIf(Server_dhcpcsvc_v0_0_s_ifspec, NULL, NULL);
-    if (Status != RPC_S_OK)
+    if (Status != RPC_S_OK && Status != RPC_S_TYPE_ALREADY_REGISTERED)
     {
         DPRINT1("RpcServerRegisterIf() failed (Status %lx)\n", Status);
         return 0;
@@ -122,7 +122,9 @@ InitRpc(VOID)
 VOID
 ShutdownRpc(VOID)
 {
-    RpcMgmtStopServerListening(NULL);
+    /* The RPC runtime is shared with the other services in this process: unregister our
+       interface so a restart can register it again, but leave the listener running. */
+    RpcServerUnregisterIf(Server_dhcpcsvc_v0_0_s_ifspec, NULL, TRUE);
 }
 
 static

@@ -112,6 +112,21 @@ void WINAPIV output_message(unsigned int id, ...)
     free(fmt);
 }
 
+/* A key that cannot be opened is "denied" or "missing"; scripts tell them apart by this text */
+BOOL output_open_error(LONG rc)
+{
+    WCHAR *msg = NULL;
+
+    if (rc != ERROR_ACCESS_DENIED)
+        return FALSE;
+    if (!FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS,
+                        NULL, rc, 0, (WCHAR *)&msg, 0, NULL))
+        return FALSE;
+    output_string(L"ERROR: %1", msg);
+    LocalFree(msg);
+    return TRUE;
+}
+
 void WINAPIV output_string(const WCHAR *fmt, ...)
 {
     va_list va_args;

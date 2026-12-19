@@ -360,6 +360,17 @@ static void test_classic_refusals(void)
     check_save_refused_(L"dot-dot path", EvtChannelLoggingConfigLogFilePath, &v);
     v.StringVal = L"";
     check_save_refused_(L"empty path", EvtChannelLoggingConfigLogFilePath, &v);
+    /* the service expands the stored path itself: caller variables and devices are refused */
+    v.StringVal = L"%TEMP%\\x.evtx";
+    check_save_refused_(L"caller variable", EvtChannelLoggingConfigLogFilePath, &v);
+    v.StringVal = L"%SystemRoot%\\System32\\winevt\\Logs\\x%.evtx";
+    check_save_refused_(L"unclosed variable", EvtChannelLoggingConfigLogFilePath, &v);
+    v.StringVal = L"C:\\Windows\\NUL";
+    check_save_refused_(L"device NUL", EvtChannelLoggingConfigLogFilePath, &v);
+    v.StringVal = L"C:\\com1.evtx";
+    check_save_refused_(L"device COM1 with extension", EvtChannelLoggingConfigLogFilePath, &v);
+    v.StringVal = L"C:\\aux\\x.evtx";
+    check_save_refused_(L"device AUX as directory", EvtChannelLoggingConfigLogFilePath, &v);
 }
 
 /* Access and LogFilePath of a classic log: saved to CustomSD and File, read back, then restored */

@@ -166,8 +166,12 @@ BOOL evtx_is_file(const WCHAR *path)
     return ok;
 }
 
+/* Stored XML kept per open file; past it, records render from their classic form instead */
+#define EVTX_XML_BUDGET ((SIZE_T)64 * 1024 * 1024)
+
 struct evtx_log *evtx_open(const WCHAR *path)
 {
+    SIZE_T xml_bytes = 0;
     struct evtx_log *log;
     LARGE_INTEGER size;
     HANDLE file;
@@ -208,6 +212,13 @@ struct evtx_log *evtx_open(const WCHAR *path)
                 WARN("record %I64u: malformed Binary XML\n", id);
                 continue;
             }
+            if (xml && xml_bytes + (lstrlenW(xml) + 1) * sizeof(WCHAR) > EVTX_XML_BUDGET)
+            {
+                EvtxFree(xml);
+                xml = NULL;
+            }
+            else if (xml)
+                xml_bytes += (lstrlenW(xml) + 1) * sizeof(WCHAR);
             if (log->count && r->RecordNumber < log->records[log->count - 1]->RecordNumber) sorted = FALSE;
             if (!add_loaded(log, r, channel, xml))
             {

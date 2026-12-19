@@ -625,6 +625,7 @@ struct xnode
     SIZE_T text_len;
     BOOL empty;                  /* closed with the empty-element token: rendered as <x/> */
     BOOL omit;                   /* only content was an empty optional substitution: not rendered */
+    BOOL array;                  /* text came from a string array: items are NUL separated */
 };
 
 struct bxml_value
@@ -759,6 +760,7 @@ static void value_text(struct bxml *b, struct xnode *n, const struct bxml_value 
         DWORD len = v->size / sizeof(WCHAR);
         while (len && !((const WCHAR *)d)[len - 1]) len--;
         append_text(b, n, (const WCHAR *)d, len);
+        if (v->type == 0x81 && n) n->array = TRUE;
         return;
     }
     case 0x02:
@@ -997,6 +999,7 @@ static struct xnode *parse_element(struct bxml *b, BYTE token, DWORD *pos, DWORD
                 while (*child_tail) child_tail = &(*child_tail)->next;
             }
             append_text(b, n, holder.text, holder.text_len);
+            if (holder.array) n->array = TRUE;
             heap_free(holder.text);
             free_tree(holder.attrs);
         }
@@ -1362,7 +1365,7 @@ static void xb_put(struct xbuf *x, const WCHAR *s, SIZE_T n)
     {
         cap = x->cap ? x->cap : 512;
         while (cap < x->len + n + 1) cap *= 2;
-        if (cap > EVTX_MAX_TEXT || !(grown = heap_realloc(x->s, cap * sizeof(WCHAR))))
+        if (cap * sizeof(WCHAR) > EVTX_MAX_TEXT || !(grown = heap_realloc(x->s, cap * sizeof(WCHAR))))
         {
             x->error = TRUE;
             return;
@@ -1432,7 +1435,7 @@ static void tree_xml(struct xbuf *x, const struct xnode *n)
         return;
     }
     xb_str(x, L">");
-    if (n->text && !n->children && wmemchr(n->text, 0, n->text_len))
+    if (n->array && n->text && !n->children && wmemchr(n->text, 0, n->text_len))
     {
         /* A string array substitution: one element per item, as Win11 renders it */
         for (i = start = 0; i <= n->text_len; i++)

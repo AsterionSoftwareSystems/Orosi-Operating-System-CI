@@ -554,6 +554,13 @@ ReloadPrincipalsList(IN PSECURITY_PAGE sp)
                                         DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION,
                                         &SecurityDescriptor,
                                         FALSE);
+    if (hRet == E_ACCESSDENIED)
+    {
+        /* no READ_CONTROL: the page says so and Advanced still offers the owner change */
+        sp->DaclKind = DACL_KIND_DENIED;
+        SetOwnerText(sp, NULL);
+        return;
+    }
     if (SUCCEEDED(hRet) && SecurityDescriptor != NULL)
     {
         SECURITY_DESCRIPTOR_CONTROL Control = 0;
@@ -866,7 +873,7 @@ UpdateControlStates(IN PSECURITY_PAGE sp)
 
     /* on a page with Advanced this is the Edit... button, always there */
     EnableWindow(sp->hBtnRemove,
-                 sp->ReadOnly || Selected != NULL);
+                 sp->DaclKind != DACL_KIND_DENIED && (sp->ReadOnly || Selected != NULL));
     EnableWindow(sp->hAceCheckList,
                  Selected != NULL && !sp->ReadOnly);
 
@@ -2138,7 +2145,8 @@ SecurityPageProc(IN HWND hwndDlg,
                             /* Windows says why there are no names instead of leaving the list blank */
                             if (sp->DaclKind != DACL_KIND_ACES &&
                                 LoadStringW(hDllInstance,
-                                            (sp->DaclKind == DACL_KIND_NULL) ? IDS_DACL_NULL : IDS_DACL_EMPTY,
+                                            (sp->DaclKind == DACL_KIND_NULL) ? IDS_DACL_NULL :
+                                            (sp->DaclKind == DACL_KIND_DENIED) ? IDS_READ_DENIED_PAGE : IDS_DACL_EMPTY,
                                             Markup->szMarkup,
                                             _countof(Markup->szMarkup)))
                             {

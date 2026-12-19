@@ -827,7 +827,11 @@ BOOL WINAPI EvtGetChannelConfigProperty(EVT_HANDLE handle, EVT_CHANNEL_CONFIG_PR
     case EvtChannelLoggingConfigMaxSize:
         return put_uint64(buffer, size, used, config->max_size, EvtVarTypeUInt64);
     case EvtChannelLoggingConfigLogFilePath:
-        if (!channel_file_path(config->name, file, ARRAY_SIZE(file)))
+        /* Stored value unexpanded, as Windows reports it; computed default otherwise */
+        bytes = sizeof(file);
+        if ((RegGetValueW(HKEY_LOCAL_MACHINE, config->keyname, L"File",
+                          RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, NULL, file, &bytes) || !file[0]) &&
+            !channel_file_path(config->name, file, ARRAY_SIZE(file)))
             file[0] = 0;
         return put_string(buffer, size, used, file);
     case EvtChannelConfigAccess:

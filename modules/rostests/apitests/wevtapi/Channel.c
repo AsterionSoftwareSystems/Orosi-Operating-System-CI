@@ -402,6 +402,9 @@ static void test_classic_access_file(void)
     if (!config) return;
     ok(EvtGetChannelConfigProperty(config, EvtChannelConfigAccess, 0, sizeof(buffer), v, &used) &&
        v->Type == EvtVarTypeString && !wcscmp(v->StringVal, sddl), "Access read back: %lu\n", GetLastError());
+    ok(EvtGetChannelConfigProperty(config, EvtChannelLoggingConfigLogFilePath, 0, sizeof(buffer), v, &used) &&
+       v->Type == EvtVarTypeString && !wcscmp(v->StringVal, file), "LogFilePath read back unexpanded: %ls\n",
+       v->Type == EvtVarTypeString ? v->StringVal : L"?");
     ok(EvtGetChannelConfigProperty(config, EvtChannelConfigIsolation, 0, sizeof(buffer), v, &used) &&
        v->Type == EvtVarTypeUInt32 && v->UInt32Val == 0, "Isolation of Application: %lu\n", GetLastError());
 

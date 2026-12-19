@@ -94,78 +94,65 @@ done:
     return nError;
 }
 
-/* Start the service argv[2] */
+/* Start the service argv[2]; /y and /n are accepted and ignored as net.exe does */
 static
 INT
 StartOneService(INT argc, WCHAR **argv)
 {
-    SC_HANDLE hManager = NULL;
-    SC_HANDLE hService = NULL;
-    LPCWSTR *lpArgVectors = NULL;
+    SC_HANDLE hManager, hService;
+    LPCWSTR *lpArgVectors;
+    WCHAR szDisplay[256];
     DWORD dwError = ERROR_SUCCESS;
-    INT nError = 0;
-    INT i;
+    INT nRet = 0, i, nArgs = 0;
 
-    hManager = OpenSCManagerW(NULL,
-                              SERVICES_ACTIVE_DATABASE,
-                              SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE);
+    hManager = OpenSCManagerW(NULL, SERVICES_ACTIVE_DATABASE, SC_MANAGER_CONNECT);
     if (hManager == NULL)
-    {
-        dwError = GetLastError();
-        nError = 1;
-        goto done;
-    }
+        return NetSvcError(GetLastError(), argv[2]);
 
-    hService = OpenServiceByAnyName(hManager,
-                                   argv[2],
-                                   SERVICE_START);
+    hService = OpenServiceByAnyName(hManager, argv[2], SERVICE_START | SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG);
     if (hService == NULL)
     {
-        dwError = GetLastError();
-        nError = 1;
-        goto done;
+        nRet = NetSvcError(GetLastError(), argv[2]);
+        CloseServiceHandle(hManager);
+        return nRet;
     }
+    NetSvcDisplayName(hService, argv[2], szDisplay, ARRAYSIZE(szDisplay));
 
-    lpArgVectors = HeapAlloc(GetProcessHeap(),
-                             0,
-                             (argc - 2) * sizeof(LPCWSTR));
+    lpArgVectors = HeapAlloc(GetProcessHeap(), 0, (argc - 2) * sizeof(LPCWSTR));
     if (lpArgVectors == NULL)
     {
-        dwError = GetLastError();
-        nError = 1;
+        nRet = NetSvcError(ERROR_NOT_ENOUGH_MEMORY, szDisplay);
+        goto done;
+    }
+    for (i = 2; i < argc; i++)
+    {
+        if (_wcsicmp(argv[i], L"/y") == 0 || _wcsicmp(argv[i], L"/n") == 0)
+            continue;
+        lpArgVectors[nArgs++] = argv[i];
+    }
+
+    if (!StartServiceW(hService, nArgs, lpArgVectors))
+    {
+        nRet = NetSvcError(GetLastError(), szDisplay);
         goto done;
     }
 
-    for (i = 2; i < argc; i++)
+    if (!NetSvcWaitState(hService, SERVICE_RUNNING, 3522, szDisplay, &dwError))
     {
-        lpArgVectors[i - 2] = argv[i];
+        PrintNetErrorV(3523, szDisplay);
+        nRet = 2;
+        goto done;
     }
-
-    if (!StartServiceW(hService,
-                       (DWORD)argc - 2,
-                       lpArgVectors))
-    {
-        dwError = GetLastError();
-        nError = 1;
-    }
+    ConMsgPrintf(StdOut, FORMAT_MESSAGE_FROM_HMODULE, hModuleNetMsg, 3524, LANG_USER_DEFAULT, szDisplay);
+    ConPuts(StdOut, L"
+");
 
 done:
     if (lpArgVectors != NULL)
         HeapFree(GetProcessHeap(), 0, (LPVOID)lpArgVectors);
-
-    if (hService != NULL)
-        CloseServiceHandle(hService);
-
-    if (hManager != NULL)
-        CloseServiceHandle(hManager);
-
-    if (dwError != ERROR_SUCCESS)
-    {
-        /* FIXME: Print proper error message */
-        ConPrintf(StdErr, L"Error: %lu\n", dwError);
-    }
-
-    return nError;
+    CloseServiceHandle(hService);
+    CloseServiceHandle(hManager);
+    return nRet;
 }
 
 INT
@@ -173,7 +160,7 @@ cmdStart(INT argc, WCHAR **argv)
 {
     INT i;
 
-    if (argc == 2)
+    if (argc == 2 || (argc == 3 && (_wcsicmp(argv[2], L"/y") == 0 || _wcsicmp(argv[2], L"/n") == 0)))
     {
         return EnumerateRunningServices();
     }

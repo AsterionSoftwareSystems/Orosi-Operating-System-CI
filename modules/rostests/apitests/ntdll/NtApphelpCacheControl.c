@@ -142,8 +142,7 @@ void CheckValidation(UNICODE_STRING* PathName)
     CacheEntry.ImageHandle = INVALID_HANDLE_VALUE;
     Status = pNtApphelpCacheControl(ApphelpCacheServiceLookup, &CacheEntry);
     ok(Status == STATUS_INVALID_PARAMETER || Status == STATUS_ACCESS_VIOLATION,
-       "oversized length: 0x%lx\n
-", Status);
+       "oversized length: 0x%lx\n", Status);
 
     /* Just call the dump function */
     Status = pNtApphelpCacheControl(ApphelpCacheServiceDump, NULL);

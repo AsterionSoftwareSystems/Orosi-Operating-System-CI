@@ -226,9 +226,13 @@ ElfClientAccessCheck(PLOGFILE LogFile, ACCESS_MASK Desired, PACCESS_MASK Granted
         DWORD Size = sizeof(Sddl);
 
         StringCchPrintfW(Path, ARRAYSIZE(Path), L"SYSTEM\\CurrentControlSet\\Services\\EventLog\\%s", LogFile->LogName);
-        if (RegGetValueW(HKEY_LOCAL_MACHINE, Path, L"CustomSD", RRF_RT_REG_SZ, NULL, Sddl, &Size) == ERROR_SUCCESS &&
+        LONG Result = RegGetValueW(HKEY_LOCAL_MACHINE, Path, L"CustomSD", RRF_RT_REG_SZ, NULL, Sddl, &Size);
+
+        if (Result == ERROR_SUCCESS &&
             ConvertStringSecurityDescriptorToSecurityDescriptorW(Sddl, SDDL_REVISION_1, &Default, NULL))
             Sd = Default;
+        else if (Result == ERROR_FILE_NOT_FOUND)
+            Sd = NULL; /* a deleted CustomSD means the built-in default, not the one loaded at start */
     }
     if (!Sd)
     {

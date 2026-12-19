@@ -46,8 +46,8 @@ static BOOLEAN CurrentProcessMayModifyCache(VOID)
     if (!MayModify && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
     {
         Privileges.PrivilegeCount = 1;
-        Privileges.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-        if (LookupPrivilegeValue(NULL, SE_TCB_NAME, &Privileges.Privileges[0].Luid))
+        Privileges.Privilege[0].Attributes = SE_PRIVILEGE_ENABLED;
+        if (LookupPrivilegeValue(NULL, SE_TCB_NAME, &Privileges.Privilege[0].Luid))
         {
             if (PrivilegeCheck(Token, &Privileges, &Result))
                 MayModify = (BOOLEAN)Result;
@@ -142,7 +142,7 @@ void CheckValidation(UNICODE_STRING* PathName)
     CacheEntry.ImageHandle = INVALID_HANDLE_VALUE;
     Status = pNtApphelpCacheControl(ApphelpCacheServiceLookup, &CacheEntry);
     ok(Status == STATUS_INVALID_PARAMETER || Status == STATUS_ACCESS_VIOLATION,
-       "oversized length: 0x%lx
+       "oversized length: 0x%lx\n
 ", Status);
 
     /* Just call the dump function */

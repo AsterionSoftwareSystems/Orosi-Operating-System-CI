@@ -234,14 +234,14 @@ DWORD WINAPI CreateIpForwardEntry(PMIB_IPFORWARDROW pRoute)
  *  Success: NO_ERROR
  *  Failure: error code from winerror.h
  *
- * FIXME
- *  Stub, always returns NO_ERROR.
  */
 DWORD WINAPI CreateIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
-  FIXME("(pArpEntry %p)\n", pArpEntry);
-  /* could use SIOCSARP on systems that support it, not sure I want to */
-  return 0;
+  TRACE("(pArpEntry %p)\n", pArpEntry);
+  if (!pArpEntry || (pArpEntry->dwType != MIB_IPNET_TYPE_STATIC &&
+                     pArpEntry->dwType != MIB_IPNET_TYPE_DYNAMIC))
+    return ERROR_INVALID_PARAMETER;
+  return setArpEntry(pArpEntry, pArpEntry->dwType);
 }
 
 
@@ -471,14 +471,11 @@ DWORD WINAPI DeleteIpForwardEntry(PMIB_IPFORWARDROW pRoute)
  *  Success: NO_ERROR
  *  Failure: error code from winerror.h
  *
- * FIXME
- *  Stub, returns NO_ERROR.
  */
 DWORD WINAPI DeleteIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
-  FIXME("(pArpEntry %p): stub\n", pArpEntry);
-  /* could use SIOCDARP on systems that support it, not sure I want to */
-  return 0;
+  TRACE("(pArpEntry %p)\n", pArpEntry);
+  return setArpEntry(pArpEntry, MIB_IPNET_TYPE_INVALID);
 }
 
 
@@ -545,14 +542,44 @@ DWORD WINAPI EnableRouter(HANDLE * pHandle, OVERLAPPED * pOverlapped)
  *  Success: NO_ERROR
  *  Failure: error code from winerror.h
  *
- * FIXME
- *  Stub, returns ERROR_NOT_SUPPORTED.
  */
 DWORD WINAPI FlushIpNetTable(DWORD dwIfIndex)
 {
-  FIXME("(dwIfIndex 0x%08lx): stub\n", dwIfIndex);
-  /* this flushes the arp cache of the given index */
-  return ERROR_NOT_SUPPORTED;
+  PMIB_IPNETTABLE table;
+  DWORD i, ret = NO_ERROR;
+  BOOL found = FALSE;
+
+  TRACE("(dwIfIndex 0x%08lx)\n", dwIfIndex);
+
+  table = getArpTable();
+  if (!table)
+    return ERROR_NOT_ENOUGH_MEMORY;
+
+  for (i = 0; i < table->dwNumEntries; i++)
+  {
+    DWORD err;
+
+    if (table->table[i].dwIndex != dwIfIndex)
+      continue;
+    found = TRUE;
+    err = setArpEntry(&table->table[i], MIB_IPNET_TYPE_INVALID);
+    /* An entry that aged out meanwhile is already gone */
+    if (err != NO_ERROR && err != ERROR_NOT_FOUND && ret == NO_ERROR)
+      ret = err;
+  }
+  HeapFree(GetProcessHeap(), 0, table);
+
+  /* An empty cache still names a valid interface or not */
+  if (!found)
+  {
+    MIB_IPNETROW probe = { 0 };
+
+    probe.dwIndex = dwIfIndex;
+    ret = setArpEntry(&probe, MIB_IPNET_TYPE_INVALID);
+    if (ret == ERROR_NOT_FOUND)
+      ret = NO_ERROR;
+  }
+  return ret;
 }
 
 /******************************************************************
@@ -3874,6 +3901,73 @@ DWORD WINAPI AllocateAndGetTcpExTableFromStack( void **table, BOOL sort, HANDLE 
     return allocate_tcp_table( table, sort, heap, flags, family, TCP_TABLE_OWNER_PID_ALL );
 }
 
+/* The state Windows 11 reports for a bound-only endpoint (netstat shows BOUND) */
+#define TCP_STATE_BOUND_ENDPOINT 100
+
+/* MIB_TCP(6)TABLE2 of the endpoints that are bound but neither listen nor connect,
+ * allocated from heap with flags and sorted by address */
+static DWORD get_bound_tcp_table( void **table, HANDLE heap, DWORD flags, ULONG family )
+{
+    struct nsi_tcp_conn_key *key;
+    struct nsi_tcp_conn_dynamic *dyn;
+    struct nsi_tcp_conn_static *stat;
+    DWORD err, count, i, num = 0, row_size;
+    void *out;
+
+    if (!table) return ERROR_INVALID_PARAMETER;
+    *table = NULL;
+
+    err = NsiAllocateAndGetTable( 1, &NPI_MS_TCP_MODULEID, NSI_TCP_BOUND_TABLE, (void **)&key, sizeof(*key),
+                                  NULL, 0, (void **)&dyn, sizeof(*dyn),
+                                  (void **)&stat, sizeof(*stat), &count, 0 );
+    if (err) return err;
+
+    for (i = 0; i < count; i++)
+        if (key[i].local.si_family == family) num++;
+
+    out = HeapAlloc( heap, flags, tcp_table_size( family, TCP_TABLE2, num, &row_size ) );
+    if (!out)
+    {
+        NsiFreeTable( key, NULL, dyn, stat );
+        return ERROR_NOT_ENOUGH_MEMORY;
+    }
+
+    *(DWORD *)out = num;
+    num = 0;
+    for (i = 0; i < count; i++)
+    {
+        if (key[i].local.si_family != family) continue;
+        tcp_row_fill( out, num, family, TCP_TABLE2, key + i, dyn + i, stat + i );
+        if (family == AF_INET) ((MIB_TCPTABLE2 *)out)->table[num].dwState = TCP_STATE_BOUND_ENDPOINT;
+        else ((MIB_TCP6TABLE2 *)out)->table[num].State = TCP_STATE_BOUND_ENDPOINT;
+        num++;
+    }
+    qsort( (BYTE *)out + tcp_table_size( family, TCP_TABLE2, 0, &row_size ), num, row_size,
+           family == AF_INET ? tcp_row_cmp : tcp6_row_owner_cmp );
+
+    NsiFreeTable( key, NULL, dyn, stat );
+    *table = out;
+    return ERROR_SUCCESS;
+}
+
+/******************************************************************
+ *    InternalGetBoundTcpEndpointTable (IPHLPAPI.@)
+ */
+DWORD WINAPI InternalGetBoundTcpEndpointTable( MIB_TCPTABLE2 **table, HANDLE heap, DWORD flags )
+{
+    TRACE( "table %p, heap %p, flags 0x%08lx\n", table, heap, flags );
+    return get_bound_tcp_table( (void **)table, heap, flags, AF_INET );
+}
+
+/******************************************************************
+ *    InternalGetBoundTcp6EndpointTable (IPHLPAPI.@)
+ */
+DWORD WINAPI InternalGetBoundTcp6EndpointTable( MIB_TCP6TABLE2 **table, HANDLE heap, DWORD flags )
+{
+    TRACE( "table %p, heap %p, flags 0x%08lx\n", table, heap, flags );
+    return get_bound_tcp_table( (void **)table, heap, flags, AF_INET6 );
+}
+
 /******************************************************************
  *    GetUdpStatistics (IPHLPAPI.@)
  *
@@ -4699,14 +4793,18 @@ DWORD WINAPI SetIpForwardEntry(PMIB_IPFORWARDROW pRoute)
  *  Success: NO_ERROR
  *  Failure: error code from winerror.h
  *
- * FIXME
- *  Stub, returns NO_ERROR.
+ *
+ * NOTES
+ *  A dwType of MIB_IPNET_TYPE_INVALID deletes the entry.
  */
 DWORD WINAPI SetIpNetEntry(PMIB_IPNETROW pArpEntry)
 {
-  FIXME("(pArpEntry %p): stub\n", pArpEntry);
-  /* same as CreateIpNetEntry here, could use SIOCSARP, not sure I want to */
-  return 0;
+  TRACE("(pArpEntry %p)\n", pArpEntry);
+  if (!pArpEntry || (pArpEntry->dwType != MIB_IPNET_TYPE_STATIC &&
+                     pArpEntry->dwType != MIB_IPNET_TYPE_DYNAMIC &&
+                     pArpEntry->dwType != MIB_IPNET_TYPE_INVALID))
+    return ERROR_INVALID_PARAMETER;
+  return setArpEntry(pArpEntry, pArpEntry->dwType);
 }
 
 
@@ -5160,6 +5258,103 @@ DWORD WINAPI ConvertInterfaceNameToLuidW(const WCHAR *name, NET_LUID *luid)
     luid->Info.NetLuidIndex = wcstol( sep + 1, NULL, 10 );
     luid->Info.IfType = type;
     return ERROR_SUCCESS;
+}
+
+/******************************************************************
+ *    ConvertIpv4MaskToLength (IPHLPAPI.@)
+ *
+ * The mask is in network byte order. A mask whose one bits are not
+ * contiguous from the top fails and leaves the length untouched.
+ */
+DWORD WINAPI ConvertIpv4MaskToLength(ULONG mask, UINT8 *len)
+{
+    ULONG host = ntohl(mask), inverse = ~host;
+    UINT8 count = 0;
+
+    if (!len || (inverse & (inverse + 1)))
+        return ERROR_INVALID_PARAMETER;
+
+    while (host & 0x80000000)
+    {
+        count++;
+        host <<= 1;
+    }
+    *len = count;
+    return NO_ERROR;
+}
+
+/* Finds string Id in the module's string table; the text is not terminated */
+static const WCHAR *ip_error_text( UINT id, ULONG *len )
+{
+    HMODULE module = GetModuleHandleW( L"iphlpapi.dll" );
+    const WCHAR *text;
+    HRSRC info;
+    HGLOBAL data;
+    UINT i;
+
+    info = FindResourceW( module, (LPCWSTR)(ULONG_PTR)((id >> 4) + 1), (LPCWSTR)(ULONG_PTR)6 /* RT_STRING */ );
+    if (!info || !(data = LoadResource( module, info )) || !(text = LockResource( data ))) return NULL;
+    for (i = 0; i < (id & 15); i++) text += *text + 1;
+    *len = *text;
+    return *len ? text + 1 : NULL;
+}
+
+/******************************************************************
+ *    GetIpErrorString (IPHLPAPI.@)
+ *
+ * Size counts characters. A code with no text of its own gets the
+ * IP_GENERAL_FAILURE text, IP_SUCCESS included. When the buffer is
+ * short, Size returns the length without the terminator; a buffer of
+ * exactly that length succeeds as on Windows, but gets no terminator
+ * here, since Windows would write one past the end.
+ */
+DWORD WINAPI GetIpErrorString( IP_STATUS code, PWSTR buffer, PDWORD size )
+{
+    const WCHAR *text = NULL;
+    ULONG len = 0;
+
+    if (!size) return ERROR_INVALID_PARAMETER;
+    if (code > IP_STATUS_BASE && code < IP_GENERAL_FAILURE) text = ip_error_text( code, &len );
+    if (!text) text = ip_error_text( IP_GENERAL_FAILURE, &len );
+    if (!text) return ERROR_RESOURCE_NOT_FOUND;
+
+    if (!buffer || *size < len)
+    {
+        *size = len;
+        return ERROR_INSUFFICIENT_BUFFER;
+    }
+    memcpy( buffer, text, len * sizeof(WCHAR) );
+    if (*size > len) buffer[len] = 0;
+    return NO_ERROR;
+}
+
+/******************************************************************
+ *    GetIfStackTable (IPHLPAPI.@)
+ *
+ * The stack binds every interface straight to its miniport; no
+ * interface is layered over another, so the table has no rows.
+ */
+DWORD WINAPI GetIfStackTable(MIB_IFSTACK_TABLE **table)
+{
+    if (!table) return ERROR_INVALID_PARAMETER;
+
+    *table = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(**table));
+    if (!*table) return ERROR_NOT_ENOUGH_MEMORY;
+    (*table)->NumEntries = 0;
+    return NO_ERROR;
+}
+
+/******************************************************************
+ *    GetInvertedIfStackTable (IPHLPAPI.@)
+ */
+DWORD WINAPI GetInvertedIfStackTable(MIB_INVERTEDIFSTACK_TABLE **table)
+{
+    if (!table) return ERROR_INVALID_PARAMETER;
+
+    *table = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(**table));
+    if (!*table) return ERROR_NOT_ENOUGH_MEMORY;
+    (*table)->NumEntries = 0;
+    return NO_ERROR;
 }
 
 /******************************************************************

@@ -100,6 +100,47 @@ DECLARE_INTERFACE_(ISecurityObjectTypeInfo,IUnknown)
 };
 #undef INTERFACE
 
+typedef struct _SECURITY_OBJECT
+{
+    PWSTR pwszName;
+    PVOID pData;
+    DWORD cbData;
+    PVOID pData2;
+    DWORD cbData2;
+    DWORD Id;
+    BOOLEAN fWellKnown;
+} SECURITY_OBJECT, *PSECURITY_OBJECT;
+
+#define SECURITY_OBJECT_ID_OBJECT_SD           1
+#define SECURITY_OBJECT_ID_SHARE               2
+#define SECURITY_OBJECT_ID_CENTRAL_POLICY      3
+#define SECURITY_OBJECT_ID_CENTRAL_ACCESS_RULE 4
+
+typedef struct _EFFPERM_RESULT_LIST
+{
+    BOOLEAN fEvaluated;
+    ULONG cObjectTypeListLength;
+    OBJECT_TYPE_LIST *pObjectTypeList;
+    ACCESS_MASK *pGrantedAccessList;
+} EFFPERM_RESULT_LIST, *PEFFPERM_RESULT_LIST;
+
+DEFINE_GUID(IID_ISecurityInformation4, 0xea961070, 0xcd14, 0x4621, 0xac, 0xe4, 0xf6, 0x3c, 0x03, 0xe5, 0x83, 0xe4);
+typedef interface ISecurityInformation4 *LPSECURITYINFO4;
+
+#undef INTERFACE
+#define INTERFACE ISecurityInformation4
+DECLARE_INTERFACE_(ISecurityInformation4,IUnknown)
+{
+    /* IUnknown */
+    STDMETHOD(QueryInterface)(THIS_ REFIID,PVOID*) PURE;
+    STDMETHOD_(ULONG,AddRef)(THIS) PURE;
+    STDMETHOD_(ULONG,Release)(THIS) PURE;
+
+    /* ISecurityInformation4 */
+    STDMETHOD(GetSecondarySecurity)(THIS_ PSECURITY_OBJECT*,PULONG) PURE;
+};
+#undef INTERFACE
+
 HPROPSHEETPAGE WINAPI
 CreateSecurityPage(LPSECURITYINFO psi);
 

@@ -94,6 +94,8 @@ add_library(aclui MODULE
     ${CMAKE_CURRENT_BINARY_DIR}/aclui.def)
 
 set_module_type(aclui win32dll UNICODE)
+target_link_libraries(aclui uuid)
+add_delay_importlibs(aclui mpr)
 add_importlibs(aclui user32 gdi32 comctl32 ole32 oleaut32 advapi32 authz uxtheme msvcrt kernel32 ntdll)
 add_pch(aclui precomp.h "${PCH_SKIP_SOURCE}")
 add_cd_file(TARGET aclui DESTINATION reactos/system32 FOR all)

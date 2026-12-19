@@ -9,6 +9,7 @@ extern void func_env(void);
 extern void func_layerapi(void);
 extern void func_layerrun(void);
 extern void func_register(void);
+extern void func_regmatch(void);
 
 const struct test winetest_testlist[] =
 {
@@ -18,5 +19,6 @@ const struct test winetest_testlist[] =
     { "layerapi", func_layerapi },
     { "layerrun", func_layerrun },
     { "register", func_register },
+    { "regmatch", func_regmatch },
     { 0, 0 }
 };

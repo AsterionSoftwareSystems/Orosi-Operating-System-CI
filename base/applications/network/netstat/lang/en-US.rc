@@ -3,7 +3,7 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 STRINGTABLE
 BEGIN
     IDS_USAGE "\nDisplays current TCP/IP protocol statistics and network connections.\n\n\
-NETSTAT [-a] [-b] [-e] [-n] [-o] [-p proto] [-r] [-s] [-t] [-v] [interval]\n\n\
+NETSTAT [-a] [-b] [-e] [-n] [-o] [-p proto] [-q] [-r] [-s] [-t] [-v] [interval]\n\n\
   -a            Displays all connections and listening ports.\n\
   -b            FIXME (Accepted option though unimplemented feature).\n\
   -e            Displays Ethernet statistics. May be combined with -s\n\
@@ -13,6 +13,8 @@ NETSTAT [-a] [-b] [-e] [-n] [-o] [-p proto] [-r] [-s] [-t] [-v] [interval]\n\n\
   -p proto      Shows connections for protocol 'proto' TCP or UDP.\n\
                 If used with the -s option to display\n\
                 per-protocol statistics, 'proto' may be TCP, UDP, or IP.\n\
+  -q            Displays all connections, listening ports, and bound\n\
+                nonlistening TCP ports.\n\
   -r            Displays the current routing table.\n\
   -s            Displays per-protocol statistics. By default, Statistics are\n\
                 shown for IP, ICMP, TCP and UDP;\n\

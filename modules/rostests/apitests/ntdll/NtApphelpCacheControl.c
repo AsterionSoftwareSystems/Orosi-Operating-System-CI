@@ -7,6 +7,7 @@
 
 #include "precomp.h"
 
+#include <winbase.h>
 #include <winsvc.h>
 #include <versionhelpers.h>
 

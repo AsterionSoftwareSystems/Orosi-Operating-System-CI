@@ -16,6 +16,8 @@
  * pending and queues it, returning STATUS_PENDING; the next NsiNotifyChange
  * on that table completes it with STATUS_SUCCESS and Information set to the
  * table's change sequence, cancellation completes it with STATUS_CANCELLED.
+ * A change completes the requests queued when it is raised; one queued from a
+ * completion routine waits for the next change.
  * The IRP's current stack location must be valid: a dispatch routine passes
  * its IRP as is, a kernel caller that builds the IRP sets its completion
  * routine and then calls IoSetNextIrpStackLocation before requesting.

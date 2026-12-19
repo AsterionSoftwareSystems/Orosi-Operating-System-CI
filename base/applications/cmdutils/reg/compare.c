@@ -303,14 +303,16 @@ int reg_compare(int argc, WCHAR *argvW[])
 
     if ((error = RegOpenKeyExW(root1, path1, 0, KEY_READ | state.sam, &key1)))
     {
-        output_message(STRING_REG_NOT_FOUND);
+        if (!output_open_error(error))
+            output_message(STRING_REG_NOT_FOUND);
         return 1;
     }
 
     if ((error = RegOpenKeyExW(root2, path2, 0, KEY_READ | state.sam, &key2)))
     {
         RegCloseKey(key1);
-        output_message(STRING_REG_NOT_FOUND);
+        if (!output_open_error(error))
+            output_message(STRING_REG_NOT_FOUND);
         return 1;
     }
 

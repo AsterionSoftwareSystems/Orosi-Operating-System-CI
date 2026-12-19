@@ -139,4 +139,20 @@ EvtChannelFilePath(PCWSTR Name, PWSTR Path, DWORD Count)
     return TRUE;
 }
 
+/* The channel's log file: the File value of its WINEVT key (wevtutil sl /lfn), else the default path */
+static __inline BOOL
+EvtChannelConfiguredFilePath(HKEY Key, PCWSTR Name, PWSTR Path, DWORD Count)
+{
+    WCHAR Raw[MAX_PATH];
+    DWORD Size = sizeof(Raw), Used;
+
+    if (Key && RegGetValueW(Key, NULL, L"File", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                            NULL, Raw, &Size) == ERROR_SUCCESS && Raw[0])
+    {
+        Used = ExpandEnvironmentStringsW(Raw, Path, Count);
+        return Used && Used <= Count;
+    }
+    return EvtChannelFilePath(Name, Path, Count);
+}
+
 #endif /* _EVTCHANNEL_H_ */
